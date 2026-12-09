@@ -1,0 +1,12 @@
+//! Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `cargo add macon-ui`.
+//!
+//! Phụ thuộc `macon-engine`; engine không biết gì về crate này.
+
+pub mod components;
+pub mod icons;
+pub mod layouts;
+pub mod styles;
+pub mod themes;
+
+// TODO: thay bằng `prelude` chọn lọc khi có API thật; hiện re-export cả engine để ứng dụng chỉ cần một dependency.
+pub use macon_engine as engine;

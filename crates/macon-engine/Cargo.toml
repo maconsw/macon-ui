@@ -1,0 +1,10 @@
+[package]
+name = "macon-engine"
+description = "GUI engine cua Macon UI: widget tree, state, event, layout, render, text, platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

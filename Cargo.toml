@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false # Chưa kiểm tra tên crate trên crates.io và nhãn hiệu; bỏ khi sẵn sàng phát hành.
+
+[workspace.dependencies]
+macon-engine = { path = "crates/macon-engine" }
+macon-ui = { path = "crates/macon-ui" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid" # Chưa chốt giữa forbid và deny; gỡ cho từng crate cần lý do rõ ràng.
+missing_docs = "warn"

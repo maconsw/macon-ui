@@ -1,0 +1,13 @@
+[package]
+name = "macon-ui"
+description = "Public API va component library cua Macon UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+macon-engine = { workspace = true }
