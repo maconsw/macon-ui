@@ -24,3 +24,16 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo check --workspace --locked
       - run: cargo test --workspace --locked
+
+  boundaries:
+    name: boundaries and licenses
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boundary checker self-test
+        run: python -m unittest discover -s tools -p "test_*.py"
+      - name: Architecture boundaries
+        run: python tools/check_boundaries.py
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check

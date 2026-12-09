@@ -1,0 +1,45 @@
+# cargo-deny: license, crate bị cấm, lỗ hổng. Chạy: cargo deny check
+# Quy tắc nguồn: docs/architecture/DEPENDENCY_RULES.md (cấm egui, WebView, JS runtime) và ADR 0007 (MIT OR Apache-2.0).
+
+[graph]
+all-features = true
+
+[licenses]
+# Chỉ license dễ dãi, tương thích MIT OR Apache-2.0. Thêm mục mới phải có lý do trong PR.
+# Một số mục chưa khớp crate nào hiện tại (cảnh báo `license-not-encountered`, chấp nhận được): giữ sẵn cho các crate
+# engine kéo vào (wgpu, winit...) để việc nâng `rev` của macon-engine không làm cargo deny đỏ.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true # dependency nội bộ theo path trong workspace
+deny = [
+    # GUI/WebView/JS runtime bị cấm (DEPENDENCY_RULES mục 4).
+    { name = "egui" },
+    { name = "eframe" },
+    { name = "wry" },
+    { name = "tauri" },
+    { name = "webview2-com" },
+    { name = "webkit2gtk" },
+    { name = "deno_core" },
+    { name = "rquickjs" },
+    { name = "boa_engine" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# macon-engine là repo riêng, phụ thuộc bằng git `rev` ghim trong giai đoạn phát triển (ADR 0009). Chỉ cho phép repo này.
+allow-git = ["https://github.com/maconsw/macon-engine"]
