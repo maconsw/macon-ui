@@ -41,6 +41,49 @@ pub struct ColorTokens {
     pub disabled_bg: Color,
 }
 
+impl ColorTokens {
+    /// Mọi token kèm tên ngữ nghĩa. Destructure đầy đủ (không có `..`): thêm trường mới
+    /// mà quên liệt kê ở đây thì không biên dịch được.
+    pub const fn named(&self) -> [(&'static str, Color); 16] {
+        let Self {
+            bg,
+            surface,
+            text,
+            text_secondary,
+            text_disabled,
+            border,
+            border_strong,
+            primary,
+            primary_hover,
+            primary_active,
+            text_on_primary,
+            danger,
+            text_on_danger,
+            focus_ring,
+            selection,
+            disabled_bg,
+        } = *self;
+        [
+            ("bg", bg),
+            ("surface", surface),
+            ("text", text),
+            ("text_secondary", text_secondary),
+            ("text_disabled", text_disabled),
+            ("border", border),
+            ("border_strong", border_strong),
+            ("primary", primary),
+            ("primary_hover", primary_hover),
+            ("primary_active", primary_active),
+            ("text_on_primary", text_on_primary),
+            ("danger", danger),
+            ("text_on_danger", text_on_danger),
+            ("focus_ring", focus_ring),
+            ("selection", selection),
+            ("disabled_bg", disabled_bg),
+        ]
+    }
+}
+
 /// Theme của ứng dụng.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Theme {
@@ -139,67 +182,80 @@ mod tests {
         (hi + 0.05) / (lo + 0.05)
     }
 
-    type Pick = fn(&ColorTokens) -> Color;
+    /// Bảng cặp duy nhất (S-8): (chữ/trước, nền, tối thiểu).
+    const PAIRS: [(&str, &str, f64); 14] = [
+        ("text", "bg", 4.5),
+        ("text", "surface", 4.5),
+        ("text_secondary", "bg", 4.5),
+        ("text_secondary", "surface", 4.5),
+        ("text_on_primary", "primary", 4.5),
+        ("text_on_primary", "primary_hover", 4.5),
+        ("text_on_primary", "primary_active", 4.5),
+        ("text_on_danger", "danger", 4.5),
+        ("border_strong", "bg", 3.0),
+        ("focus_ring", "bg", 3.0),
+        ("primary", "bg", 3.0),
+        ("danger", "bg", 3.0),
+        ("text_disabled", "bg", 3.0),
+        ("text_disabled", "disabled_bg", 3.0),
+    ];
 
-    /// Bảng cặp duy nhất (S-8): (tên, chữ/trước, nền, tối thiểu).
-    fn pairs() -> Vec<(&'static str, Pick, Pick, f64)> {
-        vec![
-            ("text/bg", |t| t.text, |t| t.bg, 4.5),
-            ("text/surface", |t| t.text, |t| t.surface, 4.5),
-            ("text_secondary/bg", |t| t.text_secondary, |t| t.bg, 4.5),
-            (
-                "text_secondary/surface",
-                |t| t.text_secondary,
-                |t| t.surface,
-                4.5,
-            ),
-            (
-                "text_on_primary/primary",
-                |t| t.text_on_primary,
-                |t| t.primary,
-                4.5,
-            ),
-            (
-                "text_on_primary/primary_hover",
-                |t| t.text_on_primary,
-                |t| t.primary_hover,
-                4.5,
-            ),
-            (
-                "text_on_primary/primary_active",
-                |t| t.text_on_primary,
-                |t| t.primary_active,
-                4.5,
-            ),
-            (
-                "text_on_danger/danger",
-                |t| t.text_on_danger,
-                |t| t.danger,
-                4.5,
-            ),
-            ("border_strong/bg", |t| t.border_strong, |t| t.bg, 3.0),
-            ("focus_ring/bg", |t| t.focus_ring, |t| t.bg, 3.0),
-            ("primary/bg", |t| t.primary, |t| t.bg, 3.0),
-            ("danger/bg", |t| t.danger, |t| t.bg, 3.0),
-            ("text_disabled/bg", |t| t.text_disabled, |t| t.bg, 3.0),
-            (
-                "text_disabled/disabled_bg",
-                |t| t.text_disabled,
-                |t| t.disabled_bg,
-                3.0,
-            ),
-        ]
+    /// Token không cần cặp tương phản, kèm lý do.
+    const EXEMPT: [&str; 2] = [
+        "border",    // viền trang trí, không phân biệt control
+        "selection", // lớp phủ có alpha, không phải chữ/nền
+    ];
+
+    fn get(t: &ColorTokens, name: &str) -> Color {
+        t.named()
+            .into_iter()
+            .find(|(n, _)| *n == name)
+            .unwrap_or_else(|| panic!("token không tồn tại: {name}"))
+            .1
     }
 
     #[test]
     fn wcag_contrast_light_and_dark() {
         for theme in [Theme::Light, Theme::Dark] {
             let t = theme.colors();
-            for (name, fg, bg, min) in pairs() {
-                let r = contrast(fg(t), bg(t));
-                assert!(r >= min, "{theme:?} {name}: {r:.2} < {min}");
+            for (fg, bg, min) in PAIRS {
+                let r = contrast(get(t, fg), get(t, bg));
+                assert!(r >= min, "{theme:?} {fg}/{bg}: {r:.2} < {min}");
             }
         }
+    }
+
+    /// Mọi token phải nằm trong ít nhất một cặp hoặc trong danh sách miễn có lý do (S-8).
+    fn uncovered(names: &[&'static str], pairs: &[(&str, &str, f64)]) -> Vec<&'static str> {
+        names
+            .iter()
+            .copied()
+            .filter(|n| !EXEMPT.contains(n) && !pairs.iter().any(|(a, b, _)| a == n || b == n))
+            .collect()
+    }
+
+    #[test]
+    fn every_token_has_a_contrast_pair_or_exemption() {
+        let names: Vec<_> = LIGHT.named().iter().map(|(n, _)| *n).collect();
+        assert_eq!(uncovered(&names, &PAIRS), Vec::<&str>::new());
+        // mục miễn phải là token có thật và không nằm trong cặp nào
+        for e in EXEMPT {
+            assert!(names.contains(&e), "EXEMPT chứa token lạ: {e}");
+            assert!(
+                !PAIRS.iter().any(|(a, b, _)| *a == e || *b == e),
+                "{e} đã có cặp"
+            );
+        }
+        // Light và Dark có cùng tập tên (S-1)
+        let dark: Vec<_> = DARK.named().iter().map(|(n, _)| *n).collect();
+        assert_eq!(names, dark);
+    }
+
+    #[test]
+    fn uncovered_detects_a_new_token_without_pair() {
+        let mut names: Vec<_> = LIGHT.named().iter().map(|(n, _)| *n).collect();
+        names.push("text_brand"); // token giả
+        assert_eq!(uncovered(&names, &PAIRS), vec!["text_brand"]);
     }
 
     #[test]

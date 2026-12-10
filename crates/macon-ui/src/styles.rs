@@ -2,7 +2,7 @@
 
 /// Kiểu chữ: cỡ, chiều cao dòng (dp) và độ đậm (CSS weight).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TextStyle {
+pub struct TypeStyle {
     /// Cỡ chữ (dp).
     pub size: f32,
     /// Chiều cao dòng (dp).
@@ -12,38 +12,38 @@ pub struct TextStyle {
 }
 
 /// `type.body`.
-pub const BODY: TextStyle = TextStyle {
+pub const BODY: TypeStyle = TypeStyle {
     size: 14.0,
     line_height: 20.0,
     weight: 400,
 };
 /// `type.body_strong`.
-pub const BODY_STRONG: TextStyle = TextStyle {
+pub const BODY_STRONG: TypeStyle = TypeStyle {
     size: 14.0,
     line_height: 20.0,
     weight: 600,
 };
 /// `type.caption`.
-pub const CAPTION: TextStyle = TextStyle {
+pub const CAPTION: TypeStyle = TypeStyle {
     size: 12.0,
     line_height: 16.0,
     weight: 400,
 };
 /// `type.title`.
-pub const TITLE: TextStyle = TextStyle {
+pub const TITLE: TypeStyle = TypeStyle {
     size: 18.0,
     line_height: 24.0,
     weight: 600,
 };
 /// `type.heading`.
-pub const HEADING: TextStyle = TextStyle {
+pub const HEADING: TypeStyle = TypeStyle {
     size: 24.0,
     line_height: 32.0,
     weight: 600,
 };
 
 /// Mọi kiểu chữ (dùng cho kiểm tra: cỡ tối thiểu 12 dp).
-pub const TEXT_STYLES: [TextStyle; 5] = [BODY, BODY_STRONG, CAPTION, TITLE, HEADING];
+pub const TEXT_STYLES: [TypeStyle; 5] = [BODY, BODY_STRONG, CAPTION, TITLE, HEADING];
 
 /// `space.1`.
 pub const SPACE_1: f32 = 4.0;
