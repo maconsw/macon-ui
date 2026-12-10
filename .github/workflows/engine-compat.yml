@@ -1,0 +1,49 @@
+name: engine-compat
+
+# Cross-repo compatibility (ADR 0009): build and test macon-ui against an UNPINNED macon-engine so that engine
+# API breaks surface early. Never runs on pull requests and is not a required check; the pinned `rev` in
+# Cargo.toml remains what main builds against. Manual run: choose a branch/tag/commit of macon-engine.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      engine_ref:
+        description: "macon-engine branch, tag or commit to build against"
+        default: main
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  ENGINE_REF: ${{ inputs.engine_ref || 'main' }}
+
+jobs:
+  engine-compat:
+    name: macon-ui vs macon-engine (${{ inputs.engine_ref || 'main' }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - name: Point macon-engine at ${{ env.ENGINE_REF }} instead of the pinned rev
+        run: |
+          # ENGINE_REF comes from a user-supplied input: validate before use.
+          [[ "$ENGINE_REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "invalid engine_ref"; exit 1; }
+          if [[ "$ENGINE_REF" =~ ^[0-9a-f]{7,40}$ ]]; then key=rev; else key=branch; fi
+          sed -i -E "s#^(macon-engine = \{ git = \"[^\"]+\"), rev = \"[0-9a-f]+\" \}#\1, $key = \"$ENGINE_REF\" }#" Cargo.toml
+          grep -n '^macon-engine' Cargo.toml
+          grep -q "$key = \"$ENGINE_REF\"" Cargo.toml
+          cargo update -p macon-engine
+          grep -A2 'name = "macon-engine"' Cargo.lock
+      - run: cargo check --workspace
+      - run: cargo test --workspace
