@@ -5,6 +5,7 @@ version = 4
 [[package]]
 name = "macon-engine"
 version = "0.0.1"
+source = "git+https://github.com/maconsw/macon-engine?rev=30d26e0309fb3b3e9d69b68f551d894221f32bac#30d26e0309fb3b3e9d69b68f551d894221f32bac"
 
 [[package]]
 name = "macon-ui"

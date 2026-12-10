@@ -9,7 +9,8 @@ license = "MIT OR Apache-2.0"
 publish = false # Chưa kiểm tra tên crate trên crates.io và nhãn hiệu; bỏ khi sẵn sàng phát hành.
 
 [workspace.dependencies]
-macon-engine = { path = "crates/macon-engine" }
+# Ghim theo commit trong giai đoạn phát triển; chuyển sang crates.io khi engine phát hành (ADR 0009).
+macon-engine = { git = "https://github.com/maconsw/macon-engine", rev = "30d26e0309fb3b3e9d69b68f551d894221f32bac" }
 macon-ui = { path = "crates/macon-ui" }
 
 [workspace.lints.rust]

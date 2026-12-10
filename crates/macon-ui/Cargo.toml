@@ -1,6 +1,6 @@
 [package]
 name = "macon-ui"
-description = "Public API va component library cua Macon UI"
+description = "GUI framework cua Macon: widget, state, layout, style, component"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
