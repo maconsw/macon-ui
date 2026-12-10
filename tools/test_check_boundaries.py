@@ -115,6 +115,21 @@ class OsApi(unittest.TestCase):
         self.assertEqual(len(self.run_check({"platform.rs": "use windows::Win32::Foundation::HWND;"}, False)), 1)
         self.assertEqual(len(self.run_check({"widget.rs": "use jni::JNIEnv;"}, False)), 1)
 
+    def test_raw_handle_and_winit_platform_outside_platform(self):
+        for stmt in (
+            "use winit::raw_window_handle::HasWindowHandle;",
+            "use raw_window_handle::HasWindowHandle;",
+            "use winit::platform::windows::WindowExtWindows;",
+        ):
+            self.assertGreaterEqual(len(self.run_check({"render.rs": stmt}, True)), 1, stmt)
+            self.assertEqual(len(self.run_check({"widget.rs": stmt}, False)) >= 1, True, stmt)
+
+    def test_platform_may_use_raw_handle(self):
+        self.assertEqual(self.run_check({"platform.rs": "use winit::raw_window_handle::HasWindowHandle;"}, True), [])
+
+    def test_plain_winit_window_type_not_flagged(self):
+        self.assertEqual(self.run_check({"render.rs": "use winit::window::Window;"}, True), [])
+
     def test_line_number_is_reported(self):
         errs = self.run_check({"render.rs": "fn a() {}\n\nuse web_sys::Window;"}, True)
         self.assertIn(":3:", errs[0])

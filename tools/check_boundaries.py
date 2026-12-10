@@ -30,7 +30,9 @@ ENGINE_GIT = "git+https://github.com/maconsw/macon-engine"
 ENGINE_REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 # Chỉ trong crate macon-engine, module này được dùng API OS.
 PLATFORM_MODULE = "platform"
-OS_PATHS = ("windows", "windows_sys", "winapi", "objc2", "ndk", "jni", "web_sys")
+# `winit::platform::` là phần mở rộng theo nền tảng của winit; `raw_window_handle::` (kể cả `winit::raw_window_handle::`)
+# là handle thô của cửa sổ/display. Kiểu `winit::window::Window` thuần không bị coi là API OS.
+OS_PATHS = ("windows", "windows_sys", "winapi", "objc2", "ndk", "jni", "web_sys", "raw_window_handle", "winit::platform")
 
 _OS_USE = re.compile(r"\b(" + "|".join(OS_PATHS) + r")::")
 _LINE_COMMENT = re.compile(r"//.*")
