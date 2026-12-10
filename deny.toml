@@ -37,6 +37,17 @@ deny = [
     { name = "boa_engine" },
 ]
 
+[advisories]
+# Quét cả crate gián tiếp (cargo-deny >= 0.22.0 đổi mặc định `unmaintained` sang "workspace"; đặt rõ để mọi phiên bản
+# cho cùng kết quả, giống macon-engine).
+unmaintained = "all"
+ignore = [
+    # ttf-parser 0.25.1 không còn được bảo trì (chưa có CVE, không có bản vá). Chỉ vào qua macon-engine ->
+    # cosmic-text 0.19.0 -> fontdb 0.23.0 -> ttf-parser 0.25.1; cùng quyết định với macon-engine/deny.toml.
+    # Gỡ khi fontdb/cosmic-text bỏ ttf-parser. Xem lại trước 2027-03-10 (PM chốt).
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained, chỉ qua macon-engine -> cosmic-text -> fontdb; chờ fontdb chuyển sang skrifa" },
+]
+
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
