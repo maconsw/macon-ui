@@ -17,6 +17,8 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`). Không 
 
 - Lõi **một dòng**: `Insert`/`SetPreedit`/`new`/`set_text` loại ký tự điều khiển.
 - `Insert` chốt preedit: huỷ preedit rồi chèn. Mọi lệnh khác (trừ `SetPreedit`) cũng huỷ preedit trước khi chạy.
+- `Insert` đặt con trỏ sau phần vừa chèn; nếu phần chèn ghép với chữ phía sau thành một grapheme (chèn `e` trước U+0301) thì con trỏ nằm sau grapheme đã ghép.
+- Lọc ký tự điều khiển khỏi preedit cũng ánh xạ lại khoảng `cursor` về đúng ký tự IME đã chỉ.
 - `SetPreedit` đầu tiên xoá vùng chọn. Chữ rỗng tương đương `ClearPreedit`. Khoảng `cursor` không hợp lệ bị bỏ thành `None`.
 - `max_len` đếm grapheme; `with_max_len` và `set_text` cắt chữ dài hơn; `Insert` bị cắt cho vừa.
 - `set_text` với chuỗi trùng chuỗi hiện có là no-op (giữ caret, vùng chọn, preedit) để app phản chiếu `on_change` an toàn.
