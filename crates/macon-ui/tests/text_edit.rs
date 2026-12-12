@@ -165,14 +165,15 @@ fn walk_words(text: &str) -> Vec<usize> {
     let mut s = TextEditState::new(text);
     caret_at(&mut s, 0);
     let mut seen = vec![s.caret()];
-    loop {
+    // Mỗi bước phải tiến ít nhất một byte nên không quá `text.len()` bước; vượt là hồi quy (caret luân phiên).
+    for _ in 0..=text.len() {
         let out = mv(&mut s, Motion::WordRight, false);
         if !out.caret_moved {
-            break;
+            return seen;
         }
         seen.push(s.caret());
     }
-    seen
+    panic!("WordRight không dừng sau {} bước: {seen:?}", text.len());
 }
 
 #[test]
@@ -196,13 +197,21 @@ fn word_left_walks_vietnamese_back_to_each_word_start() {
         let mut expected = word_starts(text);
         expected.reverse();
         let mut seen = Vec::new();
-        loop {
+        // Giới hạn bước như `walk_words`: caret luân phiên thì báo lỗi thay vì treo.
+        let mut stopped = false;
+        for _ in 0..=text.len() {
             let out = mv(&mut s, Motion::WordLeft, false);
             if !out.caret_moved {
+                stopped = true;
                 break;
             }
             seen.push(s.caret());
         }
+        assert!(
+            stopped,
+            "WordLeft không dừng sau {} bước: {seen:?}",
+            text.len()
+        );
         assert_eq!(seen, expected, "{text:?}");
     }
 }
