@@ -15,6 +15,7 @@ pub mod runtime;
 pub mod shortcuts;
 pub mod styles;
 pub mod testing;
+pub mod text_edit;
 pub mod themes;
 pub mod widgets;
 
