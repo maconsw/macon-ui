@@ -6,8 +6,9 @@
 //! - [`audit_text_contrast`]: duyệt một `DisplayList` và báo mọi đoạn chữ có tương phản với nền
 //!   dưới ngưỡng AA (dùng trong golden test của các widget).
 
-use crate::engine::display_list::{ClipShape, DisplayList, Primitive};
+use crate::engine::display_list::{ClipShape, DisplayList, Primitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point, Rect, Size};
+use crate::engine::text::Span;
 
 /// Experimental: Tỉ lệ tương phản tối thiểu WCAG 2.x mức AA cho chữ thường.
 pub const WCAG_AA_NORMAL_TEXT: f32 = 4.5;
@@ -161,6 +162,44 @@ fn background_at(painted: &[Painted], base: Color, p: Point) -> Color {
         .fold(base, |bg, r| blend_over(r.fill, bg))
 }
 
+/// Các phần chữ hiển thị, gộp theo màu hiệu lực: màu của `span` ghi đè màu đoạn; phần không thuộc span nào
+/// dùng `t.color`. Span sai (rỗng, vượt chuỗi, lệch ranh giới ký tự, chồng span trước) bị engine bỏ khi vẽ nên
+/// bỏ ở đây; phần chỉ có khoảng trắng không được kiểm. Mỗi màu xuất hiện một lần, kèm phần chữ mang màu đó.
+fn effective_colors(t: &TextPrimitive) -> Vec<(Color, String)> {
+    let mut spans: Vec<&Span> = t
+        .spans
+        .iter()
+        .filter(|s| {
+            s.range.start < s.range.end
+                && s.range.end <= t.text.len()
+                && t.text.is_char_boundary(s.range.start)
+                && t.text.is_char_boundary(s.range.end)
+        })
+        .collect();
+    spans.sort_by_key(|s| s.range.start);
+    let mut out: Vec<(Color, String)> = Vec::new();
+    let mut add = |color: Color, piece: &str| {
+        if piece.trim().is_empty() {
+            return;
+        }
+        match out.iter_mut().find(|(c, _)| *c == color) {
+            Some((_, text)) => text.push_str(piece),
+            None => out.push((color, piece.to_owned())),
+        }
+    };
+    let mut cursor = 0;
+    for span in spans {
+        if span.range.start < cursor {
+            continue;
+        }
+        add(t.color, &t.text[cursor..span.range.start]);
+        add(span.color.unwrap_or(t.color), &t.text[span.range.clone()]);
+        cursor = span.range.end;
+    }
+    add(t.color, &t.text[cursor..]);
+    out
+}
+
 fn audit_scope(
     list: &DisplayList,
     base: Color,
@@ -194,7 +233,8 @@ fn audit_walk(
                 fill: r.fill,
             }),
             Primitive::Text(t) => {
-                if t.text.trim().is_empty() {
+                let colors = effective_colors(t);
+                if colors.is_empty() {
                     continue;
                 }
                 let origin = Point::new(t.origin.x + offset.x, t.origin.y + offset.y);
@@ -203,16 +243,18 @@ fn audit_walk(
                     continue;
                 }
                 let bg = background_at(painted, base, probe);
-                let ratio = contrast_ratio(t.color, bg);
-                if ratio < WCAG_AA_NORMAL_TEXT {
-                    issues.push(ContrastIssue::new(
-                        t.text.clone(),
-                        origin,
-                        t.color,
-                        bg,
-                        ratio,
-                        WCAG_AA_NORMAL_TEXT,
-                    ));
+                for (color, piece) in colors {
+                    let ratio = contrast_ratio(color, bg);
+                    if ratio < WCAG_AA_NORMAL_TEXT {
+                        issues.push(ContrastIssue::new(
+                            piece,
+                            origin,
+                            color,
+                            bg,
+                            ratio,
+                            WCAG_AA_NORMAL_TEXT,
+                        ));
+                    }
                 }
             }
             Primitive::Viewport(v) => {
@@ -259,6 +301,10 @@ fn audit_walk(
 /// - Viewport là một lớp riêng: nền của nó là `background` hợp lên nền bên dưới; toạ độ bên trong là cục bộ
 ///   nhưng `origin` trong kết quả luôn là toạ độ tuyệt đối.
 /// - Đoạn chữ chỉ có khoảng trắng không được kiểm. Chữ có alpha được hợp lên nền trước khi đo.
+/// - Mỗi màu hiệu lực của đoạn chữ được kiểm riêng: `Span::color` ghi đè `color` của đoạn, phần không thuộc
+///   span nào dùng `color` của đoạn. Mỗi màu vi phạm cho một [`ContrastIssue`] có `text` là phần chữ mang
+///   màu đó (`origin` vẫn là gốc cả đoạn, vì chưa có bố cục để định vị từng phần). Đoạn không có span cho đúng
+///   một issue với toàn bộ chữ.
 /// - Chỉ xét màu nền của rect (viền không được tính). Biến thể `Primitive` mới của engine bị bỏ qua; nội dung
 ///   canvas là việc của app tự kiểm.
 pub fn audit_text_contrast(list: &DisplayList, clear: Color) -> Vec<ContrastIssue> {
@@ -558,6 +604,98 @@ mod tests {
         let issues = audit_text_contrast(&l, hex(0x121212));
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].origin, Point::new(103.0, 54.0));
+    }
+
+    fn text_with_spans(
+        list: &mut DisplayList,
+        s: &str,
+        color: Color,
+        spans: Vec<(std::ops::Range<usize>, Option<Color>)>,
+    ) {
+        let spans = spans
+            .into_iter()
+            .map(|(range, c)| {
+                let mut span = Span::new(range);
+                span.color = c;
+                span
+            })
+            .collect();
+        list.push_text(
+            TextPrimitive::new(Point::new(10.0, 5.0), s, color, TextStyle::new(14.0))
+                .with_spans(spans)
+                .unwrap(),
+        );
+    }
+
+    #[test]
+    fn audit_checks_span_colors_not_just_the_base_color() {
+        // Chữ đen có span #F0F0F0 trên nền trắng: phần span gần như vô hình, phải báo đúng một lần.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 30.0), Color::WHITE);
+        text_with_spans(
+            &mut l,
+            "dark pale",
+            Color::BLACK,
+            vec![(5..9, Some(hex(0xF0F0F0)))],
+        );
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "pale");
+        assert_eq!(issues[0].fg, hex(0xF0F0F0));
+        assert!(issues[0].ratio < 1.2);
+    }
+
+    #[test]
+    fn audit_span_override_can_rescue_a_bad_base_color() {
+        // Màu cơ sở #F0F0F0 trên trắng tệ, nhưng span phủ hết chữ có chữ đen: không còn phần nào dùng màu tệ.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 30.0), Color::WHITE);
+        text_with_spans(
+            &mut l,
+            "abc",
+            hex(0xF0F0F0),
+            vec![(0..3, Some(Color::BLACK))],
+        );
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+        // Span chỉ phủ một phần: phần còn lại vẫn dùng màu cơ sở tệ và bị báo.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 30.0), Color::WHITE);
+        text_with_spans(
+            &mut l,
+            "abc def",
+            hex(0xF0F0F0),
+            vec![(0..3, Some(Color::BLACK))],
+        );
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, " def");
+        assert_eq!(issues[0].fg, hex(0xF0F0F0));
+    }
+
+    #[test]
+    fn audit_spans_without_color_and_blank_spans_add_no_issue() {
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 30.0), Color::WHITE);
+        // Span chỉ đổi cỡ (không màu) dùng màu cơ sở tốt; span khoảng trắng màu tệ không hiển thị gì.
+        text_with_spans(
+            &mut l,
+            "ab cd",
+            Color::BLACK,
+            vec![(0..2, None), (2..3, Some(hex(0xF0F0F0)))],
+        );
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+        // Hai span cùng một màu tệ gộp thành một issue.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 30.0), Color::WHITE);
+        text_with_spans(
+            &mut l,
+            "aXbYc",
+            Color::BLACK,
+            vec![(1..2, Some(hex(0xF0F0F0))), (3..4, Some(hex(0xF0F0F0)))],
+        );
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "XY");
     }
 
     #[test]
