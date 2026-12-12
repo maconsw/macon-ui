@@ -105,6 +105,22 @@ pub struct WidgetState {
     pub pressed: bool,
 }
 
+/// [experimental] Mô hình ứng dụng kiểu Elm (tên tạm): trạng thái ứng dụng nằm trong `self`, widget phát
+/// `Msg`, `update` đổi trạng thái, `view` dựng lại toàn bộ cây mô tả từ trạng thái.
+///
+/// `view` phải là hàm thuần của trạng thái (không I/O, không phụ thuộc thời gian); state riêng của widget
+/// (cuộn, hover...) KHÔNG nằm ở đây mà ở [`UiRuntime`]. Chưa nối vào vòng lặp sự kiện của engine (U5).
+pub trait Ui {
+    /// Thông điệp widget có thể phát ra.
+    type Msg;
+
+    /// Cập nhật trạng thái ứng dụng theo một thông điệp.
+    fn update(&mut self, msg: Self::Msg);
+
+    /// Dựng cây mô tả từ trạng thái hiện tại.
+    fn view(&self) -> Element<Self::Msg>;
+}
+
 /// [experimental] Kết quả một lần `reconcile` (các danh sách theo thứ tự duyệt trước của cây tương ứng).
 #[derive(Debug, Clone, PartialEq, Default)]
 #[non_exhaustive]
@@ -559,5 +575,93 @@ mod runtime_tests {
             rt.reconcile(&keyed_list(&refs)).unwrap();
             assert_eq!(rt.len(), 6, "vòng {round}: root + 5 con, không rò state");
         }
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+    use crate::components::{Element, ElementKind};
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum Msg {
+        Inc,
+        Reset,
+    }
+
+    struct Counter {
+        n: u32,
+    }
+
+    impl Ui for Counter {
+        type Msg = Msg;
+
+        fn update(&mut self, msg: Msg) {
+            match msg {
+                Msg::Inc => self.n += 1,
+                Msg::Reset => self.n = 0,
+            }
+        }
+
+        fn view(&self) -> Element<Msg> {
+            let mut children = vec![
+                Element::label(format!("n = {}", self.n)),
+                Element::button("+", Msg::Inc).with_key("inc"),
+            ];
+            if self.n > 0 {
+                children.push(Element::button("reset", Msg::Reset).with_key("reset"));
+            }
+            Element::column(children)
+        }
+    }
+
+    fn press(tree: &Element<Msg>, key: &str) -> Option<Msg> {
+        tree.children()
+            .iter()
+            .find(|c| c.key().is_some_and(|k| k.as_str() == key))
+            .and_then(|c| match c.kind() {
+                ElementKind::Button { on_press, .. } => on_press.clone(),
+                _ => None,
+            })
+    }
+
+    #[test]
+    fn view_is_a_pure_function_of_model() {
+        let c = Counter { n: 2 };
+        assert_eq!(c.view(), c.view());
+    }
+
+    #[test]
+    fn message_round_trip_updates_model_and_view() {
+        let mut app = Counter { n: 0 };
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&app.view()).unwrap();
+        assert_eq!(rt.len(), 3);
+
+        let msg = press(&app.view(), "inc").expect("nút + có thông điệp");
+        app.update(msg);
+        assert_eq!(app.n, 1);
+
+        let report = rt.reconcile(&app.view()).unwrap();
+        assert_eq!(report.added.len(), 1, "nút reset xuất hiện");
+        assert_eq!(rt.len(), 4);
+
+        app.update(press(&app.view(), "reset").unwrap());
+        assert_eq!(app.n, 0);
+        let report = rt.reconcile(&app.view()).unwrap();
+        assert_eq!(report.removed.len(), 1, "nút reset biến mất, state bị dọn");
+        assert_eq!(rt.len(), 3);
+    }
+
+    #[test]
+    fn widget_state_survives_model_updates() {
+        let mut app = Counter { n: 0 };
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&app.view()).unwrap();
+        let inc = WidgetId::root().keyed_child("inc".into());
+        rt.state_mut(&inc).unwrap().hovered = true;
+        app.update(Msg::Inc);
+        rt.reconcile(&app.view()).unwrap();
+        assert!(rt.state(&inc).unwrap().hovered);
     }
 }
