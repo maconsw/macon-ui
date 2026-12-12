@@ -411,6 +411,11 @@ fn audit_walk(
                 },
             }),
             Primitive::Text(t) => {
+                // Engine không dàn và không vẽ chữ có cỡ cơ sở NaN, vô cực hoặc <= 0 (`shape_spans` trả
+                // `None`, xem `effective_size`), bất kể span: không có gì hiện ra nên không có gì để đo.
+                if !(t.style.size.is_finite() && t.style.size > 0.0) {
+                    continue;
+                }
                 let (colors, spans) = effective_colors(t, max_chars);
                 if colors.is_empty() {
                     continue;
@@ -1488,6 +1493,32 @@ mod tests {
             assert_eq!(issues.len(), 1, "{b:?}: {issues:?}");
             assert_eq!(issues[0].fg, Color::WHITE);
         }
+    }
+
+    #[test]
+    fn audit_skips_text_the_engine_does_not_draw_for_a_bad_base_size() {
+        // Chữ trắng trên nền trắng sẽ bị báo ở cỡ hợp lệ; cỡ NaN, vô cực, 0, âm: engine không vẽ gì nên
+        // không báo và không panic (kể cả khi có span).
+        for size in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.0, -1.0] {
+            for spans in [vec![], vec![coloured(0..2, Color::WHITE)]] {
+                let mut l = white_page();
+                let mut t = TextPrimitive::new(
+                    Point::new(10.0, 5.0),
+                    "abcd",
+                    Color::WHITE,
+                    TextStyle::new(size),
+                );
+                t.spans = spans;
+                l.push_text(t);
+                assert!(
+                    audit_text_contrast(&l, Color::WHITE).is_empty(),
+                    "size {size}"
+                );
+            }
+        }
+        let mut l = white_page();
+        text(&mut l, 10.0, 5.0, "abcd", Color::WHITE);
+        assert_eq!(audit_text_contrast(&l, Color::WHITE).len(), 1);
     }
 
     #[test]
