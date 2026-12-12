@@ -509,6 +509,42 @@ fn advance_split_in_pieces_matches_one_big_advance() {
     assert_eq!(whole.app().log, parts.app().log);
 }
 
+/// `Woken` hẹn một `Notify` và một `Redraw` cùng hạn; hook `Timer` gọi `cx.request_redraw()`.
+struct Mixed;
+
+impl Ui for Mixed {
+    type Msg = ();
+
+    fn update(&mut self, _: ()) {}
+
+    fn view(&self) -> Element<()> {
+        Element::label("m")
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+        match event {
+            PlatformEvent::Woken => {
+                cx.set_timer_after(ms(10)).unwrap();
+                cx.request_redraw_after(ms(10)).unwrap();
+            }
+            PlatformEvent::Timer(_) => cx.request_redraw(),
+            _ => {}
+        }
+        EventFlow::Continue
+    }
+}
+
+#[test]
+fn notify_hook_redraw_and_redraw_timer_due_together_make_one_frame() {
+    let mut h = Harness::new(Mixed, VIEWPORT);
+    h.send(PlatformEvent::Woken);
+    assert_eq!(h.redraw_count(), 0);
+    h.advance(ms(10));
+    assert_eq!(h.redraw_count(), 1, "engine gộp thành một khung");
+    assert_eq!(h.draw_count(), 1);
+    assert_eq!(h.view_count(), 1);
+}
+
 #[test]
 #[should_panic(expected = "không tiến thời gian")]
 fn advance_panics_when_the_app_re_arms_a_zero_delay_timer_forever() {

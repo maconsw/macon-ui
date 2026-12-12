@@ -218,6 +218,11 @@ where
     /// Đưa đúng một sự kiện vào app rồi mô phỏng ranh giới sự kiện của engine.
     fn dispatch(&mut self, event: PlatformEvent) {
         let is_redraw = event == PlatformEvent::RedrawRequested;
+        if is_redraw {
+            // Như `pump` của engine: xử lý `RedrawRequested` là phục vụ mọi yêu cầu vẽ đang chờ (gộp thành
+            // một); yêu cầu phát sinh trong chính khung này mới tạo khung kế tiếp.
+            self.host.take_redraw_request();
+        }
         self.app.handle(event.clone(), &mut self.host);
         if is_redraw {
             self.redraws += 1;
