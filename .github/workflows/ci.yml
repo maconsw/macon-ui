@@ -18,12 +18,58 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
-      # rust-toolchain.toml chọn kênh stable kèm rustfmt, clippy.
+      # rust-toolchain.toml ghim 1.96.0 kèm rustfmt, clippy: CI và máy cục bộ dùng cùng phiên bản, không lệch lint.
       - run: rustup show
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo check --workspace --locked
       - run: cargo test --workspace --locked
+
+  gpu-linux:
+    name: gpu offscreen tests (ubuntu, lavapipe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # Thiếu adapter hoặc font thì test FAIL thay vì in SKIPPED rồi xanh giả (xem tests/engine_contract.rs).
+      MACON_REQUIRE_GPU: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - name: Cài lavapipe (Vulkan phần mềm) và font
+        timeout-minutes: 10
+        run: |
+          # Chỉ thử lại việc cài (lỗi hạ tầng đã gặp bên engine: `apt-get update` không lấy được kho Ubuntu nên
+          # "Package 'mesa-vulkan-drivers' has no installation candidate"). Không đổi bộ test.
+          for attempt in 1 2 3; do
+            if sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1 fonts-dejavu-core fonts-noto-core; then
+              exit 0
+            fi
+            echo "::warning::cài lavapipe/font lần $attempt thất bại, thử lại"
+            sleep $((attempt * 15))
+          done
+          echo "::error::không cài được lavapipe/font sau 3 lần"
+          exit 1
+      - name: Test GPU offscreen (lavapipe)
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          # Luồng mặc định (song song), không cần `--test-threads=1`: engine ghim ở Cargo.toml đã tuần tự hoá mọi thao tác GPU
+          # của OffscreenRenderer bằng một khoá toàn cục (trước khoá, chạy song song trên lavapipe từng bị SIGSEGV). Nếu SIGSEGV
+          # hay treo quay lại, thêm `-- --test-threads=1` và ghi là giới hạn đã biết. `shell: bash` bật pipefail nên lỗi test
+          # không bị `tee` che.
+          cargo test --workspace --locked --no-fail-fast -- --nocapture 2>&1 | tee gpu-test.log
+      - name: Không được xanh giả
+        if: always()
+        shell: bash
+        run: |
+          passed=$(grep -Eo '^test result: ok\. [0-9]+ passed' gpu-test.log | grep -Eo '[0-9]+' | awk '{ s += $1 } END { print s + 0 }')
+          skipped=$(grep -c 'SKIPPED' gpu-test.log || true)
+          {
+            echo "### GPU offscreen trên lavapipe"
+            echo "- test qua: $passed; SKIPPED (thiếu adapter/font, không hợp lệ): $skipped"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$passed" -gt 0 ] || { echo "::error::0 test chạy"; exit 1; }
+          [ "$skipped" -eq 0 ] || { echo "::error::có test bị SKIPPED (thiếu adapter hoặc font)"; exit 1; }
 
   boundaries:
     name: boundaries and licenses
