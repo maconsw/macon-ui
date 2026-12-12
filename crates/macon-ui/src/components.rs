@@ -176,7 +176,11 @@ impl<Msg> Element<Msg> {
         self
     }
 
-    /// Experimental: Chiếm hết chỗ còn lại ở cả hai chiều: `Length::Fill(1.0)` cho rộng và cao.
+    /// Experimental: Đặt `Length::Fill(1.0)` cho cả rộng và cao.
+    ///
+    /// Giới hạn hiện tại: [`layout`](crate::layouts::layout) giữ chỗ chỉ thực hiện `Fill` theo chiều rộng
+    /// (hết bề rộng vùng nội dung của cha). Theo chiều cao, `Fill` đang được xử lý như `Hug` (vừa nội dung,
+    /// không chia phần chỗ còn lại), nên `fill()` chưa làm phần tử đầy chiều cao của cha.
     #[must_use]
     pub fn fill(mut self) -> Self {
         self.layout.width = Length::Fill(1.0);

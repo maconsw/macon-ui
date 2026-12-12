@@ -41,3 +41,5 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không 
 - `FakeHost::draw` thay lệnh vẽ trước thay vì thêm vào lịch sử (như `Context::draw` của engine: gọi lần cuối
   thắng trong một sự kiện). Chỉ có `pending_draw()`/`take_draw()` cho danh sách sẽ được áp dụng; không còn
   `draws()`. Gọi `take_draw()` sau mỗi sự kiện để mô phỏng present.
+- `Element::fill()` chỉ có tác dụng đầy đủ theo chiều rộng; chiều cao `Fill` đang xử lý như `Hug` (đã ghi ở
+  tài liệu của `fill()`).
