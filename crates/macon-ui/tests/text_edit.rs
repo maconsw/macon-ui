@@ -361,6 +361,38 @@ fn max_len_allows_combining_mark_that_merges_into_previous_grapheme() {
 }
 
 #[test]
+fn insert_before_combining_mark_puts_caret_after_merged_grapheme() {
+    // Dấu tổ hợp U+0301 đứng một mình ở đầu chuỗi; chèn "e" ghép thành "é" (một grapheme).
+    let mut s = TextEditState::new("\u{301}x");
+    caret_at(&mut s, 0);
+    let out = ins(&mut s, "e");
+    assert_eq!(s.text(), "e\u{301}x");
+    assert_eq!(
+        s.caret(),
+        "e\u{301}".len(),
+        "con trỏ sau grapheme đã ghép, không lùi về trước"
+    );
+    assert!(out.text_changed && out.caret_moved);
+    assert_eq!(s.selection(), s.caret()..s.caret());
+    // Gõ tiếp thì chữ đi sau "é".
+    ins(&mut s, "y");
+    assert_eq!(s.text(), "e\u{301}yx");
+}
+
+#[test]
+fn insert_before_combining_mark_respects_max_len() {
+    let mut s = TextEditState::new("\u{301}").with_max_len(1);
+    caret_at(&mut s, 0);
+    ins(&mut s, "e");
+    assert_eq!(
+        s.text(),
+        "e\u{301}",
+        "ghép vào một grapheme nên vẫn vừa giới hạn"
+    );
+    assert_eq!(s.caret(), s.text().len());
+}
+
+#[test]
 fn max_len_zero_keeps_text_empty() {
     let mut s = TextEditState::new("abc").with_max_len(0);
     assert_eq!(s.text(), "");

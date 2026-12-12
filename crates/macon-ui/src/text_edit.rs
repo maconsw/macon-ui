@@ -77,6 +77,9 @@ pub enum Motion {
 #[non_exhaustive]
 pub enum EditCommand {
     /// Experimental: chèn chữ tại con trỏ, thay vùng chọn nếu có; cũng là cách chốt preedit của IME.
+    ///
+    /// Con trỏ nằm ngay sau phần vừa chèn. Nếu phần chèn ghép với chữ phía sau thành một grapheme (ví dụ chèn
+    /// `e` trước dấu tổ hợp U+0301), con trỏ nằm sau grapheme đã ghép đó.
     Insert(String),
     /// Experimental: xoá vùng chọn, nếu không có thì xoá grapheme liền trước con trỏ.
     Backspace,
@@ -335,7 +338,7 @@ impl TextEditState {
                 }
                 let caret = sel.start + piece.len();
                 self.text = candidate;
-                self.caret = floor_grapheme(&self.text, caret);
+                self.caret = ceil_grapheme(&self.text, caret);
                 self.anchor = self.caret;
                 return;
             }
@@ -478,6 +481,18 @@ pub fn command_for_key(key: &Key, modifiers: Modifiers) -> Option<EditCommand> {
 /// Loại ký tự điều khiển (xuống dòng, tab, NUL, …): lõi này là một dòng.
 fn strip_controls(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// Ranh giới grapheme nhỏ nhất không nhỏ hơn `byte` (kẹp về cuối chuỗi nếu `byte` quá lớn).
+fn ceil_grapheme(text: &str, byte: usize) -> usize {
+    let floor = floor_grapheme(text, byte);
+    if floor >= byte {
+        return floor;
+    }
+    text_index::next_grapheme(text, floor)
+        .ok()
+        .flatten()
+        .unwrap_or(text.len())
 }
 
 /// Loại ký tự điều khiển khỏi preedit và ánh xạ lại `cursor` sang chỉ số byte của chuỗi đã lọc, để khoảng
