@@ -383,15 +383,15 @@ fn layout_hostile_props_stay_finite() {
     .gap(f32::NAN);
     let tree = run_layout(&root, Size::new(100.0, 100.0), 1.0).expect("layout");
     for n in tree.nodes() {
-        for v in [
-            n.rect.origin.x,
-            n.rect.origin.y,
-            n.rect.size.width,
-            n.rect.size.height,
-        ] {
+        let r = n.rect;
+        assert!(
+            r.origin.x.is_finite() && r.origin.y.is_finite(),
+            "origin phải hữu hạn: {n:?}"
+        );
+        for v in [r.size.width, r.size.height] {
             assert!(
-                v.is_finite() && (v >= 0.0 || n.rect.origin.x == v || n.rect.origin.y == v),
-                "{n:?}"
+                v.is_finite() && v >= 0.0,
+                "kích thước phải hữu hạn, không âm: {n:?}"
             );
         }
     }
