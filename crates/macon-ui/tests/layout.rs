@@ -441,6 +441,23 @@ fn zero_viewport_gives_the_root_a_zero_rect() {
     assert_eq!(tree.nodes()[0].rect, rect(0.0, 0.0, 0.0, 0.0));
 }
 
+// Trọng số là hệ số, không phải chiều dài: tỉ lệ giữa các giá trị hữu hạn lớn được giữ nguyên.
+case!(
+    fill_weights_above_max_dimension_keep_their_ratio,
+    El::row(vec![fillw(1.0e8), fillw(1.0e7)]),
+    (1100.0, 100.0),
+    1.0,
+    [(0.0, 0.0, 1000.0, 10.0), (1000.0, 0.0, 100.0, 10.0)]
+);
+
+case!(
+    fill_weights_near_f32_max_keep_their_ratio,
+    El::row(vec![fillw(f32::MAX), fillw(f32::MAX / 2.0)]),
+    (900.0, 100.0),
+    1.0,
+    [(0.0, 0.0, 600.0, 10.0), (600.0, 0.0, 300.0, 10.0)]
+);
+
 // ---------------------------------------------------------------------------------------------
 // Chữ, nút, panel, stack
 // ---------------------------------------------------------------------------------------------

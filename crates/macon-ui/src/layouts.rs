@@ -627,6 +627,13 @@ struct Flex {
     max: f32,
 }
 
+/// Trọng số `Fill` hợp lệ: số hữu hạn dương; NaN, vô cực và giá trị không dương thành 0. Khác với chiều dài,
+/// trọng số là hệ số nên không bị kẹp vào `MAX_DIMENSION` (tỉ lệ giữa các giá trị hữu hạn lớn được giữ;
+/// `distribute` cộng và chia trong `f64` nên không tràn).
+fn weight_of(w: f32) -> f32 {
+    if w.is_finite() && w > 0.0 { w } else { 0.0 }
+}
+
 /// Con trên trục chính. `floor` là sàn mặc định của loại phần tử (0 trừ chiều cao nút): con `Hug`/`Fill`
 /// không nhỏ hơn `floor`, trừ khi `max` tường minh nhỏ hơn; con `Fixed` bỏ qua `floor`.
 fn flex_of(len: Length, basis: f32, floor: f32, min: f32, max: f32) -> Flex {
@@ -634,7 +641,7 @@ fn flex_of(len: Length, basis: f32, floor: f32, min: f32, max: f32) -> Flex {
     match len {
         Length::Fill(w) => Flex {
             basis: 0.0,
-            weight: sane(w),
+            weight: weight_of(w),
             min: floor_min(min),
             max,
         },
@@ -651,6 +658,11 @@ fn flex_of(len: Length, basis: f32, floor: f32, min: f32, max: f32) -> Flex {
             max,
         },
     }
+}
+
+/// Phần `free` của con có trọng số `weight` trong tổng `total` (tính bằng `f64` để tổng trọng số không tràn).
+fn share(free: f32, weight: f32, total: f64) -> f32 {
+    (f64::from(free) * (f64::from(weight) / total)) as f32
 }
 
 /// Chia `avail` cho các con trên trục chính: con có `basis` lấy đúng cỡ đó, phần còn lại (sau khi trừ
@@ -673,13 +685,13 @@ fn distribute(items: &[Flex], avail: f32, gap: f32) -> Vec<f32> {
     let mut frozen: Vec<bool> = items.iter().map(|f| f.weight <= 0.0).collect();
     let gaps = gap * n.saturating_sub(1) as f32;
     for _ in 0..=n {
-        let mut total = 0.0f32;
+        let mut total = 0.0f64;
         let mut used = gaps;
         for i in 0..n {
             if frozen[i] {
                 used += sizes[i];
             } else {
-                total += items[i].weight;
+                total += f64::from(items[i].weight);
             }
         }
         if total <= 0.0 {
@@ -692,7 +704,7 @@ fn distribute(items: &[Flex], avail: f32, gap: f32) -> Vec<f32> {
             if frozen[i] {
                 continue;
             }
-            let target = free * (items[i].weight / total);
+            let target = share(free, items[i].weight, total);
             clamped[i] = clamp_len(target, items[i].min, items[i].max);
             violation += clamped[i] - target;
         }
@@ -701,7 +713,7 @@ fn distribute(items: &[Flex], avail: f32, gap: f32) -> Vec<f32> {
             if frozen[i] {
                 continue;
             }
-            let target = free * (items[i].weight / total);
+            let target = share(free, items[i].weight, total);
             let v = clamped[i] - target;
             if settle_all || (violation > 0.0 && v > 0.0) || (violation < 0.0 && v < 0.0) {
                 sizes[i] = clamped[i];
@@ -759,7 +771,8 @@ fn align_offset(align: Align, free: f32) -> f32 {
 ///   `Label` và `Button` cũng xếp con (nếu có) kiểu `Stack`, trong vùng nội dung.
 /// - Trục chính: con `Fixed` lấy cỡ đó, con `Hug` lấy cỡ tự nhiên (không co lại khi thiếu chỗ), phần còn
 ///   lại (sau `gap`) chia cho con `Fill(w)` theo trọng số `w`; con vi phạm `min`/`max` bị đóng băng rồi
-///   chia lại. Trọng số không hợp lệ (NaN, âm, vô cực) coi là 0 (con lấy `min`). Thiếu chỗ thì con `Fill`
+///   chia lại. Trọng số không hợp lệ (NaN, âm, vô cực) coi là 0 (con lấy `min`); trọng số hữu hạn không bị kẹp
+///   vào `MAX_DIMENSION` nên tỉ lệ giữa chúng luôn được giữ. Thiếu chỗ thì con `Fill`
 ///   lấy `min` và nội dung tràn ra ngoài (xem `content_size`).
 /// - Với vùng chứa `Hug`, con `Fill` góp cỡ tự nhiên của nó vào kích thước vừa khít của cha (nên cha
 ///   không xẹp về 0).
@@ -1002,9 +1015,9 @@ pub fn layout<Msg>(
                 }
             }
             Mode::Horizontal => {
-                let has_fill = kids
-                    .iter()
-                    .any(|&c| matches!(items[c].props.width, Length::Fill(wt) if sane(wt) > 0.0));
+                let has_fill = kids.iter().any(
+                    |&c| matches!(items[c].props.width, Length::Fill(wt) if weight_of(wt) > 0.0),
+                );
                 let used = kids.iter().map(|&c| w[c]).sum::<f32>() + gaps;
                 let (lead, extra) = if has_fill {
                     (0.0, 0.0)
