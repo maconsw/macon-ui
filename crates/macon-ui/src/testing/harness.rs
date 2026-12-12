@@ -1,6 +1,6 @@
 //! [`Harness`]: chạy một [`UiApp`] trên [`FakeHost`] với thời gian ảo, thuần CPU (không font, không GPU).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::app::UiApp;
 use crate::engine::display_list::DisplayList;
@@ -109,12 +109,40 @@ where
         self
     }
 
-    /// Experimental: Tiến thời gian ảo thêm `by`, bắn các hẹn đến hạn theo thứ tự (hẹn của app thành
-    /// `Timer(id)`; các hẹn vẽ lại gộp thành một `RedrawRequested`), rồi phát khung đang chờ.
+    /// Experimental: Tiến thời gian ảo thêm `by`, bước tới **từng hạn** một: đặt đồng hồ ảo đúng hạn kế
+    /// tiếp (nếu `<=` đích), bắn các hẹn đến hạn đó theo thứ tự (hẹn của app thành `Timer(id)`; các hẹn vẽ
+    /// lại gộp thành một `RedrawRequested`), phát các khung hệ quả rồi mới tiếp tục. Nhờ vậy hẹn đặt trong
+    /// hook tính từ hạn vừa bắn và chuỗi hẹn lặp (nhấp nháy con trỏ, nhấp đúp) bắn đủ số lần.
+    ///
+    /// # Panics
+    /// Nếu app liên tục đặt hẹn đến hạn ngay tại thời điểm hiện tại (quá 64 lần liên tiếp mà không tiến
+    /// thời gian), hoặc tự xin khung mãi (xem [`Harness::send`]).
     pub fn advance(&mut self, by: Duration) -> &mut Self {
-        let fired = self.host.advance(by);
+        let now = self.host.now();
+        let target = now.checked_add(by).unwrap_or(now);
+        let mut stalled = 0;
+        while let Some(deadline) = self.host.next_deadline().filter(|d| *d <= target) {
+            if deadline <= self.host.now() {
+                stalled += 1;
+                assert!(
+                    stalled <= MAX_CASCADE,
+                    "app liên tục đặt hẹn giờ đến hạn ngay: quá {MAX_CASCADE} hẹn không tiến thời gian"
+                );
+            } else {
+                stalled = 0;
+            }
+            self.fire_due(deadline);
+        }
+        // Không còn hẹn nào `<= target`: chỉ còn đặt đồng hồ tới đích.
+        let rest = self.host.advance_to(target);
+        debug_assert!(rest.is_empty(), "còn hẹn đến hạn chưa bắn: {rest:?}");
+        self
+    }
+
+    /// Đặt đồng hồ ảo tới `deadline`, bắn mọi hẹn đến hạn rồi phát các khung hệ quả.
+    fn fire_due(&mut self, deadline: Instant) {
         let mut redraw_due = false;
-        for timer in fired {
+        for timer in self.host.advance_to(deadline) {
             match timer {
                 FiredTimer::Notify(id) => self.dispatch(PlatformEvent::Timer(id)),
                 FiredTimer::Redraw(_) => redraw_due = true,
@@ -124,7 +152,6 @@ where
             self.dispatch(PlatformEvent::RedrawRequested);
         }
         self.drain_redraws();
-        self
     }
 
     /// Experimental: Ép một khung (như hệ điều hành yêu cầu vẽ lại) và trả danh sách vừa present. Dùng

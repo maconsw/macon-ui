@@ -439,3 +439,94 @@ fn context_exposes_viewport_and_scale() {
     h.send(PlatformEvent::Woken);
     assert_eq!(*seen.lock().unwrap(), Some((VIEWPORT, 1.5)));
 }
+
+/// App hẹn lặp: `Woken` đặt một hẹn lặp mỗi 100 ms và một hẹn một lần ở 250 ms; mỗi lần bắn ghi nhãn.
+#[derive(Default)]
+struct Ticker {
+    tick: Option<TimerId>,
+    once: Option<TimerId>,
+    log: Vec<&'static str>,
+}
+
+impl Ui for Ticker {
+    type Msg = ();
+
+    fn update(&mut self, _: ()) {}
+
+    fn view(&self) -> Element<()> {
+        Element::label("t")
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+        match event {
+            PlatformEvent::Woken => {
+                self.tick = Some(cx.set_timer_after(ms(100)).unwrap());
+                self.once = Some(cx.set_timer_after(ms(250)).unwrap());
+            }
+            PlatformEvent::Timer(id) if Some(*id) == self.tick => {
+                self.log.push("tick");
+                // Hẹn lại tính từ thời điểm của hẹn vừa bắn, không phải từ cuối `advance`.
+                self.tick = Some(cx.set_timer_after(ms(100)).unwrap());
+            }
+            PlatformEvent::Timer(id) if Some(*id) == self.once => self.log.push("once"),
+            _ => {}
+        }
+        EventFlow::Continue
+    }
+}
+
+#[test]
+fn advance_steps_through_every_deadline_so_a_repeating_timer_fires_each_time() {
+    let mut h = Harness::new(Ticker::default(), VIEWPORT);
+    h.send(PlatformEvent::Woken);
+    let start = h.host().now();
+    h.advance(Duration::from_secs(1));
+    let ticks = h.app().log.iter().filter(|l| **l == "tick").count();
+    assert_eq!(ticks, 10, "hẹn lặp 100 ms trong 1 s: {:?}", h.app().log);
+    assert_eq!(h.host().now() - start, Duration::from_secs(1));
+    assert_eq!(h.host().pending_timers(), 1, "hẹn lặp kế tiếp đang chờ");
+}
+
+#[test]
+fn advance_fires_timers_in_deadline_order_across_re_arms() {
+    let mut h = Harness::new(Ticker::default(), VIEWPORT);
+    h.send(PlatformEvent::Woken);
+    h.advance(ms(300));
+    // 100, 200, một lần ở 250, rồi 300.
+    assert_eq!(h.app().log, ["tick", "tick", "once", "tick"]);
+}
+
+#[test]
+fn advance_split_in_pieces_matches_one_big_advance() {
+    let mut whole = Harness::new(Ticker::default(), VIEWPORT);
+    whole.send(PlatformEvent::Woken);
+    whole.advance(ms(700));
+    let mut parts = Harness::new(Ticker::default(), VIEWPORT);
+    parts.send(PlatformEvent::Woken);
+    for _ in 0..7 {
+        parts.advance(ms(100));
+    }
+    assert_eq!(whole.app().log, parts.app().log);
+}
+
+#[test]
+#[should_panic(expected = "không tiến thời gian")]
+fn advance_panics_when_the_app_re_arms_a_zero_delay_timer_forever() {
+    struct Storm;
+    impl Ui for Storm {
+        type Msg = ();
+        fn update(&mut self, _: ()) {}
+        fn view(&self) -> Element<()> {
+            Element::label("s")
+        }
+        fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+            if matches!(event, PlatformEvent::Woken | PlatformEvent::Timer(_)) {
+                cx.set_timer_after(Duration::ZERO).unwrap();
+            }
+            EventFlow::Continue
+        }
+    }
+    let mut h = Harness::new(Storm, VIEWPORT);
+    h.send(PlatformEvent::Woken);
+    h.advance(ms(1));
+}
