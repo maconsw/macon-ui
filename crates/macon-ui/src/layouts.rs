@@ -276,7 +276,8 @@ pub struct LayoutNode {
     /// Kích thước nội tại, trước khi áp `Length`/`min`/`max`: hộp chữ của nhãn/nút, hoặc kích thước vừa
     /// khít của vùng chứa.
     pub measured: Size,
-    /// Kích thước toàn bộ nội dung của các con (dùng để cuộn); lớn hơn `content` thì có thể cuộn.
+    /// Kích thước toàn bộ nội dung của các con (dùng để cuộn): bao hộp của rect thật của các con, tính từ góc
+    /// `content`; lớn hơn `content` thì có thể cuộn.
     pub content_size: Size,
     /// Chỉ số của cha trong [`LayoutTree::nodes`]; `None` với gốc.
     pub parent: Option<usize>,
@@ -501,6 +502,8 @@ fn intrinsic_size<Msg>(
 /// - Kết quả kẹp theo `min`/`max`, rồi snap vào pixel vật lý. Mọi chiều dài, padding và `gap` được kẹp
 ///   vào `[0, MAX_DIMENSION]` (giá trị không hợp lệ thành 0), nên rect phát ra luôn hữu hạn.
 /// - Padding lớn hơn rect làm vùng nội dung rỗng và nằm trên cạnh rect (không bao giờ ra ngoài rect).
+/// - `content_size` là bao hộp của rect thật của các con, tính từ góc vùng nội dung (con `Fill` tính
+///   theo bề rộng đã đặt, không phải kích thước "hug").
 /// - `ScrollView` cắt (`clip`) con theo rect của nó; `scroll_offset` trong `runtime` chưa được dùng.
 ///
 /// Lỗi: [`LayoutError::InvalidViewport`] nếu viewport không hữu hạn, âm hoặc lớn hơn [`MAX_DIMENSION`]
@@ -655,10 +658,26 @@ pub fn layout<Msg>(
                 intrinsic[i].width.max(stacked[i].width) + pad.horizontal(),
                 intrinsic[i].height.max(stacked[i].height) + pad.vertical(),
             ),
-            content_size: stacked[i],
+            content_size: Size::new(0.0, 0.0), // điền sau khi mọi con đã có rect thật
             parent,
             depth,
         });
+    }
+
+    // Bao hộp của rect thật của các con (từ góc vùng nội dung của cha), để `content_size` phản ánh
+    // đúng cả con `Fill`/`Stretch` và phần dịch của `align`.
+    let mut extent = vec![Size::new(0.0, 0.0); n];
+    for node in &nodes {
+        if let Some(p) = node.parent {
+            let origin = nodes[p].content.origin;
+            let right = node.rect.origin.x + node.rect.size.width - origin.x;
+            let bottom = node.rect.origin.y + node.rect.size.height - origin.y;
+            extent[p].width = extent[p].width.max(right);
+            extent[p].height = extent[p].height.max(bottom);
+        }
+    }
+    for (node, size) in nodes.iter_mut().zip(extent) {
+        node.content_size = size;
     }
     Ok(LayoutTree::from_nodes(nodes))
 }

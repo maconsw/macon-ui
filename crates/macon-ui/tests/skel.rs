@@ -480,6 +480,31 @@ fn layout_fractional_viewport_snaps_the_root_rect_too() {
 }
 
 #[test]
+fn layout_content_size_uses_the_real_rects_of_fill_children() {
+    let root = El::panel(vec![
+        El::column(vec![
+            El::label("x").width(Length::Fill(1.0)),
+            fixed(30.0, 5.0),
+        ])
+        .width(Length::Fixed(100.0))
+        .gap(2.0),
+    ]);
+    let tree = run_layout(&root, Size::new(200.0, 200.0), 1.0).expect("layout");
+    let n = tree.nodes();
+    assert_eq!(
+        n[2].rect.size.width, 100.0,
+        "Fill choán hết bề ngang của cha"
+    );
+    assert_eq!(n[1].content_size.width, 100.0);
+    assert_eq!(
+        n[1].content_size.height,
+        n[2].rect.size.height + 2.0 + 5.0,
+        "cao theo rect thật của các con và gap"
+    );
+    assert_eq!(n[2].content_size, Size::new(0.0, 0.0), "lá không có con");
+}
+
+#[test]
 fn layout_padding_larger_than_the_rect_keeps_content_on_the_rect() {
     let root = El::column(vec![fixed(1.0, 1.0)]).padding(Insets::all(150.0));
     let tree = run_layout(&root, Size::new(100.0, 100.0), 1.0).expect("layout");
