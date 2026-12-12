@@ -458,6 +458,64 @@ case!(
     [(0.0, 0.0, 600.0, 10.0), (600.0, 0.0, 300.0, 10.0)]
 );
 
+// `justify` không có tác dụng khi có con `Fill`, kể cả khi `max` chặn con đó và còn dư chỗ.
+case!(
+    row_fill_capped_by_max_ignores_justify_end,
+    El::row(vec![fillw(1.0).max_size(Size::new(30.0, no_max()))]).justify(Justify::End),
+    (200.0, 100.0),
+    1.0,
+    [(0.0, 0.0, 30.0, 10.0)]
+);
+
+case!(
+    column_fill_capped_by_max_ignores_justify_end,
+    El::column(vec![fillh(1.0).max_size(Size::new(no_max(), 30.0))]).justify(Justify::End),
+    (200.0, 100.0),
+    1.0,
+    [(0.0, 0.0, 20.0, 30.0)]
+);
+
+// Cha `Hug` lấy cỡ tự nhiên của con đã kẹp `min`/`max`, nên cha được căn giữa theo bề rộng đã kẹp.
+case!(
+    hug_parent_uses_the_clamped_width_of_a_fixed_child_over_max,
+    El::column(vec![El::column(vec![
+        bx(50.0, 10.0).max_size(Size::new(20.0, no_max()))
+    ])])
+    .align(Align::Center),
+    (200.0, 100.0),
+    1.0,
+    [(90.0, 0.0, 20.0, 10.0), (90.0, 0.0, 20.0, 10.0)]
+);
+
+case!(
+    hug_parent_uses_the_clamped_width_of_a_fixed_child_under_min,
+    El::column(vec![El::column(vec![
+        bx(5.0, 10.0).min_size(Size::new(20.0, 0.0))
+    ])])
+    .align(Align::Center),
+    (200.0, 100.0),
+    1.0,
+    [(90.0, 0.0, 20.0, 10.0), (90.0, 0.0, 20.0, 10.0)]
+);
+
+// Ba con `Fill(1)` chia 100: con A bị `max` chặn (vi phạm âm), con B bị `min` nâng (vi phạm dương). Tổng vi
+// phạm âm nên chỉ A bị đóng băng (10); B và C chia lại 90 thành 45 + 45. Đóng băng cả B ở 40 sẽ cho C 50.
+case!(
+    row_fill_freezes_only_the_violators_matching_the_total_sign,
+    El::row(vec![
+        fillw(1.0).max_size(Size::new(10.0, no_max())),
+        fillw(1.0).min_size(Size::new(40.0, 0.0)),
+        fillw(1.0)
+    ]),
+    (100.0, 100.0),
+    1.0,
+    [
+        (0.0, 0.0, 10.0, 10.0),
+        (10.0, 0.0, 45.0, 10.0),
+        (55.0, 0.0, 45.0, 10.0)
+    ]
+);
+
 // ---------------------------------------------------------------------------------------------
 // Chữ, nút, panel, stack
 // ---------------------------------------------------------------------------------------------
