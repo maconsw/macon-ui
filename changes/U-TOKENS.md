@@ -25,3 +25,5 @@ Hợp alpha: `styles::blend_over` (và `contrast_ratio` cho màu có alpha) hợ
 `audit_text_contrast` tính nền theo từng điểm thăm dò qua các lớp (viewport trong suốt ghép lên nền bên dưới tại đúng điểm đó) và bỏ qua viewport lồng trong viewport hoặc rỗng, như engine.
 
 `audit_text_contrast` vẫn kiểm chữ bị clip một phần (điểm thăm dò dời vào phần giao với clip) thay vì bỏ cả đoạn.
+
+`ColorRole::OnBackground` (cộng thêm): `on_background` và `on_surface` là hai trường độc lập nên cần hai vai trò; doc không còn nói chúng "luôn bằng nhau" (chỉ theme dựng sẵn đặt bằng nhau).

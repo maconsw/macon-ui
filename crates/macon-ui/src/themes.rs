@@ -116,7 +116,10 @@ pub enum ColorRole {
     Surface,
     /// `surface_variant`.
     SurfaceVariant,
-    /// `on_surface` (cũng là `on_background`: hai token luôn bằng nhau).
+    /// `on_background`. Hai trường `on_background` và `on_surface` độc lập; theme dựng sẵn đặt chúng bằng nhau
+    /// nhưng theme tuỳ biến thì không bắt buộc.
+    OnBackground,
+    /// `on_surface`.
     OnSurface,
     /// `text_secondary`.
     TextSecondary,
@@ -236,6 +239,7 @@ impl ColorTokens {
             ColorRole::Background => self.background,
             ColorRole::Surface => self.surface,
             ColorRole::SurfaceVariant => self.surface_variant,
+            ColorRole::OnBackground => self.on_background,
             ColorRole::OnSurface => self.on_surface,
             ColorRole::TextSecondary => self.text_secondary,
             ColorRole::Primary => self.primary,
@@ -1078,6 +1082,7 @@ mod tests {
             (ColorRole::Background, "background"),
             (ColorRole::Surface, "surface"),
             (ColorRole::SurfaceVariant, "surface_variant"),
+            (ColorRole::OnBackground, "on_background"),
             (ColorRole::OnSurface, "on_surface"),
             (ColorRole::TextSecondary, "text_secondary"),
             (ColorRole::Primary, "primary"),
@@ -1094,7 +1099,22 @@ mod tests {
         ] {
             assert_eq!(c.role(role), named[token], "{token}");
         }
-        assert_eq!(c.on_surface, c.on_background);
+        // Hai vai trò trỏ vào hai trường riêng: đổi một trường không kéo theo trường kia.
+        let mut custom = c;
+        custom.on_background = Color::rgb(0.25, 0.5, 0.75);
+        assert_eq!(custom.role(ColorRole::OnBackground), custom.on_background);
+        assert_eq!(custom.role(ColorRole::OnSurface), c.on_surface);
+        assert_ne!(
+            custom.role(ColorRole::OnBackground),
+            custom.role(ColorRole::OnSurface)
+        );
+    }
+
+    #[test]
+    fn built_in_themes_set_on_background_equal_to_on_surface() {
+        for (name, t) in both() {
+            assert_eq!(t.colors.on_surface, t.colors.on_background, "{name}");
+        }
     }
 
     #[test]
