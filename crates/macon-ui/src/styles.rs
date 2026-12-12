@@ -53,6 +53,33 @@ fn linear_to_srgb(l: f64) -> f64 {
     }
 }
 
+/// Hợp `src` lên `dst` như pipeline `ALPHA_BLENDING` của engine trên bề mặt sRGB: màu hợp trong không gian
+/// tuyến tính (`dst` là màu thẳng, không nhân trước alpha), alpha kết quả `sa + da * (1 - sa)`. Alpha NaN
+/// coi là đục; kênh màu NaN coi là 0, kênh ngoài [0, 1] bị kẹp.
+fn composite(src: Color, dst: Color) -> Color {
+    let sa = sanitize(src.a, 1.0);
+    let da = sanitize(dst.a, 1.0);
+    let mix = |s: f32, d: f32| {
+        let (s, d) = (sanitize(s, 0.0), sanitize(d, 0.0));
+        // Đục hoặc trong suốt hẳn: lấy nguyên kênh, không đi vòng qua tuyến tính (tránh sai số làm tròn).
+        if sa >= 1.0 {
+            s as f32
+        } else if sa <= 0.0 {
+            d as f32
+        } else {
+            linear_to_srgb(
+                (srgb_to_linear(s) * sa + srgb_to_linear(d) * (1.0 - sa)).clamp(0.0, 1.0),
+            ) as f32
+        }
+    };
+    Color::new(
+        mix(src.r, dst.r),
+        mix(src.g, dst.g),
+        mix(src.b, dst.b),
+        (sa + da * (1.0 - sa)) as f32,
+    )
+}
+
 /// Experimental: Hợp `fg` (có alpha) lên `bg` được coi là đục; kết quả đục (alpha = 1). Kênh ngoài [0, 1]
 /// bị kẹp, NaN ở kênh màu coi là 0, NaN ở alpha coi là đục.
 ///
@@ -60,13 +87,8 @@ fn linear_to_srgb(l: f64) -> f64 {
 /// sang tuyến tính trước khi trộn alpha trên bề mặt sRGB. Vì vậy đen α 0,5 trên trắng ra sRGB ≈ 0,735
 /// (độ sáng tương đối 0,5), không phải 0,5 như khi trộn thẳng trên kênh sRGB.
 pub fn blend_over(fg: Color, bg: Color) -> Color {
-    let a = sanitize(fg.a, 1.0);
-    let mix = |f: f32, b: f32| {
-        let lin =
-            srgb_to_linear(sanitize(f, 0.0)) * a + srgb_to_linear(sanitize(b, 0.0)) * (1.0 - a);
-        linear_to_srgb(lin.clamp(0.0, 1.0)) as f32
-    };
-    Color::rgb(mix(fg.r, bg.r), mix(fg.g, bg.g), mix(fg.b, bg.b))
+    let c = composite(fg, Color::rgb(bg.r, bg.g, bg.b));
+    Color::rgb(c.r, c.g, c.b)
 }
 
 /// Experimental: Độ sáng tương đối WCAG 2.x của màu (bỏ qua alpha), trong [0, 1].
@@ -127,11 +149,30 @@ impl ContrastIssue {
     }
 }
 
-/// Một rect đã vẽ, kèm vùng clip hiệu lực (toạ độ tuyệt đối).
+/// Một thứ đã vẽ lên lớp, kèm vùng clip hiệu lực (toạ độ tuyệt đối).
 struct Painted {
     rect: Rect,
     clip: Option<Rect>,
-    fill: Color,
+    paint: Paint,
+}
+
+enum Paint {
+    /// Rect tô màu (có thể có alpha).
+    Fill(Color),
+    /// Ảnh ghép của một viewport: nền của nó (có thể có alpha) và các rect đã vẽ bên trong.
+    Layer {
+        background: Color,
+        inner: Vec<Painted>,
+    },
+}
+
+/// Lớp đang duyệt: khung gốc (`below` là `None`) hoặc nội dung một viewport (`below` là lớp chứa nó).
+struct Scope<'a> {
+    /// Màu xoá của lớp: `clear` đã hợp lên đen với khung gốc, `background` của viewport với viewport.
+    base: Color,
+    /// Mọi thứ đã vẽ trên lớp này cho tới điểm đang duyệt.
+    painted: Vec<Painted>,
+    below: Option<&'a Scope<'a>>,
 }
 
 fn inside(rect: Rect, clip: Option<Rect>, p: Point) -> bool {
@@ -154,12 +195,25 @@ fn narrow(clip: Option<Rect>, to: Rect) -> Option<Rect> {
     Some(clip.map_or(to, |c| intersect(c, to)))
 }
 
-/// Màu nền hợp (đục) tại `p`: bắt đầu từ `base`, chồng lần lượt các rect đã vẽ chứa `p`.
-fn background_at(painted: &[Painted], base: Color, p: Point) -> Color {
+/// Màu (có alpha) tại `p` của một lớp: bắt đầu từ `base`, chồng lần lượt những gì đã vẽ chứa `p`.
+fn color_at(base: Color, painted: &[Painted], p: Point) -> Color {
     painted
         .iter()
         .filter(|r| inside(r.rect, r.clip, p))
-        .fold(base, |bg, r| blend_over(r.fill, bg))
+        .fold(base, |acc, r| match &r.paint {
+            Paint::Fill(c) => composite(*c, acc),
+            Paint::Layer { background, inner } => composite(color_at(*background, inner, p), acc),
+        })
+}
+
+/// Màu nền (đục) mà người dùng thấy tại `p` trên `scope`: lớp của nó ghép lên mọi lớp bên dưới, đúng thứ tự
+/// engine vẽ (viewport vẽ vào texture riêng rồi blit lên lớp chứa nó). Tính riêng cho từng điểm.
+fn backdrop(scope: &Scope<'_>, p: Point) -> Color {
+    let own = color_at(scope.base, &scope.painted, p);
+    match scope.below {
+        None => own,
+        Some(below) => composite(own, backdrop(below, p)),
+    }
 }
 
 /// Các phần chữ hiển thị, gộp theo màu hiệu lực: màu của `span` ghi đè màu đoạn; phần không thuộc span nào
@@ -200,23 +254,11 @@ fn effective_colors(t: &TextPrimitive) -> Vec<(Color, String)> {
     out
 }
 
-fn audit_scope(
-    list: &DisplayList,
-    base: Color,
-    offset: Point,
-    clip: Option<Rect>,
-    issues: &mut Vec<ContrastIssue>,
-) {
-    let mut painted: Vec<Painted> = Vec::new();
-    audit_walk(list, base, offset, clip, &mut painted, issues);
-}
-
 fn audit_walk(
     list: &DisplayList,
-    base: Color,
+    scope: &mut Scope<'_>,
     offset: Point,
     clip: Option<Rect>,
-    painted: &mut Vec<Painted>,
     issues: &mut Vec<ContrastIssue>,
 ) {
     let shift = |r: Rect| {
@@ -227,10 +269,10 @@ fn audit_walk(
     };
     for primitive in list.iter() {
         match primitive {
-            Primitive::Rect(r) => painted.push(Painted {
+            Primitive::Rect(r) => scope.painted.push(Painted {
                 rect: shift(r.rect),
                 clip,
-                fill: r.fill,
+                paint: Paint::Fill(r.fill),
             }),
             Primitive::Text(t) => {
                 let colors = effective_colors(t);
@@ -242,7 +284,8 @@ fn audit_walk(
                 if clip.is_some_and(|c| !c.contains(probe)) {
                     continue;
                 }
-                let bg = background_at(painted, base, probe);
+                let c = backdrop(scope, probe);
+                let bg = Color::rgb(c.r, c.g, c.b);
                 for (color, piece) in colors {
                     let ratio = contrast_ratio(color, bg);
                     if ratio < WCAG_AA_NORMAL_TEXT {
@@ -258,23 +301,42 @@ fn audit_walk(
                 }
             }
             Primitive::Viewport(v) => {
+                // Engine bỏ qua viewport lồng trong viewport và viewport rỗng/không hữu hạn.
                 let rect = shift(v.rect);
-                // Nền của viewport được xoá trước khi vẽ nội dung; nếu nó có alpha thì hợp lên nền bên dưới.
-                let under = background_at(painted, base, rect.origin);
-                let inner_base = blend_over(v.background, under);
-                painted.push(Painted {
+                let drawable = rect.origin.x.is_finite()
+                    && rect.origin.y.is_finite()
+                    && rect.size.width.is_finite()
+                    && rect.size.height.is_finite()
+                    && rect.size.width > 0.0
+                    && rect.size.height > 0.0;
+                if scope.below.is_some() || !drawable {
+                    continue;
+                }
+                // Toạ độ trong viewport là cục bộ; chỉ phần trong `rect` hiện ra. Nền của viewport (có thể có
+                // alpha) được ghép lên nền bên dưới tại TỪNG điểm thăm dò, nên lớp lưu lại để tra theo điểm.
+                let inner = {
+                    let mut layer = Scope {
+                        base: v.background,
+                        painted: Vec::new(),
+                        below: Some(&*scope),
+                    };
+                    audit_walk(
+                        &v.content,
+                        &mut layer,
+                        rect.origin,
+                        narrow(clip, rect),
+                        issues,
+                    );
+                    layer.painted
+                };
+                scope.painted.push(Painted {
                     rect,
                     clip,
-                    fill: inner_base,
+                    paint: Paint::Layer {
+                        background: v.background,
+                        inner,
+                    },
                 });
-                // Toạ độ trong viewport là cục bộ; chỉ phần trong `rect` hiện ra.
-                audit_scope(
-                    &v.content,
-                    inner_base,
-                    rect.origin,
-                    narrow(clip, rect),
-                    issues,
-                );
             }
             Primitive::Clip(g) => {
                 let inner = match g.shape() {
@@ -282,7 +344,7 @@ fn audit_walk(
                     // Hình clip tương lai: chưa biết giao thế nào, giữ nguyên clip hiện tại.
                     _ => clip,
                 };
-                audit_walk(g.content(), base, offset, inner, painted, issues);
+                audit_walk(g.content(), scope, offset, inner, issues);
             }
             // Biến thể tương lai của engine: chưa biết cách tính nền, bỏ qua.
             _ => {}
@@ -298,8 +360,12 @@ fn audit_walk(
 ///   alpha được hợp bằng [`blend_over`].
 /// - Rect chỉ có hiệu lực trong vùng clip của nó. Đoạn chữ có điểm thăm dò nằm ngoài clip thì không hiện,
 ///   nên không bị báo.
-/// - Viewport là một lớp riêng: nền của nó là `background` hợp lên nền bên dưới; toạ độ bên trong là cục bộ
-///   nhưng `origin` trong kết quả luôn là toạ độ tuyệt đối.
+/// - Viewport là một lớp riêng (engine vẽ nó vào texture rồi ghép lên khung): nền của nó là `background` và
+///   các rect bên trong, ghép lên nền bên dưới **tại từng điểm thăm dò**, nên viewport trong suốt đặt trên
+///   nền thay đổi theo vị trí vẫn ra đúng màu. Toạ độ bên trong là cục bộ nhưng `origin` trong kết quả luôn
+///   là toạ độ tuyệt đối. Như engine, viewport lồng trong viewport và viewport rỗng/không hữu hạn bị bỏ qua
+///   (kể cả nội dung); không mô hình hoá giới hạn kích thước texture của GPU.
+/// - Phép hợp alpha trong không gian tuyến tính, khớp engine (xem [`blend_over`]).
 /// - Đoạn chữ chỉ có khoảng trắng không được kiểm. Chữ có alpha được hợp lên nền trước khi đo.
 /// - Mỗi màu hiệu lực của đoạn chữ được kiểm riêng: `Span::color` ghi đè `color` của đoạn, phần không thuộc
 ///   span nào dùng `color` của đoạn. Mỗi màu vi phạm cho một [`ContrastIssue`] có `text` là phần chữ mang
@@ -309,13 +375,12 @@ fn audit_walk(
 ///   canvas là việc của app tự kiểm.
 pub fn audit_text_contrast(list: &DisplayList, clear: Color) -> Vec<ContrastIssue> {
     let mut issues = Vec::new();
-    audit_scope(
-        list,
-        blend_over(clear, Color::BLACK),
-        Point::default(),
-        None,
-        &mut issues,
-    );
+    let mut root = Scope {
+        base: blend_over(clear, Color::BLACK),
+        painted: Vec::new(),
+        below: None,
+    };
+    audit_walk(list, &mut root, Point::default(), None, &mut issues);
     issues
 }
 
@@ -696,6 +761,105 @@ mod tests {
         let issues = audit_text_contrast(&l, Color::WHITE);
         assert_eq!(issues.len(), 1, "{issues:?}");
         assert_eq!(issues[0].text, "XY");
+    }
+
+    #[test]
+    fn audit_translucent_viewport_blends_per_probe_point_not_at_its_origin() {
+        // Nền dưới viewport đổi từ trắng sang đen tại x = 150; viewport trong suốt hẳn trải qua cả hai nửa.
+        // Chữ sáng ở nửa trắng bị báo, chữ sáng ở nửa đen thì không (trước đây cả hai dùng nền tại origin).
+        let build = |x: f32| {
+            let mut content = DisplayList::new();
+            text(&mut content, x, 4.0, "t", hex(0xE8E8E8));
+            let mut l = DisplayList::new();
+            fill(&mut l, rect(0.0, 0.0, 150.0, 200.0), Color::WHITE);
+            fill(&mut l, rect(150.0, 0.0, 150.0, 200.0), Color::BLACK);
+            l.push_viewport(ViewportPrimitive::new(
+                rect(100.0, 50.0, 100.0, 100.0),
+                Color::new(1.0, 1.0, 1.0, 0.0),
+                content,
+            ));
+            l
+        };
+        // Cục bộ x = 10 -> tuyệt đối 110, trên nửa trắng.
+        let issues = audit_text_contrast(&build(10.0), Color::BLACK);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].bg, Color::WHITE);
+        // Cục bộ x = 60 -> tuyệt đối 160, trên nửa đen.
+        assert!(audit_text_contrast(&build(60.0), Color::BLACK).is_empty());
+    }
+
+    #[test]
+    fn audit_translucent_viewport_composites_in_linear_space_over_what_is_below() {
+        // Viewport nền đen α 0,5 trên nền trắng: nền thấy được là sRGB 0,7354 (độ sáng 0,5), tương phản
+        // với chữ trắng 1,05 / 0,55; nền viewport không bị coi là đục.
+        let mut content = DisplayList::new();
+        text(&mut content, 5.0, 5.0, "v", Color::WHITE);
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 200.0), Color::WHITE);
+        l.push_viewport(ViewportPrimitive::new(
+            rect(10.0, 10.0, 100.0, 100.0),
+            Color::new(0.0, 0.0, 0.0, 0.5),
+            content,
+        ));
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!((issues[0].bg.r - 0.7354).abs() < 1e-4, "{:?}", issues[0].bg);
+        assert!((issues[0].ratio - 1.05 / 0.55).abs() < 1e-3);
+    }
+
+    #[test]
+    fn audit_text_after_a_viewport_sees_its_pixels() {
+        // Chữ ngoài viewport nhưng vẽ sau nó, đè lên vùng viewport: nền là viewport ghép lên nền dưới.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 200.0), Color::WHITE);
+        l.push_viewport(ViewportPrimitive::new(
+            rect(0.0, 0.0, 100.0, 100.0),
+            hex(0x000000),
+            DisplayList::new(),
+        ));
+        text(&mut l, 10.0, 10.0, "over", hex(0x1C1C1C));
+        assert_eq!(audit_text_contrast(&l, Color::WHITE).len(), 1);
+        text(&mut l, 150.0, 150.0, "outside", hex(0x1C1C1C));
+        assert_eq!(audit_text_contrast(&l, Color::WHITE).len(), 1);
+    }
+
+    #[test]
+    fn audit_skips_nested_viewports_like_the_engine() {
+        // Viewport trong viewport không được vẽ: chữ tệ bên trong nó không được báo.
+        let mut deep = DisplayList::new();
+        text(&mut deep, 1.0, 1.0, "never drawn", hex(0xFAFAFA));
+        let mut mid = DisplayList::new();
+        mid.push_viewport(ViewportPrimitive::new(
+            rect(0.0, 0.0, 50.0, 50.0),
+            Color::WHITE,
+            deep,
+        ));
+        text(&mut mid, 60.0, 60.0, "drawn", hex(0xFAFAFA));
+        let mut l = DisplayList::new();
+        l.push_viewport(ViewportPrimitive::new(
+            rect(0.0, 0.0, 100.0, 100.0),
+            Color::WHITE,
+            mid,
+        ));
+        let issues = audit_text_contrast(&l, Color::BLACK);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "drawn");
+    }
+
+    #[test]
+    fn audit_skips_empty_and_non_finite_viewports() {
+        for r in [
+            rect(0.0, 0.0, 0.0, 50.0),
+            rect(0.0, 0.0, 50.0, -1.0),
+            rect(f32::NAN, 0.0, 50.0, 50.0),
+            rect(0.0, 0.0, f32::INFINITY, 50.0),
+        ] {
+            let mut content = DisplayList::new();
+            text(&mut content, 1.0, 1.0, "x", hex(0xFAFAFA));
+            let mut l = DisplayList::new();
+            l.push_viewport(ViewportPrimitive::new(r, Color::WHITE, content));
+            assert!(audit_text_contrast(&l, Color::BLACK).is_empty(), "{r:?}");
+        }
     }
 
     #[test]

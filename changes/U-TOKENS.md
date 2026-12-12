@@ -21,3 +21,5 @@ Chỉnh so với bảng màu của kế hoạch: `success` sáng `#2E7D32` → `
 Hợp alpha: `styles::blend_over` (và `contrast_ratio` cho màu có alpha) hợp trong không gian tuyến tính rồi đổi lại sRGB, khớp engine (engine đổi sRGB sang tuyến tính trước khi trộn alpha). Hệ quả: đen α 0,5 trên trắng ra sRGB 0,735 (không phải 0,5). Theme tối: `state_layers.hover`/`pressed` giảm từ 0,08/0,12 xuống 0,03/0,04, vì với phép hợp đúng thì lớp 0,08/0,12 làm `text_secondary` chỉ còn 3,49:1 / 2,8:1 trên `surface`.
 
 `audit_text_contrast` kiểm từng màu hiệu lực của đoạn chữ (cả `Span::color`), không chỉ `TextPrimitive::color`; mỗi màu vi phạm cho một `ContrastIssue` có `text` là phần chữ mang màu đó.
+
+`audit_text_contrast` tính nền theo từng điểm thăm dò qua các lớp (viewport trong suốt ghép lên nền bên dưới tại đúng điểm đó) và bỏ qua viewport lồng trong viewport hoặc rỗng, như engine.
