@@ -1,0 +1,759 @@
+//! Lõi runtime của UI (experimental).
+//!
+//! # Quy tắc định danh và reconcile
+//! 1. Phần tử gốc có id `WidgetId::root()` (khóa của gốc, nếu có, bị bỏ qua).
+//! 2. Con có `key` được định danh theo `(đường dẫn cha, key)`: đổi chỗ trong cùng cha KHÔNG đổi id nên
+//!    state được giữ.
+//! 3. Con không `key` được định danh theo `(đường dẫn cha, chỉ số trong các anh em không key)`: chèn hay
+//!    xóa một anh em không key làm trượt id của các anh em không key đứng sau (state trượt theo vị trí).
+//!    Anh em có key không được đếm vào chỉ số này.
+//! 4. Id gồm cả đường dẫn cha: nếu cha không key bị trượt vị trí thì cả cây con của nó đổi id. Muốn state
+//!    của cả cây con sống sót khi đổi chỗ, đặt `key` cho cha.
+//! 5. Widget đổi loại tại cùng id bị đặt lại state, và TOÀN BỘ cây con của nó cũng bị đặt lại (kể cả con
+//!    có cùng id và cùng loại), như khi cha bị dựng lại từ đầu. Chủ capture nằm trong cây con đó bị hủy.
+//! 6. Hai con cùng cha trùng `key` là lỗi có kiểu [`ReconcileError::DuplicateKey`] (không panic) và
+//!    runtime giữ nguyên state cũ.
+//!
+//! Module này KHÔNG có layout, vẽ hay dựng `DisplayList`. Khi U5 thêm chỗ dựng `DisplayList`: chủ dự án
+//! yêu cầu CHƯA áp dụng tối ưu "bỏ qua `draw` nếu `DisplayList` giống khung trước" ở Beta.
+
+use crate::components::Element;
+use crate::id::{Key, WidgetId};
+use std::collections::HashSet;
+use std::fmt;
+
+/// Experimental: Lỗi khi dựng cây id/reconcile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ReconcileError {
+    /// Hai con của cùng một cha có cùng `key`.
+    DuplicateKey {
+        /// Id của cha chứa các con trùng khóa.
+        parent: WidgetId,
+        /// Khóa bị trùng.
+        key: Key,
+    },
+}
+
+impl fmt::Display for ReconcileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DuplicateKey { parent, key } => {
+                write!(f, "khóa `{}` trùng trong cùng cha {parent}", key.as_str())
+            }
+        }
+    }
+}
+
+impl std::error::Error for ReconcileError {}
+
+/// Experimental: Một widget trong cây sau khi gán id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedWidget {
+    /// Id ổn định.
+    pub id: WidgetId,
+    /// Tên loại widget (`ElementKind::tag`).
+    pub tag: &'static str,
+}
+
+/// Experimental: Gán `WidgetId` cho mọi phần tử của cây theo thứ tự duyệt trước (cha trước con, con
+/// theo thứ tự), áp dụng quy tắc ở đầu module. Bước duyệt này dùng ngăn xếp tường minh nên không đệ quy.
+///
+/// Giới hạn thực tế: mỗi `WidgetId` mang cả đường dẫn nên chi phí tăng theo bình phương độ sâu (khoảng
+/// 1,5 s ở debug cho 3000 tầng lồng nhau), và `Clone`/`Drop`/`PartialEq`/`Debug` của `Element` là đệ quy
+/// nên cây sâu cỡ hàng chục nghìn tầng có thể tràn ngăn xếp ở chỗ khác. Beta chỉ hỗ trợ cây sâu vài
+/// trăm tầng; giao diện thật nông hơn nhiều.
+pub fn resolve_ids<Msg>(root: &Element<Msg>) -> Result<Vec<ResolvedWidget>, ReconcileError> {
+    let mut out = Vec::new();
+    let mut stack = vec![(root, WidgetId::root())];
+    while let Some((element, id)) = stack.pop() {
+        out.push(ResolvedWidget {
+            id: id.clone(),
+            tag: element.tag(),
+        });
+        let mut seen: HashSet<&Key> = HashSet::new();
+        let mut unkeyed = 0usize;
+        let mut children = Vec::with_capacity(element.children().len());
+        for child in element.children() {
+            let child_id = match child.key() {
+                Some(key) => {
+                    if !seen.insert(key) {
+                        return Err(ReconcileError::DuplicateKey {
+                            parent: id,
+                            key: key.clone(),
+                        });
+                    }
+                    id.keyed_child(key.clone())
+                }
+                None => {
+                    unkeyed += 1;
+                    id.positional_child(unkeyed - 1)
+                }
+            };
+            children.push((child, child_id));
+        }
+        stack.extend(children.into_iter().rev());
+    }
+    Ok(out)
+}
+
+/// Experimental: State riêng của widget do runtime giữ theo `WidgetId` (không nằm trong `Element`).
+///
+/// Hiện chỉ có vài trường tối thiểu; U6 (hover/press/focus) và U8 (caret/selection) sẽ bổ sung.
+#[derive(Debug, Clone, PartialEq, Default)]
+#[non_exhaustive]
+pub struct WidgetState {
+    /// Độ lệch cuộn (dp) của `ScrollView`.
+    pub scroll_offset: f32,
+    /// Con trỏ đang ở trên widget.
+    pub hovered: bool,
+    /// Widget đang bị nhấn.
+    pub pressed: bool,
+}
+
+/// Experimental: Mô hình ứng dụng kiểu Elm (tên tạm): trạng thái ứng dụng nằm trong `self`, widget phát
+/// `Msg`, `update` đổi trạng thái, `view` dựng lại toàn bộ cây mô tả từ trạng thái.
+///
+/// `view` phải là hàm thuần của trạng thái (không I/O, không phụ thuộc thời gian); state riêng của widget
+/// (cuộn, hover...) KHÔNG nằm ở đây mà ở [`UiRuntime`]. Chưa nối vào vòng lặp sự kiện của engine (U5).
+pub trait Ui {
+    /// Thông điệp widget có thể phát ra.
+    type Msg;
+
+    /// Cập nhật trạng thái ứng dụng theo một thông điệp.
+    fn update(&mut self, msg: Self::Msg);
+
+    /// Dựng cây mô tả từ trạng thái hiện tại.
+    fn view(&self) -> Element<Self::Msg>;
+}
+
+/// Experimental: Kết quả một lần `reconcile` (các danh sách theo thứ tự duyệt trước của cây tương ứng).
+#[derive(Debug, Clone, PartialEq, Default)]
+#[non_exhaustive]
+pub struct ReconcileReport {
+    /// Widget mới xuất hiện (state mặc định).
+    pub added: Vec<WidgetId>,
+    /// Widget biến mất; state đã bị dọn.
+    pub removed: Vec<WidgetId>,
+    /// Widget còn id cũ nhưng đổi loại, hoặc có tổ tiên đổi loại; state đã được đặt lại về mặc định.
+    pub reset: Vec<WidgetId>,
+    /// Chủ pointer capture bị hủy vì widget bị xóa, đổi loại, có tổ tiên đổi loại, hoặc không có trong cây
+    /// mới (kể cả id chưa từng tồn tại).
+    pub capture_cancelled: Option<WidgetId>,
+}
+
+#[derive(Debug)]
+struct Entry {
+    tag: &'static str,
+    state: WidgetState,
+}
+
+/// Experimental: Runtime của UI: giữ state widget theo `WidgetId` và pointer capture. KHÔNG có logic
+/// layout/vẽ.
+///
+/// Không generic theo `Msg` (khác tên `UiRuntime<Msg>` trong brief): runtime không lưu `Msg` nào, chỉ
+/// `reconcile` nhìn cây `Element<Msg>`, nên gắn tham số kiểu vào struct sẽ buộc thêm một trường
+/// `PhantomData` không mang dữ liệu.
+#[derive(Debug, Default)]
+pub struct UiRuntime {
+    states: std::collections::HashMap<WidgetId, Entry>,
+    order: Vec<WidgetId>,
+    capture: crate::capture::PointerCapture,
+}
+
+impl UiRuntime {
+    /// Experimental: Runtime rỗng.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Experimental: Đồng bộ state với cây mới: widget mới có state mặc định, widget còn lại giữ state,
+    /// widget đổi loại tại cùng id (và cả cây con của nó) bị đặt lại, widget biến mất bị dọn (và hủy capture của nó).
+    ///
+    /// Lỗi (trùng khóa) được phát hiện TRƯỚC khi đổi gì, nên khi `Err` runtime giữ nguyên.
+    pub fn reconcile<Msg>(
+        &mut self,
+        root: &Element<Msg>,
+    ) -> Result<ReconcileReport, ReconcileError> {
+        let resolved = resolve_ids(root)?;
+        let mut report = ReconcileReport::default();
+        let live: HashSet<&WidgetId> = resolved.iter().map(|w| &w.id).collect();
+        for id in &self.order {
+            if !live.contains(id) {
+                self.states.remove(id);
+                report.removed.push(id.clone());
+            }
+        }
+        // Duyệt trước: cha được xử lý trước con, nên cha đã bị đặt lại thì con thấy ngay qua `reset_ids`.
+        let mut reset_ids: HashSet<WidgetId> = HashSet::new();
+        for widget in &resolved {
+            let parent_reset = widget
+                .id
+                .parent()
+                .is_some_and(|parent| reset_ids.contains(&parent));
+            match self.states.get_mut(&widget.id) {
+                Some(entry) if entry.tag == widget.tag && !parent_reset => {}
+                Some(entry) => {
+                    *entry = Entry {
+                        tag: widget.tag,
+                        state: WidgetState::default(),
+                    };
+                    reset_ids.insert(widget.id.clone());
+                    report.reset.push(widget.id.clone());
+                }
+                None => {
+                    self.states.insert(
+                        widget.id.clone(),
+                        Entry {
+                            tag: widget.tag,
+                            state: WidgetState::default(),
+                        },
+                    );
+                    report.added.push(widget.id.clone());
+                }
+            }
+        }
+        self.order = resolved.into_iter().map(|w| w.id).collect();
+        let mut gone: Vec<WidgetId> = report
+            .removed
+            .iter()
+            .chain(&report.reset)
+            .cloned()
+            .collect();
+        // Chủ capture không có trong cây mới (kể cả id chưa từng tồn tại) cũng bị hủy.
+        if let Some(owner) = self.capture.owner()
+            && !self.states.contains_key(owner)
+        {
+            gone.push(owner.clone());
+        }
+        report.capture_cancelled = self.capture.widgets_removed(&gone);
+        Ok(report)
+    }
+
+    /// Experimental: Số widget đang có state.
+    pub fn len(&self) -> usize {
+        self.states.len()
+    }
+
+    /// Experimental: Chưa có widget nào.
+    pub fn is_empty(&self) -> bool {
+        self.states.is_empty()
+    }
+
+    /// Experimental: Widget có đang được runtime theo dõi không.
+    pub fn contains(&self, id: &WidgetId) -> bool {
+        self.states.contains_key(id)
+    }
+
+    /// Experimental: State của widget.
+    pub fn state(&self, id: &WidgetId) -> Option<&WidgetState> {
+        self.states.get(id).map(|e| &e.state)
+    }
+
+    /// Experimental: State có thể sửa của widget.
+    pub fn state_mut(&mut self, id: &WidgetId) -> Option<&mut WidgetState> {
+        self.states.get_mut(id).map(|e| &mut e.state)
+    }
+
+    /// Experimental: Trạng thái pointer capture.
+    pub fn capture(&self) -> &crate::capture::PointerCapture {
+        &self.capture
+    }
+
+    /// Experimental: Pointer capture có thể sửa (nơi gọi `begin`/`release`/hủy theo sự kiện).
+    pub fn capture_mut(&mut self) -> &mut crate::capture::PointerCapture {
+        &mut self.capture
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::Element;
+    use crate::id::{Key, WidgetId};
+
+    type El = Element<()>;
+
+    fn ids(root: &El) -> Vec<String> {
+        resolve_ids(root)
+            .expect("không trùng khóa")
+            .iter()
+            .map(|w| w.id.to_string())
+            .collect()
+    }
+
+    #[test]
+    fn lone_root_gets_root_id() {
+        let w = resolve_ids(&El::label("x")).unwrap();
+        assert_eq!(w.len(), 1);
+        assert_eq!(w[0].id, WidgetId::root());
+        assert_eq!(w[0].tag, "label");
+    }
+
+    #[test]
+    fn root_key_does_not_change_root_id() {
+        let w = resolve_ids(&El::label("x").with_key("k")).unwrap();
+        assert!(w[0].id.is_root());
+    }
+
+    #[test]
+    fn unkeyed_children_are_identified_by_position_in_preorder() {
+        let tree = El::column(vec![
+            El::label("a"),
+            El::row(vec![El::label("b")]),
+            El::label("c"),
+        ]);
+        assert_eq!(ids(&tree), ["/", "/#0", "/#1", "/#1/#0", "/#2"]);
+    }
+
+    #[test]
+    fn keyed_children_are_identified_by_key() {
+        let tree = El::column(vec![
+            El::label("a").with_key("a"),
+            El::label("b").with_key("b"),
+        ]);
+        assert_eq!(ids(&tree), ["/", "/@a", "/@b"]);
+    }
+
+    #[test]
+    fn position_counts_only_unkeyed_siblings() {
+        let tree = El::column(vec![
+            El::label("k").with_key("k"),
+            El::label("u0"),
+            El::label("m").with_key("m"),
+            El::label("u1"),
+        ]);
+        assert_eq!(ids(&tree), ["/", "/@k", "/#0", "/@m", "/#1"]);
+    }
+
+    #[test]
+    fn reordering_keyed_siblings_keeps_the_same_ids() {
+        let a = El::column(vec![
+            El::label("1").with_key("one"),
+            El::label("2").with_key("two"),
+        ]);
+        let b = El::column(vec![
+            El::label("2").with_key("two"),
+            El::label("1").with_key("one"),
+        ]);
+        let mut ia = ids(&a);
+        let mut ib = ids(&b);
+        assert_ne!(ia, ib, "thứ tự duyệt khác nhau");
+        ia.sort();
+        ib.sort();
+        assert_eq!(ia, ib);
+    }
+
+    #[test]
+    fn duplicate_key_in_same_parent_is_a_typed_error() {
+        let tree = El::column(vec![
+            El::label("a").with_key("dup"),
+            El::label("b"),
+            El::label("c").with_key("dup"),
+        ]);
+        let err = resolve_ids(&tree).unwrap_err();
+        assert_eq!(
+            err,
+            ReconcileError::DuplicateKey {
+                parent: WidgetId::root(),
+                key: Key::new("dup"),
+            }
+        );
+        assert!(err.to_string().contains("dup"));
+    }
+
+    #[test]
+    fn duplicate_key_is_reported_with_its_nested_parent() {
+        let tree = El::column(vec![
+            El::row(vec![
+                El::label("a").with_key("d"),
+                El::label("b").with_key("d"),
+            ])
+            .with_key("r"),
+        ]);
+        match resolve_ids(&tree).unwrap_err() {
+            ReconcileError::DuplicateKey { parent, key } => {
+                assert_eq!(parent.to_string(), "/@r");
+                assert_eq!(key, Key::new("d"));
+            }
+        }
+    }
+
+    #[test]
+    fn same_key_under_different_parents_is_fine() {
+        let tree = El::column(vec![
+            El::row(vec![El::label("a").with_key("x")]).with_key("p"),
+            El::row(vec![El::label("b").with_key("x")]).with_key("q"),
+        ]);
+        assert_eq!(ids(&tree), ["/", "/@p", "/@p/@x", "/@q", "/@q/@x"]);
+    }
+}
+
+#[cfg(test)]
+mod runtime_tests {
+    use super::*;
+    use crate::components::Element;
+    use crate::id::{Key, WidgetId};
+
+    type El = Element<()>;
+
+    fn kid(k: &str) -> WidgetId {
+        WidgetId::root().keyed_child(Key::new(k))
+    }
+
+    fn pos(n: usize) -> WidgetId {
+        WidgetId::root().positional_child(n)
+    }
+
+    fn scroll_of(rt: &UiRuntime, id: &WidgetId) -> f32 {
+        rt.state(id).expect("có state").scroll_offset
+    }
+
+    fn set_scroll(rt: &mut UiRuntime, id: &WidgetId, v: f32) {
+        rt.state_mut(id).expect("có state").scroll_offset = v;
+    }
+
+    fn keyed_list(keys: &[&str]) -> El {
+        El::column(
+            keys.iter()
+                .map(|k| El::scroll_view(vec![]).with_key(*k))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn new_runtime_is_empty() {
+        let rt = UiRuntime::new();
+        assert_eq!(rt.len(), 0);
+        assert!(rt.is_empty());
+        assert_eq!(rt.capture().owner(), None);
+    }
+
+    #[test]
+    fn first_reconcile_adds_every_widget_with_default_state() {
+        let mut rt = UiRuntime::new();
+        let report = rt.reconcile(&keyed_list(&["a", "b"])).unwrap();
+        assert_eq!(report.added, [WidgetId::root(), kid("a"), kid("b")]);
+        assert!(report.removed.is_empty() && report.reset.is_empty());
+        assert_eq!(rt.len(), 3);
+        assert_eq!(rt.state(&kid("a")), Some(&WidgetState::default()));
+    }
+
+    #[test]
+    fn reconciling_same_tree_again_changes_nothing() {
+        let mut rt = UiRuntime::new();
+        let tree = keyed_list(&["a"]);
+        rt.reconcile(&tree).unwrap();
+        set_scroll(&mut rt, &kid("a"), 7.0);
+        let report = rt.reconcile(&tree).unwrap();
+        assert_eq!(report, ReconcileReport::default());
+        assert_eq!(scroll_of(&rt, &kid("a")), 7.0);
+    }
+
+    #[test]
+    fn keyed_widget_keeps_state_when_reordered_in_same_parent() {
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&keyed_list(&["a", "b", "c"])).unwrap();
+        set_scroll(&mut rt, &kid("a"), 1.0);
+        set_scroll(&mut rt, &kid("b"), 2.0);
+        set_scroll(&mut rt, &kid("c"), 3.0);
+        let report = rt.reconcile(&keyed_list(&["c", "a", "b"])).unwrap();
+        assert_eq!(report, ReconcileReport::default());
+        assert_eq!(scroll_of(&rt, &kid("a")), 1.0);
+        assert_eq!(scroll_of(&rt, &kid("b")), 2.0);
+        assert_eq!(scroll_of(&rt, &kid("c")), 3.0);
+    }
+
+    #[test]
+    fn unkeyed_widget_state_stays_with_the_position() {
+        let mut rt = UiRuntime::new();
+        let two = |a: &str, b: &str| El::column(vec![El::label(a), El::label(b)]);
+        rt.reconcile(&two("x", "y")).unwrap();
+        set_scroll(&mut rt, &pos(0), 9.0);
+        rt.reconcile(&two("y", "x")).unwrap();
+        assert_eq!(
+            scroll_of(&rt, &pos(0)),
+            9.0,
+            "state theo vị trí, không theo nội dung"
+        );
+        assert_eq!(scroll_of(&rt, &pos(1)), 0.0);
+    }
+
+    #[test]
+    fn inserting_before_an_unkeyed_sibling_shifts_its_state_by_position() {
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&El::column(vec![El::label("a")])).unwrap();
+        set_scroll(&mut rt, &pos(0), 4.0);
+        let report = rt
+            .reconcile(&El::column(vec![El::label("new"), El::label("a")]))
+            .unwrap();
+        assert_eq!(report.added, [pos(1)]);
+        assert_eq!(scroll_of(&rt, &pos(0)), 4.0);
+        assert_eq!(scroll_of(&rt, &pos(1)), 0.0);
+    }
+
+    #[test]
+    fn vanished_widget_state_is_cleaned_at_next_reconcile() {
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&keyed_list(&["a", "b"])).unwrap();
+        set_scroll(&mut rt, &kid("b"), 5.0);
+        let report = rt.reconcile(&keyed_list(&["a"])).unwrap();
+        assert_eq!(report.removed, [kid("b")]);
+        assert!(!rt.contains(&kid("b")));
+        assert_eq!(rt.state(&kid("b")), None);
+        assert_eq!(rt.len(), 2);
+    }
+
+    #[test]
+    fn removing_a_subtree_removes_all_descendant_state() {
+        let mut rt = UiRuntime::new();
+        let with = El::column(vec![
+            El::panel(vec![El::label("l"), El::row(vec![El::label("m")])]).with_key("p"),
+        ]);
+        rt.reconcile(&with).unwrap();
+        assert_eq!(rt.len(), 5);
+        let report = rt.reconcile(&El::column(vec![])).unwrap();
+        assert_eq!(report.removed.len(), 4);
+        assert_eq!(rt.len(), 1);
+    }
+
+    #[test]
+    fn widget_that_returns_after_removal_starts_with_fresh_state() {
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&keyed_list(&["a"])).unwrap();
+        set_scroll(&mut rt, &kid("a"), 8.0);
+        rt.reconcile(&keyed_list(&[])).unwrap();
+        rt.reconcile(&keyed_list(&["a"])).unwrap();
+        assert_eq!(scroll_of(&rt, &kid("a")), 0.0);
+    }
+
+    #[test]
+    fn kind_change_at_same_id_resets_state() {
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&El::column(vec![El::scroll_view(vec![]).with_key("w")]))
+            .unwrap();
+        set_scroll(&mut rt, &kid("w"), 6.0);
+        let report = rt
+            .reconcile(&El::column(vec![El::panel(vec![]).with_key("w")]))
+            .unwrap();
+        assert_eq!(report.reset, [kid("w")]);
+        assert!(report.added.is_empty() && report.removed.is_empty());
+        assert_eq!(scroll_of(&rt, &kid("w")), 0.0);
+    }
+
+    #[test]
+    fn duplicate_key_is_an_error_and_leaves_runtime_untouched() {
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&keyed_list(&["a", "b"])).unwrap();
+        set_scroll(&mut rt, &kid("a"), 3.0);
+        rt.capture_mut().begin(kid("b")).unwrap();
+        let err = rt.reconcile(&keyed_list(&["a", "a"])).unwrap_err();
+        assert!(matches!(err, ReconcileError::DuplicateKey { .. }));
+        assert_eq!(rt.len(), 3);
+        assert!(rt.contains(&kid("b")), "state cũ không bị dọn khi lỗi");
+        assert_eq!(scroll_of(&rt, &kid("a")), 3.0);
+        assert_eq!(rt.capture().owner(), Some(&kid("b")));
+    }
+
+    #[test]
+    fn capture_is_cancelled_when_its_widget_is_removed() {
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&keyed_list(&["a", "b"])).unwrap();
+        rt.capture_mut().begin(kid("b")).unwrap();
+        let report = rt.reconcile(&keyed_list(&["a"])).unwrap();
+        assert_eq!(report.capture_cancelled, Some(kid("b")));
+        assert_eq!(rt.capture().owner(), None);
+    }
+
+    #[test]
+    fn capture_on_an_id_that_never_existed_is_cancelled_by_next_reconcile() {
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&keyed_list(&["a"])).unwrap();
+        rt.capture_mut().begin(kid("ghost")).unwrap();
+        let report = rt.reconcile(&keyed_list(&["a"])).unwrap();
+        assert_eq!(report.capture_cancelled, Some(kid("ghost")));
+        assert_eq!(rt.capture().owner(), None);
+    }
+
+    #[test]
+    fn parent_kind_change_resets_whole_subtree() {
+        let tree = |outer: fn(Vec<El>) -> El| {
+            outer(vec![
+                El::column(vec![El::scroll_view(vec![]).with_key("deep")]).with_key("mid"),
+            ])
+            .with_key("top")
+        };
+        let mut rt = UiRuntime::new();
+        let root = |inner: El| El::column(vec![inner]);
+        rt.reconcile(&root(tree(El::panel))).unwrap();
+        let deep = WidgetId::root()
+            .keyed_child(Key::new("top"))
+            .keyed_child(Key::new("mid"))
+            .keyed_child(Key::new("deep"));
+        set_scroll(&mut rt, &deep, 9.0);
+        rt.capture_mut().begin(deep.clone()).unwrap();
+        let report = rt.reconcile(&root(tree(El::column))).unwrap();
+        assert_eq!(
+            report.reset.len(),
+            3,
+            "cha đổi loại kéo theo cả hai con: {report:?}"
+        );
+        assert!(report.reset.contains(&deep));
+        assert_eq!(scroll_of(&rt, &deep), 0.0, "state con bị đặt lại");
+        assert_eq!(report.capture_cancelled, Some(deep));
+    }
+
+    #[test]
+    fn unchanged_parent_keeps_children_state() {
+        let mut rt = UiRuntime::new();
+        let t = || {
+            El::column(vec![
+                El::panel(vec![El::scroll_view(vec![]).with_key("w")]).with_key("p"),
+            ])
+        };
+        rt.reconcile(&t()).unwrap();
+        let w = WidgetId::root()
+            .keyed_child(Key::new("p"))
+            .keyed_child(Key::new("w"));
+        set_scroll(&mut rt, &w, 4.0);
+        let report = rt.reconcile(&t()).unwrap();
+        assert!(report.reset.is_empty());
+        assert_eq!(scroll_of(&rt, &w), 4.0);
+    }
+
+    #[test]
+    fn capture_is_kept_when_other_widgets_are_removed() {
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&keyed_list(&["a", "b"])).unwrap();
+        rt.capture_mut().begin(kid("a")).unwrap();
+        let report = rt.reconcile(&keyed_list(&["a"])).unwrap();
+        assert_eq!(report.capture_cancelled, None);
+        assert_eq!(rt.capture().owner(), Some(&kid("a")));
+    }
+
+    #[test]
+    fn capture_is_cancelled_when_its_widget_changes_kind() {
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&El::column(vec![El::scroll_view(vec![]).with_key("w")]))
+            .unwrap();
+        rt.capture_mut().begin(kid("w")).unwrap();
+        let report = rt
+            .reconcile(&El::column(vec![El::panel(vec![]).with_key("w")]))
+            .unwrap();
+        assert_eq!(report.capture_cancelled, Some(kid("w")));
+    }
+
+    #[test]
+    fn state_count_does_not_grow_with_churn() {
+        let mut rt = UiRuntime::new();
+        for round in 0..200 {
+            let keys: Vec<String> = (round..round + 5).map(|i| format!("k{i}")).collect();
+            let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+            rt.reconcile(&keyed_list(&refs)).unwrap();
+            assert_eq!(rt.len(), 6, "vòng {round}: root + 5 con, không rò state");
+        }
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+    use crate::components::{Element, ElementKind};
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum Msg {
+        Inc,
+        Reset,
+    }
+
+    struct Counter {
+        n: u32,
+    }
+
+    impl Ui for Counter {
+        type Msg = Msg;
+
+        fn update(&mut self, msg: Msg) {
+            match msg {
+                Msg::Inc => self.n += 1,
+                Msg::Reset => self.n = 0,
+            }
+        }
+
+        fn view(&self) -> Element<Msg> {
+            let mut children = vec![
+                Element::label(format!("n = {}", self.n)),
+                Element::button("+", Msg::Inc).with_key("inc"),
+            ];
+            if self.n > 0 {
+                children.push(Element::button("reset", Msg::Reset).with_key("reset"));
+            }
+            Element::column(children)
+        }
+    }
+
+    fn press(tree: &Element<Msg>, key: &str) -> Option<Msg> {
+        tree.children()
+            .iter()
+            .find(|c| c.key().is_some_and(|k| k.as_str() == key))
+            .and_then(|c| match c.kind() {
+                ElementKind::Button { on_press, .. } => on_press.clone(),
+                _ => None,
+            })
+    }
+
+    #[test]
+    fn view_is_a_pure_function_of_model() {
+        let c = Counter { n: 2 };
+        assert_eq!(c.view(), c.view());
+    }
+
+    #[test]
+    fn message_round_trip_updates_model_and_view() {
+        let mut app = Counter { n: 0 };
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&app.view()).unwrap();
+        assert_eq!(rt.len(), 3);
+
+        let msg = press(&app.view(), "inc").expect("nút + có thông điệp");
+        app.update(msg);
+        assert_eq!(app.n, 1);
+
+        let report = rt.reconcile(&app.view()).unwrap();
+        assert_eq!(report.added.len(), 1, "nút reset xuất hiện");
+        assert_eq!(rt.len(), 4);
+
+        app.update(press(&app.view(), "reset").unwrap());
+        assert_eq!(app.n, 0);
+        let report = rt.reconcile(&app.view()).unwrap();
+        assert_eq!(report.removed.len(), 1, "nút reset biến mất, state bị dọn");
+        assert_eq!(rt.len(), 3);
+    }
+
+    #[test]
+    fn widget_state_survives_model_updates() {
+        let mut app = Counter { n: 0 };
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&app.view()).unwrap();
+        let inc = WidgetId::root().keyed_child("inc".into());
+        rt.state_mut(&inc).unwrap().hovered = true;
+        app.update(Msg::Inc);
+        rt.reconcile(&app.view()).unwrap();
+        assert!(rt.state(&inc).unwrap().hovered);
+    }
+
+    /// Giới hạn đã ghi trong tài liệu: cây vài trăm tầng vẫn phân giải đúng (không panic, không tràn).
+    #[test]
+    fn a_few_hundred_levels_deep_tree_resolves() {
+        let depth = 300;
+        let mut tree = Element::<()>::label("leaf");
+        for _ in 0..depth {
+            tree = Element::<()>::column(vec![tree]);
+        }
+        let resolved = resolve_ids(&tree).expect("không có key trùng");
+        assert_eq!(resolved.len(), depth + 1);
+        let mut rt = UiRuntime::default();
+        rt.reconcile(&tree).expect("reconcile cây sâu");
+        assert_eq!(rt.len(), depth + 1);
+    }
+}

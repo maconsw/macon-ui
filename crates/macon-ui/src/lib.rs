@@ -2,9 +2,12 @@
 //!
 //! Phụ thuộc `macon-engine` (repo riêng); engine không biết gì về crate này.
 
+pub mod capture;
 pub mod components;
 pub mod icons;
+pub mod id;
 pub mod layouts;
+pub mod runtime;
 pub mod styles;
 pub mod themes;
 
