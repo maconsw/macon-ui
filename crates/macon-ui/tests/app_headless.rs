@@ -1,8 +1,9 @@
-//! `UiApp` trên `headless::run` thật (không vẽ, thời gian ảo): chứng minh `impl UiHost for Context` dùng
+//! `UiApp` trên `headless::run` thật (không vẽ, đồng hồ thật, có thời hạn): chứng minh `impl UiHost for Context` dùng
 //! được trong vòng lặp của engine và `Proxy` từ luồng nền đánh thức app. Cần font hệ thống (thiếu thì in
 //! `SKIPPED`, trừ khi đặt `MACON_REQUIRE_GPU`); không cần GPU vì `with_draw(false)`.
 
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use macon_ui::app::{UiApp, UiCx};
@@ -11,14 +12,44 @@ use macon_ui::engine::Error;
 use macon_ui::engine::geometry::Size;
 use macon_ui::engine::headless::{self, HeadlessConfig, TimeMode};
 use macon_ui::engine::platform::PlatformEvent;
+use macon_ui::engine::scheduler::Proxy;
 use macon_ui::runtime::{EventFlow, Ui};
 
 /// Nhật ký chia sẻ với test (app bị `headless::run` lấy mất quyền sở hữu).
 type Log = Arc<Mutex<Vec<String>>>;
 
+/// Các luồng đánh thức đang chạy; test join chúng để lỗi `wake` hoặc panic của luồng nền thành lỗi test.
+type Wakers = Arc<Mutex<Vec<JoinHandle<Result<(), String>>>>>;
+
+/// Thời hạn tối đa của vòng lặp. Đây là lưới an toàn độc lập với `Woken`: nếu wake mất hoặc luồng nền
+/// không chạy thì engine tự dừng ở hạn này và test báo lỗi (thay vì treo CI). Đồng hồ ảo không dùng được
+/// ở đây: nó nhảy ngay tới hạn nên vòng lặp kết thúc trước khi luồng thật kịp gọi `wake`.
+const DEADLINE: Duration = Duration::from_secs(20);
+
+/// Đánh thức vòng lặp từ một luồng nền sau `delay`; kết quả của `wake` được trả qua `JoinHandle`.
+fn spawn_waker(proxy: Proxy, wakers: &Wakers, delay: Duration) {
+    let handle = std::thread::spawn(move || {
+        std::thread::sleep(delay);
+        proxy.wake().map_err(|e| format!("{e:?}"))
+    });
+    wakers.lock().unwrap().push(handle);
+}
+
+/// Join mọi luồng đánh thức; panic (kèm thông điệp) nếu luồng panic hoặc `proxy.wake()` lỗi.
+fn join_wakers(wakers: &Wakers) {
+    let handles = std::mem::take(&mut *wakers.lock().unwrap());
+    for handle in handles {
+        let result = handle.join().expect("luồng đánh thức đã panic");
+        if let Err(e) = result {
+            panic!("proxy.wake() từ luồng nền lỗi: {e}");
+        }
+    }
+}
+
 /// App lấy `Proxy` ở `Resized`, nhờ luồng nền đánh thức, rồi thoát khi nhận `Woken`.
 struct WakeApp {
     log: Log,
+    wakers: Wakers,
 }
 
 impl Ui for WakeApp {
@@ -35,10 +66,7 @@ impl Ui for WakeApp {
         match event {
             PlatformEvent::Resized { .. } => {
                 let proxy = cx.proxy().expect("Context luôn có Proxy");
-                std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(50));
-                    proxy.wake().unwrap();
-                });
+                spawn_waker(proxy, &self.wakers, Duration::from_millis(50));
             }
             PlatformEvent::Woken => cx.exit(),
             _ => {}
@@ -48,7 +76,9 @@ impl Ui for WakeApp {
 }
 
 fn config() -> HeadlessConfig {
-    HeadlessConfig::new(Size::new(320.0, 200.0)).with_time(TimeMode::Virtual)
+    HeadlessConfig::new(Size::new(320.0, 200.0))
+        .with_time(TimeMode::Real)
+        .with_duration(Some(DEADLINE))
 }
 
 /// Chạy; `None` nếu máy không có font (CI đặt `MACON_REQUIRE_GPU` thì là lỗi).
@@ -70,10 +100,16 @@ fn run_or_skip(app: impl macon_ui::engine::platform::App) -> Option<()> {
 #[test]
 fn proxy_wake_from_a_background_thread_reaches_the_app_hook() {
     let log: Log = Arc::default();
-    let app = UiApp::new(WakeApp { log: log.clone() }).with_draw(false);
+    let wakers: Wakers = Arc::default();
+    let app = UiApp::new(WakeApp {
+        log: log.clone(),
+        wakers: wakers.clone(),
+    })
+    .with_draw(false);
     if run_or_skip(app).is_none() {
         return;
     }
+    join_wakers(&wakers);
     let log = log.lock().unwrap();
     assert!(
         log.first().is_some_and(|e| e.starts_with("Resized")),
@@ -104,7 +140,7 @@ fn ui_app_runs_the_whole_pipeline_on_the_real_context_without_drawing() {
     }
     let views = Arc::new(Mutex::new(0));
     // Cuối cùng một luồng đánh thức để vòng lặp thoát: dùng hẹn giờ qua wrapper `App`.
-    struct Wrapper<A: Ui>(UiApp<A>)
+    struct Wrapper<A: Ui>(UiApp<A>, Wakers, bool)
     where
         A::Msg: Clone + 'static;
     impl<A: Ui> macon_ui::engine::platform::App for Wrapper<A>
@@ -112,23 +148,26 @@ fn ui_app_runs_the_whole_pipeline_on_the_real_context_without_drawing() {
         A::Msg: Clone + 'static,
     {
         fn event(&mut self, event: PlatformEvent, ctx: &mut macon_ui::engine::platform::Context) {
-            if matches!(event, PlatformEvent::RedrawRequested) {
-                let proxy = ctx.proxy();
-                std::thread::spawn(move || {
-                    let _ = proxy.wake();
-                });
+            // Chỉ đánh thức một lần: sau `exit` một `wake` thứ hai có thể lỗi hợp lệ.
+            if matches!(event, PlatformEvent::RedrawRequested) && !self.2 {
+                self.2 = true;
+                spawn_waker(ctx.proxy(), &self.1, Duration::ZERO);
             }
             self.0.handle(event, ctx);
         }
     }
+    let wakers: Wakers = Arc::default();
     let app = Wrapper(
         UiApp::new(OneFrame {
             views: views.clone(),
         })
         .with_draw(false),
+        wakers.clone(),
+        false,
     );
     if run_or_skip(app).is_none() {
         return;
     }
+    join_wakers(&wakers);
     assert_eq!(*views.lock().unwrap(), 1, "đúng một lần dựng view");
 }
