@@ -6,6 +6,8 @@
 //! - [`audit_text_contrast`]: duyệt một `DisplayList` và báo mọi đoạn chữ có tương phản với nền
 //!   dưới ngưỡng AA (dùng trong golden test của các widget).
 
+use std::collections::HashMap;
+
 use crate::engine::display_list::{ClipShape, DisplayList, Primitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::engine::text::{MAX_FONT_DP, Span, TextStyle};
@@ -331,13 +333,20 @@ fn effective_colors(t: &TextPrimitive, max_chars: usize) -> (Vec<(Color, String)
     let shown = drawn_text(&t.text, max_chars);
     let spans = drawn_spans(shown, &t.spans);
     let mut out: Vec<(Color, String)> = Vec::new();
+    // Tra màu theo bit f32 của 4 kênh (-0,0 chuẩn hoá thành +0,0): tuyến tính theo số span thay vì bình
+    // phương khi mỗi span một màu khác nhau.
+    let mut index: HashMap<[u32; 4], usize> = HashMap::new();
     let mut add = |color: Color, piece: &str| {
         if piece.trim().is_empty() {
             return;
         }
-        match out.iter_mut().find(|(c, _)| *c == color) {
-            Some((_, text)) => text.push_str(piece),
-            None => out.push((color, piece.to_owned())),
+        let key = [color.r, color.g, color.b, color.a].map(|c| (c + 0.0).to_bits());
+        match index.get(&key) {
+            Some(&i) => out[i].1.push_str(piece),
+            None => {
+                index.insert(key, out.len());
+                out.push((color, piece.to_owned()));
+            }
         }
     };
     let mut cursor = 0;
@@ -1519,6 +1528,39 @@ mod tests {
         let mut l = white_page();
         text(&mut l, 10.0, 5.0, "abcd", Color::WHITE);
         assert_eq!(audit_text_contrast(&l, Color::WHITE).len(), 1);
+    }
+
+    #[test]
+    fn effective_colors_scales_with_many_distinct_span_colours() {
+        // 100k span một ký tự, mỗi span một màu khác nhau: tra màu bằng bảng băm xong nhanh; bản quét
+        // tuyến tính mỗi span (bình phương) cần ~5e9 phép so màu. Giới hạn rộng để không flaky.
+        let n = 100_000_usize;
+        let text = "a".repeat(n);
+        let spans: Vec<Span> = (0..n)
+            .map(|i| coloured(i..i + 1, Color::new(i as f32 / n as f32, 0.0, 0.0, 1.0)))
+            .collect();
+        let mut t = TextPrimitive::new(Point::default(), &text, Color::BLACK, TextStyle::new(14.0));
+        t.spans = spans;
+        let start = std::time::Instant::now();
+        let (colors, kept) = effective_colors(&t, DEFAULT_MAX_DRAWN_CHARS);
+        let took = start.elapsed();
+        assert_eq!(colors.len(), n);
+        assert_eq!(kept.len(), n);
+        assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+    }
+
+    #[test]
+    fn effective_colors_merges_equal_colours_including_signed_zero() {
+        let mut t = TextPrimitive::new(
+            Point::default(),
+            "abcd",
+            Color::new(0.0, 0.0, 0.0, 1.0),
+            TextStyle::new(14.0),
+        );
+        t.spans = vec![coloured(0..1, Color::new(-0.0, 0.0, 0.0, 1.0))];
+        let (colors, _) = effective_colors(&t, DEFAULT_MAX_DRAWN_CHARS);
+        assert_eq!(colors.len(), 1, "{colors:?}");
+        assert_eq!(colors[0].1, "abcd");
     }
 
     #[test]
