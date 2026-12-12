@@ -507,8 +507,9 @@ fn system_text_caret_hit_test_and_selection() {
     assert!(layout.selection_rects(2..2).expect("rỗng").is_empty());
     let rects = layout.selection_rects(0..content.len()).expect("chọn hết");
     assert!(!rects.is_empty());
+    let (start, end) = (3, 1); // đầu > cuối, cố ý
     assert_eq!(
-        layout.selection_rects(3..1).err(),
+        layout.selection_rects(start..end).err(),
         Some(TextIndexError::OutOfRange)
     );
     assert_eq!(
