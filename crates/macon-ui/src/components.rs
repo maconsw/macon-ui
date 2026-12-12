@@ -4,9 +4,12 @@
 //! Theme Light/Dark.
 //! Bộ icon.
 //!
-//! Hiện có (experimental): cây mô tả bất biến [`Element`]. Chưa có layout, vẽ hay xử lý sự kiện.
+//! Hiện có (experimental): cây mô tả bất biến [`Element`] kèm thuộc tính layout ở cấp phần tử. Thuật toán
+//! layout, vẽ và xử lý sự kiện nằm ở các module khác.
 
+use crate::engine::geometry::Size;
 use crate::id::Key;
+use crate::layouts::{Align, Insets, Justify, LayoutProps, Length};
 
 /// Experimental: Loại widget cùng dữ liệu mô tả của nó.
 ///
@@ -66,6 +69,7 @@ pub struct Element<Msg> {
     key: Option<Key>,
     kind: ElementKind<Msg>,
     children: Vec<Element<Msg>>,
+    layout: LayoutProps,
 }
 
 impl<Msg> Element<Msg> {
@@ -75,6 +79,7 @@ impl<Msg> Element<Msg> {
             key: None,
             kind,
             children: Vec::new(),
+            layout: LayoutProps::default(),
         }
     }
 
@@ -155,6 +160,75 @@ impl<Msg> Element<Msg> {
     /// Experimental: Các con theo thứ tự.
     pub fn children(&self) -> &[Self] {
         &self.children
+    }
+
+    /// Experimental: Đặt chiều rộng.
+    #[must_use]
+    pub fn width(mut self, w: Length) -> Self {
+        self.layout.width = w;
+        self
+    }
+
+    /// Experimental: Đặt chiều cao.
+    #[must_use]
+    pub fn height(mut self, h: Length) -> Self {
+        self.layout.height = h;
+        self
+    }
+
+    /// Experimental: Chiếm hết chỗ còn lại ở cả hai chiều: `Length::Fill(1.0)` cho rộng và cao.
+    #[must_use]
+    pub fn fill(mut self) -> Self {
+        self.layout.width = Length::Fill(1.0);
+        self.layout.height = Length::Fill(1.0);
+        self
+    }
+
+    /// Experimental: Đặt khoảng đệm.
+    #[must_use]
+    pub fn padding(mut self, p: Insets) -> Self {
+        self.layout.padding = p;
+        self
+    }
+
+    /// Experimental: Đặt khoảng cách giữa các con (dp).
+    #[must_use]
+    pub fn gap(mut self, g: f32) -> Self {
+        self.layout.gap = g;
+        self
+    }
+
+    /// Experimental: Căn con theo trục phụ.
+    #[must_use]
+    pub fn align(mut self, a: Align) -> Self {
+        self.layout.align = a;
+        self
+    }
+
+    /// Experimental: Phân bố con theo trục chính.
+    #[must_use]
+    pub fn justify(mut self, j: Justify) -> Self {
+        self.layout.justify = j;
+        self
+    }
+
+    /// Experimental: Đặt kích thước tối thiểu (dp).
+    #[must_use]
+    pub fn min_size(mut self, s: Size) -> Self {
+        self.layout.min = s;
+        self
+    }
+
+    /// Experimental: Đặt kích thước tối đa (dp).
+    #[must_use]
+    pub fn max_size(mut self, s: Size) -> Self {
+        self.layout.max = s;
+        self
+    }
+
+    /// Experimental: Thuộc tính layout hiện có.
+    pub fn layout_props(&self) -> &LayoutProps {
+        &self.layout
     }
 }
 
