@@ -1111,7 +1111,14 @@ use macon_ui::engine::offscreen::{Image, OffscreenConfig, OffscreenRenderer};
 /// Chỉ `NoAdapter` được coi là "không có GPU"; `Device` (tạo device/validation hỏng) và lỗi khác là lỗi thật, panic.
 fn renderer_or_skip() -> Option<OffscreenRenderer> {
     match OffscreenRenderer::new(OffscreenConfig::new().with_prefer_software(true)) {
-        Ok(renderer) => Some(renderer),
+        Ok(renderer) => {
+            // Ghi tên adapter thật vào log để CI đối chiếu (job lavapipe yêu cầu có `llvmpipe`).
+            eprintln!(
+                "adapter (prefer_software=true): {}",
+                renderer.adapter_name()
+            );
+            Some(renderer)
+        }
         Err(Error::NoAdapter(reason)) => {
             assert!(
                 std::env::var_os("MACON_REQUIRE_GPU").is_none(),
