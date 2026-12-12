@@ -96,19 +96,10 @@ fn fill_sets_both_axes_and_layout_takes_part_in_equality() {
 }
 
 #[test]
-fn fill_fills_width_but_height_behaves_like_hug() {
-    // Giới hạn hiện tại của layout giữ chỗ (xem `Element::fill`): `Fill` theo chiều cao như `Hug`.
+fn fill_takes_the_free_space_on_both_axes() {
     let viewport = Size::new(200.0, 100.0);
-    let filled =
-        run_layout(&El::column(vec![El::label("x").fill()]), viewport, 1.0).expect("layout");
-    let hugged = run_layout(&El::column(vec![El::label("x")]), viewport, 1.0).expect("layout");
-    let (f, h) = (&filled.nodes()[1].rect, &hugged.nodes()[1].rect);
-    assert_eq!(
-        f.size.width, 200.0,
-        "Fill theo chiều rộng chiếm hết bề rộng"
-    );
-    assert_eq!(f.size.height, h.size.height, "Fill theo chiều cao như Hug");
-    assert!(f.size.height < 100.0, "không chiếm hết chiều cao của cha");
+    let tree = run_layout(&El::column(vec![El::label("x").fill()]), viewport, 1.0).expect("layout");
+    assert_eq!(tree.nodes()[1].rect, rect(0.0, 0.0, 200.0, 100.0));
 }
 
 #[test]
