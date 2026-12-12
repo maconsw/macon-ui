@@ -1311,7 +1311,9 @@ fn offscreen_renders_text_with_a_text_system() {
         .expect("vẽ được chữ");
     let lit = image
         .rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|px| px[..3] != [0, 0, 0])
         .count();
     assert!(lit > 0, "chữ trắng phải làm sáng ít nhất một pixel");
