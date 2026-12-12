@@ -12,6 +12,7 @@ pub mod id;
 pub mod layouts;
 pub mod paint;
 pub mod runtime;
+pub mod shortcuts;
 pub mod styles;
 pub mod testing;
 pub mod themes;
