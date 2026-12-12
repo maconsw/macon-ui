@@ -7,7 +7,8 @@
 //! Quy ước chung:
 //! - Tên phím và tên phím bổ trợ khi đọc **không phân biệt hoa/thường**; khoảng trắng quanh mỗi đoạn
 //!   được bỏ qua.
-//! - Phím ký tự được lưu bằng chữ thường; so khớp cũng không phân biệt hoa/thường.
+//! - Phím ký tự được lưu bằng chữ thường; so khớp so sánh kết quả `to_lowercase` của hai bên, không phải
+//!   case-folding đầy đủ của Unicode (xem [`KeyChord::matches`]).
 //! - So khớp phím bổ trợ là **khớp đúng** cả bốn cờ: `Ctrl+T` không khớp khi đang giữ thêm Shift.
 //!
 //! Lưu ý về Shift và ký tự: với `Ctrl+Shift+1`, winit có thể báo ký tự là `"!"` (ký tự đã đổi theo
@@ -265,8 +266,12 @@ impl KeyChord {
 
     /// Experimental: Tổ hợp này có khớp phím và phím bổ trợ vừa nhận không?
     ///
-    /// Khớp đúng cả bốn cờ phím bổ trợ. Ký tự so không phân biệt hoa/thường, nên `Ctrl+Shift+T` khớp cả
-    /// `Key::Character("T")` lẫn `"t"`. `Key::Unidentified` không bao giờ khớp.
+    /// Khớp đúng cả bốn cờ phím bổ trợ. Ký tự được so sau khi đổi sang chữ thường bằng `to_lowercase`
+    /// của thư viện chuẩn, nên `Ctrl+Shift+T` khớp cả `Key::Character("T")` lẫn `"t"`. Đây không phải
+    /// case-folding đầy đủ của Unicode: hai ký tự có cùng chữ hoa nhưng chữ thường khác nhau vẫn là hai
+    /// phím khác nhau. Ví dụ `Ctrl+ς` (sigma cuối từ) chỉ khớp `"ς"`, còn `Ctrl+σ` và `Ctrl+Σ` khớp cả
+    /// `"σ"` lẫn `"Σ"`; tương tự `ı`, `ſ`, `µ` không khớp `i`, `s`, `μ`. `Key::Unidentified` không bao
+    /// giờ khớp.
     pub fn matches(&self, key: &Key, modifiers: Modifiers) -> bool {
         if self.ctrl != modifiers.ctrl
             || self.shift != modifiers.shift
@@ -656,6 +661,32 @@ mod tests {
         assert!(c.matches(&ch("é"), m));
         assert!(c.matches(&ch("É"), m));
         assert_eq!(c.label(), "Ctrl+É");
+    }
+
+    #[test]
+    fn matching_compares_to_lowercase_not_full_case_folding() {
+        let m = mods(true, false, false, false);
+        // `Σ` (U+03A3) và `σ` (U+03C3) cùng một phím: `Σ` đứng riêng có chữ thường là `σ`.
+        for s in ["Ctrl+Σ", "Ctrl+σ"] {
+            let c = chord(s);
+            assert_eq!(c.key, ChordKey::Char("σ".into()), "{s}");
+            assert!(c.matches(&ch("Σ"), m), "{s} khớp Σ");
+            assert!(c.matches(&ch("σ"), m), "{s} khớp σ");
+            assert!(!c.matches(&ch("ς"), m), "{s} không khớp ς");
+        }
+        // `ς` (U+03C2, sigma cuối từ) là một phím riêng: `to_lowercase` của nó vẫn là `ς`, nên không
+        // khớp `Σ`/`σ`. Đây là ngoại lệ đã ghi trong tài liệu của `KeyChord::matches`.
+        let fin = chord("Ctrl+ς");
+        assert_eq!(fin.key, ChordKey::Char("ς".into()));
+        assert!(fin.matches(&ch("ς"), m));
+        assert!(!fin.matches(&ch("Σ"), m));
+        assert!(!fin.matches(&ch("σ"), m));
+        assert_ne!(fin, chord("Ctrl+σ"));
+        assert_eq!(fin.label(), "Ctrl+ς");
+        assert_eq!(chord("Ctrl+Σ").label(), "Ctrl+Σ");
+        // Các ký tự khác mà case-folding đầy đủ sẽ gập, nhưng `to_lowercase` thì không.
+        assert!(!chord("Ctrl+s").matches(&ch("ſ"), m));
+        assert!(!chord("Ctrl+μ").matches(&ch("µ"), m));
     }
 
     #[test]
