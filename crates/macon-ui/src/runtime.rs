@@ -17,8 +17,11 @@
 //! Module này KHÔNG có layout, vẽ hay dựng `DisplayList`. Khi U5 thêm chỗ dựng `DisplayList`: chủ dự án
 //! yêu cầu CHƯA áp dụng tối ưu "bỏ qua `draw` nếu `DisplayList` giống khung trước" ở Beta.
 
+use crate::app::UiCx;
 use crate::components::Element;
+use crate::engine::platform::PlatformEvent;
 use crate::id::{Key, WidgetId};
+use crate::themes::Theme;
 use std::collections::HashSet;
 use std::fmt;
 
@@ -111,11 +114,25 @@ pub struct WidgetState {
     pub pressed: bool,
 }
 
+/// Experimental: Kết quả của [`Ui::on_platform_event`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EventFlow {
+    /// App không xử lý sự kiện: `UiApp` làm theo hành vi mặc định (ví dụ `CloseRequested` thì thoát).
+    Continue,
+    /// App đã xử lý xong: `UiApp` không làm gì thêm (ví dụ `CloseRequested` thì KHÔNG thoát).
+    Handled,
+}
+
 /// Experimental: Mô hình ứng dụng kiểu Elm (tên tạm): trạng thái ứng dụng nằm trong `self`, widget phát
 /// `Msg`, `update` đổi trạng thái, `view` dựng lại toàn bộ cây mô tả từ trạng thái.
 ///
 /// `view` phải là hàm thuần của trạng thái (không I/O, không phụ thuộc thời gian); state riêng của widget
-/// (cuộn, hover...) KHÔNG nằm ở đây mà ở [`UiRuntime`]. Chưa nối vào vòng lặp sự kiện của engine (U5).
+/// (cuộn, hover...) KHÔNG nằm ở đây mà ở [`UiRuntime`]. Chạy trên vòng lặp của engine bằng
+/// [`run`](crate::app::run) hoặc [`UiApp`](crate::app::UiApp).
+///
+/// Các method có cài đặt mặc định (`theme`, `on_message`, `on_platform_event`) có thể thêm sau mà không
+/// phá app đã có.
 pub trait Ui {
     /// Thông điệp widget có thể phát ra.
     type Msg;
@@ -125,6 +142,26 @@ pub trait Ui {
 
     /// Dựng cây mô tả từ trạng thái hiện tại.
     fn view(&self) -> Element<Self::Msg>;
+
+    /// Theme dùng cho layout và vẽ. Được hỏi mỗi lần `view` được dựng lại. Mặc định: [`Theme::light`].
+    fn theme(&self) -> Theme {
+        Theme::light()
+    }
+
+    /// Thông điệp từ widget. Mặc định gọi [`Ui::update`]. Ghi đè để dùng `cx` (hẹn giờ, proxy, thoát).
+    fn on_message(&mut self, msg: Self::Msg, cx: &mut UiCx<'_>) {
+        let _ = cx;
+        self.update(msg);
+    }
+
+    /// Sự kiện nền tảng mà UI không tự xử lý: `Woken`, `Timer` không phải của UI, `CloseRequested`,
+    /// `FocusChanged`, `Frame` và `Resized` (sau khi UI đã lưu kích thước). App tự áp cập nhật vào trạng
+    /// thái của mình; sau lời gọi này `view` sẽ được dựng lại ở khung kế tiếp, nhưng app phải TỰ hẹn khung
+    /// (`cx.request_redraw` hoặc `cx.request_redraw_after` để gộp khung): `Woken` không tự xin khung.
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+        let _ = (event, cx);
+        EventFlow::Continue
+    }
 }
 
 /// Experimental: Kết quả một lần `reconcile` (các danh sách theo thứ tự duyệt trước của cây tương ứng).
