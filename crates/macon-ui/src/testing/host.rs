@@ -24,7 +24,7 @@ pub enum FiredTimer {
 }
 
 /// Experimental: Môi trường giả của UI. Đo chữ bằng một [`TextMeasure`] (mặc định
-/// [`FixedAdvanceMeasure`]), thời gian ảo chỉ tiến khi gọi [`FakeHost::advance`], ghi lại mọi lệnh UI đã
+/// [`FixedAdvanceMeasure`]), thời gian ảo chỉ tiến khi gọi [`FakeHost::advance`], ghi lại các lệnh UI đã
 /// gửi (vẽ, con trỏ, vùng IME, yêu cầu vẽ lại, thoát, chế độ vẽ).
 ///
 /// Mọi `TimerId` do cùng một `Scheduler` thật của engine cấp nên duy nhất trong một `FakeHost`. `proxy()`
@@ -34,7 +34,7 @@ pub struct FakeHost {
     now: Instant,
     scheduler: Scheduler,
     kinds: HashMap<TimerId, bool>,
-    draws: Vec<DisplayList>,
+    pending_draw: Option<DisplayList>,
     cursor: CursorIcon,
     ime_area: Option<Rect>,
     redraw_requested: bool,
@@ -55,7 +55,7 @@ impl FakeHost {
             now: Instant::now(),
             scheduler: Scheduler::new(),
             kinds: HashMap::new(),
-            draws: Vec::new(),
+            pending_draw: None,
             cursor: CursorIcon::Default,
             ime_area: None,
             redraw_requested: false,
@@ -91,9 +91,17 @@ impl FakeHost {
         std::mem::take(&mut self.redraw_requested)
     }
 
-    /// Experimental: Mọi `DisplayList` đã `draw`, theo thứ tự.
-    pub fn draws(&self) -> &[DisplayList] {
-        &self.draws
+    /// Experimental: `DisplayList` sẽ được áp dụng: lần `draw` gần nhất chưa lấy. Giống `Context::draw` của
+    /// engine, mỗi lần `draw` thay thế lần trước (gọi lần cuối thắng), nên nhiều lần `draw` trong cùng một
+    /// sự kiện chỉ còn lệnh cuối. Fake không giữ lịch sử các lần `draw` đã bị thay.
+    pub fn pending_draw(&self) -> Option<&DisplayList> {
+        self.pending_draw.as_ref()
+    }
+
+    /// Experimental: Lấy `DisplayList` sẽ được áp dụng (xem [`FakeHost::pending_draw`]) và xoá nó. Gọi sau
+    /// mỗi sự kiện để mô phỏng việc engine present khung ở cuối sự kiện.
+    pub fn take_draw(&mut self) -> Option<DisplayList> {
+        self.pending_draw.take()
     }
 
     /// Experimental: Vùng IME đặt gần nhất.
@@ -138,7 +146,7 @@ impl std::fmt::Debug for FakeHost {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("FakeHost")
             .field("pending_timers", &self.scheduler.len())
-            .field("draws", &self.draws.len())
+            .field("pending_draw", &self.pending_draw.is_some())
             .field("cursor", &self.cursor)
             .field("ime_area", &self.ime_area)
             .field("redraw_requested", &self.redraw_requested)
@@ -184,7 +192,8 @@ impl UiHost for FakeHost {
     }
 
     fn draw(&mut self, list: DisplayList) {
-        self.draws.push(list);
+        // Engine: `commands.list = Some(list)` — lần gọi sau ghi đè lần trước.
+        self.pending_draw = Some(list);
     }
 
     fn set_cursor(&mut self, icon: CursorIcon) {

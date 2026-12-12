@@ -19,7 +19,8 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không 
 - `app`: trait `UiHost` cùng `impl UiHost for Context`, `impl TextMeasure for Context` và
   `impl TextMeasure for TextSystem`. `UiApp` do U5 thêm.
 - `testing`: `dump_display_list`, `assert_golden` (`MACON_UI_UPDATE_GOLDEN=1` để ghi lại), `FakeHost`,
-  `FiredTimer`. Thêm ngoài kế hoạch: `FakeHost::redraw_mode`, `FakeHost::pending_timers`, `Default`, `Debug`.
+  `FiredTimer`. Thêm ngoài kế hoạch: `FakeHost::redraw_mode`, `FakeHost::pending_timers`, `FakeHost::pending_draw`,
+  `FakeHost::take_draw`, `Default`, `Debug`.
 - `widgets`: chỉ có tài liệu "điểm nối" (quy tắc 6 chỗ sửa khi thêm widget; hai chỗ ở `paint.rs`/`dispatch.rs` chỉ có từ U4/U6). `dispatch` (riêng tư của crate)
   là khung rỗng có tài liệu cho U6.
 
@@ -37,3 +38,6 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không 
 - `dump_display_list` in thêm một dòng `span` cho từng span của chữ, màu NaN in `nan`, và hình clip lạ in
   `clip other(<Debug>)`.
 - `layout()` giữ chỗ bỏ qua `justify`, trọng số của `Fill`, chiều cao `Fill` và `scroll_offset`.
+- `FakeHost::draw` thay lệnh vẽ trước thay vì thêm vào lịch sử (như `Context::draw` của engine: gọi lần cuối
+  thắng trong một sự kiện). Chỉ có `pending_draw()`/`take_draw()` cho danh sách sẽ được áp dụng; không còn
+  `draws()`. Gọi `take_draw()` sau mỗi sự kiện để mô phỏng present.

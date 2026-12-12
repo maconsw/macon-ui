@@ -688,8 +688,25 @@ fn fake_host_records_commands_through_the_trait() {
     assert_eq!(host.cursor(), CursorIcon::Text);
     assert_eq!(host.redraw_mode(), RedrawMode::Continuous);
     assert_eq!(host.ime_area(), Some(rect(1.0, 2.0, 3.0, 4.0)));
-    assert_eq!(host.draws().len(), 1);
+    assert!(host.pending_draw().is_some());
     assert!(host.exited());
+}
+
+#[test]
+fn fake_host_draw_keeps_only_the_last_list_per_event() {
+    let mut host = FakeHost::new();
+    assert!(host.pending_draw().is_none() && host.take_draw().is_none());
+    let mut first = DisplayList::new();
+    first.push_rect(RectPrimitive::new(rect(0.0, 0.0, 1.0, 1.0), Color::WHITE));
+    let mut second = DisplayList::new();
+    second.push_rect(RectPrimitive::new(rect(0.0, 0.0, 2.0, 2.0), Color::BLACK));
+    let ui: &mut dyn UiHost = &mut host;
+    ui.draw(first.clone());
+    ui.draw(second.clone());
+    assert_eq!(host.pending_draw(), Some(&second), "lệnh vẽ cuối thắng");
+    assert_eq!(host.take_draw(), Some(second));
+    assert!(host.pending_draw().is_none(), "lấy xong thì xoá");
+    assert!(host.take_draw().is_none());
 }
 
 #[test]
@@ -697,7 +714,7 @@ fn fake_host_defaults_and_ime_validation() {
     let mut host = FakeHost::default();
     assert_eq!(host.cursor(), CursorIcon::Default);
     assert_eq!(host.redraw_mode(), RedrawMode::OnDemand);
-    assert!(host.ime_area().is_none() && !host.exited() && host.draws().is_empty());
+    assert!(host.ime_area().is_none() && !host.exited() && host.pending_draw().is_none());
     for bad in [
         rect(f32::NAN, 0.0, 1.0, 1.0),
         rect(0.0, 0.0, -1.0, 1.0),
