@@ -120,7 +120,8 @@ pub struct ContrastIssue {
     pub origin: Point,
     /// Màu chữ (có thể có alpha).
     pub fg: Color,
-    /// Màu nền đã hợp (đục) tại điểm thăm dò `origin + (1, 1)`.
+    /// Màu nền đã hợp (đục) tại điểm thăm dò: `origin + (1, 1)`, hoặc điểm gần nhất trong clip nếu chữ bị clip
+    /// một phần.
     pub bg: Color,
     /// Tỉ lệ tương phản đo được.
     pub ratio: f32,
@@ -189,6 +190,29 @@ fn intersect(a: Rect, b: Rect) -> Rect {
         Point::new(x0, y0),
         Size::new((x1 - x0).max(0.0), (y1 - y0).max(0.0)),
     )
+}
+
+/// Điểm thăm dò của chữ có gốc `origin` dưới `clip`: `origin + (1, 1)` nếu nó nằm trong clip; nếu không thì
+/// điểm gần góc trên-trái nhất của phần giao giữa clip và vùng chữ có thể phủ (từ `origin` sang phải/xuống).
+/// `None` nếu hai vùng không giao, tức chữ bị clip hết. Chiều rộng/cao thật của chữ chưa biết nên coi chữ
+/// kéo dài vô hạn về phía phải/dưới.
+fn probe_point(origin: Point, clip: Option<Rect>) -> Option<Point> {
+    let probe = Point::new(origin.x + 1.0, origin.y + 1.0);
+    let Some(c) = clip else {
+        return Some(probe);
+    };
+    let axis = |probe: f32, origin: f32, lo: f32, size: f32| {
+        let hi = lo + size;
+        if probe >= lo && probe < hi {
+            return Some(probe);
+        }
+        let start = origin.max(lo);
+        (start < hi).then_some(start)
+    };
+    Some(Point::new(
+        axis(probe.x, origin.x, c.origin.x, c.size.width)?,
+        axis(probe.y, origin.y, c.origin.y, c.size.height)?,
+    ))
 }
 
 fn narrow(clip: Option<Rect>, to: Rect) -> Option<Rect> {
@@ -280,10 +304,9 @@ fn audit_walk(
                     continue;
                 }
                 let origin = Point::new(t.origin.x + offset.x, t.origin.y + offset.y);
-                let probe = Point::new(origin.x + 1.0, origin.y + 1.0);
-                if clip.is_some_and(|c| !c.contains(probe)) {
+                let Some(probe) = probe_point(origin, clip) else {
                     continue;
-                }
+                };
                 let c = backdrop(scope, probe);
                 let bg = Color::rgb(c.r, c.g, c.b);
                 for (color, piece) in colors {
@@ -358,8 +381,10 @@ fn audit_walk(
 /// - Nền của một đoạn chữ là màu tại điểm thăm dò `origin + (1, 1)`: bắt đầu từ `clear` (màu xoá khung)
 ///   rồi hợp lần lượt các rect đã vẽ **trước** đoạn chữ và chứa điểm đó. Rect đục thay hẳn nền; rect có
 ///   alpha được hợp bằng [`blend_over`].
-/// - Rect chỉ có hiệu lực trong vùng clip của nó. Đoạn chữ có điểm thăm dò nằm ngoài clip thì không hiện,
-///   nên không bị báo.
+/// - Rect chỉ có hiệu lực trong vùng clip của nó. Đoạn chữ nằm hoàn toàn ngoài clip (không giao với vùng từ
+///   `origin` sang phải/xuống) thì không hiện, nên không bị báo. Đoạn chữ bị clip một phần vẫn được kiểm,
+///   tại điểm thăm dò dời vào phần giao với clip (gần góc trên-trái nhất); `ContrastIssue::bg` là nền tại
+///   điểm đã dời đó.
 /// - Viewport là một lớp riêng (engine vẽ nó vào texture rồi ghép lên khung): nền của nó là `background` và
 ///   các rect bên trong, ghép lên nền bên dưới **tại từng điểm thăm dò**, nên viewport trong suốt đặt trên
 ///   nền thay đổi theo vị trí vẫn ra đúng màu. Toạ độ bên trong là cục bộ nhưng `origin` trong kết quả luôn
@@ -860,6 +885,49 @@ mod tests {
             l.push_viewport(ViewportPrimitive::new(r, Color::WHITE, content));
             assert!(audit_text_contrast(&l, Color::BLACK).is_empty(), "{r:?}");
         }
+    }
+
+    #[test]
+    fn audit_checks_text_that_is_only_partly_visible_through_a_clip() {
+        let dark = hex(0x000000);
+        let clipped = |x: f32, y: f32| {
+            let mut inner = DisplayList::new();
+            fill(&mut inner, rect(0.0, 0.0, 200.0, 200.0), dark);
+            text(&mut inner, x, y, "part", hex(0x1C1C1C));
+            let mut l = DisplayList::new();
+            l.push_clip(
+                ClipGroup::new(ClipShape::Rect(rect(0.0, 0.0, 50.0, 50.0)), inner).unwrap(),
+            );
+            audit_text_contrast(&l, Color::WHITE)
+        };
+        // Gốc ở (-10, 5): origin + (1, 1) nằm ngoài clip nhưng chữ kéo vào trong, nên vẫn phải báo.
+        assert_eq!(clipped(-10.0, 5.0).len(), 1);
+        assert_eq!(clipped(5.0, -10.0).len(), 1);
+        // Gốc sát mép phải: origin.x < 50 <= origin.x + 1, vẫn còn lọt một phần vào clip.
+        assert_eq!(clipped(49.5, 5.0).len(), 1);
+        // Chữ bắt đầu ở hoặc sau mép phải/dưới của clip: không hiện gì.
+        assert!(clipped(50.0, 5.0).is_empty());
+        assert!(clipped(5.0, 60.0).is_empty());
+    }
+
+    #[test]
+    fn partly_clipped_probe_moves_into_the_visible_part_and_reads_the_backdrop_there() {
+        // Rect đen chỉ phủ x >= 0; chữ gốc x = -10 bị clip từ x = 0, nên nền phải đọc tại x = 0 (đen),
+        // không phải tại -9 (nền trắng bên ngoài rect).
+        let mut inner = DisplayList::new();
+        fill(&mut inner, rect(0.0, 0.0, 100.0, 100.0), hex(0x000000));
+        text(&mut inner, -10.0, 5.0, "edge", hex(0x1C1C1C));
+        let mut l = DisplayList::new();
+        l.push_clip(ClipGroup::new(ClipShape::Rect(rect(0.0, 0.0, 50.0, 50.0)), inner).unwrap());
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].bg, hex(0x000000));
+        assert_eq!(issues[0].origin, Point::new(-10.0, 5.0));
+        // Hộp clip rỗng: không hiện gì.
+        assert_eq!(
+            probe_point(Point::new(0.0, 0.0), Some(rect(0.0, 0.0, 0.0, 10.0))),
+            None
+        );
     }
 
     #[test]

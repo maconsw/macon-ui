@@ -23,3 +23,5 @@ Hợp alpha: `styles::blend_over` (và `contrast_ratio` cho màu có alpha) hợ
 `audit_text_contrast` kiểm từng màu hiệu lực của đoạn chữ (cả `Span::color`), không chỉ `TextPrimitive::color`; mỗi màu vi phạm cho một `ContrastIssue` có `text` là phần chữ mang màu đó.
 
 `audit_text_contrast` tính nền theo từng điểm thăm dò qua các lớp (viewport trong suốt ghép lên nền bên dưới tại đúng điểm đó) và bỏ qua viewport lồng trong viewport hoặc rỗng, như engine.
+
+`audit_text_contrast` vẫn kiểm chữ bị clip một phần (điểm thăm dò dời vào phần giao với clip) thay vì bỏ cả đoạn.
