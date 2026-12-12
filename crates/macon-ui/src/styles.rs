@@ -1,11 +1,19 @@
 //! Typed style API, design tokens (màu, typography, spacing, radius).
 //!
-//! Hiện có (experimental): hàm thuần tính độ tương phản WCAG 2.x cho màu của engine.
+//! Hiện có (experimental):
+//! - hàm thuần tính độ tương phản WCAG 2.x cho màu của engine;
+//! - [`audit_text_contrast`]: duyệt một `DisplayList` và báo mọi đoạn chữ có tương phản với nền
+//!   dưới ngưỡng AA (dùng trong golden test của các widget).
 
-use crate::engine::geometry::Color;
+use crate::engine::display_list::{ClipShape, DisplayList, Primitive};
+use crate::engine::geometry::{Color, Point, Rect, Size};
 
 /// Experimental: Tỉ lệ tương phản tối thiểu WCAG 2.x mức AA cho chữ thường.
 pub const WCAG_AA_NORMAL_TEXT: f32 = 4.5;
+
+/// Experimental: Tỉ lệ tương phản tối thiểu WCAG 2.x mức AA (tiêu chí 1.4.11) cho thành phần giao diện
+/// và đối tượng đồ hoạ (viền ô nhập, vòng focus, biểu tượng).
+pub const WCAG_AA_NON_TEXT: f32 = 3.0;
 
 /// Experimental: Màu đục từ `0xRRGGBB` (sRGB 8 bit mỗi kênh).
 pub const fn hex(rgb: u32) -> Color {
@@ -57,6 +65,192 @@ pub fn contrast_ratio(fg: Color, bg: Color) -> f32 {
         (l_bg, l_fg)
     };
     ((hi + 0.05) / (lo + 0.05)) as f32
+}
+
+/// Experimental: Một đoạn chữ có tương phản với nền thấp hơn ngưỡng, do [`audit_text_contrast`] báo.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ContrastIssue {
+    /// Nội dung đoạn chữ.
+    pub text: String,
+    /// Gốc (góc trên-trái) của đoạn chữ, toạ độ dp tuyệt đối (đã cộng gốc của các viewport bao ngoài).
+    pub origin: Point,
+    /// Màu chữ (có thể có alpha).
+    pub fg: Color,
+    /// Màu nền đã hợp (đục) tại điểm thăm dò `origin + (1, 1)`.
+    pub bg: Color,
+    /// Tỉ lệ tương phản đo được.
+    pub ratio: f32,
+    /// Ngưỡng bị vi phạm ([`WCAG_AA_NORMAL_TEXT`]).
+    pub min: f32,
+}
+
+impl ContrastIssue {
+    /// Experimental: Dựng từ các trường (struct là `#[non_exhaustive]`).
+    pub const fn new(
+        text: String,
+        origin: Point,
+        fg: Color,
+        bg: Color,
+        ratio: f32,
+        min: f32,
+    ) -> Self {
+        Self {
+            text,
+            origin,
+            fg,
+            bg,
+            ratio,
+            min,
+        }
+    }
+}
+
+/// Một rect đã vẽ, kèm vùng clip hiệu lực (toạ độ tuyệt đối).
+struct Painted {
+    rect: Rect,
+    clip: Option<Rect>,
+    fill: Color,
+}
+
+fn inside(rect: Rect, clip: Option<Rect>, p: Point) -> bool {
+    rect.contains(p) && clip.is_none_or(|c| c.contains(p))
+}
+
+/// Giao hai hình chữ nhật; không giao thì trả rect kích thước 0 (không chứa điểm nào).
+fn intersect(a: Rect, b: Rect) -> Rect {
+    let x0 = a.origin.x.max(b.origin.x);
+    let y0 = a.origin.y.max(b.origin.y);
+    let x1 = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
+    let y1 = (a.origin.y + a.size.height).min(b.origin.y + b.size.height);
+    Rect::new(
+        Point::new(x0, y0),
+        Size::new((x1 - x0).max(0.0), (y1 - y0).max(0.0)),
+    )
+}
+
+fn narrow(clip: Option<Rect>, to: Rect) -> Option<Rect> {
+    Some(clip.map_or(to, |c| intersect(c, to)))
+}
+
+/// Màu nền hợp (đục) tại `p`: bắt đầu từ `base`, chồng lần lượt các rect đã vẽ chứa `p`.
+fn background_at(painted: &[Painted], base: Color, p: Point) -> Color {
+    painted
+        .iter()
+        .filter(|r| inside(r.rect, r.clip, p))
+        .fold(base, |bg, r| blend_over(r.fill, bg))
+}
+
+fn audit_scope(
+    list: &DisplayList,
+    base: Color,
+    offset: Point,
+    clip: Option<Rect>,
+    issues: &mut Vec<ContrastIssue>,
+) {
+    let mut painted: Vec<Painted> = Vec::new();
+    audit_walk(list, base, offset, clip, &mut painted, issues);
+}
+
+fn audit_walk(
+    list: &DisplayList,
+    base: Color,
+    offset: Point,
+    clip: Option<Rect>,
+    painted: &mut Vec<Painted>,
+    issues: &mut Vec<ContrastIssue>,
+) {
+    let shift = |r: Rect| {
+        Rect::new(
+            Point::new(r.origin.x + offset.x, r.origin.y + offset.y),
+            r.size,
+        )
+    };
+    for primitive in list.iter() {
+        match primitive {
+            Primitive::Rect(r) => painted.push(Painted {
+                rect: shift(r.rect),
+                clip,
+                fill: r.fill,
+            }),
+            Primitive::Text(t) => {
+                if t.text.trim().is_empty() {
+                    continue;
+                }
+                let origin = Point::new(t.origin.x + offset.x, t.origin.y + offset.y);
+                let probe = Point::new(origin.x + 1.0, origin.y + 1.0);
+                if clip.is_some_and(|c| !c.contains(probe)) {
+                    continue;
+                }
+                let bg = background_at(painted, base, probe);
+                let ratio = contrast_ratio(t.color, bg);
+                if ratio < WCAG_AA_NORMAL_TEXT {
+                    issues.push(ContrastIssue::new(
+                        t.text.clone(),
+                        origin,
+                        t.color,
+                        bg,
+                        ratio,
+                        WCAG_AA_NORMAL_TEXT,
+                    ));
+                }
+            }
+            Primitive::Viewport(v) => {
+                let rect = shift(v.rect);
+                // Nền của viewport được xoá trước khi vẽ nội dung; nếu nó có alpha thì hợp lên nền bên dưới.
+                let under = background_at(painted, base, rect.origin);
+                let inner_base = blend_over(v.background, under);
+                painted.push(Painted {
+                    rect,
+                    clip,
+                    fill: inner_base,
+                });
+                // Toạ độ trong viewport là cục bộ; chỉ phần trong `rect` hiện ra.
+                audit_scope(
+                    &v.content,
+                    inner_base,
+                    rect.origin,
+                    narrow(clip, rect),
+                    issues,
+                );
+            }
+            Primitive::Clip(g) => {
+                let inner = match g.shape() {
+                    ClipShape::Rect(shape) => narrow(clip, shift(*shape)),
+                    // Hình clip tương lai: chưa biết giao thế nào, giữ nguyên clip hiện tại.
+                    _ => clip,
+                };
+                audit_walk(g.content(), base, offset, inner, painted, issues);
+            }
+            // Biến thể tương lai của engine: chưa biết cách tính nền, bỏ qua.
+            _ => {}
+        }
+    }
+}
+
+/// Experimental: Duyệt `list` theo thứ tự vẽ và báo mọi đoạn chữ có tương phản với nền dưới
+/// [`WCAG_AA_NORMAL_TEXT`] (4,5).
+///
+/// - Nền của một đoạn chữ là màu tại điểm thăm dò `origin + (1, 1)`: bắt đầu từ `clear` (màu xoá khung)
+///   rồi hợp lần lượt các rect đã vẽ **trước** đoạn chữ và chứa điểm đó. Rect đục thay hẳn nền; rect có
+///   alpha được hợp bằng [`blend_over`].
+/// - Rect chỉ có hiệu lực trong vùng clip của nó. Đoạn chữ có điểm thăm dò nằm ngoài clip thì không hiện,
+///   nên không bị báo.
+/// - Viewport là một lớp riêng: nền của nó là `background` hợp lên nền bên dưới; toạ độ bên trong là cục bộ
+///   nhưng `origin` trong kết quả luôn là toạ độ tuyệt đối.
+/// - Đoạn chữ chỉ có khoảng trắng không được kiểm. Chữ có alpha được hợp lên nền trước khi đo.
+/// - Chỉ xét màu nền của rect (viền không được tính). Biến thể `Primitive` mới của engine bị bỏ qua; nội dung
+///   canvas là việc của app tự kiểm.
+pub fn audit_text_contrast(list: &DisplayList, clear: Color) -> Vec<ContrastIssue> {
+    let mut issues = Vec::new();
+    audit_scope(
+        list,
+        blend_over(clear, Color::BLACK),
+        Point::default(),
+        None,
+        &mut issues,
+    );
+    issues
 }
 
 #[cfg(test)]
@@ -157,5 +351,186 @@ mod tests {
         let r = contrast_ratio(weird, Color::WHITE);
         assert!(r.is_finite() && r >= 1.0, "r = {r}");
         assert!(relative_luminance(Color::new(f32::INFINITY, 0.0, 0.0, 1.0)).is_finite());
+    }
+
+    // ---- audit_text_contrast ----
+
+    use crate::engine::display_list::{ClipGroup, RectPrimitive, TextPrimitive, ViewportPrimitive};
+    use crate::engine::text::TextStyle;
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect::new(Point::new(x, y), Size::new(w, h))
+    }
+
+    fn fill(list: &mut DisplayList, r: Rect, c: Color) {
+        list.push_rect(RectPrimitive::new(r, c));
+    }
+
+    fn text(list: &mut DisplayList, x: f32, y: f32, s: &str, c: Color) {
+        list.push_text(TextPrimitive::new(
+            Point::new(x, y),
+            s,
+            c,
+            TextStyle::new(14.0),
+        ));
+    }
+
+    #[test]
+    fn audit_text_on_opaque_rect_passes_and_uses_that_rect_as_background() {
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 100.0, 30.0), hex(0xFFFFFF));
+        text(&mut l, 10.0, 5.0, "ok", hex(0x1C1C1C));
+        assert!(audit_text_contrast(&l, hex(0x000000)).is_empty());
+        // Cùng chữ đó trên nền `clear` đen thì phải bị báo.
+        let mut l = DisplayList::new();
+        text(&mut l, 10.0, 5.0, "bad", hex(0x1C1C1C));
+        let issues = audit_text_contrast(&l, hex(0x000000));
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].text, "bad");
+        assert_eq!(issues[0].bg, hex(0x000000));
+        assert!(issues[0].ratio < WCAG_AA_NORMAL_TEXT);
+        assert_eq!(issues[0].min, WCAG_AA_NORMAL_TEXT);
+    }
+
+    #[test]
+    fn audit_text_over_translucent_rect_blends_onto_what_is_below() {
+        // Chữ trắng; đen α 0,5 trên trắng ra xám 0,5 (tương phản ≈ 3,95 < 4,5): phải báo.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 50.0, 50.0), Color::WHITE);
+        fill(
+            &mut l,
+            rect(0.0, 0.0, 50.0, 50.0),
+            Color::new(0.0, 0.0, 0.0, 0.5),
+        );
+        text(&mut l, 5.0, 5.0, "x", Color::WHITE);
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1);
+        assert!((issues[0].bg.r - 0.5).abs() < 1e-6);
+        // Đen α 0,9 đủ tối: nền ≈ 0,1 xám nên chữ trắng đạt.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 50.0, 50.0), Color::WHITE);
+        fill(
+            &mut l,
+            rect(0.0, 0.0, 50.0, 50.0),
+            Color::new(0.0, 0.0, 0.0, 0.9),
+        );
+        text(&mut l, 5.0, 5.0, "x", Color::WHITE);
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+    }
+
+    #[test]
+    fn audit_text_outside_every_rect_uses_clear_color() {
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 10.0, 10.0), hex(0x000000));
+        text(&mut l, 50.0, 50.0, "far", hex(0x1C1C1C));
+        let issues = audit_text_contrast(&l, hex(0xFAFAFA));
+        assert!(issues.is_empty(), "{issues:?}");
+        let issues = audit_text_contrast(&l, hex(0x202020));
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].bg, hex(0x202020));
+    }
+
+    #[test]
+    fn audit_probe_point_is_origin_plus_one_dp() {
+        // Rect đen bắt đầu đúng tại x = 11: điểm thăm dò (10+1, ...) nằm trong rect, còn origin thì không.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(11.0, 0.0, 50.0, 50.0), hex(0x000000));
+        text(&mut l, 10.0, 5.0, "edge", hex(0x1C1C1C));
+        assert_eq!(audit_text_contrast(&l, Color::WHITE).len(), 1);
+        // Rect bắt đầu ở x = 11,5: điểm thăm dò (11) chưa vào rect, nền vẫn trắng.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(11.5, 0.0, 50.0, 50.0), hex(0x000000));
+        text(&mut l, 10.0, 5.0, "edge", hex(0x1C1C1C));
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+    }
+
+    #[test]
+    fn audit_respects_clip_for_rects_and_for_text() {
+        let dark = hex(0x000000);
+        // Rect đen nằm trong clip nhỏ: chữ ở ngoài clip vẫn thấy nền trắng, không bị báo.
+        let mut inner = DisplayList::new();
+        fill(&mut inner, rect(0.0, 0.0, 200.0, 200.0), dark);
+        let mut l = DisplayList::new();
+        l.push_clip(ClipGroup::new(ClipShape::Rect(rect(0.0, 0.0, 20.0, 20.0)), inner).unwrap());
+        text(&mut l, 100.0, 100.0, "outside", hex(0x1C1C1C));
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+        // Chữ nằm trong clip, trên rect đen cũng trong clip: bị báo.
+        let mut inner = DisplayList::new();
+        fill(&mut inner, rect(0.0, 0.0, 200.0, 200.0), dark);
+        text(&mut inner, 2.0, 2.0, "inside", hex(0x1C1C1C));
+        // Chữ nằm ngoài clip (không hiện) dù màu rất tệ: không bị báo.
+        text(&mut inner, 100.0, 100.0, "clipped", hex(0x1C1C1C));
+        let mut l = DisplayList::new();
+        l.push_clip(ClipGroup::new(ClipShape::Rect(rect(0.0, 0.0, 20.0, 20.0)), inner).unwrap());
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "inside");
+    }
+
+    #[test]
+    fn audit_overlapping_rects_use_the_last_one_drawn() {
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 100.0, 100.0), hex(0x000000));
+        fill(&mut l, rect(0.0, 0.0, 100.0, 100.0), hex(0xFFFFFF));
+        text(&mut l, 5.0, 5.0, "on top", hex(0x1C1C1C));
+        assert!(audit_text_contrast(&l, hex(0x000000)).is_empty());
+        // Đảo thứ tự vẽ: rect đen nằm trên nên phải báo.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 100.0, 100.0), hex(0xFFFFFF));
+        fill(&mut l, rect(0.0, 0.0, 100.0, 100.0), hex(0x000000));
+        text(&mut l, 5.0, 5.0, "under", hex(0x1C1C1C));
+        assert_eq!(audit_text_contrast(&l, hex(0xFFFFFF)).len(), 1);
+        // Rect vẽ SAU chữ không ảnh hưởng chữ.
+        let mut l = DisplayList::new();
+        text(&mut l, 5.0, 5.0, "before", hex(0x1C1C1C));
+        fill(&mut l, rect(0.0, 0.0, 100.0, 100.0), hex(0x000000));
+        assert!(audit_text_contrast(&l, hex(0xFFFFFF)).is_empty());
+    }
+
+    #[test]
+    fn audit_reports_a_deliberately_low_contrast_pair_once_with_details() {
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 100.0, 30.0), hex(0xFFFFFF));
+        text(&mut l, 4.0, 6.0, "pale", hex(0x959595)); // 2,99:1
+        let issues = audit_text_contrast(&l, hex(0xFFFFFF));
+        assert_eq!(issues.len(), 1);
+        let i = &issues[0];
+        assert_eq!(i.origin, Point::new(4.0, 6.0));
+        assert_eq!(i.fg, hex(0x959595));
+        assert!(i.ratio < 3.1 && i.ratio > 2.8, "{}", i.ratio);
+    }
+
+    #[test]
+    fn audit_viewport_content_uses_local_coordinates_and_its_own_background() {
+        let mut content = DisplayList::new();
+        text(&mut content, 3.0, 4.0, "term", hex(0xE8E8E8));
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 400.0, 400.0), hex(0xFFFFFF));
+        l.push_viewport(ViewportPrimitive::new(
+            rect(100.0, 50.0, 200.0, 100.0),
+            hex(0x121212),
+            content,
+        ));
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+        // Cùng nội dung nhưng viewport nền trắng: chữ sáng trên nền sáng, origin báo tuyệt đối.
+        let mut content = DisplayList::new();
+        text(&mut content, 3.0, 4.0, "term", hex(0xE8E8E8));
+        let mut l = DisplayList::new();
+        l.push_viewport(ViewportPrimitive::new(
+            rect(100.0, 50.0, 200.0, 100.0),
+            hex(0xFFFFFF),
+            content,
+        ));
+        let issues = audit_text_contrast(&l, hex(0x121212));
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].origin, Point::new(103.0, 54.0));
+    }
+
+    #[test]
+    fn audit_ignores_blank_text_and_empty_lists() {
+        assert!(audit_text_contrast(&DisplayList::new(), Color::BLACK).is_empty());
+        let mut l = DisplayList::new();
+        text(&mut l, 0.0, 0.0, "   ", Color::BLACK);
+        assert!(audit_text_contrast(&l, Color::BLACK).is_empty());
     }
 }
