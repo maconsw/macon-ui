@@ -16,7 +16,7 @@ use macon_ui::engine::text::{TextStyle, TextSystem};
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{
     Align, FixedAdvanceMeasure, Insets, Justify, LayoutError, LayoutInput, LayoutProps, LayoutTree,
-    Length, TextMeasure, layout, snap_to_pixel,
+    Length, MAX_DIMENSION, TextMeasure, layout, snap_to_pixel,
 };
 use macon_ui::paint::{PaintInput, paint};
 use macon_ui::runtime::{ReconcileError, UiRuntime, resolve_ids};
@@ -378,6 +378,95 @@ fn layout_hostile_props_stay_finite() {
                 "{n:?}"
             );
         }
+    }
+}
+
+fn assert_all_finite(tree: &LayoutTree) {
+    for n in tree.nodes() {
+        let mut values = vec![
+            n.rect.origin.x,
+            n.rect.origin.y,
+            n.rect.size.width,
+            n.rect.size.height,
+            n.content.origin.x,
+            n.content.origin.y,
+            n.content.size.width,
+            n.content.size.height,
+            n.measured.width,
+            n.measured.height,
+            n.content_size.width,
+            n.content_size.height,
+        ];
+        if let Some(c) = n.clip {
+            values.extend([c.origin.x, c.origin.y, c.size.width, c.size.height]);
+        }
+        assert!(values.iter().all(|v| v.is_finite()), "không hữu hạn: {n:?}");
+    }
+}
+
+#[test]
+fn layout_huge_finite_inputs_never_produce_non_finite_rects() {
+    let huge = 3.0e38;
+    // Hai con cao f32::MAX/vài lần liên tiếp từng làm cursor_y thành vô cực.
+    let root = El::column(vec![
+        fixed(10.0, huge),
+        fixed(10.0, huge),
+        fixed(huge, huge),
+    ]);
+    let tree = run_layout(&root, Size::new(100.0, 100.0), 1.0).expect("layout");
+    assert_all_finite(&tree);
+    let n = tree.nodes();
+    assert_eq!(n[1].rect, rect(0.0, 0.0, 10.0, MAX_DIMENSION));
+    assert_eq!(n[2].rect.origin.y, MAX_DIMENSION);
+    assert_eq!(n[3].rect.size.width, MAX_DIMENSION);
+
+    // Gap, padding, min/max và tỉ lệ snap cực lớn.
+    for scale in [1.0, 2.0, 1.0e30, f32::MAX] {
+        let root = El::column(vec![
+            fixed(huge, huge).min_size(Size::new(huge, huge)),
+            fixed(f32::MAX, f32::MAX),
+            El::label("x").width(Length::Fill(1.0)),
+        ])
+        .padding(Insets::all(huge))
+        .gap(f32::MAX);
+        let tree = run_layout(&root, Size::new(MAX_DIMENSION, MAX_DIMENSION), scale)
+            .expect("viewport đúng bằng trần là hợp lệ");
+        assert_all_finite(&tree);
+    }
+
+    // Văn bản đo ra kích thước cực lớn cũng bị kẹp.
+    struct Giant;
+    impl TextMeasure for Giant {
+        fn measure(&mut self, _text: &str, _style: &TextStyle) -> Size {
+            Size::new(f32::MAX, f32::MAX)
+        }
+    }
+    let theme = Theme::dark();
+    let input = LayoutInput::new(Size::new(100.0, 100.0), 1.0, &theme);
+    let tree = layout(
+        &El::column(vec![El::label("a"), El::label("b")]),
+        &input,
+        &mut Giant,
+        &UiRuntime::new(),
+    )
+    .expect("layout");
+    assert_all_finite(&tree);
+}
+
+#[test]
+fn layout_rejects_viewport_above_max_dimension() {
+    let root = El::column(vec![fixed(1.0, 1.0)]);
+    for bad in [
+        Size::new(MAX_DIMENSION * 2.0, 10.0),
+        Size::new(10.0, f32::MAX),
+    ] {
+        assert!(
+            matches!(
+                run_layout(&root, bad, 1.0),
+                Err(LayoutError::InvalidViewport(_))
+            ),
+            "{bad:?}"
+        );
     }
 }
 

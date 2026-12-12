@@ -383,7 +383,7 @@ impl fmt::Display for LayoutError {
             Self::Reconcile(e) => write!(f, "không dựng được cây id: {e}"),
             Self::InvalidViewport(s) => write!(
                 f,
-                "viewport {}x{} phải hữu hạn và không âm",
+                "viewport {}x{} phải hữu hạn, không âm và không quá {MAX_DIMENSION}",
                 s.width, s.height
             ),
         }
@@ -415,9 +415,20 @@ pub fn snap_to_pixel(v: f32, scale_factor: f32) -> f32 {
     if snapped.is_finite() { snapped } else { v }
 }
 
-/// Số hữu hạn không âm; giá trị không hợp lệ thành 0.
+/// Experimental: Trần (dp) của mọi chiều dài, khoảng đệm, khoảng cách và viewport mà [`layout`] dùng.
+/// Giá trị lớn hơn bị kẹp xuống trần này (viewport lớn hơn bị từ chối), nên cộng dồn độ dài/toạ độ của
+/// cây không bao giờ tràn thành vô cực; `layout` không bao giờ phát ra rect không hữu hạn. 10 triệu dp
+/// lớn hơn mọi màn hình thật nhiều lần mà `f32` vẫn còn độ chính xác cỡ 1 dp.
+pub const MAX_DIMENSION: f32 = 1.0e7;
+
+/// Số hữu hạn trong `[0, MAX_DIMENSION]`; giá trị không hợp lệ (NaN, vô cực) thành 0, giá trị quá lớn
+/// bị kẹp về `MAX_DIMENSION`.
 fn sane(v: f32) -> f32 {
-    if v.is_finite() { v.max(0.0) } else { 0.0 }
+    if v.is_finite() {
+        v.clamp(0.0, MAX_DIMENSION)
+    } else {
+        0.0
+    }
 }
 
 /// Kẹp `v` vào `[min, max]`; `min` không hợp lệ coi là 0, `max` NaN coi là không giới hạn, `max < min`
@@ -486,10 +497,12 @@ fn intrinsic_size<Msg>(
 ///   tác dụng.
 /// - Chiều ngang: `Fixed(w)` là `w`, `Hug` là vừa nội dung, `Fill(_)` là hết bề rộng nội dung của cha (và
 ///   `Align::Stretch` giãn con `Hug` ra hết bề rộng). Chiều dọc: `Fill(_)` coi như `Hug`.
-/// - Kết quả kẹp theo `min`/`max`, rồi snap vào pixel vật lý.
+/// - Kết quả kẹp theo `min`/`max`, rồi snap vào pixel vật lý. Mọi chiều dài, padding và `gap` được kẹp
+///   vào `[0, MAX_DIMENSION]` (giá trị không hợp lệ thành 0), nên rect phát ra luôn hữu hạn.
 /// - `ScrollView` cắt (`clip`) con theo rect của nó; `scroll_offset` trong `runtime` chưa được dùng.
 ///
-/// Lỗi: [`LayoutError::InvalidViewport`] nếu viewport không hữu hạn hoặc âm (viewport 0 là hợp lệ);
+/// Lỗi: [`LayoutError::InvalidViewport`] nếu viewport không hữu hạn, âm hoặc lớn hơn [`MAX_DIMENSION`]
+/// (viewport 0 là hợp lệ);
 /// [`LayoutError::Reconcile`] nếu cây trùng khóa. Không panic với đầu vào bất kỳ.
 pub fn layout<Msg>(
     root: &Element<Msg>,
@@ -499,7 +512,7 @@ pub fn layout<Msg>(
 ) -> Result<LayoutTree, LayoutError> {
     let _ = runtime; // U3 dùng `scroll_offset`.
     let viewport = input.viewport;
-    let valid = |v: f32| v.is_finite() && v >= 0.0;
+    let valid = |v: f32| v.is_finite() && (0.0..=MAX_DIMENSION).contains(&v);
     if !(valid(viewport.width) && valid(viewport.height)) {
         return Err(LayoutError::InvalidViewport(viewport));
     }
