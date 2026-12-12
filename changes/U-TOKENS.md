@@ -1,6 +1,6 @@
 # U-TOKENS: chuẩn nhìn
 
-Thay đổi API công khai: **chỉ cộng thêm**. `ColorTokens::text_pairs()` và `all()` giữ nguyên chữ ký và nội dung.
+Thay đổi API công khai: **chủ yếu cộng thêm, nhưng có MỘT thay đổi hành vi** của hàm đã có: `styles::blend_over` và `styles::contrast_ratio` (khi màu chữ có alpha) đổi kết quả, xem mục "Thay đổi hành vi: hợp alpha" bên dưới. Chữ ký không đổi nên biên dịch không báo gì. `ColorTokens::text_pairs()` và `all()` giữ nguyên chữ ký và nội dung.
 
 `themes`:
 - `ColorTokens` có thêm 6 trường: `surface_variant`, `success`, `warning`, `outline`, `selection`, `scrim` (`scrim` là token duy nhất có alpha).
@@ -18,7 +18,22 @@ Lưu ý khi nâng cấp: struct literal của `ColorTokens`/`Theme`/`Typography`
 
 Chỉnh so với bảng màu của kế hoạch: `success` sáng `#2E7D32` → `#2C7A30` (bản gốc chỉ 4,499:1 trên `surface_variant`). `tab_close_size` chọn 28 (khuyến nghị) thay vì 24.
 
-Hợp alpha: `styles::blend_over` (và `contrast_ratio` cho màu có alpha) hợp trong không gian tuyến tính rồi đổi lại sRGB, khớp engine (engine đổi sRGB sang tuyến tính trước khi trộn alpha). Hệ quả: đen α 0,5 trên trắng ra sRGB 0,735 (không phải 0,5). Theme tối: `state_layers.hover`/`pressed` giảm từ 0,08/0,12 xuống 0,03/0,04, vì với phép hợp đúng thì lớp 0,08/0,12 làm `text_secondary` chỉ còn 3,49:1 / 2,8:1 trên `surface`.
+## Thay đổi hành vi: hợp alpha
+
+`styles::blend_over` (và `contrast_ratio` cho màu có alpha) trước đây trộn thẳng trên kênh sRGB; nay hợp trong không gian tuyến tính rồi đổi lại sRGB, khớp engine (engine đổi sRGB sang tuyến tính trước khi trộn alpha trên bề mặt sRGB). Màu đục (alpha = 1) và nền hoàn toàn trong suốt (alpha = 0) không đổi.
+
+Ví dụ (đen α 0,5 trên trắng):
+
+| | `blend_over` (kênh sRGB) | `contrast_ratio(đen α 0,5, trắng)` |
+|---|---|---|
+| Trước | 0,5 (≈ `#808080`) | ≈ 3,98 |
+| Sau | ≈ 0,735 (≈ `#BBBBBB`, độ sáng tương đối 0,5) | ≈ 1,91 |
+
+Màu ra sáng hơn và tương phản của chữ/nền có alpha thấp hơn so với số cũ. Mã gọi hàm này với alpha trong (0, 1) sẽ ra số khác (test đã đổi theo: kỳ vọng 0,5 thành ≈ 0,735).
+
+Hướng nâng cấp: không cần đổi mã gọi; chỉ cần xem lại ngưỡng/giá trị kỳ vọng tự đặt (golden test, kiểm tương phản) nếu chúng dựa trên số cũ. Muốn giữ phép trộn kênh sRGB cũ phải tự tính; không còn hàm nào trong crate cho kết quả đó vì nó không khớp màu engine vẽ ra.
+
+Hệ quả cho theme: theme tối giảm `state_layers.hover`/`pressed` từ 0,08/0,12 xuống 0,03/0,04. Lý do: với phép hợp tuyến tính đúng, lớp phủ 0,08/0,12 làm `text_secondary` chỉ còn 3,49:1 / 2,8:1 trên `surface` (dưới 4,5:1); 0,03/0,04 giữ ≥ 4,5:1 (test `text_on_state_layers_keeps_aa`). Ứng dụng đọc hai giá trị này sẽ thấy lớp hover/pressed của theme tối mờ hơn trước.
 
 `audit_text_contrast` kiểm từng màu hiệu lực của đoạn chữ (cả `Span::color`), không chỉ `TextPrimitive::color`; mỗi màu vi phạm cho một `ContrastIssue` có `text` là phần chữ mang màu đó.
 
@@ -27,3 +42,7 @@ Hợp alpha: `styles::blend_over` (và `contrast_ratio` cho màu có alpha) hợ
 `audit_text_contrast` vẫn kiểm chữ bị clip một phần (điểm thăm dò dời vào phần giao với clip) thay vì bỏ cả đoạn.
 
 `ColorRole::OnBackground` (cộng thêm): `on_background` và `on_surface` là hai trường độc lập nên cần hai vai trò; doc không còn nói chúng "luôn bằng nhau" (chỉ theme dựng sẵn đặt bằng nhau).
+
+`audit_text_contrast` đo chữ trong viewport theo đúng thứ tự vẽ của engine (chữ vào texture viewport trước, texture ghép xuống sau): pixel có chữ và pixel không chữ cùng đi qua chuỗi lớp rồi mới so sánh. Chữ bán trong suốt trong viewport bán trong suốt vì vậy bị suy giảm hai lần (ví dụ chữ trắng α 0,25 trong viewport đen trong suốt trên nền đen ra 2,25:1, không phải 6:1).
+
+`audit_text_contrast` dùng đúng quy tắc span của engine: `end` vượt chuỗi bị cắt, nhưng nếu còn span sai (rỗng, ngược, lệch ranh giới ký tự, chồng nhau, cỡ không hợp lệ) thì engine bỏ TOÀN BỘ span và audit cũng chỉ dùng `TextPrimitive::color`. Rect bo góc được xét đúng hình bo (`corner_radius` giới hạn như engine); viền và khử răng cưa ở cạnh bo vẫn không được mô hình hoá.
