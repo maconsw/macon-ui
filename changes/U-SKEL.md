@@ -43,3 +43,4 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không 
   `draws()`. Gọi `take_draw()` sau mỗi sự kiện để mô phỏng present.
 - `Element::fill()` chỉ có tác dụng đầy đủ theo chiều rộng; chiều cao `Fill` đang xử lý như `Hug` (đã ghi ở
   tài liệu của `fill()`).
+- `components` chưa xử lý sự kiện: `dispatch` mới là khung rỗng, U6 điền.

@@ -5,7 +5,7 @@
 //! Bộ icon.
 //!
 //! Hiện có (experimental): cây mô tả bất biến [`Element`] kèm thuộc tính layout ở cấp phần tử. Thuật toán
-//! layout, vẽ và xử lý sự kiện nằm ở các module khác.
+//! layout và vẽ nằm ở các module khác; xử lý sự kiện chưa triển khai (`dispatch` mới là khung rỗng, U6 điền).
 
 use crate::engine::geometry::Size;
 use crate::id::Key;
