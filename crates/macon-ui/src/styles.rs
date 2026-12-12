@@ -396,6 +396,9 @@ fn audit_walk(
 ///   span nào dùng `color` của đoạn. Mỗi màu vi phạm cho một [`ContrastIssue`] có `text` là phần chữ mang
 ///   màu đó (`origin` vẫn là gốc cả đoạn, vì chưa có bố cục để định vị từng phần). Đoạn không có span cho đúng
 ///   một issue với toàn bộ chữ.
+/// - Giới hạn: mỗi đoạn chữ chỉ được thăm dò tại **một điểm** (không quét cả hộp chữ), nên nền đổi giữa chừng
+///   đoạn chữ có thể bị bỏ sót hoặc báo thừa; và ngưỡng là [`WCAG_AA_NORMAL_TEXT`] (4,5) cho mọi cỡ chữ, chưa
+///   nới 3,0 cho chữ lớn (WCAG: ≥ 18 pt hoặc ≥ 14 pt đậm), nên chữ lớn có thể bị báo nghiêm hơn chuẩn.
 /// - Chỉ xét màu nền của rect (viền không được tính). Biến thể `Primitive` mới của engine bị bỏ qua; nội dung
 ///   canvas là việc của app tự kiểm.
 pub fn audit_text_contrast(list: &DisplayList, clear: Color) -> Vec<ContrastIssue> {
