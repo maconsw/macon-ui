@@ -546,6 +546,99 @@ fn notify_hook_redraw_and_redraw_timer_due_together_make_one_frame() {
 }
 
 #[test]
+fn any_forwarded_event_marks_the_view_dirty_without_a_manual_redraw_request() {
+    let mut h = harness();
+    // `Woken` đổi `n` và chỉ hẹn timer (không gọi `cx.request_redraw`/`invalidate`).
+    h.send(PlatformEvent::Woken);
+    assert_eq!(h.app().n, 1);
+    assert_eq!(h.view_count(), 0, "chưa có khung nào");
+    h.render();
+    assert_eq!(
+        h.view_count(),
+        1,
+        "sự kiện đã chuyển cho app phải đánh dấu dựng lại"
+    );
+}
+
+/// `Woken` lần 1 hẹn một `Notify` và một `Redraw`; `Woken` lần 2 huỷ cả hai và ghi kết quả.
+#[derive(Default)]
+struct Canceller {
+    notify: Option<TimerId>,
+    redraw: Option<TimerId>,
+    results: Vec<bool>,
+    timers_seen: u32,
+}
+
+impl Ui for Canceller {
+    type Msg = ();
+
+    fn update(&mut self, _: ()) {}
+
+    fn view(&self) -> Element<()> {
+        Element::label("c")
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+        match event {
+            PlatformEvent::Woken => match (self.notify, self.redraw) {
+                (None, None) => {
+                    self.notify = Some(cx.set_timer_after(ms(10)).unwrap());
+                    self.redraw = Some(cx.request_redraw_after(ms(30)).unwrap());
+                }
+                (Some(n), Some(r)) => {
+                    self.results.push(cx.cancel_timer(n));
+                    self.results.push(cx.cancel_timer(r));
+                    // Huỷ lần hai: id đã huỷ.
+                    self.results.push(cx.cancel_timer(n));
+                }
+                _ => {}
+            },
+            PlatformEvent::Timer(_) => self.timers_seen += 1,
+            _ => {}
+        }
+        EventFlow::Continue
+    }
+}
+
+#[test]
+fn cx_cancel_timer_cancels_app_timers_and_pending_frame_timers() {
+    let mut h = Harness::new(Canceller::default(), VIEWPORT);
+    h.send(PlatformEvent::Woken);
+    assert_eq!(h.host().pending_timers(), 2);
+    h.send(PlatformEvent::Woken);
+    assert_eq!(h.app().results, [true, true, false]);
+    assert_eq!(h.host().pending_timers(), 0);
+    h.advance(Duration::from_secs(1));
+    assert_eq!(h.app().timers_seen, 0, "hẹn đã huỷ không bắn");
+    assert_eq!(h.redraw_count(), 0, "hẹn khung đã huỷ không sinh khung");
+}
+
+#[test]
+fn cx_invalidate_rebuilds_the_view_but_never_requests_a_frame() {
+    struct Invalidator;
+    impl Ui for Invalidator {
+        type Msg = ();
+        fn update(&mut self, _: ()) {}
+        fn view(&self) -> Element<()> {
+            Element::label("i")
+        }
+        fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+            if matches!(event, PlatformEvent::Woken) {
+                cx.invalidate();
+            }
+            EventFlow::Continue
+        }
+    }
+    let mut h = Harness::new(Invalidator, VIEWPORT);
+    h.send(PlatformEvent::Woken);
+    assert_eq!(h.redraw_count(), 0, "invalidate không xin khung");
+    assert_eq!(h.view_count(), 0);
+    assert!(h.host().pending_draw().is_none());
+    h.render();
+    assert_eq!(h.view_count(), 1, "khung kế tiếp dựng lại view");
+}
+
+#[test]
 #[should_panic(expected = "không tiến thời gian")]
 fn advance_panics_when_the_app_re_arms_a_zero_delay_timer_forever() {
     struct Storm;
