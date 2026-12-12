@@ -609,3 +609,502 @@ fn text_index_graphemes_and_words() {
         "chuỗi rỗng trả chính index"
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// App, sự kiện, hẹn giờ (chạy bằng `headless::run`; app không vẽ nên KHÔNG cần GPU)
+// ---------------------------------------------------------------------------------------------
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use macon_ui::engine::headless::{self, DEFAULT_MAX_EVENTS, HeadlessConfig, TimeMode};
+use macon_ui::engine::input::{
+    ButtonState, CursorIcon, Key, Modifiers, NamedKey, PointerButton, ScrollDelta,
+};
+use macon_ui::engine::platform::{App, Context, PlatformEvent, RedrawMode, WindowConfig};
+use macon_ui::engine::scheduler::{MAX_TIMERS, Proxy, Scheduler, TimerId};
+use macon_ui::engine::time::{Clock, ManualClock};
+use macon_ui::engine::{FrameOutcome, ResourceBudget, ResourceStats, RetryReason};
+
+type Log = Rc<RefCell<Vec<PlatformEvent>>>;
+
+/// `App` kiểu "kịch bản": ghi lại mọi sự kiện rồi gọi `script` để test điều khiển `Context`.
+struct Script<F: FnMut(&PlatformEvent, &mut Context)> {
+    log: Log,
+    script: F,
+}
+
+impl<F: FnMut(&PlatformEvent, &mut Context)> App for Script<F> {
+    fn event(&mut self, event: PlatformEvent, ctx: &mut Context) {
+        (self.script)(&event, ctx);
+        self.log.borrow_mut().push(event);
+    }
+}
+
+fn script_app<F: FnMut(&PlatformEvent, &mut Context)>(script: F) -> (Script<F>, Log) {
+    let log = Log::default();
+    (
+        Script {
+            log: Rc::clone(&log),
+            script,
+        },
+        log,
+    )
+}
+
+/// Cấu hình headless xác định: đồng hồ ảo, chạy tối đa `duration`.
+fn virtual_config(duration: Duration) -> HeadlessConfig {
+    HeadlessConfig {
+        time: TimeMode::Virtual,
+        duration: Some(duration),
+        ..HeadlessConfig::new(Size::new(96.0, 48.0))
+    }
+}
+
+/// Chạy `app` bằng `headless::run`; app của các test này KHÔNG vẽ nên không bao giờ tạo
+/// `OffscreenRenderer` (không cần adapter GPU). Trả `None` (bỏ qua) nếu máy không có font hệ thống,
+/// vì `headless::run` luôn tạo `TextSystem::new()?` ở lúc khởi tạo và trả `Error::Font`. Đặt
+/// `MACON_REQUIRE_GPU` thì thiếu font là lỗi, theo quy ước của engine.
+fn run_or_skip(config: HeadlessConfig, app: impl App) -> Option<Result<(), Error>> {
+    match headless::run(config, app, |_| panic!("app của test này không được vẽ")) {
+        Err(Error::Font(reason)) => {
+            assert!(
+                std::env::var_os("MACON_REQUIRE_GPU").is_none(),
+                "MACON_REQUIRE_GPU đã đặt nhưng máy không có font hệ thống: {reason}"
+            );
+            eprintln!("SKIPPED: máy không có font hệ thống ({reason})");
+            None
+        }
+        other => Some(other),
+    }
+}
+
+fn count(log: &Log, matches: impl Fn(&PlatformEvent) -> bool) -> usize {
+    log.borrow().iter().filter(|e| matches(e)).count()
+}
+
+/// Bảo vệ: `HeadlessConfig::new` có các mặc định mà lớp UI/test dựa vào, và các trường công khai.
+#[test]
+fn headless_config_defaults() {
+    let config = HeadlessConfig::new(Size::new(10.0, 20.0));
+    assert_eq!(config.size, Size::new(10.0, 20.0));
+    assert_eq!(config.scale_factor, 1.0);
+    assert_eq!(config.time, TimeMode::Real);
+    assert_eq!(TimeMode::default(), TimeMode::Real);
+    assert_eq!(config.duration, None);
+    assert!(!config.prefer_software);
+    assert_eq!(config.max_events, DEFAULT_MAX_EVENTS);
+}
+
+/// Bảo vệ: `WindowConfig` dựng bằng literal (title + size) như ví dụ của SDK, và `RedrawMode`
+/// mặc định là `OnDemand`.
+#[test]
+fn window_config_and_redraw_mode_defaults() {
+    let config = WindowConfig {
+        title: "Macon".into(),
+        size: Size::new(640.0, 360.0),
+    };
+    assert_eq!(config.clone(), config);
+    assert_eq!(RedrawMode::default(), RedrawMode::OnDemand);
+    assert_ne!(RedrawMode::OnDemand, RedrawMode::Continuous);
+}
+
+/// Bảo vệ: một struct `impl App` biên dịch được và nhận `Resized` đầu tiên với đúng kích thước và
+/// hệ số tỉ lệ của cấu hình; `ctx.exit()` kết thúc vòng lặp ngay (`Ok`).
+#[test]
+fn app_receives_resized_first_and_can_exit() {
+    let config = HeadlessConfig {
+        scale_factor: 2.0,
+        ..HeadlessConfig::new(Size::new(123.0, 45.0))
+    };
+    let (app, log) = script_app(|_, ctx| ctx.exit());
+    let Some(result) = run_or_skip(config, app) else {
+        return;
+    };
+    result.expect("app thoát bình thường");
+    assert_eq!(
+        *log.borrow(),
+        [PlatformEvent::Resized {
+            size: Size::new(123.0, 45.0),
+            scale_factor: 2.0,
+        }]
+    );
+}
+
+/// Bảo vệ: mô hình event-driven: app không xin khung thì không có `RedrawRequested` nào, dù chạy
+/// 100 ms thời gian ảo.
+#[test]
+fn idle_app_gets_no_redraw() {
+    let (app, log) = script_app(|_, _| {});
+    let Some(result) = run_or_skip(virtual_config(Duration::from_millis(100)), app) else {
+        return;
+    };
+    result.expect("chạy hết duration");
+    assert_eq!(log.borrow().len(), 1, "chỉ có Resized: {:?}", log.borrow());
+    assert!(matches!(log.borrow()[0], PlatformEvent::Resized { .. }));
+}
+
+/// Bảo vệ: `ctx.request_redraw()` (chế độ `OnDemand`) cho đúng một `RedrawRequested`; app không
+/// gọi `draw`/`clear` nên không present và không cần GPU.
+#[test]
+fn request_redraw_gives_exactly_one_redraw_event() {
+    let (app, log) = script_app(|event, ctx| {
+        if matches!(event, PlatformEvent::Resized { .. }) {
+            ctx.request_redraw();
+        }
+    });
+    let Some(result) = run_or_skip(virtual_config(Duration::from_millis(100)), app) else {
+        return;
+    };
+    result.expect("chạy hết duration");
+    let events = log.borrow();
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert_eq!(events[1], PlatformEvent::RedrawRequested);
+}
+
+/// Bảo vệ: `RedrawMode::Continuous` tự xin khung kế tiếp sau mỗi khung (nhịp danh nghĩa 60 Hz),
+/// nên trong 200 ms thời gian ảo nhận nhiều `RedrawRequested`; trở lại `OnDemand` thì dừng.
+#[test]
+fn continuous_mode_keeps_requesting_frames_until_switched_off() {
+    let frames = Rc::new(Cell::new(0_u32));
+    let seen = Rc::clone(&frames);
+    let (app, _log) = script_app(move |event, ctx| match event {
+        PlatformEvent::Resized { .. } => ctx.set_redraw_mode(RedrawMode::Continuous),
+        PlatformEvent::RedrawRequested => {
+            seen.set(seen.get() + 1);
+            if seen.get() == 5 {
+                ctx.set_redraw_mode(RedrawMode::OnDemand);
+            }
+        }
+        _ => {}
+    });
+    let Some(result) = run_or_skip(virtual_config(Duration::from_millis(500)), app) else {
+        return;
+    };
+    result.expect("chạy hết duration");
+    assert_eq!(frames.get(), 5, "dừng đúng khi app chuyển về OnDemand");
+}
+
+/// Bảo vệ: hẹn giờ `set_timer_after` phát đúng một `Timer(id)` với chính `TimerId` được trả về,
+/// không gây khung; hẹn bị huỷ thì không phát và `cancel_timer` trả `false` lần thứ hai.
+#[test]
+fn timers_fire_once_with_their_id_and_can_be_cancelled() {
+    let ids: Rc<RefCell<Vec<TimerId>>> = Rc::default();
+    let cancelled = Rc::new(Cell::new((false, false)));
+    let (kept, flags) = (Rc::clone(&ids), Rc::clone(&cancelled));
+    let (app, log) = script_app(move |event, ctx| {
+        if matches!(event, PlatformEvent::Resized { .. }) {
+            let keep = ctx.set_timer_after(Duration::from_millis(30)).expect("hẹn");
+            let gone = ctx.set_timer_after(Duration::from_millis(10)).expect("hẹn");
+            let first = ctx.cancel_timer(gone);
+            let second = ctx.cancel_timer(gone);
+            flags.set((first, second));
+            kept.borrow_mut().push(keep);
+        }
+    });
+    let Some(result) = run_or_skip(virtual_config(Duration::from_secs(1)), app) else {
+        return;
+    };
+    result.expect("chạy hết duration");
+    assert_eq!(cancelled.get(), (true, false));
+    let keep = ids.borrow()[0];
+    let timers: Vec<_> = log
+        .borrow()
+        .iter()
+        .filter_map(|e| match e {
+            PlatformEvent::Timer(id) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(timers, [keep], "đúng một Timer, của hẹn không bị huỷ");
+    assert_eq!(count(&log, |e| *e == PlatformEvent::RedrawRequested), 0);
+}
+
+/// Bảo vệ: hẹn giờ tràn (`Duration::MAX`) trả `Err(Error::Budget)` cho app, không panic.
+#[test]
+fn timer_overflow_is_a_budget_error() {
+    let outcome = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&outcome);
+    let (app, _log) = script_app(move |event, ctx| {
+        if matches!(event, PlatformEvent::Resized { .. }) {
+            sink.borrow_mut()
+                .push(ctx.set_timer_after(Duration::MAX).err());
+            sink.borrow_mut()
+                .push(ctx.request_redraw_after(Duration::MAX).err());
+        }
+    });
+    let Some(result) = run_or_skip(virtual_config(Duration::from_millis(10)), app) else {
+        return;
+    };
+    result.expect("chạy hết duration");
+    let outcome = outcome.borrow();
+    assert!(matches!(outcome[0], Some(Error::Budget(_))), "{outcome:?}");
+    assert!(matches!(outcome[1], Some(Error::Budget(_))), "{outcome:?}");
+}
+
+/// Bảo vệ: `Proxy` (luồng nền gọi `wake`) làm app nhận `PlatformEvent::Woken`; sau khi vòng lặp
+/// đóng thì `wake()` trả lỗi (không panic) để luồng nền biết dừng.
+#[test]
+fn proxy_wake_delivers_woken_then_errors_after_loop_closes() {
+    let proxy: Rc<RefCell<Option<Proxy>>> = Rc::default();
+    let slot = Rc::clone(&proxy);
+    let (app, log) = script_app(move |event, ctx| match event {
+        PlatformEvent::Resized { .. } => {
+            let p = ctx.proxy();
+            p.wake().expect("vòng lặp còn mở");
+            *slot.borrow_mut() = Some(p);
+        }
+        PlatformEvent::Woken => ctx.exit(),
+        _ => {}
+    });
+    let Some(result) = run_or_skip(virtual_config(Duration::from_secs(1)), app) else {
+        return;
+    };
+    result.expect("thoát bình thường");
+    let events = log.borrow();
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert_eq!(events[1], PlatformEvent::Woken);
+    let proxy = proxy.borrow().clone().expect("đã giữ proxy");
+    assert!(
+        matches!(proxy.wake(), Err(Error::EventLoop(_))),
+        "vòng lặp đã đóng"
+    );
+    assert!(matches!(proxy.request_redraw(), Err(Error::EventLoop(_))));
+}
+
+/// Bảo vệ: `Proxy` là `Clone + Send + Sync` (giao cho luồng nền); `TimerId` là `Copy + Eq + Hash`.
+#[test]
+fn proxy_and_timer_id_trait_contract() {
+    fn assert_send_sync_clone<T: Send + Sync + Clone>() {}
+    fn assert_id<T: Copy + Eq + std::hash::Hash + Ord + std::fmt::Debug>() {}
+    assert_send_sync_clone::<Proxy>();
+    assert_id::<TimerId>();
+}
+
+/// Bảo vệ: app tự hẹn giờ 0 ms mãi mãi bị chặn bằng `Error::Budget` khi vượt `max_events`, thay
+/// vì chạy vô hạn (đồng hồ ảo không tiến nên `duration` không bao giờ tới).
+#[test]
+fn runaway_app_hits_the_event_budget() {
+    let config = HeadlessConfig {
+        max_events: 50,
+        ..virtual_config(Duration::from_secs(3600))
+    };
+    let (app, log) = script_app(|event, ctx| {
+        if matches!(
+            event,
+            PlatformEvent::Resized { .. } | PlatformEvent::Timer(_)
+        ) {
+            let _ = ctx.set_timer_after(Duration::ZERO);
+        }
+    });
+    let Some(result) = run_or_skip(config, app) else {
+        return;
+    };
+    assert!(matches!(result, Err(Error::Budget(_))), "{result:?}");
+    assert!(log.borrow().len() <= 50, "{}", log.borrow().len());
+}
+
+/// Bảo vệ: `Context` cho app đo chữ và đọc thống kê tài nguyên; chưa vẽ khung nào thì thống kê
+/// bằng mặc định. Các lệnh `set_budget`/`set_cursor` chấp nhận giá trị hợp lệ, và
+/// `set_ime_cursor_area` trả `Err(Error::InvalidSize)` với vùng không hữu hạn hoặc âm.
+#[test]
+fn context_measure_stats_and_commands() {
+    let measured = Rc::new(Cell::new(None));
+    let stats = Rc::new(Cell::new(None));
+    let ime = Rc::new(RefCell::new(Vec::new()));
+    let (m, s, i) = (Rc::clone(&measured), Rc::clone(&stats), Rc::clone(&ime));
+    let (app, _log) = script_app(move |event, ctx| {
+        if matches!(event, PlatformEvent::Resized { .. }) {
+            m.set(Some(ctx.measure_text("Việt Nam", &TextStyle::new(14.0))));
+            s.set(Some(ctx.resource_stats()));
+            ctx.set_budget(ResourceBudget {
+                max_gpu_bytes: 64 << 20,
+                max_cpu_bytes: 64 << 20,
+            });
+            ctx.set_cursor(CursorIcon::Pointer);
+            let ok = rect(1.0, 2.0, 0.0, 16.0);
+            i.borrow_mut().push(ctx.set_ime_cursor_area(ok));
+            for bad in [
+                rect(f32::NAN, 0.0, 1.0, 1.0),
+                rect(0.0, 0.0, -1.0, 1.0),
+                rect(0.0, f32::INFINITY, 1.0, 1.0),
+            ] {
+                i.borrow_mut().push(ctx.set_ime_cursor_area(bad));
+            }
+        }
+    });
+    let Some(result) = run_or_skip(virtual_config(Duration::from_millis(10)), app) else {
+        return;
+    };
+    result.expect("chạy hết duration");
+
+    let size = measured.get().expect("đã đo");
+    assert!(size.width > 0.0 && size.width.is_finite(), "{size:?}");
+    assert!(size.height > 0.0 && size.height.is_finite(), "{size:?}");
+    assert_eq!(stats.get(), Some(ResourceStats::default()));
+    let ime = ime.borrow();
+    assert_eq!(ime[0], Ok(()));
+    for bad in &ime[1..] {
+        assert!(matches!(bad, Err(Error::InvalidSize(_))), "{bad:?}");
+    }
+}
+
+/// Bảo vệ: `PlatformEvent` dựng được mọi nhóm sự kiện input mà UI xử lý, là `Clone + PartialEq +
+/// Debug`, và `match` bên ngoài crate bắt buộc có nhánh `_` (`#[non_exhaustive]`).
+#[test]
+fn platform_event_variants_clone_and_compare() {
+    let at = Point::new(3.0, 4.0);
+    let events = [
+        PlatformEvent::CloseRequested,
+        PlatformEvent::Resized {
+            size: Size::new(10.0, 10.0),
+            scale_factor: 1.5,
+        },
+        PlatformEvent::RedrawRequested,
+        PlatformEvent::PointerMoved { position: at },
+        PlatformEvent::PointerLeft,
+        PlatformEvent::PointerButton {
+            button: PointerButton::Primary,
+            state: ButtonState::Pressed,
+            position: at,
+        },
+        PlatformEvent::Scroll {
+            delta: ScrollDelta::Lines { x: 0.0, y: -1.0 },
+            position: at,
+        },
+        PlatformEvent::Key {
+            key: Key::Named(NamedKey::Enter),
+            state: ButtonState::Released,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        },
+        PlatformEvent::Key {
+            key: Key::Character("a".into()),
+            state: ButtonState::Pressed,
+            repeat: true,
+            modifiers: Modifiers {
+                ctrl: true,
+                ..Modifiers::default()
+            },
+        },
+        PlatformEvent::TextInput("ữ".into()),
+        PlatformEvent::ImeEnabled,
+        PlatformEvent::ImeDisabled,
+        PlatformEvent::ImePreedit {
+            text: "ấ".into(),
+            cursor: Some((0, 3)),
+        },
+        PlatformEvent::ModifiersChanged(Modifiers::default()),
+        PlatformEvent::FocusChanged(true),
+        PlatformEvent::Woken,
+        PlatformEvent::Frame(FrameOutcome::Success { presented: true }),
+    ];
+    for event in &events {
+        assert_eq!(&event.clone(), event);
+        assert!(!format!("{event:?}").is_empty());
+    }
+    assert_ne!(events[0], events[2]);
+
+    let label = |e: &PlatformEvent| match e {
+        PlatformEvent::CloseRequested => "close",
+        PlatformEvent::Woken => "woken",
+        _ => "other",
+    };
+    assert_eq!(label(&events[0]), "close");
+    assert_eq!(label(&events[1]), "other");
+}
+
+/// Bảo vệ: `FrameOutcome`/`RetryReason` dựng và so sánh được; `match` cần nhánh `_`.
+#[test]
+fn frame_outcome_contract() {
+    let outcomes = [
+        FrameOutcome::Success { presented: false },
+        FrameOutcome::NeedsRetry(RetryReason::AtlasReset),
+        FrameOutcome::NeedsRetry(RetryReason::SurfaceReconfigured),
+        FrameOutcome::NeedsRetry(RetryReason::SurfaceTimeout),
+        FrameOutcome::ResourceExhausted,
+        FrameOutcome::GpuError(Error::Device("mất thiết bị".into())),
+    ];
+    for outcome in &outcomes {
+        assert_eq!(&outcome.clone(), outcome);
+        let label = match outcome {
+            FrameOutcome::Success { .. } => "ok",
+            FrameOutcome::NeedsRetry(_) => "retry",
+            FrameOutcome::ResourceExhausted => "exhausted",
+            FrameOutcome::GpuError(_) => "gpu",
+            _ => "other",
+        };
+        assert!(!label.is_empty());
+    }
+    assert_ne!(outcomes[0], FrameOutcome::Success { presented: true });
+}
+
+/// Bảo vệ: `Scheduler` (hẹn giờ một lần theo deadline) trên đồng hồ ảo: lấy hẹn theo thứ tự
+/// deadline rồi thứ tự tạo, không bao giờ sớm, huỷ hai lần trả `false`, tràn trả `Error::Budget`.
+#[test]
+fn scheduler_orders_cancels_and_reports_overflow() {
+    assert_eq!(MAX_TIMERS, 65_536, "đổi giới hạn là đổi hợp đồng");
+    let clock = ManualClock::new();
+    let mut scheduler = Scheduler::new();
+    assert!(scheduler.is_empty());
+    assert_eq!(scheduler.next_deadline(), None);
+
+    let t50 = scheduler
+        .after(clock.now(), Duration::from_millis(50))
+        .unwrap();
+    let t10 = scheduler
+        .after(clock.now(), Duration::from_millis(10))
+        .unwrap();
+    let t10b = scheduler
+        .after(clock.now(), Duration::from_millis(10))
+        .unwrap();
+    let t20 = scheduler
+        .after(clock.now(), Duration::from_millis(20))
+        .unwrap();
+    assert_eq!(scheduler.len(), 4);
+    assert_eq!(
+        scheduler.next_deadline(),
+        Some(clock.now() + Duration::from_millis(10))
+    );
+
+    assert!(scheduler.cancel(t20));
+    assert!(!scheduler.cancel(t20), "đã huỷ");
+    assert_eq!(scheduler.len(), 3);
+
+    clock.advance(Duration::from_millis(9));
+    assert!(
+        scheduler.take_due(clock.now()).is_empty(),
+        "không bao giờ sớm"
+    );
+    clock.advance(Duration::from_millis(1));
+    assert_eq!(scheduler.take_due(clock.now()), [t10, t10b]);
+    assert!(!scheduler.cancel(t10), "đã bắn");
+
+    clock.advance(Duration::from_secs(1));
+    assert_eq!(scheduler.take_due(clock.now()), [t50]);
+    assert!(scheduler.is_empty());
+
+    // Deadline đã qua vẫn hợp lệ: đến hạn ở lần lấy kế tiếp.
+    let past: Instant = clock.now();
+    clock.advance(Duration::from_millis(1));
+    let late = scheduler.at(past).unwrap();
+    assert_eq!(scheduler.take_due(clock.now()), [late]);
+
+    assert!(matches!(
+        scheduler.after(clock.now(), Duration::MAX),
+        Err(Error::Budget(_))
+    ));
+}
+
+/// Bảo vệ: `ManualClock` chỉ tiến khi được `advance` và không bao giờ lùi.
+#[test]
+fn manual_clock_only_moves_when_advanced() {
+    let clock = ManualClock::new();
+    let start = clock.now();
+    assert_eq!(clock.now(), start);
+    clock.advance(Duration::from_millis(5));
+    assert_eq!(clock.now(), start + Duration::from_millis(5));
+    clock.advance(Duration::ZERO);
+    assert_eq!(clock.now(), start + Duration::from_millis(5));
+}
