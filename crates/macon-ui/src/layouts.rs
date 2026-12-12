@@ -494,6 +494,9 @@ struct KindLayout<'a> {
     text: Option<&'a str>,
     /// Chữ được xuống dòng khi bề rộng hẹp.
     wrap: bool,
+    /// Được co về bề rộng nội dung của cha khi tự nhiên rộng hơn (nhãn xuống dòng, vùng chứa có con).
+    /// Nút không co: chữ nút không xuống dòng nên co sẽ làm chữ tràn khỏi nút.
+    shrinkable: bool,
     /// Padding mặc định khi `Element::padding` chưa được gọi.
     padding: Insets,
     /// Sàn chiều cao khi chiều cao không `Fixed`.
@@ -510,6 +513,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         mode: Mode::Overlay,
         text: None,
         wrap: false,
+        shrinkable: true,
         padding: Insets::ZERO,
         min_height: 0.0,
         clips: false,
@@ -522,6 +526,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         },
         ElementKind::Button { label, .. } => KindLayout {
             text: Some(label),
+            shrinkable: false,
             padding: Insets::symmetric(theme.spacing.md, theme.spacing.xs),
             min_height: BUTTON_MIN_HEIGHT,
             ..base
@@ -554,6 +559,7 @@ struct Item<'a> {
     mode: Mode,
     text: Option<&'a str>,
     wrap: bool,
+    shrinkable: bool,
     /// Padding hiệu lực (đã kẹp vào `[0, MAX_DIMENSION]`).
     pad: Insets,
     /// Sàn chiều cao khi không `Fixed`.
@@ -841,6 +847,7 @@ pub fn layout<Msg>(
                 mode: k.mode,
                 text: k.text,
                 wrap: k.wrap,
+                shrinkable: k.shrinkable,
                 pad: sane_insets(pad),
                 floor: sane(k.min_height),
                 clips: k.clips,
@@ -905,8 +912,10 @@ pub fn layout<Msg>(
                 let stretch = it.props.align == Align::Stretch;
                 for &c in &children[i] {
                     let p = items[c].props;
-                    // Chỉ nhãn (chữ xuống dòng được) và vùng chứa mới co lại cho vừa; nút giữ bề rộng chữ.
-                    let can_shrink = items[c].wrap || !children[c].is_empty();
+                    // Chỉ nhãn (chữ xuống dòng được) và vùng chứa có con mới co lại cho vừa; nút (kể cả nút
+                    // có con) giữ bề rộng chữ.
+                    let can_shrink =
+                        items[c].shrinkable && (items[c].wrap || !children[c].is_empty());
                     let hug = if stretch {
                         cw
                     } else if can_shrink {

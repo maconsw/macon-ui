@@ -481,6 +481,17 @@ case!(
     [(0.0, 0.0, 94.0, 32.0)]
 );
 
+// Nút không co theo cha hẹp, kể cả khi có con: chữ nút không xuống dòng nên co sẽ làm chữ tràn khỏi nút.
+case!(
+    button_with_a_child_keeps_its_text_width_in_a_narrow_parent,
+    El::column(vec![
+        El::button("abcdefghij", ()).with_child(bx(10.0, 10.0))
+    ]),
+    (50.0, 100.0),
+    2.0,
+    [(0.0, 0.0, 94.0, 32.0), (12.0, 4.0, 10.0, 10.0)]
+);
+
 // Sàn chiều cao 32 dp của nút phải được giữ ở mọi trục, kể cả khi cha thấp hơn.
 case!(
     button_fill_height_in_a_short_column_keeps_the_minimum,
