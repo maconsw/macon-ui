@@ -7,6 +7,11 @@
 //! - Capture bị HỦY khi: widget chủ bị xóa khỏi cây (`widgets_removed`), cửa sổ mất focus
 //!   (`window_focus_lost`), hoặc cửa sổ nhận `PointerLeft` (`pointer_left`). Các hàm hủy trả về id chủ cũ
 //!   (nếu có) để nơi gọi báo "mất capture" cho widget đó (trừ trường hợp widget đã bị xóa).
+//!
+//! Hợp đồng `PointerLeft` (tạm thời): ở U2 `PointerLeft` hủy capture ngay. Đây CHƯA phải hành vi cuối: kéo
+//! thanh cuộn, slider hay drag-and-drop ra ngoài cửa sổ cần phân biệt "con trỏ rời cửa sổ" với "hủy hẳn"
+//! (pointer cancel, mất focus, nhả nút). Việc tách và nghiệm thu kéo ra ngoài cửa sổ làm ở U6, khi nối
+//! capture vào sự kiện thật; đến lúc đó `pointer_left` sẽ đổi hành vi.
 
 use crate::id::WidgetId;
 use std::fmt;
@@ -90,6 +95,7 @@ impl PointerCapture {
     }
 
     /// Experimental: Hủy capture khi cửa sổ nhận `PointerLeft`. Trả chủ cũ nếu có.
+    /// Hành vi tạm thời của U2, sẽ đổi ở U6 (xem hợp đồng ở đầu tệp).
     pub fn pointer_left(&mut self) -> Option<WidgetId> {
         self.owner.take()
     }

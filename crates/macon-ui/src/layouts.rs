@@ -18,8 +18,8 @@ pub trait TextMeasure {
 }
 
 /// Experimental: Bản đo giả xác định, không cần font: mỗi `char` rộng `advance_em * cỡ chữ`, dòng cao
-/// `1.25 * cỡ chữ` (như engine); chữ rỗng cao đúng một dòng; cỡ chữ không hợp lệ (NaN, vô cực, ≤ 0) đo ra
-/// `0 x 0`, cỡ lớn hơn `MAX_FONT_DP` bị kẹp (như engine).
+/// `1.25 * cỡ chữ` (như engine); chữ rỗng cao đúng một dòng; cỡ chữ không hợp lệ (NaN, vô cực, ≤ 0) hoặc
+/// `advance_em` không hợp lệ (NaN, vô cực, âm) đo ra `0 x 0`, cỡ lớn hơn `MAX_FONT_DP` bị kẹp (như engine).
 ///
 /// Xuống dòng: ngắt cứng ở `\n`; với `max_width` hữu hạn và > 0 thì ngắt mềm tham lam ở dấu cách (dấu cách
 /// đếm như ký tự), từ dài hơn dòng bị cắt theo ký tự, mỗi dòng chứa ít nhất một ký tự. `max_width` không
@@ -84,7 +84,9 @@ fn wrap_paragraph(paragraph: &str, cols: usize) -> (usize, usize) {
 
 impl TextMeasure for FixedAdvanceMeasure {
     fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
-        if !(style.size.is_finite() && style.size > 0.0) {
+        let size_ok = style.size.is_finite() && style.size > 0.0;
+        let advance_ok = self.advance_em.is_finite() && self.advance_em >= 0.0;
+        if !(size_ok && advance_ok) {
             return Size::new(0.0, 0.0);
         }
         let size = style.size.min(MAX_FONT_DP);
@@ -144,6 +146,17 @@ mod tests {
             m().measure("abcd", &TextStyle::new(20.0)),
             Size::new(40.0, 25.0)
         );
+    }
+
+    #[test]
+    fn invalid_advance_measures_nothing() {
+        for adv in [f32::NAN, -0.5, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(
+                FixedAdvanceMeasure::new(adv).measure("abc", &TextStyle::new(10.0)),
+                Size::new(0.0, 0.0),
+                "advance_em = {adv}"
+            );
+        }
     }
 
     #[test]

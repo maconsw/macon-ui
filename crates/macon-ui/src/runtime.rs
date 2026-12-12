@@ -204,12 +204,18 @@ impl UiRuntime {
             }
         }
         self.order = resolved.into_iter().map(|w| w.id).collect();
-        let gone: Vec<WidgetId> = report
+        let mut gone: Vec<WidgetId> = report
             .removed
             .iter()
             .chain(&report.reset)
             .cloned()
             .collect();
+        // Chủ capture không có trong cây mới (kể cả id chưa từng tồn tại) cũng bị hủy.
+        if let Some(owner) = self.capture.owner()
+            && !self.states.contains_key(owner)
+        {
+            gone.push(owner.clone());
+        }
         report.capture_cancelled = self.capture.widgets_removed(&gone);
         Ok(report)
     }
@@ -546,6 +552,16 @@ mod runtime_tests {
         rt.capture_mut().begin(kid("b")).unwrap();
         let report = rt.reconcile(&keyed_list(&["a"])).unwrap();
         assert_eq!(report.capture_cancelled, Some(kid("b")));
+        assert_eq!(rt.capture().owner(), None);
+    }
+
+    #[test]
+    fn capture_on_an_id_that_never_existed_is_cancelled_by_next_reconcile() {
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&keyed_list(&["a"])).unwrap();
+        rt.capture_mut().begin(kid("ghost")).unwrap();
+        let report = rt.reconcile(&keyed_list(&["a"])).unwrap();
+        assert_eq!(report.capture_cancelled, Some(kid("ghost")));
         assert_eq!(rt.capture().owner(), None);
     }
 
