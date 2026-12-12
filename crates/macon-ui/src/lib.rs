@@ -8,6 +8,7 @@ pub mod icons;
 pub mod id;
 pub mod layouts;
 pub mod runtime;
+pub mod shortcuts;
 pub mod styles;
 pub mod text_edit;
 pub mod themes;
