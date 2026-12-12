@@ -20,6 +20,9 @@ use crate::layouts::TextMeasure;
 
 /// Experimental: Môi trường mà UI chạy trong đó. `Context` của engine cài trait này (mỗi hàm uỷ quyền
 /// một dòng); [`FakeHost`](crate::testing::FakeHost) là bản giả cho test.
+///
+/// Trait này **không kín** (bên ngoài crate được phép cài), nên method thêm sau này phải có cài đặt mặc
+/// định, nếu không sẽ phá mọi `impl` có sẵn.
 pub trait UiHost {
     /// Kích thước (dp) của `text` khi dàn theo `style`.
     fn measure_text(&mut self, text: &str, style: &TextStyle) -> Size;
