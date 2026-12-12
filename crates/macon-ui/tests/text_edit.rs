@@ -515,13 +515,107 @@ fn repeating_the_same_preedit_reports_no_change() {
 }
 
 #[test]
-fn starting_composition_replaces_selection() {
+fn starting_composition_keeps_selected_text_and_shows_preedit_in_its_place() {
     let mut s = TextEditState::new("abc");
     s.apply(EditCommand::SelectAll);
     let out = s.apply(preedit("x"));
-    assert_eq!(s.text(), "");
+    assert!(out.preedit_changed && !out.text_changed && !out.caret_moved);
+    assert_eq!(s.text(), "abc", "văn bản bị thay thế chưa được xoá");
+    assert_eq!(s.selection(), 0..3);
+    assert_eq!(s.display(), ("x".to_owned(), Some(0..1)));
+}
+
+#[test]
+fn display_replaces_only_the_selected_range_with_preedit() {
+    let mut s = TextEditState::new("abcde");
+    caret_at(&mut s, 4);
+    mv(&mut s, Motion::Left, true);
+    mv(&mut s, Motion::Left, true);
+    mv(&mut s, Motion::Left, true); // chọn ngược "bcd": neo ở 4, con trỏ ở 1
+    assert_eq!(s.selection(), 1..4);
+    s.apply(preedit("XY"));
+    assert_eq!(s.display(), ("aXYe".to_owned(), Some(1..3)));
+    assert_eq!(s.text(), "abcde");
+    assert_eq!((s.caret(), s.selection()), (1, 1..4));
+}
+
+#[test]
+fn cancelling_composition_restores_selection_and_text() {
+    let cancels: [(&str, EditCommand); 2] = [
+        ("ClearPreedit", EditCommand::ClearPreedit),
+        ("SetPreedit rỗng", preedit("")),
+    ];
+    for (name, cancel) in cancels {
+        let mut s = TextEditState::new("abc");
+        s.apply(EditCommand::SelectAll);
+        s.apply(preedit("x"));
+        s.apply(preedit("xy"));
+        let out = s.apply(cancel);
+        assert!(out.preedit_changed, "{name}");
+        assert!(!out.text_changed && !out.caret_moved, "{name}");
+        assert_eq!(s.text(), "abc", "{name}");
+        assert_eq!(s.selection(), 0..3, "{name}");
+        assert!(s.preedit().is_none(), "{name}");
+        assert_eq!(s.display(), ("abc".to_owned(), None), "{name}");
+    }
+}
+
+#[test]
+fn cancelling_composition_keeps_backward_selection_direction() {
+    let mut s = TextEditState::new("abcde");
+    caret_at(&mut s, 4);
+    mv(&mut s, Motion::Left, true);
+    mv(&mut s, Motion::Left, true); // neo ở 4, con trỏ ở 2
+    s.apply(preedit("x"));
+    s.apply(EditCommand::ClearPreedit);
+    assert_eq!((s.caret(), s.selection(), s.text()), (2, 2..4, "abcde"));
+}
+
+#[test]
+fn navigation_during_composition_cancels_it_without_losing_the_selected_text() {
+    let mut s = TextEditState::new("abc");
+    s.apply(EditCommand::SelectAll);
+    s.apply(preedit("x"));
+    mv(&mut s, Motion::Left, false);
+    assert_eq!(s.text(), "abc");
+    assert!(s.preedit().is_none());
+    assert_eq!(s.selection(), 0..0, "Trái thu vùng chọn về mép đầu");
+}
+
+#[test]
+fn committing_composition_replaces_the_selection() {
+    let mut s = TextEditState::new("abc");
+    s.apply(EditCommand::SelectAll);
+    s.apply(preedit("x"));
+    s.apply(preedit("xy"));
+    let out = ins(&mut s, "xy");
+    assert_eq!(s.text(), "xy");
+    assert_eq!((s.caret(), s.selection()), (2, 2..2));
+    assert!(s.preedit().is_none());
     assert!(out.text_changed && out.preedit_changed);
-    assert_eq!(s.display().0, "x");
+    assert_eq!(s.display(), ("xy".to_owned(), None));
+}
+
+#[test]
+fn committing_composition_replaces_only_the_selected_middle() {
+    let mut s = TextEditState::new("abcde");
+    caret_at(&mut s, 1);
+    mv(&mut s, Motion::Right, true);
+    mv(&mut s, Motion::Right, true); // chọn "bc"
+    s.apply(preedit("X"));
+    ins(&mut s, "X");
+    assert_eq!(s.text(), "aXde");
+    assert_eq!(s.caret(), 2);
+}
+
+#[test]
+fn composing_with_selection_keeps_max_len_check_at_commit() {
+    let mut s = TextEditState::new("abc").with_max_len(3);
+    s.apply(EditCommand::SelectAll);
+    s.apply(preedit("wxyz"));
+    assert_eq!(s.text(), "abc");
+    ins(&mut s, "wxyz");
+    assert_eq!(s.text(), "wxy", "chốt vẫn bị cắt theo max_len");
 }
 
 #[test]
@@ -831,7 +925,16 @@ fn random_commands_keep_invariants() {
                 )),
                 _ => EditCommand::ClearPreedit,
             };
+            let before = (s.text().to_owned(), s.caret(), s.selection());
             s.apply(cmd.clone());
+            if matches!(cmd, EditCommand::SetPreedit(_) | EditCommand::ClearPreedit) {
+                // Soạn và huỷ không bao giờ đụng tới chuỗi chính hay vùng chọn: chỉ `Insert` mới chốt.
+                assert_eq!(
+                    (s.text().to_owned(), s.caret(), s.selection()),
+                    before,
+                    "{cmd:?}"
+                );
+            }
             let t = s.text();
             let sel = s.selection();
             assert!(
@@ -857,7 +960,10 @@ fn random_commands_keep_invariants() {
             match (s.preedit(), range) {
                 (Some(p), Some(r)) => {
                     assert_eq!(&shown[r.clone()], p.text, "{cmd:?}");
-                    assert_eq!(r.start, s.caret());
+                    // Preedit thay vùng chọn (nếu có) tại chỗ; văn bản chính không bị đụng tới khi đang soạn.
+                    assert_eq!(r.start, sel.start, "{cmd:?}");
+                    assert_eq!(&shown[..r.start], &t[..sel.start], "{cmd:?}");
+                    assert_eq!(&shown[r.end..], &t[sel.end..], "{cmd:?}");
                 }
                 (None, None) => assert_eq!(shown, t),
                 other => panic!("preedit và khoảng không khớp: {other:?}"),

@@ -19,7 +19,13 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`). Không 
 - `Insert` chốt preedit: huỷ preedit rồi chèn. Mọi lệnh khác (trừ `SetPreedit`) cũng huỷ preedit trước khi chạy.
 - `Insert` đặt con trỏ sau phần vừa chèn; nếu phần chèn ghép với chữ phía sau thành một grapheme (chèn `e` trước U+0301) thì con trỏ nằm sau grapheme đã ghép.
 - Lọc ký tự điều khiển khỏi preedit cũng ánh xạ lại khoảng `cursor` về đúng ký tự IME đã chỉ.
-- `SetPreedit` đầu tiên xoá vùng chọn. Chữ rỗng tương đương `ClearPreedit`. Khoảng `cursor` không hợp lệ bị bỏ thành `None`.
+- `SetPreedit` **không** sửa chuỗi chính, con trỏ hay vùng chọn: soạn bằng IME khi đang chọn chữ thì chữ đó vẫn còn trong
+  `text()`/`selection()` suốt phiên soạn, chỉ bị thay khi IME chốt bằng `Insert`. Huỷ preedit (`ClearPreedit`, `SetPreedit`
+  rỗng, hoặc bất kỳ lệnh khác) khôi phục nguyên trạng, kể cả chiều vùng chọn. `display()` vẽ preedit **thay cho vùng chọn**
+  (khoảng trả về bắt đầu ở đầu vùng chọn, không còn luôn ở con trỏ); khi không chọn gì thì như trước (chèn tại con trỏ).
+  Hệ quả cho U8b: lúc bắt đầu soạn `EditOutcome.text_changed` là `false` (trước đây `true` nếu đang có vùng chọn).
+  Không đổi chữ ký API công khai; chỉ đổi hành vi của `SetPreedit` và `display()` như trên.
+- Chữ rỗng tương đương `ClearPreedit`. Khoảng `cursor` không hợp lệ bị bỏ thành `None`.
 - `max_len` đếm grapheme; `with_max_len` và `set_text` cắt chữ dài hơn; `Insert` bị cắt cho vừa.
 - `set_text` với chuỗi trùng chuỗi hiện có là no-op (giữ caret, vùng chọn, preedit) để app phản chiếu `on_change` an toàn.
 - `SetCaret` kẹp vị trí về ranh giới grapheme gần nhất phía trước, không panic.

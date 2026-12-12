@@ -11,6 +11,9 @@
 //! - Đây là lõi **một dòng**: ký tự điều khiển (xuống dòng, tab, …) bị loại khi chèn.
 //! - Preedit do IME sở hữu. Chỉ [`EditCommand::SetPreedit`] và [`EditCommand::Insert`] tác động lên nó theo cách riêng;
 //!   mọi lệnh khác **huỷ preedit trước** rồi mới chạy, để trạng thái không bao giờ kẹt nếu IME quên báo kết thúc.
+//! - Soạn bằng IME không làm mất chữ đang chọn: chuỗi chính và vùng chọn **giữ nguyên suốt phiên soạn**, preedit chỉ
+//!   che vùng chọn khi hiển thị. Chỉ [`EditCommand::Insert`] (IME chốt) mới thay vùng chọn; mọi cách huỷ preedit
+//!   ([`EditCommand::ClearPreedit`], `SetPreedit` rỗng, lệnh khác) đều để lại chuỗi và vùng chọn như trước khi soạn.
 //! - Đầu vào sai không gây panic: vị trí ngoài chuỗi hoặc nằm giữa grapheme được kẹp về ranh giới gần nhất phía trước.
 
 use std::ops::Range;
@@ -105,9 +108,13 @@ pub enum EditCommand {
         /// Experimental: `true` thì giữ điểm neo.
         select: bool,
     },
-    /// Experimental: IME báo preedit mới. Chữ rỗng tương đương [`EditCommand::ClearPreedit`]. Lần soạn đầu tiên xoá vùng chọn.
+    /// Experimental: IME báo preedit mới. Chữ rỗng tương đương [`EditCommand::ClearPreedit`].
+    ///
+    /// Không sửa chuỗi chính, con trỏ hay vùng chọn: nếu đang chọn chữ thì preedit chỉ che vùng chọn khi hiển thị
+    /// ([`TextEditState::display`]) và chữ đó chỉ bị thay khi IME chốt bằng [`EditCommand::Insert`].
     SetPreedit(Preedit),
-    /// Experimental: huỷ preedit mà không chèn gì (IME kết thúc hoặc bị huỷ).
+    /// Experimental: huỷ preedit mà không chèn gì (IME kết thúc hoặc bị huỷ). Chuỗi chính và vùng chọn trước khi soạn
+    /// còn nguyên.
     ClearPreedit,
 }
 
@@ -189,19 +196,22 @@ impl TextEditState {
         self.preedit.as_ref()
     }
 
-    /// Experimental: chữ để hiển thị: chuỗi chính có preedit chèn tại con trỏ, cùng khoảng byte của preedit trong chuỗi đó.
+    /// Experimental: chữ để hiển thị: chuỗi chính có preedit thay cho vùng chọn (hoặc chèn tại con trỏ nếu không chọn gì),
+    /// cùng khoảng byte của preedit trong chuỗi đó.
     ///
-    /// Không có preedit thì khoảng là `None`.
+    /// Đang soạn thì vùng chọn chỉ bị **che** trong kết quả này; [`TextEditState::text`] và
+    /// [`TextEditState::selection`] vẫn giữ nguyên cho tới khi IME chốt bằng [`EditCommand::Insert`] (hoặc huỷ, khi đó
+    /// vùng chọn hiện lại). Không có preedit thì khoảng là `None`.
     pub fn display(&self) -> (String, Option<Range<usize>>) {
         match &self.preedit {
             None => (self.text.clone(), None),
             Some(p) => {
-                let at = self.caret;
+                let sel = self.selection();
                 let mut shown = String::with_capacity(self.text.len() + p.text.len());
-                shown.push_str(&self.text[..at]);
+                shown.push_str(&self.text[..sel.start]);
                 shown.push_str(&p.text);
-                shown.push_str(&self.text[at..]);
-                (shown, Some(at..at + p.text.len()))
+                shown.push_str(&self.text[sel.end..]);
+                (shown, Some(sel.start..sel.start + p.text.len()))
             }
         }
     }
@@ -298,11 +308,8 @@ impl TextEditState {
             self.preedit = None;
             return;
         }
-        // Bắt đầu soạn thì vùng chọn bị thay thế, như khi gõ đè.
-        if self.preedit.is_none() {
-            self.delete_selection();
-        }
-        self.anchor = self.caret;
+        // Không đụng tới chuỗi chính hay vùng chọn: văn bản bị thay thế chỉ mất khi IME chốt (`Insert`), nên huỷ
+        // preedit luôn khôi phục nguyên trạng. `display` vẽ preedit đè lên vùng chọn.
         self.preedit = Some(preedit.normalized());
     }
 
