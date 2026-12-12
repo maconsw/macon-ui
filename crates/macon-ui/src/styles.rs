@@ -100,13 +100,16 @@ pub fn relative_luminance(c: Color) -> f32 {
 /// Experimental: Tỉ lệ tương phản WCAG 2.x giữa `fg` và `bg`, trong [1, 21]. `fg` có alpha được hợp
 /// lên `bg` trước (trong không gian tuyến tính, xem [`blend_over`]); `bg` được coi là đục.
 pub fn contrast_ratio(fg: Color, bg: Color) -> f32 {
-    let l_fg = f64::from(relative_luminance(blend_over(fg, bg)));
-    let l_bg = f64::from(relative_luminance(bg));
-    let (hi, lo) = if l_fg >= l_bg {
-        (l_fg, l_bg)
-    } else {
-        (l_bg, l_fg)
-    };
+    ratio_of_opaque(blend_over(fg, bg), bg)
+}
+
+/// Tỉ lệ tương phản WCAG giữa hai màu đã hợp xong (alpha bị bỏ qua), trong [1, 21].
+fn ratio_of_opaque(a: Color, b: Color) -> f32 {
+    let (l_a, l_b) = (
+        f64::from(relative_luminance(a)),
+        f64::from(relative_luminance(b)),
+    );
+    let (hi, lo) = if l_a >= l_b { (l_a, l_b) } else { (l_b, l_a) };
     ((hi + 0.05) / (lo + 0.05)) as f32
 }
 
@@ -230,13 +233,18 @@ fn color_at(base: Color, painted: &[Painted], p: Point) -> Color {
         })
 }
 
-/// Màu nền (đục) mà người dùng thấy tại `p` trên `scope`: lớp của nó ghép lên mọi lớp bên dưới, đúng thứ tự
-/// engine vẽ (viewport vẽ vào texture riêng rồi blit lên lớp chứa nó). Tính riêng cho từng điểm.
-fn backdrop(scope: &Scope<'_>, p: Point) -> Color {
-    let own = color_at(scope.base, &scope.painted, p);
+/// Màu (đục) mà người dùng thấy tại `p` trên `scope`, đúng thứ tự engine vẽ: viewport vẽ nội dung VÀ chữ vào
+/// texture riêng rồi mới blit texture lên lớp chứa nó. Nếu `text` là `Some`, một pixel chữ màu đó được vẽ lên
+/// lớp `scope` sau mọi rect đã vẽ (trước khi lớp được ghép xuống dưới); nên chữ bán trong suốt trong viewport
+/// bán trong suốt bị suy giảm hai lần, như trên màn hình. Tính riêng cho từng điểm.
+fn backdrop(scope: &Scope<'_>, p: Point, text: Option<Color>) -> Color {
+    let mut own = color_at(scope.base, &scope.painted, p);
+    if let Some(t) = text {
+        own = composite(t, own);
+    }
     match scope.below {
         None => own,
-        Some(below) => composite(own, backdrop(below, p)),
+        Some(below) => composite(own, backdrop(below, p, None)),
     }
 }
 
@@ -307,10 +315,13 @@ fn audit_walk(
                 let Some(probe) = probe_point(origin, clip) else {
                     continue;
                 };
-                let c = backdrop(scope, probe);
+                // Nền: pixel không có chữ. Chữ: pixel có chữ, cùng đi qua chuỗi lớp (chữ vào texture viewport
+                // trước, rồi texture mới ghép xuống). Ngoài viewport hai cách đo trùng `contrast_ratio`.
+                let c = backdrop(scope, probe, None);
                 let bg = Color::rgb(c.r, c.g, c.b);
                 for (color, piece) in colors {
-                    let ratio = contrast_ratio(color, bg);
+                    let shown = backdrop(scope, probe, Some(color));
+                    let ratio = ratio_of_opaque(shown, bg);
                     if ratio < WCAG_AA_NORMAL_TEXT {
                         issues.push(ContrastIssue::new(
                             piece,
@@ -385,11 +396,14 @@ fn audit_walk(
 ///   `origin` sang phải/xuống) thì không hiện, nên không bị báo. Đoạn chữ bị clip một phần vẫn được kiểm,
 ///   tại điểm thăm dò dời vào phần giao với clip (gần góc trên-trái nhất); `ContrastIssue::bg` là nền tại
 ///   điểm đã dời đó.
-/// - Viewport là một lớp riêng (engine vẽ nó vào texture rồi ghép lên khung): nền của nó là `background` và
-///   các rect bên trong, ghép lên nền bên dưới **tại từng điểm thăm dò**, nên viewport trong suốt đặt trên
-///   nền thay đổi theo vị trí vẫn ra đúng màu. Toạ độ bên trong là cục bộ nhưng `origin` trong kết quả luôn
-///   là toạ độ tuyệt đối. Như engine, viewport lồng trong viewport và viewport rỗng/không hữu hạn bị bỏ qua
-///   (kể cả nội dung); không mô hình hoá giới hạn kích thước texture của GPU.
+/// - Viewport là một lớp riêng (engine vẽ nội dung và chữ của nó vào texture rồi ghép texture lên khung):
+///   nền của nó là `background` và các rect bên trong, ghép lên nền bên dưới **tại từng điểm thăm dò**, nên
+///   viewport trong suốt đặt trên nền thay đổi theo vị trí vẫn ra đúng màu. Chữ trong viewport được đo đúng
+///   thứ tự đó: pixel có chữ và pixel không chữ cùng đi qua texture viewport rồi mới ghép xuống, nên chữ
+///   bán trong suốt trong viewport bán trong suốt bị suy giảm hai lần (alpha chữ rồi alpha texture), như trên
+///   màn hình. Toạ độ bên trong là cục bộ nhưng `origin` trong kết quả luôn là toạ độ tuyệt đối. Như engine,
+///   viewport lồng trong viewport và viewport rỗng/không hữu hạn bị bỏ qua (kể cả nội dung); không mô hình
+///   hoá giới hạn kích thước texture của GPU.
 /// - Phép hợp alpha trong không gian tuyến tính, khớp engine (xem [`blend_over`]).
 /// - Đoạn chữ chỉ có khoảng trắng không được kiểm. Chữ có alpha được hợp lên nền trước khi đo.
 /// - Mỗi màu hiệu lực của đoạn chữ được kiểm riêng: `Span::color` ghi đè `color` của đoạn, phần không thuộc
@@ -939,5 +953,91 @@ mod tests {
         let mut l = DisplayList::new();
         text(&mut l, 0.0, 0.0, "   ", Color::BLACK);
         assert!(audit_text_contrast(&l, Color::BLACK).is_empty());
+    }
+
+    // ---- thứ tự vẽ của viewport, bo góc, span theo quy tắc engine ----
+
+    fn lin(c: Color) -> f64 {
+        f64::from(relative_luminance(c))
+    }
+
+    #[test]
+    fn audit_translucent_text_in_translucent_viewport_is_attenuated_twice() {
+        // Chữ trắng α 0,25 trong viewport đen trong suốt hẳn đặt trên nền đen: chữ vào texture trước (α 0,25,
+        // màu thẳng 0,25 tuyến tính), rồi texture ghép xuống nhân α thêm lần nữa: độ sáng 0,0625, tương phản
+        // 0,1125 / 0,05 = 2,25. Cách đo cũ (hợp chữ lên nền đã ghép) cho 6 và bỏ sót.
+        let mut content = DisplayList::new();
+        text(
+            &mut content,
+            5.0,
+            5.0,
+            "ghost",
+            Color::new(1.0, 1.0, 1.0, 0.25),
+        );
+        let mut l = DisplayList::new();
+        l.push_viewport(ViewportPrimitive::new(
+            rect(0.0, 0.0, 100.0, 100.0),
+            Color::new(0.0, 0.0, 0.0, 0.0),
+            content,
+        ));
+        let issues = audit_text_contrast(&l, Color::BLACK);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!((issues[0].ratio - 2.25).abs() < 1e-3, "{}", issues[0].ratio);
+        assert_eq!(issues[0].bg, Color::BLACK);
+        // Cùng chữ ngoài viewport: hợp thẳng lên nền, không suy giảm đôi, ra 6:1 và đạt.
+        let mut l = DisplayList::new();
+        text(&mut l, 5.0, 5.0, "ghost", Color::new(1.0, 1.0, 1.0, 0.25));
+        assert!(audit_text_contrast(&l, Color::BLACK).is_empty());
+    }
+
+    #[test]
+    fn audit_viewport_text_is_measured_against_the_viewport_interior_on_a_changing_backdrop() {
+        // Viewport nền đen α 0,5, nền dưới trắng ở x < 150 và đen ở x >= 150. Chữ trắng α 0,5 trong viewport:
+        // texture: nền tuyến tính 0 / α 0,5; pixel chữ 0,5 / α 0,75.
+        // Trên nửa trắng: nền thấy 0,5; chữ thấy 0,5 * 0,75 + 1 * 0,25 = 0,625; tương phản 0,675 / 0,55.
+        // Trên nửa đen: nền thấy 0; chữ thấy 0,375; tương phản 0,425 / 0,05 = 8,5 nên đạt.
+        let build = |x: f32| {
+            let mut content = DisplayList::new();
+            text(&mut content, x, 4.0, "t", Color::new(1.0, 1.0, 1.0, 0.5));
+            let mut l = DisplayList::new();
+            fill(&mut l, rect(0.0, 0.0, 150.0, 200.0), Color::WHITE);
+            fill(&mut l, rect(150.0, 0.0, 150.0, 200.0), Color::BLACK);
+            l.push_viewport(ViewportPrimitive::new(
+                rect(100.0, 50.0, 100.0, 100.0),
+                Color::new(0.0, 0.0, 0.0, 0.5),
+                content,
+            ));
+            l
+        };
+        let issues = audit_text_contrast(&build(10.0), Color::BLACK);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!((lin(issues[0].bg) - 0.5).abs() < 1e-4, "{:?}", issues[0].bg);
+        assert!(
+            (f64::from(issues[0].ratio) - 0.675 / 0.55).abs() < 1e-3,
+            "{}",
+            issues[0].ratio
+        );
+        assert!(audit_text_contrast(&build(60.0), Color::BLACK).is_empty());
+    }
+
+    #[test]
+    fn audit_opaque_text_in_translucent_viewport_shows_its_own_color() {
+        // Chữ đục ghi đè texture nên pixel chữ ra đúng màu chữ dù viewport trong suốt: kết quả như ngoài viewport.
+        let mut content = DisplayList::new();
+        text(&mut content, 5.0, 5.0, "solid", hex(0x1C1C1C));
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 200.0), Color::BLACK);
+        l.push_viewport(ViewportPrimitive::new(
+            rect(0.0, 0.0, 100.0, 100.0),
+            Color::new(0.0, 0.0, 0.0, 0.0),
+            content,
+        ));
+        let issues = audit_text_contrast(&l, Color::BLACK);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!(
+            (issues[0].ratio - contrast_ratio(hex(0x1C1C1C), Color::BLACK)).abs() < 1e-4,
+            "{}",
+            issues[0].ratio
+        );
     }
 }
