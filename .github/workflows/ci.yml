@@ -58,6 +58,8 @@ jobs:
         timeout-minutes: 15
         shell: bash
         run: |
+          # Tắt màu của cargo trong job này: mã màu chen giữa chữ "Running" và tên tệp làm bước đếm bên dưới không khớp.
+          export CARGO_TERM_COLOR=never
           # Luồng mặc định (song song), không cần `--test-threads=1`: engine ghim ở Cargo.toml đã tuần tự hoá mọi thao tác GPU
           # của OffscreenRenderer bằng một khoá toàn cục (trước khoá, chạy song song trên lavapipe từng bị SIGSEGV). Nếu SIGSEGV
           # hay treo quay lại, thêm `-- --test-threads=1` và ghi là giới hạn đã biết. `shell: bash` bật pipefail nên lỗi test
@@ -74,7 +76,7 @@ jobs:
             echo "- test qua: $passed; SKIPPED (thiếu adapter/font, không hợp lệ): $skipped"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           # Số test của bộ `engine_contract` (các test offscreen GPU) phải > 0: tổng chung còn gồm test CPU nên chưa đủ.
-          contract=$(awk '/Running .*engine_contract/ { f = 1; next } f && /^test result: ok\. [0-9]+ passed/ { print $4; exit }' gpu-test.log)
+          contract=$(awk '/Running.*engine_contract/ { f = 1; next } f && /^test result: ok\. [0-9]+ passed/ { print $4; exit }' gpu-test.log)
           echo "- test của engine_contract: ${contract:-0}" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$passed" -gt 0 ] || { echo "::error::0 test chạy"; exit 1; }
           [ "${contract:-0}" -gt 0 ] || { echo "::error::bộ engine_contract không chạy test nào (bị ignore, loại hoặc xoá?)"; exit 1; }
