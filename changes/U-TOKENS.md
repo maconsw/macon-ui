@@ -1,0 +1,19 @@
+# U-TOKENS: chuẩn nhìn
+
+Thay đổi API công khai: **chỉ cộng thêm**. `ColorTokens::text_pairs()` và `all()` giữ nguyên chữ ký và nội dung.
+
+`themes`:
+- `ColorTokens` có thêm 6 trường: `surface_variant`, `success`, `warning`, `outline`, `selection`, `scrim` (`scrim` là token duy nhất có alpha).
+- `ColorTokens::named()` (mọi token, danh sách mở rộng được), `role(ColorRole)`, `contrast_checks()`.
+- `ColorRole` (`#[non_exhaustive]`), `ContrastCheck` (`#[non_exhaustive]`, có `new`, `ratio`, `passes`).
+- `ControlTokens` (`#[non_exhaustive]`, có `new`, `target_sizes`) và trường `Theme.controls`.
+- `Typography.mono: FontFamily` (mặc định `Monospace`), `Typography.mono_size` (14) và `Typography::mono_style()`.
+- `border` đổi nghĩa: chỉ trang trí (dưới 3:1). Giá trị màu không đổi; viền có nghĩa dùng `outline`.
+
+`styles`:
+- `WCAG_AA_NON_TEXT` (3,0).
+- `audit_text_contrast(&DisplayList, clear) -> Vec<ContrastIssue>` và `ContrastIssue` (`#[non_exhaustive]`, có `new`).
+
+Lưu ý khi nâng cấp: struct literal của `ColorTokens`/`Theme`/`Typography` ngoài crate không dựng được (đã `#[non_exhaustive]`), nên không có gì vỡ.
+
+Chỉnh so với bảng màu của kế hoạch: `success` sáng `#2E7D32` → `#2C7A30` (bản gốc chỉ 4,499:1 trên `surface_variant`). `tab_close_size` chọn 28 (khuyến nghị) thay vì 24.
