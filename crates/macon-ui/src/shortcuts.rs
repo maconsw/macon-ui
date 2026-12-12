@@ -131,8 +131,12 @@ pub struct KeyChord {
 pub enum ChordParseError {
     /// Chuỗi rỗng, hoặc thiếu phím chính (ví dụ `"Ctrl+"`).
     Empty,
-    /// Tên phím không nhận ra, hoặc phím bổ trợ lặp/sai tên (chứa đoạn gây lỗi).
+    /// Tên phím hoặc phím bổ trợ không nhận ra (chứa đoạn gây lỗi).
     UnknownKey(String),
+    /// Có đoạn rỗng giữa các dấu `+` (ví dụ `"+T"`, `"++"`, `"Ctrl++T"`, `"+++"`).
+    EmptySegment,
+    /// Phím bổ trợ viết lặp, kể cả khi khác cách viết (ví dụ `"Ctrl+Control+T"`); chứa đoạn bị lặp.
+    DuplicateModifier(String),
     /// Tổ hợp phím đã được ràng buộc (chứa nhãn chuẩn của tổ hợp). Chỉ do [`Shortcuts::bind`] báo.
     Duplicate(String),
 }
@@ -142,6 +146,10 @@ impl fmt::Display for ChordParseError {
         match self {
             Self::Empty => f.write_str("tổ hợp phím rỗng hoặc thiếu phím chính"),
             Self::UnknownKey(token) => write!(f, "không nhận ra phím hoặc phím bổ trợ {token:?}"),
+            Self::EmptySegment => f.write_str("tổ hợp phím có đoạn rỗng giữa các dấu '+'"),
+            Self::DuplicateModifier(token) => {
+                write!(f, "phím bổ trợ {token:?} được viết lặp trong tổ hợp phím")
+            }
             Self::Duplicate(label) => write!(f, "tổ hợp phím {label} đã được ràng buộc"),
         }
     }
@@ -159,7 +167,9 @@ impl KeyChord {
     ///
     /// # Errors
     /// [`ChordParseError::Empty`] khi chuỗi rỗng hoặc thiếu phím chính;
-    /// [`ChordParseError::UnknownKey`] khi tên phím lạ, ký tự điều khiển, hoặc phím bổ trợ sai/lặp.
+    /// [`ChordParseError::EmptySegment`] khi có đoạn rỗng giữa các dấu `+` (`"+T"`, `"Ctrl++T"`);
+    /// [`ChordParseError::DuplicateModifier`] khi phím bổ trợ lặp (`"Ctrl+Control+T"`);
+    /// [`ChordParseError::UnknownKey`] khi tên phím lạ, ký tự điều khiển, hoặc phím bổ trợ sai tên.
     pub fn parse(s: &str) -> Result<Self, ChordParseError> {
         let s = s.trim();
         if s.is_empty() {
@@ -167,13 +177,13 @@ impl KeyChord {
         }
         // Tách phần phím bổ trợ khỏi phím chính. Phím chính `+` có dạng `+` hoặc `...++`.
         let (mods_part, key_token) = if s == "+" {
-            ("", "+")
+            (None, "+")
         } else if let Some(head) = s.strip_suffix("++") {
-            (head, "+")
+            (Some(head), "+")
         } else if let Some((head, last)) = s.rsplit_once('+') {
-            (head, last.trim())
+            (Some(head), last.trim())
         } else {
-            ("", s)
+            (None, s)
         };
         if key_token.is_empty() {
             return Err(ChordParseError::Empty);
@@ -186,9 +196,14 @@ impl KeyChord {
             alt: false,
             logo: false,
         };
-        if !mods_part.is_empty() {
+        // `mods_part` có mặt nghĩa là trước phím chính có dấu `+`: phải có ít nhất một phím bổ trợ, và
+        // mỗi đoạn không được rỗng (chặn `+T`, `++`, `Ctrl++T`, `+++`).
+        if let Some(mods_part) = mods_part {
             for token in mods_part.split('+') {
                 let token = token.trim();
+                if token.is_empty() {
+                    return Err(ChordParseError::EmptySegment);
+                }
                 let slot = match token.to_lowercase().as_str() {
                     "ctrl" | "control" => &mut chord.ctrl,
                     "shift" => &mut chord.shift,
@@ -197,7 +212,7 @@ impl KeyChord {
                     _ => return Err(ChordParseError::UnknownKey(token.to_owned())),
                 };
                 if *slot {
-                    return Err(ChordParseError::UnknownKey(token.to_owned()));
+                    return Err(ChordParseError::DuplicateModifier(token.to_owned()));
                 }
                 *slot = true;
             }
@@ -524,10 +539,6 @@ mod tests {
             Err(ChordParseError::UnknownKey("Hyper".into()))
         );
         assert_eq!(
-            KeyChord::parse("Ctrl++T"),
-            Err(ChordParseError::UnknownKey(String::new()))
-        );
-        assert_eq!(
             KeyChord::parse("Ctrl+Shift"),
             Err(ChordParseError::UnknownKey("Shift".into()))
         );
@@ -537,8 +548,33 @@ mod tests {
     fn repeated_modifier_is_error() {
         assert_eq!(
             KeyChord::parse("Ctrl+Control+T"),
-            Err(ChordParseError::UnknownKey("Control".into()))
+            Err(ChordParseError::DuplicateModifier("Control".into()))
         );
+        assert_eq!(
+            KeyChord::parse("Ctrl+Ctrl+T"),
+            Err(ChordParseError::DuplicateModifier("Ctrl".into()))
+        );
+        assert_eq!(
+            KeyChord::parse("Shift+Ctrl+shift+T"),
+            Err(ChordParseError::DuplicateModifier("shift".into()))
+        );
+    }
+
+    #[test]
+    fn stray_separators_are_errors() {
+        // Dấu phân cách thừa không được nuốt thành chord hợp lệ.
+        for s in ["+T", "++", "Ctrl++T", "+++", "Ctrl+++", "+ +T", "Ctrl+ +T"] {
+            assert_eq!(
+                KeyChord::parse(s),
+                Err(ChordParseError::EmptySegment),
+                "{s:?}"
+            );
+        }
+        assert_eq!(KeyChord::parse("Ctrl+"), Err(ChordParseError::Empty));
+        assert_eq!(KeyChord::parse("+Ctrl+"), Err(ChordParseError::Empty));
+        // Dạng hợp lệ có dấu `+` làm phím chính vẫn đọc được.
+        assert_eq!(chord("+").key, ChordKey::Char("+".into()));
+        assert!(chord("Ctrl++").ctrl);
     }
 
     #[test]
@@ -684,5 +720,8 @@ mod tests {
                 .contains("Ctrl+T")
         );
         assert!(!ChordParseError::Empty.to_string().is_empty());
+        assert!(!ChordParseError::EmptySegment.to_string().is_empty());
+        let dup = ChordParseError::DuplicateModifier("Ctrl".into()).to_string();
+        assert!(dup.contains("Ctrl") && dup.contains("lặp"));
     }
 }
