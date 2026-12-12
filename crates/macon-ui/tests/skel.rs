@@ -471,6 +471,19 @@ fn layout_rejects_viewport_above_max_dimension() {
 }
 
 #[test]
+fn layout_padding_larger_than_the_rect_keeps_content_on_the_rect() {
+    let root = El::column(vec![fixed(1.0, 1.0)]).padding(Insets::all(150.0));
+    let tree = run_layout(&root, Size::new(100.0, 100.0), 1.0).expect("layout");
+    let c = tree.nodes()[0].content;
+    assert_eq!(
+        c,
+        rect(100.0, 100.0, 0.0, 0.0),
+        "dồn vào góc dưới-phải của rect"
+    );
+    assert_all_finite(&tree);
+}
+
+#[test]
 fn paint_placeholder_draws_one_background_rect_and_survives_empty_layouts() {
     let theme = Theme::dark();
     let root = El::column(vec![El::label("x")]);

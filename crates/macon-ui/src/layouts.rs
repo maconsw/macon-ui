@@ -499,6 +499,7 @@ fn intrinsic_size<Msg>(
 ///   `Align::Stretch` giãn con `Hug` ra hết bề rộng). Chiều dọc: `Fill(_)` coi như `Hug`.
 /// - Kết quả kẹp theo `min`/`max`, rồi snap vào pixel vật lý. Mọi chiều dài, padding và `gap` được kẹp
 ///   vào `[0, MAX_DIMENSION]` (giá trị không hợp lệ thành 0), nên rect phát ra luôn hữu hạn.
+/// - Padding lớn hơn rect làm vùng nội dung rỗng và nằm trên cạnh rect (không bao giờ ra ngoài rect).
 /// - `ScrollView` cắt (`clip`) con theo rect của nó; `scroll_offset` trong `runtime` chưa được dùng.
 ///
 /// Lỗi: [`LayoutError::InvalidViewport`] nếu viewport không hữu hạn, âm hoặc lớn hơn [`MAX_DIMENSION`]
@@ -623,8 +624,8 @@ pub fn layout<Msg>(
         let content = snap_rect(
             Rect::new(
                 Point::new(
-                    rect.origin.x + sane(pad.left),
-                    rect.origin.y + sane(pad.top),
+                    (rect.origin.x + sane(pad.left)).min(rect.origin.x + rect.size.width),
+                    (rect.origin.y + sane(pad.top)).min(rect.origin.y + rect.size.height),
                 ),
                 Size::new(
                     (rect.size.width - pad.horizontal()).max(0.0),
