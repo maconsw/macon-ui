@@ -491,7 +491,8 @@ fn intrinsic_size<Msg>(
 /// Experimental: Tính layout cho cả cây. **Bản giữ chỗ** (U3 thay bằng thuật toán flex đầy đủ), nhưng
 /// chạy đúng và xác định:
 ///
-/// - Gốc chiếm đúng `viewport`, đặt ở `(0, 0)`.
+/// - Gốc đặt ở `(0, 0)` và chiếm `viewport`; như mọi nút, rect của gốc được snap vào pixel vật lý nên
+///   viewport phân số có thể bị làm tròn (rộng 10.3 dp ở scale 1.0 cho rect rộng 10.0).
 /// - Mọi vùng chứa (kể cả `Row`/`Stack`) xếp con **dọc** từ trên xuống, cách nhau `gap`, trong vùng nội
 ///   dung (rect trừ padding). `align` căn con theo chiều ngang; `justify` và trọng số của `Fill` chưa có
 ///   tác dụng.

@@ -471,6 +471,15 @@ fn layout_rejects_viewport_above_max_dimension() {
 }
 
 #[test]
+fn layout_fractional_viewport_snaps_the_root_rect_too() {
+    let root = El::column(vec![fixed(1.0, 1.0)]);
+    let tree = run_layout(&root, Size::new(10.3, 7.6), 1.0).expect("layout");
+    assert_eq!(tree.nodes()[0].rect, rect(0.0, 0.0, 10.0, 8.0));
+    let tree = run_layout(&root, Size::new(10.3, 7.6), 2.0).expect("layout");
+    assert_eq!(tree.nodes()[0].rect, rect(0.0, 0.0, 10.5, 7.5));
+}
+
+#[test]
 fn layout_padding_larger_than_the_rect_keeps_content_on_the_rect() {
     let root = El::column(vec![fixed(1.0, 1.0)]).padding(Insets::all(150.0));
     let tree = run_layout(&root, Size::new(100.0, 100.0), 1.0).expect("layout");
