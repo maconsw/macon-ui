@@ -161,8 +161,8 @@ struct Painted {
 }
 
 enum Paint {
-    /// Rect tô màu (có thể có alpha).
-    Fill(Color),
+    /// Rect tô màu (có thể có alpha), bo góc `radius` dp (đã giới hạn như engine; 0 là góc vuông).
+    Fill { color: Color, radius: f32 },
     /// Ảnh ghép của một viewport: nền của nó (có thể có alpha) và các rect đã vẽ bên trong.
     Layer {
         background: Color,
@@ -179,8 +179,35 @@ struct Scope<'a> {
     below: Option<&'a Scope<'a>>,
 }
 
-fn inside(rect: Rect, clip: Option<Rect>, p: Point) -> bool {
-    rect.contains(p) && clip.is_none_or(|c| c.contains(p))
+/// `p` có nằm trong hình chữ nhật bo góc `radius` (dp) không: ngoài hộp thì không; trong hộp thì phải nằm
+/// trong đường tròn bo ở góc nếu `p` rơi vào ô vuông góc. Cùng hình với khoảng cách có dấu của engine.
+fn in_rounded(rect: Rect, radius: f32, p: Point) -> bool {
+    if !rect.contains(p) {
+        return false;
+    }
+    if radius <= 0.0 {
+        return true;
+    }
+    let (right, bottom) = (
+        rect.origin.x + rect.size.width,
+        rect.origin.y + rect.size.height,
+    );
+    // Khoảng cách theo mỗi trục từ `p` vào tâm đường tròn góc gần nhất (0 nếu `p` không ở ô vuông góc).
+    let dx = (rect.origin.x + radius - p.x)
+        .max(p.x - (right - radius))
+        .max(0.0);
+    let dy = (rect.origin.y + radius - p.y)
+        .max(p.y - (bottom - radius))
+        .max(0.0);
+    dx * dx + dy * dy <= radius * radius
+}
+
+fn inside(r: &Painted, p: Point) -> bool {
+    let radius = match r.paint {
+        Paint::Fill { radius, .. } => radius,
+        Paint::Layer { .. } => 0.0,
+    };
+    in_rounded(r.rect, radius, p) && r.clip.is_none_or(|c| c.contains(p))
 }
 
 /// Giao hai hình chữ nhật; không giao thì trả rect kích thước 0 (không chứa điểm nào).
@@ -226,9 +253,9 @@ fn narrow(clip: Option<Rect>, to: Rect) -> Option<Rect> {
 fn color_at(base: Color, painted: &[Painted], p: Point) -> Color {
     painted
         .iter()
-        .filter(|r| inside(r.rect, r.clip, p))
+        .filter(|r| inside(r, p))
         .fold(base, |acc, r| match &r.paint {
-            Paint::Fill(c) => composite(*c, acc),
+            Paint::Fill { color, .. } => composite(*color, acc),
             Paint::Layer { background, inner } => composite(color_at(*background, inner, p), acc),
         })
 }
@@ -322,7 +349,10 @@ fn audit_walk(
             Primitive::Rect(r) => scope.painted.push(Painted {
                 rect: shift(r.rect),
                 clip,
-                paint: Paint::Fill(r.fill),
+                paint: Paint::Fill {
+                    color: r.fill,
+                    radius: r.effective_corner_radius(),
+                },
             }),
             Primitive::Text(t) => {
                 let colors = effective_colors(t);
@@ -433,7 +463,9 @@ fn audit_walk(
 /// - Giới hạn: mỗi đoạn chữ chỉ được thăm dò tại **một điểm** (không quét cả hộp chữ), nên nền đổi giữa chừng
 ///   đoạn chữ có thể bị bỏ sót hoặc báo thừa; và ngưỡng là [`WCAG_AA_NORMAL_TEXT`] (4,5) cho mọi cỡ chữ, chưa
 ///   nới 3,0 cho chữ lớn (WCAG: ≥ 18 pt hoặc ≥ 14 pt đậm), nên chữ lớn có thể bị báo nghiêm hơn chuẩn.
-/// - Chỉ xét màu nền của rect (viền không được tính). Biến thể `Primitive` mới của engine bị bỏ qua; nội dung
+/// - Rect bo góc được xét đúng hình bo (`corner_radius` đã giới hạn như engine): điểm thăm dò ở góc đã bo
+///   không nhận màu rect đó. Chỉ xét màu nền của rect (viền không được tính; cạnh bo khử răng cưa không
+///   mô hình hoá, điểm thăm dò được coi là trong hoặc ngoài hẳn). Biến thể `Primitive` mới của engine bị bỏ qua; nội dung
 ///   canvas là việc của app tự kiểm.
 pub fn audit_text_contrast(list: &DisplayList, clear: Color) -> Vec<ContrastIssue> {
     let mut issues = Vec::new();
@@ -1058,6 +1090,52 @@ mod tests {
             (issues[0].ratio - contrast_ratio(hex(0x1C1C1C), Color::BLACK)).abs() < 1e-4,
             "{}",
             issues[0].ratio
+        );
+    }
+
+    #[test]
+    fn rounded_rect_contains_only_points_inside_the_corner_arc() {
+        let r = rect(0.0, 0.0, 100.0, 100.0);
+        assert!(in_rounded(r, 20.0, Point::new(50.0, 50.0)));
+        assert!(in_rounded(r, 20.0, Point::new(1.0, 50.0)));
+        assert!(!in_rounded(r, 20.0, Point::new(1.0, 1.0)));
+        assert!(!in_rounded(r, 20.0, Point::new(99.0, 99.0)));
+        // Trên cung: (20 - 14,14, 20 - 14,14) cách tâm (20, 20) đúng 20 nên nằm trong.
+        assert!(in_rounded(r, 20.0, Point::new(5.9, 5.9)));
+        assert!(!in_rounded(r, 20.0, Point::new(5.8, 5.8)));
+        // Bán kính 0 là góc vuông; ngoài hộp luôn ngoài.
+        assert!(in_rounded(r, 0.0, Point::new(0.0, 0.0)));
+        assert!(!in_rounded(r, 20.0, Point::new(-1.0, 50.0)));
+    }
+
+    #[test]
+    fn audit_probe_in_a_rounded_corner_sees_the_color_below_the_rect() {
+        // Rect đen bo góc 20 trên nền trắng; chữ tối ở góc trên-trái: điểm thăm dò (1, 1) nằm ngoài cung bo
+        // nên nền là trắng và đạt; cùng chữ ở giữa rect (nền đen) bị báo.
+        let build = |x: f32, y: f32, radius: f32| {
+            let mut l = DisplayList::new();
+            fill(&mut l, rect(0.0, 0.0, 200.0, 200.0), Color::WHITE);
+            l.push_rect(
+                RectPrimitive::new(rect(0.0, 0.0, 100.0, 100.0), Color::BLACK).rounded(radius),
+            );
+            text(&mut l, x, y, "c", hex(0x1C1C1C));
+            l
+        };
+        assert!(audit_text_contrast(&build(0.0, 0.0, 20.0), Color::WHITE).is_empty());
+        assert_eq!(
+            audit_text_contrast(&build(0.0, 0.0, 0.0), Color::WHITE).len(),
+            1
+        );
+        assert_eq!(
+            audit_text_contrast(&build(49.0, 49.0, 20.0), Color::WHITE).len(),
+            1
+        );
+        // Bán kính quá lớn bị giới hạn về nửa cạnh ngắn như engine (thành hình tròn): góc vẫn trắng.
+        assert!(audit_text_contrast(&build(0.0, 0.0, 1000.0), Color::WHITE).is_empty());
+        // Bán kính NaN coi là 0 (góc vuông).
+        assert_eq!(
+            audit_text_contrast(&build(0.0, 0.0, f32::NAN), Color::WHITE).len(),
+            1
         );
     }
 
