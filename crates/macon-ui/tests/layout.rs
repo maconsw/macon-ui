@@ -481,6 +481,71 @@ case!(
     [(0.0, 0.0, 94.0, 32.0)]
 );
 
+// Sàn chiều cao 32 dp của nút phải được giữ ở mọi trục, kể cả khi cha thấp hơn.
+case!(
+    button_fill_height_in_a_short_column_keeps_the_minimum,
+    El::column(vec![El::button("OK", ()).height(Length::Fill(1.0))]),
+    (200.0, 10.0),
+    1.0,
+    [(0.0, 0.0, 38.0, 32.0)]
+);
+
+case!(
+    two_fill_height_buttons_in_a_short_column_each_keep_the_minimum,
+    El::column(vec![
+        El::button("OK", ()).height(Length::Fill(1.0)),
+        El::button("OK", ()).height(Length::Fill(3.0))
+    ]),
+    (200.0, 50.0),
+    1.0,
+    [(0.0, 0.0, 38.0, 32.0), (0.0, 32.0, 38.0, 32.0)]
+);
+
+case!(
+    button_fill_height_in_a_tall_column_still_shares_the_free_height,
+    El::column(vec![El::button("OK", ()).height(Length::Fill(1.0))]),
+    (200.0, 100.0),
+    1.0,
+    [(0.0, 0.0, 38.0, 100.0)]
+);
+
+case!(
+    button_stretched_in_a_short_row_keeps_the_minimum,
+    El::row(vec![El::button("OK", ())]).align(Align::Stretch),
+    (200.0, 10.0),
+    1.0,
+    [(0.0, 0.0, 38.0, 32.0)]
+);
+
+case!(
+    button_fill_height_in_a_short_row_keeps_the_minimum,
+    El::row(vec![El::button("OK", ()).height(Length::Fill(1.0))]),
+    (200.0, 10.0),
+    1.0,
+    [(0.0, 0.0, 38.0, 32.0)]
+);
+
+case!(
+    button_fill_height_in_a_short_stack_keeps_the_minimum,
+    El::stack(vec![El::button("OK", ()).height(Length::Fill(1.0))]),
+    (200.0, 10.0),
+    1.0,
+    [(0.0, 0.0, 38.0, 32.0)]
+);
+
+// `max` tường minh thắng sàn mặc định (như `Hug`); `Fixed` không bị sàn đụng tới.
+case!(
+    button_explicit_max_beats_the_minimum_height_when_filling,
+    El::column(vec![
+        El::button("OK", ())
+            .height(Length::Fill(1.0))
+            .max_size(Size::new(no_max(), 20.0))
+    ]),
+    (200.0, 10.0),
+    1.0,
+    [(0.0, 0.0, 38.0, 20.0)]
+);
+
 case!(
     button_fixed_height_and_explicit_padding_are_respected,
     El::column(vec![

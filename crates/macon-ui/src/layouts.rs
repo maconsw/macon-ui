@@ -580,12 +580,13 @@ fn outer_extent(len: Length, content: f32, floor: f32, min: f32, max: f32) -> f3
 }
 
 /// Kích thước theo trục phụ: `Fixed` giữ nguyên, `Fill` đầy `avail`, `Hug` lấy `hug` (đã tính sẵn: kích
-/// thước nội dung, hoặc `avail` nếu cha `Stretch`). Kẹp theo `min`/`max`.
-fn cross_extent(len: Length, min: f32, max: f32, hug: f32, avail: f32) -> f32 {
+/// thước nội dung, hoặc `avail` nếu cha `Stretch`). `Hug`/`Fill` không nhỏ hơn `floor`; rồi kẹp theo
+/// `min`/`max` (`max` tường minh thắng `floor`, như ở [`outer_extent`]).
+fn cross_extent(len: Length, floor: f32, min: f32, max: f32, hug: f32, avail: f32) -> f32 {
     let base = match len {
         Length::Fixed(v) => sane(v),
-        Length::Fill(_) => avail,
-        Length::Hug => hug,
+        Length::Fill(_) => avail.max(floor),
+        Length::Hug => hug.max(floor),
     };
     clamp_len(base, min, max)
 }
@@ -620,18 +621,27 @@ struct Flex {
     max: f32,
 }
 
-fn flex_of(len: Length, basis: f32, min: f32, max: f32) -> Flex {
+/// Con trên trục chính. `floor` là sàn mặc định của loại phần tử (0 trừ chiều cao nút): con `Hug`/`Fill`
+/// không nhỏ hơn `floor`, trừ khi `max` tường minh nhỏ hơn; con `Fixed` bỏ qua `floor`.
+fn flex_of(len: Length, basis: f32, floor: f32, min: f32, max: f32) -> Flex {
+    let floor_min = |min: f32| min.max(floor.min(max));
     match len {
         Length::Fill(w) => Flex {
             basis: 0.0,
             weight: sane(w),
-            min,
+            min: floor_min(min),
             max,
         },
-        Length::Fixed(_) | Length::Hug => Flex {
+        Length::Fixed(_) => Flex {
             basis,
             weight: 0.0,
             min,
+            max,
+        },
+        Length::Hug => Flex {
+            basis,
+            weight: 0.0,
+            min: floor_min(min),
             max,
         },
     }
@@ -759,7 +769,8 @@ fn align_offset(align: Align, free: f32) -> f32 {
 /// - `Label`: đo chữ cỡ `typography.body`; khi bề rộng nội dung hẹp hơn chữ thì đo lại với
 ///   `max_width` = bề rộng nội dung để xuống dòng. `Button`: chữ cỡ `body` cộng padding mặc định
 ///   `spacing.md` ngang và `spacing.xs` dọc, chiều cao `Hug`/`Fill` không nhỏ hơn 32 dp (cỡ điều khiển
-///   của chuẩn nhìn); `Fixed` hay `min` tường minh được tôn trọng. Chữ của nút không xuống dòng.
+///   của chuẩn nhìn) ở mọi trục xếp (chia `Fill` trên trục chính dọc, `Stretch` và `Fill` trên trục phụ,
+///   `Stack`); `Fixed` hay `min` tường minh được tôn trọng, còn `max` tường minh nhỏ hơn 32 dp thắng sàn. Chữ của nút không xuống dòng.
 /// - `Panel`: như `Column`, padding mặc định `spacing.md` khi `Element::padding` chưa được gọi (gọi
 ///   `padding(Insets::ZERO)` để bỏ). Các loại khác mặc định không padding.
 /// - `ScrollView`: như `Column` và cắt (`clip`) con theo rect của nó; `scroll_offset` chưa được dùng
@@ -883,7 +894,7 @@ pub fn layout<Msg>(
                     .iter()
                     .map(|&c| {
                         let p = items[c].props;
-                        flex_of(p.width, nat[c].width, p.min.width, p.max.width)
+                        flex_of(p.width, nat[c].width, 0.0, p.min.width, p.max.width)
                     })
                     .collect();
                 for (&c, size) in children[i].iter().zip(distribute(&flex, cw, gap_of(i))) {
@@ -903,7 +914,7 @@ pub fn layout<Msg>(
                     } else {
                         nat[c].width
                     };
-                    w[c] = cross_extent(p.width, p.min.width, p.max.width, hug, cw);
+                    w[c] = cross_extent(p.width, 0.0, p.min.width, p.max.width, hug, cw);
                 }
             }
         }
@@ -960,7 +971,7 @@ pub fn layout<Msg>(
                     .iter()
                     .map(|&c| {
                         let q = items[c].props;
-                        flex_of(q.height, hh[c], q.min.height, q.max.height)
+                        flex_of(q.height, hh[c], items[c].floor, q.min.height, q.max.height)
                     })
                     .collect();
                 let sizes = distribute(&flex, ch, gap);
@@ -998,14 +1009,28 @@ pub fn layout<Msg>(
                     cursor += w[c];
                     cursor += gap + extra;
                     let hug = if stretch { ch } else { hh[c] };
-                    h[c] = cross_extent(q.height, q.min.height, q.max.height, hug, ch);
+                    h[c] = cross_extent(
+                        q.height,
+                        items[c].floor,
+                        q.min.height,
+                        q.max.height,
+                        hug,
+                        ch,
+                    );
                     y[c] = cy + align_offset(p.align, ch - h[c]);
                 }
             }
             Mode::Overlay => {
                 for &c in kids {
                     let q = items[c].props;
-                    h[c] = cross_extent(q.height, q.min.height, q.max.height, hh[c], ch);
+                    h[c] = cross_extent(
+                        q.height,
+                        items[c].floor,
+                        q.min.height,
+                        q.max.height,
+                        hh[c],
+                        ch,
+                    );
                     x[c] = cx + align_offset(p.align, cw - w[c]);
                     let vertical = match p.justify {
                         Justify::Start | Justify::SpaceBetween => 0.0,
