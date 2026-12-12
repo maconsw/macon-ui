@@ -111,18 +111,17 @@ impl Hash for ChordKey {
 }
 
 /// Experimental: Một tổ hợp phím: phím chính cùng bốn phím bổ trợ.
+///
+/// Chỉ dựng được bằng [`KeyChord::parse`] (các trường là riêng tư, đọc qua [`KeyChord::key`],
+/// [`KeyChord::ctrl`]...), để phím ký tự luôn được lưu bằng chữ thường; dựng tay `Char("T")` sẽ cho một
+/// chord không bao giờ khớp.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct KeyChord {
-    /// Phím chính.
-    pub key: ChordKey,
-    /// Cần giữ Ctrl.
-    pub ctrl: bool,
-    /// Cần giữ Shift.
-    pub shift: bool,
-    /// Cần giữ Alt.
-    pub alt: bool,
-    /// Cần giữ phím logo (Windows/Command).
-    pub logo: bool,
+    key: ChordKey,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+    logo: bool,
 }
 
 /// Experimental: Lỗi khi đọc chuỗi tổ hợp phím hoặc khi thêm ràng buộc.
@@ -158,6 +157,31 @@ impl fmt::Display for ChordParseError {
 impl std::error::Error for ChordParseError {}
 
 impl KeyChord {
+    /// Experimental: Phím chính.
+    pub fn key(&self) -> &ChordKey {
+        &self.key
+    }
+
+    /// Experimental: Cần giữ Ctrl?
+    pub fn ctrl(&self) -> bool {
+        self.ctrl
+    }
+
+    /// Experimental: Cần giữ Shift?
+    pub fn shift(&self) -> bool {
+        self.shift
+    }
+
+    /// Experimental: Cần giữ Alt?
+    pub fn alt(&self) -> bool {
+        self.alt
+    }
+
+    /// Experimental: Cần giữ phím logo (Windows/Command)?
+    pub fn logo(&self) -> bool {
+        self.logo
+    }
+
     /// Experimental: Đọc chuỗi như `"Ctrl+Shift+T"`, `"Ctrl+="`, `"Shift+PageUp"`, `"Ctrl+Shift+F6"`.
     ///
     /// Các đoạn nối bằng `+`; đoạn cuối là phím chính, các đoạn trước là phím bổ trợ (`Ctrl`/`Control`,
