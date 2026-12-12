@@ -88,6 +88,14 @@ impl TextMeasure for Context<'_> {
     }
 }
 
+/// Cho phép truyền `&mut dyn UiHost` thẳng vào [`layout`](crate::layouts::layout), không cần biết host
+/// thật hay giả.
+impl TextMeasure for dyn UiHost + '_ {
+    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+        self.measure_text(text, style)
+    }
+}
+
 impl TextMeasure for TextSystem {
     fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
         TextSystem::measure(self, text, style)

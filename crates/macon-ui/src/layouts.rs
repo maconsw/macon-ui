@@ -284,6 +284,25 @@ pub struct LayoutNode {
     pub depth: u16,
 }
 
+impl LayoutNode {
+    /// Experimental: Nút gốc đơn giản cho test dựng tay: `content = rect`, không cắt, `measured = rect.size`,
+    /// `content_size` bằng 0, không cha, độ sâu 0. Gán các trường công khai để chỉnh tiếp.
+    #[must_use]
+    pub fn new(id: WidgetId, tag: &'static str, rect: Rect) -> Self {
+        Self {
+            id,
+            tag,
+            rect,
+            content: rect,
+            clip: None,
+            measured: rect.size,
+            content_size: Size::new(0.0, 0.0),
+            parent: None,
+            depth: 0,
+        }
+    }
+}
+
 /// Experimental: Kết quả layout cả cây, theo thứ tự duyệt trước, cùng thứ tự với
 /// [`resolve_ids`].
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -293,8 +312,9 @@ pub struct LayoutTree {
 }
 
 impl LayoutTree {
-    /// Dựng cây từ các nút đã theo thứ tự duyệt trước.
-    pub(crate) fn from_nodes(nodes: Vec<LayoutNode>) -> Self {
+    /// Experimental: Dựng cây từ các nút đã theo thứ tự duyệt trước (cùng thứ tự với [`resolve_ids`]). Dùng
+    /// cho test vẽ/sự kiện muốn dựng tay một `LayoutTree` mà không qua `layout`.
+    pub fn from_nodes(nodes: Vec<LayoutNode>) -> Self {
         let index = nodes
             .iter()
             .enumerate()

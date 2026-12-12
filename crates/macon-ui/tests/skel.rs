@@ -573,3 +573,26 @@ fn fake_host_measures_with_the_injected_measure() {
     let mut wide = FakeHost::with_measure(FixedAdvanceMeasure::new(1.0));
     assert_eq!(wide.measure_text("abcd", &style), Size::new(40.0, 12.5));
 }
+
+#[test]
+fn dyn_ui_host_and_fake_host_can_drive_layout_and_trees_can_be_built_by_hand() {
+    use macon_ui::layouts::{LayoutNode, LayoutTree, TextMeasure};
+    use macon_ui::testing::FakeHost;
+
+    // `FakeHost` và `&mut dyn UiHost` đều đo chữ được như một `TextMeasure`.
+    fn as_measure<M: TextMeasure + ?Sized>(m: &mut M) -> f32 {
+        m.measure("abcd", &TextStyle::new(14.0)).width
+    }
+    let mut host = FakeHost::new();
+    let direct = as_measure(&mut host);
+    let dynamic = as_measure(&mut host as &mut dyn UiHost);
+    assert!(direct > 0.0);
+    assert_eq!(direct, dynamic);
+
+    // Dựng tay một cây layout cho test vẽ/sự kiện.
+    let rect = Rect::new(Point::new(0.0, 0.0), Size::new(10.0, 5.0));
+    let node = LayoutNode::new(WidgetId::root(), "Column", rect);
+    let tree = LayoutTree::from_nodes(vec![node.clone()]);
+    assert_eq!(tree.nodes().len(), 1);
+    assert_eq!(tree.nodes()[0], node);
+}

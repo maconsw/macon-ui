@@ -148,6 +148,12 @@ impl std::fmt::Debug for FakeHost {
     }
 }
 
+impl TextMeasure for FakeHost {
+    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+        self.measure.measure(text, style)
+    }
+}
+
 impl UiHost for FakeHost {
     fn measure_text(&mut self, text: &str, style: &TextStyle) -> Size {
         self.measure.measure(text, style)
