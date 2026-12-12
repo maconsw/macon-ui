@@ -85,11 +85,11 @@ where
         self
     }
 
-    /// Experimental: Đổi bản đo chữ (thay cả host: hẹn giờ đang chờ mất) và dựng lại khung đầu (bộ đếm
-    /// tính lại từ đây).
+    /// Experimental: Đổi bản đo chữ (host giữ nguyên: hẹn giờ đang chờ, vùng IME... không mất) và dựng
+    /// lại khung đầu (bộ đếm tính lại từ đây).
     #[must_use]
     pub fn with_measure(mut self, measure: impl TextMeasure + 'static) -> Self {
-        self.host = FakeHost::with_measure(measure);
+        self.host.set_measure(measure);
         self.start();
         self
     }

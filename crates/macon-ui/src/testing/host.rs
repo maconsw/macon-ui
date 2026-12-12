@@ -64,6 +64,11 @@ impl FakeHost {
         }
     }
 
+    /// Đổi bản đo chữ, giữ nguyên mọi trạng thái khác (hẹn giờ, vùng IME, con trỏ...).
+    pub(crate) fn set_measure(&mut self, m: impl TextMeasure + 'static) {
+        self.measure = Box::new(m);
+    }
+
     /// Experimental: Thời điểm ảo hiện tại.
     pub fn now(&self) -> Instant {
         self.now

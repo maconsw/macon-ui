@@ -14,6 +14,7 @@ use macon_ui::engine::platform::{PlatformEvent, RedrawMode};
 use macon_ui::engine::scheduler::{Proxy, TimerId};
 use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
+use macon_ui::layouts::FixedAdvanceMeasure;
 use macon_ui::runtime::{EventFlow, Ui};
 use macon_ui::testing::{FakeHost, Harness};
 use macon_ui::themes::Theme;
@@ -344,6 +345,20 @@ fn ime_area_is_only_forwarded_when_it_changes() {
         app.post([()], &mut host);
     }
     assert_eq!(host.ime_calls, 1, "cùng vùng thì không gọi lại");
+}
+
+#[test]
+fn with_measure_keeps_the_host_so_the_ime_area_cache_stays_in_sync() {
+    let area = Rect::new(Point::new(1.0, 2.0), Size::new(3.0, 4.0));
+    let mut h = Harness::new(ImeApp, VIEWPORT);
+    h.post([()]);
+    assert_eq!(h.host().ime_area(), Some(area));
+    let mut h = h.with_measure(FixedAdvanceMeasure::new(1.0));
+    // UiApp vẫn nhớ `area` đã báo: host phải còn nó, nếu không `set_ime_cursor_area` cùng vùng sẽ bị bỏ qua
+    // mà host không có vùng nào.
+    assert_eq!(h.host().ime_area(), Some(area));
+    h.post([()]);
+    assert_eq!(h.host().ime_area(), Some(area));
 }
 
 #[test]
