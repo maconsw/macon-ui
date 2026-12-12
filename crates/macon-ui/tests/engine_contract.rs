@@ -1109,3 +1109,261 @@ fn manual_clock_only_moves_when_advanced() {
     clock.advance(Duration::ZERO);
     assert_eq!(clock.now(), start + Duration::from_millis(5));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Offscreen: `Image` (thuần CPU) và `OffscreenRenderer` (cần adapter GPU; tự bỏ qua nếu không có)
+// ---------------------------------------------------------------------------------------------
+
+use macon_ui::engine::Diagnostics;
+use macon_ui::engine::offscreen::{Image, OffscreenConfig, OffscreenRenderer};
+
+/// Bộ vẽ phần mềm, hoặc `None` (test tự bỏ qua) nếu máy không có adapter/thiết bị GPU phù hợp.
+/// Đặt `MACON_REQUIRE_GPU` thì thiếu adapter là lỗi, theo quy ước của engine (docs/SDK.md, mục 8).
+/// Chỉ `NoAdapter` và `Device` được coi là "không có GPU"; lỗi khác là lỗi thật, panic.
+fn renderer_or_skip() -> Option<OffscreenRenderer> {
+    match OffscreenRenderer::new(OffscreenConfig {
+        prefer_software: true,
+    }) {
+        Ok(renderer) => Some(renderer),
+        Err(Error::NoAdapter(reason) | Error::Device(reason)) => {
+            assert!(
+                std::env::var_os("MACON_REQUIRE_GPU").is_none(),
+                "MACON_REQUIRE_GPU đã đặt nhưng không có adapter GPU: {reason}"
+            );
+            eprintln!("SKIPPED: không có adapter GPU ({reason})");
+            None
+        }
+        Err(other) => panic!("OffscreenRenderer::new trả lỗi không mong đợi: {other}"),
+    }
+}
+
+/// So sánh pixel với dung sai 1/255 mỗi kênh (làm tròn chuyển đổi sRGB giữa các adapter).
+fn assert_pixel(image: &Image, x: u32, y: u32, want: [u8; 4]) {
+    let got = image.pixel(x, y);
+    assert!(
+        got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 1),
+        "pixel ({x}, {y}): có {got:?}, cần {want:?}"
+    );
+}
+
+const RED: [u8; 4] = [255, 0, 0, 255];
+const GREEN: [u8; 4] = [0, 255, 0, 255];
+const BLUE: [u8; 4] = [0, 0, 255, 255];
+const WHITE_PIXEL: [u8; 4] = [255, 255, 255, 255];
+
+/// Bảo vệ (CPU): `Image` có trường công khai, `pixel` đọc RGBA theo hàng từ góc trên-trái, và
+/// `max_channel_diff` trả `None` khi khác kích thước.
+#[test]
+fn image_pixel_and_diff() {
+    let a = Image {
+        width: 2,
+        height: 1,
+        rgba: vec![1, 2, 3, 4, 10, 20, 30, 40],
+    };
+    assert_eq!(a.pixel(0, 0), [1, 2, 3, 4]);
+    assert_eq!(a.pixel(1, 0), [10, 20, 30, 40]);
+    assert_eq!(a.max_channel_diff(&a.clone()), Some(0));
+    let b = Image {
+        rgba: vec![1, 2, 3, 4, 10, 20, 30, 45],
+        ..a.clone()
+    };
+    assert_eq!(a.max_channel_diff(&b), Some(5));
+    let other_size = Image {
+        width: 1,
+        height: 2,
+        rgba: vec![0; 8],
+    };
+    assert_eq!(a.max_channel_diff(&other_size), None);
+}
+
+/// Bảo vệ (CPU): `Image::pixel` ngoài ảnh là panic có chủ ý (đã ghi trong tài liệu), không đọc
+/// lệch sang hàng khác.
+#[test]
+#[should_panic(expected = "ngoài ảnh")]
+fn image_pixel_outside_panics() {
+    let image = Image {
+        width: 2,
+        height: 2,
+        rgba: vec![0; 16],
+    };
+    let _ = image.pixel(2, 0);
+}
+
+/// Bảo vệ (CPU): `Image::write_png` ghi được tệp PNG, và đường không ghi được trả
+/// `Error::Image` (không panic).
+#[test]
+fn image_write_png_reports_io_errors() {
+    let image = Image {
+        width: 1,
+        height: 1,
+        rgba: vec![255, 0, 0, 255],
+    };
+    let dir = std::env::temp_dir().join(format!("macon-ui-contract-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("tạo thư mục tạm");
+    let file = dir.join("pixel.png");
+    image.write_png(&file).expect("ghi được PNG");
+    let bytes = std::fs::read(&file).expect("đọc lại");
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "chữ ký PNG");
+    std::fs::remove_dir_all(&dir).expect("dọn thư mục tạm");
+
+    assert!(matches!(
+        image.write_png(dir.join("khong-ton-tai").join("pixel.png")),
+        Err(Error::Image(_))
+    ));
+}
+
+/// Bảo vệ (GPU): kích thước ảnh là `ceil(size * scale_factor)` pixel, RGBA 8 bit liên tục, và danh
+/// sách rỗng cho ra toàn màu `clear`.
+#[test]
+fn offscreen_image_size_is_ceil_of_scaled_size() {
+    let Some(mut renderer) = renderer_or_skip() else {
+        return;
+    };
+    assert!(!renderer.adapter_name().is_empty());
+    let image = renderer
+        .render(
+            &DisplayList::new(),
+            Size::new(5.5, 2.2),
+            2.0,
+            Color::rgb(0.0, 0.0, 1.0),
+            None,
+        )
+        .expect("vẽ được danh sách rỗng, không cần TextSystem");
+    assert_eq!((image.width, image.height), (11, 5));
+    assert_eq!(image.rgba.len(), 11 * 5 * 4);
+    for (x, y) in [(0, 0), (10, 4), (5, 2)] {
+        assert_pixel(&image, x, y, BLUE);
+    }
+}
+
+/// Bảo vệ (GPU): thứ tự vẽ từ dưới lên trên, clip chỉ cắt nội dung bên trong nhóm, gốc toạ độ ở
+/// góc trên-trái, và cảnh đơn giản không làm `Diagnostics` đếm gì bị bỏ.
+#[test]
+fn offscreen_draw_order_and_clip() {
+    let Some(mut renderer) = renderer_or_skip() else {
+        return;
+    };
+    let mut list = DisplayList::new();
+    list.push_rect(RectPrimitive::new(
+        rect(0.0, 0.0, 8.0, 8.0),
+        Color::rgb(1.0, 0.0, 0.0),
+    ));
+    list.push_rect(RectPrimitive::new(
+        rect(4.0, 4.0, 8.0, 8.0),
+        Color::rgb(0.0, 1.0, 0.0),
+    ));
+    let mut inside = DisplayList::new();
+    inside.push_rect(RectPrimitive::new(rect(0.0, 0.0, 16.0, 16.0), Color::WHITE));
+    list.push_clip(
+        ClipGroup::new(ClipShape::Rect(rect(8.0, 0.0, 8.0, 8.0)), inside).expect("clip hợp lệ"),
+    );
+
+    let image = renderer
+        .render(
+            &list,
+            Size::new(16.0, 16.0),
+            1.0,
+            Color::rgb(0.0, 0.0, 1.0),
+            None,
+        )
+        .expect("vẽ được");
+    assert_eq!((image.width, image.height), (16, 16));
+    assert_pixel(&image, 2, 2, RED);
+    assert_pixel(&image, 6, 6, GREEN); // rect xanh lá đè lên rect đỏ
+    assert_pixel(&image, 10, 10, GREEN);
+    assert_pixel(&image, 10, 6, WHITE_PIXEL); // trong clip
+    assert_pixel(&image, 6, 2, RED); // ngoài clip: hộp trắng không lan sang
+    assert_pixel(&image, 14, 14, BLUE);
+    assert_pixel(&image, 2, 10, BLUE);
+    assert_eq!(
+        renderer.resource_stats().diagnostics,
+        Diagnostics::default()
+    );
+}
+
+/// Bảo vệ (GPU): chữ vẽ được khi truyền `TextSystem`; ảnh có pixel khác màu nền.
+#[test]
+fn offscreen_renders_text_with_a_text_system() {
+    let Some(mut text) = system_text_or_skip() else {
+        return;
+    };
+    let Some(mut renderer) = renderer_or_skip() else {
+        return;
+    };
+    let mut list = DisplayList::new();
+    list.push_text(TextPrimitive::new(
+        Point::new(2.0, 2.0),
+        "Hi",
+        Color::WHITE,
+        TextStyle::new(20.0),
+    ));
+    let image = renderer
+        .render(
+            &list,
+            Size::new(64.0, 32.0),
+            1.0,
+            Color::BLACK,
+            Some(&mut text),
+        )
+        .expect("vẽ được chữ");
+    let lit = image
+        .rgba
+        .chunks_exact(4)
+        .filter(|px| px[..3] != [0, 0, 0])
+        .count();
+    assert!(lit > 0, "chữ trắng phải làm sáng ít nhất một pixel");
+}
+
+/// Bảo vệ (GPU): các đường lỗi của `render` là `Error` có kiểu, không panic: có chữ mà không có
+/// `TextSystem` (`Font`), kích thước 0/NaN/quá lớn (`InvalidSize`), vượt ngân sách (`Budget`); sau
+/// khi đặt lại ngân sách thì vẽ lại được.
+#[test]
+fn offscreen_error_contract() {
+    let Some(mut renderer) = renderer_or_skip() else {
+        return;
+    };
+    let mut with_text = DisplayList::new();
+    with_text.push_text(TextPrimitive::new(
+        Point::default(),
+        "x",
+        Color::WHITE,
+        TextStyle::new(12.0),
+    ));
+    assert!(matches!(
+        renderer.render(&with_text, Size::new(8.0, 8.0), 1.0, Color::BLACK, None),
+        Err(Error::Font(_))
+    ));
+
+    let empty = DisplayList::new();
+    for (size, scale) in [
+        (Size::new(0.0, 8.0), 1.0),
+        (Size::new(8.0, 0.0), 1.0),
+        (Size::new(f32::NAN, 8.0), 1.0),
+        (Size::new(8.0, 8.0), 0.0),
+        (Size::new(8.0, 8.0), f32::NAN),
+        (Size::new(1.0e9, 8.0), 1.0),
+    ] {
+        assert!(
+            matches!(
+                renderer.render(&empty, size, scale, Color::BLACK, None),
+                Err(Error::InvalidSize(_))
+            ),
+            "{size:?} x{scale}"
+        );
+    }
+
+    renderer.set_budget(ResourceBudget {
+        max_gpu_bytes: 1,
+        max_cpu_bytes: 1,
+    });
+    assert!(matches!(
+        renderer.render(&empty, Size::new(8.0, 8.0), 1.0, Color::BLACK, None),
+        Err(Error::Budget(_))
+    ));
+    renderer.set_budget(ResourceBudget::default());
+    assert!(
+        renderer
+            .render(&empty, Size::new(8.0, 8.0), 1.0, Color::BLACK, None)
+            .is_ok()
+    );
+}
