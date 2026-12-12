@@ -8,7 +8,7 @@ use crate::engine::Error;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Rect, Size};
 use crate::engine::input::CursorIcon;
-use crate::engine::platform::RedrawMode;
+use crate::engine::platform::{PlatformEvent, RedrawMode};
 use crate::engine::scheduler::{Proxy, Scheduler, TimerId};
 use crate::engine::text::TextStyle;
 use crate::layouts::{FixedAdvanceMeasure, TextMeasure};
@@ -93,15 +93,33 @@ impl FakeHost {
 
     /// Experimental: `DisplayList` sẽ được áp dụng: lần `draw` gần nhất chưa lấy. Giống `Context::draw` của
     /// engine, mỗi lần `draw` thay thế lần trước (gọi lần cuối thắng), nên nhiều lần `draw` trong cùng một
-    /// sự kiện chỉ còn lệnh cuối. Fake không giữ lịch sử các lần `draw` đã bị thay.
+    /// sự kiện chỉ còn lệnh cuối. Fake không giữ lịch sử các lần `draw` đã bị thay. Danh sách này chưa phải đã
+    /// present: xem [`FakeHost::end_event`].
     pub fn pending_draw(&self) -> Option<&DisplayList> {
         self.pending_draw.as_ref()
     }
 
-    /// Experimental: Lấy `DisplayList` sẽ được áp dụng (xem [`FakeHost::pending_draw`]) và xoá nó. Gọi sau
-    /// mỗi sự kiện để mô phỏng việc engine present khung ở cuối sự kiện.
+    /// Experimental: Lấy `DisplayList` đang chờ (xem [`FakeHost::pending_draw`]) và xoá nó, không xét loại
+    /// sự kiện. Đây chỉ là truy cập thô: engine thật không present mọi sự kiện, nên để mô phỏng present
+    /// hãy dùng [`FakeHost::end_event`].
     pub fn take_draw(&mut self) -> Option<DisplayList> {
         self.pending_draw.take()
+    }
+
+    /// Experimental: Mô phỏng ranh giới cuối một sự kiện của engine (`settle()` của engine): gọi sau khi
+    /// đã đưa `event` vào UI. Lệnh `draw` chỉ được present trong `RedrawRequested`: ở đó trả về
+    /// `DisplayList` được present (lần `draw` cuối). Ở sự kiện khác, engine không present mà hẹn một
+    /// `RedrawRequested`: danh sách bị bỏ, cờ của [`FakeHost::take_redraw_request`] được đặt và trả `None`.
+    /// Không có `draw` nào trong sự kiện thì trả `None` (engine giữ khung trước). Fake không mô phỏng
+    /// `Context::clear`.
+    pub fn end_event(&mut self, event: &PlatformEvent) -> Option<DisplayList> {
+        let list = self.pending_draw.take()?;
+        if matches!(event, PlatformEvent::RedrawRequested) {
+            Some(list)
+        } else {
+            self.redraw_requested = true;
+            None
+        }
     }
 
     /// Experimental: Vùng IME đặt gần nhất.

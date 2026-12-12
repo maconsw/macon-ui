@@ -20,7 +20,7 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không 
   `impl TextMeasure for TextSystem`. `UiApp` do U5 thêm.
 - `testing`: `dump_display_list`, `assert_golden` (`MACON_UI_UPDATE_GOLDEN=1` để ghi lại), `FakeHost`,
   `FiredTimer`. Thêm ngoài kế hoạch: `FakeHost::redraw_mode`, `FakeHost::pending_timers`, `FakeHost::pending_draw`,
-  `FakeHost::take_draw`, `Default`, `Debug`.
+  `FakeHost::take_draw`, `FakeHost::end_event`, `Default`, `Debug`.
 - `widgets`: chỉ có tài liệu "điểm nối" (quy tắc 6 chỗ sửa khi thêm widget; hai chỗ ở `paint.rs`/`dispatch.rs` chỉ có từ U4/U6). `dispatch` (riêng tư của crate)
   là khung rỗng có tài liệu cho U6.
 
@@ -40,7 +40,9 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không 
 - `layout()` giữ chỗ bỏ qua `justify`, trọng số của `Fill`, chiều cao `Fill` và `scroll_offset`.
 - `FakeHost::draw` thay lệnh vẽ trước thay vì thêm vào lịch sử (như `Context::draw` của engine: gọi lần cuối
   thắng trong một sự kiện). Chỉ có `pending_draw()`/`take_draw()` cho danh sách sẽ được áp dụng; không còn
-  `draws()`. Gọi `take_draw()` sau mỗi sự kiện để mô phỏng present.
+  `draws()`. Engine chỉ present trong `RedrawRequested` (ngoài đó `settle()` bỏ danh sách và hẹn một
+  redraw), nên để mô phỏng present hãy gọi `FakeHost::end_event(&event)` sau mỗi sự kiện: trả list chỉ với
+  `RedrawRequested`, ngược lại trả `None` và đặt cờ `take_redraw_request`. `take_draw()` là truy cập thô.
 - `Element::fill()` chỉ có tác dụng đầy đủ theo chiều rộng; chiều cao `Fill` đang xử lý như `Hug` (đã ghi ở
   tài liệu của `fill()`).
 - `components` chưa xử lý sự kiện: `dispatch` mới là khung rỗng, U6 điền.

@@ -11,7 +11,7 @@ use macon_ui::engine::display_list::{
 };
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
 use macon_ui::engine::input::CursorIcon;
-use macon_ui::engine::platform::{Context, RedrawMode};
+use macon_ui::engine::platform::{Context, PlatformEvent, RedrawMode};
 use macon_ui::engine::text::{Span, TextStyle, TextSystem};
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{
@@ -723,6 +723,36 @@ fn fake_host_draw_keeps_only_the_last_list_per_event() {
     assert_eq!(host.take_draw(), Some(second));
     assert!(host.pending_draw().is_none(), "lấy xong thì xoá");
     assert!(host.take_draw().is_none());
+}
+
+#[test]
+fn fake_host_end_event_presents_only_on_redraw_requested() {
+    let mut list = DisplayList::new();
+    list.push_rect(RectPrimitive::new(rect(0.0, 0.0, 1.0, 1.0), Color::WHITE));
+
+    // Ngoài RedrawRequested: không present, danh sách bị bỏ, hẹn một redraw (như `settle()` của engine).
+    let mut host = FakeHost::new();
+    UiHost::draw(&mut host, list.clone());
+    assert_eq!(host.end_event(&PlatformEvent::Woken), None);
+    assert!(host.take_redraw_request(), "engine hẹn một RedrawRequested");
+    assert!(
+        host.pending_draw().is_none(),
+        "danh sách bị bỏ, không để lại"
+    );
+    assert_eq!(host.end_event(&PlatformEvent::RedrawRequested), None);
+
+    // Trong RedrawRequested: present lần draw cuối, không đặt thêm yêu cầu redraw.
+    let mut last = DisplayList::new();
+    last.push_rect(RectPrimitive::new(rect(0.0, 0.0, 2.0, 2.0), Color::BLACK));
+    UiHost::draw(&mut host, list.clone());
+    UiHost::draw(&mut host, last.clone());
+    assert_eq!(host.end_event(&PlatformEvent::RedrawRequested), Some(last));
+    assert!(!host.take_redraw_request());
+    assert!(host.pending_draw().is_none());
+
+    // Không có draw: không present, không yêu cầu redraw, kể cả ngoài RedrawRequested.
+    assert_eq!(host.end_event(&PlatformEvent::Woken), None);
+    assert!(!host.take_redraw_request());
 }
 
 #[test]
