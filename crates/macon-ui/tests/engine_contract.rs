@@ -330,3 +330,282 @@ fn clip_depth_limit() {
         Err(Error::InvalidClip(_))
     ));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Văn bản
+// ---------------------------------------------------------------------------------------------
+
+use macon_ui::engine::text::{Affinity, TextSystem};
+use macon_ui::engine::text_index::{self, Direction, TextIndexError};
+
+/// Hệ thống chữ của máy, hoặc `None` (test tự bỏ qua) nếu máy không có font hệ thống. Đặt
+/// `MACON_REQUIRE_GPU` thì thiếu font là lỗi, theo quy ước của engine (xem docs/SDK.md, mục 8).
+fn system_text_or_skip() -> Option<TextSystem> {
+    match TextSystem::new() {
+        Ok(text) => Some(text),
+        Err(Error::Font(reason)) => {
+            assert!(
+                std::env::var_os("MACON_REQUIRE_GPU").is_none(),
+                "MACON_REQUIRE_GPU đã đặt nhưng máy không có font hệ thống: {reason}"
+            );
+            eprintln!("SKIPPED: máy không có font hệ thống ({reason})");
+            None
+        }
+        Err(other) => panic!("TextSystem::new chỉ được trả Error::Font, nhận: {other}"),
+    }
+}
+
+/// Bảo vệ: `TextSystem::deterministic()` không đọc font hệ thống và không có font nào, nên
+/// `layout_text` trả `Err(TextLayoutError::NoFonts)` (không panic) và `measure` trả kích thước 0.
+#[test]
+fn deterministic_text_system_without_fonts() {
+    let mut text = TextSystem::deterministic();
+    let style = TextStyle::new(14.0);
+    assert!(matches!(
+        text.layout_text("abc", &style, &[]),
+        Err(TextLayoutError::NoFonts)
+    ));
+    assert_eq!(text.measure("abc", &style), Size::new(0.0, 0.0));
+}
+
+/// Bảo vệ: `layout_text` có kênh lỗi là `TextLayoutError` (kiểu lỗi chuẩn, có `Display`), và span
+/// sai không bao giờ cho `Ok`.
+#[test]
+fn layout_text_rejects_bad_spans_with_typed_error() {
+    fn assert_error<E: std::error::Error>(_: &E) {}
+    let mut text = TextSystem::deterministic();
+    let style = TextStyle::new(14.0);
+    let err = text
+        .layout_text("héllo", &style, &[Span::new(0..99)])
+        .err()
+        .expect("span vượt chuỗi phải bị từ chối");
+    assert_error(&err);
+    assert!(!err.to_string().is_empty());
+    assert!(
+        text.layout_text("héllo", &style, &[Span::new(0..2)])
+            .is_err(),
+        "span cắt giữa ký tự"
+    );
+}
+
+/// Bảo vệ: nạp dữ liệu font rác bị từ chối bằng `Error::Font`, không panic, không đổi hệ thống
+/// (vẫn không có font).
+#[test]
+fn with_font_data_rejects_garbage() {
+    assert!(matches!(
+        TextSystem::with_font_data(vec![0; 64]),
+        Err(Error::Font(_))
+    ));
+    assert!(matches!(
+        TextSystem::with_font_data(Vec::new()),
+        Err(Error::Font(_))
+    ));
+    let mut text = TextSystem::deterministic();
+    assert!(matches!(text.load_font(vec![1, 2, 3]), Err(Error::Font(_))));
+    assert!(matches!(
+        text.layout_text("a", &TextStyle::new(12.0), &[]),
+        Err(TextLayoutError::NoFonts)
+    ));
+}
+
+/// Bảo vệ: với font hệ thống, `layout_text` cho kích thước hữu hạn, dương và khớp `measure`;
+/// chữ dài hơn thì rộng hơn; hộp `wrapped` hẹp thì xuống nhiều dòng.
+#[test]
+fn system_text_layout_and_measure_agree() {
+    let Some(mut text) = system_text_or_skip() else {
+        return;
+    };
+    let style = TextStyle::new(16.0);
+    let layout = text
+        .layout_text("Việt Nam", &style, &[])
+        .expect("có font hệ thống thì dàn được chữ");
+    let size = layout.size();
+    assert!(size.width.is_finite() && size.width > 0.0, "{size:?}");
+    assert!(size.height.is_finite() && size.height > 0.0, "{size:?}");
+    assert_eq!(layout.line_count(), 1);
+    assert_eq!(text.measure("Việt Nam", &style), size);
+
+    let short = text.measure("i", &style);
+    let long = text.measure("iiiiiiii", &style);
+    assert!(long.width > short.width, "{short:?} vs {long:?}");
+    assert!(
+        text.measure("", &style).height > 0.0,
+        "chữ rỗng cao một dòng"
+    );
+
+    let narrow = TextStyle::new(16.0).wrapped(40.0);
+    let wrapped = text
+        .layout_text("một hai ba bốn năm sáu bảy tám", &narrow, &[])
+        .expect("dàn được");
+    assert!(wrapped.line_count() > 1, "{}", wrapped.line_count());
+}
+
+/// Bảo vệ: cỡ chữ không hợp lệ làm `layout_text` trả `Err(InvalidSize)` (không panic).
+#[test]
+fn system_text_invalid_size_is_an_error() {
+    let Some(mut text) = system_text_or_skip() else {
+        return;
+    };
+    for size in [0.0, -3.0, f32::NAN, f32::INFINITY] {
+        assert!(
+            matches!(
+                text.layout_text("abc", &TextStyle::new(size), &[]),
+                Err(TextLayoutError::InvalidSize)
+            ),
+            "cỡ {size}"
+        );
+    }
+}
+
+/// Bảo vệ: caret, hit test và vùng chọn của `TextLayout` (nền tảng của ô nhập liệu): caret đầu ở
+/// x = 0, caret cuối ở mép phải hộp, hit test ngoài hộp snap về đầu/cuối, chỉ số giữa grapheme là
+/// lỗi `TextIndexError`.
+#[test]
+fn system_text_caret_hit_test_and_selection() {
+    let Some(mut text) = system_text_or_skip() else {
+        return;
+    };
+    let content = "Hello";
+    let layout = text
+        .layout_text(content, &TextStyle::new(16.0), &[])
+        .expect("dàn được");
+    let size = layout.size();
+
+    let start = layout
+        .caret_rect(0, Affinity::Downstream)
+        .expect("caret đầu");
+    assert_eq!(start.origin.x, 0.0);
+    assert!(start.size.height > 0.0);
+    assert_eq!(start.size.width, 0.0, "caret rộng 0, UI tự vẽ bề dày");
+    let end = layout
+        .caret_rect(content.len(), Affinity::Downstream)
+        .expect("caret cuối");
+    assert!(
+        (end.origin.x - size.width).abs() < 1.0,
+        "{end:?} vs {size:?}"
+    );
+
+    assert_eq!(
+        layout
+            .hit_test(Point::new(-100.0, 0.0))
+            .expect("hữu hạn")
+            .index,
+        0
+    );
+    assert_eq!(
+        layout
+            .hit_test(Point::new(size.width + 100.0, 0.0))
+            .expect("hữu hạn")
+            .index,
+        content.len()
+    );
+    assert_eq!(
+        layout.hit_test(Point::new(f32::NAN, 0.0)).err(),
+        Some(TextIndexError::NonFinitePoint)
+    );
+
+    assert!(layout.selection_rects(2..2).expect("rỗng").is_empty());
+    let rects = layout.selection_rects(0..content.len()).expect("chọn hết");
+    assert!(!rects.is_empty());
+    assert_eq!(
+        layout.selection_rects(3..1).err(),
+        Some(TextIndexError::OutOfRange)
+    );
+    assert_eq!(
+        layout.selection_rects(0..99).err(),
+        Some(TextIndexError::OutOfRange)
+    );
+
+    // "e" + dấu sắc tổ hợp: byte 1 nằm giữa một grapheme.
+    let combined = text
+        .layout_text("e\u{301}x", &TextStyle::new(16.0), &[])
+        .expect("dàn được");
+    assert_eq!(
+        combined.caret_rect(1, Affinity::Downstream).err(),
+        Some(TextIndexError::NotGraphemeBoundary)
+    );
+}
+
+/// Bảo vệ: `text_index` đổi qua lại byte/char/UTF-16 và báo lỗi (không kẹp âm thầm, không panic)
+/// với chỉ số giữa ký tự hoặc ngoài chuỗi.
+#[test]
+fn text_index_conversions() {
+    // "Việt": V(1) i(1) ệ(3) t(1) = 6 byte, 4 char.
+    let s = "Việt";
+    assert_eq!(s.len(), 6);
+    assert_eq!(text_index::byte_to_char(s, 2), Ok(2));
+    assert_eq!(text_index::byte_to_char(s, 5), Ok(3));
+    assert_eq!(
+        text_index::byte_to_char(s, 3),
+        Err(TextIndexError::NotCharBoundary)
+    );
+    assert_eq!(
+        text_index::byte_to_char(s, 99),
+        Err(TextIndexError::OutOfRange)
+    );
+    assert_eq!(text_index::char_to_byte(s, 3), Ok(5));
+    assert_eq!(text_index::char_to_byte(s, 4), Ok(6), "cuối chuỗi hợp lệ");
+    assert_eq!(
+        text_index::char_to_byte(s, 5),
+        Err(TextIndexError::OutOfRange)
+    );
+    assert_eq!(
+        text_index::check_char_boundary(s, 4),
+        Err(TextIndexError::NotCharBoundary)
+    );
+
+    // "a😀b": emoji 4 byte, 2 đơn vị UTF-16.
+    let e = "a😀b";
+    assert_eq!(text_index::byte_to_utf16(e, 1), Ok(1));
+    assert_eq!(text_index::byte_to_utf16(e, 5), Ok(3));
+    assert_eq!(text_index::utf16_to_byte(e, 3), Ok(5));
+    assert_eq!(
+        text_index::utf16_to_byte(e, 2),
+        Err(TextIndexError::NotCharBoundary),
+        "giữa cặp surrogate"
+    );
+    assert_eq!(
+        text_index::utf16_to_byte(e, 99),
+        Err(TextIndexError::OutOfRange)
+    );
+}
+
+/// Bảo vệ: `text_index` theo grapheme và từ (UAX #29), dùng cho di chuyển con trỏ, xoá lùi và chọn
+/// từ: dấu tổ hợp thuộc cùng grapheme với chữ gốc.
+#[test]
+fn text_index_graphemes_and_words() {
+    // "e" + U+0301 (2 byte) là một grapheme; tổng 4 byte với "x".
+    let s = "e\u{301}x";
+    assert_eq!(s.len(), 4);
+    assert_eq!(text_index::grapheme_count(s), 2);
+    assert_eq!(text_index::next_grapheme(s, 0), Ok(Some(3)));
+    assert_eq!(text_index::next_grapheme(s, 3), Ok(Some(4)));
+    assert_eq!(text_index::next_grapheme(s, 4), Ok(None));
+    assert_eq!(text_index::prev_grapheme(s, 3), Ok(Some(0)));
+    assert_eq!(text_index::prev_grapheme(s, 0), Ok(None));
+    assert_eq!(
+        text_index::next_grapheme(s, 1),
+        Err(TextIndexError::NotGraphemeBoundary)
+    );
+    assert_eq!(text_index::byte_to_grapheme(s, 3), Ok(1));
+    assert_eq!(text_index::grapheme_to_byte(s, 2), Ok(4));
+    assert_eq!(
+        text_index::grapheme_to_byte(s, 3),
+        Err(TextIndexError::OutOfRange)
+    );
+
+    let words = "hello world";
+    assert_eq!(
+        text_index::word_boundary(words, 0, Direction::Forward),
+        Ok(5)
+    );
+    assert_eq!(
+        text_index::word_boundary(words, 11, Direction::Backward),
+        Ok(6)
+    );
+    assert_eq!(
+        text_index::word_boundary("", 0, Direction::Forward),
+        Ok(0),
+        "chuỗi rỗng trả chính index"
+    );
+}
