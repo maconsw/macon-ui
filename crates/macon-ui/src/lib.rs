@@ -2,15 +2,21 @@
 //!
 //! Phụ thuộc `macon-engine` (repo riêng); engine không biết gì về crate này.
 
+pub mod app;
+pub mod callback;
 pub mod capture;
 pub mod components;
+mod dispatch;
 pub mod icons;
 pub mod id;
 pub mod layouts;
+pub mod paint;
 pub mod runtime;
 pub mod shortcuts;
 pub mod styles;
+pub mod testing;
 pub mod themes;
+pub mod widgets;
 
 // TODO: thay bằng `prelude` chọn lọc khi có API thật; hiện re-export cả engine để ứng dụng chỉ cần một dependency.
 pub use macon_engine as engine;
