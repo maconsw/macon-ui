@@ -179,7 +179,7 @@ pub struct ReconcileReport {
     pub capture_cancelled: Option<WidgetId>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Entry {
     tag: &'static str,
     state: WidgetState,
@@ -191,7 +191,7 @@ struct Entry {
 /// Không generic theo `Msg` (khác tên `UiRuntime<Msg>` trong brief): runtime không lưu `Msg` nào, chỉ
 /// `reconcile` nhìn cây `Element<Msg>`, nên gắn tham số kiểu vào struct sẽ buộc thêm một trường
 /// `PhantomData` không mang dữ liệu.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct UiRuntime {
     states: std::collections::HashMap<WidgetId, Entry>,
     order: Vec<WidgetId>,

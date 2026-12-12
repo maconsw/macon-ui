@@ -288,7 +288,7 @@ impl TextMeasure for HostMeasure<'_> {
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
 ///   có thể đã đổi trạng thái);
 /// - `RedrawRequested` dựng lại (`view`, `reconcile`, `layout`) khi có đánh dấu, luôn `paint` và luôn
-///   `draw` đúng một lần. Nếu dựng lỗi, khung giữ cây cuối cùng tốt (hoặc rỗng) và lỗi nằm ở
+///   `draw` đúng một lần. Nếu dựng lỗi, khung giữ cây, layout và state runtime (kể cả capture) của khung tốt cuối (hoặc rỗng) và lỗi nằm ở
 ///   [`UiApp::last_error`].
 ///
 /// Chưa hỗ trợ đổi tiêu đề cửa sổ.
@@ -494,14 +494,18 @@ where
         }
     }
 
-    /// `view → reconcile → layout`. Lỗi giữ nguyên cây, layout và theme của khung trước.
+    /// `view → reconcile → layout`. Giao dịch: lỗi giữ nguyên cây, layout, theme VÀ runtime (state widget,
+    /// pointer capture) của khung trước. `reconcile` chạy trên bản sao của runtime; chỉ khi layout cũng
+    /// thành công bản sao mới thay bản cũ (layout có thể đọc state đã reconcile nên không thể chạy trước).
     fn rebuild(&mut self, host: &mut dyn UiHost) -> Result<(), UiError> {
         let theme = self.app.theme();
         let tree = self.app.view();
         self.view_count += 1;
-        self.runtime.reconcile(&tree)?;
+        let mut runtime = self.runtime.clone();
+        runtime.reconcile(&tree)?;
         let input = LayoutInput::new(self.size, self.scale, &theme);
-        let tree_layout = layout(&tree, &input, &mut HostMeasure(host), &self.runtime)?;
+        let tree_layout = layout(&tree, &input, &mut HostMeasure(host), &runtime)?;
+        self.runtime = runtime;
         self.theme = theme;
         self.layout = tree_layout;
         self.tree = Some(tree);
@@ -596,6 +600,77 @@ mod tests {
         assert_eq!(host.pending_timers(), 1);
         let fired = host.advance(Duration::from_millis(10));
         assert_eq!(fired, [crate::testing::FiredTimer::Notify(app_id)]);
+    }
+
+    /// `view` có hoặc không có nhãn thứ hai.
+    struct Toggle {
+        two: bool,
+    }
+
+    impl Ui for Toggle {
+        type Msg = ();
+        fn update(&mut self, _: ()) {}
+        fn view(&self) -> Element<()> {
+            let mut children = vec![Element::label("a")];
+            if self.two {
+                children.push(Element::label("b"));
+            }
+            Element::column(children)
+        }
+    }
+
+    fn resized(app: &mut UiApp<Toggle>, host: &mut FakeHost, size: Size) {
+        app.handle(
+            PlatformEvent::Resized {
+                size,
+                scale_factor: 1.0,
+            },
+            host,
+        );
+        app.handle(PlatformEvent::RedrawRequested, host);
+    }
+
+    #[test]
+    fn a_failed_rebuild_leaves_runtime_state_and_capture_untouched() {
+        let mut app = UiApp::new(Toggle { two: true });
+        let mut host = FakeHost::new();
+        resized(&mut app, &mut host, Size::new(200.0, 100.0));
+        assert!(app.last_error().is_none());
+        let b = crate::id::WidgetId::root().positional_child(1);
+        app.runtime.state_mut(&b).unwrap().hovered = true;
+        app.runtime.capture_mut().begin(b.clone()).unwrap();
+
+        // View bỏ nhãn `b` nhưng viewport không hợp lệ: layout lỗi nên cả khung không được áp dụng.
+        app.app_mut().two = false;
+        resized(&mut app, &mut host, Size::new(f32::NAN, 10.0));
+        assert!(matches!(app.last_error(), Some(UiError::Layout(_))));
+        assert!(app.runtime().contains(&b), "state không được dọn khi lỗi");
+        assert!(app.runtime().state(&b).unwrap().hovered);
+        assert_eq!(app.runtime().capture().owner(), Some(&b));
+        assert_eq!(app.layout().len(), 3, "layout khung tốt cuối được giữ");
+
+        // Viewport hợp lệ lại: khung được dựng, `b` mới bị dọn và capture của nó bị huỷ.
+        resized(&mut app, &mut host, Size::new(200.0, 100.0));
+        assert!(app.last_error().is_none());
+        assert!(!app.runtime().contains(&b));
+        assert_eq!(app.runtime().capture().owner(), None);
+        assert_eq!(app.layout().len(), 2);
+    }
+
+    #[test]
+    fn an_invalid_viewport_then_a_valid_one_keeps_widget_state_for_a_stable_tree() {
+        let mut app = UiApp::new(Toggle { two: true });
+        let mut host = FakeHost::new();
+        resized(&mut app, &mut host, Size::new(200.0, 100.0));
+        let b = crate::id::WidgetId::root().positional_child(1);
+        app.runtime.state_mut(&b).unwrap().pressed = true;
+        app.runtime.capture_mut().begin(b.clone()).unwrap();
+        resized(&mut app, &mut host, Size::new(-1.0, 10.0));
+        assert!(matches!(app.last_error(), Some(UiError::Layout(_))));
+        resized(&mut app, &mut host, Size::new(200.0, 100.0));
+        assert!(app.last_error().is_none());
+        assert!(app.runtime().state(&b).unwrap().pressed);
+        assert_eq!(app.runtime().capture().owner(), Some(&b));
     }
 
     #[test]
