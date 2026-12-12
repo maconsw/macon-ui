@@ -165,6 +165,9 @@ impl KeyChord {
     /// (`Enter`, `Esc`, `Space`, `ArrowUp`, `PageUp`, `F1`..`F12`...) hoặc đúng một ký tự. Dấu `+` làm
     /// phím chính viết là `"Ctrl++"` hoặc `"+"`. Không phân biệt hoa/thường.
     ///
+    /// Ký tự mà chữ thường của nó dài hơn một ký tự (như `İ`, thành `i` kèm dấu chấm) bị từ chối để
+    /// [`KeyChord::label`] luôn khứ hồi đúng.
+    ///
     /// # Errors
     /// [`ChordParseError::Empty`] khi chuỗi rỗng hoặc thiếu phím chính;
     /// [`ChordParseError::EmptySegment`] khi có đoạn rỗng giữa các dấu `+` (`"+T"`, `"Ctrl++T"`);
@@ -226,7 +229,11 @@ impl KeyChord {
         }
         let mut chars = token.chars();
         match (chars.next(), chars.next()) {
-            (Some(c), None) if !c.is_control() => Ok(ChordKey::Char(c.to_lowercase().collect())),
+            // Ký tự có chữ thường dài hơn một ký tự (như `İ` thành `i` + dấu chấm) bị từ chối để nhãn
+            // `label()` luôn đọc lại được bằng `parse`.
+            (Some(c), None) if !c.is_control() && c.to_lowercase().count() == 1 => {
+                Ok(ChordKey::Char(c.to_lowercase().collect()))
+            }
             _ => Err(ChordParseError::UnknownKey(token.to_owned())),
         }
     }
@@ -252,8 +259,9 @@ impl KeyChord {
 
     /// Experimental: Nhãn chuẩn để hiện ra (ví dụ trong bảng lệnh), như `"Ctrl+Shift+T"`.
     ///
-    /// Thứ tự phím bổ trợ cố định: Ctrl, Shift, Alt, Logo. Ký tự viết hoa khi viết hoa chỉ ra đúng một
-    /// ký tự. Nhãn đọc lại bằng [`KeyChord::parse`] ra đúng tổ hợp ban đầu.
+    /// Thứ tự phím bổ trợ cố định: Ctrl, Shift, Alt, Logo. Ký tự viết hoa khi chữ hoa là đúng một ký tự
+    /// và đổi lại đúng ký tự gốc (`ı`, `ſ`, `µ` giữ nguyên chữ thường). Nhãn đọc lại bằng
+    /// [`KeyChord::parse`] ra đúng tổ hợp ban đầu.
     pub fn label(&self) -> String {
         let mut out = String::new();
         for (on, name) in [
@@ -270,9 +278,11 @@ impl KeyChord {
         match &self.key {
             ChordKey::Named(key) => out.push_str(&named_label(*key)),
             ChordKey::Char(text) => {
+                // Chỉ viết hoa khi chữ hoa là một ký tự và đổi lại đúng về `text` (loại `ı`, `ſ`, `µ`...
+                // vì chữ hoa của chúng đọc lại ra ký tự thường khác); còn lại giữ nguyên để khứ hồi đúng.
                 let mut upper = text.chars().flat_map(char::to_uppercase);
                 match (upper.next(), upper.next()) {
-                    (Some(c), None) => out.push(c),
+                    (Some(c), None) if c.to_lowercase().eq(text.chars()) => out.push(c),
                     _ => out.push_str(text),
                 }
             }
@@ -616,6 +626,44 @@ mod tests {
         assert!(c.matches(&ch("é"), m));
         assert!(c.matches(&ch("É"), m));
         assert_eq!(c.label(), "Ctrl+É");
+    }
+
+    #[test]
+    fn label_round_trips_for_non_ascii_characters() {
+        for s in [
+            "Ctrl+É",
+            "Ctrl+é",
+            "Ctrl+ß",
+            "Ctrl+ı",
+            "Ctrl+ſ",
+            "Ctrl+µ",
+            "Ctrl+ω",
+            "Ctrl+Ω",
+            "Ctrl+\u{2126}",
+            "Ctrl+я",
+            "Alt+ñ",
+            "Ctrl+Σ",
+            "Ctrl+ς",
+            "Ctrl+Ǆ",
+            "Ctrl+ǅ",
+            "Ctrl+中",
+        ] {
+            let parsed = chord(s);
+            assert_eq!(chord(&parsed.label()), parsed, "khứ hồi {s:?}");
+        }
+        // Nhãn của ký tự có chữ hoa không đổi lại được giữ ở dạng chữ thường.
+        assert_eq!(chord("Ctrl+ı").label(), "Ctrl+ı");
+        assert_eq!(chord("Ctrl+µ").label(), "Ctrl+µ");
+    }
+
+    #[test]
+    fn character_with_multi_char_lowercase_is_rejected() {
+        // `İ` (U+0130) có chữ thường là `i` + U+0307: không khứ hồi được nên bị từ chối khi đọc.
+        assert_eq!(
+            KeyChord::parse("Ctrl+\u{130}"),
+            Err(ChordParseError::UnknownKey("\u{130}".into()))
+        );
+        assert!(KeyChord::parse("Ctrl+i\u{307}").is_err());
     }
 
     #[test]
