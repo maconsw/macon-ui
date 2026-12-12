@@ -10,6 +10,7 @@ use std::time::Duration;
 
 /// Experimental: Chế độ sáng/tối của theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ThemeMode {
     /// Nền sáng, chữ tối.
     Light,
@@ -19,6 +20,7 @@ pub enum ThemeMode {
 
 /// Experimental: Độ đục (alpha) của lớp trạng thái phủ lên widget.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct StateLayers {
     /// Khi con trỏ ở trên widget.
     pub hover: f32,
@@ -28,8 +30,20 @@ pub struct StateLayers {
     pub disabled: f32,
 }
 
+impl StateLayers {
+    /// Experimental: Dựng từ ba alpha (hover, pressed, disabled).
+    pub const fn new(hover: f32, pressed: f32, disabled: f32) -> Self {
+        Self {
+            hover,
+            pressed,
+            disabled,
+        }
+    }
+}
+
 /// Experimental: Token màu (đều đục).
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct ColorTokens {
     /// Nền cửa sổ.
     pub background: Color,
@@ -99,6 +113,7 @@ impl ColorTokens {
 
 /// Experimental: Bán kính bo góc (dp).
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct RadiusTokens {
     /// Không bo.
     pub none: f32,
@@ -110,8 +125,21 @@ pub struct RadiusTokens {
     pub large: f32,
 }
 
+impl RadiusTokens {
+    /// Experimental: Dựng từ bốn bán kính (dp): không bo, nhỏ, vừa, lớn.
+    pub const fn new(none: f32, small: f32, medium: f32, large: f32) -> Self {
+        Self {
+            none,
+            small,
+            medium,
+            large,
+        }
+    }
+}
+
 /// Experimental: Thang khoảng cách (dp).
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct SpacingTokens {
     /// Rất nhỏ.
     pub xs: f32,
@@ -125,8 +153,29 @@ pub struct SpacingTokens {
     pub xl: f32,
 }
 
+impl SpacingTokens {
+    /// Experimental: Dựng từ năm mức (dp): xs, sm, md, lg, xl.
+    ///
+    /// Bên ngoài crate, struct literal không còn dựng được (`#[non_exhaustive]`), phải dùng hàm này:
+    ///
+    /// ```
+    /// use macon_ui::themes::SpacingTokens;
+    /// let s = SpacingTokens::new(1.0, 2.0, 3.0, 4.0, 5.0);
+    /// assert_eq!(s.md, 3.0);
+    /// ```
+    ///
+    /// ```compile_fail
+    /// use macon_ui::themes::SpacingTokens;
+    /// let _ = SpacingTokens { xs: 1.0, sm: 2.0, md: 3.0, lg: 4.0, xl: 5.0 };
+    /// ```
+    pub const fn new(xs: f32, sm: f32, md: f32, lg: f32, xl: f32) -> Self {
+        Self { xs, sm, md, lg, xl }
+    }
+}
+
 /// Experimental: Chữ: họ font, thang cỡ (dp) và độ cao một "dòng" khi cuộn.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct Typography {
     /// Họ font mặc định. Engine chưa có độ đậm (bold), nên token chưa có weight.
     pub family: FontFamily,
@@ -170,6 +219,7 @@ impl Typography {
 
 /// Experimental: Thời lượng chuyển động.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct MotionTokens {
     /// Nhanh (hover, nhấn).
     pub fast: Duration,
@@ -181,8 +231,27 @@ pub struct MotionTokens {
     pub caret_blink: Duration,
 }
 
-/// Experimental: Bộ token giao diện. Kích thước dp và chuyển động giống nhau ở hai chế độ; chỉ màu khác.
+impl MotionTokens {
+    /// Experimental: Dựng từ bốn thời lượng: nhanh, vừa, chậm, chu kỳ nhấp nháy con trỏ.
+    pub const fn new(
+        fast: Duration,
+        normal: Duration,
+        slow: Duration,
+        caret_blink: Duration,
+    ) -> Self {
+        Self {
+            fast,
+            normal,
+            slow,
+            caret_blink,
+        }
+    }
+}
+
+/// Experimental: Bộ token giao diện. Các struct token là `#[non_exhaustive]`: bên ngoài crate hãy bắt đầu từ
+/// `Theme::light()`/`dark()` rồi gán từng trường, không dựng bằng struct literal. Kích thước dp và chuyển động giống nhau ở hai chế độ; chỉ màu khác.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct Theme {
     /// Sáng hay tối.
     pub mode: ThemeMode,
