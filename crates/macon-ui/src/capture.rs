@@ -11,7 +11,7 @@
 use crate::id::WidgetId;
 use std::fmt;
 
-/// [experimental] Lỗi khi bắt đầu capture.
+/// Experimental: Lỗi khi bắt đầu capture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CaptureError {
@@ -32,24 +32,24 @@ impl fmt::Display for CaptureError {
 
 impl std::error::Error for CaptureError {}
 
-/// [experimental] Trạng thái pointer capture: không có hoặc một chủ duy nhất.
+/// Experimental: Trạng thái pointer capture: không có hoặc một chủ duy nhất.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PointerCapture {
     owner: Option<WidgetId>,
 }
 
 impl PointerCapture {
-    /// [experimental] Chưa có capture.
+    /// Experimental: Chưa có capture.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// [experimental] Chủ hiện tại, nếu có.
+    /// Experimental: Chủ hiện tại, nếu có.
     pub fn owner(&self) -> Option<&WidgetId> {
         self.owner.as_ref()
     }
 
-    /// [experimental] Bắt đầu capture cho `widget`. Gọi lại bởi chính chủ là hợp lệ (không đổi gì); khi
+    /// Experimental: Bắt đầu capture cho `widget`. Gọi lại bởi chính chủ là hợp lệ (không đổi gì); khi
     /// đã có chủ khác thì trả `AlreadyCaptured` và giữ nguyên chủ cũ.
     pub fn begin(&mut self, widget: WidgetId) -> Result<(), CaptureError> {
         match &self.owner {
@@ -63,7 +63,7 @@ impl PointerCapture {
         }
     }
 
-    /// [experimental] Chủ nhả capture bình thường (thả nút). Trả `true` nếu `widget` đúng là chủ và đã
+    /// Experimental: Chủ nhả capture bình thường (thả nút). Trả `true` nếu `widget` đúng là chủ và đã
     /// nhả; ngược lại không đổi gì.
     pub fn release(&mut self, widget: &WidgetId) -> bool {
         if self.owner.as_ref() == Some(widget) {
@@ -74,7 +74,7 @@ impl PointerCapture {
         }
     }
 
-    /// [experimental] Hủy capture nếu chủ nằm trong `removed` (widget bị xóa khỏi cây). Trả chủ cũ nếu đã hủy.
+    /// Experimental: Hủy capture nếu chủ nằm trong `removed` (widget bị xóa khỏi cây). Trả chủ cũ nếu đã hủy.
     pub fn widgets_removed(&mut self, removed: &[WidgetId]) -> Option<WidgetId> {
         match &self.owner {
             Some(owner) if removed.contains(owner) => self.owner.take(),
@@ -82,12 +82,12 @@ impl PointerCapture {
         }
     }
 
-    /// [experimental] Hủy capture khi cửa sổ mất focus. Trả chủ cũ nếu có.
+    /// Experimental: Hủy capture khi cửa sổ mất focus. Trả chủ cũ nếu có.
     pub fn window_focus_lost(&mut self) -> Option<WidgetId> {
         self.owner.take()
     }
 
-    /// [experimental] Hủy capture khi cửa sổ nhận `PointerLeft`. Trả chủ cũ nếu có.
+    /// Experimental: Hủy capture khi cửa sổ nhận `PointerLeft`. Trả chủ cũ nếu có.
     pub fn pointer_left(&mut self) -> Option<WidgetId> {
         self.owner.take()
     }

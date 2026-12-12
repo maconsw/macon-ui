@@ -6,17 +6,17 @@
 
 use std::fmt;
 
-/// [experimental] Khóa tường minh do người dùng đặt cho một widget, duy nhất trong cùng cha.
+/// Experimental: Khóa tường minh do người dùng đặt cho một widget, duy nhất trong cùng cha.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Key(String);
 
 impl Key {
-    /// [experimental] Tạo khóa từ chuỗi bất kỳ (kể cả rỗng).
+    /// Experimental: Tạo khóa từ chuỗi bất kỳ (kể cả rỗng).
     pub fn new(key: impl Into<String>) -> Self {
         Self(key.into())
     }
 
-    /// [experimental] Nội dung khóa.
+    /// Experimental: Nội dung khóa.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -34,7 +34,7 @@ impl From<String> for Key {
     }
 }
 
-/// [experimental] Một đoạn của đường dẫn `WidgetId`.
+/// Experimental: Một đoạn của đường dẫn `WidgetId`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Segment {
     /// Widget có khóa: định danh theo khóa, không phụ thuộc vị trí.
@@ -44,7 +44,7 @@ pub enum Segment {
     Positional(usize),
 }
 
-/// [experimental] Định danh ổn định của widget: đường dẫn cây (cha → con) gồm các `Segment`.
+/// Experimental: Định danh ổn định của widget: đường dẫn cây (cha → con) gồm các `Segment`.
 ///
 /// Hai `WidgetId` bằng nhau khi và chỉ khi cùng đường dẫn. Đoạn có khóa và đoạn theo vị trí không bao
 /// giờ trùng nhau (khóa `"0"` khác vị trí `0`).
@@ -54,18 +54,18 @@ pub struct WidgetId {
 }
 
 impl WidgetId {
-    /// [experimental] Id của phần tử gốc (đường dẫn rỗng).
+    /// Experimental: Id của phần tử gốc (đường dẫn rỗng).
     pub fn root() -> Self {
         Self::default()
     }
 
-    /// [experimental] Id của con có khóa `key` dưới widget này.
+    /// Experimental: Id của con có khóa `key` dưới widget này.
     #[must_use]
     pub fn keyed_child(&self, key: Key) -> Self {
         self.child(Segment::Keyed(key))
     }
 
-    /// [experimental] Id của con không khóa thứ `index` (tính trong các anh em không khóa).
+    /// Experimental: Id của con không khóa thứ `index` (tính trong các anh em không khóa).
     #[must_use]
     pub fn positional_child(&self, index: usize) -> Self {
         self.child(Segment::Positional(index))
@@ -78,22 +78,22 @@ impl WidgetId {
         Self { path }
     }
 
-    /// [experimental] Đường dẫn từ gốc.
+    /// Experimental: Đường dẫn từ gốc.
     pub fn path(&self) -> &[Segment] {
         &self.path
     }
 
-    /// [experimental] Độ sâu (gốc = 0).
+    /// Experimental: Độ sâu (gốc = 0).
     pub fn depth(&self) -> usize {
         self.path.len()
     }
 
-    /// [experimental] Có phải id của gốc không.
+    /// Experimental: Có phải id của gốc không.
     pub fn is_root(&self) -> bool {
         self.path.is_empty()
     }
 
-    /// [experimental] Id của cha; `None` với gốc.
+    /// Experimental: Id của cha; `None` với gốc.
     pub fn parent(&self) -> Option<Self> {
         let (_, rest) = self.path.split_last()?;
         Some(Self {
@@ -101,7 +101,7 @@ impl WidgetId {
         })
     }
 
-    /// [experimental] Có phải hậu duệ thật sự (không tính chính nó) của `ancestor` không.
+    /// Experimental: Có phải hậu duệ thật sự (không tính chính nó) của `ancestor` không.
     pub fn is_descendant_of(&self, ancestor: &Self) -> bool {
         self.path.len() > ancestor.path.len() && self.path.starts_with(&ancestor.path)
     }

@@ -9,7 +9,7 @@ use crate::engine::text::{MAX_FONT_DP, TextStyle};
 /// Hệ số chiều cao dòng so với cỡ chữ; khớp hằng nội bộ của engine (`text/style.rs`).
 const LINE_HEIGHT_FACTOR: f32 = 1.25;
 
-/// [experimental] Đo kích thước (dp) của chữ. Layout chỉ phụ thuộc trait này để test được không cần
+/// Experimental: Đo kích thước (dp) của chữ. Layout chỉ phụ thuộc trait này để test được không cần
 /// font: bản thật bọc `TextSystem::measure`/`Context::measure_text` của engine, bản test dùng
 /// [`FixedAdvanceMeasure`].
 pub trait TextMeasure {
@@ -17,7 +17,7 @@ pub trait TextMeasure {
     fn measure(&mut self, text: &str, style: &TextStyle) -> Size;
 }
 
-/// [experimental] Bản đo giả xác định, không cần font: mỗi `char` rộng `advance_em * cỡ chữ`, dòng cao
+/// Experimental: Bản đo giả xác định, không cần font: mỗi `char` rộng `advance_em * cỡ chữ`, dòng cao
 /// `1.25 * cỡ chữ` (như engine); chữ rỗng cao đúng một dòng; cỡ chữ không hợp lệ (NaN, vô cực, ≤ 0) đo ra
 /// `0 x 0`, cỡ lớn hơn `MAX_FONT_DP` bị kẹp (như engine).
 ///
@@ -31,7 +31,7 @@ pub struct FixedAdvanceMeasure {
 }
 
 impl FixedAdvanceMeasure {
-    /// [experimental] Mỗi ký tự rộng `advance_em` lần cỡ chữ.
+    /// Experimental: Mỗi ký tự rộng `advance_em` lần cỡ chữ.
     pub const fn new(advance_em: f32) -> Self {
         Self { advance_em }
     }

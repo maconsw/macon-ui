@@ -20,7 +20,7 @@ use crate::id::{Key, WidgetId};
 use std::collections::HashSet;
 use std::fmt;
 
-/// [experimental] Lỗi khi dựng cây id/reconcile.
+/// Experimental: Lỗi khi dựng cây id/reconcile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ReconcileError {
@@ -45,7 +45,7 @@ impl fmt::Display for ReconcileError {
 
 impl std::error::Error for ReconcileError {}
 
-/// [experimental] Một widget trong cây sau khi gán id.
+/// Experimental: Một widget trong cây sau khi gán id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedWidget {
     /// Id ổn định.
@@ -54,7 +54,7 @@ pub struct ResolvedWidget {
     pub tag: &'static str,
 }
 
-/// [experimental] Gán `WidgetId` cho mọi phần tử của cây theo thứ tự duyệt trước (cha trước con, con
+/// Experimental: Gán `WidgetId` cho mọi phần tử của cây theo thứ tự duyệt trước (cha trước con, con
 /// theo thứ tự), áp dụng quy tắc ở đầu module. Duyệt bằng ngăn xếp tường minh nên cây rất sâu không làm
 /// tràn ngăn xếp ở bước này.
 pub fn resolve_ids<Msg>(root: &Element<Msg>) -> Result<Vec<ResolvedWidget>, ReconcileError> {
@@ -91,7 +91,7 @@ pub fn resolve_ids<Msg>(root: &Element<Msg>) -> Result<Vec<ResolvedWidget>, Reco
     Ok(out)
 }
 
-/// [experimental] State riêng của widget do runtime giữ theo `WidgetId` (không nằm trong `Element`).
+/// Experimental: State riêng của widget do runtime giữ theo `WidgetId` (không nằm trong `Element`).
 ///
 /// Hiện chỉ có vài trường tối thiểu; U6 (hover/press/focus) và U8 (caret/selection) sẽ bổ sung.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -105,7 +105,7 @@ pub struct WidgetState {
     pub pressed: bool,
 }
 
-/// [experimental] Mô hình ứng dụng kiểu Elm (tên tạm): trạng thái ứng dụng nằm trong `self`, widget phát
+/// Experimental: Mô hình ứng dụng kiểu Elm (tên tạm): trạng thái ứng dụng nằm trong `self`, widget phát
 /// `Msg`, `update` đổi trạng thái, `view` dựng lại toàn bộ cây mô tả từ trạng thái.
 ///
 /// `view` phải là hàm thuần của trạng thái (không I/O, không phụ thuộc thời gian); state riêng của widget
@@ -121,7 +121,7 @@ pub trait Ui {
     fn view(&self) -> Element<Self::Msg>;
 }
 
-/// [experimental] Kết quả một lần `reconcile` (các danh sách theo thứ tự duyệt trước của cây tương ứng).
+/// Experimental: Kết quả một lần `reconcile` (các danh sách theo thứ tự duyệt trước của cây tương ứng).
 #[derive(Debug, Clone, PartialEq, Default)]
 #[non_exhaustive]
 pub struct ReconcileReport {
@@ -141,7 +141,7 @@ struct Entry {
     state: WidgetState,
 }
 
-/// [experimental] Runtime của UI: giữ state widget theo `WidgetId` và pointer capture. KHÔNG có logic
+/// Experimental: Runtime của UI: giữ state widget theo `WidgetId` và pointer capture. KHÔNG có logic
 /// layout/vẽ.
 ///
 /// Không generic theo `Msg`: runtime không lưu `Msg` nào, chỉ `reconcile` nhìn cây `Element<Msg>`; gắn
@@ -154,12 +154,12 @@ pub struct UiRuntime {
 }
 
 impl UiRuntime {
-    /// [experimental] Runtime rỗng.
+    /// Experimental: Runtime rỗng.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// [experimental] Đồng bộ state với cây mới: widget mới có state mặc định, widget còn lại giữ state,
+    /// Experimental: Đồng bộ state với cây mới: widget mới có state mặc định, widget còn lại giữ state,
     /// widget đổi loại tại cùng id bị đặt lại, widget biến mất bị dọn (và hủy capture của nó).
     ///
     /// Lỗi (trùng khóa) được phát hiện TRƯỚC khi đổi gì, nên khi `Err` runtime giữ nguyên.
@@ -209,37 +209,37 @@ impl UiRuntime {
         Ok(report)
     }
 
-    /// [experimental] Số widget đang có state.
+    /// Experimental: Số widget đang có state.
     pub fn len(&self) -> usize {
         self.states.len()
     }
 
-    /// [experimental] Chưa có widget nào.
+    /// Experimental: Chưa có widget nào.
     pub fn is_empty(&self) -> bool {
         self.states.is_empty()
     }
 
-    /// [experimental] Widget có đang được runtime theo dõi không.
+    /// Experimental: Widget có đang được runtime theo dõi không.
     pub fn contains(&self, id: &WidgetId) -> bool {
         self.states.contains_key(id)
     }
 
-    /// [experimental] State của widget.
+    /// Experimental: State của widget.
     pub fn state(&self, id: &WidgetId) -> Option<&WidgetState> {
         self.states.get(id).map(|e| &e.state)
     }
 
-    /// [experimental] State có thể sửa của widget.
+    /// Experimental: State có thể sửa của widget.
     pub fn state_mut(&mut self, id: &WidgetId) -> Option<&mut WidgetState> {
         self.states.get_mut(id).map(|e| &mut e.state)
     }
 
-    /// [experimental] Trạng thái pointer capture.
+    /// Experimental: Trạng thái pointer capture.
     pub fn capture(&self) -> &crate::capture::PointerCapture {
         &self.capture
     }
 
-    /// [experimental] Pointer capture có thể sửa (nơi gọi `begin`/`release`/hủy theo sự kiện).
+    /// Experimental: Pointer capture có thể sửa (nơi gọi `begin`/`release`/hủy theo sự kiện).
     pub fn capture_mut(&mut self) -> &mut crate::capture::PointerCapture {
         &mut self.capture
     }

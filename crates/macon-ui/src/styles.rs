@@ -4,10 +4,10 @@
 
 use crate::engine::geometry::Color;
 
-/// [experimental] Tỉ lệ tương phản tối thiểu WCAG 2.x mức AA cho chữ thường.
+/// Experimental: Tỉ lệ tương phản tối thiểu WCAG 2.x mức AA cho chữ thường.
 pub const WCAG_AA_NORMAL_TEXT: f32 = 4.5;
 
-/// [experimental] Màu đục từ `0xRRGGBB` (sRGB 8 bit mỗi kênh).
+/// Experimental: Màu đục từ `0xRRGGBB` (sRGB 8 bit mỗi kênh).
 pub const fn hex(rgb: u32) -> Color {
     Color::rgb(
         ((rgb >> 16) & 0xFF) as f32 / 255.0,
@@ -25,7 +25,7 @@ fn sanitize(channel: f32, fallback: f32) -> f64 {
     }
 }
 
-/// [experimental] Hợp `fg` (có alpha) lên `bg` được coi là đục; kết quả đục (alpha = 1). Kênh ngoài [0, 1]
+/// Experimental: Hợp `fg` (có alpha) lên `bg` được coi là đục; kết quả đục (alpha = 1). Kênh ngoài [0, 1]
 /// bị kẹp, NaN ở kênh màu coi là 0, NaN ở alpha coi là đục.
 pub fn blend_over(fg: Color, bg: Color) -> Color {
     let a = sanitize(fg.a, 1.0);
@@ -33,7 +33,7 @@ pub fn blend_over(fg: Color, bg: Color) -> Color {
     Color::rgb(mix(fg.r, bg.r), mix(fg.g, bg.g), mix(fg.b, bg.b))
 }
 
-/// [experimental] Độ sáng tương đối WCAG 2.x của màu (bỏ qua alpha), trong [0, 1].
+/// Experimental: Độ sáng tương đối WCAG 2.x của màu (bỏ qua alpha), trong [0, 1].
 pub fn relative_luminance(c: Color) -> f32 {
     let lin = |ch: f32| {
         let v = sanitize(ch, 0.0);
@@ -46,7 +46,7 @@ pub fn relative_luminance(c: Color) -> f32 {
     (0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)) as f32
 }
 
-/// [experimental] Tỉ lệ tương phản WCAG 2.x giữa `fg` và `bg`, trong [1, 21]. `fg` có alpha được hợp
+/// Experimental: Tỉ lệ tương phản WCAG 2.x giữa `fg` và `bg`, trong [1, 21]. `fg` có alpha được hợp
 /// lên `bg` trước; `bg` được coi là đục.
 pub fn contrast_ratio(fg: Color, bg: Color) -> f32 {
     let l_fg = f64::from(relative_luminance(blend_over(fg, bg)));

@@ -8,7 +8,7 @@ use crate::engine::text::{FontFamily, TextStyle};
 use crate::styles::hex;
 use std::time::Duration;
 
-/// [experimental] Chế độ sáng/tối của theme.
+/// Experimental: Chế độ sáng/tối của theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeMode {
     /// Nền sáng, chữ tối.
@@ -17,7 +17,7 @@ pub enum ThemeMode {
     Dark,
 }
 
-/// [experimental] Độ đục (alpha) của lớp trạng thái phủ lên widget.
+/// Experimental: Độ đục (alpha) của lớp trạng thái phủ lên widget.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StateLayers {
     /// Khi con trỏ ở trên widget.
@@ -28,7 +28,7 @@ pub struct StateLayers {
     pub disabled: f32,
 }
 
-/// [experimental] Token màu (đều đục).
+/// Experimental: Token màu (đều đục).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ColorTokens {
     /// Nền cửa sổ.
@@ -58,7 +58,7 @@ pub struct ColorTokens {
 }
 
 impl ColorTokens {
-    /// [experimental] Các cặp (tên, chữ, nền) phải đạt tương phản chữ WCAG AA.
+    /// Experimental: Các cặp (tên, chữ, nền) phải đạt tương phản chữ WCAG AA.
     pub fn text_pairs(&self) -> [(&'static str, Color, Color); 7] {
         [
             (
@@ -79,7 +79,7 @@ impl ColorTokens {
         ]
     }
 
-    /// [experimental] Mọi token màu kèm tên (không gồm `state_layers`).
+    /// Experimental: Mọi token màu kèm tên (không gồm `state_layers`).
     pub fn all(&self) -> [(&'static str, Color); 11] {
         [
             ("background", self.background),
@@ -97,7 +97,7 @@ impl ColorTokens {
     }
 }
 
-/// [experimental] Bán kính bo góc (dp).
+/// Experimental: Bán kính bo góc (dp).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RadiusTokens {
     /// Không bo.
@@ -110,7 +110,7 @@ pub struct RadiusTokens {
     pub large: f32,
 }
 
-/// [experimental] Thang khoảng cách (dp).
+/// Experimental: Thang khoảng cách (dp).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SpacingTokens {
     /// Rất nhỏ.
@@ -125,7 +125,7 @@ pub struct SpacingTokens {
     pub xl: f32,
 }
 
-/// [experimental] Chữ: họ font, thang cỡ (dp) và độ cao một "dòng" khi cuộn.
+/// Experimental: Chữ: họ font, thang cỡ (dp) và độ cao một "dòng" khi cuộn.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Typography {
     /// Họ font mặc định. Engine chưa có độ đậm (bold), nên token chưa có weight.
@@ -147,28 +147,28 @@ impl Typography {
         TextStyle::new(size).family(self.family)
     }
 
-    /// [experimental] Kiểu chữ chú thích.
+    /// Experimental: Kiểu chữ chú thích.
     pub fn caption_style(&self) -> TextStyle {
         self.style(self.caption)
     }
 
-    /// [experimental] Kiểu chữ nội dung.
+    /// Experimental: Kiểu chữ nội dung.
     pub fn body_style(&self) -> TextStyle {
         self.style(self.body)
     }
 
-    /// [experimental] Kiểu chữ tiêu đề phần.
+    /// Experimental: Kiểu chữ tiêu đề phần.
     pub fn title_style(&self) -> TextStyle {
         self.style(self.title)
     }
 
-    /// [experimental] Kiểu chữ tiêu đề lớn.
+    /// Experimental: Kiểu chữ tiêu đề lớn.
     pub fn headline_style(&self) -> TextStyle {
         self.style(self.headline)
     }
 }
 
-/// [experimental] Thời lượng chuyển động.
+/// Experimental: Thời lượng chuyển động.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MotionTokens {
     /// Nhanh (hover, nhấn).
@@ -181,7 +181,7 @@ pub struct MotionTokens {
     pub caret_blink: Duration,
 }
 
-/// [experimental] Bộ token giao diện. Kích thước dp và chuyển động giống nhau ở hai chế độ; chỉ màu khác.
+/// Experimental: Bộ token giao diện. Kích thước dp và chuyển động giống nhau ở hai chế độ; chỉ màu khác.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
     /// Sáng hay tối.
@@ -199,7 +199,7 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// [experimental] Theme sáng.
+    /// Experimental: Theme sáng.
     pub fn light() -> Self {
         Self::with_colors(
             ThemeMode::Light,
@@ -224,7 +224,7 @@ impl Theme {
         )
     }
 
-    /// [experimental] Theme tối.
+    /// Experimental: Theme tối.
     pub fn dark() -> Self {
         Self::with_colors(
             ThemeMode::Dark,

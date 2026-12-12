@@ -8,7 +8,7 @@
 
 use crate::id::Key;
 
-/// [experimental] Loại widget cùng dữ liệu mô tả của nó.
+/// Experimental: Loại widget cùng dữ liệu mô tả của nó.
 ///
 /// Chọn `enum` đóng thay vì `trait Widget` vì: tập widget của Beta là hữu hạn và do crate này sở hữu;
 /// `Clone`/`PartialEq`/`Debug` của cây có sẵn qua `derive` (không cần `dyn`, `Any`, hay `box_clone`);
@@ -43,7 +43,7 @@ pub enum ElementKind<Msg> {
 }
 
 impl<Msg> ElementKind<Msg> {
-    /// [experimental] Tên loại ổn định (dùng để biết state cũ có còn hợp lệ cho widget mới không).
+    /// Experimental: Tên loại ổn định (dùng để biết state cũ có còn hợp lệ cho widget mới không).
     pub fn tag(&self) -> &'static str {
         match self {
             Self::Label { .. } => "label",
@@ -57,7 +57,7 @@ impl<Msg> ElementKind<Msg> {
     }
 }
 
-/// [experimental] Nút của cây mô tả giao diện: bất biến về mặt khái niệm (dựng lại mỗi lần `view`),
+/// Experimental: Nút của cây mô tả giao diện: bất biến về mặt khái niệm (dựng lại mỗi lần `view`),
 /// generic theo thông điệp `Msg` mà widget có thể phát ra.
 ///
 /// Con của mọi loại đều được phép ở tầng này; nghĩa của con đối với `Label`/`Button` do layout (U3) quyết.
@@ -69,7 +69,7 @@ pub struct Element<Msg> {
 }
 
 impl<Msg> Element<Msg> {
-    /// [experimental] Tạo phần tử không khóa, không con.
+    /// Experimental: Tạo phần tử không khóa, không con.
     pub fn new(kind: ElementKind<Msg>) -> Self {
         Self {
             key: None,
@@ -85,12 +85,12 @@ impl<Msg> Element<Msg> {
         }
     }
 
-    /// [experimental] Nhãn chữ.
+    /// Experimental: Nhãn chữ.
     pub fn label(text: impl Into<String>) -> Self {
         Self::new(ElementKind::Label { text: text.into() })
     }
 
-    /// [experimental] Nút bấm phát `on_press` khi được bấm.
+    /// Experimental: Nút bấm phát `on_press` khi được bấm.
     pub fn button(label: impl Into<String>, on_press: Msg) -> Self {
         Self::new(ElementKind::Button {
             label: label.into(),
@@ -98,61 +98,61 @@ impl<Msg> Element<Msg> {
         })
     }
 
-    /// [experimental] Khung chứa `children`.
+    /// Experimental: Khung chứa `children`.
     pub fn panel(children: Vec<Self>) -> Self {
         Self::container(ElementKind::Panel, children)
     }
 
-    /// [experimental] Hàng ngang.
+    /// Experimental: Hàng ngang.
     pub fn row(children: Vec<Self>) -> Self {
         Self::container(ElementKind::Row, children)
     }
 
-    /// [experimental] Cột dọc.
+    /// Experimental: Cột dọc.
     pub fn column(children: Vec<Self>) -> Self {
         Self::container(ElementKind::Column, children)
     }
 
-    /// [experimental] Chồng lớp.
+    /// Experimental: Chồng lớp.
     pub fn stack(children: Vec<Self>) -> Self {
         Self::container(ElementKind::Stack, children)
     }
 
-    /// [experimental] Vùng cuộn dọc.
+    /// Experimental: Vùng cuộn dọc.
     pub fn scroll_view(children: Vec<Self>) -> Self {
         Self::container(ElementKind::ScrollView, children)
     }
 
-    /// [experimental] Đặt khóa tường minh (xem quy tắc ở `crate::runtime`).
+    /// Experimental: Đặt khóa tường minh (xem quy tắc ở `crate::runtime`).
     #[must_use]
     pub fn with_key(mut self, key: impl Into<Key>) -> Self {
         self.key = Some(key.into());
         self
     }
 
-    /// [experimental] Thêm một con vào cuối.
+    /// Experimental: Thêm một con vào cuối.
     #[must_use]
     pub fn with_child(mut self, child: Self) -> Self {
         self.children.push(child);
         self
     }
 
-    /// [experimental] Khóa tường minh, nếu có.
+    /// Experimental: Khóa tường minh, nếu có.
     pub fn key(&self) -> Option<&Key> {
         self.key.as_ref()
     }
 
-    /// [experimental] Loại và dữ liệu của phần tử.
+    /// Experimental: Loại và dữ liệu của phần tử.
     pub fn kind(&self) -> &ElementKind<Msg> {
         &self.kind
     }
 
-    /// [experimental] Tên loại ổn định, xem [`ElementKind::tag`].
+    /// Experimental: Tên loại ổn định, xem [`ElementKind::tag`].
     pub fn tag(&self) -> &'static str {
         self.kind.tag()
     }
 
-    /// [experimental] Các con theo thứ tự.
+    /// Experimental: Các con theo thứ tự.
     pub fn children(&self) -> &[Self] {
         &self.children
     }
