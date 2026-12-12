@@ -656,11 +656,9 @@ fn script_app<F: FnMut(&PlatformEvent, &mut Context)>(script: F) -> (Script<F>, 
 
 /// Cấu hình headless xác định: đồng hồ ảo, chạy tối đa `duration`.
 fn virtual_config(duration: Duration) -> HeadlessConfig {
-    HeadlessConfig {
-        time: TimeMode::Virtual,
-        duration: Some(duration),
-        ..HeadlessConfig::new(Size::new(96.0, 48.0))
-    }
+    HeadlessConfig::new(Size::new(96.0, 48.0))
+        .with_time(TimeMode::Virtual)
+        .with_duration(Some(duration))
 }
 
 /// Chạy `app` bằng `headless::run`; app của các test này KHÔNG vẽ nên không bao giờ tạo
@@ -698,14 +696,11 @@ fn headless_config_defaults() {
     assert_eq!(config.max_events, DEFAULT_MAX_EVENTS);
 }
 
-/// Bảo vệ: `WindowConfig` dựng bằng literal (title + size) như ví dụ của SDK, và `RedrawMode`
+/// Bảo vệ: `WindowConfig` dựng bằng `WindowConfig::new` (title + size) như ví dụ của SDK, và `RedrawMode`
 /// mặc định là `OnDemand`.
 #[test]
 fn window_config_and_redraw_mode_defaults() {
-    let config = WindowConfig {
-        title: "Macon".into(),
-        size: Size::new(640.0, 360.0),
-    };
+    let config = WindowConfig::new("Macon", Size::new(640.0, 360.0));
     assert_eq!(config.clone(), config);
     assert_eq!(RedrawMode::default(), RedrawMode::OnDemand);
     assert_ne!(RedrawMode::OnDemand, RedrawMode::Continuous);
@@ -715,10 +710,7 @@ fn window_config_and_redraw_mode_defaults() {
 /// hệ số tỉ lệ của cấu hình; `ctx.exit()` kết thúc vòng lặp ngay (`Ok`).
 #[test]
 fn app_receives_resized_first_and_can_exit() {
-    let config = HeadlessConfig {
-        scale_factor: 2.0,
-        ..HeadlessConfig::new(Size::new(123.0, 45.0))
-    };
+    let config = HeadlessConfig::new(Size::new(123.0, 45.0)).with_scale_factor(2.0);
     let (app, log) = script_app(|_, ctx| ctx.exit());
     let Some(result) = run_or_skip(config, app) else {
         return;
@@ -887,10 +879,7 @@ fn proxy_and_timer_id_trait_contract() {
 /// vì chạy vô hạn (đồng hồ ảo không tiến nên `duration` không bao giờ tới).
 #[test]
 fn runaway_app_hits_the_event_budget() {
-    let config = HeadlessConfig {
-        max_events: 50,
-        ..virtual_config(Duration::from_secs(3600))
-    };
+    let config = virtual_config(Duration::from_secs(3600)).with_max_events(50);
     let (app, log) = script_app(|event, ctx| {
         if matches!(
             event,
@@ -919,10 +908,7 @@ fn context_measure_stats_and_commands() {
         if matches!(event, PlatformEvent::Resized { .. }) {
             m.set(Some(ctx.measure_text("Việt Nam", &TextStyle::new(14.0))));
             s.set(Some(ctx.resource_stats()));
-            ctx.set_budget(ResourceBudget {
-                max_gpu_bytes: 64 << 20,
-                max_cpu_bytes: 64 << 20,
-            });
+            ctx.set_budget(ResourceBudget::new(64 << 20, 64 << 20));
             ctx.set_cursor(CursorIcon::Pointer);
             let ok = rect(1.0, 2.0, 0.0, 16.0);
             i.borrow_mut().push(ctx.set_ime_cursor_area(ok));
@@ -1124,9 +1110,7 @@ use macon_ui::engine::offscreen::{Image, OffscreenConfig, OffscreenRenderer};
 /// Đặt `MACON_REQUIRE_GPU` thì thiếu adapter là lỗi, theo quy ước `MACON_REQUIRE_GPU` của engine (docs/SDK.md của engine từ main sau #77, không có ở rev ghim dd2c26a).
 /// Chỉ `NoAdapter` được coi là "không có GPU"; `Device` (tạo device/validation hỏng) và lỗi khác là lỗi thật, panic.
 fn renderer_or_skip() -> Option<OffscreenRenderer> {
-    match OffscreenRenderer::new(OffscreenConfig {
-        prefer_software: true,
-    }) {
+    match OffscreenRenderer::new(OffscreenConfig::new().with_prefer_software(true)) {
         Ok(renderer) => Some(renderer),
         Err(Error::NoAdapter(reason)) => {
             assert!(
@@ -1357,10 +1341,7 @@ fn offscreen_error_contract() {
         );
     }
 
-    renderer.set_budget(ResourceBudget {
-        max_gpu_bytes: 1,
-        max_cpu_bytes: 1,
-    });
+    renderer.set_budget(ResourceBudget::new(1, 1));
     assert!(matches!(
         renderer.render(&empty, Size::new(8.0, 8.0), 1.0, Color::BLACK, None),
         Err(Error::Budget(_))
