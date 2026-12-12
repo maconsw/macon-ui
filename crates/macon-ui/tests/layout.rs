@@ -426,6 +426,21 @@ case!(
     ]
 );
 
+case!(
+    zero_viewport_keeps_fixed_children_and_collapses_the_rest,
+    El::row(vec![bx(20.0, 10.0), El::stack(vec![]).fill()]),
+    (0.0, 0.0),
+    1.0,
+    [(0.0, 0.0, 20.0, 10.0), (20.0, 0.0, 0.0, 0.0)]
+);
+
+#[test]
+fn zero_viewport_gives_the_root_a_zero_rect() {
+    let root = El::row(vec![bx(20.0, 10.0)]);
+    let tree = lay(&root, 0.0, 0.0, 1.0);
+    assert_eq!(tree.nodes()[0].rect, rect(0.0, 0.0, 0.0, 0.0));
+}
+
 // ---------------------------------------------------------------------------------------------
 // Chữ, nút, panel, stack
 // ---------------------------------------------------------------------------------------------
