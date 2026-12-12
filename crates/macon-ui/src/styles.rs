@@ -1,7 +1,8 @@
 //! Typed style API, design tokens (màu, typography, spacing, radius).
 //!
 //! Hiện có (experimental):
-//! - hàm thuần tính độ tương phản WCAG 2.x cho màu của engine;
+//! - hàm thuần tính độ tương phản WCAG 2.x cho màu của engine (hợp alpha trong không gian tuyến tính, như
+//!   engine);
 //! - [`audit_text_contrast`]: duyệt một `DisplayList` và báo mọi đoạn chữ có tương phản với nền
 //!   dưới ngưỡng AA (dùng trong golden test của các widget).
 
@@ -33,29 +34,48 @@ fn sanitize(channel: f32, fallback: f32) -> f64 {
     }
 }
 
+/// sRGB (đã kẹp về [0, 1]) sang tuyến tính, theo đúng công thức của engine và của WCAG.
+fn srgb_to_linear(v: f64) -> f64 {
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Tuyến tính sang sRGB, nghịch đảo của [`srgb_to_linear`].
+fn linear_to_srgb(l: f64) -> f64 {
+    if l <= 0.003_130_8 {
+        l * 12.92
+    } else {
+        1.055 * l.powf(1.0 / 2.4) - 0.055
+    }
+}
+
 /// Experimental: Hợp `fg` (có alpha) lên `bg` được coi là đục; kết quả đục (alpha = 1). Kênh ngoài [0, 1]
 /// bị kẹp, NaN ở kênh màu coi là 0, NaN ở alpha coi là đục.
+///
+/// Phép hợp làm trong **không gian tuyến tính** rồi đổi lại sRGB, đúng như engine: engine đổi màu sRGB
+/// sang tuyến tính trước khi trộn alpha trên bề mặt sRGB. Vì vậy đen α 0,5 trên trắng ra sRGB ≈ 0,735
+/// (độ sáng tương đối 0,5), không phải 0,5 như khi trộn thẳng trên kênh sRGB.
 pub fn blend_over(fg: Color, bg: Color) -> Color {
     let a = sanitize(fg.a, 1.0);
-    let mix = |f: f32, b: f32| (sanitize(f, 0.0) * a + sanitize(b, 0.0) * (1.0 - a)) as f32;
+    let mix = |f: f32, b: f32| {
+        let lin =
+            srgb_to_linear(sanitize(f, 0.0)) * a + srgb_to_linear(sanitize(b, 0.0)) * (1.0 - a);
+        linear_to_srgb(lin.clamp(0.0, 1.0)) as f32
+    };
     Color::rgb(mix(fg.r, bg.r), mix(fg.g, bg.g), mix(fg.b, bg.b))
 }
 
 /// Experimental: Độ sáng tương đối WCAG 2.x của màu (bỏ qua alpha), trong [0, 1].
 pub fn relative_luminance(c: Color) -> f32 {
-    let lin = |ch: f32| {
-        let v = sanitize(ch, 0.0);
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
+    let lin = |ch: f32| srgb_to_linear(sanitize(ch, 0.0));
     (0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)) as f32
 }
 
 /// Experimental: Tỉ lệ tương phản WCAG 2.x giữa `fg` và `bg`, trong [1, 21]. `fg` có alpha được hợp
-/// lên `bg` trước; `bg` được coi là đục.
+/// lên `bg` trước (trong không gian tuyến tính, xem [`blend_over`]); `bg` được coi là đục.
 pub fn contrast_ratio(fg: Color, bg: Color) -> f32 {
     let l_fg = f64::from(relative_luminance(blend_over(fg, bg)));
     let l_bg = f64::from(relative_luminance(bg));
@@ -328,16 +348,28 @@ mod tests {
     }
 
     #[test]
-    fn translucent_foreground_is_composited_over_background() {
+    fn translucent_foreground_is_composited_in_linear_space_like_the_engine() {
+        // Đen α 0,5 trên trắng: tuyến tính 0,5 -> sRGB 1,055 * 0,5^(1/2,4) - 0,055 = 0,7354
+        // (không phải 0,5 của phép trộn thẳng trên kênh sRGB).
         let half_black = Color::new(0.0, 0.0, 0.0, 0.5);
         let blended = blend_over(half_black, Color::WHITE);
-        assert!(close(blended.r, 0.5, 1e-6) && close(blended.g, 0.5, 1e-6));
+        for ch in [blended.r, blended.g, blended.b] {
+            assert!(close(ch, 0.7354, 1e-4), "{ch}");
+        }
         assert_eq!(blended.a, 1.0);
+        // Độ sáng tương đối của kết quả đúng 0,5, nên tương phản với trắng là 1,05 / 0,55.
+        assert!(close(relative_luminance(blended), 0.5, 1e-4));
         assert!(close(
             contrast_ratio(half_black, Color::WHITE),
-            contrast_ratio(Color::rgb(0.5, 0.5, 0.5), Color::WHITE),
-            1e-6
+            1.05 / 0.55,
+            1e-3
         ));
+        // Trắng α 0,5 trên đen: cùng tuyến tính 0,5, cùng sRGB 0,7354.
+        let lit = blend_over(Color::new(1.0, 1.0, 1.0, 0.5), Color::BLACK);
+        assert!(close(lit.r, 0.7354, 1e-4) && close(lit.b, 0.7354, 1e-4));
+        // Đen α 0,9 trên trắng: tuyến tính 0,1 -> sRGB 0,3492.
+        let dark = blend_over(Color::new(0.0, 0.0, 0.0, 0.9), Color::WHITE);
+        assert!(close(dark.g, 0.3492, 1e-4), "{}", dark.g);
     }
 
     #[test]
@@ -394,7 +426,8 @@ mod tests {
 
     #[test]
     fn audit_text_over_translucent_rect_blends_onto_what_is_below() {
-        // Chữ trắng; đen α 0,5 trên trắng ra xám 0,5 (tương phản ≈ 3,95 < 4,5): phải báo.
+        // Chữ trắng; đen α 0,5 trên trắng hợp trong không gian tuyến tính ra sRGB ≈ 0,735 (độ sáng 0,5,
+        // tương phản 1,05 / 0,55 ≈ 1,91 < 4,5): phải báo.
         let mut l = DisplayList::new();
         fill(&mut l, rect(0.0, 0.0, 50.0, 50.0), Color::WHITE);
         fill(
@@ -405,8 +438,9 @@ mod tests {
         text(&mut l, 5.0, 5.0, "x", Color::WHITE);
         let issues = audit_text_contrast(&l, Color::WHITE);
         assert_eq!(issues.len(), 1);
-        assert!((issues[0].bg.r - 0.5).abs() < 1e-6);
-        // Đen α 0,9 đủ tối: nền ≈ 0,1 xám nên chữ trắng đạt.
+        assert!((issues[0].bg.r - 0.7354).abs() < 1e-4);
+        assert!((issues[0].ratio - 1.05 / 0.55).abs() < 1e-3);
+        // Đen α 0,9: độ sáng nền 0,1 (sRGB ≈ 0,349), tương phản với chữ trắng 1,05 / 0,15 = 7 nên đạt.
         let mut l = DisplayList::new();
         fill(&mut l, rect(0.0, 0.0, 50.0, 50.0), Color::WHITE);
         fill(

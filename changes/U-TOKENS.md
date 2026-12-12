@@ -17,3 +17,5 @@ Thay đổi API công khai: **chỉ cộng thêm**. `ColorTokens::text_pairs()` 
 Lưu ý khi nâng cấp: struct literal của `ColorTokens`/`Theme`/`Typography` ngoài crate không dựng được (đã `#[non_exhaustive]`), nên không có gì vỡ.
 
 Chỉnh so với bảng màu của kế hoạch: `success` sáng `#2E7D32` → `#2C7A30` (bản gốc chỉ 4,499:1 trên `surface_variant`). `tab_close_size` chọn 28 (khuyến nghị) thay vì 24.
+
+Hợp alpha: `styles::blend_over` (và `contrast_ratio` cho màu có alpha) hợp trong không gian tuyến tính rồi đổi lại sRGB, khớp engine (engine đổi sRGB sang tuyến tính trước khi trộn alpha). Hệ quả: đen α 0,5 trên trắng ra sRGB 0,735 (không phải 0,5). Theme tối: `state_layers.hover`/`pressed` giảm từ 0,08/0,12 xuống 0,03/0,04, vì với phép hợp đúng thì lớp 0,08/0,12 làm `text_secondary` chỉ còn 3,49:1 / 2,8:1 trên `surface`.

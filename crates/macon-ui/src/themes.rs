@@ -604,9 +604,12 @@ impl Theme {
                 on_error: hex(0x601410),
                 border: hex(0x444444),
                 focus_ring: hex(0x8AB4F8),
+                // Engine trộn alpha trong không gian tuyến tính, nên lớp sáng (`on_surface` α) trên nền tối sáng
+                // hơn nhiều so với trộn trên kênh sRGB: hover 0,08 và pressed 0,12 làm `text_secondary` chỉ còn
+                // 3,49:1 và 2,8:1 trên `surface`. 0,03 / 0,04 giữ ≥ 4,5:1 (xem `text_on_state_layers_keeps_aa`).
                 state_layers: StateLayers {
-                    hover: 0.08,
-                    pressed: 0.12,
+                    hover: 0.03,
+                    pressed: 0.04,
                     disabled: 0.38,
                 },
                 surface_variant: hex(0x2A2A2A),
