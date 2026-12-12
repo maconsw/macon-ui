@@ -248,21 +248,42 @@ fn backdrop(scope: &Scope<'_>, p: Point, text: Option<Color>) -> Color {
     }
 }
 
-/// Các phần chữ hiển thị, gộp theo màu hiệu lực: màu của `span` ghi đè màu đoạn; phần không thuộc span nào
-/// dùng `t.color`. Span sai (rỗng, vượt chuỗi, lệch ranh giới ký tự, chồng span trước) bị engine bỏ khi vẽ nên
-/// bỏ ở đây; phần chỉ có khoảng trắng không được kiểm. Mỗi màu xuất hiện một lần, kèm phần chữ mang màu đó.
-fn effective_colors(t: &TextPrimitive) -> Vec<(Color, String)> {
-    let mut spans: Vec<&Span> = t
-        .spans
+/// Span mà engine thực sự dùng để vẽ `text` (khớp `spans_for_draw` của engine): span bắt đầu ở hoặc sau cuối
+/// chuỗi bị bỏ, `end` vượt chuỗi bị cắt về cuối chuỗi, rồi kiểm cả tập. Nếu BẤT KỲ span nào sai (ngược, rỗng,
+/// lệch ranh giới ký tự, cỡ không hợp lệ, hoặc chồng nhau) thì engine bỏ TOÀN BỘ span và vẽ chữ một kiểu; ở
+/// đây trả rỗng tương ứng. Kết quả đã sắp theo `start`.
+fn drawn_spans(text: &str, spans: &[Span]) -> Vec<Span> {
+    let len = text.len();
+    let mut kept: Vec<Span> = spans
         .iter()
-        .filter(|s| {
-            s.range.start < s.range.end
-                && s.range.end <= t.text.len()
-                && t.text.is_char_boundary(s.range.start)
-                && t.text.is_char_boundary(s.range.end)
+        .filter(|s| s.range.start < len)
+        .map(|s| Span {
+            range: s.range.start..s.range.end.min(len),
+            ..s.clone()
         })
         .collect();
-    spans.sort_by_key(|s| s.range.start);
+    let valid = kept.iter().all(|s| {
+        let (start, end) = (s.range.start, s.range.end);
+        start < end
+            && text.is_char_boundary(start)
+            && text.is_char_boundary(end)
+            && s.size.is_none_or(|z| z.is_finite() && z > 0.0)
+    });
+    if !valid {
+        return Vec::new();
+    }
+    kept.sort_by_key(|s| s.range.start);
+    if kept.windows(2).any(|w| w[0].range.end > w[1].range.start) {
+        return Vec::new();
+    }
+    kept
+}
+
+/// Các phần chữ hiển thị, gộp theo màu hiệu lực: màu của `span` ghi đè màu đoạn; phần không thuộc span nào
+/// dùng `t.color`. Span theo đúng quy tắc của engine (xem [`drawn_spans`]: một span sai làm mất mọi span).
+/// Phần chỉ có khoảng trắng không được kiểm. Mỗi màu xuất hiện một lần, kèm phần chữ mang màu đó.
+fn effective_colors(t: &TextPrimitive) -> Vec<(Color, String)> {
+    let spans = drawn_spans(&t.text, &t.spans);
     let mut out: Vec<(Color, String)> = Vec::new();
     let mut add = |color: Color, piece: &str| {
         if piece.trim().is_empty() {
@@ -274,10 +295,7 @@ fn effective_colors(t: &TextPrimitive) -> Vec<(Color, String)> {
         }
     };
     let mut cursor = 0;
-    for span in spans {
-        if span.range.start < cursor {
-            continue;
-        }
+    for span in &spans {
         add(t.color, &t.text[cursor..span.range.start]);
         add(span.color.unwrap_or(t.color), &t.text[span.range.clone()]);
         cursor = span.range.end;
@@ -409,7 +427,9 @@ fn audit_walk(
 /// - Mỗi màu hiệu lực của đoạn chữ được kiểm riêng: `Span::color` ghi đè `color` của đoạn, phần không thuộc
 ///   span nào dùng `color` của đoạn. Mỗi màu vi phạm cho một [`ContrastIssue`] có `text` là phần chữ mang
 ///   màu đó (`origin` vẫn là gốc cả đoạn, vì chưa có bố cục để định vị từng phần). Đoạn không có span cho đúng
-///   một issue với toàn bộ chữ.
+///   một issue với toàn bộ chữ. Span theo đúng quy tắc của engine: `end` vượt chuỗi bị cắt; nếu còn span sai
+///   (rỗng, lệch ranh giới ký tự, chồng nhau, cỡ không hợp lệ) thì engine bỏ MỌI span, nên ở đây cũng chỉ
+///   dùng `color` của đoạn.
 /// - Giới hạn: mỗi đoạn chữ chỉ được thăm dò tại **một điểm** (không quét cả hộp chữ), nên nền đổi giữa chừng
 ///   đoạn chữ có thể bị bỏ sót hoặc báo thừa; và ngưỡng là [`WCAG_AA_NORMAL_TEXT`] (4,5) cho mọi cỡ chữ, chưa
 ///   nới 3,0 cho chữ lớn (WCAG: ≥ 18 pt hoặc ≥ 14 pt đậm), nên chữ lớn có thể bị báo nghiêm hơn chuẩn.
@@ -1039,5 +1059,145 @@ mod tests {
             "{}",
             issues[0].ratio
         );
+    }
+
+    fn raw_spans_text(list: &mut DisplayList, s: &str, color: Color, spans: Vec<Span>) {
+        let mut t = TextPrimitive::new(Point::new(10.0, 5.0), s, color, TextStyle::new(14.0));
+        // Gán thẳng trường `spans` (bỏ qua `with_spans`) như dữ liệu sai thật có thể gặp.
+        t.spans = spans;
+        list.push_text(t);
+    }
+
+    fn coloured(range: std::ops::Range<usize>, c: Color) -> Span {
+        let mut span = Span::new(range);
+        span.color = Some(c);
+        span
+    }
+
+    fn white_page() -> DisplayList {
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 30.0), Color::WHITE);
+        l
+    }
+
+    #[test]
+    fn audit_drops_every_span_when_two_spans_overlap_like_the_engine() {
+        // Chữ trắng trên nền trắng; hai span đen chồng nhau: engine bỏ CẢ HAI và vẽ chữ trắng. Audit không
+        // được mượn span đen thứ nhất để báo đạt.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "abcdef",
+            Color::WHITE,
+            vec![coloured(0..4, Color::BLACK), coloured(2..6, Color::BLACK)],
+        );
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "abcdef");
+        assert_eq!(issues[0].fg, Color::WHITE);
+        // Span không chồng thì cùng dữ liệu đó đạt cho phần được phủ.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "abcdef",
+            Color::WHITE,
+            vec![coloured(0..3, Color::BLACK), coloured(3..6, Color::BLACK)],
+        );
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+    }
+
+    #[test]
+    fn audit_clips_a_span_past_the_end_but_keeps_it() {
+        // end vượt chuỗi bị cắt về cuối chuỗi: span đen phủ "cd", còn "ab" giữ màu trắng và bị báo.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "abcd",
+            Color::WHITE,
+            vec![coloured(2..99, Color::BLACK)],
+        );
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "ab");
+        // Span bắt đầu ở hoặc sau cuối chuỗi (kể cả rỗng ở đó) bị bỏ riêng, không làm mất span hợp lệ khác.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "ab",
+            Color::WHITE,
+            vec![
+                coloured(0..2, Color::BLACK),
+                coloured(2..9, hex(0xF0F0F0)),
+                coloured(7..7, hex(0xF0F0F0)),
+            ],
+        );
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+    }
+
+    #[test]
+    fn audit_drops_every_span_when_one_cuts_a_character() {
+        // "é" dài 2 byte; span 0..1 cắt giữa ký tự nên engine bỏ mọi span (kể cả span đen hợp lệ).
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "éa",
+            Color::WHITE,
+            vec![coloured(0..1, Color::BLACK), coloured(2..3, Color::BLACK)],
+        );
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "éa");
+    }
+
+    #[test]
+    fn audit_drops_every_span_for_an_empty_reversed_or_bad_size_span() {
+        let reversed = (3, 2); // cố ý start > end (clippy chặn literal `3..2`)
+        let bad: Vec<Span> = vec![
+            Span::new(1..1),
+            Span::new(reversed.0..reversed.1),
+            Span::new(0..2).with_size(f32::NAN),
+            Span::new(0..2).with_size(0.0),
+            Span::new(0..2).with_size(-1.0),
+        ];
+        for b in bad {
+            let mut l = white_page();
+            raw_spans_text(
+                &mut l,
+                "abcd",
+                Color::WHITE,
+                vec![coloured(0..4, Color::BLACK), b.clone()],
+            );
+            let issues = audit_text_contrast(&l, Color::WHITE);
+            assert_eq!(issues.len(), 1, "{b:?}: {issues:?}");
+            assert_eq!(issues[0].fg, Color::WHITE);
+        }
+    }
+
+    #[test]
+    fn drawn_spans_agrees_with_the_engine_validation() {
+        // Với span nằm trong chuỗi, tập hợp lệ theo `with_spans` của engine <=> audit giữ nguyên cả tập.
+        let text = "aé b";
+        let cases: Vec<Vec<Span>> = vec![
+            vec![],
+            vec![Span::new(0..1)],
+            vec![Span::new(0..1), Span::new(1..3), Span::new(3..4)],
+            vec![Span::new(0..2)],
+            vec![Span::new(2..3)],
+            vec![Span::new(0..3), Span::new(2..4)],
+            vec![Span::new(2..4), Span::new(0..2)],
+            vec![Span::new(1..1)],
+            vec![Span::new(0..1).with_size(f32::INFINITY)],
+            vec![Span::new(0..1).with_size(12.0)],
+        ];
+        for spans in cases {
+            let ok = TextPrimitive::new(Point::default(), text, Color::BLACK, TextStyle::new(14.0))
+                .with_spans(spans.clone())
+                .is_ok();
+            assert_eq!(
+                drawn_spans(text, &spans).len() == spans.len(),
+                ok,
+                "{spans:?}"
+            );
+        }
     }
 }
