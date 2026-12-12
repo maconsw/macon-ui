@@ -307,7 +307,7 @@ impl<Msg> Default for Shortcuts<Msg> {
     }
 }
 
-impl<Msg: Clone> Shortcuts<Msg> {
+impl<Msg> Shortcuts<Msg> {
     /// Experimental: Bảng rỗng.
     pub fn new() -> Self {
         Self::default()
@@ -326,14 +326,6 @@ impl<Msg: Clone> Shortcuts<Msg> {
         Ok(self)
     }
 
-    /// Experimental: Thông điệp của tổ hợp khớp phím vừa nhận, nếu có.
-    pub fn lookup(&self, key: &Key, modifiers: Modifiers) -> Option<Msg> {
-        self.bindings
-            .iter()
-            .find(|(chord, _)| chord.matches(key, modifiers))
-            .map(|(_, msg)| msg.clone())
-    }
-
     /// Experimental: Duyệt các ràng buộc theo thứ tự thêm vào (để hiện trong bảng lệnh).
     pub fn iter(&self) -> impl Iterator<Item = (&KeyChord, &Msg)> {
         self.bindings.iter().map(|(chord, msg)| (chord, msg))
@@ -347,6 +339,16 @@ impl<Msg: Clone> Shortcuts<Msg> {
     /// Experimental: Bảng không có ràng buộc nào?
     pub fn is_empty(&self) -> bool {
         self.bindings.is_empty()
+    }
+}
+
+impl<Msg: Clone> Shortcuts<Msg> {
+    /// Experimental: Thông điệp của tổ hợp khớp phím vừa nhận, nếu có.
+    pub fn lookup(&self, key: &Key, modifiers: Modifiers) -> Option<Msg> {
+        self.bindings
+            .iter()
+            .find(|(chord, _)| chord.matches(key, modifiers))
+            .map(|(_, msg)| msg.clone())
     }
 }
 
@@ -744,6 +746,19 @@ mod tests {
                 ("Shift+PageUp".to_owned(), 'c'),
             ]
         );
+    }
+
+    #[test]
+    fn shortcuts_without_lookup_do_not_need_clone_msg() {
+        struct NoClone(u8);
+        let s = Shortcuts::new()
+            .bind("Ctrl+T", NoClone(1))
+            .and_then(|s| s.bind("F6", NoClone(2)))
+            .expect("bind");
+        assert_eq!(s.len(), 2);
+        assert!(!s.is_empty());
+        let ids: Vec<u8> = s.iter().map(|(_, m)| m.0).collect();
+        assert_eq!(ids, vec![1, 2]);
     }
 
     #[test]
