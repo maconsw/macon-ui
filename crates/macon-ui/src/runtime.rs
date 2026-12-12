@@ -137,7 +137,8 @@ pub struct ReconcileReport {
     pub removed: Vec<WidgetId>,
     /// Widget còn id cũ nhưng đổi loại, hoặc có tổ tiên đổi loại; state đã được đặt lại về mặc định.
     pub reset: Vec<WidgetId>,
-    /// Chủ pointer capture bị hủy vì widget bị xóa hoặc đổi loại.
+    /// Chủ pointer capture bị hủy vì widget bị xóa, đổi loại, có tổ tiên đổi loại, hoặc không có trong cây
+    /// mới (kể cả id chưa từng tồn tại).
     pub capture_cancelled: Option<WidgetId>,
 }
 

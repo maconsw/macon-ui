@@ -91,6 +91,10 @@ impl TextMeasure for FixedAdvanceMeasure {
         }
         let size = style.size.min(MAX_FONT_DP);
         let advance = size * self.advance_em;
+        if !advance.is_finite() {
+            // `advance_em` rất lớn nhân cỡ chữ tràn thành vô cực: coi như không hợp lệ.
+            return Size::new(0.0, 0.0);
+        }
         let cols = match style.max_width {
             Some(w) if w.is_finite() && w > 0.0 && advance > 0.0 => ((w / advance) as usize).max(1),
             _ => usize::MAX,
@@ -157,6 +161,20 @@ mod tests {
                 "advance_em = {adv}"
             );
         }
+    }
+
+    #[test]
+    fn advance_that_overflows_measures_nothing() {
+        let s = FixedAdvanceMeasure::new(f32::MAX).measure("", &TextStyle::new(10.0));
+        assert_eq!(s, Size::new(0.0, 0.0));
+    }
+
+    #[test]
+    fn zero_advance_is_valid_and_never_wraps_softly() {
+        let mut style = TextStyle::new(10.0);
+        style.max_width = Some(20.0);
+        let s = FixedAdvanceMeasure::new(0.0).measure("abc def\nxyz", &style);
+        assert_eq!(s, Size::new(0.0, 25.0), "rộng 0, hai dòng cứng");
     }
 
     #[test]

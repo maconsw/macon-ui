@@ -164,7 +164,7 @@ impl SpacingTokens {
     /// assert_eq!(s.md, 3.0);
     /// ```
     ///
-    /// ```compile_fail
+    /// ```compile_fail,E0639
     /// use macon_ui::themes::SpacingTokens;
     /// let _ = SpacingTokens { xs: 1.0, sm: 2.0, md: 3.0, lg: 4.0, xl: 5.0 };
     /// ```
