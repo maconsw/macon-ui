@@ -1,0 +1,293 @@
+//! Công cụ test cho lớp UI (experimental): kết xuất `DisplayList` thành văn bản để so golden, so
+//! golden an toàn, và [`FakeHost`] là môi trường giả cho [`UiHost`](crate::app::UiHost).
+//!
+//! Golden là tệp văn bản (thường ở `tests/golden/<suite>/<ca>.txt`) sinh bằng [`dump_display_list`]. Chỉ ghi
+//! lại khi đặt biến môi trường `MACON_UI_UPDATE_GOLDEN=1`; khi lệch, [`assert_golden`] panic kèm diff theo
+//! dòng. Reviewer phải đọc diff golden trong PR.
+
+use std::fmt::Write as _;
+use std::path::Path;
+
+use crate::engine::display_list::{ClipShape, DisplayList, Primitive};
+use crate::engine::geometry::{Color, Rect};
+
+mod host;
+
+pub use host::{FakeHost, FiredTimer};
+
+/// Tên biến môi trường bật chế độ ghi lại golden.
+const UPDATE_ENV: &str = "MACON_UI_UPDATE_GOLDEN";
+
+/// Số 2 chữ số thập phân; không bao giờ in `-0.00`.
+fn num(v: f32) -> String {
+    let s = format!("{v:.2}");
+    if s == "-0.00" { "0.00".to_owned() } else { s }
+}
+
+/// Màu dạng `#RRGGBBAA`.
+fn color(c: Color) -> String {
+    let ch = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!(
+        "#{:02X}{:02X}{:02X}{:02X}",
+        ch(c.r),
+        ch(c.g),
+        ch(c.b),
+        ch(c.a)
+    )
+}
+
+/// `x,y WxH`.
+fn rect(r: Rect) -> String {
+    format!(
+        "{},{} {}x{}",
+        num(r.origin.x),
+        num(r.origin.y),
+        num(r.size.width),
+        num(r.size.height)
+    )
+}
+
+fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
+    let pad = "  ".repeat(depth);
+    for primitive in list.iter() {
+        match primitive {
+            Primitive::Rect(r) => {
+                let border = r.border.map_or_else(
+                    || "none".to_owned(),
+                    |b| format!("{}/{}", num(b.width), color(b.color)),
+                );
+                let _ = writeln!(
+                    out,
+                    "{pad}rect {} fill={} r={} border={border}",
+                    rect(r.rect),
+                    color(r.fill),
+                    num(r.corner_radius)
+                );
+            }
+            Primitive::Text(t) => {
+                let max_w = t.style.max_width.map_or_else(|| "-".to_owned(), num);
+                let _ = writeln!(
+                    out,
+                    "{pad}text {},{} {:?} size={} family={:?} max_w={max_w} color={} spans={}",
+                    num(t.origin.x),
+                    num(t.origin.y),
+                    t.text,
+                    num(t.style.size),
+                    t.style.family,
+                    color(t.color),
+                    t.spans.len()
+                );
+            }
+            Primitive::Viewport(v) => {
+                let _ = writeln!(
+                    out,
+                    "{pad}viewport {} bg={}",
+                    rect(v.rect),
+                    color(v.background)
+                );
+                dump_into(&v.content, depth + 1, out);
+            }
+            Primitive::Clip(group) => {
+                match group.shape() {
+                    ClipShape::Rect(r) => {
+                        let _ = writeln!(out, "{pad}clip {}", rect(*r));
+                    }
+                    _ => {
+                        let _ = writeln!(out, "{pad}clip other");
+                    }
+                }
+                dump_into(group.content(), depth + 1, out);
+            }
+            _ => {
+                let _ = writeln!(out, "{pad}other");
+            }
+        }
+    }
+}
+
+/// Experimental: Kết xuất `DisplayList` thành văn bản xác định, mỗi primitive một dòng (kết thúc bằng
+/// `\n`), nội dung của `clip`/`viewport` thụt vào 2 dấu cách.
+///
+/// Số in 2 chữ số thập phân, màu in `#RRGGBBAA`, chữ in bằng `{:?}`; primitive lạ (biến thể tương lai)
+/// in `other`:
+///
+/// ```text
+/// rect 0.00,0.00 1280.00x36.00 fill=#1E1E1EFF r=0.00 border=none
+/// text 12.00,9.00 "pwsh" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+/// clip 0.00,36.00 1040.00x660.00
+///   rect ...
+/// ```
+///
+/// Viền in `border=<độ dày>/<màu>`; viewport in `viewport <hình> bg=<màu>`.
+pub fn dump_display_list(list: &DisplayList) -> String {
+    let mut out = String::new();
+    dump_into(list, 0, &mut out);
+    out
+}
+
+/// Experimental: So `actual` với tệp golden `path`. Đặt `MACON_UI_UPDATE_GOLDEN=1` thì ghi (tạo thư mục
+/// cha nếu cần) thay vì so; ngược lại lệch (hoặc thiếu tệp) thì panic kèm diff theo dòng. Dấu xuống dòng
+/// `\r\n` và `\n` coi như nhau.
+///
+/// # Panics
+/// Khi golden lệch hoặc thiếu, hoặc không ghi được tệp.
+#[track_caller]
+pub fn assert_golden(path: impl AsRef<Path>, actual: &str) {
+    let update = std::env::var(UPDATE_ENV).is_ok_and(|v| v == "1");
+    assert_golden_with(path.as_ref(), actual, update);
+}
+
+/// Lõi của [`assert_golden`] với cờ ghi lại tường minh (test không cần đổi biến môi trường).
+#[track_caller]
+pub(crate) fn assert_golden_with(path: &Path, actual: &str, update: bool) {
+    if update {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .unwrap_or_else(|e| panic!("không tạo được thư mục {}: {e}", dir.display()));
+        }
+        std::fs::write(path, actual)
+            .unwrap_or_else(|e| panic!("không ghi được golden {}: {e}", path.display()));
+        return;
+    }
+    let expected = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) => panic!(
+            "không đọc được golden {}: {e}\nchạy lại với {UPDATE_ENV}=1 để tạo",
+            path.display()
+        ),
+    };
+    let expected = expected.replace("\r\n", "\n");
+    let actual = actual.replace("\r\n", "\n");
+    if expected != actual {
+        panic!(
+            "golden {} lệch (chạy lại với {UPDATE_ENV}=1 để ghi lại nếu thay đổi là chủ ý):\n{}",
+            path.display(),
+            line_diff(&expected, &actual)
+        );
+    }
+}
+
+/// Diff theo dòng: `- mong đợi` / `+ thực tế` ở các dòng lệch, kèm số dòng (từ 1).
+fn line_diff(expected: &str, actual: &str) -> String {
+    let e: Vec<&str> = expected.lines().collect();
+    let a: Vec<&str> = actual.lines().collect();
+    let mut out = String::new();
+    for i in 0..e.len().max(a.len()) {
+        match (e.get(i), a.get(i)) {
+            (Some(x), Some(y)) if x == y => {}
+            (x, y) => {
+                if let Some(x) = x {
+                    let _ = writeln!(out, "{:>4} - {x}", i + 1);
+                }
+                if let Some(y) = y {
+                    let _ = writeln!(out, "{:>4} + {y}", i + 1);
+                }
+            }
+        }
+    }
+    if out.is_empty() {
+        out.push_str("(chỉ khác ở dòng cuối/khoảng trắng cuối)\n");
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::display_list::{ClipGroup, RectPrimitive, TextPrimitive, ViewportPrimitive};
+    use crate::engine::geometry::{Point, Size};
+    use crate::engine::text::TextStyle;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "macon-ui-golden-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn dump_formats_numbers_and_colors() {
+        let mut list = DisplayList::new();
+        list.push_rect(RectPrimitive::new(
+            Rect::new(Point::new(-0.0, 0.004), Size::new(10.0, 2.5)),
+            Color::new(1.0, 0.0, 0.5, 1.0),
+        ));
+        assert_eq!(
+            dump_display_list(&list),
+            "rect 0.00,0.00 10.00x2.50 fill=#FF0080FF r=0.00 border=none\n"
+        );
+    }
+
+    #[test]
+    fn dump_nests_clip_and_viewport_with_two_spaces() {
+        let mut inner = DisplayList::new();
+        inner.push_text(TextPrimitive::new(
+            Point::new(1.0, 2.0),
+            "a\"b",
+            Color::BLACK,
+            TextStyle::new(14.0).wrapped(50.0),
+        ));
+        let mut list = DisplayList::new();
+        let clip = ClipGroup::new(
+            ClipShape::Rect(Rect::new(Point::new(0.0, 0.0), Size::new(5.0, 5.0))),
+            inner,
+        )
+        .expect("clip hợp lệ");
+        list.push_clip(clip);
+        list.push_viewport(ViewportPrimitive::new(
+            Rect::new(Point::new(0.0, 0.0), Size::new(4.0, 4.0)),
+            Color::WHITE,
+            DisplayList::new(),
+        ));
+        let want = "clip 0.00,0.00 5.00x5.00\n  \
+                    text 1.00,2.00 \"a\\\"b\" size=14.00 family=SansSerif max_w=50.00 color=#000000FF spans=0\n\
+                    viewport 0.00,0.00 4.00x4.00 bg=#FFFFFFFF\n";
+        assert_eq!(dump_display_list(&list), want);
+    }
+
+    #[test]
+    fn golden_writes_then_compares_and_ignores_crlf() {
+        let dir = temp_dir("rw");
+        let path = dir.join("nested").join("a.txt");
+        assert_golden_with(&path, "x\ny\n", true);
+        assert_eq!(std::fs::read_to_string(&path).expect("đã ghi"), "x\ny\n");
+        assert_golden_with(&path, "x\ny\n", false);
+        std::fs::write(&path, "x\r\ny\r\n").expect("ghi CRLF");
+        assert_golden_with(&path, "x\ny\n", false);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn golden_mismatch_panics_with_a_line_diff() {
+        let dir = temp_dir("diff");
+        let path = dir.join("g.txt");
+        assert_golden_with(&path, "one\ntwo\n", true);
+        let err =
+            std::panic::catch_unwind(|| assert_golden_with(&path, "one\nTWO\nthree\n", false))
+                .expect_err("phải panic khi lệch");
+        let msg = err
+            .downcast_ref::<String>()
+            .cloned()
+            .expect("thông điệp là String");
+        assert!(msg.contains("   2 - two"), "{msg}");
+        assert!(msg.contains("   2 + TWO"), "{msg}");
+        assert!(msg.contains("   3 + three"), "{msg}");
+        assert!(!msg.contains("   1 "), "dòng giống nhau không in: {msg}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn golden_missing_file_panics_and_mentions_update_variable() {
+        let dir = temp_dir("missing");
+        let path = dir.join("none.txt");
+        let err = std::panic::catch_unwind(|| assert_golden_with(&path, "x", false))
+            .expect_err("thiếu tệp phải panic");
+        let msg = err.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(msg.contains(UPDATE_ENV), "{msg}");
+    }
+}

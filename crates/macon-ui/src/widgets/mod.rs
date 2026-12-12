@@ -1,0 +1,22 @@
+//! Các widget cụ thể và "điểm nối" để thêm widget mới ít xung đột nhất khi nhiều WP chạy song song.
+//!
+//! # Quy tắc điểm nối
+//! Mỗi widget mới nằm trong **một tệp riêng** `src/widgets/<tên>.rs`, gồm: struct mô tả (builder), khối
+//! `impl<Msg> Element<Msg> { pub fn <tên>(..) }` (inherent impl đặt được ở module khác trong cùng crate)
+//! cùng các hàm `measure`, `paint`, `event` của widget đó.
+//!
+//! Ngoài tệp đó, mỗi WP widget chỉ sửa **đúng 5 chỗ**, mỗi chỗ là thêm ở cuối:
+//! 1. một biến thể ở cuối [`ElementKind`](crate::components::ElementKind);
+//! 2. một nhánh trong `ElementKind::tag()` (`components.rs`);
+//! 3. một nhánh trong `match` đo của `layouts.rs` (hàm `intrinsic_size` và `match` đặt clip của `layout`);
+//! 4. một nhánh trong `match` của `paint.rs`;
+//! 5. một nhánh trong `match` của `dispatch.rs`.
+//!
+//! Cộng thêm một dòng `pub mod <tên>;` ở cuối tệp này. Các `match` ở trên cố ý **không có nhánh `_`** để
+//! thiếu nhánh là lỗi biên dịch.
+//!
+//! Ghi chú thay đổi API vào `changes/<WP>.md` (mỗi WP một tệp), mọi mục `pub` có `///` bắt đầu bằng
+//! `Experimental:`, không thêm dependency, không `unsafe`.
+//!
+//! Hiện chưa có widget nào ở đây: `Label`, `Button`, `Panel`... là các biến thể sẵn có của
+//! `ElementKind` (U4 chuyển phần vẽ của chúng vào `panel.rs`, `label.rs`, `button.rs`).

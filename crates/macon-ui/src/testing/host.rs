@@ -1,0 +1,213 @@
+//! [`FakeHost`]: môi trường giả cho [`UiHost`], dùng thời gian ảo.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use crate::app::UiHost;
+use crate::engine::Error;
+use crate::engine::display_list::DisplayList;
+use crate::engine::geometry::{Rect, Size};
+use crate::engine::input::CursorIcon;
+use crate::engine::platform::RedrawMode;
+use crate::engine::scheduler::{Proxy, Scheduler, TimerId};
+use crate::engine::text::TextStyle;
+use crate::layouts::{FixedAdvanceMeasure, TextMeasure};
+
+/// Experimental: Một hẹn giờ đã đến hạn khi [`FakeHost::advance`] chạy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FiredTimer {
+    /// Hẹn tạo bằng `set_timer_after`: app nhận `PlatformEvent::Timer(id)`.
+    Notify(TimerId),
+    /// Hẹn tạo bằng `request_redraw_after`: app nhận `PlatformEvent::RedrawRequested`.
+    Redraw(TimerId),
+}
+
+/// Experimental: Môi trường giả của UI. Đo chữ bằng một [`TextMeasure`] (mặc định
+/// [`FixedAdvanceMeasure`]), thời gian ảo chỉ tiến khi gọi [`FakeHost::advance`], ghi lại mọi lệnh UI đã
+/// gửi (vẽ, con trỏ, vùng IME, yêu cầu vẽ lại, thoát, chế độ vẽ).
+///
+/// Mọi `TimerId` do cùng một `Scheduler` thật của engine cấp nên duy nhất trong một `FakeHost`. `proxy()`
+/// luôn `None` (engine không cho dựng `Proxy` từ ngoài).
+pub struct FakeHost {
+    measure: Box<dyn TextMeasure>,
+    now: Instant,
+    scheduler: Scheduler,
+    kinds: HashMap<TimerId, bool>,
+    draws: Vec<DisplayList>,
+    cursor: CursorIcon,
+    ime_area: Option<Rect>,
+    redraw_requested: bool,
+    exited: bool,
+    mode: RedrawMode,
+}
+
+impl FakeHost {
+    /// Experimental: Host giả với bản đo chữ mặc định ([`FixedAdvanceMeasure::default`]).
+    pub fn new() -> Self {
+        Self::with_measure(FixedAdvanceMeasure::default())
+    }
+
+    /// Experimental: Host giả với bản đo chữ tuỳ chọn.
+    pub fn with_measure(m: impl TextMeasure + 'static) -> Self {
+        Self {
+            measure: Box::new(m),
+            now: Instant::now(),
+            scheduler: Scheduler::new(),
+            kinds: HashMap::new(),
+            draws: Vec::new(),
+            cursor: CursorIcon::Default,
+            ime_area: None,
+            redraw_requested: false,
+            exited: false,
+            mode: RedrawMode::OnDemand,
+        }
+    }
+
+    /// Experimental: Thời điểm ảo hiện tại.
+    pub fn now(&self) -> Instant {
+        self.now
+    }
+
+    /// Experimental: Tiến thời gian ảo thêm `by` và trả các hẹn đã đến hạn, theo hạn rồi thứ tự tạo (đã gỡ
+    /// khỏi hàng đợi). Nếu `now + by` tràn `Instant` thì thời gian ảo giữ nguyên.
+    pub fn advance(&mut self, by: Duration) -> Vec<FiredTimer> {
+        self.now = self.now.checked_add(by).unwrap_or(self.now);
+        self.scheduler
+            .take_due(self.now)
+            .into_iter()
+            .map(|id| {
+                if self.kinds.remove(&id).unwrap_or(false) {
+                    FiredTimer::Redraw(id)
+                } else {
+                    FiredTimer::Notify(id)
+                }
+            })
+            .collect()
+    }
+
+    /// Experimental: Đã có `request_redraw` kể từ lần lấy trước chưa; lấy xong thì xoá cờ.
+    pub fn take_redraw_request(&mut self) -> bool {
+        std::mem::take(&mut self.redraw_requested)
+    }
+
+    /// Experimental: Mọi `DisplayList` đã `draw`, theo thứ tự.
+    pub fn draws(&self) -> &[DisplayList] {
+        &self.draws
+    }
+
+    /// Experimental: Vùng IME đặt gần nhất.
+    pub fn ime_area(&self) -> Option<Rect> {
+        self.ime_area
+    }
+
+    /// Experimental: Hình con trỏ hiện tại (mặc định `CursorIcon::Default`).
+    pub fn cursor(&self) -> CursorIcon {
+        self.cursor
+    }
+
+    /// Experimental: UI đã gọi `exit` chưa.
+    pub fn exited(&self) -> bool {
+        self.exited
+    }
+
+    /// Experimental: Chế độ vẽ hiện tại (mặc định `RedrawMode::OnDemand`).
+    pub fn redraw_mode(&self) -> RedrawMode {
+        self.mode
+    }
+
+    /// Experimental: Số hẹn giờ đang chờ.
+    pub fn pending_timers(&self) -> usize {
+        self.scheduler.len()
+    }
+
+    fn after(&mut self, delay: Duration, redraw: bool) -> Result<TimerId, Error> {
+        let id = self.scheduler.after(self.now, delay)?;
+        self.kinds.insert(id, redraw);
+        Ok(id)
+    }
+}
+
+impl Default for FakeHost {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Debug for FakeHost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FakeHost")
+            .field("pending_timers", &self.scheduler.len())
+            .field("draws", &self.draws.len())
+            .field("cursor", &self.cursor)
+            .field("ime_area", &self.ime_area)
+            .field("redraw_requested", &self.redraw_requested)
+            .field("exited", &self.exited)
+            .field("mode", &self.mode)
+            .finish_non_exhaustive()
+    }
+}
+
+impl UiHost for FakeHost {
+    fn measure_text(&mut self, text: &str, style: &TextStyle) -> Size {
+        self.measure.measure(text, style)
+    }
+
+    fn request_redraw(&mut self) {
+        self.redraw_requested = true;
+    }
+
+    fn request_redraw_after(&mut self, delay: Duration) -> Result<TimerId, Error> {
+        self.after(delay, true)
+    }
+
+    fn set_timer_after(&mut self, delay: Duration) -> Result<TimerId, Error> {
+        self.after(delay, false)
+    }
+
+    fn cancel_timer(&mut self, id: TimerId) -> bool {
+        let removed = self.scheduler.cancel(id);
+        if removed {
+            self.kinds.remove(&id);
+        }
+        removed
+    }
+
+    fn set_redraw_mode(&mut self, mode: RedrawMode) {
+        self.mode = mode;
+    }
+
+    fn draw(&mut self, list: DisplayList) {
+        self.draws.push(list);
+    }
+
+    fn set_cursor(&mut self, icon: CursorIcon) {
+        self.cursor = icon;
+    }
+
+    fn set_ime_cursor_area(&mut self, area: Rect) -> Result<(), Error> {
+        let finite = [
+            area.origin.x,
+            area.origin.y,
+            area.size.width,
+            area.size.height,
+        ]
+        .iter()
+        .all(|v| v.is_finite());
+        if !finite || area.size.width < 0.0 || area.size.height < 0.0 {
+            return Err(Error::InvalidSize(format!(
+                "IME cursor area must be finite with non-negative size: {area:?}"
+            )));
+        }
+        self.ime_area = Some(area);
+        Ok(())
+    }
+
+    fn proxy(&self) -> Option<Proxy> {
+        None
+    }
+
+    fn exit(&mut self) {
+        self.exited = true;
+    }
+}
