@@ -8,7 +8,7 @@
 
 use crate::engine::display_list::{ClipShape, DisplayList, Primitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point, Rect, Size};
-use crate::engine::text::Span;
+use crate::engine::text::{MAX_FONT_DP, Span, TextStyle};
 
 /// Experimental: Tỉ lệ tương phản tối thiểu WCAG 2.x mức AA cho chữ thường.
 pub const WCAG_AA_NORMAL_TEXT: f32 = 4.5;
@@ -222,17 +222,17 @@ fn intersect(a: Rect, b: Rect) -> Rect {
     )
 }
 
-/// Điểm thăm dò của chữ có gốc `origin` dưới `clip`: `origin + (1, 1)` nếu nó nằm trong clip; nếu không thì
-/// điểm gần góc trên-trái nhất của phần giao giữa clip và vùng chữ có thể phủ (từ `origin` sang phải/xuống).
-/// `None` nếu hai vùng không giao, tức chữ bị clip hết. Chiều rộng/cao thật của chữ chưa biết nên coi chữ
-/// kéo dài vô hạn về phía phải/dưới.
-fn probe_point(origin: Point, clip: Option<Rect>) -> Option<Point> {
+/// Điểm thăm dò của chữ có gốc `origin` dưới `clip`: `origin + (1, 1)` nếu nó nằm trong clip và trong hộp chữ;
+/// nếu không thì điểm gần góc trên-trái nhất của phần giao giữa clip và hộp chữ `origin .. origin + extent`.
+/// `None` nếu hai vùng không giao, tức chữ bị clip hết. `extent` là cận trên của hộp chữ (xem
+/// [`text_extent_bound`]), nên chữ ngắn ở xa clip không bị thăm dò. Không có clip thì luôn là `origin + (1, 1)`.
+fn probe_point(origin: Point, extent: Size, clip: Option<Rect>) -> Option<Point> {
     let probe = Point::new(origin.x + 1.0, origin.y + 1.0);
     let Some(c) = clip else {
         return Some(probe);
     };
-    let axis = |probe: f32, origin: f32, lo: f32, size: f32| {
-        let hi = lo + size;
+    let axis = |probe: f32, origin: f32, extent: f32, lo: f32, size: f32| {
+        let hi = (lo + size).min(origin + extent);
         if probe >= lo && probe < hi {
             return Some(probe);
         }
@@ -240,8 +240,8 @@ fn probe_point(origin: Point, clip: Option<Rect>) -> Option<Point> {
         (start < hi).then_some(start)
     };
     Some(Point::new(
-        axis(probe.x, origin.x, c.origin.x, c.size.width)?,
-        axis(probe.y, origin.y, c.origin.y, c.size.height)?,
+        axis(probe.x, origin.x, extent.width, c.origin.x, c.size.width)?,
+        axis(probe.y, origin.y, extent.height, c.origin.y, c.size.height)?,
     ))
 }
 
@@ -325,8 +325,9 @@ fn drawn_spans(text: &str, spans: &[Span]) -> Vec<Span> {
 /// Các phần chữ hiển thị, gộp theo màu hiệu lực: màu của `span` ghi đè màu đoạn; phần không thuộc span nào
 /// dùng `t.color`. Theo đúng thứ tự của engine: cắt chuỗi theo `max_chars` (xem [`drawn_text`]), rồi kiểm span
 /// trên chuỗi ĐÃ CẮT (xem [`drawn_spans`]: một span sai làm mất mọi span), rồi mới tính màu. Phần chỉ có
-/// khoảng trắng không được kiểm. Mỗi màu xuất hiện một lần, kèm phần chữ mang màu đó.
-fn effective_colors(t: &TextPrimitive, max_chars: usize) -> Vec<(Color, String)> {
+/// khoảng trắng không được kiểm. Mỗi màu xuất hiện một lần, kèm phần chữ mang màu đó. Trả thêm các span
+/// thực sự dùng (để ước lượng cỡ chữ lớn nhất).
+fn effective_colors(t: &TextPrimitive, max_chars: usize) -> (Vec<(Color, String)>, Vec<Span>) {
     let shown = drawn_text(&t.text, max_chars);
     let spans = drawn_spans(shown, &t.spans);
     let mut out: Vec<(Color, String)> = Vec::new();
@@ -346,7 +347,43 @@ fn effective_colors(t: &TextPrimitive, max_chars: usize) -> Vec<(Color, String)>
         cursor = span.range.end;
     }
     add(t.color, &shown[cursor..]);
-    out
+    (out, spans)
+}
+
+/// Số em tối đa một ký tự có thể rộng (tab, ligature, glyph rộng); cố ý rộng để không bỏ sót chữ chạm clip.
+const MAX_ADVANCE_EM: f32 = 4.0;
+/// Số em tối đa một dòng có thể cao.
+const MAX_LINE_EM: f32 = 2.0;
+
+/// Cận TRÊN của hộp chữ (từ gốc sang phải/xuống) của `shown` khi vẽ với `style` và `spans`, ước lượng từ cỡ chữ
+/// lớn nhất (cả `Span::size`, kẹp ở `MAX_FONT_DP` như engine), số ký tự và số dòng; không đo font thật nên
+/// luôn lớn hơn hộp thật. Cỡ không hợp lệ thì coi hộp vô hạn (không loại chữ nào).
+fn text_extent_bound(shown: &str, style: &TextStyle, spans: &[Span]) -> Size {
+    let size = spans
+        .iter()
+        .filter_map(|s| s.size)
+        .fold(style.size, f32::max);
+    if !size.is_finite() || size <= 0.0 || !style.size.is_finite() || style.size <= 0.0 {
+        return Size::new(f32::INFINITY, f32::INFINITY);
+    }
+    let size = size.min(MAX_FONT_DP);
+    let chars = shown.chars().count().max(1) as f32;
+    let lines = if style.max_width.is_some() {
+        // Xuống dòng theo chiều rộng: tối đa một ký tự mỗi dòng.
+        chars
+    } else {
+        let breaks = shown
+            .chars()
+            .filter(|c| {
+                matches!(
+                    c,
+                    '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+                )
+            })
+            .count();
+        breaks as f32 + 1.0
+    };
+    Size::new(chars * size * MAX_ADVANCE_EM, lines * size * MAX_LINE_EM)
 }
 
 fn audit_walk(
@@ -374,12 +411,13 @@ fn audit_walk(
                 },
             }),
             Primitive::Text(t) => {
-                let colors = effective_colors(t, max_chars);
+                let (colors, spans) = effective_colors(t, max_chars);
                 if colors.is_empty() {
                     continue;
                 }
                 let origin = Point::new(t.origin.x + offset.x, t.origin.y + offset.y);
-                let Some(probe) = probe_point(origin, clip) else {
+                let extent = text_extent_bound(drawn_text(&t.text, max_chars), &t.style, &spans);
+                let Some(probe) = probe_point(origin, extent, clip) else {
                     continue;
                 };
                 // Nền: pixel không có chữ. Chữ: pixel có chữ, cùng đi qua chuỗi lớp (chữ vào texture viewport
@@ -460,10 +498,13 @@ fn audit_walk(
 /// - Nền của một đoạn chữ là màu tại điểm thăm dò `origin + (1, 1)`: bắt đầu từ `clear` (màu xoá khung)
 ///   rồi hợp lần lượt các rect đã vẽ **trước** đoạn chữ và chứa điểm đó. Rect đục thay hẳn nền; rect có
 ///   alpha được hợp bằng [`blend_over`].
-/// - Rect chỉ có hiệu lực trong vùng clip của nó. Đoạn chữ nằm hoàn toàn ngoài clip (không giao với vùng từ
-///   `origin` sang phải/xuống) thì không hiện, nên không bị báo. Đoạn chữ bị clip một phần vẫn được kiểm,
+/// - Rect chỉ có hiệu lực trong vùng clip của nó. Đoạn chữ nằm hoàn toàn ngoài clip (không giao với hộp chữ
+///   từ `origin` sang phải/xuống) thì không hiện, nên không bị báo. Đoạn chữ bị clip một phần vẫn được kiểm,
 ///   tại điểm thăm dò dời vào phần giao với clip (gần góc trên-trái nhất); `ContrastIssue::bg` là nền tại
-///   điểm đã dời đó.
+///   điểm đã dời đó. Audit không có font để đo, nên hộp chữ là một **cận trên** ước lượng từ cỡ chữ lớn nhất
+///   (kể cả `Span::size`), số ký tự và số dòng (mỗi ký tự rộng tối đa 4 em, mỗi dòng cao tối đa 2 em; chữ
+///   có `max_width` coi là tối đa một ký tự mỗi dòng): chữ ngắn nằm xa clip không bị thăm dò, nhưng chữ ở
+///   gần clip có thể vẫn bị báo dù thật ra không chạm clip (báo thừa, không bỏ sót).
 /// - Viewport là một lớp riêng (engine vẽ nội dung và chữ của nó vào texture rồi ghép texture lên khung):
 ///   nền của nó là `background` và các rect bên trong, ghép lên nền bên dưới **tại từng điểm thăm dò**, nên
 ///   viewport trong suốt đặt trên nền thay đổi theo vị trí vẫn ra đúng màu. Chữ trong viewport được đo đúng
@@ -1034,7 +1075,11 @@ mod tests {
         assert_eq!(issues[0].origin, Point::new(-10.0, 5.0));
         // Hộp clip rỗng: không hiện gì.
         assert_eq!(
-            probe_point(Point::new(0.0, 0.0), Some(rect(0.0, 0.0, 0.0, 10.0))),
+            probe_point(
+                Point::new(0.0, 0.0),
+                Size::new(100.0, 100.0),
+                Some(rect(0.0, 0.0, 0.0, 10.0))
+            ),
             None
         );
     }
@@ -1176,6 +1221,74 @@ mod tests {
         assert_eq!(
             audit_text_contrast(&build(0.0, 0.0, f32::NAN), Color::WHITE).len(),
             1
+        );
+    }
+
+    #[test]
+    fn short_text_far_before_the_clip_is_not_probed_but_long_text_reaching_it_is() {
+        let clipped = |x: f32, s: &str| {
+            let mut inner = DisplayList::new();
+            fill(&mut inner, rect(0.0, 0.0, 200.0, 200.0), hex(0x000000));
+            text(&mut inner, x, 5.0, s, hex(0x1C1C1C));
+            let mut l = DisplayList::new();
+            l.push_clip(
+                ClipGroup::new(ClipShape::Rect(rect(0.0, 0.0, 50.0, 50.0)), inner).unwrap(),
+            );
+            audit_text_contrast(&l, Color::WHITE)
+        };
+        // Chữ ngắn gốc x = -1000 (14 dp, 4 ký tự: rộng tối đa 224 dp) kết thúc rất xa trước clip: không hiện.
+        assert!(clipped(-1000.0, "abcd").is_empty());
+        // Gốc x = -10: chữ ngắn lẫn chữ dài đều kéo vào clip, nên vẫn bị báo.
+        assert_eq!(clipped(-10.0, "abcd").len(), 1);
+        assert_eq!(clipped(-10.0, "a long line of text").len(), 1);
+        // Chữ rất dài gốc x = -1000: theo cận trên vẫn có thể chạm clip, nên báo (không bỏ sót).
+        assert_eq!(clipped(-1000.0, &"x".repeat(400)).len(), 1);
+    }
+
+    #[test]
+    fn probe_point_uses_the_text_box_not_an_infinite_one() {
+        let clip = Some(rect(0.0, 0.0, 50.0, 50.0));
+        let boxed = Size::new(100.0, 20.0);
+        // Hộp chữ x = -1000..-900 không giao clip 0..50.
+        assert_eq!(probe_point(Point::new(-1000.0, 5.0), boxed, clip), None);
+        // Hộp chữ y = -100..-80 kết thúc trước clip.
+        assert_eq!(probe_point(Point::new(5.0, -100.0), boxed, clip), None);
+        // Hộp chữ x = -10..90 giao clip: thăm dò dời tới mép clip.
+        assert_eq!(
+            probe_point(Point::new(-10.0, 5.0), boxed, clip),
+            Some(Point::new(0.0, 6.0))
+        );
+        // Hộp vô hạn (cỡ chữ không hợp lệ) giữ hành vi cũ.
+        let inf = Size::new(f32::INFINITY, f32::INFINITY);
+        assert_eq!(
+            probe_point(Point::new(-1000.0, 5.0), inf, clip),
+            Some(Point::new(0.0, 6.0))
+        );
+    }
+
+    #[test]
+    fn text_extent_bound_grows_with_span_size_lines_and_wrapping() {
+        let style = TextStyle::new(10.0);
+        assert_eq!(text_extent_bound("ab", &style, &[]), Size::new(80.0, 20.0));
+        // Span lớn hơn làm cỡ chữ lớn nhất tăng (kẹp ở MAX_FONT_DP).
+        let big = text_extent_bound("ab", &style, &[Span::new(0..1).with_size(1.0e6)]);
+        assert_eq!(big, Size::new(2.0 * MAX_FONT_DP * 4.0, MAX_FONT_DP * 2.0));
+        // Xuống dòng cứng tăng chiều cao; có max_width thì tối đa một ký tự mỗi dòng.
+        assert_eq!(text_extent_bound("a\nb", &style, &[]).height, 40.0);
+        assert_eq!(
+            text_extent_bound("abc", &style.wrapped(10.0), &[]).height,
+            60.0
+        );
+        // Cỡ chữ không hợp lệ: hộp vô hạn.
+        assert!(
+            text_extent_bound("ab", &TextStyle::new(f32::NAN), &[])
+                .width
+                .is_infinite()
+        );
+        assert!(
+            text_extent_bound("ab", &TextStyle::new(0.0), &[])
+                .height
+                .is_infinite()
         );
     }
 
