@@ -12,8 +12,10 @@
 //! - Preedit do IME sở hữu. Chỉ [`EditCommand::SetPreedit`] và [`EditCommand::Insert`] tác động lên nó theo cách riêng;
 //!   mọi lệnh khác **huỷ preedit trước** rồi mới chạy, để trạng thái không bao giờ kẹt nếu IME quên báo kết thúc.
 //! - Soạn bằng IME không làm mất chữ đang chọn: chuỗi chính và vùng chọn **giữ nguyên suốt phiên soạn**, preedit chỉ
-//!   che vùng chọn khi hiển thị. Chỉ [`EditCommand::Insert`] (IME chốt) mới thay vùng chọn; mọi cách huỷ preedit
-//!   ([`EditCommand::ClearPreedit`], `SetPreedit` rỗng, lệnh khác) đều để lại chuỗi và vùng chọn như trước khi soạn.
+//!   che vùng chọn khi hiển thị. Chỉ [`EditCommand::Insert`] (IME chốt) mới thay vùng chọn. Huỷ thuần tuý
+//!   ([`EditCommand::ClearPreedit`], `SetPreedit` rỗng) để lại chuỗi và vùng chọn như trước khi soạn. Lệnh khác thì
+//!   huỷ preedit **rồi thực thi** trên trạng thái đã khôi phục đó: `Move` có thể đổi hoặc thu vùng chọn, `Backspace`
+//!   và `Delete` xoá vùng chọn (chữ vẫn nằm trong chuỗi chính suốt phiên soạn).
 //! - Đầu vào sai không gây panic: vị trí ngoài chuỗi hoặc nằm giữa grapheme được kẹp về ranh giới gần nhất phía trước.
 
 use std::ops::Range;

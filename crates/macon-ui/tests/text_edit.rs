@@ -620,6 +620,47 @@ fn navigation_during_composition_cancels_it_without_losing_the_selected_text() {
 }
 
 #[test]
+fn backspace_during_composition_cancels_it_then_deletes_the_selected_text() {
+    // Lệnh khác huỷ preedit rồi mới chạy: chữ đang chọn (vẫn nằm trong chuỗi chính) bị xoá bởi Backspace.
+    let mut s = TextEditState::new("abc");
+    s.apply(EditCommand::SelectAll);
+    s.apply(preedit("x"));
+    assert_eq!(s.text(), "abc", "đang soạn thì chuỗi chính còn nguyên");
+    let out = s.apply(EditCommand::Backspace);
+    assert!(out.text_changed && out.preedit_changed);
+    assert_eq!(s.text(), "");
+    assert!(s.preedit().is_none());
+    assert_eq!((s.caret(), s.selection()), (0, 0..0));
+}
+
+#[test]
+fn backspace_during_composition_without_selection_deletes_previous_grapheme() {
+    let mut s = TextEditState::new("abc");
+    s.apply(preedit("x"));
+    s.apply(EditCommand::Backspace);
+    assert_eq!(s.text(), "ab");
+    assert!(s.preedit().is_none());
+}
+
+#[test]
+fn move_during_composition_cancels_it_then_moves_from_the_restored_selection() {
+    let mut s = TextEditState::new("abcde");
+    caret_at(&mut s, 4);
+    mv(&mut s, Motion::Left, true);
+    mv(&mut s, Motion::Left, true); // neo ở 4, con trỏ ở 2
+    s.apply(preedit("x"));
+    let out = mv(&mut s, Motion::Right, false);
+    assert!(out.caret_moved && out.preedit_changed && !out.text_changed);
+    assert_eq!(s.text(), "abcde");
+    assert!(s.preedit().is_none());
+    assert_eq!(
+        (s.caret(), s.selection()),
+        (4, 4..4),
+        "Phải thu vùng chọn về mép cuối"
+    );
+}
+
+#[test]
 fn committing_composition_replaces_the_selection() {
     let mut s = TextEditState::new("abc");
     s.apply(EditCommand::SelectAll);
