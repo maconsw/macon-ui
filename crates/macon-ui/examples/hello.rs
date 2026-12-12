@@ -1,7 +1,7 @@
 //! Ví dụ tối thiểu: một panel có nhãn và một nút trên cửa sổ thật.
 //!
-//! Chạy: `cargo run -p macon-ui --example hello`. Layout và vẽ hiện còn là bản giữ chỗ (U3, U4 thay
-//! sau), nút chưa bấm được (U6); ví dụ này kiểm vòng lặp: đổi cỡ cửa sổ không giật, đứng yên không tốn CPU.
+//! Chạy: `cargo run -p macon-ui --example hello`. Layout và vẽ hiện do crate cung cấp; nút chưa bấm
+//! được (U6). Ví dụ này kiểm vòng lặp: đổi cỡ cửa sổ không giật, đứng yên không tốn CPU.
 
 use macon_ui::app::run;
 use macon_ui::components::Element;
