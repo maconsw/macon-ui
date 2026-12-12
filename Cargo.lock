@@ -887,7 +887,7 @@ dependencies = [
 [[package]]
 name = "macon-engine"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/maconsw/macon-engine?rev=1d427df528370f549c0925ca287f1714d93fd081#1d427df528370f549c0925ca287f1714d93fd081"
+source = "git+https://github.com/maconsw/macon-engine?rev=1f6d1939e49513e5f64e31fe290fd3eaa83c5543#1f6d1939e49513e5f64e31fe290fd3eaa83c5543"
 dependencies = [
  "cosmic-text",
  "lyon_tessellation",
