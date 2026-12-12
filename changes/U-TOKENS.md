@@ -1,6 +1,6 @@
 # U-TOKENS: chuẩn nhìn
 
-Thay đổi API công khai: **chủ yếu cộng thêm, nhưng có MỘT thay đổi hành vi** của hàm đã có: `styles::blend_over` và `styles::contrast_ratio` (khi màu chữ có alpha) đổi kết quả, xem mục "Thay đổi hành vi: hợp alpha" bên dưới. Chữ ký không đổi nên biên dịch không báo gì. `ColorTokens::text_pairs()` và `all()` giữ nguyên chữ ký và nội dung.
+Thay đổi API công khai: **chủ yếu cộng thêm, nhưng có HAI thay đổi hành vi** mà ứng dụng quan sát được (chữ ký không đổi nên biên dịch không báo gì): (1) `styles::blend_over` và `styles::contrast_ratio` (khi màu chữ có alpha) đổi kết quả, xem mục "Thay đổi hành vi: hợp alpha" bên dưới; (2) theme tối đổi `state_layers.hover`/`pressed` từ 0,08/0,12 xuống 0,03/0,04, xem "Hệ quả cho theme" ngay dưới đó. `ColorTokens::text_pairs()` và `all()` giữ nguyên chữ ký và nội dung.
 
 `themes`:
 - `ColorTokens` có thêm 6 trường: `surface_variant`, `success`, `warning`, `outline`, `selection`, `scrim` (`scrim` là token duy nhất có alpha).
@@ -47,6 +47,8 @@ Hệ quả cho theme: theme tối giảm `state_layers.hover`/`pressed` từ 0,0
 
 `audit_text_contrast` dùng đúng quy tắc span của engine: `end` vượt chuỗi bị cắt, nhưng nếu còn span sai (rỗng, ngược, lệch ranh giới ký tự, chồng nhau, cỡ không hợp lệ) thì engine bỏ TOÀN BỘ span và audit cũng chỉ dùng `TextPrimitive::color`. Rect bo góc được xét đúng hình bo (`corner_radius` giới hạn như engine); viền và khử răng cưa ở cạnh bo vẫn không được mô hình hoá.
 
-`audit_text_contrast` cũng mô phỏng thứ tự của engine khi chữ dài: engine cắt chuỗi theo ngân sách instance (một ký tự mỗi instance) TRƯỚC, rồi mới kiểm span trên chuỗi đã cắt. Audit làm cùng thứ tự (cắt, kiểm span, tính màu hiệu lực), nên một span hợp lệ trên chuỗi đầy đủ nhưng sai sau khi cắt (ví dụ span rỗng nằm ngay chỗ cắt) làm engine bỏ cả tập span, và audit cũng vậy; `ContrastIssue::text` chỉ gồm phần được vẽ. Giới hạn: ngân sách thật phụ thuộc cấu hình runtime (`ResourceBudget`, atlas, các primitive đã vẽ trước) mà audit không biết, nên dùng mặc định của engine ở rev đã ghim: `(1 << 30) / 64` = 16 777 216 ký tự mỗi đoạn. App đặt ngân sách nhỏ hơn hoặc vẽ chữ cực dài nên tự kiểm thêm.
+`audit_text_contrast` cũng mô phỏng thứ tự của engine khi chữ dài: engine cắt chuỗi theo ngân sách instance (một ký tự mỗi instance) TRƯỚC, rồi mới kiểm span trên chuỗi đã cắt. Audit làm cùng thứ tự (cắt, kiểm span, tính màu hiệu lực): span bắt đầu ở hoặc sau chỗ cắt bị bỏ riêng trước khi kiểm, nên một span sai nằm ở đó (ví dụ span rỗng ở cuối chuỗi đã cắt) không làm mất các span hợp lệ ở trước, dù trên chuỗi đầy đủ nó làm engine bỏ cả tập (test `audit_validates_spans_on_the_cut_text_like_the_engine`); cắt không làm một tập hợp lệ thành sai. `ContrastIssue::text` chỉ gồm phần được vẽ.
+
+`audit_text_contrast` bỏ qua chữ có `style.size` NaN, vô cực hoặc ≤ 0 (engine không dàn và không vẽ chữ đó), và gộp màu hiệu lực bằng bảng băm nên thời gian tuyến tính theo số span. Giới hạn: ngân sách thật phụ thuộc cấu hình runtime (`ResourceBudget`, atlas, các primitive đã vẽ trước) mà audit không biết, nên dùng mặc định của engine ở rev đã ghim: `(1 << 30) / 64` = 16 777 216 ký tự mỗi đoạn. App đặt ngân sách nhỏ hơn hoặc vẽ chữ cực dài nên tự kiểm thêm.
 
 `audit_text_contrast` quyết chữ bị clip có chạm clip hay không bằng hộp chữ ước lượng (cận trên từ cỡ chữ lớn nhất, số ký tự và số dòng; không đo font), không còn coi chữ kéo dài vô hạn sang phải/xuống dưới: chữ ngắn có gốc xa trước clip không còn bị báo. Vì là cận trên nên chữ ở gần clip vẫn có thể bị báo thừa, nhưng không bị bỏ sót.

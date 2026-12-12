@@ -535,8 +535,10 @@ fn audit_walk(
 ///   một issue với toàn bộ chữ. Span theo đúng quy tắc và thứ tự của engine: engine cắt chuỗi theo ngân sách
 ///   instance TRƯỚC (tối đa một ký tự mỗi instance), rồi kiểm span trên chuỗi đã cắt: span bắt đầu ở hoặc sau
 ///   chỗ cắt bị bỏ, `end` vượt chuỗi bị cắt; nếu còn span sai (rỗng, lệch ranh giới ký tự, chồng nhau, cỡ
-///   không hợp lệ) thì engine bỏ MỌI span, nên ở đây cũng chỉ dùng `color` của đoạn. Một span hợp lệ trên
-///   chuỗi đầy đủ vì thế có thể thành sai sau khi cắt (ví dụ span rỗng nằm ngay chỗ cắt).
+///   không hợp lệ) thì engine bỏ MỌI span, nên ở đây cũng chỉ dùng `color` của đoạn. Span bắt đầu ở hoặc
+///   sau chỗ cắt bị bỏ riêng TRƯỚC khi kiểm, nên một span sai (ví dụ span rỗng ở cuối chuỗi đã cắt) không
+///   làm mất các span hợp lệ ở trước nó, trong khi trên chuỗi đầy đủ nó làm engine bỏ cả tập; cắt không
+///   làm một tập hợp lệ thành sai.
 ///   `ContrastIssue::text` chỉ gồm phần chữ được vẽ.
 /// - Giới hạn về ngân sách chữ: ngân sách cắt chuỗi của engine phụ thuộc cấu hình runtime (`ResourceBudget`,
 ///   atlas, viewport, các primitive đã vẽ trước trong khung) mà audit không biết, nên audit dùng giá trị mặc
