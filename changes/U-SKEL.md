@@ -6,7 +6,7 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không 
 ## Thêm mới
 
 - `layouts`: `Length`, `Insets`, `Align`, `Justify`, `LayoutProps`, `LayoutNode`, `LayoutTree`, `LayoutInput`,
-  `LayoutError`, `snap_to_pixel`, và `layout()` **giữ chỗ** (gốc = viewport, con xếp dọc theo
+  `LayoutError`, `MAX_DIMENSION`, `snap_to_pixel`, và `layout()` **giữ chỗ** (gốc = viewport, con xếp dọc theo
   `Fixed`/`Hug`/`Fill`, có padding, gap, align, min/max, snap pixel, clip của `ScrollView`). U3 thay bằng
   thuật toán flex đầy đủ, giữ nguyên chữ ký.
 - `components`: trường riêng `layout: LayoutProps` ở `Element` và builder `width`, `height`, `fill`,
@@ -20,7 +20,7 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không 
   `impl TextMeasure for TextSystem`. `UiApp` do U5 thêm.
 - `testing`: `dump_display_list`, `assert_golden` (`MACON_UI_UPDATE_GOLDEN=1` để ghi lại), `FakeHost`,
   `FiredTimer`. Thêm ngoài kế hoạch: `FakeHost::redraw_mode`, `FakeHost::pending_timers`, `Default`, `Debug`.
-- `widgets`: chỉ có tài liệu "điểm nối" (quy tắc 5 chỗ sửa khi thêm widget). `dispatch` (riêng tư của crate)
+- `widgets`: chỉ có tài liệu "điểm nối" (quy tắc 6 chỗ sửa khi thêm widget; hai chỗ ở `paint.rs`/`dispatch.rs` chỉ có từ U4/U6). `dispatch` (riêng tư của crate)
   là khung rỗng có tài liệu cho U6.
 
 ## Hành vi cần biết
@@ -28,4 +28,12 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không 
 - `Callback` so sánh bằng địa chỉ: một `view()` dựng closure mới ở mỗi khung cho cây khác cây cũ.
 - `FakeHost::advance` không tự đặt cờ vẽ lại khi hẹn `Redraw` đến hạn; hẹn đó trả về dưới dạng
   `FiredTimer::Redraw` để người gọi tự đưa `RedrawRequested` vào UI, giống engine thật.
+- `layout()` kẹp mọi chiều dài, padding và `gap` vào `[0, MAX_DIMENSION]` (10 triệu dp) và từ chối viewport
+  lớn hơn trần đó bằng `LayoutError::InvalidViewport`, nên không bao giờ phát ra rect không hữu hạn.
+- Rect của gốc cũng được snap vào pixel vật lý: viewport phân số có thể bị làm tròn. Padding lớn hơn rect
+  cho vùng nội dung rỗng nằm trên cạnh rect. `LayoutNode::content_size` là bao hộp của rect thật của các
+  con (kể cả `Fill`/`Stretch`), tính từ góc vùng nội dung.
+- `UiHost` không phải trait kín: method thêm sau này phải có cài đặt mặc định để không phá `impl` bên ngoài.
+- `dump_display_list` in thêm một dòng `span` cho từng span của chữ, màu NaN in `nan`, và hình clip lạ in
+  `clip other(<Debug>)`.
 - `layout()` giữ chỗ bỏ qua `justify`, trọng số của `Fill`, chiều cao `Fill` và `scroll_offset`.
