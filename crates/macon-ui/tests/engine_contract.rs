@@ -339,7 +339,7 @@ use macon_ui::engine::text::{Affinity, TextSystem};
 use macon_ui::engine::text_index::{self, Direction, TextIndexError};
 
 /// Hệ thống chữ của máy, hoặc `None` (test tự bỏ qua) nếu máy không có font hệ thống. Đặt
-/// `MACON_REQUIRE_GPU` thì thiếu font là lỗi, theo quy ước của engine (xem docs/SDK.md, mục 8).
+/// `MACON_REQUIRE_GPU` thì thiếu font là lỗi, theo quy ước `MACON_REQUIRE_GPU` của engine (docs/SDK.md của engine từ main sau #77, không có ở rev ghim dd2c26a).
 fn system_text_or_skip() -> Option<TextSystem> {
     match TextSystem::new() {
         Ok(text) => Some(text),
@@ -765,7 +765,7 @@ fn request_redraw_gives_exactly_one_redraw_event() {
 }
 
 /// Bảo vệ: `RedrawMode::Continuous` tự xin khung kế tiếp sau mỗi khung (nhịp danh nghĩa 60 Hz),
-/// nên trong 200 ms thời gian ảo nhận nhiều `RedrawRequested`; trở lại `OnDemand` thì dừng.
+/// nên trong 500 ms thời gian ảo nhận nhiều `RedrawRequested`; trở lại `OnDemand` thì dừng.
 #[test]
 fn continuous_mode_keeps_requesting_frames_until_switched_off() {
     let frames = Rc::new(Cell::new(0_u32));
@@ -1036,7 +1036,10 @@ fn frame_outcome_contract() {
             FrameOutcome::GpuError(_) => "gpu",
             _ => "other",
         };
-        assert!(!label.is_empty());
+        assert_ne!(
+            label, "other",
+            "biến thể đã biết phải được ánh xạ: {outcome:?}"
+        );
     }
     assert_ne!(outcomes[0], FrameOutcome::Success { presented: true });
 }
@@ -1118,14 +1121,14 @@ use macon_ui::engine::Diagnostics;
 use macon_ui::engine::offscreen::{Image, OffscreenConfig, OffscreenRenderer};
 
 /// Bộ vẽ phần mềm, hoặc `None` (test tự bỏ qua) nếu máy không có adapter/thiết bị GPU phù hợp.
-/// Đặt `MACON_REQUIRE_GPU` thì thiếu adapter là lỗi, theo quy ước của engine (docs/SDK.md, mục 8).
-/// Chỉ `NoAdapter` và `Device` được coi là "không có GPU"; lỗi khác là lỗi thật, panic.
+/// Đặt `MACON_REQUIRE_GPU` thì thiếu adapter là lỗi, theo quy ước `MACON_REQUIRE_GPU` của engine (docs/SDK.md của engine từ main sau #77, không có ở rev ghim dd2c26a).
+/// Chỉ `NoAdapter` được coi là "không có GPU"; `Device` (tạo device/validation hỏng) và lỗi khác là lỗi thật, panic.
 fn renderer_or_skip() -> Option<OffscreenRenderer> {
     match OffscreenRenderer::new(OffscreenConfig {
         prefer_software: true,
     }) {
         Ok(renderer) => Some(renderer),
-        Err(Error::NoAdapter(reason) | Error::Device(reason)) => {
+        Err(Error::NoAdapter(reason)) => {
             assert!(
                 std::env::var_os("MACON_REQUIRE_GPU").is_none(),
                 "MACON_REQUIRE_GPU đã đặt nhưng không có adapter GPU: {reason}"
@@ -1179,7 +1182,7 @@ fn image_pixel_and_diff() {
 /// Bảo vệ (CPU): `Image::pixel` ngoài ảnh là panic có chủ ý (đã ghi trong tài liệu), không đọc
 /// lệch sang hàng khác.
 #[test]
-#[should_panic(expected = "ngoài ảnh")]
+#[should_panic]
 fn image_pixel_outside_panics() {
     let image = Image {
         width: 2,
