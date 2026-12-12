@@ -275,6 +275,22 @@ fn backdrop(scope: &Scope<'_>, p: Point, text: Option<Color>) -> Color {
     }
 }
 
+/// Số ký tự tối đa mà engine mặc định vẽ cho MỘT đoạn chữ: `queue_text` cắt chuỗi ở ranh giới ký tự theo ngân sách
+/// instance (mỗi ký tự một instance 64 byte) TRƯỚC khi kiểm span. Ngân sách mặc định `ResourceBudget` là 1 GiB cho
+/// GPU và CPU, nên tối đa `(1 << 30) / 64` ký tự khi khung chưa giữ gì khác. Ngân sách thật còn phụ thuộc cấu hình
+/// (`ResourceBudget`), atlas, viewport và mọi primitive đã vẽ trước trong khung; audit không biết các giá trị đó,
+/// nên dùng mặc định này (xem phần giới hạn của [`audit_text_contrast`]). Rev engine được ghim: `1f6d193`.
+const DEFAULT_MAX_DRAWN_CHARS: usize = (1 << 30) / 64;
+
+/// Phần đầu của `text` mà engine thực sự dàn và vẽ: tối đa `max_chars` ký tự (cắt ở ranh giới ký tự, như
+/// `queue_text`).
+fn drawn_text(text: &str, max_chars: usize) -> &str {
+    match text.char_indices().nth(max_chars) {
+        Some((cut, _)) => &text[..cut],
+        None => text,
+    }
+}
+
 /// Span mà engine thực sự dùng để vẽ `text` (khớp `spans_for_draw` của engine): span bắt đầu ở hoặc sau cuối
 /// chuỗi bị bỏ, `end` vượt chuỗi bị cắt về cuối chuỗi, rồi kiểm cả tập. Nếu BẤT KỲ span nào sai (ngược, rỗng,
 /// lệch ranh giới ký tự, cỡ không hợp lệ, hoặc chồng nhau) thì engine bỏ TOÀN BỘ span và vẽ chữ một kiểu; ở
@@ -307,10 +323,12 @@ fn drawn_spans(text: &str, spans: &[Span]) -> Vec<Span> {
 }
 
 /// Các phần chữ hiển thị, gộp theo màu hiệu lực: màu của `span` ghi đè màu đoạn; phần không thuộc span nào
-/// dùng `t.color`. Span theo đúng quy tắc của engine (xem [`drawn_spans`]: một span sai làm mất mọi span).
-/// Phần chỉ có khoảng trắng không được kiểm. Mỗi màu xuất hiện một lần, kèm phần chữ mang màu đó.
-fn effective_colors(t: &TextPrimitive) -> Vec<(Color, String)> {
-    let spans = drawn_spans(&t.text, &t.spans);
+/// dùng `t.color`. Theo đúng thứ tự của engine: cắt chuỗi theo `max_chars` (xem [`drawn_text`]), rồi kiểm span
+/// trên chuỗi ĐÃ CẮT (xem [`drawn_spans`]: một span sai làm mất mọi span), rồi mới tính màu. Phần chỉ có
+/// khoảng trắng không được kiểm. Mỗi màu xuất hiện một lần, kèm phần chữ mang màu đó.
+fn effective_colors(t: &TextPrimitive, max_chars: usize) -> Vec<(Color, String)> {
+    let shown = drawn_text(&t.text, max_chars);
+    let spans = drawn_spans(shown, &t.spans);
     let mut out: Vec<(Color, String)> = Vec::new();
     let mut add = |color: Color, piece: &str| {
         if piece.trim().is_empty() {
@@ -323,11 +341,11 @@ fn effective_colors(t: &TextPrimitive) -> Vec<(Color, String)> {
     };
     let mut cursor = 0;
     for span in &spans {
-        add(t.color, &t.text[cursor..span.range.start]);
-        add(span.color.unwrap_or(t.color), &t.text[span.range.clone()]);
+        add(t.color, &shown[cursor..span.range.start]);
+        add(span.color.unwrap_or(t.color), &shown[span.range.clone()]);
         cursor = span.range.end;
     }
-    add(t.color, &t.text[cursor..]);
+    add(t.color, &shown[cursor..]);
     out
 }
 
@@ -336,6 +354,7 @@ fn audit_walk(
     scope: &mut Scope<'_>,
     offset: Point,
     clip: Option<Rect>,
+    max_chars: usize,
     issues: &mut Vec<ContrastIssue>,
 ) {
     let shift = |r: Rect| {
@@ -355,7 +374,7 @@ fn audit_walk(
                 },
             }),
             Primitive::Text(t) => {
-                let colors = effective_colors(t);
+                let colors = effective_colors(t, max_chars);
                 if colors.is_empty() {
                     continue;
                 }
@@ -407,6 +426,7 @@ fn audit_walk(
                         &mut layer,
                         rect.origin,
                         narrow(clip, rect),
+                        max_chars,
                         issues,
                     );
                     layer.painted
@@ -426,7 +446,7 @@ fn audit_walk(
                     // Hình clip tương lai: chưa biết giao thế nào, giữ nguyên clip hiện tại.
                     _ => clip,
                 };
-                audit_walk(g.content(), scope, offset, inner, issues);
+                audit_walk(g.content(), scope, offset, inner, max_chars, issues);
             }
             // Biến thể tương lai của engine: chưa biết cách tính nền, bỏ qua.
             _ => {}
@@ -457,9 +477,17 @@ fn audit_walk(
 /// - Mỗi màu hiệu lực của đoạn chữ được kiểm riêng: `Span::color` ghi đè `color` của đoạn, phần không thuộc
 ///   span nào dùng `color` của đoạn. Mỗi màu vi phạm cho một [`ContrastIssue`] có `text` là phần chữ mang
 ///   màu đó (`origin` vẫn là gốc cả đoạn, vì chưa có bố cục để định vị từng phần). Đoạn không có span cho đúng
-///   một issue với toàn bộ chữ. Span theo đúng quy tắc của engine: `end` vượt chuỗi bị cắt; nếu còn span sai
-///   (rỗng, lệch ranh giới ký tự, chồng nhau, cỡ không hợp lệ) thì engine bỏ MỌI span, nên ở đây cũng chỉ
-///   dùng `color` của đoạn.
+///   một issue với toàn bộ chữ. Span theo đúng quy tắc và thứ tự của engine: engine cắt chuỗi theo ngân sách
+///   instance TRƯỚC (tối đa một ký tự mỗi instance), rồi kiểm span trên chuỗi đã cắt: span bắt đầu ở hoặc sau
+///   chỗ cắt bị bỏ, `end` vượt chuỗi bị cắt; nếu còn span sai (rỗng, lệch ranh giới ký tự, chồng nhau, cỡ
+///   không hợp lệ) thì engine bỏ MỌI span, nên ở đây cũng chỉ dùng `color` của đoạn. Một span hợp lệ trên
+///   chuỗi đầy đủ vì thế có thể thành sai sau khi cắt (ví dụ span rỗng nằm ngay chỗ cắt).
+///   `ContrastIssue::text` chỉ gồm phần chữ được vẽ.
+/// - Giới hạn về ngân sách chữ: ngân sách cắt chuỗi của engine phụ thuộc cấu hình runtime (`ResourceBudget`,
+///   atlas, viewport, các primitive đã vẽ trước trong khung) mà audit không biết, nên audit dùng giá trị mặc
+///   định của engine ở rev đang ghim: `(1 << 30) / 64` = 16 777 216 ký tự mỗi đoạn (ngân sách 1 GiB, 64 byte
+///   mỗi instance, khung chưa giữ gì khác). Nếu app đặt `ResourceBudget` nhỏ hơn hoặc vẽ chữ cực dài, engine
+///   có thể cắt ở chỗ khác và kết quả về span có thể khác màn hình; app đó nên tự kiểm thêm.
 /// - Giới hạn: mỗi đoạn chữ chỉ được thăm dò tại **một điểm** (không quét cả hộp chữ), nên nền đổi giữa chừng
 ///   đoạn chữ có thể bị bỏ sót hoặc báo thừa; và ngưỡng là [`WCAG_AA_NORMAL_TEXT`] (4,5) cho mọi cỡ chữ, chưa
 ///   nới 3,0 cho chữ lớn (WCAG: ≥ 18 pt hoặc ≥ 14 pt đậm), nên chữ lớn có thể bị báo nghiêm hơn chuẩn.
@@ -468,13 +496,25 @@ fn audit_walk(
 ///   mô hình hoá, điểm thăm dò được coi là trong hoặc ngoài hẳn). Biến thể `Primitive` mới của engine bị bỏ qua; nội dung
 ///   canvas là việc của app tự kiểm.
 pub fn audit_text_contrast(list: &DisplayList, clear: Color) -> Vec<ContrastIssue> {
+    audit_with_char_limit(list, clear, DEFAULT_MAX_DRAWN_CHARS)
+}
+
+/// [`audit_text_contrast`] với giới hạn số ký tự vẽ được của mỗi đoạn chữ là `max_chars`.
+fn audit_with_char_limit(list: &DisplayList, clear: Color, max_chars: usize) -> Vec<ContrastIssue> {
     let mut issues = Vec::new();
     let mut root = Scope {
         base: blend_over(clear, Color::BLACK),
         painted: Vec::new(),
         below: None,
     };
-    audit_walk(list, &mut root, Point::default(), None, &mut issues);
+    audit_walk(
+        list,
+        &mut root,
+        Point::default(),
+        None,
+        max_chars,
+        &mut issues,
+    );
     issues
 }
 
@@ -1137,6 +1177,92 @@ mod tests {
             audit_text_contrast(&build(0.0, 0.0, f32::NAN), Color::WHITE).len(),
             1
         );
+    }
+
+    #[test]
+    fn audit_validates_spans_on_the_cut_text_like_the_engine() {
+        // Chữ đen trên nền trắng; span trắng 0..1 và span rỗng 1..1. Trên chuỗi đầy đủ "ab", span rỗng làm
+        // engine bỏ cả tập: chữ đen, đạt. Ngân sách chỉ đủ 1 ký tự: engine cắt thành "a" TRƯỚC, span 1..1 bắt
+        // đầu ở cuối chuỗi nên bị bỏ riêng, span trắng 0..1 còn hiệu lực: "a" trắng trên trắng, bị báo.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "ab",
+            Color::BLACK,
+            vec![coloured(0..1, Color::WHITE), coloured(1..1, Color::WHITE)],
+        );
+        assert!(audit_with_char_limit(&l, Color::WHITE, 2).is_empty());
+        let issues = audit_with_char_limit(&l, Color::WHITE, 1);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "a");
+        assert_eq!(issues[0].fg, Color::WHITE);
+        // Chiều ngược lại: chữ trắng, span đen 0..1 + span rỗng 1..1. Đủ ngân sách: bỏ cả tập, chữ trắng, bị
+        // báo. Cắt còn "a": span đen có hiệu lực, đạt.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "ab",
+            Color::WHITE,
+            vec![coloured(0..1, Color::BLACK), coloured(1..1, Color::BLACK)],
+        );
+        assert_eq!(audit_with_char_limit(&l, Color::WHITE, 2).len(), 1);
+        assert!(audit_with_char_limit(&l, Color::WHITE, 1).is_empty());
+    }
+
+    #[test]
+    fn audit_clips_spans_that_straddle_or_follow_the_cut() {
+        // Span trắng 1..4 vắt qua chỗ cắt (còn 2 ký tự): bị cắt còn 1..2, vẫn hợp lệ. Chữ đen "a" đạt, "b"
+        // trắng bị báo và issue chỉ chứa phần được vẽ.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "abcd",
+            Color::BLACK,
+            vec![coloured(1..4, Color::WHITE)],
+        );
+        let issues = audit_with_char_limit(&l, Color::WHITE, 2);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "b");
+        // Span hoàn toàn sau chỗ cắt bị bỏ riêng: chỉ còn màu đoạn (đen), đạt. Không cắt thì "d" trắng bị báo.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "abcd",
+            Color::BLACK,
+            vec![coloured(3..4, Color::WHITE)],
+        );
+        assert!(audit_with_char_limit(&l, Color::WHITE, 2).is_empty());
+        assert_eq!(audit_with_char_limit(&l, Color::WHITE, 4).len(), 1);
+        // Chỗ cắt ở ranh giới KÝ TỰ, không phải byte: "éa" cắt còn "é" (2 byte), span 0..2 hợp lệ.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "éa",
+            Color::BLACK,
+            vec![coloured(0..2, Color::WHITE)],
+        );
+        let issues = audit_with_char_limit(&l, Color::WHITE, 1);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "é");
+        // Span sai chỉ nằm sau chỗ cắt không làm mất span hợp lệ ở trước nó; không cắt thì mất cả tập.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "abcd",
+            Color::WHITE,
+            vec![coloured(0..2, Color::BLACK), coloured(3..3, Color::BLACK)],
+        );
+        assert!(audit_with_char_limit(&l, Color::WHITE, 2).is_empty());
+        assert_eq!(audit_with_char_limit(&l, Color::WHITE, 4).len(), 1);
+    }
+
+    #[test]
+    fn drawn_text_cuts_at_a_char_boundary() {
+        assert_eq!(drawn_text("éaé", 0), "");
+        assert_eq!(drawn_text("éaé", 1), "é");
+        assert_eq!(drawn_text("éaé", 2), "éa");
+        assert_eq!(drawn_text("éaé", 3), "éaé");
+        assert_eq!(drawn_text("éaé", 99), "éaé");
     }
 
     fn raw_spans_text(list: &mut DisplayList, s: &str, color: Color, spans: Vec<Span>) {
