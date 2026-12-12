@@ -41,7 +41,7 @@ jobs:
           # Chỉ thử lại việc cài (lỗi hạ tầng đã gặp bên engine: `apt-get update` không lấy được kho Ubuntu nên
           # "Package 'mesa-vulkan-drivers' has no installation candidate"). Không đổi bộ test.
           for attempt in 1 2 3; do
-            if sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1 fonts-dejavu-core fonts-noto-core; then
+            if sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libvulkan1 vulkan-tools fonts-dejavu-core fonts-noto-core; then
               exit 0
             fi
             echo "::warning::cài lavapipe/font lần $attempt thất bại, thử lại"
@@ -49,6 +49,11 @@ jobs:
           done
           echo "::error::không cài được lavapipe/font sau 3 lần"
           exit 1
+      - name: Xác nhận adapter Vulkan là lavapipe (llvmpipe)
+        run: |
+          # Runner không có GPU thật, nên adapter duy nhất phải là bộ vẽ phần mềm của Mesa; ghi tên vào log để đối chiếu.
+          vulkaninfo --summary | tee vulkan-summary.txt
+          grep -qi 'llvmpipe' vulkan-summary.txt || { echo "::error::không thấy adapter llvmpipe/lavapipe"; exit 1; }
       - name: Test GPU offscreen (lavapipe)
         timeout-minutes: 15
         shell: bash
@@ -68,7 +73,11 @@ jobs:
             echo "### GPU offscreen trên lavapipe"
             echo "- test qua: $passed; SKIPPED (thiếu adapter/font, không hợp lệ): $skipped"
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          # Số test của bộ `engine_contract` (các test offscreen GPU) phải > 0: tổng chung còn gồm test CPU nên chưa đủ.
+          contract=$(awk '/Running .*engine_contract/ { f = 1; next } f && /^test result: ok\. [0-9]+ passed/ { print $4; exit }' gpu-test.log)
+          echo "- test của engine_contract: ${contract:-0}" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$passed" -gt 0 ] || { echo "::error::0 test chạy"; exit 1; }
+          [ "${contract:-0}" -gt 0 ] || { echo "::error::bộ engine_contract không chạy test nào (bị ignore, loại hoặc xoá?)"; exit 1; }
           [ "$skipped" -eq 0 ] || { echo "::error::có test bị SKIPPED (thiếu adapter hoặc font)"; exit 1; }
 
   boundaries:
