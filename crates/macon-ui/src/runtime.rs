@@ -55,8 +55,12 @@ pub struct ResolvedWidget {
 }
 
 /// Experimental: Gán `WidgetId` cho mọi phần tử của cây theo thứ tự duyệt trước (cha trước con, con
-/// theo thứ tự), áp dụng quy tắc ở đầu module. Duyệt bằng ngăn xếp tường minh nên cây rất sâu không làm
-/// tràn ngăn xếp ở bước này.
+/// theo thứ tự), áp dụng quy tắc ở đầu module. Bước duyệt này dùng ngăn xếp tường minh nên không đệ quy.
+///
+/// Giới hạn thực tế: mỗi `WidgetId` mang cả đường dẫn nên chi phí tăng theo bình phương độ sâu (khoảng
+/// 1,5 s ở debug cho 3000 tầng lồng nhau), và `Clone`/`Drop`/`PartialEq`/`Debug` của `Element` là đệ quy
+/// nên cây sâu cỡ hàng chục nghìn tầng có thể tràn ngăn xếp ở chỗ khác. Beta chỉ hỗ trợ cây sâu vài
+/// trăm tầng; giao diện thật nông hơn nhiều.
 pub fn resolve_ids<Msg>(root: &Element<Msg>) -> Result<Vec<ResolvedWidget>, ReconcileError> {
     let mut out = Vec::new();
     let mut stack = vec![(root, WidgetId::root())];
@@ -144,8 +148,9 @@ struct Entry {
 /// Experimental: Runtime của UI: giữ state widget theo `WidgetId` và pointer capture. KHÔNG có logic
 /// layout/vẽ.
 ///
-/// Không generic theo `Msg`: runtime không lưu `Msg` nào, chỉ `reconcile` nhìn cây `Element<Msg>`; gắn
-/// tham số kiểu vào struct chỉ để có `PhantomData`.
+/// Không generic theo `Msg` (khác tên `UiRuntime<Msg>` trong brief): runtime không lưu `Msg` nào, chỉ
+/// `reconcile` nhìn cây `Element<Msg>`, nên gắn tham số kiểu vào struct sẽ buộc thêm một trường
+/// `PhantomData` không mang dữ liệu.
 #[derive(Debug, Default)]
 pub struct UiRuntime {
     states: std::collections::HashMap<WidgetId, Entry>,
@@ -663,5 +668,20 @@ mod ui_tests {
         app.update(Msg::Inc);
         rt.reconcile(&app.view()).unwrap();
         assert!(rt.state(&inc).unwrap().hovered);
+    }
+
+    /// Giới hạn đã ghi trong tài liệu: cây vài trăm tầng vẫn phân giải đúng (không panic, không tràn).
+    #[test]
+    fn a_few_hundred_levels_deep_tree_resolves() {
+        let depth = 300;
+        let mut tree = Element::<()>::label("leaf");
+        for _ in 0..depth {
+            tree = Element::<()>::column(vec![tree]);
+        }
+        let resolved = resolve_ids(&tree).expect("không có key trùng");
+        assert_eq!(resolved.len(), depth + 1);
+        let mut rt = UiRuntime::default();
+        rt.reconcile(&tree).expect("reconcile cây sâu");
+        assert_eq!(rt.len(), depth + 1);
     }
 }

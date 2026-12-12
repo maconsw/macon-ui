@@ -62,6 +62,10 @@ fn wrap_paragraph(paragraph: &str, cols: usize) -> (usize, usize) {
             first = false;
             continue;
         }
+        if w == 0 {
+            // Khoảng trắng thừa ở cuối dòng đã đầy: treo ở cuối dòng, không rộng thêm, không xuống dòng.
+            continue;
+        }
         if !first {
             lines += 1;
             widest = widest.max(cur);
@@ -245,5 +249,27 @@ mod tests {
                 "{style:?} => {s:?}"
             );
         }
+    }
+
+    /// Từ rỗng (nhiều khoảng trắng liền nhau) khi dòng đã đầy từng làm tràn số `usize`.
+    #[test]
+    fn empty_words_on_a_full_line_do_not_overflow() {
+        // Cỡ 10, advance 0,5 em => 5 px/ký tự; rộng 20 => 4 cột, rộng 10 => 2 cột.
+        for (text, max_width) in [
+            ("aaaa ", 20.0),
+            ("ab  cd", 10.0),
+            ("aaaa     ", 20.0),
+            ("  ", 5.0),
+        ] {
+            let s = m().measure(text, &st().wrapped(max_width));
+            assert!(
+                s.width.is_finite() && s.height.is_finite() && s.width >= 0.0 && s.height >= 0.0,
+                "{text:?} => {s:?}"
+            );
+        }
+        // Khoảng trắng treo cuối dòng đầy không tạo thêm dòng.
+        let one = m().measure("aaaa", &st().wrapped(20.0));
+        let hung = m().measure("aaaa ", &st().wrapped(20.0));
+        assert_eq!(one, hung);
     }
 }

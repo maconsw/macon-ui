@@ -50,7 +50,9 @@ impl PointerCapture {
     }
 
     /// Experimental: Bắt đầu capture cho `widget`. Gọi lại bởi chính chủ là hợp lệ (không đổi gì); khi
-    /// đã có chủ khác thì trả `AlreadyCaptured` và giữ nguyên chủ cũ.
+    /// đã có chủ khác thì trả `AlreadyCaptured` và giữ nguyên chủ cũ. Hàm này KHÔNG kiểm `widget` có trong
+    /// cây hay không (nó chỉ giữ dữ liệu); `UiRuntime::reconcile` sẽ hủy capture của widget không còn tồn
+    /// tại ở lần reconcile kế tiếp, nên người gọi chỉ nên `begin` với id lấy từ cây hiện tại.
     pub fn begin(&mut self, widget: WidgetId) -> Result<(), CaptureError> {
         match &self.owner {
             Some(owner) if *owner != widget => Err(CaptureError::AlreadyCaptured {
