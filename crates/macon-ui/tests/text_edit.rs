@@ -117,6 +117,34 @@ fn left_right_stop_at_ends() {
     assert_eq!(out, EditOutcome::default(), "đứng yên ở cuối chuỗi");
 }
 
+#[test]
+fn one_huge_grapheme_is_clamped_and_walked_in_reasonable_time() {
+    // Một grapheme duy nhất: chữ gốc + 20 000 dấu tổ hợp (40 001 byte). Kẹp một vị trí gần cuối từng là bậc hai.
+    let text = format!("e{}", "\u{301}".repeat(20_000));
+    let start = std::time::Instant::now();
+
+    let mut s = TextEditState::new(&text);
+    assert_eq!(text_index::grapheme_count(&text), 1);
+    for byte in [text.len() - 1, text.len() - 2, text.len() / 2, 1] {
+        caret_at(&mut s, byte);
+        assert_eq!(s.caret(), 0, "byte {byte} nằm giữa grapheme nên kẹp về 0");
+    }
+    caret_at(&mut s, usize::MAX);
+    assert_eq!(s.caret(), text.len(), "quá cuối chuỗi kẹp về cuối");
+    mv(&mut s, Motion::Left, false);
+    assert_eq!(s.caret(), 0);
+    mv(&mut s, Motion::Right, false);
+    assert_eq!(s.caret(), text.len());
+    s.apply(EditCommand::Backspace);
+    assert_eq!(s.text(), "", "Backspace xoá cả grapheme");
+
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "grapheme dài quá chậm: {elapsed:?}"
+    );
+}
+
 // ── Từ (tiếng Việt NFC/NFD) ──────────────────────────────────────────────────────────────────
 
 const VI_NFC: &str = "Tiếng Việt có dấu";

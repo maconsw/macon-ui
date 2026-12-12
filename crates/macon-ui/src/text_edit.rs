@@ -525,17 +525,22 @@ fn first_graphemes(s: &str, n: usize) -> &str {
 }
 
 /// Ranh giới grapheme lớn nhất không vượt `byte` (kẹp về cuối chuỗi nếu `byte` quá lớn).
+///
+/// Chỉ vài lượt duyệt chuỗi, không phụ thuộc số byte phải lùi: lùi từng byte rồi kiểm ranh giới ở mỗi chỗ là bậc hai
+/// khi có một grapheme rất dài (chữ gốc + hàng vạn dấu tổ hợp).
 fn floor_grapheme(text: &str, byte: usize) -> usize {
     let mut at = byte.min(text.len());
     while !text.is_char_boundary(at) {
         at -= 1;
     }
-    loop {
-        if text_index::check_grapheme_boundary(text, at).is_ok() {
-            return at;
-        }
-        at -= 1; // `0` luôn là ranh giới nên vòng lặp dừng.
+    if text_index::check_grapheme_boundary(text, at).is_ok() {
+        return at;
     }
+    // `at` nằm giữa một grapheme (nên `0 < at < len`). Ranh giới grapheme trong `text[..at]` trùng với của `text`
+    // (UAX #29 chỉ xét chữ liền trước/sau chỗ ngắt), nên grapheme cuối của tiền tố bắt đầu đúng tại ranh giới cần tìm.
+    let prefix = &text[..at];
+    let last = text_index::grapheme_count(prefix).saturating_sub(1);
+    text_index::grapheme_to_byte(prefix, last).unwrap_or(0)
 }
 
 fn is_blank(segment: &str) -> bool {
@@ -607,6 +612,40 @@ mod tests {
         assert_eq!(floor_grapheme(t, 3), 1, "giữa ký tự nhiều byte của dấu");
         assert_eq!(floor_grapheme(t, 4), 4);
         assert_eq!(floor_grapheme(t, 999), t.len());
+    }
+
+    /// Bản tham chiếu chậm: lùi từng byte, kiểm ranh giới ở mỗi chỗ.
+    fn floor_grapheme_naive(text: &str, byte: usize) -> usize {
+        let mut at = byte.min(text.len());
+        while !text.is_char_boundary(at) {
+            at -= 1;
+        }
+        while text_index::check_grapheme_boundary(text, at).is_err() {
+            at -= 1;
+        }
+        at
+    }
+
+    #[test]
+    fn floor_grapheme_matches_naive_scan_at_every_byte() {
+        for text in [
+            "",
+            "abc",
+            "ae\u{301}b",
+            "Tie\u{302}\u{301}ng Vie\u{323}\u{302}t",
+            "x\u{1F469}\u{200D}\u{1F4BB}y",
+            "\u{1F1FB}\u{1F1F3}\u{1F1FB}\u{1F1F3}\u{1F1FB}",
+            "\u{1F44D}\u{1F3FD}z",
+            "e\u{301}\u{301}\u{301}",
+        ] {
+            for byte in 0..=text.len() + 2 {
+                assert_eq!(
+                    floor_grapheme(text, byte),
+                    floor_grapheme_naive(text, byte),
+                    "{text:?} @ {byte}"
+                );
+            }
+        }
     }
 
     #[test]
