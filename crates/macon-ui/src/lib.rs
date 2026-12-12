@@ -9,6 +9,7 @@ pub mod id;
 pub mod layouts;
 pub mod runtime;
 pub mod styles;
+pub mod text_edit;
 pub mod themes;
 
 // TODO: thay bằng `prelude` chọn lọc khi có API thật; hiện re-export cả engine để ứng dụng chỉ cần một dependency.
