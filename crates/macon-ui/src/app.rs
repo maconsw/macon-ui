@@ -457,6 +457,13 @@ where
         Ok(id)
     }
 
+    /// Huỷ một hẹn giờ nội bộ của UI chưa bắn; `false` nếu id không phải hẹn nội bộ đang chờ (id lạ, đã bắn
+    /// hoặc đã huỷ). Hẹn của app không bị huỷ ở đây (dùng [`UiCx::cancel_timer`]).
+    #[cfg_attr(not(test), allow(dead_code))] // U6 (nhận diện nhấp đúp) dùng.
+    pub(crate) fn cancel_ui_timer(&mut self, host: &mut dyn UiHost, id: TimerId) -> bool {
+        self.ui_timers.remove(&id) && host.cancel_timer(id)
+    }
+
     /// Chuyển một sự kiện cho `Ui::on_platform_event` và đánh dấu dựng lại.
     fn forward(&mut self, event: &PlatformEvent, host: &mut dyn UiHost) -> EventFlow {
         self.dirty = true;
@@ -571,6 +578,24 @@ mod tests {
         // Một hẹn giờ nội bộ chỉ được nhận diện một lần: id đã dùng thì coi như của app.
         app.handle(PlatformEvent::Timer(ui_id), &mut host);
         assert_eq!(app.app().seen.len(), 2);
+    }
+
+    #[test]
+    fn a_cancelled_ui_timer_never_fires_and_app_timers_are_left_alone() {
+        let mut app = UiApp::new(Silent { seen: Vec::new() });
+        let mut host = FakeHost::new();
+        let ui_id = app
+            .set_ui_timer(&mut host, Duration::from_millis(10))
+            .unwrap();
+        let app_id = host.set_timer_after(Duration::from_millis(10)).unwrap();
+        // Hẹn của app không phải hẹn nội bộ: không huỷ được qua đường này.
+        assert!(!app.cancel_ui_timer(&mut host, app_id));
+        assert_eq!(host.pending_timers(), 2);
+        assert!(app.cancel_ui_timer(&mut host, ui_id));
+        assert!(!app.cancel_ui_timer(&mut host, ui_id), "huỷ lần hai");
+        assert_eq!(host.pending_timers(), 1);
+        let fired = host.advance(Duration::from_millis(10));
+        assert_eq!(fired, [crate::testing::FiredTimer::Notify(app_id)]);
     }
 
     #[test]
