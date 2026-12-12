@@ -186,7 +186,8 @@ impl KeyChord {
     ///
     /// Các đoạn nối bằng `+`; đoạn cuối là phím chính, các đoạn trước là phím bổ trợ (`Ctrl`/`Control`,
     /// `Shift`, `Alt`/`Option`, `Logo`/`Super`/`Win`/`Meta`/`Cmd`/`Command`). Phím chính là tên phím
-    /// (`Enter`, `Esc`, `Space`, `ArrowUp`, `PageUp`, `F1`..`F12`...) hoặc đúng một ký tự. Dấu `+` làm
+    /// (`Enter`, `Esc`, `Space`, `ArrowUp`, `PageUp`, `F1`..`F12`...) hoặc đúng một ký tự. Hiện chỉ có
+    /// `F1`..`F12`; `F13`..`F24` chưa đọc được cho tới khi nâng phiên bản engine (sẽ làm ở thay đổi riêng). Dấu `+` làm
     /// phím chính viết là `"Ctrl++"` hoặc `"+"`. Không phân biệt hoa/thường.
     ///
     /// Ký tự mà chữ thường của nó dài hơn một ký tự (như `İ`, thành `i` kèm dấu chấm) bị từ chối để
@@ -341,6 +342,9 @@ impl<Msg> Shortcuts<Msg> {
     ///
     /// # Errors
     /// Lỗi đọc chuỗi, hoặc [`ChordParseError::Duplicate`] nếu tổ hợp đã có trong bảng.
+    ///
+    /// Hàm nhận bảng theo giá trị (kiểu xây dựng nối tiếp): khi lỗi, bảng đang xây bị bỏ cùng thông điệp
+    /// vừa thêm. Gặp lỗi thì coi cấu hình phím là sai và dừng, hoặc dựng lại bảng từ đầu.
     pub fn bind(mut self, chord: &str, msg: Msg) -> Result<Self, ChordParseError> {
         let chord = KeyChord::parse(chord)?;
         if self.bindings.iter().any(|(existing, _)| *existing == chord) {
@@ -702,10 +706,18 @@ mod tests {
             "F6",
             "Ctrl+F6",
             "Ctrl+Y",
+            "Esc",
+            "Escape",
+            "Return",
+            "Enter",
         ] {
             set.insert(chord(s));
         }
-        assert_eq!(set.len(), 5, "Ctrl+T và ctrl+t là cùng một chord");
+        assert_eq!(
+            set.len(),
+            7,
+            "Ctrl+T/ctrl+t, Esc/Escape và Return/Enter là cùng một chord"
+        );
     }
 
     #[test]

@@ -8,3 +8,5 @@ Thay đổi API công khai: **chỉ cộng thêm** (module mới `macon_ui::shor
 - `Shortcuts<Msg>` với `new`, `bind`, `iter`, `len`, `is_empty`, `Default` (không đòi `Msg: Default` hay `Clone`) và `lookup` (đòi `Msg: Clone`).
 
 Chưa kiểm: `Ctrl+Shift+<số>` có thể được winit báo thành ký tự đã đổi theo Shift (ví dụ `"!"`), khi đó chord không khớp.
+
+Hiện chỉ đọc được `F1`..`F12`; `F13`..`F24` sẽ thêm ở thay đổi riêng khi nâng phiên bản engine.
