@@ -24,8 +24,11 @@ fn num(v: f32) -> String {
     if s == "-0.00" { "0.00".to_owned() } else { s }
 }
 
-/// Màu dạng `#RRGGBBAA`.
+/// Màu dạng `#RRGGBBAA`; màu có kênh NaN in `nan` (không giấu thành `00`).
 fn color(c: Color) -> String {
+    if c.r.is_nan() || c.g.is_nan() || c.b.is_nan() || c.a.is_nan() {
+        return "nan".to_owned();
+    }
     let ch = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
     format!(
         "#{:02X}{:02X}{:02X}{:02X}",
@@ -77,6 +80,15 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
                     color(t.color),
                     t.spans.len()
                 );
+                for s in &t.spans {
+                    let size = s.size.map_or_else(|| "-".to_owned(), num);
+                    let span_color = s.color.map_or_else(|| "-".to_owned(), color);
+                    let _ = writeln!(
+                        out,
+                        "{pad}  span {}..{} size={size} color={span_color}",
+                        s.range.start, s.range.end
+                    );
+                }
             }
             Primitive::Viewport(v) => {
                 let _ = writeln!(
@@ -92,8 +104,8 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
                     ClipShape::Rect(r) => {
                         let _ = writeln!(out, "{pad}clip {}", rect(*r));
                     }
-                    _ => {
-                        let _ = writeln!(out, "{pad}clip other");
+                    other => {
+                        let _ = writeln!(out, "{pad}clip other({other:?})");
                     }
                 }
                 dump_into(group.content(), depth + 1, out);
@@ -108,12 +120,15 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
 /// Experimental: Kết xuất `DisplayList` thành văn bản xác định, mỗi primitive một dòng (kết thúc bằng
 /// `\n`), nội dung của `clip`/`viewport` thụt vào 2 dấu cách.
 ///
-/// Số in 2 chữ số thập phân, màu in `#RRGGBBAA`, chữ in bằng `{:?}`; primitive lạ (biến thể tương lai)
-/// in `other`:
+/// Số in 2 chữ số thập phân, màu in `#RRGGBBAA` (màu có kênh NaN in `nan`), chữ in bằng `{:?}`. Mỗi
+/// span của chữ in thêm một dòng thụt 2 dấu cách ngay dưới dòng `text`:
+/// `span <đầu>..<cuối> size=<cỡ hoặc -> color=<màu hoặc ->` (khoảng byte UTF-8). Hình clip lạ (biến
+/// thể tương lai) in `clip other(<Debug>)`, primitive lạ in `other`:
 ///
 /// ```text
 /// rect 0.00,0.00 1280.00x36.00 fill=#1E1E1EFF r=0.00 border=none
-/// text 12.00,9.00 "pwsh" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+/// text 12.00,9.00 "pwsh" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=1
+///   span 0..4 size=- color=#FF0000FF
 /// clip 0.00,36.00 1040.00x660.00
 ///   rect ...
 /// ```
@@ -220,6 +235,36 @@ mod tests {
         assert_eq!(
             dump_display_list(&list),
             "rect 0.00,0.00 10.00x2.50 fill=#FF0080FF r=0.00 border=none\n"
+        );
+    }
+
+    #[test]
+    fn dump_prints_every_span_and_nan_color() {
+        use crate::engine::text::Span;
+        let mut list = DisplayList::new();
+        list.push_text(
+            TextPrimitive::new(
+                Point::new(0.0, 0.0),
+                "héllo",
+                Color::BLACK,
+                TextStyle::new(12.0),
+            )
+            .with_spans(vec![
+                Span::new(0..1).with_color(Color::new(1.0, 0.0, 0.0, 1.0)),
+                Span::new(3..5).with_size(20.0),
+            ])
+            .expect("span hợp lệ"),
+        );
+        list.push_rect(RectPrimitive::new(
+            Rect::new(Point::new(0.0, 0.0), Size::new(1.0, 1.0)),
+            Color::new(f32::NAN, 0.0, 0.0, 1.0),
+        ));
+        assert_eq!(
+            dump_display_list(&list),
+            "text 0.00,0.00 \"héllo\" size=12.00 family=SansSerif max_w=- color=#000000FF spans=2\n  \
+             span 0..1 size=- color=#FF0000FF\n  \
+             span 3..5 size=20.00 color=-\n\
+             rect 0.00,0.00 1.00x1.00 fill=nan r=0.00 border=none\n"
         );
     }
 

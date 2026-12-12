@@ -12,7 +12,7 @@ use macon_ui::engine::display_list::{
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
 use macon_ui::engine::input::CursorIcon;
 use macon_ui::engine::platform::{Context, RedrawMode};
-use macon_ui::engine::text::{TextStyle, TextSystem};
+use macon_ui::engine::text::{Span, TextStyle, TextSystem};
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{
     Align, FixedAdvanceMeasure, Insets, Justify, LayoutError, LayoutInput, LayoutProps, LayoutTree,
@@ -571,12 +571,19 @@ fn dump_display_list_matches_golden() {
     let mut innermost = DisplayList::new();
     innermost.push_rect(RectPrimitive::new(rect(2.0, 2.0, 4.0, 4.0), c(255, 0, 0)));
     let mut inner = DisplayList::new();
-    inner.push_text(TextPrimitive::new(
-        Point::new(12.0, 9.0),
-        "pwsh \"Việt\"",
-        c(0xE8, 0xE8, 0xE8),
-        TextStyle::new(14.0),
-    ));
+    inner.push_text(
+        TextPrimitive::new(
+            Point::new(12.0, 9.0),
+            "pwsh \"Việt\"",
+            c(0xE8, 0xE8, 0xE8),
+            TextStyle::new(14.0),
+        )
+        .with_spans(vec![
+            Span::new(0..4).with_color(c(255, 0, 0)),
+            Span::new(6..7).with_size(20.0),
+        ])
+        .expect("span hợp lệ"),
+    );
     inner.push_clip(
         ClipGroup::new(ClipShape::Rect(rect(1.0, 1.0, 8.0, 8.0)), innermost).expect("clip trong"),
     );
