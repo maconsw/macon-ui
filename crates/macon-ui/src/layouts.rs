@@ -19,7 +19,7 @@ pub trait TextMeasure {
 
 /// Experimental: Bản đo giả xác định, không cần font: mỗi `char` rộng `advance_em * cỡ chữ`, dòng cao
 /// `1.25 * cỡ chữ` (như engine); chữ rỗng cao đúng một dòng; cỡ chữ không hợp lệ (NaN, vô cực, ≤ 0) hoặc
-/// `advance_em` không hợp lệ (NaN, vô cực, âm) đo ra `0 x 0`, cỡ lớn hơn `MAX_FONT_DP` bị kẹp (như engine).
+/// `advance_em` không hợp lệ (NaN, vô cực, âm), hoặc kích thước đo tràn thành vô cực, đo ra `0 x 0`, cỡ lớn hơn `MAX_FONT_DP` bị kẹp (như engine).
 ///
 /// Xuống dòng: ngắt cứng ở `\n`; với `max_width` hữu hạn và > 0 thì ngắt mềm tham lam ở dấu cách (dấu cách
 /// đếm như ký tự), từ dài hơn dòng bị cắt theo ký tự, mỗi dòng chứa ít nhất một ký tự. `max_width` không
@@ -105,10 +105,14 @@ impl TextMeasure for FixedAdvanceMeasure {
             lines += l;
             widest = widest.max(w);
         }
-        Size::new(
-            widest as f32 * advance,
-            lines as f32 * size * LINE_HEIGHT_FACTOR,
-        )
+        let width = widest as f32 * advance;
+        let height = lines as f32 * size * LINE_HEIGHT_FACTOR;
+        if !(width.is_finite() && height.is_finite()) {
+            // Số ký tự nhân `advance` (hay số dòng nhân cỡ chữ) có thể tràn thành vô cực dù từng thừa số
+            // hữu hạn: coi là không đo được, như cỡ chữ hay `advance_em` không hợp lệ.
+            return Size::new(0.0, 0.0);
+        }
+        Size::new(width, height)
     }
 }
 
@@ -166,6 +170,13 @@ mod tests {
     #[test]
     fn advance_that_overflows_measures_nothing() {
         let s = FixedAdvanceMeasure::new(f32::MAX).measure("", &TextStyle::new(10.0));
+        assert_eq!(s, Size::new(0.0, 0.0));
+    }
+
+    #[test]
+    fn width_that_overflows_measures_nothing() {
+        // `advance` hữu hạn nhưng số ký tự nhân `advance` tràn thành vô cực.
+        let s = FixedAdvanceMeasure::new(f32::MAX / 2.0).measure("abc", &TextStyle::new(1.0));
         assert_eq!(s, Size::new(0.0, 0.0));
     }
 
