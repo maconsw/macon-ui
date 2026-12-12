@@ -4,6 +4,7 @@
 
 pub mod components;
 pub mod icons;
+pub mod id;
 pub mod layouts;
 pub mod styles;
 pub mod themes;
