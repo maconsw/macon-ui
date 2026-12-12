@@ -1,0 +1,229 @@
+//! [`Harness`]: chạy một [`UiApp`] trên [`FakeHost`] với thời gian ảo, thuần CPU (không font, không GPU).
+
+use std::time::Duration;
+
+use crate::app::UiApp;
+use crate::engine::display_list::DisplayList;
+use crate::engine::geometry::{Rect, Size};
+use crate::engine::platform::PlatformEvent;
+use crate::id::WidgetId;
+use crate::layouts::{LayoutTree, TextMeasure};
+use crate::runtime::Ui;
+use crate::testing::{FakeHost, FiredTimer};
+
+/// Số khung tối đa phát liên tiếp sau một sự kiện: chặn app tự xin khung mãi trong lúc test.
+const MAX_CASCADE: usize = 64;
+
+/// Experimental: Bộ chạy test cho UI. Giống engine thật ở các điểm sau:
+/// - sau mỗi sự kiện mà host có yêu cầu vẽ (`request_redraw`), `Harness` phát `RedrawRequested` (các yêu
+///   cầu gộp thành một); `draw` chỉ được present trong `RedrawRequested` (xem
+///   [`FakeHost::end_event`]);
+/// - hẹn giờ đến hạn trong [`Harness::advance`] được bắn theo thứ tự; các hẹn `request_redraw_after` đến
+///   hạn cùng lúc gộp thành **một** `RedrawRequested`.
+///
+/// `Harness::new` gửi `Resized` đầu tiên và dựng khung đầu; các bộ đếm ([`Harness::redraw_count`],
+/// [`Harness::view_count`], [`Harness::draw_count`]) tính từ sau khung đó.
+pub struct Harness<A: Ui>
+where
+    A::Msg: Clone + 'static,
+{
+    app: UiApp<A>,
+    host: FakeHost,
+    viewport: Size,
+    scale: f32,
+    presented: Option<DisplayList>,
+    redraws: usize,
+    draws: usize,
+    redraws_base: usize,
+    draws_base: usize,
+    views_base: usize,
+}
+
+impl<A: Ui> Harness<A>
+where
+    A::Msg: Clone + 'static,
+{
+    /// Experimental: Khởi động `app` với `viewport` (dp), tỉ lệ 1 và [`FixedAdvanceMeasure`](crate::layouts::FixedAdvanceMeasure) 0,5 em.
+    pub fn new(app: A, viewport: Size) -> Self {
+        let mut harness = Self {
+            app: UiApp::new(app),
+            host: FakeHost::new(),
+            viewport,
+            scale: 1.0,
+            presented: None,
+            redraws: 0,
+            draws: 0,
+            redraws_base: 0,
+            draws_base: 0,
+            views_base: 0,
+        };
+        harness.start();
+        harness
+    }
+
+    /// Gửi `Resized` và đặt lại bộ đếm: coi khung này là "khung đầu".
+    fn start(&mut self) {
+        self.send_resized();
+        self.redraws_base = self.redraws;
+        self.draws_base = self.draws;
+        self.views_base = self.app.view_count();
+    }
+
+    fn send_resized(&mut self) {
+        let event = PlatformEvent::Resized {
+            size: self.viewport,
+            scale_factor: self.scale,
+        };
+        self.send(event);
+    }
+
+    /// Experimental: Đổi hệ số tỉ lệ và dựng lại khung đầu (bộ đếm tính lại từ đây).
+    #[must_use]
+    pub fn with_scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self.start();
+        self
+    }
+
+    /// Experimental: Đổi bản đo chữ (thay cả host: hẹn giờ đang chờ mất) và dựng lại khung đầu (bộ đếm
+    /// tính lại từ đây).
+    #[must_use]
+    pub fn with_measure(mut self, measure: impl TextMeasure + 'static) -> Self {
+        self.host = FakeHost::with_measure(measure);
+        self.start();
+        self
+    }
+
+    /// Experimental: Đưa một sự kiện vào app; nếu app xin khung thì phát tiếp `RedrawRequested`.
+    pub fn send(&mut self, event: PlatformEvent) -> &mut Self {
+        self.dispatch(event);
+        self.drain_redraws();
+        self
+    }
+
+    /// Experimental: Đưa thông điệp widget vào app như thể widget vừa phát chúng trong **một** sự kiện
+    /// (dùng cho tới khi U6 nối input thật).
+    pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>) -> &mut Self {
+        self.app.post(messages, &mut self.host);
+        self.drain_redraws();
+        self
+    }
+
+    /// Experimental: Tiến thời gian ảo thêm `by`, bắn các hẹn đến hạn theo thứ tự (hẹn của app thành
+    /// `Timer(id)`; các hẹn vẽ lại gộp thành một `RedrawRequested`), rồi phát khung đang chờ.
+    pub fn advance(&mut self, by: Duration) -> &mut Self {
+        let fired = self.host.advance(by);
+        let mut redraw_due = false;
+        for timer in fired {
+            match timer {
+                FiredTimer::Notify(id) => self.dispatch(PlatformEvent::Timer(id)),
+                FiredTimer::Redraw(_) => redraw_due = true,
+            }
+        }
+        if redraw_due {
+            self.dispatch(PlatformEvent::RedrawRequested);
+        }
+        self.drain_redraws();
+        self
+    }
+
+    /// Experimental: Ép một khung (như hệ điều hành yêu cầu vẽ lại) và trả danh sách vừa present. Dùng
+    /// sau khi sửa app bằng [`Harness::app_mut`]. Khung này cũng được đếm vào [`Harness::redraw_count`].
+    pub fn render(&mut self) -> &DisplayList {
+        self.dispatch(PlatformEvent::RedrawRequested);
+        self.drain_redraws();
+        self.presented
+            .as_ref()
+            .expect("RedrawRequested luôn present một danh sách")
+    }
+
+    /// Experimental: Danh sách của lần present gần nhất (kể cả khung đầu).
+    pub fn presented(&self) -> Option<&DisplayList> {
+        self.presented.as_ref()
+    }
+
+    /// Số `RedrawRequested` đã phát cho app kể từ khung đầu.
+    pub fn redraw_count(&self) -> usize {
+        self.redraws - self.redraws_base
+    }
+
+    /// Số lần `Ui::view` đã chạy kể từ khung đầu.
+    pub fn view_count(&self) -> usize {
+        self.app.view_count() - self.views_base
+    }
+
+    /// Số danh sách được present (có `draw`) kể từ khung đầu.
+    pub fn draw_count(&self) -> usize {
+        self.draws - self.draws_base
+    }
+
+    /// Ứng dụng bên trong.
+    pub fn app(&self) -> &A {
+        self.app.app()
+    }
+
+    /// Ứng dụng bên trong, có thể sửa (đánh dấu `view` dựng lại ở khung kế tiếp; gọi
+    /// [`Harness::render`] để thấy ngay).
+    pub fn app_mut(&mut self) -> &mut A {
+        self.app.app_mut()
+    }
+
+    /// `UiApp` bên trong.
+    pub fn ui_app(&self) -> &UiApp<A> {
+        &self.app
+    }
+
+    /// Layout của khung đã dựng gần nhất.
+    pub fn layout(&self) -> &LayoutTree {
+        self.app.layout()
+    }
+
+    /// Rect (dp) của widget trong layout gần nhất.
+    pub fn rect_of(&self, id: &WidgetId) -> Option<Rect> {
+        self.app.layout().get(id).map(|node| node.rect)
+    }
+
+    /// Host giả (thời gian ảo, con trỏ, vùng IME, cờ thoát...).
+    pub fn host(&self) -> &FakeHost {
+        &self.host
+    }
+
+    /// Đưa đúng một sự kiện vào app rồi mô phỏng ranh giới sự kiện của engine.
+    fn dispatch(&mut self, event: PlatformEvent) {
+        let is_redraw = event == PlatformEvent::RedrawRequested;
+        self.app.handle(event.clone(), &mut self.host);
+        if is_redraw {
+            self.redraws += 1;
+        }
+        if let Some(list) = self.host.end_event(&event) {
+            self.draws += 1;
+            self.presented = Some(list);
+        }
+    }
+
+    /// Phát `RedrawRequested` chừng nào host còn yêu cầu vẽ (gộp thành một mỗi vòng).
+    fn drain_redraws(&mut self) {
+        for _ in 0..MAX_CASCADE {
+            if !self.host.take_redraw_request() {
+                return;
+            }
+            self.dispatch(PlatformEvent::RedrawRequested);
+        }
+        panic!("app tự xin khung liên tục: quá {MAX_CASCADE} khung sau một sự kiện");
+    }
+}
+
+impl<A: Ui> std::fmt::Debug for Harness<A>
+where
+    A::Msg: Clone + 'static,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Harness")
+            .field("viewport", &self.viewport)
+            .field("scale", &self.scale)
+            .field("redraw_count", &self.redraw_count())
+            .field("view_count", &self.view_count())
+            .field("draw_count", &self.draw_count())
+            .finish_non_exhaustive()
+    }
+}
