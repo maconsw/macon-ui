@@ -1238,12 +1238,12 @@ mod tests {
             Some(Point::new(21.0, 47.0))
         );
         assert_eq!(probe_point(Point::new(20.0, 55.0), boxed, 4.0, clip), None);
-        // Sang phải/xuống: hộp 10x10 + lề 8 kéo tới x = -2 khi gốc ở -20.
+        // Sang phải: hộp 10 rộng + lề 8 kéo tới x = 3 khi gốc ở -15 (lề 5 chỉ tới 0: không giao).
         assert_eq!(
-            probe_point(Point::new(-20.0, 20.0), boxed, 8.0, clip),
+            probe_point(Point::new(-15.0, 20.0), boxed, 8.0, clip),
             Some(Point::new(0.0, 21.0))
         );
-        assert_eq!(probe_point(Point::new(-20.0, 20.0), boxed, 5.0, clip), None);
+        assert_eq!(probe_point(Point::new(-15.0, 20.0), boxed, 5.0, clip), None);
     }
 
     #[test]
