@@ -514,6 +514,44 @@ fn preedit_ignores_control_characters() {
     );
 }
 
+#[test]
+fn preedit_cursor_is_remapped_after_stripping_controls() {
+    let mut s = TextEditState::new("");
+    // "a\nbc" với khoảng (2, 3) chỉ ký tự "b"; sau khi lọc "\n" thành "abc" thì khoảng là (1, 2).
+    s.apply(EditCommand::SetPreedit(Preedit::new("a\nbc", Some((2, 3)))));
+    let preedit = s.preedit().expect("preedit");
+    assert_eq!(preedit.text, "abc");
+    assert_eq!(preedit.cursor, Some((1, 2)));
+    // Khoảng bao cả ký tự điều khiển co lại cho khớp.
+    s.apply(EditCommand::SetPreedit(Preedit::new(
+        "a\nb\tc",
+        Some((0, 5)),
+    )));
+    assert_eq!(s.preedit().expect("preedit").cursor, Some((0, 3)));
+    // Khoảng đứng ngay sau ký tự điều khiển bị lọc ở cuối chuỗi.
+    s.apply(EditCommand::SetPreedit(Preedit::new("ab\n", Some((3, 3)))));
+    assert_eq!(s.preedit().expect("preedit").cursor, Some((2, 2)));
+    // Ký tự nhiều byte: "é" 2 byte, khoảng (3, 5) chỉ "x" sau khi bỏ "\n".
+    s.apply(EditCommand::SetPreedit(Preedit::new("é\nx", Some((3, 4)))));
+    let preedit = s.preedit().expect("preedit");
+    assert_eq!(preedit.text, "éx");
+    assert_eq!(preedit.cursor, Some((2, 3)));
+}
+
+#[test]
+fn preedit_invalid_cursor_stays_dropped_after_stripping_controls() {
+    let mut s = TextEditState::new("");
+    // Đảo ngược, quá dài, và rơi giữa ký tự "é" (2 byte): đều bị bỏ, dù chuỗi có ký tự điều khiển.
+    for (text, cursor) in [("a\nbc", (3, 2)), ("a\nbc", (0, 99)), ("é\nx", (1, 2))] {
+        s.apply(EditCommand::SetPreedit(Preedit::new(text, Some(cursor))));
+        assert_eq!(
+            s.preedit().expect("preedit").cursor,
+            None,
+            "{text:?} {cursor:?}"
+        );
+    }
+}
+
 // ── set_text ─────────────────────────────────────────────────────────────────────────────────
 
 #[test]

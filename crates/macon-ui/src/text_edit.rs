@@ -290,7 +290,7 @@ impl TextEditState {
             self.preedit = None;
             return;
         }
-        let preedit = Preedit::new(strip_controls(&preedit.text), preedit.cursor);
+        let preedit = strip_preedit_controls(&preedit);
         if preedit.text.is_empty() {
             self.preedit = None;
             return;
@@ -478,6 +478,22 @@ pub fn command_for_key(key: &Key, modifiers: Modifiers) -> Option<EditCommand> {
 /// Loại ký tự điều khiển (xuống dòng, tab, NUL, …): lõi này là một dòng.
 fn strip_controls(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// Loại ký tự điều khiển khỏi preedit và ánh xạ lại `cursor` sang chỉ số byte của chuỗi đã lọc, để khoảng
+/// vẫn trỏ đúng các ký tự IME đã chỉ. Khoảng không hợp lệ trên chuỗi gốc (đảo ngược, quá dài, giữa một ký
+/// tự) bị bỏ thành `None`.
+fn strip_preedit_controls(preedit: &Preedit) -> Preedit {
+    let original = &preedit.text;
+    let map = |byte: usize| {
+        (byte <= original.len() && original.is_char_boundary(byte))
+            .then(|| strip_controls(&original[..byte]).len())
+    };
+    let cursor = preedit
+        .cursor
+        .filter(|(start, end)| start <= end)
+        .and_then(|(start, end)| Some((map(start)?, map(end)?)));
+    Preedit::new(strip_controls(original), cursor)
 }
 
 /// `n` grapheme đầu của `s`.
