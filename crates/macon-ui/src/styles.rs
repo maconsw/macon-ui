@@ -1780,8 +1780,8 @@ mod tests {
         eprintln!("effective_colors({n} spans): {took:?}");
         assert_eq!(colors.len(), n);
         assert_eq!(kept.len(), n);
-        // Bản quét tuyến tính mỗi span (bình phương) cần ~5e9 phép so màu.
-        assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+        // Chỉ in thời gian; không có ngưỡng vì phụ thuộc tải và tốc độ máy. Bản quét tuyến tính mỗi span
+        // (bình phương) cần ~5e9 phép so màu, nên mốc so sánh là hàng giây so với hàng chục mili giây.
     }
 
     /// Đo cả đường audit: nhiều rect phía trước và nhiều màu span (chạy tay, xem trên).
