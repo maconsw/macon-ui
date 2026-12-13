@@ -13,6 +13,11 @@
 //! `cursor` (không bộ nhận, nên hover nó không phát thông điệp và không dựng lại `view`): nó trả clip quá sâu khi được
 //! hover (lỗi vẽ, hết khi con trỏ rời; Codex canvas-r3). App: nút chuyển focus sang canvas `w0` bằng `UiCx::focus` trong `on_message`; khi
 //! bật `redirect`, canvas `w0` nhận `FocusGained` thì app chuyển focus sang canvas `w1` (cũng trong `on_message`).
+//!
+//! Canvas của hai vỏ luôn `focusable(true)`; app gắn hoặc gỡ `on_event` của chúng giữa các khung (bước `Listen`, cùng
+//! đời), và một phần chuỗi bắt đầu với canvas chưa có bộ nhận. Mô hình theo quy tắc **ghi sau khi giao** (Codex
+//! canvas-r4): trạng thái đã báo và cỡ đã báo chỉ được ghi khi đã tới bộ nhận, nên bộ nhận gắn sau nhận `Resized` và
+//! `FocusGained` của trạng thái hiện tại trước mọi phím.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -50,6 +55,9 @@ struct World {
     /// Thế hệ (đời) của canvas mỗi vỏ: tăng khi app đặt lại canvas (vỏ đổi loại) hay thêm lại nó.
     generation: [u64; 2],
     row: [bool; 2],
+    /// Canvas mỗi vỏ có bộ nhận (`on_event`) không; canvas luôn `focusable(true)`, nên gỡ bộ nhận không đổi focus,
+    /// hover hay chuỗi nhấp, chỉ đổi việc sự kiện có tới ai (Codex canvas-r4).
+    listening: [bool; 2],
     redirect: bool,
     /// `view` trùng khoá (khung lỗi `Reconcile`).
     duplicate: bool,
@@ -60,8 +68,13 @@ struct World {
 
 impl World {
     fn new() -> Self {
+        Self::listening([true, true])
+    }
+
+    fn listening(listening: [bool; 2]) -> Self {
         Self {
             present: [true, true],
+            listening,
             ..Self::default()
         }
     }
@@ -86,12 +99,14 @@ fn nested(depth: usize, area: Rect) -> DisplayList {
     list
 }
 
-fn canvas(slot: usize, generation: u64) -> Element<Msg> {
-    Element::canvas(
-        Canvas::new(|_| DisplayList::new())
-            .on_event(move |event| Some(Msg::Canvas(slot, generation, event))),
-    )
-    .with_key("c")
+fn canvas(slot: usize, generation: u64, listening: bool) -> Element<Msg> {
+    let canvas = Canvas::new(|_| DisplayList::new()).focusable(true);
+    let canvas = if listening {
+        canvas.on_event(move |event| Some(Msg::Canvas(slot, generation, event)))
+    } else {
+        canvas
+    };
+    Element::canvas(canvas).with_key("c")
 }
 
 /// Canvas chỉ có hình con trỏ: là đích con trỏ (hover, nhấn, capture) nhưng không có bộ nhận, không tương tác, không
@@ -126,7 +141,7 @@ impl Ui for World {
         }
         for (slot, key) in WRAP.iter().enumerate() {
             let inner = if self.present[slot] {
-                vec![canvas(slot, self.generation[slot])]
+                vec![canvas(slot, self.generation[slot], self.listening[slot])]
             } else {
                 Vec::new()
             };
@@ -245,14 +260,23 @@ fn group(log: &[(usize, u64, Ev)]) -> Lives {
 struct Model {
     present: [bool; 2],
     generation: [u64; 2],
+    /// Canvas mỗi vỏ có bộ nhận không (`World::listening`).
+    listening: [bool; 2],
     pointer: Option<Region>,
+    /// Trạng thái runtime (đích hover, widget focus, chủ capture).
     hover: Option<T>,
     focus: Option<T>,
     capture: Option<T>,
+    /// Trạng thái **đã báo** (`Seen` của UI), ghi sau khi giao: chỉ canvas có bộ nhận lúc báo mới được ghi (`FocusGained`
+    /// phải tới được bộ nhận); mất trạng thái thì luôn xoá (thông báo tới bộ nhận nếu lúc đó có).
+    seen_capture: Option<T>,
+    seen_hover: Option<T>,
+    seen_focus: Option<T>,
     /// Chuỗi nhấp: đích, đời của đích (nút: 0), số đếm.
     chain: Option<(T, u64, u32)>,
     click_count: u32,
     scale: f32,
+    /// Scale của `Resized` gần nhất đã **giao** cho mỗi canvas (đời hiện tại).
     last_scale: [Option<f32>; 2],
     redirect: bool,
     /// Canvas `w0` vừa nhận `FocusGained` trong lượt này: app sẽ phản ứng khi lượt `on_message` chạy.
@@ -261,14 +285,18 @@ struct Model {
 }
 
 impl Model {
-    fn new() -> Self {
+    fn new(listening: [bool; 2]) -> Self {
         let mut model = Self {
             present: [true, true],
             generation: [0, 0],
+            listening,
             pointer: None,
             hover: None,
             focus: None,
             capture: None,
+            seen_capture: None,
+            seen_hover: None,
+            seen_focus: None,
             chain: None,
             click_count: 0,
             scale: 1.0,
@@ -297,30 +325,48 @@ impl Model {
         }
     }
 
-    fn emit(&mut self, t: Option<T>, event: Ev) {
-        if let Some(T::C(i)) = t {
-            self.log.push((i, self.generation[i], event));
+    /// `t` là canvas có bộ nhận (`/@bad` không có bộ nhận; nút không phải canvas).
+    fn listens(&self, t: T) -> bool {
+        matches!(t, T::C(i) if self.present[i] && self.listening[i])
+    }
+
+    /// Giao `event` cho `t`; `true` nếu đã giao (có bộ nhận).
+    fn emit(&mut self, t: Option<T>, event: Ev) -> bool {
+        match t {
+            Some(T::C(i)) if self.listening[i] => {
+                self.log.push((i, self.generation[i], event));
+                true
+            }
+            _ => false,
         }
     }
 
-    fn hover_to(&mut self, new: Option<T>) {
-        if self.hover != new {
-            let old = self.hover;
+    /// `canvas_transitions`: so trạng thái đã báo với runtime (theo thứ tự capture, hover, focus). Chỉ canvas mới
+    /// được so (nút thì coi như không có gì); ghi sau khi giao.
+    fn sync(&mut self) {
+        let canvas = |t: Option<T>| t.filter(|t| matches!(t, T::C(_) | T::Bad));
+        let want = canvas(self.capture);
+        if self.seen_capture != want {
+            let old = self.seen_capture.take();
+            self.emit(old, Ev::CaptureLost);
+            self.seen_capture = want.filter(|t| self.listens(*t));
+        }
+        let want = canvas(self.hover);
+        if self.seen_hover != want {
+            let old = self.seen_hover.take();
             self.emit(old, Ev::Left);
-            self.hover = new;
+            self.seen_hover = want.filter(|t| self.listens(*t));
         }
-    }
-
-    fn focus_to(&mut self, new: Option<T>) {
-        if self.focus == new {
-            return;
-        }
-        let old = self.focus;
-        self.emit(old, Ev::FocusLost);
-        self.focus = new;
-        self.emit(new, Ev::FocusGained);
-        if new == Some(T::C(0)) {
-            self.gained_c0 = true;
+        let want = canvas(self.focus);
+        if self.seen_focus != want {
+            let old = self.seen_focus.take();
+            self.emit(old, Ev::FocusLost);
+            if self.emit(want, Ev::FocusGained) {
+                self.seen_focus = want;
+                if want == Some(T::C(0)) {
+                    self.gained_c0 = true;
+                }
+            }
         }
     }
 
@@ -329,14 +375,16 @@ impl Model {
     fn react(&mut self) {
         while std::mem::take(&mut self.gained_c0) {
             if self.redirect && self.present[1] {
-                self.focus_to(Some(T::C(1)));
+                self.focus = Some(T::C(1));
+                self.sync();
             }
         }
     }
 
+    /// `canvas_resized`: `Resized` cho canvas có bộ nhận mà scale khác lần đã giao; ghi sau khi giao.
     fn resize_all(&mut self) {
         for i in 0..2 {
-            if self.present[i] && self.last_scale[i] != Some(self.scale) {
+            if self.present[i] && self.listening[i] && self.last_scale[i] != Some(self.scale) {
                 self.last_scale[i] = Some(self.scale);
                 self.log
                     .push((i, self.generation[i], Ev::Resized(self.scale.to_bits())));
@@ -347,7 +395,8 @@ impl Model {
     fn moved(&mut self, region: Region) {
         let t = self.target(region);
         self.pointer = Some(region);
-        self.hover_to(t);
+        self.hover = t;
+        self.sync();
         let to = match self.capture {
             Some(T::C(i)) => Some(T::C(i)),
             Some(T::B | T::Bad) => None,
@@ -358,7 +407,8 @@ impl Model {
 
     fn left(&mut self) {
         self.pointer = None;
-        self.hover_to(None);
+        self.hover = None;
+        self.sync();
     }
 
     fn press(&mut self, region: Region) {
@@ -379,12 +429,17 @@ impl Model {
             }
         }
         self.capture = t;
-        // Lần nhả trước bị mất: canvas giữ capture cũ nhận `CaptureLost` trước mọi thứ (kể cả khi bắt lại chính nó).
-        self.emit(stale, Ev::CaptureLost);
-        self.hover_to(t);
-        if matches!(t, Some(T::B | T::C(_))) {
-            self.focus_to(t);
+        // Lần nhả trước bị mất và lần nhấn bắt lại đúng canvas đó: `CaptureLost` trước mọi thứ (canvas khác thì
+        // `sync` báo, cũng trước mọi thứ).
+        if stale.is_some() && stale == t && self.seen_capture == stale {
+            self.seen_capture = None;
+            self.emit(stale, Ev::CaptureLost);
         }
+        self.hover = t;
+        if matches!(t, Some(T::B | T::C(_))) {
+            self.focus = t;
+        }
+        self.sync();
         if let Some(T::C(_)) = t {
             let count = u8::try_from(self.click_count).unwrap_or(u8::MAX);
             self.emit(t, Ev::Button(ButtonState::Pressed, count));
@@ -395,44 +450,53 @@ impl Model {
     fn release(&mut self, region: Region) {
         let t = self.target(region);
         self.pointer = Some(region);
+        self.hover = t;
         let Some(owner) = self.capture.take() else {
-            self.hover_to(t);
+            self.sync();
             return;
         };
         // Người dùng tự nhả: không có `CaptureLost`.
-        self.hover_to(t);
+        if self.seen_capture == Some(owner) {
+            self.seen_capture = None;
+        }
+        self.sync();
         if let T::C(_) = owner {
             let count = u8::try_from(self.click_count).unwrap_or(u8::MAX);
             self.emit(Some(owner), Ev::Button(ButtonState::Released, count));
         }
         if t == Some(owner) && owner == T::B && self.present[0] {
-            self.focus_to(Some(T::C(0)));
+            self.focus = Some(T::C(0));
+            self.sync();
         }
         self.react();
     }
 
+    /// `canvas_window_focus`: theo trạng thái **đã báo**.
     fn window(&mut self, yes: bool) {
         if yes {
-            if let Some(T::C(_)) = self.focus {
-                self.emit(self.focus, Ev::Window(true));
-            }
+            self.emit(self.seen_focus, Ev::Window(true));
             return;
         }
-        let lost = self.capture.take();
+        self.capture = None;
         self.chain = None;
-        if let Some(T::C(_)) = lost {
+        let lost = self.seen_capture.take();
+        if lost.is_some() {
             self.emit(lost, Ev::CaptureLost);
-            if self.focus == lost {
+            if self.seen_focus == lost {
                 self.emit(lost, Ev::Window(false));
             }
         }
-        if matches!(self.focus, Some(T::C(_))) && self.focus != lost {
-            self.emit(self.focus, Ev::Window(false));
+        if self.seen_focus != lost {
+            self.emit(self.seen_focus, Ev::Window(false));
         }
     }
 
+    /// Cổng `ready_for_keys`: phím, chữ, IME chỉ tới canvas đang focus mà đời của nó đã được ghi là đã nhận
+    /// `FocusGained`.
     fn send_to_focused(&mut self, event: Ev) {
-        if let Some(T::C(_)) = self.focus {
+        if let Some(T::C(_)) = self.focus
+            && self.seen_focus == self.focus
+        {
             self.emit(self.focus, event);
         }
     }
@@ -455,37 +519,44 @@ impl Model {
             Some(p) => order[(p + 1) % order.len()],
             None => order[0],
         };
-        self.focus_to(Some(next));
+        self.focus = Some(next);
+        self.sync();
         self.react();
     }
 
-    /// Đời của canvas `i` kết thúc (`CanvasLife::retire`): mất trạng thái tới bộ nhận của chính đời đó, chuỗi nhấp
-    /// trên nó bị huỷ.
+    /// Đời của canvas `i` kết thúc (`CanvasLife::retire`): trạng thái đã báo thành thông báo mất trạng thái tới bộ
+    /// nhận của chính đời đó, chuỗi nhấp trên nó bị huỷ.
     fn end_life(&mut self, i: usize) {
         let c = Some(T::C(i));
-        if self.capture == c {
+        if self.seen_capture == c {
             self.emit(c, Ev::CaptureLost);
-            self.capture = None;
+            self.seen_capture = None;
         }
-        if self.hover == c {
+        if self.seen_hover == c {
             self.emit(c, Ev::Left);
-            self.hover = None;
+            self.seen_hover = None;
         }
-        if self.focus == c {
+        if self.seen_focus == c {
             self.emit(c, Ev::FocusLost);
-            self.focus = None;
+            self.seen_focus = None;
+        }
+        for state in [&mut self.capture, &mut self.hover, &mut self.focus] {
+            if *state == c {
+                *state = None;
+            }
         }
         if matches!(self.chain, Some((T::C(j), _, _)) if j == i) {
             self.chain = None;
         }
     }
 
-    /// Đời mới của canvas `i`: `Resized` lần đầu; con trỏ đang nằm trên nó thì nó được hover lặng lẽ.
+    /// Đời mới của canvas `i`: `Resized` lần đầu (nếu có bộ nhận); con trỏ đang nằm trên nó thì nó được hover lặng lẽ.
     fn begin_life(&mut self, i: usize) {
         self.generation[i] += 1;
         self.last_scale[i] = None;
         self.resize_all();
         self.hover = self.pointer.and_then(|r| self.target(r));
+        self.sync();
     }
 
     fn reset(&mut self, i: usize) {
@@ -498,10 +569,21 @@ impl Model {
             self.end_life(i);
             self.present[i] = false;
             self.hover = self.pointer.and_then(|r| self.target(r));
+            self.sync();
         } else {
             self.present[i] = true;
             self.begin_life(i);
         }
+    }
+
+    /// App gắn hoặc gỡ bộ nhận của canvas `i` (cùng đời) ở khung kế. Khung đó báo điều bộ nhận mới chưa được giao:
+    /// `Resized` nếu scale khác lần đã giao (hoặc chưa giao lần nào), rồi trạng thái chưa ghi (`FocusGained` nếu đang
+    /// focus); gỡ thì không báo gì, và trạng thái đã ghi giữ nguyên.
+    fn listen(&mut self, i: usize) {
+        self.listening[i] = !self.listening[i];
+        self.resize_all();
+        self.sync();
+        self.react();
     }
 
     fn focused_id(&self) -> Option<WidgetId> {
@@ -561,6 +643,8 @@ enum Step {
     Tab,
     Scale(bool),
     Window(bool),
+    /// App gắn hoặc gỡ `on_event` của canvas một vỏ (cùng đời) ở khung kế (Codex canvas-r4).
+    Listen(usize),
 }
 
 fn region(rng: &mut Rng) -> Region {
@@ -593,6 +677,7 @@ fn step(rng: &mut Rng) -> Step {
         73..=77 => Step::Key,
         78..=86 => Step::Tab,
         87..=90 => Step::Scale(rng.below(2) == 0),
+        91..=95 => Step::Listen(slot),
         _ => Step::Window(rng.below(3) != 0),
     }
 }
@@ -625,14 +710,15 @@ fn center(r: Rect) -> Point {
 }
 
 impl Run {
-    fn new(direct: bool, seed: u64) -> Self {
+    fn new(direct: bool, seed: u64, listening: [bool; 2]) -> Self {
+        let world = World::listening(listening);
         let backend = if direct {
             Backend::Direct {
-                app: Box::new(UiApp::new(World::new())),
+                app: Box::new(UiApp::new(world)),
                 host: Box::new(FakeHost::new()),
             }
         } else {
-            Backend::Harness(Box::new(Harness::new(World::new(), VIEWPORT)))
+            Backend::Harness(Box::new(Harness::new(world, VIEWPORT)))
         };
         let mut run = Self {
             backend,
@@ -936,6 +1022,13 @@ fn apply(run: &mut Run, model: &mut Model, step: Step) {
             run.input(PlatformEvent::FocusChanged(yes));
             model.window(yes);
         }
+        Step::Listen(i) => {
+            run.drain();
+            let app = run.app_mut();
+            app.listening[i] = !app.listening[i];
+            run.render();
+            model.listen(i);
+        }
     }
 }
 
@@ -1012,8 +1105,10 @@ fn random_sequences_match_the_lifecycle_model() {
     for n in 0..SEQUENCES {
         let seed = SEED.wrapping_add(n);
         let direct = n % 2 == 1;
-        let mut run = Run::new(direct, seed);
-        let mut model = Model::new();
+        // Một phần chuỗi bắt đầu với canvas chưa có bộ nhận (focus được, cỡ đã cấp mà chưa giao; Codex canvas-r4).
+        let listening = [n % 3 != 0, n % 5 != 0];
+        let mut run = Run::new(direct, seed, listening);
+        let mut model = Model::new(listening);
         let mut history: Vec<Step> = Vec::new();
         let context = |history: &[Step]| {
             format!("chuỗi {n} (hạt {seed:#x}, direct {direct}), các bước: {history:?}")
@@ -1036,8 +1131,8 @@ fn random_sequences_match_the_lifecycle_model() {
 /// mới là lần 1, và hẹn giờ của chuỗi cũ đã bị huỷ.
 #[test]
 fn a_canvas_reset_by_an_ancestor_kind_change_starts_a_new_click_chain() {
-    let mut run = Run::new(false, 1);
-    let mut model = Model::new();
+    let mut run = Run::new(false, 1, [true, true]);
+    let mut model = Model::new([true, true]);
     for s in [
         Step::Click(Region::C(0)),
         Step::Reset(0),
@@ -1231,4 +1326,72 @@ fn a_focus_ping_pong_is_bounded_and_keys_never_reach_a_canvas_before_its_focus_g
         .map(|(slot, generation, e)| (*slot, *generation, norm(e)))
         .collect();
     keys_only_while_gained(&group(&log)).unwrap_or_else(|e| panic!("{e}"));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Các ca của Codex canvas-r4 (ghi sau khi giao), tất định
+// ---------------------------------------------------------------------------------------------
+
+/// Chạy `steps` trên app thật và mô hình (so sau mỗi bước); trả dãy sự kiện mỗi đời.
+fn run_steps(listening: [bool; 2], steps: &[Step]) -> Lives {
+    let mut run = Run::new(false, 1, listening);
+    let mut model = Model::new(listening);
+    for (n, s) in steps.iter().enumerate() {
+        apply(&mut run, &mut model, *s);
+        check(&run, &model, &|| format!("bước {n}: {s:?} trong {steps:?}"));
+    }
+    run.log()
+}
+
+/// r4 (chặn + nên sửa): canvas `focusable(true)` chưa có bộ nhận được cấp cỡ và nhận focus; app gắn bộ nhận khi canvas
+/// vẫn focus và cỡ không đổi. Khung gắn báo `Resized` của cỡ hiện tại rồi `FocusGained`, và phím chỉ tới sau đó.
+#[test]
+fn a_receiver_attached_to_a_focused_canvas_hears_its_size_and_focus_before_any_key() {
+    let lives = run_steps(
+        [false, true],
+        &[Step::Tab, Step::Tab, Step::Key, Step::Listen(0), Step::Key],
+    );
+    assert_eq!(
+        lives.get(&(0, 0)).map(Vec::as_slice),
+        Some(
+            [
+                Ev::Resized(1.0_f32.to_bits()),
+                Ev::FocusGained,
+                Ev::Key(ButtonState::Pressed),
+                Ev::Key(ButtonState::Released),
+            ]
+            .as_slice()
+        ),
+        "{lives:?}"
+    );
+}
+
+/// r4: gỡ rồi gắn lại bộ nhận khi không gì đổi thì không báo lại (trạng thái đã giao vẫn là đã giao); đổi scale trong
+/// lúc gỡ thì khung gắn lại báo `Resized` của scale mới.
+#[test]
+fn reattaching_a_receiver_reports_only_what_changed_while_it_was_gone() {
+    let lives = run_steps(
+        [true, true],
+        &[
+            Step::Tab,
+            Step::Tab,
+            Step::Listen(0),
+            Step::Listen(0),
+            Step::Listen(0),
+            Step::Scale(true),
+            Step::Listen(0),
+        ],
+    );
+    assert_eq!(
+        lives.get(&(0, 0)).map(Vec::as_slice),
+        Some(
+            [
+                Ev::Resized(1.0_f32.to_bits()),
+                Ev::FocusGained,
+                Ev::Resized(2.0_f32.to_bits()),
+            ]
+            .as_slice()
+        ),
+        "{lives:?}"
+    );
 }
