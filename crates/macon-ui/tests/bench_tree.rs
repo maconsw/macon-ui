@@ -1,0 +1,798 @@
+//! R0-BENCH (phần 1): baseline của đường ống `view → reconcile → layout` trên cây 100 / 1.000 / 10.000
+//! widget, TRƯỚC khi tối ưu (kế hoạch render tăng dần, Phase 0).
+//!
+//! Hai nhóm test:
+//! - test thường: kiểm CHỈ SỐ XÁC ĐỊNH (số node, số node reconcile, số node layout, số rect đổi, ước lượng
+//!   bộ nhớ). Không phụ thuộc máy nên dùng làm cổng CI về sau;
+//! - `baseline_tree_bench` (`#[ignore]`): đo thời gian từng pha (p50/p95/p99 sau khởi động) và in ra. Thời gian
+//!   CHỈ được in, không bao giờ assert.
+//!
+//! Chạy bench: `cargo test --release -p macon-ui --test bench_tree -- --ignored --nocapture`.
+//!
+//! # Đường ống được mô phỏng
+//!
+//! [`rebuild`] lặp lại đúng các bước của `UiApp::rebuild` (nhánh `feat/u5-uiapp`, chưa vào `main`): `view`,
+//! nhân bản `UiRuntime`, `reconcile` trên bản sao, `layout`, rồi thay trạng thái cũ (giải phóng cây, runtime và
+//! layout của khung trước). Mỗi pha được bấm giờ riêng. Trong `UiApp` mọi sự kiện nền tảng được chuyển cho app
+//! và mọi thông điệp widget đều đánh dấu `dirty`, nên MỌI kịch bản dưới đây (kể cả "không đổi gì") chạy lại
+//! toàn bộ đường ống; bench ghi lại đúng chi phí đó.
+//!
+//! # Giới hạn đã biết
+//!
+//! - Đo chữ dùng `FixedAdvanceMeasure` (không font, không shaping): phần chữ thật nằm ở R0-PROFILE của engine.
+//! - Số lần cấp phát KHÔNG đo được: bộ cấp phát toàn cục tự viết cần `unsafe`, mà workspace đặt
+//!   `unsafe_code = "forbid"` (và không được đổi ở WP này). Thay vào đó in tổng số đoạn đường dẫn id
+//!   (`id_segments`, mỗi đoạn là một phần tử `Vec` được sao chép khi clone `WidgetId`) và ước lượng bộ nhớ.
+//! - Chưa đo `paint`: `paint()` hiện chỉ là bản giữ chỗ; đo một hàm giữ chỗ là vô nghĩa. Xem [`PAINT_SLOT`].
+
+use std::time::{Duration, Instant};
+
+use macon_ui::components::{Element, ElementKind};
+use macon_ui::engine::geometry::Size;
+use macon_ui::id::{Segment, WidgetId};
+use macon_ui::layouts::{
+    FixedAdvanceMeasure, Insets, LayoutInput, LayoutNode, LayoutTree, Length, layout,
+};
+use macon_ui::runtime::{ReconcileReport, Ui, UiRuntime, WidgetState};
+use macon_ui::themes::Theme;
+
+type El = Element<()>;
+
+/// CHỖ THÊM PAINT khi U4 (PR #19) vào `main`: thêm một trường `paint` vào [`Times`], một mục `"paint"` vào
+/// [`PHASES`] và bấm giờ `macon_ui::paint::paint(&tree, &layout, &runtime, &PaintInput::new(&theme, scale))` ngay
+/// sau pha `layout` trong [`rebuild`] (trong `UiApp` paint chạy ở MỌI khung, kể cả khi không `dirty`, nên cần
+/// thêm một kịch bản "chỉ paint, không rebuild"). Hằng này chỉ để bản in nêu rõ paint chưa được đo.
+const PAINT_SLOT: &str = "paint: CHƯA đo (chờ U4; paint() hiện là bản giữ chỗ)";
+
+/// Số widget của các cây đo.
+const SIZES: [usize; 3] = [100, 1_000, 10_000];
+
+/// Số tầng của cây "sâu".
+const DEEP_LEVELS: usize = 20;
+
+/// Tên các pha theo thứ tự của [`Times::as_array`].
+const PHASES: [&str; 5] = ["view", "clone", "reconcile", "layout", "replace"];
+
+// ---------------------------------------------------------------------------------------------
+// Mô hình ứng dụng và ba hình dạng cây
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    /// Một `Stack` có `n - 1` con lá.
+    Flat,
+    /// 20 `Column` lồng nhau, mỗi tầng có một ít lá.
+    Deep,
+    /// Khung ứng dụng: thanh tab, sidebar, danh sách cuộn, vùng chính.
+    App,
+}
+
+const SHAPES: [Shape; 3] = [Shape::Flat, Shape::Deep, Shape::App];
+
+impl Shape {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Flat => "phang",
+            Self::Deep => "sau",
+            Self::App => "khung_ung_dung",
+        }
+    }
+}
+
+/// Mô hình kiểu Elm của bench: `view` là hàm thuần của nó (đúng hợp đồng của `Ui`).
+#[derive(Debug, Clone)]
+struct Model {
+    shape: Shape,
+    /// Số widget của cây gốc (chưa tính `extra`).
+    n: usize,
+    /// "Màu" của một nút. `Element` chưa mang thuộc tính màu (màu nằm ở theme/style, áp lúc paint) nên giá trị
+    /// này KHÔNG đi vào cây: đổi nó là đổi trạng thái app mà cây mô tả giữ nguyên.
+    accent: u8,
+    /// Nhãn thứ `n / 4` mang chữ dài hơn nhiều (đổi kích thước).
+    edited: bool,
+    /// Số widget thêm vào cuối một vùng chứa.
+    extra: usize,
+}
+
+impl Model {
+    fn base(shape: Shape, n: usize) -> Self {
+        Self {
+            shape,
+            n,
+            accent: 0,
+            edited: false,
+            extra: 0,
+        }
+    }
+
+    /// Chỉ số (theo thứ tự sinh) của nhãn bị đổi chữ: nằm giữa cây ở cả ba hình dạng.
+    fn edit_label(&self) -> usize {
+        self.n / 4
+    }
+}
+
+/// Bộ sinh lá theo thứ tự cố định; đếm nhãn và nút để đặt tên và chọn nhãn bị sửa.
+struct Gen<'a> {
+    model: &'a Model,
+    labels: usize,
+    buttons: usize,
+    leaves: usize,
+}
+
+impl Gen<'_> {
+    fn label(&mut self) -> El {
+        let i = self.labels;
+        self.labels += 1;
+        if self.model.edited && i == self.model.edit_label() {
+            El::label(format!(
+                "mục {i} đã đổi thành một đoạn chữ dài hơn rất nhiều để làm đổi kích thước nhãn"
+            ))
+        } else {
+            El::label(format!("mục {i}"))
+        }
+    }
+
+    fn button(&mut self) -> El {
+        let i = self.buttons;
+        self.buttons += 1;
+        El::button(format!("Nút {i}"), ())
+    }
+
+    /// Lá xen kẽ nhãn (chỉ số chẵn) và nút.
+    fn leaf(&mut self) -> El {
+        let i = self.leaves;
+        self.leaves += 1;
+        if i.is_multiple_of(2) {
+            self.label()
+        } else {
+            self.button()
+        }
+    }
+}
+
+/// Widget thêm bởi kịch bản "thêm 1 widget".
+fn fresh() -> El {
+    El::label("mới")
+}
+
+/// Cách chia `n` widget của cây khung ứng dụng: 7 vùng chứa cố định (gốc, thanh tab, thân, sidebar, cột chính,
+/// danh sách cuộn, vùng chính) cộng tab, mục sidebar, hàng danh sách (mỗi hàng 4 widget) và nhãn vùng chính.
+struct AppCounts {
+    tabs: usize,
+    side: usize,
+    rows: usize,
+    area: usize,
+}
+
+fn app_counts(n: usize) -> AppCounts {
+    let rest = n - 7;
+    let tabs = (rest / 20).max(2);
+    let side = rest / 5;
+    let area0 = rest / 10;
+    let rows = (rest - tabs - side - area0) / 4;
+    let area = rest - tabs - side - rows * 4;
+    AppCounts {
+        tabs,
+        side,
+        rows,
+        area,
+    }
+}
+
+impl Model {
+    fn flat(&self, g: &mut Gen<'_>) -> El {
+        let mut kids: Vec<El> = (0..self.n - 1).map(|_| g.leaf()).collect();
+        kids.extend((0..self.extra).map(|_| fresh()));
+        El::stack(kids)
+    }
+
+    fn level(&self, k: usize, leaves: usize, g: &mut Gen<'_>) -> El {
+        let here = leaves / DEEP_LEVELS + usize::from(k < leaves % DEEP_LEVELS);
+        let mut kids: Vec<El> = (0..here).map(|_| g.leaf()).collect();
+        if k + 1 < DEEP_LEVELS {
+            kids.push(self.level(k + 1, leaves, g));
+        } else {
+            kids.extend((0..self.extra).map(|_| fresh()));
+        }
+        El::column(kids)
+    }
+
+    fn app(&self, g: &mut Gen<'_>) -> El {
+        let c = app_counts(self.n);
+        let tabs: Vec<El> = (0..c.tabs).map(|_| g.button()).collect();
+        let side: Vec<El> = (0..c.side).map(|_| g.button()).collect();
+        let rows: Vec<El> = (0..c.rows)
+            .map(|_| {
+                El::row(vec![g.label(), g.label(), g.button()])
+                    .gap(8.0)
+                    .padding(Insets::symmetric(8.0, 4.0))
+            })
+            .collect();
+        let mut area: Vec<El> = (0..c.area).map(|_| g.label()).collect();
+        area.extend((0..self.extra).map(|_| fresh()));
+        El::column(vec![
+            El::row(tabs).gap(4.0),
+            El::row(vec![
+                El::column(side)
+                    .width(Length::Fixed(200.0))
+                    .height(Length::Fill(1.0))
+                    .gap(2.0),
+                El::column(vec![
+                    El::scroll_view(rows).height(Length::Fill(1.0)).gap(2.0),
+                    El::panel(area).height(Length::Fixed(160.0)).gap(4.0),
+                ])
+                .width(Length::Fill(1.0))
+                .height(Length::Fill(1.0)),
+            ])
+            .height(Length::Fill(1.0)),
+        ])
+    }
+}
+
+impl Ui for Model {
+    type Msg = ();
+
+    fn update(&mut self, _msg: ()) {}
+
+    fn view(&self) -> El {
+        // Đọc `accent` như một app thật đọc trạng thái của nó, nhưng cây không có chỗ cho màu.
+        let _ = std::hint::black_box(self.accent);
+        let mut g = Gen {
+            model: self,
+            labels: 0,
+            buttons: 0,
+            leaves: 0,
+        };
+        match self.shape {
+            Shape::Flat => self.flat(&mut g),
+            Shape::Deep => self.level(0, self.n - DEEP_LEVELS, &mut g),
+            Shape::App => self.app(&mut g),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Đường ống mô phỏng `UiApp::rebuild`
+// ---------------------------------------------------------------------------------------------
+
+/// Cửa sổ: kích thước (dp) và hệ số tỉ lệ.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Window {
+    size: Size,
+    scale: f32,
+}
+
+/// Trạng thái `UiApp` giữ giữa các khung.
+struct State {
+    tree: El,
+    runtime: UiRuntime,
+    layout: LayoutTree,
+}
+
+/// Thời gian từng pha của một lần dựng lại.
+#[derive(Debug, Clone, Copy, Default)]
+struct Times {
+    view: Duration,
+    clone: Duration,
+    reconcile: Duration,
+    layout: Duration,
+    /// Thay trạng thái cũ: giải phóng cây, runtime và layout của khung trước.
+    replace: Duration,
+}
+
+impl Times {
+    fn as_array(&self) -> [Duration; 5] {
+        [
+            self.view,
+            self.clone,
+            self.reconcile,
+            self.layout,
+            self.replace,
+        ]
+    }
+
+    fn total(&self) -> Duration {
+        self.as_array().iter().sum()
+    }
+}
+
+struct Outcome {
+    times: Times,
+    report: ReconcileReport,
+}
+
+/// Một lần `view → clone runtime → reconcile → layout → thay trạng thái`, đúng thứ tự của `UiApp::rebuild`.
+fn rebuild(model: &Model, window: Window, theme: &Theme, state: &mut Option<State>) -> Outcome {
+    let mut times = Times::default();
+
+    let t = Instant::now();
+    let tree = model.view();
+    times.view = t.elapsed();
+
+    let t = Instant::now();
+    let mut runtime = state
+        .as_ref()
+        .map_or_else(UiRuntime::default, |s| s.runtime.clone());
+    times.clone = t.elapsed();
+
+    let t = Instant::now();
+    let report = runtime.reconcile(&tree).expect("reconcile");
+    times.reconcile = t.elapsed();
+
+    let input = LayoutInput::new(window.size, window.scale, theme);
+    let t = Instant::now();
+    let laid =
+        layout(&tree, &input, &mut FixedAdvanceMeasure::default(), &runtime).expect("layout");
+    times.layout = t.elapsed();
+
+    // PAINT_SLOT: pha paint (U4) được thêm ở đây, trước khi thay trạng thái.
+
+    let t = Instant::now();
+    let old = state.replace(State {
+        tree,
+        runtime,
+        layout: laid,
+    });
+    drop(old);
+    times.replace = t.elapsed();
+
+    Outcome { times, report }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chỉ số xác định
+// ---------------------------------------------------------------------------------------------
+
+fn count_nodes(root: &El) -> usize {
+    let mut n = 0;
+    let mut stack = vec![root];
+    while let Some(e) = stack.pop() {
+        n += 1;
+        stack.extend(e.children());
+    }
+    n
+}
+
+/// Cận dưới ước lượng bộ nhớ của cây mô tả: mỗi phần tử một `size_of::<Element>()` (nằm trong `Vec` con của cha;
+/// gốc tính riêng) cộng byte của chuỗi chữ và khóa. Không tính phần dư dung lượng của `Vec`/`String`.
+fn est_tree_bytes(root: &El) -> usize {
+    let mut bytes = size_of::<El>();
+    let mut stack = vec![root];
+    while let Some(e) = stack.pop() {
+        bytes += std::mem::size_of_val(e.children());
+        bytes += match e.kind() {
+            ElementKind::Label { text } => text.len(),
+            ElementKind::Button { label, .. } => label.len(),
+            _ => 0,
+        };
+        bytes += e.key().map_or(0, |k| k.as_str().len());
+        stack.extend(e.children());
+    }
+    bytes
+}
+
+/// Số byte bảng băm: số bucket là luỹ thừa 2 không nhỏ hơn `entries * 8 / 7` (hệ số tải 7/8 của hashbrown),
+/// mỗi bucket giữ một ô cộng một byte điều khiển. Là ước lượng, không phải số đo.
+fn est_table_bytes(entries: usize, slot: usize) -> usize {
+    if entries == 0 {
+        return 0;
+    }
+    (entries * 8 / 7 + 1).next_power_of_two() * (slot + 1)
+}
+
+/// Tổng số đoạn đường dẫn của mọi id trong layout (`Σ depth`). Mỗi lần clone `WidgetId` sao chép từng đó
+/// `Segment`, nên đây là đơn vị công việc của `resolve_ids`/`reconcile`/`layout` trên id (O(N · độ sâu)).
+fn id_segments(layout: &LayoutTree) -> usize {
+    layout.nodes().iter().map(|n| n.id.depth()).sum()
+}
+
+/// Ước lượng bộ nhớ của `UiRuntime`: bảng `states` (khóa là một `WidgetId`) và `order` (một `WidgetId` nữa
+/// cho mỗi nút); phần đuôi `Segment` của mỗi id nằm trên heap. `tag` là `&'static str` (16 byte).
+fn est_runtime_bytes(layout: &LayoutTree) -> usize {
+    let n = layout.len();
+    let segs = id_segments(layout) * size_of::<Segment>();
+    let slot = size_of::<WidgetId>() + 16 + size_of::<WidgetState>();
+    est_table_bytes(n, slot) + n * size_of::<WidgetId>() + 2 * segs
+}
+
+/// Ước lượng bộ nhớ của `LayoutTree`: `Vec<LayoutNode>` (mỗi nút mang một `WidgetId`) cộng bảng `index`
+/// (khóa là một `WidgetId` nữa, giá trị `usize`).
+fn est_layout_bytes(layout: &LayoutTree) -> usize {
+    let n = layout.len();
+    let segs = id_segments(layout) * size_of::<Segment>();
+    est_table_bytes(n, size_of::<WidgetId>() + size_of::<usize>())
+        + n * size_of::<LayoutNode>()
+        + 2 * segs
+}
+
+fn changed_rects(before: &LayoutTree, after: &LayoutTree) -> usize {
+    after
+        .nodes()
+        .iter()
+        .filter(|n| before.get(&n.id).is_none_or(|old| old.rect != n.rect))
+        .count()
+}
+
+/// Mọi chỉ số xác định của MỘT lần dựng lại (không phụ thuộc máy). `PartialEq` để test "chạy hai lần cho
+/// cùng kết quả".
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Metrics {
+    nodes_before: usize,
+    nodes_after: usize,
+    /// Số nút `resolve_ids` của `reconcile` duyệt trong cây mới (luôn bằng `nodes_after`: duyệt hết).
+    reconcile_visited: usize,
+    /// Số mục của `order` cũ mà `reconcile` quét để tìm widget biến mất (luôn bằng `nodes_before`).
+    reconcile_scanned_old: usize,
+    added: usize,
+    removed: usize,
+    reset: usize,
+    /// Số nút layout tính lại (luôn bằng `nodes_after`: layout toàn bộ).
+    layout_nodes: usize,
+    /// Số nút của layout mới có rect khác layout cũ (hoặc mới xuất hiện): mức tối thiểu mà layout tăng dần
+    /// phải tính lại về mặt kết quả.
+    changed_rects: usize,
+    /// Cây mô tả mới bằng cây cũ (`PartialEq`).
+    tree_equal: bool,
+    id_segments: usize,
+    est_tree_bytes: usize,
+    est_runtime_bytes: usize,
+    est_layout_bytes: usize,
+}
+
+struct Scenario {
+    name: &'static str,
+    /// Dựng từ trạng thái rỗng (khung đầu tiên) thay vì từ trạng thái nền.
+    cold: bool,
+    base: Model,
+    next: Model,
+    window_base: Window,
+    window_next: Window,
+}
+
+fn window() -> Window {
+    Window {
+        size: Size::new(1280.0, 800.0),
+        scale: 1.0,
+    }
+}
+
+fn scenarios(shape: Shape, n: usize) -> Vec<Scenario> {
+    let base = Model::base(shape, n);
+    let w = window();
+    let same = |name, next: Model| Scenario {
+        name,
+        cold: false,
+        base: base.clone(),
+        next,
+        window_base: w,
+        window_next: w,
+    };
+    let mut recolor = base.clone();
+    recolor.accent = 1;
+    let mut edit = base.clone();
+    edit.edited = true;
+    let mut add = base.clone();
+    add.extra = 1;
+    let mut resize = same("resize", base.clone());
+    resize.window_next = Window {
+        size: Size::new(1024.0, 700.0),
+        scale: 1.0,
+    };
+    let mut first = same("lan_dau", base.clone());
+    first.cold = true;
+    vec![
+        first,
+        same("khong_doi", base.clone()),
+        same("doi_mau", recolor),
+        same("doi_chu", edit),
+        same("them_1", add),
+        resize,
+    ]
+}
+
+/// Chạy kịch bản `warmup + iters` lần; trả chỉ số xác định (từ lần đầu) và thời gian các lần sau khởi động.
+/// Mỗi vòng: đưa trạng thái về nền (không bấm giờ), rồi dựng lại theo kịch bản (bấm giờ từng pha).
+fn measure(sc: &Scenario, warmup: usize, iters: usize) -> (Metrics, Vec<Times>) {
+    let theme = Theme::dark();
+    let mut state: Option<State> = None;
+    let mut metrics = None;
+    let mut samples = Vec::with_capacity(iters);
+    for i in 0..warmup + iters {
+        if sc.cold {
+            state = None;
+        } else {
+            rebuild(&sc.base, sc.window_base, &theme, &mut state);
+        }
+        let before = metrics
+            .is_none()
+            .then(|| state.as_ref().map(|s| (s.tree.clone(), s.layout.clone())))
+            .flatten();
+        let out = rebuild(&sc.next, sc.window_next, &theme, &mut state);
+        if metrics.is_none() {
+            let after = state.as_ref().expect("state sau dựng");
+            let (tree_before, layout_before) = before.unzip();
+            let nodes_after = count_nodes(&after.tree);
+            let nodes_before = tree_before.as_ref().map_or(0, count_nodes);
+            let empty = LayoutTree::default();
+            metrics = Some(Metrics {
+                nodes_before,
+                nodes_after,
+                reconcile_visited: nodes_after,
+                reconcile_scanned_old: nodes_before,
+                added: out.report.added.len(),
+                removed: out.report.removed.len(),
+                reset: out.report.reset.len(),
+                layout_nodes: after.layout.len(),
+                changed_rects: changed_rects(
+                    layout_before.as_ref().unwrap_or(&empty),
+                    &after.layout,
+                ),
+                tree_equal: tree_before.as_ref().is_some_and(|t| *t == after.tree),
+                id_segments: id_segments(&after.layout),
+                est_tree_bytes: est_tree_bytes(&after.tree),
+                est_runtime_bytes: est_runtime_bytes(&after.layout),
+                est_layout_bytes: est_layout_bytes(&after.layout),
+            });
+        }
+        if i >= warmup {
+            samples.push(out.times);
+        }
+    }
+    (metrics.expect("ít nhất một vòng"), samples)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Test thường: cổng xác định
+// ---------------------------------------------------------------------------------------------
+
+fn metrics_of(shape: Shape, n: usize, name: &str) -> Metrics {
+    let sc = scenarios(shape, n)
+        .into_iter()
+        .find(|s| s.name == name)
+        .expect("kịch bản");
+    measure(&sc, 0, 1).0
+}
+
+/// Cây dựng đúng `n` widget và đúng độ sâu mong đợi.
+fn check_shape(shape: Shape) {
+    for n in SIZES {
+        let tree = Model::base(shape, n).view();
+        assert_eq!(count_nodes(&tree), n, "{} n={n}", shape.name());
+        let m = metrics_of(shape, n, "lan_dau");
+        assert_eq!(m.nodes_after, n);
+        let max_depth = {
+            let theme = Theme::dark();
+            let input = LayoutInput::new(window().size, 1.0, &theme);
+            let lay = layout(
+                &tree,
+                &input,
+                &mut FixedAdvanceMeasure::default(),
+                &UiRuntime::new(),
+            )
+            .expect("layout");
+            lay.nodes().iter().map(|x| x.depth).max().expect("có nút")
+        };
+        let expected = match shape {
+            Shape::Flat => 1,
+            Shape::Deep => DEEP_LEVELS as u16,
+            Shape::App => 5,
+        };
+        assert_eq!(max_depth, expected, "{} n={n}: độ sâu", shape.name());
+    }
+}
+
+/// Mọi kịch bản: số widget vào/ra của reconcile đúng và công việc luôn là TOÀN BỘ cây (baseline trước khi
+/// tối ưu: đây là các con số mà tối ưu tăng dần phải kéo xuống).
+fn check_scenarios(shape: Shape) {
+    for n in SIZES {
+        let what = |s: &str| format!("{} n={n} {s}", shape.name());
+
+        let first = metrics_of(shape, n, "lan_dau");
+        assert_eq!(
+            (first.nodes_before, first.nodes_after, first.added),
+            (0, n, n),
+            "{}",
+            what("lan_dau")
+        );
+        assert_eq!((first.removed, first.reset), (0, 0));
+        assert_eq!(first.layout_nodes, n);
+        assert_eq!(first.changed_rects, n, "khung đầu: mọi nút là mới");
+
+        for name in ["khong_doi", "doi_mau"] {
+            let m = metrics_of(shape, n, name);
+            assert_eq!((m.added, m.removed, m.reset), (0, 0, 0), "{}", what(name));
+            assert!(m.tree_equal, "{}: cây phải bằng cây cũ", what(name));
+            assert_eq!(m.changed_rects, 0, "{}", what(name));
+            // Dù không có gì đổi, vẫn duyệt và layout lại toàn bộ.
+            assert_eq!(
+                (m.reconcile_visited, m.reconcile_scanned_old, m.layout_nodes),
+                (n, n, n),
+                "{}",
+                what(name)
+            );
+        }
+
+        let edit = metrics_of(shape, n, "doi_chu");
+        assert_eq!((edit.added, edit.removed, edit.reset), (0, 0, 0));
+        assert!(!edit.tree_equal, "{}: chữ phải đổi", what("doi_chu"));
+        assert!(
+            (1..=n).contains(&edit.changed_rects),
+            "{}: {} rect đổi",
+            what("doi_chu"),
+            edit.changed_rects
+        );
+        assert_eq!(edit.layout_nodes, n);
+
+        let add = metrics_of(shape, n, "them_1");
+        assert_eq!((add.added, add.removed, add.reset), (1, 0, 0));
+        assert_eq!((add.nodes_before, add.nodes_after), (n, n + 1));
+        assert_eq!(
+            (
+                add.reconcile_visited,
+                add.reconcile_scanned_old,
+                add.layout_nodes
+            ),
+            (n + 1, n, n + 1)
+        );
+        assert!(add.changed_rects >= 1, "nút mới có rect");
+
+        let resize = metrics_of(shape, n, "resize");
+        assert_eq!((resize.added, resize.removed, resize.reset), (0, 0, 0));
+        assert!(resize.tree_equal);
+        assert!(resize.changed_rects >= 1, "gốc đổi kích thước");
+        assert_eq!(
+            (resize.reconcile_visited, resize.layout_nodes),
+            (n, n),
+            "resize layout lại toàn bộ"
+        );
+    }
+}
+
+#[test]
+fn flat_tree_shape_and_scenario_metrics() {
+    check_shape(Shape::Flat);
+    check_scenarios(Shape::Flat);
+}
+
+#[test]
+fn deep_tree_shape_and_scenario_metrics() {
+    check_shape(Shape::Deep);
+    check_scenarios(Shape::Deep);
+}
+
+#[test]
+fn app_tree_shape_and_scenario_metrics() {
+    check_shape(Shape::App);
+    check_scenarios(Shape::App);
+}
+
+#[test]
+fn deterministic_metrics_repeat_exactly() {
+    for shape in SHAPES {
+        for sc in scenarios(shape, 1_000) {
+            let a = measure(&sc, 0, 1).0;
+            let b = measure(&sc, 1, 2).0;
+            assert_eq!(a, b, "{} {}", shape.name(), sc.name);
+        }
+    }
+}
+
+#[test]
+fn memory_estimates_grow_with_the_tree() {
+    for shape in SHAPES {
+        let mut last = (0, 0, 0);
+        for n in SIZES {
+            let m = metrics_of(shape, n, "khong_doi");
+            assert!(
+                m.est_tree_bytes >= n * size_of::<El>(),
+                "{} n={n}: cây",
+                shape.name()
+            );
+            assert!(m.est_runtime_bytes > n * size_of::<WidgetId>());
+            assert!(m.est_layout_bytes > n * size_of::<LayoutNode>());
+            assert!(
+                (m.est_tree_bytes, m.est_runtime_bytes, m.est_layout_bytes) > last,
+                "{} n={n}: ước lượng phải tăng theo n",
+                shape.name()
+            );
+            last = (m.est_tree_bytes, m.est_runtime_bytes, m.est_layout_bytes);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bench: thời gian (chỉ in)
+// ---------------------------------------------------------------------------------------------
+
+/// (khởi động, số lần đo) theo cỡ cây: cây lớn đo ít lần hơn để bench chạy vài chục giây. Với 40 mẫu, p99 chính
+/// là mẫu lớn nhất.
+fn rounds(n: usize) -> (usize, usize) {
+    if n <= 100 {
+        (50, 400)
+    } else if n <= 1_000 {
+        (20, 150)
+    } else {
+        (5, 40)
+    }
+}
+
+fn percentile(sorted: &[Duration], p: f64) -> Duration {
+    let rank = (p * sorted.len() as f64).ceil() as usize;
+    sorted[rank.clamp(1, sorted.len()) - 1]
+}
+
+fn micros(d: Duration) -> f64 {
+    d.as_secs_f64() * 1.0e6
+}
+
+fn print_row(shape: Shape, n: usize, scenario: &str, phase: &str, mut v: Vec<Duration>) {
+    v.sort_unstable();
+    println!(
+        "RESULT\t{}\t{n}\t{scenario}\t{phase}\t{:.1}\t{:.1}\t{:.1}\t{}",
+        shape.name(),
+        micros(percentile(&v, 0.50)),
+        micros(percentile(&v, 0.95)),
+        micros(percentile(&v, 0.99)),
+        v.len()
+    );
+}
+
+#[test]
+#[ignore = "bench: chạy với --release --ignored --nocapture"]
+fn baseline_tree_bench() {
+    println!(
+        "ENV\tos={} arch={} cpu_threads={} release={}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        std::thread::available_parallelism().map_or(0, std::num::NonZero::get),
+        !cfg!(debug_assertions)
+    );
+    println!("ENV\t{PAINT_SLOT}");
+    println!(
+        "ENV\tsize_of Element={} LayoutNode={} WidgetId={} Segment={} WidgetState={}",
+        size_of::<El>(),
+        size_of::<LayoutNode>(),
+        size_of::<WidgetId>(),
+        size_of::<Segment>(),
+        size_of::<WidgetState>()
+    );
+    println!("COLUMNS\tRESULT hinh_dang n kich_ban pha p50_us p95_us p99_us so_mau");
+    for shape in SHAPES {
+        for n in SIZES {
+            let (warmup, iters) = rounds(n);
+            for sc in scenarios(shape, n) {
+                let (m, samples) = measure(&sc, warmup, iters);
+                for (i, phase) in PHASES.iter().enumerate() {
+                    let v = samples.iter().map(|t| t.as_array()[i]).collect();
+                    print_row(shape, n, sc.name, phase, v);
+                }
+                print_row(
+                    shape,
+                    n,
+                    sc.name,
+                    "tong",
+                    samples.iter().map(Times::total).collect(),
+                );
+                println!(
+                    "METRICS\t{}\t{n}\t{}\tnodes_before={} nodes_after={} reconcile_visited={} reconcile_scanned_old={} added={} removed={} reset={} layout_nodes={} changed_rects={} tree_equal={} id_segments={} est_tree_B={} est_runtime_B={} est_layout_B={}",
+                    shape.name(),
+                    sc.name,
+                    m.nodes_before,
+                    m.nodes_after,
+                    m.reconcile_visited,
+                    m.reconcile_scanned_old,
+                    m.added,
+                    m.removed,
+                    m.reset,
+                    m.layout_nodes,
+                    m.changed_rects,
+                    m.tree_equal,
+                    m.id_segments,
+                    m.est_tree_bytes,
+                    m.est_runtime_bytes,
+                    m.est_layout_bytes
+                );
+            }
+        }
+    }
+}
