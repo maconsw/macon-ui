@@ -3,11 +3,11 @@
 //! `ScrollIntent` (300 mục, tới mục 250), chuột (nhấp chọn, nhấp đúp kích hoạt, tiêu đề nhóm), vô hiệu, modal, và kiểm
 //! tương phản/vùng bấm/cỡ chữ. Thuần CPU: `FakeHost`, đo giả 0,5 em/ký tự, không font, không GPU.
 //!
-//! Mô hình tham chiếu ngẫu nhiên nằm ở `tests/list_model.rs`. Golden ở `tests/golden/list/`; ghi lại bằng
+//! Mô hình tham chiếu ngẫu nhiên nằm ở `mod model` (gần cuối tệp này), phép đo hiệu năng (`#[ignore]`) ở cuối cùng. Golden ở `tests/golden/list/`; ghi lại bằng
 //! `MACON_UI_UPDATE_GOLDEN=1`.
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use macon_ui::components::{Element, SurfaceRole};
 use macon_ui::engine::display_list::{DisplayList, Primitive};
@@ -693,6 +693,25 @@ fn holding_down_arrow_keeps_moving_but_enter_space_and_left_do_not_repeat() {
 }
 
 #[test]
+fn a_held_left_collapses_once_and_the_repeats_change_nothing() {
+    let mut h = harness(App::new(vec![sec("g", Some("G"), &["a", "b"])]));
+    focus_list(&mut h);
+    h.key(NamedKey::ArrowDown);
+    assert_eq!(active(&h).as_deref(), Some("a"));
+    h.send(press_event(NamedKey::ArrowLeft));
+    for _ in 0..3 {
+        h.send(repeat_event(NamedKey::ArrowLeft));
+    }
+    h.send(release_event(NamedKey::ArrowLeft));
+    assert_eq!(take_log(&mut h), vec![toggle("g")], "một lần thu nhóm");
+    assert_eq!(
+        active(&h).as_deref(),
+        Some("g"),
+        "mục hoạt động nhảy lên tiêu đề"
+    );
+}
+
+#[test]
 fn a_repeat_of_a_key_that_was_not_pressed_on_the_list_does_nothing() {
     let mut h = harness(App::flat(20));
     focus_list(&mut h);
@@ -1089,6 +1108,30 @@ fn a_row_removed_while_pressed_cancels_the_click() {
 }
 
 #[test]
+fn a_row_scrolled_out_of_view_or_disabled_while_pressed_cancels_the_click() {
+    // Cuộn khỏi khung: hàng nhấn nằm ngoài clip ở khung sau (vùng rỗng) nên mất capture; nhả đúng chỗ cũ rơi vào hàng khác.
+    let mut h = harness(App::flat(300));
+    let p = centre(rect(&h, "i0"));
+    h.hover(p);
+    h.send(button_event(p, ButtonState::Pressed));
+    h.scroll_at(pt(100.0, 100.0), -20.0);
+    h.render();
+    assert!(offset(&h) > 0.0, "đã cuộn thật");
+    h.send(button_event(p, ButtonState::Released));
+    assert!(log(&h).is_empty(), "không cú nhấp nào: {:?}", log(&h));
+
+    // Vô hiệu giữa lúc nhấn và nhả.
+    let mut h = harness(App::new(vec![sec("g", None, &["a"])]));
+    let a = centre(rect(&h, "a"));
+    h.hover(a);
+    h.send(button_event(a, ButtonState::Pressed));
+    h.app_mut().disabled = true;
+    h.render();
+    h.send(button_event(a, ButtonState::Released));
+    assert!(log(&h).is_empty(), "{:?}", log(&h));
+}
+
+#[test]
 fn keys_pressed_before_a_modal_opens_are_forgotten() {
     let mut h = harness(App::flat(10));
     focus_list(&mut h);
@@ -1111,4 +1154,608 @@ fn headers_and_items_share_one_key_namespace_a_clash_is_a_reconcile_error() {
     h.app_mut().sections[0].items.push("g".to_owned());
     h.render();
     assert!(h.ui_app().last_error().is_some());
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chỉ hàng giao với clip được vẽ; cửa sổ mất focus giữa nhấn và nhả
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn only_rows_intersecting_the_clip_are_painted() {
+    let mut h = harness(App::flat(300));
+    let list = h.render().clone();
+    let rows = texts(&list)
+        .into_iter()
+        .filter(|t| t.starts_with("Mục "))
+        .count();
+    assert_eq!(rows, 10, "280 dp / 28 dp = 10 hàng thấy được trong 300");
+    h.scroll_at(pt(100.0, 100.0), -3.0);
+    let scrolled = h.render().clone();
+    let rows = texts(&scrolled)
+        .into_iter()
+        .filter(|t| t.starts_with("Mục "))
+        .count();
+    assert!(rows == 10 || rows == 11, "{rows}");
+}
+
+#[test]
+fn losing_window_focus_between_press_and_release_cancels_the_click() {
+    let mut h = harness(App::new(vec![sec("g", None, &["a"])]));
+    let a = centre(rect(&h, "a"));
+    h.hover(a);
+    h.send(button_event(a, ButtonState::Pressed));
+    h.window_focus(false);
+    h.window_focus(true);
+    h.send(button_event(a, ButtonState::Released));
+    assert!(log(&h).is_empty(), "{:?}", log(&h));
+    // Lần nhấp sau đó vẫn bình thường và là nhấp đơn (chuỗi nhấp đã bị cắt).
+    h.click(&row("a"));
+    assert_eq!(h.click_count(), 1);
+    assert_eq!(take_log(&mut h), vec![select("a")]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mô hình tham chiếu ngẫu nhiên
+// ---------------------------------------------------------------------------------------------
+
+/// Mô hình viết lại từ **quy tắc** (mục "Trạng thái", "Bàn phím", "Chuột" của `widgets::list`), không dùng mã của widget:
+/// danh sách hàng phẳng (tiêu đề + mục), hàng hoạt động theo khoá, thông điệp mong đợi. PRNG xorshift tự viết, hạt cố định.
+/// So sau **mỗi** thao tác: hàng hoạt động, nhật ký thông điệp, mục chọn, trạng thái thu/mở, hình học của hàng, vòng focus,
+/// và (với thao tác bàn phím) hàng hoạt động nằm trọn trong khung cuộn.
+mod model {
+    use super::*;
+
+    pub struct Rng(u64);
+
+    impl Rng {
+        pub fn new(seed: u64) -> Self {
+            Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+        }
+
+        pub fn next(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x >> 12;
+            x ^= x << 25;
+            x ^= x >> 27;
+            self.0 = x;
+            x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        pub fn below(&mut self, n: usize) -> usize {
+            (self.next() % n.max(1) as u64) as usize
+        }
+
+        pub fn chance(&mut self, percent: u64) -> bool {
+            self.next() % 100 < percent
+        }
+    }
+
+    #[derive(Clone, Debug)]
+    struct Entry {
+        key: String,
+        header: bool,
+        /// Chỉ tiêu đề: đang thu / có `on_toggle`.
+        collapsed: bool,
+        toggles: bool,
+        /// Chỉ mục: thuộc nhóm có tiêu đề.
+        grouped: bool,
+        selected: bool,
+    }
+
+    /// Hàng phẳng của danh sách theo dữ liệu của app (`sections`, `selected`).
+    fn entries(sections: &[Sec], selected: &Option<String>) -> Vec<Entry> {
+        let mut out = Vec::new();
+        for s in sections {
+            let grouped = s.title.is_some();
+            if grouped {
+                out.push(Entry {
+                    key: s.key.clone(),
+                    header: true,
+                    collapsed: s.collapsed,
+                    toggles: s.toggles,
+                    grouped: false,
+                    selected: false,
+                });
+            }
+            if grouped && s.collapsed {
+                continue;
+            }
+            for k in &s.items {
+                out.push(Entry {
+                    key: k.clone(),
+                    header: false,
+                    collapsed: false,
+                    toggles: false,
+                    grouped,
+                    selected: selected.as_deref() == Some(k.as_str()),
+                });
+            }
+        }
+        out
+    }
+
+    pub struct Model {
+        pub sections: Vec<Sec>,
+        pub selected: Option<String>,
+        /// Khoá hàng hoạt động đã lưu (đã qua chốt khung).
+        pub stored: Option<String>,
+        pub focused: bool,
+        /// Điểm dừng của Tab đang focus: 0 không, 1 nút trước, 2 danh sách, 3 nút sau.
+        pub stop: u8,
+        pub expected: Vec<Msg>,
+        next_key: usize,
+    }
+
+    impl Model {
+        pub fn new(rng: &mut Rng) -> (Self, App) {
+            let mut next_key = 0;
+            let mut sections = Vec::new();
+            for s in 0..=rng.below(3) {
+                let titled = rng.chance(70);
+                let items = (0..rng.below(6))
+                    .map(|_| {
+                        next_key += 1;
+                        format!("k{next_key}")
+                    })
+                    .collect();
+                sections.push(Sec {
+                    key: format!("s{s}"),
+                    title: titled.then(|| format!("Nhóm {s}")),
+                    collapsed: titled && rng.chance(20),
+                    toggles: rng.chance(80),
+                    items,
+                });
+            }
+            let mut app = App::new(sections.clone());
+            app.buttons = true;
+            app.view_h = 140.0;
+            let model = Self {
+                sections,
+                selected: None,
+                stored: None,
+                focused: false,
+                stop: 0,
+                expected: Vec::new(),
+                next_key,
+            };
+            (model, app)
+        }
+
+        fn rows(&self) -> Vec<Entry> {
+            entries(&self.sections, &self.selected)
+        }
+
+        /// Hàng hoạt động theo quy tắc: khoá đã lưu nếu còn; không thì mục chọn đầu tiên; không thì hàng đầu.
+        fn resolve(&self) -> Option<usize> {
+            let rows = self.rows();
+            self.stored
+                .as_ref()
+                .and_then(|k| rows.iter().position(|r| &r.key == k))
+                .or_else(|| rows.iter().position(|r| r.selected))
+                .or_else(|| (!rows.is_empty()).then_some(0))
+        }
+
+        /// Chốt khung: giá trị lưu thành hàng hoạt động đã giải quyết.
+        pub fn settle(&mut self) {
+            self.stored = self.resolve().map(|i| self.rows()[i].key.clone());
+        }
+
+        /// Điểm dừng kế tiếp (`back`: lùi) của Tab, quay vòng; danh sách rỗng không phải điểm dừng.
+        pub fn tab(&self, back: bool) -> u8 {
+            let stops: Vec<u8> = if self.rows().is_empty() {
+                vec![1, 3]
+            } else {
+                vec![1, 2, 3]
+            };
+            let at = stops.iter().position(|s| *s == self.stop);
+            let n = stops.len();
+            match (at, back) {
+                (Some(i), false) => stops[(i + 1) % n],
+                (Some(i), true) => stops[(i + n - 1) % n],
+                (None, false) => stops[0],
+                (None, true) => stops[n - 1],
+            }
+        }
+
+        pub fn active(&self) -> Option<String> {
+            self.stored.clone()
+        }
+
+        fn apply(&mut self, msg: Msg) {
+            match &msg {
+                Msg::Select(k) => self.selected = Some(k.clone()),
+                Msg::Toggle(k) => {
+                    if let Some(s) = self.sections.iter_mut().find(|s| &s.key == k) {
+                        s.collapsed = !s.collapsed;
+                    }
+                }
+                Msg::Activate(_) | Msg::Before | Msg::After | Msg::Close => {}
+            }
+            self.expected.push(msg);
+        }
+
+        /// Một phím khi danh sách có focus. Trả `true` nếu phím thuộc danh sách (để kiểm cuộn).
+        pub fn key(&mut self, key: NamedKey) -> bool {
+            let rows = self.rows();
+            let Some(at) = self.resolve() else {
+                return false;
+            };
+            let last = rows.len() - 1;
+            let here = rows[at].clone();
+            let mut to = at;
+            let mut sent = Vec::new();
+            match key {
+                NamedKey::ArrowUp => to = at.saturating_sub(1),
+                NamedKey::ArrowDown => to = (at + 1).min(last),
+                NamedKey::Home => to = 0,
+                NamedKey::End => to = last,
+                NamedKey::Enter => {
+                    if here.header {
+                        if here.toggles {
+                            sent.push(toggle_of(&self.sections, &here.key));
+                        }
+                    } else {
+                        sent.push(activate(&here.key));
+                    }
+                }
+                NamedKey::Space => {
+                    if here.header {
+                        if here.toggles {
+                            sent.push(toggle_of(&self.sections, &here.key));
+                        }
+                    } else {
+                        sent.push(select(&here.key));
+                    }
+                }
+                NamedKey::ArrowLeft => {
+                    if here.header {
+                        if !here.collapsed && here.toggles {
+                            sent.push(toggle_of(&self.sections, &here.key));
+                        }
+                    } else if here.grouped {
+                        let head = rows[..at].iter().rposition(|r| r.header).expect("tiêu đề");
+                        if rows[head].toggles && !rows[head].collapsed {
+                            to = head;
+                            sent.push(toggle_of(&self.sections, &rows[head].key));
+                        }
+                    }
+                }
+                NamedKey::ArrowRight => {
+                    if here.header && here.collapsed && here.toggles {
+                        sent.push(toggle_of(&self.sections, &here.key));
+                    }
+                }
+                _ => unreachable!("phím ngoài tập thử"),
+            }
+            self.stored = Some(rows[to].key.clone());
+            for msg in sent {
+                self.apply(msg);
+            }
+            true
+        }
+
+        /// Nhấp `count` lần (1 hoặc 2) trên hàng `key`.
+        pub fn click(&mut self, key: &str, count: u32) {
+            let rows = self.rows();
+            let Some(row) = rows.iter().find(|r| r.key == key).cloned() else {
+                return;
+            };
+            self.focused = true;
+            self.stop = 2;
+            self.stored = Some(row.key.clone());
+            for n in 1..=count {
+                let sent = if row.header {
+                    (n % 2 == 1 && row.toggles).then(|| toggle_of(&self.sections, &row.key))
+                } else if n % 2 == 1 {
+                    Some(select(&row.key))
+                } else {
+                    Some(activate(&row.key))
+                };
+                if let Some(msg) = sent {
+                    self.apply(msg);
+                }
+            }
+        }
+
+        /// Thao tác của app lên dữ liệu (không qua người dùng).
+        pub fn external(&mut self, rng: &mut Rng, app: &mut App) {
+            match rng.below(4) {
+                0 => {
+                    let i = rng.below(self.sections.len());
+                    self.sections[i].collapsed = !self.sections[i].collapsed;
+                }
+                1 => {
+                    let all: Vec<(usize, usize)> = self
+                        .sections
+                        .iter()
+                        .enumerate()
+                        .flat_map(|(s, sec)| (0..sec.items.len()).map(move |i| (s, i)))
+                        .collect();
+                    if !all.is_empty() {
+                        let (s, i) = all[rng.below(all.len())];
+                        self.sections[s].items.remove(i);
+                    }
+                }
+                2 => {
+                    self.next_key += 1;
+                    let s = rng.below(self.sections.len());
+                    let at = rng.below(self.sections[s].items.len() + 1);
+                    self.sections[s]
+                        .items
+                        .insert(at, format!("k{}", self.next_key));
+                }
+                _ => {
+                    let all: Vec<String> = self
+                        .sections
+                        .iter()
+                        .flat_map(|s| s.items.iter().cloned())
+                        .collect();
+                    self.selected = if all.is_empty() || rng.chance(20) {
+                        None
+                    } else {
+                        Some(all[rng.below(all.len())].clone())
+                    };
+                }
+            }
+            app.sections = self.sections.clone();
+            app.selected = self.selected.clone();
+        }
+    }
+
+    fn toggle_of(_sections: &[Sec], key: &str) -> Msg {
+        toggle(key)
+    }
+
+    /// Chạy một kịch bản `ops` thao tác với hạt `seed`.
+    pub fn run(seed: u64, ops: usize) {
+        let mut rng = Rng::new(seed);
+        let (mut model, app) = Model::new(&mut rng);
+        let mut h = harness(app);
+        let mut when = String::new();
+        model.settle();
+        for step in 0..ops {
+            let mut keyed = false;
+            let choice = rng.below(100);
+            when = format!("seed {seed} bước {step} (chọn {choice})");
+            match choice {
+                // Phím điều hướng khi danh sách có focus.
+                0..=54 if model.focused => {
+                    let key = [
+                        NamedKey::ArrowUp,
+                        NamedKey::ArrowDown,
+                        NamedKey::ArrowDown,
+                        NamedKey::Home,
+                        NamedKey::End,
+                        NamedKey::Enter,
+                        NamedKey::Space,
+                        NamedKey::ArrowLeft,
+                        NamedKey::ArrowRight,
+                    ][rng.below(9)];
+                    when = format!("{when}: {key:?}");
+                    keyed = model.key(key);
+                    h.key(key);
+                }
+                // Nhấp một hàng đang thấy.
+                55..=69 => {
+                    let rows: Vec<WidgetId> = h
+                        .interactive_ids()
+                        .into_iter()
+                        .filter(|id| id.depth() == 4)
+                        .collect();
+                    if !rows.is_empty() {
+                        let id = rows[rng.below(rows.len())].clone();
+                        let key = match id.path().last() {
+                            Some(macon_ui::id::Segment::Keyed(k)) => k.as_str().to_owned(),
+                            other => panic!("{when}: id hàng lạ {other:?}"),
+                        };
+                        let is_item = model.sections.iter().any(|s| s.items.contains(&key));
+                        let count = if is_item && rng.chance(30) { 2 } else { 1 };
+                        when = format!("{when}: nhấp {key} x{count}");
+                        model.click(&key, count);
+                        h.click(&id);
+                        if count == 2 {
+                            h.advance(Duration::from_millis(50));
+                            h.click(&id);
+                        }
+                        h.advance(Duration::from_millis(600));
+                    }
+                }
+                // Con lăn.
+                70..=77 => {
+                    let lines = (rng.below(7) as f32) - 3.0;
+                    h.scroll_at(pt(100.0, 60.0), lines);
+                }
+                // Rời / quay lại danh sách bằng Tab.
+                78..=84 => {
+                    let back = rng.chance(50);
+                    model.stop = model.tab(back);
+                    model.focused = model.stop == 2;
+                    h.press(if back { "Shift+Tab" } else { "Tab" });
+                    when = format!("{when}: Tab (điểm dừng {})", model.stop);
+                }
+                // App đổi dữ liệu.
+                _ => {
+                    model.external(&mut rng, h.app_mut());
+                    // Danh sách rỗng có vùng rỗng: mất focus (và không vào vòng Tab) tới khi có hàng.
+                    if model.rows().is_empty() && model.stop == 2 {
+                        model.stop = 0;
+                        model.focused = false;
+                    }
+                    when = format!("{when}: app đổi dữ liệu");
+                }
+            }
+            h.render();
+            model.settle();
+            check(&mut h, &model, keyed, &when);
+        }
+        let _ = when;
+    }
+
+    fn check(h: &mut Harness<App>, model: &Model, keyed: bool, when: &str) {
+        assert_eq!(h.app().log, model.expected, "{when}: thông điệp");
+        assert_eq!(h.app().selected, model.selected, "{when}: mục chọn");
+        for (a, m) in h.app().sections.iter().zip(&model.sections) {
+            assert_eq!(a.collapsed, m.collapsed, "{when}: nhóm {}", a.key);
+        }
+        assert_eq!(active(h), model.active(), "{when}: hàng hoạt động");
+        // Tiêu điểm: danh sách có focus đúng như mô hình (Tab vào/ra luôn qua nút trước/sau).
+        assert_eq!(
+            h.focused() == Some(list_id()),
+            model.focused,
+            "{when}: focus của danh sách"
+        );
+        let rows = model.rows();
+        // Hình học: hàng thứ i nằm đúng i × 28 dp dưới đỉnh danh sách, rộng 240.
+        let top = h.rect_of(&list_id()).map(|r| r.origin.y);
+        if let Some(top) = top {
+            for (i, r) in rows.iter().enumerate() {
+                let got = rect(h, &r.key);
+                assert!(
+                    (got.origin.y - (top + i as f32 * ROW)).abs() < 1e-3
+                        && (got.size.height - ROW).abs() < 1e-3,
+                    "{when}: hàng {} sai chỗ: {got:?}, đỉnh {top}",
+                    r.key
+                );
+            }
+        }
+        // Hàng hoạt động còn trong cây; hàng thu không có trong cây.
+        if let Some(key) = &model.stored {
+            assert!(
+                h.rect_of(&row(key)).is_some(),
+                "{when}: hàng hoạt động {key} mất"
+            );
+        }
+        // Bàn phím đưa hàng hoạt động trọn vào khung cuộn.
+        if keyed && let Some(key) = &model.stored {
+            let sv = h.rect_of(&sv_id()).expect("sv");
+            let r = rect(h, key);
+            assert!(
+                r.origin.y >= sv.origin.y - 1e-3
+                    && r.origin.y + r.size.height <= sv.origin.y + sv.size.height + 1e-3,
+                "{when}: hàng hoạt động {key} ngoài khung: {r:?} / {sv:?}"
+            );
+        }
+        // Vòng focus: đúng một, trên hàng hoạt động, khi và chỉ khi danh sách có focus và có hàng thấy được.
+        let theme = Theme::light();
+        let list = h.render().clone();
+        let rings: Vec<Rect> = flat(&list)
+            .iter()
+            .filter_map(|p| match p {
+                Primitive::Rect(r)
+                    if r.border
+                        .as_ref()
+                        .is_some_and(|b| b.color == theme.colors.focus_ring)
+                        && (r.rect.size.width - 240.0).abs() < 1e-3 =>
+                {
+                    Some(r.rect)
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(rings.len() <= 1, "{when}: nhiều vòng focus {rings:?}");
+        if let (Some(ring), Some(key)) = (rings.first(), &model.stored) {
+            assert_eq!(
+                *ring,
+                rect(h, key),
+                "{when}: vòng focus lệch hàng hoạt động"
+            );
+            assert!(
+                model.focused,
+                "{when}: vòng focus khi danh sách không focus"
+            );
+        }
+        if !model.focused {
+            assert!(
+                rings.is_empty(),
+                "{when}: vòng focus khi danh sách không focus"
+            );
+        }
+    }
+}
+
+#[test]
+fn random_reference_model_agrees_with_the_widget() {
+    for seed in 1..=120u64 {
+        model::run(seed, 40);
+    }
+}
+
+#[test]
+fn the_reference_model_is_deterministic_and_actually_exercises_every_key() {
+    // Cùng hạt cho cùng kịch bản; và mô hình thật sự chạm mọi nhánh (không rỗng).
+    let mut a = model::Rng::new(7);
+    let mut b = model::Rng::new(7);
+    let xs: Vec<u64> = (0..8).map(|_| a.next()).collect();
+    let ys: Vec<u64> = (0..8).map(|_| b.next()).collect();
+    assert_eq!(xs, ys);
+    let mut rng = model::Rng::new(3);
+    let (mut m, _) = model::Model::new(&mut rng);
+    m.settle();
+    m.focused = true;
+    for key in [
+        NamedKey::ArrowDown,
+        NamedKey::ArrowLeft,
+        NamedKey::ArrowRight,
+        NamedKey::Enter,
+        NamedKey::Space,
+        NamedKey::End,
+        NamedKey::Home,
+        NamedKey::ArrowUp,
+    ] {
+        let _ = m.key(key);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Đo hiệu năng (R0-BENCH)
+// ---------------------------------------------------------------------------------------------
+
+/// Percentile `q` (0..=1) của các mẫu đã sắp xếp.
+fn pct(samples: &[Duration], q: f64) -> Duration {
+    let last = samples.len() - 1;
+    samples[((last as f64 * q).round() as usize).min(last)]
+}
+
+/// Chỉ in số, không assert thời gian (máy dùng chung). Có assert về tính đúng: sau 100 lần ↓ mục hoạt động phải đúng.
+/// Chạy: `cargo test --release -p macon-ui --test list -- --ignored --nocapture bench`.
+#[test]
+#[ignore = "bench: chạy với --release --ignored --nocapture"]
+fn bench_list_rows() {
+    for n in [300usize, 10_000] {
+        let t = Instant::now();
+        let mut h = harness(App::flat(n));
+        h.render();
+        let first = t.elapsed();
+
+        let mut forced = Vec::new();
+        for _ in 0..30 {
+            let t = Instant::now();
+            h.render();
+            forced.push(t.elapsed());
+        }
+        forced.sort();
+
+        focus_list(&mut h);
+        let mut keys = Vec::new();
+        for _ in 0..100 {
+            let t = Instant::now();
+            h.key(NamedKey::ArrowDown);
+            keys.push(t.elapsed());
+        }
+        keys.sort();
+        assert_eq!(
+            active(&h),
+            Some("i100".to_owned()),
+            "100 lần ↓ từ mục đầu (i0)"
+        );
+        println!(
+            "list n={n:>6}: khung đầu {first:?}; khung ép vẽ, không có gì đổi, p50 {:?} p95 {:?}; \
+             một lần nhấn ↓ (nhấn+nhả, dựng lại, cuộn vào khung) p50 {:?} p95 {:?} p99 {:?}",
+            pct(&forced, 0.5),
+            pct(&forced, 0.95),
+            pct(&keys, 0.5),
+            pct(&keys, 0.95),
+            pct(&keys, 0.99),
+        );
+    }
 }
