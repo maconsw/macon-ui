@@ -1,0 +1,16 @@
+rect 0.00,0.00 600.00x120.00 fill=#FAFAFAFF r=0.00 border=none
+clip 0.00,0.00 600.00x36.00
+  rect 0.00,0.00 600.00x36.00 fill=#F0F0F0FF r=0.00 border=none
+  text 13.00,10.50 "●" size=12.00 family=SansSerif max_w=- color=#2C7A30FF spans=0
+  rect 200.00,0.00 200.00x36.00 fill=#FFFFFFFF r=0.00 border=none
+  rect 200.00,34.00 200.00x2.00 fill=#1A56DBFF r=0.00 border=none
+  text 213.00,10.50 "◐" size=12.00 family=SansSerif max_w=- color=#8A5A00FF spans=0
+  text 228.00,9.00 "!" size=14.00 family=SansSerif max_w=- color=#8A5A00FF spans=0
+  text 379.00,10.50 "×" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  text 413.00,10.50 "✕" size=12.00 family=SansSerif max_w=- color=#B3261EFF spans=0
+clip 28.00,0.00 164.00x36.00
+  text 28.00,9.00 "Terminal" size=14.00 family=SansSerif max_w=- color=#595959FF spans=0
+clip 239.00,0.00 125.00x36.00
+  text 239.00,9.00 "Chờ nhập" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 428.00,0.00 136.00x36.00
+  text 428.00,9.00 "deploy" size=14.00 family=SansSerif max_w=- color=#595959FF spans=0
