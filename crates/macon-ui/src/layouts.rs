@@ -812,8 +812,8 @@ fn align_offset(align: Align, free: f32) -> f32 {
 /// # Lỗi
 ///
 /// [`LayoutError::InvalidViewport`] nếu viewport không hữu hạn, âm hoặc lớn hơn [`MAX_DIMENSION`]
-/// (viewport 0 là hợp lệ: gốc cỡ 0, con `Fill` và con rỗng cũng cỡ 0; còn con `Fixed` giữ cỡ của nó và
-/// tràn ra ngoài, nút `Hug`/`Fill` giữ sàn chiều cao 32 dp); [`LayoutError::Reconcile`] nếu cây trùng khóa. Không
+/// (viewport 0 là hợp lệ: gốc cỡ 0, con `Fill` và con rỗng cũng cỡ 0 trừ khi `min_size` buộc lớn hơn; còn
+/// con `Fixed` giữ cỡ của nó và tràn ra ngoài, nút `Hug`/`Fill` giữ sàn chiều cao 32 dp); [`LayoutError::Reconcile`] nếu cây trùng khóa. Không
 /// panic với đầu vào bất kỳ.
 pub fn layout<Msg>(
     root: &Element<Msg>,

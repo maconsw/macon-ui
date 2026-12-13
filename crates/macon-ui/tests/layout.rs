@@ -435,6 +435,33 @@ case!(
     [(0.0, 0.0, 20.0, 10.0), (20.0, 0.0, 0.0, 0.0)]
 );
 
+// Viewport 0 không xóa sàn chiều cao 32 dp của nút (nút tràn ra ngoài) và `min_size` vẫn thắng.
+case!(
+    zero_viewport_button_hug_keeps_the_height_floor,
+    El::column(vec![El::button("OK", ())]),
+    (0.0, 0.0),
+    1.0,
+    [(0.0, 0.0, 38.0, 32.0)]
+);
+
+case!(
+    zero_viewport_button_fill_height_keeps_the_height_floor,
+    El::column(vec![El::button("OK", ()).height(Length::Fill(1.0))]),
+    (0.0, 0.0),
+    1.0,
+    [(0.0, 0.0, 38.0, 32.0)]
+);
+
+case!(
+    zero_viewport_fill_child_still_honours_min_size,
+    El::row(vec![
+        El::stack(vec![]).fill().min_size(Size::new(10.0, 5.0))
+    ]),
+    (0.0, 0.0),
+    1.0,
+    [(0.0, 0.0, 10.0, 5.0)]
+);
+
 /// Bản đo ghi lại `max_width` được hỏi; khi hỏi `max_width` ≤ 0 thì trả kích thước cố định để thấy
 /// chiều cao có lấy từ lần đo lại hay không.
 struct WidthRecorder {
