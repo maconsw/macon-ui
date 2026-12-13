@@ -1592,6 +1592,61 @@ fn ime_events_ignore_a_pending_key_outcome_and_follow_the_focus() {
     assert_eq!(h.app().log, ["preedit:ơ"]);
 }
 
+/// r3 #4: trên Windows, phím mà IME xử lý tới dưới dạng `Key::Unidentified` không chữ (winit: `VK_PROCESSKEY`
+/// → `NamedKey::Process`, engine không có tên này); thứ tự giữa `Ime::Commit` và `Key` của phím chốt chữ thì
+/// engine chưa bảo đảm. Quy tắc hiện tại (`crate::keyboard`, "Thứ tự sự kiện IME"): `TextInput` tới ngay sau
+/// lần nhấn có thể sinh chữ mà không ra chữ được coi là chữ của lần nhấn, nên đi tới đích của lần nhấn (`t`),
+/// kể cả khi app vừa đổi focus khi nhận lần nhấn đó. Khoá hành vi tạm thời cho tới khi engine gắn nguồn cho
+/// `TextInput` (việc engine trong `changes/U6.md`).
+#[test]
+fn an_ime_commit_right_after_a_textless_unidentified_press_goes_where_the_press_went() {
+    let mut h = harness(column(vec![term("t"), term("u")]));
+    h.click(&id("t"));
+    h.app_mut().focus_on_key_down = Some(id("u"));
+    let none = Modifiers::default();
+    raw_key(&mut h, Key::Unidentified, ButtonState::Pressed, false, none);
+    assert_eq!(
+        h.focused(),
+        Some(id("u")),
+        "app đổi focus khi nhận lần nhấn"
+    );
+    h.type_text("ấ");
+    raw_key(
+        &mut h,
+        Key::Unidentified,
+        ButtonState::Released,
+        false,
+        none,
+    );
+    assert_eq!(h.app().log, ["key:?:down", "text:ấ", "key:?:up"]);
+    assert_eq!(
+        h.app().forward_targets,
+        [Some(id("t")), Some(id("t")), Some(id("t"))],
+        "chữ chốt đi theo lần nhấn, không theo focus mới"
+    );
+}
+
+/// r3 #4: phím có tên không sinh chữ (Enter) không nạp ô văn bản: `TextInput` tới ngay sau nó là văn bản độc lập
+/// và đi tới widget đang focus lúc nó tới (`u`, focus app vừa đổi), không phải đích của Enter (`t`).
+#[test]
+fn an_ime_commit_right_after_a_named_non_text_press_follows_the_focus() {
+    let mut h = harness(column(vec![term("t"), term("u")]));
+    h.click(&id("t"));
+    h.app_mut().focus_on_key_down = Some(id("u"));
+    let none = Modifiers::default();
+    let enter = || Key::Named(NamedKey::Enter);
+    raw_key(&mut h, enter(), ButtonState::Pressed, false, none);
+    assert_eq!(h.focused(), Some(id("u")));
+    h.type_text("ấ");
+    raw_key(&mut h, enter(), ButtonState::Released, false, none);
+    assert_eq!(h.app().log, ["key:Enter:down", "text:ấ", "key:Enter:up"]);
+    assert_eq!(
+        h.app().forward_targets,
+        [Some(id("t")), Some(id("u")), Some(id("t"))],
+        "chữ độc lập theo focus; lần nhả theo lần nhấn"
+    );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Codex u6-r2: bảng đường phím, chữ hết hạn, focus đang chờ bị huỷ
 // ---------------------------------------------------------------------------------------------

@@ -28,6 +28,24 @@
 //!    trợ, hẹn giờ, focus cửa sổ...). `RedrawRequested` không làm hết hạn vì `Harness` (và host khác) có thể vẽ
 //!    một khung giữa hai sự kiện; khung đó xoá widget đích thì ô chuyển sang "không ai nhận".
 //!
+//! # Thứ tự sự kiện IME
+//!
+//! Engine (rev đang ghim, winit 0.30) **bảo đảm**: `Key` nhấn rồi ngay sau đó `TextInput` lấy từ `KeyEvent.text`
+//! của cùng phím. Engine **không bảo đảm** thứ tự giữa `Ime::Commit` (cũng tới dưới dạng `TextInput`, không gắn
+//! nguồn) và `Key` của phím làm IME chốt chữ: trên Windows thứ tự đó do `TranslateMessage` và IME quyết định,
+//! và chính engine ghi là chưa kiểm (`TextDedup`). Phím mà IME xử lý tới dưới dạng `Key::Unidentified` không chữ
+//! (winit: `VK_PROCESSKEY` → `NamedKey::Process`, tên mà engine không có nên đổi thành `Unidentified`). Lớp UI
+//! quy định:
+//! - commit tới **trước** `Key` của phím chốt, sau một sự kiện khác, hay sau một phím có tên không sinh chữ
+//!   (Enter, Tab...): văn bản độc lập, tới widget đang focus lúc nó tới;
+//! - commit tới **ngay sau** một lần nhấn có thể sinh chữ mà không ra chữ (gồm `Unidentified` của IME): coi là
+//!   chữ của lần nhấn đó, đi theo đích của lần nhấn: tới widget "app đóng vai" đã nhận lần nhấn kể cả khi app vừa
+//!   đổi focus lúc nhận nó; bị bỏ nếu lần nhấn bị nuốt (`on_key` trả `Handled`, nút, không ai nhận).
+//!
+//! Khi app không đổi focus giữa chừng, hai thứ tự cho cùng đích (widget đang focus đã nhận lần nhấn). Phân biệt
+//! chắc chắn chữ của phím với chữ IME cần engine gắn nguồn cho `TextInput` (việc engine `E-TEXT-SRC` trong
+//! `changes/U6.md`); thứ tự thật trên Windows chưa kiểm trên máy thật.
+//!
 //! # Bảng chuyển
 //!
 //! | Sự kiện | Bảng đường phím | Ô văn bản | Focus đang chờ |
@@ -47,9 +65,9 @@
 //! hoặc cửa sổ mất focus, khi đang giữ); chữ của một lần nhấn tới đúng nơi lần nhấn tới (hoặc bị bỏ cùng nó),
 //! văn bản độc lập tới widget đang focus; focus đang chờ không bao giờ thắng một lần đổi focus đến sau nó.
 //!
-//! Giới hạn: engine chưa báo phím vật lý, nên khóa là phím logic chuẩn hoá chữ thường (`P` rồi `p` là một
-//! phím; `!` rồi `1` khi thả Shift trước là hai phím, mục của `!` nằm lại tới lần nhấn `!` kế tiếp hoặc mất
-//! focus cửa sổ).
+//! Giới hạn: engine (rev đang ghim) chưa báo phím vật lý, nên khóa là phím logic chuẩn hoá chữ thường (`P` rồi
+//! `p` là một phím; `!` rồi `1` khi thả Shift trước là hai phím, mục của `!` nằm lại tới lần nhấn `!` kế tiếp
+//! hoặc mất focus cửa sổ). Sửa khi engine có phím vật lý (việc `U6-KEY-PHYS` trong `changes/U6.md`).
 
 use crate::engine::input::{Key, Modifiers, NamedKey};
 use crate::id::WidgetId;
