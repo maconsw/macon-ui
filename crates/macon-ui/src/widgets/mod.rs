@@ -23,7 +23,12 @@
 //! và `Button` (`button.rs`): chúng là các biến thể sẵn có của
 //! [`ElementKind`](crate::components::ElementKind), nên chưa có struct mô tả hay builder riêng; hàm vẽ là
 //! `pub(crate)` và do [`paint`](crate::paint::paint) gọi.
+//!
+//! `Canvas` (`canvas.rs`, U-CANVAS) là widget đầu tiên có struct mô tả và builder riêng ([`Canvas`](canvas::Canvas)); phần
+//! vẽ gọi painter của app qua bộ nhớ đệm theo `WidgetId` (xem tài liệu module `canvas` về hợp đồng "painter không được
+//! gọi mỗi khung"). Vì `dispatch` còn là khung rỗng, hàm đổi sự kiện của canvas (`translate`...) là `pub(crate)` chờ U6.
 
 pub mod button;
+pub mod canvas;
 pub mod label;
 pub mod panel;

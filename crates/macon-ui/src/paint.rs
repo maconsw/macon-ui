@@ -29,7 +29,7 @@ use crate::id::WidgetId;
 use crate::layouts::{Insets, LayoutNode, LayoutTree, effective_padding, snap_to_pixel};
 use crate::runtime::UiRuntime;
 use crate::themes::{ColorRole, Theme};
-use crate::widgets::{button, label, panel};
+use crate::widgets::{button, canvas, label, panel};
 use std::fmt;
 
 /// Experimental: Đầu vào của [`paint`].
@@ -163,6 +163,10 @@ pub fn paint<Msg>(
                 | ElementKind::Column
                 | ElementKind::Stack
                 | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
+                ElementKind::Canvas { canvas: spec } => {
+                    canvas::paint(&mut painter, &ctx, spec, input, runtime.canvas_store())?;
+                    None
+                }
             };
             if let Some(surface) = painted {
                 child_backdrop = surface;
@@ -184,6 +188,10 @@ pub fn paint<Msg>(
         painter.set_clip(ring.clip);
         painter.rect(ring.rect);
     }
+    // Bộ nhớ đệm của canvas không còn trong cây (biến mất hoặc đổi loại: K1) thì bỏ.
+    runtime
+        .canvas_store()
+        .retain(|id| layout.get(id).is_some_and(|node| node.tag == "canvas"));
     painter.finish()
 }
 
@@ -236,6 +244,7 @@ fn focus_ring<Msg>(
         ElementKind::Panel => theme.radius.medium,
         ElementKind::Button { .. } => theme.radius.small,
         ElementKind::Label { .. }
+        | ElementKind::Canvas { .. }
         | ElementKind::Row
         | ElementKind::Column
         | ElementKind::Stack
@@ -341,6 +350,13 @@ impl<'a> Painter<'a> {
     /// Thêm đoạn chữ.
     pub(crate) fn text(&mut self, text: TextPrimitive) {
         self.push(Primitive::Text(text));
+    }
+
+    /// Thêm một nhóm clip dựng sẵn (canvas): nhóm đã mang vùng clip của riêng nó nên được đặt ở cấp trên
+    /// cùng, không bọc thêm clip của nút. Nội dung được chuyển vào, không clone.
+    pub(crate) fn clip_group(&mut self, group: ClipGroup) {
+        self.set_clip(None);
+        self.push(Primitive::Clip(group));
     }
 
     fn push(&mut self, primitive: Primitive) {

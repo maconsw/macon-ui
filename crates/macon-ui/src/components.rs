@@ -11,6 +11,7 @@ use crate::engine::geometry::Size;
 use crate::id::Key;
 use crate::layouts::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::ColorRole;
+use crate::widgets::canvas::Canvas;
 
 /// Experimental: Vai trò chữ (chọn kiểu chữ trong `Typography`, xem `Typography::style_for`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -132,6 +133,11 @@ pub enum ElementKind<Msg> {
     Stack,
     /// Vùng cuộn dọc chứa con.
     ScrollView,
+    /// Vùng app tự vẽ (xem [`crate::widgets::canvas`]).
+    Canvas {
+        /// Mô tả canvas (painter, bộ nhận sự kiện...).
+        canvas: Canvas<Msg>,
+    },
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -145,6 +151,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Column => "column",
             Self::Stack => "stack",
             Self::ScrollView => "scroll_view",
+            Self::Canvas { .. } => "canvas",
         }
     }
 }

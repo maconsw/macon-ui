@@ -196,6 +196,8 @@ pub struct UiRuntime {
     states: std::collections::HashMap<WidgetId, Entry>,
     order: Vec<WidgetId>,
     capture: crate::capture::PointerCapture,
+    /// Bộ nhớ theo id của các canvas (bộ nhớ đệm lệnh vẽ, cỡ và vùng IME đã báo); dùng chung giữa các bản clone.
+    canvas: crate::widgets::canvas::CanvasStore,
 }
 
 impl UiRuntime {
@@ -300,6 +302,11 @@ impl UiRuntime {
     /// Experimental: Pointer capture có thể sửa (nơi gọi `begin`/`release`/hủy theo sự kiện).
     pub fn capture_mut(&mut self) -> &mut crate::capture::PointerCapture {
         &mut self.capture
+    }
+
+    /// Bộ nhớ của canvas (`paint` ghi bộ nhớ đệm qua `&UiRuntime`).
+    pub(crate) fn canvas_store(&self) -> &crate::widgets::canvas::CanvasStore {
+        &self.canvas
     }
 }
 
