@@ -810,6 +810,10 @@ fn translate_y(r: Rect, dy: f32) -> Rect {
     Rect::new(Point::new(r.origin.x, r.origin.y + dy), r.size)
 }
 
+/// Sai số cho phép (pixel vật lý) khi so hành trình của con trượt với một pixel: phép trừ `f32` của hai độ dài dp đã
+/// snap (hoặc sàn `min_target`) lệch cỡ ulp so với số pixel nguyên (xem `scroll_info`).
+const TRAVEL_EPSILON_PX: f32 = 1e-3;
+
 /// Hình thanh cuộn của `ScrollView` có `rect` (đã dời theo tổ tiên cuộn), độ lệch `offset` trong `[0, max]`, vùng
 /// nhìn (`content`) cao `view`. Con trượt dài `track * view / (view + max)`, không ngắn hơn `controls.min_target`, và chỉ
 /// có khi còn ít nhất một pixel vật lý hành trình (xem [`ScrollInfo::thumb`]).
@@ -834,14 +838,14 @@ fn scroll_info(
     let thumb_len = (len * view / (view + max)).clamp(min_len, len);
     // Con trượt phải còn ít nhất một pixel vật lý hành trình (trước snap; snap hai cạnh làm độ dài lệch tối đa lên trần
     // của nó, nên sau snap hành trình vẫn > 0). Không thì không có con trượt: không vẽ, không nhận nhấn, không capture
-    // (dải ngắn hơn hay bằng `min_target` rơi vào đây); con lăn và phím vẫn cuộn.
-    let pixel = if scale.is_finite() && scale > 0.0 {
-        1.0 / scale
-    } else {
-        0.0
-    };
+    // (dải ngắn hơn hay bằng `min_target` rơi vào đây); con lăn và phím vẫn cuộn. So sánh **theo pixel vật lý** với dung sai
+    // `TRAVEL_EPSILON_PX`: `len` và `thumb_len` là số thực dp, nên `len - thumb_len` ở scale 1,25 (dải 31 px, con trượt 30 px)
+    // ra 0,79999924 dp thay vì 0,8 và so với `1 / scale` sẽ sai một ulp.
     let travel = len - thumb_len;
-    let draggable = travel > 0.0 && travel >= pixel;
+    // `scale` không hợp lệ (không snap được): chỉ cần `travel > 0`.
+    let one_pixel =
+        !(scale.is_finite() && scale > 0.0) || travel * scale >= 1.0 - TRAVEL_EPSILON_PX;
+    let draggable = travel > 0.0 && one_pixel;
     let thumb = (max > 0.0 && track.size.width > 0.0 && len > 0.0 && draggable).then(|| {
         let top = track.origin.y + travel * (offset / max);
         snap_rect(

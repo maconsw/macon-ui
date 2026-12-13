@@ -1945,6 +1945,38 @@ fn a_drag_does_not_jump_back_when_the_thumb_reappears_without_a_pointer_move_bet
     mouse(&mut h, ButtonState::Released, pt(197.0, 60.0));
 }
 
+fn track_of(view_h: f32, scale: f32) -> (f32, Option<Rect>) {
+    let root: El = El::column(vec![
+        El::scroll_view(boxes(30, 40.0))
+            .with_key("sv")
+            .width(Length::Fixed(120.0))
+            .height(Length::Fixed(view_h)),
+    ]);
+    let info = laid_out(&root, scale, 0.0)
+        .get(&sv())
+        .and_then(|node| node.scroll)
+        .expect("sv là ScrollView");
+    assert!(info.max_offset > 0.0);
+    (info.track.size.height * scale, info.thumb)
+}
+
+#[test]
+fn a_track_with_exactly_one_physical_pixel_of_travel_keeps_its_thumb_at_every_scale() {
+    // Con trượt có sàn `min_target` = 24 dp = `24 × scale` px; dải dài hơn sàn đúng một pixel vật lý.
+    for scale in [1.0_f32, 1.25, 1.5, 2.0] {
+        let floor_px = 24.0 * scale;
+        for (extra_px, expect) in [(-1.0, false), (0.0, false), (1.0, true), (2.0, true)] {
+            let (track_px, thumb) = track_of((floor_px + extra_px) / scale, scale);
+            approx(track_px, floor_px + extra_px, 1e-3, "dải đúng số pixel");
+            assert_eq!(
+                thumb.is_some(),
+                expect,
+                "scale {scale}: dải {track_px} px, sàn {floor_px} px"
+            );
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Codex u7-r2 (B): vòng đời yêu cầu cuộn (bảng ở `changes/U7.md`)
 // ---------------------------------------------------------------------------------------------
