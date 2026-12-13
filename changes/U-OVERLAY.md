@@ -36,6 +36,25 @@ Chi tiết ở `//!` của `widgets/modal.rs` (cấu trúc, layout, vẽ) và `d
 - **Hai modal chồng nhau:** modal đứng sau trong cây là modal trên: nó giữ focus, Tab, nhấp và Esc. Đóng modal trên thì
   focus về nơi nó đã lưu (thường trong modal dưới); đóng modal dưới trước thì focus đã lưu của nó truyền cho modal trên.
 
+## Bảng hành động × trạng thái (review overlay-r1)
+
+**Một định nghĩa "modal trên cùng":** nút `modal` đứng sau cùng theo thứ tự duyệt trước (`focus_scope_root`). Phạm vi
+focus, hit-test, Esc (bước 1.6) và việc ai nhận focus khi mở (`settle_overlays`) đều đọc cùng một giá trị đó, không đọc
+thứ tự mở. **Một luật vô hiệu:** nút vô hiệu không phát thông điệp ở mọi đường (`activation_messages` trả rỗng), nhưng
+vẫn chặn phần bên dưới. **Một luật vùng nhìn:** widget trong cây con của modal nằm hoàn toàn ngoài viewport có vùng rỗng
+(không bấm được, không focus được); `Placement::TopCenter` kẹp nội dung vào trong vùng phủ.
+
+| Trạng thái \ Hành động | Nhấn (chuột chính) | Nhả | Esc | Tab / Shift+Tab | Kích hoạt phím (Enter/Space) |
+|---|---|---|---|---|---|
+| Nút trong modal trên cùng | focus + capture | trên chính nó: `on_press` | widget không giữ Esc: `on_dismiss` của modal trên cùng | vòng trong modal trên cùng | `on_press` |
+| Scrim của modal trên cùng | capture, không focus | trên scrim: `on_dismiss` | `on_dismiss` | (không focus được) | (không focus được) |
+| Scrim của modal trên cùng **vô hiệu** | không gì (không capture), vẫn chặn | không gì | nuốt, **không** `on_dismiss`, không lọt ra app | vẫn vòng trong modal | (không focus được) |
+| Nút trong modal **dưới** (bị modal khác che), mở trước hay sau modal trên | thuộc scrim của modal trên | `on_dismiss` của modal **trên** | `on_dismiss` của modal **trên** | không vào vòng | không focus được nên không nhận |
+| Nút ở lớp nền (bị modal che) | thuộc scrim | `on_dismiss` | `on_dismiss` | không vào vòng | không focus được (đang focus thì mất focus khi modal mở) |
+| Nút trong modal **ngoài viewport** (nội dung cao hơn cửa sổ) | không trúng | không click | (như hàng 1, theo widget đang focus) | bỏ qua | không focus được |
+| Mở modal **dưới** khi modal trên đang mở | | | | focus ở modal trên không đổi | |
+| Đóng modal trên cùng | | | | focus về nơi đã lưu: widget cũ trong modal ngay dưới, hoặc (nếu modal dưới mở sau) widget đầu/`initial_focus` của nó | |
+
 ## Hàng trong bảng `classify` (ADR 0017 QĐ-2, H1)
 
 | Thay đổi | Bit | Vì sao |
