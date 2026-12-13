@@ -1,9 +1,8 @@
 //! Test của phần vẽ Panel/Label/Button (U4): golden `DisplayList`, audit tương phản và cỡ chữ, độ sâu clip,
 //! vòng focus, trạng thái, fuzz xác định. Chạy thuần CPU, không font, không GPU.
 //!
-//! Golden nằm ở `tests/golden/paint/`; ghi lại bằng `MACON_UI_UPDATE_GOLDEN=1`. Layout trong test là bản
-//! giữ chỗ của `layout()` (xếp mọi vùng chứa theo cột), nên hình học golden sẽ đổi khi U3 merge: sinh lại
-//! golden một lần và đọc diff.
+//! Golden nằm ở `tests/golden/paint/`; ghi lại bằng `MACON_UI_UPDATE_GOLDEN=1`. Layout trong test là `layout()` thật của U3
+//! (đo giả 0,5 em/ký tự), nên hình học golden theo đúng U3 và đo chữ theo vai trò.
 
 use std::path::PathBuf;
 
@@ -39,7 +38,7 @@ fn golden_path(name: &str) -> PathBuf {
         .join(format!("{name}.txt"))
 }
 
-/// Một cảnh: cây, layout (giữ chỗ, đo giả 0,5 em/ký tự), runtime và id theo thứ tự duyệt trước.
+/// Một cảnh: cây, layout (`layout()` thật, đo giả 0,5 em/ký tự), runtime và id theo thứ tự duyệt trước.
 struct Scene {
     root: El,
     tree: LayoutTree,
@@ -552,7 +551,8 @@ fn button_text_wider_than_content_starts_at_the_left_edge() {
     ]);
     let scene = Scene::light(root, (200.0, 100.0));
     let t = texts(&scene.paint());
-    assert_eq!(t[0].origin.x, 0.0);
+    // Vùng nội dung bắt đầu sau padding mặc định của nút (`spacing.md`, U3); chữ rộng hơn thì không bị đẩy sang trái.
+    assert_eq!(t[0].origin.x, scene.theme.spacing.md);
 }
 
 // ---------------------------------------------------------------------------------------------
