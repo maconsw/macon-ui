@@ -21,7 +21,7 @@ use crate::engine::display_list::{
 };
 use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::id::WidgetId;
-use crate::layouts::{Insets, LayoutNode, LayoutTree, snap_to_pixel};
+use crate::layouts::{Insets, LayoutNode, LayoutTree, effective_padding, snap_to_pixel};
 use crate::runtime::UiRuntime;
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::{button, label, panel};
@@ -130,7 +130,7 @@ pub fn paint<Msg>(
             let ctx = NodeCtx {
                 node,
                 style: element.style_props(),
-                padding: element.layout_props().padding,
+                padding: effective_padding(element, input.theme),
                 hovered: state.is_some_and(|s| s.hovered),
                 pressed: state.is_some_and(|s| s.pressed),
                 backdrop,

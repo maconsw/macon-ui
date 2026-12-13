@@ -542,6 +542,82 @@ fn button_text_is_centred_in_the_content_box() {
     assert_eq!(t[0].text, "OK");
 }
 
+/// Hộp chữ "OK" của kiểu chữ `Body` với đo giả 0,5 em/ký tự: 14 x 17,5 dp.
+const OK_BOX: (f32, f32) = (14.0, 17.5);
+
+/// Chữ của nút duy nhất trong cột phải nằm giữa rect nút (sai số một pixel vật lý do làm tròn), tính theo
+/// hộp chữ độc lập với layout; và hộp chữ + padding hiệu lực khớp `measured`.
+fn assert_button_text_centred(button: El, scale: f32, what: &str) {
+    let scene = Scene::new(
+        El::column(vec![button]).padding(Insets::all(16.0)),
+        (300.0, 100.0),
+        scale,
+        Theme::light(),
+    );
+    let node = &scene.tree.nodes()[1];
+    let t = texts(&scene.paint());
+    assert_eq!(t.len(), 1, "{what}");
+    let tol = 1.0 / scale + 1e-3;
+    let want_x = node.rect.origin.x + (node.rect.size.width - OK_BOX.0) / 2.0;
+    let want_y = node.rect.origin.y + (node.rect.size.height - OK_BOX.1) / 2.0;
+    assert!(
+        (t[0].origin.x - want_x).abs() <= tol,
+        "{what}: x {} lệch {want_x}",
+        t[0].origin.x
+    );
+    assert!(
+        (t[0].origin.y - want_y).abs() <= tol,
+        "{what}: y {} lệch {want_y}",
+        t[0].origin.y
+    );
+}
+
+#[test]
+fn button_text_is_centred_with_default_and_explicit_padding_at_both_scales() {
+    for scale in [1.0, 1.25] {
+        let what = |s: &str| format!("{s}, scale {scale}");
+        // Không gọi `.padding()`: layout dùng padding mặc định của nút.
+        assert_button_text_centred(El::button("OK", ()), scale, &what("mặc định, Hug"));
+        assert_button_text_centred(
+            El::button("OK", ()).width(Length::Fixed(120.0)),
+            scale,
+            &what("mặc định, rộng cố định"),
+        );
+        assert_button_text_centred(
+            El::button("OK", ())
+                .width(Length::Fixed(120.0))
+                .height(Length::Fixed(48.0)),
+            scale,
+            &what("mặc định, cao cố định"),
+        );
+        // Có `.padding()` tường minh (khác mặc định).
+        assert_button_text_centred(
+            El::button("OK", ()).padding(Insets::symmetric(20.0, 10.0)),
+            scale,
+            &what("tường minh, Hug"),
+        );
+        assert_button_text_centred(
+            El::button("OK", ())
+                .padding(Insets::symmetric(20.0, 10.0))
+                .width(Length::Fixed(120.0))
+                .height(Length::Fixed(48.0)),
+            scale,
+            &what("tường minh, cố định"),
+        );
+    }
+}
+
+#[test]
+fn default_button_padding_is_the_one_layout_measured_with() {
+    let scene = Scene::light(El::column(vec![El::button("OK", ())]), (300.0, 100.0));
+    let node = &scene.tree.nodes()[1];
+    let spacing = scene.theme.spacing;
+    // `measured` = hộp chữ + padding mặc định; hộp chữ suy ra từ nó phải đúng bằng hộp chữ đo được.
+    assert_eq!(node.measured.width, OK_BOX.0 + 2.0 * spacing.md);
+    assert_eq!(node.measured.height, OK_BOX.1 + 2.0 * spacing.xs);
+    assert_eq!(node.content.size.width, OK_BOX.0);
+}
+
 #[test]
 fn button_text_wider_than_content_starts_at_the_left_edge() {
     let root = El::column(vec![

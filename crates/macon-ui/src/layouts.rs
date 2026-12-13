@@ -553,6 +553,20 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
     }
 }
 
+/// Padding hiệu lực của `element`: padding đã đặt bằng `Element::padding` nếu có, ngược lại padding mặc
+/// định của loại widget (`Panel`, `Button`); đã kẹp vào `[0, MAX_DIMENSION]`.
+///
+/// Nguồn sự thật duy nhất: layout dùng nó để tính `measured`/`content`, paint dùng nó để suy ra hộp chữ của
+/// nút (`measured` trừ padding), nên hai bên không bao giờ lệch nhau.
+pub(crate) fn effective_padding<Msg>(element: &Element<Msg>, theme: &Theme) -> Insets {
+    let pad = if element.has_explicit_padding() {
+        element.layout_props().padding
+    } else {
+        kind_layout(element.kind(), theme).padding
+    };
+    sane_insets(pad)
+}
+
 /// Mọi thứ layout cần biết về một phần tử, đã làm sạch.
 struct Item<'a> {
     props: &'a LayoutProps,
@@ -856,11 +870,6 @@ pub fn layout<Msg>(
         .map(|&(element, _, _)| {
             let k = kind_layout(element.kind(), theme);
             let props = element.layout_props();
-            let pad = if element.has_explicit_padding() {
-                props.padding
-            } else {
-                k.padding
-            };
             Item {
                 props,
                 mode: k.mode,
@@ -868,7 +877,7 @@ pub fn layout<Msg>(
                 text_style: theme.typography.style_for(element.style_props().text),
                 wrap: k.wrap && element.style_props().wrap,
                 shrinkable: k.shrinkable,
-                pad: sane_insets(pad),
+                pad: effective_padding(element, theme),
                 floor: sane(k.min_height),
                 clips: k.clips,
             }
