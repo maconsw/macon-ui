@@ -379,8 +379,8 @@ impl TextMeasure for HostMeasure<'_> {
 /// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
 ///   có thể đã đổi trạng thái);
-/// - `RedrawRequested` dựng lại (`view`, `reconcile`, `layout`) khi có đánh dấu, luôn `paint` và luôn
-///   `draw` đúng một lần. Nếu dựng lỗi, khung giữ cây, layout và state runtime (kể cả capture) của khung tốt cuối (hoặc rỗng) và lỗi nằm ở
+/// - `RedrawRequested` dựng lại (`view`, `reconcile`, `layout`) khi có đánh dấu, luôn `paint` và, khi
+///   [`with_draw`](Self::with_draw) là `true` (mặc định), `draw` đúng một lần. Nếu dựng lỗi, khung giữ cây, layout và state runtime (kể cả capture) của khung tốt cuối (hoặc rỗng) và lỗi nằm ở
 ///   [`UiApp::last_error`].
 ///
 /// Chưa hỗ trợ đổi tiêu đề cửa sổ.
@@ -456,8 +456,9 @@ where
         }
     }
 
-    /// Experimental: `false`: không gọi `host.draw` (vẫn chạy `view`, `layout`, `paint`). Dùng cho test
-    /// headless thật không cần GPU. Mặc định `true`.
+    /// Experimental: `false`: chỉ không gọi `host.draw`, tức không gửi `DisplayList` tới bộ vẽ; `view`, `layout`
+    /// và `paint` vẫn chạy (danh sách vẫn được dựng rồi bỏ). Dùng cho test headless thật không cần GPU.
+    /// Mặc định `true`.
     #[must_use]
     pub fn with_draw(mut self, present: bool) -> Self {
         self.present = present;
