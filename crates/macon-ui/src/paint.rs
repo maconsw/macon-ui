@@ -37,6 +37,7 @@ use crate::layouts::{Insets, LayoutNode, LayoutTree, effective_padding, snap_to_
 use crate::runtime::UiRuntime;
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::tabs::{TabFrame, TabFrames};
+use crate::widgets::text_input::{self, TextFrames};
 use crate::widgets::{button, canvas, label, modal, panel, scroll, tabs};
 use std::fmt;
 
@@ -58,6 +59,9 @@ pub struct PaintInput<'a> {
     /// người gọi `paint` trực tiếp không đổi font thì để mặc định 0. Chỉ [`Canvas`](crate::widgets::canvas::Canvas)
     /// đưa nó vào khoá bộ nhớ đệm.
     pub text_generation: u64,
+    /// Khung đã vẽ của các ô nhập văn bản (gốc chữ đã cuộn, vùng chọn, con trỏ), do `UiApp` dựng ngay trước khi vẽ bằng
+    /// `CaretMetrics` của host. `None` (gọi [`paint`] trực tiếp): ô vẽ chữ từ đầu vùng nội dung, không con trỏ.
+    pub(crate) text_frames: Option<&'a TextFrames>,
 }
 
 impl<'a> PaintInput<'a> {
@@ -69,7 +73,15 @@ impl<'a> PaintInput<'a> {
             focused: None,
             window_focused: true,
             text_generation: 0,
+            text_frames: None,
         }
+    }
+
+    /// Khung đã vẽ của các ô nhập văn bản (`UiApp`).
+    #[must_use]
+    pub(crate) fn with_text_frames(mut self, frames: &'a TextFrames) -> Self {
+        self.text_frames = Some(frames);
+        self
     }
 
     /// Experimental: Đặt widget đang focus.
@@ -256,6 +268,11 @@ pub(crate) fn paint_frames<Msg>(
                     frames.push(node.id.clone(), frame);
                     None
                 }
+                ElementKind::TextInput(spec) => {
+                    let frame = input.text_frames.and_then(|f| f.get(&node.id));
+                    text_input::paint(&mut painter, &ctx, spec, frame);
+                    None
+                }
             };
             if let Some(surface) = painted {
                 child_backdrop = surface;
@@ -340,7 +357,7 @@ fn focus_ring<Msg>(
     }
     let default_radius = match element.kind() {
         ElementKind::Panel => theme.radius.medium,
-        ElementKind::Button { .. } => theme.radius.small,
+        ElementKind::Button { .. } | ElementKind::TextInput(_) => theme.radius.small,
         ElementKind::Label { .. }
         | ElementKind::Canvas { .. }
         | ElementKind::Row

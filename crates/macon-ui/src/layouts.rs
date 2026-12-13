@@ -15,7 +15,7 @@ use crate::runtime::{ReconcileError, UiRuntime, resolve_ids};
 use crate::themes::Theme;
 
 /// Hệ số chiều cao dòng so với cỡ chữ; khớp hằng nội bộ của engine (`text/style.rs`).
-const LINE_HEIGHT_FACTOR: f32 = 1.25;
+pub(crate) const LINE_HEIGHT_FACTOR: f32 = 1.25;
 
 /// Experimental: Đo kích thước (dp) của chữ. Layout chỉ phụ thuộc trait này để test được không cần
 /// font: bản thật bọc `TextSystem::measure`/`Context::measure_text` của engine, bản test dùng
@@ -655,6 +655,14 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         ElementKind::TabBar(_) => KindLayout {
             clips: true,
             min_height: theme.controls.tab_bar_height,
+            ..base
+        },
+        // Lá cao `control_height` (chữ một dòng căn giữa theo chiều dọc); chữ không làm ô rộng ra (`Element::text_input`
+        // đặt bề rộng `Fill`), nên layout không đọc `value`: đổi chữ chỉ vẽ lại. Chữ dài hơn vùng nội dung cuộn ngang
+        // trong ô (`widgets::text_input`), cắt theo vùng nội dung lúc vẽ.
+        ElementKind::TextInput(_) => KindLayout {
+            padding: Insets::symmetric(theme.spacing.sm, 0.0),
+            min_height: theme.controls.control_height,
             ..base
         },
     }

@@ -238,6 +238,18 @@
 //! - Tab chọn nằm trong dải đã vẽ: khi dựng khung, [`settle_tabs`] đưa tab chọn vào dải (`TabStrip::reveal`) trừ khi
 //!   độ lệch hiện tại là lựa chọn của người dùng (chi tiết ở hàm).
 //!
+//! # Ô nhập văn bản (`TextInput`, U8b)
+//!
+//! Ô là widget focus được, đích con trỏ (hình `Text`), giữ mũi tên và Home/End (Enter khi có `on_submit`, Esc khi có
+//! `on_cancel`). Nó **không** có cách xử lý phím riêng ở bước định tuyến ([`handles_key`] là `false`): mọi phím nó nhận
+//! theo các bước trên (1.3, lần lặp, lần nhả), chữ đi kèm lần nhấn (bước 4), văn bản độc lập và `Ime*` được **chuyển
+//! tiếp** tới nó như tới canvas, rồi [`take_canvas_input`] đổi thành sự kiện chờ giao, nên chúng không bao giờ tới
+//! `Ui::on_platform_event`. Nhấn nút chính lên ô (sau khi focus và capture đã đặt) và rê khi ô giữ capture cũng thành sự
+//! kiện chờ giao (`PointerTo::Captor`, `PointerTo::Hover`). Cổng `UiApp::deliver_input` tính lại đích lúc giao bằng
+//! [`text_input_event`]: cùng vị từ phạm vi modal với canvas ([`canvas_in_scope`]), đích độc lập phải còn đang focus, ô không
+//! vô hiệu và có vùng; rồi `widgets::text_input::respond` áp lệnh soạn thảo. Chỉ một đường: không có chỗ nào khác sửa state
+//! soạn thảo theo sự kiện. Lần nhả phím tới ô bị nuốt.
+//!
 //! # Widget có vùng rỗng
 //!
 //! Widget có **vùng thấy được rỗng** là widget mà `rect` giao `clip` giao **viewport** (rect của gốc, tức cửa sổ)
@@ -264,7 +276,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use crate::app::UiHost;
-use crate::components::{Element, ElementKind, KeyCapture};
+use crate::components::{Element, ElementKind, KeyCapture, TextRole};
 use crate::engine::Error;
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{
@@ -277,10 +289,14 @@ use crate::keyboard::{KeyDest, Keyboard};
 use crate::layouts::{LayoutTree, ScrollInfo, intersect};
 use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
+use crate::text_edit::Preedit;
 use crate::themes::Theme;
 use crate::widgets::canvas::{Canvas, CanvasEvent, EventCtx, Life, ime_area_absolute, translate};
 use crate::widgets::scroll::ScrollIntent;
 use crate::widgets::tabs::{TabBar, TabFrame, TabFrames, TabHit, TabResponse, TabTarget};
+use crate::widgets::text_input::{
+    CaretMetrics, FrameInput, FrameSpec, TextEvent, TextFrames, TextInput, frame_of,
+};
 
 /// Khoảng chờ nhận diện nhấp đúp (đếm bằng hẹn giờ của UI).
 pub(crate) const DOUBLE_CLICK: Duration = Duration::from_millis(500);
@@ -314,10 +330,17 @@ pub(crate) enum Behavior<Msg> {
     /// Thanh tab: nhấp, nút giữa, con lăn và phím theo các hàm thuần của `TabBar` (mục "Thanh tab" ở `//!`).
     /// Là bản sao của thanh trong cây (O(số tab) mỗi lần dựng khung, cùng bậc với `view` dựng thanh).
     TabBar(Box<TabBar<Msg>>),
+    /// Ô nhập văn bản: phím, chữ, IME, nhấn và kéo chuột đi tới `widgets::text_input::respond` qua cổng giao (mục "Ô nhập
+    /// văn bản" ở `//!`). `role` là vai trò chữ của phần tử (kiểu chữ để đo và vẽ).
+    TextInput {
+        spec: Box<TextInput<Msg>>,
+        role: TextRole,
+    },
 }
 
-/// Không có nhánh `_`: thêm biến thể mới ở `ElementKind` phải thêm nhánh ở đây (quy tắc điểm nối).
-fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>) -> Behavior<Msg> {
+/// Không có nhánh `_`: thêm biến thể mới ở `ElementKind` phải thêm nhánh ở đây (quy tắc điểm nối). `role`: vai trò chữ
+/// của phần tử (`StyleProps::text`).
+fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, role: TextRole) -> Behavior<Msg> {
     match kind {
         ElementKind::Button { on_press, .. } => Behavior::Button {
             on_press: on_press.clone(),
@@ -338,6 +361,10 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>) -> Behavior<Msg> {
         | ElementKind::Column
         | ElementKind::Stack => Behavior::Inert,
         ElementKind::Canvas { canvas } => Behavior::Canvas(canvas.clone()),
+        ElementKind::TextInput(spec) => Behavior::TextInput {
+            spec: Box::new(spec.clone()),
+            role,
+        },
     }
 }
 
@@ -561,7 +588,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                         let empty = !(visible.width > 0.0 && visible.height > 0.0);
                         (node.rect, clip, empty, node.scroll)
                     });
-            let behavior = behavior_of(element.kind());
+            let behavior = behavior_of(element.kind(), element.style_props().text);
             let focusable = element.is_focusable() && !empty;
             let props = element.interaction_props();
             let is_modal = matches!(behavior, Behavior::Modal { .. });
@@ -569,7 +596,7 @@ impl<Msg: Clone> InputIndex<Msg> {
             // Nhận nút chính và phát gì đó: nút bấm, thanh tab, và canvas có bộ nhận (kể cả `focusable(false)`).
             // Canvas chỉ có hình con trỏ thì không, như nhãn chỉ có `cursor_icon`.
             let clickable = match &behavior {
-                Behavior::Button { .. } | Behavior::TabBar(_) => true,
+                Behavior::Button { .. } | Behavior::TabBar(_) | Behavior::TextInput { .. } => true,
                 Behavior::Canvas(canvas) => canvas.on_event.is_some(),
                 // Nút `modal` là đích con trỏ (scrim, `target` dưới đây) nhưng không phải widget tương tác.
                 Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } => false,
@@ -586,6 +613,8 @@ impl<Msg: Clone> InputIndex<Msg> {
                     canvas.key_capture,
                     canvas.on_event.is_some() || canvas.cursor != CursorIcon::Default,
                 ),
+                // Ô nhập: con trỏ chữ; giữ mũi tên, Home/End (Enter, Esc khi có thông điệp: `TextInput::key_capture`).
+                Behavior::TextInput { spec, .. } => (CursorIcon::Text, spec.key_capture(), false),
                 Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } => {
                     (CursorIcon::Default, KeyCapture::NONE, false)
                 }
@@ -1476,7 +1505,8 @@ fn press<Msg: Clone>(
         | Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Canvas(_)
-        | Behavior::Scroll => None,
+        | Behavior::Scroll
+        | Behavior::TextInput { .. } => None,
     });
     env.input.presses.cancel(TabButton::Middle);
     env.input.presses.press(TabButton::Primary, armed);
@@ -1560,7 +1590,8 @@ fn release<Msg: Clone>(
             | Behavior::Button { .. }
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
-            | Behavior::Scroll => activation_messages(node),
+            | Behavior::Scroll
+            | Behavior::TextInput { .. } => activation_messages(node),
         },
     };
     // Luôn vẽ lại: trạng thái nhấn vừa đổi (và độ lệch cuộn nếu vừa bấm nút cuộn của thanh tab).
@@ -1622,7 +1653,8 @@ pub(crate) fn commit_hover<Msg>(
             | Behavior::Button { .. }
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
-            | Behavior::Scroll => None,
+            | Behavior::Scroll
+            | Behavior::TextInput { .. } => None,
         });
     runtime.set_hover_part(part);
 }
@@ -1787,9 +1819,12 @@ fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
         Behavior::Modal { on_dismiss, .. } => on_dismiss.iter().cloned().collect(),
         // Nhấp vào thanh tab phụ thuộc vị trí (`tab_click`); phím đi qua `key_action`. `ScrollView` và canvas không
         // phát gì (canvas nhận lần nhấn qua bộ nhận của nó).
-        Behavior::TabBar(_) | Behavior::Inert | Behavior::Canvas(_) | Behavior::Scroll => {
-            Vec::new()
-        }
+        // Ô nhập phát thông điệp qua `respond` (cổng giao), không qua kích hoạt.
+        Behavior::TabBar(_)
+        | Behavior::Inert
+        | Behavior::Canvas(_)
+        | Behavior::Scroll
+        | Behavior::TextInput { .. } => Vec::new(),
     }
 }
 
@@ -1982,7 +2017,11 @@ pub(crate) fn scroll<Msg: Clone>(
                     }
                 }
                 // Nút `modal` (scrim) không cuộn; nó là gốc của phạm vi nên lần leo dừng ở đó (U-OVERLAY).
-                Behavior::Inert | Behavior::Button { .. } | Behavior::Modal { .. } => {}
+                // Ô nhập không cuộn theo con lăn (chữ cuộn ngang theo con trỏ): đường leo đi tiếp lên `ScrollView`.
+                Behavior::Inert
+                | Behavior::Button { .. }
+                | Behavior::Modal { .. }
+                | Behavior::TextInput { .. } => {}
             }
         }
         current = node.parent.filter(|&parent| parent >= lo);
@@ -2204,7 +2243,11 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
         Behavior::TabBar(bar) => !matches!(bar.key(key, &modifiers), TabResponse::Ignored),
         // Esc của modal là bước 1.6 (sau widget đang focus), không phải hành động riêng của nút `modal`.
         // Canvas không tự xử lý phím: phím tới nó được chuyển tiếp rồi giao cho bộ nhận qua cổng (`take_canvas_input`).
-        Behavior::Modal { .. } | Behavior::Inert | Behavior::Canvas(_) => false,
+        // Ô nhập cũng vậy: mọi phím tới nó được chuyển tiếp rồi giao qua cổng (mục "Ô nhập văn bản").
+        Behavior::Modal { .. }
+        | Behavior::Inert
+        | Behavior::Canvas(_)
+        | Behavior::TextInput { .. } => false,
     }
 }
 
@@ -2215,7 +2258,8 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
 fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
     match &node.behavior {
         // Canvas: "chuyển tiếp" tới chính nó, `take_canvas_input` đổi thành sự kiện chờ giao cho canvas.
-        Behavior::Inert | Behavior::Canvas(_) => true,
+        // Ô nhập: như canvas, "chuyển tiếp" tới chính nó rồi được giao qua cổng.
+        Behavior::Inert | Behavior::Canvas(_) | Behavior::TextInput { .. } => true,
         // Nút `modal` không focus được nên không bao giờ là đích của phím; chọn `false` cho đủ nhánh.
         Behavior::Button { .. }
         | Behavior::Modal { .. }
@@ -2247,7 +2291,8 @@ fn key_action<Msg: Clone>(
         Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Inert
-        | Behavior::Canvas(_) => activation_messages(node),
+        | Behavior::Canvas(_)
+        | Behavior::TextInput { .. } => activation_messages(node),
     })
 }
 
@@ -2479,7 +2524,8 @@ fn ready_for_keys<Msg>(runtime: &UiRuntime, node: &InputNode<Msg>) -> bool {
         | Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
-        | Behavior::TabBar(_) => true,
+        | Behavior::TabBar(_)
+        | Behavior::TextInput { .. } => true,
     }
 }
 
@@ -2499,7 +2545,8 @@ fn canvas_of<'a, Msg>(
         | Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
-        | Behavior::TabBar(_) => None,
+        | Behavior::TabBar(_)
+        | Behavior::TextInput { .. } => None,
     }
 }
 
@@ -2797,9 +2844,9 @@ pub(crate) fn report_ime_area(
     Ok(())
 }
 
-/// Sự kiện chờ giao cho canvas của một bước định tuyến (lấy ra khỏi `routed`): sự kiện con trỏ bước đó đã ghi, hoặc
-/// phím, `TextInput`, `Ime*` mà các bước phím đã **chuyển tiếp** tới một canvas (khi đó sự kiện không tới app nữa).
-/// Đích khác giữ nguyên.
+/// Sự kiện chờ giao của một bước định tuyến (lấy ra khỏi `routed`): sự kiện con trỏ bước đó đã ghi, hoặc phím,
+/// `TextInput`, `Ime*` mà các bước phím đã **chuyển tiếp** tới một canvas hay một ô nhập văn bản (khi đó sự kiện không
+/// tới app nữa). Đích khác giữ nguyên.
 pub(crate) fn take_canvas_input<Msg>(
     index: &InputIndex<Msg>,
     routed: &mut Routed<Msg>,
@@ -2811,7 +2858,7 @@ pub(crate) fn take_canvas_input<Msg>(
     let target = routed
         .target
         .as_ref()
-        .filter(|id| routed.forward && is_canvas(index, id))?
+        .filter(|id| routed.forward && receives_input(index, id))?
         .clone();
     routed.forward = false;
     routed.target = None;
@@ -2896,6 +2943,165 @@ pub(crate) fn deliver_input<Msg>(
 /// "Đường giao sự kiện × trạng thái modal" ở `changes/U-OVERLAY.md`): canvas nền vẫn được báo là đã mất chúng.
 fn canvas_in_scope<Msg>(index: &InputIndex<Msg>, id: &WidgetId) -> bool {
     index.in_scope(id)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ô nhập văn bản
+// ---------------------------------------------------------------------------------------------
+
+/// Mô tả của ô nhập `id` trong `index`, nếu `id` là ô nhập.
+pub(crate) fn text_input_of<'a, Msg>(
+    index: &'a InputIndex<Msg>,
+    id: &WidgetId,
+) -> Option<&'a TextInput<Msg>> {
+    match &index.node(id)?.behavior {
+        Behavior::TextInput { spec, .. } => Some(spec),
+        Behavior::Inert
+        | Behavior::Button { .. }
+        | Behavior::Modal { .. }
+        | Behavior::Canvas(_)
+        | Behavior::Scroll
+        | Behavior::TabBar(_) => None,
+    }
+}
+
+/// Đích chuyển tiếp mà cổng giao nhận thay app: canvas hay ô nhập văn bản ([`take_canvas_input`]).
+fn receives_input<Msg>(index: &InputIndex<Msg>, id: &WidgetId) -> bool {
+    is_canvas(index, id) || text_input_of(index, id).is_some()
+}
+
+/// Ô nhập đang focus (không vô hiệu), nếu có: chủ của con trỏ nhấp nháy và của vùng IME.
+pub(crate) fn focused_text_input<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &UiRuntime,
+) -> Option<WidgetId> {
+    focused_node(index, runtime)
+        .filter(|node| !node.disabled && matches!(node.behavior, Behavior::TextInput { .. }))
+        .map(|node| node.id.clone())
+}
+
+/// Bước (b) của cổng giao cho ô nhập văn bản (mục "Ô nhập văn bản" ở `//!`), gọi sau khi mọi chuyển trạng thái đã giao:
+/// đích của `pending` tính **lúc này** và sự kiện đã đổi sang [`TextEvent`], nếu đích là một ô nhập còn nhận được:
+///
+/// - phím, chữ, IME: đích do máy trạng thái bàn phím chọn; đích độc lập (`focused_only`) phải vẫn đang focus;
+/// - nhấn nút chính (`PointerTo::Captor`) và rê (`PointerTo::Hover`): chủ pointer capture lúc này;
+/// - mọi loại: ô nằm trong phạm vi modal hiện tại ([`canvas_in_scope`], cùng vị từ với canvas), không vô hiệu, có vùng.
+///
+/// `None`: đích không phải ô nhập (cổng thử đường canvas), hoặc ô không còn nhận (sự kiện bị bỏ), hoặc sự kiện không có
+/// nghĩa với ô (lần nhả phím, `ImeEnabled`).
+pub(crate) fn text_input_event<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &UiRuntime,
+    input: &InputState,
+    pending: &CanvasInput,
+) -> Option<(WidgetId, TextEvent)> {
+    let (id, event) = match pending {
+        CanvasInput::Keyboard {
+            event,
+            target,
+            focused_only,
+        } => {
+            let valid = !*focused_only
+                || focused_node(index, runtime)
+                    .is_some_and(|node| node.id == *target && ready_for_keys(runtime, node));
+            if !valid {
+                return None;
+            }
+            (target, event)
+        }
+        CanvasInput::Pointer {
+            event,
+            to: PointerTo::Captor | PointerTo::Hover,
+        } => (runtime.capture().owner()?, event),
+        CanvasInput::Pointer {
+            to: PointerTo::Released(_) | PointerTo::Listening(_),
+            ..
+        }
+        | CanvasInput::WindowFocus(_) => return None,
+    };
+    let node = index.node(id)?;
+    if !matches!(node.behavior, Behavior::TextInput { .. })
+        || node.disabled
+        || node.empty
+        || !canvas_in_scope(index, id)
+    {
+        return None;
+    }
+    Some((id.clone(), text_event(event, input.modifiers)?))
+}
+
+/// Sự kiện nền tảng đã tới ô nhập, theo nghĩa của ô. Lần nhả phím, `ImeEnabled`, nút khác nút chính: `None`.
+fn text_event(event: &PlatformEvent, modifiers: Modifiers) -> Option<TextEvent> {
+    match event {
+        PlatformEvent::Key {
+            key,
+            state: ButtonState::Pressed,
+            repeat,
+            modifiers,
+            ..
+        } => Some(TextEvent::Key {
+            key: key.clone(),
+            modifiers: *modifiers,
+            repeat: *repeat,
+        }),
+        PlatformEvent::TextInput(text) => Some(TextEvent::Commit(text.clone())),
+        PlatformEvent::ImePreedit { text, cursor } => {
+            Some(TextEvent::Preedit(Preedit::new(text.clone(), *cursor)))
+        }
+        PlatformEvent::ImeDisabled => Some(TextEvent::ImeEnded),
+        PlatformEvent::PointerButton {
+            button: PointerButton::Primary,
+            state: ButtonState::Pressed,
+            position,
+        } => Some(TextEvent::Press {
+            at: *position,
+            extend: modifiers.shift,
+        }),
+        PlatformEvent::PointerMoved { position } => Some(TextEvent::Drag { at: *position }),
+        _ => None,
+    }
+}
+
+/// Đồng bộ `value` (và `max_len`) của mọi ô nhập trong chỉ mục vừa dựng vào state soạn thảo của runtime (`set_edit`):
+/// ô mới (hay vừa bị đặt lại) nhận state mới, con trỏ ở cuối; ô cũ giữ con trỏ, vùng chọn và preedit, chuỗi trùng thì
+/// không đổi gì (`TextInput::synced`). Chỉ gọi khi `view` vừa được dựng lại (`UiApp::rebuild`). O(số node + tổng độ dài
+/// chuỗi của các ô).
+pub(crate) fn sync_text_values<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) {
+    for node in &index.nodes {
+        if let Behavior::TextInput { spec, .. } = &node.behavior {
+            let current = runtime.state(&node.id).and_then(|s| s.edit.clone());
+            runtime.set_edit(&node.id, Some(spec.synced(current)));
+        }
+    }
+}
+
+/// Khung đã vẽ của mọi ô nhập trong chỉ mục (`widgets::text_input::frame_of`), từ layout của cùng khung; ghi độ lệch
+/// cuộn ngang vào runtime. `UiApp` gọi ngay trước mỗi lần vẽ.
+pub(crate) fn text_frames<Msg>(
+    index: &InputIndex<Msg>,
+    layout: &LayoutTree,
+    runtime: &mut UiRuntime,
+    metrics: &mut dyn CaretMetrics,
+    input: &FrameInput<'_>,
+) -> TextFrames {
+    let mut frames = TextFrames::default();
+    for node in &index.nodes {
+        let Behavior::TextInput { spec, role } = &node.behavior else {
+            continue;
+        };
+        let Some(layout_node) = layout.get(&node.id) else {
+            continue;
+        };
+        let spec = FrameSpec {
+            style: input.theme.typography.style_for(*role),
+            placeholder: &spec.placeholder,
+            disabled: node.disabled,
+        };
+        if let Some(frame) = frame_of(&node.id, &spec, layout_node, runtime, metrics, input) {
+            frames.insert(node.id.clone(), frame);
+        }
+    }
+    frames
 }
 
 #[cfg(test)]
