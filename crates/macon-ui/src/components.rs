@@ -200,6 +200,8 @@ pub struct Element<Msg> {
     kind: ElementKind<Msg>,
     children: Vec<Element<Msg>>,
     layout: LayoutProps,
+    /// `padding` đã được gọi tường minh (kể cả với `Insets::ZERO`): chặn padding mặc định của loại widget.
+    padding_set: bool,
     interaction: InteractionProps,
 }
 
@@ -211,6 +213,7 @@ impl<Msg> Element<Msg> {
             kind,
             children: Vec::new(),
             layout: LayoutProps::default(),
+            padding_set: false,
             interaction: InteractionProps::default(),
         }
     }
@@ -310,9 +313,8 @@ impl<Msg> Element<Msg> {
 
     /// Experimental: Đặt `Length::Fill(1.0)` cho cả rộng và cao.
     ///
-    /// Giới hạn hiện tại: [`layout`](crate::layouts::layout) giữ chỗ chỉ thực hiện `Fill` theo chiều rộng
-    /// (hết bề rộng vùng nội dung của cha). Theo chiều cao, `Fill` đang được xử lý như `Hug` (vừa nội dung,
-    /// không chia phần chỗ còn lại), nên `fill()` chưa làm phần tử đầy chiều cao của cha.
+    /// Trên trục chính của cha, phần tử chia chỗ còn lại cùng các anh em `Fill` khác theo trọng số 1; trên
+    /// trục phụ, phần tử đầy vùng nội dung của cha (xem [`layout`](crate::layouts::layout)).
     #[must_use]
     pub fn fill(mut self) -> Self {
         self.layout.width = Length::Fill(1.0);
@@ -320,10 +322,12 @@ impl<Msg> Element<Msg> {
         self
     }
 
-    /// Experimental: Đặt khoảng đệm.
+    /// Experimental: Đặt khoảng đệm. Gọi hàm này (kể cả với `Insets::ZERO`) thay padding mặc định của
+    /// loại widget (`Panel`, `Button`).
     #[must_use]
     pub fn padding(mut self, p: Insets) -> Self {
         self.layout.padding = p;
+        self.padding_set = true;
         self
     }
 
@@ -362,7 +366,14 @@ impl<Msg> Element<Msg> {
         self
     }
 
-    /// Experimental: Thuộc tính layout hiện có.
+    /// Padding đã được đặt tường minh bằng [`Element::padding`] (layout dùng để biết khi nào thay padding
+    /// mặc định của loại widget).
+    pub(crate) fn has_explicit_padding(&self) -> bool {
+        self.padding_set
+    }
+
+    /// Experimental: Thuộc tính layout đã đặt bằng builder. `padding` ở đây là giá trị đã đặt, **không** gồm
+    /// padding mặc định của loại widget (`Panel`, `Button`); vùng nội dung hiệu lực là `LayoutNode::content`.
     pub fn layout_props(&self) -> &LayoutProps {
         &self.layout
     }

@@ -1,11 +1,23 @@
 //! Typed style API, design tokens (màu, typography, spacing, radius).
 //!
-//! Hiện có (experimental): hàm thuần tính độ tương phản WCAG 2.x cho màu của engine.
+//! Hiện có (experimental):
+//! - hàm thuần tính độ tương phản WCAG 2.x cho màu của engine (hợp alpha trong không gian tuyến tính, như
+//!   engine);
+//! - [`audit_text_contrast`]: duyệt một `DisplayList` và báo mọi đoạn chữ có tương phản với nền
+//!   dưới ngưỡng AA (dùng trong golden test của các widget).
 
-use crate::engine::geometry::Color;
+use std::collections::HashMap;
+
+use crate::engine::display_list::{ClipShape, DisplayList, Primitive, TextPrimitive};
+use crate::engine::geometry::{Color, Point, Rect, Size};
+use crate::engine::text::{MAX_FONT_DP, Span, TextStyle};
 
 /// Experimental: Tỉ lệ tương phản tối thiểu WCAG 2.x mức AA cho chữ thường.
 pub const WCAG_AA_NORMAL_TEXT: f32 = 4.5;
+
+/// Experimental: Tỉ lệ tương phản tối thiểu WCAG 2.x mức AA (tiêu chí 1.4.11) cho thành phần giao diện
+/// và đối tượng đồ hoạ (viền ô nhập, vòng focus, biểu tượng).
+pub const WCAG_AA_NON_TEXT: f32 = 3.0;
 
 /// Experimental: Màu đục từ `0xRRGGBB` (sRGB 8 bit mỗi kênh).
 pub const fn hex(rgb: u32) -> Color {
@@ -25,38 +37,661 @@ fn sanitize(channel: f32, fallback: f32) -> f64 {
     }
 }
 
+/// sRGB (đã kẹp về [0, 1]) sang tuyến tính, theo đúng công thức của engine và của WCAG.
+fn srgb_to_linear(v: f64) -> f64 {
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Tuyến tính sang sRGB, nghịch đảo của [`srgb_to_linear`].
+fn linear_to_srgb(l: f64) -> f64 {
+    if l <= 0.003_130_8 {
+        l * 12.92
+    } else {
+        1.055 * l.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+/// Hợp `src` lên `dst` như pipeline `ALPHA_BLENDING` của engine trên bề mặt sRGB: màu hợp trong không gian
+/// tuyến tính (`dst` là màu thẳng, không nhân trước alpha), alpha kết quả `sa + da * (1 - sa)`. Alpha NaN
+/// coi là đục; kênh màu NaN coi là 0, kênh ngoài [0, 1] bị kẹp.
+fn composite(src: Color, dst: Color) -> Color {
+    let sa = sanitize(src.a, 1.0);
+    let da = sanitize(dst.a, 1.0);
+    let mix = |s: f32, d: f32| {
+        let (s, d) = (sanitize(s, 0.0), sanitize(d, 0.0));
+        // Đục hoặc trong suốt hẳn: lấy nguyên kênh, không đi vòng qua tuyến tính (tránh sai số làm tròn).
+        if sa >= 1.0 {
+            s as f32
+        } else if sa <= 0.0 {
+            d as f32
+        } else {
+            linear_to_srgb(
+                (srgb_to_linear(s) * sa + srgb_to_linear(d) * (1.0 - sa)).clamp(0.0, 1.0),
+            ) as f32
+        }
+    };
+    Color::new(
+        mix(src.r, dst.r),
+        mix(src.g, dst.g),
+        mix(src.b, dst.b),
+        (sa + da * (1.0 - sa)) as f32,
+    )
+}
+
 /// Experimental: Hợp `fg` (có alpha) lên `bg` được coi là đục; kết quả đục (alpha = 1). Kênh ngoài [0, 1]
 /// bị kẹp, NaN ở kênh màu coi là 0, NaN ở alpha coi là đục.
+///
+/// Phép hợp làm trong **không gian tuyến tính** rồi đổi lại sRGB, đúng như engine: engine đổi màu sRGB
+/// sang tuyến tính trước khi trộn alpha trên bề mặt sRGB. Vì vậy đen α 0,5 trên trắng ra sRGB ≈ 0,735
+/// (độ sáng tương đối 0,5), không phải 0,5 như khi trộn thẳng trên kênh sRGB.
 pub fn blend_over(fg: Color, bg: Color) -> Color {
-    let a = sanitize(fg.a, 1.0);
-    let mix = |f: f32, b: f32| (sanitize(f, 0.0) * a + sanitize(b, 0.0) * (1.0 - a)) as f32;
-    Color::rgb(mix(fg.r, bg.r), mix(fg.g, bg.g), mix(fg.b, bg.b))
+    let c = composite(fg, Color::rgb(bg.r, bg.g, bg.b));
+    Color::rgb(c.r, c.g, c.b)
 }
 
 /// Experimental: Độ sáng tương đối WCAG 2.x của màu (bỏ qua alpha), trong [0, 1].
 pub fn relative_luminance(c: Color) -> f32 {
-    let lin = |ch: f32| {
-        let v = sanitize(ch, 0.0);
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
+    let lin = |ch: f32| srgb_to_linear(sanitize(ch, 0.0));
     (0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)) as f32
 }
 
 /// Experimental: Tỉ lệ tương phản WCAG 2.x giữa `fg` và `bg`, trong [1, 21]. `fg` có alpha được hợp
-/// lên `bg` trước; `bg` được coi là đục.
+/// lên `bg` trước (trong không gian tuyến tính, xem [`blend_over`]); `bg` được coi là đục.
 pub fn contrast_ratio(fg: Color, bg: Color) -> f32 {
-    let l_fg = f64::from(relative_luminance(blend_over(fg, bg)));
-    let l_bg = f64::from(relative_luminance(bg));
-    let (hi, lo) = if l_fg >= l_bg {
-        (l_fg, l_bg)
-    } else {
-        (l_bg, l_fg)
-    };
+    ratio_of_opaque(blend_over(fg, bg), bg)
+}
+
+/// Tỉ lệ tương phản WCAG giữa hai màu đã hợp xong (alpha bị bỏ qua), trong [1, 21].
+fn ratio_of_opaque(a: Color, b: Color) -> f32 {
+    let (l_a, l_b) = (
+        f64::from(relative_luminance(a)),
+        f64::from(relative_luminance(b)),
+    );
+    let (hi, lo) = if l_a >= l_b { (l_a, l_b) } else { (l_b, l_a) };
     ((hi + 0.05) / (lo + 0.05)) as f32
+}
+
+/// Experimental: Một đoạn chữ có tương phản với nền thấp hơn ngưỡng, do [`audit_text_contrast`] báo.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ContrastIssue {
+    /// Nội dung đoạn chữ.
+    pub text: String,
+    /// Gốc (góc trên-trái) của đoạn chữ, toạ độ dp tuyệt đối (đã cộng gốc của các viewport bao ngoài).
+    pub origin: Point,
+    /// Màu chữ (có thể có alpha).
+    pub fg: Color,
+    /// Màu nền đã hợp (đục) tại điểm thăm dò cho tương phản xấu nhất của màu này: một trong các điểm dọc dòng
+    /// đầu (xem [`audit_text_contrast`]); điểm đầu là `origin + (1, 1)`, hoặc điểm gần nhất trong clip nếu chữ
+    /// bị clip một phần.
+    pub bg: Color,
+    /// Tỉ lệ tương phản đo được.
+    pub ratio: f32,
+    /// Ngưỡng bị vi phạm ([`WCAG_AA_NORMAL_TEXT`]).
+    pub min: f32,
+}
+
+impl ContrastIssue {
+    /// Experimental: Dựng từ các trường (struct là `#[non_exhaustive]`).
+    pub const fn new(
+        text: String,
+        origin: Point,
+        fg: Color,
+        bg: Color,
+        ratio: f32,
+        min: f32,
+    ) -> Self {
+        Self {
+            text,
+            origin,
+            fg,
+            bg,
+            ratio,
+            min,
+        }
+    }
+}
+
+/// Một thứ đã vẽ lên lớp, kèm vùng clip hiệu lực (toạ độ tuyệt đối).
+struct Painted {
+    rect: Rect,
+    clip: Option<Rect>,
+    paint: Paint,
+}
+
+enum Paint {
+    /// Rect tô màu (có thể có alpha), bo góc `radius` dp (đã giới hạn như engine; 0 là góc vuông).
+    Fill { color: Color, radius: f32 },
+    /// Ảnh ghép của một viewport: nền của nó (có thể có alpha) và các rect đã vẽ bên trong.
+    Layer {
+        background: Color,
+        inner: Vec<Painted>,
+    },
+}
+
+/// Lớp đang duyệt: khung gốc (`below` là `None`) hoặc nội dung một viewport (`below` là lớp chứa nó).
+struct Scope<'a> {
+    /// Màu xoá của lớp: `clear` đã hợp lên đen với khung gốc, `background` của viewport với viewport.
+    base: Color,
+    /// Mọi thứ đã vẽ trên lớp này cho tới điểm đang duyệt.
+    painted: Vec<Painted>,
+    below: Option<&'a Scope<'a>>,
+}
+
+/// `p` có nằm trong hình chữ nhật bo góc `radius` (dp) không: ngoài hộp thì không; trong hộp thì phải nằm
+/// trong đường tròn bo ở góc nếu `p` rơi vào ô vuông góc. Cùng hình với khoảng cách có dấu của engine.
+fn in_rounded(rect: Rect, radius: f32, p: Point) -> bool {
+    if !rect.contains(p) {
+        return false;
+    }
+    if radius <= 0.0 {
+        return true;
+    }
+    let (right, bottom) = (
+        rect.origin.x + rect.size.width,
+        rect.origin.y + rect.size.height,
+    );
+    // Khoảng cách theo mỗi trục từ `p` vào tâm đường tròn góc gần nhất (0 nếu `p` không ở ô vuông góc).
+    let dx = (rect.origin.x + radius - p.x)
+        .max(p.x - (right - radius))
+        .max(0.0);
+    let dy = (rect.origin.y + radius - p.y)
+        .max(p.y - (bottom - radius))
+        .max(0.0);
+    dx * dx + dy * dy <= radius * radius
+}
+
+fn inside(r: &Painted, p: Point) -> bool {
+    let radius = match r.paint {
+        Paint::Fill { radius, .. } => radius,
+        Paint::Layer { .. } => 0.0,
+    };
+    in_rounded(r.rect, radius, p) && r.clip.is_none_or(|c| c.contains(p))
+}
+
+/// Giao hai hình chữ nhật; không giao thì trả rect kích thước 0 (không chứa điểm nào).
+fn intersect(a: Rect, b: Rect) -> Rect {
+    let x0 = a.origin.x.max(b.origin.x);
+    let y0 = a.origin.y.max(b.origin.y);
+    let x1 = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
+    let y1 = (a.origin.y + a.size.height).min(b.origin.y + b.size.height);
+    Rect::new(
+        Point::new(x0, y0),
+        Size::new((x1 - x0).max(0.0), (y1 - y0).max(0.0)),
+    )
+}
+
+/// Điểm thăm dò của chữ có gốc `origin` dưới `clip`: `origin + (1, 1)` nếu nó nằm trong clip và trong hộp chữ;
+/// nếu không thì điểm gần góc trên-trái nhất của phần giao giữa clip và hộp chữ `origin .. origin + extent`.
+/// Nếu hộp đó không giao clip nhưng hộp mở rộng về MỌI phía thêm `margin` (xem [`ink_margin`]: glyph có thể
+/// nhô khỏi gốc vì bearing âm) có giao, thì lấy góc trên-trái của phần giao đó. `None` nếu cả hai không giao,
+/// tức chữ bị clip hết. `extent` là cận trên của hộp chữ (xem [`text_extent_bound`]), nên chữ ngắn ở xa clip
+/// không bị thăm dò. Không có clip thì luôn là `origin + (1, 1)`.
+fn probe_point(origin: Point, extent: Size, margin: f32, clip: Option<Rect>) -> Option<Point> {
+    let probe = Point::new(origin.x + 1.0, origin.y + 1.0);
+    let Some(c) = clip else {
+        return Some(probe);
+    };
+    let axis = |probe: f32, origin: f32, extent: f32, lo: f32, size: f32| {
+        let hi = (lo + size).min(origin + extent + margin);
+        if probe >= lo && probe < hi {
+            return Some(probe);
+        }
+        let start = origin.max(lo);
+        if start < hi {
+            return Some(start);
+        }
+        let start = (origin - margin).max(lo);
+        (start < hi).then_some(start)
+    };
+    Some(Point::new(
+        axis(probe.x, origin.x, extent.width, c.origin.x, c.size.width)?,
+        axis(probe.y, origin.y, extent.height, c.origin.y, c.size.height)?,
+    ))
+}
+
+fn narrow(clip: Option<Rect>, to: Rect) -> Option<Rect> {
+    Some(clip.map_or(to, |c| intersect(c, to)))
+}
+
+/// Màu (có alpha) tại `p` của một lớp: bắt đầu từ `base`, chồng lần lượt những gì đã vẽ chứa `p`.
+fn color_at(base: Color, painted: &[Painted], p: Point) -> Color {
+    painted
+        .iter()
+        .filter(|r| inside(r, p))
+        .fold(base, |acc, r| match &r.paint {
+            Paint::Fill { color, .. } => composite(*color, acc),
+            Paint::Layer { background, inner } => composite(color_at(*background, inner, p), acc),
+        })
+}
+
+/// Màu (có alpha) riêng của từng lớp tại `p`, từ lớp `scope` (trên cùng) xuống khung gốc (cuối). Mỗi lớp quét
+/// `painted` của nó đúng một lần; dùng chung cho mọi màu chữ của cùng một đoạn (xem [`resolve`]).
+fn layer_colors(scope: &Scope<'_>, p: Point) -> Vec<Color> {
+    let mut out = Vec::new();
+    let mut at = Some(scope);
+    while let Some(s) = at {
+        out.push(color_at(s.base, &s.painted, p));
+        at = s.below;
+    }
+    out
+}
+
+/// Màu (đục) mà người dùng thấy tại một điểm, đúng thứ tự engine vẽ: viewport vẽ nội dung VÀ chữ vào texture
+/// riêng rồi mới blit texture lên lớp chứa nó. `layers` là kết quả của [`layer_colors`]. Nếu `text` là `Some`,
+/// một pixel chữ màu đó được vẽ lên lớp trên cùng sau mọi rect đã vẽ (trước khi lớp được ghép xuống dưới); nên
+/// chữ bán trong suốt trong viewport bán trong suốt bị suy giảm hai lần, như trên màn hình.
+fn resolve(layers: &[Color], text: Option<Color>) -> Color {
+    let mut shown: Option<Color> = None;
+    for (i, &own) in layers.iter().enumerate().rev() {
+        let own = match text {
+            Some(t) if i == 0 => composite(t, own),
+            _ => own,
+        };
+        shown = Some(shown.map_or(own, |below| composite(own, below)));
+    }
+    shown.unwrap_or(Color::BLACK)
+}
+
+/// Số ký tự tối đa mà engine mặc định vẽ cho MỘT đoạn chữ: `queue_text` cắt chuỗi ở ranh giới ký tự theo ngân sách
+/// instance (mỗi ký tự một instance 64 byte) TRƯỚC khi kiểm span. Ngân sách mặc định `ResourceBudget` là 1 GiB cho
+/// GPU và CPU, nên tối đa `(1 << 30) / 64` ký tự khi khung chưa giữ gì khác. Ngân sách thật còn phụ thuộc cấu hình
+/// (`ResourceBudget`), atlas, viewport và mọi primitive đã vẽ trước trong khung; audit không biết các giá trị đó,
+/// nên dùng mặc định này (xem phần giới hạn của [`audit_text_contrast`]). Rev engine được ghim: `1f6d193`.
+const DEFAULT_MAX_DRAWN_CHARS: usize = (1 << 30) / 64;
+
+/// Phần đầu của `text` mà engine thực sự dàn và vẽ: tối đa `max_chars` ký tự (cắt ở ranh giới ký tự, như
+/// `queue_text`).
+fn drawn_text(text: &str, max_chars: usize) -> &str {
+    match text.char_indices().nth(max_chars) {
+        Some((cut, _)) => &text[..cut],
+        None => text,
+    }
+}
+
+/// Span mà engine thực sự dùng để vẽ `text` (khớp `spans_for_draw` của engine): span bắt đầu ở hoặc sau cuối
+/// chuỗi bị bỏ, `end` vượt chuỗi bị cắt về cuối chuỗi, rồi kiểm cả tập. Nếu BẤT KỲ span nào sai (ngược, rỗng,
+/// lệch ranh giới ký tự, cỡ không hợp lệ, hoặc chồng nhau) thì engine bỏ TOÀN BỘ span và vẽ chữ một kiểu; ở
+/// đây trả rỗng tương ứng. Kết quả đã sắp theo `start`.
+fn drawn_spans(text: &str, spans: &[Span]) -> Vec<Span> {
+    let len = text.len();
+    let mut kept: Vec<Span> = spans
+        .iter()
+        .filter(|s| s.range.start < len)
+        .map(|s| Span {
+            range: s.range.start..s.range.end.min(len),
+            ..s.clone()
+        })
+        .collect();
+    let valid = kept.iter().all(|s| {
+        let (start, end) = (s.range.start, s.range.end);
+        start < end
+            && text.is_char_boundary(start)
+            && text.is_char_boundary(end)
+            && s.size.is_none_or(|z| z.is_finite() && z > 0.0)
+    });
+    if !valid {
+        return Vec::new();
+    }
+    kept.sort_by_key(|s| s.range.start);
+    if kept.windows(2).any(|w| w[0].range.end > w[1].range.start) {
+        return Vec::new();
+    }
+    kept
+}
+
+/// Các phần chữ hiển thị, gộp theo màu hiệu lực: màu của `span` ghi đè màu đoạn; phần không thuộc span nào
+/// dùng `t.color`. Theo đúng thứ tự của engine: cắt chuỗi theo `max_chars` (xem [`drawn_text`]), rồi kiểm span
+/// trên chuỗi ĐÃ CẮT (xem [`drawn_spans`]: một span sai làm mất mọi span), rồi mới tính màu. Phần chỉ có
+/// khoảng trắng không được kiểm. Mỗi màu xuất hiện một lần, kèm phần chữ mang màu đó. Trả thêm các span
+/// thực sự dùng (để ước lượng cỡ chữ lớn nhất).
+fn effective_colors(t: &TextPrimitive, max_chars: usize) -> (Vec<(Color, String)>, Vec<Span>) {
+    let shown = drawn_text(&t.text, max_chars);
+    let spans = drawn_spans(shown, &t.spans);
+    let mut out: Vec<(Color, String)> = Vec::new();
+    // Tra màu theo bit f32 của 4 kênh (-0,0 chuẩn hoá thành +0,0): gộp là O(1) mỗi span (cả bước là
+    // O(n log n) vì `drawn_spans` sắp span theo `start`) thay vì bình phương khi mỗi span một màu khác nhau.
+    let mut index: HashMap<[u32; 4], usize> = HashMap::new();
+    let mut add = |color: Color, piece: &str| {
+        if piece.trim().is_empty() {
+            return;
+        }
+        let key = [color.r, color.g, color.b, color.a].map(|c| (c + 0.0).to_bits());
+        match index.get(&key) {
+            Some(&i) => out[i].1.push_str(piece),
+            None => {
+                index.insert(key, out.len());
+                out.push((color, piece.to_owned()));
+            }
+        }
+    };
+    let mut cursor = 0;
+    for span in &spans {
+        add(t.color, &shown[cursor..span.range.start]);
+        add(span.color.unwrap_or(t.color), &shown[span.range.clone()]);
+        cursor = span.range.end;
+    }
+    add(t.color, &shown[cursor..]);
+    (out, spans)
+}
+
+/// Số em tối đa một ký tự có thể rộng (tab, ligature, glyph rộng); cố ý rộng để không bỏ sót chữ chạm clip.
+const MAX_ADVANCE_EM: f32 = 4.0;
+/// Số em tối đa một dòng có thể cao.
+const MAX_LINE_EM: f32 = 2.0;
+
+/// Cận TRÊN của hộp chữ (từ gốc sang phải/xuống) của `shown` khi vẽ với `style` và `spans`, ước lượng từ cỡ chữ
+/// lớn nhất (cả `Span::size`, kẹp ở `MAX_FONT_DP` như engine), số ký tự và số dòng; không đo font thật nên
+/// luôn lớn hơn hộp thật. Cỡ không hợp lệ thì coi hộp vô hạn (không loại chữ nào).
+fn text_extent_bound(shown: &str, style: &TextStyle, spans: &[Span]) -> Size {
+    let size = spans
+        .iter()
+        .filter_map(|s| s.size)
+        .fold(style.size, f32::max);
+    if !size.is_finite() || size <= 0.0 || !style.size.is_finite() || style.size <= 0.0 {
+        return Size::new(f32::INFINITY, f32::INFINITY);
+    }
+    let size = size.min(MAX_FONT_DP);
+    let chars = shown.chars().count().max(1) as f32;
+    let lines = if style.max_width.is_some() {
+        // Xuống dòng theo chiều rộng: tối đa một ký tự mỗi dòng.
+        chars
+    } else {
+        let breaks = shown.chars().filter(|&c| is_line_break(c)).count();
+        breaks as f32 + 1.0
+    };
+    Size::new(chars * size * MAX_ADVANCE_EM, lines * size * MAX_LINE_EM)
+}
+
+fn is_line_break(c: char) -> bool {
+    matches!(
+        c,
+        '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
+}
+
+/// Số em tối thiểu một ký tự thường chiếm theo chiều ngang (chữ hẹp như `i`, `l`); dùng để ước lượng cận DƯỚI
+/// chiều rộng dòng đầu, nên các điểm thăm dò dọc dòng nằm trong chữ thật chứ không rơi ra ngoài chữ.
+const MIN_ADVANCE_EM: f32 = 0.25;
+
+/// Cận dưới ước lượng (dp) chiều rộng dòng đầu của `shown`: số ký tự trước chỗ ngắt dòng cứng nhân cỡ chữ nhỏ
+/// nhất (cả `Span::size`) nhân [`MIN_ADVANCE_EM`]. 0 nếu chữ tự xuống dòng theo `max_width` (không có bố cục
+/// nên không biết dòng đầu dài bao nhiêu). Ký tự không chiếm chỗ (dấu kết hợp) làm cận này lớn hơn thật.
+fn first_line_min_width(shown: &str, style: &TextStyle, spans: &[Span]) -> f32 {
+    if style.max_width.is_some() {
+        return 0.0;
+    }
+    let size = spans
+        .iter()
+        .filter_map(|s| s.size)
+        .fold(style.size, f32::min);
+    if !size.is_finite() || size <= 0.0 {
+        return 0.0;
+    }
+    let chars = shown.chars().take_while(|&c| !is_line_break(c)).count();
+    chars as f32 * size.min(MAX_FONT_DP) * MIN_ADVANCE_EM
+}
+
+/// Các điểm thăm dò của một đoạn chữ: `first` (xem [`probe_point`]) và hai điểm nữa dọc dòng đầu, ở nửa và ở hết
+/// cận dưới chiều rộng `width` (xem [`first_line_min_width`]), cùng hàng với `first`. Điểm nằm ngoài clip
+/// (phần chữ đó bị cắt, không hiện) hoặc trùng điểm đã có thì bỏ.
+fn probe_points(first: Point, origin: Point, width: f32, clip: Option<Rect>) -> Vec<Point> {
+    let mut out = vec![first];
+    if width > 2.0 {
+        for f in [0.5, 1.0] {
+            let p = Point::new(origin.x + 1.0 + (width - 2.0) * f, first.y);
+            if clip.is_none_or(|c| c.contains(p)) && !out.contains(&p) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// Số em mà hình glyph có thể nhô ra ngoài hộp chữ về mỗi phía: engine đặt glyph tại
+/// `origin + glyph.x + slot.left` và `origin + glyph.y - slot.top` (bearing có thể âm, dấu và ký tự cao nhô
+/// lên trên dòng), nên hình glyph không nằm gọn trong hộp bắt đầu ở gốc. Một em là ước lượng bảo thủ cho font
+/// thường gặp, không phải cận chứng minh được (font trang trí có thể nhô hơn).
+const INK_OVERHANG_EM: f32 = 1.0;
+/// Làm tròn gốc chữ về pixel nguyên của engine (`round`): tối đa nửa pixel, lấy 1 dp cho chắc.
+const ORIGIN_ROUNDING_DP: f32 = 1.0;
+
+/// Lề (dp) thêm vào mọi phía của hộp chữ khi quyết chữ có chạm clip hay không (xem [`probe_point`]). Cỡ chữ
+/// không hợp lệ thì lề vô hạn, như hộp vô hạn của [`text_extent_bound`].
+fn ink_margin(style: &TextStyle, spans: &[Span]) -> f32 {
+    let size = spans
+        .iter()
+        .filter_map(|s| s.size)
+        .fold(style.size, f32::max);
+    if !size.is_finite() || size <= 0.0 {
+        return f32::INFINITY;
+    }
+    size.min(MAX_FONT_DP) * INK_OVERHANG_EM + ORIGIN_ROUNDING_DP
+}
+
+fn audit_walk(
+    list: &DisplayList,
+    scope: &mut Scope<'_>,
+    offset: Point,
+    clip: Option<Rect>,
+    max_chars: usize,
+    issues: &mut Vec<ContrastIssue>,
+) {
+    let shift = |r: Rect| {
+        Rect::new(
+            Point::new(r.origin.x + offset.x, r.origin.y + offset.y),
+            r.size,
+        )
+    };
+    for primitive in list.iter() {
+        match primitive {
+            Primitive::Rect(r) => scope.painted.push(Painted {
+                rect: shift(r.rect),
+                clip,
+                paint: Paint::Fill {
+                    color: r.fill,
+                    radius: r.effective_corner_radius(),
+                },
+            }),
+            Primitive::Text(t) => {
+                // Engine không dàn và không vẽ chữ có cỡ cơ sở NaN, vô cực hoặc <= 0 (`shape_spans` trả
+                // `None`, xem `effective_size`), bất kể span: không có gì hiện ra nên không có gì để đo.
+                if !(t.style.size.is_finite() && t.style.size > 0.0) {
+                    continue;
+                }
+                let (colors, spans) = effective_colors(t, max_chars);
+                if colors.is_empty() {
+                    continue;
+                }
+                let origin = Point::new(t.origin.x + offset.x, t.origin.y + offset.y);
+                let extent = text_extent_bound(drawn_text(&t.text, max_chars), &t.style, &spans);
+                let margin = ink_margin(&t.style, &spans);
+                let Some(first) = probe_point(origin, extent, margin, clip) else {
+                    continue;
+                };
+                let width = first_line_min_width(drawn_text(&t.text, max_chars), &t.style, &spans);
+                // Nền: pixel không có chữ. Chữ: pixel có chữ, cùng đi qua chuỗi lớp (chữ vào texture viewport
+                // trước, rồi texture mới ghép xuống). Ngoài viewport hai cách đo trùng `contrast_ratio`.
+                // Màu từng lớp tại mỗi điểm thăm dò tính MỘT lần, dùng chung cho mọi màu hiệu lực của đoạn.
+                // Chữ đã vẽ trước đó cố ý không được ghi vào lớp (xem giới hạn của `audit_text_contrast`).
+                let backdrops: Vec<(Vec<Color>, Color)> = probe_points(first, origin, width, clip)
+                    .into_iter()
+                    .map(|p| {
+                        let layers = layer_colors(scope, p);
+                        let c = resolve(&layers, None);
+                        (layers, Color::rgb(c.r, c.g, c.b))
+                    })
+                    .collect();
+                for (color, piece) in colors {
+                    // Tương phản xấu nhất qua các điểm; hoà thì giữ điểm đầu.
+                    let mut worst: Option<(f32, Color)> = None;
+                    for (layers, bg) in &backdrops {
+                        let ratio = ratio_of_opaque(resolve(layers, Some(color)), *bg);
+                        if worst.is_none_or(|(r, _)| ratio < r) {
+                            worst = Some((ratio, *bg));
+                        }
+                    }
+                    if let Some((ratio, bg)) = worst.filter(|&(r, _)| r < WCAG_AA_NORMAL_TEXT) {
+                        issues.push(ContrastIssue::new(
+                            piece,
+                            origin,
+                            color,
+                            bg,
+                            ratio,
+                            WCAG_AA_NORMAL_TEXT,
+                        ));
+                    }
+                }
+            }
+            Primitive::Viewport(v) => {
+                // Engine bỏ qua viewport lồng trong viewport và viewport rỗng/không hữu hạn.
+                let rect = shift(v.rect);
+                let drawable = rect.origin.x.is_finite()
+                    && rect.origin.y.is_finite()
+                    && rect.size.width.is_finite()
+                    && rect.size.height.is_finite()
+                    && rect.size.width > 0.0
+                    && rect.size.height > 0.0;
+                if scope.below.is_some() || !drawable {
+                    continue;
+                }
+                // Toạ độ trong viewport là cục bộ; chỉ phần trong `rect` hiện ra. Nền của viewport (có thể có
+                // alpha) được ghép lên nền bên dưới tại TỪNG điểm thăm dò, nên lớp lưu lại để tra theo điểm.
+                let inner = {
+                    let mut layer = Scope {
+                        base: v.background,
+                        painted: Vec::new(),
+                        below: Some(&*scope),
+                    };
+                    audit_walk(
+                        &v.content,
+                        &mut layer,
+                        rect.origin,
+                        narrow(clip, rect),
+                        max_chars,
+                        issues,
+                    );
+                    layer.painted
+                };
+                scope.painted.push(Painted {
+                    rect,
+                    clip,
+                    paint: Paint::Layer {
+                        background: v.background,
+                        inner,
+                    },
+                });
+            }
+            Primitive::Clip(g) => {
+                let inner = match g.shape() {
+                    ClipShape::Rect(shape) => narrow(clip, shift(*shape)),
+                    // Hình clip tương lai: chưa biết giao thế nào, giữ nguyên clip hiện tại.
+                    _ => clip,
+                };
+                audit_walk(g.content(), scope, offset, inner, max_chars, issues);
+            }
+            // Biến thể tương lai của engine: chưa biết cách tính nền, bỏ qua.
+            _ => {}
+        }
+    }
+}
+
+/// Experimental: Duyệt `list` theo thứ tự vẽ và báo mọi đoạn chữ có tương phản với nền dưới
+/// [`WCAG_AA_NORMAL_TEXT`] (4,5).
+///
+/// - Nền của một đoạn chữ là màu tại điểm thăm dò `origin + (1, 1)`: bắt đầu từ `clear` (màu xoá khung)
+///   rồi hợp lần lượt các rect đã vẽ **trước** đoạn chữ và chứa điểm đó. Rect đục thay hẳn nền; rect có
+///   alpha được hợp bằng [`blend_over`].
+/// - Rect chỉ có hiệu lực trong vùng clip của nó. Đoạn chữ nằm hoàn toàn ngoài clip (không giao với hộp chữ
+///   từ `origin` sang phải/xuống) thì không hiện, nên không bị báo. Đoạn chữ bị clip một phần vẫn được kiểm,
+///   tại điểm thăm dò dời vào phần giao với clip (gần góc trên-trái nhất); `ContrastIssue::bg` là nền tại
+///   điểm đã dời đó. Audit không có font để đo, nên hộp chữ là một **cận trên** ước lượng từ cỡ chữ lớn nhất
+///   (kể cả `Span::size`), số ký tự và số dòng (mỗi ký tự rộng tối đa 4 em, mỗi dòng cao tối đa 2 em; chữ
+///   có `max_width` coi là tối đa một ký tự mỗi dòng): chữ ngắn nằm xa clip không bị thăm dò, nhưng chữ ở
+///   gần clip có thể vẫn bị báo dù thật ra không chạm clip (báo thừa, không bỏ sót). Hộp đó còn được mở rộng
+///   về **mọi phía** thêm 1 em (cỡ chữ lớn nhất) và 1 dp làm tròn gốc, vì engine đặt glyph tại
+///   `origin + glyph.x + slot.left` và `origin + glyph.y - slot.top`: bearing âm, dấu hay ký tự cao đưa hình
+///   glyph sang trái/lên trên gốc, nên chữ có gốc ngay sau mép clip vẫn có thể hiện trong clip và không bị
+///   loại. Lề 1 em là ước lượng bảo thủ cho font thường gặp, không phải cận chứng minh được: font có glyph
+///   nhô xa hơn thế vẫn có thể bị bỏ sót.
+/// - Viewport là một lớp riêng (engine vẽ nội dung và chữ của nó vào texture rồi ghép texture lên khung):
+///   nền của nó là `background` và các rect bên trong, ghép lên nền bên dưới **tại từng điểm thăm dò**, nên
+///   viewport trong suốt đặt trên nền thay đổi theo vị trí vẫn ra đúng màu. Chữ trong viewport được đo đúng
+///   thứ tự đó: pixel có chữ và pixel không chữ cùng đi qua texture viewport rồi mới ghép xuống, nên chữ
+///   bán trong suốt trong viewport bán trong suốt bị suy giảm hai lần (alpha chữ rồi alpha texture), như trên
+///   màn hình. Toạ độ bên trong là cục bộ nhưng `origin` trong kết quả luôn là toạ độ tuyệt đối. Như engine,
+///   viewport lồng trong viewport và viewport rỗng/không hữu hạn bị bỏ qua (kể cả nội dung); không mô hình
+///   hoá giới hạn kích thước texture của GPU.
+/// - Phép hợp alpha trong không gian tuyến tính, khớp engine (xem [`blend_over`]).
+/// - Đoạn chữ chỉ có khoảng trắng không được kiểm. Chữ có alpha được hợp lên nền trước khi đo.
+/// - Mỗi màu hiệu lực của đoạn chữ được kiểm riêng: `Span::color` ghi đè `color` của đoạn, phần không thuộc
+///   span nào dùng `color` của đoạn. Mỗi màu vi phạm cho một [`ContrastIssue`] có `text` là phần chữ mang
+///   màu đó (`origin` vẫn là gốc cả đoạn, vì chưa có bố cục để định vị từng phần). Đoạn không có span cho đúng
+///   một issue với toàn bộ chữ. Span theo đúng quy tắc và thứ tự của engine: engine cắt chuỗi theo ngân sách
+///   instance TRƯỚC (tối đa một ký tự mỗi instance), rồi kiểm span trên chuỗi đã cắt: span bắt đầu ở hoặc sau
+///   chỗ cắt bị bỏ, `end` vượt chuỗi bị cắt; nếu còn span sai (rỗng, lệch ranh giới ký tự, chồng nhau, cỡ
+///   không hợp lệ) thì engine bỏ MỌI span, nên ở đây cũng chỉ dùng `color` của đoạn. Span bắt đầu ở hoặc
+///   sau chỗ cắt bị bỏ riêng TRƯỚC khi kiểm, nên một span sai (ví dụ span rỗng ở cuối chuỗi đã cắt) không
+///   làm mất các span hợp lệ ở trước nó, trong khi trên chuỗi đầy đủ nó làm engine bỏ cả tập; cắt không
+///   làm một tập hợp lệ thành sai.
+///   `ContrastIssue::text` chỉ gồm phần chữ được vẽ.
+/// - Giới hạn về ngân sách chữ: ngân sách cắt chuỗi của engine phụ thuộc cấu hình runtime (`ResourceBudget`,
+///   atlas, viewport, các primitive đã vẽ trước trong khung) mà audit không biết, nên audit dùng giá trị mặc
+///   định của engine ở rev đang ghim: `(1 << 30) / 64` = 16 777 216 ký tự mỗi đoạn (ngân sách 1 GiB, 64 byte
+///   mỗi instance, khung chưa giữ gì khác). Nếu app đặt `ResourceBudget` nhỏ hơn hoặc vẽ chữ cực dài, engine
+///   có thể cắt ở chỗ khác và kết quả về span có thể khác màn hình; app đó nên tự kiểm thêm.
+/// - Công cụ kiểm tra theo hướng bảo thủ nhưng KHÔNG đầy đủ, không phải mô phỏng từng pixel của engine: không
+///   dựng lại bố cục và raster, nên kết quả rỗng không bảo đảm mọi pixel chữ đạt (xem giới hạn thăm dò bên
+///   dưới); các giới hạn được nêu rõ ở đây.
+/// - **Chỉ áp cho glyph đơn sắc (chữ thường).** Glyph màu (emoji, bitmap màu) được engine vẽ bằng màu lấy từ
+///   atlas và **bỏ qua** `TextPrimitive::color` và `Span::color` (chỉ dùng alpha); audit không biết font nào
+///   cho glyph màu nào nên vẫn tính theo màu của đoạn: kết quả đạt hay không đạt cho các ký tự đó **không
+///   được kiểm** và không có giá trị. Đoạn lẫn emoji với chữ thường vẫn kiểm được phần chữ thường, nhưng
+///   `ContrastIssue::text` có thể chứa cả emoji. App có emoji hay ký tự màu nên tự kiểm riêng.
+/// - **Chữ chồng chữ không được mô hình hoá.** Chữ đã vẽ không được ghi vào lớp nền (không có bố cục để biết
+///   pixel nào có chữ, cả trong viewport đã ghép): chữ vẽ sau tại cùng vị trí chỉ được đo trên rect, bỏ qua
+///   chữ vẽ trước, nên kết quả không đổi theo thứ tự vẽ của hai chữ chồng nhau. App có chữ chồng nhau tự kiểm.
+/// - Hiệu năng: nền tại mỗi điểm thăm dò (tối đa 3) được tính một lần mỗi đoạn chữ (không phải mỗi màu), nên
+///   chi phí là (số đoạn chữ × số rect đã vẽ trước, nhân tối đa 3) cộng O(n log n) theo số span (sắp span theo
+///   vị trí, rồi gộp màu bằng bảng băm); chưa có chỉ mục không gian cho danh sách rất nhiều rect (xem các bench
+///   `bench_*` bị `#[ignore]`).
+/// - Giới hạn: không có bố cục nên không quét cả hộp chữ. Mỗi đoạn chữ được thăm dò tối đa 3 điểm trên dòng
+///   đầu: `origin + (1, 1)` và hai điểm ở nửa và ở hết một cận DƯỚI chiều rộng dòng đầu (số ký tự trước chỗ
+///   ngắt dòng cứng × cỡ chữ nhỏ nhất × 0,25 em), nên các điểm nằm trong chữ thật và không gây báo thừa; mỗi
+///   màu được lấy tương phản XẤU NHẤT qua các điểm đó, và `ContrastIssue::bg` là nền tại điểm xấu nhất. Phần
+///   chữ ở xa hơn cận dưới, các dòng sau, và chữ tự xuống dòng theo `max_width` (chỉ thăm dò điểm đầu) vẫn
+///   không được quét: kết quả rỗng **không** chứng minh toàn bộ chữ đạt tương phản khi nền đổi giữa đoạn chữ.
+///   Ngưỡng là [`WCAG_AA_NORMAL_TEXT`] (4,5) cho mọi cỡ chữ, chưa
+///   nới 3,0 cho chữ lớn (WCAG: ≥ 18 pt hoặc ≥ 14 pt đậm), nên chữ lớn có thể bị báo nghiêm hơn chuẩn.
+/// - Rect bo góc được xét đúng hình bo (`corner_radius` đã giới hạn như engine): điểm thăm dò ở góc đã bo
+///   không nhận màu rect đó. Chỉ xét màu nền của rect (viền không được tính; cạnh bo khử răng cưa không
+///   mô hình hoá, điểm thăm dò được coi là trong hoặc ngoài hẳn). Biến thể `Primitive` mới của engine bị bỏ qua; nội dung
+///   canvas là việc của app tự kiểm.
+pub fn audit_text_contrast(list: &DisplayList, clear: Color) -> Vec<ContrastIssue> {
+    audit_with_char_limit(list, clear, DEFAULT_MAX_DRAWN_CHARS)
+}
+
+/// [`audit_text_contrast`] với giới hạn số ký tự vẽ được của mỗi đoạn chữ là `max_chars`.
+fn audit_with_char_limit(list: &DisplayList, clear: Color, max_chars: usize) -> Vec<ContrastIssue> {
+    let mut issues = Vec::new();
+    let mut root = Scope {
+        base: blend_over(clear, Color::BLACK),
+        painted: Vec::new(),
+        below: None,
+    };
+    audit_walk(
+        list,
+        &mut root,
+        Point::default(),
+        None,
+        max_chars,
+        &mut issues,
+    );
+    issues
 }
 
 #[cfg(test)]
@@ -134,16 +769,28 @@ mod tests {
     }
 
     #[test]
-    fn translucent_foreground_is_composited_over_background() {
+    fn translucent_foreground_is_composited_in_linear_space_like_the_engine() {
+        // Đen α 0,5 trên trắng: tuyến tính 0,5 -> sRGB 1,055 * 0,5^(1/2,4) - 0,055 = 0,7354
+        // (không phải 0,5 của phép trộn thẳng trên kênh sRGB).
         let half_black = Color::new(0.0, 0.0, 0.0, 0.5);
         let blended = blend_over(half_black, Color::WHITE);
-        assert!(close(blended.r, 0.5, 1e-6) && close(blended.g, 0.5, 1e-6));
+        for ch in [blended.r, blended.g, blended.b] {
+            assert!(close(ch, 0.7354, 1e-4), "{ch}");
+        }
         assert_eq!(blended.a, 1.0);
+        // Độ sáng tương đối của kết quả đúng 0,5, nên tương phản với trắng là 1,05 / 0,55.
+        assert!(close(relative_luminance(blended), 0.5, 1e-4));
         assert!(close(
             contrast_ratio(half_black, Color::WHITE),
-            contrast_ratio(Color::rgb(0.5, 0.5, 0.5), Color::WHITE),
-            1e-6
+            1.05 / 0.55,
+            1e-3
         ));
+        // Trắng α 0,5 trên đen: cùng tuyến tính 0,5, cùng sRGB 0,7354.
+        let lit = blend_over(Color::new(1.0, 1.0, 1.0, 0.5), Color::BLACK);
+        assert!(close(lit.r, 0.7354, 1e-4) && close(lit.b, 0.7354, 1e-4));
+        // Đen α 0,9 trên trắng: tuyến tính 0,1 -> sRGB 0,3492.
+        let dark = blend_over(Color::new(0.0, 0.0, 0.0, 0.9), Color::WHITE);
+        assert!(close(dark.g, 0.3492, 1e-4), "{}", dark.g);
     }
 
     #[test]
@@ -157,5 +804,1153 @@ mod tests {
         let r = contrast_ratio(weird, Color::WHITE);
         assert!(r.is_finite() && r >= 1.0, "r = {r}");
         assert!(relative_luminance(Color::new(f32::INFINITY, 0.0, 0.0, 1.0)).is_finite());
+    }
+
+    // ---- audit_text_contrast ----
+
+    use crate::engine::display_list::{ClipGroup, RectPrimitive, TextPrimitive, ViewportPrimitive};
+    use crate::engine::text::TextStyle;
+
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect::new(Point::new(x, y), Size::new(w, h))
+    }
+
+    fn fill(list: &mut DisplayList, r: Rect, c: Color) {
+        list.push_rect(RectPrimitive::new(r, c));
+    }
+
+    fn text(list: &mut DisplayList, x: f32, y: f32, s: &str, c: Color) {
+        list.push_text(TextPrimitive::new(
+            Point::new(x, y),
+            s,
+            c,
+            TextStyle::new(14.0),
+        ));
+    }
+
+    #[test]
+    fn audit_text_on_opaque_rect_passes_and_uses_that_rect_as_background() {
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 100.0, 30.0), hex(0xFFFFFF));
+        text(&mut l, 10.0, 5.0, "ok", hex(0x1C1C1C));
+        assert!(audit_text_contrast(&l, hex(0x000000)).is_empty());
+        // Cùng chữ đó trên nền `clear` đen thì phải bị báo.
+        let mut l = DisplayList::new();
+        text(&mut l, 10.0, 5.0, "bad", hex(0x1C1C1C));
+        let issues = audit_text_contrast(&l, hex(0x000000));
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].text, "bad");
+        assert_eq!(issues[0].bg, hex(0x000000));
+        assert!(issues[0].ratio < WCAG_AA_NORMAL_TEXT);
+        assert_eq!(issues[0].min, WCAG_AA_NORMAL_TEXT);
+    }
+
+    #[test]
+    fn audit_text_over_translucent_rect_blends_onto_what_is_below() {
+        // Chữ trắng; đen α 0,5 trên trắng hợp trong không gian tuyến tính ra sRGB ≈ 0,735 (độ sáng 0,5,
+        // tương phản 1,05 / 0,55 ≈ 1,91 < 4,5): phải báo.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 50.0, 50.0), Color::WHITE);
+        fill(
+            &mut l,
+            rect(0.0, 0.0, 50.0, 50.0),
+            Color::new(0.0, 0.0, 0.0, 0.5),
+        );
+        text(&mut l, 5.0, 5.0, "x", Color::WHITE);
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1);
+        assert!((issues[0].bg.r - 0.7354).abs() < 1e-4);
+        assert!((issues[0].ratio - 1.05 / 0.55).abs() < 1e-3);
+        // Đen α 0,9: độ sáng nền 0,1 (sRGB ≈ 0,349), tương phản với chữ trắng 1,05 / 0,15 = 7 nên đạt.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 50.0, 50.0), Color::WHITE);
+        fill(
+            &mut l,
+            rect(0.0, 0.0, 50.0, 50.0),
+            Color::new(0.0, 0.0, 0.0, 0.9),
+        );
+        text(&mut l, 5.0, 5.0, "x", Color::WHITE);
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+    }
+
+    #[test]
+    fn audit_text_outside_every_rect_uses_clear_color() {
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 10.0, 10.0), hex(0x000000));
+        text(&mut l, 50.0, 50.0, "far", hex(0x1C1C1C));
+        let issues = audit_text_contrast(&l, hex(0xFAFAFA));
+        assert!(issues.is_empty(), "{issues:?}");
+        let issues = audit_text_contrast(&l, hex(0x202020));
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].bg, hex(0x202020));
+    }
+
+    #[test]
+    fn audit_probe_point_is_origin_plus_one_dp() {
+        // Rect đen bắt đầu đúng tại x = 11: điểm thăm dò (10+1, ...) nằm trong rect, còn origin thì không.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(11.0, 0.0, 50.0, 50.0), hex(0x000000));
+        text(&mut l, 10.0, 5.0, "edge", hex(0x1C1C1C));
+        assert_eq!(audit_text_contrast(&l, Color::WHITE).len(), 1);
+        // Rect bắt đầu ở x = 11,5: điểm thăm dò (11) chưa vào rect, nền vẫn trắng. Chữ tự xuống dòng
+        // (`max_width`) chỉ thăm dò điểm đầu; chữ một dòng còn thăm dò dọc dòng và sẽ chạm rect.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(11.5, 0.0, 50.0, 50.0), hex(0x000000));
+        l.push_text(TextPrimitive::new(
+            Point::new(10.0, 5.0),
+            "edge",
+            hex(0x1C1C1C),
+            TextStyle::new(14.0).wrapped(100.0),
+        ));
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+    }
+
+    #[test]
+    fn audit_respects_clip_for_rects_and_for_text() {
+        let dark = hex(0x000000);
+        // Rect đen nằm trong clip nhỏ: chữ ở ngoài clip vẫn thấy nền trắng, không bị báo.
+        let mut inner = DisplayList::new();
+        fill(&mut inner, rect(0.0, 0.0, 200.0, 200.0), dark);
+        let mut l = DisplayList::new();
+        l.push_clip(ClipGroup::new(ClipShape::Rect(rect(0.0, 0.0, 20.0, 20.0)), inner).unwrap());
+        text(&mut l, 100.0, 100.0, "outside", hex(0x1C1C1C));
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+        // Chữ nằm trong clip, trên rect đen cũng trong clip: bị báo.
+        let mut inner = DisplayList::new();
+        fill(&mut inner, rect(0.0, 0.0, 200.0, 200.0), dark);
+        text(&mut inner, 2.0, 2.0, "inside", hex(0x1C1C1C));
+        // Chữ nằm ngoài clip (không hiện) dù màu rất tệ: không bị báo.
+        text(&mut inner, 100.0, 100.0, "clipped", hex(0x1C1C1C));
+        let mut l = DisplayList::new();
+        l.push_clip(ClipGroup::new(ClipShape::Rect(rect(0.0, 0.0, 20.0, 20.0)), inner).unwrap());
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "inside");
+    }
+
+    #[test]
+    fn audit_overlapping_rects_use_the_last_one_drawn() {
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 100.0, 100.0), hex(0x000000));
+        fill(&mut l, rect(0.0, 0.0, 100.0, 100.0), hex(0xFFFFFF));
+        text(&mut l, 5.0, 5.0, "on top", hex(0x1C1C1C));
+        assert!(audit_text_contrast(&l, hex(0x000000)).is_empty());
+        // Đảo thứ tự vẽ: rect đen nằm trên nên phải báo.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 100.0, 100.0), hex(0xFFFFFF));
+        fill(&mut l, rect(0.0, 0.0, 100.0, 100.0), hex(0x000000));
+        text(&mut l, 5.0, 5.0, "under", hex(0x1C1C1C));
+        assert_eq!(audit_text_contrast(&l, hex(0xFFFFFF)).len(), 1);
+        // Rect vẽ SAU chữ không ảnh hưởng chữ.
+        let mut l = DisplayList::new();
+        text(&mut l, 5.0, 5.0, "before", hex(0x1C1C1C));
+        fill(&mut l, rect(0.0, 0.0, 100.0, 100.0), hex(0x000000));
+        assert!(audit_text_contrast(&l, hex(0xFFFFFF)).is_empty());
+    }
+
+    #[test]
+    fn audit_reports_a_deliberately_low_contrast_pair_once_with_details() {
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 100.0, 30.0), hex(0xFFFFFF));
+        text(&mut l, 4.0, 6.0, "pale", hex(0x959595)); // 2,99:1
+        let issues = audit_text_contrast(&l, hex(0xFFFFFF));
+        assert_eq!(issues.len(), 1);
+        let i = &issues[0];
+        assert_eq!(i.origin, Point::new(4.0, 6.0));
+        assert_eq!(i.fg, hex(0x959595));
+        assert!(i.ratio < 3.1 && i.ratio > 2.8, "{}", i.ratio);
+    }
+
+    #[test]
+    fn audit_viewport_content_uses_local_coordinates_and_its_own_background() {
+        let mut content = DisplayList::new();
+        text(&mut content, 3.0, 4.0, "term", hex(0xE8E8E8));
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 400.0, 400.0), hex(0xFFFFFF));
+        l.push_viewport(ViewportPrimitive::new(
+            rect(100.0, 50.0, 200.0, 100.0),
+            hex(0x121212),
+            content,
+        ));
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+        // Cùng nội dung nhưng viewport nền trắng: chữ sáng trên nền sáng, origin báo tuyệt đối.
+        let mut content = DisplayList::new();
+        text(&mut content, 3.0, 4.0, "term", hex(0xE8E8E8));
+        let mut l = DisplayList::new();
+        l.push_viewport(ViewportPrimitive::new(
+            rect(100.0, 50.0, 200.0, 100.0),
+            hex(0xFFFFFF),
+            content,
+        ));
+        let issues = audit_text_contrast(&l, hex(0x121212));
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].origin, Point::new(103.0, 54.0));
+    }
+
+    fn text_with_spans(
+        list: &mut DisplayList,
+        s: &str,
+        color: Color,
+        spans: Vec<(std::ops::Range<usize>, Option<Color>)>,
+    ) {
+        let spans = spans
+            .into_iter()
+            .map(|(range, c)| {
+                let mut span = Span::new(range);
+                span.color = c;
+                span
+            })
+            .collect();
+        list.push_text(
+            TextPrimitive::new(Point::new(10.0, 5.0), s, color, TextStyle::new(14.0))
+                .with_spans(spans)
+                .unwrap(),
+        );
+    }
+
+    #[test]
+    fn audit_checks_span_colors_not_just_the_base_color() {
+        // Chữ đen có span #F0F0F0 trên nền trắng: phần span gần như vô hình, phải báo đúng một lần.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 30.0), Color::WHITE);
+        text_with_spans(
+            &mut l,
+            "dark pale",
+            Color::BLACK,
+            vec![(5..9, Some(hex(0xF0F0F0)))],
+        );
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "pale");
+        assert_eq!(issues[0].fg, hex(0xF0F0F0));
+        assert!(issues[0].ratio < 1.2);
+    }
+
+    #[test]
+    fn audit_span_override_can_rescue_a_bad_base_color() {
+        // Màu cơ sở #F0F0F0 trên trắng tệ, nhưng span phủ hết chữ có chữ đen: không còn phần nào dùng màu tệ.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 30.0), Color::WHITE);
+        text_with_spans(
+            &mut l,
+            "abc",
+            hex(0xF0F0F0),
+            vec![(0..3, Some(Color::BLACK))],
+        );
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+        // Span chỉ phủ một phần: phần còn lại vẫn dùng màu cơ sở tệ và bị báo.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 30.0), Color::WHITE);
+        text_with_spans(
+            &mut l,
+            "abc def",
+            hex(0xF0F0F0),
+            vec![(0..3, Some(Color::BLACK))],
+        );
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, " def");
+        assert_eq!(issues[0].fg, hex(0xF0F0F0));
+    }
+
+    #[test]
+    fn audit_spans_without_color_and_blank_spans_add_no_issue() {
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 30.0), Color::WHITE);
+        // Span chỉ đổi cỡ (không màu) dùng màu cơ sở tốt; span khoảng trắng màu tệ không hiển thị gì.
+        text_with_spans(
+            &mut l,
+            "ab cd",
+            Color::BLACK,
+            vec![(0..2, None), (2..3, Some(hex(0xF0F0F0)))],
+        );
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+        // Hai span cùng một màu tệ gộp thành một issue.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 30.0), Color::WHITE);
+        text_with_spans(
+            &mut l,
+            "aXbYc",
+            Color::BLACK,
+            vec![(1..2, Some(hex(0xF0F0F0))), (3..4, Some(hex(0xF0F0F0)))],
+        );
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "XY");
+    }
+
+    #[test]
+    fn audit_translucent_viewport_blends_per_probe_point_not_at_its_origin() {
+        // Nền dưới viewport đổi từ trắng sang đen tại x = 150; viewport trong suốt hẳn trải qua cả hai nửa.
+        // Chữ sáng ở nửa trắng bị báo, chữ sáng ở nửa đen thì không (trước đây cả hai dùng nền tại origin).
+        let build = |x: f32| {
+            let mut content = DisplayList::new();
+            text(&mut content, x, 4.0, "t", hex(0xE8E8E8));
+            let mut l = DisplayList::new();
+            fill(&mut l, rect(0.0, 0.0, 150.0, 200.0), Color::WHITE);
+            fill(&mut l, rect(150.0, 0.0, 150.0, 200.0), Color::BLACK);
+            l.push_viewport(ViewportPrimitive::new(
+                rect(100.0, 50.0, 100.0, 100.0),
+                Color::new(1.0, 1.0, 1.0, 0.0),
+                content,
+            ));
+            l
+        };
+        // Cục bộ x = 10 -> tuyệt đối 110, trên nửa trắng.
+        let issues = audit_text_contrast(&build(10.0), Color::BLACK);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].bg, Color::WHITE);
+        // Cục bộ x = 60 -> tuyệt đối 160, trên nửa đen.
+        assert!(audit_text_contrast(&build(60.0), Color::BLACK).is_empty());
+    }
+
+    #[test]
+    fn audit_translucent_viewport_composites_in_linear_space_over_what_is_below() {
+        // Viewport nền đen α 0,5 trên nền trắng: nền thấy được là sRGB 0,7354 (độ sáng 0,5), tương phản
+        // với chữ trắng 1,05 / 0,55; nền viewport không bị coi là đục.
+        let mut content = DisplayList::new();
+        text(&mut content, 5.0, 5.0, "v", Color::WHITE);
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 200.0), Color::WHITE);
+        l.push_viewport(ViewportPrimitive::new(
+            rect(10.0, 10.0, 100.0, 100.0),
+            Color::new(0.0, 0.0, 0.0, 0.5),
+            content,
+        ));
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!((issues[0].bg.r - 0.7354).abs() < 1e-4, "{:?}", issues[0].bg);
+        assert!((issues[0].ratio - 1.05 / 0.55).abs() < 1e-3);
+    }
+
+    #[test]
+    fn audit_text_after_a_viewport_sees_its_pixels() {
+        // Chữ ngoài viewport nhưng vẽ sau nó, đè lên vùng viewport: nền là viewport ghép lên nền dưới.
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 200.0), Color::WHITE);
+        l.push_viewport(ViewportPrimitive::new(
+            rect(0.0, 0.0, 100.0, 100.0),
+            hex(0x000000),
+            DisplayList::new(),
+        ));
+        text(&mut l, 10.0, 10.0, "over", hex(0x1C1C1C));
+        assert_eq!(audit_text_contrast(&l, Color::WHITE).len(), 1);
+        text(&mut l, 150.0, 150.0, "outside", hex(0x1C1C1C));
+        assert_eq!(audit_text_contrast(&l, Color::WHITE).len(), 1);
+    }
+
+    #[test]
+    fn audit_measures_text_against_rects_only_never_against_earlier_text() {
+        // Giới hạn đã công bố: chữ đã vẽ không được ghi vào lớp nền (không có bố cục để biết pixel nào có
+        // chữ), nên chữ vẽ sau tại cùng vị trí chỉ được đo với rect, dù vẽ trước hay sau chữ kia.
+        // Trắng trên nền trắng luôn bị báo; đen trên nền trắng luôn đạt, bất kể thứ tự vẽ.
+        let order = |first_white: bool, viewport: bool| {
+            let mut inner = DisplayList::new();
+            fill(&mut inner, rect(0.0, 0.0, 100.0, 30.0), Color::WHITE);
+            let colors = if first_white {
+                [Color::WHITE, Color::BLACK]
+            } else {
+                [Color::BLACK, Color::WHITE]
+            };
+            for c in colors {
+                text(&mut inner, 10.0, 5.0, "abc", c);
+            }
+            if !viewport {
+                return audit_text_contrast(&inner, Color::WHITE);
+            }
+            let mut l = DisplayList::new();
+            l.push_viewport(ViewportPrimitive::new(
+                rect(0.0, 0.0, 100.0, 30.0),
+                Color::WHITE,
+                inner,
+            ));
+            audit_text_contrast(&l, Color::WHITE)
+        };
+        for viewport in [false, true] {
+            for first_white in [false, true] {
+                let issues = order(first_white, viewport);
+                assert_eq!(issues.len(), 1, "{first_white} {viewport}: {issues:?}");
+                assert_eq!(issues[0].fg, Color::WHITE);
+                assert_eq!(issues[0].bg, Color::WHITE);
+            }
+        }
+    }
+
+    #[test]
+    fn audit_uses_the_text_colour_even_for_characters_the_engine_draws_as_colour_glyphs() {
+        // Giới hạn đã công bố: glyph màu (emoji, bitmap màu) lấy màu từ atlas và bỏ qua `TextPrimitive::color`,
+        // nhưng audit không biết ký tự nào được vẽ bằng glyph màu (tuỳ font), nên vẫn tính theo màu của đoạn
+        // chữ như mọi ký tự khác. Test chỉ ghim cách tính đó; kết quả với glyph màu KHÔNG có giá trị kiểm.
+        let mut l = white_page();
+        text(&mut l, 10.0, 5.0, "😀", Color::WHITE);
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "😀");
+        assert_eq!(issues[0].fg, Color::WHITE);
+    }
+
+    #[test]
+    fn audit_skips_nested_viewports_like_the_engine() {
+        // Viewport trong viewport không được vẽ: chữ tệ bên trong nó không được báo.
+        let mut deep = DisplayList::new();
+        text(&mut deep, 1.0, 1.0, "never drawn", hex(0xFAFAFA));
+        let mut mid = DisplayList::new();
+        mid.push_viewport(ViewportPrimitive::new(
+            rect(0.0, 0.0, 50.0, 50.0),
+            Color::WHITE,
+            deep,
+        ));
+        text(&mut mid, 60.0, 60.0, "drawn", hex(0xFAFAFA));
+        let mut l = DisplayList::new();
+        l.push_viewport(ViewportPrimitive::new(
+            rect(0.0, 0.0, 100.0, 100.0),
+            Color::WHITE,
+            mid,
+        ));
+        let issues = audit_text_contrast(&l, Color::BLACK);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "drawn");
+    }
+
+    #[test]
+    fn audit_skips_empty_and_non_finite_viewports() {
+        for r in [
+            rect(0.0, 0.0, 0.0, 50.0),
+            rect(0.0, 0.0, 50.0, -1.0),
+            rect(f32::NAN, 0.0, 50.0, 50.0),
+            rect(0.0, 0.0, f32::INFINITY, 50.0),
+        ] {
+            let mut content = DisplayList::new();
+            text(&mut content, 1.0, 1.0, "x", hex(0xFAFAFA));
+            let mut l = DisplayList::new();
+            l.push_viewport(ViewportPrimitive::new(r, Color::WHITE, content));
+            assert!(audit_text_contrast(&l, Color::BLACK).is_empty(), "{r:?}");
+        }
+    }
+
+    #[test]
+    fn audit_checks_text_that_is_only_partly_visible_through_a_clip() {
+        let dark = hex(0x000000);
+        let clipped = |x: f32, y: f32| {
+            let mut inner = DisplayList::new();
+            fill(&mut inner, rect(0.0, 0.0, 200.0, 200.0), dark);
+            text(&mut inner, x, y, "part", hex(0x1C1C1C));
+            let mut l = DisplayList::new();
+            l.push_clip(
+                ClipGroup::new(ClipShape::Rect(rect(0.0, 0.0, 50.0, 50.0)), inner).unwrap(),
+            );
+            audit_text_contrast(&l, Color::WHITE)
+        };
+        // Gốc ở (-10, 5): origin + (1, 1) nằm ngoài clip nhưng chữ kéo vào trong, nên vẫn phải báo.
+        assert_eq!(clipped(-10.0, 5.0).len(), 1);
+        assert_eq!(clipped(5.0, -10.0).len(), 1);
+        // Gốc sát mép phải: origin.x < 50 <= origin.x + 1, vẫn còn lọt một phần vào clip.
+        assert_eq!(clipped(49.5, 5.0).len(), 1);
+        // Gốc đúng mép phải/dưới của clip: hộp chữ từ gốc không chạm clip, nhưng glyph có thể nhô sang trái/lên
+        // trên gốc (bearing âm), nên vẫn báo (không bỏ sót).
+        assert_eq!(clipped(50.0, 5.0).len(), 1);
+        assert_eq!(clipped(5.0, 50.0).len(), 1);
+        // Xa hơn lề nhô của glyph (1 em + làm tròn = 15 dp ở cỡ 14): không hiện gì.
+        assert!(clipped(70.0, 5.0).is_empty());
+        assert!(clipped(5.0, 70.0).is_empty());
+    }
+
+    #[test]
+    fn audit_does_not_miss_a_glyph_that_overhangs_left_or_up_into_the_clip() {
+        // Engine đặt glyph tại origin + glyph.x + slot.left và origin + glyph.y - slot.top: bearing âm đưa hình
+        // glyph sang trái/lên trên gốc. Chữ có gốc ngay sau clip vẫn có thể hiện trong clip, nên không được
+        // loại; nền đọc tại điểm dời vào clip (đen), không phải ở gốc (nền trắng ngoài rect).
+        let mut inner = DisplayList::new();
+        fill(&mut inner, rect(0.0, 0.0, 50.0, 50.0), hex(0x000000));
+        text(&mut inner, 52.0, 52.0, "j", hex(0x1C1C1C));
+        let mut l = DisplayList::new();
+        l.push_clip(ClipGroup::new(ClipShape::Rect(rect(0.0, 0.0, 50.0, 50.0)), inner).unwrap());
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].bg, hex(0x000000));
+        // Cùng chữ nhưng cỡ lớn hơn thì lề nhô rộng hơn: gốc xa hơn vẫn bị thăm dò.
+        let mut inner = DisplayList::new();
+        fill(&mut inner, rect(0.0, 0.0, 50.0, 50.0), hex(0x000000));
+        let mut big = TextPrimitive::new(
+            Point::new(70.0, 70.0),
+            "j",
+            hex(0x1C1C1C),
+            TextStyle::new(40.0),
+        );
+        big.spans = vec![];
+        inner.push_text(big);
+        let mut l = DisplayList::new();
+        l.push_clip(ClipGroup::new(ClipShape::Rect(rect(0.0, 0.0, 50.0, 50.0)), inner).unwrap());
+        assert_eq!(audit_text_contrast(&l, Color::WHITE).len(), 1);
+    }
+
+    #[test]
+    fn probe_point_extends_the_box_by_the_margin_on_every_side() {
+        let clip = Some(rect(0.0, 0.0, 50.0, 50.0));
+        let boxed = Size::new(10.0, 10.0);
+        // Gốc (55, 20) với lề 8: hộp mở rộng bắt đầu ở x = 47, giao clip; thăm dò ở mép trái của phần giao.
+        assert_eq!(
+            probe_point(Point::new(55.0, 20.0), boxed, 8.0, clip),
+            Some(Point::new(47.0, 21.0))
+        );
+        // Lề không đủ (4): hộp bắt đầu ở x = 51, không giao clip.
+        assert_eq!(probe_point(Point::new(55.0, 20.0), boxed, 4.0, clip), None);
+        // Cùng lý lẽ theo trục dọc.
+        assert_eq!(
+            probe_point(Point::new(20.0, 55.0), boxed, 8.0, clip),
+            Some(Point::new(21.0, 47.0))
+        );
+        assert_eq!(probe_point(Point::new(20.0, 55.0), boxed, 4.0, clip), None);
+        // Sang phải: hộp 10 rộng + lề 8 kéo tới x = 3 khi gốc ở -15 (lề 5 chỉ tới 0: không giao).
+        assert_eq!(
+            probe_point(Point::new(-15.0, 20.0), boxed, 8.0, clip),
+            Some(Point::new(0.0, 21.0))
+        );
+        assert_eq!(probe_point(Point::new(-15.0, 20.0), boxed, 5.0, clip), None);
+    }
+
+    #[test]
+    fn partly_clipped_probe_moves_into_the_visible_part_and_reads_the_backdrop_there() {
+        // Rect đen chỉ phủ x >= 0; chữ gốc x = -10 bị clip từ x = 0, nên nền phải đọc tại x = 0 (đen),
+        // không phải tại -9 (nền trắng bên ngoài rect).
+        let mut inner = DisplayList::new();
+        fill(&mut inner, rect(0.0, 0.0, 100.0, 100.0), hex(0x000000));
+        text(&mut inner, -10.0, 5.0, "edge", hex(0x1C1C1C));
+        let mut l = DisplayList::new();
+        l.push_clip(ClipGroup::new(ClipShape::Rect(rect(0.0, 0.0, 50.0, 50.0)), inner).unwrap());
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].bg, hex(0x000000));
+        assert_eq!(issues[0].origin, Point::new(-10.0, 5.0));
+        // Hộp clip rỗng: không hiện gì.
+        assert_eq!(
+            probe_point(
+                Point::new(0.0, 0.0),
+                Size::new(100.0, 100.0),
+                15.0,
+                Some(rect(0.0, 0.0, 0.0, 10.0))
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn audit_ignores_blank_text_and_empty_lists() {
+        assert!(audit_text_contrast(&DisplayList::new(), Color::BLACK).is_empty());
+        let mut l = DisplayList::new();
+        text(&mut l, 0.0, 0.0, "   ", Color::BLACK);
+        assert!(audit_text_contrast(&l, Color::BLACK).is_empty());
+    }
+
+    // ---- thứ tự vẽ của viewport, bo góc, span theo quy tắc engine ----
+
+    fn lin(c: Color) -> f64 {
+        f64::from(relative_luminance(c))
+    }
+
+    #[test]
+    fn audit_translucent_text_in_translucent_viewport_is_attenuated_twice() {
+        // Chữ trắng α 0,25 trong viewport đen trong suốt hẳn đặt trên nền đen: chữ vào texture trước (α 0,25,
+        // màu thẳng 0,25 tuyến tính), rồi texture ghép xuống nhân α thêm lần nữa: độ sáng 0,0625, tương phản
+        // 0,1125 / 0,05 = 2,25. Cách đo cũ (hợp chữ lên nền đã ghép) cho 6 và bỏ sót.
+        let mut content = DisplayList::new();
+        text(
+            &mut content,
+            5.0,
+            5.0,
+            "ghost",
+            Color::new(1.0, 1.0, 1.0, 0.25),
+        );
+        let mut l = DisplayList::new();
+        l.push_viewport(ViewportPrimitive::new(
+            rect(0.0, 0.0, 100.0, 100.0),
+            Color::new(0.0, 0.0, 0.0, 0.0),
+            content,
+        ));
+        let issues = audit_text_contrast(&l, Color::BLACK);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!((issues[0].ratio - 2.25).abs() < 1e-3, "{}", issues[0].ratio);
+        assert_eq!(issues[0].bg, Color::BLACK);
+        // Cùng chữ ngoài viewport: hợp thẳng lên nền, không suy giảm đôi, ra 6:1 và đạt.
+        let mut l = DisplayList::new();
+        text(&mut l, 5.0, 5.0, "ghost", Color::new(1.0, 1.0, 1.0, 0.25));
+        assert!(audit_text_contrast(&l, Color::BLACK).is_empty());
+    }
+
+    #[test]
+    fn audit_viewport_text_is_measured_against_the_viewport_interior_on_a_changing_backdrop() {
+        // Viewport nền đen α 0,5, nền dưới trắng ở x < 150 và đen ở x >= 150. Chữ trắng α 0,5 trong viewport:
+        // texture: nền tuyến tính 0 / α 0,5; pixel chữ 0,5 / α 0,75.
+        // Trên nửa trắng: nền thấy 0,5; chữ thấy 0,5 * 0,75 + 1 * 0,25 = 0,625; tương phản 0,675 / 0,55.
+        // Trên nửa đen: nền thấy 0; chữ thấy 0,375; tương phản 0,425 / 0,05 = 8,5 nên đạt.
+        let build = |x: f32| {
+            let mut content = DisplayList::new();
+            text(&mut content, x, 4.0, "t", Color::new(1.0, 1.0, 1.0, 0.5));
+            let mut l = DisplayList::new();
+            fill(&mut l, rect(0.0, 0.0, 150.0, 200.0), Color::WHITE);
+            fill(&mut l, rect(150.0, 0.0, 150.0, 200.0), Color::BLACK);
+            l.push_viewport(ViewportPrimitive::new(
+                rect(100.0, 50.0, 100.0, 100.0),
+                Color::new(0.0, 0.0, 0.0, 0.5),
+                content,
+            ));
+            l
+        };
+        let issues = audit_text_contrast(&build(10.0), Color::BLACK);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!((lin(issues[0].bg) - 0.5).abs() < 1e-4, "{:?}", issues[0].bg);
+        assert!(
+            (f64::from(issues[0].ratio) - 0.675 / 0.55).abs() < 1e-3,
+            "{}",
+            issues[0].ratio
+        );
+        assert!(audit_text_contrast(&build(60.0), Color::BLACK).is_empty());
+    }
+
+    #[test]
+    fn audit_opaque_text_in_translucent_viewport_shows_its_own_color() {
+        // Chữ đục ghi đè texture nên pixel chữ ra đúng màu chữ dù viewport trong suốt: kết quả như ngoài viewport.
+        let mut content = DisplayList::new();
+        text(&mut content, 5.0, 5.0, "solid", hex(0x1C1C1C));
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 200.0), Color::BLACK);
+        l.push_viewport(ViewportPrimitive::new(
+            rect(0.0, 0.0, 100.0, 100.0),
+            Color::new(0.0, 0.0, 0.0, 0.0),
+            content,
+        ));
+        let issues = audit_text_contrast(&l, Color::BLACK);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert!(
+            (issues[0].ratio - contrast_ratio(hex(0x1C1C1C), Color::BLACK)).abs() < 1e-4,
+            "{}",
+            issues[0].ratio
+        );
+    }
+
+    #[test]
+    fn rounded_rect_contains_only_points_inside_the_corner_arc() {
+        let r = rect(0.0, 0.0, 100.0, 100.0);
+        assert!(in_rounded(r, 20.0, Point::new(50.0, 50.0)));
+        assert!(in_rounded(r, 20.0, Point::new(1.0, 50.0)));
+        assert!(!in_rounded(r, 20.0, Point::new(1.0, 1.0)));
+        assert!(!in_rounded(r, 20.0, Point::new(99.0, 99.0)));
+        // Trên cung: (20 - 14,14, 20 - 14,14) cách tâm (20, 20) đúng 20 nên nằm trong.
+        assert!(in_rounded(r, 20.0, Point::new(5.9, 5.9)));
+        assert!(!in_rounded(r, 20.0, Point::new(5.8, 5.8)));
+        // Bán kính 0 là góc vuông; ngoài hộp luôn ngoài.
+        assert!(in_rounded(r, 0.0, Point::new(0.0, 0.0)));
+        assert!(!in_rounded(r, 20.0, Point::new(-1.0, 50.0)));
+    }
+
+    #[test]
+    fn audit_probe_in_a_rounded_corner_sees_the_color_below_the_rect() {
+        // Rect đen bo góc 20 trên nền trắng; chữ tối ở góc trên-trái: điểm thăm dò (1, 1) nằm ngoài cung bo
+        // nên nền là trắng và đạt; cùng chữ ở giữa rect (nền đen) bị báo.
+        let build = |x: f32, y: f32, radius: f32| {
+            let mut l = DisplayList::new();
+            fill(&mut l, rect(0.0, 0.0, 200.0, 200.0), Color::WHITE);
+            l.push_rect(
+                RectPrimitive::new(rect(0.0, 0.0, 100.0, 100.0), Color::BLACK).rounded(radius),
+            );
+            text(&mut l, x, y, "c", hex(0x1C1C1C));
+            l
+        };
+        assert!(audit_text_contrast(&build(0.0, 0.0, 20.0), Color::WHITE).is_empty());
+        assert_eq!(
+            audit_text_contrast(&build(0.0, 0.0, 0.0), Color::WHITE).len(),
+            1
+        );
+        assert_eq!(
+            audit_text_contrast(&build(49.0, 49.0, 20.0), Color::WHITE).len(),
+            1
+        );
+        // Bán kính quá lớn bị giới hạn về nửa cạnh ngắn như engine (thành hình tròn): góc vẫn trắng.
+        assert!(audit_text_contrast(&build(0.0, 0.0, 1000.0), Color::WHITE).is_empty());
+        // Bán kính NaN coi là 0 (góc vuông).
+        assert_eq!(
+            audit_text_contrast(&build(0.0, 0.0, f32::NAN), Color::WHITE).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn audit_probes_along_the_first_line_and_reports_the_worst_backdrop() {
+        // Nền trắng tới x = 20, đen từ x = 20; chữ tối cỡ 14 gốc (0, 0).
+        let page = |s: &str| {
+            let mut l = DisplayList::new();
+            fill(&mut l, rect(0.0, 0.0, 400.0, 30.0), Color::WHITE);
+            fill(&mut l, rect(20.0, 0.0, 380.0, 30.0), Color::BLACK);
+            text(&mut l, 0.0, 0.0, s, hex(0x1C1C1C));
+            audit_text_contrast(&l, Color::WHITE)
+        };
+        // 12 ký tự: cận dưới chiều rộng 12 × 14 × 0,25 = 42 dp, điểm thăm dò ở x = 1, 21, 41: điểm đầu trên
+        // nền trắng đạt, nhưng các điểm sau nằm trên nền đen nên bị báo, kèm nền xấu nhất (đen).
+        let issues = page("abcdefghijkl");
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].bg, Color::BLACK);
+        assert!(issues[0].ratio < WCAG_AA_NORMAL_TEXT);
+        // Chữ ngắn (cận dưới 2 ký tự × 3,5 = 7 dp) kết thúc trước chỗ đổi nền: không báo thừa.
+        assert!(page("ab").is_empty());
+    }
+
+    #[test]
+    fn probe_points_skip_points_outside_the_clip_and_duplicates() {
+        let origin = Point::new(0.0, 0.0);
+        let first = Point::new(1.0, 1.0);
+        assert_eq!(
+            probe_points(first, origin, 42.0, None),
+            vec![first, Point::new(21.0, 1.0), Point::new(41.0, 1.0)]
+        );
+        // Clip tới x = 30: điểm x = 41 nằm ngoài clip nên bỏ.
+        let clip = Some(rect(0.0, 0.0, 30.0, 30.0));
+        assert_eq!(
+            probe_points(first, origin, 42.0, clip),
+            vec![first, Point::new(21.0, 1.0)]
+        );
+        // Dòng quá ngắn (hoặc tự xuống dòng: rộng 0): chỉ điểm đầu.
+        assert_eq!(probe_points(first, origin, 2.0, None), vec![first]);
+        assert_eq!(probe_points(first, origin, 0.0, None), vec![first]);
+    }
+
+    #[test]
+    fn first_line_min_width_stops_at_hard_breaks_and_ignores_wrapped_text() {
+        let style = TextStyle::new(10.0);
+        assert_eq!(first_line_min_width("abcd", &style, &[]), 10.0);
+        assert_eq!(first_line_min_width("ab\ncdefgh", &style, &[]), 5.0);
+        // Span nhỏ hơn hạ cận dưới; tự xuống dòng: không biết, trả 0.
+        let small = [Span::new(0..1).with_size(4.0)];
+        assert_eq!(first_line_min_width("abcd", &style, &small), 4.0);
+        assert_eq!(first_line_min_width("abcd", &style.wrapped(50.0), &[]), 0.0);
+    }
+
+    #[test]
+    fn short_text_far_before_the_clip_is_not_probed_but_long_text_reaching_it_is() {
+        let clipped = |x: f32, s: &str| {
+            let mut inner = DisplayList::new();
+            fill(&mut inner, rect(0.0, 0.0, 200.0, 200.0), hex(0x000000));
+            text(&mut inner, x, 5.0, s, hex(0x1C1C1C));
+            let mut l = DisplayList::new();
+            l.push_clip(
+                ClipGroup::new(ClipShape::Rect(rect(0.0, 0.0, 50.0, 50.0)), inner).unwrap(),
+            );
+            audit_text_contrast(&l, Color::WHITE)
+        };
+        // Chữ ngắn gốc x = -1000 (14 dp, 4 ký tự: rộng tối đa 224 dp) kết thúc rất xa trước clip: không hiện.
+        assert!(clipped(-1000.0, "abcd").is_empty());
+        // Gốc x = -10: chữ ngắn lẫn chữ dài đều kéo vào clip, nên vẫn bị báo.
+        assert_eq!(clipped(-10.0, "abcd").len(), 1);
+        assert_eq!(clipped(-10.0, "a long line of text").len(), 1);
+        // Chữ rất dài gốc x = -1000: theo cận trên vẫn có thể chạm clip, nên báo (không bỏ sót).
+        assert_eq!(clipped(-1000.0, &"x".repeat(400)).len(), 1);
+    }
+
+    #[test]
+    fn probe_point_uses_the_text_box_not_an_infinite_one() {
+        let clip = Some(rect(0.0, 0.0, 50.0, 50.0));
+        let boxed = Size::new(100.0, 20.0);
+        // Hộp chữ x = -1000..-900 không giao clip 0..50.
+        assert_eq!(
+            probe_point(Point::new(-1000.0, 5.0), boxed, 0.0, clip),
+            None
+        );
+        // Hộp chữ y = -100..-80 kết thúc trước clip.
+        assert_eq!(probe_point(Point::new(5.0, -100.0), boxed, 0.0, clip), None);
+        // Hộp chữ x = -10..90 giao clip: thăm dò dời tới mép clip.
+        assert_eq!(
+            probe_point(Point::new(-10.0, 5.0), boxed, 0.0, clip),
+            Some(Point::new(0.0, 6.0))
+        );
+        // Hộp vô hạn (cỡ chữ không hợp lệ) giữ hành vi cũ.
+        let inf = Size::new(f32::INFINITY, f32::INFINITY);
+        assert_eq!(
+            probe_point(Point::new(-1000.0, 5.0), inf, f32::INFINITY, clip),
+            Some(Point::new(0.0, 6.0))
+        );
+    }
+
+    #[test]
+    fn text_extent_bound_grows_with_span_size_lines_and_wrapping() {
+        let style = TextStyle::new(10.0);
+        assert_eq!(text_extent_bound("ab", &style, &[]), Size::new(80.0, 20.0));
+        // Span lớn hơn làm cỡ chữ lớn nhất tăng (kẹp ở MAX_FONT_DP).
+        let big = text_extent_bound("ab", &style, &[Span::new(0..1).with_size(1.0e6)]);
+        assert_eq!(big, Size::new(2.0 * MAX_FONT_DP * 4.0, MAX_FONT_DP * 2.0));
+        // Xuống dòng cứng tăng chiều cao; có max_width thì tối đa một ký tự mỗi dòng.
+        assert_eq!(text_extent_bound("a\nb", &style, &[]).height, 40.0);
+        assert_eq!(
+            text_extent_bound("abc", &style.wrapped(10.0), &[]).height,
+            60.0
+        );
+        // Cỡ chữ không hợp lệ: hộp vô hạn.
+        assert!(
+            text_extent_bound("ab", &TextStyle::new(f32::NAN), &[])
+                .width
+                .is_infinite()
+        );
+        assert!(
+            text_extent_bound("ab", &TextStyle::new(0.0), &[])
+                .height
+                .is_infinite()
+        );
+    }
+
+    #[test]
+    fn audit_validates_spans_on_the_cut_text_like_the_engine() {
+        // Chữ đen trên nền trắng; span trắng 0..1 và span rỗng 1..1. Trên chuỗi đầy đủ "ab", span rỗng làm
+        // engine bỏ cả tập: chữ đen, đạt. Ngân sách chỉ đủ 1 ký tự: engine cắt thành "a" TRƯỚC, span 1..1 bắt
+        // đầu ở cuối chuỗi nên bị bỏ riêng, span trắng 0..1 còn hiệu lực: "a" trắng trên trắng, bị báo.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "ab",
+            Color::BLACK,
+            vec![coloured(0..1, Color::WHITE), coloured(1..1, Color::WHITE)],
+        );
+        assert!(audit_with_char_limit(&l, Color::WHITE, 2).is_empty());
+        let issues = audit_with_char_limit(&l, Color::WHITE, 1);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "a");
+        assert_eq!(issues[0].fg, Color::WHITE);
+        // Chiều ngược lại: chữ trắng, span đen 0..1 + span rỗng 1..1. Đủ ngân sách: bỏ cả tập, chữ trắng, bị
+        // báo. Cắt còn "a": span đen có hiệu lực, đạt.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "ab",
+            Color::WHITE,
+            vec![coloured(0..1, Color::BLACK), coloured(1..1, Color::BLACK)],
+        );
+        assert_eq!(audit_with_char_limit(&l, Color::WHITE, 2).len(), 1);
+        assert!(audit_with_char_limit(&l, Color::WHITE, 1).is_empty());
+    }
+
+    #[test]
+    fn audit_clips_spans_that_straddle_or_follow_the_cut() {
+        // Span trắng 1..4 vắt qua chỗ cắt (còn 2 ký tự): bị cắt còn 1..2, vẫn hợp lệ. Chữ đen "a" đạt, "b"
+        // trắng bị báo và issue chỉ chứa phần được vẽ.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "abcd",
+            Color::BLACK,
+            vec![coloured(1..4, Color::WHITE)],
+        );
+        let issues = audit_with_char_limit(&l, Color::WHITE, 2);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "b");
+        // Span hoàn toàn sau chỗ cắt bị bỏ riêng: chỉ còn màu đoạn (đen), đạt. Không cắt thì "d" trắng bị báo.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "abcd",
+            Color::BLACK,
+            vec![coloured(3..4, Color::WHITE)],
+        );
+        assert!(audit_with_char_limit(&l, Color::WHITE, 2).is_empty());
+        assert_eq!(audit_with_char_limit(&l, Color::WHITE, 4).len(), 1);
+        // Chỗ cắt ở ranh giới KÝ TỰ, không phải byte: "éa" cắt còn "é" (2 byte), span 0..2 hợp lệ.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "éa",
+            Color::BLACK,
+            vec![coloured(0..2, Color::WHITE)],
+        );
+        let issues = audit_with_char_limit(&l, Color::WHITE, 1);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "é");
+        // Span sai chỉ nằm sau chỗ cắt không làm mất span hợp lệ ở trước nó; không cắt thì mất cả tập.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "abcd",
+            Color::WHITE,
+            vec![coloured(0..2, Color::BLACK), coloured(3..3, Color::BLACK)],
+        );
+        assert!(audit_with_char_limit(&l, Color::WHITE, 2).is_empty());
+        assert_eq!(audit_with_char_limit(&l, Color::WHITE, 4).len(), 1);
+    }
+
+    #[test]
+    fn drawn_text_cuts_at_a_char_boundary() {
+        assert_eq!(drawn_text("éaé", 0), "");
+        assert_eq!(drawn_text("éaé", 1), "é");
+        assert_eq!(drawn_text("éaé", 2), "éa");
+        assert_eq!(drawn_text("éaé", 3), "éaé");
+        assert_eq!(drawn_text("éaé", 99), "éaé");
+    }
+
+    fn raw_spans_text(list: &mut DisplayList, s: &str, color: Color, spans: Vec<Span>) {
+        let mut t = TextPrimitive::new(Point::new(10.0, 5.0), s, color, TextStyle::new(14.0));
+        // Gán thẳng trường `spans` (bỏ qua `with_spans`) như dữ liệu sai thật có thể gặp.
+        t.spans = spans;
+        list.push_text(t);
+    }
+
+    fn coloured(range: std::ops::Range<usize>, c: Color) -> Span {
+        let mut span = Span::new(range);
+        span.color = Some(c);
+        span
+    }
+
+    fn white_page() -> DisplayList {
+        let mut l = DisplayList::new();
+        fill(&mut l, rect(0.0, 0.0, 200.0, 30.0), Color::WHITE);
+        l
+    }
+
+    #[test]
+    fn audit_drops_every_span_when_two_spans_overlap_like_the_engine() {
+        // Chữ trắng trên nền trắng; hai span đen chồng nhau: engine bỏ CẢ HAI và vẽ chữ trắng. Audit không
+        // được mượn span đen thứ nhất để báo đạt.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "abcdef",
+            Color::WHITE,
+            vec![coloured(0..4, Color::BLACK), coloured(2..6, Color::BLACK)],
+        );
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "abcdef");
+        assert_eq!(issues[0].fg, Color::WHITE);
+        // Span không chồng thì cùng dữ liệu đó đạt cho phần được phủ.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "abcdef",
+            Color::WHITE,
+            vec![coloured(0..3, Color::BLACK), coloured(3..6, Color::BLACK)],
+        );
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+    }
+
+    #[test]
+    fn audit_clips_a_span_past_the_end_but_keeps_it() {
+        // end vượt chuỗi bị cắt về cuối chuỗi: span đen phủ "cd", còn "ab" giữ màu trắng và bị báo.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "abcd",
+            Color::WHITE,
+            vec![coloured(2..99, Color::BLACK)],
+        );
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "ab");
+        // Span bắt đầu ở hoặc sau cuối chuỗi (kể cả rỗng ở đó) bị bỏ riêng, không làm mất span hợp lệ khác.
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "ab",
+            Color::WHITE,
+            vec![
+                coloured(0..2, Color::BLACK),
+                coloured(2..9, hex(0xF0F0F0)),
+                coloured(7..7, hex(0xF0F0F0)),
+            ],
+        );
+        assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
+    }
+
+    #[test]
+    fn audit_drops_every_span_when_one_cuts_a_character() {
+        // "é" dài 2 byte; span 0..1 cắt giữa ký tự nên engine bỏ mọi span (kể cả span đen hợp lệ).
+        let mut l = white_page();
+        raw_spans_text(
+            &mut l,
+            "éa",
+            Color::WHITE,
+            vec![coloured(0..1, Color::BLACK), coloured(2..3, Color::BLACK)],
+        );
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].text, "éa");
+    }
+
+    #[test]
+    fn audit_drops_every_span_for_an_empty_reversed_or_bad_size_span() {
+        let reversed = (3, 2); // cố ý start > end (clippy chặn literal `3..2`)
+        let bad: Vec<Span> = vec![
+            Span::new(1..1),
+            Span::new(reversed.0..reversed.1),
+            Span::new(0..2).with_size(f32::NAN),
+            Span::new(0..2).with_size(0.0),
+            Span::new(0..2).with_size(-1.0),
+        ];
+        for b in bad {
+            let mut l = white_page();
+            raw_spans_text(
+                &mut l,
+                "abcd",
+                Color::WHITE,
+                vec![coloured(0..4, Color::BLACK), b.clone()],
+            );
+            let issues = audit_text_contrast(&l, Color::WHITE);
+            assert_eq!(issues.len(), 1, "{b:?}: {issues:?}");
+            assert_eq!(issues[0].fg, Color::WHITE);
+        }
+    }
+
+    #[test]
+    fn audit_skips_text_the_engine_does_not_draw_for_a_bad_base_size() {
+        // Chữ trắng trên nền trắng sẽ bị báo ở cỡ hợp lệ; cỡ NaN, vô cực, 0, âm: engine không vẽ gì nên
+        // không báo và không panic (kể cả khi có span).
+        for size in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.0, -1.0] {
+            for spans in [vec![], vec![coloured(0..2, Color::WHITE)]] {
+                let mut l = white_page();
+                let mut t = TextPrimitive::new(
+                    Point::new(10.0, 5.0),
+                    "abcd",
+                    Color::WHITE,
+                    TextStyle::new(size),
+                );
+                t.spans = spans;
+                l.push_text(t);
+                assert!(
+                    audit_text_contrast(&l, Color::WHITE).is_empty(),
+                    "size {size}"
+                );
+            }
+        }
+        let mut l = white_page();
+        text(&mut l, 10.0, 5.0, "abcd", Color::WHITE);
+        assert_eq!(audit_text_contrast(&l, Color::WHITE).len(), 1);
+    }
+
+    fn many_colour_spans(n: usize) -> TextPrimitive {
+        let text = "a".repeat(n);
+        let spans: Vec<Span> = (0..n)
+            .map(|i| coloured(i..i + 1, Color::new(i as f32 / n as f32, 0.0, 0.0, 1.0)))
+            .collect();
+        let mut t = TextPrimitive::new(Point::default(), &text, Color::BLACK, TextStyle::new(14.0));
+        t.spans = spans;
+        t
+    }
+
+    #[test]
+    fn effective_colors_keeps_every_distinct_span_colour() {
+        // Kiểm tính đúng với cỡ nhỏ (không đo thời gian: đồng hồ thật làm test flaky trên CI).
+        let n = 1_000_usize;
+        let t = many_colour_spans(n);
+        let (colors, kept) = effective_colors(&t, DEFAULT_MAX_DRAWN_CHARS);
+        assert_eq!(colors.len(), n);
+        assert_eq!(kept.len(), n);
+        assert!(colors.iter().all(|(_, piece)| piece == "a"));
+    }
+
+    #[test]
+    fn audit_shares_the_backdrop_between_all_colours_of_one_text() {
+        // Mỗi màu hiệu lực của một đoạn chữ cho kết quả như khi đoạn đó chỉ có màu ấy: nền tính một lần
+        // dùng chung phải cho đúng số cũ (rect đục, rect trong suốt, viewport trong suốt).
+        let page = |color: Color, spans: Vec<Span>| {
+            let mut l = DisplayList::new();
+            fill(&mut l, rect(0.0, 0.0, 200.0, 30.0), hex(0x336699));
+            fill(
+                &mut l,
+                rect(0.0, 0.0, 200.0, 30.0),
+                Color::new(1.0, 1.0, 1.0, 0.3),
+            );
+            let mut inner = DisplayList::new();
+            fill(&mut inner, rect(0.0, 0.0, 100.0, 30.0), hex(0x112233));
+            let mut t =
+                TextPrimitive::new(Point::new(2.0, 2.0), "abc", color, TextStyle::new(14.0));
+            t.spans = spans;
+            inner.push_text(t);
+            l.push_viewport(ViewportPrimitive::new(
+                rect(10.0, 0.0, 100.0, 30.0),
+                Color::new(0.0, 0.0, 0.0, 0.5),
+                inner,
+            ));
+            audit_text_contrast(&l, Color::WHITE)
+        };
+        let (c0, c1, c2) = (hex(0x223344), hex(0x443322), hex(0x334455));
+        let mixed = page(c0, vec![coloured(1..2, c1), coloured(2..3, c2)]);
+        for (color, piece) in [(c0, "a"), (c1, "b"), (c2, "c")] {
+            let alone = page(color, vec![]);
+            let issue = mixed.iter().find(|i| i.fg == color);
+            let alone = alone.first();
+            assert_eq!(issue.is_some(), alone.is_some(), "{piece}");
+            if let (Some(a), Some(b)) = (issue, alone) {
+                assert_eq!(a.ratio, b.ratio, "{piece}");
+                assert_eq!(a.bg, b.bg, "{piece}");
+                assert_eq!(a.text, piece);
+            }
+        }
+    }
+
+    /// Đo thời gian (chạy tay: `cargo test -p macon-ui --release -- --ignored bench_`): không chạy mặc định vì
+    /// phép đo theo đồng hồ thật phụ thuộc tải máy.
+    #[test]
+    #[ignore = "bench: đo theo đồng hồ thật, chạy tay"]
+    fn bench_effective_colors_with_100k_distinct_span_colours() {
+        let n = 100_000_usize;
+        let t = many_colour_spans(n);
+        let start = std::time::Instant::now();
+        let (colors, kept) = effective_colors(&t, DEFAULT_MAX_DRAWN_CHARS);
+        let took = start.elapsed();
+        eprintln!("effective_colors({n} spans): {took:?}");
+        assert_eq!(colors.len(), n);
+        assert_eq!(kept.len(), n);
+        // Chỉ in thời gian; không có ngưỡng vì phụ thuộc tải và tốc độ máy. Bản quét tuyến tính mỗi span
+        // (bình phương) cần ~5e9 phép so màu, nên mốc so sánh là hàng giây so với hàng chục mili giây.
+    }
+
+    /// Đo cả đường audit: nhiều rect phía trước và nhiều màu span (chạy tay, xem trên).
+    #[test]
+    #[ignore = "bench: đo theo đồng hồ thật, chạy tay"]
+    fn bench_audit_with_many_rects_and_many_span_colours() {
+        let mut l = DisplayList::new();
+        for i in 0..2_000 {
+            fill(&mut l, rect(i as f32 * 0.1, 0.0, 300.0, 30.0), Color::WHITE);
+        }
+        l.push_text(many_colour_spans(20_000));
+        let start = std::time::Instant::now();
+        let issues = audit_text_contrast(&l, Color::WHITE);
+        eprintln!("audit(2000 rects, 20000 colours): {:?}", start.elapsed());
+        assert!(!issues.is_empty());
+    }
+
+    #[test]
+    fn effective_colors_merges_equal_colours_including_signed_zero() {
+        let mut t = TextPrimitive::new(
+            Point::default(),
+            "abcd",
+            Color::new(0.0, 0.0, 0.0, 1.0),
+            TextStyle::new(14.0),
+        );
+        t.spans = vec![coloured(0..1, Color::new(-0.0, 0.0, 0.0, 1.0))];
+        let (colors, _) = effective_colors(&t, DEFAULT_MAX_DRAWN_CHARS);
+        assert_eq!(colors.len(), 1, "{colors:?}");
+        assert_eq!(colors[0].1, "abcd");
+    }
+
+    #[test]
+    fn drawn_spans_agrees_with_the_engine_validation() {
+        // Với span nằm trong chuỗi, tập hợp lệ theo `with_spans` của engine <=> audit giữ nguyên cả tập.
+        let text = "aé b";
+        let cases: Vec<Vec<Span>> = vec![
+            vec![],
+            vec![Span::new(0..1)],
+            vec![Span::new(0..1), Span::new(1..3), Span::new(3..4)],
+            vec![Span::new(0..2)],
+            vec![Span::new(2..3)],
+            vec![Span::new(0..3), Span::new(2..4)],
+            vec![Span::new(2..4), Span::new(0..2)],
+            vec![Span::new(1..1)],
+            vec![Span::new(0..1).with_size(f32::INFINITY)],
+            vec![Span::new(0..1).with_size(12.0)],
+        ];
+        for spans in cases {
+            let ok = TextPrimitive::new(Point::default(), text, Color::BLACK, TextStyle::new(14.0))
+                .with_spans(spans.clone())
+                .is_ok();
+            assert_eq!(
+                drawn_spans(text, &spans).len() == spans.len(),
+                ok,
+                "{spans:?}"
+            );
+        }
     }
 }

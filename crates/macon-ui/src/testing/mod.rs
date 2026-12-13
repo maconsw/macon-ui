@@ -17,7 +17,7 @@ mod harness;
 mod host;
 mod targets;
 
-pub use harness::Harness;
+pub use harness::{Harness, HarnessBuilder};
 pub use host::{FakeHost, FiredTimer};
 pub use targets::{TargetIssue, audit_targets};
 

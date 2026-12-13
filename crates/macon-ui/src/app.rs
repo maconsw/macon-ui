@@ -798,7 +798,7 @@ mod tests {
     }
 
     #[test]
-    fn a_paint_error_draws_an_empty_list_and_is_reported() {
+    fn list_or_empty_swaps_a_paint_error_for_an_empty_list_and_records_it() {
         let mut app = UiApp::new(Silent { seen: Vec::new() });
         assert_eq!(
             app.list_or_empty(Ok(DisplayList::new())),
