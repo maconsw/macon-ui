@@ -146,7 +146,8 @@ pub enum CanvasEvent {
         /// Phím bổ trợ đang giữ.
         modifiers: Modifiers,
     },
-    /// Phím (chỉ khi canvas có focus).
+    /// Phím. Lần nhấn chỉ tới canvas đang có focus; lần lặp và lần nhả đi theo đích của lần nhấn tương ứng, kể cả khi
+    /// focus đã đổi giữa chừng.
     Key {
         /// Phím logic.
         key: Key,
@@ -157,7 +158,8 @@ pub enum CanvasEvent {
         /// Phím bổ trợ đang giữ.
         modifiers: Modifiers,
     },
-    /// Văn bản đã gõ hoặc IME commit (chỉ khi canvas có focus).
+    /// Văn bản đã gõ hoặc IME commit. Văn bản độc lập (dán, IME chốt chữ) chỉ tới canvas đang có focus; chữ đi kèm
+    /// một lần nhấn đi theo đích của lần nhấn đó.
     Text(String),
     /// Văn bản IME đang soạn (chỉ khi canvas có focus); `text` rỗng là hết soạn.
     ImePreedit {

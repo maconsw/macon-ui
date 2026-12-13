@@ -9,7 +9,10 @@
 //! Engine không có transform và clip lồng nhau là giao các vùng, nên paint không dựng cây clip theo cây
 //! phần tử. Mỗi phần tử mang sẵn vùng thấy được đã giao với mọi tổ tiên ([`LayoutNode::clip`]); các lệnh
 //! liên tiếp có cùng vùng thành một nhóm `ClipGroup` **ở cấp trên cùng**, khi vùng đổi thì mở nhóm mới để
-//! giữ nguyên thứ tự vẽ. Vì vậy độ sâu `ClipGroup` luôn là 1 (không bao giờ lồng).
+//! giữ nguyên thứ tự vẽ. Vì vậy các nhóm clip **do paint dựng** luôn ở cấp trên cùng (không bao giờ lồng nhau). Ngoại
+//! lệ duy nhất là nội dung của một `Canvas`: nó nằm trong một `ClipGroup` riêng (cắt theo rect canvas giao với
+//! clip tổ tiên, cũng ở cấp trên cùng), còn danh sách painter của app có thể mang `ClipGroup` lồng tiếp; độ sâu tổng
+//! vượt giới hạn của engine là [`PaintError::Clip`].
 //!
 //! # Màu chữ
 //! Chữ mặc định lấy màu "trên" nền (`on_background`, `on_surface`, `on_primary`) của tổ tiên gần nhất có

@@ -1560,3 +1560,36 @@ fn a_new_press_that_recaptures_the_same_canvas_reports_the_lost_drag_first() {
         "lần nhả thật không thêm CaptureLost"
     );
 }
+
+#[test]
+fn a_key_release_follows_its_press_to_the_canvas_after_the_focus_moved() {
+    let mut h = pad(Pad::new());
+    h.click(&cid());
+    drain(&mut h);
+    let a = Key::Character("a".into());
+    h.send(PlatformEvent::key(
+        a.clone(),
+        ButtonState::Pressed,
+        false,
+        none(),
+    ));
+    h.click(&bid());
+    assert_eq!(h.focused(), Some(bid()));
+    let before = drain(&mut h);
+    assert_eq!(
+        keys(&before[..1]),
+        Some(vec![(a.clone(), ButtonState::Pressed)]),
+        "{before:?}"
+    );
+    h.send(PlatformEvent::key(
+        a.clone(),
+        ButtonState::Released,
+        false,
+        none(),
+    ));
+    assert_eq!(
+        keys(&drain(&mut h)),
+        Some(vec![(a, ButtonState::Released)]),
+        "lần nhả đi theo đích của lần nhấn dù focus đã sang nút"
+    );
+}

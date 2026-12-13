@@ -29,7 +29,8 @@
 //!
 //! `Canvas` (`canvas.rs`, U-CANVAS) là widget đầu tiên có struct mô tả và builder riêng ([`Canvas`](canvas::Canvas)); phần
 //! vẽ gọi painter của app qua bộ nhớ đệm theo `WidgetId` (xem tài liệu module `canvas` về hợp đồng "painter không được
-//! gọi mỗi khung"). Vì `dispatch` còn là khung rỗng, hàm đổi sự kiện của canvas (`translate`...) là `pub(crate)` chờ U6.
+//! gọi mỗi khung"). `dispatch` (U6) gọi các hàm đổi sự kiện của canvas (`translate`, `window_focus_events`,
+//! `ime_area_absolute`...), nên chúng là `pub(crate)`; quy tắc giao sự kiện ở mục "Canvas" của `//!` `dispatch`.
 
 pub mod button;
 pub mod canvas;
