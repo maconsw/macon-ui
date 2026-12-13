@@ -12,9 +12,12 @@
 //!
 //! Một sự kiện phím đi qua các bước sau, **dừng ở bước đầu tiên xử lý nó**:
 //!
-//! 1. `TextInput` và `Ime*` chỉ đến widget đang focus. Không có widget focus thì bị bỏ; widget không tự
-//!    xử lý thì sự kiện được chuyển tiếp cho `Ui::on_platform_event` (app đóng vai widget, ví dụ vẽ và nhận
-//!    chữ cho terminal trước khi có widget riêng).
+//! 1. `TextInput` và `Ime*` chỉ đến widget đang focus. Không có widget focus thì bị bỏ. Widget có hành vi
+//!    riêng (nút) **nuốt** chúng: engine phát `Key(Space)` rồi `TextInput(" ")` cho mỗi lần nhấn Space, nên
+//!    nếu không nuốt thì kích hoạt nút bằng Space sẽ gõ thêm một dấu cách vào app. Chỉ widget "app đóng
+//!    vai" (không hành vi riêng nhưng focus được, xem [`forwards_unhandled`]) chuyển tiếp cho
+//!    `Ui::on_platform_event` (ví dụ vẽ và nhận chữ cho terminal trước khi có widget riêng); app biết đích
+//!    bằng `UiCx::focused`.
 //! 2. Phím được **nhấn** (kể cả lặp), theo thứ tự:
 //!    1. [`Ui::on_key`](crate::runtime::Ui::on_key): phím tắt cấp app (ví dụ `Ctrl+Shift+P`). Chạy
 //!       TRƯỚC widget đang focus, kể cả khi widget giữ mọi phím. Trả `Handled` thì dừng.
@@ -23,16 +26,17 @@
 //!       focus). Đây là lối thoát theo WCAG 2.1.2 khi một widget giữ Tab. Dừng.
 //!    3. Widget đang focus nhận phím nếu [`KeyCapture`](crate::components::KeyCapture) của nó giữ phím
 //!       đó, hoặc phím đó **không** là phím điều hướng (Tab, Escape, mũi tên, Enter, PageUp/Down,
-//!       Home/End). Widget có xử lý riêng thì dùng (nút: Space kích hoạt); không thì phím được chuyển tiếp
-//!       cho `Ui::on_platform_event`. Dừng.
+//!       Home/End). Widget có xử lý riêng thì dùng (nút: Space kích hoạt); phím nó không xử lý thì widget
+//!       "app đóng vai" chuyển tiếp cho `Ui::on_platform_event`, còn widget có hành vi riêng (nút) nuốt
+//!       (phím chữ khi nút đang focus không tới app). Dừng.
 //!    4. Tab / Shift+Tab (không kèm Ctrl/Alt/Logo) đi tới / lui theo thứ tự cây trong **phạm vi focus**,
 //!       quay vòng, bỏ qua widget vô hiệu. Phạm vi là cả cây, hoặc cây con của modal trên cùng (hook
 //!       [`focus_scope_root`]; U-OVERLAY điền). Dừng.
 //!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt.
 //!       Phím không ai nhận thì bị bỏ.
 //! 3. Phím được **nhả** chỉ đến widget đang focus: lần nhả được chuyển tiếp cho app khi lần nhấn tương ứng
-//!    đã tới widget ở bước 2.3 mà widget không tự xử lý; ngoài ra bị nuốt (lần nhấn đã bị phím tắt, hợp phím
-//!    thoát hoặc Tab dùng, hoặc nút đã xử lý).
+//!    đã được chuyển tiếp ở bước 2.3; ngoài ra bị nuốt (lần nhấn đã bị phím tắt, hợp phím thoát hoặc Tab
+//!    dùng, hoặc nút đã xử lý hay nuốt).
 //!
 //! # Con trỏ
 //!
@@ -669,7 +673,18 @@ fn handles_key<Msg>(node: &InputNode<Msg>, key: &Key, modifiers: Modifiers) -> b
     }
 }
 
-/// Hành động mặc định của widget cho một lần nhấn phím: `Some(thông điệp)` nếu widget đã xử lý (có thể rỗng).
+/// Widget có chuyển tiếp cho app phím/chữ/IME mà nó không tự xử lý không? Chỉ widget "app đóng vai" (không có
+/// hành vi riêng, nhưng focus được) mới chuyển tiếp. Widget có hành vi riêng (nút) nuốt: nếu không thì
+/// Space kích hoạt nút sẽ để lại `TextInput(" ")` tới app, và chữ gõ khi nút đang focus sẽ tới app mà app
+/// không biết đích. Không có nhánh `_`: widget mới phải chọn.
+fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
+    match &node.behavior {
+        Behavior::Inert => true,
+        Behavior::Button { .. } => false,
+    }
+}
+
+/// Hành động mặc định của widget cho một lần nhấn phím:`Some(thông điệp)` nếu widget đã xử lý (có thể rỗng).
 /// Lần lặp do giữ phím không kích hoạt lại.
 fn key_action<Msg: Clone>(
     node: &InputNode<Msg>,
@@ -719,10 +734,11 @@ pub(crate) fn key_pressed<Msg: Clone>(
     {
         return match key_action(node, key, modifiers, repeat) {
             Some(messages) => Routed::messages(messages),
-            None => {
+            None if forwards_unhandled(node) => {
                 env.input.mark_delivered(key);
                 Routed::forward()
             }
+            None => Routed::consumed(),
         };
     }
     // 2.4: Tab / Shift+Tab.
@@ -753,9 +769,10 @@ pub(crate) fn key_released<Msg>(env: &mut Env<'_, Msg>, key: &Key) -> Routed<Msg
     }
 }
 
-/// `TextInput`, `Ime*`: chỉ đến widget đang focus (chưa widget nào tự xử lý nên chuyển tiếp cho app).
+/// `TextInput`, `Ime*`: chỉ đến widget đang focus; widget có hành vi riêng (nút) nuốt, widget "app đóng vai"
+/// chuyển tiếp cho app.
 pub(crate) fn to_focused<Msg>(env: &Env<'_, Msg>) -> Routed<Msg> {
-    if focused_node(env.index, env.runtime).is_some() {
+    if focused_node(env.index, env.runtime).is_some_and(forwards_unhandled) {
         Routed::forward()
     } else {
         Routed::consumed()

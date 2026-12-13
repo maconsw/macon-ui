@@ -65,6 +65,8 @@ struct Demo {
     /// Hợp phím mà `on_key` nuốt (trả `Handled`).
     swallow: Option<KeyChord>,
     focus_results: Vec<bool>,
+    /// `cx.focused()` lúc app nhận mỗi sự kiện chuyển tiếp (đích mà app phải biết).
+    forward_targets: Vec<Option<WidgetId>>,
 }
 
 impl Demo {
@@ -76,6 +78,7 @@ impl Demo {
             keys: Vec::new(),
             swallow: None,
             focus_results: Vec::new(),
+            forward_targets: Vec::new(),
         }
     }
 }
@@ -151,9 +154,10 @@ impl Ui for Demo {
         }
     }
 
-    fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
         if let Some(line) = describe(event) {
             self.log.push(line);
+            self.forward_targets.push(cx.focused().cloned());
         }
         EventFlow::Continue
     }
@@ -1066,9 +1070,94 @@ fn key_releases_only_go_to_the_focused_widget() {
 #[test]
 fn a_released_navigation_key_that_the_widget_does_not_hold_is_dropped() {
     let mut h = harness(buttons(&["a", "b"]));
-    h.key(NamedKey::Tab); // a nhận focus lúc nhấn; lúc nhả Tab tới a
+    h.key(NamedKey::Tab); // a nhận focus lúc nhấn; lúc nhả Tab không tới widget (bị nuốt)
     assert_eq!(h.focused(), Some(id("a")));
     assert!(h.app().log.is_empty(), "{:?}", h.app().log);
+}
+
+/// Một lần gõ phím như engine thật phát (`platform/mod.rs`): `Key` nhấn, rồi `TextInput` nếu phím cho ra chữ
+/// (Space cho `" "`), rồi `Key` nhả.
+fn type_key(h: &mut Harness<Demo>, key: Key, text: Option<&str>) {
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        h.send(PlatformEvent::Key {
+            key: key.clone(),
+            state,
+            repeat: false,
+            modifiers: Modifiers::default(),
+        });
+        if state == ButtonState::Pressed
+            && let Some(text) = text
+        {
+            h.type_text(text);
+        }
+    }
+}
+
+#[test]
+fn space_on_a_focused_button_activates_it_without_leaking_text_to_the_app() {
+    let mut h = harness(buttons(&["a", "b"]));
+    h.press("Tab");
+    type_key(&mut h, Key::Named(NamedKey::Space), Some(" "));
+    assert_eq!(h.app().msgs, [Msg::Press("a")]);
+    assert!(
+        h.app().log.is_empty(),
+        "Key(Space) + TextInput(\" \") không được rò sang app: {:?}",
+        h.app().log
+    );
+}
+
+#[test]
+fn typing_with_a_focused_button_reaches_nobody() {
+    let mut h = harness(buttons(&["a", "b"]));
+    h.press("Tab");
+    type_key(&mut h, Key::Character("x".into()), Some("x"));
+    h.type_text("é").ime_preedit("ơ", None);
+    h.send(PlatformEvent::ImeEnabled);
+    assert!(h.app().msgs.is_empty());
+    assert!(
+        h.app().log.is_empty(),
+        "nút có hành vi riêng nên nuốt chữ, phím và IME: {:?}",
+        h.app().log
+    );
+}
+
+#[test]
+fn a_stand_in_widget_gets_the_whole_key_and_text_sequence_and_the_app_can_tell_who() {
+    let mut h = harness(column(vec![term("t"), button("b")]));
+    h.click(&id("t"));
+    type_key(&mut h, Key::Character("x".into()), Some("x"));
+    type_key(&mut h, Key::Named(NamedKey::Space), Some(" "));
+    assert_eq!(
+        h.app().log,
+        [
+            "key:x:down",
+            "text:x",
+            "key:x:up",
+            "key:Space:down",
+            "text: ",
+            "key:Space:up"
+        ]
+    );
+    assert!(
+        h.app()
+            .forward_targets
+            .iter()
+            .all(|t| t.as_ref() == Some(&id("t"))),
+        "UiCx::focused() là widget chuyển tiếp: {:?}",
+        h.app().forward_targets
+    );
+    assert_eq!(h.app().forward_targets.len(), 6);
+}
+
+#[test]
+fn moving_the_focus_from_a_stand_in_to_a_button_stops_the_forwarding() {
+    let mut h = harness(column(vec![term("t"), button("b")]));
+    h.click(&id("t"));
+    h.type_text("x");
+    h.click(&id("b"));
+    assert_eq!(h.focused(), Some(id("b")));
+    h.type_text("y");
+    assert_eq!(h.app().log, ["text:x"]);
 }
 
 #[test]

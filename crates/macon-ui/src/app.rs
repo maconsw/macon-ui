@@ -201,6 +201,12 @@ impl UiCx<'_> {
         self.viewport
     }
 
+    /// Experimental: Widget đang giữ focus bàn phím (`None` nếu không có). Phím/`TextInput`/`Ime*` mà
+    /// `Ui::on_platform_event` nhận do widget này chuyển tiếp: app đóng vai widget dùng nó để biết đích.
+    pub fn focused(&self) -> Option<&WidgetId> {
+        self.runtime.focused()
+    }
+
     /// Experimental: Chuyển focus bàn phím tới widget `id` (xin một khung để vẽ vòng focus). `true` nếu `id`
     /// có trong cây của khung hiện tại, focus được và nằm trong phạm vi focus; khi đó `WidgetState::focused`
     /// và [`UiRuntime::focused`] đổi ngay.
