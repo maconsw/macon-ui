@@ -413,6 +413,21 @@ mod tests {
         Ok,
     }
 
+    /// Người gác cho `invalidation::classify`: các trường riêng của `Element` không destructure được từ module
+    /// khác. Thêm trường vào `Element` thì test này không biên dịch; khi đó phải quyết trường mới thuộc bit nào
+    /// và sửa `classify` (và bảng QĐ-2 trong `invalidation.rs`) trong cùng PR.
+    #[test]
+    fn every_element_field_is_known_to_classify() {
+        let Element {
+            key: _,
+            kind: _,
+            children: _,
+            layout: _,
+            style: _,
+            padding_set: _,
+        } = Element::<Msg>::label("x");
+    }
+
     #[test]
     fn constructors_set_kind_and_tag() {
         assert_eq!(Element::<Msg>::label("hi").tag(), "label");
