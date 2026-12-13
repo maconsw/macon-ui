@@ -85,12 +85,15 @@ dưới đây; bảng cũ L1–L8 (viết sau r2) được giữ làm chỉ mụ
    IME; chuyển focus/hover/capture đã báo thành `CaptureLost`, `PointerLeft`, `FocusLost` chờ giao cho **bộ nhận của đời cũ**;
    huỷ chuỗi nhấp (hẹn giờ được `UiApp` huỷ ở host khi khung chốt). Bộ nhận của một đời được tìm theo **id và thế hệ** (chỉ mục
    hiện tại, rồi chỉ mục khung trước), nên sự kiện của đời cũ không bao giờ tới canvas mới cùng id.
-4. **Máy trạng thái thứ tự** (bảng dưới): chuyển trạng thái focus/capture/hover được đồng bộ và phát **ngay** sau mỗi lượt
-   `on_message` (một hàng settle duy nhất `UiApp::run_messages`, sau Codex canvas-r5: mỗi `on_message` → `canvas_transitions`
-   → chuyển trạng thái vừa phát lên đầu hàng, trước thông điệp kế của lô; lồng tối đa `MAX_SETTLE_DEPTH` = 8 tầng, vượt thì
-   `UiError::SettleLimit` ở `UiApp::settle_error`), ở đầu, cuối mỗi `UiApp::handle`, và sau `on_key` trước khi chọn đích của
-   phím; không còn dời sang sự kiện kế. Phím, chữ, IME tới đích tính **lúc giao** (sau settle). Cổng giao phím (`dispatch::ready_for_keys`): lần nhấn phím,
-   văn bản độc lập và `Ime*` chỉ tới canvas mà **đời hiện tại đã nhận `FocusGained`**.
+4. **Máy trạng thái thứ tự** (bảng dưới): **một cổng giao** (sau Codex canvas-r6, mục "Cổng giao duy nhất"): bước định tuyến
+   của `dispatch` không bao giờ gọi bộ nhận; mọi lần gọi bộ nhận nằm ở `UiApp::settle` (chuyển trạng thái, `Resized`, **từng
+   cái** qua `dispatch::next_transition`) và `UiApp::deliver_input` (sự kiện đầu vào: settle → tính lại đích → giao), và sau
+   **mỗi** lần gọi, `on_message` của thông điệp nó trả chạy ngay, trước lần gọi kế. Chuyển trạng thái focus/capture/hover vì
+   vậy được phát **ngay** sau mỗi lượt `on_message` (sau Codex canvas-r5; lồng tối đa `MAX_SETTLE_DEPTH` = 8 tầng đổi focus,
+   vượt thì `UiError::SettleLimit` ở `UiApp::settle_error`), ở đầu, cuối mỗi `UiApp::handle`, sau `on_key` trước khi chọn đích
+   của phím, trước mỗi sự kiện đầu vào của canvas, và sau khi vẽ một khung; không còn dời sang sự kiện kế. Phím, chữ, IME, con
+   trỏ tới đích tính **lúc giao** (sau settle). Cổng giao phím (`dispatch::ready_for_keys`): lần nhấn phím, văn bản độc lập và
+   `Ime*` chỉ tới canvas mà **đời hiện tại đã nhận `FocusGained`**.
 5. `last_error` nói về **khung vừa vẽ**: khung vẽ thành công xoá lỗi `Paint` cũ (kể cả khung không dựng lại `view`); lỗi dựng
    khung (`Reconcile`, `Layout`) giữ tới lần dựng thành công kế tiếp, kể cả khi cây dự phòng vẽ lỗi.
 6. **Ghi sau khi giao** (sau Codex canvas-r4): mọi trạng thái "đã báo" của `CanvasLife` (`Seen::{focus, hover, capture}`,
@@ -107,12 +110,13 @@ dưới đây; bảng cũ L1–L8 (viết sau r2) được giữ làm chỉ mụ
 | Bước | Việc | Chuyển trạng thái phát ra (thứ tự) | Bất biến sau bước |
 |---|---|---|---|
 | T0 | `settle` đầu sự kiện | còn sót từ sự kiện trước (chỉ khi lần trước chạm giới hạn 8 tầng, `UiError::SettleLimit`) | `Seen` = runtime (theo đời) |
-| T1 | Con trỏ: hover/nhấn/capture/focus đổi trong `dispatch` | `CaptureLost`, `PointerLeft`, `FocusLost`, `FocusGained`, **rồi** sự kiện con trỏ của canvas (đứng sau chúng trong hàng settle T5: `on_message` của chúng, và chuyển trạng thái chúng gây ra, chạy xong trước) | canvas nhận `FocusGained` trước lần nhấn của chính nó |
+| T1 | Con trỏ: hover/nhấn/capture/focus đổi trong `dispatch` (không gọi bộ nhận; ghi `CanvasInput::Pointer` với quy tắc đích `PointerTo`) | qua cổng (T7): `CaptureLost` (kể cả của lần nhả bị mất, xếp vào hàng thông báo mất), `PointerLeft`, `FocusLost`, `FocusGained`, mỗi cái rồi `on_message` của nó (và chuyển trạng thái nó gây ra), **rồi** thông điệp kích hoạt (nút, thanh tab), **rồi** bộ nhận của canvas đích (tính lúc giao) được gọi cho sự kiện con trỏ | bộ nhận nhận lần nhấn **sau** `on_message` của `FocusGained` mà lần nhấn gây ra (Codex canvas-r6) |
 | T2 | Phím nhấn: `Ui::on_key` (có thể `UiCx::focus`) → `Continue` | **settle** (T5) ngay, **trước** khi chọn đích: `on_message` của các chuyển trạng thái chạy xong (có thể đổi focus tiếp) | phím tới đích tính từ focus **sau** settle, sau `FocusGained` của đích đó (Codex canvas-r5) |
 | T3 | Phím/chữ/IME tới canvas | không | đích chọn lúc giao, không thông điệp nào đứng trước; cổng: lần nhấn, chữ độc lập, `Ime*` chỉ tới đời đã nhận `FocusGained`; lần lặp, lần nhả, chữ đi kèm theo đích lần nhấn |
-| T4 | `RedrawRequested`: `reconcile` (cấp thế hệ, `retire`) → layout → chỉ mục → chốt → `paint` → `draw` | sau `draw`: `Resized` (đời mới), mất trạng thái của đời đã kết thúc (qua bộ nhận khung trước), chuyển trạng thái do chốt khung | đời mới không kế thừa gì; `last_error` theo khung vừa vẽ |
-| T5 | Hàng settle (`UiApp::run_messages`; mọi thông điệp ở T0–T4, `post`) | lấy thông điệp đầu hàng → `on_message` → đồng bộ **ngay** → chuyển trạng thái vừa phát lên **đầu** hàng (theo chiều sâu, trước thông điệp kế của lô); tầng lồng ≤ 8, vượt thì dừng và `UiApp::settle_error` = `SettleLimit` | đổi do `on_message` (ví dụ `UiCx::focus` khi nhận `FocusGained`) đã báo xong trước thông điệp kế và trước sự kiện kế |
+| T4 | `RedrawRequested`: `reconcile` (cấp thế hệ, `retire`) → layout → chỉ mục → chốt → `paint` → `draw` → settle | **sau** `draw`, trước khi `handle` trả về (trước khung kế): `Resized` (theo thứ tự cây, `PendingSizes` chỉ được đặt sau `draw`), mất trạng thái của đời đã kết thúc (qua bộ nhận khung trước, chỉ mục giữ ở `UiApp::retired` tới khi giao xong), chuyển trạng thái do chốt khung; không gọi bộ nhận nào trong `rebuild` | painter chạy, rồi `draw`, rồi bộ nhận nhận `Resized` (Codex canvas-r6); đời mới không kế thừa gì; `last_error` theo khung vừa vẽ |
+| T5 | Settle (`UiApp::settle`; sau mỗi thông điệp ở T0–T4, `post`, và ở T7) | lặp: `next_transition` giao **một** việc (`Resized` chờ, thông báo mất, `CaptureLost`, `PointerLeft`, `FocusLost`, `FocusGained`) → `on_message` của thông điệp nó trả → tính lại việc kế từ trạng thái lúc đó; hết việc thì đồng bộ vùng IME; mỗi `on_message` đổi focus tốn một tầng, ≤ 8, vượt thì dừng và `UiApp::settle_error` = `SettleLimit` | đổi do `on_message` (ví dụ `UiCx::focus` khi nhận `FocusGained`) đã báo xong trước thông điệp kế, trước sự kiện đầu vào kế và trước sự kiện kế; `on_message` của `FocusLost` chuyển focus thì `FocusGained` tới đích mới |
 | T6 | `settle` cuối sự kiện | đổi do `on_platform_event`, Tab... | `Seen` = runtime khi `handle` trả về |
+| T7 | Cổng `UiApp::deliver_input` (con trỏ, phím, chữ, IME, `WindowFocus`) | (a) settle (T5); (b) tính lại đích (`dispatch::deliver_input`: con trỏ theo `PointerTo`, phím độc lập phải còn focus và đã nhận `FocusGained`, `WindowFocus` tới đời đã nhận `FocusGained`); (c) gọi bộ nhận **một** lần → `on_message` → settle | không có lần gọi bộ nhận nào giữa một lần gọi khác và `on_message` của nó |
 
 ### Bảng thứ tự: sự kiện × nguồn đổi focus (sau Codex canvas-r5)
 
@@ -138,6 +142,59 @@ Cột lô: `post([focus A, focus B])` rồi sự kiện (con trỏ nhấn A). "�
 tường minh: `a_key_goes_to_the_canvas_that_focus_gained_moved_focus_to` (chặn r5),
 `each_message_of_a_batch_reports_its_own_focus_change` (nên sửa r5). Trước r5, ô (Key, cột 1/3/4) giao phím cho A (đích chọn
 trước khi `on_message` của `FocusGained(A)` chạy) và ô cột lô thiếu "A: G, L" (đồng bộ một lần sau cả lô).
+
+### Cổng giao duy nhất (sau Codex canvas-r6)
+
+Họ lỗi r5 → r6: quy tắc "settle trước khi giao" của r5 chỉ áp cho đường **phím**; đường **chuột** vẫn gọi bộ nhận của
+`FocusGained` rồi ngay bộ nhận của `PointerButton` lúc định tuyến, còn `on_message` của `FocusGained` chạy sau, khi `finish`
+xả hàng thông điệp. Thứ tự **thông điệp** đúng nhưng thứ tự **gọi bộ nhận** sai: bộ nhận đọc trạng thái chia sẻ với app thấy
+trạng thái cũ. Tương tự, `Resized` được gọi ở `rebuild`, trước `paint` và `draw`. Sửa theo một cổng cho **mọi** đường:
+
+1. `dispatch` chỉ định tuyến (đổi focus, hover, capture, chuỗi nhấp; chọn có chuyển tiếp cho app không) và ghi sự kiện chờ giao
+   (`CanvasInput`: con trỏ với quy tắc đích `PointerTo::{Captor, Released(đời), Hover, Listening(điểm)}`, phím/chữ/IME với đích
+   của máy trạng thái bàn phím, `WindowFocus`). Chỗ duy nhất gọi bộ nhận là `dispatch::call_receiver`; chỉ `next_transition` và
+   `deliver_input` dẫn tới nó, và chỉ `UiApp::settle`, `UiApp::deliver_input` gọi hai hàm đó (kiểm bằng grep: không còn
+   `to_canvas`, `deliver_to_canvas`, `canvas_transitions`, `canvas_resized`, `canvas_window_focus`; `.emit(` chỉ còn trong
+   `call_receiver`).
+2. Mỗi lần giao: (a) giao mọi chuyển trạng thái đang chờ **từng cái**, mỗi cái rồi `on_message` của nó, tới khi ổn định (≤ 8 tầng
+   đổi focus); (b) tính lại đích theo trạng thái lúc đó; (c) gọi bộ nhận một lần, rồi `on_message`, rồi settle.
+3. `Resized` vào cùng luồng (đầu hàng ưu tiên của `next_transition`) nhưng chỉ có việc sau khi `redraw` đã `draw` khung dựng lại
+   (`InputState::sizes`); thứ tự cũ "`Resized` rồi chuyển trạng thái do chốt khung" giữ nguyên.
+
+Bảng sự kiện × cổng (`tests/canvas_gate.rs::every_input_reaches_its_canvas_only_after_the_focus_chain_it_caused_has_run`; mỗi
+hàng một ca). Chung: canvas A đang focus; bước của hàng làm focus sang B; `on_message(FocusGained(B))` gọi `UiCx::focus(C)`.
+Nhật ký gọi chung (bộ nhận và `on_message` ghi vào một `Arc<Mutex<..>>`) phải đúng **từng cặp** "bộ nhận(X), `on_message`(X)"
+theo dãy: `A:L, B:G, B:L, C:G`, rồi phần đuôi của hàng. "Cùng sự kiện": bước đổi focus nằm trong chính sự kiện được giao.
+
+| Loại sự kiện | Bước làm focus sang B | Đuôi (sau `A:L, B:G, B:L, C:G`) | Quy tắc đích lúc giao |
+|---|---|---|---|
+| Key nhấn | `on_key` của phím `b` (cùng sự kiện) | `C:Key↓` | focus lúc giao, đã nhận `FocusGained` |
+| Key nhả | như trên, rồi nhả | `C:Key↓, C:Key↑` | đi theo đích lần nhấn |
+| Text đi kèm phím | như trên, rồi `TextInput` | `C:Key↓, C:Text` | đi theo đích lần nhấn |
+| Text độc lập | `post` ngay trước | `C:Text` | focus lúc giao |
+| `ImePreedit`, `ImeEnabled`, `ImeDisabled` | `post` ngay trước | `C:Preedit` / `C:ImeOn` / `C:ImeOff` | focus lúc giao |
+| PointerButton nhấn (nút chính) | nhấn trên B (cùng sự kiện) | `B:↓(1)` | chủ capture (B), không theo focus |
+| PointerButton nhả | như trên, rồi nhả trên B | `B:↓(1), B:↑(1)` | đời vừa nhả capture |
+| PointerMoved (kéo) | như trên, rồi rê sang C | `B:↓(1), B:PointerLeft, B:Moved` | chủ capture nếu là canvas, không thì canvas hover |
+| Nút phụ | `post` ngay trước; nhấn nút phụ trên A | `A:Secondary↓` | canvas có bộ nhận giữ capture, không thì dưới điểm |
+| Scroll | `post` ngay trước; cuộn trên A | `A:Scroll` | như nút phụ |
+| FocusChanged(false) (`CaptureLost`, `WindowFocus`) | nhấn trên B (sự kiện trước) | `B:↓(1), B:CaptureLost, C:WindowFocus(false)` | `CaptureLost` là chuyển trạng thái (bước a); `WindowFocus` tới đời đã nhận `FocusGained` |
+
+Trước r6 hàng "PointerButton nhấn" cho `A:L(bộ nhận), B:G(bộ nhận), B:↓(bộ nhận), A:L(on_message), B:G(on_message), ...`. Test
+tường minh: `a_pointer_press_reaches_its_receiver_after_on_message_of_the_focus_gained_it_caused` (chặn r6),
+`resized_is_delivered_after_the_frame_is_painted_and_drawn` (nhật ký `Paint → Draw → bộ nhận Resized → on_message`, lần đầu và
+khi cỡ đổi; nên sửa r6). Mô hình ngẫu nhiên kiểm cùng bất biến xen kẽ sau mỗi bước (`receivers_alternate_with_on_message`) và có
+thêm bước nút phụ, cuộn. Trên mã trước r6 (`git archive` của `b8a80a4` + hai tệp test mới, ở home1): cả 3 test của
+`tests/canvas_gate.rs` đỏ (hàng đầu tiên đỏ đã là "Key nhấn": mã cũ gọi bộ nhận của `FocusLost(A)` và `FocusGained(B)` cùng một
+lượt, trước `on_message` của cái đầu), và 4 test của `tests/canvas_model.rs` đỏ ở bất biến xen kẽ (`Resized` của hai canvas gọi
+liền nhau ở `rebuild`; `FocusGained` rồi lần nhấn gọi liền nhau).
+
+Đổi hành vi đi kèm (có chủ ý): `FocusLost` và `FocusGained` là hai bước giao; `on_message` của `FocusLost(A)` chuyển focus sang D
+thì đích cũ B (chưa ai báo) không nhận `FocusGained`, D nhận. Vùng IME được đồng bộ khi settle hết việc (sau `on_message` của
+`FocusGained`), không còn cùng lượt với lần gọi bộ nhận. `canvas::window_focus_events` và test đơn vị của nó bị bỏ: `CaptureLost`
+khi mất focus cửa sổ nay là chuyển trạng thái thường (bước a), `WindowFocus` là sự kiện đầu vào; hành vi do mô hình (bước
+`Window`) và hàng "FocusChanged(false)" ở trên kiểm. Tầng của `MAX_SETTLE_DEPTH` nay đếm số `on_message` **đổi focus** liên tiếp
+trong một lần settle (việc hữu hạn như `Resized` của nhiều canvas không tốn tầng); ping-pong vẫn dừng ở 8 với `SettleLimit`.
 
 ### Bảng vòng đời đầy đủ
 
@@ -186,12 +243,14 @@ IME, vì mô hình so sự kiện chứ không so lệnh vẽ hay vùng host); �
   của phím `f`/`g` focus `w0`/`w1` rồi `Continue`; `focus_chain` làm `FocusGained` của `w1` chuyển focus sang nút (chuỗi
   `w0 → w1 → nút`); `bounce` làm `FocusGained` của `w1` chuyển focus về `w0` (vòng `w1 → w0 → w1` cùng `redirect`);
   `Msg::Focus(n)` để `post` một lô nhiều thông điệp lần lượt đổi focus. Mô hình chạy phản ứng của app với `FocusGained`
-  **ngay** trong lần đồng bộ phát ra nó (hàng settle theo chiều sâu) và định tuyến phím theo focus sau phản ứng đó.
+  **ngay** trong lần đồng bộ phát ra nó (hàng settle theo chiều sâu) và định tuyến phím theo focus sau phản ứng đó. Thêm sau
+  r6: bộ nhận và `on_message` ghi vào nhật ký chung `World::trace` (thứ tự **gọi**), và bước nút phụ (`Secondary`), cuộn
+  (`Scroll`) tới canvas có bộ nhận giữ capture hoặc dưới con trỏ.
 - Bước ngẫu nhiên (SplitMix64 tự viết, hạt cố định `0x5EED_CA2A_0003`, 2.400 chuỗi × 40 bước): rê, nhấn, nhả, nhấp (nhấp đúp khi
   lặp lại trong 500 ms), con trỏ rời, tiến 600 ms, vỏ đổi loại (đặt lại giữ id), gỡ/thêm canvas, vỏ đổi loại trong khung lỗi
   layout rồi khung hợp lệ (bản clone bị bỏ), khung trùng khoá, bật/tắt `redirect`, `ImePreedit`, chữ độc lập, `ImeEnabled`,
   phím, Tab, `Resized` scale 1/2, cửa sổ nhận/mất focus, gắn/gỡ `on_event` của canvas một vỏ (r4); phím `f`/`g` đổi focus
-  trong `on_key`, lô 2–3 `Msg::Focus`, bật/tắt `focus_chain`, đặt `bounce` (r5). Sau mỗi bước còn so `settle_error` là
+  trong `on_key`, lô 2–3 `Msg::Focus`, bật/tắt `focus_chain`, đặt `bounce` (r5); nút phụ, cuộn (r6). Sau mỗi bước còn so `settle_error` là
   `None` (không chuỗi nào trong mô hình chạm giới hạn). Canvas hai vỏ luôn
   `focusable(true)`; một phần chuỗi bắt đầu với canvas chưa có bộ nhận. Mô hình giữ riêng trạng thái runtime và trạng thái
   đã báo (ghi sau khi giao).
@@ -200,7 +259,8 @@ IME, vì mô hình so sự kiện chứ không so lệnh vẽ hay vùng host); �
   `Harness` luôn bơm khung sau mỗi sự kiện).
 - So sau mỗi bước: dãy `CanvasEvent` mỗi đời nhận (rút gọn: bỏ toạ độ, cỡ; giữ `click_count`, nhấn/nhả, scale), widget đang
   focus, `click_count`, số hẹn giờ đang chờ (chuỗi nhấp còn mở?), `last_error` (khi không còn khung chờ), và bất biến
-  "phím/chữ/IME chỉ tới đời giữa `FocusGained` và `FocusLost` của nó".
+  "phím/chữ/IME chỉ tới đời giữa `FocusGained` và `FocusLost` của nó", và (r6) "mỗi lần gọi bộ nhận ngay sau là `on_message`
+  của thông điệp nó trả, trước lần gọi bộ nhận kế".
 - Bốn test tất định cùng tệp cho từng phát hiện r3 (bảng dưới) và giới hạn đồng bộ (app đổi focus qua lại ở mỗi
   `FocusGained`: `handle` vẫn trả về, phím/IME không tới canvas chưa nhận `FocusGained`, và từ r5 `settle_error` là
   `SettleLimit { limit: 8 }`); hai test tất định cho r4 (gắn/gỡ bộ nhận); ba test tất định cho r5 (bảng sự kiện × nguồn đổi
@@ -351,8 +411,8 @@ Bảng `classify` toàn phần: `KindFacts` mang cả `paint_key`/`focusable` (c
   nhấn đang giữ trên thanh tab (U-TABS) trước khi tới canvas.
 - **Nút chính**: lần nhấn ghi đích thanh tab từ khung đã vẽ (U-TABS) **và** phát chuyển trạng thái rồi lần nhấn cho canvas
   (U-CANVAS); lần nhả: `tab_click` cho thanh tab, `activation_messages` cho nút, rồi chuyển trạng thái và lần nhả cho canvas.
-- **Khung**: `rebuild` trả cả widget bị gỡ/reset (cho `frame_committed` của U-TABS) và thông điệp canvas của lần chốt khung;
-  `redraw` vẽ, chốt khung thanh tab, rồi đưa thông điệp canvas qua hàng settle. `list_or_empty` giữ quy tắc `last_error`
+- **Khung**: `rebuild` trả widget bị gỡ/reset (cho `frame_committed` của U-TABS) và không gọi bộ nhận canvas nào (r6);
+  `redraw` vẽ, chốt khung thanh tab, `draw`, rồi settle (`Resized`, chuyển trạng thái do chốt khung) qua cổng. `list_or_empty` giữ quy tắc `last_error`
   của U-CANVAS (khung vừa vẽ) trên kiểu trả về kèm khung thanh tab.
 - Thanh tab mặc định focus được và là đích nhấp, hình con trỏ `Pointer` (như U-TABS); không giữ phím thêm, không là đích
   con trỏ riêng ngoài lý do đó.
@@ -405,6 +465,8 @@ Bảng `classify` toàn phần: `KindFacts` mang cả `paint_key`/`focusable` (c
 | r5 (chặn) | `on_key` focus A; `canvas_transitions` tạo `lead` nhưng `key_pressed` chọn đích trước khi `on_message` của `lead` chạy: `FocusGained(A)` chuyển focus sang B mà phím vẫn tới A | Bảng thứ tự T2, T5; bảng sự kiện × nguồn đổi focus, quy tắc (1): settle **trước** khi chọn đích, đích tính lúc giao | `a_key_goes_to_the_canvas_that_focus_gained_moved_focus_to`, `the_order_table_holds_for_every_event_and_focus_source`, mô hình (bước `FocusKey`, `focus_chain`, `bounce`) |
 | r5 | `post` chạy `on_message` cho cả lô rồi mới đồng bộ: lô focus A rồi B, A không nhận chuyển trạng thái | T5, quy tắc (2): đồng bộ sau **mỗi** `on_message`, chuyển trạng thái chạy trước thông điệp kế (hàng settle theo chiều sâu); quy tắc (3): ≤ 8 tầng, vượt thì `UiError::SettleLimit` | `each_message_of_a_batch_reports_its_own_focus_change`, cột lô của bảng, `a_focus_ping_pong_...` (lỗi rõ ràng), mô hình (bước `Batch`) |
 | r5 (nhỏ) | Tài liệu `translate` nói `Key`/`TextInput`/`Ime*` chỉ tới canvas đang focus, trái với lần nhả đi theo lần nhấn | Tài liệu theo mã: đích bàn phím **độc lập** (lần nhấn, `Ime*`, chữ độc lập: canvas đang focus lúc giao, đã nhận `FocusGained`) và **đi theo lần nhấn** (lần lặp, lần nhả, chữ đi kèm: dù focus đã đổi); `EventCtx::focused` là "đích bàn phím", không phải "đang focus" | (tài liệu; hành vi: `a_key_release_follows_its_press_to_the_canvas_after_the_focus_moved`) |
+| r6 (chặn) | Nhấn chuột: bộ nhận nhận `FocusGained` rồi ngay `PointerButton` lúc định tuyến; `on_message` của `FocusGained` chạy sau (ở `finish`), nên bộ nhận của lần nhấn đọc trạng thái chia sẻ cũ; quy tắc "settle trước khi giao" của r5 chỉ áp cho phím | Cổng giao duy nhất (mục trên): định tuyến không gọi bộ nhận; mỗi lần giao settle từng chuyển trạng thái (mỗi cái rồi `on_message`), tính lại đích, rồi gọi bộ nhận; bảng T1, T5, T7 | `every_input_reaches_its_canvas_only_after_the_focus_chain_it_caused_has_run` (13 loại sự kiện), `a_pointer_press_reaches_its_receiver_after_on_message_of_the_focus_gained_it_caused`, mô hình (nhật ký gọi chung, bước nút phụ/cuộn) |
+| r6 | `rebuild` gọi bộ nhận với `Resized` trước `paint_tree` và `draw`, trái tài liệu "báo sau khi vẽ" | Chọn "sau khi vẽ, trước khung kế": `PendingSizes` chỉ đặt sau `draw`, giao ở settle cuối `redraw`; bảng T4 | `resized_is_delivered_after_the_frame_is_painted_and_drawn` (`Paint → Draw → Resized`) |
 | r1–r3 (lớp lỗi) | Trạng thái theo id sống qua biến cố đặt lại | Thiết kế lại: mọi trạng thái canvas trong `CanvasLife`, theo đời, một `retire` | `random_sequences_match_the_lifecycle_model` (2.400 chuỗi), đột biến ở mục "Đột biến" |
 
 Thay đổi hành vi nhỏ đi kèm: canvas **chỉ có `cursor`** (không bộ nhận) trước đây đếm nhấp, nay không (như nhãn chỉ có
@@ -416,13 +478,15 @@ thái (của canvas cũ); test L4 kiểm theo từng bộ nhận, không theo th
   `FocusGained`, lỗi `Paint` cũ, ping-pong, mô hình ngẫu nhiên (bước khung lỗi `Reconcile`: mã cũ để lỗi `Paint` của cây dự
   phòng đè lỗi dựng khung; đây là thay đổi ngữ nghĩa có chủ ý, hàng `last_error` của ma trận).
 
-### Đột biến (r3, r4 và r5, ở home1)
+### Đột biến (r3, r4, r5 và r6, ở home1)
 
 Mỗi đột biến áp lên bản sao mã đã sửa, chạy `cargo test -p macon-ui --locked --no-fail-fast --lib --test canvas_model --test
 canvas`. Script tạm (`.mutants/`), không commit. Mọi đột biến đều đỏ ít nhất một test. (Ở lượt chạy này test đơn vị
 `a_good_paint_clears_...` đỏ ở **mọi** đột biến vì chính test so `NaN` bằng `assert_eq!`; đã sửa test, bảng dưới bỏ nó ra.)
 r4: m10–m12 chạy cùng lệnh trên bản đã sửa r4 (patch tạm `.mut/`, không commit); m10, m11 đỏ, m12 là đột biến tương đương
 (xem hàng của nó). r5: m13, m14 chạy cùng lệnh trên bản sao mã đã sửa r5 (script tạm ngoài repo, không commit); cả hai đỏ.
+r6: m15, m16 áp tạm lên cây làm việc (khôi phục từ bản sao ngay sau đó, không commit), chạy `cargo test -p macon-ui --locked
+[--no-fail-fast] --test canvas_gate --test canvas_model` ở home1; cả hai đỏ.
 
 | Đột biến | Test đỏ |
 |---|---|
@@ -442,6 +506,8 @@ r4: m10–m12 chạy cùng lệnh trên bản đã sửa r4 (patch tạm `.mut/`
 | m11 ghi cỡ đã báo dù canvas không có bộ nhận (hành vi trước r4) (yêu cầu r4) | `random_sequences_...`, `a_receiver_attached_to_a_focused_canvas_...`, `reattaching_a_receiver_...` |
 | m13 giao trước khi settle: sau `on_key` lấy `lead` rồi chọn đích phím ngay, `lead` chạy `on_message` sau (hành vi trước r5) (yêu cầu r5) | `random_sequences_...`, `the_order_table_...`, `a_key_goes_to_the_canvas_that_focus_gained_moved_focus_to` |
 | m14 đồng bộ theo lô: `on_message` cả lô rồi mới `canvas_transitions` (hành vi trước r5) (yêu cầu r5) | `random_sequences_...`, `the_order_table_...`, `each_message_of_a_batch_reports_its_own_focus_change` |
+| m15 giao thẳng ở đường chuột: `press` gọi bộ nhận của chủ capture lúc định tuyến (không qua cổng) (yêu cầu r6) | `every_input_reaches_...` (các hàng con trỏ), `a_pointer_press_reaches_its_receiver_...`, `random_sequences_...` và `a_canvas_reset_by_an_ancestor_kind_change_starts_a_new_click_chain` (bất biến xen kẽ: "bộ nhận được gọi trước khi on_message của sự kiện trước chạy") |
+| m16 `Resized` giao trước khi vẽ (settle ngay sau `rebuild`, trước `paint`) (yêu cầu r6) | `resized_is_delivered_after_the_frame_is_painted_and_drawn` |
 | m12 ghi `Seen::hover`/`Seen::capture` dù đời không có bộ nhận | **không test nào đỏ, đúng dự kiến**: nhận hover/capture không phát gì, và thông báo mất luôn tìm bộ nhận lúc mất, nên ghi hay không khi chưa có bộ nhận không quan sát được (đột biến tương đương); bộ lọc giữ để một quy tắc áp cho mọi trường của `Seen` |
 
 Bị che ở mức tích hợp (có chủ ý, phòng thủ hai lớp; chỉ test đơn vị bắt): m6 bị che vì `canvas_transitions` còn so `Seen` theo
@@ -488,3 +554,6 @@ Sau khi gộp U6 và ghép (cùng chuỗi lệnh, `cargo test ... -- --skip offs
 Sau thiết kế lại canvas-r3 (cùng chuỗi lệnh, `cargo test ... -- --skip offscreen_`): `REMOTE_EXIT=0`, mọi `test result` là
 `ok` (lib 263 test + 3 bị bỏ qua; `canvas` 48 test + 1 bench bị bỏ qua; `canvas_model` 5 test, khoảng 18 s). Clippy lần đầu
 đỏ ở `tests/canvas_model.rs` (`needless_range_loop`, `wrong_self_convention`, `large_enum_variant`), đã sửa trong test.
+
+Sau canvas-r6 (cùng chuỗi lệnh, `cargo test ... -- --skip offscreen_`): `REMOTE_EXIT=0`, mọi `test result` là `ok` (lib 271 test
++ 3 bị bỏ qua; `canvas` 48 test + 1 bench bị bỏ qua; `canvas_gate` 3 test; `canvas_model` 10 test, khoảng 17 s).
