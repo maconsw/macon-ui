@@ -14,6 +14,13 @@
 //! hover (lỗi vẽ, hết khi con trỏ rời; Codex canvas-r3). App: nút chuyển focus sang canvas `w0` bằng `UiCx::focus` trong `on_message`; khi
 //! bật `redirect`, canvas `w0` nhận `FocusGained` thì app chuyển focus sang canvas `w1` (cũng trong `on_message`).
 //!
+//! Họ lỗi "thứ tự giữa đổi focus do `on_message` và việc giao sự kiện hiện tại" (Codex canvas-r5): `on_key` của phím `f`
+//! (`g`) chuyển focus sang `w0` (`w1`) rồi trả `Continue`; `focus_chain` làm `FocusGained` của `w1` chuyển focus sang nút
+//! (chuỗi `w0 → w1 → nút`); `bounce` (đếm lùi) làm `FocusGained` của `w1` chuyển focus về `w0` (vòng `w1 → w0 → w1`
+//! khi bật cả `redirect`); `Msg::Focus` cho lô nhiều thông điệp lần lượt đổi focus (`UiApp::post`). Mô hình chạy phản
+//! ứng của app với `FocusGained` **ngay** trong lần đồng bộ phát ra nó (hàng đợi settle theo chiều sâu), và phím được
+//! định tuyến theo focus **sau** khi mọi phản ứng đó xong.
+//!
 //! Canvas của hai vỏ luôn `focusable(true)`; app gắn hoặc gỡ `on_event` của chúng giữa các khung (bước `Listen`, cùng
 //! đời), và một phần chuỗi bắt đầu với canvas chưa có bộ nhận. Mô hình theo quy tắc **ghi sau khi giao** (Codex
 //! canvas-r4): trạng thái đã báo và cỡ đã báo chỉ được ghi khi đã tới bộ nhận, nên bộ nhận gắn sau nhận `Resized` và
@@ -31,7 +38,7 @@ use macon_ui::engine::input::{ButtonState, CursorIcon, Key, Modifiers, NamedKey,
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{Insets, Length};
-use macon_ui::runtime::Ui;
+use macon_ui::runtime::{EventFlow, KeyPress, Ui};
 use macon_ui::testing::{FakeHost, FiredTimer, Harness};
 use macon_ui::widgets::canvas::{Canvas, CanvasEvent, CanvasPaint};
 
@@ -47,6 +54,8 @@ enum Msg {
     /// Sự kiện tới bộ nhận của canvas `slot`, đời `generation`.
     Canvas(usize, u64, CanvasEvent),
     Button,
+    /// App chuyển focus (`UiCx::focus`): 0 là nút, `1 + i` là canvas của vỏ `i` (bỏ qua nếu canvas đó không có).
+    Focus(u8),
 }
 
 #[derive(Debug, Default)]
@@ -59,6 +68,10 @@ struct World {
     /// hover hay chuỗi nhấp, chỉ đổi việc sự kiện có tới ai (Codex canvas-r4).
     listening: [bool; 2],
     redirect: bool,
+    /// `FocusGained` của `w1` chuyển focus sang nút (chuỗi `w0 → w1 → nút` khi bật cả `redirect`).
+    focus_chain: bool,
+    /// Còn bao nhiêu lần `FocusGained` của `w1` chuyển focus về `w0` (vòng; ưu tiên hơn `focus_chain`).
+    bounce: u8,
     /// `view` trùng khoá (khung lỗi `Reconcile`).
     duplicate: bool,
     /// App đổi focus qua lại ở mỗi `FocusGained` (chỉ test giới hạn đồng bộ dùng).
@@ -163,13 +176,41 @@ impl Ui for World {
             .gap(10.0)
     }
 
+    fn on_key(&mut self, key: &KeyPress, cx: &mut UiCx<'_>) -> EventFlow {
+        // `f`/`g`: đổi focus trong `on_key` rồi để phím đi tiếp (Codex canvas-r5, chặn).
+        if let (Key::Character(c), false) = (&key.key, key.repeat) {
+            let slot = match c.as_str() {
+                "f" => Some(0),
+                "g" => Some(1),
+                _ => None,
+            };
+            if let Some(slot) = slot.filter(|s| self.present[*s]) {
+                cx.focus(&cid(slot));
+            }
+        }
+        EventFlow::Continue
+    }
+
     fn on_message(&mut self, msg: Msg, cx: &mut UiCx<'_>) {
         match &msg {
             Msg::Button if self.present[0] => {
                 cx.focus(&cid(0));
             }
+            Msg::Focus(0) => {
+                cx.focus(&bid());
+            }
+            Msg::Focus(n @ 1..=2) if self.present[usize::from(*n) - 1] => {
+                cx.focus(&cid(usize::from(*n) - 1));
+            }
             Msg::Canvas(0, _, CanvasEvent::FocusGained) if self.redirect && self.present[1] => {
                 cx.focus(&cid(1));
+            }
+            Msg::Canvas(1, _, CanvasEvent::FocusGained) if self.bounce > 0 && self.present[0] => {
+                self.bounce -= 1;
+                cx.focus(&cid(0));
+            }
+            Msg::Canvas(1, _, CanvasEvent::FocusGained) if self.focus_chain => {
+                cx.focus(&bid());
             }
             Msg::Canvas(slot, _, CanvasEvent::FocusGained) if self.ping_pong => {
                 cx.focus(&cid(1 - slot));
@@ -279,8 +320,8 @@ struct Model {
     /// Scale của `Resized` gần nhất đã **giao** cho mỗi canvas (đời hiện tại).
     last_scale: [Option<f32>; 2],
     redirect: bool,
-    /// Canvas `w0` vừa nhận `FocusGained` trong lượt này: app sẽ phản ứng khi lượt `on_message` chạy.
-    gained_c0: bool,
+    focus_chain: bool,
+    bounce: u8,
     log: Vec<(usize, u64, Ev)>,
 }
 
@@ -302,7 +343,8 @@ impl Model {
             scale: 1.0,
             last_scale: [None, None],
             redirect: false,
-            gained_c0: false,
+            focus_chain: false,
+            bounce: 0,
             log: Vec::new(),
         };
         model.resize_all();
@@ -342,7 +384,8 @@ impl Model {
     }
 
     /// `canvas_transitions`: so trạng thái đã báo với runtime (theo thứ tự capture, hover, focus). Chỉ canvas mới
-    /// được so (nút thì coi như không có gì); ghi sau khi giao.
+    /// được so (nút thì coi như không có gì); ghi sau khi giao. `FocusGained` đứng cuối lần đồng bộ, và `on_message` của
+    /// nó chạy (cùng lần đồng bộ nó gây ra) trước mọi thông điệp hay sự kiện kế: hàng đợi settle theo chiều sâu.
     fn sync(&mut self) {
         let canvas = |t: Option<T>| t.filter(|t| matches!(t, T::C(_) | T::Bad));
         let want = canvas(self.capture);
@@ -363,22 +406,51 @@ impl Model {
             self.emit(old, Ev::FocusLost);
             if self.emit(want, Ev::FocusGained) {
                 self.seen_focus = want;
-                if want == Some(T::C(0)) {
-                    self.gained_c0 = true;
-                }
+                self.focus_gained(want);
             }
         }
     }
 
-    /// Lượt `on_message` của bước chạy xong: app phản ứng với `FocusGained` của `w0` (chuyển focus sang `w1`) và UI
-    /// báo ngay chuyển trạng thái đó, trong cùng sự kiện (bảng thứ tự).
-    fn react(&mut self) {
-        while std::mem::take(&mut self.gained_c0) {
-            if self.redirect && self.present[1] {
-                self.focus = Some(T::C(1));
-                self.sync();
+    /// `on_message` của `FocusGained` (đã giao cho `t`): phản ứng của app (`World::on_message`, cùng thứ tự ưu tiên),
+    /// rồi đồng bộ ngay chuyển trạng thái nó gây ra.
+    fn focus_gained(&mut self, t: Option<T>) {
+        let next = match t {
+            Some(T::C(0)) if self.redirect && self.present[1] => Some(T::C(1)),
+            Some(T::C(1)) if self.bounce > 0 && self.present[0] => {
+                self.bounce -= 1;
+                Some(T::C(0))
             }
+            Some(T::C(1)) if self.focus_chain => Some(T::B),
+            _ => None,
+        };
+        if next.is_some() {
+            self.focus = next;
+            self.sync();
         }
+    }
+
+    /// Một thông điệp `Msg::Focus(n)` qua `on_message`, rồi đồng bộ ngay (trước thông điệp kế trong lô).
+    fn focus_message(&mut self, n: u8) {
+        let t = match n {
+            0 => Some(T::B),
+            n => Some(usize::from(n) - 1)
+                .filter(|i| self.present[*i])
+                .map(T::C),
+        };
+        if t.is_some() {
+            self.focus = t;
+            self.sync();
+        }
+    }
+
+    /// Phím `f` (`slot` 0) hay `g` (`slot` 1): `on_key` chuyển focus sang canvas đó, UI settle (kể cả phản ứng của app
+    /// với `FocusGained`), **rồi** phím được định tuyến theo focus lúc đó.
+    fn focus_key(&mut self, slot: usize) {
+        if self.present[slot] {
+            self.focus = Some(T::C(slot));
+            self.sync();
+        }
+        self.key();
     }
 
     /// `canvas_resized`: `Resized` cho canvas có bộ nhận mà scale khác lần đã giao; ghi sau khi giao.
@@ -444,7 +516,6 @@ impl Model {
             let count = u8::try_from(self.click_count).unwrap_or(u8::MAX);
             self.emit(t, Ev::Button(ButtonState::Pressed, count));
         }
-        self.react();
     }
 
     fn release(&mut self, region: Region) {
@@ -468,7 +539,6 @@ impl Model {
             self.focus = Some(T::C(0));
             self.sync();
         }
-        self.react();
     }
 
     /// `canvas_window_focus`: theo trạng thái **đã báo**.
@@ -521,7 +591,6 @@ impl Model {
         };
         self.focus = Some(next);
         self.sync();
-        self.react();
     }
 
     /// Đời của canvas `i` kết thúc (`CanvasLife::retire`): trạng thái đã báo thành thông báo mất trạng thái tới bộ
@@ -583,7 +652,6 @@ impl Model {
         self.listening[i] = !self.listening[i];
         self.resize_all();
         self.sync();
-        self.react();
     }
 
     fn focused_id(&self) -> Option<WidgetId> {
@@ -645,6 +713,14 @@ enum Step {
     Window(bool),
     /// App gắn hoặc gỡ `on_event` của canvas một vỏ (cùng đời) ở khung kế (Codex canvas-r4).
     Listen(usize),
+    /// Phím `f` (vỏ 0) hay `g` (vỏ 1): `on_key` đổi focus sang canvas đó rồi trả `Continue` (Codex canvas-r5).
+    FocusKey(usize),
+    /// Một lô `Msg::Focus` (2 hoặc 3 thông điệp) qua `UiApp::post` (Codex canvas-r5).
+    Batch([u8; 3], usize),
+    /// Bật/tắt chuỗi `FocusGained(w1) → nút`.
+    Chain,
+    /// Đặt `bounce = 1`: lần `FocusGained` kế của `w1` chuyển focus về `w0` (vòng).
+    Bounce,
 }
 
 fn region(rng: &mut Rng) -> Region {
@@ -659,7 +735,7 @@ fn region(rng: &mut Rng) -> Region {
 
 fn step(rng: &mut Rng) -> Step {
     let slot = usize::from(rng.below(2) == 1);
-    match rng.below(100) {
+    match rng.below(112) {
         0..=9 => Step::Move(region(rng)),
         10..=17 => Step::Press(region(rng)),
         18..=25 => Step::Release(region(rng)),
@@ -678,7 +754,17 @@ fn step(rng: &mut Rng) -> Step {
         78..=86 => Step::Tab,
         87..=90 => Step::Scale(rng.below(2) == 0),
         91..=95 => Step::Listen(slot),
-        _ => Step::Window(rng.below(3) != 0),
+        96..=99 => Step::Window(rng.below(3) != 0),
+        100..=103 => Step::FocusKey(slot),
+        104..=107 => {
+            let mut targets = [0; 3];
+            for t in &mut targets {
+                *t = u8::try_from(rng.below(3)).expect("< 3");
+            }
+            Step::Batch(targets, 2 + usize::from(rng.below(2) == 1))
+        }
+        108..=109 => Step::Chain,
+        _ => Step::Bounce,
     }
 }
 
@@ -811,6 +897,22 @@ impl Run {
     /// Sự kiện input: `Direct` hoãn khung với xác suất 1/3 (sự kiện kế tiếp tới trước `RedrawRequested`).
     fn input(&mut self, event: PlatformEvent) {
         self.dispatch(event);
+        if self.rng.below(3) != 0 {
+            self.drain();
+        }
+    }
+
+    /// `UiApp::post` một lô (như `input`: `Direct` hoãn khung với xác suất 1/3).
+    fn post(&mut self, messages: Vec<Msg>) {
+        match &mut self.backend {
+            Backend::Harness(h) => {
+                h.post(messages);
+            }
+            Backend::Direct { app, host } => {
+                app.post(messages, host.as_mut());
+                self.pending = true;
+            }
+        }
         if self.rng.below(3) != 0 {
             self.drain();
         }
@@ -1029,6 +1131,37 @@ fn apply(run: &mut Run, model: &mut Model, step: Step) {
             run.render();
             model.listen(i);
         }
+        Step::FocusKey(i) => {
+            let key = Key::Character(if i == 0 { "f" } else { "g" }.into());
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                run.input(PlatformEvent::key(
+                    key.clone(),
+                    state,
+                    false,
+                    Modifiers::default(),
+                ));
+            }
+            model.focus_key(i);
+        }
+        Step::Batch(targets, len) => {
+            run.post(targets[..len].iter().map(|n| Msg::Focus(*n)).collect());
+            for n in &targets[..len] {
+                model.focus_message(*n);
+            }
+        }
+        Step::Chain => {
+            run.drain();
+            let app = run.app_mut();
+            app.focus_chain = !app.focus_chain;
+            model.focus_chain = !model.focus_chain;
+            run.render();
+        }
+        Step::Bounce => {
+            run.drain();
+            run.app_mut().bounce = 1;
+            model.bounce = 1;
+            run.render();
+        }
     }
 }
 
@@ -1066,6 +1199,12 @@ fn check(run: &Run, model: &Model, context: &dyn Fn() -> String) {
         panic!("{e}\n{}", context());
     }
     let ui = run.ui();
+    assert_eq!(
+        ui.settle_error(),
+        None,
+        "không chuỗi nào chạm giới hạn settle\n{}",
+        context()
+    );
     assert_eq!(
         ui.runtime().focused().cloned(),
         model.focused_id(),
@@ -1304,6 +1443,13 @@ fn a_focus_ping_pong_is_bounded_and_keys_never_reach_a_canvas_before_its_focus_g
         .filter(|(_, _, e)| *e == CanvasEvent::FocusGained)
         .count();
     assert!(gained >= 2, "app đã đổi focus qua lại: {gained}");
+    // Lỗi rõ ràng thay vì treo: giới hạn tầng là 8, và vòng còn tiếp nên còn việc chưa báo.
+    let error = app.settle_error().cloned();
+    assert_eq!(error, Some(UiError::SettleLimit { limit: 8 }));
+    assert!(
+        error.is_some_and(|e| e.to_string().contains("8 tầng")),
+        "thông điệp lỗi nói rõ giới hạn"
+    );
     for event in [
         PlatformEvent::ImePreedit {
             text: "à".into(),
@@ -1326,6 +1472,198 @@ fn a_focus_ping_pong_is_bounded_and_keys_never_reach_a_canvas_before_its_focus_g
         .map(|(slot, generation, e)| (*slot, *generation, norm(e)))
         .collect();
     keys_only_while_gained(&group(&log)).unwrap_or_else(|e| panic!("{e}"));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bảng thứ tự của Codex canvas-r5 (`changes/U-CANVAS.md`, mục "Bảng thứ tự: sự kiện × nguồn đổi focus"), tất định
+// ---------------------------------------------------------------------------------------------
+
+/// Sự kiện được giao (hàng của bảng).
+#[derive(Debug, Clone, Copy)]
+enum Event {
+    Key,
+    Text,
+    Ime,
+    Pointer,
+}
+
+/// Nguồn đổi focus (cột của bảng). A, B, C là các đích theo thứ tự đổi.
+#[derive(Debug, Clone, Copy)]
+enum Source {
+    /// `on_message` của `FocusGained` (A = `w0`) gọi `UiCx::focus` (B = `w1`).
+    Redirect,
+    /// Hai thông điệp liên tiếp trong một lô: focus A (`w0`) rồi B (`w1`).
+    Batch,
+    /// Chuỗi dài: A (`w0`) → B (`w1`) → C (nút), mỗi bước trong `on_message` của `FocusGained`.
+    Chain,
+    /// Vòng: A (`w1`) → B (`w0`) → A (`w1`), mỗi bước trong `on_message` của `FocusGained`.
+    Loop,
+}
+
+/// Chạy một ô của bảng: đặt cờ của app theo `source`, gây đổi focus, rồi giao `event`. Lần đổi focus xảy ra **trong
+/// cùng sự kiện** với lần giao khi sự kiện tự gây ra được (phím: `on_key`; con trỏ: lần nhấn focus canvas được nhấn),
+/// còn lại (lô thông điệp; chữ và IME không tự đổi focus) ở lần `handle`/`post` ngay trước. Trả dãy sự kiện mỗi vỏ.
+fn order_cell(event: Event, source: Source) -> [Vec<Ev>; 2] {
+    let mut h = Harness::new(
+        World {
+            redirect: !matches!(source, Source::Batch),
+            focus_chain: matches!(source, Source::Chain),
+            bounce: u8::from(matches!(source, Source::Loop)),
+            ..World::new()
+        },
+        VIEWPORT,
+    );
+    h.app_mut().log.clear();
+    // Đích đầu tiên (A) mà sự kiện hay thông điệp đổi focus tới.
+    let first = if matches!(source, Source::Loop) { 1 } else { 0 };
+    let key = |c: &str, state| {
+        PlatformEvent::key(Key::Character(c.into()), state, false, Modifiers::default())
+    };
+    let trigger = |h: &mut Harness<World>| match source {
+        Source::Batch => {
+            h.post([Msg::Focus(1), Msg::Focus(2)]);
+        }
+        _ => {
+            h.post([Msg::Focus(u8::try_from(first + 1).expect("nhỏ"))]);
+        }
+    };
+    match event {
+        Event::Key => {
+            let c = match (source, first) {
+                (Source::Batch, _) => "a",
+                (_, 0) => "f",
+                _ => "g",
+            };
+            if matches!(source, Source::Batch) {
+                trigger(&mut h);
+            }
+            h.send(key(c, ButtonState::Pressed));
+            h.send(key(c, ButtonState::Released));
+        }
+        Event::Text => {
+            trigger(&mut h);
+            h.send(PlatformEvent::TextInput("x".into()));
+        }
+        Event::Ime => {
+            trigger(&mut h);
+            h.send(PlatformEvent::ImePreedit {
+                text: "à".into(),
+                cursor: None,
+            });
+        }
+        Event::Pointer => {
+            if matches!(source, Source::Batch) {
+                trigger(&mut h);
+            }
+            let position = center(h.rect_of(&cid(first)).expect("canvas"));
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                h.send(PlatformEvent::PointerButton {
+                    button: PointerButton::Primary,
+                    state,
+                    position,
+                });
+            }
+        }
+    }
+    let mut out: [Vec<Ev>; 2] = [Vec::new(), Vec::new()];
+    for (slot, _, e) in &h.ui_app().app().log {
+        out[*slot].push(norm(e));
+    }
+    out
+}
+
+/// Mỗi ô của bảng thứ tự: ai nhận gì, theo thứ tự. Đột biến "giao trước khi settle" (đích phím chọn trước khi
+/// `on_message` của `FocusGained` chạy) làm đỏ các ô phím; "đồng bộ theo lô" (đồng bộ sau cả lô thay vì sau mỗi
+/// `on_message`) làm đỏ cột lô và các ô con trỏ.
+#[test]
+fn the_order_table_holds_for_every_event_and_focus_source() {
+    use ButtonState::{Pressed, Released};
+    use Ev::{Button, FocusGained as G, FocusLost as L};
+    let keys = [Ev::Key(Pressed), Ev::Key(Released)];
+    let click = [Button(Pressed, 1), Button(Released, 1)];
+    let cat = |parts: &[&[Ev]]| parts.concat();
+    // Chuyển trạng thái của từng cột (w0, w1) và đích cuối của focus: `Some(vỏ)` hay `None` (nút).
+    let transitions = |source: Source| -> ([Vec<Ev>; 2], Option<usize>) {
+        match source {
+            Source::Redirect | Source::Batch => ([vec![G, L], vec![G]], Some(1)),
+            Source::Chain => ([vec![G, L], vec![G, L]], None),
+            Source::Loop => ([vec![G, L], vec![G, L, G]], Some(1)),
+        }
+    };
+    for source in [Source::Redirect, Source::Batch, Source::Chain, Source::Loop] {
+        for event in [Event::Key, Event::Text, Event::Ime, Event::Pointer] {
+            let ([w0, w1], last) = transitions(source);
+            let mut want = [w0, w1];
+            match event {
+                // Phím, chữ, IME: tới đích cuối (canvas) sau khi mọi chuyển trạng thái đã xong; đích cuối là nút thì
+                // không canvas nào nhận.
+                Event::Key | Event::Text | Event::Ime => {
+                    if let Some(slot) = last {
+                        let tail: &[Ev] = match event {
+                            Event::Key => &keys,
+                            Event::Text => &[Ev::Text],
+                            _ => &[Ev::Preedit],
+                        };
+                        want[slot] = cat(&[&want[slot], tail]);
+                    }
+                }
+                // Con trỏ: tới canvas được nhấn (chủ capture, theo vị trí, không theo focus), sau mọi chuyển trạng thái
+                // mà lần nhấn gây ra (kể cả khi `on_message` đã chuyển focus đi nơi khác).
+                Event::Pointer => match source {
+                    Source::Batch => {
+                        // Lô đã để focus ở w1; nhấn w0 chuyển focus về w0 (w0 nhận `FocusGained` lần nữa, w1 mất).
+                        want = [cat(&[&want[0], &[G], &click]), cat(&[&want[1], &[L]])];
+                    }
+                    Source::Loop => want[1] = cat(&[&want[1], &click]),
+                    Source::Redirect | Source::Chain => want[0] = cat(&[&want[0], &click]),
+                },
+            }
+            let got = order_cell(event, source);
+            assert_eq!(got, want, "ô ({event:?}, {source:?})");
+        }
+    }
+}
+
+/// Codex canvas-r5 (chặn), một ô của bảng viết tường minh: `on_key` focus A, `on_message(FocusGained(A))` focus B. Phím
+/// hiện tại tới B (đích tính lúc giao), không tới A.
+#[test]
+fn a_key_goes_to_the_canvas_that_focus_gained_moved_focus_to() {
+    let [w0, w1] = order_cell(Event::Key, Source::Redirect);
+    assert_eq!(w0, [Ev::FocusGained, Ev::FocusLost], "A không nhận phím");
+    assert_eq!(
+        w1,
+        [
+            Ev::FocusGained,
+            Ev::Key(ButtonState::Pressed),
+            Ev::Key(ButtonState::Released)
+        ],
+        "B nhận phím sau FocusGained của nó"
+    );
+}
+
+/// Codex canvas-r5 (nên sửa), viết tường minh: một lô hai thông điệp lần lượt focus A rồi B. A nhận `FocusGained` rồi
+/// `FocusLost` (đồng bộ sau **mỗi** `on_message`), B nhận `FocusGained`.
+#[test]
+fn each_message_of_a_batch_reports_its_own_focus_change() {
+    let mut h = Harness::new(World::new(), VIEWPORT);
+    h.app_mut().log.clear();
+    h.post([Msg::Focus(1), Msg::Focus(2)]);
+    let log: Vec<(usize, Ev)> = h
+        .ui_app()
+        .app()
+        .log
+        .iter()
+        .map(|(slot, _, e)| (*slot, norm(e)))
+        .collect();
+    assert_eq!(
+        log,
+        [
+            (0, Ev::FocusGained),
+            (0, Ev::FocusLost),
+            (1, Ev::FocusGained)
+        ]
+    );
+    assert_eq!(h.ui_app().settle_error(), None);
 }
 
 // ---------------------------------------------------------------------------------------------

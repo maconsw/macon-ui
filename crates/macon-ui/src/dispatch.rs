@@ -110,10 +110,11 @@
 //!   nhận (cùng đời), lần đồng bộ đầu tiên phát `FocusGained` (nếu đang focus) và lần chốt khung phát `Resized` của
 //!   cỡ hiện tại, trước mọi phím.
 //! - Thứ tự: `UiApp` đồng bộ chuyển trạng thái trước và sau mỗi sự kiện, trong bước con trỏ (trước sự kiện con trỏ),
-//!   trước khi phím tới đích mới khi `on_key` đã đổi focus, khi chốt khung, và **sau mỗi lượt `on_message`**: đổi do
-//!   `on_message` gây ra (`UiCx::focus` khi nhận `FocusGained`) được báo ngay trong cùng sự kiện, có giới hạn số lượt.
-//!   Lần nhấn phím, văn bản độc lập và `Ime*` chỉ giao cho canvas mà đời hiện tại đã nhận `FocusGained`
-//!   ([`ready_for_keys`]). Bảng thứ tự đầy đủ ở `changes/U-CANVAS.md`.
+//!   sau `on_key` **trước khi chọn đích** của phím, khi chốt khung, và **sau mỗi `on_message`** (không phải sau cả lô):
+//!   đổi do `on_message` gây ra (`UiCx::focus` khi nhận `FocusGained`) được báo ngay, và `on_message` của các chuyển
+//!   trạng thái đó chạy trước thông điệp kế và trước khi sự kiện hiện tại được giao; lồng có giới hạn tầng
+//!   (`UiError::SettleLimit`). Phím, chữ, IME tới đích tính lúc giao. Lần nhấn phím, văn bản độc lập và `Ime*` chỉ giao
+//!   cho canvas mà đời hiện tại đã nhận `FocusGained` ([`ready_for_keys`]). Bảng thứ tự đầy đủ ở `changes/U-CANVAS.md`.
 //! - `FocusChanged`: `CaptureLost` cho canvas vừa mất capture, rồi `WindowFocus` cho canvas đang focus
 //!   ([`canvas_window_focus`]). Mỗi lần chốt khung: `Resized` khi cỡ do layout cấp đổi so với cỡ đã giao cho bộ nhận
 //!   của đời đó ([`canvas_resized`]).
@@ -1093,10 +1094,10 @@ pub(crate) fn ime_to_focused<Msg>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
 }
 
 /// Cổng giao phím: một canvas chỉ nhận **lần nhấn**, văn bản độc lập và `Ime*` khi đời hiện tại của nó đã nhận
-/// `FocusGained` (`Seen::focus`); widget khác luôn qua. `UiApp` đồng bộ chuyển trạng thái trước và sau mỗi sự kiện
-/// và sau mỗi lượt `on_message` (bảng thứ tự ở `changes/U-CANVAS.md`), nên cổng chỉ chặn khi app đổi focus qua lại
-/// tới mức chạm giới hạn số lượt đồng bộ: khi đó phím bị nuốt thay vì tới canvas trước `FocusGained` của nó. Lần
-/// lặp, lần nhả và chữ đi kèm lần nhấn đi theo đích của lần nhấn (đã qua cổng lúc nhấn).
+/// `FocusGained` (`Seen::focus`); widget khác luôn qua. `UiApp` settle chuyển trạng thái trước mỗi sự kiện, sau
+/// `on_key` và sau mỗi `on_message` (bảng thứ tự ở `changes/U-CANVAS.md`), nên cổng chỉ chặn khi app đổi focus qua lại
+/// tới mức chạm giới hạn tầng (`UiError::SettleLimit`): khi đó phím bị nuốt thay vì tới canvas trước `FocusGained`
+/// của nó. Lần lặp, lần nhả và chữ đi kèm lần nhấn đi theo đích của lần nhấn (đã qua cổng lúc nhấn).
 fn ready_for_keys<Msg>(runtime: &UiRuntime, node: &InputNode<Msg>) -> bool {
     match &node.behavior {
         Behavior::Canvas(_) => runtime
@@ -1325,6 +1326,19 @@ pub(crate) fn canvas_transitions<Msg>(
         }
     }
     out
+}
+
+/// [`canvas_transitions`] lúc này còn việc không (chỉ hỏi, không phát, không ghi): còn thông báo mất trạng thái chờ
+/// giao, hoặc trạng thái đã báo (`Seen`) khác điều một lần đồng bộ sẽ ghi (đời có bộ nhận đang giữ capture, hover,
+/// focus). Ngay sau một lần đồng bộ, luôn `false`. `UiApp` dùng khi chạm giới hạn tầng để biết có `SettleLimit` không.
+pub(crate) fn transitions_pending<Msg>(index: &InputIndex<Msg>, runtime: &UiRuntime) -> bool {
+    let want =
+        |id: Option<&WidgetId>| canvas_life_in(index, id).filter(|life| listens(index, life));
+    let lives = runtime.canvas_life();
+    lives.has_farewells()
+        || lives.seen.capture != want(runtime.capture().owner())
+        || lives.seen.hover != want(runtime.hovered())
+        || lives.seen.focus != want(runtime.focused())
 }
 
 /// Báo vùng IME `area` cho host trừ khi nó đã là vùng cuối cùng **thực sự gửi đi** (`last`, chung cho app và canvas:

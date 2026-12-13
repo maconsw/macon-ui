@@ -69,7 +69,8 @@
 //!   focus vẫn chạy trước.
 //! - **Chuyển trạng thái** (`FocusGained`, `FocusLost`, `PointerLeft`, `CaptureLost`) được phát đúng một lần mỗi
 //!   lần đổi, dù đổi ở đâu (nhấp, Tab, `UiCx::focus`, chốt khung), và **ngay** trong sự kiện gây ra nó, kể cả khi
-//!   `on_message` đổi focus (mỗi lượt `on_message` được đồng bộ). Canvas bị gỡ khỏi cây, hoặc bị đặt lại (đổi loại,
+//!   `on_message` đổi focus (đồng bộ sau mỗi `on_message`, trước thông điệp kế và trước khi sự kiện hiện tại được
+//!   giao). Canvas bị gỡ khỏi cây, hoặc bị đặt lại (đổi loại,
 //!   hoặc có tổ tiên đổi loại, kể cả khi khung mới có canvas cùng id) khi đang focus, hover hoặc giữ capture nhận
 //!   `CaptureLost`/`PointerLeft`/`FocusLost` qua bộ nhận **của chính nó** (khung trước); canvas mới cùng id bắt đầu
 //!   như canvas mới (không kế thừa focus, capture, chuỗi nhấp, cỡ đã báo hay lệnh vẽ). `CaptureLost` là mất capture
@@ -531,6 +532,11 @@ impl CanvasLife {
     /// Thông báo mất trạng thái của các đời đã kết thúc, theo thứ tự `retire` xếp: giao cho bộ nhận của đúng đời đó.
     pub(crate) fn take_farewells(&mut self) -> Vec<(Life, CanvasEvent)> {
         std::mem::take(&mut self.farewells)
+    }
+
+    /// Còn thông báo mất trạng thái chờ giao không (chỉ hỏi, không lấy).
+    pub(crate) fn has_farewells(&self) -> bool {
+        !self.farewells.is_empty()
     }
 
     /// Hẹn giờ nhấp đúp của các chuỗi đã bị `retire` huỷ: `UiApp` huỷ chúng ở host khi khung đã chốt.
