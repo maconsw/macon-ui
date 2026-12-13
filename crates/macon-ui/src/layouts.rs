@@ -258,6 +258,27 @@ impl Default for LayoutProps {
     }
 }
 
+/// Experimental: Trạng thái cuộn dọc của một `ScrollView` sau layout, và hình thanh cuộn của nó.
+///
+/// Mọi toạ độ là dp tuyệt đối trong cửa sổ, đã snap vào pixel vật lý, và đã tính độ lệch cuộn của các
+/// `ScrollView` tổ tiên (nếu có).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct ScrollInfo {
+    /// Độ lệch cuộn đã áp (dp): đã kẹp vào `[0, max_offset]` và snap vào pixel vật lý. Con của `ScrollView`
+    /// được dời lên đúng bằng giá trị này.
+    pub offset: f32,
+    /// Độ lệch cuộn tối đa: `max(0, content_size.height - content.size.height)`. 0 là không cuộn được.
+    pub max_offset: f32,
+    /// Dải dọc của thanh cuộn: sát mép phải của `rect`, rộng `controls.scrollbar_width` (không quá `rect`),
+    /// cao bằng `rect`. Luôn có, kể cả khi không cuộn được.
+    pub track: Rect,
+    /// Con trượt trong `track`; `None` khi không cuộn được (`max_offset == 0`) hoặc `track` rỗng. Dài tỉ lệ
+    /// với phần nhìn thấy của nội dung, không ngắn hơn `controls.min_target` (hoặc cả `track` nếu `track`
+    /// ngắn hơn).
+    pub thumb: Option<Rect>,
+}
+
 /// Experimental: Kết quả layout của một widget. Toạ độ là dp tuyệt đối trong cửa sổ.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -276,8 +297,11 @@ pub struct LayoutNode {
     /// dòng) của nhãn/nút, hoặc kích thước vừa khít của các con.
     pub measured: Size,
     /// Kích thước toàn bộ nội dung của các con (dùng để cuộn): bao hộp của rect thật của các con, tính từ góc
-    /// `content`; lớn hơn `content` thì có thể cuộn.
+    /// `content`; lớn hơn `content` thì có thể cuộn. Với `ScrollView` đây là bao hộp **chưa cuộn** (độ lệch
+    /// cuộn không làm đổi nó), nên `content_size.height - content.size.height` là độ lệch cuộn tối đa.
     pub content_size: Size,
+    /// Trạng thái cuộn đã áp và hình thanh cuộn của `ScrollView`; `None` với mọi widget khác.
+    pub scroll: Option<ScrollInfo>,
     /// Chỉ số của cha trong [`LayoutTree::nodes`]; `None` với gốc.
     pub parent: Option<usize>,
     /// Độ sâu (gốc = 0).
@@ -297,6 +321,7 @@ impl LayoutNode {
             clip: None,
             measured: rect.size,
             content_size: Size::new(0.0, 0.0),
+            scroll: None,
             parent: None,
             depth: 0,
         }
@@ -511,6 +536,8 @@ struct KindLayout<'a> {
     min_height: f32,
     /// Cắt con theo rect của chính nó (vùng cuộn).
     clips: bool,
+    /// Cuộn dọc con theo `WidgetState::scroll_offset` (có thanh cuộn).
+    scrolls: bool,
 }
 
 /// Đặc tính layout của `kind`.
@@ -525,6 +552,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         padding: Insets::ZERO,
         min_height: 0.0,
         clips: false,
+        scrolls: false,
     };
     match kind {
         ElementKind::Label { text } => KindLayout {
@@ -556,6 +584,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         ElementKind::ScrollView => KindLayout {
             mode: Mode::Vertical,
             clips: true,
+            scrolls: true,
             ..base
         },
     }
@@ -590,6 +619,7 @@ struct Item<'a> {
     /// Sàn chiều cao khi không `Fixed`.
     floor: f32,
     clips: bool,
+    scrolls: bool,
 }
 
 fn zero() -> Size {
@@ -774,6 +804,50 @@ fn align_offset(align: Align, free: f32) -> f32 {
     }
 }
 
+/// Tịnh tiến `r` theo trục dọc.
+fn translate_y(r: Rect, dy: f32) -> Rect {
+    Rect::new(Point::new(r.origin.x, r.origin.y + dy), r.size)
+}
+
+/// Hình thanh cuộn của `ScrollView` có `rect` (đã dời theo tổ tiên cuộn), độ lệch `offset` trong `[0, max]`, vùng
+/// nhìn (`content`) cao `view`. Con trượt dài `track * view / (view + max)`, không ngắn hơn `controls.min_target`.
+fn scroll_info(
+    rect: Rect,
+    offset: f32,
+    max: f32,
+    view: f32,
+    theme: &Theme,
+    scale: f32,
+) -> ScrollInfo {
+    let width = sane(theme.controls.scrollbar_width).min(rect.size.width);
+    let track = snap_rect(
+        Rect::new(
+            Point::new(rect.origin.x + rect.size.width - width, rect.origin.y),
+            Size::new(width, rect.size.height),
+        ),
+        scale,
+    );
+    let thumb = (max > 0.0 && track.size.width > 0.0 && track.size.height > 0.0).then(|| {
+        let len = track.size.height;
+        let min_len = sane(theme.controls.min_target).min(len);
+        let thumb_len = (len * view / (view + max)).clamp(min_len, len);
+        let top = track.origin.y + (len - thumb_len) * (offset / max);
+        snap_rect(
+            Rect::new(
+                Point::new(track.origin.x, top),
+                Size::new(track.size.width, thumb_len),
+            ),
+            scale,
+        )
+    });
+    ScrollInfo {
+        offset,
+        max_offset: max,
+        track,
+        thumb,
+    }
+}
+
 /// Experimental: Tính layout cho cả cây (flex một trục, U3). Xác định: cùng đầu vào cho cùng kết quả.
 ///
 /// # Thuật toán
@@ -819,8 +893,13 @@ fn align_offset(align: Align, free: f32) -> f32 {
 ///   `Stack`); `Fixed` hay `min` tường minh được tôn trọng, còn `max` tường minh nhỏ hơn 32 dp thắng sàn. Chữ của nút không xuống dòng.
 /// - `Panel`: như `Column`, padding mặc định `spacing.md` khi `Element::padding` chưa được gọi (gọi
 ///   `padding(Insets::ZERO)` để bỏ). Các loại khác mặc định không padding.
-/// - `ScrollView`: như `Column` và cắt (`clip`) con theo rect của nó; `scroll_offset` chưa được dùng
-///   (cuộn thật ở U7).
+/// - `ScrollView`: như `Column` và cắt (`clip`) con theo rect của nó, rồi dời mọi hậu duệ lên đúng
+///   `WidgetState::scroll_offset` của nó (đọc từ `runtime`). Độ lệch được kẹp vào `[0, max_offset]` (NaN là 0;
+///   `max_offset` là chiều cao nội dung chưa cuộn trừ chiều cao vùng nội dung, không âm) và snap vào pixel vật
+///   lý, nên cạnh mọi rect vẫn nằm trên lưới pixel; độ lệch đã áp và hình thanh cuộn nằm ở
+///   [`LayoutNode::scroll`]. Độ lệch 0 cho đúng kết quả như khi chưa có cuộn. Cuộn lồng nhau cộng dồn. Chiều cao
+///   của `ScrollView` phải bị ràng buộc (`Fixed`, `Fill` trong cha có chiều cao, hoặc `max`): `Hug` thì nó cao
+///   bằng nội dung và không có gì để cuộn.
 /// - Gốc đặt ở `(0, 0)` và chiếm đúng `viewport` (bỏ qua `Length`/`min`/`max` của gốc); như mọi nút,
 ///   rect của gốc được snap vào pixel vật lý.
 ///
@@ -847,7 +926,6 @@ pub fn layout<Msg>(
     measure: &mut dyn TextMeasure,
     runtime: &UiRuntime,
 ) -> Result<LayoutTree, LayoutError> {
-    let _ = runtime; // `scroll_offset` do U7 dùng.
     let viewport = input.viewport;
     let valid = |v: f32| v.is_finite() && (0.0..=MAX_DIMENSION).contains(&v);
     if !(valid(viewport.width) && valid(viewport.height)) {
@@ -888,6 +966,7 @@ pub fn layout<Msg>(
                 pad: effective_padding(element, theme),
                 floor: sane(k.min_height),
                 clips: k.clips,
+                scrolls: k.scrolls,
             }
         })
         .collect();
@@ -1086,26 +1165,87 @@ pub fn layout<Msg>(
         }
     }
 
-    // Đặt rect: snap theo cạnh, rồi clip theo tổ tiên.
+    // Đặt rect: snap theo cạnh (chưa tính cuộn), bao hộp của con, rồi cuộn và clip theo tổ tiên.
     let scale = input.scale_factor;
+    let rects: Vec<Rect> = (0..n)
+        .map(|i| {
+            snap_rect(
+                Rect::new(Point::new(x[i], y[i]), Size::new(w[i], h[i])),
+                scale,
+            )
+        })
+        .collect();
+    let contents: Vec<Rect> = (0..n)
+        .map(|i| {
+            let it = &items[i];
+            snap_rect(
+                Rect::new(
+                    Point::new(x[i] + it.pad.left.min(w[i]), y[i] + it.pad.top.min(h[i])),
+                    Size::new(
+                        (w[i] - it.pad.horizontal()).max(0.0),
+                        (h[i] - it.pad.vertical()).max(0.0),
+                    ),
+                ),
+                scale,
+            )
+        })
+        .collect();
+
+    // Bao hộp của rect thật (chưa cuộn) của các con, từ góc vùng nội dung của cha. Cuộn tịnh tiến cha và con
+    // cùng một lượng nên không đổi bao hộp của widget nào, trừ chính `ScrollView` (nó không dời theo độ lệch
+    // của mình): vì vậy bao hộp được tính trước khi cuộn và là kích thước nội dung "chưa cuộn" của nó.
+    let mut extent = vec![zero(); n];
+    for (i, &(_, parent, _)) in flat.iter().enumerate() {
+        if let Some(p) = parent {
+            let origin = contents[p].origin;
+            let right = rects[i].origin.x + rects[i].size.width - origin.x;
+            let bottom = rects[i].origin.y + rects[i].size.height - origin.y;
+            extent[p].width = extent[p].width.max(right);
+            extent[p].height = extent[p].height.max(bottom);
+        }
+    }
+
+    // `child_shift[i]`: độ dời dọc (<= 0 khi đã cuộn xuống) của các con của `i`, cộng dồn độ lệch của mọi
+    // `ScrollView` tổ tiên và của chính `i`. Duyệt trước nên cha luôn có giá trị trước con.
+    let mut child_shift = vec![0.0f32; n];
     let mut nodes: Vec<LayoutNode> = Vec::with_capacity(n);
     for i in 0..n {
         let it = &items[i];
         let (_, parent, depth) = flat[i];
-        let rect = snap_rect(
-            Rect::new(Point::new(x[i], y[i]), Size::new(w[i], h[i])),
-            scale,
-        );
-        let content = snap_rect(
-            Rect::new(
-                Point::new(x[i] + it.pad.left.min(w[i]), y[i] + it.pad.top.min(h[i])),
-                Size::new(
-                    (w[i] - it.pad.horizontal()).max(0.0),
-                    (h[i] - it.pad.vertical()).max(0.0),
-                ),
-            ),
-            scale,
-        );
+        let shift = parent.map_or(0.0, |p| child_shift[p]);
+        let (rect, content) = if shift == 0.0 {
+            (rects[i], contents[i])
+        } else {
+            (
+                snap_rect(translate_y(rects[i], shift), scale),
+                snap_rect(translate_y(contents[i], shift), scale),
+            )
+        };
+        child_shift[i] = shift;
+        let scroll = if it.scrolls {
+            let max = (extent[i].height - contents[i].size.height).max(0.0);
+            // Độ lệch lưu trong runtime có thể lỗi thời (đổi cỡ, nội dung co lại) hoặc không hợp lệ: kẹp ở
+            // đây nên layout luôn hợp lệ; `UiApp` ghi giá trị đã kẹp về runtime sau layout.
+            let stored = runtime
+                .state(&ids[i].id)
+                .map_or(0.0, |state| state.scroll_offset);
+            let offset = if stored.is_nan() {
+                0.0
+            } else {
+                snap_to_pixel(stored.clamp(0.0, max), scale).clamp(0.0, max)
+            };
+            child_shift[i] = shift - offset;
+            Some(scroll_info(
+                rect,
+                offset,
+                max,
+                contents[i].size.height,
+                theme,
+                scale,
+            ))
+        } else {
+            None
+        };
         let inherited = parent.and_then(|p| nodes[p].clip);
         let clip = if it.clips {
             Some(inherited.map_or(rect, |c| intersect(c, rect)))
@@ -1119,25 +1259,11 @@ pub fn layout<Msg>(
             content,
             clip,
             measured: measured[i],
-            content_size: zero(), // điền sau khi mọi con đã có rect thật
+            content_size: extent[i],
+            scroll,
             parent,
             depth,
         });
-    }
-
-    // Bao hộp của rect thật của các con (từ góc vùng nội dung của cha).
-    let mut extent = vec![zero(); n];
-    for node in &nodes {
-        if let Some(p) = node.parent {
-            let origin = nodes[p].content.origin;
-            let right = node.rect.origin.x + node.rect.size.width - origin.x;
-            let bottom = node.rect.origin.y + node.rect.size.height - origin.y;
-            extent[p].width = extent[p].width.max(right);
-            extent[p].height = extent[p].height.max(bottom);
-        }
-    }
-    for (node, size) in nodes.iter_mut().zip(extent) {
-        node.content_size = size;
     }
     Ok(LayoutTree::from_nodes(nodes))
 }
