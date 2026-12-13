@@ -62,7 +62,13 @@ hình của bộ font cũ. Lần đọc đầu (`None`) không phải thay đổ
 (`EnvChange::TextGeneration` = `LAYOUT | PAINT`, đã có ở `invalidation.rs` từ U-R2a kèm test `every_global_change_has_a_row_and_classifies_as_expected`, nên **không thêm
 hàng `classify` nào**). Mã hiện chỉ có một cơ chế toàn cây thật là `UiApp.dirty` (cách `Resized` làm với `scale`); làm giống:
 giá trị host đổi ⇒ `dirty = true` và `host.request_redraw()`, nên khung kế dựng lại `view`, layout (đo chữ mới) và paint. Hệ
-quả: font đổi mà không có sự kiện nào khác cũng ra một khung đúng. `EnvChange` vẫn `dead_code` (U-R3 mới sinh bit từ nó).
+quả, **với điều kiện** có một lần `handle` sau lần đổi font: thế hệ chỉ được đọc ở đầu `handle`, không có điểm đọc thứ hai
+(đầu khung/paint) và không có đường báo đổi độc lập với sự kiện. Điều kiện này luôn thoả theo mã: `Context` (nơi duy nhất gọi
+được `set_font_config`, `load_font`, `set_generic`) chỉ tồn tại trong `App::event`, tức mọi lần đổi font nằm trong một sự
+kiện của engine. Đổi font TRƯỚC khi gọi `UiApp::handle` của sự kiện đó (như `tests/canvas_textgen.rs`) thì thấy ngay ở sự
+kiện đó. Đổi SAU `handle` của sự kiện đó thì `UiApp` chưa biết: app tự gọi `Context::request_redraw` để có khung (đi qua
+`handle` là `RedrawRequested`), nếu không thì thấy ở sự kiện kế bất kỳ (kể cả khung do `RedrawMode::Continuous`). Không
+thêm điểm đọc thứ hai vì không có đường đổi font nào nằm ngoài sự kiện. `EnvChange` vẫn `dead_code` (U-R3 mới sinh bit từ nó).
 
 **K6 trong canvas.** `CacheKey` có thêm `text_generation`; so bằng/khác như mọi trường khác (nhỏ hơn cũng là "khác"; quay lại
 giá trị cũ sau khi khoá mới đã thay nó cũng chạy lại, vì cache chỉ giữ lần chạy gần nhất). Painter **không** nhận thế hệ chữ

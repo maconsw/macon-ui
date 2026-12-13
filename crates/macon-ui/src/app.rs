@@ -548,7 +548,11 @@ fn build_frame<Msg: Clone>(
 ///   [`UiApp::last_error`]. Lỗi vẽ (`UiError::Paint`) chỉ sống tới khung vẽ thành công kế tiếp;
 /// - đầu mỗi `handle`, `UiApp` đọc [`UiHost::text_generation`] một lần: giá trị khác lần đọc trước (font hoặc họ generic
 ///   của engine đã đổi) thì đánh dấu dựng lại và xin một khung, rồi đưa thế hệ chữ vào [`PaintInput::text_generation`]
-///   (hàng K6 của khoá bộ nhớ đệm canvas).
+///   (hàng K6 của khoá bộ nhớ đệm canvas). Chỉ đọc ở đây nên một lần đổi font được thấy **ở lần `handle` kế tiếp**
+///   (bất kỳ sự kiện nào). Đường đổi font của engine (`Context::set_font_config`, `load_font`, `set_generic`) chỉ có trong
+///   `App::event`, tức luôn nằm trong một sự kiện: đổi TRƯỚC khi gọi `handle` của sự kiện đó thì thấy ngay ở sự kiện đó;
+///   đổi SAU `handle` thì app tự gọi `Context::request_redraw` để có khung ngay (`RedrawRequested` cũng đi qua `handle`),
+///   nếu không thì thấy ở sự kiện kế bất kỳ.
 ///
 /// Chưa hỗ trợ đổi tiêu đề cửa sổ.
 pub struct UiApp<A: Ui> {
@@ -759,7 +763,8 @@ where
     /// Đọc thế hệ chữ của host: **chỗ duy nhất** `UiApp` đọc nó (như `scale` chỉ đổi ở `Resized`), một phép đọc `u64`, không
     /// cấp phát. Giá trị khác lần đọc trước thì font hoặc họ generic đã đổi: kết quả đo chữ (layout) và vẽ chữ có thể đã
     /// đổi, nên `view`/layout/paint chạy lại ở khung kế (`EnvChange::TextGeneration` = `LAYOUT | PAINT` toàn cây, như
-    /// `ScaleFactor`) và khoá của canvas (K6) khác đi. Lần đọc đầu không phải thay đổi.
+    /// `ScaleFactor`) và khoá của canvas (K6) khác đi. Lần đọc đầu không phải thay đổi. Chỉ chạy khi có lời gọi `handle`:
+    /// không có đường báo đổi độc lập với sự kiện (`Context` chỉ tồn tại trong `App::event`).
     fn observe_text_generation(&mut self, host: &mut dyn UiHost) {
         let now = host.text_generation();
         if let Some(before) = self.host_text_generation.replace(now)
