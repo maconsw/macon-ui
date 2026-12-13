@@ -13,20 +13,26 @@ const EPSILON: f32 = 1e-3;
 pub struct TargetIssue {
     /// Widget vi phạm.
     pub id: WidgetId,
-    /// Kích thước hộp (dp) của nó trong layout; `0 x 0` nếu id không có trong layout.
+    /// Kích thước vùng bấm thật (dp): hộp layout giao với vùng cắt của tổ tiên (cùng phép giao mà hit-test
+    /// dùng); `0 x 0` nếu id không có trong layout, và có một chiều bằng 0 nếu bị cắt hoàn toàn.
     pub size: Size,
     /// Mức tối thiểu đã yêu cầu cho mỗi chiều (dp).
     pub min: f32,
 }
 
-/// Experimental: Mọi widget trong `interactive` phải có hộp layout ít nhất `min` x `min` dp (WCAG 2.5.8 là
-/// 24 dp, token `min_target`). Trả các widget vi phạm theo thứ tự đầu vào; id không có trong `layout` bị báo
-/// với kích thước `0 x 0`. Lấy danh sách `interactive` bằng `Harness::interactive_ids`.
+/// Experimental: Mọi widget trong `interactive` phải có vùng bấm ít nhất `min` x `min` dp (WCAG 2.5.8 là
+/// 24 dp, token `min_target`). Vùng bấm là hộp layout **giao với vùng cắt** của các tổ tiên (ví dụ
+/// `ScrollView`): hộp 40 x 40 chỉ lộ ra 4 x 40 thì đo 4 x 40. Hệ quả: kết quả phụ thuộc vị trí cuộn lúc
+/// kiểm, nên kiểm ở đúng vị trí cuộn muốn bảo đảm. Trả các widget vi phạm theo thứ tự đầu vào; id không có
+/// trong `layout` bị báo với kích thước `0 x 0`, widget bị cắt hoàn toàn với một chiều bằng 0
+/// (`Harness::interactive_ids` đã bỏ widget bị cắt hoàn toàn vì chúng không bấm được). Lấy danh sách `interactive` bằng `Harness::interactive_ids`.
 pub fn audit_targets(layout: &LayoutTree, interactive: &[WidgetId], min: f32) -> Vec<TargetIssue> {
     interactive
         .iter()
         .filter_map(|id| {
-            let size = layout.get(id).map_or(Size::new(0.0, 0.0), |n| n.rect.size);
+            let size = layout
+                .get(id)
+                .map_or(Size::new(0.0, 0.0), |n| n.visible_rect().size);
             // Kích thước không hữu hạn (NaN làm mọi phép so sánh `false`) cũng là vi phạm.
             let big_enough = size.width.is_finite()
                 && size.height.is_finite()
@@ -80,5 +86,40 @@ mod tests {
             .map(|issue| issue.id)
             .collect();
         assert_eq!(bad, ids[1..], "chỉ 24 x 24 đạt; NaN và vô cực bị báo");
+    }
+
+    /// Hộp 40 x 40 với vùng cắt cho trước (`None`: không cắt).
+    fn clipped(clip: Option<Rect>) -> (LayoutTree, Vec<WidgetId>) {
+        let id = WidgetId::from_keys(["b"]);
+        let mut node = LayoutNode::new(
+            id.clone(),
+            "button",
+            Rect::new(Point::new(0.0, 0.0), Size::new(40.0, 40.0)),
+        );
+        node.clip = clip;
+        (LayoutTree::from_nodes(vec![node]), vec![id])
+    }
+
+    #[test]
+    fn the_target_is_measured_through_the_clip() {
+        let region = |w, h| Some(Rect::new(Point::new(0.0, 0.0), Size::new(w, h)));
+        let (layout, ids) = clipped(None);
+        assert!(audit_targets(&layout, &ids, 24.0).is_empty(), "không cắt");
+        let (layout, ids) = clipped(region(100.0, 100.0));
+        assert!(
+            audit_targets(&layout, &ids, 24.0).is_empty(),
+            "cắt rộng hơn hộp"
+        );
+        let (layout, ids) = clipped(region(4.0, 100.0));
+        let issues = audit_targets(&layout, &ids, 24.0);
+        assert_eq!(issues.len(), 1, "cắt một phần: hộp 40 x 40 chỉ còn 4 x 40");
+        assert_eq!(issues[0].size, Size::new(4.0, 40.0));
+        let (layout, ids) = clipped(Some(Rect::new(
+            Point::new(50.0, 50.0),
+            Size::new(10.0, 10.0),
+        )));
+        let issues = audit_targets(&layout, &ids, 24.0);
+        assert_eq!(issues.len(), 1, "cắt hoàn toàn");
+        assert_eq!(issues[0].size, Size::new(0.0, 0.0));
     }
 }

@@ -1656,6 +1656,23 @@ fn a_focused_widget_that_becomes_clipped_out_loses_the_focus_and_enter_does_noth
     assert_eq!(h.interactive_ids().len(), 3);
 }
 
+#[test]
+fn audit_targets_measures_the_visible_hit_area_not_the_layout_box() {
+    // `b` cao 40 dp nhưng chỉ lộ 20 dp: vùng bấm thật nhỏ hơn 24 dp.
+    let h = harness(scrolled(60.0, 40.0));
+    assert_eq!(h.layout().get(&inner("b")).unwrap().rect.size.height, 40.0);
+    let ids = h.interactive_ids();
+    let issues = audit_targets(h.layout(), &ids, 24.0);
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert_eq!(issues[0].id, inner("b"));
+    assert_eq!(issues[0].size, Size::new(100.0, 20.0));
+    // `c` bị cắt hoàn toàn nên đã không nằm trong `interactive_ids`; nếu đưa vào thì báo vùng bấm rỗng.
+    let with_c = [inner("c")];
+    let issues = audit_targets(h.layout(), &with_c, 24.0);
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].size.height, 0.0, "một chiều bằng 0: {issues:?}");
+}
+
 // ---------------------------------------------------------------------------------------------
 // Nhãn chỉ có cursor_icon: là đích con trỏ, không phải widget tương tác
 // ---------------------------------------------------------------------------------------------
