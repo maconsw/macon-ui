@@ -14,8 +14,9 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không 
 - `ListHeader`, `ListEntry::{Header, Item}` (kiểu của biến thể mới; app không dựng trực tiếp).
 - `Element::list(ListView) -> Element`: chiều rộng mặc định `Fill(1.0)`.
 - `ElementKind::List` và `ElementKind::ListEntry(ListEntry<Msg>)` (hai biến thể mới, tag `"list"` và `"list_entry"`).
-- `WidgetState::active_item: Option<Key>` (trường mới; `WidgetState` là `#[non_exhaustive]`) và `UiRuntime::set_active_item`
-  (setter H5: trả `true` khi đổi; chỉ đòi PAINT, không đòi layout).
+- `WidgetState::active_item: Option<Key>` (trường mới; `WidgetState` là `#[non_exhaustive]`). Setter của nó, `UiRuntime::set_active_item`
+  (H5: trả `true` khi đổi; chỉ đòi PAINT, không đòi layout), là **nội bộ** (`pub(crate)`): chỉ `dispatch` gọi, app ngoài crate không đổi
+  được hàng hoạt động (chỉ đọc qua `WidgetState::active_item`). Codex list-r1 #3: bản đầu của note này ghi nhầm là API công khai.
 
 ### Lệch so với đặc tả (và vì sao)
 
