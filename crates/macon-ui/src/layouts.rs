@@ -276,8 +276,67 @@ pub struct ScrollInfo {
     /// Con trượt trong `track`; `None` khi không cuộn được (`max_offset == 0`), `track` rỗng, hoặc con trượt
     /// không còn ít nhất một pixel vật lý hành trình trong `track` (ví dụ `track` không dài hơn
     /// `controls.min_target`): khi đó không có gì để kéo, thanh cuộn không vẽ và không nhận nhấn, còn con lăn và
-    /// phím vẫn cuộn. Dài tỉ lệ với phần nhìn thấy của nội dung, không ngắn hơn `controls.min_target`.
+    /// phím vẫn cuộn. Dài tỉ lệ với phần nhìn thấy của nội dung, không ngắn hơn `controls.min_target`, làm tròn
+    /// thành một số nguyên pixel vật lý **không đổi theo độ lệch**; đỉnh của nó cũng nằm trên lưới pixel.
     pub thumb: Option<Rect>,
+    /// Hành trình của con trượt (dp): `track` trừ chiều dài con trượt, đúng một số nguyên (≥ 1) pixel vật lý khi có
+    /// `thumb`, 0 khi không. Cùng một phép tính quyết định có `thumb` (vẽ, nhận nhấn) và hình học của lần kéo.
+    pub(crate) travel: f32,
+}
+
+/// Con trượt của một dải: định nghĩa **duy nhất** của "có con trượt kéo được", dùng cho cả vẽ, nhận nhấn và kéo
+/// (`dispatch::DragGeometry` đọc [`ScrollInfo::travel`], không tự kiểm lại). Mọi đại lượng tính trên lưới pixel vật
+/// lý **sau** làm tròn: dải `track_px` và con trượt `thumb_px` là số nguyên pixel, hành trình `travel_px = track_px −
+/// thumb_px` cũng vậy, và có con trượt khi và chỉ khi `travel_px ≥ 1` (so số nguyên, không có dung sai). Chiều dài con
+/// trượt làm tròn **một lần**, không theo độ lệch, nên con trượt đã vẽ không đổi dài khi cuộn và không bao giờ phủ kín
+/// dải. `scale` không hợp lệ (không snap được): dùng lưới 1 dp.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ThumbMetrics {
+    /// Dp trên một pixel vật lý (`1 / scale`).
+    unit: f32,
+    /// Toạ độ đỉnh dải, theo pixel (số nguyên).
+    track_top_px: f32,
+    thumb_px: f32,
+    travel_px: f32,
+}
+
+impl ThumbMetrics {
+    /// `track` đã snap, `view` (chiều cao vùng nội dung) và `max` (độ lệch tối đa) của khung; `None` nếu không có
+    /// con trượt kéo được.
+    fn of(track: Rect, view: f32, max: f32, min_target: f32, scale: f32) -> Option<Self> {
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        let len = track.size.height;
+        if !(max > 0.0 && track.size.width > 0.0 && len > 0.0) {
+            return None;
+        }
+        let min_len = sane(min_target).min(len);
+        let thumb_len = (len * view / (view + max)).clamp(min_len, len);
+        let track_px = (len * scale).round();
+        let thumb_px = (thumb_len * scale).round();
+        let travel_px = track_px - thumb_px;
+        (travel_px >= 1.0).then_some(Self {
+            unit: 1.0 / scale,
+            track_top_px: (track.origin.y * scale).round(),
+            thumb_px,
+            travel_px,
+        })
+    }
+
+    /// Con trượt ở độ lệch `offset` trong `[0, max]`: đỉnh làm tròn vào pixel, chiều dài `thumb_px` cố định.
+    fn rect(self, track: Rect, offset: f32, max: f32) -> Rect {
+        let top_px = (self.travel_px * (offset / max))
+            .round()
+            .clamp(0.0, self.travel_px);
+        // Chiều cao `thumb_px × unit` (không phải hiệu hai cạnh): cùng một số `f32` ở mọi độ lệch.
+        Rect::new(
+            Point::new(track.origin.x, (self.track_top_px + top_px) * self.unit),
+            Size::new(track.size.width, self.thumb_px * self.unit),
+        )
+    }
 }
 
 /// Experimental: Kết quả layout của một widget. Toạ độ là dp tuyệt đối trong cửa sổ.
@@ -810,13 +869,9 @@ fn translate_y(r: Rect, dy: f32) -> Rect {
     Rect::new(Point::new(r.origin.x, r.origin.y + dy), r.size)
 }
 
-/// Sai số cho phép (pixel vật lý) khi so hành trình của con trượt với một pixel: phép trừ `f32` của hai độ dài dp đã
-/// snap (hoặc sàn `min_target`) lệch cỡ ulp so với số pixel nguyên (xem `scroll_info`).
-const TRAVEL_EPSILON_PX: f32 = 1e-3;
-
 /// Hình thanh cuộn của `ScrollView` có `rect` (đã dời theo tổ tiên cuộn), độ lệch `offset` trong `[0, max]`, vùng
 /// nhìn (`content`) cao `view`. Con trượt dài `track * view / (view + max)`, không ngắn hơn `controls.min_target`, và chỉ
-/// có khi còn ít nhất một pixel vật lý hành trình (xem [`ScrollInfo::thumb`]).
+/// có khi còn ít nhất một pixel vật lý hành trình (định nghĩa duy nhất ở [`ThumbMetrics`]).
 fn scroll_info(
     rect: Rect,
     offset: f32,
@@ -833,34 +888,15 @@ fn scroll_info(
         ),
         scale,
     );
-    let len = track.size.height;
-    let min_len = sane(theme.controls.min_target).min(len);
-    let thumb_len = (len * view / (view + max)).clamp(min_len, len);
-    // Con trượt phải còn ít nhất một pixel vật lý hành trình (trước snap; snap hai cạnh làm độ dài lệch tối đa lên trần
-    // của nó, nên sau snap hành trình vẫn > 0). Không thì không có con trượt: không vẽ, không nhận nhấn, không capture
-    // (dải ngắn hơn hay bằng `min_target` rơi vào đây); con lăn và phím vẫn cuộn. So sánh **theo pixel vật lý** với dung sai
-    // `TRAVEL_EPSILON_PX`: `len` và `thumb_len` là số thực dp, nên `len - thumb_len` ở scale 1,25 (dải 31 px, con trượt 30 px)
-    // ra 0,79999924 dp thay vì 0,8 và so với `1 / scale` sẽ sai một ulp.
-    let travel = len - thumb_len;
-    // `scale` không hợp lệ (không snap được): chỉ cần `travel > 0`.
-    let one_pixel =
-        !(scale.is_finite() && scale > 0.0) || travel * scale >= 1.0 - TRAVEL_EPSILON_PX;
-    let draggable = travel > 0.0 && one_pixel;
-    let thumb = (max > 0.0 && track.size.width > 0.0 && len > 0.0 && draggable).then(|| {
-        let top = track.origin.y + travel * (offset / max);
-        snap_rect(
-            Rect::new(
-                Point::new(track.origin.x, top),
-                Size::new(track.size.width, thumb_len),
-            ),
-            scale,
-        )
-    });
+    // Không có con trượt (không tràn, dải rỗng, hay dải ≤ `min_target` nên không còn một pixel hành trình): không vẽ,
+    // không nhận nhấn, không capture; con lăn và phím vẫn cuộn.
+    let metrics = ThumbMetrics::of(track, view, max, theme.controls.min_target, scale);
     ScrollInfo {
         offset,
         max_offset: max,
         track,
-        thumb,
+        thumb: metrics.map(|m| m.rect(track, offset, max)),
+        travel: metrics.map_or(0.0, |m| m.travel_px * m.unit),
     }
 }
 
@@ -1484,5 +1520,62 @@ mod tests {
         let one = m().measure("aaaa", &st().with_max_width(20.0));
         let hung = m().measure("aaaa ", &st().with_max_width(20.0));
         assert_eq!(one, hung);
+    }
+
+    /// Codex u7-r4 #2: con trượt có kéo được hay không là **một** phép tính trên pixel sau làm tròn. Ca của r4: dải
+    /// 31 px, con trượt tỉ lệ 30,0005 px (hành trình thật 0,9995 px), độ lệch ở giữa. Phép kiểm cũ (trước snap, dung sai
+    /// 1e-3) nhận con trượt rồi snap hai cạnh thành `0..31` (phủ kín dải, hành trình 0, kéo bị từ chối). Nay con trượt
+    /// làm tròn chiều dài một lần (30 px) nên hành trình đúng 1 px ở mọi độ lệch, và `travel` (cái lần kéo dùng) bằng
+    /// đúng dải trừ con trượt đã vẽ.
+    #[test]
+    fn the_thumb_and_its_drag_travel_come_from_one_pixel_grid_definition() {
+        let theme = Theme::light();
+        let rect = Rect::new(Point::new(0.0, 0.0), Size::new(200.0, 31.0));
+        let view = 31.0_f32;
+        let max = view * view / 30.0005 - view;
+        for scale in [1.0_f32, 1.25, 1.5, 2.0] {
+            let rect = snap_rect(rect, scale);
+            let view = rect.size.height;
+            for offset in [0.0, max / 4.0, max / 2.0, max * 0.75, max] {
+                let info = scroll_info(rect, offset, max, view, &theme, scale);
+                let Some(thumb) = info.thumb else {
+                    assert_eq!(info.travel, 0.0, "không con trượt thì không hành trình");
+                    continue;
+                };
+                let travel_px = (info.track.size.height - thumb.size.height) * scale;
+                assert!(
+                    travel_px >= 1.0 - 1e-4,
+                    "scale {scale}, độ lệch {offset}: con trượt đã vẽ không phủ kín dải ({travel_px} px)"
+                );
+                assert!(
+                    (travel_px - travel_px.round()).abs() < 1e-4,
+                    "số nguyên pixel"
+                );
+                assert!(
+                    (info.travel * scale - travel_px).abs() < 1e-4,
+                    "hành trình của lần kéo là hành trình đã vẽ"
+                );
+                let first = scroll_info(rect, 0.0, max, view, &theme, scale)
+                    .thumb
+                    .unwrap();
+                assert_eq!(
+                    thumb.size.height, first.size.height,
+                    "chiều dài không đổi theo độ lệch"
+                );
+            }
+        }
+        // Con trượt tỉ lệ 30,4 px trong dải 31 px (scale 1): trước làm tròn chỉ còn 0,6 px hành trình (quy tắc cũ: không có
+        // con trượt), sau làm tròn là 30 px nên đúng 1 px. Quyết định theo số liệu **sau** làm tròn: có con trượt.
+        let max = 31.0_f32 * 31.0 / 30.4 - 31.0;
+        let info = scroll_info(rect, max / 2.0, max, 31.0, &theme, 1.0);
+        assert_eq!(info.thumb.map(|t| t.size.height), Some(30.0));
+        assert_eq!(info.travel, 1.0);
+        // Dải đúng bằng con trượt sàn (`min_target`): không có con trượt, ở mọi scale.
+        for scale in [1.0_f32, 1.25, 1.5, 2.0] {
+            let rect = Rect::new(Point::new(0.0, 0.0), Size::new(200.0, 24.0));
+            let info = scroll_info(rect, 0.0, 500.0, 24.0, &theme, scale);
+            assert_eq!(info.thumb, None);
+            assert_eq!(info.travel, 0.0);
+        }
     }
 }

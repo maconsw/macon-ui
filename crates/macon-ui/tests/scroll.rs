@@ -1766,8 +1766,8 @@ fn span(h: &Harness<App>) -> f32 {
 }
 
 #[test]
-fn a_drag_keeps_its_press_geometry_when_the_thumb_snaps_to_another_length() {
-    // Vùng nhìn 100, nội dung 6 × 20 = 120, scale 1: con trượt 83,33 dp, snap thành 83 ở offset 0 (hành trình 17).
+fn a_drag_keeps_its_press_geometry_and_the_thumb_keeps_its_length_across_frames() {
+    // Vùng nhìn 100, nội dung 6 × 20 = 120, scale 1: con trượt 83,33 dp, làm tròn **một lần** thành 83 (hành trình 17).
     let mut app = App::new(6);
     app.row_h = 20.0;
     let mut h = harness(app);
@@ -1778,9 +1778,13 @@ fn a_drag_keeps_its_press_geometry_when_the_thumb_snaps_to_another_length() {
     let at = pt(197.0, 53.6);
     h.hover(at);
     approx(offset(&h), 13.6 / 17.0 * 20.0, 0.01, "13,6 dp kéo");
-    // Ở offset 16 con trượt 13,33..96,67 snap thành 13..97: dài 84, hành trình 16.
-    assert_eq!(thumb(&h).size.height, 84.0, "khung mới snap con trượt khác");
-    assert_eq!(span(&h), 16.0);
+    // Ở offset 16, snap hai cạnh (cách cũ, r2) cho 13..97 = 84 dp; nay chiều dài không đổi theo độ lệch (r4 #2).
+    assert_eq!(
+        thumb(&h).size.height,
+        83.0,
+        "con trượt không đổi dài khi cuộn"
+    );
+    assert_eq!(span(&h), 17.0);
     let dragged = offset(&h);
     // Khung dựng lại (cả `view`) giữa lúc kéo, chuột đứng yên: độ lệch không đổi.
     h.app_mut();

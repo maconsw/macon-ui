@@ -454,20 +454,18 @@ struct DragGeometry {
     /// Chiều cao dải.
     track_len: f32,
     max_offset: f32,
-    /// Hành trình của con trượt đã vẽ (`track_len` − chiều cao con trượt); luôn > 0.
+    /// Hành trình của con trượt đã vẽ ([`ScrollInfo::travel`]: một số nguyên ≥ 1 pixel vật lý, nên > 0).
     span: f32,
 }
 
 impl DragGeometry {
-    /// Hình học của khung đã vẽ; `None` nếu không có con trượt kéo được.
+    /// Hình học của khung đã vẽ; `None` khi và chỉ khi không có con trượt. Không có phép kiểm "kéo được" riêng: có
+    /// `thumb` nghĩa là có hành trình (định nghĩa duy nhất ở `layouts::ThumbMetrics`), nên con trượt đã vẽ luôn kéo được.
     fn of(info: ScrollInfo) -> Option<Self> {
-        let thumb = info.thumb?;
-        let track_len = info.track.size.height;
-        let span = track_len - thumb.size.height;
-        (span > 0.0).then_some(Self {
-            track_len,
+        info.thumb.map(|_| Self {
+            track_len: info.track.size.height,
             max_offset: info.max_offset,
-            span,
+            span: info.travel,
         })
     }
 
@@ -1083,7 +1081,7 @@ fn press_scrollbar<Msg: Clone>(
             )
         } else {
             // Con trượt nhảy về giữa con trỏ; điểm bắt là giữa con trượt sau khi kẹp trong dải.
-            let top = thumb_top_for(info, thumb, position.y - thumb.size.height / 2.0);
+            let top = thumb_top_for(info, position.y - thumb.size.height / 2.0);
             let offset = top.map_or(0.0, |(_, offset)| offset);
             let centre =
                 info.track.origin.y + top.map_or(0.0, |(top, _)| top) + thumb.size.height / 2.0;
@@ -1107,11 +1105,11 @@ fn press_scrollbar<Msg: Clone>(
 }
 
 /// Đỉnh con trượt (kẹp trong dải, tính từ đỉnh dải) và độ lệch ứng với nó, khi đỉnh con trượt ở toạ độ `y`.
-/// Chỉ dùng độ dài của dải và con trượt (không dùng vị trí con trượt của khung, đã làm tròn). `None` nếu dải
-/// không có chỗ cho con trượt trượt hay `y` không hữu hạn.
-fn thumb_top_for(info: ScrollInfo, thumb: Rect, y: f32) -> Option<(f32, f32)> {
-    let span = info.track.size.height - thumb.size.height;
-    if !(span > 0.0 && y.is_finite()) {
+/// Chỉ dùng hành trình ([`ScrollInfo::travel`]), không dùng vị trí con trượt của khung (đã làm tròn). `None` nếu
+/// không có con trượt hay `y` không hữu hạn.
+fn thumb_top_for(info: ScrollInfo, y: f32) -> Option<(f32, f32)> {
+    let span = info.travel;
+    if !(info.thumb.is_some() && span > 0.0 && y.is_finite()) {
         return None;
     }
     let top = (y - info.track.origin.y).clamp(0.0, span);
