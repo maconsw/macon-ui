@@ -118,6 +118,8 @@ struct Scene {
     runtime: UiRuntime,
     theme: Theme,
     scale: f32,
+    /// Thế hệ chữ đưa vào `PaintInput` (K6): giá trị không trong suốt, chỉ so bằng/khác.
+    text_generation: u64,
     viewport: Size,
 }
 
@@ -133,6 +135,7 @@ impl Scene {
             runtime: UiRuntime::new(),
             theme,
             scale,
+            text_generation: 0,
             viewport: Size::new(viewport.0, viewport.1),
         };
         scene.set_root_keep(None);
@@ -169,7 +172,8 @@ impl Scene {
     ) -> Result<DisplayList, PaintError> {
         let input = PaintInput::new(&self.theme, self.scale)
             .with_focused(focused)
-            .with_window_focused(window_focused);
+            .with_window_focused(window_focused)
+            .with_text_generation(self.text_generation);
         paint(&self.root, &self.tree, &self.runtime, &input)
     }
 
@@ -572,6 +576,7 @@ fn a_cloned_runtime_keeps_its_own_canvas_cache() {
         runtime: a.runtime.clone(),
         theme: a.theme,
         scale: a.scale,
+        text_generation: a.text_generation,
         viewport: a.viewport,
     };
     b.set_root(solid(blue, true));
@@ -632,6 +637,110 @@ fn k5_a_different_theme_runs_the_painter_again() {
     scene.paint();
     assert_eq!(probe.calls(), 2);
     assert_eq!(probe.seen().primary, Theme::dark().colors.primary);
+}
+
+/// K6: thế hệ chữ khác ⇒ painter chạy lại; cùng giá trị ⇒ không. Giá trị không trong suốt: nhỏ hơn cũng là "khác", và
+/// quay lại giá trị cũ (đã bị khoá mới thay) cũng chạy lại (bộ nhớ đệm chỉ giữ lần chạy gần nhất).
+#[test]
+fn k6_a_different_text_generation_runs_the_painter_again() {
+    let (probe, mut scene) = warmed();
+    scene.text_generation = 1;
+    scene.paint();
+    assert_eq!(probe.calls(), 2);
+    scene.paint();
+    assert_eq!(probe.calls(), 2, "thế hệ mới đã được giữ");
+    scene.text_generation = 0;
+    scene.paint();
+    assert_eq!(
+        probe.calls(),
+        3,
+        "khác lần chạy gần nhất, dù là giá trị đã thấy"
+    );
+    scene.text_generation = u64::MAX;
+    scene.paint();
+    assert_eq!(probe.calls(), 4);
+}
+
+/// K6 không làm đổi các hàng khác: cùng thế hệ, mọi thứ khác không đổi ⇒ không chạy.
+#[test]
+fn an_unchanged_text_generation_never_runs_the_painter() {
+    let probe = Probe::default();
+    let mut scene = Scene::new(root(&probe, 0, 10.0), (200.0, 100.0));
+    scene.text_generation = 41;
+    scene.paint();
+    for _ in 0..5 {
+        scene.paint();
+    }
+    assert_eq!(probe.calls(), 1);
+}
+
+/// Mô hình tham chiếu ngẫu nhiên của bảng kích hoạt (K2–K6): mỗi bước đổi một vài đầu vào rồi vẽ; painter phải chạy
+/// đúng khi bộ đầu vào khác bộ của lần chạy gần nhất, và không chạy khi bằng. Tính K6 vào bộ đó: bỏ thế hệ chữ khỏi
+/// khoá thì mô hình đỏ (đột biến, xem `changes/U-TEXTGEN.md`).
+#[test]
+fn random_input_changes_call_the_painter_exactly_when_the_input_tuple_changes() {
+    /// splitmix64: không cần crate ngoài, xác định theo hạt.
+    fn next(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+    type Inputs = (u64, u32, u32, bool, u64);
+    let generations = [0, 1, 2, 7, u64::MAX];
+    let mut text_changes = 0;
+    for seed in 1..=8u64 {
+        let mut rng = seed;
+        let probe = Probe::default();
+        let mut scene = Scene::new(root(&probe, 0, 10.0), (200.0, 100.0));
+        // (paint_key, pad, scale, dark, text_generation) của lần painter chạy gần nhất.
+        let mut inputs: Inputs = (0, 10, 1, false, 0);
+        let mut last_run: Option<Inputs> = None;
+        let mut expected = 0;
+        for step in 0..300 {
+            let before = inputs;
+            // Đổi 0 tới 2 đầu vào.
+            for _ in 0..next(&mut rng) % 3 {
+                match next(&mut rng) % 5 {
+                    0 => inputs.0 = next(&mut rng) % 3,
+                    1 => inputs.1 = 10 + 10 * (next(&mut rng) % 2) as u32,
+                    2 => inputs.2 = 1 + (next(&mut rng) % 2) as u32,
+                    3 => inputs.3 = !inputs.3,
+                    _ => {
+                        inputs.4 =
+                            generations[(next(&mut rng) % generations.len() as u64) as usize];
+                    }
+                }
+            }
+            if inputs.4 != before.4 {
+                text_changes += 1;
+            }
+            scene.set_root(root(&probe, inputs.0, inputs.1 as f32));
+            scene.scale = inputs.2 as f32;
+            scene.theme = if inputs.3 {
+                Theme::dark()
+            } else {
+                Theme::light()
+            };
+            scene.text_generation = inputs.4;
+            scene.relayout();
+            scene.paint();
+            if last_run != Some(inputs) {
+                expected += 1;
+                last_run = Some(inputs);
+            }
+            assert_eq!(
+                probe.calls(),
+                expected,
+                "hạt {seed} bước {step}: đầu vào {before:?} -> {inputs:?}"
+            );
+        }
+    }
+    assert!(
+        text_changes > 100,
+        "mô hình phải thật sự đổi thế hệ chữ: {text_changes}"
+    );
 }
 
 #[test]
