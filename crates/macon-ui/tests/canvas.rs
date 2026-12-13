@@ -498,6 +498,29 @@ fn k1_canvas_reset_by_a_kind_change_at_the_same_id_runs_the_painter_again() {
 }
 
 #[test]
+fn k1_canvas_under_an_ancestor_that_changes_kind_runs_the_painter_again() {
+    let (probe, mut scene) = warmed();
+    let before = scene.rect_of(&canvas_id());
+    // Cha đổi từ cột sang panel, cùng padding nên canvas giữ id, loại, hình học và `paint_key`: state của nó
+    // vẫn bị đặt lại (cha đổi loại), nên bộ nhớ đệm cũ không được dùng.
+    scene.set_root(
+        El::panel(vec![
+            El::canvas(probe.canvas().paint_key(0))
+                .width(Length::Fixed(40.0))
+                .height(Length::Fixed(20.0)),
+        ])
+        .padding(Insets::all(10.0)),
+    );
+    assert_eq!(
+        scene.rect_of(&canvas_id()),
+        before,
+        "tiền đề: cùng hình học"
+    );
+    scene.paint();
+    assert_eq!(probe.calls(), 2);
+}
+
+#[test]
 fn k2_a_different_paint_key_runs_the_painter_again() {
     let (probe, mut scene) = warmed();
     scene.set_root(root(&probe, 1, 10.0));
@@ -1669,4 +1692,60 @@ fn the_ime_area_the_host_really_holds_is_one_state_shared_by_the_app_and_the_can
     app.app_mut().ime_request = Some(app_area);
     pump(&mut app, &mut host, PlatformEvent::Woken);
     assert_eq!(host.areas.len(), 3);
+}
+
+/// Canvas `/@c` dưới một gốc có thể đổi từ `Column` sang `Panel` (cùng padding, cùng hình học).
+struct Reparent {
+    panel: bool,
+    log: Vec<CanvasEvent>,
+}
+
+impl Ui for Reparent {
+    type Msg = CanvasEvent;
+
+    fn update(&mut self, event: CanvasEvent) {
+        self.log.push(event);
+    }
+
+    fn view(&self) -> Element<CanvasEvent> {
+        let canvas = Canvas::new(|_| DisplayList::new()).on_event(Some);
+        let child = Element::canvas(canvas)
+            .with_key("c")
+            .width(Length::Fixed(40.0))
+            .height(Length::Fixed(20.0));
+        let root = if self.panel {
+            Element::panel(vec![child])
+        } else {
+            Element::column(vec![child])
+        };
+        root.padding(Insets::all(10.0))
+    }
+}
+
+#[test]
+fn a_canvas_reset_by_an_ancestor_kind_change_hears_its_size_again() {
+    let mut h = Harness::new(
+        Reparent {
+            panel: false,
+            log: Vec::new(),
+        },
+        Size::new(300.0, 200.0),
+    );
+    let size = CanvasEvent::Resized {
+        size: Size::new(40.0, 20.0),
+        scale_factor: 1.0,
+    };
+    assert_eq!(
+        std::mem::take(&mut h.app_mut().log),
+        std::slice::from_ref(&size)
+    );
+    let before = h.rect_of(&cid());
+    h.app_mut().panel = true;
+    h.render();
+    assert_eq!(h.rect_of(&cid()), before, "tiền đề: cùng hình học");
+    assert_eq!(
+        std::mem::take(&mut h.app_mut().log),
+        [size],
+        "canvas bị đặt lại (cha đổi loại) nên được báo cỡ như canvas mới"
+    );
 }

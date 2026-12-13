@@ -12,7 +12,7 @@
 //!
 //! | # | Điều kiện | Cài đặt ở đây |
 //! |---|---|---|
-//! | K1 | canvas mới xuất hiện, hoặc bị reset (đổi loại tại cùng id) | mục bộ nhớ đệm của id đó không còn |
+//! | K1 | canvas mới xuất hiện, hoặc bị reset (đổi loại tại cùng id, hoặc có tổ tiên đổi loại) | mục bộ nhớ đệm của id đó không còn: `reconcile` bỏ lệnh vẽ của id bị gỡ hoặc đặt lại, `paint` bỏ mục của id không còn là canvas |
 //! | K2 | [`Canvas::paint_key`] khác | khoá bộ nhớ đệm |
 //! | K3 | `rect` của canvas khác (tuyệt đối, đã snap) | khoá bộ nhớ đệm |
 //! | K4 | `scale_factor` khác | khoá bộ nhớ đệm |
@@ -71,8 +71,8 @@
 //!   trước bị mất.
 //! - **`WindowFocus`** tới canvas đang có focus khi cửa sổ đổi focus (sau `CaptureLost` nếu cùng lúc mất capture).
 //! - **`Resized`** sau mỗi lần dựng khung mà cỡ do layout cấp (hoặc `scale_factor`) khác lần đã báo, kể cả lần
-//!   đầu. `scale_factor` không hữu hạn hoặc không dương từ host bị `UiApp` bỏ (giữ tỉ lệ cũ) nên không
-//!   bao giờ tới đây.
+//!   đầu và kể cả khi canvas vừa bị đặt lại (đổi loại, hoặc có tổ tiên đổi loại: canvas coi như mới). `scale_factor`
+//!   không hữu hạn hoặc không dương từ host bị `UiApp` bỏ (giữ tỉ lệ cũ) nên không bao giờ tới đây.
 //! - **IME.** Khi canvas có focus và có [`Canvas::ime_cursor_area`], UI đổi vùng sang toạ độ tuyệt đối và báo
 //!   cho host khi vùng **của canvas** đổi (hoặc canvas vừa nhận focus), và chỉ nếu nó khác vùng **cuối cùng thực
 //!   sự gửi cho host**. Vùng cuối cùng đó là một trạng thái chung với `UiCx::set_ime_cursor_area`: app báo A, canvas
@@ -384,6 +384,28 @@ impl CanvasStore {
     /// Giữ lại các canvas mà `keep` trả `true`; mục còn lại (widget biến mất hoặc đổi loại: K1) bị bỏ.
     pub(crate) fn retain(&self, keep: impl Fn(&WidgetId) -> bool) {
         self.slots().retain(|id, _| keep(id));
+    }
+
+    /// Bỏ **chỉ** lệnh vẽ đã giữ của các id này (K1: canvas bị đặt lại hoặc biến mất). Bộ nhớ đệm chỉ là tối ưu nên
+    /// bỏ lúc nào cũng an toàn: `UiRuntime::reconcile` gọi ngay khi biết id nào bị đặt lại, kể cả khi người gọi
+    /// không đi qua `UiApp`.
+    pub(crate) fn drop_cached(&self, ids: &[WidgetId]) {
+        let mut slots = self.slots();
+        for id in ids {
+            if let Some(slot) = slots.get_mut(id) {
+                slot.cached = None;
+            }
+        }
+    }
+
+    /// Quên toàn bộ mục của các id này, kể cả cỡ đã báo: canvas bị đặt lại (đổi loại, hoặc có tổ tiên đổi loại) hay
+    /// biến mất được coi là canvas mới, nên nhận lại `Resized` ở khung kế tiếp. Chỉ gọi khi khung mới đã chốt
+    /// (`rebuild`), vì cỡ đã báo là state chứ không phải bộ nhớ đệm.
+    pub(crate) fn forget(&self, ids: &[WidgetId]) {
+        let mut slots = self.slots();
+        for id in ids {
+            slots.remove(id);
+        }
     }
 
     /// Số canvas đang có mục.
@@ -827,6 +849,33 @@ mod tests {
             store.ime_changed(&id(), rect(15.0, 26.0, 1.0, 10.0)),
             "đã quên (host từ chối hoặc mất focus) thì xét lại"
         );
+    }
+
+    #[test]
+    fn drop_cached_keeps_the_reported_size_but_forget_drops_the_whole_entry() {
+        let store = CanvasStore::default();
+        let theme = Theme::light();
+        let key = CacheKey {
+            paint_key: 0,
+            rect: rect(0.0, 0.0, 10.0, 10.0),
+            scale_factor: 1.0,
+            theme,
+            focused: false,
+            hovered: false,
+            pressed: false,
+            window_focused: true,
+        };
+        let size = Size::new(10.0, 10.0);
+        store.put(&id(), key.clone(), DisplayList::new());
+        store.resized(&id(), size, 1.0);
+        store.drop_cached(&[id()]);
+        assert_eq!(store.hit(&id(), &key), None, "lệnh vẽ bỏ");
+        assert_eq!(store.resized(&id(), size, 1.0), None, "cỡ đã báo còn");
+        store.put(&id(), key.clone(), DisplayList::new());
+        store.forget(&[id()]);
+        assert_eq!(store.hit(&id(), &key), None);
+        assert!(store.resized(&id(), size, 1.0).is_some(), "như canvas mới");
+        store.forget(&[WidgetId::root().positional_child(9)]); // id lạ: không sao
     }
 
     #[test]

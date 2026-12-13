@@ -325,6 +325,9 @@ impl UiRuntime {
         {
             gone.push(owner.clone());
         }
+        // Canvas bị gỡ hoặc đặt lại (kể cả vì tổ tiên đổi loại, khi chính nó giữ id và loại) không được dùng lại lệnh
+        // vẽ cũ dù khoá khớp (K1).
+        self.canvas.drop_cached(&gone);
         report.capture_cancelled = self.capture.widgets_removed(&gone);
         if self.hover.as_ref().is_some_and(|h| gone.contains(h)) {
             self.hover = None;

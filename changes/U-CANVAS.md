@@ -29,7 +29,7 @@ window_focused)` và lệnh vẽ của lần painter chạy gần nhất. Khung 
 
 | Hàng | Điều kiện | Cài đặt |
 |---|---|---|
-| K1 | canvas mới, hoặc reset (đổi loại tại cùng id) | `paint` bỏ mục của id không còn là canvas trong layout |
+| K1 | canvas mới, hoặc reset (đổi loại tại cùng id, hoặc có tổ tiên đổi loại) | `UiRuntime::reconcile` bỏ lệnh vẽ của id bị gỡ hoặc đặt lại; `rebuild` quên cả cỡ đã báo (nhận lại `Resized`); `paint` bỏ mục của id không còn là canvas trong layout |
 | K2 | `paint_key` khác | khoá |
 | K3 | `rect` khác | khoá |
 | K4 | `scale_factor` khác | khoá |

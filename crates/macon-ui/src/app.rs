@@ -803,6 +803,8 @@ where
             .cloned()
             .collect();
         self.input.keyboard.frame_committed(&gone);
+        // Canvas bị gỡ hoặc đặt lại (kể cả vì tổ tiên đổi loại) là canvas mới: quên cỡ đã báo để nó nhận lại `Resized`.
+        runtime.canvas_store().forget(&gone);
         dispatch::sync_pointer(&index, &mut runtime, &mut self.input, host, false);
         // Canvas: cỡ mới, rồi focus/hover/capture đổi do chốt khung (canvas bị gỡ dùng bộ nhận của khung trước).
         let mut canvas_messages = dispatch::canvas_resized(&index, &runtime, self.scale);
