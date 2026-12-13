@@ -92,7 +92,9 @@ bản sao id nữa cho mỗi nút).
 
 ### Kịch bản thay đổi
 
-Mọi kịch bản bắt đầu từ trạng thái nền đã dựng xong (không bấm giờ), rồi dựng lại một lần (bấm giờ).
+Năm kịch bản (trừ `lan_dau`) bắt đầu từ trạng thái nền đã dựng xong (không bấm giờ), rồi dựng lại một lần (bấm giờ).
+`lan_dau` bắt đầu từ trạng thái RỖNG (`state = None`, không có cây, runtime hay layout trước) chứ không từ trạng thái
+nền.
 
 Chỉ số xác định (mục 4) và thời gian (mục 5) lấy ở hai lượt chạy TÁCH BIỆT: lượt quan sát (`observe`) clone cây và
 layout trước khi dựng lại để so sánh trước/sau, còn lượt đo thời gian (`time`) không clone gì thêm, nên mọi mẫu thời
