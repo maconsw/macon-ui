@@ -9,6 +9,7 @@ pub mod components;
 mod dispatch;
 pub mod icons;
 pub mod id;
+mod keyboard;
 pub mod layouts;
 pub mod paint;
 pub mod runtime;

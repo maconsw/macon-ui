@@ -73,6 +73,8 @@ struct Demo {
     forward_targets: Vec<Option<WidgetId>>,
     /// `cx.focused()` cùng lúc đó: khác `forward_targets` khi focus đã đổi sau lần nhấn.
     forward_focus: Vec<Option<WidgetId>>,
+    /// Khi nhận một lần nhấn phím được chuyển tiếp, `on_platform_event` gọi `cx.focus` tới widget này.
+    focus_on_key_down: Option<WidgetId>,
 }
 
 impl Demo {
@@ -86,6 +88,7 @@ impl Demo {
             focus_results: Vec::new(),
             forward_targets: Vec::new(),
             forward_focus: Vec::new(),
+            focus_on_key_down: None,
         }
     }
 }
@@ -170,6 +173,14 @@ impl Ui for Demo {
             self.log.push(line);
             self.forward_targets.push(cx.event_target().cloned());
             self.forward_focus.push(cx.focused().cloned());
+        }
+        if let PlatformEvent::Key {
+            state: ButtonState::Pressed,
+            ..
+        } = event
+            && let Some(to) = &self.focus_on_key_down
+        {
+            cx.focus(to);
         }
         EventFlow::Continue
     }
@@ -1510,11 +1521,14 @@ fn text_from_an_activating_space_is_dropped_even_if_on_message_moves_the_focus()
 
 #[test]
 fn text_follows_the_press_target_when_the_focus_moves_before_it_arrives() {
+    // Engine phát `Key` rồi ngay sau đó `TextInput`, không sự kiện nào chen giữa; focus chỉ có thể đổi giữa hai
+    // sự kiện do chính app khi nhận lần nhấn (ở đây `on_platform_event` gọi `cx.focus(b)`).
     let mut h = harness(column(vec![term("t"), button("b")]));
     h.click(&id("t"));
+    h.app_mut().focus_on_key_down = Some(id("b"));
     let none = Modifiers::default();
     raw_key(&mut h, char_key("x"), ButtonState::Pressed, false, none);
-    h.click(&id("b"));
+    assert_eq!(h.focused(), Some(id("b")), "app đã đổi focus");
     h.type_text("x");
     raw_key(&mut h, char_key("x"), ButtonState::Released, false, none);
     assert_eq!(h.app().log, ["key:x:down", "text:x", "key:x:up"]);
@@ -1529,16 +1543,14 @@ fn text_follows_the_press_target_when_the_focus_moves_before_it_arrives() {
 
 #[test]
 fn text_after_a_press_that_an_app_shortcut_handled_is_dropped() {
+    // Phím tắt không kèm Ctrl (`Ctrl+K` không bao giờ kèm chữ: bộ lọc `key_text` của engine bỏ).
     let mut h = harness(column(vec![term("t")]));
-    h.app_mut().swallow = Some(KeyChord::parse("Ctrl+K").unwrap());
+    h.app_mut().swallow = Some(KeyChord::parse("Q").unwrap());
     h.click(&id("t"));
-    let ctrl = Modifiers {
-        ctrl: true,
-        ..Modifiers::default()
-    };
-    raw_key(&mut h, char_key("k"), ButtonState::Pressed, false, ctrl);
-    h.type_text("k");
-    raw_key(&mut h, char_key("k"), ButtonState::Released, false, ctrl);
+    let none = Modifiers::default();
+    raw_key(&mut h, char_key("q"), ButtonState::Pressed, false, none);
+    h.type_text("q");
+    raw_key(&mut h, char_key("q"), ButtonState::Released, false, none);
     assert!(h.app().log.is_empty(), "{:?}", h.app().log);
     // Sau lần nhả, văn bản độc lập lại theo focus.
     h.type_text("é");
@@ -1558,6 +1570,156 @@ fn ime_events_ignore_a_pending_key_outcome_and_follow_the_focus() {
     raw_key(&mut h, char_key("k"), ButtonState::Pressed, false, ctrl);
     h.ime_preedit("ơ", None);
     assert_eq!(h.app().log, ["preedit:ơ"]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Codex u6-r2: bảng đường phím, chữ hết hạn, focus đang chờ bị huỷ
+// ---------------------------------------------------------------------------------------------
+
+/// r2 #1: lần nhấn bị nút nuốt cũng được ghi; giữ phím, focus sang terminal, lần lặp và lần nhả không tới
+/// terminal (nó chưa từng nhận lần nhấn), kể cả chữ đi kèm các lần lặp.
+#[test]
+fn repeats_and_the_release_of_a_press_a_button_swallowed_never_reach_a_newly_focused_terminal() {
+    let mut h = harness(column(vec![button("b"), term("t")]));
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(id("b")));
+    let none = Modifiers::default();
+    raw_key(&mut h, char_key("a"), ButtonState::Pressed, false, none);
+    h.type_text("a");
+    h.click(&id("t"));
+    assert_eq!(h.focused(), Some(id("t")));
+    for _ in 0..3 {
+        raw_key(&mut h, char_key("a"), ButtonState::Pressed, true, none);
+        h.type_text("a");
+    }
+    raw_key(&mut h, char_key("a"), ButtonState::Released, false, none);
+    assert!(h.app().log.is_empty(), "{:?}", h.app().log);
+    // Lần nhấn mới, sau lần nhả, tới terminal như thường.
+    type_key(&mut h, char_key("a"), Some("a"));
+    assert_eq!(h.app().log, ["key:a:down", "text:a", "key:a:up"]);
+}
+
+/// Lần lặp theo đích của lần nhấn cả với điều hướng: giữ Tab đi tiếp vòng focus, kể cả qua một widget giữ Tab
+/// (lần lặp không phải lần nhấn mới nên terminal không nhận nó).
+#[test]
+fn a_held_tab_keeps_navigating_through_a_widget_that_holds_tab() {
+    let mut h = harness(column(vec![button("b"), term("t"), button("c")]));
+    h.press("Tab");
+    let none = Modifiers::default();
+    let tab = || Key::Named(NamedKey::Tab);
+    raw_key(&mut h, tab(), ButtonState::Pressed, false, none);
+    assert_eq!(h.focused(), Some(id("t")));
+    raw_key(&mut h, tab(), ButtonState::Pressed, true, none);
+    assert_eq!(h.focused(), Some(id("c")), "lần lặp điều hướng tiếp");
+    raw_key(&mut h, tab(), ButtonState::Released, false, none);
+    assert!(h.app().log.is_empty(), "{:?}", h.app().log);
+}
+
+/// r2 #2: `UiCx::focus` cho widget chưa có để lại yêu cầu đang chờ; mọi đường đổi focus của người dùng trước
+/// khung kế tiếp huỷ nó, nên focus không tự nhảy khi widget xuất hiện. Không dùng `Harness`: nó dựng khung ngay
+/// sau mỗi sự kiện, còn engine gộp khung nên người dùng kịp đổi focus trước khi khung kế tiếp được dựng.
+#[test]
+fn a_pending_cx_focus_is_cancelled_by_a_user_focus_change_before_the_next_frame() {
+    let tree = |ghost: bool| {
+        let mut children = vec![
+            Element::button("go", Msg::FocusGhost).with_key("go"),
+            button("b"),
+        ];
+        if ghost {
+            children.push(button("ghost"));
+        }
+        column(children)
+    };
+    let send = |app: &mut UiApp<Demo>, host: &mut FakeHost, event: PlatformEvent| {
+        app.handle(event, host);
+    };
+    let click = |app: &mut UiApp<Demo>, host: &mut FakeHost, name: &str| {
+        let p = center(app.layout().get(&id(name)).expect("có trong layout").rect);
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            app.handle(
+                PlatformEvent::PointerButton {
+                    button: PointerButton::Primary,
+                    state,
+                    position: p,
+                },
+                host,
+            );
+        }
+    };
+    for user in ["none", "click", "tab", "window"] {
+        let mut app = UiApp::new(Demo::new(tree(false))).with_draw(false);
+        let mut host = FakeHost::new();
+        send(
+            &mut app,
+            &mut host,
+            PlatformEvent::Resized {
+                size: VIEWPORT,
+                scale_factor: 1.0,
+            },
+        );
+        send(&mut app, &mut host, PlatformEvent::RedrawRequested);
+        click(&mut app, &mut host, "go");
+        assert_eq!(app.app().focus_results, [false], "{user}: đang chờ");
+        let expected = match user {
+            "none" => id("ghost"),
+            "click" => {
+                click(&mut app, &mut host, "b");
+                id("b")
+            }
+            "tab" => {
+                for state in [ButtonState::Pressed, ButtonState::Released] {
+                    send(
+                        &mut app,
+                        &mut host,
+                        PlatformEvent::Key {
+                            key: Key::Named(NamedKey::Tab),
+                            state,
+                            repeat: false,
+                            modifiers: Modifiers::default(),
+                        },
+                    );
+                }
+                id("b")
+            }
+            _ => {
+                send(&mut app, &mut host, PlatformEvent::FocusChanged(false));
+                send(&mut app, &mut host, PlatformEvent::FocusChanged(true));
+                id("go")
+            }
+        };
+        app.app_mut().tree = tree(true);
+        send(&mut app, &mut host, PlatformEvent::RedrawRequested);
+        assert_eq!(
+            app.runtime().focused(),
+            Some(&expected),
+            "{user}: chỉ khi người dùng không đổi focus thì yêu cầu mới được áp dụng"
+        );
+    }
+}
+
+/// r2 #3: phím không sinh chữ (Tab) không để lại gì cho `TextInput` kế tiếp, và chữ chờ của một lần nhấn hết
+/// hạn ở sự kiện khác: văn bản độc lập (dán, IME) sau một lần nhấp tới widget đang focus.
+#[test]
+fn standalone_text_after_a_click_reaches_the_focused_terminal_whatever_key_is_held() {
+    let mut h = harness(column(vec![button("b"), button("c"), term("t")]));
+    h.click(&id("b"));
+    let none = Modifiers::default();
+    let tab = || Key::Named(NamedKey::Tab);
+    raw_key(&mut h, tab(), ButtonState::Pressed, false, none);
+    assert_eq!(h.focused(), Some(id("c")));
+    h.click(&id("t"));
+    h.type_text("é");
+    raw_key(&mut h, tab(), ButtonState::Released, false, none);
+    assert_eq!(h.app().log, ["text:é"]);
+    // Phím chữ mà nút nuốt, không ra chữ (phím chết, hay chữ bị bộ lọc trùng IME của engine bỏ): chữ chờ của nó
+    // hết hạn ở lần nhấp, văn bản dán sau đó không bị bỏ theo lần nhấn.
+    h.click(&id("c"));
+    raw_key(&mut h, char_key("a"), ButtonState::Pressed, false, none);
+    h.click(&id("t"));
+    h.type_text("ü");
+    raw_key(&mut h, char_key("a"), ButtonState::Released, false, none);
+    assert_eq!(h.app().log, ["text:é", "text:ü"]);
+    assert_eq!(h.app().forward_targets, [Some(id("t")), Some(id("t"))]);
 }
 
 // ---------------------------------------------------------------------------------------------

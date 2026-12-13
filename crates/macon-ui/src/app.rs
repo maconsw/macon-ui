@@ -30,6 +30,7 @@ use crate::engine::platform::{self, App, Context, PlatformEvent, RedrawMode, Win
 use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::{TextStyle, TextSystem};
 use crate::id::WidgetId;
+use crate::keyboard::PendingFocus;
 use crate::layouts::{LayoutError, LayoutInput, LayoutTree, TextMeasure, layout};
 use crate::paint::{PaintError, PaintInput, paint};
 use crate::runtime::{EventFlow, KeyPress, ReconcileError, Ui, UiRuntime};
@@ -139,7 +140,9 @@ pub struct UiCx<'a> {
     viewport: Size,
     scale_factor: f32,
     runtime: &'a mut UiRuntime,
-    focus: &'a mut FocusIndex,
+    focus: &'a FocusIndex,
+    /// Yêu cầu focus đang chờ: chủ là máy trạng thái bàn phím (`crate::keyboard`), `UiCx` chỉ mượn.
+    pending_focus: &'a mut PendingFocus,
     target: Option<&'a WidgetId>,
 }
 
@@ -226,15 +229,17 @@ impl UiCx<'_> {
     ///
     /// Nếu `id` chưa có trong cây hiện tại (ví dụ widget vừa được thêm bởi chính thông điệp đang xử lý, nên
     /// phải đợi `view` dựng lại) thì trả `false` nhưng nhớ yêu cầu tới lần dựng khung kế tiếp: lúc đó widget
-    /// xuất hiện và focus được thì nhận focus, không thì yêu cầu bị bỏ. `focus_next`, `focus_prev` và `blur`
-    /// cũng huỷ yêu cầu đang chờ.
+    /// xuất hiện và focus được thì nhận focus, không thì yêu cầu bị bỏ. Mọi đường đổi focus khác đến trước khung
+    /// đó huỷ yêu cầu (focus không tự nhảy về widget của một yêu cầu cũ): người dùng nhấp chọn widget focus
+    /// được, Tab/Shift+Tab, hợp phím thoát focus, mất focus cửa sổ, và `focus` (thành công), `focus_next`,
+    /// `focus_prev`, `blur`. Gọi `focus` lần nữa cho widget chưa có thì yêu cầu mới thay yêu cầu cũ.
     pub fn focus(&mut self, id: &WidgetId) -> bool {
         if self.focus.contains(id) {
-            self.focus.pending = None;
+            self.pending_focus.cancel();
             dispatch::apply_focus(self.runtime, self.host, Some(id.clone()));
             true
         } else {
-            self.focus.pending = Some(id.clone());
+            self.pending_focus.request(id.clone());
             false
         }
     }
@@ -251,7 +256,7 @@ impl UiCx<'_> {
     }
 
     fn step_focus(&mut self, backwards: bool) {
-        self.focus.pending = None;
+        self.pending_focus.cancel();
         let next = self.focus.step(self.runtime.focused(), backwards).cloned();
         if next.is_some() {
             dispatch::apply_focus(self.runtime, self.host, next);
@@ -260,7 +265,7 @@ impl UiCx<'_> {
 
     /// Experimental: Bỏ focus (không widget nào giữ focus); phím chỉ còn tới `Ui::on_key`.
     pub fn blur(&mut self) {
-        self.focus.pending = None;
+        self.pending_focus.cancel();
         dispatch::apply_focus(self.runtime, self.host, None);
     }
 
@@ -501,6 +506,7 @@ where
     /// Experimental: Xử lý một sự kiện nền tảng (quy tắc ở tài liệu của kiểu). `host` là
     /// [`Context`] của engine hoặc [`FakeHost`](crate::testing::FakeHost) trong test.
     pub fn handle(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
+        dispatch::event_started(&mut self.input, &event);
         match &event {
             PlatformEvent::RedrawRequested => self.redraw(host),
             PlatformEvent::Resized { size, scale_factor } => {
@@ -562,7 +568,12 @@ where
                     ButtonState::Pressed => {
                         let press = KeyPress::new(key.clone(), *modifiers, *repeat);
                         if self.run_on_key(&press, host) == EventFlow::Handled {
-                            dispatch::key_handled_by_app(&mut env!(self, host));
+                            dispatch::key_handled_by_app(
+                                &mut env!(self, host),
+                                key,
+                                *modifiers,
+                                *repeat,
+                            );
                             return;
                         }
                         dispatch::key_pressed(&mut env!(self, host), key, *modifiers, *repeat)
@@ -600,7 +611,8 @@ where
                 viewport: self.size,
                 scale_factor: self.scale,
                 runtime: &mut self.runtime,
-                focus: &mut self.index.focus,
+                focus: &self.index.focus,
+                pending_focus: &mut self.input.keyboard.pending_focus,
                 target: None,
             };
             for message in messages {
@@ -630,7 +642,8 @@ where
             viewport: self.size,
             scale_factor: self.scale,
             runtime: &mut self.runtime,
-            focus: &mut self.index.focus,
+            focus: &self.index.focus,
+            pending_focus: &mut self.input.keyboard.pending_focus,
             target,
         };
         self.app.on_platform_event(event, &mut cx)
@@ -646,7 +659,8 @@ where
             viewport: self.size,
             scale_factor: self.scale,
             runtime: &mut self.runtime,
-            focus: &mut self.index.focus,
+            focus: &self.index.focus,
+            pending_focus: &mut self.input.keyboard.pending_focus,
             target: None,
         };
         self.app.on_key(press, &mut cx)
@@ -701,9 +715,9 @@ where
         let input = LayoutInput::new(self.size, self.scale, &theme);
         let tree_layout = layout(&tree, &input, &mut HostMeasure(host), &runtime)?;
         // Từ đây không còn lỗi nào: chỉ mục input, focus đang chờ và hover được chốt cùng khung.
-        let mut index = InputIndex::build(&tree, &tree_layout);
-        index.focus.pending = self.index.focus.pending.take();
-        dispatch::settle_focus(&mut index.focus, &mut runtime);
+        let index = InputIndex::build(&tree, &tree_layout);
+        let wanted = self.input.keyboard.pending_focus.take();
+        dispatch::settle_focus(&index.focus, &mut runtime, wanted);
         dispatch::settle_capture(&index, &mut runtime);
         let gone: Vec<WidgetId> = report
             .removed
@@ -711,7 +725,7 @@ where
             .chain(&report.reset)
             .cloned()
             .collect();
-        self.input.forget_targets(&gone);
+        self.input.keyboard.frame_committed(&gone);
         dispatch::sync_pointer(&index, &mut runtime, &mut self.input, host, false);
         self.index = index;
         self.runtime = runtime;
