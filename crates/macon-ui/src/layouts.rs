@@ -647,6 +647,12 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             scrolls: true,
             ..base
         },
+        // Lá cao `tab_bar_height`; các tab là vùng con của chính node (xem `widgets::tabs`), cắt theo rect.
+        ElementKind::TabBar(_) => KindLayout {
+            clips: true,
+            min_height: theme.controls.tab_bar_height,
+            ..base
+        },
     }
 }
 
@@ -952,6 +958,11 @@ fn scroll_info(
 ///   [`LayoutNode::scroll`]. Độ lệch 0 cho đúng kết quả như khi chưa có cuộn. Cuộn lồng nhau cộng dồn. Chiều cao
 ///   của `ScrollView` phải bị ràng buộc (`Fixed`, `Fill` trong cha có chiều cao, hoặc `max`): `Hug` thì nó cao
 ///   bằng nội dung và không có gì để cuộn.
+/// - `TabBar`: lá cao `controls.tab_bar_height` khi chiều cao `Hug`/`Fill` (sàn chiều cao như nút), cắt theo rect
+///   của nó; không có kích thước tự nhiên theo chiều rộng (`Element::tab_bar` đặt sẵn `Fill(1.0)`). Các tab là
+///   vùng con do `widgets::tabs::TabStrip` tính, không phải nút layout. `scroll_offset` của nó (độ lệch ngang của dải
+///   tab) layout không đọc: không có `LayoutNode::scroll`, và dời theo một `ScrollView` tổ tiên như mọi hậu duệ (rect và
+///   clip của nó đã cuộn; vẽ và hit-test của các tab dựng từ chính hai giá trị đó).
 /// - Gốc đặt ở `(0, 0)` và chiếm đúng `viewport` (bỏ qua `Length`/`min`/`max` của gốc); như mọi nút,
 ///   rect của gốc được snap vào pixel vật lý.
 ///

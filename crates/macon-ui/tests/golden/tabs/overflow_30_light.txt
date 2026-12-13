@@ -1,0 +1,26 @@
+rect 0.00,0.00 800.00x120.00 fill=#FAFAFAFF r=0.00 border=none
+clip 0.00,0.00 800.00x36.00
+  rect 0.00,0.00 800.00x36.00 fill=#F0F0F0FF r=0.00 border=none
+clip 24.00,0.00 752.00x36.00
+  rect 680.00,0.00 96.00x36.00 fill=#FFFFFFFF r=0.00 border=none
+  rect 680.00,34.00 96.00x2.00 fill=#1A56DBFF r=0.00 border=none
+  text 755.00,10.50 "×" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 24.00,0.00 44.00x36.00
+  text 16.00,9.00 "Phiên 5" size=14.00 family=SansSerif max_w=- color=#595959FF spans=0
+clip 112.00,0.00 52.00x36.00
+  text 112.00,9.00 "Phiên 6" size=14.00 family=SansSerif max_w=- color=#595959FF spans=0
+clip 208.00,0.00 52.00x36.00
+  text 208.00,9.00 "Phiên 7" size=14.00 family=SansSerif max_w=- color=#595959FF spans=0
+clip 304.00,0.00 52.00x36.00
+  text 304.00,9.00 "Phiên 8" size=14.00 family=SansSerif max_w=- color=#595959FF spans=0
+clip 400.00,0.00 52.00x36.00
+  text 400.00,9.00 "Phiên 9" size=14.00 family=SansSerif max_w=- color=#595959FF spans=0
+clip 496.00,0.00 52.00x36.00
+  text 496.00,9.00 "Phiên 10" size=14.00 family=SansSerif max_w=- color=#595959FF spans=0
+clip 592.00,0.00 52.00x36.00
+  text 592.00,9.00 "Phiên 11" size=14.00 family=SansSerif max_w=- color=#595959FF spans=0
+clip 688.00,0.00 52.00x36.00
+  text 688.00,9.00 "Phiên 12" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 0.00,0.00 800.00x36.00
+  text 9.00,11.00 "◂" size=12.00 family=SansSerif max_w=- color=#595959FF spans=0
+  text 785.00,11.00 "▸" size=12.00 family=SansSerif max_w=- color=#595959FF spans=0

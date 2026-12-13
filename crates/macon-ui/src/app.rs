@@ -35,11 +35,12 @@ use crate::engine::text::{TextStyle, TextSystem};
 use crate::id::WidgetId;
 use crate::keyboard::PendingFocus;
 use crate::layouts::{LayoutError, LayoutInput, LayoutTree, TextMeasure, layout};
-use crate::paint::{PaintError, PaintInput, paint};
+use crate::paint::{PaintError, PaintInput, paint_frames};
 use crate::runtime::{EventFlow, KeyPress, ReconcileError, Ui, UiRuntime};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
 use crate::widgets::scroll::{self, ScrollIntent};
+use crate::widgets::tabs::TabFrames;
 
 /// Experimental: Môi trường mà UI chạy trong đó. `Context` của engine cài trait này (mỗi hàm uỷ quyền
 /// một dòng); [`FakeHost`](crate::testing::FakeHost) là bản giả cho test.
@@ -412,19 +413,40 @@ fn layout_pass<Msg>(
     )
 }
 
+/// Những gì một lần dựng khung ([`build_frame`]) cần biết về khung trước và về lần `reconcile` của nó.
+struct FrameDelta<'a> {
+    /// Khung đã vẽ của các thanh tab ở lần vẽ cuối (`UiApp::frames`): `settle_tabs` và `sync_pointer` đọc nó.
+    painted: &'a TabFrames,
+    /// Widget bị gỡ hoặc reset ở lần dựng này (rỗng khi chỉ layout lại): `Keyboard::frame_committed`.
+    gone: &'a [WidgetId],
+    /// Widget mới hoặc bị reset ở lần dựng này (rỗng khi chỉ layout lại): `settle_tabs`.
+    fresh: &'a [WidgetId],
+}
+
 fn build_frame<Msg: Clone>(
     tree: &Element<Msg>,
     theme: &Theme,
     size_scale: (Size, f32),
     runtime: &mut UiRuntime,
     input: &mut InputState,
-    gone: &[WidgetId],
+    delta: FrameDelta<'_>,
     host: &mut dyn UiHost,
 ) -> Result<(LayoutTree, InputIndex<Msg>), LayoutError> {
     let mut tree_layout = layout_pass(tree, theme, size_scale, runtime, host)?;
     scroll::sync_offsets(runtime, &tree_layout);
     // Từ đây không còn lỗi nào: chỉ mục input, focus đang chờ và hover được chốt cùng khung.
     let mut index = InputIndex::build(tree, &tree_layout);
+    // Tab chọn nằm trong dải đã vẽ (reset, chèn tab, tab chọn đổi...), trừ độ lệch người dùng đã chọn. Cuộn của
+    // `ScrollView` (kể cả lần layout lại do `apply_request` dưới đây) chỉ dời thanh theo chiều dọc, không đổi hình học
+    // của dải, nên một lần là đủ.
+    dispatch::settle_tabs(
+        delta.painted,
+        &index,
+        runtime,
+        delta.fresh,
+        theme,
+        size_scale.1,
+    );
     let wanted = input.keyboard.pending_focus.take();
     dispatch::settle_focus(&index.focus, runtime, wanted);
     dispatch::settle_capture(&index, runtime);
@@ -438,8 +460,8 @@ fn build_frame<Msg: Clone>(
             dispatch::settle_capture(&index, runtime);
         }
     }
-    input.keyboard.frame_committed(gone);
-    dispatch::sync_pointer(&index, runtime, input, host, false);
+    input.keyboard.frame_committed(delta.gone);
+    dispatch::sync_pointer(&index, runtime, input, host, delta.painted, false);
     runtime.clear_relayout();
     Ok((tree_layout, index))
 }
@@ -465,8 +487,8 @@ fn build_frame<Msg: Clone>(
 /// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
 ///   có thể đã đổi trạng thái);
-/// - cuộn (`PlatformEvent::Scroll`) trên `ScrollView` còn cuộn được do UI xử lý (xem `dispatch`), không tới app; độ lệch
-///   cuộn đổi chỉ làm khung kế tiếp layout lại, không dựng lại `view`;
+/// - cuộn (`PlatformEvent::Scroll`) trên thanh tab hay `ScrollView` còn cuộn được do UI xử lý (xem `dispatch`), không tới
+///   app; độ lệch cuộn đổi chỉ làm khung kế tiếp layout lại, không dựng lại `view`;
 /// - `RedrawRequested` dựng lại (`view`, `reconcile`, `layout`) khi có đánh dấu, luôn `paint` và, khi
 ///   [`with_draw`](Self::with_draw) là `true` (mặc định), `draw` đúng một lần. Nếu dựng lỗi, khung giữ cây, layout và state runtime (kể cả capture) của khung tốt cuối (hoặc rỗng) và lỗi nằm ở
 ///   [`UiApp::last_error`].
@@ -486,6 +508,8 @@ pub struct UiApp<A: Ui> {
     ime_area: Option<Rect>,
     index: InputIndex<A::Msg>,
     input: InputState,
+    /// Khung đã vẽ của các thanh tab ở lần vẽ cuối (nguồn duy nhất cho hit-test của thanh tab, `dispatch`).
+    frames: TabFrames,
     present: bool,
     view_count: usize,
     last_error: Option<UiError>,
@@ -501,6 +525,7 @@ macro_rules! env {
             host: &mut *$host,
             ui_timers: &mut $app.ui_timers,
             scroll_line: $app.theme.typography.scroll_line_height,
+            frames: &$app.frames,
         }
     };
 }
@@ -539,6 +564,7 @@ where
             ime_area: None,
             index: InputIndex::default(),
             input: InputState::default(),
+            frames: TabFrames::default(),
             present: true,
             view_count: 0,
             last_error: None,
@@ -830,32 +856,67 @@ where
         }
     }
 
+    /// Một khung: dựng lại nếu có đánh dấu, không thì layout lại nếu cuộn đã đổi (U7), ghi tab hover của khung
+    /// (`dispatch::commit_hover`), vẽ, rồi **chốt** khung: khung đã vẽ của các thanh tab thay khung cũ và lần nhấn đang
+    /// giữ được đối chiếu với nó (`dispatch::frame_committed`; `gone` rỗng khi chỉ layout lại).
     fn redraw(&mut self, host: &mut dyn UiHost) {
         // Mỗi lần dựng khung (dựng lại hay chỉ layout lại) ghi kết quả của nó vào `last_error`: thành công thì xoá lỗi của
         // lần trước (Codex u7-r4 #4: sau một lần dựng lại lỗi, cây tốt cuối vẫn cuộn và layout lại được).
+        let mut gone = Vec::new();
         if self.dirty {
             self.dirty = false;
-            self.last_error = self.rebuild(host).err();
+            match self.rebuild(host) {
+                Ok(g) => {
+                    gone = g;
+                    self.last_error = None;
+                }
+                Err(e) => self.last_error = Some(e),
+            }
         } else if self.runtime.needs_relayout() {
             self.last_error = self.relayout(host).err();
         }
+        dispatch::commit_hover(
+            &self.index,
+            &mut self.runtime,
+            &self.input,
+            &self.theme,
+            self.scale,
+        );
         let painted = self.paint_tree();
-        let list = self.list_or_empty(painted);
+        let (list, frames) = self.list_or_empty(painted);
+        self.frames = frames;
+        dispatch::frame_committed(
+            &self.index,
+            &self.frames,
+            &self.runtime,
+            &mut self.input,
+            &gone,
+        );
         if self.present {
             host.draw(list);
         }
+    }
+
+    /// Khung đã vẽ của các thanh tab ở lần vẽ cuối (test trong crate).
+    #[cfg(test)]
+    pub(crate) fn tab_frames(&self) -> &TabFrames {
+        &self.frames
     }
 
     /// Kết quả `paint` thành danh sách để `draw`. Lỗi `paint` ghi vào `last_error` và cho **danh sách rỗng**:
     /// không có danh sách tốt cuối để giữ, vì `rebuild` đã chốt cây và runtime mới trước khi `paint` chạy (khác
     /// lỗi ở `view`/`reconcile`/`layout`, nơi `rebuild` giữ nguyên trạng thái tốt). Hiện không chạm tới qua
     /// API công khai vì `paint` (bản giữ chỗ) luôn trả `Ok`.
-    fn list_or_empty(&mut self, painted: Result<DisplayList, PaintError>) -> DisplayList {
+    /// Không vẽ gì thì cũng không có khung thanh tab nào (không gì bấm được).
+    fn list_or_empty(
+        &mut self,
+        painted: Result<(DisplayList, TabFrames), PaintError>,
+    ) -> (DisplayList, TabFrames) {
         match painted {
-            Ok(list) => list,
+            Ok(painted) => painted,
             Err(e) => {
                 self.last_error = Some(e.into());
-                DisplayList::new()
+                (DisplayList::new(), TabFrames::default())
             }
         }
     }
@@ -863,12 +924,15 @@ where
     /// `view → reconcile → layout`. Giao dịch: lỗi giữ nguyên cây, layout, chỉ mục input, theme VÀ runtime
     /// (state widget, pointer capture, focus) của khung trước. `reconcile` chạy trên bản sao của runtime; chỉ khi layout cũng
     /// thành công bản sao mới thay bản cũ (layout có thể đọc state đã reconcile nên không thể chạy trước).
-    fn rebuild(&mut self, host: &mut dyn UiHost) -> Result<(), UiError> {
+    /// Trả các widget bị gỡ hoặc reset (cho `dispatch::frame_committed`).
+    fn rebuild(&mut self, host: &mut dyn UiHost) -> Result<Vec<WidgetId>, UiError> {
         let theme = self.app.theme();
         let tree = self.app.view();
         self.view_count += 1;
         let mut runtime = self.runtime.clone();
         let report = runtime.reconcile(&tree)?;
+        // Thanh tab mới hay bị reset ở lần dựng này: `settle_tabs` không coi độ lệch của chúng là lựa chọn của người dùng.
+        let fresh: Vec<WidgetId> = report.added.iter().chain(&report.reset).cloned().collect();
         let gone: Vec<WidgetId> = report
             .removed
             .iter()
@@ -881,7 +945,11 @@ where
             (self.size, self.scale),
             &mut runtime,
             &mut self.input,
-            &gone,
+            FrameDelta {
+                painted: &self.frames,
+                gone: &gone,
+                fresh: &fresh,
+            },
             host,
         )?;
         self.index = index;
@@ -889,11 +957,11 @@ where
         self.theme = theme;
         self.layout = tree_layout;
         self.tree = Some(tree);
-        Ok(())
+        Ok(gone)
     }
 
     /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn đổi
-    /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`. Lỗi (không thể xảy ra với
+    /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab. Lỗi (không thể xảy ra với
     /// cây đã dựng được, vì đầu vào layout không đổi) giữ nguyên khung trước.
     fn relayout(&mut self, host: &mut dyn UiHost) -> Result<(), UiError> {
         let Some(tree) = &self.tree else {
@@ -906,7 +974,11 @@ where
             (self.size, self.scale),
             &mut self.runtime,
             &mut self.input,
-            &[],
+            FrameDelta {
+                painted: &self.frames,
+                gone: &[],
+                fresh: &[],
+            },
             host,
         )?;
         self.index = index;
@@ -914,14 +986,14 @@ where
         Ok(())
     }
 
-    fn paint_tree(&self) -> Result<DisplayList, PaintError> {
+    fn paint_tree(&self) -> Result<(DisplayList, TabFrames), PaintError> {
         let Some(tree) = &self.tree else {
-            return Ok(DisplayList::new());
+            return Ok((DisplayList::new(), TabFrames::default()));
         };
         let input = PaintInput::new(&self.theme, self.scale)
             .with_focused(self.runtime.focused())
             .with_window_focused(self.window_focused);
-        paint(tree, &self.layout, &self.runtime, &input)
+        paint_frames(tree, &self.layout, &self.runtime, &input)
     }
 }
 
@@ -969,12 +1041,17 @@ mod tests {
     fn list_or_empty_swaps_a_paint_error_for_an_empty_list_and_records_it() {
         let mut app = UiApp::new(Silent { seen: Vec::new() });
         assert_eq!(
-            app.list_or_empty(Ok(DisplayList::new())),
-            DisplayList::new()
+            app.list_or_empty(Ok((DisplayList::new(), TabFrames::default()))),
+            (DisplayList::new(), TabFrames::default())
         );
         assert!(app.last_error().is_none());
-        let list = app.list_or_empty(Err(PaintError::Clip("hỏng".into())));
+        let (list, frames) = app.list_or_empty(Err(PaintError::Clip("hỏng".into())));
         assert_eq!(list, DisplayList::new());
+        assert_eq!(
+            frames,
+            TabFrames::default(),
+            "không vẽ gì thì không có vùng bấm"
+        );
         assert!(matches!(app.last_error(), Some(UiError::Paint(_))));
     }
 

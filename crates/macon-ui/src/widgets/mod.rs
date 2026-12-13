@@ -25,7 +25,8 @@
 //! Hiện có phần vẽ của `Panel` (`panel.rs`, cũng dùng cho các vùng chứa và nền của nhãn), `Label` (`label.rs`)
 //! và `Button` (`button.rs`): chúng là các biến thể sẵn có của
 //! [`ElementKind`](crate::components::ElementKind), nên chưa có struct mô tả hay builder riêng; hàm vẽ là
-//! `pub(crate)` và do [`paint`](crate::paint::paint) gọi.
+//! `pub(crate)` và do [`paint`](crate::paint::paint) gọi. [`tabs`] (U-TABS) là widget đầu tiên có struct mô tả
+//! riêng (`TabBar`, `Tab`, `StatusBadge`) và logic sự kiện thuần.
 //!
 //! `scroll.rs` (U7) là phần riêng của `ScrollView` (cũng là biến thể sẵn có): thanh cuộn, và các bước chốt khung của cuộn;
 //! phần layout nằm ở `layouts.rs`, phần input (con lăn, phím, kéo thanh cuộn) ở `dispatch.rs`.
@@ -34,3 +35,4 @@ pub mod button;
 pub mod label;
 pub mod panel;
 pub mod scroll;
+pub mod tabs;

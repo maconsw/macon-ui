@@ -13,6 +13,7 @@ use crate::engine::input::{CursorIcon, Key as InputKey, NamedKey};
 use crate::id::Key;
 use crate::layouts::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::ColorRole;
+use crate::widgets::tabs::TabBar;
 
 /// Experimental: Vai trò chữ (chọn kiểu chữ trong `Typography`, xem `Typography::style_for`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -134,6 +135,8 @@ pub enum ElementKind<Msg> {
     Stack,
     /// Vùng cuộn dọc chứa con.
     ScrollView,
+    /// Thanh tab (U-TABS): phần tử lá; các tab là vùng con do `widgets::tabs::TabStrip` tính.
+    TabBar(TabBar<Msg>),
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -147,6 +150,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Column => "column",
             Self::Stack => "stack",
             Self::ScrollView => "scroll_view",
+            Self::TabBar(_) => "tab_bar",
         }
     }
 }
@@ -484,7 +488,7 @@ impl<Msg> Element<Msg> {
         &self.layout
     }
 
-    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm có thể focus.
+    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm và thanh tab có thể focus.
     /// Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể giá trị này.
     ///
     /// Focus bám theo [`WidgetId`](crate::id::WidgetId): widget focus được nên có `with_key`. Không có khóa,
@@ -527,9 +531,10 @@ impl<Msg> Element<Msg> {
         if self.is_disabled() {
             return false;
         }
-        self.interaction
-            .focusable
-            .unwrap_or(matches!(self.kind, ElementKind::Button { .. }))
+        self.interaction.focusable.unwrap_or(matches!(
+            self.kind,
+            ElementKind::Button { .. } | ElementKind::TabBar(_)
+        ))
     }
 
     /// Experimental: Đặt vai trò chữ.
@@ -629,6 +634,10 @@ mod tests {
         assert_eq!(Element::<Msg>::column(vec![]).tag(), "column");
         assert_eq!(Element::<Msg>::stack(vec![]).tag(), "stack");
         assert_eq!(Element::<Msg>::scroll_view(vec![]).tag(), "scroll_view");
+        assert_eq!(
+            Element::<Msg>::tab_bar(TabBar::new(vec![])).tag(),
+            "tab_bar"
+        );
     }
 
     #[test]
