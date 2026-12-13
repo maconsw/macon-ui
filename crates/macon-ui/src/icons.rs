@@ -163,7 +163,7 @@ impl Icon {
     /// Experimental: Như [`Icon::paint`] nhưng đặt nét vẽ bằng hình chữ nhật trên lưới pixel vật lý theo
     /// `scale_factor` (pixel vật lý trên dp); giá trị không hợp lệ thì coi là 1. Hình chữ nhật nằm trọn trong
     /// `rect` (sai số làm tròn `f32`); chữ: hộp chữ đo được canh giữa `rect`, gốc của hộp bị kẹp để nằm trong
-    /// `rect` nếu số đo lớn hơn `rect`. Nếu toạ độ tính ra không hữu hạn (ví dụ `x + width` tràn), hoặc (icon
+    /// `rect` nếu số đo lớn hơn `rect`. Nếu toạ độ tính ra không hữu hạn (ví dụ `x + width` tràn, hay gốc chữ thô `tâm - nửa hộp chữ` tràn dù kẹp vào `rect` sẽ đưa nó về hữu hạn), hoặc (icon
     /// hình chữ nhật) có một đại lượng theo pixel vượt `MAX_DIMENSION` về trị tuyệt đối (mép, chiều rộng, chiều
     /// cao; ví dụ `rect` cực lớn nhân với `scale_factor`, hay mép trong khoảng nhưng chiều rộng thì không), thì
     /// không vẽ gì.
@@ -206,13 +206,14 @@ impl Icon {
             if !(w.is_finite() && h.is_finite() && w >= 0.0 && h >= 0.0) {
                 return;
             }
-            let origin = Point::new(
-                (cx - w / 2.0).max(x).min(right),
-                (cy - h / 2.0).max(y).min(bottom),
-            );
-            if origin.x.is_finite() && origin.y.is_finite() {
-                out.push_text(TextPrimitive::new(origin, glyph, color, style));
+            // Kiểm gốc THÔ trước khi kẹp: `-f32::MAX - w / 2.0` tràn thành `-inf` rồi `.max(x)` kéo về hữu hạn,
+            // che mất tràn.
+            let (raw_x, raw_y) = (cx - w / 2.0, cy - h / 2.0);
+            if !(raw_x.is_finite() && raw_y.is_finite()) {
+                return;
             }
+            let origin = Point::new(raw_x.max(x).min(right), raw_y.max(y).min(bottom));
+            out.push_text(TextPrimitive::new(origin, glyph, color, style));
             return;
         }
 

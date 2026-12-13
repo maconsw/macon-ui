@@ -340,6 +340,27 @@ fn unusable_measures_draw_no_glyph_or_keep_the_origin_inside() {
 }
 
 #[test]
+fn glyph_origin_that_overflows_before_clamping_draws_nothing() {
+    // Ca Codex r4: `cx - w / 2.0` tràn thành `-inf` rồi `.max(x)` kéo về hữu hạn, che mất tràn.
+    let wide = rect(-f32::MAX, 0.0, 16.0, 16.0);
+    let list = paint_with(
+        Icon::Close,
+        wide,
+        1.0,
+        &mut Constant(Size::new(f32::MAX, 4.0)),
+    );
+    assert!(list.is_empty(), "{:?}", texts(&list));
+    let tall = rect(0.0, -f32::MAX, 16.0, 16.0);
+    let list = paint_with(
+        Icon::Close,
+        tall,
+        1.0,
+        &mut Constant(Size::new(4.0, f32::MAX)),
+    );
+    assert!(list.is_empty(), "{:?}", texts(&list));
+}
+
+#[test]
 fn coordinates_that_overflow_draw_nothing() {
     // Từng trường hữu hạn nhưng `x + width` tràn thành vô cực.
     let huge = rect(f32::MAX, 0.0, f32::MAX, 16.0);
