@@ -57,8 +57,12 @@ p50 mỗi node, ns, ba lần chạy (lần 1 / 2 / 3), phần `classify`:
 
 Quan sát (cùng một máy, ba lần chạy):
 
-1. p50 mỗi node nằm trong khoảng 23 đến 45 ns ở mọi kịch bản; **không tăng theo cỡ cây** từ 100 đến 10.000 node (tổng
-   thời gian tăng tuyến tính). Cả cây 10.000 node mất khoảng 0,23 đến 0,45 ms.
+1. p50 mỗi node nằm trong khoảng 23 đến 45 ns ở mọi kịch bản, hình dạng và cỡ cây đã đo (100, 1.000, 10.000 node); cả
+   cây 10.000 node mất khoảng 0,23 đến 0,45 ms. Xu hướng theo cỡ cây tuỳ hình dạng, và ba lần chạy trên một máy chưa đủ
+   để kết luận thêm: cây phẳng không đơn điệu (`khong_doi` 39,6 / 39,8 / 39,0 ở 100 node, 35,9 / 39,0 / 41,0 ở 1.000,
+   33,8 / 34,4 / 44,6 ở 10.000); cây hàng **tăng** từ 100 lên 1.000 node ở cả ba lần chạy (`khong_doi` 24,8 / 29,7 /
+   25,7 lên 31,1 / 34,3 / 28,9), rồi gần như phẳng đến 10.000. Không khẳng định chi phí mỗi node không đổi theo cỡ
+   cây; số đo chỉ cho thấy cùng cỡ độ lớn (hàng chục ns mỗi node) trong khoảng đã đo.
 2. Ba kịch bản cho thời gian cùng cỡ: `khong_doi` hơi chậm nhất vì phải so hết mọi trường, các kịch bản có khác biệt
    không rẻ hơn đáng kể (chênh nằm trong nhiễu giữa các lần chạy).
 3. `classify` chậm hơn `==` cả cây khoảng 1,4 đến 1,7 lần ở `khong_doi` (cả hai đều đi hết cây). Đổi lại nó cho biết

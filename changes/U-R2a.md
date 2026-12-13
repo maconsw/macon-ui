@@ -62,9 +62,10 @@ thêm phải thêm destructuring vào `classify`.
 ## Chi phí
 
 `classify` không cấp phát (dựa vào mã; không đo được vì `unsafe_code = "forbid"`). Đo trên máy build dùng chung
-(Xeon E5-2660 v4, `--release`, ba lần chạy): p50 khoảng 23 đến 45 ns mỗi node, không tăng theo cỡ cây từ 100 đến
-10.000 node (cả cây 10.000 node khoảng 0,23 đến 0,45 ms); chậm hơn `==` cả cây khoảng 1,4 đến 1,7 lần nhưng cho biết
-loại thay đổi. Chi tiết và cách tái lập: `docs/research/ui-invalidation.md`.
+(Xeon E5-2660 v4, `--release`, ba lần chạy): p50 khoảng 23 đến 45 ns mỗi node ở cỡ 100 đến 10.000 node (cả cây 10.000 node khoảng 0,23 đến 0,45 ms).
+Xu hướng theo cỡ cây tuỳ hình dạng: cây hàng `khong_doi` tăng khoảng 12 đến 25% từ 100 lên 1.000 node ở cả ba lần chạy,
+cây phẳng không đơn điệu; không khẳng định chi phí mỗi node không đổi theo cỡ cây. `classify` chậm hơn `==` cả cây
+khoảng 1,4 đến 1,7 lần nhưng cho biết loại thay đổi. Chi tiết và cách tái lập: `docs/research/ui-invalidation.md`.
 
 ## Chưa kiểm
 
