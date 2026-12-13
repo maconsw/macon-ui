@@ -945,23 +945,32 @@ pub(crate) fn scroll<Msg: Clone>(
     Routed::forward()
 }
 
-/// `ScrollView` có con trượt thanh cuộn chứa `p` (thanh vẽ đè lên nội dung nên thắng mọi widget bên dưới): leo từ
-/// nút trên cùng tại `p` lên các tổ tiên. Thanh cuộn của `ScrollView` vô hiệu không nhận.
+/// `ScrollView` có thanh cuộn nhận nhấn tại `p`. Thanh cuộn vẽ đè lên nội dung nên thắng mọi widget bên dưới, và
+/// `paint` vẽ thanh của `ScrollView` ngoài **sau** thanh của hậu duệ nó: hai thanh chồng nhau thì thanh ngoài nằm trên
+/// nên nhận trước (thứ tự vẽ ngược). Xét `ScrollView` tổ tiên của nút trên cùng tại `p`: con trượt (phần thật sự được
+/// vẽ) chứa `p` của `ScrollView` ngoài nhất thắng; không có thì dải của `ScrollView` ngoài nhất. `ScrollView` vô hiệu
+/// không nhận.
 fn scrollbar_at<Msg>(index: &InputIndex<Msg>, p: Point) -> Option<&InputNode<Msg>> {
     let lo = index.range().start;
+    let mut on_thumb = None;
+    let mut on_track = None;
     let mut current = index.top_at(p);
     while let Some(i) = current {
         let node = &index.nodes[i];
         if !node.disabled
-            && node
-                .scroll
-                .is_some_and(|scroll| scroll.thumb.is_some() && scroll.track.contains(p))
+            && let Some(scroll) = node.scroll
+            && let Some(thumb) = scroll.thumb
+            && scroll.track.contains(p)
         {
-            return Some(node);
+            // Tổ tiên vẽ sau hậu duệ: gặp càng muộn (càng ngoài) càng ưu tiên.
+            on_track = Some(node);
+            if thumb.contains(p) {
+                on_thumb = Some(node);
+            }
         }
         current = node.parent.filter(|&parent| parent >= lo);
     }
-    None
+    on_thumb.or(on_track)
 }
 
 /// Nhấn nút chính trên thanh cuộn của `node`: nhận focus nếu focus được, bắt đầu capture và kéo. Nhấn trên con

@@ -1489,6 +1489,61 @@ fn dragging_a_rounded_thumb_moves_by_the_pointer_delta_only() {
     mouse(&mut h, ButtonState::Released, pt(60.0, 5.0));
 }
 
+/// Ngoài (200 x 200, nội dung 700) chứa [trong (cùng rộng 200, cao 100, nội dung 400), filler 600]: hai dải cùng mép phải, cùng
+/// bắt đầu ở y = 0, nên hai con trượt chồng lên nhau ở (197, 10); con trượt ngoài vẽ sau.
+fn nested_same_width() -> El {
+    El::column(vec![
+        El::scroll_view(vec![
+            El::scroll_view(vec![filler(400.0).with_key("a")])
+                .with_key("inner")
+                .width(Length::Fixed(200.0))
+                .height(Length::Fixed(100.0)),
+            filler(600.0).with_key("tail"),
+        ])
+        .with_key("outer")
+        .width(Length::Fixed(200.0))
+        .height(Length::Fixed(200.0)),
+    ])
+}
+
+#[test]
+fn overlapping_scrollbars_of_nested_scroll_views_go_to_the_one_painted_last() {
+    let mut h = Harness::new(Tree(nested_same_width()), VIEWPORT);
+    let outer = WidgetId::from_keys(["outer"]);
+    let inner = WidgetId::from_keys(["outer", "inner"]);
+    let p = pt(197.0, 10.0);
+    for id in [&inner, &outer] {
+        let thumb = h
+            .layout()
+            .get(id)
+            .and_then(|n| n.scroll)
+            .and_then(|s| s.thumb);
+        assert!(
+            thumb.is_some_and(|t| t.contains(p)),
+            "{id:?}: con trượt chồng tại {p:?}"
+        );
+    }
+    h.hover(p);
+    mouse_tree(&mut h, ButtonState::Pressed, p);
+    assert_eq!(
+        h.ui_app().runtime().capture().owner(),
+        Some(&outer),
+        "con trượt ngoài vẽ sau nên nhận nhấn"
+    );
+    h.hover(pt(197.0, 50.0));
+    assert!(h.ui_app().runtime().scroll_offset(&outer).unwrap() > 0.0);
+    assert_eq!(h.ui_app().runtime().scroll_offset(&inner), Some(0.0));
+    mouse_tree(&mut h, ButtonState::Released, pt(197.0, 50.0));
+}
+
+fn mouse_tree(h: &mut Harness<Tree>, state: ButtonState, position: Point) {
+    h.send(PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state,
+        position,
+    });
+}
+
 // ---------------------------------------------------------------------------------------------
 // Bench (R0-BENCH, cây 100 / 1.000 / 10.000 widget có ScrollView)
 // ---------------------------------------------------------------------------------------------
