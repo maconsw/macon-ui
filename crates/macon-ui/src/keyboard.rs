@@ -67,7 +67,7 @@
 //! | lặp `k` ([`Keyboard::route_of`] rồi [`Keyboard::repeated`]) | không đổi; đích của lần lặp là đích của mục cùng khóa (không có mục: [`KeyDest::Nobody`]), trừ khi `on_key` dùng lần lặp ([`KeyDest::App`]) | đích của lần lặp nếu `k` có thể sinh chữ, không thì rỗng | mục là [`KeyDest::Navigation`]: điều hướng lại, huỷ |
 //! | nhả `k` ([`Keyboard::released`]) | xoá mục cùng khóa; chuyển tiếp chỉ khi đích là [`KeyDest::Forward`] | chữ của lần nhấn đó: rỗng | không đổi |
 //! | `TextInput` ([`Keyboard::take_text`]) | không đổi | lấy ra: có thì theo đích (chỉ `Forward(W)` tới W), rỗng thì theo focus | không đổi |
-//! | `RedrawRequested` chốt khung; `G` = widget bị xoá hoặc đặt lại ([`Keyboard::frame_committed`]) | `Forward(W)`, W thuộc `G` → [`KeyDest::Nobody`] | như bảng đường phím | lấy ra và giải quyết: widget có trong cây và focus được thì nhận focus, không thì bỏ |
+//! | `RedrawRequested` chốt khung; `G` = widget bị xoá hoặc đặt lại ([`Keyboard::frame_committed`]) | `Forward(W)` hoặc `Widget(W)`, W thuộc `G` → [`KeyDest::Nobody`] | như bảng đường phím | lấy ra và giải quyết: widget có trong cây và focus được thì nhận focus, không thì bỏ |
 //! | sự kiện khác ([`Keyboard::expire_text`]) | không đổi | rỗng | nhấn nút chính vào widget focus được: huỷ |
 //! | mất focus cửa sổ ([`Keyboard::window_focus_lost`]) | xoá hết | rỗng | huỷ |
 //! | `UiCx::focus(id)` | không đổi | không đổi | `id` có trong cây và focus được: huỷ (và focus ngay); có trong cây mà không focus được (vô hiệu, bị cắt, ngoài phạm vi): huỷ (từ chối, không nhớ); chưa có trong cây: đặt `id` |
@@ -285,12 +285,14 @@ impl Keyboard {
         self.text = None;
     }
 
-    /// Một khung vừa chốt: widget trong `gone` (bị xoá hoặc đặt lại) không còn là đích. Phím đang giữ và chữ
-    /// chờ của chúng chuyển sang "không ai nhận" (lần nhả bị nuốt: app đã tự bỏ widget; widget mới trùng id
+    /// Một khung vừa chốt: widget trong `gone` (bị xoá hoặc đặt lại) không còn là đích, dù đích đó là
+    /// [`KeyDest::Forward`] hay [`KeyDest::Widget`] (lần lặp của `Widget` còn cuộn `ScrollView`). Phím đang giữ và
+    /// chữ chờ của chúng chuyển sang "không ai nhận" (lần nhả bị nuốt: app đã tự bỏ widget; widget mới trùng id
     /// chưa từng thấy lần nhấn).
     pub fn frame_committed(&mut self, gone: &[WidgetId]) {
         let forget = |dest: &mut KeyDest| {
-            if matches!(dest, KeyDest::Forward(target) if gone.contains(target)) {
+            if matches!(dest, KeyDest::Forward(target) | KeyDest::Widget(target) if gone.contains(target))
+            {
                 *dest = KeyDest::Nobody;
             }
         };

@@ -72,6 +72,8 @@ struct App {
     view_h: f32,
     focusable: bool,
     disabled: bool,
+    /// `ScrollView` vắng mặt khỏi `view` (xoá rồi thêm lại cùng khoá).
+    hidden: bool,
     /// Hàng bị vô hiệu (nếu có).
     disabled_row: Option<usize>,
     /// Nhấp trúng hàng hay nút `after`.
@@ -93,6 +95,7 @@ impl App {
             view_h: VIEW_H,
             focusable: false,
             disabled: false,
+            hidden: false,
             disabled_row: None,
             clicked: Vec::new(),
             forwarded: 0,
@@ -125,6 +128,10 @@ impl Ui for App {
                     .disabled(self.disabled_row == Some(i))
             })
             .collect();
+        let after = Element::button("after", Msg::After).with_key("after");
+        if self.hidden {
+            return Element::column(vec![after]);
+        }
         Element::column(vec![
             Element::scroll_view(rows)
                 .with_key("sv")
@@ -132,7 +139,7 @@ impl Ui for App {
                 .height(Length::Fixed(self.view_h))
                 .focusable(self.focusable)
                 .disabled(self.disabled),
-            Element::button("after", Msg::After).with_key("after"),
+            after,
         ])
     }
 
@@ -1880,6 +1887,36 @@ fn a_track_without_one_pixel_of_travel_has_no_thumb_and_takes_no_press() {
     h.hover(pt(197.0, 13.0));
     assert_eq!(offset(&h), 2000.0 - 25.0, "1 dp kéo là cả hành trình");
     mouse(&mut h, ButtonState::Released, pt(197.0, 13.0));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Codex u7-r3: trạng thái đã lưu theo `WidgetId` sống qua việc widget bị thay (cùng id)
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_held_key_does_not_scroll_a_new_scroll_view_that_reuses_the_id() {
+    let mut h = focused_sv();
+    arrow_down(&mut h, ButtonState::Pressed, false);
+    assert_eq!(offset(&h), line());
+    // Giữ phím, app bỏ `ScrollView` rồi thêm lại cùng khoá ở một khung sau.
+    h.app_mut().hidden = true;
+    h.render();
+    assert!(h.ui_app().runtime().scroll_offset(&sv()).is_none());
+    h.app_mut().hidden = false;
+    h.render();
+    assert_eq!(offset(&h), 0.0, "widget mới, trạng thái mới");
+    arrow_down(&mut h, ButtonState::Pressed, true);
+    assert_eq!(
+        offset(&h),
+        0.0,
+        "lần lặp thuộc lần nhấn của widget cũ, không cuộn widget mới"
+    );
+    arrow_down(&mut h, ButtonState::Released, false);
+    // Lần nhấn mới trên widget mới (có focus lại) vẫn cuộn bình thường.
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(sv()));
+    h.key(NamedKey::ArrowDown);
+    assert_eq!(offset(&h), line());
 }
 
 // ---------------------------------------------------------------------------------------------
