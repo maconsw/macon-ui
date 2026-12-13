@@ -723,6 +723,7 @@ where
         let mut index = InputIndex::build(&tree, &tree_layout);
         index.focus.pending = self.index.focus.pending.take();
         dispatch::settle_focus(&mut index.focus, &mut runtime);
+        dispatch::settle_capture(&index, &mut runtime);
         let gone: Vec<WidgetId> = report
             .removed
             .iter()

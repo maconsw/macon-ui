@@ -1554,3 +1554,36 @@ fn ime_events_ignore_a_pending_key_outcome_and_follow_the_focus() {
     h.ime_preedit("ơ", None);
     assert_eq!(h.app().log, ["preedit:ơ"]);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Capture qua lần dựng lại khi chủ bị vô hiệu
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_press_survives_neither_a_disabled_frame_nor_the_rebuild_that_enables_it_again() {
+    let gated = |enabled: bool| column(vec![button("a").disabled(!enabled)]);
+    let mut h = harness(gated(true));
+    let a = center(rect(&h, "a"));
+    down(&mut h, a);
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&id("a")));
+    h.app_mut().tree = gated(false);
+    h.render();
+    assert_eq!(
+        h.ui_app().runtime().capture().owner(),
+        None,
+        "chủ capture bị vô hiệu: huỷ capture khi chốt khung"
+    );
+    assert!(!h.ui_app().runtime().state(&id("a")).unwrap().pressed);
+    h.app_mut().tree = gated(true);
+    h.render();
+    up(&mut h, a);
+    assert!(
+        h.app().msgs.is_empty(),
+        "lần nhả sau khi bật lại không phải click: {:?}",
+        h.app().msgs
+    );
+    assert!(!h.ui_app().runtime().state(&id("a")).unwrap().pressed);
+    // Nhấp mới vẫn chạy bình thường.
+    h.click(&id("a"));
+    assert_eq!(h.app().msgs, [Msg::Press("a")]);
+}
