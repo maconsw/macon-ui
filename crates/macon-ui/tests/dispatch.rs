@@ -1589,6 +1589,74 @@ fn a_press_survives_neither_a_disabled_frame_nor_the_rebuild_that_enables_it_aga
 }
 
 // ---------------------------------------------------------------------------------------------
+// Widget bị cắt hoàn toàn (ScrollView)
+// ---------------------------------------------------------------------------------------------
+
+/// Cuộn `sv` cao `view_h` chứa ba nút `a`, `b`, `c` cao `item_h`, rộng 100 dp, xếp dọc từ y = 0.
+fn scrolled(view_h: f32, item_h: f32) -> Element<Msg> {
+    let item = |name| {
+        button(name)
+            .width(Length::Fixed(100.0))
+            .height(Length::Fixed(item_h))
+    };
+    column(vec![
+        Element::scroll_view(vec![item("a"), item("b"), item("c")])
+            .with_key("sv")
+            .width(Length::Fixed(100.0))
+            .height(Length::Fixed(view_h)),
+    ])
+}
+
+fn inner(name: &str) -> WidgetId {
+    WidgetId::from_keys(["sv", name])
+}
+
+#[test]
+fn tab_skips_a_widget_that_is_clipped_out_entirely_but_not_one_that_is_partly_visible() {
+    // a: 0..40 (thấy hết), b: 40..80 (thấy 20), c: 80..120 (cắt hoàn toàn).
+    let mut h = harness(scrolled(60.0, 40.0));
+    assert!(h.layout().get(&inner("c")).unwrap().clip.is_some());
+    assert_eq!(h.interactive_ids(), [inner("a"), inner("b")]);
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(inner("a")));
+    h.press("Tab");
+    assert_eq!(
+        h.focused(),
+        Some(inner("b")),
+        "cắt một phần vẫn vào vòng focus"
+    );
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(inner("a")), "bỏ qua `c`, quay vòng");
+    h.press("Shift+Tab");
+    assert_eq!(h.focused(), Some(inner("b")));
+    assert!(h.app().msgs.is_empty());
+}
+
+#[test]
+fn a_focused_widget_that_becomes_clipped_out_loses_the_focus_and_enter_does_nothing() {
+    let mut h = harness(scrolled(200.0, 40.0));
+    h.click(&inner("c"));
+    assert_eq!(h.focused(), Some(inner("c")));
+    assert_eq!(h.app().msgs, [Msg::Press("c")]);
+    // Vùng nhìn thu nhỏ: `c` bị cắt hoàn toàn.
+    h.app_mut().tree = scrolled(60.0, 40.0);
+    h.render();
+    assert_eq!(h.focused(), None, "mất focus khi bị cắt hoàn toàn");
+    h.press("Enter");
+    h.key(NamedKey::Space);
+    assert_eq!(
+        h.app().msgs,
+        [Msg::Press("c")],
+        "Enter/Space không kích hoạt `c`"
+    );
+    // Vùng nhìn rộng lại: `c` focus được lại (nhưng không tự lấy lại focus).
+    h.app_mut().tree = scrolled(200.0, 40.0);
+    h.render();
+    assert_eq!(h.focused(), None);
+    assert_eq!(h.interactive_ids().len(), 3);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Nhãn chỉ có cursor_icon: là đích con trỏ, không phải widget tương tác
 // ---------------------------------------------------------------------------------------------
 

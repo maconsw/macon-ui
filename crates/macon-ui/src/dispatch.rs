@@ -72,6 +72,16 @@
 //! - Mất focus cửa sổ: huỷ capture, bỏ trạng thái nhấn và chuỗi nhấp. `PointerLeft` không huỷ capture; huỷ
 //!   khi có lần nhấn mới mà capture còn (xem [`crate::capture`]).
 //! - Nút phụ (giữa, phải...), cuộn và `ModifiersChanged` chưa widget nào xử lý nên chuyển tiếp cho app.
+//!
+//! # Widget bị cắt
+//!
+//! Widget **bị cắt hoàn toàn** (có `clip` mà `rect` giao `clip` rỗng, ví dụ nút cuộn khỏi vùng nhìn của
+//! `ScrollView`) không bấm được (hit-test), **không vào thứ tự focus** (Tab/Shift+Tab, `UiCx::focus`,
+//! `focus_next`/`focus_prev`, thoát focus) nên không nhận Enter/Space, và không có trong `interactive_ids`.
+//! Widget đang focus mà bị cắt hoàn toàn ở khung mới thì **mất focus** (như khi bị vô hiệu: `settle_focus`);
+//! cuộn lại thì focus được lại nhưng không tự lấy lại focus. Widget cắt một phần vẫn đủ điều kiện. Chính sách
+//! này tạm đủ khi chưa có cuộn bằng tay: khi U7 cho `ScrollView` cuộn được, focus bằng phím phải cuộn để hiện
+//! đích (WCAG 2.4.7 và 2.4.11) và chính sách này cần xét lại.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -148,6 +158,9 @@ pub(crate) struct InputNode<Msg> {
     /// Nhận click hoặc focus (nút bấm, hoặc widget focus được): tham gia đếm nhấp, `interactive_ids` và
     /// kiểm vùng bấm. Chỉ có `cursor_icon` thì là `target` nhưng không `interactive`.
     interactive: bool,
+    /// Bị cắt hoàn toàn (`rect` giao `clip` rỗng): không bấm được, không vào thứ tự focus, không nhận
+    /// Enter/Space (xem `//!`).
+    clipped_out: bool,
 }
 
 impl<Msg> InputNode<Msg> {
@@ -244,11 +257,17 @@ impl<Msg: Clone> InputIndex<Msg> {
             }
             let parent = open.last().copied();
             open.push(i);
-            let (rect, clip) = layout
-                .get(&id)
-                .map_or((Rect::default(), None), |node| (node.rect, node.clip));
+            let (rect, clip, clipped_out) =
+                layout
+                    .get(&id)
+                    .map_or((Rect::default(), None, false), |node| {
+                        let visible = node.visible_rect().size;
+                        // `!(rộng > 0 && cao > 0)` chứ không phải `rộng <= 0 || cao <= 0`: NaN cũng là rỗng.
+                        let empty = !(visible.width > 0.0 && visible.height > 0.0);
+                        (node.rect, node.clip, node.clip.is_some() && empty)
+                    });
             let behavior = behavior_of(element.kind());
-            let focusable = element.is_focusable();
+            let focusable = element.is_focusable() && !clipped_out;
             let props = element.interaction_props();
             let clickable = matches!(behavior, Behavior::Button { .. });
             let interactive = clickable || focusable;
@@ -271,6 +290,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 cursor: props.cursor.unwrap_or(default_cursor),
                 target: interactive || props.cursor.is_some(),
                 interactive,
+                clipped_out,
             });
         }
         let len = nodes.len();
@@ -340,12 +360,12 @@ impl<Msg> InputIndex<Msg> {
         None
     }
 
-    /// Mọi widget nhận click hoặc focus (không vô hiệu), theo thứ tự cây. Nhãn chỉ có
+    /// Mọi widget nhận click hoặc focus (không vô hiệu, không bị cắt hoàn toàn), theo thứ tự cây. Nhãn chỉ có
     /// `cursor_icon` không tính.
     pub fn interactive_ids(&self) -> Vec<WidgetId> {
         self.nodes
             .iter()
-            .filter(|n| n.interactive && !n.disabled)
+            .filter(|n| n.interactive && !n.disabled && !n.clipped_out)
             .map(|n| n.id.clone())
             .collect()
     }
@@ -953,6 +973,7 @@ mod tests {
             cursor: CursorIcon::Default,
             target: focusable,
             interactive: focusable,
+            clipped_out: false,
         }
     }
 

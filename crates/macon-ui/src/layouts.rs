@@ -301,6 +301,12 @@ impl LayoutNode {
             depth: 0,
         }
     }
+
+    /// Vùng bấm được thật: `rect` giao `clip` (chỉ `rect` nếu không bị cắt). Rộng hoặc cao 0 nghĩa là bị cắt
+    /// hoàn toàn. Cùng phép giao mà hit-test dùng (`rect` và `clip` cùng chứa điểm).
+    pub(crate) fn visible_rect(&self) -> Rect {
+        self.clip.map_or(self.rect, |c| intersect(c, self.rect))
+    }
 }
 
 /// Experimental: Kết quả layout cả cây, theo thứ tự duyệt trước, cùng thứ tự với
