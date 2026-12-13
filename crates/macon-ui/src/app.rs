@@ -501,8 +501,9 @@ where
         self.input.click_count()
     }
 
-    /// Experimental: Mọi widget nhận click hoặc focus (không vô hiệu) của khung đã dựng gần nhất, theo thứ
-    /// tự cây. Dùng với [`audit_targets`](crate::testing::audit_targets).
+    /// Experimental: Widget người dùng với tới được ở khung đã dựng gần nhất: nhận click hoặc focus, không vô hiệu,
+    /// vùng thấy được không rỗng, và nằm trong **phạm vi modal** (khi có modal: chỉ cây con của modal trên cùng; widget
+    /// bên dưới modal không có mặt), theo thứ tự cây. Dùng với [`audit_targets`](crate::testing::audit_targets).
     pub fn interactive_ids(&self) -> Vec<WidgetId> {
         self.index.interactive_ids()
     }

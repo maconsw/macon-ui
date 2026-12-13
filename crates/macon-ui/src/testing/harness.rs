@@ -226,8 +226,9 @@ where
         self.app.click_count()
     }
 
-    /// Experimental: Mọi widget nhận click hoặc focus của khung gần nhất, để đưa vào
-    /// [`audit_targets`](crate::testing::audit_targets).
+    /// Experimental: Widget người dùng với tới được ở khung gần nhất (xem
+    /// [`UiApp::interactive_ids`](crate::app::UiApp::interactive_ids): khi có modal chỉ gồm cây con của modal trên
+    /// cùng), để đưa vào [`audit_targets`](crate::testing::audit_targets).
     pub fn interactive_ids(&self) -> Vec<WidgetId> {
         self.app.interactive_ids()
     }
