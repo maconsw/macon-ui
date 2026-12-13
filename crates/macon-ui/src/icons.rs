@@ -7,7 +7,8 @@
 //!   `Context`, hoặc [`crate::layouts::FixedAdvanceMeasure`] khi test) và hộp chữ đo được (rộng × cao) được đặt
 //!   chính giữa `rect`. Không có đo thì không vẽ được icon bằng chữ, nên tham số này bắt buộc. Nếu số đo không
 //!   hữu hạn hoặc âm thì không vẽ gì. Độ phủ glyph tuỳ font của máy (ví dụ `⌕`, `⌘`, `◐` không phải font nào cũng
-//!   có); engine báo glyph thiếu qua `Diagnostics::glyphs_unsupported`, và U-VISUAL đọc số đó để cảnh báo.
+//!   có): kiểm bằng `TextSystem::validate` với cấu hình font tương ứng rồi đọc `GlyphReport::missing`.
+//!   (`Diagnostics::glyphs_unsupported` của engine đếm glyph màu mà bộ raster chưa hỗ trợ, không phải glyph thiếu.)
 //! - **Bằng hình chữ nhật** ([`Icon::Plus`], [`Icon::Menu`]): mọi cạnh nằm trên lưới pixel vật lý và bên trong
 //!   `rect`, nét dày `1,5 dp` làm tròn thành số pixel nguyên (tối thiểu 1), các thanh không chồng nhau; `Menu` giữ
 //!   khe tối thiểu 1 pixel giữa các thanh. `rect` chứa chưa tới một pixel nguyên theo một chiều thì không vẽ gì;

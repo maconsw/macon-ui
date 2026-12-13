@@ -4,7 +4,7 @@ Thay đổi API công khai: **chỉ cộng thêm** (module `macon_ui::icons`, đ
 
 - `Icon` (`#[non_exhaustive]`, `Hash`): `Close`, `Plus`, `Menu`, `ChevronRight`, `ChevronDown`, `Search`, `Command`, `StatusWorking`, `StatusWaiting`, `StatusDone`, `StatusError`, `StatusIdle`, `ArrowDown`.
 - `Icon::ALL` (mảng 13 phần tử, thêm ngoài kế hoạch để duyệt trong test và bảng mẫu), `Icon::glyph`, `Icon::label`, `Icon::paint(rect, color, theme, measure, out)`.
-- `Icon::paint_scaled(rect, color, theme, scale_factor, measure, out)`: thêm ngoài kế hoạch, vì chữ ký `paint` của kế hoạch không có hệ số tỉ lệ mà nét 1,5 dp phải snap vào pixel vật lý. `paint` bằng `paint_scaled` với hệ số 1 (nét 1,5 dp thành 2 px).
+- `Icon::paint_scaled(rect, color, theme, scale_factor, measure, out)`: thêm ngoài kế hoạch, vì chữ ký `paint` của kế hoạch không có hệ số tỉ lệ mà nét 1,5 dp phải nằm trên lưới pixel vật lý. `paint` bằng `paint_scaled` với hệ số 1 (nét 1,5 dp thành 2 px).
 - `measure: &mut dyn TextMeasure` (trait của `layouts`, cùng loại `Harness::with_measure` và layout dùng) là tham số **bắt buộc**: chữ của icon được canh giữa `rect` theo hộp chữ đo được, không còn xấp xỉ 0,6 / 1,2 lần cỡ chữ. Đây là thay đổi chữ ký so với bản đầu của nhánh (chưa phát hành).
 
 Quyết định:
@@ -14,6 +14,6 @@ Quyết định:
 - Cỡ chữ = 0,75 cạnh ngắn của `rect`; gốc chữ = tâm `rect` trừ nửa hộp chữ đo được, kẹp vào `rect` nếu số đo lớn hơn `rect`. Số đo không hữu hạn hoặc âm: không vẽ chữ. Toạ độ tính ra tràn (ví dụ `x + width` thành vô cực): không vẽ gì.
 - Icon hình chữ nhật (`Plus`, `Menu`) tính hoàn toàn trên pixel nguyên bên trong `rect`: không bao giờ chồng nhau hoặc ra ngoài; `Menu` giữ khe ≥ 1 pixel giữa các thanh (nét co lại khi ô thấp) và không vẽ gì nếu `rect` cao dưới 5 pixel vật lý; ô không chứa nổi một pixel nguyên thì không vẽ gì.
 
-Chưa kiểm: độ phủ glyph tuỳ font máy (`⌕`, `⌘`, `◐`, `▸`, `▾`, `✓`, `✕` có thể thiếu); U-VISUAL đọc `Diagnostics::glyphs_unsupported` để báo. Căn giữa bằng mắt cũng chờ U-VISUAL.
+Chưa kiểm: độ phủ glyph tuỳ font máy (`⌕`, `⌘`, `◐`, `▸`, `▾`, `✓`, `✕` có thể thiếu). Cách kiểm đúng: `TextSystem::validate` với cấu hình font rồi đọc `GlyphReport::missing`; `Diagnostics::glyphs_unsupported` của engine đếm glyph màu mà bộ raster chưa hỗ trợ nên không báo glyph thiếu. Căn giữa bằng mắt trên cửa sổ thật chờ U-VISUAL.
 
-Golden `tests/golden/icons/all_light.txt` đổi một lần: toạ độ chữ nay theo số đo `FixedAdvanceMeasure` (0,5 em × 1 ký tự, cao 1,25 em) thay cho xấp xỉ cũ (0,6 em × 1,2 em): x tăng 0,6 và y giảm 0,3 ở cả 11 dòng chữ; các dòng hình chữ nhật không đổi (ở ô 16 dp, scale 2 mọi cạnh đã nằm sẵn trên lưới pixel).
+Golden `tests/golden/icons/all_light.txt` đổi một lần (xem commit): toạ độ chữ nay theo số đo `FixedAdvanceMeasure` (0,5 em × 1 ký tự, cao 1,25 em) thay cho xấp xỉ cũ (0,6 em × 1,2 em), và các thanh `Plus`/`Menu` nay tính trên pixel nguyên.
