@@ -37,8 +37,8 @@ Chi tiết ở `//!` của `widgets/modal.rs` (cấu trúc, layout, vẽ) và `d
   `restore`"). `UiCx::focus` đang chờ thắng focus ban đầu và focus trả về.
 - **Esc** là bước **1.6** của thứ tự phím (sau `Ui::on_key`, sau widget đang focus nếu nó giữ Esc, sau hành động mặc
   định của widget): phát `on_dismiss` của modal trên cùng; bị nuốt kể cả khi modal không có `on_dismiss` hay bị vô hiệu.
-  `TextInput` (U8b)
-  vì thế chỉ chặn Esc khi có `on_cancel` (đặt `KeyCapture::with_escape(true)` khi có `on_cancel`).
+  **Yêu cầu cho U8b** (crate chưa có `TextInput`): khi U8b thêm `TextInput`, nó phải khai `KeyCapture::escape` chỉ khi
+  thật sự dùng Esc (ví dụ khi app đặt handler hủy), để ô nhập không có handler hủy không nuốt Esc của modal chứa nó.
 - **Hai modal chồng nhau:** modal đứng sau trong cây là modal trên, **bất kể thứ tự mở**: nó giữ focus, Tab, nhấp và Esc.
   Ngăn xếp khôi phục focus luôn theo thứ tự cây và tính lại mỗi khung từ ký ức của từng tầng: đóng modal trên thì focus
   về widget cũ trong modal dưới; đóng modal dưới trước thì modal trên nay trả về nền; modal mở sau nhưng nằm dưới không
@@ -203,7 +203,8 @@ app nhận (cùng `event_target`) sau mỗi bước, và kiểm độc lập: m�
 
 - **Cuộn bánh xe** (`PlatformEvent::Scroll`) vẫn chuyển tiếp cho app như U6; `ScrollView` cuộn được là U7: U7 phải dùng
   `InputIndex::hit` (đã giới hạn theo modal) để cuộn không lọt xuống lớp dưới. Chưa kiểm vì U7 chưa merge.
-- **TextInput (U8b):** Esc đi qua widget đang focus trước (bước 1.3); `on_cancel` ⇒ `KeyCapture::escape`.
+- **TextInput (U8b):** chưa có trong crate. Yêu cầu cho U8b: Esc đi qua widget đang focus trước (bước 1.3), nên `TextInput`
+  chỉ được đặt `KeyCapture::escape` khi nó thật sự dùng Esc (ví dụ khi có handler hủy).
 - **Bảng lệnh thật** (Modal + TextInput + ListView lọc) là việc của U-DEMO-TERM; golden ở đây dựng bảng lệnh giả bằng
   nhãn (không có widget focus được).
 - **Chưa có hoạt ảnh** mở/đóng, chưa có bẫy focus cho widget nằm trong `Canvas` (U-CANVAS chưa merge; test dùng một

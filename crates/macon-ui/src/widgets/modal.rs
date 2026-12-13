@@ -52,7 +52,10 @@
 //! - **Esc** đi theo thứ tự phím bình thường: `Ui::on_key`, rồi widget đang focus nếu nó giữ Esc
 //!   ([`KeyCapture::escape`](crate::components::KeyCapture)); chỉ khi không ai dùng, Esc mới phát `on_dismiss` của
 //!   modal trên cùng (và bị nuốt kể cả khi modal không có `on_dismiss`, để Esc không lọt xuống phần bên dưới).
-//!   `TextInput` (U8b) vì thế chỉ chặn Esc khi có `on_cancel`.
+//!
+//!   **Yêu cầu cho U8b** (chưa có `TextInput` trong crate này): khi U8b thêm `TextInput`, nó phải khai
+//!   `KeyCapture::escape` chỉ khi thật sự dùng Esc (ví dụ khi có handler hủy do app đặt), để một ô nhập không có
+//!   handler hủy không nuốt Esc của modal chứa nó.
 //!
 //! Chưa có: hoạt ảnh mở/đóng, bẫy cuộn bánh xe cho phần bên dưới (U7), engine chưa có clip bo góc.
 
