@@ -264,7 +264,7 @@ fn text_primitive_with_spans_validates() {
     );
 }
 
-/// Bảo vệ: `TextStyle` dựng bằng `new`/`wrapped` (sans-serif, không xuống dòng theo mặc định).
+/// Bảo vệ: `TextStyle` dựng bằng `new`/`with_max_width` (sans-serif, không xuống dòng theo mặc định).
 #[test]
 fn text_style_builders() {
     let plain = TextStyle::new(14.0);
