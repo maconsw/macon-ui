@@ -748,8 +748,9 @@ pub(crate) fn paint<Msg>(
 pub(crate) struct EventCtx {
     /// Rect tuyệt đối của canvas (gốc của toạ độ cục bộ).
     pub(crate) rect: Rect,
-    /// Canvas đang có focus. Với phím, chữ và IME, `dispatch` đặt `true` cho đích nó đã chọn (lần nhả đi theo
-    /// lần nhấn dù focus đã đổi).
+    /// Canvas có phải đích bàn phím của sự kiện này không. Sự kiện con trỏ không đọc trường này. Với phím, chữ và IME,
+    /// `dispatch` đã chọn đích theo quy tắc phím và luôn đặt `true` cho đích đó, nên nó **không** luôn nghĩa là "đang
+    /// focus lúc này": lần nhả, lần lặp và chữ đi kèm một lần nhấn tới đích của lần nhấn đó dù focus đã đổi.
     pub(crate) focused: bool,
     /// Phím bổ trợ đang giữ (từ `ModifiersChanged`).
     pub(crate) modifiers: Modifiers,
@@ -764,9 +765,15 @@ impl EventCtx {
 }
 
 /// Đổi sự kiện cửa sổ thành sự kiện canvas với toạ độ cục bộ. `None` nếu canvas không nhận sự kiện này: `Key`,
-/// `TextInput`, `Ime*` và `FocusChanged` chỉ tới canvas đang có focus; sự kiện không liên quan tới canvas
-/// (và sự kiện chuyển trạng thái do dispatch sinh: `PointerLeft`, `FocusGained`, `FocusLost`, `CaptureLost`,
+/// `TextInput`, `Ime*` và `FocusChanged` chỉ tới canvas là đích bàn phím (`EventCtx::focused`); sự kiện không liên quan
+/// tới canvas (và sự kiện chuyển trạng thái do dispatch sinh: `PointerLeft`, `FocusGained`, `FocusLost`, `CaptureLost`,
 /// `Resized`) không do hàm này tạo ra.
+///
+/// Đích bàn phím do `dispatch` chọn, không phải hàm này, và có hai loại:
+/// - **độc lập** (lần nhấn phím, `Ime*`, văn bản không đi kèm phím như dán hay IME chốt chữ): canvas đang focus lúc
+///   giao, và chỉ khi đời hiện tại của nó đã nhận `FocusGained`;
+/// - **đi theo lần nhấn** (lần lặp, lần nhả, `TextInput` đi kèm một lần nhấn): canvas đã nhận lần nhấn cùng phím vật
+///   lý, **dù focus đã đổi** giữa lần nhấn và sự kiện này (canvas đó có thể đã nhận `FocusLost`).
 pub(crate) fn translate(event: &PlatformEvent, ctx: &EventCtx) -> Option<CanvasEvent> {
     match event {
         PlatformEvent::PointerMoved { position } => Some(CanvasEvent::PointerMoved {
