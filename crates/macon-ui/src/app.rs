@@ -382,7 +382,7 @@ impl TextMeasure for HostMeasure<'_> {
 ///   có thể đã đổi trạng thái);
 /// - `RedrawRequested` dựng lại (`view`, `reconcile`, `layout`) khi có đánh dấu, luôn `paint` và luôn
 ///   `draw` đúng một lần. Nếu dựng lỗi, khung giữ cây, layout và state runtime (kể cả capture) của khung tốt cuối (hoặc rỗng) và lỗi nằm ở
-///   [`UiApp::last_error`].
+///   [`UiApp::last_error`]. Lỗi vẽ (`UiError::Paint`) chỉ sống tới khung vẽ thành công kế tiếp.
 ///
 /// Chưa hỗ trợ đổi tiêu đề cửa sổ.
 pub struct UiApp<A: Ui> {
@@ -511,7 +511,9 @@ where
         self.view_count
     }
 
-    /// Experimental: Lỗi của lần dựng khung gần nhất (`None` nếu lần đó thành công).
+    /// Experimental: Lỗi của khung vừa vẽ (`None` nếu khung đó dựng và vẽ thành công). Lỗi dựng khung (`Reconcile`,
+    /// `Layout`) giữ nguyên tới lần dựng thành công kế tiếp (trong lúc đó khung vẽ cây dự phòng); lỗi vẽ (`Paint`) mất
+    /// ngay khi một khung vẽ thành công, kể cả khung không dựng lại `view` (ví dụ chỉ đổi hover).
     pub fn last_error(&self) -> Option<&UiError> {
         self.last_error.as_ref()
     }
@@ -779,11 +781,27 @@ where
     /// lỗi ở `view`/`reconcile`/`layout`, nơi `rebuild` giữ nguyên trạng thái tốt). Chạm tới qua API công khai: painter
     /// của một canvas trả danh sách có clip lồng đã ở độ sâu `MAX_CLIP_DEPTH`, nên bọc thêm `ClipGroup` của canvas
     /// thì `paint` trả `PaintError::Clip`.
+    ///
+    /// `last_error` luôn nói về khung **vừa vẽ**: lần vẽ thành công xoá lỗi `Paint` cũ (canvas trả clip quá sâu khi
+    /// được hover rồi trả danh sách hợp lệ khi con trỏ rời đi: khung hover không dựng lại `view`, nên chỉ ở đây mới
+    /// biết lỗi đã hết). Lỗi dựng khung (`Reconcile`, `Layout`) giữ nguyên chừng nào khung còn vẽ cây dự phòng, kể cả
+    /// khi cây đó vẽ lỗi: nó là nguyên nhân gốc, và chỉ lần dựng thành công kế tiếp mới xoá nó.
     fn list_or_empty(&mut self, painted: Result<DisplayList, PaintError>) -> DisplayList {
+        let building_failed = matches!(
+            self.last_error,
+            Some(UiError::Reconcile(_) | UiError::Layout(_))
+        );
         match painted {
-            Ok(list) => list,
+            Ok(list) => {
+                if !building_failed {
+                    self.last_error = None;
+                }
+                list
+            }
             Err(e) => {
-                self.last_error = Some(e.into());
+                if !building_failed {
+                    self.last_error = Some(e.into());
+                }
                 DisplayList::new()
             }
         }
@@ -900,6 +918,27 @@ mod tests {
         let list = app.list_or_empty(Err(PaintError::Clip("hỏng".into())));
         assert_eq!(list, DisplayList::new());
         assert!(matches!(app.last_error(), Some(UiError::Paint(_))));
+    }
+
+    /// Codex canvas-r3: lần vẽ thành công xoá lỗi vẽ cũ; lỗi dựng khung giữ nguyên dù cây dự phòng vẽ được hay vẽ lỗi.
+    #[test]
+    fn a_good_paint_clears_an_old_paint_error_but_never_a_build_error() {
+        let mut app = UiApp::new(Silent { seen: Vec::new() });
+        app.list_or_empty(Err(PaintError::Clip("hỏng".into())));
+        app.list_or_empty(Ok(DisplayList::new()));
+        assert!(app.last_error().is_none(), "lỗi vẽ cũ bị xoá");
+
+        // Viewport âm (không dùng NaN: NaN khác chính nó nên `assert_eq!` luôn trượt).
+        let layout_error: UiError = LayoutError::InvalidViewport(Size::new(-1.0, 0.0)).into();
+        app.last_error = Some(layout_error.clone());
+        app.list_or_empty(Ok(DisplayList::new()));
+        assert_eq!(
+            app.last_error(),
+            Some(&layout_error),
+            "cây dự phòng vẽ được"
+        );
+        app.list_or_empty(Err(PaintError::Clip("hỏng".into())));
+        assert_eq!(app.last_error(), Some(&layout_error), "cây dự phòng vẽ lỗi");
     }
 
     /// `view` có hoặc không có nhãn thứ hai.
