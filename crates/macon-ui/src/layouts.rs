@@ -553,11 +553,28 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
     }
 }
 
+/// Padding hiệu lực của `element`: padding đã đặt bằng `Element::padding` nếu có, ngược lại padding mặc
+/// định của loại widget (`Panel`, `Button`); đã kẹp vào `[0, MAX_DIMENSION]`.
+///
+/// Nguồn sự thật duy nhất: layout dùng nó để tính `measured`/`content`, paint dùng nó để suy ra hộp chữ của
+/// nút (`measured` trừ padding), nên hai bên không bao giờ lệch nhau.
+pub(crate) fn effective_padding<Msg>(element: &Element<Msg>, theme: &Theme) -> Insets {
+    let pad = if element.has_explicit_padding() {
+        element.layout_props().padding
+    } else {
+        kind_layout(element.kind(), theme).padding
+    };
+    sane_insets(pad)
+}
+
 /// Mọi thứ layout cần biết về một phần tử, đã làm sạch.
 struct Item<'a> {
     props: &'a LayoutProps,
     mode: Mode,
     text: Option<&'a str>,
+    /// Kiểu chữ theo `StyleProps::text` (cùng kiểu với chữ do `paint` vẽ).
+    text_style: TextStyle,
+    /// Chữ xuống dòng theo bề rộng: nhãn có `StyleProps::wrap`.
     wrap: bool,
     shrinkable: bool,
     /// Padding hiệu lực (đã kẹp vào `[0, MAX_DIMENSION]`).
@@ -780,14 +797,15 @@ fn align_offset(align: Align, free: f32) -> f32 {
 ///   con xếp từ đầu như `Start`.
 /// - Trục phụ: `Align::Start`/`Center`/`End` đặt con theo mép tương ứng; `Stretch` giãn con `Hug` ra hết
 ///   bề rộng/cao của vùng nội dung (con `Fixed` giữ nguyên). Con `Fill` trên trục phụ luôn đầy vùng nội
-///   dung (trọng số không có nghĩa). Theo **chiều ngang**, con `Hug` là nhãn hoặc vùng chứa có con của
+///   dung (trọng số không có nghĩa). Theo **chiều ngang**, con `Hug` là nhãn có `wrap` hoặc vùng chứa có con của
 ///   `Column`/`Panel`/`ScrollView`/`Stack` bị co về bề rộng vùng nội dung khi tự nhiên rộng hơn (để chữ
 ///   xuống dòng); nút và lá không con giữ cỡ tự nhiên; `Row` không co con theo trục chính.
 /// - `Stack`: mỗi con theo `Length` của nó trên từng trục; `align` căn theo chiều ngang, `justify` căn
 ///   theo chiều dọc (`SpaceBetween` như `Start`).
-/// - `Label`: đo chữ cỡ `typography.body`; khi bề rộng nội dung hẹp hơn chữ thì đo lại với
+/// - `Label`: đo chữ theo `typography.style_for(StyleProps::text)` (cùng kiểu với chữ do `paint` vẽ); chỉ khi
+///   `StyleProps::wrap` (mặc định tắt) và bề rộng nội dung hẹp hơn chữ thì đo lại với
 ///   `max_width` = bề rộng nội dung để xuống dòng (kể cả khi bề rộng nội dung là 0: khi đó `max_width` = 0
-///   và chiều cao do bản đo quyết định; `FixedAdvanceMeasure` coi 0 là không xuống dòng). `Button`: chữ cỡ `body` cộng padding mặc định
+///   và chiều cao do bản đo quyết định; `FixedAdvanceMeasure` coi 0 là không xuống dòng). `Button`: chữ theo `style_for(StyleProps::text)` cộng padding mặc định
 ///   `spacing.md` ngang và `spacing.xs` dọc, chiều cao `Hug`/`Fill` không nhỏ hơn 32 dp (cỡ điều khiển
 ///   của chuẩn nhìn) ở mọi trục xếp (chia `Fill` trên trục chính dọc, `Stretch` và `Fill` trên trục phụ,
 ///   `Stack`); `Fixed` hay `min` tường minh được tôn trọng, còn `max` tường minh nhỏ hơn 32 dp thắng sàn. Chữ của nút không xuống dòng.
@@ -852,25 +870,20 @@ pub fn layout<Msg>(
         .map(|&(element, _, _)| {
             let k = kind_layout(element.kind(), theme);
             let props = element.layout_props();
-            let pad = if element.has_explicit_padding() {
-                props.padding
-            } else {
-                k.padding
-            };
             Item {
                 props,
                 mode: k.mode,
                 text: k.text,
-                wrap: k.wrap,
+                text_style: theme.typography.style_for(element.style_props().text),
+                wrap: k.wrap && element.style_props().wrap,
                 shrinkable: k.shrinkable,
-                pad: sane_insets(pad),
+                pad: effective_padding(element, theme),
                 floor: sane(k.min_height),
                 clips: k.clips,
             }
         })
         .collect();
     let gap_of = |i: usize| sane(items[i].props.gap);
-    let body = theme.typography.body_style();
 
     // Lượt 1 (dưới lên): kích thước tự nhiên.
     let mut own = vec![zero(); n]; // hộp chữ chưa xuống dòng
@@ -881,7 +894,7 @@ pub fn layout<Msg>(
         let p = it.props;
         let text = match it.text {
             Some(t) => {
-                let s = measure.measure(t, &body);
+                let s = measure.measure(t, &it.text_style);
                 Size::new(sane(s.width), sane(s.height))
             }
             None => zero(),
@@ -951,11 +964,9 @@ pub fn layout<Msg>(
         let p = it.props;
         let cw = (w[i] - it.pad.horizontal()).max(0.0);
         let own_h = match it.text {
-            Some(t) if it.wrap && cw + WRAP_EPS < own[i].width => sane(
-                measure
-                    .measure(t, &theme.typography.body_style().wrapped(cw))
-                    .height,
-            ),
+            Some(t) if it.wrap && cw + WRAP_EPS < own[i].width => {
+                sane(measure.measure(t, &it.text_style.wrapped(cw)).height)
+            }
             _ => own[i].height,
         };
         let kids_h = combine(

@@ -13,14 +13,20 @@
 //! 5. một nhánh trong `match` của `paint.rs`;
 //! 6. một nhánh trong `match` của `dispatch.rs`.
 //!
-//! Chỗ 5 chỉ áp dụng khi `paint.rs` đã có `match` trên `ElementKind` (hiện chưa: `paint` còn giữ chỗ, U4
-//! thêm). Chỗ 6 là hàm `behavior_of` của `dispatch.rs` (U6): nhánh trả `Behavior` của widget (nút: phát
-//! thông điệp khi nhấp hoặc Enter/Space); widget cần phím hoặc con trỏ riêng thêm biến thể `Behavior` và
-//! nhánh ở `handles_key`/`key_action`. Cộng thêm một dòng `pub mod <tên>;` ở
-//! cuối tệp này. Các `match` ở trên cố ý **không có nhánh `_`** để thiếu nhánh là lỗi biên dịch.
+//! Chỗ 5 là `match` của `paint.rs` (có từ U4). Chỗ 6 là hàm `behavior_of` của `dispatch.rs` (U6): nhánh trả
+//! `Behavior` của widget (nút: phát thông điệp khi nhấp hoặc Enter/Space); widget cần phím hoặc con trỏ riêng
+//! thêm biến thể `Behavior` và nhánh ở `handles_key`/`key_action`/`forwards_unhandled`. Cộng thêm một dòng
+//! `pub mod <tên>;` ở cuối tệp này. Các `match` ở trên cố ý **không có nhánh `_`** để thiếu nhánh là lỗi biên
+//! dịch.
 //!
 //! Ghi chú thay đổi API vào `changes/<WP>.md` (mỗi WP một tệp), mọi mục `pub` có `///` bắt đầu bằng
 //! `Experimental:`, không thêm dependency, không `unsafe`.
 //!
-//! Hiện chưa có widget nào ở đây: `Label`, `Button`, `Panel`... là các biến thể sẵn có của
-//! `ElementKind` (U4 chuyển phần vẽ của chúng vào `panel.rs`, `label.rs`, `button.rs`).
+//! Hiện có phần vẽ của `Panel` (`panel.rs`, cũng dùng cho các vùng chứa và nền của nhãn), `Label` (`label.rs`)
+//! và `Button` (`button.rs`): chúng là các biến thể sẵn có của
+//! [`ElementKind`](crate::components::ElementKind), nên chưa có struct mô tả hay builder riêng; hàm vẽ là
+//! `pub(crate)` và do [`paint`](crate::paint::paint) gọi.
+
+pub mod button;
+pub mod label;
+pub mod panel;

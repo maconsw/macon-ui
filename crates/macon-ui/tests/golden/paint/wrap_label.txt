@@ -1,0 +1,4 @@
+rect 0.00,0.00 260.00x200.00 fill=#FAFAFAFF r=0.00 border=none
+rect 8.00,8.00 176.00x102.00 fill=#FFFFFFFF r=8.00 border=none
+text 16.00,16.00 "Một đoạn văn bản khá dài cần được xuống dòng theo bề rộng của nhãn" size=14.00 family=SansSerif max_w=160.00 color=#1C1C1CFF spans=0
+text 16.00,84.00 "Một đoạn văn bản khá dài cần được xuống dòng theo bề rộng của nhãn" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0

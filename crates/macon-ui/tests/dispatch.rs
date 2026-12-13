@@ -480,6 +480,26 @@ fn clicking_the_child_of_a_button_hits_the_button() {
 }
 
 #[test]
+fn a_button_styled_disabled_is_as_inert_as_one_without_a_message() {
+    let tree = column(vec![button("a").disabled(true), button("b")]);
+    let mut h = harness(tree);
+    assert_eq!(h.interactive_ids(), [id("b")]);
+    h.press("Tab");
+    assert_eq!(
+        h.focused(),
+        Some(id("b")),
+        "Tab bỏ qua nút `.disabled(true)`"
+    );
+    let a = center(rect(&h, "a"));
+    down(&mut h, a);
+    up(&mut h, a);
+    assert!(
+        h.app().msgs.is_empty(),
+        "nhấp vào nút vô hiệu không phát gì"
+    );
+}
+
+#[test]
 fn a_disabled_button_is_inert_but_other_widgets_still_work() {
     let mut h = harness(column(vec![disabled_button("off"), button("a")]));
     h.click(&id("off"));

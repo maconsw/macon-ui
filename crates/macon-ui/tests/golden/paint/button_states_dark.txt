@@ -1,0 +1,48 @@
+# tone=Secondary
+rect 0.00,0.00 200.00x200.00 fill=#121212FF r=0.00 border=none
+rect 8.00,8.00 101.00x32.00 fill=#2A2A2AFF r=4.00 border=1.00/#7A7A7AFF
+text 20.00,15.00 "Bình thường" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 8.00,48.00 80.00x32.00 fill=#2A2A2AFF r=4.00 border=1.00/#7A7A7AFF
+rect 8.00,48.00 80.00x32.00 fill=#E8E8E808 r=4.00 border=none
+text 20.00,55.00 "Di chuột" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 8.00,88.00 87.00x32.00 fill=#2A2A2AFF r=4.00 border=1.00/#7A7A7AFF
+rect 8.00,88.00 87.00x32.00 fill=#E8E8E80A r=4.00 border=none
+text 20.00,95.00 "Đang nhấn" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 8.00,128.00 80.00x32.00 fill=#2A2A2AFF r=4.00 border=1.00/#7A7A7AFF
+text 20.00,135.00 "Có focus" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 6.00,126.00 84.00x36.00 fill=#00000000 r=6.00 border=2.00/#8AB4F8FF
+# tone=Primary
+rect 0.00,0.00 200.00x200.00 fill=#121212FF r=0.00 border=none
+rect 8.00,8.00 101.00x32.00 fill=#8AB4F8FF r=4.00 border=none
+text 20.00,15.00 "Bình thường" size=14.00 family=SansSerif max_w=- color=#0B1F3FFF spans=0
+rect 8.00,48.00 80.00x32.00 fill=#8AB4F8FF r=4.00 border=none
+rect 8.00,48.00 80.00x32.00 fill=#E8E8E808 r=4.00 border=none
+text 20.00,55.00 "Di chuột" size=14.00 family=SansSerif max_w=- color=#0B1F3FFF spans=0
+rect 8.00,88.00 87.00x32.00 fill=#8AB4F8FF r=4.00 border=none
+rect 8.00,88.00 87.00x32.00 fill=#E8E8E80A r=4.00 border=none
+text 20.00,95.00 "Đang nhấn" size=14.00 family=SansSerif max_w=- color=#0B1F3FFF spans=0
+rect 8.00,128.00 80.00x32.00 fill=#8AB4F8FF r=4.00 border=none
+text 20.00,135.00 "Có focus" size=14.00 family=SansSerif max_w=- color=#0B1F3FFF spans=0
+rect 6.00,126.00 84.00x36.00 fill=#00000000 r=6.00 border=2.00/#8AB4F8FF
+# tone=Danger
+rect 0.00,0.00 200.00x200.00 fill=#121212FF r=0.00 border=none
+rect 8.00,8.00 101.00x32.00 fill=#F2B8B5FF r=4.00 border=none
+text 20.00,15.00 "Bình thường" size=14.00 family=SansSerif max_w=- color=#601410FF spans=0
+rect 8.00,48.00 80.00x32.00 fill=#F2B8B5FF r=4.00 border=none
+rect 8.00,48.00 80.00x32.00 fill=#E8E8E808 r=4.00 border=none
+text 20.00,55.00 "Di chuột" size=14.00 family=SansSerif max_w=- color=#601410FF spans=0
+rect 8.00,88.00 87.00x32.00 fill=#F2B8B5FF r=4.00 border=none
+rect 8.00,88.00 87.00x32.00 fill=#E8E8E80A r=4.00 border=none
+text 20.00,95.00 "Đang nhấn" size=14.00 family=SansSerif max_w=- color=#601410FF spans=0
+rect 8.00,128.00 80.00x32.00 fill=#F2B8B5FF r=4.00 border=none
+text 20.00,135.00 "Có focus" size=14.00 family=SansSerif max_w=- color=#601410FF spans=0
+rect 6.00,126.00 84.00x36.00 fill=#00000000 r=6.00 border=2.00/#8AB4F8FF
+# tone=Ghost
+rect 0.00,0.00 200.00x200.00 fill=#121212FF r=0.00 border=none
+text 20.00,15.00 "Bình thường" size=14.00 family=SansSerif max_w=- color=#8AB4F8FF spans=0
+rect 8.00,48.00 80.00x32.00 fill=#8AB4F808 r=4.00 border=none
+text 20.00,55.00 "Di chuột" size=14.00 family=SansSerif max_w=- color=#8AB4F8FF spans=0
+rect 8.00,88.00 87.00x32.00 fill=#8AB4F80A r=4.00 border=none
+text 20.00,95.00 "Đang nhấn" size=14.00 family=SansSerif max_w=- color=#8AB4F8FF spans=0
+text 20.00,135.00 "Có focus" size=14.00 family=SansSerif max_w=- color=#8AB4F8FF spans=0
+rect 6.00,126.00 84.00x36.00 fill=#00000000 r=6.00 border=2.00/#8AB4F8FF

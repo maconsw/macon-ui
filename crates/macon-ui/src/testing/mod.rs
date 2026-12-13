@@ -13,10 +13,12 @@ use std::path::Path;
 use crate::engine::display_list::{ClipShape, DisplayList, Primitive};
 use crate::engine::geometry::{Color, Rect};
 
+mod audit;
 mod harness;
 mod host;
 mod targets;
 
+pub use audit::{TextSizeIssue, audit_text_sizes};
 pub use harness::{Harness, HarnessBuilder};
 pub use host::{FakeHost, FiredTimer};
 pub use targets::{TargetIssue, audit_targets};
