@@ -11,7 +11,7 @@ bằng FPS.
 
 | Mục | Giá trị |
 |---|---|
-| Máy | `home1` (máy build dùng chung, qua `remote-check.sh`) |
+| Máy | máy build Linux dùng chung (không phải máy dev) |
 | CPU | Intel Xeon E5-2660 v4 @ 2,00 GHz, 28 luồng |
 | OS / rustc | Linux 5.15.0-204-generic, rustc 1.96.0, `--release` |
 | Tải máy lúc đo | load average 10 đến 26 trên 28 luồng (máy đang bận việc khác) |
@@ -31,14 +31,18 @@ bản "không đổi gì" (µs):
 | khung ứng dụng | 1.000 | 2.061,7 | 3.802,6 | 4.037,9 |
 | khung ứng dụng | 10.000 | 21.026,0 | 40.341,7 | 41.110,3 |
 
-Các bảng thời gian ở mục 5 lấy từ **lần 1** (lần có số nhỏ nhất, gần nhất với máy rảnh). Hãy đọc chúng như
-**cận dưới ước chừng, sai lệch cỡ 1,1x đến 5x** tuỳ độ bận của máy, không phải số chính xác. Muốn số sạch hơn: chạy
+Các bảng thời gian ở mục 5 lấy từ **lần 1**. Lần 1 thường (không phải luôn) là lần nhỏ nhất: cây sâu 100 nút có
+lần 2 (240,4 µs) nhỏ hơn lần 1 (272,3 µs). Giữa lần nhỏ nhất và lớn nhất trong ba lần, tỉ số là 1,8x đến 5,0x (lớn nhất ở
+cây phẳng 10.000 nút). Hãy đọc các số ở mục 5 như **ước chừng thô** chịu nhiễu cỡ đó, không phải số chính xác.
+**Chỉ kịch bản `khong_doi` được đo lặp ba lần**; các kịch bản còn lại chỉ có một lần chạy (lần 1), nên không tách
+được phần chênh lệch giữa các kịch bản do tải máy với phần do chính kịch bản. Muốn số sạch hơn: chạy
 lại trên máy không tải (máy dev có RTX 5060 theo mục 9.4 của kế hoạch). **Chỉ số xác định (mục 4) không dao động**
 và là thứ nên dùng làm cổng.
 
 ## 2. Tái lập
 
-Từ gốc worktree (đã có `crates/macon-ui/tests/bench_tree.rs`):
+Từ gốc worktree (đã có `crates/macon-ui/tests/bench_tree.rs`); thêm `--locked` nếu cần. Máy build dùng chung chạy cùng
+lệnh này qua script nội bộ của dự án, không cần lệnh khác:
 
 ```
 # bench thời gian (in ra; KHÔNG assert thời gian), ~1 đến 2 phút
@@ -48,12 +52,6 @@ cargo test --release -p macon-ui --test bench_tree -- --ignored --nocapture
 cargo test -p macon-ui --test bench_tree
 ```
 
-Trên máy `home1` qua script chung (một dòng, lệnh không chứa dấu nháy đơn):
-
-```
-bash /d/maconsw/pm/tools/remote-check.sh /d/maconsw/wt/ui-r0-bench r0bench "cargo test --release --locked -p macon-ui --test bench_tree -- --ignored --nocapture"
-```
-
 Đầu ra có các dòng: `ENV` (máy, kích thước kiểu), `RESULT` (hình dạng, n, kịch bản, pha, p50/p95/p99 µs, số mẫu),
 `METRICS` (chỉ số xác định của kịch bản).
 
@@ -61,8 +59,7 @@ bash /d/maconsw/pm/tools/remote-check.sh /d/maconsw/wt/ui-r0-bench r0bench "carg
 
 ### Đường ống
 
-`rebuild` trong bench lặp lại đúng thứ tự `UiApp::rebuild` ở nhánh `feat/u5-uiapp` (commit `4266b63`, chưa vào
-`main`): `Ui::view` → `UiRuntime::clone` → `reconcile` trên bản sao → `layout` → thay trạng thái cũ (giải phóng cây,
+`rebuild` trong bench lặp lại đúng thứ tự `UiApp::rebuild` (`crates/macon-ui/src/app.rs`): `Ui::view` → `UiRuntime::clone` → `reconcile` trên bản sao → `layout` → thay trạng thái cũ (giải phóng cây,
 runtime, layout của khung trước). Mỗi pha bấm giờ riêng bằng `std::time::Instant`:
 
 | Pha | Nội dung |
@@ -103,20 +100,28 @@ Mọi kịch bản bắt đầu từ trạng thái nền đã dựng xong (khôn
 
 ## 4. Chỉ số xác định (không phụ thuộc máy)
 
-Các chỉ số này được kiểm bằng test thường (`bench_tree`, 5 test) nên đã là cổng CI.
+Các chỉ số này được kiểm bằng test thường (`bench_tree`, 5 test) nên là cổng CI. Lưu ý chúng là **kích thước** quan
+sát được (cây, state của runtime, layout, báo cáo reconcile), **không phải bộ đếm công việc đã làm**: runtime không
+có bộ đếm số nút đã duyệt, và PR này chỉ thêm bench + tài liệu nên không thêm bộ đếm vào `src`.
 
-**Hằng số ở mọi kịch bản:** số nút `reconcile` duyệt = số nút cây mới (`reconcile_visited`); số mục `order` cũ nó
-quét = số nút cây cũ; số nút `layout` tính = số nút cây mới. Nghĩa là **mọi kịch bản, kể cả "không đổi gì", tốn
-công việc tỉ lệ với TOÀN BỘ n**, đây là baseline cho các WP tăng dần. Cụ thể (n = số nút):
+**Kích thước ở mọi kịch bản (đo được, không phải công việc):** sau mỗi lần dựng lại, số state của runtime
+(`UiRuntime::len`) và số nút của layout bằng số nút cây mới; số state mới = số state cũ + `added` − `removed` (kiểm
+trong test). Cụ thể (n = số nút):
 
-| Kịch bản | Số nút reconcile duyệt | Số nút layout | Widget thêm/xoá/đặt lại |
-|---|---|---|---|
-| `lan_dau` | n | n | n / 0 / 0 |
-| `khong_doi`, `doi_mau`, `doi_chu`, `resize` | n | n | 0 / 0 / 0 |
-| `them_1` | n + 1 | n + 1 | 1 / 0 / 0 |
+| Kịch bản | Số nút cây cũ → mới | state runtime cũ → mới | Số nút layout | Widget thêm/xoá/đặt lại |
+|---|---|---|---|---|
+| `lan_dau` | 0 → n | 0 → n | n | n / 0 / 0 |
+| `khong_doi`, `doi_mau`, `doi_chu`, `resize` | n → n | n → n | n | 0 / 0 / 0 |
+| `them_1` | n → n + 1 | n → n + 1 | n + 1 | 1 / 0 / 0 |
+
+**Công việc thật không được đếm.** Từ đọc mã (không phải số đo): `reconcile` gọi `resolve_ids` trên toàn cây mới,
+quét toàn bộ `order` cũ, và `layout` đi qua toàn cây, nên mọi kịch bản kể cả "không đổi gì" có vẻ tốn công việc tỉ lệ
+với toàn bộ n. Bằng chứng đo được duy nhất cho điều này là thời gian (mục 5: các kịch bản cùng bậc thời gian ở mỗi
+hình dạng và n), và mục 5 cũng chỉ có một lần chạy cho phần lớn kịch bản. Khi Phase 1-3 thêm bộ đếm thật ở runtime/
+layout, các số trên mới có thể được thay bằng số nút đã duyệt/đã tính lại.
 
 **Số nút thực sự đổi kết quả** (`changed_rects`: nút của layout mới có `rect` khác layout cũ, hoặc mới xuất hiện),
-là mức tối thiểu mà layout tăng dần phải tính lại về mặt kết quả. Đối chiếu với công việc hiện tại là n:
+là mức tối thiểu mà layout tăng dần phải tính lại về mặt kết quả. Đối chiếu với kích thước cây n (đây là mức tối thiểu về kết quả, không phải số nút mà layout hiện tính lại):
 
 | Hình dạng | n | `khong_doi` / `doi_mau` | `doi_chu` | `them_1` | `resize` | Σ độ sâu id (`id_segments`) |
 |---|---|---|---|---|---|---|
@@ -192,9 +197,10 @@ chính là mẫu lớn nhất. Đọc kèm mục 1 về độ dao động.
 | khung ứng dụng | 1.000 | 1.777,5 | 2.061,7 | 2.054,8 | 2.038,5 | 2.062,6 | 2.039,1 |
 | khung ứng dụng | 10.000 | 17.900,0 | 21.026,0 | 17.736,1 | 19.807,0 | 17.154,6 | 20.268,0 |
 
-Tất cả 5 kịch bản (và dựng lần đầu) có cùng bậc thời gian ở mỗi (hình dạng, n): đúng như dự kiến, hiện không kịch
-bản nào rẻ hơn dựng lại toàn bộ. Chênh lệch trong một hàng chủ yếu là nhiễu của máy (mục 1), không phải khác biệt của
-kịch bản. Đó là con số cần kéo xuống ở Phase 1-3.
+Tất cả 5 kịch bản (và dựng lần đầu) có cùng bậc thời gian ở mỗi (hình dạng, n), và không kịch bản nào rẻ hơn rõ rệt
+so với dựng lại toàn bộ. Chỉ `khong_doi` có số đo lặp (mục 1), nên **không** quy được chênh lệch trong một hàng cho
+nhiễu của máy hay cho khác biệt của kịch bản; muốn kết luận về khác biệt giữa kịch bản cần đo lặp từng kịch bản.
+Đó là con số cần kéo xuống ở Phase 1-3.
 
 ## 6. Nhận xét từ số đo (chỉ những gì dữ liệu cho thấy)
 
@@ -208,13 +214,14 @@ kịch bản. Đó là con số cần kéo xuống ở Phase 1-3.
 4. **Ở 10.000 widget, dựng lại cả khung vượt ngân sách 16,67 ms của 60 FPS** ở cây sâu (36 ms) và khung ứng dụng
    (21 ms) ngay ở lần 1; cây phẳng 12,2 ms ở lần 1, 16,1 ms ở lần 2 (sát ngưỡng) và 61 ms ở lần 3 (máy bận hơn).
    Con số này CHƯA gồm đo chữ thật (shaping), `paint` và phần GPU.
-5. **Phần "việc thật sự cần làm" rất nhỏ** so với việc đang làm: `doi_chu` đổi 1 đến 13 rect, `them_1` 1 đến 20 rect,
-   `resize` 1 đến 1.007 rect trên 10.000 nút, trong khi pipeline luôn duyệt 10.000 nút. Đó là dư địa của Phase 1-3.
+5. **Phần kết quả thực sự đổi rất nhỏ** so với kích thước cây: ở 10.000 nút `doi_chu` đổi 1 đến 11 rect, `them_1`
+   1 đến 20 rect, `resize` 1 đến 1.007 rect (ở cây sâu 100 nút `doi_chu` đổi tới 13 rect), trong khi cây có 10.000
+   nút và (theo đọc mã, mục 4) pipeline đi qua toàn cây. Đó là dư địa của Phase 1-3.
 
 ## 7. Giới hạn đã biết
 
-- **Chưa đo `paint`.** `paint()` hiện chỉ là bản giữ chỗ (vẽ một hình chữ nhật nền); U4 (PR #19) chưa vào `main`.
-  Đo hàm giữ chỗ là vô nghĩa nên bỏ qua. Chỗ thêm khi U4 merge: hằng `PAINT_SLOT` và comment `PAINT_SLOT` trong
+- **Chưa đo `paint`.** `paint()` (U4, PR #19) đã vào `main` nhưng bench này chưa có pha paint, nên số ở đây không
+  gồm paint. Chỗ thêm pha paint: hằng `PAINT_SLOT` và comment `PAINT_SLOT` trong
   `rebuild` của `tests/bench_tree.rs` (thêm trường `paint` vào `Times`, một mục vào `PHASES`, bấm giờ
   `paint(&tree, &layout, &runtime, &PaintInput::new(&theme, scale))` sau pha `layout`). `UiApp` paint ở mọi khung kể cả khi
   không `dirty`, nên cần thêm kịch bản "chỉ paint".
@@ -224,8 +231,8 @@ kịch bản. Đó là con số cần kéo xuống ở Phase 1-3.
   `unsafe`.
 - **Đo chữ giả.** `FixedAdvanceMeasure` (mỗi ký tự rộng cố định, không font, không shaping). Chi phí đo chữ thật nằm ở
   R0-PROFILE của engine; số ở đây là cận dưới của layout.
-- **Trình mô phỏng `UiApp`, không phải `UiApp` thật.** `UiApp` còn ở nhánh `feat/u5-uiapp`. Khi nó vào `main` nên
-  thay `rebuild` của bench bằng gọi thẳng `UiApp` qua `FakeHost` để chắc không lệch.
+- **Trình mô phỏng `UiApp`, không phải `UiApp` thật.** `UiApp` đã vào `main`; bench vẫn tự lặp lại các bước của
+  `UiApp::rebuild`. Nên thay `rebuild` của bench bằng gọi thẳng `UiApp` qua `FakeHost` để chắc không lệch.
 - **Mô hình chỉ có 7 loại widget** (nhãn, nút, panel, row, column, stack, scroll view) và không có `key`: id đều theo
   vị trí. Cây có `key` sẽ khác về chi phí băm id (chưa đo).
 - **p99 trên mẫu nhỏ** (40 mẫu ở n = 10.000) bằng giá trị lớn nhất; số mẫu được in ở cột cuối của dòng `RESULT`.
@@ -235,6 +242,7 @@ kịch bản. Đó là con số cần kéo xuống ở Phase 1-3.
 
 ## 8. Thay đổi mã ngoài bench
 
-`UiRuntime` (và `Entry` nội bộ) được thêm `#[derive(Clone)]`, giống hệt thay đổi của `UiApp` ở nhánh
-`feat/u5-uiapp` (cần để `UiApp::rebuild` reconcile trên bản sao). Thêm thuần cộng, không đổi hành vi; hai nhánh cùng
-sửa cùng dòng nên merge không xung đột.
+Không có. Diff của nhánh so với `main` chỉ gồm `crates/macon-ui/tests/bench_tree.rs` và tài liệu này.
+`UiRuntime` và `Entry` đã có `#[derive(Clone)]` ở `main` (commit `7d24a38`, "Reconcile on a runtime copy so a failed
+rebuild keeps state and capture", cho `UiApp::rebuild`). Commit `a2e415a` trên nhánh này (nhánh tách từ `main` khi `main` chưa có
+derive đó) thêm đúng thay đổi ấy; sau khi merge `main` hai bên trùng nhau nên nó không còn trong diff so với `main`.
