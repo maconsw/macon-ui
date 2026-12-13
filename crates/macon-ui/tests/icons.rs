@@ -78,6 +78,7 @@ fn every_icon_paints_something_inside_its_rect() {
         rect(3.0, 4.0, 24.0, 12.0),
         rect(3.0, 4.0, 12.0, 24.0),
         rect(0.0, 0.0, 6.0, 6.0),
+        rect(0.2, 0.2, 6.0, 6.0),
     ];
     for icon in Icon::ALL {
         for cell in cells {
@@ -164,7 +165,13 @@ fn status_icons_differ_by_label_not_only_by_colour() {
 fn rect_strokes_are_pixel_snapped_and_at_least_one_pixel() {
     for icon in [Icon::Plus, Icon::Menu] {
         for scale in [1.0_f32, 1.25, 1.5, 2.0, 3.0] {
-            for cell in [rect(0.0, 0.0, 16.0, 16.0), rect(5.3, 9.7, 20.0, 20.0)] {
+            for cell in [
+                rect(0.0, 0.0, 16.0, 16.0),
+                rect(5.3, 9.7, 20.0, 20.0),
+                rect(0.2, 0.2, 2.0, 2.0),
+                rect(0.2, 0.2, 6.0, 6.0),
+                rect(3.7, 1.1, 7.0, 9.0),
+            ] {
                 let list = paint(icon, cell, scale);
                 for r in rects(&list) {
                     assert!(
@@ -204,20 +211,73 @@ fn stroke_is_about_one_and_a_half_dp() {
     }
 }
 
+fn overlap(a: Rect, b: Rect) -> bool {
+    let w = (a.origin.x + a.size.width).min(b.origin.x + b.size.width) - a.origin.x.max(b.origin.x);
+    let h =
+        (a.origin.y + a.size.height).min(b.origin.y + b.size.height) - a.origin.y.max(b.origin.y);
+    w > EPS && h > EPS
+}
+
 #[test]
-fn plus_pieces_do_not_overlap() {
-    let list = paint(Icon::Plus, rect(0.0, 0.0, 16.0, 16.0), 1.0);
-    let bars: Vec<Rect> = rects(&list).iter().map(|r| r.rect).collect();
-    assert_eq!(bars.len(), 3);
-    for (i, a) in bars.iter().enumerate() {
-        for b in &bars[i + 1..] {
-            let w = (a.origin.x + a.size.width).min(b.origin.x + b.size.width)
-                - a.origin.x.max(b.origin.x);
-            let h = (a.origin.y + a.size.height).min(b.origin.y + b.size.height)
-                - a.origin.y.max(b.origin.y);
-            assert!(w <= EPS || h <= EPS, "{a:?} chồng {b:?}");
+fn rect_icon_pieces_never_overlap() {
+    let cells = [
+        rect(0.0, 0.0, 16.0, 16.0),
+        rect(0.0, 0.0, 6.0, 6.0),
+        rect(0.2, 0.2, 6.0, 6.0),
+        rect(0.2, 0.2, 2.0, 2.0),
+        rect(3.0, 4.0, 24.0, 12.0),
+        rect(5.3, 9.7, 20.0, 20.0),
+    ];
+    for icon in [Icon::Plus, Icon::Menu] {
+        for cell in cells {
+            for scale in [1.0, 1.25, 1.5, 2.0, 3.0] {
+                let bars: Vec<Rect> = rects(&paint(icon, cell, scale))
+                    .iter()
+                    .map(|r| r.rect)
+                    .collect();
+                for (i, a) in bars.iter().enumerate() {
+                    for b in &bars[i + 1..] {
+                        assert!(
+                            !overlap(*a, *b),
+                            "{icon:?} {cell:?} x{scale}: {a:?} chồng {b:?}"
+                        );
+                    }
+                }
+            }
         }
     }
+}
+
+#[test]
+fn menu_keeps_a_gap_of_at_least_one_pixel_between_bars() {
+    // Ô 6 dp ở scale 1 (ca Codex): ba thanh 1 px và hai khe 1 px, không dồn thành một khối.
+    for (cell, scale) in [
+        (rect(0.0, 0.0, 6.0, 6.0), 1.0_f32),
+        (rect(0.2, 0.2, 6.0, 6.0), 1.0),
+        (rect(0.0, 0.0, 16.0, 16.0), 1.0),
+        (rect(0.0, 0.0, 16.0, 16.0), 1.25),
+        (rect(0.0, 0.0, 16.0, 16.0), 2.0),
+    ] {
+        let mut bars: Vec<Rect> = rects(&paint(Icon::Menu, cell, scale))
+            .iter()
+            .map(|r| r.rect)
+            .collect();
+        assert_eq!(bars.len(), 3, "{cell:?} x{scale}");
+        bars.sort_by(|a, b| a.origin.y.total_cmp(&b.origin.y));
+        for pair in bars.windows(2) {
+            let gap = (pair[1].origin.y - (pair[0].origin.y + pair[0].size.height)) * scale;
+            assert!(gap >= 1.0 - EPS, "{cell:?} x{scale}: khe {gap} px");
+        }
+    }
+}
+
+#[test]
+fn menu_in_a_cell_shorter_than_five_pixels_draws_nothing() {
+    assert!(paint(Icon::Menu, rect(0.0, 0.0, 4.0, 4.0), 1.0).is_empty());
+    assert!(paint(Icon::Menu, rect(0.0, 0.0, 16.0, 4.9), 1.0).is_empty());
+    assert!(!paint(Icon::Menu, rect(0.0, 0.0, 5.0, 5.0), 1.0).is_empty());
+    // Ô không chứa nổi một pixel nguyên: không vẽ gì (cả Plus).
+    assert!(paint(Icon::Plus, rect(0.3, 0.3, 0.5, 0.5), 1.0).is_empty());
 }
 
 #[test]

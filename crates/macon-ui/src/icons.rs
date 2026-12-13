@@ -8,8 +8,11 @@
 //!   chính giữa `rect`. Không có đo thì không vẽ được icon bằng chữ, nên tham số này bắt buộc. Nếu số đo không
 //!   hữu hạn hoặc âm thì không vẽ gì. Độ phủ glyph tuỳ font của máy (ví dụ `⌕`, `⌘`, `◐` không phải font nào cũng
 //!   có); engine báo glyph thiếu qua `Diagnostics::glyphs_unsupported`, và U-VISUAL đọc số đó để cảnh báo.
-//! - **Bằng hình chữ nhật** ([`Icon::Plus`], [`Icon::Menu`]): nét 1,5 dp, cạnh snap vào lưới pixel vật lý để
-//!   nét không nhoè. Ký tự `+` và `≡` mỏng và lệch giữa các font nên không dùng chữ cho hai icon này.
+//! - **Bằng hình chữ nhật** ([`Icon::Plus`], [`Icon::Menu`]): mọi cạnh nằm trên lưới pixel vật lý và bên trong
+//!   `rect`, nét dày `1,5 dp` làm tròn thành số pixel nguyên (tối thiểu 1), các thanh không chồng nhau; `Menu` giữ
+//!   khe tối thiểu 1 pixel giữa các thanh. `rect` chứa chưa tới một pixel nguyên theo một chiều thì không vẽ gì;
+//!   riêng `Menu` cần chiều cao tối thiểu 5 pixel (ba thanh 1 pixel và hai khe), thấp hơn thì không vẽ gì. Ký tự
+//!   `+` và `≡` mỏng và lệch giữa các font nên không dùng chữ cho hai icon này.
 //!
 //! Icon **không bao giờ là tín hiệu duy nhất** của một trạng thái (WCAG 1.4.1): mỗi icon có [`Icon::label`] là
 //! tên đọc được và các icon trạng thái có tên khác nhau, nên giao diện luôn ghép icon với chữ.
@@ -17,10 +20,10 @@
 use crate::engine::display_list::{DisplayList, RectPrimitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::engine::text::TextStyle;
-use crate::layouts::{TextMeasure, snap_to_pixel};
+use crate::layouts::TextMeasure;
 use crate::themes::Theme;
 
-/// Bề dày nét vẽ bằng hình chữ nhật (dp), trước khi snap vào pixel vật lý.
+/// Bề dày nét vẽ bằng hình chữ nhật (dp), trước khi làm tròn thành pixel vật lý.
 const STROKE_DP: f32 = 1.5;
 
 /// Tỉ lệ cỡ chữ của icon bằng chữ so với cạnh ngắn của `rect`: chừa chỗ cho khoảng trống trên/dưới của dòng.
@@ -31,6 +34,17 @@ const MARK_RATIO: f32 = 0.625;
 
 /// Khoảng cách từ tâm tới thanh trên/dưới của `≡`, so với cạnh ngắn của `rect` (4 dp trong ô 16 dp).
 const MENU_STEP_RATIO: f32 = 0.25;
+
+/// Chiều cao tối thiểu (pixel) để vẽ `≡`: ba thanh 1 pixel và hai khe 1 pixel.
+const MENU_MIN_PX: f32 = 5.0;
+
+/// Đặt một đoạn dài `len` (pixel, số nguyên) quanh tâm `centre` (pixel) trong `[lo, hi]` (pixel nguyên,
+/// `lo < hi`): làm tròn vào lưới, kẹp để nằm trọn trong khoảng, không bao giờ đảo thứ tự. Trả `(đầu, cuối)`.
+fn place(centre: f32, len: f32, lo: f32, hi: f32) -> (f32, f32) {
+    let len = len.clamp(1.0, hi - lo);
+    let a = (centre - len / 2.0).round().clamp(lo, hi - len);
+    (a, a + len)
+}
 
 /// Experimental: Tên icon trong bộ tạm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -135,7 +149,7 @@ impl Icon {
         self.paint_scaled(rect, color, theme, 1.0, measure, out);
     }
 
-    /// Experimental: Như [`Icon::paint`] nhưng snap nét vẽ bằng hình chữ nhật vào lưới pixel vật lý theo
+    /// Experimental: Như [`Icon::paint`] nhưng đặt nét vẽ bằng hình chữ nhật trên lưới pixel vật lý theo
     /// `scale_factor` (pixel vật lý trên dp); giá trị không hợp lệ thì coi là 1. Hình chữ nhật nằm trọn trong
     /// `rect` (sai số làm tròn `f32`); chữ: hộp chữ đo được canh giữa `rect`, gốc của hộp bị kẹp để nằm trong
     /// `rect` nếu số đo lớn hơn `rect`. Nếu toạ độ tính ra không hữu hạn (ví dụ `x + width` tràn) thì không vẽ gì.
@@ -188,40 +202,61 @@ impl Icon {
             return;
         }
 
-        // Vẽ bằng hình chữ nhật: nét dày `STROKE_DP` (tối thiểu một pixel vật lý), dấu cao/rộng `mark`.
-        let stroke = snap_to_pixel(STROKE_DP, scale).max(1.0 / scale);
-        let mark = side * MARK_RATIO;
-        // Cạnh trái/trên của một thanh có tâm `c` và độ dài `len`, đã snap; thanh không vượt `[lo, hi]`.
-        let bar = |c: f32, len: f32, lo: f32, hi: f32| -> (f32, f32) {
-            let a = snap_to_pixel(c - len / 2.0, scale).max(lo);
-            let b = snap_to_pixel(c + len / 2.0, scale).min(hi);
-            (a, b.max(a))
-        };
-        let (x0, x1) = bar(cx, mark, x, x + width);
-        let (y0, y1) = bar(cy, mark, y, y + height);
-        let mut fill = |left: f32, top: f32, right: f32, bottom: f32| {
-            if right > left && bottom > top {
+        // Vẽ bằng hình chữ nhật, tính trên lưới pixel vật lý (số nguyên) rồi đổi về dp. Phần của `rect` chứa
+        // trọn các pixel nguyên là `[x0, x1] × [y0, y1]`.
+        let (px_x0, px_x1) = ((x * scale).ceil(), (right * scale).floor());
+        let (px_y0, px_y1) = ((y * scale).ceil(), (bottom * scale).floor());
+        let finite =
+            px_x0.is_finite() && px_x1.is_finite() && px_y0.is_finite() && px_y1.is_finite();
+        if !(finite && px_x1 > px_x0 && px_y1 > px_y0) {
+            return;
+        }
+        let (mid_x, mid_y) = ((px_x0 + px_x1) / 2.0, (px_y0 + px_y1) / 2.0);
+        let side_px = side * scale;
+        let stroke = (STROKE_DP * scale).round().max(1.0);
+        let mut fill = |left: f32, top: f32, rt: f32, bot: f32| {
+            if rt > left && bot > top {
                 out.push_rect(RectPrimitive::new(
-                    Rect::new(Point::new(left, top), Size::new(right - left, bottom - top)),
+                    Rect::new(
+                        Point::new(left / scale, top / scale),
+                        Size::new((rt - left) / scale, (bot - top) / scale),
+                    ),
                     color,
                 ));
             }
         };
         match self {
             Icon::Plus => {
-                // Thanh ngang ở giữa; thanh dọc tách thành hai nửa (trên, dưới) để không chồng lên thanh
-                // ngang, nên màu có alpha không bị đậm ở giữa.
-                let (h0, h1) = bar(cy, stroke, y, y + height);
-                let (v0, v1) = bar(cx, stroke, x, x + width);
+                // Dấu cao/rộng `mark` (không nhỏ hơn nét). Thanh ngang ở giữa; thanh dọc tách thành hai nửa (trên,
+                // dưới) để không chồng lên thanh ngang, nên màu có alpha không bị đậm ở giữa.
+                let mark = (side_px * MARK_RATIO).round().max(stroke);
+                let (x0, x1) = place(mid_x, mark, px_x0, px_x1);
+                let (y0, y1) = place(mid_y, mark, px_y0, px_y1);
+                let (h0, h1) = place(mid_y, stroke, px_y0, px_y1);
+                let (v0, v1) = place(mid_x, stroke, px_x0, px_x1);
                 fill(x0, h0, x1, h1);
-                fill(v0, y0, v1, h0);
-                fill(v0, h1, v1, y1);
+                fill(v0, y0, v1, h0.min(y1));
+                fill(v0, h1.max(y0), v1, y1);
             }
             Icon::Menu => {
-                let step = side * MENU_STEP_RATIO;
-                for centre in [cy - step, cy, cy + step] {
-                    let (t0, t1) = bar(centre, stroke, y, y + height);
-                    fill(x0, t0, x1, t1);
+                let span_y = px_y1 - px_y0;
+                if span_y < MENU_MIN_PX {
+                    return;
+                }
+                let mark = (side_px * MARK_RATIO).round().max(1.0);
+                let (x0, x1) = place(mid_x, mark, px_x0, px_x1);
+                // Nét co lại nếu ba thanh và hai khe 1 pixel không vừa; bước giữa hai thanh luôn lớn hơn nét
+                // ít nhất 1 pixel (có khe) và ba thanh vừa khít trong `rect`.
+                let bar = stroke.min(((span_y - 2.0) / 3.0).floor());
+                let step = (side_px * MENU_STEP_RATIO)
+                    .round()
+                    .max(bar + 1.0)
+                    .min(((span_y - bar) / 2.0).floor());
+                let total = 2.0 * step + bar;
+                let top = (mid_y - total / 2.0).round().clamp(px_y0, px_y1 - total);
+                for i in 0..3 {
+                    let t = top + step * i as f32;
+                    fill(x0, t, x1, t + bar);
                 }
             }
             // Mọi icon còn lại có glyph và đã trả về ở trên.

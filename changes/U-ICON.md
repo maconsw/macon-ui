@@ -12,7 +12,8 @@ Quyết định:
 - `glyph()` trả `None` cho `Plus` và `Menu` (vẽ bằng hình chữ nhật), đúng ghi chú của kế hoạch "None nếu vẽ bằng rect"; 11 icon còn lại là chữ Unicode.
 - Rect hỏng (không hữu hạn, rộng/cao không dương) thì không vẽ gì, không panic.
 - Cỡ chữ = 0,75 cạnh ngắn của `rect`; gốc chữ = tâm `rect` trừ nửa hộp chữ đo được, kẹp vào `rect` nếu số đo lớn hơn `rect`. Số đo không hữu hạn hoặc âm: không vẽ chữ. Toạ độ tính ra tràn (ví dụ `x + width` thành vô cực): không vẽ gì.
+- Icon hình chữ nhật (`Plus`, `Menu`) tính hoàn toàn trên pixel nguyên bên trong `rect`: không bao giờ chồng nhau hoặc ra ngoài; `Menu` giữ khe ≥ 1 pixel giữa các thanh (nét co lại khi ô thấp) và không vẽ gì nếu `rect` cao dưới 5 pixel vật lý; ô không chứa nổi một pixel nguyên thì không vẽ gì.
 
 Chưa kiểm: độ phủ glyph tuỳ font máy (`⌕`, `⌘`, `◐`, `▸`, `▾`, `✓`, `✕` có thể thiếu); U-VISUAL đọc `Diagnostics::glyphs_unsupported` để báo. Căn giữa bằng mắt cũng chờ U-VISUAL.
 
-Golden `tests/golden/icons/all_light.txt` đổi một lần: toạ độ chữ nay theo số đo `FixedAdvanceMeasure` (0,5 em × 1 ký tự, cao 1,25 em) thay cho xấp xỉ cũ (0,6 em × 1,2 em): x tăng 0,6 và y giảm 0,3 ở cả 11 dòng chữ; các dòng hình chữ nhật không đổi.
+Golden `tests/golden/icons/all_light.txt` đổi một lần: toạ độ chữ nay theo số đo `FixedAdvanceMeasure` (0,5 em × 1 ký tự, cao 1,25 em) thay cho xấp xỉ cũ (0,6 em × 1,2 em): x tăng 0,6 và y giảm 0,3 ở cả 11 dòng chữ; các dòng hình chữ nhật không đổi (ở ô 16 dp, scale 2 mọi cạnh đã nằm sẵn trên lưới pixel).
