@@ -565,8 +565,11 @@ fn work_is_bounded_by_events_and_frames() {
         "{frames} khung cho {scripted} sự kiện kịch bản: {stats:?}"
     );
     assert!(views <= frames, "view tối đa một lần mỗi khung: {stats:?}");
-    // Tổng sự kiện phát cho app = kịch bản + `Resized` + khung (+ hẹn giờ nội bộ của UI, nhấp đúp).
-    assert!(events >= scripted + frames, "{stats:?}");
+    // Tổng sự kiện phát cho app, theo loại fixture này nhận: `Resized` đầu + mọi sự kiện kịch bản (mốc đều trong
+    // `duration`) + khung. Không có `Woken`/`Timer`: app không hẹn giờ, và hẹn giờ nhấp đúp 500 ms của UI (đặt ở mốc
+    // <= 138 ms) vượt `duration` 500 ms nên không bao giờ bắn. Đẳng thức này chặn cả hai phía: thêm hay mất sự kiện
+    // khi `frames` và `views` giữ nguyên đều làm hỏng nó.
+    assert_eq!(events, 1 + scripted + frames, "{stats:?}");
 }
 
 /// Chi phí thật của đường headless: thời gian tường để chạy kịch bản dài trên cây `WIDGETS` nút, trừ lượt chạy
