@@ -17,8 +17,11 @@
 //!   thay vì vẽ một khối đặc không còn là dấu cộng. Ký tự `+` và `≡` mỏng và lệch giữa các font nên không dùng
 //!   chữ cho hai icon này.
 //!
-//! Icon **không bao giờ là tín hiệu duy nhất** của một trạng thái (WCAG 1.4.1): mỗi icon có [`Icon::label`] là
-//! tên đọc được và các icon trạng thái có tên khác nhau, nên giao diện luôn ghép icon với chữ.
+//! Icon **không được là tín hiệu duy nhất** của một trạng thái (WCAG 1.4.1): mỗi icon có [`Icon::label`] là
+//! tên đọc được và các icon trạng thái có tên khác nhau. Nhưng `Icon::paint` / `Icon::paint_scaled` chỉ phát
+//! primitive cho hình icon và KHÔNG tự vẽ hay đọc `label()`: người gọi chịu trách nhiệm ghép icon với nhãn chữ
+//! (hoặc tên truy cập cho trình đọc màn hình) và với tín hiệu trạng thái khác màu, đặc biệt khi hiển thị icon
+//! trạng thái riêng lẻ.
 
 use crate::engine::display_list::{DisplayList, RectPrimitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point, Rect, Size};
