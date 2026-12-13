@@ -19,8 +19,8 @@ Chi tiết ở `//!` của `widgets/modal.rs` (cấu trúc, layout, vẽ) và `d
 - **Layout.** Nút `modal` đầy vùng nội dung của `Stack` cha (`Fill` hai trục) và đặt nội dung bằng `align`/`justify`/
   `padding` do `Element::modal` đặt sẵn theo `Placement`. Luật layout riêng duy nhất (`KindLayout::contains`): nội dung
   bị kẹp vào rect của nút `modal`, nên `TopCenter { offset }` lớn hơn chỗ trống đưa nội dung xuống sát mép dưới chứ
-  không ra ngoài cửa sổ; nội dung lớn hơn cửa sổ bám mép trên/trái. Widget trong modal nằm hoàn toàn ngoài viewport có
-  vùng rỗng ở chỉ mục input (không bấm, không focus).
+  không ra ngoài cửa sổ; nội dung lớn hơn cửa sổ bám mép trên/trái. Widget nằm hoàn toàn ngoài viewport (trong modal
+  hay không, từ overlay-r3) có vùng rỗng ở chỉ mục input (không bấm, không focus).
 - **Vẽ** (ở vị trí của nút trong cây): scrim (`colors.scrim`) phủ cả vùng, rồi khung của nội dung (`surface`, viền
   `outline`, `radius.large`), rồi nội dung. Clip vuông (E5-CLIP-R).
 - **Chặn lớp dưới.** Hit-test, hover, nhấn và `interactive_ids` chỉ xét cây con của modal **trên cùng** (modal đứng sau
@@ -51,8 +51,9 @@ Chi tiết ở `//!` của `widgets/modal.rs` (cấu trúc, layout, vẽ) và `d
 **Một định nghĩa "modal trên cùng":** nút `modal` đứng sau cùng theo thứ tự duyệt trước (`focus_scope_root`). Phạm vi
 focus, hit-test, Esc (bước 1.6) và việc ai nhận focus khi mở (`settle_overlays`) đều đọc cùng một giá trị đó, không đọc
 thứ tự mở. **Một luật vô hiệu:** nút vô hiệu không phát thông điệp ở mọi đường (`activation_messages` trả rỗng), nhưng
-vẫn chặn phần bên dưới. **Một luật vùng nhìn:** widget trong cây con của modal nằm hoàn toàn ngoài viewport có vùng rỗng
-(không bấm được, không focus được); `Placement::TopCenter` kẹp nội dung vào trong vùng phủ.
+vẫn chặn phần bên dưới. **Một luật vùng nhìn:** widget nằm hoàn toàn ngoài viewport có vùng rỗng (không bấm được, không
+focus được, không có trong `interactive_ids`); r1 áp cho cây con của modal, overlay-r3 áp cho mọi widget;
+`Placement::TopCenter` kẹp nội dung vào trong vùng phủ.
 
 | Trạng thái \ Hành động | Nhấn (chuột chính) | Nhả | Esc | Tab / Shift+Tab | Kích hoạt phím (Enter/Space) |
 |---|---|---|---|---|---|
@@ -183,9 +184,18 @@ app nhận (cùng `event_target`) sau mỗi bước, và kiểm độc lập: m�
 3. **`Modal::width` là `Option` bên trong**: không gọi thì giữ chiều rộng nội dung tự đặt (spec ghi `width: Length`).
    `Fixed` rộng hơn cửa sổ thì tràn (như mọi `Fixed`); không có lề tối thiểu quanh modal (không có token).
 4. **`interactive_ids` (và `audit_targets` qua nó) nay chỉ trả widget trong phạm vi modal.** Chưa có modal nào trước WP
-   này nên không đổi hành vi hiện có.
+   này nên không đổi hành vi hiện có. Từ overlay-r3 nó cũng không trả widget nằm hoàn toàn ngoài cửa sổ (đổi hành vi
+   U6 có chủ đích, xem mục 6).
 5. **Phụ thuộc H4 (segment có vai trò) chưa có:** scrim và khung vẽ ngay trong thứ tự cây của node `modal`, vì engine chưa
    có `Primitive::Segment` (E-D1). Khi có, nhánh `Modal` ở `paint.rs` là chỗ gắn vai trò `overlay`.
+6. **(overlay-r3) Widget ngoài cửa sổ không focus được ở mọi nơi**, không chỉ trong modal: một quy tắc vùng nhìn cho cả
+   cây thay cho ngoại lệ "ngoài modal như U6". Không test có sẵn nào đổi kết quả. Hệ quả: cột tràn khỏi cửa sổ (chưa
+   cuộn được) không còn Tab tới phần bị khuất; trước U7 không có cách nào làm phần đó hiện ra.
+7. **(overlay-r3) Lần nhả của phím đã bị modal cắt bị nuốt**, không giao cho widget nền. Bẫy focus tuyệt đối, như capture
+   chuột (huỷ khi modal mở). Đổi lại, app thấy lần nhấn mà không thấy lần nhả của widget nền đó; app là bên mở modal nên
+   tự biết lúc đó để bỏ trạng thái "phím đang giữ" của widget nền. Phương án khác (giao lần nhả cho widget nền để đóng
+   cặp, chỉ nuốt lặp và chữ) cần một biến thể `KeyDest` mới giữ đích bị cắt; chọn nuốt theo yêu cầu "kiểm phạm vi tại
+   mọi đường giao".
 
 ## Giới hạn / việc để WP khác
 
@@ -210,6 +220,10 @@ app nhận (cùng `event_target`) sau mỗi bước, và kiểm độc lập: m�
   không con, 4 golden (hộp xác nhận và bảng lệnh, sáng và tối) kèm audit tương phản, cỡ chữ ≥ 12 dp và vùng bấm ≥ 24 dp
   (0 lỗi). Review overlay-r2 thêm 3 test (52 test + 1 bench): `Fill` dưới offset `TopCenter`, `Harness::click` vào
   nút bị mép cửa sổ cắt, và nút ngoài cửa sổ.
+- `tests/modal_key_scope.rs` (overlay-r3): 14 test: 12 test theo hàng của bảng "Đường giao sự kiện × trạng thái modal",
+  mô hình ngẫu nhiên (1.200 chuỗi × 40 bước, kiểm độ phủ: lần giao bị nuốt vì phạm vi > 300, lần lặp tới đích > 1.000),
+  kiểm PRNG tất định. `tests/modal.rs` thêm `widgets_outside_the_window_are_not_interactive_without_a_modal_either`
+  (53 test + 1 bench); `keyboard.rs` thêm `a_committed_frame_forgets_forward_targets_that_left_the_focus_scope`.
 - `tests/modal_lifecycle.rs` (overlay-r2): 16 test: 13 test theo hàng của bảng "Vòng đời `restore`", mô hình ngẫu nhiên
   (1.200 chuỗi), kiểm độ phủ của chuỗi ngẫu nhiên (mỗi hàng khó ≥ 100 lần), kiểm hạ tầng ba modal.
 - **Bằng chứng test không rỗng (đột biến, mỗi lần một thay đổi, `tests/modal.rs` giữ nguyên):** (1) `focus_scope_root`
@@ -259,8 +273,9 @@ cần `block: false`, `focus_scope_root`), `invalidation.rs` (`KindFacts`, `kind
   widget mới đặt lại `set_ime_cursor_area`): chờ U8b.
 - Nhiều modal lồng nhau theo cây (modal trong nội dung modal) chưa có test riêng; `focus_scope_root` chọn nút `modal`
   sau cùng theo thứ tự duyệt trước (luôn là hậu duệ), nên phạm vi là modal trong cùng.
-- Luật "ngoài viewport là vùng rỗng" chỉ áp cho cây con của modal; ngoài modal, widget tràn khỏi cửa sổ vẫn focus được như
-  U6 (chờ U7 cuộn bằng tay xét lại cho cả cây).
+- Luật "ngoài viewport là vùng rỗng" nay áp cho cả cây (overlay-r3): widget tràn hoàn toàn khỏi cửa sổ không còn vào vòng
+  Tab như ở U6. Khi chưa có cuộn bằng tay, người dùng bàn phím không với tới widget đó (trước đây với tới được nhưng
+  focus nằm ngoài cửa sổ, không thấy). U7 (cuộn để hiện đích khi focus, WCAG 2.4.7/2.4.11) phải xét lại cho cả cây.
 
 ## Review overlay-r1: phát hiện → bất biến → test
 
@@ -295,3 +310,24 @@ bỏ). Đóng modal trên mà ký ức của modal dưới không còn focus đ�
 `row_5_…`, hai `row_6_…`, `row_10_…`, mô hình ngẫu nhiên); (M2) bỏ bước xoá ký ức của widget đã rời cây: 2 đỏ (`row_10_…`,
 mô hình ngẫu nhiên); (M3) `Fill` trong lớp phủ lại co theo `ch`: `a_fill_height_…` đỏ; (M4) `Harness::click` cũ: hai test
 nhấp theo id đỏ.
+
+## Review overlay-r3: phát hiện → bất biến → test
+
+Cả ba phát hiện đã được kiểm trên mã trước khi sửa và đều đúng. Lớp chung với r1, r2: xem mục "Đường giao sự kiện ×
+trạng thái modal" (bảng viết trước khi sửa).
+
+| # | Phát hiện (Codex) | Bất biến sau khi sửa | Test |
+|---|---|---|---|
+| 1 (chặn) | Modal mở khi đang giữ phím trên widget nền: `frame_committed(&gone)` chỉ quên đích bị xoá, `KeyDest::Forward(nền)` còn, `route_key_repeat` và `text_input` vẫn chuyển tiếp lần lặp, chữ (và lần nhả) tới widget nền | Một vị từ `dispatch::key_target_in_scope` (đích có trong chỉ mục và trong phạm vi focus của khung đã chốt), kiểm khi chốt khung (`frame_committed(gone, vị từ)`: ra ngoài phạm vi thì đường phím và chữ chờ thành `Nobody`, vĩnh viễn) và lúc giao (lặp, nhả, `TextInput`). Capture chuột nền đã bị huỷ khi modal mở (`settle_capture`, có từ r1); con lăn và nút phụ không có đích widget | 12 test hàng + mô hình ngẫu nhiên ở `tests/modal_key_scope.rs`; `a_committed_frame_forgets_forward_targets_that_left_the_focus_scope` |
+| 2 (nhỏ) | Rustdoc `interactive_ids` nói "vùng thấy được không rỗng" nhưng chỉ widget trong modal bị giao với viewport | Một quy tắc: chỉ mục input giao `clip` của **mọi** nút với viewport; widget nằm hoàn toàn ngoài cửa sổ có vùng rỗng ở mọi nơi. Rustdoc `UiApp::interactive_ids`, `InputIndex::{interactive_ids, hit_region}`, `Harness::click` và `//!` của `dispatch` nói đúng điều đó; `UiApp::hit_region` không còn giao viewport lần hai | `widgets_outside_the_window_are_not_interactive_without_a_modal_either` |
+| 3 (nhỏ) | Chú thích `focus_order` ghi `focus_scope_root` "còn luôn trả `None`" | Chú thích nói `build` truyền cây con của modal cuối theo thứ tự cây; chú thích cũ cùng loại ở test `modal_scoped` cũng sửa | (tài liệu) |
+
+**Đột biến (mỗi lần một thay đổi trên bản sao, test giữ nguyên, chạy trên home1; cargo dừng ở binary test đỏ đầu tiên):**
+(M1) `key_target_in_scope` luôn `true` (bỏ kiểm phạm vi ở cả hai chỗ): `tests/modal_key_scope.rs` 6 đỏ (`a_key_held_on_the_base_…`,
+`a_release_on_the_base_…`, `the_text_of_a_press_…`, `a_cut_key_stays_cut_…`, `a_key_held_in_the_lower_modal_…`, mô hình
+ngẫu nhiên); (M2) chỉ bỏ kiểm khi chốt khung (`frame_committed(&gone, |_| true)`): 2 đỏ (`a_cut_key_stays_cut_…`, mô hình
+ngẫu nhiên: lần lặp hồi lại sau khi modal đóng); (M3) chỉ bỏ kiểm lúc giao: **sống sót** (cả 5 binary liên quan xanh). Đây
+là kỳ vọng, không phải lỗ hổng test: chỉ mục input và `Keyboard` đổi trong cùng một giao dịch dựng khung, nên sau khi
+`frame_committed` đã cắt, lúc giao không bao giờ còn `Forward` ngoài phạm vi; kiểm lúc giao là lớp phòng thủ thứ hai (cùng
+vị từ), giữ cho đường phím đúng nếu sau này có chỗ đổi chỉ mục mà quên gọi `frame_committed`. (M4) giao viewport chỉ cho
+cây con của modal (như trước): `widgets_outside_the_window_are_not_interactive_without_a_modal_either` đỏ.
