@@ -21,7 +21,8 @@
 //!
 //! Hàm phân loại so **nông** (chỉ thuộc tính của chính node, không đệ quy vào con) và dùng `match` /
 //! destructuring **đầy đủ**, không có nhánh `_` hay `..`. Trong crate `#[non_exhaustive]` không có tác dụng,
-//! nên thêm biến thể `ElementKind` hay thêm trường vào `StyleProps`, `LayoutProps`, `WidgetState` mà chưa
+//! nên thêm biến thể `ElementKind` hay thêm trường vào `StyleProps`, `LayoutProps`, `InteractionProps`,
+//! `WidgetState` mà chưa
 //! phân loại thì **không biên dịch được**. Đó là cách ép hợp đồng mà không phải dựa vào review.
 //!
 //! | Thay đổi (cùng `WidgetId`) | Bit trên node |
@@ -35,7 +36,9 @@
 //! | `Button.on_press`: giá trị `Msg` khác | không bit nào (chỉ mục input dựng lại mỗi lần cây được thay) |
 //! | `StyleProps.text`, `StyleProps.wrap` | `LAYOUT \| PAINT` |
 //! | `StyleProps.color`, `border`, `radius`, `tone`, `disabled`, `surface` | `PAINT` |
+//! | `InteractionProps.focusable`, `key_capture`, `cursor` | không bit nào (xem ghi chú dưới) |
 //! | `WidgetState.hovered`, `pressed` | `PAINT` |
+//! | `WidgetState.focused` | `PAINT` (node; segment vòng focus theo quy tắc 4) |
 //! | `TabBar`: số tab, khoá hoặc thứ tự tab đổi; `min_width`, `max_width` | `LAYOUT \| PAINT` (hình học các tab trong node đổi; không phải `STRUCTURE`: tab không có `WidgetId` riêng) |
 //! | `TabBar.selected`; `Tab.label`, `Tab.status` (cả huy hiệu), `Tab.on_close`: `Some` ↔ `None` | `PAINT` (bề rộng tab không phụ thuộc nhãn hay huy hiệu) |
 //! | `Tab.on_select`, `Tab.on_close`: giá trị `Msg` khác | không bit nào (như `Button.on_press`) |
@@ -55,9 +58,20 @@
 //!   pixel nằm ở pha vẽ, và bảng kích hoạt canvas K4 yêu cầu painter chạy lại), mà bit không tự suy ra bit. Nguyên
 //!   tắc: bit sinh ra ⊇ bit tối thiểu; dư bit chỉ tốn hiệu năng, thiếu bit là lỗi đúng-sai. Bảng gốc của ADR 0017
 //!   (QĐ-2) ghi `LAYOUT`; dòng đó sẽ được đổi thành `LAYOUT | PAINT` ở PR engine riêng.
-//! - `InteractionProps`, `focused` của `WidgetState`, canvas (`paint_key`), cuộn có giới hạn: chưa có trong mã.
-//!   WP thêm chúng phải thêm hàng vào bảng này và nhánh vào hàm phân loại; destructuring đầy đủ bắt buộc điều
-//!   đó với trường mới của `WidgetState`/`StyleProps`/`LayoutProps` và biến thể mới của `ElementKind`.
+//! - `InteractionProps` (U6) không cho bit nào: `layout` và `paint` không đọc trường nào của nó. `key_capture`
+//!   chỉ dùng khi định tuyến phím; hình `cursor` đi thẳng tới `UiHost::set_cursor` khi đồng bộ con trỏ, không
+//!   qua danh sách vẽ. Hệ quả nhìn thấy được của chúng đều đi qua state: `focusable` đổi làm focus bị bỏ hay
+//!   chuyển lúc chốt khung (`WidgetState.focused`), `cursor` có/không làm node thành/thôi là đích hover
+//!   (`WidgetState.hovered`); hai trường đó cho `PAINT` qua `classify_state`. Trùng hàng `InteractionProps.*` →
+//!   `NONE` của ADR 0017 QĐ-2. Nếu sau này vẽ đọc một trường của nó (ví dụ vẽ khác khi focus được), nhánh này
+//!   phải đổi.
+//! - `WidgetState.focused` (U6) cho `PAINT`, không `LAYOUT`: layout không đọc focus; vẽ đọc nó để phát vòng
+//!   focus (vẽ sau cùng, ngoài thứ tự cây). Vòng focus là segment riêng của node (H4), nên `PAINT` trên node cũ và
+//!   node mới cùng quy tắc 4 là đủ. Focus của **cửa sổ** (`window_focused`) cũng đổi vòng focus nhưng không thuộc
+//!   `WidgetState`; U-R3 phải coi nó là phụ thuộc vẽ của node đang focus.
+//! - Canvas (`paint_key`), cuộn có giới hạn: chưa có trong mã. WP thêm chúng phải thêm hàng vào bảng này và nhánh
+//!   vào hàm phân loại; destructuring đầy đủ bắt buộc điều đó với trường mới của
+//!   `WidgetState`/`StyleProps`/`LayoutProps`/`InteractionProps` và biến thể mới của `ElementKind`.
 //!
 //! Số thực so bằng `PartialEq` của `f32`: `NaN` không bằng chính nó nên luôn cho bit (dư bit, không bao giờ
 //! thiếu bit).
@@ -107,7 +121,7 @@
 //! số node và B là tổng số byte chữ được so (`Label.text`, `Button.label`); chỉ khi độ dài chữ mỗi node bị chặn thì
 //! mới là O(N) theo số node. Số đo thật ở `docs/research/ui-invalidation.md`.
 
-use crate::components::{Element, ElementKind, StyleProps};
+use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
 use crate::layouts::LayoutProps;
 use crate::runtime::WidgetState;
 use crate::widgets::tabs::{Tab, TabBar};
@@ -463,14 +477,35 @@ pub(crate) fn classify<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> Invalidat
     }
     bits |= classify_layout(old.layout_props(), new.layout_props());
     bits |= classify_style(old.style_props(), new.style_props());
+    bits |= classify_interaction(old.interaction_props(), new.interaction_props());
     bits
+}
+
+/// Thuộc tính tương tác: không trường nào được `layout` hay `paint` đọc, nên không bit nào (ghi chú ở tài liệu
+/// module). Destructure đủ cả hai phía để trường mới buộc phải được quyết ở đây.
+fn classify_interaction(old: &InteractionProps, new: &InteractionProps) -> Invalidation {
+    let InteractionProps {
+        // Chỉ quyết focus lúc chốt khung; hệ quả đi qua `WidgetState.focused`.
+        focusable: _,
+        // Chỉ dùng khi định tuyến phím.
+        key_capture: _,
+        // Hình con trỏ đi tới `UiHost::set_cursor`; đích hover đi qua `WidgetState.hovered`.
+        cursor: _,
+    } = old;
+    let InteractionProps {
+        focusable: _,
+        key_capture: _,
+        cursor: _,
+    } = new;
+    Invalidation::NONE
 }
 
 /// Phân loại thay đổi `WidgetState` của **một** node (do setter của runtime gọi, H5).
 ///
 /// `scroll_offset` cho `LAYOUT | PAINT` (con dời vị trí, không đo lại chữ; **và** là đầu vào vẽ của chính node,
-/// ví dụ dải tab của `TabBar`), `hovered` và `pressed` cho `PAINT`. `classify_state` không biết `tag`, nên
-/// `LAYOUT | PAINT` là siêu tập an toàn cho cả `ScrollView` lẫn `TabBar`.
+/// ví dụ dải tab của `TabBar`); `hovered`, `pressed` và `focused` cho `PAINT` (lớp trạng thái của nút, vòng
+/// focus; layout không đọc chúng). `classify_state` không biết `tag`, nên `LAYOUT | PAINT` là siêu tập an toàn
+/// cho cả `ScrollView` lẫn `TabBar`.
 // Chưa có người gọi ngoài test cho tới U-R3 (setter state đánh dấu bit).
 #[allow(dead_code, reason = "hợp đồng của U-R2a; U-R3 gọi trong setter state")]
 pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidation {
@@ -478,17 +513,19 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         scroll_offset: old_scroll,
         hovered: old_hovered,
         pressed: old_pressed,
+        focused: old_focused,
     } = old;
     let WidgetState {
         scroll_offset: new_scroll,
         hovered: new_hovered,
         pressed: new_pressed,
+        focused: new_focused,
     } = new;
     let mut bits = Invalidation::NONE;
     if old_scroll != new_scroll {
         bits |= LAYOUT_PAINT;
     }
-    if old_hovered != new_hovered || old_pressed != new_pressed {
+    if old_hovered != new_hovered || old_pressed != new_pressed || old_focused != new_focused {
         bits |= Invalidation::PAINT;
     }
     bits
@@ -497,8 +534,9 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::components::{BorderRole, SurfaceRole, TextRole, Tone};
+    use crate::components::{BorderRole, KeyCapture, SurfaceRole, TextRole, Tone};
     use crate::engine::geometry::Size;
+    use crate::engine::input::CursorIcon;
     use crate::icons::Icon;
     use crate::layouts::{Align, Insets, Justify, Length};
     use crate::themes::ColorRole;
@@ -768,13 +806,32 @@ mod tests {
         ]
     }
 
-    fn state_fields(state: &WidgetState) -> [&'static str; 3] {
+    fn interaction_fields(interaction: &InteractionProps) -> [&'static str; 3] {
+        let InteractionProps {
+            focusable: _,
+            key_capture: _,
+            cursor: _,
+        } = interaction;
+        [
+            "interaction.focusable",
+            "interaction.key_capture",
+            "interaction.cursor",
+        ]
+    }
+
+    fn state_fields(state: &WidgetState) -> [&'static str; 4] {
         let WidgetState {
             scroll_offset: _,
             hovered: _,
             pressed: _,
+            focused: _,
         } = state;
-        ["state.scroll_offset", "state.hovered", "state.pressed"]
+        [
+            "state.scroll_offset",
+            "state.hovered",
+            "state.pressed",
+            "state.focused",
+        ]
     }
 
     /// Phần tử gốc của `Element` (trường riêng, đã có người gác ở `components::tests`) và những gì nằm ngoài
@@ -1185,12 +1242,64 @@ mod tests {
         ]
     }
 
+    /// `InteractionProps`: `layout`/`paint` không đọc trường nào, nên không bit (hệ quả đi qua `WidgetState`).
+    fn interaction_rows() -> Vec<Row> {
+        let label = || Element::label("x");
+        let button = || Element::button("x", Msg::A);
+        vec![
+            row(
+                "interaction.focusable",
+                label(),
+                label().focusable(true),
+                NONE,
+            ),
+            row(
+                "interaction.focusable",
+                button(),
+                button().focusable(false),
+                NONE,
+            ),
+            row(
+                "interaction.key_capture",
+                label(),
+                label().key_capture(KeyCapture::ALL),
+                NONE,
+            ),
+            row(
+                "interaction.key_capture",
+                label().key_capture(KeyCapture::NONE.with_tab(true)),
+                label().key_capture(KeyCapture::NONE.with_arrows(true)),
+                NONE,
+            ),
+            row(
+                "interaction.cursor",
+                label(),
+                label().cursor_icon(CursorIcon::Text),
+                NONE,
+            ),
+            row(
+                "interaction.cursor",
+                button().cursor_icon(CursorIcon::Pointer),
+                button().cursor_icon(CursorIcon::Text),
+                NONE,
+            ),
+            // Đổi tương tác cùng một thuộc tính vẽ: chỉ bit của thuộc tính vẽ.
+            row(
+                "interaction.focusable",
+                label(),
+                label().focusable(true).color(ColorRole::Primary),
+                PAINT,
+            ),
+        ]
+    }
+
     fn all_rows() -> Vec<Row> {
         let mut rows = element_rows();
         rows.extend(kind_rows());
         rows.extend(tab_bar_rows());
         rows.extend(style_rows());
         rows.extend(layout_rows());
+        rows.extend(interaction_rows());
         rows
     }
 
@@ -1288,43 +1397,61 @@ mod tests {
     // -----------------------------------------------------------------------------------------
 
     /// `WidgetState` dựng bằng literal đủ trường nên thêm trường mới là lỗi biên dịch ở đây.
-    fn st(scroll_offset: f32, hovered: bool, pressed: bool) -> WidgetState {
+    fn st(scroll_offset: f32, hovered: bool, pressed: bool, focused: bool) -> WidgetState {
         WidgetState {
             scroll_offset,
             hovered,
             pressed,
+            focused,
         }
     }
 
     fn state_rows() -> Vec<(&'static str, WidgetState, WidgetState, Invalidation)> {
-        let base = || st(0.0, false, false);
+        let base = || st(0.0, false, false, false);
         vec![
             (
                 "state.scroll_offset",
                 base(),
-                st(12.0, false, false),
+                st(12.0, false, false, false),
                 LAYOUT | PAINT,
             ),
             (
                 "state.scroll_offset",
-                st(12.0, false, false),
+                st(12.0, false, false, false),
                 base(),
                 LAYOUT | PAINT,
             ),
-            ("state.hovered", base(), st(0.0, true, false), PAINT),
-            ("state.hovered", st(0.0, true, false), base(), PAINT),
-            ("state.pressed", base(), st(0.0, false, true), PAINT),
-            ("state.pressed", st(0.0, false, true), base(), PAINT),
+            ("state.hovered", base(), st(0.0, true, false, false), PAINT),
+            ("state.hovered", st(0.0, true, false, false), base(), PAINT),
+            ("state.pressed", base(), st(0.0, false, true, false), PAINT),
+            ("state.pressed", st(0.0, false, true, false), base(), PAINT),
             (
                 "state.hovered",
-                st(0.0, true, false),
-                st(0.0, true, true),
+                st(0.0, true, false, false),
+                st(0.0, true, true, false),
                 PAINT,
+            ),
+            // Focus chỉ đổi vòng focus (vẽ), không đổi hình học.
+            ("state.focused", base(), st(0.0, false, false, true), PAINT),
+            ("state.focused", st(0.0, false, false, true), base(), PAINT),
+            // Focus cùng hover/press đổi trong một lần: vẫn chỉ `PAINT`.
+            (
+                "state.focused",
+                st(0.0, true, true, false),
+                st(0.0, false, false, true),
+                PAINT,
+            ),
+            // Focus cùng cuộn: hợp hai bit.
+            (
+                "state.focused",
+                base(),
+                st(3.0, false, false, true),
+                LAYOUT | PAINT,
             ),
             (
                 "state.scroll_offset",
-                st(f32::NAN, false, false),
-                st(f32::NAN, false, false),
+                st(f32::NAN, false, false, false),
+                st(f32::NAN, false, false, false),
                 LAYOUT | PAINT,
             ),
         ]
@@ -1342,7 +1469,12 @@ mod tests {
         }
         let s = WidgetState::default();
         assert_eq!(classify_state(&s, &s.clone()), NONE);
-        assert_eq!(classify_state(&s, &st(1.0, true, false)), LAYOUT | PAINT);
+        assert_eq!(
+            classify_state(&s, &st(1.0, true, false, false)),
+            LAYOUT | PAINT
+        );
+        // Không trường nào của state đổi hình học ngoài cuộn: `focused` không bao giờ cho `LAYOUT`.
+        assert!(!classify_state(&s, &st(0.0, false, false, true)).intersects(LAYOUT));
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1397,6 +1529,7 @@ mod tests {
         expected.extend(ELEMENT_FIELDS);
         expected.extend(style_fields(&StyleProps::default()));
         expected.extend(layout_fields(&LayoutProps::default()));
+        expected.extend(interaction_fields(&InteractionProps::default()));
         expected.extend(state_fields(&WidgetState::default()));
         expected.extend(tab_fields(&Tab::new("k", "l", Msg::A)));
         expected.extend(badge_fields(&StatusBadge::new(

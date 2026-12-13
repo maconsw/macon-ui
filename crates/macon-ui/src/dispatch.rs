@@ -1,7 +1,1186 @@
-//! Chuyển sự kiện input vào cây widget (hit-test, hover/press, focus, phím tắt).
+//! Chuyển sự kiện input vào cây widget: hit-test, hover/press/click, pointer capture, focus, phím.
 //!
-//! Khung rỗng của U-SKEL: U6 điền. Mô-đun là riêng tư của crate (`pub(crate)` theo quy tắc điểm nối): mỗi
-//! widget mới thêm đúng một nhánh `match` ở đây, theo `crate::widgets`. Quy ước cho U6:
-//! - hit-test dùng [`LayoutTree`](crate::layouts::LayoutTree) của khung đã vẽ (đúng cái người dùng thấy);
+//! Mô-đun là riêng tư của crate (`pub(crate)` theo quy tắc điểm nối): mỗi widget mới thêm đúng một nhánh
+//! `match` ở [`behavior_of`] (và, nếu cần, ở [`handles_key`]/[`key_action`]), theo `crate::widgets`.
+//! Quy ước:
+//! - hit-test dùng layout của khung đã vẽ (đúng cái người dùng thấy): [`InputIndex`] được dựng ngay sau
+//!   `layout` trong cùng một giao dịch dựng khung, nên chỉ mục và hình trên màn luôn khớp nhau;
 //! - mọi `match` trên `Key`, `NamedKey`, `PlatformEvent` đều có nhánh `_`;
 //! - không dựng `Modifiers { .. }` bằng literal.
+//!
+//! # Thứ tự xử lý phím
+//!
+//! Đích của mọi phím đang giữ, chữ đi kèm lần nhấn và yêu cầu focus đang chờ nằm trong **một** máy trạng thái,
+//! [`Keyboard`] (bảng chuyển ở `//!` của `crate::keyboard`). Ở đây chỉ có cách tính đích của một lần nhấn.
+//!
+//! 1. **Lần nhấn** (không lặp) đi qua các bước sau, **dừng ở bước đầu tiên xử lý nó**; bước dừng cho ra đích
+//!    ([`KeyDest`]) được ghi vào bảng đường phím, kể cả khi lần nhấn bị nuốt hay không ai nhận:
+//!    1. [`Ui::on_key`](crate::runtime::Ui::on_key): phím tắt cấp app (ví dụ `Ctrl+Shift+P`). Chạy
+//!       TRƯỚC widget đang focus, kể cả khi widget giữ mọi phím. Trả `Handled` thì dừng (đích: app).
+//!    2. Hợp phím thoát focus (mặc định `Ctrl+Shift+F6`, đổi bằng `UiApp::with_focus_escape`): chuyển
+//!       focus sang widget focus được kế tiếp nằm ngoài cây con của widget hiện tại (không còn thì bỏ
+//!       focus). Đây là lối thoát theo WCAG 2.1.2 khi một widget giữ Tab. Dừng (đích: điều hướng).
+//!    3. Widget đang focus nhận phím nếu [`KeyCapture`](crate::components::KeyCapture) của nó giữ phím
+//!       đó, hoặc phím đó **không** là phím điều hướng (Tab, Escape, mũi tên, Enter, PageUp/Down,
+//!       Home/End). Widget có xử lý riêng thì dùng (nút: Space kích hoạt); phím nó không xử lý thì widget
+//!       "app đóng vai" (không hành vi riêng nhưng focus được, xem [`forwards_unhandled`]) chuyển tiếp cho
+//!       `Ui::on_platform_event` (đích: chuyển tiếp tới widget đó; app biết đích bằng `UiCx::event_target`),
+//!       còn widget có hành vi riêng (nút) nuốt (phím chữ khi nút đang focus không tới app). Dừng.
+//!    4. Tab / Shift+Tab (không kèm Ctrl/Alt/Logo) đi tới / lui theo thứ tự cây trong **phạm vi focus**,
+//!       quay vòng, bỏ qua widget vô hiệu. Phạm vi là cả cây, hoặc cây con của modal trên cùng (hook
+//!       [`focus_scope_root`]; U-OVERLAY điền). Dừng (đích: điều hướng).
+//!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt.
+//!       Phím không ai nhận thì bị bỏ (đích: không ai).
+//! 2. **Lần lặp**: `Ui::on_key` vẫn thấy trước (trả `Handled` thì dừng). Sau đó lần lặp đi tới **đích đã
+//!    ghi của lần nhấn** cùng phím vật lý, không xét focus lúc nó tới: chuyển tiếp tới đúng widget đã nhận
+//!    lần nhấn; đích điều hướng thì điều hướng lại (giữ Tab đi tiếp vòng focus, kể cả khi đi qua một widget giữ Tab: lần lặp
+//!    không phải lần nhấn mới); mọi đích khác (nút, app, không ai) và lần lặp không có lần nhấn thì bị nuốt.
+//!    Lần lặp không kích hoạt lại nút.
+//! 3. **Lần nhả** đi tới đích đã ghi của lần nhấn: chuyển tiếp khi và chỉ khi lần nhấn đã được chuyển tiếp, tới
+//!    đúng widget đã nhận lần nhấn (dù focus đã đổi giữa chừng, kể cả sang nút hay sang terminal khác). Lần lặp
+//!    và lần nhả được ghép với lần nhấn theo **phím vật lý** (`PlatformEvent::Key::physical`), nên `Shift+1`
+//!    (`"!"`) rồi thả Shift rồi nhả `"1"` vẫn là một phím (chi tiết và giới hạn ở `crate::keyboard`). Widget
+//!    đích bị xoá hoặc đặt lại khi chốt một khung thì phím đang giữ gắn với nó bị quên: lần nhả bị nuốt (app
+//!    đã tự bỏ widget; widget mới trùng id cũng không nhận lần nhả của lần nhấn nó chưa từng thấy). Widget chỉ
+//!    mất focus, bị vô hiệu hay bị cắt mà vẫn còn trong cây thì vẫn nhận lần nhả. Mất focus cửa sổ quên hết.
+//! 4. **`TextInput`** đi kèm lần nhấn (engine phát `Key` rồi ngay sau đó `TextInput`) đi theo đích của lần
+//!    nhấn đó, không theo focus lúc nó tới (nút kích hoạt bằng Space mà `on_message` chuyển focus sang
+//!    terminal thì dấu cách không được rơi vào terminal): chỉ đích chuyển tiếp nhận chữ, mọi đích khác bỏ chữ.
+//!    Văn bản độc lập (IME chốt chữ, dán, hay chữ tới sau một sự kiện khác) và `Ime*` chỉ đến widget đang
+//!    focus: widget "app đóng vai" chuyển tiếp, widget có hành vi riêng (nút) **nuốt** (không thì Space kích
+//!    hoạt nút sẽ gõ thêm một dấu cách vào app), không có widget focus thì bỏ. Quy tắc phân biệt hai loại (phím
+//!    nào có thể sinh chữ, khi nào hết hạn) ở `crate::keyboard`.
+//! 5. **Focus đang chờ** (`UiCx::focus` cho widget **chưa có** trong cây; widget có trong cây mà không focus
+//!    được thì bị từ chối ngay, không chờ) bị huỷ bởi mọi đường đổi focus khác: nhấn nút chính vào widget focus
+//!    được, Tab/Shift+Tab (kể cả lặp), hợp phím thoát, `UiCx::{focus, focus_next, focus_prev, blur}`, mất
+//!    focus cửa sổ; lần chốt khung kế tiếp áp dụng hoặc bỏ nó. Nhờ vậy focus không tự nhảy về widget của một
+//!    yêu cầu cũ sau khi người dùng đã tự chọn.
+//!
+//! # Con trỏ
+//!
+//! - Hit-test theo thứ tự vẽ ngược (nút sau trong duyệt trước nằm trên), giao với `clip` của layout. Đích
+//!   là nút bấm được gần nhất (chính nó hoặc tổ tiên): nút bấm, widget focus được, hoặc widget có
+//!   `cursor_icon`. Chỉ nút bấm và widget focus được là widget **tương tác** (đếm nhấp, `interactive_ids`,
+//!   kiểm vùng bấm): nhãn chỉ có `cursor_icon` nhận hover, nhấn và hình con trỏ nhưng không đếm nhấp (nhấn
+//!   vào nó cắt chuỗi nhấp) và không có trong `interactive_ids`. Nút vô hiệu vẫn chặn phần bên dưới nhưng
+//!   không hover, không nhấn, không focus. Khi có phạm vi modal, chỉ nút trong phạm vi được xét, phần còn lại bị chặn.
+//! - Hover vào/ra cập nhật `UiRuntime::hovered`; `set_cursor` chỉ gọi khi hình đổi. Khi hover không đổi
+//!   thì không cấp phát. Đang capture (kéo), hover vẫn đi theo widget dưới con trỏ (nút đang kéo hiện nhấn
+//!   khi con trỏ ở trong nó, nhả khi ra ngoài); hình con trỏ theo chủ capture.
+//! - Nhấn nút chính: nếu đích focus được thì nhận focus (đích không focus được, hoặc nhấn vào chỗ trống, thì
+//!   không đổi focus), rồi `PointerCapture::begin`. Nhả trên đúng widget đó mà vẫn nằm trong nó là click.
+//! - `click_count` dùng **hẹn giờ 500 ms** của UI (`Context` không có `now()`; hẹn nội bộ không tới app): nhấn
+//!   lần nữa trên cùng widget khi hẹn còn thì đếm tiếp, quá hạn hoặc đổi widget thì về 1.
+//! - Capture và dựng lại khung: khi chốt khung mà chủ capture bị vô hiệu, có vùng rỗng hoặc không còn
+//!   trong chỉ mục thì capture bị huỷ và trạng thái nhấn của nó bị xoá (không thì nút bị vô hiệu hay cuộn khỏi
+//!   vùng nhìn rồi bật lại/hiện lại cùng id vẫn phát thông điệp khi nhả nút chuột đã nhấn từ trước).
+//! - Mất focus cửa sổ: huỷ capture, bỏ trạng thái nhấn và chuỗi nhấp. `PointerLeft` không huỷ capture; huỷ
+//!   khi có lần nhấn mới mà capture còn (xem [`crate::capture`]).
+//! - Nút phụ (giữa, phải...), cuộn và `ModifiersChanged` chưa widget nào xử lý nên chuyển tiếp cho app.
+//!
+//! # Widget có vùng rỗng
+//!
+//! Widget có **vùng thấy được rỗng** là widget mà `rect` giao `clip` (chỉ `rect` nếu không bị cắt) rộng hoặc cao
+//! bằng 0 (hoặc không hữu hạn): hoặc `rect` đã có một chiều bằng 0 (kể cả không có `clip`, kể cả viewport 0),
+//! hoặc `rect` bị cắt hoàn toàn (ví dụ nút cuộn khỏi vùng nhìn của `ScrollView`). Vùng rỗng không có chỗ để
+//! trỏ vào, nên cả hai trường hợp cùng một chính sách: không bấm được (hit-test; `Rect::contains` đã loại
+//! `rect` kích thước 0), **không vào thứ tự focus** (Tab/Shift+Tab, `UiCx::focus`, `focus_next`/`focus_prev`,
+//! thoát focus) nên không nhận Enter/Space, và không có trong `interactive_ids`.
+//! Widget đang focus mà có vùng rỗng ở khung mới thì **mất focus** (như khi bị vô hiệu: `settle_focus`);
+//! vùng hiện lại thì focus được lại nhưng không tự lấy lại focus. Tương tự, widget đang giữ pointer capture (nút
+//! đang được nhấn chuột) mà có vùng rỗng ở một khung thì **mất capture** và trạng thái nhấn (`settle_capture`):
+//! hiện lại trước lúc nhả cũng không phát click. Widget cắt một phần (còn vùng thấy được) vẫn đủ điều kiện. Chính sách
+//! này tạm đủ khi chưa có cuộn bằng tay: khi U7 cho `ScrollView` cuộn được, focus bằng phím phải cuộn để hiện
+//! đích (WCAG 2.4.7 và 2.4.11) và chính sách này cần xét lại.
+
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::time::Duration;
+
+use crate::app::UiHost;
+use crate::components::{Element, ElementKind, KeyCapture};
+use crate::engine::geometry::{Point, Rect};
+use crate::engine::input::{
+    ButtonState, CursorIcon, Key, Modifiers, NamedKey, PhysicalKey, PointerButton,
+};
+use crate::engine::platform::PlatformEvent;
+use crate::engine::scheduler::TimerId;
+use crate::id::WidgetId;
+use crate::keyboard::{KeyDest, Keyboard};
+use crate::layouts::LayoutTree;
+use crate::runtime::{UiRuntime, resolve_elements};
+use crate::shortcuts::KeyChord;
+
+/// Khoảng chờ nhận diện nhấp đúp (đếm bằng hẹn giờ của UI).
+pub(crate) const DOUBLE_CLICK: Duration = Duration::from_millis(500);
+
+/// Hợp phím thoát focus mặc định.
+const DEFAULT_FOCUS_ESCAPE: &str = "Ctrl+Shift+F6";
+
+// ---------------------------------------------------------------------------------------------
+// Chỉ mục input
+// ---------------------------------------------------------------------------------------------
+
+/// Cách một loại widget phản ứng với input. Mỗi widget mới thêm một biến thể ở đây và một nhánh ở
+/// [`behavior_of`].
+#[derive(Debug, Clone)]
+pub(crate) enum Behavior<Msg> {
+    /// Không có hành vi riêng (vùng chứa, nhãn).
+    Inert,
+    /// Nút: nhấp hoặc Enter/Space phát `on_press`.
+    Button { on_press: Option<Msg> },
+}
+
+/// Không có nhánh `_`: thêm biến thể mới ở `ElementKind` phải thêm nhánh ở đây (quy tắc điểm nối).
+fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>) -> Behavior<Msg> {
+    match kind {
+        ElementKind::Button { on_press, .. } => Behavior::Button {
+            on_press: on_press.clone(),
+        },
+        // Sự kiện của thanh tab được ghép ở commit sau (xem `changes/U-TABS.md`).
+        ElementKind::TabBar(_)
+        | ElementKind::Label { .. }
+        | ElementKind::Panel
+        | ElementKind::Row
+        | ElementKind::Column
+        | ElementKind::Stack
+        | ElementKind::ScrollView => Behavior::Inert,
+    }
+}
+
+/// Một nút của chỉ mục: bản chụp những gì input cần, cùng thứ tự duyệt trước với cây.
+#[derive(Debug, Clone)]
+pub(crate) struct InputNode<Msg> {
+    pub id: WidgetId,
+    /// Chỉ số của cha trong chỉ mục.
+    pub parent: Option<usize>,
+    /// Chỉ số ngay sau hậu duệ cuối: cây con của nút này là `[chỉ số, end)`.
+    #[cfg_attr(not(test), allow(dead_code))]
+    // Phạm vi modal (U-OVERLAY) dùng qua `focus_scope_root`.
+    pub end: usize,
+    depth: usize,
+    rect: Rect,
+    clip: Option<Rect>,
+    pub behavior: Behavior<Msg>,
+    /// Vô hiệu: chặn phần bên dưới nhưng không phản ứng.
+    pub disabled: bool,
+    /// Nhận focus (đã tính mặc định và vô hiệu).
+    pub focusable: bool,
+    pub capture: KeyCapture,
+    /// Hình con trỏ khi rê lên.
+    pub cursor: CursorIcon,
+    /// Là đích của con trỏ: nhận hover, nhấn, hình con trỏ (xem `//!`).
+    target: bool,
+    /// Nhận click hoặc focus (nút bấm, hoặc widget focus được): tham gia đếm nhấp, `interactive_ids` và
+    /// kiểm vùng bấm. Chỉ có `cursor_icon` thì là `target` nhưng không `interactive`.
+    interactive: bool,
+    /// Vùng thấy được rỗng (`LayoutNode::visible_rect` rộng hoặc cao 0, hoặc không hữu hạn): do `rect` có một
+    /// chiều bằng 0, hoặc `rect` bị cắt hoàn toàn. Không bấm được, không vào thứ tự focus, không nhận
+    /// Enter/Space (xem `//!`).
+    empty: bool,
+}
+
+impl<Msg> InputNode<Msg> {
+    fn contains(&self, p: Point) -> bool {
+        self.rect.contains(p) && self.clip.is_none_or(|c| c.contains(p))
+    }
+}
+
+/// Hook phạm vi focus: chỉ số của modal trên cùng, nếu có. Hiện chưa có modal nên luôn `None` (phạm vi là cả
+/// cây). U-OVERLAY điền: Tab/Shift+Tab, hit-test và `UiCx::focus` chỉ xét cây con của nút này.
+fn focus_scope_root<Msg>(nodes: &[InputNode<Msg>]) -> Option<usize> {
+    let _ = nodes;
+    None
+}
+
+/// Thứ tự focus (duyệt trước, chỉ widget focus được trong phạm vi) của một khung. Yêu cầu focus đang chờ
+/// không nằm ở đây mà ở [`Keyboard`] (sống qua các khung, có một chủ).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FocusIndex {
+    order: Vec<WidgetId>,
+}
+
+impl FocusIndex {
+    pub fn contains(&self, id: &WidgetId) -> bool {
+        self.order.contains(id)
+    }
+
+    /// Widget kế tiếp (hoặc trước đó) theo thứ tự cây, quay vòng. Không có `current` (hoặc nằm ngoài phạm vi):
+    /// tiến thì lấy đầu, lùi thì lấy cuối.
+    pub fn step(&self, current: Option<&WidgetId>, backwards: bool) -> Option<&WidgetId> {
+        let n = self.order.len();
+        if n == 0 {
+            return None;
+        }
+        let pos = current.and_then(|c| self.order.iter().position(|id| id == c));
+        let next = match (pos, backwards) {
+            (Some(p), false) => (p + 1) % n,
+            (Some(p), true) => (p + n - 1) % n,
+            (None, false) => 0,
+            (None, true) => n - 1,
+        };
+        self.order.get(next)
+    }
+
+    /// Widget focus được kế tiếp nằm ngoài cây con của `current` (quay vòng); `None` nếu không còn ai khác.
+    pub fn skip_subtree(&self, current: &WidgetId) -> Option<&WidgetId> {
+        let n = self.order.len();
+        let Some(pos) = self.order.iter().position(|id| id == current) else {
+            return self.step(Some(current), false);
+        };
+        (1..n)
+            .map(|k| &self.order[(pos + k) % n])
+            .find(|candidate| !candidate.is_descendant_of(current))
+    }
+}
+
+/// Chỉ mục input của một khung đã dựng: dựng cùng lúc với layout, thay thế cùng lúc.
+#[derive(Debug, Clone)]
+pub(crate) struct InputIndex<Msg> {
+    pub nodes: Vec<InputNode<Msg>>,
+    by_id: HashMap<WidgetId, usize>,
+    pub focus: FocusIndex,
+    scope: Option<Range<usize>>,
+}
+
+impl<Msg> Default for InputIndex<Msg> {
+    fn default() -> Self {
+        Self {
+            nodes: Vec::new(),
+            by_id: HashMap::new(),
+            focus: FocusIndex::default(),
+            scope: None,
+        }
+    }
+}
+
+impl<Msg: Clone> InputIndex<Msg> {
+    /// Dựng chỉ mục từ cây và layout của cùng một khung. Cây trùng khóa (đã bị `reconcile` chặn từ trước) cho
+    /// chỉ mục rỗng.
+    pub fn build(tree: &Element<Msg>, layout: &LayoutTree) -> Self {
+        let Ok(resolved) = resolve_elements(tree) else {
+            return Self::default();
+        };
+        let mut nodes: Vec<InputNode<Msg>> = Vec::with_capacity(resolved.len());
+        let mut open: Vec<usize> = Vec::new();
+        for (i, (id, element)) in resolved.into_iter().enumerate() {
+            let depth = id.depth();
+            while let Some(&top) = open.last()
+                && nodes[top].depth >= depth
+            {
+                nodes[top].end = i;
+                open.pop();
+            }
+            let parent = open.last().copied();
+            open.push(i);
+            let (rect, clip, empty) =
+                layout
+                    .get(&id)
+                    .map_or((Rect::default(), None, false), |node| {
+                        let visible = node.visible_rect().size;
+                        // `!(rộng > 0 && cao > 0)` chứ không phải `rộng <= 0 || cao <= 0`: NaN cũng là rỗng.
+                        // Không xét `clip`: `rect` kích thước 0 mà không bị cắt cũng là vùng rỗng.
+                        let empty = !(visible.width > 0.0 && visible.height > 0.0);
+                        (node.rect, node.clip, empty)
+                    });
+            let behavior = behavior_of(element.kind());
+            let focusable = element.is_focusable() && !empty;
+            let props = element.interaction_props();
+            let clickable = matches!(behavior, Behavior::Button { .. });
+            let interactive = clickable || focusable;
+            let default_cursor = if clickable {
+                CursorIcon::Pointer
+            } else {
+                CursorIcon::Default
+            };
+            nodes.push(InputNode {
+                id,
+                parent,
+                end: 0,
+                depth,
+                rect,
+                clip,
+                behavior,
+                disabled: element.is_disabled(),
+                focusable,
+                capture: props.key_capture,
+                cursor: props.cursor.unwrap_or(default_cursor),
+                target: interactive || props.cursor.is_some(),
+                interactive,
+                empty,
+            });
+        }
+        let len = nodes.len();
+        for top in open {
+            nodes[top].end = len;
+        }
+        let scope = focus_scope_root(&nodes).map(|root| root..nodes[root].end);
+        Self::with_scope(nodes, scope)
+    }
+}
+
+/// Thứ tự focus: widget focus được (duyệt trước) trong phạm vi `scope` (`None`: cả cây). Hàm thuần để test
+/// phạm vi modal khi [`focus_scope_root`] còn luôn trả `None` (U-OVERLAY điền).
+fn focus_order<Msg>(nodes: &[InputNode<Msg>], scope: Option<&Range<usize>>) -> Vec<WidgetId> {
+    let range = scope.cloned().unwrap_or(0..nodes.len());
+    nodes[range]
+        .iter()
+        .filter(|node| node.focusable)
+        .map(|node| node.id.clone())
+        .collect()
+}
+
+impl<Msg> InputIndex<Msg> {
+    /// Chỉ mục từ các nút đã dựng và phạm vi focus (`None`: cả cây). `build` truyền phạm vi của
+    /// [`focus_scope_root`]; test truyền phạm vi tuỳ ý.
+    fn with_scope(nodes: Vec<InputNode<Msg>>, scope: Option<Range<usize>>) -> Self {
+        let order = focus_order(&nodes, scope.as_ref());
+        let by_id = nodes
+            .iter()
+            .enumerate()
+            .map(|(i, node)| (node.id.clone(), i))
+            .collect();
+        Self {
+            nodes,
+            by_id,
+            focus: FocusIndex { order },
+            scope,
+        }
+    }
+
+    /// Nút của widget `id`.
+    pub fn node(&self, id: &WidgetId) -> Option<&InputNode<Msg>> {
+        self.by_id.get(id).map(|&i| &self.nodes[i])
+    }
+
+    fn range(&self) -> Range<usize> {
+        self.scope.clone().unwrap_or(0..self.nodes.len())
+    }
+
+    /// Đích con trỏ tại `p`: nút trên cùng chứa `p` (theo thứ tự vẽ ngược, trong phạm vi), rồi leo lên nút
+    /// bấm được gần nhất. `None` nếu không có.
+    pub fn hit(&self, p: Point) -> Option<&InputNode<Msg>> {
+        let range = self.range();
+        let lo = range.start;
+        let top = range.rev().find(|&i| self.nodes[i].contains(p))?;
+        let mut current = Some(top);
+        while let Some(i) = current {
+            let node = &self.nodes[i];
+            if node.target {
+                return Some(node);
+            }
+            current = node.parent.filter(|&parent| parent >= lo);
+        }
+        None
+    }
+
+    /// Mọi widget nhận click hoặc focus (không vô hiệu, không có vùng rỗng), theo thứ tự cây. Nhãn chỉ có
+    /// `cursor_icon` không tính.
+    pub fn interactive_ids(&self) -> Vec<WidgetId> {
+        self.nodes
+            .iter()
+            .filter(|n| n.interactive && !n.disabled && !n.empty)
+            .map(|n| n.id.clone())
+            .collect()
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Trạng thái input của UiApp
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+struct ClickTrack {
+    target: WidgetId,
+    count: u32,
+    timer: TimerId,
+}
+
+/// Trạng thái input không thuộc runtime: vị trí con trỏ, hình con trỏ đã đặt, chuỗi nhấp, hợp phím thoát, và
+/// máy trạng thái bàn phím.
+#[derive(Debug, Clone)]
+pub(crate) struct InputState {
+    pointer: Option<Point>,
+    cursor: CursorIcon,
+    click: Option<ClickTrack>,
+    click_count: u32,
+    pub focus_escape: Option<KeyChord>,
+    /// Đích của phím đang giữ, chữ chờ và focus đang chờ (xem `crate::keyboard`).
+    pub keyboard: Keyboard,
+}
+
+impl Default for InputState {
+    fn default() -> Self {
+        Self {
+            pointer: None,
+            cursor: CursorIcon::Default,
+            click: None,
+            click_count: 0,
+            focus_escape: KeyChord::parse(DEFAULT_FOCUS_ESCAPE).ok(),
+            keyboard: Keyboard::default(),
+        }
+    }
+}
+
+impl InputState {
+    /// Số lần nhấp liên tiếp của lần nhấn gần nhất (0 nếu chưa nhấn lần nào).
+    pub fn click_count(&self) -> u32 {
+        self.click_count
+    }
+
+    /// Hẹn giờ nhấp đúp đã hết hạn: quên chuỗi nhấp (`click_count` giữ giá trị của lần nhấn gần nhất).
+    pub fn click_timer_fired(&mut self, id: TimerId) {
+        if self.click.as_ref().is_some_and(|t| t.timer == id) {
+            self.click = None;
+        }
+    }
+}
+
+/// Mỗi sự kiện tới `UiApp::handle` đi qua đây trước tiên: mọi sự kiện khác `TextInput` và `RedrawRequested` làm
+/// ô văn bản hết hạn (quy tắc 3 ở `crate::keyboard`). Lần nhấn phím nạp lại ô sau khi được xử lý.
+pub(crate) fn event_started(input: &mut InputState, event: &PlatformEvent) {
+    if !matches!(
+        event,
+        PlatformEvent::TextInput(_) | PlatformEvent::RedrawRequested
+    ) {
+        input.keyboard.expire_text();
+    }
+}
+
+/// Mọi thứ một bước xử lý input cần. Dựng tại chỗ từ các trường rời của `UiApp` để mượn tách nhau.
+pub(crate) struct Env<'a, Msg> {
+    pub index: &'a InputIndex<Msg>,
+    pub runtime: &'a mut UiRuntime,
+    pub input: &'a mut InputState,
+    pub host: &'a mut dyn UiHost,
+    pub ui_timers: &'a mut HashSet<TimerId>,
+}
+
+/// Kết quả một bước: thông điệp widget phát ra và có chuyển tiếp sự kiện gốc cho app không.
+#[derive(Debug)]
+pub(crate) struct Routed<Msg> {
+    pub messages: Vec<Msg>,
+    pub forward: bool,
+    /// Widget mà sự kiện chuyển tiếp được gửi tới (phím, văn bản, IME); `UiCx::event_target`.
+    pub target: Option<WidgetId>,
+}
+
+impl<Msg> Routed<Msg> {
+    fn consumed() -> Self {
+        Self {
+            messages: Vec::new(),
+            forward: false,
+            target: None,
+        }
+    }
+
+    /// Chuyển tiếp cho app, không gắn với widget nào (con trỏ, nút phụ, cuộn...).
+    fn forward() -> Self {
+        Self {
+            messages: Vec::new(),
+            forward: true,
+            target: None,
+        }
+    }
+
+    /// Chuyển tiếp cho app như một sự kiện gửi tới widget `target`.
+    fn forward_to(target: WidgetId) -> Self {
+        Self {
+            messages: Vec::new(),
+            forward: true,
+            target: Some(target),
+        }
+    }
+
+    fn messages(messages: Vec<Msg>) -> Self {
+        Self {
+            messages,
+            forward: false,
+            target: None,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Focus
+// ---------------------------------------------------------------------------------------------
+
+/// Đặt focus và xin khung nếu có đổi (vòng focus đổi chỗ). `true` nếu có đổi.
+pub(crate) fn apply_focus(
+    runtime: &mut UiRuntime,
+    host: &mut dyn UiHost,
+    id: Option<WidgetId>,
+) -> bool {
+    let changed = runtime.set_focus(id);
+    if changed {
+        host.request_redraw();
+    }
+    changed
+}
+
+/// Sau khi dựng khung: thực hiện `UiCx::focus` đang chờ (`wanted`, đã lấy khỏi [`Keyboard`]) nếu widget đã
+/// xuất hiện, và bỏ focus nếu widget đang focus không còn focus được (bị xóa thì `reconcile` đã bỏ; ở đây là
+/// trường hợp vô hiệu, đổi cờ `focusable`, hoặc ra khỏi phạm vi).
+pub(crate) fn settle_focus(focus: &FocusIndex, runtime: &mut UiRuntime, wanted: Option<WidgetId>) {
+    if let Some(wanted) = wanted
+        && focus.contains(&wanted)
+    {
+        runtime.set_focus(Some(wanted));
+    }
+    if let Some(current) = runtime.focused().cloned()
+        && !focus.contains(&current)
+    {
+        runtime.set_focus(None);
+    }
+}
+
+/// Đường đổi focus do người dùng (nhấp, Tab, hợp phím thoát): huỷ yêu cầu focus đang chờ rồi đặt focus.
+fn user_focus<Msg>(env: &mut Env<'_, Msg>, id: Option<WidgetId>) {
+    env.input.keyboard.pending_focus.cancel();
+    apply_focus(env.runtime, env.host, id);
+}
+
+/// Hợp phím thoát focus: sang widget focus được kế tiếp ngoài cây con của widget hiện tại, hoặc bỏ focus.
+fn escape_focus<Msg>(env: &mut Env<'_, Msg>) {
+    let focus = &env.index.focus;
+    let target = match env.runtime.focused() {
+        None => focus.step(None, false),
+        Some(current) => focus.skip_subtree(current),
+    }
+    .cloned();
+    user_focus(env, target);
+}
+
+/// Tab / Shift+Tab: widget kế tiếp (hoặc trước đó) trong phạm vi focus. Không có widget focus được thì focus
+/// giữ nguyên, nhưng yêu cầu đang chờ vẫn bị huỷ (người dùng đã điều hướng).
+fn tab_focus<Msg>(env: &mut Env<'_, Msg>, backwards: bool) {
+    let next = env
+        .index
+        .focus
+        .step(env.runtime.focused(), backwards)
+        .cloned();
+    match next {
+        Some(next) => user_focus(env, Some(next)),
+        None => env.input.keyboard.pending_focus.cancel(),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Con trỏ
+// ---------------------------------------------------------------------------------------------
+
+fn set_pressed(runtime: &mut UiRuntime, id: &WidgetId, pressed: bool) -> bool {
+    match runtime.state_mut(id) {
+        Some(state) if state.pressed != pressed => {
+            state.pressed = pressed;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Đưa hover, trạng thái nhấn của chủ capture và hình con trỏ về khớp vị trí con trỏ lúc này. `true` nếu
+/// có gì cần vẽ lại. Cũng gọi sau khi dựng lại khung (bố cục có thể đã trượt dưới con trỏ đứng yên), với
+/// `with_pressed = false`: khi đó chỉ hover và hình con trỏ được làm mới, trạng thái nhấn giữ nguyên.
+pub(crate) fn sync_pointer<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &mut UiRuntime,
+    input: &mut InputState,
+    host: &mut dyn UiHost,
+    with_pressed: bool,
+) -> bool {
+    let under = input
+        .pointer
+        .and_then(|p| index.hit(p))
+        .filter(|node| !node.disabled);
+    // Không cấp phát khi hover không đổi (đa số `PointerMoved`): chỉ clone `WidgetId` khi thật sự đổi.
+    let under_id = under.map(|node| &node.id);
+    let mut changed = runtime.hovered() != under_id && runtime.set_hover(under_id.cloned());
+    // Mượn chủ capture từ chỉ mục (không phải từ runtime) để còn đổi trạng thái nhấn của runtime.
+    let owner = runtime
+        .capture()
+        .owner()
+        .and_then(|owner| index.node(owner));
+    if let Some(owner) = owner.filter(|_| with_pressed) {
+        let inside = under_id == Some(&owner.id);
+        changed |= set_pressed(runtime, &owner.id, inside);
+    }
+    // Đang kéo thì hình con trỏ theo chủ capture, không theo thứ nằm dưới.
+    let icon = match owner {
+        Some(node) => node.cursor,
+        None => under.map_or(CursorIcon::Default, |node| node.cursor),
+    };
+    if icon != input.cursor {
+        input.cursor = icon;
+        host.set_cursor(icon);
+    }
+    changed
+}
+
+fn sync_and_redraw<Msg>(env: &mut Env<'_, Msg>) {
+    if sync_pointer(env.index, env.runtime, env.input, env.host, true) {
+        env.host.request_redraw();
+    }
+}
+
+/// `PointerMoved`.
+pub(crate) fn pointer_moved<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
+    env.input.pointer = Some(position);
+    sync_and_redraw(env);
+    Routed::consumed()
+}
+
+/// `PointerLeft`: bỏ hover; capture giữ nguyên.
+pub(crate) fn pointer_left<Msg: Clone>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
+    env.input.pointer = None;
+    sync_and_redraw(env);
+    Routed::consumed()
+}
+
+/// `PointerButton`: chỉ nút chính được xử lý ở đây; nút khác chuyển tiếp cho app.
+pub(crate) fn pointer_button<Msg: Clone>(
+    env: &mut Env<'_, Msg>,
+    button: PointerButton,
+    state: ButtonState,
+    position: Point,
+) -> Routed<Msg> {
+    if button != PointerButton::Primary {
+        return Routed::forward();
+    }
+    env.input.pointer = Some(position);
+    match state {
+        ButtonState::Pressed => press(env, position),
+        ButtonState::Released => release(env, position),
+    }
+}
+
+fn cancel_ui_timer<Msg>(env: &mut Env<'_, Msg>, timer: TimerId) {
+    if env.ui_timers.remove(&timer) {
+        env.host.cancel_timer(timer);
+    }
+}
+
+fn drop_click<Msg>(env: &mut Env<'_, Msg>) {
+    if let Some(track) = env.input.click.take() {
+        cancel_ui_timer(env, track.timer);
+    }
+}
+
+/// Ghi một lần nhấn trên `target`: đếm tiếp nếu cùng widget và hẹn còn, không thì về 1; hẹn lại 500 ms.
+fn register_click<Msg>(env: &mut Env<'_, Msg>, target: &WidgetId) {
+    let previous = env.input.click.take();
+    let count = match &previous {
+        Some(track) if track.target == *target => track.count.saturating_add(1),
+        _ => 1,
+    };
+    if let Some(track) = previous {
+        cancel_ui_timer(env, track.timer);
+    }
+    env.input.click_count = count;
+    // Hết ngân sách hẹn giờ thì thôi: lần nhấn kế tiếp tính lại từ 1.
+    if let Ok(timer) = env.host.set_timer_after(DOUBLE_CLICK) {
+        env.ui_timers.insert(timer);
+        env.input.click = Some(ClickTrack {
+            target: target.clone(),
+            count,
+            timer,
+        });
+    }
+}
+
+fn press<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
+    let index = env.index;
+    let mut changed = false;
+    // Lần nhả trước bị mất (nhả ngoài cửa sổ): bỏ capture cũ trước khi bắt đầu cái mới.
+    if let Some(stale) = env.runtime.capture_mut().press_while_captured() {
+        changed |= set_pressed(env.runtime, &stale, false);
+    }
+    match index.hit(position).filter(|node| !node.disabled) {
+        None => drop_click(env),
+        Some(node) => {
+            // Chỉ widget nhận click hoặc focus mới đếm nhấp; đích chỉ có `cursor_icon` thì cắt chuỗi nhấp.
+            if node.interactive {
+                register_click(env, &node.id);
+            } else {
+                drop_click(env);
+            }
+            if node.focusable {
+                user_focus(env, Some(node.id.clone()));
+            }
+            // Vừa bỏ capture cũ nên `begin` không thể lỗi; nếu lỗi thì bỏ qua, không có gì để nhấn.
+            if env.runtime.capture_mut().begin(node.id.clone()).is_ok() {
+                changed |= set_pressed(env.runtime, &node.id, true);
+            }
+        }
+    }
+    changed |= sync_pointer(index, env.runtime, env.input, env.host, true);
+    if changed {
+        env.host.request_redraw();
+    }
+    Routed::consumed()
+}
+
+fn release<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
+    let index = env.index;
+    let Some(owner) = env.runtime.capture().owner().cloned() else {
+        sync_and_redraw(env);
+        return Routed::consumed();
+    };
+    env.runtime.capture_mut().release(&owner);
+    set_pressed(env.runtime, &owner, false);
+    // Click: nhả trên đúng chủ capture và vẫn ở trong nó.
+    let clicked = index
+        .hit(position)
+        .filter(|node| !node.disabled && node.id == owner);
+    let messages = clicked.map_or_else(Vec::new, activation_messages);
+    // Luôn vẽ lại: trạng thái nhấn vừa đổi.
+    sync_pointer(index, env.runtime, env.input, env.host, true);
+    env.host.request_redraw();
+    Routed::messages(messages)
+}
+
+/// Thông điệp phát ra khi kích hoạt widget (nhấp hoặc phím).
+fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
+    match &node.behavior {
+        Behavior::Button { on_press } => on_press.iter().cloned().collect(),
+        Behavior::Inert => Vec::new(),
+    }
+}
+
+/// `FocusChanged(false)`: huỷ capture, bỏ trạng thái nhấn và chuỗi nhấp.
+pub(crate) fn window_focus_lost<Msg>(env: &mut Env<'_, Msg>) {
+    if let Some(owner) = env.runtime.capture_mut().window_focus_lost() {
+        set_pressed(env.runtime, &owner, false);
+    }
+    drop_click(env);
+    // Lần nhả của các phím đang giữ có thể không bao giờ tới; yêu cầu focus đang chờ cũng bị huỷ.
+    env.input.keyboard.window_focus_lost();
+}
+
+/// Sau khi dựng khung: chủ capture phải còn trong chỉ mục, không bị vô hiệu và không có vùng rỗng, không
+/// thì capture bị huỷ và trạng thái nhấn của nó bị xoá. Nếu không, nút bị vô hiệu (hay cuộn khỏi vùng nhìn) rồi
+/// bật lại (hiện lại) cùng id (reconcile giữ state vì id và loại không đổi) vẫn phát thông điệp khi nhả nút
+/// chuột đã nhấn từ trước. Vùng rỗng (kể cả bị cắt hoàn toàn) được coi như không còn tương tác được, cùng chính sách với focus
+/// (mục "Widget có vùng rỗng" ở `//!`); cắt một phần thì capture giữ nguyên.
+pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) {
+    let Some(owner) = runtime.capture().owner().cloned() else {
+        return;
+    };
+    if index
+        .node(&owner)
+        .is_none_or(|node| node.disabled || node.empty)
+    {
+        runtime.capture_mut().release(&owner);
+        set_pressed(runtime, &owner, false);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phím và văn bản
+// ---------------------------------------------------------------------------------------------
+
+/// Không kèm Ctrl/Alt/Logo (Shift được phép).
+fn is_plain(modifiers: Modifiers) -> bool {
+    !modifiers.ctrl && !modifiers.alt && !modifiers.logo
+}
+
+/// Widget này có cách xử lý riêng cho phím đó không (để nuốt, không chuyển tiếp cho app).
+fn handles_key<Msg>(node: &InputNode<Msg>, key: &Key, modifiers: Modifiers) -> bool {
+    match &node.behavior {
+        Behavior::Button { .. } => {
+            matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) && is_plain(modifiers)
+        }
+        Behavior::Inert => false,
+    }
+}
+
+/// Widget có chuyển tiếp cho app phím/chữ/IME mà nó không tự xử lý không? Chỉ widget "app đóng vai" (không có
+/// hành vi riêng, nhưng focus được) mới chuyển tiếp. Widget có hành vi riêng (nút) nuốt: nếu không thì
+/// Space kích hoạt nút sẽ để lại `TextInput(" ")` tới app, và chữ gõ khi nút đang focus sẽ tới app mà app
+/// không biết đích. Không có nhánh `_`: widget mới phải chọn.
+fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
+    match &node.behavior {
+        Behavior::Inert => true,
+        Behavior::Button { .. } => false,
+    }
+}
+
+/// Hành động mặc định của widget cho một lần nhấn phím (không lặp): `Some(thông điệp)` nếu widget đã xử lý (có
+/// thể rỗng). Lần lặp không bao giờ tới đây (nó theo bảng đường phím), nên không kích hoạt lại.
+fn key_action<Msg: Clone>(
+    node: &InputNode<Msg>,
+    key: &Key,
+    modifiers: Modifiers,
+) -> Option<Vec<Msg>> {
+    handles_key(node, key, modifiers).then(|| activation_messages(node))
+}
+
+fn focused_node<'a, Msg>(
+    index: &'a InputIndex<Msg>,
+    runtime: &UiRuntime,
+) -> Option<&'a InputNode<Msg>> {
+    runtime.focused().and_then(|id| index.node(id))
+}
+
+/// `Ui::on_key` đã dùng lần nhấn hay lần lặp (bước 1.1, 2): đích là app. Lần nhấn ghi mục [`KeyDest::App`]
+/// (lần lặp và lần nhả của nó bị nuốt), lần lặp giữ mục cũ; chữ đi kèm bị bỏ.
+pub(crate) fn key_handled_by_app<Msg>(
+    env: &mut Env<'_, Msg>,
+    key: &Key,
+    physical: PhysicalKey,
+    modifiers: Modifiers,
+    repeat: bool,
+) {
+    let keyboard = &mut env.input.keyboard;
+    if repeat {
+        keyboard.repeated(physical, key, modifiers, KeyDest::App);
+    } else {
+        keyboard.pressed(physical, key, modifiers, KeyDest::App);
+    }
+}
+
+/// Phím được nhấn hoặc lặp, sau khi `Ui::on_key` trả `Continue`. Lần nhấn: các bước 1.2 đến 1.5, đích được ghi
+/// vào bảng đường phím (khóa: phím vật lý `physical`). Lần lặp: đi tới đích đã ghi của lần nhấn cùng phím vật
+/// lý (bước 2), không xét focus.
+pub(crate) fn key_pressed<Msg: Clone>(
+    env: &mut Env<'_, Msg>,
+    key: &Key,
+    physical: PhysicalKey,
+    modifiers: Modifiers,
+    repeat: bool,
+) -> Routed<Msg> {
+    if repeat {
+        let dest = env.input.keyboard.route_of(physical, key);
+        let routed = route_key_repeat(env, key, modifiers, &dest);
+        env.input.keyboard.repeated(physical, key, modifiers, dest);
+        routed
+    } else {
+        let (dest, routed) = route_key_press(env, key, modifiers);
+        env.input.keyboard.pressed(physical, key, modifiers, dest);
+        routed
+    }
+}
+
+/// Bước 1.2 đến 1.5 cho một lần nhấn: đích (để ghi vào bảng) và kết quả.
+fn route_key_press<Msg: Clone>(
+    env: &mut Env<'_, Msg>,
+    key: &Key,
+    modifiers: Modifiers,
+) -> (KeyDest, Routed<Msg>) {
+    let index = env.index;
+    // 1.2: hợp phím thoát focus.
+    if escape_chord(env, key, modifiers) {
+        escape_focus(env);
+        return (KeyDest::Navigation, Routed::consumed());
+    }
+    let focused = focused_node(index, env.runtime);
+    // 1.3: widget đang focus nhận phím nó giữ, và mọi phím không phải phím điều hướng.
+    if let Some(node) = focused
+        && (node.capture.holds(key) || !KeyCapture::is_navigation(key))
+    {
+        let id = node.id.clone();
+        return match key_action(node, key, modifiers) {
+            Some(messages) => (KeyDest::Widget(id), Routed::messages(messages)),
+            None if forwards_unhandled(node) => {
+                (KeyDest::Forward(id.clone()), Routed::forward_to(id))
+            }
+            None => (KeyDest::Widget(id), Routed::consumed()),
+        };
+    }
+    // 1.4: Tab / Shift+Tab.
+    if is_tab(key, modifiers) {
+        tab_focus(env, modifiers.shift);
+        return (KeyDest::Navigation, Routed::consumed());
+    }
+    // 1.5: hành động mặc định của widget đang focus (nút: Enter).
+    if let Some(node) = focused
+        && let Some(messages) = key_action(node, key, modifiers)
+    {
+        return (KeyDest::Widget(node.id.clone()), Routed::messages(messages));
+    }
+    (KeyDest::Nobody, Routed::consumed())
+}
+
+/// Bước 2 cho một lần lặp có đích `dest` (tra từ bảng): chuyển tiếp tới đúng widget đã nhận lần nhấn, điều
+/// hướng lại nếu lần nhấn đã điều hướng, còn lại nuốt (không kích hoạt lại nút).
+fn route_key_repeat<Msg: Clone>(
+    env: &mut Env<'_, Msg>,
+    key: &Key,
+    modifiers: Modifiers,
+    dest: &KeyDest,
+) -> Routed<Msg> {
+    match dest {
+        KeyDest::Forward(target) => Routed::forward_to(target.clone()),
+        KeyDest::Navigation => {
+            if escape_chord(env, key, modifiers) {
+                escape_focus(env);
+            } else if is_tab(key, modifiers) {
+                tab_focus(env, modifiers.shift);
+            }
+            Routed::consumed()
+        }
+        KeyDest::Widget(_) | KeyDest::App | KeyDest::Nobody => Routed::consumed(),
+    }
+}
+
+fn escape_chord<Msg>(env: &Env<'_, Msg>, key: &Key, modifiers: Modifiers) -> bool {
+    env.input
+        .focus_escape
+        .as_ref()
+        .is_some_and(|chord| chord.matches(key, modifiers))
+}
+
+/// Tab / Shift+Tab không kèm Ctrl/Alt/Logo.
+fn is_tab(key: &Key, modifiers: Modifiers) -> bool {
+    matches!(key, Key::Named(NamedKey::Tab)) && is_plain(modifiers)
+}
+
+/// Phím được nhả: tới đích đã ghi của lần nhấn cùng phím vật lý (bước 3). Chỉ được chuyển tiếp nếu lần nhấn đã
+/// được chuyển tiếp, và tới đúng widget đó, không theo focus lúc nhả.
+pub(crate) fn key_released<Msg>(
+    env: &mut Env<'_, Msg>,
+    key: &Key,
+    physical: PhysicalKey,
+) -> Routed<Msg> {
+    match env.input.keyboard.released(physical, key) {
+        KeyDest::Forward(target) => Routed::forward_to(target),
+        KeyDest::Widget(_) | KeyDest::App | KeyDest::Navigation | KeyDest::Nobody => {
+            Routed::consumed()
+        }
+    }
+}
+
+/// `TextInput` (bước 4): chữ của lần nhấn vừa rồi đi theo đích của lần nhấn đó (chỉ đích chuyển tiếp nhận);
+/// văn bản độc lập (ô văn bản rỗng: dán, IME chốt chữ) như [`ime_to_focused`].
+pub(crate) fn text_input<Msg>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
+    match env.input.keyboard.take_text() {
+        Some(KeyDest::Forward(target)) => Routed::forward_to(target),
+        Some(KeyDest::Widget(_) | KeyDest::App | KeyDest::Navigation | KeyDest::Nobody) => {
+            Routed::consumed()
+        }
+        None => ime_to_focused(env),
+    }
+}
+
+/// `Ime*` và văn bản độc lập: chỉ đến widget đang focus; widget có hành vi riêng (nút) nuốt, widget "app đóng
+/// vai" chuyển tiếp cho app.
+pub(crate) fn ime_to_focused<Msg>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
+    match focused_node(env.index, env.runtime) {
+        Some(node) if forwards_unhandled(node) => Routed::forward_to(node.id.clone()),
+        _ => Routed::consumed(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::geometry::Size;
+    use crate::layouts::LayoutNode;
+
+    fn id(n: usize) -> WidgetId {
+        WidgetId::root().positional_child(n)
+    }
+
+    fn node(i: usize, parent: Option<usize>, end: usize, focusable: bool) -> InputNode<()> {
+        InputNode {
+            id: id(i),
+            parent,
+            end,
+            depth: usize::from(parent.is_some()),
+            rect: Rect::new(Point::new(0.0, 0.0), Size::new(10.0, 10.0)),
+            clip: None,
+            behavior: Behavior::Inert,
+            disabled: false,
+            focusable,
+            capture: KeyCapture::NONE,
+            cursor: CursorIcon::Default,
+            target: focusable,
+            interactive: focusable,
+            empty: false,
+        }
+    }
+
+    fn focus_of(ids: &[usize]) -> FocusIndex {
+        FocusIndex {
+            order: ids.iter().map(|&i| id(i)).collect(),
+        }
+    }
+
+    #[test]
+    fn step_cycles_forward_and_backward() {
+        let f = focus_of(&[1, 2, 3]);
+        assert_eq!(f.step(None, false), Some(&id(1)));
+        assert_eq!(f.step(None, true), Some(&id(3)));
+        assert_eq!(f.step(Some(&id(3)), false), Some(&id(1)), "quay vòng");
+        assert_eq!(f.step(Some(&id(1)), true), Some(&id(3)), "quay vòng lùi");
+        assert_eq!(f.step(Some(&id(2)), false), Some(&id(3)));
+        assert_eq!(
+            f.step(Some(&id(9)), false),
+            Some(&id(1)),
+            "ngoài phạm vi: về đầu"
+        );
+        assert_eq!(focus_of(&[]).step(None, false), None);
+    }
+
+    #[test]
+    fn skip_subtree_jumps_over_descendants_and_ends_in_none_when_alone() {
+        let parent = id(1);
+        let child = parent.positional_child(0);
+        let f = FocusIndex {
+            order: vec![parent.clone(), child.clone(), id(2)],
+        };
+        assert_eq!(f.skip_subtree(&parent), Some(&id(2)));
+        assert_eq!(f.skip_subtree(&id(2)), Some(&parent), "quay vòng");
+        let lone = focus_of(&[1]);
+        assert_eq!(lone.skip_subtree(&id(1)), None);
+        assert_eq!(
+            f.skip_subtree(&id(7)),
+            Some(&parent),
+            "không thuộc phạm vi: như Tab"
+        );
+    }
+
+    /// Phạm vi modal: hit-test chỉ xét cây con của nút gốc phạm vi, phần còn lại bị chặn.
+    #[test]
+    fn a_scope_blocks_hits_outside_its_subtree() {
+        // 0: nền (focus được); 1: modal; 2: con của modal (focus được).
+        let mut nodes = vec![
+            node(0, None, 3, true),
+            node(1, Some(0), 3, false),
+            node(2, Some(1), 3, true),
+        ];
+        nodes[1].rect = Rect::new(Point::new(2.0, 2.0), Size::new(4.0, 4.0));
+        nodes[2].rect = Rect::new(Point::new(3.0, 3.0), Size::new(2.0, 2.0));
+        let index = InputIndex {
+            by_id: nodes
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (n.id.clone(), i))
+                .collect(),
+            nodes,
+            focus: focus_of(&[2]),
+            scope: Some(1..3),
+        };
+        assert_eq!(index.hit(Point::new(3.5, 3.5)).map(|n| &n.id), Some(&id(2)));
+        assert!(
+            index.hit(Point::new(8.0, 8.0)).is_none(),
+            "ngoài modal bị chặn dù nền focus được"
+        );
+        assert!(
+            index.hit(Point::new(2.5, 2.5)).is_none(),
+            "modal không phải đích"
+        );
+    }
+
+    #[test]
+    fn build_computes_parent_end_and_hit_order() {
+        use crate::components::Element;
+        let tree: Element<()> = Element::column(vec![
+            Element::row(vec![Element::label("a"), Element::button("b", ())]),
+            Element::button("c", ()),
+        ]);
+        let layout = LayoutTree::from_nodes(
+            crate::runtime::resolve_ids(&tree)
+                .unwrap()
+                .into_iter()
+                .map(|w| {
+                    LayoutNode::new(
+                        w.id,
+                        w.tag,
+                        Rect::new(Point::new(0.0, 0.0), Size::new(10.0, 10.0)),
+                    )
+                })
+                .collect(),
+        );
+        let index = InputIndex::build(&tree, &layout);
+        let parents: Vec<_> = index.nodes.iter().map(|n| n.parent).collect();
+        assert_eq!(parents, [None, Some(0), Some(1), Some(1), Some(0)]);
+        let ends: Vec<_> = index.nodes.iter().map(|n| n.end).collect();
+        assert_eq!(ends, [5, 4, 3, 4, 5]);
+        // Mọi nút cùng một rect: nút sau trong duyệt trước nằm trên, là nút "c".
+        assert_eq!(index.hit(Point::new(1.0, 1.0)).map(|n| &n.id), Some(&id(1)));
+        assert_eq!(index.focus.order.len(), 2);
+    }
+
+    /// Cây `column[a, m[b, c], d]` (nút 0..=5 theo thứ tự duyệt trước), chỉ mục có phạm vi focus là cây con
+    /// của `m` (nút 2, `2..5`): U-OVERLAY chưa điền `focus_scope_root` nên phạm vi được ép ở đây.
+    fn modal_scoped() -> (Element<()>, InputIndex<()>) {
+        let tree: Element<()> = Element::column(vec![
+            Element::button("a", ()).with_key("a"),
+            Element::panel(vec![
+                Element::button("b", ()).with_key("b"),
+                Element::button("c", ()).with_key("c"),
+            ])
+            .with_key("m"),
+            Element::button("d", ()).with_key("d"),
+        ]);
+        let layout = LayoutTree::from_nodes(
+            crate::runtime::resolve_ids(&tree)
+                .unwrap()
+                .into_iter()
+                .map(|w| {
+                    LayoutNode::new(
+                        w.id,
+                        w.tag,
+                        Rect::new(Point::new(0.0, 0.0), Size::new(10.0, 10.0)),
+                    )
+                })
+                .collect(),
+        );
+        let built = InputIndex::build(&tree, &layout);
+        assert_eq!(built.nodes.len(), 6);
+        assert_eq!(built.focus.order.len(), 4, "không phạm vi: cả bốn nút");
+        let scope = built.nodes[2].end;
+        assert_eq!(scope, 5, "m chứa b và c");
+        let index = InputIndex::with_scope(built.nodes, Some(2..scope));
+        (tree, index)
+    }
+
+    /// Hợp đồng cho U-OVERLAY: thứ tự Tab chỉ gồm widget focus được trong phạm vi modal.
+    #[test]
+    fn the_focus_order_is_limited_to_the_scope() {
+        let (_, index) = modal_scoped();
+        let (a, b, c, d) = (
+            index.nodes[1].id.clone(),
+            index.nodes[3].id.clone(),
+            index.nodes[4].id.clone(),
+            index.nodes[5].id.clone(),
+        );
+        assert_eq!(index.focus.order, [b.clone(), c.clone()]);
+        assert_eq!(index.focus.step(None, false), Some(&b));
+        assert_eq!(
+            index.focus.step(Some(&c), false),
+            Some(&b),
+            "quay vòng trong modal"
+        );
+        assert_eq!(index.focus.step(Some(&b), true), Some(&c));
+        assert_eq!(
+            index.focus.step(Some(&a), false),
+            Some(&b),
+            "focus đang ở ngoài modal: Tab vào trong"
+        );
+        // `UiCx::focus` chỉ nhận id mà `contains` chấp nhận.
+        assert!(index.focus.contains(&b) && index.focus.contains(&c));
+        assert!(!index.focus.contains(&a), "nền ngoài modal bị từ chối");
+        assert!(!index.focus.contains(&d), "nền ngoài modal bị từ chối");
+    }
+
+    #[test]
+    fn settle_focus_drops_a_focus_or_request_outside_the_scope() {
+        let (tree, index) = modal_scoped();
+        let (a, c, d) = (
+            index.nodes[1].id.clone(),
+            index.nodes[4].id.clone(),
+            index.nodes[5].id.clone(),
+        );
+        let mut runtime = UiRuntime::new();
+        runtime.reconcile(&tree).unwrap();
+        runtime.set_focus(Some(a));
+        settle_focus(&index.focus, &mut runtime, None);
+        assert_eq!(runtime.focused(), None, "focus ra ngoài phạm vi bị bỏ");
+        settle_focus(&index.focus, &mut runtime, Some(d));
+        assert_eq!(runtime.focused(), None, "yêu cầu focus ngoài phạm vi bị bỏ");
+        settle_focus(&index.focus, &mut runtime, Some(c.clone()));
+        assert_eq!(runtime.focused(), Some(&c));
+    }
+}

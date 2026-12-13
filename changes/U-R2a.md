@@ -24,10 +24,10 @@ Thêm biến thể `ElementKind`, hoặc trường vào `StyleProps`, `LayoutPro
 `EnvChange` mà chưa phân loại thì **không biên dịch được**:
 
 - `ElementKind`: `match` đầy đủ trong `kind_facts`; mỗi trường của từng biến thể được destructure đủ.
-- `StyleProps`, `LayoutProps`, `WidgetState`: destructuring đầy đủ trong `classify_style`, `classify_layout`,
-  `classify_state`.
+- `StyleProps`, `LayoutProps`, `InteractionProps`, `WidgetState`: destructuring đầy đủ trong `classify_style`,
+  `classify_layout`, `classify_interaction`, `classify_state`.
 - `Element` có trường riêng, không destructure được từ `invalidation.rs`, nên `classify` đi qua accessor; người gác
-  là test `components::tests::every_element_field_is_known_to_classify` (destructure đủ sáu trường; thêm trường thì
+  là test `components::tests::every_element_field_is_known_to_classify` (destructure đủ bảy trường; thêm trường thì
   test không biên dịch). Đây là phần **duy nhất** mã nằm ngoài `invalidation.rs` và `lib.rs` (một test, không đổi
   hành vi).
 - Phía test: `table_covers_every_field` dựng danh sách thuộc tính bằng destructuring đầy đủ rồi đòi mỗi thuộc tính có
@@ -51,13 +51,35 @@ Thêm biến thể `ElementKind`, hoặc trường vào `StyleProps`, `LayoutPro
 - **`Button.on_press`** chỉ so `Some`/`None`; không so giá trị `Msg`, nên `classify` không đòi `Msg: PartialEq`.
 - `f32` so bằng `PartialEq`: `NaN` luôn cho bit (dư bit, không bao giờ thiếu bit); có test.
 
+## Gộp với U6: `WidgetState.focused` và `InteractionProps`
+
+U6 thêm `WidgetState::focused` và trường `Element::interaction` (`InteractionProps`: `focusable`, `key_capture`,
+`cursor`), nên sau khi gộp `main` (có U-R2a) vào nhánh U6 mã không biên dịch (literal và pattern `WidgetState` đủ
+trường trong test của `invalidation.rs`; người gác `Element` thiếu `interaction`). Đúng như H1 định: không thêm `..`,
+mà phân loại từng trường (nguyên tắc bit sinh ra ⊇ bit tối thiểu, đối chiếu với mã `layout`/`paint` thật):
+
+- **`WidgetState.focused` → `PAINT`.** `layout` không đọc focus; `paint` đọc nó (qua `PaintInput::focused`, cùng giá trị
+  với `WidgetState::focused`) để phát vòng focus, vẽ sau cùng ngoài thứ tự cây. Không có style nào đổi hình học theo
+  focus, nên không cần `LAYOUT`. Vòng focus là segment riêng (H4), lan truyền sang node cũ/node mới theo quy tắc 4.
+  Khớp hàng `WidgetState.focused` của ADR 0017 QĐ-2.
+- **`InteractionProps.*` → không bit.** `layout` và `paint` không đọc trường nào: `key_capture` chỉ dùng khi định tuyến
+  phím, hình `cursor` đi thẳng tới `UiHost::set_cursor`; hệ quả nhìn thấy được đi qua state (`focusable` đổi làm focus
+  bị bỏ/chuyển lúc chốt khung → `WidgetState.focused`; `cursor` có/không làm node thành/thôi là đích hover →
+  `WidgetState.hovered`), cả hai đã cho `PAINT` qua `classify_state`. Khớp hàng `InteractionProps.*` → `NONE` của ADR.
+  Vẫn destructure đủ (`classify_interaction`) để trường mới phải được quyết.
+- Focus của **cửa sổ** (`window_focused`) cũng đổi vòng focus nhưng không nằm trong `WidgetState`: U-R3 phải coi nó là
+  phụ thuộc vẽ của node đang focus (đã ghi ở rustdoc module).
+
+Test: hàng `interaction.focusable`, `interaction.key_capture`, `interaction.cursor` (kể cả hàng đổi tương tác cùng một
+thuộc tính vẽ → chỉ `PAINT`) và `state.focused` (bật/tắt, cùng hover/press, cùng cuộn → `LAYOUT | PAINT`);
+`table_covers_every_field` đòi đủ hàng cho mọi trường mới. Không cần đổi ADR cho hai trường này.
+
 ## Chưa có trong mã nên chưa có hàng test
 
-Hàng của bảng QĐ-2 nhưng nguồn chưa tồn tại ở nhánh này: `InteractionProps.*`, `WidgetState.focused` và focus của cửa sổ
-(U6), `scroll_offset` có giới hạn và thanh cuộn (U7), canvas và `paint_key` (U-CANVAS). WP thêm chúng phải thêm hàng
-vào bảng ở `invalidation.rs` và nhánh vào hàm phân loại; destructuring đầy đủ bắt buộc điều đó với trường mới của
-`WidgetState`, `StyleProps`, `LayoutProps` và biến thể mới của `ElementKind`. `InteractionProps` thì chưa tồn tại: khi
-thêm phải thêm destructuring vào `classify`.
+Hàng của bảng QĐ-2 nhưng nguồn chưa tồn tại ở nhánh này: `scroll_offset` có giới hạn và thanh cuộn (U7), canvas và
+`paint_key` (U-CANVAS). WP thêm chúng phải thêm hàng vào bảng ở `invalidation.rs` và nhánh vào hàm phân loại;
+destructuring đầy đủ bắt buộc điều đó với trường mới của `WidgetState`, `StyleProps`, `LayoutProps`,
+`InteractionProps` và biến thể mới của `ElementKind`.
 
 ## Chi phí
 

@@ -1,17 +1,19 @@
-//! Quy tắc pointer capture (experimental): kiểu dữ liệu và hàm thuần, chưa nối vào sự kiện.
+//! Quy tắc pointer capture (experimental): kiểu dữ liệu và hàm thuần; `dispatch` nối vào sự kiện con trỏ.
 //!
 //! Capture là việc một widget nhận mọi sự kiện con trỏ (kể cả khi con trỏ đã ra ngoài nó) từ lúc nhấn
 //! đến lúc thả. Quy tắc:
 //! - Tại một thời điểm chỉ có một capture; `begin` khi đã có chủ khác là lỗi, không cướp.
 //! - Chủ tự nhả bằng `release`; widget khác không nhả hộ được.
 //! - Capture bị HỦY khi: widget chủ bị xóa khỏi cây (`widgets_removed`), cửa sổ mất focus
-//!   (`window_focus_lost`), hoặc cửa sổ nhận `PointerLeft` (`pointer_left`). Các hàm hủy trả về id chủ cũ
-//!   (nếu có) để nơi gọi báo "mất capture" cho widget đó (trừ trường hợp widget đã bị xóa).
+//!   (`window_focus_lost`), hoặc có lần nhấn mới trong lúc capture còn (`press_while_captured`, chống kẹt
+//!   khi nền tảng không gửi lần nhả ở ngoài cửa sổ). Các hàm hủy trả về id chủ cũ (nếu có) để nơi gọi báo
+//!   "mất capture" cho widget đó (trừ trường hợp widget đã bị xóa).
 //!
-//! Hợp đồng `PointerLeft` (tạm thời): ở U2 `PointerLeft` hủy capture ngay. Đây CHƯA phải hành vi cuối: kéo
-//! thanh cuộn, slider hay drag-and-drop ra ngoài cửa sổ cần phân biệt "con trỏ rời cửa sổ" với "hủy hẳn"
-//! (pointer cancel, mất focus, nhả nút). Việc tách và nghiệm thu kéo ra ngoài cửa sổ làm ở U6, khi nối
-//! capture vào sự kiện thật; đến lúc đó `pointer_left` sẽ đổi hành vi.
+//! Hợp đồng `PointerLeft` (đổi hành vi ở U6): con trỏ rời cửa sổ KHÔNG hủy capture, vì kéo thanh cuộn,
+//! slider hay drag-and-drop ra ngoài cửa sổ vẫn phải tiếp tục và kết thúc bằng lần nhả nút. [`PointerCapture::pointer_left`]
+//! giữ lại để nơi gọi không đổi, nhưng luôn trả `None` và không đổi gì. Chưa kiểm trên máy thật việc
+//! engine có gửi lần nhả ở ngoài cửa sổ hay không (U2-result, câu 1): nếu không gửi thì lần nhấn kế tiếp (hoặc
+//! mất focus cửa sổ) là lối thoát.
 
 use crate::id::WidgetId;
 use std::fmt;
@@ -94,10 +96,16 @@ impl PointerCapture {
         self.owner.take()
     }
 
-    /// Experimental: Hủy capture khi cửa sổ nhận `PointerLeft`. Trả chủ cũ nếu có.
-    /// Hành vi tạm thời của U2, sẽ đổi ở U6 (xem hợp đồng ở đầu tệp).
-    pub fn pointer_left(&mut self) -> Option<WidgetId> {
+    /// Experimental: Hủy capture khi có `PointerButton` `Pressed` mới trong lúc capture còn (lần nhả trước
+    /// đã bị mất, ví dụ nhả ở ngoài cửa sổ mà nền tảng không báo). Trả chủ cũ nếu có.
+    pub fn press_while_captured(&mut self) -> Option<WidgetId> {
         self.owner.take()
+    }
+
+    /// Experimental: Cửa sổ nhận `PointerLeft`. Từ U6 KHÔNG hủy capture (xem hợp đồng ở đầu tệp), nên luôn
+    /// trả `None` và không đổi gì. Giữ lại để mã gọi cũ biên dịch được.
+    pub fn pointer_left(&mut self) -> Option<WidgetId> {
+        None
     }
 }
 
@@ -199,11 +207,25 @@ mod tests {
     }
 
     #[test]
-    fn pointer_left_cancels_capture() {
+    fn pointer_left_no_longer_cancels_capture() {
         let mut c = PointerCapture::new();
         c.begin(id(1)).unwrap();
-        assert_eq!(c.pointer_left(), Some(id(1)));
-        assert_eq!(c.owner(), None);
         assert_eq!(c.pointer_left(), None);
+        assert_eq!(
+            c.owner(),
+            Some(&id(1)),
+            "kéo ra ngoài cửa sổ vẫn giữ capture"
+        );
+        assert_eq!(c.pointer_left(), None);
+    }
+
+    #[test]
+    fn a_new_press_while_captured_cancels_the_stale_capture() {
+        let mut c = PointerCapture::new();
+        assert_eq!(c.press_while_captured(), None, "không có gì để hủy");
+        c.begin(id(1)).unwrap();
+        assert_eq!(c.press_while_captured(), Some(id(1)));
+        assert_eq!(c.owner(), None);
+        assert_eq!(c.begin(id(2)), Ok(()), "capture mới bắt đầu được");
     }
 }
