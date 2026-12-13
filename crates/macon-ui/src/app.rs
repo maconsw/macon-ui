@@ -776,8 +776,9 @@ where
 
     /// Kết quả `paint` thành danh sách để `draw`. Lỗi `paint` ghi vào `last_error` và cho **danh sách rỗng**:
     /// không có danh sách tốt cuối để giữ, vì `rebuild` đã chốt cây và runtime mới trước khi `paint` chạy (khác
-    /// lỗi ở `view`/`reconcile`/`layout`, nơi `rebuild` giữ nguyên trạng thái tốt). Hiện không chạm tới qua
-    /// API công khai vì `paint` (bản giữ chỗ) luôn trả `Ok`.
+    /// lỗi ở `view`/`reconcile`/`layout`, nơi `rebuild` giữ nguyên trạng thái tốt). Chạm tới qua API công khai: painter
+    /// của một canvas trả danh sách có clip lồng đã ở độ sâu `MAX_CLIP_DEPTH`, nên bọc thêm `ClipGroup` của canvas
+    /// thì `paint` trả `PaintError::Clip`.
     fn list_or_empty(&mut self, painted: Result<DisplayList, PaintError>) -> DisplayList {
         match painted {
             Ok(list) => list,
