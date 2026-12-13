@@ -30,16 +30,18 @@ Chi tiết ở `//!` của `widgets/modal.rs` (cấu trúc, layout, vẽ) và `d
   (hook `focus_scope_root` mà U6 để sẵn).
 - **Mở.** Widget đang focus được lưu vào ngăn xếp trong `UiRuntime`; focus vào `initial_focus` (khóa của widget
   trong modal), không có thì widget focus được đầu tiên, không có nữa thì không ai giữ focus.
-- **Đóng** (modal biến mất, hoặc bị đặt lại vì đổi loại): trả focus về widget đã lưu nếu nó còn trong phạm vi focus mới
-  và focus hiện tại không còn dùng được. `UiCx::focus` đang chờ thắng focus ban đầu và focus trả về.
+- **Đóng** (modal biến mất, hoặc bị đặt lại vì đổi loại): focus về ký ức của tầng ngay dưới theo cây nếu nó còn focus
+  được trong phạm vi mới, không thì widget ban đầu của modal ngay dưới, hoặc `None` nếu bên dưới là nền (mục "Vòng đời
+  `restore`"). `UiCx::focus` đang chờ thắng focus ban đầu và focus trả về.
 - **Esc** là bước **1.6** của thứ tự phím (sau `Ui::on_key`, sau widget đang focus nếu nó giữ Esc, sau hành động mặc
   định của widget): phát `on_dismiss` của modal trên cùng; bị nuốt kể cả khi modal không có `on_dismiss` hay bị vô hiệu.
   `TextInput` (U8b)
   vì thế chỉ chặn Esc khi có `on_cancel` (đặt `KeyCapture::with_escape(true)` khi có `on_cancel`).
 - **Hai modal chồng nhau:** modal đứng sau trong cây là modal trên, **bất kể thứ tự mở**: nó giữ focus, Tab, nhấp và Esc.
-  Ngăn xếp khôi phục focus luôn theo thứ tự cây. Đóng modal trên thì focus về nơi nó đã lưu (thường trong modal dưới);
-  đóng modal dưới trước thì focus đã lưu của nó truyền cho modal trên. Modal mở sau nhưng nằm dưới không lấy focus: nó
-  nhận focus đã lưu của modal trên, còn modal trên nay lưu widget đầu tiên (hoặc `initial_focus`) của nó.
+  Ngăn xếp khôi phục focus luôn theo thứ tự cây và tính lại mỗi khung từ ký ức của từng tầng: đóng modal trên thì focus
+  về widget cũ trong modal dưới; đóng modal dưới trước thì modal trên nay trả về nền; modal mở sau nhưng nằm dưới không
+  lấy focus và chưa có ký ức (đóng modal trên thì focus vào widget ban đầu của nó); đổi chỗ hai modal thì modal lên trên
+  cùng nhận lại focus nó đã có.
 - **Vô hiệu** (`.disabled(true)` trên modal): vẫn chặn và vẫn giữ phạm vi focus; không phát `on_dismiss` ở đường nào
   (`activation_messages` trả rỗng cho nút vô hiệu, dùng chung cho nhả chuột, phím và Esc); scrim, nền, viền mờ theo alpha
   vô hiệu. Không lan xuống nội dung (như `Panel`).
@@ -62,6 +64,55 @@ vẫn chặn phần bên dưới. **Một luật vùng nhìn:** widget trong câ
 | Nút trong modal **ngoài viewport** (nội dung cao hơn cửa sổ) | không trúng | không click | (như hàng 1, theo widget đang focus) | bỏ qua | không focus được |
 | Mở modal **dưới** khi modal trên đang mở | | | | focus ở modal trên không đổi | |
 | Đóng modal trên cùng | | | | focus về nơi đã lưu: widget cũ trong modal ngay dưới, hoặc (nếu modal dưới mở sau) widget đầu/`initial_focus` của nó | |
+
+## Vòng đời `restore` của modal (review overlay-r2)
+
+Lớp lỗi chung của r1 (thứ tự modal) và r2 (đích trả focus): `restore` từng được **lưu cố định** vào mục ngăn xếp lúc
+modal mở và chỉ được vá ở vài đường (đóng modal dưới), nên thay modal trong cùng khung hay đổi thứ tự hai modal làm mất
+đích trả. Mô hình mới tính lại từ **ký ức của từng tầng**, mỗi khung:
+
+- **Tầng** = nền + mỗi modal đang mở (định danh bằng id của nút `modal`), xếp theo **thứ tự cây** (`modal_layers`); tầng
+  cuối là tầng trên cùng (`focus_scope_root`).
+- **Ký ức** của một tầng = widget giữ focus lần cuối khi tầng đó ở trên cùng. Ký ức của tầng trên cùng là chính focus
+  hiện tại; ký ức của các tầng dưới được lưu.
+- **`restore` của modal ở vị trí k** = ký ức của tầng ngay dưới nó (k − 1; modal dưới cùng: nền). Đây là đích trả focus
+  khi modal đó đóng: chuỗi trả đi theo **thứ tự tầng hiện tại**, không theo thứ tự mở hay chỉ số cũ.
+- **Mỗi khung** (`settle_overlays`, sau `reconcile`, trước `settle_focus`): (1) đọc ký ức cũ từ ngăn xếp cũ (tầng trên
+  cùng cũ: focus sau `reconcile`); (2) modal đã đóng (biến mất, hoặc trong `gone`: bị xoá/đặt lại) mất tầng cùng ký ức;
+  modal mới (kể cả mở lại cùng id) có ký ức rỗng; (3) ký ức trỏ tới widget đã rời cây (không còn nút, hoặc trong `gone`)
+  bị **xoá ngay**: widget cùng id quay lại sau là widget mới, không được trả; widget vô hiệu hay vùng rỗng **giữ** ký
+  ức (trạng thái tạm), chỉ được kiểm lúc trả; (4) dựng ngăn xếp mới theo thứ tự cây với `restore` = ký ức tầng dưới;
+  (5) **tầng trên cùng đổi** (id khác, hoặc cùng id nhưng vừa mở) thì focus = ký ức của tầng trên cùng mới nếu nó còn
+  focus được trong phạm vi mới; không thì widget ban đầu của modal (`initial_focus`, rồi widget focus được đầu tiên) hoặc
+  `None` cho nền; tầng trên cùng không đổi thì focus không đổi; (6) `UiCx::focus` đang chờ rồi `settle_focus` áp sau.
+
+Ký hiệu: `[A(c), B(a2)]` = cây có modal A rồi B (B trên cùng), `restore` của A là `c` (canvas), của B là `a2` (widget của
+A); `—` = ký ức rỗng; `đầu(X)` = `initial_focus`/widget focus được đầu tiên của X. Hàng 1–12: test `row_N_...` ở
+`tests/modal_lifecycle.rs`; hàng 13: `a_modal_replaced_by_another_kind_counts_as_closed`, hàng 14:
+`a_failed_rebuild_keeps_the_modal_and_the_saved_focus` (cả hai ở `tests/modal.rs`).
+
+| # | Sự kiện | Trước (ngăn xếp, focus) | Sau: focus | Sau: ngăn xếp |
+|---|---|---|---|---|
+| 1 | Mở A | `[]`, `c` | `đầu(A)` | `[A(c)]` |
+| 2 | Mở B trên A | `[A(c)]`, `a2` | `đầu(B)` | `[A(c), B(a2)]` |
+| 3 | Đóng B (trên cùng) | `[A(c), B(a2)]`, `b1` | `a2` nếu còn focus được, không thì `đầu(A)` | `[A(c)]` |
+| 4 | Đóng A (cuối cùng) | `[A(c)]`, `a1` | `c` nếu còn focus được, không thì `None` | `[]` |
+| 5 | Thay A bằng B trong cùng khung | `[A(c)]`, `a1` | `đầu(B)` | `[B(c)]`: B **kế thừa** ký ức nền; đóng B → `c` |
+| 6 | Đổi thứ tự `[A,B]` → `[B,A]` | `[A(c), B(a2)]`, `b2` | `a2` (ký ức của A) nếu còn focus được, không thì `đầu(A)` | `[B(c), A(b2)]`; đóng A → `b2`; đóng B → `c` |
+| 7 | Mở A **dưới** B (cây `[A,B]`, A mới) | `[B(c)]`, `b2` | `b2` (không đổi) | `[A(c), B(—)]`; đóng B → `đầu(A)` |
+| 8 | Đóng A **dưới** B | `[A(c), B(a2)]`, `b1` | `b1` (không đổi) | `[B(c)]` |
+| 9 | Hai modal mở cùng khung | `[]`, `c` | `đầu(B)` | `[A(c), B(—)]` |
+| 10 | Widget đích bị **xoá** (`c` rời cây khi A mở) | `[A(c)]`, `a1` | `a1` | `[A(—)]`; `c` quay lại rồi đóng A → `None` |
+| 11 | Widget đích **vô hiệu** hoặc **ẩn** (vùng rỗng) | `[A(c)]`, `a1` | `a1` | `[A(c)]`; đóng A khi `c` còn vô hiệu/ẩn → `None` (nền) / `đầu` (modal); đã bật lại → `c` |
+| 12 | **Nền đổi** (thêm/xoá/đổi chỗ widget khác, id của `c` giữ) | `[A(c)]`, `a1` | `a1` | `[A(c)]`; đóng A → `c` |
+| 13 | Modal bị **đặt lại** (đổi loại tại cùng id) | `[A(c)]`, `a1` | như đóng A rồi (nếu vẫn là modal) mở A mới | như 4 rồi 1 |
+| 14 | Khung **lỗi** (`view`/`reconcile`/`layout`) | bất kỳ | không đổi | không đổi (runtime cũ được giữ) |
+
+**Mô hình ngẫu nhiên.** `tests/modal_lifecycle.rs` có một mô hình thuần dữ liệu của bảng trên (không đọc gì của
+`macon-ui` ngoài id), so với `UiApp` thật qua `Harness` trên 1.200 chuỗi (PRNG splitmix64 tự viết, hạt cố định), mỗi
+chuỗi 16 bước chọn ngẫu nhiên trong: mở modal ở vị trí bất kỳ (kể cả dưới modal khác), đóng, thay trong cùng khung,
+đổi chỗ hai modal, hai thay đổi bất kỳ trong cùng một khung, xoá/thêm lại, vô hiệu/bật, ẩn/hiện một widget bất kỳ (nền
+hoặc modal), Tab, nhấp một widget; so focus sau mỗi bước và sau khi đóng lần lượt mọi modal còn lại ở cuối chuỗi.
 
 ## Hàng trong bảng `classify` (ADR 0017 QĐ-2, H1)
 
@@ -167,8 +218,6 @@ cần `block: false`, `focus_scope_root`), `invalidation.rs` (`KindFacts`, `kind
   widget mới đặt lại `set_ime_cursor_area`): chờ U8b.
 - Nhiều modal lồng nhau theo cây (modal trong nội dung modal) chưa có test riêng; `focus_scope_root` chọn nút `modal`
   sau cùng theo thứ tự duyệt trước (luôn là hậu duệ), nên phạm vi là modal trong cùng.
-- App **đổi chỗ** hai modal đang mở trong cây (không mở/đóng gì): modal trên cùng đổi mà không có lần mở; focus đang ở modal
-  cũ bị `settle_focus` bỏ (không ai giữ focus) chứ không chuyển vào modal trên cùng mới. Chưa có test.
 - Luật "ngoài viewport là vùng rỗng" chỉ áp cho cây con của modal; ngoài modal, widget tràn khỏi cửa sổ vẫn focus được như
   U6 (chờ U7 cuộn bằng tay xét lại cho cả cây).
 
