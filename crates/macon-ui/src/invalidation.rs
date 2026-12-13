@@ -39,7 +39,7 @@
 //! | `TabBar`: số tab, khoá hoặc thứ tự tab đổi; `min_width`, `max_width` | `LAYOUT \| PAINT` (hình học các tab trong node đổi; không phải `STRUCTURE`: tab không có `WidgetId` riêng) |
 //! | `TabBar.selected`; `Tab.label`, `Tab.status` (cả huy hiệu), `Tab.on_close`: `Some` ↔ `None` | `PAINT` (bề rộng tab không phụ thuộc nhãn hay huy hiệu) |
 //! | `Tab.on_select`, `Tab.on_close`: giá trị `Msg` khác | không bit nào (như `Button.on_press`) |
-//! | `WidgetState.scroll_offset` | `LAYOUT` (chỉ dời vị trí con, không đo lại chữ) |
+//! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (dời vị trí con **và** là đầu vào vẽ của chính node: dải tab của `TabBar` cuộn ngang theo nó, không đổi `rect` của node nên quy tắc 3 không bắt được) |
 //! | theme | `LAYOUT \| PAINT` toàn cây |
 //! | viewport | `LAYOUT` toàn cây |
 //! | `scale_factor` | `LAYOUT \| PAINT` toàn cây (xem ghi chú dưới) |
@@ -468,7 +468,9 @@ pub(crate) fn classify<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> Invalidat
 
 /// Phân loại thay đổi `WidgetState` của **một** node (do setter của runtime gọi, H5).
 ///
-/// `scroll_offset` cho `LAYOUT` (chỉ vị trí con dời; không đo lại), `hovered` và `pressed` cho `PAINT`.
+/// `scroll_offset` cho `LAYOUT | PAINT` (con dời vị trí, không đo lại chữ; **và** là đầu vào vẽ của chính node,
+/// ví dụ dải tab của `TabBar`), `hovered` và `pressed` cho `PAINT`. `classify_state` không biết `tag`, nên
+/// `LAYOUT | PAINT` là siêu tập an toàn cho cả `ScrollView` lẫn `TabBar`.
 // Chưa có người gọi ngoài test cho tới U-R3 (setter state đánh dấu bit).
 #[allow(dead_code, reason = "hợp đồng của U-R2a; U-R3 gọi trong setter state")]
 pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidation {
@@ -484,7 +486,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
     } = new;
     let mut bits = Invalidation::NONE;
     if old_scroll != new_scroll {
-        bits |= Invalidation::LAYOUT;
+        bits |= LAYOUT_PAINT;
     }
     if old_hovered != new_hovered || old_pressed != new_pressed {
         bits |= Invalidation::PAINT;
@@ -1301,13 +1303,13 @@ mod tests {
                 "state.scroll_offset",
                 base(),
                 st(12.0, false, false),
-                LAYOUT,
+                LAYOUT | PAINT,
             ),
             (
                 "state.scroll_offset",
                 st(12.0, false, false),
                 base(),
-                LAYOUT,
+                LAYOUT | PAINT,
             ),
             ("state.hovered", base(), st(0.0, true, false), PAINT),
             ("state.hovered", st(0.0, true, false), base(), PAINT),
@@ -1323,7 +1325,7 @@ mod tests {
                 "state.scroll_offset",
                 st(f32::NAN, false, false),
                 st(f32::NAN, false, false),
-                LAYOUT,
+                LAYOUT | PAINT,
             ),
         ]
     }
