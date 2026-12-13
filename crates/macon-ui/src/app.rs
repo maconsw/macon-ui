@@ -42,7 +42,7 @@ use crate::paint::{PaintError, PaintInput, paint_frames};
 use crate::runtime::{EventFlow, KeyPress, ReconcileError, Ui, UiRuntime};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
-use crate::widgets::canvas::ClickStep;
+use crate::widgets::canvas::{ClickStep, NoTimers};
 use crate::widgets::scroll::{self, ScrollIntent};
 use crate::widgets::tabs::TabFrames;
 
@@ -665,7 +665,7 @@ where
         let _ = self
             .runtime
             .canvas_life_mut()
-            .click_step(ClickStep::Cut, || None);
+            .click_step(ClickStep::Cut, &mut NoTimers);
     }
 
     /// Experimental: Trả ứng dụng bên trong, bỏ phần còn lại của `UiApp` (runtime, layout, cây đã dựng). Dùng để
@@ -805,7 +805,7 @@ where
                     // Hẹn giờ nội bộ của UI (hạn nhấp đúp): không tới app.
                     self.runtime
                         .canvas_life_mut()
-                        .click_step(ClickStep::Expire(*id), || None);
+                        .click_step(ClickStep::Expire(*id), &mut NoTimers);
                 } else {
                     self.forward(&event, None, host);
                 }

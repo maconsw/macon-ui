@@ -308,7 +308,8 @@ use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
 use crate::widgets::canvas::{
-    Canvas, CanvasEvent, ClickStep, CountOn, EventCtx, Life, ime_area_absolute, translate,
+    Canvas, CanvasEvent, ClickStep, ClickTimers, CountOn, EventCtx, Life, ime_area_absolute,
+    translate,
 };
 use crate::widgets::list::{self, Candidate, EntryFacts, ListKey};
 use crate::widgets::scroll::ScrollIntent;
@@ -1501,29 +1502,37 @@ fn untaken<Msg>(routed: &Routed<Msg>) -> bool {
     routed.forward && routed.target.is_none() && routed.messages.is_empty()
 }
 
-fn cancel_ui_timer<Msg>(env: &mut Env<'_, Msg>, timer: TimerId) {
-    if env.ui_timers.remove(&timer) {
-        env.host.cancel_timer(timer);
+/// [`ClickTimers`] ở host thật: hẹn giờ nội bộ của UI (`ui_timers`) đi cùng host.
+struct HostClickTimers<'a> {
+    host: &'a mut dyn UiHost,
+    ui_timers: &'a mut HashSet<TimerId>,
+}
+
+impl ClickTimers for HostClickTimers<'_> {
+    fn cancel(&mut self, timer: TimerId) {
+        if self.ui_timers.remove(&timer) {
+            self.host.cancel_timer(timer);
+        }
+    }
+
+    fn arm(&mut self) -> Option<TimerId> {
+        // Hết ngân sách hẹn giờ thì thôi: chuỗi về `Idle`, lần nhấn kế tiếp tính lại từ 1.
+        let timer = self.host.set_timer_after(DOUBLE_CLICK).ok()?;
+        self.ui_timers.insert(timer);
+        Some(timer)
     }
 }
 
 /// Chỗ **duy nhất** áp một bước của chuỗi nhấp (máy trạng thái `Idle`/`Pressed`/`Completed` và bảng chuyển ở `ClickChain` của `widgets::canvas`): đưa bước
-/// cho `CanvasLife::click_step`, huỷ hẹn giờ của chuỗi cũ ở host, và hẹn giờ 500 ms mới khi một cú nhấp hoàn tất. Trả số đếm
-/// (`Press`: dự kiến; `Complete`: của cú nhấp vừa hoàn tất, `None` nếu không phải cú nhấp). Widget bị đặt lại cùng id là đời
-/// mới, nên lần nhấn đầu trên nó là lần 1.
+/// cho `CanvasLife::click_step`, hàm này huỷ hẹn giờ của chuỗi cũ ở host **trước** khi hẹn giờ 500 ms mới khi một cú nhấp
+/// hoàn tất (hẹn giờ cũ còn chiếm chỗ của ngân sách). Trả số đếm (`Press`: dự kiến; `Complete`: của cú nhấp vừa hoàn tất, `None`
+/// nếu không phải cú nhấp). Widget bị đặt lại cùng id là đời mới, nên lần nhấn đầu trên nó là lần 1.
 fn click_step<Msg>(env: &mut Env<'_, Msg>, step: ClickStep<'_>) -> Option<u32> {
-    let host = &mut *env.host;
-    let ui_timers = &mut *env.ui_timers;
-    let effect = env.runtime.canvas_life_mut().click_step(step, || {
-        // Hết ngân sách hẹn giờ thì thôi: lần nhấn kế tiếp tính lại từ 1.
-        let timer = host.set_timer_after(DOUBLE_CLICK).ok()?;
-        ui_timers.insert(timer);
-        Some(timer)
-    });
-    if let Some(timer) = effect.cancel {
-        cancel_ui_timer(env, timer);
-    }
-    effect.count
+    let mut timers = HostClickTimers {
+        host: &mut *env.host,
+        ui_timers: &mut *env.ui_timers,
+    };
+    env.runtime.canvas_life_mut().click_step(step, &mut timers)
 }
 
 fn press<Msg: Clone>(
@@ -1952,7 +1961,7 @@ pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRunti
         // Lần nhấn đang giữ mất chủ: không còn cú nhấp để hoàn tất (hẹn giờ của chuỗi khác, nếu có, không bị đụng).
         runtime
             .canvas_life_mut()
-            .click_step(ClickStep::Lost(std::slice::from_ref(&owner)), || None);
+            .click_lost(std::slice::from_ref(&owner));
     }
 }
 
