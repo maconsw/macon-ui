@@ -3,13 +3,14 @@
 Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không có thay đổi phá vỡ, không đổi
 `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`. Gộp vào `CHANGELOG.md` mục "Unreleased" ở mốc.
 
-WP này dựng trên `main` **trước U6** (PR #21 chưa merge): không dùng mã U6. Phần cần sự kiện tương tác thật (hit-test,
-focus, capture, Tab) chưa chạy được; phần đã viết là logic cuối cùng của widget, chỉ thiếu chỗ gọi. Danh sách điểm ghép
-ở mục "Điểm ghép sau U6".
+WP này dựng trên `main` **trước U6** (PR #21 chưa merge lúc đó). Sau khi U6 merge (`main` `f6c756b`), nhánh đã gộp
+`main` và **ghép** canvas vào `dispatch` của U6: hit-test, focus, Tab, pointer capture, phím/chữ/IME, con trỏ chuột,
+`Resized`, vùng IME. Trạng thái từng điểm ghép (đã ghép, còn chờ gì) ở mục "Điểm ghép với U6".
 
 ## API công khai
 
-- `widgets::canvas::Canvas<Msg>`: `new(painter)`, `on_event`, `focusable`, `ime_cursor_area`, `cursor`, **`paint_key`**.
+- `widgets::canvas::Canvas<Msg>`: `new(painter)`, `on_event`, `focusable`, `key_capture` (thêm khi ghép U6), `ime_cursor_area`,
+  `cursor`, **`paint_key`**.
 - `widgets::canvas::CanvasPaint<'a>` (`#[non_exhaustive]`): `rect` (tuyệt đối, đã snap), `scale_factor`, `theme`,
   `focused`, `hovered`, `window_focused`.
 - `widgets::canvas::CanvasEvent` (`#[non_exhaustive]`): `PointerMoved`, `PointerButton`, `PointerLeft`, `CaptureLost`,
@@ -17,7 +18,8 @@ focus, capture, Tab) chưa chạy được; phần đã viết là logic cuối 
   `Resized`. Toạ độ cục bộ.
 - `Element::canvas(Canvas) -> Element`: layout mặc định `Fill × Fill`.
 - `ElementKind::Canvas { canvas }` (biến thể mới ở cuối; enum đã `#[non_exhaustive]`), tag `"canvas"`.
-- `examples/canvas_grid.rs`: lưới 80×24 giả, con trỏ nhấp nháy bằng `paint_key`, phím in ra `stderr`.
+- `examples/canvas_grid.rs`: lưới 80×24 giả, con trỏ nhấp nháy bằng `paint_key`, `KeyCapture::ALL`, mọi `CanvasEvent` in ra
+  `stderr`.
 
 ## Hợp đồng painter (ADR 0017 QĐ-6.1, H2): painter KHÔNG được gọi mỗi khung
 
@@ -32,7 +34,7 @@ window_focused)` và lệnh vẽ của lần painter chạy gần nhất. Khung 
 | K3 | `rect` khác | khoá |
 | K4 | `scale_factor` khác | khoá |
 | K5 | theme khác | khoá |
-| K6 | thế hệ chữ khác | **chưa có nguồn**: engine ghim `1f6d193` chưa có `Context::text_generation`; thêm vào khoá khi engine có |
+| K6 | thế hệ chữ khác | **chưa có nguồn**: engine ghim (`1f6d193`, nay `ca8b31a` sau U6) chưa có `Context::text_generation`; thêm vào khoá khi engine có |
 | K7 | `focused`/`hovered`/`pressed` đổi | khoá |
 | K8 | đường toàn bộ | bộ nhớ đệm chỉ là tối ưu; test so kết quả với runtime mới (không có bộ nhớ đệm) |
 
@@ -43,8 +45,9 @@ Không kích hoạt (có test): painter/`Callback` mới với cùng `paint_key`
 Bộ nhớ đệm phải sống qua các lần `view` (mỗi `view` tạo `Element` và closure mới) và `paint` chỉ nhận `&UiRuntime`. ADR
 0017 mục 7.2 buộc U-CANVAS giữ cache này ngay từ bản đầu (khi `UiApp` còn paint toàn cây). Chỗ gọn nhất không đổi chữ ký
 công khai nào là **một trường `pub(crate)`** trong `UiRuntime`: `canvas: CanvasStore` (`Arc<Mutex<HashMap<WidgetId, Slot>>>`)
-và accessor `pub(crate) canvas_store()`. Đây là chỗ **duy nhất** WP đụng `runtime.rs` (7 dòng, chỉ thêm), không đụng
-`app.rs`/`dispatch.rs`/`keyboard.rs`. Chi tiết:
+và accessor `pub(crate) canvas_store()`. Đây là chỗ **duy nhất** WP đụng `runtime.rs` (7 dòng, chỉ thêm). Bản đầu không đụng
+`app.rs`/`dispatch.rs`/`keyboard.rs`; phần ghép U6 sửa `app.rs` và `dispatch.rs` (mục "Điểm ghép với U6"), vẫn không đụng
+`keyboard.rs`. Chi tiết:
 
 - `Arc`: `rebuild` clone runtime để làm giao dịch; clone chỉ sao chép con trỏ chứ không sao chép hàng nghìn primitive. Dùng
   chung giữa bản gốc và bản clone là an toàn vì mục chỉ khớp khi khoá khớp.
@@ -56,20 +59,22 @@ và accessor `pub(crate) canvas_store()`. Đây là chỗ **duy nhất** WP đ�
 
 ## Hợp đồng Invalidation (`invalidation.rs`, H1)
 
-- `kind_facts` có nhánh `ElementKind::Canvas` và destructure **đủ** sáu trường của `Canvas` (không `..`): thêm trường vào
-  `Canvas` mà chưa phân loại thì không biên dịch được.
+- `kind_facts` có nhánh `ElementKind::Canvas` và destructure **đủ** bảy trường của `Canvas` (không `..`; `key_capture` thêm
+  khi ghép U6): thêm trường vào `Canvas` mà chưa phân loại thì không biên dịch được.
 - Hàng mới ở bảng QĐ-2 (rustdoc module và test `kind_rows`):
 
   | Thay đổi | Bit |
   |---|---|
   | `Canvas.paint_key` | `PAINT` |
   | `Canvas.focusable` (hiệu lực, đã tính mặc định theo `on_event`) | `PAINT` |
-  | `Canvas.painter`, `Canvas.on_event` (closure khác), `Canvas.cursor`, `Canvas.ime_cursor_area` | không bit nào |
+  | `Canvas.painter`, `Canvas.on_event` (closure khác), `Canvas.cursor`, `Canvas.key_capture`, `Canvas.ime_cursor_area` | không bit nào |
 
   `focusable` cho `PAINT` vì vòng focus chỉ có ở widget nhận focus (dư bit chỉ tốn hiệu năng; painter vẫn chạy lại **chỉ**
-  theo khoá). `cursor` và vùng IME chỉ dùng khi dispatch báo cho host, không đổi lệnh vẽ.
-- `classify_state` **không đổi** và vẫn toàn phần: WP không thêm trường vào `WidgetState` (bộ nhớ canvas nằm ngoài
-  `WidgetState`, trong `CanvasStore`). Test `table_covers_every_field` đòi mỗi trường của `Canvas` có ít nhất một hàng;
+  theo khoá). `cursor`, `key_capture` và vùng IME chỉ dùng khi dispatch định tuyến hoặc báo cho host, không đổi lệnh vẽ
+  (cùng lý do với `InteractionProps.*` → không bit của U6).
+- `classify_state` vẫn toàn phần: WP không thêm trường vào `WidgetState` (bộ nhớ canvas và trạng thái "đã báo" của
+  chuyển trạng thái nằm ngoài `WidgetState`: `CanvasStore` và `InputState` của `dispatch`). Sau khi gộp U6, hàm có thêm
+  `focused` (hàng của U6); bảng test giữ hàng của cả hai bên. Test `table_covers_every_field` đòi mỗi trường của `Canvas` có ít nhất một hàng;
   `samples()` có thêm canvas nên test "đổi loại là `STRUCTURE`" phủ cả biến thể mới.
 - Cho U-R3: setter state phải đánh dấu `PAINT` cho canvas khi `focused`/`hovered`/`pressed` **và** `window_focused` đổi.
 
@@ -79,9 +84,12 @@ và accessor `pub(crate) canvas_store()`. Đây là chỗ **duy nhất** WP đ�
    (đặc tả 4.11), nên nếu khoá bỏ nó thì cửa sổ mất focus mà canvas vẫn dùng hình cũ: thiếu hàng, lỗi đúng-sai. Đề nghị
    thêm hàng "K9: `window_focused` khác" vào ADR (ADR nói thêm hàng phải sửa ADR; WP này không sửa ADR).
 2. **K6 chưa cài** (xem bảng): chưa có `text_generation` ở engine ghim.
-3. **Không có `Canvas::key_capture(KeyCapture)`**: kiểu `KeyCapture` thuộc U6, chưa có trên `main`; không viết bản tạm.
-   Thêm cùng U6 (xem điểm ghép). `focusable` và `cursor` hiện giữ trong `Canvas`; khi U6 có `InteractionProps`, `Element::canvas`
-   chuyển chúng sang đó.
+3. **`Canvas::key_capture` có từ lúc ghép U6** (trước đó chưa có vì `KeyCapture` thuộc U6). Bản đầu dự định chuyển
+   `focusable`/`cursor` của `Canvas` sang `InteractionProps` trong `Element::canvas`; khi ghép đã **không** làm vậy: chuyển thì
+   `Canvas` giữ bản sao chết của ba trường và hai nơi lệch nhau khi app gọi builder ở cả hai cấp. Cách đã chọn: `Canvas` giữ
+   mặc định **của canvas**, `InteractionProps` (builder cấp phần tử của U6) vẫn dùng được: `Element::focusable` và
+   `Element::cursor_icon` đặt tường minh thì thắng; `key_capture` của hai nơi được **hợp** (`KeyCapture::union`, `pub(crate)`).
+   Cần PM xem nếu muốn một nơi duy nhất.
 4. **`painter_calls`**: ADR muốn bộ đếm trong `UiFrameStats` (chưa có) hoặc `FakeHost` (painter chạy trong `paint`, không
    thấy host). Test dùng bộ đếm trong closure của painter; thêm vào `UiFrameStats` khi nó có.
 5. **Gốc luôn được cấp cả cửa sổ**: `Element::canvas(..).width(Fixed(..))` ở **gốc** bị layout bỏ qua (hành vi sẵn có của
@@ -91,44 +99,68 @@ và accessor `pub(crate) canvas_store()`. Đây là chỗ **duy nhất** WP đ�
 7. **Clip lồng**: kết quả painter có `ClipGroup` riêng thì độ sâu thành 2 (canvas + nội dung); độ sâu vượt `MAX_CLIP_DEPTH`
    trả `PaintError::Clip` như mọi lỗi clip khác (`UiApp` coi là lỗi vẽ và draw danh sách rỗng).
 
-## Điểm ghép sau U6 (chưa chạy được ở bản này)
+## Điểm ghép với U6 (ghép khi gộp `main` `f6c756b`)
 
-Đã có và có test, đang `pub(crate)` + `#[allow(dead_code)]` có lý do (gỡ khi dispatch gọi), trong `widgets/canvas.rs`:
+Hàm đã viết sẵn ở bản đầu (`translate`, `EventCtx`, `window_focus_events`, `Canvas::{emit, is_focusable}`,
+`CanvasStore::{resized, ime_changed, ime_forget}`, `ime_area_absolute`) nay đều được `dispatch` gọi; mọi
+`#[allow(dead_code)]` của chúng đã gỡ. Quy tắc giao sự kiện ghi ở `//!` của `dispatch` (mục "Canvas") và của
+`widgets::canvas` (mục "Sự kiện"). Canvas có `Behavior::Canvas` riêng trong chỉ mục input (một nhánh `match`, theo quy tắc
+điểm nối). Thông điệp canvas đi qua `Ui::on_message`; phần của canvas **không** tới `Ui::on_platform_event`.
 
-- `EventCtx` + `translate(&PlatformEvent, &EventCtx) -> Option<CanvasEvent>`: đổi sang toạ độ cục bộ; `Key`/`TextInput`/`Ime*`/`FocusChanged`
-  chỉ khi `ctx.focused`. Dispatch cấp `modifiers` (từ `ModifiersChanged`) và `click_count`.
-- `window_focus_events(window_focused, canvas_focused, canvas_captured)`: `CaptureLost` (khi mất focus cửa sổ và canvas giữ capture)
-  rồi `WindowFocus`.
-- `Canvas::emit(event) -> Option<Msg>` và `Canvas::is_focusable()`.
-- `CanvasStore::resized(id, size, scale)`: `Resized` ở lần đầu thấy canvas và mỗi khi cỡ/scale đổi, đúng một lần.
-- `CanvasStore::ime_changed(id, area)` / `ime_forget(id)` và `ime_area_absolute(rect, local)`: vùng IME tuyệt đối, chỉ báo
-  khi đổi.
+| # | Điểm ghép (bản đầu) | Trạng thái | Cách làm | Test (`tests/canvas.rs` trừ khi ghi khác) |
+|---|---|---|---|---|
+| 1 | Hit-test, `translate`, `PointerLeft`, `FocusGained`/`FocusLost` | **đã ghép** | Canvas có bộ nhận (hoặc `cursor` khác mặc định) là đích con trỏ. `PointerMoved` tới chủ capture nếu là canvas, không thì canvas đang hover. Chuyển trạng thái do `canvas_transitions` phát: so focus/hover/chủ capture với lần báo trước (`InputState`), nên mỗi lần đổi một sự kiện dù đổi ở đâu (nhấp, Tab, `UiCx::focus`, chốt khung) | `pointer_events_are_local_and_follow_the_capture_outside_the_canvas`, `a_focus_set_by_the_app_reaches_the_canvas_exactly_once` |
+| 2 | Chuỗi focus, `Canvas::key_capture`, Tab tới canvas có `KeyCapture::ALL` | **đã ghép** | `Element::is_focusable`: mặc định của canvas là `Canvas::is_focusable`. Phím giữ = hợp `Canvas::key_capture` và `Element::key_capture`. Phím/chữ/IME mà dispatch chuyển tiếp tới canvas được `deliver_to_canvas` giao cho bộ nhận thay vì cho app | `tab_reaches_a_canvas_that_holds_every_key_and_the_escape_chord_leaves_it`, `without_key_capture_tab_leaves_the_canvas` |
+| 3 | Pointer capture khi kéo, `window_focus_events` khi `FocusChanged`, `CaptureLost` khi canvas bị gỡ | **đã ghép** | Capture của U6 (nút chính); lần nhả ngoài canvas vẫn tới canvas, toạ độ cục bộ âm. `FocusChanged`: `canvas_window_focus` (`CaptureLost` rồi `WindowFocus`). Canvas bị gỡ/đổi loại khi đang giữ capture/focus/hover nhận `CaptureLost`/`PointerLeft`/`FocusLost` qua bộ nhận của **khung trước**. Người dùng tự nhả không phải `CaptureLost` | `losing_window_focus_while_dragging_sends_capture_lost_then_window_focus`, `removing_a_focused_canvas_that_holds_the_capture_tells_it_what_it_lost` |
+| 4 | `Resized` sau mỗi layout | **đã ghép** | `canvas_resized` khi chốt khung (cỡ layout và `scale_factor`); thông điệp đưa vào `on_message` sau khi khung đã vẽ (một khung mới) | `resized_is_sent_at_the_first_frame_and_once_per_change` |
+| 5 | Vùng IME tuyệt đối khi có focus, chỉ báo khi đổi; quên khi mất focus | **đã ghép** | Trong `canvas_transitions`: `ime_area_absolute`, `ime_changed`, host từ chối thì `ime_forget`; mất focus thì `ime_forget` | `the_ime_area_is_absolute_while_focused_and_reported_only_when_it_changes` (host đếm lời gọi) |
+| 6 | `host.set_cursor(canvas.cursor)` khi hover | **đã ghép** | `Canvas::cursor` là hình mặc định của nút canvas trong chỉ mục; `sync_pointer` của U6 đặt | trong test của mục 1 (`host().cursor()`) |
+| 7 | Test còn thiếu (Tab, `Text`/IME qua dispatch thật, `CaptureLost` qua `FocusChanged(false)` thật, `set_ime_cursor_area` trên host giả) | **đã có** | chạy trên `Harness`/`UiApp` + `FakeHost` thật | 10 test mới, thêm `keys_text_and_ime_reach_the_canvas_only_while_it_has_focus`, `secondary_buttons_and_scroll_go_to_the_canvas_under_the_pointer` |
+| 8 | `FocusChanged` phải xin khung (canvas vẽ theo `window_focused`) | **đã có sẵn ở U6** | U6 xin khung khi focus cửa sổ đổi (vòng focus) | `a_change_of_window_focus_runs_the_painter_again_because_the_painter_reads_it` (painter) |
 
-Việc U6 (hoặc PR ghép CANVAS lên U6) phải làm:
+Ngoài sáu mục trên, khi ghép đã quyết (cần PM xem):
 
-1. Hit-test: `ElementKind::Canvas` nhận pointer; gọi `translate`; phát `PointerLeft` khi hover rời; phát `FocusGained`/`FocusLost`.
-2. Chuỗi focus: canvas có `Canvas::is_focusable()` vào vòng Tab; thêm `Canvas::key_capture(KeyCapture)` và áp `KeyCapture::ALL`
-   của terminal (test "Tab tới canvas khi có `KeyCapture::ALL`").
-3. Pointer capture: kéo chuột giữ capture cho canvas (toạ độ ngoài canvas vẫn là cục bộ, âm hoặc lớn hơn cỡ); gọi
-   `window_focus_events` khi `FocusChanged`; gọi `CaptureLost` khi canvas bị gỡ khỏi cây (`ReconcileReport::capture_cancelled`).
-4. Sau mỗi layout: gọi `CanvasStore::resized` cho từng canvas (lấy qua `UiRuntime::canvas_store`) và `emit` kết quả.
-5. Khi canvas có focus: tính `ime_area_absolute`, nếu `ime_changed` thì `host.set_ime_cursor_area` (lỗi: `ime_forget`); khi mất focus: `ime_forget`.
-6. Con trỏ chuột: `host.set_cursor(canvas.cursor)` khi hover.
-7. Test còn thiếu cho tới lúc đó (chạy trên `Harness` sau U6): Tab tới canvas; `Text`/IME chỉ khi focus qua dispatch thật; `CaptureLost`
-   qua `FocusChanged(false)` thật; `set_ime_cursor_area` trên `FakeHost` nhận rect tuyệt đối khi có focus và không gọi lại khi không đổi.
-8. `FocusChanged` → `window_focused` ở `UiApp` hiện chưa xin khung (U5: "chưa widget nào vẽ khác theo trạng thái đó"); canvas là widget đầu tiên
-   vẽ theo `window_focused`, nên khi U6/U-R3 nối thì `FocusChanged` phải xin khung vẽ lại (paint luôn chạy; chỉ cần có `RedrawRequested`).
+- **Nút phụ và `Scroll`** tới canvas **có bộ nhận** đang giữ capture hoặc dưới con trỏ; không có thì chuyển tiếp cho app như U6
+  (canvas trang trí không nuốt cuộn). Nút phụ không đổi focus, không bắt capture, `click_count` luôn 1. Nút chính trên canvas
+  đếm nhấp như widget tương tác (kể cả khi canvas không focus được).
+- **`ModifiersChanged`** được UI ghi lại cho `modifiers` của sự kiện con trỏ canvas và vẫn chuyển tiếp cho app.
+- **Lần nhả, lần lặp và chữ đi kèm lần nhấn** tới canvas theo quy tắc phím vật lý của U6 (đích của lần nhấn), kể cả khi canvas
+  đã mất focus giữa chừng; `EventCtx::focused` là `true` cho mọi sự kiện phím/chữ/IME mà dispatch đã chọn đích. Đặc tả 4.11
+  "`Key` chỉ đến canvas khi có focus" được giữ cho **lần nhấn**, văn bản độc lập và `Ime*`.
+- **Thông điệp của chuyển trạng thái do chính `on_message` gây ra** (ví dụ app gọi `UiCx::focus` khi nhận `FocusLost`) được
+  báo ở sự kiện kế tiếp (thường là khung mà `apply_focus` đã xin), không lặp trong cùng sự kiện: chặn vòng vô hạn khi app
+  đổi focus qua lại.
+
+Còn chờ (không làm được trong phạm vi ghép U6):
+
+- **K6** (thế hệ chữ): chờ engine có `Context::text_generation` (rev `ca8b31a` chưa có).
+- **K9** (`window_focused` trong khoá): chờ PM sửa ADR 0017 (lệch 1).
+- **`painter_calls` trong `UiFrameStats`**: chờ có `UiFrameStats` (lệch 4).
+- **U-R3**: setter state phải đánh dấu `PAINT` cho canvas khi `focused`/`hovered`/`pressed`/`window_focused` đổi (ghi ở
+  rustdoc `invalidation`); hiện `UiApp` vẽ lại cả cây nên đúng.
+- **`E-TEXTSRC`** (việc engine của U6): `TextInput` không có nguồn nên chữ IME tới canvas theo cùng phép đoán của U6.
+- **Hai bộ nhớ vùng IME**: `UiCx::set_ime_cursor_area` (của app) và vùng IME của canvas nhớ "đã báo" riêng. App dùng cả hai
+  cùng lúc thì lần báo của bên này không làm bên kia báo lại. Chưa gặp nhu cầu; hợp nhất khi U8 (ô nhập) cần.
+- **Canvas trong `ScrollView`**: cuộn tới canvas có bộ nhận dưới con trỏ, chưa xét chuyện chuyển cuộn lên `ScrollView` cha (U7).
+- **Kiểm tay** `examples/canvas_grid.rs` trên cửa sổ thật (gõ phím, IME thật trên Windows): **chưa làm** (quy tắc dự án:
+  không chạy cargo trên máy dev; home1 không có màn hình).
 
 ## Test
 
-- `tests/canvas.rs` (26 test + 1 bench `#[ignore]`): painter nhận đúng rect/scale/theme/cờ; rect snap ở scale 1,5; kết quả nằm trong
+- `tests/canvas.rs` (36 test + 1 bench `#[ignore]`; 10 test sự kiện qua `dispatch` thật thêm khi ghép U6, xem bảng điểm ghép):
+  painter nhận đúng rect/scale/theme/cờ; rect snap ở scale 1,5; kết quả nằm trong
   `ClipGroup` đúng rect; clip giao với tổ tiên (painter vẫn nhận rect đầy đủ); rect rỗng và canvas bị clip hết không gọi painter;
   layout mặc định Fill; clip lồng của painter được giữ và quá sâu là lỗi; vòng focus; golden `grid_4x3`; K1 (hai cách), K2, K3, K4, K5,
   K7 (focus, hover, pressed), `window_focused`; painter mới cùng khoá không chạy; hai canvas độc lập; T-C1, T-C2, T-C3 trên `Harness`;
   `Element` với canvas là `Clone + PartialEq + Debug + Send + Sync`.
 - `src/widgets/canvas.rs` (11 test đơn vị): toạ độ cục bộ (kể cả ngoài canvas), phím/`Text`/IME chỉ khi focus, `WindowFocus`/`CaptureLost`,
   `focusable` mặc định, `emit`, `Resized` một lần, vùng IME tuyệt đối không báo lại, `retain`, khoá bộ nhớ đệm, giao hình chữ nhật.
-- `src/invalidation.rs`: 9 hàng canvas trong bảng, `samples()` có canvas (8 biến thể).
+- `src/invalidation.rs`: 11 hàng canvas trong bảng (2 hàng `kind.canvas.key_capture` thêm khi ghép U6), `samples()` có canvas
+  (8 biến thể); hàng `state.focused` và `interaction.*` của U6 giữ nguyên.
+- Chứng minh test sự kiện bắt được lỗi (đột biến `dispatch.rs` trên bản sao ở home1, `cargo test -p macon-ui --test canvas`):
+  người dùng tự nhả cũng phát `CaptureLost` (đỏ 2: `pointer_events_...`, `keys_text_and_ime_...`); canvas bị gỡ không dùng
+  bộ nhận của khung trước (đỏ `removing_a_focused_canvas_...`); phím/chữ chuyển tiếp tới canvas lại đi tới app (đỏ 2:
+  `tab_reaches_...`, `keys_text_and_ime_...`); không quên vùng IME khi mất focus (đỏ `the_ime_area_...`).
 - Golden: chỉ `tests/golden/canvas/grid_4x3.txt` (của WP này). Không audit tương phản trên nội dung canvas (đặc tả: app tự kiểm).
 
 ## Số đo (`cargo test -p macon-ui --release --test canvas -- --ignored --nocapture`)
@@ -156,3 +188,6 @@ Chưa đo: chi phí khi canvas nằm trong cây lớn; bộ nhớ của mục b�
 Chạy trên home1 (không cargo cục bộ), một chuỗi `&&`: `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`,
 `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked`, `python3 tools/check_boundaries.py --root .`, `cargo test --workspace --locked`:
 `REMOTE_EXIT=0`, mọi `test result` là `ok` (lib 230 test, `canvas` 26 test + 1 bench bị bỏ qua). `cargo fmt --all` chạy cục bộ.
+
+Sau khi gộp U6 và ghép (cùng chuỗi lệnh, `cargo test ... -- --skip offscreen_`): commit gộp và cây đã ghép đều
+`REMOTE_EXIT=0`, mọi `test result` là `ok` (lib 257 test; `canvas` 36 test + 1 bench bị bỏ qua).
