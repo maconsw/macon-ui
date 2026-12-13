@@ -12,7 +12,7 @@
 //!
 //! | # | Điều kiện | Cài đặt ở đây |
 //! |---|---|---|
-//! | K1 | canvas mới xuất hiện, hoặc bị reset (đổi loại tại cùng id, hoặc có tổ tiên đổi loại) | mục bộ nhớ đệm của id đó không còn: `reconcile` bỏ lệnh vẽ của id bị gỡ hoặc đặt lại, `paint` bỏ mục của id không còn là canvas |
+//! | K1 | canvas mới xuất hiện, hoặc bị reset (đổi loại tại cùng id, hoặc có tổ tiên đổi loại) | bộ nhớ đệm khoá theo **đời** (id và thế hệ do `reconcile` cấp mới khi widget xuất hiện hoặc bị đặt lại): `reconcile` kết thúc đời của id bị gỡ hoặc đặt lại (`CanvasLife::retire`), đời mới không đọc được mục của đời cũ; `paint` bỏ mục của id không còn là canvas |
 //! | K2 | [`Canvas::paint_key`] khác | khoá bộ nhớ đệm |
 //! | K3 | `rect` của canvas khác (tuyệt đối, đã snap) | khoá bộ nhớ đệm |
 //! | K4 | `scale_factor` khác | khoá bộ nhớ đệm |
@@ -67,10 +67,12 @@
 //!   ([`Canvas::key_capture`]; terminal: `KeyCapture::ALL`). Phím tắt cấp app (`Ui::on_key`) và hợp phím thoát
 //!   focus vẫn chạy trước.
 //! - **Chuyển trạng thái** (`FocusGained`, `FocusLost`, `PointerLeft`, `CaptureLost`) được phát đúng một lần mỗi
-//!   lần đổi, dù đổi ở đâu (nhấp, Tab, `UiCx::focus`, chốt khung); canvas bị gỡ khỏi cây khi đang focus hoặc giữ
-//!   capture vẫn nhận `FocusLost`/`CaptureLost` (bộ nhận của khung trước). `CaptureLost` là mất capture không do
-//!   người dùng nhả: mất focus cửa sổ, canvas bị gỡ, vô hiệu hoặc bị cắt hoàn toàn, lần nhấn mới khi lần nhả
-//!   trước bị mất.
+//!   lần đổi, dù đổi ở đâu (nhấp, Tab, `UiCx::focus`, chốt khung). Canvas bị gỡ khỏi cây, hoặc bị đặt lại (đổi loại,
+//!   hoặc có tổ tiên đổi loại, kể cả khi khung mới có canvas cùng id) khi đang focus, hover hoặc giữ capture nhận
+//!   `CaptureLost`/`PointerLeft`/`FocusLost` qua bộ nhận **của chính nó** (khung trước); canvas mới cùng id bắt đầu
+//!   như canvas mới (không kế thừa focus, capture, chuỗi nhấp, cỡ đã báo hay lệnh vẽ). `CaptureLost` là mất capture
+//!   không do người dùng nhả: mất focus cửa sổ, canvas bị gỡ hoặc đặt lại, vô hiệu hoặc bị cắt hoàn toàn, lần nhấn mới
+//!   khi lần nhả trước bị mất.
 //! - **`WindowFocus`** tới canvas đang có focus khi cửa sổ đổi focus (sau `CaptureLost` nếu cùng lúc mất capture).
 //! - **`Resized`** sau mỗi lần dựng khung mà cỡ do layout cấp (hoặc `scale_factor`) khác lần đã báo, kể cả lần
 //!   đầu và kể cả khi canvas vừa bị đặt lại (đổi loại, hoặc có tổ tiên đổi loại: canvas coi như mới). `scale_factor`
@@ -89,8 +91,10 @@ use crate::engine::display_list::{ClipGroup, ClipShape, DisplayList};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{ButtonState, CursorIcon, Key, Modifiers, PointerButton, ScrollDelta};
 use crate::engine::platform::PlatformEvent;
+use crate::engine::scheduler::TimerId;
 use crate::id::WidgetId;
 use crate::paint::{NodeCtx, PaintError, PaintInput, Painter};
+use crate::runtime::UiRuntime;
 use crate::themes::Theme;
 use std::collections::HashMap;
 use std::fmt;
@@ -346,79 +350,221 @@ struct CacheKey {
     window_focused: bool,
 }
 
-/// Dữ liệu giữ theo từng canvas.
-#[derive(Debug, Clone, Default)]
+/// Một **đời** của widget: id cùng thế hệ mà `UiRuntime::reconcile` cấp khi widget xuất hiện hoặc bị đặt lại (đổi
+/// loại, hoặc có tổ tiên đổi loại, kể cả khi chính nó giữ id và loại). Hai đời cùng id là hai widget khác nhau: mọi
+/// trạng thái theo canvas được khoá theo đời, không theo id (vòng đời ở `changes/U-CANVAS.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Life {
+    pub(crate) id: WidgetId,
+    pub(crate) generation: u64,
+}
+
+/// Dữ liệu vẽ giữ theo từng canvas, của **một** đời (`generation`): đời khác cùng id không bao giờ đọc được nó.
+#[derive(Debug, Clone)]
 struct Slot {
+    generation: u64,
     /// Lệnh vẽ của lần painter chạy gần nhất, kèm khoá của lần đó. `Arc` (bất biến) để clone bảng khi clone runtime
     /// không sao chép primitive; ghi mới luôn thay cả `Arc`, không sửa danh sách đang dùng chung.
     cached: Option<(CacheKey, Arc<DisplayList>)>,
     /// Cỡ và scale của lần `Resized` gần nhất đã phát.
     last_size: Option<(Size, f32)>,
     /// Vùng IME (tuyệt đối) mà canvas muốn báo ở lần gần nhất: để biết vùng **của chính nó** có đổi không. Vùng
-    /// host thực sự đang giữ nằm ở `InputState::ime_area`, chung với `UiCx`.
+    /// host thực sự đang giữ nằm ở `InputState::ime_area`, chung với `UiCx` (trạng thái của cửa sổ, không của canvas).
     last_ime: Option<Rect>,
 }
 
-/// Bộ nhớ theo `WidgetId` của các canvas: bộ nhớ đệm lệnh vẽ (K1–K8), cỡ đã báo và vùng IME canvas đã muốn báo.
-///
-/// Nằm trong `UiRuntime` dưới `Mutex` vì `paint` chỉ nhận `&UiRuntime`. Mỗi bản runtime **sở hữu** bảng của nó
-/// (vòng đời L6 ở `changes/U-CANVAS.md`): `Clone` sao chép bảng (lệnh vẽ nằm trong `Arc` bất biến nên không sao chép
-/// primitive), nên ghi ở một bản (bỏ lệnh vẽ khi `reconcile`, lệnh vẽ mới, cỡ, IME) không bao giờ thấy ở bản kia.
-/// Dùng chung bảng giữa các bản clone là sai: khoá chỉ gồm id và đầu vào của painter, nên bản này có thể lấy lệnh vẽ
-/// của painter mà chỉ bản kia có (Codex canvas-r2). Khoá không bao giờ được giữ khi gọi mã của app.
-#[derive(Debug, Default)]
-pub(crate) struct CanvasStore(Mutex<HashMap<WidgetId, Slot>>);
-
-impl Clone for CanvasStore {
-    fn clone(&self) -> Self {
-        Self(Mutex::new(self.slots().clone()))
+impl Slot {
+    fn new(generation: u64) -> Self {
+        Self {
+            generation,
+            cached: None,
+            last_size: None,
+            last_ime: None,
+        }
     }
 }
 
-impl CanvasStore {
+/// Mục của đời `life` (mục của đời cũ cùng id bị thay bằng mục trống).
+fn slot_of<'a>(slots: &'a mut HashMap<WidgetId, Slot>, life: &Life) -> &'a mut Slot {
+    let slot = slots
+        .entry(life.id.clone())
+        .or_insert_with(|| Slot::new(life.generation));
+    if slot.generation != life.generation {
+        *slot = Slot::new(life.generation);
+    }
+    slot
+}
+
+/// Đời đã được báo trạng thái gần nhất, để mỗi chuyển trạng thái được phát đúng một lần dù xảy ra ở đường nào (nhấp,
+/// Tab, `UiCx::focus`, chốt khung).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Seen {
+    /// Đã nhận `FocusGained` mà chưa nhận `FocusLost`. Phím, chữ và IME chỉ giao cho đời này.
+    pub(crate) focus: Option<Life>,
+    /// Đang hover (sẽ nhận `PointerLeft`).
+    pub(crate) hover: Option<Life>,
+    /// Đang giữ capture (mất mà không do người dùng nhả thì nhận `CaptureLost`).
+    pub(crate) capture: Option<Life>,
+}
+
+/// Chuỗi nhấp đang mở: đời của widget nhận lần nhấn gần nhất, số đếm, hẹn giờ 500 ms của UI.
+#[derive(Debug, Clone)]
+struct ClickTrack {
+    target: Life,
+    count: u32,
+    timer: TimerId,
+}
+
+/// Mọi trạng thái gắn theo đời canvas, ở **một** chỗ, với **một** hàm kết thúc đời ([`CanvasLife::retire`]):
+///
+/// | Trạng thái | Trường |
+/// |---|---|
+/// | bộ nhớ đệm lệnh vẽ (K1–K8), cỡ đã báo (`Resized`), vùng IME canvas đã muốn báo | `slots` (theo đời) |
+/// | focus/hover/capture đã báo | `seen` |
+/// | chuỗi nhấp (mọi widget tương tác: một chuỗi mỗi cửa sổ; widget bị đặt lại là widget mới, dù là nút) | `click` |
+/// | thông báo mất trạng thái còn chờ giao cho bộ nhận của đời cũ | `farewells` |
+/// | hẹn giờ nhấp đúp của chuỗi đã bị kết thúc, chờ `UiApp` huỷ ở host | `retired_timers` |
+///
+/// Nằm trong `UiRuntime` nên đi theo giao dịch dựng khung: `reconcile` chạy trên bản clone của runtime và gọi
+/// `retire` ngay khi biết id nào bị gỡ hoặc đặt lại; khung lỗi bỏ bản clone nên bản đã chốt không bị đụng. Mỗi bản
+/// runtime **sở hữu** bảng của nó (vòng đời L6): `Clone` sao chép bảng (lệnh vẽ nằm trong `Arc` bất biến nên không
+/// sao chép primitive). `slots` nằm dưới `Mutex` vì `paint` chỉ nhận `&UiRuntime`; khoá không bao giờ được giữ khi
+/// gọi mã của app.
+#[derive(Debug, Default)]
+pub(crate) struct CanvasLife {
+    slots: Mutex<HashMap<WidgetId, Slot>>,
+    pub(crate) seen: Seen,
+    click: Option<ClickTrack>,
+    click_count: u32,
+    farewells: Vec<(Life, CanvasEvent)>,
+    retired_timers: Vec<TimerId>,
+}
+
+impl Clone for CanvasLife {
+    fn clone(&self) -> Self {
+        Self {
+            slots: Mutex::new(self.slots().clone()),
+            seen: self.seen.clone(),
+            click: self.click.clone(),
+            click_count: self.click_count,
+            farewells: self.farewells.clone(),
+            retired_timers: self.retired_timers.clone(),
+        }
+    }
+}
+
+impl CanvasLife {
     fn slots(&self) -> MutexGuard<'_, HashMap<WidgetId, Slot>> {
         // Chỉ chứa dữ liệu thuần; khoá bị đầu độc (một luồng khác panic) vẫn dùng được.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Lệnh vẽ đã giữ nếu khoá khớp (clone).
-    fn hit(&self, id: &WidgetId, key: &CacheKey) -> Option<DisplayList> {
+    /// Kết thúc đời của mọi id trong `gone` (bị gỡ hoặc bị đặt lại ở lần `reconcile` này), **tất cả cùng lúc**:
+    /// - lệnh vẽ, cỡ đã báo và vùng IME đã muốn báo bị quên (đời mới là canvas mới: painter chạy, `Resized` lại);
+    /// - focus/hover/capture đã báo của đời cũ thành thông báo `CaptureLost`, `PointerLeft`, `FocusLost` (thứ tự đó)
+    ///   chờ giao cho bộ nhận **của đời cũ** ([`CanvasLife::take_farewells`]), và không còn là "đã báo": đời mới cùng
+    ///   id bắt đầu từ trạng thái chưa báo gì;
+    /// - chuỗi nhấp trên đời cũ bị huỷ (lần nhấn kế tiếp là lần 1), hẹn giờ của nó chờ huỷ ở host
+    ///   ([`CanvasLife::take_retired_timers`]).
+    pub(crate) fn retire(&mut self, gone: &[WidgetId]) {
+        if gone.is_empty() {
+            return;
+        }
+        {
+            let mut slots = self.slots();
+            for id in gone {
+                slots.remove(id);
+            }
+        }
+        let ended = |life: &Option<Life>| life.as_ref().is_some_and(|l| gone.contains(&l.id));
+        for (seen, event) in [
+            (&mut self.seen.capture, CanvasEvent::CaptureLost),
+            (&mut self.seen.hover, CanvasEvent::PointerLeft),
+            (&mut self.seen.focus, CanvasEvent::FocusLost),
+        ] {
+            if ended(seen)
+                && let Some(life) = seen.take()
+            {
+                self.farewells.push((life, event));
+            }
+        }
+        if self
+            .click
+            .as_ref()
+            .is_some_and(|track| gone.contains(&track.target.id))
+            && let Some(track) = self.click.take()
+        {
+            self.retired_timers.push(track.timer);
+        }
+    }
+
+    /// Thông báo mất trạng thái của các đời đã kết thúc, theo thứ tự `retire` xếp: giao cho bộ nhận của đúng đời đó.
+    pub(crate) fn take_farewells(&mut self) -> Vec<(Life, CanvasEvent)> {
+        std::mem::take(&mut self.farewells)
+    }
+
+    /// Hẹn giờ nhấp đúp của các chuỗi đã bị `retire` huỷ: `UiApp` huỷ chúng ở host khi khung đã chốt.
+    pub(crate) fn take_retired_timers(&mut self) -> Vec<TimerId> {
+        std::mem::take(&mut self.retired_timers)
+    }
+
+    /// Lần nhấn trên đời `target`: số đếm (tiếp chuỗi nếu cùng đời và chuỗi còn, không thì 1) và hẹn giờ của chuỗi
+    /// cũ (cần huỷ). Chuỗi mới chỉ mở khi có hẹn giờ ([`CanvasLife::open_chain`]).
+    pub(crate) fn press_on(&mut self, target: &Life) -> (u32, Option<TimerId>) {
+        let previous = self.click.take();
+        let count = match &previous {
+            Some(track) if track.target == *target => track.count.saturating_add(1),
+            _ => 1,
+        };
+        self.click_count = count;
+        (count, previous.map(|track| track.timer))
+    }
+
+    /// Mở chuỗi nhấp trên `target` với hẹn giờ `timer`.
+    pub(crate) fn open_chain(&mut self, target: Life, count: u32, timer: TimerId) {
+        self.click = Some(ClickTrack {
+            target,
+            count,
+            timer,
+        });
+    }
+
+    /// Cắt chuỗi nhấp (nhấn chỗ không đếm nhấp, mất focus cửa sổ); trả hẹn giờ cần huỷ.
+    pub(crate) fn drop_chain(&mut self) -> Option<TimerId> {
+        self.click.take().map(|track| track.timer)
+    }
+
+    /// Hẹn giờ nhấp đúp `id` đã bắn: chuỗi của nó hết hạn (`click_count` giữ giá trị của lần nhấn gần nhất).
+    pub(crate) fn click_timer_fired(&mut self, id: TimerId) {
+        if self.click.as_ref().is_some_and(|track| track.timer == id) {
+            self.click = None;
+        }
+    }
+
+    /// Số lần nhấp liên tiếp của lần nhấn gần nhất (0 nếu chưa nhấn lần nào).
+    pub(crate) fn click_count(&self) -> u32 {
+        self.click_count
+    }
+
+    /// Lệnh vẽ đã giữ của đời `life` nếu khoá khớp (clone).
+    fn hit(&self, life: &Life, key: &CacheKey) -> Option<DisplayList> {
         let slots = self.slots();
-        match slots.get(id)?.cached.as_ref() {
-            Some((cached, list)) if cached == key => Some(DisplayList::clone(list)),
+        let slot = slots.get(&life.id)?;
+        match slot.cached.as_ref() {
+            Some((cached, list)) if slot.generation == life.generation && cached == key => {
+                Some(DisplayList::clone(list))
+            }
             _ => None,
         }
     }
 
-    fn put(&self, id: &WidgetId, key: CacheKey, list: DisplayList) {
-        self.slots().entry(id.clone()).or_default().cached = Some((key, Arc::new(list)));
+    fn put(&self, life: &Life, key: CacheKey, list: DisplayList) {
+        slot_of(&mut self.slots(), life).cached = Some((key, Arc::new(list)));
     }
 
-    /// Giữ lại các canvas mà `keep` trả `true`; mục còn lại (widget biến mất hoặc đổi loại: K1) bị bỏ.
+    /// Giữ lại các canvas mà `keep` trả `true`; mục còn lại (widget không còn là canvas trong layout) bị bỏ.
     pub(crate) fn retain(&self, keep: impl Fn(&WidgetId) -> bool) {
         self.slots().retain(|id, _| keep(id));
-    }
-
-    /// Bỏ **chỉ** lệnh vẽ đã giữ của các id này (K1: canvas bị đặt lại hoặc biến mất). Bộ nhớ đệm chỉ là tối ưu nên
-    /// bỏ lúc nào cũng an toàn: `UiRuntime::reconcile` gọi ngay khi biết id nào bị đặt lại, kể cả khi người gọi
-    /// không đi qua `UiApp`.
-    pub(crate) fn drop_cached(&self, ids: &[WidgetId]) {
-        let mut slots = self.slots();
-        for id in ids {
-            if let Some(slot) = slots.get_mut(id) {
-                slot.cached = None;
-            }
-        }
-    }
-
-    /// Quên toàn bộ mục của các id này, kể cả cỡ đã báo: canvas bị đặt lại (đổi loại, hoặc có tổ tiên đổi loại) hay
-    /// biến mất được coi là canvas mới, nên nhận lại `Resized` ở khung kế tiếp. Chỉ gọi khi khung mới đã chốt
-    /// (`rebuild`), vì cỡ đã báo là state chứ không phải bộ nhớ đệm.
-    pub(crate) fn forget(&self, ids: &[WidgetId]) {
-        let mut slots = self.slots();
-        for id in ids {
-            slots.remove(id);
-        }
     }
 
     /// Số canvas đang có mục.
@@ -427,15 +573,15 @@ impl CanvasStore {
         self.slots().len()
     }
 
-    /// Cỡ do layout cấp cho canvas `id`: trả `Resized` nếu khác lần đã phát (lần đầu cũng phát).
+    /// Cỡ do layout cấp cho đời `life`: trả `Resized` nếu khác lần đã phát cho đời này (lần đầu cũng phát).
     pub(crate) fn resized(
         &self,
-        id: &WidgetId,
+        life: &Life,
         size: Size,
         scale_factor: f32,
     ) -> Option<CanvasEvent> {
         let mut slots = self.slots();
-        let slot = slots.entry(id.clone()).or_default();
+        let slot = slot_of(&mut slots, life);
         if slot
             .last_size
             .is_some_and(|last| same_bits(last, (size, scale_factor)))
@@ -446,13 +592,13 @@ impl CanvasStore {
         Some(CanvasEvent::Resized { size, scale_factor })
     }
 
-    /// Ghi nhận vùng IME tuyệt đối mà canvas `id` muốn báo; `true` nếu khác lần trước (canvas đổi ý, hoặc lần
-    /// đầu/sau [`CanvasStore::ime_forget`]) nên cần thử báo host. Việc gửi và việc "host đang giữ gì" là của
-    /// `dispatch::report_ime_area` (trạng thái chung với app), không phải của store. Host từ chối thì gọi
-    /// [`CanvasStore::ime_forget`] để lần sau thử lại.
-    pub(crate) fn ime_changed(&self, id: &WidgetId, area: Rect) -> bool {
+    /// Ghi nhận vùng IME tuyệt đối mà đời `life` muốn báo; `true` nếu khác lần trước (canvas đổi ý, hoặc lần
+    /// đầu/sau [`CanvasLife::ime_forget`]) nên cần thử báo host. Việc gửi và việc "host đang giữ gì" là của
+    /// `dispatch::report_ime_area` (trạng thái chung với app). Host từ chối thì gọi [`CanvasLife::ime_forget`] để lần
+    /// sau thử lại.
+    pub(crate) fn ime_changed(&self, life: &Life, area: Rect) -> bool {
         let mut slots = self.slots();
-        let slot = slots.entry(id.clone()).or_default();
+        let slot = slot_of(&mut slots, life);
         if slot.last_ime == Some(area) {
             return false;
         }
@@ -460,10 +606,12 @@ impl CanvasStore {
         true
     }
 
-    /// Quên vùng IME canvas đã muốn báo (host từ chối, hoặc canvas mất focus): lần focus sau xét lại với vùng host
-    /// đang giữ lúc đó, nên bên khác đã đặt vùng khác thì canvas đặt lại.
-    pub(crate) fn ime_forget(&self, id: &WidgetId) {
-        if let Some(slot) = self.slots().get_mut(id) {
+    /// Quên vùng IME đời `life` đã muốn báo (host từ chối, canvas mất focus hoặc bỏ vùng): lần sau xét lại với vùng
+    /// host đang giữ lúc đó, nên bên khác đã đặt vùng khác thì canvas đặt lại.
+    pub(crate) fn ime_forget(&self, life: &Life) {
+        if let Some(slot) = self.slots().get_mut(&life.id)
+            && slot.generation == life.generation
+        {
             slot.last_ime = None;
         }
     }
@@ -484,7 +632,7 @@ pub(crate) fn paint<Msg>(
     ctx: &NodeCtx<'_>,
     canvas: &Canvas<Msg>,
     input: &PaintInput<'_>,
-    store: &CanvasStore,
+    runtime: &UiRuntime,
 ) -> Result<(), PaintError> {
     let node = ctx.node;
     let rect = node.rect;
@@ -501,7 +649,10 @@ pub(crate) fn paint<Msg>(
         pressed: ctx.pressed,
         window_focused: input.window_focused,
     };
-    let list = match store.hit(&node.id, &key) {
+    // Widget không có trong runtime (người gọi `paint` chưa `reconcile` cây này) thì không có đời để giữ bộ nhớ đệm.
+    let life = runtime.life(&node.id);
+    let store = runtime.canvas_life();
+    let list = match life.as_ref().and_then(|life| store.hit(life, &key)) {
         Some(list) => list,
         None => {
             let args = CanvasPaint {
@@ -513,7 +664,9 @@ pub(crate) fn paint<Msg>(
                 window_focused: key.window_focused,
             };
             let list = (canvas.painter.0)(&args);
-            store.put(&node.id, key, list.clone());
+            if let Some(life) = &life {
+                store.put(life, key, list.clone());
+            }
             list
         }
     };
@@ -807,94 +960,16 @@ mod tests {
         );
     }
 
-    #[test]
-    fn resized_is_reported_once_per_change() {
-        let store = CanvasStore::default();
-        let size = Size::new(80.0, 24.0);
-        assert_eq!(
-            store.resized(&id(), size, 1.0),
-            Some(CanvasEvent::Resized {
-                size,
-                scale_factor: 1.0
-            }),
-            "lần đầu thấy canvas"
-        );
-        assert_eq!(store.resized(&id(), size, 1.0), None, "cùng cỡ");
-        assert!(store.resized(&id(), Size::new(81.0, 24.0), 1.0).is_some());
-        assert!(
-            store.resized(&id(), Size::new(81.0, 24.0), 1.5).is_some(),
-            "đổi scale cũng là đổi"
-        );
-        let other = WidgetId::root().positional_child(1);
-        assert!(store.resized(&other, size, 1.0).is_some(), "theo từng id");
+    /// Đời `generation` của canvas `id()`.
+    fn life(generation: u64) -> Life {
+        Life {
+            id: id(),
+            generation,
+        }
     }
 
-    #[test]
-    fn resized_compares_bits_so_a_nan_is_reported_once() {
-        let store = CanvasStore::default();
-        let size = Size::new(80.0, 24.0);
-        assert!(store.resized(&id(), size, f32::NAN).is_some());
-        assert_eq!(
-            store.resized(&id(), size, f32::NAN),
-            None,
-            "NaN không phải \"luôn khác\""
-        );
-        let nan_size = Size::new(f32::NAN, 24.0);
-        assert!(store.resized(&id(), nan_size, 1.0).is_some());
-        assert_eq!(store.resized(&id(), nan_size, 1.0), None);
-    }
-
-    #[test]
-    fn ime_area_is_absolute_and_the_canvas_wants_to_report_only_when_its_own_area_changes() {
-        let c = ctx(true);
-        let local = rect(4.0, 6.0, 1.0, 10.0);
-        let abs = ime_area_absolute(c.rect, local);
-        assert_eq!(abs, rect(14.0, 26.0, 1.0, 10.0));
-        let store = CanvasStore::default();
-        assert!(store.ime_changed(&id(), abs));
-        assert!(
-            !store.ime_changed(&id(), abs),
-            "không đổi thì không báo lại"
-        );
-        assert!(store.ime_changed(&id(), rect(15.0, 26.0, 1.0, 10.0)));
-        store.ime_forget(&id());
-        assert!(
-            store.ime_changed(&id(), rect(15.0, 26.0, 1.0, 10.0)),
-            "đã quên (host từ chối hoặc mất focus) thì xét lại"
-        );
-    }
-
-    #[test]
-    fn drop_cached_keeps_the_reported_size_but_forget_drops_the_whole_entry() {
-        let store = CanvasStore::default();
-        let theme = Theme::light();
-        let key = CacheKey {
-            paint_key: 0,
-            rect: rect(0.0, 0.0, 10.0, 10.0),
-            scale_factor: 1.0,
-            theme,
-            focused: false,
-            hovered: false,
-            pressed: false,
-            window_focused: true,
-        };
-        let size = Size::new(10.0, 10.0);
-        store.put(&id(), key.clone(), DisplayList::new());
-        store.resized(&id(), size, 1.0);
-        store.drop_cached(&[id()]);
-        assert_eq!(store.hit(&id(), &key), None, "lệnh vẽ bỏ");
-        assert_eq!(store.resized(&id(), size, 1.0), None, "cỡ đã báo còn");
-        store.put(&id(), key.clone(), DisplayList::new());
-        store.forget(&[id()]);
-        assert_eq!(store.hit(&id(), &key), None);
-        assert!(store.resized(&id(), size, 1.0).is_some(), "như canvas mới");
-        store.forget(&[WidgetId::root().positional_child(9)]); // id lạ: không sao
-    }
-
-    #[test]
-    fn a_cloned_store_does_not_share_writes() {
-        let store = CanvasStore::default();
-        let key = CacheKey {
+    fn key() -> CacheKey {
+        CacheKey {
             paint_key: 0,
             rect: rect(0.0, 0.0, 10.0, 10.0),
             scale_factor: 1.0,
@@ -903,41 +978,214 @@ mod tests {
             hovered: false,
             pressed: false,
             window_focused: true,
-        };
-        let mut red = DisplayList::new();
-        red.push_rect(RectPrimitive::new(
+        }
+    }
+
+    fn red() -> DisplayList {
+        let mut list = DisplayList::new();
+        list.push_rect(RectPrimitive::new(
             rect(0.0, 0.0, 1.0, 1.0),
             Color::new(1.0, 0.0, 0.0, 1.0),
         ));
-        store.put(&id(), key.clone(), red.clone());
-        let clone = store.clone();
+        list
+    }
+
+    fn timer() -> TimerId {
+        use crate::app::UiHost;
+        crate::testing::FakeHost::new()
+            .set_timer_after(std::time::Duration::from_millis(500))
+            .expect("hẹn được")
+    }
+
+    #[test]
+    fn resized_is_reported_once_per_change() {
+        let store = CanvasLife::default();
+        let size = Size::new(80.0, 24.0);
         assert_eq!(
-            clone.hit(&id(), &key),
-            Some(red.clone()),
+            store.resized(&life(1), size, 1.0),
+            Some(CanvasEvent::Resized {
+                size,
+                scale_factor: 1.0
+            }),
+            "lần đầu thấy canvas"
+        );
+        assert_eq!(store.resized(&life(1), size, 1.0), None, "cùng cỡ");
+        assert!(
+            store
+                .resized(&life(1), Size::new(81.0, 24.0), 1.0)
+                .is_some()
+        );
+        assert!(
+            store
+                .resized(&life(1), Size::new(81.0, 24.0), 1.5)
+                .is_some(),
+            "đổi scale cũng là đổi"
+        );
+        let other = Life {
+            id: WidgetId::root().positional_child(1),
+            generation: 1,
+        };
+        assert!(store.resized(&other, size, 1.0).is_some(), "theo từng id");
+    }
+
+    #[test]
+    fn resized_compares_bits_so_a_nan_is_reported_once() {
+        let store = CanvasLife::default();
+        let size = Size::new(80.0, 24.0);
+        assert!(store.resized(&life(1), size, f32::NAN).is_some());
+        assert_eq!(
+            store.resized(&life(1), size, f32::NAN),
+            None,
+            "NaN không phải \"luôn khác\""
+        );
+        let nan_size = Size::new(f32::NAN, 24.0);
+        assert!(store.resized(&life(1), nan_size, 1.0).is_some());
+        assert_eq!(store.resized(&life(1), nan_size, 1.0), None);
+    }
+
+    #[test]
+    fn ime_area_is_absolute_and_the_canvas_wants_to_report_only_when_its_own_area_changes() {
+        let c = ctx(true);
+        let local = rect(4.0, 6.0, 1.0, 10.0);
+        let abs = ime_area_absolute(c.rect, local);
+        assert_eq!(abs, rect(14.0, 26.0, 1.0, 10.0));
+        let store = CanvasLife::default();
+        assert!(store.ime_changed(&life(1), abs));
+        assert!(
+            !store.ime_changed(&life(1), abs),
+            "không đổi thì không báo lại"
+        );
+        assert!(store.ime_changed(&life(1), rect(15.0, 26.0, 1.0, 10.0)));
+        store.ime_forget(&life(1));
+        assert!(
+            store.ime_changed(&life(1), rect(15.0, 26.0, 1.0, 10.0)),
+            "đã quên (host từ chối hoặc mất focus) thì xét lại"
+        );
+    }
+
+    /// Một đời mới cùng id không bao giờ đọc được lệnh vẽ, cỡ hay vùng IME của đời cũ, kể cả khi không ai gọi `retire`.
+    #[test]
+    fn a_new_generation_never_reads_the_state_of_the_old_one() {
+        let store = CanvasLife::default();
+        let size = Size::new(10.0, 10.0);
+        let area = rect(1.0, 1.0, 1.0, 1.0);
+        store.put(&life(1), key(), red());
+        store.resized(&life(1), size, 1.0);
+        store.ime_changed(&life(1), area);
+        assert_eq!(store.hit(&life(2), &key()), None, "lệnh vẽ của đời cũ");
+        assert!(
+            store.resized(&life(2), size, 1.0).is_some(),
+            "cỡ của đời cũ"
+        );
+        assert!(store.ime_changed(&life(2), area), "vùng IME của đời cũ");
+        assert_eq!(store.hit(&life(1), &key()), None, "đời cũ đã bị thay");
+    }
+
+    /// `retire` kết thúc mọi trạng thái của đời cũ cùng lúc (vòng đời ở `changes/U-CANVAS.md`).
+    #[test]
+    fn retire_ends_every_state_of_the_old_life_at_once() {
+        let mut store = CanvasLife::default();
+        let size = Size::new(10.0, 10.0);
+        let area = rect(1.0, 1.0, 1.0, 1.0);
+        let other = Life {
+            id: WidgetId::root().positional_child(1),
+            generation: 7,
+        };
+        store.put(&life(1), key(), red());
+        store.put(&other, key(), red());
+        store.resized(&life(1), size, 1.0);
+        store.ime_changed(&life(1), area);
+        store.seen = Seen {
+            focus: Some(life(1)),
+            hover: Some(life(1)),
+            capture: Some(life(1)),
+        };
+        let (count, old) = store.press_on(&life(1));
+        assert_eq!((count, old), (1, None));
+        let t = timer();
+        store.open_chain(life(1), count, t);
+
+        store.retire(&[id()]);
+        assert_eq!(store.hit(&life(1), &key()), None, "lệnh vẽ");
+        assert!(store.resized(&life(1), size, 1.0).is_some(), "cỡ");
+        assert!(store.ime_changed(&life(1), area), "vùng IME");
+        assert_eq!(
+            store.take_farewells(),
+            [
+                (life(1), CanvasEvent::CaptureLost),
+                (life(1), CanvasEvent::PointerLeft),
+                (life(1), CanvasEvent::FocusLost),
+            ],
+            "mất trạng thái giao cho đời cũ, theo thứ tự"
+        );
+        assert!(store.take_farewells().is_empty(), "một lần");
+        assert!(
+            store.seen.focus.is_none()
+                && store.seen.hover.is_none()
+                && store.seen.capture.is_none()
+        );
+        assert_eq!(store.take_retired_timers(), [t], "hẹn của chuỗi nhấp");
+        assert_eq!(store.press_on(&life(1)), (1, None), "chuỗi nhấp đã huỷ");
+        assert_eq!(
+            store.hit(&other, &key()),
+            Some(red()),
+            "id khác không bị đụng"
+        );
+    }
+
+    #[test]
+    fn a_click_chain_counts_on_the_same_life_only() {
+        let mut store = CanvasLife::default();
+        let t = timer();
+        store.open_chain(life(1), 1, t);
+        assert_eq!(store.press_on(&life(1)), (2, Some(t)), "cùng đời: đếm tiếp");
+        store.open_chain(life(1), 2, t);
+        assert_eq!(
+            store.press_on(&life(2)),
+            (1, Some(t)),
+            "đời mới cùng id: về 1"
+        );
+        store.open_chain(life(2), 1, t);
+        store.click_timer_fired(t);
+        assert_eq!(store.press_on(&life(2)), (1, None), "hết hạn");
+        assert_eq!(store.click_count(), 1);
+    }
+
+    #[test]
+    fn a_cloned_store_does_not_share_writes() {
+        let store = CanvasLife::default();
+        store.put(&life(1), key(), red());
+        let mut clone = store.clone();
+        assert_eq!(
+            clone.hit(&life(1), &key()),
+            Some(red()),
             "clone mang theo mục"
         );
-        clone.drop_cached(&[id()]);
-        clone.put(&id(), key.clone(), DisplayList::new());
-        clone.resized(&id(), Size::new(5.0, 5.0), 1.0);
-        clone.ime_changed(&id(), rect(1.0, 1.0, 1.0, 1.0));
+        clone.retire(&[id()]);
+        clone.put(&life(1), key(), DisplayList::new());
+        clone.resized(&life(1), Size::new(5.0, 5.0), 1.0);
+        clone.ime_changed(&life(1), rect(1.0, 1.0, 1.0, 1.0));
         assert_eq!(
-            store.hit(&id(), &key),
-            Some(red),
+            store.hit(&life(1), &key()),
+            Some(red()),
             "bản gốc giữ lệnh vẽ của nó"
         );
         assert!(
-            store.resized(&id(), Size::new(5.0, 5.0), 1.0).is_some(),
+            store.resized(&life(1), Size::new(5.0, 5.0), 1.0).is_some(),
             "cỡ báo ở bản clone không thuộc bản gốc"
         );
-        assert!(store.ime_changed(&id(), rect(1.0, 1.0, 1.0, 1.0)));
-        assert_eq!(clone.hit(&id(), &key), Some(DisplayList::new()));
+        assert!(store.ime_changed(&life(1), rect(1.0, 1.0, 1.0, 1.0)));
+        assert_eq!(clone.hit(&life(1), &key()), Some(DisplayList::new()));
     }
 
     #[test]
     fn retain_drops_entries_of_vanished_canvases() {
-        let store = CanvasStore::default();
-        let other = WidgetId::root().positional_child(1);
-        store.resized(&id(), Size::new(1.0, 1.0), 1.0);
+        let store = CanvasLife::default();
+        let other = Life {
+            id: WidgetId::root().positional_child(1),
+            generation: 1,
+        };
+        store.resized(&life(1), Size::new(1.0, 1.0), 1.0);
         store.resized(&other, Size::new(1.0, 1.0), 1.0);
         assert_eq!(store.len(), 2);
         let keep = id();
@@ -948,32 +1196,19 @@ mod tests {
 
     #[test]
     fn cache_hit_needs_an_equal_key() {
-        let store = CanvasStore::default();
-        let theme = Theme::light();
-        let key = CacheKey {
-            paint_key: 1,
-            rect: rect(0.0, 0.0, 10.0, 10.0),
-            scale_factor: 1.0,
-            theme,
-            focused: false,
-            hovered: false,
-            pressed: false,
-            window_focused: true,
-        };
-        let mut list = DisplayList::new();
-        list.push_rect(RectPrimitive::new(
-            rect(0.0, 0.0, 1.0, 1.0),
-            Color::new(1.0, 0.0, 0.0, 1.0),
-        ));
-        store.put(&id(), key.clone(), list.clone());
-        assert_eq!(store.hit(&id(), &key), Some(list));
-        let mut other = key;
+        let store = CanvasLife::default();
+        let mut first = key();
+        first.paint_key = 1;
+        store.put(&life(1), first.clone(), red());
+        assert_eq!(store.hit(&life(1), &first), Some(red()));
+        let mut other = first;
         other.pressed = true;
-        assert_eq!(store.hit(&id(), &other), None);
-        assert_eq!(
-            store.hit(&WidgetId::root().positional_child(1), &other),
-            None
-        );
+        assert_eq!(store.hit(&life(1), &other), None);
+        let elsewhere = Life {
+            id: WidgetId::root().positional_child(1),
+            generation: 1,
+        };
+        assert_eq!(store.hit(&elsewhere, &other), None);
     }
 
     #[test]

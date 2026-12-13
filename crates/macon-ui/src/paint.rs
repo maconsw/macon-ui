@@ -167,7 +167,7 @@ pub fn paint<Msg>(
                 | ElementKind::Stack
                 | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
                 ElementKind::Canvas { canvas: spec } => {
-                    canvas::paint(&mut painter, &ctx, spec, input, runtime.canvas_store())?;
+                    canvas::paint(&mut painter, &ctx, spec, input, runtime)?;
                     None
                 }
             };
@@ -193,7 +193,7 @@ pub fn paint<Msg>(
     }
     // Bộ nhớ đệm của canvas không còn trong cây (biến mất hoặc đổi loại: K1) thì bỏ.
     runtime
-        .canvas_store()
+        .canvas_life()
         .retain(|id| layout.get(id).is_some_and(|node| node.tag == "canvas"));
     painter.finish()
 }

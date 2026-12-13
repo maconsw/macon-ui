@@ -241,6 +241,8 @@ pub struct ReconcileReport {
 struct Entry {
     tag: &'static str,
     state: WidgetState,
+    /// Thế hệ của đời widget này: cấp mới mỗi khi widget xuất hiện hoặc bị đặt lại (xem `UiRuntime::life`).
+    generation: u64,
 }
 
 /// Experimental: Runtime của UI: giữ state widget theo `WidgetId`, pointer capture, widget đang focus và
@@ -256,8 +258,11 @@ pub struct UiRuntime {
     capture: crate::capture::PointerCapture,
     focus: Option<WidgetId>,
     hover: Option<WidgetId>,
-    /// Bộ nhớ theo id của các canvas (bộ nhớ đệm lệnh vẽ, cỡ và vùng IME đã báo); mỗi bản clone có bảng riêng.
-    canvas: crate::widgets::canvas::CanvasStore,
+    /// Thế hệ cấp gần nhất (tăng dần, không bao giờ dùng lại trong một runtime và các bản clone của nó).
+    generations: u64,
+    /// Mọi trạng thái gắn theo đời canvas (bộ nhớ đệm lệnh vẽ, cỡ, vùng IME, focus/hover/capture đã báo, chuỗi nhấp);
+    /// mỗi bản clone có bảng riêng.
+    canvas: crate::widgets::canvas::CanvasLife,
 }
 
 impl UiRuntime {
@@ -268,6 +273,8 @@ impl UiRuntime {
 
     /// Experimental: Đồng bộ state với cây mới: widget mới có state mặc định, widget còn lại giữ state,
     /// widget đổi loại tại cùng id (và cả cây con của nó) bị đặt lại, widget biến mất bị dọn (và hủy capture của nó).
+    /// Widget mới và widget bị đặt lại bắt đầu một **đời** mới (thế hệ mới); đời của widget bị gỡ hoặc bị đặt lại
+    /// kết thúc ngay tại đây, cùng mọi trạng thái canvas gắn với nó.
     ///
     /// Lỗi (trùng khóa) được phát hiện TRƯỚC khi đổi gì, nên khi `Err` runtime giữ nguyên.
     pub fn reconcile<Msg>(
@@ -293,19 +300,23 @@ impl UiRuntime {
             match self.states.get_mut(&widget.id) {
                 Some(entry) if entry.tag == widget.tag && !parent_reset => {}
                 Some(entry) => {
+                    self.generations += 1;
                     *entry = Entry {
                         tag: widget.tag,
                         state: WidgetState::default(),
+                        generation: self.generations,
                     };
                     reset_ids.insert(widget.id.clone());
                     report.reset.push(widget.id.clone());
                 }
                 None => {
+                    self.generations += 1;
                     self.states.insert(
                         widget.id.clone(),
                         Entry {
                             tag: widget.tag,
                             state: WidgetState::default(),
+                            generation: self.generations,
                         },
                     );
                     report.added.push(widget.id.clone());
@@ -325,9 +336,9 @@ impl UiRuntime {
         {
             gone.push(owner.clone());
         }
-        // Canvas bị gỡ hoặc đặt lại (kể cả vì tổ tiên đổi loại, khi chính nó giữ id và loại) không được dùng lại lệnh
-        // vẽ cũ dù khoá khớp (K1).
-        self.canvas.drop_cached(&gone);
+        // Đời của mọi id bị gỡ hoặc đặt lại (kể cả vì tổ tiên đổi loại, khi chính nó giữ id và loại) kết thúc: một
+        // lời gọi cho mọi trạng thái canvas (lệnh vẽ, cỡ, IME, đã báo, chuỗi nhấp; `CanvasLife::retire`).
+        self.canvas.retire(&gone);
         report.capture_cancelled = self.capture.widgets_removed(&gone);
         if self.hover.as_ref().is_some_and(|h| gone.contains(h)) {
             self.hover = None;
@@ -373,9 +384,28 @@ impl UiRuntime {
         &mut self.capture
     }
 
-    /// Bộ nhớ của canvas (`paint` ghi bộ nhớ đệm qua `&UiRuntime`).
-    pub(crate) fn canvas_store(&self) -> &crate::widgets::canvas::CanvasStore {
+    /// Đời hiện tại của widget `id` (id và thế hệ), nếu runtime đang theo dõi nó.
+    pub(crate) fn life(&self, id: &WidgetId) -> Option<crate::widgets::canvas::Life> {
+        self.generation(id)
+            .map(|generation| crate::widgets::canvas::Life {
+                id: id.clone(),
+                generation,
+            })
+    }
+
+    /// Thế hệ của đời hiện tại của widget `id`: cấp mới mỗi khi `reconcile` thấy nó xuất hiện hoặc đặt lại nó.
+    pub(crate) fn generation(&self, id: &WidgetId) -> Option<u64> {
+        self.states.get(id).map(|entry| entry.generation)
+    }
+
+    /// Trạng thái theo đời canvas (`paint` ghi bộ nhớ đệm qua `&UiRuntime`).
+    pub(crate) fn canvas_life(&self) -> &crate::widgets::canvas::CanvasLife {
         &self.canvas
+    }
+
+    /// Trạng thái theo đời canvas, có thể sửa (`dispatch`: đã báo, chuỗi nhấp).
+    pub(crate) fn canvas_life_mut(&mut self) -> &mut crate::widgets::canvas::CanvasLife {
+        &mut self.canvas
     }
 
     /// Experimental: Widget đang giữ focus bàn phím, nếu có. Bị bỏ (về `None`) khi widget bị xóa khỏi cây

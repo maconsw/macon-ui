@@ -497,7 +497,7 @@ where
     /// Experimental: Số lần nhấp liên tiếp của lần nhấn nút chính gần nhất (xem `dispatch`: hẹn giờ 500 ms);
     /// 0 nếu chưa nhấn lần nào.
     pub fn click_count(&self) -> u32 {
-        self.input.click_count()
+        self.runtime.canvas_life().click_count()
     }
 
     /// Experimental: Mọi widget nhận click hoặc focus (không vô hiệu) của khung đã dựng gần nhất, theo thứ
@@ -524,8 +524,13 @@ where
         self.route(event, host);
         // Đổi focus, hover hay capture mà bước xử lý chưa báo cho canvas (ví dụ `UiCx::focus` trong
         // `on_message`, Tab): báo ở đây, mỗi lần đổi đúng một lần.
-        let messages =
-            dispatch::canvas_transitions(&self.index, None, &self.runtime, &mut self.input, host);
+        let messages = dispatch::canvas_transitions(
+            &self.index,
+            None,
+            &mut self.runtime,
+            &mut self.input,
+            host,
+        );
         if !messages.is_empty() {
             self.post(messages, host);
         }
@@ -549,7 +554,7 @@ where
             PlatformEvent::Timer(id) => {
                 if self.ui_timers.remove(id) {
                     // Hẹn giờ nội bộ của UI (hạn nhấp đúp): không tới app.
-                    self.input.click_timer_fired(*id);
+                    self.runtime.canvas_life_mut().click_timer_fired(*id);
                 } else {
                     self.forward(&event, None, host);
                 }
@@ -634,7 +639,7 @@ where
                         let lead = dispatch::canvas_transitions(
                             &self.index,
                             None,
-                            &self.runtime,
+                            &mut self.runtime,
                             &mut self.input,
                             host,
                         );
@@ -822,7 +827,7 @@ where
         let input = LayoutInput::new(self.size, self.scale, &theme);
         let tree_layout = layout(&tree, &input, &mut HostMeasure(host), &runtime)?;
         // Từ đây không còn lỗi nào: chỉ mục input, focus đang chờ và hover được chốt cùng khung.
-        let index = InputIndex::build(&tree, &tree_layout);
+        let index = InputIndex::build(&tree, &tree_layout, &runtime);
         let wanted = self.input.keyboard.pending_focus.take();
         dispatch::settle_focus(&index.focus, &mut runtime, wanted);
         dispatch::settle_capture(&index, &mut runtime);
@@ -832,19 +837,23 @@ where
             .chain(&report.reset)
             .cloned()
             .collect();
+        // Đường phím của widget bị gỡ hoặc đặt lại bị quên (máy trạng thái bàn phím, `crate::keyboard`). Mọi trạng thái
+        // canvas của chúng đã kết thúc ở `reconcile` (`CanvasLife::retire`); hẹn giờ nhấp đúp của chuỗi bị huỷ ở đó
+        // được huỷ ở host ngay khi khung chốt.
         self.input.keyboard.frame_committed(&gone);
-        // Canvas bị gỡ hoặc đặt lại (kể cả vì tổ tiên đổi loại) là canvas mới: quên cỡ đã báo để nó nhận lại `Resized`.
-        runtime.canvas_store().forget(&gone);
+        for timer in runtime.canvas_life_mut().take_retired_timers() {
+            if self.ui_timers.remove(&timer) {
+                host.cancel_timer(timer);
+            }
+        }
         dispatch::sync_pointer(&index, &mut runtime, &mut self.input, host, false);
-        // Canvas: cỡ mới, rồi focus/hover/capture đổi do chốt khung (canvas bị gỡ dùng bộ nhận của khung trước).
+        // Canvas: cỡ mới, rồi mất trạng thái của các đời vừa kết thúc (qua bộ nhận của khung trước) và focus/hover/
+        // capture đổi do chốt khung.
         let mut canvas_messages = dispatch::canvas_resized(&index, &runtime, self.scale);
         canvas_messages.extend(dispatch::canvas_transitions(
             &index,
-            Some(dispatch::Committed {
-                previous: &self.index,
-                gone: &gone,
-            }),
-            &runtime,
+            Some(&self.index),
+            &mut runtime,
             &mut self.input,
             host,
         ));

@@ -70,7 +70,9 @@
 //! - Nhấn nút chính: nếu đích focus được thì nhận focus (đích không focus được, hoặc nhấn vào chỗ trống, thì
 //!   không đổi focus), rồi `PointerCapture::begin`. Nhả trên đúng widget đó mà vẫn nằm trong nó là click.
 //! - `click_count` dùng **hẹn giờ 500 ms** của UI (`Context` không có `now()`; hẹn nội bộ không tới app): nhấn
-//!   lần nữa trên cùng widget khi hẹn còn thì đếm tiếp, quá hạn hoặc đổi widget thì về 1.
+//!   lần nữa trên cùng widget khi hẹn còn thì đếm tiếp, quá hạn hoặc đổi widget thì về 1. "Cùng widget" là cùng
+//!   **đời** (id và thế hệ): widget bị đặt lại khi chốt khung (đổi loại, hoặc tổ tiên đổi loại, kể cả khi nó giữ id và
+//!   loại) là widget mới, chuỗi nhấp trên nó bị huỷ cùng hẹn giờ.
 //! - Capture và dựng lại khung: khi chốt khung mà chủ capture bị vô hiệu, có vùng rỗng hoặc không còn
 //!   trong chỉ mục thì capture bị huỷ và trạng thái nhấn của nó bị xoá (không thì nút bị vô hiệu hay cuộn khỏi
 //!   vùng nhìn rồi bật lại/hiện lại cùng id vẫn phát thông điệp khi nhả nút chuột đã nhấn từ trước).
@@ -95,15 +97,19 @@
 //!   không, như nhãn chỉ có `cursor_icon`.
 //! - Phím, `TextInput` và `Ime*` mà các bước ở trên **chuyển tiếp** tới một canvas được giao cho bộ nhận của nó
 //!   thay vì cho app ([`deliver_to_canvas`]). Canvas không có bộ nhận nuốt chúng.
+//! - Mọi trạng thái theo canvas (đã báo, chuỗi nhấp, cỡ, vùng IME, bộ nhớ đệm) nằm ở `CanvasLife` trong runtime và
+//!   được khoá theo **đời** (id và thế hệ do `reconcile` cấp). Đời của id bị gỡ hoặc đặt lại kết thúc ngay ở
+//!   `reconcile` (`CanvasLife::retire`), kể cả khi khung mới có canvas cùng id và cùng loại (tổ tiên đổi loại).
 //! - Chuyển trạng thái (`CaptureLost`, `PointerLeft`, `FocusLost`, `FocusGained`) do [`canvas_transitions`] phát:
-//!   nó so focus, hover và chủ capture hiện tại với lần báo trước nên mỗi lần đổi chỉ phát một lần, dù đổi ở
-//!   đâu. Nó chạy trong bước xử lý con trỏ (trước sự kiện con trỏ), sau mỗi sự kiện (bắt đổi do `on_message`,
-//!   `UiCx::focus`, Tab) và khi chốt khung (canvas bị gỡ hoặc bị đặt lại, kể cả vì tổ tiên đổi loại khi khung mới có
-//!   canvas cùng id, nhận sự kiện qua bộ nhận của khung trước). Người dùng
-//!   tự nhả nút chuột không phải `CaptureLost`. Cùng lúc đó vùng IME của canvas đang focus được báo cho host khi
-//!   đổi.
+//!   nó so focus, hover và chủ capture hiện tại (theo đời) với lần báo trước nên mỗi lần đổi chỉ phát một lần, dù
+//!   đổi ở đâu, và giao sự kiện mất trạng thái của đời đã kết thúc cho bộ nhận **của đời đó** (khung trước), không
+//!   bao giờ cho canvas mới cùng id. Người dùng tự nhả nút chuột không phải `CaptureLost`. Cùng lúc đó vùng IME của
+//!   canvas đang focus được báo cho host khi đổi.
+//! - Thứ tự: chuyển trạng thái được đồng bộ trong bước con trỏ (trước sự kiện con trỏ), trước khi phím tới đích
+//!   mới khi `on_key` đã đổi focus, sau mỗi sự kiện (bắt đổi do `on_message`, `UiCx::focus`, Tab) và khi chốt khung.
 //! - `FocusChanged`: `CaptureLost` cho canvas vừa mất capture, rồi `WindowFocus` cho canvas đang focus
-//!   ([`canvas_window_focus`]). Mỗi lần chốt khung: `Resized` khi cỡ do layout cấp đổi ([`canvas_resized`]).
+//!   ([`canvas_window_focus`]). Mỗi lần chốt khung: `Resized` khi cỡ do layout cấp đổi so với lần đã báo cho đời đó
+//!   ([`canvas_resized`]).
 //!
 //! Thông điệp từ chuyển trạng thái và `Resized` lúc chốt khung được đưa vào `Ui::on_message` sau khi khung được
 //! vẽ (như một sự kiện: một khung mới). Đổi do chính `on_message` đó gây ra được báo ở sự kiện kế tiếp.
@@ -142,7 +148,7 @@ use crate::layouts::LayoutTree;
 use crate::runtime::{UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
 use crate::widgets::canvas::{
-    Canvas, CanvasEvent, EventCtx, ime_area_absolute, translate, window_focus_events,
+    Canvas, CanvasEvent, EventCtx, Life, ime_area_absolute, translate, window_focus_events,
 };
 
 /// Khoảng chờ nhận diện nhấp đúp (đếm bằng hẹn giờ của UI).
@@ -187,6 +193,9 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>) -> Behavior<Msg> {
 #[derive(Debug, Clone)]
 pub(crate) struct InputNode<Msg> {
     pub id: WidgetId,
+    /// Thế hệ của đời widget lúc dựng chỉ mục (`UiRuntime::life`; 0 nếu runtime không theo dõi id này). Canvas cùng
+    /// id mà khác thế hệ là canvas khác: bộ nhận của nó không nhận sự kiện của đời kia.
+    generation: u64,
     /// Chỉ số của cha trong chỉ mục.
     pub parent: Option<usize>,
     /// Chỉ số ngay sau hậu duệ cuối: cây con của nút này là `[chỉ số, end)`.
@@ -291,9 +300,9 @@ impl<Msg> Default for InputIndex<Msg> {
 }
 
 impl<Msg: Clone> InputIndex<Msg> {
-    /// Dựng chỉ mục từ cây và layout của cùng một khung. Cây trùng khóa (đã bị `reconcile` chặn từ trước) cho
-    /// chỉ mục rỗng.
-    pub fn build(tree: &Element<Msg>, layout: &LayoutTree) -> Self {
+    /// Dựng chỉ mục từ cây, layout và runtime (đã `reconcile` cây này) của cùng một khung. Cây trùng khóa (đã bị
+    /// `reconcile` chặn từ trước) cho chỉ mục rỗng.
+    pub fn build(tree: &Element<Msg>, layout: &LayoutTree, runtime: &UiRuntime) -> Self {
         let Ok(resolved) = resolve_elements(tree) else {
             return Self::default();
         };
@@ -342,6 +351,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 Behavior::Inert => (CursorIcon::Default, KeyCapture::NONE, false),
             };
             nodes.push(InputNode {
+                generation: runtime.generation(&id).unwrap_or(0),
                 id,
                 parent,
                 end: 0,
@@ -437,28 +447,18 @@ impl<Msg> InputIndex<Msg> {
 // Trạng thái input của UiApp
 // ---------------------------------------------------------------------------------------------
 
-#[derive(Debug, Clone)]
-struct ClickTrack {
-    target: WidgetId,
-    count: u32,
-    timer: TimerId,
-}
-
-/// Trạng thái input không thuộc runtime: vị trí con trỏ, hình con trỏ đã đặt, chuỗi nhấp, hợp phím thoát, và
-/// máy trạng thái bàn phím.
+/// Trạng thái input của **cửa sổ** (không theo widget): vị trí con trỏ, hình con trỏ đã đặt cho host, hợp phím
+/// thoát, máy trạng thái bàn phím, phím bổ trợ và vùng IME host đang giữ. Trạng thái theo đời canvas (đã báo, chuỗi
+/// nhấp, cỡ, vùng IME canvas muốn báo, bộ nhớ đệm) nằm ở `CanvasLife` trong runtime, không ở đây.
 #[derive(Debug, Clone)]
 pub(crate) struct InputState {
     pointer: Option<Point>,
     cursor: CursorIcon,
-    click: Option<ClickTrack>,
-    click_count: u32,
     pub focus_escape: Option<KeyChord>,
     /// Đích của phím đang giữ, chữ chờ và focus đang chờ (xem `crate::keyboard`).
     pub keyboard: Keyboard,
     /// Phím bổ trợ đang giữ (từ `ModifiersChanged`), cho sự kiện con trỏ của canvas.
     modifiers: Modifiers,
-    /// Canvas đã được báo trạng thái (xem [`canvas_transitions`]).
-    canvas: CanvasSeen,
     /// Vùng IME cuối cùng **thực sự gửi cho host** (không kể ai gửi: app qua `UiCx` hay canvas đang focus). Một
     /// trạng thái chung để hai bên không lừa nhau rằng host đã giữ vùng mình (xem [`report_ime_area`]).
     pub ime_area: Option<Rect>,
@@ -469,33 +469,18 @@ impl Default for InputState {
         Self {
             pointer: None,
             cursor: CursorIcon::Default,
-            click: None,
-            click_count: 0,
             focus_escape: KeyChord::parse(DEFAULT_FOCUS_ESCAPE).ok(),
             keyboard: Keyboard::default(),
             modifiers: Modifiers::default(),
-            canvas: CanvasSeen::default(),
             ime_area: None,
         }
     }
 }
 
 impl InputState {
-    /// Số lần nhấp liên tiếp của lần nhấn gần nhất (0 nếu chưa nhấn lần nào).
-    pub fn click_count(&self) -> u32 {
-        self.click_count
-    }
-
     /// `ModifiersChanged`: phím bổ trợ đang giữ (sự kiện vẫn được chuyển tiếp cho app).
     pub fn modifiers_changed(&mut self, modifiers: Modifiers) {
         self.modifiers = modifiers;
-    }
-
-    /// Hẹn giờ nhấp đúp đã hết hạn: quên chuỗi nhấp (`click_count` giữ giá trị của lần nhấn gần nhất).
-    pub fn click_timer_fired(&mut self, id: TimerId) {
-        if self.click.as_ref().is_some_and(|t| t.timer == id) {
-            self.click = None;
-        }
     }
 }
 
@@ -751,30 +736,24 @@ fn cancel_ui_timer<Msg>(env: &mut Env<'_, Msg>, timer: TimerId) {
 }
 
 fn drop_click<Msg>(env: &mut Env<'_, Msg>) {
-    if let Some(track) = env.input.click.take() {
-        cancel_ui_timer(env, track.timer);
+    if let Some(timer) = env.runtime.canvas_life_mut().drop_chain() {
+        cancel_ui_timer(env, timer);
     }
 }
 
-/// Ghi một lần nhấn trên `target`: đếm tiếp nếu cùng widget và hẹn còn, không thì về 1; hẹn lại 500 ms.
-fn register_click<Msg>(env: &mut Env<'_, Msg>, target: &WidgetId) {
-    let previous = env.input.click.take();
-    let count = match &previous {
-        Some(track) if track.target == *target => track.count.saturating_add(1),
-        _ => 1,
-    };
-    if let Some(track) = previous {
-        cancel_ui_timer(env, track.timer);
+/// Ghi một lần nhấn trên đời `target`: đếm tiếp nếu cùng **đời** (id và thế hệ) và hẹn còn, không thì về 1; hẹn
+/// lại 500 ms. Widget bị đặt lại cùng id là đời mới, nên lần nhấn đầu trên nó là lần 1.
+fn register_click<Msg>(env: &mut Env<'_, Msg>, target: Life) {
+    let (count, previous) = env.runtime.canvas_life_mut().press_on(&target);
+    if let Some(timer) = previous {
+        cancel_ui_timer(env, timer);
     }
-    env.input.click_count = count;
     // Hết ngân sách hẹn giờ thì thôi: lần nhấn kế tiếp tính lại từ 1.
     if let Ok(timer) = env.host.set_timer_after(DOUBLE_CLICK) {
         env.ui_timers.insert(timer);
-        env.input.click = Some(ClickTrack {
-            target: target.clone(),
-            count,
-            timer,
-        });
+        env.runtime
+            .canvas_life_mut()
+            .open_chain(target, count, timer);
     }
 }
 
@@ -796,7 +775,7 @@ fn press<Msg: Clone>(
             // Chỉ widget tương tác (nút, widget focus được, canvas có bộ nhận) mới đếm nhấp; đích chỉ có hình con trỏ
             // thì cắt chuỗi nhấp.
             if node.interactive {
-                register_click(env, &node.id);
+                register_click(env, life_of_node(node));
             } else {
                 drop_click(env);
             }
@@ -815,18 +794,22 @@ fn press<Msg: Clone>(
     }
     // Canvas: chuyển trạng thái (focus, capture cũ) trước, rồi lần nhấn cho canvas vừa nhận capture.
     let mut messages = Vec::new();
-    // Lần nhấn bắt lại đúng canvas vừa mất lần nhả: `canvas_transitions` chỉ so chủ capture trước và sau (cùng id,
+    // Lần nhấn bắt lại đúng canvas vừa mất lần nhả: `canvas_transitions` chỉ so chủ capture trước và sau (cùng đời,
     // không đổi) nên không thấy gì; báo lần kéo trước đã mất, trước khi lần kéo mới bắt đầu.
     if let Some(stale) = stale
         && env.runtime.capture().owner() == Some(&stale)
-        && env.input.canvas.capture.as_ref() == Some(&stale)
+        && let Some(lost) = env
+            .runtime
+            .canvas_life_mut()
+            .seen
+            .capture
+            .take_if(|life| life.id == stale)
     {
-        env.input.canvas.capture = None;
-        messages.extend(emit_to(index, &stale, CanvasEvent::CaptureLost));
+        messages.extend(emit_life(index, None, &lost, CanvasEvent::CaptureLost));
     }
     messages.extend(transitions(env));
     if let Some(owner) = env.runtime.capture().owner().cloned() {
-        let count = env.input.click_count;
+        let count = env.runtime.canvas_life().click_count();
         messages.extend(to_canvas(env, &owner, event, count));
     }
     Routed::messages(messages)
@@ -844,9 +827,11 @@ fn release<Msg: Clone>(
     };
     env.runtime.capture_mut().release(&owner);
     // Người dùng tự nhả: không phải `CaptureLost`.
-    if env.input.canvas.capture.as_ref() == Some(&owner) {
-        env.input.canvas.capture = None;
-    }
+    env.runtime
+        .canvas_life_mut()
+        .seen
+        .capture
+        .take_if(|life| life.id == owner);
     set_pressed(env.runtime, &owner, false);
     // Click: nhả trên đúng chủ capture và vẫn ở trong nó.
     let clicked = index
@@ -859,7 +844,7 @@ fn release<Msg: Clone>(
     let mut messages = transitions(env);
     messages.extend(activated);
     // Canvas vừa nhả capture nhận lần nhả, kể cả khi con trỏ đã ra ngoài nó.
-    let count = env.input.click_count;
+    let count = env.runtime.canvas_life().click_count();
     messages.extend(to_canvas(env, &owner, event, count));
     Routed::messages(messages)
 }
@@ -1102,18 +1087,6 @@ pub(crate) fn ime_to_focused<Msg>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
 // Canvas
 // ---------------------------------------------------------------------------------------------
 
-/// Canvas đã được báo trạng thái gần nhất, để mỗi chuyển trạng thái được phát đúng một lần dù nó xảy ra ở đường
-/// nào (nhấp, Tab, `UiCx::focus`, chốt khung).
-#[derive(Debug, Clone, Default)]
-struct CanvasSeen {
-    /// Canvas đã nhận `FocusGained` mà chưa nhận `FocusLost`.
-    focus: Option<WidgetId>,
-    /// Canvas đang hover (sẽ nhận `PointerLeft`).
-    hover: Option<WidgetId>,
-    /// Canvas đang giữ capture (mất mà không do người dùng nhả thì nhận `CaptureLost`).
-    capture: Option<WidgetId>,
-}
-
 /// Nút và mô tả của canvas `id`, nếu `id` là canvas trong `index`.
 fn canvas_of<'a, Msg>(
     index: &'a InputIndex<Msg>,
@@ -1128,11 +1101,6 @@ fn canvas_of<'a, Msg>(
 
 fn is_canvas<Msg>(index: &InputIndex<Msg>, id: &WidgetId) -> bool {
     canvas_of(index, id).is_some()
-}
-
-/// Gọi bộ nhận của canvas `id` trong `index` (không phải canvas, hoặc không có bộ nhận: `None`).
-fn emit_to<Msg>(index: &InputIndex<Msg>, id: &WidgetId, event: CanvasEvent) -> Option<Msg> {
-    canvas_of(index, id).and_then(|(_, canvas)| canvas.emit(event))
 }
 
 /// Đổi `event` sang toạ độ cục bộ của canvas `id` (`translate`) rồi gọi bộ nhận. `focused` là quyết định của
@@ -1201,85 +1169,107 @@ fn transitions<Msg>(env: &mut Env<'_, Msg>) -> Vec<Msg> {
     canvas_transitions(env.index, None, env.runtime, env.input, env.host)
 }
 
-/// Một khung vừa chốt, cho [`canvas_transitions`]: chỉ mục của khung trước và các id bị gỡ hoặc đặt lại ở lần
-/// `reconcile` đó (`ReconcileReport::removed` và `reset`).
-pub(crate) struct Committed<'a, Msg> {
-    pub previous: &'a InputIndex<Msg>,
-    pub gone: &'a [WidgetId],
+/// Đời của nút `node` (id và thế hệ lúc dựng chỉ mục).
+fn life_of_node<Msg>(node: &InputNode<Msg>) -> Life {
+    Life {
+        id: node.id.clone(),
+        generation: node.generation,
+    }
 }
 
-/// Phát các chuyển trạng thái của canvas so với lần báo trước, theo thứ tự: `CaptureLost` (canvas mất capture mà
-/// người dùng không nhả), `PointerLeft` (hover rời canvas), `FocusLost`, `FocusGained`; rồi báo vùng IME của
-/// canvas đang focus cho host nếu vùng đổi (host từ chối thì quên, lần sau báo lại).
+/// Đời của `id` nếu `id` là canvas trong `index`.
+fn canvas_life_in<Msg>(index: &InputIndex<Msg>, id: Option<&WidgetId>) -> Option<Life> {
+    canvas_of(index, id?).map(|(node, _)| life_of_node(node))
+}
+
+/// Bộ nhận của đời `life`: canvas cùng id **và cùng thế hệ** trong chỉ mục hiện tại, không có thì trong chỉ mục của
+/// khung trước (`previous`, khi chốt khung). Đời đã kết thúc vì bị gỡ hoặc bị đặt lại chỉ còn ở khung trước, nên
+/// sự kiện mất trạng thái của nó tới bộ nhận cũ, không bao giờ tới canvas mới cùng id.
+fn receiver<'a, Msg>(
+    index: &'a InputIndex<Msg>,
+    previous: Option<&'a InputIndex<Msg>>,
+    life: &Life,
+) -> Option<&'a Canvas<Msg>> {
+    std::iter::once(index).chain(previous).find_map(|ix| {
+        canvas_of(ix, &life.id)
+            .filter(|(node, _)| node.generation == life.generation)
+            .map(|(_, canvas)| canvas)
+    })
+}
+
+/// Gọi bộ nhận của đời `life` (xem [`receiver`]).
+fn emit_life<Msg>(
+    index: &InputIndex<Msg>,
+    previous: Option<&InputIndex<Msg>>,
+    life: &Life,
+    event: CanvasEvent,
+) -> Option<Msg> {
+    receiver(index, previous, life).and_then(|canvas| canvas.emit(event))
+}
+
+/// Đồng bộ trạng thái đã báo (`Seen`) với runtime và phát chuyển trạng thái, theo thứ tự: mất trạng thái của các đời
+/// đã kết thúc (`CanvasLife::retire`, tới bộ nhận của chính đời đó), rồi `CaptureLost` (mất capture mà người dùng
+/// không nhả), `PointerLeft` (hover rời canvas), `FocusLost`, `FocusGained`; cuối cùng báo vùng IME của canvas đang
+/// focus cho host nếu vùng đổi (host từ chối thì quên, lần sau báo lại).
 ///
-/// `committed` (khi chốt khung): canvas đã báo mà id bị gỡ hoặc đặt lại không còn là canvas đó, kể cả khi chỉ mục mới
-/// có canvas cùng id (tổ tiên đổi loại; vòng đời L3–L5 ở `changes/U-CANVAS.md`). Nó nhận
-/// `CaptureLost`/`PointerLeft`/`FocusLost` qua bộ nhận của **khung trước**, và trạng thái của canvas cùng id ở khung
-/// mới (ví dụ hover vì con trỏ vẫn nằm đó) được xét như của một canvas mới.
+/// Mọi so sánh theo **đời** (id và thế hệ): canvas mới cùng id sau khi tổ tiên đổi loại không phải canvas cũ, nên
+/// trạng thái của nó (ví dụ hover vì con trỏ vẫn nằm đó) được xét như của canvas mới. `previous` (khi chốt khung):
+/// chỉ mục của khung trước, nơi còn bộ nhận của các đời vừa kết thúc.
 pub(crate) fn canvas_transitions<Msg>(
     index: &InputIndex<Msg>,
-    committed: Option<Committed<'_, Msg>>,
-    runtime: &UiRuntime,
+    previous: Option<&InputIndex<Msg>>,
+    runtime: &mut UiRuntime,
     input: &mut InputState,
     host: &mut dyn UiHost,
 ) -> Vec<Msg> {
-    let gone = |id: &Option<WidgetId>| {
-        committed
-            .as_ref()
-            .zip(id.as_ref())
-            .is_some_and(|(c, id)| c.gone.contains(id))
-    };
-    let old_canvas = |id: &WidgetId, event: CanvasEvent| match &committed {
-        Some(c) if c.gone.contains(id) || !is_canvas(index, id) => emit_to(c.previous, id, event),
-        _ => emit_to(index, id, event),
-    };
-    let current = |id: Option<&WidgetId>| id.filter(|id| is_canvas(index, id)).cloned();
-    let seen = &mut input.canvas;
+    let capture = canvas_life_in(index, runtime.capture().owner());
+    let hover = canvas_life_in(index, runtime.hovered());
+    let focus = canvas_life_in(index, runtime.focused());
+    let lives = runtime.canvas_life_mut();
     let mut out = Vec::new();
-    let capture = current(runtime.capture().owner());
-    if seen.capture != capture || gone(&seen.capture) {
-        if let Some(old) = seen.capture.take() {
-            out.extend(old_canvas(&old, CanvasEvent::CaptureLost));
-        }
-        seen.capture = capture;
+    for (life, event) in lives.take_farewells() {
+        out.extend(emit_life(index, previous, &life, event));
     }
-    let hover = current(runtime.hovered());
-    if seen.hover != hover || gone(&seen.hover) {
-        if let Some(old) = seen.hover.take() {
-            out.extend(old_canvas(&old, CanvasEvent::PointerLeft));
+    if lives.seen.capture != capture {
+        if let Some(old) = lives.seen.capture.take() {
+            out.extend(emit_life(index, previous, &old, CanvasEvent::CaptureLost));
         }
-        seen.hover = hover;
+        lives.seen.capture = capture;
     }
-    let focus = current(runtime.focused());
-    if seen.focus != focus || gone(&seen.focus) {
-        if let Some(old) = seen.focus.take() {
+    if lives.seen.hover != hover {
+        if let Some(old) = lives.seen.hover.take() {
+            out.extend(emit_life(index, previous, &old, CanvasEvent::PointerLeft));
+        }
+        lives.seen.hover = hover;
+    }
+    if lives.seen.focus != focus {
+        if let Some(old) = lives.seen.focus.take() {
             // Widget khác có thể đặt vùng IME khác trong lúc canvas không có focus: lần focus sau xét lại.
-            runtime.canvas_store().ime_forget(&old);
-            out.extend(old_canvas(&old, CanvasEvent::FocusLost));
+            lives.ime_forget(&old);
+            out.extend(emit_life(index, previous, &old, CanvasEvent::FocusLost));
         }
         if let Some(new) = &focus {
-            out.extend(emit_to(index, new, CanvasEvent::FocusGained));
+            out.extend(emit_life(index, None, new, CanvasEvent::FocusGained));
         }
-        seen.focus = focus;
+        lives.seen.focus = focus;
     }
-    if let Some(id) = &seen.focus
-        && let Some((node, canvas)) = canvas_of(index, id)
+    if let Some(life) = &lives.seen.focus
+        && let Some((node, canvas)) = canvas_of(index, &life.id)
     {
-        let store = runtime.canvas_store();
         match canvas.ime_area {
             // Canvas chỉ báo khi vùng của chính nó đổi (không giành lại vùng mỗi lần app đặt vùng khác); việc gửi đi
             // qua trạng thái chung nên không gửi thừa. Host từ chối thì thử lại ở lần sau.
             Some(local) => {
                 let area = ime_area_absolute(node.rect, local);
-                if store.ime_changed(id, area)
+                if lives.ime_changed(life, area)
                     && report_ime_area(&mut input.ime_area, host, area).is_err()
                 {
-                    store.ime_forget(id);
+                    lives.ime_forget(life);
                 }
             }
             // Canvas bỏ vùng (vòng đời L8): quên vùng nó đã muốn báo, vì trong lúc này bên khác có thể đặt vùng khác;
             // lần nó khai báo lại được xét với vùng host đang giữ lúc đó.
-            None => store.ime_forget(id),
+            None => lives.ime_forget(life),
         }
     }
     out
@@ -1302,48 +1292,46 @@ pub(crate) fn report_ime_area(
 }
 
 /// `FocusChanged(window_focused)`, gọi sau khi UI đã xử lý (mất focus cửa sổ thì capture đã bị huỷ): canvas vừa
-/// mất capture nhận `CaptureLost`, rồi canvas đang focus nhận `WindowFocus` (`window_focus_events`).
+/// mất capture nhận `CaptureLost`, rồi canvas đang focus (đã nhận `FocusGained`) nhận `WindowFocus`
+/// (`window_focus_events`).
 pub(crate) fn canvas_window_focus<Msg>(env: &mut Env<'_, Msg>, window_focused: bool) -> Vec<Msg> {
     let index = env.index;
-    let owner = env.runtime.capture().owner();
-    let lost = env
-        .input
-        .canvas
+    let owner = env.runtime.capture().owner().cloned();
+    let lives = env.runtime.canvas_life_mut();
+    let lost = lives
+        .seen
         .capture
-        .take_if(|captured| owner != Some(&*captured));
-    let focused = env
-        .runtime
-        .focused()
-        .filter(|id| is_canvas(index, id))
-        .cloned();
+        .take_if(|captured| owner.as_ref() != Some(&captured.id));
+    let focused = lives.seen.focus.clone();
     let mut out = Vec::new();
     if let Some(lost) = &lost {
         let also_focused = focused.as_ref() == Some(lost);
         for event in window_focus_events(window_focused, also_focused, true) {
-            out.extend(emit_to(index, lost, event));
+            out.extend(emit_life(index, None, lost, event));
         }
     }
     if let Some(focused) = focused.filter(|f| lost.as_ref() != Some(f)) {
         for event in window_focus_events(window_focused, true, false) {
-            out.extend(emit_to(index, &focused, event));
+            out.extend(emit_life(index, None, &focused, event));
         }
     }
     out
 }
 
-/// Sau khi chốt khung: `Resized` cho mỗi canvas mà cỡ do layout cấp (hoặc `scale_factor`) khác lần đã báo.
+/// Sau khi chốt khung: `Resized` cho mỗi canvas mà cỡ do layout cấp (hoặc `scale_factor`) khác lần đã báo cho
+/// **đời** đó (đời mới luôn nhận lần đầu).
 pub(crate) fn canvas_resized<Msg>(
     index: &InputIndex<Msg>,
     runtime: &UiRuntime,
     scale_factor: f32,
 ) -> Vec<Msg> {
-    let store = runtime.canvas_store();
+    let lives = runtime.canvas_life();
     index
         .nodes
         .iter()
         .filter_map(|node| match &node.behavior {
-            Behavior::Canvas(canvas) => store
-                .resized(&node.id, node.rect.size, scale_factor)
+            Behavior::Canvas(canvas) => lives
+                .resized(&life_of_node(node), node.rect.size, scale_factor)
                 .and_then(|event| canvas.emit(event)),
             Behavior::Inert | Behavior::Button { .. } => None,
         })
@@ -1383,6 +1371,7 @@ mod tests {
     fn node(i: usize, parent: Option<usize>, end: usize, focusable: bool) -> InputNode<()> {
         InputNode {
             id: id(i),
+            generation: 0,
             parent,
             end,
             depth: usize::from(parent.is_some()),
@@ -1491,7 +1480,7 @@ mod tests {
                 })
                 .collect(),
         );
-        let index = InputIndex::build(&tree, &layout);
+        let index = InputIndex::build(&tree, &layout, &UiRuntime::new());
         let parents: Vec<_> = index.nodes.iter().map(|n| n.parent).collect();
         assert_eq!(parents, [None, Some(0), Some(1), Some(1), Some(0)]);
         let ends: Vec<_> = index.nodes.iter().map(|n| n.end).collect();
@@ -1526,7 +1515,7 @@ mod tests {
                 })
                 .collect(),
         );
-        let built = InputIndex::build(&tree, &layout);
+        let built = InputIndex::build(&tree, &layout, &UiRuntime::new());
         assert_eq!(built.nodes.len(), 6);
         assert_eq!(built.focus.order.len(), 4, "không phạm vi: cả bốn nút");
         let scope = built.nodes[2].end;
