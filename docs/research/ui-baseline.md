@@ -215,17 +215,34 @@ Phase 1-3.
 
 ## 6. Nhận xét từ số đo (chỉ những gì dữ liệu cho thấy)
 
-1. **Chi phí tuyến tính theo n với hệ số phụ thuộc độ sâu.** Cây phẳng ~1,2 µs mỗi nút; cây khung ứng dụng ~2,1 µs;
-   cây sâu (độ sâu 20) ~3,6 µs mỗi nút (lần 1, máy bận). Chênh lệch đến từ `reconcile` (và `clone`, `replace`) vì mỗi
-   `WidgetId` mang cả đường dẫn: số đoạn id gấp ~10 lần ở cây sâu.
-2. **`reconcile` + `layout` chiếm 68 đến 75% tổng.** Ở cây sâu 10.000 nút riêng `reconcile` (13,3 ms) lớn hơn
-   `layout` (11,6 ms).
-3. **Giao dịch (clone + thay trạng thái) chiếm 17 đến 25% tổng ở trạng thái ổn định** (`khong_doi`): ví dụ khung
-   ứng dụng 10.000 nút, `clone` 1,5 ms + `replace` 3,3 ms trên tổng 21,0 ms.
-4. **Ở 10.000 widget, dựng lại cả khung vượt ngân sách 16,67 ms của 60 FPS** ở cây sâu (36 ms) và khung ứng dụng
-   (21 ms) ngay ở lần 1; cây phẳng 12,2 ms ở lần 1, 16,1 ms ở lần 2 (sát ngưỡng) và 61 ms ở lần 3 (máy bận hơn).
-   Con số này CHƯA gồm đo chữ thật (shaping), `paint` và phần GPU.
-5. **Phần kết quả thực sự đổi rất nhỏ** so với kích thước cây: ở 10.000 nút `doi_chu` đổi 1 đến 11 rect, `them_1`
+Cách tính: mọi tỷ lệ dưới đây là tỷ số giữa **p50 của từng pha** và **p50 tổng** của kịch bản `khong_doi` trong cùng
+một lần chạy. Bench chỉ in phân vị, không in tỷ trọng từng mẫu, nên đây là tỷ lệ xấp xỉ (p50 của tổng không bằng tổng
+các p50; trong 27 hàng, tổng p50 của năm pha bằng 0,98 đến 1,12 lần p50 tổng). Mỗi dải bên dưới gộp 27 hàng = 3
+hình dạng x 3 cỡ x 3 lần chạy.
+
+1. **Xu hướng theo n, trong ba cỡ đã đo (100, 1.000, 10.000).** Khi n tăng 100 lần, p50 tổng của `khong_doi` tăng từ
+   64x đến 245x tuỳ hình dạng và lần chạy (ví dụ lần 1: phẳng 134x, sâu 122x, khung ứng dụng 64x). Chia cho n, chi phí
+   mỗi nút (lần 1) là phẳng 1,3 → 1,5 → 1,8 µs, sâu 4,9 → 5,6 → 6,0 µs, khung ứng dụng 3,5 → 3,0 → 2,3 µs; qua cả ba
+   lần chạy dải là phẳng 1,3 đến 3,0, sâu 2,8 đến 6,0, khung ứng dụng 2,3 đến 9,3 µs. Chỉ có ba cỡ, một nhiễu 1,3x đến
+   4,1x giữa các lần và cây không đổi cấu trúc theo n một cách thuần túy (cây sâu giữ 20 tầng nhưng số lá mỗi tầng tăng
+   theo n), nên dữ liệu **không** đủ để khẳng định tuyến tính hay siêu tuyến tính: chỉ nói được rằng chi phí tăng gần
+   tỉ lệ với n trong khoảng đã đo. Theo từng pha, `layout` phẳng tăng ~10,7x rồi ~10,9x qua hai bước nhân 10 của n (lần
+   1), cũng chỉ là một điểm quan sát.
+2. **Hình dạng cây khác nhau về chi phí mỗi nút.** Ở lần 1 và lần 3, cây phẳng có chi phí mỗi nút thấp nhất ở cả ba cỡ;
+   thứ tự giữa cây sâu và cây khung ứng dụng đổi giữa các lần chạy, và lần 2 không giữ thứ tự đó ở n = 100. Số đoạn id
+   mỗi nút (`id_segments` / n, đo xác định) là ~1,0 (phẳng), ~4,2 (khung ứng dụng), ~10,5 (sâu). **Giả thuyết** (chưa
+   được kiểm bằng thực nghiệm cô lập): chi phí sao chép/băm `WidgetId` mang cả đường dẫn góp phần vào chênh lệch đó;
+   bench không đếm cấp phát hay profile nên chưa tách được nguyên nhân khỏi các khác biệt khác của ba hình dạng (số
+   loại widget, bố cục).
+3. **`reconcile` + `layout` chiếm 67% đến 78% p50 tổng** (27 hàng, cách tính ở trên). Ở cây sâu 10.000 nút `reconcile`
+   lớn hơn `layout` trong cả ba lần chạy (lần 1: 22,2 ms so với 20,2 ms); ở cây phẳng và khung ứng dụng 10.000 nút
+   `layout` lớn hơn `reconcile` trong cả ba lần.
+4. **Giao dịch (`clone` + `replace`) chiếm 15% đến 26% p50 tổng** của `khong_doi` (27 hàng): ví dụ lần 1, khung ứng
+   dụng 10.000 nút, `clone` 1,9 ms + `replace` 3,9 ms trên p50 tổng 22,8 ms.
+5. **Ở 10.000 widget, p50 tổng của dựng lại cả khung vượt ngân sách 16,67 ms của 60 FPS ở cả 9 tổ hợp (3 hình dạng x
+   3 lần chạy)**: phẳng 17,9 / 29,6 / 16,7 ms (lần 3 chỉ vượt 0,02 ms, trong nhiễu), sâu 59,8 / 34,7 / 34,4 ms, khung
+   ứng dụng 22,8 / 42,3 / 92,5 ms. Con số này CHƯA gồm đo chữ thật (shaping), `paint` và phần GPU.
+6. **Phần kết quả thực sự đổi rất nhỏ** so với kích thước cây: ở 10.000 nút `doi_chu` đổi 1 đến 11 rect, `them_1`
    1 đến 20 rect, `resize` 1 đến 1.007 rect (ở cây sâu 100 nút `doi_chu` đổi tới 13 rect), trong khi cây có 10.000
    nút và (theo đọc mã, mục 4) pipeline đi qua toàn cây. Đó là dư địa của Phase 1-3.
 
