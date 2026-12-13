@@ -9,8 +9,9 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không 
   `.text(..)`: bên ngoài crate không dựng được struct `non_exhaustive` bằng literal).
 - `Tab<Msg> { key, label, status, on_select, on_close }` (`#[non_exhaustive]`): `Tab::new`, `.status(..)`, `.closable(..)`.
 - `TabBar<Msg>`: `TabBar::new`, `.selected(key)`, `.tab_width(min, max)` (mặc định 96 và 220 dp); thêm các hàm đọc `tabs()`,
-  `selected_key()`, `selected_index()` (O(1): tính một lần ở `.selected`), `strip(rect, scroll_offset, theme, scale)`,
-  `close_visible(strip, index, hovered)` (điều kiện chung của vẽ và hit-test cho nút đóng).
+  `selected_key()` (khoá của tab **thật sự** được chọn: `None` khi chưa chọn hoặc khoá không khớp tab nào, cùng điều kiện với
+  `selected_index()`), `selected_index()` (O(1): tính một lần ở `.selected`), `strip(rect, scroll_offset, theme, scale)`,
+  `close_visible(strip, index, hovered)` (cờ "nút đóng đã vẽ" của khung tính từ `strip`, xem "Khung đã vẽ" dưới).
 - `Element::tab_bar(TabBar) -> Element`: chiều rộng mặc định `Fill(1.0)`.
 - `ElementKind::TabBar(TabBar<Msg>)` (biến thể mới, tag `"tab_bar"`).
 - `TabStrip`: hình học một thanh trong một hình chữ nhật cụ thể, nguồn **duy nhất** cho vẽ và hit-test
@@ -20,19 +21,24 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không 
 - Sự kiện **thuần**: `TabBar::hit_test(strip, vị_trí, hovered)`, `TabBar::click(strip, vị_trí, nút, hovered)`, `TabBar::key`,
   `TabBar::wheel`, kết quả là `TabResponse::{Ignored, Select, Close, Scroll}`; vùng bấm là
   `TabHit::{Tab, Close, ScrollPrev, ScrollNext}`. `hovered` là tab đang vẽ ở trạng thái hover (nút đóng chỉ bấm được khi hiện).
-- `WidgetState::hover_part: Option<usize>` (trường mới, `WidgetState` là `#[non_exhaustive]` nên không phá API): tab dưới con
-  trỏ của thanh đang hover.
+  Ba hàm `hit_test`, `click`, `close_visible` dựng **cùng** cấu trúc khung (`TabFrame`) mà `UiApp` vẽ và hit-test, từ `strip`
+  (thanh không bị tổ tiên cắt).
+- `WidgetState::hover_part: Option<usize>` (trường mới, `WidgetState` là `#[non_exhaustive]` nên không phá API): tab hover của
+  khung đang vẽ (thanh đang hover); `UiApp` ghi nó một lần mỗi khung, ngay trước khi vẽ.
 
 ## Điểm nối đã sửa (đúng danh sách của quy tắc điểm nối)
 
 `components.rs` (biến thể + `tag()`; thanh focus được mặc định), `layouts.rs` (`kind_layout`: lá cắt theo rect, sàn cao
 `tab_bar_height`), `paint.rs` (nhánh vẽ, truyền tab hover, nhánh bán kính vòng focus), `widgets/mod.rs` (`pub mod tabs`),
 `invalidation.rs` (xem dưới). Sau khi U6 merge (mục "Ghép với U6"): `dispatch.rs` (biến thể `Behavior::TabBar` và các nhánh của
-nó), `app.rs` (`Env` mang theme và scale của khung; nhánh `Scroll`; `settle_tabs` khi chốt khung), `runtime.rs`
-(`WidgetState::hover_part`, setter `set_hover_part` và `set_scroll_offset` trả `bool` theo H5). `keyboard.rs`: **không đụng**.
+nó; `TabPresses`, `commit_hover`, `frame_committed`), `app.rs` (`Env` mang khung đã vẽ `frames`; nhánh `Scroll`; `settle_tabs` khi
+dựng khung; `redraw` ghi tab hover, vẽ rồi chốt khung), `runtime.rs` (`WidgetState::hover_part`, setter `set_hover_part` và
+`set_scroll_offset` trả `bool` theo H5). `keyboard.rs`: **không đụng**.
 
-Trong `paint.rs` ngoài các nhánh trên chỉ đổi khả năng nhìn thấy: `Painter::new`, `set_clip`, `finish` và trường `scale` thành
-`pub(crate)` để `widgets::tabs` đặt clip riêng cho dải tab và để test đơn vị của nó dựng `Painter`.
+Trong `paint.rs` ngoài các nhánh trên: `Painter::new`, `set_clip`, `finish` và trường `scale` thành `pub(crate)` để `widgets::tabs` đặt
+clip riêng cho dải tab và để test đơn vị của nó dựng `Painter`; thêm `paint_frames` (`pub(crate)`: như `paint`, kèm khung đã vẽ của các
+thanh tab; `paint` công khai gọi nó, chữ ký không đổi). Test mô hình nằm ở `src/widgets/tabs/model_tests.rs` (module con `#[cfg(test)]`
+của `widgets::tabs`, cùng tệp widget theo quy tắc điểm nối; cần truy cập khung đã vẽ nội bộ qua `UiApp::tab_frames`, chỉ có khi test).
 
 ## Hành vi
 
@@ -42,11 +48,11 @@ Trong `paint.rs` ngoài các nhánh trên chỉ đổi khả năng nhìn thấy:
   thì **không vẽ** và không bấm được. Thanh hẹp hơn `3 × min_target` (72 dp) **không có nút cuộn**: dải tab là cả thanh, cuộn bằng
   con lăn và bàn phím (hai nút không bao giờ chồng nhau; trước đây ở 20 dp hai nút phủ cả thanh và nút phải không bấm được).
 - Tab chọn: nền `surface` **và** vạch dưới 2 dp `primary`; chữ `on_surface`. Tab khác: chữ `text_secondary` trên nền thanh `surface_variant`.
-- Nút đóng: cạnh `controls.tab_close_size` (28, không nhỏ hơn 24), sát mép phải tab; **hiện** ở tab đang chọn và tab đang hover, khi
-  nằm trọn trong dải tab (`TabBar::close_visible`). Hit-test dùng **cùng** điều kiện với **cùng** tab hover (`WidgetState`, qua
-  `tabs::painted_hover`, như vẽ): nút không vẽ ở khung đang hiển thị thì nhấp nút chính vào chỗ của nó là chọn tab; nút lộ một phần
-  ở mép dải tab không hiện, không bấm được. **Luôn đóng được bằng bàn phím** qua Delete trên
-  tab đang chọn, và bằng nhấp giữa.
+- Nút đóng: cạnh `controls.tab_close_size` (28, không nhỏ hơn 24), sát mép phải tab; **hiện** ở tab đang chọn và tab hover của
+  khung, khi nằm trọn trong dải tab **và** trong clip của tổ tiên (cả hai chiều). Hit-test đọc **chính** khung đã vẽ (mục "Codex
+  tabs-r3"): nút không vẽ ở khung đang hiển thị (chưa có khung nào vẽ nó, bị cắt bởi mép dải hay clip của tổ tiên) thì nhấp nút
+  chính vào chỗ của nó là chọn tab. Nút cuộn bị clip của tổ tiên cắt cũng không vẽ, không bấm được. **Luôn đóng được bằng bàn
+  phím** qua Delete trên tab đang chọn, và bằng nhấp giữa.
 - Huy hiệu trạng thái: icon + chữ ngắn tuỳ chọn cùng màu `StatusBadge::color`; `label` là tên đọc được.
 - Chỉ các tab giao với dải tab được vẽ và được xét khi hit-test; tìm tab chọn là O(1) (chỉ số tính một lần ở `.selected`). Vẽ và
   hit-test là O(số tab thấy được). Dựng thanh (`view`), phân loại invalidation và dựng chỉ mục input (bản sao của thanh) là O(số tab).
@@ -54,9 +60,12 @@ Trong `paint.rs` ngoài các nhánh trên chỉ đổi khả năng nhìn thấy:
   tablist của WAI-ARIA; đặc tả không nói rõ, chọn vòng tròn), Home/End, Delete đóng tab đang chọn nếu đóng được, Enter/Space chọn.
   Tổ hợp có Ctrl/Alt/Logo bị bỏ qua (dành cho phím tắt của app, ví dụ `Ctrl+Tab`).
 - Chuột: nút chính chọn / đóng (nút ×) / cuộn một tab (nút ◂ ▸); nút giữa đóng tab dưới con trỏ nếu đóng được; con lăn cuộn ngang
-  (`y < 0` sang phải, 48 dp mỗi dòng). Lần nhấn chốt đích theo **khoá** tab; lần nhả phải nằm trong đích đó (mục "Codex tabs-r2").
+  (`y < 0` sang phải, 48 dp mỗi dòng). Lần nhấn chốt đích (loại vùng, **khoá** tab) theo khung đã vẽ; lần nhả là cú nhấp khi khung
+  đã vẽ lúc nhả còn vùng đó tại điểm nhả; lần nhấn mất hiệu lực (vùng biến mất ở một khung, mất focus cửa sổ, nhấn nút khác...) bị
+  huỷ và lần nhả của nó không tới app (mục "Codex tabs-r3").
 - Đưa tab chọn vào khung (`TabStrip::reveal`): thấy trọn khi dải tab rộng ít nhất một tab (thanh tràn rộng ≥ `min_width + 2 × min_target`,
-  144 dp với mặc định); dải hẹp hơn thì mép trái tab căn với mép trái dải (thấy huy hiệu rồi đầu nhãn). Luôn idempotent.
+  144 dp với mặc định); dải hẹp hơn thì mép trái tab căn với mép trái dải (thấy huy hiệu rồi đầu nhãn). Luôn idempotent. Tab chọn đang
+  thấy thì vẫn thấy qua mọi lần dựng (reset do tổ tiên đổi loại, chèn/xoá tab, thu hẹp), trừ khi người dùng tự cuộn nó ra (quy tắc R7).
 
 ## Hợp đồng Invalidation (H1, H3, H5, H6)
 
@@ -66,16 +75,19 @@ Trong `paint.rs` ngoài các nhánh trên chỉ đổi khả năng nhìn thấy:
 - Bảng QĐ-2 thêm: số tab/khoá/thứ tự/`min_width`/`max_width` đổi → `LAYOUT | PAINT` (không phải `STRUCTURE`: tab không có `WidgetId`
   riêng); `selected`, `label`, `status` (cả huy hiệu), `on_close` `Some` ↔ `None` → `PAINT`; giá trị `Msg` của `on_select`/`on_close`
   → không bit nào (như `Button.on_press`).
-- **`WidgetState.scroll_offset` đổi từ `LAYOUT` thành `LAYOUT | PAINT`** (`classify_state`, bảng, test): đây là **điểm lệch so với
-  ADR 0017 cần PM xem**. `scroll_offset` của `TabBar` dời các tab bên trong một node không đổi `rect`, nên quy tắc 3 ("layout ⇒ paint
-  khi rect đổi") không bắt được và kết quả incremental sẽ khác kết quả toàn bộ (quy tắc 7). `classify_state` không biết `tag`, nên chọn
-  siêu tập an toàn cho mọi node (đúng nguyên tắc bit sinh ra ⊇ bit tối thiểu); với `ScrollView` chỉ là dư một bit `PAINT`.
+- **`WidgetState.scroll_offset` → `LAYOUT | PAINT`** (`classify_state`, bảng, test): **quyết định đã chốt** của PM (brief U7 giao cùng
+  quy tắc cho `ScrollView`), không phải điểm lệch; Codex tabs-r3 nêu lại (#5b), không đổi mã. Lý do: `scroll_offset` của `TabBar` dời
+  các tab bên trong một node không đổi `rect`, nên quy tắc 3 ("layout ⇒ paint khi rect đổi") không bắt được và kết quả incremental sẽ
+  khác kết quả toàn bộ (quy tắc 7); `classify_state` không biết `tag`, nên dùng siêu tập an toàn cho mọi node. Ghi chú kiểm: trên
+  `origin/main` (sau U6) `classify_state` vẫn cho `LAYOUT`; bit `PAINT` đến từ commit `3348a96` của nhánh này, nên cụm "đã merge ở U6"
+  trong yêu cầu không khớp mã, còn quyết định thì khớp brief U7.
 - **H3**: lệnh vẽ của thanh chỉ phụ thuộc thuộc tính của nó, `LayoutNode` của nó, `WidgetState::scroll_offset` của nó và `PaintInput`;
   không đọc state của anh em. Clip của thanh là `LayoutNode::clip` (= rect) giao với dải tab.
-- **H5**: tái dùng `scroll_offset` cho độ lệch cuộn ngang; thêm **một** trường `WidgetState::hover_part` (tab dưới con trỏ) khi ghép
-  với U6, có hàng `PAINT` trong bảng, nhánh trong `classify_state` (destructuring đầy đủ) và 4 hàng test (`state.hover_part`).
-  Runtime chỉ đổi hai trường này qua setter `pub(crate)` trả `bool`: `set_scroll_offset`, `set_hover_part` (và `set_hover` xoá
-  `hover_part` của widget cũ).
+- **H5**: tái dùng `scroll_offset` cho độ lệch cuộn ngang; thêm **một** trường `WidgetState::hover_part` (tab hover của khung) khi
+  ghép với U6, có hàng `PAINT` trong bảng, nhánh trong `classify_state` (destructuring đầy đủ) và 4 hàng test (`state.hover_part`).
+  Runtime chỉ đổi hai trường này qua setter `pub(crate)` trả `bool`: `set_scroll_offset`, `set_hover_part` (chỉ gọi ở
+  `dispatch::commit_hover`, ngay trước khi vẽ; `set_hover` xoá `hover_part` của widget cũ). Khung đã vẽ (`TabFrame`) là hàm thuần của
+  các đầu vào H3 nên H3 giữ nguyên.
 - **Chi phí phân loại** (Codex tabs-r1 #7): mục "Chi phí" của `invalidation.rs` nay nêu ngoại lệ `TabBar`: một cặp node `TabBar` là
   O(T + Bₜ) với T số tab ghép cặp và Bₜ số byte khoá, nhãn, chuỗi huy hiệu được so; cả cây O(N + T + B).
 - `TabBar::selected_index` (trường nội bộ mới, suy ra từ `selected` và `tabs`) có trong destructuring của `classify_tab_bar` với `_`:
@@ -93,21 +105,21 @@ Trong `paint.rs` ngoài các nhánh trên chỉ đổi khả năng nhìn thấy:
 điểm ghép (chỉ mục input, `Behavior`, `key_action`, `sync_pointer`, setter state), nên cả 8 điểm ghép ghi ở bản trước đều đã làm
 (chi tiết ở `//!` của `dispatch`, mục "Thanh tab"):
 
-1. **Hit-test**: `Behavior::TabBar` (bản sao của thanh); hình học tính từ `rect` của layout, `scroll_offset`, theme và scale của khung
-   đã vẽ (`Env` mang theme và scale).
-2. **Chuột**: lần nhấn ghi **đích** (thân tab, nút ×, ◂, ▸; tab theo khoá), lần nhả trên cùng thanh và **trong đích** đó mới là cú
-   nhấp (chọn, đóng, cuộn một tab). Nút × là đích chỉ khi khung đang hiển thị vẽ nó (tab hover lấy từ `WidgetState`, như vẽ). Nhấp
-   giữa trên tab đóng được phát `on_close` (nhả trên tab cùng khoá) và không tới app; ở chỗ khác chuyển tiếp như cũ (lần nhả đi
-   theo lần nhấn). Khung chốt làm thanh biến mất, bị reset, vô hiệu hay rỗng thì lần nhấn mất hiệu lực (`settle_capture`,
-   `settle_tab_presses`).
+1. **Hit-test**: `Behavior::TabBar` (bản sao của thanh) chọn thanh; vùng con đọc từ **khung đã vẽ** (`TabFrame`, `UiApp::frames`,
+   `Env::frames`), dựng trong `paint` và thay khi vẽ khung mới (mục "Codex tabs-r3").
+2. **Chuột**: máy trạng thái `TabPresses` (mục "Codex tabs-r3", quy tắc R3–R6): lần nhấn ghi **đích** (thân tab, nút × đã vẽ, ◂, ▸;
+   tab theo khoá) từ khung đã vẽ, lần nhả là cú nhấp khi khung đã vẽ lúc nhả còn vùng đó tại điểm nhả. Nhấp giữa trên tab đóng được
+   phát `on_close` (nhả trên tab cùng khoá) và không tới app; ở chỗ khác chuyển tiếp như cũ. Lần nhấn bị huỷ (một chỗ:
+   `TabPresses::cancel`) khi chốt khung (`dispatch::frame_committed`), mất focus cửa sổ, nhấn nút khác; lần nhả của nó không tới app.
 3. **Bàn phím**: thanh focus được mặc định; ←/→/Home/End/Enter qua bước 1.5, Space/Delete qua bước 1.3 của U6; phím khác bị thanh
    nuốt (như nút).
 4. **Con lăn**: `PlatformEvent::Scroll` trên thanh tràn cuộn dải tab; không cuộn được thì đi tiếp cho app (trước đây mọi `Scroll`
    tới app).
-5. **Tab chọn đổi** (app đổi sau thông điệp của phím hay nhấp, tự chọn tab mới, hay chèn tab làm chỉ số dời): `dispatch::settle_tabs`
-   khi chốt khung gọi `TabStrip::reveal` (tab trọn trong dải nếu dải rộng ít nhất một tab, không thì căn mép trái); tab chọn không đổi
-   thì giữ độ lệch của người dùng.
-6. **Hover theo tab**: `WidgetState::hover_part`, do `sync_pointer` ghi; `paint.rs` truyền vào `tabs::paint`.
+5. **Tab chọn trong dải** (`dispatch::settle_tabs`, quy tắc R7): khi dựng khung, so với **khung đã vẽ** (không phải chỉ mục cũ): thanh
+   mới hay bị reset, tab chọn đổi (khoá hay chỉ số), hay tab chọn đang thấy ở khung đã vẽ mà độ lệch chưa bị người dùng đổi thì
+   `TabStrip::reveal`; còn lại giữ độ lệch người dùng chọn.
+6. **Hover theo tab**: `WidgetState::hover_part`, ghi ở `dispatch::commit_hover` ngay trước khi vẽ (cùng `TabFrame::compute`);
+   `PointerMoved` chỉ xin khung khi tab dưới con trỏ khác tab hover của khung đã vẽ.
 7. **`disabled`**: dùng chính sách của U6 (không hover, nhấn, focus); thêm: nhấp giữa và cuộn trên thanh vô hiệu đi tiếp cho app.
 8. **`audit_targets`**: test qua `Harness` (0 lỗi, thanh có trong `interactive_ids`); vùng bấm con kiểm ở
    `touch_targets_are_at_least_24_dp`.
@@ -176,7 +188,7 @@ không sự kiện nút nào tới app. Test: `press_rebuild_release_table` (`te
 | P6 | chính | thân `t1` (3 tab) | vô hiệu thanh, rồi bật lại | cùng chỗ | không gì |
 | P7 | chính | thân `t1` (3 tab) | gỡ thanh, rồi thêm lại | cùng chỗ | không gì |
 | P8 | chính | × `t1` đang hiện (3 tab) | con trỏ rời cửa sổ (mất hover, × của `t1` không còn vẽ) | cùng chỗ, không `PointerMoved` | không gì |
-| P9 | chính | × `t1` đang hiện (3 tab) | mất hover rồi trỏ lại cùng chỗ (× vẽ lại) | cùng chỗ | `on_close(t1)` |
+| P9 | chính | × `t1` đang hiện (3 tab) | mất hover rồi trỏ lại cùng chỗ (× vẽ lại) | cùng chỗ | không gì (từ Codex tabs-r3: × thôi vẽ ở một khung ⇒ huỷ; trước đó `on_close(t1)`) |
 | P10 | chính | thân `t1` (3 tab) | mất hover | cùng chỗ | `on_select(t1)` |
 | P11 | chính | thân `t1` (3 tab) | thu hẹp thanh còn 300 dp | cùng chỗ (nay là `t2`) | không gì |
 | P12 | chính | × `t1` đang hiện (3 tab) | thu hẹp thanh còn 300 dp | cùng chỗ (nay ngoài thanh) | không gì |
@@ -234,11 +246,159 @@ Không mục nào chặn. Cả 5 mục được kiểm bằng mã thật và đ�
 | r2 #4: `reveal` dao động khi dải hẹp hơn tab | `reveal(reveal(x)) == reveal(x)`; dải ≥ tab ⇒ tab trọn trong dải; dải < tab ⇒ mép trái tab ở mép trái dải | `reveal_is_idempotent_and_aligns_the_tab_start_when_the_strip_is_narrower_than_a_tab`, `a_narrow_bar_reveals_the_start_of_the_selected_tab_and_stays_put` |
 | r2 #5: số hàng và tên hàng sai | mỗi hàng mang tên trường nó đổi; số hàng ghi đúng (20) | `table_covers_every_field` (tên hàng phải là tên trường) |
 
+## Codex tabs-r3: thiết kế lại (khung đã vẽ là nguồn duy nhất)
+
+Ba vòng review cùng một lớp lỗi: nhấn, nhả, hover và nút × được nhận diện bằng một trạng thái **khác** với khung đang hiện trên
+màn hình (r1 #1: hit-test không theo điều kiện vẽ; r2 #1: chỉ số thay khoá; r2 #3: hover của hit-test khác hover của vẽ; r3 #1: hover
+ghi ngay ở `PointerMoved` đi trước khung; r3 #2: điều kiện hiện của × bỏ qua clip theo chiều dọc; r3 #3: lần nhấn bị quên khi mất
+focus; r3 #4: `settle_tabs` so với chỉ mục cũ, không thấy state đã reset). Theo AGENT-POLICY, sửa bằng thiết kế lại, không vá từng mục.
+
+### Kiểm các phát hiện bằng mã thật (trước khi sửa)
+
+Cả năm mục đúng với mã (mục #5 có hai phần; phần sau không phải lỗi mã). Sáu test mới/sửa (dưới) chạy trên mã của `a0163fb` (trước khi
+sửa, home1): **cả sáu hỏng** (`selected_key_that_matches_no_tab_selects_nothing`, bốn test "Codex tabs-r3", hàng P9 của
+`press_rebuild_release_table`).
+
+- **#1 đúng**: `sync_pointer` ghi `hover_part` ngay ở `PointerMoved`; `press` đọc `tabs::painted_hover(WidgetState)`. `PointerMoved` →
+  nhấn → nhả trước `RedrawRequested` đóng tab bằng một × chưa từng vẽ.
+- **#2 đúng**: `close_inside` chỉ so hai mép ngang của × với dải tab; `LayoutNode::clip` của tổ tiên cắt theo chiều dọc không được xét,
+  nên × bị cắt mất glyph vẫn nhận click ở phần thân còn thấy.
+- **#3 đúng**: `window_focus_lost` đặt `middle_press = None`; lần nhả sau đó rơi vào nhánh "không có lần nhấn" và tới app.
+- **#4 đúng**: reset (tổ tiên đổi loại) đưa `scroll_offset` về 0; `settle_tabs` thấy `(selected_key, selected_index)` của chỉ mục cũ
+  bằng của mới nên bỏ qua; `t29` ra khỏi dải.
+- **#5a đúng**: `selected_key()` trả khoá đã yêu cầu kể cả khi không khớp tab nào.
+- **#5b** (`scroll_offset` → `LAYOUT | PAINT`): quyết định đã chốt, không phải điểm lệch (mục "Hợp đồng Invalidation"); không đổi mã.
+
+### Thiết kế
+
+1. **`TabFrame`** (`widgets::tabs`, nội bộ crate): khung đã vẽ của một thanh: hình học (`TabStrip`, độ lệch đã kẹp) và độ lệch chưa kẹp
+   đã dùng; với mỗi tab giao dải tab: **khoá** (`Tab::key`), chỉ số, thân thấy được (tab ∩ dải tab ∩ clip hiệu lực, cả hai chiều), nút
+   × **đã vẽ** (`Some` ⇔ hiện), đóng được hay không; nút ◂ / ▸ đã vẽ; tab hover; tab chọn (chỉ số, khoá, có nằm ở chỗ `reveal` đặt
+   không). Dựng **trong** `paint` (`paint::paint_frames`, nhánh `TabBar`) bằng `TabFrame::compute` từ node (rect, `LayoutNode::clip`),
+   `scroll_offset` và tab hover; `tabs::paint` vẽ lớp hover, × và nút cuộn **từ** nó. `UiApp::redraw` lưu đúng các khung vừa vẽ
+   (`UiApp::frames`): thay ở bước chốt khung, không bao giờ ở `PointerMoved`. Vẽ lỗi thì không có khung nào (không gì bấm được).
+2. **Dispatch đọc chính khung đó**: lần nhấn (`TabFrame::target_at`), lần nhả (`release_at`), nút giữa (`middle_target`, `release_at`),
+   yêu cầu vẽ lại theo hover (`sync_pointer`: tab dưới con trỏ ≠ tab hover của khung), huỷ khi chốt khung (`has`), hình học của con lăn
+   và nút cuộn (độ lệch lấy từ state để các bước liên tiếp trước khung mới cộng dồn). Không còn đường nào tính vùng bấm từ state.
+   Hàm thuần công khai `hit_test`, `click`, `close_visible` dựng cùng cấu trúc từ một `TabStrip`.
+3. **Tab hover** ghi một lần mỗi khung, ngay trước khi vẽ (`dispatch::commit_hover`, cùng `TabFrame::compute`; thân tab không phụ thuộc
+   hover).
+4. **Máy trạng thái nhấn** `TabPresses` (`dispatch`): một ô mỗi nút (chính, giữa), `Idle` / `Armed { thanh, đích }` / `Cancelled`;
+   `TabPresses::cancel` là chỗ **duy nhất** đặt `Cancelled`.
+5. **`settle_tabs`** so với khung **đã vẽ** (quy tắc R7), biết thanh nào mới/reset ở lần dựng này (`report.added ∪ report.reset`).
+6. **`selected_key()`** trả `None` khi khoá không khớp tab nào.
+
+Bàn phím không có quyết định hình học hay hover: đọc `TabBar` của chỉ mục, là cây của chính khung đã vẽ (chỉ mục và khung được thay
+trong cùng một `RedrawRequested`; dựng lỗi thì cả hai giữ của khung tốt cuối).
+
+### Quy tắc
+
+- **R1 (vùng đã vẽ)**: thân tab = tab ∩ dải tab ∩ clip hiệu lực (`LayoutNode::clip` ∩ thanh), cả hai chiều; × hiện, và bấm được, ⇔
+  tab đóng được ∧ (tab chọn ∨ tab hover của khung) ∧ × ⊆ dải tab ∩ clip; ◂ / ▸ hiện ⇔ thanh có nút cuộn ∧ cuộn được theo hướng đó ∧
+  nút ⊆ clip. Vùng bấm của × và nút cuộn là cả nút (≥ 24 dp); thân tab nhận click ở phần thấy được.
+- **R2 (hover)**: tab hover của một khung là tab có thân chứa con trỏ, khi thanh là widget hover (không vô hiệu), tính lúc vẽ khung đó.
+- **R3 (nhấn)**: nhấn nút `b` ở `p`: ô `b` = `Armed(thanh, loại, khoá)` theo khung đã vẽ cuối tại `p` (nút chính: ◂ ▸, rồi × đã vẽ,
+  rồi thân; nút giữa: thân của một tab đóng được), không thì `Idle`. Nhấn một nút huỷ ô của nút kia ("nhấn nút khác"); nhấn nút khác
+  (phải, lùi...) huỷ cả hai.
+- **R4 (nhả)**: lấy ô `b` (về `Idle`). `Armed` là cú nhấp ⇔ khung đã vẽ cuối còn vùng cùng loại, cùng khoá chứa điểm nhả (nút chính:
+  thêm điều kiện của U6, thanh còn giữ capture và điểm nhả trên thanh). `Cancelled`: nuốt. `Idle`: nút giữa đi tiếp cho app, nút chính
+  như U6 (không tới app).
+- **R5 (huỷ)**: `Armed` → `Cancelled` khi: chốt một khung mà thanh bị gỡ, bị reset, bị vô hiệu, có vùng rỗng, hoặc khung không còn vùng
+  của đích (cùng loại, cùng khoá), hoặc (nút chính) thanh mất capture; mất focus cửa sổ; nhấn nút khác. Huỷ là vĩnh viễn cho lần nhấn
+  đó (vùng hiện lại ở khung sau không làm nó sống lại).
+- **R6 (tới app)**: lần nhả của lần nhấn mà thanh đã nhận (`Armed` hay `Cancelled`) không bao giờ tới app; chỉ lần nhấn `Idle` của nút
+  giữa (và lần nhả của nó) tới app.
+- **R7 (tab chọn trong dải)**: khi dựng khung, độ lệch = `reveal(tab chọn)` trên hình học mới, **trừ khi** thanh không mới, không bị
+  reset, khung đã vẽ có cùng tab chọn (khoá và chỉ số), và (khung đã vẽ không cho thấy tab chọn, hoặc độ lệch đã đổi sau lần vẽ đó):
+  khi ấy giữ độ lệch người dùng chọn. `reveal` idempotent.
+
+### Bảng trạng thái nhấn
+
+`T` là tab bị nhấn (đóng được); "chỗ cũ" là điểm đã nhấn, "chỗ mới" là chỗ của `T` ở khung lúc nhả. Pha **nhấn** / **nhả**: thay đổi
+đã có trong app nhưng **chưa vẽ** khi sự kiện tới. Các pha khác xảy ra giữa nhấn và nhả; trừ "mất focus" và "cancel", mỗi pha kết thúc
+bằng một khung mới được vẽ (chốt). Cột "× chưa hiển thị" / "× bị clip": nhấn vào chỗ của × khi × không được vẽ (chưa có khung vẽ nó,
+hay clip của tổ tiên cắt nó) hoặc, ở các pha giữa, × thôi được vẽ / bị cắt ở khung mới. "huỷ" = R5 (nhả không làm gì, không tới app).
+
+**Nút chính** (đích: thân `T`, hoặc × của `T` ở hai cột cuối và khi ghi "đích ×"):
+
+| Pha \ thay đổi | chèn tab ở đầu | xoá `T` | đổi tab chọn | × chưa hiển thị | × bị clip |
+|---|---|---|---|---|---|
+| nhấn | đích theo khung đang hiện: thân `T`; khung sau `T` dời: nhả chỗ cũ không gì, chỗ mới `on_select(T)` | đích thân `T` (còn hiện); khung sau `T` mất → huỷ | đích theo khung đang hiện (× của tab chọn cũ vẫn là ×; × của tab chọn mới chưa vẽ là thân) | đích **thân** `T`; nhả cùng chỗ `on_select(T)` (P14, r3 #1) | đích **thân** `T`; nhả cùng chỗ `on_select(T)` (r3 #2) |
+| dựng khung | thân `T` còn (dời): nhả chỗ cũ không gì (P3), chỗ mới `on_select(T)` (P4); đích ×: còn ⇔ × của `T` còn vẽ (`T` chọn hay hover), không thì huỷ (P5) | huỷ | đích thân: giữ, `on_select(T)`; đích × mà `T` thôi chọn, không hover: huỷ | đích × mà × thôi vẽ (con trỏ rời `T`, rời cửa sổ): huỷ, kể cả × vẽ lại sau (P8, P9) | đích × bị cắt ở khung mới: huỷ; đích thân còn phần thấy được: giữ |
+| nhả | khung đã vẽ chưa có tab mới: nhả trên `T` (chỗ đang hiện) `on_select(T)` | khung đã vẽ còn `T`: `on_select(T)`/`on_close(T)` của cây đã vẽ (app bỏ khoá không còn) | đích × của tab chọn cũ, × còn trên khung đã vẽ: `on_close(T)` | không có đích × (theo R3) | không có đích × (theo R3) |
+| mất focus | huỷ (capture cũng huỷ) | huỷ | huỷ | huỷ | huỷ |
+| cancel (capture bị huỷ; nhấn nút khác) | huỷ; lần nhấn mới (nếu có) theo R3 | huỷ | huỷ | huỷ | huỷ |
+| vô hiệu | khung vô hiệu → huỷ, bật lại không sống lại (P6) | huỷ | huỷ | huỷ | huỷ |
+| resize / clip đổi | đích còn phần thấy được → giữ (P11: nhả chỗ cũ là tab khác, không gì); mất (cuộn khuất, cắt hết, vùng rỗng) → huỷ (P13) | huỷ | như cột đầu | đích × ra ngoài thanh / thôi vẽ → huỷ (P12) | đích × bị cắt → huỷ |
+| tổ tiên đổi loại (reset) | huỷ (state mới chưa thấy lần nhấn); tab chọn vẫn trong dải (R7, r3 #4) | huỷ | huỷ | huỷ | huỷ |
+
+**Nút giữa** (đích: thân của `T` đóng được; nhấn chỗ khác: `Idle`, cả hai lần tới app):
+
+| Pha \ thay đổi | chèn tab ở đầu | xoá `T` | đổi tab chọn | × chưa hiển thị | × bị clip |
+|---|---|---|---|---|---|
+| nhấn | đích theo khung đang hiện: `T`; nhả chỗ cũ (khung sau) không gì, chỗ mới `on_close(T)` | đích `T`; khung sau `T` mất → huỷ | không ảnh hưởng | không ảnh hưởng: nút giữa nhận cả chỗ của × (`on_close(T)`) | thân còn thấy được: `on_close(T)` |
+| dựng khung | giữ; nhả chỗ cũ không gì (M2), chỗ mới `on_close(T)` (M3) | huỷ | giữ (M1) | giữ | thân còn phần thấy được: giữ; cắt hết: huỷ |
+| nhả | khung đã vẽ cũ: nhả trên `T` `on_close(T)` | khung đã vẽ còn `T`: `on_close(T)` của cây đã vẽ | `on_close(T)` | `on_close(T)` | `on_close(T)` ở phần thấy được |
+| mất focus | huỷ; lần nhả **không** tới app (r3 #3) | huỷ, không tới app | huỷ, không tới app | huỷ, không tới app | huỷ, không tới app |
+| cancel (nhấn nút chính / nút khác) | huỷ, không tới app | huỷ | huỷ | huỷ | huỷ |
+| vô hiệu | huỷ, bật lại không sống lại (M4) | huỷ | huỷ | huỷ | huỷ |
+| resize / clip đổi | thân còn: giữ (M7: nhả chỗ cũ là tab khác, không gì); mất: huỷ (M8) | huỷ | như cột đầu | như cột đầu | như cột đầu |
+| tổ tiên đổi loại (reset) | huỷ, không tới app | huỷ | huỷ | huỷ | huỷ |
+
+Kiểm bằng test: `press_rebuild_release_table` (P1–P14, M1–M8 qua `Harness`, nay P9 là "không gì"); bốn test "Codex tabs-r3" (dưới);
+và **test mô hình tham chiếu** `widgets::tabs::model_tests::random_sequences_match_the_reference_model`.
+
+### Test mô hình tham chiếu ngẫu nhiên
+
+Mô hình là máy trạng thái của bảng (R1–R7) viết riêng bằng dữ liệu thuần (`src/widgets/tabs/model_tests.rs`): không dùng `TabFrame`,
+`dispatch` hay `UiApp`; chỉ dùng hình học công khai của `TabStrip` (đã có test riêng) và layout (`rect`, `clip`) của thanh do `UiApp`
+tính. 2.000 chuỗi × 40 sự kiện (PRNG xorshift64* tự viết, hạt cố định `0x7AB5_0003_D1CE_5EED`), mỗi chuỗi một cảnh ngẫu nhiên (3, 8
+hay 30 tab, tab chọn, bề rộng thanh, `ScrollView` cắt theo hai chiều, tổ tiên `Row`/`Column`, vô hiệu) chạy trên `UiApp` thật với
+`FakeHost` (không qua `Harness`, để `RedrawRequested` chỉ tới khi chuỗi chọn) và trên mô hình. Sự kiện: `PointerMoved` (ưu tiên tâm
+nút ×, thân tab, nút cuộn), `PointerLeft`, nhấn/nhả nút chính, giữa, phải, `RedrawRequested`, thay đổi app (chèn tab đầu, xoá tab, đổi
+chọn kể cả khoá không có, vô hiệu, gỡ/thêm thanh, đổi loại tổ tiên, đổi bề rộng/clip), con lăn, mất/có focus cửa sổ, `Resized`. Sau
+**mỗi** sự kiện so: thông điệp (`on_select`, `on_close`), sự kiện nút/cuộn tới app, `scroll_offset` (hiệu ứng của nút cuộn, con lăn,
+`reveal`); sau mỗi khung so thêm vùng đã vẽ (thân tab, × đã vẽ, ◂ ▸, tab hover, độ lệch đã kẹp, tab chọn trong dải) và số glyph ×, ◂, ▸
+trong `DisplayList`. Test còn đòi độ phủ (khung có × của tab hover, khung có nút cuộn, bước có lần nhấn bị huỷ, thông điệp: mỗi loại
+> 100). Thời gian: khoảng 4 s (debug, home1).
+
+**Đột biến đã thử** (`.mut/apply.py` cục bộ, không commit; mỗi đột biến áp lên mã rồi chạy riêng test mô hình trên home1):
+
+| Đột biến | Mã đổi | Kết quả |
+|---|---|---|
+| bỏ kiểm khoá khi nhả | `TabFrame::release_at` bỏ `t.key == *key`; `tab_click` và `TabBar::close_keyed` bỏ kiểm khoá | **đỏ** ở chuỗi 23: thật `[Select("t2"), Close("t2")]`, mô hình `[Select("t2")]` |
+| đọc hover thô | lần nhấn nút chính tính đích từ state lúc sự kiện tới (tab dưới con trỏ làm tab hover), không từ khung đã vẽ | **đỏ** ở chuỗi 10: thật `[Close("t1")]`, mô hình `[Select("t1")]` |
+| bỏ cắt clip theo y | clip hiệu lực của `TabFrame` chỉ giữ hai mép ngang | **đỏ** ở chuỗi 0: vùng tab và nút cuộn khác (thanh bị `ScrollView` cắt dọc vẫn có ◂ ▸) |
+| bỏ reset khi tổ tiên đổi | `fresh` của `settle_tabs` chỉ còn `report.added` (thiếu `report.reset`) | **đỏ** ở chuỗi 27: `scroll_offset` thật 0, mô hình 1656 |
+
+### Phát hiện → bất biến → test (r1, r2, r3)
+
+| Phát hiện | Bất biến | Test |
+|---|---|---|
+| r1 #1: hit-test `Close` không theo điều kiện vẽ | × bấm được ⇔ × đã vẽ: cả hai đọc `FrameTab::close` của **một** `TabFrame` (R1) | `a_primary_click_where_a_hidden_close_button_would_be_selects_the_tab`, `a_close_button_cut_by_the_strip_edge_is_neither_drawn_nor_clickable`, `hovering_a_tab_shows_its_close_button_and_clicking_it_closes_the_tab`; mô hình (× đã vẽ, glyph ×) |
+| r1 #2: hai nút cuộn chồng nhau ở thanh 20 dp | có nút cuộn ⇒ thanh ≥ `3 × min_target`, hai nút không chồng | `a_bar_too_narrow_for_scroll_buttons_has_none_and_still_works`; mô hình (thanh 60, 72 dp) |
+| r1 #3: test vùng bấm đo `tab_rect` nguyên vẹn | vùng bấm là phần thấy được (`tab ∩ dải ∩ clip`) | `touch_targets_are_at_least_24_dp`; mô hình (thân tab đã cắt) |
+| r1 #4: tìm tab chọn tuyến tính mỗi lần vẽ | vẽ, hit-test, dựng `TabFrame` O(số tab thấy được); `selected_index` O(1) | `work_is_bounded_by_the_visible_tabs_not_by_the_tab_count` |
+| r1 #5: `tab_rect(usize::MAX)` tràn | chỉ số ≥ số tab cho hình chữ nhật rỗng; không panic | `out_of_range_tab_indices_give_empty_rects`, `hostile_inputs_never_panic` |
+| r1 #6: bước con lăn cực lớn kẹp về 0 | độ lệch kẹp theo hướng; `max_scroll` hữu hạn | `huge_wheel_steps_clamp_in_their_direction`, `huge_tab_counts_and_widths_keep_the_scroll_finite` |
+| r1 #7: mô tả chi phí phân loại | cặp `TabBar` là O(T + Bₜ) | (tài liệu) |
+| r2 #1: nhấn–nhả theo chỉ số | đích là (thanh, loại, **khoá**); nhả chỉ kích hoạt vùng cùng khoá (R3, R4) | P3, P4, P5, M2, M3; mô hình + đột biến "bỏ kiểm khoá" |
+| r2 #2: nhấn giữa sống qua khung vô hiệu | khung chốt mà thanh gỡ/reset/vô hiệu/rỗng ⇒ huỷ vĩnh viễn (R5) | P6, P7, P13, M4, M5, M8; mô hình |
+| r2 #3: hover của hit-test khác hover của vẽ | một `TabFrame` cho vẽ và hit-test; hover ghi một lần mỗi khung (R2) | P8, P9, P14, `a_press_and_a_release_on_different_tabs_is_not_a_click`; mô hình |
+| r2 #4: `reveal` dao động khi dải hẹp hơn tab | `reveal(reveal(x)) == reveal(x)` | `reveal_is_idempotent_and_aligns_the_tab_start_when_the_strip_is_narrower_than_a_tab`, `a_narrow_bar_reveals_the_start_of_the_selected_tab_and_stays_put` |
+| r2 #5: số hàng và tên hàng sai | mỗi hàng mang tên trường nó đổi | `table_covers_every_field` |
+| r3 #1: × chưa vẽ nhận click giữa `PointerMoved` và `RedrawRequested` | dispatch chỉ đọc khung **đã vẽ**; khung thay khi vẽ, không khi `PointerMoved` (thiết kế 1–3) | `a_close_button_not_yet_painted_takes_no_click_before_the_next_frame` (`UiApp` + `FakeHost`, không tự vẽ); mô hình + đột biến "đọc hover thô" |
+| r3 #2: × bị clip theo y vẫn nhận click | × và nút cuộn hiện ⇔ nằm trọn trong dải ∩ clip **cả hai chiều**; thân tab cắt theo clip cả hai chiều (R1) | `controls_cut_by_an_ancestor_clip_are_neither_drawn_nor_clickable` (× và ▸, clip 20 và 36 dp); mô hình + đột biến "bỏ cắt clip theo y" |
+| r3 #3: mất focus quên lần nhấn giữa, lần nhả tới app | mất focus **huỷ** (không quên); lần nhả của lần nhấn thanh đã nhận không tới app (R5, R6) | `a_press_cancelled_by_window_focus_loss_never_reaches_the_app` (nút giữa và chính, có/không lấy lại focus); mô hình (so sự kiện tới app) |
+| r3 #4: reset làm tab chọn ra khỏi dải | tab chọn đang thấy vẫn thấy qua mọi lần dựng (reset, chèn, xoá, thu hẹp) trừ khi người dùng tự cuộn (R7) | `an_ancestor_kind_change_keeps_the_selected_tab_in_the_strip`, `an_app_side_selection_change_reveals_the_tab_and_leaves_user_scrolling_alone`; mô hình + đột biến "bỏ reset" |
+| r3 #5a: `selected_key` trả khoá không khớp | `selected_key().is_some()` ⇔ `selected_index().is_some()` | `selected_key_that_matches_no_tab_selects_nothing` |
+| r3 #5b: `scroll_offset` → `LAYOUT \| PAINT` | quyết định đã chốt (không đổi mã) | hàng `state.scroll_offset` của bảng invalidation (có sẵn) |
+
 ## Test (`cargo test -p macon-ui --test tabs`)
 
-Chạy trên home1 (`cargo test --workspace --locked -- --skip offscreen_`): `tests/tabs.rs` **51 test + 1 bench `#[ignore]`** (34 của bản
-đầu, 5 của Codex tabs-r1, 9 test ghép qua `UiApp`, 3 của Codex tabs-r2), cộng 250 test của `lib` (gồm `tabs::tests`, 20 hàng
-`tab_bar_rows` và 4 hàng `state.hover_part` của `invalidation`).
+Chạy trên home1 (`cargo test --workspace --locked -- --skip offscreen_`): `tests/tabs.rs` **55 test + 1 bench `#[ignore]`** (34 của bản
+đầu, 5 của Codex tabs-r1, 9 test ghép qua `UiApp`, 3 của Codex tabs-r2, 4 của Codex tabs-r3), cộng các test của `lib` (gồm
+`tabs::tests`, test mô hình `tabs::model_tests`, 20 hàng `tab_bar_rows` và 4 hàng `state.hover_part` của `invalidation`).
 Đối chiếu với danh sách của đặc tả 4.12 (≥ 18):
 
 | Đặc tả | Test |
@@ -246,8 +406,8 @@ Chạy trên home1 (`cargo test --workspace --locked -- --skip offscreen_`): `te
 | golden 3 tab có trạng thái, sáng/tối | `golden_three_tabs_with_status_light`, `golden_three_tabs_with_status_dark` (`tests/golden/tabs/three_tabs_*.txt`) |
 | tràn 30 tab | `golden_thirty_tabs_overflow_scrolled_to_the_selected_tab` (`overflow_30_light.txt`) và `scroll_buttons_step_one_tab_and_disappear_at_the_ends`, `wheel_scrolls_horizontally_clamped_and_leaves_a_fitting_bar_alone`, `reveal_brings_any_tab_fully_into_the_strip_with_minimal_movement`, `reveal_is_idempotent_and_aligns_the_tab_start_when_the_strip_is_narrower_than_a_tab`, `a_bar_too_narrow_for_scroll_buttons_has_none_and_still_works`, `a_narrow_bar_reveals_the_start_of_the_selected_tab_and_stays_put`; qua UI: `the_wheel_scrolls_an_overflowing_bar_and_other_scrolls_reach_the_app`, `scroll_buttons_scroll_one_tab_through_the_ui`, `an_app_side_selection_change_reveals_the_tab_and_leaves_user_scrolling_alone` |
 | click chọn | `click_on_a_tab_selects_it_and_emits_on_select`; qua UI: `clicking_a_tab_in_the_ui_selects_it_focuses_the_bar_and_passes_audit_targets`, `a_press_and_a_release_on_different_tabs_is_not_a_click`, `press_rebuild_release_table` |
-| click × cho `on_close`, không cho `on_select` | `click_on_the_close_button_emits_on_close_and_never_on_select`, `tab_that_cannot_close_has_no_close_hit_area`, `a_primary_click_where_a_hidden_close_button_would_be_selects_the_tab`; qua UI: `hovering_a_tab_shows_its_close_button_and_clicking_it_closes_the_tab` |
-| nhấp giữa đóng | `middle_click_closes_a_tab_anywhere_on_it_even_when_not_selected`; qua UI: `a_middle_click_closes_the_tab_under_the_pointer_without_reaching_the_app`, `press_rebuild_release_table` (hàng M) |
+| click × cho `on_close`, không cho `on_select` | `click_on_the_close_button_emits_on_close_and_never_on_select`, `tab_that_cannot_close_has_no_close_hit_area`, `a_primary_click_where_a_hidden_close_button_would_be_selects_the_tab`; qua UI: `hovering_a_tab_shows_its_close_button_and_clicking_it_closes_the_tab`, `a_close_button_not_yet_painted_takes_no_click_before_the_next_frame`, `controls_cut_by_an_ancestor_clip_are_neither_drawn_nor_clickable`; mô hình: `random_sequences_match_the_reference_model` |
+| nhấp giữa đóng | `middle_click_closes_a_tab_anywhere_on_it_even_when_not_selected`; qua UI: `a_middle_click_closes_the_tab_under_the_pointer_without_reaching_the_app`, `press_rebuild_release_table` (hàng M), `a_press_cancelled_by_window_focus_loss_never_reaches_the_app` |
 | bàn phím | `arrows_move_and_select_at_once_and_wrap_around`, `home_and_end_jump_to_the_ends`, `delete_closes_the_selected_tab_only_when_it_can_close`, `enter_and_space_select_the_current_tab`, `keys_with_ctrl_alt_or_logo_and_unrelated_keys_are_left_to_the_app`, `keyboard_without_a_selected_tab_enters_at_the_ends`; qua UI: `the_keyboard_on_the_focused_bar_selects_closes_and_reveals_the_selected_tab` |
 | `audit_targets` 0 lỗi | qua UI: `clicking_a_tab_in_the_ui_selects_it_focuses_the_bar_and_passes_audit_targets` (node thanh); vùng bấm con: `touch_targets_are_at_least_24_dp` (phần nhận click thật, scale 1; 1,25; 1,5; 2) |
 | `audit_text_contrast` 0 lỗi | mọi golden (`assert_clean` chạy cả `audit_text_contrast` lẫn `audit_text_sizes(12)`), `badges_keep_aa_contrast_in_both_themes_for_every_status_role` (4 vai trò × 2 theme), `hovered_unselected_tab_shows_its_close_button_and_keeps_aa_contrast` |
@@ -296,8 +456,13 @@ Golden **chỉ của WP này** (`tests/golden/tabs/`, 3 tệp); không sinh lạ
   (`y > 0` là nội dung cuộn lên).
   Tài liệu của `testing::Harness::scroll_at` (U6) viết "dương là cuộn xuống theo quy ước winit", dễ đọc ngược với câu của engine;
   test ghép U6 của thanh tab chỉ dựa vào dấu của `ScrollDelta` (âm là sang phải), không dựa vào câu đó. Không sửa mã U6 ở PR này.
-- "Khung đang hiển thị" được hiểu là `WidgetState` của runtime (nguồn mà khung kế tiếp vẽ). Giữa một `PointerMoved` và
-  `RedrawRequested` kế tiếp, state có thể đi trước hình trên màn hình tối đa một khung (cùng độ trễ với `scroll_offset` sau con lăn);
-  `Harness` vẽ ngay sau mỗi sự kiện nên test không thấy độ trễ này. Không lưu riêng ảnh chụp hover của lần vẽ cuối.
-- Hàng P8: nhấn × đang hiện, con trỏ rời cửa sổ, nhả cùng chỗ mà **không** có `PointerMoved` trở lại thì không đóng (× không còn được
-  vẽ). Nền tảng thật thường gửi `PointerMoved` khi con trỏ quay lại (hàng P9, đóng); chưa thử trên thiết bị.
+- "Khung đang hiển thị" nay là khung **đã vẽ** (`TabFrame` của lần `paint` cuối), không còn là `WidgetState` (mục "Codex tabs-r3").
+  "Đã vẽ" là đã đưa `DisplayList` cho `draw`; khung đó có thể lên màn hình chậm một vsync, nên trong khoảng ấy con trỏ vẫn có thể
+  thấy khung trước nữa. Không có tín hiệu "đã present" từ engine để thu hẹp thêm.
+- Hàng P8, P9: nhấn × đang hiện, con trỏ rời cửa sổ (khung sau không vẽ ×) thì lần nhấn bị huỷ, kể cả khi con trỏ trở lại và × vẽ lại
+  (P9 trước đây đóng). Chọn: "vùng biến mất ở một khung đã vẽ ⇒ huỷ" là một quy tắc chung (như vô hiệu rồi bật lại); chưa thử trên
+  thiết bị xem người dùng có hay rê ra ngoài rồi vào lại khi giữ nút ×.
+- Kéo khi giữ nút × của một tab chưa chọn: rê khỏi tab đó làm khung sau thôi vẽ × (tab hover đổi), nên lần nhấn bị huỷ; rê lại vào
+  không khôi phục (khác nút thường của U6, nơi nhả trong nút sau khi ra vào vẫn là cú nhấp). Hệ quả trực tiếp của R5, cố ý.
+- Lần nhả trước khi khung có thay đổi của app được vẽ (pha "nhả" trong bảng) phát thông điệp theo **cây đã vẽ**, kể cả khi app đã
+  xoá tab đó: app nhận `on_select`/`on_close` của một khoá nó không còn và tự bỏ qua.
