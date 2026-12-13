@@ -485,3 +485,122 @@ fn all_light_matches_golden() {
         &dump_display_list(&list),
     );
 }
+
+/// Mọi primitive phát ra phải hữu hạn (toạ độ, kích thước).
+fn assert_all_finite(list: &DisplayList, what: &str) {
+    for p in list.iter() {
+        match p {
+            Primitive::Rect(r) => {
+                let v = [
+                    r.rect.origin.x,
+                    r.rect.origin.y,
+                    r.rect.size.width,
+                    r.rect.size.height,
+                ];
+                assert!(v.iter().all(|f| f.is_finite()), "{what}: {:?}", r.rect);
+            }
+            Primitive::Text(t) => {
+                assert!(
+                    t.origin.x.is_finite() && t.origin.y.is_finite(),
+                    "{what}: {:?}",
+                    t.origin
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn finite_rect_whose_pixel_extent_overflows_draws_nothing() {
+    // Các mép theo dp hữu hạn nhưng `side * scale` và `hi - lo` theo pixel thành vô cực: trước đây `f32::clamp`
+    // nhận cận đảo và panic.
+    let m = f32::MAX;
+    let r = rect(-m / 2.0, -m / 2.0, m, m);
+    for icon in Icon::ALL {
+        let list = paint(icon, r, 2.0);
+        assert_all_finite(&list, &format!("{icon:?}"));
+        if icon.glyph().is_none() {
+            assert!(list.is_empty(), "{icon:?} phải không vẽ gì khi pixel tràn");
+        }
+    }
+}
+
+#[test]
+fn pixel_extent_just_over_the_limit_draws_nothing_and_just_under_still_draws() {
+    use macon_ui::layouts::MAX_DIMENSION;
+    for icon in [Icon::Plus, Icon::Menu] {
+        let over = rect(0.0, 0.0, MAX_DIMENSION * 2.0, MAX_DIMENSION * 2.0);
+        assert!(paint(icon, over, 1.0).is_empty(), "{icon:?}");
+        let under = rect(0.0, 0.0, MAX_DIMENSION, MAX_DIMENSION);
+        let list = paint(icon, under, 1.0);
+        assert!(!list.is_empty(), "{icon:?}");
+        assert_all_finite(&list, &format!("{icon:?}"));
+        for r in rects(&list) {
+            assert!(inside(under, r.rect), "{icon:?}: {:?}", r.rect);
+        }
+    }
+}
+
+/// PRNG xác định (xorshift64*), để fuzz không phụ thuộc thư viện ngoài và chạy lại được.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    /// Số thực "xấu": cực lớn/cực nhỏ, NaN, vô cực, âm, số thường hoặc bit ngẫu nhiên.
+    fn float(&mut self) -> f32 {
+        const SPECIAL: [f32; 20] = [
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::MAX,
+            f32::MIN,
+            f32::MAX / 2.0,
+            -f32::MAX / 2.0,
+            f32::MIN_POSITIVE,
+            f32::EPSILON,
+            0.0,
+            -0.0,
+            1.0e-30,
+            1.0e30,
+            1.0e7,
+            1.0e7 + 1.0,
+            -1.0e7,
+            -1.0,
+            0.5,
+            16.0,
+            1.0,
+        ];
+        let r = self.next();
+        match r % 4 {
+            0 => SPECIAL[(r >> 8) as usize % SPECIAL.len()],
+            1 => f32::from_bits((r >> 16) as u32),
+            2 => ((r >> 16) % 4000) as f32 / 8.0 - 100.0,
+            _ => ((r >> 16) as u32 as f32) * 1.0e3 * if (r >> 40) & 1 == 0 { 1.0 } else { -1.0 },
+        }
+    }
+}
+
+#[test]
+fn fuzz_never_panics_and_emits_only_finite_primitives() {
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    for i in 0..20_000 {
+        let r = rect(rng.float(), rng.float(), rng.float(), rng.float());
+        let scale = rng.float();
+        for icon in Icon::ALL {
+            let what = format!("#{i} {icon:?} {r:?} scale {scale}");
+            let list = paint(icon, r, scale);
+            assert_all_finite(&list, &what);
+            // Số đo cũng có thể bất thường (kể cả NaN, vô cực, cực lớn).
+            let mut weird = Constant(Size::new(rng.float(), rng.float()));
+            let list = paint_with(icon, r, scale, &mut weird);
+            assert_all_finite(&list, &what);
+        }
+    }
+}
