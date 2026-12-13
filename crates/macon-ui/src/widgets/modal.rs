@@ -8,7 +8,8 @@
 //! - **Layout.** Nút `modal` đầy vùng nội dung của `Stack` cha (`Length::Fill` hai trục) và đặt nội dung theo
 //!   [`Placement`]: `Center` căn giữa hai trục, `TopCenter { offset }` căn giữa ngang và cách mép trên
 //!   `offset` dp (đặt bằng `align`, `justify` và `padding` trên nút `modal`). Luật layout riêng duy nhất: nội dung bị
-//!   **kẹp vào vùng phủ**, nên `offset` lớn hơn chỗ trống chỉ đưa nội dung xuống sát mép dưới chứ không ra ngoài.
+//!   **kẹp vào vùng phủ**, nên `offset` lớn hơn chỗ trống chỉ đưa nội dung xuống sát mép dưới chứ không ra ngoài;
+//!   offset cũng không lấn vào cỡ của nội dung: nội dung cao `Fill` không thấp hơn chiều cao tự nhiên của nó.
 //!   Chiều rộng của nội dung đặt bằng [`Modal::width`] (mặc định: chiều rộng của chính nội dung). Nút `modal`
 //!   không có padding mặc định: nội dung (`Fixed`) rộng hoặc cao hơn cửa sổ thì bám mép trái/trên và tràn về
 //!   phải/dưới; widget của nó nằm hoàn toàn ngoài cửa sổ thì không bấm được, không focus được. `Fill` là đầy chiều
@@ -70,7 +71,8 @@ pub enum Placement {
     /// Giữa theo chiều ngang, cách mép trên `offset` dp (bảng lệnh).
     TopCenter {
         /// Khoảng cách tới mép trên (dp); giá trị không hợp lệ (âm, NaN, vô hạn) coi là 0. Lớn hơn chỗ trống thì nội
-        /// dung bám mép dưới của vùng phủ: nội dung không bao giờ bị đẩy ra ngoài.
+        /// dung bám mép dưới của vùng phủ: nội dung không bao giờ bị đẩy ra ngoài. Nội dung cao `Fill` đầy phần dưới
+        /// offset nhưng không thấp hơn chiều cao tự nhiên của nó: offset không bao giờ ép nội dung về 0.
         offset: f32,
     },
 }

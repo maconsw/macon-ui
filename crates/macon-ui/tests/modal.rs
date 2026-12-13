@@ -75,6 +75,8 @@ struct Demo {
     disabled: bool,
     placement: Placement,
     width: Option<Length>,
+    /// Nội dung của modal A cao `Fill`.
+    fill_height: bool,
     msgs: Vec<Msg>,
     /// Phím được nhấn mà app nhìn thấy ở `on_platform_event` (chuyển tiếp từ widget "app đóng vai").
     forwarded: Vec<Key>,
@@ -97,6 +99,7 @@ impl Demo {
             disabled: false,
             placement: Placement::Center,
             width: Some(Length::Fixed(240.0)),
+            fill_height: false,
             msgs: Vec::new(),
             forwarded: Vec::new(),
             focus_results: Vec::new(),
@@ -165,7 +168,12 @@ impl Demo {
     }
 
     fn modal_a(&self) -> El {
-        let mut m = Modal::new(self.content())
+        let content = if self.fill_height {
+            self.content().height(Length::Fill(1.0))
+        } else {
+            self.content()
+        };
+        let mut m = Modal::new(content)
             .placement(self.placement)
             .scrim(self.scrim);
         if let Some(w) = self.width {
@@ -1091,6 +1099,88 @@ fn widgets_of_a_modal_outside_the_viewport_are_neither_focusable_nor_clickable()
         "{:?}",
         h.app().msgs
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Review overlay-r2
+// ---------------------------------------------------------------------------------------------
+
+/// Hai cỡ (dp) bằng nhau trong sai số snap theo pixel (hai cạnh snap riêng).
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() <= 1.0
+}
+
+/// Nội dung cao `Fill` với `TopCenter`: offset bằng hoặc lớn hơn chiều cao vùng phủ không còn ép nội dung về 0 (từng
+/// cho `h = 0` ở `y = 300`, ngoài cửa sổ, không focus được). Offset lấn một phần: giữ cỡ tự nhiên, bám mép dưới. Offset
+/// nhỏ: đầy phần dưới offset. Offset không hợp lệ: coi là 0, đầy cả vùng phủ.
+#[test]
+fn a_fill_height_content_keeps_its_natural_height_under_any_top_center_offset() {
+    let natural = {
+        let mut demo = Demo::new();
+        demo.open = true;
+        harness(demo)
+            .rect_of(&body())
+            .expect("nội dung")
+            .size
+            .height
+    };
+    assert!(
+        natural > 0.0 && natural < VIEWPORT.height / 2.0,
+        "{natural}"
+    );
+    let fill = |offset: f32| {
+        let mut demo = Demo::new();
+        demo.open = true;
+        demo.fill_height = true;
+        demo.placement = Placement::TopCenter { offset };
+        harness(demo)
+    };
+    let squeezed = [
+        VIEWPORT.height,
+        VIEWPORT.height + 1.0,
+        VIEWPORT.height - natural / 2.0,
+        1.0e9,
+        f32::MAX,
+    ];
+    for offset in squeezed {
+        let mut h = fill(offset);
+        let r = h.rect_of(&body()).expect("nội dung");
+        assert!(
+            near(r.size.height, natural),
+            "offset {offset}: {r:?}, tự nhiên {natural}"
+        );
+        assert!(
+            near(r.origin.y + r.size.height, VIEWPORT.height),
+            "offset {offset}: {r:?}"
+        );
+        assert_eq!(
+            h.interactive_ids(),
+            [action("cancel"), action("ok")],
+            "offset {offset}"
+        );
+        assert_eq!(h.focused(), Some(action("cancel")), "offset {offset}");
+        h.click(&action("ok"));
+        assert_eq!(h.app().msgs, [Msg::Press("ok")], "offset {offset}");
+    }
+    let h = fill(100.0);
+    let r = h.rect_of(&body()).expect("nội dung");
+    assert!(
+        near(r.origin.y, 100.0) && near(r.size.height, VIEWPORT.height - 100.0),
+        "offset 100: {r:?}"
+    );
+    for offset in [-50.0, -1.0e9, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let h = fill(offset);
+        let r = h.rect_of(&body()).expect("nội dung");
+        assert!(
+            r.origin.y == 0.0 && near(r.size.height, VIEWPORT.height),
+            "offset {offset}: {r:?}"
+        );
+        assert_eq!(
+            h.interactive_ids(),
+            [action("cancel"), action("ok")],
+            "offset {offset}"
+        );
+    }
 }
 
 /// Modal vô hiệu: vẫn chặn lớp dưới và giữ phạm vi focus, nhưng không phát `on_dismiss` ở đường nào; Esc bị nuốt.

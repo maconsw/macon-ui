@@ -512,7 +512,7 @@ struct KindLayout<'a> {
     /// Cắt con theo rect của chính nó (vùng cuộn).
     clips: bool,
     /// Giữ con trong rect của chính nó (lớp phủ): con nhỏ hơn rect không bao giờ ra ngoài, con lớn hơn bám mép
-    /// trên/trái. Chỉ áp cho cách xếp `Overlay`.
+    /// trên/trái; padding không ép con cao `Fill` thấp hơn chiều cao tự nhiên của nó. Chỉ áp cho cách xếp `Overlay`.
     contains: bool,
 }
 
@@ -1082,13 +1082,21 @@ pub fn layout<Msg>(
             Mode::Overlay => {
                 for &c in kids {
                     let q = items[c].props;
+                    // Lớp phủ (`contains`): padding là chỗ đặt (offset của `TopCenter`), không được lấn vào cỡ của nội
+                    // dung. `Fill` đầy phần còn lại nhưng không thấp hơn chiều cao tự nhiên của con (tối đa cả rect
+                    // của nút); phép kẹp bên dưới rồi đưa nội dung lên cho vừa rect.
+                    let avail = if it.contains {
+                        ch.max(hh[c].min(h[i]))
+                    } else {
+                        ch
+                    };
                     h[c] = cross_extent(
                         q.height,
                         items[c].floor,
                         q.min.height,
                         q.max.height,
                         hh[c],
-                        ch,
+                        avail,
                     );
                     x[c] = cx + align_offset(p.align, cw - w[c]);
                     let vertical = match p.justify {
