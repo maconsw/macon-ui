@@ -69,9 +69,9 @@
 //!   không đổi focus), rồi `PointerCapture::begin`. Nhả trên đúng widget đó mà vẫn nằm trong nó là click.
 //! - `click_count` dùng **hẹn giờ 500 ms** của UI (`Context` không có `now()`; hẹn nội bộ không tới app): nhấn
 //!   lần nữa trên cùng widget khi hẹn còn thì đếm tiếp, quá hạn hoặc đổi widget thì về 1.
-//! - Capture và dựng lại khung: khi chốt khung mà chủ capture bị vô hiệu hoặc không còn trong chỉ mục thì
-//!   capture bị huỷ và trạng thái nhấn của nó bị xoá (không thì nút bị vô hiệu rồi bật lại cùng id vẫn phát
-//!   thông điệp khi nhả nút chuột đã nhấn từ trước).
+//! - Capture và dựng lại khung: khi chốt khung mà chủ capture bị vô hiệu, bị cắt hoàn toàn hoặc không còn
+//!   trong chỉ mục thì capture bị huỷ và trạng thái nhấn của nó bị xoá (không thì nút bị vô hiệu hay cuộn khỏi
+//!   vùng nhìn rồi bật lại/hiện lại cùng id vẫn phát thông điệp khi nhả nút chuột đã nhấn từ trước).
 //! - Mất focus cửa sổ: huỷ capture, bỏ trạng thái nhấn và chuỗi nhấp. `PointerLeft` không huỷ capture; huỷ
 //!   khi có lần nhấn mới mà capture còn (xem [`crate::capture`]).
 //! - Nút phụ (giữa, phải...), cuộn và `ModifiersChanged` chưa widget nào xử lý nên chuyển tiếp cho app.
@@ -82,7 +82,9 @@
 //! `ScrollView`) không bấm được (hit-test), **không vào thứ tự focus** (Tab/Shift+Tab, `UiCx::focus`,
 //! `focus_next`/`focus_prev`, thoát focus) nên không nhận Enter/Space, và không có trong `interactive_ids`.
 //! Widget đang focus mà bị cắt hoàn toàn ở khung mới thì **mất focus** (như khi bị vô hiệu: `settle_focus`);
-//! cuộn lại thì focus được lại nhưng không tự lấy lại focus. Widget cắt một phần vẫn đủ điều kiện. Chính sách
+//! cuộn lại thì focus được lại nhưng không tự lấy lại focus. Tương tự, widget đang giữ pointer capture (nút đang
+//! được nhấn chuột) mà bị cắt hoàn toàn ở một khung thì **mất capture** và trạng thái nhấn (`settle_capture`):
+//! hiện lại trước lúc nhả cũng không phát click. Widget cắt một phần vẫn đủ điều kiện. Chính sách
 //! này tạm đủ khi chưa có cuộn bằng tay: khi U7 cho `ScrollView` cuộn được, focus bằng phím phải cuộn để hiện
 //! đích (WCAG 2.4.7 và 2.4.11) và chính sách này cần xét lại.
 
@@ -744,14 +746,19 @@ pub(crate) fn window_focus_lost<Msg>(env: &mut Env<'_, Msg>) {
     env.input.keyboard.window_focus_lost();
 }
 
-/// Sau khi dựng khung: chủ capture phải còn trong chỉ mục và không bị vô hiệu, không thì capture bị huỷ và
-/// trạng thái nhấn của nó bị xoá. Nếu không, nút bị vô hiệu rồi bật lại cùng id (reconcile giữ state vì id
-/// và loại không đổi) vẫn phát thông điệp khi nhả nút chuột đã nhấn từ trước.
+/// Sau khi dựng khung: chủ capture phải còn trong chỉ mục, không bị vô hiệu và không bị cắt hoàn toàn, không
+/// thì capture bị huỷ và trạng thái nhấn của nó bị xoá. Nếu không, nút bị vô hiệu (hay cuộn khỏi vùng nhìn) rồi
+/// bật lại (hiện lại) cùng id (reconcile giữ state vì id và loại không đổi) vẫn phát thông điệp khi nhả nút
+/// chuột đã nhấn từ trước. Bị cắt hoàn toàn được coi như không còn tương tác được, cùng chính sách với focus
+/// (mục "Widget bị cắt" ở `//!`); cắt một phần thì capture giữ nguyên.
 pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) {
     let Some(owner) = runtime.capture().owner().cloned() else {
         return;
     };
-    if index.node(&owner).is_none_or(|node| node.disabled) {
+    if index
+        .node(&owner)
+        .is_none_or(|node| node.disabled || node.clipped_out)
+    {
         runtime.capture_mut().release(&owner);
         set_pressed(runtime, &owner, false);
     }

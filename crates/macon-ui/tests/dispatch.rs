@@ -2047,6 +2047,55 @@ fn a_label_with_only_a_cursor_icon_is_a_pointer_target_but_not_interactive() {
 // Hẹn giờ: của UI và của app đi hai đường riêng
 // ---------------------------------------------------------------------------------------------
 
+/// Codex u6-r4 (nên sửa): nút đang được nhấn chuột mà bị cắt hoàn toàn ở một khung thì mất capture và trạng thái
+/// nhấn; hiện lại trước lúc nhả cũng không phát click (cùng chính sách với nút bị vô hiệu ở
+/// `a_press_survives_neither_a_disabled_frame_nor_the_rebuild_that_enables_it_again`).
+#[test]
+fn a_press_survives_neither_a_clipped_out_frame_nor_the_rebuild_that_shows_it_again() {
+    let mut h = harness(scrolled(200.0, 40.0));
+    let c = center(h.rect_of(&inner("c")).expect("`c` có trong layout"));
+    down(&mut h, c);
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&inner("c")));
+    assert!(h.ui_app().runtime().state(&inner("c")).unwrap().pressed);
+    // Vùng nhìn thu nhỏ: `c` bị cắt hoàn toàn ở khung này.
+    h.app_mut().tree = scrolled(60.0, 40.0);
+    h.render();
+    assert_eq!(
+        h.ui_app().runtime().capture().owner(),
+        None,
+        "chủ capture bị cắt hoàn toàn: huỷ capture khi chốt khung"
+    );
+    assert!(!h.ui_app().runtime().state(&inner("c")).unwrap().pressed);
+    // Hiện lại trước lúc nhả, nhả đúng chỗ cũ (lại nằm trong `c`).
+    h.app_mut().tree = scrolled(200.0, 40.0);
+    h.render();
+    up(&mut h, c);
+    assert!(
+        h.app().msgs.is_empty(),
+        "lần nhả sau khi hiện lại không phải click: {:?}",
+        h.app().msgs
+    );
+    assert!(!h.ui_app().runtime().state(&inner("c")).unwrap().pressed);
+    // Nhấp mới vẫn chạy bình thường.
+    h.click(&inner("c"));
+    assert_eq!(h.app().msgs, [Msg::Press("c")]);
+}
+
+/// Đối chứng: cắt **một phần** không huỷ capture, lần nhả trong phần còn thấy vẫn là click.
+#[test]
+fn a_press_survives_a_frame_where_its_owner_is_only_partly_clipped() {
+    let mut h = harness(scrolled(200.0, 40.0));
+    // `b`: 40..80; vùng nhìn 60 còn thấy 40..60.
+    let p = Point::new(50.0, 50.0);
+    down(&mut h, p);
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&inner("b")));
+    h.app_mut().tree = scrolled(60.0, 40.0);
+    h.render();
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&inner("b")));
+    up(&mut h, p);
+    assert_eq!(h.app().msgs, [Msg::Press("b")]);
+}
+
 #[test]
 fn click_timers_never_reach_the_app_and_never_disturb_the_apps_own_timers() {
     let timer_events = |h: &Harness<Demo>| h.app().log.iter().filter(|l| *l == "timer").count();
