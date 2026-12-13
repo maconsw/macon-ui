@@ -35,7 +35,9 @@
 //!    ghi của lần nhấn** cùng phím vật lý, không xét focus lúc nó tới: chuyển tiếp tới đúng widget đã nhận
 //!    lần nhấn; đích điều hướng thì điều hướng lại (giữ Tab đi tiếp vòng focus, kể cả khi đi qua một widget giữ Tab: lần lặp
 //!    không phải lần nhấn mới); mọi đích khác (nút, app, không ai) và lần lặp không có lần nhấn thì bị nuốt.
-//!    Lần lặp không kích hoạt lại nút.
+//!    Lần lặp không kích hoạt lại nút. **Ngoại lệ duy nhất** (U7): đích widget là một `ScrollView` đã dùng lần nhấn (mũi
+//!    tên lên/xuống, PageUp/PageDown, Home/End) thì lần lặp **cuộn tiếp** nó, nếu nó còn trong chỉ mục của khung đã chốt,
+//!    không vô hiệu, không có vùng rỗng và vẫn dùng phím đó (xem mục "Cuộn"); không thì lần lặp bị nuốt như ở nút.
 //! 3. **Lần nhả** đi tới đích đã ghi của lần nhấn: chuyển tiếp khi và chỉ khi lần nhấn đã được chuyển tiếp, tới
 //!    đúng widget đã nhận lần nhấn (dù focus đã đổi giữa chừng, kể cả sang nút hay sang terminal khác). Lần lặp
 //!    và lần nhả được ghép với lần nhấn theo **phím vật lý** (`PlatformEvent::Key::physical`), nên `Shift+1`
@@ -1312,7 +1314,9 @@ fn route_key_press<Msg: Clone>(
 }
 
 /// Bước 2 cho một lần lặp có đích `dest` (tra từ bảng): chuyển tiếp tới đúng widget đã nhận lần nhấn, điều
-/// hướng lại nếu lần nhấn đã điều hướng, còn lại nuốt (không kích hoạt lại nút).
+/// hướng lại nếu lần nhấn đã điều hướng, cuộn tiếp nếu đích là `ScrollView` đã dùng lần nhấn (ngoại lệ ở mục "Lần lặp"
+/// của `//!`: chỉ khi nó còn trong chỉ mục, không vô hiệu, không có vùng rỗng và dùng phím đó), còn lại nuốt (không kích
+/// hoạt lại nút).
 fn route_key_repeat<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     key: &Key,
