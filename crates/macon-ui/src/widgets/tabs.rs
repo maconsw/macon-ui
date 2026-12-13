@@ -210,9 +210,12 @@ impl<Msg> TabBar<Msg> {
         &self.tabs
     }
 
-    /// Experimental: Khoá của tab được chọn, nếu có.
+    /// Experimental: Khoá của tab được chọn, nếu có: `None` khi chưa gọi [`TabBar::selected`] **và** khi khoá đã
+    /// chọn không khớp tab nào (cùng điều kiện với [`TabBar::selected_index`]). O(1).
     pub fn selected_key(&self) -> Option<&TabKey> {
-        self.selected.as_ref()
+        self.selected_index
+            .and_then(|i| self.tabs.get(i))
+            .map(|t| &t.key)
     }
 
     /// Experimental: Chỉ số của tab được chọn (tab đầu có khoá khớp), `None` nếu không có. O(1): đã tính ở

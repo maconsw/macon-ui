@@ -312,7 +312,11 @@ fn tab_edges_share_borders_and_stay_on_the_pixel_grid() {
 fn selected_key_that_matches_no_tab_selects_nothing() {
     let bar = three_tabs().selected("khong-co");
     assert_eq!(bar.selected_index(), None);
+    // Codex tabs-r3 #5: khoá đã chọn không khớp tab nào thì cũng không có khoá chọn (cùng điều kiện với chỉ số).
+    assert_eq!(bar.selected_key(), None);
     assert_eq!(three_tabs().selected_index(), Some(1));
+    assert_eq!(three_tabs().selected_key().map(|k| k.as_str()), Some("t2"));
+    assert_eq!(many_tabs(3).selected_key(), None, "chưa chọn");
     let scene = Scene::light(bar, 600.0);
     let flat = flat(&scene.paint());
     let primary = scene.theme.colors.primary;
