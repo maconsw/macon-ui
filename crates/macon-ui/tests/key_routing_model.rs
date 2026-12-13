@@ -533,12 +533,7 @@ impl Sut {
     }
 
     fn key(&mut self, k: TestKey, state: ButtonState, repeat: bool, with_text: bool) {
-        self.send(PlatformEvent::Key {
-            key: k.key(),
-            state,
-            repeat,
-            modifiers: k.modifiers(),
-        });
+        self.send(PlatformEvent::key(k.key(), state, repeat, k.modifiers()));
         // Như engine (`platform/mod.rs`): `TextInput` ngay sau `Key` nhấn, không sự kiện nào chen giữa.
         if state == ButtonState::Pressed
             && with_text

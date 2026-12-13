@@ -704,20 +704,20 @@ fn losing_window_focus_cancels_the_capture_and_the_pressed_state() {
 fn a_stray_key_release_after_losing_window_focus_is_not_forwarded() {
     let mut h = harness(column(vec![term("t"), button("b")]));
     h.click(&id("t"));
-    h.send(PlatformEvent::Key {
-        key: Key::Character("a".into()),
-        state: ButtonState::Pressed,
-        repeat: false,
-        modifiers: Modifiers::default(),
-    });
+    h.send(PlatformEvent::key(
+        Key::Character("a".into()),
+        ButtonState::Pressed,
+        false,
+        Modifiers::default(),
+    ));
     h.window_focus(false);
     // Lần nhả tới sau khi cửa sổ mất focus (hoặc của một lần nhấn cũ): lần nhấn tương ứng đã bị quên.
-    h.send(PlatformEvent::Key {
-        key: Key::Character("a".into()),
-        state: ButtonState::Released,
-        repeat: false,
-        modifiers: Modifiers::default(),
-    });
+    h.send(PlatformEvent::key(
+        Key::Character("a".into()),
+        ButtonState::Released,
+        false,
+        Modifiers::default(),
+    ));
     let keys: Vec<_> = h
         .app()
         .log
@@ -924,12 +924,12 @@ fn a_held_key_repeats_do_not_reactivate_the_button() {
     let mut h = harness(buttons(&["a"]));
     h.press("Tab");
     for repeat in [false, true, true] {
-        h.send(PlatformEvent::Key {
-            key: Key::Named(NamedKey::Space),
-            state: ButtonState::Pressed,
+        h.send(PlatformEvent::key(
+            Key::Named(NamedKey::Space),
+            ButtonState::Pressed,
             repeat,
-            modifiers: Modifiers::default(),
-        });
+            Modifiers::default(),
+        ));
     }
     assert_eq!(h.app().msgs, [Msg::Press("a")]);
 }
@@ -1040,12 +1040,12 @@ fn app_shortcuts_run_before_a_widget_that_holds_every_key() {
 fn on_key_sees_every_press_with_its_modifiers_and_repeat_flag() {
     let mut h = harness(buttons(&["a"]));
     h.press("Ctrl+K");
-    h.send(PlatformEvent::Key {
-        key: Key::Named(NamedKey::F2),
-        state: ButtonState::Pressed,
-        repeat: true,
-        modifiers: Modifiers::default(),
-    });
+    h.send(PlatformEvent::key(
+        Key::Named(NamedKey::F2),
+        ButtonState::Pressed,
+        true,
+        Modifiers::default(),
+    ));
     let keys = &h.app().keys;
     assert_eq!(keys.len(), 2, "lúc nhả không gọi on_key");
     assert_eq!(keys[0].key, Key::Character("k".into()));
@@ -1182,12 +1182,12 @@ fn a_released_navigation_key_that_the_widget_does_not_hold_is_dropped() {
 /// (Space cho `" "`), rồi `Key` nhả.
 fn type_key(h: &mut Harness<Demo>, key: Key, text: Option<&str>) {
     for state in [ButtonState::Pressed, ButtonState::Released] {
-        h.send(PlatformEvent::Key {
-            key: key.clone(),
+        h.send(PlatformEvent::key(
+            key.clone(),
             state,
-            repeat: false,
-            modifiers: Modifiers::default(),
-        });
+            false,
+            Modifiers::default(),
+        ));
         if state == ButtonState::Pressed
             && let Some(text) = text
         {
@@ -1432,12 +1432,7 @@ fn raw_key(
     repeat: bool,
     modifiers: Modifiers,
 ) {
-    h.send(PlatformEvent::Key {
-        key,
-        state,
-        repeat,
-        modifiers,
-    });
+    h.send(PlatformEvent::key(key, state, repeat, modifiers));
 }
 
 fn char_key(c: &str) -> Key {
@@ -1746,12 +1741,12 @@ fn a_pending_cx_focus_is_cancelled_by_a_user_focus_change_before_the_next_frame(
                     send(
                         &mut app,
                         &mut host,
-                        PlatformEvent::Key {
-                            key: Key::Named(NamedKey::Tab),
+                        PlatformEvent::key(
+                            Key::Named(NamedKey::Tab),
                             state,
-                            repeat: false,
-                            modifiers: Modifiers::default(),
-                        },
+                            false,
+                            Modifiers::default(),
+                        ),
                     );
                 }
                 id("b")

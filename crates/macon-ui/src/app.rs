@@ -577,6 +577,7 @@ where
                 state,
                 repeat,
                 modifiers,
+                ..
             } => {
                 let routed = match state {
                     ButtonState::Pressed => {

@@ -177,14 +177,10 @@ where
         self.key_event(Key::Named(k), Modifiers::default())
     }
 
+    /// Nhấn rồi nhả: phím vật lý do engine đoán theo bố cục US (`PlatformEvent::key`), cùng giá trị ở hai lần.
     fn key_event(&mut self, key: Key, modifiers: Modifiers) -> &mut Self {
         for state in [ButtonState::Pressed, ButtonState::Released] {
-            self.send(PlatformEvent::Key {
-                key: key.clone(),
-                state,
-                repeat: false,
-                modifiers,
-            });
+            self.send(PlatformEvent::key(key.clone(), state, false, modifiers));
         }
         self
     }
