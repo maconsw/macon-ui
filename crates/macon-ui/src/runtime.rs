@@ -19,6 +19,7 @@
 
 use crate::app::UiCx;
 use crate::components::Element;
+use crate::engine::input::{Key as InputKey, Modifiers};
 use crate::engine::platform::PlatformEvent;
 use crate::id::{Key, WidgetId};
 use crate::themes::Theme;
@@ -67,13 +68,24 @@ pub struct ResolvedWidget {
 /// nên cây sâu cỡ hàng chục nghìn tầng có thể tràn ngăn xếp ở chỗ khác. Beta chỉ hỗ trợ cây sâu vài
 /// trăm tầng; giao diện thật nông hơn nhiều.
 pub fn resolve_ids<Msg>(root: &Element<Msg>) -> Result<Vec<ResolvedWidget>, ReconcileError> {
+    Ok(resolve_elements(root)?
+        .into_iter()
+        .map(|(id, element)| ResolvedWidget {
+            id,
+            tag: element.tag(),
+        })
+        .collect())
+}
+
+/// Như [`resolve_ids`] nhưng giữ cả phần tử của mỗi id (cùng thứ tự duyệt trước); `dispatch` dựng chỉ mục
+/// input từ đây để id có đúng một nơi định nghĩa.
+pub(crate) fn resolve_elements<Msg>(
+    root: &Element<Msg>,
+) -> Result<Vec<(WidgetId, &Element<Msg>)>, ReconcileError> {
     let mut out = Vec::new();
     let mut stack = vec![(root, WidgetId::root())];
     while let Some((element, id)) = stack.pop() {
-        out.push(ResolvedWidget {
-            id: id.clone(),
-            tag: element.tag(),
-        });
+        out.push((id.clone(), element));
         let mut seen: HashSet<&Key> = HashSet::new();
         let mut unkeyed = 0usize;
         let mut children = Vec::with_capacity(element.children().len());
@@ -102,7 +114,7 @@ pub fn resolve_ids<Msg>(root: &Element<Msg>) -> Result<Vec<ResolvedWidget>, Reco
 
 /// Experimental: State riêng của widget do runtime giữ theo `WidgetId` (không nằm trong `Element`).
 ///
-/// Hiện chỉ có vài trường tối thiểu; U6 (hover/press/focus) và U8 (caret/selection) sẽ bổ sung.
+/// Có `scroll_offset`, hover/press/focus (U6); U8 (caret/selection) sẽ bổ sung.
 #[derive(Debug, Clone, PartialEq, Default)]
 #[non_exhaustive]
 pub struct WidgetState {
@@ -112,6 +124,8 @@ pub struct WidgetState {
     pub hovered: bool,
     /// Widget đang bị nhấn.
     pub pressed: bool,
+    /// Widget đang giữ focus bàn phím (cùng giá trị với [`UiRuntime::focused`]).
+    pub focused: bool,
 }
 
 /// Experimental: Kết quả của [`Ui::on_platform_event`].
@@ -124,6 +138,29 @@ pub enum EventFlow {
     Handled,
 }
 
+/// Experimental: Một lần nhấn phím, như [`Ui::on_key`] nhận được.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct KeyPress {
+    /// Phím.
+    pub key: InputKey,
+    /// Phím bổ trợ đang giữ.
+    pub modifiers: Modifiers,
+    /// `true` nếu là lần lặp do giữ phím.
+    pub repeat: bool,
+}
+
+impl KeyPress {
+    /// Experimental: Lần nhấn `key` với `modifiers`.
+    pub fn new(key: InputKey, modifiers: Modifiers, repeat: bool) -> Self {
+        Self {
+            key,
+            modifiers,
+            repeat,
+        }
+    }
+}
+
 /// Experimental: Mô hình ứng dụng kiểu Elm (tên tạm): trạng thái ứng dụng nằm trong `self`, widget phát
 /// `Msg`, `update` đổi trạng thái, `view` dựng lại toàn bộ cây mô tả từ trạng thái.
 ///
@@ -131,8 +168,8 @@ pub enum EventFlow {
 /// (cuộn, hover...) KHÔNG nằm ở đây mà ở [`UiRuntime`]. Chạy trên vòng lặp của engine bằng
 /// [`run`](crate::app::run) hoặc [`UiApp`](crate::app::UiApp).
 ///
-/// Các method có cài đặt mặc định (`theme`, `on_message`, `on_platform_event`) có thể thêm sau mà không
-/// phá app đã có.
+/// Các method có cài đặt mặc định (`theme`, `on_message`, `on_platform_event`, `on_key`) có thể thêm sau mà
+/// không phá app đã có.
 pub trait Ui {
     /// Thông điệp widget có thể phát ra.
     type Msg;
@@ -152,6 +189,16 @@ pub trait Ui {
     fn on_message(&mut self, msg: Self::Msg, cx: &mut UiCx<'_>) {
         let _ = cx;
         self.update(msg);
+    }
+
+    /// Phím tắt cấp app: mọi lần NHẤN phím (kể cả lặp) đi qua đây TRƯỚC widget đang focus, kể cả khi widget
+    /// đó giữ mọi phím ([`KeyCapture::ALL`](crate::components::KeyCapture::ALL)); đó là lối thoát để
+    /// `Ctrl+Shift+P` (bảng lệnh) hay `Ctrl+Shift+T` (tab mới) luôn dùng được trong terminal. Trả
+    /// [`EventFlow::Handled`] để chặn phím không tới nơi khác. Thứ tự đầy đủ ở `dispatch`. Mặc định
+    /// `Continue`. Dùng [`Shortcuts`](crate::shortcuts::Shortcuts) để so khớp.
+    fn on_key(&mut self, key: &KeyPress, cx: &mut UiCx<'_>) -> EventFlow {
+        let _ = (key, cx);
+        EventFlow::Continue
     }
 
     /// Sự kiện nền tảng mà UI không tự xử lý: `Woken`, `Timer` không phải của UI, `CloseRequested`,
@@ -177,6 +224,8 @@ pub struct ReconcileReport {
     /// Chủ pointer capture bị hủy vì widget bị xóa, đổi loại, có tổ tiên đổi loại, hoặc không có trong cây
     /// mới (kể cả id chưa từng tồn tại).
     pub capture_cancelled: Option<WidgetId>,
+    /// Widget đang focus bị bỏ focus vì bị xóa hoặc đặt lại (đổi loại, hoặc tổ tiên đổi loại).
+    pub focus_cleared: Option<WidgetId>,
 }
 
 #[derive(Debug, Clone)]
@@ -185,8 +234,8 @@ struct Entry {
     state: WidgetState,
 }
 
-/// Experimental: Runtime của UI: giữ state widget theo `WidgetId` và pointer capture. KHÔNG có logic
-/// layout/vẽ.
+/// Experimental: Runtime của UI: giữ state widget theo `WidgetId`, pointer capture, widget đang focus và
+/// widget đang hover. KHÔNG có logic layout/vẽ.
 ///
 /// Không generic theo `Msg` (khác tên `UiRuntime<Msg>` trong brief): runtime không lưu `Msg` nào, chỉ
 /// `reconcile` nhìn cây `Element<Msg>`, nên gắn tham số kiểu vào struct sẽ buộc thêm một trường
@@ -196,6 +245,8 @@ pub struct UiRuntime {
     states: std::collections::HashMap<WidgetId, Entry>,
     order: Vec<WidgetId>,
     capture: crate::capture::PointerCapture,
+    focus: Option<WidgetId>,
+    hover: Option<WidgetId>,
 }
 
 impl UiRuntime {
@@ -264,6 +315,12 @@ impl UiRuntime {
             gone.push(owner.clone());
         }
         report.capture_cancelled = self.capture.widgets_removed(&gone);
+        if self.hover.as_ref().is_some_and(|h| gone.contains(h)) {
+            self.hover = None;
+        }
+        if self.focus.as_ref().is_some_and(|f| gone.contains(f)) {
+            report.focus_cleared = self.focus.take();
+        }
         Ok(report)
     }
 
@@ -300,6 +357,58 @@ impl UiRuntime {
     /// Experimental: Pointer capture có thể sửa (nơi gọi `begin`/`release`/hủy theo sự kiện).
     pub fn capture_mut(&mut self) -> &mut crate::capture::PointerCapture {
         &mut self.capture
+    }
+
+    /// Experimental: Widget đang giữ focus bàn phím, nếu có. Bị bỏ (về `None`) khi widget bị xóa khỏi cây
+    /// hoặc đặt lại ở lần `reconcile` kế tiếp.
+    pub fn focused(&self) -> Option<&WidgetId> {
+        self.focus.as_ref()
+    }
+
+    /// Experimental: Widget bấm được mà con trỏ đang ở trên (vô hiệu thì không tính), nếu có.
+    pub fn hovered(&self) -> Option<&WidgetId> {
+        self.hover.as_ref()
+    }
+
+    /// Đặt widget focus (cập nhật `WidgetState::focused`); `true` nếu có đổi. Id không có trong runtime bị
+    /// coi như `None`.
+    pub(crate) fn set_focus(&mut self, id: Option<WidgetId>) -> bool {
+        let id = id.filter(|i| self.states.contains_key(i));
+        if self.focus == id {
+            return false;
+        }
+        if let Some(old) = self.focus.take()
+            && let Some(entry) = self.states.get_mut(&old)
+        {
+            entry.state.focused = false;
+        }
+        if let Some(new) = &id
+            && let Some(entry) = self.states.get_mut(new)
+        {
+            entry.state.focused = true;
+        }
+        self.focus = id;
+        true
+    }
+
+    /// Đặt widget hover (cập nhật `WidgetState::hovered`); `true` nếu có đổi.
+    pub(crate) fn set_hover(&mut self, id: Option<WidgetId>) -> bool {
+        let id = id.filter(|i| self.states.contains_key(i));
+        if self.hover == id {
+            return false;
+        }
+        if let Some(old) = self.hover.take()
+            && let Some(entry) = self.states.get_mut(&old)
+        {
+            entry.state.hovered = false;
+        }
+        if let Some(new) = &id
+            && let Some(entry) = self.states.get_mut(new)
+        {
+            entry.state.hovered = true;
+        }
+        self.hover = id;
+        true
     }
 }
 
@@ -678,6 +787,53 @@ mod runtime_tests {
             .reconcile(&El::column(vec![El::panel(vec![]).with_key("w")]))
             .unwrap();
         assert_eq!(report.capture_cancelled, Some(kid("w")));
+    }
+
+    #[test]
+    fn focus_is_cleared_when_the_focused_widget_is_removed_or_reset() {
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&keyed_list(&["a", "b"])).unwrap();
+        assert!(rt.set_focus(Some(kid("b"))));
+        assert!(!rt.set_focus(Some(kid("b"))), "không đổi");
+        assert_eq!(rt.focused(), Some(&kid("b")));
+        assert!(rt.state(&kid("b")).unwrap().focused);
+        assert!(!rt.state(&kid("a")).unwrap().focused);
+        let report = rt.reconcile(&keyed_list(&["a"])).unwrap();
+        assert_eq!(report.focus_cleared, Some(kid("b")));
+        assert_eq!(rt.focused(), None);
+
+        rt.reconcile(&El::column(vec![El::scroll_view(vec![]).with_key("w")]))
+            .unwrap();
+        rt.set_focus(Some(kid("w")));
+        let report = rt
+            .reconcile(&El::column(vec![El::panel(vec![]).with_key("w")]))
+            .unwrap();
+        assert_eq!(
+            report.focus_cleared,
+            Some(kid("w")),
+            "đổi loại cũng bỏ focus"
+        );
+        assert!(!rt.state(&kid("w")).unwrap().focused);
+    }
+
+    #[test]
+    fn focus_and_hover_survive_an_unrelated_reconcile_and_ignore_unknown_ids() {
+        let mut rt = UiRuntime::new();
+        let tree = keyed_list(&["a", "b"]);
+        rt.reconcile(&tree).unwrap();
+        rt.set_focus(Some(kid("a")));
+        rt.set_hover(Some(kid("b")));
+        assert_eq!(rt.hovered(), Some(&kid("b")));
+        assert!(rt.state(&kid("b")).unwrap().hovered);
+        let report = rt.reconcile(&tree).unwrap();
+        assert_eq!(report.focus_cleared, None);
+        assert_eq!(rt.focused(), Some(&kid("a")));
+        assert_eq!(rt.hovered(), Some(&kid("b")));
+        assert!(rt.set_focus(Some(kid("ghost"))), "a mất focus");
+        assert_eq!(rt.focused(), None, "id lạ coi như bỏ focus");
+        assert!(!rt.state(&kid("a")).unwrap().focused);
+        rt.reconcile(&keyed_list(&["a"])).unwrap();
+        assert_eq!(rt.hovered(), None, "hover của widget bị xóa cũng bị bỏ");
     }
 
     #[test]
