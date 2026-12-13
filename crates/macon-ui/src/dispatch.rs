@@ -95,15 +95,20 @@
 //!   ra ngoài dải, kể cả ra ngoài cửa sổ); nhấn trên phần còn lại của dải thì con trượt nhảy về giữa con trỏ rồi kéo
 //!   tiếp được. Lần kéo kết thúc khi nhả, mất focus cửa sổ (capture bị huỷ) hoặc có lần nhấn mới. Lần kéo dùng hình học
 //!   (hành trình, `max_offset`) ghi lúc nhấn, không đọc lại từ khung sau; chỉ neo lại tại chỗ con trỏ khi dải hay
-//!   `max_offset` đổi (xem `ScrollDrag`). `ScrollView` không có con trượt (không tràn, hay dải không còn một pixel hành
-//!   trình, xem `ScrollInfo::thumb`) không có thanh cuộn nhận nhấn.
+//!   `max_offset` đổi, hoặc khi một nguồn khác đã đổi độ lệch (xem `ScrollDrag`). `ScrollView` không có con trượt (không
+//!   tràn, hay dải không còn một pixel hành trình, xem `ScrollInfo::thumb`) không có thanh cuộn nhận nhấn; có con trượt thì
+//!   luôn kéo được (một định nghĩa duy nhất trên lưới pixel, `ScrollInfo::travel`).
 //! - **Phím**, khi `ScrollView` đang focus (nó chỉ focus được nếu app đặt `.focusable(true)`): mũi tên lên/xuống một
 //!   dòng, PageUp/PageDown một vùng nhìn trừ một dòng, Home/End về đầu/cuối (không kèm Ctrl/Alt/Logo; lần lặp khi giữ
 //!   phím cuộn tiếp). Phím khác tới `ScrollView` bị nuốt như ở nút. Mọi phím trên chạy ở bước 1.5 (phím điều hướng
 //!   mặc định) hoặc 1.3 nếu `KeyCapture` của nó giữ.
 //! - **Focus vào tầm nhìn:** widget vừa nhận focus bằng Tab/Shift+Tab, hợp phím thoát focus, `UiCx::focus*` hoặc yêu
-//!   cầu focus đang chờ được xin cuộn vào tầm nhìn trong mọi `ScrollView` tổ tiên (cuộn ít nhất có thể); nhấp chuột
-//!   thì không (cuộn giữa lúc nhấn và nhả làm dời nút khỏi dưới con trỏ).
+//!   cầu focus đang chờ được xin cuộn vào tầm nhìn trong mọi `ScrollView` tổ tiên (cuộn ít nhất có thể, để **cả vòng
+//!   focus** nằm trong clip); nhấp chuột thì không (cuộn giữa lúc nhấn và nhả làm dời nút khỏi dưới con trỏ).
+//! - **Phân xử:** mọi nguồn trên (con lăn, phím, nhấn/kéo thanh cuộn, focus đổi, `blur`, `scroll_into_view`) báo một
+//!   `ScrollIntent` trước khi đổi độ lệch; một hàm duy nhất quyết định yêu cầu cuộn đang chờ còn sống hay không (bảng ở
+//!   `crate::widgets::scroll`): thao tác trực tiếp huỷ mọi yêu cầu đang chờ, giữa các yêu cầu tự động thì lời gọi sau
+//!   cùng thắng, chuột đổi focus và `blur` chỉ huỷ yêu cầu do focus.
 //! - Mọi thay đổi cuộn chỉ xin một khung **layout lại** (không dựng lại `view`): `UiRuntime::needs_relayout`.
 //!
 //! # Widget có vùng rỗng
