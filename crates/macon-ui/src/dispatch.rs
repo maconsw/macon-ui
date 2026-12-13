@@ -87,7 +87,10 @@
 //!
 //! Widget có **vùng thấy được rỗng** là widget mà `rect` giao `clip` (chỉ `rect` nếu không bị cắt) rộng hoặc cao
 //! bằng 0 (hoặc không hữu hạn): hoặc `rect` đã có một chiều bằng 0 (kể cả không có `clip`, kể cả viewport 0),
-//! hoặc `rect` bị cắt hoàn toàn (ví dụ nút cuộn khỏi vùng nhìn của `ScrollView`). Vùng rỗng không có chỗ để
+//! hoặc `rect` bị cắt hoàn toàn (ví dụ nút cuộn khỏi vùng nhìn của `ScrollView`). Riêng widget trong cây con của
+//! một modal, vùng thấy được còn bị cắt theo **viewport** (rect của gốc): widget của modal nằm hoàn toàn ngoài cửa sổ
+//! (nội dung cao hơn cửa sổ) cũng có vùng rỗng. Ngoài modal, widget tràn khỏi cửa sổ vẫn như cũ (chờ U7 cuộn bằng
+//! tay; xem cuối mục). Vùng rỗng không có chỗ để
 //! trỏ vào, nên cả hai trường hợp cùng một chính sách: không bấm được (hit-test; `Rect::contains` đã loại
 //! `rect` kích thước 0), **không vào thứ tự focus** (Tab/Shift+Tab, `UiCx::focus`, `focus_next`/`focus_prev`,
 //! thoát focus) nên không nhận Enter/Space, và không có trong `interactive_ids`.
@@ -112,7 +115,7 @@ use crate::engine::platform::PlatformEvent;
 use crate::engine::scheduler::TimerId;
 use crate::id::{Key as WidgetKey, Segment, WidgetId};
 use crate::keyboard::{KeyDest, Keyboard};
-use crate::layouts::LayoutTree;
+use crate::layouts::{LayoutTree, intersect};
 use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
 
@@ -282,6 +285,9 @@ impl<Msg: Clone> InputIndex<Msg> {
             return Self::default();
         };
         let mut nodes: Vec<InputNode<Msg>> = Vec::with_capacity(resolved.len());
+        // Nút nằm trong cây con của một modal (không tính chính nút `modal`).
+        let mut in_modal: Vec<bool> = Vec::with_capacity(resolved.len());
+        let viewport = layout.nodes().first().map(|root| root.rect);
         let mut open: Vec<usize> = Vec::new();
         for (i, (id, element)) in resolved.into_iter().enumerate() {
             let depth = id.depth();
@@ -293,15 +299,25 @@ impl<Msg: Clone> InputIndex<Msg> {
             }
             let parent = open.last().copied();
             open.push(i);
+            let inside_modal = parent.is_some_and(|p| {
+                in_modal[p] || matches!(nodes[p].behavior, Behavior::Modal { .. })
+            });
+            in_modal.push(inside_modal);
             let (rect, clip, empty) =
                 layout
                     .get(&id)
                     .map_or((Rect::default(), None, false), |node| {
-                        let visible = node.visible_rect().size;
+                        // Trong modal, vùng nhìn còn bị cắt theo viewport (rect của gốc): widget của modal nằm hoàn
+                        // toàn ngoài cửa sổ có vùng rỗng (mục "Widget có vùng rỗng" ở `//!`).
+                        let clip = match viewport.filter(|_| inside_modal) {
+                            Some(view) => Some(node.clip.map_or(view, |c| intersect(c, view))),
+                            None => node.clip,
+                        };
+                        let visible = clip.map_or(node.rect, |c| intersect(c, node.rect)).size;
                         // `!(rộng > 0 && cao > 0)` chứ không phải `rộng <= 0 || cao <= 0`: NaN cũng là rỗng.
                         // Không xét `clip`: `rect` kích thước 0 mà không bị cắt cũng là vùng rỗng.
                         let empty = !(visible.width > 0.0 && visible.height > 0.0);
-                        (node.rect, node.clip, empty)
+                        (node.rect, clip, empty)
                     });
             let behavior = behavior_of(element.kind());
             let focusable = element.is_focusable() && !empty;

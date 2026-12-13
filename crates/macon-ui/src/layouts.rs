@@ -464,7 +464,7 @@ fn snap_rect(r: Rect, scale: f32) -> Rect {
 }
 
 /// Giao hai hình chữ nhật (có thể ra hình rỗng).
-fn intersect(a: Rect, b: Rect) -> Rect {
+pub(crate) fn intersect(a: Rect, b: Rect) -> Rect {
     let x1 = a.origin.x.max(b.origin.x);
     let y1 = a.origin.y.max(b.origin.y);
     let x2 = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
@@ -511,6 +511,9 @@ struct KindLayout<'a> {
     min_height: f32,
     /// Cắt con theo rect của chính nó (vùng cuộn).
     clips: bool,
+    /// Giữ con trong rect của chính nó (lớp phủ): con nhỏ hơn rect không bao giờ ra ngoài, con lớn hơn bám mép
+    /// trên/trái. Chỉ áp cho cách xếp `Overlay`.
+    contains: bool,
 }
 
 /// Đặc tính layout của `kind`.
@@ -525,6 +528,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         padding: Insets::ZERO,
         min_height: 0.0,
         clips: false,
+        contains: false,
     };
     match kind {
         ElementKind::Label { text } => KindLayout {
@@ -559,7 +563,11 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             ..base
         },
         // Lớp phủ: xếp con kiểu `Stack`; đầy vùng và căn nội dung nhờ thuộc tính layout do `Element::modal` đặt.
-        ElementKind::Modal { .. } => base,
+        // Nội dung bị kẹp vào vùng phủ: `TopCenter` với `offset` lớn không đẩy nó ra ngoài cửa sổ.
+        ElementKind::Modal { .. } => KindLayout {
+            contains: true,
+            ..base
+        },
     }
 }
 
@@ -592,6 +600,7 @@ struct Item<'a> {
     /// Sàn chiều cao khi không `Fixed`.
     floor: f32,
     clips: bool,
+    contains: bool,
 }
 
 fn zero() -> Size {
@@ -823,6 +832,8 @@ fn align_offset(align: Align, free: f32) -> f32 {
 ///   `padding(Insets::ZERO)` để bỏ). Các loại khác mặc định không padding.
 /// - `Modal`: xếp con kiểu `Stack`; `Element::modal` đặt sẵn `Fill` hai trục (đầy vùng nội dung của `Stack` cha) cùng
 ///   `align`/`justify`/`padding` theo `Placement`, nên nội dung được căn mà không cần luật riêng (xem `widgets::modal`).
+///   Luật riêng duy nhất: con bị **kẹp vào rect của nút `modal`** (con nhỏ hơn không ra ngoài dù padding lớn; con lớn
+///   hơn bám mép trên/trái và tràn về phải/dưới).
 /// - `ScrollView`: như `Column` và cắt (`clip`) con theo rect của nó; `scroll_offset` chưa được dùng
 ///   (cuộn thật ở U7).
 /// - Gốc đặt ở `(0, 0)` và chiếm đúng `viewport` (bỏ qua `Length`/`min`/`max` của gốc); như mọi nút,
@@ -892,6 +903,7 @@ pub fn layout<Msg>(
                 pad: effective_padding(element, theme),
                 floor: sane(k.min_height),
                 clips: k.clips,
+                contains: k.contains,
             }
         })
         .collect();
@@ -1085,6 +1097,11 @@ pub fn layout<Msg>(
                         Justify::End => (ch - h[c]).max(0.0),
                     };
                     y[c] = cy + vertical;
+                    if it.contains {
+                        // Kẹp vào rect của chính nút (không phải vùng nội dung: padding là chỗ đặt, không phải lề).
+                        x[c] = x[c].min(x[i] + w[i] - w[c]).max(x[i]);
+                        y[c] = y[c].min(y[i] + h[i] - h[c]).max(y[i]);
+                    }
                 }
             }
         }

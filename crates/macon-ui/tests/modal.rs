@@ -904,6 +904,14 @@ fn a_hostile_top_center_offset_still_lays_out_to_finite_rects() {
 // Review overlay-r1: bảng hành động × trạng thái (`changes/U-OVERLAY.md`)
 // ---------------------------------------------------------------------------------------------
 
+/// Điểm giữa của `r`.
+fn centre(r: Rect) -> Point {
+    Point::new(
+        r.origin.x + r.size.width / 2.0,
+        r.origin.y + r.size.height / 2.0,
+    )
+}
+
 /// `c` mờ theo alpha vô hiệu của `theme` (như `Painter::fade`).
 fn faded(c: Color, theme: &Theme) -> Color {
     Color::new(
@@ -912,6 +920,80 @@ fn faded(c: Color, theme: &Theme) -> Color {
         c.b,
         (c.a * theme.colors.state_layers.disabled).clamp(0.0, 1.0),
     )
+}
+
+/// `TopCenter` với offset lớn hơn chỗ trống: nội dung bám mép dưới, nằm trọn trong cửa sổ, vẫn bấm và focus được.
+#[test]
+fn a_top_center_offset_larger_than_the_room_keeps_the_content_inside() {
+    for offset in [1.0e9, 1.0e30, f32::MAX] {
+        let mut demo = Demo::new();
+        demo.open = true;
+        demo.placement = Placement::TopCenter { offset };
+        let mut h = harness(demo);
+        let content = h.rect_of(&body()).expect("nội dung");
+        let bottom = content.origin.y + content.size.height;
+        assert!(
+            content.origin.y >= 0.0 && (bottom - VIEWPORT.height).abs() <= 0.5,
+            "offset {offset}: {content:?}"
+        );
+        assert_eq!(
+            h.interactive_ids(),
+            [action("cancel"), action("ok")],
+            "offset {offset}"
+        );
+        assert_eq!(h.focused(), Some(action("cancel")), "offset {offset}");
+        h.click(&action("ok"));
+        assert_eq!(h.app().msgs, [Msg::Press("ok")], "offset {offset}");
+    }
+}
+
+/// Offset không hợp lệ (âm, NaN, vô hạn) coi là 0: nội dung ở mép trên, trong cửa sổ, tương tác được.
+#[test]
+fn an_invalid_top_center_offset_puts_the_content_at_the_top_edge() {
+    for offset in [-50.0, -1.0e9, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let mut demo = Demo::new();
+        demo.open = true;
+        demo.placement = Placement::TopCenter { offset };
+        let h = harness(demo);
+        let content = h.rect_of(&body()).expect("nội dung");
+        assert_eq!(content.origin.y, 0.0, "offset {offset}: {content:?}");
+        assert_eq!(
+            h.interactive_ids(),
+            [action("cancel"), action("ok")],
+            "offset {offset}"
+        );
+    }
+}
+
+/// Nội dung cao hơn cửa sổ: bám mép trên, widget nằm hoàn toàn ngoài cửa sổ không focus được, không bấm được.
+#[test]
+fn widgets_of_a_modal_outside_the_viewport_are_neither_focusable_nor_clickable() {
+    let mut demo = Demo::new();
+    demo.open = true;
+    demo.content = Content::Terminal;
+    let mut h = Harness::new(demo, Size::new(400.0, 60.0));
+    let term = WidgetId::from_keys(["dialog", "body", "term"]);
+    let ok = WidgetId::from_keys(["dialog", "body", "ok"]);
+    let ok_rect = h.rect_of(&ok).expect("nút ok trong layout");
+    assert!(
+        ok_rect.origin.y >= 60.0,
+        "ok nằm dưới mép cửa sổ: {ok_rect:?}"
+    );
+    assert_eq!(h.rect_of(&body()).map(|r| r.origin.y), Some(0.0));
+    assert_eq!(h.focused(), Some(term.clone()));
+    assert_eq!(h.interactive_ids(), [term]);
+    h.press("Ctrl+Shift+F6");
+    assert_eq!(
+        h.focused(),
+        None,
+        "thoát focus không rơi vào ok ngoài cửa sổ"
+    );
+    h.click_at(centre(ok_rect));
+    assert!(
+        !h.app().msgs.contains(&Msg::Press("ok")),
+        "{:?}",
+        h.app().msgs
+    );
 }
 
 /// Modal vô hiệu: vẫn chặn lớp dưới và giữ phạm vi focus, nhưng không phát `on_dismiss` ở đường nào; Esc bị nuốt.

@@ -7,9 +7,11 @@
 //!
 //! - **Layout.** Nút `modal` đầy vùng nội dung của `Stack` cha (`Length::Fill` hai trục) và đặt nội dung theo
 //!   [`Placement`]: `Center` căn giữa hai trục, `TopCenter { offset }` căn giữa ngang và cách mép trên
-//!   `offset` dp (đặt bằng `align`, `justify` và `padding` trên nút `modal`, nên không có luật layout riêng).
+//!   `offset` dp (đặt bằng `align`, `justify` và `padding` trên nút `modal`). Luật layout riêng duy nhất: nội dung bị
+//!   **kẹp vào vùng phủ**, nên `offset` lớn hơn chỗ trống chỉ đưa nội dung xuống sát mép dưới chứ không ra ngoài.
 //!   Chiều rộng của nội dung đặt bằng [`Modal::width`] (mặc định: chiều rộng của chính nội dung). Nút `modal`
-//!   không có padding mặc định: `Fixed` rộng hơn cửa sổ thì tràn ra ngoài như mọi `Fixed`; `Fill` là đầy chiều
+//!   không có padding mặc định: nội dung (`Fixed`) rộng hoặc cao hơn cửa sổ thì bám mép trái/trên và tràn về
+//!   phải/dưới; widget của nó nằm hoàn toàn ngoài cửa sổ thì không bấm được, không focus được. `Fill` là đầy chiều
 //!   rộng của vùng phủ.
 //! - **Vẽ** (ở vị trí của nút trong cây, sau mọi thứ đứng trước nó):
 //!   1. nền mờ `scrim` phủ cả vùng của lớp phủ (khi [`Modal::scrim`] là `true`, mặc định);
@@ -62,7 +64,8 @@ pub enum Placement {
     Center,
     /// Giữa theo chiều ngang, cách mép trên `offset` dp (bảng lệnh).
     TopCenter {
-        /// Khoảng cách tới mép trên (dp); giá trị không hợp lệ (âm, NaN) coi là 0.
+        /// Khoảng cách tới mép trên (dp); giá trị không hợp lệ (âm, NaN, vô hạn) coi là 0. Lớn hơn chỗ trống thì nội
+        /// dung bám mép dưới của vùng phủ: nội dung không bao giờ bị đẩy ra ngoài.
         offset: f32,
     },
 }
