@@ -1749,25 +1749,34 @@ fn the_ime_area_the_host_really_holds_is_one_state_shared_by_the_app_and_the_can
     assert_eq!(host.areas.len(), 3);
 }
 
-/// Canvas `/@c` dưới một gốc có thể đổi từ `Column` sang `Panel` (cùng padding, cùng hình học).
+/// Canvas `/@c` dưới một gốc có thể đổi từ `Column` sang `Panel` (cùng padding, cùng hình học); `label` thay chính
+/// canvas bằng một nhãn cùng khoá. Mỗi sự kiện ghi kèm thế hệ của bộ nhận (`panel` lúc `view` dựng nó), để biết bộ
+/// nhận của khung nào nhận sự kiện.
 struct Reparent {
     panel: bool,
-    log: Vec<CanvasEvent>,
+    label: bool,
+    log: Vec<(bool, CanvasEvent)>,
 }
 
 impl Ui for Reparent {
-    type Msg = CanvasEvent;
+    type Msg = (bool, CanvasEvent);
 
-    fn update(&mut self, event: CanvasEvent) {
-        self.log.push(event);
+    fn update(&mut self, msg: (bool, CanvasEvent)) {
+        self.log.push(msg);
     }
 
-    fn view(&self) -> Element<CanvasEvent> {
-        let canvas = Canvas::new(|_| DisplayList::new()).on_event(Some);
-        let child = Element::canvas(canvas)
-            .with_key("c")
-            .width(Length::Fixed(40.0))
-            .height(Length::Fixed(20.0));
+    fn view(&self) -> Element<(bool, CanvasEvent)> {
+        let generation = self.panel;
+        let child = if self.label {
+            Element::label("x")
+        } else {
+            Element::canvas(
+                Canvas::new(|_| DisplayList::new()).on_event(move |e| Some((generation, e))),
+            )
+        }
+        .with_key("c")
+        .width(Length::Fixed(40.0))
+        .height(Length::Fixed(20.0));
         let root = if self.panel {
             Element::panel(vec![child])
         } else {
@@ -1777,22 +1786,47 @@ impl Ui for Reparent {
     }
 }
 
-#[test]
-fn a_canvas_reset_by_an_ancestor_kind_change_hears_its_size_again() {
-    let mut h = Harness::new(
+fn reparent() -> Harness<Reparent> {
+    Harness::new(
         Reparent {
             panel: false,
+            label: false,
             log: Vec::new(),
         },
         Size::new(300.0, 200.0),
-    );
+    )
+}
+
+/// Nhấn vào canvas (focus, capture, hover) và để con trỏ nằm yên trên nó.
+fn grab(h: &mut Harness<Reparent>) {
+    let r = h.rect_of(&cid()).expect("canvas");
+    h.send(button_event(
+        PointerButton::Primary,
+        ButtonState::Pressed,
+        Point::new(r.origin.x + 5.0, r.origin.y + 5.0),
+    ));
+    assert_eq!(h.focused(), Some(cid()));
+    h.app_mut().log.clear();
+}
+
+/// Sự kiện mà bộ nhận của thế hệ `generation` nhận được.
+fn heard(log: &[(bool, CanvasEvent)], generation: bool) -> Vec<CanvasEvent> {
+    log.iter()
+        .filter(|(g, _)| *g == generation)
+        .map(|(_, e)| e.clone())
+        .collect()
+}
+
+#[test]
+fn a_canvas_reset_by_an_ancestor_kind_change_hears_its_size_again() {
+    let mut h = reparent();
     let size = CanvasEvent::Resized {
         size: Size::new(40.0, 20.0),
         scale_factor: 1.0,
     };
     assert_eq!(
         std::mem::take(&mut h.app_mut().log),
-        std::slice::from_ref(&size)
+        [(false, size.clone())]
     );
     let before = h.rect_of(&cid());
     h.app_mut().panel = true;
@@ -1800,7 +1834,66 @@ fn a_canvas_reset_by_an_ancestor_kind_change_hears_its_size_again() {
     assert_eq!(h.rect_of(&cid()), before, "tiền đề: cùng hình học");
     assert_eq!(
         std::mem::take(&mut h.app_mut().log),
-        [size],
+        [(true, size)],
         "canvas bị đặt lại (cha đổi loại) nên được báo cỡ như canvas mới"
     );
+}
+
+/// L4: cha đổi loại khi canvas đang focus, giữ capture và con trỏ vẫn nằm trên nó. Canvas cũ mất cả ba qua bộ nhận
+/// của khung trước; canvas mới cùng id không nhận sự kiện mất trạng thái nào (Codex canvas-r2).
+#[test]
+fn a_canvas_reset_by_an_ancestor_kind_change_loses_its_state_through_its_old_receiver() {
+    let mut h = reparent();
+    grab(&mut h);
+    let before = h.rect_of(&cid());
+    h.app_mut().panel = true;
+    h.render();
+    assert_eq!(
+        h.rect_of(&cid()),
+        before,
+        "tiền đề: con trỏ vẫn trên canvas"
+    );
+    let log = std::mem::take(&mut h.app_mut().log);
+    assert_eq!(
+        heard(&log, false),
+        [
+            CanvasEvent::CaptureLost,
+            CanvasEvent::PointerLeft,
+            CanvasEvent::FocusLost,
+        ],
+        "{log:?}"
+    );
+    assert_eq!(
+        heard(&log, true),
+        [CanvasEvent::Resized {
+            size: Size::new(40.0, 20.0),
+            scale_factor: 1.0,
+        }],
+        "canvas mới chỉ nghe cỡ của nó: {log:?}"
+    );
+    assert_eq!(h.focused(), None);
+    // Canvas mới đang được hover (lặng lẽ): con trỏ rời đi thì chính nó nhận `PointerLeft`, một lần.
+    h.send(PlatformEvent::PointerLeft);
+    assert_eq!(
+        std::mem::take(&mut h.app_mut().log),
+        [(true, CanvasEvent::PointerLeft)]
+    );
+}
+
+/// L3: chính canvas thành nhãn cùng id khi đang focus và giữ capture: mất trạng thái qua bộ nhận của khung trước.
+#[test]
+fn a_canvas_replaced_at_the_same_id_loses_its_state_through_its_old_receiver() {
+    let mut h = reparent();
+    grab(&mut h);
+    h.app_mut().label = true;
+    h.render();
+    assert_eq!(
+        std::mem::take(&mut h.app_mut().log),
+        [
+            (false, CanvasEvent::CaptureLost),
+            (false, CanvasEvent::PointerLeft),
+            (false, CanvasEvent::FocusLost),
+        ]
+    );
+    assert_eq!(h.focused(), None);
 }

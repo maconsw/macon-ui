@@ -94,7 +94,8 @@
 //! - Chuyển trạng thái (`CaptureLost`, `PointerLeft`, `FocusLost`, `FocusGained`) do [`canvas_transitions`] phát:
 //!   nó so focus, hover và chủ capture hiện tại với lần báo trước nên mỗi lần đổi chỉ phát một lần, dù đổi ở
 //!   đâu. Nó chạy trong bước xử lý con trỏ (trước sự kiện con trỏ), sau mỗi sự kiện (bắt đổi do `on_message`,
-//!   `UiCx::focus`, Tab) và khi chốt khung (canvas bị gỡ nhận sự kiện qua bộ nhận của khung trước). Người dùng
+//!   `UiCx::focus`, Tab) và khi chốt khung (canvas bị gỡ hoặc bị đặt lại, kể cả vì tổ tiên đổi loại khi khung mới có
+//!   canvas cùng id, nhận sự kiện qua bộ nhận của khung trước). Người dùng
 //!   tự nhả nút chuột không phải `CaptureLost`. Cùng lúc đó vùng IME của canvas đang focus được báo cho host khi
 //!   đổi.
 //! - `FocusChanged`: `CaptureLost` cho canvas vừa mất capture, rồi `WindowFocus` cho canvas đang focus
@@ -1189,45 +1190,57 @@ fn transitions<Msg>(env: &mut Env<'_, Msg>) -> Vec<Msg> {
     canvas_transitions(env.index, None, env.runtime, env.input, env.host)
 }
 
+/// Một khung vừa chốt, cho [`canvas_transitions`]: chỉ mục của khung trước và các id bị gỡ hoặc đặt lại ở lần
+/// `reconcile` đó (`ReconcileReport::removed` và `reset`).
+pub(crate) struct Committed<'a, Msg> {
+    pub previous: &'a InputIndex<Msg>,
+    pub gone: &'a [WidgetId],
+}
+
 /// Phát các chuyển trạng thái của canvas so với lần báo trước, theo thứ tự: `CaptureLost` (canvas mất capture mà
 /// người dùng không nhả), `PointerLeft` (hover rời canvas), `FocusLost`, `FocusGained`; rồi báo vùng IME của
 /// canvas đang focus cho host nếu vùng đổi (host từ chối thì quên, lần sau báo lại).
 ///
-/// `previous`: chỉ mục của khung trước (khi chốt khung), để canvas vừa bị gỡ hay đổi loại vẫn nhận
-/// `CaptureLost`/`PointerLeft`/`FocusLost` qua bộ nhận của nó ở khung trước.
+/// `committed` (khi chốt khung): canvas đã báo mà id bị gỡ hoặc đặt lại không còn là canvas đó, kể cả khi chỉ mục mới
+/// có canvas cùng id (tổ tiên đổi loại; vòng đời L3–L5 ở `changes/U-CANVAS.md`). Nó nhận
+/// `CaptureLost`/`PointerLeft`/`FocusLost` qua bộ nhận của **khung trước**, và trạng thái của canvas cùng id ở khung
+/// mới (ví dụ hover vì con trỏ vẫn nằm đó) được xét như của một canvas mới.
 pub(crate) fn canvas_transitions<Msg>(
     index: &InputIndex<Msg>,
-    previous: Option<&InputIndex<Msg>>,
+    committed: Option<Committed<'_, Msg>>,
     runtime: &UiRuntime,
     input: &mut InputState,
     host: &mut dyn UiHost,
 ) -> Vec<Msg> {
-    let old_canvas = |id: &WidgetId, event: CanvasEvent| {
-        if is_canvas(index, id) {
-            emit_to(index, id, event)
-        } else {
-            previous.and_then(|previous| emit_to(previous, id, event))
-        }
+    let gone = |id: &Option<WidgetId>| {
+        committed
+            .as_ref()
+            .zip(id.as_ref())
+            .is_some_and(|(c, id)| c.gone.contains(id))
+    };
+    let old_canvas = |id: &WidgetId, event: CanvasEvent| match &committed {
+        Some(c) if c.gone.contains(id) || !is_canvas(index, id) => emit_to(c.previous, id, event),
+        _ => emit_to(index, id, event),
     };
     let current = |id: Option<&WidgetId>| id.filter(|id| is_canvas(index, id)).cloned();
     let seen = &mut input.canvas;
     let mut out = Vec::new();
     let capture = current(runtime.capture().owner());
-    if seen.capture != capture {
+    if seen.capture != capture || gone(&seen.capture) {
         if let Some(old) = seen.capture.take() {
             out.extend(old_canvas(&old, CanvasEvent::CaptureLost));
         }
         seen.capture = capture;
     }
     let hover = current(runtime.hovered());
-    if seen.hover != hover {
+    if seen.hover != hover || gone(&seen.hover) {
         if let Some(old) = seen.hover.take() {
             out.extend(old_canvas(&old, CanvasEvent::PointerLeft));
         }
         seen.hover = hover;
     }
     let focus = current(runtime.focused());
-    if seen.focus != focus {
+    if seen.focus != focus || gone(&seen.focus) {
         if let Some(old) = seen.focus.take() {
             // Widget khác có thể đặt vùng IME khác trong lúc canvas không có focus: lần focus sau xét lại.
             runtime.canvas_store().ime_forget(&old);

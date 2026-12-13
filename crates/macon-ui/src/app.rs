@@ -810,7 +810,10 @@ where
         let mut canvas_messages = dispatch::canvas_resized(&index, &runtime, self.scale);
         canvas_messages.extend(dispatch::canvas_transitions(
             &index,
-            Some(&self.index),
+            Some(dispatch::Committed {
+                previous: &self.index,
+                gone: &gone,
+            }),
             &runtime,
             &mut self.input,
             host,
