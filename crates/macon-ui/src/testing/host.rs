@@ -64,6 +64,11 @@ impl FakeHost {
         }
     }
 
+    /// Đổi bản đo chữ, giữ nguyên mọi trạng thái khác (hẹn giờ, vùng IME, con trỏ...).
+    pub(crate) fn set_measure(&mut self, m: impl TextMeasure + 'static) {
+        self.measure = Box::new(m);
+    }
+
     /// Experimental: Thời điểm ảo hiện tại.
     pub fn now(&self) -> Instant {
         self.now
@@ -72,7 +77,20 @@ impl FakeHost {
     /// Experimental: Tiến thời gian ảo thêm `by` và trả các hẹn đã đến hạn, theo hạn rồi thứ tự tạo (đã gỡ
     /// khỏi hàng đợi). Nếu `now + by` tràn `Instant` thì thời gian ảo giữ nguyên.
     pub fn advance(&mut self, by: Duration) -> Vec<FiredTimer> {
-        self.now = self.now.checked_add(by).unwrap_or(self.now);
+        let to = self.now.checked_add(by).unwrap_or(self.now);
+        self.advance_to(to)
+    }
+
+    /// Experimental: Hạn của hẹn giờ sớm nhất còn hiệu lực (`None` nếu không còn hẹn nào).
+    pub fn next_deadline(&mut self) -> Option<Instant> {
+        self.scheduler.next_deadline()
+    }
+
+    /// Experimental: Đưa thời gian ảo tới `to` (không bao giờ lùi: `to` cũ hơn `now` thì giữ `now`) và trả
+    /// các hẹn đã đến hạn như [`FakeHost::advance`]. [`Harness::advance`](crate::testing::Harness::advance)
+    /// dùng để bước tới từng hạn một.
+    pub fn advance_to(&mut self, to: Instant) -> Vec<FiredTimer> {
+        self.now = self.now.max(to);
         self.scheduler
             .take_due(self.now)
             .into_iter()
