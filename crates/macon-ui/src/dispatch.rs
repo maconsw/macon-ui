@@ -2037,9 +2037,9 @@ fn list_navigate<Msg: Clone>(
 
 /// Sau khi dựng chỉ mục của một khung: làm cho `WidgetState::active_item` của mọi danh sách **luôn trỏ vào một hàng đang
 /// có** (`list::resolve_active`: khoá đã lưu nếu còn, không thì mục đang chọn đầu tiên, không thì hàng đầu tiên; rỗng thì
-/// `None`). Chỗ ghi thứ hai (cạnh thao tác của người dùng ở `press`, `list_navigate`) và là chỗ duy nhất app thay đổi hàng
-/// hoạt động gián tiếp (mục bị xoá, nhóm thu, danh sách mới). Vẽ vòng focus và cuộn-vào-khung chỉ đọc giá trị này. O(số
-/// hàng) mỗi khung.
+/// `None`). Đường ghi thứ ba (hai đường kia là thao tác của người dùng ở `press` và `list_navigate`) và là chỗ duy nhất
+/// app thay đổi hàng hoạt động gián tiếp (mục bị xoá, nhóm thu, danh sách mới). Vẽ vòng focus và cuộn-vào-khung chỉ đọc
+/// giá trị này. O(số hàng) mỗi khung.
 pub(crate) fn settle_active<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) {
     for (at, node) in index.nodes.iter().enumerate() {
         if !matches!(node.behavior, Behavior::List) {

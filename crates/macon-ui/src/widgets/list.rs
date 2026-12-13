@@ -20,10 +20,10 @@
 //!
 //! Mục **hoạt động** là mục mà bàn phím đang trỏ tới (vòng focus vẽ quanh hàng đó khi danh sách có focus). Nó là
 //! `WidgetState::active_item` của node `list` (khoá của hàng; có thể là hàng tiêu đề nhóm), tách khỏi mục **chọn**
-//! (`ListItem::selected`, do app giữ và truyền qua `view`). Chỉ có hai nơi **ghi** nó, đều qua setter
-//! `UiRuntime::set_active_item` (H5): thao tác của người dùng (`dispatch`: nhấn một hàng, phím điều
-//! hướng) và bước chốt khung `dispatch::settle_active`, làm cho giá trị lưu **luôn trỏ vào một
-//! hàng đang có** (`resolve_active`). Vẽ vòng focus và cuộn-vào-khung chỉ **đọc** giá trị đã chốt.
+//! (`ListItem::selected`, do app giữ và truyền qua `view`). Có **ba đường ghi**, thuộc hai nhóm nguồn, đều qua setter
+//! `UiRuntime::set_active_item` (H5): thao tác của người dùng (`dispatch`: nhấn một hàng ở `press`, phím điều hướng ở
+//! `list_navigate`) và bước chốt khung `dispatch::settle_active`, làm cho giá trị lưu **luôn trỏ vào một hàng đang có**
+//! (`resolve_active`). Vẽ vòng focus và cuộn-vào-khung chỉ **đọc** giá trị đã chốt.
 //!
 //! `resolve_active` là **định nghĩa duy nhất** của "hàng hoạt động": khoá đã lưu nếu hàng đó còn; không thì mục đang
 //! chọn đầu tiên; không thì hàng đầu tiên; danh sách rỗng thì không có.
