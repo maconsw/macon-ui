@@ -17,7 +17,7 @@ WP này dựng trên `main` **trước U6** (PR #21 chưa merge lúc đó). Sau 
   `Scroll`, `Key`, `Text`, `ImePreedit`, `ImeEnabled`, `ImeDisabled`, `FocusGained`, `FocusLost`, `WindowFocus`,
   `Resized`. Toạ độ cục bộ.
 - `Element::canvas(Canvas) -> Element`: layout mặc định `Fill × Fill`.
-- `ElementKind::Canvas { canvas }` (biến thể mới ở cuối; enum đã `#[non_exhaustive]`), tag `"canvas"`.
+- `ElementKind::Canvas { canvas }` (biến thể mới, đặt giữa `ScrollView` và `TabBar`; enum đã `#[non_exhaustive]`), tag `"canvas"`.
 - `examples/canvas_grid.rs`: lưới 80×24 giả, con trỏ nhấp nháy bằng `paint_key`, `KeyCapture::ALL`, **tên** mỗi `CanvasEvent` in ra
   `stderr` (không in nội dung chữ của người dùng).
 
@@ -500,6 +500,9 @@ Test ở `tests/canvas_scroll.rs` (2 test).
 | r5 (nhỏ) | Tài liệu `translate` nói `Key`/`TextInput`/`Ime*` chỉ tới canvas đang focus, trái với lần nhả đi theo lần nhấn | Tài liệu theo mã: đích bàn phím **độc lập** (lần nhấn, `Ime*`, chữ độc lập: canvas đang focus lúc giao, đã nhận `FocusGained`) và **đi theo lần nhấn** (lần lặp, lần nhả, chữ đi kèm: dù focus đã đổi); `EventCtx::focused` là "đích bàn phím", không phải "đang focus" | (tài liệu; hành vi: `a_key_release_follows_its_press_to_the_canvas_after_the_focus_moved`) |
 | r6 (chặn) | Nhấn chuột: bộ nhận nhận `FocusGained` rồi ngay `PointerButton` lúc định tuyến; `on_message` của `FocusGained` chạy sau (ở `finish`), nên bộ nhận của lần nhấn đọc trạng thái chia sẻ cũ; quy tắc "settle trước khi giao" của r5 chỉ áp cho phím | Cổng giao duy nhất (mục trên): định tuyến không gọi bộ nhận; mỗi lần giao settle từng chuyển trạng thái (mỗi cái rồi `on_message`), tính lại đích, rồi gọi bộ nhận; bảng T1, T5, T7 | `every_input_reaches_its_canvas_only_after_the_focus_chain_it_caused_has_run` (13 loại sự kiện), `a_pointer_press_reaches_its_receiver_after_on_message_of_the_focus_gained_it_caused`, mô hình (nhật ký gọi chung, bước nút phụ/cuộn) |
 | r6 | `rebuild` gọi bộ nhận với `Resized` trước `paint_tree` và `draw`, trái tài liệu "báo sau khi vẽ" | Chọn "sau khi vẽ, trước khung kế": `PendingSizes` chỉ đặt sau `draw`, giao ở settle cuối `redraw`; bảng T4 | `resized_is_delivered_after_the_frame_is_painted_and_drawn` (`Paint → Draw → Resized`) |
+| r7 (nên sửa) | `paint` công khai trên runtime chưa `reconcile`: `runtime.life` trả `None`, bỏ qua bộ nhớ đệm, painter chạy mỗi lần vẽ, trái "painter KHÔNG được gọi mỗi khung" | Tiền điều kiện ghi rõ: `paint` cần runtime đã `reconcile` cây; thiếu đời thì trả `PaintError::NotReconciled(id)` (không panic, painter không chạy); `UiApp` luôn `reconcile` trước `paint` nên không chạm tới | `paint_on_an_unreconciled_runtime_is_an_error_and_never_calls_the_painter` |
+| r7 (nhỏ) | Rustdoc `paint` chỉ nêu `PaintError::Clip` cho vùng clip không hữu hạn | Phần Lỗi của `paint` nêu thêm clip lồng của danh sách painter vượt độ sâu, và `NotReconciled` | (tài liệu) |
+| r7 (nhỏ) | Ghi chú nói `ElementKind::Canvas` là "biến thể mới ở cuối" nhưng trong enum nó đứng trước `TabBar` | Sửa mô tả: đặt giữa `ScrollView` và `TabBar` (`components.rs` đã đúng, chỉ ghi chú sai) | (tài liệu) |
 | r1–r3 (lớp lỗi) | Trạng thái theo id sống qua biến cố đặt lại | Thiết kế lại: mọi trạng thái canvas trong `CanvasLife`, theo đời, một `retire` | `random_sequences_match_the_lifecycle_model` (2.400 chuỗi), đột biến ở mục "Đột biến" |
 
 Thay đổi hành vi nhỏ đi kèm: canvas **chỉ có `cursor`** (không bộ nhận) trước đây đếm nhấp, nay không (như nhãn chỉ có
