@@ -94,6 +94,9 @@
 //!   tab không hiện và không bấm được. Nhấn vào thanh cũng lấy focus như mọi widget focus được.
 //! - Nút giữa: nhấn và nhả trên **cùng một** tab đóng được (cùng khoá) thì phát `on_close` của tab đó; cả hai lần không tới
 //!   app. Nhấn ở chỗ khác (kể cả tab không đóng được, nút cuộn) thì lần nhấn và lần nhả chuyển tiếp như cũ.
+//! - Khung chốt giữa lần nhấn và lần nhả mà thanh biến mất, bị reset, bị vô hiệu hay có vùng rỗng: lần nhấn mất khả
+//!   năng kích hoạt dù khung sau thanh trở lại (nút chính: `settle_capture` huỷ capture; nút giữa:
+//!   [`settle_tab_presses`]); lần nhả tương ứng không tới app.
 //! - Cuộn: con lăn trên thanh tràn cuộn dải tab (`TabBar::wheel`) và không tới app; thanh không cuộn được (không
 //!   tràn, hay đã ở đầu mút theo hướng đó) thì sự kiện đi tiếp cho app.
 //! - Bàn phím (thanh đang focus): ←/→, Home/End, Enter (phím điều hướng: bước 1.5) và Space, Delete (bước 1.3) theo
@@ -450,11 +453,14 @@ struct TabPress {
     target: TabTarget,
 }
 
-/// Lần nhấn nút giữa trên một tab đóng được: thanh và khoá của tab.
+/// Lần nhấn nút giữa mà thanh tab đã nhận.
 #[derive(Debug, Clone)]
-struct MiddlePress {
-    bar: WidgetId,
-    key: TabKey,
+enum MiddlePress {
+    /// Trên tab đóng được có khoá `key` của thanh `bar`: nhả trên tab có cùng khoá thì đóng tab đó.
+    Armed { bar: WidgetId, key: TabKey },
+    /// Khung đã chốt làm thanh biến mất, bị reset, bị vô hiệu hay có vùng rỗng ([`settle_tab_presses`]): lần nhả
+    /// tương ứng chỉ bị nuốt, kể cả khi thanh đã trở lại.
+    Disarmed,
 }
 
 impl Default for InputState {
@@ -937,10 +943,11 @@ fn middle_button<Msg: Clone>(
     match state {
         ButtonState::Pressed => {
             env.input.middle_press = bar_under.and_then(|(node, bar, strip)| {
-                bar.middle_target(&strip, position).map(|key| MiddlePress {
-                    bar: node.id.clone(),
-                    key,
-                })
+                bar.middle_target(&strip, position)
+                    .map(|key| MiddlePress::Armed {
+                        bar: node.id.clone(),
+                        key,
+                    })
             });
             if env.input.middle_press.is_some() {
                 Routed::consumed()
@@ -952,9 +959,11 @@ fn middle_button<Msg: Clone>(
             let Some(press) = env.input.middle_press.take() else {
                 return Routed::forward();
             };
-            let messages = match bar_under {
-                Some((node, bar, strip)) if node.id == press.bar => {
-                    let response = bar.middle_release(&strip, position, &press.key);
+            let messages = match (press, bar_under) {
+                (MiddlePress::Armed { bar: id, key }, Some((node, bar, strip)))
+                    if node.id == id =>
+                {
+                    let response = bar.middle_release(&strip, position, &key);
                     apply_tab_response(env.runtime, env.host, &node.id, response)
                 }
                 _ => Vec::new(),
@@ -1061,6 +1070,37 @@ pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRunti
     {
         runtime.capture_mut().release(&owner);
         set_pressed(runtime, &owner, false);
+    }
+}
+
+/// Sau khi dựng khung (sau `settle_capture`, với `gone` là các widget bị gỡ hoặc reset): lần nhấn đang giữ trên
+/// một thanh tab mất khả năng kích hoạt nếu thanh biến mất, bị reset, bị vô hiệu hay có vùng rỗng (bị cắt hoàn toàn),
+/// cùng chính sách với capture của nút chính (`settle_capture`). Nút chính: bỏ đích khi thanh không còn giữ capture.
+/// Nút giữa: lần nhấn bị tước (`MiddlePress::Disarmed`), lần nhả tương ứng vẫn bị nuốt. Không vậy thì chuỗi nhấn
+/// giữa → khung vô hiệu thanh → khung bật lại → nhả vẫn đóng tab. O(|gone|).
+pub(crate) fn settle_tab_presses<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &UiRuntime,
+    input: &mut InputState,
+    gone: &[WidgetId],
+) {
+    let usable = |id: &WidgetId| {
+        !gone.contains(id)
+            && index.node(id).is_some_and(|node| {
+                !node.disabled && !node.empty && matches!(node.behavior, Behavior::TabBar(_))
+            })
+    };
+    if input
+        .tab_press
+        .as_ref()
+        .is_some_and(|p| runtime.capture().owner() != Some(&p.bar) || !usable(&p.bar))
+    {
+        input.tab_press = None;
+    }
+    if let Some(MiddlePress::Armed { bar, .. }) = &input.middle_press
+        && !usable(bar)
+    {
+        input.middle_press = Some(MiddlePress::Disarmed);
     }
 }
 

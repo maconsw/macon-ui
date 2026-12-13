@@ -1603,12 +1603,18 @@ enum Between {
     Nothing,
     /// Chèn tab `moi` ở đầu: mọi chỉ số dời 1.
     InsertFirst,
+    /// Vô hiệu thanh (một khung), rồi bật lại (một khung nữa).
+    DisableThenEnable,
+    /// Gỡ thanh khỏi cây (một khung), rồi thêm lại (một khung nữa).
+    RemoveThenRestore,
     /// Con trỏ rời cửa sổ (`PointerLeft`): mất hover.
     LeaveWindow,
     /// Con trỏ rời cửa sổ rồi trỏ lại đúng chỗ đã nhấn.
-    LeaveAndReturn,
+    Reenter,
     /// Thu hẹp thanh còn 300 dp.
     Narrow,
+    /// Thanh rộng 0 (vùng rỗng, một khung), rồi rộng lại (một khung nữa).
+    CollapseThenRestore,
 }
 
 /// Chỗ nhấn trên thanh của khung đang hiển thị.
@@ -1649,15 +1655,33 @@ fn change(h: &mut Harness<TabsApp>, between: Between, pressed_at: Point) {
             h.app_mut().keys.insert(0, "moi".to_owned());
             h.render();
         }
+        Between::DisableThenEnable => {
+            h.app_mut().disabled = true;
+            h.render();
+            h.app_mut().disabled = false;
+            h.render();
+        }
+        Between::RemoveThenRestore => {
+            h.app_mut().hidden = true;
+            h.render();
+            h.app_mut().hidden = false;
+            h.render();
+        }
         Between::LeaveWindow => {
             h.send(PlatformEvent::PointerLeft);
         }
-        Between::LeaveAndReturn => {
+        Between::Reenter => {
             h.send(PlatformEvent::PointerLeft);
             h.hover(pressed_at);
         }
         Between::Narrow => {
             h.app_mut().width = Some(300.0);
+            h.render();
+        }
+        Between::CollapseThenRestore => {
+            h.app_mut().width = Some(0.0);
+            h.render();
+            h.app_mut().width = None;
             h.render();
         }
     }
@@ -1719,46 +1743,28 @@ fn press_rebuild_release_table() {
         release,
         expect,
     };
-    let same = Release::Same;
+    let (same, now) = (Release::Same, Release::BodyOfT1Now);
     let rows = [
         row("P1", P, 3, body, B::Nothing, same, Some(select("t1"))),
         row("P2", P, 3, shown, B::Nothing, same, Some(close("t1"))),
         row("P3", P, 30, body, B::InsertFirst, same, None),
-        row(
-            "P4",
-            P,
-            30,
-            body,
-            B::InsertFirst,
-            Release::BodyOfT1Now,
-            Some(select("t1")),
-        ),
+        row("P4", P, 30, body, B::InsertFirst, now, Some(select("t1"))),
         row("P5", P, 30, shown, B::InsertFirst, same, None),
-        row(
-            "P9",
-            P,
-            3,
-            shown,
-            B::LeaveAndReturn,
-            same,
-            Some(close("t1")),
-        ),
+        row("P6", P, 3, body, B::DisableThenEnable, same, None),
+        row("P7", P, 3, body, B::RemoveThenRestore, same, None),
+        row("P9", P, 3, shown, B::Reenter, same, Some(close("t1"))),
         row("P10", P, 3, body, B::LeaveWindow, same, Some(select("t1"))),
         row("P11", P, 3, body, B::Narrow, same, None),
         row("P12", P, 3, shown, B::Narrow, same, None),
+        row("P13", P, 3, body, B::CollapseThenRestore, same, None),
         row("M1", M, 3, body, B::Nothing, same, Some(close("t1"))),
         row("M2", M, 30, body, B::InsertFirst, same, None),
-        row(
-            "M3",
-            M,
-            30,
-            body,
-            B::InsertFirst,
-            Release::BodyOfT1Now,
-            Some(close("t1")),
-        ),
+        row("M3", M, 30, body, B::InsertFirst, now, Some(close("t1"))),
+        row("M4", M, 3, body, B::DisableThenEnable, same, None),
+        row("M5", M, 3, body, B::RemoveThenRestore, same, None),
         row("M6", M, 3, body, B::LeaveWindow, same, Some(close("t1"))),
         row("M7", M, 3, body, B::Narrow, same, None),
+        row("M8", M, 3, body, B::CollapseThenRestore, same, None),
     ];
     for r in &rows {
         run_row(r);

@@ -763,6 +763,7 @@ where
             .cloned()
             .collect();
         self.input.keyboard.frame_committed(&gone);
+        dispatch::settle_tab_presses(&index, &runtime, &mut self.input, &gone);
         dispatch::sync_pointer(
             &index,
             &mut runtime,
