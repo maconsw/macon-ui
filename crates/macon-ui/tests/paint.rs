@@ -1231,7 +1231,7 @@ fn random_tree(rng: &mut Rng, depth: usize) -> El {
 }
 
 #[test]
-fn fuzz_clip_depth_at_most_two_over_200_trees() {
+fn fuzz_clip_depth_at_most_one_over_200_trees() {
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     let scales = [1.0, 1.25, 1.5, 2.0];
     let mut with_clip = 0usize;
@@ -1253,7 +1253,7 @@ fn fuzz_clip_depth_at_most_two_over_200_trees() {
         let window_focused = rng.chance(80);
         let list = scene.paint_with(focus, window_focused);
         assert!(
-            clip_depth(&list) <= 2,
+            clip_depth(&list) <= 1,
             "caso {case}: clip sâu {}",
             clip_depth(&list)
         );
