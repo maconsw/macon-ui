@@ -1,11 +1,13 @@
-//! Test của bộ icon tạm (U-ICON): vẽ nằm trong `rect`, nhãn khác nhau, snap pixel, rect hỏng và golden.
-//! Chạy thuần CPU, không font, không GPU.
+//! Test của bộ icon tạm (U-ICON): vẽ nằm trong `rect`, canh giữa theo số đo chữ, nhãn khác nhau, lưới pixel,
+//! rect hỏng và golden. Chạy thuần CPU, không font, không GPU (đo chữ bằng `FixedAdvanceMeasure`).
 
 use std::collections::HashSet;
 
 use macon_ui::engine::display_list::{DisplayList, Primitive, RectPrimitive, TextPrimitive};
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
+use macon_ui::engine::text::TextStyle;
 use macon_ui::icons::Icon;
+use macon_ui::layouts::{FixedAdvanceMeasure, TextMeasure};
 use macon_ui::styles::audit_text_contrast;
 use macon_ui::testing::{assert_golden, dump_display_list};
 use macon_ui::themes::Theme;
@@ -17,10 +19,23 @@ fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
 }
 
 fn paint(icon: Icon, r: Rect, scale: f32) -> DisplayList {
+    paint_with(icon, r, scale, &mut FixedAdvanceMeasure::default())
+}
+
+fn paint_with(icon: Icon, r: Rect, scale: f32, measure: &mut dyn TextMeasure) -> DisplayList {
     let theme = Theme::light();
     let mut out = DisplayList::new();
-    icon.paint_scaled(r, theme.colors.on_surface, &theme, scale, &mut out);
+    icon.paint_scaled(r, theme.colors.on_surface, &theme, scale, measure, &mut out);
     out
+}
+
+/// Số đo cố định cho mọi chữ, bất kể cỡ chữ (để thử số đo bất thường).
+struct Constant(Size);
+
+impl TextMeasure for Constant {
+    fn measure(&mut self, _text: &str, _style: &TextStyle) -> Size {
+        self.0
+    }
 }
 
 fn inside(outer: Rect, inner: Rect) -> bool {
@@ -152,6 +167,11 @@ fn rect_strokes_are_pixel_snapped_and_at_least_one_pixel() {
             for cell in [rect(0.0, 0.0, 16.0, 16.0), rect(5.3, 9.7, 20.0, 20.0)] {
                 let list = paint(icon, cell, scale);
                 for r in rects(&list) {
+                    assert!(
+                        inside(cell, r.rect),
+                        "{icon:?} {cell:?} x{scale}: {:?}",
+                        r.rect
+                    );
                     let Rect { origin, size } = r.rect;
                     for v in [
                         origin.x,
@@ -201,6 +221,76 @@ fn plus_pieces_do_not_overlap() {
 }
 
 #[test]
+fn glyph_is_centred_on_the_measured_box() {
+    let cell = rect(10.0, 20.0, 16.0, 16.0);
+    for advance_em in [0.3_f32, 0.5, 0.8, 1.0] {
+        let mut m = FixedAdvanceMeasure::new(advance_em);
+        let list = paint_with(Icon::Close, cell, 1.0, &mut m);
+        let t = texts(&list);
+        assert_eq!(t.len(), 1);
+        let size = t[0].style.size;
+        let measured = m.measure("\u{00D7}", &t[0].style);
+        assert!((measured.width - advance_em * size).abs() < EPS);
+        let (cx, cy) = (18.0_f32, 28.0_f32);
+        assert!(
+            (t[0].origin.x - (cx - measured.width / 2.0)).abs() < EPS,
+            "{:?}",
+            t[0].origin
+        );
+        assert!(
+            (t[0].origin.y - (cy - measured.height / 2.0)).abs() < EPS,
+            "{:?}",
+            t[0].origin
+        );
+    }
+}
+
+#[test]
+fn glyph_position_follows_the_measure_with_no_hidden_approximation() {
+    let cell = rect(0.0, 0.0, 16.0, 16.0);
+    let narrow = paint_with(Icon::Search, cell, 1.0, &mut Constant(Size::new(2.0, 4.0)));
+    let wide = paint_with(Icon::Search, cell, 1.0, &mut Constant(Size::new(10.0, 4.0)));
+    assert_eq!(texts(&narrow)[0].origin, Point::new(7.0, 6.0));
+    assert_eq!(texts(&wide)[0].origin, Point::new(3.0, 6.0));
+}
+
+#[test]
+fn unusable_measures_draw_no_glyph_or_keep_the_origin_inside() {
+    let cell = rect(0.0, 0.0, 16.0, 16.0);
+    for bad in [
+        Size::new(f32::NAN, 10.0),
+        Size::new(10.0, f32::INFINITY),
+        Size::new(-1.0, 10.0),
+        Size::new(10.0, -1.0),
+    ] {
+        let list = paint_with(Icon::Close, cell, 1.0, &mut Constant(bad));
+        assert!(list.is_empty(), "{bad:?}");
+    }
+    // Số đo khổng lồ: hộp chữ không thể nằm trong ô, gốc bị kẹp vào ô.
+    let list = paint_with(
+        Icon::Close,
+        cell,
+        1.0,
+        &mut Constant(Size::new(1.0e9, 1.0e9)),
+    );
+    let t = texts(&list);
+    assert_eq!(t.len(), 1);
+    assert!(t[0].origin.x >= 0.0 && t[0].origin.x <= 16.0);
+    assert!(t[0].origin.y >= 0.0 && t[0].origin.y <= 16.0);
+}
+
+#[test]
+fn coordinates_that_overflow_draw_nothing() {
+    // Từng trường hữu hạn nhưng `x + width` tràn thành vô cực.
+    let huge = rect(f32::MAX, 0.0, f32::MAX, 16.0);
+    for icon in Icon::ALL {
+        assert!(paint(icon, huge, 1.0).is_empty(), "{icon:?}");
+        let tall = rect(0.0, f32::MAX, 16.0, f32::MAX);
+        assert!(paint(icon, tall, 1.0).is_empty(), "{icon:?}");
+    }
+}
+
+#[test]
 fn invalid_rects_and_scales_do_not_panic() {
     let theme = Theme::light();
     let nan = f32::NAN;
@@ -215,7 +305,13 @@ fn invalid_rects_and_scales_do_not_panic() {
     for icon in Icon::ALL {
         for r in bad {
             let mut out = DisplayList::new();
-            icon.paint(r, Color::BLACK, &theme, &mut out);
+            icon.paint(
+                r,
+                Color::BLACK,
+                &theme,
+                &mut FixedAdvanceMeasure::default(),
+                &mut out,
+            );
             assert!(out.is_empty(), "{icon:?} {r:?}");
         }
         for scale in [nan, 0.0, -2.0, f32::INFINITY] {
@@ -243,8 +339,9 @@ fn paint_matches_paint_scaled_at_scale_one() {
     let cell = rect(2.0, 3.0, 16.0, 16.0);
     for icon in Icon::ALL {
         let (mut a, mut b) = (DisplayList::new(), DisplayList::new());
-        icon.paint(cell, Color::WHITE, &theme, &mut a);
-        icon.paint_scaled(cell, Color::WHITE, &theme, 1.0, &mut b);
+        let mut m = FixedAdvanceMeasure::default();
+        icon.paint(cell, Color::WHITE, &theme, &mut m, &mut a);
+        icon.paint_scaled(cell, Color::WHITE, &theme, 1.0, &mut m, &mut b);
         assert_eq!(dump_display_list(&a), dump_display_list(&b), "{icon:?}");
     }
 }
@@ -269,7 +366,15 @@ fn sheet(theme: &Theme) -> DisplayList {
             _ => c.on_surface,
         };
         let x = pad + i as f32 * (cell + gap);
-        icon.paint_scaled(rect(x, pad, cell, cell), color, theme, 2.0, &mut list);
+        let mut measure = FixedAdvanceMeasure::default();
+        icon.paint_scaled(
+            rect(x, pad, cell, cell),
+            color,
+            theme,
+            2.0,
+            &mut measure,
+            &mut list,
+        );
     }
     list
 }

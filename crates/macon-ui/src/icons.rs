@@ -2,10 +2,12 @@
 //!
 //! Đây là bộ thay thế cho tới khi có bộ icon vector thật. Cách vẽ:
 //!
-//! - **Bằng chữ** (`Icon::glyph` là `Some`): một [`TextPrimitive`] đặt gần giữa `rect`. Độ phủ glyph tuỳ font
-//!   của máy (ví dụ `⌕`, `⌘`, `◐` không phải font nào cũng có); engine báo glyph thiếu qua
-//!   `Diagnostics::glyphs_unsupported`, và U-VISUAL đọc số đó để cảnh báo. Chưa có số đo chữ (E-TXT1) nên vị trí
-//!   chỉ là xấp xỉ: coi bề rộng một ký tự khoảng 0,6 và chiều cao dòng khoảng 1,2 lần cỡ chữ.
+//! - **Bằng chữ** (`Icon::glyph` là `Some`): một [`TextPrimitive`] canh giữa `rect` theo **số đo chữ thật**:
+//!   người gọi truyền một [`TextMeasure`] (cùng loại `Harness::with_measure` và layout dùng: `TextSystem`,
+//!   `Context`, hoặc [`crate::layouts::FixedAdvanceMeasure`] khi test) và hộp chữ đo được (rộng × cao) được đặt
+//!   chính giữa `rect`. Không có đo thì không vẽ được icon bằng chữ, nên tham số này bắt buộc. Nếu số đo không
+//!   hữu hạn hoặc âm thì không vẽ gì. Độ phủ glyph tuỳ font của máy (ví dụ `⌕`, `⌘`, `◐` không phải font nào cũng
+//!   có); engine báo glyph thiếu qua `Diagnostics::glyphs_unsupported`, và U-VISUAL đọc số đó để cảnh báo.
 //! - **Bằng hình chữ nhật** ([`Icon::Plus`], [`Icon::Menu`]): nét 1,5 dp, cạnh snap vào lưới pixel vật lý để
 //!   nét không nhoè. Ký tự `+` và `≡` mỏng và lệch giữa các font nên không dùng chữ cho hai icon này.
 //!
@@ -15,7 +17,7 @@
 use crate::engine::display_list::{DisplayList, RectPrimitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::engine::text::TextStyle;
-use crate::layouts::snap_to_pixel;
+use crate::layouts::{TextMeasure, snap_to_pixel};
 use crate::themes::Theme;
 
 /// Bề dày nét vẽ bằng hình chữ nhật (dp), trước khi snap vào pixel vật lý.
@@ -23,12 +25,6 @@ const STROKE_DP: f32 = 1.5;
 
 /// Tỉ lệ cỡ chữ của icon bằng chữ so với cạnh ngắn của `rect`: chừa chỗ cho khoảng trống trên/dưới của dòng.
 const GLYPH_FONT_RATIO: f32 = 0.75;
-
-/// Bề rộng một ký tự xấp xỉ, tính theo cỡ chữ (dùng để căn giữa theo chiều ngang).
-const GLYPH_ADVANCE_EM: f32 = 0.6;
-
-/// Chiều cao dòng xấp xỉ, tính theo cỡ chữ (dùng để căn giữa theo chiều dọc).
-const GLYPH_LINE_HEIGHT_EM: f32 = 1.2;
 
 /// Cạnh của dấu `+` và `≡` so với cạnh ngắn của `rect` (10 dp trong ô 16 dp).
 const MARK_RATIO: f32 = 0.625;
@@ -126,20 +122,30 @@ impl Icon {
     }
 
     /// Experimental: Vẽ icon vào `rect` bằng `color`, với hệ số tỉ lệ 1 (xem [`Icon::paint_scaled`]). `theme`
-    /// cho họ chữ của icon bằng chữ. Nếu `rect` hỏng (không hữu hạn, hoặc rộng/cao không dương) thì không vẽ gì.
-    pub fn paint(self, rect: Rect, color: Color, theme: &Theme, out: &mut DisplayList) {
-        self.paint_scaled(rect, color, theme, 1.0, out);
+    /// cho họ chữ của icon bằng chữ; `measure` đo chữ để canh giữa (bắt buộc, kể cả khi icon vẽ bằng hình chữ nhật
+    /// thì không dùng tới). Nếu `rect` hỏng (không hữu hạn, hoặc rộng/cao không dương) thì không vẽ gì.
+    pub fn paint(
+        self,
+        rect: Rect,
+        color: Color,
+        theme: &Theme,
+        measure: &mut dyn TextMeasure,
+        out: &mut DisplayList,
+    ) {
+        self.paint_scaled(rect, color, theme, 1.0, measure, out);
     }
 
     /// Experimental: Như [`Icon::paint`] nhưng snap nét vẽ bằng hình chữ nhật vào lưới pixel vật lý theo
-    /// `scale_factor` (pixel vật lý trên dp); giá trị không hợp lệ thì coi là 1. Mọi primitive đều nằm trong
-    /// `rect` (chữ: gốc của hộp chữ nằm trong `rect`).
+    /// `scale_factor` (pixel vật lý trên dp); giá trị không hợp lệ thì coi là 1. Hình chữ nhật nằm trọn trong
+    /// `rect` (sai số làm tròn `f32`); chữ: hộp chữ đo được canh giữa `rect`, gốc của hộp bị kẹp để nằm trong
+    /// `rect` nếu số đo lớn hơn `rect`. Nếu toạ độ tính ra không hữu hạn (ví dụ `x + width` tràn) thì không vẽ gì.
     pub fn paint_scaled(
         self,
         rect: Rect,
         color: Color,
         theme: &Theme,
         scale_factor: f32,
+        measure: &mut dyn TextMeasure,
         out: &mut DisplayList,
     ) {
         let Rect {
@@ -152,22 +158,33 @@ impl Icon {
         {
             return;
         }
+        let (right, bottom) = (x + width, y + height);
+        let (cx, cy) = (x + width / 2.0, y + height / 2.0);
+        if !(right.is_finite() && bottom.is_finite() && cx.is_finite() && cy.is_finite()) {
+            return;
+        }
         let scale = if scale_factor.is_finite() && scale_factor > 0.0 {
             scale_factor
         } else {
             1.0
         };
         let side = width.min(height);
-        let (cx, cy) = (x + width / 2.0, y + height / 2.0);
 
         if let Some(glyph) = self.glyph() {
             let size = side * GLYPH_FONT_RATIO;
-            let origin = Point::new(
-                cx - size * GLYPH_ADVANCE_EM / 2.0,
-                cy - size * GLYPH_LINE_HEIGHT_EM / 2.0,
-            );
             let style = TextStyle::new(size).family(theme.typography.family);
-            out.push_text(TextPrimitive::new(origin, glyph, color, style));
+            let measured = measure.measure(glyph, &style);
+            let (w, h) = (measured.width, measured.height);
+            if !(w.is_finite() && h.is_finite() && w >= 0.0 && h >= 0.0) {
+                return;
+            }
+            let origin = Point::new(
+                (cx - w / 2.0).clamp(x, right),
+                (cy - h / 2.0).clamp(y, bottom),
+            );
+            if origin.x.is_finite() && origin.y.is_finite() {
+                out.push_text(TextPrimitive::new(origin, glyph, color, style));
+            }
             return;
         }
 
