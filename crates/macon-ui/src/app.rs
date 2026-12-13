@@ -482,15 +482,24 @@ where
             self.dirty = false;
             self.last_error = self.rebuild(host).err();
         }
-        let list = match self.paint_tree() {
+        let painted = self.paint_tree();
+        let list = self.list_or_empty(painted);
+        if self.present {
+            host.draw(list);
+        }
+    }
+
+    /// Kết quả `paint` thành danh sách để `draw`. Lỗi `paint` ghi vào `last_error` và cho **danh sách rỗng**:
+    /// không có danh sách tốt cuối để giữ, vì `rebuild` đã chốt cây và runtime mới trước khi `paint` chạy (khác
+    /// lỗi ở `view`/`reconcile`/`layout`, nơi `rebuild` giữ nguyên trạng thái tốt). Hiện không chạm tới qua
+    /// API công khai vì `paint` (bản giữ chỗ) luôn trả `Ok`.
+    fn list_or_empty(&mut self, painted: Result<DisplayList, PaintError>) -> DisplayList {
+        match painted {
             Ok(list) => list,
             Err(e) => {
                 self.last_error = Some(e.into());
                 DisplayList::new()
             }
-        };
-        if self.present {
-            host.draw(list);
         }
     }
 
@@ -600,6 +609,19 @@ mod tests {
         assert_eq!(host.pending_timers(), 1);
         let fired = host.advance(Duration::from_millis(10));
         assert_eq!(fired, [crate::testing::FiredTimer::Notify(app_id)]);
+    }
+
+    #[test]
+    fn a_paint_error_draws_an_empty_list_and_is_reported() {
+        let mut app = UiApp::new(Silent { seen: Vec::new() });
+        assert_eq!(
+            app.list_or_empty(Ok(DisplayList::new())),
+            DisplayList::new()
+        );
+        assert!(app.last_error().is_none());
+        let list = app.list_or_empty(Err(PaintError::Clip("hỏng".into())));
+        assert_eq!(list, DisplayList::new());
+        assert!(matches!(app.last_error(), Some(UiError::Paint(_))));
     }
 
     /// `view` có hoặc không có nhãn thứ hai.
