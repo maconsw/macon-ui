@@ -244,8 +244,9 @@ struct Entry {
     state: WidgetState,
 }
 
-/// Experimental: Runtime của UI: giữ state widget theo `WidgetId`, pointer capture, widget đang focus và
-/// widget đang hover. KHÔNG có logic layout/vẽ.
+/// Experimental: Runtime của UI: giữ state widget theo `WidgetId`, pointer capture, widget đang focus, widget đang
+/// hover, và ba mẩu trạng thái cuộn của U7: yêu cầu cuộn vào tầm nhìn đang chờ, việc yêu cầu đó do focus sinh ra hay
+/// do app (`UiCx::scroll_into_view`), và cờ cần layout lại. KHÔNG có logic layout/vẽ.
 ///
 /// Không generic theo `Msg` (khác tên `UiRuntime<Msg>` trong brief): runtime không lưu `Msg` nào, chỉ
 /// `reconcile` nhìn cây `Element<Msg>`, nên gắn tham số kiểu vào struct sẽ buộc thêm một trường

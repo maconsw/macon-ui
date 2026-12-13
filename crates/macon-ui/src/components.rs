@@ -355,7 +355,9 @@ impl<Msg> Element<Msg> {
 
     /// Experimental: Vùng cuộn dọc (U7). Cắt con theo rect của nó và dời chúng theo độ lệch cuộn của widget (state
     /// của runtime, [`UiRuntime::scroll_offset`](crate::runtime::UiRuntime::scroll_offset)), kẹp vào
-    /// `[0, nội dung - vùng nhìn]`; có thanh cuộn 6 dp khi nội dung dài hơn vùng nhìn. **Phải có chiều cao bị ràng
+    /// `[0, nội dung - vùng nhìn]`; có con trượt của thanh cuộn 6 dp khi nội dung dài hơn vùng nhìn **và** con trượt còn ít
+    /// nhất một pixel vật lý hành trình trong dải (dải cao chỉ cỡ `controls.min_target` thì không có: chỉ con lăn và phím
+    /// cuộn, xem [`ScrollInfo::thumb`](crate::layouts::ScrollInfo::thumb)). **Phải có chiều cao bị ràng
     /// buộc** (`.height(Length::Fixed(..))`, `Fill` trong cha có chiều cao, hoặc `.max_size(..)`): `Hug` thì nó cao
     /// bằng nội dung và không có gì để cuộn.
     ///
