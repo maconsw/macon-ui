@@ -6,7 +6,7 @@
 
 use std::time::Instant;
 
-use macon_ui::components::Element;
+use macon_ui::components::{Element, TextRole};
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
@@ -481,13 +481,70 @@ impl TextMeasure for WidthRecorder {
 // Nhãn không rỗng trong nội dung rộng 0 vẫn được đo lại với `max_width` = 0 (hợp đồng đo chữ của `layout`).
 #[test]
 fn label_in_zero_width_content_is_remeasured_with_zero_max_width() {
-    let root = El::column(vec![El::label("aaaa bbbb")]);
+    let root = El::column(vec![El::label("aaaa bbbb").wrap(true)]);
     let theme = Theme::dark();
     let input = LayoutInput::new(Size::new(0.0, 100.0), 1.0, &theme);
     let mut measure = WidthRecorder { asked: Vec::new() };
     let tree = layout(&root, &input, &mut measure, &UiRuntime::new()).expect("layout");
     assert!(measure.asked.contains(&Some(0.0)), "{:?}", measure.asked);
     assert_eq!(tree.nodes()[1].rect, rect(0.0, 0.0, 0.0, 70.0));
+}
+
+/// Bản đo ghi lại kiểu chữ đầy đủ được hỏi.
+struct StyleRecorder {
+    asked: Vec<TextStyle>,
+}
+
+impl TextMeasure for StyleRecorder {
+    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+        self.asked.push(*style);
+        FixedAdvanceMeasure::default().measure(text, style)
+    }
+}
+
+fn styles_asked(root: &El, vw: f32) -> (Vec<TextStyle>, Theme) {
+    let theme = Theme::dark();
+    let input = LayoutInput::new(Size::new(vw, 400.0), 1.0, &theme);
+    let mut measure = StyleRecorder { asked: Vec::new() };
+    layout(root, &input, &mut measure, &UiRuntime::new()).expect("layout");
+    (measure.asked, theme)
+}
+
+// Hộp đo phải khớp chữ do `paint` vẽ: đo theo `style_for(vai trò)` chứ không phải `body`.
+#[test]
+fn text_is_measured_with_the_style_of_its_role() {
+    for role in [
+        TextRole::Caption,
+        TextRole::Body,
+        TextRole::Title,
+        TextRole::Headline,
+        TextRole::Mono,
+    ] {
+        let root = El::column(vec![
+            El::label("aaaa").text_role(role),
+            El::button("bbbb", ()).text_role(role),
+        ]);
+        let (asked, theme) = styles_asked(&root, 300.0);
+        let want = theme.typography.style_for(role);
+        assert_eq!(asked.len(), 2, "{role:?}");
+        assert!(asked.iter().all(|s| *s == want), "{role:?}: {asked:?}");
+    }
+}
+
+// Lần đo lại xuống dòng dùng cùng kiểu chữ của vai trò, chỉ thêm `max_width`; không `wrap` thì không đo lại.
+#[test]
+fn wrapped_remeasure_keeps_the_role_style_and_needs_wrap() {
+    let long = "aaaa bbbb cccc dddd";
+    let on = El::column(vec![El::label(long).text_role(TextRole::Title).wrap(true)]);
+    let (asked, theme) = styles_asked(&on, 60.0);
+    let title = theme.typography.style_for(TextRole::Title);
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[0], title);
+    assert_eq!(asked[1], title.wrapped(60.0));
+
+    let off = El::column(vec![El::label(long).text_role(TextRole::Title)]);
+    let (asked, _) = styles_asked(&off, 60.0);
+    assert_eq!(asked, vec![title]);
 }
 
 #[test]
@@ -586,7 +643,11 @@ case!(
 
 case!(
     label_with_fixed_width_wraps_inside_it,
-    El::column(vec![El::label("aaaa bbbb cccc").width(Length::Fixed(56.0))]),
+    El::column(vec![
+        El::label("aaaa bbbb cccc")
+            .wrap(true)
+            .width(Length::Fixed(56.0))
+    ]),
     (200.0, 100.0),
     2.0,
     [(0.0, 0.0, 56.0, 52.5)]
@@ -594,7 +655,7 @@ case!(
 
 case!(
     hug_label_shrinks_to_the_parent_and_wraps,
-    El::column(vec![El::label("aaaa bbbb cccc")]),
+    El::column(vec![El::label("aaaa bbbb cccc").wrap(true)]),
     (56.0, 200.0),
     2.0,
     [(0.0, 0.0, 56.0, 52.5)]
@@ -604,7 +665,9 @@ case!(
     fill_label_in_a_row_wraps_to_the_remaining_width,
     El::row(vec![
         bx(14.0, 10.0),
-        El::label("aaaa bbbb cccc").width(Length::Fill(1.0))
+        El::label("aaaa bbbb cccc")
+            .wrap(true)
+            .width(Length::Fill(1.0))
     ]),
     (70.0, 200.0),
     2.0,
@@ -946,7 +1009,7 @@ fn layout_is_deterministic() {
 fn snapped_tree() -> El {
     El::column(vec![
         El::row(vec![
-            El::label("abc def ghi").width(Length::Fill(1.0)),
+            El::label("abc def ghi").wrap(true).width(Length::Fill(1.0)),
             bx(10.3, 7.7),
             El::button("x", ()),
         ])
@@ -1047,7 +1110,7 @@ fn random_tree(rng: &mut Rng, depth: u32) -> El {
             let text: Vec<&str> = (0..words).map(|_| WORDS[rng.below(6) as usize]).collect();
             let text = text.join(" ");
             if rng.below(2) == 0 {
-                El::label(text)
+                El::label(text).wrap(true)
             } else {
                 El::button(text, ())
             }
@@ -1227,7 +1290,9 @@ fn layout_1000_nodes() {
     let rows: Vec<El> = (0..145)
         .map(|r| {
             El::row(vec![
-                El::label(format!("hàng số {r} với chút chữ để đo")).width(Length::Fill(1.0)),
+                El::label(format!("hàng số {r} với chút chữ để đo"))
+                    .wrap(true)
+                    .width(Length::Fill(1.0)),
                 El::button("Mở", ()),
                 El::panel(vec![El::label("x"), El::label("y")]).gap(4.0),
                 bx(16.0, 16.0),
