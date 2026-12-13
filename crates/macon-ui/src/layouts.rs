@@ -2,8 +2,7 @@
 //!
 //! Hiện có (experimental): trait đo chữ [`TextMeasure`] và bản đo giả xác định [`FixedAdvanceMeasure`] để
 //! test layout không cần font hay GPU; các kiểu layout dùng chung ([`Length`], [`Insets`], [`Align`],
-//! [`Justify`], [`LayoutProps`], [`LayoutTree`]); hàm [`layout`] là bản **giữ chỗ** chạy đúng nhưng đơn
-//! giản (thuật toán flex thật ở U3).
+//! [`Justify`], [`LayoutProps`], [`LayoutTree`]); hàm [`layout`] là thuật toán flex một trục (U3).
 
 use std::collections::HashMap;
 use std::fmt;
@@ -273,8 +272,8 @@ pub struct LayoutNode {
     pub content: Rect,
     /// Vùng thấy được sau khi cắt theo các tổ tiên cuộn/cắt; `None` là không bị cắt.
     pub clip: Option<Rect>,
-    /// Kích thước nội tại, trước khi áp `Length`/`min`/`max`: hộp chữ của nhãn/nút, hoặc kích thước vừa
-    /// khít của vùng chứa.
+    /// Kích thước nội tại cộng padding hiệu lực, trước khi áp `Length`/`min`/`max`: hộp chữ (chưa xuống
+    /// dòng) của nhãn/nút, hoặc kích thước vừa khít của các con.
     pub measured: Size,
     /// Kích thước toàn bộ nội dung của các con (dùng để cuộn): bao hộp của rect thật của các con, tính từ góc
     /// `content`; lớn hơn `content` thì có thể cuộn.
@@ -468,60 +467,368 @@ fn intersect(a: Rect, b: Rect) -> Rect {
     )
 }
 
-/// Kích thước nội tại của chính phần tử (hộp chữ với nhãn/nút, 0 với vùng chứa).
-///
-/// Không có nhánh `_`: thêm biến thể mới ở `ElementKind` phải thêm nhánh đo ở đây (quy tắc điểm nối).
-fn intrinsic_size<Msg>(
-    element: &Element<Msg>,
-    theme: &Theme,
-    measure: &mut dyn TextMeasure,
-) -> Size {
-    let style = theme.typography.body_style();
-    let size = match element.kind() {
-        ElementKind::Label { text } => measure.measure(text, &style),
-        ElementKind::Button { label, .. } => measure.measure(label, &style),
-        ElementKind::Panel
-        | ElementKind::Row
-        | ElementKind::Column
-        | ElementKind::Stack
-        | ElementKind::ScrollView => Size::new(0.0, 0.0),
-    };
-    Size::new(sane(size.width), sane(size.height))
+/// Sàn chiều cao (dp) của nút khi chiều cao là `Hug`/`Fill`. Bằng `controls.control_height` của chuẩn nhìn
+/// (mục 3.2 kế hoạch UI); đổi sang đọc từ theme khi U-TOKENS vào `main`.
+const BUTTON_MIN_HEIGHT: f32 = 32.0;
+
+/// Sai số (dp) khi quyết định chữ có cần xuống dòng: bề rộng nội dung nhỏ hơn bề rộng chữ chưa xuống dòng
+/// quá ngưỡng này mới đo lại có `max_width`.
+const WRAP_EPS: f32 = 1.0e-3;
+
+/// Cách một vùng chứa xếp con.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// Trục chính dọc (`Column`, `Panel`, `ScrollView`).
+    Vertical,
+    /// Trục chính ngang (`Row`).
+    Horizontal,
+    /// Chồng lớp (`Stack`; con của nhãn/nút cũng xếp kiểu này).
+    Overlay,
 }
 
-/// Experimental: Tính layout cho cả cây. **Bản giữ chỗ** (U3 thay bằng thuật toán flex đầy đủ), nhưng
-/// chạy đúng và xác định:
+/// Đặc tính layout của một loại phần tử: nơi duy nhất mà widget mới phải khai báo (quy tắc điểm nối).
+#[derive(Debug, Clone, Copy)]
+struct KindLayout<'a> {
+    mode: Mode,
+    /// Chữ nội tại (nhãn, nút).
+    text: Option<&'a str>,
+    /// Chữ được xuống dòng khi bề rộng hẹp.
+    wrap: bool,
+    /// Được co về bề rộng nội dung của cha khi tự nhiên rộng hơn (nhãn xuống dòng, vùng chứa có con).
+    /// Nút không co: chữ nút không xuống dòng nên co sẽ làm chữ tràn khỏi nút.
+    shrinkable: bool,
+    /// Padding mặc định khi `Element::padding` chưa được gọi.
+    padding: Insets,
+    /// Sàn chiều cao khi chiều cao không `Fixed`.
+    min_height: f32,
+    /// Cắt con theo rect của chính nó (vùng cuộn).
+    clips: bool,
+}
+
+/// Đặc tính layout của `kind`.
 ///
-/// - Gốc đặt ở `(0, 0)` và chiếm `viewport`; như mọi nút, rect của gốc được snap vào pixel vật lý nên
-///   viewport phân số có thể bị làm tròn (rộng 10.3 dp ở scale 1.0 cho rect rộng 10.0).
-/// - Mọi vùng chứa (kể cả `Row`/`Stack`) xếp con **dọc** từ trên xuống, cách nhau `gap`, trong vùng nội
-///   dung (rect trừ padding). `align` căn con theo chiều ngang; `justify` và trọng số của `Fill` chưa có
-///   tác dụng.
-/// - Chiều ngang: `Fixed(w)` là `w`, `Hug` là vừa nội dung, `Fill(_)` là hết bề rộng nội dung của cha (và
-///   `Align::Stretch` giãn con `Hug` ra hết bề rộng). Chiều dọc: `Fill(_)` coi như `Hug`.
-/// - Kết quả kẹp theo `min`/`max`, rồi snap vào pixel vật lý. Mọi chiều dài, padding và `gap` được kẹp
-///   vào `[0, MAX_DIMENSION]` (giá trị không hợp lệ thành 0), nên rect phát ra luôn hữu hạn.
-/// - Padding lớn hơn rect làm vùng nội dung rỗng và nằm trên cạnh rect (không bao giờ ra ngoài rect).
-/// - `content_size` là bao hộp của rect thật của các con, tính từ góc vùng nội dung (con `Fill` tính
-///   theo bề rộng đã đặt, không phải kích thước "hug").
-/// - `ScrollView` cắt (`clip`) con theo rect của nó; `scroll_offset` trong `runtime` chưa được dùng.
+/// Không có nhánh `_`: thêm biến thể mới ở `ElementKind` phải thêm nhánh ở đây.
+fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout<'a> {
+    let base = KindLayout {
+        mode: Mode::Overlay,
+        text: None,
+        wrap: false,
+        shrinkable: true,
+        padding: Insets::ZERO,
+        min_height: 0.0,
+        clips: false,
+    };
+    match kind {
+        ElementKind::Label { text } => KindLayout {
+            text: Some(text),
+            wrap: true,
+            ..base
+        },
+        ElementKind::Button { label, .. } => KindLayout {
+            text: Some(label),
+            shrinkable: false,
+            padding: Insets::symmetric(theme.spacing.md, theme.spacing.xs),
+            min_height: BUTTON_MIN_HEIGHT,
+            ..base
+        },
+        ElementKind::Panel => KindLayout {
+            mode: Mode::Vertical,
+            padding: Insets::all(theme.spacing.md),
+            ..base
+        },
+        ElementKind::Row => KindLayout {
+            mode: Mode::Horizontal,
+            ..base
+        },
+        ElementKind::Column => KindLayout {
+            mode: Mode::Vertical,
+            ..base
+        },
+        ElementKind::Stack => base,
+        ElementKind::ScrollView => KindLayout {
+            mode: Mode::Vertical,
+            clips: true,
+            ..base
+        },
+    }
+}
+
+/// Mọi thứ layout cần biết về một phần tử, đã làm sạch.
+struct Item<'a> {
+    props: &'a LayoutProps,
+    mode: Mode,
+    text: Option<&'a str>,
+    wrap: bool,
+    shrinkable: bool,
+    /// Padding hiệu lực (đã kẹp vào `[0, MAX_DIMENSION]`).
+    pad: Insets,
+    /// Sàn chiều cao khi không `Fixed`.
+    floor: f32,
+    clips: bool,
+}
+
+fn zero() -> Size {
+    Size::new(0.0, 0.0)
+}
+
+fn sane_insets(p: Insets) -> Insets {
+    Insets::new(sane(p.top), sane(p.right), sane(p.bottom), sane(p.left))
+}
+
+/// Kích thước ngoài của một phần tử theo một trục: `Fixed` thắng nội dung; `Hug`/`Fill` vừa nội dung (không
+/// nhỏ hơn `floor`); rồi kẹp theo `min`/`max`.
+fn outer_extent(len: Length, content: f32, floor: f32, min: f32, max: f32) -> f32 {
+    let base = match len {
+        Length::Fixed(v) => sane(v),
+        Length::Hug | Length::Fill(_) => content.max(floor),
+    };
+    clamp_len(base, min, max)
+}
+
+/// Kích thước theo trục phụ: `Fixed` giữ nguyên, `Fill` đầy `avail`, `Hug` lấy `hug` (đã tính sẵn: kích
+/// thước nội dung, hoặc `avail` nếu cha `Stretch`). `Hug`/`Fill` không nhỏ hơn `floor`; rồi kẹp theo
+/// `min`/`max` (`max` tường minh thắng `floor`, như ở [`outer_extent`]).
+fn cross_extent(len: Length, floor: f32, min: f32, max: f32, hug: f32, avail: f32) -> f32 {
+    let base = match len {
+        Length::Fixed(v) => sane(v),
+        Length::Fill(_) => avail.max(floor),
+        Length::Hug => hug.max(floor),
+    };
+    clamp_len(base, min, max)
+}
+
+/// Kích thước chung của các con theo cách xếp `mode` (chưa tính padding của cha).
+fn combine(mode: Mode, kids: impl Iterator<Item = Size>, gap: f32) -> Size {
+    let (mut sum_w, mut sum_h, mut max_w, mut max_h, mut count) =
+        (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0usize);
+    for s in kids {
+        sum_w += s.width;
+        sum_h += s.height;
+        max_w = max_w.max(s.width);
+        max_h = max_h.max(s.height);
+        count += 1;
+    }
+    let gaps = gap * count.saturating_sub(1) as f32;
+    match mode {
+        Mode::Vertical => Size::new(max_w, sum_h + gaps),
+        Mode::Horizontal => Size::new(sum_w + gaps, max_h),
+        Mode::Overlay => Size::new(max_w, max_h),
+    }
+}
+
+/// Một con trên trục chính.
+#[derive(Debug, Clone, Copy)]
+struct Flex {
+    /// Kích thước ngoài đã biết (`Fixed`/`Hug`); 0 với con `Fill`.
+    basis: f32,
+    /// Trọng số chia chỗ còn lại (> 0 chỉ với con `Fill` hợp lệ).
+    weight: f32,
+    min: f32,
+    max: f32,
+}
+
+/// Trọng số `Fill` hợp lệ: số hữu hạn dương; NaN, vô cực và giá trị không dương thành 0. Khác với chiều dài,
+/// trọng số là hệ số nên không bị kẹp vào `MAX_DIMENSION` (tỉ lệ giữa các giá trị hữu hạn lớn được giữ;
+/// `distribute` cộng và chia trong `f64` nên không tràn).
+fn weight_of(w: f32) -> f32 {
+    if w.is_finite() && w > 0.0 { w } else { 0.0 }
+}
+
+/// Con trên trục chính. `floor` là sàn mặc định của loại phần tử (0 trừ chiều cao nút): con `Hug`/`Fill`
+/// không nhỏ hơn `floor`, trừ khi `max` tường minh nhỏ hơn; con `Fixed` bỏ qua `floor`.
+fn flex_of(len: Length, basis: f32, floor: f32, min: f32, max: f32) -> Flex {
+    let floor_min = |min: f32| min.max(floor.min(max));
+    match len {
+        Length::Fill(w) => Flex {
+            basis: 0.0,
+            weight: weight_of(w),
+            min: floor_min(min),
+            max,
+        },
+        Length::Fixed(_) => Flex {
+            basis,
+            weight: 0.0,
+            min,
+            max,
+        },
+        Length::Hug => Flex {
+            basis,
+            weight: 0.0,
+            min: floor_min(min),
+            max,
+        },
+    }
+}
+
+/// Phần `free` của con có trọng số `weight` trong tổng `total` (tính bằng `f64` để tổng trọng số không tràn).
+fn share(free: f32, weight: f32, total: f64) -> f32 {
+    (f64::from(free) * (f64::from(weight) / total)) as f32
+}
+
+/// Chia `avail` cho các con trên trục chính: con có `basis` lấy đúng cỡ đó, phần còn lại (sau khi trừ
+/// `gap`) chia cho con `Fill` theo trọng số. Con vi phạm `min`/`max` bị đóng băng ở giá trị đã kẹp rồi
+/// chia lại phần còn lại cho các con chưa đóng băng (mỗi vòng đóng băng ít nhất một con nên dừng sau tối
+/// đa `n + 1` vòng). Con `Fill` trọng số 0 lấy `min`. Không đủ chỗ thì con `Fill` lấy `min` (chỗ còn lại
+/// không âm).
+fn distribute(items: &[Flex], avail: f32, gap: f32) -> Vec<f32> {
+    let n = items.len();
+    let mut sizes: Vec<f32> = items
+        .iter()
+        .map(|f| {
+            if f.weight > 0.0 {
+                clamp_len(0.0, f.min, f.max)
+            } else {
+                clamp_len(f.basis, f.min, f.max)
+            }
+        })
+        .collect();
+    let mut frozen: Vec<bool> = items.iter().map(|f| f.weight <= 0.0).collect();
+    let gaps = gap * n.saturating_sub(1) as f32;
+    for _ in 0..=n {
+        let mut total = 0.0f64;
+        let mut used = gaps;
+        for i in 0..n {
+            if frozen[i] {
+                used += sizes[i];
+            } else {
+                total += f64::from(items[i].weight);
+            }
+        }
+        if total <= 0.0 {
+            break;
+        }
+        let free = (avail - used).max(0.0);
+        let mut violation = 0.0f32;
+        let mut clamped = vec![0.0f32; n];
+        for i in 0..n {
+            if frozen[i] {
+                continue;
+            }
+            let target = share(free, items[i].weight, total);
+            clamped[i] = clamp_len(target, items[i].min, items[i].max);
+            violation += clamped[i] - target;
+        }
+        let settle_all = violation == 0.0;
+        for i in 0..n {
+            if frozen[i] {
+                continue;
+            }
+            let target = share(free, items[i].weight, total);
+            let v = clamped[i] - target;
+            if settle_all || (violation > 0.0 && v > 0.0) || (violation < 0.0 && v < 0.0) {
+                sizes[i] = clamped[i];
+                frozen[i] = true;
+            }
+        }
+        if settle_all {
+            break;
+        }
+    }
+    sizes
+}
+
+/// (khoảng dịch đầu, khoảng thêm giữa các con) khi còn `free` chỗ trống trên trục chính và có `k` con.
+fn justify_offsets(justify: Justify, free: f32, k: usize) -> (f32, f32) {
+    let free = free.max(0.0);
+    match justify {
+        Justify::Start => (0.0, 0.0),
+        Justify::Center => (free / 2.0, 0.0),
+        Justify::End => (free, 0.0),
+        Justify::SpaceBetween if k > 1 => (0.0, free / (k - 1) as f32),
+        Justify::SpaceBetween => (0.0, 0.0),
+    }
+}
+
+/// Dịch của con trên trục phụ khi còn `free` chỗ trống (không âm: con lớn hơn chỗ thì bắt đầu ở mép).
+fn align_offset(align: Align, free: f32) -> f32 {
+    let free = free.max(0.0);
+    match align {
+        Align::Start | Align::Stretch => 0.0,
+        Align::Center => free / 2.0,
+        Align::End => free,
+    }
+}
+
+/// Experimental: Tính layout cho cả cây (flex một trục, U3). Xác định: cùng đầu vào cho cùng kết quả.
 ///
-/// Lỗi: [`LayoutError::InvalidViewport`] nếu viewport không hữu hạn, âm hoặc lớn hơn [`MAX_DIMENSION`]
-/// (viewport 0 là hợp lệ);
-/// [`LayoutError::Reconcile`] nếu cây trùng khóa. Không panic với đầu vào bất kỳ.
+/// # Thuật toán
+///
+/// Bốn lượt trên cây duyệt trước (không đệ quy, nên cây sâu không tràn ngăn xếp):
+///
+/// 1. **Đo tự nhiên** (dưới lên): hộp chữ chưa xuống dòng của nhãn/nút, kích thước vừa khít của vùng chứa.
+/// 2. **Bề rộng** (trên xuống): `Fixed` lấy cỡ cố định; `Hug` lấy cỡ tự nhiên; phần còn lại của trục chính
+///    chia cho `Fill` theo trọng số.
+/// 3. **Chiều cao theo bề rộng** (dưới lên): nhãn xuống dòng theo bề rộng nội dung đã định (`max_width` =
+///    bề rộng, chỉ khi hẹp hơn chữ).
+/// 4. **Chiều cao và vị trí** (trên xuống): chia trục chính dọc, căn trục phụ, `justify`.
+///
+/// Rect được tính bằng số thực rồi snap vào pixel vật lý ở cạnh (xem [`snap_to_pixel`]), nên hai cạnh kề
+/// nhau luôn trùng nhau, không có khe hở hay chồng nhau, và quan hệ chứa nhau được giữ.
+///
+/// # Quy ước theo loại
+///
+/// - `Column`, `Panel`, `ScrollView`: trục chính dọc. `Row`: trục chính ngang. `Stack`: chồng lớp.
+///   `Label` và `Button` cũng xếp con (nếu có) kiểu `Stack`, trong vùng nội dung.
+/// - Trục chính: con `Fixed` lấy cỡ đó, con `Hug` lấy cỡ tự nhiên (không co lại khi thiếu chỗ), phần còn
+///   lại (sau `gap`) chia cho con `Fill(w)` theo trọng số `w`; con vi phạm `min`/`max` bị đóng băng rồi
+///   chia lại. Trọng số không hợp lệ (NaN, âm, vô cực) coi là 0 (con lấy `min`); trọng số hữu hạn không bị kẹp
+///   vào `MAX_DIMENSION` nên tỉ lệ giữa chúng luôn được giữ. Thiếu chỗ thì con `Fill`
+///   lấy `min` và nội dung tràn ra ngoài (xem `content_size`).
+/// - Với vùng chứa `Hug`, con `Fill` góp cỡ tự nhiên của nó vào kích thước vừa khít của cha (nên cha
+///   không xẹp về 0).
+/// - `justify` chỉ có tác dụng khi không con nào là `Fill` (trọng số > 0) và còn chỗ trống; thiếu chỗ thì
+///   con xếp từ đầu như `Start`.
+/// - Trục phụ: `Align::Start`/`Center`/`End` đặt con theo mép tương ứng; `Stretch` giãn con `Hug` ra hết
+///   bề rộng/cao của vùng nội dung (con `Fixed` giữ nguyên). Con `Fill` trên trục phụ luôn đầy vùng nội
+///   dung (trọng số không có nghĩa). Theo **chiều ngang**, con `Hug` là nhãn hoặc vùng chứa có con của
+///   `Column`/`Panel`/`ScrollView`/`Stack` bị co về bề rộng vùng nội dung khi tự nhiên rộng hơn (để chữ
+///   xuống dòng); nút và lá không con giữ cỡ tự nhiên; `Row` không co con theo trục chính.
+/// - `Stack`: mỗi con theo `Length` của nó trên từng trục; `align` căn theo chiều ngang, `justify` căn
+///   theo chiều dọc (`SpaceBetween` như `Start`).
+/// - `Label`: đo chữ cỡ `typography.body`; khi bề rộng nội dung hẹp hơn chữ thì đo lại với
+///   `max_width` = bề rộng nội dung để xuống dòng (kể cả khi bề rộng nội dung là 0: khi đó `max_width` = 0
+///   và chiều cao do bản đo quyết định; `FixedAdvanceMeasure` coi 0 là không xuống dòng). `Button`: chữ cỡ `body` cộng padding mặc định
+///   `spacing.md` ngang và `spacing.xs` dọc, chiều cao `Hug`/`Fill` không nhỏ hơn 32 dp (cỡ điều khiển
+///   của chuẩn nhìn) ở mọi trục xếp (chia `Fill` trên trục chính dọc, `Stretch` và `Fill` trên trục phụ,
+///   `Stack`); `Fixed` hay `min` tường minh được tôn trọng, còn `max` tường minh nhỏ hơn 32 dp thắng sàn. Chữ của nút không xuống dòng.
+/// - `Panel`: như `Column`, padding mặc định `spacing.md` khi `Element::padding` chưa được gọi (gọi
+///   `padding(Insets::ZERO)` để bỏ). Các loại khác mặc định không padding.
+/// - `ScrollView`: như `Column` và cắt (`clip`) con theo rect của nó; `scroll_offset` chưa được dùng
+///   (cuộn thật ở U7).
+/// - Gốc đặt ở `(0, 0)` và chiếm đúng `viewport` (bỏ qua `Length`/`min`/`max` của gốc); như mọi nút,
+///   rect của gốc được snap vào pixel vật lý.
+///
+/// # Trường của [`LayoutNode`]
+///
+/// - `measured`: kích thước tự nhiên (hộp chữ chưa xuống dòng hoặc kích thước vừa khít của con) cộng
+///   padding hiệu lực, **chưa** áp `Length`/`min`/`max`.
+/// - `content_size`: bao hộp của rect (đã snap) của các con, tính từ góc `content`; lớn hơn `content`
+///   nghĩa là nội dung tràn.
+/// - Padding lớn hơn rect làm vùng nội dung rỗng và nằm trên cạnh rect.
+///
+/// Mọi chiều dài, padding và `gap` được kẹp vào `[0, MAX_DIMENSION]` (giá trị không hợp lệ thành 0),
+/// nên rect phát ra luôn hữu hạn.
+///
+/// # Lỗi
+///
+/// [`LayoutError::InvalidViewport`] nếu viewport không hữu hạn, âm hoặc lớn hơn [`MAX_DIMENSION`]
+/// (viewport 0 là hợp lệ: gốc cỡ 0, con `Fill` và con rỗng cũng cỡ 0 trừ khi `min_size` buộc lớn hơn; còn
+/// con `Fixed` giữ cỡ của nó và tràn ra ngoài, nút `Hug`/`Fill` giữ sàn chiều cao 32 dp); [`LayoutError::Reconcile`] nếu cây trùng khóa. Không
+/// panic với đầu vào bất kỳ.
 pub fn layout<Msg>(
     root: &Element<Msg>,
     input: &LayoutInput<'_>,
     measure: &mut dyn TextMeasure,
     runtime: &UiRuntime,
 ) -> Result<LayoutTree, LayoutError> {
-    let _ = runtime; // U3 dùng `scroll_offset`.
+    let _ = runtime; // `scroll_offset` do U7 dùng.
     let viewport = input.viewport;
     let valid = |v: f32| v.is_finite() && (0.0..=MAX_DIMENSION).contains(&v);
     if !(valid(viewport.width) && valid(viewport.height)) {
         return Err(LayoutError::InvalidViewport(viewport));
     }
     let ids = resolve_ids(root)?;
+    let theme = input.theme;
 
     // Duyệt trước bằng ngăn xếp tường minh (cùng thứ tự với `resolve_ids`): (phần tử, cha, độ sâu).
     let mut flat: Vec<(&Element<Msg>, Option<usize>, u16)> = Vec::with_capacity(ids.len());
@@ -540,113 +847,251 @@ pub fn layout<Msg>(
             children[p].push(i);
         }
     }
-
-    // Từ dưới lên: kích thước nội tại, phần nội dung của các con xếp dọc, và kích thước "hug" (ngoài).
-    let mut intrinsic = vec![Size::new(0.0, 0.0); n];
-    let mut stacked = vec![Size::new(0.0, 0.0); n];
-    let mut hug = vec![Size::new(0.0, 0.0); n];
-    for i in (0..n).rev() {
-        let (element, _, _) = flat[i];
-        let props = element.layout_props();
-        let own = intrinsic_size(element, input.theme, measure);
-        let (mut w, mut h) = (0.0f32, 0.0f32);
-        for &c in &children[i] {
-            w = w.max(hug[c].width);
-            h += hug[c].height;
-        }
-        if children[i].len() > 1 {
-            h += sane(props.gap) * (children[i].len() - 1) as f32;
-        }
-        intrinsic[i] = own;
-        stacked[i] = Size::new(w, h);
-        // Kích thước ngoài mà cha dùng để xếp: `Fixed` thắng kích thước nội dung, `Hug`/`Fill` vừa nội dung.
-        let outer = |len: Length, content: f32, pad: f32, min: f32, max: f32| {
-            let base = match len {
-                Length::Fixed(v) => v,
-                _ => content + pad,
+    let items: Vec<Item<'_>> = flat
+        .iter()
+        .map(|&(element, _, _)| {
+            let k = kind_layout(element.kind(), theme);
+            let props = element.layout_props();
+            let pad = if element.has_explicit_padding() {
+                props.padding
+            } else {
+                k.padding
             };
-            clamp_len(base, min, max)
+            Item {
+                props,
+                mode: k.mode,
+                text: k.text,
+                wrap: k.wrap,
+                shrinkable: k.shrinkable,
+                pad: sane_insets(pad),
+                floor: sane(k.min_height),
+                clips: k.clips,
+            }
+        })
+        .collect();
+    let gap_of = |i: usize| sane(items[i].props.gap);
+    let body = theme.typography.body_style();
+
+    // Lượt 1 (dưới lên): kích thước tự nhiên.
+    let mut own = vec![zero(); n]; // hộp chữ chưa xuống dòng
+    let mut measured = vec![zero(); n]; // tự nhiên + padding, chưa áp Length/min/max
+    let mut nat = vec![zero(); n]; // kích thước ngoài khi chưa bị cha ép
+    for i in (0..n).rev() {
+        let it = &items[i];
+        let p = it.props;
+        let text = match it.text {
+            Some(t) => {
+                let s = measure.measure(t, &body);
+                Size::new(sane(s.width), sane(s.height))
+            }
+            None => zero(),
         };
-        hug[i] = Size::new(
-            outer(
-                props.width,
-                own.width.max(w),
-                props.padding.horizontal(),
-                props.min.width,
-                props.max.width,
+        let kids = combine(it.mode, children[i].iter().map(|&c| nat[c]), gap_of(i));
+        measured[i] = Size::new(
+            text.width.max(kids.width) + it.pad.horizontal(),
+            text.height.max(kids.height) + it.pad.vertical(),
+        );
+        nat[i] = Size::new(
+            outer_extent(p.width, measured[i].width, 0.0, p.min.width, p.max.width),
+            outer_extent(
+                p.height,
+                measured[i].height,
+                it.floor,
+                p.min.height,
+                p.max.height,
             ),
-            outer(
-                props.height,
-                own.height.max(h),
-                props.padding.vertical(),
-                props.min.height,
-                props.max.height,
+        );
+        own[i] = text;
+    }
+
+    // Lượt 2 (trên xuống): bề rộng.
+    let mut w = vec![0.0f32; n];
+    w[0] = viewport.width;
+    for i in 0..n {
+        let it = &items[i];
+        let cw = (w[i] - it.pad.horizontal()).max(0.0);
+        match it.mode {
+            Mode::Horizontal => {
+                let flex: Vec<Flex> = children[i]
+                    .iter()
+                    .map(|&c| {
+                        let p = items[c].props;
+                        flex_of(p.width, nat[c].width, 0.0, p.min.width, p.max.width)
+                    })
+                    .collect();
+                for (&c, size) in children[i].iter().zip(distribute(&flex, cw, gap_of(i))) {
+                    w[c] = size;
+                }
+            }
+            Mode::Vertical | Mode::Overlay => {
+                let stretch = it.props.align == Align::Stretch;
+                for &c in &children[i] {
+                    let p = items[c].props;
+                    // Chỉ nhãn (chữ xuống dòng được) và vùng chứa có con mới co lại cho vừa; nút (kể cả nút
+                    // có con) giữ bề rộng chữ.
+                    let can_shrink =
+                        items[c].shrinkable && (items[c].wrap || !children[c].is_empty());
+                    let hug = if stretch {
+                        cw
+                    } else if can_shrink {
+                        nat[c].width.min(cw)
+                    } else {
+                        nat[c].width
+                    };
+                    w[c] = cross_extent(p.width, 0.0, p.min.width, p.max.width, hug, cw);
+                }
+            }
+        }
+    }
+
+    // Lượt 3 (dưới lên): chiều cao theo bề rộng đã định (nhãn xuống dòng).
+    let mut hh = vec![0.0f32; n];
+    for i in (0..n).rev() {
+        let it = &items[i];
+        let p = it.props;
+        let cw = (w[i] - it.pad.horizontal()).max(0.0);
+        let own_h = match it.text {
+            Some(t) if it.wrap && cw + WRAP_EPS < own[i].width => sane(
+                measure
+                    .measure(t, &theme.typography.body_style().wrapped(cw))
+                    .height,
             ),
+            _ => own[i].height,
+        };
+        let kids_h = combine(
+            it.mode,
+            children[i].iter().map(|&c| Size::new(0.0, hh[c])),
+            gap_of(i),
+        )
+        .height;
+        hh[i] = outer_extent(
+            p.height,
+            own_h.max(kids_h) + it.pad.vertical(),
+            it.floor,
+            p.min.height,
+            p.max.height,
         );
     }
 
-    // Từ trên xuống: đặt rect và vùng nội dung.
+    // Lượt 4 (trên xuống): chiều cao và vị trí.
+    let mut h = vec![0.0f32; n];
+    let mut x = vec![0.0f32; n];
+    let mut y = vec![0.0f32; n];
+    h[0] = viewport.height;
+    for i in 0..n {
+        let it = &items[i];
+        let p = it.props;
+        let cx = x[i] + it.pad.left.min(w[i]);
+        let cy = y[i] + it.pad.top.min(h[i]);
+        let cw = (w[i] - it.pad.horizontal()).max(0.0);
+        let ch = (h[i] - it.pad.vertical()).max(0.0);
+        let gap = gap_of(i);
+        let kids = &children[i];
+        let k = kids.len();
+        let gaps = gap * k.saturating_sub(1) as f32;
+        match it.mode {
+            Mode::Vertical => {
+                let flex: Vec<Flex> = kids
+                    .iter()
+                    .map(|&c| {
+                        let q = items[c].props;
+                        flex_of(q.height, hh[c], items[c].floor, q.min.height, q.max.height)
+                    })
+                    .collect();
+                let sizes = distribute(&flex, ch, gap);
+                let has_fill = flex.iter().any(|f| f.weight > 0.0);
+                let used = sizes.iter().sum::<f32>() + gaps;
+                let (lead, extra) = if has_fill {
+                    (0.0, 0.0)
+                } else {
+                    justify_offsets(p.justify, ch - used, k)
+                };
+                let mut cursor = cy + lead;
+                for (&c, size) in kids.iter().zip(sizes) {
+                    h[c] = size;
+                    y[c] = cursor;
+                    x[c] = cx + align_offset(p.align, cw - w[c]);
+                    cursor += size;
+                    cursor += gap + extra;
+                }
+            }
+            Mode::Horizontal => {
+                let has_fill = kids.iter().any(
+                    |&c| matches!(items[c].props.width, Length::Fill(wt) if weight_of(wt) > 0.0),
+                );
+                let used = kids.iter().map(|&c| w[c]).sum::<f32>() + gaps;
+                let (lead, extra) = if has_fill {
+                    (0.0, 0.0)
+                } else {
+                    justify_offsets(p.justify, cw - used, k)
+                };
+                let stretch = p.align == Align::Stretch;
+                let mut cursor = cx + lead;
+                for &c in kids {
+                    let q = items[c].props;
+                    x[c] = cursor;
+                    cursor += w[c];
+                    cursor += gap + extra;
+                    let hug = if stretch { ch } else { hh[c] };
+                    h[c] = cross_extent(
+                        q.height,
+                        items[c].floor,
+                        q.min.height,
+                        q.max.height,
+                        hug,
+                        ch,
+                    );
+                    y[c] = cy + align_offset(p.align, ch - h[c]);
+                }
+            }
+            Mode::Overlay => {
+                for &c in kids {
+                    let q = items[c].props;
+                    h[c] = cross_extent(
+                        q.height,
+                        items[c].floor,
+                        q.min.height,
+                        q.max.height,
+                        hh[c],
+                        ch,
+                    );
+                    x[c] = cx + align_offset(p.align, cw - w[c]);
+                    let vertical = match p.justify {
+                        Justify::Start | Justify::SpaceBetween => 0.0,
+                        Justify::Center => (ch - h[c]).max(0.0) / 2.0,
+                        Justify::End => (ch - h[c]).max(0.0),
+                    };
+                    y[c] = cy + vertical;
+                }
+            }
+        }
+    }
+
+    // Đặt rect: snap theo cạnh, rồi clip theo tổ tiên.
     let scale = input.scale_factor;
     let mut nodes: Vec<LayoutNode> = Vec::with_capacity(n);
-    let mut cursor_y = vec![0.0f32; n];
     for i in 0..n {
-        let (element, parent, depth) = flat[i];
-        let props = element.layout_props();
-        let rect = match parent {
-            None => Rect::new(Point::new(0.0, 0.0), viewport),
-            Some(p) => {
-                let pprops = flat[p].0.layout_props();
-                let parent_content = nodes[p].content;
-                let width = match props.width {
-                    Length::Fixed(w) => w,
-                    Length::Fill(_) => parent_content.size.width,
-                    Length::Hug if pprops.align == Align::Stretch => parent_content.size.width,
-                    Length::Hug => hug[i].width,
-                };
-                let height = match props.height {
-                    Length::Fixed(h) => h,
-                    Length::Fill(_) | Length::Hug => hug[i].height,
-                };
-                let width = clamp_len(width, props.min.width, props.max.width);
-                let height = clamp_len(height, props.min.height, props.max.height);
-                let free = (parent_content.size.width - width).max(0.0);
-                let dx = match pprops.align {
-                    Align::Start | Align::Stretch => 0.0,
-                    Align::Center => free / 2.0,
-                    Align::End => free,
-                };
-                let origin = Point::new(
-                    parent_content.origin.x + dx,
-                    parent_content.origin.y + cursor_y[p],
-                );
-                cursor_y[p] += height + sane(pprops.gap);
-                Rect::new(origin, Size::new(width, height))
-            }
-        };
-        let rect = snap_rect(rect, scale);
-        let pad = &props.padding;
+        let it = &items[i];
+        let (_, parent, depth) = flat[i];
+        let rect = snap_rect(
+            Rect::new(Point::new(x[i], y[i]), Size::new(w[i], h[i])),
+            scale,
+        );
         let content = snap_rect(
             Rect::new(
-                Point::new(
-                    (rect.origin.x + sane(pad.left)).min(rect.origin.x + rect.size.width),
-                    (rect.origin.y + sane(pad.top)).min(rect.origin.y + rect.size.height),
-                ),
+                Point::new(x[i] + it.pad.left.min(w[i]), y[i] + it.pad.top.min(h[i])),
                 Size::new(
-                    (rect.size.width - pad.horizontal()).max(0.0),
-                    (rect.size.height - pad.vertical()).max(0.0),
+                    (w[i] - it.pad.horizontal()).max(0.0),
+                    (h[i] - it.pad.vertical()).max(0.0),
                 ),
             ),
             scale,
         );
         let inherited = parent.and_then(|p| nodes[p].clip);
-        let clip = match element.kind() {
-            ElementKind::ScrollView => Some(inherited.map_or(rect, |c| intersect(c, rect))),
-            ElementKind::Label { .. }
-            | ElementKind::Button { .. }
-            | ElementKind::Panel
-            | ElementKind::Row
-            | ElementKind::Column
-            | ElementKind::Stack => inherited,
+        let clip = if it.clips {
+            Some(inherited.map_or(rect, |c| intersect(c, rect)))
+        } else {
+            inherited
         };
         nodes.push(LayoutNode {
             id: ids[i].id.clone(),
@@ -654,19 +1099,15 @@ pub fn layout<Msg>(
             rect,
             content,
             clip,
-            measured: Size::new(
-                intrinsic[i].width.max(stacked[i].width) + pad.horizontal(),
-                intrinsic[i].height.max(stacked[i].height) + pad.vertical(),
-            ),
-            content_size: Size::new(0.0, 0.0), // điền sau khi mọi con đã có rect thật
+            measured: measured[i],
+            content_size: zero(), // điền sau khi mọi con đã có rect thật
             parent,
             depth,
         });
     }
 
-    // Bao hộp của rect thật của các con (từ góc vùng nội dung của cha), để `content_size` phản ánh
-    // đúng cả con `Fill`/`Stretch` và phần dịch của `align`.
-    let mut extent = vec![Size::new(0.0, 0.0); n];
+    // Bao hộp của rect thật của các con (từ góc vùng nội dung của cha).
+    let mut extent = vec![zero(); n];
     for node in &nodes {
         if let Some(p) = node.parent {
             let origin = nodes[p].content.origin;
