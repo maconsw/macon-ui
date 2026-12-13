@@ -205,7 +205,7 @@ impl Icon {
 
         if let Some(glyph) = self.glyph() {
             let size = side * GLYPH_FONT_RATIO;
-            let style = TextStyle::new(size).family(theme.typography.family);
+            let style = TextStyle::new(size).with_family(theme.typography.family);
             let measured = measure.measure(glyph, &style);
             let (w, h) = (measured.width, measured.height);
             if !(w.is_finite() && h.is_finite() && w >= 0.0 && h >= 0.0) {
