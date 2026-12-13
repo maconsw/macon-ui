@@ -368,8 +368,9 @@ impl<Msg: Clone> InputIndex<Msg> {
     }
 }
 
-/// Thứ tự focus: widget focus được (duyệt trước) trong phạm vi `scope` (`None`: cả cây). Hàm thuần để test
-/// phạm vi modal khi [`focus_scope_root`] còn luôn trả `None` (U-OVERLAY điền).
+/// Thứ tự focus: widget focus được (duyệt trước) trong phạm vi `scope` (`None`: cả cây). `build` truyền cây con
+/// của [`focus_scope_root`] (nút `modal` đứng sau cùng theo thứ tự cây, `None` khi không có modal); là hàm thuần nên
+/// test cũng truyền được phạm vi tuỳ ý qua [`InputIndex::with_scope`].
 fn focus_order<Msg>(nodes: &[InputNode<Msg>], scope: Option<&Range<usize>>) -> Vec<WidgetId> {
     let range = scope.cloned().unwrap_or(0..nodes.len());
     nodes[range]
@@ -1326,7 +1327,7 @@ mod tests {
     }
 
     /// Cây `column[a, m[b, c], d]` (nút 0..=5 theo thứ tự duyệt trước), chỉ mục có phạm vi focus là cây con
-    /// của `m` (nút 2, `2..5`): U-OVERLAY chưa điền `focus_scope_root` nên phạm vi được ép ở đây.
+    /// của `m` (nút 2, `2..5`): `m` là `Panel` chứ không phải modal, nên phạm vi được ép ở đây.
     fn modal_scoped() -> (Element<()>, InputIndex<()>) {
         let tree: Element<()> = Element::column(vec![
             Element::button("a", ()).with_key("a"),
