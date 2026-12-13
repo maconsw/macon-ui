@@ -2,8 +2,9 @@
 
 Nâng rev engine lên `d27c7bf` (có `PlatformEvent::Key::text` của E-TEXTSRC và `Context::text_generation` của
 E-TEXTGEN), rồi làm K6 mà U-CANVAS đã hoãn (`changes/U-CANVAS.md`, lệch 2; ADR 0017 QĐ-3.4 và bảng K6). API công khai chỉ
-được **cộng thêm** (mọi mục mới là `Experimental:`). **`deny.toml`, `rust-toolchain.toml`, `.github` không đổi; `Cargo.toml`
-và `Cargo.lock` đổi đúng theo kế hoạch đã duyệt** (mục "Nâng rev engine"). Golden không đổi.
+được **cộng thêm** (mọi mục mới là `Experimental:`). **`deny.toml` đổi đúng hai ngoại lệ giấy phép theo tên crate (mục "`cargo
+deny` và BSL-1.0"); `rust-toolchain.toml`, `.github` không đổi; `Cargo.toml` và `Cargo.lock` đổi đúng theo kế hoạch đã duyệt**
+(mục "Nâng rev engine"). Golden không đổi.
 
 ## Nâng rev engine
 
@@ -18,12 +19,13 @@ và `Cargo.lock` đổi đúng theo kế hoạch đã duyệt** (mục "Nâng re
 - Không chỗ nào không biên dịch vì API đổi: `PlatformEvent::Key` đã `#[non_exhaustive]` và mọi pattern của macon-ui đã có
   `..`; `Harness` dựng phím bằng `PlatformEvent::key(..)`, không bằng literal. Không có chỗ nào để sửa.
 
-### Cần PM biết: `cargo deny check licenses` ĐỎ sau lần nâng này
+### `cargo deny` và BSL-1.0 (trạng thái cuối: `deny.toml` ĐÃ đổi, CI xanh)
 
-`cargo deny` chưa có ở home1; cài tạm (`cargo install cargo-deny --locked --root /tmp/...`, đã xoá) và chạy:
-`bans ok, licenses FAILED, sources ok, advisories ok`. Hai gói mới `clipboard-win` và `error-code` (qua `arboard`, trên
-Windows) có giấy phép **BSL-1.0**, chưa nằm trong `allow` của `deny.toml` của macon-ui. Engine đã thêm ngoại lệ **theo tên
-crate** ở `deny.toml` của nó (ADR 0016 QĐ-9, chủ dự án duyệt 2026-12-13):
+Lần nâng rev kéo hai gói mới `clipboard-win` và `error-code` (qua `arboard`, trên Windows) có giấy phép **BSL-1.0**, chưa nằm
+trong `allow` của `deny.toml`. Lúc đầu WP này không sửa `deny.toml` và `cargo deny check licenses` đỏ (đo ở home1 bằng
+`cargo-deny` cài tạm: `bans ok, licenses FAILED, sources ok, advisories ok`). PM sau đó áp dụng đúng ngoại lệ **theo tên crate**
+mà chủ dự án đã duyệt cho engine (2026-12-13, ADR 0016 QĐ-9; cùng quyết định với `deny.toml` của macon-engine), ở commit
+`23d2fef`:
 
 ```toml
 exceptions = [
@@ -32,8 +34,8 @@ exceptions = [
 ]
 ```
 
-WP này bị cấm sửa `deny.toml` nên **không** thêm. Bước `cargo-deny-action` của CI (`.github/workflows/ci.yml`) sẽ đỏ cho tới
-khi PM cho thêm đúng hai dòng ngoại lệ trên (hoặc quyết định khác). Cần quyết trước khi gộp nhánh này.
+Không thêm BSL-1.0 vào `allow` chung: bản sau của hai crate đổi giấy phép thì `cargo deny` vẫn báo. Kết quả: job CI
+"boundaries and licenses" (`cargo-deny-action`) **xanh** ở `23d2fef`. `deny.toml` không đổi thêm ở WP này.
 
 ## Thêm mới
 
@@ -135,13 +137,12 @@ trong `docs/` của macon-ui (không có `docs/SDK.md` ở repo này). Chỗ tô
 ## Việc không làm
 
 - `TextInput` (U8b): không làm ở WP này.
-- Không đổi `deny.toml`, `rust-toolchain.toml`, `.github`; golden không đổi.
+- Không đổi thêm `deny.toml` (hai ngoại lệ BSL-1.0 đã có ở `23d2fef`, xem trên), `rust-toolchain.toml`, `.github`; golden không đổi.
 - Không thêm hàng `classify` mới (đã có `EnvChange::TextGeneration`); `EnvChange` vẫn chờ U-R3.
 - Layout/measure của macon-ui không có cache riêng cần khoá theo thế hệ chữ (đo chữ qua host mỗi lần dựng); việc làm layout
   lại khi thế hệ đổi do cờ `dirty` ở trên.
 
 ## Chưa kiểm
 
-- `cargo deny` của CI sau khi PM xử lý ngoại lệ BSL-1.0 (hiện đỏ, xem trên).
 - Ngân sách cấp phát và bench chưa chạy (cách đo ở trên).
 - Windows: giá trị đầu của thế hệ có thể > 0; test không phụ thuộc mốc nhưng chưa chạy ở Windows.
