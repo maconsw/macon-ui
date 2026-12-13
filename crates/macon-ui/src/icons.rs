@@ -156,8 +156,9 @@ impl Icon {
     /// `scale_factor` (pixel vật lý trên dp); giá trị không hợp lệ thì coi là 1. Hình chữ nhật nằm trọn trong
     /// `rect` (sai số làm tròn `f32`); chữ: hộp chữ đo được canh giữa `rect`, gốc của hộp bị kẹp để nằm trong
     /// `rect` nếu số đo lớn hơn `rect`. Nếu toạ độ tính ra không hữu hạn (ví dụ `x + width` tràn), hoặc (icon
-    /// hình chữ nhật) có toạ độ hay kích thước theo pixel vượt `±MAX_DIMENSION` (ví dụ `rect` cực lớn nhân với
-    /// `scale_factor`), thì không vẽ gì.
+    /// hình chữ nhật) có một đại lượng theo pixel vượt `MAX_DIMENSION` về trị tuyệt đối (mép, chiều rộng, chiều
+    /// cao; ví dụ `rect` cực lớn nhân với `scale_factor`, hay mép trong khoảng nhưng chiều rộng thì không), thì
+    /// không vẽ gì.
     pub fn paint_scaled(
         self,
         rect: Rect,
@@ -211,18 +212,22 @@ impl Icon {
         // trọn các pixel nguyên là `[x0, x1] × [y0, y1]`.
         let (px_x0, px_x1) = ((x * scale).ceil(), (right * scale).floor());
         let (px_y0, px_y1) = ((y * scale).ceil(), (bottom * scale).floor());
-        let side_px = side * scale;
-        // Mọi đại lượng theo pixel phải hữu hạn và trong khoảng hợp lý TRƯỚC khi tính tiếp: `rect` hữu hạn nhân
-        // với `scale_factor` vẫn có thể tràn thành vô cực (rồi `hi - lo` thành vô cực, các phép kẹp ra NaN).
-        // Trong `±MAX_DIMENSION` thì mọi số nguyên pixel còn biểu diễn đúng trong `f32` và mọi hiệu đều hữu hạn.
+        let (width_px, height_px) = (width * scale, height * scale);
+        let side_px = width_px.min(height_px);
+        // Mọi đại lượng theo pixel (mép, chiều rộng và cao của `rect`, độ dài nguyên sau làm tròn, cạnh ngắn)
+        // phải hữu hạn và trong `±MAX_DIMENSION` TRƯỚC khi tính tiếp: `rect` hữu hạn nhân với `scale_factor` vẫn
+        // có thể tràn thành vô cực (rồi `hi - lo` thành vô cực, các phép kẹp ra NaN). Mép hợp lệ chưa đủ: hai mép
+        // `-M` và `M` cho chiều rộng `2M`. Trong `±MAX_DIMENSION` thì mọi số nguyên pixel còn biểu diễn đúng
+        // trong `f32` và mọi hiệu đều hữu hạn.
         let in_range = |v: f32| v.abs() <= MAX_DIMENSION; // NaN và vô cực đều không qua.
-        if !(in_range(px_x0)
-            && in_range(px_x1)
-            && in_range(px_y0)
-            && in_range(px_y1)
-            && side_px.is_finite()
-            && px_x1 > px_x0
-            && px_y1 > px_y0)
+        let (span_x, span_y) = (px_x1 - px_x0, px_y1 - px_y0);
+        if !([
+            px_x0, px_x1, px_y0, px_y1, width_px, height_px, side_px, span_x, span_y,
+        ]
+        .into_iter()
+        .all(in_range)
+            && span_x > 0.0
+            && span_y > 0.0)
         {
             return;
         }

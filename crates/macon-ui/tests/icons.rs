@@ -542,6 +542,29 @@ fn pixel_extent_just_over_the_limit_draws_nothing_and_just_under_still_draws() {
     }
 }
 
+#[test]
+fn pixel_width_or_height_over_the_limit_draws_nothing_even_when_the_edges_are_in_range() {
+    // Mép `-M` và `M` đều trong khoảng nhưng chiều rộng/cao theo pixel là `2M`.
+    use macon_ui::layouts::MAX_DIMENSION as M;
+    for icon in [Icon::Plus, Icon::Menu] {
+        let wide = rect(-M, 0.0, 2.0 * M, M);
+        assert!(paint(icon, wide, 1.0).is_empty(), "{icon:?} rộng");
+        let tall = rect(0.0, -M, M, 2.0 * M);
+        assert!(paint(icon, tall, 1.0).is_empty(), "{icon:?} cao");
+        // Cùng kích thước theo dp, nhưng `scale` đưa chiều rộng pixel vượt ngưỡng còn mép thì không.
+        let scaled = rect(-M / 2.0, 0.0, M, 16.0);
+        assert!(paint(icon, scaled, 2.0).is_empty(), "{icon:?} scale");
+        // Đối chứng: mép và kích thước cùng trong ngưỡng thì vẫn vẽ.
+        let ok = rect(-M / 2.0, -M / 2.0, M, M);
+        let list = paint(icon, ok, 1.0);
+        assert!(!list.is_empty(), "{icon:?} đối chứng");
+        assert_all_finite(&list, &format!("{icon:?}"));
+        for r in rects(&list) {
+            assert!(inside(ok, r.rect), "{icon:?}: {:?}", r.rect);
+        }
+    }
+}
+
 /// PRNG xác định (xorshift64*), để fuzz không phụ thuộc thư viện ngoài và chạy lại được.
 struct Rng(u64);
 
