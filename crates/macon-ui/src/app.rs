@@ -8,6 +8,8 @@
 //! [`UiApp`] cài `engine::platform::App` cho một [`Ui`] và là lõi của vòng lặp UI; [`run`] mở cửa sổ và chạy
 //! nó. Mỗi khung đi qua đường ống `view → reconcile → layout → paint → draw`:
 //! - `view` chỉ chạy **lười**, ở `RedrawRequested` khi có thay đổi (`dirty`), nhiều nhất một lần mỗi khung;
+//! - độ lệch cuộn đổi (con lăn, thanh cuộn, phím, `UiCx::scroll_into_view`) thì khung kế tiếp chỉ **layout lại** trên
+//!   cây đã dựng (`UiRuntime::needs_relayout`), không gọi `view`;
 //! - `RedrawRequested` **luôn** gọi `draw`, kể cả khi danh sách vẽ không đổi so với khung trước (chủ dự
 //!   án chưa cho áp dụng tối ưu bỏ qua `draw`);
 //! - `Woken`, `Frame` và `Timer` của app không tự xin khung mới: app tự hẹn khung qua [`UiCx`].
@@ -36,6 +38,7 @@ use crate::paint::{PaintError, PaintInput, paint};
 use crate::runtime::{EventFlow, KeyPress, ReconcileError, Ui, UiRuntime};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
+use crate::widgets::scroll;
 
 /// Experimental: Môi trường mà UI chạy trong đó. `Context` của engine cài trait này (mỗi hàm uỷ quyền
 /// một dòng); [`FakeHost`](crate::testing::FakeHost) là bản giả cho test.
@@ -243,7 +246,7 @@ impl UiCx<'_> {
     pub fn focus(&mut self, id: &WidgetId) -> bool {
         if self.focus.contains(id) {
             self.pending_focus.cancel();
-            dispatch::apply_focus(self.runtime, self.host, Some(id.clone()));
+            dispatch::apply_focus_visible(self.runtime, self.host, Some(id.clone()));
             true
         } else if self.runtime.contains(id) {
             // Runtime và chỉ mục focus được chốt cùng một khung: có trong runtime mà không có trong chỉ mục
@@ -271,8 +274,20 @@ impl UiCx<'_> {
         self.pending_focus.cancel();
         let next = self.focus.step(self.runtime.focused(), backwards).cloned();
         if next.is_some() {
-            dispatch::apply_focus(self.runtime, self.host, next);
+            dispatch::apply_focus_visible(self.runtime, self.host, next);
         }
+    }
+
+    /// Experimental: Cuộn để widget `id` hiện trong mọi `ScrollView` tổ tiên của nó ở khung kế tiếp (cuộn ít nhất có
+    /// thể; đích cao hơn vùng nhìn thì căn đỉnh), và xin khung đó (chỉ layout lại, không dựng lại `view` trừ khi app
+    /// đã đánh dấu). Dùng sau khi thêm mục mới vào danh sách để đưa nó vào tầm nhìn: widget vừa được thêm bởi chính
+    /// thông điệp đang xử lý được cuộn tới ở khung dựng ngay sau đó.
+    ///
+    /// Một khung chỉ thực hiện **yêu cầu cuối cùng**; `id` không có trong khung đó thì yêu cầu bị bỏ (không chờ). Widget
+    /// không nằm trong `ScrollView` nào thì không có gì để cuộn. Focus bằng Tab hay `focus*` tự xin việc này.
+    pub fn scroll_into_view(&mut self, id: &WidgetId) {
+        self.runtime.request_scroll_into_view(id.clone());
+        self.host.request_redraw();
     }
 
     /// Experimental: Bỏ focus (không widget nào giữ focus); phím chỉ còn tới `Ui::on_key`.
@@ -360,6 +375,62 @@ impl TextMeasure for HostMeasure<'_> {
     }
 }
 
+/// Layout `tree`, chốt state phụ thuộc layout và dựng chỉ mục input của **một** khung: dùng chung cho `rebuild` (cây
+/// mới) và `relayout` (cùng cây, chỉ độ lệch cuộn đổi). `size_scale` là (viewport, scale). Chỉ lần layout đầu mới có
+/// thể lỗi, và nó chạy trước mọi thay đổi `runtime`/`input` (lỗi giữ nguyên cả hai).
+///
+/// Thứ tự: layout (đọc độ lệch cuộn trong `runtime`) → ghi độ lệch đã kẹp về `runtime` → chỉ mục input → focus đang
+/// chờ, capture → thực hiện yêu cầu cuộn vào tầm nhìn (`scroll_into_view`, focus bằng phím); nếu có độ lệch đổi thì
+/// layout và chỉ mục tính lại một lần với độ lệch mới (rồi focus/capture chốt lại) → quên phím của widget đã mất →
+/// hover/con trỏ.
+/// `layout` với bản đo chữ của `host`.
+fn layout_pass<Msg>(
+    tree: &Element<Msg>,
+    theme: &Theme,
+    (size, scale): (Size, f32),
+    runtime: &UiRuntime,
+    host: &mut dyn UiHost,
+) -> Result<LayoutTree, LayoutError> {
+    layout(
+        tree,
+        &LayoutInput::new(size, scale, theme),
+        &mut HostMeasure(host),
+        runtime,
+    )
+}
+
+fn build_frame<Msg: Clone>(
+    tree: &Element<Msg>,
+    theme: &Theme,
+    size_scale: (Size, f32),
+    runtime: &mut UiRuntime,
+    input: &mut InputState,
+    gone: &[WidgetId],
+    host: &mut dyn UiHost,
+) -> Result<(LayoutTree, InputIndex<Msg>), LayoutError> {
+    let mut tree_layout = layout_pass(tree, theme, size_scale, runtime, host)?;
+    scroll::sync_offsets(runtime, &tree_layout);
+    // Từ đây không còn lỗi nào: chỉ mục input, focus đang chờ và hover được chốt cùng khung.
+    let mut index = InputIndex::build(tree, &tree_layout);
+    let wanted = input.keyboard.pending_focus.take();
+    dispatch::settle_focus(&index.focus, runtime, wanted);
+    dispatch::settle_capture(&index, runtime);
+    if scroll::apply_request(runtime, &tree_layout) {
+        // Cùng cây, viewport, theme và scale với lần layout đầu (đã thành công) nên không thể lỗi; nếu vẫn lỗi thì
+        // giữ bản trước (độ lệch mới hiện ở khung sau).
+        if let Ok(next) = layout_pass(tree, theme, size_scale, runtime, host) {
+            tree_layout = next;
+            index = InputIndex::build(tree, &tree_layout);
+            dispatch::settle_focus(&index.focus, runtime, None);
+            dispatch::settle_capture(&index, runtime);
+        }
+    }
+    input.keyboard.frame_committed(gone);
+    dispatch::sync_pointer(&index, runtime, input, host, false);
+    runtime.clear_relayout();
+    Ok((tree_layout, index))
+}
+
 /// Experimental: Chạy một [`Ui`] trên vòng lặp của engine: cài `engine::platform::App`.
 ///
 /// Lõi là [`UiApp::handle`], nhận `&mut dyn UiHost` nên test được bằng
@@ -379,6 +450,8 @@ impl TextMeasure for HostMeasure<'_> {
 /// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
 ///   có thể đã đổi trạng thái);
+/// - cuộn (`PlatformEvent::Scroll`) trên `ScrollView` còn cuộn được do UI xử lý (xem `dispatch`), không tới app; độ lệch
+///   cuộn đổi chỉ làm khung kế tiếp layout lại, không dựng lại `view`;
 /// - `RedrawRequested` dựng lại (`view`, `reconcile`, `layout`) khi có đánh dấu, luôn `paint` và luôn
 ///   `draw` đúng một lần. Nếu dựng lỗi, khung giữ cây, layout và state runtime (kể cả capture) của khung tốt cuối (hoặc rỗng) và lỗi nằm ở
 ///   [`UiApp::last_error`].
@@ -412,6 +485,7 @@ macro_rules! env {
             input: &mut $app.input,
             host: &mut *$host,
             ui_timers: &mut $app.ui_timers,
+            scroll_line: $app.theme.typography.scroll_line_height,
         }
     };
 }
@@ -610,6 +684,12 @@ where
                 };
                 self.finish(routed, &event, host);
             }
+            PlatformEvent::Scroll {
+                delta, position, ..
+            } => {
+                let routed = dispatch::scroll(&mut env!(self, host), *delta, *position);
+                self.finish(routed, &event, host);
+            }
             PlatformEvent::TextInput(_) => {
                 let routed = dispatch::text_input(&mut env!(self, host));
                 self.finish(routed, &event, host);
@@ -710,6 +790,10 @@ where
         if self.dirty {
             self.dirty = false;
             self.last_error = self.rebuild(host).err();
+        } else if self.runtime.needs_relayout()
+            && let Err(error) = self.relayout(host)
+        {
+            self.last_error = Some(error);
         }
         let painted = self.paint_tree();
         let list = self.list_or_empty(painted);
@@ -741,26 +825,48 @@ where
         self.view_count += 1;
         let mut runtime = self.runtime.clone();
         let report = runtime.reconcile(&tree)?;
-        let input = LayoutInput::new(self.size, self.scale, &theme);
-        let tree_layout = layout(&tree, &input, &mut HostMeasure(host), &runtime)?;
-        // Từ đây không còn lỗi nào: chỉ mục input, focus đang chờ và hover được chốt cùng khung.
-        let index = InputIndex::build(&tree, &tree_layout);
-        let wanted = self.input.keyboard.pending_focus.take();
-        dispatch::settle_focus(&index.focus, &mut runtime, wanted);
-        dispatch::settle_capture(&index, &mut runtime);
         let gone: Vec<WidgetId> = report
             .removed
             .iter()
             .chain(&report.reset)
             .cloned()
             .collect();
-        self.input.keyboard.frame_committed(&gone);
-        dispatch::sync_pointer(&index, &mut runtime, &mut self.input, host, false);
+        let (tree_layout, index) = build_frame(
+            &tree,
+            &theme,
+            (self.size, self.scale),
+            &mut runtime,
+            &mut self.input,
+            &gone,
+            host,
+        )?;
         self.index = index;
         self.runtime = runtime;
         self.theme = theme;
         self.layout = tree_layout;
         self.tree = Some(tree);
+        Ok(())
+    }
+
+    /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn đổi
+    /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`. Lỗi (không thể xảy ra với
+    /// cây đã dựng được, vì đầu vào layout không đổi) giữ nguyên khung trước.
+    fn relayout(&mut self, host: &mut dyn UiHost) -> Result<(), UiError> {
+        let Some(tree) = &self.tree else {
+            self.runtime.clear_relayout();
+            return Ok(());
+        };
+        let (tree_layout, index) = build_frame(
+            tree,
+            &self.theme,
+            (self.size, self.scale),
+            &mut self.runtime,
+            &mut self.input,
+            &[],
+            host,
+        )?;
+        self.index = index;
+        self.layout = tree_layout;
         Ok(())
     }
 
