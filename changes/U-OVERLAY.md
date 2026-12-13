@@ -17,8 +17,10 @@ API công khai chỉ được **cộng thêm** (mọi mục mới là `Experimen
 Chi tiết ở `//!` của `widgets/modal.rs` (cấu trúc, layout, vẽ) và `dispatch.rs` (phím, con trỏ).
 
 - **Layout.** Nút `modal` đầy vùng nội dung của `Stack` cha (`Fill` hai trục) và đặt nội dung bằng `align`/`justify`/
-  `padding` do `Element::modal` đặt sẵn theo `Placement`. Không có luật layout riêng: `kind_layout` chỉ thêm một nhánh
-  `base`.
+  `padding` do `Element::modal` đặt sẵn theo `Placement`. Luật layout riêng duy nhất (`KindLayout::contains`): nội dung
+  bị kẹp vào rect của nút `modal`, nên `TopCenter { offset }` lớn hơn chỗ trống đưa nội dung xuống sát mép dưới chứ
+  không ra ngoài cửa sổ; nội dung lớn hơn cửa sổ bám mép trên/trái. Widget trong modal nằm hoàn toàn ngoài viewport có
+  vùng rỗng ở chỉ mục input (không bấm, không focus).
 - **Vẽ** (ở vị trí của nút trong cây): scrim (`colors.scrim`) phủ cả vùng, rồi khung của nội dung (`surface`, viền
   `outline`, `radius.large`), rồi nội dung. Clip vuông (E5-CLIP-R).
 - **Chặn lớp dưới.** Hit-test, hover, nhấn và `interactive_ids` chỉ xét cây con của modal **trên cùng** (modal đứng sau
@@ -31,10 +33,16 @@ Chi tiết ở `//!` của `widgets/modal.rs` (cấu trúc, layout, vẽ) và `d
 - **Đóng** (modal biến mất, hoặc bị đặt lại vì đổi loại): trả focus về widget đã lưu nếu nó còn trong phạm vi focus mới
   và focus hiện tại không còn dùng được. `UiCx::focus` đang chờ thắng focus ban đầu và focus trả về.
 - **Esc** là bước **1.6** của thứ tự phím (sau `Ui::on_key`, sau widget đang focus nếu nó giữ Esc, sau hành động mặc
-  định của widget): phát `on_dismiss` của modal trên cùng; bị nuốt kể cả khi modal không có `on_dismiss`. `TextInput` (U8b)
+  định của widget): phát `on_dismiss` của modal trên cùng; bị nuốt kể cả khi modal không có `on_dismiss` hay bị vô hiệu.
+  `TextInput` (U8b)
   vì thế chỉ chặn Esc khi có `on_cancel` (đặt `KeyCapture::with_escape(true)` khi có `on_cancel`).
-- **Hai modal chồng nhau:** modal đứng sau trong cây là modal trên: nó giữ focus, Tab, nhấp và Esc. Đóng modal trên thì
-  focus về nơi nó đã lưu (thường trong modal dưới); đóng modal dưới trước thì focus đã lưu của nó truyền cho modal trên.
+- **Hai modal chồng nhau:** modal đứng sau trong cây là modal trên, **bất kể thứ tự mở**: nó giữ focus, Tab, nhấp và Esc.
+  Ngăn xếp khôi phục focus luôn theo thứ tự cây. Đóng modal trên thì focus về nơi nó đã lưu (thường trong modal dưới);
+  đóng modal dưới trước thì focus đã lưu của nó truyền cho modal trên. Modal mở sau nhưng nằm dưới không lấy focus: nó
+  nhận focus đã lưu của modal trên, còn modal trên nay lưu widget đầu tiên (hoặc `initial_focus`) của nó.
+- **Vô hiệu** (`.disabled(true)` trên modal): vẫn chặn và vẫn giữ phạm vi focus; không phát `on_dismiss` ở đường nào
+  (`activation_messages` trả rỗng cho nút vô hiệu, dùng chung cho nhả chuột, phím và Esc); scrim, nền, viền mờ theo alpha
+  vô hiệu. Không lan xuống nội dung (như `Panel`).
 
 ## Bảng hành động × trạng thái (review overlay-r1)
 
@@ -105,7 +113,7 @@ vẫn chặn phần bên dưới. **Một luật vùng nhìn:** widget trong câ
 
 ## Kiểm thử
 
-- `tests/modal.rs`: 40 test + 1 bench `#[ignore]`. Phủ: layout (giữa, `TopCenter`, `Fixed`/`Fill`/`Hug`, offset độc), vẽ
+- `tests/modal.rs`: 49 test + 1 bench `#[ignore]` (9 test mới của review overlay-r1, xem mục cuối). Phủ: layout (giữa, `TopCenter`, `Fixed`/`Fill`/`Hug`, offset độc), vẽ
   (scrim, khung `radius.large`, `scrim(false)`), mở (phần tử đầu, `initial_focus`, khóa lạ, không có widget, khung đầu),
   phạm vi (Tab, Shift+Tab, thoát focus, `UiCx::focus`, `interactive_ids`), chặn (hover, nhấp, nhấn dở lúc modal mở),
   đóng (nhấp scrim, nhấp nội dung, Esc, Esc không `on_dismiss`, widget giữ Esc), trả focus (canvas, nút Mở, widget đã
@@ -159,3 +167,17 @@ cần `block: false`, `focus_scope_root`), `invalidation.rs` (`KindFacts`, `kind
   widget mới đặt lại `set_ime_cursor_area`): chờ U8b.
 - Nhiều modal lồng nhau theo cây (modal trong nội dung modal) chưa có test riêng; `focus_scope_root` chọn nút `modal`
   sau cùng theo thứ tự duyệt trước (luôn là hậu duệ), nên phạm vi là modal trong cùng.
+- App **đổi chỗ** hai modal đang mở trong cây (không mở/đóng gì): modal trên cùng đổi mà không có lần mở; focus đang ở modal
+  cũ bị `settle_focus` bỏ (không ai giữ focus) chứ không chuyển vào modal trên cùng mới. Chưa có test.
+- Luật "ngoài viewport là vùng rỗng" chỉ áp cho cây con của modal; ngoài modal, widget tràn khỏi cửa sổ vẫn focus được như
+  U6 (chờ U7 cuộn bằng tay xét lại cho cả cây).
+
+## Review overlay-r1: phát hiện → bất biến → test
+
+| # | Phát hiện (Codex) | Bất biến sau khi sửa | Test (`tests/modal.rs`) |
+|---|---|---|---|
+| 1 | `focus_scope_root` theo thứ tự cây nhưng `settle_overlays` theo thứ tự mở và `set_focus` cho mọi modal mới: mở B rồi A thì B mất focus, đóng B không trả focus | Một định nghĩa modal trên cùng (`focus_scope_root` = nút `modal` cuối của `modal_layers`) cho phạm vi focus, hit-test, Esc và việc nhận focus khi mở; ngăn xếp khôi phục theo thứ tự cây; chỉ modal trên cùng nhận focus | `opening_a_lower_modal_after_the_top_one_keeps_focus_in_the_top_one`, `opening_b_then_a_and_closing_a_first_keeps_focus_in_b_then_restores_the_canvas`, `two_modals_opening_in_the_same_frame_focus_only_the_top_one`, `a_lower_modal_is_covered_by_the_top_one_in_either_opening_order` (cả hai thứ tự; ba test A rồi B có sẵn giữ nguyên) |
+| 2 | `TopCenter { offset: 1e9 }` đặt nội dung ở `y = 300` (ngoài viewport) mà nút vẫn focus được | Layout kẹp nội dung vào rect của nút `modal`; trong chỉ mục input, widget của modal bị cắt theo viewport, nằm hoàn toàn ngoài thì vùng rỗng (không bấm, không focus) | `a_top_center_offset_larger_than_the_room_keeps_the_content_inside` (1e9, 1e30, `f32::MAX`), `an_invalid_top_center_offset_puts_the_content_at_the_top_edge` (âm, NaN, ±∞), `widgets_of_a_modal_outside_the_viewport_are_neither_focusable_nor_clickable` |
+| 3 | Modal `.disabled(true)`: chuột lọc vô hiệu nhưng Esc vẫn phát `on_dismiss`; vẽ bỏ qua alpha vô hiệu | `activation_messages` trả rỗng cho mọi nút vô hiệu (một luật cho nhả chuột, phím, Esc); modal vô hiệu vẫn chặn, vẫn nuốt Esc; `modal::paint` mờ scrim/nền/viền bằng `Painter::fade` | `a_disabled_modal_blocks_but_never_dismisses`, `a_disabled_modal_paints_a_faded_scrim_and_frame` |
+| 4 | Rustdoc `UiApp::interactive_ids` còn nói "mọi widget" | Rustdoc của `UiApp::interactive_ids` và `Harness::interactive_ids` nêu phạm vi modal, vùng rỗng, vô hiệu | (tài liệu; `only_widgets_of_the_modal_are_interactive` có sẵn) |
+| 5 | Diễn giải bench "đổi dấu giữa các cỡ" sai cặp cột, không có sai số | Mục Hiệu năng gắn nhận xét với đúng cặp cột và nói rõ không kết luận được | (tài liệu) |
