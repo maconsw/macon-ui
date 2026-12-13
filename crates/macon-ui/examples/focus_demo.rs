@@ -16,7 +16,7 @@
 //!   nhận lối thoát này; ghi lại có xảy ra không cùng câu trả lời ở trên;
 //! - Tab tới một nút rồi bấm Space hoặc gõ chữ: nút kích hoạt đúng một lần (Space) và KHÔNG in `terminal
 //!   nhận phím`/`terminal nhận chữ` (nút nuốt phím và chữ mà nó không xử lý); focus "terminal" rồi gõ chữ
-//!   hoặc Space thì in ra, kèm đích là widget "terminal" (`UiCx::focused`).
+//!   hoặc Space thì in ra, kèm đích là widget "terminal" (`UiCx::event_target`).
 
 use macon_ui::app::{UiCx, run};
 use macon_ui::components::{Element, KeyCapture};
@@ -86,10 +86,10 @@ impl Ui for FocusDemo {
                 ..
             } => println!(
                 "terminal nhận phím: {named:?} ({state:?}), đích {:?}",
-                cx.focused()
+                cx.event_target()
             ),
             PlatformEvent::TextInput(text) => {
-                println!("terminal nhận chữ: {text:?}, đích {:?}", cx.focused());
+                println!("terminal nhận chữ: {text:?}, đích {:?}", cx.event_target());
             }
             _ => {}
         }
