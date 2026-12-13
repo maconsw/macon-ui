@@ -621,7 +621,7 @@ use std::time::{Duration, Instant};
 
 use macon_ui::engine::headless::{self, DEFAULT_MAX_EVENTS, HeadlessConfig, TimeMode};
 use macon_ui::engine::input::{
-    ButtonState, CursorIcon, Key, Modifiers, NamedKey, PointerButton, ScrollDelta,
+    ButtonState, CursorIcon, Key, Modifiers, NamedKey, PhysicalKey, PointerButton, ScrollDelta,
 };
 use macon_ui::engine::platform::{App, Context, PlatformEvent, RedrawMode, WindowConfig};
 use macon_ui::engine::scheduler::{MAX_TIMERS, Proxy, Scheduler, TimerId};
@@ -960,21 +960,22 @@ fn platform_event_variants_clone_and_compare() {
             delta: ScrollDelta::Lines { x: 0.0, y: -1.0 },
             position: at,
         },
-        PlatformEvent::Key {
-            key: Key::Named(NamedKey::Enter),
-            state: ButtonState::Released,
-            repeat: false,
-            modifiers: Modifiers::default(),
-        },
-        PlatformEvent::Key {
-            key: Key::Character("a".into()),
-            state: ButtonState::Pressed,
-            repeat: true,
-            modifiers: Modifiers {
+        PlatformEvent::key(
+            Key::Named(NamedKey::Enter),
+            ButtonState::Released,
+            false,
+            Modifiers::default(),
+        ),
+        PlatformEvent::key_with_physical(
+            Key::Character("a".into()),
+            PhysicalKey::KeyA,
+            ButtonState::Pressed,
+            true,
+            Modifiers {
                 ctrl: true,
                 ..Modifiers::default()
             },
-        },
+        ),
         PlatformEvent::TextInput("ữ".into()),
         PlatformEvent::ImeEnabled,
         PlatformEvent::ImeDisabled,
@@ -1000,6 +1001,52 @@ fn platform_event_variants_clone_and_compare() {
     };
     assert_eq!(label(&events[0]), "close");
     assert_eq!(label(&events[1]), "other");
+}
+
+/// Bảo vệ: lớp UI ghép lần nhấn với lần nhả bằng `PlatformEvent::Key::physical` (`crate::keyboard`). Cần:
+/// `PhysicalKey` là `Copy + Eq`; `key_with_physical` giữ đúng phím vật lý; `key` đoán theo bố cục US nên
+/// `"!"` (Shift+1) và `"1"` cùng `Digit1`; phím logic không nhận diện được ra `Unidentified(0)` (mã "không phân
+/// biệt", lớp UI so thêm phím logic); mã quét khác nhau là phím khác nhau.
+#[test]
+fn physical_keys_pair_presses_and_releases() {
+    fn physical(event: &PlatformEvent) -> PhysicalKey {
+        match event {
+            PlatformEvent::Key { physical, .. } => *physical,
+            other => panic!("không phải sự kiện phím: {other:?}"),
+        }
+    }
+    let none = Modifiers::default();
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    let bang = PlatformEvent::key(
+        Key::Character("!".into()),
+        ButtonState::Pressed,
+        false,
+        shift,
+    );
+    let one = PlatformEvent::key(
+        Key::Character("1".into()),
+        ButtonState::Released,
+        false,
+        none,
+    );
+    assert_eq!(physical(&bang), PhysicalKey::Digit1);
+    assert_eq!(physical(&bang), physical(&one));
+    let unknown = PlatformEvent::key(Key::Unidentified, ButtonState::Pressed, false, none);
+    assert_eq!(physical(&unknown), PhysicalKey::Unidentified(0));
+    let explicit = PlatformEvent::key_with_physical(
+        Key::Unidentified,
+        PhysicalKey::Unidentified(57),
+        ButtonState::Pressed,
+        false,
+        none,
+    );
+    assert_eq!(physical(&explicit), PhysicalKey::Unidentified(57));
+    assert_ne!(PhysicalKey::Unidentified(57), PhysicalKey::Unidentified(58));
+    let copied: PhysicalKey = physical(&explicit);
+    assert_eq!(copied, physical(&explicit));
 }
 
 /// Bảo vệ: `FrameOutcome`/`RetryReason` dựng và so sánh được; `match` cần nhánh `_`.

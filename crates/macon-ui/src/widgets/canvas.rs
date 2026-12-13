@@ -494,6 +494,7 @@ pub(crate) fn translate(event: &PlatformEvent, ctx: &EventCtx) -> Option<CanvasE
             state,
             repeat,
             modifiers,
+            ..
         } => Some(CanvasEvent::Key {
             key: key.clone(),
             state: *state,
@@ -631,12 +632,12 @@ mod tests {
     #[test]
     fn keyboard_text_and_ime_reach_only_a_focused_canvas() {
         let events = [
-            PlatformEvent::Key {
-                key: Key::Character("a".to_owned()),
-                state: ButtonState::Pressed,
-                repeat: false,
-                modifiers: Modifiers::default(),
-            },
+            PlatformEvent::key(
+                Key::Character("a".to_owned()),
+                ButtonState::Pressed,
+                false,
+                Modifiers::default(),
+            ),
             PlatformEvent::TextInput("a".to_owned()),
             PlatformEvent::ImePreedit {
                 text: "à".to_owned(),

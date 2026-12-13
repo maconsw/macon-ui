@@ -71,6 +71,18 @@ impl WidgetId {
         self.child(Segment::Positional(index))
     }
 
+    /// Experimental: Id của widget có đường dẫn toàn khóa: `from_keys(["main", "term"])` là `/@main/@term`.
+    /// Dùng để hỏi một widget theo đường dẫn khóa (focus, click trong test) mà không phải dựng từng bước
+    /// bằng [`WidgetId::keyed_child`]. Danh sách rỗng cho id của gốc.
+    pub fn from_keys<I, K>(keys: I) -> Self
+    where
+        I: IntoIterator<Item = K>,
+        K: Into<Key>,
+    {
+        keys.into_iter()
+            .fold(Self::root(), |id, key| id.keyed_child(key.into()))
+    }
+
     fn child(&self, segment: Segment) -> Self {
         let mut path = Vec::with_capacity(self.path.len() + 1);
         path.extend(self.path.iter().cloned());
@@ -186,6 +198,23 @@ mod tests {
             .positional_child(2)
             .keyed_child(Key::new("ok"));
         assert_eq!(id.to_string(), "/#2/@ok");
+    }
+
+    #[test]
+    fn from_keys_builds_a_fully_keyed_path() {
+        let id = WidgetId::from_keys(["main", "term"]);
+        assert_eq!(id.to_string(), "/@main/@term");
+        assert_eq!(
+            id,
+            WidgetId::root()
+                .keyed_child(Key::new("main"))
+                .keyed_child(Key::new("term"))
+        );
+        assert_eq!(WidgetId::from_keys(Vec::<&str>::new()), WidgetId::root());
+        assert_eq!(
+            WidgetId::from_keys(vec![String::from("a")]),
+            WidgetId::root().keyed_child(Key::new("a"))
+        );
     }
 
     #[test]

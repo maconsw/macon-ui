@@ -12,24 +12,29 @@
 //!   án chưa cho áp dụng tối ưu bỏ qua `draw`);
 //! - `Woken`, `Frame` và `Timer` của app không tự xin khung mới: app tự hẹn khung qua [`UiCx`].
 //!
-//! Phát sự kiện input vào widget (hit-test, focus, phím tắt) là việc của U6; trước đó sự kiện input
-//! chuyển thẳng tới [`Ui::on_platform_event`]. Chưa hỗ trợ đổi tiêu đề cửa sổ (chờ `set_title` ở engine).
+//! Sự kiện input (con trỏ, phím, văn bản, IME) đi vào cây widget trước (hit-test, hover, nhấp, focus, phím
+//! tắt; thứ tự đầy đủ ở `dispatch`); phần widget không nhận mới chuyển tới [`Ui::on_platform_event`].
+//! Chưa hỗ trợ đổi tiêu đề cửa sổ (chờ `set_title` ở engine).
 
 use std::collections::HashSet;
 use std::fmt;
 use std::time::Duration;
 
 use crate::components::Element;
+use crate::dispatch::{self, Env, FocusIndex, InputIndex, InputState, Routed};
 use crate::engine::Error;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Rect, Size};
-use crate::engine::input::CursorIcon;
+use crate::engine::input::{ButtonState, CursorIcon};
 use crate::engine::platform::{self, App, Context, PlatformEvent, RedrawMode, WindowConfig};
 use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::{TextStyle, TextSystem};
+use crate::id::WidgetId;
+use crate::keyboard::PendingFocus;
 use crate::layouts::{LayoutError, LayoutInput, LayoutTree, TextMeasure, layout};
 use crate::paint::{PaintError, PaintInput, paint};
-use crate::runtime::{EventFlow, ReconcileError, Ui, UiRuntime};
+use crate::runtime::{EventFlow, KeyPress, ReconcileError, Ui, UiRuntime};
+use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
 
 /// Experimental: Môi trường mà UI chạy trong đó. `Context` của engine cài trait này (mỗi hàm uỷ quyền
@@ -123,8 +128,8 @@ impl TextMeasure for TextSystem {
 // UiCx
 // ---------------------------------------------------------------------------------------------
 
-/// Experimental: Ngữ cảnh mà [`Ui`] nhận ở `on_message` và `on_platform_event`: hẹn giờ, đánh thức từ luồng
-/// nền, thoát, vùng IME. Chỉ `UiApp` dựng được (trường riêng tư).
+/// Experimental: Ngữ cảnh mà [`Ui`] nhận ở `on_message`, `on_key` và `on_platform_event`: hẹn giờ, đánh thức
+/// từ luồng nền, thoát, vùng IME, focus. Chỉ `UiApp` dựng được (trường riêng tư).
 ///
 /// Hẹn giờ tạo qua `UiCx` là hẹn giờ **của app**: đến hạn thì app nhận `PlatformEvent::Timer(id)` ở
 /// `on_platform_event`. Hẹn giờ nội bộ của UI (như nhận diện nhấp đúp ở U6) không bao giờ tới app.
@@ -134,6 +139,11 @@ pub struct UiCx<'a> {
     ime_area: &'a mut Option<Rect>,
     viewport: Size,
     scale_factor: f32,
+    runtime: &'a mut UiRuntime,
+    focus: &'a FocusIndex,
+    /// Yêu cầu focus đang chờ: chủ là máy trạng thái bàn phím (`crate::keyboard`), `UiCx` chỉ mượn.
+    pending_focus: &'a mut PendingFocus,
+    target: Option<&'a WidgetId>,
 }
 
 impl fmt::Debug for UiCx<'_> {
@@ -193,6 +203,82 @@ impl UiCx<'_> {
     /// Experimental: Kích thước vùng vẽ (dp) từ `Resized` gần nhất; `0 x 0` cho tới khi có.
     pub fn viewport(&self) -> Size {
         self.viewport
+    }
+
+    /// Experimental: Widget đang giữ focus bàn phím (`None` nếu không có), ngay lúc này. Để biết một phím,
+    /// `TextInput` hay `Ime*` mà `on_platform_event` vừa nhận được gửi tới widget nào, dùng
+    /// [`UiCx::event_target`], không phải hàm này: hai giá trị khác nhau khi focus đã đổi giữa lần nhấn và lần
+    /// nhả, hay do chính thông điệp mà lần nhấn phát ra.
+    pub fn focused(&self) -> Option<&WidgetId> {
+        self.runtime.focused()
+    }
+
+    /// Experimental: Widget mà sự kiện đang được xử lý ở `Ui::on_platform_event` được gửi tới: phím, lần
+    /// lặp, lần nhả, `TextInput` và `Ime*` do widget "app đóng vai" (focus được, không hành vi riêng)
+    /// chuyển tiếp. App đóng vai widget dùng nó để biết đích. Quy tắc: nhấn, lặp và nhả của một phím cùng
+    /// đích là widget đã nhận lần nhấn (dù focus đã đổi giữa chừng; widget bị xóa trong lúc giữ thì lần nhả bị
+    /// bỏ); `TextInput` đi kèm một lần nhấn tới cùng đích với lần nhấn đó; `Ime*` và văn bản không đi kèm phím
+    /// tới widget đang focus. `None` với mọi sự kiện khác, và ngoài `on_platform_event`.
+    pub fn event_target(&self) -> Option<&WidgetId> {
+        self.target
+    }
+
+    /// Experimental: Chuyển focus bàn phím tới widget `id` (xin một khung để vẽ vòng focus). `true` nếu `id`
+    /// có trong cây của khung hiện tại, focus được và nằm trong phạm vi focus; khi đó `WidgetState::focused`
+    /// và [`UiRuntime::focused`] đổi ngay.
+    ///
+    /// Nếu `id` **có** trong cây hiện tại nhưng không focus được (vô hiệu, `focusable(false)`, bị cắt hoàn
+    /// toàn, hay nằm ngoài phạm vi focus) thì lời gọi bị **từ chối ngay**: trả `false`, focus không đổi, KHÔNG
+    /// nhớ gì (khung sau widget có đủ điều kiện thì cũng không tự nhận focus), và yêu cầu đang chờ của một lời
+    /// gọi trước (nếu có) bị huỷ: lời gọi sau cùng quyết định. Muốn focus một widget vừa được bật trong cùng
+    /// thông điệp thì gọi `focus` ở một sự kiện sau khung đó.
+    ///
+    /// Chỉ khi `id` **chưa có** trong cây hiện tại (ví dụ widget vừa được thêm bởi chính thông điệp đang xử
+    /// lý, nên phải đợi `view` dựng lại) thì lời gọi trả `false` nhưng nhớ yêu cầu tới lần dựng khung kế tiếp:
+    /// lúc đó widget xuất hiện và focus được thì nhận focus, không thì yêu cầu bị bỏ. Mọi đường đổi focus khác
+    /// đến trước khung đó huỷ yêu cầu (focus không tự nhảy về widget của một yêu cầu cũ): người dùng nhấp chọn
+    /// widget focus được, Tab/Shift+Tab, hợp phím thoát focus, mất focus cửa sổ, và `focus` (thành công hay bị
+    /// từ chối), `focus_next`, `focus_prev`, `blur`. Gọi `focus` lần nữa cho widget chưa có thì yêu cầu mới
+    /// thay yêu cầu cũ.
+    pub fn focus(&mut self, id: &WidgetId) -> bool {
+        if self.focus.contains(id) {
+            self.pending_focus.cancel();
+            dispatch::apply_focus(self.runtime, self.host, Some(id.clone()));
+            true
+        } else if self.runtime.contains(id) {
+            // Runtime và chỉ mục focus được chốt cùng một khung: có trong runtime mà không có trong chỉ mục
+            // nghĩa là widget tồn tại nhưng không đủ điều kiện nhận focus.
+            self.pending_focus.cancel();
+            false
+        } else {
+            self.pending_focus.request(id.clone());
+            false
+        }
+    }
+
+    /// Experimental: Focus widget kế tiếp theo thứ tự cây trong phạm vi focus, quay vòng (như Tab). Không
+    /// có widget focus được thì không đổi gì.
+    pub fn focus_next(&mut self) {
+        self.step_focus(false);
+    }
+
+    /// Experimental: Focus widget trước đó theo thứ tự cây, quay vòng (như Shift+Tab).
+    pub fn focus_prev(&mut self) {
+        self.step_focus(true);
+    }
+
+    fn step_focus(&mut self, backwards: bool) {
+        self.pending_focus.cancel();
+        let next = self.focus.step(self.runtime.focused(), backwards).cloned();
+        if next.is_some() {
+            dispatch::apply_focus(self.runtime, self.host, next);
+        }
+    }
+
+    /// Experimental: Bỏ focus (không widget nào giữ focus); phím chỉ còn tới `Ui::on_key`.
+    pub fn blur(&mut self) {
+        self.pending_focus.cancel();
+        dispatch::apply_focus(self.runtime, self.host, None);
     }
 
     /// Experimental: Báo vùng (dp) của con trỏ nhập liệu cho cửa sổ gợi ý của IME. Chỉ chuyển xuống host
@@ -281,8 +367,14 @@ impl TextMeasure for HostMeasure<'_> {
 /// - `Resized` lưu kích thước và hệ số tỉ lệ, đánh dấu dựng lại, xin **một** khung (rồi chuyển cho
 ///   [`Ui::on_platform_event`] để app biết thời điểm bắt đầu, ví dụ để lấy `Proxy`);
 /// - thông điệp widget qua [`Ui::on_message`]: cả loạt trong một sự kiện chỉ ra **một** khung;
-/// - `Woken` và `Frame` chỉ tới `on_platform_event`, KHÔNG tự xin khung; `FocusChanged` cũng vậy (UI chỉ
-///   ghi nhớ trạng thái focus của cửa sổ để vẽ);
+/// - input (con trỏ, phím, văn bản, IME) đi vào cây widget trước, theo thứ tự ở `dispatch`; thông điệp
+///   widget phát ra qua `on_message`; phím tắt cấp app qua [`Ui::on_key`]; phần widget không nhận mới tới
+///   `on_platform_event`. Hover, nhấn, focus đổi thì xin khung mà không dựng lại `view`, trừ phím: mọi lần
+///   nhấn phím gọi `on_key` (cần `&mut self`) nên đánh dấu dựng lại, kể cả Tab chỉ đổi focus; `on_key` trả
+///   [`EventFlow::Handled`] thì UI xin **một** khung (phím tắt thường đổi trạng thái), trả `Continue` thì
+///   không (phím đi tiếp theo thứ tự ở `dispatch`; app tự xin khung nếu đã đổi trạng thái);
+/// - `Woken` và `Frame` chỉ tới `on_platform_event`, KHÔNG tự xin khung; `FocusChanged` cũng tới đó, và UI
+///   ghi nhớ trạng thái focus của cửa sổ (xin khung khi đổi, vì vòng focus vẽ khác), mất focus thì huỷ capture;
 /// - `Timer(id)` chỉ tới app khi `id` không phải hẹn giờ nội bộ của UI;
 /// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
@@ -304,9 +396,24 @@ pub struct UiApp<A: Ui> {
     dirty: bool,
     ui_timers: HashSet<TimerId>,
     ime_area: Option<Rect>,
+    index: InputIndex<A::Msg>,
+    input: InputState,
     present: bool,
     view_count: usize,
     last_error: Option<UiError>,
+}
+
+/// Dựng [`Env`] từ các trường rời của `UiApp` (mượn tách nhau nên `self.app` vẫn dùng được).
+macro_rules! env {
+    ($app:expr, $host:expr) => {
+        Env {
+            index: &$app.index,
+            runtime: &mut $app.runtime,
+            input: &mut $app.input,
+            host: &mut *$host,
+            ui_timers: &mut $app.ui_timers,
+        }
+    };
 }
 
 impl<A: Ui> fmt::Debug for UiApp<A> {
@@ -341,6 +448,8 @@ where
             dirty: true,
             ui_timers: HashSet::new(),
             ime_area: None,
+            index: InputIndex::default(),
+            input: InputState::default(),
             present: true,
             view_count: 0,
             last_error: None,
@@ -352,6 +461,15 @@ where
     #[must_use]
     pub fn with_draw(mut self, present: bool) -> Self {
         self.present = present;
+        self
+    }
+
+    /// Experimental: Đổi hợp phím thoát focus (mặc định `Ctrl+Shift+F6`): chuyển focus sang widget focus được
+    /// kế tiếp nằm ngoài cây con của widget đang focus, hoặc bỏ focus nếu không còn ai. Là lối thoát khi một
+    /// widget giữ Tab (WCAG 2.1.2). `None` tắt hợp phím này (app nên có lối thoát khác).
+    #[must_use]
+    pub fn with_focus_escape(mut self, chord: Option<KeyChord>) -> Self {
+        self.input.focus_escape = chord;
         self
     }
 
@@ -377,6 +495,18 @@ where
         &self.layout
     }
 
+    /// Experimental: Số lần nhấp liên tiếp của lần nhấn nút chính gần nhất (xem `dispatch`: hẹn giờ 500 ms);
+    /// 0 nếu chưa nhấn lần nào.
+    pub fn click_count(&self) -> u32 {
+        self.input.click_count()
+    }
+
+    /// Experimental: Mọi widget nhận click hoặc focus (không vô hiệu) của khung đã dựng gần nhất, theo thứ
+    /// tự cây. Dùng với [`audit_targets`](crate::testing::audit_targets).
+    pub fn interactive_ids(&self) -> Vec<WidgetId> {
+        self.index.interactive_ids()
+    }
+
     /// Experimental: Số lần `Ui::view` đã được gọi.
     pub fn view_count(&self) -> usize {
         self.view_count
@@ -390,6 +520,7 @@ where
     /// Experimental: Xử lý một sự kiện nền tảng (quy tắc ở tài liệu của kiểu). `host` là
     /// [`Context`] của engine hoặc [`FakeHost`](crate::testing::FakeHost) trong test.
     pub fn handle(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
+        dispatch::event_started(&mut self.input, &event);
         match &event {
             PlatformEvent::RedrawRequested => self.redraw(host),
             PlatformEvent::Resized { size, scale_factor } => {
@@ -397,26 +528,100 @@ where
                 self.scale = *scale_factor;
                 self.dirty = true;
                 host.request_redraw();
-                self.forward(&event, host);
+                self.forward(&event, None, host);
             }
             PlatformEvent::Timer(id) => {
                 if self.ui_timers.remove(id) {
-                    // Hẹn giờ nội bộ của UI: không tới app (U6 xử lý nhấp đúp ở đây).
+                    // Hẹn giờ nội bộ của UI (hạn nhấp đúp): không tới app.
+                    self.input.click_timer_fired(*id);
                 } else {
-                    self.forward(&event, host);
+                    self.forward(&event, None, host);
                 }
             }
             PlatformEvent::CloseRequested => {
-                if self.forward(&event, host) == EventFlow::Continue {
+                if self.forward(&event, None, host) == EventFlow::Continue {
                     host.exit();
                 }
             }
             PlatformEvent::FocusChanged(focused) => {
+                let changed = self.window_focused != *focused;
                 self.window_focused = *focused;
-                self.forward(&event, host);
+                if !*focused {
+                    dispatch::window_focus_lost(&mut env!(self, host));
+                }
+                // Vòng focus vẽ khác theo trạng thái cửa sổ; mất focus còn có thể vừa nhả trạng thái nhấn.
+                if changed || !*focused {
+                    host.request_redraw();
+                }
+                self.forward(&event, None, host);
+            }
+            PlatformEvent::PointerMoved { position } => {
+                let routed = dispatch::pointer_moved(&mut env!(self, host), *position);
+                self.finish(routed, &event, host);
+            }
+            PlatformEvent::PointerLeft => {
+                let routed = dispatch::pointer_left(&mut env!(self, host));
+                self.finish(routed, &event, host);
+            }
+            PlatformEvent::PointerButton {
+                button,
+                state,
+                position,
+            } => {
+                let routed =
+                    dispatch::pointer_button(&mut env!(self, host), *button, *state, *position);
+                self.finish(routed, &event, host);
+            }
+            PlatformEvent::Key {
+                key,
+                physical,
+                state,
+                repeat,
+                modifiers,
+                ..
+            } => {
+                // Nhấn, lặp và nhả của cùng một phím được ghép bằng `physical` (`crate::keyboard`).
+                let routed = match state {
+                    ButtonState::Pressed => {
+                        let press = KeyPress::new(key.clone(), *modifiers, *repeat);
+                        if self.run_on_key(&press, host) == EventFlow::Handled {
+                            dispatch::key_handled_by_app(
+                                &mut env!(self, host),
+                                key,
+                                *physical,
+                                *modifiers,
+                                *repeat,
+                            );
+                            // Phím tắt đã dùng phím: coi như trạng thái app đã đổi, xin khung để nó hiện ra.
+                            host.request_redraw();
+                            return;
+                        }
+                        dispatch::key_pressed(
+                            &mut env!(self, host),
+                            key,
+                            *physical,
+                            *modifiers,
+                            *repeat,
+                        )
+                    }
+                    ButtonState::Released => {
+                        dispatch::key_released(&mut env!(self, host), key, *physical)
+                    }
+                };
+                self.finish(routed, &event, host);
+            }
+            PlatformEvent::TextInput(_) => {
+                let routed = dispatch::text_input(&mut env!(self, host));
+                self.finish(routed, &event, host);
+            }
+            PlatformEvent::ImeEnabled
+            | PlatformEvent::ImeDisabled
+            | PlatformEvent::ImePreedit { .. } => {
+                let routed = dispatch::ime_to_focused(&mut env!(self, host));
+                self.finish(routed, &event, host);
             }
             _ => {
-                self.forward(&event, host);
+                self.forward(&event, None, host);
             }
         }
     }
@@ -433,6 +638,10 @@ where
                 ime_area: &mut self.ime_area,
                 viewport: self.size,
                 scale_factor: self.scale,
+                runtime: &mut self.runtime,
+                focus: &self.index.focus,
+                pending_focus: &mut self.input.keyboard.pending_focus,
+                target: None,
             };
             for message in messages {
                 any = true;
@@ -445,27 +654,14 @@ where
         }
     }
 
-    /// Hẹn giờ nội bộ của UI: đến hạn thì `Timer(id)` không tới app.
-    #[cfg_attr(not(test), allow(dead_code))] // U6 (nhận diện nhấp đúp) dùng.
-    pub(crate) fn set_ui_timer(
+    /// Chuyển một sự kiện cho `Ui::on_platform_event` và đánh dấu dựng lại. `target`: widget mà sự kiện được
+    /// gửi tới (`UiCx::event_target`).
+    fn forward(
         &mut self,
+        event: &PlatformEvent,
+        target: Option<&WidgetId>,
         host: &mut dyn UiHost,
-        delay: Duration,
-    ) -> Result<TimerId, Error> {
-        let id = host.set_timer_after(delay)?;
-        self.ui_timers.insert(id);
-        Ok(id)
-    }
-
-    /// Huỷ một hẹn giờ nội bộ của UI chưa bắn; `false` nếu id không phải hẹn nội bộ đang chờ (id lạ, đã bắn
-    /// hoặc đã huỷ). Hẹn của app không bị huỷ ở đây (dùng [`UiCx::cancel_timer`]).
-    #[cfg_attr(not(test), allow(dead_code))] // U6 (nhận diện nhấp đúp) dùng.
-    pub(crate) fn cancel_ui_timer(&mut self, host: &mut dyn UiHost, id: TimerId) -> bool {
-        self.ui_timers.remove(&id) && host.cancel_timer(id)
-    }
-
-    /// Chuyển một sự kiện cho `Ui::on_platform_event` và đánh dấu dựng lại.
-    fn forward(&mut self, event: &PlatformEvent, host: &mut dyn UiHost) -> EventFlow {
+    ) -> EventFlow {
         self.dirty = true;
         let mut cx = UiCx {
             host,
@@ -473,8 +669,41 @@ where
             ime_area: &mut self.ime_area,
             viewport: self.size,
             scale_factor: self.scale,
+            runtime: &mut self.runtime,
+            focus: &self.index.focus,
+            pending_focus: &mut self.input.keyboard.pending_focus,
+            target,
         };
         self.app.on_platform_event(event, &mut cx)
+    }
+
+    /// Bước 1.1 (và 2) của thứ tự phím: phím tắt cấp app. Như mọi chỗ app có `&mut self`, đánh dấu dựng lại
+    /// `view`; xin khung khi `Handled` là việc của `handle`.
+    fn run_on_key(&mut self, press: &KeyPress, host: &mut dyn UiHost) -> EventFlow {
+        self.dirty = true;
+        let mut cx = UiCx {
+            host,
+            dirty: &mut self.dirty,
+            ime_area: &mut self.ime_area,
+            viewport: self.size,
+            scale_factor: self.scale,
+            runtime: &mut self.runtime,
+            focus: &self.index.focus,
+            pending_focus: &mut self.input.keyboard.pending_focus,
+            target: None,
+        };
+        self.app.on_key(press, &mut cx)
+    }
+
+    /// Áp kết quả một bước input: thông điệp widget (một sự kiện, một khung) rồi, nếu không widget nào nhận,
+    /// chuyển sự kiện gốc cho `on_platform_event`.
+    fn finish(&mut self, routed: Routed<A::Msg>, event: &PlatformEvent, host: &mut dyn UiHost) {
+        if !routed.messages.is_empty() {
+            self.post(routed.messages, host);
+        }
+        if routed.forward {
+            self.forward(event, routed.target.as_ref(), host);
+        }
     }
 
     fn redraw(&mut self, host: &mut dyn UiHost) {
@@ -503,17 +732,31 @@ where
         }
     }
 
-    /// `view → reconcile → layout`. Giao dịch: lỗi giữ nguyên cây, layout, theme VÀ runtime (state widget,
-    /// pointer capture) của khung trước. `reconcile` chạy trên bản sao của runtime; chỉ khi layout cũng
+    /// `view → reconcile → layout`. Giao dịch: lỗi giữ nguyên cây, layout, chỉ mục input, theme VÀ runtime
+    /// (state widget, pointer capture, focus) của khung trước. `reconcile` chạy trên bản sao của runtime; chỉ khi layout cũng
     /// thành công bản sao mới thay bản cũ (layout có thể đọc state đã reconcile nên không thể chạy trước).
     fn rebuild(&mut self, host: &mut dyn UiHost) -> Result<(), UiError> {
         let theme = self.app.theme();
         let tree = self.app.view();
         self.view_count += 1;
         let mut runtime = self.runtime.clone();
-        runtime.reconcile(&tree)?;
+        let report = runtime.reconcile(&tree)?;
         let input = LayoutInput::new(self.size, self.scale, &theme);
         let tree_layout = layout(&tree, &input, &mut HostMeasure(host), &runtime)?;
+        // Từ đây không còn lỗi nào: chỉ mục input, focus đang chờ và hover được chốt cùng khung.
+        let index = InputIndex::build(&tree, &tree_layout);
+        let wanted = self.input.keyboard.pending_focus.take();
+        dispatch::settle_focus(&index.focus, &mut runtime, wanted);
+        dispatch::settle_capture(&index, &mut runtime);
+        let gone: Vec<WidgetId> = report
+            .removed
+            .iter()
+            .chain(&report.reset)
+            .cloned()
+            .collect();
+        self.input.keyboard.frame_committed(&gone);
+        dispatch::sync_pointer(&index, &mut runtime, &mut self.input, host, false);
+        self.index = index;
         self.runtime = runtime;
         self.theme = theme;
         self.layout = tree_layout;
@@ -525,8 +768,9 @@ where
         let Some(tree) = &self.tree else {
             return Ok(DisplayList::new());
         };
-        let input =
-            PaintInput::new(&self.theme, self.scale).with_window_focused(self.window_focused);
+        let input = PaintInput::new(&self.theme, self.scale)
+            .with_focused(self.runtime.focused())
+            .with_window_focused(self.window_focused);
         paint(tree, &self.layout, &self.runtime, &input)
     }
 }
@@ -569,46 +813,6 @@ mod tests {
             self.seen.push(event.clone());
             EventFlow::Continue
         }
-    }
-
-    #[test]
-    fn ui_timers_never_reach_the_app_but_app_timers_do() {
-        let mut app = UiApp::new(Silent { seen: Vec::new() });
-        let mut host = FakeHost::new();
-        let ui_id = app
-            .set_ui_timer(&mut host, Duration::from_millis(10))
-            .unwrap();
-        let app_id = host.set_timer_after(Duration::from_millis(10)).unwrap();
-        assert_ne!(ui_id, app_id);
-        let fired = host.advance(Duration::from_millis(10));
-        assert_eq!(fired.len(), 2);
-        for timer in fired {
-            if let crate::testing::FiredTimer::Notify(id) = timer {
-                app.handle(PlatformEvent::Timer(id), &mut host);
-            }
-        }
-        assert_eq!(app.app().seen, [PlatformEvent::Timer(app_id)]);
-        // Một hẹn giờ nội bộ chỉ được nhận diện một lần: id đã dùng thì coi như của app.
-        app.handle(PlatformEvent::Timer(ui_id), &mut host);
-        assert_eq!(app.app().seen.len(), 2);
-    }
-
-    #[test]
-    fn a_cancelled_ui_timer_never_fires_and_app_timers_are_left_alone() {
-        let mut app = UiApp::new(Silent { seen: Vec::new() });
-        let mut host = FakeHost::new();
-        let ui_id = app
-            .set_ui_timer(&mut host, Duration::from_millis(10))
-            .unwrap();
-        let app_id = host.set_timer_after(Duration::from_millis(10)).unwrap();
-        // Hẹn của app không phải hẹn nội bộ: không huỷ được qua đường này.
-        assert!(!app.cancel_ui_timer(&mut host, app_id));
-        assert_eq!(host.pending_timers(), 2);
-        assert!(app.cancel_ui_timer(&mut host, ui_id));
-        assert!(!app.cancel_ui_timer(&mut host, ui_id), "huỷ lần hai");
-        assert_eq!(host.pending_timers(), 1);
-        let fired = host.advance(Duration::from_millis(10));
-        assert_eq!(fired, [crate::testing::FiredTimer::Notify(app_id)]);
     }
 
     #[test]

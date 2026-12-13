@@ -301,7 +301,7 @@ fn resolve(layers: &[Color], text: Option<Color>) -> Color {
 /// instance (mỗi ký tự một instance 64 byte) TRƯỚC khi kiểm span. Ngân sách mặc định `ResourceBudget` là 1 GiB cho
 /// GPU và CPU, nên tối đa `(1 << 30) / 64` ký tự khi khung chưa giữ gì khác. Ngân sách thật còn phụ thuộc cấu hình
 /// (`ResourceBudget`), atlas, viewport và mọi primitive đã vẽ trước trong khung; audit không biết các giá trị đó,
-/// nên dùng mặc định này (xem phần giới hạn của [`audit_text_contrast`]). Rev engine được ghim: `1f6d193`.
+/// nên dùng mặc định này (xem phần giới hạn của [`audit_text_contrast`]). Rev engine được ghim: `ca8b31a`.
 const DEFAULT_MAX_DRAWN_CHARS: usize = (1 << 30) / 64;
 
 /// Phần đầu của `text` mà engine thực sự dàn và vẽ: tối đa `max_chars` ký tự (cắt ở ranh giới ký tự, như
