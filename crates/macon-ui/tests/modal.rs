@@ -600,8 +600,18 @@ fn a_modal_opening_while_a_lower_button_is_pressed_cancels_that_click() {
     h.hover(spot);
     pointer(&mut h, ButtonState::Pressed, spot);
     h.post([Msg::Open]);
+    assert!(
+        !h.ui_app().runtime().state(&under()).expect("có").pressed,
+        "nút dưới hết bị nhấn khi modal mở"
+    );
+    // Modal đóng trước khi nhả: nhả lên nút cũ cũng không phát nhấp (capture đã bị huỷ lúc modal mở).
+    h.post([Msg::Close]);
     pointer(&mut h, ButtonState::Released, spot);
-    assert_eq!(h.app().msgs, [Msg::Open], "không có Press(under)");
+    assert_eq!(
+        h.app().msgs,
+        [Msg::Open, Msg::Close],
+        "không có Press(under)"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
