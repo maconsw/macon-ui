@@ -1,0 +1,296 @@
+//! Test của bộ icon tạm (U-ICON): vẽ nằm trong `rect`, nhãn khác nhau, snap pixel, rect hỏng và golden.
+//! Chạy thuần CPU, không font, không GPU.
+
+use std::collections::HashSet;
+
+use macon_ui::engine::display_list::{DisplayList, Primitive, RectPrimitive, TextPrimitive};
+use macon_ui::engine::geometry::{Color, Point, Rect, Size};
+use macon_ui::icons::Icon;
+use macon_ui::styles::audit_text_contrast;
+use macon_ui::testing::{assert_golden, dump_display_list};
+use macon_ui::themes::Theme;
+
+const EPS: f32 = 1.0e-3;
+
+fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+    Rect::new(Point::new(x, y), Size::new(w, h))
+}
+
+fn paint(icon: Icon, r: Rect, scale: f32) -> DisplayList {
+    let theme = Theme::light();
+    let mut out = DisplayList::new();
+    icon.paint_scaled(r, theme.colors.on_surface, &theme, scale, &mut out);
+    out
+}
+
+fn inside(outer: Rect, inner: Rect) -> bool {
+    inner.origin.x >= outer.origin.x - EPS
+        && inner.origin.y >= outer.origin.y - EPS
+        && inner.origin.x + inner.size.width <= outer.origin.x + outer.size.width + EPS
+        && inner.origin.y + inner.size.height <= outer.origin.y + outer.size.height + EPS
+}
+
+fn rects(list: &DisplayList) -> Vec<&RectPrimitive> {
+    list.iter()
+        .filter_map(|p| match p {
+            Primitive::Rect(r) => Some(r),
+            _ => None,
+        })
+        .collect()
+}
+
+fn texts(list: &DisplayList) -> Vec<&TextPrimitive> {
+    list.iter()
+        .filter_map(|p| match p {
+            Primitive::Text(t) => Some(t),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn all_lists_every_icon_once() {
+    let set: HashSet<Icon> = Icon::ALL.into_iter().collect();
+    assert_eq!(set.len(), Icon::ALL.len());
+    assert_eq!(Icon::ALL.len(), 13);
+}
+
+#[test]
+fn every_icon_paints_something_inside_its_rect() {
+    let cells = [
+        rect(0.0, 0.0, 16.0, 16.0),
+        rect(10.5, 7.25, 16.0, 16.0),
+        rect(3.0, 4.0, 24.0, 12.0),
+        rect(3.0, 4.0, 12.0, 24.0),
+        rect(0.0, 0.0, 6.0, 6.0),
+    ];
+    for icon in Icon::ALL {
+        for cell in cells {
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                let list = paint(icon, cell, scale);
+                assert!(!list.is_empty(), "{icon:?} {cell:?} x{scale}: không vẽ gì");
+                for r in rects(&list) {
+                    assert!(
+                        inside(cell, r.rect),
+                        "{icon:?} {cell:?} x{scale}: rect {:?} ra ngoài",
+                        r.rect
+                    );
+                }
+                for t in texts(&list) {
+                    assert!(
+                        cell.contains(t.origin),
+                        "{icon:?} {cell:?} x{scale}: gốc chữ {:?} ra ngoài",
+                        t.origin
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn glyph_icons_draw_one_text_and_rect_icons_draw_only_rects() {
+    let cell = rect(0.0, 0.0, 16.0, 16.0);
+    let theme = Theme::light();
+    for icon in Icon::ALL {
+        let list = paint(icon, cell, 1.0);
+        match icon.glyph() {
+            Some(g) => {
+                assert!(!g.is_empty(), "{icon:?}");
+                let t = texts(&list);
+                assert_eq!(t.len(), 1, "{icon:?}");
+                assert_eq!(t[0].text, g);
+                assert_eq!(t[0].color, theme.colors.on_surface);
+                assert!(rects(&list).is_empty(), "{icon:?}");
+                assert!(t[0].style.size > 0.0 && t[0].style.size <= 16.0);
+            }
+            None => {
+                assert!(matches!(icon, Icon::Plus | Icon::Menu));
+                assert!(texts(&list).is_empty(), "{icon:?}");
+                assert!(!rects(&list).is_empty(), "{icon:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn glyphs_are_distinct() {
+    let glyphs: Vec<&str> = Icon::ALL.iter().filter_map(|i| i.glyph()).collect();
+    assert_eq!(glyphs.len(), 11);
+    let set: HashSet<&str> = glyphs.iter().copied().collect();
+    assert_eq!(set.len(), glyphs.len());
+}
+
+#[test]
+fn labels_are_non_empty_and_pairwise_distinct() {
+    let labels: Vec<&str> = Icon::ALL.iter().map(|i| i.label()).collect();
+    assert!(labels.iter().all(|l| !l.trim().is_empty()));
+    let set: HashSet<&str> = labels.iter().copied().collect();
+    assert_eq!(set.len(), labels.len(), "nhãn trùng: {labels:?}");
+}
+
+#[test]
+fn status_icons_differ_by_label_not_only_by_colour() {
+    let status = [
+        Icon::StatusWorking,
+        Icon::StatusWaiting,
+        Icon::StatusDone,
+        Icon::StatusError,
+        Icon::StatusIdle,
+    ];
+    let labels: HashSet<&str> = status.iter().map(|i| i.label()).collect();
+    assert_eq!(labels.len(), status.len());
+    let glyphs: HashSet<Option<&str>> = status.iter().map(|i| i.glyph()).collect();
+    assert_eq!(glyphs.len(), status.len(), "hình dạng cũng phải khác nhau");
+    assert_eq!(Icon::StatusWaiting.label(), "Đang chờ bạn");
+}
+
+#[test]
+fn rect_strokes_are_pixel_snapped_and_at_least_one_pixel() {
+    for icon in [Icon::Plus, Icon::Menu] {
+        for scale in [1.0_f32, 1.25, 1.5, 2.0, 3.0] {
+            for cell in [rect(0.0, 0.0, 16.0, 16.0), rect(5.3, 9.7, 20.0, 20.0)] {
+                let list = paint(icon, cell, scale);
+                for r in rects(&list) {
+                    let Rect { origin, size } = r.rect;
+                    for v in [
+                        origin.x,
+                        origin.y,
+                        origin.x + size.width,
+                        origin.y + size.height,
+                    ] {
+                        let px = v * scale;
+                        assert!(
+                            (px - px.round()).abs() < EPS,
+                            "{icon:?} x{scale}: cạnh {v} không nằm trên lưới pixel"
+                        );
+                    }
+                    let thin = size.width.min(size.height) * scale;
+                    assert!(thin >= 1.0 - EPS, "{icon:?} x{scale}: nét mảnh hơn 1 px");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn stroke_is_about_one_and_a_half_dp() {
+    // Ô 16 dp, scale 2: nét 1,5 dp = 3 px vật lý đúng.
+    let list = paint(Icon::Menu, rect(0.0, 0.0, 16.0, 16.0), 2.0);
+    let bars = rects(&list);
+    assert_eq!(bars.len(), 3);
+    for b in &bars {
+        assert!((b.rect.size.height - 1.5).abs() < EPS, "{:?}", b.rect);
+    }
+}
+
+#[test]
+fn plus_pieces_do_not_overlap() {
+    let list = paint(Icon::Plus, rect(0.0, 0.0, 16.0, 16.0), 1.0);
+    let bars: Vec<Rect> = rects(&list).iter().map(|r| r.rect).collect();
+    assert_eq!(bars.len(), 3);
+    for (i, a) in bars.iter().enumerate() {
+        for b in &bars[i + 1..] {
+            let w = (a.origin.x + a.size.width).min(b.origin.x + b.size.width)
+                - a.origin.x.max(b.origin.x);
+            let h = (a.origin.y + a.size.height).min(b.origin.y + b.size.height)
+                - a.origin.y.max(b.origin.y);
+            assert!(w <= EPS || h <= EPS, "{a:?} chồng {b:?}");
+        }
+    }
+}
+
+#[test]
+fn invalid_rects_and_scales_do_not_panic() {
+    let theme = Theme::light();
+    let nan = f32::NAN;
+    let bad = [
+        rect(0.0, 0.0, 0.0, 16.0),
+        rect(0.0, 0.0, 16.0, 0.0),
+        rect(0.0, 0.0, -4.0, 16.0),
+        rect(nan, 0.0, 16.0, 16.0),
+        rect(0.0, 0.0, f32::INFINITY, 16.0),
+        rect(0.0, f32::NEG_INFINITY, 16.0, 16.0),
+    ];
+    for icon in Icon::ALL {
+        for r in bad {
+            let mut out = DisplayList::new();
+            icon.paint(r, Color::BLACK, &theme, &mut out);
+            assert!(out.is_empty(), "{icon:?} {r:?}");
+        }
+        for scale in [nan, 0.0, -2.0, f32::INFINITY] {
+            let list = paint(icon, rect(0.0, 0.0, 16.0, 16.0), scale);
+            assert!(!list.is_empty(), "{icon:?} scale {scale}");
+        }
+    }
+}
+
+#[test]
+fn tiny_rects_stay_inside() {
+    for icon in [Icon::Plus, Icon::Menu] {
+        for side in [0.5_f32, 1.0, 2.0, 3.0] {
+            let cell = rect(7.0, 7.0, side, side);
+            for r in rects(&paint(icon, cell, 1.0)) {
+                assert!(inside(cell, r.rect), "{icon:?} {side}: {:?}", r.rect);
+            }
+        }
+    }
+}
+
+#[test]
+fn paint_matches_paint_scaled_at_scale_one() {
+    let theme = Theme::dark();
+    let cell = rect(2.0, 3.0, 16.0, 16.0);
+    for icon in Icon::ALL {
+        let (mut a, mut b) = (DisplayList::new(), DisplayList::new());
+        icon.paint(cell, Color::WHITE, &theme, &mut a);
+        icon.paint_scaled(cell, Color::WHITE, &theme, 1.0, &mut b);
+        assert_eq!(dump_display_list(&a), dump_display_list(&b), "{icon:?}");
+    }
+}
+
+/// Bảng mẫu: mỗi icon một ô 16 dp trên nền `surface`, cách nhau 8 dp, màu theo vai trò.
+fn sheet(theme: &Theme) -> DisplayList {
+    let c = &theme.colors;
+    let mut list = DisplayList::new();
+    let (cell, gap, pad) = (16.0, 8.0, 8.0);
+    let width = pad * 2.0 + Icon::ALL.len() as f32 * cell + (Icon::ALL.len() as f32 - 1.0) * gap;
+    list.push_rect(RectPrimitive::new(
+        rect(0.0, 0.0, width, cell + pad * 2.0),
+        c.surface,
+    ));
+    for (i, icon) in Icon::ALL.into_iter().enumerate() {
+        let color = match icon {
+            Icon::StatusWorking => c.primary,
+            Icon::StatusWaiting => c.warning,
+            Icon::StatusDone => c.success,
+            Icon::StatusError => c.error,
+            Icon::StatusIdle => c.text_secondary,
+            _ => c.on_surface,
+        };
+        let x = pad + i as f32 * (cell + gap);
+        icon.paint_scaled(rect(x, pad, cell, cell), color, theme, 2.0, &mut list);
+    }
+    list
+}
+
+#[test]
+fn sheet_has_no_contrast_issues_in_both_themes() {
+    for theme in [Theme::light(), Theme::dark()] {
+        let list = sheet(&theme);
+        let issues = audit_text_contrast(&list, theme.colors.background);
+        assert!(issues.is_empty(), "{issues:?}");
+    }
+}
+
+#[test]
+fn all_light_matches_golden() {
+    let list = sheet(&Theme::light());
+    assert_golden(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/golden/icons/all_light.txt"
+        ),
+        &dump_display_list(&list),
+    );
+}
