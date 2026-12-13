@@ -520,21 +520,18 @@ where
     }
 
     /// Experimental: Widget người dùng với tới được ở khung đã dựng gần nhất: nhận click hoặc focus, không vô hiệu,
-    /// vùng thấy được không rỗng, và nằm trong **phạm vi modal** (khi có modal: chỉ cây con của modal trên cùng; widget
-    /// bên dưới modal không có mặt), theo thứ tự cây. Dùng với [`audit_targets`](crate::testing::audit_targets).
+    /// vùng thấy được không rỗng (hộp giao clip giao **cửa sổ**: widget nằm hoàn toàn ngoài cửa sổ không có mặt, trong
+    /// modal hay không), và nằm trong **phạm vi modal** (khi có modal: chỉ cây con của modal trên cùng; widget bên dưới
+    /// modal không có mặt), theo thứ tự cây. Dùng với [`audit_targets`](crate::testing::audit_targets).
     pub fn interactive_ids(&self) -> Vec<WidgetId> {
         self.index.interactive_ids()
     }
 
     /// Phần nhìn thấy của widget `id` ở khung đã dựng gần nhất, đúng như hit-test thấy: `rect` giao clip của chỉ mục
-    /// input (trong modal đã giao viewport) rồi giao viewport (rect của gốc). `None` nếu `id` không có trong chỉ mục.
-    /// Có thể rỗng (rộng hoặc cao 0).
+    /// input (clip đó đã giao viewport, tức rect của gốc). `None` nếu `id` không có trong chỉ mục. Có thể rỗng (rộng
+    /// hoặc cao 0).
     pub(crate) fn hit_region(&self, id: &WidgetId) -> Option<Rect> {
-        let region = self.index.hit_region(id)?;
-        Some(match self.layout.nodes().first() {
-            Some(root) => crate::layouts::intersect(region, root.rect),
-            None => region,
-        })
+        self.index.hit_region(id)
     }
 
     /// Experimental: Số lần `Ui::view` đã được gọi.

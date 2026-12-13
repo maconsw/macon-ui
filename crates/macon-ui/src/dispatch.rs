@@ -92,13 +92,12 @@
 //!
 //! # Widget có vùng rỗng
 //!
-//! Widget có **vùng thấy được rỗng** là widget mà `rect` giao `clip` (chỉ `rect` nếu không bị cắt) rộng hoặc cao
-//! bằng 0 (hoặc không hữu hạn): hoặc `rect` đã có một chiều bằng 0 (kể cả không có `clip`, kể cả viewport 0),
-//! hoặc `rect` bị cắt hoàn toàn (ví dụ nút cuộn khỏi vùng nhìn của `ScrollView`). Riêng widget trong cây con của
-//! một modal, vùng thấy được còn bị cắt theo **viewport** (rect của gốc): widget của modal nằm hoàn toàn ngoài cửa sổ
-//! (nội dung cao hơn cửa sổ) cũng có vùng rỗng. Ngoài modal, widget tràn khỏi cửa sổ vẫn như cũ (chờ U7 cuộn bằng
-//! tay; xem cuối mục). Vùng rỗng không có chỗ để
-//! trỏ vào, nên cả hai trường hợp cùng một chính sách: không bấm được (hit-test; `Rect::contains` đã loại
+//! Widget có **vùng thấy được rỗng** là widget mà `rect` giao `clip` giao **viewport** (rect của gốc, tức cửa sổ)
+//! rộng hoặc cao bằng 0 (hoặc không hữu hạn): hoặc `rect` đã có một chiều bằng 0 (kể cả viewport 0), hoặc `rect`
+//! bị cắt hoàn toàn (ví dụ nút cuộn khỏi vùng nhìn của `ScrollView`), hoặc `rect` nằm hoàn toàn ngoài cửa sổ (cột
+//! tràn khỏi cửa sổ, nội dung modal cao hơn cửa sổ). Một quy tắc cho mọi widget, trong modal hay không (review
+//! overlay-r3). Vùng rỗng không có chỗ để
+//! trỏ vào, nên mọi trường hợp cùng một chính sách: không bấm được (hit-test; `Rect::contains` đã loại
 //! `rect` kích thước 0), **không vào thứ tự focus** (Tab/Shift+Tab, `UiCx::focus`, `focus_next`/`focus_prev`,
 //! thoát focus) nên không nhận Enter/Space, và không có trong `interactive_ids`.
 //! Widget đang focus mà có vùng rỗng ở khung mới thì **mất focus** (như khi bị vô hiệu: `settle_focus`);
@@ -301,8 +300,6 @@ impl<Msg: Clone> InputIndex<Msg> {
             return Self::default();
         };
         let mut nodes: Vec<InputNode<Msg>> = Vec::with_capacity(resolved.len());
-        // Nút nằm trong cây con của một modal (không tính chính nút `modal`).
-        let mut in_modal: Vec<bool> = Vec::with_capacity(resolved.len());
         let viewport = layout.nodes().first().map(|root| root.rect);
         let mut open: Vec<usize> = Vec::new();
         for (i, (id, element)) in resolved.into_iter().enumerate() {
@@ -315,17 +312,13 @@ impl<Msg: Clone> InputIndex<Msg> {
             }
             let parent = open.last().copied();
             open.push(i);
-            let inside_modal = parent.is_some_and(|p| {
-                in_modal[p] || matches!(nodes[p].behavior, Behavior::Modal { .. })
-            });
-            in_modal.push(inside_modal);
             let (rect, clip, empty) =
                 layout
                     .get(&id)
                     .map_or((Rect::default(), None, false), |node| {
-                        // Trong modal, vùng nhìn còn bị cắt theo viewport (rect của gốc): widget của modal nằm hoàn
-                        // toàn ngoài cửa sổ có vùng rỗng (mục "Widget có vùng rỗng" ở `//!`).
-                        let clip = match viewport.filter(|_| inside_modal) {
+                        // Vùng nhìn của MỌI widget bị cắt theo viewport (rect của gốc): widget nằm hoàn toàn ngoài
+                        // cửa sổ có vùng rỗng, trong modal hay không (mục "Widget có vùng rỗng" ở `//!`).
+                        let clip = match viewport {
                             Some(view) => Some(node.clip.map_or(view, |c| intersect(c, view))),
                             None => node.clip,
                         };
@@ -434,9 +427,9 @@ impl<Msg> InputIndex<Msg> {
         None
     }
 
-    /// Mọi widget nhận click hoặc focus (không vô hiệu, không có vùng rỗng) trong phạm vi modal (cả cây nếu không có
-    /// modal), theo thứ tự cây. Nhãn chỉ có `cursor_icon` không tính. Widget nằm dưới một modal không tính: người
-    /// dùng không với tới được.
+    /// Mọi widget nhận click hoặc focus (không vô hiệu, không có vùng rỗng: phần thấy được trong cửa sổ không rỗng)
+    /// trong phạm vi modal (cả cây nếu không có modal), theo thứ tự cây. Nhãn chỉ có `cursor_icon` không tính. Widget
+    /// nằm dưới một modal hay hoàn toàn ngoài cửa sổ không tính: người dùng không với tới được.
     pub fn interactive_ids(&self) -> Vec<WidgetId> {
         self.nodes[self.range()]
             .iter()
@@ -445,8 +438,8 @@ impl<Msg> InputIndex<Msg> {
             .collect()
     }
 
-    /// Vùng mà hit-test ([`InputIndex::hit`]) coi là của widget `id`: `rect` giao `clip` (trong modal, `clip` đã giao
-    /// viewport). `None` nếu `id` không có trong chỉ mục. Không xét phạm vi modal hay widget khác che lên.
+    /// Vùng mà hit-test ([`InputIndex::hit`]) coi là của widget `id`: `rect` giao `clip` (`clip` đã giao viewport).
+    /// `None` nếu `id` không có trong chỉ mục. Không xét phạm vi modal hay widget khác che lên.
     pub fn hit_region(&self, id: &WidgetId) -> Option<Rect> {
         self.node(id)
             .map(|node| node.clip.map_or(node.rect, |c| intersect(c, node.rect)))

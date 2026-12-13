@@ -106,7 +106,7 @@ where
     }
 
     /// Experimental: Nhấp nút chính vào giữa phần nhìn thấy của widget `id`: rê tới, nhấn, nhả. Phần nhìn thấy là vùng
-    /// mà hit-test dùng (hộp giao clip của chỉ mục input, trong modal đã cắt theo cửa sổ) giao cửa sổ, nên điểm nhấp
+    /// mà hit-test dùng (hộp giao clip của chỉ mục input, clip đó đã cắt theo cửa sổ), nên điểm nhấp
     /// luôn nằm trong cửa sổ và trong vùng hit-test chấp nhận. Nhấp theo toạ độ nên widget khác che lên trên sẽ nhận
     /// thay (đúng như người dùng).
     ///

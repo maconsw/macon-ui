@@ -1101,6 +1101,51 @@ fn widgets_of_a_modal_outside_the_viewport_are_neither_focusable_nor_clickable()
     );
 }
 
+/// Review overlay-r3 (nhỏ): một quy tắc vùng nhìn cho MỌI widget. Không có modal, nút nằm hoàn toàn ngoài cửa sổ cũng
+/// không có trong `interactive_ids`, không vào vòng Tab và không bấm được; nút bị mép cửa sổ cắt một phần vẫn đủ điều
+/// kiện.
+#[test]
+fn widgets_outside_the_window_are_not_interactive_without_a_modal_either() {
+    struct Tall(Vec<Msg>);
+    impl Ui for Tall {
+        type Msg = Msg;
+        fn update(&mut self, msg: Msg) {
+            self.0.push(msg);
+        }
+        fn view(&self) -> El {
+            Element::column(
+                ["a", "b", "c"]
+                    .map(|k| {
+                        Element::button(k, Msg::Press(k))
+                            .with_key(k)
+                            .height(Length::Fixed(40.0))
+                    })
+                    .to_vec(),
+            )
+            .gap(0.0)
+        }
+    }
+    let mut h = Harness::new(Tall(Vec::new()), Size::new(200.0, 60.0));
+    let [a, b, c] = ["a", "b", "c"].map(|k| WidgetId::from_keys([k]));
+    let (b_rect, c_rect) = (h.rect_of(&b).unwrap(), h.rect_of(&c).unwrap());
+    assert!(
+        b_rect.origin.y < 60.0 && b_rect.origin.y + b_rect.size.height > 60.0,
+        "b bị mép cắt một phần: {b_rect:?}"
+    );
+    assert!(c_rect.origin.y >= 60.0, "c nằm dưới mép cửa sổ: {c_rect:?}");
+    assert_eq!(h.interactive_ids(), [a.clone(), b.clone()]);
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(a.clone()));
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(b.clone()));
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(a), "quay vòng, bỏ qua c ngoài cửa sổ");
+    // Con trỏ ngoài cửa sổ (đang kéo) cũng không trúng c.
+    h.click_at(centre(c_rect));
+    h.click(&b);
+    assert_eq!(h.app().0, [Msg::Press("b")]);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Review overlay-r2
 // ---------------------------------------------------------------------------------------------
