@@ -371,6 +371,76 @@ fn input_at_time_zero_hits_the_previous_layout_only_when_rerunning() {
     assert!(reused.last_error().is_none(), "{:?}", reused.last_error());
 }
 
+/// Hai nút cùng nhãn (nên cùng kích thước) xếp dọc; `flipped` đổi chỗ chúng. Thông điệp 1 là nút `a`, 2 là `b`.
+#[derive(Default)]
+struct Swap {
+    flipped: bool,
+    a: u32,
+    b: u32,
+}
+
+impl Ui for Swap {
+    type Msg = u8;
+
+    fn update(&mut self, msg: u8) {
+        match msg {
+            1 => self.a += 1,
+            _ => self.b += 1,
+        }
+    }
+
+    fn view(&self) -> Element<u8> {
+        let a = Element::button("same", 1).with_key("a");
+        let b = Element::button("same", 2).with_key("b");
+        Element::column(if self.flipped { vec![b, a] } else { vec![a, b] })
+    }
+}
+
+/// Input mốc `0` của lượt chạy lại hit-test trên layout CŨ, không phải layout dựng ở khung đầu của lượt đó:
+/// sau lượt một, `view` đổi chỗ hai nút nên điểm nhấp cũ nằm trên `a` ở layout cũ nhưng trên `b` ở layout mới.
+#[test]
+fn a_rerun_click_at_time_zero_lands_on_the_old_layout_button_not_the_new_one() {
+    let (a_id, b_id) = (WidgetId::from_keys(["a"]), WidgetId::from_keys(["b"]));
+    let mut ui = UiApp::new(Swap::default()).with_draw(false);
+    if or_skip(
+        "rerun-swap-first",
+        run_scripted_app(&mut ui, SIZE, Vec::new(), ms(10)),
+    )
+    .is_none()
+    {
+        return;
+    }
+    let old_a = ui.layout().get(&a_id).expect("nút a").rect;
+    let old_b = ui.layout().get(&b_id).expect("nút b").rect;
+    let point = Point::new(
+        old_a.origin.x + old_a.size.width / 2.0,
+        old_a.origin.y + old_a.size.height / 2.0,
+    );
+    assert!(
+        old_a.contains(point) && !old_b.contains(point),
+        "{old_a:?} {old_b:?}"
+    );
+
+    // Lượt hai: `view` kế tiếp đổi chỗ hai nút. Nhấp mốc 0 (trước khung đầu của lượt) rồi nhấp lại ở 5 ms (sau
+    // khung đã dựng với bố cục mới), cùng một điểm.
+    ui.app_mut().flipped = true;
+    let mut script = click_events(Duration::ZERO, point);
+    script.extend(click_events(ms(5), point));
+    run_scripted_app(&mut ui, SIZE, script, ms(50)).expect("lượt chạy lại");
+    assert!(ui.last_error().is_none(), "{:?}", ui.last_error());
+    assert_eq!(
+        (ui.app().a, ui.app().b),
+        (1, 1),
+        "mốc 0 trúng `a` (layout cũ), mốc 5 ms trúng `b` (layout mới)"
+    );
+    let new_a = ui.layout().get(&a_id).expect("nút a").rect;
+    let new_b = ui.layout().get(&b_id).expect("nút b").rect;
+    assert!(
+        new_b.contains(point) && !new_a.contains(point),
+        "layout cuối phải đã đổi chỗ: a={new_a:?} b={new_b:?}"
+    );
+}
+
 /// Ngân sách công việc XÁC ĐỊNH (đếm, không đo giờ): số lần `view` đúng bằng số lần trạng thái app đổi thật
 /// (cộng khung đầu), không phụ thuộc số lần rê chuột; mỗi sự kiện kịch bản gây tối đa một khung.
 #[test]
