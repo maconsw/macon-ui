@@ -1195,6 +1195,340 @@ fn losing_window_focus_between_press_and_release_cancels_the_click() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Chuỗi nhấp: lần nhấn bị huỷ không để lại gì (Codex list-r1 #1)
+// ---------------------------------------------------------------------------------------------
+
+/// Mọi cách một lần nhấn trên hàng có thể bị huỷ giữa nhấn và nhả.
+#[derive(Debug, Clone, Copy)]
+enum Cancel {
+    ReleaseOutsideTheList,
+    ReleaseOnAnotherRow,
+    LostRelease,
+    ModalOpens,
+    RowRemoved,
+    RowScrolledAway,
+    Disabled,
+    WindowFocusLost,
+}
+
+const ALL_CANCELS: [Cancel; 8] = [
+    Cancel::ReleaseOutsideTheList,
+    Cancel::ReleaseOnAnotherRow,
+    Cancel::LostRelease,
+    Cancel::ModalOpens,
+    Cancel::RowRemoved,
+    Cancel::RowScrolledAway,
+    Cancel::Disabled,
+    Cancel::WindowFocusLost,
+];
+
+/// Nhấn hàng `first` (`a`), huỷ bằng `how`, rồi trong hạn 500 ms nhấp hàng `a`: là **một** cú nhấp đơn (`select`), không bao giờ
+/// `activate` (lần 2 của một chuỗi chưa từng hoàn tất), và số đếm là 1.
+fn press_cancel_then_click(how: Cancel) {
+    let flat = matches!(how, Cancel::RowScrolledAway);
+    let mut h = harness(if flat {
+        App::flat(300)
+    } else {
+        App::new(vec![sec("g", None, &["a", "b"])])
+    });
+    let target = if flat { "i0" } else { "a" };
+    let p = centre(rect(&h, target));
+    let other = centre(rect(&h, if flat { "i1" } else { "b" }));
+    let outside = pt(380.0, 380.0);
+    h.hover(p);
+    h.send(button_event(p, ButtonState::Pressed));
+    h.advance(Duration::from_millis(50));
+    match how {
+        Cancel::ReleaseOutsideTheList => {
+            h.hover(outside);
+            h.send(button_event(outside, ButtonState::Released));
+        }
+        Cancel::ReleaseOnAnotherRow => {
+            h.hover(other);
+            h.send(button_event(other, ButtonState::Released));
+        }
+        Cancel::LostRelease => {
+            // Lần nhả bị mất (ngoài cửa sổ): lần nhấn kế tiếp huỷ lần nhấn cũ, rồi nhả ra ngoài.
+            h.send(button_event(p, ButtonState::Pressed));
+            h.hover(outside);
+            h.send(button_event(outside, ButtonState::Released));
+        }
+        Cancel::ModalOpens => {
+            h.app_mut().modal = true;
+            h.render();
+            h.send(button_event(p, ButtonState::Released));
+            h.app_mut().modal = false;
+            h.render();
+        }
+        Cancel::RowRemoved => {
+            h.app_mut().sections[0].items.retain(|k| k != "a");
+            h.render();
+            h.send(button_event(p, ButtonState::Released));
+            h.app_mut().sections[0].items.insert(0, "a".into());
+            h.render();
+        }
+        Cancel::RowScrolledAway => {
+            h.scroll_at(pt(100.0, 100.0), -20.0);
+            h.render();
+            h.send(button_event(p, ButtonState::Released));
+            h.scroll_at(pt(100.0, 100.0), 40.0);
+            h.render();
+        }
+        Cancel::Disabled => {
+            h.app_mut().disabled = true;
+            h.render();
+            h.send(button_event(p, ButtonState::Released));
+            h.app_mut().disabled = false;
+            h.render();
+        }
+        Cancel::WindowFocusLost => {
+            h.window_focus(false);
+            h.window_focus(true);
+            h.send(button_event(p, ButtonState::Released));
+        }
+    }
+    take_log(&mut h);
+    h.advance(Duration::from_millis(100));
+    h.click(&row(target));
+    assert_eq!(
+        take_log(&mut h),
+        vec![select(target)],
+        "{how:?}: nhấp trong hạn sau lần nhấn bị huỷ phải là nhấp đơn (chọn), không phải nhấp đúp"
+    );
+    assert_eq!(h.click_count(), 1, "{how:?}: chuỗi bắt đầu lại từ 1");
+    // Cú nhấp hoàn tất ngay sau đó vẫn mở chuỗi bình thường.
+    h.advance(Duration::from_millis(100));
+    h.click(&row(target));
+    assert_eq!(take_log(&mut h), vec![activate(target)], "{how:?}");
+}
+
+#[test]
+fn a_press_cancelled_any_way_leaves_no_chain_for_the_next_click() {
+    for how in ALL_CANCELS {
+        press_cancel_then_click(how);
+    }
+}
+
+#[test]
+fn a_cancelled_press_after_a_completed_click_drops_the_chain_instead_of_resuming_it() {
+    // Nhấp hoàn tất (chuỗi lần 1), rồi hai lần nhấn nhả ra ngoài: chuỗi về `Idle` ở lần huỷ đầu. (Nếu lần nhấn bị huỷ vẫn
+    // tăng chuỗi thì nhấp kế tiếp là lần 4, chẵn, và kích hoạt.)
+    let mut h = harness(App::new(vec![sec("g", None, &["a"])]));
+    let a = centre(rect(&h, "a"));
+    let outside = pt(380.0, 380.0);
+    h.click(&row("a"));
+    for _ in 0..2 {
+        h.advance(Duration::from_millis(100));
+        h.hover(a);
+        h.send(button_event(a, ButtonState::Pressed));
+        h.hover(outside);
+        h.send(button_event(outside, ButtonState::Released));
+    }
+    take_log(&mut h);
+    h.advance(Duration::from_millis(100));
+    h.click(&row("a"));
+    assert_eq!(take_log(&mut h), vec![select("a")]);
+    assert_eq!(h.click_count(), 1);
+}
+
+/// Mô hình tham chiếu của chuỗi nhấp trên hàng: viết lại từ **bảng trạng thái** (`Idle` / `Pressed(hàng, n)` /
+/// `Completed(hàng, n, lúc)`, giờ ảo tính bằng ms; chuỗi hết hạn khi `now >= lúc + 500`), không dùng mã của widget. PRNG
+/// xorshift tự viết, hạt cố định. So sau **mỗi** thao tác: nhật ký thông điệp (lẻ chọn, chẵn kích hoạt) và số đếm dự kiến
+/// của lần nhấn gần nhất.
+mod click_model {
+    use super::*;
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum State {
+        Idle,
+        Pressed(usize, u32),
+        Completed(usize, u32, u64),
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Target {
+        Row(usize),
+        Outside,
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Op {
+        Press(Target),
+        Release(Target),
+        Advance(u64),
+        WindowFocusLost,
+    }
+
+    /// Mô hình: trạng thái chuỗi, giờ ảo, thông điệp mong đợi, số đếm dự kiến gần nhất.
+    #[derive(Default)]
+    pub struct Model {
+        state: Option<State>,
+        now: u64,
+        pub expected: Vec<Msg>,
+        last_count: u32,
+        pub completions: usize,
+        pub activations: usize,
+        pub cancels_of_pressed: usize,
+        pub expiries: usize,
+    }
+
+    const KEYS: [&str; 2] = ["a", "b"];
+
+    impl Model {
+        fn state(&self) -> State {
+            self.state.unwrap_or(State::Idle)
+        }
+
+        /// Chuỗi đã hết hạn lúc `now` thì về `Idle` (hẹn giờ 500 ms bắn khi đến hạn, `<=`).
+        fn expire(&mut self) {
+            if let State::Completed(_, _, at) = self.state()
+                && self.now >= at + 500
+            {
+                self.state = Some(State::Idle);
+                self.expiries += 1;
+            }
+        }
+
+        fn apply(&mut self, op: Op) {
+            match op {
+                Op::Advance(ms) => {
+                    self.now += ms;
+                    self.expire();
+                }
+                Op::WindowFocusLost => {
+                    if matches!(self.state(), State::Pressed(..)) {
+                        self.cancels_of_pressed += 1;
+                    }
+                    self.state = Some(State::Idle);
+                }
+                Op::Press(Target::Outside) => {
+                    // Không có đích đếm nhấp: cắt chuỗi.
+                    self.state = Some(State::Idle);
+                }
+                Op::Press(Target::Row(r)) => {
+                    let count = match self.state() {
+                        State::Completed(row, n, _) if row == r => n + 1,
+                        // Nhấn khi đang `Pressed` (nhả bị mất) huỷ lần nhấn cũ; hàng khác hay `Idle` là lần 1.
+                        State::Idle | State::Pressed(..) | State::Completed(..) => 1,
+                    };
+                    self.last_count = count;
+                    self.state = Some(State::Pressed(r, count));
+                }
+                Op::Release(target) => {
+                    let State::Pressed(row, n) = self.state() else {
+                        // Không có lần nhấn đang giữ: nhả lạc, không đụng chuỗi.
+                        return;
+                    };
+                    match target {
+                        Target::Row(r) if r == row => {
+                            self.completions += 1;
+                            let key = KEYS[row];
+                            if n.is_multiple_of(2) {
+                                self.activations += 1;
+                                self.expected.push(activate(key));
+                            } else {
+                                self.expected.push(select(key));
+                            }
+                            self.state = Some(State::Completed(row, n, self.now));
+                        }
+                        Target::Row(_) | Target::Outside => {
+                            self.cancels_of_pressed += 1;
+                            self.state = Some(State::Idle);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn pick(rng: &mut super::model::Rng) -> Op {
+        let target = |rng: &mut super::model::Rng| match rng.below(5) {
+            0 | 1 => Target::Row(0),
+            2 | 3 => Target::Row(1),
+            _ => Target::Outside,
+        };
+        match rng.below(10) {
+            0..=3 => Op::Press(target(rng)),
+            4..=7 => Op::Release(target(rng)),
+            8 => Op::Advance([0, 1, 100, 300, 499, 500, 501, 700][rng.below(8)]),
+            _ => {
+                if rng.chance(30) {
+                    Op::WindowFocusLost
+                } else {
+                    Op::Advance(1)
+                }
+            }
+        }
+    }
+
+    pub fn run(seed: u64, ops: usize, totals: &mut Model) {
+        let mut rng = super::model::Rng::new(seed);
+        let mut h = harness(App::new(vec![sec("g", None, &KEYS)]));
+        let points = [
+            centre(rect(&h, "a")),
+            centre(rect(&h, "b")),
+            pt(380.0, 380.0),
+        ];
+        let at = |t: Target| match t {
+            Target::Row(r) => points[r],
+            Target::Outside => points[2],
+        };
+        let mut model = Model::default();
+        for step in 0..ops {
+            let op = pick(&mut rng);
+            match op {
+                Op::Press(t) => {
+                    h.hover(at(t));
+                    h.send(button_event(at(t), ButtonState::Pressed));
+                }
+                Op::Release(t) => {
+                    h.hover(at(t));
+                    h.send(button_event(at(t), ButtonState::Released));
+                }
+                Op::Advance(ms) => {
+                    h.advance(Duration::from_millis(ms));
+                }
+                Op::WindowFocusLost => {
+                    h.window_focus(false);
+                    h.window_focus(true);
+                }
+            }
+            model.apply(op);
+            let when = format!("seed {seed}, bước {step}: {op:?}");
+            assert_eq!(h.app().log, model.expected, "{when}: thông điệp");
+            if matches!(op, Op::Press(Target::Row(_))) {
+                assert_eq!(h.click_count(), model.last_count, "{when}: số đếm");
+            }
+        }
+        totals.completions += model.completions;
+        totals.activations += model.activations;
+        totals.cancels_of_pressed += model.cancels_of_pressed;
+        totals.expiries += model.expiries;
+    }
+}
+
+#[test]
+fn random_click_sequences_agree_with_the_chain_state_table() {
+    let mut totals = click_model::Model::default();
+    for seed in 1..=300u64 {
+        click_model::run(seed, 50, &mut totals);
+    }
+    // Kịch bản thật sự chạm mọi nhánh của bảng.
+    assert!(
+        totals.completions > 500,
+        "cú nhấp hoàn tất: {}",
+        totals.completions
+    );
+    assert!(totals.activations > 50, "nhấp đúp: {}", totals.activations);
+    assert!(
+        totals.cancels_of_pressed > 500,
+        "nhấn bị huỷ: {}",
+        totals.cancels_of_pressed
+    );
+    assert!(totals.expiries > 50, "hết hạn: {}", totals.expiries);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Mô hình tham chiếu ngẫu nhiên
 // ---------------------------------------------------------------------------------------------
 

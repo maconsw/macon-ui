@@ -42,6 +42,7 @@ use crate::paint::{PaintError, PaintInput, paint_frames};
 use crate::runtime::{EventFlow, KeyPress, ReconcileError, Ui, UiRuntime};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
+use crate::widgets::canvas::ClickStep;
 use crate::widgets::scroll::{self, ScrollIntent};
 use crate::widgets::tabs::TabFrames;
 
@@ -661,7 +662,10 @@ where
     pub(crate) fn begin_rerun(&mut self) {
         self.ui_timers.clear();
         // Hẹn giờ của chuỗi thuộc engine cũ: không huỷ ở host mới.
-        let _ = self.runtime.canvas_life_mut().drop_chain();
+        let _ = self
+            .runtime
+            .canvas_life_mut()
+            .click_step(ClickStep::Cut, || None);
     }
 
     /// Experimental: Trả ứng dụng bên trong, bỏ phần còn lại của `UiApp` (runtime, layout, cây đã dựng). Dùng để
@@ -799,7 +803,9 @@ where
             PlatformEvent::Timer(id) => {
                 if self.ui_timers.remove(id) {
                     // Hẹn giờ nội bộ của UI (hạn nhấp đúp): không tới app.
-                    self.runtime.canvas_life_mut().click_timer_fired(*id);
+                    self.runtime
+                        .canvas_life_mut()
+                        .click_step(ClickStep::Expire(*id), || None);
                 } else {
                     self.forward(&event, None, host);
                 }

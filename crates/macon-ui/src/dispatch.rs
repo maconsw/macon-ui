@@ -88,7 +88,11 @@
 //! - Nhấn nút chính: nếu đích focus được thì nhận focus (đích không focus được, hoặc nhấn vào chỗ trống, thì
 //!   không đổi focus), rồi `PointerCapture::begin`. Nhả trên đúng widget đó mà vẫn nằm trong nó là click.
 //! - `click_count` dùng **hẹn giờ 500 ms** của UI (`Context` không có `now()`; hẹn nội bộ không tới app): nhấn
-//!   lần nữa trên cùng widget khi hẹn còn thì đếm tiếp, quá hạn hoặc đổi widget thì về 1. "Cùng widget" là cùng
+//!   lần nữa trên cùng widget khi hẹn còn thì đếm tiếp, quá hạn hoặc đổi widget thì về 1. Chuỗi là máy trạng thái
+//!   `Idle` / `Pressed(đích, n)` / `Completed(đích, n, hẹn)` với **một** hàm chuyển (`click_step`, bảng ở `ClickChain`): lần nhấn
+//!   chỉ ghi số đếm dự kiến (`Pressed`, không có hẹn giờ) và chuỗi chỉ **tăng** khi cú nhấp hoàn tất (nhả trong đúng đích đã
+//!   nhấn, `release`; hàng danh sách, `CountOn::Complete`; canvas, nút và thanh tab giữ hợp đồng U-CANVAS và đếm ngay lúc nhấn, `CountOn::Press`); mọi cách huỷ lần nhấn (nhả ra ngoài, nhả không còn chủ, mất capture ở `settle_capture`, đích bị gỡ hay
+//!   đặt lại, mất focus cửa sổ, nhấn thanh cuộn) đưa lần nhấn đang giữ (hoặc cả chuỗi) về `Idle`. "Cùng widget" là cùng
 //!   **đời** (id và thế hệ): widget bị đặt lại khi chốt khung (đổi loại, hoặc tổ tiên đổi loại, kể cả khi nó giữ id và
 //!   loại) là widget mới, chuỗi nhấp trên nó bị huỷ cùng hẹn giờ.
 //! - Capture và dựng lại khung: khi chốt khung mà chủ capture bị vô hiệu, có vùng rỗng hoặc không còn
@@ -248,11 +252,11 @@
 //!   đi qua **cả** danh sách (kể cả hàng đã cuộn khỏi khung, [`InputIndex::rows`] không xét `empty`).
 //! - **Nhấn** ([`press`]): danh sách chứa hàng nhận focus ([`InputIndex::focus_owner`], chỗ **duy nhất** quyết định ai nhận
 //!   focus khi nhấn), hàng thành mục hoạt động (`UiRuntime::set_active_item`), và số lần nhấp của chuỗi (500 ms, cùng hàng,
-//!   từ `register_click`) được ghi vào `InputState::row_press` **lúc nhấn**: hẹn giờ của chuỗi có thể đã hết khi nhả. Không
+//!   từ `click_step`) được ghi vào trạng thái `Pressed` của chuỗi **lúc nhấn**: hẹn giờ của chuỗi có thể đã hết khi nhả. Không
 //!   cuộn (nhấp chuột không xin cuộn, xem mục "Cuộn").
 //! - **Nhả** ([`release`]): cú nhấp khi nhả trên đúng hàng đã nhấn (chủ capture): `widgets::list::click` theo số lần nhấp
 //!   (lẻ chọn / thu-mở nhóm, chẵn kích hoạt). Hàng bị gỡ, vô hiệu, bị che bởi modal hay cuộn khỏi khung giữa lúc nhấn và nhả
-//!   mất capture ở [`settle_capture`] nên lần nhả không còn chủ và không phát gì; mất focus cửa sổ xoá `row_press`.
+//!   mất capture ở [`settle_capture`] nên lần nhả không còn chủ và không phát gì; mất focus cửa sổ huỷ chuỗi. Nhấn hàng A rồi nhả ra ngoài hàng thì chuỗi về `Idle`: lần nhấp A kế tiếp trong 500 ms là lần 1 (chọn), không phải lần 2.
 //! - **Phím** khi danh sách có focus: ↑/↓/Home/End/Enter/Space/←/→ (không kèm Ctrl/Alt/Logo) là hành động mặc định của widget
 //!   (bước 1.5, hoặc 1.3 nếu app đặt `KeyCapture`), qua **một** hàm [`list_navigate`] cho cả lần nhấn và lần lặp. Lần lặp
 //!   của ↑/↓/Home/End dời tiếp (đích `KeyDest::Widget(danh sách)`, còn trong phạm vi focus, không vô hiệu, không vùng rỗng:
@@ -303,7 +307,9 @@ use crate::layouts::{LayoutTree, ScrollInfo, intersect};
 use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
-use crate::widgets::canvas::{Canvas, CanvasEvent, EventCtx, Life, ime_area_absolute, translate};
+use crate::widgets::canvas::{
+    Canvas, CanvasEvent, ClickStep, CountOn, EventCtx, Life, ime_area_absolute, translate,
+};
 use crate::widgets::list::{self, Candidate, EntryFacts, ListKey};
 use crate::widgets::scroll::ScrollIntent;
 use crate::widgets::tabs::{TabBar, TabFrame, TabFrames, TabHit, TabResponse, TabTarget};
@@ -876,10 +882,6 @@ pub(crate) struct InputState {
     pub scrolled_by_key: bool,
     /// Lần nhấn nút chính và nút giữa đang giữ trên thanh tab (máy trạng thái ở [`TabPresses`]).
     presses: TabPresses,
-    /// Lần nhấn nút chính đang giữ trên một hàng danh sách: hàng và số lần nhấp của chuỗi (1 là nhấp đơn, 2 là nhấp đúp)
-    /// tại lúc nhấn, để lần nhả tính cú nhấp (`widgets::list::click`). Số đếm ghi **lúc nhấn** vì hẹn giờ của chuỗi có thể đã
-    /// hết khi nhả (giữ chuột quá 500 ms).
-    row_press: Option<(WidgetId, u32)>,
     /// `Resized` của khung vừa vẽ còn chờ giao ([`next_transition`]); `UiApp` đặt sau `draw`.
     pub sizes: Option<PendingSizes>,
 }
@@ -979,7 +981,6 @@ impl Default for InputState {
             scroll_drag: None,
             scrolled_by_key: false,
             presses: TabPresses::default(),
-            row_press: None,
             sizes: None,
         }
     }
@@ -1506,27 +1507,23 @@ fn cancel_ui_timer<Msg>(env: &mut Env<'_, Msg>, timer: TimerId) {
     }
 }
 
-fn drop_click<Msg>(env: &mut Env<'_, Msg>) {
-    if let Some(timer) = env.runtime.canvas_life_mut().drop_chain() {
+/// Chỗ **duy nhất** áp một bước của chuỗi nhấp (máy trạng thái `Idle`/`Pressed`/`Completed` và bảng chuyển ở `ClickChain` của `widgets::canvas`): đưa bước
+/// cho `CanvasLife::click_step`, huỷ hẹn giờ của chuỗi cũ ở host, và hẹn giờ 500 ms mới khi một cú nhấp hoàn tất. Trả số đếm
+/// (`Press`: dự kiến; `Complete`: của cú nhấp vừa hoàn tất, `None` nếu không phải cú nhấp). Widget bị đặt lại cùng id là đời
+/// mới, nên lần nhấn đầu trên nó là lần 1.
+fn click_step<Msg>(env: &mut Env<'_, Msg>, step: ClickStep<'_>) -> Option<u32> {
+    let host = &mut *env.host;
+    let ui_timers = &mut *env.ui_timers;
+    let effect = env.runtime.canvas_life_mut().click_step(step, || {
+        // Hết ngân sách hẹn giờ thì thôi: lần nhấn kế tiếp tính lại từ 1.
+        let timer = host.set_timer_after(DOUBLE_CLICK).ok()?;
+        ui_timers.insert(timer);
+        Some(timer)
+    });
+    if let Some(timer) = effect.cancel {
         cancel_ui_timer(env, timer);
     }
-}
-
-/// Ghi một lần nhấn trên đời `target`: đếm tiếp nếu cùng **đời** (id và thế hệ) và hẹn còn, không thì về 1; hẹn
-/// lại 500 ms. Widget bị đặt lại cùng id là đời mới, nên lần nhấn đầu trên nó là lần 1.
-fn register_click<Msg>(env: &mut Env<'_, Msg>, target: Life) -> u32 {
-    let (count, previous) = env.runtime.canvas_life_mut().press_on(&target);
-    if let Some(timer) = previous {
-        cancel_ui_timer(env, timer);
-    }
-    // Hết ngân sách hẹn giờ thì thôi: lần nhấn kế tiếp tính lại từ 1.
-    if let Ok(timer) = env.host.set_timer_after(DOUBLE_CLICK) {
-        env.ui_timers.insert(timer);
-        env.runtime
-            .canvas_life_mut()
-            .open_chain(target, count, timer);
-    }
-    count
+    effect.count
 }
 
 fn press<Msg: Clone>(
@@ -1537,7 +1534,6 @@ fn press<Msg: Clone>(
     let index = env.index;
     let mut changed = false;
     env.input.scroll_drag = None;
-    env.input.row_press = None;
     // Lần nhả trước bị mất (nhả ngoài cửa sổ): bỏ capture cũ trước khi bắt đầu cái mới.
     let stale = env.runtime.capture_mut().press_while_captured();
     if let Some(stale) = &stale {
@@ -1573,29 +1569,35 @@ fn press<Msg: Clone>(
         return press_scrollbar(env, owner, position, changed);
     }
     match hit {
-        None => drop_click(env),
+        None => {
+            click_step(env, ClickStep::Cut);
+        }
         Some(node) => {
             // Chỉ widget tương tác (nút, widget focus được, canvas có bộ nhận) mới đếm nhấp; đích chỉ có hình con trỏ
-            // thì cắt chuỗi nhấp.
-            let count = if node.interactive {
-                register_click(env, life_of_node(node))
+            // thì cắt chuỗi nhấp. Lần nhấn chỉ ghi số đếm dự kiến: chuỗi chỉ tăng khi nhả hoàn tất cú nhấp (`release`).
+            if node.interactive {
+                // Hàng danh sách đếm khi cú nhấp hoàn tất (số đếm quyết định thông điệp lúc nhả); canvas, nút và thanh tab giữ
+                // hợp đồng U-CANVAS: đếm theo lần nhấn (không thông điệp nào của nút hay thanh tab phụ thuộc số đếm).
+                let on = match node.behavior {
+                    Behavior::ListEntry(_) => CountOn::Complete,
+                    _ => CountOn::Press,
+                };
+                click_step(env, ClickStep::Press(&life_of_node(node), on));
             } else {
-                drop_click(env);
-                0
-            };
+                click_step(env, ClickStep::Cut);
+            }
             // Một hàng danh sách không focus được: danh sách chứa nó nhận focus (`focus_owner`, chỗ duy nhất).
             if let Some(owner) = index.focus_owner(node) {
                 user_focus(env, Some(owner.id.clone()));
             }
-            // Hàng thành mục hoạt động ngay lúc nhấn (như focus), và nhớ số lần nhấp cho lần nhả. Không cuộn: cuộn giữa
-            // lúc nhấn và nhả làm hàng dời khỏi dưới con trỏ (`user_focus` đã huỷ yêu cầu cuộn do focus).
-            if let Behavior::ListEntry(facts) = &node.behavior {
-                if let Some(list) = index.list_of(node) {
-                    changed |= env
-                        .runtime
-                        .set_active_item(&list.id, Some(facts.key.clone()));
-                }
-                env.input.row_press = Some((node.id.clone(), count));
+            // Hàng thành mục hoạt động ngay lúc nhấn (như focus). Không cuộn: cuộn giữa lúc nhấn và nhả làm hàng dời
+            // khỏi dưới con trỏ (`user_focus` đã huỷ yêu cầu cuộn do focus).
+            if let Behavior::ListEntry(facts) = &node.behavior
+                && let Some(list) = index.list_of(node)
+            {
+                changed |= env
+                    .runtime
+                    .set_active_item(&list.id, Some(facts.key.clone()));
             }
             // Vừa bỏ capture cũ nên `begin` không thể lỗi; nếu lỗi thì bỏ qua, không có gì để nhấn.
             if env.runtime.capture_mut().begin(node.id.clone()).is_ok() {
@@ -1633,8 +1635,9 @@ fn release<Msg: Clone>(
     let index = env.index;
     env.input.scroll_drag = None;
     let tab_press = env.input.presses.release(TabButton::Primary);
-    let row_press = env.input.row_press.take();
     let Some(owner) = env.runtime.capture().owner().cloned() else {
+        // Lần nhả không còn chủ: không phải cú nhấp và không đụng chuỗi. Lần nhấn đang giữ không bao giờ mất chủ mà chuỗi
+        // còn `Pressed` (mọi đường mất capture đều huỷ chuỗi: `settle_capture`, `window_focus_lost`, `retire`, lần nhấn mới).
         sync_and_redraw(env);
         return Routed::consumed();
     };
@@ -1654,14 +1657,23 @@ fn release<Msg: Clone>(
         PointerTarget::Widget(node) if node.id == owner => Some(node),
         PointerTarget::Widget(_) | PointerTarget::Scrollbar(_) | PointerTarget::None => None,
     };
+    // Chuỗi nhấp: nhả trong đúng đích đã nhấn là cú nhấp hoàn tất (số đếm của nó); mọi cách khác huỷ lần nhấn.
+    let completed = match clicked {
+        Some(node) => click_step(env, ClickStep::Complete(&life_of_node(node))),
+        None => {
+            click_step(env, ClickStep::CancelPress);
+            None
+        }
+    };
     let activated = match clicked {
         None => Vec::new(),
         Some(node) => match &node.behavior {
             Behavior::TabBar(bar) => tab_click(env, node, bar, position, tab_press),
-            // Cú nhấp trên hàng danh sách: lần nhấn phải là của chính hàng này (chủ capture đã khớp `node.id == owner`).
-            Behavior::ListEntry(facts) => match row_press {
-                Some((id, count)) if id == node.id => list::click(facts, count),
-                Some(_) | None => Vec::new(),
+            // Cú nhấp trên hàng danh sách: số đếm là của chuỗi đã hoàn tất trên chính hàng này (không có thì lần nhấn
+            // đã bị huỷ giữa chừng: không phát gì).
+            Behavior::ListEntry(facts) => match completed {
+                Some(count) => list::click(facts, count),
+                None => Vec::new(),
             },
             Behavior::Inert
             | Behavior::Button { .. }
@@ -1914,9 +1926,8 @@ pub(crate) fn window_focus_lost<Msg>(env: &mut Env<'_, Msg>) {
     if let Some(owner) = env.runtime.capture_mut().window_focus_lost() {
         set_pressed(env.runtime, &owner, false);
     }
-    drop_click(env);
+    click_step(env, ClickStep::Cut);
     env.input.presses.cancel_all();
-    env.input.row_press = None;
     // Lần nhả của các phím đang giữ có thể không bao giờ tới; yêu cầu focus đang chờ cũng bị huỷ.
     env.input.keyboard.window_focus_lost();
 }
@@ -1938,6 +1949,10 @@ pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRunti
     {
         runtime.capture_mut().release(&owner);
         set_pressed(runtime, &owner, false);
+        // Lần nhấn đang giữ mất chủ: không còn cú nhấp để hoàn tất (hẹn giờ của chuỗi khác, nếu có, không bị đụng).
+        runtime
+            .canvas_life_mut()
+            .click_step(ClickStep::Lost(std::slice::from_ref(&owner)), || None);
     }
 }
 
@@ -2236,7 +2251,7 @@ fn press_scrollbar<Msg: Clone>(
     mut changed: bool,
 ) -> Routed<Msg> {
     let index = env.index;
-    drop_click(env);
+    click_step(env, ClickStep::Cut);
     env.runtime.scroll_intent(ScrollIntent::ThumbPress);
     if node.focusable {
         user_focus(env, Some(node.id.clone()));
