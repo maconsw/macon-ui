@@ -1652,7 +1652,22 @@ mod model {
                 _ => None,
             })
             .collect();
-        assert!(rings.len() <= 1, "{when}: nhiều vòng focus {rings:?}");
+        // Có focus và hàng hoạt động giao clip của `ScrollView` thì **đúng một** vòng (không vẽ thì test này phải đỏ); không
+        // focus thì không vòng nào; hàng hoạt động nằm ngoài clip thì không có vòng để kiểm.
+        let visible = model.stored.as_ref().is_some_and(|key| {
+            let sv = h.rect_of(&sv_id()).expect("sv");
+            let r = rect(h, key);
+            r.origin.y < sv.origin.y + sv.size.height && r.origin.y + r.size.height > sv.origin.y
+        });
+        if model.focused && visible {
+            assert_eq!(
+                rings.len(),
+                1,
+                "{when}: danh sách có focus và hàng hoạt động thấy được phải có đúng một vòng: {rings:?}"
+            );
+        } else {
+            assert!(rings.len() <= 1, "{when}: nhiều vòng focus {rings:?}");
+        }
         if let (Some(ring), Some(key)) = (rings.first(), &model.stored) {
             assert_eq!(
                 *ring,
