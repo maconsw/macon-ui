@@ -657,6 +657,32 @@ fn losing_window_focus_cancels_the_capture_and_the_pressed_state() {
     assert!(h.app().log.contains(&"window-focus:false".to_string()));
 }
 
+#[test]
+fn a_stray_key_release_after_losing_window_focus_is_not_forwarded() {
+    let mut h = harness(column(vec![term("t"), button("b")]));
+    h.click(&id("t"));
+    h.send(PlatformEvent::Key {
+        key: Key::Character("a".into()),
+        state: ButtonState::Pressed,
+        repeat: false,
+        modifiers: Modifiers::default(),
+    });
+    h.window_focus(false);
+    // Lần nhả tới sau khi cửa sổ mất focus (hoặc của một lần nhấn cũ): lần nhấn tương ứng đã bị quên.
+    h.send(PlatformEvent::Key {
+        key: Key::Character("a".into()),
+        state: ButtonState::Released,
+        repeat: false,
+        modifiers: Modifiers::default(),
+    });
+    let keys: Vec<_> = h
+        .app()
+        .log
+        .iter()
+        .filter(|l| l.starts_with("key:"))
+        .collect();
+    assert_eq!(keys, ["key:a:down"], "không có lần nhả lạc: {keys:?}");
+}
 
 #[test]
 fn window_focus_changes_request_a_frame_but_repeats_do_not() {
