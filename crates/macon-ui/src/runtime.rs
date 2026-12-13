@@ -256,7 +256,7 @@ pub struct UiRuntime {
     capture: crate::capture::PointerCapture,
     focus: Option<WidgetId>,
     hover: Option<WidgetId>,
-    /// Bộ nhớ theo id của các canvas (bộ nhớ đệm lệnh vẽ, cỡ và vùng IME đã báo); dùng chung giữa các bản clone.
+    /// Bộ nhớ theo id của các canvas (bộ nhớ đệm lệnh vẽ, cỡ và vùng IME đã báo); mỗi bản clone có bảng riêng.
     canvas: crate::widgets::canvas::CanvasStore,
 }
 

@@ -44,13 +44,15 @@ Không kích hoạt (có test): painter/`Callback` mới với cùng `paint_key`
 
 Bộ nhớ đệm phải sống qua các lần `view` (mỗi `view` tạo `Element` và closure mới) và `paint` chỉ nhận `&UiRuntime`. ADR
 0017 mục 7.2 buộc U-CANVAS giữ cache này ngay từ bản đầu (khi `UiApp` còn paint toàn cây). Chỗ gọn nhất không đổi chữ ký
-công khai nào là **một trường `pub(crate)`** trong `UiRuntime`: `canvas: CanvasStore` (`Arc<Mutex<HashMap<WidgetId, Slot>>>`)
+công khai nào là **một trường `pub(crate)`** trong `UiRuntime`: `canvas: CanvasStore` (`Mutex<HashMap<WidgetId, Slot>>`, lệnh vẽ trong `Arc<DisplayList>`)
 và accessor `pub(crate) canvas_store()`. Đây là chỗ **duy nhất** WP đụng `runtime.rs` (7 dòng, chỉ thêm). Bản đầu không đụng
 `app.rs`/`dispatch.rs`/`keyboard.rs`; phần ghép U6 sửa `app.rs` và `dispatch.rs` (mục "Điểm ghép với U6"), vẫn không đụng
 `keyboard.rs`. Chi tiết:
 
-- `Arc`: `rebuild` clone runtime để làm giao dịch; clone chỉ sao chép con trỏ chứ không sao chép hàng nghìn primitive. Dùng
-  chung giữa bản gốc và bản clone là an toàn vì mục chỉ khớp khi khoá khớp.
+- Mỗi bản runtime **sở hữu** bảng của nó (vòng đời L6): `Clone` sao chép bảng, còn lệnh vẽ nằm trong `Arc<DisplayList>` bất
+  biến nên clone (mỗi lần `rebuild` làm giao dịch) không sao chép hàng nghìn primitive. Bản đầu dùng chung cả bảng qua
+  `Arc<Mutex<..>>` với lý do "mục chỉ khớp khi khoá khớp"; Codex canvas-r2 chỉ ra lý do đó sai: khoá không gồm painter, nên bản
+  clone đặt lại canvas (cha đổi loại) rồi vẽ bằng painter khác cùng khoá thì bản gốc lấy lệnh vẽ của bản clone.
 - Khoá của `Mutex` không giữ khi gọi painter (mã của app); `PoisonError` được bỏ qua (dữ liệu thuần).
 - Sau mỗi `paint`, mục của id không còn là canvas trong layout bị bỏ (K1, và không rò bộ nhớ khi canvas biến mất).
   Canvas bị clip hết khỏi khung vẫn giữ mục (nó vẫn có trong layout).

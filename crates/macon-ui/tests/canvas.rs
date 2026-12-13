@@ -520,6 +520,61 @@ fn k1_canvas_under_an_ancestor_that_changes_kind_runs_the_painter_again() {
     assert_eq!(probe.calls(), 2);
 }
 
+/// Canvas 40×20 tô một màu, dưới một cột (hoặc panel) padding 10: đổi `panel` giữ id, loại, hình học và `paint_key`.
+fn solid(color: Color, panel: bool) -> El {
+    let child = El::canvas(Canvas::new(move |p: &CanvasPaint<'_>| {
+        let mut list = DisplayList::new();
+        list.push_rect(RectPrimitive::new(p.rect, color));
+        list
+    }))
+    .width(Length::Fixed(40.0))
+    .height(Length::Fixed(20.0));
+    let root = if panel {
+        El::panel(vec![child])
+    } else {
+        El::column(vec![child])
+    };
+    root.padding(Insets::all(10.0))
+}
+
+/// L6: mỗi bản runtime sở hữu bộ nhớ canvas của nó. Bản clone B đặt lại canvas (cha đổi loại) và vẽ bằng painter
+/// khác với cùng khoá; A vẽ lại vẫn ra danh sách của A, không phải của B (Codex canvas-r2).
+#[test]
+fn a_cloned_runtime_keeps_its_own_canvas_cache() {
+    let red = Color::new(1.0, 0.0, 0.0, 1.0);
+    let blue = Color::new(0.0, 0.0, 1.0, 1.0);
+    let a = Scene::new(solid(red, false), (200.0, 100.0));
+    let a_list = a.paint();
+    let mut b = Scene {
+        root: a.root.clone(),
+        tree: LayoutTree::default(),
+        runtime: a.runtime.clone(),
+        theme: a.theme,
+        scale: a.scale,
+        viewport: a.viewport,
+    };
+    b.set_root(solid(blue, true));
+    assert_eq!(
+        b.rect_of(&canvas_id()),
+        a.rect_of(&canvas_id()),
+        "tiền đề: cùng hình học"
+    );
+    let b_list = b.paint();
+    assert_ne!(b_list, a_list, "tiền đề: hai painter vẽ khác nhau");
+    assert_eq!(a.paint(), a_list, "A không lấy danh sách vẽ của B");
+    assert_eq!(b.paint(), b_list);
+    assert_eq!(a.paint(), a_list, "xen kẽ A, B, A");
+    // Đường toàn bộ (K8).
+    assert_eq!(
+        Scene::new(solid(red, false), (200.0, 100.0)).paint(),
+        a_list
+    );
+    assert_eq!(
+        Scene::new(solid(blue, true), (200.0, 100.0)).paint(),
+        b_list
+    );
+}
+
 #[test]
 fn k2_a_different_paint_key_runs_the_painter_again() {
     let (probe, mut scene) = warmed();

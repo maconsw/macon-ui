@@ -345,8 +345,9 @@ struct CacheKey {
 /// Dữ liệu giữ theo từng canvas.
 #[derive(Debug, Clone, Default)]
 struct Slot {
-    /// Lệnh vẽ của lần painter chạy gần nhất, kèm khoá của lần đó.
-    cached: Option<(CacheKey, DisplayList)>,
+    /// Lệnh vẽ của lần painter chạy gần nhất, kèm khoá của lần đó. `Arc` (bất biến) để clone bảng khi clone runtime
+    /// không sao chép primitive; ghi mới luôn thay cả `Arc`, không sửa danh sách đang dùng chung.
+    cached: Option<(CacheKey, Arc<DisplayList>)>,
     /// Cỡ và scale của lần `Resized` gần nhất đã phát.
     last_size: Option<(Size, f32)>,
     /// Vùng IME (tuyệt đối) mà canvas muốn báo ở lần gần nhất: để biết vùng **của chính nó** có đổi không. Vùng
@@ -356,11 +357,19 @@ struct Slot {
 
 /// Bộ nhớ theo `WidgetId` của các canvas: bộ nhớ đệm lệnh vẽ (K1–K8), cỡ đã báo và vùng IME canvas đã muốn báo.
 ///
-/// Nằm trong `UiRuntime` nhưng dưới `Arc<Mutex<..>>`: `paint` chỉ nhận `&UiRuntime`, còn `rebuild` clone runtime
-/// để làm giao dịch (clone chỉ sao chép con trỏ, không sao chép lệnh vẽ). Mục bộ nhớ đệm chỉ đúng khi khoá
-/// khớp nên dùng chung giữa bản gốc và bản clone là an toàn. Khoá không bao giờ được giữ khi gọi mã của app.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct CanvasStore(Arc<Mutex<HashMap<WidgetId, Slot>>>);
+/// Nằm trong `UiRuntime` dưới `Mutex` vì `paint` chỉ nhận `&UiRuntime`. Mỗi bản runtime **sở hữu** bảng của nó
+/// (vòng đời L6 ở `changes/U-CANVAS.md`): `Clone` sao chép bảng (lệnh vẽ nằm trong `Arc` bất biến nên không sao chép
+/// primitive), nên ghi ở một bản (bỏ lệnh vẽ khi `reconcile`, lệnh vẽ mới, cỡ, IME) không bao giờ thấy ở bản kia.
+/// Dùng chung bảng giữa các bản clone là sai: khoá chỉ gồm id và đầu vào của painter, nên bản này có thể lấy lệnh vẽ
+/// của painter mà chỉ bản kia có (Codex canvas-r2). Khoá không bao giờ được giữ khi gọi mã của app.
+#[derive(Debug, Default)]
+pub(crate) struct CanvasStore(Mutex<HashMap<WidgetId, Slot>>);
+
+impl Clone for CanvasStore {
+    fn clone(&self) -> Self {
+        Self(Mutex::new(self.slots().clone()))
+    }
+}
 
 impl CanvasStore {
     fn slots(&self) -> MutexGuard<'_, HashMap<WidgetId, Slot>> {
@@ -372,13 +381,13 @@ impl CanvasStore {
     fn hit(&self, id: &WidgetId, key: &CacheKey) -> Option<DisplayList> {
         let slots = self.slots();
         match slots.get(id)?.cached.as_ref() {
-            Some((cached, list)) if cached == key => Some(list.clone()),
+            Some((cached, list)) if cached == key => Some(DisplayList::clone(list)),
             _ => None,
         }
     }
 
     fn put(&self, id: &WidgetId, key: CacheKey, list: DisplayList) {
-        self.slots().entry(id.clone()).or_default().cached = Some((key, list));
+        self.slots().entry(id.clone()).or_default().cached = Some((key, Arc::new(list)));
     }
 
     /// Giữ lại các canvas mà `keep` trả `true`; mục còn lại (widget biến mất hoặc đổi loại: K1) bị bỏ.
@@ -876,6 +885,48 @@ mod tests {
         assert_eq!(store.hit(&id(), &key), None);
         assert!(store.resized(&id(), size, 1.0).is_some(), "như canvas mới");
         store.forget(&[WidgetId::root().positional_child(9)]); // id lạ: không sao
+    }
+
+    #[test]
+    fn a_cloned_store_does_not_share_writes() {
+        let store = CanvasStore::default();
+        let key = CacheKey {
+            paint_key: 0,
+            rect: rect(0.0, 0.0, 10.0, 10.0),
+            scale_factor: 1.0,
+            theme: Theme::light(),
+            focused: false,
+            hovered: false,
+            pressed: false,
+            window_focused: true,
+        };
+        let mut red = DisplayList::new();
+        red.push_rect(RectPrimitive::new(
+            rect(0.0, 0.0, 1.0, 1.0),
+            Color::new(1.0, 0.0, 0.0, 1.0),
+        ));
+        store.put(&id(), key.clone(), red.clone());
+        let clone = store.clone();
+        assert_eq!(
+            clone.hit(&id(), &key),
+            Some(red.clone()),
+            "clone mang theo mục"
+        );
+        clone.drop_cached(&[id()]);
+        clone.put(&id(), key.clone(), DisplayList::new());
+        clone.resized(&id(), Size::new(5.0, 5.0), 1.0);
+        clone.ime_changed(&id(), rect(1.0, 1.0, 1.0, 1.0));
+        assert_eq!(
+            store.hit(&id(), &key),
+            Some(red),
+            "bản gốc giữ lệnh vẽ của nó"
+        );
+        assert!(
+            store.resized(&id(), Size::new(5.0, 5.0), 1.0).is_some(),
+            "cỡ báo ở bản clone không thuộc bản gốc"
+        );
+        assert!(store.ime_changed(&id(), rect(1.0, 1.0, 1.0, 1.0)));
+        assert_eq!(clone.hit(&id(), &key), Some(DisplayList::new()));
     }
 
     #[test]
