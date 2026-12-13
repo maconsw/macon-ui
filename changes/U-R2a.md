@@ -37,10 +37,11 @@ Thêm biến thể `ElementKind`, hoặc trường vào `StyleProps`, `LayoutPro
 
 - **`key` khác → không bit** (hàng "—" của bảng). `classify` có tiền điều kiện "cùng `WidgetId`": `key` là một phần
   của id (và gốc bỏ qua khoá). Test ghi lại hành vi này; người gọi (U-R2) phải ghép cặp theo id trước.
-- **`scale_factor` → `LAYOUT | PAINT`** (bảng ADR: `LAYOUT`). Phép snap theo pixel nằm ở pha vẽ và rect tính bằng dp
-  không đổi khi scale đổi, nên chỉ có `LAYOUT` thì không có gì sinh `PAINT` (bit không tự suy ra bit), trong khi hàng K4
-  của bảng kích hoạt canvas đòi painter chạy lại. Tập bit sinh ra là cận dưới: dư bit chỉ tốn hiệu năng, thiếu bit là lỗi
-  đúng-sai. **Đề nghị sửa hàng này trong ADR.**
+- **`scale_factor` → `LAYOUT | PAINT`** (PM đã chốt; bảng QĐ-2 của ADR 0017 hiện ghi `LAYOUT`). Đổi scale đổi cả hình
+  học pixel lẫn lệnh vẽ (phép snap theo pixel nằm ở pha vẽ; hàng K4 của bảng kích hoạt canvas đòi painter chạy lại),
+  và bit không tự suy ra bit. Nguyên tắc: bit sinh ra ⊇ bit tối thiểu (siêu tập an toàn): dư bit chỉ tốn hiệu năng,
+  thiếu bit là lỗi đúng-sai. Mã, rustdoc và test đều theo `LAYOUT | PAINT`. **Dòng `scale_factor` trong bảng QĐ-2 của
+  ADR 0017 cần đổi thành `LAYOUT | PAINT`; PM làm ở PR engine riêng (không sửa trong PR này).**
 - **`padding` đặt tường minh** (`Element::padding`, kể cả `Insets::ZERO`) so với không đặt → `LAYOUT`: cờ này thay
   padding mặc định của `Panel`/`Button` trong layout; bảng ADR chưa có hàng này.
 - **`tag` khác → đúng `STRUCTURE`**, không xét thuộc tính khác (state và cây con cũ bị bỏ).

@@ -48,10 +48,10 @@
 //!   không phải của hàm phân loại nông.
 //! - `STRUCTURE` do thêm/bớt/đổi thứ tự con là bit **trên cha**; việc nó kéo theo `LAYOUT` trên cha và việc con
 //!   mới mang `LAYOUT | PAINT` thuộc quy tắc 5 dưới đây.
-//! - `scale_factor` cho thêm `PAINT` so với bảng gốc của ADR (chỉ `LAYOUT`): phép snap theo pixel nằm ở pha vẽ
-//!   và rect tính bằng dp không đổi, nên nếu chỉ có `LAYOUT` thì không có gì sinh `PAINT` (bit không tự suy ra
-//!   bit) trong khi bảng kích hoạt canvas K4 yêu cầu painter chạy lại. Tập bit sinh ra là cận dưới, dư bit chỉ
-//!   tốn hiệu năng còn thiếu bit là lỗi đúng-sai, nên chọn cận an toàn. Cần sửa lại hàng này trong ADR.
+//! - `scale_factor` là `LAYOUT | PAINT`: đổi scale đổi cả hình học pixel lẫn lệnh vẽ (phép snap theo
+//!   pixel nằm ở pha vẽ, và bảng kích hoạt canvas K4 yêu cầu painter chạy lại), mà bit không tự suy ra bit. Nguyên
+//!   tắc: bit sinh ra ⊇ bit tối thiểu; dư bit chỉ tốn hiệu năng, thiếu bit là lỗi đúng-sai. Bảng gốc của ADR 0017
+//!   (QĐ-2) ghi `LAYOUT`; dòng đó sẽ được đổi thành `LAYOUT | PAINT` ở PR engine riêng.
 //! - `InteractionProps`, `focused` của `WidgetState`, canvas (`paint_key`), cuộn có giới hạn: chưa có trong mã.
 //!   WP thêm chúng phải thêm hàng vào bảng này và nhánh vào hàm phân loại; destructuring đầy đủ bắt buộc điều
 //!   đó với trường mới của `WidgetState`/`StyleProps`/`LayoutProps` và biến thể mới của `ElementKind`.
@@ -227,7 +227,7 @@ pub(crate) const fn classify_env(change: EnvChange) -> Invalidation {
     match change {
         EnvChange::Theme | EnvChange::TextGeneration => LAYOUT_PAINT,
         EnvChange::Viewport => Invalidation::LAYOUT,
-        // Cận an toàn, thêm `PAINT` so với bảng gốc của ADR: xem ghi chú ở tài liệu module.
+        // Siêu tập an toàn (`LAYOUT | PAINT`): xem ghi chú ở tài liệu module.
         EnvChange::ScaleFactor => LAYOUT_PAINT,
     }
 }
