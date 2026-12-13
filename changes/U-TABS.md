@@ -140,6 +140,53 @@ Không mục nào chặn. Cả 7 mục được kiểm bằng mã thật và đ�
   `huge_tab_counts_and_widths_keep_the_scroll_finite`.
 - **#7 nhỏ (sửa)**: mô tả chi phí (mục "Hợp đồng Invalidation" ở trên và `classify_tab_bar`).
 
+## Codex tabs-r2: nhấn–nhả khi khung được dựng lại giữa hai sự kiện
+
+Lớp lỗi: lần nhả được đối chiếu với lần nhấn bằng một **chỉ số** hay một **trạng thái** có thể đổi khi app dựng lại khung giữa hai
+sự kiện. Quy tắc (viết trước khi sửa):
+
+- Lần nhấn chốt một **đích** theo khung đang hiển thị: thanh (`WidgetId`), loại vùng (thân tab, nút ×, ◂, ▸) và **khoá** tab
+  (`Tab::key`), không phải chỉ số. Nút × là đích chỉ khi nó đang hiện, theo `TabBar::close_visible` với tab hover lấy từ
+  `WidgetState` (`hovered` + `hover_part`), đúng nguồn mà vẽ dùng.
+- Lần nhả là cú nhấp khi và chỉ khi điểm nhả nằm **trong đích đó** ở khung lúc nhả: đích thân → bất kỳ chỗ nào của tab có khoá đó
+  (kể cả chỗ của ×); đích × → nút × của tab có khoá đó, và nút đang hiện; đích ◂ / ▸ → cùng nút, còn dùng được. Nút giữa: đích là
+  khoá của tab đóng được dưới con trỏ; nhả trên tab có cùng khoá thì đóng tab đó.
+- Khung chốt mà thanh biến mất, bị reset, bị vô hiệu hay có vùng rỗng (bị cắt hoàn toàn) thì lần nhấn **mất khả năng kích hoạt**
+  (nút chính: `settle_capture` huỷ capture; nút giữa: lần nhấn bị tước khi chốt khung), dù khung sau thanh trở lại. Lần nhả
+  tương ứng vẫn bị nuốt (không tới app) nếu lần nhấn đã được thanh nhận.
+
+Bảng (thanh rộng 600 dp, tab chọn `t0`; "30 tab" là thanh tràn, tab rộng 96 dp, `t1` ở 120–216 dp, chèn `moi` ở đầu thì `t0` sang đúng
+ô của `t1`; "3 tab" là tab rộng 200 dp, thu hẹp về 300 dp thì tab rộng 100 dp). Mọi hàng: thứ tự nhấn → dựng khung (đổi) → nhả, và
+không sự kiện nút nào tới app. Test: `press_rebuild_release_table` (`tests/tabs.rs`), mỗi hàng một lần chạy `Harness`.
+
+| # | Nút | Nhấn ở | Đổi giữa nhấn và nhả (mỗi đổi một khung) | Nhả ở | Kết quả đúng |
+|---|---|---|---|---|---|
+| P1 | chính | thân `t1` (3 tab) | không đổi | cùng chỗ | `on_select(t1)` |
+| P2 | chính | × `t1` đang hiện (hover) (3 tab) | không đổi | cùng chỗ | `on_close(t1)` |
+| P3 | chính | thân `t1` (30 tab) | chèn tab ở đầu | cùng chỗ (nay là `t0`) | không gì |
+| P4 | chính | thân `t1` (30 tab) | chèn tab ở đầu | thân `t1` ở chỗ mới | `on_select(t1)` |
+| P5 | chính | × `t1` đang hiện (30 tab) | chèn tab ở đầu | cùng chỗ (nay là × của `t0`) | không gì |
+| P6 | chính | thân `t1` (3 tab) | vô hiệu thanh, rồi bật lại | cùng chỗ | không gì |
+| P7 | chính | thân `t1` (3 tab) | gỡ thanh, rồi thêm lại | cùng chỗ | không gì |
+| P8 | chính | × `t1` đang hiện (3 tab) | con trỏ rời cửa sổ (mất hover, × của `t1` không còn vẽ) | cùng chỗ, không `PointerMoved` | không gì |
+| P9 | chính | × `t1` đang hiện (3 tab) | mất hover rồi trỏ lại cùng chỗ (× vẽ lại) | cùng chỗ | `on_close(t1)` |
+| P10 | chính | thân `t1` (3 tab) | mất hover | cùng chỗ | `on_select(t1)` |
+| P11 | chính | thân `t1` (3 tab) | thu hẹp thanh còn 300 dp | cùng chỗ (nay là `t2`) | không gì |
+| P12 | chính | × `t1` đang hiện (3 tab) | thu hẹp thanh còn 300 dp | cùng chỗ (nay ngoài thanh) | không gì |
+| P13 | chính | thân `t1` (3 tab) | thanh rộng 0 (vùng rỗng), rồi rộng lại | cùng chỗ | không gì |
+| P14 | chính | chỗ của × `t1` khi × **chưa vẽ** (không hover trước) (3 tab) | không đổi | cùng chỗ | `on_select(t1)` |
+| M1 | giữa | `t1` (3 tab) | không đổi | cùng chỗ | `on_close(t1)` |
+| M2 | giữa | `t1` (30 tab) | chèn tab ở đầu | cùng chỗ (nay là `t0`) | không gì |
+| M3 | giữa | `t1` (30 tab) | chèn tab ở đầu | `t1` ở chỗ mới | `on_close(t1)` |
+| M4 | giữa | `t1` (3 tab) | vô hiệu thanh, rồi bật lại | cùng chỗ | không gì |
+| M5 | giữa | `t1` (3 tab) | gỡ thanh, rồi thêm lại | cùng chỗ | không gì |
+| M6 | giữa | `t1` (3 tab) | mất hover | cùng chỗ | `on_close(t1)` |
+| M7 | giữa | `t1` (3 tab) | thu hẹp thanh còn 300 dp | cùng chỗ (nay là `t2`) | không gì |
+| M8 | giữa | `t1` (3 tab) | thanh rộng 0 (vùng rỗng), rồi rộng lại | cùng chỗ | không gì |
+
+Mã trước khi sửa cho kết quả sai ở P3, P5, M2 (phát thông điệp của `t0`), P4, M3 (bỏ cú nhấp trên chính tab đã nhấn vì chỉ số
+đã dời), P8 (đóng `t1` dù × không vẽ), P14 (đóng thay vì chọn), M4, M5, M8 (đóng `t1` dù lần nhấn đã mất hiệu lực).
+
 ## Test (`cargo test -p macon-ui --test tabs`)
 
 Chạy trên home1 (`cargo test -p macon-ui --test tabs`): **48 test + 1 bench `#[ignore]`** (34 của bản đầu, 5 của Codex tabs-r1, 9 test
