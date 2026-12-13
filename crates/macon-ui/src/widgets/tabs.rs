@@ -28,8 +28,8 @@
 //! | tab chọn | nền `surface` **và** vạch dưới 2 dp `primary` (không chỉ khác màu); chữ `on_surface` |
 //! | tab khác | trong suốt, chữ `text_secondary`; có lớp hover `on_surface` khi được báo hover |
 //! | huy hiệu trạng thái | icon (`StatusBadge::icon`) và chữ ngắn (nếu có) cùng màu `StatusBadge::color` |
-//! | nút đóng | `Icon::Close`, chỉ hiện ở tab đang chọn hoặc đang hover, khi nằm trọn trong dải tab ([`TabBar::close_visible`], hit-test dùng cùng điều kiện); vùng bấm ≥ 24×24 dp |
-//! | nút cuộn | glyph ◂ / ▸ `text_secondary`; nút ở đầu không cuộn thêm được thì **không vẽ** và không bấm được |
+//! | nút đóng | `Icon::Close`, chỉ hiện ở tab đang chọn hoặc đang hover, khi nằm trọn trong dải tab và trong clip của tổ tiên ([`TabBar::close_visible`], hit-test dùng cùng khung); vùng bấm là cả nút, ≥ 24×24 dp |
+//! | nút cuộn | glyph ◂ / ▸ `text_secondary`; nút ở đầu không cuộn thêm được, hay bị clip của tổ tiên cắt, thì **không vẽ** và không bấm được |
 //!
 //! Nhãn không có dấu "…": paint không có số đo chữ, nên nhãn dài bị **cắt** theo vùng nhãn của tab (clip).
 //! Vị trí dọc của chữ và độ rộng của huy hiệu dựa trên số đo danh nghĩa (`FixedAdvanceMeasure` 0,5 em, cao
@@ -41,6 +41,16 @@
 //! [`TabBar::wheel`]; kết quả là [`TabResponse`]. `UiApp` ghép chúng vào luồng sự kiện của U6 (mục "Thanh tab" ở
 //! tài liệu của `dispatch`): hover theo tab (`WidgetState::hover_part`), nhấp nút chính và nút giữa, con lăn, bàn
 //! phím khi thanh có focus, và đưa tab được chọn vào khung khi tab chọn đổi.
+//!
+//! # Khung đã vẽ
+//!
+//! Mọi thứ con trỏ bấm được trên thanh đều đọc từ **một** cấu trúc, `TabFrame` (nội bộ crate): vùng bấm của từng
+//! tab đã cắt theo dải tab **và** clip hiệu lực (cả hai chiều), khoá của tab, cờ "nút đóng đã vẽ", hai nút cuộn đã
+//! vẽ, tab hover và tab chọn của khung. Vẽ dựng nó rồi vẽ theo nó; `UiApp` giữ đúng khung mà lần vẽ cuối đã dùng và
+//! chỉ thay nó khi vẽ khung mới (không thay khi con trỏ di chuyển). Lần nhấn, lần nhả, nút giữa và tab hover của
+//! `dispatch` đọc **chính** khung đó, nên thứ người dùng nhấp vào luôn là thứ đang hiện trên màn hình (Codex
+//! tabs-r1 #1, tabs-r2 #3, tabs-r3 #1, #2). Các hàm thuần [`TabBar::hit_test`], [`TabBar::click`] và
+//! [`TabBar::close_visible`] dựng cùng cấu trúc từ một [`TabStrip`] (thanh không bị tổ tiên cắt).
 //!
 //! Bàn phím (roving focus: tab đang focus **là** tab đang chọn, nên không có state focus riêng): ←/→ chuyển
 //! sang tab trước/sau và chọn ngay (vòng tròn, như mẫu tablist của WAI-ARIA); Home/End; Delete đóng tab đang
@@ -54,6 +64,7 @@ use crate::engine::input::{Key, Modifiers, NamedKey, PointerButton, ScrollDelta}
 use crate::engine::text::TextStyle;
 use crate::icons::Icon;
 use crate::id::Key as TabKey;
+use crate::id::WidgetId;
 use crate::layouts::{FixedAdvanceMeasure, Length, TextMeasure, snap_to_pixel};
 use crate::paint::{NodeCtx, Painter, has_area, scale_alpha};
 use crate::runtime::WidgetState;
@@ -224,15 +235,15 @@ impl<Msg> TabBar<Msg> {
         self.selected_index
     }
 
-    /// Experimental: Nút đóng của tab `index` có **hiện** không: tab đóng được, đang chọn hoặc đang được trỏ
-    /// (`hovered`), và nút nằm trọn trong dải tab của `strip`. Vẽ và hit-test dùng chung điều kiện này: nút không
-    /// hiện thì nhấp nút chính vào chỗ của nó là nhấp vào thân tab (chọn). Đóng bằng Delete (tab đang chọn) và
-    /// nhấp giữa không phụ thuộc điều kiện này.
+    /// Experimental: Nút đóng của tab `index` có **hiện** không (thanh không bị tổ tiên cắt): tab đóng được, đang
+    /// chọn hoặc đang được trỏ (`hovered`), và nút nằm trọn trong dải tab của `strip`. Là cờ "nút đóng đã vẽ" của
+    /// khung tính từ `strip` (cùng cấu trúc mà vẽ và hit-test dùng, xem phần "Khung đã vẽ" ở đầu module): nút không
+    /// hiện thì nhấp nút chính vào chỗ của nó là nhấp vào thân tab (chọn). Đóng bằng Delete (tab đang chọn) và nhấp
+    /// giữa không phụ thuộc điều kiện này.
     pub fn close_visible(&self, strip: &TabStrip, index: usize, hovered: Option<usize>) -> bool {
-        let closable = self.tabs.get(index).is_some_and(|t| t.on_close.is_some());
-        closable
-            && (self.selected_index == Some(index) || hovered == Some(index))
-            && strip.close_inside(index)
+        TabFrame::from_strip(self, strip.clone(), None, strip.scroll, hovered)
+            .tab(index)
+            .is_some_and(|t| t.close.is_some())
     }
 
     /// Experimental: Hình học của thanh khi vẽ trong `rect` với độ lệch cuộn `scroll_offset` (xem
@@ -314,7 +325,8 @@ pub enum TabResponse<Msg> {
 impl<Msg: Clone> TabBar<Msg> {
     /// Experimental: Vùng bấm tại `position` (dp, cùng hệ toạ độ với `strip`). `None` nếu ngoài thanh, ở vùng
     /// trống, hoặc ở nút cuộn không dùng được. `hovered` là tab đang được vẽ ở trạng thái hover (như ở vẽ):
-    /// [`TabHit::Close`] chỉ khi nút đóng đang hiện ([`TabBar::close_visible`]).
+    /// [`TabHit::Close`] chỉ khi nút đóng đang hiện ([`TabBar::close_visible`]). Tính trên khung của `strip` (thanh
+    /// không bị tổ tiên cắt), cùng cấu trúc mà `UiApp` vẽ và hit-test.
     pub fn hit_test(
         &self,
         strip: &TabStrip,
@@ -324,20 +336,7 @@ impl<Msg: Clone> TabBar<Msg> {
         if !strip.bar.contains(position) {
             return None;
         }
-        if strip.buttons {
-            if strip.prev_button().contains(position) {
-                return strip.can_scroll_prev().then_some(TabHit::ScrollPrev);
-            }
-            if strip.next_button().contains(position) {
-                return strip.can_scroll_next().then_some(TabHit::ScrollNext);
-            }
-        }
-        let index = strip.tab_at(position)?;
-        if self.close_visible(strip, index, hovered) && strip.close_rect(index).contains(position) {
-            Some(TabHit::Close(index))
-        } else {
-            Some(TabHit::Tab(index))
-        }
+        TabFrame::from_strip(self, strip.clone(), None, strip.scroll, hovered).hit(position)
     }
 
     /// Experimental: Một cú nhấp hoàn chỉnh (nhấn rồi nhả tại cùng vị trí) bằng `button` tại `position`;
@@ -353,21 +352,17 @@ impl<Msg: Clone> TabBar<Msg> {
         button: PointerButton,
         hovered: Option<usize>,
     ) -> TabResponse<Msg> {
-        let Some(hit) = self.hit_test(strip, position, hovered) else {
+        if !strip.bar.contains(position) {
             return TabResponse::Ignored;
-        };
-        match (button, hit) {
-            (PointerButton::Primary, TabHit::Tab(index)) => self.select(index),
-            (PointerButton::Primary, TabHit::Close(index))
-            | (PointerButton::Middle, TabHit::Close(index) | TabHit::Tab(index)) => {
-                self.close(index)
-            }
-            (PointerButton::Primary, TabHit::ScrollPrev) => {
-                scroll_to(strip, f64::from(strip.scroll) - f64::from(strip.tab_width))
-            }
-            (PointerButton::Primary, TabHit::ScrollNext) => {
-                scroll_to(strip, f64::from(strip.scroll) + f64::from(strip.tab_width))
-            }
+        }
+        let frame = TabFrame::from_strip(self, strip.clone(), None, strip.scroll, hovered);
+        match button {
+            PointerButton::Primary => frame
+                .hit(position)
+                .map_or(TabResponse::Ignored, |hit| self.respond(hit, strip)),
+            PointerButton::Middle => frame
+                .tab_at(position)
+                .map_or(TabResponse::Ignored, |t| self.close(t.index)),
             _ => TabResponse::Ignored,
         }
     }
@@ -422,78 +417,25 @@ impl<Msg: Clone> TabBar<Msg> {
         )
     }
 
-    /// Đích của lần nhấn nút chính có vùng bấm `hit` (khoá của tab thay cho chỉ số); `None` nếu chỉ số không còn tab.
-    pub(crate) fn target(&self, hit: TabHit) -> Option<TabTarget> {
-        let key = |i: usize| self.tabs.get(i).map(|t| t.key.clone());
+    /// Kết quả của cú nhấp nút chính vào vùng `hit` của một khung đã vẽ: chọn, đóng, hay cuộn một tab từ độ lệch của
+    /// `strip` (độ lệch **hiện hành**, để hai cú nhấp ▸ trước một khung mới vẫn cộng dồn).
+    pub(crate) fn respond(&self, hit: TabHit, strip: &TabStrip) -> TabResponse<Msg> {
+        let step = f64::from(strip.tab_width);
         match hit {
-            TabHit::Tab(i) => key(i).map(TabTarget::Tab),
-            TabHit::Close(i) => key(i).map(TabTarget::Close),
-            TabHit::ScrollPrev => Some(TabTarget::ScrollPrev),
-            TabHit::ScrollNext => Some(TabTarget::ScrollNext),
+            TabHit::Tab(index) => self.select(index),
+            TabHit::Close(index) => self.close(index),
+            TabHit::ScrollPrev => scroll_to(strip, f64::from(strip.scroll) - step),
+            TabHit::ScrollNext => scroll_to(strip, f64::from(strip.scroll) + step),
         }
     }
 
-    /// Lần nhả nút chính tại `position` sau lần nhấn có đích `target`, trên hình học `strip` của khung lúc nhả;
-    /// `hovered` như ở [`TabBar::hit_test`]. Là cú nhấp khi và chỉ khi điểm nhả nằm **trong đích**: đích thân tab →
-    /// bất kỳ chỗ nào của tab có cùng khoá (kể cả chỗ của nút đóng) thì chọn; đích nút đóng → nút đóng đang hiện của
-    /// tab có cùng khoá thì đóng; nút cuộn → cùng nút, còn dùng được. Khoá chứ không phải chỉ số: app có thể đã chèn,
-    /// xoá hay đổi chỗ tab giữa hai sự kiện.
-    pub(crate) fn release(
-        &self,
-        strip: &TabStrip,
-        position: Point,
-        target: &TabTarget,
-        hovered: Option<usize>,
-    ) -> TabResponse<Msg> {
-        match target {
-            TabTarget::Tab(key) => self
-                .keyed_tab_at(strip, position, key)
-                .map_or(TabResponse::Ignored, |i| self.select(i)),
-            TabTarget::Close(key) => match self.keyed_tab_at(strip, position, key) {
-                Some(i)
-                    if self.close_visible(strip, i, hovered)
-                        && strip.close_rect(i).contains(position) =>
-                {
-                    self.close(i)
-                }
-                _ => TabResponse::Ignored,
-            },
-            TabTarget::ScrollPrev | TabTarget::ScrollNext => {
-                let wanted = if *target == TabTarget::ScrollPrev {
-                    TabHit::ScrollPrev
-                } else {
-                    TabHit::ScrollNext
-                };
-                if self.hit_test(strip, position, hovered) == Some(wanted) {
-                    self.click(strip, position, PointerButton::Primary, hovered)
-                } else {
-                    TabResponse::Ignored
-                }
-            }
+    /// Thông điệp đóng của tab `index` nếu tab đó còn có khoá `key` (nút giữa).
+    pub(crate) fn close_keyed(&self, index: usize, key: &TabKey) -> TabResponse<Msg> {
+        if self.tabs.get(index).is_some_and(|t| t.key == *key) {
+            self.close(index)
+        } else {
+            TabResponse::Ignored
         }
-    }
-
-    /// Khoá của tab **đóng được** dưới `position` (đích của lần nhấn nút giữa), `None` ở chỗ khác.
-    pub(crate) fn middle_target(&self, strip: &TabStrip, position: Point) -> Option<TabKey> {
-        let tab = self.tabs.get(strip.tab_at(position)?)?;
-        tab.on_close.as_ref().map(|_| tab.key.clone())
-    }
-
-    /// Lần nhả nút giữa tại `position` sau lần nhấn trên tab có khoá `key`: đóng tab dưới con trỏ nếu nó có cùng khoá.
-    pub(crate) fn middle_release(
-        &self,
-        strip: &TabStrip,
-        position: Point,
-        key: &TabKey,
-    ) -> TabResponse<Msg> {
-        self.keyed_tab_at(strip, position, key)
-            .map_or(TabResponse::Ignored, |i| self.close(i))
-    }
-
-    /// Chỉ số của tab dưới `position` nếu tab đó có khoá `key`. O(1).
-    fn keyed_tab_at(&self, strip: &TabStrip, position: Point, key: &TabKey) -> Option<usize> {
-        let i = strip.tab_at(position)?;
-        (self.tabs.get(i)?.key == *key).then_some(i)
     }
 
     fn select(&self, index: usize) -> TabResponse<Msg> {
@@ -520,10 +462,9 @@ impl<Msg: Clone> TabBar<Msg> {
     }
 }
 
-/// Tab đang được vẽ ở trạng thái hover theo state của thanh: `hover_part` khi thanh đang hover. Nguồn **duy nhất**
-/// của `hovered` cho vẽ (`paint.rs`) và cho hit-test của `dispatch` (lần nhấn và lần nhả nút chính): nút đóng bấm được
-/// khi và chỉ khi khung đang hiển thị vẽ nó ([`TabBar::close_visible`]), kể cả khi lần nhấn không có `PointerMoved` đi
-/// trước.
+/// Tab đang được vẽ ở trạng thái hover theo state của thanh: `hover_part` khi thanh đang hover. `UiApp` ghi
+/// `hover_part` **một lần mỗi khung**, ngay trước khi vẽ (`dispatch::commit_hover`), nên giá trị này là hover của khung
+/// đang vẽ; dispatch không đọc nó mà đọc `TabFrame` đã vẽ.
 pub(crate) fn painted_hover(state: Option<&WidgetState>) -> Option<usize> {
     state.filter(|s| s.hovered).and_then(|s| s.hover_part)
 }
@@ -592,7 +533,6 @@ pub(crate) struct TabSlots {
     pub(crate) icon: Option<Rect>,
     pub(crate) badge_text: Option<Point>,
     pub(crate) label: Rect,
-    pub(crate) close: Option<Rect>,
 }
 
 impl TabStrip {
@@ -802,17 +742,12 @@ impl TabStrip {
             .find(|&i| self.tab_rect(i).contains(position))
     }
 
-    /// Nút đóng của tab `index` nằm trọn trong dải tab theo chiều ngang (nút lộ một phần thì không hiện, không
-    /// bấm được: tránh đóng nhầm một tab gần như bị cuộn khuất).
-    fn close_inside(&self, index: usize) -> bool {
-        let close = self.close_rect(index);
-        let (lo, hi) = (
-            self.strip.origin.x,
-            self.strip.origin.x + self.strip.size.width,
-        );
-        close.size.width > 0.0
-            && close.origin.x >= lo - SCROLL_EPS
-            && close.origin.x + close.size.width <= hi + SCROLL_EPS
+    /// Cùng hình học với độ lệch cuộn `offset` (được kẹp): dùng khi độ lệch của state đã đổi sau khung đã vẽ
+    /// (con lăn, nút cuộn) để các bước cuộn liên tiếp trước khung kế tiếp vẫn cộng dồn.
+    pub(crate) fn rescrolled(&self, offset: f32) -> Self {
+        let mut out = self.clone();
+        out.scroll = out.clamp_scroll(offset);
+        out
     }
 
     /// Experimental: Nút đóng của tab `index`: hình vuông cạnh `controls.tab_close_size` (không nhỏ hơn
@@ -908,9 +843,233 @@ impl TabStrip {
             icon,
             badge_text,
             label,
-            close,
         }
     }
+}
+
+/// Một tab của `TabFrame`: khoá, phần thân thấy được và nút đóng **đã vẽ**.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FrameTab {
+    /// Chỉ số trong `TabBar::tabs` của **cùng** cây đã vẽ.
+    pub(crate) index: usize,
+    /// Khoá của tab ([`Tab::key`]): đích của lần nhấn được nhận diện bằng nó, không bằng chỉ số.
+    pub(crate) key: TabKey,
+    /// Phần thân thấy được: tab ∩ dải tab ∩ clip hiệu lực (cả hai chiều). Có thể rỗng (tab ở mép
+    /// `visible_range`): khi đó không chứa điểm nào.
+    pub(crate) body: Rect,
+    /// Nút đóng **đã vẽ**, cũng là vùng bấm của nó: `Some` khi và chỉ khi tab đóng được, đang chọn hoặc đang hover
+    /// ở khung này, và nút nằm **trọn** trong dải tab ∩ clip hiệu lực (cả chiều dọc: Codex tabs-r3 #2).
+    pub(crate) close: Option<Rect>,
+    /// Tab đóng được (đích của nút giữa).
+    pub(crate) closable: bool,
+}
+
+/// Khung đã vẽ của **một** thanh tab: vùng bấm đã cắt theo dải tab và clip hiệu lực, khoá của từng tab, cờ "nút đóng
+/// đã vẽ", hai nút cuộn đã vẽ, tab hover và tab chọn của khung. Là nguồn **duy nhất** cho:
+///
+/// - vẽ: `paint` vẽ nút đóng, lớp hover và nút cuộn **từ** cấu trúc này;
+/// - mọi quyết định của con trỏ ở `dispatch`: lần nhấn, lần nhả, nút giữa, yêu cầu vẽ lại khi tab hover đổi, và
+///   điều kiện huỷ lần nhấn khi khung mới được chốt.
+///
+/// `UiApp` lưu đúng các khung mà lần vẽ cuối đã dùng (`paint::paint_frames`) và chỉ thay chúng khi vẽ khung mới,
+/// không phải khi `PointerMoved` (Codex tabs-r3 #1). Tính trong O(số tab thấy được).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TabFrame {
+    /// Hình học (độ lệch đã kẹp) của khung.
+    pub(crate) strip: TabStrip,
+    /// `WidgetState::scroll_offset` (chưa kẹp) mà khung được vẽ với: `dispatch::settle_tabs` so nó với state lúc
+    /// dựng khung sau để biết người dùng đã cuộn sau lần vẽ chưa.
+    pub(crate) scroll_input: f32,
+    /// Các tab của `strip.visible_range()`, theo thứ tự chỉ số.
+    pub(crate) tabs: Vec<FrameTab>,
+    /// Nút ◂ đã vẽ (dùng được và nằm trọn trong clip hiệu lực), cũng là vùng bấm của nó.
+    pub(crate) prev: Option<Rect>,
+    /// Nút ▸ đã vẽ.
+    pub(crate) next: Option<Rect>,
+    /// Tab vẽ ở trạng thái hover.
+    pub(crate) hovered: Option<usize>,
+    /// Chỉ số tab chọn ([`TabBar::selected_index`]).
+    pub(crate) selected: Option<usize>,
+    /// Khoá tab chọn ([`TabBar::selected_key`]).
+    pub(crate) selected_key: Option<TabKey>,
+    /// Tab chọn nằm ở chỗ [`TabStrip::reveal`] đặt nó (trong dải đã vẽ: trọn tab, hay mép trái khi dải hẹp hơn tab).
+    pub(crate) selected_revealed: bool,
+}
+
+impl TabFrame {
+    /// Khung của `bar` trong `rect` (layout) cắt theo `clip` (`LayoutNode::clip`, đã giao mọi tổ tiên), với độ lệch
+    /// `scroll_offset` (state) và tab hover `hovered`.
+    pub(crate) fn compute<Msg>(
+        bar: &TabBar<Msg>,
+        rect: Rect,
+        clip: Option<Rect>,
+        scroll_offset: f32,
+        hovered: Option<usize>,
+        theme: &Theme,
+        scale: f32,
+    ) -> Self {
+        let strip = bar.strip(rect, scroll_offset, theme, scale);
+        Self::from_strip(bar, strip, clip, scroll_offset, hovered)
+    }
+
+    /// Khung từ hình học `strip` đã tính.
+    pub(crate) fn from_strip<Msg>(
+        bar: &TabBar<Msg>,
+        strip: TabStrip,
+        clip: Option<Rect>,
+        scroll_input: f32,
+        hovered: Option<usize>,
+    ) -> Self {
+        // Clip hiệu lực: clip của node (đã giao mọi tổ tiên) giao thanh; dải tab cắt thêm hai nút cuộn.
+        let clip = clip_to(clip, strip.bar);
+        let view = intersect(strip.strip, clip);
+        let selected = bar.selected_index;
+        let tabs = strip
+            .visible_range()
+            .map_while(|index| {
+                let tab = bar.tabs.get(index)?;
+                let closable = tab.on_close.is_some();
+                let close = strip.close_rect(index);
+                let shown = closable
+                    && (selected == Some(index) || hovered == Some(index))
+                    && has_area(close)
+                    && inside(close, view);
+                Some(FrameTab {
+                    index,
+                    key: tab.key.clone(),
+                    body: intersect(strip.tab_rect(index), view),
+                    close: shown.then_some(close),
+                    closable,
+                })
+            })
+            .collect();
+        let button = |rect: Rect, usable: bool| {
+            (strip.buttons && usable && has_area(rect) && inside(rect, clip)).then_some(rect)
+        };
+        let prev = button(strip.prev_button(), strip.can_scroll_prev());
+        let next = button(strip.next_button(), strip.can_scroll_next());
+        let selected_revealed =
+            selected.is_some_and(|s| (strip.reveal(s) - strip.scroll).abs() <= SCROLL_EPS);
+        Self {
+            tabs,
+            prev,
+            next,
+            hovered,
+            selected,
+            selected_key: bar.selected_key().cloned(),
+            selected_revealed,
+            scroll_input,
+            strip,
+        }
+    }
+
+    /// Tab `index` nếu nó thuộc khung (giao dải tab).
+    pub(crate) fn tab(&self, index: usize) -> Option<&FrameTab> {
+        let first = self.tabs.first()?.index;
+        self.tabs
+            .get(index.checked_sub(first)?)
+            .filter(|t| t.index == index)
+    }
+
+    /// Tab có phần thân thấy được chứa `p` (tab hover của khung kế tiếp, đích của nút giữa).
+    pub(crate) fn tab_at(&self, p: Point) -> Option<&FrameTab> {
+        self.tabs.iter().find(|t| t.body.contains(p))
+    }
+
+    /// Vùng bấm của khung tại `p`: nút cuộn đã vẽ, rồi nút đóng đã vẽ, rồi thân tab.
+    pub(crate) fn hit(&self, p: Point) -> Option<TabHit> {
+        if self.prev.is_some_and(|r| r.contains(p)) {
+            return Some(TabHit::ScrollPrev);
+        }
+        if self.next.is_some_and(|r| r.contains(p)) {
+            return Some(TabHit::ScrollNext);
+        }
+        if let Some(t) = self
+            .tabs
+            .iter()
+            .find(|t| t.close.is_some_and(|c| c.contains(p)))
+        {
+            return Some(TabHit::Close(t.index));
+        }
+        self.tab_at(p).map(|t| TabHit::Tab(t.index))
+    }
+
+    /// Đích (loại vùng, **khoá** tab) của lần nhấn nút chính tại `p`.
+    pub(crate) fn target_at(&self, p: Point) -> Option<TabTarget> {
+        let key = |i: usize| self.tab(i).map(|t| t.key.clone());
+        match self.hit(p)? {
+            TabHit::Tab(i) => key(i).map(TabTarget::Tab),
+            TabHit::Close(i) => key(i).map(TabTarget::Close),
+            TabHit::ScrollPrev => Some(TabTarget::ScrollPrev),
+            TabHit::ScrollNext => Some(TabTarget::ScrollNext),
+        }
+    }
+
+    /// Khoá của tab **đóng được** có thân chứa `p` (đích của lần nhấn nút giữa).
+    pub(crate) fn middle_target(&self, p: Point) -> Option<TabKey> {
+        self.tab_at(p).filter(|t| t.closable).map(|t| t.key.clone())
+    }
+
+    /// Khung này còn vùng của đích `target` (cùng loại, cùng khoá, có diện tích) không. Không còn thì lần nhấn có đích
+    /// đó bị huỷ khi khung được chốt.
+    pub(crate) fn has(&self, target: &TabTarget) -> bool {
+        match target {
+            TabTarget::Tab(key) => self.tabs.iter().any(|t| t.key == *key && has_area(t.body)),
+            TabTarget::Close(key) => self.tabs.iter().any(|t| t.key == *key && t.close.is_some()),
+            TabTarget::ScrollPrev => self.prev.is_some(),
+            TabTarget::ScrollNext => self.next.is_some(),
+        }
+    }
+
+    /// Vùng của đích `target` (cùng loại, cùng khoá) chứa `p` trong khung này, nếu có: lần nhả tại `p` là cú nhấp vào
+    /// vùng đó. Đích thân tab nhận cả chỗ của nút đóng của chính tab đó.
+    pub(crate) fn release_at(&self, target: &TabTarget, p: Point) -> Option<TabHit> {
+        match target {
+            TabTarget::Tab(key) => self
+                .tabs
+                .iter()
+                .find(|t| t.key == *key && t.body.contains(p))
+                .map(|t| TabHit::Tab(t.index)),
+            TabTarget::Close(key) => self
+                .tabs
+                .iter()
+                .find(|t| t.key == *key && t.close.is_some_and(|c| c.contains(p)))
+                .map(|t| TabHit::Close(t.index)),
+            TabTarget::ScrollPrev => self
+                .prev
+                .filter(|r| r.contains(p))
+                .map(|_| TabHit::ScrollPrev),
+            TabTarget::ScrollNext => self
+                .next
+                .filter(|r| r.contains(p))
+                .map(|_| TabHit::ScrollNext),
+        }
+    }
+}
+
+/// Các `TabFrame` của một lần vẽ, theo `WidgetId` của thanh (thường rất ít thanh: tra tuyến tính).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct TabFrames {
+    frames: Vec<(WidgetId, TabFrame)>,
+}
+
+impl TabFrames {
+    /// Khung của thanh `id` ở lần vẽ này (`None` nếu thanh không được vẽ: không có trong cây, vùng rỗng).
+    pub(crate) fn get(&self, id: &WidgetId) -> Option<&TabFrame> {
+        self.frames.iter().find(|(i, _)| i == id).map(|(_, f)| f)
+    }
+
+    pub(crate) fn push(&mut self, id: WidgetId, frame: TabFrame) {
+        self.frames.push((id, frame));
+    }
+}
+
+/// `a` nằm trọn trong `b` (sai số `SCROLL_EPS`), cả hai chiều.
+fn inside(a: Rect, b: Rect) -> bool {
+    a.origin.x >= b.origin.x - SCROLL_EPS
+        && a.origin.y >= b.origin.y - SCROLL_EPS
+        && a.origin.x + a.size.width <= b.origin.x + b.size.width + SCROLL_EPS
+        && a.origin.y + a.size.height <= b.origin.y + b.size.height + SCROLL_EPS
 }
 
 /// Giao hai hình chữ nhật (rỗng nếu không giao).
@@ -967,14 +1126,13 @@ fn paint_glyph(painter: &mut Painter<'_>, glyph: &str, bounds: Rect, side: f32, 
     painter.text(TextPrimitive::new(origin, glyph, color, style));
 }
 
-/// Vẽ thanh tab của `ctx.node`. `scroll_offset` là `WidgetState::scroll_offset` của node; `hovered` là tab đang
-/// được con trỏ trỏ vào (`WidgetState::hover_part` khi thanh đang hover).
+/// Vẽ thanh tab của `ctx.node` theo khung `frame` (`TabFrame::compute` từ chính node này): lớp hover, nút đóng và
+/// nút cuộn được vẽ **đúng** theo các cờ của `frame`, nên cái được vẽ và cái bấm được là một.
 pub(crate) fn paint<Msg>(
     painter: &mut Painter<'_>,
     ctx: &NodeCtx<'_>,
     bar: &TabBar<Msg>,
-    scroll_offset: f32,
-    hovered: Option<usize>,
+    frame: &TabFrame,
 ) {
     let theme = painter.theme;
     let colors = &theme.colors;
@@ -987,20 +1145,20 @@ pub(crate) fn paint<Msg>(
     let fill = fade(painter, colors.surface_variant);
     painter.rect(RectPrimitive::new(rect, fill));
 
-    let strip = bar.strip(rect, scroll_offset, theme, painter.scale);
-    let selected = bar.selected_index();
-    let visible = strip.visible_range();
+    let strip = &frame.strip;
+    let selected = frame.selected;
     let indicator = INDICATOR_DP;
 
-    // Lượt 1: nền, vạch dưới, huy hiệu, nút đóng; cắt theo dải tab.
+    // Lượt 1: nền, vạch dưới, huy hiệu, nút đóng; cắt theo dải tab. `frame.tabs` là `visible_range()`.
     painter.set_clip(Some(clip_to(ctx.node.clip, strip.strip_rect())));
-    for index in visible.clone() {
+    for shown in &frame.tabs {
+        let index = shown.index;
         let Some(tab) = bar.tabs.get(index) else {
             break;
         };
         let tab_rect = strip.tab_rect(index);
         let is_selected = selected == Some(index);
-        let is_hovered = hovered == Some(index);
+        let is_hovered = frame.hovered == Some(index);
         if is_selected {
             let surface = fade(painter, colors.surface);
             painter.rect(RectPrimitive::new(tab_rect, surface));
@@ -1028,9 +1186,8 @@ pub(crate) fn paint<Msg>(
                 painter.text(TextPrimitive::new(origin, text.as_str(), color, strip.text));
             }
         }
-        if let Some(close) = slots.close
-            && bar.close_visible(&strip, index, hovered)
-        {
+        // Nút đóng: đúng khi khung có nó (`FrameTab::close`), cũng là vùng bấm của nó.
+        if let Some(close) = shown.close {
             let color = fade(painter, colors.on_surface);
             let side = strip.icon.min(close.size.width).min(close.size.height);
             let center = Point::new(
@@ -1049,7 +1206,7 @@ pub(crate) fn paint<Msg>(
     }
 
     // Lượt 2: nhãn, mỗi nhãn cắt theo vùng nhãn của tab (không có "…": xem tài liệu module).
-    for index in visible {
+    for index in frame.tabs.iter().map(|t| t.index) {
         let Some(tab) = bar.tabs.get(index) else {
             break;
         };
@@ -1081,18 +1238,16 @@ pub(crate) fn paint<Msg>(
         ));
     }
 
-    // Lượt 3: nút cuộn (nút không dùng được thì không vẽ).
+    // Lượt 3: nút cuộn, đúng các nút của khung (nút không dùng được hay bị clip cắt thì không vẽ, không bấm được).
     painter.set_clip(ctx.node.clip);
-    if strip.has_scroll_buttons() {
-        let color = fade(painter, colors.text_secondary);
-        let side = strip.icon;
+    let color = fade(painter, colors.text_secondary);
+    let side = strip.icon;
+    if let Some(prev) = frame.prev {
+        paint_glyph(painter, PREV_GLYPH, prev, side, color);
+    }
+    if let Some(next) = frame.next {
         let next_glyph = Icon::ChevronRight.glyph().unwrap_or(NEXT_GLYPH_FALLBACK);
-        if strip.can_scroll_prev() {
-            paint_glyph(painter, PREV_GLYPH, strip.prev_button(), side, color);
-        }
-        if strip.can_scroll_next() {
-            paint_glyph(painter, next_glyph, strip.next_button(), side, color);
-        }
+        paint_glyph(painter, next_glyph, next, side, color);
     }
 }
 
@@ -1226,7 +1381,9 @@ mod tests {
                     backdrop: crate::components::SurfaceRole::Background,
                 };
                 painter.set_clip(node.clip);
-                paint(&mut painter, &ctx, tab_bar, 0.0, hovered);
+                let frame =
+                    TabFrame::compute(tab_bar, node.rect, node.clip, 0.0, hovered, &theme, 1.0);
+                paint(&mut painter, &ctx, tab_bar, &frame);
                 painter.finish().unwrap()
             };
             let plain = count(None);

@@ -81,31 +81,34 @@
 //!
 //! # Thanh tab (`TabBar`)
 //!
-//! Thanh là **một** widget; các tab là vùng con do [`TabStrip`] tính từ `rect` của layout, độ lệch cuộn
-//! (`WidgetState::scroll_offset`), theme và scale của khung đã vẽ. Logic là các hàm thuần của `TabBar`
-//! (`hit_test`, `click`, `key`, `wheel`); ở đây chỉ ghép:
+//! Thanh là **một** widget; các tab là vùng con. Logic là các hàm thuần của `TabBar` (`key`, `wheel`, `respond`); ở
+//! đây chỉ ghép. Mọi quyết định của con trỏ trên thanh đọc **khung đã vẽ** (`TabFrame`, xem `widgets::tabs`): vùng bấm
+//! đã cắt theo dải tab và clip hiệu lực, khoá tab, cờ "nút đóng đã vẽ", nút cuộn đã vẽ, tab hover và tab chọn của lần
+//! vẽ cuối. `UiApp` thay khung này **chỉ khi vẽ** một khung mới; không có đường tính thứ hai từ state (hover, độ lệch)
+//! có thể đã đi trước hình trên màn hình (Codex tabs-r1 #1, tabs-r2 #3, tabs-r3 #1, #2).
 //! - Thanh focus được mặc định, đích con trỏ, hình con trỏ `Pointer`. Vô hiệu (`.disabled(true)`) thì như mọi
 //!   widget vô hiệu: không hover, không nhấn, không focus, không cuộn, nút giữa và cuộn đi tiếp cho app.
-//! - Hover: `sync_pointer` ghi tab dưới con trỏ vào `WidgetState::hover_part` (lớp hover và nút đóng của tab đó).
-//! - Nút chính: lần nhấn ghi **đích** (thân tab, nút đóng hay nút cuộn; tab theo **khoá**, không theo chỉ số, vì app
-//!   có thể chèn, xoá hay đổi chỗ tab trước lần nhả); lần nhả trên cùng thanh và **trong đích** đó là một cú nhấp: chọn
-//!   (thông điệp `on_select`), đóng (`on_close`), hoặc cuộn một tab (nút ◂ ▸, ghi `scroll_offset`). Nút đóng là đích
-//!   khi và chỉ khi khung đang hiển thị vẽ nó: cùng `TabBar::close_visible`, cùng tab hover lấy từ `WidgetState`
-//!   (`tabs::painted_hover`) như vẽ, không phải tab dưới vị trí của sự kiện; nên nhấn vào chỗ của một nút đóng chưa
-//!   vẽ (chưa có `PointerMoved` tới tab đó) là chọn tab. Nút đóng lộ một phần ở mép dải tab không hiện và không bấm
-//!   được. Nhấn vào thanh cũng lấy focus như mọi widget focus được.
-//! - Nút giữa: nhấn và nhả trên **cùng một** tab đóng được (cùng khoá) thì phát `on_close` của tab đó; cả hai lần không tới
-//!   app. Nhấn ở chỗ khác (kể cả tab không đóng được, nút cuộn) thì lần nhấn và lần nhả chuyển tiếp như cũ.
-//! - Khung chốt giữa lần nhấn và lần nhả mà thanh biến mất, bị reset, bị vô hiệu hay có vùng rỗng: lần nhấn mất khả
-//!   năng kích hoạt dù khung sau thanh trở lại (nút chính: `settle_capture` huỷ capture; nút giữa:
-//!   [`settle_tab_presses`]); lần nhả tương ứng không tới app.
-//! - Cuộn: con lăn trên thanh tràn cuộn dải tab (`TabBar::wheel`) và không tới app; thanh không cuộn được (không
-//!   tràn, hay đã ở đầu mút theo hướng đó) thì sự kiện đi tiếp cho app.
+//! - Hover: `PointerMoved` chỉ xin khung khi tab dưới con trỏ khác tab hover của khung đã vẽ ([`sync_pointer`]); tab
+//!   hover (`WidgetState::hover_part`) được ghi một lần mỗi khung, ngay trước khi vẽ ([`commit_hover`]).
+//! - Nhấn và nhả theo máy trạng thái [`TabPresses`] (một ô mỗi nút: `Idle`, `Armed { thanh, đích }`, `Cancelled`).
+//!   Lần nhấn ghi **đích** từ khung đã vẽ: loại vùng (thân tab, nút đóng đã vẽ, ◂, ▸) và **khoá** tab. Lần nhả là cú
+//!   nhấp khi và chỉ khi lần nhấn còn `Armed` và khung đã vẽ lúc nhả còn vùng cùng loại, cùng khoá, chứa điểm nhả:
+//!   chọn (`on_select`), đóng (`on_close`), hoặc cuộn một tab từ độ lệch hiện hành (◂ ▸). Nhấn vào thanh cũng lấy focus
+//!   như mọi widget focus được.
+//! - Nút giữa: nhấn trên thân một tab đóng được (của khung đã vẽ) thì thanh nhận lần nhấn; nhả trên tab **cùng khoá**
+//!   thì phát `on_close`. Lần nhấn thanh đã nhận (kể cả đã bị huỷ) thì lần nhả không tới app; nhấn ở chỗ khác (tab không
+//!   đóng được, nút cuộn, ngoài thanh) thì cả hai lần chuyển tiếp như cũ.
+//! - Huỷ (chỗ duy nhất: `TabPresses::cancel`): khung mới được vẽ mà vùng của đích biến mất, thanh bị gỡ, reset, vô
+//!   hiệu hay có vùng rỗng, nút chính mất capture ([`frame_committed`]); mất focus cửa sổ ([`window_focus_lost`]);
+//!   nhấn nút khác. Lần nhả của lần nhấn đã huỷ không kích hoạt và không tới app (bảng ở `changes/U-TABS.md`).
+//! - Cuộn: con lăn trên thanh tràn cuộn dải tab (`TabBar::wheel`, hình học của khung đã vẽ, độ lệch của state) và không
+//!   tới app; thanh không cuộn được (không tràn, hay đã ở đầu mút theo hướng đó) thì sự kiện đi tiếp cho app.
 //! - Bàn phím (thanh đang focus): ←/→, Home/End, Enter (phím điều hướng: bước 1.5) và Space, Delete (bước 1.3) theo
 //!   `TabBar::key`; phím khác bị thanh nuốt như với nút. Lần lặp của phím đã được thanh xử lý bị nuốt (không chọn
-//!   tiếp khi giữ phím mũi tên).
-//! - Tab được chọn **đổi** so với khung trước (app đổi `selected` sau thông điệp của phím hay nhấp, hoặc tự chọn
-//!   tab mới) thì khi chốt khung, dải tab cuộn vừa đủ để tab đó nằm trọn trong dải ([`settle_tabs`]).
+//!   tiếp khi giữ phím mũi tên). Phím không phụ thuộc hình học hay hover: `TabBar` của chỉ mục là cây của chính khung đã
+//!   vẽ (chỉ mục và khung được thay trong cùng một `RedrawRequested`).
+//! - Tab chọn nằm trong dải đã vẽ: khi dựng khung, [`settle_tabs`] đưa tab chọn vào dải (`TabStrip::reveal`) trừ khi
+//!   độ lệch hiện tại là lựa chọn của người dùng (chi tiết ở hàm).
 //!
 //! # Widget có vùng rỗng
 //!
@@ -134,14 +137,13 @@ use crate::engine::input::{
 };
 use crate::engine::platform::PlatformEvent;
 use crate::engine::scheduler::TimerId;
-use crate::id::Key as TabKey;
 use crate::id::WidgetId;
 use crate::keyboard::{KeyDest, Keyboard};
 use crate::layouts::LayoutTree;
 use crate::runtime::{UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
-use crate::widgets::tabs::{self, TabBar, TabResponse, TabStrip, TabTarget};
+use crate::widgets::tabs::{TabBar, TabFrame, TabFrames, TabHit, TabResponse, TabTarget};
 
 /// Khoảng chờ nhận diện nhấp đúp (đếm bằng hẹn giờ của UI).
 pub(crate) const DOUBLE_CLICK: Duration = Duration::from_millis(500);
@@ -441,28 +443,91 @@ pub(crate) struct InputState {
     pub focus_escape: Option<KeyChord>,
     /// Đích của phím đang giữ, chữ chờ và focus đang chờ (xem `crate::keyboard`).
     pub keyboard: Keyboard,
-    /// Lần nhấn nút chính đang giữ trên thanh tab: lần nhả phải nằm trong đích của nó mới là cú nhấp.
-    tab_press: Option<TabPress>,
-    /// Lần nhấn nút giữa mà thanh tab đã nhận (lần nhả đi theo, không tới app).
-    middle_press: Option<MiddlePress>,
+    /// Lần nhấn nút chính và nút giữa đang giữ trên thanh tab (máy trạng thái ở [`TabPresses`]).
+    presses: TabPresses,
 }
 
-/// Lần nhấn nút chính trên thanh tab: thanh và đích (tab theo **khoá**, không theo chỉ số: app có thể chèn, xoá hay
-/// đổi chỗ tab trước lần nhả).
-#[derive(Debug, Clone)]
-struct TabPress {
-    bar: WidgetId,
-    target: TabTarget,
+/// Nút chuột mà thanh tab nhận lần nhấn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TabButton {
+    Primary,
+    Middle,
 }
 
-/// Lần nhấn nút giữa mà thanh tab đã nhận.
-#[derive(Debug, Clone)]
-enum MiddlePress {
-    /// Trên tab đóng được có khoá `key` của thanh `bar`: nhả trên tab có cùng khoá thì đóng tab đó.
-    Armed { bar: WidgetId, key: TabKey },
-    /// Khung đã chốt làm thanh biến mất, bị reset, bị vô hiệu hay có vùng rỗng ([`settle_tab_presses`]): lần nhả
-    /// tương ứng chỉ bị nuốt, kể cả khi thanh đã trở lại.
-    Disarmed,
+/// Trạng thái của lần nhấn **một** nút (mục "Thanh tab" ở `//!`, bảng đầy đủ ở `changes/U-TABS.md`).
+#[derive(Debug, Clone, Default, PartialEq)]
+enum PressSlot {
+    /// Thanh không nhận lần nhấn đang giữ (hoặc không có lần nhấn): lần nhả của nút giữa đi tiếp cho app như lần nhấn.
+    #[default]
+    Idle,
+    /// Thanh `bar` đã nhận lần nhấn trên vùng `target` (loại vùng, **khoá** tab) của khung đã vẽ lúc nhấn: lần nhả là
+    /// cú nhấp khi và chỉ khi khung đã vẽ lúc nhả còn vùng cùng loại, cùng khoá, chứa điểm nhả.
+    Armed { bar: WidgetId, target: TabTarget },
+    /// Thanh đã nhận lần nhấn nhưng lần nhấn mất hiệu lực trước lần nhả: lần nhả bị nuốt (app chưa từng thấy lần
+    /// nhấn) và không kích hoạt gì, kể cả khi vùng đã hiện lại.
+    Cancelled,
+}
+
+/// Máy trạng thái nhấn của thanh tab, một ô mỗi nút. Chuyển trạng thái:
+///
+/// - **nhấn** nút `b`: ô `b` = `Armed` nếu khung đã vẽ có vùng dưới con trỏ (nút giữa: thân một tab đóng được), không
+///   thì `Idle`; nhấn một nút là "nhấn nút khác" với ô kia (huỷ).
+/// - **nhả** nút `b`: lấy ô `b` (về `Idle`): `Armed` kích hoạt nếu khung đã vẽ còn vùng cùng loại, cùng khoá tại điểm
+///   nhả; `Cancelled` bị nuốt; `Idle` (nút giữa) đi tiếp cho app.
+/// - **huỷ** ([`TabPresses::cancel`], chỗ **duy nhất** đặt `Cancelled`): khung mới được vẽ mà không còn vùng của đích,
+///   thanh bị gỡ/reset/vô hiệu/vùng rỗng, nút chính mất capture ([`frame_committed`]); mất focus cửa sổ
+///   ([`window_focus_lost`]); nhấn nút khác.
+#[derive(Debug, Clone, Default)]
+struct TabPresses {
+    primary: PressSlot,
+    middle: PressSlot,
+}
+
+impl TabPresses {
+    fn slot(&mut self, button: TabButton) -> &mut PressSlot {
+        match button {
+            TabButton::Primary => &mut self.primary,
+            TabButton::Middle => &mut self.middle,
+        }
+    }
+
+    /// Lần nhấn mới của `button`: thanh nhận nó trên `armed` (thanh, đích), hoặc không.
+    fn press(&mut self, button: TabButton, armed: Option<(WidgetId, TabTarget)>) {
+        *self.slot(button) = armed.map_or(PressSlot::Idle, |(bar, target)| PressSlot::Armed {
+            bar,
+            target,
+        });
+    }
+
+    /// Lần nhả của `button`: trạng thái của lần nhấn tương ứng; ô về `Idle`.
+    fn release(&mut self, button: TabButton) -> PressSlot {
+        std::mem::take(self.slot(button))
+    }
+
+    /// Lần nhấn đang giữ của `button` mất hiệu lực: `Armed` thành `Cancelled` (`Idle` giữ nguyên: app đã thấy lần
+    /// nhấn nên thấy cả lần nhả). Chỗ **duy nhất** đặt `Cancelled`.
+    fn cancel(&mut self, button: TabButton) {
+        let slot = self.slot(button);
+        if matches!(slot, PressSlot::Armed { .. }) {
+            *slot = PressSlot::Cancelled;
+        }
+    }
+
+    fn cancel_all(&mut self) {
+        self.cancel(TabButton::Primary);
+        self.cancel(TabButton::Middle);
+    }
+
+    fn armed(&self, button: TabButton) -> Option<(&WidgetId, &TabTarget)> {
+        let slot = match button {
+            TabButton::Primary => &self.primary,
+            TabButton::Middle => &self.middle,
+        };
+        match slot {
+            PressSlot::Armed { bar, target } => Some((bar, target)),
+            PressSlot::Idle | PressSlot::Cancelled => None,
+        }
+    }
 }
 
 impl Default for InputState {
@@ -474,8 +539,7 @@ impl Default for InputState {
             click_count: 0,
             focus_escape: KeyChord::parse(DEFAULT_FOCUS_ESCAPE).ok(),
             keyboard: Keyboard::default(),
-            tab_press: None,
-            middle_press: None,
+            presses: TabPresses::default(),
         }
     }
 }
@@ -512,10 +576,8 @@ pub(crate) struct Env<'a, Msg> {
     pub input: &'a mut InputState,
     pub host: &'a mut dyn UiHost,
     pub ui_timers: &'a mut HashSet<TimerId>,
-    /// Theme của khung đã vẽ (hình học của thanh tab).
-    pub theme: &'a Theme,
-    /// Tỉ lệ dp → pixel (snap của thanh tab).
-    pub scale: f32,
+    /// Khung đã vẽ của các thanh tab (lần vẽ cuối): nguồn duy nhất cho hit-test của thanh tab.
+    pub frames: &'a TabFrames,
 }
 
 /// Kết quả một bước: thông điệp widget phát ra và có chuyển tiếp sự kiện gốc cho app không.
@@ -644,14 +706,16 @@ fn set_pressed(runtime: &mut UiRuntime, id: &WidgetId, pressed: bool) -> bool {
 /// Đưa hover, trạng thái nhấn của chủ capture và hình con trỏ về khớp vị trí con trỏ lúc này. `true` nếu
 /// có gì cần vẽ lại. Cũng gọi sau khi dựng lại khung (bố cục có thể đã trượt dưới con trỏ đứng yên), với
 /// `with_pressed = false`: khi đó chỉ hover và hình con trỏ được làm mới, trạng thái nhấn giữ nguyên.
+///
+/// Thanh tab: **không** ghi tab hover ở đây (nó được ghi một lần mỗi khung, ngay trước khi vẽ: [`commit_hover`]);
+/// chỉ xin vẽ lại khi tab dưới con trỏ khác tab hover của khung đã vẽ `frames`.
 pub(crate) fn sync_pointer<Msg>(
     index: &InputIndex<Msg>,
     runtime: &mut UiRuntime,
     input: &mut InputState,
     host: &mut dyn UiHost,
+    frames: &TabFrames,
     with_pressed: bool,
-    theme: &Theme,
-    scale: f32,
 ) -> bool {
     let under = input
         .pointer
@@ -660,12 +724,12 @@ pub(crate) fn sync_pointer<Msg>(
     // Không cấp phát khi hover không đổi (đa số `PointerMoved`): chỉ clone `WidgetId` khi thật sự đổi.
     let under_id = under.map(|node| &node.id);
     let mut changed = runtime.hovered() != under_id && runtime.set_hover(under_id.cloned());
-    // Vùng con dưới con trỏ (tab của `TabBar`), sau `set_hover` nên ghi vào đúng widget đang hover.
-    let part = match (under, input.pointer) {
-        (Some(node), Some(p)) => hover_part(node, p, runtime, theme, scale),
-        _ => None,
-    };
-    changed |= runtime.set_hover_part(part);
+    if let (Some(node), Some(p)) = (under, input.pointer)
+        && let Some(frame) = frames.get(&node.id)
+        && frame.tab_at(p).map(|t| t.index) != frame.hovered
+    {
+        changed = true;
+    }
     // Mượn chủ capture từ chỉ mục (không phải từ runtime) để còn đổi trạng thái nhấn của runtime.
     let owner = runtime
         .capture()
@@ -693,9 +757,8 @@ fn sync_and_redraw<Msg>(env: &mut Env<'_, Msg>) {
         env.runtime,
         env.input,
         env.host,
+        env.frames,
         true,
-        env.theme,
-        env.scale,
     ) {
         env.host.request_redraw();
     }
@@ -715,7 +778,8 @@ pub(crate) fn pointer_left<Msg: Clone>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
     Routed::consumed()
 }
 
-/// `PointerButton`: chỉ nút chính được xử lý ở đây; nút khác chuyển tiếp cho app.
+/// `PointerButton`: nút chính được xử lý ở đây, nút giữa ở [`middle_button`]; nút khác chuyển tiếp cho app (lần
+/// nhấn của chúng là "nhấn nút khác": huỷ lần nhấn đang giữ trên thanh tab).
 pub(crate) fn pointer_button<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     button: PointerButton,
@@ -726,6 +790,9 @@ pub(crate) fn pointer_button<Msg: Clone>(
         return middle_button(env, state, position);
     }
     if button != PointerButton::Primary {
+        if state == ButtonState::Pressed {
+            env.input.presses.cancel_all();
+        }
         return Routed::forward();
     }
     env.input.pointer = Some(position);
@@ -776,23 +843,22 @@ fn press<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
     if let Some(stale) = env.runtime.capture_mut().press_while_captured() {
         changed |= set_pressed(env.runtime, &stale, false);
     }
-    env.input.tab_press = None;
-    match index.hit(position).filter(|node| !node.disabled) {
+    let hit = index.hit(position).filter(|node| !node.disabled);
+    // Thanh tab: đích (loại vùng, khoá tab) đọc từ **khung đã vẽ**, không tính lại từ state (hover, độ lệch) có thể
+    // đã đi trước hình trên màn hình. Nhấn nút chính là "nhấn nút khác" với lần nhấn giữa đang giữ.
+    let armed = hit.and_then(|node| match &node.behavior {
+        Behavior::TabBar(_) => env
+            .frames
+            .get(&node.id)
+            .and_then(|frame| frame.target_at(position))
+            .map(|target| (node.id.clone(), target)),
+        Behavior::Inert | Behavior::Button { .. } => None,
+    });
+    env.input.presses.cancel(TabButton::Middle);
+    env.input.presses.press(TabButton::Primary, armed);
+    match hit {
         None => drop_click(env),
         Some(node) => {
-            // Thanh tab: nhớ đích (tab theo khoá) để so với lần nhả.
-            if let Behavior::TabBar(bar) = &node.behavior {
-                let strip = tab_strip(bar, node, env.runtime, env.theme, env.scale);
-                // Nút đóng là đích chỉ khi khung đang hiển thị vẽ nó (tab hover theo state, như vẽ).
-                let hovered = tabs::painted_hover(env.runtime.state(&node.id));
-                env.input.tab_press = bar
-                    .hit_test(&strip, position, hovered)
-                    .and_then(|hit| bar.target(hit))
-                    .map(|target| TabPress {
-                        bar: node.id.clone(),
-                        target,
-                    });
-            }
             // Chỉ widget nhận click hoặc focus mới đếm nhấp; đích chỉ có `cursor_icon` thì cắt chuỗi nhấp.
             if node.interactive {
                 register_click(env, &node.id);
@@ -808,15 +874,7 @@ fn press<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
             }
         }
     }
-    changed |= sync_pointer(
-        index,
-        env.runtime,
-        env.input,
-        env.host,
-        true,
-        env.theme,
-        env.scale,
-    );
+    changed |= sync_pointer(index, env.runtime, env.input, env.host, env.frames, true);
     if changed {
         env.host.request_redraw();
     }
@@ -825,7 +883,7 @@ fn press<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
 
 fn release<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
     let index = env.index;
-    let tab_press = env.input.tab_press.take();
+    let tab_press = env.input.presses.release(TabButton::Primary);
     let Some(owner) = env.runtime.capture().owner().cloned() else {
         sync_and_redraw(env);
         return Routed::consumed();
@@ -839,20 +897,12 @@ fn release<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
     let messages = match clicked {
         None => Vec::new(),
         Some(node) => match &node.behavior {
-            Behavior::TabBar(bar) => tab_click(env, node, bar, position, tab_press.as_ref()),
+            Behavior::TabBar(bar) => tab_click(env, node, bar, position, tab_press),
             Behavior::Inert | Behavior::Button { .. } => activation_messages(node),
         },
     };
     // Luôn vẽ lại: trạng thái nhấn vừa đổi (và độ lệch cuộn nếu vừa bấm nút cuộn của thanh tab).
-    sync_pointer(
-        index,
-        env.runtime,
-        env.input,
-        env.host,
-        true,
-        env.theme,
-        env.scale,
-    );
+    sync_pointer(index, env.runtime, env.input, env.host, env.frames, true);
     env.host.request_redraw();
     Routed::messages(messages)
 }
@@ -861,31 +911,36 @@ fn release<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
 // Thanh tab
 // ---------------------------------------------------------------------------------------------
 
-/// Hình học của thanh tab `node` trong khung đã vẽ: `rect` của layout, độ lệch cuộn trong state, theme, scale.
-fn tab_strip<Msg>(
-    bar: &TabBar<Msg>,
-    node: &InputNode<Msg>,
-    runtime: &UiRuntime,
-    theme: &Theme,
-    scale: f32,
-) -> TabStrip {
-    let scroll = runtime.state(&node.id).map_or(0.0, |s| s.scroll_offset);
-    bar.strip(node.rect, scroll, theme, scale)
+/// Độ lệch cuộn hiện hành (state) của thanh `id`; có thể đã đi trước khung đã vẽ (con lăn, nút cuộn).
+fn scroll_offset(runtime: &UiRuntime, id: &WidgetId) -> f32 {
+    runtime.state(id).map_or(0.0, |s| s.scroll_offset)
 }
 
-/// Vùng con của `node` dưới điểm `p` (`WidgetState::hover_part`): tab dưới con trỏ của thanh tab, `None` cho
-/// widget khác.
-fn hover_part<Msg>(
-    node: &InputNode<Msg>,
-    p: Point,
-    runtime: &UiRuntime,
+/// Ngay **trước** khi vẽ một khung: tab hover của khung sắp vẽ (`WidgetState::hover_part` của thanh đang hover) là
+/// tab có thân thấy được chứa con trỏ, trên hình học của chính khung đó (`TabFrame::compute`, cùng hàm mà vẽ dùng; thân
+/// tab không phụ thuộc hover). Chỗ **duy nhất** ghi `hover_part`: `PointerMoved` chỉ xin khung ([`sync_pointer`]), nên
+/// hover của khung đã vẽ không bao giờ đi trước hình trên màn hình.
+pub(crate) fn commit_hover<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &mut UiRuntime,
+    input: &InputState,
     theme: &Theme,
     scale: f32,
-) -> Option<usize> {
-    match &node.behavior {
-        Behavior::TabBar(bar) => tab_strip(bar, node, runtime, theme, scale).tab_at(p),
-        Behavior::Inert | Behavior::Button { .. } => None,
-    }
+) {
+    let part = runtime
+        .hovered()
+        .and_then(|id| index.node(id))
+        .zip(input.pointer)
+        .and_then(|(node, p)| match &node.behavior {
+            Behavior::TabBar(bar) => {
+                let scroll = scroll_offset(runtime, &node.id);
+                TabFrame::compute(bar, node.rect, node.clip, scroll, None, theme, scale)
+                    .tab_at(p)
+                    .map(|t| t.index)
+            }
+            Behavior::Inert | Behavior::Button { .. } => None,
+        });
+    runtime.set_hover_part(part);
 }
 
 /// Áp kết quả của thanh tab: trả thông điệp phát ra; `Scroll` ghi độ lệch cuộn qua setter và xin khung nếu đổi.
@@ -907,27 +962,43 @@ fn apply_tab_response<Msg>(
     }
 }
 
-/// Lần nhả nút chính trên thanh tab đang giữ capture: là cú nhấp khi và chỉ khi điểm nhả nằm trong **đích** của lần
-/// nhấn trên cùng thanh (`TabBar::release`: cùng tab theo khoá, cùng nút đóng, hay cùng nút cuộn).
+/// Lần nhả nút chính trên thanh tab đang giữ capture (đã kiểm: nhả trên chính thanh đó): là cú nhấp khi và chỉ khi
+/// lần nhấn còn `Armed` trên thanh này và khung đã vẽ lúc nhả còn vùng của đích (cùng loại, cùng khoá) chứa điểm nhả.
 fn tab_click<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     node: &InputNode<Msg>,
     bar: &TabBar<Msg>,
     position: Point,
-    pressed: Option<&TabPress>,
+    pressed: PressSlot,
 ) -> Vec<Msg> {
-    let Some(press) = pressed.filter(|p| p.bar == node.id) else {
+    let PressSlot::Armed { bar: id, target } = pressed else {
         return Vec::new();
     };
-    let strip = tab_strip(bar, node, env.runtime, env.theme, env.scale);
-    let hovered = tabs::painted_hover(env.runtime.state(&node.id));
-    let response = bar.release(&strip, position, &press.target, hovered);
+    let Some(frame) = env.frames.get(&node.id).filter(|_| id == node.id) else {
+        return Vec::new();
+    };
+    let Some(hit) = frame.release_at(&target, position) else {
+        return Vec::new();
+    };
+    // Khung và cây là của cùng một lần dựng; kiểm lại khoá cho chắc trước khi lấy thông điệp theo chỉ số.
+    let same_tab = match (&target, hit) {
+        (TabTarget::Tab(key), TabHit::Tab(i)) | (TabTarget::Close(key), TabHit::Close(i)) => {
+            bar.tabs().get(i).is_some_and(|t| t.key == *key)
+        }
+        _ => true,
+    };
+    if !same_tab {
+        return Vec::new();
+    }
+    // Nút cuộn: bước từ độ lệch **hiện hành** (hai cú nhấp trước một khung mới vẫn cộng dồn).
+    let strip = frame.strip.rescrolled(scroll_offset(env.runtime, &node.id));
+    let response = bar.respond(hit, &strip);
     apply_tab_response(env.runtime, env.host, &node.id, response)
 }
 
-/// Nút giữa (mục "Thanh tab" ở `//!`): trên một tab đóng được thì thanh nhận cả lần nhấn lẫn lần nhả và phát
-/// `on_close` khi nhả trên tab có **cùng khoá**; ở chỗ khác chuyển tiếp cho app như mọi nút phụ. Lần nhả đi theo lần
-/// nhấn.
+/// Nút giữa (mục "Thanh tab" ở `//!`): trên thân một tab đóng được **của khung đã vẽ** thì thanh nhận cả lần nhấn lẫn
+/// lần nhả và phát `on_close` khi nhả trên tab có **cùng khoá**; ở chỗ khác chuyển tiếp cho app như mọi nút phụ. Lần
+/// nhả đi theo lần nhấn: lần nhấn thanh đã nhận (kể cả đã bị huỷ) thì lần nhả không bao giờ tới app.
 fn middle_button<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     state: ButtonState,
@@ -936,50 +1007,51 @@ fn middle_button<Msg: Clone>(
     let index = env.index;
     let bar_under = index
         .hit(position)
-        .filter(|node| !node.disabled)
-        .and_then(|node| match &node.behavior {
-            Behavior::TabBar(bar) => Some((
-                node,
-                bar,
-                tab_strip(bar, node, env.runtime, env.theme, env.scale),
-            )),
-            Behavior::Inert | Behavior::Button { .. } => None,
-        });
+        .filter(|node| !node.disabled && matches!(node.behavior, Behavior::TabBar(_)));
     match state {
         ButtonState::Pressed => {
-            env.input.middle_press = bar_under.and_then(|(node, bar, strip)| {
-                bar.middle_target(&strip, position)
-                    .map(|key| MiddlePress::Armed {
-                        bar: node.id.clone(),
-                        key,
-                    })
+            let armed = bar_under.and_then(|node| {
+                let key = env.frames.get(&node.id)?.middle_target(position)?;
+                Some((node.id.clone(), TabTarget::Tab(key)))
             });
-            if env.input.middle_press.is_some() {
+            let taken = armed.is_some();
+            // Nhấn nút giữa là "nhấn nút khác" với lần nhấn nút chính đang giữ.
+            env.input.presses.cancel(TabButton::Primary);
+            env.input.presses.press(TabButton::Middle, armed);
+            if taken {
                 Routed::consumed()
             } else {
                 Routed::forward()
             }
         }
-        ButtonState::Released => {
-            let Some(press) = env.input.middle_press.take() else {
-                return Routed::forward();
-            };
-            let messages = match (press, bar_under) {
-                (MiddlePress::Armed { bar: id, key }, Some((node, bar, strip)))
-                    if node.id == id =>
-                {
-                    let response = bar.middle_release(&strip, position, &key);
-                    apply_tab_response(env.runtime, env.host, &node.id, response)
-                }
-                _ => Vec::new(),
-            };
-            Routed::messages(messages)
-        }
+        ButtonState::Released => match env.input.presses.release(TabButton::Middle) {
+            PressSlot::Idle => Routed::forward(),
+            PressSlot::Cancelled => Routed::consumed(),
+            PressSlot::Armed { bar: id, target } => {
+                let response = bar_under.filter(|node| node.id == id).and_then(|node| {
+                    let Behavior::TabBar(bar) = &node.behavior else {
+                        return None;
+                    };
+                    let TabTarget::Tab(key) = &target else {
+                        return None;
+                    };
+                    match env.frames.get(&id)?.release_at(&target, position)? {
+                        TabHit::Tab(i) => Some(bar.close_keyed(i, key)),
+                        TabHit::Close(_) | TabHit::ScrollPrev | TabHit::ScrollNext => None,
+                    }
+                });
+                let messages = response.map_or_else(Vec::new, |r| {
+                    apply_tab_response(env.runtime, env.host, &id, r)
+                });
+                Routed::messages(messages)
+            }
+        },
     }
 }
 
 /// `Scroll` (con lăn, bàn di): thanh tab dưới con trỏ cuộn dải tab nếu cuộn được theo hướng đó; không thì
-/// chuyển tiếp cho app (widget khác chưa xử lý cuộn: U7).
+/// chuyển tiếp cho app (widget khác chưa xử lý cuộn: U7). Hình học lấy từ khung đã vẽ, độ lệch từ state (các bước cuộn
+/// liên tiếp trước khung kế tiếp cộng dồn).
 pub(crate) fn scroll<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     delta: ScrollDelta,
@@ -992,13 +1064,16 @@ pub(crate) fn scroll<Msg: Clone>(
     let Behavior::TabBar(bar) = &node.behavior else {
         return Routed::forward();
     };
-    let strip = tab_strip(bar, node, env.runtime, env.theme, env.scale);
+    let Some(frame) = env.frames.get(&node.id) else {
+        return Routed::forward();
+    };
+    let strip = frame.strip.rescrolled(scroll_offset(env.runtime, &node.id));
     match bar.wheel(&strip, delta) {
         TabResponse::Scroll(offset) => {
             if env.runtime.set_scroll_offset(&node.id, offset) {
                 env.host.request_redraw();
             }
-            // Dải tab vừa trượt dưới con trỏ đứng yên: làm mới tab đang hover theo vị trí của sự kiện.
+            // Dải tab vừa trượt dưới con trỏ đứng yên: khung kế tiếp tính lại tab hover theo vị trí của sự kiện.
             env.input.pointer = Some(position);
             sync_and_redraw(env);
             Routed::consumed()
@@ -1009,14 +1084,20 @@ pub(crate) fn scroll<Msg: Clone>(
     }
 }
 
-/// Sau khi dựng khung (trước `sync_pointer`): thanh tab có tab được chọn **đổi** so với khung trước (khoá hoặc chỉ
-/// số khác; cả thanh mới xuất hiện có tab chọn) được cuộn vừa đủ để tab đó nằm trọn trong dải tab
-/// (`TabStrip::reveal`). Chọn bằng phím hay nhấp cũng đi đường này: thông điệp tới app, app đổi `selected`, khung
-/// sau đưa tab vào. Tab chọn không đổi thì độ lệch cuộn người dùng đã chọn được giữ nguyên. O(số node).
+/// Sau khi dựng khung (trước khi vẽ): giữ bất biến "tab chọn nằm trong dải **đã vẽ**". Với mỗi thanh có tab chọn,
+/// độ lệch thành `TabStrip::reveal(tab chọn)` trên hình học mới, **trừ khi** độ lệch hiện tại là lựa chọn của người
+/// dùng: thanh đã được vẽ ở khung trước (`painted`), không mới và không bị reset ở lần dựng này (`fresh`), tab chọn
+/// cùng khoá **và** cùng chỗ (chỉ số) với tab chọn của khung đã vẽ, và hoặc khung đã vẽ **không** cho thấy tab chọn
+/// (người dùng đã cuộn nó ra), hoặc độ lệch đã đổi sau lần vẽ đó (con lăn, nút cuộn chưa kịp vẽ).
+///
+/// Vì vậy reset do tổ tiên đổi loại (state về 0), chèn/xoá tab trước tab chọn, thu hẹp thanh hay đổi clip không làm
+/// tab chọn đang thấy biến khỏi dải (Codex tabs-r3 #4), còn độ lệch người dùng chọn được giữ. `reveal` idempotent nên
+/// dựng lại không đổi gì thì độ lệch không đổi. O(số node + |fresh|·số thanh).
 pub(crate) fn settle_tabs<Msg>(
-    previous: &InputIndex<Msg>,
+    painted: &TabFrames,
     index: &InputIndex<Msg>,
     runtime: &mut UiRuntime,
+    fresh: &[WidgetId],
     theme: &Theme,
     scale: f32,
 ) {
@@ -1027,14 +1108,18 @@ pub(crate) fn settle_tabs<Msg>(
         let Some(selected) = bar.selected_index() else {
             continue;
         };
-        let before = previous.node(&node.id).and_then(|old| match &old.behavior {
-            Behavior::TabBar(old_bar) => Some((old_bar.selected_key(), old_bar.selected_index())),
-            Behavior::Inert | Behavior::Button { .. } => None,
-        });
-        if before == Some((bar.selected_key(), Some(selected))) {
+        let scroll = scroll_offset(runtime, &node.id);
+        let user_offset = !fresh.contains(&node.id)
+            && painted.get(&node.id).is_some_and(|frame| {
+                frame.selected_key.as_ref() == bar.selected_key()
+                    && frame.selected == Some(selected)
+                    && !(frame.selected_revealed
+                        && frame.scroll_input.to_bits() == scroll.to_bits())
+            });
+        if user_offset {
             continue;
         }
-        let strip = tab_strip(bar, node, runtime, theme, scale);
+        let strip = bar.strip(node.rect, scroll, theme, scale);
         runtime.set_scroll_offset(&node.id, strip.reveal(selected));
     }
 }
@@ -1048,14 +1133,14 @@ fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
     }
 }
 
-/// `FocusChanged(false)`: huỷ capture, bỏ trạng thái nhấn và chuỗi nhấp.
+/// `FocusChanged(false)`: huỷ capture, bỏ trạng thái nhấn và chuỗi nhấp. Lần nhấn thanh tab đang giữ bị **huỷ**, không
+/// bị quên: lần nhả tới sau (nếu có) bị nuốt vì app chưa từng thấy lần nhấn (Codex tabs-r3 #3).
 pub(crate) fn window_focus_lost<Msg>(env: &mut Env<'_, Msg>) {
     if let Some(owner) = env.runtime.capture_mut().window_focus_lost() {
         set_pressed(env.runtime, &owner, false);
     }
     drop_click(env);
-    env.input.tab_press = None;
-    env.input.middle_press = None;
+    env.input.presses.cancel_all();
     // Lần nhả của các phím đang giữ có thể không bao giờ tới; yêu cầu focus đang chờ cũng bị huỷ.
     env.input.keyboard.window_focus_lost();
 }
@@ -1078,34 +1163,31 @@ pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRunti
     }
 }
 
-/// Sau khi dựng khung (sau `settle_capture`, với `gone` là các widget bị gỡ hoặc reset): lần nhấn đang giữ trên
-/// một thanh tab mất khả năng kích hoạt nếu thanh biến mất, bị reset, bị vô hiệu hay có vùng rỗng (bị cắt hoàn toàn),
-/// cùng chính sách với capture của nút chính (`settle_capture`). Nút chính: bỏ đích khi thanh không còn giữ capture.
-/// Nút giữa: lần nhấn bị tước (`MiddlePress::Disarmed`), lần nhả tương ứng vẫn bị nuốt. Không vậy thì chuỗi nhấn
-/// giữa → khung vô hiệu thanh → khung bật lại → nhả vẫn đóng tab. O(|gone|).
-pub(crate) fn settle_tab_presses<Msg>(
+/// Sau mỗi lần vẽ (một khung mới được chốt, `frames` là khung vừa vẽ, `gone` là các widget bị gỡ hoặc reset ở lần dựng
+/// của khung này, rỗng nếu không dựng lại): lần nhấn đang giữ trên một thanh tab bị **huỷ** ([`TabPresses::cancel`])
+/// nếu thanh bị gỡ, bị reset, bị vô hiệu hay có vùng rỗng, nếu khung mới không còn vùng của đích (cùng loại, cùng khoá:
+/// tab bị xoá hay cuộn khuất, nút đóng thôi hiện, nút cuộn hết dùng được hay bị clip cắt), hoặc (nút chính) thanh không
+/// còn giữ capture. Đã huỷ thì không kích hoạt nữa dù khung sau vùng hiện lại; lần nhả tương ứng bị nuốt. O(số tab thấy
+/// được + |gone|).
+pub(crate) fn frame_committed<Msg>(
     index: &InputIndex<Msg>,
+    frames: &TabFrames,
     runtime: &UiRuntime,
     input: &mut InputState,
     gone: &[WidgetId],
 ) {
-    let usable = |id: &WidgetId| {
-        !gone.contains(id)
-            && index.node(id).is_some_and(|node| {
-                !node.disabled && !node.empty && matches!(node.behavior, Behavior::TabBar(_))
-            })
-    };
-    if input
-        .tab_press
-        .as_ref()
-        .is_some_and(|p| runtime.capture().owner() != Some(&p.bar) || !usable(&p.bar))
-    {
-        input.tab_press = None;
-    }
-    if let Some(MiddlePress::Armed { bar, .. }) = &input.middle_press
-        && !usable(bar)
-    {
-        input.middle_press = Some(MiddlePress::Disarmed);
+    for button in [TabButton::Primary, TabButton::Middle] {
+        let usable = input.presses.armed(button).map(|(bar, target)| {
+            !gone.contains(bar)
+                && index.node(bar).is_some_and(|node| {
+                    !node.disabled && !node.empty && matches!(node.behavior, Behavior::TabBar(_))
+                })
+                && frames.get(bar).is_some_and(|frame| frame.has(target))
+                && (button == TabButton::Middle || runtime.capture().owner() == Some(bar))
+        });
+        if usable == Some(false) {
+            input.presses.cancel(button);
+        }
     }
 }
 

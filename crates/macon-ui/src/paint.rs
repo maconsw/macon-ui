@@ -29,6 +29,7 @@ use crate::id::WidgetId;
 use crate::layouts::{Insets, LayoutNode, LayoutTree, effective_padding, snap_to_pixel};
 use crate::runtime::UiRuntime;
 use crate::themes::{ColorRole, Theme};
+use crate::widgets::tabs::{TabFrame, TabFrames};
 use crate::widgets::{button, label, panel, tabs};
 use std::fmt;
 
@@ -107,9 +108,21 @@ pub fn paint<Msg>(
     runtime: &UiRuntime,
     input: &PaintInput<'_>,
 ) -> Result<DisplayList, PaintError> {
+    paint_frames(root, layout, runtime, input).map(|(list, _)| list)
+}
+
+/// Như [`paint`], kèm khung đã vẽ (`TabFrame`) của mọi thanh tab vừa được vẽ: `UiApp` giữ chúng làm nguồn duy nhất
+/// cho hit-test của thanh tab tới lần vẽ sau. Thanh không được vẽ (vùng rỗng, bị cắt hết) không có khung.
+pub(crate) fn paint_frames<Msg>(
+    root: &Element<Msg>,
+    layout: &LayoutTree,
+    runtime: &UiRuntime,
+    input: &PaintInput<'_>,
+) -> Result<(DisplayList, TabFrames), PaintError> {
+    let mut frames = TabFrames::default();
     let nodes = layout.nodes();
     let Some(root_node) = nodes.first() else {
-        return Ok(DisplayList::new());
+        return Ok((DisplayList::new(), frames));
     };
     let mut painter = Painter::new(input.theme, input.scale_factor);
     if has_area(root_node.rect) {
@@ -164,11 +177,20 @@ pub fn paint<Msg>(
                 | ElementKind::Stack
                 | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
                 ElementKind::TabBar(bar) => {
-                    // `scroll_offset` là độ lệch cuộn ngang của dải tab; tab hover lấy như hit-test của `dispatch`
-                    // (`tabs::painted_hover`: `hover_part` do `dispatch::sync_pointer` đặt, khi thanh đang hover).
+                    // Khung đã vẽ của thanh: dựng một lần từ node (rect, clip), `scroll_offset` và tab hover
+                    // (`hover_part`, `UiApp` ghi ngay trước khi vẽ); vẽ theo nó và trả nó cho `UiApp` (hit-test).
                     let scroll = state.map_or(0.0, |s| s.scroll_offset);
-                    let hovered = tabs::painted_hover(state);
-                    tabs::paint(&mut painter, &ctx, bar, scroll, hovered);
+                    let frame = TabFrame::compute(
+                        bar,
+                        node.rect,
+                        node.clip,
+                        scroll,
+                        tabs::painted_hover(state),
+                        input.theme,
+                        input.scale_factor,
+                    );
+                    tabs::paint(&mut painter, &ctx, bar, &frame);
+                    frames.push(node.id.clone(), frame);
                     None
                 }
             };
@@ -192,7 +214,7 @@ pub fn paint<Msg>(
         painter.set_clip(ring.clip);
         painter.rect(ring.rect);
     }
-    painter.finish()
+    painter.finish().map(|list| (list, frames))
 }
 
 /// Widget này có thể phát primitive: rect có diện tích và không bị clip hết.

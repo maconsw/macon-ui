@@ -13,7 +13,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use macon_ui::app::UiCx;
+use macon_ui::app::{UiApp, UiCx};
 use macon_ui::components::{Element, ElementKind};
 use macon_ui::engine::display_list::{DisplayList, Primitive};
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
@@ -26,7 +26,7 @@ use macon_ui::paint::{PaintInput, paint};
 use macon_ui::runtime::{EventFlow, Ui, UiRuntime, resolve_ids};
 use macon_ui::styles::audit_text_contrast;
 use macon_ui::testing::{
-    Harness, assert_golden, audit_targets, audit_text_sizes, dump_display_list,
+    FakeHost, Harness, assert_golden, audit_targets, audit_text_sizes, dump_display_list,
 };
 use macon_ui::themes::{ColorRole, Theme};
 use macon_ui::widgets::tabs::{StatusBadge, Tab, TabBar, TabHit, TabResponse, TabStrip};
@@ -1297,6 +1297,8 @@ struct TabsApp {
     width: Option<f32>,
     /// Gỡ thanh khỏi cây.
     hidden: bool,
+    /// Bọc thanh trong tổ tiên `w` (`Row`/`Column`) và một `ScrollView` cắt theo chiều cao (Codex tabs-r3).
+    wrap: Option<Wrap>,
     msgs: Vec<Msg>,
     /// Sự kiện nút chuột, cuộn và phím/chữ mà `on_platform_event` nhận (rút gọn).
     forwarded: Vec<String>,
@@ -1310,6 +1312,7 @@ impl TabsApp {
             disabled: false,
             width: None,
             hidden: false,
+            wrap: None,
             msgs: Vec::new(),
             forwarded: Vec::new(),
         }
@@ -1352,10 +1355,23 @@ impl Ui for TabsApp {
         let bar = Element::tab_bar(self.bar())
             .with_key("tabs")
             .disabled(self.disabled);
-        Element::column(vec![match self.width {
+        let bar = match self.width {
             Some(w) => bar.width(Length::Fixed(w)),
             None => bar,
-        }])
+        };
+        let Some(wrap) = self.wrap else {
+            return Element::column(vec![bar]);
+        };
+        let clip = Element::scroll_view(vec![bar])
+            .with_key("sv")
+            .width(Length::Fixed(UI_VIEWPORT.width))
+            .height(Length::Fixed(wrap.clip_height));
+        let ancestor = if wrap.row {
+            Element::row(vec![clip])
+        } else {
+            Element::column(vec![clip])
+        };
+        Element::column(vec![ancestor.with_key("w")])
     }
 
     fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
@@ -1373,6 +1389,15 @@ impl Ui for TabsApp {
     }
 }
 
+/// Tổ tiên của thanh trong `TabsApp::wrap`.
+#[derive(Debug, Clone, Copy)]
+struct Wrap {
+    /// Tổ tiên `w` là `Row` (ngược lại `Column`): đổi giá trị là đổi loại tổ tiên tại cùng id (cây con bị reset).
+    row: bool,
+    /// Chiều cao của `ScrollView` bọc thanh (thanh cao 36 dp: nhỏ hơn thì clip cắt thanh theo chiều dọc).
+    clip_height: f32,
+}
+
 const UI_VIEWPORT: Size = Size {
     width: 600.0,
     height: 200.0,
@@ -1382,13 +1407,24 @@ fn bar_id() -> WidgetId {
     WidgetId::from_keys(["tabs"])
 }
 
+/// Id của thanh trong cây của `app` (bọc hay không).
+fn bar_id_of(app: &TabsApp) -> WidgetId {
+    if app.wrap.is_some() {
+        WidgetId::from_keys(["w", "sv", "tabs"])
+    } else {
+        bar_id()
+    }
+}
+
 fn ui(app: TabsApp) -> Harness<TabsApp> {
     Harness::new(app, UI_VIEWPORT)
 }
 
 /// Hình học của thanh trong khung đã vẽ (cùng cách `dispatch` tính).
 fn ui_strip(h: &Harness<TabsApp>) -> TabStrip {
-    let rect = h.rect_of(&bar_id()).expect("thanh có trong layout");
+    let rect = h
+        .rect_of(&bar_id_of(h.app()))
+        .expect("thanh có trong layout");
     h.app()
         .bar()
         .strip(rect, ui_scroll(h), &Theme::light(), 1.0)
@@ -1397,14 +1433,14 @@ fn ui_strip(h: &Harness<TabsApp>) -> TabStrip {
 fn ui_scroll(h: &Harness<TabsApp>) -> f32 {
     h.ui_app()
         .runtime()
-        .state(&bar_id())
+        .state(&bar_id_of(h.app()))
         .map_or(0.0, |s| s.scroll_offset)
 }
 
 fn ui_hover_part(h: &Harness<TabsApp>) -> Option<usize> {
     h.ui_app()
         .runtime()
-        .state(&bar_id())
+        .state(&bar_id_of(h.app()))
         .and_then(|s| s.hover_part)
 }
 
@@ -1817,7 +1853,9 @@ fn press_rebuild_release_table() {
         row("P6", P, 3, body, B::DisableThenEnable, same, None),
         row("P7", P, 3, body, B::RemoveThenRestore, same, None),
         row("P8", P, 3, shown, B::LeaveWindow, same, None),
-        row("P9", P, 3, shown, B::Reenter, same, Some(close("t1"))),
+        // Codex tabs-r3: × của `t1` thôi được vẽ ở khung sau `PointerLeft` nên lần nhấn bị huỷ ngay khung đó; × vẽ lại
+        // (con trỏ trở lại) không làm lần nhấn sống lại (trước đây: `on_close(t1)`).
+        row("P9", P, 3, shown, B::Reenter, same, None),
         row("P10", P, 3, body, B::LeaveWindow, same, Some(select("t1"))),
         row("P11", P, 3, body, B::Narrow, same, None),
         row("P12", P, 3, shown, B::Narrow, same, None),
@@ -1834,6 +1872,176 @@ fn press_rebuild_release_table() {
     ];
     for r in &rows {
         run_row(r);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Codex tabs-r3: khung đã vẽ là nguồn duy nhất của hit-test
+// ---------------------------------------------------------------------------------------------
+
+/// Đưa một sự kiện vào `UiApp` **không** qua `Harness` (không tự phát `RedrawRequested`): trả danh sách được present.
+fn deliver(
+    app: &mut UiApp<TabsApp>,
+    host: &mut FakeHost,
+    event: PlatformEvent,
+) -> Option<DisplayList> {
+    app.handle(event.clone(), host);
+    let list = host.end_event(&event);
+    host.take_redraw_request();
+    list
+}
+
+fn primary(state: ButtonState, position: Point) -> PlatformEvent {
+    PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state,
+        position,
+    }
+}
+
+/// Codex tabs-r3 #1: `PointerMoved` tới chỗ × của một tab chưa chọn rồi nhấn và nhả **trước** `RedrawRequested`: khung
+/// đang hiển thị chưa vẽ × đó, nên là cú nhấp vào thân tab (chọn), không phải đóng. Trước đây `sync_pointer` ghi tab hover
+/// ngay và lần nhấn đọc nó, nên `on_close` được phát cho một nút chưa từng hiện. Khung kế tiếp vẽ × thì nhấp mới đóng.
+#[test]
+fn a_close_button_not_yet_painted_takes_no_click_before_the_next_frame() {
+    let mut app = UiApp::new(TabsApp::new(3, Some(0)));
+    let mut host = FakeHost::new();
+    deliver(
+        &mut app,
+        &mut host,
+        PlatformEvent::Resized {
+            size: UI_VIEWPORT,
+            scale_factor: 1.0,
+        },
+    );
+    let first = deliver(&mut app, &mut host, PlatformEvent::RedrawRequested).expect("khung đầu");
+    assert_eq!(close_glyphs(&first), 1, "chỉ × của tab chọn");
+    let rect = app.layout().get(&bar_id()).expect("thanh").rect;
+    let strip = app.app().bar().strip(rect, 0.0, &Theme::light(), 1.0);
+    let spot = centre(strip.close_rect(1));
+    deliver(
+        &mut app,
+        &mut host,
+        PlatformEvent::PointerMoved { position: spot },
+    );
+    deliver(&mut app, &mut host, primary(ButtonState::Pressed, spot));
+    deliver(&mut app, &mut host, primary(ButtonState::Released, spot));
+    assert_eq!(
+        app.app().msgs,
+        [select("t1")],
+        "× chưa vẽ: chọn, không đóng"
+    );
+    // Khung kế tiếp vẽ × của `t1` (vừa chọn, đang hover): nhấp đúng chỗ đó thì đóng.
+    let list = deliver(&mut app, &mut host, PlatformEvent::RedrawRequested).expect("khung");
+    assert_eq!(close_glyphs(&list), 1);
+    deliver(&mut app, &mut host, primary(ButtonState::Pressed, spot));
+    deliver(&mut app, &mut host, primary(ButtonState::Released, spot));
+    assert_eq!(app.app().msgs, [select("t1"), close("t1")]);
+    assert!(app.app().forwarded.is_empty());
+}
+
+/// Codex tabs-r3 #2: tổ tiên (`ScrollView` cao 20 dp) cắt thanh theo chiều dọc. Nút × (y = 4..32) không nằm trọn trong
+/// clip: không vẽ, không bấm được, kể cả ở điểm còn thấy được (y = 10); nhấp ở đó là chọn tab. Không bị cắt (36 dp) thì
+/// vẽ và đóng. Nút cuộn bị cắt cũng vậy: không vẽ, nhấp vào chỗ của nó không cuộn.
+#[test]
+fn controls_cut_by_an_ancestor_clip_are_neither_drawn_nor_clickable() {
+    for (clip_height, drawn) in [(20.0, false), (36.0, true)] {
+        let mut app = TabsApp::new(3, Some(0));
+        app.wrap = Some(Wrap {
+            row: false,
+            clip_height,
+        });
+        let mut h = ui(app);
+        let spot = Point::new(centre(ui_strip(&h).close_rect(1)).x, 10.0);
+        h.hover(spot);
+        let glyphs = close_glyphs(h.render());
+        assert_eq!(glyphs, if drawn { 2 } else { 0 }, "clip {clip_height}");
+        h.click_at(spot);
+        let want = if drawn { close("t1") } else { select("t1") };
+        assert_eq!(h.app().msgs, [want], "clip {clip_height}");
+    }
+    for (clip_height, drawn) in [(20.0, false), (36.0, true)] {
+        let mut app = TabsApp::new(30, None);
+        app.wrap = Some(Wrap {
+            row: false,
+            clip_height,
+        });
+        let mut h = ui(app);
+        let next = Point::new(centre(ui_strip(&h).next_button()).x, 10.0);
+        let chevron = Icon::ChevronRight.glyph().unwrap_or("\u{25B8}");
+        let shown = texts(h.render()).iter().any(|t| t == chevron);
+        assert_eq!(shown, drawn, "clip {clip_height}");
+        h.click_at(next);
+        assert_eq!(
+            ui_scroll(&h),
+            if drawn { 96.0 } else { 0.0 },
+            "clip {clip_height}"
+        );
+    }
+}
+
+/// Codex tabs-r3 #3: lần nhấn mà thanh đã nhận (nút giữa trên tab đóng được, nút chính trên tab) bị huỷ khi cửa sổ mất
+/// focus; lần nhả tới sau không đóng/chọn gì và **không** tới app (app chưa từng thấy lần nhấn), kể cả khi cửa sổ đã có
+/// focus lại. Trước đây lần nhấn giữa bị quên nên lần nhả bị chuyển cho app.
+#[test]
+fn a_press_cancelled_by_window_focus_loss_never_reaches_the_app() {
+    for button in [PointerButton::Middle, PointerButton::Primary] {
+        for refocus in [false, true] {
+            let mut h = ui(TabsApp::new(3, Some(0)));
+            let at = body(&ui_strip(&h), 1);
+            pointer(&mut h, button, ButtonState::Pressed, at);
+            h.window_focus(false);
+            if refocus {
+                h.window_focus(true);
+            }
+            pointer(&mut h, button, ButtonState::Released, at);
+            assert!(h.app().msgs.is_empty(), "{button:?} {refocus}");
+            assert!(
+                h.app().forwarded.is_empty(),
+                "{button:?} {refocus}: {:?}",
+                h.app().forwarded
+            );
+            // Lần nhấn kế tiếp bình thường lại.
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                pointer(&mut h, button, state, at);
+            }
+            let want = if button == PointerButton::Middle {
+                close("t1")
+            } else {
+                select("t1")
+            };
+            assert_eq!(h.app().msgs, [want], "{button:?} {refocus}");
+        }
+    }
+}
+
+/// Codex tabs-r3 #4: 30 tab, tab chọn `t29` đã nằm trong dải (độ lệch cuối). Tổ tiên đổi loại tại cùng id: state của
+/// thanh bị reset (độ lệch 0) nhưng tab chọn không đổi; trước đây `settle_tabs` so khoá và chỉ số cũ nên bỏ qua và `t29`
+/// biến khỏi dải. Nay bất biến "tab chọn nằm trong dải đã vẽ" được giữ.
+#[test]
+fn an_ancestor_kind_change_keeps_the_selected_tab_in_the_strip() {
+    let mut app = TabsApp::new(30, Some(29));
+    app.wrap = Some(Wrap {
+        row: false,
+        clip_height: 36.0,
+    });
+    let mut h = ui(app);
+    let strip = ui_strip(&h);
+    assert!(strip.max_scroll() > 0.0);
+    assert_eq!(strip.scroll(), strip.max_scroll(), "t29 đã trong dải");
+    for row in [true, false] {
+        h.app_mut().wrap = Some(Wrap {
+            row,
+            clip_height: 36.0,
+        });
+        h.render();
+        let strip = ui_strip(&h);
+        assert_eq!(
+            strip.scroll(),
+            strip.max_scroll(),
+            "sau reset (row = {row})"
+        );
+        assert_eq!(strip.reveal(29), strip.scroll(), "reveal idempotent");
     }
 }
 
