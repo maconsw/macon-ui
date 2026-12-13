@@ -339,7 +339,8 @@ impl TextMeasure for HostMeasure<'_> {
 /// - thông điệp widget qua [`Ui::on_message`]: cả loạt trong một sự kiện chỉ ra **một** khung;
 /// - input (con trỏ, phím, văn bản, IME) đi vào cây widget trước, theo thứ tự ở `dispatch`; thông điệp
 ///   widget phát ra qua `on_message`; phím tắt cấp app qua [`Ui::on_key`]; phần widget không nhận mới tới
-///   `on_platform_event`. Hover, nhấn, focus đổi thì xin khung (không dựng lại `view`);
+///   `on_platform_event`. Hover, nhấn, focus đổi thì xin khung mà không dựng lại `view`, trừ phím: mọi lần
+///   nhấn phím gọi `on_key` (cần `&mut self`) nên đánh dấu dựng lại, kể cả Tab chỉ đổi focus;
 /// - `Woken` và `Frame` chỉ tới `on_platform_event`, KHÔNG tự xin khung; `FocusChanged` cũng tới đó, và UI
 ///   ghi nhớ trạng thái focus của cửa sổ (xin khung khi đổi, vì vòng focus vẽ khác), mất focus thì huỷ capture;
 /// - `Timer(id)` chỉ tới app khi `id` không phải hẹn giờ nội bộ của UI;
@@ -596,7 +597,7 @@ where
     }
 
     /// Hẹn giờ nội bộ của UI: đến hạn thì `Timer(id)` không tới app.
-    #[cfg_attr(not(test), allow(dead_code))] // U6 (nhận diện nhấp đúp) dùng.
+    #[cfg_attr(not(test), allow(dead_code))] // Chỉ test dùng: dispatch tự đặt hẹn qua `host` và `ui_timers`.
     pub(crate) fn set_ui_timer(
         &mut self,
         host: &mut dyn UiHost,
@@ -609,7 +610,7 @@ where
 
     /// Huỷ một hẹn giờ nội bộ của UI chưa bắn; `false` nếu id không phải hẹn nội bộ đang chờ (id lạ, đã bắn
     /// hoặc đã huỷ). Hẹn của app không bị huỷ ở đây (dùng [`UiCx::cancel_timer`]).
-    #[cfg_attr(not(test), allow(dead_code))] // U6 (nhận diện nhấp đúp) dùng.
+    #[cfg_attr(not(test), allow(dead_code))] // Chỉ test dùng: dispatch tự đặt hẹn qua `host` và `ui_timers`.
     pub(crate) fn cancel_ui_timer(&mut self, host: &mut dyn UiHost, id: TimerId) -> bool {
         self.ui_timers.remove(&id) && host.cancel_timer(id)
     }

@@ -369,6 +369,10 @@ impl<Msg> Element<Msg> {
 
     /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm có thể focus.
     /// Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể giá trị này.
+    ///
+    /// Focus bám theo [`WidgetId`](crate::id::WidgetId): widget focus được nên có `with_key`. Không có khóa,
+    /// id là vị trí trong cha, nên chèn một anh em không khóa phía trước làm id trượt và focus âm thầm sang
+    /// widget khác cùng loại.
     #[must_use]
     pub fn focusable(mut self, yes: bool) -> Self {
         self.interaction.focusable = Some(yes);
