@@ -1,0 +1,137 @@
+# U-OVERLAY: lớp phủ bẫy focus (`Modal`)
+
+API công khai chỉ được **cộng thêm** (mọi mục mới là `Experimental:`). `Cargo.toml`, `Cargo.lock`, `deny.toml`,
+`rust-toolchain.toml` và `.github` không đổi. Mốc: dựng trên `main` đã có U6 và U-R2a (ADR 0017 QĐ-1..QĐ-3, H1..H8).
+
+## Thêm mới
+
+- `widgets::modal` (module mới): `Placement` (`Center`, `TopCenter { offset }`; `#[non_exhaustive]`), `Modal<Msg>`
+  (`new`, `on_dismiss`, `placement`, `width`, `scrim`, `initial_focus`) và `Element::modal(Modal<Msg>)`. Đặt làm con
+  **cuối** của một `Stack` (thường là gốc).
+- `components::ElementKind::Modal { on_dismiss, placement, scrim, initial_focus }` (biến thể mới, `tag()` = `"modal"`).
+  `ElementKind` đã `#[non_exhaustive]` nên không phá API.
+- Không có hàm công khai nào khác: ngăn xếp khôi phục focus (`OverlayEntry`) và mọi hàm của `dispatch` là `pub(crate)`.
+
+## Hành vi
+
+Chi tiết ở `//!` của `widgets/modal.rs` (cấu trúc, layout, vẽ) và `dispatch.rs` (phím, con trỏ).
+
+- **Layout.** Nút `modal` đầy vùng nội dung của `Stack` cha (`Fill` hai trục) và đặt nội dung bằng `align`/`justify`/
+  `padding` do `Element::modal` đặt sẵn theo `Placement`. Không có luật layout riêng: `kind_layout` chỉ thêm một nhánh
+  `base`.
+- **Vẽ** (ở vị trí của nút trong cây): scrim (`colors.scrim`) phủ cả vùng, rồi khung của nội dung (`surface`, viền
+  `outline`, `radius.large`), rồi nội dung. Clip vuông (E5-CLIP-R).
+- **Chặn lớp dưới.** Hit-test, hover, nhấn và `interactive_ids` chỉ xét cây con của modal **trên cùng** (modal đứng sau
+  cùng theo thứ tự duyệt trước). Nhấn rồi nhả lên scrim (chính nút `modal`) phát `on_dismiss`; chỗ trống của nội dung
+  không làm gì. `scrim(false)` chỉ bỏ nền mờ, vẫn chặn.
+- **Phạm vi focus.** Tab/Shift+Tab, thoát focus (`Ctrl+Shift+F6`) và `UiCx::focus` chỉ xét cây con của modal trên cùng
+  (hook `focus_scope_root` mà U6 để sẵn).
+- **Mở.** Widget đang focus được lưu vào ngăn xếp trong `UiRuntime`; focus vào `initial_focus` (khóa của widget
+  trong modal), không có thì widget focus được đầu tiên, không có nữa thì không ai giữ focus.
+- **Đóng** (modal biến mất, hoặc bị đặt lại vì đổi loại): trả focus về widget đã lưu nếu nó còn trong phạm vi focus mới
+  và focus hiện tại không còn dùng được. `UiCx::focus` đang chờ thắng focus ban đầu và focus trả về.
+- **Esc** là bước **1.6** của thứ tự phím (sau `Ui::on_key`, sau widget đang focus nếu nó giữ Esc, sau hành động mặc
+  định của widget): phát `on_dismiss` của modal trên cùng; bị nuốt kể cả khi modal không có `on_dismiss`. `TextInput` (U8b)
+  vì thế chỉ chặn Esc khi có `on_cancel` (đặt `KeyCapture::with_escape(true)` khi có `on_cancel`).
+- **Hai modal chồng nhau:** modal đứng sau trong cây là modal trên: nó giữ focus, Tab, nhấp và Esc. Đóng modal trên thì
+  focus về nơi nó đã lưu (thường trong modal dưới); đóng modal dưới trước thì focus đã lưu của nó truyền cho modal trên.
+
+## Hàng trong bảng `classify` (ADR 0017 QĐ-2, H1)
+
+| Thay đổi | Bit | Vì sao |
+|---|---|---|
+| `Modal.placement` | `LAYOUT` | đổi chỗ đặt nội dung |
+| `Modal.scrim` | `PAINT` | thêm/bớt lệnh vẽ nền mờ |
+| `Modal.on_dismiss` (`Some` ↔ `None`, hoặc giá trị `Msg` khác) | không bit | chỉ mục input dựng lại mỗi khung; layout và vẽ không đọc |
+| `Modal.initial_focus` | không bit | chỉ đọc lúc modal mở |
+
+- Không có trường mới của `WidgetState`, `StyleProps`, `LayoutProps`, `InteractionProps` hay `Element`: ngăn xếp khôi phục
+  focus nằm ở `UiRuntime`, không phải `WidgetState`, nên không có hàng `classify_state`. Hệ quả nhìn thấy được của mở/đóng
+  modal (focus vào/ra, hover bị chặn) đi qua `WidgetState.focused`/`hovered`, đã là `PAINT`.
+- `kind_facts` có thêm hai ô (`placement`, `scrim`); `kind_fields`, `samples` và 7 hàng test mới (`kind.modal.*`) ở
+  `invalidation.rs`; `table_covers_every_field` đòi đủ.
+- **Phụ thuộc vẽ mới cần ghi (quy tắc 4 của `invalidation.rs`, đã thêm vào danh sách):** node `modal` vẽ **khung của nội
+  dung** từ `rect` của con đầu, nên `rect` của con đầu đổi thì chính node `modal` cũng phải vẽ lại. Quy tắc 3 chỉ cho
+  `PAINT` lên con. U-R3 phải coi đây là một phụ thuộc khai báo (con đầu của `modal` → `modal`).
+
+## Quyết định cần PM/chủ dự án xem
+
+1. **Khung do nút `modal` vẽ, không bọc nội dung trong `Panel`.** Bọc sẽ chèn một đoạn id vị trí vô hình giữa `modal`
+   và nội dung (`from_keys(["dialog", "body", "ok"])` thành sai) và cần mẹo "bán kính của Panel đổi khi cha là modal" để
+   đạt `radius.large`. Đổi lại: (a) có phụ thuộc vẽ ở trên; (b) nội dung phải tự đặt padding (không có token padding hộp
+   thoại) và **đừng dùng `Panel` làm gốc nội dung** (nó vẽ nền `radius.medium` đè lên góc bo `radius.large`). Đã ghi ở
+   rustdoc. Nếu chủ dự án muốn có padding mặc định, thêm token vào `SpacingTokens`/`ControlTokens` rồi để `kind_layout`
+   dùng, nhưng khi đó ID của nội dung vẫn không đổi.
+2. **Nhấp scrim cần nhấn rồi nhả** (dùng capture như nút), không phát ngay lúc nhấn. Nhấn trên scrim rồi kéo ra ngoài
+   cửa sổ rồi nhả ở chỗ khác thì không đóng.
+3. **`Modal::width` là `Option` bên trong**: không gọi thì giữ chiều rộng nội dung tự đặt (spec ghi `width: Length`).
+   `Fixed` rộng hơn cửa sổ thì tràn (như mọi `Fixed`); không có lề tối thiểu quanh modal (không có token).
+4. **`interactive_ids` (và `audit_targets` qua nó) nay chỉ trả widget trong phạm vi modal.** Chưa có modal nào trước WP
+   này nên không đổi hành vi hiện có.
+5. **Phụ thuộc H4 (segment có vai trò) chưa có:** scrim và khung vẽ ngay trong thứ tự cây của node `modal`, vì engine chưa
+   có `Primitive::Segment` (E-D1). Khi có, nhánh `Modal` ở `paint.rs` là chỗ gắn vai trò `overlay`.
+
+## Giới hạn / việc để WP khác
+
+- **Cuộn bánh xe** (`PlatformEvent::Scroll`) vẫn chuyển tiếp cho app như U6; `ScrollView` cuộn được là U7: U7 phải dùng
+  `InputIndex::hit` (đã giới hạn theo modal) để cuộn không lọt xuống lớp dưới. Chưa kiểm vì U7 chưa merge.
+- **TextInput (U8b):** Esc đi qua widget đang focus trước (bước 1.3); `on_cancel` ⇒ `KeyCapture::escape`.
+- **Bảng lệnh thật** (Modal + TextInput + ListView lọc) là việc của U-DEMO-TERM; golden ở đây dựng bảng lệnh giả bằng
+  nhãn (không có widget focus được).
+- **Chưa có hoạt ảnh** mở/đóng, chưa có bẫy focus cho widget nằm trong `Canvas` (U-CANVAS chưa merge; test dùng một
+  `Panel` focus được giữ mọi phím làm "terminal").
+- **Chờ chạy ban đêm (cần GPU):** dò pixel của scrim (alpha đen phủ lên chữ lớp dưới) và vòng focus trong modal trên
+  adapter thật (U-VISUAL); ảnh PNG cho mắt người. Golden ở đây là `DisplayList` văn bản, không chứng minh pha trộn alpha
+  trên GPU.
+
+## Kiểm thử
+
+- `tests/modal.rs`: 40 test + 1 bench `#[ignore]`. Phủ: layout (giữa, `TopCenter`, `Fixed`/`Fill`/`Hug`, offset độc), vẽ
+  (scrim, khung `radius.large`, `scrim(false)`), mở (phần tử đầu, `initial_focus`, khóa lạ, không có widget, khung đầu),
+  phạm vi (Tab, Shift+Tab, thoát focus, `UiCx::focus`, `interactive_ids`), chặn (hover, nhấp, nhấn dở lúc modal mở),
+  đóng (nhấp scrim, nhấp nội dung, Esc, Esc không `on_dismiss`, widget giữ Esc), trả focus (canvas, nút Mở, widget đã
+  biến mất, khung lỗi, modal đổi loại), hai modal chồng nhau (3 kịch bản), số `view` mỗi lần mở/đóng, nút `modal` dựng tay
+  không con, 4 golden (hộp xác nhận và bảng lệnh, sáng và tối) kèm audit tương phản, cỡ chữ ≥ 12 dp và vùng bấm ≥ 24 dp
+  (0 lỗi).
+- **Bằng chứng test không rỗng (đột biến, mỗi lần một thay đổi, `tests/modal.rs` giữ nguyên):** (1) `focus_scope_root`
+  luôn `None`: 14 test đỏ; (2) bỏ `block` trong `hit`: `clicking_empty_space_inside_the_content_does_not_dismiss` đỏ;
+  (3) bỏ trả focus: 6 test đỏ; (4) bỏ bước Esc 1.6: 10 test đỏ; (5) bỏ huỷ capture ngoài phạm vi: lần đầu **sống sót**
+  (test cũ chỉ kiểm không có `Press`, mà hit-test đã chặn sẵn), nên thêm kịch bản "nhấn dở, mở modal, đóng modal, rồi
+  nhả" và kiểm `pressed`; đột biến sau đó đỏ.
+- Gate trên home1: xem báo cáo cuối của WP (dòng kết quả thật).
+
+## Hiệu năng (bench `modal_bench`, release, home1)
+
+Chạy: `cargo test --release -p macon-ui --test modal -- --ignored --nocapture`. Mô phỏng `UiApp` bằng `Harness` (FakeHost,
+đo chữ giả), cây nền = hàng × 3 widget, mỗi cặp (đóng, mở) đo **xen kẽ** 300/100/40 lần, đơn vị µs, p50 / p95. Máy dùng
+chung nên p95 cao có thể do tải; không đặt ngưỡng (như roadmap 3.1 mục 7).
+
+| Cây nền | khung, modal đóng | khung, modal mở | khung không đổi | khung đóng↔mở | rê chuột, đóng | rê chuột, mở |
+|---|---|---|---|---|---|---|
+| 100 hàng (300 widget) | 1508 / 1682 | 1504 / 1683 | 1523 / 1777 | 1532 / 1797 | 0,5 / 1,2 | 0,1 / 0,2 |
+| 1.000 hàng (3.000) | 14.202 / 15.382 | 13.778 / 15.148 | 13.325 / 15.231 | 13.260 / 15.079 | 8,8 / 10,0 | 0,2 / 0,2 |
+| 3.000 hàng (9.000) | 48.412 / 57.679 | 47.114 / 55.626 | 47.541 / 91.524 | 46.557 / 90.585 | 25,6 / 45,5 | 0,2 / 0,2 |
+
+Đọc: (1) thêm một modal vào khung **không đo được** trong sai số (chênh dưới 3% và đổi dấu giữa các cỡ); toàn bộ chi phí
+là đường ống `view → reconcile → layout → paint` của cây nền (ADR 0017: chưa có tăng dần), modal chỉ thêm 5 node và một
+lượt quét `settle_overlays` O(số node, `matches!`); (2) rê chuột khi modal mở là **O(cây con của modal)** (0,2 µs ở mọi
+cỡ) so với O(cây) khi đóng (0,5 → 25,6 µs), vì hit-test bị giới hạn theo phạm vi. Số liệu của lần đo đầu (đo tuần tự,
+không xen kẽ) lệch tới 2× giữa "đóng" và "mở" do thứ tự chạy và tải máy, nên bench được viết lại theo kiểu xen kẽ.
+
+## Gộp với các WP đang review (U-TABS #23, U-CANVAS #24, U7 #26)
+
+Xung đột nhẹ dự kiến, đều là "cả hai cùng thêm", giữ điểm đăng ký tối thiểu: `components.rs` (biến thể cuối `ElementKind`,
+nhánh `tag()`, `use`), `layouts.rs` (nhánh `kind_layout`), `paint.rs` (nhánh `match` và nhánh `default_radius` của vòng focus),
+`dispatch.rs` (biến thể `Behavior`, nhánh `behavior_of`/`handles_key`/`forwards_unhandled`/`activation_messages`, literal `InputNode` ở test
+cần `block: false`, `focus_scope_root`), `invalidation.rs` (`KindFacts`, `kind_facts`, `samples`, `kind_fields`, số `8` ở
+`changing_the_kind_of_any_variant_is_structure_only`: cộng thêm một mẫu mỗi WP), `widgets/mod.rs` (`pub mod`).
+`runtime.rs` chỉ thêm một trường và một struct `pub(crate)`; `app.rs` chỉ đổi thứ tự trong `rebuild` (tính `gone` trước và gọi
+`settle_overlays` trước `settle_focus`).
+
+## Chưa kiểm
+
+- Giá trị `FixedAdvanceMeasure` 0,5 em khác font thật nên chiều rộng `Hug` của nội dung trong ảnh thật sẽ khác golden.
+- Hành vi trên Windows với IME khi modal mở (focus chuyển ngay lúc mở nên cửa sổ gợi ý IME có thể còn ở vị trí cũ cho tới khi
+  widget mới đặt lại `set_ime_cursor_area`): chờ U8b.
+- Nhiều modal lồng nhau theo cây (modal trong nội dung modal) chưa có test riêng; `focus_scope_root` chọn nút `modal`
+  sau cùng theo thứ tự duyệt trước (luôn là hậu duệ), nên phạm vi là modal trong cùng.
