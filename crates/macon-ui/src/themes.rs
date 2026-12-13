@@ -25,6 +25,7 @@
 //! Tên theo DTCG là đường dẫn `color.<token>` (ví dụ `color.surface-variant`); tên Rust giữ `snake_case`.
 //! Kích thước (`ControlTokens`) tương ứng nhóm `dimension.*`, chữ tương ứng `typography.*`.
 
+use crate::components::TextRole;
 use crate::engine::geometry::Color;
 use crate::engine::text::{FontFamily, TextStyle};
 use crate::styles::{WCAG_AA_NON_TEXT, WCAG_AA_NORMAL_TEXT, contrast_ratio, hex};
@@ -425,6 +426,18 @@ impl Typography {
     /// Experimental: Kiểu chữ đơn cách (`mono` ở cỡ `mono_size`).
     pub fn mono_style(&self) -> TextStyle {
         TextStyle::new(self.mono_size).family(self.mono)
+    }
+
+    /// Experimental: Kiểu chữ theo vai trò (`TextRole`): `Caption`, `Body`, `Title`, `Headline` dùng thang
+    /// cỡ của theme với họ `family`; `Mono` dùng [`Typography::mono_style`].
+    pub fn style_for(&self, role: TextRole) -> TextStyle {
+        match role {
+            TextRole::Caption => self.caption_style(),
+            TextRole::Body => self.body_style(),
+            TextRole::Title => self.title_style(),
+            TextRole::Headline => self.headline_style(),
+            TextRole::Mono => self.mono_style(),
+        }
     }
 }
 
