@@ -486,6 +486,16 @@ where
         &mut self.app
     }
 
+    /// Chuẩn bị chạy lại trên một engine mới ([`run_scripted_app`](crate::testing::run_scripted_app)): bỏ hẹn giờ
+    /// nội bộ của UI (hạn nhấp đúp) và chuỗi nhấp gắn với chúng. Hẹn giờ thuộc engine của lượt trước và đã mất cùng
+    /// nó, trong khi `TimerId` đếm lại từ đầu ở engine mới: giữ lại thì id cũ trùng id hẹn giờ của app và UI
+    /// nuốt `Timer` của app (hoặc huỷ nhầm hẹn giờ đó khi nhấp). Layout, chỉ mục input, state widget và trạng
+    /// thái app được giữ.
+    pub(crate) fn begin_rerun(&mut self) {
+        self.ui_timers.clear();
+        self.input.forget_click_chain();
+    }
+
     /// Experimental: Trả ứng dụng bên trong, bỏ phần còn lại của `UiApp` (runtime, layout, cây đã dựng). Dùng để
     /// lấy lại trạng thái app sau một lần chạy test (xem [`run_scripted`](crate::testing::run_scripted)).
     pub fn into_app(self) -> A {

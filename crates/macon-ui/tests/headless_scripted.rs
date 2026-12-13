@@ -441,6 +441,62 @@ fn a_rerun_click_at_time_zero_lands_on_the_old_layout_button_not_the_new_one() {
     );
 }
 
+/// Hợp đồng chạy lại: mỗi lượt có engine mới nên `TimerId` đếm lại từ đầu; hẹn giờ nội bộ của UI (hạn nhấp đúp)
+/// còn treo ở cuối lượt trước bị bỏ, không thì hẹn giờ đầu tiên của app ở lượt sau trùng id và bị UI nuốt.
+#[test]
+fn a_rerun_does_not_swallow_an_app_timer_with_a_stale_ui_timer_id() {
+    let Some(center) = probe_button_center("rerun-timer") else {
+        return;
+    };
+    let mut ui = app(Counter::default());
+    // Lượt một kết thúc (50 ms) trước hạn nhấp đúp (500 ms): hẹn giờ của UI còn treo, mang id 0.
+    if or_skip(
+        "rerun-timer-first",
+        run_scripted_app(&mut ui, SIZE, click_events(ms(5), center), ms(50)),
+    )
+    .is_none()
+    {
+        return;
+    }
+    assert_eq!(ui.app().n, 1);
+    // Lượt hai: hẹn giờ đầu tiên của app cũng mang id 0.
+    ui.app_mut().timer = Some(ms(30));
+    run_scripted_app(&mut ui, SIZE, Vec::new(), ms(100)).expect("lượt chạy lại");
+    assert_eq!(
+        ui.app().log,
+        ["resized", "resized", "timer"],
+        "hẹn giờ của app lượt hai phải tới app"
+    );
+}
+
+/// Cùng hợp đồng, phía chuỗi nhấp: chuỗi nhấp của lượt trước không nối sang lượt sau (đồng hồ ảo bắt đầu lại),
+/// và nhấp ở lượt sau không huỷ nhầm hẹn giờ của app có cùng id với hẹn giờ nhấp đúp cũ.
+#[test]
+fn a_rerun_starts_a_fresh_click_chain_and_keeps_app_timers() {
+    let Some(center) = probe_button_center("rerun-chain") else {
+        return;
+    };
+    let mut ui = app(Counter::default());
+    if or_skip(
+        "rerun-chain-first",
+        run_scripted_app(&mut ui, SIZE, click_events(ms(5), center), ms(50)),
+    )
+    .is_none()
+    {
+        return;
+    }
+    assert_eq!(ui.click_count(), 1);
+    ui.app_mut().timer = Some(ms(30));
+    run_scripted_app(&mut ui, SIZE, click_events(ms(5), center), ms(100)).expect("lượt chạy lại");
+    assert_eq!(ui.app().n, 2, "hai lần nhấp, mỗi lượt một");
+    assert_eq!(ui.click_count(), 1, "chuỗi nhấp bắt đầu lại ở lượt hai");
+    assert_eq!(
+        ui.app().log,
+        ["resized", "resized", "timer"],
+        "nhấp không được huỷ hẹn giờ của app"
+    );
+}
+
 /// Ngân sách công việc XÁC ĐỊNH (đếm, không đo giờ): số lần `view` đúng bằng số lần trạng thái app đổi thật
 /// (cộng khung đầu), không phụ thuộc số lần rê chuột; mỗi sự kiện kịch bản gây tối đa một khung.
 #[test]

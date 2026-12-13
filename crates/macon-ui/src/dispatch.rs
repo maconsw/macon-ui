@@ -426,6 +426,12 @@ impl InputState {
         self.click_count
     }
 
+    /// Quên chuỗi nhấp mà không huỷ hẹn giờ của nó (hẹn giờ đã thuộc về một engine không còn). `click_count` giữ
+    /// giá trị của lần nhấn gần nhất.
+    pub fn forget_click_chain(&mut self) {
+        self.click = None;
+    }
+
     /// Hẹn giờ nhấp đúp đã hết hạn: quên chuỗi nhấp (`click_count` giữ giá trị của lần nhấn gần nhất).
     pub fn click_timer_fired(&mut self, id: TimerId) {
         if self.click.as_ref().is_some_and(|t| t.timer == id) {

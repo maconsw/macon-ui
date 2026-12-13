@@ -37,6 +37,12 @@ Module `macon_ui::testing`:
   `UiApp` thì `Resized` KHÔNG xoá layout/chỉ mục của khung trước (chỉ đánh dấu dựng lại và xin khung), nên input mốc `0`
   trúng layout CŨ, kể cả khi `size` đổi. Chọn ghi hợp đồng này (không xoá chỉ mục ở `Resized`, vì đó sẽ đổi hành vi
   `UiApp` và đường cửa sổ thật). Ghi ở rustdoc; test `input_at_time_zero_hits_the_previous_layout_only_when_rerunning`.
+- **Hợp đồng chạy lại: hẹn giờ nội bộ bị bỏ.** Mỗi lượt có engine mới nên `TimerId` đếm lại từ 0. Hẹn giờ nhấp đúp
+  của UI còn treo ở cuối lượt trước (`ui_timers`) sẽ trùng id hẹn giờ đầu tiên của app ở lượt sau và UI nuốt `Timer`
+  đó (nhấp cũng huỷ nhầm nó). `run_scripted_app` gọi `UiApp::begin_rerun` ở đầu lượt: bỏ `ui_timers` và chuỗi nhấp
+  (`click_count` của lần nhấp kế bắt đầu lại từ 1); layout, chỉ mục, state widget, trạng thái app vẫn giữ. Test
+  `a_rerun_does_not_swallow_an_app_timer_with_a_stale_ui_timer_id`, `a_rerun_starts_a_fresh_click_chain_and_keeps_app_timers`,
+  `a_rerun_click_at_time_zero_lands_on_the_old_layout_button_not_the_new_one` (hai nút đổi chỗ giữa hai lượt).
 - **Toạ độ nhấp lấy từ layout đo bằng font thật**: test chạy một lượt thăm dò kịch bản rỗng bằng `run_scripted_app`,
   đọc `layout().get(id).rect`, rồi nhấp vào tâm. Không cứng số vì cỡ nút phụ thuộc font máy.
 - **Không có golden.** `with_draw(false)` chỉ bỏ bước gửi `DisplayList` tới `host.draw`: `view`, `layout`, `paint`
@@ -45,7 +51,7 @@ Module `macon_ui::testing`:
 - **Bảng phân loại ADR 0017: không thêm hàng.** WP không thêm `ElementKind`, thuộc tính style/layout/tương tác, hay
   trường `WidgetState`/`Element` nào.
 
-## Test (`tests/headless_scripted.rs`, 9 test + 1 bench `#[ignore]`)
+## Test (`tests/headless_scripted.rs`, 12 test + 1 bench `#[ignore]`)
 
 - `a_scripted_click_on_the_button_counts_once_with_the_real_font`: nhấp vào Button bằng toạ độ từ layout thật, bộ đếm = 1;
   cả hai dạng (`run_scripted_app`, `run_scripted`); đúng 2 lần `view` với nhãn đọc `n = 0` rồi `n = 1` (nhật ký của `Counter`).

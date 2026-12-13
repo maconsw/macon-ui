@@ -69,7 +69,7 @@ fn build_script(script: Vec<(Duration, PlatformEvent)>) -> Result<InputScript, E
 /// Experimental: Chạy `app` (đã bọc) trên `headless` thật, đồng hồ ảo (`TimeMode::Virtual`: không ngủ, xác
 /// định), tới mốc `duration` hoặc tới khi app `exit`, phát `script` đúng mốc. App được mượn nên sau khi chạy
 /// còn đọc được layout, runtime, `view_count`, `last_error`. Có thể gọi lại trên cùng `app` (mỗi lần gửi
-/// `Resized` đầu).
+/// `Resized` đầu); hợp đồng giữa hai lượt ở đoạn "Chạy lại" dưới đây.
 ///
 /// Lỗi dựng khung (`UiError`) KHÔNG làm hàm này trả `Err`: khung lỗi giữ nguyên cây và layout tốt cuối, lỗi
 /// nằm ở [`UiApp::last_error`] (của lần dựng gần nhất) để người gọi tự kiểm; [`run_scripted`] thì trả `Err`.
@@ -81,6 +81,13 @@ fn build_script(script: Vec<(Duration, PlatformEvent)>) -> Result<InputScript, E
 /// `app` đã có layout thì layout và chỉ mục của khung cuối lần chạy trước còn nguyên qua `Resized` (nó chỉ
 /// đánh dấu dựng lại và xin khung), nên input mốc `0` hit-test trên layout CŨ đó, không phải layout ở `size`
 /// mới. Muốn lượt chạy sạch thì dùng `UiApp` mới. Sự kiện có mốc sau `duration` không bao giờ được phát.
+///
+/// # Chạy lại
+/// Mỗi lượt có engine, đồng hồ ảo và bộ hẹn giờ mới (`TimerId` đếm lại từ đầu). Giữ qua lượt: trạng thái app,
+/// layout, chỉ mục input, state widget (focus, nhấn, hover), `view_count`, `last_error`. Bỏ ở đầu lượt: hẹn
+/// giờ nội bộ của UI (hạn nhấp đúp) đang treo và chuỗi nhấp gắn với nó, nên lần nhấp đầu của lượt sau đếm lại
+/// từ 1 (`click_count`). Hẹn giờ của chính app (`Timer` đã hẹn qua `UiCx`) cũng mất cùng engine cũ: app không
+/// được giữ `TimerId` của lượt trước, và hẹn giờ đang treo ở cuối lượt trước không bao giờ bắn.
 ///
 /// Vẽ thật chỉ khi `app` để `with_draw(true)` (mặc định của `UiApp::new`); khi đó cần adapter GPU. Test không
 /// GPU dùng `UiApp::new(..).with_draw(false)`.
@@ -101,6 +108,7 @@ where
     let config = HeadlessConfig::new(size)
         .with_time(TimeMode::Virtual)
         .with_duration(Some(duration));
+    app.begin_rerun();
     let views_before = app.view_count();
     let (mut events, mut frames) = (0, 0);
     HeadlessRunner::new(config).with_script(script).run(
