@@ -125,8 +125,9 @@ pub struct ContrastIssue {
     pub origin: Point,
     /// Màu chữ (có thể có alpha).
     pub fg: Color,
-    /// Màu nền đã hợp (đục) tại điểm thăm dò: `origin + (1, 1)`, hoặc điểm gần nhất trong clip nếu chữ bị clip
-    /// một phần.
+    /// Màu nền đã hợp (đục) tại điểm thăm dò cho tương phản xấu nhất của màu này: một trong các điểm dọc dòng
+    /// đầu (xem [`audit_text_contrast`]); điểm đầu là `origin + (1, 1)`, hoặc điểm gần nhất trong clip nếu chữ
+    /// bị clip một phần.
     pub bg: Color,
     /// Tỉ lệ tương phản đo được.
     pub ratio: f32,
@@ -400,18 +401,55 @@ fn text_extent_bound(shown: &str, style: &TextStyle, spans: &[Span]) -> Size {
         // Xuống dòng theo chiều rộng: tối đa một ký tự mỗi dòng.
         chars
     } else {
-        let breaks = shown
-            .chars()
-            .filter(|c| {
-                matches!(
-                    c,
-                    '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
-                )
-            })
-            .count();
+        let breaks = shown.chars().filter(|&c| is_line_break(c)).count();
         breaks as f32 + 1.0
     };
     Size::new(chars * size * MAX_ADVANCE_EM, lines * size * MAX_LINE_EM)
+}
+
+fn is_line_break(c: char) -> bool {
+    matches!(
+        c,
+        '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
+}
+
+/// Số em tối thiểu một ký tự thường chiếm theo chiều ngang (chữ hẹp như `i`, `l`); dùng để ước lượng cận DƯỚI
+/// chiều rộng dòng đầu, nên các điểm thăm dò dọc dòng nằm trong chữ thật chứ không rơi ra ngoài chữ.
+const MIN_ADVANCE_EM: f32 = 0.25;
+
+/// Cận dưới ước lượng (dp) chiều rộng dòng đầu của `shown`: số ký tự trước chỗ ngắt dòng cứng nhân cỡ chữ nhỏ
+/// nhất (cả `Span::size`) nhân [`MIN_ADVANCE_EM`]. 0 nếu chữ tự xuống dòng theo `max_width` (không có bố cục
+/// nên không biết dòng đầu dài bao nhiêu). Ký tự không chiếm chỗ (dấu kết hợp) làm cận này lớn hơn thật.
+fn first_line_min_width(shown: &str, style: &TextStyle, spans: &[Span]) -> f32 {
+    if style.max_width.is_some() {
+        return 0.0;
+    }
+    let size = spans
+        .iter()
+        .filter_map(|s| s.size)
+        .fold(style.size, f32::min);
+    if !size.is_finite() || size <= 0.0 {
+        return 0.0;
+    }
+    let chars = shown.chars().take_while(|&c| !is_line_break(c)).count();
+    chars as f32 * size.min(MAX_FONT_DP) * MIN_ADVANCE_EM
+}
+
+/// Các điểm thăm dò của một đoạn chữ: `first` (xem [`probe_point`]) và hai điểm nữa dọc dòng đầu, ở nửa và ở hết
+/// cận dưới chiều rộng `width` (xem [`first_line_min_width`]), cùng hàng với `first`. Điểm nằm ngoài clip
+/// (phần chữ đó bị cắt, không hiện) hoặc trùng điểm đã có thì bỏ.
+fn probe_points(first: Point, origin: Point, width: f32, clip: Option<Rect>) -> Vec<Point> {
+    let mut out = vec![first];
+    if width > 2.0 {
+        for f in [0.5, 1.0] {
+            let p = Point::new(origin.x + 1.0 + (width - 2.0) * f, first.y);
+            if clip.is_none_or(|c| c.contains(p)) && !out.contains(&p) {
+                out.push(p);
+            }
+        }
+    }
+    out
 }
 
 /// Số em mà hình glyph có thể nhô ra ngoài hộp chữ về mỗi phía: engine đặt glyph tại
@@ -472,20 +510,32 @@ fn audit_walk(
                 let origin = Point::new(t.origin.x + offset.x, t.origin.y + offset.y);
                 let extent = text_extent_bound(drawn_text(&t.text, max_chars), &t.style, &spans);
                 let margin = ink_margin(&t.style, &spans);
-                let Some(probe) = probe_point(origin, extent, margin, clip) else {
+                let Some(first) = probe_point(origin, extent, margin, clip) else {
                     continue;
                 };
+                let width = first_line_min_width(drawn_text(&t.text, max_chars), &t.style, &spans);
                 // Nền: pixel không có chữ. Chữ: pixel có chữ, cùng đi qua chuỗi lớp (chữ vào texture viewport
                 // trước, rồi texture mới ghép xuống). Ngoài viewport hai cách đo trùng `contrast_ratio`.
-                // Màu từng lớp tại điểm thăm dò tính MỘT lần, dùng chung cho mọi màu hiệu lực của đoạn.
+                // Màu từng lớp tại mỗi điểm thăm dò tính MỘT lần, dùng chung cho mọi màu hiệu lực của đoạn.
                 // Chữ đã vẽ trước đó cố ý không được ghi vào lớp (xem giới hạn của `audit_text_contrast`).
-                let layers = layer_colors(scope, probe);
-                let c = resolve(&layers, None);
-                let bg = Color::rgb(c.r, c.g, c.b);
+                let backdrops: Vec<(Vec<Color>, Color)> = probe_points(first, origin, width, clip)
+                    .into_iter()
+                    .map(|p| {
+                        let layers = layer_colors(scope, p);
+                        let c = resolve(&layers, None);
+                        (layers, Color::rgb(c.r, c.g, c.b))
+                    })
+                    .collect();
                 for (color, piece) in colors {
-                    let shown = resolve(&layers, Some(color));
-                    let ratio = ratio_of_opaque(shown, bg);
-                    if ratio < WCAG_AA_NORMAL_TEXT {
+                    // Tương phản xấu nhất qua các điểm; hoà thì giữ điểm đầu.
+                    let mut worst: Option<(f32, Color)> = None;
+                    for (layers, bg) in &backdrops {
+                        let ratio = ratio_of_opaque(resolve(layers, Some(color)), *bg);
+                        if worst.is_none_or(|(r, _)| ratio < r) {
+                            worst = Some((ratio, *bg));
+                        }
+                    }
+                    if let Some((ratio, bg)) = worst.filter(|&(r, _)| r < WCAG_AA_NORMAL_TEXT) {
                         issues.push(ContrastIssue::new(
                             piece,
                             origin,
@@ -594,8 +644,9 @@ fn audit_walk(
 ///   định của engine ở rev đang ghim: `(1 << 30) / 64` = 16 777 216 ký tự mỗi đoạn (ngân sách 1 GiB, 64 byte
 ///   mỗi instance, khung chưa giữ gì khác). Nếu app đặt `ResourceBudget` nhỏ hơn hoặc vẽ chữ cực dài, engine
 ///   có thể cắt ở chỗ khác và kết quả về span có thể khác màn hình; app đó nên tự kiểm thêm.
-/// - Công cụ kiểm tra bảo thủ, không phải mô phỏng từng pixel của engine: mục tiêu là không báo đạt sai với
-///   trường hợp thực tế và nói rõ giới hạn ở đây, không dựng lại bố cục và raster của engine.
+/// - Công cụ kiểm tra theo hướng bảo thủ nhưng KHÔNG đầy đủ, không phải mô phỏng từng pixel của engine: không
+///   dựng lại bố cục và raster, nên kết quả rỗng không bảo đảm mọi pixel chữ đạt (xem giới hạn thăm dò bên
+///   dưới); các giới hạn được nêu rõ ở đây.
 /// - **Chỉ áp cho glyph đơn sắc (chữ thường).** Glyph màu (emoji, bitmap màu) được engine vẽ bằng màu lấy từ
 ///   atlas và **bỏ qua** `TextPrimitive::color` và `Span::color` (chỉ dùng alpha); audit không biết font nào
 ///   cho glyph màu nào nên vẫn tính theo màu của đoạn: kết quả đạt hay không đạt cho các ký tự đó **không
@@ -604,11 +655,17 @@ fn audit_walk(
 /// - **Chữ chồng chữ không được mô hình hoá.** Chữ đã vẽ không được ghi vào lớp nền (không có bố cục để biết
 ///   pixel nào có chữ, cả trong viewport đã ghép): chữ vẽ sau tại cùng vị trí chỉ được đo trên rect, bỏ qua
 ///   chữ vẽ trước, nên kết quả không đổi theo thứ tự vẽ của hai chữ chồng nhau. App có chữ chồng nhau tự kiểm.
-/// - Hiệu năng: nền tại điểm thăm dò được tính một lần mỗi đoạn chữ (không phải mỗi màu), nên chi phí là
-///   (số đoạn chữ × số rect đã vẽ trước) cộng thời gian tuyến tính theo số span; chưa có chỉ mục không gian
-///   cho danh sách rất nhiều rect (xem các bench `bench_*` bị `#[ignore]`).
-/// - Giới hạn: mỗi đoạn chữ chỉ được thăm dò tại **một điểm** (không quét cả hộp chữ), nên nền đổi giữa chừng
-///   đoạn chữ có thể bị bỏ sót hoặc báo thừa; và ngưỡng là [`WCAG_AA_NORMAL_TEXT`] (4,5) cho mọi cỡ chữ, chưa
+/// - Hiệu năng: nền tại mỗi điểm thăm dò (tối đa 3) được tính một lần mỗi đoạn chữ (không phải mỗi màu), nên
+///   chi phí là (số đoạn chữ × số rect đã vẽ trước, nhân tối đa 3) cộng O(n log n) theo số span (sắp span theo
+///   vị trí, rồi gộp màu bằng bảng băm); chưa có chỉ mục không gian cho danh sách rất nhiều rect (xem các bench
+///   `bench_*` bị `#[ignore]`).
+/// - Giới hạn: không có bố cục nên không quét cả hộp chữ. Mỗi đoạn chữ được thăm dò tối đa 3 điểm trên dòng
+///   đầu: `origin + (1, 1)` và hai điểm ở nửa và ở hết một cận DƯỚI chiều rộng dòng đầu (số ký tự trước chỗ
+///   ngắt dòng cứng × cỡ chữ nhỏ nhất × 0,25 em), nên các điểm nằm trong chữ thật và không gây báo thừa; mỗi
+///   màu được lấy tương phản XẤU NHẤT qua các điểm đó, và `ContrastIssue::bg` là nền tại điểm xấu nhất. Phần
+///   chữ ở xa hơn cận dưới, các dòng sau, và chữ tự xuống dòng theo `max_width` (chỉ thăm dò điểm đầu) vẫn
+///   không được quét: kết quả rỗng **không** chứng minh toàn bộ chữ đạt tương phản khi nền đổi giữa đoạn chữ.
+///   Ngưỡng là [`WCAG_AA_NORMAL_TEXT`] (4,5) cho mọi cỡ chữ, chưa
 ///   nới 3,0 cho chữ lớn (WCAG: ≥ 18 pt hoặc ≥ 14 pt đậm), nên chữ lớn có thể bị báo nghiêm hơn chuẩn.
 /// - Rect bo góc được xét đúng hình bo (`corner_radius` đã giới hạn như engine): điểm thăm dò ở góc đã bo
 ///   không nhận màu rect đó. Chỉ xét màu nền của rect (viền không được tính; cạnh bo khử răng cưa không
@@ -835,10 +892,16 @@ mod tests {
         fill(&mut l, rect(11.0, 0.0, 50.0, 50.0), hex(0x000000));
         text(&mut l, 10.0, 5.0, "edge", hex(0x1C1C1C));
         assert_eq!(audit_text_contrast(&l, Color::WHITE).len(), 1);
-        // Rect bắt đầu ở x = 11,5: điểm thăm dò (11) chưa vào rect, nền vẫn trắng.
+        // Rect bắt đầu ở x = 11,5: điểm thăm dò (11) chưa vào rect, nền vẫn trắng. Chữ tự xuống dòng
+        // (`max_width`) chỉ thăm dò điểm đầu; chữ một dòng còn thăm dò dọc dòng và sẽ chạm rect.
         let mut l = DisplayList::new();
         fill(&mut l, rect(11.5, 0.0, 50.0, 50.0), hex(0x000000));
-        text(&mut l, 10.0, 5.0, "edge", hex(0x1C1C1C));
+        l.push_text(TextPrimitive::new(
+            Point::new(10.0, 5.0),
+            "edge",
+            hex(0x1C1C1C),
+            TextStyle::new(14.0).wrapped(100.0),
+        ));
         assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
     }
 
@@ -1409,6 +1472,56 @@ mod tests {
             audit_text_contrast(&build(0.0, 0.0, f32::NAN), Color::WHITE).len(),
             1
         );
+    }
+
+    #[test]
+    fn audit_probes_along_the_first_line_and_reports_the_worst_backdrop() {
+        // Nền trắng tới x = 20, đen từ x = 20; chữ tối cỡ 14 gốc (0, 0).
+        let page = |s: &str| {
+            let mut l = DisplayList::new();
+            fill(&mut l, rect(0.0, 0.0, 400.0, 30.0), Color::WHITE);
+            fill(&mut l, rect(20.0, 0.0, 380.0, 30.0), Color::BLACK);
+            text(&mut l, 0.0, 0.0, s, hex(0x1C1C1C));
+            audit_text_contrast(&l, Color::WHITE)
+        };
+        // 12 ký tự: cận dưới chiều rộng 12 × 14 × 0,25 = 42 dp, điểm thăm dò ở x = 1, 21, 41: điểm đầu trên
+        // nền trắng đạt, nhưng các điểm sau nằm trên nền đen nên bị báo, kèm nền xấu nhất (đen).
+        let issues = page("abcdefghijkl");
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].bg, Color::BLACK);
+        assert!(issues[0].ratio < WCAG_AA_NORMAL_TEXT);
+        // Chữ ngắn (cận dưới 2 ký tự × 3,5 = 7 dp) kết thúc trước chỗ đổi nền: không báo thừa.
+        assert!(page("ab").is_empty());
+    }
+
+    #[test]
+    fn probe_points_skip_points_outside_the_clip_and_duplicates() {
+        let origin = Point::new(0.0, 0.0);
+        let first = Point::new(1.0, 1.0);
+        assert_eq!(
+            probe_points(first, origin, 42.0, None),
+            vec![first, Point::new(21.0, 1.0), Point::new(41.0, 1.0)]
+        );
+        // Clip tới x = 30: điểm x = 41 nằm ngoài clip nên bỏ.
+        let clip = Some(rect(0.0, 0.0, 30.0, 30.0));
+        assert_eq!(
+            probe_points(first, origin, 42.0, clip),
+            vec![first, Point::new(21.0, 1.0)]
+        );
+        // Dòng quá ngắn (hoặc tự xuống dòng: rộng 0): chỉ điểm đầu.
+        assert_eq!(probe_points(first, origin, 2.0, None), vec![first]);
+        assert_eq!(probe_points(first, origin, 0.0, None), vec![first]);
+    }
+
+    #[test]
+    fn first_line_min_width_stops_at_hard_breaks_and_ignores_wrapped_text() {
+        let style = TextStyle::new(10.0);
+        assert_eq!(first_line_min_width("abcd", &style, &[]), 10.0);
+        assert_eq!(first_line_min_width("ab\ncdefgh", &style, &[]), 5.0);
+        // Span nhỏ hơn hạ cận dưới; tự xuống dòng: không biết, trả 0.
+        let small = [Span::new(0..1).with_size(4.0)];
+        assert_eq!(first_line_min_width("abcd", &style, &small), 4.0);
+        assert_eq!(first_line_min_width("abcd", &style.wrapped(50.0), &[]), 0.0);
     }
 
     #[test]
