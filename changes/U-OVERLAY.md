@@ -209,6 +209,10 @@ app nhận (cùng `event_target`) sau mỗi bước, và kiểm độc lập: m�
    vùng với tới được không có trong `LayoutTree`), nên giữ tham số `&LayoutTree` là giữ một định nghĩa vùng thứ hai, đúng
    gốc của r6 và r8. Nơi gọi đổi `h.layout()` thành `h.ui_app()`. Mọi nơi gọi trong repo đã đổi; chưa có crate ngoài nào
    dùng (`macon-engine` không phụ thuộc `macon-ui`).
+   **PM chấp nhận phá chữ ký này (overlay-r9, 2026-12-14):** API ở bậc `Experimental` (chưa cam kết tương thích), không có
+   nơi gọi ngoài repo, và giữ chữ ký cũ nghĩa là giữ lại phép đo sai (vùng của layout, không có phép cắt của chỉ mục input)
+   hoặc thêm một API song song, tức là hai định nghĩa vùng. Chuyển đổi: `audit_targets(h.layout(), ..)` thành
+   `audit_targets(h.ui_app(), ..)`. Chủ dự án được báo trong báo cáo PM.
 
 ## Giới hạn / việc để WP khác
 
@@ -423,7 +427,7 @@ dùng nút modal làm gốc phạm vi (cần giữ gốc), còn thứ tự focus
 Cả ba phát hiện đã được kiểm trên mã trước khi sửa và đều đúng (#2 đúng ở chỗ chính sách chưa được nêu và chưa có test; hành
 vi thực tế đã là "vẫn chặn nền", xem dưới). Một định nghĩa duy nhất của vùng với tới được: `layouts::reachable_rect(rect,
 clip, viewport)` = `rect` giao `clip` giao `viewport` (rect của gốc). Hit-test (`InputNode::contains`, `InputIndex::hit_region`),
-cờ `empty` của chỉ mục input (thứ tự focus, `interactive_ids`) và `audit_targets` (qua `LayoutTree::reachable_rect`) đều gọi
+cờ `empty` của chỉ mục input (thứ tự focus, `interactive_ids`) và `audit_targets` (qua `LayoutTree::reachable_rect`; **lịch sử: các hàm này đã bị xoá ở r8, mục r8 bên dưới**) đều gọi
 đúng hàm này; `LayoutNode::visible_rect` (chỉ `rect` giao `clip`) bị bỏ.
 
 **Chính sách modal vô hình (chọn MỘT):** modal không có vùng với tới được **vẫn là phạm vi input** (vẫn chặn nền), không bị
