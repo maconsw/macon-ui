@@ -1253,15 +1253,22 @@ pub(crate) fn canvas_transitions<Msg>(
     }
     if let Some(id) = &seen.focus
         && let Some((node, canvas)) = canvas_of(index, id)
-        && let Some(local) = canvas.ime_area
     {
-        // Canvas chỉ báo khi vùng của chính nó đổi (không giành lại vùng mỗi lần app đặt vùng khác); việc gửi đi qua
-        // trạng thái chung nên không gửi thừa. Host từ chối thì thử lại ở lần sau.
-        let area = ime_area_absolute(node.rect, local);
         let store = runtime.canvas_store();
-        if store.ime_changed(id, area) && report_ime_area(&mut input.ime_area, host, area).is_err()
-        {
-            store.ime_forget(id);
+        match canvas.ime_area {
+            // Canvas chỉ báo khi vùng của chính nó đổi (không giành lại vùng mỗi lần app đặt vùng khác); việc gửi đi
+            // qua trạng thái chung nên không gửi thừa. Host từ chối thì thử lại ở lần sau.
+            Some(local) => {
+                let area = ime_area_absolute(node.rect, local);
+                if store.ime_changed(id, area)
+                    && report_ime_area(&mut input.ime_area, host, area).is_err()
+                {
+                    store.ime_forget(id);
+                }
+            }
+            // Canvas bỏ vùng (vòng đời L8): quên vùng nó đã muốn báo, vì trong lúc này bên khác có thể đặt vùng khác;
+            // lần nó khai báo lại được xét với vùng host đang giữ lúc đó.
+            None => store.ime_forget(id),
         }
     }
     out

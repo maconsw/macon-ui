@@ -77,7 +77,9 @@
 //!   cho host khi vùng **của canvas** đổi (hoặc canvas vừa nhận focus), và chỉ nếu nó khác vùng **cuối cùng thực
 //!   sự gửi cho host**. Vùng cuối cùng đó là một trạng thái chung với `UiCx::set_ime_cursor_area`: app báo A, canvas
 //!   báo B, app báo lại A thì host nhận A (canvas không giành lại B cho tới khi vùng của nó đổi hoặc nó nhận focus
-//!   lại); mất rồi có lại focus mà host vẫn giữ đúng vùng của canvas thì không báo lại.
+//!   lại); mất rồi có lại focus mà host vẫn giữ đúng vùng của canvas thì không báo lại. Canvas đang focus mà bỏ
+//!   `ime_cursor_area` (dù một khung) thì vùng của nó bị quên: khai báo lại cùng vùng sau khi app đã đặt vùng khác vẫn
+//!   tới host.
 
 use crate::callback::Callback;
 use crate::components::{Element, ElementKind, KeyCapture};

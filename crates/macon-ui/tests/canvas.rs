@@ -1749,6 +1749,52 @@ fn the_ime_area_the_host_really_holds_is_one_state_shared_by_the_app_and_the_can
     assert_eq!(host.areas.len(), 3);
 }
 
+/// L8: canvas đang focus báo vùng A, bỏ `ime_cursor_area` một khung, app báo B, canvas khai báo lại A: host phải nhận
+/// lại A (vùng canvas đã muốn báo bị quên khi nó bỏ vùng; Codex canvas-r2).
+#[test]
+fn a_canvas_that_drops_its_ime_area_claims_it_again_after_the_app_moved_it() {
+    let local = rect(4.0, 6.0, 8.0, 16.0);
+    let mut app = UiApp::new(Pad {
+        ime: Some(local),
+        ..Pad::new()
+    });
+    let mut host = ImeHost {
+        inner: FakeHost::new(),
+        areas: Vec::new(),
+    };
+    pump(
+        &mut app,
+        &mut host,
+        PlatformEvent::Resized {
+            size: Size::new(300.0, 200.0),
+            scale_factor: 1.0,
+        },
+    );
+    let r = app.layout().get(&cid()).expect("canvas").rect;
+    let canvas_area = Rect::new(
+        Point::new(r.origin.x + local.origin.x, r.origin.y + local.origin.y),
+        local.size,
+    );
+    let app_area = rect(1.0, 2.0, 3.0, 4.0);
+
+    click_on(&mut app, &mut host, &cid());
+    assert_eq!(host.inner.ime_area(), Some(canvas_area), "A: canvas báo");
+    app.app_mut().ime = None;
+    pump(&mut app, &mut host, PlatformEvent::RedrawRequested);
+    assert_eq!(app.runtime().focused(), Some(&cid()), "focus giữ nguyên");
+    app.app_mut().ime_request = Some(app_area);
+    pump(&mut app, &mut host, PlatformEvent::Woken);
+    assert_eq!(host.inner.ime_area(), Some(app_area), "B: app báo");
+    app.app_mut().ime = Some(local);
+    pump(&mut app, &mut host, PlatformEvent::RedrawRequested);
+    assert_eq!(host.areas, [canvas_area, app_area, canvas_area]);
+    assert_eq!(
+        host.inner.ime_area(),
+        Some(canvas_area),
+        "canvas khai báo lại A: host nhận A"
+    );
+}
+
 /// Canvas `/@c` dưới một gốc có thể đổi từ `Column` sang `Panel` (cùng padding, cùng hình học); `label` thay chính
 /// canvas bằng một nhãn cùng khoá. Mỗi sự kiện ghi kèm thế hệ của bộ nhận (`panel` lúc `view` dựng nó), để biết bộ
 /// nhận của khung nào nhận sự kiện.
