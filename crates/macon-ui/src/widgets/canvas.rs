@@ -71,7 +71,8 @@
 //!   trước bị mất.
 //! - **`WindowFocus`** tới canvas đang có focus khi cửa sổ đổi focus (sau `CaptureLost` nếu cùng lúc mất capture).
 //! - **`Resized`** sau mỗi lần dựng khung mà cỡ do layout cấp (hoặc `scale_factor`) khác lần đã báo, kể cả lần
-//!   đầu.
+//!   đầu. `scale_factor` không hữu hạn hoặc không dương từ host bị `UiApp` bỏ (giữ tỉ lệ cũ) nên không
+//!   bao giờ tới đây.
 //! - **IME.** Khi canvas có focus và có [`Canvas::ime_cursor_area`], UI đổi vùng sang toạ độ tuyệt đối và báo
 //!   cho host chỉ khi nó đổi; mất focus thì quên vùng đã báo (focus lại thì báo lại).
 
@@ -396,7 +397,10 @@ impl CanvasStore {
     ) -> Option<CanvasEvent> {
         let mut slots = self.slots();
         let slot = slots.entry(id.clone()).or_default();
-        if slot.last_size == Some((size, scale_factor)) {
+        if slot
+            .last_size
+            .is_some_and(|last| same_bits(last, (size, scale_factor)))
+        {
             return None;
         }
         slot.last_size = Some((size, scale_factor));
@@ -421,6 +425,12 @@ impl CanvasStore {
             slot.last_ime = None;
         }
     }
+}
+
+/// Hai cỡ kèm scale giống hệt từng bit. So bit chứ không dùng `==`: `NaN != NaN` làm một giá trị không hữu hạn
+/// bị coi là "luôn khác lần trước", tức `Resized` phát lại mỗi khung (và mỗi `Resized` đòi thêm một khung).
+fn same_bits(a: (Size, f32), b: (Size, f32)) -> bool {
+    [a.0.width, a.0.height, a.1].map(f32::to_bits) == [b.0.width, b.0.height, b.1].map(f32::to_bits)
 }
 
 /// Vẽ canvas của `ctx`: lấy lệnh vẽ từ bộ nhớ đệm hoặc gọi painter, rồi đặt vào một `ClipGroup`.
@@ -775,6 +785,21 @@ mod tests {
         );
         let other = WidgetId::root().positional_child(1);
         assert!(store.resized(&other, size, 1.0).is_some(), "theo từng id");
+    }
+
+    #[test]
+    fn resized_compares_bits_so_a_nan_is_reported_once() {
+        let store = CanvasStore::default();
+        let size = Size::new(80.0, 24.0);
+        assert!(store.resized(&id(), size, f32::NAN).is_some());
+        assert_eq!(
+            store.resized(&id(), size, f32::NAN),
+            None,
+            "NaN không phải \"luôn khác\""
+        );
+        let nan_size = Size::new(f32::NAN, 24.0);
+        assert!(store.resized(&id(), nan_size, 1.0).is_some());
+        assert_eq!(store.resized(&id(), nan_size, 1.0), None);
     }
 
     #[test]

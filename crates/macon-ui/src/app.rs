@@ -365,7 +365,8 @@ impl TextMeasure for HostMeasure<'_> {
 ///
 /// Lõi là [`UiApp::handle`], nhận `&mut dyn UiHost` nên test được bằng
 /// [`FakeHost`](crate::testing::FakeHost) mà không cần cửa sổ, font hay GPU. Quy tắc:
-/// - `Resized` lưu kích thước và hệ số tỉ lệ, đánh dấu dựng lại, xin **một** khung (rồi chuyển cho
+/// - `Resized` lưu kích thước và hệ số tỉ lệ (tỉ lệ không hữu hạn hoặc không dương bị bỏ, giữ tỉ lệ cũ), đánh
+///   dấu dựng lại, xin **một** khung (rồi chuyển cho
 ///   [`Ui::on_platform_event`] để app biết thời điểm bắt đầu, ví dụ để lấy `Proxy`);
 /// - thông điệp widget qua [`Ui::on_message`]: cả loạt trong một sự kiện chỉ ra **một** khung;
 /// - input (con trỏ, phím, văn bản, IME) đi vào cây widget trước, theo thứ tự ở `dispatch`; thông điệp
@@ -540,7 +541,11 @@ where
             PlatformEvent::RedrawRequested => self.redraw(host),
             PlatformEvent::Resized { size, scale_factor } => {
                 self.size = *size;
-                self.scale = *scale_factor;
+                // Tỉ lệ không hữu hạn hoặc không dương là dữ liệu hỏng của host: bỏ, giữ tỉ lệ cũ (nếu không,
+                // `NaN` làm mọi so sánh "đã đổi chưa" luôn sai và khung nào cũng xin thêm khung).
+                if scale_factor.is_finite() && *scale_factor > 0.0 {
+                    self.scale = *scale_factor;
+                }
                 self.dirty = true;
                 host.request_redraw();
                 self.forward(&event, None, host);

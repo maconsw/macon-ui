@@ -1593,3 +1593,32 @@ fn a_key_release_follows_its_press_to_the_canvas_after_the_focus_moved() {
         "lần nhả đi theo đích của lần nhấn dù focus đã sang nút"
     );
 }
+
+#[test]
+fn a_non_finite_or_non_positive_scale_factor_is_ignored_and_does_not_loop() {
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.0, -1.0] {
+        let mut h = pad(Pad::new());
+        drain(&mut h);
+        h.send(PlatformEvent::Resized {
+            size: Size::new(300.0, 200.0),
+            scale_factor: bad,
+        });
+        assert!(
+            drain(&mut h).is_empty(),
+            "scale {bad}: giữ tỉ lệ cũ nên canvas không có gì mới"
+        );
+        assert!(h.ui_app().last_error().is_none(), "scale {bad}");
+        h.send(PlatformEvent::Resized {
+            size: Size::new(300.0, 200.0),
+            scale_factor: 2.0,
+        });
+        assert_eq!(
+            drain(&mut h),
+            [CanvasEvent::Resized {
+                size: Size::new(100.0, 50.0),
+                scale_factor: 2.0,
+            }],
+            "scale {bad}: tỉ lệ hợp lệ sau đó vẫn dùng được"
+        );
+    }
+}
