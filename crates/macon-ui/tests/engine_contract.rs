@@ -214,7 +214,7 @@ fn rect_primitive_effective_values_are_clamped() {
 /// Bảo vệ: `TextPrimitive::new` giữ nguyên nội dung (kể cả Unicode tổ hợp) và không có span.
 #[test]
 fn text_primitive_keeps_fields() {
-    let style = TextStyle::new(16.0).wrapped(120.0);
+    let style = TextStyle::new(16.0).with_max_width(120.0);
     let t = TextPrimitive::new(Point::new(3.0, 4.0), "Việt Nam", Color::BLACK, style);
     assert_eq!(t.origin, Point::new(3.0, 4.0));
     assert_eq!(t.text, "Việt Nam");
@@ -271,7 +271,10 @@ fn text_style_builders() {
     assert_eq!(plain.size, 14.0);
     assert_eq!(plain.max_width, None);
     assert_eq!(plain.family, Default::default());
-    assert_eq!(TextStyle::new(14.0).wrapped(80.0).max_width, Some(80.0));
+    assert_eq!(
+        TextStyle::new(14.0).with_max_width(80.0).max_width,
+        Some(80.0)
+    );
 }
 
 /// Bảo vệ: viewport giữ nguyên nội dung cục bộ và nền.
@@ -433,7 +436,7 @@ fn system_text_layout_and_measure_agree() {
         "chữ rỗng cao một dòng"
     );
 
-    let narrow = TextStyle::new(16.0).wrapped(40.0);
+    let narrow = TextStyle::new(16.0).with_max_width(40.0);
     let wrapped = text
         .layout_text("một hai ba bốn năm sáu bảy tám", &narrow, &[])
         .expect("dàn được");
