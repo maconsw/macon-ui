@@ -207,7 +207,8 @@ pub trait Ui {
     }
 
     /// Sự kiện nền tảng mà UI không tự xử lý: `Woken`, `Timer` không phải của UI, `CloseRequested`,
-    /// `FocusChanged`, `Frame` và `Resized` (sau khi UI đã lưu kích thước); nút chuột phụ, cuộn và
+    /// `FocusChanged`, `Frame` và `Resized` (sau khi UI đã lưu kích thước); nút chuột phụ, cuộn mà không
+    /// `ScrollView` nào nhận (con lăn trên `ScrollView` còn cuộn được do UI xử lý, không tới đây) và
     /// `ModifiersChanged`; cùng phím, `TextInput`, `Ime*` và lần nhả phím do widget **nhận chúng** chuyển tiếp
     /// (chỉ widget "app đóng vai", không phải nút; dùng `UiCx::event_target` để biết đích). Di chuyển con trỏ và
     /// nút chính không còn tới đây: UI xử lý hết. App tự áp cập nhật vào trạng
@@ -255,6 +256,10 @@ pub struct UiRuntime {
     capture: crate::capture::PointerCapture,
     focus: Option<WidgetId>,
     hover: Option<WidgetId>,
+    /// Widget cần được cuộn vào tầm nhìn ở lần chốt khung kế tiếp (chỉ yêu cầu cuối cùng được giữ).
+    scroll_request: Option<WidgetId>,
+    /// Có thay đổi cuộn chưa được layout phản ánh: khung kế tiếp phải layout lại (không dựng lại `view`).
+    relayout: bool,
 }
 
 impl UiRuntime {
@@ -397,6 +402,52 @@ impl UiRuntime {
         }
         self.focus = id;
         true
+    }
+
+    /// Experimental: Độ lệch cuộn (dp) mà runtime đang giữ cho widget `id`, `None` nếu widget không có trong
+    /// runtime. Với `ScrollView` đó là giá trị `layout` sẽ áp ở khung kế tiếp (sau khi kẹp vào
+    /// `[0, max_offset]`); sau mỗi khung dựng xong, giá trị đã nằm trong khoảng đó. Độ lệch **đã áp** (kẹp và
+    /// snap vào pixel vật lý) của khung đã dựng nằm ở
+    /// [`LayoutNode::scroll`](crate::layouts::LayoutNode::scroll).
+    pub fn scroll_offset(&self, id: &WidgetId) -> Option<f32> {
+        self.states.get(id).map(|e| e.state.scroll_offset)
+    }
+
+    /// Đặt độ lệch cuộn của `id` (setter duy nhất của `scroll_offset`, H5); `true` nếu có đổi. Có đổi thì khung
+    /// kế tiếp phải layout lại (`needs_relayout`). Id không có trong runtime: không làm gì.
+    pub(crate) fn set_scroll_offset(&mut self, id: &WidgetId, offset: f32) -> bool {
+        let Some(entry) = self.states.get_mut(id) else {
+            return false;
+        };
+        // `NaN != NaN` nên NaN luôn "đổi": ghi lại cho tới khi hết NaN (ở đây chỉ tới khi layout kẹp về 0).
+        if entry.state.scroll_offset == offset {
+            return false;
+        }
+        entry.state.scroll_offset = offset;
+        self.relayout = true;
+        true
+    }
+
+    /// Xin cuộn để `id` hiện trong mọi `ScrollView` tổ tiên của nó ở lần chốt khung kế tiếp. Chỉ yêu cầu cuối
+    /// cùng được giữ.
+    pub(crate) fn request_scroll_into_view(&mut self, id: WidgetId) {
+        self.scroll_request = Some(id);
+        self.relayout = true;
+    }
+
+    /// Lấy (và xoá) yêu cầu cuộn đang chờ.
+    pub(crate) fn take_scroll_request(&mut self) -> Option<WidgetId> {
+        self.scroll_request.take()
+    }
+
+    /// Có đổi cuộn chưa được layout phản ánh không.
+    pub(crate) fn needs_relayout(&self) -> bool {
+        self.relayout
+    }
+
+    /// Layout vừa được tính theo state hiện tại.
+    pub(crate) fn clear_relayout(&mut self) {
+        self.relayout = false;
     }
 
     /// Đặt widget hover (cập nhật `WidgetState::hovered`); `true` nếu có đổi.
