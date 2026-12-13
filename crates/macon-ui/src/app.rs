@@ -751,6 +751,12 @@ where
         }
     }
 
+    /// Khung đã vẽ của các thanh tab ở lần vẽ cuối (test trong crate).
+    #[cfg(test)]
+    pub(crate) fn tab_frames(&self) -> &TabFrames {
+        &self.frames
+    }
+
     /// Kết quả `paint` thành danh sách để `draw`. Lỗi `paint` ghi vào `last_error` và cho **danh sách rỗng**:
     /// không có danh sách tốt cuối để giữ, vì `rebuild` đã chốt cây và runtime mới trước khi `paint` chạy (khác
     /// lỗi ở `view`/`reconcile`/`layout`, nơi `rebuild` giữ nguyên trạng thái tốt). Hiện không chạm tới qua

@@ -1252,6 +1252,9 @@ pub(crate) fn paint<Msg>(
 }
 
 #[cfg(test)]
+mod model_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::components::{Element, ElementKind};
