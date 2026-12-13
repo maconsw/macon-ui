@@ -54,8 +54,9 @@
 use crate::engine::display_list::RectPrimitive;
 use crate::id::WidgetId;
 use crate::layouts::{LayoutNode, LayoutTree};
-use crate::paint::Painter;
+use crate::paint::{Painter, focus_ring_box};
 use crate::runtime::UiRuntime;
+use crate::themes::Theme;
 
 /// Yêu cầu cuộn vào tầm nhìn đang chờ lần chốt khung kế tiếp (tối đa một cho cả cây; xem mục "Phân xử").
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -184,7 +185,17 @@ pub(crate) fn sync_offsets(runtime: &mut UiRuntime, layout: &LayoutTree) {
 /// vùng nhìn thì căn đỉnh), kẹp vào `[0, max_offset]`; rồi dời hộp theo phần đã cuộn để tính tiếp cho tổ tiên ngoài
 /// hơn. Trả `true` nếu có độ lệch nào đổi (layout phải tính lại). Đích không có trong `layout` thì yêu cầu bị bỏ; yêu
 /// cầu do focus sinh ra mà đích đã mất focus cũng bị bỏ (`UiRuntime::take_scroll_request`).
-pub(crate) fn apply_request(runtime: &mut UiRuntime, layout: &LayoutTree) -> bool {
+///
+/// "Hộp của đích" là hộp **sẽ được vẽ**: đích đang giữ focus (mọi yêu cầu do focus, và `scroll_into_view` tới widget
+/// đang focus) thì là hộp vòng focus (`paint::focus_ring_box`: `rect` nới bằng độ dày vòng, snap), vì vòng được vẽ dưới
+/// clip của tổ tiên và căn theo `rect` sẽ cắt mất cạnh vòng nằm sát mép (Codex u7-r4 #3); widget không focus thì là
+/// `rect`. Phần vòng nằm ngoài giới hạn cuộn (đích ở sát đầu/cuối nội dung) không thể đưa vào được.
+pub(crate) fn apply_request(
+    runtime: &mut UiRuntime,
+    layout: &LayoutTree,
+    theme: &Theme,
+    scale: f32,
+) -> bool {
     let Some(target) = runtime.take_scroll_request() else {
         return false;
     };
@@ -192,7 +203,11 @@ pub(crate) fn apply_request(runtime: &mut UiRuntime, layout: &LayoutTree) -> boo
         return false;
     };
     let nodes = layout.nodes();
-    let mut rect = node.rect;
+    let mut rect = if runtime.focused() == Some(&target) {
+        focus_ring_box(node.rect, theme, scale)
+    } else {
+        node.rect
+    };
     let mut moved = false;
     let mut current = node.parent;
     while let Some(index) = current {

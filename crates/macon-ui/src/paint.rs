@@ -256,19 +256,8 @@ fn focus_ring<Msg>(
     clip: Option<Rect>,
 ) -> Option<FocusRing> {
     let theme = painter.theme;
-    let width = match theme.controls.focus_ring_width {
-        w if w.is_finite() && w > 0.0 => w,
-        _ => 2.0,
-    };
-    let own = ctx.node.rect;
-    let x1 = painter.snap(own.origin.x - width);
-    let y1 = painter.snap(own.origin.y - width);
-    let x2 = painter.snap(own.origin.x + own.size.width + width);
-    let y2 = painter.snap(own.origin.y + own.size.height + width);
-    let rect = Rect::new(
-        Point::new(x1, y1),
-        Size::new((x2 - x1).max(0.0), (y2 - y1).max(0.0)),
-    );
+    let width = focus_ring_width(theme);
+    let rect = focus_ring_box(ctx.node.rect, theme, painter.scale);
     if !has_area(rect) || clip.is_some_and(|clip| !overlaps(rect, clip)) {
         return None;
     }
@@ -288,6 +277,29 @@ fn focus_ring<Msg>(
             .bordered(width, theme.colors.focus_ring),
         clip,
     })
+}
+
+/// Độ dày vòng focus (`controls.focus_ring_width`; không hợp lệ thì 2 dp).
+fn focus_ring_width(theme: &Theme) -> f32 {
+    match theme.controls.focus_ring_width {
+        w if w.is_finite() && w > 0.0 => w,
+        _ => 2.0,
+    }
+}
+
+/// Hộp mà vòng focus của widget có `rect` chiếm khi vẽ: `rect` nới ra mỗi phía đúng độ dày vòng, hai cạnh snap vào pixel
+/// vật lý. Định nghĩa duy nhất, dùng cho cả vẽ ([`paint`]) và cuộn widget đang focus vào tầm nhìn
+/// (`widgets::scroll::apply_request`), để cuộn đưa **cả vòng** vào trong clip chứ không chỉ `rect` (Codex u7-r4 #3).
+pub(crate) fn focus_ring_box(rect: Rect, theme: &Theme, scale: f32) -> Rect {
+    let width = focus_ring_width(theme);
+    let x1 = snap_to_pixel(rect.origin.x - width, scale);
+    let y1 = snap_to_pixel(rect.origin.y - width, scale);
+    let x2 = snap_to_pixel(rect.origin.x + rect.size.width + width, scale);
+    let y2 = snap_to_pixel(rect.origin.y + rect.size.height + width, scale);
+    Rect::new(
+        Point::new(x1, y1),
+        Size::new((x2 - x1).max(0.0), (y2 - y1).max(0.0)),
+    )
 }
 
 /// Hình chữ nhật có diện tích dương và hữu hạn.

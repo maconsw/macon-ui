@@ -428,7 +428,7 @@ fn build_frame<Msg: Clone>(
     let wanted = input.keyboard.pending_focus.take();
     dispatch::settle_focus(&index.focus, runtime, wanted);
     dispatch::settle_capture(&index, runtime);
-    if scroll::apply_request(runtime, &tree_layout) {
+    if scroll::apply_request(runtime, &tree_layout, theme, size_scale.1) {
         // Cùng cây, viewport, theme và scale với lần layout đầu (đã thành công) nên không thể lỗi; nếu vẫn lỗi thì
         // giữ bản trước (độ lệch mới hiện ở khung sau).
         if let Ok(next) = layout_pass(tree, theme, size_scale, runtime, host) {

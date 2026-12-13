@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use macon_ui::app::{UiApp, UiCx};
 use macon_ui::components::{Element, SurfaceRole};
-use macon_ui::engine::display_list::{DisplayList, Primitive, RectPrimitive};
-use macon_ui::engine::geometry::{Point, Rect, Size};
+use macon_ui::engine::display_list::{ClipShape, DisplayList, Primitive, RectPrimitive};
+use macon_ui::engine::geometry::{Color, Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton, ScrollDelta};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::WidgetId;
@@ -31,6 +31,9 @@ const VIEWPORT: Size = Size {
 };
 const ROW_H: f32 = 40.0;
 const VIEW_H: f32 = 100.0;
+/// Độ dày vòng focus của theme (`controls.focus_ring_width`): cuộn widget đang focus vào tầm nhìn chừa thêm chừng này
+/// (Codex u7-r4 #3), nên Tab tới hàng 2 (80..120) cuộn `20 + RING` chứ không phải 20.
+const RING: f32 = 2.0;
 /// Điểm nằm trong `ScrollView` (cách xa thanh cuộn và mép) dùng cho con lăn.
 const INSIDE: Point = Point { x: 90.0, y: 50.0 };
 
@@ -873,11 +876,11 @@ fn tab_to_a_partly_visible_row_scrolls_it_into_view_and_shift_tab_scrolls_back()
     assert_eq!(h.focused(), Some(row(2)));
     let r = h.rect_of(&row(2)).unwrap();
     assert!(
-        r.origin.y + r.size.height <= VIEW_H,
-        "vòng focus không bị che: {r:?}"
+        r.origin.y + r.size.height + RING <= VIEW_H,
+        "cả vòng focus (rect nới {RING} dp) nằm trong vùng nhìn: {r:?}"
     );
-    assert_eq!(offset(&h), 20.0);
-    // Hàng 0 giờ thấy một phần (-20..20): Shift+Tab hai lần tới đó và cuộn về.
+    assert_eq!(offset(&h), 20.0 + RING);
+    // Hàng 0 giờ thấy một phần (-22..18): Shift+Tab hai lần tới đó và cuộn về.
     h.press("Shift+Tab");
     h.press("Shift+Tab");
     assert_eq!(h.focused(), Some(row(0)));
@@ -894,8 +897,8 @@ fn cx_focus_scrolls_a_partly_visible_widget_into_view_and_refuses_a_clipped_out_
     assert_eq!(h.focused(), Some(row(2)));
     assert_eq!(
         offset(&h),
-        20.0,
-        "focus bằng `UiCx::focus` cuộn widget vào tầm nhìn"
+        20.0 + RING,
+        "focus bằng `UiCx::focus` cuộn widget (cả vòng focus) vào tầm nhìn"
     );
     assert_eq!(h.app().clicked, [Msg::FocusRow(0), Msg::FocusRow(1)]);
 }
@@ -1503,47 +1506,50 @@ fn reference_model_over_random_wheel_key_resize_content_and_click_sequences() {
 // Codex u7-r1: trạng thái đã vẽ so với trạng thái dispatch đang dùng (bảng ở `changes/U7.md`)
 // ---------------------------------------------------------------------------------------------
 
-/// Hàng 2 (80..120) cuộn vào bằng Tab: độ lệch 20, đỉnh con trượt thật là `20 / 1900 × 76 = 0,8` dp nhưng được vẽ ở pixel 1.
-fn scrolled_to_20() -> Harness<App> {
+/// Độ lệch sau khi Tab tới hàng 2: `20 + RING`.
+const TABBED: f32 = 20.0 + RING;
+
+/// Hàng 2 (80..120) cuộn vào bằng Tab: độ lệch 22, đỉnh con trượt thật là `22 / 1900 × 76 = 0,88` dp nhưng được vẽ ở pixel 1.
+fn scrolled_to_22() -> Harness<App> {
     let mut h = harness(App::new(50));
     for _ in 0..3 {
         h.press("Tab");
     }
-    assert_eq!(offset(&h), 20.0);
+    assert_eq!(offset(&h), TABBED);
     approx(thumb(&h).origin.y, 1.0, 0.01, "đỉnh con trượt đã snap");
     h
 }
 
 #[test]
 fn pressing_a_rounded_thumb_does_not_move_the_content() {
-    let mut h = scrolled_to_20();
+    let mut h = scrolled_to_22();
     let p = pt(197.0, 5.0); // trong con trượt (1..25)
     h.hover(p);
     mouse(&mut h, ButtonState::Pressed, p);
-    assert_eq!(offset(&h), 20.0, "nhấn trên con trượt");
-    assert_eq!(applied(&h), 20.0);
+    assert_eq!(offset(&h), TABBED, "nhấn trên con trượt");
+    assert_eq!(applied(&h), TABBED);
     mouse(&mut h, ButtonState::Released, p);
-    assert_eq!(offset(&h), 20.0, "nhả tại chỗ");
+    assert_eq!(offset(&h), TABBED, "nhả tại chỗ");
     assert!(h.app().clicked.is_empty());
 }
 
 #[test]
 fn dragging_a_rounded_thumb_moves_by_the_pointer_delta_only() {
-    let mut h = scrolled_to_20();
+    let mut h = scrolled_to_22();
     let p = pt(197.0, 5.0);
     h.hover(p);
     mouse(&mut h, ButtonState::Pressed, p);
     h.hover(pt(197.0, 6.0));
-    approx(offset(&h), 20.0 + 1.0 / 76.0 * 1900.0, 0.01, "một dp kéo");
+    approx(offset(&h), TABBED + 1.0 / 76.0 * 1900.0, 0.01, "một dp kéo");
     h.hover(pt(197.0, 5.0));
     approx(
         offset(&h),
-        20.0,
+        TABBED,
         0.01,
         "về chỗ nhấn thì về đúng độ lệch lúc nhấn",
     );
     h.hover(pt(60.0, 5.0)); // ra ngoài dải theo chiều ngang: dy vẫn là 0
-    approx(offset(&h), 20.0, 0.01, "chỉ chiều dọc");
+    approx(offset(&h), TABBED, 0.01, "chỉ chiều dọc");
     mouse(&mut h, ButtonState::Released, pt(60.0, 5.0));
 }
 
@@ -2028,7 +2034,11 @@ fn a_present_focus_called_after_scroll_into_view_wins() {
         focus_first: false,
     }]);
     assert_eq!(h.focused(), Some(row(2)));
-    assert_eq!(offset(&h), 20.0, "focus(r2) gọi sau scroll_into_view(r40)");
+    assert_eq!(
+        offset(&h),
+        TABBED,
+        "focus(r2) gọi sau scroll_into_view(r40)"
+    );
 }
 
 #[test]
@@ -2070,9 +2080,69 @@ fn a_pending_focus_called_after_scroll_into_view_wins() {
     assert_eq!(app.runtime().focused(), Some(&row(2)));
     assert_eq!(
         app.runtime().scroll_offset(&sv()),
-        Some(20.0),
-        "focus(r2) gọi sau scroll_into_view(r3): r2 (80..120) sát đáy"
+        Some(TABBED),
+        "focus(r2) gọi sau scroll_into_view(r3): vòng focus của r2 (78..122) sát đáy"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Codex u7-r4 #3: cuộn theo focus đưa cả vòng focus (đã vẽ) vào trong clip
+// ---------------------------------------------------------------------------------------------
+
+/// Vòng focus đã vẽ (rect có viền màu `ring`, duyệt từ cuối vì vòng vẽ sau cùng) và clip bao nó.
+fn focus_ring_in(
+    list: &DisplayList,
+    clip: Option<Rect>,
+    ring: Color,
+) -> Option<(Rect, Option<Rect>)> {
+    let primitives: Vec<&Primitive> = list.iter().collect();
+    primitives.into_iter().rev().find_map(|p| match p {
+        Primitive::Clip(group) => match group.shape() {
+            ClipShape::Rect(r) => focus_ring_in(group.content(), Some(*r), ring),
+            _ => None,
+        },
+        Primitive::Rect(r) if r.border.is_some_and(|b| b.color == ring) => Some((r.rect, clip)),
+        _ => None,
+    })
+}
+
+/// Hộp vòng focus **đã vẽ** của khung vừa present nằm trọn trong clip của nó (theo pixel vật lý).
+fn assert_ring_inside_clip(h: &Harness<App>, scale: f32, what: &str) {
+    let ring_colour = Theme::light().colors.focus_ring;
+    let list = h.presented().expect("đã present");
+    let (ring, clip) = focus_ring_in(list, None, ring_colour).expect("có vòng focus");
+    let clip = clip.expect("vòng focus của hàng vẽ dưới clip của ScrollView");
+    let px = |v: f32| (v * scale).round();
+    assert!(
+        px(ring.origin.y) >= px(clip.origin.y)
+            && px(ring.origin.y + ring.size.height) <= px(clip.origin.y + clip.size.height),
+        "{what}, scale {scale}: vòng {ring:?} bị clip {clip:?} cắt"
+    );
+}
+
+#[test]
+fn a_focus_scroll_brings_the_whole_painted_focus_ring_inside_the_clip() {
+    for scale in [1.0_f32, 1.25, 1.5, 2.0] {
+        // Cạnh dưới: Tab tới hàng 2 (80..120 trong vùng nhìn 100).
+        let mut h = Harness::builder(App::new(50), VIEWPORT)
+            .scale(scale)
+            .start();
+        for _ in 0..3 {
+            h.press("Tab");
+        }
+        assert_eq!(h.focused(), Some(row(2)));
+        h.render();
+        assert_ring_inside_clip(&h, scale, "Tab tới hàng 2 (cạnh dưới)");
+        // Cạnh trên: cuộn thêm 130 dp (độ lệch 152: hàng 3 ở -32..8, thấy một phần), rồi `UiCx::focus(r3)`.
+        h.send(PlatformEvent::Scroll {
+            delta: ScrollDelta::Points { x: 0.0, y: -130.0 },
+            position: INSIDE,
+        });
+        h.post([Msg::FocusRow(3)]);
+        assert_eq!(h.focused(), Some(row(3)));
+        h.render();
+        assert_ring_inside_clip(&h, scale, "`UiCx::focus(r3)` (cạnh trên)");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
