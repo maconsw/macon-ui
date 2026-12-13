@@ -117,9 +117,14 @@
 //! # Chi phí
 //!
 //! Phân loại một cặp node không cấp phát (chỉ so sánh, không có `Vec`/`String`/`Box`): O(số con) cho so khoá
-//! con cộng O(độ dài chữ) khi nhãn có chữ; mọi thuộc tính còn lại là O(1) mỗi trường. Cả cây là O(N + B) với N là
-//! số node và B là tổng số byte chữ được so (`Label.text`, `Button.label`); chỉ khi độ dài chữ mỗi node bị chặn thì
-//! mới là O(N) theo số node. Số đo thật ở `docs/research/ui-invalidation.md`.
+//! con cộng O(độ dài chữ) khi nhãn có chữ; mọi thuộc tính còn lại là O(1) mỗi trường. **Ngoại lệ `TabBar`:** một
+//! node chứa cả danh sách tab (tab không phải node), nên một cặp `TabBar` tốn O(T + Bₜ) với T là số tab của cặp
+//! (lấy `min` của hai bên, cộng một phép so độ dài) và Bₜ là tổng số byte được so của các tab ghép cặp: khoá, nhãn,
+//! chữ ngắn và `label` của huy hiệu (so `==` dừng ở byte khác đầu tiên, nên Bₜ là chặn trên); một thanh 100.000
+//! tab là 100.000 lần so tab dù thanh chỉ là một node. Cả cây là O(N + T + B) với N là số node, T là tổng số tab
+//! của mọi `TabBar` và B là tổng số byte chữ được so (`Label.text`, `Button.label`, cùng Bₜ); chỉ khi độ dài chữ
+//! mỗi node và số tab mỗi thanh bị chặn thì mới là O(N) theo số node. Số đo thật ở
+//! `docs/research/ui-invalidation.md` (chưa có kịch bản `TabBar`).
 
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
 use crate::layouts::LayoutProps;
@@ -308,6 +313,10 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
 
 /// So hai thanh tab. `tabs` (số tab, thứ tự, khoá) và bề rộng tab đổi hình học bên trong node ⇒ `LAYOUT | PAINT`;
 /// tab được chọn, và nội dung từng tab ⇒ `PAINT` (bề rộng tab không phụ thuộc nhãn hay huy hiệu).
+///
+/// Chi phí O(T + Bₜ), không cấp phát: T = `min(old.tabs.len(), new.tabs.len())` cặp tab ghép theo chỉ số (không
+/// dừng sớm, kể cả khi đã có đủ `LAYOUT | PAINT`), Bₜ = tổng số byte của khoá, nhãn và chuỗi huy hiệu được so (xem mục
+/// "Chi phí" của module).
 fn classify_tab_bar<Msg>(old: &TabBar<Msg>, new: &TabBar<Msg>) -> Invalidation {
     let TabBar {
         tabs: old_tabs,
