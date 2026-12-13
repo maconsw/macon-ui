@@ -25,6 +25,7 @@ use macon_ui::testing::{
     Harness, assert_golden, audit_targets, audit_text_sizes, dump_display_list,
 };
 use macon_ui::themes::Theme;
+use macon_ui::widgets::list::{ListItem, ListView};
 use macon_ui::widgets::modal::Modal;
 use macon_ui::widgets::text_input::{CaretMetrics, TextInput};
 
@@ -912,6 +913,70 @@ fn tab_leaves_the_input_and_arrows_stay_in_it() {
     assert_eq!(h.focused(), Some(name()));
     h.key(NamedKey::Tab);
     assert_eq!(h.focused(), Some(ok_button()));
+}
+
+/// Ô tìm kiếm phía trên một danh sách (bảng lệnh): giao nhau với U-LIST.
+struct Palette {
+    query: String,
+    picked: Vec<String>,
+}
+
+impl Ui for Palette {
+    type Msg = String;
+
+    fn update(&mut self, msg: String) {
+        match msg.strip_prefix("pick:") {
+            Some(key) => self.picked.push(key.to_owned()),
+            None => self.query = msg,
+        }
+    }
+
+    fn view(&self) -> Element<String> {
+        let items = ["a", "b", "c"]
+            .into_iter()
+            .map(|k| ListItem::new(k, format!("lệnh {k}"), format!("pick:{k}")))
+            .collect();
+        Element::column(vec![
+            Element::text_input(TextInput::new(self.query.clone(), |s| s)).with_key("q"),
+            Element::list(ListView::flat(items)).with_key("list"),
+        ])
+    }
+}
+
+#[test]
+fn a_search_input_above_a_list_keeps_its_keys_and_tab_reaches_the_list() {
+    let mut h = Harness::new(
+        Palette {
+            query: String::new(),
+            picked: Vec::new(),
+        },
+        VIEWPORT,
+    );
+    let list = WidgetId::from_keys(["list"]);
+    let active = |h: &Harness<Palette>| {
+        h.ui_app()
+            .runtime()
+            .state(&list)
+            .and_then(|s| s.active_item.as_ref())
+            .map(|k| k.as_str().to_owned())
+    };
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(WidgetId::from_keys(["q"])));
+    h.type_text("lệ");
+    let before = active(&h);
+    // Mũi tên lên/xuống, Enter khi ô có focus: không tới danh sách.
+    h.key(NamedKey::ArrowDown)
+        .key(NamedKey::ArrowDown)
+        .key(NamedKey::Enter);
+    assert_eq!(active(&h), before);
+    assert!(h.app().picked.is_empty());
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(list.clone()));
+    // Danh sách có focus: chữ không vào ô, mũi tên dời mục hoạt động.
+    h.type_text("x").key(NamedKey::ArrowDown);
+    assert_eq!(h.app().query, "lệ");
+    assert_ne!(active(&h), before);
+    assert_eq!(h.host().pending_timers(), 0, "ô mất focus: hết nhấp nháy");
 }
 
 // ---------------------------------------------------------------------------------------------
