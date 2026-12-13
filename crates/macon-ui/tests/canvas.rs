@@ -2,8 +2,10 @@
 //! ADR 0017 QĐ-6.1 (painter không chạy mỗi khung), T-C1..T-C3 trên `Harness`, golden và bench 12k primitive.
 //! Thuần CPU: không font, không GPU. Chữ trong golden đo giả 0,5 em/ký tự (`FixedAdvanceMeasure`).
 //!
-//! Phần sự kiện (toạ độ cục bộ, `Text`/IME chỉ khi có focus, `Resized` một lần, vùng IME tuyệt đối, `CaptureLost`)
-//! nằm ở test đơn vị trong `src/widgets/canvas.rs` vì hàm đổi sự kiện là `pub(crate)` cho tới khi U6 nối `dispatch`.
+//! Phần sự kiện chạy qua `dispatch` thật của U6 (`UiApp` trên `Harness`/`FakeHost`): Tab tới canvas giữ mọi phím,
+//! phím/`Text`/IME chỉ khi có focus, toạ độ cục bộ và capture khi kéo ra ngoài, `CaptureLost` khi mất focus cửa sổ
+//! hay canvas bị gỡ, `Resized` một lần mỗi lần đổi, vùng IME tuyệt đối không báo lại khi không đổi. Hàm đổi sự kiện
+//! (`translate`, `window_focus_events`...) còn có test đơn vị trong `src/widgets/canvas.rs`.
 //!
 //! Golden ở `tests/golden/canvas/`; ghi lại bằng `MACON_UI_UPDATE_GOLDEN=1`.
 //!
@@ -14,19 +16,23 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use macon_ui::app::UiCx;
-use macon_ui::components::{Element, TextRole};
+use macon_ui::app::{UiApp, UiCx, UiHost};
+use macon_ui::components::{Element, KeyCapture, TextRole};
 use macon_ui::engine::display_list::{
     ClipGroup, ClipShape, DisplayList, MAX_CLIP_DEPTH, Primitive, RectPrimitive, TextPrimitive,
 };
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
-use macon_ui::engine::input::CursorIcon;
-use macon_ui::engine::platform::PlatformEvent;
+use macon_ui::engine::input::{
+    ButtonState, CursorIcon, Key, Modifiers, NamedKey, PointerButton, ScrollDelta,
+};
+use macon_ui::engine::platform::{PlatformEvent, RedrawMode};
+use macon_ui::engine::scheduler::{Proxy, TimerId};
+use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{FixedAdvanceMeasure, Insets, LayoutInput, LayoutTree, Length, layout};
 use macon_ui::paint::{PaintError, PaintInput, paint};
 use macon_ui::runtime::{EventFlow, Ui, UiRuntime};
-use macon_ui::testing::{Harness, assert_golden, dump_display_list};
+use macon_ui::testing::{FakeHost, Harness, assert_golden, dump_display_list};
 use macon_ui::themes::Theme;
 use macon_ui::widgets::canvas::{Canvas, CanvasEvent, CanvasPaint};
 
@@ -844,4 +850,662 @@ fn canvas_12k_primitives() {
         "    phần canvas thêm (clone vào đầu ra)   : {:?}",
         hit.saturating_sub(baseline)
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sự kiện qua `dispatch` của U6 (các điểm ghép của U-CANVAS)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+enum PadMsg {
+    Canvas(CanvasEvent),
+    Button,
+}
+
+/// Một cột: nút `/@b` rồi canvas `/@c` (`width × 50`) có bộ nhận ghi mọi `CanvasEvent` theo thứ tự.
+struct Pad {
+    log: Vec<CanvasEvent>,
+    /// Sự kiện tới `on_platform_event` (phần UI không giữ).
+    forwarded: Vec<PlatformEvent>,
+    capture: KeyCapture,
+    ime: Option<Rect>,
+    show: bool,
+    width: f32,
+    /// Bấm nút thì app chuyển focus sang canvas bằng `UiCx::focus`.
+    button_focuses_canvas: bool,
+}
+
+impl Pad {
+    fn new() -> Self {
+        Self {
+            log: Vec::new(),
+            forwarded: Vec::new(),
+            capture: KeyCapture::NONE,
+            ime: None,
+            show: true,
+            width: 100.0,
+            button_focuses_canvas: false,
+        }
+    }
+}
+
+impl Ui for Pad {
+    type Msg = PadMsg;
+
+    fn update(&mut self, msg: PadMsg) {
+        if let PadMsg::Canvas(event) = msg {
+            self.log.push(event);
+        }
+    }
+
+    fn view(&self) -> Element<PadMsg> {
+        let mut canvas = Canvas::new(|_| DisplayList::new())
+            .on_event(|event| Some(PadMsg::Canvas(event)))
+            .key_capture(self.capture)
+            .cursor(CursorIcon::Text);
+        if let Some(area) = self.ime {
+            canvas = canvas.ime_cursor_area(area);
+        }
+        let mut children = vec![Element::button("b", PadMsg::Button).with_key("b")];
+        if self.show {
+            children.push(
+                Element::canvas(canvas)
+                    .with_key("c")
+                    .width(Length::Fixed(self.width))
+                    .height(Length::Fixed(50.0)),
+            );
+        }
+        Element::column(children)
+            .padding(Insets::all(10.0))
+            .gap(10.0)
+    }
+
+    fn on_message(&mut self, msg: PadMsg, cx: &mut UiCx<'_>) {
+        if msg == PadMsg::Button && self.button_focuses_canvas {
+            cx.focus(&cid());
+        }
+        self.update(msg);
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
+        self.forwarded.push(event.clone());
+        EventFlow::Continue
+    }
+}
+
+fn cid() -> WidgetId {
+    WidgetId::from_keys(["c"])
+}
+
+fn bid() -> WidgetId {
+    WidgetId::from_keys(["b"])
+}
+
+fn pad(app: Pad) -> Harness<Pad> {
+    Harness::new(app, Size::new(300.0, 200.0))
+}
+
+/// Sự kiện canvas nhận được kể từ lần lấy trước.
+fn drain(h: &mut Harness<Pad>) -> Vec<CanvasEvent> {
+    std::mem::take(&mut h.app_mut().log)
+}
+
+/// Điểm cách góc trên-trái của canvas `(dx, dy)`.
+fn at(h: &Harness<Pad>, dx: f32, dy: f32) -> Point {
+    let r = h.rect_of(&cid()).expect("canvas có trong layout");
+    Point::new(r.origin.x + dx, r.origin.y + dy)
+}
+
+fn button_event(button: PointerButton, state: ButtonState, position: Point) -> PlatformEvent {
+    PlatformEvent::PointerButton {
+        button,
+        state,
+        position,
+    }
+}
+
+fn pointer(
+    button: PointerButton,
+    state: ButtonState,
+    x: f32,
+    y: f32,
+    click_count: u8,
+    modifiers: Modifiers,
+) -> CanvasEvent {
+    CanvasEvent::PointerButton {
+        button,
+        state,
+        position: Point::new(x, y),
+        click_count,
+        modifiers,
+    }
+}
+
+fn moved(x: f32, y: f32, modifiers: Modifiers) -> CanvasEvent {
+    CanvasEvent::PointerMoved {
+        position: Point::new(x, y),
+        modifiers,
+    }
+}
+
+/// `(phím, nhấn/nhả)` của các `CanvasEvent::Key`; `None` nếu có sự kiện khác.
+fn keys(events: &[CanvasEvent]) -> Option<Vec<(Key, ButtonState)>> {
+    events
+        .iter()
+        .map(|e| match e {
+            CanvasEvent::Key { key, state, .. } => Some((key.clone(), *state)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn none() -> Modifiers {
+    Modifiers::default()
+}
+
+#[test]
+fn tab_reaches_a_canvas_that_holds_every_key_and_the_escape_chord_leaves_it() {
+    let mut h = pad(Pad {
+        capture: KeyCapture::ALL,
+        ..Pad::new()
+    });
+    drain(&mut h);
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(bid()));
+    assert!(drain(&mut h).is_empty());
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(cid()), "Tab tới canvas");
+    assert_eq!(drain(&mut h), [CanvasEvent::FocusGained]);
+    // Canvas giữ mọi phím điều hướng: chúng tới canvas (nhấn và nhả), focus không đổi.
+    for named in [
+        NamedKey::Tab,
+        NamedKey::Escape,
+        NamedKey::ArrowLeft,
+        NamedKey::Enter,
+        NamedKey::PageDown,
+        NamedKey::Home,
+    ] {
+        h.key(named);
+        assert_eq!(h.focused(), Some(cid()), "{named:?}");
+        assert_eq!(
+            keys(&drain(&mut h)),
+            Some(vec![
+                (Key::Named(named), ButtonState::Pressed),
+                (Key::Named(named), ButtonState::Released),
+            ]),
+            "{named:?}"
+        );
+    }
+    h.press("Ctrl+Shift+F6");
+    assert_eq!(
+        h.focused(),
+        Some(bid()),
+        "hợp phím thoát focus vẫn chạy trước canvas"
+    );
+    assert_eq!(drain(&mut h), [CanvasEvent::FocusLost]);
+}
+
+#[test]
+fn without_key_capture_tab_leaves_the_canvas() {
+    let mut h = pad(Pad::new());
+    h.key(NamedKey::Tab).key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(cid()));
+    drain(&mut h);
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(bid()), "Tab quay vòng về nút");
+    assert_eq!(drain(&mut h), [CanvasEvent::FocusLost]);
+}
+
+#[test]
+fn keys_text_and_ime_reach_the_canvas_only_while_it_has_focus() {
+    let mut h = pad(Pad::new());
+    drain(&mut h);
+    h.press("a").type_text("x").ime_preedit("à", Some((0, 2)));
+    assert!(
+        drain(&mut h).is_empty(),
+        "chưa có focus: không gì tới canvas"
+    );
+
+    h.click(&cid());
+    let got = drain(&mut h);
+    assert_eq!(got.len(), 4, "{got:?}");
+    assert!(matches!(got[0], CanvasEvent::PointerMoved { .. }));
+    assert_eq!(got[1], CanvasEvent::FocusGained, "focus trước lần nhấn");
+    assert!(matches!(
+        got[2],
+        CanvasEvent::PointerButton {
+            state: ButtonState::Pressed,
+            ..
+        }
+    ));
+    assert!(matches!(
+        got[3],
+        CanvasEvent::PointerButton {
+            state: ButtonState::Released,
+            ..
+        }
+    ));
+
+    h.press("a").type_text("x").ime_preedit("à", Some((0, 2)));
+    let got = drain(&mut h);
+    assert_eq!(
+        keys(&got[..2]),
+        Some(vec![
+            (Key::Character("a".into()), ButtonState::Pressed),
+            (Key::Character("a".into()), ButtonState::Released),
+        ])
+    );
+    assert_eq!(
+        got[2..],
+        [
+            CanvasEvent::Text("x".into()),
+            CanvasEvent::ImePreedit {
+                text: "à".into(),
+                cursor: Some((0, 2)),
+            },
+        ]
+    );
+    assert!(
+        !h.app().forwarded.iter().any(|e| matches!(
+            e,
+            PlatformEvent::Key { .. }
+                | PlatformEvent::TextInput(_)
+                | PlatformEvent::ImePreedit { .. }
+        )),
+        "phần của canvas không tới on_platform_event"
+    );
+
+    h.click(&bid());
+    assert_eq!(
+        drain(&mut h),
+        [CanvasEvent::PointerLeft, CanvasEvent::FocusLost],
+        "con trỏ rời canvas sang nút, rồi nút nhận focus"
+    );
+    h.press("a").type_text("x");
+    assert!(drain(&mut h).is_empty(), "mất focus: không gì tới canvas");
+}
+
+#[test]
+#[allow(clippy::field_reassign_with_default)] // không dựng `Modifiers` bằng literal
+fn pointer_events_are_local_and_follow_the_capture_outside_the_canvas() {
+    let mut h = pad(Pad::new());
+    drain(&mut h);
+    let mut shift = Modifiers::default();
+    shift.shift = true;
+    h.send(PlatformEvent::ModifiersChanged(shift));
+    assert!(
+        h.app()
+            .forwarded
+            .contains(&PlatformEvent::ModifiersChanged(shift)),
+        "ModifiersChanged vẫn tới app"
+    );
+    h.hover(at(&h, 5.0, 6.0));
+    assert_eq!(drain(&mut h), [moved(5.0, 6.0, shift)]);
+    assert_eq!(h.host().cursor(), CursorIcon::Text, "Canvas::cursor");
+    h.send(PlatformEvent::ModifiersChanged(none()));
+
+    h.send(button_event(
+        PointerButton::Primary,
+        ButtonState::Pressed,
+        at(&h, 5.0, 6.0),
+    ));
+    assert_eq!(
+        drain(&mut h),
+        [
+            CanvasEvent::FocusGained,
+            pointer(
+                PointerButton::Primary,
+                ButtonState::Pressed,
+                5.0,
+                6.0,
+                1,
+                none()
+            ),
+        ]
+    );
+    // Kéo ra ngoài (trái, trên): hover rời canvas nhưng capture giữ, toạ độ cục bộ âm.
+    h.hover(at(&h, -8.0, -4.0));
+    assert_eq!(
+        drain(&mut h),
+        [CanvasEvent::PointerLeft, moved(-8.0, -4.0, none())]
+    );
+    h.send(button_event(
+        PointerButton::Primary,
+        ButtonState::Released,
+        at(&h, -8.0, -4.0),
+    ));
+    assert_eq!(
+        drain(&mut h),
+        [pointer(
+            PointerButton::Primary,
+            ButtonState::Released,
+            -8.0,
+            -4.0,
+            1,
+            none()
+        )],
+        "người dùng tự nhả ngoài canvas: không có CaptureLost"
+    );
+
+    // Nhấp lần nữa trong 500 ms trên cùng canvas: lần nhấp thứ hai.
+    h.click_at(at(&h, 1.0, 2.0));
+    assert_eq!(
+        drain(&mut h),
+        [
+            moved(1.0, 2.0, none()),
+            pointer(
+                PointerButton::Primary,
+                ButtonState::Pressed,
+                1.0,
+                2.0,
+                2,
+                none()
+            ),
+            pointer(
+                PointerButton::Primary,
+                ButtonState::Released,
+                1.0,
+                2.0,
+                2,
+                none()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn secondary_buttons_and_scroll_go_to_the_canvas_under_the_pointer() {
+    let mut h = pad(Pad::new());
+    drain(&mut h);
+    h.scroll_at(at(&h, 3.0, 4.0), 2.0);
+    assert_eq!(
+        drain(&mut h),
+        [CanvasEvent::Scroll {
+            delta: ScrollDelta::Lines { x: 0.0, y: 2.0 },
+            position: Point::new(3.0, 4.0),
+            modifiers: none(),
+        }]
+    );
+    h.send(button_event(
+        PointerButton::Secondary,
+        ButtonState::Pressed,
+        at(&h, 3.0, 4.0),
+    ));
+    assert_eq!(
+        drain(&mut h),
+        [pointer(
+            PointerButton::Secondary,
+            ButtonState::Pressed,
+            3.0,
+            4.0,
+            1,
+            none()
+        )]
+    );
+    assert_eq!(h.focused(), None, "nút phụ không đổi focus");
+    let canvas_side = |e: &PlatformEvent| {
+        matches!(
+            e,
+            PlatformEvent::Scroll { .. } | PlatformEvent::PointerButton { .. }
+        )
+    };
+    assert!(!h.app().forwarded.iter().any(canvas_side));
+
+    // Ngoài canvas: chuyển tiếp cho app như trước.
+    let outside = at(&h, 150.0, 10.0);
+    h.scroll_at(outside, 1.0);
+    h.send(button_event(
+        PointerButton::Secondary,
+        ButtonState::Pressed,
+        outside,
+    ));
+    assert!(drain(&mut h).is_empty());
+    assert_eq!(
+        h.app().forwarded.iter().filter(|e| canvas_side(e)).count(),
+        2
+    );
+}
+
+#[test]
+fn losing_window_focus_while_dragging_sends_capture_lost_then_window_focus() {
+    let mut h = pad(Pad::new());
+    h.send(button_event(
+        PointerButton::Primary,
+        ButtonState::Pressed,
+        at(&h, 5.0, 5.0),
+    ));
+    assert_eq!(h.focused(), Some(cid()));
+    drain(&mut h);
+    h.window_focus(false);
+    assert_eq!(
+        drain(&mut h),
+        [CanvasEvent::CaptureLost, CanvasEvent::WindowFocus(false)]
+    );
+    h.window_focus(true);
+    assert_eq!(drain(&mut h), [CanvasEvent::WindowFocus(true)]);
+    // Lần nhả lạc sau đó: capture đã mất, không tới canvas.
+    h.send(button_event(
+        PointerButton::Primary,
+        ButtonState::Released,
+        at(&h, 5.0, 5.0),
+    ));
+    assert!(drain(&mut h).is_empty());
+    // Có focus mà không giữ capture: chỉ `WindowFocus`.
+    h.window_focus(false);
+    assert_eq!(drain(&mut h), [CanvasEvent::WindowFocus(false)]);
+}
+
+#[test]
+fn removing_a_focused_canvas_that_holds_the_capture_tells_it_what_it_lost() {
+    let mut h = pad(Pad::new());
+    h.send(button_event(
+        PointerButton::Primary,
+        ButtonState::Pressed,
+        at(&h, 5.0, 5.0),
+    ));
+    drain(&mut h);
+    h.app_mut().show = false;
+    h.render();
+    assert_eq!(
+        drain(&mut h),
+        [
+            CanvasEvent::CaptureLost,
+            CanvasEvent::PointerLeft,
+            CanvasEvent::FocusLost,
+        ],
+        "canvas bị gỡ nhận qua bộ nhận của khung trước"
+    );
+    assert_eq!(h.focused(), None);
+    h.app_mut().show = true;
+    h.render();
+    drain(&mut h);
+    h.send(button_event(
+        PointerButton::Primary,
+        ButtonState::Released,
+        at(&h, 5.0, 5.0),
+    ));
+    assert!(drain(&mut h).is_empty(), "lần nhả của capture cũ bị bỏ");
+}
+
+#[test]
+fn resized_is_sent_at_the_first_frame_and_once_per_change() {
+    let mut h = pad(Pad::new());
+    assert_eq!(
+        drain(&mut h),
+        [CanvasEvent::Resized {
+            size: Size::new(100.0, 50.0),
+            scale_factor: 1.0,
+        }]
+    );
+    h.render();
+    h.render();
+    assert!(drain(&mut h).is_empty(), "cỡ không đổi");
+    h.app_mut().width = 120.0;
+    h.render();
+    assert_eq!(
+        drain(&mut h),
+        [CanvasEvent::Resized {
+            size: Size::new(120.0, 50.0),
+            scale_factor: 1.0,
+        }]
+    );
+    h.send(PlatformEvent::Resized {
+        size: Size::new(400.0, 300.0),
+        scale_factor: 1.0,
+    });
+    assert!(
+        drain(&mut h).is_empty(),
+        "cửa sổ đổi nhưng canvas cỡ cố định"
+    );
+    h.send(PlatformEvent::Resized {
+        size: Size::new(400.0, 300.0),
+        scale_factor: 2.0,
+    });
+    assert_eq!(
+        drain(&mut h),
+        [CanvasEvent::Resized {
+            size: Size::new(120.0, 50.0),
+            scale_factor: 2.0,
+        }]
+    );
+}
+
+#[test]
+fn a_focus_set_by_the_app_reaches_the_canvas_exactly_once() {
+    let mut h = pad(Pad {
+        button_focuses_canvas: true,
+        ..Pad::new()
+    });
+    drain(&mut h);
+    h.click(&bid());
+    assert_eq!(h.focused(), Some(cid()), "UiCx::focus trong on_message");
+    let got = drain(&mut h);
+    assert_eq!(
+        got.iter()
+            .filter(|e| **e == CanvasEvent::FocusGained)
+            .count(),
+        1,
+        "{got:?}"
+    );
+    h.render();
+    assert!(drain(&mut h).is_empty(), "chốt khung không báo lại");
+}
+
+/// Host đếm lời gọi `set_ime_cursor_area`, phần còn lại uỷ cho `FakeHost`.
+struct ImeHost {
+    inner: FakeHost,
+    areas: Vec<Rect>,
+}
+
+impl UiHost for ImeHost {
+    fn measure_text(&mut self, text: &str, style: &TextStyle) -> Size {
+        self.inner.measure_text(text, style)
+    }
+    fn request_redraw(&mut self) {
+        self.inner.request_redraw();
+    }
+    fn request_redraw_after(
+        &mut self,
+        delay: Duration,
+    ) -> Result<TimerId, macon_ui::engine::Error> {
+        self.inner.request_redraw_after(delay)
+    }
+    fn set_timer_after(&mut self, delay: Duration) -> Result<TimerId, macon_ui::engine::Error> {
+        self.inner.set_timer_after(delay)
+    }
+    fn cancel_timer(&mut self, id: TimerId) -> bool {
+        self.inner.cancel_timer(id)
+    }
+    fn set_redraw_mode(&mut self, mode: RedrawMode) {
+        self.inner.set_redraw_mode(mode);
+    }
+    fn draw(&mut self, list: DisplayList) {
+        self.inner.draw(list);
+    }
+    fn set_cursor(&mut self, icon: CursorIcon) {
+        self.inner.set_cursor(icon);
+    }
+    fn set_ime_cursor_area(&mut self, area: Rect) -> Result<(), macon_ui::engine::Error> {
+        self.areas.push(area);
+        self.inner.set_ime_cursor_area(area)
+    }
+    fn proxy(&self) -> Option<Proxy> {
+        self.inner.proxy()
+    }
+    fn exit(&mut self) {
+        self.inner.exit();
+    }
+}
+
+/// Đưa `event` vào app rồi phát các khung nó xin (như `Harness`).
+fn pump(app: &mut UiApp<Pad>, host: &mut ImeHost, event: PlatformEvent) {
+    app.handle(event, host);
+    for _ in 0..16 {
+        if !host.inner.take_redraw_request() {
+            return;
+        }
+        app.handle(PlatformEvent::RedrawRequested, host);
+    }
+    panic!("app xin khung mãi");
+}
+
+fn click_on(app: &mut UiApp<Pad>, host: &mut ImeHost, id: &WidgetId) {
+    let r = app.layout().get(id).expect("có trong layout").rect;
+    let p = Point::new(r.origin.x + 2.0, r.origin.y + 2.0);
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        pump(app, host, button_event(PointerButton::Primary, state, p));
+    }
+}
+
+#[test]
+fn the_ime_area_is_absolute_while_focused_and_reported_only_when_it_changes() {
+    let local = rect(4.0, 6.0, 8.0, 16.0);
+    let mut app = UiApp::new(Pad {
+        ime: Some(local),
+        ..Pad::new()
+    });
+    let mut host = ImeHost {
+        inner: FakeHost::new(),
+        areas: Vec::new(),
+    };
+    pump(
+        &mut app,
+        &mut host,
+        PlatformEvent::Resized {
+            size: Size::new(300.0, 200.0),
+            scale_factor: 1.0,
+        },
+    );
+    assert!(host.areas.is_empty(), "chưa có focus: không báo");
+    let r = app.layout().get(&cid()).expect("canvas").rect;
+    let absolute = |l: Rect| {
+        Rect::new(
+            Point::new(r.origin.x + l.origin.x, r.origin.y + l.origin.y),
+            l.size,
+        )
+    };
+
+    click_on(&mut app, &mut host, &cid());
+    assert_eq!(host.areas, [absolute(local)], "focus: báo vùng tuyệt đối");
+    // Khung mới, vùng không đổi: không gọi lại.
+    for _ in 0..3 {
+        app.app_mut();
+        pump(&mut app, &mut host, PlatformEvent::RedrawRequested);
+    }
+    assert_eq!(host.areas.len(), 1);
+
+    let moved_area = rect(12.0, 6.0, 8.0, 16.0);
+    app.app_mut().ime = Some(moved_area);
+    pump(&mut app, &mut host, PlatformEvent::RedrawRequested);
+    assert_eq!(host.areas, [absolute(local), absolute(moved_area)]);
+
+    // Mất focus: không báo; focus lại: báo lại (vùng đã báo bị quên khi mất focus).
+    click_on(&mut app, &mut host, &bid());
+    assert_eq!(host.areas.len(), 2);
+    click_on(&mut app, &mut host, &cid());
+    assert_eq!(
+        host.areas,
+        [absolute(local), absolute(moved_area), absolute(moved_area)]
+    );
+    assert_eq!(host.inner.ime_area(), Some(absolute(moved_area)));
 }
