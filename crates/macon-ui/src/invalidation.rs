@@ -36,6 +36,9 @@
 //! | `StyleProps.text`, `StyleProps.wrap` | `LAYOUT \| PAINT` |
 //! | `StyleProps.color`, `border`, `radius`, `tone`, `disabled`, `surface` | `PAINT` |
 //! | `WidgetState.hovered`, `pressed` | `PAINT` |
+//! | `TabBar`: số tab, khoá hoặc thứ tự tab đổi; `min_width`, `max_width` | `LAYOUT \| PAINT` (hình học các tab trong node đổi; không phải `STRUCTURE`: tab không có `WidgetId` riêng) |
+//! | `TabBar.selected`; `Tab.label`, `Tab.status` (cả huy hiệu), `Tab.on_close`: `Some` ↔ `None` | `PAINT` (bề rộng tab không phụ thuộc nhãn hay huy hiệu) |
+//! | `Tab.on_select`, `Tab.on_close`: giá trị `Msg` khác | không bit nào (như `Button.on_press`) |
 //! | `WidgetState.scroll_offset` | `LAYOUT` (chỉ dời vị trí con, không đo lại chữ) |
 //! | theme | `LAYOUT \| PAINT` toàn cây |
 //! | viewport | `LAYOUT` toàn cây |
@@ -107,6 +110,7 @@
 use crate::components::{Element, ElementKind, StyleProps};
 use crate::layouts::LayoutProps;
 use crate::runtime::WidgetState;
+use crate::widgets::tabs::{Tab, TabBar};
 use core::fmt;
 use core::ops::{BitOr, BitOrAssign};
 
@@ -234,22 +238,31 @@ pub(crate) const fn classify_env(change: EnvChange) -> Invalidation {
 
 /// Dữ kiện của riêng một `ElementKind` mà phân loại cần so. Mỗi biến thể được liệt kê tường minh, từng trường
 /// được destructure đủ (không `..`), nên thêm biến thể hay trường mới buộc phải quyết nó vào ô nào ở đây.
-struct KindFacts<'a> {
+struct KindFacts<'a, Msg> {
     /// Chữ hiển thị (đổi ⇒ `LAYOUT | PAINT`).
     text: Option<&'a str>,
     /// Nút có hành vi không (`on_press` là `Some`); đổi ⇒ `PAINT`. Không so giá trị `Msg`.
     pressable: Option<bool>,
+    /// Dữ liệu tab của `TabBar`; so bằng [`classify_tab_bar`].
+    tab_bar: Option<&'a TabBar<Msg>>,
 }
 
-fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_> {
+fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
     match kind {
         ElementKind::Label { text } => KindFacts {
             text: Some(text),
             pressable: None,
+            tab_bar: None,
         },
         ElementKind::Button { label, on_press } => KindFacts {
             text: Some(label),
             pressable: Some(on_press.is_some()),
+            tab_bar: None,
+        },
+        ElementKind::TabBar(bar) => KindFacts {
+            text: None,
+            pressable: None,
+            tab_bar: Some(bar),
         },
         ElementKind::Panel
         | ElementKind::Row
@@ -258,6 +271,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_> {
         | ElementKind::ScrollView => KindFacts {
             text: None,
             pressable: None,
+            tab_bar: None,
         },
     }
 }
@@ -269,6 +283,69 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
         bits |= LAYOUT_PAINT;
     }
     if old.pressable != new.pressable {
+        bits |= Invalidation::PAINT;
+    }
+    // `tag` bằng nhau (tiền điều kiện của `classify`) nên hai bên cùng là `TabBar` hoặc cùng không.
+    if let (Some(old), Some(new)) = (old.tab_bar, new.tab_bar) {
+        bits |= classify_tab_bar(old, new);
+    }
+    bits
+}
+
+/// So hai thanh tab. `tabs` (số tab, thứ tự, khoá) và bề rộng tab đổi hình học bên trong node ⇒ `LAYOUT | PAINT`;
+/// tab được chọn, và nội dung từng tab ⇒ `PAINT` (bề rộng tab không phụ thuộc nhãn hay huy hiệu).
+fn classify_tab_bar<Msg>(old: &TabBar<Msg>, new: &TabBar<Msg>) -> Invalidation {
+    let TabBar {
+        tabs: old_tabs,
+        selected: old_selected,
+        min_width: old_min,
+        max_width: old_max,
+    } = old;
+    let TabBar {
+        tabs: new_tabs,
+        selected: new_selected,
+        min_width: new_min,
+        max_width: new_max,
+    } = new;
+    let mut bits = Invalidation::NONE;
+    if old_min != new_min || old_max != new_max || old_tabs.len() != new_tabs.len() {
+        bits |= LAYOUT_PAINT;
+    }
+    if old_selected != new_selected {
+        bits |= Invalidation::PAINT;
+    }
+    for (old_tab, new_tab) in old_tabs.iter().zip(new_tabs) {
+        bits |= classify_tab(old_tab, new_tab);
+    }
+    bits
+}
+
+/// So hai tab ở cùng chỉ số. Không so giá trị `Msg` của `on_select`/`on_close` (như `Button.on_press`).
+fn classify_tab<Msg>(old: &Tab<Msg>, new: &Tab<Msg>) -> Invalidation {
+    let Tab {
+        key: old_key,
+        label: old_label,
+        status: old_status,
+        on_select: _,
+        on_close: old_close,
+    } = old;
+    let Tab {
+        key: new_key,
+        label: new_label,
+        status: new_status,
+        on_select: _,
+        on_close: new_close,
+    } = new;
+    let mut bits = Invalidation::NONE;
+    // Khoá khác tại cùng chỉ số: tab khác danh tính (đổi thứ tự hoặc thay tab), kéo theo vị trí và cuộn.
+    if old_key != new_key {
+        bits |= LAYOUT_PAINT;
+    }
+    // `status` so cả huy hiệu: trường mới của `StatusBadge` tự được tính (qua `PartialEq` dẫn xuất).
+    if old_label != new_label
+        || old_status != new_status
+        || old_close.is_some() != new_close.is_some()
+    {
         bits |= Invalidation::PAINT;
     }
     bits
@@ -420,8 +497,10 @@ mod tests {
     use super::*;
     use crate::components::{BorderRole, SurfaceRole, TextRole, Tone};
     use crate::engine::geometry::Size;
+    use crate::icons::Icon;
     use crate::layouts::{Align, Insets, Justify, Length};
     use crate::themes::ColorRole;
+    use crate::widgets::tabs::StatusBadge;
     use std::collections::BTreeSet;
     use std::time::{Duration, Instant};
 
@@ -549,6 +628,53 @@ mod tests {
         })
     }
 
+    /// Thanh tab có các tab theo `keys` (nhãn `Tab <khoá>`; `Msg::A` khi chọn, `Msg::B` khi đóng).
+    fn tab_bar(keys: &[&str]) -> TabBar<Msg> {
+        TabBar::new(
+            keys.iter()
+                .map(|k| Tab::new(*k, format!("Tab {k}"), Msg::A).closable(Msg::B))
+                .collect(),
+        )
+    }
+
+    fn tab_bar_el(bar: TabBar<Msg>) -> El {
+        Element::tab_bar(bar)
+    }
+
+    /// Tên các trường của `Tab` (destructure đủ: thêm trường mà chưa phân loại thì không biên dịch).
+    fn tab_fields(tab: &Tab<Msg>) -> [&'static str; 5] {
+        let Tab {
+            key: _,
+            label: _,
+            status: _,
+            on_select: _,
+            on_close: _,
+        } = tab;
+        [
+            "tab.key",
+            "tab.label",
+            "tab.status",
+            "tab.on_select",
+            "tab.on_close",
+        ]
+    }
+
+    /// Tên các trường của `StatusBadge`.
+    fn badge_fields(badge: &StatusBadge) -> [&'static str; 4] {
+        let StatusBadge {
+            icon: _,
+            text: _,
+            color: _,
+            label: _,
+        } = badge;
+        [
+            "tab.status.icon",
+            "tab.status.text",
+            "tab.status.color",
+            "tab.status.label",
+        ]
+    }
+
     /// Một phần tử mỗi biến thể của `ElementKind`.
     fn samples() -> Vec<El> {
         vec![
@@ -559,6 +685,7 @@ mod tests {
             Element::column(vec![]),
             Element::stack(vec![]),
             Element::scroll_view(vec![]),
+            Element::tab_bar(tab_bar(&["a", "b"])),
         ]
     }
 
@@ -571,6 +698,20 @@ mod tests {
                 label: _,
                 on_press: _,
             } => &["kind.button.label", "kind.button.on_press"],
+            ElementKind::TabBar(bar) => {
+                let TabBar {
+                    tabs: _,
+                    selected: _,
+                    min_width: _,
+                    max_width: _,
+                } = bar;
+                &[
+                    "kind.tab_bar.tabs.count",
+                    "kind.tab_bar.selected",
+                    "kind.tab_bar.min_width",
+                    "kind.tab_bar.max_width",
+                ]
+            }
             ElementKind::Panel
             | ElementKind::Row
             | ElementKind::Column
@@ -787,6 +928,165 @@ mod tests {
         ]
     }
 
+    fn with_tab(f: impl FnOnce(Tab<Msg>) -> Tab<Msg>) -> El {
+        let tab = Tab::new("a", "A", Msg::A).closable(Msg::B);
+        tab_bar_el(TabBar::new(vec![f(tab), Tab::new("b", "B", Msg::A)]).selected("b"))
+    }
+
+    fn badge(icon: Icon, color: ColorRole) -> StatusBadge {
+        StatusBadge::new(icon, color, "đang chạy")
+    }
+
+    fn tab_bar_rows() -> Vec<Row> {
+        let base = || tab_bar_el(tab_bar(&["a", "b"]).selected("a"));
+        let tab_row = |field, f: fn(Tab<Msg>) -> Tab<Msg>, expect| {
+            row(field, with_tab(|t| t), with_tab(f), expect)
+        };
+        let with_badge = |b: StatusBadge| with_tab(move |t| t.status(b));
+        vec![
+            // Số tab, khoá, thứ tự: hình học bên trong node đổi.
+            row(
+                "kind.tab_bar.tabs.count",
+                base(),
+                tab_bar_el(tab_bar(&["a", "b", "c"]).selected("a")),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "kind.tab_bar.tabs.count",
+                tab_bar_el(tab_bar(&["a", "b", "c"]).selected("a")),
+                base(),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "tab.key",
+                base(),
+                tab_bar_el(tab_bar(&["a", "z"]).selected("a")),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "tab.key",
+                base(),
+                tab_bar_el(tab_bar(&["b", "a"]).selected("a")),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "kind.tab_bar.selected",
+                base(),
+                tab_bar_el(tab_bar(&["a", "b"]).selected("b")),
+                PAINT,
+            ),
+            row(
+                "kind.tab_bar.selected",
+                base(),
+                tab_bar_el(tab_bar(&["a", "b"])),
+                PAINT,
+            ),
+            row(
+                "kind.tab_bar.min_width",
+                base(),
+                tab_bar_el(tab_bar(&["a", "b"]).selected("a").tab_width(120.0, 220.0)),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "kind.tab_bar.max_width",
+                base(),
+                tab_bar_el(tab_bar(&["a", "b"]).selected("a").tab_width(96.0, 300.0)),
+                LAYOUT | PAINT,
+            ),
+            tab_row(
+                "tab.label",
+                |t| Tab {
+                    label: "Khác".to_owned(),
+                    ..t
+                },
+                PAINT,
+            ),
+            // `on_select`: giá trị `Msg` khác thì không bit nào.
+            tab_row(
+                "tab.on_select",
+                |t| Tab {
+                    on_select: Msg::B,
+                    ..t
+                },
+                NONE,
+            ),
+            // `on_close`: `Some` ↔ `None` là `PAINT`; giá trị khác thì không bit nào.
+            tab_row(
+                "tab.on_close",
+                |t| Tab {
+                    on_close: None,
+                    ..t
+                },
+                PAINT,
+            ),
+            tab_row(
+                "tab.on_close",
+                |t| Tab {
+                    on_close: Some(Msg::A),
+                    ..t
+                },
+                NONE,
+            ),
+            row(
+                "tab.on_close",
+                with_tab(|t| Tab {
+                    on_close: None,
+                    ..t
+                }),
+                with_tab(|t| t),
+                PAINT,
+            ),
+            // Huy hiệu: mỗi trường là `PAINT`, thêm/bớt huy hiệu cũng vậy.
+            row(
+                "tab.status",
+                with_tab(|t| t),
+                with_badge(badge(Icon::StatusWorking, ColorRole::Success)),
+                PAINT,
+            ),
+            row(
+                "tab.status.icon",
+                with_badge(badge(Icon::StatusWorking, ColorRole::Success)),
+                with_badge(badge(Icon::StatusError, ColorRole::Success)),
+                PAINT,
+            ),
+            row(
+                "tab.status.color",
+                with_badge(badge(Icon::StatusWorking, ColorRole::Success)),
+                with_badge(badge(Icon::StatusWorking, ColorRole::Error)),
+                PAINT,
+            ),
+            row(
+                "tab.status.text",
+                with_badge(badge(Icon::StatusWorking, ColorRole::Success)),
+                with_badge(badge(Icon::StatusWorking, ColorRole::Success).text("!")),
+                PAINT,
+            ),
+            row(
+                "tab.status.label",
+                with_badge(badge(Icon::StatusWorking, ColorRole::Success)),
+                with_badge(StatusBadge::new(
+                    Icon::StatusWorking,
+                    ColorRole::Success,
+                    "khác",
+                )),
+                PAINT,
+            ),
+            // Không đổi gì thì không bit nào, kể cả khi `Msg` khác nhau ở mọi tab.
+            row(
+                "kind.tab_bar.tabs.count",
+                base(),
+                tab_bar_el(
+                    TabBar::new(vec![
+                        Tab::new("a", "Tab a", Msg::B).closable(Msg::A),
+                        Tab::new("b", "Tab b", Msg::B).closable(Msg::A),
+                    ])
+                    .selected("a"),
+                ),
+                NONE,
+            ),
+        ]
+    }
+
     fn style_rows() -> Vec<Row> {
         let base = || Element::label("x");
         vec![
@@ -886,6 +1186,7 @@ mod tests {
     fn all_rows() -> Vec<Row> {
         let mut rows = element_rows();
         rows.extend(kind_rows());
+        rows.extend(tab_bar_rows());
         rows.extend(style_rows());
         rows.extend(layout_rows());
         rows
@@ -939,7 +1240,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 7, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 8, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };
@@ -1095,6 +1396,12 @@ mod tests {
         expected.extend(style_fields(&StyleProps::default()));
         expected.extend(layout_fields(&LayoutProps::default()));
         expected.extend(state_fields(&WidgetState::default()));
+        expected.extend(tab_fields(&Tab::new("k", "l", Msg::A)));
+        expected.extend(badge_fields(&StatusBadge::new(
+            Icon::Close,
+            ColorRole::Primary,
+            "n",
+        )));
         for s in samples() {
             expected.extend(kind_fields(s.kind()).iter().copied());
         }

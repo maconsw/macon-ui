@@ -11,6 +11,7 @@ use crate::engine::geometry::Size;
 use crate::id::Key;
 use crate::layouts::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::ColorRole;
+use crate::widgets::tabs::TabBar;
 
 /// Experimental: Vai trò chữ (chọn kiểu chữ trong `Typography`, xem `Typography::style_for`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -132,6 +133,8 @@ pub enum ElementKind<Msg> {
     Stack,
     /// Vùng cuộn dọc chứa con.
     ScrollView,
+    /// Thanh tab (U-TABS): phần tử lá; các tab là vùng con do `widgets::tabs::TabStrip` tính.
+    TabBar(TabBar<Msg>),
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -145,6 +148,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Column => "column",
             Self::Stack => "stack",
             Self::ScrollView => "scroll_view",
+            Self::TabBar(_) => "tab_bar",
         }
     }
 }
@@ -437,6 +441,10 @@ mod tests {
         assert_eq!(Element::<Msg>::column(vec![]).tag(), "column");
         assert_eq!(Element::<Msg>::stack(vec![]).tag(), "stack");
         assert_eq!(Element::<Msg>::scroll_view(vec![]).tag(), "scroll_view");
+        assert_eq!(
+            Element::<Msg>::tab_bar(TabBar::new(vec![])).tag(),
+            "tab_bar"
+        );
     }
 
     #[test]

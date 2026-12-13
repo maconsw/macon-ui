@@ -29,7 +29,7 @@ use crate::id::WidgetId;
 use crate::layouts::{Insets, LayoutNode, LayoutTree, effective_padding, snap_to_pixel};
 use crate::runtime::UiRuntime;
 use crate::themes::{ColorRole, Theme};
-use crate::widgets::{button, label, panel};
+use crate::widgets::{button, label, panel, tabs};
 use std::fmt;
 
 /// Experimental: Đầu vào của [`paint`].
@@ -163,6 +163,13 @@ pub fn paint<Msg>(
                 | ElementKind::Column
                 | ElementKind::Stack
                 | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
+                ElementKind::TabBar(bar) => {
+                    // `scroll_offset` là độ lệch cuộn ngang của dải tab. Tab nào đang được trỏ tới (hover theo
+                    // vị trí con trỏ) chưa có nguồn: điểm ghép sau U6, xem `changes/U-TABS.md`.
+                    let scroll = state.map_or(0.0, |s| s.scroll_offset);
+                    tabs::paint(&mut painter, &ctx, bar, scroll, None);
+                    None
+                }
             };
             if let Some(surface) = painted {
                 child_backdrop = surface;
@@ -239,7 +246,8 @@ fn focus_ring<Msg>(
         | ElementKind::Row
         | ElementKind::Column
         | ElementKind::Stack
-        | ElementKind::ScrollView => 0.0,
+        | ElementKind::ScrollView
+        | ElementKind::TabBar(_) => 0.0,
     };
     let radius = corner_radius(ctx.style, default_radius) + width;
     Some(FocusRing {
@@ -308,13 +316,13 @@ pub(crate) struct NodeCtx<'a> {
 /// Bộ gom lệnh vẽ, chia thành đoạn theo vùng clip (xem phần "Clip phẳng" ở đầu module).
 pub(crate) struct Painter<'a> {
     pub(crate) theme: &'a Theme,
-    scale: f32,
+    pub(crate) scale: f32,
     clip: Option<Rect>,
     segments: Vec<(Option<Rect>, Vec<Primitive>)>,
 }
 
 impl<'a> Painter<'a> {
-    fn new(theme: &'a Theme, scale: f32) -> Self {
+    pub(crate) fn new(theme: &'a Theme, scale: f32) -> Self {
         Self {
             theme,
             scale,
@@ -324,7 +332,7 @@ impl<'a> Painter<'a> {
     }
 
     /// Đặt vùng clip cho các lệnh sau.
-    fn set_clip(&mut self, clip: Option<Rect>) {
+    pub(crate) fn set_clip(&mut self, clip: Option<Rect>) {
         self.clip = clip;
     }
 
@@ -399,7 +407,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn finish(self) -> Result<DisplayList, PaintError> {
+    pub(crate) fn finish(self) -> Result<DisplayList, PaintError> {
         let mut out = DisplayList::new();
         for (clip, primitives) in self.segments {
             let Some(clip) = clip else {
