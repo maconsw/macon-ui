@@ -1734,7 +1734,7 @@ fn time<T>(runs: usize, mut f: impl FnMut() -> T) -> Vec<Duration> {
 #[ignore = "bench: chạy tay bằng --ignored --nocapture"]
 fn bench_scroll_trees() {
     println!(
-        "\nR0-BENCH U7: cây có ScrollView (cột [ScrollView(n nút), nút]), khung 400 x 300, vùng nhìn 100 dp"
+        "\nR0-BENCH U7: cây có ScrollView (cột [ScrollView(n nút), nút]), khung 400 x 300, vùng nhìn 300 dp"
     );
     for widgets in [100usize, 1_000, 10_000] {
         let rows = widgets - 3; // cột, ScrollView, nút `after` + n hàng ≈ `widgets` widget
