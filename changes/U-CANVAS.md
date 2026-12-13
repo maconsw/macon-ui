@@ -194,6 +194,31 @@ Còn chờ (không làm được trong phạm vi ghép U6):
   `a_non_finite_or_non_positive_scale_factor_is_ignored_and_does_not_loop` (NaN, ±inf, 0, âm),
   `the_ime_area_the_host_really_holds_is_one_state_shared_by_the_app_and_the_canvas` (A, B, A); thêm
   `a_key_release_follows_its_press_to_the_canvas_after_the_focus_moved` (khoá hành vi đã có, xanh từ đầu).
+- Sau Codex canvas-r2: bảng dưới. Sáu test mới (5 trong `tests/canvas.rs`, 1 đơn vị) đỏ trước khi sửa ở home1
+  (`cargo test -p macon-ui --locked --test canvas` và `--lib widgets::canvas`, trên cây chỉ có test); test L3 xanh từ đầu (khoá
+  hành vi đã đúng). `tests/canvas.rs` nay 48 test + 1 bench `#[ignore]`; `src/widgets/canvas.rs` 14 test đơn vị.
+
+### Phát hiện Codex r1, r2 → bất biến → test
+
+| Vòng | Phát hiện | Bất biến (vòng đời ở mục "Vòng đời canvas") | Test |
+|---|---|---|---|
+| r1 | Canvas dưới tổ tiên đổi loại dùng lệnh vẽ cũ | L4: canvas đặt lại không dùng lại cache | `k1_canvas_under_an_ancestor_that_changes_kind_runs_the_painter_again` |
+| r1 | Canvas đặt lại vì tổ tiên không nhận lại `Resized` | L4: canvas đặt lại là canvas mới (L1), cỡ đã báo bị quên | `a_canvas_reset_by_an_ancestor_kind_change_hears_its_size_again` |
+| r1 | Lần nhấn bắt lại cùng canvas mất `CaptureLost` | Mỗi lần mất capture không do người dùng nhả phát đúng một `CaptureLost`, trước lần kéo mới | `a_new_press_that_recaptures_the_same_canvas_reports_the_lost_drag_first` |
+| r1 | `scale_factor` `NaN` tạo vòng khung | Tỉ lệ không hữu hạn hoặc không dương bị bỏ ở biên `UiApp`; so cỡ theo bit | `a_non_finite_or_non_positive_scale_factor_is_ignored_and_does_not_loop`, `resized_compares_bits_so_a_nan_is_reported_once` |
+| r1 | Hai bộ nhớ vùng IME làm host giữ sai vùng (A, B, A) | Vùng cuối cùng thực sự gửi host là một trạng thái chung app/canvas | `the_ime_area_the_host_really_holds_is_one_state_shared_by_the_app_and_the_canvas` |
+| r1 | Tài liệu `Key`/`Text` lệch quy tắc phím vật lý | Lần nhả đi theo đích lần nhấn | `a_key_release_follows_its_press_to_the_canvas_after_the_focus_moved` |
+| r2 (chặn) | Clone runtime chia sẻ bảng canvas: A lấy lệnh vẽ của B | L6: mỗi bản runtime sở hữu bảng của nó (`Clone` sao chép bảng, lệnh vẽ trong `Arc` bất biến) | `a_cloned_runtime_keeps_its_own_canvas_cache`, `a_cloned_store_does_not_share_writes` |
+| r2 | Tổ tiên đổi loại: `CaptureLost`/`FocusLost` tới bộ nhận mới, mất `PointerLeft` khi con trỏ còn trên canvas | L3–L5: id bị gỡ hoặc đặt lại (`ReconcileReport::removed`/`reset`, truyền vào `canvas_transitions` qua `Committed`) mất trạng thái qua bộ nhận khung trước, dù khung mới có canvas cùng id | `a_canvas_reset_by_an_ancestor_kind_change_loses_its_state_through_its_old_receiver`, `a_canvas_replaced_at_the_same_id_loses_its_state_through_its_old_receiver` |
+| r2 | Canvas bỏ `ime_cursor_area` một khung rồi khai báo lại A: host giữ B | L8: canvas đang focus bỏ vùng thì vùng nó đã muốn báo bị quên | `a_canvas_that_drops_its_ime_area_claims_it_again_after_the_app_moved_it` |
+| r2 | `on_key` focus canvas rồi `Continue`: `Key` tới trước `FocusGained` | L7: chuyển trạng thái phát trước input của chủ mới trong cùng sự kiện | `a_canvas_focused_by_on_key_hears_focus_gained_before_the_key` |
+| r2 | Canvas có bộ nhận, `focusable(false)` đếm nhấp nhưng không trong `interactive_ids` | Canvas có bộ nhận là tương tác (đếm nhấp ⇔ `interactive`); canvas chỉ có `cursor` thì không | `a_canvas_with_a_receiver_is_an_interactive_target_and_a_cursor_only_canvas_is_not` |
+| r2 (nhỏ) | Ví dụ nói painter chỉ chạy lại khi `paint_key` đổi; `list_or_empty` nói lỗi vẽ không chạm tới | Tài liệu theo mã: bảng khoá đầy đủ; lỗi clip của canvas tới được qua API công khai | (tài liệu; lỗi clip: `clip_groups_inside_the_painter_result_are_kept_and_too_deep_ones_are_an_error`) |
+| r2 (nhỏ) | Ví dụ in nguyên văn `Text`/`ImePreedit` | Ví dụ chỉ in tên sự kiện | (ví dụ, không có test) |
+
+Thay đổi hành vi nhỏ đi kèm: canvas **chỉ có `cursor`** (không bộ nhận) trước đây đếm nhấp, nay không (như nhãn chỉ có
+`cursor_icon`: nhấn vào nó cắt chuỗi nhấp). Thông điệp chốt khung giữ thứ tự cũ: `Resized` (của canvas mới) rồi chuyển trạng
+thái (của canvas cũ); test L4 kiểm theo từng bộ nhận, không theo thứ tự giữa hai bộ nhận.
 - `src/invalidation.rs`: 11 hàng canvas trong bảng (2 hàng `kind.canvas.key_capture` thêm khi ghép U6), `samples()` có canvas
   (8 biến thể); hàng `state.focused` và `interaction.*` của U6 giữ nguyên.
 - Chứng minh test sự kiện bắt được lỗi (đột biến `dispatch.rs` trên bản sao ở home1, `cargo test -p macon-ui --test canvas`):
