@@ -28,7 +28,7 @@
 //! | tab chọn | nền `surface` **và** vạch dưới 2 dp `primary` (không chỉ khác màu); chữ `on_surface` |
 //! | tab khác | trong suốt, chữ `text_secondary`; có lớp hover `on_surface` khi được báo hover |
 //! | huy hiệu trạng thái | icon (`StatusBadge::icon`) và chữ ngắn (nếu có) cùng màu `StatusBadge::color` |
-//! | nút đóng | `Icon::Close`, chỉ hiện ở tab đang chọn hoặc đang hover, khi nằm trọn trong dải tab và trong clip của tổ tiên ([`TabBar::close_visible`], hit-test dùng cùng khung); vùng bấm là cả nút, ≥ 24×24 dp |
+//! | nút đóng | `Icon::Close`, chỉ hiện ở tab đang chọn hoặc đang hover, khi nằm trọn trong phần thấy được của **chính** tab đó (tab ∩ dải tab ∩ clip của tổ tiên; tab quá hẹp thì không có nút, nút không co) ([`TabBar::close_visible`], hit-test dùng cùng khung); vùng bấm là cả nút, ≥ 24×24 dp, không giao vùng bấm của tab khác |
 //! | nút cuộn | glyph ◂ / ▸ `text_secondary`; nút ở đầu không cuộn thêm được, hay bị clip của tổ tiên cắt, thì **không vẽ** và không bấm được |
 //!
 //! Nhãn không có dấu "…": paint không có số đo chữ, nên nhãn dài bị **cắt** theo vùng nhãn của tab (clip).
@@ -236,10 +236,11 @@ impl<Msg> TabBar<Msg> {
     }
 
     /// Experimental: Nút đóng của tab `index` có **hiện** không (thanh không bị tổ tiên cắt): tab đóng được, đang
-    /// chọn hoặc đang được trỏ (`hovered`), và nút nằm trọn trong dải tab của `strip`. Là cờ "nút đóng đã vẽ" của
-    /// khung tính từ `strip` (cùng cấu trúc mà vẽ và hit-test dùng, xem phần "Khung đã vẽ" ở đầu module): nút không
-    /// hiện thì nhấp nút chính vào chỗ của nó là nhấp vào thân tab (chọn). Đóng bằng Delete (tab đang chọn) và nhấp
-    /// giữa không phụ thuộc điều kiện này.
+    /// chọn hoặc đang được trỏ (`hovered`), và nút nằm trọn trong phần thấy được của **chính** tab đó (tab ∩ dải tab
+    /// của `strip`): tab hẹp hơn nút cộng `spacing.xs` không có nút đóng (nút không co dưới `min_target`). Là cờ
+    /// "nút đóng đã vẽ" của khung tính từ `strip` (cùng cấu trúc mà vẽ và hit-test dùng, xem phần "Khung đã vẽ" ở
+    /// đầu module): nút không hiện thì nhấp nút chính vào chỗ của nó là nhấp vào thân tab (chọn). Đóng bằng Delete
+    /// (tab đang chọn) và nhấp giữa không phụ thuộc điều kiện này.
     pub fn close_visible(&self, strip: &TabStrip, index: usize, hovered: Option<usize>) -> bool {
         TabFrame::from_strip(self, strip.clone(), None, strip.scroll, hovered)
             .tab(index)
@@ -752,6 +753,10 @@ impl TabStrip {
 
     /// Experimental: Nút đóng của tab `index`: hình vuông cạnh `controls.tab_close_size` (không nhỏ hơn
     /// `min_target`), sát mép phải tab, căn giữa theo chiều dọc. Rỗng nếu `index >= count`.
+    ///
+    /// Đây là chỗ **đặt** nút, chưa phải vùng bấm: tab hẹp hơn cạnh nút cộng `spacing.xs` (ví dụ
+    /// `tab_width(24, 24)` với nút 28 dp) cho hình chữ nhật tràn khỏi tab. Nút chỉ hiện và bấm được khi nằm trọn
+    /// trong phần thấy được của chính tab đó ([`TabBar::close_visible`]).
     pub fn close_rect(&self, index: usize) -> Rect {
         if index >= self.count {
             return self.empty_rect();
@@ -858,7 +863,8 @@ pub(crate) struct FrameTab {
     /// `visible_range`): khi đó không chứa điểm nào.
     pub(crate) body: Rect,
     /// Nút đóng **đã vẽ**, cũng là vùng bấm của nó: `Some` khi và chỉ khi tab đóng được, đang chọn hoặc đang hover
-    /// ở khung này, và nút nằm **trọn** trong dải tab ∩ clip hiệu lực (cả chiều dọc: Codex tabs-r3 #2).
+    /// ở khung này, và nút nằm **trọn** trong `body` của chính tab này (nên trong dải tab ∩ clip hiệu lực, cả chiều
+    /// dọc: Codex tabs-r3 #2; không lấn sang tab khác: Codex tabs-r4). Luôn ⊆ `body`.
     pub(crate) close: Option<Rect>,
     /// Tab đóng được (đích của nút giữa).
     pub(crate) closable: bool,
@@ -929,16 +935,21 @@ impl TabFrame {
             .map_while(|index| {
                 let tab = bar.tabs.get(index)?;
                 let closable = tab.on_close.is_some();
+                let body = intersect(strip.tab_rect(index), view);
                 let close = strip.close_rect(index);
+                // × chỉ hiện khi nằm trọn trong thân thấy được của **chính** tab này (tab ∩ dải ∩ clip), không chỉ
+                // trong dải: tab hẹp hơn `close_side + gap` (vd. `tab_width(24, 24)`) có `close_rect` tràn sang tab
+                // trước (Codex tabs-r4). Không co nút để giữ vùng bấm ≥ `min_target`. Vùng lưu là `close ∩ body`
+                // nên nằm trong thân tab **chính xác** (không chỉ trong sai số của `inside`).
                 let shown = closable
                     && (selected == Some(index) || hovered == Some(index))
                     && has_area(close)
-                    && inside(close, view);
+                    && inside(close, body);
                 Some(FrameTab {
                     index,
                     key: tab.key.clone(),
-                    body: intersect(strip.tab_rect(index), view),
-                    close: shown.then_some(close),
+                    body,
+                    close: shown.then(|| intersect(close, body)),
                     closable,
                 })
             })
@@ -1250,6 +1261,9 @@ pub(crate) fn paint<Msg>(
         paint_glyph(painter, next_glyph, next, side, color);
     }
 }
+
+#[cfg(test)]
+mod frame_tests;
 
 #[cfg(test)]
 mod model_tests;

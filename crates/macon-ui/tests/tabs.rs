@@ -1015,7 +1015,8 @@ fn clip_x(a: Rect, b: Rect) -> Rect {
 /// Vùng bấm **thật** (Codex tabs-r1 #3): hit-test chỉ nhận click trong dải tab, nên đo `tab_rect ∩ strip_rect`, không
 /// phải `tab_rect` nguyên vẹn. Chính sách (cùng `audit_targets` của U6): tab nằm trọn trong dải có vùng ≥ 24 dp; tab
 /// ở mép bị cuộn khuất một phần chỉ nhận click ở phần lộ ra (vùng phụ thuộc vị trí cuộn, có thể < 24 dp), và
-/// `reveal`/chọn tab đưa tab trọn vào dải; nút đóng chỉ hiện và bấm được khi nằm trọn trong dải nên luôn ≥ 24 dp.
+/// `reveal`/chọn tab đưa tab trọn vào dải; nút đóng chỉ hiện và bấm được khi nằm trọn trong phần thấy được của chính
+/// tab đó (Codex tabs-r4) nên luôn ≥ 24 dp.
 #[test]
 fn touch_targets_are_at_least_24_dp() {
     for scale in [1.0f32, 1.25, 1.5, 2.0] {

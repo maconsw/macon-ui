@@ -388,7 +388,7 @@ struct ModelFrame {
 }
 
 impl ModelFrame {
-    /// Bảng, mục "vùng đã vẽ": thân = tab ∩ dải ∩ clip; × hiện ⇔ đóng được, (chọn hoặc hover), × ⊆ dải ∩ clip;
+    /// Bảng, mục "vùng đã vẽ": thân = tab ∩ dải ∩ clip; × hiện ⇔ đóng được, (chọn hoặc hover), × ⊆ thân (r4);
     /// nút cuộn hiện ⇔ có nút, dùng được, nút ⊆ clip.
     fn new(scene: &Scene, g: Geometry, raw: f32, hovered: Option<usize>) -> Self {
         let strip = strip_of(scene, g, raw);
@@ -408,12 +408,12 @@ impl ModelFrame {
                 let shown = closable(key)
                     && (selected == Some(index) || hovered == Some(index))
                     && area(close)
-                    && within(close, view);
+                    && within(close, body);
                 Some(ModelTab {
                     index,
                     key: key.clone(),
                     body,
-                    close: shown.then_some(close),
+                    close: shown.then(|| inter(close, body)),
                     closable: closable(key),
                 })
             })
