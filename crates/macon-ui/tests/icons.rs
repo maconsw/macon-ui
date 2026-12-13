@@ -394,6 +394,77 @@ fn tiny_rects_stay_inside() {
 }
 
 #[test]
+fn plus_in_a_three_pixel_cell_has_four_distinct_one_pixel_arms() {
+    // Ô 3×3 px (ca Codex r3): trước đây nét 2 px làm hai nhánh dọc có chiều cao 0, chỉ còn khối 2×2.
+    for (cell, scale) in [
+        (rect(7.0, 7.0, 3.0, 3.0), 1.0_f32),
+        (rect(0.0, 0.0, 1.5, 1.5), 2.0),
+    ] {
+        let mut got: Vec<(f32, f32, f32, f32)> = rects(&paint(Icon::Plus, cell, scale))
+            .iter()
+            .map(|r| {
+                let Rect { origin, size } = r.rect;
+                (
+                    origin.x * scale - cell.origin.x * scale,
+                    origin.y * scale - cell.origin.y * scale,
+                    size.width * scale,
+                    size.height * scale,
+                )
+            })
+            .collect();
+        got.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
+        // Nhánh trên, thanh ngang đầy đủ, nhánh dưới (x, y, rộng, cao theo pixel, gốc ở góc ô).
+        assert_eq!(
+            got,
+            vec![
+                (1.0, 0.0, 1.0, 1.0),
+                (0.0, 1.0, 3.0, 1.0),
+                (1.0, 2.0, 1.0, 1.0)
+            ],
+            "{cell:?} x{scale}"
+        );
+    }
+}
+
+#[test]
+fn plus_has_four_distinct_arms_in_every_cell_from_three_pixels() {
+    for n in 3..=24 {
+        let cell = rect(0.0, 0.0, n as f32, n as f32);
+        let list = paint(Icon::Plus, cell, 1.0);
+        let bars: Vec<Rect> = rects(&list).iter().map(|r| r.rect).collect();
+        assert_eq!(bars.len(), 3, "{n} px");
+        let (h, up, down) = {
+            let mut sorted = bars.clone();
+            sorted.sort_by(|a, b| a.origin.y.total_cmp(&b.origin.y));
+            (sorted[1], sorted[0], sorted[2])
+        };
+        // Thanh ngang rộng hơn nét; hai nhánh dọc nằm hẳn trên/dưới nó và thẳng hàng nhau.
+        assert!(h.size.width > h.size.height + 1.0 - EPS, "{n} px: {h:?}");
+        assert!(
+            up.size.height >= 1.0 - EPS && down.size.height >= 1.0 - EPS,
+            "{n} px"
+        );
+        assert!(up.origin.y + up.size.height <= h.origin.y + EPS, "{n} px");
+        assert!(down.origin.y + EPS >= h.origin.y + h.size.height, "{n} px");
+        assert_eq!(up.origin.x, down.origin.x, "{n} px");
+        assert_eq!(up.size.width, down.size.width, "{n} px");
+    }
+}
+
+#[test]
+fn plus_in_a_cell_under_three_pixels_draws_nothing() {
+    for side in [0.5_f32, 1.0, 2.0, 2.9] {
+        assert!(
+            paint(Icon::Plus, rect(7.0, 7.0, side, side), 1.0).is_empty(),
+            "{side}"
+        );
+    }
+    // Một chiều đủ dài nhưng chiều kia dưới 3 pixel.
+    assert!(paint(Icon::Plus, rect(0.0, 0.0, 16.0, 2.0), 1.0).is_empty());
+    assert!(paint(Icon::Plus, rect(0.0, 0.0, 2.0, 16.0), 1.0).is_empty());
+}
+
+#[test]
 fn paint_matches_paint_scaled_at_scale_one() {
     let theme = Theme::dark();
     let cell = rect(2.0, 3.0, 16.0, 16.0);

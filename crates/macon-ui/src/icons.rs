@@ -12,8 +12,10 @@
 //! - **Bằng hình chữ nhật** ([`Icon::Plus`], [`Icon::Menu`]): mọi cạnh nằm trên lưới pixel vật lý và bên trong
 //!   `rect`, nét dày `1,5 dp` làm tròn thành số pixel nguyên (tối thiểu 1), các thanh không chồng nhau; `Menu` giữ
 //!   khe tối thiểu 1 pixel giữa các thanh. `rect` chứa chưa tới một pixel nguyên theo một chiều thì không vẽ gì;
-//!   riêng `Menu` cần chiều cao tối thiểu 5 pixel (ba thanh 1 pixel và hai khe), thấp hơn thì không vẽ gì. Ký tự
-//!   `+` và `≡` mỏng và lệch giữa các font nên không dùng chữ cho hai icon này.
+//!   `Plus` cần mỗi chiều tối thiểu 3 pixel (nét co lại để luôn còn đủ bốn nhánh phân biệt, mỗi nhánh dài ít nhất
+//!   1 pixel), `Menu` cần chiều cao tối thiểu 5 pixel (ba thanh 1 pixel và hai khe); nhỏ hơn thì không vẽ gì
+//!   thay vì vẽ một khối đặc không còn là dấu cộng. Ký tự `+` và `≡` mỏng và lệch giữa các font nên không dùng
+//!   chữ cho hai icon này.
 //!
 //! Icon **không bao giờ là tín hiệu duy nhất** của một trạng thái (WCAG 1.4.1): mỗi icon có [`Icon::label`] là
 //! tên đọc được và các icon trạng thái có tên khác nhau, nên giao diện luôn ghép icon với chữ.
@@ -38,6 +40,9 @@ const MENU_STEP_RATIO: f32 = 0.25;
 
 /// Chiều cao tối thiểu (pixel) để vẽ `≡`: ba thanh 1 pixel và hai khe 1 pixel.
 const MENU_MIN_PX: f32 = 5.0;
+
+/// Cạnh tối thiểu (pixel) để vẽ `+`: nét 1 pixel và mỗi nhánh dài ít nhất 1 pixel mỗi phía.
+const PLUS_MIN_PX: f32 = 3.0;
 
 /// Đặt một đoạn dài `len` (pixel, số nguyên) quanh tâm `centre` (pixel) trong `[lo, hi]` (pixel nguyên,
 /// `lo < hi`, hữu hạn và trong `[-MAX_DIMENSION, MAX_DIMENSION]`): làm tròn vào lưới, kẹp để nằm trọn trong
@@ -250,19 +255,32 @@ impl Icon {
         };
         match self {
             Icon::Plus => {
-                // Dấu cao/rộng `mark` (không nhỏ hơn nét). Thanh ngang ở giữa; thanh dọc tách thành hai nửa (trên,
-                // dưới) để không chồng lên thanh ngang, nên màu có alpha không bị đậm ở giữa.
-                let mark = (side_px * MARK_RATIO).round().max(stroke);
+                // Dấu cao/rộng `mark` (ít nhất `PLUS_MIN_PX`, nhiều nhất bằng ô). Nét co lại để luôn chừa ít nhất 1
+                // pixel mỗi phía: bốn nhánh luôn phân biệt, không thoái hóa thành một khối. Ô nhỏ hơn thì không vẽ.
+                // Thanh ngang ở giữa; thanh dọc tách thành hai nửa (trên, dưới) để không chồng lên thanh ngang, nên
+                // màu có alpha không bị đậm ở giữa.
+                if span_x.min(span_y) < PLUS_MIN_PX {
+                    return;
+                }
+                let mark = (side_px * MARK_RATIO)
+                    .round()
+                    .max(PLUS_MIN_PX)
+                    .min(span_x.min(span_y));
+                let stroke = stroke.min(mark - 2.0); // `mark >= 3` nên `stroke >= 1`.
                 let (x0, x1) = place(mid_x, mark, px_x0, px_x1);
                 let (y0, y1) = place(mid_y, mark, px_y0, px_y1);
-                let (h0, h1) = place(mid_y, stroke, px_y0, px_y1);
-                let (v0, v1) = place(mid_x, stroke, px_x0, px_x1);
+                let (h0, _) = place(mid_y, stroke, px_y0, px_y1);
+                let (v0, _) = place(mid_x, stroke, px_x0, px_x1);
+                // Giữ cho mỗi nhánh dài ít nhất 1 pixel dù làm tròn lệch tâm.
+                let h0 = h0.max(y0 + 1.0).min(y1 - 1.0 - stroke);
+                let h1 = h0 + stroke;
+                let v0 = v0.max(x0 + 1.0).min(x1 - 1.0 - stroke);
+                let v1 = v0 + stroke;
                 fill(x0, h0, x1, h1);
-                fill(v0, y0, v1, h0.min(y1));
-                fill(v0, h1.max(y0), v1, y1);
+                fill(v0, y0, v1, h0);
+                fill(v0, h1, v1, y1);
             }
             Icon::Menu => {
-                let span_y = px_y1 - px_y0;
                 if span_y < MENU_MIN_PX {
                     return;
                 }
