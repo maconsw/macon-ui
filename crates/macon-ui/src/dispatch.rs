@@ -501,14 +501,20 @@ pub(crate) fn sync_pointer<Msg>(
         .pointer
         .and_then(|p| index.hit(p))
         .filter(|node| !node.disabled);
-    let mut changed = runtime.set_hover(under.map(|node| node.id.clone()));
-    let owner = runtime.capture().owner().cloned();
-    if let Some(owner) = owner.as_ref().filter(|_| with_pressed) {
-        let inside = under.is_some_and(|node| &node.id == owner);
-        changed |= set_pressed(runtime, owner, inside);
+    // Không cấp phát khi hover không đổi (đa số `PointerMoved`): chỉ clone `WidgetId` khi thật sự đổi.
+    let under_id = under.map(|node| &node.id);
+    let mut changed = runtime.hovered() != under_id && runtime.set_hover(under_id.cloned());
+    // Mượn chủ capture từ chỉ mục (không phải từ runtime) để còn đổi trạng thái nhấn của runtime.
+    let owner = runtime
+        .capture()
+        .owner()
+        .and_then(|owner| index.node(owner));
+    if let Some(owner) = owner.filter(|_| with_pressed) {
+        let inside = under_id == Some(&owner.id);
+        changed |= set_pressed(runtime, &owner.id, inside);
     }
     // Đang kéo thì hình con trỏ theo chủ capture, không theo thứ nằm dưới.
-    let icon = match owner.as_ref().and_then(|o| index.node(o)) {
+    let icon = match owner {
         Some(node) => node.cursor,
         None => under.map_or(CursorIcon::Default, |node| node.cursor),
     };
