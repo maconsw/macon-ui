@@ -50,13 +50,49 @@ Chi tiết và bảng phím ở `//!` của `widgets/list.rs` và mục "Danh s�
   mở: nhảy lên tiêu đề rồi thu), → (tiêu đề đang thu: mở). `on_toggle` không mang giá trị nên ← chỉ phát khi nhóm đang mở, → chỉ
   khi đang thu. Phím có Ctrl/Alt/Logo, PageUp/PageDown và phím khác bị nuốt (không tới app).
 - **Chuột**: nhấn = danh sách nhận focus + hàng thành hoạt động, không cuộn; nhả trên cùng hàng = cú nhấp: lần lẻ chọn (tiêu
-  đề: thu/mở), lần chẵn kích hoạt (không có `on_activate` thì chọn; tiêu đề: không làm gì). Số lần nhấp ghi lúc **nhấn**
-  (`InputState::row_press`).
+  đề: thu/mở), lần chẵn kích hoạt (không có `on_activate` thì chọn; tiêu đề: không làm gì). Số lần nhấp là số đếm **dự kiến** ghi lúc nhấn
+  (trạng thái `Pressed` của chuỗi nhấp, vì hẹn giờ có thể đã hết khi nhả) và chuỗi chỉ **tăng** khi cú nhấp hoàn tất: xem mục
+  "Chuỗi nhấp" bên dưới.
 - **Cuộn**: dời mục hoạt động báo `ScrollIntent::KeyboardFocus(danh sách)`, hộp đưa vào khung là hàng hoạt động. Không có cuộn riêng.
 - **Vẽ**: hàng chọn có nền `selection` và vạch trái 2 dp `primary`; chevron ▾/▸; vòng focus **bên trong** hàng hoạt động; chữ
   chính + chữ phụ là một đoạn chữ (phụ là span cỡ `caption`); chỉ hàng giao với clip phát lệnh vẽ.
 - **Modal / vô hiệu**: hàng ngoài phạm vi modal không nhận phím, chuột, focus; `Element::disabled` trên `list` vô hiệu mọi hàng
   *đang có* (hàng thêm sau bằng `with_child` không bị ảnh hưởng, ghi ở doc của `Element::disabled`).
+
+## Chuỗi nhấp (Codex list-r1 #1)
+
+Lỗi: chuỗi nhấp (nhấp đúp kích hoạt) được tăng và mở khi **nhấn**. Nhấn hàng A rồi nhả ra ngoài hàng thì không có cú nhấp nào nhưng
+chuỗi vẫn mở, nên một lần nhấp hợp lệ lên A trong 500 ms nhận số đếm 2 và phát `on_activate` thay vì `on_select`. Sửa gốc: vòng
+đời chuỗi là **một máy trạng thái với một hàm chuyển** (`CanvasLife::click_step`, `widgets/canvas.rs`); `dispatch::click_step` là chỗ
+duy nhất áp bước đó (huỷ hẹn giờ cũ ở host, hẹn giờ mới khi một cú nhấp được tính). Không còn `InputState::row_press` (số đếm nằm ở
+đúng một chỗ: trạng thái `Pressed`).
+
+| Trạng thái | Sự kiện | Trạng thái kế | Ghi chú |
+|---|---|---|---|
+| bất kỳ | `Press(t, Complete)` đang `Completed(t, n)` | `Pressed(t, n+1)` | huỷ hẹn giờ của `Completed`; `Pressed` không có hẹn giờ |
+| bất kỳ | `Press(t, Complete)` còn lại | `Pressed(t, 1)` | nhấn khi đang `Pressed` (nhả bị mất) huỷ lần nhấn cũ |
+| bất kỳ | `Press(t, Press)` | `Completed(t, n, hẹn)` | **chỉ canvas, nút, thanh tab** (hợp đồng cũ, xem dưới) |
+| `Pressed(t, n)` | `Complete(t)` (nhả trong đúng đích đã nhấn) | `Completed(t, n, hẹn 500 ms)` | hết ngân sách hẹn giờ: `Idle`, cú nhấp vẫn tính |
+| `Pressed(khác)` | `Complete(t)` | `Idle` | không phải cú nhấp |
+| `Pressed` | `CancelPress` (nhả ra ngoài hàng, hoặc ở hàng khác) | `Idle` | chuỗi `Completed` (canvas) không bị đụng |
+| bất kỳ | `Cut` (nhấn đích không đếm nhấp / thanh cuộn, mất focus cửa sổ, chạy lại engine) | `Idle` | |
+| bất kỳ | `Lost(ids)` (đích bị gỡ/đặt lại; mất capture: vô hiệu, modal mở, cuộn khỏi khung) | `Idle` nếu đích thuộc `ids` | `retire` và `settle_capture` |
+| `Completed(.., h)` | `Expire(h)` | `Idle` | hẹn giờ 500 ms bắn |
+
+Huỷ luôn về `Idle`, không về chuỗi trước (hẹn giờ của chuỗi trước đã bị huỷ lúc nhấn; một lần nhấn bị ngắt không phải nhịp của nhấp
+đúp): sai về phía an toàn, không bao giờ kích hoạt nhầm.
+
+**Cơ chế dùng chung, đã kiểm cả các bên** (`grep` mọi chỗ đụng chuỗi: `press`, `release`, `press_scrollbar`, `window_focus_lost`,
+`settle_capture`, `CanvasLife::retire`, `UiApp::begin_rerun`, hẹn giờ `Timer` trong `app.rs`; tất cả qua `click_step`):
+- **Hàng danh sách**: đếm khi hoàn tất (`CountOn::Complete`), vì số đếm quyết định thông điệp lúc nhả.
+- **Canvas có bộ nhận, nút, thanh tab**: giữ `CountOn::Press`, tức hành vi cũ không đổi (đếm theo lần nhấn như hệ điều hành).
+  Với canvas đây là hợp đồng U-CANVAS có test (`tests/canvas.rs`: nhả ngoài canvas vẫn là nhấp đúp lần sau; lần nhả bị mất rồi nhấn
+  lại báo `CaptureLost` và số đếm 2). Với nút và thanh tab không có thông điệp nào phụ thuộc số đếm (chỉ `Harness::click_count` thấy).
+  **Cần chủ dự án quyết**: nếu muốn canvas cũng đếm khi hoàn tất thì chỉ cần đổi một dòng ở `dispatch::press` (`CountOn`) và sửa 2 test
+  canvas; tôi không đổi vì ngoài phạm vi list-r1 và đổi hợp đồng đã merge của U-CANVAS.
+- Lỗi cùng loại ở widget khác: **không có** ở nút/thanh tab (số đếm không dẫn tới thông điệp nào); canvas là hợp đồng như trên.
+- Nhả không còn chủ capture (nhả lạc) **không đụng chuỗi**: lần nhấn đang giữ không bao giờ mất chủ mà chuỗi còn `Pressed` (mọi
+  đường mất capture đều qua `Cut`/`Lost`/lần nhấn mới).
 
 ## Hợp đồng Invalidation (H1, H3, H5, H6)
 
@@ -92,10 +128,13 @@ làm, mỗi dòng đã có test.
 | 9 | Hàng hoạt động biến mất do app đổi dữ liệu | luôn có hàng hoạt động hợp lệ sau mỗi khung (mục chọn, rồi hàng đầu) | `a_removed_active_item_falls_back_to_the_selected_then_the_first_row`, `collapsing_the_active_items_section_from_the_app_keeps_a_valid_active_row`, mô hình |
 | 10 | Tương phản: ● màu `success` trên nền `selection` (sáng) chỉ 3,59:1 | huy hiệu trên hàng chọn dùng màu `on_surface`; trạng thái vẫn có biểu tượng riêng và nhãn chữ | `touch_targets_contrast_and_text_sizes_pass_in_both_themes` |
 | 11 | Chạy gốc chứ không chạy từng chỗ | chỗ **duy nhất** quyết định ai nhận focus khi nhấn (`focus_owner`), chỗ duy nhất định nghĩa hàng hoạt động (`resolve_active`, `active_row`), một hàm vẽ/cuộn chung `ring_box` | đột biến m5, m8, m10 ở dưới |
+| 12 (list-r1 #1) | Chuỗi nhấp tăng khi nhấn: nhấn A, nhả ngoài, nhấp A trong 500 ms ra `on_activate` thay vì `on_select` | chuỗi nhấp chỉ tăng khi cú nhấp hoàn tất; mọi đường huỷ về `Idle` (bảng ở mục "Chuỗi nhấp"); một hàm chuyển duy nhất | `a_press_cancelled_any_way_leaves_no_chain_for_the_next_click` (tham số hoá: nhả ngoài danh sách, nhả ở hàng khác, nhả bị mất rồi nhấn lại, modal mở, hàng bị gỡ, cuộn khỏi khung, vô hiệu, mất focus cửa sổ; mỗi đường: nhấn A, huỷ, nhấp A trong hạn phải là `on_select` và số đếm 1), `a_cancelled_press_after_a_completed_click_drops_the_chain_instead_of_resuming_it`, `random_click_sequences_agree_with_the_chain_state_table` (300 hạt × 50 thao tác nhấn/nhả/thời gian/mất focus so với mô hình viết lại từ bảng, PRNG xorshift tự viết), test đơn vị `only_a_completed_press_extends_the_chain`, `a_canvas_counts_at_the_press_and_a_cancelled_press_keeps_its_chain` |
+| 13 (list-r1 #2) | Mô hình "đúng một vòng focus" chỉ kiểm `<= 1`, rỗng thì bỏ qua kiểm vị trí | khi danh sách có focus và hàng hoạt động giao clip của `ScrollView`: **đúng một** vòng, đúng chỗ; không focus: 0 vòng | `random_reference_model_agrees_with_the_widget` (hàm `check`) |
+| 14 (list-r1 #3) | Note ghi `UiRuntime::set_active_item` là API công khai nhưng mã là `pub(crate)` | doc đúng mã: setter nội bộ | không cần test (mục "Thêm mới") |
 
 ## Test
 
-`cargo test -p macon-ui --test list` (45 test + 1 bench `#[ignore]`) và 7 test đơn vị trong `widgets/list.rs`, 3 test mới trong
+`cargo test -p macon-ui --test list` (48 test + 1 bench `#[ignore]`) và 7 test đơn vị trong `widgets/list.rs`, 3 test mới trong
 `invalidation.rs`.
 
 - **Golden** (`tests/golden/list/`, chỉ của WP này): thanh bên sáng/tối (spec 7.2), thanh bên có vòng focus sáng/tối (4 tệp).
@@ -124,6 +163,7 @@ Mỗi đột biến sửa một chỗ trong bản sao của cây, chạy `cargo 
 | bỏ vạch chọn 2 dp | 3 golden + `rows_are_list_row_height_and_selection_has_fill_and_bar` |
 | nhấn không đặt hàng hoạt động | `a_click_selects_...`, mô hình |
 | nhấp bỏ qua số lần nhấp | 3 test nhấp + mô hình |
+| **(list-r1)** tăng chuỗi lúc nhấn như cũ (hàng đếm `CountOn::Press`, số đếm lúc nhả đọc từ chuỗi) | đỏ 3 test: `a_press_cancelled_any_way_leaves_no_chain_for_the_next_click`, `a_cancelled_press_after_a_completed_click_drops_the_chain_instead_of_resuming_it`, `random_click_sequences_agree_with_the_chain_state_table` |
 | tiêu đề thu/mở cả khi nhấp đúp | test đơn vị `clicks_select_on_odd_counts_...` |
 | **Sống sót**: ← cũng được lặp khi giữ phím | **đột biến tương đương**: sau lần ← đầu nhóm đã thu và hàng hoạt động là tiêu đề đang thu, nên lần lặp ← là không làm gì dù có cho lặp hay không; không có hành vi quan sát được để viết test. Test `a_held_left_collapses_once_and_the_repeats_change_nothing` ghi lại kết quả quan sát được. |
 
