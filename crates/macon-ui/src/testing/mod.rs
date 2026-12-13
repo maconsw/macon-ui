@@ -1,6 +1,7 @@
 //! Công cụ test cho lớp UI (experimental): kết xuất `DisplayList` thành văn bản để so golden, so
 //! golden an toàn, [`FakeHost`] là môi trường giả cho [`UiHost`](crate::app::UiHost), và [`Harness`] chạy
-//! cả một [`UiApp`](crate::app::UiApp) trên `FakeHost` với thời gian ảo.
+//! cả một [`UiApp`](crate::app::UiApp) trên `FakeHost` với thời gian ảo (có sẵn hàm bơm input: `click`, `press`,
+//! `type_text`...) và [`audit_targets`] kiểm vùng bấm tối thiểu.
 //!
 //! Golden là tệp văn bản (thường ở `tests/golden/<suite>/<ca>.txt`) sinh bằng [`dump_display_list`]. Chỉ ghi
 //! lại khi đặt biến môi trường `MACON_UI_UPDATE_GOLDEN=1`; khi lệch, [`assert_golden`] panic kèm diff theo
@@ -14,9 +15,11 @@ use crate::engine::geometry::{Color, Rect};
 
 mod harness;
 mod host;
+mod targets;
 
 pub use harness::Harness;
 pub use host::{FakeHost, FiredTimer};
+pub use targets::{TargetIssue, audit_targets};
 
 /// Tên biến môi trường bật chế độ ghi lại golden.
 const UPDATE_ENV: &str = "MACON_UI_UPDATE_GOLDEN";
