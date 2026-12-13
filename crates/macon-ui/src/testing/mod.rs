@@ -15,7 +15,7 @@ use crate::engine::geometry::{Color, Rect};
 mod harness;
 mod host;
 
-pub use harness::Harness;
+pub use harness::{Harness, HarnessBuilder};
 pub use host::{FakeHost, FiredTimer};
 
 /// Tên biến môi trường bật chế độ ghi lại golden.

@@ -21,7 +21,7 @@ const MAX_CASCADE: usize = 64;
 /// - hẹn giờ đến hạn trong [`Harness::advance`] được bắn theo thứ tự; các hẹn `request_redraw_after` đến
 ///   hạn cùng lúc gộp thành **một** `RedrawRequested`.
 ///
-/// `Harness::new` gửi `Resized` đầu tiên và dựng khung đầu; các bộ đếm ([`Harness::redraw_count`],
+/// `Harness::new` (hoặc [`HarnessBuilder::start`]) gửi `Resized` đầu tiên **một** lần và dựng khung đầu; các bộ đếm ([`Harness::redraw_count`],
 /// [`Harness::view_count`], [`Harness::draw_count`]) tính từ sau khung đó.
 pub struct Harness<A: Ui>
 where
@@ -44,21 +44,20 @@ where
     A::Msg: Clone + 'static,
 {
     /// Experimental: Khởi động `app` với `viewport` (dp), tỉ lệ 1 và [`FixedAdvanceMeasure`](crate::layouts::FixedAdvanceMeasure) 0,5 em.
+    /// Muốn tỉ lệ hay bản đo khác thì dùng [`Harness::builder`] (cấu hình trước, rồi mới gửi `Resized` **một** lần).
     pub fn new(app: A, viewport: Size) -> Self {
-        let mut harness = Self {
-            app: UiApp::new(app),
-            host: FakeHost::new(),
+        Self::builder(app, viewport).start()
+    }
+
+    /// Experimental: Dựng [`HarnessBuilder`] để chọn tỉ lệ và bản đo chữ **trước** `Resized` đầu tiên; hook
+    /// khởi tạo của app chỉ chạy đúng một lần, ở [`HarnessBuilder::start`].
+    pub fn builder(app: A, viewport: Size) -> HarnessBuilder<A> {
+        HarnessBuilder {
+            app,
             viewport,
             scale: 1.0,
-            presented: None,
-            redraws: 0,
-            draws: 0,
-            redraws_base: 0,
-            draws_base: 0,
-            views_base: 0,
-        };
-        harness.start();
-        harness
+            host: FakeHost::new(),
+        }
     }
 
     /// Gửi `Resized` và đặt lại bộ đếm: coi khung này là "khung đầu".
@@ -75,23 +74,6 @@ where
             scale_factor: self.scale,
         };
         self.send(event);
-    }
-
-    /// Experimental: Đổi hệ số tỉ lệ và dựng lại khung đầu (bộ đếm tính lại từ đây).
-    #[must_use]
-    pub fn with_scale(mut self, scale: f32) -> Self {
-        self.scale = scale;
-        self.start();
-        self
-    }
-
-    /// Experimental: Đổi bản đo chữ (host giữ nguyên: hẹn giờ đang chờ, vùng IME... không mất) và dựng
-    /// lại khung đầu (bộ đếm tính lại từ đây).
-    #[must_use]
-    pub fn with_measure(mut self, measure: impl TextMeasure + 'static) -> Self {
-        self.host.set_measure(measure);
-        self.start();
-        self
     }
 
     /// Experimental: Đưa một sự kiện vào app; nếu app xin khung thì phát tiếp `RedrawRequested`.
@@ -250,6 +232,55 @@ where
             self.dispatch(PlatformEvent::RedrawRequested);
         }
         panic!("app tự xin khung liên tục: quá {MAX_CASCADE} khung sau một sự kiện");
+    }
+}
+
+/// Experimental: Cấu hình một [`Harness`] trước khi chạy. Chỉ [`HarnessBuilder::start`] mới gửi `Resized`
+/// đầu tiên tới app, nên hook khởi tạo của app chạy đúng một lần dù đã chọn tỉ lệ hay bản đo chữ.
+pub struct HarnessBuilder<A: Ui>
+where
+    A::Msg: Clone + 'static,
+{
+    app: A,
+    viewport: Size,
+    scale: f32,
+    host: FakeHost,
+}
+
+impl<A: Ui> HarnessBuilder<A>
+where
+    A::Msg: Clone + 'static,
+{
+    /// Experimental: Đặt hệ số tỉ lệ của `Resized` đầu tiên (mặc định 1).
+    #[must_use]
+    pub fn scale(mut self, scale: f32) -> Self {
+        self.scale = scale;
+        self
+    }
+
+    /// Experimental: Đặt bản đo chữ của host (mặc định [`FixedAdvanceMeasure`](crate::layouts::FixedAdvanceMeasure) 0,5 em).
+    #[must_use]
+    pub fn measure(mut self, measure: impl TextMeasure + 'static) -> Self {
+        self.host.set_measure(measure);
+        self
+    }
+
+    /// Experimental: Gửi `Resized` đầu tiên, dựng khung đầu và trả [`Harness`] (bộ đếm tính từ sau khung đó).
+    pub fn start(self) -> Harness<A> {
+        let mut harness = Harness {
+            app: UiApp::new(self.app),
+            host: self.host,
+            viewport: self.viewport,
+            scale: self.scale,
+            presented: None,
+            redraws: 0,
+            draws: 0,
+            redraws_base: 0,
+            draws_base: 0,
+            views_base: 0,
+        };
+        harness.start();
+        harness
     }
 }
 

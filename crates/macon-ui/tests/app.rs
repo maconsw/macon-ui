@@ -1,6 +1,8 @@
 //! Test của `UiApp` và `Harness` (U5): vòng lặp sự kiện, gộp khung, hẹn giờ, thoát, vẽ. Thuần CPU: dùng
 //! `FakeHost` và `FixedAdvanceMeasure`, thời gian ảo, không font, không GPU.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use macon_ui::app::{UiApp, UiCx, UiError, UiHost};
@@ -14,7 +16,7 @@ use macon_ui::engine::platform::{PlatformEvent, RedrawMode};
 use macon_ui::engine::scheduler::{Proxy, TimerId};
 use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
-use macon_ui::layouts::FixedAdvanceMeasure;
+use macon_ui::layouts::{FixedAdvanceMeasure, TextMeasure};
 use macon_ui::runtime::{EventFlow, Ui};
 use macon_ui::testing::{FakeHost, Harness};
 use macon_ui::themes::Theme;
@@ -347,15 +349,100 @@ fn ime_area_is_only_forwarded_when_it_changes() {
     assert_eq!(host.ime_calls, 1, "cùng vùng thì không gọi lại");
 }
 
+/// App ghi lại số lần nhận `Resized`/`Timer`; mỗi `Resized` đặt một hẹn, hook `Timer` có thể xin thoát.
+#[derive(Default)]
+struct Lifecycle {
+    resized: u32,
+    timers: u32,
+    woken: u32,
+    exit_on_resized: bool,
+    exit_on_timer: bool,
+}
+
+impl Ui for Lifecycle {
+    type Msg = ();
+
+    fn update(&mut self, _: ()) {}
+
+    fn view(&self) -> Element<()> {
+        Element::label("l")
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+        match event {
+            PlatformEvent::Resized { .. } => {
+                self.resized += 1;
+                cx.set_timer_after(ms(1_000)).unwrap();
+                if self.exit_on_resized {
+                    cx.exit();
+                }
+            }
+            PlatformEvent::Woken => {
+                self.woken += 1;
+                // Hai hẹn cùng hạn.
+                cx.set_timer_after(ms(10)).unwrap();
+                cx.set_timer_after(ms(10)).unwrap();
+            }
+            PlatformEvent::Timer(_) => {
+                self.timers += 1;
+                cx.request_redraw();
+                if self.exit_on_timer {
+                    cx.exit();
+                }
+            }
+            _ => {}
+        }
+        EventFlow::Continue
+    }
+}
+
 #[test]
-fn with_measure_keeps_the_host_so_the_ime_area_cache_stays_in_sync() {
+fn the_builder_runs_the_init_hook_exactly_once() {
+    let h = Harness::new(Lifecycle::default(), VIEWPORT);
+    assert_eq!(h.app().resized, 1);
+    assert_eq!(h.host().pending_timers(), 1);
+
+    let h = Harness::builder(Lifecycle::default(), VIEWPORT)
+        .scale(2.0)
+        .measure(FixedAdvanceMeasure::new(1.0))
+        .start();
+    assert_eq!(
+        h.app().resized,
+        1,
+        "scale và measure không gửi thêm Resized"
+    );
+    assert_eq!(
+        h.host().pending_timers(),
+        1,
+        "không giữ hẹn của lần khởi tạo trước"
+    );
+    assert_eq!(h.draw_count(), 0, "bộ đếm tính từ sau khung đầu");
+    assert!(h.presented().is_some());
+}
+
+#[test]
+fn the_builder_measure_reaches_the_layout_and_the_ime_cache_stays_in_sync() {
     let area = Rect::new(Point::new(1.0, 2.0), Size::new(3.0, 4.0));
-    let mut h = Harness::new(ImeApp, VIEWPORT);
+    struct Counting(Arc<AtomicUsize>);
+    impl TextMeasure for Counting {
+        fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            FixedAdvanceMeasure::new(1.0).measure(text, style)
+        }
+    }
+    let calls = Arc::new(AtomicUsize::new(0));
+    let _ = Harness::builder(Counter::default(), VIEWPORT)
+        .measure(Counting(calls.clone()))
+        .start();
+    assert!(
+        calls.load(Ordering::Relaxed) > 0,
+        "bản đo chữ của builder được dùng để dựng khung đầu"
+    );
+
+    let mut h = Harness::builder(ImeApp, VIEWPORT)
+        .measure(FixedAdvanceMeasure::new(1.0))
+        .start();
     h.post([()]);
-    assert_eq!(h.host().ime_area(), Some(area));
-    let mut h = h.with_measure(FixedAdvanceMeasure::new(1.0));
-    // UiApp vẫn nhớ `area` đã báo: host phải còn nó, nếu không `set_ime_cursor_area` cùng vùng sẽ bị bỏ qua
-    // mà host không có vùng nào.
     assert_eq!(h.host().ime_area(), Some(area));
     h.post([()]);
     assert_eq!(h.host().ime_area(), Some(area));
@@ -459,7 +546,9 @@ fn context_exposes_viewport_and_scale() {
         }
     }
     let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let mut h = Harness::new(Probe(seen.clone()), VIEWPORT).with_scale(1.5);
+    let mut h = Harness::builder(Probe(seen.clone()), VIEWPORT)
+        .scale(1.5)
+        .start();
     h.send(PlatformEvent::Woken);
     assert_eq!(*seen.lock().unwrap(), Some((VIEWPORT, 1.5)));
 }
