@@ -131,11 +131,16 @@ chung nên p95 cao có thể do tải; không đặt ngưỡng (như roadmap 3.1
 | 1.000 hàng (3.000) | 14.202 / 15.382 | 13.778 / 15.148 | 13.325 / 15.231 | 13.260 / 15.079 | 8,8 / 10,0 | 0,2 / 0,2 |
 | 3.000 hàng (9.000) | 48.412 / 57.679 | 47.114 / 55.626 | 47.541 / 91.524 | 46.557 / 90.585 | 25,6 / 45,5 | 0,2 / 0,2 |
 
-Đọc: (1) thêm một modal vào khung **không đo được** trong sai số (chênh dưới 3% và đổi dấu giữa các cỡ); toàn bộ chi phí
-là đường ống `view → reconcile → layout → paint` của cây nền (ADR 0017: chưa có tăng dần), modal chỉ thêm 5 node và một
-lượt quét `settle_overlays` O(số node, `matches!`); (2) rê chuột khi modal mở là **O(cây con của modal)** (0,2 µs ở mọi
-cỡ) so với O(cây) khi đóng (0,5 → 25,6 µs), vì hit-test bị giới hạn theo phạm vi. Số liệu của lần đo đầu (đo tuần tự,
-không xen kẽ) lệch tới 2× giữa "đóng" và "mở" do thứ tự chạy và tải máy, nên bench được viết lại theo kiểu xen kẽ.
+Đọc: (1) **không kết luận được** modal thêm hay bớt chi phí khung. Ở cặp *khung, modal đóng / mở*, p50 khi mở **thấp hơn**
+khi đóng ở cả ba cỡ (1.504 < 1.508, 13.778 < 14.202, 47.114 < 48.412 µs; chênh 0,3%, 3,0%, 2,7%): không đổi dấu. Dấu đổi
+ở cặp *khung không đổi / khung đóng↔mở* (1.532 > 1.523, rồi 13.260 < 13.325 và 46.557 < 47.541). Bench chỉ là một lần
+chạy, không có ước lượng sai số (không lặp lại, không khoảng tin cậy); khoảng p50→p95 trong cùng một cột là 8–93%, lớn
+hơn mọi chênh lệch p50 ở trên, nên các chênh lệch đó nằm trong dao động đo và không đọc thành "modal làm khung nhanh hơn".
+Về cấu trúc, toàn bộ chi phí là đường ống `view → reconcile → layout → paint` của cây nền (ADR 0017: chưa có tăng dần),
+modal chỉ thêm 5 node và một lượt quét `settle_overlays` O(số node, `matches!`); (2) rê chuột khi modal mở là **O(cây
+con của modal)** (0,2 µs ở mọi cỡ) so với O(cây) khi đóng (0,5 → 25,6 µs), vì hit-test bị giới hạn theo phạm vi. Số liệu
+của lần đo đầu (đo tuần tự, không xen kẽ) lệch tới 2× giữa "đóng" và "mở" do thứ tự chạy và tải máy, nên bench được viết
+lại theo kiểu xen kẽ.
 
 ## Gộp với các WP đang review (U-TABS #23, U-CANVAS #24, U7 #26)
 
