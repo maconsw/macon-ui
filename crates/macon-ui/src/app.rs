@@ -917,6 +917,74 @@ mod tests {
         assert_eq!(app.runtime().capture().owner(), Some(&b));
     }
 
+    /// Một nút "inc" duy nhất: đủ để một cú nhấp đặt hẹn giờ nhấp đúp nội bộ của UI.
+    struct OneButton;
+
+    impl Ui for OneButton {
+        type Msg = u8;
+        fn update(&mut self, _: u8) {}
+        fn view(&self) -> Element<u8> {
+            Element::column(vec![Element::button("+1", 1).with_key("inc")])
+        }
+    }
+
+    /// Nhấp vào giữa nút "inc" (rê tới, nhấn, nhả) qua `FakeHost`.
+    fn click_inc(app: &mut UiApp<OneButton>, host: &mut FakeHost) {
+        let rect = app
+            .layout()
+            .get(&crate::id::WidgetId::from_keys(["inc"]))
+            .expect("nút inc có trong layout")
+            .rect;
+        let position = crate::engine::geometry::Point::new(
+            rect.origin.x + rect.size.width / 2.0,
+            rect.origin.y + rect.size.height / 2.0,
+        );
+        app.handle(PlatformEvent::PointerMoved { position }, host);
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            app.handle(
+                PlatformEvent::PointerButton {
+                    button: crate::engine::input::PointerButton::Primary,
+                    state,
+                    position,
+                },
+                host,
+            );
+        }
+    }
+
+    #[test]
+    fn a_scripted_run_that_fails_before_the_first_event_leaves_the_ui_timers_and_click_chain() {
+        let mut app = UiApp::new(OneButton).with_draw(false);
+        let mut host = FakeHost::new();
+        app.handle(
+            PlatformEvent::Resized {
+                size: Size::new(200.0, 100.0),
+                scale_factor: 1.0,
+            },
+            &mut host,
+        );
+        app.handle(PlatformEvent::RedrawRequested, &mut host);
+        click_inc(&mut app, &mut host);
+        assert_eq!(app.click_count(), 1);
+        assert_eq!(app.ui_timers.len(), 1, "hẹn giờ nhấp đúp đang treo");
+
+        // `duration` tràn `Instant`: engine trả `Error::Budget` trước khi giao sự kiện đầu tiên (và trước cả
+        // khi nạp font), nên không cần font hệ thống cho test này.
+        let err = crate::testing::run_scripted_app(
+            &mut app,
+            Size::new(200.0, 100.0),
+            Vec::new(),
+            Duration::MAX,
+        )
+        .expect_err("duration tràn Instant");
+        assert!(matches!(err, Error::Budget(_)), "{err:?}");
+        assert_eq!(app.ui_timers.len(), 1, "lỗi khởi tạo không được bỏ hẹn giờ");
+
+        // Chuỗi nhấp cũng còn: nhấp lần hai (cùng chỗ, chưa hết 500 ms) là lần nhấp thứ hai.
+        click_inc(&mut app, &mut host);
+        assert_eq!(app.click_count(), 2, "chuỗi nhấp không bị quên");
+    }
+
     #[test]
     fn ui_error_display_and_source_are_set() {
         let err: UiError = LayoutError::InvalidViewport(Size::new(f32::NAN, 0.0)).into();

@@ -49,6 +49,11 @@ where
     A::Msg: Clone + 'static,
 {
     fn event(&mut self, event: PlatformEvent, ctx: &mut Context) {
+        if *self.events == 0 {
+            // Sự kiện đầu tiên engine giao (`Resized`): mọi lỗi khởi tạo của engine (font, tràn mốc) đã qua, nên
+            // chỉ từ đây lượt chạy mới đổi `UiApp`; lỗi trước đó để nguyên hẹn giờ và chuỗi nhấp của nó.
+            self.app.begin_rerun();
+        }
         *self.events += 1;
         if matches!(event, PlatformEvent::RedrawRequested) {
             *self.frames += 1;
@@ -70,6 +75,9 @@ fn build_script(script: Vec<(Duration, PlatformEvent)>) -> Result<InputScript, E
 /// định), tới mốc `duration` hoặc tới khi app `exit`, phát `script` đúng mốc. App được mượn nên sau khi chạy
 /// còn đọc được layout, runtime, `view_count`, `last_error`. Có thể gọi lại trên cùng `app` (mỗi lần gửi
 /// `Resized` đầu); hợp đồng giữa hai lượt ở đoạn "Chạy lại" dưới đây.
+///
+/// Mọi lỗi trước khi engine giao sự kiện đầu tiên (kịch bản không hợp lệ, `Error::Font`, `Error::Budget` do
+/// tràn mốc) trả về mà KHÔNG đổi `app`: hẹn giờ UI và chuỗi nhấp của lượt trước còn nguyên.
 ///
 /// Lỗi dựng khung (`UiError`) KHÔNG làm hàm này trả `Err`: khung lỗi giữ nguyên cây và layout tốt cuối, lỗi
 /// nằm ở [`UiApp::last_error`] (của lần dựng gần nhất) để người gọi tự kiểm; [`run_scripted`] thì trả `Err`.
@@ -108,7 +116,6 @@ where
     let config = HeadlessConfig::new(size)
         .with_time(TimeMode::Virtual)
         .with_duration(Some(duration));
-    app.begin_rerun();
     let views_before = app.view_count();
     let (mut events, mut frames) = (0, 0);
     HeadlessRunner::new(config).with_script(script).run(
