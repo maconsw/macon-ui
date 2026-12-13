@@ -1065,6 +1065,26 @@ fn a_handled_on_key_stops_tab_navigation_and_activation() {
     assert_eq!(h.focused(), Some(id("a")));
 }
 
+/// r3 #3: `on_key` trả `Handled` (phím tắt thường đổi trạng thái app) thì UI tự xin đúng một khung và khung đó
+/// dựng lại `view`; lần nhả của phím đó và phím `Continue` không ai nhận thì không xin thêm.
+#[test]
+fn a_handled_on_key_requests_one_frame_that_rebuilds_the_view() {
+    let mut h = harness(buttons(&["a"]));
+    h.app_mut().swallow = Some(KeyChord::parse("Ctrl+K").unwrap());
+    h.render();
+    let (redraws, views) = (h.redraw_count(), h.view_count());
+    h.press("Ctrl+K");
+    assert_eq!(h.app().keys.len(), 1);
+    assert_eq!(h.redraw_count(), redraws + 1, "Handled: một khung");
+    assert_eq!(h.view_count(), views + 1, "khung đó dựng lại `view`");
+    h.press("Ctrl+J");
+    assert_eq!(
+        h.redraw_count(),
+        redraws + 1,
+        "Continue, không ai nhận: UI không xin khung thay app"
+    );
+}
+
 #[test]
 fn the_focus_escape_chord_leaves_a_widget_that_holds_tab() {
     let mut h = harness(column(vec![term("t"), button("b")]));

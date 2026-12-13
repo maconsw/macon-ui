@@ -196,6 +196,11 @@ pub trait Ui {
     /// `Ctrl+Shift+P` (bảng lệnh) hay `Ctrl+Shift+T` (tab mới) luôn dùng được trong terminal. Trả
     /// [`EventFlow::Handled`] để chặn phím không tới nơi khác. Thứ tự đầy đủ ở `dispatch`. Mặc định
     /// `Continue`. Dùng [`Shortcuts`](crate::shortcuts::Shortcuts) để so khớp.
+    ///
+    /// Khung: sau mọi lời gọi, `view` được dựng lại ở khung kế tiếp. Trả `Handled` thì UI **tự xin một khung**
+    /// nên thay đổi trạng thái hiện ra ngay, không cần `cx.request_redraw`. Trả `Continue` thì UI không xin
+    /// thêm khung vì `on_key` (phím đi tiếp tới widget hay `on_platform_event`): nếu đã đổi trạng thái mà vẫn
+    /// trả `Continue`, app phải tự gọi `cx.request_redraw`.
     fn on_key(&mut self, key: &KeyPress, cx: &mut UiCx<'_>) -> EventFlow {
         let _ = (key, cx);
         EventFlow::Continue

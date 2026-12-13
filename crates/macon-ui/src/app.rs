@@ -370,7 +370,9 @@ impl TextMeasure for HostMeasure<'_> {
 /// - input (con trỏ, phím, văn bản, IME) đi vào cây widget trước, theo thứ tự ở `dispatch`; thông điệp
 ///   widget phát ra qua `on_message`; phím tắt cấp app qua [`Ui::on_key`]; phần widget không nhận mới tới
 ///   `on_platform_event`. Hover, nhấn, focus đổi thì xin khung mà không dựng lại `view`, trừ phím: mọi lần
-///   nhấn phím gọi `on_key` (cần `&mut self`) nên đánh dấu dựng lại, kể cả Tab chỉ đổi focus;
+///   nhấn phím gọi `on_key` (cần `&mut self`) nên đánh dấu dựng lại, kể cả Tab chỉ đổi focus; `on_key` trả
+///   [`EventFlow::Handled`] thì UI xin **một** khung (phím tắt thường đổi trạng thái), trả `Continue` thì
+///   không (phím đi tiếp theo thứ tự ở `dispatch`; app tự xin khung nếu đã đổi trạng thái);
 /// - `Woken` và `Frame` chỉ tới `on_platform_event`, KHÔNG tự xin khung; `FocusChanged` cũng tới đó, và UI
 ///   ghi nhớ trạng thái focus của cửa sổ (xin khung khi đổi, vì vòng focus vẽ khác), mất focus thì huỷ capture;
 /// - `Timer(id)` chỉ tới app khi `id` không phải hẹn giờ nội bộ của UI;
@@ -586,6 +588,8 @@ where
                                 *modifiers,
                                 *repeat,
                             );
+                            // Phím tắt đã dùng phím: coi như trạng thái app đã đổi, xin khung để nó hiện ra.
+                            host.request_redraw();
                             return;
                         }
                         dispatch::key_pressed(&mut env!(self, host), key, *modifiers, *repeat)
@@ -661,7 +665,8 @@ where
         self.app.on_platform_event(event, &mut cx)
     }
 
-    /// Bước 2.1 của thứ tự phím: phím tắt cấp app. Như mọi chỗ app có `&mut self`, đánh dấu dựng lại `view`.
+    /// Bước 1.1 (và 2) của thứ tự phím: phím tắt cấp app. Như mọi chỗ app có `&mut self`, đánh dấu dựng lại
+    /// `view`; xin khung khi `Handled` là việc của `handle`.
     fn run_on_key(&mut self, press: &KeyPress, host: &mut dyn UiHost) -> EventFlow {
         self.dirty = true;
         let mut cx = UiCx {
