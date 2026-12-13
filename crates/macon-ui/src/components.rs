@@ -605,6 +605,7 @@ mod tests {
             layout: _,
             style: _,
             padding_set: _,
+            interaction: _,
         } = Element::<Msg>::label("x");
     }
 
