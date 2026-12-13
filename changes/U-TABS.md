@@ -440,9 +440,9 @@ cũ (`inside(close, view)`, lưu `close` nguyên, tức bỏ giao với vùng ta
 mẫu 8 (× của tab 1 x 1,6..25,6 không nằm trong thân x 2,4..29,6 của chính nó: lấn 0,8 dp sang tab 0), `tab_width_24_has_no_close_button_reaching_into_the_previous_tab` hỏng ở
 khẳng định "không tab nào có ×". Mã đã sửa: cả hai xanh.
 
-## Codex tabs-r5: huy hiệu lấn khỏi tab
+## Codex tabs-r5: huy hiệu lấn khỏi tab; tài liệu `label` hứa trợ năng chưa có
 
-**Kiểm bằng mã (trước khi sửa): đúng.** Lượt vẽ 1 chỉ cắt theo dải tab (∩ clip của node); icon và chữ huy hiệu vẽ ở vị trí `slots`,
+**#1 Kiểm bằng mã (trước khi sửa): đúng.** Lượt vẽ 1 chỉ cắt theo dải tab (∩ clip của node); icon và chữ huy hiệu vẽ ở vị trí `slots`,
 mà `slots` tính chữ theo độ dài danh nghĩa nhưng không giới hạn trong tab. Chữ huy hiệu dài (hay icon của tab hẹp, `tab_width(24, 24)`)
 tràn sang tab kế hoặc vùng nút ×; test cũ chỉ dùng chữ `"!"`. Đột biến trước khi sửa tương đương: chữ dài rộng 245 dp bắt đầu ở x = 52
 trong tab 24..48.
@@ -451,6 +451,10 @@ trong tab 24..48.
 tab tới mép trái nút × (hoặc lề phải trong của tab nếu không đóng được), cao bằng tab; giao thêm với dải tab và clip của tổ tiên.
 Vùng rỗng thì không vẽ huy hiệu. Cùng nguồn hình học (`TabStrip::slots`, `tab_rect`, `close_rect`) với vùng bấm; nhãn vẫn cắt theo
 `TabSlots::label` như cũ (đã nằm trọn trong tab). Không co chữ vì paint không có số đo chữ thật (xem bảng "Vẽ" của module).
+
+**#2 Kiểm bằng mã: đúng.** `rg` trong `crates/macon-ui/src` không thấy tích hợp trợ năng; `paint` chỉ đọc `icon`, `color`, `text`.
+`UI-TERM-WPS.md` không có WP trợ năng (không có "trợ năng", "accessib", "AccessKit"). Sửa: tài liệu của `StatusBadge` nói `label` là tên văn bản
+dùng cho khoá/kiểm thử/dự phòng, chưa được công bố cho công nghệ hỗ trợ; không ghi "chờ WP trợ năng" vì spec không có WP đó. Không đổi mã.
 
 **Test** (`tests/tabs.rs`): `a_long_badge_in_a_narrow_tab_is_clipped_to_its_own_tab`: 30 tab `tab_width` 24/40/60, đóng được hoặc không, scale
 1 và 1,5, 4 độ lệch cuộn, 5 tab chủ, chọn hoặc không. Chỉ tab chủ có huy hiệu (chữ 35 ký tự) và nhãn, nên mọi lệnh vẽ (trừ nền và glyph nút cuộn) là

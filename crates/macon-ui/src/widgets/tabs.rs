@@ -90,10 +90,12 @@ const GLYPH_RATIO: f32 = 0.75;
 /// Sai số so sánh vị trí cuộn (dp).
 const SCROLL_EPS: f32 = 1.0e-3;
 
-/// Experimental: Huy hiệu trạng thái của một tab: hình biểu tượng, chữ ngắn tuỳ chọn và tên đọc được.
+/// Experimental: Huy hiệu trạng thái của một tab: hình biểu tượng, chữ ngắn tuỳ chọn và tên văn bản của trạng thái.
 ///
-/// Trạng thái không bao giờ chỉ là màu (WCAG 1.4.1): luôn có icon, và `label` là tên cho trình đọc màn hình
-/// (paint chưa đọc `label`; app nên chọn các icon trạng thái khác nhau cho các trạng thái khác nhau).
+/// Trạng thái không bao giờ chỉ là màu (WCAG 1.4.1): luôn có icon (app nên chọn các icon trạng thái khác nhau cho
+/// các trạng thái khác nhau). `label` là tên văn bản của trạng thái dùng cho khoá/kiểm thử/dự phòng: paint không
+/// đọc nó, và macon-ui chưa có tích hợp trợ năng (trình đọc màn hình) nên `label` chưa được công bố cho công nghệ
+/// hỗ trợ; spec `UI-TERM-WPS` hiện chưa có WP trợ năng.
 /// `color` phải là vai trò đạt tương phản trên `surface`/`surface_variant` (`Success`, `Warning`, `Error`,
 /// `Primary`, `OnSurface`, `TextSecondary`).
 #[derive(Debug, Clone, PartialEq)]
@@ -105,12 +107,12 @@ pub struct StatusBadge {
     pub text: Option<String>,
     /// Màu của icon và chữ.
     pub color: ColorRole,
-    /// Tên đọc được của trạng thái.
+    /// Tên văn bản của trạng thái (khoá/kiểm thử/dự phòng; chưa được công bố cho trợ năng, xem [`StatusBadge`]).
     pub label: String,
 }
 
 impl StatusBadge {
-    /// Experimental: Huy hiệu `icon` màu `color` có tên đọc được `label`, chưa có chữ ngắn.
+    /// Experimental: Huy hiệu `icon` màu `color` có tên văn bản `label`, chưa có chữ ngắn.
     pub fn new(icon: Icon, color: ColorRole, label: impl Into<String>) -> Self {
         Self {
             icon,
