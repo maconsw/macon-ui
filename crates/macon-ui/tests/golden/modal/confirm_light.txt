@@ -1,0 +1,14 @@
+rect 0.00,0.00 400.00x300.00 fill=#FAFAFAFF r=0.00 border=none
+rect 8.00,8.00 38.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+text 20.00,15.00 "Mở" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 8.00,40.00 384.00x100.00 fill=#F0F0F0FF r=8.00 border=none
+rect 8.00,140.00 52.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+text 20.00,147.00 "Dưới" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 0.00,0.00 400.00x300.00 fill=#00000052 r=0.00 border=none
+rect 80.00,105.00 240.00x90.00 fill=#FFFFFFFF r=16.00 border=1.00/#767676FF
+text 96.00,121.00 "Xoá tệp này?" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 96.00,147.00 45.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+text 108.00,154.00 "Huỷ" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 149.00,147.00 45.00x32.00 fill=#B3261EFF r=4.00 border=none
+text 161.00,154.00 "Xoá" size=14.00 family=SansSerif max_w=- color=#FFFFFFFF spans=0
+rect 94.00,145.00 49.00x36.00 fill=#00000000 r=6.00 border=2.00/#1A56DBFF
