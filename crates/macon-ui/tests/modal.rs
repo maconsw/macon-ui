@@ -922,6 +922,103 @@ fn faded(c: Color, theme: &Theme) -> Color {
     )
 }
 
+/// Cây luôn là `[nền, A, B]`: B là modal trên cùng dù mở trước A. Mở A (nằm dưới) không được lấy focus của B; Esc đóng
+/// B (trên cùng theo cây), focus vào A; Esc nữa đóng A, focus về canvas đã lưu khi B mở.
+#[test]
+fn opening_a_lower_modal_after_the_top_one_keeps_focus_in_the_top_one() {
+    let mut h = harness(Demo::new());
+    h.click(&canvas());
+    h.post([Msg::OpenB]);
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(in_b("second_b")));
+    h.post([Msg::Open]);
+    assert_eq!(
+        h.focused(),
+        Some(in_b("second_b")),
+        "mở A bên dưới không lấy focus của B"
+    );
+    assert_eq!(h.interactive_ids(), [in_b("first_b"), in_b("second_b")]);
+    escape(&mut h);
+    assert_eq!(
+        h.app().msgs.last(),
+        Some(&Msg::CloseB),
+        "Esc theo modal trên cùng của cây"
+    );
+    assert_eq!(
+        h.focused(),
+        Some(action("cancel")),
+        "đóng B: focus vào A, nay trên cùng"
+    );
+    escape(&mut h);
+    assert_eq!(h.app().msgs.last(), Some(&Msg::Close));
+    assert_eq!(h.focused(), Some(canvas()), "đóng A: về canvas");
+}
+
+/// Mở B rồi A, đóng A (dưới) trước: focus ở B không đổi; đóng B thì về canvas.
+#[test]
+fn opening_b_then_a_and_closing_a_first_keeps_focus_in_b_then_restores_the_canvas() {
+    let mut h = harness(Demo::new());
+    h.click(&canvas());
+    h.post([Msg::OpenB]);
+    h.post([Msg::Open]);
+    h.post([Msg::Close]);
+    assert_eq!(h.focused(), Some(in_b("first_b")));
+    escape(&mut h);
+    assert_eq!(h.app().msgs.last(), Some(&Msg::CloseB));
+    assert_eq!(h.focused(), Some(canvas()));
+}
+
+/// Hai modal xuất hiện trong cùng một khung: chỉ modal trên cùng nhận focus; đóng lần lượt thì focus đi xuống.
+#[test]
+fn two_modals_opening_in_the_same_frame_focus_only_the_top_one() {
+    let mut demo = Demo::new();
+    demo.open = true;
+    demo.open_b = true;
+    let mut h = harness(demo);
+    assert_eq!(h.focused(), Some(in_b("first_b")));
+    escape(&mut h);
+    assert_eq!(h.focused(), Some(action("cancel")));
+    escape(&mut h);
+    assert_eq!(h.focused(), None, "trước đó không ai giữ focus");
+}
+
+/// Hàng "nút trong modal dưới" của bảng, theo cả hai thứ tự mở: nhấp lên nút của A thuộc về scrim của B, Enter đi
+/// tới widget đang focus của B, Tab không vào A.
+#[test]
+fn a_lower_modal_is_covered_by_the_top_one_in_either_opening_order() {
+    for order in [[Msg::Open, Msg::OpenB], [Msg::OpenB, Msg::Open]] {
+        let what = format!("{order:?}");
+        let mut h = harness(Demo::new());
+        for msg in order {
+            h.post([msg]); // mỗi modal mở ở một khung riêng
+        }
+        assert_eq!(h.focused(), Some(in_b("first_b")), "{what}");
+        h.key(NamedKey::Enter);
+        assert_eq!(h.app().msgs.last(), Some(&Msg::Press("first_b")), "{what}");
+        for _ in 0..3 {
+            h.press("Tab");
+            assert!(
+                h.focused()
+                    .is_some_and(|f| f.is_descendant_of(&WidgetId::from_keys(["dialog_b"]))),
+                "{what}: Tab không ra khỏi B"
+            );
+        }
+        let cancel = h.rect_of(&action("cancel")).expect("nút của A");
+        let b_body = h
+            .rect_of(&WidgetId::from_keys(["dialog_b", "body"]))
+            .expect("nội dung B");
+        let spot = Point::new(cancel.origin.x + 2.0, centre(cancel).y);
+        assert!(!b_body.contains(spot), "{what}: điểm nằm trên scrim của B");
+        h.click_at(spot);
+        assert!(
+            !h.app().msgs.contains(&Msg::Press("cancel")),
+            "{what}: {:?}",
+            h.app().msgs
+        );
+        assert_eq!(h.app().msgs.last(), Some(&Msg::CloseB), "{what}");
+    }
+}
+
 /// `TopCenter` với offset lớn hơn chỗ trống: nội dung bám mép dưới, nằm trọn trong cửa sổ, vẫn bấm và focus được.
 #[test]
 fn a_top_center_offset_larger_than_the_room_keeps_the_content_inside() {

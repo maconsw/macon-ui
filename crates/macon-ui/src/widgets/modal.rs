@@ -35,7 +35,9 @@
 //! - **Phạm vi focus.** Tab/Shift+Tab chỉ vòng trong cây con của modal trên cùng.
 //! - **Mở.** Khi modal xuất hiện ở một khung, widget đang focus được **lưu lại** (ngăn xếp trong `UiRuntime`) và
 //!   focus chuyển sang [`Modal::initial_focus`], không có (hoặc không tìm thấy, hoặc không focus được) thì sang
-//!   widget focus được đầu tiên trong modal; không có widget nào thì không ai giữ focus.
+//!   widget focus được đầu tiên trong modal; không có widget nào thì không ai giữ focus. Chỉ modal **trên cùng** (theo
+//!   cây, không theo thứ tự mở) nhận focus: modal mở sau nhưng đứng trước trong cây nằm dưới, không lấy focus của
+//!   modal trên; nó nhận focus khi modal trên đóng.
 //! - **Vô hiệu** (`.disabled(true)` trên phần tử trả về từ `Element::modal`): modal vẫn chặn phần bên dưới và vẫn giữ
 //!   phạm vi focus, nhưng không phát `on_dismiss` ở đường nào (nhấp scrim, Esc; Esc vẫn bị nuốt). Scrim, nền và viền
 //!   của khung mờ theo alpha vô hiệu như mọi widget (`crate::paint`). Như `Panel`, vô hiệu không lan xuống nội dung:

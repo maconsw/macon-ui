@@ -207,13 +207,22 @@ impl<Msg> InputNode<Msg> {
     }
 }
 
-/// Hook phạm vi focus: chỉ số của modal trên cùng (nút `modal` đứng sau cùng theo thứ tự duyệt trước, tức nằm trên
-/// cùng khi vẽ), nếu có; không có modal thì phạm vi là cả cây. Tab/Shift+Tab, hit-test và `UiCx::focus` chỉ xét cây
-/// con của nút này. Nút `modal` đứng sau cùng không bao giờ là tổ tiên của modal khác (hậu duệ đứng sau tổ tiên).
-fn focus_scope_root<Msg>(nodes: &[InputNode<Msg>]) -> Option<usize> {
+/// Chỉ số các nút `modal` theo thứ tự duyệt trước: lớp dưới trước, lớp trên sau (thứ tự vẽ).
+fn modal_layers<Msg>(nodes: &[InputNode<Msg>]) -> impl Iterator<Item = usize> + '_ {
     nodes
         .iter()
-        .rposition(|node| matches!(node.behavior, Behavior::Modal { .. }))
+        .enumerate()
+        .filter(|(_, node)| matches!(node.behavior, Behavior::Modal { .. }))
+        .map(|(i, _)| i)
+}
+
+/// Hook phạm vi focus và **định nghĩa duy nhất của "modal trên cùng"**: chỉ số của nút `modal` đứng sau cùng theo thứ
+/// tự duyệt trước (nằm trên cùng khi vẽ), nếu có; không có modal thì phạm vi là cả cây. Tab/Shift+Tab, hit-test,
+/// `UiCx::focus`, Esc (bước 1.6, qua [`InputIndex::top_modal`]) và việc ai nhận focus khi modal mở
+/// ([`settle_overlays`]) đều đọc giá trị này; thứ tự **mở** không quyết định gì. Nút `modal` đứng sau cùng không bao giờ
+/// là tổ tiên của modal khác (hậu duệ đứng sau tổ tiên).
+fn focus_scope_root<Msg>(nodes: &[InputNode<Msg>]) -> Option<usize> {
+    modal_layers(nodes).last()
 }
 
 /// Thứ tự focus (duyệt trước, chỉ widget focus được trong phạm vi) của một khung. Yêu cầu focus đang chờ
@@ -611,12 +620,18 @@ fn initial_focus_target<Msg>(
 
 /// Sau khi dựng khung, TRƯỚC [`settle_focus`]: đồng bộ ngăn xếp modal của runtime với cây mới.
 ///
+/// Bất biến: ngăn xếp luôn theo **thứ tự cây** ([`modal_layers`]), nên phần tử cuối là modal trên cùng của
+/// [`focus_scope_root`]; mỗi mục lưu widget nhận focus khi chính modal đó đóng.
+///
 /// - **Đóng** (modal không còn trong cây, hoặc có trong `gone`: bị xoá hay đặt lại): bỏ khỏi ngăn xếp. Nếu cái bị bỏ
 ///   là cái trên cùng và focus hiện tại không còn dùng được (reconcile đã bỏ nó vì widget bị xoá), trả focus về widget
 ///   đã lưu khi modal mở, nếu widget đó còn trong phạm vi focus mới. Modal bị bỏ mà vẫn còn modal khác nằm trên nó
 ///   thì focus đã lưu của nó truyền cho modal ngay trên (nếu focus đã lưu của modal đó nằm trong cây con vừa bỏ).
-/// - **Mở** (modal chưa có trong ngăn xếp, theo thứ tự cây): lưu widget đang focus rồi chuyển focus vào modal
-///   ([`initial_focus_target`]).
+/// - **Mở** (modal chưa có trong ngăn xếp), xét từ trên xuống:
+///   - modal mới là modal **trên cùng**: lưu widget đang focus rồi chuyển focus vào modal ([`initial_focus_target`]);
+///   - modal mới nằm **dưới** một modal khác (mở sau nhưng đứng trước trong cây): **không** nhận focus. Nó nhận lại
+///     focus đã lưu của modal ngay trên (nơi focus về khi cả hai đóng), còn modal ngay trên nay lưu widget đầu tiên
+///     (hoặc `initial_focus`) của nó: như thể nó đã mở trước.
 ///
 /// `UiCx::focus` đang chờ và các hạn chế còn lại do [`settle_focus`] áp sau đó.
 pub(crate) fn settle_overlays<Msg>(
@@ -666,24 +681,42 @@ pub(crate) fn settle_overlays<Msg>(
             runtime.set_focus(target);
         }
     }
-    for (i, node) in index.nodes.iter().enumerate() {
+    // Ngăn xếp mới theo thứ tự cây; `Some(chỉ số)` đánh dấu modal vừa mở.
+    let mut layers: Vec<(OverlayEntry, Option<usize>)> = modal_layers(&index.nodes)
+        .map(|i| {
+            let id = &index.nodes[i].id;
+            match kept.iter().position(|entry| &entry.modal == id) {
+                Some(at) => (kept.swap_remove(at), None),
+                None => (
+                    OverlayEntry {
+                        modal: id.clone(),
+                        restore: None,
+                    },
+                    Some(i),
+                ),
+            }
+        })
+        .collect();
+    for k in (0..layers.len()).rev() {
+        let Some(i) = layers[k].1 else {
+            continue;
+        };
+        let node = &index.nodes[i];
         let Behavior::Modal { initial_focus, .. } = &node.behavior else {
             continue;
         };
-        if kept.iter().any(|entry| entry.modal == node.id) {
-            continue;
-        }
-        let restore = runtime
-            .focused()
-            .filter(|focused| !focused.is_descendant_of(&node.id))
-            .cloned();
-        kept.push(OverlayEntry {
-            modal: node.id.clone(),
-            restore,
-        });
-        runtime.set_focus(initial_focus_target(index, i, initial_focus.as_ref()));
+        let first = initial_focus_target(index, i, initial_focus.as_ref());
+        let restore = if let Some((above, _)) = layers.get_mut(k + 1) {
+            // Mở dưới một modal khác: không lấy focus; modal trên trả focus vào modal này khi nó đóng.
+            std::mem::replace(&mut above.restore, first)
+        } else {
+            let saved = runtime.focused().cloned();
+            runtime.set_focus(first);
+            saved
+        };
+        layers[k].0.restore = restore.filter(|r| !r.is_descendant_of(&node.id));
     }
-    *runtime.overlays_mut() = kept;
+    *runtime.overlays_mut() = layers.into_iter().map(|(entry, _)| entry).collect();
 }
 
 /// Đường đổi focus do người dùng (nhấp, Tab, hợp phím thoát): huỷ yêu cầu focus đang chờ rồi đặt focus.
