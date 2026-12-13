@@ -33,9 +33,13 @@
 //! chúng là `pub(crate)`; quy tắc giao sự kiện ở mục "Canvas" của `//!` `dispatch`.
 //!
 //! [`tabs`] (U-TABS) có struct mô tả riêng (`TabBar`, `Tab`, `StatusBadge`) và logic sự kiện thuần.
+//!
+//! `scroll.rs` (U7) là phần riêng của `ScrollView` (cũng là biến thể sẵn có): thanh cuộn, và các bước chốt khung của cuộn;
+//! phần layout nằm ở `layouts.rs`, phần input (con lăn, phím, kéo thanh cuộn) ở `dispatch.rs`.
 
 pub mod button;
 pub mod canvas;
 pub mod label;
 pub mod panel;
+pub mod scroll;
 pub mod tabs;

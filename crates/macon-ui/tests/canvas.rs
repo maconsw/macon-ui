@@ -1347,7 +1347,9 @@ fn secondary_buttons_and_scroll_go_to_the_canvas_under_the_pointer() {
     };
     assert!(!h.app().forwarded.iter().any(canvas_side));
 
-    // Ngoài canvas: chuyển tiếp cho app như trước.
+    // Ngoài canvas: chuyển tiếp cho app như trước. Sự kiện có toạ độ dời vị trí con trỏ đã lưu (U7) và đồng bộ hover như
+    // một lần rê: con lăn ở trên đã làm canvas thành hover, nên con lăn ra ngoài là `PointerLeft` (chuyển trạng thái, ghép
+    // U7), không phải `Scroll` hay nút cho canvas.
     let outside = at(&h, 150.0, 10.0);
     h.scroll_at(outside, 1.0);
     h.send(button_event(
@@ -1355,7 +1357,7 @@ fn secondary_buttons_and_scroll_go_to_the_canvas_under_the_pointer() {
         ButtonState::Pressed,
         outside,
     ));
-    assert!(drain(&mut h).is_empty());
+    assert_eq!(drain(&mut h), [CanvasEvent::PointerLeft]);
     assert_eq!(
         h.app().forwarded.iter().filter(|e| canvas_side(e)).count(),
         2

@@ -67,11 +67,12 @@
 //! | lặp `k` ([`Keyboard::route_of`] rồi [`Keyboard::repeated`]) | không đổi; đích của lần lặp là đích của mục cùng khóa (không có mục: [`KeyDest::Nobody`]), trừ khi `on_key` dùng lần lặp ([`KeyDest::App`]) | đích của lần lặp nếu `k` có thể sinh chữ, không thì rỗng | mục là [`KeyDest::Navigation`]: điều hướng lại, huỷ |
 //! | nhả `k` ([`Keyboard::released`]) | xoá mục cùng khóa; chuyển tiếp chỉ khi đích là [`KeyDest::Forward`] | chữ của lần nhấn đó: rỗng | không đổi |
 //! | `TextInput` ([`Keyboard::take_text`]) | không đổi | lấy ra: có thì theo đích (chỉ `Forward(W)` tới W), rỗng thì theo focus | không đổi |
-//! | `RedrawRequested` chốt khung; `G` = widget bị xoá hoặc đặt lại ([`Keyboard::frame_committed`]) | `Forward(W)`, W thuộc `G` → [`KeyDest::Nobody`] | như bảng đường phím | lấy ra và giải quyết: widget có trong cây và focus được thì nhận focus, không thì bỏ |
+//! | `RedrawRequested` chốt khung; `G` = widget bị xoá hoặc đặt lại ([`Keyboard::frame_committed`]) | `Forward(W)` hoặc `Widget(W)`, W thuộc `G` → [`KeyDest::Nobody`] | như bảng đường phím | lấy ra và giải quyết: widget có trong cây và focus được thì nhận focus, không thì bỏ |
 //! | sự kiện khác ([`Keyboard::expire_text`]) | không đổi | rỗng | nhấn nút chính vào widget focus được: huỷ |
 //! | mất focus cửa sổ ([`Keyboard::window_focus_lost`]) | xoá hết | rỗng | huỷ |
 //! | `UiCx::focus(id)` | không đổi | không đổi | `id` có trong cây và focus được: huỷ (và focus ngay); có trong cây mà không focus được (vô hiệu, bị cắt, ngoài phạm vi): huỷ (từ chối, không nhớ); chưa có trong cây: đặt `id` |
 //! | `UiCx::{focus_next, focus_prev, blur}` | không đổi | không đổi | huỷ |
+//! | `UiCx::scroll_into_view` | không đổi | không đổi | giữ yêu cầu nhưng tước quyền cuộn của nó (lời gọi cuộn sau cùng thắng) |
 //!
 //! Bất biến (test mô hình tham chiếu `tests/key_routing_model.rs` kiểm): lần lặp và lần nhả được chuyển tiếp
 //! khi và chỉ khi lần nhấn đã được chuyển tiếp, tới đúng widget đã nhận lần nhấn (trừ khi widget đó bị xoá,
@@ -141,23 +142,28 @@ struct TextSlot {
 /// Yêu cầu focus đang chờ (`UiCx::focus` cho widget chưa có trong cây, không phải widget có mà không focus
 /// được). Mọi đường đổi focus khác huỷ nó; lần chốt khung kế tiếp lấy nó ra (áp dụng hoặc bỏ), nên nó không
 /// bao giờ sống qua một khung dựng thành công.
+///
+/// Việc cuộn tới widget đó không nằm ở đây: `UiCx::focus` báo `ScrollIntent::KeyboardFocus` cho bộ phân xử cuộn ngay lúc
+/// gọi (`crate::widgets::scroll`), nên giữa nó và `UiCx::scroll_into_view`, lời gọi sau cùng thắng.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct PendingFocus(Option<WidgetId>);
+pub(crate) struct PendingFocus {
+    id: Option<WidgetId>,
+}
 
 impl PendingFocus {
     /// Nhớ `id` tới lần chốt khung kế tiếp (thay yêu cầu cũ).
     pub fn request(&mut self, id: WidgetId) {
-        self.0 = Some(id);
+        self.id = Some(id);
     }
 
     /// Huỷ yêu cầu đang chờ: một đường đổi focus khác vừa chạy.
     pub fn cancel(&mut self) {
-        self.0 = None;
+        self.id = None;
     }
 
     /// Lấy yêu cầu ra để giải quyết khi chốt khung.
     pub fn take(&mut self) -> Option<WidgetId> {
-        self.0.take()
+        self.id.take()
     }
 }
 
@@ -264,12 +270,14 @@ impl Keyboard {
         self.text = None;
     }
 
-    /// Một khung vừa chốt: widget trong `gone` (bị xoá hoặc đặt lại) không còn là đích. Phím đang giữ và chữ
-    /// chờ của chúng chuyển sang "không ai nhận" (lần nhả bị nuốt: app đã tự bỏ widget; widget mới trùng id
+    /// Một khung vừa chốt: widget trong `gone` (bị xoá hoặc đặt lại) không còn là đích, dù đích đó là
+    /// [`KeyDest::Forward`] hay [`KeyDest::Widget`] (lần lặp của `Widget` còn cuộn `ScrollView`). Phím đang giữ và
+    /// chữ chờ của chúng chuyển sang "không ai nhận" (lần nhả bị nuốt: app đã tự bỏ widget; widget mới trùng id
     /// chưa từng thấy lần nhấn).
     pub fn frame_committed(&mut self, gone: &[WidgetId]) {
         let forget = |dest: &mut KeyDest| {
-            if matches!(dest, KeyDest::Forward(target) if gone.contains(target)) {
+            if matches!(dest, KeyDest::Forward(target) | KeyDest::Widget(target) if gone.contains(target))
+            {
                 *dest = KeyDest::Nobody;
             }
         };

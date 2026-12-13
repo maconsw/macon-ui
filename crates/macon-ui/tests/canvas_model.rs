@@ -519,19 +519,32 @@ impl Model {
     }
 
     /// Nút phụ hay cuộn: canvas có bộ nhận đang giữ capture; không có capture thì canvas có bộ nhận dưới con trỏ. Không
-    /// đổi hover, focus, capture hay chuỗi nhấp.
+    /// đổi focus, capture hay chuỗi nhấp.
     fn listening_target(&self, region: Region) -> Option<T> {
         self.capture
             .or_else(|| self.target(region))
             .filter(|t| self.listens(*t))
     }
 
+    /// Ghép U7 (r7, `dispatch::sync_pointer_position`): sự kiện có toạ độ (nút phụ, con lăn) ở vị trí **khác** vị trí đã
+    /// lưu dời vị trí đó và đồng bộ hover như một lần rê tới đó, trước khi định tuyến; chuyển trạng thái (`PointerLeft`
+    /// của canvas vừa thôi hover) được giao trước chính sự kiện.
+    fn positioned(&mut self, region: Region) {
+        if self.pointer != Some(region) {
+            self.pointer = Some(region);
+            self.hover = self.target(region);
+            self.sync();
+        }
+    }
+
     fn secondary(&mut self, region: Region, state: ButtonState) {
+        self.positioned(region);
         let t = self.listening_target(region);
         self.emit(t, Ev::Secondary(state));
     }
 
     fn scroll(&mut self, region: Region) {
+        self.positioned(region);
         let t = self.listening_target(region);
         self.emit(t, Ev::Scroll);
     }

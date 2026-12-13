@@ -2107,16 +2107,16 @@ fn tab_skips_a_widget_that_is_clipped_out_entirely_but_not_one_that_is_partly_vi
     assert_eq!(h.interactive_ids(), [inner("a"), inner("b")]);
     h.press("Tab");
     assert_eq!(h.focused(), Some(inner("a")));
-    h.press("Tab");
+    h.press("Shift+Tab");
     assert_eq!(
         h.focused(),
         Some(inner("b")),
-        "cắt một phần vẫn vào vòng focus"
+        "lùi từ `a` quay vòng: bỏ qua `c` (cắt hoàn toàn), tới `b` (cắt một phần vẫn vào vòng focus)"
     );
+    // U7 r4 #3: `b` được cuộn vào kèm vòng focus 2 dp (độ lệch 22, không phải 20), nên `c` lộ 2 dp (58..60): giờ nó cắt
+    // một phần và vào vòng focus.
     h.press("Tab");
-    assert_eq!(h.focused(), Some(inner("a")), "bỏ qua `c`, quay vòng");
-    h.press("Shift+Tab");
-    assert_eq!(h.focused(), Some(inner("b")));
+    assert_eq!(h.focused(), Some(inner("c")), "vừa lộ ra một phần");
     assert!(h.app().msgs.is_empty());
 }
 
