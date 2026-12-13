@@ -76,7 +76,9 @@
 //!   vùng nhìn rồi bật lại/hiện lại cùng id vẫn phát thông điệp khi nhả nút chuột đã nhấn từ trước).
 //! - Mất focus cửa sổ: huỷ capture, bỏ trạng thái nhấn và chuỗi nhấp. `PointerLeft` không huỷ capture; huỷ
 //!   khi có lần nhấn mới mà capture còn (xem [`crate::capture`]).
-//! - Nút phụ (giữa, phải...), cuộn và `ModifiersChanged` chưa widget nào xử lý nên chuyển tiếp cho app.
+//! - Nút phụ (giữa, phải...) và cuộn tới canvas có bộ nhận đang giữ capture hoặc nằm dưới con trỏ (mục "Canvas"
+//!   ngay dưới); không có canvas như thế thì chuyển tiếp cho app. `ModifiersChanged` luôn chuyển tiếp cho app (UI chỉ
+//!   ghi lại phím bổ trợ cho sự kiện con trỏ của canvas).
 //!
 //! # Canvas
 //!
