@@ -1252,27 +1252,53 @@ mod tests {
 
     #[test]
     fn bench_trees_have_the_requested_shape_and_scenarios_classify_as_labelled() {
-        // Kiểm xác định (không phụ thuộc máy) cho bench: số cặp, và bit từng kịch bản.
-        for rows in [false, true] {
-            let old = bench_tree(100, rows, 0);
-            let (n0, n1, n2) = (
+        // Kiểm xác định (không phụ thuộc máy) cho bench: hình dạng thật của cây, số cặp, và bit từng cặp.
+        fn depth(e: &El) -> usize {
+            1 + e.children().iter().map(depth).max().unwrap_or(0)
+        }
+        fn count(e: &El) -> usize {
+            1 + e.children().iter().map(count).sum::<usize>()
+        }
+        // (rows, số node, độ sâu, số lá, số nhãn) với n = 100.
+        // Phẳng: `Stack` + 99 lá (nhãn ở chỉ số chẵn: 50 nhãn, 49 nút).
+        // Hàng: `Column` + 24 `Row` + 72 lá (36 nhãn, 36 nút); `(100 - 1) / 4 = 24` hàng.
+        let cases = [(false, 100, 2, 99, 50), (true, 97, 3, 72, 36)];
+        for (rows, nodes, tree_depth, leaves, labels) in cases {
+            let (old, n0, n1, n2) = (
+                bench_tree(100, rows, 0),
                 bench_tree(100, rows, 0),
                 bench_tree(100, rows, 1),
                 bench_tree(100, rows, 2),
             );
+            for t in [&old, &n0, &n1, &n2] {
+                assert_eq!(count(t), nodes, "rows={rows}: số node");
+                assert_eq!(depth(t), tree_depth, "rows={rows}: độ sâu");
+            }
             let same = pairs(&old, &n0);
-            assert!(same.iter().all(|(o, n)| classify(o, n).is_empty()));
             let text = pairs(&old, &n1);
             let color = pairs(&old, &n2);
-            assert_eq!(same.len(), text.len());
-            assert_eq!(same.len(), color.len());
-            assert!(text.iter().any(|(o, n)| classify(o, n) == LAYOUT | PAINT));
-            assert!(
-                text.iter()
-                    .all(|(o, n)| !classify(o, n).contains(STRUCTURE))
+            for (name, set) in [("same", &same), ("text", &text), ("color", &color)] {
+                assert_eq!(set.len(), nodes, "rows={rows}, {name}: số cặp");
+            }
+            let tally = |set: &[(&El, &El)], bits: Invalidation| {
+                set.iter().filter(|(o, n)| classify(o, n) == bits).count()
+            };
+            // Không đổi: mọi cặp không bit.
+            assert_eq!(tally(&same, Invalidation::NONE), nodes, "rows={rows}");
+            // Đổi chữ: đúng các nhãn có `LAYOUT | PAINT`, mọi cặp còn lại (nút, hàng, gốc) không bit.
+            assert_eq!(tally(&text, LAYOUT | PAINT), labels, "rows={rows}");
+            assert_eq!(
+                tally(&text, Invalidation::NONE),
+                nodes - labels,
+                "rows={rows}"
             );
-            assert!(color.iter().any(|(o, n)| classify(o, n) == PAINT));
-            assert!(color.iter().all(|(o, n)| !classify(o, n).contains(LAYOUT)));
+            // Đổi màu: đúng các lá có `PAINT`, mọi cặp còn lại (hàng, gốc) không bit.
+            assert_eq!(tally(&color, PAINT), leaves, "rows={rows}");
+            assert_eq!(
+                tally(&color, Invalidation::NONE),
+                nodes - leaves,
+                "rows={rows}"
+            );
         }
     }
 }
