@@ -120,6 +120,7 @@ Hàm đã viết sẵn ở bản đầu (`translate`, `EventCtx`, `window_focus_
 
 Ngoài sáu mục trên, khi ghép đã quyết (cần PM xem):
 
+- **Lần nhấn bắt lại đúng canvas khi lần nhả trước bị mất** phát `CaptureLost` rồi mới tới lần nhấn mới.
 - **Nút phụ và `Scroll`** tới canvas **có bộ nhận** đang giữ capture hoặc dưới con trỏ; không có thì chuyển tiếp cho app như U6
   (canvas trang trí không nuốt cuộn). Nút phụ không đổi focus, không bắt capture, `click_count` luôn 1. Nút chính trên canvas
   đếm nhấp như widget tương tác (kể cả khi canvas không focus được).

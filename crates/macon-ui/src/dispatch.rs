@@ -769,8 +769,9 @@ fn press<Msg: Clone>(
     let index = env.index;
     let mut changed = false;
     // Lần nhả trước bị mất (nhả ngoài cửa sổ): bỏ capture cũ trước khi bắt đầu cái mới.
-    if let Some(stale) = env.runtime.capture_mut().press_while_captured() {
-        changed |= set_pressed(env.runtime, &stale, false);
+    let stale = env.runtime.capture_mut().press_while_captured();
+    if let Some(stale) = &stale {
+        changed |= set_pressed(env.runtime, stale, false);
     }
     match index.hit(position).filter(|node| !node.disabled) {
         None => drop_click(env),
@@ -796,7 +797,17 @@ fn press<Msg: Clone>(
         env.host.request_redraw();
     }
     // Canvas: chuyển trạng thái (focus, capture cũ) trước, rồi lần nhấn cho canvas vừa nhận capture.
-    let mut messages = transitions(env);
+    let mut messages = Vec::new();
+    // Lần nhấn bắt lại đúng canvas vừa mất lần nhả: `canvas_transitions` chỉ so chủ capture trước và sau (cùng id,
+    // không đổi) nên không thấy gì; báo lần kéo trước đã mất, trước khi lần kéo mới bắt đầu.
+    if let Some(stale) = stale
+        && env.runtime.capture().owner() == Some(&stale)
+        && env.input.canvas.capture.as_ref() == Some(&stale)
+    {
+        env.input.canvas.capture = None;
+        messages.extend(emit_to(index, &stale, CanvasEvent::CaptureLost));
+    }
+    messages.extend(transitions(env));
     if let Some(owner) = env.runtime.capture().owner().cloned() {
         let count = env.input.click_count;
         messages.extend(to_canvas(env, &owner, event, count));

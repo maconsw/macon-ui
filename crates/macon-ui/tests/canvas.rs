@@ -1509,3 +1509,54 @@ fn the_ime_area_is_absolute_while_focused_and_reported_only_when_it_changes() {
     );
     assert_eq!(host.inner.ime_area(), Some(absolute(moved_area)));
 }
+
+#[test]
+fn a_new_press_that_recaptures_the_same_canvas_reports_the_lost_drag_first() {
+    let mut h = pad(Pad::new());
+    drain(&mut h);
+    let p = at(&h, 5.0, 6.0);
+    h.send(button_event(
+        PointerButton::Primary,
+        ButtonState::Pressed,
+        p,
+    ));
+    drain(&mut h);
+    // Lần nhả bị mất (nhả ngoài cửa sổ): lần nhấn kế tiếp bắt lại cùng canvas.
+    h.send(button_event(
+        PointerButton::Primary,
+        ButtonState::Pressed,
+        p,
+    ));
+    assert_eq!(
+        drain(&mut h),
+        [
+            CanvasEvent::CaptureLost,
+            pointer(
+                PointerButton::Primary,
+                ButtonState::Pressed,
+                5.0,
+                6.0,
+                2,
+                none()
+            ),
+        ],
+        "lần kéo trước mất trước khi lần kéo mới bắt đầu"
+    );
+    h.send(button_event(
+        PointerButton::Primary,
+        ButtonState::Released,
+        p,
+    ));
+    assert_eq!(
+        drain(&mut h),
+        [pointer(
+            PointerButton::Primary,
+            ButtonState::Released,
+            5.0,
+            6.0,
+            2,
+            none()
+        )],
+        "lần nhả thật không thêm CaptureLost"
+    );
+}

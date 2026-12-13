@@ -134,7 +134,8 @@ pub enum CanvasEvent {
     },
     /// Con trỏ rời canvas.
     PointerLeft,
-    /// Canvas mất capture không do người dùng nhả (mất focus cửa sổ, widget bị gỡ).
+    /// Canvas mất capture không do người dùng nhả (mất focus cửa sổ, widget bị gỡ, lần nhấn mới khi lần nhả trước
+    /// đã mất: phát trước lần nhấn đó, kể cả khi lần nhấn mới bắt lại chính canvas này).
     CaptureLost,
     /// Cuộn.
     Scroll {
