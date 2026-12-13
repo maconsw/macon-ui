@@ -238,6 +238,33 @@ fn virtual_time_is_deterministic_across_runs() {
     assert_eq!(first.1, 2, "hai lần nhấp");
 }
 
+/// Giới hạn thời gian THẬT của một ca chạy đồng hồ ảo: rộng đủ cho nạp font trên máy chậm, hẹp hơn nhiều so với
+/// thời gian ảo của ca.
+const WALL_LIMIT: Duration = Duration::from_secs(60);
+
+/// Chạy `f`; nếu quá `limit` thời gian thật thì in lỗi và thoát tiến trình (một lời gọi đồng bộ đang ngủ thật
+/// không thể bị ngắt từ ngoài, nên không dùng được `assert` sau khi trả về). Trả kết quả của `f`.
+fn with_wall_clock_limit<T>(name: &'static str, limit: Duration, f: impl FnOnce() -> T) -> T {
+    let (done, wait) = std::sync::mpsc::channel::<()>();
+    let watchdog = std::thread::spawn(move || {
+        if wait.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            eprintln!("{name}: quá {limit:?} thời gian thật: runner không chạy đồng hồ ảo?");
+            std::process::exit(1);
+        }
+    });
+    let started = Instant::now();
+    let out = f();
+    // Lỗi gửi chỉ có nghĩa watchdog đã thoát.
+    let _ = done.send(());
+    watchdog.join().expect("watchdog");
+    assert!(
+        started.elapsed() < limit,
+        "{name}: chạy {:?} thời gian thật",
+        started.elapsed()
+    );
+    out
+}
+
 /// Đồng hồ ảo nhảy thẳng tới mốc kế tiếp: kịch bản dài một giờ ảo chạy xong (không ngủ), sự kiện kịch bản và hẹn
 /// giờ của app xen nhau đúng thứ tự mốc, và việc có mốc sau `duration` không bao giờ được phát.
 #[test]
@@ -253,12 +280,12 @@ fn virtual_time_orders_script_events_and_app_timers_and_honours_the_duration() {
         timer: Some(hour / 2),
         ..Counter::default()
     });
-    if or_skip(
-        "virtual-hour",
-        run_scripted_app(&mut ui, SIZE, script, hour),
-    )
-    .is_none()
-    {
+    // Nếu runner thoái lui sang thời gian thực, ca này chờ một giờ thật mà vẫn ra đúng thứ tự: chặn bằng đồng hồ
+    // thật (rộng đủ cho nạp font), không chỉ bằng assertion sau khi trả về.
+    let result = with_wall_clock_limit("virtual-hour", WALL_LIMIT, || {
+        run_scripted_app(&mut ui, SIZE, script, hour)
+    });
+    if or_skip("virtual-hour", result).is_none() {
         return;
     }
     // `FocusChanged` luôn tới app; hẹn giờ 30 phút nằm giữa hai mốc. (`TextInput` không có widget focus thì bị bỏ.)
