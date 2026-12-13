@@ -1,7 +1,16 @@
-//! `UiApp` trên `headless::run` thật (không vẽ, đồng hồ thật, có thời hạn): chứng minh `impl UiHost for Context` dùng
-//! được trong vòng lặp của engine và `Proxy` từ luồng nền đánh thức app. Cần font hệ thống (thiếu thì in
-//! `SKIPPED`, trừ khi đặt `MACON_REQUIRE_GPU`); không cần GPU vì `with_draw(false)`.
+//! `UiApp` trên `headless::run` thật (không vẽ, đồng hồ thật, KHÔNG có thời hạn): chứng minh `impl UiHost for
+//! Context` dùng được trong vòng lặp của engine và `Proxy` từ luồng nền đánh thức app. Cần font hệ thống (thiếu
+//! thì in `SKIPPED`, trừ khi đặt `MACON_REQUIRE_GPU`); không cần GPU vì `with_draw(false)`.
+//!
+//! Tất định, không phụ thuộc đồng hồ tường: luồng đánh thức chỉ được tạo trong callback của app (app đã chạy
+//! trong vòng lặp, `Proxy` chưa đóng) và gọi `wake` ngay; app chỉ `exit` khi nhận `Woken`, và không có
+//! `duration` nên vòng lặp chỉ dừng qua `exit`. Vì vậy `wake` luôn tới trước `Proxy::close` và `Woken` luôn
+//! được phát. (Trước đây có `duration` 20 s: engine tính mốc hết hạn TRƯỚC khi nạp font hệ thống, nên khi nạp
+//! font chậm quá 20 s, như đã gặp trên Windows CI, vòng lặp bắt đầu khi đã quá hạn: chỉ còn `Resized` được
+//! phát, khung và `Woken` có mốc sau hạn bị bỏ, và `wake` 50 ms sau gặp `Proxy` đã đóng.)
 
+use std::io::Write as _;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -21,17 +30,15 @@ type Log = Arc<Mutex<Vec<String>>>;
 /// Các luồng đánh thức đang chạy; test join chúng để lỗi `wake` hoặc panic của luồng nền thành lỗi test.
 type Wakers = Arc<Mutex<Vec<JoinHandle<Result<(), String>>>>>;
 
-/// Thời hạn tối đa của vòng lặp. Đây là lưới an toàn độc lập với `Woken`: nếu wake mất hoặc luồng nền
-/// không chạy thì engine tự dừng ở hạn này và test báo lỗi (thay vì treo CI). Đồng hồ ảo không dùng được
-/// ở đây: nó nhảy ngay tới hạn nên vòng lặp kết thúc trước khi luồng thật kịp gọi `wake`.
-const DEADLINE: Duration = Duration::from_secs(20);
+/// Chỉ để phát hiện TREO (wake bị mất trong engine), không quyết định đỗ/trượt: chạy xong thì canh gác thoát
+/// ngay. Không dùng `HeadlessConfig::duration` cho việc này vì hạn đó tính cả lúc nạp font (xem đầu tệp).
+const HANG_LIMIT: Duration = Duration::from_secs(300);
 
-/// Đánh thức vòng lặp từ một luồng nền sau `delay`; kết quả của `wake` được trả qua `JoinHandle`.
-fn spawn_waker(proxy: Proxy, wakers: &Wakers, delay: Duration) {
-    let handle = std::thread::spawn(move || {
-        std::thread::sleep(delay);
-        proxy.wake().map_err(|e| format!("{e:?}"))
-    });
+/// Đánh thức vòng lặp từ một luồng nền. Chỉ gọi trong callback của app: khi đó vòng lặp đang chạy nên
+/// `Proxy` chưa đóng, và app chưa thể thoát trước khi nhận `Woken` này. Kết quả của `wake` trả qua
+/// `JoinHandle`.
+fn spawn_waker(proxy: Proxy, wakers: &Wakers) {
+    let handle = std::thread::spawn(move || proxy.wake().map_err(|e| format!("{e:?}")));
     wakers.lock().unwrap().push(handle);
 }
 
@@ -66,7 +73,7 @@ impl Ui for WakeApp {
         match event {
             PlatformEvent::Resized { .. } => {
                 let proxy = cx.proxy().expect("Context luôn có Proxy");
-                spawn_waker(proxy, &self.wakers, Duration::from_millis(50));
+                spawn_waker(proxy, &self.wakers);
             }
             PlatformEvent::Woken => cx.exit(),
             _ => {}
@@ -75,15 +82,37 @@ impl Ui for WakeApp {
     }
 }
 
+/// Không có `duration`: vòng lặp chỉ dừng khi app gọi `exit` (sau `Woken`), không bao giờ do đồng hồ.
 fn config() -> HeadlessConfig {
     HeadlessConfig::new(Size::new(320.0, 200.0))
         .with_time(TimeMode::Real)
-        .with_duration(Some(DEADLINE))
+        .with_duration(None)
+}
+
+/// Canh gác treo: quá [`HANG_LIMIT`] mà `run` chưa trả về thì in lý do ra stderr thật (bỏ qua phần chụp
+/// output của test) và kết thúc tiến trình với mã lỗi, thay vì để CI treo. Thả `Sender` trả về (khi chạy
+/// xong) làm luồng canh gác thoát ngay.
+fn spawn_hang_guard(name: &'static str) -> (mpsc::Sender<()>, JoinHandle<()>) {
+    let (done, finished) = mpsc::channel::<()>();
+    let guard = std::thread::spawn(move || {
+        if let Err(RecvTimeoutError::Timeout) = finished.recv_timeout(HANG_LIMIT) {
+            let _ = writeln!(
+                std::io::stderr(),
+                "{name}: headless::run chưa trả về sau {HANG_LIMIT:?}: Woken không tới app (wake bị mất?)"
+            );
+            std::process::exit(101);
+        }
+    });
+    (done, guard)
 }
 
 /// Chạy; `None` nếu máy không có font (CI đặt `MACON_REQUIRE_GPU` thì là lỗi).
-fn run_or_skip(app: impl macon_ui::engine::platform::App) -> Option<()> {
-    match headless::run(config(), app, |_| panic!("app này không được vẽ")) {
+fn run_or_skip(name: &'static str, app: impl macon_ui::engine::platform::App) -> Option<()> {
+    let (done, guard) = spawn_hang_guard(name);
+    let result = headless::run(config(), app, |_| panic!("app này không được vẽ"));
+    drop(done);
+    guard.join().expect("luồng canh gác treo đã panic");
+    match result {
         Ok(()) => Some(()),
         Err(Error::Font(e)) => {
             assert!(
@@ -106,7 +135,7 @@ fn proxy_wake_from_a_background_thread_reaches_the_app_hook() {
         wakers: wakers.clone(),
     })
     .with_draw(false);
-    if run_or_skip(app).is_none() {
+    if run_or_skip("proxy_wake", app).is_none() {
         return;
     }
     join_wakers(&wakers);
@@ -153,10 +182,11 @@ fn ui_app_runs_the_whole_pipeline_on_the_real_context_without_drawing() {
         A::Msg: Clone + 'static,
     {
         fn event(&mut self, event: PlatformEvent, ctx: &mut macon_ui::engine::platform::Context) {
-            // Chỉ đánh thức một lần: sau `exit` một `wake` thứ hai có thể lỗi hợp lệ.
+            // Chỉ đánh thức một lần: sau `exit` một `wake` thứ hai có thể lỗi hợp lệ. Đánh thức ở khung đầu
+            // nên `Woken` (và `exit`) luôn tới sau khung đó.
             if matches!(event, PlatformEvent::RedrawRequested) && !self.2 {
                 self.2 = true;
-                spawn_waker(ctx.proxy(), &self.1, Duration::ZERO);
+                spawn_waker(ctx.proxy(), &self.1);
             }
             let redraw = matches!(event, PlatformEvent::RedrawRequested);
             self.0.handle(event, ctx);
@@ -182,7 +212,7 @@ fn ui_app_runs_the_whole_pipeline_on_the_real_context_without_drawing() {
         false,
         frame.clone(),
     );
-    if run_or_skip(app).is_none() {
+    if run_or_skip("whole_pipeline", app).is_none() {
         return;
     }
     join_wakers(&wakers);
