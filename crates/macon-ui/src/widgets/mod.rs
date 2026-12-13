@@ -13,12 +13,17 @@
 //! 5. một nhánh trong `match` của `paint.rs`;
 //! 6. một nhánh trong `match` của `dispatch.rs`.
 //!
-//! Chỗ 5 và 6 chỉ áp dụng khi `paint.rs`/`dispatch.rs` đã có `match` trên `ElementKind` (hiện chưa:
-//! `paint` còn giữ chỗ, `dispatch` là khung rỗng; U4 và U6 thêm). Cộng thêm một dòng `pub mod <tên>;` ở
-//! cuối tệp này. Các `match` ở trên cố ý **không có nhánh `_`** để thiếu nhánh là lỗi biên dịch.
+//! Chỗ 5 và 6 chỉ áp dụng khi `paint.rs`/`dispatch.rs` đã có `match` trên `ElementKind` (`paint` đã có từ
+//! U4; `dispatch` còn là khung rỗng cho tới U6). Cộng thêm một dòng `pub mod <tên>;` ở cuối tệp này. Các `match` ở trên cố ý **không có nhánh `_`** để thiếu nhánh là lỗi biên dịch.
 //!
 //! Ghi chú thay đổi API vào `changes/<WP>.md` (mỗi WP một tệp), mọi mục `pub` có `///` bắt đầu bằng
 //! `Experimental:`, không thêm dependency, không `unsafe`.
 //!
-//! Hiện chưa có widget nào ở đây: `Label`, `Button`, `Panel`... là các biến thể sẵn có của
-//! `ElementKind` (U4 chuyển phần vẽ của chúng vào `panel.rs`, `label.rs`, `button.rs`).
+//! Hiện có phần vẽ của `Panel` (`panel.rs`, cũng dùng cho các vùng chứa và nền của nhãn), `Label` (`label.rs`)
+//! và `Button` (`button.rs`): chúng là các biến thể sẵn có của
+//! [`ElementKind`](crate::components::ElementKind), nên chưa có struct mô tả hay builder riêng; hàm vẽ là
+//! `pub(crate)` và do [`paint`](crate::paint::paint) gọi.
+
+pub mod button;
+pub mod label;
+pub mod panel;

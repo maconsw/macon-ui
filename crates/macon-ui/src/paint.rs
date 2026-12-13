@@ -1,13 +1,35 @@
-//! Vẽ cây phần tử đã có layout thành [`DisplayList`] của engine.
+//! Vẽ cây phần tử đã có layout thành [`DisplayList`] của engine (U4: Panel, Label, Button).
 //!
-//! Hiện là bản **giữ chỗ** (U-SKEL): chỉ vẽ một hình chữ nhật nền theo theme. U4 thay bằng vẽ Panel/Label/Button.
+//! # Thứ tự vẽ
+//! Một hình chữ nhật nền `background` phủ gốc, rồi duyệt trước (cha trước con, cùng thứ tự với
+//! [`resolve_ids`](crate::runtime::resolve_ids) và [`LayoutTree`]); vòng focus vẽ **sau cùng** để không bị
+//! anh em đè lên. Hàm vẽ từng loại widget nằm ở `crate::widgets` (`panel`, `label`, `button`).
+//!
+//! # Clip phẳng
+//! Engine không có transform và clip lồng nhau là giao các vùng, nên paint không dựng cây clip theo cây
+//! phần tử. Mỗi phần tử mang sẵn vùng thấy được đã giao với mọi tổ tiên ([`LayoutNode::clip`]); các lệnh
+//! liên tiếp có cùng vùng thành một nhóm `ClipGroup` **ở cấp trên cùng**, khi vùng đổi thì mở nhóm mới để
+//! giữ nguyên thứ tự vẽ. Vì vậy độ sâu `ClipGroup` luôn là 1 (không bao giờ lồng).
+//!
+//! # Màu chữ
+//! Chữ mặc định lấy màu "trên" nền (`on_background`, `on_surface`, `on_primary`) của tổ tiên gần nhất có
+//! vẽ nền, nên chữ trên panel `Primary` không bị mất tương phản; `StyleProps::color` đè lên. Nhãn có nền
+//! đặc riêng (`.surface(..)`) thì chữ lấy màu "trên" chính nền đó chứ không phải nền của tổ tiên.
+//!
+//! # Vô hiệu
+//! `disabled` nhân alpha `state_layers.disabled` của **mọi** màu phần tử đó phát ra: nền, viền và chữ (cả
+//! panel/vùng chứa/nhãn lẫn nút); nút còn bỏ lớp hover/pressed và vòng focus.
 
-use crate::components::Element;
-use crate::engine::display_list::{DisplayList, RectPrimitive};
+use crate::components::{BorderRole, Element, ElementKind, StyleProps, SurfaceRole};
+use crate::engine::display_list::{
+    ClipGroup, ClipShape, DisplayList, Primitive, RectPrimitive, TextPrimitive,
+};
+use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::id::WidgetId;
-use crate::layouts::LayoutTree;
+use crate::layouts::{Insets, LayoutNode, LayoutTree, effective_padding, snap_to_pixel};
 use crate::runtime::UiRuntime;
-use crate::themes::Theme;
+use crate::themes::{ColorRole, Theme};
+use crate::widgets::{button, label, panel};
 use std::fmt;
 
 /// Experimental: Đầu vào của [`paint`].
@@ -68,22 +90,335 @@ impl fmt::Display for PaintError {
 
 impl std::error::Error for PaintError {}
 
-/// Experimental: Dựng `DisplayList` cho cây `root` với `layout` đã tính. **Bản giữ chỗ**: một hình chữ
-/// nhật nền (màu `background` của theme) phủ nút gốc; layout rỗng hoặc gốc có diện tích 0 thì trả danh sách
-/// rỗng. Không panic với đầu vào bất kỳ.
+/// Experimental: Dựng `DisplayList` cho cây `root` với `layout` đã tính (xem phần đầu module về thứ tự vẽ,
+/// clip phẳng và màu chữ).
+///
+/// - `layout` phải được tính từ chính `root` (cùng thứ tự duyệt trước); phần tử mà nút layout tương ứng
+///   không có hoặc khác loại thì bị bỏ qua (không panic).
+/// - Widget có rect rỗng (rộng hoặc cao ≤ 0, không hữu hạn) hoặc nằm hoàn toàn ngoài vùng clip của nó
+///   không phát primitive nào.
+/// - Trạng thái hover/pressed lấy từ `runtime` (theo `WidgetId` của layout).
+/// - Layout rỗng trả danh sách rỗng.
+///
+/// Lỗi: [`PaintError::Clip`] nếu một vùng clip không hữu hạn.
 pub fn paint<Msg>(
     root: &Element<Msg>,
     layout: &LayoutTree,
     runtime: &UiRuntime,
     input: &PaintInput<'_>,
 ) -> Result<DisplayList, PaintError> {
-    let _ = (root, runtime); // U4 dùng cây phần tử và state hover/press.
-    let mut list = DisplayList::new();
-    if let Some(node) = layout.nodes().first() {
-        let size = node.rect.size;
-        if size.width > 0.0 && size.height > 0.0 {
-            list.push_rect(RectPrimitive::new(node.rect, input.theme.colors.background));
+    let nodes = layout.nodes();
+    let Some(root_node) = nodes.first() else {
+        return Ok(DisplayList::new());
+    };
+    let mut painter = Painter::new(input.theme, input.scale_factor);
+    if has_area(root_node.rect) {
+        painter.rect(RectPrimitive::new(
+            root_node.rect,
+            input.theme.colors.background,
+        ));
+    }
+
+    let mut ring: Option<FocusRing> = None;
+    // Duyệt trước bằng ngăn xếp tường minh, mang theo nền gần nhất có vẽ.
+    let mut stack: Vec<(&Element<Msg>, SurfaceRole)> = vec![(root, SurfaceRole::Background)];
+    let mut index = 0usize;
+    while let Some((element, backdrop)) = stack.pop() {
+        let i = index;
+        index += 1;
+        let mut child_backdrop = backdrop;
+        if let Some(node) = nodes.get(i)
+            && node.tag == element.tag()
+            && visible(node)
+        {
+            let state = runtime.state(&node.id);
+            let mut ctx = NodeCtx {
+                node,
+                style: element.style_props(),
+                padding: effective_padding(element, input.theme),
+                hovered: state.is_some_and(|s| s.hovered),
+                pressed: state.is_some_and(|s| s.pressed),
+                backdrop,
+            };
+            painter.set_clip(node.clip);
+            let painted = match element.kind() {
+                ElementKind::Label { text } => {
+                    let surface = panel::paint_surface(&mut painter, &ctx, 0.0);
+                    // Chữ nằm trên nền của chính nhãn nếu nền đó đặc; nền trong suốt thì chữ vẫn nằm
+                    // trên nền của tổ tiên.
+                    if let Some(role) = surface.filter(|role| painter.is_opaque(*role)) {
+                        ctx.backdrop = role;
+                    }
+                    label::paint(&mut painter, &ctx, text);
+                    surface
+                }
+                ElementKind::Button { label, .. } => {
+                    button::paint(&mut painter, &ctx, label);
+                    None
+                }
+                ElementKind::Panel => {
+                    panel::paint_surface(&mut painter, &ctx, input.theme.radius.medium)
+                }
+                ElementKind::Row
+                | ElementKind::Column
+                | ElementKind::Stack
+                | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
+            };
+            if let Some(surface) = painted {
+                child_backdrop = surface;
+            }
+            if input.window_focused
+                && input.focused == Some(&node.id)
+                && !ctx.style.disabled
+                && let Some(found) = focus_ring(&painter, &ctx, element, parent_clip(nodes, node))
+            {
+                ring = Some(found);
+            }
+        }
+        for child in element.children().iter().rev() {
+            stack.push((child, child_backdrop));
         }
     }
-    Ok(list)
+
+    if let Some(ring) = ring {
+        painter.set_clip(ring.clip);
+        painter.rect(ring.rect);
+    }
+    painter.finish()
+}
+
+/// Widget này có thể phát primitive: rect có diện tích và không bị clip hết.
+fn visible(node: &LayoutNode) -> bool {
+    has_area(node.rect) && node.clip.is_none_or(|clip| overlaps(node.rect, clip))
+}
+
+/// Vòng focus đã dựng, chờ vẽ sau cùng.
+struct FocusRing {
+    rect: RectPrimitive,
+    clip: Option<Rect>,
+}
+
+/// Vùng clip của cha (không tính vùng của chính nút): vòng focus của một `ScrollView` nằm ngoài rect của
+/// nó nên không được cắt theo clip của chính nó.
+fn parent_clip(nodes: &[LayoutNode], node: &LayoutNode) -> Option<Rect> {
+    node.parent
+        .and_then(|p| nodes.get(p))
+        .and_then(|parent| parent.clip)
+}
+
+/// Vòng focus của widget: viền `focus_ring_width` màu `focus_ring` nằm ngoài rect (nới đúng bằng độ dày),
+/// bo góc cộng thêm độ dày, cắt theo `clip` (vùng clip của tổ tiên). `None` nếu vòng nằm hoàn toàn ngoài
+/// `clip`.
+fn focus_ring<Msg>(
+    painter: &Painter<'_>,
+    ctx: &NodeCtx<'_>,
+    element: &Element<Msg>,
+    clip: Option<Rect>,
+) -> Option<FocusRing> {
+    let theme = painter.theme;
+    let width = match theme.controls.focus_ring_width {
+        w if w.is_finite() && w > 0.0 => w,
+        _ => 2.0,
+    };
+    let own = ctx.node.rect;
+    let x1 = painter.snap(own.origin.x - width);
+    let y1 = painter.snap(own.origin.y - width);
+    let x2 = painter.snap(own.origin.x + own.size.width + width);
+    let y2 = painter.snap(own.origin.y + own.size.height + width);
+    let rect = Rect::new(
+        Point::new(x1, y1),
+        Size::new((x2 - x1).max(0.0), (y2 - y1).max(0.0)),
+    );
+    if !has_area(rect) || clip.is_some_and(|clip| !overlaps(rect, clip)) {
+        return None;
+    }
+    let default_radius = match element.kind() {
+        ElementKind::Panel => theme.radius.medium,
+        ElementKind::Button { .. } => theme.radius.small,
+        ElementKind::Label { .. }
+        | ElementKind::Row
+        | ElementKind::Column
+        | ElementKind::Stack
+        | ElementKind::ScrollView => 0.0,
+    };
+    let radius = corner_radius(ctx.style, default_radius) + width;
+    Some(FocusRing {
+        rect: RectPrimitive::new(rect, Color::new(0.0, 0.0, 0.0, 0.0))
+            .rounded(radius)
+            .bordered(width, theme.colors.focus_ring),
+        clip,
+    })
+}
+
+/// Hình chữ nhật có diện tích dương và hữu hạn.
+pub(crate) fn has_area(rect: Rect) -> bool {
+    let finite = [
+        rect.origin.x,
+        rect.origin.y,
+        rect.size.width,
+        rect.size.height,
+    ]
+    .iter()
+    .all(|v| v.is_finite());
+    finite && rect.size.width > 0.0 && rect.size.height > 0.0
+}
+
+/// Hai hình chữ nhật có phần chung có diện tích dương.
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.origin.x < b.origin.x + b.size.width
+        && b.origin.x < a.origin.x + a.size.width
+        && a.origin.y < b.origin.y + b.size.height
+        && b.origin.y < a.origin.y + a.size.height
+}
+
+/// Khoảng đệm không âm, hữu hạn (giá trị xấu thành 0).
+pub(crate) fn non_negative(v: f32) -> f32 {
+    if v.is_finite() { v.max(0.0) } else { 0.0 }
+}
+
+/// Bán kính bo góc: `style.radius` nếu hợp lệ, ngược lại `default`.
+pub(crate) fn corner_radius(style: &StyleProps, default: f32) -> f32 {
+    style
+        .radius
+        .filter(|r| r.is_finite() && *r >= 0.0)
+        .unwrap_or(default)
+}
+
+/// Nhân alpha của `color` với `factor` (kẹp vào [0, 1]).
+pub(crate) fn scale_alpha(color: Color, factor: f32) -> Color {
+    Color::new(
+        color.r,
+        color.g,
+        color.b,
+        (color.a * factor).clamp(0.0, 1.0),
+    )
+}
+
+/// Ngữ cảnh vẽ của một nút layout.
+pub(crate) struct NodeCtx<'a> {
+    pub(crate) node: &'a LayoutNode,
+    pub(crate) style: &'a StyleProps,
+    pub(crate) padding: Insets,
+    pub(crate) hovered: bool,
+    pub(crate) pressed: bool,
+    /// Nền gần nhất có vẽ ở các tổ tiên (quyết định màu chữ mặc định).
+    pub(crate) backdrop: SurfaceRole,
+}
+
+/// Bộ gom lệnh vẽ, chia thành đoạn theo vùng clip (xem phần "Clip phẳng" ở đầu module).
+pub(crate) struct Painter<'a> {
+    pub(crate) theme: &'a Theme,
+    scale: f32,
+    clip: Option<Rect>,
+    segments: Vec<(Option<Rect>, Vec<Primitive>)>,
+}
+
+impl<'a> Painter<'a> {
+    fn new(theme: &'a Theme, scale: f32) -> Self {
+        Self {
+            theme,
+            scale,
+            clip: None,
+            segments: Vec::new(),
+        }
+    }
+
+    /// Đặt vùng clip cho các lệnh sau.
+    fn set_clip(&mut self, clip: Option<Rect>) {
+        self.clip = clip;
+    }
+
+    /// Làm tròn vào pixel vật lý.
+    pub(crate) fn snap(&self, v: f32) -> f32 {
+        snap_to_pixel(v, self.scale)
+    }
+
+    /// Thêm hình chữ nhật.
+    pub(crate) fn rect(&mut self, rect: RectPrimitive) {
+        self.push(Primitive::Rect(rect));
+    }
+
+    /// Thêm đoạn chữ.
+    pub(crate) fn text(&mut self, text: TextPrimitive) {
+        self.push(Primitive::Text(text));
+    }
+
+    fn push(&mut self, primitive: Primitive) {
+        match self.segments.last_mut() {
+            Some((clip, primitives)) if *clip == self.clip => primitives.push(primitive),
+            _ => self.segments.push((self.clip, vec![primitive])),
+        }
+    }
+
+    /// Màu của một vai trò nền; `None` với `SurfaceRole::None`.
+    pub(crate) fn surface_color(&self, role: SurfaceRole) -> Option<Color> {
+        let colors = &self.theme.colors;
+        match role {
+            SurfaceRole::None => None,
+            SurfaceRole::Background => Some(colors.background),
+            SurfaceRole::Surface => Some(colors.surface),
+            SurfaceRole::SurfaceVariant => Some(colors.surface_variant),
+            SurfaceRole::Primary => Some(colors.primary),
+            SurfaceRole::Selection => Some(colors.selection),
+        }
+    }
+
+    /// Vai trò nền có màu đặc (alpha 1) trong theme hiện tại.
+    pub(crate) fn is_opaque(&self, role: SurfaceRole) -> bool {
+        self.surface_color(role).is_some_and(|c| c.a >= 1.0)
+    }
+
+    /// Độ dày và màu của một vai trò viền; `None` với `BorderRole::None`.
+    pub(crate) fn border_of(&self, role: BorderRole) -> Option<(f32, Color)> {
+        let width = self.theme.controls.outline_width;
+        match role {
+            BorderRole::None => None,
+            BorderRole::Decorative => Some((width, self.theme.colors.border)),
+            BorderRole::Outline => Some((width, self.theme.colors.outline)),
+        }
+    }
+
+    /// Màu chữ của nút: màu tường minh, hoặc màu "trên" nền gần nhất; mờ đi khi vô hiệu.
+    pub(crate) fn text_color(&self, ctx: &NodeCtx<'_>) -> Color {
+        let role = ctx.style.color.unwrap_or(match ctx.backdrop {
+            SurfaceRole::Primary => ColorRole::OnPrimary,
+            SurfaceRole::Surface | SurfaceRole::SurfaceVariant | SurfaceRole::Selection => {
+                ColorRole::OnSurface
+            }
+            SurfaceRole::Background | SurfaceRole::None => ColorRole::OnBackground,
+        });
+        self.fade(self.theme.colors.role(role), ctx.style.disabled)
+    }
+
+    /// Mờ `color` theo alpha vô hiệu của theme nếu `disabled`.
+    pub(crate) fn fade(&self, color: Color, disabled: bool) -> Color {
+        if disabled {
+            scale_alpha(color, self.theme.colors.state_layers.disabled)
+        } else {
+            color
+        }
+    }
+
+    fn finish(self) -> Result<DisplayList, PaintError> {
+        let mut out = DisplayList::new();
+        for (clip, primitives) in self.segments {
+            let Some(clip) = clip else {
+                for primitive in primitives {
+                    out.push(primitive);
+                }
+                continue;
+            };
+            if !(clip.size.width > 0.0 && clip.size.height > 0.0) {
+                continue; // vùng clip rỗng: mọi thứ trong đó vô hình
+            }
+            let mut content = DisplayList::new();
+            for primitive in primitives {
+                content.push(primitive);
+            }
+            let group = ClipGroup::new(ClipShape::Rect(clip), content)
+                .map_err(|e| PaintError::Clip(e.to_string()))?;
+            out.push_clip(group);
+        }
+        Ok(out)
+    }
 }
