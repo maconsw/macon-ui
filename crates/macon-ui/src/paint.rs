@@ -13,7 +13,8 @@
 //!
 //! # Màu chữ
 //! Chữ mặc định lấy màu "trên" nền (`on_background`, `on_surface`, `on_primary`) của tổ tiên gần nhất có
-//! vẽ nền, nên chữ trên panel `Primary` không bị mất tương phản; `StyleProps::color` đè lên.
+//! vẽ nền, nên chữ trên panel `Primary` không bị mất tương phản; `StyleProps::color` đè lên. Nhãn có nền
+//! đặc riêng (`.surface(..)`) thì chữ lấy màu "trên" chính nền đó chứ không phải nền của tổ tiên.
 
 use crate::components::{BorderRole, Element, ElementKind, StyleProps, SurfaceRole};
 use crate::engine::display_list::{
@@ -127,7 +128,7 @@ pub fn paint<Msg>(
             && visible(node)
         {
             let state = runtime.state(&node.id);
-            let ctx = NodeCtx {
+            let mut ctx = NodeCtx {
                 node,
                 style: element.style_props(),
                 padding: effective_padding(element, input.theme),
@@ -139,6 +140,11 @@ pub fn paint<Msg>(
             let painted = match element.kind() {
                 ElementKind::Label { text } => {
                     let surface = panel::paint_surface(&mut painter, &ctx, 0.0);
+                    // Chữ nằm trên nền của chính nhãn nếu nền đó đặc; nền trong suốt thì chữ vẫn nằm
+                    // trên nền của tổ tiên.
+                    if let Some(role) = surface.filter(|role| painter.is_opaque(*role)) {
+                        ctx.backdrop = role;
+                    }
                     label::paint(&mut painter, &ctx, text);
                     surface
                 }
@@ -351,6 +357,11 @@ impl<'a> Painter<'a> {
             SurfaceRole::Primary => Some(colors.primary),
             SurfaceRole::Selection => Some(colors.selection),
         }
+    }
+
+    /// Vai trò nền có màu đặc (alpha 1) trong theme hiện tại.
+    pub(crate) fn is_opaque(&self, role: SurfaceRole) -> bool {
+        self.surface_color(role).is_some_and(|c| c.a >= 1.0)
     }
 
     /// Độ dày và màu của một vai trò viền; `None` với `BorderRole::None`.

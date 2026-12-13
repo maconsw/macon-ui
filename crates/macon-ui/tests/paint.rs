@@ -868,6 +868,43 @@ fn label_colour_follows_the_nearest_painted_backdrop() {
 }
 
 #[test]
+fn label_with_its_own_surface_takes_text_colour_from_it() {
+    for theme_of in [Theme::light, Theme::dark] {
+        let theme = theme_of();
+        let c = &theme.colors;
+        let cases = [
+            (SurfaceRole::Primary, c.on_primary),
+            (SurfaceRole::Surface, c.on_surface),
+            (SurfaceRole::SurfaceVariant, c.on_surface),
+            (SurfaceRole::Selection, c.on_surface),
+        ];
+        for (role, want) in cases {
+            // Nhãn có nền riêng ngay trên nền cửa sổ (tổ tiên không vẽ nền nào).
+            let scene = Scene::new(
+                El::column(vec![El::label("nhãn có nền").surface(role)]),
+                (200.0, 60.0),
+                1.0,
+                theme_of(),
+            );
+            let list = scene.paint();
+            assert_eq!(texts(&list)[0].color, want, "{role:?}");
+            assert_clean(&list, &scene.theme, &format!("nhãn nền {role:?}"));
+        }
+    }
+}
+
+#[test]
+fn label_with_transparent_surface_keeps_the_ancestor_backdrop() {
+    let theme = Theme::light();
+    let scene = Scene::light(
+        El::panel(vec![El::label("trên primary").surface(SurfaceRole::None)])
+            .surface(SurfaceRole::Primary),
+        (200.0, 80.0),
+    );
+    assert_eq!(texts(&scene.paint())[0].color, theme.colors.on_primary);
+}
+
+#[test]
 fn explicit_colour_overrides_the_backdrop() {
     let theme = Theme::light();
     let scene = Scene::light(
