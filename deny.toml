@@ -19,6 +19,13 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.9
+# Ngoại lệ THEO TÊN CRATE, không thêm BSL-1.0 vào `allow` chung: cùng quyết định với macon-engine/deny.toml (ADR 0016 QĐ-9 và
+# mục 9.1, chủ dự án duyệt 2026-12-13). `arboard` (MIT OR Apache-2.0, clipboard văn bản) vào qua macon-engine kể từ
+# rev d27c7bf và kéo hai crate BSL-1.0 trên Windows. Bản sau của hai crate đổi giấy phép thì `cargo deny` vẫn báo.
+exceptions = [
+    { name = "clipboard-win", allow = ["BSL-1.0"] },
+    { name = "error-code", allow = ["BSL-1.0"] },
+]
 
 [bans]
 multiple-versions = "warn"
