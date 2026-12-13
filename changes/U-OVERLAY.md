@@ -66,6 +66,7 @@ focus được, không có trong `interactive_ids`); r1 áp cho cây con của m
 | Nút trong modal **dưới** (bị modal khác che), mở trước hay sau modal trên | thuộc scrim của modal trên | `on_dismiss` của modal **trên** | `on_dismiss` của modal **trên** | không vào vòng | không focus được nên không nhận |
 | Nút ở lớp nền (bị modal che) | thuộc scrim | `on_dismiss` | `on_dismiss` | không vào vòng | không focus được (đang focus thì mất focus khi modal mở) |
 | Nút trong modal **ngoài viewport** (nội dung cao hơn cửa sổ) | không trúng | không click | (như hàng 1, theo widget đang focus) | bỏ qua | không focus được |
+| **Cả modal** ngoài viewport / bị clip hết (`reachable_rect` rỗng; overlay-r6) | nền **vẫn bị chặn** (không widget nào trúng, kể cả modal) | không click | `on_dismiss` của modal đó (Esc không cần focus) | không ai nhận focus, không lọt ra nền | không focus được; nền mất focus khi modal mở, đóng thì trả về nền |
 | Mở modal **dưới** khi modal trên đang mở | | | | focus ở modal trên không đổi | |
 | Đóng modal trên cùng | | | | focus về nơi đã lưu: widget cũ trong modal ngay dưới, hoặc (nếu modal dưới mở sau) widget đầu/`initial_focus` của nó | |
 
@@ -387,3 +388,23 @@ ai giữ focus, đúng như hàng "modal không có widget" sẵn có (không "t
 
 Các chỗ khác dùng `nodes[root..end]` cho modal: chỉ `initial_focus_target`; `settle_overlays`/`modal_layers`/`focus_scope_root`
 dùng nút modal làm gốc phạm vi (cần giữ gốc), còn thứ tự focus lọc theo cờ `focusable` đã tắt cho modal.
+
+## Review overlay-r6: phát hiện → quy tắc → test
+
+Cả ba phát hiện đã được kiểm trên mã trước khi sửa và đều đúng (#2 đúng ở chỗ chính sách chưa được nêu và chưa có test; hành
+vi thực tế đã là "vẫn chặn nền", xem dưới). Một định nghĩa duy nhất của vùng với tới được: `layouts::reachable_rect(rect,
+clip, viewport)` = `rect` giao `clip` giao `viewport` (rect của gốc). Hit-test (`InputNode::contains`, `InputIndex::hit_region`),
+cờ `empty` của chỉ mục input (thứ tự focus, `interactive_ids`) và `audit_targets` (qua `LayoutTree::reachable_rect`) đều gọi
+đúng hàm này; `LayoutNode::visible_rect` (chỉ `rect` giao `clip`) bị bỏ.
+
+**Chính sách modal vô hình (chọn MỘT):** modal không có vùng với tới được **vẫn là phạm vi input** (vẫn chặn nền), không bị
+loại khỏi `modal_layers`. Lý do: an toàn. Loại nó thì nền nhận Tab, nhấp và phím trong lúc app tin rằng một modal đang chặn
+nó, mà người dùng không thấy modal để đóng. Vì mọi widget trong modal đó có vùng rỗng, không ai nhận focus (focus rơi về không
+ai), hit-test không trúng gì, còn Esc vẫn phát `on_dismiss` của modal (`top_modal`, không cần focus) nên người dùng thoát
+được. Hành vi này đã đúng trước r6; r6 ghi lại thành chính sách và thêm test.
+
+| # | Phát hiện (Codex) | Bất biến sau khi sửa | Test |
+|---|---|---|---|
+| 1 (nên sửa) | Hit-test cắt theo cửa sổ nhưng `audit_targets` dùng `visible_rect` (không cắt theo cửa sổ): nút 40 x 40 chỉ còn 4 x 40 trong cửa sổ vẫn được đo 40 x 40 | Cùng một hàm `reachable_rect` cho hit-test, `empty`, `hit_region` và audit; audit đo theo cửa sổ là rect của nút đầu tiên của layout | `the_target_is_measured_through_the_window_edge` (`testing/targets.rs`) |
+| 2 (nên sửa) | `modal_layers` không xét vùng rỗng: modal ngoài cửa sổ vẫn là phạm vi focus/hit-test | Chính sách trên: vẫn chặn nền; không focus; Esc đóng; đóng thì focus về nền | `a_modal_clipped_out_of_the_window_still_blocks_the_base_and_esc_closes_it` (`tests/modal.rs`) |
+| 3 (nhỏ) | Rustdoc `widgets::modal` ghi "chưa có bẫy cuộn bánh xe cho phần bên dưới (U7)" nhưng U7 đã chặn `ScrollView` nền | Rustdoc phân biệt "`ScrollView`/thanh tab nền không nhận con lăn" với "con lăn không ai nhận vẫn tới app" | (tài liệu; `a_modal_over_a_scrollable_background_takes_keys_wheel_and_bar_away_from_it`) |
