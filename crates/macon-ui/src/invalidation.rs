@@ -1153,14 +1153,26 @@ mod tests {
                 )),
                 PAINT,
             ),
-            // Không đổi gì thì không bit nào, kể cả khi `Msg` khác nhau ở mọi tab.
+            // Giá trị `Msg` khác ở **mọi** tab (không chỉ một tab như các hàng trên): vẫn không bit nào.
             row(
-                "kind.tab_bar.tabs.count",
+                "tab.on_select",
                 base(),
                 tab_bar_el(
                     TabBar::new(vec![
-                        Tab::new("a", "Tab a", Msg::B).closable(Msg::A),
-                        Tab::new("b", "Tab b", Msg::B).closable(Msg::A),
+                        Tab::new("a", "Tab a", Msg::B).closable(Msg::B),
+                        Tab::new("b", "Tab b", Msg::B).closable(Msg::B),
+                    ])
+                    .selected("a"),
+                ),
+                NONE,
+            ),
+            row(
+                "tab.on_close",
+                base(),
+                tab_bar_el(
+                    TabBar::new(vec![
+                        Tab::new("a", "Tab a", Msg::A).closable(Msg::A),
+                        Tab::new("b", "Tab b", Msg::A).closable(Msg::A),
                     ])
                     .selected("a"),
                 ),
