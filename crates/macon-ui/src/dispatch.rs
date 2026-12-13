@@ -168,6 +168,11 @@
 //!   mọi chuyển trạng thái đang chờ, **từng cái**, mỗi cái rồi `on_message` của nó ngay, tới khi ổn định
 //!   ([`next_transition`]); (b) tính lại đích theo trạng thái lúc đó; (c) gọi bộ nhận ([`deliver_input`]). Chỗ duy nhất
 //!   gọi bộ nhận là `call_receiver`, chỉ hai hàm trên dẫn tới nó.
+//! - **Modal (U-OVERLAY).** Ở bước (b), đích nằm ngoài phạm vi modal hiện tại bị bỏ, cho mọi loại đầu vào
+//!   ([`canvas_in_scope`]): canvas dưới modal trên cùng không nhận gì, canvas trong modal nhận bình thường. Khi modal mở,
+//!   lần chốt khung bỏ focus, hover và capture của canvas nền nên nó nhận `CaptureLost`, `PointerLeft`, `FocusLost` (thông
+//!   báo mất trạng thái không qua vị từ phạm vi); khi modal đóng, focus trả về (`settle_overlays`) tới đời hiện tại của
+//!   canvas qua `FocusGained`. Bảng ở `changes/U-OVERLAY.md`.
 //! - Mọi trạng thái theo canvas (đã báo, chuỗi nhấp, cỡ, vùng IME, bộ nhớ đệm) nằm ở `CanvasLife` trong runtime và
 //!   được khoá theo **đời** (id và thế hệ do `reconcile` cấp). Đời của id bị gỡ hoặc đặt lại kết thúc ngay ở
 //!   `reconcile` (`CanvasLife::retire`), kể cả khi khung mới có canvas cùng id và cùng loại (tổ tiên đổi loại).
@@ -2769,6 +2774,8 @@ pub(crate) fn take_canvas_input<Msg>(
 /// - Phím, chữ, IME: đích do máy trạng thái bàn phím chọn (ngay sau settle, xem `UiApp::route`); đích độc lập chỉ còn
 ///   hiệu lực nếu vẫn đang focus và đời của nó đã nhận `FocusGained` ([`ready_for_keys`]), không thì bị bỏ.
 /// - `WindowFocus`: canvas mà đời hiện tại đã nhận `FocusGained`.
+/// - **Phạm vi modal** (U-OVERLAY), cho mọi loại trên: đích tính được mà nằm ngoài phạm vi hiện tại (dưới modal trên
+///   cùng) thì sự kiện bị bỏ ([`canvas_in_scope`]). Canvas trong modal trên cùng nhận bình thường.
 pub(crate) fn deliver_input<Msg>(
     index: &InputIndex<Msg>,
     runtime: &UiRuntime,
@@ -2784,7 +2791,8 @@ pub(crate) fn deliver_input<Msg>(
                 .then(|| life.id.clone()),
                 PointerTo::Hover => pointer_canvas(index, runtime),
                 PointerTo::Listening(position) => listening_canvas(index, runtime, *position),
-            }?;
+            }
+            .filter(|id| canvas_in_scope(index, id))?;
             let click_count = match event {
                 PlatformEvent::PointerButton {
                     button: PointerButton::Primary,
@@ -2801,18 +2809,36 @@ pub(crate) fn deliver_input<Msg>(
             target,
             focused_only,
         } => {
-            let valid = !*focused_only
-                || focused_node(index, runtime)
-                    .is_some_and(|node| node.id == *target && ready_for_keys(runtime, node));
+            let valid = canvas_in_scope(index, target)
+                && (!*focused_only
+                    || focused_node(index, runtime)
+                        .is_some_and(|node| node.id == *target && ready_for_keys(runtime, node)));
             valid
                 .then(|| translate_to(index, target, event, true, input.modifiers, 0))
                 .flatten()
         }
         CanvasInput::WindowFocus(window_focused) => {
-            let life = runtime.canvas_life().seen.focus.as_ref()?;
+            let life = runtime
+                .canvas_life()
+                .seen
+                .focus
+                .as_ref()
+                .filter(|life| canvas_in_scope(index, &life.id))?;
             emit_life(index, None, life, CanvasEvent::WindowFocus(*window_focused))
         }
     }
+}
+
+/// Vị từ phạm vi modal của cổng giao ([`deliver_input`]): canvas `id` còn nhận sự kiện đầu vào lúc giao khi và chỉ khi nó
+/// nằm trong phạm vi focus và hit-test của chỉ mục hiện tại (cây con của modal trên cùng; cả cây nếu không có modal).
+///
+/// Các bước định tuyến đã chọn đích trong phạm vi (`pointer_target`, [`key_target_in_scope`]), và khi một modal mở thì
+/// lần chốt khung đã bỏ focus, hover và capture của canvas nền (`settle_focus`, `sync_pointer`, [`settle_capture`]), nên
+/// vị từ này là chốt chặn cuối ở chính cổng: không đường nào (kể cả đích đã ghi của lần nhấn phím) giao được đầu vào cho
+/// canvas dưới modal. Không áp cho thông báo **mất** trạng thái (`CaptureLost`, `PointerLeft`, `FocusLost`: bảng
+/// "Đường giao sự kiện × trạng thái modal" ở `changes/U-OVERLAY.md`): canvas nền vẫn được báo là đã mất chúng.
+fn canvas_in_scope<Msg>(index: &InputIndex<Msg>, id: &WidgetId) -> bool {
+    index.in_scope(id)
 }
 
 #[cfg(test)]
@@ -3062,5 +3088,74 @@ mod tests {
         assert_eq!(runtime.focused(), None, "yêu cầu focus ngoài phạm vi bị bỏ");
         settle_focus(&index.focus, &mut runtime, Some(c.clone()));
         assert_eq!(runtime.focused(), Some(&c));
+    }
+
+    /// Cổng giao kiểm phạm vi modal **lúc giao** ([`canvas_in_scope`]): sự kiện đầu vào đã ghi đích là một canvas nằm
+    /// dưới modal trên cùng (phím theo đích đã ghi của lần nhấn, lần nhả chuột của đời vừa nhả capture) không tới bộ nhận
+    /// của nó; cùng sự kiện, không có modal, thì tới. Đột biến "bỏ vị từ phạm vi ở `deliver_input`" làm đỏ test này (các
+    /// test tích hợp ở `tests/canvas_modal.rs` không bắt được vì bước định tuyến và lần chốt khung đã chặn trước).
+    #[test]
+    fn the_delivery_gate_drops_input_for_a_canvas_under_the_modal() {
+        use crate::engine::input::ButtonState;
+        use std::sync::{Arc, Mutex};
+        let seen: Arc<Mutex<Vec<CanvasEvent>>> = Arc::default();
+        let log = Arc::clone(&seen);
+        let canvas = Canvas::new(|_| crate::engine::display_list::DisplayList::new()).on_event(
+            move |event| {
+                log.lock().expect("nhật ký").push(event);
+                Some(())
+            },
+        );
+        // 0: gốc; 1: canvas nền; 2: modal (phạm vi `2..3`).
+        let mut nodes = vec![
+            node(0, None, 3, false),
+            node(1, Some(0), 2, true),
+            node(2, Some(0), 3, false),
+        ];
+        nodes[1].behavior = Behavior::Canvas(canvas);
+        nodes[2].behavior = Behavior::Modal {
+            on_dismiss: None,
+            initial_focus: None,
+        };
+        let runtime = UiRuntime::new();
+        let input = InputState::default();
+        let key = CanvasInput::Keyboard {
+            event: PlatformEvent::key(
+                Key::Character("x".into()),
+                ButtonState::Pressed,
+                false,
+                Modifiers::default(),
+            ),
+            target: id(1),
+            focused_only: false,
+        };
+        let release = CanvasInput::Pointer {
+            event: PlatformEvent::PointerButton {
+                button: PointerButton::Primary,
+                state: ButtonState::Released,
+                position: Point::new(5.0, 5.0),
+            },
+            to: PointerTo::Released(Life {
+                id: id(1),
+                generation: 0,
+            }),
+        };
+        let modal = InputIndex::with_scope(nodes.clone(), Some(2..3));
+        for pending in [&key, &release] {
+            assert_eq!(deliver_input(&modal, &runtime, &input, pending), None);
+        }
+        assert!(
+            seen.lock().expect("nhật ký").is_empty(),
+            "canvas dưới modal không nhận gì"
+        );
+        let open = InputIndex::with_scope(nodes, None);
+        for pending in [&key, &release] {
+            assert_eq!(deliver_input(&open, &runtime, &input, pending), Some(()));
+        }
+        assert_eq!(
+            seen.lock().expect("nhật ký").len(),
+            2,
+            "không modal: cùng hai sự kiện tới canvas"
+        );
     }
 }

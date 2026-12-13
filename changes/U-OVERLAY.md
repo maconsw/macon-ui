@@ -150,6 +150,7 @@ Cột là đích hợp lệ; `T` = widget nhận lần nhấn; "nuốt" = không
 | Nhả chuột (chính, giữa) | click nếu nhả trên chủ capture; thanh tab: theo lần nhấn `Armed` | như S0 trong modal | capture nền **bị huỷ** khi chốt khung (`settle_capture`, chủ ngoài phạm vi), trạng thái nhấn xoá; lần nhấn của thanh tab nền (nút chính, nút giữa) **bị huỷ** khi chốt khung (`dispatch::frame_committed`, thanh ngoài phạm vi); nhả → không click, không chọn/đóng tab, không tới app, kể cả khi modal đã đóng trước lúc nhả; lúc giao, click cũng cần `hit` (đã giới hạn) | như S0 | `a_modal_opening_while_a_lower_button_is_pressed_cancels_that_click` (`tests/modal.rs`), `a_press_held_on_a_tab_bar_is_cut_by_a_modal_even_if_it_closes_before_the_release` |
 | Hover | `hit` cả cây | `hit` trong modal | widget nền đang hover mất hover khi chốt khung (con trỏ đứng yên) | `hit` cả cây | `a_hovered_base_widget_loses_hover_when_a_modal_opens_under_a_still_pointer` |
 | Esc | widget đang focus nếu nó giữ Esc, không thì không ai | widget đang focus giữ Esc, không thì `on_dismiss` của modal trên cùng | Esc giữ trên widget nền giữ Esc → lặp/nhả **nuốt** (như mọi phím) | như S0 | `a_key_held_on_the_base_stops_repeating_into_it_once_a_modal_opens` (có Esc), `tests/modal.rs` (Esc) |
+| Canvas (U-CANVAS): đầu vào qua cổng giao `UiApp::deliver_input` (con trỏ, phím, chữ, IME, `WindowFocus`) | đích tính lúc giao (`PointerTo`, focus) | đích tính lúc giao **và** trong phạm vi (`dispatch::canvas_in_scope`, kiểm ở cổng cho mọi loại): canvas nền không nhận gì, kể cả khi con trỏ nằm trên nó (scrim che); canvas trong modal trên cùng nhận như S0 | lần chốt khung bỏ focus (`settle_overlays`/`settle_focus`), hover (`sync_pointer`) và capture (`settle_capture`) của canvas nền; cổng giao cho nó đúng các thông báo mất trạng thái, theo thứ tự của `next_transition`: `CaptureLost`, `PointerLeft`, `FocusLost`; lần nhả/lần rê sau đó không tới nó | focus trả về canvas nền (ký ức của tầng nền): `FocusGained` qua cổng, tới **đời hiện tại** (canvas nền bị đặt lại khi modal mở: ký ức bị quên, không ai nhận focus, đời mới không nhận `FocusGained`); rồi nhận sự kiện như S0 | `tests/canvas_modal.rs` (4 test), `the_delivery_gate_drops_input_for_a_canvas_under_the_modal` (`dispatch.rs`) |
 
 **Mô hình ngẫu nhiên** (`tests/modal_key_scope.rs`): mô hình thuần dữ liệu của các hàng phím trên (phạm vi tính từ danh
 sách modal theo thứ tự cây, không đọc mã của crate), so với `UiApp` thật qua `Harness` trên 1.200 chuỗi × 40 bước (PRNG
@@ -209,8 +210,8 @@ app nhận (cùng `event_target`) sau mỗi bước, và kiểm độc lập: m�
   chỉ được đặt `KeyCapture::escape` khi nó thật sự dùng Esc (ví dụ khi có handler hủy).
 - **Bảng lệnh thật** (Modal + TextInput + ListView lọc) là việc của U-DEMO-TERM; golden ở đây dựng bảng lệnh giả bằng
   nhãn (không có widget focus được).
-- **Chưa có hoạt ảnh** mở/đóng, chưa có bẫy focus cho widget nằm trong `Canvas` (U-CANVAS chưa merge; test dùng một
-  `Panel` focus được giữ mọi phím làm "terminal").
+- **Chưa có hoạt ảnh** mở/đóng. Test cũ dùng một `Panel` focus được giữ mọi phím làm "terminal" (viết trước khi U-CANVAS
+  merge); canvas thật trong và dưới modal: mục "Đã gộp U-CANVAS" dưới đây.
 - **Chờ chạy ban đêm (cần GPU):** dò pixel của scrim (alpha đen phủ lên chữ lớp dưới) và vòng focus trong modal trên
   adapter thật (U-VISUAL); ảnh PNG cho mắt người. Golden ở đây là `DisplayList` văn bản, không chứng minh pha trộn alpha
   trên GPU.
@@ -229,6 +230,7 @@ app nhận (cùng `event_target`) sau mỗi bước, và kiểm độc lập: m�
   mô hình ngẫu nhiên (1.200 chuỗi × 40 bước, kiểm độ phủ: lần giao bị nuốt vì phạm vi > 300, lần lặp tới đích > 1.000),
   kiểm PRNG tất định. `tests/modal.rs` thêm `widgets_outside_the_window_are_not_interactive_without_a_modal_either`
   (53 test + 1 bench); `keyboard.rs` thêm `a_committed_frame_forgets_forward_targets_that_left_the_focus_scope`.
+- `tests/canvas_modal.rs` (gộp U-CANVAS): 4 test giao canvas × modal (mục "Đã gộp U-CANVAS").
 - `tests/modal_lifecycle.rs` (overlay-r2): 16 test: 13 test theo hàng của bảng "Vòng đời `restore`", mô hình ngẫu nhiên
   (1.200 chuỗi), kiểm độ phủ của chuỗi ngẫu nhiên (mỗi hàng khó ≥ 100 lần), kiểm hạ tầng ba modal.
 - **Bằng chứng test không rỗng (đột biến, mỗi lần một thay đổi, `tests/modal.rs` giữ nguyên):** (1) `focus_scope_root`
@@ -300,6 +302,25 @@ và `scrolls`. Bảng `classify` không đổi (U7 không thêm trường; hàng
 
 Tài liệu đi kèm: mục "Cuộn" và "Lần lặp" ở `//!` của `dispatch`, bảng `Keyboard` ở `keyboard.rs`, thứ tự `build_frame` ở `app.rs`,
 quy tắc 3b và hàng `ModalFocus` ở bảng phân xử của `widgets::scroll`.
+
+**Đã gộp U-CANVAS (#24, vào main) sau overlay-r7.** Xung đột văn bản ở `components.rs`, `dispatch.rs`, `invalidation.rs`,
+`paint.rs`, `runtime.rs`; giữ cả hai hành vi. `ElementKind` có cả `Modal` và `Canvas`, `Behavior` có cả `Modal` và `Canvas`,
+mọi `match` liệt kê đủ (không `_`): canvas không phải đích Esc hay scrim, modal không bao giờ là đích phím (`forwards_unhandled`
+`false`, `ready_for_keys` `true` cho đủ nhánh) và không phải widget tương tác (`clickable` `false`, vẫn là đích con trỏ của
+scrim). `UiRuntime` giữ cả ngăn xếp modal (`overlays`) lẫn thế hệ đời và `CanvasLife`; `build_frame` không đổi thứ tự
+(`settle_overlays` → `settle_focus` → `settle_capture` → `sync_pointer`), chuyển trạng thái canvas do chốt khung vẫn giao **sau**
+`draw` (T4 của `changes/U-CANVAS.md`). `samples` của `invalidation.rs` có 10 mẫu.
+
+| # | Điểm giao | Bất biến sau khi gộp | Test |
+|---|---|---|---|
+| 1 | Cổng giao canvas (`deliver_input`) và phạm vi modal | Cổng kiểm phạm vi **lúc giao** cho mọi loại đầu vào (`dispatch::canvas_in_scope`, cùng `InputIndex::in_scope` với đường phím và thanh tab): canvas dưới modal trên cùng không nhận phím, chữ, IME, con trỏ hay `WindowFocus`; canvas trong modal nhận bình thường. Bước định tuyến (`pointer_target`, `key_target_in_scope`) đã chọn đích trong phạm vi nên vị từ ở cổng là chốt chặn cuối (như kiểm lúc giao của overlay-r3) | `a_base_canvas_goes_quiet_while_a_modal_is_open_and_resumes_when_it_closes`, `window_focus_reaches_the_modal_canvas_not_the_base_one` (`tests/canvas_modal.rs`); `the_delivery_gate_drops_input_for_a_canvas_under_the_modal` (`dispatch.rs`) |
+| 2 | Canvas nền giữ focus/hover/capture khi modal mở | Theo bảng overlay: **huỷ**, không giữ tới lúc nhả. Lần chốt khung bỏ cả ba (focus vào modal, hover sang scrim, capture vì chủ ra ngoài phạm vi), `next_transition` báo `CaptureLost`, `PointerLeft`, `FocusLost` cho đời của canvas nền (thông báo mất trạng thái không qua vị từ phạm vi); lần nhả tới sau không tới canvas, không click | `a_base_canvas_holding_the_pointer_loses_capture_when_a_modal_opens`, `a_base_canvas_goes_quiet_while_a_modal_is_open_and_resumes_when_it_closes` |
+| 3 | Focus trả về canvas khi modal đóng | `settle_overlays` trả focus về ký ức của tầng nền; `next_transition` giao `FocusGained` cho đời hiện tại (thế hệ trong chỉ mục mới) qua cổng; ký ức trỏ tới đời đã kết thúc (canvas nền bị đặt lại dưới modal) bị quên nên đời mới không nhận `FocusGained` | `a_base_canvas_goes_quiet_while_a_modal_is_open_and_resumes_when_it_closes`, `a_base_canvas_reset_under_the_modal_does_not_get_focus_back` |
+| 4 | Bảng `classify` | `KindFacts` có đủ ô của hai bên (`placement`, `scrim`, `paint_key`, `focusable`), mọi biến thể điền đủ; hàng `kind.modal.*` và `kind.canvas.*` giữ nguyên; `table_covers_every_field` đòi đủ. Mở/đóng modal đổi focus/hover của canvas qua setter state (đã là `PAINT`, K7), không thêm hàng | (test có sẵn của hai bên ở `invalidation.rs`) |
+
+Đột biến (home1, bản sao): `canvas_in_scope` luôn `true`: `the_delivery_gate_drops_input_for_a_canvas_under_the_modal` đỏ;
+`tests/canvas_modal.rs` 4/4 vẫn xanh. Đó là kỳ vọng (như M3 của overlay-r3): bước định tuyến và lần chốt khung đã chặn
+canvas nền trước khi tới cổng, nên vị từ ở cổng là chốt chặn cuối, chỉ test đơn vị gọi thẳng `deliver_input` bắt được.
 
 ## Chưa kiểm
 
