@@ -116,15 +116,15 @@
 //!   nhận (cùng đời), lần đồng bộ đầu tiên phát `FocusGained` (nếu đang focus) và lần chốt khung phát `Resized` của
 //!   cỡ hiện tại, trước mọi phím.
 //! - Thứ tự: `UiApp` đồng bộ chuyển trạng thái trước và sau mỗi sự kiện, ở cổng trước mỗi sự kiện đầu vào của canvas
-//!   (con trỏ, phím, chữ, IME, `WindowFocus`), sau `on_key` **trước khi chọn đích** của phím, khi chốt khung, và
+//!   (con trỏ, phím, chữ, IME, `WindowFocus`), sau `on_key` **trước khi chọn đích** của phím, sau khi vẽ một khung, và
 //!   **sau mỗi `on_message`** (không phải sau cả lô): đổi do `on_message` gây ra (`UiCx::focus` khi nhận `FocusGained`)
 //!   được báo ngay, và `on_message` của các chuyển trạng thái đó chạy trước thông điệp kế và trước khi bộ nhận được gọi
 //!   cho sự kiện hiện tại; lồng có giới hạn tầng (`UiError::SettleLimit`). Phím, chữ, IME, con trỏ tới đích tính lúc
 //!   giao. Lần nhấn phím, văn bản độc lập và `Ime*` chỉ giao cho canvas mà đời hiện tại đã nhận `FocusGained`
 //!   ([`ready_for_keys`]). Bảng thứ tự đầy đủ ở `changes/U-CANVAS.md`.
 //! - `FocusChanged`: `CaptureLost` cho canvas vừa mất capture (bước settle của cổng), rồi `WindowFocus` cho canvas đang
-//!   focus ([`CanvasInput::WindowFocus`]). Mỗi lần chốt khung dựng lại: `Resized` khi cỡ do layout cấp đổi so với cỡ
-//!   đã giao cho bộ nhận của đời đó ([`PendingSizes`], trong [`next_transition`]), rồi chuyển trạng thái do chốt khung.
+//!   focus ([`CanvasInput::WindowFocus`]). Sau mỗi khung dựng lại đã được vẽ: `Resized` khi cỡ do layout cấp đổi so với
+//!   cỡ đã giao cho bộ nhận của đời đó ([`PendingSizes`], trong [`next_transition`]), rồi chuyển trạng thái do chốt khung.
 //!
 //! # Thanh tab (`TabBar`)
 //!
@@ -513,7 +513,7 @@ pub(crate) struct InputState {
     pub ime_area: Option<Rect>,
     /// Lần nhấn nút chính và nút giữa đang giữ trên thanh tab (máy trạng thái ở [`TabPresses`]).
     presses: TabPresses,
-    /// `Resized` của khung vừa dựng còn chờ giao ([`next_transition`]); `UiApp` đặt khi chốt khung.
+    /// `Resized` của khung vừa vẽ còn chờ giao ([`next_transition`]); `UiApp` đặt sau `draw`.
     pub sizes: Option<PendingSizes>,
 }
 
@@ -1750,7 +1750,8 @@ fn deliver<Msg>(index: &InputIndex<Msg>, life: &Life, event: CanvasEvent) -> Opt
 }
 
 /// `Resized` của khung vừa vẽ còn chờ giao: `scale` là `scale_factor` của khung đó, `next` là chỉ số (thứ tự cây) của
-/// nút đầu tiên chưa xét. `UiApp` đặt giá trị này khi chốt khung dựng lại; cổng giao từng cái theo thứ tự cây.
+/// nút đầu tiên chưa xét. `UiApp` đặt giá trị này **sau khi** khung dựng lại đã được vẽ (`draw`), nên `Resized` không
+/// bao giờ tới trước hình của cỡ đó; cổng giao từng cái theo thứ tự cây.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PendingSizes {
     scale: f32,

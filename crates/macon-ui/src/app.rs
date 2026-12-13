@@ -406,8 +406,8 @@ impl TextMeasure for HostMeasure<'_> {
 ///   điệp kế trong lô; tối đa `MAX_SETTLE_DEPTH` tầng lồng nhau, vượt thì [`UiApp::settle_error`]); phím, chữ, IME,
 ///   sự kiện con trỏ và `WindowFocus` của canvas được giao **sau** khi mọi chuyển trạng thái đang chờ đã giao và
 ///   `on_message` của chúng đã chạy, tới đích tính lúc giao (phím, chữ, IME: theo focus; con trỏ: chủ capture, đích hover
-///   hay điểm, không theo focus); `Resized` của một khung và chuyển trạng thái do chốt khung đó được báo qua cùng cổng khi
-///   khung được chốt;
+///   hay điểm, không theo focus); `Resized` của một khung và chuyển trạng thái do chốt khung đó được báo **sau** khi khung
+///   được vẽ (`paint` rồi `draw`) và trước khi `handle` trả về, tức trước khung kế;
 /// - `Timer(id)` chỉ tới app khi `id` không phải hẹn giờ nội bộ của UI;
 /// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
@@ -888,7 +888,8 @@ where
 
     /// Một khung: dựng lại nếu cần, ghi tab hover của khung (`dispatch::commit_hover`), vẽ, rồi **chốt** khung: khung
     /// đã vẽ của các thanh tab thay khung cũ và lần nhấn đang giữ được đối chiếu với nó (`dispatch::frame_committed`).
-    /// Ngay sau khi dựng: `Resized` của khung vừa dựng rồi chuyển trạng thái do chốt khung, qua cổng giao (settle).
+    /// Sau khi vẽ (`paint` rồi `draw`), trước khi trả về (tức trước khung kế): `Resized` của khung vừa dựng rồi chuyển
+    /// trạng thái do chốt khung, qua cổng giao (settle).
     fn redraw(&mut self, host: &mut dyn UiHost) {
         let mut gone = Vec::new();
         let mut rebuilt = false;
@@ -903,10 +904,6 @@ where
                 Err(e) => self.last_error = Some(e),
             }
         }
-        if rebuilt {
-            self.input.sizes = Some(PendingSizes::new(self.scale));
-        }
-        self.settle(host);
         dispatch::commit_hover(
             &self.index,
             &mut self.runtime,
@@ -927,6 +924,12 @@ where
         if self.present {
             host.draw(list);
         }
+        // Chỉ từ đây (khung đã vẽ) `Resized` của khung vừa dựng mới được giao; chuyển trạng thái do chốt khung (focus đang
+        // chờ được áp, đời kết thúc...) đã chờ sẵn từ `rebuild`. Thông điệp của chúng xin một khung mới.
+        if rebuilt {
+            self.input.sizes = Some(PendingSizes::new(self.scale));
+        }
+        self.settle(host);
     }
 
     /// Khung đã vẽ của các thanh tab ở lần vẽ cuối (test trong crate).
@@ -976,8 +979,8 @@ where
     /// thành công bản sao mới thay bản cũ (layout có thể đọc state đã reconcile nên không thể chạy trước).
     ///
     /// Trả các widget bị gỡ hoặc reset (cho `dispatch::frame_committed`). Không gọi bộ nhận canvas nào: `Resized` và
-    /// chuyển trạng thái do chốt khung được `redraw` giao qua cổng (chỉ mục khung trước được giữ ở `retired` cho thông
-    /// báo mất trạng thái của các đời vừa kết thúc).
+    /// chuyển trạng thái do chốt khung chờ tới khi `redraw` đã vẽ khung (chỉ mục khung trước được giữ ở `retired` cho
+    /// thông báo mất trạng thái của các đời vừa kết thúc).
     fn rebuild(&mut self, host: &mut dyn UiHost) -> Result<Vec<WidgetId>, UiError> {
         let theme = self.app.theme();
         let tree = self.app.view();

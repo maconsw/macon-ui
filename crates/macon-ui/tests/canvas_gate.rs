@@ -1,5 +1,5 @@
 //! Cổng giao duy nhất tới canvas (Codex canvas-r6): thứ tự **gọi** bộ nhận so với `Ui::on_message`, cho mọi loại sự kiện
-//! đầu vào.
+//! đầu vào, và thứ tự vẽ → `draw` → `Resized` của một khung.
 //!
 //! Bộ nhận và `on_message` cùng ghi vào một nhật ký chung (`Arc<Mutex<..>>`, như app thật chia sẻ trạng thái với bộ nhận
 //! của nó), nên test thấy thứ tự gọi thật chứ không chỉ thứ tự thông điệp. Quy tắc (bảng "Cổng giao" ở
@@ -11,17 +11,21 @@
 //! hover, điểm), không theo focus, nhưng chỉ **sau** khi cả dãy chuyển trạng thái đó đã qua `on_message`.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use macon_ui::app::UiCx;
+use macon_ui::app::{UiApp, UiCx, UiHost};
 use macon_ui::components::Element;
+use macon_ui::engine::Error;
 use macon_ui::engine::display_list::DisplayList;
-use macon_ui::engine::geometry::{Point, Size};
-use macon_ui::engine::input::{ButtonState, Key, Modifiers, PointerButton};
-use macon_ui::engine::platform::PlatformEvent;
+use macon_ui::engine::geometry::{Point, Rect, Size};
+use macon_ui::engine::input::{ButtonState, CursorIcon, Key, Modifiers, PointerButton};
+use macon_ui::engine::platform::{PlatformEvent, RedrawMode};
+use macon_ui::engine::scheduler::{Proxy, TimerId};
+use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{Insets, Length};
 use macon_ui::runtime::{EventFlow, KeyPress, Ui};
-use macon_ui::testing::Harness;
+use macon_ui::testing::{FakeHost, Harness};
 use macon_ui::widgets::canvas::{Canvas, CanvasEvent};
 
 const VIEWPORT: Size = Size::new(300.0, 100.0);
@@ -87,6 +91,10 @@ enum Call {
     Receiver(char, Ev),
     /// `on_message` bắt đầu với thông điệp mà bộ nhận của `name` trả.
     Update(char, Ev),
+    /// Painter của canvas chạy (chỉ test `Resized`).
+    Paint,
+    /// `UiHost::draw` (chỉ test `Resized`).
+    Draw,
 }
 
 type Trace = Arc<Mutex<Vec<Call>>>;
@@ -363,4 +371,126 @@ fn a_pointer_press_reaches_its_receiver_after_on_message_of_the_focus_gained_it_
         .position(|c| *c == Call::Update('c', Ev::G))
         .expect("on_message của FocusGained(C)");
     assert!(gained_c < press, "{calls:?}");
+}
+
+// ---------------------------------------------------------------------------------------------
+// `Resized` sau khi vẽ (Codex canvas-r6, nên sửa)
+// ---------------------------------------------------------------------------------------------
+
+/// Một canvas phủ cửa sổ; painter ghi `Paint`, bộ nhận và `on_message` ghi như trên.
+#[derive(Debug, Default)]
+struct Sizing {
+    trace: Trace,
+}
+
+impl Ui for Sizing {
+    type Msg = Msg;
+
+    fn update(&mut self, _msg: Msg) {}
+
+    fn view(&self) -> Element<Msg> {
+        let paint = Arc::clone(&self.trace);
+        let events = Arc::clone(&self.trace);
+        let canvas = Canvas::new(move |_| {
+            record(&paint, Call::Paint);
+            DisplayList::new()
+        })
+        .on_event(move |event| {
+            record(&events, Call::Receiver('s', norm(&event)));
+            Some(Msg::Canvas('s', event))
+        });
+        Element::canvas(canvas).with_key("s")
+    }
+
+    fn on_message(&mut self, msg: Msg, _cx: &mut UiCx<'_>) {
+        if let Msg::Canvas(name, event) = msg {
+            record(&self.trace, Call::Update(name, norm(&event)));
+        }
+    }
+}
+
+/// `FakeHost` ghi `draw` vào nhật ký chung.
+struct DrawLog {
+    inner: FakeHost,
+    trace: Trace,
+}
+
+impl UiHost for DrawLog {
+    fn measure_text(&mut self, text: &str, style: &TextStyle) -> Size {
+        self.inner.measure_text(text, style)
+    }
+    fn request_redraw(&mut self) {
+        self.inner.request_redraw();
+    }
+    fn request_redraw_after(&mut self, delay: Duration) -> Result<TimerId, Error> {
+        self.inner.request_redraw_after(delay)
+    }
+    fn set_timer_after(&mut self, delay: Duration) -> Result<TimerId, Error> {
+        self.inner.set_timer_after(delay)
+    }
+    fn cancel_timer(&mut self, id: TimerId) -> bool {
+        self.inner.cancel_timer(id)
+    }
+    fn set_redraw_mode(&mut self, mode: RedrawMode) {
+        self.inner.set_redraw_mode(mode);
+    }
+    fn draw(&mut self, list: DisplayList) {
+        record(&self.trace, Call::Draw);
+        self.inner.draw(list);
+    }
+    fn set_cursor(&mut self, icon: CursorIcon) {
+        self.inner.set_cursor(icon);
+    }
+    fn set_ime_cursor_area(&mut self, area: Rect) -> Result<(), Error> {
+        self.inner.set_ime_cursor_area(area)
+    }
+    fn proxy(&self) -> Option<Proxy> {
+        self.inner.proxy()
+    }
+    fn exit(&mut self) {
+        self.inner.exit();
+    }
+}
+
+/// `Resized` của một khung được giao **sau** khi khung đó được vẽ (painter chạy, rồi `draw`), trong cùng
+/// `RedrawRequested` (trước khung kế): lần đầu, và khi cỡ đổi. Trước r6 bộ nhận nhận `Resized` lúc dựng khung, trước cả
+/// painter.
+#[test]
+fn resized_is_delivered_after_the_frame_is_painted_and_drawn() {
+    let app = Sizing::default();
+    let trace = Arc::clone(&app.trace);
+    let mut ui = UiApp::new(app);
+    let mut host = DrawLog {
+        inner: FakeHost::new(),
+        trace: Arc::clone(&trace),
+    };
+    let want = [
+        Call::Paint,
+        Call::Draw,
+        Call::Receiver('s', Ev::Resized),
+        Call::Update('s', Ev::Resized),
+    ];
+    for size in [VIEWPORT, Size::new(400.0, 150.0)] {
+        ui.handle(
+            PlatformEvent::Resized {
+                size,
+                scale_factor: 1.0,
+            },
+            &mut host,
+        );
+        assert!(
+            take(&trace).is_empty(),
+            "Resized của cửa sổ chưa dựng khung"
+        );
+        ui.handle(PlatformEvent::RedrawRequested, &mut host);
+        assert_eq!(take(&trace), want, "cỡ {size:?}");
+    }
+    // Khung kế (thông điệp `Resized` xin nó): cỡ không đổi, không gì được giao lại.
+    ui.handle(PlatformEvent::RedrawRequested, &mut host);
+    assert!(
+        !take(&trace)
+            .iter()
+            .any(|c| matches!(c, Call::Receiver(_, Ev::Resized))),
+        "Resized chỉ một lần mỗi cỡ"
+    );
 }
