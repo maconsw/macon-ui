@@ -65,6 +65,9 @@ fn texts(list: &DisplayList) -> Vec<&TextPrimitive> {
 
 #[test]
 fn all_lists_every_icon_once() {
+    // `Icon::ALL` được sinh từ cùng danh sách với `enum Icon` (macro `define_icons!`) nên không thể thiếu biến thể;
+    // `glyph`/`label` là `match` đầy đủ nên biến thể mới mà thiếu chúng thì không biên dịch được. Test này giữ
+    // hai điều còn lại: không trùng, và số lượng đã biết (đổi số này khi cố ý thêm/bớt icon, cùng golden).
     let set: HashSet<Icon> = Icon::ALL.into_iter().collect();
     assert_eq!(set.len(), Icon::ALL.len());
     assert_eq!(Icon::ALL.len(), 13);

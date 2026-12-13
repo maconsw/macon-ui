@@ -3,7 +3,7 @@
 Thay đổi API công khai: **chỉ cộng thêm** (module `macon_ui::icons`, đã khai báo sẵn trong `lib.rs`).
 
 - `Icon` (`#[non_exhaustive]`, `Hash`): `Close`, `Plus`, `Menu`, `ChevronRight`, `ChevronDown`, `Search`, `Command`, `StatusWorking`, `StatusWaiting`, `StatusDone`, `StatusError`, `StatusIdle`, `ArrowDown`.
-- `Icon::ALL` (mảng 13 phần tử, thêm ngoài kế hoạch để duyệt trong test và bảng mẫu), `Icon::glyph`, `Icon::label`, `Icon::paint(rect, color, theme, measure, out)`.
+- `Icon::ALL` (mảng 13 phần tử, thêm ngoài kế hoạch để duyệt trong test và bảng mẫu; sinh bằng macro từ cùng danh sách với `enum Icon` nên không thể thiếu biến thể), `Icon::glyph`, `Icon::label`, `Icon::paint(rect, color, theme, measure, out)`.
 - `Icon::paint_scaled(rect, color, theme, scale_factor, measure, out)`: thêm ngoài kế hoạch, vì chữ ký `paint` của kế hoạch không có hệ số tỉ lệ mà nét 1,5 dp phải nằm trên lưới pixel vật lý. `paint` bằng `paint_scaled` với hệ số 1 (nét 1,5 dp thành 2 px).
 - `measure: &mut dyn TextMeasure` (trait của `layouts`, cùng loại `Harness::with_measure` và layout dùng) là tham số **bắt buộc**: chữ của icon được canh giữa `rect` theo hộp chữ đo được, không còn xấp xỉ 0,6 / 1,2 lần cỡ chữ. Đây là thay đổi chữ ký so với bản đầu của nhánh (chưa phát hành).
 

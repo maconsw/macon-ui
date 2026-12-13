@@ -60,10 +60,29 @@ fn place(len: f32, lo: f32, hi: f32) -> (f32, f32) {
     (lo + offset, lo + offset + len)
 }
 
-/// Experimental: Tên icon trong bộ tạm.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum Icon {
+/// Khai báo `Icon` và `Icon::ALL` từ CÙNG MỘT danh sách biến thể: thêm biến thể mà quên `ALL` là không thể. (`glyph`
+/// và `label` là `match` đầy đủ không có nhánh `_` nên quên chúng thì không biên dịch được.)
+macro_rules! define_icons {
+    (@unit $name:ident) => {
+        ()
+    };
+    ($($(#[$meta:meta])* $name:ident,)+) => {
+        /// Experimental: Tên icon trong bộ tạm.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[non_exhaustive]
+        pub enum Icon {
+            $($(#[$meta])* $name,)+
+        }
+
+        impl Icon {
+            /// Experimental: Mọi icon của bộ, theo thứ tự khai báo (để duyệt trong test và bảng mẫu). Sinh từ
+            /// cùng danh sách với `enum Icon` nên luôn đủ.
+            pub const ALL: [Icon; [$(define_icons!(@unit $name)),+].len()] = [$(Icon::$name),+];
+        }
+    };
+}
+
+define_icons! {
     /// Đóng (tab, hộp thoại): `×`.
     Close,
     /// Thêm mới: dấu cộng vẽ bằng hình chữ nhật.
@@ -93,23 +112,6 @@ pub enum Icon {
 }
 
 impl Icon {
-    /// Experimental: Mọi icon của bộ, theo thứ tự khai báo (để duyệt trong test và bảng mẫu).
-    pub const ALL: [Icon; 13] = [
-        Icon::Close,
-        Icon::Plus,
-        Icon::Menu,
-        Icon::ChevronRight,
-        Icon::ChevronDown,
-        Icon::Search,
-        Icon::Command,
-        Icon::StatusWorking,
-        Icon::StatusWaiting,
-        Icon::StatusDone,
-        Icon::StatusError,
-        Icon::StatusIdle,
-        Icon::ArrowDown,
-    ];
-
     /// Experimental: Ký tự Unicode của icon; `None` nếu icon vẽ bằng hình chữ nhật ([`Icon::Plus`] và
     /// [`Icon::Menu`]).
     pub fn glyph(self) -> Option<&'static str> {
