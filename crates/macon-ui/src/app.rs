@@ -412,6 +412,8 @@ macro_rules! env {
             input: &mut $app.input,
             host: &mut *$host,
             ui_timers: &mut $app.ui_timers,
+            theme: &$app.theme,
+            scale: $app.scale,
         }
     };
 }
@@ -610,6 +612,10 @@ where
                 };
                 self.finish(routed, &event, host);
             }
+            PlatformEvent::Scroll { delta, position } => {
+                let routed = dispatch::scroll(&mut env!(self, host), *delta, *position);
+                self.finish(routed, &event, host);
+            }
             PlatformEvent::TextInput(_) => {
                 let routed = dispatch::text_input(&mut env!(self, host));
                 self.finish(routed, &event, host);
@@ -745,6 +751,8 @@ where
         let tree_layout = layout(&tree, &input, &mut HostMeasure(host), &runtime)?;
         // Từ đây không còn lỗi nào: chỉ mục input, focus đang chờ và hover được chốt cùng khung.
         let index = InputIndex::build(&tree, &tree_layout);
+        // Tab được chọn đổi: cuộn dải tab để nó hiện (trước `sync_pointer`, để hover theo dải đã cuộn).
+        dispatch::settle_tabs(&self.index, &index, &mut runtime, &theme, self.scale);
         let wanted = self.input.keyboard.pending_focus.take();
         dispatch::settle_focus(&index.focus, &mut runtime, wanted);
         dispatch::settle_capture(&index, &mut runtime);
@@ -755,7 +763,15 @@ where
             .cloned()
             .collect();
         self.input.keyboard.frame_committed(&gone);
-        dispatch::sync_pointer(&index, &mut runtime, &mut self.input, host, false);
+        dispatch::sync_pointer(
+            &index,
+            &mut runtime,
+            &mut self.input,
+            host,
+            false,
+            &theme,
+            self.scale,
+        );
         self.index = index;
         self.runtime = runtime;
         self.theme = theme;

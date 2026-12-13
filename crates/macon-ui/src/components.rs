@@ -477,7 +477,7 @@ impl<Msg> Element<Msg> {
         &self.layout
     }
 
-    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm có thể focus.
+    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm và thanh tab có thể focus.
     /// Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể giá trị này.
     ///
     /// Focus bám theo [`WidgetId`](crate::id::WidgetId): widget focus được nên có `with_key`. Không có khóa,
@@ -520,9 +520,10 @@ impl<Msg> Element<Msg> {
         if self.is_disabled() {
             return false;
         }
-        self.interaction
-            .focusable
-            .unwrap_or(matches!(self.kind, ElementKind::Button { .. }))
+        self.interaction.focusable.unwrap_or(matches!(
+            self.kind,
+            ElementKind::Button { .. } | ElementKind::TabBar(_)
+        ))
     }
 
     /// Experimental: Đặt vai trò chữ.

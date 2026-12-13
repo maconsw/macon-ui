@@ -32,11 +32,12 @@
 //! Vị trí dọc của chữ và độ rộng của huy hiệu dựa trên số đo danh nghĩa (`FixedAdvanceMeasure` 0,5 em, cao
 //! 1,25 em), có thể lệch khoảng 1 dp so với chữ thật; chính xác hơn khi `PaintInput` mang `TextMeasure` thật.
 //!
-//! # Sự kiện (logic thuần, chờ ghép vào U6)
+//! # Sự kiện
 //!
-//! `dispatch.rs` còn là khung rỗng (U6, PR #21, chưa merge), nên module này **không** phụ thuộc mã U6. Logic
-//! sự kiện là các hàm thuần trên [`TabBar`]: [`TabBar::hit_test`], [`TabBar::click`], [`TabBar::key`],
-//! [`TabBar::wheel`]; kết quả là [`TabResponse`]. Điểm ghép khi U6 merge được liệt kê ở `changes/U-TABS.md`.
+//! Logic sự kiện là các hàm thuần trên [`TabBar`]: [`TabBar::hit_test`], [`TabBar::click`], [`TabBar::key`],
+//! [`TabBar::wheel`]; kết quả là [`TabResponse`]. `UiApp` ghép chúng vào luồng sự kiện của U6 (mục "Thanh tab" ở
+//! tài liệu của `dispatch`): hover theo tab (`WidgetState::hover_part`), nhấp nút chính và nút giữa, con lăn, bàn
+//! phím khi thanh có focus, và đưa tab được chọn vào khung khi tab chọn đổi.
 //!
 //! Bàn phím (roving focus: tab đang focus **là** tab đang chọn, nên không có state focus riêng): ←/→ chuyển
 //! sang tab trước/sau và chọn ngay (vòng tròn, như mẫu tablist của WAI-ARIA); Home/End; Delete đóng tab đang
@@ -855,7 +856,7 @@ fn paint_glyph(painter: &mut Painter<'_>, glyph: &str, bounds: Rect, side: f32, 
 }
 
 /// Vẽ thanh tab của `ctx.node`. `scroll_offset` là `WidgetState::scroll_offset` của node; `hovered` là tab đang
-/// được con trỏ trỏ vào (`None` cho tới khi U6 ghép: xem `changes/U-TABS.md`).
+/// được con trỏ trỏ vào (`WidgetState::hover_part` khi thanh đang hover).
 pub(crate) fn paint<Msg>(
     painter: &mut Painter<'_>,
     ctx: &NodeCtx<'_>,

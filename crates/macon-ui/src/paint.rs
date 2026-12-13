@@ -164,10 +164,11 @@ pub fn paint<Msg>(
                 | ElementKind::Stack
                 | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
                 ElementKind::TabBar(bar) => {
-                    // `scroll_offset` là độ lệch cuộn ngang của dải tab. Tab nào đang được trỏ tới (hover theo
-                    // vị trí con trỏ) chưa có nguồn: điểm ghép sau U6, xem `changes/U-TABS.md`.
+                    // `scroll_offset` là độ lệch cuộn ngang của dải tab; `hover_part` là tab dưới con trỏ (do
+                    // `dispatch::sync_pointer` đặt, chỉ khi thanh đang hover).
                     let scroll = state.map_or(0.0, |s| s.scroll_offset);
-                    tabs::paint(&mut painter, &ctx, bar, scroll, None);
+                    let hovered = state.filter(|s| s.hovered).and_then(|s| s.hover_part);
+                    tabs::paint(&mut painter, &ctx, bar, scroll, hovered);
                     None
                 }
             };

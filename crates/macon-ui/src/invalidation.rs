@@ -39,6 +39,7 @@
 //! | `InteractionProps.focusable`, `key_capture`, `cursor` | không bit nào (xem ghi chú dưới) |
 //! | `WidgetState.hovered`, `pressed` | `PAINT` |
 //! | `WidgetState.focused` | `PAINT` (node; segment vòng focus theo quy tắc 4) |
+//! | `WidgetState.hover_part` | `PAINT` (lớp hover và nút đóng của tab dưới con trỏ; layout không đọc) |
 //! | `TabBar`: số tab, khoá hoặc thứ tự tab đổi; `min_width`, `max_width` | `LAYOUT \| PAINT` (hình học các tab trong node đổi; không phải `STRUCTURE`: tab không có `WidgetId` riêng) |
 //! | `TabBar.selected`; `Tab.label`, `Tab.status` (cả huy hiệu), `Tab.on_close`: `Some` ↔ `None` | `PAINT` (bề rộng tab không phụ thuộc nhãn hay huy hiệu) |
 //! | `Tab.on_select`, `Tab.on_close`: giá trị `Msg` khác | không bit nào (như `Button.on_press`) |
@@ -516,8 +517,8 @@ fn classify_interaction(old: &InteractionProps, new: &InteractionProps) -> Inval
 ///
 /// `scroll_offset` cho `LAYOUT | PAINT` (con dời vị trí, không đo lại chữ; **và** là đầu vào vẽ của chính node,
 /// ví dụ dải tab của `TabBar`); `hovered`, `pressed` và `focused` cho `PAINT` (lớp trạng thái của nút, vòng
-/// focus; layout không đọc chúng). `classify_state` không biết `tag`, nên `LAYOUT | PAINT` là siêu tập an toàn
-/// cho cả `ScrollView` lẫn `TabBar`.
+/// focus; layout không đọc chúng); `hover_part` cho `PAINT` (tab dưới con trỏ của `TabBar`: lớp hover và nút đóng).
+/// `classify_state` không biết `tag`, nên `LAYOUT | PAINT` là siêu tập an toàn cho cả `ScrollView` lẫn `TabBar`.
 // Chưa có người gọi ngoài test cho tới U-R3 (setter state đánh dấu bit).
 #[allow(dead_code, reason = "hợp đồng của U-R2a; U-R3 gọi trong setter state")]
 pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidation {
@@ -526,18 +527,24 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         hovered: old_hovered,
         pressed: old_pressed,
         focused: old_focused,
+        hover_part: old_part,
     } = old;
     let WidgetState {
         scroll_offset: new_scroll,
         hovered: new_hovered,
         pressed: new_pressed,
         focused: new_focused,
+        hover_part: new_part,
     } = new;
     let mut bits = Invalidation::NONE;
     if old_scroll != new_scroll {
         bits |= LAYOUT_PAINT;
     }
-    if old_hovered != new_hovered || old_pressed != new_pressed || old_focused != new_focused {
+    if old_hovered != new_hovered
+        || old_pressed != new_pressed
+        || old_focused != new_focused
+        || old_part != new_part
+    {
         bits |= Invalidation::PAINT;
     }
     bits
@@ -833,18 +840,20 @@ mod tests {
         ]
     }
 
-    fn state_fields(state: &WidgetState) -> [&'static str; 4] {
+    fn state_fields(state: &WidgetState) -> [&'static str; 5] {
         let WidgetState {
             scroll_offset: _,
             hovered: _,
             pressed: _,
             focused: _,
+            hover_part: _,
         } = state;
         [
             "state.scroll_offset",
             "state.hovered",
             "state.pressed",
             "state.focused",
+            "state.hover_part",
         ]
     }
 
@@ -1417,6 +1426,15 @@ mod tests {
             hovered,
             pressed,
             focused,
+            hover_part: None,
+        }
+    }
+
+    /// Thanh tab đang hover, con trỏ ở tab `part` (hoặc ở chỗ không phải tab nếu `None`).
+    fn on_tab(part: Option<usize>) -> WidgetState {
+        WidgetState {
+            hover_part: part,
+            ..st(0.0, true, false, false)
         }
     }
 
@@ -1468,6 +1486,21 @@ mod tests {
                 st(f32::NAN, false, false, false),
                 LAYOUT | PAINT,
             ),
+            // Tab dưới con trỏ đổi (cùng một thanh đang hover): chỉ vẽ lại.
+            ("state.hover_part", on_tab(None), on_tab(Some(0)), PAINT),
+            ("state.hover_part", on_tab(Some(0)), on_tab(Some(1)), PAINT),
+            // Rời thanh: `hovered` và `hover_part` cùng đổi, vẫn chỉ `PAINT`.
+            ("state.hover_part", on_tab(Some(2)), base(), PAINT),
+            // Tab dưới con trỏ đổi do cuộn: hợp hai bit.
+            (
+                "state.hover_part",
+                on_tab(Some(0)),
+                WidgetState {
+                    scroll_offset: 96.0,
+                    ..on_tab(Some(1))
+                },
+                LAYOUT | PAINT,
+            ),
         ]
     }
 
@@ -1489,6 +1522,7 @@ mod tests {
         );
         // Không trường nào của state đổi hình học ngoài cuộn: `focused` không bao giờ cho `LAYOUT`.
         assert!(!classify_state(&s, &st(0.0, false, false, true)).intersects(LAYOUT));
+        assert!(!classify_state(&on_tab(None), &on_tab(Some(3))).intersects(LAYOUT));
     }
 
     // -----------------------------------------------------------------------------------------

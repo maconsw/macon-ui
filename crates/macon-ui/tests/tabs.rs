@@ -5,25 +5,29 @@
 //! Golden nằm ở `tests/golden/tabs/`; ghi lại bằng `MACON_UI_UPDATE_GOLDEN=1`. Layout là `layout()` thật của U3 (đo
 //! giả 0,5 em/ký tự).
 //!
-//! `dispatch` (U6) chưa có, nên sự kiện được thử trực tiếp trên các hàm thuần `TabBar::click/key/wheel`: đó đúng là
-//! giao diện mà nhánh `TabBar` của `dispatch` sẽ gọi (xem `changes/U-TABS.md`). `testing::audit_targets` là của U6
-//! nên chưa dùng được: `touch_targets_are_at_least_24_dp` kiểm cùng điều kiện (mọi vùng nhận click có hộp ≥ 24×24 dp)
-//! trên hình học của thanh.
+//! Sự kiện được thử ở hai tầng: các hàm thuần `TabBar::hit_test/click/key/wheel`, và phần ghép vào U6 qua `UiApp`
+//! thật (`Harness`: hover, nhấp nút chính và nút giữa, con lăn, bàn phím, đưa tab chọn vào khung, vô hiệu).
+//! `audit_targets` chỉ thấy node thanh; vùng bấm con (tab, nút đóng, nút cuộn) được kiểm ở
+//! `touch_targets_are_at_least_24_dp` trên phần thật sự nhận click.
 
 use std::path::PathBuf;
 use std::time::Instant;
 
+use macon_ui::app::UiCx;
 use macon_ui::components::{Element, ElementKind};
 use macon_ui::engine::display_list::{DisplayList, Primitive};
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
-use macon_ui::engine::input::{Key, Modifiers, NamedKey, PointerButton, ScrollDelta};
+use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton, ScrollDelta};
+use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::icons::Icon;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{FixedAdvanceMeasure, LayoutInput, LayoutNode, LayoutTree, layout};
 use macon_ui::paint::{PaintInput, paint};
-use macon_ui::runtime::{UiRuntime, resolve_ids};
+use macon_ui::runtime::{EventFlow, Ui, UiRuntime, resolve_ids};
 use macon_ui::styles::audit_text_contrast;
-use macon_ui::testing::{assert_golden, audit_text_sizes, dump_display_list};
+use macon_ui::testing::{
+    Harness, assert_golden, audit_targets, audit_text_sizes, dump_display_list,
+};
 use macon_ui::themes::{ColorRole, Theme};
 use macon_ui::widgets::tabs::{StatusBadge, Tab, TabBar, TabHit, TabResponse, TabStrip};
 
@@ -1240,6 +1244,345 @@ fn colors_come_from_the_theme_roles() {
     assert!(want(colors.on_surface), "nhãn tab chọn");
     assert!(want(colors.text_secondary), "nhãn tab khác");
     assert!(want(colors.success) && want(colors.warning) && want(colors.error));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ghép sự kiện vào U6: `UiApp` thật qua `Harness`
+// ---------------------------------------------------------------------------------------------
+
+/// App thử: tab `t0..`, tất cả đóng được; chọn và đóng theo thông điệp; ghi lại sự kiện tới app.
+struct TabsApp {
+    keys: Vec<String>,
+    selected: Option<String>,
+    disabled: bool,
+    msgs: Vec<Msg>,
+    /// Sự kiện nút chuột, cuộn và phím/chữ mà `on_platform_event` nhận (rút gọn).
+    forwarded: Vec<String>,
+}
+
+impl TabsApp {
+    fn new(n: usize, selected: Option<usize>) -> Self {
+        Self {
+            keys: (0..n).map(|i| format!("t{i}")).collect(),
+            selected: selected.map(|i| format!("t{i}")),
+            disabled: false,
+            msgs: Vec::new(),
+            forwarded: Vec::new(),
+        }
+    }
+
+    fn bar(&self) -> TabBar<Msg> {
+        let bar = TabBar::new(
+            self.keys
+                .iter()
+                .map(|k| tab(k, &format!("Tab {k}")))
+                .collect(),
+        );
+        match &self.selected {
+            Some(key) => bar.selected(key.as_str()),
+            None => bar,
+        }
+    }
+}
+
+impl Ui for TabsApp {
+    type Msg = Msg;
+
+    fn update(&mut self, msg: Msg) {
+        match &msg {
+            Msg::Select(key) => self.selected = Some(key.clone()),
+            Msg::Close(key) => {
+                self.keys.retain(|k| k != key);
+                if self.selected.as_ref() == Some(key) {
+                    self.selected = None;
+                }
+            }
+        }
+        self.msgs.push(msg);
+    }
+
+    fn view(&self) -> El {
+        Element::column(vec![
+            Element::tab_bar(self.bar())
+                .with_key("tabs")
+                .disabled(self.disabled),
+        ])
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
+        match event {
+            PlatformEvent::PointerButton { button, state, .. } => {
+                self.forwarded.push(format!("button:{button:?}:{state:?}"));
+            }
+            PlatformEvent::Scroll { .. } => self.forwarded.push("scroll".to_owned()),
+            PlatformEvent::Key { .. } | PlatformEvent::TextInput(_) => {
+                self.forwarded.push("key".to_owned());
+            }
+            _ => {}
+        }
+        EventFlow::Continue
+    }
+}
+
+const UI_VIEWPORT: Size = Size {
+    width: 600.0,
+    height: 200.0,
+};
+
+fn bar_id() -> WidgetId {
+    WidgetId::from_keys(["tabs"])
+}
+
+fn ui(app: TabsApp) -> Harness<TabsApp> {
+    Harness::new(app, UI_VIEWPORT)
+}
+
+/// Hình học của thanh trong khung đã vẽ (cùng cách `dispatch` tính).
+fn ui_strip(h: &Harness<TabsApp>) -> TabStrip {
+    let rect = h.rect_of(&bar_id()).expect("thanh có trong layout");
+    h.app()
+        .bar()
+        .strip(rect, ui_scroll(h), &Theme::light(), 1.0)
+}
+
+fn ui_scroll(h: &Harness<TabsApp>) -> f32 {
+    h.ui_app()
+        .runtime()
+        .state(&bar_id())
+        .map_or(0.0, |s| s.scroll_offset)
+}
+
+fn ui_hover_part(h: &Harness<TabsApp>) -> Option<usize> {
+    h.ui_app()
+        .runtime()
+        .state(&bar_id())
+        .and_then(|s| s.hover_part)
+}
+
+/// Thân tab `i` (xa nút đóng).
+fn body(strip: &TabStrip, i: usize) -> Point {
+    Point::new(strip.tab_rect(i).origin.x + 20.0, 18.0)
+}
+
+fn close_glyphs(list: &DisplayList) -> usize {
+    let glyph = Icon::Close.glyph().expect("× là chữ");
+    texts(list).iter().filter(|t| *t == glyph).count()
+}
+
+fn pointer(h: &mut Harness<TabsApp>, button: PointerButton, state: ButtonState, p: Point) {
+    h.send(PlatformEvent::PointerButton {
+        button,
+        state,
+        position: p,
+    });
+}
+
+#[test]
+fn clicking_a_tab_in_the_ui_selects_it_focuses_the_bar_and_passes_audit_targets() {
+    let mut h = ui(TabsApp::new(3, Some(0)));
+    assert!(h.interactive_ids().contains(&bar_id()), "thanh focus được");
+    assert_eq!(
+        audit_targets(h.layout(), &h.interactive_ids(), 24.0),
+        Vec::new()
+    );
+    let strip = ui_strip(&h);
+    h.click_at(body(&strip, 2));
+    assert_eq!(h.app().msgs, [select("t2")]);
+    assert_eq!(h.app().selected.as_deref(), Some("t2"));
+    assert_eq!(h.focused(), Some(bar_id()));
+    assert!(h.app().forwarded.is_empty(), "nút chính không tới app");
+}
+
+#[test]
+fn hovering_a_tab_shows_its_close_button_and_clicking_it_closes_the_tab() {
+    let mut h = ui(TabsApp::new(3, Some(0)));
+    assert_eq!(close_glyphs(h.presented().expect("khung đầu")), 1);
+    let strip = ui_strip(&h);
+    let spot = centre(strip.close_rect(2));
+    h.hover(spot);
+    assert_eq!(ui_hover_part(&h), Some(2));
+    assert_eq!(close_glyphs(h.render()), 2, "tab chọn và tab dưới con trỏ");
+    h.click_at(spot);
+    assert_eq!(h.app().msgs, [close("t2")], "đóng, không chọn");
+    // Rời thanh: không còn tab hover, chỉ còn nút đóng của tab chọn.
+    h.hover(Point::new(300.0, 150.0));
+    assert_eq!(ui_hover_part(&h), None);
+    assert_eq!(close_glyphs(h.render()), 1);
+}
+
+#[test]
+fn a_press_and_a_release_on_different_tabs_is_not_a_click() {
+    let mut h = ui(TabsApp::new(3, Some(0)));
+    let strip = ui_strip(&h);
+    h.hover(body(&strip, 0));
+    pointer(
+        &mut h,
+        PointerButton::Primary,
+        ButtonState::Pressed,
+        body(&strip, 0),
+    );
+    h.hover(body(&strip, 2));
+    pointer(
+        &mut h,
+        PointerButton::Primary,
+        ButtonState::Released,
+        body(&strip, 2),
+    );
+    assert!(h.app().msgs.is_empty());
+    // Không có `PointerMoved` trước lần nhấn: vẫn là một cú nhấp.
+    let spot = centre(strip.close_rect(1));
+    pointer(&mut h, PointerButton::Primary, ButtonState::Pressed, spot);
+    pointer(&mut h, PointerButton::Primary, ButtonState::Released, spot);
+    assert_eq!(h.app().msgs, [close("t1")]);
+}
+
+#[test]
+fn a_middle_click_closes_the_tab_under_the_pointer_without_reaching_the_app() {
+    let mut h = ui(TabsApp::new(3, Some(0)));
+    let strip = ui_strip(&h);
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        pointer(&mut h, PointerButton::Middle, state, body(&strip, 2));
+    }
+    assert_eq!(h.app().msgs, [close("t2")]);
+    assert!(h.app().forwarded.is_empty());
+    // Nhấn trên một tab, nhả trên tab khác: không đóng, cả hai lần không tới app.
+    let strip = ui_strip(&h);
+    pointer(
+        &mut h,
+        PointerButton::Middle,
+        ButtonState::Pressed,
+        body(&strip, 0),
+    );
+    pointer(
+        &mut h,
+        PointerButton::Middle,
+        ButtonState::Released,
+        body(&strip, 1),
+    );
+    assert_eq!(h.app().msgs, [close("t2")]);
+    assert!(h.app().forwarded.is_empty());
+    // Ngoài thanh: như mọi nút phụ, chuyển tiếp cả hai lần.
+    let below = Point::new(300.0, 150.0);
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        pointer(&mut h, PointerButton::Middle, state, below);
+    }
+    assert_eq!(
+        h.app().forwarded,
+        ["button:Middle:Pressed", "button:Middle:Released"]
+    );
+    assert_eq!(h.app().msgs, [close("t2")]);
+}
+
+#[test]
+fn the_wheel_scrolls_an_overflowing_bar_and_other_scrolls_reach_the_app() {
+    let mut h = ui(TabsApp::new(30, None));
+    let on_bar = Point::new(300.0, 18.0);
+    h.scroll_at(on_bar, -2.0);
+    assert_eq!(ui_scroll(&h), 96.0, "2 dòng × 48 dp sang phải");
+    h.scroll_at(on_bar, 1.0);
+    assert_eq!(ui_scroll(&h), 48.0);
+    assert!(h.app().forwarded.is_empty());
+    // Ở đầu trái thì cuộn trái không cuộn được: đi tiếp cho app. Dưới thanh cũng vậy.
+    h.scroll_at(on_bar, 5.0);
+    assert_eq!(ui_scroll(&h), 0.0);
+    h.scroll_at(on_bar, 5.0);
+    h.scroll_at(Point::new(300.0, 150.0), -1.0);
+    assert_eq!(h.app().forwarded, ["scroll", "scroll"]);
+    // Thanh vừa đủ chỗ (không tràn): mọi cuộn đi tiếp.
+    let mut fits = ui(TabsApp::new(3, None));
+    fits.scroll_at(on_bar, -2.0);
+    assert_eq!(fits.app().forwarded, ["scroll"]);
+}
+
+#[test]
+fn scroll_buttons_scroll_one_tab_through_the_ui() {
+    let mut h = ui(TabsApp::new(30, None));
+    let next = centre(ui_strip(&h).next_button());
+    h.click_at(next);
+    assert_eq!(ui_scroll(&h), 96.0);
+    h.click_at(centre(ui_strip(&h).prev_button()));
+    assert_eq!(ui_scroll(&h), 0.0);
+    assert!(h.app().msgs.is_empty(), "nút cuộn không phát thông điệp");
+}
+
+#[test]
+fn the_keyboard_on_the_focused_bar_selects_closes_and_reveals_the_selected_tab() {
+    let mut h = ui(TabsApp::new(30, Some(0)));
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(bar_id()));
+    h.key(NamedKey::End);
+    assert_eq!(h.app().msgs, [select("t29")]);
+    let strip = ui_strip(&h);
+    assert_eq!(
+        strip.scroll(),
+        strip.max_scroll(),
+        "tab cuối được đưa vào khung"
+    );
+    h.key(NamedKey::ArrowRight);
+    assert_eq!(h.app().msgs.last(), Some(&select("t0")), "vòng tròn");
+    assert_eq!(ui_scroll(&h), 0.0);
+    h.key(NamedKey::ArrowRight);
+    h.key(NamedKey::Enter);
+    h.key(NamedKey::Space);
+    assert_eq!(
+        h.app().msgs[2..],
+        [select("t1"), select("t1"), select("t1")]
+    );
+    // Phím chữ và chữ gõ khi thanh có focus: thanh nuốt, không tới app.
+    h.press("A");
+    h.type_text("a");
+    assert!(h.app().forwarded.is_empty());
+    h.key(NamedKey::Delete);
+    assert_eq!(h.app().msgs.last(), Some(&close("t1")));
+    assert!(!h.app().keys.contains(&"t1".to_owned()));
+}
+
+#[test]
+fn an_app_side_selection_change_reveals_the_tab_and_leaves_user_scrolling_alone() {
+    let mut h = ui(TabsApp::new(30, Some(0)));
+    h.app_mut().selected = Some("t20".to_owned());
+    h.render();
+    let fully_in = |h: &Harness<TabsApp>, i: usize| {
+        let strip = ui_strip(h);
+        let (tab, view) = (strip.tab_rect(i), strip.strip_rect());
+        tab.origin.x >= view.origin.x - 1.0e-3
+            && tab.origin.x + tab.size.width <= view.origin.x + view.size.width + 1.0e-3
+    };
+    assert!(fully_in(&h, 20));
+    assert!(ui_scroll(&h) > 0.0);
+    // Người dùng cuộn đi; dựng lại mà tab chọn không đổi thì giữ độ lệch của người dùng.
+    h.scroll_at(Point::new(300.0, 18.0), 100.0);
+    assert_eq!(ui_scroll(&h), 0.0);
+    h.app_mut();
+    h.render();
+    assert_eq!(ui_scroll(&h), 0.0);
+    // Chèn tab trước tab chọn: chỉ số tab chọn dời, tab được đưa vào lại.
+    h.app_mut().keys.insert(0, "moi".to_owned());
+    h.render();
+    assert_eq!(h.app().bar().selected_index(), Some(21));
+    assert!(fully_in(&h, 21));
+}
+
+#[test]
+fn a_disabled_bar_takes_no_focus_click_middle_click_or_wheel() {
+    let mut app = TabsApp::new(30, Some(0));
+    app.disabled = true;
+    let mut h = ui(app);
+    assert!(!h.interactive_ids().contains(&bar_id()));
+    let strip = ui_strip(&h);
+    h.click_at(body(&strip, 1));
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), None);
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        pointer(&mut h, PointerButton::Middle, state, body(&strip, 1));
+    }
+    h.scroll_at(Point::new(300.0, 18.0), -1.0);
+    assert!(h.app().msgs.is_empty());
+    assert_eq!(ui_scroll(&h), 0.0);
+    assert_eq!(
+        h.app().forwarded,
+        ["button:Middle:Pressed", "button:Middle:Released", "scroll"]
+    );
 }
 
 /// Đo layout + vẽ của thanh 30 và 1.000 tab (chỉ in, không assert thời gian). Chạy:
