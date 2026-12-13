@@ -49,7 +49,8 @@ của `widgets::tabs`, cùng tệp widget theo quy tắc điểm nối; cần tr
   con lăn và bàn phím (hai nút không bao giờ chồng nhau; trước đây ở 20 dp hai nút phủ cả thanh và nút phải không bấm được).
 - Tab chọn: nền `surface` **và** vạch dưới 2 dp `primary`; chữ `on_surface`. Tab khác: chữ `text_secondary` trên nền thanh `surface_variant`.
 - Nút đóng: cạnh `controls.tab_close_size` (28, không nhỏ hơn 24), sát mép phải tab; **hiện** ở tab đang chọn và tab hover của
-  khung, khi nằm trọn trong dải tab **và** trong clip của tổ tiên (cả hai chiều). Hit-test đọc **chính** khung đã vẽ (mục "Codex
+  khung, khi nằm trọn trong phần thấy được của **chính** tab đó (tab ∩ dải tab ∩ clip của tổ tiên, cả hai chiều; tab hẹp hơn
+  nút + `spacing.xs`, ví dụ `tab_width(24, 24)`, không có nút: mục "Codex tabs-r4"). Hit-test đọc **chính** khung đã vẽ (mục "Codex
   tabs-r3"): nút không vẽ ở khung đang hiển thị (chưa có khung nào vẽ nó, bị cắt bởi mép dải hay clip của tổ tiên) thì nhấp nút
   chính vào chỗ của nó là chọn tab. Nút cuộn bị clip của tổ tiên cắt cũng không vẽ, không bấm được. **Luôn đóng được bằng bàn
   phím** qua Delete trên tab đang chọn, và bằng nhấp giữa.
@@ -208,7 +209,13 @@ Mã trước khi sửa cho kết quả sai ở P3, P5, M2 (phát thông điệp 
 home1: chạy `tests/tabs.rs` mới trên mã của `cad3ec9` (mỗi hàng bắt lỗi riêng) thì đúng 10 hàng này hỏng, cùng
 `a_press_and_a_release_on_different_tabs_is_not_a_click` và hai test `reveal` dưới.
 
-## Sau Codex tabs-r2
+## Sau Codex tabs-r2 (lịch sử, đã được r3 thay thế)
+
+> **Lịch sử.** Mục này ghi cách sửa ở vòng r2; thiết kế đó đã được **thay thế** ở mục "Codex tabs-r3" dưới. Các tên
+> `MiddlePress::Armed`/`Disarmed`, `TabBar::release`, `TabBar::middle_release`, `dispatch::settle_tab_presses` và `tabs::painted_hover`
+> **không còn trong mã**: nay là `dispatch::TabPresses` (ô `Idle` / `Armed` / `Cancelled` cho nút chính và nút giữa),
+> `TabFrame::target_at` / `middle_target` / `release_at` trên khung **đã vẽ**, và huỷ khi chốt khung (`TabFrame::has`, quy tắc R5).
+> Đọc mục r3 cho API và hành vi hiện hành; "Nay" dưới đây là "nay" của r2.
 
 Không mục nào chặn. Cả 5 mục được kiểm bằng mã thật và đều đúng; không bác bỏ mục nào.
 
@@ -294,7 +301,7 @@ trong cùng một `RedrawRequested`; dựng lỗi thì cả hai giữ của khun
 ### Quy tắc
 
 - **R1 (vùng đã vẽ)**: thân tab = tab ∩ dải tab ∩ clip hiệu lực (`LayoutNode::clip` ∩ thanh), cả hai chiều; × hiện, và bấm được, ⇔
-  tab đóng được ∧ (tab chọn ∨ tab hover của khung) ∧ × ⊆ dải tab ∩ clip; ◂ / ▸ hiện ⇔ thanh có nút cuộn ∧ cuộn được theo hướng đó ∧
+  tab đóng được ∧ (tab chọn ∨ tab hover của khung) ∧ × ⊆ thân của **chính** tab đó (r4; trước r4: × ⊆ dải tab ∩ clip); ◂ / ▸ hiện ⇔ thanh có nút cuộn ∧ cuộn được theo hướng đó ∧
   nút ⊆ clip. Vùng bấm của × và nút cuộn là cả nút (≥ 24 dp); thân tab nhận click ở phần thấy được.
 - **R2 (hover)**: tab hover của một khung là tab có thân chứa con trỏ, khi thanh là widget hover (không vô hiệu), tính lúc vẽ khung đó.
 - **R3 (nhấn)**: nhấn nút `b` ở `p`: ô `b` = `Armed(thanh, loại, khoá)` theo khung đã vẽ cuối tại `p` (nút chính: ◂ ▸, rồi × đã vẽ,
@@ -371,7 +378,7 @@ trong `DisplayList`. Test còn đòi độ phủ (khung có × của tab hover, 
 | bỏ cắt clip theo y | clip hiệu lực của `TabFrame` chỉ giữ hai mép ngang | **đỏ** ở chuỗi 0: vùng tab và nút cuộn khác (thanh bị `ScrollView` cắt dọc vẫn có ◂ ▸) |
 | bỏ reset khi tổ tiên đổi | `fresh` của `settle_tabs` chỉ còn `report.added` (thiếu `report.reset`) | **đỏ** ở chuỗi 27: `scroll_offset` thật 0, mô hình 1656 |
 
-### Phát hiện → bất biến → test (r1, r2, r3)
+### Phát hiện → bất biến → test (r1, r2, r3; r4 ở mục sau)
 
 | Phát hiện | Bất biến | Test |
 |---|---|---|
@@ -393,12 +400,51 @@ trong `DisplayList`. Test còn đòi độ phủ (khung có × của tab hover, 
 | r3 #4: reset làm tab chọn ra khỏi dải | tab chọn đang thấy vẫn thấy qua mọi lần dựng (reset, chèn, xoá, thu hẹp) trừ khi người dùng tự cuộn (R7) | `an_ancestor_kind_change_keeps_the_selected_tab_in_the_strip`, `an_app_side_selection_change_reveals_the_tab_and_leaves_user_scrolling_alone`; mô hình + đột biến "bỏ reset" |
 | r3 #5a: `selected_key` trả khoá không khớp | `selected_key().is_some()` ⇔ `selected_index().is_some()` | `selected_key_that_matches_no_tab_selects_nothing` |
 | r3 #5b: `scroll_offset` → `LAYOUT \| PAINT` | quyết định đã chốt (không đổi mã) | hàng `state.scroll_offset` của bảng invalidation (có sẵn) |
+| r4 chặn: × của tab hẹp lấn sang tab trước | vùng bấm của khung đôi một không giao; × ⊆ thân của chính tab đó; tab quá hẹp không có × (R1) | `hit_regions_never_overlap_and_each_belongs_to_its_own_tab`, `tab_width_24_has_no_close_button_reaching_into_the_previous_tab`; mô hình (cùng điều kiện) + đột biến (mục "Codex tabs-r4") |
+| r4 nên sửa: mục r2 mô tả API cũ như hiện hành | mục "Sau Codex tabs-r2" ghi rõ là lịch sử, chỉ sang tên hiện hành | (tài liệu) |
+
+## Codex tabs-r4: nút × lấn sang tab khác
+
+**Kiểm bằng mã (trước khi sửa): đúng.** `tab_width(24, 24)` hợp lệ (bề rộng tab kẹp dưới về `min_target`, không về cạnh nút ×).
+Theme mặc định: `min_target` 24, `tab_close_size` 28, `spacing.xs` 4. Tab 1 ở x = 24..48, `close_rect(1)` = x 16..44 (sát mép phải
+tab trừ `xs`), tràn 8 dp sang tab 0. `TabFrame::from_strip` chỉ đòi × ⊆ dải ∩ clip (`inside(close, view)`), và `hit` xét × trước
+thân: nhấp x = 20 (thân tab 0) khi tab 1 đang chọn cho `TabHit::Close(1)`, tức `on_close` của tab 1.
+
+**Quy tắc (R1, chọn "không có nút", không co nút):** × hiện, và bấm được, ⇔ tab đóng được ∧ (chọn ∨ hover) ∧ `close_rect` ⊆ thân thấy
+được của **chính** tab đó (tab ∩ dải ∩ clip, sai số `SCROLL_EPS`); vùng lưu trong `FrameTab::close` là `close_rect ∩ thân`, nên ⊆ thân
+chính xác. Tab hẹp hơn cạnh nút + `spacing.xs` (32 dp ở theme mặc định) **không có ×** ở mọi khung: nhấp chỗ đó là chọn tab; vẫn đóng
+được bằng Delete (tab chọn) và nhấp giữa. Không co nút vì nút co dưới `min_target` sẽ vi phạm vùng bấm ≥ 24 dp. Sửa ở **một** chỗ
+(`TabFrame::from_strip`); vẽ (`tabs::paint`), hit-test, `target_at`, `release_at`, `close_visible` và mô hình tham chiếu đều đọc
+`FrameTab::close` (mô hình: viết lại cùng điều kiện).
+
+**Bất biến:** các vùng bấm của một `TabFrame` (◂, ▸, và mỗi tab: thân ∪ × của nó) đôi một không giao nhau; × ⊆ thân của chính tab
+đó; thân ⊆ tab ∩ dải ∩ clip; tab của khung mang khoá của tab cùng chỉ số; × đã vẽ ≥ `min_target` trừ tối đa một pixel thiết bị (hai mép của `close_rect` làm tròn lưới độc lập); tại mọi
+điểm, `hit` / `target_at` / `release_at` trả đúng chủ của điểm đó, và nhả trên một tab không bao giờ kích hoạt vùng của tab khác.
+
+**Test** (`src/widgets/tabs/frame_tests.rs`):
+
+- `hit_regions_never_overlap_and_each_belongs_to_its_own_tab`: test thuộc tính, 6.000 mẫu (xorshift64* tự viết, hạt cố định
+  `0x7AB5_0004_C105_E5ED`). Mỗi mẫu ngẫu nhiên: số tab (1–40), tab đóng được, tab chọn (kể cả khoá không khớp), tab hover;
+  `tab_width(min, max)` gồm đúng `min_target`, nhỏ hơn cạnh nút, quanh cạnh nút + `xs`; gốc và kích thước thanh (0 tới tràn), clip của
+  tổ tiên (80% mẫu snap thanh và clip vào pixel vật lý như layout, 20% để cạnh lẻ), độ lệch cuộn (cả `∞`, và đúng `reveal` của tab
+  chọn), scale (1–3 và ngẫu nhiên 0,5–4); theme sáng/tối với token hợp lệ ngẫu nhiên (`min_target`,
+  `tab_close_size` kể cả < `min_target`, `spacing.xs`, `spacing.sm`, `icon_size`). Kiểm mọi bất biến trên, với 24 điểm ngẫu nhiên và
+  7 điểm trong/quanh mỗi ×. Đòi độ phủ: ≥ 1.000 × đã vẽ, ≥ 100 × trong tab vừa khít, ≥ 500 tab cần × mà `close_rect` tràn khỏi tab,
+  ≥ 20.000 điểm thuộc một tab (lần chạy trên home1: 1.059 × đã vẽ, 226 vừa khít, 1.880 tràn, 42.502 điểm; khoảng 0,4 s debug).
+- `tab_width_24_has_no_close_button_reaching_into_the_previous_tab`: đúng ca của review (600 dp, 3 tab, tab 1 chọn; không hover, hover tab
+  0, hover tab 1): không tab nào có ×, x = 20 là thân tab 0 (`target_at` = `Tab("k0")`, nhả với đích `Close("k1")` không gì), x = 40 là
+  thân tab 1; tab 32 dp thì × vừa khít (x 32..60) và x = 31 là thân tab 0.
+
+**Đột biến** (bản sao cục bộ, không commit; chạy `cargo test -p macon-ui --lib -- frame_tests` trên home1): trả `from_strip` về điều kiện
+cũ (`inside(close, view)`, lưu `close` nguyên, tức bỏ giao với vùng tab) → **đỏ** cả hai test: `hit_regions_never_overlap_and_each_belongs_to_its_own_tab` hỏng ở
+mẫu 8 (× của tab 1 x 1,6..25,6 không nằm trong thân x 2,4..29,6 của chính nó: lấn 0,8 dp sang tab 0), `tab_width_24_has_no_close_button_reaching_into_the_previous_tab` hỏng ở
+khẳng định "không tab nào có ×". Mã đã sửa: cả hai xanh.
 
 ## Test (`cargo test -p macon-ui --test tabs`)
 
 Chạy trên home1 (`cargo test --workspace --locked -- --skip offscreen_`): `tests/tabs.rs` **55 test + 1 bench `#[ignore]`** (34 của bản
 đầu, 5 của Codex tabs-r1, 9 test ghép qua `UiApp`, 3 của Codex tabs-r2, 4 của Codex tabs-r3), cộng các test của `lib` (gồm
-`tabs::tests`, test mô hình `tabs::model_tests`, 20 hàng `tab_bar_rows` và 4 hàng `state.hover_part` của `invalidation`).
+`tabs::tests`, test mô hình `tabs::model_tests`, test thuộc tính vùng bấm `tabs::frame_tests` (Codex tabs-r4), 20 hàng `tab_bar_rows` và 4 hàng `state.hover_part` của `invalidation`).
 Đối chiếu với danh sách của đặc tả 4.12 (≥ 18):
 
 | Đặc tả | Test |
@@ -459,6 +505,9 @@ Golden **chỉ của WP này** (`tests/golden/tabs/`, 3 tệp); không sinh lạ
 - "Khung đang hiển thị" nay là khung **đã vẽ** (`TabFrame` của lần `paint` cuối), không còn là `WidgetState` (mục "Codex tabs-r3").
   "Đã vẽ" là đã đưa `DisplayList` cho `draw`; khung đó có thể lên màn hình chậm một vsync, nên trong khoảng ấy con trỏ vẫn có thể
   thấy khung trước nữa. Không có tín hiệu "đã present" từ engine để thu hẹp thêm.
+- Cạnh nút × ở scale lẻ có thể hụt tới một pixel thiết bị dưới `min_target` (ví dụ 23,45 dp ở scale ≈ 1,7, gốc lẻ): `close_rect`
+  làm tròn mép trên và mép dưới vào lưới pixel độc lập. Có từ trước r4 (test thuộc tính r4 tìm ra); `touch_targets_are_at_least_24_dp`
+  ở scale 1; 1,25; 1,5; 2 với gốc nguyên vẫn ≥ 24. Không đổi hình học ở PR này (đổi cách làm tròn ảnh hưởng golden).
 - Hàng P8, P9: nhấn × đang hiện, con trỏ rời cửa sổ (khung sau không vẽ ×) thì lần nhấn bị huỷ, kể cả khi con trỏ trở lại và × vẽ lại
   (P9 trước đây đóng). Chọn: "vùng biến mất ở một khung đã vẽ ⇒ huỷ" là một quy tắc chung (như vô hiệu rồi bật lại); chưa thử trên
   thiết bị xem người dùng có hay rê ra ngoài rồi vào lại khi giữ nút ×.
