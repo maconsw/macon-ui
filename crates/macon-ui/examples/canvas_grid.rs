@@ -9,8 +9,9 @@
 //! `cx.set_timer_after`; ở `Timer` ví dụ lật `cursor_on` rồi `request_redraw`.
 //!
 //! Gõ phím: nhấp vào lưới (hoặc Tab) để canvas nhận focus; canvas giữ mọi phím điều hướng như terminal
-//! (`KeyCapture::ALL`, thoát focus bằng `Ctrl+Shift+F6`). Ví dụ in mọi `CanvasEvent` ra `stderr` (phím, chữ, con
-//! trỏ, focus, `Resized`...); `CanvasEvent::Text` còn ghi ký tự vào lưới, vùng IME theo ô con trỏ.
+//! (`KeyCapture::ALL`, thoát focus bằng `Ctrl+Shift+F6`). Ví dụ in **tên** mỗi `CanvasEvent` ra `stderr` (phím, chữ,
+//! con trỏ, focus, `Resized`...), không in nội dung (chữ gõ, dán hay đang soạn bằng IME là dữ liệu của người dùng);
+//! `CanvasEvent::Text` còn ghi ký tự vào lưới, vùng IME theo ô con trỏ.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -79,13 +80,34 @@ impl GridApp {
     }
 }
 
+/// Tên sự kiện để ghi log. Không dùng `{:?}`: `Text` và `ImePreedit` mang chữ người dùng gõ, dán hay đang soạn.
+fn event_name(event: &CanvasEvent) -> &'static str {
+    match event {
+        CanvasEvent::PointerMoved { .. } => "PointerMoved",
+        CanvasEvent::PointerButton { .. } => "PointerButton",
+        CanvasEvent::PointerLeft => "PointerLeft",
+        CanvasEvent::CaptureLost => "CaptureLost",
+        CanvasEvent::Scroll { .. } => "Scroll",
+        CanvasEvent::Key { .. } => "Key",
+        CanvasEvent::Text(_) => "Text",
+        CanvasEvent::ImePreedit { .. } => "ImePreedit",
+        CanvasEvent::ImeEnabled => "ImeEnabled",
+        CanvasEvent::ImeDisabled => "ImeDisabled",
+        CanvasEvent::FocusGained => "FocusGained",
+        CanvasEvent::FocusLost => "FocusLost",
+        CanvasEvent::WindowFocus(_) => "WindowFocus",
+        CanvasEvent::Resized { .. } => "Resized",
+        _ => "CanvasEvent",
+    }
+}
+
 impl Ui for GridApp {
     type Msg = Msg;
 
     fn update(&mut self, msg: Msg) {
         let Msg::Canvas(event) = msg;
-        // Mọi sự kiện in ra log; chỉ `Text` đổi lưới.
-        eprintln!("{event:?}");
+        // Mọi sự kiện in tên ra log (không in nội dung); chỉ `Text` đổi lưới.
+        eprintln!("{}", event_name(&event));
         if let CanvasEvent::Text(text) = event {
             self.put(&text);
         }

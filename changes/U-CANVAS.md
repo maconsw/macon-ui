@@ -18,8 +18,8 @@ WP này dựng trên `main` **trước U6** (PR #21 chưa merge lúc đó). Sau 
   `Resized`. Toạ độ cục bộ.
 - `Element::canvas(Canvas) -> Element`: layout mặc định `Fill × Fill`.
 - `ElementKind::Canvas { canvas }` (biến thể mới ở cuối; enum đã `#[non_exhaustive]`), tag `"canvas"`.
-- `examples/canvas_grid.rs`: lưới 80×24 giả, con trỏ nhấp nháy bằng `paint_key`, `KeyCapture::ALL`, mọi `CanvasEvent` in ra
-  `stderr`.
+- `examples/canvas_grid.rs`: lưới 80×24 giả, con trỏ nhấp nháy bằng `paint_key`, `KeyCapture::ALL`, **tên** mỗi `CanvasEvent` in ra
+  `stderr` (không in nội dung chữ của người dùng).
 
 ## Hợp đồng painter (ADR 0017 QĐ-6.1, H2): painter KHÔNG được gọi mỗi khung
 
