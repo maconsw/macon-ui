@@ -72,8 +72,8 @@
 //!   tính: `layout` kẹp độ lệch, `UiApp` ghi giá trị đã kẹp về runtime, và ép bằng `setter` duy nhất
 //!   `UiRuntime::set_scroll_offset` (H5). Thanh cuộn là lớp vẽ ngoài thứ tự cây (H4), vẽ **sau** mọi hậu duệ của
 //!   `ScrollView`; đầu vào vẽ của nó là `LayoutNode::scroll` (độ lệch, thanh), `rect`, `clip` và `content_size` của
-//!   `ScrollView` cùng `WidgetState::pressed`/`StyleProps::disabled`. **Quy tắc 3 (layout ⇒ paint) phải coi
-//!   `content_size` và `scroll` của `LayoutNode` như `rect`, `content`, `clip`**: nội dung dài ra hay ngắn đi đổi con
+//!   `ScrollView` cùng `WidgetState::pressed`/`StyleProps::disabled`. Quy tắc 3 (layout ⇒ paint) vì vậy xét cả
+//!   `content_size` và `scroll` của `LayoutNode` (đã ghi ở quy tắc 3 dưới đây): nội dung dài ra hay ngắn đi đổi con
 //!   trượt mà không đổi `rect` của `ScrollView`. Độ lệch đổi làm mọi hậu duệ dời chỗ (`LAYOUT | PAINT` trên node cuộn,
 //!   `PAINT` trên hậu duệ theo quy tắc 3).
 //! - Canvas (`paint_key`): chưa có trong mã. WP thêm nó phải thêm hàng vào bảng này và nhánh
@@ -89,7 +89,9 @@
 //!    ràng buộc không đổi, cha **không** bị đánh dấu; ngược lại cha nhận `LAYOUT`. Cha `Fixed` hấp thụ.
 //! 2. **Xuống (theo ràng buộc):** cha layout lại thì giao ràng buộc mới cho con; con có cùng ràng buộc và thuộc
 //!    tính thì giữ kết quả. Nếu chỉ vị trí dời, cả cây con được dời toạ độ (không đo lại) và nhận `PAINT`.
-//! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content` hoặc `clip` khác khung trước nhận `PAINT`.
+//! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content`, `clip`, `content_size` hoặc `scroll` khác khung trước
+//!    nhận `PAINT`. Hai trường sau bắt thay đổi của thanh cuộn khi `rect` giữ nguyên: nội dung dài ra hay ngắn đi, độ
+//!    lệch đã áp hay con trượt (`ScrollInfo::thumb`) đổi thì `ScrollView` phải vẽ lại dù hộp của nó không đổi.
 //! 4. **Phụ thuộc vẽ khai báo** (danh sách đóng; thêm phụ thuộc phải sửa ADR hoặc module này): `surface` của tổ
 //!    tiên → màu chữ của con cháu tới node có `surface` riêng; focus → node cũ, node mới và segment vòng focus;
 //!    `clip` của tổ tiên → con cháu; thế hệ chữ, theme, scale → toàn cây.
