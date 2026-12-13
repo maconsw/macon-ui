@@ -29,7 +29,7 @@
 use std::time::{Duration, Instant};
 
 use macon_ui::components::{Element, ElementKind};
-use macon_ui::engine::geometry::Size;
+use macon_ui::engine::geometry::{Rect, Size};
 use macon_ui::id::{Segment, WidgetId};
 use macon_ui::layouts::{
     FixedAdvanceMeasure, Insets, LayoutInput, LayoutNode, LayoutTree, Length, layout,
@@ -414,9 +414,14 @@ fn changed_rects(before: &LayoutTree, after: &LayoutTree) -> usize {
         .count()
 }
 
+/// Rect của nút gốc (nút đầu theo thứ tự duyệt trước), `None` nếu layout rỗng.
+fn root_rect(layout: &LayoutTree) -> Option<Rect> {
+    layout.nodes().first().map(|n| n.rect)
+}
+
 /// Mọi chỉ số xác định của MỘT lần dựng lại (không phụ thuộc máy). `PartialEq` để test "chạy hai lần cho
 /// cùng kết quả".
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Metrics {
     nodes_before: usize,
     nodes_after: usize,
@@ -432,6 +437,10 @@ struct Metrics {
     /// Số nút của layout mới có rect khác layout cũ (hoặc mới xuất hiện): mức tối thiểu mà layout tăng dần
     /// phải tính lại về mặt kết quả.
     changed_rects: usize,
+    /// Rect của nút GỐC (nút đầu theo thứ tự duyệt trước) trước và sau lần dựng lại; trước là `None` ở khung
+    /// đầu (chưa có layout). Khác với `changed_rects` (tổng hợp mọi nút), đây là so sánh trực tiếp rect gốc.
+    root_rect_before: Option<Rect>,
+    root_rect_after: Option<Rect>,
     /// Cây mô tả mới bằng cây cũ (`PartialEq`).
     tree_equal: bool,
     id_segments: usize,
@@ -538,6 +547,8 @@ fn observe(sc: &Scenario, later: usize) -> Observed {
             reset: out.report.reset.len(),
             layout_len: after.layout.len(),
             changed_rects: changed_rects(layout_before.as_ref().unwrap_or(&empty), &after.layout),
+            root_rect_before: layout_before.as_ref().and_then(root_rect),
+            root_rect_after: root_rect(&after.layout),
             tree_equal: tree_before.as_ref().is_some_and(|t| *t == after.tree),
             id_segments: id_segments(&after.layout),
             est_tree_bytes: est_tree_bytes(&after.tree),
@@ -681,7 +692,10 @@ fn check_scenarios(shape: Shape) {
         assert_eq!((resize.added, resize.removed, resize.reset), (0, 0, 0));
         check_sizes(&resize, &what("resize"));
         assert!(resize.tree_equal);
-        assert!(resize.changed_rects >= 1, "gốc đổi kích thước");
+        let (before, after) = (resize.root_rect_before, resize.root_rect_after);
+        assert!(before.is_some() && after.is_some(), "{}", what("resize"));
+        assert_ne!(before, after, "{}: rect gốc phải đổi", what("resize"));
+        assert!(resize.changed_rects >= 1, "{}", what("resize"));
     }
 }
 
