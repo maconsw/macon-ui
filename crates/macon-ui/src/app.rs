@@ -653,6 +653,7 @@ where
     /// [`Context`] của engine hoặc [`FakeHost`](crate::testing::FakeHost) trong test.
     pub fn handle(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
         dispatch::event_started(&mut self.input, &event);
+        dispatch::sync_pointer_position(&mut env!(self, host), &event);
         match &event {
             PlatformEvent::RedrawRequested => self.redraw(host),
             PlatformEvent::Resized { size, scale_factor } => {

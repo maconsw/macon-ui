@@ -659,7 +659,6 @@ impl Model {
         self.covered_hits += usize::from(self.covered(p) && self.bar_at_raw(p));
         match button {
             PointerButton::Primary => {
-                self.pointer = Some(p);
                 self.captured = false;
                 self.cancel(Btn::Middle);
                 let hit = self.bar_at(p);
@@ -699,7 +698,6 @@ impl Model {
     fn release(&mut self, button: PointerButton, p: Point) {
         match button {
             PointerButton::Primary => {
-                self.pointer = Some(p);
                 let slot = std::mem::replace(&mut self.primary, Slot::Idle);
                 if !self.captured {
                     return;
@@ -764,7 +762,6 @@ impl Model {
         });
         if let Some(next) = scrolled {
             self.set_raw(next);
-            self.pointer = Some(p);
             return;
         }
         // Thanh tab không dùng: đi lên `ScrollView` (tổ tiên của mọi nút chứa `p` trong nó) nếu còn cuộn được theo hướng
@@ -979,14 +976,20 @@ fn apply(real: &mut Real, model: &mut Model, ev: &Ev) {
 }
 
 fn apply_event(real: &mut Real, model: &mut Model, ev: &Ev) {
+    // Vị trí con trỏ đã lưu theo mọi sự kiện mang toạ độ (mọi nút, con lăn), ở một chỗ như `dispatch::sync_pointer_position` (U7 r7).
+    match ev {
+        Ev::Move(p) | Ev::Press(_, p) | Ev::Release(_, p) | Ev::Wheel(p, _) => {
+            model.pointer = Some(*p);
+        }
+        Ev::Leave => model.pointer = None,
+        Ev::Redraw | Ev::Change(_) | Ev::Focus(_) | Ev::Resize(_) => {}
+    }
     match ev {
         Ev::Move(p) => {
             real.send(PlatformEvent::PointerMoved { position: *p });
-            model.pointer = Some(*p);
         }
         Ev::Leave => {
             real.send(PlatformEvent::PointerLeft);
-            model.pointer = None;
         }
         Ev::Press(button, p) | Ev::Release(button, p) => {
             let pressed = matches!(ev, Ev::Press(..));

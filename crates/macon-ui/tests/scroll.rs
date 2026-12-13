@@ -426,6 +426,37 @@ fn hover_follows_the_content_that_scrolls_under_a_still_pointer() {
 }
 
 #[test]
+fn a_wheel_event_moves_the_stored_pointer_to_its_position() {
+    let mut h = harness(App::new(50));
+    let elsewhere = pt(90.0, 90.0);
+    h.hover(INSIDE); // (90, 50): hàng 1
+    assert_eq!(h.ui_app().runtime().hovered(), Some(&row(1)));
+    // Con lăn ở vị trí khác vị trí rê gần nhất (không có `PointerMoved` giữa hai sự kiện): sau khi cuộn 20 dp, hover
+    // tính tại vị trí của con lăn: (90 + 20) / 40 = hàng 2, không phải (50 + 20) / 40 = hàng 1 của vị trí cũ.
+    h.scroll_at(elsewhere, -1.0);
+    assert_eq!(offset(&h), line());
+    assert_eq!(
+        h.ui_app().runtime().hovered(),
+        Some(&row(2)),
+        "hover sau layout lại theo vị trí của sự kiện cuộn"
+    );
+}
+
+#[test]
+fn a_non_primary_button_event_moves_the_stored_pointer_to_its_position() {
+    let mut h = harness(App::new(50));
+    h.hover(INSIDE); // hàng 1
+    assert_eq!(h.ui_app().runtime().hovered(), Some(&row(1)));
+    // Nút giữa được chuyển tiếp cho app (dựng lại khung) nhưng vẫn mang toạ độ: hover theo toạ độ đó.
+    h.send(PlatformEvent::PointerButton {
+        button: PointerButton::Middle,
+        state: ButtonState::Pressed,
+        position: pt(90.0, 90.0), // hàng 2
+    });
+    assert_eq!(h.ui_app().runtime().hovered(), Some(&row(2)));
+}
+
+#[test]
 fn a_disabled_scroll_view_ignores_the_wheel_and_its_scrollbar() {
     let mut app = App::new(50);
     app.disabled = true;

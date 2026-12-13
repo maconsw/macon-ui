@@ -695,6 +695,27 @@ pub(crate) fn event_started(input: &mut InputState, event: &PlatformEvent) {
     }
 }
 
+/// Vị trí con trỏ đã lưu (`InputState::pointer`, nguồn của `sync_pointer` sau mỗi lần layout lại) theo **mọi** sự kiện
+/// mang toạ độ: `PointerMoved`, `PointerButton` (mọi nút) và `Scroll`. Ghi ở một chỗ, trước khi định tuyến (gọi từ
+/// `UiApp::handle`), nên không đường xử lý nào, kể cả đường trả về sớm, quên cập nhật. `PointerLeft` xoá nó ở
+/// `pointer_left`.
+///
+/// `PointerMoved` tự đồng bộ hover ở `pointer_moved`. Nút và con lăn mang toạ độ **khác** vị trí đã lưu thì đồng bộ ngay
+/// như một lần rê tới đó (hover, hình con trỏ, và xin khung để `commit_hover` ghi tab hover): nếu không, thanh tab chỉ
+/// nhận hover sau một khung, vì nó chỉ được ghi khi runtime đã coi thanh là đang hover.
+pub(crate) fn sync_pointer_position<Msg>(env: &mut Env<'_, Msg>, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::PointerMoved { position } => env.input.pointer = Some(*position),
+        PlatformEvent::PointerButton { position, .. } | PlatformEvent::Scroll { position, .. }
+            if env.input.pointer != Some(*position) =>
+        {
+            env.input.pointer = Some(*position);
+            sync_and_redraw(env);
+        }
+        _ => {}
+    }
+}
+
 /// Mọi thứ một bước xử lý input cần. Dựng tại chỗ từ các trường rời của `UiApp` để mượn tách nhau.
 pub(crate) struct Env<'a, Msg> {
     pub index: &'a InputIndex<Msg>,
@@ -927,7 +948,6 @@ fn sync_and_redraw<Msg>(env: &mut Env<'_, Msg>) {
 
 /// `PointerMoved`.
 pub(crate) fn pointer_moved<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
-    env.input.pointer = Some(position);
     drag_scrollbar_to(env, position.y);
     sync_and_redraw(env);
     Routed::consumed()
@@ -957,7 +977,6 @@ pub(crate) fn pointer_button<Msg: Clone>(
         }
         return Routed::forward();
     }
-    env.input.pointer = Some(position);
     match state {
         ButtonState::Pressed => press(env, position),
         ButtonState::Released => release(env, position),
@@ -1432,8 +1451,7 @@ pub(crate) fn scroll<Msg: Clone>(
                                 env.host.request_redraw();
                             }
                             // Dải tab vừa trượt dưới con trỏ đứng yên: khung kế tiếp tính lại tab hover theo vị trí
-                            // của sự kiện.
-                            env.input.pointer = Some(position);
+                            // của sự kiện (đã ghi ở `sync_pointer_position`).
                             sync_and_redraw(env);
                             return Routed::consumed();
                         }
