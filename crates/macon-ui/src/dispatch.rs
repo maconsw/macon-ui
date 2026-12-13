@@ -32,12 +32,14 @@
 //!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt.
 //!       Phím không ai nhận thì bị bỏ (đích: không ai).
 //! 2. **Lần lặp**: `Ui::on_key` vẫn thấy trước (trả `Handled` thì dừng). Sau đó lần lặp đi tới **đích đã
-//!    ghi của lần nhấn**, không xét focus lúc nó tới: chuyển tiếp tới đúng widget đã nhận lần nhấn; đích điều
-//!    hướng thì điều hướng lại (giữ Tab đi tiếp vòng focus, kể cả khi đi qua một widget giữ Tab: lần lặp
+//!    ghi của lần nhấn** cùng phím vật lý, không xét focus lúc nó tới: chuyển tiếp tới đúng widget đã nhận
+//!    lần nhấn; đích điều hướng thì điều hướng lại (giữ Tab đi tiếp vòng focus, kể cả khi đi qua một widget giữ Tab: lần lặp
 //!    không phải lần nhấn mới); mọi đích khác (nút, app, không ai) và lần lặp không có lần nhấn thì bị nuốt.
 //!    Lần lặp không kích hoạt lại nút.
 //! 3. **Lần nhả** đi tới đích đã ghi của lần nhấn: chuyển tiếp khi và chỉ khi lần nhấn đã được chuyển tiếp, tới
-//!    đúng widget đã nhận lần nhấn (dù focus đã đổi giữa chừng, kể cả sang nút hay sang terminal khác). Widget
+//!    đúng widget đã nhận lần nhấn (dù focus đã đổi giữa chừng, kể cả sang nút hay sang terminal khác). Lần lặp
+//!    và lần nhả được ghép với lần nhấn theo **phím vật lý** (`PlatformEvent::Key::physical`), nên `Shift+1`
+//!    (`"!"`) rồi thả Shift rồi nhả `"1"` vẫn là một phím (chi tiết và giới hạn ở `crate::keyboard`). Widget
 //!    đích bị xoá hoặc đặt lại khi chốt một khung thì phím đang giữ gắn với nó bị quên: lần nhả bị nuốt (app
 //!    đã tự bỏ widget; widget mới trùng id cũng không nhận lần nhả của lần nhấn nó chưa từng thấy). Widget chỉ
 //!    mất focus, bị vô hiệu hay bị cắt mà vẫn còn trong cây thì vẫn nhận lần nhả. Mất focus cửa sổ quên hết.
@@ -95,7 +97,9 @@ use std::time::Duration;
 use crate::app::UiHost;
 use crate::components::{Element, ElementKind, KeyCapture};
 use crate::engine::geometry::{Point, Rect};
-use crate::engine::input::{ButtonState, CursorIcon, Key, Modifiers, NamedKey, PointerButton};
+use crate::engine::input::{
+    ButtonState, CursorIcon, Key, Modifiers, NamedKey, PhysicalKey, PointerButton,
+};
 use crate::engine::platform::PlatformEvent;
 use crate::engine::scheduler::TimerId;
 use crate::id::WidgetId;
@@ -816,33 +820,36 @@ fn focused_node<'a, Msg>(
 pub(crate) fn key_handled_by_app<Msg>(
     env: &mut Env<'_, Msg>,
     key: &Key,
+    physical: PhysicalKey,
     modifiers: Modifiers,
     repeat: bool,
 ) {
     let keyboard = &mut env.input.keyboard;
     if repeat {
-        keyboard.repeated(key, modifiers, KeyDest::App);
+        keyboard.repeated(physical, key, modifiers, KeyDest::App);
     } else {
-        keyboard.pressed(key, modifiers, KeyDest::App);
+        keyboard.pressed(physical, key, modifiers, KeyDest::App);
     }
 }
 
 /// Phím được nhấn hoặc lặp, sau khi `Ui::on_key` trả `Continue`. Lần nhấn: các bước 1.2 đến 1.5, đích được ghi
-/// vào bảng đường phím. Lần lặp: đi tới đích đã ghi của lần nhấn (bước 2), không xét focus.
+/// vào bảng đường phím (khóa: phím vật lý `physical`). Lần lặp: đi tới đích đã ghi của lần nhấn cùng phím vật
+/// lý (bước 2), không xét focus.
 pub(crate) fn key_pressed<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     key: &Key,
+    physical: PhysicalKey,
     modifiers: Modifiers,
     repeat: bool,
 ) -> Routed<Msg> {
     if repeat {
-        let dest = env.input.keyboard.route_of(key);
+        let dest = env.input.keyboard.route_of(physical, key);
         let routed = route_key_repeat(env, key, modifiers, &dest);
-        env.input.keyboard.repeated(key, modifiers, dest);
+        env.input.keyboard.repeated(physical, key, modifiers, dest);
         routed
     } else {
         let (dest, routed) = route_key_press(env, key, modifiers);
-        env.input.keyboard.pressed(key, modifiers, dest);
+        env.input.keyboard.pressed(physical, key, modifiers, dest);
         routed
     }
 }
@@ -921,10 +928,14 @@ fn is_tab(key: &Key, modifiers: Modifiers) -> bool {
     matches!(key, Key::Named(NamedKey::Tab)) && is_plain(modifiers)
 }
 
-/// Phím được nhả: tới đích đã ghi của lần nhấn tương ứng (bước 3). Chỉ được chuyển tiếp nếu lần nhấn đã được
-/// chuyển tiếp, và tới đúng widget đó, không theo focus lúc nhả.
-pub(crate) fn key_released<Msg>(env: &mut Env<'_, Msg>, key: &Key) -> Routed<Msg> {
-    match env.input.keyboard.released(key) {
+/// Phím được nhả: tới đích đã ghi của lần nhấn cùng phím vật lý (bước 3). Chỉ được chuyển tiếp nếu lần nhấn đã
+/// được chuyển tiếp, và tới đúng widget đó, không theo focus lúc nhả.
+pub(crate) fn key_released<Msg>(
+    env: &mut Env<'_, Msg>,
+    key: &Key,
+    physical: PhysicalKey,
+) -> Routed<Msg> {
+    match env.input.keyboard.released(physical, key) {
         KeyDest::Forward(target) => Routed::forward_to(target),
         KeyDest::Widget(_) | KeyDest::App | KeyDest::Navigation | KeyDest::Nobody => {
             Routed::consumed()

@@ -10,7 +10,7 @@ use macon_ui::engine::Error;
 use macon_ui::engine::display_list::DisplayList;
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::engine::input::{
-    ButtonState, CursorIcon, Key, Modifiers, NamedKey, PointerButton, ScrollDelta,
+    ButtonState, CursorIcon, Key, Modifiers, NamedKey, PhysicalKey, PointerButton, ScrollDelta,
 };
 use macon_ui::engine::platform::{PlatformEvent, RedrawMode};
 use macon_ui::engine::scheduler::{Proxy, TimerId};
@@ -1439,6 +1439,172 @@ fn char_key(c: &str) -> Key {
     Key::Character(c.into())
 }
 
+/// Sự kiện phím với phím vật lý tường minh (`PlatformEvent::key` đoán theo bố cục US).
+fn phys_key(
+    h: &mut Harness<Demo>,
+    key: Key,
+    physical: PhysicalKey,
+    state: ButtonState,
+    repeat: bool,
+    modifiers: Modifiers,
+) {
+    h.send(PlatformEvent::key_with_physical(
+        key, physical, state, repeat, modifiers,
+    ));
+}
+
+// Không dựng `Modifiers` bằng literal (struct có thể mở rộng ở engine).
+#[allow(clippy::field_reassign_with_default)]
+fn shift_held() -> Modifiers {
+    let mut m = Modifiers::default();
+    m.shift = true;
+    m
+}
+
+/// Codex u6-r4 (chặn): `Shift+1` ra `"!"`, thả Shift, lặp ra `"1"`, focus đổi sang nút, nhả ra `"1"`: lần lặp và
+/// lần nhả cùng phím vật lý `Digit1` nên tới terminal đã nhận lần nhấn. Trước đây (ghép theo phím logic) lần lặp
+/// bị nuốt, lần nhả bị nuốt và mục `"!"` nằm lại.
+#[test]
+fn a_shifted_press_repeats_and_releases_to_its_target_after_shift_is_released_first() {
+    let mut h = harness(column(vec![term("t"), button("b")]));
+    h.click(&id("t"));
+    let none = Modifiers::default();
+    let one = PhysicalKey::Digit1;
+    phys_key(
+        &mut h,
+        char_key("!"),
+        one,
+        ButtonState::Pressed,
+        false,
+        shift_held(),
+    );
+    h.type_text("!");
+    // Thả Shift trước phím 1.
+    h.send(PlatformEvent::ModifiersChanged(none));
+    phys_key(&mut h, char_key("1"), one, ButtonState::Pressed, true, none);
+    h.type_text("1");
+    h.click(&id("b"));
+    assert_eq!(h.focused(), Some(id("b")));
+    phys_key(
+        &mut h,
+        char_key("1"),
+        one,
+        ButtonState::Released,
+        false,
+        none,
+    );
+    assert_eq!(
+        h.app().log,
+        [
+            "key:!:down",
+            "text:!",
+            "mods",
+            "key:1:down",
+            "text:1",
+            "key:1:up"
+        ]
+    );
+    let t = Some(id("t"));
+    assert_eq!(
+        h.app().forward_targets,
+        [t.clone(), t.clone(), None, t.clone(), t.clone(), t],
+        "lặp, chữ và nhả tới đích của lần nhấn, không theo focus"
+    );
+    // Không còn mục mồ côi: nhấn lại phím 1 khi nút đang focus bị nút nuốt, và lần nhả của nó cũng bị nuốt.
+    phys_key(
+        &mut h,
+        char_key("1"),
+        one,
+        ButtonState::Pressed,
+        false,
+        none,
+    );
+    phys_key(
+        &mut h,
+        char_key("1"),
+        one,
+        ButtonState::Released,
+        false,
+        none,
+    );
+    assert_eq!(h.app().log.len(), 6);
+}
+
+/// Mất focus cửa sổ giữa lúc giữ `"!"`: lần nhả `"1"` tới sau khi có lại focus không được chuyển tiếp.
+#[test]
+fn losing_window_focus_while_a_shifted_key_is_held_swallows_its_release() {
+    let mut h = harness(column(vec![term("t"), button("b")]));
+    h.click(&id("t"));
+    let none = Modifiers::default();
+    let one = PhysicalKey::Digit1;
+    phys_key(
+        &mut h,
+        char_key("!"),
+        one,
+        ButtonState::Pressed,
+        false,
+        shift_held(),
+    );
+    h.window_focus(false);
+    h.window_focus(true);
+    phys_key(
+        &mut h,
+        char_key("1"),
+        one,
+        ButtonState::Released,
+        false,
+        none,
+    );
+    assert_eq!(
+        h.app().log,
+        ["key:!:down", "window-focus:false", "window-focus:true"]
+    );
+    // Lần nhấn kế tiếp ghi mục mới như thường.
+    phys_key(
+        &mut h,
+        char_key("1"),
+        one,
+        ButtonState::Pressed,
+        false,
+        none,
+    );
+    phys_key(
+        &mut h,
+        char_key("1"),
+        one,
+        ButtonState::Released,
+        false,
+        none,
+    );
+    assert_eq!(&h.app().log[3..], ["key:1:down", "key:1:up"]);
+}
+
+/// Codex u6-r4 (chặn): hai phím `Unidentified` khác mã quét cùng giữ không dùng chung một mục: mỗi lần nhả tới
+/// đích của chính lần nhấn của nó.
+#[test]
+fn two_held_unidentified_keys_release_to_their_own_targets() {
+    let mut h = harness(column(vec![term("t1"), term("t2")]));
+    let none = Modifiers::default();
+    let (k57, k58) = (PhysicalKey::Unidentified(57), PhysicalKey::Unidentified(58));
+    let unknown = || Key::Unidentified;
+    h.click(&id("t1"));
+    phys_key(&mut h, unknown(), k57, ButtonState::Pressed, false, none);
+    h.click(&id("t2"));
+    phys_key(&mut h, unknown(), k58, ButtonState::Pressed, false, none);
+    phys_key(&mut h, unknown(), k57, ButtonState::Released, false, none);
+    phys_key(&mut h, unknown(), k58, ButtonState::Released, false, none);
+    assert_eq!(
+        h.app().log,
+        ["key:?:down", "key:?:down", "key:?:up", "key:?:up"]
+    );
+    let (t1, t2) = (Some(id("t1")), Some(id("t2")));
+    assert_eq!(
+        h.app().forward_targets,
+        [t1.clone(), t2.clone(), t1, t2],
+        "mỗi lần nhả tới widget đã nhận lần nhấn của chính phím đó"
+    );
+}
+
 #[test]
 fn a_key_release_goes_to_the_widget_that_got_the_press_not_to_the_current_focus() {
     let mut h = harness(column(vec![term("t"), button("b")]));
@@ -1978,6 +2144,55 @@ fn a_focused_widget_that_becomes_clipped_out_loses_the_focus_and_enter_does_noth
     assert_eq!(h.interactive_ids().len(), 3);
 }
 
+/// Codex u6-r4 (nên sửa): nút đang được nhấn chuột mà bị cắt hoàn toàn ở một khung thì mất capture và trạng thái
+/// nhấn; hiện lại trước lúc nhả cũng không phát click (cùng chính sách với nút bị vô hiệu ở
+/// `a_press_survives_neither_a_disabled_frame_nor_the_rebuild_that_enables_it_again`).
+#[test]
+fn a_press_survives_neither_a_clipped_out_frame_nor_the_rebuild_that_shows_it_again() {
+    let mut h = harness(scrolled(200.0, 40.0));
+    let c = center(h.rect_of(&inner("c")).expect("`c` có trong layout"));
+    down(&mut h, c);
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&inner("c")));
+    assert!(h.ui_app().runtime().state(&inner("c")).unwrap().pressed);
+    // Vùng nhìn thu nhỏ: `c` bị cắt hoàn toàn ở khung này.
+    h.app_mut().tree = scrolled(60.0, 40.0);
+    h.render();
+    assert_eq!(
+        h.ui_app().runtime().capture().owner(),
+        None,
+        "chủ capture bị cắt hoàn toàn: huỷ capture khi chốt khung"
+    );
+    assert!(!h.ui_app().runtime().state(&inner("c")).unwrap().pressed);
+    // Hiện lại trước lúc nhả, nhả đúng chỗ cũ (lại nằm trong `c`).
+    h.app_mut().tree = scrolled(200.0, 40.0);
+    h.render();
+    up(&mut h, c);
+    assert!(
+        h.app().msgs.is_empty(),
+        "lần nhả sau khi hiện lại không phải click: {:?}",
+        h.app().msgs
+    );
+    assert!(!h.ui_app().runtime().state(&inner("c")).unwrap().pressed);
+    // Nhấp mới vẫn chạy bình thường.
+    h.click(&inner("c"));
+    assert_eq!(h.app().msgs, [Msg::Press("c")]);
+}
+
+/// Đối chứng: cắt **một phần** không huỷ capture, lần nhả trong phần còn thấy vẫn là click.
+#[test]
+fn a_press_survives_a_frame_where_its_owner_is_only_partly_clipped() {
+    let mut h = harness(scrolled(200.0, 40.0));
+    // `b`: 40..80; vùng nhìn 60 còn thấy 40..60.
+    let p = Point::new(50.0, 50.0);
+    down(&mut h, p);
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&inner("b")));
+    h.app_mut().tree = scrolled(60.0, 40.0);
+    h.render();
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&inner("b")));
+    up(&mut h, p);
+    assert_eq!(h.app().msgs, [Msg::Press("b")]);
+}
+
 #[test]
 fn audit_targets_measures_the_visible_hit_area_not_the_layout_box() {
     // `b` cao 40 dp nhưng chỉ lộ 20 dp: vùng bấm thật nhỏ hơn 24 dp.
@@ -2046,55 +2261,6 @@ fn a_label_with_only_a_cursor_icon_is_a_pointer_target_but_not_interactive() {
 // ---------------------------------------------------------------------------------------------
 // Hẹn giờ: của UI và của app đi hai đường riêng
 // ---------------------------------------------------------------------------------------------
-
-/// Codex u6-r4 (nên sửa): nút đang được nhấn chuột mà bị cắt hoàn toàn ở một khung thì mất capture và trạng thái
-/// nhấn; hiện lại trước lúc nhả cũng không phát click (cùng chính sách với nút bị vô hiệu ở
-/// `a_press_survives_neither_a_disabled_frame_nor_the_rebuild_that_enables_it_again`).
-#[test]
-fn a_press_survives_neither_a_clipped_out_frame_nor_the_rebuild_that_shows_it_again() {
-    let mut h = harness(scrolled(200.0, 40.0));
-    let c = center(h.rect_of(&inner("c")).expect("`c` có trong layout"));
-    down(&mut h, c);
-    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&inner("c")));
-    assert!(h.ui_app().runtime().state(&inner("c")).unwrap().pressed);
-    // Vùng nhìn thu nhỏ: `c` bị cắt hoàn toàn ở khung này.
-    h.app_mut().tree = scrolled(60.0, 40.0);
-    h.render();
-    assert_eq!(
-        h.ui_app().runtime().capture().owner(),
-        None,
-        "chủ capture bị cắt hoàn toàn: huỷ capture khi chốt khung"
-    );
-    assert!(!h.ui_app().runtime().state(&inner("c")).unwrap().pressed);
-    // Hiện lại trước lúc nhả, nhả đúng chỗ cũ (lại nằm trong `c`).
-    h.app_mut().tree = scrolled(200.0, 40.0);
-    h.render();
-    up(&mut h, c);
-    assert!(
-        h.app().msgs.is_empty(),
-        "lần nhả sau khi hiện lại không phải click: {:?}",
-        h.app().msgs
-    );
-    assert!(!h.ui_app().runtime().state(&inner("c")).unwrap().pressed);
-    // Nhấp mới vẫn chạy bình thường.
-    h.click(&inner("c"));
-    assert_eq!(h.app().msgs, [Msg::Press("c")]);
-}
-
-/// Đối chứng: cắt **một phần** không huỷ capture, lần nhả trong phần còn thấy vẫn là click.
-#[test]
-fn a_press_survives_a_frame_where_its_owner_is_only_partly_clipped() {
-    let mut h = harness(scrolled(200.0, 40.0));
-    // `b`: 40..80; vùng nhìn 60 còn thấy 40..60.
-    let p = Point::new(50.0, 50.0);
-    down(&mut h, p);
-    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&inner("b")));
-    h.app_mut().tree = scrolled(60.0, 40.0);
-    h.render();
-    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&inner("b")));
-    up(&mut h, p);
-    assert_eq!(h.app().msgs, [Msg::Press("b")]);
-}
 
 #[test]
 fn click_timers_never_reach_the_app_and_never_disturb_the_apps_own_timers() {

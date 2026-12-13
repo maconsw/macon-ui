@@ -1,7 +1,8 @@
 //! Test mô hình tham chiếu cho định tuyến phím, văn bản và focus đang chờ (máy trạng thái `crate::keyboard`).
 //!
 //! Sinh ngẫu nhiên (PRNG tự viết, hạt giống cố định, [`SCENARIOS`] kịch bản) các chuỗi nhấn, lặp, nhả (kể cả
-//! nhả lạc và nhấn lại khi lần nhả bị mất), `TextInput` đi kèm phím hay độc lập, nhấp, `UiCx::{focus,
+//! nhả lạc và nhấn lại khi lần nhả bị mất, và lần lặp/nhả mang phím logic khác lần nhấn trên cùng phím vật lý:
+//! `"!"` rồi `"1"` khi Shift đổi giữa chừng), `TextInput` đi kèm phím hay độc lập, nhấp, `UiCx::{focus,
 //! focus_next, blur}`, thêm/bớt widget, dựng lại khung và mất focus cửa sổ; chạy trên `UiApp` + `FakeHost` (khung
 //! chỉ được dựng khi kịch bản gửi `RedrawRequested`, như engine gộp khung) và so từng bước với một mô hình đơn
 //! giản viết lại từ quy tắc ở `//!` của `dispatch`/`keyboard`, không dùng mã của crate:
@@ -18,7 +19,7 @@ use std::collections::HashMap;
 use macon_ui::app::{UiApp, UiCx};
 use macon_ui::components::{Element, KeyCapture};
 use macon_ui::engine::geometry::{Point, Rect, Size};
-use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton};
+use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PhysicalKey, PointerButton};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::Length;
@@ -190,6 +191,8 @@ impl Ui for App {
 // Bước của kịch bản
 // ---------------------------------------------------------------------------------------------
 
+/// Một sự kiện phím của kịch bản: phím logic cùng phím vật lý của nó. Hai biến thể có thể là **cùng một phím
+/// vật lý** ([`TestKey::phys`]): `Bang` (`"!"`, Shift giữ) và `One` (`"1"`) đều là `Digit1`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum TestKey {
     A,
@@ -198,14 +201,32 @@ enum TestKey {
     Enter,
     /// `Ctrl+K`: phím tắt app nuốt.
     CtrlK,
+    /// `Shift+1`: `"!"` ở `Digit1`.
+    Bang,
+    /// `"1"` ở `Digit1` (không Shift).
+    One,
+    /// Phím `Unidentified` có mã quét 57.
+    U57,
+    /// Phím `Unidentified` có mã quét 58.
+    U58,
+    /// `"ж"` ở `Unidentified(0)` (không có mã quét): chỉ phân biệt được bằng phím logic.
+    Zhe,
+    /// `"ф"` ở `Unidentified(0)`.
+    Ef,
 }
 
-const KEYS: [TestKey; 5] = [
+const KEYS: [TestKey; 11] = [
     TestKey::A,
     TestKey::Space,
     TestKey::Tab,
     TestKey::Enter,
     TestKey::CtrlK,
+    TestKey::Bang,
+    TestKey::One,
+    TestKey::U57,
+    TestKey::U58,
+    TestKey::Zhe,
+    TestKey::Ef,
 ];
 
 impl TestKey {
@@ -216,6 +237,34 @@ impl TestKey {
             TestKey::Tab => Key::Named(NamedKey::Tab),
             TestKey::Enter => Key::Named(NamedKey::Enter),
             TestKey::CtrlK => Key::Character("k".into()),
+            TestKey::Bang => Key::Character("!".into()),
+            TestKey::One => Key::Character("1".into()),
+            TestKey::U57 | TestKey::U58 => Key::Unidentified,
+            TestKey::Zhe => Key::Character("ж".into()),
+            TestKey::Ef => Key::Character("ф".into()),
+        }
+    }
+
+    fn physical(self) -> PhysicalKey {
+        match self {
+            TestKey::A => PhysicalKey::KeyA,
+            TestKey::Space => PhysicalKey::Space,
+            TestKey::Tab => PhysicalKey::Tab,
+            TestKey::Enter => PhysicalKey::Enter,
+            TestKey::CtrlK => PhysicalKey::KeyK,
+            TestKey::Bang | TestKey::One => PhysicalKey::Digit1,
+            TestKey::U57 => PhysicalKey::Unidentified(57),
+            TestKey::U58 => PhysicalKey::Unidentified(58),
+            TestKey::Zhe | TestKey::Ef => PhysicalKey::Unidentified(0),
+        }
+    }
+
+    /// Định danh phím mà mô hình dùng để ghép nhấn/lặp/nhả (viết lại từ quy tắc, không dùng mã của crate):
+    /// phím vật lý, trừ `Unidentified(0)` thì thêm phím logic. `Bang` và `One` là một phím.
+    fn phys(self) -> TestKey {
+        match self {
+            TestKey::Bang => TestKey::One,
+            other => other,
         }
     }
 
@@ -224,15 +273,21 @@ impl TestKey {
     fn modifiers(self) -> Modifiers {
         let mut m = Modifiers::default();
         m.ctrl = self == TestKey::CtrlK;
+        m.shift = self == TestKey::Bang;
         m
     }
 
     /// Chữ mà engine phát kèm lần nhấn (bộ lọc `key_text`: không có cho phím có tên trừ Space, không có khi
-    /// kèm Ctrl).
+    /// kèm Ctrl). Phím `Unidentified` có thể ra chữ (phím lạ có chữ).
     fn text(self) -> Option<&'static str> {
         match self {
             TestKey::A => Some("a"),
             TestKey::Space => Some(" "),
+            TestKey::Bang => Some("!"),
+            TestKey::One => Some("1"),
+            TestKey::U57 | TestKey::U58 => Some("ß"),
+            TestKey::Zhe => Some("ж"),
+            TestKey::Ef => Some("ф"),
             TestKey::Tab | TestKey::Enter | TestKey::CtrlK => None,
         }
     }
@@ -283,7 +338,10 @@ struct Model {
     built: Vec<&'static str>,
     focus: Option<&'static str>,
     pending: Option<&'static str>,
-    held: HashMap<TestKey, Dest>,
+    /// Theo [`TestKey::phys`]: đích của lần nhấn và phím logic của nó.
+    held: HashMap<TestKey, (Dest, TestKey)>,
+    /// Số lần nhả được chuyển tiếp mà phím logic khác lần nhấn (Shift đổi giữa chừng).
+    mixed_releases: usize,
     /// Đích của `TextInput` kế tiếp nếu nó là chữ của lần nhấn/lặp ngay trước.
     slot: Option<Dest>,
     log: Vec<(String, Option<WidgetId>)>,
@@ -298,6 +356,7 @@ impl Model {
             focus: None,
             pending: None,
             held: HashMap::new(),
+            mixed_releases: 0,
             slot: None,
             log: Vec::new(),
         };
@@ -385,7 +444,7 @@ impl Model {
                                 self.tab();
                                 Dest::Navigation
                             }
-                            TestKey::A | TestKey::CtrlK => Dest::Swallowed,
+                            _ => Dest::Swallowed,
                         },
                         None if k == TestKey::Tab => {
                             self.tab();
@@ -397,7 +456,7 @@ impl Model {
                 if let Dest::Forward(to) = dest {
                     self.forward(format!("key:{}:down", k.name()), to);
                 }
-                self.held.insert(k, dest.clone());
+                self.held.insert(k.phys(), (dest.clone(), k));
                 self.slot = k.text().map(|_| dest);
                 if with_text && let Some(text) = k.text() {
                     self.consume_text(text);
@@ -407,7 +466,9 @@ impl Model {
                 let dest = if k == TestKey::CtrlK {
                     Dest::Swallowed
                 } else {
-                    self.held.get(&k).cloned().unwrap_or(Dest::Swallowed)
+                    self.held
+                        .get(&k.phys())
+                        .map_or(Dest::Swallowed, |(d, _)| d.clone())
                 };
                 match dest {
                     Dest::Forward(to) => self.forward(format!("key:{}:down", k.name()), to),
@@ -420,8 +481,11 @@ impl Model {
                 }
             }
             Step::Release(k) => {
-                if let Some(Dest::Forward(to)) = self.held.remove(&k) {
+                if let Some((Dest::Forward(to), pressed)) = self.held.remove(&k.phys()) {
                     self.forward(format!("key:{}:up", k.name()), to);
+                    if pressed != k {
+                        self.mixed_releases += 1;
+                    }
                 }
             }
             Step::Text => self.consume_text("é"),
@@ -464,7 +528,7 @@ impl Model {
                         *d = Dest::Swallowed;
                     }
                 };
-                for d in self.held.values_mut() {
+                for (d, _) in self.held.values_mut() {
                     dead(d);
                 }
                 if let Some(d) = &mut self.slot {
@@ -533,7 +597,13 @@ impl Sut {
     }
 
     fn key(&mut self, k: TestKey, state: ButtonState, repeat: bool, with_text: bool) {
-        self.send(PlatformEvent::key(k.key(), state, repeat, k.modifiers()));
+        self.send(PlatformEvent::key_with_physical(
+            k.key(),
+            k.physical(),
+            state,
+            repeat,
+            k.modifiers(),
+        ));
         // Như engine (`platform/mod.rs`): `TextInput` ngay sau `Key` nhấn, không sự kiện nào chen giữa.
         if state == ButtonState::Pressed
             && with_text
@@ -600,9 +670,10 @@ impl Sut {
 // ---------------------------------------------------------------------------------------------
 
 fn gen_step(rng: &mut Rng, model: &Model) -> Step {
+    // Mọi mặt logic của phím đang giữ: giữ `"!"` thì lặp/nhả có thể ra `"1"` (Shift đã thả) và ngược lại.
     let held: Vec<TestKey> = KEYS
         .into_iter()
-        .filter(|k| model.held.contains_key(k))
+        .filter(|k| model.held.contains_key(&k.phys()))
         .collect();
     let key_for = |rng: &mut Rng| -> TestKey {
         // Thường là phím đang giữ; đôi khi phím không giữ (lặp/nhả lạc).
@@ -650,11 +721,11 @@ fn check_holds(
     match step {
         Step::Press(k, _) => {
             let got = keys.map(|(_, t)| t.clone()).next().flatten();
-            press_target.insert(k, got);
+            press_target.insert(k.phys(), got);
         }
         Step::Repeat(k, _) | Step::Release(k) => {
             for (line, target) in keys {
-                let pressed = press_target.get(&k).cloned().flatten();
+                let pressed = press_target.get(&k.phys()).cloned().flatten();
                 if pressed.is_none() || pressed != *target {
                     return Err(format!(
                         "{line} tới {target:?} nhưng lần nhấn của nó tới {pressed:?}"
@@ -662,7 +733,7 @@ fn check_holds(
                 }
             }
             if matches!(step, Step::Release(_)) {
-                press_target.remove(&k);
+                press_target.remove(&k.phys());
             }
         }
         Step::WindowFocus(false) => press_target.clear(),
@@ -683,6 +754,7 @@ fn key_text_and_focus_routing_matches_the_reference_model() {
     let mut rng = Rng(SEED);
     let mut forwarded = 0usize;
     let mut released_forwarded = 0usize;
+    let mut mixed_releases = 0usize;
     for scenario in 0..SCENARIOS {
         let mut sut = Sut::new();
         let mut model = Model::new();
@@ -715,6 +787,7 @@ fn key_text_and_focus_routing_matches_the_reference_model() {
                 ));
             }
         }
+        mixed_releases += model.mixed_releases;
         forwarded += sut.ui.app().log.len();
         released_forwarded += sut
             .ui
@@ -727,6 +800,11 @@ fn key_text_and_focus_routing_matches_the_reference_model() {
     // Kịch bản phải thật sự chạm tới đường chuyển tiếp (không thì so sánh trống rỗng).
     assert!(forwarded > 5_000, "chỉ {forwarded} sự kiện tới app");
     assert!(released_forwarded > 500, "chỉ {released_forwarded} lần nhả");
+    // Và tới đường ghép theo phím vật lý: lần nhả mang phím logic khác lần nhấn mà vẫn tới đích của nó.
+    assert!(
+        mixed_releases > 20,
+        "chỉ {mixed_releases} lần nhả đổi phím logic"
+    );
 }
 
 /// PRNG cố định: cùng hạt giống ra cùng chuỗi (kịch bản lỗi tái hiện được).

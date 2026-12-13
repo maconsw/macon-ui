@@ -574,11 +574,13 @@ where
             }
             PlatformEvent::Key {
                 key,
+                physical,
                 state,
                 repeat,
                 modifiers,
                 ..
             } => {
+                // Nhấn, lặp và nhả của cùng một phím được ghép bằng `physical` (`crate::keyboard`).
                 let routed = match state {
                     ButtonState::Pressed => {
                         let press = KeyPress::new(key.clone(), *modifiers, *repeat);
@@ -586,6 +588,7 @@ where
                             dispatch::key_handled_by_app(
                                 &mut env!(self, host),
                                 key,
+                                *physical,
                                 *modifiers,
                                 *repeat,
                             );
@@ -593,9 +596,17 @@ where
                             host.request_redraw();
                             return;
                         }
-                        dispatch::key_pressed(&mut env!(self, host), key, *modifiers, *repeat)
+                        dispatch::key_pressed(
+                            &mut env!(self, host),
+                            key,
+                            *physical,
+                            *modifiers,
+                            *repeat,
+                        )
                     }
-                    ButtonState::Released => dispatch::key_released(&mut env!(self, host), key),
+                    ButtonState::Released => {
+                        dispatch::key_released(&mut env!(self, host), key, *physical)
+                    }
                 };
                 self.finish(routed, &event, host);
             }
