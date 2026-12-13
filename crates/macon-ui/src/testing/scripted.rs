@@ -23,8 +23,9 @@ use crate::runtime::Ui;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct ScriptedRun {
-    /// Số sự kiện đã phát cho app (kể cả `Resized` đầu, mọi sự kiện kịch bản, `Timer`, `Woken`,
-    /// `RedrawRequested`).
+    /// Số sự kiện engine thực sự chuyển tới `UiApp` trong lượt này (mỗi lần `App::event`): `Resized` đầu, các sự
+    /// kiện kịch bản có mốc không quá `duration` (sự kiện mốc sau đó không bao giờ được phát nên không đếm),
+    /// `Timer`, `Woken`, `RedrawRequested`.
     pub events: usize,
     /// Số khung (`RedrawRequested`) đã phát.
     pub frames: usize,
