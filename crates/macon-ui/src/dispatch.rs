@@ -17,7 +17,15 @@
 //!    nếu không nuốt thì kích hoạt nút bằng Space sẽ gõ thêm một dấu cách vào app. Chỉ widget "app đóng
 //!    vai" (không hành vi riêng nhưng focus được, xem [`forwards_unhandled`]) chuyển tiếp cho
 //!    `Ui::on_platform_event` (ví dụ vẽ và nhận chữ cho terminal trước khi có widget riêng); app biết đích
-//!    bằng `UiCx::focused`.
+//!    bằng `UiCx::event_target`.
+//!
+//!    Ngoại lệ: `TextInput` đi kèm một lần nhấn phím (engine phát `Key` rồi `TextInput`) đi theo **kết quả xử
+//!    lý lần nhấn đó**, không theo focus lúc nó tới, vì thông điệp mà lần nhấn phát ra có thể đã đổi focus
+//!    (nút phát thông điệp mà `on_message` gọi `cx.focus` sang terminal thì dấu cách của Space không được
+//!    rơi vào terminal). Lần nhấn được chuyển tiếp tới widget W thì văn bản tới W; mọi kết quả khác (nút
+//!    nuốt hay kích hoạt, `Ui::on_key` trả `Handled`, thoát focus, Tab, không ai nhận) thì văn bản bị bỏ.
+//!    Mỗi lần nhấn chỉ chi phối `TextInput` kế tiếp; lần nhả bất kỳ, mất focus cửa sổ hay một `Ime*` xoá nó, và
+//!    văn bản không đi sau lần nhấn nào (dán, IME) theo focus như trên.
 //! 2. Phím được **nhấn** (kể cả lặp), theo thứ tự:
 //!    1. [`Ui::on_key`](crate::runtime::Ui::on_key): phím tắt cấp app (ví dụ `Ctrl+Shift+P`). Chạy
 //!       TRƯỚC widget đang focus, kể cả khi widget giữ mọi phím. Trả `Handled` thì dừng.
@@ -26,17 +34,22 @@
 //!       focus). Đây là lối thoát theo WCAG 2.1.2 khi một widget giữ Tab. Dừng.
 //!    3. Widget đang focus nhận phím nếu [`KeyCapture`](crate::components::KeyCapture) của nó giữ phím
 //!       đó, hoặc phím đó **không** là phím điều hướng (Tab, Escape, mũi tên, Enter, PageUp/Down,
-//!       Home/End). Widget có xử lý riêng thì dùng (nút: Space kích hoạt); phím nó không xử lý thì widget
-//!       "app đóng vai" chuyển tiếp cho `Ui::on_platform_event`, còn widget có hành vi riêng (nút) nuốt
+//!       Home/End), trừ **lần lặp** của phím đang giữ mà lần nhấn đầu đã được chuyển tiếp: nó đi tiếp tới
+//!       đúng widget đó dù focus đã đổi (xem phím nhả bên dưới). Widget có xử lý riêng thì dùng (nút: Space
+//!       kích hoạt); phím nó không xử lý thì widget "app đóng vai" chuyển tiếp cho `Ui::on_platform_event`, còn widget có hành vi riêng (nút) nuốt
 //!       (phím chữ khi nút đang focus không tới app). Dừng.
 //!    4. Tab / Shift+Tab (không kèm Ctrl/Alt/Logo) đi tới / lui theo thứ tự cây trong **phạm vi focus**,
 //!       quay vòng, bỏ qua widget vô hiệu. Phạm vi là cả cây, hoặc cây con của modal trên cùng (hook
 //!       [`focus_scope_root`]; U-OVERLAY điền). Dừng.
 //!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt.
 //!       Phím không ai nhận thì bị bỏ.
-//! 3. Phím được **nhả** chỉ đến widget đang focus: lần nhả được chuyển tiếp cho app khi lần nhấn tương ứng
-//!    đã được chuyển tiếp ở bước 2.3; ngoài ra bị nuốt (lần nhấn đã bị phím tắt, hợp phím thoát hoặc Tab
-//!    dùng, hoặc nút đã xử lý hay nuốt).
+//! 3. Phím được **nhả** đến **đích của lần nhấn**, không phải widget đang focus: lần nhả được chuyển tiếp cho
+//!    app khi lần nhấn tương ứng đã được chuyển tiếp ở bước 2.3, tới đúng widget đã nhận lần nhấn (dù focus đã
+//!    đổi giữa chừng, kể cả sang nút); ngoài ra bị nuốt (lần nhấn đã bị phím tắt, hợp phím thoát hoặc Tab
+//!    dùng, hoặc nút đã xử lý hay nuốt). Widget đích bị xoá hoặc đặt lại khi chốt một khung thì mọi phím đang
+//!    giữ gắn với nó bị quên: lần nhả của chúng bị nuốt (app đã tự bỏ widget; widget mới trùng id cũng
+//!    không nhận lần nhả của lần nhấn nó chưa từng thấy). Widget chỉ mất focus, bị vô hiệu hay bị cắt mà vẫn
+//!    còn trong cây thì vẫn nhận lần nhả. Mất focus cửa sổ quên hết.
 //!
 //! # Con trỏ
 //!
@@ -125,7 +138,7 @@ pub(crate) struct InputNode<Msg> {
     pub capture: KeyCapture,
     /// Hình con trỏ khi rê lên.
     pub cursor: CursorIcon,
-    /// Là đích của con trỏ (xem `//!`).
+    /// Là đích của con trỏ: nhận hover, nhấn, hình con trỏ (xem `//!`).
     target: bool,
 }
 
@@ -346,8 +359,22 @@ pub(crate) struct InputState {
     click: Option<ClickTrack>,
     click_count: u32,
     pub focus_escape: Option<KeyChord>,
-    /// Phím (đã chuẩn hoá chữ thường) mà lần nhấn đã tới widget: lần nhả tương ứng mới được chuyển tiếp.
-    delivered: Vec<Key>,
+    /// Phím đang giữ (đã chuẩn hoá chữ thường) mà lần nhấn đã được chuyển tiếp, cùng ĐÍCH đã nhận lần nhấn:
+    /// lần lặp và lần nhả của phím đó đi tới đúng đích này, bất kể focus lúc đó ở đâu.
+    delivered: Vec<(Key, WidgetId)>,
+    /// `TextInput` kế tiếp (nếu có) đi đâu: theo kết quả xử lý lần nhấn phím vừa rồi.
+    text_route: Option<TextRoute>,
+}
+
+/// Nơi `TextInput` phát sinh từ một lần nhấn phím phải đến. Engine phát `Key(Space)` rồi `TextInput(" ")`:
+/// văn bản đi theo ĐÍCH của lần nhấn, không theo focus lúc `TextInput` tới (thông điệp do lần nhấn phát ra
+/// có thể đã đổi focus).
+#[derive(Debug, Clone)]
+enum TextRoute {
+    /// Lần nhấn được chuyển tiếp cho app, tới widget này: văn bản cũng tới đó.
+    Forward(WidgetId),
+    /// Lần nhấn bị nuốt, hay đã được xử lý (phím tắt, thoát focus, Tab, kích hoạt nút): văn bản bị bỏ.
+    Drop,
 }
 
 impl Default for InputState {
@@ -359,6 +386,7 @@ impl Default for InputState {
             click_count: 0,
             focus_escape: KeyChord::parse(DEFAULT_FOCUS_ESCAPE).ok(),
             delivered: Vec::new(),
+            text_route: None,
         }
     }
 }
@@ -369,23 +397,39 @@ impl InputState {
         self.click_count
     }
 
-    /// Ghi nhận lần nhấn `key` đã tới widget (để lần nhả của nó cũng tới).
-    fn mark_delivered(&mut self, key: &Key) {
+    /// Ghi nhận lần nhấn `key` đã được chuyển tiếp tới `target` (để lần lặp và lần nhả của nó cũng tới đó).
+    /// Phím đã có ghi nhận (lần nhả trước bị mất) thì ghi đè đích.
+    fn mark_delivered(&mut self, key: &Key, target: &WidgetId) {
         let key = normalized(key);
-        if !self.delivered.contains(&key) {
-            self.delivered.push(key);
+        match self.delivered.iter_mut().find(|(k, _)| *k == key) {
+            Some(entry) => entry.1 = target.clone(),
+            None => self.delivered.push((key, target.clone())),
         }
     }
 
-    /// Lần nhả `key`: `true` nếu lần nhấn tương ứng đã tới widget (và quên ghi nhận đó).
-    fn take_delivered(&mut self, key: &Key) -> bool {
+    /// Đích đã nhận lần nhấn của `key` đang giữ, nếu có.
+    fn delivered_target(&self, key: &Key) -> Option<&WidgetId> {
         let key = normalized(key);
-        match self.delivered.iter().position(|k| *k == key) {
-            Some(pos) => {
-                self.delivered.swap_remove(pos);
-                true
-            }
-            None => false,
+        self.delivered
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, target)| target)
+    }
+
+    /// Lần nhả `key`: đích đã nhận lần nhấn tương ứng (và quên ghi nhận đó); `None` nếu lần nhấn không tới
+    /// widget nào.
+    fn take_delivered(&mut self, key: &Key) -> Option<WidgetId> {
+        let key = normalized(key);
+        let pos = self.delivered.iter().position(|(k, _)| *k == key)?;
+        Some(self.delivered.swap_remove(pos).1)
+    }
+
+    /// Một lần dựng khung vừa chốt: widget trong `gone` (bị xóa hoặc đặt lại) không còn là đích. Phím đang
+    /// giữ và văn bản chờ của chúng bị quên, nên lần nhả của phím đó bị nuốt (app đã tự bỏ widget).
+    pub fn forget_targets(&mut self, gone: &[WidgetId]) {
+        self.delivered.retain(|(_, target)| !gone.contains(target));
+        if matches!(&self.text_route, Some(TextRoute::Forward(t)) if gone.contains(t)) {
+            self.text_route = Some(TextRoute::Drop);
         }
     }
 
@@ -419,6 +463,8 @@ pub(crate) struct Env<'a, Msg> {
 pub(crate) struct Routed<Msg> {
     pub messages: Vec<Msg>,
     pub forward: bool,
+    /// Widget mà sự kiện chuyển tiếp được gửi tới (phím, văn bản, IME); `UiCx::event_target`.
+    pub target: Option<WidgetId>,
 }
 
 impl<Msg> Routed<Msg> {
@@ -426,13 +472,25 @@ impl<Msg> Routed<Msg> {
         Self {
             messages: Vec::new(),
             forward: false,
+            target: None,
         }
     }
 
+    /// Chuyển tiếp cho app, không gắn với widget nào (con trỏ, nút phụ, cuộn...).
     fn forward() -> Self {
         Self {
             messages: Vec::new(),
             forward: true,
+            target: None,
+        }
+    }
+
+    /// Chuyển tiếp cho app như một sự kiện gửi tới widget `target`.
+    fn forward_to(target: WidgetId) -> Self {
+        Self {
+            messages: Vec::new(),
+            forward: true,
+            target: Some(target),
         }
     }
 
@@ -440,6 +498,7 @@ impl<Msg> Routed<Msg> {
         Self {
             messages,
             forward: false,
+            target: None,
         }
     }
 }
@@ -672,6 +731,7 @@ pub(crate) fn window_focus_lost<Msg>(env: &mut Env<'_, Msg>) {
     drop_click(env);
     // Lần nhả của các phím đang giữ có thể không bao giờ tới.
     env.input.delivered.clear();
+    env.input.text_route = None;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -729,8 +789,28 @@ fn focused_node<'a, Msg>(
     runtime.focused().and_then(|id| index.node(id))
 }
 
+/// `Ui::on_key` đã nuốt lần nhấn (bước 2.1): `TextInput` đi kèm cũng bị bỏ.
+pub(crate) fn key_handled_by_app<Msg>(env: &mut Env<'_, Msg>) {
+    env.input.text_route = Some(TextRoute::Drop);
+}
+
 /// Phím được nhấn, các bước 2.2 đến 2.5 (bước 2.1 là `Ui::on_key`, chạy ở `UiApp` trước khi gọi hàm này).
+/// Kết quả của lần nhấn quyết định luôn nơi `TextInput` đi kèm tới (xem [`TextRoute`]).
 pub(crate) fn key_pressed<Msg: Clone>(
+    env: &mut Env<'_, Msg>,
+    key: &Key,
+    modifiers: Modifiers,
+    repeat: bool,
+) -> Routed<Msg> {
+    let routed = route_key_press(env, key, modifiers, repeat);
+    env.input.text_route = Some(match (&routed.target, routed.forward) {
+        (Some(target), true) => TextRoute::Forward(target.clone()),
+        _ => TextRoute::Drop,
+    });
+    routed
+}
+
+fn route_key_press<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     key: &Key,
     modifiers: Modifiers,
@@ -747,6 +827,11 @@ pub(crate) fn key_pressed<Msg: Clone>(
         escape_focus(&index.focus, env.runtime, env.host);
         return Routed::consumed();
     }
+    // Lần lặp của phím đang giữ mà lần nhấn đầu đã tới một widget: đi tiếp tới đúng widget đó, dù focus đã
+    // đổi (nhấn, lặp, nhả của một phím luôn cùng đích).
+    if repeat && let Some(target) = env.input.delivered_target(key) {
+        return Routed::forward_to(target.clone());
+    }
     let focused = focused_node(index, env.runtime);
     // 2.3: widget đang focus nhận phím nó giữ, và mọi phím không phải phím điều hướng.
     if let Some(node) = focused
@@ -755,8 +840,8 @@ pub(crate) fn key_pressed<Msg: Clone>(
         return match key_action(node, key, modifiers, repeat) {
             Some(messages) => Routed::messages(messages),
             None if forwards_unhandled(node) => {
-                env.input.mark_delivered(key);
-                Routed::forward()
+                env.input.mark_delivered(key, &node.id);
+                Routed::forward_to(node.id.clone())
             }
             None => Routed::consumed(),
         };
@@ -779,23 +864,38 @@ pub(crate) fn key_pressed<Msg: Clone>(
     }
 }
 
-/// Phím được nhả: chỉ được chuyển tiếp nếu lần nhấn tương ứng đã tới widget (không thì lần nhấn đó đã bị
-/// phím tắt, hợp phím thoát hoặc Tab dùng, hoặc widget tự xử lý, nên lần nhả cũng bị nuốt).
+/// Phím được nhả: chỉ được chuyển tiếp nếu lần nhấn tương ứng đã tới một widget (không thì lần nhấn đó đã bị
+/// phím tắt, hợp phím thoát hoặc Tab dùng, hoặc widget tự xử lý, nên lần nhả cũng bị nuốt), và tới đúng
+/// widget đó, không theo focus lúc nhả.
 pub(crate) fn key_released<Msg>(env: &mut Env<'_, Msg>, key: &Key) -> Routed<Msg> {
-    if env.input.take_delivered(key) {
-        Routed::forward()
-    } else {
-        Routed::consumed()
+    env.input.text_route = None;
+    match env.input.take_delivered(key) {
+        Some(target) => Routed::forward_to(target),
+        None => Routed::consumed(),
     }
 }
 
-/// `TextInput`, `Ime*`: chỉ đến widget đang focus; widget có hành vi riêng (nút) nuốt, widget "app đóng vai"
-/// chuyển tiếp cho app.
-pub(crate) fn to_focused<Msg>(env: &Env<'_, Msg>) -> Routed<Msg> {
-    if focused_node(env.index, env.runtime).is_some_and(forwards_unhandled) {
-        Routed::forward()
-    } else {
-        Routed::consumed()
+/// `TextInput`: đi theo đích của lần nhấn phím sinh ra nó (xem [`TextRoute`]); không có lần nhấn nào chờ
+/// (văn bản độc lập, như dán hay IME) thì như [`ime_to_focused`].
+pub(crate) fn text_input<Msg>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
+    match env.input.text_route.take() {
+        Some(TextRoute::Forward(target)) => Routed::forward_to(target),
+        Some(TextRoute::Drop) => Routed::consumed(),
+        None => to_focused(env),
+    }
+}
+
+/// `Ime*`: độc lập với phím, chỉ đến widget đang focus; widget có hành vi riêng (nút) nuốt, widget "app đóng
+/// vai" chuyển tiếp cho app.
+pub(crate) fn ime_to_focused<Msg>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
+    env.input.text_route = None;
+    to_focused(env)
+}
+
+fn to_focused<Msg>(env: &Env<'_, Msg>) -> Routed<Msg> {
+    match focused_node(env.index, env.runtime) {
+        Some(node) if forwards_unhandled(node) => Routed::forward_to(node.id.clone()),
+        _ => Routed::consumed(),
     }
 }
 

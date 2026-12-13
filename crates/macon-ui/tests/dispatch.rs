@@ -50,6 +50,8 @@ enum Msg {
     FocusGhost,
     /// Thêm nút `new` rồi `cx.focus` tới nó, trong cùng một thông điệp.
     AddAndFocus,
+    /// Gọi `cx.focus` tới widget `t` (terminal).
+    FocusT,
     Next,
     Prev,
     Blur,
@@ -65,8 +67,10 @@ struct Demo {
     /// Hợp phím mà `on_key` nuốt (trả `Handled`).
     swallow: Option<KeyChord>,
     focus_results: Vec<bool>,
-    /// `cx.focused()` lúc app nhận mỗi sự kiện chuyển tiếp (đích mà app phải biết).
+    /// `cx.event_target()` lúc app nhận mỗi sự kiện chuyển tiếp (đích mà app phải biết).
     forward_targets: Vec<Option<WidgetId>>,
+    /// `cx.focused()` cùng lúc đó: khác `forward_targets` khi focus đã đổi sau lần nhấn.
+    forward_focus: Vec<Option<WidgetId>>,
 }
 
 impl Demo {
@@ -79,6 +83,7 @@ impl Demo {
             swallow: None,
             focus_results: Vec::new(),
             forward_targets: Vec::new(),
+            forward_focus: Vec::new(),
         }
     }
 }
@@ -138,6 +143,7 @@ impl Ui for Demo {
                 ]);
                 self.focus_results.push(cx.focus(&id("new")));
             }
+            Msg::FocusT => self.focus_results.push(cx.focus(&id("t"))),
             Msg::Next => cx.focus_next(),
             Msg::Prev => cx.focus_prev(),
             Msg::Blur => cx.blur(),
@@ -157,7 +163,8 @@ impl Ui for Demo {
     fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
         if let Some(line) = describe(event) {
             self.log.push(line);
-            self.forward_targets.push(cx.focused().cloned());
+            self.forward_targets.push(cx.event_target().cloned());
+            self.forward_focus.push(cx.focused().cloned());
         }
         EventFlow::Continue
     }
@@ -1203,7 +1210,7 @@ fn a_stand_in_widget_gets_the_whole_key_and_text_sequence_and_the_app_can_tell_w
             .forward_targets
             .iter()
             .all(|t| t.as_ref() == Some(&id("t"))),
-        "UiCx::focused() là widget chuyển tiếp: {:?}",
+        "UiCx::event_target() là widget chuyển tiếp: {:?}",
         h.app().forward_targets
     );
     assert_eq!(h.app().forward_targets.len(), 6);
@@ -1376,4 +1383,174 @@ fn clicking_a_widget_missing_from_the_layout_panics() {
         result.is_err(),
         "click vào widget không có trong layout phải panic"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Đích của phím và văn bản (nhấn, lặp, nhả, TextInput cùng đích)
+// ---------------------------------------------------------------------------------------------
+
+fn raw_key(
+    h: &mut Harness<Demo>,
+    key: Key,
+    state: ButtonState,
+    repeat: bool,
+    modifiers: Modifiers,
+) {
+    h.send(PlatformEvent::Key {
+        key,
+        state,
+        repeat,
+        modifiers,
+    });
+}
+
+fn char_key(c: &str) -> Key {
+    Key::Character(c.into())
+}
+
+#[test]
+fn a_key_release_goes_to_the_widget_that_got_the_press_not_to_the_current_focus() {
+    let mut h = harness(column(vec![term("t"), button("b")]));
+    h.click(&id("t"));
+    let none = Modifiers::default();
+    raw_key(&mut h, char_key("a"), ButtonState::Pressed, false, none);
+    // Con chuột chuyển focus sang nút `b` trong lúc `a` còn giữ.
+    h.click(&id("b"));
+    assert_eq!(h.focused(), Some(id("b")));
+    raw_key(&mut h, char_key("a"), ButtonState::Released, false, none);
+    assert_eq!(h.app().log, ["key:a:down", "key:a:up"]);
+    assert_eq!(
+        h.app().forward_targets,
+        [Some(id("t")), Some(id("t"))],
+        "nhả tới đúng widget đã nhận lần nhấn"
+    );
+    assert_eq!(
+        h.app().forward_focus,
+        [Some(id("t")), Some(id("b"))],
+        "focus đã sang `b`, đích thì không"
+    );
+    assert_eq!(h.app().msgs, [Msg::Press("b")]);
+}
+
+#[test]
+fn key_repeats_keep_going_to_the_widget_that_got_the_first_press() {
+    let mut h = harness(column(vec![term("t"), button("b")]));
+    h.click(&id("t"));
+    let none = Modifiers::default();
+    raw_key(&mut h, char_key("a"), ButtonState::Pressed, false, none);
+    h.click(&id("b"));
+    raw_key(&mut h, char_key("a"), ButtonState::Pressed, true, none);
+    raw_key(&mut h, char_key("a"), ButtonState::Released, false, none);
+    assert_eq!(h.app().log, ["key:a:down", "key:a:down", "key:a:up"]);
+    assert!(
+        h.app()
+            .forward_targets
+            .iter()
+            .all(|t| t.as_ref() == Some(&id("t"))),
+        "{:?}",
+        h.app().forward_targets
+    );
+}
+
+#[test]
+fn a_press_that_never_reached_a_widget_does_not_forward_its_release_after_a_focus_change() {
+    // `b` (nút) nuốt lần nhấn `a`; focus sang terminal rồi mới nhả: lần nhả không được tới app.
+    let mut h = harness(column(vec![button("b"), term("t")]));
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(id("b")));
+    let none = Modifiers::default();
+    raw_key(&mut h, char_key("a"), ButtonState::Pressed, false, none);
+    h.click(&id("t"));
+    raw_key(&mut h, char_key("a"), ButtonState::Released, false, none);
+    assert!(h.app().log.is_empty(), "{:?}", h.app().log);
+}
+
+#[test]
+fn a_held_key_whose_target_is_removed_drops_its_release_even_if_the_id_comes_back() {
+    let mut h = harness(column(vec![term("t"), button("b")]));
+    h.click(&id("t"));
+    let none = Modifiers::default();
+    raw_key(&mut h, char_key("a"), ButtonState::Pressed, false, none);
+    h.app_mut().tree = column(vec![button("b")]);
+    h.render();
+    // Cùng khóa `t` xuất hiện lại: widget mới chưa từng nhận lần nhấn nên không nhận lần nhả.
+    h.app_mut().tree = column(vec![term("t"), button("b")]);
+    h.render();
+    raw_key(&mut h, char_key("a"), ButtonState::Released, false, none);
+    assert_eq!(h.app().log, ["key:a:down"], "{:?}", h.app().log);
+}
+
+#[test]
+fn text_from_an_activating_space_is_dropped_even_if_on_message_moves_the_focus() {
+    // `a` phát `FocusT`; `on_message` chuyển focus sang terminal ngay trước khi `TextInput(" ")` tới.
+    let mut h = harness(column(vec![
+        Element::button("a", Msg::FocusT).with_key("a"),
+        term("t"),
+    ]));
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(id("a")));
+    type_key(&mut h, Key::Named(NamedKey::Space), Some(" "));
+    assert_eq!(h.app().msgs, [Msg::FocusT]);
+    assert_eq!(h.focused(), Some(id("t")), "thông điệp đã đổi focus");
+    assert!(
+        h.app().log.is_empty(),
+        "Space kích hoạt nút nên văn bản của nó không tới terminal: {:?}",
+        h.app().log
+    );
+    // Văn bản độc lập (không đi kèm phím) vẫn theo focus mới.
+    h.type_text("é");
+    assert_eq!(h.app().log, ["text:é"]);
+    assert_eq!(h.app().forward_targets, [Some(id("t"))]);
+}
+
+#[test]
+fn text_follows_the_press_target_when_the_focus_moves_before_it_arrives() {
+    let mut h = harness(column(vec![term("t"), button("b")]));
+    h.click(&id("t"));
+    let none = Modifiers::default();
+    raw_key(&mut h, char_key("x"), ButtonState::Pressed, false, none);
+    h.click(&id("b"));
+    h.type_text("x");
+    raw_key(&mut h, char_key("x"), ButtonState::Released, false, none);
+    assert_eq!(h.app().log, ["key:x:down", "text:x", "key:x:up"]);
+    assert_eq!(
+        h.app().forward_targets,
+        [Some(id("t")), Some(id("t")), Some(id("t"))]
+    );
+    // Đã dùng hết: văn bản kế tiếp theo focus (nút `b` nuốt).
+    h.type_text("y");
+    assert_eq!(h.app().log.len(), 3);
+}
+
+#[test]
+fn text_after_a_press_that_an_app_shortcut_handled_is_dropped() {
+    let mut h = harness(column(vec![term("t")]));
+    h.app_mut().swallow = Some(KeyChord::parse("Ctrl+K").unwrap());
+    h.click(&id("t"));
+    let ctrl = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    raw_key(&mut h, char_key("k"), ButtonState::Pressed, false, ctrl);
+    h.type_text("k");
+    raw_key(&mut h, char_key("k"), ButtonState::Released, false, ctrl);
+    assert!(h.app().log.is_empty(), "{:?}", h.app().log);
+    // Sau lần nhả, văn bản độc lập lại theo focus.
+    h.type_text("é");
+    assert_eq!(h.app().log, ["text:é"]);
+}
+
+#[test]
+fn ime_events_ignore_a_pending_key_outcome_and_follow_the_focus() {
+    let mut h = harness(column(vec![term("t")]));
+    h.app_mut().swallow = Some(KeyChord::parse("Ctrl+K").unwrap());
+    h.click(&id("t"));
+    let ctrl = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    // Lần nhấn bị phím tắt nuốt (văn bản đi kèm của nó sẽ bị bỏ), nhưng IME là độc lập với phím.
+    raw_key(&mut h, char_key("k"), ButtonState::Pressed, false, ctrl);
+    h.ime_preedit("ơ", None);
+    assert_eq!(h.app().log, ["preedit:ơ"]);
 }

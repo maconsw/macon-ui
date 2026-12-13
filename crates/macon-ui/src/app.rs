@@ -140,6 +140,7 @@ pub struct UiCx<'a> {
     scale_factor: f32,
     runtime: &'a mut UiRuntime,
     focus: &'a mut FocusIndex,
+    target: Option<&'a WidgetId>,
 }
 
 impl fmt::Debug for UiCx<'_> {
@@ -201,10 +202,22 @@ impl UiCx<'_> {
         self.viewport
     }
 
-    /// Experimental: Widget đang giữ focus bàn phím (`None` nếu không có). Phím/`TextInput`/`Ime*` mà
-    /// `Ui::on_platform_event` nhận do widget này chuyển tiếp: app đóng vai widget dùng nó để biết đích.
+    /// Experimental: Widget đang giữ focus bàn phím (`None` nếu không có), ngay lúc này. Để biết một phím,
+    /// `TextInput` hay `Ime*` mà `on_platform_event` vừa nhận được gửi tới widget nào, dùng
+    /// [`UiCx::event_target`], không phải hàm này: hai giá trị khác nhau khi focus đã đổi giữa lần nhấn và lần
+    /// nhả, hay do chính thông điệp mà lần nhấn phát ra.
     pub fn focused(&self) -> Option<&WidgetId> {
         self.runtime.focused()
+    }
+
+    /// Experimental: Widget mà sự kiện đang được xử lý ở `Ui::on_platform_event` được gửi tới: phím, lần
+    /// lặp, lần nhả, `TextInput` và `Ime*` do widget "app đóng vai" (focus được, không hành vi riêng)
+    /// chuyển tiếp. App đóng vai widget dùng nó để biết đích. Quy tắc: nhấn, lặp và nhả của một phím cùng
+    /// đích là widget đã nhận lần nhấn (dù focus đã đổi giữa chừng; widget bị xóa trong lúc giữ thì lần nhả bị
+    /// bỏ); `TextInput` đi kèm một lần nhấn tới cùng đích với lần nhấn đó; `Ime*` và văn bản không đi kèm phím
+    /// tới widget đang focus. `None` với mọi sự kiện khác, và ngoài `on_platform_event`.
+    pub fn event_target(&self) -> Option<&WidgetId> {
+        self.target
     }
 
     /// Experimental: Chuyển focus bàn phím tới widget `id` (xin một khung để vẽ vòng focus). `true` nếu `id`
@@ -495,18 +508,18 @@ where
                 self.scale = *scale_factor;
                 self.dirty = true;
                 host.request_redraw();
-                self.forward(&event, host);
+                self.forward(&event, None, host);
             }
             PlatformEvent::Timer(id) => {
                 if self.ui_timers.remove(id) {
                     // Hẹn giờ nội bộ của UI (hạn nhấp đúp): không tới app.
                     self.input.click_timer_fired(*id);
                 } else {
-                    self.forward(&event, host);
+                    self.forward(&event, None, host);
                 }
             }
             PlatformEvent::CloseRequested => {
-                if self.forward(&event, host) == EventFlow::Continue {
+                if self.forward(&event, None, host) == EventFlow::Continue {
                     host.exit();
                 }
             }
@@ -520,7 +533,7 @@ where
                 if changed || !*focused {
                     host.request_redraw();
                 }
-                self.forward(&event, host);
+                self.forward(&event, None, host);
             }
             PlatformEvent::PointerMoved { position } => {
                 let routed = dispatch::pointer_moved(&mut env!(self, host), *position);
@@ -549,6 +562,7 @@ where
                     ButtonState::Pressed => {
                         let press = KeyPress::new(key.clone(), *modifiers, *repeat);
                         if self.run_on_key(&press, host) == EventFlow::Handled {
+                            dispatch::key_handled_by_app(&mut env!(self, host));
                             return;
                         }
                         dispatch::key_pressed(&mut env!(self, host), key, *modifiers, *repeat)
@@ -557,15 +571,18 @@ where
                 };
                 self.finish(routed, &event, host);
             }
-            PlatformEvent::TextInput(_)
-            | PlatformEvent::ImeEnabled
+            PlatformEvent::TextInput(_) => {
+                let routed = dispatch::text_input(&mut env!(self, host));
+                self.finish(routed, &event, host);
+            }
+            PlatformEvent::ImeEnabled
             | PlatformEvent::ImeDisabled
             | PlatformEvent::ImePreedit { .. } => {
-                let routed = dispatch::to_focused(&env!(self, host));
+                let routed = dispatch::ime_to_focused(&mut env!(self, host));
                 self.finish(routed, &event, host);
             }
             _ => {
-                self.forward(&event, host);
+                self.forward(&event, None, host);
             }
         }
     }
@@ -584,6 +601,7 @@ where
                 scale_factor: self.scale,
                 runtime: &mut self.runtime,
                 focus: &mut self.index.focus,
+                target: None,
             };
             for message in messages {
                 any = true;
@@ -615,8 +633,14 @@ where
         self.ui_timers.remove(&id) && host.cancel_timer(id)
     }
 
-    /// Chuyển một sự kiện cho `Ui::on_platform_event` và đánh dấu dựng lại.
-    fn forward(&mut self, event: &PlatformEvent, host: &mut dyn UiHost) -> EventFlow {
+    /// Chuyển một sự kiện cho `Ui::on_platform_event` và đánh dấu dựng lại. `target`: widget mà sự kiện được
+    /// gửi tới (`UiCx::event_target`).
+    fn forward(
+        &mut self,
+        event: &PlatformEvent,
+        target: Option<&WidgetId>,
+        host: &mut dyn UiHost,
+    ) -> EventFlow {
         self.dirty = true;
         let mut cx = UiCx {
             host,
@@ -626,6 +650,7 @@ where
             scale_factor: self.scale,
             runtime: &mut self.runtime,
             focus: &mut self.index.focus,
+            target,
         };
         self.app.on_platform_event(event, &mut cx)
     }
@@ -641,6 +666,7 @@ where
             scale_factor: self.scale,
             runtime: &mut self.runtime,
             focus: &mut self.index.focus,
+            target: None,
         };
         self.app.on_key(press, &mut cx)
     }
@@ -652,7 +678,7 @@ where
             self.post(routed.messages, host);
         }
         if routed.forward {
-            self.forward(event, host);
+            self.forward(event, routed.target.as_ref(), host);
         }
     }
 
@@ -690,13 +716,20 @@ where
         let tree = self.app.view();
         self.view_count += 1;
         let mut runtime = self.runtime.clone();
-        runtime.reconcile(&tree)?;
+        let report = runtime.reconcile(&tree)?;
         let input = LayoutInput::new(self.size, self.scale, &theme);
         let tree_layout = layout(&tree, &input, &mut HostMeasure(host), &runtime)?;
         // Từ đây không còn lỗi nào: chỉ mục input, focus đang chờ và hover được chốt cùng khung.
         let mut index = InputIndex::build(&tree, &tree_layout);
         index.focus.pending = self.index.focus.pending.take();
         dispatch::settle_focus(&mut index.focus, &mut runtime);
+        let gone: Vec<WidgetId> = report
+            .removed
+            .iter()
+            .chain(&report.reset)
+            .cloned()
+            .collect();
+        self.input.forget_targets(&gone);
         dispatch::sync_pointer(&index, &mut runtime, &mut self.input, host, false);
         self.index = index;
         self.runtime = runtime;
