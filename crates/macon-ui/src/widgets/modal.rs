@@ -39,6 +39,9 @@
 //!   widget focus được đầu tiên trong modal; không có widget nào thì không ai giữ focus. Chỉ modal **trên cùng** (theo
 //!   cây, không theo thứ tự mở) nhận focus: modal mở sau nhưng đứng trước trong cây nằm dưới, không lấy focus của
 //!   modal trên; nó nhận focus khi modal trên đóng.
+//! - **Nút `modal` không nhận focus.** `.focusable(true)` trên phần tử trả về từ `Element::modal` không có tác dụng:
+//!   modal là phạm vi focus, không phải điểm dừng của Tab và không phải đích focus ban đầu. Focus chỉ vào widget trong
+//!   nội dung; modal không có widget focus được nào thì không ai giữ focus (không "tự nhận").
 //! - **Vô hiệu** (`.disabled(true)` trên phần tử trả về từ `Element::modal`): modal vẫn chặn phần bên dưới và vẫn giữ
 //!   phạm vi focus, nhưng không phát `on_dismiss` ở đường nào (nhấp scrim, Esc; Esc vẫn bị nuốt). Scrim, nền và viền
 //!   của khung mờ theo alpha vô hiệu như mọi widget (`crate::paint`). Như `Panel`, vô hiệu không lan xuống nội dung:

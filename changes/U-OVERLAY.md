@@ -31,7 +31,8 @@ Chi tiết ở `//!` của `widgets/modal.rs` (cấu trúc, layout, vẽ) và `d
 - **Mở.** Widget đang focus được lưu vào ngăn xếp trong `UiRuntime`; focus vào `initial_focus` (khóa của widget
   trong modal), không có thì widget focus được đầu tiên, không có nữa thì không ai giữ focus. Khóa chỉ được tra trong cây
   con của chính modal (không nhìn nền hay modal khác); nhiều khớp trong modal thì chọn khớp nông nhất rồi sớm nhất theo
-  thứ tự cây (overlay-r4).
+  thứ tự cây (overlay-r4). Nút `modal` không bao giờ nhận focus (kể cả `.focusable(true)`): tìm khóa và "widget đầu tiên"
+  chỉ trong hậu duệ của modal, và modal không nằm trong thứ tự Tab (overlay-r5).
 - **Đóng** (modal biến mất, hoặc bị đặt lại vì đổi loại): focus về ký ức của tầng ngay dưới theo cây nếu nó còn focus
   được trong phạm vi mới, không thì widget ban đầu của modal ngay dưới, hoặc `None` nếu bên dưới là nền (mục "Vòng đời
   `restore`"). `UiCx::focus` đang chờ thắng focus ban đầu và focus trả về.
@@ -347,3 +348,23 @@ là kỳ vọng, không phải lỗ hổng test: chỉ mục input và `Keyboard
 `frame_committed` đã cắt, lúc giao không bao giờ còn `Forward` ngoài phạm vi; kiểm lúc giao là lớp phòng thủ thứ hai (cùng
 vị từ), giữ cho đường phím đúng nếu sau này có chỗ đổi chỉ mục mà quên gọi `frame_committed`. (M4) giao viewport chỉ cho
 cây con của modal (như trước): `widgets_outside_the_window_are_not_interactive_without_a_modal_either` đỏ.
+
+## Review overlay-r5: phát hiện → quy tắc → test
+
+Phát hiện đã được kiểm trên mã trước khi sửa và đúng: `Element::modal` trả `Element` nên gọi được `.focusable(true)`;
+`is_focusable` chấp nhận, nút `modal` vào thứ tự Tab (`focus_order` duyệt cả gốc phạm vi) và `initial_focus_target` tìm trên
+`nodes[root..end]` gồm chính modal, chọn nó (đầu tiên, nông nhất) thay cho widget trong nội dung.
+
+**Quy tắc (đơn giản nhất, nhất quán với bảng trên):** nút `modal` **không bao giờ** nhận focus; `.focusable(true)` trên nó
+bị bỏ qua (`Element::is_focusable` trả `false` cho `ElementKind::Modal`, rustdoc của `Element::focusable` và `widgets::modal`
+ghi rõ). Hệ quả: (1) modal không nằm trong thứ tự Tab, thoát focus hay `UiCx::focus`; (2) `đầu(X)` ở bảng "Vòng đời `restore`"
+và `initial_focus` chỉ tìm trong **hậu duệ** của X (`nodes[root + 1..end]`); (3) modal không có hậu duệ focus được thì không
+ai giữ focus, đúng như hàng "modal không có widget" sẵn có (không "tự nhận"). Không đổi hành vi của modal không đặt
+`.focusable`.
+
+| # | Phát hiện (Codex) | Bất biến sau khi sửa | Test |
+|---|---|---|---|
+| 1 (nên sửa) | `modal.focusable(true)`: modal tự nhận focus thay cho widget đích, hoặc thắng `initial_focus` trùng khóa modal | Modal không bao giờ là ứng viên focus (gốc: `is_focusable`; phòng thủ thứ hai: `initial_focus_target` tìm từ `root + 1`) | `a_modal_element_is_never_focusable_even_when_asked` (`components.rs`), `initial_focus_target_never_picks_the_modal_node_itself` (`dispatch.rs`), `a_focusable_modal_element_never_takes_the_initial_focus_from_its_content`, `a_focusable_modal_element_loses_to_initial_focus_and_stays_out_of_the_tab_order`, `a_focusable_modal_element_without_focusable_content_leaves_nobody_focused` (`tests/modal.rs`) |
+
+Các chỗ khác dùng `nodes[root..end]` cho modal: chỉ `initial_focus_target`; `settle_overlays`/`modal_layers`/`focus_scope_root`
+dùng nút modal làm gốc phạm vi (cần giữ gốc), còn thứ tự focus lọc theo cờ `focusable` đã tắt cho modal.

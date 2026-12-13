@@ -744,8 +744,9 @@ pub(crate) fn settle_focus(focus: &FocusIndex, runtime: &mut UiRuntime, wanted: 
     }
 }
 
-/// Widget nhận focus khi modal `root` (chỉ số trong chỉ mục) mở. Khóa `key` chỉ được tra **trong cây con của chính
-/// modal đó**: widget cùng khóa ở nền hay ở modal khác không bao giờ khớp. Trong cây con có thể có nhiều widget focus
+/// Widget nhận focus khi modal `root` (chỉ số trong chỉ mục) mở. Khóa `key` chỉ được tra **trong hậu duệ của chính
+/// modal đó** (không gồm nút `modal`: modal không bao giờ là đích focus ban đầu, dù `.focusable(true)`): widget cùng
+/// khóa ở nền hay ở modal khác không bao giờ khớp. Trong cây con có thể có nhiều widget focus
 /// được cùng khóa (repo chỉ cấm trùng giữa các con cùng cha); khi đó chọn khớp **nông nhất** (ít tổ tiên nhất), cùng
 /// độ sâu thì khớp **sớm nhất** theo thứ tự cây. Không có khớp thì widget focus được đầu tiên trong cây con; `None`
 /// nếu không có widget nào.
@@ -754,7 +755,7 @@ fn initial_focus_target<Msg>(
     root: usize,
     key: Option<&WidgetKey>,
 ) -> Option<WidgetId> {
-    let subtree = &index.nodes[root..index.nodes[root].end];
+    let subtree = &index.nodes[root + 1..index.nodes[root].end];
     key.and_then(|key| {
         subtree
             .iter()
@@ -1807,6 +1808,39 @@ mod tests {
         assert_eq!(scope, 5, "m chứa b và c");
         let index = InputIndex::with_scope(built.nodes, Some(2..scope));
         (tree, index)
+    }
+
+    /// Lớp phòng thủ thứ hai của quy tắc "modal không bao giờ nhận focus": dù nút `modal` bị đánh dấu focus được trong
+    /// chỉ mục (`is_focusable` đã chặn từ gốc), widget ban đầu chỉ được chọn trong hậu duệ của nó.
+    #[test]
+    fn initial_focus_target_never_picks_the_modal_node_itself() {
+        use crate::id::Key;
+        // 0: nền; 1: modal `dialog` (đánh dấu focus được); 2: nút `x` trong modal; 3: nút `dialog` trong modal.
+        let modal_id = WidgetId::root().keyed_child(Key::new("dialog"));
+        let mut nodes = vec![
+            node(0, None, 4, false),
+            node(1, Some(0), 4, true),
+            node(2, Some(1), 4, true),
+            node(3, Some(1), 4, true),
+        ];
+        nodes[1].id = modal_id.clone();
+        nodes[2].id = modal_id.keyed_child(Key::new("x"));
+        nodes[3].id = modal_id.keyed_child(Key::new("dialog"));
+        let index = InputIndex::with_scope(nodes, Some(1..4));
+        assert_eq!(
+            initial_focus_target(&index, 1, None),
+            Some(modal_id.keyed_child(Key::new("x"))),
+            "không khóa: widget đầu tiên của nội dung, không phải modal"
+        );
+        assert_eq!(
+            initial_focus_target(&index, 1, Some(&Key::new("dialog"))),
+            Some(modal_id.keyed_child(Key::new("dialog"))),
+            "khóa trùng khóa modal: khớp nút con, không phải modal"
+        );
+        // Modal không có hậu duệ focus được: `None`, không tự nhận.
+        let nodes = vec![node(0, None, 2, false), node(1, Some(0), 2, true)];
+        let index = InputIndex::with_scope(nodes, Some(1..2));
+        assert_eq!(initial_focus_target(&index, 1, None), None);
     }
 
     /// Hợp đồng cho U-OVERLAY: thứ tự Tab chỉ gồm widget focus được trong phạm vi modal.

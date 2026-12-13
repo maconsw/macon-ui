@@ -82,6 +82,8 @@ struct Demo {
     dismiss: bool,
     /// Modal A bị `.disabled(true)`.
     disabled: bool,
+    /// Nút `modal` A bị `.focusable(true)` (không có tác dụng: modal không bao giờ nhận focus).
+    modal_focusable: bool,
     placement: Placement,
     width: Option<Length>,
     /// Nội dung của modal A cao `Fill`.
@@ -108,6 +110,7 @@ impl Demo {
             scrim: true,
             dismiss: true,
             disabled: false,
+            modal_focusable: false,
             placement: Placement::Center,
             width: Some(Length::Fixed(240.0)),
             fill_height: false,
@@ -217,7 +220,13 @@ impl Demo {
         if let Some(key) = self.initial {
             m = m.initial_focus(key);
         }
-        Element::modal(m).disabled(self.disabled).with_key("dialog")
+        let modal = Element::modal(m).disabled(self.disabled);
+        let modal = if self.modal_focusable {
+            modal.focusable(true)
+        } else {
+            modal
+        };
+        modal.with_key("dialog")
     }
 
     fn modal_b(&self) -> El {
@@ -604,6 +613,69 @@ fn several_matches_at_the_same_depth_pick_the_earliest_in_tree_order() {
         h.focused(),
         Some(WidgetId::from_keys(["dialog", "body", "left", "ok"]))
     );
+}
+
+#[test]
+fn a_focusable_modal_element_never_takes_the_initial_focus_from_its_content() {
+    // `.focusable(true)` trên nút `modal` không biến nó thành đích: focus vào nút đầu tiên của nội dung.
+    let mut demo = Demo::new();
+    demo.modal_focusable = true;
+    let mut h = harness(demo);
+    h.post([Msg::Open]);
+    assert_eq!(h.focused(), Some(action("cancel")));
+    assert!(
+        !h.interactive_ids().is_empty(),
+        "nội dung vẫn tương tác được"
+    );
+}
+
+#[test]
+fn a_focusable_modal_element_loses_to_initial_focus_and_stays_out_of_the_tab_order() {
+    // Khóa `initial_focus` trùng khóa của chính modal (`dialog`) cũng không chọn modal; `ok` thắng khi có.
+    let mut demo = Demo::new();
+    demo.modal_focusable = true;
+    demo.initial = Some("dialog");
+    let mut h = harness(demo);
+    h.post([Msg::Open]);
+    assert_eq!(
+        h.focused(),
+        Some(action("cancel")),
+        "khóa của modal không khớp"
+    );
+
+    let mut demo = Demo::new();
+    demo.modal_focusable = true;
+    demo.initial = Some("ok");
+    let mut h = harness(demo);
+    h.post([Msg::Open]);
+    assert_eq!(h.focused(), Some(action("ok")));
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(action("cancel")));
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(action("ok")), "Tab không dừng ở modal");
+    h.press("Shift+Tab");
+    assert_eq!(h.focused(), Some(action("cancel")));
+    h.press("Shift+Tab");
+    assert_eq!(
+        h.focused(),
+        Some(action("ok")),
+        "Shift+Tab cũng không dừng ở modal"
+    );
+}
+
+#[test]
+fn a_focusable_modal_element_without_focusable_content_leaves_nobody_focused() {
+    // Quy tắc: modal không tự nhận focus kể cả khi nội dung không có widget focus được: không ai giữ focus.
+    let mut demo = Demo::new();
+    demo.modal_focusable = true;
+    demo.content = Content::Palette;
+    let mut h = harness(demo);
+    h.click(&canvas());
+    assert_eq!(h.focused(), Some(canvas()));
+    h.post([Msg::Open]);
+    assert_eq!(h.focused(), None);
+    h.press("Tab");
+    assert_eq!(h.focused(), None, "Tab không có đích");
 }
 
 #[test]

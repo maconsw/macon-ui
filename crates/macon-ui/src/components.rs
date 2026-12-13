@@ -492,7 +492,9 @@ impl<Msg> Element<Msg> {
     }
 
     /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm và thanh tab có thể focus.
-    /// Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể giá trị này.
+    /// Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể giá trị này. Nút `modal`
+    /// ([`Element::modal`]) cũng không bao giờ nhận focus, kể cả `.focusable(true)`: modal là phạm vi focus chứ không phải
+    /// một điểm dừng; focus của nó đi vào widget trong nội dung (xem [`Modal`](crate::widgets::modal::Modal)).
     ///
     /// Focus bám theo [`WidgetId`](crate::id::WidgetId): widget focus được nên có `with_key`. Không có khóa,
     /// id là vị trí trong cha, nên chèn một anh em không khóa phía trước làm id trượt và focus âm thầm sang
@@ -529,9 +531,11 @@ impl<Msg> Element<Msg> {
         self.style.disabled || matches!(&self.kind, ElementKind::Button { on_press: None, .. })
     }
 
-    /// Có nhận focus bàn phím không (đã tính mặc định theo loại và trạng thái vô hiệu).
+    /// Có nhận focus bàn phím không (đã tính mặc định theo loại và trạng thái vô hiệu). Nút `modal` luôn là `false`,
+    /// bất kể [`Element::focusable`]: modal chỉ là phạm vi focus, không nằm trong thứ tự Tab và không phải đích focus ban
+    /// đầu.
     pub(crate) fn is_focusable(&self) -> bool {
-        if self.is_disabled() {
+        if self.is_disabled() || matches!(self.kind, ElementKind::Modal { .. }) {
             return false;
         }
         self.interaction.focusable.unwrap_or(matches!(
@@ -665,6 +669,13 @@ mod tests {
         assert!(on.is_focusable());
         assert_eq!(on.interaction_props().key_capture, KeyCapture::ALL);
         assert_eq!(on.interaction_props().cursor, Some(CursorIcon::Text));
+    }
+
+    #[test]
+    fn a_modal_element_is_never_focusable_even_when_asked() {
+        let m = Element::<Msg>::modal(crate::widgets::modal::Modal::new(Element::label("x")));
+        assert!(!m.is_focusable());
+        assert!(!m.focusable(true).is_focusable());
     }
 
     #[test]
