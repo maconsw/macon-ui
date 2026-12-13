@@ -295,9 +295,11 @@ impl Real {
     }
 
     fn geometry(&self) -> Option<Geometry> {
+        let window = self.ui.layout().nodes().first()?.rect;
         self.ui.layout().get(&bar_id()).map(|n| Geometry {
             rect: n.rect,
             clip: n.clip.unwrap_or(n.rect),
+            window,
         })
     }
 
@@ -307,9 +309,11 @@ impl Real {
 
     /// Layout của `ScrollView` bọc thanh (đầu vào, như `geometry`).
     fn sv(&self) -> Option<SvGeometry> {
+        let window = self.ui.layout().nodes().first()?.rect;
         self.ui.layout().get(&sv_id()).map(|n| SvGeometry {
             rect: n.rect,
-            clip: n.clip,
+            // Như `Geometry::window`: hit-test của chỉ mục input cắt mọi widget theo cửa sổ (U-OVERLAY, overlay-r3).
+            clip: Some(n.clip.map_or(window, |c| inter(c, window))),
             track: n.scroll.map_or(Rect::default(), |s| s.track),
             thumb: n.scroll.is_some_and(|s| s.thumb.is_some()),
             max: n.scroll.map_or(0.0, |s| s.max_offset),
@@ -331,12 +335,16 @@ impl Real {
 struct Geometry {
     rect: Rect,
     clip: Rect,
+    /// Cửa sổ (rect của gốc). Hit-test của chỉ mục input cắt mọi widget theo cửa sổ (U-OVERLAY, overlay-r3); khung đã
+    /// vẽ thì không (clip của layout).
+    window: Rect,
 }
 
 /// Layout của `ScrollView` bọc thanh trong cây đã dựng (U7).
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct SvGeometry {
-    /// Hộp và clip (hit-test của chỉ mục: trong `rect` và trong `clip` nếu có).
+    /// Hộp và clip (hit-test của chỉ mục: trong `rect` và trong `clip` nếu có). `clip` đã giao cửa sổ, như clip của
+    /// chỉ mục input (U-OVERLAY).
     rect: Rect,
     clip: Option<Rect>,
     /// Dải thanh cuộn (sát mép phải) và có con trượt không: có thì dải nhận nút chính và che thanh tab.
@@ -599,10 +607,18 @@ impl Model {
         self.built.as_ref().is_some_and(|b| b.present)
     }
 
-    /// Phần thấy được của thanh trong cây đã dựng (`None`: không có trong cây hay vùng rỗng).
-    fn visible(&self) -> Option<Rect> {
+    /// Phần được vẽ của thanh trong cây đã dựng: `rect ∩ clip` của layout (`None`: không có trong cây hay rỗng).
+    fn painted(&self) -> Option<Rect> {
         let g = self.geometry.filter(|_| self.present())?;
         Some(inter(g.rect, g.clip)).filter(|r| area(*r))
+    }
+
+    /// Phần thấy được của thanh theo chỉ mục input: phần được vẽ giao cửa sổ (`None`: vùng rỗng, không bấm được).
+    fn visible(&self) -> Option<Rect> {
+        let g = self.geometry?;
+        self.painted()
+            .map(|r| inter(r, g.window))
+            .filter(|r| area(*r))
     }
 
     /// `p` nằm trên dải thanh cuộn (có con trượt) của `ScrollView`: thanh cuộn vẽ đè nên che thanh tab.
@@ -843,11 +859,16 @@ impl Model {
             }
         }
         // Tab hover của khung sắp vẽ, rồi khung.
-        self.frame = match (self.built.clone(), self.geometry, self.visible()) {
-            (Some(built), Some(g), Some(visible)) => {
+        let visible = self.visible();
+        self.frame = match (self.built.clone(), self.geometry, self.painted()) {
+            (Some(built), Some(g), Some(_)) => {
                 let hovered = self
                     .pointer
-                    .filter(|p| !built.disabled && visible.contains(*p) && !self.covered(*p))
+                    .filter(|p| {
+                        !built.disabled
+                            && visible.is_some_and(|v| v.contains(*p))
+                            && !self.covered(*p)
+                    })
                     .and_then(|p| {
                         ModelFrame::new(&built, g, self.raw, None)
                             .body_at(p)
@@ -864,6 +885,7 @@ impl Model {
                 Slot::Armed(t) => {
                     !gone
                         && !disabled
+                        && self.visible().is_some()
                         && self.frame.as_ref().is_some_and(|f| f.has(&t))
                         && (b == Btn::Middle || self.captured)
                 }

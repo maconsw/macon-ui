@@ -28,8 +28,12 @@
 //!       còn widget có hành vi riêng (nút) nuốt (phím chữ khi nút đang focus không tới app). Dừng.
 //!    4. Tab / Shift+Tab (không kèm Ctrl/Alt/Logo) đi tới / lui theo thứ tự cây trong **phạm vi focus**,
 //!       quay vòng, bỏ qua widget vô hiệu. Phạm vi là cả cây, hoặc cây con của modal trên cùng (hook
-//!       [`focus_scope_root`]; U-OVERLAY điền). Dừng (đích: điều hướng).
+//!       [`focus_scope_root`]: nút `modal` đứng sau cùng theo thứ tự duyệt trước, xem `crate::widgets::modal`). Dừng
+//!       (đích: điều hướng).
 //!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt.
+//!    6. Esc không ai dùng (widget đang focus không giữ Esc, `Ui::on_key` không nhận) khi có modal: phát `on_dismiss` của
+//!       modal trên cùng (nuốt kể cả khi modal không có `on_dismiss` hoặc bị vô hiệu, khi đó không phát gì, như nhấp
+//!       lên scrim của modal vô hiệu; đích: modal).
 //!       Phím không ai nhận thì bị bỏ (đích: không ai).
 //! 2. **Lần lặp**: `Ui::on_key` vẫn thấy trước (trả `Handled` thì dừng). Sau đó lần lặp đi tới **đích đã
 //!    ghi của lần nhấn** cùng phím vật lý, không xét focus lúc nó tới: chuyển tiếp tới đúng widget đã nhận
@@ -37,7 +41,8 @@
 //!    không phải lần nhấn mới); mọi đích khác (nút, app, không ai) và lần lặp không có lần nhấn thì bị nuốt.
 //!    Lần lặp không kích hoạt lại nút. **Ngoại lệ duy nhất** (U7): đích widget là một `ScrollView` đã dùng lần nhấn (mũi
 //!    tên lên/xuống, PageUp/PageDown, Home/End) thì lần lặp **cuộn tiếp** nó, nếu nó còn trong chỉ mục của khung đã chốt,
-//!    không vô hiệu, không có vùng rỗng và vẫn dùng phím đó (xem mục "Cuộn"); không thì lần lặp bị nuốt như ở nút.
+//!    trong phạm vi focus (modal mở phía trên nó thì đường phím bị quên, như đích chuyển tiếp: "Phạm vi modal" dưới
+//!    đây), không vô hiệu, không có vùng rỗng và vẫn dùng phím đó (xem mục "Cuộn"); không thì lần lặp bị nuốt như ở nút.
 //! 3. **Lần nhả** đi tới đích đã ghi của lần nhấn: chuyển tiếp khi và chỉ khi lần nhấn đã được chuyển tiếp, tới
 //!    đúng widget đã nhận lần nhấn (dù focus đã đổi giữa chừng, kể cả sang nút hay sang terminal khác). Lần lặp
 //!    và lần nhả được ghép với lần nhấn theo **phím vật lý** (`PlatformEvent::Key::physical`), nên `Shift+1`
@@ -45,6 +50,13 @@
 //!    đích bị xoá hoặc đặt lại khi chốt một khung thì phím đang giữ gắn với nó bị quên: lần nhả bị nuốt (app
 //!    đã tự bỏ widget; widget mới trùng id cũng không nhận lần nhả của lần nhấn nó chưa từng thấy). Widget chỉ
 //!    mất focus, bị vô hiệu hay bị cắt mà vẫn còn trong cây thì vẫn nhận lần nhả. Mất focus cửa sổ quên hết.
+//!
+//!    **Phạm vi modal** (bảng "Đường giao sự kiện × trạng thái modal" ở `changes/U-OVERLAY.md`): widget đích ra
+//!    ngoài phạm vi focus khi đang giữ (modal mở phía trên nó) cũng bị quên khi chốt khung, vĩnh viễn cho lần nhấn
+//!    đó: lần lặp, chữ đi kèm và lần nhả đều bị nuốt, kể cả sau khi modal đóng; không chuyển sang modal (widget của
+//!    modal chưa thấy lần nhấn). Lúc giao, lần lặp, lần nhả và chữ còn kiểm lại đích bằng cùng vị từ
+//!    [`key_target_in_scope`], tính từ chỉ mục của khung đã chốt. Giữ Tab thì lần lặp điều hướng trong phạm vi hiện
+//!    tại. `Ui::on_key` (bước 1.1) vẫn thấy mọi lần nhấn và lặp: đó là cấp app, không phải widget.
 //! 4. **`TextInput`** đi kèm lần nhấn (engine phát `Key` rồi ngay sau đó `TextInput`) đi theo đích của lần
 //!    nhấn đó, không theo focus lúc nó tới (nút kích hoạt bằng Space mà `on_message` chuyển focus sang
 //!    terminal thì dấu cách không được rơi vào terminal): chỉ đích chuyển tiếp nhận chữ, mọi đích khác bỏ chữ.
@@ -65,7 +77,8 @@
 //!   `cursor_icon`. Chỉ nút bấm, canvas có bộ nhận và widget focus được là widget **tương tác** (đếm nhấp, `interactive_ids`,
 //!   kiểm vùng bấm): nhãn chỉ có `cursor_icon` nhận hover, nhấn và hình con trỏ nhưng không đếm nhấp (nhấn
 //!   vào nó cắt chuỗi nhấp) và không có trong `interactive_ids`. Nút vô hiệu vẫn chặn phần bên dưới nhưng
-//!   không hover, không nhấn, không focus. Khi có phạm vi modal, chỉ nút trong phạm vi được xét, phần còn lại bị chặn.
+//!   không hover, không nhấn, không focus. Khi có phạm vi modal, chỉ nút trong phạm vi được xét, phần còn lại bị chặn; nhấn rồi nhả lên chính nút `modal`
+//!   (scrim) phát `on_dismiss`, còn chỗ trống của nội dung modal không phải đích nào (`InputNode::block`).
 //! - Hover vào/ra cập nhật `UiRuntime::hovered`; `set_cursor` chỉ gọi khi hình đổi. Khi hover không đổi
 //!   thì không cấp phát. Đang capture (kéo), hover vẫn đi theo widget dưới con trỏ (nút đang kéo hiện nhấn
 //!   khi con trỏ ở trong nó, nhả khi ra ngoài); hình con trỏ theo chủ capture.
@@ -114,9 +127,13 @@
 //!   dòng, PageUp/PageDown một vùng nhìn trừ một dòng, Home/End về đầu/cuối (không kèm Ctrl/Alt/Logo; lần lặp khi giữ
 //!   phím cuộn tiếp). Phím khác tới `ScrollView` bị nuốt như ở nút. Mọi phím trên chạy ở bước 1.5 (phím điều hướng
 //!   mặc định) hoặc 1.3 nếu `KeyCapture` của nó giữ.
-//! - **Focus vào tầm nhìn:** widget vừa nhận focus bằng Tab/Shift+Tab, hợp phím thoát focus, `UiCx::focus*` hoặc yêu
-//!   cầu focus đang chờ được xin cuộn vào tầm nhìn trong mọi `ScrollView` tổ tiên (cuộn ít nhất có thể, để **cả vòng
-//!   focus** nằm trong clip); nhấp chuột thì không (cuộn giữa lúc nhấn và nhả làm dời nút khỏi dưới con trỏ).
+//! - **Focus vào tầm nhìn:** widget vừa nhận focus bằng Tab/Shift+Tab, hợp phím thoát focus, `UiCx::focus*`, yêu
+//!   cầu focus đang chờ, hoặc do modal đặt (widget ban đầu khi modal mở, đích trả về khi modal đóng: [`settle_overlays`],
+//!   `ScrollIntent::ModalFocus`) được xin cuộn vào tầm nhìn trong mọi `ScrollView` tổ tiên (cuộn ít nhất có thể, để **cả
+//!   vòng focus** nằm trong clip); nhấp chuột thì không (cuộn giữa lúc nhấn và nhả làm dời nút khỏi dưới con trỏ).
+//! - **Modal (U-OVERLAY):** mọi đường trên chỉ thấy phạm vi modal: `pointer_target` (hover, nhấn, nhả, nút giữa, con lăn)
+//!   tìm nút trên cùng và leo tổ tiên **trong** phạm vi, nên `ScrollView` nền và thanh cuộn của nó nằm dưới modal không
+//!   nhận gì; phím cuộn đang giữ trên `ScrollView` nền bị quên khi modal mở ([`key_target_in_scope`]).
 //! - **Phân xử:** mọi nguồn trên (con lăn, phím, nhấn/kéo thanh cuộn, focus đổi, `blur`, `scroll_into_view`) báo một
 //!   `ScrollIntent` trước khi đổi độ lệch; một hàm duy nhất quyết định yêu cầu cuộn đang chờ còn sống hay không (bảng ở
 //!   `crate::widgets::scroll`): thao tác trực tiếp huỷ mọi yêu cầu đang chờ, giữa các yêu cầu tự động thì lời gọi sau
@@ -151,6 +168,11 @@
 //!   mọi chuyển trạng thái đang chờ, **từng cái**, mỗi cái rồi `on_message` của nó ngay, tới khi ổn định
 //!   ([`next_transition`]); (b) tính lại đích theo trạng thái lúc đó; (c) gọi bộ nhận ([`deliver_input`]). Chỗ duy nhất
 //!   gọi bộ nhận là `call_receiver`, chỉ hai hàm trên dẫn tới nó.
+//! - **Modal (U-OVERLAY).** Ở bước (b), đích nằm ngoài phạm vi modal hiện tại bị bỏ, cho mọi loại đầu vào
+//!   ([`canvas_in_scope`]): canvas dưới modal trên cùng không nhận gì, canvas trong modal nhận bình thường. Khi modal mở,
+//!   lần chốt khung bỏ focus, hover và capture của canvas nền nên nó nhận `CaptureLost`, `PointerLeft`, `FocusLost` (thông
+//!   báo mất trạng thái không qua vị từ phạm vi); khi modal đóng, focus trả về (`settle_overlays`) tới đời hiện tại của
+//!   canvas qua `FocusGained`. Bảng ở `changes/U-OVERLAY.md`.
 //! - Mọi trạng thái theo canvas (đã báo, chuỗi nhấp, cỡ, vùng IME, bộ nhớ đệm) nằm ở `CanvasLife` trong runtime và
 //!   được khoá theo **đời** (id và thế hệ do `reconcile` cấp). Đời của id bị gỡ hoặc đặt lại kết thúc ngay ở
 //!   `reconcile` (`CanvasLife::retire`), kể cả khi khung mới có canvas cùng id và cùng loại (tổ tiên đổi loại).
@@ -194,12 +216,14 @@
 //!   thì phát `on_close`. Lần nhấn thanh đã nhận (kể cả đã bị huỷ) thì lần nhả không tới app; nhấn ở chỗ khác (tab không
 //!   đóng được, nút cuộn, ngoài thanh) thì cả hai lần chuyển tiếp như cũ.
 //! - Huỷ (chỗ duy nhất: `TabPresses::cancel`): khung mới được vẽ mà vùng của đích biến mất, thanh bị gỡ, reset, vô
-//!   hiệu hay có vùng rỗng, nút chính mất capture ([`frame_committed`]); mất focus cửa sổ ([`window_focus_lost`]);
-//!   nhấn nút khác. Lần nhả của lần nhấn đã huỷ không kích hoạt và không tới app (bảng ở `changes/U-TABS.md`).
+//!   hiệu, có vùng rỗng hay ra ngoài phạm vi modal, nút chính mất capture ([`frame_committed`]); mất focus cửa sổ
+//!   ([`window_focus_lost`]); nhấn nút khác. Lần nhả của lần nhấn đã huỷ không kích hoạt và không tới app (bảng ở
+//!   `changes/U-TABS.md`; phạm vi modal: bảng "Đường giao sự kiện × trạng thái modal" ở `changes/U-OVERLAY.md`).
 //! - Cuộn: con lăn trên thanh tràn cuộn dải tab (`TabBar::wheel`, hình học của khung đã vẽ, độ lệch của state) và không
 //!   tới app; thanh không cuộn được (không tràn, hay đã ở đầu mút theo hướng đó) thì sự kiện đi tiếp lên `ScrollView` tổ
 //!   tiên (mục "Cuộn"), không ai nhận thì cho app. Cuộn dải tab không phải nguồn của bộ phân xử cuộn (không đổi
-//!   `ScrollView` nào nên không huỷ yêu cầu cuộn đang chờ).
+//!   `ScrollView` nào nên không huỷ yêu cầu cuộn đang chờ). Như mọi đường con trỏ của thanh, đích lấy từ
+//!   `pointer_target` (giới hạn theo phạm vi modal): thanh nằm dưới modal không cuộn, không hover, không nhận nút giữa.
 //! - Trong `ScrollView`: rect và clip của thanh là của khung đã cuộn, nên khung đã vẽ (`TabFrame`) cắt tab, nút đóng
 //!   và nút cuộn theo clip của `ScrollView`: phần đã cuộn khỏi vùng nhìn không nhận nhấp. Thanh cuộn của `ScrollView`
 //!   vẽ sau thanh tab (thứ tự vẽ ngược): trên dải của nó (khi có con trượt) không tab nào nhận hover, nhấn, nhả, nút giữa
@@ -216,10 +240,14 @@
 //!
 //! # Widget có vùng rỗng
 //!
-//! Widget có **vùng thấy được rỗng** là widget mà `rect` giao `clip` (chỉ `rect` nếu không bị cắt) rộng hoặc cao
-//! bằng 0 (hoặc không hữu hạn): hoặc `rect` đã có một chiều bằng 0 (kể cả không có `clip`, kể cả viewport 0),
-//! hoặc `rect` bị cắt hoàn toàn (ví dụ nút cuộn khỏi vùng nhìn của `ScrollView`). Vùng rỗng không có chỗ để
-//! trỏ vào, nên cả hai trường hợp cùng một chính sách: không bấm được (hit-test; `Rect::contains` đã loại
+//! Widget có **vùng thấy được rỗng** là widget mà `rect` giao `clip` giao **viewport** (rect của gốc, tức cửa sổ)
+//! rộng hoặc cao bằng 0 (hoặc không hữu hạn): hoặc `rect` đã có một chiều bằng 0 (kể cả viewport 0), hoặc `rect`
+//! bị cắt hoàn toàn (ví dụ nút cuộn khỏi vùng nhìn của `ScrollView`), hoặc `rect` nằm hoàn toàn ngoài cửa sổ (cột
+//! tràn khỏi cửa sổ, nội dung modal cao hơn cửa sổ). Một quy tắc cho mọi widget, trong modal hay không (review
+//! overlay-r3). Thêm một trường hợp (overlay-r7): mọi hậu duệ của một modal **không có vùng với tới được** (rect rỗng sau
+//! layout, ngoài cửa sổ, bị clip hết) có vùng rỗng, kể cả nội dung tràn ra ngoài rect của modal (layout không cắt con của
+//! modal; chỉ mục input cắt chúng). Vùng rỗng không có chỗ để
+//! trỏ vào, nên mọi trường hợp cùng một chính sách: không bấm được (hit-test; `Rect::contains` đã loại
 //! `rect` kích thước 0), **không vào thứ tự focus** (Tab/Shift+Tab, `UiCx::focus`, `focus_next`/`focus_prev`,
 //! thoát focus) nên không nhận Enter/Space, và không có trong `interactive_ids`.
 //! Widget đang focus mà có vùng rỗng ở khung mới thì **mất focus** (như khi bị vô hiệu: `settle_focus`);
@@ -238,16 +266,16 @@ use std::time::Duration;
 use crate::app::UiHost;
 use crate::components::{Element, ElementKind, KeyCapture};
 use crate::engine::Error;
-use crate::engine::geometry::{Point, Rect};
+use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{
     ButtonState, CursorIcon, Key, Modifiers, NamedKey, PhysicalKey, PointerButton, ScrollDelta,
 };
 use crate::engine::platform::PlatformEvent;
 use crate::engine::scheduler::TimerId;
-use crate::id::WidgetId;
+use crate::id::{Key as WidgetKey, Segment, WidgetId};
 use crate::keyboard::{KeyDest, Keyboard};
-use crate::layouts::{LayoutTree, ScrollInfo};
-use crate::runtime::{UiRuntime, resolve_elements};
+use crate::layouts::{LayoutTree, ScrollInfo, intersect};
+use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
 use crate::widgets::canvas::{Canvas, CanvasEvent, EventCtx, Life, ime_area_absolute, translate};
@@ -272,6 +300,12 @@ pub(crate) enum Behavior<Msg> {
     Inert,
     /// Nút: nhấp hoặc Enter/Space phát `on_press`.
     Button { on_press: Option<Msg> },
+    /// Lớp phủ (`Modal`): nhấp lên scrim (chính nút `modal`) phát `on_dismiss`; Esc cũng vậy (bước 1.6).
+    Modal {
+        on_dismiss: Option<Msg>,
+        /// Khóa của widget nhận focus khi modal mở.
+        initial_focus: Option<WidgetKey>,
+    },
     /// Canvas: sự kiện đi tới bộ nhận của nó (mục "Canvas" ở `//!`).
     Canvas(Canvas<Msg>),
     /// Vùng cuộn dọc (`ScrollView`): con lăn, kéo thanh cuộn (luôn); khi đang focus thì PageUp/PageDown/Home/End
@@ -287,6 +321,14 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>) -> Behavior<Msg> {
     match kind {
         ElementKind::Button { on_press, .. } => Behavior::Button {
             on_press: on_press.clone(),
+        },
+        ElementKind::Modal {
+            on_dismiss,
+            initial_focus,
+            ..
+        } => Behavior::Modal {
+            on_dismiss: on_dismiss.clone(),
+            initial_focus: initial_focus.clone(),
         },
         ElementKind::ScrollView => Behavior::Scroll,
         ElementKind::TabBar(bar) => Behavior::TabBar(Box::new(bar.clone())),
@@ -309,13 +351,14 @@ pub(crate) struct InputNode<Msg> {
     /// Chỉ số của cha trong chỉ mục.
     pub parent: Option<usize>,
     /// Chỉ số ngay sau hậu duệ cuối: cây con của nút này là `[chỉ số, end)`.
-    #[cfg_attr(not(test), allow(dead_code))]
-    // Phạm vi modal (U-OVERLAY) dùng qua `focus_scope_root`.
     pub end: usize,
     depth: usize,
     rect: Rect,
     clip: Option<Rect>,
     pub behavior: Behavior<Msg>,
+    /// Nội dung của một modal (con của nút `modal`): hit-test leo lên từ bên trong nó mà không gặp đích thì dừng ở đây
+    /// (trả `None`) chứ không leo tới nút `modal`, nên nhấp vào chỗ trống của nội dung không bị tính là nhấp lên scrim.
+    block: bool,
     /// Vô hiệu: chặn phần bên dưới nhưng không phản ứng.
     pub disabled: bool,
     /// Nhận focus (đã tính mặc định và vô hiệu).
@@ -329,7 +372,7 @@ pub(crate) struct InputNode<Msg> {
     /// `interactive_ids` và kiểm vùng bấm. Chỉ có `cursor_icon` (hay canvas chỉ có `Canvas::cursor`) thì là `target`
     /// nhưng không `interactive`.
     interactive: bool,
-    /// Vùng thấy được rỗng (`LayoutNode::visible_rect` rộng hoặc cao 0, hoặc không hữu hạn): do `rect` có một
+    /// Vùng hit-test rỗng ([`InputNode::effective_hit_rect`] rộng hoặc cao 0, hoặc không hữu hạn): do `rect` có một
     /// chiều bằng 0, hoặc `rect` bị cắt hoàn toàn. Không bấm được, không vào thứ tự focus, không nhận
     /// Enter/Space (xem `//!`).
     empty: bool,
@@ -337,17 +380,61 @@ pub(crate) struct InputNode<Msg> {
     scroll: Option<ScrollInfo>,
 }
 
+/// **Định nghĩa duy nhất của vùng hit-test** của một widget (review overlay-r6, overlay-r8): `rect` giao `clip` của chỉ
+/// mục input. `clip` đó do [`InputIndex::build`] dựng và đã gồm mọi phép cắt: vùng cắt của tổ tiên (`ScrollView`), cửa
+/// sổ (rect của gốc), và vùng rỗng của modal không có vùng với tới được (`voids`). Hit-test ([`InputNode::contains`]),
+/// cờ `empty` (thứ tự focus, `interactive_ids`), [`InputIndex::effective_hit_rect`] (`Harness::click`, `audit_targets`)
+/// đều đi qua hàm này; không nơi nào khác tự tính vùng bấm từ layout. `rect` không hữu hạn được trả nguyên (phép giao sẽ
+/// che mất NaN/vô cực thành số hữu hạn) để nơi gọi coi nó là rỗng/vi phạm.
+fn hit_rect(rect: Rect, clip: Option<Rect>) -> Rect {
+    let finite = [
+        rect.origin.x,
+        rect.origin.y,
+        rect.size.width,
+        rect.size.height,
+    ]
+    .iter()
+    .all(|v| v.is_finite());
+    if !finite {
+        return rect;
+    }
+    clip.map_or(rect, |c| intersect(c, rect))
+}
+
 impl<Msg> InputNode<Msg> {
+    /// Vùng mà hit-test coi là của nút này ([`hit_rect`] trên `rect` và `clip` của chỉ mục).
+    fn effective_hit_rect(&self) -> Rect {
+        hit_rect(self.rect, self.clip)
+    }
+
     fn contains(&self, p: Point) -> bool {
-        self.rect.contains(p) && self.clip.is_none_or(|c| c.contains(p))
+        self.effective_hit_rect().contains(p)
     }
 }
 
-/// Hook phạm vi focus: chỉ số của modal trên cùng, nếu có. Hiện chưa có modal nên luôn `None` (phạm vi là cả
-/// cây). U-OVERLAY điền: Tab/Shift+Tab, hit-test và `UiCx::focus` chỉ xét cây con của nút này.
+/// Chỉ số các nút `modal` theo thứ tự duyệt trước: lớp dưới trước, lớp trên sau (thứ tự vẽ).
+///
+/// **Không lọc theo vùng với tới được** (chính sách overlay-r6): modal có vùng hit-test rỗng (rect rỗng sau layout,
+/// ngoài cửa sổ, bị clip hết) vẫn là một tầng và vẫn có thể là phạm vi input. Lý do: modal đang mở mà người dùng không
+/// thấy vẫn phải chặn nền (không để họ bấm hay Tab vào thứ họ đang bị hứa là bị che); mọi hậu duệ của nó bị
+/// [`InputIndex::build`] cắt theo vùng rỗng đó (overlay-r7, kể cả nội dung `Fixed` tràn ra ngoài rect của modal) nên
+/// không ai nhận focus hay trúng hit-test, và Esc vẫn đóng được qua [`InputIndex::top_modal`]. Loại nó khỏi danh sách sẽ
+/// để nền nhận input ngầm.
+fn modal_layers<Msg>(nodes: &[InputNode<Msg>]) -> impl Iterator<Item = usize> + '_ {
+    nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, node)| matches!(node.behavior, Behavior::Modal { .. }))
+        .map(|(i, _)| i)
+}
+
+/// Hook phạm vi focus và **định nghĩa duy nhất của "modal trên cùng"**: chỉ số của nút `modal` đứng sau cùng theo thứ
+/// tự duyệt trước (nằm trên cùng khi vẽ), nếu có; không có modal thì phạm vi là cả cây. Tab/Shift+Tab, hit-test,
+/// `UiCx::focus`, Esc (bước 1.6, qua [`InputIndex::top_modal`]) và việc ai nhận focus khi modal mở
+/// ([`settle_overlays`]) đều đọc giá trị này; thứ tự **mở** không quyết định gì. Nút `modal` đứng sau cùng không bao giờ
+/// là tổ tiên của modal khác (hậu duệ đứng sau tổ tiên).
 fn focus_scope_root<Msg>(nodes: &[InputNode<Msg>]) -> Option<usize> {
-    let _ = nodes;
-    None
+    modal_layers(nodes).last()
 }
 
 /// Thứ tự focus (duyệt trước, chỉ widget focus được trong phạm vi) của một khung. Yêu cầu focus đang chờ
@@ -419,7 +506,14 @@ impl<Msg: Clone> InputIndex<Msg> {
             return Self::default();
         };
         let mut nodes: Vec<InputNode<Msg>> = Vec::with_capacity(resolved.len());
+        let viewport = layout.nodes().first().map(|root| root.rect);
         let mut open: Vec<usize> = Vec::new();
+        // `voids[i]`: `Some(vùng rỗng)` nếu nút `i` là hậu duệ của một modal **không có vùng với tới được** (rect rỗng sau
+        // layout, rộng hoặc cao 0, hay nằm ngoài cửa sổ, bị clip hết). Hậu duệ như thế bị cắt theo vùng rỗng đó (clip của
+        // chỉ mục input), nên có vùng rỗng: không focus được, không trúng hit-test (review overlay-r7). Layout của modal không
+        // cắt con (`clips: false`), nên không có bước này thì nội dung `Fixed` vẫn có thể tràn vào cửa sổ dù modal không có
+        // vùng nào. Modal vẫn là phạm vi input và vẫn chặn nền (overlay-r6).
+        let mut voids: Vec<Option<Rect>> = Vec::with_capacity(nodes.capacity());
         for (i, (id, element)) in resolved.into_iter().enumerate() {
             let depth = id.depth();
             while let Some(&top) = open.last()
@@ -430,25 +524,55 @@ impl<Msg: Clone> InputIndex<Msg> {
             }
             let parent = open.last().copied();
             open.push(i);
+            let void = parent.and_then(|p| {
+                let up = &nodes[p];
+                voids[p].or_else(|| {
+                    (matches!(up.behavior, Behavior::Modal { .. }) && up.empty).then(|| {
+                        // Rect cỡ 0 tại góc vùng của modal (gốc toạ độ nếu không hữu hạn): giao với nó luôn rỗng.
+                        let at = up.effective_hit_rect().origin;
+                        let at = if at.x.is_finite() && at.y.is_finite() {
+                            at
+                        } else {
+                            Point::new(0.0, 0.0)
+                        };
+                        Rect::new(at, Size::new(0.0, 0.0))
+                    })
+                })
+            });
+            voids.push(void);
             let (rect, clip, empty, scroll) =
                 layout
                     .get(&id)
                     .map_or((Rect::default(), None, false, None), |node| {
-                        let visible = node.visible_rect().size;
+                        // Vùng nhìn của MỌI widget bị cắt theo viewport (rect của gốc): widget nằm hoàn toàn ngoài
+                        // cửa sổ có vùng rỗng, trong modal hay không (mục "Widget có vùng rỗng" ở `//!`); hậu duệ của
+                        // modal không có vùng với tới được bị cắt hết (`voids`).
+                        let clip = match (viewport, void) {
+                            (_, Some(cut)) => Some(cut),
+                            (Some(view), None) => {
+                                Some(node.clip.map_or(view, |c| intersect(c, view)))
+                            }
+                            (None, None) => node.clip,
+                        };
+                        // Định nghĩa duy nhất (`hit_rect`), trên đúng `rect` và `clip` mà nút này sẽ lưu.
+                        let visible = hit_rect(node.rect, clip).size;
                         // `!(rộng > 0 && cao > 0)` chứ không phải `rộng <= 0 || cao <= 0`: NaN cũng là rỗng.
-                        // Không xét `clip`: `rect` kích thước 0 mà không bị cắt cũng là vùng rỗng.
+                        // `rect` kích thước 0 mà không bị cắt cũng là vùng rỗng.
                         let empty = !(visible.width > 0.0 && visible.height > 0.0);
-                        (node.rect, node.clip, empty, node.scroll)
+                        (node.rect, clip, empty, node.scroll)
                     });
             let behavior = behavior_of(element.kind());
             let focusable = element.is_focusable() && !empty;
             let props = element.interaction_props();
+            let is_modal = matches!(behavior, Behavior::Modal { .. });
+            let block = parent.is_some_and(|p| matches!(nodes[p].behavior, Behavior::Modal { .. }));
             // Nhận nút chính và phát gì đó: nút bấm, thanh tab, và canvas có bộ nhận (kể cả `focusable(false)`).
             // Canvas chỉ có hình con trỏ thì không, như nhãn chỉ có `cursor_icon`.
             let clickable = match &behavior {
                 Behavior::Button { .. } | Behavior::TabBar(_) => true,
                 Behavior::Canvas(canvas) => canvas.on_event.is_some(),
-                Behavior::Inert | Behavior::Scroll => false,
+                // Nút `modal` là đích con trỏ (scrim, `target` dưới đây) nhưng không phải widget tương tác.
+                Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } => false,
             };
             let interactive = clickable || focusable;
             // Mặc định của loại widget: nút và thanh tab là bàn tay; canvas theo `Canvas::cursor`, giữ thêm phím của
@@ -462,7 +586,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                     canvas.key_capture,
                     canvas.on_event.is_some() || canvas.cursor != CursorIcon::Default,
                 ),
-                Behavior::Inert | Behavior::Scroll => {
+                Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } => {
                     (CursorIcon::Default, KeyCapture::NONE, false)
                 }
             };
@@ -475,11 +599,13 @@ impl<Msg: Clone> InputIndex<Msg> {
                 rect,
                 clip,
                 behavior,
+                block,
                 disabled: element.is_disabled(),
                 focusable,
                 capture: props.key_capture.union(kind_capture),
                 cursor: props.cursor.unwrap_or(default_cursor),
-                target: interactive || props.cursor.is_some() || kind_target,
+                // Nút `modal` là đích của con trỏ (scrim): nhận hover, nhấn, nhấp để phát `on_dismiss`.
+                target: interactive || props.cursor.is_some() || kind_target || is_modal,
                 interactive,
                 empty,
                 scroll,
@@ -494,8 +620,9 @@ impl<Msg: Clone> InputIndex<Msg> {
     }
 }
 
-/// Thứ tự focus: widget focus được (duyệt trước) trong phạm vi `scope` (`None`: cả cây). Hàm thuần để test
-/// phạm vi modal khi [`focus_scope_root`] còn luôn trả `None` (U-OVERLAY điền).
+/// Thứ tự focus: widget focus được (duyệt trước) trong phạm vi `scope` (`None`: cả cây). `build` truyền cây con
+/// của [`focus_scope_root`] (nút `modal` đứng sau cùng theo thứ tự cây, `None` khi không có modal); là hàm thuần nên
+/// test cũng truyền được phạm vi tuỳ ý qua [`InputIndex::with_scope`].
 fn focus_order<Msg>(nodes: &[InputNode<Msg>], scope: Option<&Range<usize>>) -> Vec<WidgetId> {
     let range = scope.cloned().unwrap_or(0..nodes.len());
     nodes[range]
@@ -548,19 +675,45 @@ impl<Msg> InputIndex<Msg> {
             if node.target {
                 return Some(node);
             }
+            // Nội dung của modal không có đích nào ở đây: dừng, không leo tới nút `modal` (scrim).
+            if node.block {
+                return None;
+            }
             current = node.parent.filter(|&parent| parent >= lo);
         }
         None
     }
 
-    /// Mọi widget nhận click hoặc focus (không vô hiệu, không có vùng rỗng), theo thứ tự cây. Nhãn chỉ có
-    /// `cursor_icon` không tính.
+    /// Mọi widget nhận click hoặc focus (không vô hiệu, không có vùng rỗng: phần thấy được trong cửa sổ không rỗng)
+    /// trong phạm vi modal (cả cây nếu không có modal), theo thứ tự cây. Nhãn chỉ có `cursor_icon` không tính. Widget
+    /// nằm dưới một modal hay hoàn toàn ngoài cửa sổ không tính: người dùng không với tới được.
     pub fn interactive_ids(&self) -> Vec<WidgetId> {
-        self.nodes
+        self.nodes[self.range()]
             .iter()
             .filter(|n| n.interactive && !n.disabled && !n.empty)
             .map(|n| n.id.clone())
             .collect()
+    }
+
+    /// Vùng mà hit-test ([`InputIndex::hit`]) coi là của widget `id` ([`InputNode::effective_hit_rect`]: hộp giao
+    /// clip của chỉ mục, tức đã cắt theo tổ tiên, cửa sổ và modal không có vùng với tới được). `None` nếu `id` không có
+    /// trong chỉ mục. Không xét phạm vi modal hay widget khác che lên. Là nguồn duy nhất cho `Harness::click` và
+    /// `audit_targets`.
+    pub fn effective_hit_rect(&self, id: &WidgetId) -> Option<Rect> {
+        self.node(id).map(InputNode::effective_hit_rect)
+    }
+
+    /// Modal trên cùng (phạm vi focus và hit-test hiện tại), nếu có.
+    fn top_modal(&self) -> Option<&InputNode<Msg>> {
+        self.scope
+            .as_ref()
+            .map(|range| &self.nodes[range.start])
+            .filter(|node| matches!(node.behavior, Behavior::Modal { .. }))
+    }
+
+    /// Widget `id` nằm trong phạm vi focus và hit-test hiện tại (cả cây nếu không có modal).
+    fn in_scope(&self, id: &WidgetId) -> bool {
+        self.by_id.get(id).is_some_and(|i| self.range().contains(i))
     }
 }
 
@@ -946,6 +1099,125 @@ pub(crate) fn settle_focus(focus: &FocusIndex, runtime: &mut UiRuntime, wanted: 
     }
 }
 
+/// Widget nhận focus khi modal `root` (chỉ số trong chỉ mục) mở. Khóa `key` chỉ được tra **trong hậu duệ của chính
+/// modal đó** (không gồm nút `modal`: modal không bao giờ là đích focus ban đầu, dù `.focusable(true)`): widget cùng
+/// khóa ở nền hay ở modal khác không bao giờ khớp. Trong cây con có thể có nhiều widget focus
+/// được cùng khóa (repo chỉ cấm trùng giữa các con cùng cha); khi đó chọn khớp **nông nhất** (ít tổ tiên nhất), cùng
+/// độ sâu thì khớp **sớm nhất** theo thứ tự cây. Không có khớp thì widget focus được đầu tiên trong cây con; `None`
+/// nếu không có widget nào.
+fn initial_focus_target<Msg>(
+    index: &InputIndex<Msg>,
+    root: usize,
+    key: Option<&WidgetKey>,
+) -> Option<WidgetId> {
+    let subtree = &index.nodes[root + 1..index.nodes[root].end];
+    key.and_then(|key| {
+        subtree
+            .iter()
+            .filter(|node| {
+                node.focusable
+                    && matches!(node.id.path().last(), Some(Segment::Keyed(k)) if k == key)
+            })
+            // `min_by_key` trả phần tử đầu tiên khi nhiều phần tử cùng độ sâu nhỏ nhất.
+            .min_by_key(|node| node.depth)
+    })
+    .or_else(|| subtree.iter().find(|node| node.focusable))
+    .map(|node| node.id.clone())
+}
+
+/// Sau khi dựng khung, TRƯỚC [`settle_focus`]: đồng bộ ngăn xếp modal của runtime với cây mới (bảng "Vòng đời
+/// `restore`" ở `changes/U-OVERLAY.md`).
+///
+/// **Tầng** = nền + mỗi modal đang mở, theo **thứ tự cây** ([`modal_layers`]); tầng cuối là tầng trên cùng
+/// ([`focus_scope_root`]). **Ký ức** của một tầng = widget giữ focus lần cuối khi tầng đó ở trên cùng (tầng trên cùng:
+/// chính focus hiện tại). Ngăn xếp chỉ lưu ký ức của các tầng dưới, dưới dạng `restore` của modal ngay trên: `restore`
+/// của modal thứ k là ký ức của tầng k − 1 (modal dưới cùng: nền), tức đích trả focus khi modal đó đóng. Mỗi khung tính
+/// lại từ đầu, không giữ gì theo chỉ số:
+///
+/// 1. đọc ký ức cũ từ ngăn xếp cũ, gắn với id của modal (nền: mục đầu; tầng trên cùng cũ: focus sau `reconcile`);
+/// 2. modal đã đóng (không còn trong cây, hoặc trong `gone`: bị xoá hay đặt lại) mất tầng và ký ức; modal mới (kể cả mở
+///    lại cùng id) có ký ức rỗng. Nhờ đó thay modal trong cùng khung kế thừa ký ức nền, và đổi thứ tự hai modal giữ ký
+///    ức của từng modal;
+/// 3. ký ức trỏ tới widget đã rời cây (không còn nút, hoặc trong `gone`) bị xoá ngay; widget vô hiệu hoặc có vùng rỗng
+///    vẫn được nhớ và chỉ bị kiểm lúc trả;
+/// 4. **tầng trên cùng đổi** (id khác, hoặc cùng id nhưng vừa mở): focus = ký ức của tầng trên cùng mới nếu nó nằm
+///    trong phạm vi focus mới; không thì widget ban đầu của modal ([`initial_focus_target`]), hoặc `None` nếu tầng trên
+///    cùng là nền. Tầng trên cùng không đổi thì focus không đổi.
+///
+/// Chi phí: O(số node) cho lượt quét [`modal_layers`], cộng tra tuyến tính trong ngăn xếp cũ và `gone` cho mỗi modal và
+/// mỗi ký ức: O(số modal × (số modal cũ + |gone|) + (số modal + 1) × |gone|).
+///
+/// `UiCx::focus` đang chờ và các hạn chế còn lại do [`settle_focus`] áp sau đó.
+///
+/// Trả widget vừa nhận focus ở bước 4 (widget ban đầu khi modal mở, hay đích trả về khi modal đóng), `None` nếu focus
+/// không đổi hay bị bỏ. Người gọi (`app::build_frame`) xin cuộn widget đó vào tầm nhìn (`ScrollIntent::ModalFocus`)
+/// nếu nó **còn** giữ focus sau [`settle_focus`] (gộp U7: widget ban đầu nằm trong `ScrollView` của modal phải hiện ra).
+pub(crate) fn settle_overlays<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &mut UiRuntime,
+    gone: &[WidgetId],
+) -> Option<WidgetId> {
+    let old = std::mem::take(runtime.overlays_mut());
+    let focus = runtime.focused().cloned();
+    let mut entered = None;
+    // Ký ức cũ của tầng nền và của modal thứ `k` trong ngăn xếp cũ (tầng trên cùng cũ: focus hiện tại).
+    let old_base = old.first().map_or(&focus, |entry| &entry.restore);
+    let old_memory = |k: usize| old.get(k + 1).map_or(&focus, |entry| &entry.restore);
+    // Widget còn trong cây và không bị đặt lại: ký ức trỏ tới nó còn giá trị.
+    let alive = |memory: &Option<WidgetId>| {
+        memory
+            .clone()
+            .filter(|w| !gone.contains(w) && index.node(w).is_some())
+    };
+    // Tầng mới theo thứ tự cây: (chỉ số nút `modal`, vừa mở, ký ức).
+    let layers: Vec<(usize, bool, Option<WidgetId>)> = modal_layers(&index.nodes)
+        .map(|i| {
+            let id = &index.nodes[i].id;
+            let kept = old
+                .iter()
+                .position(|entry| &entry.modal == id)
+                .filter(|_| !gone.contains(id));
+            match kept {
+                Some(k) => (i, false, alive(old_memory(k))),
+                None => (i, true, None),
+            }
+        })
+        .collect();
+    let base = alive(old_base);
+    let old_top = old.last().map(|entry| &entry.modal);
+    let top_changed = match layers.last() {
+        None => old_top.is_some(),
+        Some(&(i, fresh, _)) => fresh || old_top != Some(&index.nodes[i].id),
+    };
+    if top_changed {
+        let memory = layers.last().map_or(&base, |(_, _, memory)| memory);
+        let target = memory
+            .clone()
+            .filter(|w| index.focus.contains(w))
+            .or_else(|| {
+                let &(i, _, _) = layers.last()?;
+                let Behavior::Modal { initial_focus, .. } = &index.nodes[i].behavior else {
+                    return None;
+                };
+                initial_focus_target(index, i, initial_focus.as_ref())
+            });
+        if runtime.set_focus(target.clone()) {
+            entered = target;
+        }
+    }
+    // `restore` của modal thứ k = ký ức của tầng k − 1 (nền cho k = 0).
+    let below = std::iter::once(base).chain(layers.iter().map(|(_, _, memory)| memory.clone()));
+    *runtime.overlays_mut() = layers
+        .iter()
+        .zip(below)
+        .map(|(&(i, _, _), restore)| OverlayEntry {
+            modal: index.nodes[i].id.clone(),
+            restore,
+        })
+        .collect();
+    entered
+}
+
 /// Đường đổi focus bằng chuột (nhấn widget focus được, kể cả `ScrollView` qua thanh cuộn): huỷ yêu cầu focus đang chờ
 /// rồi đặt focus.
 fn user_focus<Msg>(env: &mut Env<'_, Msg>, id: Option<WidgetId>) {
@@ -1200,7 +1472,11 @@ fn press<Msg: Clone>(
             .get(&node.id)
             .and_then(|frame| frame.target_at(position))
             .map(|target| (node.id.clone(), target)),
-        Behavior::Inert | Behavior::Button { .. } | Behavior::Canvas(_) | Behavior::Scroll => None,
+        Behavior::Inert
+        | Behavior::Button { .. }
+        | Behavior::Modal { .. }
+        | Behavior::Canvas(_)
+        | Behavior::Scroll => None,
     });
     env.input.presses.cancel(TabButton::Middle);
     env.input.presses.press(TabButton::Primary, armed);
@@ -1280,9 +1556,11 @@ fn release<Msg: Clone>(
         None => Vec::new(),
         Some(node) => match &node.behavior {
             Behavior::TabBar(bar) => tab_click(env, node, bar, position, tab_press),
-            Behavior::Inert | Behavior::Button { .. } | Behavior::Canvas(_) | Behavior::Scroll => {
-                activation_messages(node)
-            }
+            Behavior::Inert
+            | Behavior::Button { .. }
+            | Behavior::Modal { .. }
+            | Behavior::Canvas(_)
+            | Behavior::Scroll => activation_messages(node),
         },
     };
     // Luôn vẽ lại: trạng thái nhấn vừa đổi (và độ lệch cuộn nếu vừa bấm nút cuộn của thanh tab).
@@ -1340,9 +1618,11 @@ pub(crate) fn commit_hover<Msg>(
                     .tab_at(p)
                     .map(|t| t.index)
             }
-            Behavior::Inert | Behavior::Button { .. } | Behavior::Canvas(_) | Behavior::Scroll => {
-                None
-            }
+            Behavior::Inert
+            | Behavior::Button { .. }
+            | Behavior::Modal { .. }
+            | Behavior::Canvas(_)
+            | Behavior::Scroll => None,
         });
     runtime.set_hover_part(part);
 }
@@ -1496,10 +1776,15 @@ pub(crate) fn settle_tabs<Msg>(
     }
 }
 
-/// Thông điệp phát ra khi kích hoạt widget (nhấp hoặc phím).
+/// Thông điệp phát ra khi kích hoạt widget (nhấp, phím, Esc của modal). Nguồn duy nhất của luật vô hiệu cho mọi
+/// đường: widget vô hiệu không phát gì (nhưng vẫn chặn và vẫn nuốt phím, theo từng đường).
 fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
+    if node.disabled {
+        return Vec::new();
+    }
     match &node.behavior {
         Behavior::Button { on_press } => on_press.iter().cloned().collect(),
+        Behavior::Modal { on_dismiss, .. } => on_dismiss.iter().cloned().collect(),
         // Nhấp vào thanh tab phụ thuộc vị trí (`tab_click`); phím đi qua `key_action`. `ScrollView` và canvas không
         // phát gì (canvas nhận lần nhấn qua bộ nhận của nó).
         Behavior::TabBar(_) | Behavior::Inert | Behavior::Canvas(_) | Behavior::Scroll => {
@@ -1530,9 +1815,11 @@ pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRunti
     let Some(owner) = runtime.capture().owner().cloned() else {
         return;
     };
+    // Chủ capture nằm ngoài phạm vi modal (modal vừa mở lúc đang nhấn) cũng bị huỷ: phần bên dưới không nhận nhả.
     if index
         .node(&owner)
         .is_none_or(|node| node.disabled || node.empty)
+        || !index.in_scope(&owner)
     {
         runtime.capture_mut().release(&owner);
         set_pressed(runtime, &owner, false);
@@ -1541,7 +1828,8 @@ pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRunti
 
 /// Sau mỗi lần vẽ (một khung mới được chốt, `frames` là khung vừa vẽ, `gone` là các widget bị gỡ hoặc reset ở lần dựng
 /// của khung này, rỗng nếu không dựng lại): lần nhấn đang giữ trên một thanh tab bị **huỷ** ([`TabPresses::cancel`])
-/// nếu thanh bị gỡ, bị reset, bị vô hiệu hay có vùng rỗng, nếu khung mới không còn vùng của đích (cùng loại, cùng khoá:
+/// nếu thanh bị gỡ, bị reset, bị vô hiệu, có vùng rỗng hay ra ngoài phạm vi focus (modal mở phía trên nó), nếu khung
+/// mới không còn vùng của đích (cùng loại, cùng khoá:
 /// tab bị xoá hay cuộn khuất, nút đóng thôi hiện, nút cuộn hết dùng được hay bị clip cắt), hoặc (nút chính) thanh không
 /// còn giữ capture. Đã huỷ thì không kích hoạt nữa dù khung sau vùng hiện lại; lần nhả tương ứng bị nuốt. O(số tab thấy
 /// được + |gone|).
@@ -1558,6 +1846,8 @@ pub(crate) fn frame_committed<Msg>(
                 && index.node(bar).is_some_and(|node| {
                     !node.disabled && !node.empty && matches!(node.behavior, Behavior::TabBar(_))
                 })
+                // Modal mở phía trên thanh: bẫy focus cắt lần nhấn, kể cả khi modal đóng trước lúc nhả.
+                && index.in_scope(bar)
                 && frames.get(bar).is_some_and(|frame| frame.has(target))
                 && (button == TabButton::Middle || runtime.capture().owner() == Some(bar))
         });
@@ -1691,7 +1981,8 @@ pub(crate) fn scroll<Msg: Clone>(
                         });
                     }
                 }
-                Behavior::Inert | Behavior::Button { .. } => {}
+                // Nút `modal` (scrim) không cuộn; nó là gốc của phạm vi nên lần leo dừng ở đó (U-OVERLAY).
+                Behavior::Inert | Behavior::Button { .. } | Behavior::Modal { .. } => {}
             }
         }
         current = node.parent.filter(|&parent| parent >= lo);
@@ -1911,8 +2202,9 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
             ) && is_plain(modifiers)
         }
         Behavior::TabBar(bar) => !matches!(bar.key(key, &modifiers), TabResponse::Ignored),
+        // Esc của modal là bước 1.6 (sau widget đang focus), không phải hành động riêng của nút `modal`.
         // Canvas không tự xử lý phím: phím tới nó được chuyển tiếp rồi giao cho bộ nhận qua cổng (`take_canvas_input`).
-        Behavior::Inert | Behavior::Canvas(_) => false,
+        Behavior::Modal { .. } | Behavior::Inert | Behavior::Canvas(_) => false,
     }
 }
 
@@ -1924,7 +2216,11 @@ fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
     match &node.behavior {
         // Canvas: "chuyển tiếp" tới chính nó, `take_canvas_input` đổi thành sự kiện chờ giao cho canvas.
         Behavior::Inert | Behavior::Canvas(_) => true,
-        Behavior::Button { .. } | Behavior::Scroll | Behavior::TabBar(_) => false,
+        // Nút `modal` không focus được nên không bao giờ là đích của phím; chọn `false` cho đủ nhánh.
+        Behavior::Button { .. }
+        | Behavior::Modal { .. }
+        | Behavior::Scroll
+        | Behavior::TabBar(_) => false,
     }
 }
 
@@ -1948,9 +2244,10 @@ fn key_action<Msg: Clone>(
             scroll_key(env, node, key);
             Vec::new()
         }
-        Behavior::Button { .. } | Behavior::Inert | Behavior::Canvas(_) => {
-            activation_messages(node)
-        }
+        Behavior::Button { .. }
+        | Behavior::Modal { .. }
+        | Behavior::Inert
+        | Behavior::Canvas(_) => activation_messages(node),
     })
 }
 
@@ -2037,12 +2334,42 @@ fn route_key_press<Msg: Clone>(
     {
         return (KeyDest::Widget(node.id.clone()), Routed::messages(messages));
     }
+    // 1.6: Esc không ai dùng thì đóng modal trên cùng; bị nuốt kể cả khi modal không có `on_dismiss`, để Esc không
+    // lọt xuống phần bên dưới.
+    if is_escape(key, modifiers)
+        && let Some(modal) = index.top_modal()
+    {
+        return (
+            KeyDest::Widget(modal.id.clone()),
+            Routed::messages(activation_messages(modal)),
+        );
+    }
     (KeyDest::Nobody, Routed::consumed())
 }
 
-/// Bước 2 cho một lần lặp có đích `dest` (tra từ bảng): chuyển tiếp tới đúng widget đã nhận lần nhấn, điều
-/// hướng lại nếu lần nhấn đã điều hướng, cuộn tiếp nếu đích là `ScrollView` đã dùng lần nhấn (ngoại lệ ở mục "Lần lặp"
-/// của `//!`: chỉ khi nó còn trong chỉ mục, không vô hiệu, không có vùng rỗng và dùng phím đó), còn lại nuốt (không kích
+/// **Vị từ duy nhất** của ràng buộc phạm vi trên đường phím (bảng "Đường giao sự kiện × trạng thái modal" ở
+/// `changes/U-OVERLAY.md`): đích `target` của một phím đang giữ (chuyển tiếp, hoặc widget: `ScrollView` cuộn tiếp khi
+/// giữ phím, U7) còn nhận được lần lặp, chữ đi kèm và lần nhả khi và chỉ khi nó có trong chỉ mục của khung đã chốt và
+/// nằm trong phạm vi focus hiện tại (cây con của modal trên cùng, cả cây nếu không có modal). Dùng ở hai chỗ: khi chốt
+/// khung (`Keyboard::frame_committed`, quên vĩnh viễn) và lúc giao ([`route_key_repeat`], [`key_released`],
+/// [`text_input`]).
+pub(crate) fn key_target_in_scope<Msg>(index: &InputIndex<Msg>, target: &WidgetId) -> bool {
+    index.in_scope(target)
+}
+
+/// Chuyển tiếp tới `target` nếu nó còn trong phạm vi ([`key_target_in_scope`]), không thì nuốt.
+fn forward_in_scope<Msg>(index: &InputIndex<Msg>, target: &WidgetId) -> Routed<Msg> {
+    if key_target_in_scope(index, target) {
+        Routed::forward_to(target.clone())
+    } else {
+        Routed::consumed()
+    }
+}
+
+/// Bước 2 cho một lần lặp có đích `dest` (tra từ bảng): chuyển tiếp tới đúng widget đã nhận lần nhấn nếu nó còn
+/// trong phạm vi focus, điều hướng lại (trong phạm vi hiện tại) nếu lần nhấn đã điều hướng, cuộn tiếp nếu đích là
+/// `ScrollView` đã dùng lần nhấn (ngoại lệ ở mục "Lần lặp" của `//!`: chỉ khi nó còn trong chỉ mục, trong phạm vi focus,
+/// không vô hiệu, không có vùng rỗng và dùng phím đó), còn lại nuốt (không kích
 /// hoạt lại nút).
 fn route_key_repeat<Msg: Clone>(
     env: &mut Env<'_, Msg>,
@@ -2051,7 +2378,7 @@ fn route_key_repeat<Msg: Clone>(
     dest: &KeyDest,
 ) -> Routed<Msg> {
     match dest {
-        KeyDest::Forward(target) => Routed::forward_to(target.clone()),
+        KeyDest::Forward(target) => forward_in_scope(env.index, target),
         KeyDest::Navigation => {
             if escape_chord(env, key, modifiers) {
                 escape_focus(env);
@@ -2062,9 +2389,11 @@ fn route_key_repeat<Msg: Clone>(
         }
         KeyDest::Widget(target) => {
             // Giữ mũi tên/PageDown trên `ScrollView` thì cuộn tiếp (nút thì lần lặp bị nuốt). Đích được tra trong chỉ
-            // mục của khung đã chốt và phải còn nhận input: vô hiệu hay vùng rỗng (bị ẩn/cắt hết) thì dừng.
+            // mục của khung đã chốt và phải còn nhận input: ngoài phạm vi focus (modal mở phía trên nó, cùng vị từ với
+            // đích chuyển tiếp), vô hiệu hay vùng rỗng (bị ẩn/cắt hết) thì dừng.
             let index = env.index;
-            if let Some(node) = index.node(target)
+            if key_target_in_scope(index, target)
+                && let Some(node) = index.node(target)
                 && !node.disabled
                 && !node.empty
                 && matches!(node.behavior, Behavior::Scroll)
@@ -2085,31 +2414,36 @@ fn escape_chord<Msg>(env: &Env<'_, Msg>, key: &Key, modifiers: Modifiers) -> boo
         .is_some_and(|chord| chord.matches(key, modifiers))
 }
 
+/// Esc không kèm Ctrl/Alt/Logo.
+fn is_escape(key: &Key, modifiers: Modifiers) -> bool {
+    matches!(key, Key::Named(NamedKey::Escape)) && is_plain(modifiers)
+}
+
 /// Tab / Shift+Tab không kèm Ctrl/Alt/Logo.
 fn is_tab(key: &Key, modifiers: Modifiers) -> bool {
     matches!(key, Key::Named(NamedKey::Tab)) && is_plain(modifiers)
 }
 
 /// Phím được nhả: tới đích đã ghi của lần nhấn cùng phím vật lý (bước 3). Chỉ được chuyển tiếp nếu lần nhấn đã
-/// được chuyển tiếp, và tới đúng widget đó, không theo focus lúc nhả.
+/// được chuyển tiếp, và tới đúng widget đó (không theo focus lúc nhả) nếu nó còn trong phạm vi focus.
 pub(crate) fn key_released<Msg>(
     env: &mut Env<'_, Msg>,
     key: &Key,
     physical: PhysicalKey,
 ) -> Routed<Msg> {
     match env.input.keyboard.released(physical, key) {
-        KeyDest::Forward(target) => Routed::forward_to(target),
+        KeyDest::Forward(target) => forward_in_scope(env.index, &target),
         KeyDest::Widget(_) | KeyDest::App | KeyDest::Navigation | KeyDest::Nobody => {
             Routed::consumed()
         }
     }
 }
 
-/// `TextInput` (bước 4): chữ của lần nhấn vừa rồi đi theo đích của lần nhấn đó (chỉ đích chuyển tiếp nhận);
-/// văn bản độc lập (ô văn bản rỗng: dán, IME chốt chữ) như [`ime_to_focused`].
+/// `TextInput` (bước 4): chữ của lần nhấn vừa rồi đi theo đích của lần nhấn đó (chỉ đích chuyển tiếp còn trong
+/// phạm vi focus nhận); văn bản độc lập (ô văn bản rỗng: dán, IME chốt chữ) như [`ime_to_focused`].
 pub(crate) fn text_input<Msg>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
     match env.input.keyboard.take_text() {
-        Some(KeyDest::Forward(target)) => Routed::forward_to(target),
+        Some(KeyDest::Forward(target)) => forward_in_scope(env.index, &target),
         Some(KeyDest::Widget(_) | KeyDest::App | KeyDest::Navigation | KeyDest::Nobody) => {
             Routed::consumed()
         }
@@ -2141,7 +2475,11 @@ fn ready_for_keys<Msg>(runtime: &UiRuntime, node: &InputNode<Msg>) -> bool {
             .focus
             .as_ref()
             .is_some_and(|life| life.id == node.id && life.generation == node.generation),
-        Behavior::Inert | Behavior::Button { .. } | Behavior::Scroll | Behavior::TabBar(_) => true,
+        Behavior::Inert
+        | Behavior::Button { .. }
+        | Behavior::Modal { .. }
+        | Behavior::Scroll
+        | Behavior::TabBar(_) => true,
     }
 }
 
@@ -2157,7 +2495,11 @@ fn canvas_of<'a, Msg>(
     let node = index.node(id)?;
     match &node.behavior {
         Behavior::Canvas(canvas) => Some((node, canvas)),
-        Behavior::Inert | Behavior::Button { .. } | Behavior::Scroll | Behavior::TabBar(_) => None,
+        Behavior::Inert
+        | Behavior::Button { .. }
+        | Behavior::Modal { .. }
+        | Behavior::Scroll
+        | Behavior::TabBar(_) => None,
     }
 }
 
@@ -2489,6 +2831,8 @@ pub(crate) fn take_canvas_input<Msg>(
 /// - Phím, chữ, IME: đích do máy trạng thái bàn phím chọn (ngay sau settle, xem `UiApp::route`); đích độc lập chỉ còn
 ///   hiệu lực nếu vẫn đang focus và đời của nó đã nhận `FocusGained` ([`ready_for_keys`]), không thì bị bỏ.
 /// - `WindowFocus`: canvas mà đời hiện tại đã nhận `FocusGained`.
+/// - **Phạm vi modal** (U-OVERLAY), cho mọi loại trên: đích tính được mà nằm ngoài phạm vi hiện tại (dưới modal trên
+///   cùng) thì sự kiện bị bỏ ([`canvas_in_scope`]). Canvas trong modal trên cùng nhận bình thường.
 pub(crate) fn deliver_input<Msg>(
     index: &InputIndex<Msg>,
     runtime: &UiRuntime,
@@ -2504,7 +2848,8 @@ pub(crate) fn deliver_input<Msg>(
                 .then(|| life.id.clone()),
                 PointerTo::Hover => pointer_canvas(index, runtime),
                 PointerTo::Listening(position) => listening_canvas(index, runtime, *position),
-            }?;
+            }
+            .filter(|id| canvas_in_scope(index, id))?;
             let click_count = match event {
                 PlatformEvent::PointerButton {
                     button: PointerButton::Primary,
@@ -2521,24 +2866,41 @@ pub(crate) fn deliver_input<Msg>(
             target,
             focused_only,
         } => {
-            let valid = !*focused_only
-                || focused_node(index, runtime)
-                    .is_some_and(|node| node.id == *target && ready_for_keys(runtime, node));
+            let valid = canvas_in_scope(index, target)
+                && (!*focused_only
+                    || focused_node(index, runtime)
+                        .is_some_and(|node| node.id == *target && ready_for_keys(runtime, node)));
             valid
                 .then(|| translate_to(index, target, event, true, input.modifiers, 0))
                 .flatten()
         }
         CanvasInput::WindowFocus(window_focused) => {
-            let life = runtime.canvas_life().seen.focus.as_ref()?;
+            let life = runtime
+                .canvas_life()
+                .seen
+                .focus
+                .as_ref()
+                .filter(|life| canvas_in_scope(index, &life.id))?;
             emit_life(index, None, life, CanvasEvent::WindowFocus(*window_focused))
         }
     }
 }
 
+/// Vị từ phạm vi modal của cổng giao ([`deliver_input`]): canvas `id` còn nhận sự kiện đầu vào lúc giao khi và chỉ khi nó
+/// nằm trong phạm vi focus và hit-test của chỉ mục hiện tại (cây con của modal trên cùng; cả cây nếu không có modal).
+///
+/// Các bước định tuyến đã chọn đích trong phạm vi (`pointer_target`, [`key_target_in_scope`]), và khi một modal mở thì
+/// lần chốt khung đã bỏ focus, hover và capture của canvas nền (`settle_focus`, `sync_pointer`, [`settle_capture`]), nên
+/// vị từ này là chốt chặn cuối ở chính cổng: không đường nào (kể cả đích đã ghi của lần nhấn phím) giao được đầu vào cho
+/// canvas dưới modal. Không áp cho thông báo **mất** trạng thái (`CaptureLost`, `PointerLeft`, `FocusLost`: bảng
+/// "Đường giao sự kiện × trạng thái modal" ở `changes/U-OVERLAY.md`): canvas nền vẫn được báo là đã mất chúng.
+fn canvas_in_scope<Msg>(index: &InputIndex<Msg>, id: &WidgetId) -> bool {
+    index.in_scope(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::geometry::Size;
     use crate::layouts::LayoutNode;
 
     fn id(n: usize) -> WidgetId {
@@ -2555,6 +2917,7 @@ mod tests {
             rect: Rect::new(Point::new(0.0, 0.0), Size::new(10.0, 10.0)),
             clip: None,
             behavior: Behavior::Inert,
+            block: false,
             disabled: false,
             focusable,
             capture: KeyCapture::NONE,
@@ -2669,7 +3032,7 @@ mod tests {
     }
 
     /// Cây `column[a, m[b, c], d]` (nút 0..=5 theo thứ tự duyệt trước), chỉ mục có phạm vi focus là cây con
-    /// của `m` (nút 2, `2..5`): U-OVERLAY chưa điền `focus_scope_root` nên phạm vi được ép ở đây.
+    /// của `m` (nút 2, `2..5`): `m` là `Panel` chứ không phải modal, nên phạm vi được ép ở đây.
     fn modal_scoped() -> (Element<()>, InputIndex<()>) {
         let tree: Element<()> = Element::column(vec![
             Element::button("a", ()).with_key("a"),
@@ -2700,6 +3063,39 @@ mod tests {
         assert_eq!(scope, 5, "m chứa b và c");
         let index = InputIndex::with_scope(built.nodes, Some(2..scope));
         (tree, index)
+    }
+
+    /// Lớp phòng thủ thứ hai của quy tắc "modal không bao giờ nhận focus": dù nút `modal` bị đánh dấu focus được trong
+    /// chỉ mục (`is_focusable` đã chặn từ gốc), widget ban đầu chỉ được chọn trong hậu duệ của nó.
+    #[test]
+    fn initial_focus_target_never_picks_the_modal_node_itself() {
+        use crate::id::Key;
+        // 0: nền; 1: modal `dialog` (đánh dấu focus được); 2: nút `x` trong modal; 3: nút `dialog` trong modal.
+        let modal_id = WidgetId::root().keyed_child(Key::new("dialog"));
+        let mut nodes = vec![
+            node(0, None, 4, false),
+            node(1, Some(0), 4, true),
+            node(2, Some(1), 4, true),
+            node(3, Some(1), 4, true),
+        ];
+        nodes[1].id = modal_id.clone();
+        nodes[2].id = modal_id.keyed_child(Key::new("x"));
+        nodes[3].id = modal_id.keyed_child(Key::new("dialog"));
+        let index = InputIndex::with_scope(nodes, Some(1..4));
+        assert_eq!(
+            initial_focus_target(&index, 1, None),
+            Some(modal_id.keyed_child(Key::new("x"))),
+            "không khóa: widget đầu tiên của nội dung, không phải modal"
+        );
+        assert_eq!(
+            initial_focus_target(&index, 1, Some(&Key::new("dialog"))),
+            Some(modal_id.keyed_child(Key::new("dialog"))),
+            "khóa trùng khóa modal: khớp nút con, không phải modal"
+        );
+        // Modal không có hậu duệ focus được: `None`, không tự nhận.
+        let nodes = vec![node(0, None, 2, false), node(1, Some(0), 2, true)];
+        let index = InputIndex::with_scope(nodes, Some(1..2));
+        assert_eq!(initial_focus_target(&index, 1, None), None);
     }
 
     /// Hợp đồng cho U-OVERLAY: thứ tự Tab chỉ gồm widget focus được trong phạm vi modal.
@@ -2748,5 +3144,74 @@ mod tests {
         assert_eq!(runtime.focused(), None, "yêu cầu focus ngoài phạm vi bị bỏ");
         settle_focus(&index.focus, &mut runtime, Some(c.clone()));
         assert_eq!(runtime.focused(), Some(&c));
+    }
+
+    /// Cổng giao kiểm phạm vi modal **lúc giao** ([`canvas_in_scope`]): sự kiện đầu vào đã ghi đích là một canvas nằm
+    /// dưới modal trên cùng (phím theo đích đã ghi của lần nhấn, lần nhả chuột của đời vừa nhả capture) không tới bộ nhận
+    /// của nó; cùng sự kiện, không có modal, thì tới. Đột biến "bỏ vị từ phạm vi ở `deliver_input`" làm đỏ test này (các
+    /// test tích hợp ở `tests/canvas_modal.rs` không bắt được vì bước định tuyến và lần chốt khung đã chặn trước).
+    #[test]
+    fn the_delivery_gate_drops_input_for_a_canvas_under_the_modal() {
+        use crate::engine::input::ButtonState;
+        use std::sync::{Arc, Mutex};
+        let seen: Arc<Mutex<Vec<CanvasEvent>>> = Arc::default();
+        let log = Arc::clone(&seen);
+        let canvas = Canvas::new(|_| crate::engine::display_list::DisplayList::new()).on_event(
+            move |event| {
+                log.lock().expect("nhật ký").push(event);
+                Some(())
+            },
+        );
+        // 0: gốc; 1: canvas nền; 2: modal (phạm vi `2..3`).
+        let mut nodes = vec![
+            node(0, None, 3, false),
+            node(1, Some(0), 2, true),
+            node(2, Some(0), 3, false),
+        ];
+        nodes[1].behavior = Behavior::Canvas(canvas);
+        nodes[2].behavior = Behavior::Modal {
+            on_dismiss: None,
+            initial_focus: None,
+        };
+        let runtime = UiRuntime::new();
+        let input = InputState::default();
+        let key = CanvasInput::Keyboard {
+            event: PlatformEvent::key(
+                Key::Character("x".into()),
+                ButtonState::Pressed,
+                false,
+                Modifiers::default(),
+            ),
+            target: id(1),
+            focused_only: false,
+        };
+        let release = CanvasInput::Pointer {
+            event: PlatformEvent::PointerButton {
+                button: PointerButton::Primary,
+                state: ButtonState::Released,
+                position: Point::new(5.0, 5.0),
+            },
+            to: PointerTo::Released(Life {
+                id: id(1),
+                generation: 0,
+            }),
+        };
+        let modal = InputIndex::with_scope(nodes.clone(), Some(2..3));
+        for pending in [&key, &release] {
+            assert_eq!(deliver_input(&modal, &runtime, &input, pending), None);
+        }
+        assert!(
+            seen.lock().expect("nhật ký").is_empty(),
+            "canvas dưới modal không nhận gì"
+        );
+        let open = InputIndex::with_scope(nodes, None);
+        for pending in [&key, &release] {
+            assert_eq!(deliver_input(&open, &runtime, &input, pending), Some(()));
+        }
+        assert_eq!(
+            seen.lock().expect("nhật ký").len(),
+            2,
+            "không modal: cùng hai sự kiện tới canvas"
+        );
     }
 }

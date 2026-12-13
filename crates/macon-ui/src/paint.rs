@@ -37,7 +37,7 @@ use crate::layouts::{Insets, LayoutNode, LayoutTree, effective_padding, snap_to_
 use crate::runtime::UiRuntime;
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::tabs::{TabFrame, TabFrames};
-use crate::widgets::{button, canvas, label, panel, scroll, tabs};
+use crate::widgets::{button, canvas, label, modal, panel, scroll, tabs};
 use std::fmt;
 
 /// Experimental: Đầu vào của [`paint`].
@@ -216,6 +216,11 @@ pub(crate) fn paint_frames<Msg>(
                 | ElementKind::Column
                 | ElementKind::Stack
                 | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
+                ElementKind::Modal { scrim, .. } => {
+                    // Nội dung là con đầu (ngay sau nút trong thứ tự duyệt trước).
+                    let content = nodes.get(i + 1).filter(|c| c.parent == Some(i));
+                    modal::paint(&mut painter, &ctx, *scrim, content)
+                }
                 ElementKind::Canvas { canvas: spec } => {
                     canvas::paint(&mut painter, &ctx, spec, input, runtime)?;
                     None
@@ -327,6 +332,7 @@ fn focus_ring<Msg>(
         | ElementKind::Row
         | ElementKind::Column
         | ElementKind::Stack
+        | ElementKind::Modal { .. }
         | ElementKind::ScrollView
         | ElementKind::TabBar(_) => 0.0,
     };

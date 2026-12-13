@@ -413,10 +413,11 @@ impl TextMeasure for HostMeasure<'_> {
 /// mới) và `relayout` (cùng cây, chỉ độ lệch cuộn đổi). `size_scale` là (viewport, scale). Chỉ lần layout đầu mới có
 /// thể lỗi, và nó chạy trước mọi thay đổi `runtime`/`input` (lỗi giữ nguyên cả hai).
 ///
-/// Thứ tự: layout (đọc độ lệch cuộn trong `runtime`) → ghi độ lệch đã kẹp về `runtime` → chỉ mục input → focus đang
-/// chờ, capture → thực hiện yêu cầu cuộn vào tầm nhìn (`scroll_into_view`, focus bằng phím); nếu có độ lệch đổi thì
-/// layout và chỉ mục tính lại một lần với độ lệch mới (rồi focus/capture chốt lại) → quên phím của widget đã mất →
-/// hover/con trỏ.
+/// Thứ tự: layout (đọc độ lệch cuộn trong `runtime`) → ghi độ lệch đã kẹp về `runtime` → chỉ mục input → ngăn xếp
+/// modal (focus vào modal vừa mở, trả về khi modal đóng: `dispatch::settle_overlays`) → focus đang chờ, capture → focus
+/// do modal đặt mà còn giữ được thì xin cuộn vào tầm nhìn (`ScrollIntent::ModalFocus`) → thực hiện yêu cầu cuộn vào tầm
+/// nhìn (`scroll_into_view`, focus bằng phím, focus do modal); nếu có độ lệch đổi thì layout và chỉ mục tính lại một lần
+/// với độ lệch mới (rồi focus/capture chốt lại) → quên phím của widget đã mất hay ra ngoài phạm vi focus → hover/con trỏ.
 /// `layout` với bản đo chữ của `host`.
 fn layout_pass<Msg>(
     tree: &Element<Msg>,
@@ -467,9 +468,17 @@ fn build_frame<Msg: Clone>(
         theme,
         size_scale.1,
     );
+    // Modal mở/đóng đổi focus (vào modal, trả về) trước khi `UiCx::focus` đang chờ và phạm vi focus được áp. Chỉ layout
+    // lại (`gone` rỗng, cùng cây) thì ngăn xếp không đổi và focus không đổi.
+    let modal_focus = dispatch::settle_overlays(&index, runtime, delta.gone);
     let wanted = input.keyboard.pending_focus.take();
     dispatch::settle_focus(&index.focus, runtime, wanted);
     dispatch::settle_capture(&index, runtime);
+    // Widget ban đầu của modal (hay đích trả về) nằm trong `ScrollView` phải hiện ra như focus bằng phím. Báo SAU
+    // `settle_focus`: `UiCx::focus` đang chờ thắng focus của modal, và khi đó yêu cầu cuộn của chính nó còn nguyên.
+    if let Some(target) = modal_focus.filter(|target| runtime.focused() == Some(target)) {
+        runtime.scroll_intent(ScrollIntent::ModalFocus(target));
+    }
     if scroll::apply_request(runtime, &tree_layout, theme, size_scale.1) {
         // Cùng cây, viewport, theme và scale với lần layout đầu (đã thành công) nên không thể lỗi; nếu vẫn lỗi thì
         // giữ bản trước (độ lệch mới hiện ở khung sau).
@@ -480,7 +489,11 @@ fn build_frame<Msg: Clone>(
             dispatch::settle_capture(&index, runtime);
         }
     }
-    input.keyboard.frame_committed(delta.gone);
+    // Phím đang giữ mà đích bị xoá, đặt lại hoặc ra ngoài phạm vi focus mới (modal vừa mở phía trên nó) bị quên, dù
+    // đích đó chuyển tiếp hay là `ScrollView` đang cuộn theo lần lặp.
+    input
+        .keyboard
+        .frame_committed(delta.gone, |id| dispatch::key_target_in_scope(&index, id));
     dispatch::sync_pointer(&index, runtime, input, host, delta.painted, false);
     runtime.clear_relayout();
     Ok((tree_layout, index))
@@ -671,10 +684,19 @@ where
         self.runtime.canvas_life().click_count()
     }
 
-    /// Experimental: Mọi widget nhận click hoặc focus (không vô hiệu) của khung đã dựng gần nhất, theo thứ
-    /// tự cây. Dùng với [`audit_targets`](crate::testing::audit_targets).
+    /// Experimental: Widget người dùng với tới được ở khung đã dựng gần nhất: nhận click hoặc focus, không vô hiệu,
+    /// vùng thấy được không rỗng (hộp giao clip giao **cửa sổ**: widget nằm hoàn toàn ngoài cửa sổ không có mặt, trong
+    /// modal hay không), và nằm trong **phạm vi modal** (khi có modal: chỉ cây con của modal trên cùng; widget bên dưới
+    /// modal không có mặt), theo thứ tự cây. Dùng với [`audit_targets`](crate::testing::audit_targets).
     pub fn interactive_ids(&self) -> Vec<WidgetId> {
         self.index.interactive_ids()
+    }
+
+    /// Vùng hit-test của widget `id` ở khung đã dựng gần nhất: đúng hàm mà hit-test dùng
+    /// (`InputIndex::effective_hit_rect`: `rect` giao clip của chỉ mục input, clip đó đã cắt theo tổ tiên, cửa sổ và
+    /// modal không có vùng với tới được). `None` nếu `id` không có trong chỉ mục. Có thể rỗng (rộng hoặc cao 0).
+    pub(crate) fn effective_hit_rect(&self, id: &WidgetId) -> Option<Rect> {
+        self.index.effective_hit_rect(id)
     }
 
     /// Experimental: Số lần `Ui::view` đã được gọi.

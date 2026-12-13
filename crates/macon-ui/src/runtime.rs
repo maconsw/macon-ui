@@ -12,7 +12,9 @@
 //! 5. Widget đổi loại tại cùng id bị đặt lại state, và TOÀN BỘ cây con của nó cũng bị đặt lại (kể cả con
 //!    có cùng id và cùng loại), như khi cha bị dựng lại từ đầu. Chủ capture nằm trong cây con đó bị hủy.
 //! 6. Hai con cùng cha trùng `key` là lỗi có kiểu [`ReconcileError::DuplicateKey`] (không panic) và
-//!    runtime giữ nguyên state cũ.
+//!    runtime giữ nguyên state cũ. Ngược lại hai nhánh khác nhau được cùng `key` (id vẫn khác nhau vì đường dẫn cha
+//!    khác); nơi nào tra widget theo MỘT khóa (như `Modal::initial_focus`) thì tự quy định phạm vi và cách chọn
+//!    khi khớp nhiều, không dựa vào thứ tự cây một cách ngầm định.
 //!
 //! Module này KHÔNG có layout, vẽ hay dựng `DisplayList`. Khi U5 thêm chỗ dựng `DisplayList`: chủ dự án
 //! yêu cầu CHƯA áp dụng tối ưu "bỏ qua `draw` nếu `DisplayList` giống khung trước" ở Beta.
@@ -254,10 +256,10 @@ struct Entry {
 }
 
 /// Experimental: Runtime của UI: giữ state widget theo `WidgetId`, pointer capture, widget đang focus, widget đang
-/// hover, và hai mẩu trạng thái cuộn của U7: yêu cầu cuộn vào tầm nhìn đang chờ (do focus sinh ra hay do app,
-/// `UiCx::scroll_into_view`; chỉ bộ phân xử ở `crate::widgets::scroll` đổi nó) và cờ cần layout lại, cùng thế hệ đời
-/// widget và trạng thái theo đời canvas (U-CANVAS, `CanvasLife`). KHÔNG có logic
-/// layout/vẽ.
+/// hover, ngăn xếp modal đang mở cùng đích trả focus của chúng (U-OVERLAY), hai mẩu trạng thái cuộn của U7: yêu cầu
+/// cuộn vào tầm nhìn đang chờ (do focus sinh ra hay do app, `UiCx::scroll_into_view`; chỉ bộ phân xử ở
+/// `crate::widgets::scroll` đổi nó) và cờ cần layout lại, cùng thế hệ đời widget và trạng thái theo đời canvas
+/// (U-CANVAS, `CanvasLife`). KHÔNG có logic layout/vẽ.
 ///
 /// Không generic theo `Msg` (khác tên `UiRuntime<Msg>` trong brief): runtime không lưu `Msg` nào, chỉ
 /// `reconcile` nhìn cây `Element<Msg>`, nên gắn tham số kiểu vào struct sẽ buộc thêm một trường
@@ -269,6 +271,9 @@ pub struct UiRuntime {
     capture: crate::capture::PointerCapture,
     focus: Option<WidgetId>,
     hover: Option<WidgetId>,
+    /// Modal đang mở (U-OVERLAY), theo **thứ tự cây** (thứ tự duyệt trước, không phải thứ tự mở): phần tử cuối là
+    /// modal trên cùng. Dựng lại mỗi khung từ cây; chỉ `dispatch::settle_overlays` ghi.
+    overlays: Vec<OverlayEntry>,
     /// Thế hệ cấp gần nhất (tăng dần, không bao giờ dùng lại trong một runtime và các bản clone của nó).
     generations: u64,
     /// Mọi trạng thái gắn theo đời canvas (bộ nhớ đệm lệnh vẽ, cỡ, vùng IME, focus/hover/capture đã báo, chuỗi nhấp);
@@ -279,6 +284,19 @@ pub struct UiRuntime {
     scroll_pending: PendingScroll,
     /// Có thay đổi cuộn chưa được layout phản ánh: khung kế tiếp phải layout lại (không dựng lại `view`).
     relayout: bool,
+}
+
+/// Một modal đang mở và đích trả focus khi nó đóng. Lưu trong [`UiRuntime`] để sống qua các khung và được hoàn tác
+/// cùng runtime khi dựng khung lỗi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OverlayEntry {
+    /// Id của nút `modal`.
+    pub modal: WidgetId,
+    /// Đích trả focus khi modal này đóng: ký ức của **tầng ngay dưới** nó theo thứ tự cây hiện tại (modal ngay dưới,
+    /// hoặc nền nếu nó là modal dưới cùng), tức widget giữ focus lần cuối khi tầng đó ở trên cùng. `None`: tầng dưới
+    /// chưa có ký ức (chưa từng ở trên cùng, hoặc widget đã rời cây). Giá trị đi theo tầng chứ không theo modal: thay
+    /// hay đổi chỗ modal thì `restore` được tính lại (xem `dispatch::settle_overlays`).
+    pub restore: Option<WidgetId>,
 }
 
 impl UiRuntime {
@@ -433,6 +451,11 @@ impl UiRuntime {
     /// Experimental: Widget bấm được mà con trỏ đang ở trên (vô hiệu thì không tính), nếu có.
     pub fn hovered(&self) -> Option<&WidgetId> {
         self.hover.as_ref()
+    }
+
+    /// Ngăn xếp modal đang mở (xem [`OverlayEntry`]).
+    pub(crate) fn overlays_mut(&mut self) -> &mut Vec<OverlayEntry> {
+        &mut self.overlays
     }
 
     /// Đặt widget focus (cập nhật `WidgetState::focused`); `true` nếu có đổi. Id không có trong runtime bị

@@ -105,32 +105,25 @@ where
         self
     }
 
-    /// Experimental: Nhấp nút chính vào giữa phần nhìn thấy của widget `id` (hộp trừ phần bị cắt): rê tới,
-    /// nhấn, nhả. Nhấp theo toạ độ nên widget khác che lên trên sẽ nhận thay (đúng như người dùng).
+    /// Experimental: Nhấp nút chính vào giữa phần nhìn thấy của widget `id`: rê tới, nhấn, nhả. Phần nhìn thấy là vùng
+    /// mà hit-test dùng (hộp giao clip của chỉ mục input, clip đó đã cắt theo cửa sổ), nên điểm nhấp
+    /// luôn nằm trong cửa sổ và trong vùng hit-test chấp nhận. Nhấp theo toạ độ nên widget khác che lên trên sẽ nhận
+    /// thay (đúng như người dùng).
     ///
     /// # Panics
-    /// Nếu `id` không có trong layout hoặc không có phần nào nhìn thấy.
+    /// Nếu `id` không có trong cây của khung gần nhất, hoặc phần nhìn thấy rỗng (bị cắt hết, nằm ngoài cửa sổ, hay rộng
+    /// hoặc cao 0): thông báo nêu id và vùng của nó. Muốn nhấp một điểm bất kỳ thì dùng [`Harness::click_at`].
     pub fn click(&mut self, id: &WidgetId) -> &mut Self {
-        let node = self
+        let region = self
             .app
-            .layout()
-            .get(id)
-            .unwrap_or_else(|| panic!("click: widget {id} không có trong layout"));
-        let (rect, clip) = (node.rect, node.clip);
-        let (x1, y1) = (rect.origin.x, rect.origin.y);
-        let (x2, y2) = (x1 + rect.size.width, y1 + rect.size.height);
-        let (x1, y1, x2, y2) = match clip {
-            Some(c) => (
-                x1.max(c.origin.x),
-                y1.max(c.origin.y),
-                x2.min(c.origin.x + c.size.width),
-                y2.min(c.origin.y + c.size.height),
-            ),
-            None => (x1, y1, x2, y2),
-        };
+            .effective_hit_rect(id)
+            .unwrap_or_else(|| panic!("click: widget {id} không có trong cây của khung gần nhất"));
+        let (x1, y1) = (region.origin.x, region.origin.y);
+        let (x2, y2) = (x1 + region.size.width, y1 + region.size.height);
+        // `!(rộng > 0 && cao > 0)`: NaN cũng là rỗng.
         assert!(
-            x2 > x1 && y2 > y1,
-            "click: widget {id} không có phần nào nhìn thấy"
+            region.size.width > 0.0 && region.size.height > 0.0,
+            "click: widget {id} không có phần nào nhìn thấy trong cửa sổ (hộp ∩ clip ∩ cửa sổ = {region:?})"
         );
         self.click_at(Point::new((x1 + x2) / 2.0, (y1 + y2) / 2.0))
     }
@@ -227,8 +220,9 @@ where
         self.app.click_count()
     }
 
-    /// Experimental: Mọi widget nhận click hoặc focus của khung gần nhất, để đưa vào
-    /// [`audit_targets`](crate::testing::audit_targets).
+    /// Experimental: Widget người dùng với tới được ở khung gần nhất (xem
+    /// [`UiApp::interactive_ids`](crate::app::UiApp::interactive_ids): khi có modal chỉ gồm cây con của modal trên
+    /// cùng), để đưa vào [`audit_targets`](crate::testing::audit_targets).
     pub fn interactive_ids(&self) -> Vec<WidgetId> {
         self.app.interactive_ids()
     }

@@ -1,0 +1,14 @@
+rect 0.00,0.00 400.00x300.00 fill=#FAFAFAFF r=0.00 border=none
+rect 8.00,8.00 38.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+text 20.00,15.00 "Mở" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 8.00,40.00 384.00x100.00 fill=#F0F0F0FF r=8.00 border=none
+rect 8.00,140.00 52.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+text 20.00,147.00 "Dưới" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 0.00,0.00 400.00x300.00 fill=#00000052 r=0.00 border=none
+rect 40.00,48.00 320.00x158.00 fill=#FFFFFFFF r=16.00 border=1.00/#767676FF
+rect 56.00,64.00 288.00x26.00 fill=#F0F0F0FF r=0.00 border=none
+text 64.00,68.00 "> mở tệp" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 56.00,98.00 288.00x25.00 fill=#BBD6FBFF r=0.00 border=none
+text 64.00,102.00 "Mở tệp gần đây" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+text 64.00,135.00 "Mở thư mục" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+text 64.00,169.00 "Mở cài đặt" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0

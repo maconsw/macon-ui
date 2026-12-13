@@ -14,6 +14,7 @@ use crate::id::Key;
 use crate::layouts::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::ColorRole;
 use crate::widgets::canvas::Canvas;
+use crate::widgets::modal::Placement;
 use crate::widgets::tabs::TabBar;
 
 /// Experimental: Vai trò chữ (chọn kiểu chữ trong `Typography`, xem `Typography::style_for`).
@@ -136,6 +137,18 @@ pub enum ElementKind<Msg> {
     Stack,
     /// Vùng cuộn dọc chứa con.
     ScrollView,
+    /// Lớp phủ bẫy focus (hộp thoại, bảng lệnh); dựng bằng [`Element::modal`], có đúng một con là nội dung.
+    Modal {
+        /// Thông điệp phát ra khi người dùng bấm lên scrim hoặc nhấn Esc (`None`: không có gì để phát, nhưng
+        /// lớp phủ vẫn chặn phần bên dưới).
+        on_dismiss: Option<Msg>,
+        /// Vị trí của nội dung trong vùng của lớp phủ.
+        placement: Placement,
+        /// Vẽ nền mờ (`scrim`) phủ vùng của lớp phủ.
+        scrim: bool,
+        /// Khóa của widget nhận focus khi modal mở (`None`, hoặc không tìm thấy: widget focus được đầu tiên).
+        initial_focus: Option<Key>,
+    },
     /// Vùng app tự vẽ (xem [`crate::widgets::canvas`]).
     Canvas {
         /// Mô tả canvas (painter, bộ nhận sự kiện...).
@@ -156,6 +169,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Column => "column",
             Self::Stack => "stack",
             Self::ScrollView => "scroll_view",
+            Self::Modal { .. } => "modal",
             Self::Canvas { .. } => "canvas",
             Self::TabBar(_) => "tab_bar",
         }
@@ -511,7 +525,9 @@ impl<Msg> Element<Msg> {
     /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm, thanh tab và canvas có
     /// bộ nhận sự kiện (xem [`Canvas::focusable`](crate::widgets::canvas::Canvas::focusable)) có thể focus; giá trị
     /// đặt ở đây thắng mặc định của canvas. Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể
-    /// giá trị này.
+    /// giá trị này. Nút `modal` ([`Element::modal`]) cũng không bao giờ nhận focus, kể cả `.focusable(true)`: modal là
+    /// phạm vi focus chứ không phải một điểm dừng; focus của nó đi vào widget trong nội dung (xem
+    /// [`Modal`](crate::widgets::modal::Modal)).
     ///
     /// Focus bám theo [`WidgetId`](crate::id::WidgetId): widget focus được nên có `with_key`. Không có khóa,
     /// id là vị trí trong cha, nên chèn một anh em không khóa phía trước làm id trượt và focus âm thầm sang
@@ -548,9 +564,11 @@ impl<Msg> Element<Msg> {
         self.style.disabled || matches!(&self.kind, ElementKind::Button { on_press: None, .. })
     }
 
-    /// Có nhận focus bàn phím không (đã tính mặc định theo loại và trạng thái vô hiệu).
+    /// Có nhận focus bàn phím không (đã tính mặc định theo loại và trạng thái vô hiệu). Nút `modal` luôn là `false`,
+    /// bất kể [`Element::focusable`]: modal chỉ là phạm vi focus, không nằm trong thứ tự Tab và không phải đích focus ban
+    /// đầu.
     pub(crate) fn is_focusable(&self) -> bool {
-        if self.is_disabled() {
+        if self.is_disabled() || matches!(self.kind, ElementKind::Modal { .. }) {
             return false;
         }
         self.interaction
@@ -564,7 +582,8 @@ impl<Msg> Element<Msg> {
                 | ElementKind::Row
                 | ElementKind::Column
                 | ElementKind::Stack
-                | ElementKind::ScrollView => false,
+                | ElementKind::ScrollView
+                | ElementKind::Modal { .. } => false,
             })
     }
 
@@ -666,6 +685,10 @@ mod tests {
         assert_eq!(Element::<Msg>::stack(vec![]).tag(), "stack");
         assert_eq!(Element::<Msg>::scroll_view(vec![]).tag(), "scroll_view");
         assert_eq!(
+            Element::<Msg>::modal(crate::widgets::modal::Modal::new(Element::label("x"))).tag(),
+            "modal"
+        );
+        assert_eq!(
             Element::<Msg>::tab_bar(TabBar::new(vec![])).tag(),
             "tab_bar"
         );
@@ -689,6 +712,13 @@ mod tests {
         assert!(on.is_focusable());
         assert_eq!(on.interaction_props().key_capture, KeyCapture::ALL);
         assert_eq!(on.interaction_props().cursor, Some(CursorIcon::Text));
+    }
+
+    #[test]
+    fn a_modal_element_is_never_focusable_even_when_asked() {
+        let m = Element::<Msg>::modal(crate::widgets::modal::Modal::new(Element::label("x")));
+        assert!(!m.is_focusable());
+        assert!(!m.focusable(true).is_focusable());
     }
 
     #[test]

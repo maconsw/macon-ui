@@ -386,14 +386,6 @@ impl LayoutNode {
             depth: 0,
         }
     }
-
-    /// Vùng bấm được thật: `rect` giao `clip` (chỉ `rect` nếu không bị cắt). Rộng hoặc cao 0 (hoặc không hữu
-    /// hạn) là **vùng rỗng**: `rect` đã có một chiều bằng 0, hoặc `rect` bị cắt hoàn toàn; widget có vùng rỗng
-    /// không nhận focus, điểm trỏ, Enter/Space (xem `dispatch`). Cùng phép giao mà hit-test dùng (`rect` và
-    /// `clip` cùng chứa điểm).
-    pub(crate) fn visible_rect(&self) -> Rect {
-        self.clip.map_or(self.rect, |c| intersect(c, self.rect))
-    }
 }
 
 /// Experimental: Kết quả layout cả cây, theo thứ tự duyệt trước, cùng thứ tự với
@@ -549,7 +541,7 @@ fn snap_rect(r: Rect, scale: f32) -> Rect {
 }
 
 /// Giao hai hình chữ nhật (có thể ra hình rỗng).
-fn intersect(a: Rect, b: Rect) -> Rect {
+pub(crate) fn intersect(a: Rect, b: Rect) -> Rect {
     let x1 = a.origin.x.max(b.origin.x);
     let y1 = a.origin.y.max(b.origin.y);
     let x2 = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
@@ -596,6 +588,9 @@ struct KindLayout<'a> {
     min_height: f32,
     /// Cắt con theo rect của chính nó (vùng cuộn).
     clips: bool,
+    /// Giữ con trong rect của chính nó (lớp phủ): con nhỏ hơn rect không bao giờ ra ngoài, con lớn hơn bám mép
+    /// trên/trái; padding không ép con cao `Fill` thấp hơn chiều cao tự nhiên của nó. Chỉ áp cho cách xếp `Overlay`.
+    contains: bool,
     /// Cuộn dọc con theo `WidgetState::scroll_offset` (có thanh cuộn).
     scrolls: bool,
 }
@@ -612,6 +607,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         padding: Insets::ZERO,
         min_height: 0.0,
         clips: false,
+        contains: false,
         scrolls: false,
     };
     match kind {
@@ -645,6 +641,14 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             mode: Mode::Vertical,
             clips: true,
             scrolls: true,
+            ..base
+        },
+        // Lớp phủ: xếp con kiểu `Stack`; đầy vùng và căn nội dung nhờ thuộc tính layout do `Element::modal` đặt.
+        // Nội dung bị kẹp vào vùng phủ: `TopCenter` với `offset` lớn không đẩy nó ra ngoài cửa sổ. Không cắt con
+        // (`clips: false`): nội dung lớn hơn vùng phủ tràn về phải/dưới và vẫn được vẽ. Modal không có vùng với tới được
+        // (rect rỗng, ngoài cửa sổ) thì chỉ mục input cắt mọi hậu duệ của nó (`dispatch::InputIndex::build`, overlay-r7).
+        ElementKind::Modal { .. } => KindLayout {
+            contains: true,
             ..base
         },
         // Lá cao `tab_bar_height`; các tab là vùng con của chính node (xem `widgets::tabs`), cắt theo rect.
@@ -685,6 +689,7 @@ struct Item<'a> {
     /// Sàn chiều cao khi không `Fixed`.
     floor: f32,
     clips: bool,
+    contains: bool,
     scrolls: bool,
 }
 
@@ -951,6 +956,10 @@ fn scroll_info(
 ///   `Stack`); `Fixed` hay `min` tường minh được tôn trọng, còn `max` tường minh nhỏ hơn 32 dp thắng sàn. Chữ của nút không xuống dòng.
 /// - `Panel`: như `Column`, padding mặc định `spacing.md` khi `Element::padding` chưa được gọi (gọi
 ///   `padding(Insets::ZERO)` để bỏ). Các loại khác mặc định không padding.
+/// - `Modal`: xếp con kiểu `Stack`; `Element::modal` đặt sẵn `Fill` hai trục (đầy vùng nội dung của `Stack` cha) cùng
+///   `align`/`justify`/`padding` theo `Placement`, nên nội dung được căn mà không cần luật riêng (xem `widgets::modal`).
+///   Luật riêng duy nhất: con bị **kẹp vào rect của nút `modal`** (con nhỏ hơn không ra ngoài dù padding lớn; con lớn
+///   hơn bám mép trên/trái và tràn về phải/dưới).
 /// - `ScrollView`: như `Column` và cắt (`clip`) con theo rect của nó, rồi dời mọi hậu duệ lên đúng
 ///   `WidgetState::scroll_offset` của nó (đọc từ `runtime`). Độ lệch được kẹp vào `[0, max_offset]` (NaN là 0;
 ///   `max_offset` là chiều cao nội dung chưa cuộn trừ chiều cao vùng nội dung, không âm) và snap vào pixel vật
@@ -1029,6 +1038,7 @@ pub fn layout<Msg>(
                 pad: effective_padding(element, theme),
                 floor: sane(k.min_height),
                 clips: k.clips,
+                contains: k.contains,
                 scrolls: k.scrolls,
             }
         })
@@ -1208,13 +1218,21 @@ pub fn layout<Msg>(
             Mode::Overlay => {
                 for &c in kids {
                     let q = items[c].props;
+                    // Lớp phủ (`contains`): padding là chỗ đặt (offset của `TopCenter`), không được lấn vào cỡ của nội
+                    // dung. `Fill` đầy phần còn lại nhưng không thấp hơn chiều cao tự nhiên của con (tối đa cả rect
+                    // của nút); phép kẹp bên dưới rồi đưa nội dung lên cho vừa rect.
+                    let avail = if it.contains {
+                        ch.max(hh[c].min(h[i]))
+                    } else {
+                        ch
+                    };
                     h[c] = cross_extent(
                         q.height,
                         items[c].floor,
                         q.min.height,
                         q.max.height,
                         hh[c],
-                        ch,
+                        avail,
                     );
                     x[c] = cx + align_offset(p.align, cw - w[c]);
                     let vertical = match p.justify {
@@ -1223,6 +1241,11 @@ pub fn layout<Msg>(
                         Justify::End => (ch - h[c]).max(0.0),
                     };
                     y[c] = cy + vertical;
+                    if it.contains {
+                        // Kẹp vào rect của chính nút (không phải vùng nội dung: padding là chỗ đặt, không phải lề).
+                        x[c] = x[c].min(x[i] + w[i] - w[c]).max(x[i]);
+                        y[c] = y[c].min(y[i] + h[i] - h[c]).max(y[i]);
+                    }
                 }
             }
         }

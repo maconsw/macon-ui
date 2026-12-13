@@ -1592,7 +1592,7 @@ fn clicking_a_tab_in_the_ui_selects_it_focuses_the_bar_and_passes_audit_targets(
     let mut h = ui(TabsApp::new(3, Some(0)));
     assert!(h.interactive_ids().contains(&bar_id()), "thanh focus được");
     assert_eq!(
-        audit_targets(h.layout(), &h.interactive_ids(), 24.0),
+        audit_targets(h.ui_app(), &h.interactive_ids(), 24.0),
         Vec::new()
     );
     let strip = ui_strip(&h);

@@ -27,6 +27,12 @@
 //!    thay yêu cầu đang chờ bằng `Focus(đích)`; **`scroll_into_view`** thay nó bằng `Explicit(đích)`: giữa các yêu cầu
 //!    tự động, lời gọi sau cùng thắng theo thứ tự gọi.
 //! 3. **Focus đổi bằng chuột** và **`blur`** chỉ huỷ `Focus(_)`; `Explicit` giữ nguyên (không phải thao tác cuộn).
+//!
+//!    **(3b) Focus do modal đặt** (U-OVERLAY: widget ban đầu khi modal mở, đích trả về khi modal đóng; báo lúc chốt
+//!    khung, sau focus đang chờ, và chỉ khi widget đó còn giữ focus) thay `None` và `Focus(_)` bằng `Focus(đích)`:
+//!    `Focus(X)` đang chờ với X ≠ đích sẽ bị bỏ ở quy tắc 4 vì X không giữ focus, nên thay nó không mất gì;
+//!    `Explicit(B)` giữ nguyên, vì `scroll_into_view` là lời gọi tường minh của app trong cùng lượt cập nhật còn focus
+//!    của modal là mặc định.
 //! 4. **Lúc chốt khung**: `Focus(X)` chỉ thực hiện khi X **đang giữ focus** (sau khi focus đang chờ đã được áp);
 //!    `Explicit(B)` khi B có trong khung; rồi yêu cầu bị xoá (không chờ khung sau).
 //! 5. **Lần kéo đang diễn ra** không đổi các quy tắc trên; nó chỉ **neo lại** (điểm neo = toạ độ lần rê trước, độ lệch =
@@ -44,6 +50,7 @@
 //! | focus đổi bằng chuột (`PointerFocus`) | không có | huỷ | giữ `Explicit(B)` | (nhấn mới đã kết thúc lần kéo) |
 //! | `blur` (`Blur`) | không có | huỷ | giữ `Explicit(B)` | như cột trái |
 //! | `scroll_into_view(C)` (`ScrollIntoView(C)`) | `Explicit(C)` | `Explicit(C)` | `Explicit(C)` | thực hiện ở khung kế tiếp; lần rê sau neo lại |
+//! | focus do modal đặt (`ModalFocus(M)`, lúc chốt khung) | `Focus(M)` | `Focus(M)` | giữ `Explicit(B)` | thực hiện ngay ở khung đó; lần rê sau neo lại |
 //! | chốt khung | — | cuộn X nếu X còn focus, rồi xoá | cuộn B nếu B có, rồi xoá | lần rê sau neo lại nếu có cuộn |
 //! - **Thanh cuộn** (ADR 0017 H4: lớp vẽ ngoài thứ tự cây): con trượt rộng `controls.scrollbar_width` (6 dp) sát mép
 //!   phải, vẽ **sau** mọi hậu duệ của `ScrollView` (đè lên nội dung) và trước vòng focus; chỉ có khi nội dung dài hơn
@@ -107,6 +114,9 @@ pub(crate) enum ScrollIntent {
     Blur,
     /// `UiCx::scroll_into_view`.
     ScrollIntoView(WidgetId),
+    /// Focus vừa được modal đặt lúc chốt khung (U-OVERLAY: widget ban đầu khi modal mở, đích trả về khi modal đóng) và
+    /// widget đó vẫn giữ focus sau focus đang chờ (quy tắc 3b).
+    ModalFocus(WidgetId),
 }
 
 impl ScrollIntent {
@@ -133,6 +143,11 @@ impl ScrollIntent {
                 ScrollIntent::PointerFocus | ScrollIntent::Blur,
                 kept @ (PendingScroll::None | PendingScroll::Explicit(_)),
             ) => kept,
+            // Quy tắc 3b: focus do modal đặt thay yêu cầu do focus (hay không có), nhường `scroll_into_view` của app.
+            (ScrollIntent::ModalFocus(target), PendingScroll::None | PendingScroll::Focus(_)) => {
+                PendingScroll::Focus(target)
+            }
+            (ScrollIntent::ModalFocus(_), kept @ PendingScroll::Explicit(_)) => kept,
         }
     }
 }
@@ -235,4 +250,35 @@ pub(crate) fn apply_request(
         current = ancestor.parent;
     }
     moved
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn w(name: &str) -> WidgetId {
+        WidgetId::from_keys([name])
+    }
+
+    /// Gộp U7 × U-OVERLAY, quy tắc 3b: focus do modal đặt thay `None` và `Focus(_)`, nhường `Explicit` của app.
+    #[test]
+    fn modal_focus_replaces_focus_requests_and_yields_to_scroll_into_view() {
+        let modal = || ScrollIntent::ModalFocus(w("m"));
+        assert_eq!(
+            modal().arbitrate(PendingScroll::None),
+            PendingScroll::Focus(w("m"))
+        );
+        assert_eq!(
+            modal().arbitrate(PendingScroll::Focus(w("x"))),
+            PendingScroll::Focus(w("m"))
+        );
+        assert_eq!(
+            modal().arbitrate(PendingScroll::Explicit(w("b"))),
+            PendingScroll::Explicit(w("b"))
+        );
+        // Yêu cầu do modal là yêu cầu do focus: chỉ thực hiện khi đích còn giữ focus lúc chốt khung.
+        let mut pending = modal().arbitrate(PendingScroll::None);
+        assert_eq!(pending.clone().take_for_frame(Some(&w("m"))), Some(w("m")));
+        assert_eq!(pending.take_for_frame(Some(&w("x"))), None);
+    }
 }
