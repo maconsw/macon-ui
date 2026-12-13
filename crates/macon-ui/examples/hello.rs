@@ -1,7 +1,11 @@
-//! Ví dụ tối thiểu: một panel có nhãn và một nút trên cửa sổ thật.
+//! Ví dụ tối thiểu cho vòng đời của U5: `view` → layout → present, hẹn giờ và `Harness`, trên cửa sổ thật.
 //!
-//! Chạy: `cargo run -p macon-ui --example hello`. Layout và vẽ hiện do crate cung cấp; nút chưa bấm
-//! được (U6). Ví dụ này kiểm vòng lặp: đổi cỡ cửa sổ không giật, đứng yên không tốn CPU.
+//! Chạy: `cargo run -p macon-ui --example hello`.
+//!
+//! `view()` dưới đây mô tả cây **dự kiến**: một panel có hai nhãn và một nút. U5 chỉ cung cấp vòng đời
+//! (dựng view, tính layout, present khung, hẹn giờ, harness test); việc **vẽ** widget thuộc U4, nên hiện
+//! [`paint`](macon_ui::paint::paint) chỉ vẽ nền theo theme và cửa sổ chưa hiện nhãn hay nút. Nút cũng chưa
+//! bấm được (U6). Ví dụ này kiểm vòng lặp: đổi cỡ cửa sổ không giật, đứng yên không tốn CPU.
 
 use macon_ui::app::run;
 use macon_ui::components::Element;
