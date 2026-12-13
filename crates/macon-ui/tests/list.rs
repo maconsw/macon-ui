@@ -6,6 +6,7 @@
 //! Mô hình tham chiếu ngẫu nhiên nằm ở `mod model` (gần cuối tệp này), phép đo hiệu năng (`#[ignore]`) ở cuối cùng. Golden ở `tests/golden/list/`; ghi lại bằng
 //! `MACON_UI_UPDATE_GOLDEN=1`.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -1636,7 +1637,59 @@ mod model {
         pub stop: u8,
         pub expected: Vec<Msg>,
         next_key: usize,
+        /// Số lần mỗi nhánh (phím × kết quả) của `key` đã chạy (xem `Cov`).
+        pub cov: Cov,
     }
+
+    /// Bộ đếm phủ: (tên phím, nhánh) -> số lần mô hình đi qua nhánh đó. Nhánh là kết quả quan sát được của một phím
+    /// (dời, bị kẹp ở biên, bật/tắt nhóm, kích hoạt, chọn, hoặc không làm gì kèm lý do).
+    pub type Cov = BTreeMap<(&'static str, &'static str), usize>;
+
+    pub fn key_name(key: NamedKey) -> &'static str {
+        match key {
+            NamedKey::ArrowUp => "ArrowUp",
+            NamedKey::ArrowDown => "ArrowDown",
+            NamedKey::Home => "Home",
+            NamedKey::End => "End",
+            NamedKey::Enter => "Enter",
+            NamedKey::Space => "Space",
+            NamedKey::ArrowLeft => "ArrowLeft",
+            NamedKey::ArrowRight => "ArrowRight",
+            _ => unreachable!("phím ngoài tập thử"),
+        }
+    }
+
+    /// Mọi ô (phím × nhánh) mà kịch bản ngẫu nhiên **phải** chạm tới. Danh sách rỗng (`EMPTY`) không có trong đây: kịch bản
+    /// ngẫu nhiên không bao giờ để một danh sách rỗng có focus (xem `run`), nên nhánh đó do test xác định phủ.
+    pub const EXPECTED: &[(&str, &str)] = &[
+        ("ArrowUp", "moved"),
+        ("ArrowUp", "clamped at the first row"),
+        ("ArrowDown", "moved"),
+        ("ArrowDown", "clamped at the last row"),
+        ("Home", "moved"),
+        ("Home", "already on the first row"),
+        ("End", "moved"),
+        ("End", "already on the last row"),
+        ("Enter", "activates the item"),
+        ("Enter", "toggles the group"),
+        ("Enter", "header without on_toggle: nothing"),
+        ("Space", "selects the item"),
+        ("Space", "toggles the group"),
+        ("Space", "header without on_toggle: nothing"),
+        ("ArrowLeft", "collapses the header"),
+        ("ArrowLeft", "item jumps to its header and collapses"),
+        ("ArrowLeft", "collapsed header: nothing"),
+        ("ArrowLeft", "header without on_toggle: nothing"),
+        ("ArrowLeft", "item whose header has no on_toggle: nothing"),
+        ("ArrowLeft", "ungrouped item: nothing"),
+        ("ArrowRight", "expands the header"),
+        ("ArrowRight", "collapsed header without on_toggle: nothing"),
+        ("ArrowRight", "expanded header: nothing"),
+        ("ArrowRight", "item: nothing"),
+    ];
+
+    /// Nhánh của một phím trên danh sách rỗng (mô hình trả `false`, không có hàng nào để dời).
+    pub const EMPTY: &str = "empty list: nothing";
 
     impl Model {
         pub fn new(rng: &mut Rng) -> (Self, App) {
@@ -1661,16 +1714,23 @@ mod model {
             let mut app = App::new(sections.clone());
             app.buttons = true;
             app.view_h = 140.0;
-            let model = Self {
+            let mut model = Self::with(sections, None);
+            model.next_key = next_key;
+            (model, app)
+        }
+
+        /// Mô hình trên dữ liệu cho trước (không ngẫu nhiên): để test xác định dựng cùng trạng thái cho mô hình và widget.
+        pub fn with(sections: Vec<Sec>, selected: Option<String>) -> Self {
+            Self {
                 sections,
-                selected: None,
+                selected,
                 stored: None,
                 focused: false,
                 stop: 0,
                 expected: Vec::new(),
-                next_key,
-            };
-            (model, app)
+                next_key: 0,
+                cov: Cov::new(),
+            }
         }
 
         fn rows(&self) -> Vec<Entry> {
@@ -1726,59 +1786,89 @@ mod model {
             self.expected.push(msg);
         }
 
-        /// Một phím khi danh sách có focus. Trả `true` nếu phím thuộc danh sách (để kiểm cuộn).
+        /// Một phím khi danh sách có focus. Trả `true` nếu phím thuộc danh sách (để kiểm cuộn). Mỗi nhánh ghi vào `cov`.
         pub fn key(&mut self, key: NamedKey) -> bool {
             let rows = self.rows();
             let Some(at) = self.resolve() else {
+                *self.cov.entry((key_name(key), EMPTY)).or_default() += 1;
                 return false;
             };
             let last = rows.len() - 1;
             let here = rows[at].clone();
             let mut to = at;
             let mut sent = Vec::new();
-            match key {
-                NamedKey::ArrowUp => to = at.saturating_sub(1),
-                NamedKey::ArrowDown => to = (at + 1).min(last),
-                NamedKey::Home => to = 0,
-                NamedKey::End => to = last,
-                NamedKey::Enter => {
-                    if here.header {
-                        if here.toggles {
-                            sent.push(toggle_of(&self.sections, &here.key));
-                        }
-                    } else {
-                        sent.push(activate(&here.key));
-                    }
+            let moved = |to: usize| if to == at { None } else { Some("moved") };
+            let branch: &'static str = match key {
+                NamedKey::ArrowUp => {
+                    to = at.saturating_sub(1);
+                    moved(to).unwrap_or("clamped at the first row")
                 }
-                NamedKey::Space => {
+                NamedKey::ArrowDown => {
+                    to = (at + 1).min(last);
+                    moved(to).unwrap_or("clamped at the last row")
+                }
+                NamedKey::Home => {
+                    to = 0;
+                    moved(to).unwrap_or("already on the first row")
+                }
+                NamedKey::End => {
+                    to = last;
+                    moved(to).unwrap_or("already on the last row")
+                }
+                NamedKey::Enter | NamedKey::Space => {
                     if here.header {
                         if here.toggles {
                             sent.push(toggle_of(&self.sections, &here.key));
+                            "toggles the group"
+                        } else {
+                            "header without on_toggle: nothing"
                         }
+                    } else if key == NamedKey::Enter {
+                        sent.push(activate(&here.key));
+                        "activates the item"
                     } else {
                         sent.push(select(&here.key));
+                        "selects the item"
                     }
                 }
                 NamedKey::ArrowLeft => {
                     if here.header {
-                        if !here.collapsed && here.toggles {
+                        if here.collapsed {
+                            "collapsed header: nothing"
+                        } else if here.toggles {
                             sent.push(toggle_of(&self.sections, &here.key));
+                            "collapses the header"
+                        } else {
+                            "header without on_toggle: nothing"
                         }
                     } else if here.grouped {
                         let head = rows[..at].iter().rposition(|r| r.header).expect("tiêu đề");
                         if rows[head].toggles && !rows[head].collapsed {
                             to = head;
                             sent.push(toggle_of(&self.sections, &rows[head].key));
+                            "item jumps to its header and collapses"
+                        } else {
+                            "item whose header has no on_toggle: nothing"
                         }
+                    } else {
+                        "ungrouped item: nothing"
                     }
                 }
                 NamedKey::ArrowRight => {
-                    if here.header && here.collapsed && here.toggles {
+                    if !here.header {
+                        "item: nothing"
+                    } else if !here.collapsed {
+                        "expanded header: nothing"
+                    } else if here.toggles {
                         sent.push(toggle_of(&self.sections, &here.key));
+                        "expands the header"
+                    } else {
+                        "collapsed header without on_toggle: nothing"
                     }
                 }
                 _ => unreachable!("phím ngoài tập thử"),
-            }
+            };
+            *self.cov.entry((key_name(key), branch)).or_default() += 1;
             self.stored = Some(rows[to].key.clone());
             for msg in sent {
                 self.apply(msg);
@@ -1859,16 +1949,15 @@ mod model {
     }
 
     /// Chạy một kịch bản `ops` thao tác với hạt `seed`.
-    pub fn run(seed: u64, ops: usize) {
+    pub fn run(seed: u64, ops: usize) -> Cov {
         let mut rng = Rng::new(seed);
         let (mut model, app) = Model::new(&mut rng);
         let mut h = harness(app);
-        let mut when = String::new();
         model.settle();
         for step in 0..ops {
             let mut keyed = false;
             let choice = rng.below(100);
-            when = format!("seed {seed} bước {step} (chọn {choice})");
+            let mut when = format!("seed {seed} bước {step} (chọn {choice})");
             match choice {
                 // Phím điều hướng khi danh sách có focus.
                 0..=54 if model.focused => {
@@ -1940,7 +2029,7 @@ mod model {
             model.settle();
             check(&mut h, &model, keyed, &when);
         }
-        let _ = when;
+        model.cov
     }
 
     fn check(h: &mut Harness<App>, model: &Model, keyed: bool, when: &str) {
@@ -2040,36 +2129,398 @@ mod model {
     }
 }
 
-#[test]
-fn random_reference_model_agrees_with_the_widget() {
-    for seed in 1..=120u64 {
-        model::run(seed, 40);
+/// Số hạt và số thao tác của kịch bản ngẫu nhiên (cố định: cùng kết quả mỗi lần chạy).
+const SEEDS: u64 = 120;
+const OPS: usize = 40;
+
+/// Cộng dồn bộ đếm phủ của kịch bản ngẫu nhiên thật (cùng hạt và cùng độ dài với test so sánh với widget).
+fn random_coverage() -> model::Cov {
+    let mut total = model::Cov::new();
+    for seed in 1..=SEEDS {
+        for (cell, n) in model::run(seed, OPS) {
+            *total.entry(cell).or_default() += n;
+        }
     }
+    total
 }
 
 #[test]
-fn the_reference_model_is_deterministic_and_actually_exercises_every_key() {
-    // Cùng hạt cho cùng kịch bản; và mô hình thật sự chạm mọi nhánh (không rỗng).
+fn random_reference_model_agrees_with_the_widget() {
+    // `model::run` so mô hình với widget sau mỗi thao tác; ở đây còn đòi các kịch bản đó đã đi qua **mọi** ô (phím × nhánh):
+    // một phím không có tác dụng (ở mô hình hay ở widget) hoặc một nhánh không bao giờ tới đều làm test này đỏ.
+    let total = random_coverage();
+    let missing: Vec<_> = model::EXPECTED
+        .iter()
+        .filter(|cell| total.get(*cell).copied().unwrap_or(0) == 0)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "kịch bản ngẫu nhiên ({SEEDS} hạt x {OPS} thao tác) không chạm các ô {missing:?}; đã chạm: {total:#?}"
+    );
+}
+
+#[test]
+fn the_random_scenarios_are_deterministic() {
+    // Cùng hạt cho cùng kịch bản: cùng chuỗi PRNG và cùng bộ đếm phủ (kịch bản đi qua đúng các nhánh như lần trước).
     let mut a = model::Rng::new(7);
     let mut b = model::Rng::new(7);
     let xs: Vec<u64> = (0..8).map(|_| a.next()).collect();
     let ys: Vec<u64> = (0..8).map(|_| b.next()).collect();
     assert_eq!(xs, ys);
-    let mut rng = model::Rng::new(3);
-    let (mut m, _) = model::Model::new(&mut rng);
-    m.settle();
-    m.focused = true;
+    let mut c = model::Rng::new(8);
+    let zs: Vec<u64> = (0..8).map(|_| c.next()).collect();
+    assert_ne!(xs, zs, "hạt khác nhau phải cho chuỗi khác nhau");
+    assert_eq!(model::run(7, OPS), model::run(7, OPS));
+}
+
+/// Một ca xác định: danh sách nhỏ, hàng hoạt động lúc đầu, một phím, và kết quả dự kiến (trước -> sau).
+struct KeyCase {
+    name: &'static str,
+    sections: Vec<Sec>,
+    /// Mục chọn của app: chọn hàng hoạt động ban đầu (không có thì là hàng đầu tiên).
+    selected: Option<&'static str>,
+    before: &'static str,
+    key: NamedKey,
+    after: &'static str,
+    sent: Vec<Msg>,
+}
+
+fn key_cases() -> Vec<KeyCase> {
+    use NamedKey::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, End, Enter, Home, Space};
+    let grouped = || vec![sec("g", Some("Nhóm"), &["a", "b"])]; // hàng: g, a, b
+    let collapsed = || {
+        let mut s = sec("g", Some("Nhóm"), &["a", "b"]);
+        s.collapsed = true; // hàng: g
+        vec![s]
+    };
+    let no_toggle = || {
+        let mut s = sec("g", Some("Nhóm"), &["a", "b"]);
+        s.toggles = false; // hàng: g, a, b
+        vec![s]
+    };
+    let flat = || vec![sec("all", None, &["a", "b"])]; // hàng: a, b
+    let case = |name, sections, selected, before, key, after, sent| KeyCase {
+        name,
+        sections,
+        selected,
+        before,
+        key,
+        after,
+        sent,
+    };
+    vec![
+        case(
+            "up moves one row",
+            grouped(),
+            Some("b"),
+            "b",
+            ArrowUp,
+            "a",
+            vec![],
+        ),
+        case(
+            "up from an item reaches the header",
+            grouped(),
+            Some("a"),
+            "a",
+            ArrowUp,
+            "g",
+            vec![],
+        ),
+        case(
+            "up clamps on the first row",
+            grouped(),
+            None,
+            "g",
+            ArrowUp,
+            "g",
+            vec![],
+        ),
+        case(
+            "down moves one row",
+            grouped(),
+            None,
+            "g",
+            ArrowDown,
+            "a",
+            vec![],
+        ),
+        case(
+            "down clamps on the last row",
+            grouped(),
+            Some("b"),
+            "b",
+            ArrowDown,
+            "b",
+            vec![],
+        ),
+        case(
+            "home jumps to the first row",
+            grouped(),
+            Some("b"),
+            "b",
+            Home,
+            "g",
+            vec![],
+        ),
+        case(
+            "home on the first row stays",
+            grouped(),
+            None,
+            "g",
+            Home,
+            "g",
+            vec![],
+        ),
+        case(
+            "end jumps to the last row",
+            grouped(),
+            None,
+            "g",
+            End,
+            "b",
+            vec![],
+        ),
+        case(
+            "end on the last row stays",
+            grouped(),
+            Some("b"),
+            "b",
+            End,
+            "b",
+            vec![],
+        ),
+        case(
+            "enter activates an item",
+            grouped(),
+            Some("a"),
+            "a",
+            Enter,
+            "a",
+            vec![activate("a")],
+        ),
+        case(
+            "space selects an item",
+            grouped(),
+            Some("a"),
+            "a",
+            Space,
+            "a",
+            vec![select("a")],
+        ),
+        case(
+            "enter toggles a group header",
+            grouped(),
+            None,
+            "g",
+            Enter,
+            "g",
+            vec![toggle("g")],
+        ),
+        case(
+            "space toggles a group header",
+            grouped(),
+            None,
+            "g",
+            Space,
+            "g",
+            vec![toggle("g")],
+        ),
+        case(
+            "left collapses an expanded header",
+            grouped(),
+            None,
+            "g",
+            ArrowLeft,
+            "g",
+            vec![toggle("g")],
+        ),
+        case(
+            "left on an item collapses its group and moves to the header",
+            grouped(),
+            Some("a"),
+            "a",
+            ArrowLeft,
+            "g",
+            vec![toggle("g")],
+        ),
+        case(
+            "right on an expanded header does nothing",
+            grouped(),
+            None,
+            "g",
+            ArrowRight,
+            "g",
+            vec![],
+        ),
+        case(
+            "right on an item does nothing",
+            grouped(),
+            Some("a"),
+            "a",
+            ArrowRight,
+            "a",
+            vec![],
+        ),
+        case(
+            "right expands a collapsed header",
+            collapsed(),
+            None,
+            "g",
+            ArrowRight,
+            "g",
+            vec![toggle("g")],
+        ),
+        case(
+            "left on a collapsed header does nothing",
+            collapsed(),
+            None,
+            "g",
+            ArrowLeft,
+            "g",
+            vec![],
+        ),
+        case(
+            "down on a lone collapsed header stays",
+            collapsed(),
+            None,
+            "g",
+            ArrowDown,
+            "g",
+            vec![],
+        ),
+        case(
+            "enter toggles a collapsed header",
+            collapsed(),
+            None,
+            "g",
+            Enter,
+            "g",
+            vec![toggle("g")],
+        ),
+        case(
+            "enter on a header without on_toggle does nothing",
+            no_toggle(),
+            None,
+            "g",
+            Enter,
+            "g",
+            vec![],
+        ),
+        case(
+            "space on a header without on_toggle does nothing",
+            no_toggle(),
+            None,
+            "g",
+            Space,
+            "g",
+            vec![],
+        ),
+        case(
+            "left on a header without on_toggle does nothing",
+            no_toggle(),
+            None,
+            "g",
+            ArrowLeft,
+            "g",
+            vec![],
+        ),
+        case(
+            "left on an item of a group without on_toggle stays",
+            no_toggle(),
+            Some("a"),
+            "a",
+            ArrowLeft,
+            "a",
+            vec![],
+        ),
+        case(
+            "left on an ungrouped item does nothing",
+            flat(),
+            Some("b"),
+            "b",
+            ArrowLeft,
+            "b",
+            vec![],
+        ),
+        case(
+            "right on an ungrouped item does nothing",
+            flat(),
+            Some("b"),
+            "b",
+            ArrowRight,
+            "b",
+            vec![],
+        ),
+        case(
+            "enter activates an ungrouped item",
+            flat(),
+            Some("b"),
+            "b",
+            Enter,
+            "b",
+            vec![activate("b")],
+        ),
+    ]
+}
+
+#[test]
+fn every_key_has_the_expected_effect_on_small_lists_in_the_model_and_the_widget() {
+    for case in key_cases() {
+        let KeyCase {
+            name,
+            sections,
+            selected,
+            before,
+            key,
+            after,
+            sent,
+        } = case;
+        let selected = selected.map(str::to_owned);
+
+        // Mô hình tham chiếu.
+        let mut m = model::Model::with(sections.clone(), selected.clone());
+        m.settle();
+        assert_eq!(
+            m.active().as_deref(),
+            Some(before),
+            "{name}: mô hình, trước"
+        );
+        assert!(m.key(key), "{name}: mô hình, phím thuộc danh sách");
+        assert_eq!(m.active().as_deref(), Some(after), "{name}: mô hình, sau");
+        assert_eq!(m.expected, sent, "{name}: mô hình, thông điệp");
+
+        // Widget thật, cùng dữ liệu, cùng phím.
+        let mut app = App::new(sections);
+        app.selected = selected;
+        let mut h = harness(app);
+        focus_list(&mut h);
+        assert_eq!(active(&h).as_deref(), Some(before), "{name}: widget, trước");
+        h.key(key);
+        assert_eq!(active(&h).as_deref(), Some(after), "{name}: widget, sau");
+        assert_eq!(h.app().log, sent, "{name}: widget, thông điệp");
+    }
+}
+
+#[test]
+fn every_key_on_an_empty_list_does_nothing_in_the_model() {
+    // Danh sách rỗng không phải điểm dừng của Tab nên widget không nhận phím; mô hình báo "không thuộc danh sách".
     for key in [
+        NamedKey::ArrowUp,
         NamedKey::ArrowDown,
-        NamedKey::ArrowLeft,
-        NamedKey::ArrowRight,
+        NamedKey::Home,
+        NamedKey::End,
         NamedKey::Enter,
         NamedKey::Space,
-        NamedKey::End,
-        NamedKey::Home,
-        NamedKey::ArrowUp,
+        NamedKey::ArrowLeft,
+        NamedKey::ArrowRight,
     ] {
-        let _ = m.key(key);
+        let mut m = model::Model::with(vec![sec("all", None, &[])], None);
+        m.settle();
+        assert!(!m.key(key), "{key:?}: danh sách rỗng không nhận phím");
+        assert_eq!(m.active(), None, "{key:?}");
+        assert!(m.expected.is_empty(), "{key:?}");
+        assert_eq!(m.cov.get(&(model::key_name(key), model::EMPTY)), Some(&1));
     }
 }
 
