@@ -5,9 +5,11 @@
 //! Bộ icon.
 //!
 //! Hiện có (experimental): cây mô tả bất biến [`Element`] kèm thuộc tính layout ở cấp phần tử. Thuật toán
-//! layout và vẽ nằm ở các module khác; xử lý sự kiện chưa triển khai (`dispatch` mới là khung rỗng, U6 điền).
+//! layout và vẽ nằm ở các module khác; xử lý sự kiện nằm ở `dispatch` (U6), cấu hình bằng thuộc tính tương tác
+//! ở cấp phần tử ([`InteractionProps`]).
 
 use crate::engine::geometry::Size;
+use crate::engine::input::{CursorIcon, Key as InputKey, NamedKey};
 use crate::id::Key;
 use crate::layouts::{Align, Insets, Justify, LayoutProps, Length};
 
@@ -60,6 +62,134 @@ impl<Msg> ElementKind<Msg> {
     }
 }
 
+/// Experimental: Các nhóm phím điều hướng mà một widget **giữ cho mình** khi đang focus, thay vì để UI dùng
+/// (ví dụ canvas terminal giữ Tab, Esc và mũi tên cho chương trình chạy trong nó).
+///
+/// Phím không thuộc nhóm nào (chữ cái, số, Space, F1..F12...) luôn tới widget đang focus. Phím tắt cấp app
+/// ([`Ui::on_key`](crate::runtime::Ui::on_key)) và hợp phím thoát focus (mặc định `Ctrl+Shift+F6`) luôn chạy
+/// TRƯỚC, nên widget giữ mọi phím cũng không nhốt người dùng.
+///
+/// Struct `#[non_exhaustive]`: dựng bằng [`KeyCapture::NONE`], [`KeyCapture::ALL`] hoặc các `with_*`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct KeyCapture {
+    /// Tab (kể cả Shift+Tab).
+    pub tab: bool,
+    /// Escape.
+    pub escape: bool,
+    /// Bốn phím mũi tên.
+    pub arrows: bool,
+    /// Enter.
+    pub enter: bool,
+    /// PageUp và PageDown.
+    pub page_keys: bool,
+    /// Home và End.
+    pub home_end: bool,
+}
+
+impl KeyCapture {
+    /// Experimental: Không giữ phím nào (mặc định): UI dùng mọi phím điều hướng.
+    pub const NONE: Self = Self {
+        tab: false,
+        escape: false,
+        arrows: false,
+        enter: false,
+        page_keys: false,
+        home_end: false,
+    };
+
+    /// Experimental: Giữ mọi nhóm phím điều hướng.
+    pub const ALL: Self = Self {
+        tab: true,
+        escape: true,
+        arrows: true,
+        enter: true,
+        page_keys: true,
+        home_end: true,
+    };
+
+    /// Experimental: Đặt nhóm Tab.
+    #[must_use]
+    pub const fn with_tab(mut self, yes: bool) -> Self {
+        self.tab = yes;
+        self
+    }
+
+    /// Experimental: Đặt nhóm Escape.
+    #[must_use]
+    pub const fn with_escape(mut self, yes: bool) -> Self {
+        self.escape = yes;
+        self
+    }
+
+    /// Experimental: Đặt nhóm mũi tên.
+    #[must_use]
+    pub const fn with_arrows(mut self, yes: bool) -> Self {
+        self.arrows = yes;
+        self
+    }
+
+    /// Experimental: Đặt nhóm Enter.
+    #[must_use]
+    pub const fn with_enter(mut self, yes: bool) -> Self {
+        self.enter = yes;
+        self
+    }
+
+    /// Experimental: Đặt nhóm PageUp/PageDown.
+    #[must_use]
+    pub const fn with_page_keys(mut self, yes: bool) -> Self {
+        self.page_keys = yes;
+        self
+    }
+
+    /// Experimental: Đặt nhóm Home/End.
+    #[must_use]
+    pub const fn with_home_end(mut self, yes: bool) -> Self {
+        self.home_end = yes;
+        self
+    }
+
+    /// Experimental: `key` có thuộc nhóm đang được giữ không (bỏ qua phím bổ trợ: `Shift+Tab` tính là Tab).
+    /// Phím không thuộc nhóm điều hướng nào luôn trả `false` (chúng không cần giữ, vì luôn tới widget).
+    pub fn holds(&self, key: &InputKey) -> bool {
+        let InputKey::Named(named) = key else {
+            return false;
+        };
+        match named {
+            NamedKey::Tab => self.tab,
+            NamedKey::Escape => self.escape,
+            NamedKey::ArrowUp
+            | NamedKey::ArrowDown
+            | NamedKey::ArrowLeft
+            | NamedKey::ArrowRight => self.arrows,
+            NamedKey::Enter => self.enter,
+            NamedKey::PageUp | NamedKey::PageDown => self.page_keys,
+            NamedKey::Home | NamedKey::End => self.home_end,
+            _ => false,
+        }
+    }
+
+    /// Phím có thuộc nhóm điều hướng (Tab, Escape, mũi tên, Enter, PageUp/Down, Home/End) không, bất kể
+    /// widget có giữ hay không.
+    pub(crate) fn is_navigation(key: &InputKey) -> bool {
+        Self::ALL.holds(key)
+    }
+}
+
+/// Experimental: Thuộc tính tương tác ở cấp phần tử (đặt bằng [`Element::focusable`],
+/// [`Element::key_capture`], [`Element::cursor_icon`]); `dispatch` đọc khi hit-test và định tuyến phím.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct InteractionProps {
+    /// `Some` là ý của người dùng; `None` dùng mặc định của loại widget (nút: có thể focus; còn lại: không).
+    pub focusable: Option<bool>,
+    /// Các nhóm phím widget giữ khi đang focus.
+    pub key_capture: KeyCapture,
+    /// Hình con trỏ khi rê chuột lên; `None` dùng mặc định của loại widget (nút: bàn tay; còn lại: mũi tên).
+    pub cursor: Option<CursorIcon>,
+}
+
 /// Experimental: Nút của cây mô tả giao diện: bất biến về mặt khái niệm (dựng lại mỗi lần `view`),
 /// generic theo thông điệp `Msg` mà widget có thể phát ra.
 ///
@@ -70,6 +200,7 @@ pub struct Element<Msg> {
     kind: ElementKind<Msg>,
     children: Vec<Element<Msg>>,
     layout: LayoutProps,
+    interaction: InteractionProps,
 }
 
 impl<Msg> Element<Msg> {
@@ -80,6 +211,7 @@ impl<Msg> Element<Msg> {
             kind,
             children: Vec::new(),
             layout: LayoutProps::default(),
+            interaction: InteractionProps::default(),
         }
     }
 
@@ -234,6 +366,50 @@ impl<Msg> Element<Msg> {
     pub fn layout_props(&self) -> &LayoutProps {
         &self.layout
     }
+
+    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm có thể focus.
+    /// Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể giá trị này.
+    #[must_use]
+    pub fn focusable(mut self, yes: bool) -> Self {
+        self.interaction.focusable = Some(yes);
+        self
+    }
+
+    /// Experimental: Các nhóm phím widget giữ cho mình khi đang focus (xem [`KeyCapture`]).
+    #[must_use]
+    pub fn key_capture(mut self, k: KeyCapture) -> Self {
+        self.interaction.key_capture = k;
+        self
+    }
+
+    /// Experimental: Hình con trỏ khi rê chuột lên widget. Đặt trên widget bấm được, không đặt trên con của
+    /// nó (con có `cursor_icon` riêng thì chính nó là đích của con trỏ).
+    #[must_use]
+    pub fn cursor_icon(mut self, c: CursorIcon) -> Self {
+        self.interaction.cursor = Some(c);
+        self
+    }
+
+    /// Experimental: Thuộc tính tương tác hiện có.
+    pub fn interaction_props(&self) -> &InteractionProps {
+        &self.interaction
+    }
+
+    /// Widget vô hiệu: hiện là nút không có thông điệp (`on_press: None`). Vô hiệu thì không nhận focus,
+    /// không hover, không bấm được. Khi U4 gộp vào (`StyleProps::disabled`), thêm `|| self.style.disabled`.
+    pub(crate) fn is_disabled(&self) -> bool {
+        matches!(&self.kind, ElementKind::Button { on_press: None, .. })
+    }
+
+    /// Có nhận focus bàn phím không (đã tính mặc định theo loại và trạng thái vô hiệu).
+    pub(crate) fn is_focusable(&self) -> bool {
+        if self.is_disabled() {
+            return false;
+        }
+        self.interaction
+            .focusable
+            .unwrap_or(matches!(self.kind, ElementKind::Button { .. }))
+    }
 }
 
 #[cfg(test)]
@@ -255,6 +431,69 @@ mod tests {
         assert_eq!(Element::<Msg>::column(vec![]).tag(), "column");
         assert_eq!(Element::<Msg>::stack(vec![]).tag(), "stack");
         assert_eq!(Element::<Msg>::scroll_view(vec![]).tag(), "scroll_view");
+    }
+
+    #[test]
+    fn interaction_defaults_and_builders() {
+        let plain = Element::<Msg>::label("a");
+        assert_eq!(plain.interaction_props(), &InteractionProps::default());
+        assert!(!plain.is_focusable(), "nhãn không focus mặc định");
+        assert!(
+            Element::button("b", Msg::Ok).is_focusable(),
+            "nút focus mặc định"
+        );
+        let off = Element::button("b", Msg::Ok).focusable(false);
+        assert!(!off.is_focusable());
+        let on = Element::<Msg>::panel(vec![])
+            .focusable(true)
+            .key_capture(KeyCapture::ALL)
+            .cursor_icon(CursorIcon::Text);
+        assert!(on.is_focusable());
+        assert_eq!(on.interaction_props().key_capture, KeyCapture::ALL);
+        assert_eq!(on.interaction_props().cursor, Some(CursorIcon::Text));
+    }
+
+    #[test]
+    fn a_button_without_a_message_is_disabled_and_never_focusable() {
+        let b = Element::<Msg>::new(ElementKind::Button {
+            label: "x".into(),
+            on_press: None,
+        })
+        .focusable(true);
+        assert!(b.is_disabled());
+        assert!(!b.is_focusable());
+    }
+
+    #[test]
+    fn key_capture_groups() {
+        let k = |n| InputKey::Named(n);
+        assert_eq!(KeyCapture::default(), KeyCapture::NONE);
+        assert!(!KeyCapture::NONE.holds(&k(NamedKey::Tab)));
+        for n in [
+            NamedKey::Tab,
+            NamedKey::Escape,
+            NamedKey::ArrowLeft,
+            NamedKey::Enter,
+            NamedKey::PageDown,
+            NamedKey::End,
+        ] {
+            assert!(KeyCapture::ALL.holds(&k(n)), "{n:?}");
+            assert!(KeyCapture::is_navigation(&k(n)));
+        }
+        let tab_only = KeyCapture::NONE.with_tab(true);
+        assert!(tab_only.holds(&k(NamedKey::Tab)));
+        assert!(!tab_only.holds(&k(NamedKey::Escape)));
+        // Chữ, Space, phím chức năng: không bao giờ là phím điều hướng.
+        for key in [
+            InputKey::Character("a".into()),
+            k(NamedKey::Space),
+            k(NamedKey::F6),
+            k(NamedKey::Backspace),
+            InputKey::Unidentified,
+        ] {
+            assert!(!KeyCapture::ALL.holds(&key), "{key:?}");
+            assert!(!KeyCapture::is_navigation(&key));
+        }
     }
 
     #[test]
