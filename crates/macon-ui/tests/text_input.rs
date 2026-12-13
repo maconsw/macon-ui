@@ -1,0 +1,1015 @@
+//! Test của ô nhập văn bản `TextInput` (U8b) qua `UiApp` thật (`Harness`, `FakeHost`): gõ phím và IME (preedit, chốt
+//! chữ) qua cùng một cổng, grapheme và UTF-8, Ctrl+mũi tên, vùng chọn, chuột, `set_ime_cursor_area`, nhấp nháy, Enter,
+//! Esc trong modal, phạm vi modal, `ScrollView`, giá trị có điều khiển, `max_len`, vô hiệu, hook `caret_metrics`,
+//! golden. Thuần CPU: đo giả 0,5 em/ký tự (chữ body 14 → 7 dp/ký tự, dòng 17,5 dp), không font, không GPU.
+//!
+//! Golden nằm ở `tests/golden/text_input/`; ghi lại bằng `MACON_UI_UPDATE_GOLDEN=1`.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use macon_ui::app::UiCx;
+use macon_ui::components::Element;
+use macon_ui::engine::display_list::{DisplayList, Primitive};
+use macon_ui::engine::geometry::{Point, Rect, Size};
+use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton};
+use macon_ui::engine::platform::PlatformEvent;
+use macon_ui::engine::text::TextStyle;
+use macon_ui::id::WidgetId;
+use macon_ui::layouts::Length;
+use macon_ui::runtime::{EventFlow, Ui};
+use macon_ui::styles::contrast_ratio;
+use macon_ui::testing::{
+    Harness, assert_golden, audit_targets, audit_text_sizes, dump_display_list,
+};
+use macon_ui::themes::Theme;
+use macon_ui::widgets::modal::Modal;
+use macon_ui::widgets::text_input::{CaretMetrics, TextInput};
+
+const VIEWPORT: Size = Size {
+    width: 400.0,
+    height: 300.0,
+};
+/// Bề rộng ô `name`: vùng nội dung 8..192 (đệm ngang `spacing.sm` = 8).
+const WIDTH: f32 = 200.0;
+/// Bước của bản đo giả cho chữ body 14.
+const ADV: f32 = 7.0;
+/// Hộp con trỏ (1 dp × một dòng body) trong bản dump.
+const CARET: &str = "1.00x17.50";
+
+#[derive(Debug, Clone, PartialEq)]
+enum Msg {
+    Change(String),
+    Set(String),
+    Submit,
+    Cancel,
+    Open,
+    Dismiss,
+    DialogChange(String),
+    Ok,
+}
+
+/// App thử: ô `main/name` (có điều khiển), nút `main/ok`, tuỳ chọn modal `dialog` chứa ô `dialog/body/dlg`.
+struct Form {
+    value: String,
+    accept: bool,
+    changes: Vec<String>,
+    submits: usize,
+    cancels: usize,
+    dismisses: usize,
+    oks: usize,
+    placeholder: String,
+    max_len: Option<usize>,
+    disabled: bool,
+    submit: bool,
+    width: f32,
+    modal: bool,
+    dialog_value: String,
+    dialog_cancel: bool,
+    /// Modal có `on_dismiss` (Esc ngoài ô, bấm nền mờ).
+    dismiss: bool,
+    /// Sự kiện tới `on_platform_event` (để chứng minh đầu vào của ô không rò ra app).
+    leaked: Vec<String>,
+}
+
+impl Default for Form {
+    fn default() -> Self {
+        Self {
+            value: String::new(),
+            accept: true,
+            changes: Vec::new(),
+            submits: 0,
+            cancels: 0,
+            dismisses: 0,
+            oks: 0,
+            placeholder: "Họ tên".to_owned(),
+            max_len: None,
+            disabled: false,
+            submit: false,
+            width: WIDTH,
+            modal: false,
+            dialog_value: String::new(),
+            dialog_cancel: false,
+            dismiss: true,
+            leaked: Vec::new(),
+        }
+    }
+}
+
+impl Form {
+    fn with_value(value: &str) -> Self {
+        Self {
+            value: value.to_owned(),
+            ..Self::default()
+        }
+    }
+}
+
+impl Ui for Form {
+    type Msg = Msg;
+
+    fn update(&mut self, msg: Msg) {
+        match msg {
+            Msg::Change(s) => {
+                self.changes.push(s.clone());
+                if self.accept {
+                    self.value = s;
+                }
+            }
+            Msg::Set(s) => self.value = s,
+            Msg::Submit => self.submits += 1,
+            Msg::Cancel => self.cancels += 1,
+            Msg::Open => self.modal = true,
+            Msg::Dismiss => {
+                self.dismisses += 1;
+                self.modal = false;
+            }
+            Msg::DialogChange(s) => self.dialog_value = s,
+            Msg::Ok => self.oks += 1,
+        }
+    }
+
+    fn view(&self) -> Element<Msg> {
+        let mut input =
+            TextInput::new(self.value.clone(), Msg::Change).placeholder(&self.placeholder);
+        if let Some(n) = self.max_len {
+            input = input.max_len(n);
+        }
+        if self.submit {
+            input = input.on_submit(Msg::Submit);
+        }
+        let main = Element::column(vec![
+            Element::text_input(input)
+                .with_key("name")
+                .width(Length::Fixed(self.width))
+                .disabled(self.disabled),
+            Element::button("OK", Msg::Ok).with_key("ok"),
+        ])
+        .with_key("main");
+        let mut layers = vec![main];
+        if self.modal {
+            let mut dlg = TextInput::new(self.dialog_value.clone(), Msg::DialogChange);
+            if self.dialog_cancel {
+                dlg = dlg.on_cancel(Msg::Cancel);
+            }
+            let body =
+                Element::column(vec![Element::text_input(dlg).with_key("dlg")]).with_key("body");
+            let mut modal = Modal::new(body).width(Length::Fixed(240.0));
+            if self.dismiss {
+                modal = modal.on_dismiss(Msg::Dismiss);
+            }
+            layers.push(Element::modal(modal).with_key("dialog"));
+        }
+        Element::stack(layers)
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
+        match event {
+            PlatformEvent::Key { .. }
+            | PlatformEvent::TextInput(_)
+            | PlatformEvent::ImePreedit { .. }
+            | PlatformEvent::ImeDisabled => self.leaked.push(format!("{event:?}")),
+            _ => {}
+        }
+        EventFlow::Continue
+    }
+}
+
+fn name() -> WidgetId {
+    WidgetId::from_keys(["main", "name"])
+}
+
+fn ok_button() -> WidgetId {
+    WidgetId::from_keys(["main", "ok"])
+}
+
+fn dlg() -> WidgetId {
+    WidgetId::from_keys(["dialog", "body", "dlg"])
+}
+
+fn harness(app: Form) -> Harness<Form> {
+    Harness::new(app, VIEWPORT)
+}
+
+/// Ô `name` được focus bằng Tab (không qua chuột: không có hẹn nhấp đúp).
+fn focused(app: Form) -> Harness<Form> {
+    let mut h = harness(app);
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(name()));
+    h
+}
+
+// Không dựng `Modifiers` bằng literal (struct có thể mở rộng ở engine).
+#[allow(clippy::field_reassign_with_default)]
+fn mods(ctrl: bool, shift: bool) -> Modifiers {
+    let mut m = Modifiers::default();
+    m.ctrl = ctrl;
+    m.shift = shift;
+    m
+}
+
+/// Gõ từng ký tự như engine phát với bàn phím thật: `Key { text: Some(c) }`, `TextInput(c)`, rồi lần nhả.
+fn type_keys(h: &mut Harness<Form>, s: &str) {
+    for c in s.chars() {
+        let key = Key::Character(c.to_string());
+        h.send(
+            PlatformEvent::key(
+                key.clone(),
+                ButtonState::Pressed,
+                false,
+                Modifiers::default(),
+            )
+            .with_text(c.to_string()),
+        );
+        h.send(PlatformEvent::TextInput(c.to_string()));
+        h.send(PlatformEvent::key(
+            key,
+            ButtonState::Released,
+            false,
+            Modifiers::default(),
+        ));
+    }
+}
+
+/// Nhấn (có thể lặp) rồi nhả một phím có tên kèm phím bổ trợ.
+fn named(h: &mut Harness<Form>, k: NamedKey, ctrl: bool, shift: bool) {
+    let m = mods(ctrl, shift);
+    h.send(PlatformEvent::key(
+        Key::Named(k),
+        ButtonState::Pressed,
+        false,
+        m,
+    ));
+    h.send(PlatformEvent::key(
+        Key::Named(k),
+        ButtonState::Released,
+        false,
+        m,
+    ));
+}
+
+fn value(h: &Harness<Form>) -> &str {
+    &h.app().value
+}
+
+fn dump(h: &Harness<Form>) -> String {
+    dump_display_list(h.presented().expect("đã vẽ"))
+}
+
+/// Vùng nội dung của ô `id` (hộp trừ đệm ngang 8 dp).
+fn content_x(h: &Harness<Form>, id: &WidgetId) -> f32 {
+    h.rect_of(id).expect("ô có trong cây").origin.x + 8.0
+}
+
+fn finite(r: Rect) -> bool {
+    [r.origin.x, r.origin.y, r.size.width, r.size.height]
+        .iter()
+        .all(|v| v.is_finite())
+}
+
+fn inside(inner: Rect, outer: Rect) -> bool {
+    inner.origin.x >= outer.origin.x - 1e-3
+        && inner.origin.y >= outer.origin.y - 1e-3
+        && inner.origin.x + inner.size.width <= outer.origin.x + outer.size.width + 1e-3
+        && inner.origin.y + inner.size.height <= outer.origin.y + outer.size.height + 1e-3
+}
+
+fn ime(h: &Harness<Form>) -> Rect {
+    h.host().ime_area().expect("đã báo vùng IME")
+}
+
+fn blink() -> Duration {
+    Theme::light().motion.caret_blink
+}
+
+// ---------------------------------------------------------------------------------------------
+// Gõ chữ và IME
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn typing_viet_nam_via_key_text_and_text_input_inserts_each_character_once() {
+    let mut h = focused(Form::default());
+    type_keys(&mut h, "Việt Nam");
+    assert_eq!(value(&h), "Việt Nam");
+    assert_eq!(h.app().changes.len(), "Việt Nam".chars().count());
+    assert_eq!(h.app().changes.last().map(String::as_str), Some("Việt Nam"));
+    assert!(
+        h.app().leaked.is_empty(),
+        "đầu vào của ô không được tới on_platform_event: {:?}",
+        h.app().leaked
+    );
+}
+
+#[test]
+fn independent_text_input_commit_inserts_viet_nam() {
+    let mut h = focused(Form::default());
+    h.type_text("Việt").type_text(" ").type_text("Nam");
+    assert_eq!(value(&h), "Việt Nam");
+    assert_eq!(h.app().changes, ["Việt", "Việt ", "Việt Nam"]);
+}
+
+#[test]
+fn telex_preedit_then_commit_emits_on_change_only_for_the_commit() {
+    let mut h = focused(Form::default());
+    for step in ["V", "Vi", "Vie", "Viê", "Việ", "Việt"] {
+        h.ime_preedit(step, Some((step.len(), step.len())));
+        assert_eq!(value(&h), "", "preedit không đổi chuỗi đã chốt");
+        assert!(
+            dump(&h).contains(&format!("\"{step}\"")),
+            "preedit được vẽ: {step}"
+        );
+    }
+    assert!(h.app().changes.is_empty(), "preedit không phát on_change");
+    h.ime_preedit("", None).type_text("Việt");
+    assert_eq!(h.app().changes, ["Việt"]);
+    h.ime_preedit("N", Some((1, 1)))
+        .ime_preedit("", None)
+        .type_text(" Nam");
+    assert_eq!(value(&h), "Việt Nam");
+    assert_eq!(h.app().changes, ["Việt", "Việt Nam"]);
+    assert!(h.app().leaked.is_empty());
+}
+
+#[test]
+fn preedit_is_underlined_and_caret_follows_the_preedit_cursor() {
+    let mut h = focused(Form::with_value("ab"));
+    h.ime_preedit("xyz", Some((1, 1)));
+    let x = content_x(&h, &name());
+    // Gạch chân dưới "xyz" (byte 2..5 của "abxyz"): 3 ký tự × 7 dp, dày 1 dp.
+    assert!(dump(&h).contains(&format!("rect {:.2},", x + 2.0 * ADV)));
+    assert!(dump(&h).contains("21.00x1.00"));
+    // Con trỏ của IME ở sau "x" của preedit: byte 3 của chuỗi hiển thị.
+    assert_eq!(ime(&h).origin.x, x + 3.0 * ADV);
+}
+
+#[test]
+fn key_text_alone_is_never_inserted() {
+    let mut h = focused(Form::default());
+    h.send(
+        PlatformEvent::key(
+            Key::Character("q".into()),
+            ButtonState::Pressed,
+            false,
+            Modifiers::default(),
+        )
+        .with_text("q"),
+    );
+    assert_eq!(value(&h), "", "chỉ TextInput chèn chữ");
+    assert!(h.app().changes.is_empty());
+}
+
+#[test]
+fn ime_disabled_and_empty_preedit_clear_the_preedit_without_on_change() {
+    let mut h = focused(Form::with_value("a"));
+    h.ime_preedit("bc", Some((2, 2)));
+    assert!(dump(&h).contains("\"abc\""));
+    h.send(PlatformEvent::ImeDisabled);
+    assert!(!dump(&h).contains("\"abc\""));
+    assert!(dump(&h).contains("\"a\""));
+    h.ime_preedit("d", None).ime_preedit("", None);
+    assert!(dump(&h).contains("\"a\""));
+    assert!(h.app().changes.is_empty());
+}
+
+#[test]
+fn blur_cancels_the_preedit_and_emits_nothing() {
+    let mut h = focused(Form::with_value("a"));
+    h.ime_preedit("bc", Some((2, 2)));
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(ok_button()));
+    assert!(
+        !dump(&h).contains("\"abc\""),
+        "preedit bị huỷ khi mất focus"
+    );
+    h.press("Shift+Tab");
+    assert_eq!(h.focused(), Some(name()));
+    assert!(!dump(&h).contains("\"abc\""));
+    assert_eq!(value(&h), "a");
+    assert!(h.app().changes.is_empty());
+}
+
+#[test]
+fn app_echoing_the_same_value_does_not_loop() {
+    let mut h = focused(Form::default());
+    type_keys(&mut h, "ab");
+    let views = h.view_count();
+    let changes = h.app().changes.len();
+    // Khung tiếp theo không có đầu vào: không phát gì nữa, không dựng lại view.
+    h.render();
+    h.render();
+    assert_eq!(h.app().changes.len(), changes);
+    assert_eq!(h.view_count(), views);
+    // App tự đặt đúng giá trị đang có: không phát on_change.
+    h.post([Msg::Set("ab".to_owned())]);
+    assert_eq!(h.app().changes.len(), changes);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Grapheme, UTF-8
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn backspace_removes_exactly_one_grapheme_zwj_emoji_and_nfd() {
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+    let start = format!("Vie\u{0323}\u{0302}{family}");
+    let mut h = focused(Form::with_value(&start));
+    named(&mut h, NamedKey::Backspace, false, false);
+    assert_eq!(value(&h), "Vie\u{0323}\u{0302}", "cả cụm ZWJ đi một lần");
+    named(&mut h, NamedKey::Backspace, false, false);
+    assert_eq!(value(&h), "Vi", "e + hai dấu tổ hợp (NFD) là một grapheme");
+    named(&mut h, NamedKey::Backspace, false, false);
+    assert_eq!(value(&h), "V");
+}
+
+#[test]
+fn delete_and_arrows_step_over_whole_graphemes() {
+    let mut h = focused(Form::with_value("a\u{0301}b"));
+    named(&mut h, NamedKey::Home, false, false);
+    named(&mut h, NamedKey::Delete, false, false);
+    assert_eq!(value(&h), "b");
+    let mut h = focused(Form::with_value("a\u{0301}b"));
+    named(&mut h, NamedKey::Home, false, false);
+    named(&mut h, NamedKey::ArrowRight, false, false);
+    h.type_text("X");
+    assert_eq!(
+        value(&h),
+        "a\u{0301}Xb",
+        "không bao giờ chèn giữa một grapheme"
+    );
+}
+
+#[test]
+fn crlf_and_controls_in_a_commit_are_stripped() {
+    let mut h = focused(Form::default());
+    h.type_text("a\r\nb\tc");
+    assert_eq!(value(&h), "abc");
+    assert_eq!(h.app().changes, ["abc"]);
+}
+
+#[test]
+fn key_repeat_follows_the_press_destination() {
+    let mut h = focused(Form::with_value("abcd"));
+    let m = Modifiers::default();
+    let k = Key::Named(NamedKey::Backspace);
+    h.send(PlatformEvent::key(
+        k.clone(),
+        ButtonState::Pressed,
+        false,
+        m,
+    ));
+    h.send(PlatformEvent::key(k.clone(), ButtonState::Pressed, true, m));
+    h.send(PlatformEvent::key(k.clone(), ButtonState::Pressed, true, m));
+    h.send(PlatformEvent::key(k, ButtonState::Released, false, m));
+    assert_eq!(value(&h), "a");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Con trỏ, vùng chọn
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn ctrl_arrows_move_by_word_and_shift_extends_the_selection() {
+    let mut h = focused(Form::with_value("xin chào bạn"));
+    named(&mut h, NamedKey::ArrowLeft, true, false);
+    h.type_text("_");
+    assert_eq!(value(&h), "xin chào _bạn");
+    named(&mut h, NamedKey::Home, false, false);
+    named(&mut h, NamedKey::ArrowRight, true, false);
+    h.type_text("|");
+    // Quy ước Windows (U8a): Ctrl+→ dừng ở đầu từ kế tiếp.
+    assert_eq!(value(&h), "xin |chào _bạn");
+    named(&mut h, NamedKey::End, false, false);
+    named(&mut h, NamedKey::ArrowLeft, true, true);
+    assert!(
+        dump(&h).contains(&format!("{:.2}x17.50", 4.0 * ADV)),
+        "vùng chọn \"_bạn\" được tô"
+    );
+    h.type_text("X");
+    assert_eq!(value(&h), "xin |chào X");
+}
+
+#[test]
+fn ctrl_a_selects_everything_and_typing_replaces_it() {
+    let mut h = focused(Form::with_value("cũ"));
+    h.press("Ctrl+A");
+    h.type_text("mới");
+    assert_eq!(value(&h), "mới");
+    assert_eq!(h.app().changes, ["mới"]);
+}
+
+#[test]
+fn click_places_the_caret_and_drag_selects() {
+    let mut h = harness(Form::with_value("abcdef"));
+    let rect = h.rect_of(&name()).unwrap();
+    let x = content_x(&h, &name());
+    let y = rect.origin.y + rect.size.height / 2.0;
+    h.click_at(Point::new(x + 2.0 * ADV + 1.0, y));
+    assert_eq!(h.focused(), Some(name()));
+    h.type_text("X");
+    assert_eq!(value(&h), "abXcdef");
+    // Kéo từ ranh giới 1 tới 4 rồi gõ: thay "bXc".
+    h.advance(Duration::from_secs(1));
+    h.hover(Point::new(x + ADV, y));
+    h.send(PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state: ButtonState::Pressed,
+        position: Point::new(x + ADV, y),
+    });
+    h.hover(Point::new(x + 4.0 * ADV - 1.0, y));
+    h.send(PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state: ButtonState::Released,
+        position: Point::new(x + 4.0 * ADV - 1.0, y),
+    });
+    h.type_text("Z");
+    assert_eq!(value(&h), "aZdef");
+}
+
+#[test]
+fn shift_click_extends_the_selection_from_the_caret() {
+    let mut h = focused(Form::with_value("abcdef"));
+    named(&mut h, NamedKey::Home, false, false);
+    let rect = h.rect_of(&name()).unwrap();
+    let x = content_x(&h, &name());
+    let y = rect.origin.y + rect.size.height / 2.0;
+    h.send(PlatformEvent::ModifiersChanged(mods(false, true)));
+    h.click_at(Point::new(x + 3.0 * ADV, y));
+    h.send(PlatformEvent::ModifiersChanged(Modifiers::default()));
+    h.type_text("-");
+    assert_eq!(value(&h), "-def");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Vùng IME
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn ime_area_is_the_finite_caret_box_and_moves_with_the_caret() {
+    let mut h = focused(Form::default());
+    let x = content_x(&h, &name());
+    let rect = h.rect_of(&name()).unwrap();
+    assert_eq!(ime(&h).origin.x, x, "ô rỗng: con trỏ ở đầu vùng nội dung");
+    type_keys(&mut h, "abc");
+    let area = ime(&h);
+    assert!(finite(area));
+    assert_eq!(area.origin.x, x + 3.0 * ADV);
+    assert_eq!(area.size, Size::new(1.0, 17.5));
+    assert!(inside(area, rect));
+    named(&mut h, NamedKey::ArrowLeft, false, false);
+    assert_eq!(ime(&h).origin.x, x + 2.0 * ADV);
+    // Đúng hộp con trỏ đã vẽ.
+    assert!(dump(&h).contains(&format!("rect {:.2},", x + 2.0 * ADV)));
+}
+
+#[test]
+fn horizontal_scroll_keeps_the_caret_and_the_ime_area_in_view() {
+    let mut h = focused(Form {
+        width: 80.0,
+        ..Form::default()
+    });
+    let rect = h.rect_of(&name()).unwrap();
+    let content = Rect::new(
+        Point::new(rect.origin.x + 8.0, rect.origin.y),
+        Size::new(rect.size.width - 16.0, rect.size.height),
+    );
+    type_keys(&mut h, "abcdefghijklmnopqrstuvwxyz");
+    let area = ime(&h);
+    assert!(
+        finite(area) && inside(area, content),
+        "{area:?} trong {content:?}"
+    );
+    assert!(
+        area.origin.x + area.size.width >= content.origin.x + content.size.width - 1.0,
+        "cuộn ít nhất: con trỏ sát mép phải"
+    );
+    named(&mut h, NamedKey::Home, false, false);
+    assert_eq!(ime(&h).origin.x, content.origin.x, "Home cuộn về đầu");
+    named(&mut h, NamedKey::End, false, false);
+    assert!(inside(ime(&h), content));
+}
+
+#[test]
+fn an_input_wider_than_the_window_keeps_the_ime_area_inside_the_window() {
+    let mut h = focused(Form {
+        width: 700.0,
+        ..Form::default()
+    });
+    type_keys(&mut h, &"x".repeat(70));
+    let window = Rect::new(Point::new(0.0, 0.0), VIEWPORT);
+    let area = ime(&h);
+    // Con trỏ ở 8 + 70 × 7 = 498 dp nếu ô thật sự rộng 700 (hoặc sát mép phải nếu layout kẹp ô vào cửa sổ rộng 400): vùng
+    // IME luôn trong cửa sổ, sát mép phải.
+    assert!(finite(area) && inside(area, window), "{area:?}");
+    assert!(area.origin.x >= VIEWPORT.width - 16.0, "{area:?}");
+}
+
+/// Ô nằm dưới vùng nhìn của một `ScrollView`.
+struct Scrolled {
+    value: String,
+}
+
+impl Ui for Scrolled {
+    type Msg = String;
+
+    fn update(&mut self, msg: String) {
+        self.value = msg;
+    }
+
+    fn view(&self) -> Element<String> {
+        let row = |i: usize| {
+            Element::label(format!("dòng {i}"))
+                .with_key(format!("r{i}"))
+                .height(Length::Fixed(30.0))
+        };
+        // Ba dòng (90 dp), ô (90..122: thò 2 dp ra dưới vùng nhìn cao 120), rồi sáu dòng nữa.
+        let mut rows: Vec<Element<String>> = (0..3).map(row).collect();
+        rows.push(
+            Element::text_input(TextInput::new(self.value.clone(), |s| s))
+                .with_key("field")
+                .width(Length::Fixed(150.0)),
+        );
+        rows.extend((3..9).map(row));
+        Element::column(vec![
+            Element::scroll_view(rows)
+                .with_key("sv")
+                .width(Length::Fixed(200.0))
+                .height(Length::Fixed(120.0)),
+        ])
+    }
+}
+
+#[test]
+fn inside_a_scroll_view_focus_scrolls_the_input_into_view_and_the_ime_area_follows() {
+    let mut h = Harness::new(
+        Scrolled {
+            value: "xin".to_owned(),
+        },
+        VIEWPORT,
+    );
+    let field = WidgetId::from_keys(["sv", "field"]);
+    let viewport = h.rect_of(&WidgetId::from_keys(["sv"])).unwrap();
+    assert!(
+        !inside(h.rect_of(&field).unwrap(), viewport),
+        "ô thò ra ngoài vùng nhìn"
+    );
+    // Tab chỉ tới widget còn thấy được (cùng định nghĩa vùng với hit-test); focus bàn phím cuộn nó vào tầm nhìn.
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(field.clone()));
+    let rect = h.rect_of(&field).unwrap();
+    assert!(
+        inside(rect, viewport),
+        "Tab cuộn ô vào tầm nhìn: {rect:?} / {viewport:?}"
+    );
+    h.type_text(" chào");
+    assert_eq!(h.app().value, "xin chào");
+    let area = h.host().ime_area().unwrap();
+    assert!(finite(area) && inside(area, viewport) && inside(area, rect));
+    assert_eq!(area.origin.x, rect.origin.x + 8.0 + 8.0 * ADV);
+    // Con lăn cuộn `ScrollView` cha khi ô đang focus: vùng IME đi theo ô, luôn hữu hạn và trong vùng nhìn, kể cả khi ô
+    // bị cuộn khuất (hộp rỗng ở mép vùng thấy được).
+    let inside_view = Point::new(viewport.origin.x + 20.0, viewport.origin.y + 20.0);
+    for _ in 0..8 {
+        h.scroll_at(inside_view, -1.0);
+        let rect = h.rect_of(&field).unwrap();
+        let area = h.host().ime_area().unwrap();
+        assert!(
+            finite(area) && inside(area, viewport),
+            "{area:?} / {viewport:?}"
+        );
+        if inside(rect, viewport) {
+            assert_eq!(area.origin.y, rect.origin.y + 7.0, "vùng IME theo ô");
+        }
+    }
+    assert!(
+        !inside(h.rect_of(&field).unwrap(), viewport),
+        "đã cuộn ô ra khỏi vùng nhìn"
+    );
+    // Ô bị cuộn khuất hoàn toàn mất focus (chính sách vùng rỗng của U7): hết nhấp nháy, không còn chủ vùng IME.
+    assert_eq!(h.focused(), None);
+    assert_eq!(h.host().pending_timers(), 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Nhấp nháy
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn blink_timer_runs_only_while_focused_and_the_window_is_focused() {
+    let mut h = harness(Form::default());
+    assert_eq!(h.host().pending_timers(), 0, "không focus: không hẹn");
+    h.key(NamedKey::Tab);
+    assert_eq!(h.host().pending_timers(), 1);
+    h.window_focus(false);
+    assert_eq!(h.host().pending_timers(), 0, "cửa sổ mất focus: huỷ hẹn");
+    assert!(!dump(&h).contains(CARET));
+    h.window_focus(true);
+    assert_eq!(h.host().pending_timers(), 1);
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(ok_button()));
+    assert_eq!(h.host().pending_timers(), 0, "focus sang nút: huỷ hẹn");
+    h.advance(blink() * 4);
+    assert_eq!(h.host().pending_timers(), 0);
+}
+
+#[test]
+fn blink_toggles_the_caret_without_rebuilding_the_view() {
+    let mut h = focused(Form::with_value("ab"));
+    assert!(dump(&h).contains(CARET));
+    let views = h.view_count();
+    for round in 0..6 {
+        h.advance(blink());
+        assert_eq!(
+            dump(&h).contains(CARET),
+            round % 2 == 1,
+            "vòng {round}: hiện/ẩn luân phiên"
+        );
+        assert_eq!(h.host().pending_timers(), 1, "luôn đúng một hẹn");
+    }
+    assert_eq!(h.view_count(), views, "nhấp nháy chỉ vẽ lại");
+}
+
+#[test]
+fn typing_restarts_the_blink_visible_and_never_leaks_timers() {
+    let mut h = focused(Form::default());
+    h.advance(blink());
+    assert!(!dump(&h).contains(CARET));
+    for c in ["a", "b", "c", "d"] {
+        h.type_text(c);
+        assert!(dump(&h).contains(CARET), "sửa chữ: con trỏ hiện lại ngay");
+        assert_eq!(h.host().pending_timers(), 1);
+        h.advance(blink() / 2);
+    }
+    named(&mut h, NamedKey::ArrowLeft, false, false);
+    assert_eq!(h.host().pending_timers(), 1);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Enter, Esc, modal
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn enter_emits_on_submit_once_and_never_inserts() {
+    let mut h = focused(Form {
+        submit: true,
+        value: "x".to_owned(),
+        ..Form::default()
+    });
+    named(&mut h, NamedKey::Enter, false, false);
+    assert_eq!(h.app().submits, 1);
+    let k = Key::Named(NamedKey::Enter);
+    h.send(PlatformEvent::key(
+        k.clone(),
+        ButtonState::Pressed,
+        false,
+        Modifiers::default(),
+    ));
+    h.send(PlatformEvent::key(
+        k.clone(),
+        ButtonState::Pressed,
+        true,
+        Modifiers::default(),
+    ));
+    h.send(PlatformEvent::key(
+        k,
+        ButtonState::Released,
+        false,
+        Modifiers::default(),
+    ));
+    assert_eq!(h.app().submits, 2, "lặp phím không gửi lại");
+    assert_eq!(value(&h), "x");
+    assert!(h.app().changes.is_empty());
+    assert_eq!(h.app().oks, 0, "Enter không kích hoạt nút");
+}
+
+fn with_modal(cancel: bool) -> Harness<Form> {
+    let mut h = harness(Form {
+        dialog_cancel: cancel,
+        ..Form::default()
+    });
+    h.post([Msg::Open]);
+    h.click(&dlg());
+    assert_eq!(h.focused(), Some(dlg()));
+    h.advance(Duration::from_secs(1));
+    h
+}
+
+#[test]
+fn escape_in_a_modal_input_with_on_cancel_emits_on_cancel_and_keeps_the_modal() {
+    let mut h = with_modal(true);
+    named(&mut h, NamedKey::Escape, false, false);
+    assert_eq!(h.app().cancels, 1);
+    assert_eq!(h.app().dismisses, 0);
+    assert!(h.app().modal);
+}
+
+#[test]
+fn escape_in_a_modal_input_without_on_cancel_dismisses_the_modal() {
+    let mut h = with_modal(false);
+    named(&mut h, NamedKey::Escape, false, false);
+    assert_eq!(h.app().cancels, 0);
+    assert_eq!(h.app().dismisses, 1);
+    assert!(!h.app().modal);
+    assert_eq!(
+        h.host().pending_timers(),
+        0,
+        "ô trong modal biến mất: huỷ hẹn"
+    );
+}
+
+#[test]
+fn a_modal_blocks_keys_ime_and_clicks_to_the_background_input() {
+    // Không `on_dismiss`: bấm lên nền mờ không đóng modal (có thì modal đóng và ô nền nhận lại focus, đúng luật).
+    let mut h = focused(Form {
+        dismiss: false,
+        ..Form::default()
+    });
+    h.type_text("a");
+    h.post([Msg::Open]);
+    // Modal mở: focus vào ô của modal; chữ, preedit, phím không tới ô nền.
+    h.type_text("b").ime_preedit("c", None);
+    named(&mut h, NamedKey::Backspace, false, false);
+    assert_eq!(value(&h), "a");
+    let rect = h.rect_of(&name()).unwrap();
+    h.click_at(Point::new(rect.origin.x + 10.0, rect.origin.y + 10.0));
+    h.type_text("d");
+    assert!(h.app().modal);
+    assert_eq!(value(&h), "a", "scrim che ô nền");
+    assert_eq!(h.focused(), Some(dlg()));
+    // "b" rồi Backspace (preedit "c" bị huỷ), rồi "d": tất cả ở ô của modal.
+    assert_eq!(h.app().dialog_value, "d");
+    // Ô trong modal nhận bình thường; vùng IME chuyển sang nó.
+    h.click(&dlg());
+    h.type_text("ok");
+    assert_eq!(h.app().dialog_value, "dok");
+    assert!(inside(ime(&h), h.rect_of(&dlg()).unwrap()));
+    assert_eq!(h.app().changes, ["a"]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Giá trị có điều khiển, max_len, vô hiệu
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_shorter_controlled_value_clamps_the_caret() {
+    let mut h = focused(Form::default());
+    type_keys(&mut h, "hello");
+    h.post([Msg::Set("hi".to_owned())]);
+    assert_eq!(ime(&h).origin.x, content_x(&h, &name()) + 2.0 * ADV);
+    h.type_text("!");
+    assert_eq!(value(&h), "hi!");
+}
+
+#[test]
+fn an_app_rejecting_a_change_keeps_its_value_on_screen() {
+    let mut h = focused(Form {
+        accept: false,
+        ..Form::default()
+    });
+    h.type_text("x");
+    assert_eq!(h.app().changes, ["x"]);
+    assert_eq!(value(&h), "");
+    let d = dump(&h);
+    assert!(!d.contains("\"x\""), "khung sau trở về giá trị của app");
+    assert!(d.contains("\"Họ tên\""), "chữ gợi ý hiện lại");
+}
+
+#[test]
+fn max_len_counts_graphemes_and_truncates_input() {
+    let mut h = focused(Form {
+        max_len: Some(3),
+        ..Form::default()
+    });
+    h.type_text("e\u{0301}bcd");
+    assert_eq!(value(&h), "e\u{0301}bc");
+    h.type_text("z");
+    assert_eq!(h.app().changes.len(), 1, "đầy: không đổi, không phát");
+}
+
+#[test]
+fn a_disabled_input_takes_no_focus_input_or_timer() {
+    let mut h = harness(Form {
+        disabled: true,
+        value: "x".to_owned(),
+        ..Form::default()
+    });
+    h.click(&name());
+    assert_ne!(h.focused(), Some(name()));
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(ok_button()), "Tab bỏ qua ô vô hiệu");
+    h.type_text("y");
+    assert_eq!(value(&h), "x");
+    assert_eq!(h.host().pending_timers(), 0);
+    assert!(!dump(&h).contains(CARET));
+}
+
+#[test]
+fn tab_leaves_the_input_and_arrows_stay_in_it() {
+    let mut h = focused(Form::with_value("ab"));
+    named(&mut h, NamedKey::ArrowDown, false, false);
+    named(&mut h, NamedKey::ArrowLeft, false, false);
+    assert_eq!(h.focused(), Some(name()));
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(ok_button()));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hook đo con trỏ
+// ---------------------------------------------------------------------------------------------
+
+/// Bản đo con trỏ của host: 20 dp mỗi byte, đếm số lần gọi.
+struct Wide(Arc<AtomicUsize>);
+
+impl CaretMetrics for Wide {
+    fn caret_x(&mut self, _text: &str, _style: &TextStyle, byte: usize) -> f32 {
+        self.0.fetch_add(1, Ordering::Relaxed);
+        byte as f32 * 20.0
+    }
+}
+
+#[test]
+fn the_host_caret_metrics_hook_drives_drawing_hit_testing_and_the_ime_area() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut h = Harness::builder(Form::with_value("abc"), VIEWPORT)
+        .caret_metrics(Wide(calls.clone()))
+        .start();
+    h.key(NamedKey::Tab);
+    let x = content_x(&h, &name());
+    assert!(calls.load(Ordering::Relaxed) > 0);
+    assert_eq!(ime(&h).origin.x, x + 60.0);
+    let rect = h.rect_of(&name()).unwrap();
+    h.click_at(Point::new(x + 21.0, rect.origin.y + 10.0));
+    h.type_text("X");
+    assert_eq!(value(&h), "aXbc", "hit-test dùng cùng bản đo");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Vẽ: viền, vòng focus, audit, golden
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn outline_contrast_is_at_least_3_to_1_and_focus_draws_the_2dp_ring() {
+    for theme in [Theme::light(), Theme::dark()] {
+        assert!(contrast_ratio(theme.colors.outline, theme.colors.surface) >= 3.0);
+    }
+    let h = focused(Form::default());
+    let theme = Theme::light();
+    let list = h.presented().unwrap();
+    let ring = theme.colors.focus_ring;
+    let width = theme.controls.focus_ring_width;
+    assert!(
+        primitives(list).iter().any(|p| matches!(
+            p,
+            Primitive::Rect(r) if r.border.is_some_and(|b| b.color == ring && b.width == width)
+        )),
+        "ô đang focus có vòng focus {width} dp"
+    );
+}
+
+/// Mọi lệnh vẽ, kể cả trong nhóm clip (duyệt sâu).
+fn primitives(list: &DisplayList) -> Vec<Primitive> {
+    let mut out = Vec::new();
+    for p in list.iter() {
+        if let Primitive::Clip(group) = p {
+            out.extend(primitives(group.content()));
+        } else {
+            out.push(p.clone());
+        }
+    }
+    out
+}
+
+#[test]
+fn audits_report_no_small_text_and_no_small_targets() {
+    let mut h = focused(Form::with_value("Việt Nam"));
+    h.type_text("!");
+    assert!(audit_text_sizes(h.presented().unwrap(), 12.0).is_empty());
+    assert!(audit_targets(h.ui_app(), &h.interactive_ids(), 24.0).is_empty());
+}
+
+fn golden_path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden/text_input")
+        .join(format!("{name}.txt"))
+}
+
+#[test]
+fn golden_empty_with_placeholder() {
+    let h = harness(Form::default());
+    assert_golden(golden_path("empty_placeholder"), &dump(&h));
+}
+
+#[test]
+fn golden_text_with_selection() {
+    let mut h = focused(Form::with_value("xin chào bạn"));
+    named(&mut h, NamedKey::ArrowLeft, true, true);
+    assert_golden(golden_path("text_selection"), &dump(&h));
+}
+
+#[test]
+fn golden_preedit_underlined() {
+    let mut h = focused(Form::with_value("Việt "));
+    h.ime_preedit("Nam", Some((3, 3)));
+    assert_golden(golden_path("preedit_underlined"), &dump(&h));
+}
