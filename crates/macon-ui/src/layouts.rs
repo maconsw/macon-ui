@@ -558,6 +558,8 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             clips: true,
             ..base
         },
+        // Lớp phủ: xếp con kiểu `Stack`; đầy vùng và căn nội dung nhờ thuộc tính layout do `Element::modal` đặt.
+        ElementKind::Modal { .. } => base,
     }
 }
 
@@ -819,6 +821,8 @@ fn align_offset(align: Align, free: f32) -> f32 {
 ///   `Stack`); `Fixed` hay `min` tường minh được tôn trọng, còn `max` tường minh nhỏ hơn 32 dp thắng sàn. Chữ của nút không xuống dòng.
 /// - `Panel`: như `Column`, padding mặc định `spacing.md` khi `Element::padding` chưa được gọi (gọi
 ///   `padding(Insets::ZERO)` để bỏ). Các loại khác mặc định không padding.
+/// - `Modal`: xếp con kiểu `Stack`; `Element::modal` đặt sẵn `Fill` hai trục (đầy vùng nội dung của `Stack` cha) cùng
+///   `align`/`justify`/`padding` theo `Placement`, nên nội dung được căn mà không cần luật riêng (xem `widgets::modal`).
 /// - `ScrollView`: như `Column` và cắt (`clip`) con theo rect của nó; `scroll_offset` chưa được dùng
 ///   (cuộn thật ở U7).
 /// - Gốc đặt ở `(0, 0)` và chiếm đúng `viewport` (bỏ qua `Length`/`min`/`max` của gốc); như mọi nút,

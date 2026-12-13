@@ -28,8 +28,11 @@
 //!       còn widget có hành vi riêng (nút) nuốt (phím chữ khi nút đang focus không tới app). Dừng.
 //!    4. Tab / Shift+Tab (không kèm Ctrl/Alt/Logo) đi tới / lui theo thứ tự cây trong **phạm vi focus**,
 //!       quay vòng, bỏ qua widget vô hiệu. Phạm vi là cả cây, hoặc cây con của modal trên cùng (hook
-//!       [`focus_scope_root`]; U-OVERLAY điền). Dừng (đích: điều hướng).
+//!       [`focus_scope_root`]: nút `modal` đứng sau cùng theo thứ tự duyệt trước, xem `crate::widgets::modal`). Dừng
+//!       (đích: điều hướng).
 //!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt.
+//!    6. Esc không ai dùng (widget đang focus không giữ Esc, `Ui::on_key` không nhận) khi có modal: phát `on_dismiss` của
+//!       modal trên cùng (nuốt kể cả khi modal không có `on_dismiss`; đích: modal).
 //!       Phím không ai nhận thì bị bỏ (đích: không ai).
 //! 2. **Lần lặp**: `Ui::on_key` vẫn thấy trước (trả `Handled` thì dừng). Sau đó lần lặp đi tới **đích đã
 //!    ghi của lần nhấn** cùng phím vật lý, không xét focus lúc nó tới: chuyển tiếp tới đúng widget đã nhận
@@ -63,7 +66,8 @@
 //!   `cursor_icon`. Chỉ nút bấm và widget focus được là widget **tương tác** (đếm nhấp, `interactive_ids`,
 //!   kiểm vùng bấm): nhãn chỉ có `cursor_icon` nhận hover, nhấn và hình con trỏ nhưng không đếm nhấp (nhấn
 //!   vào nó cắt chuỗi nhấp) và không có trong `interactive_ids`. Nút vô hiệu vẫn chặn phần bên dưới nhưng
-//!   không hover, không nhấn, không focus. Khi có phạm vi modal, chỉ nút trong phạm vi được xét, phần còn lại bị chặn.
+//!   không hover, không nhấn, không focus. Khi có phạm vi modal, chỉ nút trong phạm vi được xét, phần còn lại bị chặn; nhấn rồi nhả lên chính nút `modal`
+//!   (scrim) phát `on_dismiss`, còn chỗ trống của nội dung modal không phải đích nào (`InputNode::block`).
 //! - Hover vào/ra cập nhật `UiRuntime::hovered`; `set_cursor` chỉ gọi khi hình đổi. Khi hover không đổi
 //!   thì không cấp phát. Đang capture (kéo), hover vẫn đi theo widget dưới con trỏ (nút đang kéo hiện nhấn
 //!   khi con trỏ ở trong nó, nhả khi ra ngoài); hình con trỏ theo chủ capture.
@@ -105,10 +109,10 @@ use crate::engine::input::{
 };
 use crate::engine::platform::PlatformEvent;
 use crate::engine::scheduler::TimerId;
-use crate::id::WidgetId;
+use crate::id::{Key as WidgetKey, Segment, WidgetId};
 use crate::keyboard::{KeyDest, Keyboard};
 use crate::layouts::LayoutTree;
-use crate::runtime::{UiRuntime, resolve_elements};
+use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
 
 /// Khoảng chờ nhận diện nhấp đúp (đếm bằng hẹn giờ của UI).
@@ -129,6 +133,12 @@ pub(crate) enum Behavior<Msg> {
     Inert,
     /// Nút: nhấp hoặc Enter/Space phát `on_press`.
     Button { on_press: Option<Msg> },
+    /// Lớp phủ (`Modal`): nhấp lên scrim (chính nút `modal`) phát `on_dismiss`; Esc cũng vậy (bước 1.6).
+    Modal {
+        on_dismiss: Option<Msg>,
+        /// Khóa của widget nhận focus khi modal mở.
+        initial_focus: Option<WidgetKey>,
+    },
 }
 
 /// Không có nhánh `_`: thêm biến thể mới ở `ElementKind` phải thêm nhánh ở đây (quy tắc điểm nối).
@@ -136,6 +146,14 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>) -> Behavior<Msg> {
     match kind {
         ElementKind::Button { on_press, .. } => Behavior::Button {
             on_press: on_press.clone(),
+        },
+        ElementKind::Modal {
+            on_dismiss,
+            initial_focus,
+            ..
+        } => Behavior::Modal {
+            on_dismiss: on_dismiss.clone(),
+            initial_focus: initial_focus.clone(),
         },
         ElementKind::Label { .. }
         | ElementKind::Panel
@@ -153,13 +171,14 @@ pub(crate) struct InputNode<Msg> {
     /// Chỉ số của cha trong chỉ mục.
     pub parent: Option<usize>,
     /// Chỉ số ngay sau hậu duệ cuối: cây con của nút này là `[chỉ số, end)`.
-    #[cfg_attr(not(test), allow(dead_code))]
-    // Phạm vi modal (U-OVERLAY) dùng qua `focus_scope_root`.
     pub end: usize,
     depth: usize,
     rect: Rect,
     clip: Option<Rect>,
     pub behavior: Behavior<Msg>,
+    /// Nội dung của một modal (con của nút `modal`): hit-test leo lên từ bên trong nó mà không gặp đích thì dừng ở đây
+    /// (trả `None`) chứ không leo tới nút `modal`, nên nhấp vào chỗ trống của nội dung không bị tính là nhấp lên scrim.
+    block: bool,
     /// Vô hiệu: chặn phần bên dưới nhưng không phản ứng.
     pub disabled: bool,
     /// Nhận focus (đã tính mặc định và vô hiệu).
@@ -184,11 +203,13 @@ impl<Msg> InputNode<Msg> {
     }
 }
 
-/// Hook phạm vi focus: chỉ số của modal trên cùng, nếu có. Hiện chưa có modal nên luôn `None` (phạm vi là cả
-/// cây). U-OVERLAY điền: Tab/Shift+Tab, hit-test và `UiCx::focus` chỉ xét cây con của nút này.
+/// Hook phạm vi focus: chỉ số của modal trên cùng (nút `modal` đứng sau cùng theo thứ tự duyệt trước, tức nằm trên
+/// cùng khi vẽ), nếu có; không có modal thì phạm vi là cả cây. Tab/Shift+Tab, hit-test và `UiCx::focus` chỉ xét cây
+/// con của nút này. Nút `modal` đứng sau cùng không bao giờ là tổ tiên của modal khác (hậu duệ đứng sau tổ tiên).
 fn focus_scope_root<Msg>(nodes: &[InputNode<Msg>]) -> Option<usize> {
-    let _ = nodes;
-    None
+    nodes
+        .iter()
+        .rposition(|node| matches!(node.behavior, Behavior::Modal { .. }))
 }
 
 /// Thứ tự focus (duyệt trước, chỉ widget focus được trong phạm vi) của một khung. Yêu cầu focus đang chờ
@@ -284,6 +305,8 @@ impl<Msg: Clone> InputIndex<Msg> {
             let behavior = behavior_of(element.kind());
             let focusable = element.is_focusable() && !empty;
             let props = element.interaction_props();
+            let is_modal = matches!(behavior, Behavior::Modal { .. });
+            let block = parent.is_some_and(|p| matches!(nodes[p].behavior, Behavior::Modal { .. }));
             let clickable = matches!(behavior, Behavior::Button { .. });
             let interactive = clickable || focusable;
             let default_cursor = if clickable {
@@ -299,11 +322,13 @@ impl<Msg: Clone> InputIndex<Msg> {
                 rect,
                 clip,
                 behavior,
+                block,
                 disabled: element.is_disabled(),
                 focusable,
                 capture: props.key_capture,
                 cursor: props.cursor.unwrap_or(default_cursor),
-                target: interactive || props.cursor.is_some(),
+                // Nút `modal` là đích của con trỏ (scrim): nhận hover, nhấn, nhấp để phát `on_dismiss`.
+                target: interactive || props.cursor.is_some() || is_modal,
                 interactive,
                 empty,
             });
@@ -367,19 +392,37 @@ impl<Msg> InputIndex<Msg> {
             if node.target {
                 return Some(node);
             }
+            // Nội dung của modal không có đích nào ở đây: dừng, không leo tới nút `modal` (scrim).
+            if node.block {
+                return None;
+            }
             current = node.parent.filter(|&parent| parent >= lo);
         }
         None
     }
 
-    /// Mọi widget nhận click hoặc focus (không vô hiệu, không có vùng rỗng), theo thứ tự cây. Nhãn chỉ có
-    /// `cursor_icon` không tính.
+    /// Mọi widget nhận click hoặc focus (không vô hiệu, không có vùng rỗng) trong phạm vi modal (cả cây nếu không có
+    /// modal), theo thứ tự cây. Nhãn chỉ có `cursor_icon` không tính. Widget nằm dưới một modal không tính: người
+    /// dùng không với tới được.
     pub fn interactive_ids(&self) -> Vec<WidgetId> {
-        self.nodes
+        self.nodes[self.range()]
             .iter()
             .filter(|n| n.interactive && !n.disabled && !n.empty)
             .map(|n| n.id.clone())
             .collect()
+    }
+
+    /// Modal trên cùng (phạm vi focus và hit-test hiện tại), nếu có.
+    fn top_modal(&self) -> Option<&InputNode<Msg>> {
+        self.scope
+            .as_ref()
+            .map(|range| &self.nodes[range.start])
+            .filter(|node| matches!(node.behavior, Behavior::Modal { .. }))
+    }
+
+    /// Widget `id` nằm trong phạm vi focus và hit-test hiện tại (cả cây nếu không có modal).
+    fn in_scope(&self, id: &WidgetId) -> bool {
+        self.by_id.get(id).is_some_and(|i| self.range().contains(i))
     }
 }
 
@@ -530,6 +573,100 @@ pub(crate) fn settle_focus(focus: &FocusIndex, runtime: &mut UiRuntime, wanted: 
     {
         runtime.set_focus(None);
     }
+}
+
+/// Widget nhận focus khi modal `root` (chỉ số trong chỉ mục) mở: widget focus được có khóa `key` trong cây con
+/// của modal nếu có, không thì widget focus được đầu tiên trong cây con; `None` nếu không có widget nào.
+fn initial_focus_target<Msg>(
+    index: &InputIndex<Msg>,
+    root: usize,
+    key: Option<&WidgetKey>,
+) -> Option<WidgetId> {
+    let subtree = &index.nodes[root..index.nodes[root].end];
+    key.and_then(|key| {
+        subtree.iter().find(|node| {
+            node.focusable && matches!(node.id.path().last(), Some(Segment::Keyed(k)) if k == key)
+        })
+    })
+    .or_else(|| subtree.iter().find(|node| node.focusable))
+    .map(|node| node.id.clone())
+}
+
+/// Sau khi dựng khung, TRƯỚC [`settle_focus`]: đồng bộ ngăn xếp modal của runtime với cây mới.
+///
+/// - **Đóng** (modal không còn trong cây, hoặc có trong `gone`: bị xoá hay đặt lại): bỏ khỏi ngăn xếp. Nếu cái bị bỏ
+///   là cái trên cùng và focus hiện tại không còn dùng được (reconcile đã bỏ nó vì widget bị xoá), trả focus về widget
+///   đã lưu khi modal mở, nếu widget đó còn trong phạm vi focus mới. Modal bị bỏ mà vẫn còn modal khác nằm trên nó
+///   thì focus đã lưu của nó truyền cho modal ngay trên (nếu focus đã lưu của modal đó nằm trong cây con vừa bỏ).
+/// - **Mở** (modal chưa có trong ngăn xếp, theo thứ tự cây): lưu widget đang focus rồi chuyển focus vào modal
+///   ([`initial_focus_target`]).
+///
+/// `UiCx::focus` đang chờ và các hạn chế còn lại do [`settle_focus`] áp sau đó.
+pub(crate) fn settle_overlays<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &mut UiRuntime,
+    gone: &[WidgetId],
+) {
+    let still_open = |id: &WidgetId| {
+        !gone.contains(id)
+            && index
+                .node(id)
+                .is_some_and(|node| matches!(node.behavior, Behavior::Modal { .. }))
+    };
+    let mut stack = std::mem::take(runtime.overlays_mut());
+    let open: Vec<bool> = stack.iter().map(|e| still_open(&e.modal)).collect();
+    // Modal đã đóng truyền focus đã lưu cho modal mở trên nó nếu focus đã lưu của modal đó nằm trong cây con vừa bỏ.
+    for (i, _) in open.iter().enumerate().filter(|(_, o)| !**o) {
+        let (saved, modal) = (stack[i].restore.clone(), stack[i].modal.clone());
+        for above in &mut stack[i + 1..] {
+            if above
+                .restore
+                .as_ref()
+                .is_some_and(|r| r.is_descendant_of(&modal))
+            {
+                above.restore.clone_from(&saved);
+            }
+        }
+    }
+    let top_closed = open.last() == Some(&false);
+    let mut closed: Vec<OverlayEntry> = Vec::new();
+    let mut kept: Vec<OverlayEntry> = Vec::new();
+    for (entry, still) in stack.into_iter().zip(open).rev() {
+        if still {
+            kept.push(entry);
+        } else {
+            closed.push(entry);
+        }
+    }
+    kept.reverse();
+    if top_closed && !runtime.focused().is_some_and(|f| index.focus.contains(f)) {
+        let target = closed
+            .iter()
+            .filter_map(|entry| entry.restore.as_ref())
+            .find(|restore| index.focus.contains(restore))
+            .cloned();
+        if target.is_some() {
+            runtime.set_focus(target);
+        }
+    }
+    for (i, node) in index.nodes.iter().enumerate() {
+        let Behavior::Modal { initial_focus, .. } = &node.behavior else {
+            continue;
+        };
+        if kept.iter().any(|entry| entry.modal == node.id) {
+            continue;
+        }
+        let restore = runtime
+            .focused()
+            .filter(|focused| !focused.is_descendant_of(&node.id))
+            .cloned();
+        kept.push(OverlayEntry {
+            modal: node.id.clone(),
+            restore,
+        });
+        runtime.set_focus(initial_focus_target(index, i, initial_focus.as_ref()));
+    }
+    *runtime.overlays_mut() = kept;
 }
 
 /// Đường đổi focus do người dùng (nhấp, Tab, hợp phím thoát): huỷ yêu cầu focus đang chờ rồi đặt focus.
@@ -741,6 +878,7 @@ fn release<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
 fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
     match &node.behavior {
         Behavior::Button { on_press } => on_press.iter().cloned().collect(),
+        Behavior::Modal { on_dismiss, .. } => on_dismiss.iter().cloned().collect(),
         Behavior::Inert => Vec::new(),
     }
 }
@@ -764,9 +902,11 @@ pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRunti
     let Some(owner) = runtime.capture().owner().cloned() else {
         return;
     };
+    // Chủ capture nằm ngoài phạm vi modal (modal vừa mở lúc đang nhấn) cũng bị huỷ: phần bên dưới không nhận nhả.
     if index
         .node(&owner)
         .is_none_or(|node| node.disabled || node.empty)
+        || !index.in_scope(&owner)
     {
         runtime.capture_mut().release(&owner);
         set_pressed(runtime, &owner, false);
@@ -788,7 +928,8 @@ fn handles_key<Msg>(node: &InputNode<Msg>, key: &Key, modifiers: Modifiers) -> b
         Behavior::Button { .. } => {
             matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) && is_plain(modifiers)
         }
-        Behavior::Inert => false,
+        // Esc của modal là bước 1.6 (sau widget đang focus), không phải hành động riêng của nút `modal`.
+        Behavior::Modal { .. } | Behavior::Inert => false,
     }
 }
 
@@ -799,7 +940,8 @@ fn handles_key<Msg>(node: &InputNode<Msg>, key: &Key, modifiers: Modifiers) -> b
 fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
     match &node.behavior {
         Behavior::Inert => true,
-        Behavior::Button { .. } => false,
+        // Nút `modal` không focus được nên không bao giờ là đích của phím; chọn `false` cho đủ nhánh.
+        Behavior::Button { .. } | Behavior::Modal { .. } => false,
     }
 }
 
@@ -896,6 +1038,16 @@ fn route_key_press<Msg: Clone>(
     {
         return (KeyDest::Widget(node.id.clone()), Routed::messages(messages));
     }
+    // 1.6: Esc không ai dùng thì đóng modal trên cùng; bị nuốt kể cả khi modal không có `on_dismiss`, để Esc không
+    // lọt xuống phần bên dưới.
+    if is_escape(key, modifiers)
+        && let Some(modal) = index.top_modal()
+    {
+        return (
+            KeyDest::Widget(modal.id.clone()),
+            Routed::messages(activation_messages(modal)),
+        );
+    }
     (KeyDest::Nobody, Routed::consumed())
 }
 
@@ -926,6 +1078,11 @@ fn escape_chord<Msg>(env: &Env<'_, Msg>, key: &Key, modifiers: Modifiers) -> boo
         .focus_escape
         .as_ref()
         .is_some_and(|chord| chord.matches(key, modifiers))
+}
+
+/// Esc không kèm Ctrl/Alt/Logo.
+fn is_escape(key: &Key, modifiers: Modifiers) -> bool {
+    matches!(key, Key::Named(NamedKey::Escape)) && is_plain(modifiers)
 }
 
 /// Tab / Shift+Tab không kèm Ctrl/Alt/Logo.
@@ -988,6 +1145,7 @@ mod tests {
             rect: Rect::new(Point::new(0.0, 0.0), Size::new(10.0, 10.0)),
             clip: None,
             behavior: Behavior::Inert,
+            block: false,
             disabled: false,
             focusable,
             capture: KeyCapture::NONE,

@@ -29,7 +29,7 @@ use crate::id::WidgetId;
 use crate::layouts::{Insets, LayoutNode, LayoutTree, effective_padding, snap_to_pixel};
 use crate::runtime::UiRuntime;
 use crate::themes::{ColorRole, Theme};
-use crate::widgets::{button, label, panel};
+use crate::widgets::{button, label, modal, panel};
 use std::fmt;
 
 /// Experimental: Đầu vào của [`paint`].
@@ -163,6 +163,11 @@ pub fn paint<Msg>(
                 | ElementKind::Column
                 | ElementKind::Stack
                 | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
+                ElementKind::Modal { scrim, .. } => {
+                    // Nội dung là con đầu (ngay sau nút trong thứ tự duyệt trước).
+                    let content = nodes.get(i + 1).filter(|c| c.parent == Some(i));
+                    modal::paint(&mut painter, &ctx, *scrim, content)
+                }
             };
             if let Some(surface) = painted {
                 child_backdrop = surface;
@@ -239,6 +244,7 @@ fn focus_ring<Msg>(
         | ElementKind::Row
         | ElementKind::Column
         | ElementKind::Stack
+        | ElementKind::Modal { .. }
         | ElementKind::ScrollView => 0.0,
     };
     let radius = corner_radius(ctx.style, default_radius) + width;

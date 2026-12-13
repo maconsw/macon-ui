@@ -255,6 +255,18 @@ pub struct UiRuntime {
     capture: crate::capture::PointerCapture,
     focus: Option<WidgetId>,
     hover: Option<WidgetId>,
+    /// Modal đang mở, theo thứ tự mở (U-OVERLAY): cái nào, và focus trước khi nó mở. Chỉ `dispatch` ghi.
+    overlays: Vec<OverlayEntry>,
+}
+
+/// Một modal đang mở và widget đã giữ focus ngay trước khi nó mở (để trả focus khi nó đóng). Lưu trong
+/// [`UiRuntime`] để sống qua các khung và được hoàn tác cùng runtime khi dựng khung lỗi.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OverlayEntry {
+    /// Id của nút `modal`.
+    pub modal: WidgetId,
+    /// Widget đã focus trước khi modal mở, nếu có.
+    pub restore: Option<WidgetId>,
 }
 
 impl UiRuntime {
@@ -376,6 +388,11 @@ impl UiRuntime {
     /// Experimental: Widget bấm được mà con trỏ đang ở trên (vô hiệu thì không tính), nếu có.
     pub fn hovered(&self) -> Option<&WidgetId> {
         self.hover.as_ref()
+    }
+
+    /// Ngăn xếp modal đang mở (xem [`OverlayEntry`]).
+    pub(crate) fn overlays_mut(&mut self) -> &mut Vec<OverlayEntry> {
+        &mut self.overlays
     }
 
     /// Đặt widget focus (cập nhật `WidgetState::focused`); `true` nếu có đổi. Id không có trong runtime bị

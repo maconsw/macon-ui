@@ -745,15 +745,17 @@ where
         let tree_layout = layout(&tree, &input, &mut HostMeasure(host), &runtime)?;
         // Từ đây không còn lỗi nào: chỉ mục input, focus đang chờ và hover được chốt cùng khung.
         let index = InputIndex::build(&tree, &tree_layout);
-        let wanted = self.input.keyboard.pending_focus.take();
-        dispatch::settle_focus(&index.focus, &mut runtime, wanted);
-        dispatch::settle_capture(&index, &mut runtime);
         let gone: Vec<WidgetId> = report
             .removed
             .iter()
             .chain(&report.reset)
             .cloned()
             .collect();
+        // Modal mở/đóng đổi focus (vào modal, trả về) trước khi `UiCx::focus` đang chờ và phạm vi focus được áp.
+        dispatch::settle_overlays(&index, &mut runtime, &gone);
+        let wanted = self.input.keyboard.pending_focus.take();
+        dispatch::settle_focus(&index.focus, &mut runtime, wanted);
+        dispatch::settle_capture(&index, &mut runtime);
         self.input.keyboard.frame_committed(&gone);
         dispatch::sync_pointer(&index, &mut runtime, &mut self.input, host, false);
         self.index = index;

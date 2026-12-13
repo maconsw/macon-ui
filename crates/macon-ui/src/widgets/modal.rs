@@ -1,0 +1,192 @@
+//! `Modal`: lớp phủ bẫy focus (hộp xác nhận, bảng lệnh). U-OVERLAY.
+//!
+//! # Cấu trúc
+//!
+//! [`Element::modal`] dựng một nút `modal` có **đúng một con** là nội dung. Đặt nó làm con **cuối** của một
+//! `Stack` (thường là gốc): thứ tự vẽ là thứ tự duyệt trước nên modal nằm trên mọi anh em đứng trước.
+//!
+//! - **Layout.** Nút `modal` đầy vùng nội dung của `Stack` cha (`Length::Fill` hai trục) và đặt nội dung theo
+//!   [`Placement`]: `Center` căn giữa hai trục, `TopCenter { offset }` căn giữa ngang và cách mép trên
+//!   `offset` dp (đặt bằng `align`, `justify` và `padding` trên nút `modal`, nên không có luật layout riêng).
+//!   Chiều rộng của nội dung đặt bằng [`Modal::width`] (mặc định: chiều rộng của chính nội dung). Nút `modal`
+//!   không có padding mặc định: `Fixed` rộng hơn cửa sổ thì tràn ra ngoài như mọi `Fixed`; `Fill` là đầy chiều
+//!   rộng của vùng phủ.
+//! - **Vẽ** (ở vị trí của nút trong cây, sau mọi thứ đứng trước nó):
+//!   1. nền mờ `scrim` phủ cả vùng của lớp phủ (khi [`Modal::scrim`] là `true`, mặc định);
+//!   2. khung của nội dung: nền `surface`, viền `outline`, bo góc `radius.large`; vẽ ngay dưới nội dung. Đặt
+//!      `.surface(..)`, `.border(..)` hoặc `.radius(..)` trên chính phần tử trả về từ `Element::modal` để đổi.
+//! - **Padding và clip.** Modal **không** thêm padding cho nội dung (không có token nào cho khoảng đệm hộp thoại, và
+//!   padding thuộc về nội dung): đặt `padding` trên nội dung. Đừng dùng `Panel` làm gốc nội dung: nó tự vẽ nền với
+//!   bán kính `radius.medium` và sẽ hở góc trên khung bo `radius.large`. Clip vuông: engine chưa có clip bo góc
+//!   (E5-CLIP-R), nên nội dung không bị cắt theo góc bo.
+//! - **Id.** Nội dung là con trực tiếp của nút `modal`, không có lớp bọc nào, nên đường dẫn id nối như mọi cha
+//!   con: modal có khóa `dialog`, nội dung là `Column` có khóa `body`, nút trong đó có khóa `ok` thì id của nút là
+//!   `WidgetId::from_keys(["dialog", "body", "ok"])` (chưa kể các tổ tiên phía trên modal). Đặt `with_key` cho
+//!   modal và cho các cha của widget mà app muốn tham chiếu (focus, test).
+//!
+//! # Hành vi (cài ở `crate::dispatch` và `crate::runtime`)
+//!
+//! - **Chặn lớp dưới.** Khi có modal, mọi hit-test (hover, nhấn, nhấp) chỉ xét cây con của modal **trên cùng**
+//!   (modal đứng sau cùng theo thứ tự duyệt trước). Widget bên dưới không nhận hover, nhấp, hay focus, kể cả
+//!   `UiCx::focus`. Nhấn rồi nhả lên scrim (vùng của modal ngoài nội dung) phát `on_dismiss`; nhấp vào chỗ trống
+//!   của nội dung thì không làm gì. Phần chặn này không phụ thuộc [`Modal::scrim`]: `scrim(false)` chỉ bỏ nền mờ.
+//! - **Phạm vi focus.** Tab/Shift+Tab chỉ vòng trong cây con của modal trên cùng.
+//! - **Mở.** Khi modal xuất hiện ở một khung, widget đang focus được **lưu lại** (ngăn xếp trong `UiRuntime`) và
+//!   focus chuyển sang [`Modal::initial_focus`], không có (hoặc không tìm thấy, hoặc không focus được) thì sang
+//!   widget focus được đầu tiên trong modal; không có widget nào thì không ai giữ focus.
+//! - **Đóng.** Khi modal biến mất (hoặc bị đặt lại) ở một khung, focus **trả về** widget đã lưu nếu nó còn trong
+//!   cây và nằm trong phạm vi focus mới; không còn thì không ai giữ focus. Focus đã được chuyển có chủ ý (ví dụ
+//!   `UiCx::focus` chờ sẵn) thì không bị đè.
+//! - **Esc** đi theo thứ tự phím bình thường: `Ui::on_key`, rồi widget đang focus nếu nó giữ Esc
+//!   ([`KeyCapture::escape`](crate::components::KeyCapture)); chỉ khi không ai dùng, Esc mới phát `on_dismiss` của
+//!   modal trên cùng (và bị nuốt kể cả khi modal không có `on_dismiss`, để Esc không lọt xuống phần bên dưới).
+//!   `TextInput` (U8b) vì thế chỉ chặn Esc khi có `on_cancel`.
+//!
+//! Chưa có: hoạt ảnh mở/đóng, bẫy cuộn bánh xe cho phần bên dưới (U7), engine chưa có clip bo góc.
+
+use crate::components::{BorderRole, Element, ElementKind, SurfaceRole};
+use crate::engine::display_list::RectPrimitive;
+use crate::id::Key;
+use crate::layouts::{Align, Insets, Justify, LayoutNode, Length};
+use crate::paint::{NodeCtx, Painter, corner_radius, has_area};
+
+/// Experimental: Vị trí của nội dung modal trong vùng của lớp phủ.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub enum Placement {
+    /// Giữa vùng phủ (hộp xác nhận).
+    Center,
+    /// Giữa theo chiều ngang, cách mép trên `offset` dp (bảng lệnh).
+    TopCenter {
+        /// Khoảng cách tới mép trên (dp); giá trị không hợp lệ (âm, NaN) coi là 0.
+        offset: f32,
+    },
+}
+
+/// Experimental: Mô tả một lớp phủ bẫy focus; dựng bằng builder rồi đưa vào [`Element::modal`].
+///
+/// Xem tài liệu module về cấu trúc và hành vi.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Modal<Msg> {
+    content: Box<Element<Msg>>,
+    on_dismiss: Option<Msg>,
+    placement: Placement,
+    width: Option<Length>,
+    scrim: bool,
+    initial_focus: Option<Key>,
+}
+
+impl<Msg> Modal<Msg> {
+    /// Experimental: Modal với `content`: giữa vùng phủ, có scrim, không `on_dismiss`, rộng theo nội dung.
+    pub fn new(content: Element<Msg>) -> Self {
+        Self {
+            content: Box::new(content),
+            on_dismiss: None,
+            placement: Placement::Center,
+            width: None,
+            scrim: true,
+            initial_focus: None,
+        }
+    }
+
+    /// Experimental: Thông điệp phát ra khi người dùng nhấp lên scrim hoặc nhấn Esc.
+    #[must_use]
+    pub fn on_dismiss(mut self, m: Msg) -> Self {
+        self.on_dismiss = Some(m);
+        self
+    }
+
+    /// Experimental: Vị trí của nội dung (mặc định [`Placement::Center`]).
+    #[must_use]
+    pub fn placement(mut self, p: Placement) -> Self {
+        self.placement = p;
+        self
+    }
+
+    /// Experimental: Chiều rộng của nội dung. Gọi hàm này thay chiều rộng mà nội dung tự đặt; không gọi thì giữ
+    /// chiều rộng của nội dung (`Hug` nếu nó không đặt).
+    #[must_use]
+    pub fn width(mut self, w: Length) -> Self {
+        self.width = Some(w);
+        self
+    }
+
+    /// Experimental: Vẽ nền mờ `scrim` hay không (mặc định có). Lớp phủ chặn phần bên dưới trong cả hai trường hợp.
+    #[must_use]
+    pub fn scrim(mut self, yes: bool) -> Self {
+        self.scrim = yes;
+        self
+    }
+
+    /// Experimental: Khóa của widget (trong nội dung) nhận focus khi modal mở.
+    #[must_use]
+    pub fn initial_focus(mut self, key: impl Into<Key>) -> Self {
+        self.initial_focus = Some(key.into());
+        self
+    }
+}
+
+impl<Msg> Element<Msg> {
+    /// Experimental: Lớp phủ bẫy focus (xem [`Modal`] và tài liệu của module `widgets::modal`). Đặt làm con
+    /// **cuối** của một `Stack` (thường là gốc).
+    pub fn modal(m: Modal<Msg>) -> Self {
+        let Modal {
+            content,
+            on_dismiss,
+            placement,
+            width,
+            scrim,
+            initial_focus,
+        } = m;
+        let content = match width {
+            Some(w) => content.width(w),
+            None => *content,
+        };
+        let overlay = Self::new(ElementKind::Modal {
+            on_dismiss,
+            placement,
+            scrim,
+            initial_focus,
+        })
+        .with_child(content)
+        .fill()
+        .align(Align::Center);
+        match placement {
+            Placement::Center => overlay.justify(Justify::Center),
+            Placement::TopCenter { offset } => overlay
+                .justify(Justify::Start)
+                .padding(Insets::new(offset, 0.0, 0.0, 0.0)),
+        }
+    }
+}
+
+/// Vẽ lớp phủ: scrim phủ `ctx.node.rect`, rồi khung của nội dung (`content`: nút layout của con đầu, nếu có).
+/// Trả về vai trò nền của khung để làm nền gần nhất của nội dung (`None` nếu không vẽ khung).
+pub(crate) fn paint(
+    painter: &mut Painter<'_>,
+    ctx: &NodeCtx<'_>,
+    scrim: bool,
+    content: Option<&LayoutNode>,
+) -> Option<SurfaceRole> {
+    let theme = painter.theme;
+    if scrim && has_area(ctx.node.rect) {
+        painter.rect(RectPrimitive::new(ctx.node.rect, theme.colors.scrim));
+    }
+    let content = content.filter(|c| has_area(c.rect))?;
+    let surface = match ctx.style.surface {
+        SurfaceRole::None => SurfaceRole::Surface,
+        role => role,
+    };
+    let fill = painter.surface_color(surface)?;
+    let border = painter.border_of(match ctx.style.border {
+        BorderRole::None => BorderRole::Outline,
+        role => role,
+    });
+    let mut frame = RectPrimitive::new(content.rect, fill)
+        .rounded(corner_radius(ctx.style, theme.radius.large));
+    if let Some((width, color)) = border {
+        frame = frame.bordered(width, color);
+    }
+    painter.rect(frame);
+    Some(surface)
+}

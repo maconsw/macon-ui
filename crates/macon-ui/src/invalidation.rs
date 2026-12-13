@@ -34,6 +34,9 @@
 //! | `Label.text`, `Button.label` | `LAYOUT \| PAINT` |
 //! | `Button.on_press`: `Some` ↔ `None` | `PAINT` |
 //! | `Button.on_press`: giá trị `Msg` khác | không bit nào (chỉ mục input dựng lại mỗi lần cây được thay) |
+//! | `Modal.placement` | `LAYOUT` |
+//! | `Modal.scrim` | `PAINT` |
+//! | `Modal.on_dismiss` (`Some` ↔ `None` hoặc giá trị `Msg` khác), `Modal.initial_focus` | không bit nào (xem ghi chú dưới) |
 //! | `StyleProps.text`, `StyleProps.wrap` | `LAYOUT \| PAINT` |
 //! | `StyleProps.color`, `border`, `radius`, `tone`, `disabled`, `surface` | `PAINT` |
 //! | `InteractionProps.focusable`, `key_capture`, `cursor` | không bit nào (xem ghi chú dưới) |
@@ -66,6 +69,13 @@
 //!   focus (vẽ sau cùng, ngoài thứ tự cây). Vòng focus là segment riêng của node (H4), nên `PAINT` trên node cũ và
 //!   node mới cùng quy tắc 4 là đủ. Focus của **cửa sổ** (`window_focused`) cũng đổi vòng focus nhưng không thuộc
 //!   `WidgetState`; U-R3 phải coi nó là phụ thuộc vẽ của node đang focus.
+//! - `Modal` (U-OVERLAY): `placement` đổi chỗ đặt nội dung nên `LAYOUT`; `scrim` đổi lệnh vẽ nền mờ nên `PAINT`. `on_dismiss`
+//!   chỉ dùng khi nhấp scrim hoặc Esc (chỉ mục input dựng lại mỗi khung) và `initial_focus` chỉ đọc lúc modal mở, nên cả hai
+//!   không bit nào. Hệ quả nhìn thấy được của việc mở/đóng modal (focus chuyển vào, trả về; hover bị chặn) đi qua
+//!   `WidgetState.focused` và `WidgetState.hovered`, đã là `PAINT`. Ngăn xếp khôi phục focus nằm ở `UiRuntime`, không phải
+//!   `WidgetState`, nên không có hàng riêng. Phụ thuộc vẽ khai báo mới (quy tắc 4): scrim phủ cả vùng của `modal`, nên
+//!   khi vùng đó đổi thì chính node `modal` nhận `PAINT` theo quy tắc 3; khung của nội dung được vẽ bởi node `modal` từ
+//!   `rect` của con đầu, nên `rect` của con đầu đổi cũng làm node `modal` phải vẽ lại (U-R3 phải ghi phụ thuộc này).
 //! - Canvas (`paint_key`), cuộn có giới hạn: chưa có trong mã. WP thêm chúng phải thêm hàng vào bảng này và nhánh
 //!   vào hàm phân loại; destructuring đầy đủ bắt buộc điều đó với trường mới của
 //!   `WidgetState`/`StyleProps`/`LayoutProps`/`InteractionProps` và biến thể mới của `ElementKind`.
@@ -82,7 +92,8 @@
 //! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content` hoặc `clip` khác khung trước nhận `PAINT`.
 //! 4. **Phụ thuộc vẽ khai báo** (danh sách đóng; thêm phụ thuộc phải sửa ADR hoặc module này): `surface` của tổ
 //!    tiên → màu chữ của con cháu tới node có `surface` riêng; focus → node cũ, node mới và segment vòng focus;
-//!    `clip` của tổ tiên → con cháu; thế hệ chữ, theme, scale → toàn cây.
+//!    `clip` của tổ tiên → con cháu; thế hệ chữ, theme, scale → toàn cây; `rect` của con đầu của `modal` → chính node
+//!    `modal` (nó vẽ khung của nội dung, U-OVERLAY).
 //! 5. **`STRUCTURE`** trên cha ⇒ `LAYOUT` trên cha. Node bị xoá để lại vùng hỏng là rect cũ. Node bị reset (đổi
 //!    loại) coi như xoá rồi thêm, và node mới mang `LAYOUT | PAINT`.
 //! 6. **`COMPOSITE`** không lan sang layout hay paint.
@@ -121,6 +132,7 @@
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
 use crate::layouts::LayoutProps;
 use crate::runtime::WidgetState;
+use crate::widgets::modal::Placement;
 use core::fmt;
 use core::ops::{BitOr, BitOrAssign};
 
@@ -253,6 +265,10 @@ struct KindFacts<'a> {
     text: Option<&'a str>,
     /// Nút có hành vi không (`on_press` là `Some`); đổi ⇒ `PAINT`. Không so giá trị `Msg`.
     pressable: Option<bool>,
+    /// Vị trí nội dung của lớp phủ; đổi ⇒ `LAYOUT`.
+    placement: Option<Placement>,
+    /// Lớp phủ có nền mờ không; đổi ⇒ `PAINT`.
+    scrim: Option<bool>,
 }
 
 fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_> {
@@ -260,10 +276,14 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_> {
         ElementKind::Label { text } => KindFacts {
             text: Some(text),
             pressable: None,
+            placement: None,
+            scrim: None,
         },
         ElementKind::Button { label, on_press } => KindFacts {
             text: Some(label),
             pressable: Some(on_press.is_some()),
+            placement: None,
+            scrim: None,
         },
         ElementKind::Panel
         | ElementKind::Row
@@ -272,6 +292,22 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_> {
         | ElementKind::ScrollView => KindFacts {
             text: None,
             pressable: None,
+            placement: None,
+            scrim: None,
+        },
+        ElementKind::Modal {
+            // Chỉ dùng khi nhấp scrim hoặc Esc (chỉ mục input dựng lại mỗi khung, không so giá trị `Msg`); layout và
+            // vẽ không đọc.
+            on_dismiss: _,
+            placement,
+            scrim,
+            // Chỉ đọc lúc modal mở, để chọn widget nhận focus; layout và vẽ không đọc.
+            initial_focus: _,
+        } => KindFacts {
+            text: None,
+            pressable: None,
+            placement: Some(*placement),
+            scrim: Some(*scrim),
         },
     }
 }
@@ -283,6 +319,12 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
         bits |= LAYOUT_PAINT;
     }
     if old.pressable != new.pressable {
+        bits |= Invalidation::PAINT;
+    }
+    if old.placement != new.placement {
+        bits |= Invalidation::LAYOUT;
+    }
+    if old.scrim != new.scrim {
         bits |= Invalidation::PAINT;
     }
     bits
@@ -580,6 +622,17 @@ mod tests {
         }
     }
 
+    fn modal(placement: Placement, scrim: bool) -> El {
+        let m = crate::widgets::modal::Modal::new(Element::label("c")).placement(placement);
+        Element::modal(m.scrim(scrim))
+    }
+
+    fn modal_with(
+        f: impl FnOnce(crate::widgets::modal::Modal<Msg>) -> crate::widgets::modal::Modal<Msg>,
+    ) -> El {
+        Element::modal(f(crate::widgets::modal::Modal::new(Element::label("c"))))
+    }
+
     fn unpressable_button(label: &str) -> El {
         Element::new(ElementKind::Button {
             label: label.to_owned(),
@@ -597,6 +650,7 @@ mod tests {
             Element::column(vec![]),
             Element::stack(vec![]),
             Element::scroll_view(vec![]),
+            modal(Placement::Center, true),
         ]
     }
 
@@ -609,6 +663,17 @@ mod tests {
                 label: _,
                 on_press: _,
             } => &["kind.button.label", "kind.button.on_press"],
+            ElementKind::Modal {
+                on_dismiss: _,
+                placement: _,
+                scrim: _,
+                initial_focus: _,
+            } => &[
+                "kind.modal.on_dismiss",
+                "kind.modal.placement",
+                "kind.modal.scrim",
+                "kind.modal.initial_focus",
+            ],
             ElementKind::Panel
             | ElementKind::Row
             | ElementKind::Column
@@ -841,6 +906,49 @@ mod tests {
                 unpressable_button("b"),
                 LAYOUT | PAINT,
             ),
+            row(
+                "kind.modal.placement",
+                modal(Placement::Center, true),
+                modal(Placement::TopCenter { offset: 40.0 }, true),
+                LAYOUT,
+            ),
+            row(
+                "kind.modal.placement",
+                modal(Placement::TopCenter { offset: 40.0 }, true),
+                modal(Placement::TopCenter { offset: 41.0 }, true),
+                LAYOUT,
+            ),
+            row(
+                "kind.modal.scrim",
+                modal(Placement::Center, true),
+                modal(Placement::Center, false),
+                PAINT,
+            ),
+            // `on_dismiss` (có/không, hoặc giá trị `Msg` khác) và `initial_focus` chỉ dùng khi nhấp scrim, Esc hoặc lúc modal mở.
+            row(
+                "kind.modal.on_dismiss",
+                modal_with(|m| m),
+                modal_with(|m| m.on_dismiss(Msg::A)),
+                NONE,
+            ),
+            row(
+                "kind.modal.on_dismiss",
+                modal_with(|m| m.on_dismiss(Msg::A)),
+                modal_with(|m| m.on_dismiss(Msg::B)),
+                NONE,
+            ),
+            row(
+                "kind.modal.initial_focus",
+                modal_with(|m| m),
+                modal_with(|m| m.initial_focus("ok")),
+                NONE,
+            ),
+            row(
+                "kind.modal.initial_focus",
+                modal_with(|m| m.initial_focus("ok")),
+                modal_with(|m| m.initial_focus("cancel")),
+                NONE,
+            ),
         ]
     }
 
@@ -1048,7 +1156,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 7, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 8, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };

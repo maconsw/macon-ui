@@ -13,6 +13,7 @@ use crate::engine::input::{CursorIcon, Key as InputKey, NamedKey};
 use crate::id::Key;
 use crate::layouts::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::ColorRole;
+use crate::widgets::modal::Placement;
 
 /// Experimental: Vai trò chữ (chọn kiểu chữ trong `Typography`, xem `Typography::style_for`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -134,6 +135,18 @@ pub enum ElementKind<Msg> {
     Stack,
     /// Vùng cuộn dọc chứa con.
     ScrollView,
+    /// Lớp phủ bẫy focus (hộp thoại, bảng lệnh); dựng bằng [`Element::modal`], có đúng một con là nội dung.
+    Modal {
+        /// Thông điệp phát ra khi người dùng bấm lên scrim hoặc nhấn Esc (`None`: không có gì để phát, nhưng
+        /// lớp phủ vẫn chặn phần bên dưới).
+        on_dismiss: Option<Msg>,
+        /// Vị trí của nội dung trong vùng của lớp phủ.
+        placement: Placement,
+        /// Vẽ nền mờ (`scrim`) phủ vùng của lớp phủ.
+        scrim: bool,
+        /// Khóa của widget nhận focus khi modal mở (`None`, hoặc không tìm thấy: widget focus được đầu tiên).
+        initial_focus: Option<Key>,
+    },
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -147,6 +160,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Column => "column",
             Self::Stack => "stack",
             Self::ScrollView => "scroll_view",
+            Self::Modal { .. } => "modal",
         }
     }
 }
@@ -618,6 +632,10 @@ mod tests {
         assert_eq!(Element::<Msg>::column(vec![]).tag(), "column");
         assert_eq!(Element::<Msg>::stack(vec![]).tag(), "stack");
         assert_eq!(Element::<Msg>::scroll_view(vec![]).tag(), "scroll_view");
+        assert_eq!(
+            Element::<Msg>::modal(crate::widgets::modal::Modal::new(Element::label("x"))).tag(),
+            "modal"
+        );
     }
 
     #[test]
