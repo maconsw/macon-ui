@@ -283,14 +283,10 @@ impl UiCx<'_> {
     }
 
     /// Experimental: Báo vùng (dp) của con trỏ nhập liệu cho cửa sổ gợi ý của IME. Chỉ chuyển xuống host
-    /// khi vùng khác lần đã báo trước; lỗi (vùng không hữu hạn hoặc kích thước âm) không được ghi nhớ.
+    /// khi vùng khác vùng **cuối cùng thực sự gửi cho host**, dù do app hay do canvas đang focus gửi (một trạng
+    /// thái chung); lỗi (vùng không hữu hạn hoặc kích thước âm) không được ghi nhớ.
     pub fn set_ime_cursor_area(&mut self, area: Rect) -> Result<(), Error> {
-        if *self.ime_area == Some(area) {
-            return Ok(());
-        }
-        self.host.set_ime_cursor_area(area)?;
-        *self.ime_area = Some(area);
-        Ok(())
+        dispatch::report_ime_area(self.ime_area, self.host, area)
     }
 }
 
@@ -400,7 +396,6 @@ pub struct UiApp<A: Ui> {
     window_focused: bool,
     dirty: bool,
     ui_timers: HashSet<TimerId>,
-    ime_area: Option<Rect>,
     index: InputIndex<A::Msg>,
     input: InputState,
     present: bool,
@@ -452,7 +447,6 @@ where
             window_focused: true,
             dirty: true,
             ui_timers: HashSet::new(),
-            ime_area: None,
             index: InputIndex::default(),
             input: InputState::default(),
             present: true,
@@ -672,7 +666,7 @@ where
             let mut cx = UiCx {
                 host: &mut *host,
                 dirty: &mut self.dirty,
-                ime_area: &mut self.ime_area,
+                ime_area: &mut self.input.ime_area,
                 viewport: self.size,
                 scale_factor: self.scale,
                 runtime: &mut self.runtime,
@@ -703,7 +697,7 @@ where
         let mut cx = UiCx {
             host,
             dirty: &mut self.dirty,
-            ime_area: &mut self.ime_area,
+            ime_area: &mut self.input.ime_area,
             viewport: self.size,
             scale_factor: self.scale,
             runtime: &mut self.runtime,
@@ -721,7 +715,7 @@ where
         let mut cx = UiCx {
             host,
             dirty: &mut self.dirty,
-            ime_area: &mut self.ime_area,
+            ime_area: &mut self.input.ime_area,
             viewport: self.size,
             scale_factor: self.scale,
             runtime: &mut self.runtime,

@@ -113,13 +113,17 @@ Hàm đã viết sẵn ở bản đầu (`translate`, `EventCtx`, `window_focus_
 | 2 | Chuỗi focus, `Canvas::key_capture`, Tab tới canvas có `KeyCapture::ALL` | **đã ghép** | `Element::is_focusable`: mặc định của canvas là `Canvas::is_focusable`. Phím giữ = hợp `Canvas::key_capture` và `Element::key_capture`. Phím/chữ/IME mà dispatch chuyển tiếp tới canvas được `deliver_to_canvas` giao cho bộ nhận thay vì cho app | `tab_reaches_a_canvas_that_holds_every_key_and_the_escape_chord_leaves_it`, `without_key_capture_tab_leaves_the_canvas` |
 | 3 | Pointer capture khi kéo, `window_focus_events` khi `FocusChanged`, `CaptureLost` khi canvas bị gỡ | **đã ghép** | Capture của U6 (nút chính); lần nhả ngoài canvas vẫn tới canvas, toạ độ cục bộ âm. `FocusChanged`: `canvas_window_focus` (`CaptureLost` rồi `WindowFocus`). Canvas bị gỡ/đổi loại khi đang giữ capture/focus/hover nhận `CaptureLost`/`PointerLeft`/`FocusLost` qua bộ nhận của **khung trước**. Người dùng tự nhả không phải `CaptureLost` | `losing_window_focus_while_dragging_sends_capture_lost_then_window_focus`, `removing_a_focused_canvas_that_holds_the_capture_tells_it_what_it_lost` |
 | 4 | `Resized` sau mỗi layout | **đã ghép** | `canvas_resized` khi chốt khung (cỡ layout và `scale_factor`); thông điệp đưa vào `on_message` sau khi khung đã vẽ (một khung mới) | `resized_is_sent_at_the_first_frame_and_once_per_change` |
-| 5 | Vùng IME tuyệt đối khi có focus, chỉ báo khi đổi; quên khi mất focus | **đã ghép** | Trong `canvas_transitions`: `ime_area_absolute`, `ime_changed`, host từ chối thì `ime_forget`; mất focus thì `ime_forget` | `the_ime_area_is_absolute_while_focused_and_reported_only_when_it_changes` (host đếm lời gọi) |
+| 5 | Vùng IME tuyệt đối khi có focus, chỉ báo khi khác vùng cuối cùng đã gửi host | **đã ghép** | Trong `canvas_transitions`: `ime_area_absolute`, `ime_changed` (vùng của chính canvas đổi?) rồi `report_ime_area` với `InputState::ime_area`, trạng thái **chung** với `UiCx::set_ime_cursor_area` (vùng cuối cùng thực sự gửi host); host từ chối thì `ime_forget`; mất focus thì `ime_forget` | `the_ime_area_is_absolute_while_focused_and_reported_only_when_it_changes` (host đếm lời gọi), `the_ime_area_the_host_really_holds_is_one_state_shared_by_the_app_and_the_canvas` (A, B, A) |
 | 6 | `host.set_cursor(canvas.cursor)` khi hover | **đã ghép** | `Canvas::cursor` là hình mặc định của nút canvas trong chỉ mục; `sync_pointer` của U6 đặt | trong test của mục 1 (`host().cursor()`) |
 | 7 | Test còn thiếu (Tab, `Text`/IME qua dispatch thật, `CaptureLost` qua `FocusChanged(false)` thật, `set_ime_cursor_area` trên host giả) | **đã có** | chạy trên `Harness`/`UiApp` + `FakeHost` thật | 10 test mới, thêm `keys_text_and_ime_reach_the_canvas_only_while_it_has_focus`, `secondary_buttons_and_scroll_go_to_the_canvas_under_the_pointer` |
 | 8 | `FocusChanged` phải xin khung (canvas vẽ theo `window_focused`) | **đã có sẵn ở U6** | U6 xin khung khi focus cửa sổ đổi (vòng focus) | `a_change_of_window_focus_runs_the_painter_again_because_the_painter_reads_it` (painter) |
 
 Ngoài sáu mục trên, khi ghép đã quyết (cần PM xem):
 
+- **Vùng IME là một trạng thái chung** (sửa sau Codex canvas-r1): `UiCx::set_ime_cursor_area` và canvas đang focus cùng ghi nhớ
+  *vùng cuối cùng thực sự gửi cho host* (`InputState::ime_area`), nên A (app), B (canvas), A (app) tới host đủ ba lần. Canvas
+  vẫn chỉ báo khi vùng của chính nó đổi hoặc khi nhận focus (không giành lại vùng ngay sau khi app đặt vùng khác). Hệ quả:
+  mất rồi có lại focus mà host vẫn giữ đúng vùng của canvas thì **không** báo lại (trước đây luôn báo lại).
 - **`scale_factor` không hữu hạn hoặc không dương** ở `Resized` bị `UiApp` bỏ, giữ tỉ lệ cũ (Codex canvas-r1: `NaN` làm `Resized`
   của canvas phát lại mỗi khung); so sánh cỡ/scale đã báo dùng so bit.
 - **Lần nhấn bắt lại đúng canvas khi lần nhả trước bị mất** phát `CaptureLost` rồi mới tới lần nhấn mới.
@@ -142,8 +146,6 @@ Còn chờ (không làm được trong phạm vi ghép U6):
 - **U-R3**: setter state phải đánh dấu `PAINT` cho canvas khi `focused`/`hovered`/`pressed`/`window_focused` đổi (ghi ở
   rustdoc `invalidation`); hiện `UiApp` vẽ lại cả cây nên đúng.
 - **`E-TEXTSRC`** (việc engine của U6): `TextInput` không có nguồn nên chữ IME tới canvas theo cùng phép đoán của U6.
-- **Hai bộ nhớ vùng IME**: `UiCx::set_ime_cursor_area` (của app) và vùng IME của canvas nhớ "đã báo" riêng. App dùng cả hai
-  cùng lúc thì lần báo của bên này không làm bên kia báo lại. Chưa gặp nhu cầu; hợp nhất khi U8 (ô nhập) cần.
 - **Canvas trong `ScrollView`**: cuộn tới canvas có bộ nhận dưới con trỏ, chưa xét chuyện chuyển cuộn lên `ScrollView` cha (U7).
 - **Kiểm tay** `examples/canvas_grid.rs` trên cửa sổ thật (gõ phím, IME thật trên Windows): **chưa làm** (quy tắc dự án:
   không chạy cargo trên máy dev; home1 không có màn hình).

@@ -124,6 +124,7 @@ use std::time::Duration;
 
 use crate::app::UiHost;
 use crate::components::{Element, ElementKind, KeyCapture};
+use crate::engine::Error;
 use crate::engine::geometry::{Point, Rect};
 use crate::engine::input::{
     ButtonState, CursorIcon, Key, Modifiers, NamedKey, PhysicalKey, PointerButton,
@@ -446,6 +447,9 @@ pub(crate) struct InputState {
     modifiers: Modifiers,
     /// Canvas đã được báo trạng thái (xem [`canvas_transitions`]).
     canvas: CanvasSeen,
+    /// Vùng IME cuối cùng **thực sự gửi cho host** (không kể ai gửi: app qua `UiCx` hay canvas đang focus). Một
+    /// trạng thái chung để hai bên không lừa nhau rằng host đã giữ vùng mình (xem [`report_ime_area`]).
+    pub ime_area: Option<Rect>,
 }
 
 impl Default for InputState {
@@ -459,6 +463,7 @@ impl Default for InputState {
             keyboard: Keyboard::default(),
             modifiers: Modifiers::default(),
             canvas: CanvasSeen::default(),
+            ime_area: None,
         }
     }
 }
@@ -1224,7 +1229,7 @@ pub(crate) fn canvas_transitions<Msg>(
     let focus = current(runtime.focused());
     if seen.focus != focus {
         if let Some(old) = seen.focus.take() {
-            // Widget khác có thể đặt vùng IME khác trong lúc canvas không có focus: lần focus sau báo lại.
+            // Widget khác có thể đặt vùng IME khác trong lúc canvas không có focus: lần focus sau xét lại.
             runtime.canvas_store().ime_forget(&old);
             out.extend(old_canvas(&old, CanvasEvent::FocusLost));
         }
@@ -1237,13 +1242,32 @@ pub(crate) fn canvas_transitions<Msg>(
         && let Some((node, canvas)) = canvas_of(index, id)
         && let Some(local) = canvas.ime_area
     {
+        // Canvas chỉ báo khi vùng của chính nó đổi (không giành lại vùng mỗi lần app đặt vùng khác); việc gửi đi qua
+        // trạng thái chung nên không gửi thừa. Host từ chối thì thử lại ở lần sau.
         let area = ime_area_absolute(node.rect, local);
         let store = runtime.canvas_store();
-        if store.ime_changed(id, area) && host.set_ime_cursor_area(area).is_err() {
+        if store.ime_changed(id, area) && report_ime_area(&mut input.ime_area, host, area).is_err()
+        {
             store.ime_forget(id);
         }
     }
     out
+}
+
+/// Báo vùng IME `area` cho host trừ khi nó đã là vùng cuối cùng **thực sự gửi đi** (`last`, chung cho app và canvas:
+/// [`InputState::ime_area`]). Host từ chối (vùng không hữu hạn hoặc kích thước âm) thì lỗi trả về và `last` giữ
+/// nguyên, nên không gì bị coi là đã gửi.
+pub(crate) fn report_ime_area(
+    last: &mut Option<Rect>,
+    host: &mut dyn UiHost,
+    area: Rect,
+) -> Result<(), Error> {
+    if *last == Some(area) {
+        return Ok(());
+    }
+    host.set_ime_cursor_area(area)?;
+    *last = Some(area);
+    Ok(())
 }
 
 /// `FocusChanged(window_focused)`, gọi sau khi UI đã xử lý (mất focus cửa sổ thì capture đã bị huỷ): canvas vừa

@@ -873,6 +873,8 @@ struct Pad {
     width: f32,
     /// Bấm nút thì app chuyển focus sang canvas bằng `UiCx::focus`.
     button_focuses_canvas: bool,
+    /// `Woken` tới thì app báo vùng này cho IME bằng `UiCx::set_ime_cursor_area`.
+    ime_request: Option<Rect>,
 }
 
 impl Pad {
@@ -885,6 +887,7 @@ impl Pad {
             show: true,
             width: 100.0,
             button_focuses_canvas: false,
+            ime_request: None,
         }
     }
 }
@@ -927,7 +930,12 @@ impl Ui for Pad {
         self.update(msg);
     }
 
-    fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+        if *event == PlatformEvent::Woken
+            && let Some(area) = self.ime_request.take()
+        {
+            cx.set_ime_cursor_area(area).expect("vùng hợp lệ");
+        }
         self.forwarded.push(event.clone());
         EventFlow::Continue
     }
@@ -1499,14 +1507,12 @@ fn the_ime_area_is_absolute_while_focused_and_reported_only_when_it_changes() {
     pump(&mut app, &mut host, PlatformEvent::RedrawRequested);
     assert_eq!(host.areas, [absolute(local), absolute(moved_area)]);
 
-    // Mất focus: không báo; focus lại: báo lại (vùng đã báo bị quên khi mất focus).
+    // Mất focus: không báo; focus lại cùng vùng: không báo lại vì host vẫn giữ vùng đó (vùng cuối cùng thực sự gửi
+    // là một trạng thái chung với `UiCx`, không bị quên khi mất focus).
     click_on(&mut app, &mut host, &bid());
     assert_eq!(host.areas.len(), 2);
     click_on(&mut app, &mut host, &cid());
-    assert_eq!(
-        host.areas,
-        [absolute(local), absolute(moved_area), absolute(moved_area)]
-    );
+    assert_eq!(host.areas, [absolute(local), absolute(moved_area)]);
     assert_eq!(host.inner.ime_area(), Some(absolute(moved_area)));
 }
 
@@ -1621,4 +1627,46 @@ fn a_non_finite_or_non_positive_scale_factor_is_ignored_and_does_not_loop() {
             "scale {bad}: tỉ lệ hợp lệ sau đó vẫn dùng được"
         );
     }
+}
+
+#[test]
+fn the_ime_area_the_host_really_holds_is_one_state_shared_by_the_app_and_the_canvas() {
+    let local = rect(4.0, 6.0, 8.0, 16.0);
+    let mut app = UiApp::new(Pad {
+        ime: Some(local),
+        ..Pad::new()
+    });
+    let mut host = ImeHost {
+        inner: FakeHost::new(),
+        areas: Vec::new(),
+    };
+    pump(
+        &mut app,
+        &mut host,
+        PlatformEvent::Resized {
+            size: Size::new(300.0, 200.0),
+            scale_factor: 1.0,
+        },
+    );
+    let r = app.layout().get(&cid()).expect("canvas").rect;
+    let canvas_area = Rect::new(
+        Point::new(r.origin.x + local.origin.x, r.origin.y + local.origin.y),
+        local.size,
+    );
+    let app_area = rect(1.0, 2.0, 3.0, 4.0);
+
+    app.app_mut().ime_request = Some(app_area);
+    pump(&mut app, &mut host, PlatformEvent::Woken);
+    assert_eq!(host.inner.ime_area(), Some(app_area), "A: app báo");
+    click_on(&mut app, &mut host, &cid());
+    assert_eq!(host.inner.ime_area(), Some(canvas_area), "B: canvas báo");
+    // App báo lại A: host đang giữ B nên phải nhận A.
+    app.app_mut().ime_request = Some(app_area);
+    pump(&mut app, &mut host, PlatformEvent::Woken);
+    assert_eq!(host.areas, [app_area, canvas_area, app_area]);
+    assert_eq!(host.inner.ime_area(), Some(app_area), "A lần hai tới host");
+    // Không đổi gì: không gọi thêm.
+    app.app_mut().ime_request = Some(app_area);
+    pump(&mut app, &mut host, PlatformEvent::Woken);
+    assert_eq!(host.areas.len(), 3);
 }

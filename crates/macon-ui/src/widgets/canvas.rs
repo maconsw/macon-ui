@@ -74,7 +74,10 @@
 //!   đầu. `scale_factor` không hữu hạn hoặc không dương từ host bị `UiApp` bỏ (giữ tỉ lệ cũ) nên không
 //!   bao giờ tới đây.
 //! - **IME.** Khi canvas có focus và có [`Canvas::ime_cursor_area`], UI đổi vùng sang toạ độ tuyệt đối và báo
-//!   cho host chỉ khi nó đổi; mất focus thì quên vùng đã báo (focus lại thì báo lại).
+//!   cho host khi vùng **của canvas** đổi (hoặc canvas vừa nhận focus), và chỉ nếu nó khác vùng **cuối cùng thực
+//!   sự gửi cho host**. Vùng cuối cùng đó là một trạng thái chung với `UiCx::set_ime_cursor_area`: app báo A, canvas
+//!   báo B, app báo lại A thì host nhận A (canvas không giành lại B cho tới khi vùng của nó đổi hoặc nó nhận focus
+//!   lại); mất rồi có lại focus mà host vẫn giữ đúng vùng của canvas thì không báo lại.
 
 use crate::callback::Callback;
 use crate::components::{Element, ElementKind, KeyCapture};
@@ -346,11 +349,12 @@ struct Slot {
     cached: Option<(CacheKey, DisplayList)>,
     /// Cỡ và scale của lần `Resized` gần nhất đã phát.
     last_size: Option<(Size, f32)>,
-    /// Vùng IME (tuyệt đối) của lần báo gần nhất.
+    /// Vùng IME (tuyệt đối) mà canvas muốn báo ở lần gần nhất: để biết vùng **của chính nó** có đổi không. Vùng
+    /// host thực sự đang giữ nằm ở `InputState::ime_area`, chung với `UiCx`.
     last_ime: Option<Rect>,
 }
 
-/// Bộ nhớ theo `WidgetId` của các canvas: bộ nhớ đệm lệnh vẽ (K1–K8), cỡ đã báo, vùng IME đã báo.
+/// Bộ nhớ theo `WidgetId` của các canvas: bộ nhớ đệm lệnh vẽ (K1–K8), cỡ đã báo và vùng IME canvas đã muốn báo.
 ///
 /// Nằm trong `UiRuntime` nhưng dưới `Arc<Mutex<..>>`: `paint` chỉ nhận `&UiRuntime`, còn `rebuild` clone runtime
 /// để làm giao dịch (clone chỉ sao chép con trỏ, không sao chép lệnh vẽ). Mục bộ nhớ đệm chỉ đúng khi khoá
@@ -407,8 +411,10 @@ impl CanvasStore {
         Some(CanvasEvent::Resized { size, scale_factor })
     }
 
-    /// Ghi nhận vùng IME tuyệt đối của canvas `id`; `true` nếu khác lần báo trước (cần gọi host). Nếu host từ
-    /// chối thì gọi [`CanvasStore::ime_forget`] để lần sau báo lại.
+    /// Ghi nhận vùng IME tuyệt đối mà canvas `id` muốn báo; `true` nếu khác lần trước (canvas đổi ý, hoặc lần
+    /// đầu/sau [`CanvasStore::ime_forget`]) nên cần thử báo host. Việc gửi và việc "host đang giữ gì" là của
+    /// `dispatch::report_ime_area` (trạng thái chung với app), không phải của store. Host từ chối thì gọi
+    /// [`CanvasStore::ime_forget`] để lần sau thử lại.
     pub(crate) fn ime_changed(&self, id: &WidgetId, area: Rect) -> bool {
         let mut slots = self.slots();
         let slot = slots.entry(id.clone()).or_default();
@@ -419,7 +425,8 @@ impl CanvasStore {
         true
     }
 
-    /// Quên vùng IME đã báo (host từ chối, hoặc canvas mất focus nên widget khác có thể đã đặt vùng khác).
+    /// Quên vùng IME canvas đã muốn báo (host từ chối, hoặc canvas mất focus): lần focus sau xét lại với vùng host
+    /// đang giữ lúc đó, nên bên khác đã đặt vùng khác thì canvas đặt lại.
     pub(crate) fn ime_forget(&self, id: &WidgetId) {
         if let Some(slot) = self.slots().get_mut(id) {
             slot.last_ime = None;
@@ -803,7 +810,7 @@ mod tests {
     }
 
     #[test]
-    fn ime_area_is_absolute_and_reported_only_when_it_changes() {
+    fn ime_area_is_absolute_and_the_canvas_wants_to_report_only_when_its_own_area_changes() {
         let c = ctx(true);
         let local = rect(4.0, 6.0, 1.0, 10.0);
         let abs = ime_area_absolute(c.rect, local);
@@ -818,7 +825,7 @@ mod tests {
         store.ime_forget(&id());
         assert!(
             store.ime_changed(&id(), rect(15.0, 26.0, 1.0, 10.0)),
-            "đã quên (host từ chối hoặc mất focus) thì báo lại"
+            "đã quên (host từ chối hoặc mất focus) thì xét lại"
         );
     }
 
