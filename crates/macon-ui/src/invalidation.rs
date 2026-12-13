@@ -48,6 +48,10 @@
 //! | `TabBar`: số tab, khoá hoặc thứ tự tab đổi; `min_width`, `max_width` | `LAYOUT \| PAINT` (hình học các tab trong node đổi; không phải `STRUCTURE`: tab không có `WidgetId` riêng) |
 //! | `TabBar.selected`; `Tab.label`, `Tab.status` (cả huy hiệu), `Tab.on_close`: `Some` ↔ `None` | `PAINT` (bề rộng tab không phụ thuộc nhãn hay huy hiệu) |
 //! | `Tab.on_select`, `Tab.on_close`: giá trị `Msg` khác | không bit nào (như `Button.on_press`) |
+//! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
+//! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |
+//! | `list`: số hàng, khoá hoặc thứ tự hàng đổi (thu/mở nhóm, thêm/xoá mục) | `STRUCTURE` trên node `list` (hàng là node có `WidgetId` theo khoá, H6) |
+//! | `WidgetState.active_item` | `PAINT` (vòng focus của hàng hoạt động; không đổi hình học, nên không `LAYOUT`) |
 //! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (dời vị trí con **và** là đầu vào vẽ của chính node: dải tab của `TabBar` cuộn ngang theo nó, không đổi `rect` của node nên quy tắc 3 không bắt được) |
 //! | theme | `LAYOUT \| PAINT` toàn cây |
 //! | viewport | `LAYOUT` toàn cây |
@@ -113,7 +117,9 @@
 //! 4. **Phụ thuộc vẽ khai báo** (danh sách đóng; thêm phụ thuộc phải sửa ADR hoặc module này): `surface` của tổ
 //!    tiên → màu chữ của con cháu tới node có `surface` riêng; focus → node cũ, node mới và segment vòng focus;
 //!    `clip` của tổ tiên → con cháu; thế hệ chữ, theme, scale → toàn cây; `rect` của con đầu của `modal` → chính node
-//!    `modal` (nó vẽ khung của nội dung, U-OVERLAY).
+//!    `modal` (nó vẽ khung của nội dung, U-OVERLAY); `rect` của hàng mà `WidgetState::active_item` của một `list` trỏ tới →
+//!    chính node `list` (vòng focus của danh sách là segment riêng của node `list` vẽ **bên trong** hàng hoạt động, U-LIST; đổi
+//!    hàng hoạt động, hay hàng đó dời chỗ vì cuộn hoặc vì hàng phía trên thêm/bớt, thì segment đó phải vẽ lại).
 //! 5. **`STRUCTURE`** trên cha ⇒ `LAYOUT` trên cha. Node bị xoá để lại vùng hỏng là rect cũ. Node bị reset (đổi
 //!    loại) coi như xoá rồi thêm, và node mới mang `LAYOUT | PAINT`.
 //! 6. **`COMPOSITE`** không lan sang layout hay paint.
@@ -158,6 +164,7 @@ use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
 use crate::layouts::LayoutProps;
 use crate::runtime::WidgetState;
 use crate::widgets::canvas::Canvas;
+use crate::widgets::list::{ListEntry, ListHeader, ListItem};
 use crate::widgets::modal::Placement;
 use crate::widgets::tabs::{Tab, TabBar};
 use core::fmt;
@@ -302,6 +309,8 @@ struct KindFacts<'a, Msg> {
     focusable: Option<bool>,
     /// Dữ liệu tab của `TabBar`; so bằng [`classify_tab_bar`].
     tab_bar: Option<&'a TabBar<Msg>>,
+    /// Dữ liệu của một hàng danh sách; so bằng [`classify_list_entry`].
+    list_entry: Option<&'a ListEntry<Msg>>,
 }
 
 fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
@@ -314,6 +323,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             paint_key: None,
             focusable: None,
             tab_bar: None,
+            list_entry: None,
         },
         ElementKind::Button { label, on_press } => KindFacts {
             text: Some(label),
@@ -323,6 +333,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             paint_key: None,
             focusable: None,
             tab_bar: None,
+            list_entry: None,
         },
         ElementKind::TabBar(bar) => KindFacts {
             text: None,
@@ -332,11 +343,23 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             paint_key: None,
             focusable: None,
             tab_bar: Some(bar),
+            list_entry: None,
+        },
+        ElementKind::ListEntry(entry) => KindFacts {
+            text: None,
+            pressable: None,
+            placement: None,
+            scrim: None,
+            paint_key: None,
+            focusable: None,
+            tab_bar: None,
+            list_entry: Some(entry),
         },
         ElementKind::Panel
         | ElementKind::Row
         | ElementKind::Column
         | ElementKind::Stack
+        | ElementKind::List
         | ElementKind::ScrollView => KindFacts {
             text: None,
             pressable: None,
@@ -345,6 +368,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             paint_key: None,
             focusable: None,
             tab_bar: None,
+            list_entry: None,
         },
         ElementKind::Modal {
             // Chỉ dùng khi nhấp scrim hoặc Esc (chỉ mục input dựng lại mỗi khung, không so giá trị `Msg`); layout và
@@ -362,6 +386,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             paint_key: None,
             focusable: None,
             tab_bar: None,
+            list_entry: None,
         },
         ElementKind::Canvas { canvas } => {
             // Destructure đủ: thêm trường vào `Canvas` thì phải quyết nó vào ô nào. `painter` và `on_event` là
@@ -385,6 +410,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 paint_key: Some(*paint_key),
                 focusable: Some(canvas.is_focusable()),
                 tab_bar: None,
+                list_entry: None,
             }
         }
     }
@@ -409,7 +435,85 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
     if let (Some(old), Some(new)) = (old.tab_bar, new.tab_bar) {
         bits |= classify_tab_bar(old, new);
     }
+    if let (Some(old), Some(new)) = (old.list_entry, new.list_entry) {
+        bits |= classify_list_entry(old, new);
+    }
     bits
+}
+
+/// So hai hàng danh sách (U-LIST). Hàng có chiều cao cố định (`controls.list_row_height`, không đọc chữ) nên **không**
+/// bao giờ cho `LAYOUT`; mọi thứ nhìn thấy được (chữ, huy hiệu, chọn, thụt vào, chevron) cho `PAINT`. `key` là id (không
+/// phân loại); `on_select`, `on_activate`, `on_toggle` chỉ dùng khi định tuyến input (chỉ mục input dựng lại mỗi khung) nên
+/// không bit nào, kể cả khi `Some` ↔ `None` (không đổi hình hay vùng bấm). Đổi giữa tiêu đề và mục (cùng khoá) là `PAINT`.
+///
+/// `match` và destructuring đầy đủ: thêm trường vào `ListItem`, `ListHeader` hay biến thể vào `ListEntry` mà chưa phân loại
+/// thì không biên dịch được. Chi phí O(độ dài chữ được so), không cấp phát.
+fn classify_list_entry<Msg>(old: &ListEntry<Msg>, new: &ListEntry<Msg>) -> Invalidation {
+    match (old, new) {
+        (ListEntry::Header(old), ListEntry::Header(new)) => {
+            let ListHeader {
+                key: _,
+                title: old_title,
+                collapsed: old_collapsed,
+                on_toggle: _,
+            } = old;
+            let ListHeader {
+                key: _,
+                title: new_title,
+                collapsed: new_collapsed,
+                on_toggle: _,
+            } = new;
+            if old_title != new_title || old_collapsed != new_collapsed {
+                Invalidation::PAINT
+            } else {
+                Invalidation::NONE
+            }
+        }
+        (
+            ListEntry::Item {
+                item: old,
+                grouped: old_grouped,
+            },
+            ListEntry::Item {
+                item: new,
+                grouped: new_grouped,
+            },
+        ) => {
+            let ListItem {
+                key: _,
+                primary: old_primary,
+                secondary: old_secondary,
+                leading: old_leading,
+                trailing: old_trailing,
+                selected: old_selected,
+                on_select: _,
+                on_activate: _,
+            } = old;
+            let ListItem {
+                key: _,
+                primary: new_primary,
+                secondary: new_secondary,
+                leading: new_leading,
+                trailing: new_trailing,
+                selected: new_selected,
+                on_select: _,
+                on_activate: _,
+            } = new;
+            if old_primary != new_primary
+                || old_secondary != new_secondary
+                || old_leading != new_leading
+                || old_trailing != new_trailing
+                || old_selected != new_selected
+                || old_grouped != new_grouped
+            {
+                Invalidation::PAINT
+            } else {
+                Invalidation::NONE
+            }
+        }
+        (ListEntry::Header(_), ListEntry::Item { .. })
+        | (ListEntry::Item { .. }, ListEntry::Header(_)) => Invalidation::PAINT,
+    }
 }
 
 /// So hai thanh tab. `tabs` (số tab, thứ tự, khoá) và bề rộng tab đổi hình học bên trong node ⇒ `LAYOUT | PAINT`;
@@ -628,6 +732,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         pressed: old_pressed,
         focused: old_focused,
         hover_part: old_part,
+        active_item: old_active,
     } = old;
     let WidgetState {
         scroll_offset: new_scroll,
@@ -635,6 +740,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         pressed: new_pressed,
         focused: new_focused,
         hover_part: new_part,
+        active_item: new_active,
     } = new;
     let mut bits = Invalidation::NONE;
     if old_scroll != new_scroll {
@@ -644,6 +750,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         || old_pressed != new_pressed
         || old_focused != new_focused
         || old_part != new_part
+        || old_active != new_active
     {
         bits |= Invalidation::PAINT;
     }
@@ -863,6 +970,8 @@ mod tests {
             modal(Placement::Center, true),
             Element::canvas(canvas()),
             Element::tab_bar(tab_bar(&["a", "b"])),
+            Element::list(list_view(false)),
+            list_entry_el(item_entry("a")),
         ]
     }
 
@@ -922,10 +1031,48 @@ mod tests {
                     "kind.tab_bar.max_width",
                 ]
             }
+            ElementKind::ListEntry(entry) => match entry {
+                ListEntry::Header(header) => {
+                    let ListHeader {
+                        key: _,
+                        title: _,
+                        collapsed: _,
+                        on_toggle: _,
+                    } = header;
+                    &[
+                        "list.header.title",
+                        "list.header.collapsed",
+                        "list.header.on_toggle",
+                    ]
+                }
+                ListEntry::Item { item, grouped: _ } => {
+                    let ListItem {
+                        key: _,
+                        primary: _,
+                        secondary: _,
+                        leading: _,
+                        trailing: _,
+                        selected: _,
+                        on_select: _,
+                        on_activate: _,
+                    } = item;
+                    &[
+                        "list.item.primary",
+                        "list.item.secondary",
+                        "list.item.leading",
+                        "list.item.trailing",
+                        "list.item.selected",
+                        "list.item.on_select",
+                        "list.item.on_activate",
+                        "list.item.grouped",
+                    ]
+                }
+            },
             ElementKind::Panel
             | ElementKind::Row
             | ElementKind::Column
             | ElementKind::Stack
+            | ElementKind::List
             | ElementKind::ScrollView => &[],
         }
     }
@@ -989,13 +1136,14 @@ mod tests {
         ]
     }
 
-    fn state_fields(state: &WidgetState) -> [&'static str; 5] {
+    fn state_fields(state: &WidgetState) -> [&'static str; 6] {
         let WidgetState {
             scroll_offset: _,
             hovered: _,
             pressed: _,
             focused: _,
             hover_part: _,
+            active_item: _,
         } = state;
         [
             "state.scroll_offset",
@@ -1003,6 +1151,7 @@ mod tests {
             "state.pressed",
             "state.focused",
             "state.hover_part",
+            "state.active_item",
         ]
     }
 
@@ -1593,10 +1742,208 @@ mod tests {
         ]
     }
 
+    // -----------------------------------------------------------------------------------------
+    // Danh sách (U-LIST)
+    // -----------------------------------------------------------------------------------------
+
+    fn header_entry() -> ListEntry<Msg> {
+        ListEntry::Header(ListHeader {
+            key: crate::id::Key::new("h"),
+            title: "Nhóm".to_owned(),
+            collapsed: false,
+            on_toggle: Some(Msg::A),
+        })
+    }
+
+    fn item_entry(key: &str) -> ListEntry<Msg> {
+        ListEntry::Item {
+            item: ListItem::new(key, "Mục", Msg::A),
+            grouped: false,
+        }
+    }
+
+    fn list_entry_el(entry: ListEntry<Msg>) -> El {
+        Element::new(ElementKind::ListEntry(entry))
+    }
+
+    fn list_view(collapsed: bool) -> crate::widgets::list::ListView<Msg> {
+        use crate::widgets::list::{ListSection, ListView};
+        ListView::new(vec![
+            ListSection::new(
+                "s",
+                vec![
+                    ListItem::new("a", "A", Msg::A),
+                    ListItem::new("b", "B", Msg::A),
+                ],
+            )
+            .title("Nhóm")
+            .collapsed(collapsed)
+            .on_toggle(Msg::B),
+        ])
+    }
+
+    /// Hàng của danh sách: mọi trường nhìn thấy được cho `PAINT` (không bao giờ `LAYOUT`: hàng cao cố định); thông điệp
+    /// không cho bit nào.
+    fn list_rows() -> Vec<Row> {
+        let item = |f: fn(ListItem<Msg>) -> ListItem<Msg>| {
+            list_entry_el(ListEntry::Item {
+                item: f(ListItem::new("a", "Mục", Msg::A)),
+                grouped: false,
+            })
+        };
+        let header = |f: fn(ListHeader<Msg>) -> ListHeader<Msg>| {
+            list_entry_el(ListEntry::Header(f(match header_entry() {
+                ListEntry::Header(h) => h,
+                ListEntry::Item { .. } => unreachable!(),
+            })))
+        };
+        vec![
+            row(
+                "list.header.title",
+                header(|h| h),
+                header(|h| ListHeader {
+                    title: "Khác".to_owned(),
+                    ..h
+                }),
+                PAINT,
+            ),
+            row(
+                "list.header.collapsed",
+                header(|h| h),
+                header(|h| ListHeader {
+                    collapsed: true,
+                    ..h
+                }),
+                PAINT,
+            ),
+            row(
+                "list.header.on_toggle",
+                header(|h| h),
+                header(|h| ListHeader {
+                    on_toggle: Some(Msg::B),
+                    ..h
+                }),
+                NONE,
+            ),
+            row(
+                "list.header.on_toggle",
+                header(|h| h),
+                header(|h| ListHeader {
+                    on_toggle: None,
+                    ..h
+                }),
+                NONE,
+            ),
+            row(
+                "list.item.primary",
+                item(|i| i),
+                item(|i| ListItem {
+                    primary: "Khác".to_owned(),
+                    ..i
+                }),
+                PAINT,
+            ),
+            row(
+                "list.item.secondary",
+                item(|i| i),
+                item(|i| i.secondary("phụ")),
+                PAINT,
+            ),
+            row(
+                "list.item.leading",
+                item(|i| i),
+                item(|i| i.leading(badge(Icon::StatusWorking, ColorRole::Success))),
+                PAINT,
+            ),
+            row(
+                "list.item.leading",
+                item(|i| i.leading(badge(Icon::StatusWorking, ColorRole::Success))),
+                item(|i| i.leading(badge(Icon::StatusError, ColorRole::Success))),
+                PAINT,
+            ),
+            row(
+                "list.item.trailing",
+                item(|i| i),
+                item(|i| i.trailing("3")),
+                PAINT,
+            ),
+            row(
+                "list.item.selected",
+                item(|i| i),
+                item(|i| i.selected(true)),
+                PAINT,
+            ),
+            row(
+                "list.item.on_select",
+                item(|i| i),
+                item(|i| ListItem {
+                    on_select: Msg::B,
+                    ..i
+                }),
+                NONE,
+            ),
+            row(
+                "list.item.on_activate",
+                item(|i| i),
+                item(|i| i.on_activate(Msg::B)),
+                NONE,
+            ),
+            row(
+                "list.item.grouped",
+                list_entry_el(item_entry("a")),
+                list_entry_el(ListEntry::Item {
+                    item: ListItem::new("a", "Mục", Msg::A),
+                    grouped: true,
+                }),
+                PAINT,
+            ),
+        ]
+    }
+
+    #[test]
+    fn a_list_row_never_asks_for_layout() {
+        for r in list_rows() {
+            assert!(
+                !classify(&r.old, &r.new).intersects(LAYOUT),
+                "hàng `{}` cao cố định nên không được cho LAYOUT",
+                r.field
+            );
+        }
+    }
+
+    #[test]
+    fn swapping_a_header_for_an_item_is_a_paint_only_change() {
+        assert_eq!(
+            classify(
+                &list_entry_el(header_entry()),
+                &list_entry_el(item_entry("h"))
+            ),
+            PAINT
+        );
+        assert_eq!(
+            classify(
+                &list_entry_el(item_entry("h")),
+                &list_entry_el(header_entry())
+            ),
+            PAINT
+        );
+    }
+
+    #[test]
+    fn collapsing_a_section_is_structure_on_the_list_and_paint_on_its_header() {
+        let open = Element::list(list_view(false));
+        let shut = Element::list(list_view(true));
+        // Các mục biến mất: danh sách cha nhận `STRUCTURE` (con thêm, bớt).
+        assert!(classify(&open, &shut).contains(STRUCTURE));
+        // Tiêu đề (con đầu, cùng khoá) đổi chevron: chỉ `PAINT`.
+        assert_eq!(classify(&open.children()[0], &shut.children()[0]), PAINT);
+    }
+
     fn all_rows() -> Vec<Row> {
         let mut rows = element_rows();
         rows.extend(kind_rows());
         rows.extend(tab_bar_rows());
+        rows.extend(list_rows());
         rows.extend(style_rows());
         rows.extend(layout_rows());
         rows.extend(interaction_rows());
@@ -1651,7 +1998,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 10, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 12, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };
@@ -1704,6 +2051,7 @@ mod tests {
             pressed,
             focused,
             hover_part: None,
+            active_item: None,
         }
     }
 
@@ -1712,6 +2060,14 @@ mod tests {
         WidgetState {
             hover_part: part,
             ..st(0.0, true, false, false)
+        }
+    }
+
+    /// Danh sách có hàng hoạt động `key`.
+    fn on_item(key: Option<&str>) -> WidgetState {
+        WidgetState {
+            active_item: key.map(crate::id::Key::new),
+            ..st(0.0, false, false, false)
         }
     }
 
@@ -1768,6 +2124,15 @@ mod tests {
             ("state.hover_part", on_tab(Some(0)), on_tab(Some(1)), PAINT),
             // Rời thanh: `hovered` và `hover_part` cùng đổi, vẫn chỉ `PAINT`.
             ("state.hover_part", on_tab(Some(2)), base(), PAINT),
+            // Hàng hoạt động của danh sách đổi: chỉ vẽ lại (vòng focus quanh hàng khác); không đổi hình học.
+            ("state.active_item", base(), on_item(Some("a")), PAINT),
+            (
+                "state.active_item",
+                on_item(Some("a")),
+                on_item(Some("b")),
+                PAINT,
+            ),
+            ("state.active_item", on_item(Some("a")), base(), PAINT),
             // Tab dưới con trỏ đổi do cuộn: hợp hai bit.
             (
                 "state.hover_part",
@@ -1865,6 +2230,12 @@ mod tests {
         for s in samples() {
             expected.extend(kind_fields(s.kind()).iter().copied());
         }
+        // Tiêu đề nhóm cùng tag `list_entry` với mục nên không nằm trong `samples()`.
+        expected.extend(
+            kind_fields(list_entry_el(header_entry()).kind())
+                .iter()
+                .copied(),
+        );
         let mut covered: BTreeSet<&str> = all_rows().iter().map(|r| r.field).collect();
         covered.extend(state_rows().iter().map(|r| r.0));
         let missing: Vec<_> = expected.difference(&covered).collect();

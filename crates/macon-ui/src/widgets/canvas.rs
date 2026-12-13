@@ -439,12 +439,105 @@ pub(crate) struct Seen {
     pub(crate) capture: Option<Life>,
 }
 
-/// Chuỗi nhấp đang mở: đời của widget nhận lần nhấn gần nhất, số đếm, hẹn giờ 500 ms của UI.
-#[derive(Debug, Clone)]
-struct ClickTrack {
-    target: Life,
-    count: u32,
-    timer: TimerId,
+/// Vòng đời của chuỗi nhấp (nhấp đúp...), **một** máy trạng thái với **một** hàm chuyển ([`CanvasLife::click_step`]).
+/// Với hàng danh sách ([`CountOn::Complete`], số đếm quyết định thông điệp lúc nhả) chuỗi chỉ **tăng** khi một cú nhấp
+/// **hoàn tất** (nhả trong đúng đích đã nhấn): lần nhấn chỉ ghi số đếm *dự kiến* (`Pressed`), nên cú nhấn bị huỷ không bao
+/// giờ để lại gì cho lần nhấp sau. Canvas có bộ nhận, nút và thanh tab ([`CountOn::Press`]) giữ hợp đồng của
+/// `CanvasEvent::PointerButton` (U-CANVAS): đếm theo **lần nhấn** như hệ điều hành, nên lần nhấn là `Completed` ngay.
+///
+/// | Trạng thái         | Sự kiện                                    | Trạng thái kế                 | Ghi chú |
+/// |--------------------|--------------------------------------------|-------------------------------|---------|
+/// | bất kỳ             | `Press(t, Complete)`, đang `Completed(t, n)` | `Pressed(t, n + 1)`          | huỷ hẹn giờ của `Completed` |
+/// | bất kỳ             | `Press(t, Complete)`, còn lại              | `Pressed(t, 1)`               | nhấn khi đang `Pressed` (nhả bị mất) huỷ lần nhấn cũ |
+/// | bất kỳ             | `Press(t, Press)`                          | `Completed(t, n, hẹn 500 ms)` | `n` như trên; hết ngân sách hẹn giờ: `Idle` |
+/// | `Pressed(t, n)`    | `Complete(t)`                              | `Completed(t, n, hẹn 500 ms)` | hết ngân sách hẹn giờ: `Idle` (cú nhấp này vẫn tính) |
+/// | `Pressed(khác, _)` | `Complete(t)`                              | `Idle`                        | không phải cú nhấp |
+/// | `Idle`, `Completed`| `Complete(t)`                              | không đổi                     | canvas đã đếm lúc nhấn |
+/// | `Pressed`          | `CancelPress`                              | `Idle`                        | nhả ra ngoài đích |
+/// | `Idle`, `Completed`| `CancelPress`                              | không đổi                     | |
+/// | bất kỳ             | `Cut`                                      | `Idle`                        | nhấn đích không đếm nhấp hay thanh cuộn, mất focus cửa sổ, chạy lại engine |
+/// | bất kỳ             | `Lost(ids)`, đích có trong `ids`           | `Idle`                        | đích mất đời (gỡ, đặt lại) hoặc mất capture lúc đang nhấn (vô hiệu, modal mở, cuộn khỏi khung) |
+/// | `Completed(.., h)` | `Expire(h)`                                | `Idle`                        | hẹn giờ 500 ms bắn; `Pressed` không có hẹn giờ |
+///
+/// **Thứ tự hẹn giờ (huỷ → tạo)**: mọi bước đổi hẹn giờ đều `cancel` hẹn giờ cũ rồi mới `arm` hẹn giờ thay thế ([`ClickTimers`]),
+/// vì hẹn giờ cũ còn chiếm một chỗ của ngân sách hẹn giờ ở host. `arm` thất bại (hết ngân sách) thì chuỗi về `Idle`, cú nhấp
+/// vừa tính vẫn trả số đếm, và không còn hẹn giờ mồ côi nào: hẹn giờ cũ đã huỷ, mới không có. Áp cho mọi widget dùng chung
+/// cơ chế (canvas, nút, thanh tab, hàng danh sách).
+///
+/// Huỷ luôn về `Idle`, không về chuỗi trước: hẹn giờ của chuỗi trước đã bị huỷ lúc nhấn (nó có thể đã hết hạn lúc nhả),
+/// và một lần nhấn bị ngắt không phải là nhịp của nhấp đúp. Sai về phía an toàn: không bao giờ kích hoạt nhầm.
+#[derive(Debug, Clone, Default)]
+enum ClickChain {
+    #[default]
+    Idle,
+    Pressed {
+        target: Life,
+        count: u32,
+    },
+    Completed {
+        target: Life,
+        count: u32,
+        timer: TimerId,
+    },
+}
+
+/// Lần nhấn của một đích được đếm vào chuỗi lúc nào.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CountOn {
+    /// Khi cú nhấp hoàn tất (nhả trong đích): hàng danh sách.
+    Complete,
+    /// Ngay lúc nhấn: canvas có bộ nhận (hợp đồng U-CANVAS), nút, thanh tab.
+    Press,
+}
+
+/// Sự kiện của máy trạng thái chuỗi nhấp ([`ClickChain`]).
+#[derive(Debug)]
+pub(crate) enum ClickStep<'a> {
+    /// Nhấn nút chính trên đích đếm nhấp.
+    Press(&'a Life, CountOn),
+    /// Nhả nút chính trong đúng đích đã nhấn.
+    Complete(&'a Life),
+    /// Lần nhấn đang giữ bị huỷ nhưng chuỗi đã hoàn tất (nếu có) không bị đụng: nhả ra ngoài đích.
+    CancelPress,
+    /// Cắt cả chuỗi.
+    Cut,
+    /// Các id mất đời hoặc mất capture (gỡ, đặt lại, vô hiệu, modal mở, cuộn khỏi khung): chuỗi trên chúng về `Idle`.
+    Lost(&'a [WidgetId]),
+    /// Hẹn giờ nhấp đúp đã bắn.
+    Expire(TimerId),
+}
+
+/// Hẹn giờ 500 ms của chuỗi nhấp ở host, do nơi gọi [`CanvasLife::click_step`] cấp. Hàm chuyển **luôn** `cancel` hẹn giờ của
+/// chuỗi cũ **trước** khi `arm` hẹn giờ thay thế: hẹn giờ cũ còn chiếm một chỗ của ngân sách nên xin trước khi huỷ thì
+/// hết chỗ oan (lần nhấn kế tiếp bị tính lại từ 1 dù có thể dùng lại chỗ đó).
+pub(crate) trait ClickTimers {
+    /// Huỷ hẹn giờ của chuỗi cũ (đã bị bỏ khỏi chuỗi).
+    fn cancel(&mut self, timer: TimerId);
+    /// Hẹn giờ 500 ms mới, `None` nếu hết ngân sách hẹn giờ.
+    fn arm(&mut self) -> Option<TimerId>;
+}
+
+/// [`ClickTimers`] của `retire`: không có host trong tay, nên chỉ gom hẹn giờ cần huỷ; không bao giờ xin hẹn giờ mới.
+struct RetiredTimers(Vec<TimerId>);
+
+impl ClickTimers for RetiredTimers {
+    fn cancel(&mut self, timer: TimerId) {
+        self.0.push(timer);
+    }
+    fn arm(&mut self) -> Option<TimerId> {
+        None
+    }
+}
+
+/// [`ClickTimers`] cho bước không xin hẹn giờ mà hẹn giờ cũ (nếu có) không cần huỷ ở host: `Expire` (đã bắn) và chạy lại engine
+/// (hẹn giờ thuộc engine cũ).
+pub(crate) struct NoTimers;
+
+impl ClickTimers for NoTimers {
+    fn cancel(&mut self, _: TimerId) {}
+    fn arm(&mut self) -> Option<TimerId> {
+        None
+    }
 }
 
 /// Mọi trạng thái gắn theo đời canvas, ở **một** chỗ, với **một** hàm kết thúc đời ([`CanvasLife::retire`]):
@@ -472,7 +565,7 @@ struct ClickTrack {
 pub(crate) struct CanvasLife {
     slots: Mutex<HashMap<WidgetId, Slot>>,
     pub(crate) seen: Seen,
-    click: Option<ClickTrack>,
+    chain: ClickChain,
     click_count: u32,
     farewells: Vec<(Life, CanvasEvent)>,
     retired_timers: Vec<TimerId>,
@@ -483,7 +576,7 @@ impl Clone for CanvasLife {
         Self {
             slots: Mutex::new(self.slots().clone()),
             seen: self.seen.clone(),
-            click: self.click.clone(),
+            chain: self.chain.clone(),
             click_count: self.click_count,
             farewells: self.farewells.clone(),
             retired_timers: self.retired_timers.clone(),
@@ -526,14 +619,15 @@ impl CanvasLife {
                 self.farewells.push((life, event));
             }
         }
-        if self
-            .click
-            .as_ref()
-            .is_some_and(|track| gone.contains(&track.target.id))
-            && let Some(track) = self.click.take()
-        {
-            self.retired_timers.push(track.timer);
-        }
+        self.click_lost(gone);
+    }
+
+    /// Đích của chuỗi nhấp thuộc `gone` mất đời hoặc mất capture: chuỗi về `Idle`. Không có host trong tay, nên hẹn giờ của chuỗi
+    /// bị bỏ chờ `UiApp` huỷ ở host khi khung chốt ([`CanvasLife::take_retired_timers`]); không xin hẹn giờ mới.
+    pub(crate) fn click_lost(&mut self, gone: &[WidgetId]) {
+        let mut retired = RetiredTimers(Vec::new());
+        self.click_step(ClickStep::Lost(gone), &mut retired);
+        self.retired_timers.extend(retired.0);
     }
 
     /// Mọi thông báo mất trạng thái còn chờ, theo thứ tự (test).
@@ -564,36 +658,110 @@ impl CanvasLife {
         std::mem::take(&mut self.retired_timers)
     }
 
-    /// Lần nhấn trên đời `target`: số đếm (tiếp chuỗi nếu cùng đời và chuỗi còn, không thì 1) và hẹn giờ của chuỗi
-    /// cũ (cần huỷ). Chuỗi mới chỉ mở khi có hẹn giờ ([`CanvasLife::open_chain`]).
-    pub(crate) fn press_on(&mut self, target: &Life) -> (u32, Option<TimerId>) {
-        let previous = self.click.take();
-        let count = match &previous {
-            Some(track) if track.target == *target => track.count.saturating_add(1),
-            _ => 1,
+    /// **Hàm chuyển duy nhất** của chuỗi nhấp (bảng ở [`ClickChain`]); mọi chỗ đụng chuỗi đều đi qua đây. Hẹn giờ của chuỗi
+    /// cũ luôn được `timers.cancel` **trước** khi `timers.arm` xin hẹn giờ 500 ms thay thế (khi một cú nhấp được tính; `arm`
+    /// chỉ được gọi khi cần, `None` nếu hết ngân sách thì chuỗi về `Idle` và không còn hẹn giờ nào). Trả số đếm (`Press`: của
+    /// lần nhấn, dự kiến với `CountOn::Complete`; `Complete`: của cú nhấp vừa hoàn tất, `None` nếu không phải cú nhấp).
+    pub(crate) fn click_step(
+        &mut self,
+        step: ClickStep<'_>,
+        timers: &mut impl ClickTimers,
+    ) -> Option<u32> {
+        let previous = std::mem::take(&mut self.chain);
+        let old = match &previous {
+            ClickChain::Completed { timer, .. } => Some(*timer),
+            ClickChain::Idle | ClickChain::Pressed { .. } => None,
         };
-        self.click_count = count;
-        (count, previous.map(|track| track.timer))
-    }
-
-    /// Mở chuỗi nhấp trên `target` với hẹn giờ `timer`.
-    pub(crate) fn open_chain(&mut self, target: Life, count: u32, timer: TimerId) {
-        self.click = Some(ClickTrack {
-            target,
-            count,
-            timer,
-        });
-    }
-
-    /// Cắt chuỗi nhấp (nhấn chỗ không đếm nhấp, mất focus cửa sổ); trả hẹn giờ cần huỷ.
-    pub(crate) fn drop_chain(&mut self) -> Option<TimerId> {
-        self.click.take().map(|track| track.timer)
-    }
-
-    /// Hẹn giờ nhấp đúp `id` đã bắn: chuỗi của nó hết hạn (`click_count` giữ giá trị của lần nhấn gần nhất).
-    pub(crate) fn click_timer_fired(&mut self, id: TimerId) {
-        if self.click.as_ref().is_some_and(|track| track.timer == id) {
-            self.click = None;
+        match step {
+            ClickStep::Press(target, on) => {
+                let count = match &previous {
+                    ClickChain::Completed {
+                        target: last,
+                        count,
+                        ..
+                    } if last == target => count.saturating_add(1),
+                    _ => 1,
+                };
+                self.click_count = count;
+                // Huỷ trước, xin sau: thứ tự này là hợp đồng của hàm.
+                if let Some(timer) = old {
+                    timers.cancel(timer);
+                }
+                match on {
+                    CountOn::Complete => {
+                        self.chain = ClickChain::Pressed {
+                            target: target.clone(),
+                            count,
+                        };
+                    }
+                    CountOn::Press => {
+                        if let Some(timer) = timers.arm() {
+                            self.chain = ClickChain::Completed {
+                                target: target.clone(),
+                                count,
+                                timer,
+                            };
+                        }
+                    }
+                }
+                Some(count)
+            }
+            ClickStep::Complete(target) => match previous {
+                ClickChain::Pressed {
+                    target: pressed,
+                    count,
+                } if pressed == *target => {
+                    // `Pressed` không có hẹn giờ: không có gì để huỷ trước khi xin.
+                    if let Some(timer) = timers.arm() {
+                        self.chain = ClickChain::Completed {
+                            target: pressed,
+                            count,
+                            timer,
+                        };
+                    }
+                    Some(count)
+                }
+                ClickChain::Pressed { .. } => None,
+                other @ (ClickChain::Idle | ClickChain::Completed { .. }) => {
+                    self.chain = other;
+                    None
+                }
+            },
+            ClickStep::CancelPress => {
+                if !matches!(previous, ClickChain::Pressed { .. }) {
+                    self.chain = previous;
+                }
+                None
+            }
+            ClickStep::Cut => {
+                if let Some(timer) = old {
+                    timers.cancel(timer);
+                }
+                None
+            }
+            ClickStep::Lost(gone) => {
+                let ended = match &previous {
+                    ClickChain::Idle => false,
+                    ClickChain::Pressed { target, .. } | ClickChain::Completed { target, .. } => {
+                        gone.contains(&target.id)
+                    }
+                };
+                if ended {
+                    if let Some(timer) = old {
+                        timers.cancel(timer);
+                    }
+                } else {
+                    self.chain = previous;
+                }
+                None
+            }
+            ClickStep::Expire(id) => {
+                // Hẹn giờ đã bắn: không còn gì để huỷ ở host.
+                if old != Some(id) {
+                    self.chain = previous;
+                }
+                None
+            }
         }
     }
 
@@ -1179,10 +1347,9 @@ mod tests {
             hover: Some(life(1)),
             capture: Some(life(1)),
         };
-        let (count, old) = store.press_on(&life(1));
-        assert_eq!((count, old), (1, None));
         let t = timer();
-        store.open_chain(life(1), count, t);
+        press(&mut store, &life(1));
+        assert_eq!(complete(&mut store, &life(1), Some(t)), Some(1));
 
         store.retire(&[id()]);
         assert_eq!(store.hit(&life(1), &key()), None, "lệnh vẽ");
@@ -1204,7 +1371,7 @@ mod tests {
                 && store.seen.capture.is_none()
         );
         assert_eq!(store.take_retired_timers(), [t], "hẹn của chuỗi nhấp");
-        assert_eq!(store.press_on(&life(1)), (1, None), "chuỗi nhấp đã huỷ");
+        assert_eq!(press(&mut store, &life(1)), 1, "chuỗi nhấp đã huỷ");
         assert_eq!(
             store.hit(&other, &key()),
             Some(red()),
@@ -1212,22 +1379,195 @@ mod tests {
         );
     }
 
+    /// Host hẹn giờ giả: ghi thứ tự `cancel`/`arm`, cấp `next` cho lần `arm` kế (`None`: hết ngân sách).
+    #[derive(Default)]
+    struct Timers {
+        next: Option<TimerId>,
+        log: Vec<String>,
+    }
+
+    impl Timers {
+        fn with(next: Option<TimerId>) -> Self {
+            Self {
+                next,
+                log: Vec::new(),
+            }
+        }
+
+        fn cancelled(&self) -> Vec<String> {
+            self.log
+                .iter()
+                .filter(|op| op.starts_with("cancel"))
+                .cloned()
+                .collect()
+        }
+    }
+
+    impl ClickTimers for Timers {
+        fn cancel(&mut self, timer: TimerId) {
+            self.log.push(format!("cancel {timer:?}"));
+        }
+        fn arm(&mut self) -> Option<TimerId> {
+            let timer = self.next.take();
+            self.log.push(format!("arm {}", timer.is_some()));
+            timer
+        }
+    }
+
+    fn press(store: &mut CanvasLife, target: &Life) -> u32 {
+        store
+            .click_step(
+                ClickStep::Press(target, CountOn::Complete),
+                &mut Timers::default(),
+            )
+            .expect("đích đếm nhấp")
+    }
+
+    fn press_counted(store: &mut CanvasLife, target: &Life, timer: Option<TimerId>) -> u32 {
+        store
+            .click_step(
+                ClickStep::Press(target, CountOn::Press),
+                &mut Timers::with(timer),
+            )
+            .expect("đích đếm nhấp")
+    }
+
+    fn complete(store: &mut CanvasLife, target: &Life, timer: Option<TimerId>) -> Option<u32> {
+        store.click_step(ClickStep::Complete(target), &mut Timers::with(timer))
+    }
+
+    /// Bước không xin hẹn giờ: trả các hẹn giờ đã huỷ.
+    fn step(store: &mut CanvasLife, step: ClickStep<'_>) -> Vec<String> {
+        let mut timers = Timers::default();
+        store.click_step(step, &mut timers);
+        timers.cancelled()
+    }
+
     #[test]
     fn a_click_chain_counts_on_the_same_life_only() {
         let mut store = CanvasLife::default();
         let t = timer();
-        store.open_chain(life(1), 1, t);
-        assert_eq!(store.press_on(&life(1)), (2, Some(t)), "cùng đời: đếm tiếp");
-        store.open_chain(life(1), 2, t);
-        assert_eq!(
-            store.press_on(&life(2)),
-            (1, Some(t)),
-            "đời mới cùng id: về 1"
-        );
-        store.open_chain(life(2), 1, t);
-        store.click_timer_fired(t);
-        assert_eq!(store.press_on(&life(2)), (1, None), "hết hạn");
+        assert_eq!(press(&mut store, &life(1)), 1);
+        assert_eq!(complete(&mut store, &life(1), Some(t)), Some(1));
+        assert_eq!(press(&mut store, &life(1)), 2, "cùng đời: đếm tiếp");
+        assert_eq!(complete(&mut store, &life(1), Some(t)), Some(2));
+        assert_eq!(press(&mut store, &life(2)), 1, "đời mới cùng id: về 1");
+        assert_eq!(complete(&mut store, &life(2), Some(t)), Some(1));
+        step(&mut store, ClickStep::Expire(t));
+        assert_eq!(press(&mut store, &life(2)), 1, "hết hạn");
         assert_eq!(store.click_count(), 1);
+    }
+
+    #[test]
+    fn only_a_completed_press_extends_the_chain() {
+        let t = timer();
+        // Nhấn rồi nhả ra ngoài: lần nhấn kế tiếp là lần 1.
+        let mut store = CanvasLife::default();
+        press(&mut store, &life(1));
+        step(&mut store, ClickStep::CancelPress);
+        assert_eq!(press(&mut store, &life(1)), 1);
+        // Nhả trên đích khác với đích đã nhấn: không phải cú nhấp, chuỗi về `Idle`.
+        let mut store = CanvasLife::default();
+        press(&mut store, &life(1));
+        assert_eq!(complete(&mut store, &life(2), Some(t)), None);
+        assert_eq!(press(&mut store, &life(1)), 1);
+        // Chuỗi đang mở rồi nhấn lần hai bị huỷ: về `Idle` chứ không về chuỗi cũ (hẹn giờ cũ đã trả lúc nhấn).
+        let mut store = CanvasLife::default();
+        press(&mut store, &life(1));
+        complete(&mut store, &life(1), Some(t));
+        let mut timers = Timers::default();
+        let second = store.click_step(ClickStep::Press(&life(1), CountOn::Complete), &mut timers);
+        assert_eq!(second, Some(2));
+        assert_eq!(
+            timers.cancelled(),
+            [format!("cancel {t:?}")],
+            "hẹn của chuỗi cũ bị huỷ lúc nhấn"
+        );
+        step(&mut store, ClickStep::CancelPress);
+        assert_eq!(press(&mut store, &life(1)), 1);
+        // Nhấn khi đang `Pressed` (nhả bị mất): huỷ lần nhấn cũ, không cộng dồn.
+        let mut store = CanvasLife::default();
+        press(&mut store, &life(1));
+        assert_eq!(press(&mut store, &life(1)), 1);
+        // Hết ngân sách hẹn giờ: cú nhấp này vẫn tính, nhưng chuỗi không mở.
+        let mut store = CanvasLife::default();
+        press(&mut store, &life(1));
+        assert_eq!(complete(&mut store, &life(1), None), Some(1));
+        assert_eq!(press(&mut store, &life(1)), 1);
+        // `Cut` (nhấn chỗ không đếm nhấp, mất focus cửa sổ) cắt chuỗi và trả hẹn giờ để huỷ.
+        let mut store = CanvasLife::default();
+        press(&mut store, &life(1));
+        complete(&mut store, &life(1), Some(t));
+        let cut = step(&mut store, ClickStep::Cut);
+        assert_eq!(cut, [format!("cancel {t:?}")]);
+        assert_eq!(press(&mut store, &life(1)), 1);
+        // `Lost` của đích đang `Pressed` (mất capture) về `Idle`; của đích khác không đụng chuỗi.
+        let mut store = CanvasLife::default();
+        press(&mut store, &life(1));
+        step(
+            &mut store,
+            ClickStep::Lost(&[WidgetId::root().positional_child(9)]),
+        );
+        assert_eq!(
+            complete(&mut store, &life(1), Some(t)),
+            Some(1),
+            "đích khác"
+        );
+        let mut store = CanvasLife::default();
+        press(&mut store, &life(1));
+        step(&mut store, ClickStep::Lost(&[life(1).id]));
+        assert_eq!(complete(&mut store, &life(1), Some(t)), None, "mất capture");
+    }
+
+    /// Mọi bước vừa huỷ hẹn giờ cũ vừa xin hẹn giờ mới phải huỷ **trước** (hẹn giờ cũ còn chiếm chỗ của ngân sách).
+    #[test]
+    fn a_step_cancels_the_old_timer_before_it_arms_a_new_one() {
+        use crate::app::UiHost;
+        let mut host = crate::testing::FakeHost::new();
+        let d = std::time::Duration::from_millis(500);
+        let (t1, t2) = (
+            host.set_timer_after(d).expect("hẹn được"),
+            host.set_timer_after(d).expect("hẹn được"),
+        );
+        assert_ne!(t1, t2);
+        let mut store = CanvasLife::default();
+        assert_eq!(press_counted(&mut store, &life(1), Some(t1)), 1);
+        let mut timers = Timers::with(Some(t2));
+        let count = store.click_step(ClickStep::Press(&life(1), CountOn::Press), &mut timers);
+        assert_eq!(count, Some(2));
+        assert_eq!(
+            timers.log,
+            [format!("cancel {t1:?}"), "arm true".to_owned()],
+            "huỷ → tạo"
+        );
+        // Xin hẹn giờ thất bại: cú nhấp vẫn tính, chuỗi về `Idle`, không giữ hẹn giờ mồ côi (cũ đã huỷ, mới không có).
+        let mut timers = Timers::with(None);
+        let count = store.click_step(ClickStep::Press(&life(1), CountOn::Press), &mut timers);
+        assert_eq!(count, Some(3));
+        assert_eq!(
+            timers.log,
+            [format!("cancel {t2:?}"), "arm false".to_owned()]
+        );
+        assert_eq!(
+            press_counted(&mut store, &life(1), None),
+            1,
+            "chuỗi đã `Idle`"
+        );
+    }
+
+    #[test]
+    fn a_canvas_counts_at_the_press_and_a_cancelled_press_keeps_its_chain() {
+        // Hợp đồng U-CANVAS: lần nhấn đã đếm dù nhả ra ngoài.
+        let t = timer();
+        let mut store = CanvasLife::default();
+        assert_eq!(press_counted(&mut store, &life(1), Some(t)), 1);
+        step(&mut store, ClickStep::CancelPress);
+        assert_eq!(
+            complete(&mut store, &life(1), None),
+            None,
+            "nhả không đụng chuỗi"
+        );
+        assert_eq!(press_counted(&mut store, &life(1), Some(t)), 2);
     }
 
     #[test]

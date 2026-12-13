@@ -14,6 +14,7 @@ use crate::id::Key;
 use crate::layouts::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::ColorRole;
 use crate::widgets::canvas::Canvas;
+use crate::widgets::list::ListEntry;
 use crate::widgets::modal::Placement;
 use crate::widgets::tabs::TabBar;
 
@@ -156,6 +157,12 @@ pub enum ElementKind<Msg> {
     },
     /// Thanh tab (U-TABS): phần tử lá; các tab là vùng con do `widgets::tabs::TabStrip` tính.
     TabBar(TabBar<Msg>),
+    /// Danh sách có nhóm (U-LIST): vùng chứa xếp các [`ElementKind::ListEntry`] theo cột; dựng bằng
+    /// [`Element::list`]. Focus được (một điểm dừng của Tab cho cả danh sách).
+    List,
+    /// Một hàng của danh sách (U-LIST): tiêu đề nhóm hoặc mục; phần tử lá cao `controls.list_row_height`, dựng bởi
+    /// [`Element::list`].
+    ListEntry(ListEntry<Msg>),
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -172,6 +179,8 @@ impl<Msg> ElementKind<Msg> {
             Self::Modal { .. } => "modal",
             Self::Canvas { .. } => "canvas",
             Self::TabBar(_) => "tab_bar",
+            Self::List => crate::widgets::list::LIST_TAG,
+            Self::ListEntry(_) => crate::widgets::list::ENTRY_TAG,
         }
     }
 }
@@ -574,7 +583,7 @@ impl<Msg> Element<Msg> {
         self.interaction
             .focusable
             .unwrap_or_else(|| match &self.kind {
-                ElementKind::Button { .. } | ElementKind::TabBar(_) => true,
+                ElementKind::Button { .. } | ElementKind::TabBar(_) | ElementKind::List => true,
                 // Mặc định của canvas: `Canvas::focusable`, không đặt thì theo có bộ nhận sự kiện hay không.
                 ElementKind::Canvas { canvas } => canvas.is_focusable(),
                 ElementKind::Label { .. }
@@ -583,6 +592,7 @@ impl<Msg> Element<Msg> {
                 | ElementKind::Column
                 | ElementKind::Stack
                 | ElementKind::ScrollView
+                | ElementKind::ListEntry(_)
                 | ElementKind::Modal { .. } => false,
             })
     }
@@ -636,10 +646,18 @@ impl<Msg> Element<Msg> {
         self
     }
 
-    /// Experimental: Bật/tắt vô hiệu.
+    /// Experimental: Bật/tắt vô hiệu. Trên một node `list` (xem [`Element::list`]) nó đặt vô hiệu cho cả các hàng **đang có** của
+    /// danh sách (hàng là widget riêng, không thừa hưởng vô hiệu từ cha); hàng thêm sau bằng `with_child` không được đặt.
     #[must_use]
     pub fn disabled(mut self, yes: bool) -> Self {
         self.style.disabled = yes;
+        if matches!(self.kind, ElementKind::List) {
+            for child in &mut self.children {
+                if matches!(child.kind, ElementKind::ListEntry(_)) {
+                    child.style.disabled = yes;
+                }
+            }
+        }
         self
     }
 

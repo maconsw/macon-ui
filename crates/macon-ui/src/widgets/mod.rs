@@ -38,10 +38,16 @@
 //!
 //! `scroll.rs` (U7) là phần riêng của `ScrollView` (cũng là biến thể sẵn có): thanh cuộn, và các bước chốt khung của cuộn;
 //! phần layout nằm ở `layouts.rs`, phần input (con lăn, phím, kéo thanh cuộn) ở `dispatch.rs`.
+//!
+//! `list.rs` (U-LIST) là danh sách có nhóm và mục hoạt động: node `list` (focus được, một điểm dừng Tab) chứa các hàng
+//! `list_entry` là con có khoá. Hàng không focus được nhưng là đích con trỏ, nên hit-test, hover, nhấn, modal đều dùng đúng
+//! một định nghĩa vùng của `InputIndex`. Hàng hoạt động (`WidgetState::active_item`), vòng focus vẽ trong hàng đó, phím mũi tên
+//! và việc cuộn vào khung (qua `ScrollIntent`) nằm ở mục "Danh sách" của `//!` `dispatch`.
 
 pub mod button;
 pub mod canvas;
 pub mod label;
+pub mod list;
 pub mod modal;
 pub mod panel;
 pub mod scroll;

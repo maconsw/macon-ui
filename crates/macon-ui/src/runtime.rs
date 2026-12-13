@@ -133,6 +133,11 @@ pub struct WidgetState {
     /// hover và nút đóng của tab đó). `None` khi không hover, khi con trỏ ở chỗ không phải tab (nút cuộn) và với
     /// mọi widget không có vùng con.
     pub hover_part: Option<usize>,
+    /// Hàng hoạt động của `list` (khoá của hàng, có thể là tiêu đề nhóm): hàng mà bàn phím đang trỏ tới và vòng focus vẽ
+    /// quanh. Tách khỏi mục **chọn** (`ListItem::selected`, do app giữ). Giá trị đã chốt luôn trỏ vào một hàng đang có
+    /// (`dispatch::settle_active`); `None` với widget không phải danh sách hoặc danh sách rỗng. Chỉ `set_active_item` đổi
+    /// nó (H5).
+    pub active_item: Option<Key>,
 }
 
 /// Experimental: Kết quả của [`Ui::on_platform_event`].
@@ -551,6 +556,18 @@ impl UiRuntime {
         }
         self.hover = id;
         true
+    }
+
+    /// Đặt hàng hoạt động (`WidgetState::active_item`) của danh sách `id`; `true` nếu có đổi (cho bit `PAINT`: vòng focus
+    /// của hàng). Không cần layout lại: hình học không phụ thuộc nó. Chỉ có hiệu lực với widget có trong runtime.
+    pub(crate) fn set_active_item(&mut self, id: &WidgetId, active: Option<Key>) -> bool {
+        match self.states.get_mut(id) {
+            Some(entry) if entry.state.active_item != active => {
+                entry.state.active_item = active;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Đặt vùng con đang được trỏ (`WidgetState::hover_part`) của widget **đang hover**; `true` nếu có đổi.
