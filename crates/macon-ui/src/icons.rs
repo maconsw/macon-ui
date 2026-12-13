@@ -21,7 +21,7 @@
 use crate::engine::display_list::{DisplayList, RectPrimitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::engine::text::TextStyle;
-use crate::layouts::TextMeasure;
+use crate::layouts::{MAX_DIMENSION, TextMeasure};
 use crate::themes::Theme;
 
 /// Bề dày nét vẽ bằng hình chữ nhật (dp), trước khi làm tròn thành pixel vật lý.
@@ -40,10 +40,12 @@ const MENU_STEP_RATIO: f32 = 0.25;
 const MENU_MIN_PX: f32 = 5.0;
 
 /// Đặt một đoạn dài `len` (pixel, số nguyên) quanh tâm `centre` (pixel) trong `[lo, hi]` (pixel nguyên,
-/// `lo < hi`): làm tròn vào lưới, kẹp để nằm trọn trong khoảng, không bao giờ đảo thứ tự. Trả `(đầu, cuối)`.
+/// `lo < hi`, hữu hạn và trong `[-MAX_DIMENSION, MAX_DIMENSION]`): làm tròn vào lưới, kẹp để nằm trọn trong
+/// khoảng. Dùng `min`/`max` (không dùng `f32::clamp`, vốn panic khi cận đảo) nên không bao giờ panic.
+/// Trả `(đầu, cuối)`.
 fn place(centre: f32, len: f32, lo: f32, hi: f32) -> (f32, f32) {
-    let len = len.clamp(1.0, hi - lo);
-    let a = (centre - len / 2.0).round().clamp(lo, hi - len);
+    let len = len.max(1.0).min(hi - lo);
+    let a = (centre - len / 2.0).round().max(lo).min(hi - len);
     (a, a + len)
 }
 
@@ -153,7 +155,9 @@ impl Icon {
     /// Experimental: Như [`Icon::paint`] nhưng đặt nét vẽ bằng hình chữ nhật trên lưới pixel vật lý theo
     /// `scale_factor` (pixel vật lý trên dp); giá trị không hợp lệ thì coi là 1. Hình chữ nhật nằm trọn trong
     /// `rect` (sai số làm tròn `f32`); chữ: hộp chữ đo được canh giữa `rect`, gốc của hộp bị kẹp để nằm trong
-    /// `rect` nếu số đo lớn hơn `rect`. Nếu toạ độ tính ra không hữu hạn (ví dụ `x + width` tràn) thì không vẽ gì.
+    /// `rect` nếu số đo lớn hơn `rect`. Nếu toạ độ tính ra không hữu hạn (ví dụ `x + width` tràn), hoặc (icon
+    /// hình chữ nhật) có toạ độ hay kích thước theo pixel vượt `±MAX_DIMENSION` (ví dụ `rect` cực lớn nhân với
+    /// `scale_factor`), thì không vẽ gì.
     pub fn paint_scaled(
         self,
         rect: Rect,
@@ -194,8 +198,8 @@ impl Icon {
                 return;
             }
             let origin = Point::new(
-                (cx - w / 2.0).clamp(x, right),
-                (cy - h / 2.0).clamp(y, bottom),
+                (cx - w / 2.0).max(x).min(right),
+                (cy - h / 2.0).max(y).min(bottom),
             );
             if origin.x.is_finite() && origin.y.is_finite() {
                 out.push_text(TextPrimitive::new(origin, glyph, color, style));
@@ -207,23 +211,36 @@ impl Icon {
         // trọn các pixel nguyên là `[x0, x1] × [y0, y1]`.
         let (px_x0, px_x1) = ((x * scale).ceil(), (right * scale).floor());
         let (px_y0, px_y1) = ((y * scale).ceil(), (bottom * scale).floor());
-        let finite =
-            px_x0.is_finite() && px_x1.is_finite() && px_y0.is_finite() && px_y1.is_finite();
-        if !(finite && px_x1 > px_x0 && px_y1 > px_y0) {
+        let side_px = side * scale;
+        // Mọi đại lượng theo pixel phải hữu hạn và trong khoảng hợp lý TRƯỚC khi tính tiếp: `rect` hữu hạn nhân
+        // với `scale_factor` vẫn có thể tràn thành vô cực (rồi `hi - lo` thành vô cực, các phép kẹp ra NaN).
+        // Trong `±MAX_DIMENSION` thì mọi số nguyên pixel còn biểu diễn đúng trong `f32` và mọi hiệu đều hữu hạn.
+        let in_range = |v: f32| v.abs() <= MAX_DIMENSION; // NaN và vô cực đều không qua.
+        if !(in_range(px_x0)
+            && in_range(px_x1)
+            && in_range(px_y0)
+            && in_range(px_y1)
+            && side_px.is_finite()
+            && px_x1 > px_x0
+            && px_y1 > px_y0)
+        {
             return;
         }
         let (mid_x, mid_y) = ((px_x0 + px_x1) / 2.0, (px_y0 + px_y1) / 2.0);
-        let side_px = side * scale;
-        let stroke = (STROKE_DP * scale).round().max(1.0);
+        let stroke = (STROKE_DP * scale).round().clamp(1.0, MAX_DIMENSION);
         let mut fill = |left: f32, top: f32, rt: f32, bot: f32| {
             if rt > left && bot > top {
-                out.push_rect(RectPrimitive::new(
-                    Rect::new(
-                        Point::new(left / scale, top / scale),
-                        Size::new((rt - left) / scale, (bot - top) / scale),
-                    ),
-                    color,
-                ));
+                let r = Rect::new(
+                    Point::new(left / scale, top / scale),
+                    Size::new((rt - left) / scale, (bot - top) / scale),
+                );
+                // `scale` rất nhỏ làm phép chia tràn: không phát primitive không hữu hạn.
+                let finite = [r.origin.x, r.origin.y, r.size.width, r.size.height]
+                    .iter()
+                    .all(|v| v.is_finite());
+                if finite {
+                    out.push_rect(RectPrimitive::new(r, color));
+                }
             }
         };
         match self {
@@ -254,7 +271,7 @@ impl Icon {
                     .max(bar + 1.0)
                     .min(((span_y - bar) / 2.0).floor());
                 let total = 2.0 * step + bar;
-                let top = (mid_y - total / 2.0).round().clamp(px_y0, px_y1 - total);
+                let top = (mid_y - total / 2.0).round().max(px_y0).min(px_y1 - total);
                 for i in 0..3 {
                     let t = top + step * i as f32;
                     fill(x0, t, x1, t + bar);
