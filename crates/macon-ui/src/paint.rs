@@ -13,7 +13,10 @@
 //! Engine không có transform và clip lồng nhau là giao các vùng, nên paint không dựng cây clip theo cây
 //! phần tử. Mỗi phần tử mang sẵn vùng thấy được đã giao với mọi tổ tiên ([`LayoutNode::clip`]); các lệnh
 //! liên tiếp có cùng vùng thành một nhóm `ClipGroup` **ở cấp trên cùng**, khi vùng đổi thì mở nhóm mới để
-//! giữ nguyên thứ tự vẽ. Vì vậy độ sâu `ClipGroup` luôn là 1 (không bao giờ lồng).
+//! giữ nguyên thứ tự vẽ. Vì vậy các nhóm clip **do paint dựng** luôn ở cấp trên cùng (không bao giờ lồng nhau). Ngoại
+//! lệ duy nhất là nội dung của một `Canvas`: nó nằm trong một `ClipGroup` riêng (cắt theo rect canvas giao với
+//! clip tổ tiên, cũng ở cấp trên cùng), còn danh sách painter của app có thể mang `ClipGroup` lồng tiếp; độ sâu tổng
+//! vượt giới hạn của engine là [`PaintError::Clip`].
 //!
 //! # Màu chữ
 //! Chữ mặc định lấy màu "trên" nền (`on_background`, `on_surface`, `on_primary`) của tổ tiên gần nhất có
@@ -34,7 +37,7 @@ use crate::layouts::{Insets, LayoutNode, LayoutTree, effective_padding, snap_to_
 use crate::runtime::UiRuntime;
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::tabs::{TabFrame, TabFrames};
-use crate::widgets::{button, label, panel, scroll, tabs};
+use crate::widgets::{button, canvas, label, panel, scroll, tabs};
 use std::fmt;
 
 /// Experimental: Đầu vào của [`paint`].
@@ -83,12 +86,22 @@ impl<'a> PaintInput<'a> {
 pub enum PaintError {
     /// Không dựng được nhóm clip (hình hỏng hoặc lồng quá `MAX_CLIP_DEPTH`).
     Clip(String),
+    /// Một `Canvas` trong cây chưa có đời trong `runtime`: người gọi chưa [`UiRuntime::reconcile`] cây này (hoặc
+    /// reconcile cây khác). Không có đời thì không có chỗ giữ bộ nhớ đệm, và painter sẽ chạy ở mỗi lần `paint`, trái
+    /// hợp đồng của `Canvas` (xem [`crate::widgets::canvas`]), nên `paint` từ chối thay vì vẽ.
+    NotReconciled(WidgetId),
 }
 
 impl fmt::Display for PaintError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Clip(why) => write!(f, "nhóm clip không hợp lệ: {why}"),
+            Self::NotReconciled(id) => {
+                write!(
+                    f,
+                    "canvas {id} chưa có trong runtime: cần reconcile cây trước khi vẽ"
+                )
+            }
         }
     }
 }
@@ -105,7 +118,14 @@ impl std::error::Error for PaintError {}
 /// - Trạng thái hover/pressed lấy từ `runtime` (theo `WidgetId` của layout).
 /// - Layout rỗng trả danh sách rỗng.
 ///
-/// Lỗi: [`PaintError::Clip`] nếu một vùng clip không hữu hạn.
+/// Tiền điều kiện: nếu cây có [`Canvas`](crate::widgets::canvas::Canvas) thì `runtime` phải đã
+/// [`reconcile`](UiRuntime::reconcile) chính cây này (canvas giữ bộ nhớ đệm lệnh vẽ theo đời do `reconcile` cấp).
+///
+/// Lỗi:
+/// - [`PaintError::Clip`] nếu một vùng clip không hữu hạn, hoặc danh sách do painter của một `Canvas` trả mang clip
+///   lồng đã đủ sâu để nhóm clip của canvas bọc ngoài vượt giới hạn độ sâu của engine.
+/// - [`PaintError::NotReconciled`] nếu một canvas hiển thị chưa có đời trong `runtime` (chưa `reconcile`). Painter của
+///   canvas đó không được gọi.
 pub fn paint<Msg>(
     root: &Element<Msg>,
     layout: &LayoutTree,
@@ -196,6 +216,10 @@ pub(crate) fn paint_frames<Msg>(
                 | ElementKind::Column
                 | ElementKind::Stack
                 | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
+                ElementKind::Canvas { canvas: spec } => {
+                    canvas::paint(&mut painter, &ctx, spec, input, runtime)?;
+                    None
+                }
                 ElementKind::TabBar(bar) => {
                     // Khung đã vẽ của thanh: dựng một lần từ node (rect, clip), `scroll_offset` và tab hover
                     // (`hover_part`, `UiApp` ghi ngay trước khi vẽ); vẽ theo nó và trả nó cho `UiApp` (hit-test).
@@ -242,6 +266,10 @@ pub(crate) fn paint_frames<Msg>(
         painter.set_clip(ring.clip);
         painter.rect(ring.rect);
     }
+    // Bộ nhớ đệm của canvas không còn trong cây (biến mất hoặc đổi loại: K1) thì bỏ.
+    runtime
+        .canvas_life()
+        .retain(|id| layout.get(id).is_some_and(|node| node.tag == "canvas"));
     painter.finish().map(|list| (list, frames))
 }
 
@@ -295,6 +323,7 @@ fn focus_ring<Msg>(
         ElementKind::Panel => theme.radius.medium,
         ElementKind::Button { .. } => theme.radius.small,
         ElementKind::Label { .. }
+        | ElementKind::Canvas { .. }
         | ElementKind::Row
         | ElementKind::Column
         | ElementKind::Stack
@@ -424,6 +453,13 @@ impl<'a> Painter<'a> {
     /// Thêm đoạn chữ.
     pub(crate) fn text(&mut self, text: TextPrimitive) {
         self.push(Primitive::Text(text));
+    }
+
+    /// Thêm một nhóm clip dựng sẵn (canvas): nhóm đã mang vùng clip của riêng nó nên được đặt ở cấp trên
+    /// cùng, không bọc thêm clip của nút. Nội dung được chuyển vào, không clone.
+    pub(crate) fn clip_group(&mut self, group: ClipGroup) {
+        self.set_clip(None);
+        self.push(Primitive::Clip(group));
     }
 
     fn push(&mut self, primitive: Primitive) {

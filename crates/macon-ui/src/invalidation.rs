@@ -34,6 +34,8 @@
 //! | `Label.text`, `Button.label` | `LAYOUT \| PAINT` |
 //! | `Button.on_press`: `Some` ↔ `None` | `PAINT` |
 //! | `Button.on_press`: giá trị `Msg` khác | không bit nào (chỉ mục input dựng lại mỗi lần cây được thay) |
+//! | `Canvas.paint_key`; `Canvas.focusable` (hiệu lực: đã tính mặc định theo `on_event`) | `PAINT` |
+//! | `Canvas.painter`, `Canvas.on_event` (closure khác), `Canvas.cursor`, `Canvas.key_capture`, `Canvas.ime_cursor_area` | không bit nào (painter chạy lại theo K1–K8, không theo closure; bốn trường còn lại chỉ dùng ở dispatch) |
 //! | `StyleProps.text`, `StyleProps.wrap` | `LAYOUT \| PAINT` |
 //! | `StyleProps.color`, `border`, `radius`, `tone`, `disabled`, `surface` | `PAINT` |
 //! | `InteractionProps.focusable`, `key_capture`, `cursor` | không bit nào (xem ghi chú dưới) |
@@ -70,6 +72,9 @@
 //!   focus (vẽ sau cùng, ngoài thứ tự cây). Vòng focus là segment riêng của node (H4), nên `PAINT` trên node cũ và
 //!   node mới cùng quy tắc 4 là đủ. Focus của **cửa sổ** (`window_focused`) cũng đổi vòng focus nhưng không thuộc
 //!   `WidgetState`; U-R3 phải coi nó là phụ thuộc vẽ của node đang focus.
+//! - Canvas (U-CANVAS) đã có hàng ở bảng trên. `focused`, `hovered` và `pressed` của canvas là hàng K7 của bảng kích
+//!   hoạt; `window_focused` là đầu vào của painter nên cũng phải làm painter chạy lại. Khi U-R3 cài setter state,
+//!   cả bốn phải đánh dấu `PAINT` cho canvas.
 //! - Cuộn có giới hạn và thanh cuộn (U7) không thêm trường nào vào `Element`, `StyleProps`, `LayoutProps`,
 //!   `InteractionProps` hay `WidgetState` (chỉ dùng `scroll_offset`, `pressed` và `StyleProps::disabled`), nên không
 //!   thêm hàng vào bảng. Giới hạn `[0, max_offset]` là kết quả của layout (`LayoutNode::scroll`), không phải thuộc
@@ -79,10 +84,8 @@
 //!   `ScrollView` cùng `WidgetState::pressed`/`StyleProps::disabled`. Quy tắc 3 (layout ⇒ paint) vì vậy xét cả
 //!   `content_size` và `scroll` của `LayoutNode` (đã ghi ở quy tắc 3 dưới đây): nội dung dài ra hay ngắn đi đổi con
 //!   trượt mà không đổi `rect` của `ScrollView`. Độ lệch đổi làm mọi hậu duệ dời chỗ (`LAYOUT | PAINT` trên node cuộn,
-//!   `PAINT` trên hậu duệ theo quy tắc 3).
-//! - Canvas (`paint_key`): chưa có trong mã. WP thêm nó phải thêm hàng vào bảng này và nhánh
-//!   vào hàm phân loại; destructuring đầy đủ bắt buộc điều đó với trường mới của
-//!   `WidgetState`/`StyleProps`/`LayoutProps`/`InteractionProps` và biến thể mới của `ElementKind`.
+//!   `PAINT` trên hậu duệ theo quy tắc 3). Canvas trong `ScrollView` dời chỗ theo độ lệch nhận `PAINT` theo quy
+//!   tắc 3, và painter của nó chạy lại vì `rect` tuyệt đối đổi (hàng K3 của bảng kích hoạt canvas).
 //!
 //! Số thực so bằng `PartialEq` của `f32`: `NaN` không bằng chính nó nên luôn cho bit (dư bit, không bao giờ
 //! thiếu bit).
@@ -142,6 +145,7 @@
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
 use crate::layouts::LayoutProps;
 use crate::runtime::WidgetState;
+use crate::widgets::canvas::Canvas;
 use crate::widgets::tabs::{Tab, TabBar};
 use core::fmt;
 use core::ops::{BitOr, BitOrAssign};
@@ -275,6 +279,10 @@ struct KindFacts<'a, Msg> {
     text: Option<&'a str>,
     /// Nút có hành vi không (`on_press` là `Some`); đổi ⇒ `PAINT`. Không so giá trị `Msg`.
     pressable: Option<bool>,
+    /// Khoá vẽ lại của canvas (`Canvas::paint_key`); đổi ⇒ `PAINT` (hàng K2 của ADR 0017 QĐ-6.1).
+    paint_key: Option<u64>,
+    /// Canvas có nhận focus không (hiệu lực, đã tính mặc định theo `on_event`); đổi ⇒ `PAINT` (vòng focus).
+    focusable: Option<bool>,
     /// Dữ liệu tab của `TabBar`; so bằng [`classify_tab_bar`].
     tab_bar: Option<&'a TabBar<Msg>>,
 }
@@ -284,16 +292,22 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
         ElementKind::Label { text } => KindFacts {
             text: Some(text),
             pressable: None,
+            paint_key: None,
+            focusable: None,
             tab_bar: None,
         },
         ElementKind::Button { label, on_press } => KindFacts {
             text: Some(label),
             pressable: Some(on_press.is_some()),
+            paint_key: None,
+            focusable: None,
             tab_bar: None,
         },
         ElementKind::TabBar(bar) => KindFacts {
             text: None,
             pressable: None,
+            paint_key: None,
+            focusable: None,
             tab_bar: Some(bar),
         },
         ElementKind::Panel
@@ -303,8 +317,32 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
         | ElementKind::ScrollView => KindFacts {
             text: None,
             pressable: None,
+            paint_key: None,
+            focusable: None,
             tab_bar: None,
         },
+        ElementKind::Canvas { canvas } => {
+            // Destructure đủ: thêm trường vào `Canvas` thì phải quyết nó vào ô nào. `painter` và `on_event` là
+            // `Callback` (so địa chỉ, mỗi `view` một closure mới) nên không bao giờ cho bit (QĐ-6.1: Callback mới
+            // không kích hoạt painter); `key_capture`, `ime_area` và `cursor` chỉ dùng khi dispatch (định tuyến
+            // phím, host), không đổi lệnh vẽ (như `InteractionProps`).
+            let Canvas {
+                painter: _,
+                on_event: _,
+                focusable: _,
+                key_capture: _,
+                ime_area: _,
+                cursor: _,
+                paint_key,
+            } = canvas;
+            KindFacts {
+                text: None,
+                pressable: None,
+                paint_key: Some(*paint_key),
+                focusable: Some(canvas.is_focusable()),
+                tab_bar: None,
+            }
+        }
     }
 }
 
@@ -315,6 +353,9 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
         bits |= LAYOUT_PAINT;
     }
     if old.pressable != new.pressable {
+        bits |= Invalidation::PAINT;
+    }
+    if old.paint_key != new.paint_key || old.focusable != new.focusable {
         bits |= Invalidation::PAINT;
     }
     // `tag` bằng nhau (tiền điều kiện của `classify`) nên hai bên cùng là `TabBar` hoặc cùng không.
@@ -566,7 +607,8 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
 mod tests {
     use super::*;
     use crate::components::{BorderRole, KeyCapture, SurfaceRole, TextRole, Tone};
-    use crate::engine::geometry::Size;
+    use crate::engine::display_list::DisplayList;
+    use crate::engine::geometry::{Point, Rect, Size};
     use crate::engine::input::CursorIcon;
     use crate::icons::Icon;
     use crate::layouts::{Align, Insets, Justify, Length};
@@ -692,6 +734,10 @@ mod tests {
         }
     }
 
+    fn canvas() -> Canvas<Msg> {
+        Canvas::new(|_| DisplayList::new())
+    }
+
     fn unpressable_button(label: &str) -> El {
         Element::new(ElementKind::Button {
             label: label.to_owned(),
@@ -756,6 +802,7 @@ mod tests {
             Element::column(vec![]),
             Element::stack(vec![]),
             Element::scroll_view(vec![]),
+            Element::canvas(canvas()),
             Element::tab_bar(tab_bar(&["a", "b"])),
         ]
     }
@@ -769,6 +816,26 @@ mod tests {
                 label: _,
                 on_press: _,
             } => &["kind.button.label", "kind.button.on_press"],
+            ElementKind::Canvas { canvas } => {
+                let Canvas {
+                    painter: _,
+                    on_event: _,
+                    focusable: _,
+                    key_capture: _,
+                    ime_area: _,
+                    cursor: _,
+                    paint_key: _,
+                } = canvas;
+                &[
+                    "kind.canvas.painter",
+                    "kind.canvas.on_event",
+                    "kind.canvas.focusable",
+                    "kind.canvas.key_capture",
+                    "kind.canvas.ime_area",
+                    "kind.canvas.cursor",
+                    "kind.canvas.paint_key",
+                ]
+            }
             ElementKind::TabBar(bar) => {
                 let TabBar {
                     tabs: _,
@@ -1010,6 +1077,79 @@ mod tests {
                 "kind.button.on_press",
                 Element::button("a", Msg::A),
                 Element::button("a", Msg::B),
+                NONE,
+            ),
+            // Canvas: chỉ `paint_key` và `focusable` hiệu lực cho bit; closure, con trỏ, phím giữ và vùng IME thì không.
+            row(
+                "kind.canvas.paint_key",
+                Element::canvas(canvas()),
+                Element::canvas(canvas().paint_key(1)),
+                PAINT,
+            ),
+            row(
+                "kind.canvas.paint_key",
+                Element::canvas(canvas().paint_key(1)),
+                Element::canvas(canvas().paint_key(2)),
+                PAINT,
+            ),
+            row(
+                "kind.canvas.focusable",
+                Element::canvas(canvas()),
+                Element::canvas(canvas().focusable(true)),
+                PAINT,
+            ),
+            // Mặc định theo `on_event`: thêm bộ nhận làm canvas nhận focus nên đổi hiệu lực.
+            row(
+                "kind.canvas.on_event",
+                Element::canvas(canvas()),
+                Element::canvas(canvas().on_event(|_| None)),
+                PAINT,
+            ),
+            // `focusable` tường minh đã chốt hiệu lực: thêm bộ nhận không đổi gì.
+            row(
+                "kind.canvas.on_event",
+                Element::canvas(canvas().focusable(true)),
+                Element::canvas(canvas().focusable(true).on_event(|_| Some(Msg::A))),
+                NONE,
+            ),
+            // Closure khác (painter hay bộ nhận): không bit nào (QĐ-6.1: Callback mới không kích hoạt painter).
+            row(
+                "kind.canvas.painter",
+                Element::canvas(canvas()),
+                Element::canvas(canvas()),
+                NONE,
+            ),
+            row(
+                "kind.canvas.on_event",
+                Element::canvas(canvas().on_event(|_| Some(Msg::A))),
+                Element::canvas(canvas().on_event(|_| Some(Msg::B))),
+                NONE,
+            ),
+            row(
+                "kind.canvas.cursor",
+                Element::canvas(canvas()),
+                Element::canvas(canvas().cursor(CursorIcon::Text)),
+                NONE,
+            ),
+            // Phím giữ chỉ dùng khi định tuyến phím (như `InteractionProps.key_capture`).
+            row(
+                "kind.canvas.key_capture",
+                Element::canvas(canvas()),
+                Element::canvas(canvas().key_capture(KeyCapture::ALL)),
+                NONE,
+            ),
+            row(
+                "kind.canvas.key_capture",
+                Element::canvas(canvas().key_capture(KeyCapture::NONE.with_tab(true))),
+                Element::canvas(canvas().key_capture(KeyCapture::NONE.with_arrows(true))),
+                NONE,
+            ),
+            row(
+                "kind.canvas.ime_area",
+                Element::canvas(canvas()),
+                Element::canvas(
+                    canvas().ime_cursor_area(Rect::new(Point::new(1.0, 2.0), Size::new(3.0, 4.0))),
+                ),
                 NONE,
             ),
             // Cả chữ lẫn `on_press` đổi thì hợp hai bit.
@@ -1398,7 +1538,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 8, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 9, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };

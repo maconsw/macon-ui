@@ -62,7 +62,7 @@
 //!
 //! - Hit-test theo thứ tự vẽ ngược (nút sau trong duyệt trước nằm trên), giao với `clip` của layout. Đích
 //!   là nút bấm được gần nhất (chính nó hoặc tổ tiên): nút bấm, widget focus được, hoặc widget có
-//!   `cursor_icon`. Chỉ nút bấm và widget focus được là widget **tương tác** (đếm nhấp, `interactive_ids`,
+//!   `cursor_icon`. Chỉ nút bấm, canvas có bộ nhận và widget focus được là widget **tương tác** (đếm nhấp, `interactive_ids`,
 //!   kiểm vùng bấm): nhãn chỉ có `cursor_icon` nhận hover, nhấn và hình con trỏ nhưng không đếm nhấp (nhấn
 //!   vào nó cắt chuỗi nhấp) và không có trong `interactive_ids`. Nút vô hiệu vẫn chặn phần bên dưới nhưng
 //!   không hover, không nhấn, không focus. Khi có phạm vi modal, chỉ nút trong phạm vi được xét, phần còn lại bị chặn.
@@ -75,14 +75,18 @@
 //! - Nhấn nút chính: nếu đích focus được thì nhận focus (đích không focus được, hoặc nhấn vào chỗ trống, thì
 //!   không đổi focus), rồi `PointerCapture::begin`. Nhả trên đúng widget đó mà vẫn nằm trong nó là click.
 //! - `click_count` dùng **hẹn giờ 500 ms** của UI (`Context` không có `now()`; hẹn nội bộ không tới app): nhấn
-//!   lần nữa trên cùng widget khi hẹn còn thì đếm tiếp, quá hạn hoặc đổi widget thì về 1.
+//!   lần nữa trên cùng widget khi hẹn còn thì đếm tiếp, quá hạn hoặc đổi widget thì về 1. "Cùng widget" là cùng
+//!   **đời** (id và thế hệ): widget bị đặt lại khi chốt khung (đổi loại, hoặc tổ tiên đổi loại, kể cả khi nó giữ id và
+//!   loại) là widget mới, chuỗi nhấp trên nó bị huỷ cùng hẹn giờ.
 //! - Capture và dựng lại khung: khi chốt khung mà chủ capture bị vô hiệu, có vùng rỗng hoặc không còn
 //!   trong chỉ mục thì capture bị huỷ và trạng thái nhấn của nó bị xoá (không thì nút bị vô hiệu hay cuộn khỏi
 //!   vùng nhìn rồi bật lại/hiện lại cùng id vẫn phát thông điệp khi nhả nút chuột đã nhấn từ trước).
 //! - Mất focus cửa sổ: huỷ capture, bỏ trạng thái nhấn và chuỗi nhấp. `PointerLeft` không huỷ capture; huỷ
 //!   khi có lần nhấn mới mà capture còn (xem [`crate::capture`]).
-//! - Nút phụ (giữa, phải...) và `ModifiersChanged` chưa widget nào xử lý nên chuyển tiếp cho app, trừ nút giữa trên
-//!   thanh tab (mục "Thanh tab"). Cuộn: xem mục "Cuộn" và "Thanh tab" dưới đây.
+//! - Nút phụ (giữa, phải...): thanh tab là đích `pointer_target` nhận nút giữa trước (mục "Thanh tab"); thanh không
+//!   nhận thì tới canvas có bộ nhận đang giữ capture hoặc là đích `pointer_target` (mục "Canvas"); không có canvas như
+//!   thế thì chuyển tiếp cho app. Cuộn: xem mục "Cuộn", "Thanh tab" và "Canvas" dưới đây. `ModifiersChanged` luôn
+//!   chuyển tiếp cho app (UI chỉ ghi lại phím bổ trợ cho sự kiện con trỏ của canvas).
 //!
 //! # Cuộn (U7)
 //!
@@ -91,9 +95,12 @@
 //!
 //! - **Con lăn / touchpad** (`PlatformEvent::Scroll`): leo từ nút trên cùng dưới con trỏ lên các tổ tiên; widget
 //!   trong cùng **còn cuộn được theo sự kiện đó** nhận nó: thanh tab (dải tab chưa chạm đầu mút theo hướng đó, mục
-//!   "Thanh tab") hay `ScrollView` (độ lệch chưa chạm đầu/cuối); đã chạm thì chuyển ra tổ tiên ngoài hơn. `Lines` nhân
+//!   "Thanh tab") hay `ScrollView` (độ lệch chưa chạm đầu/cuối); đã chạm thì chuyển ra tổ tiên ngoài hơn. Canvas có bộ
+//!   nhận gặp trên đường leo (U-CANVAS) luôn nhận sự kiện (nó không báo được "đã chạm đầu mút"), nên canvas trong một
+//!   `ScrollView` nhận con lăn trên nó thay vì `ScrollView` (mục "Canvas"). `Lines` nhân
 //!   `typography.scroll_line_height`, `Points` là dp. `y` dương (quy ước winit) là xem về đầu nội dung. Không widget nào
-//!   nhận (hoặc `ScrollView` mà chỉ có `x`) thì chuyển tiếp cho app như trước U7.
+//!   nhận (hoặc `ScrollView` mà chỉ có `x`) thì tới canvas có bộ nhận đang giữ capture, không có thì chuyển tiếp cho app
+//!   như trước U7.
 //! - **Thanh cuộn** (con trượt 6 dp sát mép phải, vẽ đè lên nội dung nên thắng mọi widget bên dưới nó, kể cả thanh tab
 //!   nằm trong `ScrollView`: hit-test theo thứ tự vẽ ngược, xem `pointer_target`): nhấn nút
 //!   chính trên con trượt bắt đầu kéo bằng pointer capture (chủ capture là `ScrollView`; vẫn kéo được khi con trỏ
@@ -116,6 +123,56 @@
 //!   cùng thắng, chuột đổi focus và `blur` chỉ huỷ yêu cầu do focus.
 //! - Mọi thay đổi cuộn chỉ xin một khung **layout lại** (không dựng lại `view`): `UiRuntime::needs_relayout`.
 //!
+//! # Canvas
+//!
+//! Canvas (`crate::widgets::canvas`) nhận sự kiện qua bộ nhận `Canvas::on_event`, ở toạ độ cục bộ, **không** qua
+//! `Ui::on_platform_event`. Đích được chọn bằng đúng các quy tắc trên; canvas chỉ thêm cách giao:
+//! - Canvas có bộ nhận (hoặc hình con trỏ riêng) là đích của con trỏ; focus được theo `Canvas::focusable` (mặc
+//!   định: có bộ nhận), phím giữ là hợp của `Canvas::key_capture` và `Element::key_capture`, hình con trỏ là
+//!   `Canvas::cursor` trừ khi phần tử có `cursor_icon`.
+//! - `PointerMoved` tới chủ capture nếu nó là canvas (kéo ra ngoài vẫn nhận), không thì tới canvas đang hover;
+//!   nút chính tới canvas giữ capture (nhấn: sau khi focus và capture đã đặt; nhả: kể cả ngoài canvas). Nút phụ
+//!   tới canvas có bộ nhận đang giữ capture hoặc là đích `pointer_target` (không thì chuyển tiếp cho app như
+//!   trước); `Scroll` theo đường leo của mục "Cuộn": canvas có bộ nhận gặp trên đường leo, hoặc (không widget nào nhận)
+//!   canvas có bộ nhận đang giữ capture; lúc giao, chủ capture là canvas có bộ nhận thì nó thắng. Canvas có bộ nhận là
+//!   widget tương tác (kể cả `focusable(false)`): đếm nhấp (`click_count` của
+//!   `CanvasEvent::PointerButton`; nút phụ luôn là 1) và có trong `interactive_ids`; canvas chỉ có hình con trỏ thì
+//!   không, như nhãn chỉ có `cursor_icon`.
+//! - Canvas trong `ScrollView` (U7): mọi quyết định con trỏ dùng `pointer_target`, nên trên dải thanh cuộn (khi có con
+//!   trượt) canvas bên dưới **không** là đích: không hover (rê vào dải là `PointerLeft` cho canvas), không nhận nhấn
+//!   (nút chính ở đó bắt đầu kéo thanh cuộn), không nhận nút phụ hay con lăn. Hit-test giao `clip` của `ScrollView`
+//!   (phần đã cuộn khỏi vùng nhìn không trúng) và toạ độ cục bộ tính từ `rect` của khung đã vẽ, tức đã trừ độ lệch
+//!   cuộn. Lần nhả của lần nhấn canvas vẫn tới nó dù nhả trên dải thanh cuộn (nó vẫn giữ capture), nhưng không phải
+//!   click.
+//! - Phím, `TextInput` và `Ime*` mà các bước ở trên **chuyển tiếp** tới một canvas được giao cho bộ nhận của nó
+//!   thay vì cho app ([`take_canvas_input`]). Canvas không có bộ nhận nuốt chúng.
+//! - **Một cổng giao.** Các bước ở đây chỉ chọn đích và đổi trạng thái; chúng **không bao giờ** gọi bộ nhận. Sự kiện
+//!   đầu vào của canvas được ghi thành [`CanvasInput`] (cách tìm đích) và giao ở cổng `UiApp::deliver_input`: (a) giao
+//!   mọi chuyển trạng thái đang chờ, **từng cái**, mỗi cái rồi `on_message` của nó ngay, tới khi ổn định
+//!   ([`next_transition`]); (b) tính lại đích theo trạng thái lúc đó; (c) gọi bộ nhận ([`deliver_input`]). Chỗ duy nhất
+//!   gọi bộ nhận là `call_receiver`, chỉ hai hàm trên dẫn tới nó.
+//! - Mọi trạng thái theo canvas (đã báo, chuỗi nhấp, cỡ, vùng IME, bộ nhớ đệm) nằm ở `CanvasLife` trong runtime và
+//!   được khoá theo **đời** (id và thế hệ do `reconcile` cấp). Đời của id bị gỡ hoặc đặt lại kết thúc ngay ở
+//!   `reconcile` (`CanvasLife::retire`), kể cả khi khung mới có canvas cùng id và cùng loại (tổ tiên đổi loại).
+//! - Chuyển trạng thái (`CaptureLost`, `PointerLeft`, `FocusLost`, `FocusGained`) do [`next_transition`] phát, mỗi lần
+//!   gọi một cái: nó so focus, hover và chủ capture hiện tại (theo đời) với lần báo trước nên mỗi lần đổi chỉ phát một
+//!   lần, dù đổi ở đâu, và giao sự kiện mất trạng thái của đời đã kết thúc cho bộ nhận **của đời đó** (khung trước),
+//!   không bao giờ cho canvas mới cùng id. Người dùng tự nhả nút chuột không phải `CaptureLost`. Hết việc thì vùng IME
+//!   của canvas đang focus được báo cho host khi đổi.
+//! - **Ghi sau khi giao**: trạng thái "đã báo" (focus/hover/capture, cỡ, vùng IME) chỉ được ghi khi đã tới nơi nhận.
+//!   Canvas focus được nhưng chưa có `on_event` không được ghi là đã nhận `FocusGained` hay `Resized`; khi app gắn bộ
+//!   nhận (cùng đời), lần đồng bộ đầu tiên phát `FocusGained` (nếu đang focus) và lần chốt khung phát `Resized` của
+//!   cỡ hiện tại, trước mọi phím.
+//! - Thứ tự: `UiApp` đồng bộ chuyển trạng thái trước và sau mỗi sự kiện, ở cổng trước mỗi sự kiện đầu vào của canvas
+//!   (con trỏ, phím, chữ, IME, `WindowFocus`), sau `on_key` **trước khi chọn đích** của phím, sau khi vẽ một khung, và
+//!   **sau mỗi `on_message`** (không phải sau cả lô): đổi do `on_message` gây ra (`UiCx::focus` khi nhận `FocusGained`)
+//!   được báo ngay, và `on_message` của các chuyển trạng thái đó chạy trước thông điệp kế và trước khi bộ nhận được gọi
+//!   cho sự kiện hiện tại; lồng có giới hạn tầng (`UiError::SettleLimit`). Phím, chữ, IME, con trỏ tới đích tính lúc
+//!   giao. Lần nhấn phím, văn bản độc lập và `Ime*` chỉ giao cho canvas mà đời hiện tại đã nhận `FocusGained`
+//!   ([`ready_for_keys`]). Bảng thứ tự đầy đủ ở `changes/U-CANVAS.md`.
+//! - `FocusChanged`: `CaptureLost` cho canvas vừa mất capture (bước settle của cổng), rồi `WindowFocus` cho canvas đang
+//!   focus ([`CanvasInput::WindowFocus`]). Sau mỗi khung dựng lại đã được vẽ: `Resized` khi cỡ do layout cấp đổi so với
+//!   cỡ đã giao cho bộ nhận của đời đó ([`PendingSizes`], trong [`next_transition`]), rồi chuyển trạng thái do chốt khung.
 //!
 //! # Thanh tab (`TabBar`)
 //!
@@ -180,6 +237,7 @@ use std::time::Duration;
 
 use crate::app::UiHost;
 use crate::components::{Element, ElementKind, KeyCapture};
+use crate::engine::Error;
 use crate::engine::geometry::{Point, Rect};
 use crate::engine::input::{
     ButtonState, CursorIcon, Key, Modifiers, NamedKey, PhysicalKey, PointerButton, ScrollDelta,
@@ -192,6 +250,7 @@ use crate::layouts::{LayoutTree, ScrollInfo};
 use crate::runtime::{UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
+use crate::widgets::canvas::{Canvas, CanvasEvent, EventCtx, Life, ime_area_absolute, translate};
 use crate::widgets::scroll::ScrollIntent;
 use crate::widgets::tabs::{TabBar, TabFrame, TabFrames, TabHit, TabResponse, TabTarget};
 
@@ -213,6 +272,8 @@ pub(crate) enum Behavior<Msg> {
     Inert,
     /// Nút: nhấp hoặc Enter/Space phát `on_press`.
     Button { on_press: Option<Msg> },
+    /// Canvas: sự kiện đi tới bộ nhận của nó (mục "Canvas" ở `//!`).
+    Canvas(Canvas<Msg>),
     /// Vùng cuộn dọc (`ScrollView`): con lăn, kéo thanh cuộn (luôn); khi đang focus thì PageUp/PageDown/Home/End
     /// và mũi tên lên/xuống cuộn nó, phím khác bị nuốt (như nút).
     Scroll,
@@ -234,6 +295,7 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>) -> Behavior<Msg> {
         | ElementKind::Row
         | ElementKind::Column
         | ElementKind::Stack => Behavior::Inert,
+        ElementKind::Canvas { canvas } => Behavior::Canvas(canvas.clone()),
     }
 }
 
@@ -241,6 +303,9 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>) -> Behavior<Msg> {
 #[derive(Debug, Clone)]
 pub(crate) struct InputNode<Msg> {
     pub id: WidgetId,
+    /// Thế hệ của đời widget lúc dựng chỉ mục (`UiRuntime::life`; 0 nếu runtime không theo dõi id này). Canvas cùng
+    /// id mà khác thế hệ là canvas khác: bộ nhận của nó không nhận sự kiện của đời kia.
+    generation: u64,
     /// Chỉ số của cha trong chỉ mục.
     pub parent: Option<usize>,
     /// Chỉ số ngay sau hậu duệ cuối: cây con của nút này là `[chỉ số, end)`.
@@ -260,8 +325,9 @@ pub(crate) struct InputNode<Msg> {
     pub cursor: CursorIcon,
     /// Là đích của con trỏ: nhận hover, nhấn, hình con trỏ (xem `//!`).
     target: bool,
-    /// Nhận click hoặc focus (nút bấm, hoặc widget focus được): tham gia đếm nhấp, `interactive_ids` và
-    /// kiểm vùng bấm. Chỉ có `cursor_icon` thì là `target` nhưng không `interactive`.
+    /// Nhận click hoặc focus (nút bấm, canvas có bộ nhận, hoặc widget focus được): tham gia đếm nhấp,
+    /// `interactive_ids` và kiểm vùng bấm. Chỉ có `cursor_icon` (hay canvas chỉ có `Canvas::cursor`) thì là `target`
+    /// nhưng không `interactive`.
     interactive: bool,
     /// Vùng thấy được rỗng (`LayoutNode::visible_rect` rộng hoặc cao 0, hoặc không hữu hạn): do `rect` có một
     /// chiều bằng 0, hoặc `rect` bị cắt hoàn toàn. Không bấm được, không vào thứ tự focus, không nhận
@@ -346,9 +412,9 @@ impl<Msg> Default for InputIndex<Msg> {
 }
 
 impl<Msg: Clone> InputIndex<Msg> {
-    /// Dựng chỉ mục từ cây và layout của cùng một khung. Cây trùng khóa (đã bị `reconcile` chặn từ trước) cho
-    /// chỉ mục rỗng.
-    pub fn build(tree: &Element<Msg>, layout: &LayoutTree) -> Self {
+    /// Dựng chỉ mục từ cây, layout và runtime (đã `reconcile` cây này) của cùng một khung. Cây trùng khóa (đã bị
+    /// `reconcile` chặn từ trước) cho chỉ mục rỗng.
+    pub fn build(tree: &Element<Msg>, layout: &LayoutTree, runtime: &UiRuntime) -> Self {
         let Ok(resolved) = resolve_elements(tree) else {
             return Self::default();
         };
@@ -377,14 +443,31 @@ impl<Msg: Clone> InputIndex<Msg> {
             let behavior = behavior_of(element.kind());
             let focusable = element.is_focusable() && !empty;
             let props = element.interaction_props();
-            let clickable = matches!(behavior, Behavior::Button { .. } | Behavior::TabBar(_));
+            // Nhận nút chính và phát gì đó: nút bấm, thanh tab, và canvas có bộ nhận (kể cả `focusable(false)`).
+            // Canvas chỉ có hình con trỏ thì không, như nhãn chỉ có `cursor_icon`.
+            let clickable = match &behavior {
+                Behavior::Button { .. } | Behavior::TabBar(_) => true,
+                Behavior::Canvas(canvas) => canvas.on_event.is_some(),
+                Behavior::Inert | Behavior::Scroll => false,
+            };
             let interactive = clickable || focusable;
-            let default_cursor = if clickable {
-                CursorIcon::Pointer
-            } else {
-                CursorIcon::Default
+            // Mặc định của loại widget: nút và thanh tab là bàn tay; canvas theo `Canvas::cursor`, giữ thêm phím của
+            // `Canvas::key_capture`, và là đích con trỏ khi có bộ nhận hoặc hình con trỏ riêng.
+            let (default_cursor, kind_capture, kind_target) = match &behavior {
+                Behavior::Button { .. } | Behavior::TabBar(_) => {
+                    (CursorIcon::Pointer, KeyCapture::NONE, false)
+                }
+                Behavior::Canvas(canvas) => (
+                    canvas.cursor,
+                    canvas.key_capture,
+                    canvas.on_event.is_some() || canvas.cursor != CursorIcon::Default,
+                ),
+                Behavior::Inert | Behavior::Scroll => {
+                    (CursorIcon::Default, KeyCapture::NONE, false)
+                }
             };
             nodes.push(InputNode {
+                generation: runtime.generation(&id).unwrap_or(0),
                 id,
                 parent,
                 end: 0,
@@ -394,9 +477,9 @@ impl<Msg: Clone> InputIndex<Msg> {
                 behavior,
                 disabled: element.is_disabled(),
                 focusable,
-                capture: props.key_capture,
+                capture: props.key_capture.union(kind_capture),
                 cursor: props.cursor.unwrap_or(default_cursor),
-                target: interactive || props.cursor.is_some(),
+                target: interactive || props.cursor.is_some() || kind_target,
                 interactive,
                 empty,
                 scroll,
@@ -538,24 +621,21 @@ impl DragGeometry {
     }
 }
 
-#[derive(Debug, Clone)]
-struct ClickTrack {
-    target: WidgetId,
-    count: u32,
-    timer: TimerId,
-}
-
-/// Trạng thái input không thuộc runtime: vị trí con trỏ, hình con trỏ đã đặt, chuỗi nhấp, hợp phím thoát, và
-/// máy trạng thái bàn phím.
+/// Trạng thái input của **cửa sổ** (không theo widget): vị trí con trỏ, hình con trỏ đã đặt cho host, hợp phím
+/// thoát, máy trạng thái bàn phím, phím bổ trợ, vùng IME host đang giữ và lần kéo thanh cuộn (U7). Trạng thái theo đời
+/// canvas (đã báo, chuỗi nhấp, cỡ, vùng IME canvas muốn báo, bộ nhớ đệm) nằm ở `CanvasLife` trong runtime, không ở đây.
 #[derive(Debug, Clone)]
 pub(crate) struct InputState {
     pointer: Option<Point>,
     cursor: CursorIcon,
-    click: Option<ClickTrack>,
-    click_count: u32,
     pub focus_escape: Option<KeyChord>,
     /// Đích của phím đang giữ, chữ chờ và focus đang chờ (xem `crate::keyboard`).
     pub keyboard: Keyboard,
+    /// Phím bổ trợ đang giữ (từ `ModifiersChanged`), cho sự kiện con trỏ của canvas.
+    modifiers: Modifiers,
+    /// Vùng IME cuối cùng **thực sự gửi cho host** (không kể ai gửi: app qua `UiCx` hay canvas đang focus). Một
+    /// trạng thái chung để hai bên không lừa nhau rằng host đã giữ vùng mình (xem [`report_ime_area`]).
+    pub ime_area: Option<Rect>,
     /// Đang kéo con trượt thanh cuộn (xem `ScrollDrag`).
     scroll_drag: Option<ScrollDrag>,
     /// Lần nhấn/lặp phím vừa xử lý đã được một `ScrollView` dùng (chỉ đổi độ lệch cuộn, một việc layout/paint). `UiApp`
@@ -563,6 +643,8 @@ pub(crate) struct InputState {
     pub scrolled_by_key: bool,
     /// Lần nhấn nút chính và nút giữa đang giữ trên thanh tab (máy trạng thái ở [`TabPresses`]).
     presses: TabPresses,
+    /// `Resized` của khung vừa vẽ còn chờ giao ([`next_transition`]); `UiApp` đặt sau `draw`.
+    pub sizes: Option<PendingSizes>,
 }
 
 /// Nút chuột mà thanh tab nhận lần nhấn.
@@ -653,34 +735,22 @@ impl Default for InputState {
         Self {
             pointer: None,
             cursor: CursorIcon::Default,
-            click: None,
-            click_count: 0,
             focus_escape: KeyChord::parse(DEFAULT_FOCUS_ESCAPE).ok(),
             keyboard: Keyboard::default(),
+            modifiers: Modifiers::default(),
+            ime_area: None,
             scroll_drag: None,
             scrolled_by_key: false,
             presses: TabPresses::default(),
+            sizes: None,
         }
     }
 }
 
 impl InputState {
-    /// Số lần nhấp liên tiếp của lần nhấn gần nhất (0 nếu chưa nhấn lần nào).
-    pub fn click_count(&self) -> u32 {
-        self.click_count
-    }
-
-    /// Quên chuỗi nhấp mà không huỷ hẹn giờ của nó (hẹn giờ đã thuộc về một engine không còn). `click_count` giữ
-    /// giá trị của lần nhấn gần nhất.
-    pub fn forget_click_chain(&mut self) {
-        self.click = None;
-    }
-
-    /// Hẹn giờ nhấp đúp đã hết hạn: quên chuỗi nhấp (`click_count` giữ giá trị của lần nhấn gần nhất).
-    pub fn click_timer_fired(&mut self, id: TimerId) {
-        if self.click.as_ref().is_some_and(|t| t.timer == id) {
-            self.click = None;
-        }
+    /// `ModifiersChanged`: phím bổ trợ đang giữ (sự kiện vẫn được chuyển tiếp cho app).
+    pub fn modifiers_changed(&mut self, modifiers: Modifiers) {
+        self.modifiers = modifiers;
     }
 }
 
@@ -729,13 +799,20 @@ pub(crate) struct Env<'a, Msg> {
     pub frames: &'a TabFrames,
 }
 
-/// Kết quả một bước: thông điệp widget phát ra và có chuyển tiếp sự kiện gốc cho app không.
+/// Kết quả một bước: thông điệp widget phát ra, có chuyển tiếp sự kiện gốc cho app không, và sự kiện chờ giao cho
+/// canvas (bước định tuyến **không bao giờ** gọi bộ nhận của canvas: việc đó là của cổng `UiApp::deliver_input`).
 #[derive(Debug)]
 pub(crate) struct Routed<Msg> {
     pub messages: Vec<Msg>,
     pub forward: bool,
     /// Widget mà sự kiện chuyển tiếp được gửi tới (phím, văn bản, IME); `UiCx::event_target`.
     pub target: Option<WidgetId>,
+    /// Đích chuyển tiếp là đích **độc lập** (lần nhấn phím, văn bản độc lập, `Ime*`): chỉ còn hiệu lực nếu lúc giao
+    /// `target` vẫn đang focus và đời của nó đã nhận `FocusGained`. `false`: đi theo lần nhấn (lần lặp, lần nhả, chữ đi
+    /// kèm lần nhấn), tới đúng đích đã ghi dù focus đã đổi.
+    focused_only: bool,
+    /// Sự kiện con trỏ chờ giao cho canvas (đích tính lúc giao, [`deliver_input`]).
+    canvas: Option<CanvasInput>,
 }
 
 impl<Msg> Routed<Msg> {
@@ -744,34 +821,78 @@ impl<Msg> Routed<Msg> {
             messages: Vec::new(),
             forward: false,
             target: None,
+            focused_only: false,
+            canvas: None,
         }
     }
 
     /// Chuyển tiếp cho app, không gắn với widget nào (con trỏ, nút phụ, cuộn...).
     fn forward() -> Self {
         Self {
-            messages: Vec::new(),
             forward: true,
-            target: None,
+            ..Self::consumed()
         }
     }
 
-    /// Chuyển tiếp cho app như một sự kiện gửi tới widget `target`.
+    /// Chuyển tiếp cho app như một sự kiện gửi tới widget `target`, theo đích đã ghi của một lần nhấn.
     fn forward_to(target: WidgetId) -> Self {
         Self {
-            messages: Vec::new(),
             forward: true,
             target: Some(target),
+            ..Self::consumed()
+        }
+    }
+
+    /// Như [`Routed::forward_to`] nhưng là đích độc lập: `target` là widget đang focus lúc định tuyến.
+    fn forward_to_focused(target: WidgetId) -> Self {
+        Self {
+            focused_only: true,
+            ..Self::forward_to(target)
         }
     }
 
     fn messages(messages: Vec<Msg>) -> Self {
         Self {
             messages,
-            forward: false,
-            target: None,
+            ..Self::consumed()
         }
     }
+
+    /// Kèm sự kiện con trỏ chờ giao cho canvas.
+    fn with_canvas(mut self, input: CanvasInput) -> Self {
+        self.canvas = Some(input);
+        self
+    }
+}
+
+/// Một sự kiện đầu vào chờ giao cho canvas. Bước định tuyến chỉ ghi **cách tìm** đích; cổng `UiApp::deliver_input` (cổng
+/// giao duy nhất, bảng thứ tự ở `changes/U-CANVAS.md`) giao mọi chuyển trạng thái đang chờ (mỗi cái rồi `on_message` của nó)
+/// tới khi ổn định, **rồi** tính đích theo trạng thái lúc đó và gọi bộ nhận ([`deliver_input`]).
+#[derive(Debug, Clone)]
+pub(crate) enum CanvasInput {
+    /// `PointerMoved`, `PointerButton` (nút chính hay phụ), `Scroll`.
+    Pointer { event: PlatformEvent, to: PointerTo },
+    /// Phím, `TextInput`, `Ime*` mà các bước phím đã chuyển tiếp tới canvas `target` (xem [`Routed::focused_only`]).
+    Keyboard {
+        event: PlatformEvent,
+        target: WidgetId,
+        focused_only: bool,
+    },
+    /// `FocusChanged`: `WindowFocus` cho canvas mà đời hiện tại đã nhận `FocusGained`.
+    WindowFocus(bool),
+}
+
+/// Quy tắc chọn canvas nhận một sự kiện con trỏ (mục "Canvas" ở `//!`), áp **lúc giao**.
+#[derive(Debug, Clone)]
+pub(crate) enum PointerTo {
+    /// Nhấn nút chính: chủ capture (vừa được đặt ở lần nhấn).
+    Captor,
+    /// Nhả nút chính: đời vừa nhả capture ở chính lần nhả này (kể cả khi con trỏ đã ra ngoài nó).
+    Released(Life),
+    /// `PointerMoved`: chủ capture nếu nó là canvas, không có capture thì canvas đang hover.
+    Hover,
+    /// Nút phụ, `Scroll`: canvas có bộ nhận đang giữ capture, không có capture thì canvas có bộ nhận dưới điểm này.
+    Listening(Point),
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -946,41 +1067,80 @@ fn sync_and_redraw<Msg>(env: &mut Env<'_, Msg>) {
     }
 }
 
-/// `PointerMoved`.
-pub(crate) fn pointer_moved<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
+/// `PointerMoved` (`event`; vị trí đã lưu ở `sync_pointer_position`): kéo thanh cuộn nếu đang kéo, hover (theo
+/// `pointer_target`: dải thanh cuộn che canvas bên dưới); chuyển trạng thái của canvas (cổng) rồi `PointerMoved` cục bộ
+/// cho canvas giữ capture hoặc đang hover lúc giao.
+pub(crate) fn pointer_moved<Msg: Clone>(
+    env: &mut Env<'_, Msg>,
+    event: &PlatformEvent,
+    position: Point,
+) -> Routed<Msg> {
     drag_scrollbar_to(env, position.y);
     sync_and_redraw(env);
-    Routed::consumed()
+    Routed::consumed().with_canvas(CanvasInput::Pointer {
+        event: event.clone(),
+        to: PointerTo::Hover,
+    })
 }
 
-/// `PointerLeft`: bỏ hover; capture giữ nguyên.
+/// `PointerLeft`: bỏ hover (canvas vừa hover nhận `PointerLeft` ở lần settle của cổng); capture giữ nguyên.
 pub(crate) fn pointer_left<Msg: Clone>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
     env.input.pointer = None;
     sync_and_redraw(env);
     Routed::consumed()
 }
 
-/// `PointerButton`: nút chính được xử lý ở đây, nút giữa ở [`middle_button`]; nút khác chuyển tiếp cho app (lần
-/// nhấn của chúng là "nhấn nút khác": huỷ lần nhấn đang giữ trên thanh tab).
+/// `PointerButton` (`event`): nút chính được xử lý ở đây, nút giữa trên thanh tab ở [`middle_button`]; nút phụ mà
+/// thanh tab không nhận tới canvas có bộ nhận (chủ capture hoặc dưới con trỏ), không có thì chuyển tiếp cho app. Lần
+/// nhấn nút phụ không phải nút giữa là "nhấn nút khác": huỷ lần nhấn đang giữ trên thanh tab.
 pub(crate) fn pointer_button<Msg: Clone>(
     env: &mut Env<'_, Msg>,
+    event: &PlatformEvent,
     button: PointerButton,
     state: ButtonState,
     position: Point,
 ) -> Routed<Msg> {
     if button == PointerButton::Middle {
-        return middle_button(env, state, position);
+        let routed = middle_button(env, state, position);
+        return if untaken(&routed) {
+            secondary_to_canvas(env, event, position)
+        } else {
+            routed
+        };
     }
     if button != PointerButton::Primary {
         if state == ButtonState::Pressed {
             env.input.presses.cancel_all();
         }
-        return Routed::forward();
+        return secondary_to_canvas(env, event, position);
     }
     match state {
-        ButtonState::Pressed => press(env, position),
-        ButtonState::Released => release(env, position),
+        ButtonState::Pressed => press(env, event, position),
+        ButtonState::Released => release(env, event, position),
     }
+}
+
+/// Nút phụ (`event`) mà thanh tab không nhận, hay cuộn mà không widget nào trên đường leo nhận ([`scroll`]): tới canvas
+/// có bộ nhận (chủ capture, không có capture thì đích `pointer_target`), không có thì chuyển tiếp cho app. Có canvas hay
+/// không quyết định việc chuyển tiếp nên được xét ở đây; cổng tính lại đích lúc giao theo cùng quy tắc
+/// (`PointerTo::Listening`).
+fn secondary_to_canvas<Msg: Clone>(
+    env: &mut Env<'_, Msg>,
+    event: &PlatformEvent,
+    position: Point,
+) -> Routed<Msg> {
+    match listening_canvas(env.index, env.runtime, position) {
+        Some(_) => Routed::consumed().with_canvas(CanvasInput::Pointer {
+            event: event.clone(),
+            to: PointerTo::Listening(position),
+        }),
+        None => Routed::forward(),
+    }
+}
+
+/// Thanh tab không nhận sự kiện (chuyển tiếp cho app, không đích, không thông điệp): còn được xét cho canvas.
+fn untaken<Msg>(routed: &Routed<Msg>) -> bool {
+    routed.forward && routed.target.is_none() && routed.messages.is_empty()
 }
 
 fn cancel_ui_timer<Msg>(env: &mut Env<'_, Msg>, timer: TimerId) {
@@ -990,40 +1150,39 @@ fn cancel_ui_timer<Msg>(env: &mut Env<'_, Msg>, timer: TimerId) {
 }
 
 fn drop_click<Msg>(env: &mut Env<'_, Msg>) {
-    if let Some(track) = env.input.click.take() {
-        cancel_ui_timer(env, track.timer);
+    if let Some(timer) = env.runtime.canvas_life_mut().drop_chain() {
+        cancel_ui_timer(env, timer);
     }
 }
 
-/// Ghi một lần nhấn trên `target`: đếm tiếp nếu cùng widget và hẹn còn, không thì về 1; hẹn lại 500 ms.
-fn register_click<Msg>(env: &mut Env<'_, Msg>, target: &WidgetId) {
-    let previous = env.input.click.take();
-    let count = match &previous {
-        Some(track) if track.target == *target => track.count.saturating_add(1),
-        _ => 1,
-    };
-    if let Some(track) = previous {
-        cancel_ui_timer(env, track.timer);
+/// Ghi một lần nhấn trên đời `target`: đếm tiếp nếu cùng **đời** (id và thế hệ) và hẹn còn, không thì về 1; hẹn
+/// lại 500 ms. Widget bị đặt lại cùng id là đời mới, nên lần nhấn đầu trên nó là lần 1.
+fn register_click<Msg>(env: &mut Env<'_, Msg>, target: Life) {
+    let (count, previous) = env.runtime.canvas_life_mut().press_on(&target);
+    if let Some(timer) = previous {
+        cancel_ui_timer(env, timer);
     }
-    env.input.click_count = count;
     // Hết ngân sách hẹn giờ thì thôi: lần nhấn kế tiếp tính lại từ 1.
     if let Ok(timer) = env.host.set_timer_after(DOUBLE_CLICK) {
         env.ui_timers.insert(timer);
-        env.input.click = Some(ClickTrack {
-            target: target.clone(),
-            count,
-            timer,
-        });
+        env.runtime
+            .canvas_life_mut()
+            .open_chain(target, count, timer);
     }
 }
 
-fn press<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
+fn press<Msg: Clone>(
+    env: &mut Env<'_, Msg>,
+    event: &PlatformEvent,
+    position: Point,
+) -> Routed<Msg> {
     let index = env.index;
     let mut changed = false;
     env.input.scroll_drag = None;
     // Lần nhả trước bị mất (nhả ngoài cửa sổ): bỏ capture cũ trước khi bắt đầu cái mới.
-    if let Some(stale) = env.runtime.capture_mut().press_while_captured() {
-        changed |= set_pressed(env.runtime, &stale, false);
+    let stale = env.runtime.capture_mut().press_while_captured();
+    if let Some(stale) = &stale {
+        changed |= set_pressed(env.runtime, stale, false);
     }
     // Thanh cuộn vẽ đè lên nội dung nên được xét trước mọi widget bên dưới nó, kể cả thanh tab nằm trong `ScrollView`
     // (`pointer_target`, thứ tự vẽ ngược): nhấn trên thanh cuộn thì widget bên dưới không nhận lần nhấn này.
@@ -1041,7 +1200,7 @@ fn press<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
             .get(&node.id)
             .and_then(|frame| frame.target_at(position))
             .map(|target| (node.id.clone(), target)),
-        Behavior::Inert | Behavior::Button { .. } | Behavior::Scroll => None,
+        Behavior::Inert | Behavior::Button { .. } | Behavior::Canvas(_) | Behavior::Scroll => None,
     });
     env.input.presses.cancel(TabButton::Middle);
     env.input.presses.press(TabButton::Primary, armed);
@@ -1051,9 +1210,10 @@ fn press<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
     match hit {
         None => drop_click(env),
         Some(node) => {
-            // Chỉ widget nhận click hoặc focus mới đếm nhấp; đích chỉ có `cursor_icon` thì cắt chuỗi nhấp.
+            // Chỉ widget tương tác (nút, widget focus được, canvas có bộ nhận) mới đếm nhấp; đích chỉ có hình con trỏ
+            // thì cắt chuỗi nhấp.
             if node.interactive {
-                register_click(env, &node.id);
+                register_click(env, life_of_node(node));
             } else {
                 drop_click(env);
             }
@@ -1070,10 +1230,29 @@ fn press<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
     if changed {
         env.host.request_redraw();
     }
-    Routed::consumed()
+    // Lần nhấn bắt lại đúng canvas vừa mất lần nhả: `next_transition` chỉ so chủ capture đã báo với chủ hiện tại (cùng
+    // đời, không đổi) nên không thấy gì; xếp `CaptureLost` vào hàng thông báo mất trạng thái, nên cổng giao nó trước mọi
+    // chuyển trạng thái khác và trước khi lần kéo mới bắt đầu.
+    if let Some(stale) = stale
+        && env.runtime.capture().owner() == Some(&stale)
+    {
+        let lives = env.runtime.canvas_life_mut();
+        if let Some(lost) = lives.seen.capture.take_if(|life| life.id == stale) {
+            lives.farewell(lost, CanvasEvent::CaptureLost);
+        }
+    }
+    // Canvas: cổng giao chuyển trạng thái (capture cũ, focus) trước, rồi lần nhấn cho chủ capture lúc giao.
+    Routed::consumed().with_canvas(CanvasInput::Pointer {
+        event: event.clone(),
+        to: PointerTo::Captor,
+    })
 }
 
-fn release<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
+fn release<Msg: Clone>(
+    env: &mut Env<'_, Msg>,
+    event: &PlatformEvent,
+    position: Point,
+) -> Routed<Msg> {
     let index = env.index;
     env.input.scroll_drag = None;
     let tab_press = env.input.presses.release(TabButton::Primary);
@@ -1081,7 +1260,15 @@ fn release<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
         sync_and_redraw(env);
         return Routed::consumed();
     };
+    // Đời nhận lần nhả: chủ capture (nếu là canvas) lúc nó nhả capture ở đây.
+    let released = canvas_life_in(index, Some(&owner));
     env.runtime.capture_mut().release(&owner);
+    // Người dùng tự nhả: không phải `CaptureLost`.
+    env.runtime
+        .canvas_life_mut()
+        .seen
+        .capture
+        .take_if(|life| life.id == owner);
     set_pressed(env.runtime, &owner, false);
     // Click: nhả trên đúng chủ capture và vẫn ở trong nó, **ngoài dải thanh cuộn** (`pointer_target`: cùng quy tắc với
     // hover và nhấn; nhấn trên nút rồi rê vào dải thanh cuộn đè lên nút mà nhả thì không phải click).
@@ -1089,11 +1276,11 @@ fn release<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
         PointerTarget::Widget(node) if node.id == owner => Some(node),
         PointerTarget::Widget(_) | PointerTarget::Scrollbar(_) | PointerTarget::None => None,
     };
-    let messages = match clicked {
+    let activated = match clicked {
         None => Vec::new(),
         Some(node) => match &node.behavior {
             Behavior::TabBar(bar) => tab_click(env, node, bar, position, tab_press),
-            Behavior::Inert | Behavior::Button { .. } | Behavior::Scroll => {
+            Behavior::Inert | Behavior::Button { .. } | Behavior::Canvas(_) | Behavior::Scroll => {
                 activation_messages(node)
             }
         },
@@ -1101,7 +1288,16 @@ fn release<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
     // Luôn vẽ lại: trạng thái nhấn vừa đổi (và độ lệch cuộn nếu vừa bấm nút cuộn của thanh tab).
     sync_pointer(index, env.runtime, env.input, env.host, env.frames, true);
     env.host.request_redraw();
-    Routed::messages(messages)
+    // Cổng: chuyển trạng thái, rồi thông điệp kích hoạt (nút, thanh tab), rồi lần nhả cho canvas vừa nhả capture, kể cả
+    // khi con trỏ đã ra ngoài nó.
+    let routed = Routed::messages(activated);
+    match released {
+        Some(life) => routed.with_canvas(CanvasInput::Pointer {
+            event: event.clone(),
+            to: PointerTo::Released(life),
+        }),
+        None => routed,
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1144,7 +1340,9 @@ pub(crate) fn commit_hover<Msg>(
                     .tab_at(p)
                     .map(|t| t.index)
             }
-            Behavior::Inert | Behavior::Button { .. } | Behavior::Scroll => None,
+            Behavior::Inert | Behavior::Button { .. } | Behavior::Canvas(_) | Behavior::Scroll => {
+                None
+            }
         });
     runtime.set_hover_part(part);
 }
@@ -1302,8 +1500,11 @@ pub(crate) fn settle_tabs<Msg>(
 fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
     match &node.behavior {
         Behavior::Button { on_press } => on_press.iter().cloned().collect(),
-        // Nhấp vào thanh tab phụ thuộc vị trí (`tab_click`); phím đi qua `key_action`. `ScrollView` không phát gì.
-        Behavior::TabBar(_) | Behavior::Inert | Behavior::Scroll => Vec::new(),
+        // Nhấp vào thanh tab phụ thuộc vị trí (`tab_click`); phím đi qua `key_action`. `ScrollView` và canvas không
+        // phát gì (canvas nhận lần nhấn qua bộ nhận của nó).
+        Behavior::TabBar(_) | Behavior::Inert | Behavior::Canvas(_) | Behavior::Scroll => {
+            Vec::new()
+        }
     }
 }
 
@@ -1405,18 +1606,24 @@ fn scroll_by<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, delta: f32) -> 
     scroll_to(env, node, current + delta)
 }
 
-/// `Scroll` (con lăn, touchpad): leo lên các tổ tiên từ điểm bắt đầu do `pointer_target` quyết định (thanh cuộn của một
-/// `ScrollView`: chính `ScrollView` đó; không thì nút trên cùng dưới con trỏ); widget trong cùng **còn cuộn được
-/// theo sự kiện đó** nhận nó, đã tới đầu/cuối thì chuyển ra tổ tiên ngoài hơn; không ai nhận thì chuyển tiếp cho app như
-/// trước. Hai loại widget nhận:
+/// `Scroll` (`event`; con lăn, touchpad): leo lên các tổ tiên từ điểm bắt đầu do `pointer_target` quyết định (thanh cuộn
+/// của một `ScrollView`: chính `ScrollView` đó; không thì nút trên cùng dưới con trỏ); widget trong cùng **còn cuộn được
+/// theo sự kiện đó** nhận nó, đã tới đầu/cuối thì chuyển ra tổ tiên ngoài hơn; không ai nhận thì tới canvas có bộ nhận
+/// đang giữ capture ([`secondary_to_canvas`]), không có thì chuyển tiếp cho app như trước. Ba loại widget nhận:
 ///
 /// - thanh tab (không vô hiệu): cuộn dải tab nếu `TabBar::wheel` cuộn được (hình học từ **khung đã vẽ**, độ lệch từ state:
 ///   các bước liên tiếp trước khung kế tiếp cộng dồn); thanh chưa được vẽ thì không nhận. Không phải nguồn của bộ phân
 ///   xử cuộn: nó không đổi `ScrollView` nào.
 /// - `ScrollView` (không vô hiệu): chỉ trục dọc; `Lines` nhân `typography.scroll_line_height`, `Points` dùng trực tiếp
 ///   (dp). Dấu theo engine/winit: `y` dương là nội dung dời xuống (xem về đầu), nên độ lệch **giảm**.
+/// - canvas có bộ nhận (không vô hiệu, U-CANVAS): luôn nhận (bộ nhận không báo được "đã chạm đầu mút"), nếu có canvas
+///   nhận được theo quy tắc lúc giao (`PointerTo::Listening`: chủ capture là canvas có bộ nhận thì nó, không có capture
+///   thì canvas này); `Scroll` tới bộ nhận ở toạ độ cục bộ qua cổng giao. Đường leo đi từ trong ra, nên canvas trong
+///   `ScrollView` nhận con lăn trên nó trước `ScrollView` tổ tiên; trên dải thanh cuộn thì không (đường leo bắt đầu ở
+///   chính `ScrollView`).
 pub(crate) fn scroll<Msg: Clone>(
     env: &mut Env<'_, Msg>,
+    event: &PlatformEvent,
     delta: ScrollDelta,
     position: Point,
 ) -> Routed<Msg> {
@@ -1475,12 +1682,21 @@ pub(crate) fn scroll<Msg: Clone>(
                         }
                     }
                 }
+                Behavior::Canvas(canvas) => {
+                    if canvas.listens() && listening_canvas(index, env.runtime, position).is_some()
+                    {
+                        return Routed::consumed().with_canvas(CanvasInput::Pointer {
+                            event: event.clone(),
+                            to: PointerTo::Listening(position),
+                        });
+                    }
+                }
                 Behavior::Inert | Behavior::Button { .. } => {}
             }
         }
         current = node.parent.filter(|&parent| parent >= lo);
     }
-    Routed::forward()
+    secondary_to_canvas(env, event, position)
 }
 
 /// Thứ nằm dưới con trỏ tại `p`, theo thứ tự **vẽ** (ngược): kết quả duy nhất mà hover, hình con trỏ, nhấn, nhả, nút
@@ -1695,7 +1911,8 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
             ) && is_plain(modifiers)
         }
         Behavior::TabBar(bar) => !matches!(bar.key(key, &modifiers), TabResponse::Ignored),
-        Behavior::Inert => false,
+        // Canvas không tự xử lý phím: phím tới nó được chuyển tiếp rồi giao cho bộ nhận qua cổng (`take_canvas_input`).
+        Behavior::Inert | Behavior::Canvas(_) => false,
     }
 }
 
@@ -1705,7 +1922,8 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
 /// không biết đích. Không có nhánh `_`: widget mới phải chọn.
 fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
     match &node.behavior {
-        Behavior::Inert => true,
+        // Canvas: "chuyển tiếp" tới chính nó, `take_canvas_input` đổi thành sự kiện chờ giao cho canvas.
+        Behavior::Inert | Behavior::Canvas(_) => true,
         Behavior::Button { .. } | Behavior::Scroll | Behavior::TabBar(_) => false,
     }
 }
@@ -1730,7 +1948,9 @@ fn key_action<Msg: Clone>(
             scroll_key(env, node, key);
             Vec::new()
         }
-        Behavior::Button { .. } | Behavior::Inert => activation_messages(node),
+        Behavior::Button { .. } | Behavior::Inert | Behavior::Canvas(_) => {
+            activation_messages(node)
+        }
     })
 }
 
@@ -1800,8 +2020,8 @@ fn route_key_press<Msg: Clone>(
         let id = node.id.clone();
         return match key_action(env, node, key, modifiers) {
             Some(messages) => (KeyDest::Widget(id), Routed::messages(messages)),
-            None if forwards_unhandled(node) => {
-                (KeyDest::Forward(id.clone()), Routed::forward_to(id))
+            None if forwards_unhandled(node) && ready_for_keys(env.runtime, node) => {
+                (KeyDest::Forward(id.clone()), Routed::forward_to_focused(id))
             }
             None => (KeyDest::Widget(id), Routed::consumed()),
         };
@@ -1898,11 +2118,420 @@ pub(crate) fn text_input<Msg>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
 }
 
 /// `Ime*` và văn bản độc lập: chỉ đến widget đang focus; widget có hành vi riêng (nút) nuốt, widget "app đóng
-/// vai" chuyển tiếp cho app.
+/// vai" chuyển tiếp cho app. Canvas chỉ nhận khi đã nhận `FocusGained` của đời hiện tại ([`ready_for_keys`]).
 pub(crate) fn ime_to_focused<Msg>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
     match focused_node(env.index, env.runtime) {
-        Some(node) if forwards_unhandled(node) => Routed::forward_to(node.id.clone()),
+        Some(node) if forwards_unhandled(node) && ready_for_keys(env.runtime, node) => {
+            Routed::forward_to_focused(node.id.clone())
+        }
         _ => Routed::consumed(),
+    }
+}
+
+/// Cổng giao phím: một canvas chỉ nhận **lần nhấn**, văn bản độc lập và `Ime*` khi đời hiện tại của nó đã nhận
+/// `FocusGained` (`Seen::focus`); widget khác luôn qua. `UiApp` settle chuyển trạng thái trước mỗi sự kiện, sau
+/// `on_key` và sau mỗi `on_message` (bảng thứ tự ở `changes/U-CANVAS.md`), nên cổng chỉ chặn khi app đổi focus qua lại
+/// tới mức chạm giới hạn tầng (`UiError::SettleLimit`): khi đó phím bị nuốt thay vì tới canvas trước `FocusGained`
+/// của nó. Lần lặp, lần nhả và chữ đi kèm lần nhấn đi theo đích của lần nhấn (đã qua cổng lúc nhấn).
+fn ready_for_keys<Msg>(runtime: &UiRuntime, node: &InputNode<Msg>) -> bool {
+    match &node.behavior {
+        Behavior::Canvas(_) => runtime
+            .canvas_life()
+            .seen
+            .focus
+            .as_ref()
+            .is_some_and(|life| life.id == node.id && life.generation == node.generation),
+        Behavior::Inert | Behavior::Button { .. } | Behavior::Scroll | Behavior::TabBar(_) => true,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Canvas
+// ---------------------------------------------------------------------------------------------
+
+/// Nút và mô tả của canvas `id`, nếu `id` là canvas trong `index`.
+fn canvas_of<'a, Msg>(
+    index: &'a InputIndex<Msg>,
+    id: &WidgetId,
+) -> Option<(&'a InputNode<Msg>, &'a Canvas<Msg>)> {
+    let node = index.node(id)?;
+    match &node.behavior {
+        Behavior::Canvas(canvas) => Some((node, canvas)),
+        Behavior::Inert | Behavior::Button { .. } | Behavior::Scroll | Behavior::TabBar(_) => None,
+    }
+}
+
+fn is_canvas<Msg>(index: &InputIndex<Msg>, id: &WidgetId) -> bool {
+    canvas_of(index, id).is_some()
+}
+
+/// Đổi `event` sang toạ độ cục bộ của canvas `id` (`translate`) rồi gọi bộ nhận. `focused` là quyết định của
+/// dispatch: với phím, chữ và IME, đích đã được chọn theo quy tắc phím nên là `true`.
+fn translate_to<Msg>(
+    index: &InputIndex<Msg>,
+    id: &WidgetId,
+    event: &PlatformEvent,
+    focused: bool,
+    modifiers: Modifiers,
+    click_count: u32,
+) -> Option<Msg> {
+    let (node, canvas) = canvas_of(index, id)?;
+    let ctx = EventCtx {
+        rect: node.rect,
+        focused,
+        modifiers,
+        click_count: u8::try_from(click_count).unwrap_or(u8::MAX),
+    };
+    translate(event, &ctx).and_then(|e| call_receiver(canvas, e))
+}
+
+/// Chỗ **duy nhất** trong crate gọi bộ nhận của một canvas. Chỉ hai hàm dẫn tới đây, [`next_transition`] và
+/// [`deliver_input`], và cả hai chỉ được gọi từ cổng giao của `UiApp` (`settle`, `deliver_input`): người gọi chạy
+/// `on_message` của thông điệp trả về **ngay**, trước khi gọi bộ nhận lần nữa (bảng thứ tự ở `changes/U-CANVAS.md`).
+fn call_receiver<Msg>(canvas: &Canvas<Msg>, event: CanvasEvent) -> Option<Msg> {
+    canvas.emit(event)
+}
+
+/// Canvas nhận `PointerMoved`: chủ capture nếu nó là canvas, không có capture thì canvas đang hover.
+fn pointer_canvas<Msg>(index: &InputIndex<Msg>, runtime: &UiRuntime) -> Option<WidgetId> {
+    match runtime.capture().owner() {
+        Some(owner) => is_canvas(index, owner).then(|| owner.clone()),
+        None => runtime.hovered().filter(|id| is_canvas(index, id)).cloned(),
+    }
+}
+
+/// Canvas **có bộ nhận** nhận nút phụ và `Scroll` tại `position`: chủ capture, không có capture thì đích
+/// `pointer_target` dưới `position` (không vô hiệu; trên dải thanh cuộn của một `ScrollView` không có canvas nào, U7).
+fn listening_canvas<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &UiRuntime,
+    position: Point,
+) -> Option<WidgetId> {
+    let id = match runtime.capture().owner() {
+        Some(owner) => owner,
+        None => match pointer_target(index, position) {
+            PointerTarget::Widget(node) => &node.id,
+            PointerTarget::Scrollbar(_) | PointerTarget::None => return None,
+        },
+    };
+    canvas_of(index, id)
+        .filter(|(_, canvas)| canvas.listens())
+        .map(|_| id.clone())
+}
+
+/// Đời của nút `node` (id và thế hệ lúc dựng chỉ mục).
+fn life_of_node<Msg>(node: &InputNode<Msg>) -> Life {
+    Life {
+        id: node.id.clone(),
+        generation: node.generation,
+    }
+}
+
+/// Đời của `id` nếu `id` là canvas trong `index`.
+fn canvas_life_in<Msg>(index: &InputIndex<Msg>, id: Option<&WidgetId>) -> Option<Life> {
+    canvas_of(index, id?).map(|(node, _)| life_of_node(node))
+}
+
+/// Bộ nhận của đời `life`: canvas cùng id **và cùng thế hệ** trong chỉ mục hiện tại, không có thì trong chỉ mục của
+/// khung trước (`previous`, khi chốt khung). Đời đã kết thúc vì bị gỡ hoặc bị đặt lại chỉ còn ở khung trước, nên
+/// sự kiện mất trạng thái của nó tới bộ nhận cũ, không bao giờ tới canvas mới cùng id.
+fn receiver<'a, Msg>(
+    index: &'a InputIndex<Msg>,
+    previous: Option<&'a InputIndex<Msg>>,
+    life: &Life,
+) -> Option<&'a Canvas<Msg>> {
+    std::iter::once(index).chain(previous).find_map(|ix| {
+        canvas_of(ix, &life.id)
+            .filter(|(node, _)| node.generation == life.generation)
+            .map(|(_, canvas)| canvas)
+    })
+}
+
+/// Gọi bộ nhận của đời `life` (xem [`receiver`]). Dùng cho thông báo **mất** trạng thái: trạng thái bị xoá dù không
+/// ai nhận.
+fn emit_life<Msg>(
+    index: &InputIndex<Msg>,
+    previous: Option<&InputIndex<Msg>>,
+    life: &Life,
+    event: CanvasEvent,
+) -> Option<Msg> {
+    receiver(index, previous, life).and_then(|canvas| call_receiver(canvas, event))
+}
+
+/// Đời `life` có bộ nhận trong chỉ mục hiện tại không (canvas cùng id và thế hệ, có `on_event`).
+fn listens<Msg>(index: &InputIndex<Msg>, life: &Life) -> bool {
+    receiver(index, None, life).is_some_and(Canvas::listens)
+}
+
+/// Giao `event` cho bộ nhận của đời `life`: `Some(thông điệp nó trả)` nếu **đã giao**, `None` nếu đời không có bộ nhận.
+/// Dùng cho trạng thái **có được**: người gọi chỉ ghi "đã báo" khi đã giao (ghi sau khi giao, xem `CanvasLife`).
+fn deliver<Msg>(index: &InputIndex<Msg>, life: &Life, event: CanvasEvent) -> Option<Option<Msg>> {
+    receiver(index, None, life)
+        .filter(|canvas| canvas.listens())
+        .map(|canvas| call_receiver(canvas, event))
+}
+
+/// `Resized` của khung vừa vẽ còn chờ giao: `scale` là `scale_factor` của khung đó, `next` là chỉ số (thứ tự cây) của
+/// nút đầu tiên chưa xét. `UiApp` đặt giá trị này **sau khi** khung dựng lại đã được vẽ (`draw`), nên `Resized` không
+/// bao giờ tới trước hình của cỡ đó; cổng giao từng cái theo thứ tự cây.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PendingSizes {
+    scale: f32,
+    next: usize,
+}
+
+impl PendingSizes {
+    pub(crate) fn new(scale: f32) -> Self {
+        Self { scale, next: 0 }
+    }
+}
+
+/// Canvas **có bộ nhận** đầu tiên từ `due.next` mà cỡ do layout cấp (hoặc `scale_factor`) khác cỡ đã giao cho **đời**
+/// đó (đời mới luôn nhận lần đầu): chỉ số nút, đời, sự kiện. Chỉ hỏi, không ghi.
+fn next_size_event<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &UiRuntime,
+    due: PendingSizes,
+) -> Option<(usize, Life, CanvasEvent)> {
+    let lives = runtime.canvas_life();
+    index
+        .nodes
+        .iter()
+        .enumerate()
+        .skip(due.next)
+        .find_map(|(i, node)| {
+            let Behavior::Canvas(canvas) = &node.behavior else {
+                return None;
+            };
+            let life = life_of_node(node);
+            canvas
+                .listens()
+                .then(|| lives.size_event(&life, node.rect.size, due.scale))
+                .flatten()
+                .map(|event| (i, life, event))
+        })
+}
+
+/// Bước (a) của cổng giao (`UiApp::settle`): giao **một** việc đang chờ cho canvas, theo thứ tự ưu tiên, rồi trả lại để
+/// `UiApp` chạy `on_message` của thông điệp (nếu có) **trước** khi hỏi việc kế (việc kế được tính lại từ trạng thái sau
+/// `on_message` đó). `None`: không còn việc gì (vùng IME đã được đồng bộ); `Some(thông điệp)`: đã giao một việc.
+///
+/// Thứ tự: `Resized` của khung vừa vẽ (`InputState::sizes`, theo thứ tự cây), mất trạng thái của các đời đã kết thúc
+/// (`CanvasLife::retire`, và `CaptureLost` của lần nhả bị mất, tới bộ nhận của chính đời đó), rồi `CaptureLost` (mất
+/// capture mà người dùng không nhả), `PointerLeft` (hover rời canvas), `FocusLost`, `FocusGained`. Hết việc thì báo vùng
+/// IME của canvas đang focus cho host nếu vùng đổi (host từ chối thì không ghi, lần sau báo lại).
+///
+/// Ghi sau khi giao (`CanvasLife`): `Seen` chỉ ghi đời có bộ nhận; `FocusGained` không tới được ai (canvas focus được
+/// nhưng chưa có `on_event`) thì đời đó **không** thành "đã focus", nên lần đồng bộ đầu tiên sau khi app gắn bộ nhận
+/// phát `FocusGained`, trước mọi phím (cổng [`ready_for_keys`]). Nhận hover/capture không phát gì nên chỉ cần có bộ
+/// nhận lúc ghi. Mất trạng thái thì luôn xoá. Vì `FocusLost` và `FocusGained` là hai bước, `on_message` của `FocusLost`
+/// chuyển focus đi nơi khác thì `FocusGained` tới đích **mới**, không tới đích cũ chưa ai báo.
+///
+/// Mọi so sánh theo **đời** (id và thế hệ): canvas mới cùng id sau khi tổ tiên đổi loại không phải canvas cũ, nên
+/// trạng thái của nó (ví dụ hover vì con trỏ vẫn nằm đó) được xét như của canvas mới. `previous`: chỉ mục của khung
+/// trước khi khung vừa chốt còn thông báo mất trạng thái chờ giao (nơi còn bộ nhận của các đời vừa kết thúc).
+pub(crate) fn next_transition<Msg>(
+    index: &InputIndex<Msg>,
+    previous: Option<&InputIndex<Msg>>,
+    runtime: &mut UiRuntime,
+    input: &mut InputState,
+    host: &mut dyn UiHost,
+) -> Option<Option<Msg>> {
+    if let Some(due) = input.sizes {
+        match next_size_event(index, runtime, due) {
+            Some((i, life, event)) => {
+                input.sizes = Some(PendingSizes { next: i + 1, ..due });
+                let (node, canvas) = canvas_of(index, &life.id)?;
+                let size = node.rect.size;
+                let message = call_receiver(canvas, event);
+                runtime.canvas_life().size_delivered(&life, size, due.scale);
+                return Some(message);
+            }
+            None => input.sizes = None,
+        }
+    }
+    let capture = canvas_life_in(index, runtime.capture().owner());
+    let hover = canvas_life_in(index, runtime.hovered());
+    let focus = canvas_life_in(index, runtime.focused());
+    let lives = runtime.canvas_life_mut();
+    if let Some((life, event)) = lives.next_farewell() {
+        return Some(emit_life(index, previous, &life, event));
+    }
+    if lives.seen.capture != capture {
+        let old = lives.seen.capture.take();
+        lives.seen.capture = capture.filter(|new| listens(index, new));
+        if let Some(old) = old {
+            return Some(emit_life(index, previous, &old, CanvasEvent::CaptureLost));
+        }
+    }
+    if lives.seen.hover != hover {
+        let old = lives.seen.hover.take();
+        lives.seen.hover = hover.filter(|new| listens(index, new));
+        if let Some(old) = old {
+            return Some(emit_life(index, previous, &old, CanvasEvent::PointerLeft));
+        }
+    }
+    if lives.seen.focus != focus {
+        if let Some(old) = lives.seen.focus.take() {
+            // Widget khác có thể đặt vùng IME khác trong lúc canvas không có focus: lần focus sau xét lại.
+            lives.ime_forget(&old);
+            return Some(emit_life(index, previous, &old, CanvasEvent::FocusLost));
+        }
+        if let Some(new) = focus
+            && let Some(message) = deliver(index, &new, CanvasEvent::FocusGained)
+        {
+            lives.seen.focus = Some(new);
+            return Some(message);
+        }
+    }
+    canvas_ime(index, runtime, input, host);
+    None
+}
+
+/// Báo vùng IME của canvas mà đời hiện tại đã nhận `FocusGained` cho host khi vùng **của nó** đổi (hoặc nó vừa nhận
+/// focus); canvas bỏ vùng thì quên vùng nó đã báo.
+pub(crate) fn canvas_ime<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &mut UiRuntime,
+    input: &mut InputState,
+    host: &mut dyn UiHost,
+) {
+    let lives = runtime.canvas_life_mut();
+    if let Some(life) = &lives.seen.focus
+        && let Some((node, canvas)) = canvas_of(index, &life.id)
+    {
+        match canvas.ime_area {
+            // Canvas chỉ báo khi vùng của chính nó đổi (không giành lại vùng mỗi lần app đặt vùng khác); việc gửi đi
+            // qua trạng thái chung nên không gửi thừa. Host từ chối thì thử lại ở lần sau.
+            Some(local) => {
+                let area = ime_area_absolute(node.rect, local);
+                if lives.ime_changed(life, area)
+                    && report_ime_area(&mut input.ime_area, host, area).is_ok()
+                {
+                    lives.ime_delivered(life, area);
+                }
+            }
+            // Canvas bỏ vùng (vòng đời L8): quên vùng nó đã báo, vì trong lúc này bên khác có thể đặt vùng khác;
+            // lần nó khai báo lại được xét với vùng host đang giữ lúc đó.
+            None => lives.ime_forget(life),
+        }
+    }
+}
+
+/// [`next_transition`] lúc này còn việc không (chỉ hỏi, không phát, không ghi): còn `Resized` chờ giao, còn thông báo mất
+/// trạng thái chờ giao, hoặc trạng thái đã báo (`Seen`) khác điều một lần đồng bộ sẽ ghi (đời có bộ nhận đang giữ
+/// capture, hover, focus). Ngay sau khi `next_transition` trả `None`, luôn `false`. `UiApp` dùng khi chạm giới hạn tầng
+/// để biết có `SettleLimit` không.
+pub(crate) fn transitions_pending<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &UiRuntime,
+    input: &InputState,
+) -> bool {
+    let want =
+        |id: Option<&WidgetId>| canvas_life_in(index, id).filter(|life| listens(index, life));
+    let lives = runtime.canvas_life();
+    input
+        .sizes
+        .is_some_and(|due| next_size_event(index, runtime, due).is_some())
+        || lives.has_farewells()
+        || lives.seen.capture != want(runtime.capture().owner())
+        || lives.seen.hover != want(runtime.hovered())
+        || lives.seen.focus != want(runtime.focused())
+}
+
+/// Báo vùng IME `area` cho host trừ khi nó đã là vùng cuối cùng **thực sự gửi đi** (`last`, chung cho app và canvas:
+/// [`InputState::ime_area`]). Host từ chối (vùng không hữu hạn hoặc kích thước âm) thì lỗi trả về và `last` giữ
+/// nguyên, nên không gì bị coi là đã gửi.
+pub(crate) fn report_ime_area(
+    last: &mut Option<Rect>,
+    host: &mut dyn UiHost,
+    area: Rect,
+) -> Result<(), Error> {
+    if *last == Some(area) {
+        return Ok(());
+    }
+    host.set_ime_cursor_area(area)?;
+    *last = Some(area);
+    Ok(())
+}
+
+/// Sự kiện chờ giao cho canvas của một bước định tuyến (lấy ra khỏi `routed`): sự kiện con trỏ bước đó đã ghi, hoặc
+/// phím, `TextInput`, `Ime*` mà các bước phím đã **chuyển tiếp** tới một canvas (khi đó sự kiện không tới app nữa).
+/// Đích khác giữ nguyên.
+pub(crate) fn take_canvas_input<Msg>(
+    index: &InputIndex<Msg>,
+    routed: &mut Routed<Msg>,
+    event: &PlatformEvent,
+) -> Option<CanvasInput> {
+    if let Some(input) = routed.canvas.take() {
+        return Some(input);
+    }
+    let target = routed
+        .target
+        .as_ref()
+        .filter(|id| routed.forward && is_canvas(index, id))?
+        .clone();
+    routed.forward = false;
+    routed.target = None;
+    Some(CanvasInput::Keyboard {
+        event: event.clone(),
+        target,
+        focused_only: routed.focused_only,
+    })
+}
+
+/// Bước (b) và (c) của cổng giao `UiApp::deliver_input`, gọi **sau** khi mọi chuyển trạng thái đang chờ đã giao và
+/// `on_message` của chúng đã chạy: tính đích của `pending` theo trạng thái **lúc này** rồi gọi bộ nhận (một lần).
+/// `None` nếu không còn đích (sự kiện bị bỏ) hoặc bộ nhận không trả thông điệp.
+///
+/// - Con trỏ: theo [`PointerTo`] (chủ capture, đời vừa nhả, đích hover, canvas có bộ nhận dưới điểm), không theo focus;
+///   `click_count` đọc lúc giao (nút chính: chuỗi nhấp; nút phụ: 1).
+/// - Phím, chữ, IME: đích do máy trạng thái bàn phím chọn (ngay sau settle, xem `UiApp::route`); đích độc lập chỉ còn
+///   hiệu lực nếu vẫn đang focus và đời của nó đã nhận `FocusGained` ([`ready_for_keys`]), không thì bị bỏ.
+/// - `WindowFocus`: canvas mà đời hiện tại đã nhận `FocusGained`.
+pub(crate) fn deliver_input<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &UiRuntime,
+    input: &InputState,
+    pending: &CanvasInput,
+) -> Option<Msg> {
+    match pending {
+        CanvasInput::Pointer { event, to } => {
+            let id = match to {
+                PointerTo::Captor => runtime.capture().owner().cloned(),
+                PointerTo::Released(life) => (canvas_life_in(index, Some(&life.id)).as_ref()
+                    == Some(life))
+                .then(|| life.id.clone()),
+                PointerTo::Hover => pointer_canvas(index, runtime),
+                PointerTo::Listening(position) => listening_canvas(index, runtime, *position),
+            }?;
+            let click_count = match event {
+                PlatformEvent::PointerButton {
+                    button: PointerButton::Primary,
+                    ..
+                } => runtime.canvas_life().click_count(),
+                PlatformEvent::PointerButton { .. } => 1,
+                _ => 0,
+            };
+            let focused = runtime.focused() == Some(&id);
+            translate_to(index, &id, event, focused, input.modifiers, click_count)
+        }
+        CanvasInput::Keyboard {
+            event,
+            target,
+            focused_only,
+        } => {
+            let valid = !*focused_only
+                || focused_node(index, runtime)
+                    .is_some_and(|node| node.id == *target && ready_for_keys(runtime, node));
+            valid
+                .then(|| translate_to(index, target, event, true, input.modifiers, 0))
+                .flatten()
+        }
+        CanvasInput::WindowFocus(window_focused) => {
+            let life = runtime.canvas_life().seen.focus.as_ref()?;
+            emit_life(index, None, life, CanvasEvent::WindowFocus(*window_focused))
+        }
     }
 }
 
@@ -1919,6 +2548,7 @@ mod tests {
     fn node(i: usize, parent: Option<usize>, end: usize, focusable: bool) -> InputNode<()> {
         InputNode {
             id: id(i),
+            generation: 0,
             parent,
             end,
             depth: usize::from(parent.is_some()),
@@ -2028,7 +2658,7 @@ mod tests {
                 })
                 .collect(),
         );
-        let index = InputIndex::build(&tree, &layout);
+        let index = InputIndex::build(&tree, &layout, &UiRuntime::new());
         let parents: Vec<_> = index.nodes.iter().map(|n| n.parent).collect();
         assert_eq!(parents, [None, Some(0), Some(1), Some(1), Some(0)]);
         let ends: Vec<_> = index.nodes.iter().map(|n| n.end).collect();
@@ -2063,7 +2693,7 @@ mod tests {
                 })
                 .collect(),
         );
-        let built = InputIndex::build(&tree, &layout);
+        let built = InputIndex::build(&tree, &layout, &UiRuntime::new());
         assert_eq!(built.nodes.len(), 6);
         assert_eq!(built.focus.order.len(), 4, "không phạm vi: cả bốn nút");
         let scope = built.nodes[2].end;

@@ -640,7 +640,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             mode: Mode::Vertical,
             ..base
         },
-        ElementKind::Stack => base,
+        ElementKind::Stack | ElementKind::Canvas { .. } => base,
         ElementKind::ScrollView => KindLayout {
             mode: Mode::Vertical,
             clips: true,
