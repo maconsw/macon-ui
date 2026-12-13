@@ -1442,6 +1442,54 @@ fn reference_model_over_random_wheel_key_resize_content_and_click_sequences() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Codex u7-r1: trạng thái đã vẽ so với trạng thái dispatch đang dùng (bảng ở `changes/U7.md`)
+// ---------------------------------------------------------------------------------------------
+
+/// Hàng 2 (80..120) cuộn vào bằng Tab: độ lệch 20, đỉnh con trượt thật là `20 / 1900 × 76 = 0,8` dp nhưng được vẽ ở pixel 1.
+fn scrolled_to_20() -> Harness<App> {
+    let mut h = harness(App::new(50));
+    for _ in 0..3 {
+        h.press("Tab");
+    }
+    assert_eq!(offset(&h), 20.0);
+    approx(thumb(&h).origin.y, 1.0, 0.01, "đỉnh con trượt đã snap");
+    h
+}
+
+#[test]
+fn pressing_a_rounded_thumb_does_not_move_the_content() {
+    let mut h = scrolled_to_20();
+    let p = pt(197.0, 5.0); // trong con trượt (1..25)
+    h.hover(p);
+    mouse(&mut h, ButtonState::Pressed, p);
+    assert_eq!(offset(&h), 20.0, "nhấn trên con trượt");
+    assert_eq!(applied(&h), 20.0);
+    mouse(&mut h, ButtonState::Released, p);
+    assert_eq!(offset(&h), 20.0, "nhả tại chỗ");
+    assert!(h.app().clicked.is_empty());
+}
+
+#[test]
+fn dragging_a_rounded_thumb_moves_by_the_pointer_delta_only() {
+    let mut h = scrolled_to_20();
+    let p = pt(197.0, 5.0);
+    h.hover(p);
+    mouse(&mut h, ButtonState::Pressed, p);
+    h.hover(pt(197.0, 6.0));
+    approx(offset(&h), 20.0 + 1.0 / 76.0 * 1900.0, 0.01, "một dp kéo");
+    h.hover(pt(197.0, 5.0));
+    approx(
+        offset(&h),
+        20.0,
+        0.01,
+        "về chỗ nhấn thì về đúng độ lệch lúc nhấn",
+    );
+    h.hover(pt(60.0, 5.0)); // ra ngoài dải theo chiều ngang: dy vẫn là 0
+    approx(offset(&h), 20.0, 0.01, "chỉ chiều dọc");
+    mouse(&mut h, ButtonState::Released, pt(60.0, 5.0));
+}
+
+// ---------------------------------------------------------------------------------------------
 // Bench (R0-BENCH, cây 100 / 1.000 / 10.000 widget có ScrollView)
 // ---------------------------------------------------------------------------------------------
 

@@ -422,13 +422,16 @@ impl<Msg> InputIndex<Msg> {
 // Trạng thái input của UiApp
 // ---------------------------------------------------------------------------------------------
 
-/// Một lần kéo con trượt thanh cuộn: chủ capture là `ScrollView` `owner`; `grab` là khoảng (dp) từ đỉnh con trượt tới
-/// điểm nhấn (nhấn ngoài con trượt thì là nửa chiều dài nó: con trượt nhảy về giữa con trỏ). Chỉ có hiệu lực khi
+/// Một lần kéo con trượt thanh cuộn: chủ capture là `ScrollView` `owner`. Độ lệch khi kéo là `anchor_offset` cộng độ dời
+/// dọc của con trỏ từ `anchor_y` (quy ra độ lệch theo hành trình con trượt): nhấn trên con trượt thì `anchor_y` là điểm
+/// nhấn và `anchor_offset` là độ lệch lúc nhấn (nên phần dư của phép làm tròn đỉnh con trượt đã vẽ nằm lại trong nó);
+/// nhấn ngoài con trượt thì con trượt nhảy về giữa con trỏ, `anchor_y` là giữa con trượt đã kẹp. Chỉ có hiệu lực khi
 /// capture còn thuộc `owner`; bị đặt lại ở mỗi lần nhấn, nhả và mất focus cửa sổ.
 #[derive(Debug, Clone)]
 struct ScrollDrag {
     owner: WidgetId,
-    grab: f32,
+    anchor_y: f32,
+    anchor_offset: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -962,8 +965,9 @@ fn scrollbar_at<Msg>(index: &InputIndex<Msg>, p: Point) -> Option<&InputNode<Msg
 }
 
 /// Nhấn nút chính trên thanh cuộn của `node`: nhận focus nếu focus được, bắt đầu capture và kéo. Nhấn trên con
-/// trượt thì giữ nguyên điểm nắm; nhấn trên phần còn lại của dải thì con trượt nhảy về giữa con trỏ (rồi kéo tiếp
-/// được). Không đếm nhấp và không phát thông điệp.
+/// trượt **không** đổi độ lệch (đỉnh con trượt đã vẽ bị làm tròn nên suy ngược từ nó sẽ làm nội dung nhảy khi chuột
+/// đứng yên); chỉ kéo mới đổi, theo độ dời của chuột kể từ điểm nhấn. Nhấn trên phần còn lại của dải thì con trượt
+/// nhảy về giữa con trỏ (rồi kéo tiếp được). Không đếm nhấp và không phát thông điệp.
 fn press_scrollbar<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     node: &InputNode<Msg>,
@@ -975,20 +979,30 @@ fn press_scrollbar<Msg: Clone>(
     if node.focusable {
         user_focus(env, Some(node.id.clone()));
     }
-    if let Some(thumb) = node.scroll.and_then(|scroll| scroll.thumb)
+    if let Some(info) = node.scroll
+        && let Some(thumb) = info.thumb
         && env.runtime.capture_mut().begin(node.id.clone()).is_ok()
     {
-        let grab = if thumb.contains(position) {
-            position.y - thumb.origin.y
+        let (anchor_y, anchor_offset) = if thumb.contains(position) {
+            (
+                position.y,
+                stored_offset(env.runtime, &node.id).clamp(0.0, info.max_offset),
+            )
         } else {
-            thumb.size.height / 2.0
+            // Con trượt nhảy về giữa con trỏ; điểm bắt là giữa con trượt sau khi kẹp trong dải.
+            let top = thumb_top_for(info, thumb, position.y - thumb.size.height / 2.0);
+            let offset = top.map_or(0.0, |(_, offset)| offset);
+            let centre =
+                info.track.origin.y + top.map_or(0.0, |(top, _)| top) + thumb.size.height / 2.0;
+            scroll_to(env, node, offset);
+            (centre, offset)
         };
         changed |= set_pressed(env.runtime, &node.id, true);
         env.input.scroll_drag = Some(ScrollDrag {
             owner: node.id.clone(),
-            grab,
+            anchor_y,
+            anchor_offset,
         });
-        scroll_thumb_to(env, node, grab, position.y);
     }
     changed |= sync_pointer(index, env.runtime, env.input, env.host, true);
     if changed {
@@ -997,9 +1011,34 @@ fn press_scrollbar<Msg: Clone>(
     Routed::consumed()
 }
 
-/// Đặt độ lệch cuộn của `node` sao cho đỉnh con trượt nằm ở `y - grab` (kẹp trong dải). Chỉ dùng hình dải/con
-/// trượt (độ dài), không dùng vị trí con trượt của khung (có thể đã cũ nếu hai sự kiện tới trước khi dựng khung).
-fn scroll_thumb_to<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, grab: f32, y: f32) {
+/// Đỉnh con trượt (kẹp trong dải, tính từ đỉnh dải) và độ lệch ứng với nó, khi đỉnh con trượt ở toạ độ `y`.
+/// Chỉ dùng độ dài của dải và con trượt (không dùng vị trí con trượt của khung, đã làm tròn). `None` nếu dải
+/// không có chỗ cho con trượt trượt hay `y` không hữu hạn.
+fn thumb_top_for(info: ScrollInfo, thumb: Rect, y: f32) -> Option<(f32, f32)> {
+    let span = info.track.size.height - thumb.size.height;
+    if !(span > 0.0 && y.is_finite()) {
+        return None;
+    }
+    let top = (y - info.track.origin.y).clamp(0.0, span);
+    Some((top, top / span * info.max_offset))
+}
+
+/// `PointerMoved` khi đang kéo thanh cuộn: độ lệch = độ lệch lúc nhấn + độ dời dọc của con trỏ / hành trình của
+/// con trượt × `max_offset` (kẹp). Lần kéo chỉ có hiệu lực khi capture còn thuộc `ScrollView` đó; capture đã mất
+/// (cửa sổ mất focus, widget bị vô hiệu...) thì lần kéo bị bỏ. Hình học dải/con trượt lấy từ khung đã chốt.
+fn drag_scrollbar_to<Msg>(env: &mut Env<'_, Msg>, y: f32) {
+    let index = env.index;
+    let Some(drag) = &env.input.scroll_drag else {
+        return;
+    };
+    if env.runtime.capture().owner() != Some(&drag.owner) {
+        env.input.scroll_drag = None;
+        return;
+    }
+    let (anchor_y, anchor_offset) = (drag.anchor_y, drag.anchor_offset);
+    let Some(node) = index.node(&drag.owner) else {
+        return;
+    };
     let Some(info) = node.scroll else {
         return;
     };
@@ -1010,26 +1049,11 @@ fn scroll_thumb_to<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, grab: f32
     if !(span > 0.0 && y.is_finite()) {
         return;
     }
-    let top = (y - grab - info.track.origin.y).clamp(0.0, span);
-    scroll_to(env, node, top / span * info.max_offset);
-}
-
-/// `PointerMoved` khi đang kéo thanh cuộn: cuộn theo toạ độ dọc `y` của con trỏ. Lần kéo chỉ có hiệu lực khi
-/// capture còn thuộc `ScrollView` đó; capture đã mất (cửa sổ mất focus, widget bị vô hiệu...) thì lần kéo bị bỏ.
-fn drag_scrollbar_to<Msg>(env: &mut Env<'_, Msg>, y: f32) {
-    let index = env.index;
-    let Some(drag) = &env.input.scroll_drag else {
-        return;
-    };
-    if env.runtime.capture().owner() != Some(&drag.owner) {
-        env.input.scroll_drag = None;
-        return;
-    }
-    let grab = drag.grab;
-    let Some(node) = index.node(&drag.owner) else {
-        return;
-    };
-    scroll_thumb_to(env, node, grab, y);
+    scroll_to(
+        env,
+        node,
+        anchor_offset + (y - anchor_y) / span * info.max_offset,
+    );
 }
 
 /// Phím cuộn của `ScrollView` `node`: mũi tên lên/xuống một dòng, PageUp/PageDown gần một vùng nhìn (trừ một dòng
