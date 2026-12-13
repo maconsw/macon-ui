@@ -13,7 +13,8 @@
 //!   nhận: lần lặp và lần nhả của phím luôn tra bảng, không bao giờ tra focus lúc chúng tới.
 //! - **Ô văn bản**: đích của `TextInput` kế tiếp nếu nó là chữ của lần nhấn (hoặc lần lặp) vừa rồi, cùng thế
 //!   hệ của lần nhấn đó. Rỗng thì `TextInput` là văn bản độc lập (IME chốt chữ, dán) và theo focus lúc tới.
-//! - **Focus đang chờ** ([`PendingFocus`]): `UiCx::focus` cho widget chưa có trong cây hiện tại.
+//! - **Focus đang chờ** ([`PendingFocus`]): `UiCx::focus` cho widget **chưa có** trong cây hiện tại (widget
+//!   có trong cây mà không focus được thì bị từ chối ngay, không thành yêu cầu chờ).
 //!
 //! # Quy tắc văn bản
 //!
@@ -38,7 +39,7 @@
 //! | `RedrawRequested` chốt khung; `G` = widget bị xoá hoặc đặt lại ([`Keyboard::frame_committed`]) | `Forward(W)`, W thuộc `G` → [`KeyDest::Nobody`] | như bảng đường phím | lấy ra và giải quyết: widget có trong cây và focus được thì nhận focus, không thì bỏ |
 //! | sự kiện khác ([`Keyboard::expire_text`]) | không đổi | rỗng | nhấn nút chính vào widget focus được: huỷ |
 //! | mất focus cửa sổ ([`Keyboard::window_focus_lost`]) | xoá hết | rỗng | huỷ |
-//! | `UiCx::focus(id)` | không đổi | không đổi | `id` có trong cây: huỷ (và focus ngay); chưa có: đặt `id` |
+//! | `UiCx::focus(id)` | không đổi | không đổi | `id` có trong cây và focus được: huỷ (và focus ngay); có trong cây mà không focus được (vô hiệu, bị cắt, ngoài phạm vi): huỷ (từ chối, không nhớ); chưa có trong cây: đặt `id` |
 //! | `UiCx::{focus_next, focus_prev, blur}` | không đổi | không đổi | huỷ |
 //!
 //! Bất biến (test mô hình tham chiếu `tests/key_routing_model.rs` kiểm): lần lặp và lần nhả được chuyển tiếp
@@ -84,8 +85,9 @@ struct TextSlot {
     generation: u64,
 }
 
-/// Yêu cầu focus đang chờ (`UiCx::focus` cho widget chưa có trong cây). Mọi đường đổi focus khác huỷ nó; lần
-/// chốt khung kế tiếp lấy nó ra (áp dụng hoặc bỏ), nên nó không bao giờ sống qua một khung dựng thành công.
+/// Yêu cầu focus đang chờ (`UiCx::focus` cho widget chưa có trong cây, không phải widget có mà không focus
+/// được). Mọi đường đổi focus khác huỷ nó; lần chốt khung kế tiếp lấy nó ra (áp dụng hoặc bỏ), nên nó không
+/// bao giờ sống qua một khung dựng thành công.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PendingFocus(Option<WidgetId>);
 

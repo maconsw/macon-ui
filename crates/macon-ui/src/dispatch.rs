@@ -48,10 +48,11 @@
 //!    focus: widget "app đóng vai" chuyển tiếp, widget có hành vi riêng (nút) **nuốt** (không thì Space kích
 //!    hoạt nút sẽ gõ thêm một dấu cách vào app), không có widget focus thì bỏ. Quy tắc phân biệt hai loại (phím
 //!    nào có thể sinh chữ, khi nào hết hạn) ở `crate::keyboard`.
-//! 5. **Focus đang chờ** (`UiCx::focus` cho widget chưa có) bị huỷ bởi mọi đường đổi focus khác: nhấn nút
-//!    chính vào widget focus được, Tab/Shift+Tab (kể cả lặp), hợp phím thoát, `UiCx::{focus, focus_next,
-//!    focus_prev, blur}`, mất focus cửa sổ; lần chốt khung kế tiếp áp dụng hoặc bỏ nó. Nhờ vậy focus không tự
-//!    nhảy về widget của một yêu cầu cũ sau khi người dùng đã tự chọn.
+//! 5. **Focus đang chờ** (`UiCx::focus` cho widget **chưa có** trong cây; widget có trong cây mà không focus
+//!    được thì bị từ chối ngay, không chờ) bị huỷ bởi mọi đường đổi focus khác: nhấn nút chính vào widget focus
+//!    được, Tab/Shift+Tab (kể cả lặp), hợp phím thoát, `UiCx::{focus, focus_next, focus_prev, blur}`, mất
+//!    focus cửa sổ; lần chốt khung kế tiếp áp dụng hoặc bỏ nó. Nhờ vậy focus không tự nhảy về widget của một
+//!    yêu cầu cũ sau khi người dùng đã tự chọn.
 //!
 //! # Con trỏ
 //!

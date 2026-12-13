@@ -1697,6 +1697,91 @@ fn a_pending_cx_focus_is_cancelled_by_a_user_focus_change_before_the_next_frame(
     }
 }
 
+/// `UiApp` không vẽ, đã dựng khung đầu với `tree`. Dùng khi test cần nhiều sự kiện giữa hai khung (engine gộp
+/// khung; `Harness` dựng khung ngay sau mỗi sự kiện).
+fn bare_app(tree: Element<Msg>) -> (UiApp<Demo>, FakeHost) {
+    let mut app = UiApp::new(Demo::new(tree)).with_draw(false);
+    let mut host = FakeHost::new();
+    app.handle(
+        PlatformEvent::Resized {
+            size: VIEWPORT,
+            scale_factor: 1.0,
+        },
+        &mut host,
+    );
+    app.handle(PlatformEvent::RedrawRequested, &mut host);
+    (app, host)
+}
+
+fn bare_click(app: &mut UiApp<Demo>, host: &mut FakeHost, name: &str) {
+    let p = center(app.layout().get(&id(name)).expect("có trong layout").rect);
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        app.handle(
+            PlatformEvent::PointerButton {
+                button: PointerButton::Primary,
+                state,
+                position: p,
+            },
+            host,
+        );
+    }
+}
+
+/// r3 #1: `cx.focus(b)` cho widget `b` **có** trong cây mà không focus được (vô hiệu, `focusable(false)`) bị từ
+/// chối ngay và không được nhớ: `b` đủ điều kiện ở khung sau cũng không tự lấy focus. Chỉ widget **chưa có**
+/// trong cây mới thành yêu cầu chờ (đối chứng `absent`).
+#[test]
+fn cx_focus_on_a_present_but_unfocusable_widget_is_refused_and_not_remembered() {
+    let tree = |b: &str| {
+        let mut children = vec![Element::button("go", Msg::FocusB).with_key("go")];
+        match b {
+            "disabled" => children.push(disabled_button("b")),
+            "unfocusable" => children.push(button("b").focusable(false)),
+            "absent" => {}
+            _ => children.push(button("b")),
+        }
+        column(children)
+    };
+    for case in ["disabled", "unfocusable", "absent"] {
+        let (mut app, mut host) = bare_app(tree(case));
+        bare_click(&mut app, &mut host, "go");
+        assert_eq!(app.app().focus_results, [false], "{case}");
+        assert_eq!(app.runtime().focused(), Some(&id("go")), "{case}");
+        // Trước khung kế tiếp, app làm `b` đủ điều kiện (bật lại / cho focus được / thêm vào cây).
+        app.app_mut().tree = tree("enabled");
+        app.handle(PlatformEvent::RedrawRequested, &mut host);
+        let expected = if case == "absent" { id("b") } else { id("go") };
+        assert_eq!(
+            app.runtime().focused(),
+            Some(&expected),
+            "{case}: chỉ yêu cầu cho widget chưa có mới được nhớ"
+        );
+    }
+}
+
+/// r3 #1: lời gọi bị từ chối cũng huỷ yêu cầu chờ của lời gọi trước (lời gọi sau cùng quyết định).
+#[test]
+fn a_refused_cx_focus_cancels_an_earlier_pending_request() {
+    let tree = |ghost: bool| {
+        let mut children = vec![button("go"), disabled_button("b")];
+        if ghost {
+            children.push(button("ghost"));
+        }
+        column(children)
+    };
+    let (mut app, mut host) = bare_app(tree(false));
+    bare_click(&mut app, &mut host, "go");
+    app.post([Msg::FocusGhost, Msg::FocusB], &mut host);
+    assert_eq!(app.app().focus_results, [false, false]);
+    app.app_mut().tree = tree(true);
+    app.handle(PlatformEvent::RedrawRequested, &mut host);
+    assert_eq!(
+        app.runtime().focused(),
+        Some(&id("go")),
+        "`ghost` xuất hiện nhưng yêu cầu của nó đã bị lời gọi sau huỷ"
+    );
+}
+
 /// r2 #3: phím không sinh chữ (Tab) không để lại gì cho `TextInput` kế tiếp, và chữ chờ của một lần nhấn hết
 /// hạn ở sự kiện khác: văn bản độc lập (dán, IME) sau một lần nhấp tới widget đang focus.
 #[test]

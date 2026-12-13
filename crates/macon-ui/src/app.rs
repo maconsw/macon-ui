@@ -227,17 +227,29 @@ impl UiCx<'_> {
     /// có trong cây của khung hiện tại, focus được và nằm trong phạm vi focus; khi đó `WidgetState::focused`
     /// và [`UiRuntime::focused`] đổi ngay.
     ///
-    /// Nếu `id` chưa có trong cây hiện tại (ví dụ widget vừa được thêm bởi chính thông điệp đang xử lý, nên
-    /// phải đợi `view` dựng lại) thì trả `false` nhưng nhớ yêu cầu tới lần dựng khung kế tiếp: lúc đó widget
-    /// xuất hiện và focus được thì nhận focus, không thì yêu cầu bị bỏ. Mọi đường đổi focus khác đến trước khung
-    /// đó huỷ yêu cầu (focus không tự nhảy về widget của một yêu cầu cũ): người dùng nhấp chọn widget focus
-    /// được, Tab/Shift+Tab, hợp phím thoát focus, mất focus cửa sổ, và `focus` (thành công), `focus_next`,
-    /// `focus_prev`, `blur`. Gọi `focus` lần nữa cho widget chưa có thì yêu cầu mới thay yêu cầu cũ.
+    /// Nếu `id` **có** trong cây hiện tại nhưng không focus được (vô hiệu, `focusable(false)`, bị cắt hoàn
+    /// toàn, hay nằm ngoài phạm vi focus) thì lời gọi bị **từ chối ngay**: trả `false`, focus không đổi, KHÔNG
+    /// nhớ gì (khung sau widget có đủ điều kiện thì cũng không tự nhận focus), và yêu cầu đang chờ của một lời
+    /// gọi trước (nếu có) bị huỷ: lời gọi sau cùng quyết định. Muốn focus một widget vừa được bật trong cùng
+    /// thông điệp thì gọi `focus` ở một sự kiện sau khung đó.
+    ///
+    /// Chỉ khi `id` **chưa có** trong cây hiện tại (ví dụ widget vừa được thêm bởi chính thông điệp đang xử
+    /// lý, nên phải đợi `view` dựng lại) thì lời gọi trả `false` nhưng nhớ yêu cầu tới lần dựng khung kế tiếp:
+    /// lúc đó widget xuất hiện và focus được thì nhận focus, không thì yêu cầu bị bỏ. Mọi đường đổi focus khác
+    /// đến trước khung đó huỷ yêu cầu (focus không tự nhảy về widget của một yêu cầu cũ): người dùng nhấp chọn
+    /// widget focus được, Tab/Shift+Tab, hợp phím thoát focus, mất focus cửa sổ, và `focus` (thành công hay bị
+    /// từ chối), `focus_next`, `focus_prev`, `blur`. Gọi `focus` lần nữa cho widget chưa có thì yêu cầu mới
+    /// thay yêu cầu cũ.
     pub fn focus(&mut self, id: &WidgetId) -> bool {
         if self.focus.contains(id) {
             self.pending_focus.cancel();
             dispatch::apply_focus(self.runtime, self.host, Some(id.clone()));
             true
+        } else if self.runtime.contains(id) {
+            // Runtime và chỉ mục focus được chốt cùng một khung: có trong runtime mà không có trong chỉ mục
+            // nghĩa là widget tồn tại nhưng không đủ điều kiện nhận focus.
+            self.pending_focus.cancel();
+            false
         } else {
             self.pending_focus.request(id.clone());
             false
