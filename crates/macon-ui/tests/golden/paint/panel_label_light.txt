@@ -1,11 +1,11 @@
 rect 0.00,0.00 360.00x300.00 fill=#FAFAFAFF r=0.00 border=none
 text 16.00,16.00 "Bảng điều khiển" size=18.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
-rect 16.00,52.00 328.00x164.00 fill=#FFFFFFFF r=8.00 border=1.00/#C8C8C8FF
+rect 16.00,52.00 328.00x161.00 fill=#FFFFFFFF r=8.00 border=1.00/#C8C8C8FF
 text 28.00,64.00 "Nội dung chính của panel" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
 text 28.00,90.00 "Chú thích phụ" size=12.00 family=SansSerif max_w=- color=#595959FF spans=0
-rect 28.00,115.00 163.00x34.00 fill=#1A56DBFF r=8.00 border=1.00/#767676FF
-text 36.00,123.00 "Nhãn trên nền primary" size=14.00 family=SansSerif max_w=- color=#FFFFFFFF spans=0
-rect 28.00,157.00 71.00x21.00 fill=#BBD6FBFF r=0.00 border=none
-text 32.00,159.00 "Vùng chọn" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
-text 28.00,186.00 "mono 0123" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
-text 16.00,224.00 "Chữ trên nền cửa sổ" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 28.00,113.00 163.00x33.00 fill=#1A56DBFF r=8.00 border=1.00/#767676FF
+text 36.00,121.00 "Nhãn trên nền primary" size=14.00 family=SansSerif max_w=- color=#FFFFFFFF spans=0
+rect 28.00,154.00 71.00x22.00 fill=#BBD6FBFF r=0.00 border=none
+text 32.00,156.00 "Vùng chọn" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+text 28.00,184.00 "mono 0123" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
+text 16.00,221.00 "Chữ trên nền cửa sổ" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
