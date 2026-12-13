@@ -89,9 +89,11 @@
 //! - Hover: `sync_pointer` ghi tab dưới con trỏ vào `WidgetState::hover_part` (lớp hover và nút đóng của tab đó).
 //! - Nút chính: lần nhấn ghi **đích** (thân tab, nút đóng hay nút cuộn; tab theo **khoá**, không theo chỉ số, vì app
 //!   có thể chèn, xoá hay đổi chỗ tab trước lần nhả); lần nhả trên cùng thanh và **trong đích** đó là một cú nhấp: chọn
-//!   (thông điệp `on_select`), đóng (`on_close`), hoặc cuộn một tab (nút ◂ ▸, ghi `scroll_offset`). Tab dưới con
-//!   trỏ là tab đang hover nên nút đóng của nó đang hiện (cùng điều kiện với vẽ); nút đóng lộ một phần ở mép dải
-//!   tab không hiện và không bấm được. Nhấn vào thanh cũng lấy focus như mọi widget focus được.
+//!   (thông điệp `on_select`), đóng (`on_close`), hoặc cuộn một tab (nút ◂ ▸, ghi `scroll_offset`). Nút đóng là đích
+//!   khi và chỉ khi khung đang hiển thị vẽ nó: cùng `TabBar::close_visible`, cùng tab hover lấy từ `WidgetState`
+//!   (`tabs::painted_hover`) như vẽ, không phải tab dưới vị trí của sự kiện; nên nhấn vào chỗ của một nút đóng chưa
+//!   vẽ (chưa có `PointerMoved` tới tab đó) là chọn tab. Nút đóng lộ một phần ở mép dải tab không hiện và không bấm
+//!   được. Nhấn vào thanh cũng lấy focus như mọi widget focus được.
 //! - Nút giữa: nhấn và nhả trên **cùng một** tab đóng được (cùng khoá) thì phát `on_close` của tab đó; cả hai lần không tới
 //!   app. Nhấn ở chỗ khác (kể cả tab không đóng được, nút cuộn) thì lần nhấn và lần nhả chuyển tiếp như cũ.
 //! - Khung chốt giữa lần nhấn và lần nhả mà thanh biến mất, bị reset, bị vô hiệu hay có vùng rỗng: lần nhấn mất khả
@@ -139,7 +141,7 @@ use crate::layouts::LayoutTree;
 use crate::runtime::{UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
-use crate::widgets::tabs::{TabBar, TabResponse, TabStrip, TabTarget};
+use crate::widgets::tabs::{self, TabBar, TabResponse, TabStrip, TabTarget};
 
 /// Khoảng chờ nhận diện nhấp đúp (đếm bằng hẹn giờ của UI).
 pub(crate) const DOUBLE_CLICK: Duration = Duration::from_millis(500);
@@ -781,8 +783,10 @@ fn press<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
             // Thanh tab: nhớ đích (tab theo khoá) để so với lần nhả.
             if let Behavior::TabBar(bar) = &node.behavior {
                 let strip = tab_strip(bar, node, env.runtime, env.theme, env.scale);
+                // Nút đóng là đích chỉ khi khung đang hiển thị vẽ nó (tab hover theo state, như vẽ).
+                let hovered = tabs::painted_hover(env.runtime.state(&node.id));
                 env.input.tab_press = bar
-                    .hit_test(&strip, position, strip.tab_at(position))
+                    .hit_test(&strip, position, hovered)
                     .and_then(|hit| bar.target(hit))
                     .map(|target| TabPress {
                         bar: node.id.clone(),
@@ -916,7 +920,8 @@ fn tab_click<Msg: Clone>(
         return Vec::new();
     };
     let strip = tab_strip(bar, node, env.runtime, env.theme, env.scale);
-    let response = bar.release(&strip, position, &press.target, strip.tab_at(position));
+    let hovered = tabs::painted_hover(env.runtime.state(&node.id));
+    let response = bar.release(&strip, position, &press.target, hovered);
     apply_tab_response(env.runtime, env.host, &node.id, response)
 }
 

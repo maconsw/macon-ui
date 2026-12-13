@@ -53,6 +53,7 @@ use crate::icons::Icon;
 use crate::id::Key as TabKey;
 use crate::layouts::{FixedAdvanceMeasure, Length, TextMeasure, snap_to_pixel};
 use crate::paint::{NodeCtx, Painter, has_area, scale_alpha};
+use crate::runtime::WidgetState;
 use crate::themes::{ColorRole, Theme};
 use core::ops::Range;
 
@@ -511,6 +512,14 @@ impl<Msg: Clone> TabBar<Msg> {
     fn activate_current(&self, current: Option<usize>) -> TabResponse<Msg> {
         current.map_or(TabResponse::Ignored, |i| self.select(i))
     }
+}
+
+/// Tab đang được vẽ ở trạng thái hover theo state của thanh: `hover_part` khi thanh đang hover. Nguồn **duy nhất**
+/// của `hovered` cho vẽ (`paint.rs`) và cho hit-test của `dispatch` (lần nhấn và lần nhả nút chính): nút đóng bấm được
+/// khi và chỉ khi khung đang hiển thị vẽ nó ([`TabBar::close_visible`]), kể cả khi lần nhấn không có `PointerMoved` đi
+/// trước.
+pub(crate) fn painted_hover(state: Option<&WidgetState>) -> Option<usize> {
+    state.filter(|s| s.hovered).and_then(|s| s.hover_part)
 }
 
 /// `Scroll(offset)` với `offset` kẹp vào `[0, max_scroll]`; `Ignored` nếu không đổi. `wanted` là f64 hữu hạn

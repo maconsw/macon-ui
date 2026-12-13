@@ -1440,11 +1440,18 @@ fn a_press_and_a_release_on_different_tabs_is_not_a_click() {
         body(&strip, 2),
     );
     assert!(h.app().msgs.is_empty());
-    // Không có `PointerMoved` trước lần nhấn: vẫn là một cú nhấp.
+    // Không có `PointerMoved` trước lần nhấn: vẫn là một cú nhấp, theo khung đang hiển thị. Con trỏ đang ở `t2`, nên
+    // nút đóng của `t1` chưa vẽ: chỗ của nó là thân tab (chọn, Codex tabs-r2 #3).
     let spot = centre(strip.close_rect(1));
+    assert_eq!(close_glyphs(h.render()), 2, "tab chọn và t2 (hover)");
     pointer(&mut h, PointerButton::Primary, ButtonState::Pressed, spot);
     pointer(&mut h, PointerButton::Primary, ButtonState::Released, spot);
-    assert_eq!(h.app().msgs, [close("t1")]);
+    assert_eq!(h.app().msgs, [select("t1")]);
+    // Nay nút đóng của `t1` đã vẽ (tab chọn, và tab dưới con trỏ): nhấp đúng chỗ đó thì đóng.
+    assert_eq!(close_glyphs(h.render()), 1, "t1 vừa chọn và đang hover");
+    pointer(&mut h, PointerButton::Primary, ButtonState::Pressed, spot);
+    pointer(&mut h, PointerButton::Primary, ButtonState::Released, spot);
+    assert_eq!(h.app().msgs, [select("t1"), close("t1")]);
 }
 
 #[test]
@@ -1734,6 +1741,7 @@ fn press_rebuild_release_table() {
     use PointerButton::{Middle as M, Primary as P};
     let body = At::BodyT1;
     let shown = At::CloseT1 { hover: true };
+    let unshown = At::CloseT1 { hover: false };
     let row = |id, button, tabs, press, between, release, expect| Row {
         id,
         button,
@@ -1752,11 +1760,13 @@ fn press_rebuild_release_table() {
         row("P5", P, 30, shown, B::InsertFirst, same, None),
         row("P6", P, 3, body, B::DisableThenEnable, same, None),
         row("P7", P, 3, body, B::RemoveThenRestore, same, None),
+        row("P8", P, 3, shown, B::LeaveWindow, same, None),
         row("P9", P, 3, shown, B::Reenter, same, Some(close("t1"))),
         row("P10", P, 3, body, B::LeaveWindow, same, Some(select("t1"))),
         row("P11", P, 3, body, B::Narrow, same, None),
         row("P12", P, 3, shown, B::Narrow, same, None),
         row("P13", P, 3, body, B::CollapseThenRestore, same, None),
+        row("P14", P, 3, unshown, B::Nothing, same, Some(select("t1"))),
         row("M1", M, 3, body, B::Nothing, same, Some(close("t1"))),
         row("M2", M, 30, body, B::InsertFirst, same, None),
         row("M3", M, 30, body, B::InsertFirst, now, Some(close("t1"))),
