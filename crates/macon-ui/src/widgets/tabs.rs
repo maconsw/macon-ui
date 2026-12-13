@@ -265,6 +265,21 @@ pub enum TabHit {
     ScrollNext,
 }
 
+/// Đích của một lần nhấn nút chính trên thanh tab: như [`TabHit`] nhưng tab được nhận diện theo **khoá**
+/// ([`Tab::key`]), không theo chỉ số. Giữa lần nhấn và lần nhả app có thể dựng lại thanh với tab chèn, xoá hay đổi
+/// chỗ; khi đó chỉ số cũ trỏ sang một tab khác.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum TabTarget {
+    /// Thân tab có khoá này.
+    Tab(TabKey),
+    /// Nút đóng của tab có khoá này.
+    Close(TabKey),
+    /// Nút ◂.
+    ScrollPrev,
+    /// Nút ▸.
+    ScrollNext,
+}
+
 /// Experimental: Kết quả xử lý một sự kiện trên thanh tab.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -398,6 +413,80 @@ impl<Msg: Clone> TabBar<Msg> {
             strip,
             f64::from(strip.scroll) + f64::from(amount) * f64::from(unit),
         )
+    }
+
+    /// Đích của lần nhấn nút chính có vùng bấm `hit` (khoá của tab thay cho chỉ số); `None` nếu chỉ số không còn tab.
+    pub(crate) fn target(&self, hit: TabHit) -> Option<TabTarget> {
+        let key = |i: usize| self.tabs.get(i).map(|t| t.key.clone());
+        match hit {
+            TabHit::Tab(i) => key(i).map(TabTarget::Tab),
+            TabHit::Close(i) => key(i).map(TabTarget::Close),
+            TabHit::ScrollPrev => Some(TabTarget::ScrollPrev),
+            TabHit::ScrollNext => Some(TabTarget::ScrollNext),
+        }
+    }
+
+    /// Lần nhả nút chính tại `position` sau lần nhấn có đích `target`, trên hình học `strip` của khung lúc nhả;
+    /// `hovered` như ở [`TabBar::hit_test`]. Là cú nhấp khi và chỉ khi điểm nhả nằm **trong đích**: đích thân tab →
+    /// bất kỳ chỗ nào của tab có cùng khoá (kể cả chỗ của nút đóng) thì chọn; đích nút đóng → nút đóng đang hiện của
+    /// tab có cùng khoá thì đóng; nút cuộn → cùng nút, còn dùng được. Khoá chứ không phải chỉ số: app có thể đã chèn,
+    /// xoá hay đổi chỗ tab giữa hai sự kiện.
+    pub(crate) fn release(
+        &self,
+        strip: &TabStrip,
+        position: Point,
+        target: &TabTarget,
+        hovered: Option<usize>,
+    ) -> TabResponse<Msg> {
+        match target {
+            TabTarget::Tab(key) => self
+                .keyed_tab_at(strip, position, key)
+                .map_or(TabResponse::Ignored, |i| self.select(i)),
+            TabTarget::Close(key) => match self.keyed_tab_at(strip, position, key) {
+                Some(i)
+                    if self.close_visible(strip, i, hovered)
+                        && strip.close_rect(i).contains(position) =>
+                {
+                    self.close(i)
+                }
+                _ => TabResponse::Ignored,
+            },
+            TabTarget::ScrollPrev | TabTarget::ScrollNext => {
+                let wanted = if *target == TabTarget::ScrollPrev {
+                    TabHit::ScrollPrev
+                } else {
+                    TabHit::ScrollNext
+                };
+                if self.hit_test(strip, position, hovered) == Some(wanted) {
+                    self.click(strip, position, PointerButton::Primary, hovered)
+                } else {
+                    TabResponse::Ignored
+                }
+            }
+        }
+    }
+
+    /// Khoá của tab **đóng được** dưới `position` (đích của lần nhấn nút giữa), `None` ở chỗ khác.
+    pub(crate) fn middle_target(&self, strip: &TabStrip, position: Point) -> Option<TabKey> {
+        let tab = self.tabs.get(strip.tab_at(position)?)?;
+        tab.on_close.as_ref().map(|_| tab.key.clone())
+    }
+
+    /// Lần nhả nút giữa tại `position` sau lần nhấn trên tab có khoá `key`: đóng tab dưới con trỏ nếu nó có cùng khoá.
+    pub(crate) fn middle_release(
+        &self,
+        strip: &TabStrip,
+        position: Point,
+        key: &TabKey,
+    ) -> TabResponse<Msg> {
+        self.keyed_tab_at(strip, position, key)
+            .map_or(TabResponse::Ignored, |i| self.close(i))
+    }
+
+    /// Chỉ số của tab dưới `position` nếu tab đó có khoá `key`. O(1).
+    fn keyed_tab_at(&self, strip: &TabStrip, position: Point, key: &TabKey) -> Option<usize> {
+        let i = strip.tab_at(position)?;
+        (self.tabs.get(i)?.key == *key).then_some(i)
     }
 
     fn select(&self, index: usize) -> TabResponse<Msg> {

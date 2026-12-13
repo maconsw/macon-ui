@@ -21,7 +21,7 @@ use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButt
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::icons::Icon;
 use macon_ui::id::WidgetId;
-use macon_ui::layouts::{FixedAdvanceMeasure, LayoutInput, LayoutNode, LayoutTree, layout};
+use macon_ui::layouts::{FixedAdvanceMeasure, LayoutInput, LayoutNode, LayoutTree, Length, layout};
 use macon_ui::paint::{PaintInput, paint};
 use macon_ui::runtime::{EventFlow, Ui, UiRuntime, resolve_ids};
 use macon_ui::styles::audit_text_contrast;
@@ -1255,6 +1255,10 @@ struct TabsApp {
     keys: Vec<String>,
     selected: Option<String>,
     disabled: bool,
+    /// Bề rộng cố định của thanh (dp); `None` là `Fill`.
+    width: Option<f32>,
+    /// Gỡ thanh khỏi cây.
+    hidden: bool,
     msgs: Vec<Msg>,
     /// Sự kiện nút chuột, cuộn và phím/chữ mà `on_platform_event` nhận (rút gọn).
     forwarded: Vec<String>,
@@ -1266,6 +1270,8 @@ impl TabsApp {
             keys: (0..n).map(|i| format!("t{i}")).collect(),
             selected: selected.map(|i| format!("t{i}")),
             disabled: false,
+            width: None,
+            hidden: false,
             msgs: Vec::new(),
             forwarded: Vec::new(),
         }
@@ -1302,11 +1308,16 @@ impl Ui for TabsApp {
     }
 
     fn view(&self) -> El {
-        Element::column(vec![
-            Element::tab_bar(self.bar())
-                .with_key("tabs")
-                .disabled(self.disabled),
-        ])
+        if self.hidden {
+            return Element::column(vec![]);
+        }
+        let bar = Element::tab_bar(self.bar())
+            .with_key("tabs")
+            .disabled(self.disabled);
+        Element::column(vec![match self.width {
+            Some(w) => bar.width(Length::Fixed(w)),
+            None => bar,
+        }])
     }
 
     fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
@@ -1583,6 +1594,175 @@ fn a_disabled_bar_takes_no_focus_click_middle_click_or_wheel() {
         h.app().forwarded,
         ["button:Middle:Pressed", "button:Middle:Released", "scroll"]
     );
+}
+
+/// Đổi giữa lần nhấn và lần nhả (mỗi bước là một lần dựng khung qua `Harness::render`, trừ các bước con trỏ).
+#[derive(Debug, Clone, Copy)]
+enum Between {
+    /// Dựng lại khung, không đổi gì.
+    Nothing,
+    /// Chèn tab `moi` ở đầu: mọi chỉ số dời 1.
+    InsertFirst,
+    /// Con trỏ rời cửa sổ (`PointerLeft`): mất hover.
+    LeaveWindow,
+    /// Con trỏ rời cửa sổ rồi trỏ lại đúng chỗ đã nhấn.
+    LeaveAndReturn,
+    /// Thu hẹp thanh còn 300 dp.
+    Narrow,
+}
+
+/// Chỗ nhấn trên thanh của khung đang hiển thị.
+#[derive(Debug, Clone, Copy)]
+enum At {
+    /// Thân tab `t1`.
+    BodyT1,
+    /// Nút đóng của `t1`; `hover` là rê tới đó trước (để nút được vẽ) hay không.
+    CloseT1 { hover: bool },
+}
+
+/// Chỗ nhả.
+#[derive(Debug, Clone, Copy)]
+enum Release {
+    /// Đúng chỗ đã nhấn.
+    Same,
+    /// Thân của tab `t1` ở chỗ của nó trong khung lúc nhả.
+    BodyOfT1Now,
+}
+
+struct Row {
+    id: &'static str,
+    button: PointerButton,
+    tabs: usize,
+    press: At,
+    between: Between,
+    release: Release,
+    expect: Option<Msg>,
+}
+
+fn change(h: &mut Harness<TabsApp>, between: Between, pressed_at: Point) {
+    match between {
+        Between::Nothing => {
+            h.app_mut();
+            h.render();
+        }
+        Between::InsertFirst => {
+            h.app_mut().keys.insert(0, "moi".to_owned());
+            h.render();
+        }
+        Between::LeaveWindow => {
+            h.send(PlatformEvent::PointerLeft);
+        }
+        Between::LeaveAndReturn => {
+            h.send(PlatformEvent::PointerLeft);
+            h.hover(pressed_at);
+        }
+        Between::Narrow => {
+            h.app_mut().width = Some(300.0);
+            h.render();
+        }
+    }
+}
+
+fn run_row(row: &Row) {
+    let mut h = ui(TabsApp::new(row.tabs, Some(0)));
+    let strip = ui_strip(&h);
+    let at = match row.press {
+        At::BodyT1 => body(&strip, 1),
+        At::CloseT1 { hover } => {
+            let spot = centre(strip.close_rect(1));
+            if hover {
+                h.hover(spot);
+                assert_eq!(close_glyphs(h.render()), 2, "{}: × của t1 đang vẽ", row.id);
+            } else {
+                assert_eq!(close_glyphs(h.render()), 1, "{}: × của t1 chưa vẽ", row.id);
+            }
+            spot
+        }
+    };
+    pointer(&mut h, row.button, ButtonState::Pressed, at);
+    change(&mut h, row.between, at);
+    let release = match row.release {
+        Release::Same => at,
+        Release::BodyOfT1Now => {
+            let index = h.app().keys.iter().position(|k| k == "t1").expect("t1 còn");
+            body(&ui_strip(&h), index)
+        }
+    };
+    pointer(&mut h, row.button, ButtonState::Released, release);
+    assert_eq!(
+        h.app().msgs,
+        row.expect.iter().cloned().collect::<Vec<_>>(),
+        "{}",
+        row.id
+    );
+    assert!(
+        h.app().forwarded.is_empty(),
+        "{}: {:?}",
+        row.id,
+        h.app().forwarded
+    );
+}
+
+/// Codex tabs-r2: bảng "nút × thứ tự (nhấn, dựng khung, nhả) × thay đổi" ở `changes/U-TABS.md`, mỗi hàng một `Harness`.
+#[test]
+fn press_rebuild_release_table() {
+    use Between as B;
+    use PointerButton::{Middle as M, Primary as P};
+    let body = At::BodyT1;
+    let shown = At::CloseT1 { hover: true };
+    let row = |id, button, tabs, press, between, release, expect| Row {
+        id,
+        button,
+        tabs,
+        press,
+        between,
+        release,
+        expect,
+    };
+    let same = Release::Same;
+    let rows = [
+        row("P1", P, 3, body, B::Nothing, same, Some(select("t1"))),
+        row("P2", P, 3, shown, B::Nothing, same, Some(close("t1"))),
+        row("P3", P, 30, body, B::InsertFirst, same, None),
+        row(
+            "P4",
+            P,
+            30,
+            body,
+            B::InsertFirst,
+            Release::BodyOfT1Now,
+            Some(select("t1")),
+        ),
+        row("P5", P, 30, shown, B::InsertFirst, same, None),
+        row(
+            "P9",
+            P,
+            3,
+            shown,
+            B::LeaveAndReturn,
+            same,
+            Some(close("t1")),
+        ),
+        row("P10", P, 3, body, B::LeaveWindow, same, Some(select("t1"))),
+        row("P11", P, 3, body, B::Narrow, same, None),
+        row("P12", P, 3, shown, B::Narrow, same, None),
+        row("M1", M, 3, body, B::Nothing, same, Some(close("t1"))),
+        row("M2", M, 30, body, B::InsertFirst, same, None),
+        row(
+            "M3",
+            M,
+            30,
+            body,
+            B::InsertFirst,
+            Release::BodyOfT1Now,
+            Some(close("t1")),
+        ),
+        row("M6", M, 3, body, B::LeaveWindow, same, Some(close("t1"))),
+        row("M7", M, 3, body, B::Narrow, same, None),
+    ];
+    for r in &rows {
+        run_row(r);
+    }
 }
 
 /// Đo layout + vẽ của thanh 30 và 1.000 tab (chỉ in, không assert thời gian). Chạy:
