@@ -1,12 +1,17 @@
 rect 0.00,0.00 600.00x120.00 fill=#121212FF r=0.00 border=none
 clip 0.00,0.00 600.00x36.00
   rect 0.00,0.00 600.00x36.00 fill=#2A2A2AFF r=0.00 border=none
+clip 0.00,0.00 192.00x36.00
   text 13.00,10.50 "●" size=12.00 family=SansSerif max_w=- color=#5FD47AFF spans=0
+clip 0.00,0.00 600.00x36.00
   rect 200.00,0.00 200.00x36.00 fill=#1E1E1EFF r=0.00 border=none
   rect 200.00,34.00 200.00x2.00 fill=#8AB4F8FF r=0.00 border=none
+clip 200.00,0.00 164.00x36.00
   text 213.00,10.50 "◐" size=12.00 family=SansSerif max_w=- color=#E5C07BFF spans=0
   text 228.00,9.00 "!" size=14.00 family=SansSerif max_w=- color=#E5C07BFF spans=0
+clip 0.00,0.00 600.00x36.00
   text 379.00,10.50 "×" size=12.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+clip 400.00,0.00 164.00x36.00
   text 413.00,10.50 "✕" size=12.00 family=SansSerif max_w=- color=#F2B8B5FF spans=0
 clip 28.00,0.00 164.00x36.00
   text 28.00,9.00 "Terminal" size=14.00 family=SansSerif max_w=- color=#A8A8A8FF spans=0

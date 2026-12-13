@@ -54,7 +54,7 @@ của `widgets::tabs`, cùng tệp widget theo quy tắc điểm nối; cần tr
   tabs-r3"): nút không vẽ ở khung đang hiển thị (chưa có khung nào vẽ nó, bị cắt bởi mép dải hay clip của tổ tiên) thì nhấp nút
   chính vào chỗ của nó là chọn tab. Nút cuộn bị clip của tổ tiên cắt cũng không vẽ, không bấm được. **Luôn đóng được bằng bàn
   phím** qua Delete trên tab đang chọn, và bằng nhấp giữa.
-- Huy hiệu trạng thái: icon + chữ ngắn tuỳ chọn cùng màu `StatusBadge::color`; `label` là tên đọc được.
+- Huy hiệu trạng thái: icon + chữ ngắn tuỳ chọn cùng màu `StatusBadge::color`; `label` là tên văn bản của trạng thái (khoá/kiểm thử/dự phòng; xem mục "Codex tabs-r5").
 - Chỉ các tab giao với dải tab được vẽ và được xét khi hit-test; tìm tab chọn là O(1) (chỉ số tính một lần ở `.selected`). Vẽ và
   hit-test là O(số tab thấy được). Dựng thanh (`view`), phân loại invalidation và dựng chỉ mục input (bản sao của thanh) là O(số tab).
 - Bàn phím (roving focus; tab đang focus **là** tab đang chọn nên không thêm state focus): ←/→ chuyển và chọn ngay, **vòng tròn** (mẫu
@@ -440,10 +440,29 @@ cũ (`inside(close, view)`, lưu `close` nguyên, tức bỏ giao với vùng ta
 mẫu 8 (× của tab 1 x 1,6..25,6 không nằm trong thân x 2,4..29,6 của chính nó: lấn 0,8 dp sang tab 0), `tab_width_24_has_no_close_button_reaching_into_the_previous_tab` hỏng ở
 khẳng định "không tab nào có ×". Mã đã sửa: cả hai xanh.
 
+## Codex tabs-r5: huy hiệu lấn khỏi tab
+
+**Kiểm bằng mã (trước khi sửa): đúng.** Lượt vẽ 1 chỉ cắt theo dải tab (∩ clip của node); icon và chữ huy hiệu vẽ ở vị trí `slots`,
+mà `slots` tính chữ theo độ dài danh nghĩa nhưng không giới hạn trong tab. Chữ huy hiệu dài (hay icon của tab hẹp, `tab_width(24, 24)`)
+tràn sang tab kế hoặc vùng nút ×; test cũ chỉ dùng chữ `"!"`. Đột biến trước khi sửa tương đương: chữ dài rộng 245 dp bắt đầu ở x = 52
+trong tab 24..48.
+
+**Quy tắc (chọn "cắt", không co, không ẩn theo độ dài):** icon và chữ huy hiệu được cắt theo `TabSlots::badge`: từ mép trái của **chính**
+tab tới mép trái nút × (hoặc lề phải trong của tab nếu không đóng được), cao bằng tab; giao thêm với dải tab và clip của tổ tiên.
+Vùng rỗng thì không vẽ huy hiệu. Cùng nguồn hình học (`TabStrip::slots`, `tab_rect`, `close_rect`) với vùng bấm; nhãn vẫn cắt theo
+`TabSlots::label` như cũ (đã nằm trọn trong tab). Không co chữ vì paint không có số đo chữ thật (xem bảng "Vẽ" của module).
+
+**Test** (`tests/tabs.rs`): `a_long_badge_in_a_narrow_tab_is_clipped_to_its_own_tab`: 30 tab `tab_width` 24/40/60, đóng được hoặc không, scale
+1 và 1,5, 4 độ lệch cuộn, 5 tab chủ, chọn hoặc không. Chỉ tab chủ có huy hiệu (chữ 35 ký tự) và nhãn, nên mọi lệnh vẽ (trừ nền và glyph nút cuộn) là
+của nó; phần thấy được (hộp lệnh ∩ mọi clip, duyệt danh sách vẽ) phải ⊆ `tab_rect ∩ strip_rect`; đòi có huy hiệu được vẽ và có chữ bị cắt (không rỗng).
+**Đột biến** (bản sao cục bộ, không commit; home1): lượt vẽ huy hiệu chỉ cắt theo dải tab (bỏ cắt theo tab) → **đỏ**: chữ rộng 245 dp ở x = 52 ra ngoài tab 0
+(24..48). Mã đã sửa: xanh.
+**Golden** `three_tabs_light` / `three_tabs_dark` đổi (chủ ý, chỉ thêm 5 nhóm `clip` quanh huy hiệu của mỗi tab có huy hiệu; không primitive nào đổi vị trí hay màu); `overflow_30_light` (không có huy hiệu) không đổi.
+
 ## Test (`cargo test -p macon-ui --test tabs`)
 
-Chạy trên home1 (`cargo test --workspace --locked -- --skip offscreen_`): `tests/tabs.rs` **55 test + 1 bench `#[ignore]`** (34 của bản
-đầu, 5 của Codex tabs-r1, 9 test ghép qua `UiApp`, 3 của Codex tabs-r2, 4 của Codex tabs-r3), cộng các test của `lib` (gồm
+Chạy trên home1 (`cargo test --workspace --locked -- --skip offscreen_`): `tests/tabs.rs` **56 test + 1 bench `#[ignore]`** (34 của bản
+đầu, 5 của Codex tabs-r1, 9 test ghép qua `UiApp`, 3 của Codex tabs-r2, 4 của Codex tabs-r3, 1 của Codex tabs-r5), cộng các test của `lib` (gồm
 `tabs::tests`, test mô hình `tabs::model_tests`, test thuộc tính vùng bấm `tabs::frame_tests` (Codex tabs-r4), 20 hàng `tab_bar_rows` và 4 hàng `state.hover_part` của `invalidation`).
 Đối chiếu với danh sách của đặc tả 4.12 (≥ 18):
 

@@ -15,13 +15,15 @@ use std::time::Instant;
 
 use macon_ui::app::{UiApp, UiCx};
 use macon_ui::components::{Element, ElementKind};
-use macon_ui::engine::display_list::{DisplayList, Primitive};
+use macon_ui::engine::display_list::{ClipShape, DisplayList, Primitive};
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton, ScrollDelta};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::icons::Icon;
 use macon_ui::id::WidgetId;
-use macon_ui::layouts::{FixedAdvanceMeasure, LayoutInput, LayoutNode, LayoutTree, Length, layout};
+use macon_ui::layouts::{
+    FixedAdvanceMeasure, LayoutInput, LayoutNode, LayoutTree, Length, TextMeasure, layout,
+};
 use macon_ui::paint::{PaintInput, paint};
 use macon_ui::runtime::{EventFlow, Ui, UiRuntime, resolve_ids};
 use macon_ui::styles::audit_text_contrast;
@@ -1202,6 +1204,128 @@ fn badges_keep_aa_contrast_in_both_themes_for_every_status_role() {
             assert_clean(&scene.paint(), &scene.theme);
         }
     }
+}
+
+/// Giao hai hình chữ nhật (rộng hoặc cao 0 nếu không giao).
+fn meet(a: Rect, b: Rect) -> Rect {
+    let x0 = a.origin.x.max(b.origin.x);
+    let y0 = a.origin.y.max(b.origin.y);
+    let x1 = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
+    let y1 = (a.origin.y + a.size.height).min(b.origin.y + b.size.height);
+    rect(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
+}
+
+fn within(inner: Rect, outer: Rect) -> bool {
+    const EPS: f32 = 1.0e-3;
+    inner.origin.x >= outer.origin.x - EPS
+        && inner.origin.y >= outer.origin.y - EPS
+        && inner.origin.x + inner.size.width <= outer.origin.x + outer.size.width + EPS
+        && inner.origin.y + inner.size.height <= outer.origin.y + outer.size.height + EPS
+}
+
+/// Mọi lệnh rect và chữ của `list` với phần **thấy được** của chúng (hộp lệnh ∩ mọi clip bao quanh), bỏ phần rỗng.
+/// Hộp chữ đo bằng cùng số đo danh nghĩa mà `paint` dùng. Phần tử thứ ba là hộp đầy đủ (chưa cắt).
+fn visible_extents(list: &DisplayList, clip: Option<Rect>, out: &mut Vec<(String, Rect, Rect)>) {
+    for p in list.iter() {
+        let (name, bounds) = match p {
+            Primitive::Clip(group) => {
+                let ClipShape::Rect(r) = *group.shape() else {
+                    panic!("hình clip lạ");
+                };
+                let inner = clip.map_or(r, |c| meet(c, r));
+                visible_extents(group.content(), Some(inner), out);
+                continue;
+            }
+            Primitive::Rect(r) => ("rect".to_owned(), r.rect),
+            Primitive::Text(t) => {
+                let size = FixedAdvanceMeasure::new(0.5).measure(&t.text, &t.style);
+                (t.text.clone(), Rect::new(t.origin, size))
+            }
+            _ => continue,
+        };
+        let seen = clip.map_or(bounds, |c| meet(c, bounds));
+        if seen.size.width > 0.0 && seen.size.height > 0.0 {
+            out.push((name, seen, bounds));
+        }
+    }
+}
+
+/// Codex tabs-r5 #1: huy hiệu (icon và chữ) chỉ vẽ trong vùng của **chính** tab (∩ dải tab). Chỉ tab `owner` có
+/// huy hiệu dài (và nhãn), các tab khác trống, nên mọi lệnh vẽ (trừ nền thanh và nút cuộn) là của `owner`: phần thấy
+/// được của chúng phải nằm trong `tab_rect(owner) ∩ strip_rect`, kể cả tab hẹp `tab_width(24, 24)` và khi cuộn.
+#[test]
+fn a_long_badge_in_a_narrow_tab_is_clipped_to_its_own_tab() {
+    let long = "BADGE-TEXT-FAR-TOO-LONG-FOR-ANY-TAB";
+    let scroll_glyphs = ["\u{25C2}", Icon::ChevronRight.glyph().unwrap_or("\u{25B8}")];
+    let mut badge_drawn = 0usize;
+    let mut text_cut = 0usize;
+    for width in [24.0f32, 40.0, 60.0] {
+        for closable in [false, true] {
+            for scale in [1.0f32, 1.5] {
+                for scroll in [0.0f32, 10.0, 100.0, 333.0] {
+                    for owner in [0usize, 1, 2, 7, 29] {
+                        for selected in [false, true] {
+                            let tabs = (0..30)
+                                .map(|i| {
+                                    let key = format!("t{i}");
+                                    let label = if i == owner { "owner" } else { "" };
+                                    let mut t = Tab::new(key.as_str(), label, select(&key));
+                                    if closable {
+                                        t = t.closable(close(&key));
+                                    }
+                                    if i == owner {
+                                        t = t.status(
+                                            StatusBadge::new(
+                                                Icon::StatusWaiting,
+                                                ColorRole::Warning,
+                                                "x",
+                                            )
+                                            .text(long),
+                                        );
+                                    }
+                                    t
+                                })
+                                .collect();
+                            let mut bar = TabBar::new(tabs).tab_width(width, width);
+                            if selected {
+                                bar = bar.selected(format!("t{owner}").as_str());
+                            }
+                            let mut scene = Scene::new(bar, 600.0, scale, Theme::light());
+                            scene.set_scroll(scroll);
+                            let strip = scene.strip();
+                            let allowed = meet(strip.tab_rect(owner), strip.strip_rect());
+                            let bar_rect = scene.node().rect;
+                            let mut seen = Vec::new();
+                            visible_extents(&scene.paint(), None, &mut seen);
+                            for (name, extent, full) in seen {
+                                if (name == "rect" && within(bar_rect, extent))
+                                    || scroll_glyphs.contains(&name.as_str())
+                                {
+                                    continue;
+                                }
+                                assert!(
+                                    within(extent, allowed),
+                                    "{name:?} @{extent:?} ra ngoài tab {owner} ∩ dải {allowed:?} \
+                                     (rộng {width}, đóng {closable}, scale {scale}, cuộn {scroll}, chọn {selected})"
+                                );
+                                if name == Icon::StatusWaiting.glyph().unwrap_or("?") {
+                                    badge_drawn += 1;
+                                }
+                                if name == long {
+                                    badge_drawn += 1;
+                                    if extent.size.width < full.size.width - 1.0e-3 {
+                                        text_cut += 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(badge_drawn > 0, "test rỗng: không huy hiệu nào được vẽ");
+    assert!(text_cut > 0, "test rỗng: không chữ huy hiệu nào bị cắt");
 }
 
 #[test]

@@ -27,7 +27,7 @@
 //! | nền thanh | `surface_variant` |
 //! | tab chọn | nền `surface` **và** vạch dưới 2 dp `primary` (không chỉ khác màu); chữ `on_surface` |
 //! | tab khác | trong suốt, chữ `text_secondary`; có lớp hover `on_surface` khi được báo hover |
-//! | huy hiệu trạng thái | icon (`StatusBadge::icon`) và chữ ngắn (nếu có) cùng màu `StatusBadge::color` |
+//! | huy hiệu trạng thái | icon (`StatusBadge::icon`) và chữ ngắn (nếu có) cùng màu `StatusBadge::color`; **cắt** theo vùng huy hiệu của chính tab (từ mép trái tab tới mép trái nút đóng, hoặc lề phải trong nếu không đóng được; ∩ dải tab ∩ clip tổ tiên): huy hiệu dài hay tab hẹp thì bị cắt, không co, không lấn sang tab kế hay nút đóng; vùng rỗng thì không vẽ |
 //! | nút đóng | `Icon::Close`, chỉ hiện ở tab đang chọn hoặc đang hover, khi nằm trọn trong phần thấy được của **chính** tab đó (tab ∩ dải tab ∩ clip của tổ tiên; tab quá hẹp thì không có nút, nút không co) ([`TabBar::close_visible`], hit-test dùng cùng khung); vùng bấm là cả nút, ≥ 24×24 dp, không giao vùng bấm của tab khác |
 //! | nút cuộn | glyph ◂ / ▸ `text_secondary`; nút ở đầu không cuộn thêm được, hay bị clip của tổ tiên cắt, thì **không vẽ** và không bấm được |
 //!
@@ -533,6 +533,10 @@ pub struct TabStrip {
 pub(crate) struct TabSlots {
     pub(crate) icon: Option<Rect>,
     pub(crate) badge_text: Option<Point>,
+    /// Vùng được vẽ của huy hiệu (icon và chữ): từ mép trái của **chính** tab tới mép trái nút đóng (hoặc tới lề
+    /// phải trong của tab nếu không đóng được), cao bằng tab. Huy hiệu quá dài bị cắt ở đây, không lấn sang tab
+    /// kế hay vùng nút đóng (Codex tabs-r5 #1).
+    pub(crate) badge: Rect,
     pub(crate) label: Rect,
 }
 
@@ -844,9 +848,15 @@ impl TabStrip {
             Point::new(left, rect.origin.y),
             Size::new((self.snap(right) - left).max(0.0), rect.size.height),
         );
+        let badge_left = rect.origin.x;
+        let badge = Rect::new(
+            Point::new(badge_left, rect.origin.y),
+            Size::new((self.snap(right) - badge_left).max(0.0), rect.size.height),
+        );
         TabSlots {
             icon,
             badge_text,
+            badge,
             label,
         }
     }
@@ -1161,7 +1171,8 @@ pub(crate) fn paint<Msg>(
     let indicator = INDICATOR_DP;
 
     // Lượt 1: nền, vạch dưới, huy hiệu, nút đóng; cắt theo dải tab. `frame.tabs` là `visible_range()`.
-    painter.set_clip(Some(clip_to(ctx.node.clip, strip.strip_rect())));
+    let strip_clip = clip_to(ctx.node.clip, strip.strip_rect());
+    painter.set_clip(Some(strip_clip));
     for shown in &frame.tabs {
         let index = shown.index;
         let Some(tab) = bar.tabs.get(index) else {
@@ -1191,10 +1202,16 @@ pub(crate) fn paint<Msg>(
         }
         let slots = strip.slots(index, tab);
         if let (Some(status), Some(icon_rect)) = (&tab.status, slots.icon) {
-            let color = fade(painter, colors.role(status.color));
-            paint_icon(painter, status.icon, icon_rect, color);
-            if let (Some(text), Some(origin)) = (&status.text, slots.badge_text) {
-                painter.text(TextPrimitive::new(origin, text.as_str(), color, strip.text));
+            // Huy hiệu cắt theo vùng huy hiệu của chính tab (∩ dải tab ∩ clip tổ tiên); không có chỗ thì không vẽ.
+            let region = clip_to(ctx.node.clip, intersect(strip.strip_rect(), slots.badge));
+            if has_area(region) {
+                painter.set_clip(Some(region));
+                let color = fade(painter, colors.role(status.color));
+                paint_icon(painter, status.icon, icon_rect, color);
+                if let (Some(text), Some(origin)) = (&status.text, slots.badge_text) {
+                    painter.text(TextPrimitive::new(origin, text.as_str(), color, strip.text));
+                }
+                painter.set_clip(Some(strip_clip));
             }
         }
         // Nút đóng: đúng khi khung có nó (`FrameTab::close`), cũng là vùng bấm của nó.
