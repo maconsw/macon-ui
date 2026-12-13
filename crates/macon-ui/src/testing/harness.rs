@@ -421,6 +421,16 @@ where
         self
     }
 
+    /// Experimental: Đặt bản đo con trỏ của host cho ô nhập văn bản ([`FakeHost::set_caret_metrics`]).
+    #[must_use]
+    pub fn caret_metrics(
+        mut self,
+        metrics: impl crate::widgets::text_input::CaretMetrics + 'static,
+    ) -> Self {
+        self.host.set_caret_metrics(metrics);
+        self
+    }
+
     /// Experimental: Gửi `Resized` đầu tiên, dựng khung đầu và trả [`Harness`] (bộ đếm tính từ sau khung đó).
     pub fn start(self) -> Harness<A> {
         let mut harness = Harness {

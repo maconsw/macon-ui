@@ -12,6 +12,7 @@ use crate::engine::platform::{PlatformEvent, RedrawMode};
 use crate::engine::scheduler::{Proxy, Scheduler, TimerId};
 use crate::engine::text::TextStyle;
 use crate::layouts::{FixedAdvanceMeasure, TextMeasure};
+use crate::widgets::text_input::CaretMetrics;
 
 /// Experimental: Một hẹn giờ đã đến hạn khi [`FakeHost::advance`] chạy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +32,7 @@ pub enum FiredTimer {
 /// luôn `None` (engine không cho dựng `Proxy` từ ngoài).
 pub struct FakeHost {
     measure: Box<dyn TextMeasure>,
+    caret: Option<Box<dyn CaretMetrics>>,
     now: Instant,
     scheduler: Scheduler,
     kinds: HashMap<TimerId, bool>,
@@ -52,6 +54,7 @@ impl FakeHost {
     pub fn with_measure(m: impl TextMeasure + 'static) -> Self {
         Self {
             measure: Box::new(m),
+            caret: None,
             now: Instant::now(),
             scheduler: Scheduler::new(),
             kinds: HashMap::new(),
@@ -67,6 +70,12 @@ impl FakeHost {
     /// Đổi bản đo chữ, giữ nguyên mọi trạng thái khác (hẹn giờ, vùng IME, con trỏ...).
     pub(crate) fn set_measure(&mut self, m: impl TextMeasure + 'static) {
         self.measure = Box::new(m);
+    }
+
+    /// Experimental: Đặt bản đo con trỏ mà host trả ở [`UiHost::caret_metrics`] (mặc định không có: `UiApp` đo bằng
+    /// [`MeasureCaret`](crate::widgets::text_input::MeasureCaret) trên bản đo chữ của host).
+    pub fn set_caret_metrics(&mut self, metrics: impl CaretMetrics + 'static) {
+        self.caret = Some(Box::new(metrics));
     }
 
     /// Experimental: Thời điểm ảo hiện tại.
@@ -184,6 +193,7 @@ impl std::fmt::Debug for FakeHost {
             .field("pending_timers", &self.scheduler.len())
             .field("pending_draw", &self.pending_draw.is_some())
             .field("cursor", &self.cursor)
+            .field("caret_metrics", &self.caret.is_some())
             .field("ime_area", &self.ime_area)
             .field("redraw_requested", &self.redraw_requested)
             .field("exited", &self.exited)
@@ -260,5 +270,12 @@ impl UiHost for FakeHost {
 
     fn exit(&mut self) {
         self.exited = true;
+    }
+
+    fn caret_metrics(&mut self) -> Option<&mut dyn CaretMetrics> {
+        match &mut self.caret {
+            Some(metrics) => Some(metrics.as_mut() as &mut dyn CaretMetrics),
+            None => None,
+        }
     }
 }
