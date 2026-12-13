@@ -64,6 +64,7 @@ use crate::layouts::{LayoutNode, LayoutTree};
 use crate::paint::{Painter, focus_ring_box};
 use crate::runtime::UiRuntime;
 use crate::themes::Theme;
+use crate::widgets::list;
 
 /// Yêu cầu cuộn vào tầm nhìn đang chờ lần chốt khung kế tiếp (tối đa một cho cả cây; xem mục "Phân xử").
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -205,6 +206,11 @@ pub(crate) fn sync_offsets(runtime: &mut UiRuntime, layout: &LayoutTree) {
 /// đang focus) thì là hộp vòng focus (`paint::focus_ring_box`: `rect` nới bằng độ dày vòng, snap), vì vòng được vẽ dưới
 /// clip của tổ tiên và căn theo `rect` sẽ cắt mất cạnh vòng nằm sát mép (Codex u7-r4 #3); widget không focus thì là
 /// `rect`. Phần vòng nằm ngoài giới hạn cuộn (đích ở sát đầu/cuối nội dung) không thể đưa vào được.
+///
+/// Ngoại lệ: đích là một danh sách (`ListView`, U-LIST) đang giữ focus thì hộp là **hàng hoạt động** của nó
+/// (`list::active_row`, hộp `list::ring_box`: chính `rect` của hàng, vì vòng của danh sách vẽ bên trong hàng), cùng hàm với
+/// vòng đã vẽ; danh sách không tự cuộn, dời mục hoạt động chỉ báo `ScrollIntent::KeyboardFocus(danh sách)`. Danh sách chưa có
+/// hàng hoạt động (rỗng) thì dùng hộp vòng focus của chính node.
 pub(crate) fn apply_request(
     runtime: &mut UiRuntime,
     layout: &LayoutTree,
@@ -219,7 +225,13 @@ pub(crate) fn apply_request(
     };
     let nodes = layout.nodes();
     let mut rect = if runtime.focused() == Some(&target) {
-        focus_ring_box(node.rect, theme, scale)
+        // Danh sách: hộp là hàng hoạt động (cùng hàm với vòng focus đã vẽ, `list::active_row`/`ring_box`), không phải cả
+        // danh sách (cao hàng nghìn dp).
+        let active = runtime.state(&target).and_then(|s| s.active_item.as_ref());
+        match list::active_row(layout, node, active) {
+            Some(row) => list::ring_box(row.rect),
+            None => focus_ring_box(node.rect, theme, scale),
+        }
     } else {
         node.rect
     };

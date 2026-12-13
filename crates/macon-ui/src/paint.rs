@@ -9,6 +9,10 @@
 //! của chính `ScrollView`. Vị trí con của `ScrollView` đã được dời theo độ lệch cuộn ở layout; `paint` không có
 //! phép đổi toạ độ nào, chỉ bỏ qua widget nằm hoàn toàn ngoài clip của nó.
 //!
+//! Danh sách (U-LIST): `list` chỉ vẽ nền; mỗi hàng `list_entry` tự vẽ nền chọn, vạch 2 dp, chevron và chữ (chỉ hàng giao với
+//! clip mới phát lệnh vẽ). Vòng focus của danh sách không quanh cả danh sách mà nằm **bên trong hàng hoạt động**
+//! (`list_ring`, cùng hàm `list::active_row`/`list::ring_box` với việc cuộn-vào-khung), vẫn vẽ sau cùng.
+//!
 //! # Clip phẳng
 //! Engine không có transform và clip lồng nhau là giao các vùng, nên paint không dựng cây clip theo cây
 //! phần tử. Mỗi phần tử mang sẵn vùng thấy được đã giao với mọi tổ tiên ([`LayoutNode::clip`]); các lệnh
@@ -38,7 +42,7 @@ use crate::runtime::UiRuntime;
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::tabs::{TabFrame, TabFrames};
 use crate::widgets::text_input::{self, TextFrames};
-use crate::widgets::{button, canvas, label, modal, panel, scroll, tabs};
+use crate::widgets::{button, canvas, label, list, modal, panel, scroll, tabs};
 use std::fmt;
 
 /// Experimental: Đầu vào của [`paint`].
@@ -273,6 +277,11 @@ pub(crate) fn paint_frames<Msg>(
                     text_input::paint(&mut painter, &ctx, spec, frame);
                     None
                 }
+                ElementKind::List => panel::paint_surface(&mut painter, &ctx, 0.0),
+                ElementKind::ListEntry(entry) => {
+                    list::paint_entry(&mut painter, &ctx, entry);
+                    None
+                }
             };
             if let Some(surface) = painted {
                 child_backdrop = surface;
@@ -284,12 +293,20 @@ pub(crate) fn paint_frames<Msg>(
                     disabled: ctx.style.disabled,
                 });
             }
-            if input.window_focused
-                && input.focused == Some(&node.id)
-                && !ctx.style.disabled
-                && let Some(found) = focus_ring(&painter, &ctx, element, parent_clip(nodes, node))
-            {
-                ring = Some(found);
+            if input.window_focused && input.focused == Some(&node.id) && !ctx.style.disabled {
+                // Danh sách: vòng focus quanh **hàng hoạt động** (`list::active_row`), không quanh cả danh sách.
+                let found = match element.kind() {
+                    ElementKind::List => list_ring(
+                        &painter,
+                        layout,
+                        node,
+                        state.and_then(|s| s.active_item.as_ref()),
+                    ),
+                    _ => focus_ring(&painter, &ctx, element, parent_clip(nodes, node)),
+                };
+                if let Some(found) = found {
+                    ring = Some(found);
+                }
             }
         }
         stack.extend(scrollbar);
@@ -365,6 +382,8 @@ fn focus_ring<Msg>(
         | ElementKind::Stack
         | ElementKind::Modal { .. }
         | ElementKind::ScrollView
+        | ElementKind::List
+        | ElementKind::ListEntry(_)
         | ElementKind::TabBar(_) => 0.0,
     };
     let radius = corner_radius(ctx.style, default_radius) + width;
@@ -373,6 +392,28 @@ fn focus_ring<Msg>(
             .rounded(radius)
             .bordered(width, theme.colors.focus_ring),
         clip,
+    })
+}
+
+/// Vòng focus của danh sách: viền `focus_ring_width` màu `focus_ring` **bên trong** hàng hoạt động (`active` là
+/// `WidgetState::active_item` đã chốt; hộp là `list::ring_box`, cũng là hộp mà cuộn-vào-khung đưa vào khung), cắt theo clip
+/// của chính hàng. `None` nếu không có hàng hoạt động hoặc vòng nằm ngoài clip.
+fn list_ring(
+    painter: &Painter<'_>,
+    layout: &LayoutTree,
+    list_node: &LayoutNode,
+    active: Option<&crate::id::Key>,
+) -> Option<FocusRing> {
+    let theme = painter.theme;
+    let row = list::active_row(layout, list_node, active)?;
+    let rect = list::ring_box(row.rect);
+    if !has_area(rect) || row.clip.is_some_and(|clip| !overlaps(rect, clip)) {
+        return None;
+    }
+    Some(FocusRing {
+        rect: RectPrimitive::new(rect, Color::new(0.0, 0.0, 0.0, 0.0))
+            .bordered(focus_ring_width(theme), theme.colors.focus_ring),
+        clip: row.clip,
     })
 }
 

@@ -504,7 +504,7 @@ fn positive_or(v: f32, fallback: f32) -> f32 {
 }
 
 /// Đo danh nghĩa (0,5 em mỗi ký tự, cao 1,25 em): paint chưa có số đo chữ thật.
-fn nominal(text: &str, style: &TextStyle) -> Size {
+pub(crate) fn nominal(text: &str, style: &TextStyle) -> Size {
     FixedAdvanceMeasure::new(0.5).measure(text, style)
 }
 
@@ -1113,7 +1113,7 @@ fn clip_to(node_clip: Option<Rect>, region: Rect) -> Rect {
 }
 
 /// Vẽ `icon` vào `rect` (hình vuông). Dùng `Icon::paint_scaled` với số đo danh nghĩa để canh giữa.
-fn paint_icon(painter: &mut Painter<'_>, icon: Icon, rect: Rect, color: Color) {
+pub(crate) fn paint_icon(painter: &mut Painter<'_>, icon: Icon, rect: Rect, color: Color) {
     let theme = painter.theme;
     let scale = painter.scale;
     let mut out = DisplayList::new();

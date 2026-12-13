@@ -139,6 +139,11 @@ pub struct WidgetState {
     pub edit: Option<crate::text_edit::TextEditState>,
     /// Độ lệch cuộn ngang (dp) của chữ trong `TextInput` ở lần vẽ cuối (giữ con trỏ trong vùng nhìn); 0 với widget khác.
     pub text_scroll_x: f32,
+    /// Hàng hoạt động của `list` (khoá của hàng, có thể là tiêu đề nhóm): hàng mà bàn phím đang trỏ tới và vòng focus vẽ
+    /// quanh. Tách khỏi mục **chọn** (`ListItem::selected`, do app giữ). Giá trị đã chốt luôn trỏ vào một hàng đang có
+    /// (`dispatch::settle_active`); `None` với widget không phải danh sách hoặc danh sách rỗng. Chỉ `set_active_item` đổi
+    /// nó (H5).
+    pub active_item: Option<Key>,
 }
 
 /// Experimental: Kết quả của [`Ui::on_platform_event`].
@@ -582,6 +587,18 @@ impl UiRuntime {
         match self.states.get_mut(id) {
             Some(entry) if entry.state.text_scroll_x.to_bits() != x.to_bits() => {
                 entry.state.text_scroll_x = x;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Đặt hàng hoạt động (`WidgetState::active_item`) của danh sách `id`; `true` nếu có đổi (cho bit `PAINT`: vòng focus
+    /// của hàng). Không cần layout lại: hình học không phụ thuộc nó. Chỉ có hiệu lực với widget có trong runtime.
+    pub(crate) fn set_active_item(&mut self, id: &WidgetId, active: Option<Key>) -> bool {
+        match self.states.get_mut(id) {
+            Some(entry) if entry.state.active_item != active => {
+                entry.state.active_item = active;
                 true
             }
             _ => false,

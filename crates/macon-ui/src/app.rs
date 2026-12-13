@@ -42,6 +42,7 @@ use crate::paint::{PaintError, PaintInput, paint_frames};
 use crate::runtime::{EventFlow, KeyPress, ReconcileError, Ui, UiRuntime};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
+use crate::widgets::canvas::{ClickStep, NoTimers};
 use crate::widgets::scroll::{self, ScrollIntent};
 use crate::widgets::tabs::TabFrames;
 use crate::widgets::text_input::{
@@ -485,6 +486,8 @@ fn build_frame<Msg: Clone>(
     scroll::sync_offsets(runtime, &tree_layout);
     // Từ đây không còn lỗi nào: chỉ mục input, focus đang chờ và hover được chốt cùng khung.
     let mut index = InputIndex::build(tree, &tree_layout, runtime);
+    // Hàng hoạt động của mọi danh sách trỏ vào một hàng đang có (mục bị xoá, nhóm thu...) trước khi focus, cuộn và vẽ đọc nó.
+    dispatch::settle_active(&index, runtime);
     // Tab chọn nằm trong dải đã vẽ (reset, chèn tab, tab chọn đổi...), trừ độ lệch người dùng đã chọn. Cuộn của
     // `ScrollView` (kể cả lần layout lại do `apply_request` dưới đây) chỉ dời thanh theo chiều dọc, không đổi hình học
     // của dải, nên một lần là đủ.
@@ -719,7 +722,10 @@ where
         self.host_text_generation = None;
         self.text_generation = self.text_generation.saturating_add(1);
         // Hẹn giờ của chuỗi thuộc engine cũ: không huỷ ở host mới.
-        let _ = self.runtime.canvas_life_mut().drop_chain();
+        let _ = self
+            .runtime
+            .canvas_life_mut()
+            .click_step(ClickStep::Cut, &mut NoTimers);
         // Hẹn nhấp nháy cũng vậy: lần đồng bộ kế tiếp hẹn lại trên engine mới.
         self.blink.forget_timer();
     }
@@ -933,7 +939,9 @@ where
                     host.request_redraw();
                 } else if self.ui_timers.remove(id) {
                     // Hẹn giờ nội bộ của UI (hạn nhấp đúp): không tới app.
-                    self.runtime.canvas_life_mut().click_timer_fired(*id);
+                    self.runtime
+                        .canvas_life_mut()
+                        .click_step(ClickStep::Expire(*id), &mut NoTimers);
                 } else {
                     self.forward(&event, None, host);
                 }

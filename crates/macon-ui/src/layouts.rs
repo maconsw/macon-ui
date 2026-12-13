@@ -665,6 +665,15 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             min_height: theme.controls.control_height,
             ..base
         },
+        // Vùng chứa xếp hàng theo cột; mỗi hàng là lá cao `list_row_height` (xem `widgets::list`).
+        ElementKind::List => KindLayout {
+            mode: Mode::Vertical,
+            ..base
+        },
+        ElementKind::ListEntry(_) => KindLayout {
+            min_height: theme.controls.list_row_height,
+            ..base
+        },
     }
 }
 
