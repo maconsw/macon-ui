@@ -2093,6 +2093,77 @@ fn a_pending_focus_called_after_scroll_into_view_wins() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Codex u7-r4 #1: thao tác trực tiếp trên thanh cuộn huỷ yêu cầu cuộn đang chờ (bộ phân xử, `widgets/scroll.rs`)
+// ---------------------------------------------------------------------------------------------
+
+fn moved(app: &mut Ui50, host: &mut FakeHost, position: Point) {
+    app.handle(PlatformEvent::PointerMoved { position }, host);
+}
+
+#[test]
+fn pressing_the_thumb_cancels_a_pending_focus_scroll_even_when_the_scroll_view_is_not_focusable() {
+    let (mut app, mut host) = at_row_1(); // `ScrollView` mặc định: không focus được
+    tab(&mut app, &mut host); // hàng 2: xin cuộn 22 dp, chưa có khung
+    let grab = pt(197.0, 12.0); // con trượt 0..24 ở độ lệch 0
+    moved(&mut app, &mut host, grab);
+    button(&mut app, &mut host, ButtonState::Pressed, grab);
+    assert_eq!(app.runtime().capture().owner(), Some(&sv()));
+    frame(&mut app, &mut host);
+    assert_eq!(
+        app.runtime().scroll_offset(&sv()),
+        Some(0.0),
+        "yêu cầu của Tab bị huỷ trước khi lấy điểm neo: không nhảy lần một"
+    );
+    moved(&mut app, &mut host, grab);
+    assert_eq!(
+        app.runtime().scroll_offset(&sv()),
+        Some(0.0),
+        "chuột đứng yên: không nhảy lần hai"
+    );
+    moved(&mut app, &mut host, pt(197.0, 22.0));
+    approx(
+        app.runtime().scroll_offset(&sv()).unwrap(),
+        10.0 / 76.0 * 1900.0,
+        0.01,
+        "kéo 10 dp từ độ lệch lúc nhấn",
+    );
+    button(&mut app, &mut host, ButtonState::Released, pt(197.0, 22.0));
+}
+
+#[test]
+fn a_thumb_press_cancels_an_earlier_scroll_into_view_and_a_later_one_wins_without_a_jump() {
+    // `scroll_into_view` gọi trước lần nhấn: lần nhấn (ý định sau cùng) huỷ nó.
+    let (mut app, mut host) = started(App::new(50));
+    app.post([Msg::Reveal(40)], &mut host);
+    let grab = pt(197.0, 12.0);
+    moved(&mut app, &mut host, grab);
+    button(&mut app, &mut host, ButtonState::Pressed, grab);
+    frame(&mut app, &mut host);
+    assert_eq!(app.runtime().scroll_offset(&sv()), Some(0.0));
+    button(&mut app, &mut host, ButtonState::Released, grab);
+    // Gọi sau lần nhấn (lúc đang kéo): nó thắng, rồi lần kéo neo lại tại chỗ con trỏ nên nội dung không nhảy về.
+    button(&mut app, &mut host, ButtonState::Pressed, grab);
+    app.post([Msg::Reveal(40)], &mut host);
+    frame(&mut app, &mut host);
+    let revealed = 41.0 * ROW_H - VIEW_H;
+    assert_eq!(app.runtime().scroll_offset(&sv()), Some(revealed));
+    moved(&mut app, &mut host, grab);
+    assert_eq!(
+        app.runtime().scroll_offset(&sv()),
+        Some(revealed),
+        "chuột đứng yên: lần kéo neo lại ở độ lệch mới"
+    );
+    moved(&mut app, &mut host, pt(197.0, 22.0));
+    approx(
+        app.runtime().scroll_offset(&sv()).unwrap(),
+        revealed + 10.0 / 76.0 * 1900.0,
+        0.01,
+        "kéo tiếp 10 dp",
+    );
+    button(&mut app, &mut host, ButtonState::Released, pt(197.0, 22.0));
+}
+
+// ---------------------------------------------------------------------------------------------
 // Codex u7-r4 #3: cuộn theo focus đưa cả vòng focus (đã vẽ) vào trong clip
 // ---------------------------------------------------------------------------------------------
 
