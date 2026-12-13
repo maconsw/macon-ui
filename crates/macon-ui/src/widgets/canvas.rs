@@ -340,6 +340,10 @@ fn intersect(a: Rect, b: Rect) -> Option<Rect> {
 }
 
 /// Khoá bộ nhớ đệm: mọi đầu vào của painter (K2, K3, K4, K5, K7 và `window_focused`).
+///
+/// **Chưa có chiều K6 (thế hệ chữ)**, theo quyết định của PM ngày 2026-12-13 (`changes/U-CANVAS.md`, lệch 2): K6 dựa
+/// trên `Context::text_generation`, API engine mà ADR 0017 §QĐ-3.4 mới phác thảo, chưa có ở rev engine đang ghim.
+/// Thêm trường này (và test T-C4 cho K6) khi WP engine `E-TEXTGEN` đã vào và macon-ui đã nâng rev engine.
 #[derive(Debug, Clone, PartialEq)]
 struct CacheKey {
     paint_key: u64,

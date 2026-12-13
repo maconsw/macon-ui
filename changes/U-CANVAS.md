@@ -35,7 +35,7 @@ khoá thì dùng lại, không gọi painter.
 | K3 | `rect` khác | khoá |
 | K4 | `scale_factor` khác | khoá |
 | K5 | theme khác | khoá |
-| K6 | thế hệ chữ khác | **K6 hoãn tới khi engine có `text_generation`; không phải khuyết tật của WP này.** Xem "K6" ở mục "Lệch so với đặc tả và ADR" |
+| K6 | thế hệ chữ khác | **Hoãn** theo quyết định của PM (2026-12-13): chờ WP engine `E-TEXTGEN` (`Context::text_generation`, ADR 0017 §QĐ-3.4); không phải khuyết tật của WP này. Xem lệch 2 ở mục "Lệch so với đặc tả và ADR" |
 | K7 | `focused`/`hovered`/`pressed` đổi | khoá |
 | K8 | đường toàn bộ | bộ nhớ đệm chỉ là tối ưu; test so kết quả với runtime mới (không có bộ nhớ đệm) |
 
@@ -198,8 +198,13 @@ Ngoài vòng đời (cùng vòng r2): canvas có bộ nhận là widget **tươn
    "Điều khoản ADR này áp cho U-CANVAS" (khoá `(paint_key, rect, scale, theme, thế hệ chữ, state)`, dòng 1115–1119) và T-C4
    (mỗi hàng K1–K7 một test). Tức là ADR **yêu cầu** K6 trong phạm vi U-CANVAS. Engine ghim (`ca8b31a`) **chưa có** API này:
    `git grep text_generation ca8b31a` chỉ trúng `docs/adr/0017-retained-ui-incremental-rendering.md` (bảng K6 và phác thảo
-   API ở dòng 978), không trúng mã nguồn nào. WP không tự đổi phạm vi; **PM cần quyết** (chấp nhận K6 hoãn, hoặc đợi WP engine
-   thêm `Context::text_generation` rồi thêm một trường vào `CacheKey` và một test T-C4 cho K6).
+   API ở dòng 978), không trúng mã nguồn nào.
+
+   **Quyết định của PM (2026-12-13, đã kiểm ADR 0017, chấp nhận):** ADR 0017 §QĐ-3.4 định nghĩa
+   `Context::text_generation(&self) -> u64` như một API **engine chưa có** ở rev ghim (grep xác nhận không có trong engine
+   `main`); chiều K6 "thế hệ chữ" của khoá bộ nhớ đệm vẽ phụ thuộc API đó. Vì vậy K6 và test T-C4 cho K6 **hoãn** tới khi
+   engine có `text_generation`: PM xếp WP engine `E-TEXTGEN`; sau khi nó vào, macon-ui nâng rev engine rồi thêm trường thế
+   hệ chữ vào `CacheKey` (`widgets/canvas.rs`) và test T-C4 cho K6. Đây **không** phải khuyết tật của U-CANVAS.
 3. **`Canvas::key_capture` có từ lúc ghép U6** (trước đó chưa có vì `KeyCapture` thuộc U6). Bản đầu dự định chuyển
    `focusable`/`cursor` của `Canvas` sang `InteractionProps` trong `Element::canvas`; khi ghép đã **không** làm vậy: chuyển thì
    `Canvas` giữ bản sao chết của ba trường và hai nơi lệch nhau khi app gọi builder ở cả hai cấp. Cách đã chọn: `Canvas` giữ
@@ -259,7 +264,8 @@ Ngoài sáu mục trên, khi ghép đã quyết (cần PM xem):
 
 Còn chờ (không làm được trong phạm vi ghép U6):
 
-- **K6** (thế hệ chữ): hoãn tới khi engine có `Context::text_generation` (rev `ca8b31a` chưa có); PM quyết (lệch 2).
+- **K6** (thế hệ chữ) và T-C4 cho K6: hoãn tới WP engine `E-TEXTGEN` (`Context::text_generation`, ADR 0017 §QĐ-3.4;
+  rev `ca8b31a` chưa có), theo quyết định của PM ngày 2026-12-13 (lệch 2).
 - **K9** (`window_focused` trong khoá): chờ PM sửa ADR 0017 (lệch 1).
 - **`painter_calls` trong `UiFrameStats`**: chờ có `UiFrameStats` (lệch 4).
 - **U-R3**: setter state phải đánh dấu `PAINT` cho canvas khi `focused`/`hovered`/`pressed`/`window_focused` đổi (ghi ở
@@ -311,6 +317,7 @@ Còn chờ (không làm được trong phạm vi ghép U6):
 | r3 (nhỏ) | Rustdoc mục Con trỏ (`dispatch.rs`) nói nút phụ và cuộn luôn chuyển tiếp cho app | Tài liệu theo mã: tới canvas có bộ nhận, ngược lại chuyển tiếp; dẫn tới mục Canvas | (tài liệu; hành vi: `secondary_buttons_and_scroll_go_to_the_canvas_under_the_pointer`) |
 | r3 (nhỏ) | Subject commit `e4bc0c6` gộp hai mục tiêu | Không viết lại lịch sử đã đẩy; các commit sau giữ subject ngắn, một mục tiêu | (quy trình) |
 | r3 | K6 chưa cài | Không phải khuyết tật của WP; lệch 2 | (chờ engine) |
+| r4 | K6 hoãn mà ghi chú vẫn nói "PM cần quyết" | PM đã quyết (2026-12-13): K6 và T-C4 cho K6 hoãn tới WP engine `E-TEXTGEN`; ghi ở lệch 2 và ở `CacheKey` | (chờ engine) |
 | r1–r3 (lớp lỗi) | Trạng thái theo id sống qua biến cố đặt lại | Thiết kế lại: mọi trạng thái canvas trong `CanvasLife`, theo đời, một `retire` | `random_sequences_match_the_lifecycle_model` (2.400 chuỗi), đột biến ở mục "Đột biến" |
 
 Thay đổi hành vi nhỏ đi kèm: canvas **chỉ có `cursor`** (không bộ nhận) trước đây đếm nhấp, nay không (như nhãn chỉ có
