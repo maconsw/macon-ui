@@ -258,6 +258,87 @@ impl Default for LayoutProps {
     }
 }
 
+/// Experimental: Trạng thái cuộn dọc của một `ScrollView` sau layout, và hình thanh cuộn của nó.
+///
+/// Mọi toạ độ là dp tuyệt đối trong cửa sổ, đã snap vào pixel vật lý, và đã tính độ lệch cuộn của các
+/// `ScrollView` tổ tiên (nếu có).
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct ScrollInfo {
+    /// Độ lệch cuộn đã áp (dp): đã kẹp vào `[0, max_offset]` và snap vào pixel vật lý. Con của `ScrollView`
+    /// được dời lên đúng bằng giá trị này.
+    pub offset: f32,
+    /// Độ lệch cuộn tối đa: `max(0, content_size.height - content.size.height)`. 0 là không cuộn được.
+    pub max_offset: f32,
+    /// Dải dọc của thanh cuộn: sát mép phải của `rect`, rộng `controls.scrollbar_width` (không quá `rect`),
+    /// cao bằng `rect`. Luôn có, kể cả khi không cuộn được.
+    pub track: Rect,
+    /// Con trượt trong `track`; `None` khi không cuộn được (`max_offset == 0`), `track` rỗng, hoặc con trượt
+    /// không còn ít nhất một pixel vật lý hành trình trong `track` (ví dụ `track` không dài hơn
+    /// `controls.min_target`): khi đó không có gì để kéo, thanh cuộn không vẽ và không nhận nhấn, còn con lăn và
+    /// phím vẫn cuộn. Dài tỉ lệ với phần nhìn thấy của nội dung, không ngắn hơn `controls.min_target`, làm tròn
+    /// thành một số nguyên pixel vật lý **không đổi theo độ lệch**; đỉnh của nó cũng nằm trên lưới pixel.
+    pub thumb: Option<Rect>,
+    /// Hành trình của con trượt (dp): `track` trừ chiều dài con trượt, đúng một số nguyên (≥ 1) pixel vật lý khi có
+    /// `thumb`, 0 khi không. Cùng một phép tính quyết định có `thumb` (vẽ, nhận nhấn) và hình học của lần kéo.
+    pub(crate) travel: f32,
+}
+
+/// Con trượt của một dải: định nghĩa **duy nhất** của "có con trượt kéo được", dùng cho cả vẽ, nhận nhấn và kéo
+/// (`dispatch::DragGeometry` đọc [`ScrollInfo::travel`], không tự kiểm lại). Mọi đại lượng tính trên lưới pixel vật
+/// lý **sau** làm tròn: dải `track_px` và con trượt `thumb_px` là số nguyên pixel, hành trình `travel_px = track_px −
+/// thumb_px` cũng vậy, và có con trượt khi và chỉ khi `travel_px ≥ 1` (so số nguyên, không có dung sai). Chiều dài con
+/// trượt làm tròn **một lần**, không theo độ lệch, nên con trượt đã vẽ không đổi dài khi cuộn và không bao giờ phủ kín
+/// dải. `scale` không hợp lệ (không snap được): dùng lưới 1 dp.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ThumbMetrics {
+    /// Dp trên một pixel vật lý (`1 / scale`).
+    unit: f32,
+    /// Toạ độ đỉnh dải, theo pixel (số nguyên).
+    track_top_px: f32,
+    thumb_px: f32,
+    travel_px: f32,
+}
+
+impl ThumbMetrics {
+    /// `track` đã snap, `view` (chiều cao vùng nội dung) và `max` (độ lệch tối đa) của khung; `None` nếu không có
+    /// con trượt kéo được.
+    fn of(track: Rect, view: f32, max: f32, min_target: f32, scale: f32) -> Option<Self> {
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        let len = track.size.height;
+        if !(max > 0.0 && track.size.width > 0.0 && len > 0.0) {
+            return None;
+        }
+        let min_len = sane(min_target).min(len);
+        let thumb_len = (len * view / (view + max)).clamp(min_len, len);
+        let track_px = (len * scale).round();
+        let thumb_px = (thumb_len * scale).round();
+        let travel_px = track_px - thumb_px;
+        (travel_px >= 1.0).then_some(Self {
+            unit: 1.0 / scale,
+            track_top_px: (track.origin.y * scale).round(),
+            thumb_px,
+            travel_px,
+        })
+    }
+
+    /// Con trượt ở độ lệch `offset` trong `[0, max]`: đỉnh làm tròn vào pixel, chiều dài `thumb_px` cố định.
+    fn rect(self, track: Rect, offset: f32, max: f32) -> Rect {
+        let top_px = (self.travel_px * (offset / max))
+            .round()
+            .clamp(0.0, self.travel_px);
+        // Chiều cao `thumb_px × unit` (không phải hiệu hai cạnh): cùng một số `f32` ở mọi độ lệch.
+        Rect::new(
+            Point::new(track.origin.x, (self.track_top_px + top_px) * self.unit),
+            Size::new(track.size.width, self.thumb_px * self.unit),
+        )
+    }
+}
+
 /// Experimental: Kết quả layout của một widget. Toạ độ là dp tuyệt đối trong cửa sổ.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -276,8 +357,11 @@ pub struct LayoutNode {
     /// dòng) của nhãn/nút, hoặc kích thước vừa khít của các con.
     pub measured: Size,
     /// Kích thước toàn bộ nội dung của các con (dùng để cuộn): bao hộp của rect thật của các con, tính từ góc
-    /// `content`; lớn hơn `content` thì có thể cuộn.
+    /// `content`; lớn hơn `content` thì có thể cuộn. Với `ScrollView` đây là bao hộp **chưa cuộn** (độ lệch
+    /// cuộn không làm đổi nó), nên `content_size.height - content.size.height` là độ lệch cuộn tối đa.
     pub content_size: Size,
+    /// Trạng thái cuộn đã áp và hình thanh cuộn của `ScrollView`; `None` với mọi widget khác.
+    pub scroll: Option<ScrollInfo>,
     /// Chỉ số của cha trong [`LayoutTree::nodes`]; `None` với gốc.
     pub parent: Option<usize>,
     /// Độ sâu (gốc = 0).
@@ -297,6 +381,7 @@ impl LayoutNode {
             clip: None,
             measured: rect.size,
             content_size: Size::new(0.0, 0.0),
+            scroll: None,
             parent: None,
             depth: 0,
         }
@@ -514,6 +599,8 @@ struct KindLayout<'a> {
     /// Giữ con trong rect của chính nó (lớp phủ): con nhỏ hơn rect không bao giờ ra ngoài, con lớn hơn bám mép
     /// trên/trái; padding không ép con cao `Fill` thấp hơn chiều cao tự nhiên của nó. Chỉ áp cho cách xếp `Overlay`.
     contains: bool,
+    /// Cuộn dọc con theo `WidgetState::scroll_offset` (có thanh cuộn).
+    scrolls: bool,
 }
 
 /// Đặc tính layout của `kind`.
@@ -529,6 +616,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         min_height: 0.0,
         clips: false,
         contains: false,
+        scrolls: false,
     };
     match kind {
         ElementKind::Label { text } => KindLayout {
@@ -560,6 +648,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         ElementKind::ScrollView => KindLayout {
             mode: Mode::Vertical,
             clips: true,
+            scrolls: true,
             ..base
         },
         // Lớp phủ: xếp con kiểu `Stack`; đầy vùng và căn nội dung nhờ thuộc tính layout do `Element::modal` đặt.
@@ -607,6 +696,7 @@ struct Item<'a> {
     floor: f32,
     clips: bool,
     contains: bool,
+    scrolls: bool,
 }
 
 fn zero() -> Size {
@@ -791,6 +881,42 @@ fn align_offset(align: Align, free: f32) -> f32 {
     }
 }
 
+/// Tịnh tiến `r` theo trục dọc.
+fn translate_y(r: Rect, dy: f32) -> Rect {
+    Rect::new(Point::new(r.origin.x, r.origin.y + dy), r.size)
+}
+
+/// Hình thanh cuộn của `ScrollView` có `rect` (đã dời theo tổ tiên cuộn), độ lệch `offset` trong `[0, max]`, vùng
+/// nhìn (`content`) cao `view`. Con trượt dài `track * view / (view + max)`, không ngắn hơn `controls.min_target`, và chỉ
+/// có khi còn ít nhất một pixel vật lý hành trình (định nghĩa duy nhất ở [`ThumbMetrics`]).
+fn scroll_info(
+    rect: Rect,
+    offset: f32,
+    max: f32,
+    view: f32,
+    theme: &Theme,
+    scale: f32,
+) -> ScrollInfo {
+    let width = sane(theme.controls.scrollbar_width).min(rect.size.width);
+    let track = snap_rect(
+        Rect::new(
+            Point::new(rect.origin.x + rect.size.width - width, rect.origin.y),
+            Size::new(width, rect.size.height),
+        ),
+        scale,
+    );
+    // Không có con trượt (không tràn, dải rỗng, hay dải ≤ `min_target` nên không còn một pixel hành trình): không vẽ,
+    // không nhận nhấn, không capture; con lăn và phím vẫn cuộn.
+    let metrics = ThumbMetrics::of(track, view, max, theme.controls.min_target, scale);
+    ScrollInfo {
+        offset,
+        max_offset: max,
+        track,
+        thumb: metrics.map(|m| m.rect(track, offset, max)),
+        travel: metrics.map_or(0.0, |m| m.travel_px * m.unit),
+    }
+}
+
 /// Experimental: Tính layout cho cả cây (flex một trục, U3). Xác định: cùng đầu vào cho cùng kết quả.
 ///
 /// # Thuật toán
@@ -840,11 +966,18 @@ fn align_offset(align: Align, free: f32) -> f32 {
 ///   `align`/`justify`/`padding` theo `Placement`, nên nội dung được căn mà không cần luật riêng (xem `widgets::modal`).
 ///   Luật riêng duy nhất: con bị **kẹp vào rect của nút `modal`** (con nhỏ hơn không ra ngoài dù padding lớn; con lớn
 ///   hơn bám mép trên/trái và tràn về phải/dưới).
-/// - `ScrollView`: như `Column` và cắt (`clip`) con theo rect của nó; `scroll_offset` chưa được dùng
-///   (cuộn thật ở U7).
+/// - `ScrollView`: như `Column` và cắt (`clip`) con theo rect của nó, rồi dời mọi hậu duệ lên đúng
+///   `WidgetState::scroll_offset` của nó (đọc từ `runtime`). Độ lệch được kẹp vào `[0, max_offset]` (NaN là 0;
+///   `max_offset` là chiều cao nội dung chưa cuộn trừ chiều cao vùng nội dung, không âm) và snap vào pixel vật
+///   lý, nên cạnh mọi rect vẫn nằm trên lưới pixel; độ lệch đã áp và hình thanh cuộn nằm ở
+///   [`LayoutNode::scroll`]. Độ lệch 0 cho đúng kết quả như khi chưa có cuộn. Cuộn lồng nhau cộng dồn. Chiều cao
+///   của `ScrollView` phải bị ràng buộc (`Fixed`, `Fill` trong cha có chiều cao, hoặc `max`): `Hug` thì nó cao
+///   bằng nội dung và không có gì để cuộn.
 /// - `TabBar`: lá cao `controls.tab_bar_height` khi chiều cao `Hug`/`Fill` (sàn chiều cao như nút), cắt theo rect
 ///   của nó; không có kích thước tự nhiên theo chiều rộng (`Element::tab_bar` đặt sẵn `Fill(1.0)`). Các tab là
-///   vùng con do `widgets::tabs::TabStrip` tính, không phải nút layout.
+///   vùng con do `widgets::tabs::TabStrip` tính, không phải nút layout. `scroll_offset` của nó (độ lệch ngang của dải
+///   tab) layout không đọc: không có `LayoutNode::scroll`, và dời theo một `ScrollView` tổ tiên như mọi hậu duệ (rect và
+///   clip của nó đã cuộn; vẽ và hit-test của các tab dựng từ chính hai giá trị đó).
 /// - Gốc đặt ở `(0, 0)` và chiếm đúng `viewport` (bỏ qua `Length`/`min`/`max` của gốc); như mọi nút,
 ///   rect của gốc được snap vào pixel vật lý.
 ///
@@ -871,7 +1004,6 @@ pub fn layout<Msg>(
     measure: &mut dyn TextMeasure,
     runtime: &UiRuntime,
 ) -> Result<LayoutTree, LayoutError> {
-    let _ = runtime; // `scroll_offset` do U7 dùng.
     let viewport = input.viewport;
     let valid = |v: f32| v.is_finite() && (0.0..=MAX_DIMENSION).contains(&v);
     if !(valid(viewport.width) && valid(viewport.height)) {
@@ -913,6 +1045,7 @@ pub fn layout<Msg>(
                 floor: sane(k.min_height),
                 clips: k.clips,
                 contains: k.contains,
+                scrolls: k.scrolls,
             }
         })
         .collect();
@@ -1124,26 +1257,87 @@ pub fn layout<Msg>(
         }
     }
 
-    // Đặt rect: snap theo cạnh, rồi clip theo tổ tiên.
+    // Đặt rect: snap theo cạnh (chưa tính cuộn), bao hộp của con, rồi cuộn và clip theo tổ tiên.
     let scale = input.scale_factor;
+    let rects: Vec<Rect> = (0..n)
+        .map(|i| {
+            snap_rect(
+                Rect::new(Point::new(x[i], y[i]), Size::new(w[i], h[i])),
+                scale,
+            )
+        })
+        .collect();
+    let contents: Vec<Rect> = (0..n)
+        .map(|i| {
+            let it = &items[i];
+            snap_rect(
+                Rect::new(
+                    Point::new(x[i] + it.pad.left.min(w[i]), y[i] + it.pad.top.min(h[i])),
+                    Size::new(
+                        (w[i] - it.pad.horizontal()).max(0.0),
+                        (h[i] - it.pad.vertical()).max(0.0),
+                    ),
+                ),
+                scale,
+            )
+        })
+        .collect();
+
+    // Bao hộp của rect thật (chưa cuộn) của các con, từ góc vùng nội dung của cha. Cuộn tịnh tiến cha và con
+    // cùng một lượng nên không đổi bao hộp của widget nào, trừ chính `ScrollView` (nó không dời theo độ lệch
+    // của mình): vì vậy bao hộp được tính trước khi cuộn và là kích thước nội dung "chưa cuộn" của nó.
+    let mut extent = vec![zero(); n];
+    for (i, &(_, parent, _)) in flat.iter().enumerate() {
+        if let Some(p) = parent {
+            let origin = contents[p].origin;
+            let right = rects[i].origin.x + rects[i].size.width - origin.x;
+            let bottom = rects[i].origin.y + rects[i].size.height - origin.y;
+            extent[p].width = extent[p].width.max(right);
+            extent[p].height = extent[p].height.max(bottom);
+        }
+    }
+
+    // `child_shift[i]`: độ dời dọc (<= 0 khi đã cuộn xuống) của các con của `i`, cộng dồn độ lệch của mọi
+    // `ScrollView` tổ tiên và của chính `i`. Duyệt trước nên cha luôn có giá trị trước con.
+    let mut child_shift = vec![0.0f32; n];
     let mut nodes: Vec<LayoutNode> = Vec::with_capacity(n);
     for i in 0..n {
         let it = &items[i];
         let (_, parent, depth) = flat[i];
-        let rect = snap_rect(
-            Rect::new(Point::new(x[i], y[i]), Size::new(w[i], h[i])),
-            scale,
-        );
-        let content = snap_rect(
-            Rect::new(
-                Point::new(x[i] + it.pad.left.min(w[i]), y[i] + it.pad.top.min(h[i])),
-                Size::new(
-                    (w[i] - it.pad.horizontal()).max(0.0),
-                    (h[i] - it.pad.vertical()).max(0.0),
-                ),
-            ),
-            scale,
-        );
+        let shift = parent.map_or(0.0, |p| child_shift[p]);
+        let (rect, content) = if shift == 0.0 {
+            (rects[i], contents[i])
+        } else {
+            (
+                snap_rect(translate_y(rects[i], shift), scale),
+                snap_rect(translate_y(contents[i], shift), scale),
+            )
+        };
+        child_shift[i] = shift;
+        let scroll = if it.scrolls {
+            let max = (extent[i].height - contents[i].size.height).max(0.0);
+            // Độ lệch lưu trong runtime có thể lỗi thời (đổi cỡ, nội dung co lại) hoặc không hợp lệ: kẹp ở
+            // đây nên layout luôn hợp lệ; `UiApp` ghi giá trị đã kẹp về runtime sau layout.
+            let stored = runtime
+                .state(&ids[i].id)
+                .map_or(0.0, |state| state.scroll_offset);
+            let offset = if stored.is_nan() {
+                0.0
+            } else {
+                snap_to_pixel(stored.clamp(0.0, max), scale).clamp(0.0, max)
+            };
+            child_shift[i] = shift - offset;
+            Some(scroll_info(
+                rect,
+                offset,
+                max,
+                contents[i].size.height,
+                theme,
+                scale,
+            ))
+        } else {
+            None
+        };
         let inherited = parent.and_then(|p| nodes[p].clip);
         let clip = if it.clips {
             Some(inherited.map_or(rect, |c| intersect(c, rect)))
@@ -1157,25 +1351,11 @@ pub fn layout<Msg>(
             content,
             clip,
             measured: measured[i],
-            content_size: zero(), // điền sau khi mọi con đã có rect thật
+            content_size: extent[i],
+            scroll,
             parent,
             depth,
         });
-    }
-
-    // Bao hộp của rect thật của các con (từ góc vùng nội dung của cha).
-    let mut extent = vec![zero(); n];
-    for node in &nodes {
-        if let Some(p) = node.parent {
-            let origin = nodes[p].content.origin;
-            let right = node.rect.origin.x + node.rect.size.width - origin.x;
-            let bottom = node.rect.origin.y + node.rect.size.height - origin.y;
-            extent[p].width = extent[p].width.max(right);
-            extent[p].height = extent[p].height.max(bottom);
-        }
-    }
-    for (node, size) in nodes.iter_mut().zip(extent) {
-        node.content_size = size;
     }
     Ok(LayoutTree::from_nodes(nodes))
 }
@@ -1380,5 +1560,62 @@ mod tests {
         let one = m().measure("aaaa", &st().with_max_width(20.0));
         let hung = m().measure("aaaa ", &st().with_max_width(20.0));
         assert_eq!(one, hung);
+    }
+
+    /// Codex u7-r4 #2: con trượt có kéo được hay không là **một** phép tính trên pixel sau làm tròn. Ca của r4: dải
+    /// 31 px, con trượt tỉ lệ 30,0005 px (hành trình thật 0,9995 px), độ lệch ở giữa. Phép kiểm cũ (trước snap, dung sai
+    /// 1e-3) nhận con trượt rồi snap hai cạnh thành `0..31` (phủ kín dải, hành trình 0, kéo bị từ chối). Nay con trượt
+    /// làm tròn chiều dài một lần (30 px) nên hành trình đúng 1 px ở mọi độ lệch, và `travel` (cái lần kéo dùng) bằng
+    /// đúng dải trừ con trượt đã vẽ.
+    #[test]
+    fn the_thumb_and_its_drag_travel_come_from_one_pixel_grid_definition() {
+        let theme = Theme::light();
+        let rect = Rect::new(Point::new(0.0, 0.0), Size::new(200.0, 31.0));
+        let view = 31.0_f32;
+        let max = view * view / 30.0005 - view;
+        for scale in [1.0_f32, 1.25, 1.5, 2.0] {
+            let rect = snap_rect(rect, scale);
+            let view = rect.size.height;
+            for offset in [0.0, max / 4.0, max / 2.0, max * 0.75, max] {
+                let info = scroll_info(rect, offset, max, view, &theme, scale);
+                let Some(thumb) = info.thumb else {
+                    assert_eq!(info.travel, 0.0, "không con trượt thì không hành trình");
+                    continue;
+                };
+                let travel_px = (info.track.size.height - thumb.size.height) * scale;
+                assert!(
+                    travel_px >= 1.0 - 1e-4,
+                    "scale {scale}, độ lệch {offset}: con trượt đã vẽ không phủ kín dải ({travel_px} px)"
+                );
+                assert!(
+                    (travel_px - travel_px.round()).abs() < 1e-4,
+                    "số nguyên pixel"
+                );
+                assert!(
+                    (info.travel * scale - travel_px).abs() < 1e-4,
+                    "hành trình của lần kéo là hành trình đã vẽ"
+                );
+                let first = scroll_info(rect, 0.0, max, view, &theme, scale)
+                    .thumb
+                    .unwrap();
+                assert_eq!(
+                    thumb.size.height, first.size.height,
+                    "chiều dài không đổi theo độ lệch"
+                );
+            }
+        }
+        // Con trượt tỉ lệ 30,4 px trong dải 31 px (scale 1): trước làm tròn chỉ còn 0,6 px hành trình (quy tắc cũ: không có
+        // con trượt), sau làm tròn là 30 px nên đúng 1 px. Quyết định theo số liệu **sau** làm tròn: có con trượt.
+        let max = 31.0_f32 * 31.0 / 30.4 - 31.0;
+        let info = scroll_info(rect, max / 2.0, max, 31.0, &theme, 1.0);
+        assert_eq!(info.thumb.map(|t| t.size.height), Some(30.0));
+        assert_eq!(info.travel, 1.0);
+        // Dải đúng bằng con trượt sàn (`min_target`): không có con trượt, ở mọi scale.
+        for scale in [1.0_f32, 1.25, 1.5, 2.0] {
+            let rect = Rect::new(Point::new(0.0, 0.0), Size::new(200.0, 24.0));
+            let info = scroll_info(rect, 0.0, 500.0, 24.0, &theme, scale);
+            assert_eq!(info.thumb, None);
+            assert_eq!(info.travel, 0.0);
+        }
     }
 }

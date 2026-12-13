@@ -3,7 +3,11 @@
 //! # Thứ tự vẽ
 //! Một hình chữ nhật nền `background` phủ gốc, rồi duyệt trước (cha trước con, cùng thứ tự với
 //! [`resolve_ids`](crate::runtime::resolve_ids) và [`LayoutTree`]); vòng focus vẽ **sau cùng** để không bị
-//! anh em đè lên. Hàm vẽ từng loại widget nằm ở `crate::widgets` (`panel`, `label`, `button`).
+//! anh em đè lên. Hàm vẽ từng loại widget nằm ở `crate::widgets` (`panel`, `label`, `button`, `scroll`).
+//!
+//! Thanh cuộn của `ScrollView` (U7) vẽ ngay sau mọi hậu duệ của nó (đè lên nội dung, dưới vòng focus), theo clip
+//! của chính `ScrollView`. Vị trí con của `ScrollView` đã được dời theo độ lệch cuộn ở layout; `paint` không có
+//! phép đổi toạ độ nào, chỉ bỏ qua widget nằm hoàn toàn ngoài clip của nó.
 //!
 //! # Clip phẳng
 //! Engine không có transform và clip lồng nhau là giao các vùng, nên paint không dựng cây clip theo cây
@@ -30,7 +34,7 @@ use crate::layouts::{Insets, LayoutNode, LayoutTree, effective_padding, snap_to_
 use crate::runtime::UiRuntime;
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::tabs::{TabFrame, TabFrames};
-use crate::widgets::{button, label, modal, panel, tabs};
+use crate::widgets::{button, label, modal, panel, scroll, tabs};
 use std::fmt;
 
 /// Experimental: Đầu vào của [`paint`].
@@ -133,13 +137,29 @@ pub(crate) fn paint_frames<Msg>(
     }
 
     let mut ring: Option<FocusRing> = None;
-    // Duyệt trước bằng ngăn xếp tường minh, mang theo nền gần nhất có vẽ.
-    let mut stack: Vec<(&Element<Msg>, SurfaceRole)> = vec![(root, SurfaceRole::Background)];
+    // Duyệt trước bằng ngăn xếp tường minh, mang theo nền gần nhất có vẽ. Thanh cuộn của một `ScrollView` là
+    // bước riêng đẩy vào ngăn xếp TRƯỚC các con của nó, nên được lấy ra sau mọi hậu duệ (vẽ đè lên nội dung).
+    let mut stack: Vec<Step<'_, Msg>> = vec![Step::Node(root, SurfaceRole::Background)];
     let mut index = 0usize;
-    while let Some((element, backdrop)) = stack.pop() {
+    while let Some(step) = stack.pop() {
+        let (element, backdrop) = match step {
+            Step::Node(element, backdrop) => (element, backdrop),
+            Step::Scrollbar {
+                node,
+                pressed,
+                disabled,
+            } => {
+                if let Some(node) = nodes.get(node) {
+                    painter.set_clip(node.clip);
+                    scroll::paint_scrollbar(&mut painter, node, pressed, disabled);
+                }
+                continue;
+            }
+        };
         let i = index;
         index += 1;
         let mut child_backdrop = backdrop;
+        let mut scrollbar: Option<Step<'_, Msg>> = None;
         if let Some(node) = nodes.get(i)
             && node.tag == element.tag()
             && visible(node)
@@ -202,6 +222,13 @@ pub(crate) fn paint_frames<Msg>(
             if let Some(surface) = painted {
                 child_backdrop = surface;
             }
+            if node.scroll.is_some_and(|scroll| scroll.thumb.is_some()) {
+                scrollbar = Some(Step::Scrollbar {
+                    node: i,
+                    pressed: ctx.pressed,
+                    disabled: ctx.style.disabled,
+                });
+            }
             if input.window_focused
                 && input.focused == Some(&node.id)
                 && !ctx.style.disabled
@@ -210,8 +237,9 @@ pub(crate) fn paint_frames<Msg>(
                 ring = Some(found);
             }
         }
+        stack.extend(scrollbar);
         for child in element.children().iter().rev() {
-            stack.push((child, child_backdrop));
+            stack.push(Step::Node(child, child_backdrop));
         }
     }
 
@@ -220,6 +248,18 @@ pub(crate) fn paint_frames<Msg>(
         painter.rect(ring.rect);
     }
     painter.finish().map(|list| (list, frames))
+}
+
+/// Một bước của duyệt trước trong [`paint`].
+enum Step<'e, Msg> {
+    /// Vẽ một phần tử (và đẩy con của nó) trên nền gần nhất `SurfaceRole`.
+    Node(&'e Element<Msg>, SurfaceRole),
+    /// Vẽ thanh cuộn của nút layout `node`, sau mọi hậu duệ của nó.
+    Scrollbar {
+        node: usize,
+        pressed: bool,
+        disabled: bool,
+    },
 }
 
 /// Widget này có thể phát primitive: rect có diện tích và không bị clip hết.
@@ -251,19 +291,8 @@ fn focus_ring<Msg>(
     clip: Option<Rect>,
 ) -> Option<FocusRing> {
     let theme = painter.theme;
-    let width = match theme.controls.focus_ring_width {
-        w if w.is_finite() && w > 0.0 => w,
-        _ => 2.0,
-    };
-    let own = ctx.node.rect;
-    let x1 = painter.snap(own.origin.x - width);
-    let y1 = painter.snap(own.origin.y - width);
-    let x2 = painter.snap(own.origin.x + own.size.width + width);
-    let y2 = painter.snap(own.origin.y + own.size.height + width);
-    let rect = Rect::new(
-        Point::new(x1, y1),
-        Size::new((x2 - x1).max(0.0), (y2 - y1).max(0.0)),
-    );
+    let width = focus_ring_width(theme);
+    let rect = focus_ring_box(ctx.node.rect, theme, painter.scale);
     if !has_area(rect) || clip.is_some_and(|clip| !overlaps(rect, clip)) {
         return None;
     }
@@ -285,6 +314,29 @@ fn focus_ring<Msg>(
             .bordered(width, theme.colors.focus_ring),
         clip,
     })
+}
+
+/// Độ dày vòng focus (`controls.focus_ring_width`; không hợp lệ thì 2 dp).
+fn focus_ring_width(theme: &Theme) -> f32 {
+    match theme.controls.focus_ring_width {
+        w if w.is_finite() && w > 0.0 => w,
+        _ => 2.0,
+    }
+}
+
+/// Hộp mà vòng focus của widget có `rect` chiếm khi vẽ: `rect` nới ra mỗi phía đúng độ dày vòng, hai cạnh snap vào pixel
+/// vật lý. Định nghĩa duy nhất, dùng cho cả vẽ ([`paint`]) và cuộn widget đang focus vào tầm nhìn
+/// (`widgets::scroll::apply_request`), để cuộn đưa **cả vòng** vào trong clip chứ không chỉ `rect` (Codex u7-r4 #3).
+pub(crate) fn focus_ring_box(rect: Rect, theme: &Theme, scale: f32) -> Rect {
+    let width = focus_ring_width(theme);
+    let x1 = snap_to_pixel(rect.origin.x - width, scale);
+    let y1 = snap_to_pixel(rect.origin.y - width, scale);
+    let x2 = snap_to_pixel(rect.origin.x + rect.size.width + width, scale);
+    let y2 = snap_to_pixel(rect.origin.y + rect.size.height + width, scale);
+    Rect::new(
+        Point::new(x1, y1),
+        Size::new((x2 - x1).max(0.0), (y2 - y1).max(0.0)),
+    )
 }
 
 /// Hình chữ nhật có diện tích dương và hữu hạn.

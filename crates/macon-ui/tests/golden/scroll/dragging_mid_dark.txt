@@ -1,0 +1,12 @@
+rect 0.00,0.00 260.00x160.00 fill=#121212FF r=0.00 border=none
+text 8.00,8.00 "Trước" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+clip 8.00,26.00 200.00x100.00
+  rect 8.00,26.00 200.00x100.00 fill=#1E1E1EFF r=0.00 border=none
+  text 8.00,10.00 "Hàng 3" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+  text 8.00,27.00 "Hàng 4" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+  text 8.00,45.00 "Hàng 5" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+  text 8.00,62.00 "Hàng 6" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+  text 8.00,80.00 "Hàng 7" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+  text 8.00,97.00 "Hàng 8" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+  text 8.00,115.00 "Hàng 9" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+  rect 202.00,50.00 6.00x48.00 fill=#A8A8A8FF r=3.00 border=none
