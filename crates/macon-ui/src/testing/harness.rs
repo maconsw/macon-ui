@@ -76,7 +76,8 @@ where
         self.send(event);
     }
 
-    /// Experimental: Đưa một sự kiện vào app; nếu app xin khung thì phát tiếp `RedrawRequested`.
+    /// Experimental: Đưa một sự kiện vào app; nếu app xin khung thì phát tiếp `RedrawRequested`. Sau khi app
+    /// đã xin thoát ([`Harness::exited`]) thì bỏ qua mọi sự kiện, như vòng lặp headless của engine.
     pub fn send(&mut self, event: PlatformEvent) -> &mut Self {
         self.dispatch(event);
         self.drain_redraws();
@@ -86,8 +87,10 @@ where
     /// Experimental: Đưa thông điệp widget vào app như thể widget vừa phát chúng trong **một** sự kiện
     /// (dùng cho tới khi U6 nối input thật).
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>) -> &mut Self {
-        self.app.post(messages, &mut self.host);
-        self.drain_redraws();
+        if !self.host.exited() {
+            self.app.post(messages, &mut self.host);
+            self.drain_redraws();
+        }
         self
     }
 
@@ -95,6 +98,8 @@ where
     /// tiếp (nếu `<=` đích), bắn các hẹn đến hạn đó theo thứ tự (hẹn của app thành `Timer(id)`; các hẹn vẽ
     /// lại gộp thành một `RedrawRequested`), phát các khung hệ quả rồi mới tiếp tục. Nhờ vậy hẹn đặt trong
     /// hook tính từ hạn vừa bắn và chuỗi hẹn lặp (nhấp nháy con trỏ, nhấp đúp) bắn đủ số lần.
+    ///
+    /// Khi app đã xin thoát ([`Harness::exited`]) thì dừng ngay, không bắn thêm hẹn hay khung nào.
     ///
     /// # Panics
     /// Nếu app liên tục đặt hẹn đến hạn ngay tại thời điểm hiện tại (quá 64 lần liên tiếp mà không tiến
@@ -104,6 +109,10 @@ where
         let target = now.checked_add(by).unwrap_or(now);
         let mut stalled = 0;
         while let Some(deadline) = self.host.next_deadline().filter(|d| *d <= target) {
+            if self.host.exited() {
+                // Như vòng lặp headless của engine: app đã xin thoát thì không phát gì nữa, kể cả hẹn đã đến hạn.
+                return self;
+            }
             if deadline <= self.host.now() {
                 stalled += 1;
                 assert!(
@@ -114,6 +123,9 @@ where
                 stalled = 0;
             }
             self.fire_due(deadline);
+        }
+        if self.host.exited() {
+            return self;
         }
         // Không còn hẹn nào `<= target`: chỉ còn đặt đồng hồ tới đích.
         let rest = self.host.advance_to(target);
@@ -140,7 +152,7 @@ where
     /// sau khi sửa app bằng [`Harness::app_mut`]. Khung này cũng được đếm vào [`Harness::redraw_count`].
     ///
     /// # Panics
-    /// Nếu khung không present gì (không `draw`): tránh trả lại danh sách cũ của khung trước như thể mới.
+    /// Nếu khung không present gì (không `draw`, kể cả khi app đã thoát): tránh trả lại danh sách cũ của khung trước như thể mới.
     pub fn render(&mut self) -> &DisplayList {
         let before = self.draws;
         self.dispatch(PlatformEvent::RedrawRequested);
@@ -157,6 +169,11 @@ where
     /// Experimental: Danh sách của lần present gần nhất (kể cả khung đầu).
     pub fn presented(&self) -> Option<&DisplayList> {
         self.presented.as_ref()
+    }
+
+    /// Experimental: App đã xin thoát (`cx.exit()`) chưa. Từ đó Harness không phát thêm sự kiện, hẹn hay khung.
+    pub fn exited(&self) -> bool {
+        self.host.exited()
     }
 
     /// Số `RedrawRequested` đã phát cho app kể từ khung đầu.
@@ -207,6 +224,9 @@ where
 
     /// Đưa đúng một sự kiện vào app rồi mô phỏng ranh giới sự kiện của engine.
     fn dispatch(&mut self, event: PlatformEvent) {
+        if self.host.exited() {
+            return;
+        }
         let is_redraw = event == PlatformEvent::RedrawRequested;
         if is_redraw {
             // Như `pump` của engine: xử lý `RedrawRequested` là phục vụ mọi yêu cầu vẽ đang chờ (gộp thành
@@ -226,7 +246,7 @@ where
     /// Phát `RedrawRequested` chừng nào host còn yêu cầu vẽ (gộp thành một mỗi vòng).
     fn drain_redraws(&mut self) {
         for _ in 0..MAX_CASCADE {
-            if !self.host.take_redraw_request() {
+            if self.host.exited() || !self.host.take_redraw_request() {
                 return;
             }
             self.dispatch(PlatformEvent::RedrawRequested);

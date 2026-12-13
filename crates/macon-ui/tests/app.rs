@@ -449,6 +449,48 @@ fn the_builder_measure_reaches_the_layout_and_the_ime_cache_stays_in_sync() {
 }
 
 #[test]
+fn after_exit_the_harness_stops_delivering_timers_and_frames() {
+    let mut h = Harness::new(
+        Lifecycle {
+            exit_on_timer: true,
+            ..Lifecycle::default()
+        },
+        VIEWPORT,
+    );
+    assert!(!h.exited());
+    h.send(PlatformEvent::Woken);
+    h.advance(ms(100));
+    assert!(h.exited());
+    assert_eq!(h.app().timers, 1, "hẹn thứ hai cùng hạn không được phát");
+    assert_eq!(h.redraw_count(), 0, "không có khung sau khi đã thoát");
+    // Thoát rồi thì sự kiện, thông điệp và thời gian đều bị bỏ qua.
+    let now = h.host().now();
+    h.send(PlatformEvent::Woken);
+    h.post([()]);
+    h.advance(Duration::from_secs(5));
+    assert_eq!(h.app().woken, 1);
+    assert_eq!(h.app().timers, 1);
+    assert_eq!(h.host().now(), now);
+}
+
+#[test]
+fn exit_from_resized_means_nothing_more_is_delivered() {
+    let mut h = Harness::new(
+        Lifecycle {
+            exit_on_resized: true,
+            ..Lifecycle::default()
+        },
+        VIEWPORT,
+    );
+    assert!(h.exited());
+    h.send(PlatformEvent::Woken);
+    h.advance(Duration::from_secs(5));
+    assert_eq!(h.app().resized, 1);
+    assert_eq!(h.app().woken, 0);
+    assert_eq!(h.app().timers, 0);
+}
+
+#[test]
 fn a_message_handler_can_exit_through_the_context() {
     let app = Counter {
         exit_on_message: true,
