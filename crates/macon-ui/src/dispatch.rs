@@ -583,7 +583,7 @@ pub(crate) fn apply_focus_visible(
     let target = id.clone();
     let changed = apply_focus(runtime, host, id);
     if changed && let Some(target) = target {
-        runtime.request_scroll_into_view(target);
+        runtime.request_focus_scroll(target);
     }
     changed
 }
@@ -596,7 +596,7 @@ pub(crate) fn settle_focus(focus: &FocusIndex, runtime: &mut UiRuntime, wanted: 
         && focus.contains(&wanted)
         && runtime.set_focus(Some(wanted.clone()))
     {
-        runtime.request_scroll_into_view(wanted);
+        runtime.request_focus_scroll(wanted);
     }
     if let Some(current) = runtime.focused().cloned()
         && !focus.contains(&current)
@@ -608,6 +608,8 @@ pub(crate) fn settle_focus(focus: &FocusIndex, runtime: &mut UiRuntime, wanted: 
 /// Đường đổi focus do người dùng (nhấp, Tab, hợp phím thoát): huỷ yêu cầu focus đang chờ rồi đặt focus.
 fn user_focus<Msg>(env: &mut Env<'_, Msg>, id: Option<WidgetId>) {
     env.input.keyboard.pending_focus.cancel();
+    // Cuộn đang chờ do focus bàn phím sinh ra cũng bị huỷ: nó dời widget vừa nhấn khỏi dưới con trỏ trước lần nhả.
+    env.runtime.cancel_focus_scroll();
     apply_focus(env.runtime, env.host, id);
 }
 

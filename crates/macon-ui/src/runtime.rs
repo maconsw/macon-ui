@@ -259,6 +259,9 @@ pub struct UiRuntime {
     hover: Option<WidgetId>,
     /// Widget cần được cuộn vào tầm nhìn ở lần chốt khung kế tiếp (chỉ yêu cầu cuối cùng được giữ).
     scroll_request: Option<WidgetId>,
+    /// `scroll_request` do focus bàn phím sinh ra (không phải `UiCx::scroll_into_view` của app): người dùng đổi focus bằng
+    /// chuột trước khung kế tiếp thì nó bị huỷ (xem `cancel_focus_scroll`).
+    scroll_request_from_focus: bool,
     /// Có thay đổi cuộn chưa được layout phản ánh: khung kế tiếp phải layout lại (không dựng lại `view`).
     relayout: bool,
 }
@@ -433,11 +436,30 @@ impl UiRuntime {
     /// cùng được giữ.
     pub(crate) fn request_scroll_into_view(&mut self, id: WidgetId) {
         self.scroll_request = Some(id);
+        self.scroll_request_from_focus = false;
         self.relayout = true;
+    }
+
+    /// Như [`UiRuntime::request_scroll_into_view`] nhưng cho widget vừa nhận focus bằng bàn phím hay app (vòng focus
+    /// không được bị che): yêu cầu này bị `cancel_focus_scroll` huỷ nếu người dùng đổi focus bằng chuột trước khung kế
+    /// tiếp. Yêu cầu sau ghi đè yêu cầu trước, dù thuộc loại nào.
+    pub(crate) fn request_focus_scroll(&mut self, id: WidgetId) {
+        self.request_scroll_into_view(id);
+        self.scroll_request_from_focus = true;
+    }
+
+    /// Huỷ yêu cầu cuộn đang chờ nếu nó do focus sinh ra (không đụng yêu cầu tường minh của app). Gọi khi người dùng
+    /// đổi focus bằng chuột: cuộn giữa lúc nhấn và nhả sẽ dời widget đã nhấn khỏi dưới con trỏ.
+    pub(crate) fn cancel_focus_scroll(&mut self) {
+        if self.scroll_request_from_focus {
+            self.scroll_request = None;
+            self.scroll_request_from_focus = false;
+        }
     }
 
     /// Lấy (và xoá) yêu cầu cuộn đang chờ.
     pub(crate) fn take_scroll_request(&mut self) -> Option<WidgetId> {
+        self.scroll_request_from_focus = false;
         self.scroll_request.take()
     }
 

@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use macon_ui::app::UiCx;
+use macon_ui::app::{UiApp, UiCx};
 use macon_ui::components::{Element, SurfaceRole};
 use macon_ui::engine::display_list::{DisplayList, Primitive, RectPrimitive};
 use macon_ui::engine::geometry::{Point, Rect, Size};
@@ -22,7 +22,7 @@ use macon_ui::id::WidgetId;
 use macon_ui::layouts::{FixedAdvanceMeasure, LayoutInput, LayoutTree, Length, layout};
 use macon_ui::paint::{PaintInput, paint};
 use macon_ui::runtime::{EventFlow, KeyPress, Ui, UiRuntime};
-use macon_ui::testing::{Harness, assert_golden, dump_display_list};
+use macon_ui::testing::{FakeHost, Harness, assert_golden, dump_display_list};
 use macon_ui::themes::Theme;
 
 const VIEWPORT: Size = Size {
@@ -1610,6 +1610,93 @@ fn a_scroll_key_still_rebuilds_when_on_key_invalidates() {
         h.view_count(),
         views + 1,
         "app đã đánh dấu: `view` dựng lại"
+    );
+}
+
+type Ui50 = UiApp<App>;
+
+fn frame(app: &mut Ui50, host: &mut FakeHost) {
+    app.handle(PlatformEvent::RedrawRequested, host);
+}
+
+fn tab(app: &mut Ui50, host: &mut FakeHost) {
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        app.handle(
+            PlatformEvent::key(
+                Key::Named(NamedKey::Tab),
+                state,
+                false,
+                Modifiers::default(),
+            ),
+            host,
+        );
+    }
+}
+
+fn button(app: &mut Ui50, host: &mut FakeHost, state: ButtonState, position: Point) {
+    app.handle(
+        PlatformEvent::PointerButton {
+            button: PointerButton::Primary,
+            state,
+            position,
+        },
+        host,
+    );
+}
+
+/// Khởi động `UiApp` thẳng trên `FakeHost` (không `Harness`, vì `Harness::send` xả khung sau từng sự kiện) và Tab tới hàng 1.
+fn at_row_1() -> (Ui50, FakeHost) {
+    let mut app = UiApp::new(App::new(50));
+    let mut host = FakeHost::new();
+    app.handle(
+        PlatformEvent::Resized {
+            size: VIEWPORT,
+            scale_factor: 1.0,
+        },
+        &mut host,
+    );
+    frame(&mut app, &mut host);
+    for _ in 0..2 {
+        tab(&mut app, &mut host);
+        frame(&mut app, &mut host);
+    }
+    assert_eq!(app.runtime().focused(), Some(&row(1)));
+    (app, host)
+}
+
+#[test]
+fn a_mouse_focus_cancels_the_pending_focus_scroll() {
+    let (mut app, mut host) = at_row_1();
+    tab(&mut app, &mut host); // hàng 2 (80..120): xin cuộn 20 dp, chưa có khung nào
+    assert_eq!(app.runtime().focused(), Some(&row(2)));
+    // Chuột chọn hàng 0 (0..40) trước khi khung đó được dựng.
+    let p = pt(50.0, 30.0);
+    app.handle(PlatformEvent::PointerMoved { position: p }, &mut host);
+    button(&mut app, &mut host, ButtonState::Pressed, p);
+    assert_eq!(app.runtime().focused(), Some(&row(0)));
+    frame(&mut app, &mut host);
+    assert_eq!(
+        app.runtime().scroll_offset(&sv()),
+        Some(0.0),
+        "yêu cầu cuộn của Tab bị huỷ: hàng đang nhấn không bị dời khỏi con trỏ"
+    );
+    button(&mut app, &mut host, ButtonState::Released, p);
+    assert_eq!(app.app().clicked, [Msg::Row(0)]);
+}
+
+#[test]
+fn an_explicit_scroll_into_view_survives_a_mouse_focus() {
+    let (mut app, mut host) = at_row_1();
+    app.post([Msg::Reveal(2)], &mut host); // app tự xin: cuộn hàng 2 vào, chưa có khung
+    let p = pt(50.0, 30.0);
+    app.handle(PlatformEvent::PointerMoved { position: p }, &mut host);
+    button(&mut app, &mut host, ButtonState::Pressed, p);
+    assert_eq!(app.runtime().focused(), Some(&row(0)));
+    frame(&mut app, &mut host);
+    assert_eq!(
+        app.runtime().scroll_offset(&sv()),
+        Some(20.0),
+        "chỉ yêu cầu sinh từ focus bị huỷ, `UiCx::scroll_into_view` vẫn chạy"
     );
 }
 
