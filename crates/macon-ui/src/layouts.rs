@@ -679,7 +679,9 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             ..base
         },
         // Lớp phủ: xếp con kiểu `Stack`; đầy vùng và căn nội dung nhờ thuộc tính layout do `Element::modal` đặt.
-        // Nội dung bị kẹp vào vùng phủ: `TopCenter` với `offset` lớn không đẩy nó ra ngoài cửa sổ.
+        // Nội dung bị kẹp vào vùng phủ: `TopCenter` với `offset` lớn không đẩy nó ra ngoài cửa sổ. Không cắt con
+        // (`clips: false`): nội dung lớn hơn vùng phủ tràn về phải/dưới và vẫn được vẽ. Modal không có vùng với tới được
+        // (rect rỗng, ngoài cửa sổ) thì chỉ mục input cắt mọi hậu duệ của nó (`dispatch::InputIndex::build`, overlay-r7).
         ElementKind::Modal { .. } => KindLayout {
             contains: true,
             ..base

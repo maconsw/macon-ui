@@ -244,7 +244,9 @@
 //! rộng hoặc cao bằng 0 (hoặc không hữu hạn): hoặc `rect` đã có một chiều bằng 0 (kể cả viewport 0), hoặc `rect`
 //! bị cắt hoàn toàn (ví dụ nút cuộn khỏi vùng nhìn của `ScrollView`), hoặc `rect` nằm hoàn toàn ngoài cửa sổ (cột
 //! tràn khỏi cửa sổ, nội dung modal cao hơn cửa sổ). Một quy tắc cho mọi widget, trong modal hay không (review
-//! overlay-r3). Vùng rỗng không có chỗ để
+//! overlay-r3). Thêm một trường hợp (overlay-r7): mọi hậu duệ của một modal **không có vùng với tới được** (rect rỗng sau
+//! layout, ngoài cửa sổ, bị clip hết) có vùng rỗng, kể cả nội dung tràn ra ngoài rect của modal (layout không cắt con của
+//! modal; chỉ mục input cắt chúng). Vùng rỗng không có chỗ để
 //! trỏ vào, nên mọi trường hợp cùng một chính sách: không bấm được (hit-test; `Rect::contains` đã loại
 //! `rect` kích thước 0), **không vào thứ tự focus** (Tab/Shift+Tab, `UiCx::focus`, `focus_next`/`focus_prev`,
 //! thoát focus) nên không nhận Enter/Space, và không có trong `interactive_ids`.
@@ -264,7 +266,7 @@ use std::time::Duration;
 use crate::app::UiHost;
 use crate::components::{Element, ElementKind, KeyCapture};
 use crate::engine::Error;
-use crate::engine::geometry::{Point, Rect};
+use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{
     ButtonState, CursorIcon, Key, Modifiers, NamedKey, PhysicalKey, PointerButton, ScrollDelta,
 };
@@ -387,10 +389,12 @@ impl<Msg> InputNode<Msg> {
 
 /// Chỉ số các nút `modal` theo thứ tự duyệt trước: lớp dưới trước, lớp trên sau (thứ tự vẽ).
 ///
-/// **Không lọc theo vùng với tới được** (chính sách overlay-r6): modal có `reachable_rect` rỗng (ngoài cửa sổ, bị clip
-/// hết) vẫn là một tầng và vẫn có thể là phạm vi input. Lý do: modal đang mở mà người dùng không thấy vẫn phải chặn nền
-/// (không để họ bấm hay Tab vào thứ họ đang bị hứa là bị che); widget trong nó đều có vùng rỗng nên không ai nhận
-/// focus, và Esc vẫn đóng được qua [`InputIndex::top_modal`]. Loại nó khỏi danh sách sẽ để nền nhận input ngầm.
+/// **Không lọc theo vùng với tới được** (chính sách overlay-r6): modal có `reachable_rect` rỗng (rect rỗng sau layout,
+/// ngoài cửa sổ, bị clip hết) vẫn là một tầng và vẫn có thể là phạm vi input. Lý do: modal đang mở mà người dùng không
+/// thấy vẫn phải chặn nền (không để họ bấm hay Tab vào thứ họ đang bị hứa là bị che); mọi hậu duệ của nó bị
+/// [`InputIndex::build`] cắt theo vùng rỗng đó (overlay-r7, kể cả nội dung `Fixed` tràn ra ngoài rect của modal) nên
+/// không ai nhận focus hay trúng hit-test, và Esc vẫn đóng được qua [`InputIndex::top_modal`]. Loại nó khỏi danh sách sẽ
+/// để nền nhận input ngầm.
 fn modal_layers<Msg>(nodes: &[InputNode<Msg>]) -> impl Iterator<Item = usize> + '_ {
     nodes
         .iter()
@@ -479,6 +483,12 @@ impl<Msg: Clone> InputIndex<Msg> {
         let mut nodes: Vec<InputNode<Msg>> = Vec::with_capacity(resolved.len());
         let viewport = layout.nodes().first().map(|root| root.rect);
         let mut open: Vec<usize> = Vec::new();
+        // `voids[i]`: `Some(vùng rỗng)` nếu nút `i` là hậu duệ của một modal **không có vùng với tới được** (rect rỗng sau
+        // layout, rộng hoặc cao 0, hay nằm ngoài cửa sổ, bị clip hết). Hậu duệ như thế bị cắt theo vùng rỗng đó (clip của
+        // chỉ mục input), nên có vùng rỗng: không focus được, không trúng hit-test (review overlay-r7). Layout của modal không
+        // cắt con (`clips: false`), nên không có bước này thì nội dung `Fixed` vẫn có thể tràn vào cửa sổ dù modal không có
+        // vùng nào. Modal vẫn là phạm vi input và vẫn chặn nền (overlay-r6).
+        let mut voids: Vec<Option<Rect>> = Vec::with_capacity(nodes.capacity());
         for (i, (id, element)) in resolved.into_iter().enumerate() {
             let depth = id.depth();
             while let Some(&top) = open.last()
@@ -489,17 +499,38 @@ impl<Msg: Clone> InputIndex<Msg> {
             }
             let parent = open.last().copied();
             open.push(i);
+            let void = parent.and_then(|p| {
+                let up = &nodes[p];
+                voids[p].or_else(|| {
+                    (matches!(up.behavior, Behavior::Modal { .. }) && up.empty).then(|| {
+                        // Rect cỡ 0 tại góc vùng của modal (gốc toạ độ nếu không hữu hạn): giao với nó luôn rỗng.
+                        let at = reachable_rect(up.rect, up.clip, None).origin;
+                        let at = if at.x.is_finite() && at.y.is_finite() {
+                            at
+                        } else {
+                            Point::new(0.0, 0.0)
+                        };
+                        Rect::new(at, Size::new(0.0, 0.0))
+                    })
+                })
+            });
+            voids.push(void);
             let (rect, clip, empty, scroll) =
                 layout
                     .get(&id)
                     .map_or((Rect::default(), None, false, None), |node| {
                         // Vùng nhìn của MỌI widget bị cắt theo viewport (rect của gốc): widget nằm hoàn toàn ngoài
-                        // cửa sổ có vùng rỗng, trong modal hay không (mục "Widget có vùng rỗng" ở `//!`).
-                        let clip = match viewport {
-                            Some(view) => Some(node.clip.map_or(view, |c| intersect(c, view))),
-                            None => node.clip,
+                        // cửa sổ có vùng rỗng, trong modal hay không (mục "Widget có vùng rỗng" ở `//!`); hậu duệ của
+                        // modal không có vùng với tới được bị cắt hết (`voids`).
+                        let clip = match (viewport, void) {
+                            (_, Some(cut)) => Some(cut),
+                            (Some(view), None) => {
+                                Some(node.clip.map_or(view, |c| intersect(c, view)))
+                            }
+                            (None, None) => node.clip,
                         };
-                        let visible = node.reachable_rect(viewport).size;
+                        // Cùng một định nghĩa với hit-test (`InputNode::contains`) và `hit_region`.
+                        let visible = reachable_rect(node.rect, clip, None).size;
                         // `!(rộng > 0 && cao > 0)` chứ không phải `rộng <= 0 || cao <= 0`: NaN cũng là rỗng.
                         // `rect` kích thước 0 mà không bị cắt cũng là vùng rỗng.
                         let empty = !(visible.width > 0.0 && visible.height > 0.0);
@@ -2844,7 +2875,6 @@ fn canvas_in_scope<Msg>(index: &InputIndex<Msg>, id: &WidgetId) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::geometry::Size;
     use crate::layouts::LayoutNode;
 
     fn id(n: usize) -> WidgetId {

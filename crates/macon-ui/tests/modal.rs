@@ -1405,6 +1405,149 @@ fn a_modal_clipped_out_of_the_window_still_blocks_the_base_and_esc_closes_it() {
     );
 }
 
+/// Trục bị ép về 0 trên chính nút `modal` (review overlay-r7).
+#[derive(Debug, Clone, Copy)]
+enum Squash {
+    Width,
+    Height,
+}
+
+/// Review overlay-r7: modal có rect **rỗng** sau layout (`.width(Fixed(0))` hay `.height(Fixed(0))` trên phần tử trả về từ
+/// `Element::modal`) mà nội dung `Fixed` lớn vẫn tràn vào cửa sổ (layout của modal không cắt con). Chính sách: modal như thế
+/// không có vùng với tới được, nên MỌI hậu duệ của nó bị cắt theo vùng đó: không focus được, không trúng hit-test, không
+/// có trong `interactive_ids`; modal vẫn chặn nền (overlay-r6) và Esc vẫn đóng nó. Đột biến "bỏ cắt hậu duệ" (`voids` ở
+/// `InputIndex::build`) làm đỏ: nút `ok` nhận focus khi modal mở.
+fn a_squashed_modal_cuts_its_overflowing_content(squash: Squash) {
+    struct Squashed {
+        squash: Squash,
+        open: bool,
+        msgs: Vec<Msg>,
+    }
+    impl Ui for Squashed {
+        type Msg = Msg;
+        fn update(&mut self, msg: Msg) {
+            match msg {
+                Msg::Open => self.open = true,
+                Msg::Close => self.open = false,
+                _ => {}
+            }
+            self.msgs.push(msg);
+        }
+        fn view(&self) -> El {
+            let mut layers = vec![
+                Element::column(vec![
+                    Element::button("Nền", Msg::Press("bg")).with_key("bg"),
+                ])
+                .with_key("main"),
+            ];
+            if self.open {
+                let content = Element::column(vec![
+                    Element::button("Ok", Msg::Press("ok"))
+                        .with_key("ok")
+                        .width(Length::Fixed(160.0))
+                        .height(Length::Fixed(40.0)),
+                ])
+                .with_key("body");
+                let modal = Element::modal(Modal::new(content).on_dismiss(Msg::Close));
+                let modal = match self.squash {
+                    Squash::Width => modal.width(Length::Fixed(0.0)),
+                    Squash::Height => modal.height(Length::Fixed(0.0)),
+                };
+                layers.push(modal.with_key("dialog"));
+            }
+            Element::stack(layers)
+        }
+    }
+    let mut h = Harness::new(
+        Squashed {
+            squash,
+            open: false,
+            msgs: Vec::new(),
+        },
+        VIEWPORT,
+    );
+    let bg = WidgetId::from_keys(["main", "bg"]);
+    let bg_centre = centre(h.rect_of(&bg).expect("nút nền"));
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(bg.clone()), "không modal: Tab vào nền");
+
+    h.post([Msg::Open]);
+    let modal_rect = h.rect_of(&dialog()).expect("modal trong layout");
+    let squashed = match squash {
+        Squash::Width => modal_rect.size.width,
+        Squash::Height => modal_rect.size.height,
+    };
+    assert_eq!(
+        squashed, 0.0,
+        "{squash:?}: modal có rect rỗng: {modal_rect:?}"
+    );
+    let ok = WidgetId::from_keys(["dialog", "body", "ok"]);
+    let ok_rect = h.rect_of(&ok).expect("nút ok trong layout");
+    let window = rect(0.0, 0.0, VIEWPORT.width, VIEWPORT.height);
+    assert!(
+        ok_rect.size.width > 0.0
+            && ok_rect.size.height > 0.0
+            && ok_rect.origin.x >= 0.0
+            && ok_rect.origin.y >= 0.0
+            && ok_rect.origin.x + ok_rect.size.width <= window.size.width
+            && ok_rect.origin.y + ok_rect.size.height <= window.size.height,
+        "{squash:?}: tiền đề: nút ok tràn ra ngoài modal, nằm trọn trong cửa sổ: {ok_rect:?}"
+    );
+    assert!(
+        !inside(ok_rect, bg_centre),
+        "{squash:?}: tiền đề: ok không che nút nền"
+    );
+    assert_eq!(
+        h.focused(),
+        None,
+        "{squash:?}: nền mất focus, nút trong modal rỗng không nhận focus"
+    );
+    assert!(
+        h.interactive_ids().is_empty(),
+        "{squash:?}: {:?}",
+        h.interactive_ids()
+    );
+    h.press("Tab");
+    assert_eq!(
+        h.focused(),
+        None,
+        "{squash:?}: Tab không vào ok, không lọt ra nền"
+    );
+    h.click_at(centre(ok_rect));
+    h.click_at(bg_centre);
+    assert!(
+        !h.app().msgs.contains(&Msg::Press("ok")) && !h.app().msgs.contains(&Msg::Press("bg")),
+        "{squash:?}: ok không trúng hit-test, nền vẫn bị chặn: {:?}",
+        h.app().msgs
+    );
+
+    h.key(NamedKey::Escape);
+    assert_eq!(
+        h.app().msgs.last(),
+        Some(&Msg::Close),
+        "{squash:?}: Esc vẫn đóng modal rỗng"
+    );
+    assert_eq!(h.focused(), Some(bg), "{squash:?}: focus trả về nền");
+}
+
+/// `p` nằm trong `r`.
+fn inside(r: Rect, p: Point) -> bool {
+    p.x >= r.origin.x
+        && p.x < r.origin.x + r.size.width
+        && p.y >= r.origin.y
+        && p.y < r.origin.y + r.size.height
+}
+
+#[test]
+fn a_zero_width_modal_cuts_its_overflowing_content() {
+    a_squashed_modal_cuts_its_overflowing_content(Squash::Width);
+}
+
+#[test]
+fn a_zero_height_modal_cuts_its_overflowing_content() {
+    a_squashed_modal_cuts_its_overflowing_content(Squash::Height);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Review overlay-r2
 // ---------------------------------------------------------------------------------------------

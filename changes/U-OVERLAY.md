@@ -429,3 +429,26 @@ ai), hit-test không trúng gì, còn Esc vẫn phát `on_dismiss` của modal (
 | 1 (nên sửa) | Hit-test cắt theo cửa sổ nhưng `audit_targets` dùng `visible_rect` (không cắt theo cửa sổ): nút 40 x 40 chỉ còn 4 x 40 trong cửa sổ vẫn được đo 40 x 40 | Cùng một hàm `reachable_rect` cho hit-test, `empty`, `hit_region` và audit; audit đo theo cửa sổ là rect của nút đầu tiên của layout | `the_target_is_measured_through_the_window_edge` (`testing/targets.rs`) |
 | 2 (nên sửa) | `modal_layers` không xét vùng rỗng: modal ngoài cửa sổ vẫn là phạm vi focus/hit-test | Chính sách trên: vẫn chặn nền; không focus; Esc đóng; đóng thì focus về nền | `a_modal_clipped_out_of_the_window_still_blocks_the_base_and_esc_closes_it` (`tests/modal.rs`) |
 | 3 (nhỏ) | Rustdoc `widgets::modal` ghi "chưa có bẫy cuộn bánh xe cho phần bên dưới (U7)" nhưng U7 đã chặn `ScrollView` nền | Rustdoc phân biệt "`ScrollView`/thanh tab nền không nhận con lăn" với "con lăn không ai nhận vẫn tới app" | (tài liệu; `a_modal_over_a_scrollable_background_takes_keys_wheel_and_bar_away_from_it`) |
+
+## Review overlay-r7: phát hiện → quy tắc → test
+
+Phát hiện đã được kiểm trên mã trước khi sửa và đúng: `kind_layout` của `Modal` kế thừa `clips: false`, chỉ mục input
+tính vùng của từng nút độc lập (`reachable_rect` của chính nút, giao cửa sổ) rồi `focusable = is_focusable() && !empty`.
+`Element::modal(..)` trả `Element` nên gọi được `.width(Length::Fixed(0.0))`; nội dung `Fixed` lớn hơn vùng phủ bám mép
+trái/trên và tràn vào cửa sổ, nên vẫn focus được và bấm được dù rect của modal rỗng. Rustdoc của `widgets::modal` và
+`modal_layers` khẳng định ngược lại.
+
+**Quy tắc (đơn giản):** modal **không có vùng với tới được** (rect rỗng sau layout, rộng hoặc cao 0; hay nằm ngoài cửa sổ,
+bị clip hết, tức đúng cờ `empty` của nút `modal`) thì `InputIndex::build` cắt **mọi hậu duệ** của nó theo vùng rỗng đó
+(clip của chỉ mục input là một rect cỡ 0): không focus được, không trúng hit-test, không có trong `interactive_ids`, không
+vào `audit_targets` qua `interactive_ids`. Modal vẫn là phạm vi input và vẫn chặn nền (chính sách r6), Esc vẫn đóng nó.
+Cờ `empty` nay tính bằng `reachable_rect(rect, clip của chỉ mục, None)`, cùng biểu thức với hit-test và `hit_region`
+(trước đó tính riêng bằng `LayoutNode::reachable_rect(viewport)`, cho cùng cỡ khi không có cắt). Layout và vẽ **không** đổi:
+nội dung tràn vẫn được vẽ (ghi ở rustdoc; app không nên ép modal về cỡ 0 để ẩn nó). Gộp thêm trường hợp "ngoài cửa sổ" vào
+cùng quy tắc để câu "mọi widget trong nó có vùng rỗng" của r6 đúng cả khi nội dung tràn ngược vào cửa sổ.
+
+| # | Phát hiện (Codex) | Bất biến sau khi sửa | Test |
+|---|---|---|---|
+| 1 (nên sửa) | Modal có rect rỗng nhưng nội dung `Fixed` tràn vào cửa sổ vẫn focus được, trái với tài liệu | Hậu duệ của modal không có vùng với tới được có vùng rỗng (`voids` ở `InputIndex::build`); tài liệu ở `widgets::modal`, `modal_layers`, mục "Widget có vùng rỗng" của `dispatch` và `kind_layout` nói đúng điều đó | `a_zero_width_modal_cuts_its_overflowing_content`, `a_zero_height_modal_cuts_its_overflowing_content` (`tests/modal.rs`; tiền đề: nút `ok` nằm trọn trong cửa sổ, ngoài rect của modal) |
+
+Đột biến (home1, bản sao): bỏ cắt hậu duệ (`voids` không bao giờ áp): hai test trên đỏ (61/63 của `tests/modal.rs` qua).
