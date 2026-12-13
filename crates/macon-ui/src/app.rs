@@ -18,12 +18,14 @@
 //! nhận phần của nó qua bộ nhận riêng (`Canvas::on_event`), không qua `on_platform_event`.
 //! Chưa hỗ trợ đổi tiêu đề cửa sổ (chờ `set_title` ở engine).
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::fmt;
 use std::time::Duration;
 
 use crate::components::Element;
-use crate::dispatch::{self, Env, FocusIndex, InputIndex, InputState, Routed};
+use crate::dispatch::{
+    self, CanvasInput, Env, FocusIndex, InputIndex, InputState, PendingSizes, Routed,
+};
 use crate::engine::Error;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Rect, Size};
@@ -364,10 +366,11 @@ impl From<PaintError> for UiError {
 // UiApp
 // ---------------------------------------------------------------------------------------------
 
-/// Số tầng chuyển trạng thái lồng nhau tối đa trong một sự kiện (chặn vòng vô hạn khi app đổi focus qua lại ở mỗi
-/// `FocusGained`). Thông điệp của sự kiện có tầng 0; chuyển trạng thái do đồng bộ phát ra có tầng của thông điệp gây ra
-/// nó cộng 1 (đồng bộ không do thông điệp nào: tầng 1). Sau một thông điệp ở tầng này, UI không đồng bộ nữa
-/// (`UiError::SettleLimit` nếu còn việc).
+/// Số tầng chuyển trạng thái lồng nhau tối đa trong một lần settle (chặn vòng vô hạn khi app đổi focus qua lại ở mỗi
+/// `FocusGained`). Settle bắt đầu ở tầng 1; mỗi `on_message` của một chuyển trạng thái mà **đổi focus** (thứ duy nhất
+/// `UiCx` đổi được và sinh ra chuyển trạng thái mới) đưa phần còn lại xuống một tầng. Một `on_message` ở tầng này mà còn
+/// đổi focus thì UI dừng settle (`UiError::SettleLimit` nếu còn việc). Việc không do `on_message` sinh ra (`Resized` của
+/// nhiều canvas, nhiều thông báo mất trạng thái) không tốn tầng: chúng hữu hạn.
 const MAX_SETTLE_DEPTH: usize = 8;
 
 /// Bản đo chữ bọc một `&mut dyn UiHost` (không upcast được `dyn UiHost` sang `dyn TextMeasure`).
@@ -396,12 +399,15 @@ impl TextMeasure for HostMeasure<'_> {
 /// - `Woken` và `Frame` chỉ tới `on_platform_event`, KHÔNG tự xin khung; `FocusChanged` cũng tới đó, và UI
 ///   ghi nhớ trạng thái focus của cửa sổ (xin khung khi đổi, vì vòng focus vẽ khác), mất focus thì huỷ capture;
 /// - canvas nhận sự kiện của nó qua `Canvas::on_event` (mục "Canvas" ở `dispatch`): thông điệp nó trả về đi qua
-///   `on_message` như thông điệp widget khác. Chuyển trạng thái của canvas (focus, hover, capture) được báo ngay trong
-///   sự kiện gây ra nó, kể cả đổi do `on_message` (sau **mỗi** `on_message` UI đồng bộ ngay, và thông điệp chuyển
-///   trạng thái đó chạy trước thông điệp kế trong lô; tối đa `MAX_SETTLE_DEPTH` tầng lồng nhau, vượt thì
-///   [`UiApp::settle_error`]); phím, chữ, IME và sự kiện con trỏ của canvas được giao **sau** khi các chuyển trạng thái
-///   có trước nó đã qua `on_message`, tới đích tính từ focus lúc giao; `Resized` và chuyển trạng thái do chốt khung
-///   được báo ngay sau khi khung đó được vẽ;
+///   `on_message` như thông điệp widget khác. Mọi lần gọi bộ nhận của canvas đi qua **một** cổng (bảng thứ tự ở
+///   `changes/U-CANVAS.md`): bộ nhận được gọi cho **một** sự kiện, rồi `on_message` của thông điệp nó trả chạy ngay,
+///   trước khi bộ nhận nào được gọi lần nữa. Chuyển trạng thái của canvas (focus, hover, capture) được báo ngay trong
+///   sự kiện gây ra nó, từng cái một, kể cả đổi do `on_message` (sau **mỗi** `on_message` UI đồng bộ ngay, trước thông
+///   điệp kế trong lô; tối đa `MAX_SETTLE_DEPTH` tầng lồng nhau, vượt thì [`UiApp::settle_error`]); phím, chữ, IME,
+///   sự kiện con trỏ và `WindowFocus` của canvas được giao **sau** khi mọi chuyển trạng thái đang chờ đã giao và
+///   `on_message` của chúng đã chạy, tới đích tính lúc giao (phím, chữ, IME: theo focus; con trỏ: chủ capture, đích hover
+///   hay điểm, không theo focus); `Resized` của một khung và chuyển trạng thái do chốt khung đó được báo qua cùng cổng khi
+///   khung được chốt;
 /// - `Timer(id)` chỉ tới app khi `id` không phải hẹn giờ nội bộ của UI;
 /// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
@@ -423,6 +429,9 @@ pub struct UiApp<A: Ui> {
     dirty: bool,
     ui_timers: HashSet<TimerId>,
     index: InputIndex<A::Msg>,
+    /// Chỉ mục của khung trước, giữ từ lúc chốt khung tới khi mọi thông báo mất trạng thái của các đời vừa kết thúc đã
+    /// giao cho bộ nhận của chúng (ở khung trước).
+    retired: Option<InputIndex<A::Msg>>,
     input: InputState,
     /// Khung đã vẽ của các thanh tab ở lần vẽ cuối (nguồn duy nhất cho hit-test của thanh tab, `dispatch`).
     frames: TabFrames,
@@ -480,6 +489,7 @@ where
             dirty: true,
             ui_timers: HashSet::new(),
             index: InputIndex::default(),
+            retired: None,
             input: InputState::default(),
             frames: TabFrames::default(),
             present: true,
@@ -581,26 +591,59 @@ where
     /// Experimental: Xử lý một sự kiện nền tảng (quy tắc ở tài liệu của kiểu). `host` là
     /// [`Context`] của engine hoặc [`FakeHost`](crate::testing::FakeHost) trong test.
     pub fn handle(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
-        // Máy trạng thái thứ tự (bảng ở `changes/U-CANVAS.md`): một hàng đợi settle duy nhất (`run_messages`). Trạng
-        // thái đã báo của canvas khớp runtime TRƯỚC khi sự kiện được định tuyến (chỉ còn lệch nếu lần trước chạm giới
-        // hạn) và SAU khi nó xử lý xong (đổi do `on_platform_event`, Tab...); trong lúc xử lý, sau mỗi `on_message`.
+        // Máy trạng thái thứ tự (bảng ở `changes/U-CANVAS.md`): một cổng giao duy nhất (`settle`, `deliver_input`).
+        // Trạng thái đã báo của canvas khớp runtime TRƯỚC khi sự kiện được định tuyến (chỉ còn lệch nếu lần trước chạm
+        // giới hạn) và SAU khi nó xử lý xong (đổi do `on_platform_event`, Tab...); trong lúc xử lý, sau mỗi `on_message`.
         self.settle_error = None;
         self.settle(host);
         self.route(event, host);
         self.settle(host);
     }
 
-    /// Báo cho canvas mọi đổi focus, hover hay capture chưa báo (mỗi lần đổi đúng một lần) và chạy hàng đợi settle
-    /// tới khi không còn chuyển trạng thái mới (hoặc chạm giới hạn).
+    /// Bước (a) của cổng giao: giao **từng** việc đang chờ cho canvas (`Resized` của khung vừa vẽ, mất trạng thái, đổi
+    /// capture, hover, focus; mỗi lần đổi đúng một lần, `dispatch::next_transition`), và sau mỗi việc chạy **ngay**
+    /// `on_message` của thông điệp bộ nhận trả về, rồi mới tính việc kế từ trạng thái lúc đó; tới khi không còn việc
+    /// (hoặc chạm giới hạn tầng, `MAX_SETTLE_DEPTH`).
     fn settle(&mut self, host: &mut dyn UiHost) {
-        let messages = dispatch::canvas_transitions(
+        let mut depth = 1;
+        while let Some(delivered) = dispatch::next_transition(
             &self.index,
-            None,
+            self.retired.as_ref(),
             &mut self.runtime,
             &mut self.input,
             host,
-        );
-        self.run_messages(messages, 1, host);
+        ) {
+            let Some(message) = delivered else {
+                continue;
+            };
+            let before = self.runtime.focused().cloned();
+            self.respond(message, host);
+            if self.runtime.focused() != before.as_ref() {
+                if depth >= MAX_SETTLE_DEPTH {
+                    if dispatch::transitions_pending(&self.index, &self.runtime, &self.input) {
+                        self.settle_error = Some(UiError::SettleLimit {
+                            limit: MAX_SETTLE_DEPTH,
+                        });
+                    }
+                    break;
+                }
+                depth += 1;
+            }
+        }
+        // Chỉ mục của khung trước chỉ còn cần cho thông báo mất trạng thái chưa giao (của các đời vừa kết thúc).
+        if !self.runtime.canvas_life().has_farewells() {
+            self.retired = None;
+        }
+    }
+
+    /// Cổng giao **duy nhất** của sự kiện đầu vào tới canvas (con trỏ, phím, chữ, IME, `WindowFocus`): (a) giao mọi
+    /// chuyển trạng thái đang chờ, mỗi cái rồi `on_message` của nó, tới khi ổn định ([`settle`](Self::settle)); (b) tính
+    /// lại đích theo trạng thái **lúc này**; (c) gọi bộ nhận một lần rồi chạy `on_message` của thông điệp nó trả (và
+    /// settle sau đó). Bước định tuyến (`dispatch`) không bao giờ gọi bộ nhận; chuyển trạng thái chỉ được giao ở (a).
+    fn deliver_input(&mut self, input: CanvasInput, host: &mut dyn UiHost) {
+        self.settle(host);
+        let message = dispatch::deliver_input(&self.index, &self.runtime, &self.input, &input);
+        self.run_messages(message.into_iter().collect(), host);
     }
 
     fn route(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
@@ -641,8 +684,8 @@ where
                 if changed || !*focused {
                     host.request_redraw();
                 }
-                let messages = dispatch::canvas_window_focus(&mut env!(self, host), *focused);
-                self.run_messages(messages, 1, host);
+                // Cổng: `CaptureLost` (capture vừa bị huỷ) qua settle, rồi `WindowFocus` cho canvas đang focus.
+                self.deliver_input(CanvasInput::WindowFocus(*focused), host);
                 self.forward(&event, None, host);
             }
             PlatformEvent::ModifiersChanged(modifiers) => {
@@ -735,51 +778,32 @@ where
     }
 
     /// Experimental: Chuyển các thông điệp widget cho [`Ui::on_message`], theo thứ tự, như thể chúng
-    /// cùng đến từ **một** sự kiện: có ít nhất một thông điệp thì đánh dấu dựng lại và xin đúng một khung.
+    /// cùng đến từ **một** sự kiện: có ít nhất một thông điệp thì đánh dấu dựng lại và xin khung.
     /// U6 dùng khi phát sự kiện widget; [`Harness::post`](crate::testing::Harness::post) dùng trong test.
     ///
     /// Sau **mỗi** `on_message` (không phải sau cả lô), đổi focus, hover hay capture mà nó gây ra (ví dụ `UiCx::focus`
-    /// khi nhận `FocusGained`) được báo cho canvas ngay (`FocusLost`, `FocusGained`...), và các thông điệp đó đi vào
-    /// `on_message` **trước** thông điệp kế trong lô: hai thông điệp lần lượt chuyển focus sang A rồi B thì A nhận
-    /// `FocusGained` rồi `FocusLost`. Lồng quá `MAX_SETTLE_DEPTH` tầng (app đổi focus qua lại mãi) thì dừng đồng bộ:
-    /// phần còn lại được báo ở sự kiện kế, [`settle_error`](Self::settle_error) là [`UiError::SettleLimit`], và trong
-    /// lúc đó phím, chữ, IME không tới canvas chưa nhận `FocusGained`.
+    /// khi nhận `FocusGained`) được báo cho canvas ngay (`FocusLost`, `FocusGained`..., từng cái rồi `on_message` của nó),
+    /// **trước** thông điệp kế trong lô: hai thông điệp lần lượt chuyển focus sang A rồi B thì A nhận `FocusGained` rồi
+    /// `FocusLost`. Lồng quá `MAX_SETTLE_DEPTH` tầng (app đổi focus qua lại mãi) thì dừng đồng bộ: phần còn lại được báo
+    /// ở sự kiện kế, [`settle_error`](Self::settle_error) là [`UiError::SettleLimit`], và trong lúc đó phím, chữ, IME
+    /// không tới canvas chưa nhận `FocusGained`.
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>, host: &mut dyn UiHost) {
         self.settle_error = None;
-        self.run_messages(messages.into_iter().collect(), 0, host);
+        self.run_messages(messages.into_iter().collect(), host);
     }
 
-    /// Hàng đợi settle (bảng thứ tự ở `changes/U-CANVAS.md`), dùng chung cho mọi đường đưa thông điệp vào
-    /// `on_message`: lấy thông điệp đầu hàng, chạy `on_message`, đồng bộ ngay (`canvas_transitions`) và đặt chuyển
-    /// trạng thái vừa phát lên **đầu** hàng (theo chiều sâu), lặp tới khi hàng rỗng. `depth`: tầng của `messages`
-    /// (xem `MAX_SETTLE_DEPTH`). Có thông điệp thì đánh dấu dựng lại và xin đúng một khung.
-    fn run_messages(&mut self, messages: Vec<A::Msg>, depth: usize, host: &mut dyn UiHost) {
-        if messages.is_empty() {
-            return;
+    /// Thông điệp của một sự kiện (widget, `post`, hay thông điệp bộ nhận canvas trả ở cổng), theo thứ tự: mỗi cái qua
+    /// `on_message` rồi settle ngay (bảng thứ tự ở `changes/U-CANVAS.md`), trước thông điệp kế.
+    fn run_messages(&mut self, messages: Vec<A::Msg>, host: &mut dyn UiHost) {
+        for message in messages {
+            self.respond(message, host);
+            self.settle(host);
         }
-        let mut queue: VecDeque<(A::Msg, usize)> =
-            messages.into_iter().map(|m| (m, depth)).collect();
-        while let Some((message, depth)) = queue.pop_front() {
-            self.on_message(message, host);
-            if depth >= MAX_SETTLE_DEPTH {
-                if dispatch::transitions_pending(&self.index, &self.runtime) {
-                    self.settle_error = Some(UiError::SettleLimit {
-                        limit: MAX_SETTLE_DEPTH,
-                    });
-                }
-                continue;
-            }
-            let transitions = dispatch::canvas_transitions(
-                &self.index,
-                None,
-                &mut self.runtime,
-                &mut self.input,
-                host,
-            );
-            for transition in transitions.into_iter().rev() {
-                queue.push_front((transition, depth + 1));
-            }
-        }
+    }
+
+    /// Một `on_message`; thông điệp nào cũng đánh dấu dựng lại `view` và xin khung.
+    fn respond(&mut self, message: A::Msg, host: &mut dyn UiHost) {
+        self.on_message(message, host);
         self.dirty = true;
         host.request_redraw();
     }
@@ -841,19 +865,22 @@ where
         self.app.on_key(press, &mut cx)
     }
 
-    /// Áp kết quả một bước input: thông điệp widget (một sự kiện, một khung) rồi, nếu không widget nào nhận,
-    /// chuyển sự kiện gốc cho `on_platform_event`. Sự kiện chuyển tiếp tới một canvas được giao cho bộ nhận của
-    /// canvas thay vì cho app.
+    /// Áp kết quả một bước input, theo thứ tự: chuyển trạng thái mà bước đó gây ra (settle), thông điệp widget (nút,
+    /// thanh tab), sự kiện chờ giao cho canvas qua cổng [`deliver_input`](Self::deliver_input), rồi, nếu không widget
+    /// nào nhận, sự kiện gốc cho `on_platform_event`. Sự kiện mà bước phím chuyển tiếp tới một canvas đi qua cổng thay vì
+    /// tới app.
     ///
-    /// Thời điểm giao (bảng thứ tự): phím, chữ, IME được định tuyến khi trạng thái đã settle (đầu `handle`, và sau
-    /// `on_key` ở lần nhấn phím) và không có thông điệp nào đứng trước chúng trong `routed`, nên đích được chọn ngay
-    /// lúc giao. Sự kiện con trỏ của canvas đứng **sau** chuyển trạng thái của cùng bước trong hàng đợi settle: mọi
-    /// `on_message` của chúng (và chuyển trạng thái chúng gây ra) chạy xong trước khi canvas nhận sự kiện. Đích con trỏ
-    /// (chủ capture, đích hover) và nội dung sự kiện con trỏ không phụ thuộc focus, thứ duy nhất `on_message` đổi được
-    /// (`UiCx`), nên dịch sẵn lúc định tuyến cho cùng kết quả như dịch lúc giao.
-    fn finish(&mut self, routed: Routed<A::Msg>, event: &PlatformEvent, host: &mut dyn UiHost) {
-        let routed = dispatch::deliver_to_canvas(&self.index, &self.input, routed, event);
-        self.run_messages(routed.messages, 0, host);
+    /// Phím, chữ, IME được định tuyến khi trạng thái đã settle (đầu `handle`, và sau `on_key` ở lần nhấn phím), nên bước
+    /// (a) của cổng không còn gì; đích độc lập vẫn được kiểm lại lúc giao. Sự kiện con trỏ: bước định tuyến chỉ ghi quy
+    /// tắc chọn đích (`dispatch::PointerTo`); cổng giao xong mọi chuyển trạng thái của bước đó (mỗi cái rồi `on_message`
+    /// của nó, kể cả đổi focus tiếp theo) rồi mới chọn canvas và gọi bộ nhận.
+    fn finish(&mut self, mut routed: Routed<A::Msg>, event: &PlatformEvent, host: &mut dyn UiHost) {
+        let canvas = dispatch::take_canvas_input(&self.index, &mut routed, event);
+        self.settle(host);
+        self.run_messages(std::mem::take(&mut routed.messages), host);
+        if let Some(input) = canvas {
+            self.deliver_input(input, host);
+        }
         if routed.forward {
             self.forward(event, routed.target.as_ref(), host);
         }
@@ -861,20 +888,25 @@ where
 
     /// Một khung: dựng lại nếu cần, ghi tab hover của khung (`dispatch::commit_hover`), vẽ, rồi **chốt** khung: khung
     /// đã vẽ của các thanh tab thay khung cũ và lần nhấn đang giữ được đối chiếu với nó (`dispatch::frame_committed`).
+    /// Ngay sau khi dựng: `Resized` của khung vừa dựng rồi chuyển trạng thái do chốt khung, qua cổng giao (settle).
     fn redraw(&mut self, host: &mut dyn UiHost) {
         let mut gone = Vec::new();
-        let mut canvas_messages = Vec::new();
+        let mut rebuilt = false;
         if self.dirty {
             self.dirty = false;
             match self.rebuild(host) {
-                Ok((g, messages)) => {
+                Ok(g) => {
                     gone = g;
-                    canvas_messages = messages;
+                    rebuilt = true;
                     self.last_error = None;
                 }
                 Err(e) => self.last_error = Some(e),
             }
         }
+        if rebuilt {
+            self.input.sizes = Some(PendingSizes::new(self.scale));
+        }
+        self.settle(host);
         dispatch::commit_hover(
             &self.index,
             &mut self.runtime,
@@ -895,9 +927,6 @@ where
         if self.present {
             host.draw(list);
         }
-        // Thông điệp canvas của lần chốt khung (`Resized`, chuyển trạng thái): sau khi khung đã vẽ, như một sự
-        // kiện (một khung mới để app hiện thay đổi của nó).
-        self.run_messages(canvas_messages, 1, host);
     }
 
     /// Khung đã vẽ của các thanh tab ở lần vẽ cuối (test trong crate).
@@ -946,9 +975,10 @@ where
     /// (state widget, pointer capture, focus) của khung trước. `reconcile` chạy trên bản sao của runtime; chỉ khi layout cũng
     /// thành công bản sao mới thay bản cũ (layout có thể đọc state đã reconcile nên không thể chạy trước).
     ///
-    /// Trả các widget bị gỡ hoặc reset (cho `dispatch::frame_committed`) và thông điệp canvas của khung mới
-    /// (`Resized`, chuyển trạng thái do chốt khung) để `redraw` đưa vào `on_message` sau khi vẽ.
-    fn rebuild(&mut self, host: &mut dyn UiHost) -> Result<(Vec<WidgetId>, Vec<A::Msg>), UiError> {
+    /// Trả các widget bị gỡ hoặc reset (cho `dispatch::frame_committed`). Không gọi bộ nhận canvas nào: `Resized` và
+    /// chuyển trạng thái do chốt khung được `redraw` giao qua cổng (chỉ mục khung trước được giữ ở `retired` cho thông
+    /// báo mất trạng thái của các đời vừa kết thúc).
+    fn rebuild(&mut self, host: &mut dyn UiHost) -> Result<Vec<WidgetId>, UiError> {
         let theme = self.app.theme();
         let tree = self.app.view();
         self.view_count += 1;
@@ -994,22 +1024,15 @@ where
             &self.frames,
             false,
         );
-        // Canvas: cỡ mới, rồi mất trạng thái của các đời vừa kết thúc (qua bộ nhận của khung trước) và focus/hover/
-        // capture đổi do chốt khung.
-        let mut canvas_messages = dispatch::canvas_resized(&index, &runtime, self.scale);
-        canvas_messages.extend(dispatch::canvas_transitions(
-            &index,
-            Some(&self.index),
-            &mut runtime,
-            &mut self.input,
-            host,
-        ));
-        self.index = index;
+        // Canvas: mất trạng thái của các đời vừa kết thúc tới bộ nhận của khung trước, nên giữ chỉ mục đó tới khi chúng
+        // đã giao (`settle`). Một khung mới tới khi thông báo của khung trước nữa còn chờ (chỉ khi lần settle đó chạm giới
+        // hạn) thì các thông báo đó không còn bộ nhận: chúng bị bỏ (trạng thái đã xoá).
+        self.retired = Some(std::mem::replace(&mut self.index, index));
         self.runtime = runtime;
         self.theme = theme;
         self.layout = tree_layout;
         self.tree = Some(tree);
-        Ok((gone, canvas_messages))
+        Ok(gone)
     }
 
     fn paint_tree(&self) -> Result<(DisplayList, TabFrames), PaintError> {

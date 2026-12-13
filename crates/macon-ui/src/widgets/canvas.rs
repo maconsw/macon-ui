@@ -67,10 +67,15 @@
 //!   Phím điều hướng (Tab, Escape, mũi tên, Enter, PageUp/Down, Home/End) chỉ tới canvas khi nó giữ nhóm đó
 //!   ([`Canvas::key_capture`]; terminal: `KeyCapture::ALL`). Phím tắt cấp app (`Ui::on_key`) và hợp phím thoát
 //!   focus vẫn chạy trước.
+//! - **Thứ tự gọi bộ nhận.** Mọi lần gọi bộ nhận đi qua một cổng: bộ nhận được gọi cho **một** sự kiện, rồi
+//!   `Ui::on_message` của thông điệp nó trả chạy ngay, trước khi bộ nhận (của canvas này hay canvas khác) được gọi lần
+//!   nữa. Bộ nhận đọc trạng thái chia sẻ với app (`Arc<Mutex<..>>`) vì vậy luôn thấy phản ứng của app với mọi sự kiện
+//!   canvas đã nhận trước đó.
 //! - **Chuyển trạng thái** (`FocusGained`, `FocusLost`, `PointerLeft`, `CaptureLost`) được phát đúng một lần mỗi
 //!   lần đổi, dù đổi ở đâu (nhấp, Tab, `UiCx::focus`, chốt khung), và **ngay** trong sự kiện gây ra nó, kể cả khi
-//!   `on_message` đổi focus (đồng bộ sau mỗi `on_message`, trước thông điệp kế và trước khi sự kiện hiện tại được
-//!   giao). Canvas bị gỡ khỏi cây, hoặc bị đặt lại (đổi loại,
+//!   `on_message` đổi focus (đồng bộ sau mỗi `on_message`, trước thông điệp kế và trước khi bộ nhận được gọi cho sự kiện
+//!   hiện tại: lần nhấn chuột focus canvas A mà `on_message` của `FocusGained` chuyển focus sang B thì A nhận
+//!   `FocusGained`, `FocusLost`, B nhận `FocusGained`, **rồi** A mới nhận lần nhấn). Canvas bị gỡ khỏi cây, hoặc bị đặt lại (đổi loại,
 //!   hoặc có tổ tiên đổi loại, kể cả khi khung mới có canvas cùng id) khi đang focus, hover hoặc giữ capture nhận
 //!   `CaptureLost`/`PointerLeft`/`FocusLost` qua bộ nhận **của chính nó** (khung trước); canvas mới cùng id bắt đầu
 //!   như canvas mới (không kế thừa focus, capture, chuỗi nhấp, cỡ đã báo hay lệnh vẽ). `CaptureLost` là mất capture
@@ -447,7 +452,7 @@ struct ClickTrack {
 /// | bộ nhớ đệm lệnh vẽ (K1–K8), cỡ đã giao (`Resized`), vùng IME host đã nhận từ canvas | `slots` (theo đời) |
 /// | focus/hover/capture đã báo | `seen` |
 /// | chuỗi nhấp (mọi widget tương tác: một chuỗi mỗi cửa sổ; widget bị đặt lại là widget mới, dù là nút) | `click` |
-/// | thông báo mất trạng thái còn chờ giao cho bộ nhận của đời cũ | `farewells` |
+/// | thông báo mất trạng thái còn chờ giao cho bộ nhận của đời cũ (và `CaptureLost` của lần nhả bị mất) | `farewells` |
 /// | hẹn giờ nhấp đúp của chuỗi đã bị kết thúc, chờ `UiApp` huỷ ở host | `retired_timers` |
 ///
 /// **Ghi sau khi giao** (một quy tắc cho mọi trạng thái "đã báo": `seen`, cỡ đã báo, vùng IME đã báo): chỉ ghi điều đã
@@ -493,7 +498,7 @@ impl CanvasLife {
     /// Kết thúc đời của mọi id trong `gone` (bị gỡ hoặc bị đặt lại ở lần `reconcile` này), **tất cả cùng lúc**:
     /// - lệnh vẽ, cỡ đã giao và vùng IME đã báo bị quên (đời mới là canvas mới: painter chạy, `Resized` lại);
     /// - focus/hover/capture đã báo của đời cũ thành thông báo `CaptureLost`, `PointerLeft`, `FocusLost` (thứ tự đó)
-    ///   chờ giao cho bộ nhận **của đời cũ** ([`CanvasLife::take_farewells`]), và không còn là "đã báo": đời mới cùng
+    ///   chờ giao cho bộ nhận **của đời cũ** ([`CanvasLife::next_farewell`]), và không còn là "đã báo": đời mới cùng
     ///   id bắt đầu từ trạng thái chưa báo gì;
     /// - chuỗi nhấp trên đời cũ bị huỷ (lần nhấn kế tiếp là lần 1), hẹn giờ của nó chờ huỷ ở host
     ///   ([`CanvasLife::take_retired_timers`]).
@@ -529,9 +534,22 @@ impl CanvasLife {
         }
     }
 
-    /// Thông báo mất trạng thái của các đời đã kết thúc, theo thứ tự `retire` xếp: giao cho bộ nhận của đúng đời đó.
+    /// Mọi thông báo mất trạng thái còn chờ, theo thứ tự (test).
+    #[cfg(test)]
     pub(crate) fn take_farewells(&mut self) -> Vec<(Life, CanvasEvent)> {
         std::mem::take(&mut self.farewells)
+    }
+
+    /// Thông báo mất trạng thái kế tiếp, theo thứ tự đã xếp (`retire`: `CaptureLost`, `PointerLeft`, `FocusLost`): cổng
+    /// giao (`dispatch::next_transition`) giao từng cái cho bộ nhận của đúng đời đó, mỗi cái rồi `on_message` của nó.
+    pub(crate) fn next_farewell(&mut self) -> Option<(Life, CanvasEvent)> {
+        (!self.farewells.is_empty()).then(|| self.farewells.remove(0))
+    }
+
+    /// Xếp một thông báo mất trạng thái cho đời `life` (còn trong cây) sau các thông báo đang chờ: lần nhấn mới bắt lại
+    /// đúng canvas vừa mất lần nhả (`CaptureLost`, `dispatch`), thứ mà so trạng thái đã báo với runtime không thấy.
+    pub(crate) fn farewell(&mut self, life: Life, event: CanvasEvent) {
+        self.farewells.push((life, event));
     }
 
     /// Còn thông báo mất trạng thái chờ giao không (chỉ hỏi, không lấy).
@@ -638,7 +656,7 @@ impl CanvasLife {
         slot_of(&mut self.slots(), life).last_size = Some((size, scale_factor));
     }
 
-    /// Như `dispatch::canvas_resized` làm với canvas có bộ nhận: hỏi, và nếu có `Resized` thì coi như đã giao.
+    /// Như `dispatch::next_transition` làm với canvas có bộ nhận: hỏi, và nếu có `Resized` thì coi như đã giao.
     #[cfg(test)]
     fn resized(&self, life: &Life, size: Size, scale_factor: f32) -> Option<CanvasEvent> {
         let event = self.size_event(life, size, scale_factor)?;
@@ -646,7 +664,7 @@ impl CanvasLife {
         Some(event)
     }
 
-    /// Như `dispatch::canvas_transitions` làm khi host nhận vùng: hỏi, và nếu vùng đổi thì coi như host đã nhận.
+    /// Như `dispatch::canvas_ime` làm khi host nhận vùng: hỏi, và nếu vùng đổi thì coi như host đã nhận.
     #[cfg(test)]
     fn ime_reported(&self, life: &Life, area: Rect) -> bool {
         let changed = self.ime_changed(life, area);
@@ -821,23 +839,6 @@ pub(crate) fn translate(event: &PlatformEvent, ctx: &EventCtx) -> Option<CanvasE
     }
 }
 
-/// Sự kiện canvas khi cửa sổ nhận hoặc mất focus: `CaptureLost` (nếu canvas đang giữ capture và cửa sổ mất
-/// focus), rồi `WindowFocus` (nếu canvas đang có focus). Theo thứ tự đó.
-pub(crate) fn window_focus_events(
-    window_focused: bool,
-    canvas_focused: bool,
-    canvas_captured: bool,
-) -> Vec<CanvasEvent> {
-    let mut out = Vec::new();
-    if !window_focused && canvas_captured {
-        out.push(CanvasEvent::CaptureLost);
-    }
-    if canvas_focused {
-        out.push(CanvasEvent::WindowFocus(window_focused));
-    }
-    out
-}
-
 /// Đổi vùng IME cục bộ của canvas sang toạ độ tuyệt đối.
 pub(crate) fn ime_area_absolute(rect: Rect, local: Rect) -> Rect {
     Rect::new(
@@ -981,24 +982,6 @@ mod tests {
             Some(CanvasEvent::WindowFocus(true))
         );
         assert_eq!(translate(&PlatformEvent::RedrawRequested, &c), None);
-    }
-
-    #[test]
-    fn window_focus_loss_cancels_capture_then_reports_focus() {
-        assert_eq!(
-            window_focus_events(false, true, true),
-            [CanvasEvent::CaptureLost, CanvasEvent::WindowFocus(false)]
-        );
-        assert_eq!(
-            window_focus_events(false, false, true),
-            [CanvasEvent::CaptureLost]
-        );
-        assert_eq!(
-            window_focus_events(true, true, true),
-            [CanvasEvent::WindowFocus(true)],
-            "lấy lại focus cửa sổ không phải mất capture"
-        );
-        assert!(window_focus_events(false, false, false).is_empty());
     }
 
     #[test]

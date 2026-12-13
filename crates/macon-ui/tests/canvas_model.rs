@@ -21,12 +21,18 @@
 //! ứng của app với `FocusGained` **ngay** trong lần đồng bộ phát ra nó (hàng đợi settle theo chiều sâu), và phím được
 //! định tuyến theo focus **sau** khi mọi phản ứng đó xong.
 //!
+//! Thứ tự **gọi bộ nhận** (Codex canvas-r6): bộ nhận và `on_message` cùng ghi vào một nhật ký chung (`World::trace`,
+//! `Arc<Mutex<..>>`); sau mỗi bước, nhật ký phải xen kẽ đúng "bộ nhận gọi cho sự kiện X, rồi `on_message` của X" trước
+//! khi bộ nhận nào được gọi lần nữa (cổng giao duy nhất, `UiApp::deliver_input`). Đường chuột có thêm nút phụ và cuộn
+//! (tới canvas có bộ nhận đang giữ capture hoặc dưới con trỏ, không theo focus).
+//!
 //! Canvas của hai vỏ luôn `focusable(true)`; app gắn hoặc gỡ `on_event` của chúng giữa các khung (bước `Listen`, cùng
 //! đời), và một phần chuỗi bắt đầu với canvas chưa có bộ nhận. Mô hình theo quy tắc **ghi sau khi giao** (Codex
 //! canvas-r4): trạng thái đã báo và cỡ đã báo chỉ được ghi khi đã tới bộ nhận, nên bộ nhận gắn sau nhận `Resized` và
 //! `FocusGained` của trạng thái hiện tại trước mọi phím.
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use macon_ui::app::{UiApp, UiCx, UiError};
@@ -34,7 +40,9 @@ use macon_ui::components::Element;
 use macon_ui::engine::display_list::RectPrimitive;
 use macon_ui::engine::display_list::{ClipGroup, ClipShape, DisplayList, MAX_CLIP_DEPTH};
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
-use macon_ui::engine::input::{ButtonState, CursorIcon, Key, Modifiers, NamedKey, PointerButton};
+use macon_ui::engine::input::{
+    ButtonState, CursorIcon, Key, Modifiers, NamedKey, PointerButton, ScrollDelta,
+};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{Insets, Length};
@@ -77,6 +85,22 @@ struct World {
     /// App đổi focus qua lại ở mỗi `FocusGained` (chỉ test giới hạn đồng bộ dùng).
     ping_pong: bool,
     log: Vec<(usize, u64, CanvasEvent)>,
+    /// Nhật ký chung của bộ nhận (ghi lúc được gọi) và `on_message` (ghi khi bắt đầu): thứ tự gọi thật, không phải thứ
+    /// tự thông điệp.
+    trace: Trace,
+}
+
+/// Một lần gọi: bộ nhận của canvas `(vỏ, thế hệ)` với sự kiện, hay `on_message` của thông điệp nó trả.
+#[derive(Debug, Clone, PartialEq)]
+enum Call {
+    Receiver(usize, u64, Ev),
+    Update(usize, u64, Ev),
+}
+
+type Trace = Arc<Mutex<Vec<Call>>>;
+
+fn record(trace: &Trace, call: Call) {
+    trace.lock().expect("nhật ký").push(call);
 }
 
 impl World {
@@ -112,10 +136,14 @@ fn nested(depth: usize, area: Rect) -> DisplayList {
     list
 }
 
-fn canvas(slot: usize, generation: u64, listening: bool) -> Element<Msg> {
+fn canvas(slot: usize, generation: u64, listening: bool, trace: &Trace) -> Element<Msg> {
     let canvas = Canvas::new(|_| DisplayList::new()).focusable(true);
     let canvas = if listening {
-        canvas.on_event(move |event| Some(Msg::Canvas(slot, generation, event)))
+        let trace = Arc::clone(trace);
+        canvas.on_event(move |event| {
+            record(&trace, Call::Receiver(slot, generation, norm(&event)));
+            Some(Msg::Canvas(slot, generation, event))
+        })
     } else {
         canvas
     };
@@ -154,7 +182,12 @@ impl Ui for World {
         }
         for (slot, key) in WRAP.iter().enumerate() {
             let inner = if self.present[slot] {
-                vec![canvas(slot, self.generation[slot], self.listening[slot])]
+                vec![canvas(
+                    slot,
+                    self.generation[slot],
+                    self.listening[slot],
+                    &self.trace,
+                )]
             } else {
                 Vec::new()
             };
@@ -192,6 +225,9 @@ impl Ui for World {
     }
 
     fn on_message(&mut self, msg: Msg, cx: &mut UiCx<'_>) {
+        if let Msg::Canvas(slot, generation, event) = &msg {
+            record(&self.trace, Call::Update(*slot, *generation, norm(event)));
+        }
         match &msg {
             Msg::Button if self.present[0] => {
                 cx.focus(&cid(0));
@@ -247,6 +283,9 @@ enum Region {
 enum Ev {
     Moved,
     Button(ButtonState, u8),
+    /// Nút phụ (`click_count` luôn 1).
+    Secondary(ButtonState),
+    Scroll,
     Left,
     CaptureLost,
     Key(ButtonState),
@@ -269,6 +308,8 @@ fn norm(event: &CanvasEvent) -> Ev {
             click_count,
             ..
         } => Ev::Button(*state, *click_count),
+        CanvasEvent::PointerButton { state, .. } => Ev::Secondary(*state),
+        CanvasEvent::Scroll { .. } => Ev::Scroll,
         CanvasEvent::PointerLeft => Ev::Left,
         CanvasEvent::CaptureLost => Ev::CaptureLost,
         CanvasEvent::Key { state, .. } => Ev::Key(*state),
@@ -475,6 +516,24 @@ impl Model {
             None => self.hover.filter(|h| matches!(h, T::C(_))),
         };
         self.emit(to, Ev::Moved);
+    }
+
+    /// Nút phụ hay cuộn: canvas có bộ nhận đang giữ capture; không có capture thì canvas có bộ nhận dưới con trỏ. Không
+    /// đổi hover, focus, capture hay chuỗi nhấp.
+    fn listening_target(&self, region: Region) -> Option<T> {
+        self.capture
+            .or_else(|| self.target(region))
+            .filter(|t| self.listens(*t))
+    }
+
+    fn secondary(&mut self, region: Region, state: ButtonState) {
+        let t = self.listening_target(region);
+        self.emit(t, Ev::Secondary(state));
+    }
+
+    fn scroll(&mut self, region: Region) {
+        let t = self.listening_target(region);
+        self.emit(t, Ev::Scroll);
     }
 
     fn left(&mut self) {
@@ -721,6 +780,10 @@ enum Step {
     Chain,
     /// Đặt `bounce = 1`: lần `FocusGained` kế của `w1` chuyển focus về `w0` (vòng).
     Bounce,
+    /// Nhấn rồi nhả nút phụ tại chỗ đó (Codex canvas-r6, đường chuột).
+    Secondary(Region),
+    /// Cuộn tại chỗ đó (Codex canvas-r6, đường chuột).
+    Scroll(Region),
 }
 
 fn region(rng: &mut Rng) -> Region {
@@ -735,7 +798,7 @@ fn region(rng: &mut Rng) -> Region {
 
 fn step(rng: &mut Rng) -> Step {
     let slot = usize::from(rng.below(2) == 1);
-    match rng.below(112) {
+    match rng.below(120) {
         0..=9 => Step::Move(region(rng)),
         10..=17 => Step::Press(region(rng)),
         18..=25 => Step::Release(region(rng)),
@@ -764,7 +827,9 @@ fn step(rng: &mut Rng) -> Step {
             Step::Batch(targets, 2 + usize::from(rng.below(2) == 1))
         }
         108..=109 => Step::Chain,
-        _ => Step::Bounce,
+        110..=111 => Step::Bounce,
+        112..=115 => Step::Secondary(region(rng)),
+        _ => Step::Scroll(region(rng)),
     }
 }
 
@@ -1162,7 +1227,48 @@ fn apply(run: &mut Run, model: &mut Model, step: Step) {
             model.bounce = 1;
             run.render();
         }
+        Step::Secondary(r) => {
+            let position = run.point(r);
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                run.input(PlatformEvent::PointerButton {
+                    button: PointerButton::Secondary,
+                    state,
+                    position,
+                });
+                model.secondary(r, state);
+            }
+        }
+        Step::Scroll(r) => {
+            let position = run.point(r);
+            run.input(PlatformEvent::Scroll {
+                delta: ScrollDelta::Lines { x: 0.0, y: 1.0 },
+                position,
+            });
+            model.scroll(r);
+        }
     }
+}
+
+/// Bất biến của cổng giao (Codex canvas-r6): mỗi lần bộ nhận được gọi, `on_message` của thông điệp nó trả (bộ nhận của
+/// `World` luôn trả thông điệp) chạy **ngay sau**, trước khi bộ nhận nào được gọi lần nữa. Trả lỗi ở chỗ lệch đầu tiên.
+fn receivers_alternate_with_on_message(trace: &[Call]) -> Result<(), String> {
+    let mut calls = trace.iter().enumerate();
+    while let Some((i, call)) = calls.next() {
+        let Call::Receiver(slot, generation, event) = call else {
+            return Err(format!(
+                "on_message không ngay sau bộ nhận của nó, ở #{i}: {:?}",
+                &trace[i.saturating_sub(4)..trace.len().min(i + 4)]
+            ));
+        };
+        let next = calls.next().map(|(_, c)| c);
+        if next != Some(&Call::Update(*slot, *generation, event.clone())) {
+            return Err(format!(
+                "bộ nhận được gọi trước khi on_message của sự kiện trước chạy, ở #{i}: {:?}",
+                &trace[i.saturating_sub(4)..trace.len().min(i + 4)]
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Bất biến của bảng thứ tự: đời canvas chỉ nhận phím, chữ và IME giữa `FocusGained` và `FocusLost` của chính nó.
@@ -1196,6 +1302,10 @@ fn check(run: &Run, model: &Model, context: &dyn Fn() -> String) {
         context()
     );
     if let Err(e) = keys_only_while_gained(&got) {
+        panic!("{e}\n{}", context());
+    }
+    let trace = run.ui().app().trace.lock().expect("nhật ký").clone();
+    if let Err(e) = receivers_alternate_with_on_message(&trace) {
         panic!("{e}\n{}", context());
     }
     let ui = run.ui();
