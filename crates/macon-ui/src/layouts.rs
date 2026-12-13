@@ -973,7 +973,7 @@ pub fn layout<Msg>(
         let cw = (w[i] - it.pad.horizontal()).max(0.0);
         let own_h = match it.text {
             Some(t) if it.wrap && cw + WRAP_EPS < own[i].width => {
-                sane(measure.measure(t, &it.text_style.wrapped(cw)).height)
+                sane(measure.measure(t, &it.text_style.with_max_width(cw)).height)
             }
             _ => own[i].height,
         };
@@ -1237,7 +1237,7 @@ mod tests {
     #[test]
     fn wrapping_breaks_at_spaces_greedily() {
         // max_width 20 => 4 cột.
-        let wrapped = |t: &str, w: f32| m().measure(t, &st().wrapped(w));
+        let wrapped = |t: &str, w: f32| m().measure(t, &st().with_max_width(w));
         assert_eq!(wrapped("aaaa bbbb", 20.0), Size::new(20.0, 25.0));
         assert_eq!(wrapped("ab cd ef", 25.0), Size::new(25.0, 25.0));
         assert_eq!(wrapped("ab cd ef", 100.0), Size::new(40.0, 12.5));
@@ -1249,7 +1249,7 @@ mod tests {
     fn wrapping_splits_words_longer_than_a_line() {
         // 10 ký tự, 4 cột => 4 + 4 + 2.
         assert_eq!(
-            m().measure("abcdefghij", &st().wrapped(20.0)),
+            m().measure("abcdefghij", &st().with_max_width(20.0)),
             Size::new(20.0, 37.5)
         );
     }
@@ -1257,21 +1257,24 @@ mod tests {
     #[test]
     fn wrapping_respects_hard_newlines() {
         assert_eq!(
-            m().measure("ab\ncd", &st().wrapped(100.0)),
+            m().measure("ab\ncd", &st().with_max_width(100.0)),
             Size::new(10.0, 25.0)
         );
     }
 
     #[test]
     fn max_width_narrower_than_one_glyph_still_fits_one_column() {
-        assert_eq!(m().measure("abc", &st().wrapped(1.0)), Size::new(5.0, 37.5));
+        assert_eq!(
+            m().measure("abc", &st().with_max_width(1.0)),
+            Size::new(5.0, 37.5)
+        );
     }
 
     #[test]
     fn invalid_max_width_means_no_wrapping() {
         for w in [f32::NAN, 0.0, -5.0, f32::INFINITY] {
             assert_eq!(
-                m().measure("aaaa bbbb", &st().wrapped(w)),
+                m().measure("aaaa bbbb", &st().with_max_width(w)),
                 Size::new(45.0, 12.5),
                 "max_width = {w}"
             );
@@ -1280,16 +1283,16 @@ mod tests {
 
     #[test]
     fn family_does_not_change_the_fake_result() {
-        let a = m().measure("abc", &st().family(FontFamily::Monospace));
-        assert_eq!(a, m().measure("abc", &st().family(FontFamily::Serif)));
+        let a = m().measure("abc", &st().with_family(FontFamily::Monospace));
+        assert_eq!(a, m().measure("abc", &st().with_family(FontFamily::Serif)));
     }
 
     #[test]
     fn is_deterministic_and_usable_through_dyn() {
         let mut fake = m();
         let measure: &mut dyn TextMeasure = &mut fake;
-        let first = measure.measure("hello world", &st().wrapped(30.0));
-        let second = measure.measure("hello world", &st().wrapped(30.0));
+        let first = measure.measure("hello world", &st().with_max_width(30.0));
+        let second = measure.measure("hello world", &st().with_max_width(30.0));
         assert_eq!(first, second);
     }
 
@@ -1306,9 +1309,9 @@ mod tests {
         let styles = [
             TextStyle::new(f32::NAN),
             TextStyle::new(1e30),
-            st().wrapped(f32::NAN),
-            st().wrapped(1e30),
-            st().wrapped(f32::MIN_POSITIVE),
+            st().with_max_width(f32::NAN),
+            st().with_max_width(1e30),
+            st().with_max_width(f32::MIN_POSITIVE),
         ];
         for style in styles {
             let s = m().measure("abc def\nghi", &style);
@@ -1329,15 +1332,15 @@ mod tests {
             ("aaaa     ", 20.0),
             ("  ", 5.0),
         ] {
-            let s = m().measure(text, &st().wrapped(max_width));
+            let s = m().measure(text, &st().with_max_width(max_width));
             assert!(
                 s.width.is_finite() && s.height.is_finite() && s.width >= 0.0 && s.height >= 0.0,
                 "{text:?} => {s:?}"
             );
         }
         // Khoảng trắng treo cuối dòng đầy không tạo thêm dòng.
-        let one = m().measure("aaaa", &st().wrapped(20.0));
-        let hung = m().measure("aaaa ", &st().wrapped(20.0));
+        let one = m().measure("aaaa", &st().with_max_width(20.0));
+        let hung = m().measure("aaaa ", &st().with_max_width(20.0));
         assert_eq!(one, hung);
     }
 }

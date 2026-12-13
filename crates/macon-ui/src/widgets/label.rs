@@ -12,7 +12,7 @@ pub(crate) fn paint(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, text: &str) {
     }
     let mut style = painter.theme.typography.style_for(ctx.style.text);
     if ctx.style.wrap {
-        style = style.wrapped(content.size.width);
+        style = style.with_max_width(content.size.width);
     }
     let color = painter.text_color(ctx);
     painter.text(TextPrimitive::new(content.origin, text, color, style));

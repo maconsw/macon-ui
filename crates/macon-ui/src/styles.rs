@@ -900,7 +900,7 @@ mod tests {
             Point::new(10.0, 5.0),
             "edge",
             hex(0x1C1C1C),
-            TextStyle::new(14.0).wrapped(100.0),
+            TextStyle::new(14.0).with_max_width(100.0),
         ));
         assert!(audit_text_contrast(&l, Color::WHITE).is_empty());
     }
@@ -1521,7 +1521,10 @@ mod tests {
         // Span nhỏ hơn hạ cận dưới; tự xuống dòng: không biết, trả 0.
         let small = [Span::new(0..1).with_size(4.0)];
         assert_eq!(first_line_min_width("abcd", &style, &small), 4.0);
-        assert_eq!(first_line_min_width("abcd", &style.wrapped(50.0), &[]), 0.0);
+        assert_eq!(
+            first_line_min_width("abcd", &style.with_max_width(50.0), &[]),
+            0.0
+        );
     }
 
     #[test]
@@ -1579,7 +1582,7 @@ mod tests {
         // Xuống dòng cứng tăng chiều cao; có max_width thì tối đa một ký tự mỗi dòng.
         assert_eq!(text_extent_bound("a\nb", &style, &[]).height, 40.0);
         assert_eq!(
-            text_extent_bound("abc", &style.wrapped(10.0), &[]).height,
+            text_extent_bound("abc", &style.with_max_width(10.0), &[]).height,
             60.0
         );
         // Cỡ chữ không hợp lệ: hộp vô hạn.
