@@ -17,7 +17,7 @@
 //! | K3 | `rect` của canvas khác (tuyệt đối, đã snap) | khoá bộ nhớ đệm |
 //! | K4 | `scale_factor` khác | khoá bộ nhớ đệm |
 //! | K5 | theme khác | khoá bộ nhớ đệm |
-//! | K6 | thế hệ chữ khác | **chưa có nguồn**: engine ghim `ca8b31a` chưa có `text_generation` |
+//! | K6 | thế hệ chữ khác | **hoãn** tới khi engine có `Context::text_generation`: engine ghim `ca8b31a` chưa có API này (chỉ có trong ADR 0017); không phải khuyết tật của WP này (`changes/U-CANVAS.md`) |
 //! | K7 | `focused`, `hovered` hoặc `pressed` của canvas đổi | khoá bộ nhớ đệm |
 //! | K8 | đường toàn bộ chạy (oracle, test) | bộ nhớ đệm chỉ là tối ưu: kết quả phải bằng nhau |
 //!
