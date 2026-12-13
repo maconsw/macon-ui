@@ -16,7 +16,9 @@ use macon_ui::app::{UiApp, UiCx, UiError};
 use macon_ui::components::{Element, SurfaceRole};
 use macon_ui::engine::display_list::{ClipShape, DisplayList, Primitive, RectPrimitive};
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
-use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton, ScrollDelta};
+use macon_ui::engine::input::{
+    ButtonState, CursorIcon, Key, Modifiers, NamedKey, PointerButton, ScrollDelta,
+};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{FixedAdvanceMeasure, LayoutInput, LayoutTree, Length, layout};
@@ -489,6 +491,174 @@ fn the_scrollbar_wins_over_a_row_under_it() {
         [Msg::Row(0)],
         "đối chứng: cùng hàng, ngoài dải"
     );
+}
+
+// --- Bảng r5: hành động × vị trí × capture (`changes/U7.md`, "Codex u7-r5"), một hàm `pointer_target` ----------------
+
+/// `row_w = 200`: hàng phủ cả dải thanh cuộn (nút nằm dưới dải). `row_w = 180`: dải nằm trên nền của `ScrollView`.
+fn strip_app(row_w: f32) -> Harness<App> {
+    let mut app = App::new(50);
+    app.row_w = row_w;
+    harness(app)
+}
+
+/// Mép trái của dải thanh cuộn (đóng; mép phải trùng mép phải của `ScrollView`).
+fn track_x(h: &Harness<App>) -> f32 {
+    h.layout()
+        .get(&sv())
+        .and_then(|node| node.scroll)
+        .expect("sv là ScrollView")
+        .track
+        .origin
+        .x
+}
+
+/// Các điểm trong dải (con trượt, dải ngoài con trượt, mép trái, mép trên), cho `x0 = track_x`.
+fn strip_points(x0: f32) -> [Point; 4] {
+    [
+        pt(x0 + 3.0, 10.0),
+        pt(x0 + 3.0, 60.0),
+        pt(x0, 10.0),
+        pt(x0, 0.0),
+    ]
+}
+
+fn pressed_of(h: &Harness<App>, id: &WidgetId) -> bool {
+    h.ui_app().runtime().state(id).expect("có state").pressed
+}
+
+fn hovered_id(h: &Harness<App>) -> Option<WidgetId> {
+    h.ui_app().runtime().hovered().cloned()
+}
+
+#[test]
+fn hover_and_cursor_ignore_whatever_is_under_the_scrollbar_strip() {
+    // Hover × {trong dải trên nút, trong dải trên nền, mép dải, ngoài dải} × capture không.
+    for row_w in [200.0, 180.0] {
+        let mut h = strip_app(row_w);
+        let x0 = track_x(&h);
+        for p in strip_points(x0) {
+            h.hover(pt(100.0, 10.0));
+            assert_eq!(hovered_id(&h), Some(row(0)), "đối chứng, ngoài dải");
+            assert_eq!(h.host().cursor(), CursorIcon::Pointer);
+            h.hover(p);
+            assert_eq!(
+                hovered_id(&h),
+                None,
+                "row_w {row_w}, {p:?}: dưới thanh cuộn không hover"
+            );
+            assert!(!h.ui_app().runtime().state(&row(0)).unwrap().hovered);
+            assert_eq!(
+                h.host().cursor(),
+                CursorIcon::Default,
+                "row_w {row_w}, {p:?}: con trỏ của nút dưới dải không được đặt"
+            );
+        }
+    }
+    let mut h = strip_app(200.0);
+    let x0 = track_x(&h);
+    h.hover(pt(x0 - 0.01, 10.0)); // ngay ngoài mép trái của dải
+    assert_eq!(hovered_id(&h), Some(row(0)));
+    assert_eq!(h.host().cursor(), CursorIcon::Pointer);
+}
+
+#[test]
+fn a_press_in_the_strip_belongs_to_the_scrollbar_and_outside_it_to_the_button() {
+    // Nhấn × vị trí × capture không; nhả ngay tại chỗ nhấn: không phát thông điệp nào của nút.
+    for row_w in [200.0, 180.0] {
+        for i in 0..4 {
+            let mut h = strip_app(row_w);
+            let p = strip_points(track_x(&h))[i];
+            h.hover(p);
+            mouse(&mut h, ButtonState::Pressed, p);
+            assert_eq!(
+                h.ui_app().runtime().capture().owner(),
+                Some(&sv()),
+                "row_w {row_w}, {p:?}"
+            );
+            mouse(&mut h, ButtonState::Released, p);
+            assert!(h.app().clicked.is_empty(), "row_w {row_w}, {p:?}");
+        }
+    }
+    let mut h = strip_app(200.0);
+    let outside = pt(track_x(&h) - 0.01, 10.0);
+    h.hover(outside);
+    mouse(&mut h, ButtonState::Pressed, outside);
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&row(0)));
+    mouse(&mut h, ButtonState::Released, outside);
+    assert_eq!(h.app().clicked, [Msg::Row(0)]);
+}
+
+#[test]
+fn a_button_press_dragged_into_the_scrollbar_strip_does_not_click_on_release() {
+    // Rê khi đang capture nút × nhả, trong dải (trên nút, trên nền, mép): không phát; Codex u7-r5 #1.
+    for row_w in [200.0, 180.0] {
+        for i in 0..4 {
+            let mut h = strip_app(row_w);
+            let p = strip_points(track_x(&h))[i];
+            let start = pt(100.0, 10.0);
+            h.hover(start);
+            mouse(&mut h, ButtonState::Pressed, start);
+            assert_eq!(h.ui_app().runtime().capture().owner(), Some(&row(0)));
+            assert!(pressed_of(&h, &row(0)));
+            h.hover(p);
+            assert_eq!(
+                h.ui_app().runtime().capture().owner(),
+                Some(&row(0)),
+                "rê không đổi chủ capture"
+            );
+            assert!(
+                !pressed_of(&h, &row(0)),
+                "row_w {row_w}, {p:?}: con trỏ ở trên thanh cuộn, nút không còn hiện nhấn"
+            );
+            assert_eq!(offset(&h), 0.0, "nút không kéo thanh cuộn");
+            mouse(&mut h, ButtonState::Released, p);
+            assert!(
+                h.app().clicked.is_empty(),
+                "row_w {row_w}, {p:?}: nhả trên thanh cuộn: {:?}",
+                h.app().clicked
+            );
+            assert_eq!(h.ui_app().runtime().capture().owner(), None);
+            assert!(!pressed_of(&h, &row(0)));
+        }
+    }
+}
+
+#[test]
+fn a_button_press_that_leaves_the_strip_again_still_clicks() {
+    // Rê vào dải rồi ra ngoài dải, nhả ngoài (kể cả ngay mép): vẫn là click (nhả trên đúng chủ capture).
+    let mut h = strip_app(200.0);
+    let x0 = track_x(&h);
+    let start = pt(100.0, 10.0);
+    h.hover(start);
+    mouse(&mut h, ButtonState::Pressed, start);
+    h.hover(pt(x0 + 3.0, 10.0));
+    assert!(!pressed_of(&h, &row(0)));
+    h.hover(pt(x0 - 0.01, 10.0));
+    assert!(pressed_of(&h, &row(0)), "ra khỏi dải thì nhấn lại");
+    mouse(&mut h, ButtonState::Released, pt(x0 - 0.01, 10.0));
+    assert_eq!(h.app().clicked, [Msg::Row(0)]);
+}
+
+#[test]
+fn a_scrollbar_drag_goes_on_outside_the_strip_and_its_release_never_clicks() {
+    // Rê khi đang capture thanh cuộn × {ngoài dải, trong dải} × nhả: vẫn kéo; nhả không phát thông điệp.
+    let mut h = strip_app(200.0);
+    let x0 = track_x(&h);
+    let grab = pt(x0 + 3.0, 12.0);
+    h.hover(grab);
+    mouse(&mut h, ButtonState::Pressed, grab);
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&sv()));
+    h.hover(pt(100.0, 50.0)); // ngoài dải, trên hàng 1
+    approx(offset(&h), 950.0, 0.01, "kéo tiếp ngoài dải");
+    assert!(pressed_of(&h, &sv()));
+    h.hover(pt(x0 + 3.0, 30.0)); // lại trong dải
+    approx(offset(&h), 450.0, 0.01, "kéo trong dải");
+    h.hover(pt(100.0, 10.0));
+    mouse(&mut h, ButtonState::Released, pt(100.0, 10.0)); // nhả ngoài dải, trên hàng 0
+    assert!(h.app().clicked.is_empty(), "{:?}", h.app().clicked);
+    assert_eq!(h.ui_app().runtime().capture().owner(), None);
+    assert!(!pressed_of(&h, &sv()));
 }
 
 #[test]

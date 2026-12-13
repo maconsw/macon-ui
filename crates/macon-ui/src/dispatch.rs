@@ -69,6 +69,9 @@
 //! - Hover vào/ra cập nhật `UiRuntime::hovered`; `set_cursor` chỉ gọi khi hình đổi. Khi hover không đổi
 //!   thì không cấp phát. Đang capture (kéo), hover vẫn đi theo widget dưới con trỏ (nút đang kéo hiện nhấn
 //!   khi con trỏ ở trong nó, nhả khi ra ngoài); hình con trỏ theo chủ capture.
+//! - **Một hàm** `pointer_target(p)` (`Scrollbar` / `Widget` / `None`, theo thứ tự vẽ: thanh cuộn của `ScrollView` che
+//!   widget bên dưới trong dải) dùng chung cho hover, hình con trỏ, nhấn, nhả, nút giữa và con lăn; bảng hành động ×
+//!   vị trí × capture ở `changes/U7.md` (r5). Dưới thanh cuộn không hover, không click, không có vùng tab.
 //! - Nhấn nút chính: nếu đích focus được thì nhận focus (đích không focus được, hoặc nhấn vào chỗ trống, thì
 //!   không đổi focus), rồi `PointerCapture::begin`. Nhả trên đúng widget đó mà vẫn nằm trong nó là click.
 //! - `click_count` dùng **hẹn giờ 500 ms** của UI (`Context` không có `now()`; hẹn nội bộ không tới app): nhấn
@@ -92,7 +95,7 @@
 //!   `typography.scroll_line_height`, `Points` là dp. `y` dương (quy ước winit) là xem về đầu nội dung. Không widget nào
 //!   nhận (hoặc `ScrollView` mà chỉ có `x`) thì chuyển tiếp cho app như trước U7.
 //! - **Thanh cuộn** (con trượt 6 dp sát mép phải, vẽ đè lên nội dung nên thắng mọi widget bên dưới nó, kể cả thanh tab
-//!   nằm trong `ScrollView`: hit-test theo thứ tự vẽ ngược, xem `scrollbar_at`): nhấn nút
+//!   nằm trong `ScrollView`: hit-test theo thứ tự vẽ ngược, xem `pointer_target`): nhấn nút
 //!   chính trên con trượt bắt đầu kéo bằng pointer capture (chủ capture là `ScrollView`; vẫn kéo được khi con trỏ
 //!   ra ngoài dải, kể cả ra ngoài cửa sổ); nhấn trên phần còn lại của dải thì con trượt nhảy về giữa con trỏ rồi kéo
 //!   tiếp được. Lần kéo kết thúc khi nhả, mất focus cửa sổ (capture bị huỷ) hoặc có lần nhấn mới. Lần kéo dùng hình học
@@ -869,19 +872,17 @@ pub(crate) fn sync_pointer<Msg>(
     frames: &TabFrames,
     with_pressed: bool,
 ) -> bool {
-    let under = input
-        .pointer
-        .and_then(|p| index.hit(p))
-        .filter(|node| !node.disabled);
+    // Dưới dải thanh cuộn không có widget nào để hover (`pointer_target`): cùng quy tắc với nhấn và nhả.
+    let under = match input.pointer.map(|p| pointer_target(index, p)) {
+        Some(PointerTarget::Widget(node)) => Some(node),
+        Some(PointerTarget::Scrollbar(_) | PointerTarget::None) | None => None,
+    };
     // Không cấp phát khi hover không đổi (đa số `PointerMoved`): chỉ clone `WidgetId` khi thật sự đổi.
     let under_id = under.map(|node| &node.id);
     let mut changed = runtime.hovered() != under_id && runtime.set_hover(under_id.cloned());
     if let (Some(node), Some(p)) = (under, input.pointer)
         && let Some(frame) = frames.get(&node.id)
-        && tab_point(index, p)
-            .and_then(|p| frame.tab_at(p))
-            .map(|t| t.index)
-            != frame.hovered
+        && frame.tab_at(p).map(|t| t.index) != frame.hovered
     {
         changed = true;
     }
@@ -1006,12 +1007,11 @@ fn press<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
         changed |= set_pressed(env.runtime, &stale, false);
     }
     // Thanh cuộn vẽ đè lên nội dung nên được xét trước mọi widget bên dưới nó, kể cả thanh tab nằm trong `ScrollView`
-    // (thứ tự vẽ ngược, `scrollbar_at`): nhấn trên thanh cuộn thì thanh tab không nhận lần nhấn này.
-    let scrollbar = scrollbar_at(index, position);
-    let hit = if scrollbar.is_some() {
-        None
-    } else {
-        index.hit(position).filter(|node| !node.disabled)
+    // (`pointer_target`, thứ tự vẽ ngược): nhấn trên thanh cuộn thì widget bên dưới không nhận lần nhấn này.
+    let (scrollbar, hit) = match pointer_target(index, position) {
+        PointerTarget::Scrollbar(node) => (Some(node), None),
+        PointerTarget::Widget(node) => (None, Some(node)),
+        PointerTarget::None => (None, None),
     };
     // Thanh tab: đích (loại vùng, khoá tab) đọc từ **khung đã vẽ**, không tính lại từ state (hover, độ lệch) có thể
     // đã đi trước hình trên màn hình. Nhấn nút chính là "nhấn nút khác" với lần nhấn giữa đang giữ (kể cả nhấn trên
@@ -1064,10 +1064,12 @@ fn release<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
     };
     env.runtime.capture_mut().release(&owner);
     set_pressed(env.runtime, &owner, false);
-    // Click: nhả trên đúng chủ capture và vẫn ở trong nó.
-    let clicked = index
-        .hit(position)
-        .filter(|node| !node.disabled && node.id == owner);
+    // Click: nhả trên đúng chủ capture và vẫn ở trong nó, **ngoài dải thanh cuộn** (`pointer_target`: cùng quy tắc với
+    // hover và nhấn; nhấn trên nút rồi rê vào dải thanh cuộn đè lên nút mà nhả thì không phải click).
+    let clicked = match pointer_target(index, position) {
+        PointerTarget::Widget(node) if node.id == owner => Some(node),
+        PointerTarget::Widget(_) | PointerTarget::Scrollbar(_) | PointerTarget::None => None,
+    };
     let messages = match clicked {
         None => Vec::new(),
         Some(node) => match &node.behavior {
@@ -1093,11 +1095,11 @@ fn scroll_offset(runtime: &UiRuntime, id: &WidgetId) -> f32 {
 }
 
 /// `p` nếu nó có thể chạm vùng con của một thanh tab; `None` khi `p` nằm trên thanh cuộn của một `ScrollView`
-/// (`scrollbar_at`). Thanh cuộn vẽ **sau** mọi hậu duệ của `ScrollView` (U7), nên theo thứ tự vẽ ngược nó che thanh tab
+/// (`pointer_target`). Thanh cuộn vẽ **sau** mọi hậu duệ của `ScrollView` (U7), nên theo thứ tự vẽ ngược nó che thanh tab
 /// bên trong: ở đó không tab nào được hover, nhấn, nhả, nhấn nút giữa hay cuộn dải, dù khung đã vẽ của thanh tab vẫn
 /// có vùng dưới thanh cuộn (thanh tab vẫn được vẽ ở đó, dưới thanh cuộn).
 fn tab_point<Msg>(index: &InputIndex<Msg>, p: Point) -> Option<Point> {
-    scrollbar_at(index, p).is_none().then_some(p)
+    (!matches!(pointer_target(index, p), PointerTarget::Scrollbar(_))).then_some(p)
 }
 
 /// Ngay **trước** khi vẽ một khung: tab hover của khung sắp vẽ (`WidgetState::hover_part` của thanh đang hover) là
@@ -1162,8 +1164,8 @@ fn tab_click<Msg: Clone>(
     let Some(frame) = env.frames.get(&node.id).filter(|_| id == node.id) else {
         return Vec::new();
     };
-    let Some(hit) = tab_point(env.index, position).and_then(|p| frame.release_at(&target, p))
-    else {
+    // `release` đã kiểm `pointer_target(position)` là chính thanh này (ngoài dải thanh cuộn).
+    let Some(hit) = frame.release_at(&target, position) else {
         return Vec::new();
     };
     // Khung và cây là của cùng một lần dựng; kiểm lại khoá cho chắc trước khi lấy thông điệp theo chỉ số.
@@ -1191,11 +1193,11 @@ fn middle_button<Msg: Clone>(
     position: Point,
 ) -> Routed<Msg> {
     let index = env.index;
-    // Thanh cuộn của một `ScrollView` vẽ đè lên thanh tab: dưới nó không có vùng tab nào (`tab_point`).
-    let bar_under = index
-        .hit(position)
-        .filter(|node| !node.disabled && matches!(node.behavior, Behavior::TabBar(_)))
-        .filter(|_| tab_point(index, position).is_some());
+    // Thanh cuộn của một `ScrollView` vẽ đè lên thanh tab: dưới nó không có vùng tab nào (`pointer_target`).
+    let bar_under = match pointer_target(index, position) {
+        PointerTarget::Widget(node) if matches!(node.behavior, Behavior::TabBar(_)) => Some(node),
+        PointerTarget::Widget(_) | PointerTarget::Scrollbar(_) | PointerTarget::None => None,
+    };
     match state {
         ButtonState::Pressed => {
             let armed = bar_under.and_then(|node| {
@@ -1410,7 +1412,7 @@ pub(crate) fn scroll<Msg: Clone>(
     let index = env.index;
     let lo = index.range().start;
     // Con trỏ trên thanh cuộn của `ScrollView` tổ tiên: thanh tab bên dưới bị che, sự kiện đi thẳng lên `ScrollView`.
-    let covered = tab_point(index, position).is_none();
+    let covered = matches!(pointer_target(index, position), PointerTarget::Scrollbar(_));
     let mut current = index.top_at(position);
     while let Some(i) = current {
         let node = &index.nodes[i];
@@ -1455,6 +1457,29 @@ pub(crate) fn scroll<Msg: Clone>(
         current = node.parent.filter(|&parent| parent >= lo);
     }
     Routed::forward()
+}
+
+/// Thứ nằm dưới con trỏ tại `p`, theo thứ tự **vẽ** (ngược): kết quả duy nhất mà hover, hình con trỏ, nhấn, nhả, nút
+/// giữa và con lăn cùng dùng (không nơi nào khác gọi `InputIndex::hit` cho các việc này).
+enum PointerTarget<'a, Msg> {
+    /// Thanh cuộn của một `ScrollView` (không vô hiệu, có con trượt): vẽ sau mọi hậu duệ nên che mọi widget bên dưới
+    /// trong dải. Không hover, không click, không đếm nhấp; nhấn bắt đầu kéo.
+    Scrollbar(&'a InputNode<Msg>),
+    /// Đích con trỏ ngoài thanh cuộn (`InputIndex::hit`), không vô hiệu.
+    Widget(&'a InputNode<Msg>),
+    /// Không có gì: chỗ trống, hoặc nút vô hiệu (chặn phần bên dưới nhưng không nhận gì).
+    None,
+}
+
+/// Tính [`PointerTarget`] tại `p`: thanh cuộn thắng widget bên dưới nó (`scrollbar_at`), không thì đích con trỏ.
+fn pointer_target<Msg>(index: &InputIndex<Msg>, p: Point) -> PointerTarget<'_, Msg> {
+    if let Some(node) = scrollbar_at(index, p) {
+        return PointerTarget::Scrollbar(node);
+    }
+    match index.hit(p) {
+        Some(node) if !node.disabled => PointerTarget::Widget(node),
+        Some(_) | None => PointerTarget::None,
+    }
 }
 
 /// `ScrollView` có thanh cuộn nhận nhấn tại `p`. Thanh cuộn vẽ đè lên nội dung nên thắng mọi widget bên dưới, và
