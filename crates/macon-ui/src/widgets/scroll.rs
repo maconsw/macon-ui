@@ -64,6 +64,7 @@ use crate::layouts::{LayoutNode, LayoutTree};
 use crate::paint::{Painter, focus_ring_box};
 use crate::runtime::UiRuntime;
 use crate::themes::Theme;
+use crate::widgets::list;
 
 /// Yêu cầu cuộn vào tầm nhìn đang chờ lần chốt khung kế tiếp (tối đa một cho cả cây; xem mục "Phân xử").
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -219,7 +220,13 @@ pub(crate) fn apply_request(
     };
     let nodes = layout.nodes();
     let mut rect = if runtime.focused() == Some(&target) {
-        focus_ring_box(node.rect, theme, scale)
+        // Danh sách: hộp là hàng hoạt động (cùng hàm với vòng focus đã vẽ, `list::active_row`/`ring_box`), không phải cả
+        // danh sách (cao hàng nghìn dp).
+        let active = runtime.state(&target).and_then(|s| s.active_item.as_ref());
+        match list::active_row(layout, node, active) {
+            Some(row) => list::ring_box(row.rect),
+            None => focus_ring_box(node.rect, theme, scale),
+        }
     } else {
         node.rect
     };

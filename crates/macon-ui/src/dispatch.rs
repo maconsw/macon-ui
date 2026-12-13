@@ -279,6 +279,7 @@ use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
 use crate::widgets::canvas::{Canvas, CanvasEvent, EventCtx, Life, ime_area_absolute, translate};
+use crate::widgets::list::{self, Candidate, EntryFacts, ListKey};
 use crate::widgets::scroll::ScrollIntent;
 use crate::widgets::tabs::{TabBar, TabFrame, TabFrames, TabHit, TabResponse, TabTarget};
 
@@ -314,6 +315,12 @@ pub(crate) enum Behavior<Msg> {
     /// Thanh tab: nhấp, nút giữa, con lăn và phím theo các hàm thuần của `TabBar` (mục "Thanh tab" ở `//!`).
     /// Là bản sao của thanh trong cây (O(số tab) mỗi lần dựng khung, cùng bậc với `view` dựng thanh).
     TabBar(Box<TabBar<Msg>>),
+    /// Danh sách (`list`): phím điều hướng theo `widgets::list::respond`, mục hoạt động ở `WidgetState::active_item`
+    /// (mục "Danh sách" ở `//!`). Các hàng là con của nó trong chỉ mục.
+    List,
+    /// Một hàng của danh sách: nhấp (chọn, kích hoạt khi nhấp đúp, thu/mở nhóm) theo `widgets::list::click`. Chỉ giữ dữ kiện
+    /// input (khoá, thông điệp), không giữ chữ hiển thị.
+    ListEntry(Box<EntryFacts<Msg>>),
 }
 
 /// Không có nhánh `_`: thêm biến thể mới ở `ElementKind` phải thêm nhánh ở đây (quy tắc điểm nối).
@@ -332,6 +339,8 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>) -> Behavior<Msg> {
         },
         ElementKind::ScrollView => Behavior::Scroll,
         ElementKind::TabBar(bar) => Behavior::TabBar(Box::new(bar.clone())),
+        ElementKind::List => Behavior::List,
+        ElementKind::ListEntry(entry) => Behavior::ListEntry(Box::new(EntryFacts::from(entry))),
         ElementKind::Label { .. }
         | ElementKind::Panel
         | ElementKind::Row
@@ -569,16 +578,19 @@ impl<Msg: Clone> InputIndex<Msg> {
             // Nhận nút chính và phát gì đó: nút bấm, thanh tab, và canvas có bộ nhận (kể cả `focusable(false)`).
             // Canvas chỉ có hình con trỏ thì không, như nhãn chỉ có `cursor_icon`.
             let clickable = match &behavior {
-                Behavior::Button { .. } | Behavior::TabBar(_) => true,
+                Behavior::Button { .. } | Behavior::TabBar(_) | Behavior::ListEntry(_) => true,
                 Behavior::Canvas(canvas) => canvas.on_event.is_some(),
-                // Nút `modal` là đích con trỏ (scrim, `target` dưới đây) nhưng không phải widget tương tác.
-                Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } => false,
+                // Nút `modal` là đích con trỏ (scrim, `target` dưới đây) nhưng không phải widget tương tác. Danh sách tự nó
+                // chỉ tương tác khi focus được (các hàng của nó là đích nhấp).
+                Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } | Behavior::List => {
+                    false
+                }
             };
             let interactive = clickable || focusable;
             // Mặc định của loại widget: nút và thanh tab là bàn tay; canvas theo `Canvas::cursor`, giữ thêm phím của
             // `Canvas::key_capture`, và là đích con trỏ khi có bộ nhận hoặc hình con trỏ riêng.
             let (default_cursor, kind_capture, kind_target) = match &behavior {
-                Behavior::Button { .. } | Behavior::TabBar(_) => {
+                Behavior::Button { .. } | Behavior::TabBar(_) | Behavior::ListEntry(_) => {
                     (CursorIcon::Pointer, KeyCapture::NONE, false)
                 }
                 Behavior::Canvas(canvas) => (
@@ -586,7 +598,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                     canvas.key_capture,
                     canvas.on_event.is_some() || canvas.cursor != CursorIcon::Default,
                 ),
-                Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } => {
+                Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } | Behavior::List => {
                     (CursorIcon::Default, KeyCapture::NONE, false)
                 }
             };
@@ -653,6 +665,49 @@ impl<Msg> InputIndex<Msg> {
     /// Nút của widget `id`.
     pub fn node(&self, id: &WidgetId) -> Option<&InputNode<Msg>> {
         self.by_id.get(id).map(|&i| &self.nodes[i])
+    }
+
+    /// Chỉ số của nút `id` trong `nodes`.
+    fn position(&self, id: &WidgetId) -> Option<usize> {
+        self.by_id.get(id).copied()
+    }
+
+    /// Danh sách chứa hàng `node`: cha trực tiếp của nó nếu là danh sách (hàng đứng một mình thì không có).
+    fn list_of(&self, node: &InputNode<Msg>) -> Option<&InputNode<Msg>> {
+        node.parent
+            .map(|parent| &self.nodes[parent])
+            .filter(|parent| matches!(parent.behavior, Behavior::List))
+    }
+
+    /// Widget nhận focus khi nhấn chuột vào `node`: chính nó nếu focus được; hàng danh sách thì danh sách chứa nó (hàng
+    /// không focus được: danh sách là một điểm dừng). **Chỗ duy nhất** quyết định ai nhận focus khi nhấn.
+    fn focus_owner<'a>(&'a self, node: &'a InputNode<Msg>) -> Option<&'a InputNode<Msg>> {
+        match node.behavior {
+            Behavior::ListEntry(_) => self.list_of(node).filter(|list| list.focusable),
+            Behavior::Inert
+            | Behavior::Button { .. }
+            | Behavior::Modal { .. }
+            | Behavior::Canvas(_)
+            | Behavior::Scroll
+            | Behavior::TabBar(_)
+            | Behavior::List => Some(node).filter(|node| node.focusable),
+        }
+    }
+
+    /// Các hàng của danh sách ở chỉ số `list` (con trực tiếp là hàng), theo thứ tự cây.
+    fn rows(&self, list: usize) -> Vec<(&InputNode<Msg>, &EntryFacts<Msg>)> {
+        let end = self.nodes[list].end;
+        self.nodes[list + 1..end]
+            .iter()
+            .filter(|node| node.parent == Some(list))
+            .filter_map(|node| {
+                if let Behavior::ListEntry(facts) = &node.behavior {
+                    Some((node, &**facts))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     fn range(&self) -> Range<usize> {
@@ -796,6 +851,10 @@ pub(crate) struct InputState {
     pub scrolled_by_key: bool,
     /// Lần nhấn nút chính và nút giữa đang giữ trên thanh tab (máy trạng thái ở [`TabPresses`]).
     presses: TabPresses,
+    /// Lần nhấn nút chính đang giữ trên một hàng danh sách: hàng và số lần nhấp của chuỗi (1 là nhấp đơn, 2 là nhấp đúp)
+    /// tại lúc nhấn, để lần nhả tính cú nhấp (`widgets::list::click`). Số đếm ghi **lúc nhấn** vì hẹn giờ của chuỗi có thể đã
+    /// hết khi nhả (giữ chuột quá 500 ms).
+    row_press: Option<(WidgetId, u32)>,
     /// `Resized` của khung vừa vẽ còn chờ giao ([`next_transition`]); `UiApp` đặt sau `draw`.
     pub sizes: Option<PendingSizes>,
 }
@@ -895,6 +954,7 @@ impl Default for InputState {
             scroll_drag: None,
             scrolled_by_key: false,
             presses: TabPresses::default(),
+            row_press: None,
             sizes: None,
         }
     }
@@ -1429,7 +1489,7 @@ fn drop_click<Msg>(env: &mut Env<'_, Msg>) {
 
 /// Ghi một lần nhấn trên đời `target`: đếm tiếp nếu cùng **đời** (id và thế hệ) và hẹn còn, không thì về 1; hẹn
 /// lại 500 ms. Widget bị đặt lại cùng id là đời mới, nên lần nhấn đầu trên nó là lần 1.
-fn register_click<Msg>(env: &mut Env<'_, Msg>, target: Life) {
+fn register_click<Msg>(env: &mut Env<'_, Msg>, target: Life) -> u32 {
     let (count, previous) = env.runtime.canvas_life_mut().press_on(&target);
     if let Some(timer) = previous {
         cancel_ui_timer(env, timer);
@@ -1441,6 +1501,7 @@ fn register_click<Msg>(env: &mut Env<'_, Msg>, target: Life) {
             .canvas_life_mut()
             .open_chain(target, count, timer);
     }
+    count
 }
 
 fn press<Msg: Clone>(
@@ -1451,6 +1512,7 @@ fn press<Msg: Clone>(
     let index = env.index;
     let mut changed = false;
     env.input.scroll_drag = None;
+    env.input.row_press = None;
     // Lần nhả trước bị mất (nhả ngoài cửa sổ): bỏ capture cũ trước khi bắt đầu cái mới.
     let stale = env.runtime.capture_mut().press_while_captured();
     if let Some(stale) = &stale {
@@ -1476,6 +1538,8 @@ fn press<Msg: Clone>(
         | Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Canvas(_)
+        | Behavior::List
+        | Behavior::ListEntry(_)
         | Behavior::Scroll => None,
     });
     env.input.presses.cancel(TabButton::Middle);
@@ -1488,13 +1552,25 @@ fn press<Msg: Clone>(
         Some(node) => {
             // Chỉ widget tương tác (nút, widget focus được, canvas có bộ nhận) mới đếm nhấp; đích chỉ có hình con trỏ
             // thì cắt chuỗi nhấp.
-            if node.interactive {
-                register_click(env, life_of_node(node));
+            let count = if node.interactive {
+                register_click(env, life_of_node(node))
             } else {
                 drop_click(env);
+                0
+            };
+            // Một hàng danh sách không focus được: danh sách chứa nó nhận focus (`focus_owner`, chỗ duy nhất).
+            if let Some(owner) = index.focus_owner(node) {
+                user_focus(env, Some(owner.id.clone()));
             }
-            if node.focusable {
-                user_focus(env, Some(node.id.clone()));
+            // Hàng thành mục hoạt động ngay lúc nhấn (như focus), và nhớ số lần nhấp cho lần nhả. Không cuộn: cuộn giữa
+            // lúc nhấn và nhả làm hàng dời khỏi dưới con trỏ (`user_focus` đã huỷ yêu cầu cuộn do focus).
+            if let Behavior::ListEntry(facts) = &node.behavior {
+                if let Some(list) = index.list_of(node) {
+                    changed |= env
+                        .runtime
+                        .set_active_item(&list.id, Some(facts.key.clone()));
+                }
+                env.input.row_press = Some((node.id.clone(), count));
             }
             // Vừa bỏ capture cũ nên `begin` không thể lỗi; nếu lỗi thì bỏ qua, không có gì để nhấn.
             if env.runtime.capture_mut().begin(node.id.clone()).is_ok() {
@@ -1532,6 +1608,7 @@ fn release<Msg: Clone>(
     let index = env.index;
     env.input.scroll_drag = None;
     let tab_press = env.input.presses.release(TabButton::Primary);
+    let row_press = env.input.row_press.take();
     let Some(owner) = env.runtime.capture().owner().cloned() else {
         sync_and_redraw(env);
         return Routed::consumed();
@@ -1556,10 +1633,16 @@ fn release<Msg: Clone>(
         None => Vec::new(),
         Some(node) => match &node.behavior {
             Behavior::TabBar(bar) => tab_click(env, node, bar, position, tab_press),
+            // Cú nhấp trên hàng danh sách: lần nhấn phải là của chính hàng này (chủ capture đã khớp `node.id == owner`).
+            Behavior::ListEntry(facts) => match row_press {
+                Some((id, count)) if id == node.id => list::click(facts, count),
+                Some(_) | None => Vec::new(),
+            },
             Behavior::Inert
             | Behavior::Button { .. }
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
+            | Behavior::List
             | Behavior::Scroll => activation_messages(node),
         },
     };
@@ -1622,6 +1705,8 @@ pub(crate) fn commit_hover<Msg>(
             | Behavior::Button { .. }
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
+            | Behavior::List
+            | Behavior::ListEntry(_)
             | Behavior::Scroll => None,
         });
     runtime.set_hover_part(part);
@@ -1787,9 +1872,13 @@ fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
         Behavior::Modal { on_dismiss, .. } => on_dismiss.iter().cloned().collect(),
         // Nhấp vào thanh tab phụ thuộc vị trí (`tab_click`); phím đi qua `key_action`. `ScrollView` và canvas không
         // phát gì (canvas nhận lần nhấn qua bộ nhận của nó).
-        Behavior::TabBar(_) | Behavior::Inert | Behavior::Canvas(_) | Behavior::Scroll => {
-            Vec::new()
-        }
+        // Danh sách: phím qua `list_key`, nhấp qua `list::click` (cần số lần nhấp); không có thông điệp kích hoạt chung.
+        Behavior::TabBar(_)
+        | Behavior::Inert
+        | Behavior::Canvas(_)
+        | Behavior::List
+        | Behavior::ListEntry(_)
+        | Behavior::Scroll => Vec::new(),
     }
 }
 
@@ -1802,6 +1891,7 @@ pub(crate) fn window_focus_lost<Msg>(env: &mut Env<'_, Msg>) {
     }
     drop_click(env);
     env.input.presses.cancel_all();
+    env.input.row_press = None;
     // Lần nhả của các phím đang giữ có thể không bao giờ tới; yêu cầu focus đang chờ cũng bị huỷ.
     env.input.keyboard.window_focus_lost();
 }
@@ -1854,6 +1944,67 @@ pub(crate) fn frame_committed<Msg>(
         if usable == Some(false) {
             input.presses.cancel(button);
         }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Danh sách
+// ---------------------------------------------------------------------------------------------
+
+/// Một phím của danh sách `node` đang focus: **chỗ duy nhất** đổi mục hoạt động bằng bàn phím và là nơi lần nhấn
+/// (`key_action`) lẫn lần lặp (`route_key_repeat`) cùng đi qua. Tính hàng hoạt động ([`list::resolve_active`]) trên các hàng
+/// của khung đã chốt (kể cả hàng đã cuộn khỏi khung: bàn phím đi qua cả danh sách), áp `list::respond`, ghi hàng hoạt động
+/// mới qua setter (H5) và báo cho bộ phân xử cuộn **cùng nguồn với Tab**: `ScrollIntent::KeyboardFocus(danh sách)`, nên
+/// `widgets::scroll::apply_request` đưa hàng hoạt động (`list::active_row`) vào khung ở khung kế; danh sách không tự cuộn.
+/// Trả thông điệp phát ra.
+fn list_navigate<Msg: Clone>(
+    env: &mut Env<'_, Msg>,
+    node: &InputNode<Msg>,
+    key: ListKey,
+) -> Vec<Msg> {
+    let index = env.index;
+    let Some(at) = index.position(&node.id) else {
+        return Vec::new();
+    };
+    let rows = index.rows(at);
+    let facts: Vec<&EntryFacts<Msg>> = rows.iter().map(|(_, facts)| *facts).collect();
+    let candidates: Vec<Candidate<'_>> = facts.iter().map(|facts| facts.candidate()).collect();
+    let stored = env
+        .runtime
+        .state(&node.id)
+        .and_then(|state| state.active_item.clone());
+    let Some(active) = list::resolve_active(&candidates, stored.as_ref()) else {
+        return Vec::new();
+    };
+    let outcome = list::respond(&facts, active, key);
+    if let Some(row) = facts.get(outcome.active) {
+        env.runtime.set_active_item(&node.id, Some(row.key.clone()));
+    }
+    env.runtime
+        .scroll_intent(ScrollIntent::KeyboardFocus(node.id.clone()));
+    env.host.request_redraw();
+    outcome.messages
+}
+
+/// Sau khi dựng chỉ mục của một khung: làm cho `WidgetState::active_item` của mọi danh sách **luôn trỏ vào một hàng đang
+/// có** (`list::resolve_active`: khoá đã lưu nếu còn, không thì mục đang chọn đầu tiên, không thì hàng đầu tiên; rỗng thì
+/// `None`). Chỗ ghi thứ hai (cạnh thao tác của người dùng ở `press`, `list_navigate`) và là chỗ duy nhất app thay đổi hàng
+/// hoạt động gián tiếp (mục bị xoá, nhóm thu, danh sách mới). Vẽ vòng focus và cuộn-vào-khung chỉ đọc giá trị này. O(số
+/// hàng) mỗi khung.
+pub(crate) fn settle_active<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) {
+    for (at, node) in index.nodes.iter().enumerate() {
+        if !matches!(node.behavior, Behavior::List) {
+            continue;
+        }
+        let rows = index.rows(at);
+        let candidates: Vec<Candidate<'_>> =
+            rows.iter().map(|(_, facts)| facts.candidate()).collect();
+        let stored = runtime
+            .state(&node.id)
+            .and_then(|state| state.active_item.as_ref());
+        let resolved =
+            list::resolve_active(&candidates, stored).map(|row| candidates[row].key.clone());
+        runtime.set_active_item(&node.id, resolved);
     }
 }
 
@@ -1982,7 +2133,11 @@ pub(crate) fn scroll<Msg: Clone>(
                     }
                 }
                 // Nút `modal` (scrim) không cuộn; nó là gốc của phạm vi nên lần leo dừng ở đó (U-OVERLAY).
-                Behavior::Inert | Behavior::Button { .. } | Behavior::Modal { .. } => {}
+                Behavior::Inert
+                | Behavior::Button { .. }
+                | Behavior::Modal { .. }
+                | Behavior::List
+                | Behavior::ListEntry(_) => {}
             }
         }
         current = node.parent.filter(|&parent| parent >= lo);
@@ -2202,9 +2357,12 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
             ) && is_plain(modifiers)
         }
         Behavior::TabBar(bar) => !matches!(bar.key(key, &modifiers), TabResponse::Ignored),
+        Behavior::List => list::list_key(key, &modifiers).is_some(),
         // Esc của modal là bước 1.6 (sau widget đang focus), không phải hành động riêng của nút `modal`.
         // Canvas không tự xử lý phím: phím tới nó được chuyển tiếp rồi giao cho bộ nhận qua cổng (`take_canvas_input`).
-        Behavior::Modal { .. } | Behavior::Inert | Behavior::Canvas(_) => false,
+        Behavior::Modal { .. } | Behavior::Inert | Behavior::Canvas(_) | Behavior::ListEntry(_) => {
+            false
+        }
     }
 }
 
@@ -2220,6 +2378,8 @@ fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
         Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
+        | Behavior::List
+        | Behavior::ListEntry(_)
         | Behavior::TabBar(_) => false,
     }
 }
@@ -2244,9 +2404,13 @@ fn key_action<Msg: Clone>(
             scroll_key(env, node, key);
             Vec::new()
         }
+        Behavior::List => list::list_key(key, &modifiers)
+            .map(|list_key| list_navigate(env, node, list_key))
+            .unwrap_or_default(),
         Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Inert
+        | Behavior::ListEntry(_)
         | Behavior::Canvas(_) => activation_messages(node),
     })
 }
@@ -2396,10 +2560,28 @@ fn route_key_repeat<Msg: Clone>(
                 && let Some(node) = index.node(target)
                 && !node.disabled
                 && !node.empty
-                && matches!(node.behavior, Behavior::Scroll)
-                && handles_key(node, key, modifiers)
             {
-                scroll_key(env, node, key);
+                match &node.behavior {
+                    Behavior::Scroll if handles_key(node, key, modifiers) => {
+                        scroll_key(env, node, key)
+                    }
+                    // Giữ ↑/↓/Home/End trên danh sách thì dời mục hoạt động tiếp (cùng hàm với lần nhấn); Enter, Space,
+                    // ←/→ không lặp (không kích hoạt hay thu/mở lại).
+                    Behavior::List => {
+                        if let Some(list_key) =
+                            list::list_key(key, &modifiers).filter(|k| k.moves())
+                        {
+                            list_navigate(env, node, list_key);
+                        }
+                    }
+                    Behavior::Scroll
+                    | Behavior::Inert
+                    | Behavior::Button { .. }
+                    | Behavior::Modal { .. }
+                    | Behavior::Canvas(_)
+                    | Behavior::ListEntry(_)
+                    | Behavior::TabBar(_) => {}
+                }
             }
             Routed::consumed()
         }
@@ -2479,6 +2661,8 @@ fn ready_for_keys<Msg>(runtime: &UiRuntime, node: &InputNode<Msg>) -> bool {
         | Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
+        | Behavior::List
+        | Behavior::ListEntry(_)
         | Behavior::TabBar(_) => true,
     }
 }
@@ -2499,6 +2683,8 @@ fn canvas_of<'a, Msg>(
         | Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
+        | Behavior::List
+        | Behavior::ListEntry(_)
         | Behavior::TabBar(_) => None,
     }
 }

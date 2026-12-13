@@ -457,6 +457,8 @@ fn build_frame<Msg: Clone>(
     scroll::sync_offsets(runtime, &tree_layout);
     // Từ đây không còn lỗi nào: chỉ mục input, focus đang chờ và hover được chốt cùng khung.
     let mut index = InputIndex::build(tree, &tree_layout, runtime);
+    // Hàng hoạt động của mọi danh sách trỏ vào một hàng đang có (mục bị xoá, nhóm thu...) trước khi focus, cuộn và vẽ đọc nó.
+    dispatch::settle_active(&index, runtime);
     // Tab chọn nằm trong dải đã vẽ (reset, chèn tab, tab chọn đổi...), trừ độ lệch người dùng đã chọn. Cuộn của
     // `ScrollView` (kể cả lần layout lại do `apply_request` dưới đây) chỉ dời thanh theo chiều dọc, không đổi hình học
     // của dải, nên một lần là đủ.
