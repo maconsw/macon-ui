@@ -158,8 +158,13 @@ Còn chờ (không làm được trong phạm vi ghép U6):
   layout mặc định Fill; clip lồng của painter được giữ và quá sâu là lỗi; vòng focus; golden `grid_4x3`; K1 (hai cách), K2, K3, K4, K5,
   K7 (focus, hover, pressed), `window_focused`; painter mới cùng khoá không chạy; hai canvas độc lập; T-C1, T-C2, T-C3 trên `Harness`;
   `Element` với canvas là `Clone + PartialEq + Debug + Send + Sync`.
-- `src/widgets/canvas.rs` (11 test đơn vị): toạ độ cục bộ (kể cả ngoài canvas), phím/`Text`/IME chỉ khi focus, `WindowFocus`/`CaptureLost`,
+- `src/widgets/canvas.rs` (13 test đơn vị): toạ độ cục bộ (kể cả ngoài canvas), phím/`Text`/IME chỉ khi focus, `WindowFocus`/`CaptureLost`,
   `focusable` mặc định, `emit`, `Resized` một lần, vùng IME tuyệt đối không báo lại, `retain`, khoá bộ nhớ đệm, giao hình chữ nhật.
+- Sau Codex canvas-r1 (đỏ trước khi sửa, chạy ở home1): `k1_canvas_under_an_ancestor_that_changes_kind_runs_the_painter_again`,
+  `a_canvas_reset_by_an_ancestor_kind_change_hears_its_size_again`, `a_new_press_that_recaptures_the_same_canvas_reports_the_lost_drag_first`,
+  `a_non_finite_or_non_positive_scale_factor_is_ignored_and_does_not_loop` (NaN, ±inf, 0, âm),
+  `the_ime_area_the_host_really_holds_is_one_state_shared_by_the_app_and_the_canvas` (A, B, A); thêm
+  `a_key_release_follows_its_press_to_the_canvas_after_the_focus_moved` (khoá hành vi đã có, xanh từ đầu).
 - `src/invalidation.rs`: 11 hàng canvas trong bảng (2 hàng `kind.canvas.key_capture` thêm khi ghép U6), `samples()` có canvas
   (8 biến thể); hàng `state.focused` và `interaction.*` của U6 giữ nguyên.
 - Chứng minh test sự kiện bắt được lỗi (đột biến `dispatch.rs` trên bản sao ở home1, `cargo test -p macon-ui --test canvas`):
