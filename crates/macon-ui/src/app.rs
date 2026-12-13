@@ -8,8 +8,9 @@
 //! [`UiApp`] cài `engine::platform::App` cho một [`Ui`] và là lõi của vòng lặp UI; [`run`] mở cửa sổ và chạy
 //! nó. Mỗi khung đi qua đường ống `view → reconcile → layout → paint → draw`:
 //! - `view` chỉ chạy **lười**, ở `RedrawRequested` khi có thay đổi (`dirty`), nhiều nhất một lần mỗi khung;
-//! - `RedrawRequested` **luôn** gọi `draw`, kể cả khi danh sách vẽ không đổi so với khung trước (chủ dự
-//!   án chưa cho áp dụng tối ưu bỏ qua `draw`);
+//! - `RedrawRequested` gọi `draw` mỗi khung khi [`UiApp::with_draw`] là `true` (mặc định), kể cả khi danh sách
+//!   vẽ không đổi so với khung trước (chủ dự án chưa cho áp dụng tối ưu bỏ qua `draw`); `with_draw(false)`
+//!   bỏ lời gọi đó (view, layout và paint vẫn chạy);
 //! - `Woken`, `Frame` và `Timer` của app không tự xin khung mới: app tự hẹn khung qua [`UiCx`].
 //!
 //! Sự kiện input (con trỏ, phím, văn bản, IME) đi vào cây widget trước (hit-test, hover, nhấp, focus, phím
@@ -379,8 +380,8 @@ impl TextMeasure for HostMeasure<'_> {
 /// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
 ///   có thể đã đổi trạng thái);
-/// - `RedrawRequested` dựng lại (`view`, `reconcile`, `layout`) khi có đánh dấu, luôn `paint` và luôn
-///   `draw` đúng một lần. Nếu dựng lỗi, khung giữ cây, layout và state runtime (kể cả capture) của khung tốt cuối (hoặc rỗng) và lỗi nằm ở
+/// - `RedrawRequested` dựng lại (`view`, `reconcile`, `layout`) khi có đánh dấu, luôn `paint` và, khi
+///   [`with_draw`](Self::with_draw) là `true` (mặc định), `draw` đúng một lần. Nếu dựng lỗi, khung giữ cây, layout và state runtime (kể cả capture) của khung tốt cuối (hoặc rỗng) và lỗi nằm ở
 ///   [`UiApp::last_error`].
 ///
 /// Chưa hỗ trợ đổi tiêu đề cửa sổ.
@@ -456,8 +457,9 @@ where
         }
     }
 
-    /// Experimental: `false`: không gọi `host.draw` (vẫn chạy `view`, `layout`, `paint`). Dùng cho test
-    /// headless thật không cần GPU. Mặc định `true`.
+    /// Experimental: `false`: chỉ không gọi `host.draw`, tức không gửi `DisplayList` tới bộ vẽ; `view`, `layout`
+    /// và `paint` vẫn chạy (danh sách vẫn được dựng rồi bỏ). Dùng cho test headless thật không cần GPU.
+    /// Mặc định `true`.
     #[must_use]
     pub fn with_draw(mut self, present: bool) -> Self {
         self.present = present;
@@ -483,6 +485,22 @@ where
     pub fn app_mut(&mut self) -> &mut A {
         self.dirty = true;
         &mut self.app
+    }
+
+    /// Chuẩn bị chạy lại trên một engine mới ([`run_scripted_app`](crate::testing::run_scripted_app)): bỏ hẹn giờ
+    /// nội bộ của UI (hạn nhấp đúp) và chuỗi nhấp gắn với chúng. Hẹn giờ thuộc engine của lượt trước và đã mất cùng
+    /// nó, trong khi `TimerId` đếm lại từ đầu ở engine mới: giữ lại thì id cũ trùng id hẹn giờ của app và UI
+    /// nuốt `Timer` của app (hoặc huỷ nhầm hẹn giờ đó khi nhấp). Layout, chỉ mục input, state widget và trạng
+    /// thái app được giữ.
+    pub(crate) fn begin_rerun(&mut self) {
+        self.ui_timers.clear();
+        self.input.forget_click_chain();
+    }
+
+    /// Experimental: Trả ứng dụng bên trong, bỏ phần còn lại của `UiApp` (runtime, layout, cây đã dựng). Dùng để
+    /// lấy lại trạng thái app sau một lần chạy test (xem [`run_scripted`](crate::testing::run_scripted)).
+    pub fn into_app(self) -> A {
+        self.app
     }
 
     /// Experimental: Runtime giữ state widget.
@@ -911,6 +929,74 @@ mod tests {
         assert!(app.last_error().is_none());
         assert!(app.runtime().state(&b).unwrap().pressed);
         assert_eq!(app.runtime().capture().owner(), Some(&b));
+    }
+
+    /// Một nút "inc" duy nhất: đủ để một cú nhấp đặt hẹn giờ nhấp đúp nội bộ của UI.
+    struct OneButton;
+
+    impl Ui for OneButton {
+        type Msg = u8;
+        fn update(&mut self, _: u8) {}
+        fn view(&self) -> Element<u8> {
+            Element::column(vec![Element::button("+1", 1).with_key("inc")])
+        }
+    }
+
+    /// Nhấp vào giữa nút "inc" (rê tới, nhấn, nhả) qua `FakeHost`.
+    fn click_inc(app: &mut UiApp<OneButton>, host: &mut FakeHost) {
+        let rect = app
+            .layout()
+            .get(&crate::id::WidgetId::from_keys(["inc"]))
+            .expect("nút inc có trong layout")
+            .rect;
+        let position = crate::engine::geometry::Point::new(
+            rect.origin.x + rect.size.width / 2.0,
+            rect.origin.y + rect.size.height / 2.0,
+        );
+        app.handle(PlatformEvent::PointerMoved { position }, host);
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            app.handle(
+                PlatformEvent::PointerButton {
+                    button: crate::engine::input::PointerButton::Primary,
+                    state,
+                    position,
+                },
+                host,
+            );
+        }
+    }
+
+    #[test]
+    fn a_scripted_run_that_fails_before_the_first_event_leaves_the_ui_timers_and_click_chain() {
+        let mut app = UiApp::new(OneButton).with_draw(false);
+        let mut host = FakeHost::new();
+        app.handle(
+            PlatformEvent::Resized {
+                size: Size::new(200.0, 100.0),
+                scale_factor: 1.0,
+            },
+            &mut host,
+        );
+        app.handle(PlatformEvent::RedrawRequested, &mut host);
+        click_inc(&mut app, &mut host);
+        assert_eq!(app.click_count(), 1);
+        assert_eq!(app.ui_timers.len(), 1, "hẹn giờ nhấp đúp đang treo");
+
+        // `duration` tràn `Instant`: engine trả `Error::Budget` trước khi giao sự kiện đầu tiên (và trước cả
+        // khi nạp font), nên không cần font hệ thống cho test này.
+        let err = crate::testing::run_scripted_app(
+            &mut app,
+            Size::new(200.0, 100.0),
+            Vec::new(),
+            Duration::MAX,
+        )
+        .expect_err("duration tràn Instant");
+        assert!(matches!(err, Error::Budget(_)), "{err:?}");
+        assert_eq!(app.ui_timers.len(), 1, "lỗi khởi tạo không được bỏ hẹn giờ");
+
+        // Chuỗi nhấp cũng còn: nhấp lần hai (cùng chỗ, chưa hết 500 ms) là lần nhấp thứ hai.
+        click_inc(&mut app, &mut host);
+        assert_eq!(app.click_count(), 2, "chuỗi nhấp không bị quên");
     }
 
     #[test]
