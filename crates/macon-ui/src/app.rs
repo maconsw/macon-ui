@@ -627,13 +627,24 @@ where
                             host.request_redraw();
                             return;
                         }
-                        dispatch::key_pressed(
+                        // `on_key` có thể đã đổi focus (`UiCx::focus`) rồi trả `Continue`: canvas nhận chuyển trạng thái
+                        // (`FocusLost`, `FocusGained`) TRƯỚC khi phím tới đích mới (vòng đời L7).
+                        let lead = dispatch::canvas_transitions(
+                            &self.index,
+                            None,
+                            &self.runtime,
+                            &mut self.input,
+                            host,
+                        );
+                        let mut routed = dispatch::key_pressed(
                             &mut env!(self, host),
                             key,
                             *physical,
                             *modifiers,
                             *repeat,
-                        )
+                        );
+                        routed.messages.splice(0..0, lead);
+                        routed
                     }
                     ButtonState::Released => {
                         dispatch::key_released(&mut env!(self, host), key, *physical)

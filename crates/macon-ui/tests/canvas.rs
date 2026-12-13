@@ -31,7 +31,7 @@ use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{FixedAdvanceMeasure, Insets, LayoutInput, LayoutTree, Length, layout};
 use macon_ui::paint::{PaintError, PaintInput, paint};
-use macon_ui::runtime::{EventFlow, Ui, UiRuntime};
+use macon_ui::runtime::{EventFlow, KeyPress, Ui, UiRuntime};
 use macon_ui::testing::{FakeHost, Harness, assert_golden, dump_display_list};
 use macon_ui::themes::Theme;
 use macon_ui::widgets::canvas::{Canvas, CanvasEvent, CanvasPaint};
@@ -953,6 +953,8 @@ struct Pad {
     button_focuses_canvas: bool,
     /// `Woken` tới thì app báo vùng này cho IME bằng `UiCx::set_ime_cursor_area`.
     ime_request: Option<Rect>,
+    /// `Ui::on_key` chuyển focus sang canvas bằng `UiCx::focus` rồi trả `Continue`.
+    on_key_focuses_canvas: bool,
 }
 
 impl Pad {
@@ -966,6 +968,7 @@ impl Pad {
             width: 100.0,
             button_focuses_canvas: false,
             ime_request: None,
+            on_key_focuses_canvas: false,
         }
     }
 }
@@ -1006,6 +1009,13 @@ impl Ui for Pad {
             cx.focus(&cid());
         }
         self.update(msg);
+    }
+
+    fn on_key(&mut self, _: &KeyPress, cx: &mut UiCx<'_>) -> EventFlow {
+        if self.on_key_focuses_canvas {
+            cx.focus(&cid());
+        }
+        EventFlow::Continue
     }
 
     fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
@@ -1792,6 +1802,32 @@ fn a_canvas_that_drops_its_ime_area_claims_it_again_after_the_app_moved_it() {
         host.inner.ime_area(),
         Some(canvas_area),
         "canvas khai báo lại A: host nhận A"
+    );
+}
+
+/// L7: `Ui::on_key` chuyển focus sang canvas rồi trả `Continue`: canvas nhận `FocusGained` trước phím đó (Codex canvas-r2).
+#[test]
+fn a_canvas_focused_by_on_key_hears_focus_gained_before_the_key() {
+    let mut h = pad(Pad {
+        on_key_focuses_canvas: true,
+        ..Pad::new()
+    });
+    drain(&mut h);
+    assert_eq!(h.focused(), None);
+    let a = Key::Character("a".into());
+    h.send(PlatformEvent::key(
+        a.clone(),
+        ButtonState::Pressed,
+        false,
+        none(),
+    ));
+    assert_eq!(h.focused(), Some(cid()));
+    let got = drain(&mut h);
+    assert_eq!(got.first(), Some(&CanvasEvent::FocusGained), "{got:?}");
+    assert_eq!(
+        keys(&got[1..]),
+        Some(vec![(a, ButtonState::Pressed)]),
+        "{got:?}"
     );
 }
 
