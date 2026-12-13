@@ -960,6 +960,40 @@ fn reveal_brings_any_tab_fully_into_the_strip_with_minimal_movement() {
     );
 }
 
+/// Codex tabs-r2 #4: ở thanh 72 dp dải tab (24 dp) hẹp hơn một tab (96 dp); trước đây `reveal(0)` từ 0 cho 72 (đẩy cả
+/// vùng nhãn ra khỏi dải) rồi gọi lại cho 0. Nay `reveal` idempotent ở mọi bề rộng; dải rộng ít nhất một tab thì tab
+/// thấy trọn, hẹp hơn thì mép trái tab nằm ở mép trái dải.
+#[test]
+fn reveal_is_idempotent_and_aligns_the_tab_start_when_the_strip_is_narrower_than_a_tab() {
+    let at_72 = Scene::light(many_tabs(30), 72.0).strip();
+    assert_eq!(at_72.reveal(0), 0.0);
+    assert_eq!(at_72.reveal(1), 96.0);
+    for width in [20.0, 71.0, 72.0, 143.0, 144.0, 600.0] {
+        let mut scene = Scene::light(many_tabs(30), width);
+        let max = scene.strip().max_scroll();
+        for index in [0usize, 1, 15, 29] {
+            for start in [0.0, 50.0, max / 2.0, max] {
+                scene.set_scroll(start);
+                let once = scene.strip().reveal(index);
+                scene.set_scroll(once);
+                let strip = scene.strip();
+                let case = format!("{width} dp, tab {index}, từ {start}");
+                assert_eq!(strip.reveal(index), once, "idempotent: {case}");
+                let (tab, view) = (strip.tab_rect(index), strip.strip_rect());
+                if strip.tab_width() <= view.size.width {
+                    assert!(tab.origin.x >= view.origin.x - 1.0e-3, "{case}");
+                    assert!(
+                        tab.origin.x + tab.size.width <= view.origin.x + view.size.width + 1.0e-3,
+                        "{case}"
+                    );
+                } else {
+                    assert_eq!(tab.origin.x, view.origin.x, "mép trái tab: {case}");
+                }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Vùng bấm, huy hiệu, hiệu năng
 // ---------------------------------------------------------------------------------------------
@@ -1579,6 +1613,24 @@ fn an_app_side_selection_change_reveals_the_tab_and_leaves_user_scrolling_alone(
     h.render();
     assert_eq!(h.app().bar().selected_index(), Some(21));
     assert!(fully_in(&h, 21));
+}
+
+/// Codex tabs-r2 #4 qua `UiApp`: thanh 72 dp (dải 24 dp), app đổi tab chọn thì mép trái tab đó về mép trái dải, và
+/// dựng lại khung không làm độ lệch dao động.
+#[test]
+fn a_narrow_bar_reveals_the_start_of_the_selected_tab_and_stays_put() {
+    let mut app = TabsApp::new(30, Some(0));
+    app.width = Some(72.0);
+    let mut h = ui(app);
+    assert_eq!(ui_scroll(&h), 0.0);
+    for (key, offset) in [("t5", 480.0), ("t4", 384.0), ("t0", 0.0)] {
+        h.app_mut().selected = Some(key.to_owned());
+        h.render();
+        assert_eq!(ui_scroll(&h), offset, "{key}");
+        h.app_mut();
+        h.render();
+        assert_eq!(ui_scroll(&h), offset, "{key}: dựng lại không đổi");
+    }
 }
 
 #[test]

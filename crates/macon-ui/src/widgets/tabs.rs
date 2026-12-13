@@ -14,6 +14,9 @@
 //!   cao bằng thanh) nằm ở hai đầu, vùng giữa là dải tab; thanh hẹp hơn `3 × min_target` không có nút cuộn (dải tab
 //!   là cả thanh, cuộn bằng con lăn và bàn phím). Độ lệch cuộn là `WidgetState::scroll_offset` của node (dp,
 //!   ngang), luôn được kẹp vào `[0, max_scroll]` khi dùng.
+//! - Tab chọn được đưa vào khung ([`TabStrip::reveal`]): thấy **trọn** khi dải tab rộng ít nhất một tab (thanh tràn
+//!   rộng ít nhất `min_width + 2 × min_target`, 144 dp với mặc định); dải hẹp hơn thì mép trái tab căn với mép trái
+//!   dải (thấy phần đầu: huy hiệu rồi nhãn).
 //! - Chỉ các tab giao với dải tab được vẽ và được tìm khi hit-test (O(số tab thấy được), không phải O(số tab)).
 //! - Mọi cạnh tab nằm trên lưới pixel; hai tab kề nhau dùng chung cạnh (không khe hở, không chồng).
 //!
@@ -839,8 +842,16 @@ impl TabStrip {
         first.min(self.count)..last.saturating_add(1).min(self.count)
     }
 
-    /// Experimental: Độ lệch cuộn nhỏ nhất đưa tab `index` vào trọn dải tab (giữ nguyên nếu đã thấy). Gọi
-    /// sau khi chọn tab bằng bàn phím hoặc khi app đổi tab chọn.
+    /// Experimental: Độ lệch cuộn đưa tab `index` vào khung. Gọi sau khi chọn tab bằng bàn phím hoặc khi app đổi
+    /// tab chọn.
+    ///
+    /// - Dải tab rộng ít nhất một tab: độ lệch **nhỏ nhất** đưa tab vào trọn dải (giữ nguyên nếu đã thấy trọn).
+    ///   Khi tràn, điều này cần thanh rộng ít nhất `min_width + 2 × min_target` (144 dp với mặc định) nếu có nút cuộn.
+    /// - Dải tab hẹp hơn một tab (thanh hẹp hơn mức trên): không vị trí nào thấy trọn tab, nên mép trái tab được căn
+    ///   với mép trái dải: phần đầu tab (đệm trong, huy hiệu rồi nhãn) hiện ra. Giá trị không phụ thuộc độ lệch hiện
+    ///   tại.
+    ///
+    /// Luôn idempotent: áp kết quả rồi gọi lại cho cùng tab thì không đổi (`reveal(reveal(x)) == reveal(x)`).
     pub fn reveal(&self, index: usize) -> f32 {
         if !self.overflow || index >= self.count {
             return self.scroll;
@@ -848,9 +859,9 @@ impl TabStrip {
         let left = index as f32 * self.tab_width;
         let right = left + self.tab_width;
         let view = self.strip.size.width;
-        let wanted = if left < self.scroll {
+        let wanted = if self.tab_width > view + SCROLL_EPS || left < self.scroll - SCROLL_EPS {
             left
-        } else if right > self.scroll + view {
+        } else if right > self.scroll + view + SCROLL_EPS {
             right - view
         } else {
             self.scroll
