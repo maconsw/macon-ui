@@ -387,12 +387,10 @@ impl LayoutNode {
         }
     }
 
-    /// Vùng bấm được thật: `rect` giao `clip` (chỉ `rect` nếu không bị cắt). Rộng hoặc cao 0 (hoặc không hữu
-    /// hạn) là **vùng rỗng**: `rect` đã có một chiều bằng 0, hoặc `rect` bị cắt hoàn toàn; widget có vùng rỗng
-    /// không nhận focus, điểm trỏ, Enter/Space (xem `dispatch`). Cùng phép giao mà hit-test dùng (`rect` và
-    /// `clip` cùng chứa điểm).
-    pub(crate) fn visible_rect(&self) -> Rect {
-        self.clip.map_or(self.rect, |c| intersect(c, self.rect))
+    /// Vùng với tới được thật của nút, tính theo `viewport` (rect của gốc, tức cửa sổ): xem [`reachable_rect`], định
+    /// nghĩa duy nhất mà hit-test, chỉ mục input và `audit_targets` cùng dùng.
+    pub(crate) fn reachable_rect(&self, viewport: Option<Rect>) -> Rect {
+        reachable_rect(self.rect, self.clip, viewport)
     }
 }
 
@@ -419,6 +417,13 @@ impl LayoutTree {
     /// Experimental: Mọi nút theo thứ tự duyệt trước.
     pub fn nodes(&self) -> &[LayoutNode] {
         &self.nodes
+    }
+
+    /// Vùng với tới được của widget `id` ([`reachable_rect`]) với viewport là rect của nút gốc (nút đầu tiên). `None`
+    /// nếu `id` không có trong cây.
+    pub(crate) fn reachable_rect(&self, id: &WidgetId) -> Option<Rect> {
+        let viewport = self.nodes.first().map(|root| root.rect);
+        self.get(id).map(|node| node.reachable_rect(viewport))
     }
 
     /// Experimental: Nút của widget `id`, nếu có.
@@ -546,6 +551,28 @@ fn snap_rect(r: Rect, scale: f32) -> Rect {
         Point::new(x1, y1),
         Size::new((x2 - x1).max(0.0), (y2 - y1).max(0.0)),
     )
+}
+
+/// **Định nghĩa duy nhất của vùng với tới được** của một widget: `rect` giao `clip` (nếu có) giao `viewport` (rect của
+/// gốc, tức cửa sổ; nếu có). Đó là phần người dùng thật sự trỏ vào được: hit-test, thứ tự focus, phạm vi modal
+/// (`InputIndex`) và `audit_targets` đều đọc đúng hàm này, nên một nút 40 x 40 chỉ còn 4 x 40 trong cửa sổ được đo
+/// 4 x 40 ở mọi nơi. Rộng hoặc cao 0 (hoặc không hữu hạn) là **vùng rỗng**: không bấm được, không vào thứ tự focus.
+/// `rect` không hữu hạn được trả nguyên (phép giao sẽ che mất NaN/vô cực thành số hữu hạn) để nơi gọi coi nó là
+/// rỗng/vi phạm.
+pub(crate) fn reachable_rect(rect: Rect, clip: Option<Rect>, viewport: Option<Rect>) -> Rect {
+    let finite = [
+        rect.origin.x,
+        rect.origin.y,
+        rect.size.width,
+        rect.size.height,
+    ]
+    .iter()
+    .all(|v| v.is_finite());
+    if !finite {
+        return rect;
+    }
+    let clipped = clip.map_or(rect, |c| intersect(c, rect));
+    viewport.map_or(clipped, |v| intersect(v, clipped))
 }
 
 /// Giao hai hình chữ nhật (có thể ra hình rỗng).
