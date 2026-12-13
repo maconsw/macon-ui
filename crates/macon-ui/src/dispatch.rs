@@ -435,7 +435,9 @@ impl<Msg> InputIndex<Msg> {
 /// snap hai cạnh nên độ dài đã vẽ của nó đổi theo độ lệch (83 ↔ 84 dp), và đọc lại sẽ làm nội dung nhảy dù chuột đứng
 /// yên. Chỉ khi đầu vào của hình học đổi (`track_len` hay `max_offset` của khung mới khác bản ghi: nội dung, vùng nhìn hay
 /// scale đổi) thì lần kéo **neo lại** ở toạ độ của lần rê trước (`last_y`) với độ lệch runtime lúc đó, rồi kéo tiếp theo
-/// hình học mới. Khung không còn con trượt thì bản ghi bị bỏ (lần rê không làm gì) và lần rê sau khi con trượt trở lại neo lại.
+/// hình học mới. Bản ghi bị bỏ **ngay lúc chốt khung** ([`settle_scroll_drag`]) khi khung đó không còn con trượt hay hình
+/// học đã đổi (không đợi lần rê: con trượt có thể trở lại với cùng đầu vào trước lần rê nào); lần rê không có bản ghi không
+/// làm gì (khi không có con trượt) hoặc neo lại.
 #[derive(Debug, Clone)]
 struct ScrollDrag {
     owner: WidgetId,
@@ -912,6 +914,27 @@ pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRunti
     {
         runtime.capture_mut().release(&owner);
         set_pressed(runtime, &owner, false);
+    }
+}
+
+/// Sau khi dựng khung: hình học đã ghi của lần kéo thanh cuộn chỉ sống khi khung chốt vẫn có đúng con trượt đó (cùng
+/// `track_len`, `max_offset`). Con trượt biến mất (nội dung hết tràn, vùng bị cắt, widget bị xoá) hay đổi hình học thì bản ghi bị
+/// bỏ ngay lúc chốt, không đợi lần rê kế tiếp: nếu không, con trượt trở lại với cùng đầu vào ở khung sau (độ lệch đã bị kẹp
+/// về 0 khi vắng mặt) sẽ được coi là chưa từng đổi và lần rê đầu tiên tính lại độ lệch từ điểm neo cũ, làm nội dung nhảy
+/// dù chuột đứng yên. Lần rê sau bản ghi bị bỏ neo lại ở lần rê trước (xem [`ScrollDrag`]).
+pub(crate) fn settle_scroll_drag<Msg>(index: &InputIndex<Msg>, input: &mut InputState) {
+    let Some(drag) = &mut input.scroll_drag else {
+        return;
+    };
+    let Some(recorded) = drag.geometry else {
+        return;
+    };
+    let current = index
+        .node(&drag.owner)
+        .and_then(|node| node.scroll)
+        .and_then(DragGeometry::of);
+    if !current.is_some_and(|current| recorded.same_inputs(current)) {
+        drag.geometry = None;
     }
 }
 

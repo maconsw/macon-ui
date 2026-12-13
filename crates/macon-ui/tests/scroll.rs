@@ -1919,6 +1919,32 @@ fn a_held_key_does_not_scroll_a_new_scroll_view_that_reuses_the_id() {
     assert_eq!(offset(&h), line());
 }
 
+#[test]
+fn a_drag_does_not_jump_back_when_the_thumb_reappears_without_a_pointer_move_between() {
+    let mut h = harness(App::new(50)); // hành trình 76 ứng với 1900
+    let grab = pt(197.0, 12.0);
+    h.hover(grab);
+    mouse(&mut h, ButtonState::Pressed, grab);
+    h.hover(pt(197.0, 50.0));
+    approx(offset(&h), 950.0, 0.01, "kéo 38 dp");
+    // Hết tràn (offset kẹp về 0), rồi tràn lại với cùng `track_len`, `max_offset`: không có lần rê nào giữa các khung.
+    h.app_mut().rows = 2;
+    h.render();
+    assert_eq!(offset(&h), 0.0);
+    h.app_mut().rows = 50;
+    h.render();
+    assert_eq!(offset(&h), 0.0);
+    h.hover(pt(197.0, 50.0));
+    assert_eq!(
+        offset(&h),
+        0.0,
+        "chuột đứng yên: nội dung không nhảy về 950"
+    );
+    h.hover(pt(197.0, 60.0));
+    approx(offset(&h), 10.0 / 76.0 * 1900.0, 0.01, "kéo tiếp 10 dp");
+    mouse(&mut h, ButtonState::Released, pt(197.0, 60.0));
+}
+
 // ---------------------------------------------------------------------------------------------
 // Codex u7-r2 (B): vòng đời yêu cầu cuộn (bảng ở `changes/U7.md`)
 // ---------------------------------------------------------------------------------------------

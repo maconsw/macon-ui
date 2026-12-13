@@ -434,6 +434,7 @@ fn build_frame<Msg: Clone>(
         }
     }
     input.keyboard.frame_committed(gone);
+    dispatch::settle_scroll_drag(&index, input);
     dispatch::sync_pointer(&index, runtime, input, host, false);
     runtime.clear_relayout();
     Ok((tree_layout, index))
