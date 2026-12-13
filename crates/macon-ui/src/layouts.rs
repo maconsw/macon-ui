@@ -786,7 +786,8 @@ fn align_offset(align: Align, free: f32) -> f32 {
 /// - `Stack`: mỗi con theo `Length` của nó trên từng trục; `align` căn theo chiều ngang, `justify` căn
 ///   theo chiều dọc (`SpaceBetween` như `Start`).
 /// - `Label`: đo chữ cỡ `typography.body`; khi bề rộng nội dung hẹp hơn chữ thì đo lại với
-///   `max_width` = bề rộng nội dung để xuống dòng. `Button`: chữ cỡ `body` cộng padding mặc định
+///   `max_width` = bề rộng nội dung để xuống dòng (kể cả khi bề rộng nội dung là 0: khi đó `max_width` = 0
+///   và chiều cao do bản đo quyết định; `FixedAdvanceMeasure` coi 0 là không xuống dòng). `Button`: chữ cỡ `body` cộng padding mặc định
 ///   `spacing.md` ngang và `spacing.xs` dọc, chiều cao `Hug`/`Fill` không nhỏ hơn 32 dp (cỡ điều khiển
 ///   của chuẩn nhìn) ở mọi trục xếp (chia `Fill` trên trục chính dọc, `Stretch` và `Fill` trên trục phụ,
 ///   `Stack`); `Fixed` hay `min` tường minh được tôn trọng, còn `max` tường minh nhỏ hơn 32 dp thắng sàn. Chữ của nút không xuống dòng.
@@ -950,7 +951,7 @@ pub fn layout<Msg>(
         let p = it.props;
         let cw = (w[i] - it.pad.horizontal()).max(0.0);
         let own_h = match it.text {
-            Some(t) if it.wrap && cw > 0.0 && cw + WRAP_EPS < own[i].width => sane(
+            Some(t) if it.wrap && cw + WRAP_EPS < own[i].width => sane(
                 measure
                     .measure(t, &theme.typography.body_style().wrapped(cw))
                     .height,

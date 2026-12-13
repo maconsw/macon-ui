@@ -8,10 +8,11 @@ use std::time::Instant;
 
 use macon_ui::components::Element;
 use macon_ui::engine::geometry::{Point, Rect, Size};
+use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{
     Align, FixedAdvanceMeasure, Insets, Justify, LayoutError, LayoutInput, LayoutTree, Length,
-    MAX_DIMENSION, layout,
+    MAX_DIMENSION, TextMeasure, layout,
 };
 use macon_ui::runtime::{ReconcileError, UiRuntime, resolve_ids};
 use macon_ui::themes::Theme;
@@ -433,6 +434,34 @@ case!(
     1.0,
     [(0.0, 0.0, 20.0, 10.0), (20.0, 0.0, 0.0, 0.0)]
 );
+
+/// Bản đo ghi lại `max_width` được hỏi; khi hỏi `max_width` ≤ 0 thì trả kích thước cố định để thấy
+/// chiều cao có lấy từ lần đo lại hay không.
+struct WidthRecorder {
+    asked: Vec<Option<f32>>,
+}
+
+impl TextMeasure for WidthRecorder {
+    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+        self.asked.push(style.max_width);
+        match style.max_width {
+            Some(w) if w <= 0.0 => Size::new(7.0, 70.0),
+            _ => FixedAdvanceMeasure::default().measure(text, style),
+        }
+    }
+}
+
+// Nhãn không rỗng trong nội dung rộng 0 vẫn được đo lại với `max_width` = 0 (hợp đồng đo chữ của `layout`).
+#[test]
+fn label_in_zero_width_content_is_remeasured_with_zero_max_width() {
+    let root = El::column(vec![El::label("aaaa bbbb")]);
+    let theme = Theme::dark();
+    let input = LayoutInput::new(Size::new(0.0, 100.0), 1.0, &theme);
+    let mut measure = WidthRecorder { asked: Vec::new() };
+    let tree = layout(&root, &input, &mut measure, &UiRuntime::new()).expect("layout");
+    assert!(measure.asked.contains(&Some(0.0)), "{:?}", measure.asked);
+    assert_eq!(tree.nodes()[1].rect, rect(0.0, 0.0, 0.0, 70.0));
+}
 
 #[test]
 fn zero_viewport_gives_the_root_a_zero_rect() {
