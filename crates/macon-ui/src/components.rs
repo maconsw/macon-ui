@@ -13,6 +13,7 @@ use crate::engine::input::{CursorIcon, Key as InputKey, NamedKey};
 use crate::id::Key;
 use crate::layouts::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::ColorRole;
+use crate::widgets::canvas::Canvas;
 use crate::widgets::modal::Placement;
 use crate::widgets::tabs::TabBar;
 
@@ -148,6 +149,11 @@ pub enum ElementKind<Msg> {
         /// Khóa của widget nhận focus khi modal mở (`None`, hoặc không tìm thấy: widget focus được đầu tiên).
         initial_focus: Option<Key>,
     },
+    /// Vùng app tự vẽ (xem [`crate::widgets::canvas`]).
+    Canvas {
+        /// Mô tả canvas (painter, bộ nhận sự kiện...).
+        canvas: Canvas<Msg>,
+    },
     /// Thanh tab (U-TABS): phần tử lá; các tab là vùng con do `widgets::tabs::TabStrip` tính.
     TabBar(TabBar<Msg>),
 }
@@ -164,6 +170,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Stack => "stack",
             Self::ScrollView => "scroll_view",
             Self::Modal { .. } => "modal",
+            Self::Canvas { .. } => "canvas",
             Self::TabBar(_) => "tab_bar",
         }
     }
@@ -274,6 +281,19 @@ impl KeyCapture {
             NamedKey::PageUp | NamedKey::PageDown => self.page_keys,
             NamedKey::Home | NamedKey::End => self.home_end,
             _ => false,
+        }
+    }
+
+    /// Hợp của hai tập nhóm phím: giữ nhóm nào một trong hai giữ (canvas hợp `Canvas::key_capture` với
+    /// `Element::key_capture`).
+    pub(crate) const fn union(self, other: Self) -> Self {
+        Self {
+            tab: self.tab || other.tab,
+            escape: self.escape || other.escape,
+            arrows: self.arrows || other.arrows,
+            enter: self.enter || other.enter,
+            page_keys: self.page_keys || other.page_keys,
+            home_end: self.home_end || other.home_end,
         }
     }
 
@@ -502,10 +522,12 @@ impl<Msg> Element<Msg> {
         &self.layout
     }
 
-    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm và thanh tab có thể focus.
-    /// Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể giá trị này. Nút `modal`
-    /// ([`Element::modal`]) cũng không bao giờ nhận focus, kể cả `.focusable(true)`: modal là phạm vi focus chứ không phải
-    /// một điểm dừng; focus của nó đi vào widget trong nội dung (xem [`Modal`](crate::widgets::modal::Modal)).
+    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm, thanh tab và canvas có
+    /// bộ nhận sự kiện (xem [`Canvas::focusable`](crate::widgets::canvas::Canvas::focusable)) có thể focus; giá trị
+    /// đặt ở đây thắng mặc định của canvas. Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể
+    /// giá trị này. Nút `modal` ([`Element::modal`]) cũng không bao giờ nhận focus, kể cả `.focusable(true)`: modal là
+    /// phạm vi focus chứ không phải một điểm dừng; focus của nó đi vào widget trong nội dung (xem
+    /// [`Modal`](crate::widgets::modal::Modal)).
     ///
     /// Focus bám theo [`WidgetId`](crate::id::WidgetId): widget focus được nên có `with_key`. Không có khóa,
     /// id là vị trí trong cha, nên chèn một anh em không khóa phía trước làm id trượt và focus âm thầm sang
@@ -549,10 +571,20 @@ impl<Msg> Element<Msg> {
         if self.is_disabled() || matches!(self.kind, ElementKind::Modal { .. }) {
             return false;
         }
-        self.interaction.focusable.unwrap_or(matches!(
-            self.kind,
-            ElementKind::Button { .. } | ElementKind::TabBar(_)
-        ))
+        self.interaction
+            .focusable
+            .unwrap_or_else(|| match &self.kind {
+                ElementKind::Button { .. } | ElementKind::TabBar(_) => true,
+                // Mặc định của canvas: `Canvas::focusable`, không đặt thì theo có bộ nhận sự kiện hay không.
+                ElementKind::Canvas { canvas } => canvas.is_focusable(),
+                ElementKind::Label { .. }
+                | ElementKind::Panel
+                | ElementKind::Row
+                | ElementKind::Column
+                | ElementKind::Stack
+                | ElementKind::ScrollView
+                | ElementKind::Modal { .. } => false,
+            })
     }
 
     /// Experimental: Đặt vai trò chữ.

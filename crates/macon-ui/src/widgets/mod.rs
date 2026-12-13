@@ -27,13 +27,20 @@
 //! Hiện có phần vẽ của `Panel` (`panel.rs`, cũng dùng cho các vùng chứa và nền của nhãn), `Label` (`label.rs`)
 //! và `Button` (`button.rs`): chúng là các biến thể sẵn có của
 //! [`ElementKind`](crate::components::ElementKind), nên chưa có struct mô tả hay builder riêng; hàm vẽ là
-//! `pub(crate)` và do [`paint`](crate::paint::paint) gọi. [`tabs`] (U-TABS) là widget đầu tiên có struct mô tả
-//! riêng (`TabBar`, `Tab`, `StatusBadge`) và logic sự kiện thuần.
+//! `pub(crate)` và do [`paint`](crate::paint::paint) gọi.
+//!
+//! `Canvas` (`canvas.rs`, U-CANVAS) có struct mô tả và builder riêng ([`Canvas`](canvas::Canvas)); phần vẽ gọi painter
+//! của app qua bộ nhớ đệm theo `WidgetId` (xem tài liệu module `canvas` về hợp đồng "painter không được gọi mỗi khung").
+//! `dispatch` (U6) gọi các hàm đổi sự kiện của canvas (`translate`, `ime_area_absolute`...), nên
+//! chúng là `pub(crate)`; quy tắc giao sự kiện ở mục "Canvas" của `//!` `dispatch`.
+//!
+//! [`tabs`] (U-TABS) có struct mô tả riêng (`TabBar`, `Tab`, `StatusBadge`) và logic sự kiện thuần.
 //!
 //! `scroll.rs` (U7) là phần riêng của `ScrollView` (cũng là biến thể sẵn có): thanh cuộn, và các bước chốt khung của cuộn;
 //! phần layout nằm ở `layouts.rs`, phần input (con lăn, phím, kéo thanh cuộn) ở `dispatch.rs`.
 
 pub mod button;
+pub mod canvas;
 pub mod label;
 pub mod modal;
 pub mod panel;

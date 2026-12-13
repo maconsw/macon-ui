@@ -1,0 +1,26 @@
+rect 0.00,0.00 100.00x60.00 fill=#FAFAFAFF r=0.00 border=none
+clip 10.00,10.00 40.00x30.00
+  rect 10.00,10.00 10.00x10.00 fill=#F0F0F0FF r=0.00 border=none
+  text 12.00,11.00 "A" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
+  rect 20.00,10.00 10.00x10.00 fill=#FFFFFFFF r=0.00 border=none
+  text 22.00,11.00 "B" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
+  rect 30.00,10.00 10.00x10.00 fill=#F0F0F0FF r=0.00 border=none
+  text 32.00,11.00 "C" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
+  rect 40.00,10.00 10.00x10.00 fill=#FFFFFFFF r=0.00 border=none
+  text 42.00,11.00 "D" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
+  rect 10.00,20.00 10.00x10.00 fill=#FFFFFFFF r=0.00 border=none
+  text 12.00,21.00 "E" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
+  rect 20.00,20.00 10.00x10.00 fill=#F0F0F0FF r=0.00 border=none
+  text 22.00,21.00 "F" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
+  rect 30.00,20.00 10.00x10.00 fill=#FFFFFFFF r=0.00 border=none
+  text 32.00,21.00 "G" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
+  rect 40.00,20.00 10.00x10.00 fill=#F0F0F0FF r=0.00 border=none
+  text 42.00,21.00 "H" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
+  rect 10.00,30.00 10.00x10.00 fill=#F0F0F0FF r=0.00 border=none
+  text 12.00,31.00 "I" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
+  rect 20.00,30.00 10.00x10.00 fill=#FFFFFFFF r=0.00 border=none
+  text 22.00,31.00 "J" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
+  rect 30.00,30.00 10.00x10.00 fill=#F0F0F0FF r=0.00 border=none
+  text 32.00,31.00 "K" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
+  rect 40.00,30.00 10.00x10.00 fill=#FFFFFFFF r=0.00 border=none
+  text 42.00,31.00 "L" size=14.00 family=Monospace max_w=- color=#1C1C1CFF spans=0
