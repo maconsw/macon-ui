@@ -374,9 +374,13 @@ fn invalid_rects_and_scales_do_not_panic() {
             );
             assert!(out.is_empty(), "{icon:?} {r:?}");
         }
+        // Hệ số không hợp lệ phải coi là đúng 1,0 (không chỉ "vẽ gì đó").
+        let cell = rect(0.0, 0.0, 16.0, 16.0);
+        let expected = dump_display_list(&paint(icon, cell, 1.0));
+        assert!(!expected.is_empty(), "{icon:?}");
         for scale in [nan, 0.0, -2.0, f32::INFINITY] {
-            let list = paint(icon, rect(0.0, 0.0, 16.0, 16.0), scale);
-            assert!(!list.is_empty(), "{icon:?} scale {scale}");
+            let list = paint(icon, cell, scale);
+            assert_eq!(dump_display_list(&list), expected, "{icon:?} scale {scale}");
         }
     }
 }
