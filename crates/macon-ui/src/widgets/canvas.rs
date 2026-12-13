@@ -79,6 +79,11 @@
 //! - **`Resized`** sau mỗi lần dựng khung mà cỡ do layout cấp (hoặc `scale_factor`) khác lần đã báo, kể cả lần
 //!   đầu và kể cả khi canvas vừa bị đặt lại (đổi loại, hoặc có tổ tiên đổi loại: canvas coi như mới). `scale_factor`
 //!   không hữu hạn hoặc không dương từ host bị `UiApp` bỏ (giữ tỉ lệ cũ) nên không bao giờ tới đây.
+//! - **Gắn bộ nhận giữa chừng.** Chỉ điều đã tới bộ nhận mới được coi là "đã báo". Canvas `focusable(true)` chưa có
+//!   [`Canvas::on_event`] mà nhận focus hay được cấp cỡ thì không ai nghe và không gì được ghi; khung đầu tiên app gắn
+//!   bộ nhận (cùng canvas, không đặt lại) báo trạng thái hiện tại: `Resized` của cỡ lúc đó và `FocusGained` nếu
+//!   đang focus, trước mọi phím. Gỡ bộ nhận rồi gắn lại thì chỉ báo điều đã đổi trong lúc gỡ (cỡ khác, focus có lại);
+//!   thông báo mất trạng thái xảy ra lúc không có bộ nhận thì không ai nhận.
 //! - **IME.** Khi canvas có focus và có [`Canvas::ime_cursor_area`], UI đổi vùng sang toạ độ tuyệt đối và báo
 //!   cho host khi vùng **của canvas** đổi (hoặc canvas vừa nhận focus), và chỉ nếu nó khác vùng **cuối cùng thực
 //!   sự gửi cho host**. Vùng cuối cùng đó là một trạng thái chung với `UiCx::set_ime_cursor_area`: app báo A, canvas
@@ -313,6 +318,12 @@ impl<Msg> Canvas<Msg> {
         self.focusable.unwrap_or(self.on_event.is_some())
     }
 
+    /// Canvas có bộ nhận không: sự kiện chỉ **được giao** khi có, và chỉ điều đã giao mới được ghi là "đã báo" (quy
+    /// tắc ghi-sau-khi-giao của [`CanvasLife`]).
+    pub(crate) fn listens(&self) -> bool {
+        self.on_event.is_some()
+    }
+
     /// Gọi bộ nhận sự kiện (nếu có).
     pub(crate) fn emit(&self, event: CanvasEvent) -> Option<Msg> {
         self.on_event.as_ref().and_then(|f| f.call(event))
@@ -372,10 +383,12 @@ struct Slot {
     /// Lệnh vẽ của lần painter chạy gần nhất, kèm khoá của lần đó. `Arc` (bất biến) để clone bảng khi clone runtime
     /// không sao chép primitive; ghi mới luôn thay cả `Arc`, không sửa danh sách đang dùng chung.
     cached: Option<(CacheKey, Arc<DisplayList>)>,
-    /// Cỡ và scale của lần `Resized` gần nhất đã phát.
+    /// Cỡ và scale của lần `Resized` gần nhất **đã giao** cho bộ nhận của đời này (ghi sau khi giao; canvas chưa có bộ
+    /// nhận thì không ghi, nên bộ nhận gắn sau nhận `Resized` của cỡ lúc đó).
     last_size: Option<(Size, f32)>,
-    /// Vùng IME (tuyệt đối) mà canvas muốn báo ở lần gần nhất: để biết vùng **của chính nó** có đổi không. Vùng
-    /// host thực sự đang giữ nằm ở `InputState::ime_area`, chung với `UiCx` (trạng thái của cửa sổ, không của canvas).
+    /// Vùng IME (tuyệt đối) của canvas mà host **đã nhận** ở lần gần nhất (ghi sau khi báo được): để biết vùng **của
+    /// chính nó** có đổi không. Vùng host thực sự đang giữ nằm ở `InputState::ime_area`, chung với `UiCx` (trạng thái
+    /// của cửa sổ, không của canvas).
     last_ime: Option<Rect>,
 }
 
@@ -403,13 +416,18 @@ fn slot_of<'a>(slots: &'a mut HashMap<WidgetId, Slot>, life: &Life) -> &'a mut S
 
 /// Đời đã được báo trạng thái gần nhất, để mỗi chuyển trạng thái được phát đúng một lần dù xảy ra ở đường nào (nhấp,
 /// Tab, `UiCx::focus`, chốt khung).
+///
+/// Ghi **sau khi giao** (quy tắc của [`CanvasLife`]): một đời chỉ được ghi vào đây khi nó có bộ nhận lúc trạng thái
+/// được báo (với `focus`: khi `FocusGained` đã tới bộ nhận). Canvas chưa có bộ nhận thì không được ghi, nên lần đồng
+/// bộ đầu tiên sau khi app gắn `on_event` (cùng đời) báo trạng thái hiện tại (`FocusGained` nếu đang focus). Mất trạng
+/// thái thì luôn xoá: thông báo mất tới bộ nhận đời đó có lúc ấy, không có thì không ai cần nghe.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Seen {
-    /// Đã nhận `FocusGained` mà chưa nhận `FocusLost`. Phím, chữ và IME chỉ giao cho đời này.
+    /// Bộ nhận đã nhận `FocusGained` mà chưa nhận `FocusLost`. Phím, chữ và IME chỉ giao cho đời này.
     pub(crate) focus: Option<Life>,
-    /// Đang hover (sẽ nhận `PointerLeft`).
+    /// Đang hover và có bộ nhận lúc được ghi (sẽ nhận `PointerLeft`; vào thì lặng lẽ).
     pub(crate) hover: Option<Life>,
-    /// Đang giữ capture (mất mà không do người dùng nhả thì nhận `CaptureLost`).
+    /// Đang giữ capture và có bộ nhận lúc được ghi (mất mà không do người dùng nhả thì nhận `CaptureLost`).
     pub(crate) capture: Option<Life>,
 }
 
@@ -425,11 +443,17 @@ struct ClickTrack {
 ///
 /// | Trạng thái | Trường |
 /// |---|---|
-/// | bộ nhớ đệm lệnh vẽ (K1–K8), cỡ đã báo (`Resized`), vùng IME canvas đã muốn báo | `slots` (theo đời) |
+/// | bộ nhớ đệm lệnh vẽ (K1–K8), cỡ đã giao (`Resized`), vùng IME host đã nhận từ canvas | `slots` (theo đời) |
 /// | focus/hover/capture đã báo | `seen` |
 /// | chuỗi nhấp (mọi widget tương tác: một chuỗi mỗi cửa sổ; widget bị đặt lại là widget mới, dù là nút) | `click` |
 /// | thông báo mất trạng thái còn chờ giao cho bộ nhận của đời cũ | `farewells` |
 /// | hẹn giờ nhấp đúp của chuỗi đã bị kết thúc, chờ `UiApp` huỷ ở host | `retired_timers` |
+///
+/// **Ghi sau khi giao** (một quy tắc cho mọi trạng thái "đã báo": `seen`, cỡ đã báo, vùng IME đã báo): chỉ ghi điều đã
+/// thực sự tới nơi nhận (bộ nhận của đời, hoặc host với vùng IME). Không giao được (canvas chưa có `on_event`, host từ
+/// chối) thì không ghi, nên lần sau báo lại; nhờ vậy bộ nhận gắn vào giữa đời (cùng đời) nhận đủ trạng thái hiện tại
+/// (`FocusGained` nếu đang focus, `Resized` của cỡ hiện tại) trước mọi phím. Mất trạng thái thì luôn xoá. Bảng
+/// "Gắn/gỡ bộ nhận" ở `changes/U-CANVAS.md`.
 ///
 /// Nằm trong `UiRuntime` nên đi theo giao dịch dựng khung: `reconcile` chạy trên bản clone của runtime và gọi
 /// `retire` ngay khi biết id nào bị gỡ hoặc đặt lại; khung lỗi bỏ bản clone nên bản đã chốt không bị đụng. Mỗi bản
@@ -466,7 +490,7 @@ impl CanvasLife {
     }
 
     /// Kết thúc đời của mọi id trong `gone` (bị gỡ hoặc bị đặt lại ở lần `reconcile` này), **tất cả cùng lúc**:
-    /// - lệnh vẽ, cỡ đã báo và vùng IME đã muốn báo bị quên (đời mới là canvas mới: painter chạy, `Resized` lại);
+    /// - lệnh vẽ, cỡ đã giao và vùng IME đã báo bị quên (đời mới là canvas mới: painter chạy, `Resized` lại);
     /// - focus/hover/capture đã báo của đời cũ thành thông báo `CaptureLost`, `PointerLeft`, `FocusLost` (thứ tự đó)
     ///   chờ giao cho bộ nhận **của đời cũ** ([`CanvasLife::take_farewells`]), và không còn là "đã báo": đời mới cùng
     ///   id bắt đầu từ trạng thái chưa báo gì;
@@ -579,41 +603,68 @@ impl CanvasLife {
         self.slots().len()
     }
 
-    /// Cỡ do layout cấp cho đời `life`: trả `Resized` nếu khác lần đã phát cho đời này (lần đầu cũng phát).
-    pub(crate) fn resized(
+    /// Mục của đời `life`, nếu có (không tạo mục: hỏi không phải ghi).
+    fn read<T>(&self, life: &Life, f: impl FnOnce(&Slot) -> T) -> Option<T> {
+        let slots = self.slots();
+        slots
+            .get(&life.id)
+            .filter(|slot| slot.generation == life.generation)
+            .map(f)
+    }
+
+    /// Cỡ do layout cấp cho đời `life`: `Resized` nếu khác cỡ đã **giao** cho đời này (lần đầu cũng phát). Chỉ hỏi,
+    /// không ghi: người gọi giao cho bộ nhận rồi mới ghi ([`CanvasLife::size_delivered`]).
+    pub(crate) fn size_event(
         &self,
         life: &Life,
         size: Size,
         scale_factor: f32,
     ) -> Option<CanvasEvent> {
-        let mut slots = self.slots();
-        let slot = slot_of(&mut slots, life);
-        if slot
-            .last_size
-            .is_some_and(|last| same_bits(last, (size, scale_factor)))
-        {
+        let last = self.read(life, |slot| slot.last_size).flatten();
+        if last.is_some_and(|last| same_bits(last, (size, scale_factor))) {
             return None;
         }
-        slot.last_size = Some((size, scale_factor));
         Some(CanvasEvent::Resized { size, scale_factor })
     }
 
-    /// Ghi nhận vùng IME tuyệt đối mà đời `life` muốn báo; `true` nếu khác lần trước (canvas đổi ý, hoặc lần
-    /// đầu/sau [`CanvasLife::ime_forget`]) nên cần thử báo host. Việc gửi và việc "host đang giữ gì" là của
-    /// `dispatch::report_ime_area` (trạng thái chung với app). Host từ chối thì gọi [`CanvasLife::ime_forget`] để lần
-    /// sau thử lại.
-    pub(crate) fn ime_changed(&self, life: &Life, area: Rect) -> bool {
-        let mut slots = self.slots();
-        let slot = slot_of(&mut slots, life);
-        if slot.last_ime == Some(area) {
-            return false;
-        }
-        slot.last_ime = Some(area);
-        true
+    /// `Resized { size, scale_factor }` đã tới bộ nhận của đời `life`.
+    pub(crate) fn size_delivered(&self, life: &Life, size: Size, scale_factor: f32) {
+        slot_of(&mut self.slots(), life).last_size = Some((size, scale_factor));
     }
 
-    /// Quên vùng IME đời `life` đã muốn báo (host từ chối, canvas mất focus hoặc bỏ vùng): lần sau xét lại với vùng
-    /// host đang giữ lúc đó, nên bên khác đã đặt vùng khác thì canvas đặt lại.
+    /// Như `dispatch::canvas_resized` làm với canvas có bộ nhận: hỏi, và nếu có `Resized` thì coi như đã giao.
+    #[cfg(test)]
+    fn resized(&self, life: &Life, size: Size, scale_factor: f32) -> Option<CanvasEvent> {
+        let event = self.size_event(life, size, scale_factor)?;
+        self.size_delivered(life, size, scale_factor);
+        Some(event)
+    }
+
+    /// Như `dispatch::canvas_transitions` làm khi host nhận vùng: hỏi, và nếu vùng đổi thì coi như host đã nhận.
+    #[cfg(test)]
+    fn ime_reported(&self, life: &Life, area: Rect) -> bool {
+        let changed = self.ime_changed(life, area);
+        if changed {
+            self.ime_delivered(life, area);
+        }
+        changed
+    }
+
+    /// Vùng IME tuyệt đối mà đời `life` muốn báo có khác vùng host đã nhận từ nó lần trước không (canvas đổi ý, hoặc
+    /// lần đầu/sau [`CanvasLife::ime_forget`]): `true` thì cần thử báo host. Chỉ hỏi, không ghi: việc gửi và việc "host
+    /// đang giữ gì" là của `dispatch::report_ime_area` (trạng thái chung với app); báo được thì người gọi ghi
+    /// ([`CanvasLife::ime_delivered`]), host từ chối thì không ghi nên lần sau thử lại.
+    pub(crate) fn ime_changed(&self, life: &Life, area: Rect) -> bool {
+        self.read(life, |slot| slot.last_ime) != Some(Some(area))
+    }
+
+    /// Host đã nhận (hoặc đang giữ đúng) vùng IME `area` của đời `life`.
+    pub(crate) fn ime_delivered(&self, life: &Life, area: Rect) {
+        slot_of(&mut self.slots(), life).last_ime = Some(area);
+    }
+
+    /// Quên vùng IME host đã nhận từ đời `life` (canvas mất focus hoặc bỏ vùng): lần sau xét lại với vùng host đang
+    /// giữ lúc đó, nên bên khác đã đặt vùng khác thì canvas đặt lại.
     pub(crate) fn ime_forget(&self, life: &Life) {
         if let Some(slot) = self.slots().get_mut(&life.id)
             && slot.generation == life.generation
@@ -1056,17 +1107,35 @@ mod tests {
         let abs = ime_area_absolute(c.rect, local);
         assert_eq!(abs, rect(14.0, 26.0, 1.0, 10.0));
         let store = CanvasLife::default();
-        assert!(store.ime_changed(&life(1), abs));
+        assert!(store.ime_reported(&life(1), abs));
         assert!(
-            !store.ime_changed(&life(1), abs),
+            !store.ime_reported(&life(1), abs),
             "không đổi thì không báo lại"
         );
-        assert!(store.ime_changed(&life(1), rect(15.0, 26.0, 1.0, 10.0)));
+        assert!(store.ime_reported(&life(1), rect(15.0, 26.0, 1.0, 10.0)));
         store.ime_forget(&life(1));
         assert!(
             store.ime_changed(&life(1), rect(15.0, 26.0, 1.0, 10.0)),
-            "đã quên (host từ chối hoặc mất focus) thì xét lại"
+            "đã quên (mất focus, bỏ vùng) thì xét lại"
         );
+    }
+
+    /// Ghi sau khi giao (Codex canvas-r4): hỏi cỡ hay vùng IME không ghi gì; chỉ lần giao được mới ghi, nên điều chưa
+    /// giao (canvas chưa có bộ nhận, host từ chối) được báo lại ở lần sau.
+    #[test]
+    fn asking_without_delivering_records_nothing() {
+        let store = CanvasLife::default();
+        let size = Size::new(80.0, 24.0);
+        let area = rect(1.0, 1.0, 1.0, 1.0);
+        for _ in 0..2 {
+            assert!(store.size_event(&life(1), size, 1.0).is_some());
+            assert!(store.ime_changed(&life(1), area));
+        }
+        assert_eq!(store.len(), 0, "hỏi không tạo mục");
+        store.size_delivered(&life(1), size, 1.0);
+        store.ime_delivered(&life(1), area);
+        assert_eq!(store.size_event(&life(1), size, 1.0), None, "đã giao");
+        assert!(!store.ime_changed(&life(1), area), "host đã nhận");
     }
 
     /// Một đời mới cùng id không bao giờ đọc được lệnh vẽ, cỡ hay vùng IME của đời cũ, kể cả khi không ai gọi `retire`.
@@ -1077,7 +1146,7 @@ mod tests {
         let area = rect(1.0, 1.0, 1.0, 1.0);
         store.put(&life(1), key(), red());
         store.resized(&life(1), size, 1.0);
-        store.ime_changed(&life(1), area);
+        store.ime_reported(&life(1), area);
         assert_eq!(store.hit(&life(2), &key()), None, "lệnh vẽ của đời cũ");
         assert!(
             store.resized(&life(2), size, 1.0).is_some(),
@@ -1100,7 +1169,7 @@ mod tests {
         store.put(&life(1), key(), red());
         store.put(&other, key(), red());
         store.resized(&life(1), size, 1.0);
-        store.ime_changed(&life(1), area);
+        store.ime_reported(&life(1), area);
         store.seen = Seen {
             focus: Some(life(1)),
             hover: Some(life(1)),

@@ -105,14 +105,18 @@
 //!   đổi ở đâu, và giao sự kiện mất trạng thái của đời đã kết thúc cho bộ nhận **của đời đó** (khung trước), không
 //!   bao giờ cho canvas mới cùng id. Người dùng tự nhả nút chuột không phải `CaptureLost`. Cùng lúc đó vùng IME của
 //!   canvas đang focus được báo cho host khi đổi.
+//! - **Ghi sau khi giao**: trạng thái "đã báo" (focus/hover/capture, cỡ, vùng IME) chỉ được ghi khi đã tới nơi nhận.
+//!   Canvas focus được nhưng chưa có `on_event` không được ghi là đã nhận `FocusGained` hay `Resized`; khi app gắn bộ
+//!   nhận (cùng đời), lần đồng bộ đầu tiên phát `FocusGained` (nếu đang focus) và lần chốt khung phát `Resized` của
+//!   cỡ hiện tại, trước mọi phím.
 //! - Thứ tự: `UiApp` đồng bộ chuyển trạng thái trước và sau mỗi sự kiện, trong bước con trỏ (trước sự kiện con trỏ),
 //!   trước khi phím tới đích mới khi `on_key` đã đổi focus, khi chốt khung, và **sau mỗi lượt `on_message`**: đổi do
 //!   `on_message` gây ra (`UiCx::focus` khi nhận `FocusGained`) được báo ngay trong cùng sự kiện, có giới hạn số lượt.
 //!   Lần nhấn phím, văn bản độc lập và `Ime*` chỉ giao cho canvas mà đời hiện tại đã nhận `FocusGained`
 //!   ([`ready_for_keys`]). Bảng thứ tự đầy đủ ở `changes/U-CANVAS.md`.
 //! - `FocusChanged`: `CaptureLost` cho canvas vừa mất capture, rồi `WindowFocus` cho canvas đang focus
-//!   ([`canvas_window_focus`]). Mỗi lần chốt khung: `Resized` khi cỡ do layout cấp đổi so với lần đã báo cho đời đó
-//!   ([`canvas_resized`]).
+//!   ([`canvas_window_focus`]). Mỗi lần chốt khung: `Resized` khi cỡ do layout cấp đổi so với cỡ đã giao cho bộ nhận
+//!   của đời đó ([`canvas_resized`]).
 //!
 //! Thông điệp từ chuyển trạng thái và `Resized` lúc chốt khung được đưa vào `Ui::on_message` sau khi khung được
 //! vẽ (như một sự kiện: một khung mới).
@@ -1219,7 +1223,8 @@ fn receiver<'a, Msg>(
     })
 }
 
-/// Gọi bộ nhận của đời `life` (xem [`receiver`]).
+/// Gọi bộ nhận của đời `life` (xem [`receiver`]). Dùng cho thông báo **mất** trạng thái: trạng thái bị xoá dù không
+/// ai nhận.
 fn emit_life<Msg>(
     index: &InputIndex<Msg>,
     previous: Option<&InputIndex<Msg>>,
@@ -1229,10 +1234,37 @@ fn emit_life<Msg>(
     receiver(index, previous, life).and_then(|canvas| canvas.emit(event))
 }
 
+/// Đời `life` có bộ nhận trong chỉ mục hiện tại không (canvas cùng id và thế hệ, có `on_event`).
+fn listens<Msg>(index: &InputIndex<Msg>, life: &Life) -> bool {
+    receiver(index, None, life).is_some_and(Canvas::listens)
+}
+
+/// Giao `event` cho bộ nhận của đời `life` (thông điệp nó trả, nếu có, vào `out`); `true` nếu **đã giao**. Dùng cho
+/// trạng thái **có được**: người gọi chỉ ghi "đã báo" khi hàm này trả `true` (ghi sau khi giao, xem `CanvasLife`).
+fn deliver<Msg>(
+    index: &InputIndex<Msg>,
+    life: &Life,
+    event: CanvasEvent,
+    out: &mut Vec<Msg>,
+) -> bool {
+    match receiver(index, None, life).filter(|canvas| canvas.listens()) {
+        Some(canvas) => {
+            out.extend(canvas.emit(event));
+            true
+        }
+        None => false,
+    }
+}
+
 /// Đồng bộ trạng thái đã báo (`Seen`) với runtime và phát chuyển trạng thái, theo thứ tự: mất trạng thái của các đời
 /// đã kết thúc (`CanvasLife::retire`, tới bộ nhận của chính đời đó), rồi `CaptureLost` (mất capture mà người dùng
 /// không nhả), `PointerLeft` (hover rời canvas), `FocusLost`, `FocusGained`; cuối cùng báo vùng IME của canvas đang
-/// focus cho host nếu vùng đổi (host từ chối thì quên, lần sau báo lại).
+/// focus cho host nếu vùng đổi (host từ chối thì không ghi, lần sau báo lại).
+///
+/// Ghi sau khi giao (`CanvasLife`): `Seen` chỉ ghi đời có bộ nhận; `FocusGained` không tới được ai (canvas focus được
+/// nhưng chưa có `on_event`) thì đời đó **không** thành "đã focus", nên lần đồng bộ đầu tiên sau khi app gắn bộ nhận
+/// phát `FocusGained`, trước mọi phím (cổng [`ready_for_keys`]). Nhận hover/capture không phát gì nên chỉ cần có bộ
+/// nhận lúc ghi. Mất trạng thái thì luôn xoá.
 ///
 /// Mọi so sánh theo **đời** (id và thế hệ): canvas mới cùng id sau khi tổ tiên đổi loại không phải canvas cũ, nên
 /// trạng thái của nó (ví dụ hover vì con trỏ vẫn nằm đó) được xét như của canvas mới. `previous` (khi chốt khung):
@@ -1256,13 +1288,13 @@ pub(crate) fn canvas_transitions<Msg>(
         if let Some(old) = lives.seen.capture.take() {
             out.extend(emit_life(index, previous, &old, CanvasEvent::CaptureLost));
         }
-        lives.seen.capture = capture;
+        lives.seen.capture = capture.filter(|new| listens(index, new));
     }
     if lives.seen.hover != hover {
         if let Some(old) = lives.seen.hover.take() {
             out.extend(emit_life(index, previous, &old, CanvasEvent::PointerLeft));
         }
-        lives.seen.hover = hover;
+        lives.seen.hover = hover.filter(|new| listens(index, new));
     }
     if lives.seen.focus != focus {
         if let Some(old) = lives.seen.focus.take() {
@@ -1270,10 +1302,8 @@ pub(crate) fn canvas_transitions<Msg>(
             lives.ime_forget(&old);
             out.extend(emit_life(index, previous, &old, CanvasEvent::FocusLost));
         }
-        if let Some(new) = &focus {
-            out.extend(emit_life(index, None, new, CanvasEvent::FocusGained));
-        }
-        lives.seen.focus = focus;
+        lives.seen.focus =
+            focus.filter(|new| deliver(index, new, CanvasEvent::FocusGained, &mut out));
     }
     if let Some(life) = &lives.seen.focus
         && let Some((node, canvas)) = canvas_of(index, &life.id)
@@ -1284,12 +1314,12 @@ pub(crate) fn canvas_transitions<Msg>(
             Some(local) => {
                 let area = ime_area_absolute(node.rect, local);
                 if lives.ime_changed(life, area)
-                    && report_ime_area(&mut input.ime_area, host, area).is_err()
+                    && report_ime_area(&mut input.ime_area, host, area).is_ok()
                 {
-                    lives.ime_forget(life);
+                    lives.ime_delivered(life, area);
                 }
             }
-            // Canvas bỏ vùng (vòng đời L8): quên vùng nó đã muốn báo, vì trong lúc này bên khác có thể đặt vùng khác;
+            // Canvas bỏ vùng (vòng đời L8): quên vùng nó đã báo, vì trong lúc này bên khác có thể đặt vùng khác;
             // lần nó khai báo lại được xét với vùng host đang giữ lúc đó.
             None => lives.ime_forget(life),
         }
@@ -1340,24 +1370,30 @@ pub(crate) fn canvas_window_focus<Msg>(env: &mut Env<'_, Msg>, window_focused: b
     out
 }
 
-/// Sau khi chốt khung: `Resized` cho mỗi canvas mà cỡ do layout cấp (hoặc `scale_factor`) khác lần đã báo cho
-/// **đời** đó (đời mới luôn nhận lần đầu).
+/// Sau khi chốt khung: `Resized` cho mỗi canvas **có bộ nhận** mà cỡ do layout cấp (hoặc `scale_factor`) khác cỡ đã
+/// giao cho **đời** đó (đời mới luôn nhận lần đầu). Ghi sau khi giao: canvas chưa có bộ nhận không được ghi gì, nên
+/// bộ nhận gắn sau (cùng đời) nhận `Resized` của cỡ lúc đó dù cỡ không đổi.
 pub(crate) fn canvas_resized<Msg>(
     index: &InputIndex<Msg>,
     runtime: &UiRuntime,
     scale_factor: f32,
 ) -> Vec<Msg> {
     let lives = runtime.canvas_life();
-    index
-        .nodes
-        .iter()
-        .filter_map(|node| match &node.behavior {
-            Behavior::Canvas(canvas) => lives
-                .resized(&life_of_node(node), node.rect.size, scale_factor)
-                .and_then(|event| canvas.emit(event)),
-            Behavior::Inert | Behavior::Button { .. } => None,
-        })
-        .collect()
+    let mut out = Vec::new();
+    for node in &index.nodes {
+        let Behavior::Canvas(canvas) = &node.behavior else {
+            continue;
+        };
+        let life = life_of_node(node);
+        let size = node.rect.size;
+        if canvas.listens()
+            && let Some(event) = lives.size_event(&life, size, scale_factor)
+        {
+            out.extend(canvas.emit(event));
+            lives.size_delivered(&life, size, scale_factor);
+        }
+    }
+    out
 }
 
 /// Phím, `TextInput` hay `Ime*` mà các bước phím đã chuyển tiếp tới một **canvas**: giao cho bộ nhận của nó
