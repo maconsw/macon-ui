@@ -10,7 +10,13 @@
 //!   mọi phím điều hướng; `Ctrl+Shift+F6` là lối thoát (focus sang widget kế tiếp), `Ctrl+Shift+P` vẫn tới
 //!   `on_key` (bảng lệnh) dù widget giữ mọi phím;
 //! - nhấn giữ chuột trên một nút rồi kéo ra ngoài cửa sổ và thả: GHI LẠI engine có gửi lần nhả ở ngoài cửa
-//!   sổ không (U2-result, câu 1). Không gửi thì lần nhấn kế tiếp tự huỷ capture cũ.
+//!   sổ không (U2-result, câu 1). Không gửi thì lần nhấn kế tiếp tự huỷ capture cũ;
+//! - cùng thao tác trên, nếu engine không gửi lần nhả: sau khi con trỏ rê lại vào nút, nút có thể trông như
+//!   đang nhấn (`pressed`) dù không giữ chuột, cho tới lần nhấn kế tiếp hoặc khi cửa sổ mất focus. Spec chấp
+//!   nhận lối thoát này; ghi lại có xảy ra không cùng câu trả lời ở trên;
+//! - Tab tới một nút rồi bấm Space hoặc gõ chữ: nút kích hoạt đúng một lần (Space) và KHÔNG in `terminal
+//!   nhận phím`/`terminal nhận chữ` (nút nuốt phím và chữ mà nó không xử lý); focus "terminal" rồi gõ chữ
+//!   hoặc Space thì in ra, kèm đích là widget "terminal" (`UiCx::focused`).
 
 use macon_ui::app::{UiCx, run};
 use macon_ui::components::{Element, KeyCapture};
@@ -72,14 +78,20 @@ impl Ui for FocusDemo {
         EventFlow::Continue
     }
 
-    fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
-        if let PlatformEvent::Key {
-            key: Key::Named(named),
-            state,
-            ..
-        } = event
-        {
-            println!("terminal nhận phím: {named:?} ({state:?})");
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+        match event {
+            PlatformEvent::Key {
+                key: Key::Named(named),
+                state,
+                ..
+            } => println!(
+                "terminal nhận phím: {named:?} ({state:?}), đích {:?}",
+                cx.focused()
+            ),
+            PlatformEvent::TextInput(text) => {
+                println!("terminal nhận chữ: {text:?}, đích {:?}", cx.focused());
+            }
+            _ => {}
         }
         EventFlow::Continue
     }
