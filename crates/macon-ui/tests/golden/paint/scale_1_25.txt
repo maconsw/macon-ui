@@ -1,0 +1,9 @@
+rect 0.00,0.00 240.00x220.00 fill=#FAFAFAFF r=0.00 border=none
+text 10.40,10.40 "Tỉ lệ 1,25" size=18.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 10.40,33.60 110.40x113.60 fill=#FFFFFFFF r=8.00 border=1.00/#767676FF
+rect 20.80,44.00 90.40x32.00 fill=#1A56DBFF r=4.00 border=none
+text 55.20,52.00 "Lưu" size=14.00 family=SansSerif max_w=- color=#FFFFFFFF spans=0
+rect 20.80,82.40 90.40x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+text 55.20,90.40 "Huỷ" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+text 20.80,120.00 "Chú thích" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 19.20,42.40 94.40x36.00 fill=#00000000 r=6.00 border=2.00/#1A56DBFF

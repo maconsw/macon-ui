@@ -1,0 +1,11 @@
+rect 0.00,0.00 300.00x200.00 fill=#FAFAFAFF r=0.00 border=none
+text 8.00,8.00 "Trước" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,26.00 200.00x70.00
+  rect 8.00,26.00 200.00x70.00 fill=#FFFFFFFF r=0.00 border=none
+  text 8.00,26.00 "A1" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  text 8.00,44.00 "A2" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,61.00 160.00x35.00
+  rect 8.00,61.00 160.00x40.00 fill=#F0F0F0FF r=0.00 border=none
+  text 8.00,61.00 "B1" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  text 8.00,79.00 "B2" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+text 8.00,96.00 "Sau" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
