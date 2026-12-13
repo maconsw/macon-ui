@@ -464,7 +464,9 @@ fn sheet_rect_icons_meet_non_text_contrast_in_both_themes() {
                 &mut measure,
                 &mut list,
             );
-            for r in rects(&list) {
+            let drawn = rects(&list);
+            assert!(!drawn.is_empty(), "{icon:?} không phát hình chữ nhật nào");
+            for r in drawn {
                 let ratio = contrast_ratio(r.fill, theme.colors.surface);
                 assert!(ratio >= 3.0, "{icon:?}: tương phản {ratio}");
             }
