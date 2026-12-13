@@ -197,7 +197,8 @@ pub trait Ui {
     /// [`EventFlow::Handled`] để chặn phím không tới nơi khác. Thứ tự đầy đủ ở `dispatch`. Mặc định
     /// `Continue`. Dùng [`Shortcuts`](crate::shortcuts::Shortcuts) để so khớp.
     ///
-    /// Khung: sau mọi lời gọi, `view` được dựng lại ở khung kế tiếp. Trả `Handled` thì UI **tự xin một khung**
+    /// Khung: sau mọi lời gọi, `view` được dựng lại ở khung kế tiếp, trừ khi phím sau đó chỉ làm một `ScrollView` cuộn
+    /// (U7: chỉ layout/paint) và `on_key` không tự đánh dấu (`cx.invalidate`, `cx.request_redraw*`). Trả `Handled` thì UI **tự xin một khung**
     /// nên thay đổi trạng thái hiện ra ngay, không cần `cx.request_redraw`. Trả `Continue` thì UI không xin
     /// thêm khung vì `on_key` (phím đi tiếp tới widget hay `on_platform_event`): nếu đã đổi trạng thái mà vẫn
     /// trả `Continue`, app phải tự gọi `cx.request_redraw`.

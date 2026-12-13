@@ -454,6 +454,9 @@ pub(crate) struct InputState {
     pub keyboard: Keyboard,
     /// Đang kéo con trượt thanh cuộn (xem `ScrollDrag`).
     scroll_drag: Option<ScrollDrag>,
+    /// Lần nhấn/lặp phím vừa xử lý đã được một `ScrollView` dùng (chỉ đổi độ lệch cuộn, một việc layout/paint). `UiApp`
+    /// đọc và xoá nó sau `key_pressed` để quyết định có dựng lại `view` không.
+    pub scrolled_by_key: bool,
 }
 
 impl Default for InputState {
@@ -466,6 +469,7 @@ impl Default for InputState {
             focus_escape: KeyChord::parse(DEFAULT_FOCUS_ESCAPE).ok(),
             keyboard: Keyboard::default(),
             scroll_drag: None,
+            scrolled_by_key: false,
         }
     }
 }
@@ -1071,6 +1075,7 @@ fn scroll_key<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, key: &Key) {
     let Some(info) = node.scroll else {
         return;
     };
+    env.input.scrolled_by_key = true;
     let line = env.scroll_line.max(0.0);
     let page = (info.track.size.height - line).max(line);
     let current = stored_offset(env.runtime, &node.id).clamp(0.0, info.max_offset);

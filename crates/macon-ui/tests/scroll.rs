@@ -21,7 +21,7 @@ use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{FixedAdvanceMeasure, LayoutInput, LayoutTree, Length, layout};
 use macon_ui::paint::{PaintInput, paint};
-use macon_ui::runtime::{EventFlow, Ui, UiRuntime};
+use macon_ui::runtime::{EventFlow, KeyPress, Ui, UiRuntime};
 use macon_ui::testing::{Harness, assert_golden, dump_display_list};
 use macon_ui::themes::Theme;
 
@@ -70,6 +70,8 @@ struct App {
     forwarded: usize,
     /// Số phím và văn bản tới `on_platform_event`.
     forwarded_input: usize,
+    /// `on_key` gọi `cx.invalidate()` (app đã đổi trạng thái) rồi trả `Continue`.
+    invalidate_on_key: bool,
 }
 
 impl App {
@@ -84,6 +86,7 @@ impl App {
             clicked: Vec::new(),
             forwarded: 0,
             forwarded_input: 0,
+            invalidate_on_key: false,
         }
     }
 }
@@ -138,6 +141,13 @@ impl Ui for App {
             }
             msg @ (Msg::Row(_) | Msg::After) => self.clicked.push(msg),
         }
+    }
+
+    fn on_key(&mut self, _key: &KeyPress, cx: &mut UiCx<'_>) -> EventFlow {
+        if self.invalidate_on_key {
+            cx.invalidate();
+        }
+        EventFlow::Continue
     }
 
     fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
@@ -1564,6 +1574,43 @@ fn a_held_key_stops_scrolling_once_the_scroll_view_is_disabled() {
     arrow_down(&mut h, ButtonState::Pressed, true);
     assert_eq!(offset(&h), line(), "lần lặp không cuộn widget đã vô hiệu");
     arrow_down(&mut h, ButtonState::Released, false);
+}
+
+#[test]
+fn scroll_keys_do_not_rebuild_the_view() {
+    let mut h = focused_sv();
+    let (views, redraws) = (h.view_count(), h.redraw_count());
+    h.key(NamedKey::ArrowDown);
+    assert_eq!(offset(&h), line());
+    assert!(h.redraw_count() > redraws, "cuộn xin khung");
+    h.key(NamedKey::End);
+    assert_eq!(offset(&h), 1900.0);
+    arrow_down(&mut h, ButtonState::Pressed, false);
+    h.key(NamedKey::ArrowUp);
+    h.key(NamedKey::Home);
+    assert_eq!(offset(&h), 0.0);
+    assert_eq!(h.view_count(), views, "phím cuộn không gọi Ui::view");
+    // Đối chứng: phím không phải của ScrollView vẫn theo hợp đồng U6 (mọi lần nhấn phím gọi `on_key`, dựng lại).
+    h.press("Alt+ArrowDown"); // Continue, không ai dùng: không xin khung nhưng `view` đã bị đánh dấu
+    h.render();
+    assert_eq!(h.view_count(), views + 1);
+}
+
+#[test]
+fn a_scroll_key_still_rebuilds_when_on_key_invalidates() {
+    let mut app = App::new(50);
+    app.focusable = true;
+    app.invalidate_on_key = true;
+    let mut h = harness(app);
+    h.press("Tab");
+    let views = h.view_count();
+    h.key(NamedKey::ArrowDown);
+    assert_eq!(offset(&h), line());
+    assert_eq!(
+        h.view_count(),
+        views + 1,
+        "app đã đánh dấu: `view` dựng lại"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

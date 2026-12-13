@@ -443,7 +443,9 @@ fn build_frame<Msg: Clone>(
 ///   `on_platform_event`. Hover, nhấn, focus đổi thì xin khung mà không dựng lại `view`, trừ phím: mọi lần
 ///   nhấn phím gọi `on_key` (cần `&mut self`) nên đánh dấu dựng lại, kể cả Tab chỉ đổi focus; `on_key` trả
 ///   [`EventFlow::Handled`] thì UI xin **một** khung (phím tắt thường đổi trạng thái), trả `Continue` thì
-///   không (phím đi tiếp theo thứ tự ở `dispatch`; app tự xin khung nếu đã đổi trạng thái);
+///   không (phím đi tiếp theo thứ tự ở `dispatch`; app tự xin khung nếu đã đổi trạng thái); ngoại lệ duy nhất: phím mà một
+///   `ScrollView` dùng (mũi tên, PageUp/PageDown, Home/End) chỉ xin khung layout/paint, không dựng lại `view`, trừ khi
+///   `on_key` tự đánh dấu (`UiCx::invalidate`, `request_redraw*`) hay cờ dựng lại đã có sẵn;
 /// - `Woken` và `Frame` chỉ tới `on_platform_event`, KHÔNG tự xin khung; `FocusChanged` cũng tới đó, và UI
 ///   ghi nhớ trạng thái focus của cửa sổ (xin khung khi đổi, vì vòng focus vẽ khác), mất focus thì huỷ capture;
 /// - `Timer(id)` chỉ tới app khi `id` không phải hẹn giờ nội bộ của UI;
@@ -658,7 +660,8 @@ where
                 let routed = match state {
                     ButtonState::Pressed => {
                         let press = KeyPress::new(key.clone(), *modifiers, *repeat);
-                        if self.run_on_key(&press, host) == EventFlow::Handled {
+                        let (flow, rebuild_unless_scrolled) = self.run_on_key(&press, host);
+                        if flow == EventFlow::Handled {
                             dispatch::key_handled_by_app(
                                 &mut env!(self, host),
                                 key,
@@ -670,13 +673,19 @@ where
                             host.request_redraw();
                             return;
                         }
-                        dispatch::key_pressed(
+                        let routed = dispatch::key_pressed(
                             &mut env!(self, host),
                             key,
                             *physical,
                             *modifiers,
                             *repeat,
-                        )
+                        );
+                        // Phím mà `ScrollView` đã dùng chỉ đổi độ lệch cuộn (layout/paint): không dựng lại `view` trừ khi
+                        // `on_key` đã đánh dấu (app đã đổi trạng thái và tự báo).
+                        if std::mem::take(&mut self.input.scrolled_by_key) {
+                            self.dirty = rebuild_unless_scrolled;
+                        }
+                        routed
                     }
                     ButtonState::Released => {
                         dispatch::key_released(&mut env!(self, host), key, *physical)
@@ -758,9 +767,11 @@ where
     }
 
     /// Bước 1.1 (và 2) của thứ tự phím: phím tắt cấp app. Như mọi chỗ app có `&mut self`, đánh dấu dựng lại
-    /// `view`; xin khung khi `Handled` là việc của `handle`.
-    fn run_on_key(&mut self, press: &KeyPress, host: &mut dyn UiHost) -> EventFlow {
-        self.dirty = true;
+    /// `view`; xin khung khi `Handled` là việc của `handle`. Trả thêm giá trị `dirty` mà khung kế tiếp cần nếu phím
+    /// cuối cùng chỉ làm một `ScrollView` cuộn: cờ có sẵn từ trước, hoặc do chính `on_key` đánh dấu (`UiCx::invalidate`,
+    /// `request_redraw*`); việc đánh dấu mặc định của lời gọi này thì không tính.
+    fn run_on_key(&mut self, press: &KeyPress, host: &mut dyn UiHost) -> (EventFlow, bool) {
+        let before = std::mem::replace(&mut self.dirty, false);
         let mut cx = UiCx {
             host,
             dirty: &mut self.dirty,
@@ -772,7 +783,10 @@ where
             pending_focus: &mut self.input.keyboard.pending_focus,
             target: None,
         };
-        self.app.on_key(press, &mut cx)
+        let flow = self.app.on_key(press, &mut cx);
+        let by_app = self.dirty;
+        self.dirty = true;
+        (flow, before || by_app)
     }
 
     /// Áp kết quả một bước input: thông điệp widget (một sự kiện, một khung) rồi, nếu không widget nào nhận,
