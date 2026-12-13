@@ -1,6 +1,7 @@
 # U-OVERLAY: lớp phủ bẫy focus (`Modal`)
 
-API công khai chỉ được **cộng thêm** (mọi mục mới là `Experimental:`). `Cargo.toml`, `Cargo.lock`, `deny.toml`,
+API công khai chỉ được **cộng thêm** (mọi mục mới là `Experimental:`), trừ **một** thay đổi chữ ký có chủ đích ở
+overlay-r8: `testing::audit_targets` nhận `&UiApp` thay cho `&LayoutTree` (mục "Quyết định" số 8). `Cargo.toml`, `Cargo.lock`, `deny.toml`,
 `rust-toolchain.toml` và `.github` không đổi. Mốc: dựng trên `main` đã có U6 và U-R2a (ADR 0017 QĐ-1..QĐ-3, H1..H8).
 
 ## Thêm mới
@@ -10,6 +11,8 @@ API công khai chỉ được **cộng thêm** (mọi mục mới là `Experimen
   **cuối** của một `Stack` (thường là gốc).
 - `components::ElementKind::Modal { on_dismiss, placement, scrim, initial_focus }` (biến thể mới, `tag()` = `"modal"`).
   `ElementKind` đã `#[non_exhaustive]` nên không phá API.
+- `testing::TargetIssue::region` (trường mới, `TargetIssue` đã `#[non_exhaustive]`): vùng bấm đã đo, đúng vùng hit-test
+  dùng (overlay-r8).
 - Không có hàm công khai nào khác: ngăn xếp khôi phục focus (`OverlayEntry`) và mọi hàm của `dispatch` là `pub(crate)`.
 
 ## Hành vi
@@ -201,6 +204,11 @@ app nhận (cùng `event_target`) sau mỗi bước, và kiểm độc lập: m�
    tự biết lúc đó để bỏ trạng thái "phím đang giữ" của widget nền. Phương án khác (giao lần nhả cho widget nền để đóng
    cặp, chỉ nuốt lặp và chữ) cần một biến thể `KeyDest` mới giữ đích bị cắt; chọn nuốt theo yêu cầu "kiểm phạm vi tại
    mọi đường giao".
+8. **(overlay-r8) `audit_targets(app: &UiApp<A>, interactive, min)` thay cho `audit_targets(layout: &LayoutTree, ..)`**
+   (API `Experimental`, phá chữ ký). Vùng hit-test chỉ có trong chỉ mục input (phép cắt theo cửa sổ và theo modal không có
+   vùng với tới được không có trong `LayoutTree`), nên giữ tham số `&LayoutTree` là giữ một định nghĩa vùng thứ hai, đúng
+   gốc của r6 và r8. Nơi gọi đổi `h.layout()` thành `h.ui_app()`. Mọi nơi gọi trong repo đã đổi; chưa có crate ngoài nào
+   dùng (`macon-engine` không phụ thuộc `macon-ui`).
 
 ## Giới hạn / việc để WP khác
 
@@ -452,3 +460,42 @@ cùng quy tắc để câu "mọi widget trong nó có vùng rỗng" của r6 đ
 | 1 (nên sửa) | Modal có rect rỗng nhưng nội dung `Fixed` tràn vào cửa sổ vẫn focus được, trái với tài liệu | Hậu duệ của modal không có vùng với tới được có vùng rỗng (`voids` ở `InputIndex::build`); tài liệu ở `widgets::modal`, `modal_layers`, mục "Widget có vùng rỗng" của `dispatch` và `kind_layout` nói đúng điều đó | `a_zero_width_modal_cuts_its_overflowing_content`, `a_zero_height_modal_cuts_its_overflowing_content` (`tests/modal.rs`; tiền đề: nút `ok` nằm trọn trong cửa sổ, ngoài rect của modal) |
 
 Đột biến (home1, bản sao): bỏ cắt hậu duệ (`voids` không bao giờ áp): hai test trên đỏ (61/63 của `tests/modal.rs` qua).
+
+## Review overlay-r8: phát hiện → quy tắc → test
+
+Phát hiện #1 đã được kiểm trên mã trước khi sửa và đúng: `audit_targets` đo `LayoutTree::reachable_rect(id)` (hộp layout
+giao clip của layout giao rect của gốc), còn hit-test đọc clip của chỉ mục input, có thêm phép cắt `voids` của overlay-r7.
+Truyền thẳng id của nút `ok` tràn ra ngoài modal rộng 0 (nút 160 x 40 trọn trong cửa sổ) thì audit đo 160 x 40, đạt, dù
+hit-test không bao giờ nhận nút đó. Đây là **lần thứ hai** cùng một họ lỗi (r6: `visible_rect` không cắt theo cửa sổ), nên
+sửa gốc chứ không vá thêm một phép cắt vào layout.
+
+**Quy tắc (một định nghĩa, một nguồn):** vùng hit-test của một widget có **đúng một** định nghĩa, `dispatch::hit_rect(rect,
+clip của chỉ mục)`, và **một** điểm truy cập từ ngoài chỉ mục, `InputIndex::effective_hit_rect(id)` (qua
+`InputNode::effective_hit_rect`). Mọi phép cắt (tổ tiên, cửa sổ, modal không có vùng với tới được) được gộp vào clip của chỉ
+mục ở `InputIndex::build`; không nơi nào khác tự tính vùng bấm từ layout. Người gọi: hit-test (`InputNode::contains`), cờ
+`empty` (thứ tự focus, `interactive_ids`), góc của vùng rỗng `voids`, `UiApp::effective_hit_rect` → `Harness::click` và
+`audit_targets`. `layouts::reachable_rect`, `LayoutNode::reachable_rect` và `LayoutTree::reachable_rect` bị **xoá** (sau
+khi chuyển, không còn ai gọi; `grep reachable_rect|visible_rect|hit_region` trên `crates/` chỉ còn tên test của thanh tab
+`hit_regions_never_overlap_…`, không liên quan). `audit_targets` nhận `&UiApp` (mục "Quyết định" số 8) và báo thêm
+`TargetIssue::region`.
+
+| # | Phát hiện (Codex) | Bất biến sau khi sửa | Test |
+|---|---|---|---|
+| 1 (nên sửa) | `audit_targets` đo vùng của layout, thiếu phép cắt hậu duệ của modal không có vùng với tới được: id truyền thẳng vào audit được báo đủ lớn dù hit-test không nhận | Audit đọc `InputIndex::effective_hit_rect`, cùng hàm với hit-test; vùng audit của **mọi** nút bằng vùng hit-test dùng | (a) `a_zero_width_modal_cuts_its_overflowing_content`, `a_zero_height_modal_cuts_its_overflowing_content` (`tests/modal.rs`: truyền thẳng id `ok`, phải bị báo với vùng rỗng); (b) `the_audited_region_of_every_node_is_the_region_the_hit_test_uses` (`tests/hit_audit_model.rs`, mô hình tham chiếu ngẫu nhiên, dưới đây); `audit_targets_measures_the_target_through_the_window_edge` (`tests/dispatch.rs`, chuyển từ test đơn vị r6 vì audit không còn đọc `LayoutTree` dựng tay) |
+| 2 (nhỏ) | Merge commit `2a4fdcd` còn mục `# Conflicts:` trong body | Không viết lại lịch sử đã đẩy (PM merge bằng merge commit); commit mới không có mục như thế | (quy trình) |
+
+**Mô hình tham chiếu (b):** 1.000 cây ngẫu nhiên (splitmix64 tự viết, hạt cố định) gồm `Stack`, `Column`, `Row`, `Panel`,
+`ScrollView` (cắt con), modal (rộng hoặc cao 0 với nội dung tràn, hay bị padding đẩy ra ngoài cửa sổ; có khi lồng trong
+`Stack` con), kích thước 0, kích thước tràn cửa sổ và padding đẩy widget ra ngoài. Với mỗi cây, `audit_targets(app, mọi id,
+∞)` cho vùng của **mọi** nút; từ các vùng đó mô hình dự đoán đích con trỏ tại mỗi điểm lấy mẫu theo quy tắc hit-test đã
+công bố (nút sau cùng trong phạm vi modal trên cùng có vùng chứa điểm, leo lên tới nút bấm hay modal, con trực tiếp của
+modal chặn), rồi so với đích thật (`Harness::hover`, `UiRuntime::hovered`). Thêm một khẳng định trực tiếp: đích thật luôn
+nằm trong vùng audit của chính nó. Điểm lấy mẫu: ngẫu nhiên (kể cả ngoài cửa sổ), giữa hộp layout và giữa vùng audit của
+mỗi nút, sát hai bên mỗi mép vùng audit; lệch lưới nguyên 0,25 dp; điểm trên dải thanh cuộn bị bỏ. Test tự kiểm độ phủ
+(điểm trúng nút, trúng modal, không trúng gì, điểm trong hộp layout mà ngoài vùng audit, nút của modal rỗng có hộp lộ
+trong cửa sổ, nút có vùng rỗng) để không qua vì cây toàn rỗng.
+
+**Đột biến (c)** (home1, bản sao; mỗi lần một thay đổi, test giữ nguyên): `audit_targets` quay về vùng của layout (`rect ∩
+clip ∩ rect của gốc`, đúng biểu thức của `LayoutTree::reachable_rect` cũ): (a) đỏ cả hai test (`tests/modal.rs`, 61/63 qua),
+(b) đỏ ở cây 6 (điểm `(123,25; 23,25)` trong vùng audit 20 x 32 của một nút, bằng hộp layout của nó: mô hình dự đoán
+trúng nút, hit-test thật không trúng gì).
