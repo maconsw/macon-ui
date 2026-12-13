@@ -170,7 +170,10 @@ hoặc modal), Tab, nhấp một widget; so focus sau mỗi bước và sau khi 
   đóng (nhấp scrim, nhấp nội dung, Esc, Esc không `on_dismiss`, widget giữ Esc), trả focus (canvas, nút Mở, widget đã
   biến mất, khung lỗi, modal đổi loại), hai modal chồng nhau (3 kịch bản), số `view` mỗi lần mở/đóng, nút `modal` dựng tay
   không con, 4 golden (hộp xác nhận và bảng lệnh, sáng và tối) kèm audit tương phản, cỡ chữ ≥ 12 dp và vùng bấm ≥ 24 dp
-  (0 lỗi).
+  (0 lỗi). Review overlay-r2 thêm 3 test (52 test + 1 bench): `Fill` dưới offset `TopCenter`, `Harness::click` vào
+  nút bị mép cửa sổ cắt, và nút ngoài cửa sổ.
+- `tests/modal_lifecycle.rs` (overlay-r2): 16 test: 13 test theo hàng của bảng "Vòng đời `restore`", mô hình ngẫu nhiên
+  (1.200 chuỗi), kiểm độ phủ của chuỗi ngẫu nhiên (mỗi hàng khó ≥ 100 lần), kiểm hạ tầng ba modal.
 - **Bằng chứng test không rỗng (đột biến, mỗi lần một thay đổi, `tests/modal.rs` giữ nguyên):** (1) `focus_scope_root`
   luôn `None`: 14 test đỏ; (2) bỏ `block` trong `hit`: `clicking_empty_space_inside_the_content_does_not_dismiss` đỏ;
   (3) bỏ trả focus: 6 test đỏ; (4) bỏ bước Esc 1.6: 10 test đỏ; (5) bỏ huỷ capture ngoài phạm vi: lần đầu **sống sót**
@@ -230,3 +233,27 @@ cần `block: false`, `focus_scope_root`), `invalidation.rs` (`KindFacts`, `kind
 | 3 | Modal `.disabled(true)`: chuột lọc vô hiệu nhưng Esc vẫn phát `on_dismiss`; vẽ bỏ qua alpha vô hiệu | `activation_messages` trả rỗng cho mọi nút vô hiệu (một luật cho nhả chuột, phím, Esc); modal vô hiệu vẫn chặn, vẫn nuốt Esc; `modal::paint` mờ scrim/nền/viền bằng `Painter::fade` | `a_disabled_modal_blocks_but_never_dismisses`, `a_disabled_modal_paints_a_faded_scrim_and_frame` |
 | 4 | Rustdoc `UiApp::interactive_ids` còn nói "mọi widget" | Rustdoc của `UiApp::interactive_ids` và `Harness::interactive_ids` nêu phạm vi modal, vùng rỗng, vô hiệu | (tài liệu; `only_widgets_of_the_modal_are_interactive` có sẵn) |
 | 5 | Diễn giải bench "đổi dấu giữa các cỡ" sai cặp cột, không có sai số | Mục Hiệu năng gắn nhận xét với đúng cặp cột và nói rõ không kết luận được | (tài liệu) |
+
+## Review overlay-r2: phát hiện → bất biến → test
+
+Cả năm phát hiện đã được kiểm trên mã trước khi sửa và đều đúng. Lớp chung của (1), (2) với r1: vòng đời `restore` của
+modal (xem mục "Vòng đời `restore`", bảng viết trước khi sửa).
+
+| # | Phát hiện (Codex) | Bất biến sau khi sửa | Test |
+|---|---|---|---|
+| 1 | Thay modal A bằng B trong cùng khung: canvas bị loại vì phạm vi đã là B, B lưu focus `None`, đóng B không về canvas | `restore` là ký ức của **tầng** ngay dưới, tính lại mỗi khung; modal mới ở cùng tầng kế thừa ký ức nền chưa bị xoá | `row_5_replacing_a_with_b_in_one_frame_keeps_the_way_back_to_the_base` + mô hình ngẫu nhiên |
+| 2 | Đổi `[A,B]` → `[B,A]`: `restore` giữ theo mục cũ, focus rơi, đường về nền mất | Ký ức gắn với id của modal, không với chỉ số; tầng trên cùng đổi thì focus = ký ức của nó (không thì widget ban đầu); chuỗi trả theo thứ tự tầng hiện tại | `row_6_swapping_two_open_modals_restores_each_layer_and_the_base`, `row_6_swapping_onto_a_disabled_memory_falls_back_to_the_first_widget` + mô hình ngẫu nhiên |
+| 3 | `TopCenter` offset ≥ chiều cao vùng phủ ép nội dung `Fill` về 0 (ngoài cửa sổ, không focus được) | Trong lớp phủ (`contains`), `Fill` đầy phần dưới offset nhưng không thấp hơn chiều cao tự nhiên của con (tối đa cả rect); phép kẹp đưa nội dung lên cho vừa | `a_fill_height_content_keeps_its_natural_height_under_any_top_center_offset` (offset = viewport, viewport + 1, lấn một phần, 1e9, `f32::MAX`, 100, âm, NaN, ±∞) |
+| 4 | `Harness::click` lấy trung điểm từ `rect`/`clip` của layout, có thể ngoài vùng hit-test (nút `y = 64..96`, cửa sổ 70: nhấp `y = 80`) | `Harness::click` nhấp giữa `rect ∩ clip` của chỉ mục input ∩ cửa sổ (`UiApp::hit_region`, `InputIndex::hit_region`); rỗng thì panic nêu id và vùng | `click_by_id_hits_the_visible_part_of_a_button_cut_by_the_window_edge`, `click_by_id_refuses_a_button_entirely_outside_the_window` |
+| 5 | Rustdoc `UiRuntime::overlays` ghi "theo thứ tự mở" | Rustdoc nêu thứ tự cây (phần tử cuối là modal trên cùng) và `OverlayEntry::restore` là đích trả focus khi đóng = ký ức tầng ngay dưới | (tài liệu) |
+
+**Thay đổi hành vi cố ý:** tầng trên cùng đổi thì focus luôn được đặt lại theo bảng (trước đây khi đóng chỉ đặt nếu focus
+hiện tại không dùng được: hai cách cho cùng kết quả trên mọi test có sẵn vì focus trong modal vừa đóng đã bị `reconcile`
+bỏ). Đóng modal trên mà ký ức của modal dưới không còn focus được thì focus vào widget ban đầu của modal dưới (trước đây:
+`None`).
+
+**Đột biến (mỗi lần một thay đổi trên bản sao, test giữ nguyên, chạy trên home1):** (M1) `settle_overlays` của
+`61f946e` (trước sửa): `tests/modal.rs` 52/52 qua (hành vi cũ được giữ), `tests/modal_lifecycle.rs` 6 đỏ (`row_3_…`,
+`row_5_…`, hai `row_6_…`, `row_10_…`, mô hình ngẫu nhiên); (M2) bỏ bước xoá ký ức của widget đã rời cây: 2 đỏ (`row_10_…`,
+mô hình ngẫu nhiên); (M3) `Fill` trong lớp phủ lại co theo `ch`: `a_fill_height_…` đỏ; (M4) `Harness::click` cũ: hai test
+nhấp theo id đỏ.
