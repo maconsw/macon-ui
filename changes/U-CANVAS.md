@@ -91,6 +91,14 @@ dưới đây; bảng cũ L1–L8 (viết sau r2) được giữ làm chỉ mụ
    văn bản độc lập và `Ime*` chỉ tới canvas mà **đời hiện tại đã nhận `FocusGained`**.
 5. `last_error` nói về **khung vừa vẽ**: khung vẽ thành công xoá lỗi `Paint` cũ (kể cả khung không dựng lại `view`); lỗi dựng
    khung (`Reconcile`, `Layout`) giữ tới lần dựng thành công kế tiếp, kể cả khi cây dự phòng vẽ lỗi.
+6. **Ghi sau khi giao** (sau Codex canvas-r4): mọi trạng thái "đã báo" của `CanvasLife` (`Seen::{focus, hover, capture}`,
+   `Slot::last_size`, `Slot::last_ime`) chỉ được ghi khi điều đó **đã tới nơi nhận**: `Seen::focus` khi `FocusGained` đã tới
+   bộ nhận; `Seen::hover`/`Seen::capture` (nhận vào lặng lẽ) khi đời có bộ nhận lúc ghi; `last_size` sau khi `Resized` đã giao
+   (`CanvasLife::size_event` chỉ hỏi, `size_delivered` ghi); `last_ime` sau khi host nhận vùng (`ime_changed` chỉ hỏi,
+   `ime_delivered` ghi; host từ chối thì không ghi). Canvas `focusable(true)` chưa có `on_event` vì vậy không bao giờ thành
+   "đã nhận `FocusGained`" hay "đã biết cỡ": khung đầu tiên app gắn bộ nhận (cùng đời) báo `Resized` của cỡ hiện tại rồi
+   `FocusGained` nếu đang focus, trước mọi phím (cổng `ready_for_keys` đọc `Seen::focus`). Mất trạng thái thì luôn xoá (thông
+   báo tới bộ nhận đời đó nếu lúc ấy có).
 
 ### Bảng thứ tự trong một `UiApp::handle`
 
@@ -119,6 +127,23 @@ Trạng thái (hàng) × biến cố (cột). "Đời cũ" là đời vừa kế
 | **con trỏ** (hover đã báo; hình con trỏ host) | `PointerLeft` khi hover rời (vào thì lặng lẽ); hình con trỏ đặt khi đổi (trạng thái cửa sổ) | `PointerLeft` tới đời cũ; con trỏ còn trên canvas mới thì đời mới được hover lặng lẽ | `PointerLeft` tới đời cũ; hình con trỏ tính lại từ chỉ mục mới | không đổi | khung lỗi: hover giữ | không đổi | không đổi | hover đổi xin khung vẽ lại (không dựng `view`) |
 | **last_error** | `None` khi khung dựng và vẽ thành công | theo khung | theo khung | theo khung | `Reconcile`/`Layout`, giữ tới lần dựng thành công kế tiếp; cây dự phòng vẽ được hay vẽ lỗi đều không thay lỗi gốc | theo khung | theo khung | `Paint` khi khung vẽ lỗi; khung vẽ thành công kế tiếp **xoá** (kể cả khung chỉ đổi hover, không dựng `view`) |
 
+### Gắn/gỡ bộ nhận (cùng đời; sau Codex canvas-r4)
+
+Canvas trong bảng này luôn focus được (`focusable(true)`), nên gắn/gỡ `on_event` không đổi focus, hover, capture hay chuỗi
+nhấp của runtime: chỉ đổi việc sự kiện có tới ai. Quy tắc: thiết kế, điểm 6.
+
+| Trạng thái | Lúc chưa có bộ nhận | Khung gắn bộ nhận | Khung gỡ bộ nhận | Đổi trong lúc đã gỡ, rồi gắn lại |
+|---|---|---|---|---|
+| **focus** (đã báo) | nhận focus: không ai nghe, **không** ghi; phím/chữ/IME bị nuốt (cổng) | đang focus mà chưa ghi: `FocusGained` (sau `Resized` cùng khung), rồi phím tới được | không báo; đã ghi thì giữ | mất focus lúc gỡ: xoá, `FocusLost` không ai nhận; có lại focus rồi gắn: `FocusGained` |
+| **cỡ** (`Resized`) | cỡ được cấp: không giao, **không** ghi | cỡ khác cỡ đã giao (hoặc chưa giao lần nào): `Resized` của cỡ hiện tại, dù cỡ không đổi từ khi canvas xuất hiện | không báo; cỡ đã giao giữ | cỡ/scale đổi lúc gỡ: `Resized` của cỡ mới khi gắn; không đổi: không báo |
+| **hover**, **capture** (đã báo) | không ghi (nhận vào lặng lẽ) | đang hover/giữ capture mà chưa ghi: ghi lặng lẽ (sau đó `PointerLeft`/`CaptureLost` tới bộ nhận này) | không báo; đã ghi thì giữ | mất lúc gỡ: xoá, không ai nhận |
+| **IME** (vùng host đã nhận) | không có `Seen::focus` nên không báo host | báo host cùng lượt đồng bộ với `FocusGained` | vùng đọc từ `Canvas` mới; vẫn báo nếu đã ghi focus | như cột "khung bình thường" của ma trận |
+
+Test: mô hình ngẫu nhiên (bước `Listen`; chuỗi có `n % 3 == 0` bắt đầu với `w0` chưa có bộ nhận, `n % 5 == 0` với `w1`),
+`a_receiver_attached_to_a_focused_canvas_hears_its_size_and_focus_before_any_key`,
+`reattaching_a_receiver_reports_only_what_changed_while_it_was_gone` (`tests/canvas_model.rs`),
+`asking_without_delivering_records_nothing` (đơn vị).
+
 Test của ma trận: mô hình ngẫu nhiên `tests/canvas_model.rs::random_sequences_match_the_lifecycle_model` (mọi ô trừ cache và
 IME, vì mô hình so sự kiện chứ không so lệnh vẽ hay vùng host); ô cache: các test K1–K7 và
 `a_cloned_runtime_keeps_its_own_canvas_cache` ở `tests/canvas.rs`, `a_new_generation_never_reads_the_state_of_the_old_one`,
@@ -134,7 +159,9 @@ IME, vì mô hình so sự kiện chứ không so lệnh vẽ hay vùng host); �
 - Bước ngẫu nhiên (SplitMix64 tự viết, hạt cố định `0x5EED_CA2A_0003`, 2.400 chuỗi × 40 bước): rê, nhấn, nhả, nhấp (nhấp đúp khi
   lặp lại trong 500 ms), con trỏ rời, tiến 600 ms, vỏ đổi loại (đặt lại giữ id), gỡ/thêm canvas, vỏ đổi loại trong khung lỗi
   layout rồi khung hợp lệ (bản clone bị bỏ), khung trùng khoá, bật/tắt `redirect`, `ImePreedit`, chữ độc lập, `ImeEnabled`,
-  phím, Tab, `Resized` scale 1/2, cửa sổ nhận/mất focus.
+  phím, Tab, `Resized` scale 1/2, cửa sổ nhận/mất focus, gắn/gỡ `on_event` của canvas một vỏ (r4). Canvas hai vỏ luôn
+  `focusable(true)`; một phần chuỗi bắt đầu với canvas chưa có bộ nhận. Mô hình giữ riêng trạng thái runtime và trạng thái
+  đã báo (ghi sau khi giao).
 - Chạy trên `UiApp` thật với `FakeHost`: chuỗi chẵn qua `Harness` (luôn bơm khung); chuỗi lẻ gọi `UiApp::handle` trực tiếp và
   **hoãn** ngẫu nhiên (1/3) các khung đang xin, để sự kiện kế tới trước `RedrawRequested` (cách duy nhất tái hiện r3 (2):
   `Harness` luôn bơm khung sau mỗi sự kiện).
@@ -142,7 +169,8 @@ IME, vì mô hình so sự kiện chứ không so lệnh vẽ hay vùng host); �
   focus, `click_count`, số hẹn giờ đang chờ (chuỗi nhấp còn mở?), `last_error` (khi không còn khung chờ), và bất biến
   "phím/chữ/IME chỉ tới đời giữa `FocusGained` và `FocusLost` của nó".
 - Bốn test tất định cùng tệp cho từng phát hiện r3 (bảng dưới) và giới hạn đồng bộ (app đổi focus qua lại ở mỗi
-  `FocusGained`: `handle` vẫn trả về, phím/IME không tới canvas chưa nhận `FocusGained`).
+  `FocusGained`: `handle` vẫn trả về, phím/IME không tới canvas chưa nhận `FocusGained`); hai test tất định cho r4 (gắn/gỡ
+  bộ nhận).
 
 ### Bảng cũ L1–L8 (chỉ mục, cập nhật theo thiết kế lại)
 
@@ -157,6 +185,7 @@ IME, vì mô hình so sự kiện chứ không so lệnh vẽ hay vùng host); �
 | L7 | **Đổi chủ focus trong một sự kiện** (`UiCx::focus` trong `on_key`/`on_message`, Tab, nhấp) | Bảng thứ tự T2, T5 | `a_canvas_focused_by_on_key_hears_focus_gained_before_the_key`, `ime_sent_before_the_next_frame_reaches_the_canvas_focused_by_on_message_after_focus_gained`, mô hình |
 | L8 | **Vùng IME đổi chủ** | Ma trận, hàng IME | `the_ime_area_is_absolute_while_focused_and_reported_only_when_it_changes`, `a_canvas_that_drops_its_ime_area_claims_it_again_after_the_app_moved_it` |
 | L9 | **Lỗi vẽ rồi phục hồi** (r3) | Ma trận, hàng `last_error` | `a_good_frame_clears_an_old_paint_error_and_a_build_error_stays_while_the_fallback_is_drawn`, `a_good_paint_clears_an_old_paint_error_but_never_a_build_error`, mô hình |
+| L10 | **Gắn/gỡ bộ nhận** (cùng đời, r4) | Bảng "Gắn/gỡ bộ nhận": ghi sau khi giao; bộ nhận gắn sau nhận `Resized` và `FocusGained` của trạng thái hiện tại trước mọi phím | `a_receiver_attached_to_a_focused_canvas_hears_its_size_and_focus_before_any_key`, `reattaching_a_receiver_reports_only_what_changed_while_it_was_gone`, `asking_without_delivering_records_nothing`, mô hình |
 
 Thay đổi hành vi do thiết kế lại (cần PM xem): (1) lỗi dựng khung (`Reconcile`/`Layout`) nay thắng lỗi vẽ của cây dự phòng
 trong `last_error`; (2) chuỗi nhấp của **mọi** widget bị gỡ hoặc đặt lại (không chỉ canvas) bị huỷ khi khung chốt, vì chuỗi
@@ -317,6 +346,8 @@ Còn chờ (không làm được trong phạm vi ghép U6):
 | r3 (nhỏ) | Rustdoc mục Con trỏ (`dispatch.rs`) nói nút phụ và cuộn luôn chuyển tiếp cho app | Tài liệu theo mã: tới canvas có bộ nhận, ngược lại chuyển tiếp; dẫn tới mục Canvas | (tài liệu; hành vi: `secondary_buttons_and_scroll_go_to_the_canvas_under_the_pointer`) |
 | r3 (nhỏ) | Subject commit `e4bc0c6` gộp hai mục tiêu | Không viết lại lịch sử đã đẩy; các commit sau giữ subject ngắn, một mục tiêu | (quy trình) |
 | r3 | K6 chưa cài | Không phải khuyết tật của WP; lệch 2 | (chờ engine) |
+| r4 (chặn) | Canvas `focusable(true)` chưa có `on_event` nhận focus: `Seen::focus` vẫn ghi dù `FocusGained` không tới ai; gắn bộ nhận sau (cùng đời, vẫn focus) thì không có `FocusGained` mà phím đi qua cổng | Thiết kế, điểm 6 (ghi sau khi giao); L10 | `a_receiver_attached_to_a_focused_canvas_hears_its_size_and_focus_before_any_key`, mô hình (bước `Listen`, chuỗi bắt đầu không có bộ nhận) |
+| r4 | `canvas_resized` ghi cỡ đã báo trước khi giao: canvas chưa có bộ nhận rồi gắn bộ nhận, cỡ không đổi: không có `Resized` | Thiết kế, điểm 6; L10 | cùng test trên, `reattaching_a_receiver_reports_only_what_changed_while_it_was_gone`, `asking_without_delivering_records_nothing` (đơn vị), mô hình |
 | r4 | K6 hoãn mà ghi chú vẫn nói "PM cần quyết" | PM đã quyết (2026-12-13): K6 và T-C4 cho K6 hoãn tới WP engine `E-TEXTGEN`; ghi ở lệch 2 và ở `CacheKey` | (chờ engine) |
 | r1–r3 (lớp lỗi) | Trạng thái theo id sống qua biến cố đặt lại | Thiết kế lại: mọi trạng thái canvas trong `CanvasLife`, theo đời, một `retire` | `random_sequences_match_the_lifecycle_model` (2.400 chuỗi), đột biến ở mục "Đột biến" |
 
@@ -329,11 +360,13 @@ thái (của canvas cũ); test L4 kiểm theo từng bộ nhận, không theo th
   `FocusGained`, lỗi `Paint` cũ, ping-pong, mô hình ngẫu nhiên (bước khung lỗi `Reconcile`: mã cũ để lỗi `Paint` của cây dự
   phòng đè lỗi dựng khung; đây là thay đổi ngữ nghĩa có chủ ý, hàng `last_error` của ma trận).
 
-### Đột biến (r3, ở home1)
+### Đột biến (r3 và r4, ở home1)
 
 Mỗi đột biến áp lên bản sao mã đã sửa, chạy `cargo test -p macon-ui --locked --no-fail-fast --lib --test canvas_model --test
 canvas`. Script tạm (`.mutants/`), không commit. Mọi đột biến đều đỏ ít nhất một test. (Ở lượt chạy này test đơn vị
 `a_good_paint_clears_...` đỏ ở **mọi** đột biến vì chính test so `NaN` bằng `assert_eq!`; đã sửa test, bảng dưới bỏ nó ra.)
+r4: m10–m12 chạy cùng lệnh trên bản đã sửa r4 (patch tạm `.mut/`, không commit); m10, m11 đỏ, m12 là đột biến tương đương
+(xem hàng của nó).
 
 | Đột biến | Test đỏ |
 |---|---|
@@ -349,6 +382,9 @@ canvas`. Script tạm (`.mutants/`), không commit. Mọi đột biến đều �
 | m7 `retire` không quên lệnh vẽ/cỡ/IME | chỉ `retire_ends_every_state_...` (đơn vị) |
 | m8 tìm bộ nhận bỏ qua thế hệ | `random_sequences_...`, `a_canvas_reset_..._loses_its_state_through_its_old_receiver`, `..._starts_a_new_click_chain` |
 | m9 chuỗi nhấp so theo id | chỉ `a_click_chain_counts_on_the_same_life_only` (đơn vị) |
+| m10 ghi `Seen::focus` trước khi giao `FocusGained` (hành vi trước r4) (yêu cầu r4) | `random_sequences_...`, `a_receiver_attached_to_a_focused_canvas_...` |
+| m11 ghi cỡ đã báo dù canvas không có bộ nhận (hành vi trước r4) (yêu cầu r4) | `random_sequences_...`, `a_receiver_attached_to_a_focused_canvas_...`, `reattaching_a_receiver_...` |
+| m12 ghi `Seen::hover`/`Seen::capture` dù đời không có bộ nhận | **không test nào đỏ, đúng dự kiến**: nhận hover/capture không phát gì, và thông báo mất luôn tìm bộ nhận lúc mất, nên ghi hay không khi chưa có bộ nhận không quan sát được (đột biến tương đương); bộ lọc giữ để một quy tắc áp cho mọi trường của `Seen` |
 
 Bị che ở mức tích hợp (có chủ ý, phòng thủ hai lớp; chỉ test đơn vị bắt): m6 bị che vì `canvas_transitions` còn so `Seen` theo
 đời nên vẫn phát mất trạng thái cho đời cũ; m7 bị che vì mục vẽ/cỡ/IME kiểm thế hệ khi đọc; m9 bị che vì `retire` đã huỷ chuỗi
