@@ -253,12 +253,26 @@ impl<Msg: Clone> InputIndex<Msg> {
             nodes[top].end = len;
         }
         let scope = focus_scope_root(&nodes).map(|root| root..nodes[root].end);
-        let range = scope.clone().unwrap_or(0..len);
-        let order = nodes[range]
-            .iter()
-            .filter(|node| node.focusable)
-            .map(|node| node.id.clone())
-            .collect();
+        Self::with_scope(nodes, scope)
+    }
+}
+
+/// Thứ tự focus: widget focus được (duyệt trước) trong phạm vi `scope` (`None`: cả cây). Hàm thuần để test
+/// phạm vi modal khi [`focus_scope_root`] còn luôn trả `None` (U-OVERLAY điền).
+fn focus_order<Msg>(nodes: &[InputNode<Msg>], scope: Option<&Range<usize>>) -> Vec<WidgetId> {
+    let range = scope.cloned().unwrap_or(0..nodes.len());
+    nodes[range]
+        .iter()
+        .filter(|node| node.focusable)
+        .map(|node| node.id.clone())
+        .collect()
+}
+
+impl<Msg> InputIndex<Msg> {
+    /// Chỉ mục từ các nút đã dựng và phạm vi focus (`None`: cả cây). `build` truyền phạm vi của
+    /// [`focus_scope_root`]; test truyền phạm vi tuỳ ý.
+    fn with_scope(nodes: Vec<InputNode<Msg>>, scope: Option<Range<usize>>) -> Self {
+        let order = focus_order(&nodes, scope.as_ref());
         let by_id = nodes
             .iter()
             .enumerate()
@@ -274,9 +288,7 @@ impl<Msg: Clone> InputIndex<Msg> {
             scope,
         }
     }
-}
 
-impl<Msg> InputIndex<Msg> {
     /// Nút của widget `id`.
     pub fn node(&self, id: &WidgetId) -> Option<&InputNode<Msg>> {
         self.by_id.get(id).map(|&i| &self.nodes[i])
@@ -914,5 +926,89 @@ mod tests {
         // Mọi nút cùng một rect: nút sau trong duyệt trước nằm trên, là nút "c".
         assert_eq!(index.hit(Point::new(1.0, 1.0)).map(|n| &n.id), Some(&id(1)));
         assert_eq!(index.focus.order.len(), 2);
+    }
+
+    /// Cây `column[a, m[b, c], d]` (nút 0..=5 theo thứ tự duyệt trước), chỉ mục có phạm vi focus là cây con
+    /// của `m` (nút 2, `2..5`): U-OVERLAY chưa điền `focus_scope_root` nên phạm vi được ép ở đây.
+    fn modal_scoped() -> (Element<()>, InputIndex<()>) {
+        let tree: Element<()> = Element::column(vec![
+            Element::button("a", ()).with_key("a"),
+            Element::panel(vec![
+                Element::button("b", ()).with_key("b"),
+                Element::button("c", ()).with_key("c"),
+            ])
+            .with_key("m"),
+            Element::button("d", ()).with_key("d"),
+        ]);
+        let layout = LayoutTree::from_nodes(
+            crate::runtime::resolve_ids(&tree)
+                .unwrap()
+                .into_iter()
+                .map(|w| {
+                    LayoutNode::new(
+                        w.id,
+                        w.tag,
+                        Rect::new(Point::new(0.0, 0.0), Size::new(10.0, 10.0)),
+                    )
+                })
+                .collect(),
+        );
+        let built = InputIndex::build(&tree, &layout);
+        assert_eq!(built.nodes.len(), 6);
+        assert_eq!(built.focus.order.len(), 4, "không phạm vi: cả bốn nút");
+        let scope = built.nodes[2].end;
+        assert_eq!(scope, 5, "m chứa b và c");
+        let index = InputIndex::with_scope(built.nodes, Some(2..scope));
+        (tree, index)
+    }
+
+    /// Hợp đồng cho U-OVERLAY: thứ tự Tab chỉ gồm widget focus được trong phạm vi modal.
+    #[test]
+    fn the_focus_order_is_limited_to_the_scope() {
+        let (_, index) = modal_scoped();
+        let (a, b, c, d) = (
+            index.nodes[1].id.clone(),
+            index.nodes[3].id.clone(),
+            index.nodes[4].id.clone(),
+            index.nodes[5].id.clone(),
+        );
+        assert_eq!(index.focus.order, [b.clone(), c.clone()]);
+        assert_eq!(index.focus.step(None, false), Some(&b));
+        assert_eq!(
+            index.focus.step(Some(&c), false),
+            Some(&b),
+            "quay vòng trong modal"
+        );
+        assert_eq!(index.focus.step(Some(&b), true), Some(&c));
+        assert_eq!(
+            index.focus.step(Some(&a), false),
+            Some(&b),
+            "focus đang ở ngoài modal: Tab vào trong"
+        );
+        // `UiCx::focus` chỉ nhận id mà `contains` chấp nhận.
+        assert!(index.focus.contains(&b) && index.focus.contains(&c));
+        assert!(!index.focus.contains(&a), "nền ngoài modal bị từ chối");
+        assert!(!index.focus.contains(&d), "nền ngoài modal bị từ chối");
+    }
+
+    #[test]
+    fn settle_focus_drops_a_focus_or_request_outside_the_scope() {
+        let (tree, mut index) = modal_scoped();
+        let (a, c, d) = (
+            index.nodes[1].id.clone(),
+            index.nodes[4].id.clone(),
+            index.nodes[5].id.clone(),
+        );
+        let mut runtime = UiRuntime::new();
+        runtime.reconcile(&tree).unwrap();
+        runtime.set_focus(Some(a));
+        settle_focus(&mut index.focus, &mut runtime);
+        assert_eq!(runtime.focused(), None, "focus ra ngoài phạm vi bị bỏ");
+        index.focus.pending = Some(d);
+        settle_focus(&mut index.focus, &mut runtime);
+        assert_eq!(runtime.focused(), None, "yêu cầu focus ngoài phạm vi bị bỏ");
+        index.focus.pending = Some(c.clone());
+        settle_focus(&mut index.focus, &mut runtime);
+        assert_eq!(runtime.focused(), Some(&c));
     }
 }
