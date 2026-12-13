@@ -23,6 +23,7 @@ use crate::engine::input::{Key as InputKey, Modifiers};
 use crate::engine::platform::PlatformEvent;
 use crate::id::{Key, WidgetId};
 use crate::themes::Theme;
+use crate::widgets::scroll::{PendingScroll, ScrollIntent};
 use std::collections::HashSet;
 use std::fmt;
 
@@ -245,8 +246,9 @@ struct Entry {
 }
 
 /// Experimental: Runtime của UI: giữ state widget theo `WidgetId`, pointer capture, widget đang focus, widget đang
-/// hover, và ba mẩu trạng thái cuộn của U7: yêu cầu cuộn vào tầm nhìn đang chờ, việc yêu cầu đó do focus sinh ra hay
-/// do app (`UiCx::scroll_into_view`), và cờ cần layout lại. KHÔNG có logic layout/vẽ.
+/// hover, và hai mẩu trạng thái cuộn của U7: yêu cầu cuộn vào tầm nhìn đang chờ (do focus sinh ra hay do app,
+/// `UiCx::scroll_into_view`; chỉ bộ phân xử ở `crate::widgets::scroll` đổi nó) và cờ cần layout lại. KHÔNG có logic
+/// layout/vẽ.
 ///
 /// Không generic theo `Msg` (khác tên `UiRuntime<Msg>` trong brief): runtime không lưu `Msg` nào, chỉ
 /// `reconcile` nhìn cây `Element<Msg>`, nên gắn tham số kiểu vào struct sẽ buộc thêm một trường
@@ -258,11 +260,9 @@ pub struct UiRuntime {
     capture: crate::capture::PointerCapture,
     focus: Option<WidgetId>,
     hover: Option<WidgetId>,
-    /// Widget cần được cuộn vào tầm nhìn ở lần chốt khung kế tiếp (chỉ yêu cầu cuối cùng được giữ).
-    scroll_request: Option<WidgetId>,
-    /// `scroll_request` do focus bàn phím sinh ra (không phải `UiCx::scroll_into_view` của app): người dùng đổi focus bằng
-    /// chuột trước khung kế tiếp thì nó bị huỷ (xem `cancel_focus_scroll`).
-    scroll_request_from_focus: bool,
+    /// Yêu cầu cuộn vào tầm nhìn đang chờ lần chốt khung kế tiếp (do focus hay do app); chỉ bộ phân xử
+    /// [`ScrollIntent::arbitrate`] đổi nó (`scroll_intent`).
+    scroll_pending: PendingScroll,
     /// Có thay đổi cuộn chưa được layout phản ánh: khung kế tiếp phải layout lại (không dựng lại `view`).
     relayout: bool,
 }
@@ -433,37 +433,20 @@ impl UiRuntime {
         true
     }
 
-    /// Xin cuộn để `id` hiện trong mọi `ScrollView` tổ tiên của nó ở lần chốt khung kế tiếp. Chỉ yêu cầu cuối
-    /// cùng được giữ.
-    pub(crate) fn request_scroll_into_view(&mut self, id: WidgetId) {
-        self.scroll_request = Some(id);
-        self.scroll_request_from_focus = false;
-        self.relayout = true;
-    }
-
-    /// Như [`UiRuntime::request_scroll_into_view`] nhưng cho widget vừa nhận focus bằng bàn phím hay app (vòng focus
-    /// không được bị che): yêu cầu này chỉ sống khi đích **còn giữ focus**: `cancel_focus_scroll` huỷ nó khi người dùng
-    /// đổi focus bằng chuột hay app gọi `blur` trước khung kế tiếp, và lúc chốt khung nó bị bỏ nếu đích đã mất focus (vô
-    /// hiệu, bị cắt). Yêu cầu sau ghi đè yêu cầu trước, dù thuộc loại nào.
-    pub(crate) fn request_focus_scroll(&mut self, id: WidgetId) {
-        self.request_scroll_into_view(id);
-        self.scroll_request_from_focus = true;
-    }
-
-    /// Huỷ yêu cầu cuộn đang chờ nếu nó do focus sinh ra (không đụng yêu cầu tường minh của app). Gọi khi người dùng
-    /// đổi focus bằng chuột: cuộn giữa lúc nhấn và nhả sẽ dời widget đã nhấn khỏi dưới con trỏ.
-    pub(crate) fn cancel_focus_scroll(&mut self) {
-        if self.scroll_request_from_focus {
-            self.scroll_request = None;
-            self.scroll_request_from_focus = false;
+    /// Báo một nguồn thay đổi cuộn cho bộ phân xử ([`ScrollIntent::arbitrate`], bảng ở `crate::widgets::scroll`): mọi
+    /// nguồn (con lăn, phím, nhấn/kéo thanh cuộn, focus đổi, `blur`, `scroll_into_view`) gọi hàm này **trước** khi đổi độ
+    /// lệch. Còn yêu cầu đang chờ thì khung kế tiếp phải layout lại để thực hiện nó.
+    pub(crate) fn scroll_intent(&mut self, intent: ScrollIntent) {
+        self.scroll_pending = intent.arbitrate(std::mem::take(&mut self.scroll_pending));
+        if self.scroll_pending.is_some() {
+            self.relayout = true;
         }
     }
 
-    /// Lấy (và xoá) yêu cầu cuộn đang chờ. Yêu cầu do focus sinh ra mà đích không còn giữ focus thì bị bỏ (`None`).
+    /// Lấy (và xoá) yêu cầu cuộn đang chờ lúc chốt khung: đích cần cuộn tới, hoặc `None` nếu không có hay yêu cầu do
+    /// focus mà đích không còn giữ focus ([`PendingScroll::take_for_frame`]).
     pub(crate) fn take_scroll_request(&mut self) -> Option<WidgetId> {
-        let from_focus = std::mem::take(&mut self.scroll_request_from_focus);
-        let target = self.scroll_request.take()?;
-        (!from_focus || self.focus.as_ref() == Some(&target)).then_some(target)
+        self.scroll_pending.take_for_frame(self.focus.as_ref())
     }
 
     /// Có đổi cuộn chưa được layout phản ánh không.

@@ -39,7 +39,7 @@ use crate::paint::{PaintError, PaintInput, paint};
 use crate::runtime::{EventFlow, KeyPress, ReconcileError, Ui, UiRuntime};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
-use crate::widgets::scroll;
+use crate::widgets::scroll::{self, ScrollIntent};
 
 /// Experimental: Môi trường mà UI chạy trong đó. `Context` của engine cài trait này (mỗi hàm uỷ quyền
 /// một dòng); [`FakeHost`](crate::testing::FakeHost) là bản giả cho test.
@@ -256,6 +256,10 @@ impl UiCx<'_> {
             false
         } else {
             self.pending_focus.request(id.clone());
+            // Quyền cuộn của focus đang chờ tính từ lúc gọi (bộ phân xử, `crate::widgets::scroll`): chỉ thực hiện nếu
+            // widget nhận được focus ở khung kế tiếp và không có ý định cuộn nào đến sau.
+            self.runtime
+                .scroll_intent(ScrollIntent::KeyboardFocus(id.clone()));
             false
         }
     }
@@ -289,10 +293,11 @@ impl UiCx<'_> {
     /// tường minh này và yêu cầu do focus tự sinh, **lời gọi sau cùng** thắng theo thứ tự gọi API: gọi sau một `focus` cho
     /// widget chưa có (yêu cầu focus đang chờ) thì focus vẫn được thực hiện ở khung kế tiếp nhưng không cuộn tới widget
     /// đó; gọi trước `focus`/`focus_next`/`focus_prev` thì cuộn của focus thắng. Yêu cầu tường minh không bị đổi focus
-    /// (chuột, `blur`) huỷ.
+    /// (chuột, `blur`) huỷ, nhưng bị thao tác cuộn trực tiếp của người dùng đến sau nó và trước khung đó huỷ (nhấn hay kéo
+    /// thanh cuộn, con lăn hay phím mà một `ScrollView` nhận): người dùng vừa tự chọn chỗ xem.
     pub fn scroll_into_view(&mut self, id: &WidgetId) {
-        self.pending_focus.yield_scroll();
-        self.runtime.request_scroll_into_view(id.clone());
+        self.runtime
+            .scroll_intent(ScrollIntent::ScrollIntoView(id.clone()));
         self.host.request_redraw();
     }
 
@@ -300,7 +305,7 @@ impl UiCx<'_> {
     /// (Tab, `focus*` trước đó, chưa có khung) bị huỷ cùng focus; `scroll_into_view` tường minh vẫn giữ.
     pub fn blur(&mut self) {
         self.pending_focus.cancel();
-        self.runtime.cancel_focus_scroll();
+        self.runtime.scroll_intent(ScrollIntent::Blur);
         dispatch::apply_focus(self.runtime, self.host, None);
     }
 
@@ -420,9 +425,8 @@ fn build_frame<Msg: Clone>(
     scroll::sync_offsets(runtime, &tree_layout);
     // Từ đây không còn lỗi nào: chỉ mục input, focus đang chờ và hover được chốt cùng khung.
     let mut index = InputIndex::build(tree, &tree_layout);
-    let scroll_to_wanted = input.keyboard.pending_focus.scrolls();
     let wanted = input.keyboard.pending_focus.take();
-    dispatch::settle_focus(&index.focus, runtime, wanted, scroll_to_wanted);
+    dispatch::settle_focus(&index.focus, runtime, wanted);
     dispatch::settle_capture(&index, runtime);
     if scroll::apply_request(runtime, &tree_layout) {
         // Cùng cây, viewport, theme và scale với lần layout đầu (đã thành công) nên không thể lỗi; nếu vẫn lỗi thì
@@ -430,12 +434,11 @@ fn build_frame<Msg: Clone>(
         if let Ok(next) = layout_pass(tree, theme, size_scale, runtime, host) {
             tree_layout = next;
             index = InputIndex::build(tree, &tree_layout);
-            dispatch::settle_focus(&index.focus, runtime, None, false);
+            dispatch::settle_focus(&index.focus, runtime, None);
             dispatch::settle_capture(&index, runtime);
         }
     }
     input.keyboard.frame_committed(gone);
-    dispatch::settle_scroll_drag(&index, input);
     dispatch::sync_pointer(&index, runtime, input, host, false);
     runtime.clear_relayout();
     Ok((tree_layout, index))

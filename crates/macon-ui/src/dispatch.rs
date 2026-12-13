@@ -138,6 +138,7 @@ use crate::keyboard::{KeyDest, Keyboard};
 use crate::layouts::{LayoutTree, ScrollInfo};
 use crate::runtime::{UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
+use crate::widgets::scroll::ScrollIntent;
 
 /// Khoảng chờ nhận diện nhấp đúp (đếm bằng hẹn giờ của UI).
 pub(crate) const DOUBLE_CLICK: Duration = Duration::from_millis(500);
@@ -431,13 +432,14 @@ impl<Msg> InputIndex<Msg> {
 /// nhấn ngoài con trượt thì con trượt nhảy về giữa con trỏ, `anchor_y` là giữa con trượt đã kẹp. Chỉ có hiệu lực khi
 /// capture còn thuộc `owner`; bị đặt lại ở mỗi lần nhấn, nhả và mất focus cửa sổ.
 ///
-/// Một lần kéo dùng **một** hình học (`geometry`), ghi lúc nhấn từ con trượt đang vẽ, không đọc lại từ khung sau: con trượt
-/// snap hai cạnh nên độ dài đã vẽ của nó đổi theo độ lệch (83 ↔ 84 dp), và đọc lại sẽ làm nội dung nhảy dù chuột đứng
-/// yên. Chỉ khi đầu vào của hình học đổi (`track_len` hay `max_offset` của khung mới khác bản ghi: nội dung, vùng nhìn hay
-/// scale đổi) thì lần kéo **neo lại** ở toạ độ của lần rê trước (`last_y`) với độ lệch runtime lúc đó, rồi kéo tiếp theo
-/// hình học mới. Bản ghi bị bỏ **ngay lúc chốt khung** ([`settle_scroll_drag`]) khi khung đó không còn con trượt hay hình
-/// học đã đổi (không đợi lần rê: con trượt có thể trở lại với cùng đầu vào trước lần rê nào); lần rê không có bản ghi không
-/// làm gì (khi không có con trượt) hoặc neo lại.
+/// Một lần kéo dùng **một** hình học (`geometry`), ghi lúc nhấn từ con trượt đang vẽ, không đọc lại từ khung sau. Lần rê
+/// **neo lại** (`anchor_y` = toạ độ lần rê trước `last_y`, `anchor_offset` = độ lệch runtime, hình học của khung mới) khi
+/// và chỉ khi điểm neo cũ không còn cho độ lệch liên tục: hình học đổi (`track_len` hay `max_offset` của khung mới khác bản
+/// ghi: nội dung, vùng nhìn hay scale đổi), hoặc độ lệch runtime khác `written` (giá trị lần kéo ghi sau cùng: một nguồn
+/// khác đã đổi nó, như con lăn, phím, yêu cầu cuộn đã thực hiện, hay kẹp khi nội dung co lại; bảng "Phân xử" ở
+/// `crate::widgets::scroll`). Khung không có con trượt thì lần rê không làm gì. Kiểm lúc rê (không cần dọn lúc chốt
+/// khung): khi cả hình học lẫn độ lệch đều khớp bản ghi thì điểm neo cũ cho đúng độ lệch đang có ở toạ độ lần rê trước,
+/// nên dùng tiếp không làm nội dung nhảy.
 #[derive(Debug, Clone)]
 struct ScrollDrag {
     owner: WidgetId,
@@ -445,7 +447,9 @@ struct ScrollDrag {
     anchor_offset: f32,
     /// Toạ độ dọc của lần nhấn hay lần rê gần nhất của lần kéo này.
     last_y: f32,
-    geometry: Option<DragGeometry>,
+    /// Độ lệch runtime ngay sau lần nhấn hay lần rê gần nhất của lần kéo này.
+    written: f32,
+    geometry: DragGeometry,
 }
 
 /// Hình học mà một lần kéo dùng để đổi độ dời của con trỏ ra độ lệch (xem [`ScrollDrag`]).
@@ -630,27 +634,21 @@ pub(crate) fn apply_focus_visible(
     let target = id.clone();
     let changed = apply_focus(runtime, host, id);
     if changed && let Some(target) = target {
-        runtime.request_focus_scroll(target);
+        runtime.scroll_intent(ScrollIntent::KeyboardFocus(target));
     }
     changed
 }
 
 /// Sau khi dựng khung: thực hiện `UiCx::focus` đang chờ (`wanted`, đã lấy khỏi [`Keyboard`]) nếu widget đã
 /// xuất hiện, và bỏ focus nếu widget đang focus không còn focus được (bị xóa thì `reconcile` đã bỏ; ở đây là
-/// trường hợp vô hiệu, đổi cờ `focusable`, hoặc ra khỏi phạm vi). `scroll`: yêu cầu đang chờ còn quyền cuộn (không có
-/// `UiCx::scroll_into_view` nào gọi sau nó, xem `PendingFocus`); chỉ khi đó widget vừa nhận focus mới được xin cuộn.
-pub(crate) fn settle_focus(
-    focus: &FocusIndex,
-    runtime: &mut UiRuntime,
-    wanted: Option<WidgetId>,
-    scroll: bool,
-) {
+/// trường hợp vô hiệu, đổi cờ `focusable`, hoặc ra khỏi phạm vi). Cuộn tới widget đó không xin ở đây: `UiCx::focus` đã
+/// báo `ScrollIntent::KeyboardFocus` lúc được gọi (thứ tự gọi API quyết định, xem `crate::widgets::scroll`), và yêu cầu
+/// đó chỉ thực hiện nếu widget nhận được focus ở đây.
+pub(crate) fn settle_focus(focus: &FocusIndex, runtime: &mut UiRuntime, wanted: Option<WidgetId>) {
     if let Some(wanted) = wanted
         && focus.contains(&wanted)
-        && runtime.set_focus(Some(wanted.clone()))
-        && scroll
     {
-        runtime.request_focus_scroll(wanted);
+        runtime.set_focus(Some(wanted));
     }
     if let Some(current) = runtime.focused().cloned()
         && !focus.contains(&current)
@@ -659,11 +657,12 @@ pub(crate) fn settle_focus(
     }
 }
 
-/// Đường đổi focus do người dùng (nhấp, Tab, hợp phím thoát): huỷ yêu cầu focus đang chờ rồi đặt focus.
+/// Đường đổi focus bằng chuột (nhấn widget focus được, kể cả `ScrollView` qua thanh cuộn): huỷ yêu cầu focus đang chờ
+/// rồi đặt focus.
 fn user_focus<Msg>(env: &mut Env<'_, Msg>, id: Option<WidgetId>) {
     env.input.keyboard.pending_focus.cancel();
-    // Cuộn đang chờ do focus bàn phím sinh ra cũng bị huỷ: nó dời widget vừa nhấn khỏi dưới con trỏ trước lần nhả.
-    env.runtime.cancel_focus_scroll();
+    // Cuộn đang chờ do focus sinh ra cũng bị huỷ (bộ phân xử): nó dời widget vừa nhấn khỏi dưới con trỏ trước lần nhả.
+    env.runtime.scroll_intent(ScrollIntent::PointerFocus);
     apply_focus(env.runtime, env.host, id);
 }
 
@@ -921,27 +920,6 @@ pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRunti
     }
 }
 
-/// Sau khi dựng khung: hình học đã ghi của lần kéo thanh cuộn chỉ sống khi khung chốt vẫn có đúng con trượt đó (cùng
-/// `track_len`, `max_offset`). Con trượt biến mất (nội dung hết tràn, vùng bị cắt, widget bị xoá) hay đổi hình học thì bản ghi bị
-/// bỏ ngay lúc chốt, không đợi lần rê kế tiếp: nếu không, con trượt trở lại với cùng đầu vào ở khung sau (độ lệch đã bị kẹp
-/// về 0 khi vắng mặt) sẽ được coi là chưa từng đổi và lần rê đầu tiên tính lại độ lệch từ điểm neo cũ, làm nội dung nhảy
-/// dù chuột đứng yên. Lần rê sau bản ghi bị bỏ neo lại ở lần rê trước (xem [`ScrollDrag`]).
-pub(crate) fn settle_scroll_drag<Msg>(index: &InputIndex<Msg>, input: &mut InputState) {
-    let Some(drag) = &mut input.scroll_drag else {
-        return;
-    };
-    let Some(recorded) = drag.geometry else {
-        return;
-    };
-    let current = index
-        .node(&drag.owner)
-        .and_then(|node| node.scroll)
-        .and_then(DragGeometry::of);
-    if !current.is_some_and(|current| recorded.same_inputs(current)) {
-        drag.geometry = None;
-    }
-}
-
 // ---------------------------------------------------------------------------------------------
 // Cuộn
 // ---------------------------------------------------------------------------------------------
@@ -1017,6 +995,7 @@ pub(crate) fn scroll<Msg: Clone>(
                 offset > 0.0
             };
             if can_scroll {
+                env.runtime.scroll_intent(ScrollIntent::Wheel);
                 scroll_by(env, node, change);
                 return Routed::consumed();
             }
@@ -1058,6 +1037,10 @@ fn scrollbar_at<Msg>(index: &InputIndex<Msg>, p: Point) -> Option<&InputNode<Msg
 /// trượt **không** đổi độ lệch (đỉnh con trượt đã vẽ bị làm tròn nên suy ngược từ nó sẽ làm nội dung nhảy khi chuột
 /// đứng yên); chỉ kéo mới đổi, theo độ dời của chuột kể từ điểm nhấn. Nhấn trên phần còn lại của dải thì con trượt
 /// nhảy về giữa con trỏ (rồi kéo tiếp được). Không đếm nhấp và không phát thông điệp.
+///
+/// Thao tác trực tiếp: báo `ScrollIntent::ThumbPress` **trước** khi đổi focus và lấy điểm neo, nên mọi yêu cầu cuộn
+/// đang chờ (Tab vừa xin cuộn, `scroll_into_view` chưa thực hiện) bị huỷ và không chạy sau khi điểm neo đã ghi (Codex u7-r4
+/// #1), kể cả với `ScrollView` không focus được.
 fn press_scrollbar<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     node: &InputNode<Msg>,
@@ -1066,6 +1049,7 @@ fn press_scrollbar<Msg: Clone>(
 ) -> Routed<Msg> {
     let index = env.index;
     drop_click(env);
+    env.runtime.scroll_intent(ScrollIntent::ThumbPress);
     if node.focusable {
         user_focus(env, Some(node.id.clone()));
     }
@@ -1094,7 +1078,8 @@ fn press_scrollbar<Msg: Clone>(
             anchor_y,
             anchor_offset,
             last_y: position.y,
-            geometry: Some(geometry),
+            written: stored_offset(env.runtime, &node.id),
+            geometry,
         });
     }
     changed |= sync_pointer(index, env.runtime, env.input, env.host, true);
@@ -1118,8 +1103,9 @@ fn thumb_top_for(info: ScrollInfo, y: f32) -> Option<(f32, f32)> {
 
 /// `PointerMoved` khi đang kéo thanh cuộn: độ lệch = độ lệch ở điểm neo + độ dời dọc của con trỏ từ điểm neo / hành
 /// trình của con trượt × `max_offset` (kẹp), với hành trình và `max_offset` **ghi lúc nhấn** (xem [`ScrollDrag`]: neo lại
-/// khi dải hay `max_offset` của khung mới khác bản ghi). Lần kéo chỉ có hiệu lực khi capture còn thuộc `ScrollView` đó;
-/// capture đã mất (cửa sổ mất focus, widget bị vô hiệu...) thì lần kéo bị bỏ.
+/// khi hình học hay độ lệch runtime khác bản ghi). Lần kéo chỉ có hiệu lực khi capture còn thuộc `ScrollView` đó; capture
+/// đã mất (cửa sổ mất focus, widget bị vô hiệu...) thì lần kéo bị bỏ. Lần rê còn hiệu lực là thao tác trực tiếp
+/// (`ScrollIntent::ThumbDrag`): huỷ mọi yêu cầu cuộn đang chờ.
 fn drag_scrollbar_to<Msg>(env: &mut Env<'_, Msg>, y: f32) {
     let index = env.index;
     let Some(drag) = &mut env.input.scroll_drag else {
@@ -1132,27 +1118,28 @@ fn drag_scrollbar_to<Msg>(env: &mut Env<'_, Msg>, y: f32) {
     if !y.is_finite() {
         return;
     }
+    env.runtime.scroll_intent(ScrollIntent::ThumbDrag);
     let Some(node) = index.node(&drag.owner) else {
         return;
     };
     let last_y = std::mem::replace(&mut drag.last_y, y);
     let Some(current) = node.scroll.and_then(DragGeometry::of) else {
-        // Không còn con trượt (nội dung hết tràn): bỏ bản ghi, lần rê sau khi con trượt trở lại sẽ neo lại.
-        drag.geometry = None;
+        // Không có con trượt (nội dung hết tràn): không làm gì; lần rê sau khi con trượt trở lại tự quyết neo lại.
         return;
     };
-    let geometry = match drag.geometry {
-        Some(recorded) if recorded.same_inputs(current) => recorded,
-        _ => {
-            drag.anchor_y = last_y;
-            drag.anchor_offset =
-                stored_offset(env.runtime, &node.id).clamp(0.0, current.max_offset);
-            drag.geometry = Some(current);
-            current
-        }
-    };
+    let stored = stored_offset(env.runtime, &node.id);
+    if !(drag.geometry.same_inputs(current) && stored == drag.written) {
+        drag.anchor_y = last_y;
+        drag.anchor_offset = stored.clamp(0.0, current.max_offset);
+        drag.geometry = current;
+    }
+    let geometry = drag.geometry;
     let target = drag.anchor_offset + (y - drag.anchor_y) / geometry.span * geometry.max_offset;
     scroll_to(env, node, target);
+    let written = stored_offset(env.runtime, &node.id);
+    if let Some(drag) = &mut env.input.scroll_drag {
+        drag.written = written;
+    }
 }
 
 /// Phím cuộn của `ScrollView` `node`: mũi tên lên/xuống một dòng, PageUp/PageDown gần một vùng nhìn (trừ một dòng
@@ -1174,6 +1161,7 @@ fn scroll_key<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, key: &Key) {
         Key::Named(NamedKey::End) => info.max_offset,
         _ => return,
     };
+    env.runtime.scroll_intent(ScrollIntent::Key);
     scroll_to(env, node, target);
 }
 
@@ -1613,11 +1601,11 @@ mod tests {
         let mut runtime = UiRuntime::new();
         runtime.reconcile(&tree).unwrap();
         runtime.set_focus(Some(a));
-        settle_focus(&index.focus, &mut runtime, None, false);
+        settle_focus(&index.focus, &mut runtime, None);
         assert_eq!(runtime.focused(), None, "focus ra ngoài phạm vi bị bỏ");
-        settle_focus(&index.focus, &mut runtime, Some(d), true);
+        settle_focus(&index.focus, &mut runtime, Some(d));
         assert_eq!(runtime.focused(), None, "yêu cầu focus ngoài phạm vi bị bỏ");
-        settle_focus(&index.focus, &mut runtime, Some(c.clone()), true);
+        settle_focus(&index.focus, &mut runtime, Some(c.clone()));
         assert_eq!(runtime.focused(), Some(&c));
     }
 }

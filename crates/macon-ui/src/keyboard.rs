@@ -143,41 +143,26 @@ struct TextSlot {
 /// được). Mọi đường đổi focus khác huỷ nó; lần chốt khung kế tiếp lấy nó ra (áp dụng hoặc bỏ), nên nó không
 /// bao giờ sống qua một khung dựng thành công.
 ///
-/// Yêu cầu mang theo **quyền cuộn** của nó (focus được thực hiện thì widget được cuộn vào tầm nhìn) tính từ lúc gọi
-/// `UiCx::focus`: một `UiCx::scroll_into_view` gọi **sau** đó tước quyền này ([`PendingFocus::yield_scroll`]), vì giữa
-/// hai yêu cầu cuộn, lời gọi sau cùng thắng theo thứ tự gọi API (focus vẫn được thực hiện, chỉ không cuộn).
+/// Việc cuộn tới widget đó không nằm ở đây: `UiCx::focus` báo `ScrollIntent::KeyboardFocus` cho bộ phân xử cuộn ngay lúc
+/// gọi (`crate::widgets::scroll`), nên giữa nó và `UiCx::scroll_into_view`, lời gọi sau cùng thắng.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PendingFocus {
     id: Option<WidgetId>,
-    scroll: bool,
 }
 
 impl PendingFocus {
-    /// Nhớ `id` tới lần chốt khung kế tiếp (thay yêu cầu cũ), kèm quyền cuộn.
+    /// Nhớ `id` tới lần chốt khung kế tiếp (thay yêu cầu cũ).
     pub fn request(&mut self, id: WidgetId) {
         self.id = Some(id);
-        self.scroll = true;
     }
 
     /// Huỷ yêu cầu đang chờ: một đường đổi focus khác vừa chạy.
     pub fn cancel(&mut self) {
         self.id = None;
-        self.scroll = false;
-    }
-
-    /// Một yêu cầu cuộn tường minh vừa được gọi sau yêu cầu đang chờ: yêu cầu này thôi xin cuộn.
-    pub fn yield_scroll(&mut self) {
-        self.scroll = false;
-    }
-
-    /// Yêu cầu đang chờ còn quyền cuộn không (đọc trước [`PendingFocus::take`]).
-    pub fn scrolls(&self) -> bool {
-        self.id.is_some() && self.scroll
     }
 
     /// Lấy yêu cầu ra để giải quyết khi chốt khung.
     pub fn take(&mut self) -> Option<WidgetId> {
-        self.scroll = false;
         self.id.take()
     }
 }
