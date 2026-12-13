@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use macon_ui::app::{UiApp, UiCx};
+use macon_ui::app::{UiApp, UiCx, UiError};
 use macon_ui::components::{Element, SurfaceRole};
 use macon_ui::engine::display_list::{ClipShape, DisplayList, Primitive, RectPrimitive};
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
@@ -87,6 +87,8 @@ struct App {
     forwarded_input: usize,
     /// `on_key` gọi `cx.invalidate()` (app đã đổi trạng thái) rồi trả `Continue`.
     invalidate_on_key: bool,
+    /// `view` có hai nút cùng khoá `after`: dựng lại lỗi (`reconcile`), cây tốt cuối được giữ.
+    duplicate: bool,
 }
 
 impl App {
@@ -104,6 +106,7 @@ impl App {
             forwarded: 0,
             forwarded_input: 0,
             invalidate_on_key: false,
+            duplicate: false,
         }
     }
 }
@@ -135,7 +138,7 @@ impl Ui for App {
         if self.hidden {
             return Element::column(vec![after]);
         }
-        Element::column(vec![
+        let mut children = vec![
             Element::scroll_view(rows)
                 .with_key("sv")
                 .width(Length::Fixed(200.0))
@@ -143,7 +146,11 @@ impl Ui for App {
                 .focusable(self.focusable)
                 .disabled(self.disabled),
             after,
-        ])
+        ];
+        if self.duplicate {
+            children.push(Element::button("after", Msg::After).with_key("after"));
+        }
+        Element::column(children)
     }
 
     fn on_message(&mut self, msg: Msg, cx: &mut UiCx<'_>) {
@@ -2143,6 +2150,38 @@ fn a_focus_scroll_brings_the_whole_painted_focus_ring_inside_the_clip() {
         h.render();
         assert_ring_inside_clip(&h, scale, "`UiCx::focus(r3)` (cạnh trên)");
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Codex u7-r4 #4: `last_error` theo lần dựng khung gần nhất, kể cả khi chỉ layout lại
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_successful_relayout_clears_the_error_of_a_failed_rebuild() {
+    let mut h = harness(App::new(50));
+    h.app_mut().duplicate = true;
+    h.render();
+    assert!(
+        matches!(h.ui_app().last_error(), Some(UiError::Reconcile(_))),
+        "dựng lại lỗi: trùng khoá"
+    );
+    let views = h.view_count();
+    down(&mut h, 1.0); // cây tốt cuối vẫn cuộn: chỉ layout lại, không gọi `view`
+    assert_eq!(offset(&h), line());
+    assert_eq!(applied(&h), line(), "khung layout lại đã dựng");
+    assert_eq!(h.view_count(), views, "không dựng lại `view`");
+    assert_eq!(
+        h.ui_app().last_error(),
+        None,
+        "lần dựng khung gần nhất (layout lại) thành công"
+    );
+    // Lần dựng lại kế tiếp vẫn lỗi (app chưa sửa `view`), rồi sửa thì hết.
+    h.app_mut();
+    h.render();
+    assert!(h.ui_app().last_error().is_some());
+    h.app_mut().duplicate = false;
+    h.render();
+    assert_eq!(h.ui_app().last_error(), None);
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -831,13 +831,13 @@ where
     }
 
     fn redraw(&mut self, host: &mut dyn UiHost) {
+        // Mỗi lần dựng khung (dựng lại hay chỉ layout lại) ghi kết quả của nó vào `last_error`: thành công thì xoá lỗi của
+        // lần trước (Codex u7-r4 #4: sau một lần dựng lại lỗi, cây tốt cuối vẫn cuộn và layout lại được).
         if self.dirty {
             self.dirty = false;
             self.last_error = self.rebuild(host).err();
-        } else if self.runtime.needs_relayout()
-            && let Err(error) = self.relayout(host)
-        {
-            self.last_error = Some(error);
+        } else if self.runtime.needs_relayout() {
+            self.last_error = self.relayout(host).err();
         }
         let painted = self.paint_tree();
         let list = self.list_or_empty(painted);
