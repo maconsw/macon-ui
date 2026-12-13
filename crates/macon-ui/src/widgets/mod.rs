@@ -26,7 +26,11 @@
 //! và `Button` (`button.rs`): chúng là các biến thể sẵn có của
 //! [`ElementKind`](crate::components::ElementKind), nên chưa có struct mô tả hay builder riêng; hàm vẽ là
 //! `pub(crate)` và do [`paint`](crate::paint::paint) gọi.
+//!
+//! `scroll.rs` (U7) là phần riêng của `ScrollView` (cũng là biến thể sẵn có): thanh cuộn, và các bước chốt khung của cuộn;
+//! phần layout nằm ở `layouts.rs`, phần input (con lăn, phím, kéo thanh cuộn) ở `dispatch.rs`.
 
 pub mod button;
 pub mod label;
 pub mod panel;
+pub mod scroll;
