@@ -568,6 +568,12 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             contains: true,
             ..base
         },
+        // Lá cao `tab_bar_height`; các tab là vùng con của chính node (xem `widgets::tabs`), cắt theo rect.
+        ElementKind::TabBar(_) => KindLayout {
+            clips: true,
+            min_height: theme.controls.tab_bar_height,
+            ..base
+        },
     }
 }
 
@@ -836,6 +842,9 @@ fn align_offset(align: Align, free: f32) -> f32 {
 ///   hơn bám mép trên/trái và tràn về phải/dưới).
 /// - `ScrollView`: như `Column` và cắt (`clip`) con theo rect của nó; `scroll_offset` chưa được dùng
 ///   (cuộn thật ở U7).
+/// - `TabBar`: lá cao `controls.tab_bar_height` khi chiều cao `Hug`/`Fill` (sàn chiều cao như nút), cắt theo rect
+///   của nó; không có kích thước tự nhiên theo chiều rộng (`Element::tab_bar` đặt sẵn `Fill(1.0)`). Các tab là
+///   vùng con do `widgets::tabs::TabStrip` tính, không phải nút layout.
 /// - Gốc đặt ở `(0, 0)` và chiếm đúng `viewport` (bỏ qua `Length`/`min`/`max` của gốc); như mọi nút,
 ///   rect của gốc được snap vào pixel vật lý.
 ///

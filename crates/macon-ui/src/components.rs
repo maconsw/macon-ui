@@ -14,6 +14,7 @@ use crate::id::Key;
 use crate::layouts::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::ColorRole;
 use crate::widgets::modal::Placement;
+use crate::widgets::tabs::TabBar;
 
 /// Experimental: Vai trò chữ (chọn kiểu chữ trong `Typography`, xem `Typography::style_for`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -147,6 +148,8 @@ pub enum ElementKind<Msg> {
         /// Khóa của widget nhận focus khi modal mở (`None`, hoặc không tìm thấy: widget focus được đầu tiên).
         initial_focus: Option<Key>,
     },
+    /// Thanh tab (U-TABS): phần tử lá; các tab là vùng con do `widgets::tabs::TabStrip` tính.
+    TabBar(TabBar<Msg>),
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -161,6 +164,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Stack => "stack",
             Self::ScrollView => "scroll_view",
             Self::Modal { .. } => "modal",
+            Self::TabBar(_) => "tab_bar",
         }
     }
 }
@@ -487,7 +491,7 @@ impl<Msg> Element<Msg> {
         &self.layout
     }
 
-    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm có thể focus.
+    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm và thanh tab có thể focus.
     /// Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể giá trị này.
     ///
     /// Focus bám theo [`WidgetId`](crate::id::WidgetId): widget focus được nên có `with_key`. Không có khóa,
@@ -530,9 +534,10 @@ impl<Msg> Element<Msg> {
         if self.is_disabled() {
             return false;
         }
-        self.interaction
-            .focusable
-            .unwrap_or(matches!(self.kind, ElementKind::Button { .. }))
+        self.interaction.focusable.unwrap_or(matches!(
+            self.kind,
+            ElementKind::Button { .. } | ElementKind::TabBar(_)
+        ))
     }
 
     /// Experimental: Đặt vai trò chữ.
@@ -635,6 +640,10 @@ mod tests {
         assert_eq!(
             Element::<Msg>::modal(crate::widgets::modal::Modal::new(Element::label("x"))).tag(),
             "modal"
+        );
+        assert_eq!(
+            Element::<Msg>::tab_bar(TabBar::new(vec![])).tag(),
+            "tab_bar"
         );
     }
 

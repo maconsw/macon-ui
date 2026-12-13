@@ -114,11 +114,11 @@ pub(crate) fn resolve_elements<Msg>(
 
 /// Experimental: State riêng của widget do runtime giữ theo `WidgetId` (không nằm trong `Element`).
 ///
-/// Có `scroll_offset`, hover/press/focus (U6); U8 (caret/selection) sẽ bổ sung.
+/// Có `scroll_offset`, hover/press/focus (U6), vùng con đang hover (U-TABS); U8 (caret/selection) sẽ bổ sung.
 #[derive(Debug, Clone, PartialEq, Default)]
 #[non_exhaustive]
 pub struct WidgetState {
-    /// Độ lệch cuộn (dp) của `ScrollView`.
+    /// Độ lệch cuộn (dp) của `ScrollView`; với `TabBar` là độ lệch cuộn ngang của dải tab.
     pub scroll_offset: f32,
     /// Con trỏ đang ở trên widget.
     pub hovered: bool,
@@ -126,6 +126,10 @@ pub struct WidgetState {
     pub pressed: bool,
     /// Widget đang giữ focus bàn phím (cùng giá trị với [`UiRuntime::focused`]).
     pub focused: bool,
+    /// Vùng con đang được con trỏ trỏ tới, khi widget đang hover: với `TabBar` là chỉ số tab dưới con trỏ (lớp
+    /// hover và nút đóng của tab đó). `None` khi không hover, khi con trỏ ở chỗ không phải tab (nút cuộn) và với
+    /// mọi widget không có vùng con.
+    pub hover_part: Option<usize>,
 }
 
 /// Experimental: Kết quả của [`Ui::on_platform_event`].
@@ -208,7 +212,8 @@ pub trait Ui {
 
     /// Sự kiện nền tảng mà UI không tự xử lý: `Woken`, `Timer` không phải của UI, `CloseRequested`,
     /// `FocusChanged`, `Frame` và `Resized` (sau khi UI đã lưu kích thước); nút chuột phụ, cuộn và
-    /// `ModifiersChanged`; cùng phím, `TextInput`, `Ime*` và lần nhả phím do widget **nhận chúng** chuyển tiếp
+    /// `ModifiersChanged` (trừ nút giữa trên một tab đóng được và cuộn mà thanh tab dùng: mục "Thanh tab" ở
+    /// `dispatch`); cùng phím, `TextInput`, `Ime*` và lần nhả phím do widget **nhận chúng** chuyển tiếp
     /// (chỉ widget "app đóng vai", không phải nút; dùng `UiCx::event_target` để biết đích). Di chuyển con trỏ và
     /// nút chính không còn tới đây: UI xử lý hết. App tự áp cập nhật vào trạng
     /// thái của mình; sau lời gọi này `view` sẽ được dựng lại ở khung kế tiếp, nhưng app phải TỰ hẹn khung
@@ -430,6 +435,7 @@ impl UiRuntime {
             && let Some(entry) = self.states.get_mut(&old)
         {
             entry.state.hovered = false;
+            entry.state.hover_part = None;
         }
         if let Some(new) = &id
             && let Some(entry) = self.states.get_mut(new)
@@ -438,6 +444,34 @@ impl UiRuntime {
         }
         self.hover = id;
         true
+    }
+
+    /// Đặt vùng con đang được trỏ (`WidgetState::hover_part`) của widget **đang hover**; `true` nếu có đổi.
+    /// Không có widget hover thì không làm gì (`set_hover` đã xoá vùng con của widget cũ).
+    pub(crate) fn set_hover_part(&mut self, part: Option<usize>) -> bool {
+        let Some(id) = &self.hover else {
+            return false;
+        };
+        match self.states.get_mut(id) {
+            Some(entry) if entry.state.hover_part != part => {
+                entry.state.hover_part = part;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Đặt độ lệch cuộn (`WidgetState::scroll_offset`) của widget `id`; `true` nếu có đổi (id không có thì
+    /// `false`). Theo H5, đổi độ lệch cuộn ở runtime đi qua đây.
+    pub(crate) fn set_scroll_offset(&mut self, id: &WidgetId, offset: f32) -> bool {
+        match self.states.get_mut(id) {
+            // So từng bit: `NaN` thay `NaN` không phải đổi, `0.0` thay `-0.0` là đổi.
+            Some(entry) if entry.state.scroll_offset.to_bits() != offset.to_bits() => {
+                entry.state.scroll_offset = offset;
+                true
+            }
+            _ => false,
+        }
     }
 }
 
