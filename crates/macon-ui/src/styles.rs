@@ -352,8 +352,8 @@ fn effective_colors(t: &TextPrimitive, max_chars: usize) -> (Vec<(Color, String)
     let shown = drawn_text(&t.text, max_chars);
     let spans = drawn_spans(shown, &t.spans);
     let mut out: Vec<(Color, String)> = Vec::new();
-    // Tra màu theo bit f32 của 4 kênh (-0,0 chuẩn hoá thành +0,0): tuyến tính theo số span thay vì bình
-    // phương khi mỗi span một màu khác nhau.
+    // Tra màu theo bit f32 của 4 kênh (-0,0 chuẩn hoá thành +0,0): gộp là O(1) mỗi span (cả bước là
+    // O(n log n) vì `drawn_spans` sắp span theo `start`) thay vì bình phương khi mỗi span một màu khác nhau.
     let mut index: HashMap<[u32; 4], usize> = HashMap::new();
     let mut add = |color: Color, piece: &str| {
         if piece.trim().is_empty() {
