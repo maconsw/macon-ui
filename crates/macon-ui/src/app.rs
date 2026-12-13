@@ -485,6 +485,12 @@ where
         &mut self.app
     }
 
+    /// Experimental: Trả ứng dụng bên trong, bỏ phần còn lại của `UiApp` (runtime, layout, cây đã dựng). Dùng để
+    /// lấy lại trạng thái app sau một lần chạy test (xem [`run_scripted`](crate::testing::run_scripted)).
+    pub fn into_app(self) -> A {
+        self.app
+    }
+
     /// Experimental: Runtime giữ state widget.
     pub fn runtime(&self) -> &UiRuntime {
         &self.runtime
