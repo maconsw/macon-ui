@@ -11,8 +11,10 @@ use std::path::Path;
 use crate::engine::display_list::{ClipShape, DisplayList, Primitive};
 use crate::engine::geometry::{Color, Rect};
 
+mod audit;
 mod host;
 
+pub use audit::{TextSizeIssue, audit_text_sizes};
 pub use host::{FakeHost, FiredTimer};
 
 /// Tên biến môi trường bật chế độ ghi lại golden.
