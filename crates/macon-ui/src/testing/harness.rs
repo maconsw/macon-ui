@@ -102,11 +102,14 @@ where
     /// Khi app đã xin thoát ([`Harness::exited`]) thì dừng ngay, không bắn thêm hẹn hay khung nào.
     ///
     /// # Panics
-    /// Nếu app liên tục đặt hẹn đến hạn ngay tại thời điểm hiện tại (quá 64 lần liên tiếp mà không tiến
-    /// thời gian), hoặc tự xin khung mãi (xem [`Harness::send`]).
+    /// Nếu `now + by` tràn `Instant` (không thể tiến đủ `by`; tránh để test lặng lẽ chạy tiếp với đồng hồ
+    /// đứng yên), nếu app liên tục đặt hẹn đến hạn ngay tại thời điểm hiện tại (quá 64 lần liên tiếp mà
+    /// không tiến thời gian), hoặc tự xin khung mãi (xem [`Harness::send`]).
     pub fn advance(&mut self, by: Duration) -> &mut Self {
         let now = self.host.now();
-        let target = now.checked_add(by).unwrap_or(now);
+        let target = now.checked_add(by).unwrap_or_else(|| {
+            panic!("Harness::advance({by:?}) làm tràn Instant: không thể tiến đủ thời gian ảo")
+        });
         let mut stalled = 0;
         while let Some(deadline) = self.host.next_deadline().filter(|d| *d <= target) {
             if self.host.exited() {

@@ -814,3 +814,10 @@ fn advance_panics_when_the_app_re_arms_a_zero_delay_timer_forever() {
     h.send(PlatformEvent::Woken);
     h.advance(ms(1));
 }
+
+#[test]
+#[should_panic(expected = "làm tràn Instant")]
+fn advance_panics_instead_of_silently_stalling_when_the_duration_overflows() {
+    let mut h = Harness::new(Counter::default(), VIEWPORT);
+    h.advance(Duration::MAX);
+}
