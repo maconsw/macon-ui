@@ -52,6 +52,8 @@ enum Msg {
     AddAndFocus,
     /// Gọi `cx.focus` tới widget `t` (terminal).
     FocusT,
+    /// App đặt một hẹn giờ 10 ms của riêng nó.
+    StartTimer,
     Next,
     Prev,
     Blur,
@@ -144,6 +146,9 @@ impl Ui for Demo {
                 self.focus_results.push(cx.focus(&id("new")));
             }
             Msg::FocusT => self.focus_results.push(cx.focus(&id("t"))),
+            Msg::StartTimer => {
+                cx.set_timer_after(ms(10)).expect("hẹn giờ của app");
+            }
             Msg::Next => cx.focus_next(),
             Msg::Prev => cx.focus_prev(),
             Msg::Blur => cx.blur(),
@@ -1719,4 +1724,31 @@ fn a_label_with_only_a_cursor_icon_is_a_pointer_target_but_not_interactive() {
         Some(id("a")),
         "nút `a` nhận focus lúc nhấp, `t` không đổi"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hẹn giờ: của UI và của app đi hai đường riêng
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn click_timers_never_reach_the_app_and_never_disturb_the_apps_own_timers() {
+    let timer_events = |h: &Harness<Demo>| h.app().log.iter().filter(|l| *l == "timer").count();
+    let mut h = harness(column(vec![
+        Element::button("t", Msg::StartTimer).with_key("t"),
+        button("a"),
+    ]));
+    h.click(&id("t"));
+    assert_eq!(h.host().pending_timers(), 2, "hẹn của app + hẹn nhấp đúp");
+    h.click(&id("a"));
+    assert_eq!(
+        h.host().pending_timers(),
+        2,
+        "hẹn nhấp đúp cũ bị huỷ và thay; hẹn của app còn nguyên"
+    );
+    h.advance(ms(10));
+    assert_eq!(timer_events(&h), 1, "hẹn của app tới app đúng một lần");
+    assert_eq!(h.host().pending_timers(), 1);
+    h.advance(Duration::from_secs(1));
+    assert_eq!(timer_events(&h), 1, "hẹn nhấp đúp không tới app");
+    assert_eq!(h.host().pending_timers(), 0);
 }
