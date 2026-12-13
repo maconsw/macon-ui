@@ -100,8 +100,9 @@
 //! # Chi phí
 //!
 //! Phân loại một cặp node không cấp phát (chỉ so sánh, không có `Vec`/`String`/`Box`): O(số con) cho so khoá
-//! con cộng O(độ dài chữ) khi nhãn có chữ; mọi thuộc tính còn lại là O(1) mỗi trường. Cả cây là O(N). Số đo
-//! thật ở `docs/research/ui-invalidation.md`.
+//! con cộng O(độ dài chữ) khi nhãn có chữ; mọi thuộc tính còn lại là O(1) mỗi trường. Cả cây là O(N + B) với N là
+//! số node và B là tổng số byte chữ được so (`Label.text`, `Button.label`); chỉ khi độ dài chữ mỗi node bị chặn thì
+//! mới là O(N) theo số node. Số đo thật ở `docs/research/ui-invalidation.md`.
 
 use crate::components::{Element, ElementKind, StyleProps};
 use crate::layouts::LayoutProps;
