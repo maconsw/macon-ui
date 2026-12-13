@@ -42,9 +42,12 @@
 //!   phạm vi focus, nhưng không phát `on_dismiss` ở đường nào (nhấp scrim, Esc; Esc vẫn bị nuốt). Scrim, nền và viền
 //!   của khung mờ theo alpha vô hiệu như mọi widget (`crate::paint`). Như `Panel`, vô hiệu không lan xuống nội dung:
 //!   nút trong modal vô hiệu vẫn bấm được trừ khi chính nó vô hiệu.
-//! - **Đóng.** Khi modal biến mất (hoặc bị đặt lại) ở một khung, focus **trả về** widget đã lưu nếu nó còn trong
-//!   cây và nằm trong phạm vi focus mới; không còn thì không ai giữ focus. Focus đã được chuyển có chủ ý (ví dụ
-//!   `UiCx::focus` chờ sẵn) thì không bị đè.
+//! - **Đóng.** Khi modal trên cùng biến mất (hoặc bị đặt lại) ở một khung, focus **trả về** tầng ngay dưới nó theo
+//!   cây: widget giữ focus lần cuối khi tầng đó ở trên cùng, nếu nó còn focus được trong phạm vi mới; không thì widget
+//!   ban đầu của modal ngay dưới, hoặc không ai giữ focus nếu bên dưới là nền. Đích trả đi theo **tầng**, không theo
+//!   modal: thay modal bằng modal khác trong cùng khung thì modal mới trả về đúng nơi modal cũ sẽ trả; đổi chỗ hai modal
+//!   thì modal lên trên cùng nhận lại focus nó đã có. Widget đích rời cây thì bị quên ngay (cùng id quay lại cũng không
+//!   được trả); widget đích vô hiệu hay bị ẩn thì được kiểm lúc trả. `UiCx::focus` chờ sẵn thắng focus trả về.
 //! - **Esc** đi theo thứ tự phím bình thường: `Ui::on_key`, rồi widget đang focus nếu nó giữ Esc
 //!   ([`KeyCapture::escape`](crate::components::KeyCapture)); chỉ khi không ai dùng, Esc mới phát `on_dismiss` của
 //!   modal trên cùng (và bị nuốt kể cả khi modal không có `on_dismiss`, để Esc không lọt xuống phần bên dưới).

@@ -255,17 +255,21 @@ pub struct UiRuntime {
     capture: crate::capture::PointerCapture,
     focus: Option<WidgetId>,
     hover: Option<WidgetId>,
-    /// Modal đang mở, theo thứ tự mở (U-OVERLAY): cái nào, và focus trước khi nó mở. Chỉ `dispatch` ghi.
+    /// Modal đang mở (U-OVERLAY), theo **thứ tự cây** (thứ tự duyệt trước, không phải thứ tự mở): phần tử cuối là
+    /// modal trên cùng. Dựng lại mỗi khung từ cây; chỉ `dispatch::settle_overlays` ghi.
     overlays: Vec<OverlayEntry>,
 }
 
-/// Một modal đang mở và widget đã giữ focus ngay trước khi nó mở (để trả focus khi nó đóng). Lưu trong
-/// [`UiRuntime`] để sống qua các khung và được hoàn tác cùng runtime khi dựng khung lỗi.
+/// Một modal đang mở và đích trả focus khi nó đóng. Lưu trong [`UiRuntime`] để sống qua các khung và được hoàn tác
+/// cùng runtime khi dựng khung lỗi.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OverlayEntry {
     /// Id của nút `modal`.
     pub modal: WidgetId,
-    /// Widget đã focus trước khi modal mở, nếu có.
+    /// Đích trả focus khi modal này đóng: ký ức của **tầng ngay dưới** nó theo thứ tự cây hiện tại (modal ngay dưới,
+    /// hoặc nền nếu nó là modal dưới cùng), tức widget giữ focus lần cuối khi tầng đó ở trên cùng. `None`: tầng dưới
+    /// chưa có ký ức (chưa từng ở trên cùng, hoặc widget đã rời cây). Giá trị đi theo tầng chứ không theo modal: thay
+    /// hay đổi chỗ modal thì `restore` được tính lại (xem `dispatch::settle_overlays`).
     pub restore: Option<WidgetId>,
 }
 
