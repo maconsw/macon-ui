@@ -156,12 +156,20 @@ where
 
     /// Experimental: Ép một khung (như hệ điều hành yêu cầu vẽ lại) và trả danh sách vừa present. Dùng
     /// sau khi sửa app bằng [`Harness::app_mut`]. Khung này cũng được đếm vào [`Harness::redraw_count`].
+    ///
+    /// # Panics
+    /// Nếu khung không present gì (không `draw`): tránh trả lại danh sách cũ của khung trước như thể mới.
     pub fn render(&mut self) -> &DisplayList {
+        let before = self.draws;
         self.dispatch(PlatformEvent::RedrawRequested);
         self.drain_redraws();
+        assert!(
+            self.draws > before,
+            "RedrawRequested không present danh sách nào"
+        );
         self.presented
             .as_ref()
-            .expect("RedrawRequested luôn present một danh sách")
+            .expect("đã present thì có danh sách")
     }
 
     /// Experimental: Danh sách của lần present gần nhất (kể cả khung đầu).

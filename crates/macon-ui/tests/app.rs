@@ -375,13 +375,17 @@ fn a_message_handler_can_exit_through_the_context() {
 #[test]
 fn invalid_view_keeps_drawing_and_reports_the_error() {
     let mut h = harness();
+    // `presented` đã có khung đầu, nên chỉ so được "có present" qua bộ đếm và nội dung qua so sánh.
+    let good = h.presented().cloned().expect("khung đầu");
+    let draws = h.draw_count();
     h.app_mut().duplicate_keys = true;
     h.render();
     assert!(matches!(
         h.ui_app().last_error(),
         Some(UiError::Reconcile(_))
     ));
-    assert!(h.presented().is_some(), "vẫn draw dù view lỗi");
+    assert_eq!(h.draw_count(), draws + 1, "khung lỗi vẫn phải draw");
+    assert_eq!(h.presented(), Some(&good), "vẽ lại đúng cây tốt cuối");
     assert_eq!(h.layout().len(), 2, "giữ layout cuối cùng tốt");
     h.app_mut().duplicate_keys = false;
     h.render();
@@ -389,22 +393,27 @@ fn invalid_view_keeps_drawing_and_reports_the_error() {
         h.ui_app().last_error().is_none(),
         "view đúng lại thì hết lỗi"
     );
+    assert_eq!(h.draw_count(), draws + 2);
 }
 
 #[test]
 fn zero_and_invalid_viewports_do_not_panic() {
     let mut h = harness();
-    h.send(PlatformEvent::Resized {
-        size: Size::new(0.0, 0.0),
-        scale_factor: 1.0,
-    });
-    assert!(h.ui_app().last_error().is_none());
+    let good = h.presented().cloned().expect("khung đầu");
+    let draws = h.draw_count();
     h.send(PlatformEvent::Resized {
         size: Size::new(f32::NAN, 10.0),
         scale_factor: f32::NAN,
     });
     assert!(matches!(h.ui_app().last_error(), Some(UiError::Layout(_))));
-    assert!(h.presented().is_some());
+    assert_eq!(h.draw_count(), draws + 1, "viewport hỏng vẫn phải draw");
+    assert_eq!(h.presented(), Some(&good), "giữ khung tốt cuối cùng");
+    h.send(PlatformEvent::Resized {
+        size: Size::new(0.0, 0.0),
+        scale_factor: 1.0,
+    });
+    assert!(h.ui_app().last_error().is_none());
+    assert_eq!(h.draw_count(), draws + 2);
 }
 
 #[test]
