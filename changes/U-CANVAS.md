@@ -57,6 +57,31 @@ và accessor `pub(crate) canvas_store()`. Đây là chỗ **duy nhất** WP đ�
 - Bản gốc của painter được **chuyển** (không clone) vào `ClipGroup`; một bản clone được giữ trong bộ nhớ đệm mỗi khi painter
   chạy, và khung trúng clone bản đó vào danh sách đầu ra. Bỏ clone khi có `Arc<DisplayList>` (U-P1).
 
+## Vòng đời canvas (viết sau Codex canvas-r2, trước khi sửa)
+
+Hai vòng Codex (r1, r2) cùng chỉ ra **một lớp lỗi**: trạng thái theo id của canvas (bộ nhớ đệm lệnh vẽ, cỡ đã báo, vùng IME đã
+muốn báo, focus/hover/capture "đã báo") sống sót qua một biến cố làm canvas **không còn là canvas cũ**, dù id giữ nguyên. Bảng
+dưới liệt kê mọi biến cố của vòng đời và bất biến cho từng phần trạng thái; mỗi hàng có test.
+
+Trạng thái: **cache** = lệnh vẽ và khoá (`CanvasStore`, `Slot::cached`); **cỡ** = `Slot::last_size` (`Resized`); **IME** =
+`Slot::last_ime`; **đã báo** = `CanvasSeen` (focus/hover/capture đã báo cho bộ nhận) trong `InputState`; **bộ nhận** = closure
+`on_event` của khung nào nhận sự kiện.
+
+| # | Biến cố | Bất biến | Test |
+|---|---|---|---|
+| L1 | **Tạo**: id lần đầu là canvas (hoặc xuất hiện lại sau L3/L5) | Không có mục nào: painter chạy, `Resized` phát lần đầu, không chuyển trạng thái nào | `resized_is_sent_at_the_first_frame_and_once_per_change`, `k1_canvas_that_reappears_after_being_removed_runs_the_painter_again` |
+| L2 | **Giữ qua khung**: cùng id, cùng loại, không tổ tiên nào đổi loại | Cache dùng lại khi khoá khớp; `Resized` chỉ khi cỡ/scale đổi; focus/hover/capture giữ, không báo lại | `unchanged_inputs_never_call_the_painter_again_and_reuse_the_same_output`, `t_c1_idle_frames_do_not_call_the_painter`, `a_focus_set_by_the_app_reaches_the_canvas_exactly_once` |
+| L3 | **Đổi loại tại cùng id** (canvas thành widget khác) | Cache, cỡ, IME bị bỏ (`reconcile`: `drop_cached`; `rebuild`: `forget`; `paint`: `retain`); focus/capture/hover bị huỷ; `CaptureLost`/`PointerLeft`/`FocusLost` tới **bộ nhận của khung trước** | `k1_canvas_reset_by_a_kind_change_at_the_same_id_runs_the_painter_again`, `a_canvas_replaced_at_the_same_id_loses_its_state_through_its_old_receiver` |
+| L4 | **Tổ tiên đổi loại** (canvas giữ id và loại) | Như L3 cho canvas cũ, dù chỉ mục mới có canvas cùng id: mất trạng thái báo cho bộ nhận **khung trước**, không cho bộ nhận mới, kể cả khi con trỏ vẫn nằm trên canvas (canvas mới được hover lặng lẽ). Canvas mới là L1: painter chạy, `Resized` lại, không kế thừa focus/capture | `k1_canvas_under_an_ancestor_that_changes_kind_runs_the_painter_again`, `a_canvas_reset_by_an_ancestor_kind_change_hears_its_size_again`, `a_canvas_reset_by_an_ancestor_kind_change_loses_its_state_through_its_old_receiver` |
+| L5 | **Gỡ khỏi cây** | Như L3; mục bị bỏ hẳn (không rò) | `removing_a_focused_canvas_that_holds_the_capture_tells_it_what_it_lost`, `retain_drops_entries_of_vanished_canvases` |
+| L6 | **Clone runtime** (`UiRuntime: Clone`; `rebuild` dùng bản clone làm giao dịch) | Mỗi bản runtime **sở hữu** bộ nhớ canvas của nó: ghi ở bản này (bỏ cache khi reconcile, lệnh vẽ mới, cỡ, IME) không bao giờ thấy ở bản kia. `rebuild` lỗi bỏ bản clone nên bản đã chốt không bị đụng | `a_cloned_runtime_keeps_its_own_canvas_cache` (A → B → A, so nội dung), `a_cloned_store_does_not_share_writes` (đơn vị) |
+| L7 | **Đổi chủ focus trong một sự kiện** (`UiCx::focus` trong `on_key`/`on_message`, Tab, nhấp) | Chuyển trạng thái (`FocusLost`, `FocusGained`) tới bộ nhận **trước** mọi input giao cho chủ mới trong cùng sự kiện | `a_canvas_focused_by_on_key_hears_focus_gained_before_the_key`, `tab_reaches_a_canvas_that_holds_every_key_and_the_escape_chord_leaves_it` |
+| L8 | **Vùng IME đổi chủ**: canvas mất focus, hoặc canvas đang focus bỏ `ime_cursor_area` | IME (vùng canvas đã muốn báo) bị quên; lần canvas khai báo lại được xét với vùng host đang giữ lúc đó | `the_ime_area_is_absolute_while_focused_and_reported_only_when_it_changes`, `a_canvas_that_drops_its_ime_area_claims_it_again_after_the_app_moved_it` |
+
+Ngoài vòng đời (cùng vòng r2): canvas có bộ nhận là widget **tương tác** (đếm nhấp, `interactive_ids`, `audit_targets`) dù
+`focusable(false)`; canvas chỉ có `cursor` thì không (như nhãn chỉ có `cursor_icon`). Test:
+`a_canvas_with_a_receiver_is_an_interactive_target_and_a_cursor_only_canvas_is_not`.
+
 ## Hợp đồng Invalidation (`invalidation.rs`, H1)
 
 - `kind_facts` có nhánh `ElementKind::Canvas` và destructure **đủ** bảy trường của `Canvas` (không `..`; `key_capture` thêm
