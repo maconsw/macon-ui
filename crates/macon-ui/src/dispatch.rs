@@ -32,7 +32,8 @@
 //!       (đích: điều hướng).
 //!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt.
 //!    6. Esc không ai dùng (widget đang focus không giữ Esc, `Ui::on_key` không nhận) khi có modal: phát `on_dismiss` của
-//!       modal trên cùng (nuốt kể cả khi modal không có `on_dismiss`; đích: modal).
+//!       modal trên cùng (nuốt kể cả khi modal không có `on_dismiss` hoặc bị vô hiệu, khi đó không phát gì, như nhấp
+//!       lên scrim của modal vô hiệu; đích: modal).
 //!       Phím không ai nhận thì bị bỏ (đích: không ai).
 //! 2. **Lần lặp**: `Ui::on_key` vẫn thấy trước (trả `Handled` thì dừng). Sau đó lần lặp đi tới **đích đã
 //!    ghi của lần nhấn** cùng phím vật lý, không xét focus lúc nó tới: chuyển tiếp tới đúng widget đã nhận
@@ -874,8 +875,12 @@ fn release<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
     Routed::messages(messages)
 }
 
-/// Thông điệp phát ra khi kích hoạt widget (nhấp hoặc phím).
+/// Thông điệp phát ra khi kích hoạt widget (nhấp, phím, Esc của modal). Nguồn duy nhất của luật vô hiệu cho mọi
+/// đường: widget vô hiệu không phát gì (nhưng vẫn chặn và vẫn nuốt phím, theo từng đường).
 fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
+    if node.disabled {
+        return Vec::new();
+    }
     match &node.behavior {
         Behavior::Button { on_press } => on_press.iter().cloned().collect(),
         Behavior::Modal { on_dismiss, .. } => on_dismiss.iter().cloned().collect(),

@@ -13,7 +13,7 @@ use std::time::Instant;
 use macon_ui::app::UiCx;
 use macon_ui::components::{Element, KeyCapture, SurfaceRole, Tone};
 use macon_ui::engine::display_list::{DisplayList, Primitive, RectPrimitive};
-use macon_ui::engine::geometry::{Point, Rect, Size};
+use macon_ui::engine::geometry::{Color, Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, Key, NamedKey, PointerButton};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::WidgetId;
@@ -71,6 +71,8 @@ struct Demo {
     initial: Option<&'static str>,
     scrim: bool,
     dismiss: bool,
+    /// Modal A bị `.disabled(true)`.
+    disabled: bool,
     placement: Placement,
     width: Option<Length>,
     msgs: Vec<Msg>,
@@ -92,6 +94,7 @@ impl Demo {
             initial: None,
             scrim: true,
             dismiss: true,
+            disabled: false,
             placement: Placement::Center,
             width: Some(Length::Fixed(240.0)),
             msgs: Vec::new(),
@@ -174,7 +177,7 @@ impl Demo {
         if let Some(key) = self.initial {
             m = m.initial_focus(key);
         }
-        Element::modal(m).with_key("dialog")
+        Element::modal(m).disabled(self.disabled).with_key("dialog")
     }
 
     fn modal_b(&self) -> El {
@@ -895,6 +898,78 @@ fn a_hostile_top_center_offset_still_lays_out_to_finite_rects() {
             assert!(v.is_finite(), "offset {offset}: {content:?}");
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Review overlay-r1: bảng hành động × trạng thái (`changes/U-OVERLAY.md`)
+// ---------------------------------------------------------------------------------------------
+
+/// `c` mờ theo alpha vô hiệu của `theme` (như `Painter::fade`).
+fn faded(c: Color, theme: &Theme) -> Color {
+    Color::new(
+        c.r,
+        c.g,
+        c.b,
+        (c.a * theme.colors.state_layers.disabled).clamp(0.0, 1.0),
+    )
+}
+
+/// Modal vô hiệu: vẫn chặn lớp dưới và giữ phạm vi focus, nhưng không phát `on_dismiss` ở đường nào; Esc bị nuốt.
+/// Vô hiệu không lan xuống nội dung (như `Panel`).
+#[test]
+fn a_disabled_modal_blocks_but_never_dismisses() {
+    let mut demo = Demo::new();
+    demo.open = true;
+    demo.disabled = true;
+    let mut h = harness(demo);
+    assert_eq!(h.focused(), Some(action("cancel")));
+    escape(&mut h);
+    assert!(h.app().msgs.is_empty(), "Esc: {:?}", h.app().msgs);
+    assert!(h.app().forwarded.is_empty(), "Esc không lọt ra app");
+    h.click_at(Point::new(390.0, 10.0));
+    assert!(h.app().msgs.is_empty(), "nhấp scrim: {:?}", h.app().msgs);
+    h.click(&under());
+    assert!(h.app().msgs.is_empty(), "lớp dưới: {:?}", h.app().msgs);
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(action("ok")));
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(action("cancel")), "vẫn vòng trong modal");
+    h.key(NamedKey::Enter);
+    assert_eq!(
+        h.app().msgs,
+        [Msg::Press("cancel")],
+        "nội dung vẫn dùng được"
+    );
+}
+
+/// Modal vô hiệu vẽ scrim, nền và viền khung mờ theo alpha vô hiệu.
+#[test]
+fn a_disabled_modal_paints_a_faded_scrim_and_frame() {
+    let mut demo = Demo::new();
+    demo.open = true;
+    demo.disabled = true;
+    let h = harness(demo);
+    let theme = Theme::light();
+    let all = rects(h.presented().expect("đã vẽ"));
+    assert!(
+        all.iter().any(|r| r.rect == rect(0.0, 0.0, 400.0, 300.0)
+            && r.fill == faded(theme.colors.scrim, &theme)),
+        "scrim mờ"
+    );
+    assert!(
+        all.iter().all(|r| r.fill != theme.colors.scrim),
+        "không còn scrim đậm"
+    );
+    let content = h.rect_of(&body()).expect("nội dung");
+    let frame = all
+        .iter()
+        .find(|r| r.rect == content)
+        .expect("có khung nội dung");
+    assert_eq!(frame.fill, faded(theme.colors.surface, &theme));
+    assert_eq!(
+        frame.border.map(|b| b.color),
+        Some(faded(theme.colors.outline, &theme))
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

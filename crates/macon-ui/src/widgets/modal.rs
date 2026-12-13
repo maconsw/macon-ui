@@ -34,6 +34,10 @@
 //! - **Mở.** Khi modal xuất hiện ở một khung, widget đang focus được **lưu lại** (ngăn xếp trong `UiRuntime`) và
 //!   focus chuyển sang [`Modal::initial_focus`], không có (hoặc không tìm thấy, hoặc không focus được) thì sang
 //!   widget focus được đầu tiên trong modal; không có widget nào thì không ai giữ focus.
+//! - **Vô hiệu** (`.disabled(true)` trên phần tử trả về từ `Element::modal`): modal vẫn chặn phần bên dưới và vẫn giữ
+//!   phạm vi focus, nhưng không phát `on_dismiss` ở đường nào (nhấp scrim, Esc; Esc vẫn bị nuốt). Scrim, nền và viền
+//!   của khung mờ theo alpha vô hiệu như mọi widget (`crate::paint`). Như `Panel`, vô hiệu không lan xuống nội dung:
+//!   nút trong modal vô hiệu vẫn bấm được trừ khi chính nó vô hiệu.
 //! - **Đóng.** Khi modal biến mất (hoặc bị đặt lại) ở một khung, focus **trả về** widget đã lưu nếu nó còn trong
 //!   cây và nằm trong phạm vi focus mới; không còn thì không ai giữ focus. Focus đã được chuyển có chủ ý (ví dụ
 //!   `UiCx::focus` chờ sẵn) thì không bị đè.
@@ -161,7 +165,8 @@ impl<Msg> Element<Msg> {
 }
 
 /// Vẽ lớp phủ: scrim phủ `ctx.node.rect`, rồi khung của nội dung (`content`: nút layout của con đầu, nếu có).
-/// Trả về vai trò nền của khung để làm nền gần nhất của nội dung (`None` nếu không vẽ khung).
+/// Trả về vai trò nền của khung để làm nền gần nhất của nội dung (`None` nếu không vẽ khung). Vô hiệu: mọi màu
+/// (scrim, nền, viền) mờ theo `Painter::fade`; vai trò nền trả về vẫn là vai trò gốc (như `panel::paint_surface`).
 pub(crate) fn paint(
     painter: &mut Painter<'_>,
     ctx: &NodeCtx<'_>,
@@ -169,19 +174,25 @@ pub(crate) fn paint(
     content: Option<&LayoutNode>,
 ) -> Option<SurfaceRole> {
     let theme = painter.theme;
+    let disabled = ctx.style.disabled;
     if scrim && has_area(ctx.node.rect) {
-        painter.rect(RectPrimitive::new(ctx.node.rect, theme.colors.scrim));
+        painter.rect(RectPrimitive::new(
+            ctx.node.rect,
+            painter.fade(theme.colors.scrim, disabled),
+        ));
     }
     let content = content.filter(|c| has_area(c.rect))?;
     let surface = match ctx.style.surface {
         SurfaceRole::None => SurfaceRole::Surface,
         role => role,
     };
-    let fill = painter.surface_color(surface)?;
-    let border = painter.border_of(match ctx.style.border {
-        BorderRole::None => BorderRole::Outline,
-        role => role,
-    });
+    let fill = painter.fade(painter.surface_color(surface)?, disabled);
+    let border = painter
+        .border_of(match ctx.style.border {
+            BorderRole::None => BorderRole::Outline,
+            role => role,
+        })
+        .map(|(width, color)| (width, painter.fade(color, disabled)));
     let mut frame = RectPrimitive::new(content.rect, fill)
         .rounded(corner_radius(ctx.style, theme.radius.large));
     if let Some((width, color)) = border {
