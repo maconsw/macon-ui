@@ -1,0 +1,18 @@
+rect 0.00,0.00 320.00x32.00 fill=#FFFFFFFF r=0.00 border=none
+text 13.00,8.50 "×" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 35.00,15.50 10.00x1.50 fill=#1C1C1CFF r=0.00 border=none
+rect 39.50,11.00 1.50x4.50 fill=#1C1C1CFF r=0.00 border=none
+rect 39.50,17.00 1.50x4.00 fill=#1C1C1CFF r=0.00 border=none
+rect 59.00,11.50 10.00x1.50 fill=#1C1C1CFF r=0.00 border=none
+rect 59.00,15.50 10.00x1.50 fill=#1C1C1CFF r=0.00 border=none
+rect 59.00,19.50 10.00x1.50 fill=#1C1C1CFF r=0.00 border=none
+text 85.00,8.50 "▸" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+text 109.00,8.50 "▾" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+text 133.00,8.50 "⌕" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+text 157.00,8.50 "⌘" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+text 181.00,8.50 "●" size=12.00 family=SansSerif max_w=- color=#1A56DBFF spans=0
+text 205.00,8.50 "◐" size=12.00 family=SansSerif max_w=- color=#8A5A00FF spans=0
+text 229.00,8.50 "✓" size=12.00 family=SansSerif max_w=- color=#2C7A30FF spans=0
+text 253.00,8.50 "✕" size=12.00 family=SansSerif max_w=- color=#B3261EFF spans=0
+text 277.00,8.50 "○" size=12.00 family=SansSerif max_w=- color=#595959FF spans=0
+text 301.00,8.50 "↓" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
