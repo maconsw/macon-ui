@@ -141,9 +141,9 @@ Cột là đích hợp lệ; `T` = widget nhận lần nhấn; "nuốt" = không
 | Nhả phím (`key_released`) | `Forward(T)` → T (kể cả T mất focus, vô hiệu, bị cắt) | như S0 trong modal | `Forward(T)`, T ngoài phạm vi → **nuốt** (bẫy focus tuyệt đối, như capture chuột; app tự mở modal nên tự biết bỏ trạng thái phím giữ của T) | cắt từ S2 → nuốt; T bị xoá → nuốt | `a_release_on_the_base_after_a_modal_opened_is_swallowed`, các test của hàng trên |
 | `TextInput` của lần nhấn (ô văn bản) | theo đích lần nhấn (`Forward(T)` → T) | như S0 | ô `Forward(T)`, T ngoài phạm vi → **nuốt** | (ô hết hạn ở sự kiện kế tiếp) | `the_text_of_a_press_on_the_base_is_dropped_once_a_modal_opens` |
 | `TextInput` độc lập, `Ime*` | widget đang focus (nút nuốt) | widget đang focus, luôn trong modal | focus đã vào modal khi chốt khung → widget của modal | widget nhận lại focus | `standalone_text_and_ime_go_to_the_focused_widget_of_the_modal` |
-| Con lăn (`Scroll`), nút chuột phụ, `ModifiersChanged` | chuyển tiếp cho app, `event_target` = `None` (không widget nào) | như S0: UI không giao cho widget nào; `ScrollView` cuộn được (U7) phải dùng `InputIndex::hit` (đã giới hạn phạm vi) | như S0 | như S0 | `scroll_and_secondary_buttons_reach_the_app_without_a_target_while_a_modal_is_open` |
+| Con lăn (`Scroll`), nút chuột phụ, `ModifiersChanged` | thanh tab (U-TABS) dưới con trỏ (`hit`) cuộn dải nếu tràn, nút giữa trên tab đóng được thuộc thanh; còn lại chuyển tiếp cho app, `event_target` = `None` (không widget nào) | `hit` trong modal: thanh tab dưới modal không cuộn, không nhận nút giữa; sự kiện tới app không đích. `ScrollView` cuộn được (U7) cũng phải dùng `InputIndex::hit` | như S0 với lần nhấn nút giữa: xem hàng "Nhả chuột" | như S0 | `scroll_and_secondary_buttons_reach_the_app_without_a_target_while_a_modal_is_open`, `the_wheel_over_a_tab_bar_under_a_modal_does_not_scroll_it` |
 | Nhấn chuột chính | `hit` cả cây: focus + capture | `hit` trong modal; ngoài nội dung là scrim | — | `hit` cả cây | `tests/modal.rs`: `widgets_below_get_no_hover_and_no_click`, `clicking_the_scrim_dismisses` |
-| Nhả chuột chính | click nếu nhả trên chủ capture | như S0 trong modal | capture nền **bị huỷ** khi chốt khung (`settle_capture`, chủ ngoài phạm vi), trạng thái nhấn xoá; nhả → không click, kể cả khi modal đã đóng trước lúc nhả; lúc giao, click cũng cần `hit` (đã giới hạn) | như S0 | `a_modal_opening_while_a_lower_button_is_pressed_cancels_that_click` |
+| Nhả chuột (chính, giữa) | click nếu nhả trên chủ capture; thanh tab: theo lần nhấn `Armed` | như S0 trong modal | capture nền **bị huỷ** khi chốt khung (`settle_capture`, chủ ngoài phạm vi), trạng thái nhấn xoá; lần nhấn của thanh tab nền (nút chính, nút giữa) **bị huỷ** khi chốt khung (`dispatch::frame_committed`, thanh ngoài phạm vi); nhả → không click, không chọn/đóng tab, không tới app, kể cả khi modal đã đóng trước lúc nhả; lúc giao, click cũng cần `hit` (đã giới hạn) | như S0 | `a_modal_opening_while_a_lower_button_is_pressed_cancels_that_click` (`tests/modal.rs`), `a_press_held_on_a_tab_bar_is_cut_by_a_modal_even_if_it_closes_before_the_release` |
 | Hover | `hit` cả cây | `hit` trong modal | widget nền đang hover mất hover khi chốt khung (con trỏ đứng yên) | `hit` cả cây | `a_hovered_base_widget_loses_hover_when_a_modal_opens_under_a_still_pointer` |
 | Esc | widget đang focus nếu nó giữ Esc, không thì không ai | widget đang focus giữ Esc, không thì `on_dismiss` của modal trên cùng | Esc giữ trên widget nền giữ Esc → lặp/nhả **nuốt** (như mọi phím) | như S0 | `a_key_held_on_the_base_stops_repeating_into_it_once_a_modal_opens` (có Esc), `tests/modal.rs` (Esc) |
 
@@ -220,7 +220,7 @@ app nhận (cùng `event_target`) sau mỗi bước, và kiểm độc lập: m�
   không con, 4 golden (hộp xác nhận và bảng lệnh, sáng và tối) kèm audit tương phản, cỡ chữ ≥ 12 dp và vùng bấm ≥ 24 dp
   (0 lỗi). Review overlay-r2 thêm 3 test (52 test + 1 bench): `Fill` dưới offset `TopCenter`, `Harness::click` vào
   nút bị mép cửa sổ cắt, và nút ngoài cửa sổ.
-- `tests/modal_key_scope.rs` (overlay-r3): 14 test: 12 test theo hàng của bảng "Đường giao sự kiện × trạng thái modal",
+- `tests/modal_key_scope.rs` (overlay-r3): 16 test: 14 test theo hàng của bảng "Đường giao sự kiện × trạng thái modal" (2 cho thanh tab của U-TABS, thêm khi gộp main),
   mô hình ngẫu nhiên (1.200 chuỗi × 40 bước, kiểm độ phủ: lần giao bị nuốt vì phạm vi > 300, lần lặp tới đích > 1.000),
   kiểm PRNG tất định. `tests/modal.rs` thêm `widgets_outside_the_window_are_not_interactive_without_a_modal_either`
   (53 test + 1 bench); `keyboard.rs` thêm `a_committed_frame_forgets_forward_targets_that_left_the_focus_scope`.
@@ -265,6 +265,17 @@ cần `block: false`, `focus_scope_root`), `invalidation.rs` (`KindFacts`, `kind
 `changing_the_kind_of_any_variant_is_structure_only`: cộng thêm một mẫu mỗi WP), `widgets/mod.rs` (`pub mod`).
 `runtime.rs` chỉ thêm một trường và một struct `pub(crate)`; `app.rs` chỉ đổi thứ tự trong `rebuild` (tính `gone` trước và gọi
 `settle_overlays` trước `settle_focus`).
+
+**Đã gộp U-TABS (#23, vào main) sau overlay-r3.** Ngoài xung đột văn bản, có một chỗ **ngữ nghĩa**: lần nhấn đang giữ trên
+thanh tab (`TabPresses`, nút chính và nút giữa) là một đường giao mới mà bảng "Đường giao sự kiện × trạng thái modal" phải
+phủ. Nút chính đã bị cắt gián tiếp (capture nền bị `settle_capture` huỷ, rồi `dispatch::frame_committed` thấy thanh mất
+capture); nút giữa không dùng capture nên còn sống qua modal và đóng tab khi nhả nếu modal đã đóng trước đó. Sửa:
+`dispatch::frame_committed` của U-TABS huỷ lần nhấn khi thanh ra ngoài phạm vi (`InputIndex::in_scope`), cùng vị từ phạm vi
+như đường phím. Con lăn và hover của thanh đã đi qua `InputIndex::hit` (giới hạn theo phạm vi) nên không đổi. Bảng
+`classify` của hai WP không giao nhau (mỗi bên thêm hàng của loại mình); không xoá test nào của hai bên.
+Test: `a_press_held_on_a_tab_bar_is_cut_by_a_modal_even_if_it_closes_before_the_release`,
+`the_wheel_over_a_tab_bar_under_a_modal_does_not_scroll_it`.
+Đột biến (home1): bỏ `index.in_scope(bar)` khỏi `dispatch::frame_committed`: `a_press_held_on_a_tab_bar_is_cut_by_a_modal_even_if_it_closes_before_the_release` đỏ (15/16 qua).
 
 ## Chưa kiểm
 
