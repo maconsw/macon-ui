@@ -788,6 +788,9 @@ fn initial_focus_target<Msg>(
 ///    trong phạm vi focus mới; không thì widget ban đầu của modal ([`initial_focus_target`]), hoặc `None` nếu tầng trên
 ///    cùng là nền. Tầng trên cùng không đổi thì focus không đổi.
 ///
+/// Chi phí: O(số node) cho lượt quét [`modal_layers`], cộng tra tuyến tính trong ngăn xếp cũ và `gone` cho mỗi modal và
+/// mỗi ký ức: O(số modal × (số modal cũ + |gone|) + (số modal + 1) × |gone|).
+///
 /// `UiCx::focus` đang chờ và các hạn chế còn lại do [`settle_focus`] áp sau đó.
 pub(crate) fn settle_overlays<Msg>(
     index: &InputIndex<Msg>,

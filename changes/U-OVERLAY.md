@@ -254,7 +254,9 @@ khi đóng ở cả ba cỡ (1.504 < 1.508, 13.778 < 14.202, 47.114 < 48.412 µs
 chạy, không có ước lượng sai số (không lặp lại, không khoảng tin cậy); khoảng p50→p95 trong cùng một cột là 8–93%, lớn
 hơn mọi chênh lệch p50 ở trên, nên các chênh lệch đó nằm trong dao động đo và không đọc thành "modal làm khung nhanh hơn".
 Về cấu trúc, toàn bộ chi phí là đường ống `view → reconcile → layout → paint` của cây nền (ADR 0017: chưa có tăng dần),
-modal chỉ thêm 5 node và một lượt quét `settle_overlays` O(số node, `matches!`); (2) rê chuột khi modal mở là **O(cây
+modal chỉ thêm 5 node và một lượt quét `settle_overlays` có chi phí O(số node + số modal × (số modal cũ + |gone|) +
+(số modal + 1) × |gone|) (`gone` = id bị xoá hay đặt lại; tra tuyến tính trong `old` và `gone`, không dùng chỉ mục băm; số modal
+thường chỉ vài, |gone| chỉ gồm id bị xoá hay đặt lại ở khung đó); (2) rê chuột khi modal mở là **O(cây
 con của modal)** (0,2 µs ở mọi cỡ) so với O(cây) khi đóng (0,5 → 25,6 µs), vì hit-test bị giới hạn theo phạm vi. Số liệu
 của lần đo đầu (đo tuần tự, không xen kẽ) lệch tới 2× giữa "đóng" và "mở" do thứ tự chạy và tải máy, nên bench được viết
 lại theo kiểu xen kẽ.
