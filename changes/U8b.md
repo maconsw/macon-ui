@@ -77,7 +77,7 @@ Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
 | `WidgetState.edit`, `WidgetState.text_scroll_x` | PAINT | setter `set_edit`/`set_text_scroll_x` không xin relayout; so bit (NaN) |
 
 `kind_facts` và `classify_state` phân rã đủ trường (không `_ =>`); `table_covers_every_field` có tên của 6 trường mới
-của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_kind_of_any_variant_is_structure_only`: 10 → 11).
+của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_kind_of_any_variant_is_structure_only`: 10 → 11; sau khi gộp U-LIST: 13).
 
 ## Phát hiện → bất biến → test
 
@@ -118,7 +118,7 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
 
 ## Kiểm thử
 
-- `tests/text_input.rs` (38 test): gõ "Việt Nam" qua `Key{text}` + `TextInput` và qua `ImePreedit` + `TextInput`;
+- `tests/text_input.rs` (39 test): gõ "Việt Nam" qua `Key{text}` + `TextInput` và qua `ImePreedit` + `TextInput`;
   Backspace/Delete/mũi tên theo grapheme (NFD, emoji ZWJ); CR/LF bị lọc; lặp phím; Ctrl+←/→, Shift chọn, Ctrl+A; chuột
   đặt con trỏ, kéo chọn, Shift+nhấn; vùng IME hữu hạn = hộp con trỏ, sau cuộn ngang, trong `ScrollView` (cuộn vào tầm nhìn
   khi Tab, theo con lăn), ô rộng hơn cửa sổ; nhấp nháy (hẹn chỉ khi focus và cửa sổ focus, 0 hẹn khi không, không dựng lại
@@ -167,6 +167,16 @@ IME) hoặc một khung nhấp nháy (hẹn bắn → vẽ lại, không dựng 
 Chi phí theo số ô đến từ đường ống chung (dựng lại `view`, layout, vẽ cả cây), không từ việc đo con trỏ (test xác định:
 số lần `caret_x` mỗi khung bằng nhau với 1 và 50 ô). Phần GPU (vẽ chữ thật, tải glyph) và đo bằng font thật: **chờ chạy
 ban đêm** / sau E-TXT1.
+
+## Gộp với `origin/main` (U-LIST, PR #30)
+
+| # | Điểm giao | Bất biến sau khi gộp | Test |
+|---|---|---|---|
+| 1 | `Behavior`/`ElementKind` có thêm `List`, `ListEntry`: mọi `match` toàn phần (của U8b và của U-LIST) | Mỗi `match` liệt kê đủ biến thể, không `_ =>`; `focus_owner` (chỗ duy nhất chọn ai nhận focus khi nhấn) cho ô nhập là chính nó; lần lặp `KeyDest::Widget` không bao giờ là ô nhập (ô nhận phím qua `Forward`) | biên dịch; toàn bộ test |
+| 2 | `KindFacts` có cả `input_text` và `list_entry`; `WidgetState` có cả `edit`, `text_scroll_x`, `active_item` | Hàng `classify` của hai WP cùng tồn tại; `state_fields` 8 trường, mẫu 13 biến thể | `table_covers_every_field`, `changing_the_kind_of_any_variant_is_structure_only` |
+| 3 | `begin_rerun`: U-LIST thay `drop_chain` bằng `click_step(ClickStep::Cut)` | Giữ bước của U-LIST, thêm `blink.forget_timer()` | (test chạy lại có sẵn) |
+| 4 | Định tuyến `Timer`: U-LIST đổi nhánh hẹn nhấp đúp sang `click_step(ClickStep::Expire)` | Hẹn nhấp nháy được nhận trước, rồi hẹn nhấp đúp, còn lại tới app | `blink_toggles_the_caret_without_rebuilding_the_view`, `tests/click_timer_budget.rs` |
+| 5 | Ô tìm kiếm phía trên danh sách (bảng lệnh) | Ô giữ ↑/↓/Enter khi có focus (danh sách không dời); Tab tới danh sách; khi danh sách có focus chữ không vào ô, ô hết nhấp nháy | `a_search_input_above_a_list_keeps_its_keys_and_tab_reaches_the_list` |
 
 ## Chưa kiểm
 
