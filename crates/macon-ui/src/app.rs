@@ -8,8 +8,9 @@
 //! [`UiApp`] cài `engine::platform::App` cho một [`Ui`] và là lõi của vòng lặp UI; [`run`] mở cửa sổ và chạy
 //! nó. Mỗi khung đi qua đường ống `view → reconcile → layout → paint → draw`:
 //! - `view` chỉ chạy **lười**, ở `RedrawRequested` khi có thay đổi (`dirty`), nhiều nhất một lần mỗi khung;
-//! - `RedrawRequested` **luôn** gọi `draw`, kể cả khi danh sách vẽ không đổi so với khung trước (chủ dự
-//!   án chưa cho áp dụng tối ưu bỏ qua `draw`);
+//! - `RedrawRequested` gọi `draw` mỗi khung khi [`UiApp::with_draw`] là `true` (mặc định), kể cả khi danh sách
+//!   vẽ không đổi so với khung trước (chủ dự án chưa cho áp dụng tối ưu bỏ qua `draw`); `with_draw(false)`
+//!   bỏ lời gọi đó (view, layout và paint vẫn chạy);
 //! - `Woken`, `Frame` và `Timer` của app không tự xin khung mới: app tự hẹn khung qua [`UiCx`].
 //!
 //! Sự kiện input (con trỏ, phím, văn bản, IME) đi vào cây widget trước (hit-test, hover, nhấp, focus, phím
