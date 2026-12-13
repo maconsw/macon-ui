@@ -68,7 +68,8 @@ pub(crate) fn sync_offsets(runtime: &mut UiRuntime, layout: &LayoutTree) {
 /// Thực hiện yêu cầu "cuộn vào tầm nhìn" đang chờ (nếu có) trên `layout` của khung vừa tính: với mỗi `ScrollView` tổ
 /// tiên của đích, từ trong ra ngoài, cuộn **ít nhất có thể** để hộp của đích nằm trong `rect` của nó (đích cao hơn
 /// vùng nhìn thì căn đỉnh), kẹp vào `[0, max_offset]`; rồi dời hộp theo phần đã cuộn để tính tiếp cho tổ tiên ngoài
-/// hơn. Trả `true` nếu có độ lệch nào đổi (layout phải tính lại). Đích không có trong `layout` thì yêu cầu bị bỏ.
+/// hơn. Trả `true` nếu có độ lệch nào đổi (layout phải tính lại). Đích không có trong `layout` thì yêu cầu bị bỏ; yêu
+/// cầu do focus sinh ra mà đích đã mất focus cũng bị bỏ (`UiRuntime::take_scroll_request`).
 pub(crate) fn apply_request(runtime: &mut UiRuntime, layout: &LayoutTree) -> bool {
     let Some(target) = runtime.take_scroll_request() else {
         return false;

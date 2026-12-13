@@ -441,8 +441,9 @@ impl UiRuntime {
     }
 
     /// Như [`UiRuntime::request_scroll_into_view`] nhưng cho widget vừa nhận focus bằng bàn phím hay app (vòng focus
-    /// không được bị che): yêu cầu này bị `cancel_focus_scroll` huỷ nếu người dùng đổi focus bằng chuột trước khung kế
-    /// tiếp. Yêu cầu sau ghi đè yêu cầu trước, dù thuộc loại nào.
+    /// không được bị che): yêu cầu này chỉ sống khi đích **còn giữ focus**: `cancel_focus_scroll` huỷ nó khi người dùng
+    /// đổi focus bằng chuột hay app gọi `blur` trước khung kế tiếp, và lúc chốt khung nó bị bỏ nếu đích đã mất focus (vô
+    /// hiệu, bị cắt). Yêu cầu sau ghi đè yêu cầu trước, dù thuộc loại nào.
     pub(crate) fn request_focus_scroll(&mut self, id: WidgetId) {
         self.request_scroll_into_view(id);
         self.scroll_request_from_focus = true;
@@ -457,10 +458,11 @@ impl UiRuntime {
         }
     }
 
-    /// Lấy (và xoá) yêu cầu cuộn đang chờ.
+    /// Lấy (và xoá) yêu cầu cuộn đang chờ. Yêu cầu do focus sinh ra mà đích không còn giữ focus thì bị bỏ (`None`).
     pub(crate) fn take_scroll_request(&mut self) -> Option<WidgetId> {
-        self.scroll_request_from_focus = false;
-        self.scroll_request.take()
+        let from_focus = std::mem::take(&mut self.scroll_request_from_focus);
+        let target = self.scroll_request.take()?;
+        (!from_focus || self.focus.as_ref() == Some(&target)).then_some(target)
     }
 
     /// Có đổi cuộn chưa được layout phản ánh không.

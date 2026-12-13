@@ -55,6 +55,7 @@ enum Msg {
     RevealGhost,
     FocusSv,
     FocusRow(usize),
+    Blur,
 }
 
 struct App {
@@ -64,6 +65,8 @@ struct App {
     view_h: f32,
     focusable: bool,
     disabled: bool,
+    /// Hàng bị vô hiệu (nếu có).
+    disabled_row: Option<usize>,
     /// Nhấp trúng hàng hay nút `after`.
     clicked: Vec<Msg>,
     /// Số sự kiện cuộn tới `on_platform_event` (không `ScrollView` nào nhận).
@@ -83,6 +86,7 @@ impl App {
             view_h: VIEW_H,
             focusable: false,
             disabled: false,
+            disabled_row: None,
             clicked: Vec::new(),
             forwarded: 0,
             forwarded_input: 0,
@@ -111,6 +115,7 @@ impl Ui for App {
                     .with_key(format!("r{i}"))
                     .width(Length::Fixed(self.row_w))
                     .height(Length::Fixed(self.row_h))
+                    .disabled(self.disabled_row == Some(i))
             })
             .collect();
         Element::column(vec![
@@ -139,6 +144,7 @@ impl Ui for App {
                 let focused = cx.focus(&row(i));
                 self.clicked.push(Msg::FocusRow(usize::from(focused)));
             }
+            Msg::Blur => cx.blur(),
             msg @ (Msg::Row(_) | Msg::After) => self.clicked.push(msg),
         }
     }
@@ -1845,6 +1851,43 @@ fn a_track_without_one_pixel_of_travel_has_no_thumb_and_takes_no_press() {
     h.hover(pt(197.0, 13.0));
     assert_eq!(offset(&h), 2000.0 - 25.0, "1 dp kéo là cả hành trình");
     mouse(&mut h, ButtonState::Released, pt(197.0, 13.0));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Codex u7-r2 (B): vòng đời yêu cầu cuộn (bảng ở `changes/U7.md`)
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn blur_cancels_the_focus_scroll_but_not_an_explicit_one() {
+    let (mut app, mut host) = at_row_1();
+    tab(&mut app, &mut host); // hàng 2 (80..120): xin cuộn 20 dp, chưa có khung nào
+    app.post([Msg::Blur], &mut host);
+    frame(&mut app, &mut host);
+    assert_eq!(app.runtime().focused(), None);
+    assert_eq!(
+        app.runtime().scroll_offset(&sv()),
+        Some(0.0),
+        "hàng đã mất focus: yêu cầu cuộn do focus bị huỷ"
+    );
+    let (mut app, mut host) = at_row_1();
+    app.post([Msg::Reveal(2)], &mut host);
+    app.post([Msg::Blur], &mut host);
+    frame(&mut app, &mut host);
+    assert_eq!(
+        app.runtime().scroll_offset(&sv()),
+        Some(20.0),
+        "`scroll_into_view` tường minh không bị `blur` huỷ"
+    );
+}
+
+#[test]
+fn a_focus_scroll_dies_with_the_focus_of_its_target() {
+    let (mut app, mut host) = at_row_1();
+    tab(&mut app, &mut host); // hàng 2: xin cuộn 20 dp
+    app.app_mut().disabled_row = Some(2); // khung kế tiếp: hàng 2 còn đó nhưng vô hiệu nên mất focus
+    frame(&mut app, &mut host);
+    assert_eq!(app.runtime().focused(), None);
+    assert_eq!(app.runtime().scroll_offset(&sv()), Some(0.0));
 }
 
 // ---------------------------------------------------------------------------------------------

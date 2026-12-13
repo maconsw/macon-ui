@@ -290,9 +290,11 @@ impl UiCx<'_> {
         self.host.request_redraw();
     }
 
-    /// Experimental: Bỏ focus (không widget nào giữ focus); phím chỉ còn tới `Ui::on_key`.
+    /// Experimental: Bỏ focus (không widget nào giữ focus); phím chỉ còn tới `Ui::on_key`. Yêu cầu cuộn do focus đang chờ
+    /// (Tab, `focus*` trước đó, chưa có khung) bị huỷ cùng focus; `scroll_into_view` tường minh vẫn giữ.
     pub fn blur(&mut self) {
         self.pending_focus.cancel();
+        self.runtime.cancel_focus_scroll();
         dispatch::apply_focus(self.runtime, self.host, None);
     }
 
