@@ -70,10 +70,16 @@ fn build_script(script: Vec<(Duration, PlatformEvent)>) -> Result<InputScript, E
 /// còn đọc được layout, runtime, `view_count`, `last_error`. Có thể gọi lại trên cùng `app` (mỗi lần gửi
 /// `Resized` đầu).
 ///
+/// Lỗi dựng khung (`UiError`) KHÔNG làm hàm này trả `Err`: khung lỗi giữ nguyên cây và layout tốt cuối, lỗi
+/// nằm ở [`UiApp::last_error`] (của lần dựng gần nhất) để người gọi tự kiểm; [`run_scripted`] thì trả `Err`.
+///
 /// `script` là các cặp (mốc tính từ lúc bắt đầu, sự kiện); sự kiện do engine sở hữu (`RedrawRequested`,
 /// `Woken`, `Timer`, `Frame`) bị từ chối bằng `Error::InvalidEvent` TRƯỚC khi chạy. Sự kiện kịch bản có mốc
-/// `0` được phát trước khung đầu nên chưa có layout để hit-test: đặt mốc `> 0` cho input vào widget. Sự kiện
-/// có mốc sau `duration` không bao giờ được phát.
+/// `0` được phát trước khung đầu của lần chạy nên hit-test trên layout và chỉ mục input CÓ SẴN: với `app`
+/// mới thì chưa có gì (input không trúng widget nào), nên đặt mốc `> 0` cho input vào widget. Chạy lại một
+/// `app` đã có layout thì layout và chỉ mục của khung cuối lần chạy trước còn nguyên qua `Resized` (nó chỉ
+/// đánh dấu dựng lại và xin khung), nên input mốc `0` hit-test trên layout CŨ đó, không phải layout ở `size`
+/// mới. Muốn lượt chạy sạch thì dùng `UiApp` mới. Sự kiện có mốc sau `duration` không bao giờ được phát.
 ///
 /// Vẽ thật chỉ khi `app` để `with_draw(true)` (mặc định của `UiApp::new`); khi đó cần adapter GPU. Test không
 /// GPU dùng `UiApp::new(..).with_draw(false)`.
@@ -116,7 +122,9 @@ where
 /// quy tắc mốc và lỗi; cần layout hay số liệu thì dùng hàm đó.
 ///
 /// # Errors
-/// Như [`run_scripted_app`].
+/// Như [`run_scripted_app`]; thêm nữa, nếu lần dựng khung gần nhất lỗi (`UiApp::last_error`, ví dụ cây `view`
+/// trùng khóa) thì trả `Error::EventLoop` mang chữ của `UiError`: `engine::Error` không có biến thể riêng cho
+/// lỗi UI và chữ ký theo đặc tả 4.16 giữ nguyên. Cần kiểu lỗi chính xác thì dùng [`run_scripted_app`].
 pub fn run_scripted<A: Ui + 'static>(
     app: A,
     size: Size,
@@ -128,6 +136,12 @@ where
 {
     let mut app = UiApp::new(app).with_draw(false);
     run_scripted_app(&mut app, size, script, duration)?;
+    // `into_app` bỏ phần còn lại của `UiApp`, kể cả `last_error`: báo trước khi bỏ, không để khung lỗi thành `Ok`.
+    if let Some(e) = app.last_error() {
+        return Err(Error::EventLoop(format!(
+            "UiApp không dựng được khung: {e}"
+        )));
+    }
     Ok(app.into_app())
 }
 

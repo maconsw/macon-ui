@@ -7,6 +7,7 @@
 //! (khác `TimeMode::Real`, xem `changes/FIX-HEADLESS-FLAKE.md`). Mọi khẳng định ở đây về số lần và thứ tự,
 //! không có khẳng định nào về thời gian tường; thời gian chỉ in ở `scripted_run_cost` (`#[ignore]`).
 
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use macon_ui::app::{UiApp, UiCx};
@@ -14,6 +15,7 @@ use macon_ui::components::Element;
 use macon_ui::engine::geometry::{Point, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey};
 use macon_ui::engine::platform::PlatformEvent;
+use macon_ui::engine::scheduler::Scheduler;
 use macon_ui::engine::{Error, FrameOutcome};
 use macon_ui::id::WidgetId;
 use macon_ui::runtime::{EventFlow, Ui};
@@ -43,6 +45,15 @@ struct Counter {
     log: Vec<String>,
     /// Hẹn một `Timer` của app sau chừng này khi nhận `Resized` (`None`: không hẹn).
     timer: Option<Duration>,
+    /// Giá trị `n` mà mỗi lần `view` đã đọc (nhãn "n = ..." của khung đó), theo thứ tự gọi: bằng chứng cả về
+    /// SỐ lần dựng lại lẫn nhãn có phản ánh trạng thái mới. `Mutex` vì `view` nhận `&self`.
+    views: Mutex<Vec<u32>>,
+}
+
+impl Counter {
+    fn view_log(&self) -> Vec<u32> {
+        self.views.lock().expect("nhật ký view").clone()
+    }
 }
 
 impl Ui for Counter {
@@ -53,6 +64,7 @@ impl Ui for Counter {
     }
 
     fn view(&self) -> Element<u32> {
+        self.views.lock().expect("nhật ký view").push(self.n);
         Element::column(vec![
             Element::button("+1", 1).with_key("inc"),
             Element::label(format!("n = {}", self.n)),
@@ -76,16 +88,22 @@ impl Ui for Counter {
     }
 }
 
+/// Thiếu font: panic nếu đặt `MACON_REQUIRE_GPU`, không thì in `SKIPPED` (dòng này là thứ job CI `gpu-linux` đếm
+/// để cấm xanh giả; xem `changes/U-HARNESS.md`).
+fn skip_missing_font(name: &str, e: &str) {
+    assert!(
+        std::env::var_os("MACON_REQUIRE_GPU").is_none(),
+        "{name}: MACON_REQUIRE_GPU đã đặt nhưng máy không có font hệ thống: {e}"
+    );
+    eprintln!("SKIPPED: {name}: máy không có font hệ thống ({e})");
+}
+
 /// `None` (kèm `SKIPPED`) nếu máy không có font; `MACON_REQUIRE_GPU` đã đặt thì đó là lỗi. Lỗi khác là lỗi test.
 fn or_skip<T>(name: &str, result: Result<T, Error>) -> Option<T> {
     match result {
         Ok(v) => Some(v),
         Err(Error::Font(e)) => {
-            assert!(
-                std::env::var_os("MACON_REQUIRE_GPU").is_none(),
-                "{name}: MACON_REQUIRE_GPU đã đặt nhưng máy không có font hệ thống: {e}"
-            );
-            eprintln!("SKIPPED: {name}: máy không có font hệ thống ({e})");
+            skip_missing_font(name, &e);
             None
         }
         Err(other) => panic!("{name}: {other}"),
@@ -143,8 +161,10 @@ fn a_scripted_click_on_the_button_counts_once_with_the_real_font() {
     };
     assert_eq!(ui.app().n, 1, "một lần nhấp = một thông điệp");
     assert!(ui.last_error().is_none(), "{:?}", ui.last_error());
-    // Khung sau nhấp đã dựng lại: nhãn đổi, nên `view` chạy lại.
-    assert!(stats.views >= 1, "{stats:?}");
+    // Đúng hai lần dựng: khung đầu (n = 0) và khung sau nhấp (n = 1, nhãn đã đổi thật). Rê tới và nhấn chỉ
+    // đổi hover/nhấn nên không dựng `view`; chỉ lần nhả (thông điệp) mới đánh dấu dựng lại.
+    assert_eq!(ui.app().view_log(), [0, 1], "mỗi lần view đọc n hiện tại");
+    assert_eq!(stats.views, 2, "{stats:?}");
     // Phiên bản trả app theo giá trị: cùng kết quả.
     let counter = or_skip(
         "click-by-value",
@@ -188,7 +208,7 @@ fn keyboard_activation_goes_through_the_real_loop() {
     assert_eq!(counter.n, 1);
 }
 
-/// Cả kịch bản (nhấp, phím, văn bản, hẹn giờ của app) trả đúng cùng kết quả ở hai lần chạy.
+/// Cả kịch bản (nhấp, phím, mất focus, hẹn giờ của app) trả đúng cùng kết quả ở hai lần chạy.
 #[test]
 fn virtual_time_is_deterministic_across_runs() {
     let Some(center) = probe_button_center("determinism") else {
@@ -252,21 +272,107 @@ fn virtual_time_orders_script_events_and_app_timers_and_honours_the_duration() {
 #[test]
 fn a_script_event_owned_by_the_engine_is_rejected_before_running() {
     // Không cần font: kịch bản bị từ chối trước khi chạy.
+    // `TimerId` không dựng được từ ngoài engine; lấy một cái từ `Scheduler` công khai.
+    let timer = Scheduler::new()
+        .after(Instant::now(), ms(1))
+        .expect("hẹn giờ thử");
     for event in [
         PlatformEvent::Woken,
         PlatformEvent::RedrawRequested,
+        PlatformEvent::Timer(timer),
         PlatformEvent::Frame(FrameOutcome::ResourceExhausted),
     ] {
         let script: Script = vec![(ms(1), event)];
         let mut ui = app(Counter::default());
         let err = run_scripted_app(&mut ui, SIZE, script, ms(10)).expect_err("phải bị từ chối");
         assert!(matches!(err, Error::InvalidEvent(_)), "{err:?}");
+        // Chưa chạy gì: app không nhận cả `Resized` (nhật ký sự kiện rỗng), chưa `view`.
+        assert!(ui.app().log.is_empty(), "{:?}", ui.app().log);
         assert_eq!(ui.view_count(), 0, "chưa chạy gì");
+        assert!(ui.app().view_log().is_empty());
     }
 }
 
-/// Ngân sách công việc XÁC ĐỊNH (đếm, không đo giờ): mỗi sự kiện kịch bản gây tối đa một khung, mỗi khung tối
-/// đa một lần `view`; rê chuột trong cùng một widget không dựng lại `view`.
+/// Cây `view` trùng khóa: khung đầu lỗi. `run_scripted_app` trả `Ok` và để lỗi ở `last_error`; `run_scripted`
+/// (trả `A` theo giá trị, mất `UiApp`) phải trả `Err`, không báo thành công.
+#[test]
+fn a_frame_build_error_reaches_the_caller_of_run_scripted() {
+    struct Dup;
+    impl Ui for Dup {
+        type Msg = u32;
+        fn update(&mut self, _: u32) {}
+        fn view(&self) -> Element<u32> {
+            Element::column(vec![
+                Element::button("a", 1).with_key("k"),
+                Element::button("b", 1).with_key("k"),
+            ])
+        }
+    }
+    let mut ui = UiApp::new(Dup).with_draw(false);
+    let Some(stats) = or_skip(
+        "dup-app",
+        run_scripted_app(&mut ui, SIZE, Vec::new(), ms(10)),
+    ) else {
+        return;
+    };
+    assert!(stats.views >= 1, "{stats:?}");
+    assert!(
+        matches!(ui.last_error(), Some(macon_ui::app::UiError::Reconcile(_))),
+        "{:?}",
+        ui.last_error()
+    );
+    let err = match run_scripted(Dup, SIZE, Vec::new(), ms(10)) {
+        Err(Error::Font(e)) => return skip_missing_font("dup-by-value", &e),
+        Err(e) => e,
+        Ok(_) => panic!("khung lỗi không được báo thành công"),
+    };
+    assert!(matches!(err, Error::EventLoop(_)), "{err:?}");
+    assert!(err.to_string().contains("không dựng được khung"), "{err}");
+}
+
+/// Hợp đồng chạy lại: input mốc `0` hit-test trên layout CÓ SẴN. `UiApp` mới chưa có layout nên trượt; `UiApp`
+/// đã chạy một lần giữ layout và chỉ mục của khung cuối qua `Resized` (kể cả khi `size` đổi) nên trúng.
+#[test]
+fn input_at_time_zero_hits_the_previous_layout_only_when_rerunning() {
+    let Some(center) = probe_button_center("rerun") else {
+        return;
+    };
+    let bigger = Size::new(640.0, 480.0);
+    let mut fresh = app(Counter::default());
+    if or_skip(
+        "rerun-fresh",
+        run_scripted_app(
+            &mut fresh,
+            SIZE,
+            click_events(Duration::ZERO, center),
+            ms(50),
+        ),
+    )
+    .is_none()
+    {
+        return;
+    }
+    assert_eq!(fresh.app().n, 0, "chưa có layout trước khung đầu: trượt");
+
+    let mut reused = app(Counter::default());
+    or_skip(
+        "rerun-first",
+        run_scripted_app(&mut reused, SIZE, Vec::new(), ms(10)),
+    )
+    .expect("đã chạy được ở trên");
+    run_scripted_app(
+        &mut reused,
+        bigger,
+        click_events(Duration::ZERO, center),
+        ms(50),
+    )
+    .expect("lần chạy lại");
+    assert_eq!(reused.app().n, 1, "trúng chỉ mục của khung lần trước");
+    assert!(reused.last_error().is_none(), "{:?}", reused.last_error());
+}
+
+/// Ngân sách công việc XÁC ĐỊNH (đếm, không đo giờ): số lần `view` đúng bằng số lần trạng thái app đổi thật
+/// (cộng khung đầu), không phụ thuộc số lần rê chuột; mỗi sự kiện kịch bản gây tối đa một khung.
 #[test]
 fn work_is_bounded_by_events_and_frames() {
     let Some(center) = probe_button_center("budget") else {
@@ -274,18 +380,37 @@ fn work_is_bounded_by_events_and_frames() {
     };
     const MOVES: u64 = 300;
     const CLICKS: u64 = 20;
-    let mut script: Script = (0..MOVES)
-        .map(|i| {
-            // Rê tới lui trong nút.
-            let dx = if i % 2 == 0 { 0.0 } else { 1.0 };
-            (
-                ms(5) + Duration::from_micros(i * 50),
-                PlatformEvent::PointerMoved {
-                    position: Point::new(center.x + dx, center.y),
-                },
-            )
-        })
-        .collect();
+    // Rê tới lui trong nút.
+    let moves = || -> Script {
+        (0..MOVES)
+            .map(|i| {
+                let dx = if i % 2 == 0 { 0.0 } else { 1.0 };
+                (
+                    ms(5) + Duration::from_micros(i * 50),
+                    PlatformEvent::PointerMoved {
+                        position: Point::new(center.x + dx, center.y),
+                    },
+                )
+            })
+            .collect()
+    };
+
+    // Chỉ rê: hover đổi đúng một lần (vào nút), không có thông điệp, nên `view` chỉ chạy ở khung đầu. Nếu mỗi lần
+    // rê dựng lại `view` thì số này là hàng trăm.
+    let mut hover = app(Counter::default());
+    let Some(hover_stats) = or_skip(
+        "budget-hover",
+        run_scripted_app(&mut hover, SIZE, moves(), ms(500)),
+    ) else {
+        return;
+    };
+    assert_eq!(hover.app().n, 0);
+    assert_eq!(hover_stats.views, 1, "{hover_stats:?}");
+    assert_eq!(hover.app().view_log(), [0]);
+
+    // Rê rồi nhấp `CLICKS` lần (mỗi lần một mốc riêng): đúng một lần `view` cho khung đầu và mỗi lần nhấp, và
+    // nhãn của từng lần dựng đọc đúng bộ đếm mới (0, 1, ..., CLICKS).
+    let mut script = moves();
     for i in 0..CLICKS {
         script.extend(click_events(ms(100 + i * 2), center));
     }
@@ -302,6 +427,12 @@ fn work_is_bounded_by_events_and_frames() {
     } = stats;
     assert_eq!(ui.app().n as u64, CLICKS);
     assert!(ui.last_error().is_none());
+    assert_eq!(views as u64, 1 + CLICKS, "{stats:?}");
+    assert_eq!(
+        ui.app().view_log(),
+        (0..=CLICKS as u32).collect::<Vec<_>>(),
+        "nhãn mỗi khung phản ánh bộ đếm mới"
+    );
     // Mỗi sự kiện kịch bản xin tối đa một khung; thêm khung đầu (từ `Resized`).
     assert!(
         frames <= scripted + 1,
