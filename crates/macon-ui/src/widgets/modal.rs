@@ -62,7 +62,7 @@
 //!
 //! - **Modal không có vùng với tới được** (rect rỗng sau layout, ví dụ `.width(Length::Fixed(0.0))` hay
 //!   `.height(Length::Fixed(0.0))` trên phần tử trả về từ `Element::modal`; hoặc nằm hoàn toàn ngoài cửa sổ hay bị clip
-//!   hết: `reachable_rect` của nó rỗng) **vẫn là phạm vi input**, vẫn chặn nền. Lý do (ưu tiên an toàn): người dùng không
+//!   hết: vùng hit-test của nó rỗng) **vẫn là phạm vi input**, vẫn chặn nền. Lý do (ưu tiên an toàn): người dùng không
 //!   được tương tác với nền khi có modal đang mở mà họ không thấy. **Mọi hậu duệ** của nó bị chỉ mục input cắt theo vùng
 //!   rỗng đó, kể cả nội dung `Fixed` tràn ra ngoài rect của modal vào cửa sổ (layout không cắt con của modal, nên nội dung
 //!   như thế vẫn được **vẽ**): không ai nhận focus (focus rơi về không ai, Tab không lọt ra nền), hit-test không trúng gì,

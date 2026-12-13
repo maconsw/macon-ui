@@ -16,7 +16,7 @@ use macon_ui::engine::platform::{PlatformEvent, RedrawMode};
 use macon_ui::engine::scheduler::{Proxy, TimerId};
 use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
-use macon_ui::layouts::Length;
+use macon_ui::layouts::{Insets, Length};
 use macon_ui::runtime::{EventFlow, KeyPress, Ui};
 use macon_ui::shortcuts::KeyChord;
 use macon_ui::testing::{FakeHost, Harness, audit_targets};
@@ -1387,11 +1387,11 @@ fn audit_targets_flags_a_20_by_20_button_and_accepts_24_by_24() {
         [id("small"), id("ok")],
         "nhãn không bấm được thì không kiểm"
     );
-    let issues = audit_targets(h.layout(), &ids, 24.0);
+    let issues = audit_targets(h.ui_app(), &ids, 24.0);
     assert_eq!(issues.len(), 1, "{issues:?}");
     assert_eq!(issues[0].id, id("small"));
     assert_eq!(issues[0].size, Size::new(20.0, 20.0));
-    assert!(audit_targets(h.layout(), &ids, 20.0).is_empty());
+    assert!(audit_targets(h.ui_app(), &ids, 20.0).is_empty());
 }
 
 #[test]
@@ -1402,7 +1402,7 @@ fn audit_targets_flags_a_single_short_side_and_unknown_ids() {
             .height(Length::Fixed(23.0)),
     ]));
     let ghost = id("ghost");
-    let issues = audit_targets(h.layout(), &[id("flat"), ghost.clone()], 24.0);
+    let issues = audit_targets(h.ui_app(), &[id("flat"), ghost.clone()], 24.0);
     assert_eq!(issues.len(), 2);
     assert_eq!(issues[0].size, Size::new(60.0, 23.0));
     assert_eq!(issues[1].id, ghost);
@@ -2199,15 +2199,52 @@ fn audit_targets_measures_the_visible_hit_area_not_the_layout_box() {
     let h = harness(scrolled(60.0, 40.0));
     assert_eq!(h.layout().get(&inner("b")).unwrap().rect.size.height, 40.0);
     let ids = h.interactive_ids();
-    let issues = audit_targets(h.layout(), &ids, 24.0);
+    let issues = audit_targets(h.ui_app(), &ids, 24.0);
     assert_eq!(issues.len(), 1, "{issues:?}");
     assert_eq!(issues[0].id, inner("b"));
     assert_eq!(issues[0].size, Size::new(100.0, 20.0));
+    assert_eq!(
+        issues[0].region,
+        Rect::new(Point::new(0.0, 40.0), Size::new(100.0, 20.0)),
+        "vùng bấm là phần lộ ra"
+    );
     // `c` bị cắt hoàn toàn nên đã không nằm trong `interactive_ids`; nếu đưa vào thì báo vùng bấm rỗng.
     let with_c = [inner("c")];
-    let issues = audit_targets(h.layout(), &with_c, 24.0);
+    let issues = audit_targets(h.ui_app(), &with_c, 24.0);
     assert_eq!(issues.len(), 1);
     assert_eq!(issues[0].size.height, 0.0, "một chiều bằng 0: {issues:?}");
+}
+
+/// Review overlay-r6 #1 (chuyển từ test đơn vị của `testing/targets.rs` khi audit chuyển sang đọc chỉ mục input,
+/// overlay-r8): nút 40 x 40 chỉ còn 4 x 40 trong cửa sổ 100 x 100 được đo 4 x 40 như hit-test, dù không có `ScrollView`
+/// nào; nằm hẳn ngoài cửa sổ thì có một chiều bằng 0.
+#[test]
+fn audit_targets_measures_the_target_through_the_window_edge() {
+    let at = |x: f32, y: f32| {
+        let tree = column(vec![
+            button("b")
+                .width(Length::Fixed(40.0))
+                .height(Length::Fixed(40.0)),
+        ])
+        .padding(Insets::new(y, 0.0, 0.0, x));
+        let h = Harness::new(Demo::new(tree), Size::new(100.0, 100.0));
+        assert_eq!(
+            rect(&h, "b"),
+            Rect::new(Point::new(x, y), Size::new(40.0, 40.0)),
+            "tiền đề: hộp layout nguyên 40 x 40 tại ({x}, {y})"
+        );
+        audit_targets(h.ui_app(), &[id("b")], 24.0)
+    };
+    assert!(at(10.0, 10.0).is_empty(), "trọn trong cửa sổ");
+    let issues = at(96.0, 10.0);
+    assert_eq!(issues.len(), 1, "mép phải cắt: 40 x 40 chỉ còn 4 x 40");
+    assert_eq!(issues[0].size, Size::new(4.0, 40.0));
+    assert_eq!(at(10.0, 90.0)[0].size, Size::new(40.0, 10.0));
+    assert_eq!(
+        at(100.0, 10.0)[0].size.width,
+        0.0,
+        "hẳn ngoài cửa sổ: một chiều bằng 0"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

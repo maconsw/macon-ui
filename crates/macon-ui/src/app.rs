@@ -692,11 +692,11 @@ where
         self.index.interactive_ids()
     }
 
-    /// Phần nhìn thấy của widget `id` ở khung đã dựng gần nhất, đúng như hit-test thấy: `rect` giao clip của chỉ mục
-    /// input (clip đó đã giao viewport, tức rect của gốc). `None` nếu `id` không có trong chỉ mục. Có thể rỗng (rộng
-    /// hoặc cao 0).
-    pub(crate) fn hit_region(&self, id: &WidgetId) -> Option<Rect> {
-        self.index.hit_region(id)
+    /// Vùng hit-test của widget `id` ở khung đã dựng gần nhất: đúng hàm mà hit-test dùng
+    /// (`InputIndex::effective_hit_rect`: `rect` giao clip của chỉ mục input, clip đó đã cắt theo tổ tiên, cửa sổ và
+    /// modal không có vùng với tới được). `None` nếu `id` không có trong chỉ mục. Có thể rỗng (rộng hoặc cao 0).
+    pub(crate) fn effective_hit_rect(&self, id: &WidgetId) -> Option<Rect> {
+        self.index.effective_hit_rect(id)
     }
 
     /// Experimental: Số lần `Ui::view` đã được gọi.

@@ -274,7 +274,7 @@ use crate::engine::platform::PlatformEvent;
 use crate::engine::scheduler::TimerId;
 use crate::id::{Key as WidgetKey, Segment, WidgetId};
 use crate::keyboard::{KeyDest, Keyboard};
-use crate::layouts::{LayoutTree, ScrollInfo, intersect, reachable_rect};
+use crate::layouts::{LayoutTree, ScrollInfo, intersect};
 use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
@@ -372,7 +372,7 @@ pub(crate) struct InputNode<Msg> {
     /// `interactive_ids` và kiểm vùng bấm. Chỉ có `cursor_icon` (hay canvas chỉ có `Canvas::cursor`) thì là `target`
     /// nhưng không `interactive`.
     interactive: bool,
-    /// Vùng thấy được rỗng (`reachable_rect` rộng hoặc cao 0, hoặc không hữu hạn): do `rect` có một
+    /// Vùng hit-test rỗng ([`InputNode::effective_hit_rect`] rộng hoặc cao 0, hoặc không hữu hạn): do `rect` có một
     /// chiều bằng 0, hoặc `rect` bị cắt hoàn toàn. Không bấm được, không vào thứ tự focus, không nhận
     /// Enter/Space (xem `//!`).
     empty: bool,
@@ -380,16 +380,41 @@ pub(crate) struct InputNode<Msg> {
     scroll: Option<ScrollInfo>,
 }
 
+/// **Định nghĩa duy nhất của vùng hit-test** của một widget (review overlay-r6, overlay-r8): `rect` giao `clip` của chỉ
+/// mục input. `clip` đó do [`InputIndex::build`] dựng và đã gồm mọi phép cắt: vùng cắt của tổ tiên (`ScrollView`), cửa
+/// sổ (rect của gốc), và vùng rỗng của modal không có vùng với tới được (`voids`). Hit-test ([`InputNode::contains`]),
+/// cờ `empty` (thứ tự focus, `interactive_ids`), [`InputIndex::effective_hit_rect`] (`Harness::click`, `audit_targets`)
+/// đều đi qua hàm này; không nơi nào khác tự tính vùng bấm từ layout. `rect` không hữu hạn được trả nguyên (phép giao sẽ
+/// che mất NaN/vô cực thành số hữu hạn) để nơi gọi coi nó là rỗng/vi phạm.
+fn hit_rect(rect: Rect, clip: Option<Rect>) -> Rect {
+    let finite = [
+        rect.origin.x,
+        rect.origin.y,
+        rect.size.width,
+        rect.size.height,
+    ]
+    .iter()
+    .all(|v| v.is_finite());
+    if !finite {
+        return rect;
+    }
+    clip.map_or(rect, |c| intersect(c, rect))
+}
+
 impl<Msg> InputNode<Msg> {
+    /// Vùng mà hit-test coi là của nút này ([`hit_rect`] trên `rect` và `clip` của chỉ mục).
+    fn effective_hit_rect(&self) -> Rect {
+        hit_rect(self.rect, self.clip)
+    }
+
     fn contains(&self, p: Point) -> bool {
-        // `clip` đã giao viewport (xem `InputIndex::build`), nên không truyền viewport nữa.
-        reachable_rect(self.rect, self.clip, None).contains(p)
+        self.effective_hit_rect().contains(p)
     }
 }
 
 /// Chỉ số các nút `modal` theo thứ tự duyệt trước: lớp dưới trước, lớp trên sau (thứ tự vẽ).
 ///
-/// **Không lọc theo vùng với tới được** (chính sách overlay-r6): modal có `reachable_rect` rỗng (rect rỗng sau layout,
+/// **Không lọc theo vùng với tới được** (chính sách overlay-r6): modal có vùng hit-test rỗng (rect rỗng sau layout,
 /// ngoài cửa sổ, bị clip hết) vẫn là một tầng và vẫn có thể là phạm vi input. Lý do: modal đang mở mà người dùng không
 /// thấy vẫn phải chặn nền (không để họ bấm hay Tab vào thứ họ đang bị hứa là bị che); mọi hậu duệ của nó bị
 /// [`InputIndex::build`] cắt theo vùng rỗng đó (overlay-r7, kể cả nội dung `Fixed` tràn ra ngoài rect của modal) nên
@@ -504,7 +529,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 voids[p].or_else(|| {
                     (matches!(up.behavior, Behavior::Modal { .. }) && up.empty).then(|| {
                         // Rect cỡ 0 tại góc vùng của modal (gốc toạ độ nếu không hữu hạn): giao với nó luôn rỗng.
-                        let at = reachable_rect(up.rect, up.clip, None).origin;
+                        let at = up.effective_hit_rect().origin;
                         let at = if at.x.is_finite() && at.y.is_finite() {
                             at
                         } else {
@@ -529,8 +554,8 @@ impl<Msg: Clone> InputIndex<Msg> {
                             }
                             (None, None) => node.clip,
                         };
-                        // Cùng một định nghĩa với hit-test (`InputNode::contains`) và `hit_region`.
-                        let visible = reachable_rect(node.rect, clip, None).size;
+                        // Định nghĩa duy nhất (`hit_rect`), trên đúng `rect` và `clip` mà nút này sẽ lưu.
+                        let visible = hit_rect(node.rect, clip).size;
                         // `!(rộng > 0 && cao > 0)` chứ không phải `rộng <= 0 || cao <= 0`: NaN cũng là rỗng.
                         // `rect` kích thước 0 mà không bị cắt cũng là vùng rỗng.
                         let empty = !(visible.width > 0.0 && visible.height > 0.0);
@@ -670,11 +695,12 @@ impl<Msg> InputIndex<Msg> {
             .collect()
     }
 
-    /// Vùng mà hit-test ([`InputIndex::hit`]) coi là của widget `id`: [`reachable_rect`] (`clip` đã giao viewport).
-    /// `None` nếu `id` không có trong chỉ mục. Không xét phạm vi modal hay widget khác che lên.
-    pub fn hit_region(&self, id: &WidgetId) -> Option<Rect> {
-        self.node(id)
-            .map(|node| reachable_rect(node.rect, node.clip, None))
+    /// Vùng mà hit-test ([`InputIndex::hit`]) coi là của widget `id` ([`InputNode::effective_hit_rect`]: hộp giao
+    /// clip của chỉ mục, tức đã cắt theo tổ tiên, cửa sổ và modal không có vùng với tới được). `None` nếu `id` không có
+    /// trong chỉ mục. Không xét phạm vi modal hay widget khác che lên. Là nguồn duy nhất cho `Harness::click` và
+    /// `audit_targets`.
+    pub fn effective_hit_rect(&self, id: &WidgetId) -> Option<Rect> {
+        self.node(id).map(InputNode::effective_hit_rect)
     }
 
     /// Modal trên cùng (phạm vi focus và hit-test hiện tại), nếu có.

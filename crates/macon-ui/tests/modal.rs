@@ -410,7 +410,7 @@ fn assert_clean(h: &Harness<Demo>, what: &str) {
     assert!(issues.is_empty(), "{what}: lỗi tương phản: {issues:#?}");
     let small = audit_text_sizes(list, 12.0);
     assert!(small.is_empty(), "{what}: chữ nhỏ hơn 12 dp: {small:#?}");
-    let targets = audit_targets(h.layout(), &h.interactive_ids(), 24.0);
+    let targets = audit_targets(h.ui_app(), &h.interactive_ids(), 24.0);
     assert!(targets.is_empty(), "{what}: vùng bấm nhỏ: {targets:#?}");
 }
 
@@ -1506,6 +1506,20 @@ fn a_squashed_modal_cuts_its_overflowing_content(squash: Squash) {
         h.interactive_ids().is_empty(),
         "{squash:?}: {:?}",
         h.interactive_ids()
+    );
+    // Review overlay-r8: truyền **thẳng** id của `ok` (không qua `interactive_ids`) vào `audit_targets`: vùng đo là vùng
+    // hit-test dùng (rỗng), không phải hộp layout 160 x 40 nằm trọn trong cửa sổ. Đột biến "audit đọc lại vùng từ layout"
+    // làm đỏ chỗ này.
+    let issues = audit_targets(h.ui_app(), std::slice::from_ref(&ok), 24.0);
+    assert_eq!(
+        issues.len(),
+        1,
+        "{squash:?}: ok không bấm được thì không đủ lớn: {issues:?}"
+    );
+    let size = issues[0].size;
+    assert!(
+        !(size.width > 0.0 && size.height > 0.0),
+        "{squash:?}: vùng bấm của ok rỗng: {issues:?}"
     );
     h.press("Tab");
     assert_eq!(

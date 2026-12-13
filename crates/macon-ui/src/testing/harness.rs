@@ -116,7 +116,7 @@ where
     pub fn click(&mut self, id: &WidgetId) -> &mut Self {
         let region = self
             .app
-            .hit_region(id)
+            .effective_hit_rect(id)
             .unwrap_or_else(|| panic!("click: widget {id} không có trong cây của khung gần nhất"));
         let (x1, y1) = (region.origin.x, region.origin.y);
         let (x2, y2) = (x1 + region.size.width, y1 + region.size.height);
