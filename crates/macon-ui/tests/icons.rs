@@ -8,7 +8,7 @@ use macon_ui::engine::geometry::{Color, Point, Rect, Size};
 use macon_ui::engine::text::TextStyle;
 use macon_ui::icons::Icon;
 use macon_ui::layouts::{FixedAdvanceMeasure, TextMeasure};
-use macon_ui::styles::audit_text_contrast;
+use macon_ui::styles::{audit_text_contrast, contrast_ratio};
 use macon_ui::testing::{assert_golden, dump_display_list};
 use macon_ui::themes::Theme;
 
@@ -440,11 +440,35 @@ fn sheet(theme: &Theme) -> DisplayList {
 }
 
 #[test]
-fn sheet_has_no_contrast_issues_in_both_themes() {
+fn sheet_glyph_icons_have_no_text_contrast_issues_in_both_themes() {
+    // `audit_text_contrast` chỉ kiểm chữ: hai icon hình chữ nhật có test riêng bên dưới.
     for theme in [Theme::light(), Theme::dark()] {
         let list = sheet(&theme);
         let issues = audit_text_contrast(&list, theme.colors.background);
         assert!(issues.is_empty(), "{issues:?}");
+    }
+}
+
+#[test]
+fn sheet_rect_icons_meet_non_text_contrast_in_both_themes() {
+    // WCAG 1.4.11: thành phần giao diện không phải chữ cần tương phản tối thiểu 3:1 với nền.
+    for theme in [Theme::light(), Theme::dark()] {
+        for icon in [Icon::Plus, Icon::Menu] {
+            let mut list = DisplayList::new();
+            let mut measure = FixedAdvanceMeasure::default();
+            icon.paint_scaled(
+                rect(0.0, 0.0, 16.0, 16.0),
+                theme.colors.on_surface,
+                &theme,
+                2.0,
+                &mut measure,
+                &mut list,
+            );
+            for r in rects(&list) {
+                let ratio = contrast_ratio(r.fill, theme.colors.surface);
+                assert!(ratio >= 3.0, "{icon:?}: tương phản {ratio}");
+            }
+        }
     }
 }
 
