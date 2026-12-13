@@ -1701,6 +1701,103 @@ fn an_explicit_scroll_into_view_survives_a_mouse_focus() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Codex u7-r2 (A): một lần kéo dùng một hình học (bảng ở `changes/U7.md`)
+// ---------------------------------------------------------------------------------------------
+
+/// Hành trình (dp) của con trượt trong khung đã vẽ.
+fn span(h: &Harness<App>) -> f32 {
+    let info = h.layout().get(&sv()).unwrap().scroll.unwrap();
+    info.track.size.height - thumb(h).size.height
+}
+
+#[test]
+fn a_drag_keeps_its_press_geometry_when_the_thumb_snaps_to_another_length() {
+    // Vùng nhìn 100, nội dung 6 × 20 = 120, scale 1: con trượt 83,33 dp, snap thành 83 ở offset 0 (hành trình 17).
+    let mut app = App::new(6);
+    app.row_h = 20.0;
+    let mut h = harness(app);
+    assert_eq!(thumb(&h).size.height, 83.0);
+    let grab = pt(197.0, 40.0);
+    h.hover(grab);
+    mouse(&mut h, ButtonState::Pressed, grab);
+    let at = pt(197.0, 53.6);
+    h.hover(at);
+    approx(offset(&h), 13.6 / 17.0 * 20.0, 0.01, "13,6 dp kéo");
+    // Ở offset 16 con trượt 13,33..96,67 snap thành 13..97: dài 84, hành trình 16.
+    assert_eq!(thumb(&h).size.height, 84.0, "khung mới snap con trượt khác");
+    assert_eq!(span(&h), 16.0);
+    let dragged = offset(&h);
+    // Khung dựng lại (cả `view`) giữa lúc kéo, chuột đứng yên: độ lệch không đổi.
+    h.app_mut();
+    h.render();
+    h.hover(at);
+    assert_eq!(
+        offset(&h),
+        dragged,
+        "cùng toạ độ con trỏ thì cùng độ lệch dù con trượt đã vẽ dài khác"
+    );
+    h.hover(grab);
+    approx(
+        offset(&h),
+        0.0,
+        0.01,
+        "về điểm nhấn thì về độ lệch lúc nhấn",
+    );
+    mouse(&mut h, ButtonState::Released, grab);
+}
+
+#[test]
+fn a_drag_re_anchors_where_the_pointer_is_when_the_content_changes() {
+    let mut h = harness(App::new(50)); // hành trình 76 ứng với 1900
+    let grab = pt(197.0, 12.0);
+    h.hover(grab);
+    mouse(&mut h, ButtonState::Pressed, grab);
+    h.hover(pt(197.0, 50.0));
+    approx(offset(&h), 950.0, 0.01, "kéo 38 dp");
+    // Nội dung dài gấp đôi giữa lúc kéo (tối đa 3900, con trượt vẫn ở sàn 24 nên hành trình vẫn 76).
+    h.app_mut().rows = 100;
+    h.render();
+    h.hover(pt(197.0, 50.0));
+    approx(
+        offset(&h),
+        950.0,
+        0.01,
+        "chuột đứng yên: nội dung không nhảy",
+    );
+    h.hover(pt(197.0, 60.0));
+    approx(
+        offset(&h),
+        950.0 + 10.0 / 76.0 * 3900.0,
+        0.01,
+        "từ đó kéo theo hình học mới",
+    );
+    // Nội dung co lại hết tràn: không còn con trượt, lần rê bị bỏ qua, capture giữ tới khi nhả.
+    h.app_mut().rows = 2;
+    h.render();
+    assert!(
+        h.layout()
+            .get(&sv())
+            .unwrap()
+            .scroll
+            .unwrap()
+            .thumb
+            .is_none()
+    );
+    h.hover(pt(197.0, 70.0));
+    assert_eq!(offset(&h), 0.0);
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&sv()));
+    // Tràn lại: neo lại ở lần rê trước (y = 70, độ lệch 0).
+    h.app_mut().rows = 50;
+    h.render();
+    h.hover(pt(197.0, 70.0));
+    assert_eq!(offset(&h), 0.0, "chuột đứng yên");
+    h.hover(pt(197.0, 80.0));
+    approx(offset(&h), 10.0 / 76.0 * 1900.0, 0.01, "kéo tiếp 10 dp");
+    mouse(&mut h, ButtonState::Released, pt(197.0, 80.0));
+    assert_eq!(h.ui_app().runtime().capture().owner(), None);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Bench (R0-BENCH, cây 100 / 1.000 / 10.000 widget có ScrollView)
 // ---------------------------------------------------------------------------------------------
 

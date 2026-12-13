@@ -91,7 +91,9 @@
 //! - **Thanh cuộn** (con trượt 6 dp sát mép phải, vẽ đè lên nội dung nên thắng mọi widget bên dưới nó): nhấn nút
 //!   chính trên con trượt bắt đầu kéo bằng pointer capture (chủ capture là `ScrollView`; vẫn kéo được khi con trỏ
 //!   ra ngoài dải, kể cả ra ngoài cửa sổ); nhấn trên phần còn lại của dải thì con trượt nhảy về giữa con trỏ rồi kéo
-//!   tiếp được. Lần kéo kết thúc khi nhả, mất focus cửa sổ (capture bị huỷ) hoặc có lần nhấn mới.
+//!   tiếp được. Lần kéo kết thúc khi nhả, mất focus cửa sổ (capture bị huỷ) hoặc có lần nhấn mới. Lần kéo dùng hình học
+//!   (hành trình, `max_offset`) ghi lúc nhấn, không đọc lại từ khung sau; chỉ neo lại tại chỗ con trỏ khi dải hay
+//!   `max_offset` đổi (xem `ScrollDrag`).
 //! - **Phím**, khi `ScrollView` đang focus (nó chỉ focus được nếu app đặt `.focusable(true)`): mũi tên lên/xuống một
 //!   dòng, PageUp/PageDown một vùng nhìn trừ một dòng, Home/End về đầu/cuối (không kèm Ctrl/Alt/Logo; lần lặp khi giữ
 //!   phím cuộn tiếp). Phím khác tới `ScrollView` bị nuốt như ở nút. Mọi phím trên chạy ở bước 1.5 (phím điều hướng
@@ -427,11 +429,49 @@ impl<Msg> InputIndex<Msg> {
 /// nhấn và `anchor_offset` là độ lệch lúc nhấn (nên phần dư của phép làm tròn đỉnh con trượt đã vẽ nằm lại trong nó);
 /// nhấn ngoài con trượt thì con trượt nhảy về giữa con trỏ, `anchor_y` là giữa con trượt đã kẹp. Chỉ có hiệu lực khi
 /// capture còn thuộc `owner`; bị đặt lại ở mỗi lần nhấn, nhả và mất focus cửa sổ.
+///
+/// Một lần kéo dùng **một** hình học (`geometry`), ghi lúc nhấn từ con trượt đang vẽ, không đọc lại từ khung sau: con trượt
+/// snap hai cạnh nên độ dài đã vẽ của nó đổi theo độ lệch (83 ↔ 84 dp), và đọc lại sẽ làm nội dung nhảy dù chuột đứng
+/// yên. Chỉ khi đầu vào của hình học đổi (`track_len` hay `max_offset` của khung mới khác bản ghi: nội dung, vùng nhìn hay
+/// scale đổi) thì lần kéo **neo lại** ở toạ độ của lần rê trước (`last_y`) với độ lệch runtime lúc đó, rồi kéo tiếp theo
+/// hình học mới. Khung không còn con trượt thì bản ghi bị bỏ (lần rê không làm gì) và lần rê sau khi con trượt trở lại neo lại.
 #[derive(Debug, Clone)]
 struct ScrollDrag {
     owner: WidgetId,
     anchor_y: f32,
     anchor_offset: f32,
+    /// Toạ độ dọc của lần nhấn hay lần rê gần nhất của lần kéo này.
+    last_y: f32,
+    geometry: Option<DragGeometry>,
+}
+
+/// Hình học mà một lần kéo dùng để đổi độ dời của con trỏ ra độ lệch (xem [`ScrollDrag`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct DragGeometry {
+    /// Chiều cao dải.
+    track_len: f32,
+    max_offset: f32,
+    /// Hành trình của con trượt đã vẽ (`track_len` − chiều cao con trượt); luôn > 0.
+    span: f32,
+}
+
+impl DragGeometry {
+    /// Hình học của khung đã vẽ; `None` nếu không có con trượt kéo được.
+    fn of(info: ScrollInfo) -> Option<Self> {
+        let thumb = info.thumb?;
+        let track_len = info.track.size.height;
+        let span = track_len - thumb.size.height;
+        (span > 0.0).then_some(Self {
+            track_len,
+            max_offset: info.max_offset,
+            span,
+        })
+    }
+
+    /// Cùng đầu vào (dải và độ lệch tối đa) với `other`: bản ghi vẫn dùng được.
+    fn same_inputs(self, other: Self) -> bool {
+        self.track_len == other.track_len && self.max_offset == other.max_offset
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -996,6 +1036,7 @@ fn press_scrollbar<Msg: Clone>(
     }
     if let Some(info) = node.scroll
         && let Some(thumb) = info.thumb
+        && let Some(geometry) = DragGeometry::of(info)
         && env.runtime.capture_mut().begin(node.id.clone()).is_ok()
     {
         let (anchor_y, anchor_offset) = if thumb.contains(position) {
@@ -1017,6 +1058,8 @@ fn press_scrollbar<Msg: Clone>(
             owner: node.id.clone(),
             anchor_y,
             anchor_offset,
+            last_y: position.y,
+            geometry: Some(geometry),
         });
     }
     changed |= sync_pointer(index, env.runtime, env.input, env.host, true);
@@ -1038,37 +1081,43 @@ fn thumb_top_for(info: ScrollInfo, thumb: Rect, y: f32) -> Option<(f32, f32)> {
     Some((top, top / span * info.max_offset))
 }
 
-/// `PointerMoved` khi đang kéo thanh cuộn: độ lệch = độ lệch lúc nhấn + độ dời dọc của con trỏ / hành trình của
-/// con trượt × `max_offset` (kẹp). Lần kéo chỉ có hiệu lực khi capture còn thuộc `ScrollView` đó; capture đã mất
-/// (cửa sổ mất focus, widget bị vô hiệu...) thì lần kéo bị bỏ. Hình học dải/con trượt lấy từ khung đã chốt.
+/// `PointerMoved` khi đang kéo thanh cuộn: độ lệch = độ lệch ở điểm neo + độ dời dọc của con trỏ từ điểm neo / hành
+/// trình của con trượt × `max_offset` (kẹp), với hành trình và `max_offset` **ghi lúc nhấn** (xem [`ScrollDrag`]: neo lại
+/// khi dải hay `max_offset` của khung mới khác bản ghi). Lần kéo chỉ có hiệu lực khi capture còn thuộc `ScrollView` đó;
+/// capture đã mất (cửa sổ mất focus, widget bị vô hiệu...) thì lần kéo bị bỏ.
 fn drag_scrollbar_to<Msg>(env: &mut Env<'_, Msg>, y: f32) {
     let index = env.index;
-    let Some(drag) = &env.input.scroll_drag else {
+    let Some(drag) = &mut env.input.scroll_drag else {
         return;
     };
     if env.runtime.capture().owner() != Some(&drag.owner) {
         env.input.scroll_drag = None;
         return;
     }
-    let (anchor_y, anchor_offset) = (drag.anchor_y, drag.anchor_offset);
+    if !y.is_finite() {
+        return;
+    }
     let Some(node) = index.node(&drag.owner) else {
         return;
     };
-    let Some(info) = node.scroll else {
+    let last_y = std::mem::replace(&mut drag.last_y, y);
+    let Some(current) = node.scroll.and_then(DragGeometry::of) else {
+        // Không còn con trượt (nội dung hết tràn): bỏ bản ghi, lần rê sau khi con trượt trở lại sẽ neo lại.
+        drag.geometry = None;
         return;
     };
-    let Some(thumb) = info.thumb else {
-        return;
+    let geometry = match drag.geometry {
+        Some(recorded) if recorded.same_inputs(current) => recorded,
+        _ => {
+            drag.anchor_y = last_y;
+            drag.anchor_offset =
+                stored_offset(env.runtime, &node.id).clamp(0.0, current.max_offset);
+            drag.geometry = Some(current);
+            current
+        }
     };
-    let span = info.track.size.height - thumb.size.height;
-    if !(span > 0.0 && y.is_finite()) {
-        return;
-    }
-    scroll_to(
-        env,
-        node,
-        anchor_offset + (y - anchor_y) / span * info.max_offset,
-    );
+    let target = drag.anchor_offset + (y - drag.anchor_y) / geometry.span * geometry.max_offset;
+    scroll_to(env, node, target);
 }
 
 /// Phím cuộn của `ScrollView` `node`: mũi tên lên/xuống một dòng, PageUp/PageDown gần một vùng nhìn (trừ một dòng
