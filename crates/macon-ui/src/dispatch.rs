@@ -105,14 +105,17 @@
 //!   đổi ở đâu, và giao sự kiện mất trạng thái của đời đã kết thúc cho bộ nhận **của đời đó** (khung trước), không
 //!   bao giờ cho canvas mới cùng id. Người dùng tự nhả nút chuột không phải `CaptureLost`. Cùng lúc đó vùng IME của
 //!   canvas đang focus được báo cho host khi đổi.
-//! - Thứ tự: chuyển trạng thái được đồng bộ trong bước con trỏ (trước sự kiện con trỏ), trước khi phím tới đích
-//!   mới khi `on_key` đã đổi focus, sau mỗi sự kiện (bắt đổi do `on_message`, `UiCx::focus`, Tab) và khi chốt khung.
+//! - Thứ tự: `UiApp` đồng bộ chuyển trạng thái trước và sau mỗi sự kiện, trong bước con trỏ (trước sự kiện con trỏ),
+//!   trước khi phím tới đích mới khi `on_key` đã đổi focus, khi chốt khung, và **sau mỗi lượt `on_message`**: đổi do
+//!   `on_message` gây ra (`UiCx::focus` khi nhận `FocusGained`) được báo ngay trong cùng sự kiện, có giới hạn số lượt.
+//!   Lần nhấn phím, văn bản độc lập và `Ime*` chỉ giao cho canvas mà đời hiện tại đã nhận `FocusGained`
+//!   ([`ready_for_keys`]). Bảng thứ tự đầy đủ ở `changes/U-CANVAS.md`.
 //! - `FocusChanged`: `CaptureLost` cho canvas vừa mất capture, rồi `WindowFocus` cho canvas đang focus
 //!   ([`canvas_window_focus`]). Mỗi lần chốt khung: `Resized` khi cỡ do layout cấp đổi so với lần đã báo cho đời đó
 //!   ([`canvas_resized`]).
 //!
 //! Thông điệp từ chuyển trạng thái và `Resized` lúc chốt khung được đưa vào `Ui::on_message` sau khi khung được
-//! vẽ (như một sự kiện: một khung mới). Đổi do chính `on_message` đó gây ra được báo ở sự kiện kế tiếp.
+//! vẽ (như một sự kiện: một khung mới).
 //!
 //! # Widget có vùng rỗng
 //!
@@ -993,7 +996,7 @@ fn route_key_press<Msg: Clone>(
         let id = node.id.clone();
         return match key_action(node, key, modifiers) {
             Some(messages) => (KeyDest::Widget(id), Routed::messages(messages)),
-            None if forwards_unhandled(node) => {
+            None if forwards_unhandled(node) && ready_for_keys(env.runtime, node) => {
                 (KeyDest::Forward(id.clone()), Routed::forward_to(id))
             }
             None => (KeyDest::Widget(id), Routed::consumed()),
@@ -1075,11 +1078,30 @@ pub(crate) fn text_input<Msg>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
 }
 
 /// `Ime*` và văn bản độc lập: chỉ đến widget đang focus; widget có hành vi riêng (nút) nuốt, widget "app đóng
-/// vai" chuyển tiếp cho app.
+/// vai" chuyển tiếp cho app. Canvas chỉ nhận khi đã nhận `FocusGained` của đời hiện tại ([`ready_for_keys`]).
 pub(crate) fn ime_to_focused<Msg>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
     match focused_node(env.index, env.runtime) {
-        Some(node) if forwards_unhandled(node) => Routed::forward_to(node.id.clone()),
+        Some(node) if forwards_unhandled(node) && ready_for_keys(env.runtime, node) => {
+            Routed::forward_to(node.id.clone())
+        }
         _ => Routed::consumed(),
+    }
+}
+
+/// Cổng giao phím: một canvas chỉ nhận **lần nhấn**, văn bản độc lập và `Ime*` khi đời hiện tại của nó đã nhận
+/// `FocusGained` (`Seen::focus`); widget khác luôn qua. `UiApp` đồng bộ chuyển trạng thái trước và sau mỗi sự kiện
+/// và sau mỗi lượt `on_message` (bảng thứ tự ở `changes/U-CANVAS.md`), nên cổng chỉ chặn khi app đổi focus qua lại
+/// tới mức chạm giới hạn số lượt đồng bộ: khi đó phím bị nuốt thay vì tới canvas trước `FocusGained` của nó. Lần
+/// lặp, lần nhả và chữ đi kèm lần nhấn đi theo đích của lần nhấn (đã qua cổng lúc nhấn).
+fn ready_for_keys<Msg>(runtime: &UiRuntime, node: &InputNode<Msg>) -> bool {
+    match &node.behavior {
+        Behavior::Canvas(_) => runtime
+            .canvas_life()
+            .seen
+            .focus
+            .as_ref()
+            .is_some_and(|life| life.id == node.id && life.generation == node.generation),
+        Behavior::Inert | Behavior::Button { .. } => true,
     }
 }
 

@@ -348,6 +348,10 @@ impl From<PaintError> for UiError {
 // UiApp
 // ---------------------------------------------------------------------------------------------
 
+/// Số lượt đồng bộ chuyển trạng thái tối đa trong một lần `UiApp::post` (chặn vòng vô hạn khi app đổi focus qua lại
+/// ở mỗi `FocusGained`).
+const MAX_SETTLE_ROUNDS: usize = 8;
+
 /// Bản đo chữ bọc một `&mut dyn UiHost` (không upcast được `dyn UiHost` sang `dyn TextMeasure`).
 struct HostMeasure<'a>(&'a mut dyn UiHost);
 
@@ -374,8 +378,9 @@ impl TextMeasure for HostMeasure<'_> {
 /// - `Woken` và `Frame` chỉ tới `on_platform_event`, KHÔNG tự xin khung; `FocusChanged` cũng tới đó, và UI
 ///   ghi nhớ trạng thái focus của cửa sổ (xin khung khi đổi, vì vòng focus vẽ khác), mất focus thì huỷ capture;
 /// - canvas nhận sự kiện của nó qua `Canvas::on_event` (mục "Canvas" ở `dispatch`): thông điệp nó trả về đi qua
-///   `on_message` như thông điệp widget khác. Chuyển trạng thái của canvas (focus, hover, capture) được báo sau
-///   mỗi sự kiện; `Resized` và chuyển trạng thái do chốt khung được báo ngay sau khi khung đó được vẽ;
+///   `on_message` như thông điệp widget khác. Chuyển trạng thái của canvas (focus, hover, capture) được báo ngay trong
+///   sự kiện gây ra nó, kể cả đổi do `on_message` (mỗi lượt `on_message` được đồng bộ, tối đa `MAX_SETTLE_ROUNDS`
+///   lượt); `Resized` và chuyển trạng thái do chốt khung được báo ngay sau khi khung đó được vẽ;
 /// - `Timer(id)` chỉ tới app khi `id` không phải hẹn giờ nội bộ của UI;
 /// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
@@ -521,9 +526,17 @@ where
     /// Experimental: Xử lý một sự kiện nền tảng (quy tắc ở tài liệu của kiểu). `host` là
     /// [`Context`] của engine hoặc [`FakeHost`](crate::testing::FakeHost) trong test.
     pub fn handle(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
+        // Máy trạng thái thứ tự (bảng ở `changes/U-CANVAS.md`): trạng thái đã báo của canvas khớp runtime TRƯỚC khi
+        // sự kiện được định tuyến (chỉ còn lệch nếu lần trước chạm giới hạn đồng bộ) và SAU khi nó xử lý xong (đổi do
+        // `on_platform_event`, Tab...). Trong lúc xử lý, mỗi lượt `on_message` được đồng bộ ngay ở `post`.
+        self.settle(host);
         self.route(event, host);
-        // Đổi focus, hover hay capture mà bước xử lý chưa báo cho canvas (ví dụ `UiCx::focus` trong
-        // `on_message`, Tab): báo ở đây, mỗi lần đổi đúng một lần.
+        self.settle(host);
+    }
+
+    /// Báo cho canvas mọi đổi focus, hover hay capture chưa báo (mỗi lần đổi đúng một lần), rồi đưa thông điệp vào
+    /// `on_message` (`post` đồng bộ tiếp những gì `on_message` đổi).
+    fn settle(&mut self, host: &mut dyn UiHost) {
         let messages = dispatch::canvas_transitions(
             &self.index,
             None,
@@ -678,28 +691,51 @@ where
     /// Experimental: Chuyển các thông điệp widget cho [`Ui::on_message`], theo thứ tự, như thể chúng
     /// cùng đến từ **một** sự kiện: có ít nhất một thông điệp thì đánh dấu dựng lại và xin đúng một khung.
     /// U6 dùng khi phát sự kiện widget; [`Harness::post`](crate::testing::Harness::post) dùng trong test.
+    ///
+    /// Sau mỗi lượt, đổi focus, hover hay capture mà `on_message` gây ra (ví dụ `UiCx::focus` khi nhận `FocusGained`)
+    /// được báo cho canvas **ngay** (`FocusLost`, `FocusGained`...) và các thông điệp đó đi tiếp vào `on_message`,
+    /// tối đa `MAX_SETTLE_ROUNDS` lượt (app đổi focus qua lại mãi thì phần còn lại được báo ở sự kiện kế tiếp; trong
+    /// lúc đó phím và IME không tới canvas chưa nhận `FocusGained`).
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>, host: &mut dyn UiHost) {
-        let mut any = false;
-        {
-            let mut cx = UiCx {
-                host: &mut *host,
-                dirty: &mut self.dirty,
-                ime_area: &mut self.input.ime_area,
-                viewport: self.size,
-                scale_factor: self.scale,
-                runtime: &mut self.runtime,
-                focus: &self.index.focus,
-                pending_focus: &mut self.input.keyboard.pending_focus,
-                target: None,
-            };
-            for message in messages {
-                any = true;
-                self.app.on_message(message, &mut cx);
+        let mut batch: Vec<A::Msg> = messages.into_iter().collect();
+        if batch.is_empty() {
+            return;
+        }
+        for round in 1..=MAX_SETTLE_ROUNDS {
+            self.on_messages(batch, host);
+            if round == MAX_SETTLE_ROUNDS {
+                break;
+            }
+            batch = dispatch::canvas_transitions(
+                &self.index,
+                None,
+                &mut self.runtime,
+                &mut self.input,
+                host,
+            );
+            if batch.is_empty() {
+                break;
             }
         }
-        if any {
-            self.dirty = true;
-            host.request_redraw();
+        self.dirty = true;
+        host.request_redraw();
+    }
+
+    /// Một lượt `on_message` cho `messages`, theo thứ tự.
+    fn on_messages(&mut self, messages: Vec<A::Msg>, host: &mut dyn UiHost) {
+        let mut cx = UiCx {
+            host,
+            dirty: &mut self.dirty,
+            ime_area: &mut self.input.ime_area,
+            viewport: self.size,
+            scale_factor: self.scale,
+            runtime: &mut self.runtime,
+            focus: &self.index.focus,
+            pending_focus: &mut self.input.keyboard.pending_focus,
+            target: None,
+        };
+        for message in messages {
+            self.app.on_message(message, &mut cx);
         }
     }
 
