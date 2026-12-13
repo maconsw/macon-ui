@@ -357,7 +357,18 @@ impl<Msg> Element<Msg> {
         Self::container(ElementKind::Stack, children)
     }
 
-    /// Experimental: Vùng cuộn dọc.
+    /// Experimental: Vùng cuộn dọc (U7). Cắt con theo rect của nó và dời chúng theo độ lệch cuộn của widget (state
+    /// của runtime, [`UiRuntime::scroll_offset`](crate::runtime::UiRuntime::scroll_offset)), kẹp vào
+    /// `[0, nội dung - vùng nhìn]`; có con trượt của thanh cuộn 6 dp khi nội dung dài hơn vùng nhìn **và** con trượt còn ít
+    /// nhất một pixel vật lý hành trình trong dải (dải cao chỉ cỡ `controls.min_target` thì không có: chỉ con lăn và phím
+    /// cuộn, xem [`ScrollInfo::thumb`](crate::layouts::ScrollInfo::thumb)). **Phải có chiều cao bị ràng
+    /// buộc** (`.height(Length::Fixed(..))`, `Fill` trong cha có chiều cao, hoặc `.max_size(..)`): `Hug` thì nó cao
+    /// bằng nội dung và không có gì để cuộn.
+    ///
+    /// Cuộn bằng con lăn/touchpad (đến `ScrollView` trong cùng dưới con trỏ còn cuộn được), kéo thanh cuộn, và khi nó
+    /// đang focus bằng PageUp/PageDown/Home/End/mũi tên. `ScrollView` **không focus được mặc định**: đặt
+    /// [`Element::focusable`]`(true)` để người dùng bàn phím cuộn tới nội dung bị cắt hoàn toàn (widget bị cắt
+    /// hoàn toàn không vào vòng Tab). `UiCx::scroll_into_view` cuộn tới một widget theo yêu cầu của app.
     pub fn scroll_view(children: Vec<Self>) -> Self {
         Self::container(ElementKind::ScrollView, children)
     }

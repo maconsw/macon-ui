@@ -203,7 +203,8 @@ where
         self.send(PlatformEvent::PointerMoved { position: p })
     }
 
-    /// Experimental: Cuộn `lines` dòng theo chiều dọc tại `p` (dương là cuộn xuống theo quy ước winit).
+    /// Experimental: Cuộn `lines` dòng theo chiều dọc tại `p`. Dấu theo engine/winit: dương là nội dung dời xuống
+    /// (xem về đầu), âm là xem xuống cuối; muốn cuộn xuống cuối thì truyền số âm.
     pub fn scroll_at(&mut self, p: Point, lines: f32) -> &mut Self {
         self.send(PlatformEvent::Scroll {
             delta: ScrollDelta::Lines { x: 0.0, y: lines },

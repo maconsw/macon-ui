@@ -23,6 +23,7 @@ use crate::engine::input::{Key as InputKey, Modifiers};
 use crate::engine::platform::PlatformEvent;
 use crate::id::{Key, WidgetId};
 use crate::themes::Theme;
+use crate::widgets::scroll::{PendingScroll, ScrollIntent};
 use std::collections::HashSet;
 use std::fmt;
 
@@ -201,7 +202,8 @@ pub trait Ui {
     /// [`EventFlow::Handled`] để chặn phím không tới nơi khác. Thứ tự đầy đủ ở `dispatch`. Mặc định
     /// `Continue`. Dùng [`Shortcuts`](crate::shortcuts::Shortcuts) để so khớp.
     ///
-    /// Khung: sau mọi lời gọi, `view` được dựng lại ở khung kế tiếp. Trả `Handled` thì UI **tự xin một khung**
+    /// Khung: sau mọi lời gọi, `view` được dựng lại ở khung kế tiếp, trừ khi phím sau đó chỉ làm một `ScrollView` cuộn
+    /// (U7: chỉ layout/paint) và `on_key` không tự đánh dấu (`cx.invalidate`, `cx.request_redraw*`). Trả `Handled` thì UI **tự xin một khung**
     /// nên thay đổi trạng thái hiện ra ngay, không cần `cx.request_redraw`. Trả `Continue` thì UI không xin
     /// thêm khung vì `on_key` (phím đi tiếp tới widget hay `on_platform_event`): nếu đã đổi trạng thái mà vẫn
     /// trả `Continue`, app phải tự gọi `cx.request_redraw`.
@@ -211,7 +213,8 @@ pub trait Ui {
     }
 
     /// Sự kiện nền tảng mà UI không tự xử lý: `Woken`, `Timer` không phải của UI, `CloseRequested`,
-    /// `FocusChanged`, `Frame` và `Resized` (sau khi UI đã lưu kích thước); nút chuột phụ, cuộn và
+    /// `FocusChanged`, `Frame` và `Resized` (sau khi UI đã lưu kích thước); nút chuột phụ, cuộn mà không
+    /// `ScrollView` nào nhận (con lăn trên `ScrollView` còn cuộn được do UI xử lý, không tới đây) và
     /// `ModifiersChanged` (trừ nút giữa trên một tab đóng được và cuộn mà thanh tab dùng: mục "Thanh tab" ở
     /// `dispatch`); cùng phím, `TextInput`, `Ime*` và lần nhả phím do widget **nhận chúng** chuyển tiếp
     /// (chỉ widget "app đóng vai", không phải nút; dùng `UiCx::event_target` để biết đích). Di chuyển con trỏ và
@@ -247,8 +250,10 @@ struct Entry {
     state: WidgetState,
 }
 
-/// Experimental: Runtime của UI: giữ state widget theo `WidgetId`, pointer capture, widget đang focus và
-/// widget đang hover. KHÔNG có logic layout/vẽ.
+/// Experimental: Runtime của UI: giữ state widget theo `WidgetId`, pointer capture, widget đang focus, widget đang
+/// hover, và hai mẩu trạng thái cuộn của U7: yêu cầu cuộn vào tầm nhìn đang chờ (do focus sinh ra hay do app,
+/// `UiCx::scroll_into_view`; chỉ bộ phân xử ở `crate::widgets::scroll` đổi nó) và cờ cần layout lại. KHÔNG có logic
+/// layout/vẽ.
 ///
 /// Không generic theo `Msg` (khác tên `UiRuntime<Msg>` trong brief): runtime không lưu `Msg` nào, chỉ
 /// `reconcile` nhìn cây `Element<Msg>`, nên gắn tham số kiểu vào struct sẽ buộc thêm một trường
@@ -260,6 +265,11 @@ pub struct UiRuntime {
     capture: crate::capture::PointerCapture,
     focus: Option<WidgetId>,
     hover: Option<WidgetId>,
+    /// Yêu cầu cuộn vào tầm nhìn đang chờ lần chốt khung kế tiếp (do focus hay do app); chỉ bộ phân xử
+    /// [`ScrollIntent::arbitrate`] đổi nó (`scroll_intent`).
+    scroll_pending: PendingScroll,
+    /// Có thay đổi cuộn chưa được layout phản ánh: khung kế tiếp phải layout lại (không dựng lại `view`).
+    relayout: bool,
 }
 
 impl UiRuntime {
@@ -404,6 +414,59 @@ impl UiRuntime {
         true
     }
 
+    /// Experimental: Độ lệch cuộn (dp) mà runtime đang giữ cho widget `id`, `None` nếu widget không có trong
+    /// runtime. Với `ScrollView` đó là giá trị `layout` sẽ áp ở khung kế tiếp (sau khi kẹp vào
+    /// `[0, max_offset]`); sau mỗi khung dựng xong, giá trị đã nằm trong khoảng đó. Độ lệch **đã áp** (kẹp và
+    /// snap vào pixel vật lý) của khung đã dựng nằm ở
+    /// [`LayoutNode::scroll`](crate::layouts::LayoutNode::scroll).
+    pub fn scroll_offset(&self, id: &WidgetId) -> Option<f32> {
+        self.states.get(id).map(|e| e.state.scroll_offset)
+    }
+
+    /// Đặt độ lệch cuộn (`WidgetState::scroll_offset`) của `id`: setter duy nhất của nó (H5), cho cả `ScrollView`
+    /// (U7) lẫn dải tab của `TabBar` (U-TABS); `true` nếu có đổi. Có đổi thì khung kế tiếp phải layout lại
+    /// (`needs_relayout`; với `TabBar` là siêu tập an toàn, như hàng `LAYOUT | PAINT` của `invalidation`). Id không có
+    /// trong runtime: không làm gì.
+    pub(crate) fn set_scroll_offset(&mut self, id: &WidgetId, offset: f32) -> bool {
+        let Some(entry) = self.states.get_mut(id) else {
+            return false;
+        };
+        // So từng bit: `NaN` thay `NaN` (cùng bit) không phải đổi, `0.0` thay `-0.0` là đổi. NaN ghi vào một `ScrollView`
+        // vẫn đặt cờ layout lại, và lần layout đó kẹp nó về 0 (`scroll::sync_offsets`).
+        if entry.state.scroll_offset.to_bits() == offset.to_bits() {
+            return false;
+        }
+        entry.state.scroll_offset = offset;
+        self.relayout = true;
+        true
+    }
+
+    /// Báo một nguồn thay đổi cuộn cho bộ phân xử ([`ScrollIntent::arbitrate`], bảng ở `crate::widgets::scroll`): mọi
+    /// nguồn (con lăn, phím, nhấn/kéo thanh cuộn, focus đổi, `blur`, `scroll_into_view`) gọi hàm này **trước** khi đổi độ
+    /// lệch. Còn yêu cầu đang chờ thì khung kế tiếp phải layout lại để thực hiện nó.
+    pub(crate) fn scroll_intent(&mut self, intent: ScrollIntent) {
+        self.scroll_pending = intent.arbitrate(std::mem::take(&mut self.scroll_pending));
+        if self.scroll_pending.is_some() {
+            self.relayout = true;
+        }
+    }
+
+    /// Lấy (và xoá) yêu cầu cuộn đang chờ lúc chốt khung: đích cần cuộn tới, hoặc `None` nếu không có hay yêu cầu do
+    /// focus mà đích không còn giữ focus ([`PendingScroll::take_for_frame`]).
+    pub(crate) fn take_scroll_request(&mut self) -> Option<WidgetId> {
+        self.scroll_pending.take_for_frame(self.focus.as_ref())
+    }
+
+    /// Có đổi cuộn chưa được layout phản ánh không.
+    pub(crate) fn needs_relayout(&self) -> bool {
+        self.relayout
+    }
+
+    /// Layout vừa được tính theo state hiện tại.
+    pub(crate) fn clear_relayout(&mut self) {
+        self.relayout = false;
+    }
+
     /// Đặt widget hover (cập nhật `WidgetState::hovered`); `true` nếu có đổi.
     pub(crate) fn set_hover(&mut self, id: Option<WidgetId>) -> bool {
         let id = id.filter(|i| self.states.contains_key(i));
@@ -434,19 +497,6 @@ impl UiRuntime {
         match self.states.get_mut(id) {
             Some(entry) if entry.state.hover_part != part => {
                 entry.state.hover_part = part;
-                true
-            }
-            _ => false,
-        }
-    }
-
-    /// Đặt độ lệch cuộn (`WidgetState::scroll_offset`) của widget `id`; `true` nếu có đổi (id không có thì
-    /// `false`). Theo H5, đổi độ lệch cuộn ở runtime đi qua đây.
-    pub(crate) fn set_scroll_offset(&mut self, id: &WidgetId, offset: f32) -> bool {
-        match self.states.get_mut(id) {
-            // So từng bit: `NaN` thay `NaN` không phải đổi, `0.0` thay `-0.0` là đổi.
-            Some(entry) if entry.state.scroll_offset.to_bits() != offset.to_bits() => {
-                entry.state.scroll_offset = offset;
                 true
             }
             _ => false,

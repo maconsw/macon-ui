@@ -8,6 +8,13 @@
 //! trên mô hình; sau **mỗi** sự kiện so: danh sách thông điệp (`on_select`, `on_close`), danh sách sự kiện nút/cuộn tới
 //! app, độ lệch cuộn (`WidgetState::scroll_offset`, gồm hiệu ứng của nút cuộn và con lăn); sau mỗi khung so thêm vùng
 //! đã vẽ (thân tab, nút đóng đã vẽ, nút cuộn, tab hover, độ lệch đã kẹp) và số glyph ×, ◂, ▸ trong `DisplayList`.
+//!
+//! Sau khi gộp U7, `ScrollView` bọc thanh cuộn được thật (nội dung 36 dp, vùng nhìn `clip_h`). Như layout, độ lệch cuộn
+//! của `ScrollView` và hình thanh cuộn của nó là **đầu vào** đọc từ `UiApp` thật (U7 có mô hình riêng,
+//! `tests/scroll_intent_model.rs`); mô hình ở đây tự quyết phần giao nhau với thanh tab: con lăn thanh tab không dùng thì
+//! đi lên `ScrollView` nếu nó còn cuộn được theo hướng đó (không thì tới app); dải thanh cuộn (khi có con trượt) che thanh
+//! tab (không hover, nhấn, nhả, nút giữa, con lăn tab ở đó); độ lệch nào đổi (dải tab hay `ScrollView`) thì khung sau
+//! layout lại (không dựng lại `view`): hình học mới, kiểm capture, đưa tab chọn vào dải.
 
 use super::{NEXT_GLYPH_FALLBACK, PREV_GLYPH, Tab, TabBar, TabFrame, TabStrip};
 use crate::app::{UiApp, UiCx};
@@ -219,6 +226,10 @@ fn bar_id() -> WidgetId {
     WidgetId::from_keys(["w", "sv", "tabs"])
 }
 
+fn sv_id() -> WidgetId {
+    WidgetId::from_keys(["w", "sv"])
+}
+
 /// App thử: ghi thông điệp và các sự kiện nút/cuộn tới app.
 struct TestApp {
     scene: Scene,
@@ -293,6 +304,22 @@ impl Real {
     fn scroll(&self) -> Option<f32> {
         self.ui.runtime().state(&bar_id()).map(|s| s.scroll_offset)
     }
+
+    /// Layout của `ScrollView` bọc thanh (đầu vào, như `geometry`).
+    fn sv(&self) -> Option<SvGeometry> {
+        self.ui.layout().get(&sv_id()).map(|n| SvGeometry {
+            rect: n.rect,
+            clip: n.clip,
+            track: n.scroll.map_or(Rect::default(), |s| s.track),
+            thumb: n.scroll.is_some_and(|s| s.thumb.is_some()),
+            max: n.scroll.map_or(0.0, |s| s.max_offset),
+        })
+    }
+
+    /// Độ lệch cuộn mà runtime giữ cho `ScrollView` (đầu vào).
+    fn sv_offset(&self) -> Option<f32> {
+        self.ui.runtime().scroll_offset(&sv_id())
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -304,6 +331,24 @@ impl Real {
 struct Geometry {
     rect: Rect,
     clip: Rect,
+}
+
+/// Layout của `ScrollView` bọc thanh trong cây đã dựng (U7).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SvGeometry {
+    /// Hộp và clip (hit-test của chỉ mục: trong `rect` và trong `clip` nếu có).
+    rect: Rect,
+    clip: Option<Rect>,
+    /// Dải thanh cuộn (sát mép phải) và có con trượt không: có thì dải nhận nút chính và che thanh tab.
+    track: Rect,
+    thumb: bool,
+    max: f32,
+}
+
+impl SvGeometry {
+    fn contains(&self, p: Point) -> bool {
+        self.rect.contains(p) && self.clip.is_none_or(|c| c.contains(p))
+    }
 }
 
 fn inter(a: Rect, b: Rect) -> Rect {
@@ -506,6 +551,10 @@ struct Model {
     /// Cây của lần dựng cuối và layout của thanh trong đó.
     built: Option<Scene>,
     geometry: Option<Geometry>,
+    /// Layout của `ScrollView` bọc thanh ở lần layout cuối.
+    sv: Option<SvGeometry>,
+    /// Một độ lệch cuộn (dải tab hay `ScrollView`) đã đổi từ lần layout cuối: khung sau layout lại (U7).
+    relayout: bool,
     /// `scroll_offset` của state thanh.
     raw: f32,
     pointer: Option<Point>,
@@ -519,6 +568,9 @@ struct Model {
     dirty: bool,
     msgs: Vec<Msg>,
     forwarded: Vec<String>,
+    /// Độ phủ của phần giao với U7: số lần con lăn đi lên `ScrollView`, số lần nhấn/con lăn bị thanh cuộn che.
+    sv_wheels: usize,
+    covered_hits: usize,
 }
 
 impl Model {
@@ -527,6 +579,8 @@ impl Model {
             scene,
             built: None,
             geometry: None,
+            sv: None,
+            relayout: false,
             raw: 0.0,
             pointer: None,
             captured: false,
@@ -536,6 +590,8 @@ impl Model {
             dirty: true,
             msgs: Vec::new(),
             forwarded: Vec::new(),
+            sv_wheels: 0,
+            covered_hits: 0,
         }
     }
 
@@ -549,8 +605,27 @@ impl Model {
         Some(inter(g.rect, g.clip)).filter(|r| area(*r))
     }
 
-    /// Hit-test của chỉ mục: thanh dưới `p` và không bị vô hiệu.
+    /// `p` nằm trên dải thanh cuộn (có con trượt) của `ScrollView`: thanh cuộn vẽ đè nên che thanh tab.
+    fn covered(&self, p: Point) -> bool {
+        self.sv
+            .is_some_and(|sv| sv.thumb && sv.contains(p) && sv.track.contains(p))
+    }
+
+    /// Ghi độ lệch của dải tab; đổi (từng bit) thì khung sau layout lại.
+    fn set_raw(&mut self, next: f32) {
+        if next.to_bits() != self.raw.to_bits() {
+            self.relayout = true;
+        }
+        self.raw = next;
+    }
+
+    /// Hit-test của chỉ mục: thanh dưới `p`, không bị vô hiệu và không bị thanh cuộn che (vùng tab).
     fn bar_at(&self, p: Point) -> bool {
+        !self.covered(p) && self.bar_at_raw(p)
+    }
+
+    /// Hit-test của chỉ mục: thanh dưới `p` và không bị vô hiệu.
+    fn bar_at_raw(&self, p: Point) -> bool {
         self.built.as_ref().is_some_and(|b| !b.disabled)
             && self.visible().is_some_and(|r| r.contains(p))
     }
@@ -581,9 +656,9 @@ impl Model {
     }
 
     fn press(&mut self, button: PointerButton, p: Point) {
+        self.covered_hits += usize::from(self.covered(p) && self.bar_at_raw(p));
         match button {
             PointerButton::Primary => {
-                self.pointer = Some(p);
                 self.captured = false;
                 self.cancel(Btn::Middle);
                 let hit = self.bar_at(p);
@@ -623,7 +698,6 @@ impl Model {
     fn release(&mut self, button: PointerButton, p: Point) {
         match button {
             PointerButton::Primary => {
-                self.pointer = Some(p);
                 let slot = std::mem::replace(&mut self.primary, Slot::Idle);
                 if !self.captured {
                     return;
@@ -648,7 +722,7 @@ impl Model {
                         if let Some(next) =
                             step_to(&frame.strip, current, f64::from(current) + sign * width)
                         {
-                            self.raw = next;
+                            self.set_raw(next);
                         }
                     }
                 }
@@ -671,7 +745,9 @@ impl Model {
         }
     }
 
-    fn wheel(&mut self, p: Point, lines: f32) {
+    /// `sv_offset`: độ lệch của `ScrollView` trước sự kiện (đầu vào, đọc từ `UiApp` thật).
+    fn wheel(&mut self, p: Point, lines: f32, sv_offset: Option<f32>) {
+        self.covered_hits += usize::from(self.covered(p) && self.bar_at_raw(p));
         let scrolled = self.frame.clone().filter(|_| self.bar_at(p)).and_then(|f| {
             let amount = -lines;
             if !f.strip.overflow() || amount == 0.0 {
@@ -684,12 +760,28 @@ impl Model {
                 f64::from(current) + f64::from(amount) * 48.0,
             )
         });
-        match scrolled {
-            Some(next) => {
-                self.raw = next;
-                self.pointer = Some(p);
-            }
-            None => self.forward("scroll"),
+        if let Some(next) = scrolled {
+            self.set_raw(next);
+            return;
+        }
+        // Thanh tab không dùng: đi lên `ScrollView` (tổ tiên của mọi nút chứa `p` trong nó) nếu còn cuộn được theo hướng
+        // đó; dòng là `typography.scroll_line_height`.
+        let change = -lines * Theme::light().typography.scroll_line_height;
+        let sv_takes = self
+            .sv
+            .filter(|sv| sv.contains(p) && change != 0.0)
+            .is_some_and(|sv| {
+                let offset = sv_offset.unwrap_or(0.0).clamp(0.0, sv.max);
+                if change > 0.0 {
+                    offset < sv.max
+                } else {
+                    offset > 0.0
+                }
+            });
+        if sv_takes {
+            self.sv_wheels += 1;
+        } else {
+            self.forward("scroll");
         }
     }
 
@@ -702,15 +794,18 @@ impl Model {
 
     /// `RedrawRequested`: dựng lại nếu có gì tới app, rồi tab hover, vẽ, chốt khung. `geometry` là layout của thanh
     /// trong cây mới (đọc từ `UiApp` thật sau khung).
-    fn redraw(&mut self, geometry: Option<Geometry>) {
+    fn redraw(&mut self, geometry: Option<Geometry>, sv: Option<SvGeometry>) {
         let mut gone = false;
+        let mut fresh = false;
+        // Có layout ở khung này: dựng lại (có gì tới app) hay chỉ layout lại (một độ lệch cuộn đổi, U7).
+        let layout_ran = self.dirty || self.relayout;
+        self.relayout = false;
         if self.dirty {
             self.dirty = false;
             let new = self.scene.clone();
             let was = self.present();
             let old_row = self.built.as_ref().map(|b| b.row);
             self.built = Some(new.clone());
-            self.geometry = geometry;
             let reset = was && new.present && old_row != Some(new.row);
             let removed = was && !new.present;
             let added = !was && new.present;
@@ -721,16 +816,21 @@ impl Model {
                 self.captured = false;
                 gone = true;
             }
+            fresh = added || reset;
+        }
+        if layout_ran && let Some(new) = self.built.clone() {
+            self.geometry = geometry;
+            self.sv = sv;
             // Chủ capture bị vô hiệu hay có vùng rỗng.
             if self.captured && (new.disabled || self.visible().is_none()) {
                 self.captured = false;
             }
-            // Tab chọn nằm trong dải đã vẽ, trừ độ lệch người dùng đã chọn (bảng, mục "Đưa tab chọn vào dải").
+            // Tab chọn nằm trong dải đã vẽ, trừ độ lệch người dùng đã chọn (bảng, mục "Đưa tab chọn vào dải"). Chạy ở
+            // mọi lần layout, kể cả chỉ layout lại (`fresh` rỗng).
             if new.present
                 && let Some(s) = new.selected_index()
                 && let Some(g) = self.geometry
             {
-                let fresh = added || reset;
                 let keep = !fresh
                     && self.frame.as_ref().is_some_and(|f| {
                         f.selected_key.as_deref() == Some(new.keys[s].as_str())
@@ -747,7 +847,7 @@ impl Model {
             (Some(built), Some(g), Some(visible)) => {
                 let hovered = self
                     .pointer
-                    .filter(|p| !built.disabled && visible.contains(*p))
+                    .filter(|p| !built.disabled && visible.contains(*p) && !self.covered(*p))
                     .and_then(|p| {
                         ModelFrame::new(&built, g, self.raw, None)
                             .body_at(p)
@@ -787,7 +887,7 @@ impl Model {
             Some(f) => f.tabs[rng.below(f.tabs.len())].index,
             None => rng.below(n.max(1)),
         };
-        match rng.below(10) {
+        match rng.below(11) {
             0..=3 if n > 0 => centre(strip.close_rect(index(rng))),
             4 | 5 if n > 0 => {
                 let tab = strip.tab_rect(index(rng));
@@ -806,6 +906,14 @@ impl Model {
                 g.rect.origin.y + rng.unit() * g.rect.size.height,
             ),
             8 => Point::new(300.0, 150.0),
+            // Dải thanh cuộn của `ScrollView` (U7), ngang tầm thanh: thanh cuộn che thanh tab.
+            10 => match self.sv.filter(|sv| sv.thumb) {
+                Some(sv) => Point::new(
+                    sv.track.origin.x + rng.unit() * sv.track.size.width,
+                    g.rect.origin.y + rng.unit() * g.rect.size.height,
+                ),
+                None => anywhere,
+            },
             _ => anywhere,
         }
     }
@@ -858,14 +966,30 @@ enum Ev {
 }
 
 fn apply(real: &mut Real, model: &mut Model, ev: &Ev) {
+    let sv_before = real.sv_offset().map(f32::to_bits);
+    apply_event(real, model, ev);
+    // Độ lệch của `ScrollView` (đầu vào) đổi do sự kiện (con lăn, nhấn/kéo thanh cuộn): khung sau layout lại. Lần vẽ thì
+    // không tính: layout của nó tự kẹp độ lệch và chốt luôn.
+    if !matches!(ev, Ev::Redraw) && real.sv_offset().map(f32::to_bits) != sv_before {
+        model.relayout = true;
+    }
+}
+
+fn apply_event(real: &mut Real, model: &mut Model, ev: &Ev) {
+    // Vị trí con trỏ đã lưu theo mọi sự kiện mang toạ độ (mọi nút, con lăn), ở một chỗ như `dispatch::sync_pointer_position` (U7 r7).
+    match ev {
+        Ev::Move(p) | Ev::Press(_, p) | Ev::Release(_, p) | Ev::Wheel(p, _) => {
+            model.pointer = Some(*p);
+        }
+        Ev::Leave => model.pointer = None,
+        Ev::Redraw | Ev::Change(_) | Ev::Focus(_) | Ev::Resize(_) => {}
+    }
     match ev {
         Ev::Move(p) => {
             real.send(PlatformEvent::PointerMoved { position: *p });
-            model.pointer = Some(*p);
         }
         Ev::Leave => {
             real.send(PlatformEvent::PointerLeft);
-            model.pointer = None;
         }
         Ev::Press(button, p) | Ev::Release(button, p) => {
             let pressed = matches!(ev, Ev::Press(..));
@@ -886,7 +1010,7 @@ fn apply(real: &mut Real, model: &mut Model, ev: &Ev) {
         }
         Ev::Redraw => {
             real.send(PlatformEvent::RedrawRequested);
-            model.redraw(real.geometry());
+            model.redraw(real.geometry(), real.sv());
         }
         Ev::Change(scene) => {
             real.ui.app_mut().scene = (**scene).clone();
@@ -894,11 +1018,12 @@ fn apply(real: &mut Real, model: &mut Model, ev: &Ev) {
             model.dirty = true;
         }
         Ev::Wheel(p, lines) => {
+            let sv_offset = real.sv_offset();
             real.send(PlatformEvent::Scroll {
                 delta: ScrollDelta::Lines { x: 0.0, y: *lines },
                 position: *p,
             });
-            model.wheel(*p, *lines);
+            model.wheel(*p, *lines, sv_offset);
         }
         Ev::Focus(yes) => {
             real.send(PlatformEvent::FocusChanged(*yes));
@@ -1034,6 +1159,7 @@ fn compare(real: &Real, model: &Model, drew: bool) -> Result<(), String> {
 #[test]
 fn random_sequences_match_the_reference_model() {
     let mut seen = [0usize; 4];
+    let mut u7 = [0usize; 2];
     for seq in 0..SEQUENCES {
         let mut rng = Rng::new(SEED ^ (seq + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let scene = Scene::random(&mut rng);
@@ -1061,10 +1187,17 @@ fn random_sequences_match_the_reference_model() {
             ev = model.event(&mut rng);
         }
         seen[3] += model.msgs.len();
+        u7[0] += model.sv_wheels;
+        u7[1] += model.covered_hits;
     }
     // Chuỗi thật sự đi qua các nhánh đáng kể (không phải 2000 chuỗi không làm gì).
     assert!(
         seen.iter().all(|&n| n > 100),
         "độ phủ: × của tab hover, nút cuộn, lần nhấn bị huỷ, thông điệp = {seen:?}"
+    );
+    // Phần giao với U7 cũng được đi qua: con lăn lên `ScrollView`, nhấn/con lăn trên thanh tab dưới thanh cuộn.
+    assert!(
+        u7.iter().all(|&n| n > 20),
+        "độ phủ U7: con lăn lên ScrollView, thanh tab bị thanh cuộn che = {u7:?}"
     );
 }

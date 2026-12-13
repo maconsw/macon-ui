@@ -513,6 +513,21 @@ Golden **chỉ của WP này** (`tests/golden/tabs/`, 3 tệp); không sinh lạ
   Chỉ là một lần đo trên máy dùng chung: đọc là "không tăng theo số tab", không phải số tuyệt đối. Bench R0-BENCH (`bench_tree`) chưa có pha
   paint nên không dùng được cho widget này.
 
+## Gộp vào U7 (`ScrollView` cuộn được)
+
+Phần giao nhau với U7 (thanh tab trong `ScrollView` cuộn được) ở `changes/U7.md`, mục "Gộp `main` (U-TABS #23) vào U7", bảng m-1..m-6.
+Tóm tắt phần chạm tới thanh tab, không đổi bảng nào ở trên:
+
+- Con lăn thanh tab không dùng (không tràn, đã ở đầu mút, vô hiệu) đi lên `ScrollView` tổ tiên nếu nó còn cuộn được, không thì
+  tới app (trước: tới app). Cuộn dải tab (con lăn, ◂ ▸) xin một khung layout lại qua setter chung.
+- Dải thanh cuộn của `ScrollView` (vẽ sau thanh tab) che thanh tab: dưới nó không có tab hover, nhấn, nhả, nút giữa, con lăn.
+- `settle_tabs` chạy ở mọi lần layout (dựng lại và layout lại do cuộn).
+- Mô hình tham chiếu (`model_tests.rs`) được mở rộng, không nới: `ScrollView` bọc thanh nay cuộn được, độ lệch và hình thanh
+  cuộn của nó là đầu vào đọc từ `UiApp` thật (như layout); mô hình tự quyết con lăn lên `ScrollView`, vùng bị thanh cuộn che, và
+  khung layout lại. Thêm điểm thử trên dải thanh cuộn vào bộ sinh điểm và hai chỉ số độ phủ (con lăn lên `ScrollView`, thanh tab
+  bị che: mỗi cái > 20).
+- Test giao nhau ở `tests/scroll_tabs.rs`.
+
 ## Chưa kiểm / không chắc
 
 - Chưa chạy trên cửa sổ thật; chưa so GPU. Vị trí dọc của chữ và độ rộng chữ của huy hiệu dựa trên số đo danh nghĩa
@@ -538,3 +553,5 @@ Golden **chỉ của WP này** (`tests/golden/tabs/`, 3 tệp); không sinh lạ
   không khôi phục (khác nút thường của U6, nơi nhả trong nút sau khi ra vào vẫn là cú nhấp). Hệ quả trực tiếp của R5, cố ý.
 - Lần nhả trước khi khung có thay đổi của app được vẽ (pha "nhả" trong bảng) phát thông điệp theo **cây đã vẽ**, kể cả khi app đã
   xoá tab đó: app nhận `on_select`/`on_close` của một khoá nó không còn và tự bỏ qua.
+- Thanh tab bị cuộn khuất hẳn khỏi một `ScrollView` rồi hiện lại: độ lệch dải tab người dùng tự cuộn bị thay bằng "đưa tab chọn
+  vào dải" (không có khung đã vẽ trong lúc khuất; xem `changes/U7.md`, mục gộp).
