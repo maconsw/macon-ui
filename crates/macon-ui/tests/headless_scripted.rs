@@ -1,0 +1,376 @@
+//! U-HARNESS: `UiApp` trên `headless` THẬT của engine với kịch bản input theo thời gian ảo
+//! (`macon_ui::testing::{run_scripted, run_scripted_app, click_events}`). Đo chữ bằng font hệ thống thật
+//! (`Context::measure_text`), không vẽ (`with_draw(false)`) nên không cần GPU. Thiếu font thì in `SKIPPED`
+//! (trừ khi đặt `MACON_REQUIRE_GPU`, khi đó là lỗi), theo mẫu `tests/app_headless.rs`.
+//!
+//! Đồng hồ ảo: không ngủ, không phụ thuộc đồng hồ tường, nên `duration` không bị thời gian nạp font ăn mất
+//! (khác `TimeMode::Real`, xem `changes/FIX-HEADLESS-FLAKE.md`). Mọi khẳng định ở đây về số lần và thứ tự,
+//! không có khẳng định nào về thời gian tường; thời gian chỉ in ở `scripted_run_cost` (`#[ignore]`).
+
+use std::time::{Duration, Instant};
+
+use macon_ui::app::{UiApp, UiCx};
+use macon_ui::components::Element;
+use macon_ui::engine::geometry::{Point, Size};
+use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey};
+use macon_ui::engine::platform::PlatformEvent;
+use macon_ui::engine::{Error, FrameOutcome};
+use macon_ui::id::WidgetId;
+use macon_ui::runtime::{EventFlow, Ui};
+use macon_ui::testing::{ScriptedRun, click_events, run_scripted, run_scripted_app};
+
+const SIZE: Size = Size {
+    width: 320.0,
+    height: 200.0,
+};
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+type Script = Vec<(Duration, PlatformEvent)>;
+
+fn inc_id() -> WidgetId {
+    WidgetId::from_keys(["inc"])
+}
+
+/// Nút "+1" và một nhãn hiển thị bộ đếm; ghi lại mọi sự kiện nền tảng mà app nhìn thấy.
+#[derive(Default)]
+struct Counter {
+    n: u32,
+    /// Sự kiện nền tảng app nhìn thấy, dạng chữ: so được giữa các lần chạy (không có mốc thời gian trong
+    /// `PlatformEvent`, nên thứ tự là bằng chứng của thời gian ảo).
+    log: Vec<String>,
+    /// Hẹn một `Timer` của app sau chừng này khi nhận `Resized` (`None`: không hẹn).
+    timer: Option<Duration>,
+}
+
+impl Ui for Counter {
+    type Msg = u32;
+
+    fn update(&mut self, msg: u32) {
+        self.n += msg;
+    }
+
+    fn view(&self) -> Element<u32> {
+        Element::column(vec![
+            Element::button("+1", 1).with_key("inc"),
+            Element::label(format!("n = {}", self.n)),
+        ])
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+        match event {
+            PlatformEvent::Resized { .. } => {
+                if let Some(after) = self.timer {
+                    cx.set_timer_after(after).expect("hẹn giờ của app");
+                }
+                self.log.push("resized".into());
+            }
+            PlatformEvent::Timer(_) => self.log.push("timer".into()),
+            PlatformEvent::FocusChanged(on) => self.log.push(format!("focus:{on}")),
+            PlatformEvent::Key { .. } => self.log.push("key".into()),
+            _ => {}
+        }
+        EventFlow::Continue
+    }
+}
+
+/// `None` (kèm `SKIPPED`) nếu máy không có font; `MACON_REQUIRE_GPU` đã đặt thì đó là lỗi. Lỗi khác là lỗi test.
+fn or_skip<T>(name: &str, result: Result<T, Error>) -> Option<T> {
+    match result {
+        Ok(v) => Some(v),
+        Err(Error::Font(e)) => {
+            assert!(
+                std::env::var_os("MACON_REQUIRE_GPU").is_none(),
+                "{name}: MACON_REQUIRE_GPU đã đặt nhưng máy không có font hệ thống: {e}"
+            );
+            eprintln!("SKIPPED: {name}: máy không có font hệ thống ({e})");
+            None
+        }
+        Err(other) => panic!("{name}: {other}"),
+    }
+}
+
+fn app(counter: Counter) -> UiApp<Counter> {
+    UiApp::new(counter).with_draw(false)
+}
+
+/// Phím nhấn rồi nhả, không phím bổ trợ.
+fn key_events(at: Duration, key: NamedKey) -> Script {
+    [ButtonState::Pressed, ButtonState::Released]
+        .into_iter()
+        .map(|state| {
+            (
+                at,
+                PlatformEvent::key(Key::Named(key), state, false, Modifiers::default()),
+            )
+        })
+        .collect()
+}
+
+/// Tâm nút `inc` trong layout của khung đầu, đo bằng font thật: chạy thăm dò với kịch bản rỗng.
+fn probe_button_center(name: &str) -> Option<Point> {
+    let mut probe = app(Counter::default());
+    or_skip(name, run_scripted_app(&mut probe, SIZE, Vec::new(), ms(10)))?;
+    assert!(probe.last_error().is_none(), "{:?}", probe.last_error());
+    let rect = probe
+        .layout()
+        .get(&inc_id())
+        .expect("nút `inc` có trong layout")
+        .rect;
+    assert!(
+        rect.size.width > 0.0 && rect.size.height > 0.0,
+        "nút phải có kích thước thật: {rect:?}"
+    );
+    Some(Point::new(
+        rect.origin.x + rect.size.width / 2.0,
+        rect.origin.y + rect.size.height / 2.0,
+    ))
+}
+
+#[test]
+fn a_scripted_click_on_the_button_counts_once_with_the_real_font() {
+    let Some(center) = probe_button_center("click") else {
+        return;
+    };
+    let mut ui = app(Counter::default());
+    let Some(stats) = or_skip(
+        "click",
+        run_scripted_app(&mut ui, SIZE, click_events(ms(5), center), ms(50)),
+    ) else {
+        return;
+    };
+    assert_eq!(ui.app().n, 1, "một lần nhấp = một thông điệp");
+    assert!(ui.last_error().is_none(), "{:?}", ui.last_error());
+    // Khung sau nhấp đã dựng lại: nhãn đổi, nên `view` chạy lại.
+    assert!(stats.views >= 1, "{stats:?}");
+    // Phiên bản trả app theo giá trị: cùng kết quả.
+    let counter = or_skip(
+        "click-by-value",
+        run_scripted(
+            Counter::default(),
+            SIZE,
+            click_events(ms(5), center),
+            ms(50),
+        ),
+    )
+    .expect("đã chạy được ở trên thì chạy được ở đây");
+    assert_eq!(counter.n, 1);
+}
+
+#[test]
+fn a_click_outside_every_widget_changes_nothing() {
+    let Some(center) = probe_button_center("miss") else {
+        return;
+    };
+    let far = Point::new(center.x, SIZE.height - 1.0);
+    let Some(counter) = or_skip(
+        "miss",
+        run_scripted(Counter::default(), SIZE, click_events(ms(5), far), ms(50)),
+    ) else {
+        return;
+    };
+    assert_eq!(counter.n, 0);
+}
+
+#[test]
+fn keyboard_activation_goes_through_the_real_loop() {
+    // Tab chuyển focus tới nút (widget focus được đầu tiên), Enter kích hoạt nó.
+    let mut script = key_events(ms(5), NamedKey::Tab);
+    script.extend(key_events(ms(10), NamedKey::Enter));
+    let Some(counter) = or_skip(
+        "keyboard",
+        run_scripted(Counter::default(), SIZE, script, ms(50)),
+    ) else {
+        return;
+    };
+    assert_eq!(counter.n, 1);
+}
+
+/// Cả kịch bản (nhấp, phím, văn bản, hẹn giờ của app) trả đúng cùng kết quả ở hai lần chạy.
+#[test]
+fn virtual_time_is_deterministic_across_runs() {
+    let Some(center) = probe_button_center("determinism") else {
+        return;
+    };
+    let script = || {
+        let mut s = click_events(ms(5), center);
+        s.extend(key_events(ms(20), NamedKey::Tab));
+        s.push((ms(25), PlatformEvent::FocusChanged(false)));
+        s.extend(click_events(ms(40), center));
+        s
+    };
+    let run = || {
+        let mut ui = app(Counter {
+            timer: Some(ms(30)),
+            ..Counter::default()
+        });
+        let stats = run_scripted_app(&mut ui, SIZE, script(), ms(100));
+        let rect = ui.layout().get(&inc_id()).map(|n| n.rect);
+        stats.map(|s| (s, ui.app().n, ui.app().log.clone(), rect))
+    };
+    let Some(first) = or_skip("determinism", run()) else {
+        return;
+    };
+    let second = run().expect("lần hai cùng điều kiện với lần một");
+    assert_eq!(first, second);
+    assert_eq!(first.1, 2, "hai lần nhấp");
+}
+
+/// Đồng hồ ảo nhảy thẳng tới mốc kế tiếp: kịch bản dài một giờ ảo chạy xong (không ngủ), sự kiện kịch bản và hẹn
+/// giờ của app xen nhau đúng thứ tự mốc, và việc có mốc sau `duration` không bao giờ được phát.
+#[test]
+fn virtual_time_orders_script_events_and_app_timers_and_honours_the_duration() {
+    let hour = Duration::from_secs(3600);
+    let script: Script = vec![
+        (hour / 4, PlatformEvent::FocusChanged(false)),
+        (hour * 3 / 4, PlatformEvent::FocusChanged(true)),
+        // Sau `duration`: không bao giờ tới app.
+        (hour * 2, PlatformEvent::FocusChanged(false)),
+    ];
+    let mut ui = app(Counter {
+        timer: Some(hour / 2),
+        ..Counter::default()
+    });
+    if or_skip(
+        "virtual-hour",
+        run_scripted_app(&mut ui, SIZE, script, hour),
+    )
+    .is_none()
+    {
+        return;
+    }
+    // `FocusChanged` luôn tới app; hẹn giờ 30 phút nằm giữa hai mốc. (`TextInput` không có widget focus thì bị bỏ.)
+    assert_eq!(
+        ui.app().log,
+        ["resized", "focus:false", "timer", "focus:true"],
+        "thứ tự theo mốc ảo"
+    );
+}
+
+#[test]
+fn a_script_event_owned_by_the_engine_is_rejected_before_running() {
+    // Không cần font: kịch bản bị từ chối trước khi chạy.
+    for event in [
+        PlatformEvent::Woken,
+        PlatformEvent::RedrawRequested,
+        PlatformEvent::Frame(FrameOutcome::ResourceExhausted),
+    ] {
+        let script: Script = vec![(ms(1), event)];
+        let mut ui = app(Counter::default());
+        let err = run_scripted_app(&mut ui, SIZE, script, ms(10)).expect_err("phải bị từ chối");
+        assert!(matches!(err, Error::InvalidEvent(_)), "{err:?}");
+        assert_eq!(ui.view_count(), 0, "chưa chạy gì");
+    }
+}
+
+/// Ngân sách công việc XÁC ĐỊNH (đếm, không đo giờ): mỗi sự kiện kịch bản gây tối đa một khung, mỗi khung tối
+/// đa một lần `view`; rê chuột trong cùng một widget không dựng lại `view`.
+#[test]
+fn work_is_bounded_by_events_and_frames() {
+    let Some(center) = probe_button_center("budget") else {
+        return;
+    };
+    const MOVES: u64 = 300;
+    const CLICKS: u64 = 20;
+    let mut script: Script = (0..MOVES)
+        .map(|i| {
+            // Rê tới lui trong nút.
+            let dx = if i % 2 == 0 { 0.0 } else { 1.0 };
+            (
+                ms(5) + Duration::from_micros(i * 50),
+                PlatformEvent::PointerMoved {
+                    position: Point::new(center.x + dx, center.y),
+                },
+            )
+        })
+        .collect();
+    for i in 0..CLICKS {
+        script.extend(click_events(ms(100 + i * 2), center));
+    }
+    let scripted = script.len();
+    let mut ui = app(Counter::default());
+    let Some(stats) = or_skip("budget", run_scripted_app(&mut ui, SIZE, script, ms(500))) else {
+        return;
+    };
+    let ScriptedRun {
+        events,
+        frames,
+        views,
+        ..
+    } = stats;
+    assert_eq!(ui.app().n as u64, CLICKS);
+    assert!(ui.last_error().is_none());
+    // Mỗi sự kiện kịch bản xin tối đa một khung; thêm khung đầu (từ `Resized`).
+    assert!(
+        frames <= scripted + 1,
+        "{frames} khung cho {scripted} sự kiện kịch bản: {stats:?}"
+    );
+    assert!(views <= frames, "view tối đa một lần mỗi khung: {stats:?}");
+    // Tổng sự kiện phát cho app = kịch bản + `Resized` + khung (+ hẹn giờ nội bộ của UI, nhấp đúp).
+    assert!(events >= scripted + frames, "{stats:?}");
+}
+
+/// Chi phí thật của đường headless: thời gian tường để chạy kịch bản dài trên cây `WIDGETS` nút, trừ lượt chạy
+/// không có sự kiện (nạp font + khung đầu). CHỈ IN, không khẳng định.
+///
+/// Chạy: `cargo test --release -p macon-ui --test headless_scripted -- --ignored --nocapture`.
+#[test]
+#[ignore = "bench: chạy với --release --ignored --nocapture"]
+fn scripted_run_cost() {
+    const WIDGETS: usize = 1_000;
+    const MOVES: u64 = 10_000;
+    struct Wide(u32);
+    impl Ui for Wide {
+        type Msg = u32;
+        fn update(&mut self, m: u32) {
+            self.0 += m;
+        }
+        fn view(&self) -> Element<u32> {
+            Element::column(
+                (0..WIDGETS)
+                    .map(|i| Element::button(format!("b{i}"), 1).with_key(format!("b{i}")))
+                    .collect(),
+            )
+        }
+    }
+    let script = |n: u64| -> Script {
+        (0..n)
+            .map(|i| {
+                (
+                    ms(5) + Duration::from_micros(i * 10),
+                    PlatformEvent::PointerMoved {
+                        position: Point::new(
+                            10.0 + (i % 100) as f32,
+                            10.0 + ((i * 7) % 3000) as f32,
+                        ),
+                    },
+                )
+            })
+            .collect()
+    };
+    let run = |n: u64| {
+        let mut ui = UiApp::new(Wide(0)).with_draw(false);
+        let t = Instant::now();
+        let stats = run_scripted_app(&mut ui, SIZE, script(n), Duration::from_secs(60));
+        (t.elapsed(), stats)
+    };
+    let (base, stats0) = run(0);
+    if or_skip("bench", stats0).is_none() {
+        return;
+    }
+    for round in 0..3 {
+        let (full, stats) = run(MOVES);
+        let stats = stats.expect("đã chạy được ở trên");
+        let net = full.saturating_sub(base);
+        println!(
+            "scripted_run_cost round={round} widgets={WIDGETS} moves={MOVES} base={base:?} full={full:?} \
+             net={net:?} per_event={:.2}us events={} frames={} views={}",
+            net.as_secs_f64() * 1e6 / MOVES as f64,
+            stats.events,
+            stats.frames,
+            stats.views
+        );
+    }
+}

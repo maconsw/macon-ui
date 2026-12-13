@@ -16,11 +16,13 @@ use crate::engine::geometry::{Color, Rect};
 mod audit;
 mod harness;
 mod host;
+mod scripted;
 mod targets;
 
 pub use audit::{TextSizeIssue, audit_text_sizes};
 pub use harness::{Harness, HarnessBuilder};
 pub use host::{FakeHost, FiredTimer};
+pub use scripted::{ScriptedRun, click_events, run_scripted, run_scripted_app};
 pub use targets::{TargetIssue, audit_targets};
 
 /// Tên biến môi trường bật chế độ ghi lại golden.
