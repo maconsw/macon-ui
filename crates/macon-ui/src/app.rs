@@ -786,7 +786,10 @@ where
         let wanted = self.input.keyboard.pending_focus.take();
         dispatch::settle_focus(&index.focus, &mut runtime, wanted);
         dispatch::settle_capture(&index, &mut runtime);
-        self.input.keyboard.frame_committed(&gone);
+        // Phím đang giữ mà đích bị xoá, đặt lại hoặc ra ngoài phạm vi focus mới (modal vừa mở phía trên nó) bị quên.
+        self.input
+            .keyboard
+            .frame_committed(&gone, |id| dispatch::key_target_in_scope(&index, id));
         dispatch::sync_pointer(&index, &mut runtime, &mut self.input, host, false);
         self.index = index;
         self.runtime = runtime;

@@ -47,6 +47,13 @@
 //!    đích bị xoá hoặc đặt lại khi chốt một khung thì phím đang giữ gắn với nó bị quên: lần nhả bị nuốt (app
 //!    đã tự bỏ widget; widget mới trùng id cũng không nhận lần nhả của lần nhấn nó chưa từng thấy). Widget chỉ
 //!    mất focus, bị vô hiệu hay bị cắt mà vẫn còn trong cây thì vẫn nhận lần nhả. Mất focus cửa sổ quên hết.
+//!
+//!    **Phạm vi modal** (bảng "Đường giao sự kiện × trạng thái modal" ở `changes/U-OVERLAY.md`): widget đích ra
+//!    ngoài phạm vi focus khi đang giữ (modal mở phía trên nó) cũng bị quên khi chốt khung, vĩnh viễn cho lần nhấn
+//!    đó: lần lặp, chữ đi kèm và lần nhả đều bị nuốt, kể cả sau khi modal đóng; không chuyển sang modal (widget của
+//!    modal chưa thấy lần nhấn). Lúc giao, lần lặp, lần nhả và chữ còn kiểm lại đích bằng cùng vị từ
+//!    [`key_target_in_scope`], tính từ chỉ mục của khung đã chốt. Giữ Tab thì lần lặp điều hướng trong phạm vi hiện
+//!    tại. `Ui::on_key` (bước 1.1) vẫn thấy mọi lần nhấn và lặp: đó là cấp app, không phải widget.
 //! 4. **`TextInput`** đi kèm lần nhấn (engine phát `Key` rồi ngay sau đó `TextInput`) đi theo đích của lần
 //!    nhấn đó, không theo focus lúc nó tới (nút kích hoạt bằng Space mà `on_message` chuyển focus sang
 //!    terminal thì dấu cách không được rơi vào terminal): chỉ đích chuyển tiếp nhận chữ, mọi đích khác bỏ chữ.
@@ -1099,8 +1106,27 @@ fn route_key_press<Msg: Clone>(
     (KeyDest::Nobody, Routed::consumed())
 }
 
-/// Bước 2 cho một lần lặp có đích `dest` (tra từ bảng): chuyển tiếp tới đúng widget đã nhận lần nhấn, điều
-/// hướng lại nếu lần nhấn đã điều hướng, còn lại nuốt (không kích hoạt lại nút).
+/// **Vị từ duy nhất** của ràng buộc phạm vi trên đường phím (bảng "Đường giao sự kiện × trạng thái modal" ở
+/// `changes/U-OVERLAY.md`): đích chuyển tiếp `target` của một phím đang giữ còn nhận được lần lặp, chữ đi kèm và lần
+/// nhả khi và chỉ khi nó có trong chỉ mục của khung đã chốt và nằm trong phạm vi focus hiện tại (cây con của modal
+/// trên cùng, cả cây nếu không có modal). Dùng ở hai chỗ: khi chốt khung (`Keyboard::frame_committed`, quên vĩnh viễn)
+/// và lúc giao ([`route_key_repeat`], [`key_released`], [`text_input`]).
+pub(crate) fn key_target_in_scope<Msg>(index: &InputIndex<Msg>, target: &WidgetId) -> bool {
+    index.in_scope(target)
+}
+
+/// Chuyển tiếp tới `target` nếu nó còn trong phạm vi ([`key_target_in_scope`]), không thì nuốt.
+fn forward_in_scope<Msg>(index: &InputIndex<Msg>, target: &WidgetId) -> Routed<Msg> {
+    if key_target_in_scope(index, target) {
+        Routed::forward_to(target.clone())
+    } else {
+        Routed::consumed()
+    }
+}
+
+/// Bước 2 cho một lần lặp có đích `dest` (tra từ bảng): chuyển tiếp tới đúng widget đã nhận lần nhấn nếu nó còn
+/// trong phạm vi focus, điều hướng lại (trong phạm vi hiện tại) nếu lần nhấn đã điều hướng, còn lại nuốt (không kích
+/// hoạt lại nút).
 fn route_key_repeat<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     key: &Key,
@@ -1108,7 +1134,7 @@ fn route_key_repeat<Msg: Clone>(
     dest: &KeyDest,
 ) -> Routed<Msg> {
     match dest {
-        KeyDest::Forward(target) => Routed::forward_to(target.clone()),
+        KeyDest::Forward(target) => forward_in_scope(env.index, target),
         KeyDest::Navigation => {
             if escape_chord(env, key, modifiers) {
                 escape_focus(env);
@@ -1139,25 +1165,25 @@ fn is_tab(key: &Key, modifiers: Modifiers) -> bool {
 }
 
 /// Phím được nhả: tới đích đã ghi của lần nhấn cùng phím vật lý (bước 3). Chỉ được chuyển tiếp nếu lần nhấn đã
-/// được chuyển tiếp, và tới đúng widget đó, không theo focus lúc nhả.
+/// được chuyển tiếp, và tới đúng widget đó (không theo focus lúc nhả) nếu nó còn trong phạm vi focus.
 pub(crate) fn key_released<Msg>(
     env: &mut Env<'_, Msg>,
     key: &Key,
     physical: PhysicalKey,
 ) -> Routed<Msg> {
     match env.input.keyboard.released(physical, key) {
-        KeyDest::Forward(target) => Routed::forward_to(target),
+        KeyDest::Forward(target) => forward_in_scope(env.index, &target),
         KeyDest::Widget(_) | KeyDest::App | KeyDest::Navigation | KeyDest::Nobody => {
             Routed::consumed()
         }
     }
 }
 
-/// `TextInput` (bước 4): chữ của lần nhấn vừa rồi đi theo đích của lần nhấn đó (chỉ đích chuyển tiếp nhận);
-/// văn bản độc lập (ô văn bản rỗng: dán, IME chốt chữ) như [`ime_to_focused`].
+/// `TextInput` (bước 4): chữ của lần nhấn vừa rồi đi theo đích của lần nhấn đó (chỉ đích chuyển tiếp còn trong
+/// phạm vi focus nhận); văn bản độc lập (ô văn bản rỗng: dán, IME chốt chữ) như [`ime_to_focused`].
 pub(crate) fn text_input<Msg>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
     match env.input.keyboard.take_text() {
-        Some(KeyDest::Forward(target)) => Routed::forward_to(target),
+        Some(KeyDest::Forward(target)) => forward_in_scope(env.index, &target),
         Some(KeyDest::Widget(_) | KeyDest::App | KeyDest::Navigation | KeyDest::Nobody) => {
             Routed::consumed()
         }

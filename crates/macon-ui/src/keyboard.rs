@@ -67,7 +67,7 @@
 //! | lặp `k` ([`Keyboard::route_of`] rồi [`Keyboard::repeated`]) | không đổi; đích của lần lặp là đích của mục cùng khóa (không có mục: [`KeyDest::Nobody`]), trừ khi `on_key` dùng lần lặp ([`KeyDest::App`]) | đích của lần lặp nếu `k` có thể sinh chữ, không thì rỗng | mục là [`KeyDest::Navigation`]: điều hướng lại, huỷ |
 //! | nhả `k` ([`Keyboard::released`]) | xoá mục cùng khóa; chuyển tiếp chỉ khi đích là [`KeyDest::Forward`] | chữ của lần nhấn đó: rỗng | không đổi |
 //! | `TextInput` ([`Keyboard::take_text`]) | không đổi | lấy ra: có thì theo đích (chỉ `Forward(W)` tới W), rỗng thì theo focus | không đổi |
-//! | `RedrawRequested` chốt khung; `G` = widget bị xoá hoặc đặt lại ([`Keyboard::frame_committed`]) | `Forward(W)`, W thuộc `G` → [`KeyDest::Nobody`] | như bảng đường phím | lấy ra và giải quyết: widget có trong cây và focus được thì nhận focus, không thì bỏ |
+//! | `RedrawRequested` chốt khung; `G` = widget bị xoá hoặc đặt lại, `P` = phạm vi focus mới ([`Keyboard::frame_committed`]) | `Forward(W)`, W thuộc `G` hoặc W ngoài `P` (modal mở phía trên W) → [`KeyDest::Nobody`], không hồi lại | như bảng đường phím | lấy ra và giải quyết: widget có trong cây và focus được thì nhận focus, không thì bỏ |
 //! | sự kiện khác ([`Keyboard::expire_text`]) | không đổi | rỗng | nhấn nút chính vào widget focus được: huỷ |
 //! | mất focus cửa sổ ([`Keyboard::window_focus_lost`]) | xoá hết | rỗng | huỷ |
 //! | `UiCx::focus(id)` | không đổi | không đổi | `id` có trong cây và focus được: huỷ (và focus ngay); có trong cây mà không focus được (vô hiệu, bị cắt, ngoài phạm vi): huỷ (từ chối, không nhớ); chưa có trong cây: đặt `id` |
@@ -75,7 +75,8 @@
 //!
 //! Bất biến (test mô hình tham chiếu `tests/key_routing_model.rs` kiểm): lần lặp và lần nhả được chuyển tiếp
 //! khi và chỉ khi lần nhấn đã được chuyển tiếp, tới đúng widget đã nhận lần nhấn (trừ khi widget đó bị xoá,
-//! hoặc cửa sổ mất focus, khi đang giữ); chữ của một lần nhấn tới đúng nơi lần nhấn tới (hoặc bị bỏ cùng nó),
+//! ra ngoài phạm vi focus vì modal mở phía trên, hoặc cửa sổ mất focus, khi đang giữ: test mô hình
+//! `tests/modal_key_scope.rs` kiểm phần modal); chữ của một lần nhấn tới đúng nơi lần nhấn tới (hoặc bị bỏ cùng nó),
 //! văn bản độc lập tới widget đang focus; focus đang chờ không bao giờ thắng một lần đổi focus đến sau nó.
 //!
 //! Giới hạn còn lại: với phím `Unidentified(0)` khóa có thêm phím logic, nên chính các phím đó mà đổi phím logic
@@ -97,7 +98,8 @@ pub(crate) enum KeyDest {
     App,
     /// Lớp UI dùng để điều hướng focus (Tab/Shift+Tab, hợp phím thoát).
     Navigation,
-    /// Không ai nhận (không có focus, phím điều hướng không dùng tới), hoặc widget đích bị xoá khi đang giữ.
+    /// Không ai nhận (không có focus, phím điều hướng không dùng tới), hoặc widget đích bị xoá hay ra ngoài phạm vi
+    /// focus (modal mở phía trên nó) khi đang giữ.
     Nobody,
 }
 
@@ -264,12 +266,15 @@ impl Keyboard {
         self.text = None;
     }
 
-    /// Một khung vừa chốt: widget trong `gone` (bị xoá hoặc đặt lại) không còn là đích. Phím đang giữ và chữ
-    /// chờ của chúng chuyển sang "không ai nhận" (lần nhả bị nuốt: app đã tự bỏ widget; widget mới trùng id
-    /// chưa từng thấy lần nhấn).
-    pub fn frame_committed(&mut self, gone: &[WidgetId]) {
+    /// Một khung vừa chốt: đích chuyển tiếp `W` trong `gone` (bị xoá hoặc đặt lại) hoặc không còn `in_scope`
+    /// (ra ngoài phạm vi focus mới: modal vừa mở phía trên nó) không còn là đích. Phím đang giữ và chữ chờ của
+    /// chúng chuyển sang "không ai nhận", vĩnh viễn cho lần nhấn đó (lần lặp, chữ và lần nhả bị nuốt: app đã tự
+    /// bỏ widget hoặc tự phủ modal lên nó; widget mới trùng id chưa từng thấy lần nhấn; modal đóng lại cũng không
+    /// hồi đường phím).
+    pub fn frame_committed(&mut self, gone: &[WidgetId], in_scope: impl Fn(&WidgetId) -> bool) {
         let forget = |dest: &mut KeyDest| {
-            if matches!(dest, KeyDest::Forward(target) if gone.contains(target)) {
+            if matches!(dest, KeyDest::Forward(target) if gone.contains(target) || !in_scope(target))
+            {
                 *dest = KeyDest::Nobody;
             }
         };
@@ -439,9 +444,31 @@ mod tests {
         let mut kb = Keyboard::default();
         kb.pressed(A, &ch("a"), none(), KeyDest::Forward(w(1)));
         kb.pressed(B, &ch("b"), none(), KeyDest::Forward(w(2)));
-        kb.frame_committed(&[w(2)]);
+        kb.frame_committed(&[w(2)], |_| true);
         assert_eq!(kb.take_text(), Some(KeyDest::Nobody));
         assert_eq!(kb.route_of(A, &ch("a")), KeyDest::Forward(w(1)));
+        assert_eq!(kb.released(B, &ch("b")), KeyDest::Nobody);
+    }
+
+    /// Review overlay-r3 (chặn): đích chuyển tiếp ra ngoài phạm vi focus mới (modal mở phía trên) cũng bị quên,
+    /// và không hồi lại khi nó vào phạm vi ở khung sau (modal đóng).
+    #[test]
+    fn a_committed_frame_forgets_forward_targets_that_left_the_focus_scope() {
+        let mut kb = Keyboard::default();
+        kb.pressed(PhysicalKey::KeyC, &ch("c"), none(), KeyDest::Widget(w(1)));
+        kb.pressed(A, &ch("a"), none(), KeyDest::Forward(w(1)));
+        kb.pressed(B, &ch("b"), none(), KeyDest::Forward(w(2)));
+        kb.frame_committed(&[], |id| *id != w(2));
+        assert_eq!(kb.take_text(), Some(KeyDest::Nobody), "chữ chờ của `b`");
+        assert_eq!(kb.route_of(A, &ch("a")), KeyDest::Forward(w(1)));
+        assert_eq!(kb.route_of(B, &ch("b")), KeyDest::Nobody);
+        assert_eq!(
+            kb.route_of(PhysicalKey::KeyC, &ch("c")),
+            KeyDest::Widget(w(1)),
+            "chỉ đích chuyển tiếp bị xét"
+        );
+        kb.frame_committed(&[], |_| true);
+        assert_eq!(kb.route_of(B, &ch("b")), KeyDest::Nobody, "không hồi lại");
         assert_eq!(kb.released(B, &ch("b")), KeyDest::Nobody);
     }
 
