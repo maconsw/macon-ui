@@ -6,15 +6,15 @@
 //! qua `paint_key = hash(generation, cursor_on)`, không qua đồng hồ trong painter. Hẹn giờ nhấp nháy là
 //! `cx.set_timer_after`; ở `Timer` ví dụ lật `cursor_on` rồi `request_redraw`.
 //!
-//! Gõ phím: canvas nhận `CanvasEvent::Key`/`Text` khi có focus và ví dụ in từng sự kiện ra `stderr`
-//! (`CanvasEvent::Text` còn ghi ký tự vào lưới). Việc đưa phím từ cửa sổ tới canvas là của `dispatch` (U6): cho
-//! tới khi U6 merge, cửa sổ chỉ hiện lưới và con trỏ nhấp nháy, chưa có log phím.
+//! Gõ phím: nhấp vào lưới (hoặc Tab) để canvas nhận focus; canvas giữ mọi phím điều hướng như terminal
+//! (`KeyCapture::ALL`, thoát focus bằng `Ctrl+Shift+F6`). Ví dụ in mọi `CanvasEvent` ra `stderr` (phím, chữ, con
+//! trỏ, focus, `Resized`...); `CanvasEvent::Text` còn ghi ký tự vào lưới, vùng IME theo ô con trỏ.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use macon_ui::app::{UiCx, run};
-use macon_ui::components::{Element, TextRole};
+use macon_ui::components::{Element, KeyCapture, TextRole};
 use macon_ui::engine::display_list::{DisplayList, RectPrimitive, TextPrimitive};
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::engine::input::CursorIcon;
@@ -82,7 +82,7 @@ impl Ui for GridApp {
 
     fn update(&mut self, msg: Msg) {
         let Msg::Canvas(event) = msg;
-        // Mọi phím in ra log; chỉ `Text` đổi lưới.
+        // Mọi sự kiện in ra log; chỉ `Text` đổi lưới.
         eprintln!("{event:?}");
         if let CanvasEvent::Text(text) = event {
             self.put(&text);
@@ -124,6 +124,7 @@ impl Ui for GridApp {
             list
         })
         .on_event(|event| Some(Msg::Canvas(event)))
+        .key_capture(KeyCapture::ALL)
         .cursor(CursorIcon::Text)
         .ime_cursor_area(Rect::new(
             Point::new(self.cursor.0 as f32 * CELL_W, self.cursor.1 as f32 * CELL_H),
