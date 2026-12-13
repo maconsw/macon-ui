@@ -302,8 +302,10 @@ impl LayoutNode {
         }
     }
 
-    /// Vùng bấm được thật: `rect` giao `clip` (chỉ `rect` nếu không bị cắt). Rộng hoặc cao 0 nghĩa là bị cắt
-    /// hoàn toàn. Cùng phép giao mà hit-test dùng (`rect` và `clip` cùng chứa điểm).
+    /// Vùng bấm được thật: `rect` giao `clip` (chỉ `rect` nếu không bị cắt). Rộng hoặc cao 0 (hoặc không hữu
+    /// hạn) là **vùng rỗng**: `rect` đã có một chiều bằng 0, hoặc `rect` bị cắt hoàn toàn; widget có vùng rỗng
+    /// không nhận focus, điểm trỏ, Enter/Space (xem `dispatch`). Cùng phép giao mà hit-test dùng (`rect` và
+    /// `clip` cùng chứa điểm).
     pub(crate) fn visible_rect(&self) -> Rect {
         self.clip.map_or(self.rect, |c| intersect(c, self.rect))
     }

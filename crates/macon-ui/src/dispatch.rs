@@ -71,22 +71,25 @@
 //!   không đổi focus), rồi `PointerCapture::begin`. Nhả trên đúng widget đó mà vẫn nằm trong nó là click.
 //! - `click_count` dùng **hẹn giờ 500 ms** của UI (`Context` không có `now()`; hẹn nội bộ không tới app): nhấn
 //!   lần nữa trên cùng widget khi hẹn còn thì đếm tiếp, quá hạn hoặc đổi widget thì về 1.
-//! - Capture và dựng lại khung: khi chốt khung mà chủ capture bị vô hiệu, bị cắt hoàn toàn hoặc không còn
+//! - Capture và dựng lại khung: khi chốt khung mà chủ capture bị vô hiệu, có vùng rỗng hoặc không còn
 //!   trong chỉ mục thì capture bị huỷ và trạng thái nhấn của nó bị xoá (không thì nút bị vô hiệu hay cuộn khỏi
 //!   vùng nhìn rồi bật lại/hiện lại cùng id vẫn phát thông điệp khi nhả nút chuột đã nhấn từ trước).
 //! - Mất focus cửa sổ: huỷ capture, bỏ trạng thái nhấn và chuỗi nhấp. `PointerLeft` không huỷ capture; huỷ
 //!   khi có lần nhấn mới mà capture còn (xem [`crate::capture`]).
 //! - Nút phụ (giữa, phải...), cuộn và `ModifiersChanged` chưa widget nào xử lý nên chuyển tiếp cho app.
 //!
-//! # Widget bị cắt
+//! # Widget có vùng rỗng
 //!
-//! Widget **bị cắt hoàn toàn** (có `clip` mà `rect` giao `clip` rỗng, ví dụ nút cuộn khỏi vùng nhìn của
-//! `ScrollView`) không bấm được (hit-test), **không vào thứ tự focus** (Tab/Shift+Tab, `UiCx::focus`,
-//! `focus_next`/`focus_prev`, thoát focus) nên không nhận Enter/Space, và không có trong `interactive_ids`.
-//! Widget đang focus mà bị cắt hoàn toàn ở khung mới thì **mất focus** (như khi bị vô hiệu: `settle_focus`);
-//! cuộn lại thì focus được lại nhưng không tự lấy lại focus. Tương tự, widget đang giữ pointer capture (nút đang
-//! được nhấn chuột) mà bị cắt hoàn toàn ở một khung thì **mất capture** và trạng thái nhấn (`settle_capture`):
-//! hiện lại trước lúc nhả cũng không phát click. Widget cắt một phần vẫn đủ điều kiện. Chính sách
+//! Widget có **vùng thấy được rỗng** là widget mà `rect` giao `clip` (chỉ `rect` nếu không bị cắt) rộng hoặc cao
+//! bằng 0 (hoặc không hữu hạn): hoặc `rect` đã có một chiều bằng 0 (kể cả không có `clip`, kể cả viewport 0),
+//! hoặc `rect` bị cắt hoàn toàn (ví dụ nút cuộn khỏi vùng nhìn của `ScrollView`). Vùng rỗng không có chỗ để
+//! trỏ vào, nên cả hai trường hợp cùng một chính sách: không bấm được (hit-test; `Rect::contains` đã loại
+//! `rect` kích thước 0), **không vào thứ tự focus** (Tab/Shift+Tab, `UiCx::focus`, `focus_next`/`focus_prev`,
+//! thoát focus) nên không nhận Enter/Space, và không có trong `interactive_ids`.
+//! Widget đang focus mà có vùng rỗng ở khung mới thì **mất focus** (như khi bị vô hiệu: `settle_focus`);
+//! vùng hiện lại thì focus được lại nhưng không tự lấy lại focus. Tương tự, widget đang giữ pointer capture (nút
+//! đang được nhấn chuột) mà có vùng rỗng ở một khung thì **mất capture** và trạng thái nhấn (`settle_capture`):
+//! hiện lại trước lúc nhả cũng không phát click. Widget cắt một phần (còn vùng thấy được) vẫn đủ điều kiện. Chính sách
 //! này tạm đủ khi chưa có cuộn bằng tay: khi U7 cho `ScrollView` cuộn được, focus bằng phím phải cuộn để hiện
 //! đích (WCAG 2.4.7 và 2.4.11) và chính sách này cần xét lại.
 
@@ -169,9 +172,10 @@ pub(crate) struct InputNode<Msg> {
     /// Nhận click hoặc focus (nút bấm, hoặc widget focus được): tham gia đếm nhấp, `interactive_ids` và
     /// kiểm vùng bấm. Chỉ có `cursor_icon` thì là `target` nhưng không `interactive`.
     interactive: bool,
-    /// Bị cắt hoàn toàn (`rect` giao `clip` rỗng): không bấm được, không vào thứ tự focus, không nhận
+    /// Vùng thấy được rỗng (`LayoutNode::visible_rect` rộng hoặc cao 0, hoặc không hữu hạn): do `rect` có một
+    /// chiều bằng 0, hoặc `rect` bị cắt hoàn toàn. Không bấm được, không vào thứ tự focus, không nhận
     /// Enter/Space (xem `//!`).
-    clipped_out: bool,
+    empty: bool,
 }
 
 impl<Msg> InputNode<Msg> {
@@ -267,17 +271,18 @@ impl<Msg: Clone> InputIndex<Msg> {
             }
             let parent = open.last().copied();
             open.push(i);
-            let (rect, clip, clipped_out) =
+            let (rect, clip, empty) =
                 layout
                     .get(&id)
                     .map_or((Rect::default(), None, false), |node| {
                         let visible = node.visible_rect().size;
                         // `!(rộng > 0 && cao > 0)` chứ không phải `rộng <= 0 || cao <= 0`: NaN cũng là rỗng.
+                        // Không xét `clip`: `rect` kích thước 0 mà không bị cắt cũng là vùng rỗng.
                         let empty = !(visible.width > 0.0 && visible.height > 0.0);
-                        (node.rect, node.clip, node.clip.is_some() && empty)
+                        (node.rect, node.clip, empty)
                     });
             let behavior = behavior_of(element.kind());
-            let focusable = element.is_focusable() && !clipped_out;
+            let focusable = element.is_focusable() && !empty;
             let props = element.interaction_props();
             let clickable = matches!(behavior, Behavior::Button { .. });
             let interactive = clickable || focusable;
@@ -300,7 +305,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 cursor: props.cursor.unwrap_or(default_cursor),
                 target: interactive || props.cursor.is_some(),
                 interactive,
-                clipped_out,
+                empty,
             });
         }
         let len = nodes.len();
@@ -367,12 +372,12 @@ impl<Msg> InputIndex<Msg> {
         None
     }
 
-    /// Mọi widget nhận click hoặc focus (không vô hiệu, không bị cắt hoàn toàn), theo thứ tự cây. Nhãn chỉ có
+    /// Mọi widget nhận click hoặc focus (không vô hiệu, không có vùng rỗng), theo thứ tự cây. Nhãn chỉ có
     /// `cursor_icon` không tính.
     pub fn interactive_ids(&self) -> Vec<WidgetId> {
         self.nodes
             .iter()
-            .filter(|n| n.interactive && !n.disabled && !n.clipped_out)
+            .filter(|n| n.interactive && !n.disabled && !n.empty)
             .map(|n| n.id.clone())
             .collect()
     }
@@ -750,18 +755,18 @@ pub(crate) fn window_focus_lost<Msg>(env: &mut Env<'_, Msg>) {
     env.input.keyboard.window_focus_lost();
 }
 
-/// Sau khi dựng khung: chủ capture phải còn trong chỉ mục, không bị vô hiệu và không bị cắt hoàn toàn, không
+/// Sau khi dựng khung: chủ capture phải còn trong chỉ mục, không bị vô hiệu và không có vùng rỗng, không
 /// thì capture bị huỷ và trạng thái nhấn của nó bị xoá. Nếu không, nút bị vô hiệu (hay cuộn khỏi vùng nhìn) rồi
 /// bật lại (hiện lại) cùng id (reconcile giữ state vì id và loại không đổi) vẫn phát thông điệp khi nhả nút
-/// chuột đã nhấn từ trước. Bị cắt hoàn toàn được coi như không còn tương tác được, cùng chính sách với focus
-/// (mục "Widget bị cắt" ở `//!`); cắt một phần thì capture giữ nguyên.
+/// chuột đã nhấn từ trước. Vùng rỗng (kể cả bị cắt hoàn toàn) được coi như không còn tương tác được, cùng chính sách với focus
+/// (mục "Widget có vùng rỗng" ở `//!`); cắt một phần thì capture giữ nguyên.
 pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) {
     let Some(owner) = runtime.capture().owner().cloned() else {
         return;
     };
     if index
         .node(&owner)
-        .is_none_or(|node| node.disabled || node.clipped_out)
+        .is_none_or(|node| node.disabled || node.empty)
     {
         runtime.capture_mut().release(&owner);
         set_pressed(runtime, &owner, false);
@@ -989,7 +994,7 @@ mod tests {
             cursor: CursorIcon::Default,
             target: focusable,
             interactive: focusable,
-            clipped_out: false,
+            empty: false,
         }
     }
 

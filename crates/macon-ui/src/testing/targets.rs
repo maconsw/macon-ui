@@ -25,7 +25,7 @@ pub struct TargetIssue {
 /// `ScrollView`): hộp 40 x 40 chỉ lộ ra 4 x 40 thì đo 4 x 40. Hệ quả: kết quả phụ thuộc vị trí cuộn lúc
 /// kiểm, nên kiểm ở đúng vị trí cuộn muốn bảo đảm. Trả các widget vi phạm theo thứ tự đầu vào; id không có
 /// trong `layout` bị báo với kích thước `0 x 0`, widget bị cắt hoàn toàn với một chiều bằng 0
-/// (`Harness::interactive_ids` đã bỏ widget bị cắt hoàn toàn vì chúng không bấm được). Lấy danh sách `interactive` bằng `Harness::interactive_ids`.
+/// (`Harness::interactive_ids` đã bỏ widget có vùng rỗng, tức rect kích thước 0 hoặc bị cắt hoàn toàn, vì chúng không bấm được). Lấy danh sách `interactive` bằng `Harness::interactive_ids`.
 pub fn audit_targets(layout: &LayoutTree, interactive: &[WidgetId], min: f32) -> Vec<TargetIssue> {
     interactive
         .iter()

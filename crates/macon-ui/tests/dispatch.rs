@@ -2211,6 +2211,155 @@ fn audit_targets_measures_the_visible_hit_area_not_the_layout_box() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Widget có vùng rỗng (kích thước 0), có hoặc không có clip
+// ---------------------------------------------------------------------------------------------
+
+/// Codex u6-r5 (nên sửa): chính sách "vùng rỗng không nhận focus/điểm trỏ/Enter/Space" áp cho mọi widget mà
+/// `rect` giao `clip` rộng hoặc cao bằng 0, không chỉ widget bị cắt: `rect` kích thước 0 mà `clip` là `None`
+/// (trước đây vẫn vào thứ tự focus) cũng là vùng rỗng.
+///
+/// Cột `a`, `b` (cỡ `w` x `hgt`), `c`; khi `scrolled` thì cả ba nằm trong một `ScrollView` đủ lớn (nên `clip` là
+/// `Some` mà không cắt gì).
+fn with_sized_b(w: f32, hgt: f32, scrolled: bool) -> Element<Msg> {
+    let item = |name: &'static str, w: f32, hgt: f32| {
+        button(name)
+            .width(Length::Fixed(w))
+            .height(Length::Fixed(hgt))
+    };
+    let items = vec![
+        item("a", 100.0, 20.0),
+        item("b", w, hgt),
+        item("c", 100.0, 20.0),
+    ];
+    if scrolled {
+        column(vec![
+            Element::scroll_view(items)
+                .with_key("sv")
+                .width(Length::Fixed(100.0))
+                .height(Length::Fixed(200.0)),
+        ])
+    } else {
+        column(items)
+    }
+}
+
+/// Id của `name` trong `with_sized_b`.
+fn sized_id(name: &str, scrolled: bool) -> WidgetId {
+    if scrolled { inner(name) } else { id(name) }
+}
+
+const EMPTY_SIZES: [(f32, f32); 3] = [(0.0, 10.0), (10.0, 0.0), (0.0, 0.0)];
+
+#[test]
+fn a_zero_sized_widget_is_not_focusable_or_clickable_with_or_without_a_clip() {
+    for scrolled in [false, true] {
+        for (w, hgt) in EMPTY_SIZES {
+            let case = format!("{w} x {hgt}, scrolled = {scrolled}");
+            let (a, b, c) = (
+                sized_id("a", scrolled),
+                sized_id("b", scrolled),
+                sized_id("c", scrolled),
+            );
+            let mut h = harness(with_sized_b(w, hgt, scrolled));
+            let node = h.layout().get(&b).expect("`b` có trong layout");
+            assert!(
+                node.rect.size.width == 0.0 || node.rect.size.height == 0.0,
+                "{case}: layout phải cho `b` một chiều bằng 0: {:?}",
+                node.rect
+            );
+            assert_eq!(node.clip.is_some(), scrolled, "{case}");
+            let origin = node.rect.origin;
+            assert_eq!(h.interactive_ids(), [a.clone(), c.clone()], "{case}");
+            for expected in [&a, &c, &a] {
+                h.press("Tab");
+                assert_eq!(h.focused().as_ref(), Some(expected), "{case}: Tab bỏ `b`");
+            }
+            h.press("Shift+Tab");
+            assert_eq!(h.focused(), Some(c.clone()), "{case}");
+            // `UiCx::focus` từ chối `b`.
+            h.post([Msg::FocusB]);
+            assert_eq!(h.app().focus_results, [false], "{case}");
+            assert_eq!(h.focused(), Some(c.clone()), "{case}");
+            // Không nhận điểm trỏ ở chính góc của nó.
+            h.click_at(origin);
+            assert!(
+                !h.app().msgs.contains(&Msg::Press("b")),
+                "{case}: {:?}",
+                h.app().msgs
+            );
+        }
+    }
+}
+
+#[test]
+fn a_focused_widget_that_shrinks_to_zero_loses_the_focus_and_enter_space_do_nothing() {
+    for scrolled in [false, true] {
+        for (w, hgt) in EMPTY_SIZES {
+            let case = format!("{w} x {hgt}, scrolled = {scrolled}");
+            let b = sized_id("b", scrolled);
+            let mut h = harness(with_sized_b(100.0, 20.0, scrolled));
+            h.click(&b);
+            assert_eq!(h.focused(), Some(b.clone()), "{case}");
+            assert_eq!(h.app().msgs, [Msg::Press("b")], "{case}");
+            h.app_mut().tree = with_sized_b(w, hgt, scrolled);
+            h.render();
+            assert_eq!(h.focused(), None, "{case}: mất focus khi vùng rỗng");
+            h.press("Enter");
+            h.key(NamedKey::Space);
+            assert_eq!(h.app().msgs, [Msg::Press("b")], "{case}: không kích hoạt");
+            // Lớn lại: focus được lại nhưng không tự lấy lại focus.
+            h.app_mut().tree = with_sized_b(100.0, 20.0, scrolled);
+            h.render();
+            assert_eq!(h.focused(), None, "{case}");
+            assert_eq!(h.interactive_ids().len(), 3, "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_press_survives_neither_a_zero_sized_frame_nor_the_rebuild_that_restores_it() {
+    let b = id("b");
+    let mut h = harness(with_sized_b(100.0, 20.0, false));
+    let p = center(h.rect_of(&b).expect("`b` có trong layout"));
+    down(&mut h, p);
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&b));
+    h.app_mut().tree = with_sized_b(0.0, 20.0, false);
+    h.render();
+    assert_eq!(h.ui_app().runtime().capture().owner(), None);
+    assert!(!h.ui_app().runtime().state(&b).unwrap().pressed);
+    h.app_mut().tree = with_sized_b(100.0, 20.0, false);
+    h.render();
+    up(&mut h, p);
+    assert!(h.app().msgs.is_empty(), "{:?}", h.app().msgs);
+}
+
+/// Viewport 0 là đầu vào layout hợp lệ: các nút `Fill` có cỡ 0 nên không có gì để focus hay bấm.
+#[test]
+fn nothing_is_focusable_or_clickable_in_a_zero_viewport() {
+    let fill = |name: &'static str| {
+        button(name)
+            .width(Length::Fill(1.0))
+            .height(Length::Fill(1.0))
+    };
+    let mut h = Harness::new(
+        Demo::new(column(vec![fill("a"), fill("b")])),
+        Size::new(0.0, 0.0),
+    );
+    for name in ["a", "b"] {
+        let r = h.rect_of(&id(name)).expect("có trong layout");
+        assert!(r.size.width == 0.0 || r.size.height == 0.0, "{name}: {r:?}");
+    }
+    assert!(h.interactive_ids().is_empty());
+    h.press("Tab");
+    h.press("Shift+Tab");
+    assert_eq!(h.focused(), None);
+    h.press("Enter");
+    h.key(NamedKey::Space);
+    h.click_at(Point::new(0.0, 0.0));
+    assert!(h.app().msgs.is_empty(), "{:?}", h.app().msgs);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Nhãn chỉ có cursor_icon: là đích con trỏ, không phải widget tương tác
 // ---------------------------------------------------------------------------------------------
 
