@@ -1386,7 +1386,8 @@ fn scroll_by<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, delta: f32) -> 
     scroll_to(env, node, current + delta)
 }
 
-/// `Scroll` (con lăn, touchpad): leo từ nút trên cùng dưới con trỏ lên các tổ tiên; widget trong cùng **còn cuộn được
+/// `Scroll` (con lăn, touchpad): leo lên các tổ tiên từ điểm bắt đầu do `pointer_target` quyết định (thanh cuộn của một
+/// `ScrollView`: chính `ScrollView` đó; không thì nút trên cùng dưới con trỏ); widget trong cùng **còn cuộn được
 /// theo sự kiện đó** nhận nó, đã tới đầu/cuối thì chuyển ra tổ tiên ngoài hơn; không ai nhận thì chuyển tiếp cho app như
 /// trước. Hai loại widget nhận:
 ///
@@ -1411,15 +1412,20 @@ pub(crate) fn scroll<Msg: Clone>(
     let vertical = change.is_finite() && change != 0.0;
     let index = env.index;
     let lo = index.range().start;
-    // Con trỏ trên thanh cuộn của `ScrollView` tổ tiên: thanh tab bên dưới bị che, sự kiện đi thẳng lên `ScrollView`.
-    let covered = matches!(pointer_target(index, position), PointerTarget::Scrollbar(_));
-    let mut current = index.top_at(position);
+    // Điểm bắt đầu leo theo `pointer_target` (cùng quy tắc che với hover, nhấn, nhả): trên thanh cuộn của một
+    // `ScrollView` thì chính `ScrollView` đó (thanh vẽ đè lên mọi thứ bên dưới, kể cả `ScrollView` trong và thanh tab, nên
+    // chúng không bao giờ được xét); ngoài dải thì nút trên cùng, không phải `Widget(node)`: `hit` leo lên nút bấm được
+    // gần nhất và sẽ bỏ qua `ScrollView` không focus được nằm giữa (`the_wheel_reaches_a_scroll_view_inside_a_cursor_region`).
+    let mut current = match pointer_target(index, position) {
+        PointerTarget::Scrollbar(node) => index.by_id.get(&node.id).copied(),
+        PointerTarget::Widget(_) | PointerTarget::None => index.top_at(position),
+    };
     while let Some(i) = current {
         let node = &index.nodes[i];
         if !node.disabled {
             match &node.behavior {
                 Behavior::TabBar(bar) => {
-                    if let Some(frame) = env.frames.get(&node.id).filter(|_| !covered) {
+                    if let Some(frame) = env.frames.get(&node.id) {
                         let strip = frame.strip.rescrolled(scroll_offset(env.runtime, &node.id));
                         if let TabResponse::Scroll(offset) = bar.wheel(&strip, delta) {
                             if env.runtime.set_scroll_offset(&node.id, offset) {

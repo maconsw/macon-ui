@@ -1777,6 +1777,51 @@ fn overlapping_scrollbars_of_nested_scroll_views_go_to_the_one_painted_last() {
     mouse_tree(&mut h, ButtonState::Released, pt(197.0, 50.0));
 }
 
+/// Codex u7-r6: dải thanh cuộn của `ScrollView` ngoài vẽ đè lên `ScrollView` trong, nên con lăn trên dải đi tới ngoài
+/// (đích `Scrollbar(outer)` của `pointer_target`), không tới trong dù trong còn cuộn được.
+#[test]
+fn the_wheel_on_an_outer_scroll_bar_scrolls_the_outer_view_not_the_inner_one_under_it() {
+    let mut h = Harness::new(Tree(nested_same_width()), VIEWPORT);
+    // Ngoài dải (x = 100, trên trong): trong nhận như thường.
+    h.scroll_at(pt(100.0, 50.0), -5.0);
+    assert_eq!(nested_offsets(&h), (100.0, 0.0), "ngoài dải: trong cuộn");
+    let over_bar = pt(197.0, 10.0); // con trượt của cả hai chồng nhau (xem test trên)
+    // Ngoài ở đầu, không cuộn lên được: không chuyển vào `ScrollView` trong đang bị dải che (trong cuộn lên được), mà đi
+    // tiếp ra app.
+    h.scroll_at(over_bar, 1.0);
+    assert_eq!(
+        nested_offsets(&h),
+        (100.0, 0.0),
+        "trên dải ngoài, ngoài hết chỗ cuộn: trong vẫn không nhận"
+    );
+    h.scroll_at(over_bar, -5.0);
+    assert_eq!(
+        nested_offsets(&h),
+        (100.0, 100.0),
+        "trên dải ngoài: ngoài cuộn dù trong còn cuộn được (200 dp nữa)"
+    );
+}
+
+/// Đối chứng: `ScrollView` không focus được nằm trong vùng bấm được/có `cursor_icon` (đích con trỏ `Widget` là vùng ngoài)
+/// vẫn nhận con lăn: điểm bắt đầu leo không được bỏ qua nút nằm giữa nút trên cùng và đích con trỏ.
+#[test]
+fn the_wheel_reaches_a_scroll_view_inside_a_cursor_region() {
+    let tree = El::column(vec![
+        El::column(vec![
+            El::scroll_view(vec![filler(400.0)])
+                .with_key("inner")
+                .width(Length::Fixed(150.0))
+                .height(Length::Fixed(100.0)),
+        ])
+        .with_key("region")
+        .cursor_icon(CursorIcon::Pointer),
+    ]);
+    let mut h = Harness::new(Tree(tree), VIEWPORT);
+    h.scroll_at(pt(50.0, 50.0), -5.0);
+    let inner = WidgetId::from_keys(["region", "inner"]);
+    assert_eq!(h.ui_app().runtime().scroll_offset(&inner), Some(100.0));
+}
+
 fn mouse_tree(h: &mut Harness<Tree>, state: ButtonState, position: Point) {
     h.send(PlatformEvent::PointerButton {
         button: PointerButton::Primary,
