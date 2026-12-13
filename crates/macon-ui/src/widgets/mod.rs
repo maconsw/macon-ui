@@ -13,8 +13,10 @@
 //! 5. một nhánh trong `match` của `paint.rs`;
 //! 6. một nhánh trong `match` của `dispatch.rs`.
 //!
-//! Chỗ 5 và 6 chỉ áp dụng khi `paint.rs`/`dispatch.rs` đã có `match` trên `ElementKind` (hiện chưa:
-//! `paint` còn giữ chỗ, `dispatch` là khung rỗng; U4 và U6 thêm). Cộng thêm một dòng `pub mod <tên>;` ở
+//! Chỗ 5 chỉ áp dụng khi `paint.rs` đã có `match` trên `ElementKind` (hiện chưa: `paint` còn giữ chỗ, U4
+//! thêm). Chỗ 6 là hàm `behavior_of` của `dispatch.rs` (U6): nhánh trả `Behavior` của widget (nút: phát
+//! thông điệp khi nhấp hoặc Enter/Space); widget cần phím hoặc con trỏ riêng thêm biến thể `Behavior` và
+//! nhánh ở `handles_key`/`key_action`. Cộng thêm một dòng `pub mod <tên>;` ở
 //! cuối tệp này. Các `match` ở trên cố ý **không có nhánh `_`** để thiếu nhánh là lỗi biên dịch.
 //!
 //! Ghi chú thay đổi API vào `changes/<WP>.md` (mỗi WP một tệp), mọi mục `pub` có `///` bắt đầu bằng
