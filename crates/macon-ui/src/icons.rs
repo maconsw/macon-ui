@@ -44,14 +44,17 @@ const MENU_MIN_PX: f32 = 5.0;
 /// Cạnh tối thiểu (pixel) để vẽ `+`: nét 1 pixel và mỗi nhánh dài ít nhất 1 pixel mỗi phía.
 const PLUS_MIN_PX: f32 = 3.0;
 
-/// Đặt một đoạn dài `len` (pixel, số nguyên) quanh tâm `centre` (pixel) trong `[lo, hi]` (pixel nguyên,
-/// `lo < hi`, hữu hạn và trong `[-MAX_DIMENSION, MAX_DIMENSION]`): làm tròn vào lưới, kẹp để nằm trọn trong
-/// khoảng. Dùng `min`/`max` (không dùng `f32::clamp`, vốn panic khi cận đảo) nên không bao giờ panic.
-/// Trả `(đầu, cuối)`.
-fn place(centre: f32, len: f32, lo: f32, hi: f32) -> (f32, f32) {
-    let len = len.max(1.0).min(hi - lo);
-    let a = (centre - len / 2.0).round().max(lo).min(hi - len);
-    (a, a + len)
+/// Đặt một đoạn dài `len` (pixel, số nguyên) ở giữa `[lo, hi]` (pixel nguyên, `lo < hi`, hữu hạn và trong
+/// `[-MAX_DIMENSION, MAX_DIMENSION]`): làm tròn vào lưới, kẹp để nằm trọn trong khoảng. Làm tròn trong toạ độ CỤC
+/// BỘ của khoảng (gốc ở `lo`) rồi cộng `lo` lại: `f32::round` làm tròn nửa ra xa số 0 nên làm tròn trong toạ độ
+/// toàn cục sẽ cho kết quả khác nhau khi dịch khoảng qua mốc 0; ở đây hình học tương đối so với `lo` bất biến khi
+/// dịch cả ô đi một số nguyên pixel. Dùng `min`/`max` (không dùng `f32::clamp`, vốn panic khi cận đảo) nên không
+/// bao giờ panic. Trả `(đầu, cuối)`.
+fn place(len: f32, lo: f32, hi: f32) -> (f32, f32) {
+    let span = hi - lo;
+    let len = len.max(1.0).min(span);
+    let offset = ((span - len) / 2.0).round().max(0.0).min(span - len);
+    (lo + offset, lo + offset + len)
 }
 
 /// Experimental: Tên icon trong bộ tạm.
@@ -236,7 +239,6 @@ impl Icon {
         {
             return;
         }
-        let (mid_x, mid_y) = ((px_x0 + px_x1) / 2.0, (px_y0 + px_y1) / 2.0);
         let stroke = (STROKE_DP * scale).round().clamp(1.0, MAX_DIMENSION);
         let mut fill = |left: f32, top: f32, rt: f32, bot: f32| {
             if rt > left && bot > top {
@@ -267,10 +269,10 @@ impl Icon {
                     .max(PLUS_MIN_PX)
                     .min(span_x.min(span_y));
                 let stroke = stroke.min(mark - 2.0); // `mark >= 3` nên `stroke >= 1`.
-                let (x0, x1) = place(mid_x, mark, px_x0, px_x1);
-                let (y0, y1) = place(mid_y, mark, px_y0, px_y1);
-                let (h0, _) = place(mid_y, stroke, px_y0, px_y1);
-                let (v0, _) = place(mid_x, stroke, px_x0, px_x1);
+                let (x0, x1) = place(mark, px_x0, px_x1);
+                let (y0, y1) = place(mark, px_y0, px_y1);
+                let (h0, _) = place(stroke, px_y0, px_y1);
+                let (v0, _) = place(stroke, px_x0, px_x1);
                 // Giữ cho mỗi nhánh dài ít nhất 1 pixel dù làm tròn lệch tâm.
                 let h0 = h0.max(y0 + 1.0).min(y1 - 1.0 - stroke);
                 let h1 = h0 + stroke;
@@ -285,7 +287,7 @@ impl Icon {
                     return;
                 }
                 let mark = (side_px * MARK_RATIO).round().max(1.0);
-                let (x0, x1) = place(mid_x, mark, px_x0, px_x1);
+                let (x0, x1) = place(mark, px_x0, px_x1);
                 // Nét co lại nếu ba thanh và hai khe 1 pixel không vừa; bước giữa hai thanh luôn lớn hơn nét
                 // ít nhất 1 pixel (có khe) và ba thanh vừa khít trong `rect`.
                 let bar = stroke.min(((span_y - 2.0) / 3.0).floor());
@@ -294,7 +296,7 @@ impl Icon {
                     .max(bar + 1.0)
                     .min(((span_y - bar) / 2.0).floor());
                 let total = 2.0 * step + bar;
-                let top = (mid_y - total / 2.0).round().max(px_y0).min(px_y1 - total);
+                let (top, _) = place(total, px_y0, px_y1);
                 for i in 0..3 {
                     let t = top + step * i as f32;
                     fill(x0, t, x1, t + bar);

@@ -455,6 +455,59 @@ fn plus_has_four_distinct_arms_in_every_cell_from_three_pixels() {
     }
 }
 
+/// Hình học tương đối của các hình chữ nhật so với pixel nguyên đầu tiên của ô (góc ô làm tròn lên), tính bằng
+/// pixel nguyên, đã sắp xếp.
+fn relative_px(list: &DisplayList, cell: Rect, scale: f32) -> Vec<[i64; 4]> {
+    let mut v: Vec<[i64; 4]> = rects(list)
+        .iter()
+        .map(|r| {
+            let Rect { origin, size } = r.rect;
+            [
+                origin.x * scale - (cell.origin.x * scale).ceil(),
+                origin.y * scale - (cell.origin.y * scale).ceil(),
+                size.width * scale,
+                size.height * scale,
+            ]
+            .map(|px| {
+                assert!((px - px.round()).abs() < EPS, "{px} không phải số nguyên");
+                px.round() as i64
+            })
+        })
+        .collect();
+    v.sort_unstable();
+    v
+}
+
+#[test]
+fn rect_icons_keep_their_shape_when_the_cell_moves_by_whole_pixels() {
+    // Ca Codex r4: làm tròn nửa ra xa số 0 trong toạ độ toàn cục làm `Plus` đổi hình khi dịch ô qua mốc 0
+    // (ô 16 dp, scale 2: nhánh dọc lệch 1 px). Dịch là bội của 4 dp nên `dp * scale` là số nguyên chính xác.
+    for icon in [Icon::Plus, Icon::Menu] {
+        for scale in [1.0_f32, 1.25, 1.5, 2.0, 3.0] {
+            for (w, h) in [
+                (16.0, 16.0),
+                (12.0, 16.0),
+                (20.0, 14.0),
+                (7.0, 9.0),
+                (24.0, 24.0),
+            ] {
+                for base_x in [0.0_f32, 8.0, 5.5] {
+                    let base = rect(base_x, base_x, w, h);
+                    let expected = relative_px(&paint(icon, base, scale), base, scale);
+                    for shift in [-48.0_f32, -32.0, -16.0, -8.0, -4.0, 4.0, 8.0, 16.0] {
+                        let moved = rect(base_x + shift, base_x - shift, w, h);
+                        assert_eq!(
+                            relative_px(&paint(icon, moved, scale), moved, scale),
+                            expected,
+                            "{icon:?} x{scale} {w}x{h} từ {base_x} dịch {shift}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn plus_in_a_cell_under_three_pixels_draws_nothing() {
     for side in [0.5_f32, 1.0, 2.0, 2.9] {
