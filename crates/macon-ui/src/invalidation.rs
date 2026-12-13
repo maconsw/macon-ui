@@ -1,0 +1,1278 @@
+//! Hợp đồng Invalidation của retained UI (experimental; ADR 0017 QĐ-1, QĐ-2, QĐ-3 phần quy tắc, QĐ-6).
+//!
+//! Module này chỉ là **hợp đồng và hàm thuần**: kiểu [`Invalidation`], hàm phân loại thay đổi của một node
+//! thành bit, và các điều khoản mà mọi WP sau phải giữ. `UiApp` chưa dùng nó: hành vi của runtime, layout
+//! và vẽ **không đổi** (vẫn dựng lại và vẽ cả cây mỗi lần `view`). U-R2 mới gọi hàm phân loại trong
+//! rebuild, U-R3 mới có cờ bẩn và lan truyền.
+//!
+//! # Các bit ([`Invalidation`])
+//!
+//! Một bitset 4 bit: tập việc phải **tính lại** cho một node. Các bit kết hợp với nhau; bit **không** tự suy
+//! ra bit khác, hệ quả giữa các node và giữa các pha do quy tắc lan truyền (mục dưới) quyết.
+//!
+//! | Bit | Nghĩa | Ai sinh |
+//! |---|---|---|
+//! | [`PAINT`](Invalidation::PAINT) | phát lại lệnh vẽ của **chính** node | thuộc tính vẽ, state hover/press, hình học đổi sau layout |
+//! | [`COMPOSITE`](Invalidation::COMPOSITE) | chỉ biến đổi hoặc độ mờ của lớp | **chưa có nguồn sinh**; giữ chỗ cho E-C4 |
+//! | [`LAYOUT`](Invalidation::LAYOUT) | đo lại và đặt lại node | thuộc tính layout, nội dung chữ, kiểu chữ |
+//! | [`STRUCTURE`](Invalidation::STRUCTURE) | danh sách con đổi (thêm, bớt, đổi thứ tự) hoặc đổi loại | reconcile |
+//!
+//! # Phân loại thuộc tính → bit (QĐ-2)
+//!
+//! Hàm phân loại so **nông** (chỉ thuộc tính của chính node, không đệ quy vào con) và dùng `match` /
+//! destructuring **đầy đủ**, không có nhánh `_` hay `..`. Trong crate `#[non_exhaustive]` không có tác dụng,
+//! nên thêm biến thể `ElementKind` hay thêm trường vào `StyleProps`, `LayoutProps`, `WidgetState` mà chưa
+//! phân loại thì **không biên dịch được**. Đó là cách ép hợp đồng mà không phải dựa vào review.
+//!
+//! | Thay đổi (cùng `WidgetId`) | Bit trên node |
+//! |---|---|
+//! | `tag` khác | `STRUCTURE` (node và cả cây con bị reset, quy tắc 5 ở [`runtime`](crate::runtime)) |
+//! | `key` khác | không phân loại: là id khác (một node bị xoá, một node được thêm) |
+//! | con thêm, bớt, hoặc đổi thứ tự | `STRUCTURE` trên **cha** |
+//! | trường bất kỳ của [`LayoutProps`], hoặc `padding` có/không đặt tường minh | `LAYOUT` |
+//! | `Label.text`, `Button.label` | `LAYOUT \| PAINT` |
+//! | `Button.on_press`: `Some` ↔ `None` | `PAINT` |
+//! | `Button.on_press`: giá trị `Msg` khác | không bit nào (chỉ mục input dựng lại mỗi lần cây được thay) |
+//! | `StyleProps.text`, `StyleProps.wrap` | `LAYOUT \| PAINT` |
+//! | `StyleProps.color`, `border`, `radius`, `tone`, `disabled`, `surface` | `PAINT` |
+//! | `WidgetState.hovered`, `pressed` | `PAINT` |
+//! | `WidgetState.scroll_offset` | `LAYOUT` (chỉ dời vị trí con, không đo lại chữ) |
+//! | theme | `LAYOUT \| PAINT` toàn cây |
+//! | viewport | `LAYOUT` toàn cây |
+//! | `scale_factor` | `LAYOUT \| PAINT` toàn cây (xem ghi chú dưới) |
+//! | thế hệ chữ (font, generic) | `LAYOUT \| PAINT` toàn cây |
+//!
+//! Ghi chú:
+//! - `StyleProps.surface` chỉ cho bit `PAINT` trên **chính node**. Màu chữ của con cháu phụ thuộc nền của tổ
+//!   tiên (phụ thuộc vẽ khai báo, quy tắc 4 dưới đây) nên việc đánh dấu con cháu là việc của lan truyền (U-R3),
+//!   không phải của hàm phân loại nông.
+//! - `STRUCTURE` do thêm/bớt/đổi thứ tự con là bit **trên cha**; việc nó kéo theo `LAYOUT` trên cha và việc con
+//!   mới mang `LAYOUT | PAINT` thuộc quy tắc 5 dưới đây.
+//! - `scale_factor` cho thêm `PAINT` so với bảng gốc của ADR (chỉ `LAYOUT`): phép snap theo pixel nằm ở pha vẽ
+//!   và rect tính bằng dp không đổi, nên nếu chỉ có `LAYOUT` thì không có gì sinh `PAINT` (bit không tự suy ra
+//!   bit) trong khi bảng kích hoạt canvas K4 yêu cầu painter chạy lại. Tập bit sinh ra là cận dưới, dư bit chỉ
+//!   tốn hiệu năng còn thiếu bit là lỗi đúng-sai, nên chọn cận an toàn. Cần sửa lại hàng này trong ADR.
+//! - `InteractionProps`, `focused` của `WidgetState`, canvas (`paint_key`), cuộn có giới hạn: chưa có trong mã.
+//!   WP thêm chúng phải thêm hàng vào bảng này và nhánh vào hàm phân loại; destructuring đầy đủ bắt buộc điều
+//!   đó với trường mới của `WidgetState`/`StyleProps`/`LayoutProps` và biến thể mới của `ElementKind`.
+//!
+//! Số thực so bằng `PartialEq` của `f32`: `NaN` không bằng chính nó nên luôn cho bit (dư bit, không bao giờ
+//! thiếu bit).
+//!
+//! # Quy tắc lan truyền (QĐ-3; hợp đồng cho U-R3, U-L1..L3)
+//!
+//! 1. **Lên (cắt sớm):** node có `LAYOUT` được đo lại. Nếu kích thước tự nhiên và kích thước cuối dưới **cùng**
+//!    ràng buộc không đổi, cha **không** bị đánh dấu; ngược lại cha nhận `LAYOUT`. Cha `Fixed` hấp thụ.
+//! 2. **Xuống (theo ràng buộc):** cha layout lại thì giao ràng buộc mới cho con; con có cùng ràng buộc và thuộc
+//!    tính thì giữ kết quả. Nếu chỉ vị trí dời, cả cây con được dời toạ độ (không đo lại) và nhận `PAINT`.
+//! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content` hoặc `clip` khác khung trước nhận `PAINT`.
+//! 4. **Phụ thuộc vẽ khai báo** (danh sách đóng; thêm phụ thuộc phải sửa ADR hoặc module này): `surface` của tổ
+//!    tiên → màu chữ của con cháu tới node có `surface` riêng; focus → node cũ, node mới và segment vòng focus;
+//!    `clip` của tổ tiên → con cháu; thế hệ chữ, theme, scale → toàn cây.
+//! 5. **`STRUCTURE`** trên cha ⇒ `LAYOUT` trên cha. Node bị xoá để lại vùng hỏng là rect cũ. Node bị reset (đổi
+//!    loại) coi như xoá rồi thêm, và node mới mang `LAYOUT | PAINT`.
+//! 6. **`COMPOSITE`** không lan sang layout hay paint.
+//! 7. **Bất biến:** sau lan truyền, kết quả incremental **bằng** kết quả tính toàn bộ (`LayoutTree ==`,
+//!    `DisplayList ==`). Thiếu một phụ thuộc là lỗi đúng-sai, không phải lỗi hiệu năng.
+//!
+//! # Điều khoản H1–H8 (QĐ-6; ràng buộc U6, U7, U-CANVAS, U-LIST, U-TABS, U-OVERLAY, U8b)
+//!
+//! - **H1.** Module này có `Invalidation` và hàm phân loại với `match`/destructuring đầy đủ. WP thêm biến thể
+//!   hay trường mới thì sửa hàm phân loại và thêm hàng test trong cùng PR.
+//! - **H2.** Canvas **không** được hứa "painter được gọi mỗi khung". Painter chạy lại **đúng và chỉ** theo bảng
+//!   kích hoạt K1–K8 của ADR 0017 QĐ-6.1; cách **duy nhất** để app ép chạy lại là đổi `paint_key`. Rustdoc của
+//!   `Canvas` (U-CANVAS) phải nói rõ từ bản đầu: app đọc thời gian trong painter sẽ sai.
+//! - **H3.** Paint **phân rã theo node**: lệnh vẽ của một node chỉ phụ thuộc thuộc tính của nó, `LayoutNode`
+//!   của nó, `WidgetState` của nó, đầu vào vẽ và các phụ thuộc khai ở quy tắc 4. Không đọc state của anh em.
+//! - **H4.** Lớp vẽ ngoài thứ tự cây (vòng focus, thanh cuộn, scrim, popup) phát thành **segment riêng có vai
+//!   trò**, để vùng hỏng của chúng không kéo cả cây.
+//! - **H5.** State widget chỉ được đổi qua setter `pub(crate)` trả `bool` "có đổi", và setter đánh dấu bit
+//!   (mẫu có sẵn ở U6: `set_focus`, `set_hover`). Trường mới của `WidgetState` phải có hàng trong bảng và nhánh
+//!   trong `classify_state`; `state_mut` công khai đổi state mà runtime không biết là lỗ hổng cần đóng (U-R3).
+//! - **H6.** Mục danh sách, tab, hàng terminal có `key`. Con không khoá định danh theo vị trí (quy tắc 3 ở
+//!   [`runtime`](crate::runtime)): chèn ở đầu làm trượt id và cache của các anh em sau. Kết quả vẫn đúng, chỉ
+//!   trượt cache.
+//! - **H7.** Phương thức mới của `UiHost` (trait công khai) **phải có cài đặt mặc định**; thêm phương thức bắt
+//!   buộc là phá API.
+//! - **H8.** `view` và painter là hàm thuần: không I/O, không đọc đồng hồ, không đọc trạng thái chia sẻ ngoài giá
+//!   trị đã bắt khi dựng `view`. Nhờ vậy incremental so được với đường toàn bộ.
+//!
+//! # Chi phí
+//!
+//! Phân loại một cặp node không cấp phát (chỉ so sánh, không có `Vec`/`String`/`Box`): O(số con) cho so khoá
+//! con cộng O(độ dài chữ) khi nhãn có chữ; mọi thuộc tính còn lại là O(1) mỗi trường. Cả cây là O(N). Số đo
+//! thật ở `docs/research/ui-invalidation.md`.
+
+use crate::components::{Element, ElementKind, StyleProps};
+use crate::layouts::LayoutProps;
+use crate::runtime::WidgetState;
+use core::fmt;
+use core::ops::{BitOr, BitOrAssign};
+
+/// Experimental: Tập việc phải tính lại cho một node. Các bit kết hợp với nhau (`|`, [`union`](Self::union)) và
+/// **không** tự suy ra bit khác; hệ quả do quy tắc lan truyền quyết (xem tài liệu module).
+///
+/// Là kiểu `Copy` 1 byte. Nơi **sinh** bit là nội bộ crate; kiểu công khai để thống kê và test của app đọc.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Invalidation(u8);
+
+impl Invalidation {
+    /// Experimental: Không việc gì phải làm.
+    pub const NONE: Self = Self(0);
+    /// Experimental: Phát lại lệnh vẽ của chính node.
+    pub const PAINT: Self = Self(1 << 0);
+    /// Experimental: Chỉ biến đổi hoặc độ mờ của lớp; không layout, không paint lại nội dung. **Chưa có nguồn
+    /// sinh**: bit giữ chỗ cho E-C4, thêm nguồn sau không phá API.
+    pub const COMPOSITE: Self = Self(1 << 1);
+    /// Experimental: Đo lại và đặt lại node.
+    pub const LAYOUT: Self = Self(1 << 2);
+    /// Experimental: Danh sách con đổi (thêm, bớt, đổi thứ tự) hoặc node đổi loại.
+    pub const STRUCTURE: Self = Self(1 << 3);
+
+    /// Experimental: Hợp của hai tập.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// Experimental: `self` chứa mọi bit của `other` (`contains(NONE)` luôn đúng).
+    #[must_use]
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// Experimental: `self` và `other` có ít nhất một bit chung.
+    #[must_use]
+    pub const fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
+    /// Experimental: Không có bit nào.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+}
+
+impl BitOr for Invalidation {
+    type Output = Self;
+
+    fn bitor(self, rhs: Self) -> Self {
+        self.union(rhs)
+    }
+}
+
+impl BitOrAssign for Invalidation {
+    fn bitor_assign(&mut self, rhs: Self) {
+        *self = self.union(rhs);
+    }
+}
+
+impl fmt::Debug for Invalidation {
+    // In tên bit (`NONE`, `PAINT | LAYOUT`) thay cho số thô để thông báo lỗi test đọc được.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.is_empty() {
+            return f.write_str("NONE");
+        }
+        let names = [
+            (Self::PAINT, "PAINT"),
+            (Self::COMPOSITE, "COMPOSITE"),
+            (Self::LAYOUT, "LAYOUT"),
+            (Self::STRUCTURE, "STRUCTURE"),
+        ];
+        let mut first = true;
+        for (bit, name) in names {
+            if self.contains(bit) {
+                if !first {
+                    f.write_str(" | ")?;
+                }
+                f.write_str(name)?;
+                first = false;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `LAYOUT | PAINT`: nhãn đổi chữ hoặc kiểu chữ.
+const LAYOUT_PAINT: Invalidation = Invalidation::LAYOUT.union(Invalidation::PAINT);
+
+/// Thay đổi ở cấp cửa sổ hoặc môi trường, không thuộc về một node (hàng "toàn cây" của bảng QĐ-2).
+///
+/// `match` trên enum này không có `_` nên thêm một nguồn thay đổi toàn cục mà chưa phân loại không biên dịch
+/// được. Phạm vi là **toàn cây**: mọi node phải nhận bit này.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "hợp đồng của U-R2a; U-R3 sinh bit từ các nguồn này"
+)]
+pub(crate) enum EnvChange {
+    /// `Ui::theme` trả theme khác.
+    Theme,
+    /// Viewport (kích thước cửa sổ, dp) đổi: ràng buộc gốc đổi.
+    Viewport,
+    /// `scale_factor` đổi: phép snap pixel đổi.
+    ScaleFactor,
+    /// Thế hệ chữ của engine đổi (font hoặc generic).
+    TextGeneration,
+}
+
+/// Bit cho một thay đổi toàn cục (xem [`EnvChange`]).
+#[allow(
+    dead_code,
+    reason = "hợp đồng của U-R2a; U-R3 gọi khi theme/viewport/scale/chữ đổi"
+)]
+pub(crate) const fn classify_env(change: EnvChange) -> Invalidation {
+    match change {
+        EnvChange::Theme | EnvChange::TextGeneration => LAYOUT_PAINT,
+        EnvChange::Viewport => Invalidation::LAYOUT,
+        // Cận an toàn, thêm `PAINT` so với bảng gốc của ADR: xem ghi chú ở tài liệu module.
+        EnvChange::ScaleFactor => LAYOUT_PAINT,
+    }
+}
+
+/// Dữ kiện của riêng một `ElementKind` mà phân loại cần so. Mỗi biến thể được liệt kê tường minh, từng trường
+/// được destructure đủ (không `..`), nên thêm biến thể hay trường mới buộc phải quyết nó vào ô nào ở đây.
+struct KindFacts<'a> {
+    /// Chữ hiển thị (đổi ⇒ `LAYOUT | PAINT`).
+    text: Option<&'a str>,
+    /// Nút có hành vi không (`on_press` là `Some`); đổi ⇒ `PAINT`. Không so giá trị `Msg`.
+    pressable: Option<bool>,
+}
+
+fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_> {
+    match kind {
+        ElementKind::Label { text } => KindFacts {
+            text: Some(text),
+            pressable: None,
+        },
+        ElementKind::Button { label, on_press } => KindFacts {
+            text: Some(label),
+            pressable: Some(on_press.is_some()),
+        },
+        ElementKind::Panel
+        | ElementKind::Row
+        | ElementKind::Column
+        | ElementKind::Stack
+        | ElementKind::ScrollView => KindFacts {
+            text: None,
+            pressable: None,
+        },
+    }
+}
+
+fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalidation {
+    let (old, new) = (kind_facts(old), kind_facts(new));
+    let mut bits = Invalidation::NONE;
+    if old.text != new.text {
+        bits |= LAYOUT_PAINT;
+    }
+    if old.pressable != new.pressable {
+        bits |= Invalidation::PAINT;
+    }
+    bits
+}
+
+fn classify_layout(old: &LayoutProps, new: &LayoutProps) -> Invalidation {
+    let LayoutProps {
+        width: old_width,
+        height: old_height,
+        min: old_min,
+        max: old_max,
+        padding: old_padding,
+        gap: old_gap,
+        align: old_align,
+        justify: old_justify,
+    } = old;
+    let LayoutProps {
+        width: new_width,
+        height: new_height,
+        min: new_min,
+        max: new_max,
+        padding: new_padding,
+        gap: new_gap,
+        align: new_align,
+        justify: new_justify,
+    } = new;
+    if old_width != new_width
+        || old_height != new_height
+        || old_min != new_min
+        || old_max != new_max
+        || old_padding != new_padding
+        || old_gap != new_gap
+        || old_align != new_align
+        || old_justify != new_justify
+    {
+        Invalidation::LAYOUT
+    } else {
+        Invalidation::NONE
+    }
+}
+
+fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
+    let StyleProps {
+        text: old_text,
+        color: old_color,
+        surface: old_surface,
+        border: old_border,
+        radius: old_radius,
+        tone: old_tone,
+        wrap: old_wrap,
+        disabled: old_disabled,
+    } = old;
+    let StyleProps {
+        text: new_text,
+        color: new_color,
+        surface: new_surface,
+        border: new_border,
+        radius: new_radius,
+        tone: new_tone,
+        wrap: new_wrap,
+        disabled: new_disabled,
+    } = new;
+    let mut bits = Invalidation::NONE;
+    // Layout đo chữ bằng hai trường này (`intrinsic_size` trong `layouts.rs`).
+    if old_text != new_text || old_wrap != new_wrap {
+        bits |= LAYOUT_PAINT;
+    }
+    // Layout không đọc các trường dưới đây; trường nào sau này ảnh hưởng layout thì phải đổi nhánh này.
+    if old_color != new_color
+        || old_surface != new_surface
+        || old_border != new_border
+        || old_radius != new_radius
+        || old_tone != new_tone
+        || old_disabled != new_disabled
+    {
+        bits |= Invalidation::PAINT;
+    }
+    bits
+}
+
+/// Hai danh sách con có cùng dãy khoá không (cùng độ dài, cùng khoá theo thứ tự; con không khoá là `None`).
+///
+/// Con có khoá định danh theo khoá, con không khoá theo chỉ số trong các anh em không khoá (quy tắc 2, 3 ở
+/// `runtime`), nên tập id con và thứ tự của chúng đổi **khi và chỉ khi** dãy khoá này đổi. Con không khoá bị
+/// thay nội dung tại cùng chỉ số là thay đổi của chính con đó, không phải của cha.
+fn same_child_keys<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> bool {
+    old.children().len() == new.children().len()
+        && old
+            .children()
+            .iter()
+            .zip(new.children())
+            .all(|(a, b)| a.key() == b.key())
+}
+
+/// Phân loại thay đổi của **một** node giữa hai lần `view` (so nông, không đệ quy vào con).
+///
+/// Tiền điều kiện: `old` và `new` là cùng một `WidgetId` (người gọi ghép theo id). `key` của chính node vì vậy
+/// không được so: nó là một phần của id, và quy tắc 1 bỏ qua khoá của gốc.
+///
+/// Khi `tag` khác, trả về đúng `STRUCTURE` (node bị reset, coi như xoá rồi thêm) và **không** xét thuộc tính
+/// khác: state và cây con cũ bị bỏ nên so thuộc tính không còn nghĩa.
+// Chưa có người gọi ngoài test cho tới U-R2 (tích hợp vào rebuild).
+#[allow(dead_code, reason = "hợp đồng của U-R2a; U-R2 gọi trong rebuild")]
+pub(crate) fn classify<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> Invalidation {
+    if old.tag() != new.tag() {
+        return Invalidation::STRUCTURE;
+    }
+    let mut bits = classify_kind(old.kind(), new.kind());
+    if !same_child_keys(old, new) {
+        bits |= Invalidation::STRUCTURE;
+    }
+    // Padding đặt tường minh thay padding mặc định của loại widget (`layouts.rs`), nên đổi cờ này đổi layout.
+    if old.has_explicit_padding() != new.has_explicit_padding() {
+        bits |= Invalidation::LAYOUT;
+    }
+    bits |= classify_layout(old.layout_props(), new.layout_props());
+    bits |= classify_style(old.style_props(), new.style_props());
+    bits
+}
+
+/// Phân loại thay đổi `WidgetState` của **một** node (do setter của runtime gọi, H5).
+///
+/// `scroll_offset` cho `LAYOUT` (chỉ vị trí con dời; không đo lại), `hovered` và `pressed` cho `PAINT`.
+// Chưa có người gọi ngoài test cho tới U-R3 (setter state đánh dấu bit).
+#[allow(dead_code, reason = "hợp đồng của U-R2a; U-R3 gọi trong setter state")]
+pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidation {
+    let WidgetState {
+        scroll_offset: old_scroll,
+        hovered: old_hovered,
+        pressed: old_pressed,
+    } = old;
+    let WidgetState {
+        scroll_offset: new_scroll,
+        hovered: new_hovered,
+        pressed: new_pressed,
+    } = new;
+    let mut bits = Invalidation::NONE;
+    if old_scroll != new_scroll {
+        bits |= Invalidation::LAYOUT;
+    }
+    if old_hovered != new_hovered || old_pressed != new_pressed {
+        bits |= Invalidation::PAINT;
+    }
+    bits
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::{BorderRole, SurfaceRole, TextRole, Tone};
+    use crate::engine::geometry::Size;
+    use crate::layouts::{Align, Insets, Justify, Length};
+    use crate::themes::ColorRole;
+    use std::collections::BTreeSet;
+    use std::time::{Duration, Instant};
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum Msg {
+        A,
+        B,
+    }
+
+    type El = Element<Msg>;
+
+    const NONE: Invalidation = Invalidation::NONE;
+    const PAINT: Invalidation = Invalidation::PAINT;
+    const LAYOUT: Invalidation = Invalidation::LAYOUT;
+    const STRUCTURE: Invalidation = Invalidation::STRUCTURE;
+
+    // -----------------------------------------------------------------------------------------
+    // Kiểu `Invalidation`
+    // -----------------------------------------------------------------------------------------
+
+    const SINGLE_BITS: [Invalidation; 4] = [
+        Invalidation::PAINT,
+        Invalidation::COMPOSITE,
+        Invalidation::LAYOUT,
+        Invalidation::STRUCTURE,
+    ];
+
+    #[test]
+    fn invalidation_is_one_byte_copy_and_default_is_none() {
+        assert_eq!(size_of::<Invalidation>(), 1);
+        assert_eq!(Invalidation::default(), Invalidation::NONE);
+        assert!(Invalidation::NONE.is_empty());
+    }
+
+    #[test]
+    fn the_four_bits_are_distinct_and_independent() {
+        for (i, a) in SINGLE_BITS.iter().enumerate() {
+            assert!(!a.is_empty());
+            for (j, b) in SINGLE_BITS.iter().enumerate() {
+                assert_eq!(a.intersects(*b), i == j, "{a:?} cắt {b:?}");
+                assert_eq!(a.contains(*b), i == j, "{a:?} chứa {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn union_contains_and_intersects_behave_like_set_operations() {
+        let lp = Invalidation::LAYOUT | Invalidation::PAINT;
+        assert!(lp.contains(Invalidation::LAYOUT));
+        assert!(lp.contains(Invalidation::PAINT));
+        assert!(lp.contains(lp));
+        assert!(!lp.contains(Invalidation::STRUCTURE));
+        assert!(!lp.contains(Invalidation::LAYOUT | Invalidation::STRUCTURE));
+        assert!(lp.intersects(Invalidation::LAYOUT | Invalidation::STRUCTURE));
+        assert!(!lp.intersects(Invalidation::STRUCTURE | Invalidation::COMPOSITE));
+        assert!(lp.contains(Invalidation::NONE), "tập rỗng luôn là con");
+        assert!(!lp.intersects(Invalidation::NONE));
+        assert_eq!(lp.union(Invalidation::NONE), lp);
+        assert_eq!(lp | lp, lp, "idempotent");
+        assert_eq!(
+            Invalidation::LAYOUT | Invalidation::PAINT,
+            Invalidation::PAINT | Invalidation::LAYOUT,
+            "giao hoán"
+        );
+        let mut acc = Invalidation::NONE;
+        acc |= Invalidation::PAINT;
+        acc |= Invalidation::COMPOSITE;
+        assert_eq!(acc, Invalidation::PAINT.union(Invalidation::COMPOSITE));
+    }
+
+    #[test]
+    fn const_fns_work_in_const_context() {
+        const BOTH: Invalidation = Invalidation::PAINT.union(Invalidation::LAYOUT);
+        const HAS_PAINT: bool = BOTH.contains(Invalidation::PAINT);
+        const HITS: bool = BOTH.intersects(Invalidation::STRUCTURE);
+        const EMPTY: bool = Invalidation::NONE.is_empty();
+        assert_eq!((HAS_PAINT, HITS, EMPTY), (true, false, true));
+    }
+
+    #[test]
+    fn debug_prints_bit_names() {
+        assert_eq!(format!("{:?}", Invalidation::NONE), "NONE");
+        assert_eq!(format!("{:?}", Invalidation::PAINT), "PAINT");
+        assert_eq!(
+            format!("{:?}", Invalidation::STRUCTURE | Invalidation::PAINT),
+            "PAINT | STRUCTURE"
+        );
+        assert_eq!(
+            format!(
+                "{:?}",
+                Invalidation::PAINT
+                    | Invalidation::COMPOSITE
+                    | Invalidation::LAYOUT
+                    | Invalidation::STRUCTURE
+            ),
+            "PAINT | COMPOSITE | LAYOUT | STRUCTURE"
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Bảng QĐ-2: mỗi thuộc tính một dòng
+    // -----------------------------------------------------------------------------------------
+
+    /// Một dòng của bảng: thuộc tính (tên ổn định, dùng cho kiểm độ phủ), hai phần tử, bit mong đợi.
+    struct Row {
+        field: &'static str,
+        old: El,
+        new: El,
+        expect: Invalidation,
+    }
+
+    fn row(field: &'static str, old: El, new: El, expect: Invalidation) -> Row {
+        Row {
+            field,
+            old,
+            new,
+            expect,
+        }
+    }
+
+    fn unpressable_button(label: &str) -> El {
+        Element::new(ElementKind::Button {
+            label: label.to_owned(),
+            on_press: None,
+        })
+    }
+
+    /// Một phần tử mỗi biến thể của `ElementKind`.
+    fn samples() -> Vec<El> {
+        vec![
+            Element::label("x"),
+            Element::button("x", Msg::A),
+            Element::panel(vec![]),
+            Element::row(vec![]),
+            Element::column(vec![]),
+            Element::stack(vec![]),
+            Element::scroll_view(vec![]),
+        ]
+    }
+
+    /// Tên các trường của từng biến thể; destructure đầy đủ nên thêm biến thể/trường mà không cập nhật đây thì
+    /// không biên dịch được, và `table_covers_every_field` buộc có hàng test tương ứng.
+    fn kind_fields(kind: &ElementKind<Msg>) -> &'static [&'static str] {
+        match kind {
+            ElementKind::Label { text: _ } => &["kind.label.text"],
+            ElementKind::Button {
+                label: _,
+                on_press: _,
+            } => &["kind.button.label", "kind.button.on_press"],
+            ElementKind::Panel
+            | ElementKind::Row
+            | ElementKind::Column
+            | ElementKind::Stack
+            | ElementKind::ScrollView => &[],
+        }
+    }
+
+    fn style_fields(style: &StyleProps) -> [&'static str; 8] {
+        let StyleProps {
+            text: _,
+            color: _,
+            surface: _,
+            border: _,
+            radius: _,
+            tone: _,
+            wrap: _,
+            disabled: _,
+        } = style;
+        [
+            "style.text",
+            "style.color",
+            "style.surface",
+            "style.border",
+            "style.radius",
+            "style.tone",
+            "style.wrap",
+            "style.disabled",
+        ]
+    }
+
+    fn layout_fields(layout: &LayoutProps) -> [&'static str; 8] {
+        let LayoutProps {
+            width: _,
+            height: _,
+            min: _,
+            max: _,
+            padding: _,
+            gap: _,
+            align: _,
+            justify: _,
+        } = layout;
+        [
+            "layout.width",
+            "layout.height",
+            "layout.min",
+            "layout.max",
+            "layout.padding",
+            "layout.gap",
+            "layout.align",
+            "layout.justify",
+        ]
+    }
+
+    fn state_fields(state: &WidgetState) -> [&'static str; 3] {
+        let WidgetState {
+            scroll_offset: _,
+            hovered: _,
+            pressed: _,
+        } = state;
+        ["state.scroll_offset", "state.hovered", "state.pressed"]
+    }
+
+    /// Phần tử gốc của `Element` (trường riêng, đã có người gác ở `components::tests`) và những gì nằm ngoài
+    /// destructuring: tag, khoá, danh sách con, cờ padding.
+    const ELEMENT_FIELDS: [&str; 5] = [
+        "element.tag",
+        "element.key",
+        "element.children.add",
+        "element.children.order",
+        "element.padding_set",
+    ];
+
+    fn element_rows() -> Vec<Row> {
+        let base = || El::column(vec![Element::label("a").with_key("a")]);
+        let two = || {
+            El::column(vec![
+                Element::label("a").with_key("a"),
+                Element::label("b").with_key("b"),
+            ])
+        };
+        let swapped = || {
+            El::column(vec![
+                Element::label("b").with_key("b"),
+                Element::label("a").with_key("a"),
+            ])
+        };
+        vec![
+            row(
+                "element.tag",
+                Element::label("x"),
+                unpressable_button("x"),
+                STRUCTURE,
+            ),
+            // `tag` khác thì không xét thuộc tính khác: vẫn chỉ `STRUCTURE`.
+            row(
+                "element.tag",
+                Element::panel(vec![]),
+                Element::row(vec![])
+                    .width(Length::Fixed(3.0))
+                    .color(ColorRole::Primary),
+                STRUCTURE,
+            ),
+            // `key` khác ở cùng id: không phân loại (id khác), nên không bit.
+            row(
+                "element.key",
+                Element::label("x"),
+                Element::label("x").with_key("k"),
+                NONE,
+            ),
+            row(
+                "element.key",
+                Element::label("x").with_key("k1"),
+                Element::label("x").with_key("k2"),
+                NONE,
+            ),
+            row("element.children.add", base(), two(), STRUCTURE),
+            row("element.children.add", two(), base(), STRUCTURE),
+            row(
+                "element.children.add",
+                El::column(vec![Element::label("a")]),
+                El::column(vec![Element::label("a"), Element::label("b")]),
+                STRUCTURE,
+            ),
+            row("element.children.order", two(), swapped(), STRUCTURE),
+            row(
+                "element.children.order",
+                El::column(vec![Element::label("a").with_key("a"), Element::label("b")]),
+                El::column(vec![Element::label("b"), Element::label("a").with_key("a")]),
+                STRUCTURE,
+            ),
+            // So nông: con đổi thuộc tính hoặc đổi loại tại cùng id là việc của chính con, không phải của cha.
+            row(
+                "element.children.add",
+                El::column(vec![Element::label("a").with_key("a")]),
+                El::column(vec![
+                    Element::label("zzz")
+                        .with_key("a")
+                        .color(ColorRole::Primary),
+                ]),
+                NONE,
+            ),
+            row(
+                "element.children.add",
+                El::column(vec![Element::label("a")]),
+                El::column(vec![Element::panel(vec![])]),
+                NONE,
+            ),
+            // Cháu đổi (không đệ quy).
+            row(
+                "element.children.add",
+                El::column(vec![El::row(vec![Element::label("a")])]),
+                El::column(vec![El::row(vec![
+                    Element::label("a"),
+                    Element::label("b"),
+                ])]),
+                NONE,
+            ),
+            row(
+                "element.padding_set",
+                El::panel(vec![]),
+                El::panel(vec![]).padding(Insets::ZERO),
+                LAYOUT,
+            ),
+        ]
+    }
+
+    fn kind_rows() -> Vec<Row> {
+        vec![
+            row(
+                "kind.label.text",
+                Element::label("a"),
+                Element::label("b"),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "kind.label.text",
+                Element::label("a"),
+                Element::label(""),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "kind.button.label",
+                Element::button("a", Msg::A),
+                Element::button("b", Msg::A),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "kind.button.on_press",
+                Element::button("a", Msg::A),
+                unpressable_button("a"),
+                PAINT,
+            ),
+            row(
+                "kind.button.on_press",
+                unpressable_button("a"),
+                Element::button("a", Msg::A),
+                PAINT,
+            ),
+            // Giá trị `Msg` khác: không bit nào.
+            row(
+                "kind.button.on_press",
+                Element::button("a", Msg::A),
+                Element::button("a", Msg::B),
+                NONE,
+            ),
+            // Cả chữ lẫn `on_press` đổi thì hợp hai bit.
+            row(
+                "kind.button.on_press",
+                Element::button("a", Msg::A),
+                unpressable_button("b"),
+                LAYOUT | PAINT,
+            ),
+        ]
+    }
+
+    fn style_rows() -> Vec<Row> {
+        let base = || Element::label("x");
+        vec![
+            row(
+                "style.text",
+                base(),
+                base().text_role(TextRole::Title),
+                LAYOUT | PAINT,
+            ),
+            row("style.wrap", base(), base().wrap(true), LAYOUT | PAINT),
+            row(
+                "style.color",
+                base(),
+                base().color(ColorRole::Primary),
+                PAINT,
+            ),
+            row(
+                "style.color",
+                base().color(ColorRole::Primary),
+                base().color(ColorRole::Error),
+                PAINT,
+            ),
+            row(
+                "style.surface",
+                base(),
+                base().surface(SurfaceRole::Primary),
+                PAINT,
+            ),
+            row(
+                "style.border",
+                base(),
+                base().border(BorderRole::Outline),
+                PAINT,
+            ),
+            row("style.radius", base(), base().radius(4.0), PAINT),
+            row(
+                "style.radius",
+                base().radius(4.0),
+                base().radius(5.0),
+                PAINT,
+            ),
+            row("style.tone", base(), base().tone(Tone::Danger), PAINT),
+            row("style.disabled", base(), base().disabled(true), PAINT),
+        ]
+    }
+
+    fn layout_rows() -> Vec<Row> {
+        let base = || El::column(vec![]);
+        vec![
+            row(
+                "layout.width",
+                base(),
+                base().width(Length::Fixed(10.0)),
+                LAYOUT,
+            ),
+            row(
+                "layout.width",
+                base().width(Length::Fill(1.0)),
+                base().width(Length::Fill(2.0)),
+                LAYOUT,
+            ),
+            row(
+                "layout.height",
+                base(),
+                base().height(Length::Fill(1.0)),
+                LAYOUT,
+            ),
+            row(
+                "layout.min",
+                base(),
+                base().min_size(Size::new(1.0, 1.0)),
+                LAYOUT,
+            ),
+            row(
+                "layout.max",
+                base(),
+                base().max_size(Size::new(100.0, 100.0)),
+                LAYOUT,
+            ),
+            row(
+                "layout.padding",
+                base().padding(Insets::symmetric(1.0, 1.0)),
+                base().padding(Insets::symmetric(1.0, 2.0)),
+                LAYOUT,
+            ),
+            row("layout.gap", base(), base().gap(2.0), LAYOUT),
+            row("layout.align", base(), base().align(Align::Center), LAYOUT),
+            row(
+                "layout.justify",
+                base(),
+                base().justify(Justify::End),
+                LAYOUT,
+            ),
+        ]
+    }
+
+    fn all_rows() -> Vec<Row> {
+        let mut rows = element_rows();
+        rows.extend(kind_rows());
+        rows.extend(style_rows());
+        rows.extend(layout_rows());
+        rows
+    }
+
+    #[test]
+    fn every_row_of_the_table_classifies_as_expected() {
+        for r in all_rows() {
+            assert_eq!(
+                classify(&r.old, &r.new),
+                r.expect,
+                "hàng `{}`: {:?} → {:?}",
+                r.field,
+                r.old,
+                r.new
+            );
+        }
+    }
+
+    #[test]
+    fn classification_is_symmetric() {
+        for r in all_rows() {
+            assert_eq!(
+                classify(&r.new, &r.old),
+                r.expect,
+                "hàng `{}` đảo chiều",
+                r.field
+            );
+        }
+    }
+
+    #[test]
+    fn identical_elements_classify_as_none() {
+        for r in all_rows() {
+            assert_eq!(classify(&r.old, &r.old.clone()), NONE, "hàng `{}`", r.field);
+            assert_eq!(classify(&r.new, &r.new.clone()), NONE, "hàng `{}`", r.field);
+        }
+        for s in samples() {
+            assert_eq!(classify(&s, &s.clone()), NONE, "{}", s.tag());
+        }
+    }
+
+    #[test]
+    fn composite_has_no_producer() {
+        for r in all_rows() {
+            assert!(!r.expect.intersects(Invalidation::COMPOSITE), "{}", r.field);
+            assert!(!classify(&r.old, &r.new).intersects(Invalidation::COMPOSITE));
+        }
+    }
+
+    #[test]
+    fn changing_the_kind_of_any_variant_is_structure_only() {
+        let all = samples();
+        assert_eq!(all.len(), 7, "mỗi biến thể ElementKind một mẫu");
+        for (i, a) in all.iter().enumerate() {
+            for (j, b) in all.iter().enumerate() {
+                let expect = if i == j { NONE } else { STRUCTURE };
+                assert_eq!(classify(a, b), expect, "{} → {}", a.tag(), b.tag());
+            }
+        }
+    }
+
+    #[test]
+    fn independent_changes_combine_with_union() {
+        let old = El::label("a");
+        let new = El::label("a")
+            .width(Length::Fixed(5.0))
+            .color(ColorRole::Primary);
+        assert_eq!(classify(&old, &new), LAYOUT | PAINT);
+        let old = El::column(vec![Element::label("a").with_key("a")]);
+        let new = El::column(vec![
+            Element::label("a").with_key("a"),
+            Element::label("b").with_key("b"),
+        ])
+        .gap(3.0)
+        .surface(SurfaceRole::Primary);
+        assert_eq!(classify(&old, &new), STRUCTURE | LAYOUT | PAINT);
+    }
+
+    #[test]
+    fn nan_is_never_reported_as_unchanged() {
+        // `NaN != NaN`: dư bit (an toàn), không bao giờ thiếu bit.
+        let nan = || El::column(vec![]).gap(f32::NAN);
+        assert_eq!(classify(&nan(), &nan()), LAYOUT);
+        let nan = || El::label("x").radius(f32::NAN);
+        assert_eq!(classify(&nan(), &nan()), PAINT);
+    }
+
+    #[test]
+    fn classify_does_not_look_into_children_or_compare_child_messages() {
+        let mk = |msg| El::column(vec![Element::button("a", msg)]);
+        assert_eq!(classify(&mk(Msg::A), &mk(Msg::B)), NONE);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // `classify_state`
+    // -----------------------------------------------------------------------------------------
+
+    /// `WidgetState` dựng bằng literal đủ trường nên thêm trường mới là lỗi biên dịch ở đây.
+    fn st(scroll_offset: f32, hovered: bool, pressed: bool) -> WidgetState {
+        WidgetState {
+            scroll_offset,
+            hovered,
+            pressed,
+        }
+    }
+
+    fn state_rows() -> Vec<(&'static str, WidgetState, WidgetState, Invalidation)> {
+        let base = || st(0.0, false, false);
+        vec![
+            (
+                "state.scroll_offset",
+                base(),
+                st(12.0, false, false),
+                LAYOUT,
+            ),
+            (
+                "state.scroll_offset",
+                st(12.0, false, false),
+                base(),
+                LAYOUT,
+            ),
+            ("state.hovered", base(), st(0.0, true, false), PAINT),
+            ("state.hovered", st(0.0, true, false), base(), PAINT),
+            ("state.pressed", base(), st(0.0, false, true), PAINT),
+            ("state.pressed", st(0.0, false, true), base(), PAINT),
+            (
+                "state.hovered",
+                st(0.0, true, false),
+                st(0.0, true, true),
+                PAINT,
+            ),
+            (
+                "state.scroll_offset",
+                st(f32::NAN, false, false),
+                st(f32::NAN, false, false),
+                LAYOUT,
+            ),
+        ]
+    }
+
+    #[test]
+    fn every_widget_state_field_has_a_row_and_classifies_as_expected() {
+        for (field, old, new, expect) in state_rows() {
+            assert_eq!(classify_state(&old, &new), expect, "hàng `{field}`");
+            assert_eq!(
+                classify_state(&new, &old),
+                expect,
+                "hàng `{field}` đảo chiều"
+            );
+        }
+        let s = WidgetState::default();
+        assert_eq!(classify_state(&s, &s.clone()), NONE);
+        assert_eq!(classify_state(&s, &st(1.0, true, false)), LAYOUT | PAINT);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Thay đổi toàn cục
+    // -----------------------------------------------------------------------------------------
+
+    /// Tên từng nguồn thay đổi toàn cục; `match` đầy đủ nên thêm biến thể `EnvChange` thì phải thêm vào đây.
+    fn env_name(change: EnvChange) -> &'static str {
+        match change {
+            EnvChange::Theme => "env.theme",
+            EnvChange::Viewport => "env.viewport",
+            EnvChange::ScaleFactor => "env.scale_factor",
+            EnvChange::TextGeneration => "env.text_generation",
+        }
+    }
+
+    const ENV_ROWS: [(EnvChange, Invalidation); 4] = [
+        (
+            EnvChange::Theme,
+            Invalidation::LAYOUT.union(Invalidation::PAINT),
+        ),
+        (EnvChange::Viewport, Invalidation::LAYOUT),
+        (
+            EnvChange::ScaleFactor,
+            Invalidation::LAYOUT.union(Invalidation::PAINT),
+        ),
+        (
+            EnvChange::TextGeneration,
+            Invalidation::LAYOUT.union(Invalidation::PAINT),
+        ),
+    ];
+
+    #[test]
+    fn every_global_change_has_a_row_and_classifies_as_expected() {
+        for (change, expect) in ENV_ROWS {
+            assert_eq!(classify_env(change), expect, "{}", env_name(change));
+            assert!(!classify_env(change).intersects(Invalidation::COMPOSITE));
+        }
+        // Mọi thay đổi toàn cục đều cần layout lại (ràng buộc, chữ hoặc snap đổi).
+        for (change, _) in ENV_ROWS {
+            assert!(classify_env(change).intersects(Invalidation::LAYOUT));
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Độ phủ: thêm thuộc tính mà quên phân loại thì test đỏ (hoặc không biên dịch)
+    // -----------------------------------------------------------------------------------------
+
+    #[test]
+    fn table_covers_every_field() {
+        let mut expected: BTreeSet<&str> = BTreeSet::new();
+        expected.extend(ELEMENT_FIELDS);
+        expected.extend(style_fields(&StyleProps::default()));
+        expected.extend(layout_fields(&LayoutProps::default()));
+        expected.extend(state_fields(&WidgetState::default()));
+        for s in samples() {
+            expected.extend(kind_fields(s.kind()).iter().copied());
+        }
+        let mut covered: BTreeSet<&str> = all_rows().iter().map(|r| r.field).collect();
+        covered.extend(state_rows().iter().map(|r| r.0));
+        let missing: Vec<_> = expected.difference(&covered).collect();
+        assert!(
+            missing.is_empty(),
+            "thuộc tính chưa có hàng test: {missing:?}"
+        );
+        let unknown: Vec<_> = covered.difference(&expected).collect();
+        assert!(
+            unknown.is_empty(),
+            "hàng test không khớp thuộc tính nào: {unknown:?}"
+        );
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Bench nhỏ: chi phí phân loại (chỉ in, không assert thời gian)
+    // -----------------------------------------------------------------------------------------
+
+    /// Cây phẳng (`Stack` với `n - 1` lá) hoặc dạng hàng (`Column` các `Row` 3 lá), cỡ ~`n` widget.
+    fn bench_tree(n: usize, rows: bool, edit: u8) -> El {
+        let leaf = |i: usize| -> El {
+            let e = if i.is_multiple_of(2) {
+                // `edit == 1`: đổi chữ mọi nhãn (LAYOUT | PAINT).
+                Element::label(if edit == 1 {
+                    format!("đã đổi {i}")
+                } else {
+                    format!("mục {i}")
+                })
+            } else {
+                Element::button(format!("Nút {i}"), Msg::A)
+            };
+            // `edit == 2`: đổi màu mọi lá (PAINT).
+            if edit == 2 {
+                e.color(ColorRole::Primary)
+            } else {
+                e
+            }
+        };
+        if rows {
+            let per_row = 3;
+            let count = (n - 1) / (per_row + 1);
+            El::column(
+                (0..count)
+                    .map(|r| {
+                        El::row((0..per_row).map(|k| leaf(r * per_row + k)).collect()).gap(8.0)
+                    })
+                    .collect(),
+            )
+        } else {
+            El::stack((0..n - 1).map(leaf).collect())
+        }
+    }
+
+    /// Ghép cặp node theo id (cây giống hệt về cấu trúc nên ghép theo vị trí); không xuống dưới cặp `STRUCTURE`.
+    fn pairs<'a>(old: &'a El, new: &'a El) -> Vec<(&'a El, &'a El)> {
+        let mut out = Vec::new();
+        let mut stack = vec![(old, new)];
+        while let Some((o, n)) = stack.pop() {
+            out.push((o, n));
+            if !classify(o, n).contains(Invalidation::STRUCTURE) {
+                stack.extend(o.children().iter().zip(n.children()));
+            }
+        }
+        out
+    }
+
+    fn percentile(sorted: &[Duration], p: f64) -> Duration {
+        let rank = (p * sorted.len() as f64).ceil() as usize;
+        sorted[rank.clamp(1, sorted.len()) - 1]
+    }
+
+    fn ns(d: Duration) -> f64 {
+        d.as_secs_f64() * 1.0e9
+    }
+
+    fn sample(iters: usize, mut f: impl FnMut()) -> Vec<Duration> {
+        for _ in 0..20 {
+            f();
+        }
+        let mut v: Vec<Duration> = (0..iters)
+            .map(|_| {
+                let t = Instant::now();
+                f();
+                t.elapsed()
+            })
+            .collect();
+        v.sort_unstable();
+        v
+    }
+
+    /// Chạy: `cargo test --release -p macon-ui --lib invalidation -- --ignored --nocapture`.
+    ///
+    /// Đo `classify` trên mọi cặp node (đã ghép sẵn, ngoài vòng đo); kịch bản `khong_doi` so thêm với `==` của cả cây
+    /// (`derive(PartialEq)`),
+    /// là phương án (B) bị loại ở QĐ-2 (so cả node nên không phân biệt layout/paint, và `==` của `Element`
+    /// đệ quy vào con). Chỉ in số; không assert thời gian.
+    #[test]
+    #[ignore = "bench: chạy với --release --ignored --nocapture"]
+    fn classify_cost_bench() {
+        println!(
+            "ENV\tos={} arch={} cpu_threads={} release={} size_of Invalidation={} Element={}",
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            std::thread::available_parallelism().map_or(0, std::num::NonZero::get),
+            !cfg!(debug_assertions),
+            size_of::<Invalidation>(),
+            size_of::<El>(),
+        );
+        println!(
+            "COLUMNS\tRESULT hinh_dang n kich_ban phep so_cap p50_ns_moi_node p95_ns_moi_node p99_ns_moi_node so_mau bit"
+        );
+        for rows in [false, true] {
+            for n in [100_usize, 1_000, 10_000] {
+                let iters = if n >= 10_000 { 200 } else { 1_000 };
+                let old = bench_tree(n, rows, 0);
+                for (scenario, edit) in [("khong_doi", 0_u8), ("doi_chu", 1), ("doi_mau", 2)] {
+                    let new = bench_tree(n, rows, edit);
+                    let list = pairs(&old, &new);
+                    let count = list.len();
+                    let mut acc = Invalidation::NONE;
+                    let classify_times = sample(iters, || {
+                        let mut bits = Invalidation::NONE;
+                        for (o, nw) in &list {
+                            bits |= classify(std::hint::black_box(o), std::hint::black_box(nw));
+                        }
+                        acc = std::hint::black_box(bits);
+                    });
+                    let shape = if rows { "hang" } else { "phang" };
+                    let mut results = vec![("classify", &classify_times, format!("{acc:?}"))];
+                    // `==` dừng ở chỗ khác biệt đầu tiên nên chỉ so được công bằng khi không có gì đổi (phải đi
+                    // hết cây); ở hai kịch bản còn lại nó thoát sớm và số đo vô nghĩa, nên không đo.
+                    let mut equal = false;
+                    let eq_times;
+                    if edit == 0 {
+                        eq_times = sample(iters, || {
+                            equal = std::hint::black_box(&old) == std::hint::black_box(&new);
+                        });
+                        results.push(("partial_eq_ca_cay", &eq_times, format!("equal={equal}")));
+                    }
+                    for (op, v, bits) in results {
+                        println!(
+                            "RESULT\t{shape}\t{n}\t{scenario}\t{op}\t{count}\t{:.2}\t{:.2}\t{:.2}\t{}\t{bits}",
+                            ns(percentile(v, 0.50)) / count as f64,
+                            ns(percentile(v, 0.95)) / count as f64,
+                            ns(percentile(v, 0.99)) / count as f64,
+                            v.len(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bench_trees_have_the_requested_shape_and_scenarios_classify_as_labelled() {
+        // Kiểm xác định (không phụ thuộc máy) cho bench: số cặp, và bit từng kịch bản.
+        for rows in [false, true] {
+            let old = bench_tree(100, rows, 0);
+            let (n0, n1, n2) = (
+                bench_tree(100, rows, 0),
+                bench_tree(100, rows, 1),
+                bench_tree(100, rows, 2),
+            );
+            let same = pairs(&old, &n0);
+            assert!(same.iter().all(|(o, n)| classify(o, n).is_empty()));
+            let text = pairs(&old, &n1);
+            let color = pairs(&old, &n2);
+            assert_eq!(same.len(), text.len());
+            assert_eq!(same.len(), color.len());
+            assert!(text.iter().any(|(o, n)| classify(o, n) == LAYOUT | PAINT));
+            assert!(
+                text.iter()
+                    .all(|(o, n)| !classify(o, n).contains(STRUCTURE))
+            );
+            assert!(color.iter().any(|(o, n)| classify(o, n) == PAINT));
+            assert!(color.iter().all(|(o, n)| !classify(o, n).contains(LAYOUT)));
+        }
+    }
+}

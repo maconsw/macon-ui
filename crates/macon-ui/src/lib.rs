@@ -9,6 +9,7 @@ pub mod components;
 mod dispatch;
 pub mod icons;
 pub mod id;
+pub mod invalidation;
 pub mod layouts;
 pub mod paint;
 pub mod runtime;
