@@ -27,12 +27,15 @@
 //! [`ElementKind`](crate::components::ElementKind), nên chưa có struct mô tả hay builder riêng; hàm vẽ là
 //! `pub(crate)` và do [`paint`](crate::paint::paint) gọi.
 //!
-//! `Canvas` (`canvas.rs`, U-CANVAS) là widget đầu tiên có struct mô tả và builder riêng ([`Canvas`](canvas::Canvas)); phần
-//! vẽ gọi painter của app qua bộ nhớ đệm theo `WidgetId` (xem tài liệu module `canvas` về hợp đồng "painter không được
-//! gọi mỗi khung"). `dispatch` (U6) gọi các hàm đổi sự kiện của canvas (`translate`, `window_focus_events`,
-//! `ime_area_absolute`...), nên chúng là `pub(crate)`; quy tắc giao sự kiện ở mục "Canvas" của `//!` `dispatch`.
+//! `Canvas` (`canvas.rs`, U-CANVAS) có struct mô tả và builder riêng ([`Canvas`](canvas::Canvas)); phần vẽ gọi painter
+//! của app qua bộ nhớ đệm theo `WidgetId` (xem tài liệu module `canvas` về hợp đồng "painter không được gọi mỗi khung").
+//! `dispatch` (U6) gọi các hàm đổi sự kiện của canvas (`translate`, `window_focus_events`, `ime_area_absolute`...), nên
+//! chúng là `pub(crate)`; quy tắc giao sự kiện ở mục "Canvas" của `//!` `dispatch`.
+//!
+//! [`tabs`] (U-TABS) có struct mô tả riêng (`TabBar`, `Tab`, `StatusBadge`) và logic sự kiện thuần.
 
 pub mod button;
 pub mod canvas;
 pub mod label;
 pub mod panel;
+pub mod tabs;

@@ -14,6 +14,7 @@ use crate::id::Key;
 use crate::layouts::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::ColorRole;
 use crate::widgets::canvas::Canvas;
+use crate::widgets::tabs::TabBar;
 
 /// Experimental: Vai trò chữ (chọn kiểu chữ trong `Typography`, xem `Typography::style_for`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -140,6 +141,8 @@ pub enum ElementKind<Msg> {
         /// Mô tả canvas (painter, bộ nhận sự kiện...).
         canvas: Canvas<Msg>,
     },
+    /// Thanh tab (U-TABS): phần tử lá; các tab là vùng con do `widgets::tabs::TabStrip` tính.
+    TabBar(TabBar<Msg>),
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -154,6 +157,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Stack => "stack",
             Self::ScrollView => "scroll_view",
             Self::Canvas { .. } => "canvas",
+            Self::TabBar(_) => "tab_bar",
         }
     }
 }
@@ -493,9 +497,9 @@ impl<Msg> Element<Msg> {
         &self.layout
     }
 
-    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm và canvas có bộ nhận
-    /// sự kiện (xem [`Canvas::focusable`](crate::widgets::canvas::Canvas::focusable)) có thể focus; giá trị đặt ở
-    /// đây thắng mặc định của canvas. Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể
+    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm, thanh tab và canvas có
+    /// bộ nhận sự kiện (xem [`Canvas::focusable`](crate::widgets::canvas::Canvas::focusable)) có thể focus; giá trị
+    /// đặt ở đây thắng mặc định của canvas. Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể
     /// giá trị này.
     ///
     /// Focus bám theo [`WidgetId`](crate::id::WidgetId): widget focus được nên có `with_key`. Không có khóa,
@@ -541,7 +545,7 @@ impl<Msg> Element<Msg> {
         self.interaction
             .focusable
             .unwrap_or_else(|| match &self.kind {
-                ElementKind::Button { .. } => true,
+                ElementKind::Button { .. } | ElementKind::TabBar(_) => true,
                 // Mặc định của canvas: `Canvas::focusable`, không đặt thì theo có bộ nhận sự kiện hay không.
                 ElementKind::Canvas { canvas } => canvas.is_focusable(),
                 ElementKind::Label { .. }
@@ -650,6 +654,10 @@ mod tests {
         assert_eq!(Element::<Msg>::column(vec![]).tag(), "column");
         assert_eq!(Element::<Msg>::stack(vec![]).tag(), "stack");
         assert_eq!(Element::<Msg>::scroll_view(vec![]).tag(), "scroll_view");
+        assert_eq!(
+            Element::<Msg>::tab_bar(TabBar::new(vec![])).tag(),
+            "tab_bar"
+        );
     }
 
     #[test]

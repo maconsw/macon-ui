@@ -340,6 +340,23 @@ Còn chờ (không làm được trong phạm vi ghép U6):
 - **Kiểm tay** `examples/canvas_grid.rs` trên cửa sổ thật (gõ phím, IME thật trên Windows): **chưa làm** (quy tắc dự án:
   không chạy cargo trên máy dev; home1 không có màn hình).
 
+### Ghép với U-TABS (gộp `main` sau #23)
+
+Hai WP cùng thêm biến thể `ElementKind` (`Canvas`, `TabBar`) và `Behavior`; mọi `match` (không nhánh `_`) có cả hai.
+Bảng `classify` toàn phần: `KindFacts` mang cả `paint_key`/`focusable` (canvas) và `tab_bar`; hàng `kind.canvas.*` và
+`kind.tab_bar.*` đều giữ, `samples()` có 9 biến thể. Chỗ hai hành vi chồng nhau:
+- **Nút giữa, cuộn**: thanh tab dưới con trỏ xét trước (như U-TABS: nút giữa trên thân tab đóng được, con lăn trên thanh
+  cuộn được); thanh không nhận (trả "chuyển tiếp") thì như nút phụ khác của U-CANVAS: tới canvas có bộ nhận đang giữ capture
+  hoặc dưới con trỏ, không có thì tới app (`dispatch::untaken`, `secondary_to_canvas`). Nhấn nút phụ khác nút giữa vẫn huỷ lần
+  nhấn đang giữ trên thanh tab (U-TABS) trước khi tới canvas.
+- **Nút chính**: lần nhấn ghi đích thanh tab từ khung đã vẽ (U-TABS) **và** phát chuyển trạng thái rồi lần nhấn cho canvas
+  (U-CANVAS); lần nhả: `tab_click` cho thanh tab, `activation_messages` cho nút, rồi chuyển trạng thái và lần nhả cho canvas.
+- **Khung**: `rebuild` trả cả widget bị gỡ/reset (cho `frame_committed` của U-TABS) và thông điệp canvas của lần chốt khung;
+  `redraw` vẽ, chốt khung thanh tab, rồi đưa thông điệp canvas qua hàng settle. `list_or_empty` giữ quy tắc `last_error`
+  của U-CANVAS (khung vừa vẽ) trên kiểu trả về kèm khung thanh tab.
+- Thanh tab mặc định focus được và là đích nhấp, hình con trỏ `Pointer` (như U-TABS); không giữ phím thêm, không là đích
+  con trỏ riêng ngoài lý do đó.
+
 ## Test
 
 - `tests/canvas.rs` (36 test + 1 bench `#[ignore]`; 10 test sự kiện qua `dispatch` thật thêm khi ghép U6, xem bảng điểm ghép):
@@ -432,7 +449,7 @@ Bị che ở mức tích hợp (có chủ ý, phòng thủ hai lớp; chỉ test
 khi đặt lại. m2a chỉ ping-pong bắt được: khi đồng bộ đủ, cổng chỉ còn tác dụng lúc chạm giới hạn 8 tầng.
 
 - `src/invalidation.rs`: 11 hàng canvas trong bảng (2 hàng `kind.canvas.key_capture` thêm khi ghép U6), `samples()` có canvas
-  (8 biến thể); hàng `state.focused` và `interaction.*` của U6 giữ nguyên.
+  (9 biến thể sau khi gộp U-TABS: thêm `tab_bar`); hàng `state.focused` và `interaction.*` của U6 giữ nguyên.
 - Chứng minh test sự kiện bắt được lỗi (đột biến `dispatch.rs` trên bản sao ở home1, `cargo test -p macon-ui --test canvas`):
   người dùng tự nhả cũng phát `CaptureLost` (đỏ 2: `pointer_events_...`, `keys_text_and_ime_...`); canvas bị gỡ không dùng
   bộ nhận của khung trước (đỏ `removing_a_focused_canvas_...`); phím/chữ chuyển tiếp tới canvas lại đi tới app (đỏ 2:

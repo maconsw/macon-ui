@@ -32,7 +32,8 @@ use crate::id::WidgetId;
 use crate::layouts::{Insets, LayoutNode, LayoutTree, effective_padding, snap_to_pixel};
 use crate::runtime::UiRuntime;
 use crate::themes::{ColorRole, Theme};
-use crate::widgets::{button, canvas, label, panel};
+use crate::widgets::tabs::{TabFrame, TabFrames};
+use crate::widgets::{button, canvas, label, panel, tabs};
 use std::fmt;
 
 /// Experimental: Đầu vào của [`paint`].
@@ -110,9 +111,21 @@ pub fn paint<Msg>(
     runtime: &UiRuntime,
     input: &PaintInput<'_>,
 ) -> Result<DisplayList, PaintError> {
+    paint_frames(root, layout, runtime, input).map(|(list, _)| list)
+}
+
+/// Như [`paint`], kèm khung đã vẽ (`TabFrame`) của mọi thanh tab vừa được vẽ: `UiApp` giữ chúng làm nguồn duy nhất
+/// cho hit-test của thanh tab tới lần vẽ sau. Thanh không được vẽ (vùng rỗng, bị cắt hết) không có khung.
+pub(crate) fn paint_frames<Msg>(
+    root: &Element<Msg>,
+    layout: &LayoutTree,
+    runtime: &UiRuntime,
+    input: &PaintInput<'_>,
+) -> Result<(DisplayList, TabFrames), PaintError> {
+    let mut frames = TabFrames::default();
     let nodes = layout.nodes();
     let Some(root_node) = nodes.first() else {
-        return Ok(DisplayList::new());
+        return Ok((DisplayList::new(), frames));
     };
     let mut painter = Painter::new(input.theme, input.scale_factor);
     if has_area(root_node.rect) {
@@ -170,6 +183,23 @@ pub fn paint<Msg>(
                     canvas::paint(&mut painter, &ctx, spec, input, runtime)?;
                     None
                 }
+                ElementKind::TabBar(bar) => {
+                    // Khung đã vẽ của thanh: dựng một lần từ node (rect, clip), `scroll_offset` và tab hover
+                    // (`hover_part`, `UiApp` ghi ngay trước khi vẽ); vẽ theo nó và trả nó cho `UiApp` (hit-test).
+                    let scroll = state.map_or(0.0, |s| s.scroll_offset);
+                    let frame = TabFrame::compute(
+                        bar,
+                        node.rect,
+                        node.clip,
+                        scroll,
+                        tabs::painted_hover(state),
+                        input.theme,
+                        input.scale_factor,
+                    );
+                    tabs::paint(&mut painter, &ctx, bar, &frame);
+                    frames.push(node.id.clone(), frame);
+                    None
+                }
             };
             if let Some(surface) = painted {
                 child_backdrop = surface;
@@ -195,7 +225,7 @@ pub fn paint<Msg>(
     runtime
         .canvas_life()
         .retain(|id| layout.get(id).is_some_and(|node| node.tag == "canvas"));
-    painter.finish()
+    painter.finish().map(|list| (list, frames))
 }
 
 /// Widget này có thể phát primitive: rect có diện tích và không bị clip hết.
@@ -251,7 +281,8 @@ fn focus_ring<Msg>(
         | ElementKind::Row
         | ElementKind::Column
         | ElementKind::Stack
-        | ElementKind::ScrollView => 0.0,
+        | ElementKind::ScrollView
+        | ElementKind::TabBar(_) => 0.0,
     };
     let radius = corner_radius(ctx.style, default_radius) + width;
     Some(FocusRing {
@@ -320,13 +351,13 @@ pub(crate) struct NodeCtx<'a> {
 /// Bộ gom lệnh vẽ, chia thành đoạn theo vùng clip (xem phần "Clip phẳng" ở đầu module).
 pub(crate) struct Painter<'a> {
     pub(crate) theme: &'a Theme,
-    scale: f32,
+    pub(crate) scale: f32,
     clip: Option<Rect>,
     segments: Vec<(Option<Rect>, Vec<Primitive>)>,
 }
 
 impl<'a> Painter<'a> {
-    fn new(theme: &'a Theme, scale: f32) -> Self {
+    pub(crate) fn new(theme: &'a Theme, scale: f32) -> Self {
         Self {
             theme,
             scale,
@@ -336,7 +367,7 @@ impl<'a> Painter<'a> {
     }
 
     /// Đặt vùng clip cho các lệnh sau.
-    fn set_clip(&mut self, clip: Option<Rect>) {
+    pub(crate) fn set_clip(&mut self, clip: Option<Rect>) {
         self.clip = clip;
     }
 
@@ -418,7 +449,7 @@ impl<'a> Painter<'a> {
         }
     }
 
-    fn finish(self) -> Result<DisplayList, PaintError> {
+    pub(crate) fn finish(self) -> Result<DisplayList, PaintError> {
         let mut out = DisplayList::new();
         for (clip, primitives) in self.segments {
             let Some(clip) = clip else {
