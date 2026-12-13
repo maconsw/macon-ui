@@ -1,0 +1,177 @@
+# U8b: widget `TextInput`
+
+Ô nhập văn bản **một dòng**, có điều khiển (controlled), dựng trên lõi `text_edit` của U8a (`TextEditState`,
+`EditCommand`, `command_for_key`: dùng lại, không viết lại). Chỉ **cộng thêm** API công khai (mọi mục `Experimental:`).
+Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
+
+## Thêm mới
+
+- Module `macon_ui::widgets::text_input`:
+  - `TextInput<Msg>`: `new(value, on_change)`, `placeholder`, `on_submit`, `on_cancel`, `max_len(graphemes)`, `value()`.
+  - `Element::text_input(TextInput)` (rộng `Fill`, cao `controls.control_height`, focus được, con trỏ chuột `Text`).
+  - Trait `CaretMetrics { caret_x, hit_test, selection_rects }` (chỉ `caret_x` bắt buộc; hai hàm còn lại có cài đặt mặc
+    định dựng trên nó) và `MeasureCaret<M: TextMeasure>` (đo tiền tố chuỗi).
+- `ElementKind::TextInput(TextInput<Msg>)` (tag `"text_input"`).
+- `WidgetState`: `edit: Option<TextEditState>`, `text_scroll_x: f32` (struct đã `#[non_exhaustive]`).
+- `UiHost::caret_metrics(&mut self) -> Option<&mut dyn CaretMetrics>` (mặc định `None`).
+- `FakeHost::set_caret_metrics`, `HarnessBuilder::caret_metrics`.
+- `examples/form.rs` (chỉ build, không chạy cửa sổ ở WP này).
+
+## Hành vi
+
+- **Có điều khiển.** App giữ chuỗi; widget giữ con trỏ, vùng chọn, preedit, độ lệch cuộn ngang trong `WidgetState` theo
+  `WidgetId`. Mỗi lần `view` được dựng lại, `value` được đồng bộ bằng `TextEditState::set_text` (trùng thì không làm gì;
+  khác thì thay chuỗi, kẹp con trỏ/điểm neo về ranh giới grapheme, giữ preedit).
+- **`on_change` chỉ khi chuỗi đã chốt đổi** (gõ, IME chốt, xoá). Preedit, di chuyển, chọn, app tự đặt giá trị: không phát.
+  App trả lại đúng giá trị nhận được không tạo vòng lặp; app từ chối (giữ giá trị cũ) thì khung sau hiện lại giá trị
+  của app.
+- **Một cổng giao.** Phím nhấn/lặp, `TextInput` (đi kèm phím hay độc lập), `ImePreedit`, `ImeDisabled`, nhấn nút chính và
+  kéo khi giữ capture đều đi qua định tuyến chung của `dispatch` rồi `UiApp::deliver_input` (như canvas, cùng vị từ phạm
+  vi modal); không tới `Ui::on_platform_event`. Chữ chỉ vào qua `TextInput`: `Key::text` không bao giờ được chèn, nên
+  `Key { text: Some(t) }` + `TextInput(t)` chèn đúng một lần.
+- Phím: `command_for_key` của U8a; Enter (không Ctrl/Alt/Logo, không lặp) → `on_submit`; Esc → `on_cancel`. Ô chỉ giữ
+  Enter/Esc khi có thông điệp tương ứng, nên Esc ở ô không có `on_cancel` trong modal đóng modal (`on_dismiss`). Mũi tên,
+  Home/End luôn thuộc ô khi focus; Tab vẫn chuyển focus.
+- Chuột: nhấn đặt con trỏ tại grapheme gần nhất (Shift: mở rộng vùng chọn), kéo khi giữ nút thì chọn. Hit-test dùng
+  **khung đã vẽ** (cùng gốc chữ, cùng độ lệch cuộn với hình trên màn hình).
+- **Khung đã vẽ** (`TextFrame`, nội bộ): ngay trước mỗi lần vẽ, `UiApp` tính một lần cho mọi ô (chỉ ô đang focus được đo):
+  gốc chữ đã trừ độ lệch cuộn, vùng chọn, gạch chân preedit, hộp con trỏ, vùng thấy được. Vẽ, hit-test chuột và vùng IME
+  cùng đọc khung này.
+- **Cuộn ngang**: độ lệch nhỏ nhất giữ con trỏ trong vùng nhìn, kẹp vào `[0, bề rộng chữ + con trỏ − vùng nhìn]`. Ô không
+  focus hiện từ đầu chuỗi.
+- **Vùng IME**: sau mỗi lần vẽ, hộp con trỏ của ô đang focus (1 dp × một dòng) cắt vào vùng thấy được của chữ, vào clip
+  của tổ tiên và vào cửa sổ được báo bằng `set_ime_cursor_area` khi khác vùng host đang giữ. Con trỏ không thấy được (ô bị
+  cuộn khuất một phần, ô rộng hơn cửa sổ) thì là hộp rỗng tại điểm gần nhất trong vùng thấy được. Luôn hữu hạn.
+- **Nhấp nháy**: một hẹn giờ nội bộ (`set_timer_after(theme.motion.caret_blink)`) **khi và chỉ khi** có ô đang focus (không
+  vô hiệu) và cửa sổ có focus; đồng bộ ở cuối mỗi `handle`/`post`. Hẹn cũ bị huỷ ở host **trước** khi hẹn mới được tạo (đổi
+  chủ, sửa chữ, di chuyển con trỏ: con trỏ hiện lại ngay). Nhấp nháy chỉ vẽ lại, không dựng lại `view`. Host từ chối hẹn
+  thì con trỏ đứng yên ở pha hiện. Chạy lại trên engine mới (`begin_rerun`) quên hẹn cũ.
+- Ô mất focus (Tab, modal mở, bị cuộn khuất hoàn toàn theo chính sách vùng rỗng của U7, bị vô hiệu) thì preedit bị huỷ.
+- Vẽ: nền `surface`, viền `outline` 1 dp (≥ 3:1 trên `surface`, test cả hai theme), bo `radius.small`; focus: vòng
+  `focus_ring` `controls.focus_ring_width` (2 dp) như mọi widget; vùng chọn `colors.selection`; chữ gợi ý
+  `text_secondary`; vô hiệu thì mờ (`Painter::fade`), không focus, không con trỏ.
+- Không có clipboard (E-TXT4).
+
+## Đường giao sự kiện của ô (bài học 1, 9)
+
+| Đầu vào | Định tuyến | Cổng | Test |
+|---|---|---|---|
+| Phím nhấn (không phải Tab/Esc/Enter không giữ) | bước 1.3 → `Forward(ô)` | `text_input_event` → `respond` (`command_for_key`) | `ctrl_arrows_move_by_word_and_shift_extends_the_selection`, `backspace_removes_exactly_one_grapheme_zwj_emoji_and_nfd` |
+| Phím lặp | đích đã ghi của lần nhấn (`route_key_repeat`, `forward_in_scope`) | như trên | `key_repeat_follows_the_press_destination` |
+| Lần nhả | đích đã ghi | bị nuốt (`text_event` → `None`) | (mọi test gõ phím: `leaked` rỗng) |
+| `TextInput` kèm phím | `keyboard.take_text()` → đích của lần nhấn | `Commit` → `Insert` | `typing_viet_nam_via_key_text_and_text_input_inserts_each_character_once` |
+| `TextInput` độc lập (IME chốt) | `ime_to_focused` | `Commit`, đích phải còn focus (`focused_only`) | `independent_text_input_commit_inserts_viet_nam`, `telex_preedit_then_commit_emits_on_change_only_for_the_commit` |
+| `ImePreedit` / `ImeDisabled` | `ime_to_focused` | `SetPreedit` / `ClearPreedit` | `preedit_is_underlined_and_caret_follows_the_preedit_cursor`, `ime_disabled_and_empty_preedit_clear_the_preedit_without_on_change` |
+| `Key { text }` không có `TextInput` | như phím | không chèn | `key_text_alone_is_never_inserted` |
+| Nhấn nút chính | `press` (focus + capture) → `PointerTo::Captor` | chủ capture lúc giao là ô → `SetCaret` | `click_places_the_caret_and_drag_selects`, `shift_click_extends_the_selection_from_the_caret` |
+| Rê khi giữ nút | `PointerTo::Hover` | chủ capture là ô → `SetCaret { select }` | `click_places_the_caret_and_drag_selects` |
+| Bất kỳ, khi modal mở | phạm vi modal ở định tuyến; cổng kiểm lại `canvas_in_scope` | bị bỏ | `a_modal_blocks_keys_ime_and_clicks_to_the_background_input` |
+| Bất kỳ, sau khi mất focus | — | preedit bị huỷ ở `sync_caret` | `blur_cancels_the_preedit_and_emits_nothing` |
+
+## Hàng trong bảng `classify` (ADR 0017, bài học 3)
+
+| Thuộc tính / state | Lớp | Ghi chú |
+|---|---|---|
+| `TextInput.value`, `TextInput.placeholder` | PAINT | không đổi kích thước (cao cố định, rộng theo `Length`) |
+| `on_change`, `on_submit`, `on_cancel`, `max_len` | (không) | chỉ đọc khi có sự kiện / khi đồng bộ |
+| `WidgetState.edit`, `WidgetState.text_scroll_x` | PAINT | setter `set_edit`/`set_text_scroll_x` không xin relayout; so bit (NaN) |
+
+`kind_facts` và `classify_state` phân rã đủ trường (không `_ =>`); `table_covers_every_field` có tên của 6 trường mới
+của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_kind_of_any_variant_is_structure_only`: 10 → 11).
+
+## Phát hiện → bất biến → test
+
+| # | Phát hiện (trong lúc làm) | Bất biến sau khi sửa | Test |
+|---|---|---|---|
+| 1 | Vùng IME tính bằng `intersect(con trỏ, clip)` rồi kẹp vào `clip`: khi ô bị cuộn khuất **xuống dưới** (hay sang phải), giao rỗng có gốc nằm **ngoài** vùng nhìn, nên vùng IME báo cho host nằm ngoài `ScrollView` | `TextFrame` mang thêm `bounds` = clip của tổ tiên ∩ cửa sổ; giao rỗng thì kẹp **chính con trỏ** vào `bounds`, mọi hướng | `ime_area_of_a_caret_scrolled_out_in_any_direction_stays_in_bounds` (unit, 4 hướng), `an_input_wider_than_the_window_keeps_the_ime_area_inside_the_window`, `inside_a_scroll_view_focus_scrolls_the_input_into_view_and_the_ime_area_follows` |
+| 2 | Hai đường chèn chữ có thể có (`Key::text` và `TextInput`) | Chỉ `TextInput` chèn; `TextEvent::Key` không mang chữ | `key_text_alone_is_never_inserted`; đột biến M1 |
+| 3 | Preedit có thể lọt vào `on_change` qua `text_changed` của state hiển thị | `on_change` đọc **chỉ** `EditOutcome::text_changed` của chuỗi đã chốt, một chỗ duy nhất (`respond`) | `telex_preedit_then_commit_emits_on_change_only_for_the_commit`; đột biến M2 |
+| 4 | Hẹn nhấp nháy có thể rò khi đổi chủ hay sửa chữ liên tục | `CaretBlink::sync` trả `cancel` trước `schedule`; `UiApp::sync_caret` huỷ ở host trước khi hẹn | `typing_restarts_the_blink_visible_and_never_leaks_timers`, `blink_keeps_one_timer_iff_focused_window_focused_and_period_nonzero`; đột biến M5, M8 |
+| 5 | Bản đo dựa trên `measure_text` có thể bỏ khoảng trắng cuối: con trỏ sau dấu cách không đi | `MeasureCaret` đo tiền tố kết thúc bằng khoảng trắng kèm chữ mốc rồi trừ | `measure_caret_counts_trailing_spaces_and_hit_tests_to_the_nearest_boundary` |
+
+## Quyết định (lệch đặc tả, cần PM xem)
+
+1. **`Context::layout_text` không có ở engine được ghim** (`d27c7bf`; đã kiểm bằng `git show d27c7bf:...`: `Context` không
+   lộ `TextSystem`, chỉ có `measure_text`). E-TXT1 chưa vào rev đang ghim, nên `Context` dùng bản mặc định
+   `MeasureCaret` trên `measure_text`. Test hợp đồng `context_layout_text_*` (đặc tả: "sau bump") **chưa** viết.
+2. `UiHost::caret_metrics` trả `Option<&mut dyn CaretMetrics>` (đặc tả: `&mut dyn CaretMetrics`) và có mặc định `None`:
+   không phá host ngoài crate đang cài `UiHost`, và cho `UiApp` một chỗ duy nhất chọn bản đo (`with_caret_metrics`).
+3. Kiểu chữ theo `Element::text_role` như mọi widget có chữ, không có trường `role` riêng trong `TextInput`.
+4. `set_ime_allowed` (E-TXT5, có ở `d27c7bf`) **không** được bật/tắt: widget "app đóng vai" (terminal) nhận IME qua
+   chuyển tiếp và UI không biết nó có cần IME không; tắt IME khi focus rời ô nhập sẽ phá nó. Đề xuất: thêm cờ khi có
+   chính sách rõ.
+5. Vùng IME báo ở **cuối khung vẽ** (sau khi khung đã vẽ được tính), không ngay trong sự kiện sửa chữ: mỗi sửa chữ xin một
+   khung, nên host nhận vùng mới trong cùng lượt sự kiện → khung.
+6. Chỉ ô đang focus được đo mỗi khung (ô khác vẽ từ đầu vùng nội dung, không đo): chi phí đo không tăng theo số ô.
+
+## Giới hạn
+
+- Nhấp đúp chọn từ, nhấp ba chọn hết: chưa làm.
+- Hit-test chuột lúc đang có preedit dùng chuỗi đã chốt (preedit bị huỷ bởi `SetCaret` như mọi lệnh của U8a).
+- Đo con trỏ bằng tiền tố: không tính kerning qua ranh giới con trỏ, chưa hỗ trợ chữ hai chiều.
+- Vùng IME chỉ báo khi có ô nhập đang focus; vùng cũ không bị xoá khi ô mất focus (engine không có lệnh xoá vùng).
+- Ô không focus luôn hiện từ đầu chuỗi (độ lệch cuộn về 0 khi mất focus).
+- `keyboard.rs` vẫn ghép `TextInput` với lần nhấn theo phỏng đoán "phím có thể sinh chữ" của U6, chưa đọc `Key::text`.
+- Ô bị cuộn khuất hoàn toàn mất focus (chính sách vùng rỗng của U6/U7, không đổi ở WP này).
+- Chốt chặn phạm vi modal ở cổng (`canvas_in_scope` trong `text_input_event`) là **thừa** với các đường công khai: định
+  tuyến đã lọc (focus rời ô nền, capture bị bỏ khi modal mở). Đột biến M7 bỏ nó vẫn xanh; giữ lại cho cùng luật với canvas.
+
+## Kiểm thử
+
+- `tests/text_input.rs` (38 test): gõ "Việt Nam" qua `Key{text}` + `TextInput` và qua `ImePreedit` + `TextInput`;
+  Backspace/Delete/mũi tên theo grapheme (NFD, emoji ZWJ); CR/LF bị lọc; lặp phím; Ctrl+←/→, Shift chọn, Ctrl+A; chuột
+  đặt con trỏ, kéo chọn, Shift+nhấn; vùng IME hữu hạn = hộp con trỏ, sau cuộn ngang, trong `ScrollView` (cuộn vào tầm nhìn
+  khi Tab, theo con lăn), ô rộng hơn cửa sổ; nhấp nháy (hẹn chỉ khi focus và cửa sổ focus, 0 hẹn khi không, không dựng lại
+  view, sửa chữ không rò hẹn); Enter → `on_submit`; Esc trong modal → `on_cancel` hoặc `on_dismiss`; modal chặn phím, IME,
+  chuột tới ô nền; giá trị điều khiển ngắn lại kẹp con trỏ; app từ chối; app trả lại cùng giá trị không lặp; `max_len`;
+  vô hiệu; hook `caret_metrics` của host lái vẽ, hit-test, vùng IME; viền ≥ 3:1 và vòng focus 2 dp; `audit_text_sizes`,
+  `audit_targets` không lỗi; golden `tests/golden/text_input/{empty_placeholder,text_selection,preedit_underlined}.txt`.
+- `tests/text_input_model.rs`: mô hình tham chiếu viết tay (chuỗi theo danh sách grapheme, con trỏ, điểm neo, preedit,
+  focus, modal), 160 kịch bản × 60 bước, SplitMix64 hạt cố định; so chuỗi đã chốt, số `on_change`, chữ đang vẽ, vùng IME
+  sau **mỗi** bước. Thao tác: gõ phím, chữ độc lập, preedit có/không con trỏ, huỷ preedit (rỗng, `ImeDisabled`),
+  Backspace, Delete, ←/→/Home/End ± Shift, Ctrl+A, app đổi giá trị giữa chừng, rời ô và quay lại, mở modal và đóng bằng Esc.
+- Unit (`widgets/text_input.rs`): vùng IME (thấy được, khuất 4 hướng, không hữu hạn), `CaretBlink`, `MeasureCaret`.
+- `tests/bench_text_input.rs`: hai test xác định (số lần đo mỗi khung không tăng theo số ô; nhấp nháy đúng một khung, không
+  dựng lại view) và bench `#[ignore]`.
+- `invalidation.rs`: hàng mới của bảng (xem trên).
+
+### Đột biến (home1, mỗi đột biến chạy `--lib --test text_input --test text_input_model`, rồi hoàn lại)
+
+| # | Đột biến | Test đỏ |
+|---|---|---|
+| M1 | chèn `Key::Character` khi nhấn phím (đường chữ thứ hai) | 4 (gồm mô hình) |
+| M2 | `on_change` cả khi preedit đổi | 4 (gồm mô hình) |
+| M3 | mất focus không huỷ preedit | 2 (gồm mô hình) |
+| M4 | bỏ đồng bộ `value` khi dựng lại | 30 |
+| M5 | không huỷ hẹn nhấp nháy cũ | 3 |
+| M6 | vùng IME không cắt/kẹp | 3 |
+| M7 | bỏ `canvas_in_scope` ở cổng của ô | **0** (chốt chặn thừa, xem Giới hạn) |
+| M8 | hẹn nhấp nháy cả khi cửa sổ mất focus | 2 |
+
+## Hiệu năng (bench `text_input_bench`, release, home1)
+
+Cách đo: `cargo test --release -p macon-ui --test bench_text_input -- --ignored --nocapture`. Mỗi mẫu là một lần gõ
+(`TextInput("y")` qua `Harness`: định tuyến, cổng, `on_message`, dựng lại `view`, layout, tính khung đã vẽ, vẽ, báo vùng
+IME) hoặc một khung nhấp nháy (hẹn bắn → vẽ lại, không dựng lại). 20 lần khởi động, 200 mẫu. Đo chữ `FixedAdvanceMeasure`
+(không font, không shaping), `MeasureCaret` mặc định. Thời gian chỉ in, không assert.
+
+| Số ô | Ký tự trong ô focus | Gõ p50 | p95 | p99 | Nhấp nháy p50 |
+|---|---|---|---|---|---|
+| 1 | 100 | 14.77 µs | 17.40 µs | 26.63 µs | 3.53 µs |
+| 1 | 1.000 | 18.76 µs | 22.74 µs | 34.64 µs | 4.02 µs |
+| 1 | 10.000 | 47.05 µs | 55.93 µs | 73.03 µs | 9.29 µs |
+| 50 | 100 | 271.02 µs | 326.51 µs | 343.74 µs | 59.82 µs |
+| 50 | 1.000 | 298.72 µs | 351.85 µs | 379.92 µs | 68.94 µs |
+| 50 | 10.000 | 335.82 µs | 377.67 µs | 392.42 µs | 73.32 µs |
+
+Chi phí theo số ô đến từ đường ống chung (dựng lại `view`, layout, vẽ cả cây), không từ việc đo con trỏ (test xác định:
+số lần `caret_x` mỗi khung bằng nhau với 1 và 50 ô). Phần GPU (vẽ chữ thật, tải glyph) và đo bằng font thật: **chờ chạy
+ban đêm** / sau E-TXT1.
+
+## Chưa kiểm
+
+- Gõ bằng IME thật (Telex của Microsoft, Unikey, IME tiếng Nhật) trên cửa sổ thật với `cargo run -p macon-ui --example
+  form`: đã ghi vào `MANUAL-CHECKS.md` của PM, **chưa chạy**. Các test IME ở đây dùng chuỗi sự kiện tổng hợp theo hợp đồng
+  của engine (`Key.text`, `ImePreedit`, `TextInput`), không phải IME thật.
+- Vị trí con trỏ với font thật (khoảng trắng cuối, kerning, dấu tổ hợp): chỉ thử với bản đo giả.
+- Phần GPU của bench: chờ chạy ban đêm.
