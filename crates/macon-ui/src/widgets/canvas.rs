@@ -58,7 +58,9 @@
 //!   hình con trỏ, `PointerMoved` và nút chính (nhấn thì nhận focus nếu focus được, rồi giữ pointer capture: kéo
 //!   ra ngoài canvas vẫn nhận `PointerMoved` và lần nhả, toạ độ cục bộ âm hoặc lớn hơn cỡ). `PointerLeft` khi
 //!   hover rời canvas. Nút phụ và `Scroll` tới canvas có bộ nhận dưới con trỏ (hoặc đang giữ capture); không có
-//!   thì chúng vẫn chuyển tiếp cho app như trước.
+//!   thì chúng vẫn chuyển tiếp cho app như trước. Canvas có bộ nhận là widget **tương tác** (đếm nhấp, có trong
+//!   `UiApp::interactive_ids` nên được `audit_targets` kiểm vùng bấm), kể cả khi `focusable(false)`; canvas chỉ có
+//!   `cursor` thì không.
 //! - **Bàn phím.** Lần nhấn, văn bản độc lập (dán, IME chốt chữ) và `Ime*` chỉ tới canvas **đang có focus**;
 //!   lần lặp, lần nhả và chữ đi kèm một lần nhấn đi theo đích của lần nhấn đó (quy tắc phím vật lý của U6).
 //!   Phím điều hướng (Tab, Escape, mũi tên, Enter, PageUp/Down, Home/End) chỉ tới canvas khi nó giữ nhóm đó

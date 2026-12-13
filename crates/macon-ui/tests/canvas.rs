@@ -1831,6 +1831,50 @@ fn a_canvas_focused_by_on_key_hears_focus_gained_before_the_key() {
     );
 }
 
+/// Canvas có bộ nhận là đích tương tác dù không focus được (đếm nhấp, `interactive_ids` nên có trong `audit_targets`);
+/// canvas chỉ có hình con trỏ thì không, như nhãn chỉ có `cursor_icon` (Codex canvas-r2).
+struct Targets;
+
+impl Ui for Targets {
+    type Msg = ();
+
+    fn update(&mut self, _: ()) {}
+
+    fn view(&self) -> El {
+        El::column(vec![
+            El::canvas(
+                Canvas::new(|_| DisplayList::new())
+                    .on_event(|_| None)
+                    .focusable(false),
+            )
+            .with_key("listen")
+            .width(Length::Fixed(40.0))
+            .height(Length::Fixed(20.0)),
+            El::canvas(Canvas::new(|_| DisplayList::new()).cursor(CursorIcon::Text))
+                .with_key("cursor")
+                .width(Length::Fixed(40.0))
+                .height(Length::Fixed(20.0)),
+        ])
+    }
+}
+
+#[test]
+fn a_canvas_with_a_receiver_is_an_interactive_target_and_a_cursor_only_canvas_is_not() {
+    let listen = WidgetId::from_keys(["listen"]);
+    let cursor = WidgetId::from_keys(["cursor"]);
+    let mut h = Harness::new(Targets, Size::new(300.0, 200.0));
+    assert_eq!(h.interactive_ids(), std::slice::from_ref(&listen));
+    h.click(&cursor).click(&cursor);
+    assert_eq!(
+        h.click_count(),
+        0,
+        "canvas chỉ có hình con trỏ không đếm nhấp"
+    );
+    h.click(&listen).click(&listen);
+    assert_eq!(h.click_count(), 2, "canvas có bộ nhận đếm nhấp");
+    assert_eq!(h.focused(), None, "focusable(false)");
+}
+
 /// Canvas `/@c` dưới một gốc có thể đổi từ `Column` sang `Panel` (cùng padding, cùng hình học); `label` thay chính
 /// canvas bằng một nhãn cùng khoá. Mỗi sự kiện ghi kèm thế hệ của bộ nhận (`panel` lúc `view` dựng nó), để biết bộ
 /// nhận của khung nào nhận sự kiện.

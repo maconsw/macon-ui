@@ -60,7 +60,7 @@
 //!
 //! - Hit-test theo thứ tự vẽ ngược (nút sau trong duyệt trước nằm trên), giao với `clip` của layout. Đích
 //!   là nút bấm được gần nhất (chính nó hoặc tổ tiên): nút bấm, widget focus được, hoặc widget có
-//!   `cursor_icon`. Chỉ nút bấm và widget focus được là widget **tương tác** (đếm nhấp, `interactive_ids`,
+//!   `cursor_icon`. Chỉ nút bấm, canvas có bộ nhận và widget focus được là widget **tương tác** (đếm nhấp, `interactive_ids`,
 //!   kiểm vùng bấm): nhãn chỉ có `cursor_icon` nhận hover, nhấn và hình con trỏ nhưng không đếm nhấp (nhấn
 //!   vào nó cắt chuỗi nhấp) và không có trong `interactive_ids`. Nút vô hiệu vẫn chặn phần bên dưới nhưng
 //!   không hover, không nhấn, không focus. Khi có phạm vi modal, chỉ nút trong phạm vi được xét, phần còn lại bị chặn.
@@ -88,7 +88,9 @@
 //! - `PointerMoved` tới chủ capture nếu nó là canvas (kéo ra ngoài vẫn nhận), không thì tới canvas đang hover;
 //!   nút chính tới canvas giữ capture (nhấn: sau khi focus và capture đã đặt; nhả: kể cả ngoài canvas). Nút phụ
 //!   và `Scroll` tới canvas có bộ nhận đang giữ capture hoặc dưới con trỏ (không thì chuyển tiếp cho app như
-//!   trước). Canvas cũng đếm nhấp (`click_count` của `CanvasEvent::PointerButton`; nút phụ luôn là 1).
+//!   trước). Canvas có bộ nhận là widget tương tác (kể cả `focusable(false)`): đếm nhấp (`click_count` của
+//!   `CanvasEvent::PointerButton`; nút phụ luôn là 1) và có trong `interactive_ids`; canvas chỉ có hình con trỏ thì
+//!   không, như nhãn chỉ có `cursor_icon`.
 //! - Phím, `TextInput` và `Ime*` mà các bước ở trên **chuyển tiếp** tới một canvas được giao cho bộ nhận của nó
 //!   thay vì cho app ([`deliver_to_canvas`]). Canvas không có bộ nhận nuốt chúng.
 //! - Chuyển trạng thái (`CaptureLost`, `PointerLeft`, `FocusLost`, `FocusGained`) do [`canvas_transitions`] phát:
@@ -202,8 +204,9 @@ pub(crate) struct InputNode<Msg> {
     pub cursor: CursorIcon,
     /// Là đích của con trỏ: nhận hover, nhấn, hình con trỏ (xem `//!`).
     target: bool,
-    /// Nhận click hoặc focus (nút bấm, hoặc widget focus được): tham gia đếm nhấp, `interactive_ids` và
-    /// kiểm vùng bấm. Chỉ có `cursor_icon` thì là `target` nhưng không `interactive`.
+    /// Nhận click hoặc focus (nút bấm, canvas có bộ nhận, hoặc widget focus được): tham gia đếm nhấp,
+    /// `interactive_ids` và kiểm vùng bấm. Chỉ có `cursor_icon` (hay canvas chỉ có `Canvas::cursor`) thì là `target`
+    /// nhưng không `interactive`.
     interactive: bool,
     /// Vùng thấy được rỗng (`LayoutNode::visible_rect` rộng hoặc cao 0, hoặc không hữu hạn): do `rect` có một
     /// chiều bằng 0, hoặc `rect` bị cắt hoàn toàn. Không bấm được, không vào thứ tự focus, không nhận
@@ -317,7 +320,13 @@ impl<Msg: Clone> InputIndex<Msg> {
             let behavior = behavior_of(element.kind());
             let focusable = element.is_focusable() && !empty;
             let props = element.interaction_props();
-            let clickable = matches!(behavior, Behavior::Button { .. });
+            // Nhận nút chính và phát gì đó: nút bấm, và canvas có bộ nhận (kể cả `focusable(false)`). Canvas chỉ có
+            // hình con trỏ thì không, như nhãn chỉ có `cursor_icon`.
+            let clickable = match &behavior {
+                Behavior::Button { .. } => true,
+                Behavior::Canvas(canvas) => canvas.on_event.is_some(),
+                Behavior::Inert => false,
+            };
             let interactive = clickable || focusable;
             // Mặc định của loại widget: nút là bàn tay; canvas theo `Canvas::cursor`, giữ thêm phím của
             // `Canvas::key_capture`, và là đích con trỏ khi có bộ nhận hoặc hình con trỏ riêng.
@@ -782,9 +791,9 @@ fn press<Msg: Clone>(
     match index.hit(position).filter(|node| !node.disabled) {
         None => drop_click(env),
         Some(node) => {
-            // Chỉ widget nhận click hoặc focus (và canvas) mới đếm nhấp; đích chỉ có `cursor_icon` thì cắt chuỗi
-            // nhấp.
-            if node.interactive || matches!(node.behavior, Behavior::Canvas(_)) {
+            // Chỉ widget tương tác (nút, widget focus được, canvas có bộ nhận) mới đếm nhấp; đích chỉ có hình con trỏ
+            // thì cắt chuỗi nhấp.
+            if node.interactive {
                 register_click(env, &node.id);
             } else {
                 drop_click(env);

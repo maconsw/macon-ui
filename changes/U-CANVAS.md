@@ -155,8 +155,10 @@ Ngoài sáu mục trên, khi ghép đã quyết (cần PM xem):
   của canvas phát lại mỗi khung); so sánh cỡ/scale đã báo dùng so bit.
 - **Lần nhấn bắt lại đúng canvas khi lần nhả trước bị mất** phát `CaptureLost` rồi mới tới lần nhấn mới.
 - **Nút phụ và `Scroll`** tới canvas **có bộ nhận** đang giữ capture hoặc dưới con trỏ; không có thì chuyển tiếp cho app như U6
-  (canvas trang trí không nuốt cuộn). Nút phụ không đổi focus, không bắt capture, `click_count` luôn 1. Nút chính trên canvas
-  đếm nhấp như widget tương tác (kể cả khi canvas không focus được).
+  (canvas trang trí không nuốt cuộn). Nút phụ không đổi focus, không bắt capture, `click_count` luôn 1. Canvas có bộ nhận là
+  widget tương tác dù không focus được: đếm nhấp, có trong `interactive_ids` (nên trong `audit_targets`); canvas chỉ có `cursor`
+  thì không, như nhãn chỉ có `cursor_icon` (sửa sau Codex canvas-r2: trước đó mọi canvas đếm nhấp nhưng chỉ canvas focus được
+  có trong `interactive_ids`).
 - **`ModifiersChanged`** được UI ghi lại cho `modifiers` của sự kiện con trỏ canvas và vẫn chuyển tiếp cho app.
 - **Lần nhả, lần lặp và chữ đi kèm lần nhấn** tới canvas theo quy tắc phím vật lý của U6 (đích của lần nhấn), kể cả khi canvas
   đã mất focus giữa chừng; `EventCtx::focused` là `true` cho mọi sự kiện phím/chữ/IME mà dispatch đã chọn đích. Đặc tả 4.11
