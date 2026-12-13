@@ -4,11 +4,13 @@ use std::time::{Duration, Instant};
 
 use crate::app::UiApp;
 use crate::engine::display_list::DisplayList;
-use crate::engine::geometry::{Rect, Size};
+use crate::engine::geometry::{Point, Rect, Size};
+use crate::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton, ScrollDelta};
 use crate::engine::platform::PlatformEvent;
 use crate::id::WidgetId;
 use crate::layouts::{LayoutTree, TextMeasure};
 use crate::runtime::Ui;
+use crate::shortcuts::{ChordKey, KeyChord};
 use crate::testing::{FakeHost, FiredTimer};
 
 /// Số khung tối đa phát liên tiếp sau một sự kiện: chặn app tự xin khung mãi trong lúc test.
@@ -76,6 +78,15 @@ where
         self.send(event);
     }
 
+    /// Experimental: Đổi hợp phím thoát focus của `UiApp` bên trong (xem [`UiApp::with_focus_escape`]).
+    #[must_use]
+    pub fn with_focus_escape(self, chord: Option<KeyChord>) -> Self {
+        Self {
+            app: self.app.with_focus_escape(chord),
+            ..self
+        }
+    }
+
     /// Experimental: Đưa một sự kiện vào app; nếu app xin khung thì phát tiếp `RedrawRequested`. Sau khi app
     /// đã xin thoát ([`Harness::exited`]) thì bỏ qua mọi sự kiện, như vòng lặp headless của engine.
     pub fn send(&mut self, event: PlatformEvent) -> &mut Self {
@@ -92,6 +103,133 @@ where
             self.drain_redraws();
         }
         self
+    }
+
+    /// Experimental: Nhấp nút chính vào giữa phần nhìn thấy của widget `id` (hộp trừ phần bị cắt): rê tới,
+    /// nhấn, nhả. Nhấp theo toạ độ nên widget khác che lên trên sẽ nhận thay (đúng như người dùng).
+    ///
+    /// # Panics
+    /// Nếu `id` không có trong layout hoặc không có phần nào nhìn thấy.
+    pub fn click(&mut self, id: &WidgetId) -> &mut Self {
+        let node = self
+            .app
+            .layout()
+            .get(id)
+            .unwrap_or_else(|| panic!("click: widget {id} không có trong layout"));
+        let (rect, clip) = (node.rect, node.clip);
+        let (x1, y1) = (rect.origin.x, rect.origin.y);
+        let (x2, y2) = (x1 + rect.size.width, y1 + rect.size.height);
+        let (x1, y1, x2, y2) = match clip {
+            Some(c) => (
+                x1.max(c.origin.x),
+                y1.max(c.origin.y),
+                x2.min(c.origin.x + c.size.width),
+                y2.min(c.origin.y + c.size.height),
+            ),
+            None => (x1, y1, x2, y2),
+        };
+        assert!(
+            x2 > x1 && y2 > y1,
+            "click: widget {id} không có phần nào nhìn thấy"
+        );
+        self.click_at(Point::new((x1 + x2) / 2.0, (y1 + y2) / 2.0))
+    }
+
+    /// Experimental: Nhấp nút chính tại `p` (dp): rê tới, nhấn, nhả.
+    pub fn click_at(&mut self, p: Point) -> &mut Self {
+        self.hover(p);
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            self.send(PlatformEvent::PointerButton {
+                button: PointerButton::Primary,
+                state,
+                position: p,
+            });
+        }
+        self
+    }
+
+    /// Experimental: Nhấn rồi nhả một hợp phím như `"Ctrl+Shift+P"` hay `"Tab"` (cú pháp của
+    /// [`KeyChord::parse`]). Chỉ gửi sự kiện phím, KHÔNG gửi `TextInput` (dùng [`Harness::type_text`]). Phím
+    /// ký tự kèm Shift được gửi viết hoa, như bàn phím thật.
+    ///
+    /// # Panics
+    /// Nếu `chord` không đọc được.
+    // Không dựng `Modifiers` bằng literal (struct có thể mở rộng ở engine).
+    #[allow(clippy::field_reassign_with_default)]
+    pub fn press(&mut self, chord: &str) -> &mut Self {
+        let chord = KeyChord::parse(chord)
+            .unwrap_or_else(|e| panic!("press: hợp phím `{chord}` không hợp lệ: {e}"));
+        let key = match chord.key() {
+            ChordKey::Named(named) => Key::Named(*named),
+            ChordKey::Char(c) if chord.shift() => Key::Character(c.to_uppercase()),
+            ChordKey::Char(c) => Key::Character(c.clone()),
+        };
+        let mut modifiers = Modifiers::default();
+        modifiers.ctrl = chord.ctrl();
+        modifiers.shift = chord.shift();
+        modifiers.alt = chord.alt();
+        modifiers.logo = chord.logo();
+        self.key_event(key, modifiers)
+    }
+
+    /// Experimental: Nhấn rồi nhả một phím có tên, không phím bổ trợ.
+    pub fn key(&mut self, k: NamedKey) -> &mut Self {
+        self.key_event(Key::Named(k), Modifiers::default())
+    }
+
+    /// Nhấn rồi nhả: phím vật lý do engine đoán theo bố cục US (`PlatformEvent::key`), cùng giá trị ở hai lần.
+    fn key_event(&mut self, key: Key, modifiers: Modifiers) -> &mut Self {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            self.send(PlatformEvent::key(key.clone(), state, false, modifiers));
+        }
+        self
+    }
+
+    /// Experimental: Gõ văn bản (một `TextInput`), như bàn phím hoặc IME đã chốt chữ.
+    pub fn type_text(&mut self, s: &str) -> &mut Self {
+        self.send(PlatformEvent::TextInput(s.to_owned()))
+    }
+
+    /// Experimental: Gửi một `ImePreedit` (chữ đang gõ dở của IME, kèm vùng con trỏ nếu có).
+    pub fn ime_preedit(&mut self, text: &str, cursor: Option<(usize, usize)>) -> &mut Self {
+        self.send(PlatformEvent::ImePreedit {
+            text: text.to_owned(),
+            cursor,
+        })
+    }
+
+    /// Experimental: Rê con trỏ tới `p` (dp).
+    pub fn hover(&mut self, p: Point) -> &mut Self {
+        self.send(PlatformEvent::PointerMoved { position: p })
+    }
+
+    /// Experimental: Cuộn `lines` dòng theo chiều dọc tại `p` (dương là cuộn xuống theo quy ước winit).
+    pub fn scroll_at(&mut self, p: Point, lines: f32) -> &mut Self {
+        self.send(PlatformEvent::Scroll {
+            delta: ScrollDelta::Lines { x: 0.0, y: lines },
+            position: p,
+        })
+    }
+
+    /// Experimental: Cửa sổ nhận hoặc mất focus.
+    pub fn window_focus(&mut self, yes: bool) -> &mut Self {
+        self.send(PlatformEvent::FocusChanged(yes))
+    }
+
+    /// Experimental: Widget đang giữ focus bàn phím.
+    pub fn focused(&self) -> Option<WidgetId> {
+        self.app.runtime().focused().cloned()
+    }
+
+    /// Experimental: Số lần nhấp liên tiếp của lần nhấn gần nhất (hẹn giờ 500 ms ảo).
+    pub fn click_count(&self) -> u32 {
+        self.app.click_count()
+    }
+
+    /// Experimental: Mọi widget nhận click hoặc focus của khung gần nhất, để đưa vào
+    /// [`audit_targets`](crate::testing::audit_targets).
+    pub fn interactive_ids(&self) -> Vec<WidgetId> {
+        self.app.interactive_ids()
     }
 
     /// Experimental: Tiến thời gian ảo thêm `by`, bước tới **từng hạn** một: đặt đồng hồ ảo đúng hạn kế

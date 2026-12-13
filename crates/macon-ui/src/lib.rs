@@ -10,6 +10,7 @@ mod dispatch;
 pub mod icons;
 pub mod id;
 pub mod invalidation;
+mod keyboard;
 pub mod layouts;
 pub mod paint;
 pub mod runtime;
