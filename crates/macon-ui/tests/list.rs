@@ -88,6 +88,10 @@ struct App {
     buttons: bool,
     /// Mục có huy hiệu, chữ phụ và chữ cuối hàng.
     decorated: bool,
+    /// Chữ ngắn của huy hiệu (chỉ khi `decorated`).
+    badge_text: Option<&'static str>,
+    /// Độ rộng của danh sách (dp).
+    list_width: f32,
     /// Một modal mở phía trên (có một nút `ok`).
     modal: bool,
     /// Có bọc danh sách trong `ScrollView`.
@@ -106,6 +110,8 @@ impl App {
             activates: true,
             buttons: false,
             decorated: false,
+            badge_text: None,
+            list_width: 240.0,
             modal: false,
             scrolled: true,
         }
@@ -132,14 +138,15 @@ impl App {
                                 item = item.on_activate(activate(k));
                             }
                             if self.decorated {
-                                item = item
-                                    .leading(StatusBadge::new(
-                                        Icon::StatusWorking,
-                                        ColorRole::Success,
-                                        "đang chạy",
-                                    ))
-                                    .secondary("phụ")
-                                    .trailing("(0)");
+                                let mut badge = StatusBadge::new(
+                                    Icon::StatusWorking,
+                                    ColorRole::Success,
+                                    "đang chạy",
+                                );
+                                if let Some(text) = self.badge_text {
+                                    badge = badge.text(text);
+                                }
+                                item = item.leading(badge).secondary("phụ").trailing("(0)");
                             }
                             item
                         })
@@ -190,11 +197,11 @@ impl Ui for App {
         let body = if self.scrolled {
             Element::scroll_view(vec![list])
                 .with_key("sv")
-                .width(Length::Fixed(240.0))
+                .width(Length::Fixed(self.list_width))
                 .height(Length::Fixed(self.view_h))
                 .surface(SurfaceRole::Surface)
         } else {
-            list.width(Length::Fixed(240.0))
+            list.width(Length::Fixed(self.list_width))
         };
         let mut column = Vec::new();
         if self.buttons {
@@ -423,6 +430,17 @@ fn golden_sidebar_focused_with_active_ring_light_and_dark() {
         h.key(NamedKey::ArrowDown);
         golden(name, &mut h);
     }
+}
+
+/// Hàng hẹp (140 dp) có huy hiệu chữ dài cùng chữ cuối hàng (Codex list-r2 #2): vùng chữ huy hiệu dừng trước chữ cuối hàng,
+/// chữ chính bị cắt trước. Golden chỉ của lần sửa này.
+#[test]
+fn golden_narrow_row_with_a_long_badge_and_a_trailing_text_light() {
+    let mut app = sidebar(false);
+    app.badge_text = Some("đang build rất lâu");
+    app.list_width = 140.0;
+    let mut h = harness(app);
+    golden("narrow_badge_trailing_light", &mut h);
 }
 
 #[test]

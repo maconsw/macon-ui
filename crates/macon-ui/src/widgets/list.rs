@@ -605,8 +605,8 @@ pub(crate) fn ring_box(row: Rect) -> Rect {
 pub(crate) struct RowGeometry {
     /// Ô icon (huy hiệu của mục, chevron của tiêu đề).
     pub icon: Option<Rect>,
-    /// Gốc chữ ngắn của huy hiệu.
-    pub badge_text: Option<Point>,
+    /// Gốc chữ ngắn của huy hiệu và vùng cắt của nó.
+    pub badge_text: Option<(Point, Rect)>,
     /// Gốc chữ chính (và phụ), và vùng cắt của nó.
     pub main: Option<(Point, Rect)>,
     /// Gốc chữ cuối hàng và vùng cắt của nó.
@@ -632,6 +632,11 @@ fn styles(theme: &Theme) -> (TextStyle, TextStyle) {
 }
 
 impl RowGeometry {
+    /// Bố cục **một lần** của hàng: nguồn duy nhất của các vùng icon, chữ huy hiệu, chữ chính (và phụ), chữ cuối hàng
+    /// cho vẽ ([`paint_entry`]) và test hình học. Các vùng cắt chữ **không giao nhau** và nằm trong hàng, từ trái sang phải:
+    /// `icon | chữ huy hiệu | chữ chính | chữ cuối hàng`. Hàng hẹp: chữ cuối hàng giữ độ rộng của nó (tối đa
+    /// [`TRAILING_SHARE`] hàng và không đè lên icon), phần còn lại cắt chữ chính trước, rồi mới chữ huy hiệu. Vùng chữ huy
+    /// hiệu kết thúc ở chỗ bắt đầu vùng chữ chính (lấy luôn khoảng hở), không kéo tới mép phải hàng.
     pub(crate) fn compute<Msg>(
         rect: Rect,
         entry: &ListEntry<Msg>,
@@ -675,32 +680,52 @@ impl RowGeometry {
                 if *grouped {
                     cursor += icon + gap;
                 }
+                // Chữ cuối hàng trước: nó giữ độ rộng, phần còn lại của hàng chia cho huy hiệu và chữ chính.
+                let content_start = cursor
+                    + if item.leading.is_some() {
+                        icon + gap
+                    } else {
+                        0.0
+                    };
+                let mut content_right = right;
+                if let Some(text) = item.trailing.as_ref().filter(|t| !t.is_empty()) {
+                    let measured = nominal(text, &caption);
+                    let width = measured
+                        .width
+                        .min(rect.size.width * TRAILING_SHARE)
+                        .min((right - content_start).max(0.0));
+                    if width > 0.0 {
+                        let left = right - width;
+                        let zone = Rect::new(
+                            Point::new(left, rect.origin.y),
+                            Size::new(width, rect.size.height),
+                        );
+                        geometry.trailing =
+                            Some((Point::new(snap(left), top(measured.height)), zone));
+                        content_right = left - gap;
+                    }
+                }
                 if let Some(badge) = &item.leading {
                     geometry.icon = Some(icon_rect(cursor));
                     cursor += icon + gap;
                     if let Some(text) = &badge.text {
                         let measured = nominal(text, &caption);
-                        geometry.badge_text = Some(Point::new(snap(cursor), top(measured.height)));
+                        // Tới chỗ chữ chính bắt đầu (kể cả khoảng hở), không quá phần còn lại của hàng.
+                        let zone_right = (cursor + measured.width + gap).min(content_right);
+                        let zone = Rect::new(
+                            Point::new(cursor, rect.origin.y),
+                            Size::new((zone_right - cursor).max(0.0), rect.size.height),
+                        );
+                        geometry.badge_text =
+                            Some((Point::new(snap(cursor), top(measured.height)), zone));
                         cursor += measured.width + gap;
                     }
-                }
-                let mut main_right = right;
-                if let Some(text) = item.trailing.as_ref().filter(|t| !t.is_empty()) {
-                    let measured = nominal(text, &caption);
-                    let width = measured.width.min(rect.size.width * TRAILING_SHARE);
-                    let left = right - width;
-                    let zone = Rect::new(
-                        Point::new(left, rect.origin.y),
-                        Size::new(width.max(0.0), rect.size.height),
-                    );
-                    geometry.trailing = Some((Point::new(snap(left), top(measured.height)), zone));
-                    main_right = left - gap;
                 }
                 if !item.primary.is_empty() || item.secondary.is_some() {
                     let height = nominal(&item.primary, &body).height;
                     let zone = Rect::new(
                         Point::new(cursor, rect.origin.y),
-                        Size::new((main_right - cursor).max(0.0), rect.size.height),
+                        Size::new((content_right - cursor).max(0.0), rect.size.height),
                     );
                     geometry.main = Some((Point::new(snap(cursor), top(height)), zone));
                 }
@@ -800,14 +825,7 @@ pub(crate) fn paint_entry<Msg>(
                     painter.set_clip(Some(region));
                     paint_icon(painter, badge.icon, icon_rect, color);
                 }
-                if let (Some(text), Some(origin)) = (&badge.text, geometry.badge_text) {
-                    let zone = Rect::new(
-                        origin,
-                        Size::new(
-                            (rect.origin.x + rect.size.width - origin.x).max(0.0),
-                            rect.size.height,
-                        ),
-                    );
+                if let (Some(text), Some((origin, zone))) = (&badge.text, geometry.badge_text) {
                     text_run(
                         painter,
                         node_clip,
@@ -1025,5 +1043,206 @@ mod tests {
         assert_eq!(list_key(&down, &ctrl), None);
         assert_eq!(list_key(&InputKey::Named(NamedKey::PageDown), &none), None);
         assert_eq!(list_key(&InputKey::Named(NamedKey::Tab), &none), None);
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Hình học hàng (Codex list-r2 #2): các vùng không giao nhau và nằm trong hàng
+    // -----------------------------------------------------------------------------------------
+
+    /// PRNG xorshift64* tự viết (hạt cố định).
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        fn below(&mut self, n: u64) -> u64 {
+            self.next() % n
+        }
+
+        /// Chuỗi `n` ký tự `x`.
+        fn text(&mut self, max: u64) -> String {
+            "x".repeat(usize::try_from(self.below(max + 1)).unwrap_or(0))
+        }
+    }
+
+    fn badge(text: Option<&str>) -> StatusBadge {
+        let badge = StatusBadge::new(
+            crate::icons::Icon::StatusWorking,
+            crate::themes::ColorRole::Success,
+            "đang chạy",
+        );
+        match text {
+            Some(text) => badge.text(text),
+            None => badge,
+        }
+    }
+
+    fn entry(
+        badge_text: Option<&str>,
+        primary: &str,
+        secondary: Option<&str>,
+        trailing: Option<&str>,
+        grouped: bool,
+    ) -> ListEntry<Msg> {
+        let mut item = ListItem::new("k", primary, Msg::Select("k")).leading(badge(badge_text));
+        if let Some(secondary) = secondary {
+            item = item.secondary(secondary);
+        }
+        if let Some(trailing) = trailing {
+            item = item.trailing(trailing);
+        }
+        ListEntry::Item { item, grouped }
+    }
+
+    /// Các vùng có diện tích của một hàng, theo tên.
+    fn regions(g: &RowGeometry) -> Vec<(&'static str, Rect)> {
+        let mut out = Vec::new();
+        out.extend(g.icon.map(|r| ("icon", r)));
+        out.extend(g.badge_text.map(|(_, z)| ("badge", z)));
+        out.extend(g.main.map(|(_, z)| ("main", z)));
+        out.extend(g.trailing.map(|(_, z)| ("trailing", z)));
+        out.retain(|(_, r)| r.size.width > 0.0 && r.size.height > 0.0);
+        out
+    }
+
+    fn assert_regions_are_disjoint_and_inside(row: Rect, g: &RowGeometry, what: &str) {
+        const EPS: f32 = 1e-3;
+        let zones = regions(g);
+        for (name, r) in &zones {
+            assert!(
+                r.origin.x >= row.origin.x - EPS
+                    && r.origin.x + r.size.width <= row.origin.x + row.size.width + EPS,
+                "{what}: vùng {name} {r:?} ra ngoài hàng {row:?}"
+            );
+        }
+        for (i, (a_name, a)) in zones.iter().enumerate() {
+            for (b_name, b) in &zones[i + 1..] {
+                let overlap = a.origin.x < b.origin.x + b.size.width - EPS
+                    && b.origin.x < a.origin.x + a.size.width - EPS;
+                assert!(
+                    !overlap,
+                    "{what}: vùng {a_name} {a:?} giao vùng {b_name} {b:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_badge_text_and_a_trailing_text_do_not_overlap() {
+        let theme = Theme::light();
+        let row = Rect::new(Point::new(0.0, 0.0), Size::new(200.0, 28.0));
+        let long = "x".repeat(40);
+        let entry = entry(Some(&long), "Mục", None, Some("(12)"), true);
+        let g = RowGeometry::compute(row, &entry, &theme, 1.0);
+        let (_, badge) = g.badge_text.expect("chữ huy hiệu");
+        let (_, trailing) = g.trailing.expect("chữ cuối hàng");
+        assert!(
+            badge.origin.x + badge.size.width <= trailing.origin.x,
+            "huy hiệu {badge:?} không được vươn vào chữ cuối hàng {trailing:?}"
+        );
+        assert_regions_are_disjoint_and_inside(row, &g, "badge dài + trailing");
+    }
+
+    #[test]
+    fn narrow_rows_cut_the_main_text_before_the_badge_and_keep_the_trailing_text() {
+        let theme = Theme::light();
+        let caption = theme.typography.style_for(TextRole::Caption);
+        let badge_width = nominal("abcdef", &caption).width;
+        let trailing_width = nominal("(12)", &caption).width;
+        let entry = entry(Some("abcdef"), "Mục rất rất dài", None, Some("(12)"), true);
+        let geometry = |width: f32| {
+            let row = Rect::new(Point::new(0.0, 0.0), Size::new(width, 28.0));
+            RowGeometry::compute(row, &entry, &theme, 1.0)
+        };
+        let main_width = |g: &RowGeometry| g.main.map_or(0.0, |(_, z)| z.size.width);
+        // Thu hẹp dần: chữ chính hết chỗ trước, và đúng lúc đó huy hiệu còn nguyên.
+        let width = (100..=300)
+            .rev()
+            .map(|w| w as f32)
+            .find(|w| main_width(&geometry(*w)) <= 0.0)
+            .expect("hàng đủ hẹp để cắt hết chữ chính");
+        assert!(width > 100.0, "chữ chính phải còn chỗ ở hàng đủ rộng");
+        let g = geometry(width);
+        let (_, badge) = g.badge_text.expect("chữ huy hiệu");
+        assert!(
+            badge.size.width >= badge_width,
+            "huy hiệu chưa bị cắt: {badge:?}"
+        );
+        // Hàng hẹp hơn nữa: huy hiệu bị cắt, chữ cuối hàng vẫn nguyên.
+        let g = geometry(width - 12.0);
+        let (_, badge) = g.badge_text.expect("chữ huy hiệu");
+        assert!(badge.size.width < badge_width, "huy hiệu bị cắt: {badge:?}");
+        let (_, trailing) = g.trailing.expect("chữ cuối hàng");
+        assert!(
+            (trailing.size.width - trailing_width).abs() < 1e-3,
+            "chữ cuối hàng giữ nguyên"
+        );
+    }
+
+    /// Mô hình ngẫu nhiên: độ rộng hàng, chữ huy hiệu dài hay ngắn, chữ cuối hàng dài/ngắn/không có, chữ chính/phụ, thụt vào.
+    #[test]
+    fn random_rows_have_disjoint_regions_inside_the_row() {
+        let mut rng = Rng(0xD1B5_4A32_D192_ED03);
+        for theme in [Theme::light(), Theme::dark()] {
+            let caption = theme.typography.style_for(TextRole::Caption);
+            for case in 0..3000 {
+                let width = 64.0 + rng.below(337) as f32;
+                let row = Rect::new(
+                    Point::new(rng.below(30) as f32, 10.0),
+                    Size::new(width, 28.0),
+                );
+                let badge_text = match rng.below(3) {
+                    0 => None,
+                    1 => Some(rng.text(3)),
+                    _ => Some(rng.text(60)),
+                };
+                let trailing = match rng.below(3) {
+                    0 => None,
+                    1 => Some(rng.text(4)),
+                    _ => Some(rng.text(40)),
+                };
+                let primary = rng.text(30);
+                let secondary = (rng.below(2) == 0).then(|| rng.text(20));
+                let grouped = rng.below(2) == 0;
+                let entry = entry(
+                    badge_text.as_deref(),
+                    &primary,
+                    secondary.as_deref(),
+                    trailing.as_deref(),
+                    grouped,
+                );
+                let g = RowGeometry::compute(row, &entry, &theme, 1.0);
+                let what = format!(
+                    "ca {case}: rộng {width}, badge {badge_text:?}, trailing {trailing:?}, chính {primary:?}"
+                );
+                assert_regions_are_disjoint_and_inside(row, &g, &what);
+                // Hàng hẹp: huy hiệu chỉ bị cắt khi chữ chính đã hết chỗ.
+                if let (Some(text), Some((_, zone))) = (&badge_text, g.badge_text) {
+                    let full = nominal(text, &caption).width;
+                    if zone.size.width + 1e-3 < full {
+                        let main_width = g.main.map_or(0.0, |(_, z)| z.size.width);
+                        assert!(
+                            main_width <= 1e-3,
+                            "{what}: huy hiệu bị cắt khi chữ chính còn chỗ"
+                        );
+                    }
+                }
+                // Chữ cuối hàng giữ độ rộng của nó khi hàng đủ rộng (không bị cắt bởi vùng icon).
+                if let (Some(text), Some((_, zone))) = (&trailing, g.trailing)
+                    && width >= 160.0
+                {
+                    let want = nominal(text, &caption).width.min(width * TRAILING_SHARE);
+                    assert!(
+                        (zone.size.width - want).abs() < 1e-3,
+                        "{what}: chữ cuối hàng bị cắt"
+                    );
+                }
+            }
+        }
     }
 }
