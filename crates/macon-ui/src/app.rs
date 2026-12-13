@@ -75,6 +75,13 @@ pub trait UiHost {
     fn proxy(&self) -> Option<Proxy>;
     /// Thoát vòng lặp.
     fn exit(&mut self);
+    /// Thế hệ chữ của host (`Context::text_generation` của engine): giá trị **không trong suốt**, chỉ để so bằng/khác
+    /// với lần đọc trước của cùng một host; đổi nghĩa là font hoặc họ generic đã đổi. `UiApp` đọc nó một lần mỗi sự
+    /// kiện ([`UiApp::handle`]) và đưa vào khoá của canvas (K6, [`PaintInput::text_generation`]). Mặc định 0 (host
+    /// không đổi được font, như `FakeHost`).
+    fn text_generation(&self) -> u64 {
+        0
+    }
 }
 
 impl UiHost for Context<'_> {
@@ -110,6 +117,9 @@ impl UiHost for Context<'_> {
     }
     fn exit(&mut self) {
         Context::exit(self);
+    }
+    fn text_generation(&self) -> u64 {
+        Context::text_generation(self)
     }
 }
 
@@ -538,7 +548,14 @@ fn build_frame<Msg: Clone>(
 ///   app; độ lệch cuộn đổi chỉ làm khung kế tiếp layout lại, không dựng lại `view`;
 /// - `RedrawRequested` dựng lại (`view`, `reconcile`, `layout`) khi có đánh dấu, luôn `paint` và, khi
 ///   [`with_draw`](Self::with_draw) là `true` (mặc định), `draw` đúng một lần. Nếu dựng lỗi, khung giữ cây, layout và state runtime (kể cả capture) của khung tốt cuối (hoặc rỗng) và lỗi nằm ở
-///   [`UiApp::last_error`]. Lỗi vẽ (`UiError::Paint`) chỉ sống tới khung vẽ thành công kế tiếp.
+///   [`UiApp::last_error`]. Lỗi vẽ (`UiError::Paint`) chỉ sống tới khung vẽ thành công kế tiếp;
+/// - đầu mỗi `handle`, `UiApp` đọc [`UiHost::text_generation`] một lần: giá trị khác lần đọc trước (font hoặc họ generic
+///   của engine đã đổi) thì đánh dấu dựng lại và xin một khung, rồi đưa thế hệ chữ vào [`PaintInput::text_generation`]
+///   (hàng K6 của khoá bộ nhớ đệm canvas). Chỉ đọc ở đây nên một lần đổi font được thấy **ở lần `handle` kế tiếp**
+///   (bất kỳ sự kiện nào). Đường đổi font của engine (`Context::set_font_config`, `load_font`, `set_generic`) chỉ có trong
+///   `App::event`, tức luôn nằm trong một sự kiện: đổi TRƯỚC khi gọi `handle` của sự kiện đó thì thấy ngay ở sự kiện đó;
+///   đổi SAU `handle` thì app tự gọi `Context::request_redraw` để có khung ngay (`RedrawRequested` cũng đi qua `handle`),
+///   nếu không thì thấy ở sự kiện kế bất kỳ.
 ///
 /// Chưa hỗ trợ đổi tiêu đề cửa sổ.
 pub struct UiApp<A: Ui> {
@@ -549,6 +566,11 @@ pub struct UiApp<A: Ui> {
     theme: Theme,
     size: Size,
     scale: f32,
+    /// Giá trị `UiHost::text_generation` thấy ở lần đọc gần nhất (`None`: chưa đọc, hoặc engine vừa đổi ở lượt chạy lại).
+    host_text_generation: Option<u64>,
+    /// Thế hệ chữ của **UI**: tăng mỗi lần giá trị của host đổi (và khi chạy lại trên engine mới, nơi giá trị của hai
+    /// engine không so được với nhau). Đây là giá trị đi vào `PaintInput::text_generation`; chỉ so bằng/khác.
+    text_generation: u64,
     window_focused: bool,
     dirty: bool,
     ui_timers: HashSet<TimerId>,
@@ -610,6 +632,8 @@ where
             theme: Theme::light(),
             size: Size::new(0.0, 0.0),
             scale: 1.0,
+            host_text_generation: None,
+            text_generation: 0,
             window_focused: true,
             dirty: true,
             ui_timers: HashSet::new(),
@@ -661,6 +685,9 @@ where
     /// thái app được giữ.
     pub(crate) fn begin_rerun(&mut self) {
         self.ui_timers.clear();
+        // Thế hệ chữ của engine mới không so được với của engine cũ (cùng giá trị chưa chắc cùng bộ font): coi là đã đổi.
+        self.host_text_generation = None;
+        self.text_generation = self.text_generation.saturating_add(1);
         // Hẹn giờ của chuỗi thuộc engine cũ: không huỷ ở host mới.
         let _ = self
             .runtime
@@ -729,6 +756,7 @@ where
     /// Experimental: Xử lý một sự kiện nền tảng (quy tắc ở tài liệu của kiểu). `host` là
     /// [`Context`] của engine hoặc [`FakeHost`](crate::testing::FakeHost) trong test.
     pub fn handle(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
+        self.observe_text_generation(host);
         // Máy trạng thái thứ tự (bảng ở `changes/U-CANVAS.md`): một cổng giao duy nhất (`settle`, `deliver_input`).
         // Trạng thái đã báo của canvas khớp runtime TRƯỚC khi sự kiện được định tuyến (chỉ còn lệch nếu lần trước chạm
         // giới hạn) và SAU khi nó xử lý xong (đổi do `on_platform_event`, Tab...); trong lúc xử lý, sau mỗi `on_message`.
@@ -736,6 +764,22 @@ where
         self.settle(host);
         self.route(event, host);
         self.settle(host);
+    }
+
+    /// Đọc thế hệ chữ của host: **chỗ duy nhất** `UiApp` đọc nó (như `scale` chỉ đổi ở `Resized`), một phép đọc `u64`, không
+    /// cấp phát. Giá trị khác lần đọc trước thì font hoặc họ generic đã đổi: kết quả đo chữ (layout) và vẽ chữ có thể đã
+    /// đổi, nên `view`/layout/paint chạy lại ở khung kế (`EnvChange::TextGeneration` = `LAYOUT | PAINT` toàn cây, như
+    /// `ScaleFactor`) và khoá của canvas (K6) khác đi. Lần đọc đầu không phải thay đổi. Chỉ chạy khi có lời gọi `handle`:
+    /// không có đường báo đổi độc lập với sự kiện (`Context` chỉ tồn tại trong `App::event`).
+    fn observe_text_generation(&mut self, host: &mut dyn UiHost) {
+        let now = host.text_generation();
+        if let Some(before) = self.host_text_generation.replace(now)
+            && before != now
+        {
+            self.text_generation = self.text_generation.saturating_add(1);
+            self.dirty = true;
+            host.request_redraw();
+        }
     }
 
     /// Bước (a) của cổng giao: giao **từng** việc đang chờ cho canvas (`Resized` của khung vừa vẽ, mất trạng thái, đổi
@@ -1223,7 +1267,8 @@ where
         };
         let input = PaintInput::new(&self.theme, self.scale)
             .with_focused(self.runtime.focused())
-            .with_window_focused(self.window_focused);
+            .with_window_focused(self.window_focused)
+            .with_text_generation(self.text_generation);
         paint_frames(tree, &self.layout, &self.runtime, &input)
     }
 }

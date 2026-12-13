@@ -19,7 +19,7 @@
 //! | K3 | `rect` của canvas khác (tuyệt đối, đã snap) | khoá bộ nhớ đệm |
 //! | K4 | `scale_factor` khác | khoá bộ nhớ đệm |
 //! | K5 | theme khác | khoá bộ nhớ đệm |
-//! | K6 | thế hệ chữ khác | **hoãn** tới khi engine có `Context::text_generation`: engine ghim `ca8b31a` chưa có API này (chỉ có trong ADR 0017); không phải khuyết tật của WP này (`changes/U-CANVAS.md`) |
+//! | K6 | thế hệ chữ khác (`Context::text_generation` của engine, qua [`PaintInput::text_generation`]) | khoá bộ nhớ đệm (`changes/U-TEXTGEN.md`) |
 //! | K7 | `focused`, `hovered` hoặc `pressed` của canvas đổi | khoá bộ nhớ đệm |
 //! | K8 | đường toàn bộ chạy (oracle, test) | bộ nhớ đệm chỉ là tối ưu: kết quả phải bằng nhau |
 //!
@@ -359,17 +359,16 @@ fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     (x2 > x1 && y2 > y1).then(|| Rect::new(Point::new(x1, y1), Size::new(x2 - x1, y2 - y1)))
 }
 
-/// Khoá bộ nhớ đệm: mọi đầu vào của painter (K2, K3, K4, K5, K7 và `window_focused`).
+/// Khoá bộ nhớ đệm: mọi đầu vào của painter (K2, K3, K4, K5, K6, K7 và `window_focused`).
 ///
-/// **Chưa có chiều K6 (thế hệ chữ)**, theo quyết định của PM ngày 2026-12-13 (`changes/U-CANVAS.md`, lệch 2): K6 dựa
-/// trên `Context::text_generation`, API engine mà ADR 0017 §QĐ-3.4 mới phác thảo, chưa có ở rev engine đang ghim.
-/// Thêm trường này (và test T-C4 cho K6) khi WP engine `E-TEXTGEN` đã vào và macon-ui đã nâng rev engine.
+/// `text_generation` (K6) là giá trị không trong suốt của engine: chỉ so bằng/khác với lần painter chạy gần nhất.
 #[derive(Debug, Clone, PartialEq)]
 struct CacheKey {
     paint_key: u64,
     rect: Rect,
     scale_factor: f32,
     theme: Theme,
+    text_generation: u64,
     focused: bool,
     hovered: bool,
     pressed: bool,
@@ -899,6 +898,7 @@ pub(crate) fn paint<Msg>(
         rect,
         scale_factor: input.scale_factor,
         theme: *input.theme,
+        text_generation: input.text_generation,
         focused: input.focused == Some(&node.id),
         hovered: ctx.hovered,
         pressed: ctx.pressed,
@@ -1202,6 +1202,7 @@ mod tests {
             rect: rect(0.0, 0.0, 10.0, 10.0),
             scale_factor: 1.0,
             theme: Theme::light(),
+            text_generation: 0,
             focused: false,
             hovered: false,
             pressed: false,
@@ -1627,6 +1628,22 @@ mod tests {
             generation: 1,
         };
         assert_eq!(store.hit(&elsewhere, &other), None);
+    }
+
+    /// K6: thế hệ chữ nằm trong khoá, nên chỉ riêng nó khác cũng là trượt.
+    #[test]
+    fn cache_hit_needs_the_same_text_generation() {
+        let store = CanvasLife::default();
+        let mut first = key();
+        first.text_generation = 7;
+        store.put(&life(1), first.clone(), red());
+        assert_eq!(store.hit(&life(1), &first), Some(red()));
+        let mut other = first.clone();
+        other.text_generation = 8;
+        assert_eq!(store.hit(&life(1), &other), None);
+        // Không có thứ tự: giá trị nhỏ hơn cũng là "khác".
+        other.text_generation = 6;
+        assert_eq!(store.hit(&life(1), &other), None);
     }
 
     #[test]

@@ -56,6 +56,12 @@ pub struct PaintInput<'a> {
     pub focused: Option<&'a WidgetId>,
     /// Cửa sổ đang có focus (khi không, vòng focus vẽ nhạt hơn hoặc ẩn).
     pub window_focused: bool,
+    /// Thế hệ chữ (hàng K6 của ADR 0017 QĐ-6.1): giá trị **không trong suốt**, chỉ để so bằng/khác với giá trị của
+    /// khung trước. Đổi nghĩa là font hoặc họ generic của engine đã đổi, nên kết quả đo, dàn và vẽ chữ có thể đã đổi.
+    /// `UiApp` điền nó (một lần mỗi sự kiện, từ [`UiHost::text_generation`](crate::app::UiHost::text_generation));
+    /// người gọi `paint` trực tiếp không đổi font thì để mặc định 0. Chỉ [`Canvas`](crate::widgets::canvas::Canvas)
+    /// đưa nó vào khoá bộ nhớ đệm.
+    pub text_generation: u64,
 }
 
 impl<'a> PaintInput<'a> {
@@ -66,6 +72,7 @@ impl<'a> PaintInput<'a> {
             scale_factor,
             focused: None,
             window_focused: true,
+            text_generation: 0,
         }
     }
 
@@ -80,6 +87,13 @@ impl<'a> PaintInput<'a> {
     #[must_use]
     pub fn with_window_focused(mut self, window_focused: bool) -> Self {
         self.window_focused = window_focused;
+        self
+    }
+
+    /// Experimental: Đặt thế hệ chữ (giá trị không trong suốt, chỉ so bằng/khác; xem [`PaintInput::text_generation`]).
+    #[must_use]
+    pub fn with_text_generation(mut self, text_generation: u64) -> Self {
+        self.text_generation = text_generation;
         self
     }
 }

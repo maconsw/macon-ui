@@ -25,7 +25,7 @@ WP này dựng trên `main` **trước U6** (PR #21 chưa merge lúc đó). Sau 
 
 Rustdoc `widgets::canvas` ghi đủ bảng K1–K8, câu "painter không được gọi mỗi khung" và mẫu nhấp nháy con trỏ. Cài đặt:
 mỗi canvas giữ **một** mục theo **đời** (`WidgetId` và thế hệ, mục "Vòng đời canvas") gồm khoá `(paint_key, rect,
-scale_factor, theme, focused, hovered, pressed, window_focused)` và lệnh vẽ của lần painter chạy gần nhất. Khung sau cùng
+scale_factor, theme, text_generation, focused, hovered, pressed, window_focused)` (`text_generation` thêm ở U-TEXTGEN) và lệnh vẽ của lần painter chạy gần nhất. Khung sau cùng
 khoá thì dùng lại, không gọi painter.
 
 | Hàng | Điều kiện | Cài đặt |
@@ -35,7 +35,7 @@ khoá thì dùng lại, không gọi painter.
 | K3 | `rect` khác | khoá |
 | K4 | `scale_factor` khác | khoá |
 | K5 | theme khác | khoá |
-| K6 | thế hệ chữ khác | **Hoãn** theo quyết định của PM (2026-12-13): chờ WP engine `E-TEXTGEN` (`Context::text_generation`, ADR 0017 §QĐ-3.4); không phải khuyết tật của WP này. Xem lệch 2 ở mục "Lệch so với đặc tả và ADR" |
+| K6 | thế hệ chữ khác | khoá (`text_generation`): **đã làm trong U-TEXTGEN** (`changes/U-TEXTGEN.md`); trước đó hoãn theo quyết định của PM 2026-12-13, xem lệch 2 |
 | K7 | `focused`/`hovered`/`pressed` đổi | khoá |
 | K8 | đường toàn bộ | bộ nhớ đệm chỉ là tối ưu; test so kết quả với runtime mới (không có bộ nhớ đệm) |
 
@@ -316,7 +316,7 @@ Ngoài vòng đời (cùng vòng r2): canvas có bộ nhận là widget **tươn
 1. **`window_focused` nằm trong khoá bộ nhớ đệm** dù bảng K1–K8 của ADR không có hàng này. Painter nhận `window_focused`
    (đặc tả 4.11), nên nếu khoá bỏ nó thì cửa sổ mất focus mà canvas vẫn dùng hình cũ: thiếu hàng, lỗi đúng-sai. Đề nghị
    thêm hàng "K9: `window_focused` khác" vào ADR (ADR nói thêm hàng phải sửa ADR; WP này không sửa ADR).
-2. **K6 hoãn tới khi engine có `text_generation`; không phải khuyết tật của WP này.** Đặc tả 4.11 ([WPS-UI]) không có hàng
+2. **K6 hoãn tới khi engine có `text_generation`; không phải khuyết tật của WP này.** *(Lịch sử: K6 đã được làm trong U-TEXTGEN, xem `changes/U-TEXTGEN.md`; đoạn dưới giữ nguyên như lúc viết.)* Đặc tả 4.11 ([WPS-UI]) không có hàng
    K6; ADR 0017 có: QĐ-6.1 (bảng kích hoạt, hàng K6 "Thế hệ chữ khác (`Context::text_generation`)", dòng 367 ở rev `ca8b31a`),
    "Điều khoản ADR này áp cho U-CANVAS" (khoá `(paint_key, rect, scale, theme, thế hệ chữ, state)`, dòng 1115–1119) và T-C4
    (mỗi hàng K1–K7 một test). Tức là ADR **yêu cầu** K6 trong phạm vi U-CANVAS. Engine ghim (`ca8b31a`) **chưa có** API này:
@@ -389,8 +389,8 @@ Ngoài sáu mục trên, khi ghép đã quyết (cần PM xem):
 
 Còn chờ (không làm được trong phạm vi ghép U6):
 
-- **K6** (thế hệ chữ) và T-C4 cho K6: hoãn tới WP engine `E-TEXTGEN` (`Context::text_generation`, ADR 0017 §QĐ-3.4;
-  rev `ca8b31a` chưa có), theo quyết định của PM ngày 2026-12-13 (lệch 2).
+- ~~**K6** (thế hệ chữ) và T-C4 cho K6~~: **đã làm trong U-TEXTGEN** (`changes/U-TEXTGEN.md`): engine nâng lên `d27c7bf`
+  (có `Context::text_generation`), `CacheKey` có `text_generation`, test K6 và mô hình ngẫu nhiên.
 - **K9** (`window_focused` trong khoá): chờ PM sửa ADR 0017 (lệch 1).
 - **`painter_calls` trong `UiFrameStats`**: chờ có `UiFrameStats` (lệch 4).
 - **U-R3**: setter state phải đánh dấu `PAINT` cho canvas khi `focused`/`hovered`/`pressed`/`window_focused` đổi (ghi ở
@@ -494,7 +494,7 @@ Test ở `tests/canvas_scroll.rs` (2 test).
 | r3 | K6 chưa cài | Không phải khuyết tật của WP; lệch 2 | (chờ engine) |
 | r4 (chặn) | Canvas `focusable(true)` chưa có `on_event` nhận focus: `Seen::focus` vẫn ghi dù `FocusGained` không tới ai; gắn bộ nhận sau (cùng đời, vẫn focus) thì không có `FocusGained` mà phím đi qua cổng | Thiết kế, điểm 6 (ghi sau khi giao); L10 | `a_receiver_attached_to_a_focused_canvas_hears_its_size_and_focus_before_any_key`, mô hình (bước `Listen`, chuỗi bắt đầu không có bộ nhận) |
 | r4 | `canvas_resized` ghi cỡ đã báo trước khi giao: canvas chưa có bộ nhận rồi gắn bộ nhận, cỡ không đổi: không có `Resized` | Thiết kế, điểm 6; L10 | cùng test trên, `reattaching_a_receiver_reports_only_what_changed_while_it_was_gone`, `asking_without_delivering_records_nothing` (đơn vị), mô hình |
-| r4 | K6 hoãn mà ghi chú vẫn nói "PM cần quyết" | PM đã quyết (2026-12-13): K6 và T-C4 cho K6 hoãn tới WP engine `E-TEXTGEN`; ghi ở lệch 2 và ở `CacheKey` | (chờ engine) |
+| r4 | K6 hoãn mà ghi chú vẫn nói "PM cần quyết" | PM đã quyết (2026-12-13): K6 và T-C4 cho K6 hoãn tới WP engine `E-TEXTGEN`; ghi ở lệch 2 và ở `CacheKey` | (đã làm trong U-TEXTGEN: `k6_*`, `changes/U-TEXTGEN.md`) |
 | r5 (chặn) | `on_key` focus A; `canvas_transitions` tạo `lead` nhưng `key_pressed` chọn đích trước khi `on_message` của `lead` chạy: `FocusGained(A)` chuyển focus sang B mà phím vẫn tới A | Bảng thứ tự T2, T5; bảng sự kiện × nguồn đổi focus, quy tắc (1): settle **trước** khi chọn đích, đích tính lúc giao | `a_key_goes_to_the_canvas_that_focus_gained_moved_focus_to`, `the_order_table_holds_for_every_event_and_focus_source`, mô hình (bước `FocusKey`, `focus_chain`, `bounce`) |
 | r5 | `post` chạy `on_message` cho cả lô rồi mới đồng bộ: lô focus A rồi B, A không nhận chuyển trạng thái | T5, quy tắc (2): đồng bộ sau **mỗi** `on_message`, chuyển trạng thái chạy trước thông điệp kế (hàng settle theo chiều sâu); quy tắc (3): ≤ 8 tầng, vượt thì `UiError::SettleLimit` | `each_message_of_a_batch_reports_its_own_focus_change`, cột lô của bảng, `a_focus_ping_pong_...` (lỗi rõ ràng), mô hình (bước `Batch`) |
 | r5 (nhỏ) | Tài liệu `translate` nói `Key`/`TextInput`/`Ime*` chỉ tới canvas đang focus, trái với lần nhả đi theo lần nhấn | Tài liệu theo mã: đích bàn phím **độc lập** (lần nhấn, `Ime*`, chữ độc lập: canvas đang focus lúc giao, đã nhận `FocusGained`) và **đi theo lần nhấn** (lần lặp, lần nhả, chữ đi kèm: dù focus đã đổi); `EventCtx::focused` là "đích bàn phím", không phải "đang focus" | (tài liệu; hành vi: `a_key_release_follows_its_press_to_the_canvas_after_the_focus_moved`) |

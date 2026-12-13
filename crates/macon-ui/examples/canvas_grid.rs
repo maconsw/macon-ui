@@ -3,7 +3,7 @@
 //! Chạy: `cargo run -p macon-ui --example canvas_grid`.
 //!
 //! Minh hoạ hợp đồng của painter (ADR 0017 QĐ-6.1): painter không chạy mỗi khung mà chỉ khi một đầu vào của nó đổi
-//! (`paint_key`, hình học, `scale_factor`, theme, focus/hover/nhấn của canvas, focus cửa sổ; bảng ở
+//! (`paint_key`, hình học, `scale_factor`, theme, thế hệ chữ, focus/hover/nhấn của canvas, focus cửa sổ; bảng ở
 //! `widgets::canvas`). Trạng thái của app chỉ tới painter qua `paint_key` (cách duy nhất app ép painter chạy lại), nên
 //! nhấp nháy đi qua `paint_key = hash(generation, cursor_on)`, không qua đồng hồ trong painter. Hẹn giờ nhấp nháy là
 //! `cx.set_timer_after`; ở `Timer` ví dụ lật `cursor_on` rồi `request_redraw`.
