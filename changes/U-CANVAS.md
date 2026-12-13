@@ -417,6 +417,39 @@ Bảng `classify` toàn phần: `KindFacts` mang cả `paint_key`/`focusable` (c
 - Thanh tab mặc định focus được và là đích nhấp, hình con trỏ `Pointer` (như U-TABS); không giữ phím thêm, không là đích
   con trỏ riêng ngoài lý do đó.
 
+### Ghép với U7 (gộp `main` sau #26: `ScrollView`, `ScrollIntent`, `pointer_target`)
+
+Gộp ngữ nghĩa, giữ cả hai hành vi: cổng giao duy nhất, `CanvasLife` theo đời, `retired`, `Resized` sau `draw` (U-CANVAS);
+`ScrollView`, bộ phân xử `ScrollIntent`, kéo con trượt, `pointer_target` cho hover/nhấn/nhả/nút giữa/con lăn, `last_error` ở
+lần layout lại, vị trí con trỏ lưu từ mọi sự kiện có toạ độ (U7). Mọi bảng "phát hiện → bất biến → test" của hai bên giữ
+nguyên (ở đây và ở `changes/U7.md`); dưới đây chỉ là phần mới. Mục "Ghép với U-TABS" ở trên giữ nguyên làm lịch sử; đường con
+lăn của nó (thanh tab trước, rồi canvas) nay là một trường hợp của đường leo U7 bên dưới.
+
+| # | phát hiện (khi gộp) | bất biến | test |
+|---|---|---|---|
+| c7-1 | chọn đích canvas dùng `InputIndex::hit` (nhấn, nhả, nút phụ, `listening_canvas`) trong khi U7 cho thanh cuộn che widget bên dưới | mọi quyết định con trỏ của canvas qua `pointer_target`: trên dải thanh cuộn (có con trượt) canvas không được hover (rê vào là `PointerLeft`), không nhận nhấn/nhả (nút chính bắt đầu kéo thanh cuộn), nút phụ hay con lăn; hover của canvas là `runtime.hovered()` mà `sync_pointer` đã tính bằng `pointer_target` | `canvas_scroll::a_canvas_in_a_scrolled_view_gets_local_points_after_the_scroll_and_nothing_under_the_scrollbar` (bước 5, 6) |
+| c7-2 | hai `dispatch::scroll` (U-CANVAS: thanh tab rồi canvas; U7: leo từ `pointer_target`) | một đường leo: bắt đầu ở `ScrollView` nếu con trỏ trên dải thanh cuộn, không thì nút trên cùng; nút trong cùng nhận: thanh tab cuộn được, `ScrollView` cuộn được, hoặc canvas có bộ nhận (luôn nhận, nếu `listening_canvas` có đích: chủ capture là canvas có bộ nhận thì nó); hết đường leo thì canvas có bộ nhận đang giữ capture, rồi app | như trên (bước 2, 4, 6); `canvas_gate` (con lăn qua cổng); `scroll_tabs`, `scroll` (đường leo U7 không đổi khi không có canvas) |
+| c7-3 | `pointer_moved` của U-CANVAS ghi `input.pointer` riêng; U7 ghi ở một chỗ (`sync_pointer_position`) trước định tuyến và kéo thanh cuộn ở `pointer_moved` | `pointer_moved` = kéo thanh cuộn (U7) + hover + `CanvasInput::Pointer { Hover }`; vị trí chỉ ghi ở `sync_pointer_position` (cũng bỏ ghi trùng ở nút chính) | `canvas_scroll` (bước 3); `scroll::a_wheel_event_moves_the_stored_pointer_to_its_position` |
+| c7-4 | `rebuild` của U-CANVAS (chỉ mục kèm thế hệ, huỷ hẹn giờ của chuỗi nhấp đã kết thúc, `retired`) và `build_frame` chung của U7 | `build_frame` dựng chỉ mục bằng `InputIndex::build(.., runtime)` (cả lần dựng lại sau `apply_request`); `rebuild` sau `build_frame` huỷ hẹn giờ đã kết thúc rồi giữ chỉ mục cũ ở `retired`; `relayout` không kết thúc đời nào (`gone` rỗng) nên không đụng `retired` và không xếp `Resized` (cuộn không đổi cỡ canvas) | `canvas_model` (mô hình vòng đời), `canvas_gate::resized_*`, `scroll::scrolling_asks_for_a_relayout_not_a_new_view` |
+| c7-5 | phím: settle sau `on_key` (canvas-r5) chạy `on_message` (đặt `dirty`), rồi đường phím cuộn của U7 ghi đè `dirty = rebuild_unless_scrolled` → mất lần dựng lại của thông điệp đó | thông điệp mà lần settle đó chạy cộng vào cờ dựng lại: `rebuild_unless_scrolled \|\|= dirty sau settle` | `canvas_scroll::a_message_run_by_the_settle_after_on_key_still_rebuilds_the_view_when_the_key_only_scrolls` |
+| c7-6 | `last_error`: U7 xoá lỗi dựng khi layout lại thành công (u7-r4 #4); U-CANVAS giữ lỗi dựng "tới lần dựng thành công kế tiếp" và xoá lỗi `Paint` ở lần vẽ thành công (canvas-r3) | "lần dựng khung" gồm dựng lại và layout lại; khung không dựng gì (chỉ hover) không xoá lỗi dựng; lỗi `Paint` do lần vẽ quyết (`list_or_empty`) | `scroll::a_successful_relayout_clears_the_error_of_a_failed_rebuild`, `app::tests::a_good_paint_clears_an_old_paint_error_but_never_a_build_error` |
+| c7-7 | canvas trong `ScrollView`: clip và toạ độ | hit-test giao `clip` của khung đã cuộn; toạ độ cục bộ từ `rect` đã cuộn; vẽ trong `ClipGroup` = `rect ∩ clip` (đã gồm clip của `ScrollView`), thanh cuộn vẽ sau canvas; cuộn đổi `rect` tuyệt đối nên painter chạy lại (K3) | `canvas_scroll` (bước 3, 4) |
+| c7-8 | `Behavior` có cả `Canvas` và `Scroll`; mọi `match` không nhánh `_` | mỗi `match` có cả hai nhánh (canvas: không phải đích thanh tab, phím chuyển tiếp tới chính nó; `ScrollView`: không clickable, nuốt phím không cuộn) | biên dịch; các test hai bên |
+| c7-9 | vị trí con trỏ lưu từ mọi sự kiện có toạ độ (U7 r7): nút phụ hay con lăn ở chỗ khác vị trí đã lưu đồng bộ hover như một lần rê. Trên gate đầu tiên sau gộp, hai test U-CANVAS đỏ: `secondary_buttons_and_scroll_go_to_the_canvas_under_the_pointer` (con lăn ngoài canvas sau con lăn trên canvas: thật có `PointerLeft`, test chờ rỗng) và mô hình vòng đời (mô hình coi nút phụ/con lăn "không đổi hover") | canvas vừa thôi hover vì sự kiện có toạ độ nhận `PointerLeft` (chuyển trạng thái, giao trước chính sự kiện) và không nhận `Scroll`/nút nào; đã báo luôn khớp runtime. Test **siết**, không nới: `is_empty()` thành `== [PointerLeft]`; mô hình **mở rộng** (`Model::positioned`: khác vị trí đã lưu thì dời, đồng bộ hover, `sync`), so sánh của mô hình không đổi | `canvas::secondary_buttons_and_scroll_go_to_the_canvas_under_the_pointer`, `canvas_model::random_sequences_match_the_lifecycle_model` |
+
+Giới hạn và điều không chắc của phần gộp:
+
+- Canvas có bộ nhận trong `ScrollView` **luôn** nhận con lăn trên nó (bộ nhận không trả "không dùng"), nên con lăn trên canvas
+  không cuộn trang; muốn cuộn trang thì cuộn ở chỗ khác, kéo thanh cuộn hay dùng phím. Muốn "chuỗi cuộn" qua canvas thì phải thêm
+  vào API bộ nhận một giá trị "đã dùng/không dùng" (đổi hợp đồng, không làm ở lần gộp).
+- Đột biến đã thử trên home1 (bản sao, cây cục bộ không đổi; cả hai làm test đỏ): (A) bỏ dòng cộng `dirty` sau settle vào
+  `rebuild_unless_scrolled` (c7-5) → `a_message_run_by_the_settle_after_on_key_still_rebuilds_the_view_when_the_key_only_scrolls`
+  đỏ (`view_count`); (B) tắt nhánh canvas của đường leo con lăn (c7-2) →
+  `a_canvas_in_a_scrolled_view_gets_local_points_after_the_scroll_and_nothing_under_the_scrollbar` đỏ (bước 4). Chưa thử đột
+  biến cho c7-1, c7-3, c7-4, c7-6, c7-7.
+
+Test ở `tests/canvas_scroll.rs` (2 test).
+
 ## Test
 
 - `tests/canvas.rs` (36 test + 1 bench `#[ignore]`; 10 test sự kiện qua `dispatch` thật thêm khi ghép U6, xem bảng điểm ghép):
