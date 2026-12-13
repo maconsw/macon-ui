@@ -15,6 +15,10 @@
 //! Chữ mặc định lấy màu "trên" nền (`on_background`, `on_surface`, `on_primary`) của tổ tiên gần nhất có
 //! vẽ nền, nên chữ trên panel `Primary` không bị mất tương phản; `StyleProps::color` đè lên. Nhãn có nền
 //! đặc riêng (`.surface(..)`) thì chữ lấy màu "trên" chính nền đó chứ không phải nền của tổ tiên.
+//!
+//! # Vô hiệu
+//! `disabled` nhân alpha `state_layers.disabled` của **mọi** màu phần tử đó phát ra: nền, viền và chữ (cả
+//! panel/vùng chứa/nhãn lẫn nút); nút còn bỏ lớp hover/pressed và vòng focus.
 
 use crate::components::{BorderRole, Element, ElementKind, StyleProps, SurfaceRole};
 use crate::engine::display_list::{

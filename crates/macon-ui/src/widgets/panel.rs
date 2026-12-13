@@ -2,6 +2,9 @@
 //!
 //! Panel do `Element::panel` đặt sẵn nền `surface`; các vùng chứa khác trong suốt cho tới khi có
 //! `.surface(..)` hoặc `.border(..)`.
+//!
+//! Vô hiệu (`disabled`): nền và viền nhân alpha `state_layers.disabled` như chữ (xem `Painter::fade`); vai trò
+//! nền trả về cho các con vẫn là vai trò gốc nên màu chữ của con không đổi theo.
 
 use crate::components::SurfaceRole;
 use crate::engine::display_list::RectPrimitive;
@@ -15,8 +18,13 @@ pub(crate) fn paint_surface(
     ctx: &NodeCtx<'_>,
     default_radius: f32,
 ) -> Option<SurfaceRole> {
-    let fill = painter.surface_color(ctx.style.surface);
-    let border = painter.border_of(ctx.style.border);
+    let disabled = ctx.style.disabled;
+    let fill = painter
+        .surface_color(ctx.style.surface)
+        .map(|c| painter.fade(c, disabled));
+    let border = painter
+        .border_of(ctx.style.border)
+        .map(|(width, color)| (width, painter.fade(color, disabled)));
     if fill.is_none() && border.is_none() {
         return None;
     }

@@ -905,6 +905,48 @@ fn label_with_transparent_surface_keeps_the_ancestor_backdrop() {
 }
 
 #[test]
+fn disabled_surfaces_and_borders_fade_like_text() {
+    let theme = Theme::light();
+    let alpha = theme.colors.state_layers.disabled;
+    let scene = Scene::light(
+        El::column(vec![
+            El::panel(vec![])
+                .border(BorderRole::Outline)
+                .width(Length::Fixed(40.0))
+                .height(Length::Fixed(20.0))
+                .disabled(true),
+            El::label("mờ")
+                .surface(SurfaceRole::Primary)
+                .border(BorderRole::Decorative)
+                .disabled(true),
+        ]),
+        (200.0, 100.0),
+    );
+    let r = rects(&scene.paint());
+    // [0] nền cửa sổ; [1] panel; [2] nhãn.
+    assert_eq!(r.len(), 3);
+    assert_eq!(r[1].fill.a, alpha);
+    assert_eq!(r[1].fill.r, theme.colors.surface.r);
+    assert_eq!(r[1].border.unwrap().color.a, alpha);
+    assert_eq!(r[2].fill.a, alpha);
+    assert_eq!(r[2].fill.g, theme.colors.primary.g);
+    assert_eq!(r[2].border.unwrap().color.a, alpha);
+    // Panel/nhãn không vô hiệu vẫn đặc.
+    let enabled = Scene::light(
+        El::column(vec![
+            El::panel(vec![])
+                .border(BorderRole::Outline)
+                .width(Length::Fixed(40.0))
+                .height(Length::Fixed(20.0)),
+        ]),
+        (200.0, 100.0),
+    );
+    let r = rects(&enabled.paint());
+    assert_eq!(r[1].fill, theme.colors.surface);
+    assert_eq!(r[1].border.unwrap().color, theme.colors.outline);
+}
+
+#[test]
 fn explicit_colour_overrides_the_backdrop() {
     let theme = Theme::light();
     let scene = Scene::light(
