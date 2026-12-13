@@ -285,7 +285,7 @@ mod tests {
             Point::new(1.0, 2.0),
             "a\"b",
             Color::BLACK,
-            TextStyle::new(14.0).wrapped(50.0),
+            TextStyle::new(14.0).with_max_width(50.0),
         ));
         let mut list = DisplayList::new();
         let clip = ClipGroup::new(

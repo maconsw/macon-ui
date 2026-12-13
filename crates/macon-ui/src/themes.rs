@@ -400,7 +400,7 @@ pub struct Typography {
 
 impl Typography {
     fn style(&self, size: f32) -> TextStyle {
-        TextStyle::new(size).family(self.family)
+        TextStyle::new(size).with_family(self.family)
     }
 
     /// Experimental: Kiểu chữ chú thích.
@@ -425,7 +425,7 @@ impl Typography {
 
     /// Experimental: Kiểu chữ đơn cách (`mono` ở cỡ `mono_size`).
     pub fn mono_style(&self) -> TextStyle {
-        TextStyle::new(self.mono_size).family(self.mono)
+        TextStyle::new(self.mono_size).with_family(self.mono)
     }
 
     /// Experimental: Kiểu chữ theo vai trò (`TextRole`): `Caption`, `Body`, `Title`, `Headline` dùng thang

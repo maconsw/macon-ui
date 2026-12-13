@@ -540,7 +540,10 @@ fn wrapped_remeasure_keeps_the_role_style_and_needs_wrap() {
     let title = theme.typography.style_for(TextRole::Title);
     assert_eq!(asked.len(), 2);
     assert_eq!(asked[0], title);
-    assert_eq!(asked[1], title.wrapped(60.0));
+    // Kiểm từng trường, không dùng lại builder của mã đang kiểm: lần đo lại chỉ thêm `max_width`.
+    assert_eq!(asked[1].size, title.size);
+    assert_eq!(asked[1].family, title.family);
+    assert_eq!(asked[1].max_width, Some(60.0));
 
     let off = El::column(vec![El::label(long).text_role(TextRole::Title)]);
     let (asked, _) = styles_asked(&off, 60.0);
