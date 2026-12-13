@@ -589,6 +589,19 @@ fn clicks_more_than_500ms_apart_count_one() {
     assert_eq!(h.click_count(), 1, "quá 500 ms về 1");
 }
 
+/// Biên của hạn nhấp đúp, đo từ CÙNG một lần nhấp. Hẹn 500 ms bắn khi đến hạn (`<=`), nên đúng 500 ms đã
+/// hết hạn: 499 ms đếm tiếp (2), 500 và 501 ms về 1.
+#[test]
+fn the_double_click_window_closes_at_exactly_500ms() {
+    for (gap, expected) in [(1, 2), (499, 2), (500, 1), (501, 1), (2000, 1)] {
+        let mut h = harness(buttons(&["a"]));
+        h.click(&id("a"));
+        h.advance(ms(gap));
+        h.click(&id("a"));
+        assert_eq!(h.click_count(), expected, "hai lần nhấp cách {gap} ms");
+    }
+}
+
 #[test]
 fn clicking_a_different_widget_restarts_the_count() {
     let mut h = harness(buttons(&["a", "b"]));
@@ -643,6 +656,7 @@ fn losing_window_focus_cancels_the_capture_and_the_pressed_state() {
     assert!(h.app().msgs.is_empty(), "không còn click sau khi mất focus");
     assert!(h.app().log.contains(&"window-focus:false".to_string()));
 }
+
 
 #[test]
 fn window_focus_changes_request_a_frame_but_repeats_do_not() {
