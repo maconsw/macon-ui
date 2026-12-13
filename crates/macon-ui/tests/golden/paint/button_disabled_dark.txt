@@ -1,0 +1,22 @@
+# tone=Secondary
+rect 0.00,0.00 200.00x120.00 fill=#121212FF r=0.00 border=none
+rect 8.00,8.00 73.00x32.00 fill=#2A2A2A61 r=4.00 border=1.00/#7A7A7A61
+text 20.00,15.00 "Vô hiệu" size=14.00 family=SansSerif max_w=- color=#E8E8E861 spans=0
+rect 8.00,48.00 115.00x32.00 fill=#2A2A2A61 r=4.00 border=1.00/#7A7A7A61
+text 20.00,55.00 "Vô hiệu hover" size=14.00 family=SansSerif max_w=- color=#E8E8E861 spans=0
+# tone=Primary
+rect 0.00,0.00 200.00x120.00 fill=#121212FF r=0.00 border=none
+rect 8.00,8.00 73.00x32.00 fill=#8AB4F861 r=4.00 border=none
+text 20.00,15.00 "Vô hiệu" size=14.00 family=SansSerif max_w=- color=#0B1F3F61 spans=0
+rect 8.00,48.00 115.00x32.00 fill=#8AB4F861 r=4.00 border=none
+text 20.00,55.00 "Vô hiệu hover" size=14.00 family=SansSerif max_w=- color=#0B1F3F61 spans=0
+# tone=Danger
+rect 0.00,0.00 200.00x120.00 fill=#121212FF r=0.00 border=none
+rect 8.00,8.00 73.00x32.00 fill=#F2B8B561 r=4.00 border=none
+text 20.00,15.00 "Vô hiệu" size=14.00 family=SansSerif max_w=- color=#60141061 spans=0
+rect 8.00,48.00 115.00x32.00 fill=#F2B8B561 r=4.00 border=none
+text 20.00,55.00 "Vô hiệu hover" size=14.00 family=SansSerif max_w=- color=#60141061 spans=0
+# tone=Ghost
+rect 0.00,0.00 200.00x120.00 fill=#121212FF r=0.00 border=none
+text 20.00,15.00 "Vô hiệu" size=14.00 family=SansSerif max_w=- color=#8AB4F861 spans=0
+text 20.00,55.00 "Vô hiệu hover" size=14.00 family=SansSerif max_w=- color=#8AB4F861 spans=0

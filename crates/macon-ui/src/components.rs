@@ -10,6 +10,95 @@
 use crate::engine::geometry::Size;
 use crate::id::Key;
 use crate::layouts::{Align, Insets, Justify, LayoutProps, Length};
+use crate::themes::ColorRole;
+
+/// Experimental: Vai trò chữ (chọn kiểu chữ trong `Typography`, xem `Typography::style_for`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum TextRole {
+    /// Chú thích.
+    Caption,
+    /// Nội dung (mặc định).
+    #[default]
+    Body,
+    /// Tiêu đề phần.
+    Title,
+    /// Tiêu đề lớn.
+    Headline,
+    /// Chữ đơn cách.
+    Mono,
+}
+
+/// Experimental: Vai trò màu nền của một phần tử.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum SurfaceRole {
+    /// Không vẽ nền (trong suốt).
+    #[default]
+    None,
+    /// Màu `background`.
+    Background,
+    /// Màu `surface`.
+    Surface,
+    /// Màu `surface_variant`.
+    SurfaceVariant,
+    /// Màu `primary`.
+    Primary,
+    /// Màu `selection`.
+    Selection,
+}
+
+/// Experimental: Vai trò viền của một phần tử.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum BorderRole {
+    /// Không viền.
+    #[default]
+    None,
+    /// Viền trang trí (`border`, dưới 3:1, không được là tín hiệu duy nhất).
+    Decorative,
+    /// Viền có nghĩa (`outline`, ≥ 3:1).
+    Outline,
+}
+
+/// Experimental: Sắc thái của nút.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum Tone {
+    /// Nút phụ (nền `surface_variant`, chữ `on_surface`).
+    #[default]
+    Secondary,
+    /// Nút chính (nền `primary`, chữ `on_primary`).
+    Primary,
+    /// Nút nguy hiểm (nền `error`, chữ `on_error`).
+    Danger,
+    /// Nút không nền, không viền (chữ `primary`).
+    Ghost,
+}
+
+/// Experimental: Thuộc tính kiểu dáng ở cấp phần tử (đặt bằng builder). Giá trị mặc định của kiểu dáng
+/// tuỳ loại: `Element::panel` đặt sẵn `surface = Surface`; nút phụ (`Tone::Secondary`) tự có viền `Outline`
+/// khi `border` là `None`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
+pub struct StyleProps {
+    /// Vai trò chữ (kiểu chữ).
+    pub text: TextRole,
+    /// Màu chữ tường minh; `None` là tự chọn màu "trên" nền gần nhất có vẽ.
+    pub color: Option<ColorRole>,
+    /// Màu nền (với nút, nền do [`Tone`] quyết nên trường này bị bỏ qua).
+    pub surface: SurfaceRole,
+    /// Viền.
+    pub border: BorderRole,
+    /// Bán kính bo góc (dp); `None` là theo theme (Panel: `radius.medium`, Button: `radius.small`, khác: 0).
+    pub radius: Option<f32>,
+    /// Sắc thái (chỉ nút dùng).
+    pub tone: Tone,
+    /// Cho phép chữ của nhãn xuống dòng theo bề rộng.
+    pub wrap: bool,
+    /// Vô hiệu: vẽ mờ đi và không có lớp trạng thái hover/pressed.
+    pub disabled: bool,
+}
 
 /// Experimental: Loại widget cùng dữ liệu mô tả của nó.
 ///
@@ -70,6 +159,7 @@ pub struct Element<Msg> {
     kind: ElementKind<Msg>,
     children: Vec<Element<Msg>>,
     layout: LayoutProps,
+    style: StyleProps,
     /// `padding` đã được gọi tường minh (kể cả với `Insets::ZERO`): chặn padding mặc định của loại widget.
     padding_set: bool,
 }
@@ -82,6 +172,7 @@ impl<Msg> Element<Msg> {
             kind,
             children: Vec::new(),
             layout: LayoutProps::default(),
+            style: StyleProps::default(),
             padding_set: false,
         }
     }
@@ -107,8 +198,12 @@ impl<Msg> Element<Msg> {
     }
 
     /// Experimental: Khung chứa `children`.
+    ///
+    /// Kiểu dáng mặc định: nền `surface` (đặt `.surface(SurfaceRole::None)` để trong suốt).
     pub fn panel(children: Vec<Self>) -> Self {
-        Self::container(ElementKind::Panel, children)
+        let mut panel = Self::container(ElementKind::Panel, children);
+        panel.style.surface = SurfaceRole::Surface;
+        panel
     }
 
     /// Experimental: Hàng ngang.
@@ -244,6 +339,67 @@ impl<Msg> Element<Msg> {
     /// padding mặc định của loại widget (`Panel`, `Button`); vùng nội dung hiệu lực là `LayoutNode::content`.
     pub fn layout_props(&self) -> &LayoutProps {
         &self.layout
+    }
+
+    /// Experimental: Đặt vai trò chữ.
+    #[must_use]
+    pub fn text_role(mut self, r: TextRole) -> Self {
+        self.style.text = r;
+        self
+    }
+
+    /// Experimental: Đặt màu chữ tường minh (thay cho màu tự chọn theo nền).
+    #[must_use]
+    pub fn color(mut self, c: ColorRole) -> Self {
+        self.style.color = Some(c);
+        self
+    }
+
+    /// Experimental: Đặt màu nền.
+    #[must_use]
+    pub fn surface(mut self, s: SurfaceRole) -> Self {
+        self.style.surface = s;
+        self
+    }
+
+    /// Experimental: Đặt viền.
+    #[must_use]
+    pub fn border(mut self, b: BorderRole) -> Self {
+        self.style.border = b;
+        self
+    }
+
+    /// Experimental: Đặt bán kính bo góc (dp).
+    #[must_use]
+    pub fn radius(mut self, r: f32) -> Self {
+        self.style.radius = Some(r);
+        self
+    }
+
+    /// Experimental: Đặt sắc thái của nút.
+    #[must_use]
+    pub fn tone(mut self, t: Tone) -> Self {
+        self.style.tone = t;
+        self
+    }
+
+    /// Experimental: Bật/tắt xuống dòng của chữ.
+    #[must_use]
+    pub fn wrap(mut self, yes: bool) -> Self {
+        self.style.wrap = yes;
+        self
+    }
+
+    /// Experimental: Bật/tắt vô hiệu.
+    #[must_use]
+    pub fn disabled(mut self, yes: bool) -> Self {
+        self.style.disabled = yes;
+        self
+    }
+
+    /// Experimental: Thuộc tính kiểu dáng hiện có.
+    pub fn style_props(&self) -> &StyleProps {
+        &self.style
     }
 }
 
