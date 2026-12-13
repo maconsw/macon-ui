@@ -6,7 +6,9 @@
 //!
 //! # Hợp đồng của painter (ADR 0017 QĐ-6.1, điều khoản H2)
 //!
-//! **Painter KHÔNG được gọi mỗi khung.** Kết quả của lần gọi gần nhất được giữ (theo `WidgetId`) và dùng lại
+//! **Painter KHÔNG được gọi mỗi khung** (với `runtime` đã `reconcile` cây có canvas: `UiApp` luôn làm vậy; gọi
+//! [`paint`](crate::paint::paint) trên runtime chưa reconcile là lỗi `PaintError::NotReconciled`, painter không
+//! chạy). Kết quả của lần gọi gần nhất được giữ (theo `WidgetId`) và dùng lại
 //! nguyên cho tới khi **ít nhất một** hàng của bảng dưới đây đúng (so với lần painter chạy gần nhất của cùng
 //! widget):
 //!
@@ -709,6 +711,9 @@ fn same_bits(a: (Size, f32), b: (Size, f32)) -> bool {
 ///
 /// Gọi sau khi `paint` đã kiểm rect có diện tích và không bị clip hết; hàm này kiểm lại phần giao để chắc chắn
 /// không gọi painter cho vùng rỗng.
+///
+/// Tiền điều kiện: `runtime` đã `reconcile` cây có canvas này; nếu không, trả [`PaintError::NotReconciled`] và không
+/// gọi painter (không có đời thì không có bộ nhớ đệm, painter sẽ chạy mỗi lần vẽ).
 pub(crate) fn paint<Msg>(
     painter: &mut Painter<'_>,
     ctx: &NodeCtx<'_>,
@@ -731,10 +736,13 @@ pub(crate) fn paint<Msg>(
         pressed: ctx.pressed,
         window_focused: input.window_focused,
     };
-    // Widget không có trong runtime (người gọi `paint` chưa `reconcile` cây này) thì không có đời để giữ bộ nhớ đệm.
-    let life = runtime.life(&node.id);
+    // Widget không có trong runtime (người gọi `paint` chưa `reconcile` cây này) thì không có đời để giữ bộ nhớ đệm,
+    // và painter sẽ chạy mỗi lần vẽ: từ chối, không gọi painter.
+    let life = runtime
+        .life(&node.id)
+        .ok_or_else(|| PaintError::NotReconciled(node.id.clone()))?;
     let store = runtime.canvas_life();
-    let list = match life.as_ref().and_then(|life| store.hit(life, &key)) {
+    let list = match store.hit(&life, &key) {
         Some(list) => list,
         None => {
             let args = CanvasPaint {
@@ -746,9 +754,7 @@ pub(crate) fn paint<Msg>(
                 window_focused: key.window_focused,
             };
             let list = (canvas.painter.0)(&args);
-            if let Some(life) = &life {
-                store.put(life, key, list.clone());
-            }
+            store.put(&life, key, list.clone());
             list
         }
     };

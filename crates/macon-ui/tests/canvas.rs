@@ -386,6 +386,27 @@ fn clip_groups_inside_the_painter_result_are_kept_and_too_deep_ones_are_an_error
     ));
 }
 
+/// Hợp đồng "painter không chạy mỗi khung" cần đời do `reconcile` cấp: `paint` trên runtime chưa reconcile cây này
+/// từ chối (không panic) và không gọi painter, thay vì chạy painter ở mỗi lần vẽ.
+#[test]
+fn paint_on_an_unreconciled_runtime_is_an_error_and_never_calls_the_painter() {
+    let probe = Probe::default();
+    let scene = Scene::new(root(&probe, 0, 10.0), (200.0, 100.0));
+    let unreconciled = UiRuntime::new();
+    let input = PaintInput::new(&scene.theme, scene.scale);
+    for _ in 0..3 {
+        assert_eq!(
+            paint(&scene.root, &scene.tree, &unreconciled, &input),
+            Err(PaintError::NotReconciled(canvas_id()))
+        );
+    }
+    assert_eq!(probe.calls(), 0, "painter không chạy khi chưa reconcile");
+    // Runtime đã reconcile: vẽ được, và dùng lại bộ nhớ đệm.
+    scene.paint();
+    scene.paint();
+    assert_eq!(probe.calls(), 1);
+}
+
 #[test]
 fn a_focused_canvas_gets_the_focus_ring_after_its_content() {
     let probe = Probe::default();

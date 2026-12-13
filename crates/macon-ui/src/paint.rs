@@ -86,12 +86,22 @@ impl<'a> PaintInput<'a> {
 pub enum PaintError {
     /// Không dựng được nhóm clip (hình hỏng hoặc lồng quá `MAX_CLIP_DEPTH`).
     Clip(String),
+    /// Một `Canvas` trong cây chưa có đời trong `runtime`: người gọi chưa [`UiRuntime::reconcile`] cây này (hoặc
+    /// reconcile cây khác). Không có đời thì không có chỗ giữ bộ nhớ đệm, và painter sẽ chạy ở mỗi lần `paint`, trái
+    /// hợp đồng của `Canvas` (xem [`crate::widgets::canvas`]), nên `paint` từ chối thay vì vẽ.
+    NotReconciled(WidgetId),
 }
 
 impl fmt::Display for PaintError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Clip(why) => write!(f, "nhóm clip không hợp lệ: {why}"),
+            Self::NotReconciled(id) => {
+                write!(
+                    f,
+                    "canvas {id} chưa có trong runtime: cần reconcile cây trước khi vẽ"
+                )
+            }
         }
     }
 }
@@ -108,7 +118,14 @@ impl std::error::Error for PaintError {}
 /// - Trạng thái hover/pressed lấy từ `runtime` (theo `WidgetId` của layout).
 /// - Layout rỗng trả danh sách rỗng.
 ///
-/// Lỗi: [`PaintError::Clip`] nếu một vùng clip không hữu hạn.
+/// Tiền điều kiện: nếu cây có [`Canvas`](crate::widgets::canvas::Canvas) thì `runtime` phải đã
+/// [`reconcile`](UiRuntime::reconcile) chính cây này (canvas giữ bộ nhớ đệm lệnh vẽ theo đời do `reconcile` cấp).
+///
+/// Lỗi:
+/// - [`PaintError::Clip`] nếu một vùng clip không hữu hạn, hoặc danh sách do painter của một `Canvas` trả mang clip
+///   lồng đã đủ sâu để nhóm clip của canvas bọc ngoài vượt giới hạn độ sâu của engine.
+/// - [`PaintError::NotReconciled`] nếu một canvas hiển thị chưa có đời trong `runtime` (chưa `reconcile`). Painter của
+///   canvas đó không được gọi.
 pub fn paint<Msg>(
     root: &Element<Msg>,
     layout: &LayoutTree,
