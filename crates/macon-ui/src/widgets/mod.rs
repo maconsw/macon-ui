@@ -22,6 +22,8 @@
 //! Ghi chú thay đổi API vào `changes/<WP>.md` (mỗi WP một tệp), mọi mục `pub` có `///` bắt đầu bằng
 //! `Experimental:`, không thêm dependency, không `unsafe`.
 //!
+//! Lớp phủ bẫy focus `Modal` (`modal.rs`, U-OVERLAY) có struct mô tả và builder riêng.
+//!
 //! Hiện có phần vẽ của `Panel` (`panel.rs`, cũng dùng cho các vùng chứa và nền của nhãn), `Label` (`label.rs`)
 //! và `Button` (`button.rs`): chúng là các biến thể sẵn có của
 //! [`ElementKind`](crate::components::ElementKind), nên chưa có struct mô tả hay builder riêng; hàm vẽ là

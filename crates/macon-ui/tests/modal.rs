@@ -1027,28 +1027,42 @@ fn percentile(sorted: &[f64], p: f64) -> f64 {
     sorted[((sorted.len() - 1) as f64 * p).round() as usize]
 }
 
-fn measure(mut f: impl FnMut()) -> (f64, f64) {
-    for _ in 0..20 {
-        f();
-    }
-    let mut times: Vec<f64> = (0..200)
-        .map(|_| {
-            let t = Instant::now();
-            f();
-            t.elapsed().as_secs_f64() * 1e6
-        })
-        .collect();
-    times.sort_by(f64::total_cmp);
-    (percentile(&times, 0.5), percentile(&times, 0.95))
+/// p50 và p95 (µs) của các mẫu.
+fn summary(mut samples: Vec<f64>) -> (f64, f64) {
+    samples.sort_by(f64::total_cmp);
+    (percentile(&samples, 0.5), percentile(&samples, 0.95))
 }
 
-/// Chi phí của modal trên cây nền cỡ 100 / 1.000 / 5.000 hàng (300 / 3.000 / 15.000 widget): mỗi khung là
-/// `view + reconcile + layout + chỉ mục input + settle_overlays + paint`. Chỉ in (µs): p50 và p95.
+/// Đo hai biến thể XEN KẼ (A, B, A, B...) để tải máy và bộ nhớ đệm ảnh hưởng đều cho cả hai; trả (A, B).
+fn measure_ab(
+    iterations: usize,
+    mut a: impl FnMut(),
+    mut b: impl FnMut(),
+) -> ((f64, f64), (f64, f64)) {
+    for _ in 0..10 {
+        a();
+        b();
+    }
+    let (mut ta, mut tb) = (Vec::new(), Vec::new());
+    for _ in 0..iterations {
+        let t = Instant::now();
+        a();
+        ta.push(t.elapsed().as_secs_f64() * 1e6);
+        let t = Instant::now();
+        b();
+        tb.push(t.elapsed().as_secs_f64() * 1e6);
+    }
+    (summary(ta), summary(tb))
+}
+
+/// Chi phí của modal trên cây nền cỡ 100 / 1.000 / 3.000 hàng (300 / 3.000 / 9.000 widget). Mỗi khung là
+/// `view + reconcile + layout + chỉ mục input + settle_overlays + paint`; rê chuột là hit-test và đồng bộ hover.
+/// Mỗi cặp (modal đóng, modal mở) đo xen kẽ. Chỉ in (µs): p50 / p95. Không đặt ngưỡng.
 #[test]
 #[ignore = "bench: chạy --release --ignored --nocapture"]
 fn modal_bench() {
-    println!("modal_bench (µs, p50 / p95; cây nền = hàng × 3 widget)");
-    for rows in [100usize, 1_000, 5_000] {
+    println!("modal_bench (µs, p50 / p95; cây nền = hàng x 3 widget; mỗi cặp đo xen kẽ)");
+    for (rows, iterations) in [(100usize, 300usize), (1_000, 100), (3_000, 40)] {
         let new = |open: bool| {
             Harness::new(
                 Bench {
@@ -1059,39 +1073,49 @@ fn modal_bench() {
                 VIEWPORT,
             )
         };
-        let mut closed = new(false);
-        let (c50, c95) = measure(|| {
-            closed.post([BenchMsg::Tick]);
-        });
-        let mut open = new(true);
-        let (o50, o95) = measure(|| {
-            open.post([BenchMsg::Tick]);
-        });
-        let mut toggle = new(false);
+        let (mut closed, mut open) = (new(false), new(true));
+        let (c, o) = measure_ab(
+            iterations,
+            || {
+                closed.post([BenchMsg::Tick]);
+            },
+            || {
+                open.post([BenchMsg::Tick]);
+            },
+        );
+        // Đóng/mở: một khung có đổi modal so với một khung không đổi, cùng cây nền.
+        let (mut still, mut toggle) = (new(false), new(false));
         let mut flip = false;
-        let (t50, t95) = measure(|| {
-            flip = !flip;
-            toggle.post([if flip {
-                BenchMsg::Open
-            } else {
-                BenchMsg::Close
-            }]);
-        });
-        let mut moves_closed = new(false);
-        let mut x = 0.0f32;
-        let (mc50, mc95) = measure(|| {
-            x = (x + 7.0) % 380.0;
-            moves_closed.hover(Point::new(x, 20.0));
-        });
-        let mut moves_open = new(true);
-        let mut x = 0.0f32;
-        let (mo50, mo95) = measure(|| {
-            x = (x + 7.0) % 380.0;
-            moves_open.hover(Point::new(x, 20.0));
-        });
+        let (s, t) = measure_ab(
+            iterations,
+            || {
+                still.post([BenchMsg::Tick]);
+            },
+            || {
+                flip = !flip;
+                toggle.post([if flip {
+                    BenchMsg::Open
+                } else {
+                    BenchMsg::Close
+                }]);
+            },
+        );
+        let (mut moves_closed, mut moves_open) = (new(false), new(true));
+        let (mut x1, mut x2) = (0.0f32, 0.0f32);
+        let (mc, mo) = measure_ab(
+            iterations * 10,
+            || {
+                x1 = (x1 + 7.0) % 380.0;
+                moves_closed.hover(Point::new(x1, 20.0));
+            },
+            || {
+                x2 = (x2 + 7.0) % 380.0;
+                moves_open.hover(Point::new(x2, 20.0));
+            },
+        );
         println!(
-            "  {rows:>5} hàng | khung modal đóng {c50:>9.1} / {c95:>9.1} | khung modal mở {o50:>9.1} / {o95:>9.1} \
-             | đóng↔mở {t50:>9.1} / {t95:>9.1} | rê chuột đóng {mc50:>7.1} / {mc95:>7.1} | rê chuột mở {mo50:>7.1} / {mo95:>7.1}"
+            "  {rows:>5} hàng | khung: đóng {:>9.1} / {:>9.1}  mở {:>9.1} / {:>9.1} | không đổi {:>9.1} / {:>9.1}  đóng↔mở {:>9.1} / {:>9.1} | rê chuột: đóng {:>7.1} / {:>7.1}  mở {:>7.1} / {:>7.1}",
+            c.0, c.1, o.0, o.1, s.0, s.1, t.0, t.1, mc.0, mc.1, mo.0, mo.1
         );
     }
 }
