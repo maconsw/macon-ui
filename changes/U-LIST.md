@@ -4,6 +4,27 @@ Chỉ **cộng thêm** API công khai (mọi mục là `Experimental:`); không 
 "Unreleased" ở mốc. Tuân hợp đồng Invalidation (ADR 0017 QĐ-2, QĐ-6 H1, H3, H5, H6). Đặc tả: `UI-TERM-WPS.md` §4.13; bố cục thanh bên:
 `TERM-APP-SPEC.md` §7.2.
 
+**Hai tài liệu đặc tả trên là kế hoạch của PM, nằm NGOÀI repo này** (không có trong `macon-ui`; Codex list-r2 #3 không tìm thấy chúng).
+Để đối chiếu được ngay trong repo, các điểm đặc tả mà WP bám hoặc lệch được chép ngắn dưới đây (nguyên văn rút gọn); phần lệch có lý do
+ở mục "Lệch so với đặc tả".
+
+> **`UI-TERM-WPS.md` §4.13 (U-LIST)**, API: `ListItem<Msg> { key: Key, primary: String, secondary: Option<String>, leading:
+> Option<StatusBadge>, trailing: Option<String>, selected: bool, on_select: Msg, on_activate: Option<Msg> }`;
+> `ListSection<Msg> { key, title: Option<String>, collapsed: bool, on_toggle: Option<Msg>, items }`; `ListView::new(sections)`,
+> `ListView::flat(items)`; `Element::list(ListView)`; `WidgetState` (non_exhaustive) thêm `active_item: Option<Key>`.
+> Hành vi: hàng cao `list_row_height`, nằm trong ScrollView (U7); mục chọn có nền `selection` và vạch trái 2 dp; tiêu đề nhóm có ▾/▸;
+> bàn phím: ↑/↓ dời mục hoạt động (tự cuộn vào khung), Home/End, Enter kích hoạt (`on_activate`, không có thì `on_select`), Space chọn,
+> ←/→ thu/mở nhóm; chuột: click chọn, nhấp đúp kích hoạt. Test (≥ 18): golden thanh bên theo spec 7.2 (sáng/tối); 300 mục cuộn tới mục
+> 250 bằng bàn phím; thu nhóm; nhấp đúp; audit tương phản và vùng bấm. Nghiệm thu: `cargo test -p macon-ui --test list`.
+>
+> **`TERM-APP-SPEC.md` §7.2 (bố cục thanh bên)**: cột "PHIÊN" rộng 240 dp; nhóm "▾ Máy này" gồm các hàng `◐ claude  chờ bạn`,
+> `● pwsh  đang làm`, `✓ build  xong (0)`, `✕ test  lỗi (1)`; nhóm đã thu "▸ server-1 (gđ 2)". Mỗi hàng: biểu tượng trạng thái, tên, chữ
+> trạng thái, số trong ngoặc ở mép phải. Biểu tượng trạng thái đi kèm chữ (không chỉ màu): ● đang làm (`primary`), ◐ + `!` chờ bạn
+> (hổ phách), ✓ xong (xanh lá), ✕ lỗi (`error`), ○ rảnh (`text_secondary`); màu phải qua test tương phản.
+
+Tương ứng trong repo: golden `sidebar_*` (`tests/golden/list/`) dựng đúng thanh bên §7.2 (nhóm "Máy này" mở, "server-1 (gđ 2)" thu, mục
+chọn `pwsh`, huy hiệu, chữ phụ, chữ cuối hàng); API ở mục "Thêm mới" bên dưới; chỗ lệch ở "Lệch so với đặc tả".
+
 ## Thêm mới (`widgets::list`)
 
 - `ListItem<Msg>`: `ListItem::new(key, primary, on_select)`, `.secondary(..)`, `.leading(StatusBadge)`, `.trailing(..)`,
@@ -71,13 +92,23 @@ duy nhất áp bước đó (huỷ hẹn giờ cũ ở host, hẹn giờ mới k
 |---|---|---|---|
 | bất kỳ | `Press(t, Complete)` đang `Completed(t, n)` | `Pressed(t, n+1)` | huỷ hẹn giờ của `Completed`; `Pressed` không có hẹn giờ |
 | bất kỳ | `Press(t, Complete)` còn lại | `Pressed(t, 1)` | nhấn khi đang `Pressed` (nhả bị mất) huỷ lần nhấn cũ |
-| bất kỳ | `Press(t, Press)` | `Completed(t, n, hẹn)` | **chỉ canvas, nút, thanh tab** (hợp đồng cũ, xem dưới) |
-| `Pressed(t, n)` | `Complete(t)` (nhả trong đúng đích đã nhấn) | `Completed(t, n, hẹn 500 ms)` | hết ngân sách hẹn giờ: `Idle`, cú nhấp vẫn tính |
+| bất kỳ | `Press(t, Press)` | `Completed(t, n, hẹn)` | **chỉ canvas, nút, thanh tab** (hợp đồng cũ, xem dưới); huỷ hẹn giờ cũ **rồi** mới xin hẹn giờ mới; hết ngân sách: `Idle` (list-r2 #1) |
+| `Pressed(t, n)` | `Complete(t)` (nhả trong đúng đích đã nhấn) | `Completed(t, n, hẹn 500 ms)` | `Pressed` không có hẹn giờ nên không có gì để huỷ trước; hết ngân sách hẹn giờ: `Idle`, cú nhấp vẫn tính |
 | `Pressed(khác)` | `Complete(t)` | `Idle` | không phải cú nhấp |
 | `Pressed` | `CancelPress` (nhả ra ngoài hàng, hoặc ở hàng khác) | `Idle` | chuỗi `Completed` (canvas) không bị đụng |
 | bất kỳ | `Cut` (nhấn đích không đếm nhấp / thanh cuộn, mất focus cửa sổ, chạy lại engine) | `Idle` | |
 | bất kỳ | `Lost(ids)` (đích bị gỡ/đặt lại; mất capture: vô hiệu, modal mở, cuộn khỏi khung) | `Idle` nếu đích thuộc `ids` | `retire` và `settle_capture` |
 | `Completed(.., h)` | `Expire(h)` | `Idle` | hẹn giờ 500 ms bắn |
+
+**Thứ tự hẹn giờ: huỷ → tạo (Codex list-r2 #1).** Bản đầu của hàm chuyển trả hẹn giờ cũ cho nơi gọi huỷ *sau* khi `arm` đã xin hẹn giờ
+mới. Hẹn giờ cũ còn chiếm một chỗ của ngân sách nên khi ngân sách vừa đầy, `set_timer_after` từ chối, chuỗi về `Idle` và lần nhấn kế tiếp
+bị tính lại từ 1 (canvas, nút, thanh tab; hàng danh sách không dính vì `Pressed` không có hẹn giờ lúc xin). Trước U-LIST, `register_click`
+huỷ trước rồi mới tạo: đó là regression ở biên ngân sách. Sửa gốc: hàm chuyển nhận một `ClickTimers { cancel, arm }` thay cho closure
+`arm` và **luôn** gọi `cancel(hẹn giờ cũ)` trước `arm()`; không còn `ClickEffect.cancel` để nơi gọi huỷ muộn. `arm` thất bại thì chuỗi về
+`Idle`, hẹn giờ cũ đã huỷ, hẹn giờ mới không có: không có hẹn giờ mồ côi. Bốn nơi cài `ClickTimers`: host thật (`dispatch::HostClickTimers`,
+huỷ và xin ở host, theo dõi `ui_timers`), `CanvasLife::click_lost` (không có host: gom hẹn giờ vào `retired_timers`, `UiApp` huỷ khi khung
+chốt; dùng cho `retire` và `settle_capture`, nơi trước đây hẹn giờ bị bỏ quên ở host tới khi bắn), `NoTimers` (`Expire`, chạy lại engine) và
+bản ghi thứ tự của test đơn vị.
 
 Huỷ luôn về `Idle`, không về chuỗi trước (hẹn giờ của chuỗi trước đã bị huỷ lúc nhấn; một lần nhấn bị ngắt không phải nhịp của nhấp
 đúp): sai về phía an toàn, không bao giờ kích hoạt nhầm.
@@ -131,13 +162,19 @@ làm, mỗi dòng đã có test.
 | 12 (list-r1 #1) | Chuỗi nhấp tăng khi nhấn: nhấn A, nhả ngoài, nhấp A trong 500 ms ra `on_activate` thay vì `on_select` | chuỗi nhấp chỉ tăng khi cú nhấp hoàn tất; mọi đường huỷ về `Idle` (bảng ở mục "Chuỗi nhấp"); một hàm chuyển duy nhất | `a_press_cancelled_any_way_leaves_no_chain_for_the_next_click` (tham số hoá: nhả ngoài danh sách, nhả ở hàng khác, nhả bị mất rồi nhấn lại, modal mở, hàng bị gỡ, cuộn khỏi khung, vô hiệu, mất focus cửa sổ; mỗi đường: nhấn A, huỷ, nhấp A trong hạn phải là `on_select` và số đếm 1), `a_cancelled_press_after_a_completed_click_drops_the_chain_instead_of_resuming_it`, `random_click_sequences_agree_with_the_chain_state_table` (300 hạt × 50 thao tác nhấn/nhả/thời gian/mất focus so với mô hình viết lại từ bảng, PRNG xorshift tự viết), test đơn vị `only_a_completed_press_extends_the_chain`, `a_canvas_counts_at_the_press_and_a_cancelled_press_keeps_its_chain` |
 | 13 (list-r1 #2) | Mô hình "đúng một vòng focus" chỉ kiểm `<= 1`, rỗng thì bỏ qua kiểm vị trí | khi danh sách có focus và hàng hoạt động giao clip của `ScrollView`: **đúng một** vòng, đúng chỗ; không focus: 0 vòng | `random_reference_model_agrees_with_the_widget` (hàm `check`) |
 | 14 (list-r1 #3) | Note ghi `UiRuntime::set_active_item` là API công khai nhưng mã là `pub(crate)` | doc đúng mã: setter nội bộ | không cần test (mục "Thêm mới") |
+| 15 (list-r2 #1) | Hàm chuyển xin hẹn giờ mới **trước** khi huỷ hẹn giờ cũ: host đầy ngân sách từ chối, chuỗi về `Idle`, lần nhấn kế tính lại từ 1 (canvas, nút, thanh tab) | mọi bước đổi hẹn giờ huỷ cũ **rồi** tạo mới trong hàm chuyển duy nhất (`ClickTimers`); tạo thất bại thì `Idle` và không có hẹn giờ mồ côi | `tests/click_timer_budget.rs`: `a_full_timer_budget_does_not_break_the_click_chain` (canvas/nút/tab/hàng, host có ngân sách bằng số hẹn giờ đang dùng), `an_empty_timer_budget_counts_every_click_as_one_and_leaves_no_timer`, `losing_the_budget_midway_drops_the_chain_without_an_orphan_timer`, `random_clicks_with_a_random_timer_budget_match_the_model` (40 ca × 40 bước, ngân sách ngẫu nhiên 0/1/3, 4 loại widget, mô hình tối thiểu); đơn vị `a_step_cancels_the_old_timer_before_it_arms_a_new_one` |
+| 16 (list-r2 #2) | Vùng cắt chữ huy hiệu kéo tới mép phải hàng, đè lên vùng chữ chính và chữ cuối hàng (vẽ sau): huy hiệu dài + `trailing` chồng chữ | **một** hàm bố cục hàng (`RowGeometry::compute`) cho icon, chữ huy hiệu, chữ chính, chữ cuối hàng: các vùng không giao nhau và nằm trong hàng; hàng hẹp cắt chữ chính trước, rồi huy hiệu; chữ cuối hàng giữ nguyên (tối đa 40% hàng, không đè icon). Hit-test và audit làm việc theo cả hàng (không có vùng con), nên không có chỗ nào khác tính lại | đơn vị `random_rows_have_disjoint_regions_inside_the_row` (2 theme × 3000 hàng: độ rộng 64–400 dp, huy hiệu ngắn/dài/không chữ, chữ cuối hàng ngắn/dài/không có, chữ chính/phụ, thụt vào; PRNG tự viết), `a_long_badge_text_and_a_trailing_text_do_not_overlap`, `narrow_rows_cut_the_main_text_before_the_badge_and_keep_the_trailing_text`; golden `narrow_badge_trailing_light` (hàng 140 dp, huy hiệu chữ dài + chữ cuối hàng; golden chỉ của WP này) |
+| 17 (list-r2 #3) | Note viện dẫn `UI-TERM-WPS.md` §4.13 và `TERM-APP-SPEC.md` §7.2 không có trong repo | note nói rõ hai tài liệu nằm ngoài repo và chép các điểm đặc tả mà WP bám/lệch | không cần test (đầu note) |
 
 ## Test
 
 `cargo test -p macon-ui --test list` (48 test + 1 bench `#[ignore]`) và 7 test đơn vị trong `widgets/list.rs`, 3 test mới trong
 `invalidation.rs`.
 
-- **Golden** (`tests/golden/list/`, chỉ của WP này): thanh bên sáng/tối (spec 7.2), thanh bên có vòng focus sáng/tối (4 tệp).
+- **Golden** (`tests/golden/list/`, chỉ của WP này): thanh bên sáng/tối (spec 7.2), thanh bên có vòng focus sáng/tối (4 tệp), và hàng hẹp
+  140 dp có huy hiệu chữ dài cùng chữ cuối hàng (`narrow_badge_trailing_light`, list-r2 #2).
+- **Hẹn giờ nhấp đúp khi hết ngân sách** (list-r2 #1): `tests/click_timer_budget.rs` (4 test, host giả có ngân sách).
+- **Hình học hàng** (list-r2 #2): 3 test đơn vị trong `widgets/list.rs` (mô hình ngẫu nhiên các vùng không giao nhau).
 - **Bàn phím**: một điểm dừng Tab; ↑/↓ kẹp ở hai đầu, Home/End; mục chọn làm hoạt động ban đầu; Enter/Space (có và không có
   `on_activate`); ←/→ thu/mở; tiêu đề không có `on_toggle`; phím có bổ trợ bị nuốt; giữ phím (lặp).
 - **Cuộn**: 300 hàng tới mục 250 bằng phím; lên lại và dừng đúng mép; nhấp không cuộn; con lăn huỷ reveal; danh sách không nằm trong `ScrollView`.
@@ -164,6 +201,8 @@ Mỗi đột biến sửa một chỗ trong bản sao của cây, chạy `cargo 
 | nhấn không đặt hàng hoạt động | `a_click_selects_...`, mô hình |
 | nhấp bỏ qua số lần nhấp | 3 test nhấp + mô hình |
 | **(list-r1)** tăng chuỗi lúc nhấn như cũ (hàng đếm `CountOn::Press`, số đếm lúc nhả đọc từ chuỗi) | đỏ 3 test: `a_press_cancelled_any_way_leaves_no_chain_for_the_next_click`, `a_cancelled_press_after_a_completed_click_drops_the_chain_instead_of_resuming_it`, `random_click_sequences_agree_with_the_chain_state_table` |
+| **(list-r2 #1)** hàm chuyển xin hẹn giờ mới trước, huỷ hẹn giờ cũ sau (như bản r1) | đỏ 3 test: `a_full_timer_budget_does_not_break_the_click_chain`, `random_clicks_with_a_random_timer_budget_match_the_model`, đơn vị `a_step_cancels_the_old_timer_before_it_arms_a_new_one` (hai test còn lại của tệp không phụ thuộc thứ tự nên vẫn xanh) |
+| **(list-r2 #2)** vùng chữ huy hiệu kéo tới mép phải hàng như cũ | đỏ 4 test: `a_long_badge_text_and_a_trailing_text_do_not_overlap`, `random_rows_have_disjoint_regions_inside_the_row`, `narrow_rows_cut_the_main_text_before_the_badge_and_keep_the_trailing_text`, golden `narrow_badge_trailing_light` |
 | tiêu đề thu/mở cả khi nhấp đúp | test đơn vị `clicks_select_on_odd_counts_...` |
 | **Sống sót**: ← cũng được lặp khi giữ phím | **đột biến tương đương**: sau lần ← đầu nhóm đã thu và hàng hoạt động là tiêu đề đang thu, nên lần lặp ← là không làm gì dù có cho lặp hay không; không có hành vi quan sát được để viết test. Test `a_held_left_collapses_once_and_the_repeats_change_nothing` ghi lại kết quả quan sát được. |
 
