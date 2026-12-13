@@ -1032,6 +1032,10 @@ fn layout_of_a_scroll_view_stays_on_the_pixel_grid_and_keeps_content_size_whatev
                     "scale {scale}, {stored}: con trượt {thumb:?} ngoài dải {:?}",
                     info.track
                 );
+                assert!(
+                    (info.track.size.height - thumb.size.height) * scale >= 1.0 - 1e-3,
+                    "scale {scale}, {stored}: con trượt {thumb:?} phải còn ít nhất 1 px hành trình"
+                );
             }
         }
     }
@@ -1313,6 +1317,15 @@ impl Model {
         self.offset = self.offset.clamp(0.0, self.max());
     }
 
+    /// Có con trượt: tràn, và con trượt (`dải × vùng nhìn / (vùng nhìn + max)`, sàn `min_target`) còn ít nhất 1 px hành
+    /// trình (scale 1).
+    fn has_thumb(&self) -> bool {
+        let len = self.view_h;
+        let floor = Theme::light().controls.min_target.min(len);
+        let thumb = (len * len / (len + self.max())).clamp(floor, len);
+        self.max() > 0.0 && len - thumb >= 1.0
+    }
+
     /// Cuộn thêm `change` dp (dương: xuống): chỉ khi còn cuộn được theo hướng đó; không thì chuyển tiếp.
     fn wheel(&mut self, change: f32) {
         let can = if change > 0.0 {
@@ -1440,7 +1453,7 @@ fn run_scenario(seed: u64) {
         );
         let info = h.layout().get(&sv()).unwrap().scroll.unwrap();
         assert_eq!(info.max_offset, model.max(), "{ctx}: độ lệch tối đa");
-        assert_eq!(info.thumb.is_some(), model.max() > 0.0, "{ctx}: con trượt");
+        assert_eq!(info.thumb.is_some(), model.has_thumb(), "{ctx}: con trượt");
     }
 }
 
@@ -1795,6 +1808,43 @@ fn a_drag_re_anchors_where_the_pointer_is_when_the_content_changes() {
     approx(offset(&h), 10.0 / 76.0 * 1900.0, 0.01, "kéo tiếp 10 dp");
     mouse(&mut h, ButtonState::Released, pt(197.0, 80.0));
     assert_eq!(h.ui_app().runtime().capture().owner(), None);
+}
+
+#[test]
+fn a_track_without_one_pixel_of_travel_has_no_thumb_and_takes_no_press() {
+    // Dải 20 dp < `min_target` 24: con trượt sẽ phủ kín dải, không có hành trình.
+    let mut app = App::new(50);
+    app.view_h = 20.0;
+    let mut h = harness(app);
+    let info = h.layout().get(&sv()).unwrap().scroll.unwrap();
+    assert!(info.max_offset > 0.0, "nội dung vẫn tràn");
+    assert_eq!(info.thumb, None, "không có con trượt");
+    let p = pt(197.0, 10.0);
+    h.hover(p);
+    mouse(&mut h, ButtonState::Pressed, p);
+    assert_eq!(
+        h.ui_app().runtime().capture().owner(),
+        None,
+        "không bắt capture"
+    );
+    assert!(!h.ui_app().runtime().state(&sv()).unwrap().pressed);
+    h.hover(pt(197.0, 15.0));
+    mouse(&mut h, ButtonState::Released, pt(197.0, 15.0));
+    assert_eq!(offset(&h), 0.0);
+    h.scroll_at(pt(90.0, 10.0), -1.0);
+    assert_eq!(offset(&h), line(), "con lăn vẫn cuộn");
+    // Đối chứng: dải 25 dp, con trượt ở sàn 24: đúng 1 px hành trình, kéo được.
+    let mut app = App::new(50);
+    app.view_h = 25.0;
+    let mut h = harness(app);
+    assert_eq!(thumb(&h).size.height, 24.0);
+    let grab = pt(197.0, 12.0);
+    h.hover(grab);
+    mouse(&mut h, ButtonState::Pressed, grab);
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&sv()));
+    h.hover(pt(197.0, 13.0));
+    assert_eq!(offset(&h), 2000.0 - 25.0, "1 dp kéo là cả hành trình");
+    mouse(&mut h, ButtonState::Released, pt(197.0, 13.0));
 }
 
 // ---------------------------------------------------------------------------------------------

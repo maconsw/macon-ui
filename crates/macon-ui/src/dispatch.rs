@@ -93,7 +93,8 @@
 //!   ra ngoài dải, kể cả ra ngoài cửa sổ); nhấn trên phần còn lại của dải thì con trượt nhảy về giữa con trỏ rồi kéo
 //!   tiếp được. Lần kéo kết thúc khi nhả, mất focus cửa sổ (capture bị huỷ) hoặc có lần nhấn mới. Lần kéo dùng hình học
 //!   (hành trình, `max_offset`) ghi lúc nhấn, không đọc lại từ khung sau; chỉ neo lại tại chỗ con trỏ khi dải hay
-//!   `max_offset` đổi (xem `ScrollDrag`).
+//!   `max_offset` đổi (xem `ScrollDrag`). `ScrollView` không có con trượt (không tràn, hay dải không còn một pixel hành
+//!   trình, xem `ScrollInfo::thumb`) không có thanh cuộn nhận nhấn.
 //! - **Phím**, khi `ScrollView` đang focus (nó chỉ focus được nếu app đặt `.focusable(true)`): mũi tên lên/xuống một
 //!   dòng, PageUp/PageDown một vùng nhìn trừ một dòng, Home/End về đầu/cuối (không kèm Ctrl/Alt/Logo; lần lặp khi giữ
 //!   phím cuộn tiếp). Phím khác tới `ScrollView` bị nuốt như ở nút. Mọi phím trên chạy ở bước 1.5 (phím điều hướng

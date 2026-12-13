@@ -13,7 +13,8 @@
 //!   **layout lại** (không dựng lại `view`: `UiRuntime::needs_relayout`).
 //! - **Thanh cuộn** (ADR 0017 H4: lớp vẽ ngoài thứ tự cây): con trượt rộng `controls.scrollbar_width` (6 dp) sát mép
 //!   phải, vẽ **sau** mọi hậu duệ của `ScrollView` (đè lên nội dung) và trước vòng focus; chỉ có khi nội dung dài hơn
-//!   vùng nhìn. Màu `outline` (đạt tương phản thành phần giao diện 3:1), `text_secondary` khi đang nhấn (kéo).
+//!   vùng nhìn và con trượt còn ít nhất một pixel vật lý hành trình trong dải. Màu `outline` (đạt tương phản thành phần
+//!   giao diện 3:1), `text_secondary` khi đang nhấn (kéo).
 //!   Đầu vào vẽ của nó: `LayoutNode::scroll`, `rect`, `clip`, `WidgetState::pressed`, `StyleProps::disabled`.
 
 use crate::engine::display_list::RectPrimitive;

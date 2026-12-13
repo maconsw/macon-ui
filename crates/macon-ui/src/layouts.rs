@@ -273,9 +273,10 @@ pub struct ScrollInfo {
     /// Dải dọc của thanh cuộn: sát mép phải của `rect`, rộng `controls.scrollbar_width` (không quá `rect`),
     /// cao bằng `rect`. Luôn có, kể cả khi không cuộn được.
     pub track: Rect,
-    /// Con trượt trong `track`; `None` khi không cuộn được (`max_offset == 0`) hoặc `track` rỗng. Dài tỉ lệ
-    /// với phần nhìn thấy của nội dung, không ngắn hơn `controls.min_target` (hoặc cả `track` nếu `track`
-    /// ngắn hơn).
+    /// Con trượt trong `track`; `None` khi không cuộn được (`max_offset == 0`), `track` rỗng, hoặc con trượt
+    /// không còn ít nhất một pixel vật lý hành trình trong `track` (ví dụ `track` không dài hơn
+    /// `controls.min_target`): khi đó không có gì để kéo, thanh cuộn không vẽ và không nhận nhấn, còn con lăn và
+    /// phím vẫn cuộn. Dài tỉ lệ với phần nhìn thấy của nội dung, không ngắn hơn `controls.min_target`.
     pub thumb: Option<Rect>,
 }
 
@@ -810,7 +811,8 @@ fn translate_y(r: Rect, dy: f32) -> Rect {
 }
 
 /// Hình thanh cuộn của `ScrollView` có `rect` (đã dời theo tổ tiên cuộn), độ lệch `offset` trong `[0, max]`, vùng
-/// nhìn (`content`) cao `view`. Con trượt dài `track * view / (view + max)`, không ngắn hơn `controls.min_target`.
+/// nhìn (`content`) cao `view`. Con trượt dài `track * view / (view + max)`, không ngắn hơn `controls.min_target`, và chỉ
+/// có khi còn ít nhất một pixel vật lý hành trình (xem [`ScrollInfo::thumb`]).
 fn scroll_info(
     rect: Rect,
     offset: f32,
@@ -827,11 +829,21 @@ fn scroll_info(
         ),
         scale,
     );
-    let thumb = (max > 0.0 && track.size.width > 0.0 && track.size.height > 0.0).then(|| {
-        let len = track.size.height;
-        let min_len = sane(theme.controls.min_target).min(len);
-        let thumb_len = (len * view / (view + max)).clamp(min_len, len);
-        let top = track.origin.y + (len - thumb_len) * (offset / max);
+    let len = track.size.height;
+    let min_len = sane(theme.controls.min_target).min(len);
+    let thumb_len = (len * view / (view + max)).clamp(min_len, len);
+    // Con trượt phải còn ít nhất một pixel vật lý hành trình (trước snap; snap hai cạnh làm độ dài lệch tối đa lên trần
+    // của nó, nên sau snap hành trình vẫn > 0). Không thì không có con trượt: không vẽ, không nhận nhấn, không capture
+    // (dải ngắn hơn hay bằng `min_target` rơi vào đây); con lăn và phím vẫn cuộn.
+    let pixel = if scale.is_finite() && scale > 0.0 {
+        1.0 / scale
+    } else {
+        0.0
+    };
+    let travel = len - thumb_len;
+    let draggable = travel > 0.0 && travel >= pixel;
+    let thumb = (max > 0.0 && track.size.width > 0.0 && len > 0.0 && draggable).then(|| {
+        let top = track.origin.y + travel * (offset / max);
         snap_rect(
             Rect::new(
                 Point::new(track.origin.x, top),
