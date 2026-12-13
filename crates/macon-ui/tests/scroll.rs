@@ -56,6 +56,14 @@ enum Msg {
     FocusSv,
     FocusRow(usize),
     Blur,
+    /// Đổi số hàng rồi, trong cùng một thông điệp, gọi `focus(r{focus})` và `scroll_into_view(r{reveal})` theo thứ tự
+    /// `focus_first`.
+    Grow {
+        rows: usize,
+        focus: usize,
+        reveal: usize,
+        focus_first: bool,
+    },
 }
 
 struct App {
@@ -145,6 +153,21 @@ impl Ui for App {
                 self.clicked.push(Msg::FocusRow(usize::from(focused)));
             }
             Msg::Blur => cx.blur(),
+            Msg::Grow {
+                rows,
+                focus,
+                reveal,
+                focus_first,
+            } => {
+                self.rows = rows;
+                if focus_first {
+                    cx.focus(&row(focus));
+                    cx.scroll_into_view(&row(reveal));
+                } else {
+                    cx.scroll_into_view(&row(reveal));
+                    cx.focus(&row(focus));
+                }
+            }
             msg @ (Msg::Row(_) | Msg::After) => self.clicked.push(msg),
         }
     }
@@ -1663,9 +1686,10 @@ fn button(app: &mut Ui50, host: &mut FakeHost, state: ButtonState, position: Poi
     );
 }
 
-/// Khởi động `UiApp` thẳng trên `FakeHost` (không `Harness`, vì `Harness::send` xả khung sau từng sự kiện) và Tab tới hàng 1.
-fn at_row_1() -> (Ui50, FakeHost) {
-    let mut app = UiApp::new(App::new(50));
+/// Khởi động `UiApp` thẳng trên `FakeHost` (không `Harness`, vì `Harness::send` xả khung sau từng sự kiện), để nhiều thao
+/// tác dồn vào trước **một** khung.
+fn started(app: App) -> (Ui50, FakeHost) {
+    let mut app = UiApp::new(app);
     let mut host = FakeHost::new();
     app.handle(
         PlatformEvent::Resized {
@@ -1675,6 +1699,12 @@ fn at_row_1() -> (Ui50, FakeHost) {
         &mut host,
     );
     frame(&mut app, &mut host);
+    (app, host)
+}
+
+/// Như [`started`] với 50 hàng, rồi Tab tới hàng 1.
+fn at_row_1() -> (Ui50, FakeHost) {
+    let (mut app, mut host) = started(App::new(50));
     for _ in 0..2 {
         tab(&mut app, &mut host);
         frame(&mut app, &mut host);
@@ -1888,6 +1918,63 @@ fn a_focus_scroll_dies_with_the_focus_of_its_target() {
     frame(&mut app, &mut host);
     assert_eq!(app.runtime().focused(), None);
     assert_eq!(app.runtime().scroll_offset(&sv()), Some(0.0));
+}
+
+#[test]
+fn a_present_focus_called_after_scroll_into_view_wins() {
+    let mut h = harness(App::new(50));
+    h.post([Msg::Grow {
+        rows: 50,
+        focus: 2,
+        reveal: 40,
+        focus_first: false,
+    }]);
+    assert_eq!(h.focused(), Some(row(2)));
+    assert_eq!(offset(&h), 20.0, "focus(r2) gọi sau scroll_into_view(r40)");
+}
+
+#[test]
+fn scroll_into_view_called_after_a_pending_focus_wins() {
+    // 2 hàng: r2 và r3 chưa có. Cùng thông điệp: thêm hàng, focus(r2) (chờ), rồi scroll_into_view(r3).
+    let mut h = harness(App::new(2));
+    h.post([Msg::Grow {
+        rows: 50,
+        focus: 2,
+        reveal: 3,
+        focus_first: true,
+    }]);
+    assert_eq!(
+        h.focused(),
+        Some(row(2)),
+        "focus đang chờ vẫn được thực hiện"
+    );
+    assert_eq!(
+        offset(&h),
+        60.0,
+        "r3 (120..160) sát đáy: yêu cầu tường minh gọi sau thắng yêu cầu do focus"
+    );
+}
+
+#[test]
+fn a_pending_focus_called_after_scroll_into_view_wins() {
+    let (mut app, mut host) = started(App::new(2));
+    tab(&mut app, &mut host); // r0: yêu cầu cuộn do focus (không cần cuộn), chưa có khung
+    app.post(
+        [Msg::Grow {
+            rows: 50,
+            focus: 2,
+            reveal: 3,
+            focus_first: false,
+        }],
+        &mut host,
+    );
+    frame(&mut app, &mut host);
+    assert_eq!(app.runtime().focused(), Some(&row(2)));
+    assert_eq!(
+        app.runtime().scroll_offset(&sv()),
+        Some(20.0),
+        "focus(r2) gọi sau scroll_into_view(r3): r2 (80..120) sát đáy"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

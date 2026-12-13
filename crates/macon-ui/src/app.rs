@@ -284,8 +284,13 @@ impl UiCx<'_> {
     /// thông điệp đang xử lý được cuộn tới ở khung dựng ngay sau đó.
     ///
     /// Một khung chỉ thực hiện **yêu cầu cuối cùng**; `id` không có trong khung đó thì yêu cầu bị bỏ (không chờ). Widget
-    /// không nằm trong `ScrollView` nào thì không có gì để cuộn. Focus bằng Tab hay `focus*` tự xin việc này.
+    /// không nằm trong `ScrollView` nào thì không có gì để cuộn. Focus bằng Tab hay `focus*` tự xin việc này; giữa yêu cầu
+    /// tường minh này và yêu cầu do focus tự sinh, **lời gọi sau cùng** thắng theo thứ tự gọi API: gọi sau một `focus` cho
+    /// widget chưa có (yêu cầu focus đang chờ) thì focus vẫn được thực hiện ở khung kế tiếp nhưng không cuộn tới widget
+    /// đó; gọi trước `focus`/`focus_next`/`focus_prev` thì cuộn của focus thắng. Yêu cầu tường minh không bị đổi focus
+    /// (chuột, `blur`) huỷ.
     pub fn scroll_into_view(&mut self, id: &WidgetId) {
+        self.pending_focus.yield_scroll();
         self.runtime.request_scroll_into_view(id.clone());
         self.host.request_redraw();
     }
@@ -414,8 +419,9 @@ fn build_frame<Msg: Clone>(
     scroll::sync_offsets(runtime, &tree_layout);
     // Từ đây không còn lỗi nào: chỉ mục input, focus đang chờ và hover được chốt cùng khung.
     let mut index = InputIndex::build(tree, &tree_layout);
+    let scroll_to_wanted = input.keyboard.pending_focus.scrolls();
     let wanted = input.keyboard.pending_focus.take();
-    dispatch::settle_focus(&index.focus, runtime, wanted);
+    dispatch::settle_focus(&index.focus, runtime, wanted, scroll_to_wanted);
     dispatch::settle_capture(&index, runtime);
     if scroll::apply_request(runtime, &tree_layout) {
         // Cùng cây, viewport, theme và scale với lần layout đầu (đã thành công) nên không thể lỗi; nếu vẫn lỗi thì
@@ -423,7 +429,7 @@ fn build_frame<Msg: Clone>(
         if let Ok(next) = layout_pass(tree, theme, size_scale, runtime, host) {
             tree_layout = next;
             index = InputIndex::build(tree, &tree_layout);
-            dispatch::settle_focus(&index.focus, runtime, None);
+            dispatch::settle_focus(&index.focus, runtime, None, false);
             dispatch::settle_capture(&index, runtime);
         }
     }

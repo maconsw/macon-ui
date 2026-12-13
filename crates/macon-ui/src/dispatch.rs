@@ -631,11 +631,18 @@ pub(crate) fn apply_focus_visible(
 
 /// Sau khi dựng khung: thực hiện `UiCx::focus` đang chờ (`wanted`, đã lấy khỏi [`Keyboard`]) nếu widget đã
 /// xuất hiện, và bỏ focus nếu widget đang focus không còn focus được (bị xóa thì `reconcile` đã bỏ; ở đây là
-/// trường hợp vô hiệu, đổi cờ `focusable`, hoặc ra khỏi phạm vi).
-pub(crate) fn settle_focus(focus: &FocusIndex, runtime: &mut UiRuntime, wanted: Option<WidgetId>) {
+/// trường hợp vô hiệu, đổi cờ `focusable`, hoặc ra khỏi phạm vi). `scroll`: yêu cầu đang chờ còn quyền cuộn (không có
+/// `UiCx::scroll_into_view` nào gọi sau nó, xem `PendingFocus`); chỉ khi đó widget vừa nhận focus mới được xin cuộn.
+pub(crate) fn settle_focus(
+    focus: &FocusIndex,
+    runtime: &mut UiRuntime,
+    wanted: Option<WidgetId>,
+    scroll: bool,
+) {
     if let Some(wanted) = wanted
         && focus.contains(&wanted)
         && runtime.set_focus(Some(wanted.clone()))
+        && scroll
     {
         runtime.request_focus_scroll(wanted);
     }
@@ -1579,11 +1586,11 @@ mod tests {
         let mut runtime = UiRuntime::new();
         runtime.reconcile(&tree).unwrap();
         runtime.set_focus(Some(a));
-        settle_focus(&index.focus, &mut runtime, None);
+        settle_focus(&index.focus, &mut runtime, None, false);
         assert_eq!(runtime.focused(), None, "focus ra ngoài phạm vi bị bỏ");
-        settle_focus(&index.focus, &mut runtime, Some(d));
+        settle_focus(&index.focus, &mut runtime, Some(d), true);
         assert_eq!(runtime.focused(), None, "yêu cầu focus ngoài phạm vi bị bỏ");
-        settle_focus(&index.focus, &mut runtime, Some(c.clone()));
+        settle_focus(&index.focus, &mut runtime, Some(c.clone()), true);
         assert_eq!(runtime.focused(), Some(&c));
     }
 }
