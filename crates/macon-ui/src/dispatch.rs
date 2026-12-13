@@ -55,8 +55,10 @@
 //!
 //! - Hit-test theo thứ tự vẽ ngược (nút sau trong duyệt trước nằm trên), giao với `clip` của layout. Đích
 //!   là nút bấm được gần nhất (chính nó hoặc tổ tiên): nút bấm, widget focus được, hoặc widget có
-//!   `cursor_icon`. Nút vô hiệu vẫn chặn phần bên dưới nhưng không hover, không nhấn, không focus. Khi có
-//!   phạm vi modal, chỉ nút trong phạm vi được xét, phần còn lại bị chặn.
+//!   `cursor_icon`. Chỉ nút bấm và widget focus được là widget **tương tác** (đếm nhấp, `interactive_ids`,
+//!   kiểm vùng bấm): nhãn chỉ có `cursor_icon` nhận hover, nhấn và hình con trỏ nhưng không đếm nhấp (nhấn
+//!   vào nó cắt chuỗi nhấp) và không có trong `interactive_ids`. Nút vô hiệu vẫn chặn phần bên dưới nhưng
+//!   không hover, không nhấn, không focus. Khi có phạm vi modal, chỉ nút trong phạm vi được xét, phần còn lại bị chặn.
 //! - Hover vào/ra cập nhật `UiRuntime::hovered`; `set_cursor` chỉ gọi khi hình đổi. Khi hover không đổi
 //!   thì không cấp phát. Đang capture (kéo), hover vẫn đi theo widget dưới con trỏ (nút đang kéo hiện nhấn
 //!   khi con trỏ ở trong nó, nhả khi ra ngoài); hình con trỏ theo chủ capture.
@@ -143,6 +145,9 @@ pub(crate) struct InputNode<Msg> {
     pub cursor: CursorIcon,
     /// Là đích của con trỏ: nhận hover, nhấn, hình con trỏ (xem `//!`).
     target: bool,
+    /// Nhận click hoặc focus (nút bấm, hoặc widget focus được): tham gia đếm nhấp, `interactive_ids` và
+    /// kiểm vùng bấm. Chỉ có `cursor_icon` thì là `target` nhưng không `interactive`.
+    interactive: bool,
 }
 
 impl<Msg> InputNode<Msg> {
@@ -246,6 +251,7 @@ impl<Msg: Clone> InputIndex<Msg> {
             let focusable = element.is_focusable();
             let props = element.interaction_props();
             let clickable = matches!(behavior, Behavior::Button { .. });
+            let interactive = clickable || focusable;
             let default_cursor = if clickable {
                 CursorIcon::Pointer
             } else {
@@ -263,7 +269,8 @@ impl<Msg: Clone> InputIndex<Msg> {
                 focusable,
                 capture: props.key_capture,
                 cursor: props.cursor.unwrap_or(default_cursor),
-                target: clickable || focusable || props.cursor.is_some(),
+                target: interactive || props.cursor.is_some(),
+                interactive,
             });
         }
         let len = nodes.len();
@@ -333,11 +340,12 @@ impl<Msg> InputIndex<Msg> {
         None
     }
 
-    /// Mọi widget nhận click hoặc focus (không vô hiệu), theo thứ tự cây.
+    /// Mọi widget nhận click hoặc focus (không vô hiệu), theo thứ tự cây. Nhãn chỉ có
+    /// `cursor_icon` không tính.
     pub fn interactive_ids(&self) -> Vec<WidgetId> {
         self.nodes
             .iter()
-            .filter(|n| n.target && !n.disabled)
+            .filter(|n| n.interactive && !n.disabled)
             .map(|n| n.id.clone())
             .collect()
     }
@@ -682,7 +690,12 @@ fn press<Msg: Clone>(env: &mut Env<'_, Msg>, position: Point) -> Routed<Msg> {
     match index.hit(position).filter(|node| !node.disabled) {
         None => drop_click(env),
         Some(node) => {
-            register_click(env, &node.id);
+            // Chỉ widget nhận click hoặc focus mới đếm nhấp; đích chỉ có `cursor_icon` thì cắt chuỗi nhấp.
+            if node.interactive {
+                register_click(env, &node.id);
+            } else {
+                drop_click(env);
+            }
             if node.focusable {
                 apply_focus(env.runtime, env.host, Some(node.id.clone()));
             }
@@ -939,6 +952,7 @@ mod tests {
             capture: KeyCapture::NONE,
             cursor: CursorIcon::Default,
             target: focusable,
+            interactive: focusable,
         }
     }
 

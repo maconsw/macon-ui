@@ -1587,3 +1587,51 @@ fn a_press_survives_neither_a_disabled_frame_nor_the_rebuild_that_enables_it_aga
     h.click(&id("a"));
     assert_eq!(h.app().msgs, [Msg::Press("a")]);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Nhãn chỉ có cursor_icon: là đích con trỏ, không phải widget tương tác
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_label_with_only_a_cursor_icon_is_a_pointer_target_but_not_interactive() {
+    let label = |name: &'static str| {
+        Element::label(name)
+            .with_key(name)
+            .width(Length::Fixed(60.0))
+            .height(Length::Fixed(20.0))
+    };
+    let mut h = harness(column(vec![
+        label("t").cursor_icon(CursorIcon::Text),
+        label("f").focusable(true),
+        button("a"),
+    ]));
+    assert_eq!(
+        h.interactive_ids(),
+        [id("f"), id("a")],
+        "nhãn chỉ có cursor_icon không nhận click hay focus"
+    );
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(id("f")), "Tab bỏ qua `t`");
+    // Vẫn hover và đổi con trỏ.
+    h.click(&id("a"));
+    assert_eq!(h.click_count(), 1);
+    assert_eq!(h.host().pending_timers(), 1);
+    h.click(&id("t"));
+    assert_eq!(h.host().cursor(), CursorIcon::Text);
+    assert_eq!(
+        h.click_count(),
+        1,
+        "nhấn vào `t` không đếm nhấp: {}",
+        h.click_count()
+    );
+    assert_eq!(
+        h.host().pending_timers(),
+        0,
+        "nhấn vào đích không tương tác cắt chuỗi nhấp"
+    );
+    assert_eq!(
+        h.focused(),
+        Some(id("a")),
+        "nút `a` nhận focus lúc nhấp, `t` không đổi"
+    );
+}
