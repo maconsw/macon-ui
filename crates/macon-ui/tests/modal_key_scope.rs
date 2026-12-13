@@ -19,6 +19,7 @@ use macon_ui::layouts::{Insets, Length};
 use macon_ui::runtime::{EventFlow, KeyPress, Ui};
 use macon_ui::testing::Harness;
 use macon_ui::widgets::modal::Modal;
+use macon_ui::widgets::tabs::{Tab, TabBar};
 
 const VIEWPORT: Size = Size {
     width: 400.0,
@@ -908,4 +909,162 @@ fn the_scenario_generator_is_deterministic() {
     for _ in 0..1000 {
         assert_eq!(a.next(), b.next());
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Thanh tab (U-TABS) dưới modal: nút giữa, nút chính, con lăn
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+enum TabMsg {
+    Select(String),
+    Close(String),
+    Open,
+    Shut,
+}
+
+/// Nền là một thanh tab (đóng được) ở mép trên; modal (không có widget focus được) phủ lên khi `open`.
+struct TabsUnder {
+    tabs: usize,
+    open: bool,
+    msgs: Vec<TabMsg>,
+    /// Sự kiện con trỏ app nhận ở `on_platform_event`, cùng `event_target`.
+    log: Vec<(String, Option<WidgetId>)>,
+}
+
+impl Ui for TabsUnder {
+    type Msg = TabMsg;
+
+    fn update(&mut self, msg: TabMsg) {
+        match msg {
+            TabMsg::Open => self.open = true,
+            TabMsg::Shut => self.open = false,
+            other => self.msgs.push(other),
+        }
+    }
+
+    fn view(&self) -> Element<TabMsg> {
+        let tabs = (0..self.tabs)
+            .map(|i| {
+                let key = format!("t{i}");
+                Tab::new(key.as_str(), key.clone(), TabMsg::Select(key.clone()))
+                    .closable(TabMsg::Close(key))
+            })
+            .collect();
+        let mut layers = vec![
+            Element::column(vec![
+                Element::tab_bar(TabBar::new(tabs).tab_width(100.0, 100.0)).with_key("bar"),
+            ])
+            .fill()
+            .with_key("base"),
+        ];
+        if self.open {
+            layers.push(
+                Element::modal(Modal::new(Element::label("hộp thoại").with_key("body")))
+                    .with_key("dialog"),
+            );
+        }
+        Element::stack(layers)
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+        let line = match event {
+            PlatformEvent::Scroll { .. } => "scroll",
+            PlatformEvent::PointerButton {
+                button: PointerButton::Middle,
+                ..
+            } => "middle",
+            _ => return EventFlow::Continue,
+        };
+        self.log.push((line.to_owned(), cx.event_target().cloned()));
+        EventFlow::Continue
+    }
+}
+
+fn tabs_under(tabs: usize) -> Harness<TabsUnder> {
+    Harness::new(
+        TabsUnder {
+            tabs,
+            open: false,
+            msgs: Vec::new(),
+            log: Vec::new(),
+        },
+        VIEWPORT,
+    )
+}
+
+/// Trên thân tab đầu (thanh ở mép trên, tab rộng 100, nút đóng ở cuối tab).
+const ON_FIRST_TAB: Point = Point { x: 30.0, y: 10.0 };
+
+fn button_at(h: &mut Harness<TabsUnder>, button: PointerButton, state: ButtonState) {
+    h.send(PlatformEvent::PointerButton {
+        button,
+        state,
+        position: ON_FIRST_TAB,
+    });
+}
+
+fn bar_scroll(h: &Harness<TabsUnder>) -> f32 {
+    h.ui_app()
+        .runtime()
+        .state(&WidgetId::from_keys(["base", "bar"]))
+        .map_or(0.0, |s| s.scroll_offset)
+}
+
+/// Hàng "Nhấn/nhả chuột" với thanh tab, S2 và S3: lần nhấn nút giữa (đóng tab) hay nút chính (chọn tab) trên thanh nền
+/// bị cắt khi modal mở, và không hồi lại khi modal đóng trước lúc nhả. Đối chứng: không có modal thì cùng thao tác
+/// đóng/chọn tab.
+#[test]
+fn a_press_held_on_a_tab_bar_is_cut_by_a_modal_even_if_it_closes_before_the_release() {
+    for button in [PointerButton::Middle, PointerButton::Primary] {
+        let mut control = tabs_under(3);
+        control.hover(ON_FIRST_TAB);
+        button_at(&mut control, button, ButtonState::Pressed);
+        button_at(&mut control, button, ButtonState::Released);
+        let expected = match button {
+            PointerButton::Middle => TabMsg::Close("t0".into()),
+            _ => TabMsg::Select("t0".into()),
+        };
+        assert_eq!(control.app().msgs, [expected], "{button:?}: đối chứng");
+
+        for close_first in [false, true] {
+            let mut h = tabs_under(3);
+            h.hover(ON_FIRST_TAB);
+            button_at(&mut h, button, ButtonState::Pressed);
+            h.post([TabMsg::Open]);
+            if close_first {
+                h.post([TabMsg::Shut]);
+            }
+            button_at(&mut h, button, ButtonState::Released);
+            assert!(
+                h.app().msgs.is_empty(),
+                "{button:?}, modal đóng trước lúc nhả: {close_first}: {:?}",
+                h.app().msgs
+            );
+            assert!(
+                h.app().log.is_empty(),
+                "{button:?}: lần nhả của lần nhấn thanh đã nhận không tới app: {:?}",
+                h.app().log
+            );
+        }
+    }
+}
+
+/// Hàng "Con lăn" với thanh tab, S1: thanh tràn dưới modal không cuộn; sự kiện tới app không gắn widget nào.
+/// Đối chứng: không có modal thì cùng cú cuộn làm dải trượt.
+#[test]
+fn the_wheel_over_a_tab_bar_under_a_modal_does_not_scroll_it() {
+    let mut control = tabs_under(12);
+    control.scroll_at(ON_FIRST_TAB, -3.0);
+    assert!(bar_scroll(&control) > 0.0, "đối chứng: dải trượt");
+    assert!(
+        control.app().log.is_empty(),
+        "đối chứng: thanh dùng cú cuộn"
+    );
+
+    let mut h = tabs_under(12);
+    h.post([TabMsg::Open]);
+    h.scroll_at(ON_FIRST_TAB, -3.0);
+    assert_eq!(bar_scroll(&h), 0.0, "thanh dưới modal không cuộn");
+    assert_eq!(h.app().log, [("scroll".to_owned(), None)]);
 }

@@ -111,10 +111,13 @@
 //!   thì phát `on_close`. Lần nhấn thanh đã nhận (kể cả đã bị huỷ) thì lần nhả không tới app; nhấn ở chỗ khác (tab không
 //!   đóng được, nút cuộn, ngoài thanh) thì cả hai lần chuyển tiếp như cũ.
 //! - Huỷ (chỗ duy nhất: `TabPresses::cancel`): khung mới được vẽ mà vùng của đích biến mất, thanh bị gỡ, reset, vô
-//!   hiệu hay có vùng rỗng, nút chính mất capture ([`frame_committed`]); mất focus cửa sổ ([`window_focus_lost`]);
-//!   nhấn nút khác. Lần nhả của lần nhấn đã huỷ không kích hoạt và không tới app (bảng ở `changes/U-TABS.md`).
+//!   hiệu, có vùng rỗng hay ra ngoài phạm vi modal, nút chính mất capture ([`frame_committed`]); mất focus cửa sổ
+//!   ([`window_focus_lost`]); nhấn nút khác. Lần nhả của lần nhấn đã huỷ không kích hoạt và không tới app (bảng ở
+//!   `changes/U-TABS.md`; phạm vi modal: bảng "Đường giao sự kiện × trạng thái modal" ở `changes/U-OVERLAY.md`).
 //! - Cuộn: con lăn trên thanh tràn cuộn dải tab (`TabBar::wheel`, hình học của khung đã vẽ, độ lệch của state) và không
-//!   tới app; thanh không cuộn được (không tràn, hay đã ở đầu mút theo hướng đó) thì sự kiện đi tiếp cho app.
+//!   tới app; thanh không cuộn được (không tràn, hay đã ở đầu mút theo hướng đó) thì sự kiện đi tiếp cho app. Như mọi
+//!   đường con trỏ của thanh, đích lấy từ `InputIndex::hit` (giới hạn theo phạm vi modal): thanh nằm dưới modal không
+//!   cuộn, không hover, không nhận nút giữa.
 //! - Bàn phím (thanh đang focus): ←/→, Home/End, Enter (phím điều hướng: bước 1.5) và Space, Delete (bước 1.3) theo
 //!   `TabBar::key`; phím khác bị thanh nuốt như với nút. Lần lặp của phím đã được thanh xử lý bị nuốt (không chọn
 //!   tiếp khi giữ phím mũi tên). Phím không phụ thuộc hình học hay hover: `TabBar` của chỉ mục là cây của chính khung đã
@@ -1356,7 +1359,8 @@ pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRunti
 
 /// Sau mỗi lần vẽ (một khung mới được chốt, `frames` là khung vừa vẽ, `gone` là các widget bị gỡ hoặc reset ở lần dựng
 /// của khung này, rỗng nếu không dựng lại): lần nhấn đang giữ trên một thanh tab bị **huỷ** ([`TabPresses::cancel`])
-/// nếu thanh bị gỡ, bị reset, bị vô hiệu hay có vùng rỗng, nếu khung mới không còn vùng của đích (cùng loại, cùng khoá:
+/// nếu thanh bị gỡ, bị reset, bị vô hiệu, có vùng rỗng hay ra ngoài phạm vi focus (modal mở phía trên nó), nếu khung
+/// mới không còn vùng của đích (cùng loại, cùng khoá:
 /// tab bị xoá hay cuộn khuất, nút đóng thôi hiện, nút cuộn hết dùng được hay bị clip cắt), hoặc (nút chính) thanh không
 /// còn giữ capture. Đã huỷ thì không kích hoạt nữa dù khung sau vùng hiện lại; lần nhả tương ứng bị nuốt. O(số tab thấy
 /// được + |gone|).
@@ -1373,6 +1377,8 @@ pub(crate) fn frame_committed<Msg>(
                 && index.node(bar).is_some_and(|node| {
                     !node.disabled && !node.empty && matches!(node.behavior, Behavior::TabBar(_))
                 })
+                // Modal mở phía trên thanh: bẫy focus cắt lần nhấn, kể cả khi modal đóng trước lúc nhả.
+                && index.in_scope(bar)
                 && frames.get(bar).is_some_and(|frame| frame.has(target))
                 && (button == TabButton::Middle || runtime.capture().owner() == Some(bar))
         });
