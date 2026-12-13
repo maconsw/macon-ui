@@ -52,7 +52,6 @@ enum Msg {
     After,
     Reveal(usize),
     RevealTwice(usize, usize),
-    RevealGhost,
     FocusSv,
     FocusRow(usize),
     Blur,
@@ -144,7 +143,6 @@ impl Ui for App {
                 cx.scroll_into_view(&row(a));
                 cx.scroll_into_view(&row(b));
             }
-            Msg::RevealGhost => cx.scroll_into_view(&WidgetId::from_keys(["sv", "ghost"])),
             Msg::FocusSv => {
                 cx.focus(&sv());
             }
@@ -792,15 +790,16 @@ fn only_the_last_scroll_request_of_a_frame_is_kept_and_a_missing_widget_is_dropp
         "yêu cầu cuối thắng"
     );
     let before = offset(&h);
-    h.post([Msg::RevealGhost]);
+    h.post([Msg::Reveal(55)]); // chỉ có 50 hàng: r55 chưa có trong khung kế tiếp
     assert_eq!(
         offset(&h),
         before,
         "widget không có trong khung: yêu cầu bị bỏ"
     );
-    // Yêu cầu bị bỏ không nằm lại cho khung sau: thêm hàng rồi vẽ lại không cuộn.
+    // Yêu cầu bị bỏ không nằm lại cho khung sau: thêm hàng (r55 xuất hiện, ở 2200..2240) rồi vẽ lại không cuộn.
     h.app_mut().rows = 60;
     h.render();
+    assert!(h.rect_of(&row(55)).is_some(), "r55 đã có trong khung");
     assert_eq!(offset(&h), before);
 }
 
