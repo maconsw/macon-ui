@@ -14,29 +14,32 @@ bằng FPS.
 | Máy | máy build Linux dùng chung (không phải máy dev) |
 | CPU | Intel Xeon E5-2660 v4 @ 2,00 GHz, 28 luồng |
 | OS / rustc | Linux 5.15.0-204-generic, rustc 1.96.0, `--release` |
-| Tải máy lúc đo | load average 10 đến 26 trên 28 luồng (máy đang bận việc khác) |
+| Tải máy lúc đo | load average 1 phút đọc ngay sau mỗi lần chạy: 26,7 / 27,5 / 47,6 trên 28 luồng (máy đang bận việc khác) |
 
-**Số thời gian dao động mạnh vì máy dùng chung.** Ba lần chạy liên tiếp (cùng mã, cùng lệnh), p50 tổng của kịch
-bản "không đổi gì" (µs):
+**Số thời gian dao động mạnh vì máy dùng chung.** Bench được chạy ba lần liên tiếp bằng cùng một lệnh (mục 2), mỗi
+lần chạy đủ cả sáu kịch bản. Chỉ số xác định (mục 4) giống hệt nhau ở cả ba lần. p50 tổng của kịch bản "không đổi gì"
+(`khong_doi`), µs:
 
 | Hình dạng | n | Lần 1 | Lần 2 | Lần 3 |
 |---|---|---|---|---|
-| phẳng | 100 | 151,5 | 152,0 | 280,0 |
-| phẳng | 1.000 | 1.314,5 | 1.455,2 | 2.673,1 |
-| phẳng | 10.000 | 12.201,9 | 16.098,8 | 61.125,6 |
-| sâu | 100 | 272,3 | 240,4 | 516,5 |
-| sâu | 1.000 | 3.039,6 | 3.148,1 | 5.906,4 |
-| sâu | 10.000 | 36.342,5 | 44.972,4 | 69.909,1 |
-| khung ứng dụng | 100 | 205,0 | 372,6 | 377,5 |
-| khung ứng dụng | 1.000 | 2.061,7 | 3.802,6 | 4.037,9 |
-| khung ứng dụng | 10.000 | 21.026,0 | 40.341,7 | 41.110,3 |
+| phẳng | 100 | 133,4 | 278,4 | 150,9 |
+| phẳng | 1.000 | 1.461,8 | 2.624,6 | 1.456,2 |
+| phẳng | 10.000 | 17.894,0 | 29.625,4 | 16.689,0 |
+| sâu | 100 | 490,0 | 496,5 | 281,3 |
+| sâu | 1.000 | 5.627,3 | 5.179,6 | 3.059,3 |
+| sâu | 10.000 | 59.828,0 | 34.673,5 | 34.416,3 |
+| khung ứng dụng | 100 | 353,8 | 272,6 | 377,6 |
+| khung ứng dụng | 1.000 | 2.991,0 | 3.862,7 | 3.976,6 |
+| khung ứng dụng | 10.000 | 22.805,5 | 42.301,8 | 92.496,3 |
 
-Các bảng thời gian ở mục 5 lấy từ **lần 1**. Lần 1 thường (không phải luôn) là lần nhỏ nhất: cây sâu 100 nút có
-lần 2 (240,4 µs) nhỏ hơn lần 1 (272,3 µs). Giữa lần nhỏ nhất và lớn nhất trong ba lần, tỉ số là 1,8x đến 5,0x (lớn nhất ở
-cây phẳng 10.000 nút). Hãy đọc các số ở mục 5 như **ước chừng thô** chịu nhiễu cỡ đó, không phải số chính xác.
-**Chỉ kịch bản `khong_doi` được đo lặp ba lần**; các kịch bản còn lại chỉ có một lần chạy (lần 1), nên không tách
-được phần chênh lệch giữa các kịch bản do tải máy với phần do chính kịch bản. Muốn số sạch hơn: chạy
-lại trên máy không tải (máy dev có RTX 5060 theo mục 9.4 của kế hoạch). **Chỉ số xác định (mục 4) không dao động**
+Giữa lần nhỏ nhất và lớn nhất trong ba lần, p50 tổng của `khong_doi` chênh 1,3x đến 4,1x (lớn nhất ở khung ứng dụng
+10.000 nút); lấy cả sáu kịch bản thì 1,0x đến 4,3x. Lần 1 không phải lần nhỏ nhất cũng không phải lần lớn nhất: nó
+nhỏ nhất ở 3 hàng, lớn nhất ở 2 hàng (ví dụ cây sâu 10.000 nút: 59,8 ms ở lần 1 so với 34,7 và 34,4 ms). Các bảng thời
+gian ở mục 5 lấy từ **lần 1** theo quy ước cố định đó, không chọn lần đẹp nhất. Hãy đọc các số ở mục 5 như **ước chừng
+thô** chịu nhiễu cỡ đó, không phải số chính xác. Trong cùng một lần chạy, p50 tổng của sáu kịch bản ở mỗi (hình dạng,
+n) chênh nhau 1,0x đến 3,2x (max/min trên 9 hàng của mỗi lần chạy, ba lần chạy), tức cùng cỡ với nhiễu giữa các lần; vì
+vậy chênh lệch giữa các kịch bản trong một hàng KHÔNG đủ để kết luận kịch bản nào rẻ hơn. Muốn số sạch hơn: chạy lại
+trên máy không tải (máy dev có RTX 5060 theo mục 9.4 của kế hoạch). **Chỉ số xác định (mục 4) không dao động**
 và là thứ nên dùng làm cổng.
 
 ## 2. Tái lập
@@ -45,12 +48,14 @@ Từ gốc worktree (đã có `crates/macon-ui/tests/bench_tree.rs`); thêm `--l
 lệnh này qua script nội bộ của dự án, không cần lệnh khác:
 
 ```
-# bench thời gian (in ra; KHÔNG assert thời gian), ~1 đến 2 phút
+# bench thời gian (in ra; KHÔNG assert thời gian), ~1 đến 2 phút mỗi lần; chạy đủ cả sáu kịch bản
 cargo test --release -p macon-ui --test bench_tree -- --ignored --nocapture
 
 # cổng xác định (chạy trong cargo test --workspace thường)
 cargo test -p macon-ui --test bench_tree
 ```
+
+Ba lần đo ở mục 1 là ba lần chạy liên tiếp đúng lệnh này; không kịch bản nào được chạy riêng hay chọn lại.
 
 Đầu ra có các dòng: `ENV` (máy, kích thước kiểu), `RESULT` (hình dạng, n, kịch bản, pha, p50/p95/p99 µs, số mẫu),
 `METRICS` (chỉ số xác định của kịch bản).
@@ -88,6 +93,10 @@ bản sao id nữa cho mỗi nút).
 ### Kịch bản thay đổi
 
 Mọi kịch bản bắt đầu từ trạng thái nền đã dựng xong (không bấm giờ), rồi dựng lại một lần (bấm giờ).
+
+Chỉ số xác định (mục 4) và thời gian (mục 5) lấy ở hai lượt chạy TÁCH BIỆT: lượt quan sát (`observe`) clone cây và
+layout trước khi dựng lại để so sánh trước/sau, còn lượt đo thời gian (`time`) không clone gì thêm, nên mọi mẫu thời
+gian đều được chuẩn bị giống nhau.
 
 | Tên | Ý nghĩa |
 |---|---|
@@ -136,7 +145,8 @@ là mức tối thiểu mà layout tăng dần phải tính lại về mặt k�
 | khung ứng dụng | 10.000 | 0 / 0 | 7 | 1 | 1.007 | 41.860 |
 
 (Chỉ số này phụ thuộc thuật toán layout và `FixedAdvanceMeasure` nên được in, **không** assert chính xác trong
-test; test chỉ khẳng định các cận: 0 cho "không đổi"/"đổi màu", từ 1 đến n cho "đổi chữ", ≥ 1 cho "thêm" và "resize".)
+test; test chỉ khẳng định các cận: 0 cho "không đổi"/"đổi màu", từ 1 đến n cho "đổi chữ", ≥ 1 cho "thêm", và với "resize" rect của nút GỐC phải khác trước/sau — so sánh trực
+tiếp rect gốc, không suy ra từ `changed_rects`, vốn đếm cả nút con.)
 
 `Σ độ sâu id` là số đoạn `Segment` được sao chép mỗi lần clone toàn bộ id của cây: O(n · độ sâu), 105k ở cây sâu
 10.000 nút so với 10k ở cây phẳng.
@@ -145,20 +155,20 @@ test; test chỉ khẳng định các cận: 0 cho "không đổi"/"đổi màu"
 
 Công thức nằm trong `est_*_bytes` của bench: cây = `size_of::<Element>()` mỗi nút + byte chữ; runtime = bảng băm
 `states` + `Vec order`, mỗi nút giữ 2 bản `WidgetId` kèm đuôi `Segment` trên heap; layout = `Vec<LayoutNode>` + bảng
-`index` (thêm 1 bản id). Kích thước kiểu trên x86_64: `Element` 144 B, `LayoutNode` 128 B, `WidgetId`/`Segment` 24 B,
+`index` (thêm 1 bản id). Kích thước kiểu trên x86_64: `Element` 160 B, `LayoutNode` 128 B, `WidgetId`/`Segment` 24 B,
 `WidgetState` 8 B.
 
 | Hình dạng | n | Cây | Runtime | Layout | Tổng |
 |---|---|---|---|---|---|
-| phẳng | 100 | 14,8 | 13,1 | 21,3 | 49,1 |
-| phẳng | 1.000 | 148,7 | 168,3 | 237,8 | 554,8 |
-| phẳng | 10.000 | 1.496,8 | 1.487,1 | 2.246,7 | 5.230,6 |
-| sâu | 100 | 14,6 | 56,8 | 64,9 | 136,3 |
-| sâu | 1.000 | 148,5 | 612,7 | 682,2 | 1.443,5 |
-| sâu | 10.000 | 1.496,7 | 5.939,3 | 6.698,9 | 14.134,9 |
-| khung ứng dụng | 100 | 14,6 | 27,4 | 35,5 | 77,5 |
-| khung ứng dụng | 1.000 | 147,3 | 317,0 | 386,5 | 850,8 |
-| khung ứng dụng | 10.000 | 1.481,8 | 2.980,6 | 3.740,2 | 8.202,5 |
+| phẳng | 100 | 16,3 | 13,1 | 21,3 | 50,7 |
+| phẳng | 1.000 | 164,3 | 168,3 | 237,8 | 570,4 |
+| phẳng | 10.000 | 1.653,1 | 1.487,1 | 2.246,7 | 5.386,9 |
+| sâu | 100 | 16,2 | 56,8 | 64,9 | 137,8 |
+| sâu | 1.000 | 164,2 | 612,7 | 682,2 | 1.459,1 |
+| sâu | 10.000 | 1.652,9 | 5.939,3 | 6.698,9 | 14.291,2 |
+| khung ứng dụng | 100 | 16,2 | 27,4 | 35,5 | 79,1 |
+| khung ứng dụng | 1.000 | 162,9 | 317,0 | 386,5 | 866,4 |
+| khung ứng dụng | 10.000 | 1.638,0 | 2.980,6 | 3.740,2 | 8.358,8 |
 
 Trong lúc `rebuild` có tới hai bản runtime cùng tồn tại (bản cũ và bản sao), cộng cây và layout cũ lẫn mới, nên
 đỉnh bộ nhớ lớn hơn tổng trên khoảng gấp đôi (chưa đo). Cây sâu 10.000 nút ở mức ~14 MiB mỗi trạng thái, phần lớn là
@@ -173,34 +183,35 @@ chính là mẫu lớn nhất. Đọc kèm mục 1 về độ dao động.
 
 | Hình dạng | n | view | clone | reconcile | layout | replace | tổng p50 / p95 / p99 |
 |---|---|---|---|---|---|---|---|
-| phẳng | 100 | 18,5 | 13,1 | 36,2 | 70,5 | 13,3 | 151,5 / 266,5 / 282,4 |
-| phẳng | 1.000 | 97,9 | 104,8 | 311,1 | 584,8 | 172,4 | 1.314,5 / 1.537,8 / 2.281,9 |
-| phẳng | 10.000 | 843,1 | 932,6 | 3.380,1 | 5.431,1 | 1.628,1 | 12.201,9 / 14.853,9 / 15.215,9 |
-| sâu | 100 | 19,3 | 20,0 | 104,5 | 100,4 | 27,1 | 272,3 / 307,3 / 315,0 |
-| sâu | 1.000 | 180,2 | 306,7 | 1.113,7 | 1.096,5 | 343,8 | 3.039,6 / 3.110,1 / 3.154,6 |
-| sâu | 10.000 | 2.500,8 | 3.726,8 | 13.312,3 | 11.568,6 | 5.174,6 | 36.342,5 / 40.358,4 / 47.171,3 |
-| khung ứng dụng | 100 | 22,4 | 14,1 | 62,4 | 88,4 | 17,7 | 205,0 / 385,0 / 390,2 |
-| khung ứng dụng | 1.000 | 149,3 | 170,0 | 607,6 | 817,0 | 311,3 | 2.061,7 / 2.156,6 / 2.454,5 |
-| khung ứng dụng | 10.000 | 1.156,6 | 1.487,2 | 7.060,0 | 8.130,5 | 3.260,2 | 21.026,0 / 21.907,4 / 23.993,5 |
+| phẳng | 100 | 14,0 | 11,2 | 31,8 | 62,9 | 11,8 | 133,4 / 164,2 / 182,0 |
+| phẳng | 1.000 | 96,6 | 125,6 | 365,2 | 670,2 | 200,5 | 1.461,8 / 1.476,2 / 1.503,0 |
+| phẳng | 10.000 | 1.100,2 | 1.217,3 | 5.104,9 | 7.279,4 | 2.813,2 | 17.894,0 / 29.919,0 / 32.263,5 |
+| sâu | 100 | 36,4 | 33,7 | 185,6 | 187,8 | 45,2 | 490,0 / 508,5 / 516,6 |
+| sâu | 1.000 | 299,3 | 524,4 | 1.969,4 | 1.969,4 | 857,8 | 5.627,3 / 5.814,2 / 5.911,1 |
+| sâu | 10.000 | 3.836,3 | 5.687,9 | 22.195,1 | 20.241,1 | 8.016,4 | 59.828,0 / 63.628,4 / 64.503,9 |
+| khung ứng dụng | 100 | 36,9 | 23,5 | 107,0 | 155,6 | 30,5 | 353,8 / 393,3 / 404,8 |
+| khung ứng dụng | 1.000 | 228,7 | 249,7 | 881,3 | 1.461,4 | 537,8 | 2.991,0 / 4.086,7 / 4.896,2 |
+| khung ứng dụng | 10.000 | 1.313,1 | 1.895,6 | 7.309,5 | 8.378,9 | 3.920,3 | 22.805,5 / 23.261,8 / 23.836,0 |
 
 ### Tổng p50 theo kịch bản
 
 | Hình dạng | n | `lan_dau` | `khong_doi` | `doi_mau` | `doi_chu` | `them_1` | `resize` |
 |---|---|---|---|---|---|---|---|
-| phẳng | 100 | 139,6 | 151,5 | 150,2 | 151,9 | 151,5 | 158,4 |
-| phẳng | 1.000 | 1.468,7 | 1.314,5 | 1.282,0 | 1.187,0 | 1.395,1 | 1.101,5 |
-| phẳng | 10.000 | 12.529,4 | 12.201,9 | 12.152,2 | 12.427,6 | 12.957,5 | 14.283,8 |
-| sâu | 100 | 272,9 | 272,3 | 263,2 | 257,1 | 289,5 | 284,4 |
-| sâu | 1.000 | 2.560,4 | 3.039,6 | 3.055,8 | 3.045,4 | 3.043,7 | 3.077,4 |
-| sâu | 10.000 | 30.254,1 | 36.342,5 | 39.362,9 | 36.587,9 | 36.352,3 | 36.446,0 |
-| khung ứng dụng | 100 | 200,3 | 205,0 | 205,2 | 205,8 | 207,8 | 204,7 |
-| khung ứng dụng | 1.000 | 1.777,5 | 2.061,7 | 2.054,8 | 2.038,5 | 2.062,6 | 2.039,1 |
-| khung ứng dụng | 10.000 | 17.900,0 | 21.026,0 | 17.736,1 | 19.807,0 | 17.154,6 | 20.268,0 |
+| phẳng | 100 | 119,3 | 133,4 | 129,0 | 129,7 | 131,3 | 129,1 |
+| phẳng | 1.000 | 1.480,4 | 1.461,8 | 1.333,6 | 1.244,3 | 1.314,7 | 1.466,1 |
+| phẳng | 10.000 | 17.207,0 | 17.894,0 | 28.990,9 | 29.375,7 | 29.324,4 | 29.362,2 |
+| sâu | 100 | 474,8 | 490,0 | 505,3 | 510,6 | 509,3 | 506,2 |
+| sâu | 1.000 | 4.418,2 | 5.627,3 | 5.531,5 | 5.629,8 | 5.597,3 | 5.807,7 |
+| sâu | 10.000 | 53.086,3 | 59.828,0 | 37.391,9 | 36.360,2 | 62.805,0 | 69.703,9 |
+| khung ứng dụng | 100 | 341,3 | 353,8 | 370,1 | 370,8 | 378,5 | 378,9 |
+| khung ứng dụng | 1.000 | 2.803,8 | 2.991,0 | 3.850,9 | 3.445,2 | 3.591,5 | 2.005,4 |
+| khung ứng dụng | 10.000 | 17.692,2 | 22.805,5 | 22.583,2 | 22.910,5 | 23.257,9 | 23.657,2 |
 
-Tất cả 5 kịch bản (và dựng lần đầu) có cùng bậc thời gian ở mỗi (hình dạng, n), và không kịch bản nào rẻ hơn rõ rệt
-so với dựng lại toàn bộ. Chỉ `khong_doi` có số đo lặp (mục 1), nên **không** quy được chênh lệch trong một hàng cho
-nhiễu của máy hay cho khác biệt của kịch bản; muốn kết luận về khác biệt giữa kịch bản cần đo lặp từng kịch bản.
-Đó là con số cần kéo xuống ở Phase 1-3.
+Sáu kịch bản có cùng bậc độ lớn ở mỗi (hình dạng, n) (lần 1: max/min của p50 tổng từ 1,1x đến 1,9x), và không kịch bản
+nào rẻ hơn rõ rệt so với dựng lại toàn bộ. Mỗi kịch bản có đủ ba lần chạy (mục 1), nhưng nhiễu giữa các lần (1,0x đến
+4,3x) cùng cỡ với chênh lệch giữa các kịch bản trong một hàng, nên chênh lệch trong một hàng **không** quy được cho kịch
+bản; muốn kết luận về khác biệt giữa kịch bản cần máy không tải hoặc nhiều lần chạy hơn. Đó là con số cần kéo xuống ở
+Phase 1-3.
 
 ## 6. Nhận xét từ số đo (chỉ những gì dữ liệu cho thấy)
 
