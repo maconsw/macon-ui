@@ -744,8 +744,11 @@ pub(crate) fn settle_focus(focus: &FocusIndex, runtime: &mut UiRuntime, wanted: 
     }
 }
 
-/// Widget nhận focus khi modal `root` (chỉ số trong chỉ mục) mở: widget focus được có khóa `key` trong cây con
-/// của modal nếu có, không thì widget focus được đầu tiên trong cây con; `None` nếu không có widget nào.
+/// Widget nhận focus khi modal `root` (chỉ số trong chỉ mục) mở. Khóa `key` chỉ được tra **trong cây con của chính
+/// modal đó**: widget cùng khóa ở nền hay ở modal khác không bao giờ khớp. Trong cây con có thể có nhiều widget focus
+/// được cùng khóa (repo chỉ cấm trùng giữa các con cùng cha); khi đó chọn khớp **nông nhất** (ít tổ tiên nhất), cùng
+/// độ sâu thì khớp **sớm nhất** theo thứ tự cây. Không có khớp thì widget focus được đầu tiên trong cây con; `None`
+/// nếu không có widget nào.
 fn initial_focus_target<Msg>(
     index: &InputIndex<Msg>,
     root: usize,
@@ -753,9 +756,14 @@ fn initial_focus_target<Msg>(
 ) -> Option<WidgetId> {
     let subtree = &index.nodes[root..index.nodes[root].end];
     key.and_then(|key| {
-        subtree.iter().find(|node| {
-            node.focusable && matches!(node.id.path().last(), Some(Segment::Keyed(k)) if k == key)
-        })
+        subtree
+            .iter()
+            .filter(|node| {
+                node.focusable
+                    && matches!(node.id.path().last(), Some(Segment::Keyed(k)) if k == key)
+            })
+            // `min_by_key` trả phần tử đầu tiên khi nhiều phần tử cùng độ sâu nhỏ nhất.
+            .min_by_key(|node| node.depth)
     })
     .or_else(|| subtree.iter().find(|node| node.focusable))
     .map(|node| node.id.clone())

@@ -56,6 +56,11 @@ enum Content {
     Palette,
     /// Một widget "terminal" (focus được, giữ mọi phím) rồi nút `ok`.
     Terminal,
+    /// Hai nút `ok` trong cùng modal: một sâu hơn nhưng đứng trước trong cây (`left/ok`), một nông hơn đứng sau
+    /// (`body/ok`).
+    NestedOk,
+    /// Hai nhánh cùng độ sâu đều có nút `ok`: `left` (sau nút `cancel`) rồi `right`.
+    TwoBranchesOk,
 }
 
 struct Demo {
@@ -69,6 +74,10 @@ struct Demo {
     dialog_as_panel: bool,
     content: Content,
     initial: Option<&'static str>,
+    /// Nền có thêm nút `ok` (`main/ok`), đứng trước modal trong cây.
+    base_ok: bool,
+    /// Modal B có nút `ok` và `initial_focus("ok")`.
+    b_ok: bool,
     scrim: bool,
     dismiss: bool,
     /// Modal A bị `.disabled(true)`.
@@ -94,6 +103,8 @@ impl Demo {
             dialog_as_panel: false,
             content: Content::Confirm,
             initial: None,
+            base_ok: false,
+            b_ok: false,
             scrim: true,
             dismiss: true,
             disabled: false,
@@ -108,6 +119,9 @@ impl Demo {
 
     fn base(&self) -> El {
         let mut kids = vec![Element::button("Mở", Msg::Open).with_key("open")];
+        if self.base_ok {
+            kids.push(Element::button("Nền", Msg::Press("base_ok")).with_key("ok"));
+        }
         if self.show_canvas {
             kids.push(
                 Element::panel(vec![])
@@ -163,6 +177,24 @@ impl Demo {
                     .with_key("term"),
                 Element::button("Xoá", Msg::Press("ok")).with_key("ok"),
             ]),
+            Content::NestedOk => Element::column(vec![
+                Element::row(vec![
+                    Element::button("Sâu", Msg::Press("deep_ok")).with_key("ok"),
+                ])
+                .with_key("left"),
+                Element::button("Nông", Msg::Press("ok")).with_key("ok"),
+            ]),
+            Content::TwoBranchesOk => Element::column(vec![
+                Element::row(vec![
+                    Element::button("Huỷ", Msg::Press("cancel")).with_key("cancel"),
+                    Element::button("Trái", Msg::Press("left_ok")).with_key("ok"),
+                ])
+                .with_key("left"),
+                Element::row(vec![
+                    Element::button("Phải", Msg::Press("right_ok")).with_key("ok"),
+                ])
+                .with_key("right"),
+            ]),
         };
         inner.padding(Insets::all(16.0)).gap(8.0).with_key("body")
     }
@@ -189,19 +221,24 @@ impl Demo {
     }
 
     fn modal_b(&self) -> El {
-        let content = Element::column(vec![
+        let mut kids = vec![
             Element::button("Một", Msg::Press("first_b")).with_key("first_b"),
             Element::button("Hai", Msg::Press("second_b")).with_key("second_b"),
-        ])
-        .padding(Insets::all(16.0))
-        .gap(8.0)
-        .with_key("body");
-        Element::modal(
-            Modal::new(content)
-                .width(Length::Fixed(160.0))
-                .on_dismiss(Msg::CloseB),
-        )
-        .with_key("dialog_b")
+        ];
+        if self.b_ok {
+            kids.push(Element::button("Ok", Msg::Press("b_ok")).with_key("ok"));
+        }
+        let content = Element::column(kids)
+            .padding(Insets::all(16.0))
+            .gap(8.0)
+            .with_key("body");
+        let mut m = Modal::new(content)
+            .width(Length::Fixed(160.0))
+            .on_dismiss(Msg::CloseB);
+        if self.b_ok {
+            m = m.initial_focus("ok");
+        }
+        Element::modal(m).with_key("dialog_b")
     }
 }
 
@@ -505,6 +542,68 @@ fn initial_focus_picks_the_widget_with_that_key() {
     let mut h = harness(demo);
     h.post([Msg::Open]);
     assert_eq!(h.focused(), Some(action("ok")));
+}
+
+#[test]
+fn initial_focus_only_looks_inside_its_own_modal() {
+    // Nút `ok` của nền đứng trước modal trong cây, và modal B cũng có nút `ok`: mỗi modal nhận nút `ok` của chính nó.
+    let mut demo = Demo::new();
+    demo.initial = Some("ok");
+    demo.base_ok = true;
+    demo.b_ok = true;
+    let mut h = harness(demo);
+    h.post([Msg::Open]);
+    assert_eq!(
+        h.focused(),
+        Some(action("ok")),
+        "không lấy `main/ok` của nền"
+    );
+    h.post([Msg::OpenB]);
+    assert_eq!(
+        h.focused(),
+        Some(in_b("ok")),
+        "modal B lấy `ok` của chính nó, không lấy của modal A"
+    );
+}
+
+#[test]
+fn initial_focus_does_not_pick_a_same_key_widget_that_is_only_in_the_base() {
+    // Modal không có widget focus được nào, nền có `main/ok` đứng trước: không ai nhận focus (không lấy `main/ok`).
+    let mut demo = Demo::new();
+    demo.initial = Some("ok");
+    demo.base_ok = true;
+    demo.content = Content::Palette;
+    let mut h = harness(demo);
+    h.post([Msg::Open]);
+    assert_eq!(h.focused(), None);
+}
+
+#[test]
+fn several_matches_in_one_modal_pick_the_shallowest() {
+    // `left/ok` đứng trước trong cây nhưng sâu hơn `body/ok`: chọn `body/ok`.
+    let mut demo = Demo::new();
+    demo.initial = Some("ok");
+    demo.content = Content::NestedOk;
+    let mut h = harness(demo);
+    h.post([Msg::Open]);
+    assert_eq!(
+        h.focused(),
+        Some(WidgetId::from_keys(["dialog", "body", "ok"]))
+    );
+}
+
+#[test]
+fn several_matches_at_the_same_depth_pick_the_earliest_in_tree_order() {
+    // `left/ok` (sau `left/cancel`) và `right/ok` cùng độ sâu: chọn `left/ok`, không phải widget đầu tiên (`left/cancel`).
+    let mut demo = Demo::new();
+    demo.initial = Some("ok");
+    demo.content = Content::TwoBranchesOk;
+    let mut h = harness(demo);
+    h.post([Msg::Open]);
+    assert_eq!(
+        h.focused(),
+        Some(WidgetId::from_keys(["dialog", "body", "left", "ok"]))
+    );
 }
 
 #[test]

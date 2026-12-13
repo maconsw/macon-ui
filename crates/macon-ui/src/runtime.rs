@@ -12,7 +12,9 @@
 //! 5. Widget đổi loại tại cùng id bị đặt lại state, và TOÀN BỘ cây con của nó cũng bị đặt lại (kể cả con
 //!    có cùng id và cùng loại), như khi cha bị dựng lại từ đầu. Chủ capture nằm trong cây con đó bị hủy.
 //! 6. Hai con cùng cha trùng `key` là lỗi có kiểu [`ReconcileError::DuplicateKey`] (không panic) và
-//!    runtime giữ nguyên state cũ.
+//!    runtime giữ nguyên state cũ. Ngược lại hai nhánh khác nhau được cùng `key` (id vẫn khác nhau vì đường dẫn cha
+//!    khác); nơi nào tra widget theo MỘT khóa (như `Modal::initial_focus`) thì tự quy định phạm vi và cách chọn
+//!    khi khớp nhiều, không dựa vào thứ tự cây một cách ngầm định.
 //!
 //! Module này KHÔNG có layout, vẽ hay dựng `DisplayList`. Khi U5 thêm chỗ dựng `DisplayList`: chủ dự án
 //! yêu cầu CHƯA áp dụng tối ưu "bỏ qua `draw` nếu `DisplayList` giống khung trước" ở Beta.

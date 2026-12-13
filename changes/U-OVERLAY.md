@@ -29,7 +29,9 @@ Chi tiết ở `//!` của `widgets/modal.rs` (cấu trúc, layout, vẽ) và `d
 - **Phạm vi focus.** Tab/Shift+Tab, thoát focus (`Ctrl+Shift+F6`) và `UiCx::focus` chỉ xét cây con của modal trên cùng
   (hook `focus_scope_root` mà U6 để sẵn).
 - **Mở.** Widget đang focus được lưu vào ngăn xếp trong `UiRuntime`; focus vào `initial_focus` (khóa của widget
-  trong modal), không có thì widget focus được đầu tiên, không có nữa thì không ai giữ focus.
+  trong modal), không có thì widget focus được đầu tiên, không có nữa thì không ai giữ focus. Khóa chỉ được tra trong cây
+  con của chính modal (không nhìn nền hay modal khác); nhiều khớp trong modal thì chọn khớp nông nhất rồi sớm nhất theo
+  thứ tự cây (overlay-r4).
 - **Đóng** (modal biến mất, hoặc bị đặt lại vì đổi loại): focus về ký ức của tầng ngay dưới theo cây nếu nó còn focus
   được trong phạm vi mới, không thì widget ban đầu của modal ngay dưới, hoặc `None` nếu bên dưới là nền (mục "Vòng đời
   `restore`"). `UiCx::focus` đang chờ thắng focus ban đầu và focus trả về.

@@ -133,6 +133,12 @@ impl<Msg> Modal<Msg> {
     }
 
     /// Experimental: Khóa của widget (trong nội dung) nhận focus khi modal mở.
+    ///
+    /// Khóa chỉ được tra **trong cây con của chính modal này** (widget cùng khóa ở nền hay ở modal khác không bao giờ
+    /// khớp). Khóa chỉ cần duy nhất giữa các con cùng cha, nên trong một modal có thể có nhiều widget focus được cùng
+    /// khóa; khi đó chọn khớp **nông nhất** (ít tổ tiên nhất), cùng độ sâu thì khớp **sớm nhất** theo thứ tự cây. Muốn
+    /// chỉ đích chính xác thì đặt khóa duy nhất trong modal. Không có khớp (hoặc khớp nhưng không focus được) thì
+    /// focus vào widget focus được đầu tiên của modal.
     #[must_use]
     pub fn initial_focus(mut self, key: impl Into<Key>) -> Self {
         self.initial_focus = Some(key.into());
