@@ -25,7 +25,7 @@ use crate::runtime::Ui;
 pub struct ScriptedRun {
     /// Số sự kiện engine thực sự chuyển tới `UiApp` trong lượt này (mỗi lần `App::event`): `Resized` đầu, các sự
     /// kiện kịch bản có mốc không quá `duration` (sự kiện mốc sau đó không bao giờ được phát nên không đếm),
-    /// `Timer`, `Woken`, `RedrawRequested`.
+    /// `Timer`, `Woken`, `ClipboardText`, `RedrawRequested`: cùng tập mà `max_events` của engine đếm.
     pub events: usize,
     /// Số khung (`RedrawRequested`) đã phát.
     pub frames: usize,
@@ -62,7 +62,7 @@ where
     }
 }
 
-/// Dựng [`InputScript`] từ danh sách; lỗi (sự kiện do engine sở hữu, vượt trần) trả về trước khi chạy.
+/// Dựng [`InputScript`] từ danh sách; lỗi (sự kiện do engine sở hữu, hoặc quá `MAX_SCRIPT_EVENTS` sự kiện) trả về trước khi chạy.
 fn build_script(script: Vec<(Duration, PlatformEvent)>) -> Result<InputScript, Error> {
     let mut out = InputScript::new();
     for (at, event) in script {
@@ -101,8 +101,12 @@ fn build_script(script: Vec<(Duration, PlatformEvent)>) -> Result<InputScript, E
 /// GPU dùng `UiApp::new(..).with_draw(false)`.
 ///
 /// # Errors
-/// `Error::Font` khi máy không có font hệ thống; `Error::InvalidEvent`/`Error::Budget` khi kịch bản không
-/// hợp lệ hoặc vượt `max_events`; `Error::InvalidSize` khi `size` không hợp lệ.
+/// `Error::Font` khi máy không có font hệ thống; `Error::InvalidEvent` khi kịch bản có sự kiện không hợp lệ (trước hết là sự kiện do engine sở hữu);
+/// `Error::Budget` khi kịch bản có quá `MAX_SCRIPT_EVENTS` sự kiện, khi mốc tràn `Instant`, hoặc khi lượt chạy phát cho
+/// app nhiều hơn `max_events` sự kiện (app tự xin khung hay tự hẹn giờ mãi). Hàm này **không cho đặt** `max_events`:
+/// nó dùng giá trị mặc định `DEFAULT_MAX_EVENTS` (1 000 000) của `HeadlessConfig::new`; mỗi sự kiện kịch bản, `Resized`
+/// đầu, `Timer`, `Woken`, khung và `ClipboardText` tính một (cùng cách đếm với [`ScriptedRun::events`]);
+/// `Error::InvalidSize` khi `size` không hợp lệ.
 pub fn run_scripted_app<A: Ui>(
     app: &mut UiApp<A>,
     size: Size,
