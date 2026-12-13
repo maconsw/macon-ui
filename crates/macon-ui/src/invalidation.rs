@@ -48,6 +48,10 @@
 //! | `TabBar`: số tab, khoá hoặc thứ tự tab đổi; `min_width`, `max_width` | `LAYOUT \| PAINT` (hình học các tab trong node đổi; không phải `STRUCTURE`: tab không có `WidgetId` riêng) |
 //! | `TabBar.selected`; `Tab.label`, `Tab.status` (cả huy hiệu), `Tab.on_close`: `Some` ↔ `None` | `PAINT` (bề rộng tab không phụ thuộc nhãn hay huy hiệu) |
 //! | `Tab.on_select`, `Tab.on_close`: giá trị `Msg` khác | không bit nào (như `Button.on_press`) |
+//! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
+//! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |
+//! | `list`: số hàng, khoá hoặc thứ tự hàng đổi (thu/mở nhóm, thêm/xoá mục) | `STRUCTURE` trên node `list` (hàng là node có `WidgetId` theo khoá, H6) |
+//! | `WidgetState.active_item` | `PAINT` (vòng focus của hàng hoạt động; không đổi hình học, nên không `LAYOUT`) |
 //! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (dời vị trí con **và** là đầu vào vẽ của chính node: dải tab của `TabBar` cuộn ngang theo nó, không đổi `rect` của node nên quy tắc 3 không bắt được) |
 //! | theme | `LAYOUT \| PAINT` toàn cây |
 //! | viewport | `LAYOUT` toàn cây |
@@ -113,7 +117,9 @@
 //! 4. **Phụ thuộc vẽ khai báo** (danh sách đóng; thêm phụ thuộc phải sửa ADR hoặc module này): `surface` của tổ
 //!    tiên → màu chữ của con cháu tới node có `surface` riêng; focus → node cũ, node mới và segment vòng focus;
 //!    `clip` của tổ tiên → con cháu; thế hệ chữ, theme, scale → toàn cây; `rect` của con đầu của `modal` → chính node
-//!    `modal` (nó vẽ khung của nội dung, U-OVERLAY).
+//!    `modal` (nó vẽ khung của nội dung, U-OVERLAY); `rect` của hàng mà `WidgetState::active_item` của một `list` trỏ tới →
+//!    chính node `list` (vòng focus của danh sách là segment riêng của node `list` vẽ **bên trong** hàng hoạt động, U-LIST; đổi
+//!    hàng hoạt động, hay hàng đó dời chỗ vì cuộn hoặc vì hàng phía trên thêm/bớt, thì segment đó phải vẽ lại).
 //! 5. **`STRUCTURE`** trên cha ⇒ `LAYOUT` trên cha. Node bị xoá để lại vùng hỏng là rect cũ. Node bị reset (đổi
 //!    loại) coi như xoá rồi thêm, và node mới mang `LAYOUT | PAINT`.
 //! 6. **`COMPOSITE`** không lan sang layout hay paint.

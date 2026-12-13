@@ -238,6 +238,31 @@
 //! - Tab chọn nằm trong dải đã vẽ: khi dựng khung, [`settle_tabs`] đưa tab chọn vào dải (`TabStrip::reveal`) trừ khi
 //!   độ lệch hiện tại là lựa chọn của người dùng (chi tiết ở hàm).
 //!
+//! # Danh sách (`list`)
+//!
+//! Mô hình và quy tắc đầy đủ ở `crate::widgets::list`; ở đây chỉ phần ghép vào luồng input. Danh sách là **một** node
+//! focus được (`Behavior::List`, một điểm dừng của Tab) và mỗi hàng là con có khoá (`Behavior::ListEntry`, **không** focus
+//! được, là đích con trỏ). Không có đường input thứ hai: mọi thứ đi qua các hàm sẵn có và đúng một hàm riêng cho mỗi việc.
+//! - **Vùng**: hàng là node của chỉ mục như mọi widget, nên hit-test, hover, nhấn (capture), phạm vi modal, vùng rỗng khi cuộn
+//!   khỏi khung và `interactive_ids` dùng đúng định nghĩa vùng ở [`hit_rect`]; danh sách không tự tính vùng nào. Bàn phím thì
+//!   đi qua **cả** danh sách (kể cả hàng đã cuộn khỏi khung, [`InputIndex::rows`] không xét `empty`).
+//! - **Nhấn** ([`press`]): danh sách chứa hàng nhận focus ([`InputIndex::focus_owner`], chỗ **duy nhất** quyết định ai nhận
+//!   focus khi nhấn), hàng thành mục hoạt động (`UiRuntime::set_active_item`), và số lần nhấp của chuỗi (500 ms, cùng hàng,
+//!   từ `register_click`) được ghi vào `InputState::row_press` **lúc nhấn**: hẹn giờ của chuỗi có thể đã hết khi nhả. Không
+//!   cuộn (nhấp chuột không xin cuộn, xem mục "Cuộn").
+//! - **Nhả** ([`release`]): cú nhấp khi nhả trên đúng hàng đã nhấn (chủ capture): `widgets::list::click` theo số lần nhấp
+//!   (lẻ chọn / thu-mở nhóm, chẵn kích hoạt). Hàng bị gỡ, vô hiệu, bị che bởi modal hay cuộn khỏi khung giữa lúc nhấn và nhả
+//!   mất capture ở [`settle_capture`] nên lần nhả không còn chủ và không phát gì; mất focus cửa sổ xoá `row_press`.
+//! - **Phím** khi danh sách có focus: ↑/↓/Home/End/Enter/Space/←/→ (không kèm Ctrl/Alt/Logo) là hành động mặc định của widget
+//!   (bước 1.5, hoặc 1.3 nếu app đặt `KeyCapture`), qua **một** hàm [`list_navigate`] cho cả lần nhấn và lần lặp. Lần lặp
+//!   của ↑/↓/Home/End dời tiếp (đích `KeyDest::Widget(danh sách)`, còn trong phạm vi focus, không vô hiệu, không vùng rỗng:
+//!   cùng điều kiện với `ScrollView`); Enter, Space, ←, → không lặp (không kích hoạt hay thu/mở lại). Phím khác (PageUp/Down,
+//!   Ctrl+…, chữ) và `TextInput`/`Ime*` bị nuốt như ở nút (`forwards_unhandled` là `false`).
+//! - **Cuộn**: dời mục hoạt động báo `ScrollIntent::KeyboardFocus(danh sách)` (cùng nguồn với Tab), nên bộ phân xử U7 quyết
+//!   định và `widgets::scroll::apply_request` đưa hàng hoạt động ([`crate::widgets::list`]`::active_row`) vào khung ở khung kế.
+//! - **Chốt khung** ([`settle_active`], ngay sau khi dựng chỉ mục): giá trị `WidgetState::active_item` luôn trỏ vào một hàng
+//!   đang có (khoá cũ nếu còn, không thì mục đang chọn đầu tiên, không thì hàng đầu).
+//!
 //! # Widget có vùng rỗng
 //!
 //! Widget có **vùng thấy được rỗng** là widget mà `rect` giao `clip` giao **viewport** (rect của gốc, tức cửa sổ)

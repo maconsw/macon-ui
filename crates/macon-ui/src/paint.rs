@@ -9,6 +9,10 @@
 //! của chính `ScrollView`. Vị trí con của `ScrollView` đã được dời theo độ lệch cuộn ở layout; `paint` không có
 //! phép đổi toạ độ nào, chỉ bỏ qua widget nằm hoàn toàn ngoài clip của nó.
 //!
+//! Danh sách (U-LIST): `list` chỉ vẽ nền; mỗi hàng `list_entry` tự vẽ nền chọn, vạch 2 dp, chevron và chữ (chỉ hàng giao với
+//! clip mới phát lệnh vẽ). Vòng focus của danh sách không quanh cả danh sách mà nằm **bên trong hàng hoạt động**
+//! (`list_ring`, cùng hàm `list::active_row`/`list::ring_box` với việc cuộn-vào-khung), vẫn vẽ sau cùng.
+//!
 //! # Clip phẳng
 //! Engine không có transform và clip lồng nhau là giao các vùng, nên paint không dựng cây clip theo cây
 //! phần tử. Mỗi phần tử mang sẵn vùng thấy được đã giao với mọi tổ tiên ([`LayoutNode::clip`]); các lệnh

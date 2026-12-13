@@ -206,6 +206,11 @@ pub(crate) fn sync_offsets(runtime: &mut UiRuntime, layout: &LayoutTree) {
 /// đang focus) thì là hộp vòng focus (`paint::focus_ring_box`: `rect` nới bằng độ dày vòng, snap), vì vòng được vẽ dưới
 /// clip của tổ tiên và căn theo `rect` sẽ cắt mất cạnh vòng nằm sát mép (Codex u7-r4 #3); widget không focus thì là
 /// `rect`. Phần vòng nằm ngoài giới hạn cuộn (đích ở sát đầu/cuối nội dung) không thể đưa vào được.
+///
+/// Ngoại lệ: đích là một danh sách (`ListView`, U-LIST) đang giữ focus thì hộp là **hàng hoạt động** của nó
+/// (`list::active_row`, hộp `list::ring_box`: chính `rect` của hàng, vì vòng của danh sách vẽ bên trong hàng), cùng hàm với
+/// vòng đã vẽ; danh sách không tự cuộn, dời mục hoạt động chỉ báo `ScrollIntent::KeyboardFocus(danh sách)`. Danh sách chưa có
+/// hàng hoạt động (rỗng) thì dùng hộp vòng focus của chính node.
 pub(crate) fn apply_request(
     runtime: &mut UiRuntime,
     layout: &LayoutTree,

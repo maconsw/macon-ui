@@ -67,7 +67,7 @@
 //!   `caption`), chữ cuối hàng (`trailing`) ở mép phải. Mục trong nhóm có tiêu đề thụt vào bằng bề rộng chevron.
 //! - Hàng tiêu đề: chevron ▾ (mở) / ▸ (thu) và tên nhóm (`text_secondary`, `caption`).
 //! - Vòng focus của hàng hoạt động (khi danh sách có focus và cửa sổ có focus) nằm **bên trong** hàng
-//!   (`controls.focus_ring_width`), nên không bao giờ bị clip của `ScrollView` cắt mất hai cạnh bên.
+//!   (`controls.focus_ring_width`): vòng chỉ chiếm đúng `rect` của hàng, nên khi hàng nằm trọn trong khung (sau cuộn-vào-khung bằng phím, test `random_reference_model_agrees_with_the_widget`) hai cạnh bên không bị clip của `ScrollView` cắt.
 //! - Vị trí chữ dùng số đo **danh nghĩa** (0,5 em mỗi ký tự, như tab): paint chưa có số đo chữ thật. Mỗi đoạn chữ cắt theo
 //!   vùng của nó (không có "…"). Chữ chính + phụ luôn nối liền nhau (một đoạn); chỉ vị trí bắt đầu của `trailing` và
 //!   bề rộng vùng chính dựa vào số đo danh nghĩa.
