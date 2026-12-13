@@ -438,6 +438,13 @@ impl<Msg> InputIndex<Msg> {
             .collect()
     }
 
+    /// Vùng mà hit-test ([`InputIndex::hit`]) coi là của widget `id`: `rect` giao `clip` (trong modal, `clip` đã giao
+    /// viewport). `None` nếu `id` không có trong chỉ mục. Không xét phạm vi modal hay widget khác che lên.
+    pub fn hit_region(&self, id: &WidgetId) -> Option<Rect> {
+        self.node(id)
+            .map(|node| node.clip.map_or(node.rect, |c| intersect(c, node.rect)))
+    }
+
     /// Modal trên cùng (phạm vi focus và hit-test hiện tại), nếu có.
     fn top_modal(&self) -> Option<&InputNode<Msg>> {
         self.scope

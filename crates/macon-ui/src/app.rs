@@ -508,6 +508,17 @@ where
         self.index.interactive_ids()
     }
 
+    /// Phần nhìn thấy của widget `id` ở khung đã dựng gần nhất, đúng như hit-test thấy: `rect` giao clip của chỉ mục
+    /// input (trong modal đã giao viewport) rồi giao viewport (rect của gốc). `None` nếu `id` không có trong chỉ mục.
+    /// Có thể rỗng (rộng hoặc cao 0).
+    pub(crate) fn hit_region(&self, id: &WidgetId) -> Option<Rect> {
+        let region = self.index.hit_region(id)?;
+        Some(match self.layout.nodes().first() {
+            Some(root) => crate::layouts::intersect(region, root.rect),
+            None => region,
+        })
+    }
+
     /// Experimental: Số lần `Ui::view` đã được gọi.
     pub fn view_count(&self) -> usize {
         self.view_count

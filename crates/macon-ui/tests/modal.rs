@@ -1183,6 +1183,35 @@ fn a_fill_height_content_keeps_its_natural_height_under_any_top_center_offset() 
     }
 }
 
+/// `Harness::click` nhấp vào phần còn nhìn thấy của nút bị mép cửa sổ cắt (nút `y = 64..96`, cửa sổ cao 70): điểm
+/// nhấp từng là `y = 80`, ngoài vùng hit-test, nên nhấp trượt.
+#[test]
+fn click_by_id_hits_the_visible_part_of_a_button_cut_by_the_window_edge() {
+    let mut demo = Demo::new();
+    demo.open = true;
+    demo.content = Content::Terminal;
+    let mut h = Harness::new(demo, Size::new(400.0, 70.0));
+    let ok = WidgetId::from_keys(["dialog", "body", "ok"]);
+    let r = h.rect_of(&ok).expect("nút ok trong layout");
+    assert!(
+        r.origin.y < 70.0 && r.origin.y + r.size.height > 70.0,
+        "nút bị mép dưới cắt: {r:?}"
+    );
+    h.click(&ok);
+    assert_eq!(h.app().msgs, [Msg::Press("ok")]);
+}
+
+/// Nút nằm hoàn toàn ngoài cửa sổ: `Harness::click` báo lỗi rõ ràng thay vì nhấp vào một điểm ngoài cửa sổ.
+#[test]
+#[should_panic(expected = "không có phần nào nhìn thấy trong cửa sổ")]
+fn click_by_id_refuses_a_button_entirely_outside_the_window() {
+    let mut demo = Demo::new();
+    demo.open = true;
+    demo.content = Content::Terminal;
+    let mut h = Harness::new(demo, Size::new(400.0, 60.0));
+    h.click(&WidgetId::from_keys(["dialog", "body", "ok"]));
+}
+
 /// Modal vô hiệu: vẫn chặn lớp dưới và giữ phạm vi focus, nhưng không phát `on_dismiss` ở đường nào; Esc bị nuốt.
 /// Vô hiệu không lan xuống nội dung (như `Panel`).
 #[test]
