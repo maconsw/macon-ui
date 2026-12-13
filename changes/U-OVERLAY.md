@@ -114,6 +114,44 @@ chuỗi 16 bước chọn ngẫu nhiên trong: mở modal ở vị trí bất k�
 đổi chỗ hai modal, hai thay đổi bất kỳ trong cùng một khung, xoá/thêm lại, vô hiệu/bật, ẩn/hiện một widget bất kỳ (nền
 hoặc modal), Tab, nhấp một widget; so focus sau mỗi bước và sau khi đóng lần lượt mọi modal còn lại ở cuối chuỗi.
 
+## Đường giao sự kiện × trạng thái modal (review overlay-r3)
+
+Lớp lỗi chung của r1 (thứ tự modal), r2 (đích trả focus) và r3 (phím lặp rò qua bẫy focus): **một ràng buộc phạm vi của
+modal phải được kiểm tại mọi đường giao sự kiện, tính từ trạng thái hiện tại**. "Phạm vi" là cây con của modal trên cùng
+(`focus_scope_root`), hoặc cả cây khi không có modal, **của khung đã chốt gần nhất** (chỉ mục input đổi cùng lúc với
+`Keyboard` và capture, trong một giao dịch dựng khung). r3: lần nhấn đã giao cho widget nền trước khi modal mở để lại đường
+phím `Forward(nền)`; `frame_committed` chỉ quên đích bị xoá nên lần lặp, chữ đi kèm và lần nhả vẫn tới widget nền.
+
+Quy tắc sau khi sửa: đích chuyển tiếp của phím đang giữ (`KeyDest::Forward(W)`) được kiểm bằng **một** vị từ,
+`dispatch::key_target_in_scope` (W có trong chỉ mục và nằm trong phạm vi), ở **hai** chỗ: (a) khi chốt khung
+(`Keyboard::frame_committed(gone, vị từ)`): W bị xoá/đặt lại **hoặc ra ngoài phạm vi mới** thì đường phím và chữ chờ của
+nó thành `Nobody`, **vĩnh viễn** cho lần nhấn đó (modal đóng lại cũng không hồi); (b) lúc giao (lặp, nhả, `TextInput`):
+W ngoài phạm vi hiện tại thì nuốt. Không chuyển phím đang giữ sang modal: widget trong modal chưa thấy lần nhấn.
+
+Trạng thái: **S0** không modal; **S1** modal mở (lần nhấn/nhấn chuột xảy ra khi modal đã mở); **S2** modal mở **trong lúc**
+đang giữ phím hay nhấn chuột từ trước (lần nhấn đã giao cho widget nền); **S3** modal đóng (kể cả khi phím còn giữ từ S1/S2).
+Cột là đích hợp lệ; `T` = widget nhận lần nhấn; "nuốt" = không tới widget nào và không tới app.
+
+| Đường giao | S0 không modal | S1 modal mở | S2 modal mở khi đang giữ/nhấn từ trước | S3 modal đóng | Test |
+|---|---|---|---|---|---|
+| `Ui::on_key` (phím tắt app, bước 1.1) | thấy mọi lần nhấn và lặp | như S0 (cấp app, không phải widget; app biết modal của nó đang mở) | như S0 | như S0 | `on_key_still_sees_presses_and_repeats_while_a_modal_is_open` |
+| Phím nhấn | widget đang focus (cả cây), Tab trong cả cây | widget đang focus, luôn trong modal (`settle_focus`); Tab vòng trong modal; Esc không ai dùng: `on_dismiss` của modal trên cùng | (lần nhấn mới là S1) | như S0, hoặc S1 của modal còn lại | `a_key_pressed_inside_the_modal_repeats_and_releases_there`, `tests/modal.rs` (Tab, Esc) |
+| Lặp phím (`route_key_repeat`) | đích của lần nhấn: `Forward(T)` → T | `Forward(T)`, T trong modal → T | `Forward(T)`, T ngoài phạm vi mới → **nuốt** (thành `Nobody` khi chốt khung); giữ Tab (`Navigation`) → điều hướng tiếp **trong modal** | lần nhấn đã bị cắt ở S2 → vẫn **nuốt** tới khi nhả; T nằm trong modal vừa đóng (bị xoá) → nuốt | `a_key_held_on_the_base_stops_repeating_into_it_once_a_modal_opens`, `holding_tab_from_the_base_keeps_navigating_inside_the_modal`, `a_cut_key_stays_cut_after_the_modal_closes_until_pressed_again`, `a_key_held_in_a_modal_that_closes_is_swallowed`, `a_key_held_in_the_lower_modal_is_cut_when_another_modal_covers_it` |
+| Nhả phím (`key_released`) | `Forward(T)` → T (kể cả T mất focus, vô hiệu, bị cắt) | như S0 trong modal | `Forward(T)`, T ngoài phạm vi → **nuốt** (bẫy focus tuyệt đối, như capture chuột; app tự mở modal nên tự biết bỏ trạng thái phím giữ của T) | cắt từ S2 → nuốt; T bị xoá → nuốt | `a_release_on_the_base_after_a_modal_opened_is_swallowed`, các test của hàng trên |
+| `TextInput` của lần nhấn (ô văn bản) | theo đích lần nhấn (`Forward(T)` → T) | như S0 | ô `Forward(T)`, T ngoài phạm vi → **nuốt** | (ô hết hạn ở sự kiện kế tiếp) | `the_text_of_a_press_on_the_base_is_dropped_once_a_modal_opens` |
+| `TextInput` độc lập, `Ime*` | widget đang focus (nút nuốt) | widget đang focus, luôn trong modal | focus đã vào modal khi chốt khung → widget của modal | widget nhận lại focus | `standalone_text_and_ime_go_to_the_focused_widget_of_the_modal` |
+| Con lăn (`Scroll`), nút chuột phụ, `ModifiersChanged` | chuyển tiếp cho app, `event_target` = `None` (không widget nào) | như S0: UI không giao cho widget nào; `ScrollView` cuộn được (U7) phải dùng `InputIndex::hit` (đã giới hạn phạm vi) | như S0 | như S0 | `scroll_and_secondary_buttons_reach_the_app_without_a_target_while_a_modal_is_open` |
+| Nhấn chuột chính | `hit` cả cây: focus + capture | `hit` trong modal; ngoài nội dung là scrim | — | `hit` cả cây | `tests/modal.rs`: `widgets_below_get_no_hover_and_no_click`, `clicking_the_scrim_dismisses` |
+| Nhả chuột chính | click nếu nhả trên chủ capture | như S0 trong modal | capture nền **bị huỷ** khi chốt khung (`settle_capture`, chủ ngoài phạm vi), trạng thái nhấn xoá; nhả → không click, kể cả khi modal đã đóng trước lúc nhả; lúc giao, click cũng cần `hit` (đã giới hạn) | như S0 | `a_modal_opening_while_a_lower_button_is_pressed_cancels_that_click` |
+| Hover | `hit` cả cây | `hit` trong modal | widget nền đang hover mất hover khi chốt khung (con trỏ đứng yên) | `hit` cả cây | `a_hovered_base_widget_loses_hover_when_a_modal_opens_under_a_still_pointer` |
+| Esc | widget đang focus nếu nó giữ Esc, không thì không ai | widget đang focus giữ Esc, không thì `on_dismiss` của modal trên cùng | Esc giữ trên widget nền giữ Esc → lặp/nhả **nuốt** (như mọi phím) | như S0 | `a_key_held_on_the_base_stops_repeating_into_it_once_a_modal_opens` (có Esc), `tests/modal.rs` (Esc) |
+
+**Mô hình ngẫu nhiên** (`tests/modal_key_scope.rs`): mô hình thuần dữ liệu của các hàng phím trên (phạm vi tính từ danh
+sách modal theo thứ tự cây, không đọc mã của crate), so với `UiApp` thật qua `Harness` trên 1.200 chuỗi × 40 bước (PRNG
+splitmix64 tự viết, hạt cố định): nhấn/lặp/nhả phím (kèm chữ hay không), chữ độc lập, nhấp một terminal trong phạm vi,
+Tab, mở modal ở vị trí bất kỳ, đóng, đổi thứ tự hai modal, xoá/thêm lại một terminal (nền hoặc modal). So nhật ký sự kiện
+app nhận (cùng `event_target`) sau mỗi bước, và kiểm độc lập: mọi sự kiện có đích tới app đều có đích trong phạm vi hiện tại.
+
 ## Hàng trong bảng `classify` (ADR 0017 QĐ-2, H1)
 
 | Thay đổi | Bit | Vì sao |
