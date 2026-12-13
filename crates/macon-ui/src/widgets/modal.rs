@@ -60,7 +60,15 @@
 //!   `KeyCapture::escape` chỉ khi thật sự dùng Esc (ví dụ khi có handler hủy do app đặt), để một ô nhập không có
 //!   handler hủy không nuốt Esc của modal chứa nó.
 //!
-//! Chưa có: hoạt ảnh mở/đóng, bẫy cuộn bánh xe cho phần bên dưới (U7), engine chưa có clip bo góc.
+//! - **Modal không có vùng với tới được** (nằm hoàn toàn ngoài cửa sổ hay bị clip hết: `reachable_rect` của nó rỗng)
+//!   **vẫn là phạm vi input**, vẫn chặn nền. Lý do (ưu tiên an toàn): người dùng không được tương tác với nền khi có
+//!   modal đang mở mà họ không thấy. Mọi widget trong nó có vùng rỗng nên không ai nhận focus (focus rơi về không ai,
+//!   Tab không lọt ra nền) và hit-test không trúng gì; Esc vẫn phát `on_dismiss` và đóng nó, rồi focus trả về nền.
+//! - **Con lăn.** Modal mở thì `ScrollView` (và thanh tab) bên dưới không bao giờ nhận con lăn hay bị kéo thanh cuộn:
+//!   lần leo tìm đích dừng ở nút `modal`. Con lăn không widget nào nhận (kể cả con lăn trên nền dưới modal) vẫn được
+//!   chuyển tiếp tới app như mọi sự kiện chưa xử lý, không đích; modal không nuốt nó.
+//!
+//! Chưa có: hoạt ảnh mở/đóng, engine chưa có clip bo góc.
 
 use crate::components::{BorderRole, Element, ElementKind, SurfaceRole};
 use crate::engine::display_list::RectPrimitive;
