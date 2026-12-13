@@ -491,79 +491,85 @@ fn scenarios(shape: Shape, n: usize) -> Vec<Scenario> {
     ]
 }
 
-/// Kết quả một lần chạy kịch bản: chỉ số xác định của vòng đầu và của vòng cuối (cùng một `State` được dùng
-/// lại qua mọi vòng nên vòng cuối chạy sau khởi động), cùng thời gian các vòng sau khởi động.
-struct Measured {
+/// Chỉ số xác định của vòng đầu và của vòng cuối trong một lượt quan sát (xem [`observe`]).
+struct Observed {
     first: Metrics,
     last: Metrics,
-    samples: Vec<Times>,
 }
 
-/// Chạy kịch bản `warmup + iters` lần. Mỗi vòng: đưa trạng thái về nền (không bấm giờ), rồi dựng lại theo
-/// kịch bản (bấm giờ từng pha). Chỉ số xác định được lấy ở vòng đầu và vòng cuối (không lấy ở các vòng giữa để
-/// không làm chậm bench).
-fn measure(sc: &Scenario, warmup: usize, iters: usize) -> Measured {
+/// Đưa `state` về điểm xuất phát của kịch bản: trạng thái rỗng (`lan_dau`) hoặc trạng thái nền đã dựng xong
+/// (mọi kịch bản còn lại). Bước này không bấm giờ.
+fn prepare(sc: &Scenario, theme: &Theme, state: &mut Option<State>) {
+    if sc.cold {
+        *state = None;
+    } else {
+        rebuild(&sc.base, sc.window_base, theme, state);
+    }
+}
+
+/// Lượt QUAN SÁT: lấy chỉ số xác định, KHÔNG cho ra thời gian. Chạy `1 + later` vòng trên cùng một `State`; mọi
+/// vòng đều clone cây và layout trước `rebuild` để so sánh trước/sau (việc clone đó làm bẩn bộ nhớ đệm và bộ
+/// cấp phát nên không bao giờ được trộn vào mẫu thời gian). `later = 0` chỉ có một vòng (`first == last`);
+/// `later > 0` cho vòng cuối chạy sau khi `State` đã được dùng lại.
+fn observe(sc: &Scenario, later: usize) -> Observed {
     let theme = Theme::dark();
-    let rounds = warmup + iters;
     let mut state: Option<State> = None;
     let mut first = None;
     let mut last = None;
-    let mut samples = Vec::with_capacity(iters);
-    for i in 0..rounds {
-        if sc.cold {
-            state = None;
-        } else {
-            rebuild(&sc.base, sc.window_base, &theme, &mut state);
-        }
-        let observe = i == 0 || i + 1 == rounds;
-        let before = observe
-            .then(|| {
-                state
-                    .as_ref()
-                    .map(|s| (s.tree.clone(), s.layout.clone(), s.runtime.len()))
-            })
-            .flatten();
+    for i in 0..=later {
+        prepare(sc, &theme, &mut state);
+        let before = state
+            .as_ref()
+            .map(|s| (s.tree.clone(), s.layout.clone(), s.runtime.len()));
         let out = rebuild(&sc.next, sc.window_next, &theme, &mut state);
-        if observe {
-            let after = state.as_ref().expect("state sau dựng");
-            let (tree_before, layout_before, runtime_len_before) = match before {
-                Some((t, l, r)) => (Some(t), Some(l), r),
-                None => (None, None, 0),
-            };
-            let empty = LayoutTree::default();
-            let m = Metrics {
-                nodes_before: tree_before.as_ref().map_or(0, count_nodes),
-                nodes_after: count_nodes(&after.tree),
-                runtime_len_before,
-                runtime_len_after: after.runtime.len(),
-                added: out.report.added.len(),
-                removed: out.report.removed.len(),
-                reset: out.report.reset.len(),
-                layout_len: after.layout.len(),
-                changed_rects: changed_rects(
-                    layout_before.as_ref().unwrap_or(&empty),
-                    &after.layout,
-                ),
-                tree_equal: tree_before.as_ref().is_some_and(|t| *t == after.tree),
-                id_segments: id_segments(&after.layout),
-                est_tree_bytes: est_tree_bytes(&after.tree),
-                est_runtime_bytes: est_runtime_bytes(&after.layout),
-                est_layout_bytes: est_layout_bytes(&after.layout),
-            };
-            if i == 0 {
-                first = Some(m.clone());
-            }
-            last = Some(m);
+        let after = state.as_ref().expect("state sau dựng");
+        let (tree_before, layout_before, runtime_len_before) = match before {
+            Some((t, l, r)) => (Some(t), Some(l), r),
+            None => (None, None, 0),
+        };
+        let empty = LayoutTree::default();
+        let m = Metrics {
+            nodes_before: tree_before.as_ref().map_or(0, count_nodes),
+            nodes_after: count_nodes(&after.tree),
+            runtime_len_before,
+            runtime_len_after: after.runtime.len(),
+            added: out.report.added.len(),
+            removed: out.report.removed.len(),
+            reset: out.report.reset.len(),
+            layout_len: after.layout.len(),
+            changed_rects: changed_rects(layout_before.as_ref().unwrap_or(&empty), &after.layout),
+            tree_equal: tree_before.as_ref().is_some_and(|t| *t == after.tree),
+            id_segments: id_segments(&after.layout),
+            est_tree_bytes: est_tree_bytes(&after.tree),
+            est_runtime_bytes: est_runtime_bytes(&after.layout),
+            est_layout_bytes: est_layout_bytes(&after.layout),
+        };
+        if i == 0 {
+            first = Some(m.clone());
         }
+        last = Some(m);
+    }
+    Observed {
+        first: first.expect("ít nhất một vòng"),
+        last: last.expect("ít nhất một vòng"),
+    }
+}
+
+/// Lượt ĐO THỜI GIAN: chạy `warmup + iters` vòng, mỗi vòng đưa trạng thái về điểm xuất phát (không bấm giờ)
+/// rồi dựng lại theo kịch bản (bấm giờ từng pha). MỌI vòng được chuẩn bị giống nhau, không vòng nào clone hay
+/// lấy chỉ số; chỉ các vòng sau khởi động được trả về.
+fn time(sc: &Scenario, warmup: usize, iters: usize) -> Vec<Times> {
+    let theme = Theme::dark();
+    let mut state: Option<State> = None;
+    let mut samples = Vec::with_capacity(iters);
+    for i in 0..warmup + iters {
+        prepare(sc, &theme, &mut state);
+        let out = rebuild(&sc.next, sc.window_next, &theme, &mut state);
         if i >= warmup {
             samples.push(out.times);
         }
     }
-    Measured {
-        first: first.expect("ít nhất một vòng"),
-        last: last.expect("ít nhất một vòng"),
-        samples,
-    }
+    samples
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -575,7 +581,7 @@ fn metrics_of(shape: Shape, n: usize, name: &str) -> Metrics {
         .into_iter()
         .find(|s| s.name == name)
         .expect("kịch bản");
-    measure(&sc, 0, 1).first
+    observe(&sc, 0).first
 }
 
 /// Cây dựng đúng `n` widget và đúng độ sâu mong đợi.
@@ -697,14 +703,14 @@ fn app_tree_shape_and_scenario_metrics() {
     check_scenarios(Shape::App);
 }
 
-/// Chỉ số của vòng đầu bằng chỉ số của vòng cuối trên CÙNG `State` đã dùng lại qua khởi động (`measure(.., 1, 2)`
-/// chạy 3 vòng), và bằng chỉ số của một lần chạy độc lập.
+/// Chỉ số của vòng đầu bằng chỉ số của vòng cuối trên CÙNG `State` đã được dùng lại (`observe(.., 2)` chạy 3
+/// vòng), và bằng chỉ số của một lần chạy độc lập (`observe(.., 0)`).
 #[test]
 fn deterministic_metrics_repeat_exactly() {
     for shape in SHAPES {
         for sc in scenarios(shape, 1_000) {
-            let single = measure(&sc, 0, 1);
-            let reused = measure(&sc, 1, 2);
+            let single = observe(&sc, 0);
+            let reused = observe(&sc, 2);
             let what = format!("{} {}", shape.name(), sc.name);
             assert_eq!(single.first, single.last, "{what}: một vòng");
             assert_eq!(single.first, reused.first, "{what}: vòng đầu");
@@ -803,9 +809,8 @@ fn baseline_tree_bench() {
         for n in SIZES {
             let (warmup, iters) = rounds(n);
             for sc in scenarios(shape, n) {
-                let Measured {
-                    first: m, samples, ..
-                } = measure(&sc, warmup, iters);
+                let m = observe(&sc, 0).first;
+                let samples = time(&sc, warmup, iters);
                 for (i, phase) in PHASES.iter().enumerate() {
                     let v = samples.iter().map(|t| t.as_array()[i]).collect();
                     print_row(shape, n, sc.name, phase, v);
