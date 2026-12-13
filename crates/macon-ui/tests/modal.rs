@@ -1317,6 +1317,94 @@ fn widgets_outside_the_window_are_not_interactive_without_a_modal_either() {
     assert_eq!(h.app().0, [Msg::Press("b")]);
 }
 
+/// Review overlay-r6 #2: một modal nằm hoàn toàn ngoài cửa sổ (không có vùng với tới được) VẪN là phạm vi input: nó chặn
+/// nền (an toàn hơn để người dùng tương tác với nền khi có modal mở mà không thấy), focus rơi về không ai (mọi widget
+/// trong nó có vùng rỗng), Tab không lọt ra nền, và Esc vẫn đóng modal rồi trả focus về nền.
+#[test]
+fn a_modal_clipped_out_of_the_window_still_blocks_the_base_and_esc_closes_it() {
+    struct Off {
+        open: bool,
+        msgs: Vec<Msg>,
+    }
+    impl Ui for Off {
+        type Msg = Msg;
+        fn update(&mut self, msg: Msg) {
+            match msg {
+                Msg::Open => self.open = true,
+                Msg::Close => self.open = false,
+                _ => {}
+            }
+            self.msgs.push(msg);
+        }
+        fn view(&self) -> El {
+            // Nền chiếm đúng cửa sổ (60 dp); ngăn xếp chứa modal nằm ngay dưới, ngoài cửa sổ.
+            let mut layer = vec![];
+            if self.open {
+                let content =
+                    Element::column(vec![Element::button("Ok", Msg::Press("ok")).with_key("ok")])
+                        .with_key("body");
+                layer.push(
+                    Element::modal(Modal::new(content).on_dismiss(Msg::Close)).with_key("dialog"),
+                );
+            }
+            Element::column(vec![
+                Element::button("Nền", Msg::Press("bg"))
+                    .with_key("bg")
+                    .height(Length::Fixed(60.0)),
+                Element::stack(layer)
+                    .with_key("layer")
+                    .height(Length::Fixed(50.0)),
+            ])
+            .gap(0.0)
+        }
+    }
+    let mut h = Harness::new(
+        Off {
+            open: false,
+            msgs: Vec::new(),
+        },
+        Size::new(200.0, 60.0),
+    );
+    let bg = WidgetId::from_keys(["bg"]);
+    let bg_centre = centre(h.rect_of(&bg).expect("nút nền"));
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(bg.clone()), "không modal: Tab vào nền");
+
+    h.post([Msg::Open]);
+    let dialog = WidgetId::from_keys(["layer", "dialog"]);
+    let rect = h.rect_of(&dialog).expect("modal trong layout");
+    assert!(rect.origin.y >= 60.0, "modal nằm ngoài cửa sổ: {rect:?}");
+    assert_eq!(
+        h.focused(),
+        None,
+        "nền mất focus, không widget nào trong modal với tới được"
+    );
+    assert!(h.interactive_ids().is_empty(), "{:?}", h.interactive_ids());
+    h.press("Tab");
+    assert_eq!(h.focused(), None, "Tab không lọt ra nền");
+    h.click_at(bg_centre);
+    assert!(
+        !h.app().msgs.contains(&Msg::Press("bg")),
+        "nền vẫn bị chặn: {:?}",
+        h.app().msgs
+    );
+
+    h.key(NamedKey::Escape);
+    assert_eq!(
+        h.app().msgs.last(),
+        Some(&Msg::Close),
+        "Esc vẫn đóng modal vô hình"
+    );
+    assert!(!h.app().open);
+    assert_eq!(h.focused(), Some(bg.clone()), "focus trả về nền");
+    h.click_at(bg_centre);
+    assert_eq!(
+        h.app().msgs.last(),
+        Some(&Msg::Press("bg")),
+        "nền bấm được lại"
+    );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Review overlay-r2
 // ---------------------------------------------------------------------------------------------
