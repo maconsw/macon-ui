@@ -13,7 +13,8 @@
 //! - `Woken`, `Frame` và `Timer` của app không tự xin khung mới: app tự hẹn khung qua [`UiCx`].
 //!
 //! Sự kiện input (con trỏ, phím, văn bản, IME) đi vào cây widget trước (hit-test, hover, nhấp, focus, phím
-//! tắt; thứ tự đầy đủ ở `dispatch`); phần widget không nhận mới chuyển tới [`Ui::on_platform_event`].
+//! tắt; thứ tự đầy đủ ở `dispatch`); phần widget không nhận mới chuyển tới [`Ui::on_platform_event`]. Canvas
+//! nhận phần của nó qua bộ nhận riêng (`Canvas::on_event`), không qua `on_platform_event`.
 //! Chưa hỗ trợ đổi tiêu đề cửa sổ (chờ `set_title` ở engine).
 
 use std::collections::HashSet;
@@ -375,6 +376,9 @@ impl TextMeasure for HostMeasure<'_> {
 ///   không (phím đi tiếp theo thứ tự ở `dispatch`; app tự xin khung nếu đã đổi trạng thái);
 /// - `Woken` và `Frame` chỉ tới `on_platform_event`, KHÔNG tự xin khung; `FocusChanged` cũng tới đó, và UI
 ///   ghi nhớ trạng thái focus của cửa sổ (xin khung khi đổi, vì vòng focus vẽ khác), mất focus thì huỷ capture;
+/// - canvas nhận sự kiện của nó qua `Canvas::on_event` (mục "Canvas" ở `dispatch`): thông điệp nó trả về đi qua
+///   `on_message` như thông điệp widget khác. Chuyển trạng thái của canvas (focus, hover, capture) được báo sau
+///   mỗi sự kiện; `Resized` và chuyển trạng thái do chốt khung được báo ngay sau khi khung đó được vẽ;
 /// - `Timer(id)` chỉ tới app khi `id` không phải hẹn giờ nội bộ của UI;
 /// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
@@ -520,6 +524,17 @@ where
     /// Experimental: Xử lý một sự kiện nền tảng (quy tắc ở tài liệu của kiểu). `host` là
     /// [`Context`] của engine hoặc [`FakeHost`](crate::testing::FakeHost) trong test.
     pub fn handle(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
+        self.route(event, host);
+        // Đổi focus, hover hay capture mà bước xử lý chưa báo cho canvas (ví dụ `UiCx::focus` trong
+        // `on_message`, Tab): báo ở đây, mỗi lần đổi đúng một lần.
+        let messages =
+            dispatch::canvas_transitions(&self.index, None, &self.runtime, &mut self.input, host);
+        if !messages.is_empty() {
+            self.post(messages, host);
+        }
+    }
+
+    fn route(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
         dispatch::event_started(&mut self.input, &event);
         match &event {
             PlatformEvent::RedrawRequested => self.redraw(host),
@@ -553,10 +568,22 @@ where
                 if changed || !*focused {
                     host.request_redraw();
                 }
+                let messages = dispatch::canvas_window_focus(&mut env!(self, host), *focused);
+                if !messages.is_empty() {
+                    self.post(messages, host);
+                }
+                self.forward(&event, None, host);
+            }
+            PlatformEvent::ModifiersChanged(modifiers) => {
+                self.input.modifiers_changed(*modifiers);
                 self.forward(&event, None, host);
             }
             PlatformEvent::PointerMoved { position } => {
-                let routed = dispatch::pointer_moved(&mut env!(self, host), *position);
+                let routed = dispatch::pointer_moved(&mut env!(self, host), &event, *position);
+                self.finish(routed, &event, host);
+            }
+            PlatformEvent::Scroll { position, .. } => {
+                let routed = dispatch::scroll(&mut env!(self, host), &event, *position);
                 self.finish(routed, &event, host);
             }
             PlatformEvent::PointerLeft => {
@@ -568,8 +595,13 @@ where
                 state,
                 position,
             } => {
-                let routed =
-                    dispatch::pointer_button(&mut env!(self, host), *button, *state, *position);
+                let routed = dispatch::pointer_button(
+                    &mut env!(self, host),
+                    &event,
+                    *button,
+                    *state,
+                    *position,
+                );
                 self.finish(routed, &event, host);
             }
             PlatformEvent::Key {
@@ -696,8 +728,10 @@ where
     }
 
     /// Áp kết quả một bước input: thông điệp widget (một sự kiện, một khung) rồi, nếu không widget nào nhận,
-    /// chuyển sự kiện gốc cho `on_platform_event`.
+    /// chuyển sự kiện gốc cho `on_platform_event`. Sự kiện chuyển tiếp tới một canvas được giao cho bộ nhận của
+    /// canvas thay vì cho app.
     fn finish(&mut self, routed: Routed<A::Msg>, event: &PlatformEvent, host: &mut dyn UiHost) {
+        let routed = dispatch::deliver_to_canvas(&self.index, &self.input, routed, event);
         if !routed.messages.is_empty() {
             self.post(routed.messages, host);
         }
@@ -707,14 +741,26 @@ where
     }
 
     fn redraw(&mut self, host: &mut dyn UiHost) {
+        let mut canvas_messages = Vec::new();
         if self.dirty {
             self.dirty = false;
-            self.last_error = self.rebuild(host).err();
+            match self.rebuild(host) {
+                Ok(messages) => {
+                    self.last_error = None;
+                    canvas_messages = messages;
+                }
+                Err(e) => self.last_error = Some(e),
+            }
         }
         let painted = self.paint_tree();
         let list = self.list_or_empty(painted);
         if self.present {
             host.draw(list);
+        }
+        // Thông điệp canvas của lần chốt khung (`Resized`, chuyển trạng thái): sau khi khung đã vẽ, như một sự
+        // kiện (một khung mới để app hiện thay đổi của nó).
+        if !canvas_messages.is_empty() {
+            self.post(canvas_messages, host);
         }
     }
 
@@ -735,7 +781,10 @@ where
     /// `view → reconcile → layout`. Giao dịch: lỗi giữ nguyên cây, layout, chỉ mục input, theme VÀ runtime
     /// (state widget, pointer capture, focus) của khung trước. `reconcile` chạy trên bản sao của runtime; chỉ khi layout cũng
     /// thành công bản sao mới thay bản cũ (layout có thể đọc state đã reconcile nên không thể chạy trước).
-    fn rebuild(&mut self, host: &mut dyn UiHost) -> Result<(), UiError> {
+    ///
+    /// Trả thông điệp canvas của khung mới (`Resized`, chuyển trạng thái do chốt khung) để `redraw` đưa vào
+    /// `on_message` sau khi vẽ.
+    fn rebuild(&mut self, host: &mut dyn UiHost) -> Result<Vec<A::Msg>, UiError> {
         let theme = self.app.theme();
         let tree = self.app.view();
         self.view_count += 1;
@@ -756,12 +805,21 @@ where
             .collect();
         self.input.keyboard.frame_committed(&gone);
         dispatch::sync_pointer(&index, &mut runtime, &mut self.input, host, false);
+        // Canvas: cỡ mới, rồi focus/hover/capture đổi do chốt khung (canvas bị gỡ dùng bộ nhận của khung trước).
+        let mut canvas_messages = dispatch::canvas_resized(&index, &runtime, self.scale);
+        canvas_messages.extend(dispatch::canvas_transitions(
+            &index,
+            Some(&self.index),
+            &runtime,
+            &mut self.input,
+            host,
+        ));
         self.index = index;
         self.runtime = runtime;
         self.theme = theme;
         self.layout = tree_layout;
         self.tree = Some(tree);
-        Ok(())
+        Ok(canvas_messages)
     }
 
     fn paint_tree(&self) -> Result<DisplayList, PaintError> {

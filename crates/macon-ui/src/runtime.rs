@@ -210,7 +210,8 @@ pub trait Ui {
     /// `FocusChanged`, `Frame` và `Resized` (sau khi UI đã lưu kích thước); nút chuột phụ, cuộn và
     /// `ModifiersChanged`; cùng phím, `TextInput`, `Ime*` và lần nhả phím do widget **nhận chúng** chuyển tiếp
     /// (chỉ widget "app đóng vai", không phải nút; dùng `UiCx::event_target` để biết đích). Di chuyển con trỏ và
-    /// nút chính không còn tới đây: UI xử lý hết. App tự áp cập nhật vào trạng
+    /// nút chính không còn tới đây: UI xử lý hết. Phần tới một canvas (phím, chữ, IME của canvas đang nhận; nút
+    /// phụ và cuộn trên canvas có bộ nhận) đi tới `Canvas::on_event`, không tới đây. App tự áp cập nhật vào trạng
     /// thái của mình; sau lời gọi này `view` sẽ được dựng lại ở khung kế tiếp, nhưng app phải TỰ hẹn khung
     /// (`cx.request_redraw` hoặc `cx.request_redraw_after` để gộp khung): `Woken` không tự xin khung.
     fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {

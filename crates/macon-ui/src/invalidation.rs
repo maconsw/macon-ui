@@ -35,7 +35,7 @@
 //! | `Button.on_press`: `Some` ↔ `None` | `PAINT` |
 //! | `Button.on_press`: giá trị `Msg` khác | không bit nào (chỉ mục input dựng lại mỗi lần cây được thay) |
 //! | `Canvas.paint_key`; `Canvas.focusable` (hiệu lực: đã tính mặc định theo `on_event`) | `PAINT` |
-//! | `Canvas.painter`, `Canvas.on_event` (closure khác), `Canvas.cursor`, `Canvas.ime_cursor_area` | không bit nào (painter chạy lại theo K1–K8, không theo closure; ba trường còn lại chỉ dùng ở dispatch) |
+//! | `Canvas.painter`, `Canvas.on_event` (closure khác), `Canvas.cursor`, `Canvas.key_capture`, `Canvas.ime_cursor_area` | không bit nào (painter chạy lại theo K1–K8, không theo closure; bốn trường còn lại chỉ dùng ở dispatch) |
 //! | `StyleProps.text`, `StyleProps.wrap` | `LAYOUT \| PAINT` |
 //! | `StyleProps.color`, `border`, `radius`, `tone`, `disabled`, `surface` | `PAINT` |
 //! | `InteractionProps.focusable`, `key_capture`, `cursor` | không bit nào (xem ghi chú dưới) |
@@ -292,11 +292,13 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_> {
         ElementKind::Canvas { canvas } => {
             // Destructure đủ: thêm trường vào `Canvas` thì phải quyết nó vào ô nào. `painter` và `on_event` là
             // `Callback` (so địa chỉ, mỗi `view` một closure mới) nên không bao giờ cho bit (QĐ-6.1: Callback mới
-            // không kích hoạt painter); `ime_area` và `cursor` chỉ dùng khi dispatch (host), không đổi lệnh vẽ.
+            // không kích hoạt painter); `key_capture`, `ime_area` và `cursor` chỉ dùng khi dispatch (định tuyến
+            // phím, host), không đổi lệnh vẽ (như `InteractionProps`).
             let Canvas {
                 painter: _,
                 on_event: _,
                 focusable: _,
+                key_capture: _,
                 ime_area: _,
                 cursor: _,
                 paint_key,
@@ -658,6 +660,7 @@ mod tests {
                     painter: _,
                     on_event: _,
                     focusable: _,
+                    key_capture: _,
                     ime_area: _,
                     cursor: _,
                     paint_key: _,
@@ -666,6 +669,7 @@ mod tests {
                     "kind.canvas.painter",
                     "kind.canvas.on_event",
                     "kind.canvas.focusable",
+                    "kind.canvas.key_capture",
                     "kind.canvas.ime_area",
                     "kind.canvas.cursor",
                     "kind.canvas.paint_key",
@@ -896,7 +900,7 @@ mod tests {
                 Element::button("a", Msg::B),
                 NONE,
             ),
-            // Canvas: chỉ `paint_key` và `focusable` hiệu lực cho bit; closure, con trỏ và vùng IME thì không.
+            // Canvas: chỉ `paint_key` và `focusable` hiệu lực cho bit; closure, con trỏ, phím giữ và vùng IME thì không.
             row(
                 "kind.canvas.paint_key",
                 Element::canvas(canvas()),
@@ -946,6 +950,19 @@ mod tests {
                 "kind.canvas.cursor",
                 Element::canvas(canvas()),
                 Element::canvas(canvas().cursor(CursorIcon::Text)),
+                NONE,
+            ),
+            // Phím giữ chỉ dùng khi định tuyến phím (như `InteractionProps.key_capture`).
+            row(
+                "kind.canvas.key_capture",
+                Element::canvas(canvas()),
+                Element::canvas(canvas().key_capture(KeyCapture::ALL)),
+                NONE,
+            ),
+            row(
+                "kind.canvas.key_capture",
+                Element::canvas(canvas().key_capture(KeyCapture::NONE.with_tab(true))),
+                Element::canvas(canvas().key_capture(KeyCapture::NONE.with_arrows(true))),
                 NONE,
             ),
             row(

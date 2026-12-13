@@ -17,7 +17,7 @@
 //! | K3 | `rect` của canvas khác (tuyệt đối, đã snap) | khoá bộ nhớ đệm |
 //! | K4 | `scale_factor` khác | khoá bộ nhớ đệm |
 //! | K5 | theme khác | khoá bộ nhớ đệm |
-//! | K6 | thế hệ chữ khác | **chưa có nguồn**: engine ghim `1f6d193` chưa có `text_generation` |
+//! | K6 | thế hệ chữ khác | **chưa có nguồn**: engine ghim `ca8b31a` chưa có `text_generation` |
 //! | K7 | `focused`, `hovered` hoặc `pressed` của canvas đổi | khoá bộ nhớ đệm |
 //! | K8 | đường toàn bộ chạy (oracle, test) | bộ nhớ đệm chỉ là tối ưu: kết quả phải bằng nhau |
 //!
@@ -50,12 +50,33 @@
 //!
 //! # Sự kiện
 //!
-//! Toạ độ của [`CanvasEvent`] là **cục bộ** (gốc ở góc trên-trái của canvas). `Text`, `Ime*` và `Key` chỉ tới
-//! canvas khi nó có focus. Việc đưa sự kiện từ cửa sổ tới canvas (hit-test, focus, capture) thuộc `dispatch`
-//! của U6; xem `changes/U-CANVAS.md` về các điểm ghép.
+//! Toạ độ của [`CanvasEvent`] là **cục bộ** (gốc ở góc trên-trái của canvas). Sự kiện tới bộ nhận
+//! [`Canvas::on_event`], **không** tới `Ui::on_platform_event`. `dispatch` (U6) chọn đích theo các quy tắc chung
+//! của nó (thứ tự đầy đủ ở `//!` của `dispatch`, mục "Canvas"):
+//!
+//! - **Con trỏ.** Canvas có bộ nhận (hoặc có [`Canvas::cursor`] khác mặc định) là đích của con trỏ: nhận hover,
+//!   hình con trỏ, `PointerMoved` và nút chính (nhấn thì nhận focus nếu focus được, rồi giữ pointer capture: kéo
+//!   ra ngoài canvas vẫn nhận `PointerMoved` và lần nhả, toạ độ cục bộ âm hoặc lớn hơn cỡ). `PointerLeft` khi
+//!   hover rời canvas. Nút phụ và `Scroll` tới canvas có bộ nhận dưới con trỏ (hoặc đang giữ capture); không có
+//!   thì chúng vẫn chuyển tiếp cho app như trước.
+//! - **Bàn phím.** Lần nhấn, văn bản độc lập (dán, IME chốt chữ) và `Ime*` chỉ tới canvas **đang có focus**;
+//!   lần lặp, lần nhả và chữ đi kèm một lần nhấn đi theo đích của lần nhấn đó (quy tắc phím vật lý của U6).
+//!   Phím điều hướng (Tab, Escape, mũi tên, Enter, PageUp/Down, Home/End) chỉ tới canvas khi nó giữ nhóm đó
+//!   ([`Canvas::key_capture`]; terminal: `KeyCapture::ALL`). Phím tắt cấp app (`Ui::on_key`) và hợp phím thoát
+//!   focus vẫn chạy trước.
+//! - **Chuyển trạng thái** (`FocusGained`, `FocusLost`, `PointerLeft`, `CaptureLost`) được phát đúng một lần mỗi
+//!   lần đổi, dù đổi ở đâu (nhấp, Tab, `UiCx::focus`, chốt khung); canvas bị gỡ khỏi cây khi đang focus hoặc giữ
+//!   capture vẫn nhận `FocusLost`/`CaptureLost` (bộ nhận của khung trước). `CaptureLost` là mất capture không do
+//!   người dùng nhả: mất focus cửa sổ, canvas bị gỡ, vô hiệu hoặc bị cắt hoàn toàn, lần nhấn mới khi lần nhả
+//!   trước bị mất.
+//! - **`WindowFocus`** tới canvas đang có focus khi cửa sổ đổi focus (sau `CaptureLost` nếu cùng lúc mất capture).
+//! - **`Resized`** sau mỗi lần dựng khung mà cỡ do layout cấp (hoặc `scale_factor`) khác lần đã báo, kể cả lần
+//!   đầu.
+//! - **IME.** Khi canvas có focus và có [`Canvas::ime_cursor_area`], UI đổi vùng sang toạ độ tuyệt đối và báo
+//!   cho host chỉ khi nó đổi; mất focus thì quên vùng đã báo (focus lại thì báo lại).
 
 use crate::callback::Callback;
-use crate::components::{Element, ElementKind};
+use crate::components::{Element, ElementKind, KeyCapture};
 use crate::engine::display_list::{ClipGroup, ClipShape, DisplayList};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{ButtonState, CursorIcon, Key, Modifiers, PointerButton, ScrollDelta};
@@ -181,17 +202,21 @@ impl fmt::Debug for PaintFn {
     }
 }
 
-/// Experimental: Mô tả một canvas (painter, bộ nhận sự kiện, focus, con trỏ, vùng IME). Dựng bằng
-/// [`Canvas::new`] rồi đưa vào [`Element::canvas`]. Xem tài liệu module về hợp đồng của painter.
+/// Experimental: Mô tả một canvas (painter, bộ nhận sự kiện, focus, phím giữ, con trỏ, vùng IME). Dựng bằng
+/// [`Canvas::new`] rồi đưa vào [`Element::canvas`]. Xem tài liệu module về hợp đồng của painter và đường đi
+/// của sự kiện.
 ///
-/// `focusable`, `cursor` và vùng IME được giữ ở đây cho tới khi `dispatch` của U6 đọc chúng; chưa có
-/// `key_capture` vì kiểu `KeyCapture` thuộc U6 (xem `changes/U-CANVAS.md`).
+/// `focusable`, `key_capture` và `cursor` ở đây là mặc định **của canvas**; builder cùng tên ở cấp phần tử
+/// ([`Element::focusable`], [`Element::key_capture`], [`Element::cursor_icon`]) vẫn dùng được: `focusable` và
+/// `cursor_icon` đặt ở phần tử thì thắng, còn `key_capture` của hai nơi được **hợp** lại.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Canvas<Msg> {
     pub(crate) painter: PaintFn,
     pub(crate) on_event: Option<Callback<CanvasEvent, Option<Msg>>>,
     /// `None`: theo mặc định (có `on_event` thì nhận focus).
     pub(crate) focusable: Option<bool>,
+    /// Nhóm phím điều hướng canvas giữ khi đang focus.
+    pub(crate) key_capture: KeyCapture,
     /// Vùng con trỏ nhập (cục bộ) cho cửa sổ gợi ý của IME.
     pub(crate) ime_area: Option<Rect>,
     pub(crate) cursor: CursorIcon,
@@ -206,6 +231,7 @@ impl<Msg> Canvas<Msg> {
             painter: PaintFn(Arc::new(painter)),
             on_event: None,
             focusable: None,
+            key_capture: KeyCapture::NONE,
             ime_area: None,
             cursor: CursorIcon::Default,
             paint_key: 0,
@@ -231,6 +257,15 @@ impl<Msg> Canvas<Msg> {
         self
     }
 
+    /// Experimental: Nhóm phím điều hướng canvas giữ cho mình khi đang focus (mặc định [`KeyCapture::NONE`];
+    /// terminal: [`KeyCapture::ALL`], để Tab, Escape, mũi tên... tới chương trình chạy trong nó). Phím tắt cấp
+    /// app và hợp phím thoát focus (mặc định `Ctrl+Shift+F6`) vẫn chạy trước, nên người dùng không bị nhốt.
+    #[must_use]
+    pub fn key_capture(mut self, k: KeyCapture) -> Self {
+        self.key_capture = k;
+        self
+    }
+
     /// Experimental: Vùng con trỏ nhập, toạ độ **cục bộ**. UI đổi sang toạ độ tuyệt đối và báo cho IME khi
     /// canvas có focus và giá trị đổi.
     #[must_use]
@@ -239,7 +274,8 @@ impl<Msg> Canvas<Msg> {
         self
     }
 
-    /// Experimental: Hình con trỏ khi con trỏ ở trên canvas (terminal: `CursorIcon::Text`).
+    /// Experimental: Hình con trỏ khi con trỏ ở trên canvas (terminal: `CursorIcon::Text`). Hình khác mặc định
+    /// cũng làm canvas không có bộ nhận thành đích của con trỏ (hover).
     #[must_use]
     pub fn cursor(mut self, c: CursorIcon) -> Self {
         self.cursor = c;
@@ -256,13 +292,11 @@ impl<Msg> Canvas<Msg> {
     }
 
     /// Canvas có nhận focus không (mặc định theo có `on_event` hay không).
-    #[allow(dead_code, reason = "điểm ghép U6: dispatch quyết định chuỗi focus")]
     pub(crate) fn is_focusable(&self) -> bool {
         self.focusable.unwrap_or(self.on_event.is_some())
     }
 
     /// Gọi bộ nhận sự kiện (nếu có).
-    #[allow(dead_code, reason = "điểm ghép U6: dispatch gọi sau `translate`")]
     pub(crate) fn emit(&self, event: CanvasEvent) -> Option<Msg> {
         self.on_event.as_ref().and_then(|f| f.call(event))
     }
@@ -351,7 +385,6 @@ impl CanvasStore {
     }
 
     /// Cỡ do layout cấp cho canvas `id`: trả `Resized` nếu khác lần đã phát (lần đầu cũng phát).
-    #[allow(dead_code, reason = "điểm ghép U6: gọi sau mỗi lần layout")]
     pub(crate) fn resized(
         &self,
         id: &WidgetId,
@@ -369,7 +402,6 @@ impl CanvasStore {
 
     /// Ghi nhận vùng IME tuyệt đối của canvas `id`; `true` nếu khác lần báo trước (cần gọi host). Nếu host từ
     /// chối thì gọi [`CanvasStore::ime_forget`] để lần sau báo lại.
-    #[allow(dead_code, reason = "điểm ghép U6: gọi khi canvas có focus")]
     pub(crate) fn ime_changed(&self, id: &WidgetId, area: Rect) -> bool {
         let mut slots = self.slots();
         let slot = slots.entry(id.clone()).or_default();
@@ -381,7 +413,6 @@ impl CanvasStore {
     }
 
     /// Quên vùng IME đã báo (host từ chối, hoặc canvas mất focus nên widget khác có thể đã đặt vùng khác).
-    #[allow(dead_code, reason = "điểm ghép U6: gọi khi canvas mất focus")]
     pub(crate) fn ime_forget(&self, id: &WidgetId) {
         if let Some(slot) = self.slots().get_mut(id) {
             slot.last_ime = None;
@@ -443,11 +474,11 @@ pub(crate) fn paint<Msg>(
 
 /// Ngữ cảnh để đổi một sự kiện cửa sổ thành sự kiện canvas.
 #[derive(Debug, Clone, Copy)]
-#[allow(dead_code, reason = "điểm ghép U6: dispatch dựng ngữ cảnh này")]
 pub(crate) struct EventCtx {
     /// Rect tuyệt đối của canvas (gốc của toạ độ cục bộ).
     pub(crate) rect: Rect,
-    /// Canvas đang có focus.
+    /// Canvas đang có focus. Với phím, chữ và IME, `dispatch` đặt `true` cho đích nó đã chọn (lần nhả đi theo
+    /// lần nhấn dù focus đã đổi).
     pub(crate) focused: bool,
     /// Phím bổ trợ đang giữ (từ `ModifiersChanged`).
     pub(crate) modifiers: Modifiers,
@@ -465,7 +496,6 @@ impl EventCtx {
 /// `TextInput`, `Ime*` và `FocusChanged` chỉ tới canvas đang có focus; sự kiện không liên quan tới canvas
 /// (và sự kiện chuyển trạng thái do dispatch sinh: `PointerLeft`, `FocusGained`, `FocusLost`, `CaptureLost`,
 /// `Resized`) không do hàm này tạo ra.
-#[allow(dead_code, reason = "điểm ghép U6: dispatch gọi cho canvas được chọn")]
 pub(crate) fn translate(event: &PlatformEvent, ctx: &EventCtx) -> Option<CanvasEvent> {
     match event {
         PlatformEvent::PointerMoved { position } => Some(CanvasEvent::PointerMoved {
@@ -515,7 +545,6 @@ pub(crate) fn translate(event: &PlatformEvent, ctx: &EventCtx) -> Option<CanvasE
 
 /// Sự kiện canvas khi cửa sổ nhận hoặc mất focus: `CaptureLost` (nếu canvas đang giữ capture và cửa sổ mất
 /// focus), rồi `WindowFocus` (nếu canvas đang có focus). Theo thứ tự đó.
-#[allow(dead_code, reason = "điểm ghép U6: dispatch gọi khi `FocusChanged`")]
 pub(crate) fn window_focus_events(
     window_focused: bool,
     canvas_focused: bool,
@@ -532,10 +561,6 @@ pub(crate) fn window_focus_events(
 }
 
 /// Đổi vùng IME cục bộ của canvas sang toạ độ tuyệt đối.
-#[allow(
-    dead_code,
-    reason = "điểm ghép U6: dispatch báo cho host khi canvas có focus"
-)]
 pub(crate) fn ime_area_absolute(rect: Rect, local: Rect) -> Rect {
     Rect::new(
         Point::new(

@@ -266,6 +266,19 @@ impl KeyCapture {
         }
     }
 
+    /// Hợp của hai tập nhóm phím: giữ nhóm nào một trong hai giữ (canvas hợp `Canvas::key_capture` với
+    /// `Element::key_capture`).
+    pub(crate) const fn union(self, other: Self) -> Self {
+        Self {
+            tab: self.tab || other.tab,
+            escape: self.escape || other.escape,
+            arrows: self.arrows || other.arrows,
+            enter: self.enter || other.enter,
+            page_keys: self.page_keys || other.page_keys,
+            home_end: self.home_end || other.home_end,
+        }
+    }
+
     /// Phím có thuộc nhóm điều hướng (Tab, Escape, mũi tên, Enter, PageUp/Down, Home/End) không, bất kể
     /// widget có giữ hay không.
     pub(crate) fn is_navigation(key: &InputKey) -> bool {
@@ -480,8 +493,10 @@ impl<Msg> Element<Msg> {
         &self.layout
     }
 
-    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm có thể focus.
-    /// Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể giá trị này.
+    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm và canvas có bộ nhận
+    /// sự kiện (xem [`Canvas::focusable`](crate::widgets::canvas::Canvas::focusable)) có thể focus; giá trị đặt ở
+    /// đây thắng mặc định của canvas. Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể
+    /// giá trị này.
     ///
     /// Focus bám theo [`WidgetId`](crate::id::WidgetId): widget focus được nên có `with_key`. Không có khóa,
     /// id là vị trí trong cha, nên chèn một anh em không khóa phía trước làm id trượt và focus âm thầm sang
@@ -525,7 +540,17 @@ impl<Msg> Element<Msg> {
         }
         self.interaction
             .focusable
-            .unwrap_or(matches!(self.kind, ElementKind::Button { .. }))
+            .unwrap_or_else(|| match &self.kind {
+                ElementKind::Button { .. } => true,
+                // Mặc định của canvas: `Canvas::focusable`, không đặt thì theo có bộ nhận sự kiện hay không.
+                ElementKind::Canvas { canvas } => canvas.is_focusable(),
+                ElementKind::Label { .. }
+                | ElementKind::Panel
+                | ElementKind::Row
+                | ElementKind::Column
+                | ElementKind::Stack
+                | ElementKind::ScrollView => false,
+            })
     }
 
     /// Experimental: Đặt vai trò chữ.
