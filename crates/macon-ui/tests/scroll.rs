@@ -1544,6 +1544,28 @@ fn mouse_tree(h: &mut Harness<Tree>, state: ButtonState, position: Point) {
     });
 }
 
+fn arrow_down(h: &mut Harness<App>, state: ButtonState, repeat: bool) {
+    h.send(PlatformEvent::key(
+        Key::Named(NamedKey::ArrowDown),
+        state,
+        repeat,
+        Modifiers::default(),
+    ));
+}
+
+#[test]
+fn a_held_key_stops_scrolling_once_the_scroll_view_is_disabled() {
+    let mut h = focused_sv();
+    arrow_down(&mut h, ButtonState::Pressed, false);
+    assert_eq!(offset(&h), line());
+    h.app_mut().disabled = true;
+    h.render();
+    assert_eq!(h.focused(), None, "vô hiệu thì mất focus");
+    arrow_down(&mut h, ButtonState::Pressed, true);
+    assert_eq!(offset(&h), line(), "lần lặp không cuộn widget đã vô hiệu");
+    arrow_down(&mut h, ButtonState::Released, false);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Bench (R0-BENCH, cây 100 / 1.000 / 10.000 widget có ScrollView)
 // ---------------------------------------------------------------------------------------------

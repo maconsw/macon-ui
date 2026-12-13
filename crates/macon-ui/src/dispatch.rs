@@ -1251,9 +1251,12 @@ fn route_key_repeat<Msg: Clone>(
             Routed::consumed()
         }
         KeyDest::Widget(target) => {
-            // Giữ mũi tên/PageDown trên `ScrollView` thì cuộn tiếp (nút thì lần lặp bị nuốt).
+            // Giữ mũi tên/PageDown trên `ScrollView` thì cuộn tiếp (nút thì lần lặp bị nuốt). Đích được tra trong chỉ
+            // mục của khung đã chốt và phải còn nhận input: vô hiệu hay vùng rỗng (bị ẩn/cắt hết) thì dừng.
             let index = env.index;
             if let Some(node) = index.node(target)
+                && !node.disabled
+                && !node.empty
                 && matches!(node.behavior, Behavior::Scroll)
                 && handles_key(node, key, modifiers)
             {
