@@ -76,6 +76,7 @@ giá trị cũ sau khi khoá mới đã thay nó cũng chạy lại, vì cache c
 | K6 (T-C4, cùng khuôn K1–K7) | Đổi thế hệ ⇒ painter chạy **đúng một lần** nữa; không đổi ⇒ không; giá trị nhỏ hơn hoặc đã thấy cũng là "khác" | `tests/canvas.rs`: `k6_a_different_text_generation_runs_the_painter_again`, `an_unchanged_text_generation_never_runs_the_painter` |
 | K2–K6 cùng nhau | Painter chạy **khi và chỉ khi** bộ `(paint_key, rect, scale, theme, thế hệ chữ)` khác bộ của lần chạy gần nhất | `tests/canvas.rs`: `random_input_changes_call_the_painter_exactly_when_the_input_tuple_changes` (mô hình tham chiếu ngẫu nhiên: 8 hạt × 300 bước, mỗi bước đổi 0–2 đầu vào trong 5, thế hệ lấy từ `{0, 1, 2, 7, u64::MAX}`; đòi có > 100 lần đổi thế hệ để mô hình không rỗng). Không có mô hình cache ngẫu nhiên nào có sẵn để mở rộng (`canvas_model.rs` là mô hình sự kiện), nên đây là mô hình mới, nhỏ |
 | Đường thật | Font đổi bằng `Context::set_font_config` **thật** (engine headless, đồng hồ ảo, không GPU) ⇒ thế hệ của engine tăng, `UiApp` thấy, painter chạy lại đúng một lần ở khung của lần đổi; các `Resized` cùng cỡ ở giữa không chạy painter | `tests/canvas_textgen.rs`: `k6_a_real_font_change_runs_the_painter_once_and_idle_resizes_do_not`, `k6_without_a_font_change_the_painter_runs_once` |
+| `UiApp` tự xin khung, dựng lại và chạy lại painter khi thế hệ đổi (tách khỏi `Resized`) | Thế hệ host đổi rồi tới một sự kiện KHÔNG tự xin khung hay đặt cờ dựng lại (`PointerMoved` ra ngoài mọi widget): (a) `host.request_redraw()` được phát, (b) khung kế dựng lại `view` và layout (đo chữ lại), (c) painter chạy lại đúng một lần; thế hệ đứng yên thì cả ba không xảy ra | `tests/text_generation_observe.rs`: `a_changed_generation_asks_for_a_frame`, `a_changed_generation_rebuilds_view_and_layout`, `a_changed_generation_runs_the_painter_again`, đối chứng `an_unchanged_generation_with_a_quiet_event_does_nothing` |
 
 Test đường thật cần font hệ thống như `tests/headless_scripted.rs` (thiếu font: in `SKIPPED`, trừ khi đặt `MACON_REQUIRE_GPU` thì
 là lỗi). Chạy ở home1 (có font): thật sự chạy, không `SKIPPED`. Thế hệ engine ở đó đi `0 → 1 → 2` qua hai lần
@@ -90,6 +91,14 @@ là lỗi). Chạy ở home1 (có font): thật sự chạy, không `SKIPPED`. T
    `an_unchanged_...` và `k6_without_...` vẫn xanh đúng như mong đợi (chúng không đổi thế hệ).
 2. Ở `app.rs::paint_tree` bỏ `.with_text_generation(self.text_generation)` (khoá đúng nhưng `UiApp` không nối dây):
    `k6_a_real_font_change_...` **đỏ** với cùng số liệu như trên (test ở mức khoá không thấy lỗi này, test đường thật thấy).
+3. Ở `app.rs::observe_text_generation` (test mới `tests/text_generation_observe.rs`, `FakeHost` có thế hệ chỉnh được, sự kiện
+   kế là `PointerMoved` ra ngoài mọi widget; không dùng `FocusChanged`, `Timer`, phím vì chúng qua `UiApp::forward` vốn luôn
+   đặt cờ dựng lại). Ba đột biến riêng, mỗi cái chỉ làm đỏ đúng một test (đã chạy ở home1, hoàn lại sau mỗi lần):
+   bỏ `self.dirty = true` ⇒ `a_changed_generation_rebuilds_view_and_layout` **đỏ**, ba test còn lại xanh; bỏ
+   `host.request_redraw()` ⇒ `a_changed_generation_asks_for_a_frame` **đỏ**, ba còn lại xanh; bỏ bộ đếm
+   `self.text_generation += 1` ⇒ `a_changed_generation_runs_the_painter_again` **đỏ**, ba còn lại xanh. Lý do cần test này:
+   `tests/canvas_textgen.rs` đổi font ngay trước một `Resized`, nhánh `Resized` tự đánh dấu dựng lại và xin khung, nên hai
+   đột biến đầu không làm nó đỏ.
 
 ## Ngân sách
 
