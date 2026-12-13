@@ -139,8 +139,13 @@ fn ui_app_runs_the_whole_pipeline_on_the_real_context_without_drawing() {
         }
     }
     let views = Arc::new(Mutex::new(0));
+    // Kết quả thật của pipeline, chụp sau mỗi `RedrawRequested` (app bị `headless::run` lấy mất quyền sở hữu):
+    // `(view_count, số nút layout, lỗi dựng/vẽ)`. `view_count` tăng TRƯỚC `reconcile` và `layout` nên chỉ
+    // đếm `view` thì không chứng minh được khung dựng thành công.
+    type Snapshot = Option<(usize, usize, Option<String>)>;
+    let frame: Arc<Mutex<Snapshot>> = Arc::default();
     // Cuối cùng một luồng đánh thức để vòng lặp thoát: dùng hẹn giờ qua wrapper `App`.
-    struct Wrapper<A: Ui>(UiApp<A>, Wakers, bool)
+    struct Wrapper<A: Ui>(UiApp<A>, Wakers, bool, Arc<Mutex<Snapshot>>)
     where
         A::Msg: Clone + 'static;
     impl<A: Ui> macon_ui::engine::platform::App for Wrapper<A>
@@ -153,7 +158,18 @@ fn ui_app_runs_the_whole_pipeline_on_the_real_context_without_drawing() {
                 self.2 = true;
                 spawn_waker(ctx.proxy(), &self.1, Duration::ZERO);
             }
+            let redraw = matches!(event, PlatformEvent::RedrawRequested);
             self.0.handle(event, ctx);
+            if redraw {
+                // `paint` luôn chạy trong khung này và lỗi của nó cũng vào `last_error`: `None` nghĩa là
+                // view → reconcile → layout → paint đều thành công. (`with_draw(false)` nên không có
+                // `DisplayList` để kiểm.)
+                *self.3.lock().unwrap() = Some((
+                    self.0.view_count(),
+                    self.0.layout().len(),
+                    self.0.last_error().map(ToString::to_string),
+                ));
+            }
         }
     }
     let wakers: Wakers = Arc::default();
@@ -164,10 +180,14 @@ fn ui_app_runs_the_whole_pipeline_on_the_real_context_without_drawing() {
         .with_draw(false),
         wakers.clone(),
         false,
+        frame.clone(),
     );
     if run_or_skip(app).is_none() {
         return;
     }
     join_wakers(&wakers);
     assert_eq!(*views.lock().unwrap(), 1, "đúng một lần dựng view");
+    let frame = frame.lock().unwrap().clone().expect("chưa có khung nào");
+    // Cột + nhãn: reconcile đã dựng id và layout đã đặt cả hai nút.
+    assert_eq!(frame, (1, 2, None), "pipeline phải dựng khung không lỗi");
 }
