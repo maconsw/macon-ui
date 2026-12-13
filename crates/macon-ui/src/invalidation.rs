@@ -312,12 +312,15 @@ fn classify_tab_bar<Msg>(old: &TabBar<Msg>, new: &TabBar<Msg>) -> Invalidation {
     let TabBar {
         tabs: old_tabs,
         selected: old_selected,
+        // Suy ra từ `selected` và `tabs` (cả hai đã được so): không cần so riêng.
+        selected_index: _,
         min_width: old_min,
         max_width: old_max,
     } = old;
     let TabBar {
         tabs: new_tabs,
         selected: new_selected,
+        selected_index: _,
         min_width: new_min,
         max_width: new_max,
     } = new;
@@ -742,6 +745,8 @@ mod tests {
                 let TabBar {
                     tabs: _,
                     selected: _,
+                    // Suy ra từ `selected` và `tabs`, không phải thuộc tính riêng.
+                    selected_index: _,
                     min_width: _,
                     max_width: _,
                 } = bar;

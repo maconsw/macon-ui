@@ -11,8 +11,9 @@
 //!   hoặc `Fixed`.
 //! - Mỗi tab rộng `clamp(rộng_thanh / số_tab, min_width, max_width)`. Khi `số_tab × min_width` vượt bề rộng
 //!   thanh thì tab giữ `min_width` và thanh **cuộn ngang**: hai nút ◂ / ▸ (rộng `controls.min_target` = 24 dp,
-//!   cao bằng thanh) nằm ở hai đầu, vùng giữa là dải tab. Độ lệch cuộn là `WidgetState::scroll_offset` của
-//!   node (dp, ngang), luôn được kẹp vào `[0, max_scroll]` khi dùng.
+//!   cao bằng thanh) nằm ở hai đầu, vùng giữa là dải tab; thanh hẹp hơn `3 × min_target` không có nút cuộn (dải tab
+//!   là cả thanh, cuộn bằng con lăn và bàn phím). Độ lệch cuộn là `WidgetState::scroll_offset` của node (dp,
+//!   ngang), luôn được kẹp vào `[0, max_scroll]` khi dùng.
 //! - Chỉ các tab giao với dải tab được vẽ và được tìm khi hit-test (O(số tab thấy được), không phải O(số tab)).
 //! - Mọi cạnh tab nằm trên lưới pixel; hai tab kề nhau dùng chung cạnh (không khe hở, không chồng).
 //!
@@ -24,7 +25,7 @@
 //! | tab chọn | nền `surface` **và** vạch dưới 2 dp `primary` (không chỉ khác màu); chữ `on_surface` |
 //! | tab khác | trong suốt, chữ `text_secondary`; có lớp hover `on_surface` khi được báo hover |
 //! | huy hiệu trạng thái | icon (`StatusBadge::icon`) và chữ ngắn (nếu có) cùng màu `StatusBadge::color` |
-//! | nút đóng | `Icon::Close`, chỉ hiện ở tab đang chọn hoặc đang hover; vùng bấm ≥ 24×24 dp |
+//! | nút đóng | `Icon::Close`, chỉ hiện ở tab đang chọn hoặc đang hover, khi nằm trọn trong dải tab ([`TabBar::close_visible`], hit-test dùng cùng điều kiện); vùng bấm ≥ 24×24 dp |
 //! | nút cuộn | glyph ◂ / ▸ `text_secondary`; nút ở đầu không cuộn thêm được thì **không vẽ** và không bấm được |
 //!
 //! Nhãn không có dấu "…": paint không có số đo chữ, nên nhãn dài bị **cắt** theo vùng nhãn của tab (clip).
@@ -160,6 +161,9 @@ impl<Msg> Tab<Msg> {
 pub struct TabBar<Msg> {
     pub(crate) tabs: Vec<Tab<Msg>>,
     pub(crate) selected: Option<TabKey>,
+    /// Chỉ số của tab đầu có khoá `selected`, tính **một lần** ở [`TabBar::selected`] (dựng `view` vốn đã
+    /// O(số tab)) để vẽ, hit-test và bàn phím đọc O(1).
+    pub(crate) selected_index: Option<usize>,
     pub(crate) min_width: f32,
     pub(crate) max_width: f32,
 }
@@ -170,15 +174,19 @@ impl<Msg> TabBar<Msg> {
         Self {
             tabs,
             selected: None,
+            selected_index: None,
             min_width: DEFAULT_MIN_WIDTH,
             max_width: DEFAULT_MAX_WIDTH,
         }
     }
 
-    /// Experimental: Chọn tab có khoá `key` (khoá không khớp tab nào thì không tab nào được chọn).
+    /// Experimental: Chọn tab có khoá `key` (khoá không khớp tab nào thì không tab nào được chọn). Tìm chỉ số
+    /// của tab ngay tại đây (O(số tab), một lần mỗi lần dựng); mọi lần đọc sau là O(1).
     #[must_use]
     pub fn selected(mut self, key: impl Into<TabKey>) -> Self {
-        self.selected = Some(key.into());
+        let key = key.into();
+        self.selected_index = self.tabs.iter().position(|t| t.key == key);
+        self.selected = Some(key);
         self
     }
 
@@ -202,10 +210,21 @@ impl<Msg> TabBar<Msg> {
         self.selected.as_ref()
     }
 
-    /// Experimental: Chỉ số của tab được chọn (tab đầu có khoá khớp), `None` nếu không có.
+    /// Experimental: Chỉ số của tab được chọn (tab đầu có khoá khớp), `None` nếu không có. O(1): đã tính ở
+    /// [`TabBar::selected`].
     pub fn selected_index(&self) -> Option<usize> {
-        let key = self.selected.as_ref()?;
-        self.tabs.iter().position(|t| &t.key == key)
+        self.selected_index
+    }
+
+    /// Experimental: Nút đóng của tab `index` có **hiện** không: tab đóng được, đang chọn hoặc đang được trỏ
+    /// (`hovered`), và nút nằm trọn trong dải tab của `strip`. Vẽ và hit-test dùng chung điều kiện này: nút không
+    /// hiện thì nhấp nút chính vào chỗ của nó là nhấp vào thân tab (chọn). Đóng bằng Delete (tab đang chọn) và
+    /// nhấp giữa không phụ thuộc điều kiện này.
+    pub fn close_visible(&self, strip: &TabStrip, index: usize, hovered: Option<usize>) -> bool {
+        let closable = self.tabs.get(index).is_some_and(|t| t.on_close.is_some());
+        closable
+            && (self.selected_index == Some(index) || hovered == Some(index))
+            && strip.close_inside(index)
     }
 
     /// Experimental: Hình học của thanh khi vẽ trong `rect` với độ lệch cuộn `scroll_offset` (xem
@@ -271,12 +290,18 @@ pub enum TabResponse<Msg> {
 
 impl<Msg: Clone> TabBar<Msg> {
     /// Experimental: Vùng bấm tại `position` (dp, cùng hệ toạ độ với `strip`). `None` nếu ngoài thanh, ở vùng
-    /// trống, hoặc ở nút cuộn không dùng được.
-    pub fn hit_test(&self, strip: &TabStrip, position: Point) -> Option<TabHit> {
+    /// trống, hoặc ở nút cuộn không dùng được. `hovered` là tab đang được vẽ ở trạng thái hover (như ở vẽ):
+    /// [`TabHit::Close`] chỉ khi nút đóng đang hiện ([`TabBar::close_visible`]).
+    pub fn hit_test(
+        &self,
+        strip: &TabStrip,
+        position: Point,
+        hovered: Option<usize>,
+    ) -> Option<TabHit> {
         if !strip.bar.contains(position) {
             return None;
         }
-        if strip.overflow {
+        if strip.buttons {
             if strip.prev_button().contains(position) {
                 return strip.can_scroll_prev().then_some(TabHit::ScrollPrev);
             }
@@ -284,41 +309,28 @@ impl<Msg: Clone> TabBar<Msg> {
                 return strip.can_scroll_next().then_some(TabHit::ScrollNext);
             }
         }
-        if !strip.strip.contains(position) || strip.tab_width <= 0.0 || strip.count == 0 {
-            return None;
-        }
-        let guess = ((position.x - strip.strip.origin.x + strip.scroll) / strip.tab_width).floor();
-        let guess = if guess.is_finite() && guess >= 0.0 {
-            (guess as usize).min(strip.count - 1)
-        } else {
-            0
-        };
-        // Cạnh tab đã snap có thể lệch khỏi phép chia thuần tới 1 pixel: xét cả hai lân cận.
-        let index = [Some(guess), guess.checked_sub(1), guess.checked_add(1)]
-            .into_iter()
-            .flatten()
-            .filter(|&i| i < strip.count)
-            .find(|&i| strip.tab_rect(i).contains(position))?;
-        let closable = self.tabs.get(index).is_some_and(|t| t.on_close.is_some());
-        if closable && strip.close_rect(index).contains(position) {
+        let index = strip.tab_at(position)?;
+        if self.close_visible(strip, index, hovered) && strip.close_rect(index).contains(position) {
             Some(TabHit::Close(index))
         } else {
             Some(TabHit::Tab(index))
         }
     }
 
-    /// Experimental: Một cú nhấp hoàn chỉnh (nhấn rồi nhả tại cùng vị trí) bằng `button` tại `position`.
+    /// Experimental: Một cú nhấp hoàn chỉnh (nhấn rồi nhả tại cùng vị trí) bằng `button` tại `position`;
+    /// `hovered` như ở [`TabBar::hit_test`].
     ///
-    /// - Nút chính: thân tab → chọn; nút đóng → đóng (không chọn); nút cuộn → cuộn một tab.
-    /// - Nút giữa: đóng tab dưới con trỏ nếu đóng được (kể cả khi trỏ vào nút đóng).
+    /// - Nút chính: thân tab → chọn; nút đóng đang hiện → đóng (không chọn); nút cuộn → cuộn một tab.
+    /// - Nút giữa: đóng tab dưới con trỏ nếu đóng được (kể cả khi trỏ vào chỗ nút đóng, hiện hay không).
     /// - Nút khác: không xử lý.
     pub fn click(
         &self,
         strip: &TabStrip,
         position: Point,
         button: PointerButton,
+        hovered: Option<usize>,
     ) -> TabResponse<Msg> {
-        let Some(hit) = self.hit_test(strip, position) else {
+        let Some(hit) = self.hit_test(strip, position, hovered) else {
             return TabResponse::Ignored;
         };
         match (button, hit) {
@@ -328,10 +340,10 @@ impl<Msg: Clone> TabBar<Msg> {
                 self.close(index)
             }
             (PointerButton::Primary, TabHit::ScrollPrev) => {
-                scroll_to(strip, strip.scroll - strip.tab_width)
+                scroll_to(strip, f64::from(strip.scroll) - f64::from(strip.tab_width))
             }
             (PointerButton::Primary, TabHit::ScrollNext) => {
-                scroll_to(strip, strip.scroll + strip.tab_width)
+                scroll_to(strip, f64::from(strip.scroll) + f64::from(strip.tab_width))
             }
             _ => TabResponse::Ignored,
         }
@@ -380,7 +392,11 @@ impl<Msg: Clone> TabBar<Msg> {
         if !strip.overflow || amount == 0.0 {
             return TabResponse::Ignored;
         }
-        scroll_to(strip, strip.scroll + amount * unit)
+        // f64: `f32::MAX × 48` không tràn thành vô cực (vô cực sẽ bị kẹp sai hướng).
+        scroll_to(
+            strip,
+            f64::from(strip.scroll) + f64::from(amount) * f64::from(unit),
+        )
     }
 
     fn select(&self, index: usize) -> TabResponse<Msg> {
@@ -407,9 +423,17 @@ impl<Msg: Clone> TabBar<Msg> {
     }
 }
 
-/// `Scroll(offset)` với `offset` kẹp vào `[0, max_scroll]`; `Ignored` nếu không đổi.
-fn scroll_to<Msg>(strip: &TabStrip, wanted: f32) -> TabResponse<Msg> {
-    let next = strip.clamp_scroll(wanted);
+/// `Scroll(offset)` với `offset` kẹp vào `[0, max_scroll]`; `Ignored` nếu không đổi. `wanted` là f64 hữu hạn
+/// (độ lệch f32 cộng một bước f32), kẹp **trước** khi đổi về f32 nên bước rất lớn vẫn đi đúng hướng.
+fn scroll_to<Msg>(strip: &TabStrip, wanted: f64) -> TabResponse<Msg> {
+    let max = f64::from(strip.max_scroll);
+    let next = if wanted.is_nan() || wanted <= 0.0 {
+        0.0
+    } else if wanted >= max {
+        strip.max_scroll
+    } else {
+        wanted as f32
+    };
     if (next - strip.scroll).abs() <= SCROLL_EPS {
         TabResponse::Ignored
     } else {
@@ -445,6 +469,8 @@ pub struct TabStrip {
     scroll: f32,
     max_scroll: f32,
     overflow: bool,
+    /// Có hai nút cuộn (tràn **và** đủ chỗ, xem [`TabStrip::compute`]).
+    buttons: bool,
     count: usize,
     button_width: f32,
     pad: f32,
@@ -467,6 +493,10 @@ pub(crate) struct TabSlots {
 impl TabStrip {
     /// Experimental: Tính hình học cho `count` tab trong `bar` (hình chữ nhật của node, dp), bề rộng tab trong
     /// `[min_width, max_width]` và độ lệch cuộn `scroll_offset` (được kẹp). Không panic với đầu vào bất kỳ.
+    ///
+    /// Khi tràn, hai nút cuộn (mỗi nút rộng `min_target`) chỉ có nếu thanh rộng ít nhất `3 × min_target`, tức
+    /// còn một dải tab ít nhất `min_target`; hai nút vì thế không bao giờ chồng nhau. Thanh hẹp hơn không có nút
+    /// cuộn: dải tab là cả thanh, cuộn bằng con lăn và bàn phím (chọn tab thì tab được đưa vào khung).
     pub fn compute(
         bar: Rect,
         count: usize,
@@ -489,15 +519,19 @@ impl TabStrip {
         let max_w = positive_or(max_width, DEFAULT_MAX_WIDTH).max(min_w);
         let width = bar.size.width;
         let overflow = count as f32 * min_w > width + SCROLL_EPS;
+        let buttons = overflow && width + SCROLL_EPS >= 3.0 * min_target;
         let (strip, tab_width, max_scroll) = if count == 0 {
             (bar, 0.0, 0.0)
         } else if overflow {
-            let strip_w = (width - 2.0 * min_target).max(0.0);
+            let inset = if buttons { min_target } else { 0.0 };
+            let strip_w = (width - 2.0 * inset).max(0.0);
             let strip = Rect::new(
-                Point::new(bar.origin.x + min_target.min(width), bar.origin.y),
+                Point::new(bar.origin.x + inset, bar.origin.y),
                 Size::new(strip_w, bar.size.height),
             );
-            (strip, min_w, (count as f32 * min_w - strip_w).max(0.0))
+            // Luôn hữu hạn (rất nhiều tab rất rộng cho tích vô cực): độ lệch cuộn đã kẹp cũng hữu hạn.
+            let max_scroll = (count as f32 * min_w - strip_w).clamp(0.0, f32::MAX);
+            (strip, min_w, max_scroll)
         } else {
             (bar, (width / count as f32).clamp(min_w, max_w), 0.0)
         };
@@ -511,6 +545,7 @@ impl TabStrip {
             scroll: 0.0,
             max_scroll,
             overflow,
+            buttons,
             count,
             button_width: min_target,
             pad: finite(theme.spacing.sm).max(0.0),
@@ -554,14 +589,25 @@ impl TabStrip {
         self.overflow
     }
 
+    /// Experimental: Có hai nút cuộn ◂ ▸ không: tràn **và** thanh rộng ít nhất `3 × min_target` (xem
+    /// [`TabStrip::compute`]).
+    pub fn has_scroll_buttons(&self) -> bool {
+        self.buttons
+    }
+
     /// Experimental: Số tab.
     pub fn count(&self) -> usize {
         self.count
     }
 
-    /// Experimental: Kẹp `offset` vào `[0, max_scroll]` (không hữu hạn thành 0).
+    /// Experimental: Kẹp `offset` vào `[0, max_scroll]` theo hướng: `+∞` thành `max_scroll`, `-∞` thành 0,
+    /// `NaN` thành 0.
     pub fn clamp_scroll(&self, offset: f32) -> f32 {
-        finite(offset).max(0.0).min(self.max_scroll)
+        if offset.is_nan() {
+            0.0
+        } else {
+            offset.max(0.0).min(self.max_scroll)
+        }
     }
 
     /// Experimental: Cuộn sang trái được không.
@@ -574,20 +620,24 @@ impl TabStrip {
         self.overflow && self.scroll < self.max_scroll - SCROLL_EPS
     }
 
-    /// Experimental: Nút ◂ (chỉ có nghĩa khi [`overflow`](Self::overflow)).
+    /// Experimental: Nút ◂; rỗng (kích thước 0, không chứa điểm nào) khi không có nút cuộn
+    /// ([`has_scroll_buttons`](Self::has_scroll_buttons)).
     pub fn prev_button(&self) -> Rect {
+        if !self.buttons {
+            return self.empty_rect();
+        }
         Rect::new(
             self.bar.origin,
-            Size::new(
-                self.button_width.min(self.bar.size.width),
-                self.bar.size.height,
-            ),
+            Size::new(self.button_width, self.bar.size.height),
         )
     }
 
-    /// Experimental: Nút ▸ (chỉ có nghĩa khi [`overflow`](Self::overflow)).
+    /// Experimental: Nút ▸; rỗng khi không có nút cuộn.
     pub fn next_button(&self) -> Rect {
-        let w = self.button_width.min(self.bar.size.width);
+        if !self.buttons {
+            return self.empty_rect();
+        }
+        let w = self.button_width;
         Rect::new(
             Point::new(
                 self.bar.origin.x + self.bar.size.width - w,
@@ -597,15 +647,29 @@ impl TabStrip {
         )
     }
 
+    /// Hình chữ nhật rỗng ở đầu dải tab (kết quả của chỉ số ngoài phạm vi, nút không có).
+    fn empty_rect(&self) -> Rect {
+        Rect::new(
+            Point::new(self.strip.origin.x, self.bar.origin.y),
+            Size::new(0.0, 0.0),
+        )
+    }
+
     fn snap(&self, v: f32) -> f32 {
         snap_to_pixel(v, self.scale)
     }
 
     /// Experimental: Hình chữ nhật của tab `index` (có thể nằm ngoài dải tab khi đang cuộn: người vẽ phải clip
-    /// theo [`strip_rect`](Self::strip_rect)).
+    /// theo [`strip_rect`](Self::strip_rect)). `index >= count` (kể cả `usize::MAX`) cho hình chữ nhật **rỗng**
+    /// (kích thước 0, không chứa điểm nào).
     pub fn tab_rect(&self, index: usize) -> Rect {
-        let left = self.strip.origin.x + index as f32 * self.tab_width - self.scroll;
-        let right = self.strip.origin.x + (index + 1) as f32 * self.tab_width - self.scroll;
+        if index >= self.count {
+            return self.empty_rect();
+        }
+        // Tính trên f32 (không `index + 1` trên usize): chỉ số đã nhỏ hơn `count` nên không tràn.
+        let i = index as f32;
+        let left = self.strip.origin.x + i * self.tab_width - self.scroll;
+        let right = self.strip.origin.x + (i + 1.0) * self.tab_width - self.scroll;
         let (x0, x1) = (self.snap(left), self.snap(right));
         Rect::new(
             Point::new(x0, self.bar.origin.y),
@@ -613,9 +677,45 @@ impl TabStrip {
         )
     }
 
+    /// Experimental: Chỉ số tab có thân chứa `position`, chỉ xét **trong dải tab** (phần tab bị cuộn ra ngoài dải
+    /// hay nằm dưới nút cuộn không nhận click). `None` ở nút cuộn, vùng trống hoặc ngoài thanh. O(1).
+    pub fn tab_at(&self, position: Point) -> Option<usize> {
+        if !self.strip.contains(position) || self.tab_width <= 0.0 || self.count == 0 {
+            return None;
+        }
+        let guess = ((position.x - self.strip.origin.x + self.scroll) / self.tab_width).floor();
+        let guess = if guess.is_finite() && guess >= 0.0 {
+            (guess as usize).min(self.count - 1)
+        } else {
+            0
+        };
+        // Cạnh tab đã snap có thể lệch khỏi phép chia thuần tới 1 pixel: xét cả hai lân cận.
+        [Some(guess), guess.checked_sub(1), guess.checked_add(1)]
+            .into_iter()
+            .flatten()
+            .filter(|&i| i < self.count)
+            .find(|&i| self.tab_rect(i).contains(position))
+    }
+
+    /// Nút đóng của tab `index` nằm trọn trong dải tab theo chiều ngang (nút lộ một phần thì không hiện, không
+    /// bấm được: tránh đóng nhầm một tab gần như bị cuộn khuất).
+    fn close_inside(&self, index: usize) -> bool {
+        let close = self.close_rect(index);
+        let (lo, hi) = (
+            self.strip.origin.x,
+            self.strip.origin.x + self.strip.size.width,
+        );
+        close.size.width > 0.0
+            && close.origin.x >= lo - SCROLL_EPS
+            && close.origin.x + close.size.width <= hi + SCROLL_EPS
+    }
+
     /// Experimental: Nút đóng của tab `index`: hình vuông cạnh `controls.tab_close_size` (không nhỏ hơn
-    /// `min_target`), sát mép phải tab, căn giữa theo chiều dọc.
+    /// `min_target`), sát mép phải tab, căn giữa theo chiều dọc. Rỗng nếu `index >= count`.
     pub fn close_rect(&self, index: usize) -> Rect {
+        if index >= self.count {
+            return self.empty_rect();
+        }
         let tab = self.tab_rect(index);
         let side = self.close_side;
         let x1 = self.snap(tab.origin.x + tab.size.width - self.gap);
@@ -816,7 +916,7 @@ pub(crate) fn paint<Msg>(
             }
         }
         if let Some(close) = slots.close
-            && (is_selected || is_hovered)
+            && bar.close_visible(&strip, index, hovered)
         {
             let color = fade(painter, colors.on_surface);
             let side = strip.icon.min(close.size.width).min(close.size.height);
@@ -870,7 +970,7 @@ pub(crate) fn paint<Msg>(
 
     // Lượt 3: nút cuộn (nút không dùng được thì không vẽ).
     painter.set_clip(ctx.node.clip);
-    if strip.overflow() {
+    if strip.has_scroll_buttons() {
         let color = fade(painter, colors.text_secondary);
         let side = strip.icon;
         let next_glyph = Icon::ChevronRight.glyph().unwrap_or(NEXT_GLYPH_FALLBACK);
@@ -948,15 +1048,40 @@ mod tests {
                     for scroll in [nan, inf, -inf, 1e30] {
                         let strip = TabStrip::compute(rect(w), count, lo, hi, scroll, &theme, nan);
                         let _ = strip.visible_range();
-                        let _ = strip.tab_rect(count);
-                        let _ = strip.close_rect(count);
-                        let _ = strip.reveal(count);
+                        for index in [count, usize::MAX] {
+                            assert_eq!(strip.tab_rect(index).size, Size::new(0.0, 0.0));
+                            assert_eq!(strip.close_rect(index).size, Size::new(0.0, 0.0));
+                            let _ = strip.reveal(index);
+                        }
+                        assert!(strip.scroll().is_finite() && strip.max_scroll().is_finite());
                         let b = bar(count);
-                        let _ = b.hit_test(&strip, Point::new(nan, nan));
+                        let _ = b.hit_test(&strip, Point::new(nan, nan), Some(usize::MAX));
+                        let _ = b.close_visible(&strip, usize::MAX, Some(usize::MAX));
                     }
                 }
             }
         }
+    }
+
+    #[test]
+    fn huge_tab_counts_and_widths_keep_the_scroll_finite() {
+        let theme = Theme::light();
+        let strip = TabStrip::compute(
+            rect(600.0),
+            usize::MAX,
+            1.0e38,
+            1.0e38,
+            f32::INFINITY,
+            &theme,
+            1.0,
+        );
+        assert!(strip.overflow());
+        assert_eq!(strip.max_scroll(), f32::MAX);
+        assert_eq!(strip.scroll(), f32::MAX, "+∞ kẹp theo hướng về cuối");
+        // Không panic (toạ độ có thể không hữu hạn ở cỡ này).
+        let _ = strip.tab_rect(usize::MAX - 1);
+        let _ = strip.close_rect(usize::MAX - 1);
+        let _ = strip.visible_range();
     }
 
     #[test]

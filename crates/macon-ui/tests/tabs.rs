@@ -444,9 +444,9 @@ fn click_on_a_tab_selects_it_and_emits_on_select() {
     let bar = scene.bar();
     // Vùng nhãn của tab 3 (xa nút đóng).
     let target = Point::new(strip.tab_rect(2).origin.x + 20.0, 18.0);
-    assert_eq!(bar.hit_test(&strip, target), Some(TabHit::Tab(2)));
+    assert_eq!(bar.hit_test(&strip, target, None), Some(TabHit::Tab(2)));
     assert_eq!(
-        bar.click(&strip, target, PointerButton::Primary),
+        bar.click(&strip, target, PointerButton::Primary, None),
         TabResponse::Select {
             index: 2,
             msg: select("t3")
@@ -455,7 +455,7 @@ fn click_on_a_tab_selects_it_and_emits_on_select() {
     // Nhấp lại tab đang chọn vẫn phát on_select (app idempotent).
     let on_selected = Point::new(strip.tab_rect(1).origin.x + 20.0, 18.0);
     assert_eq!(
-        bar.click(&strip, on_selected, PointerButton::Primary),
+        bar.click(&strip, on_selected, PointerButton::Primary, None),
         TabResponse::Select {
             index: 1,
             msg: select("t2")
@@ -468,18 +468,85 @@ fn click_on_the_close_button_emits_on_close_and_never_on_select() {
     let scene = Scene::light(three_tabs(), 600.0);
     let strip = scene.strip();
     let bar = scene.bar();
-    for (index, key) in [(1usize, "t2"), (2, "t3")] {
+    // Tab 2 (t2) đang chọn: nút hiện dù không hover. Tab 3 (t3) không chọn: nút hiện khi được trỏ tới.
+    for (index, key, hovered) in [(1usize, "t2", None), (1, "t2", Some(2)), (2, "t3", Some(2))] {
         let target = centre(strip.close_rect(index));
-        assert_eq!(bar.hit_test(&strip, target), Some(TabHit::Close(index)));
+        assert!(bar.close_visible(&strip, index, hovered));
         assert_eq!(
-            bar.click(&strip, target, PointerButton::Primary),
+            bar.hit_test(&strip, target, hovered),
+            Some(TabHit::Close(index))
+        );
+        assert_eq!(
+            bar.click(&strip, target, PointerButton::Primary, hovered),
             TabResponse::Close {
                 index,
                 msg: close(key)
             },
-            "tab {index}"
+            "tab {index}, hover {hovered:?}"
         );
     }
+}
+
+/// Codex tabs-r1 #1: nút đóng chỉ bấm được khi đang hiện (cùng điều kiện với vẽ).
+#[test]
+fn a_primary_click_where_a_hidden_close_button_would_be_selects_the_tab() {
+    let scene = Scene::light(three_tabs(), 600.0);
+    let strip = scene.strip();
+    let bar = scene.bar();
+    // Tab 3 (t3) đóng được nhưng không chọn, không hover: nút đóng không vẽ, chỗ đó là thân tab.
+    let spot = centre(strip.close_rect(2));
+    for hovered in [None, Some(0), Some(1)] {
+        assert!(!bar.close_visible(&strip, 2, hovered));
+        assert_eq!(bar.hit_test(&strip, spot, hovered), Some(TabHit::Tab(2)));
+        assert_eq!(
+            bar.click(&strip, spot, PointerButton::Primary, hovered),
+            TabResponse::Select {
+                index: 2,
+                msg: select("t3")
+            }
+        );
+        // Nhấp giữa vẫn đóng (không phụ thuộc nút hiện hay không).
+        assert_eq!(
+            bar.click(&strip, spot, PointerButton::Middle, hovered),
+            TabResponse::Close {
+                index: 2,
+                msg: close("t3")
+            }
+        );
+    }
+    // Vẽ dùng cùng điều kiện: không hover thì đúng một nút đóng (của tab chọn), như
+    // `close_button_shows_only_on_the_selected_tab_when_nothing_is_hovered`.
+    let glyph = Icon::Close.glyph().expect("× là chữ");
+    assert_eq!(
+        texts(&scene.paint()).iter().filter(|t| *t == glyph).count(),
+        1
+    );
+}
+
+/// Nút đóng lộ một phần ở mép dải tab (tab bị cuộn khuất một phần) không hiện và không bấm được.
+#[test]
+fn a_close_button_cut_by_the_strip_edge_is_neither_drawn_nor_clickable() {
+    let mut scene = Scene::light(many_tabs(30).selected("t0"), 600.0);
+    // Cuộn sao cho nút đóng của tab 0 (sát mép phải tab) vắt qua mép trái dải tab.
+    let strip = scene.strip();
+    let close0 = strip.close_rect(0);
+    let cut = close0.origin.x + close0.size.width / 2.0 - strip.strip_rect().origin.x;
+    scene.set_scroll(cut);
+    let strip = scene.strip();
+    let close0 = strip.close_rect(0);
+    assert!(close0.origin.x < strip.strip_rect().origin.x);
+    assert!(close0.origin.x + close0.size.width > strip.strip_rect().origin.x);
+    assert!(!scene.bar().close_visible(&strip, 0, Some(0)));
+    let visible_half = Point::new(
+        strip.strip_rect().origin.x + 1.0,
+        close0.origin.y + close0.size.height / 2.0,
+    );
+    assert_eq!(
+        scene.bar().hit_test(&strip, visible_half, Some(0)),
+        Some(TabHit::Tab(0))
+    );
+    let glyph = Icon::Close.glyph().expect("× là chữ");
+    assert!(!texts(&scene.paint()).iter().any(|t| t == glyph));
 }
 
 #[test]
@@ -489,16 +556,19 @@ fn tab_that_cannot_close_has_no_close_hit_area() {
     let bar = scene.bar();
     // Tab 1 không đóng được: chỗ nút đóng của nó là thân tab.
     let at_close_spot = centre(strip.close_rect(0));
-    assert_eq!(bar.hit_test(&strip, at_close_spot), Some(TabHit::Tab(0)));
     assert_eq!(
-        bar.click(&strip, at_close_spot, PointerButton::Primary),
+        bar.hit_test(&strip, at_close_spot, None),
+        Some(TabHit::Tab(0))
+    );
+    assert_eq!(
+        bar.click(&strip, at_close_spot, PointerButton::Primary, None),
         TabResponse::Select {
             index: 0,
             msg: select("t1")
         }
     );
     assert_eq!(
-        bar.click(&strip, at_close_spot, PointerButton::Middle),
+        bar.click(&strip, at_close_spot, PointerButton::Middle, None),
         TabResponse::Ignored,
         "nhấp giữa trên tab không đóng được"
     );
@@ -511,7 +581,7 @@ fn middle_click_closes_a_tab_anywhere_on_it_even_when_not_selected() {
     let bar = scene.bar();
     let body = Point::new(strip.tab_rect(2).origin.x + 20.0, 18.0);
     assert_eq!(
-        bar.click(&strip, body, PointerButton::Middle),
+        bar.click(&strip, body, PointerButton::Middle, None),
         TabResponse::Close {
             index: 2,
             msg: close("t3")
@@ -519,7 +589,7 @@ fn middle_click_closes_a_tab_anywhere_on_it_even_when_not_selected() {
     );
     let on_close_button = centre(strip.close_rect(1));
     assert_eq!(
-        bar.click(&strip, on_close_button, PointerButton::Middle),
+        bar.click(&strip, on_close_button, PointerButton::Middle, None),
         TabResponse::Close {
             index: 1,
             msg: close("t2")
@@ -538,22 +608,26 @@ fn clicks_outside_tabs_and_other_buttons_are_ignored() {
         PointerButton::Other(7),
     ] {
         let on_tab = Point::new(strip.tab_rect(0).origin.x + 20.0, 18.0);
-        assert_eq!(bar.click(&strip, on_tab, button), TabResponse::Ignored);
+        assert_eq!(
+            bar.click(&strip, on_tab, button, None),
+            TabResponse::Ignored
+        );
     }
     let wide = Scene::light(three_tabs().tab_width(96.0, 100.0), 600.0);
     let wide_strip = wide.strip();
     let blank = Point::new(450.0, 18.0); // 3 × 100 = 300: phần bên phải trống
-    assert_eq!(wide.bar().hit_test(&wide_strip, blank), None);
+    assert_eq!(wide.bar().hit_test(&wide_strip, blank, None), None);
     assert_eq!(
-        wide.bar().click(&wide_strip, blank, PointerButton::Primary),
+        wide.bar()
+            .click(&wide_strip, blank, PointerButton::Primary, None),
         TabResponse::Ignored
     );
     assert_eq!(
-        bar.hit_test(&strip, Point::new(10.0, 40.0)),
+        bar.hit_test(&strip, Point::new(10.0, 40.0), None),
         None,
         "dưới thanh"
     );
-    assert_eq!(bar.hit_test(&strip, Point::new(f32::NAN, 5.0)), None);
+    assert_eq!(bar.hit_test(&strip, Point::new(f32::NAN, 5.0), None), None);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -706,6 +780,93 @@ fn wheel_scrolls_horizontally_clamped_and_leaves_a_fitting_bar_alone() {
     );
 }
 
+/// Codex tabs-r1 #6: bước cuộn cực lớn (`f32::MAX` dòng × 48 dp) không tràn thành vô cực rồi bị kẹp về 0: kẹp theo
+/// hướng, từ một độ lệch khác 0.
+#[test]
+fn huge_wheel_steps_clamp_in_their_direction() {
+    let mut scene = Scene::light(many_tabs(30), 600.0);
+    scene.set_scroll(100.0);
+    let strip = scene.strip();
+    assert_eq!(strip.scroll(), 100.0);
+    let bar = scene.bar();
+    let max = strip.max_scroll();
+    for (delta, want) in [
+        (
+            ScrollDelta::Lines {
+                x: f32::MAX,
+                y: 0.0,
+            },
+            max,
+        ),
+        (
+            ScrollDelta::Lines {
+                x: 0.0,
+                y: -f32::MAX,
+            },
+            max,
+        ),
+        (
+            ScrollDelta::Points {
+                x: f32::MAX,
+                y: 0.0,
+            },
+            max,
+        ),
+        (
+            ScrollDelta::Lines {
+                x: -f32::MAX,
+                y: 0.0,
+            },
+            0.0,
+        ),
+        (
+            ScrollDelta::Lines {
+                x: 0.0,
+                y: f32::MAX,
+            },
+            0.0,
+        ),
+        (
+            ScrollDelta::Points {
+                x: -f32::MAX,
+                y: 0.0,
+            },
+            0.0,
+        ),
+    ] {
+        assert_eq!(
+            bar.wheel(&strip, delta),
+            TabResponse::Scroll(want),
+            "{delta:?}"
+        );
+    }
+    // Độ lệch vô cực trong state cũng kẹp theo hướng (+∞ về cuối, −∞ và NaN về đầu).
+    assert_eq!(strip.clamp_scroll(f32::INFINITY), max);
+    assert_eq!(strip.clamp_scroll(f32::NEG_INFINITY), 0.0);
+    assert_eq!(strip.clamp_scroll(f32::NAN), 0.0);
+}
+
+/// Codex tabs-r1 #5: chỉ số ngoài phạm vi (kể cả `usize::MAX`) cho hình chữ nhật rỗng, không panic khi kiểm tràn.
+#[test]
+fn out_of_range_tab_indices_give_empty_rects() {
+    for (bar, width) in [
+        (many_tabs(1), 600.0),
+        (many_tabs(30), 600.0),
+        (many_tabs(0), 600.0),
+    ] {
+        let scene = Scene::light(bar, width);
+        let strip = scene.strip();
+        for index in [strip.count(), strip.count() + 1, usize::MAX] {
+            for r in [strip.tab_rect(index), strip.close_rect(index)] {
+                assert_eq!(r.size, Size::new(0.0, 0.0), "chỉ số {index}");
+                assert!(!r.contains(r.origin));
+            }
+            assert_eq!(strip.reveal(index), strip.scroll());
+            assert!(!scene.bar().close_visible(&strip, index, Some(index)));
+        }
+    }
+}
+
 #[test]
 fn scroll_buttons_step_one_tab_and_disappear_at_the_ends() {
     let mut scene = Scene::light(many_tabs(30), 600.0);
@@ -713,37 +874,42 @@ fn scroll_buttons_step_one_tab_and_disappear_at_the_ends() {
     let bar = scene.bar();
     let (prev, next) = (centre(strip.prev_button()), centre(strip.next_button()));
     // Ở đầu: ◂ không dùng được.
-    assert_eq!(bar.hit_test(&strip, prev), None);
+    assert_eq!(bar.hit_test(&strip, prev, None), None);
     assert_eq!(
-        bar.click(&strip, prev, PointerButton::Primary),
+        bar.click(&strip, prev, PointerButton::Primary, None),
         TabResponse::Ignored
     );
-    assert_eq!(bar.hit_test(&strip, next), Some(TabHit::ScrollNext));
+    assert_eq!(bar.hit_test(&strip, next, None), Some(TabHit::ScrollNext));
     assert_eq!(
-        bar.click(&strip, next, PointerButton::Primary),
+        bar.click(&strip, next, PointerButton::Primary, None),
         TabResponse::Scroll(96.0)
     );
     // Nút giữa trên nút cuộn không làm gì.
     assert_eq!(
-        bar.click(&strip, next, PointerButton::Middle),
+        bar.click(&strip, next, PointerButton::Middle, None),
         TabResponse::Ignored
     );
 
     scene.set_scroll(96.0);
     let strip = scene.strip();
     assert_eq!(
-        scene.bar().click(&strip, prev, PointerButton::Primary),
+        scene
+            .bar()
+            .click(&strip, prev, PointerButton::Primary, None),
         TabResponse::Scroll(0.0)
     );
 
     scene.set_scroll(strip.max_scroll());
     let strip = scene.strip();
     assert_eq!(
-        scene.bar().hit_test(&strip, next),
+        scene.bar().hit_test(&strip, next, None),
         None,
         "ở cuối: ▸ không dùng được"
     );
-    assert_eq!(scene.bar().hit_test(&strip, prev), Some(TabHit::ScrollPrev));
+    assert_eq!(
+        scene.bar().hit_test(&strip, prev, None),
+        Some(TabHit::ScrollPrev)
+    );
 }
 
 #[test]
@@ -794,6 +960,20 @@ fn reveal_brings_any_tab_fully_into_the_strip_with_minimal_movement() {
 // Vùng bấm, huy hiệu, hiệu năng
 // ---------------------------------------------------------------------------------------------
 
+/// Phần giao của hai hình chữ nhật theo chiều ngang (rộng 0 nếu không giao).
+fn clip_x(a: Rect, b: Rect) -> Rect {
+    let x0 = a.origin.x.max(b.origin.x);
+    let x1 = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
+    Rect::new(
+        Point::new(x0, a.origin.y),
+        Size::new((x1 - x0).max(0.0), a.size.height),
+    )
+}
+
+/// Vùng bấm **thật** (Codex tabs-r1 #3): hit-test chỉ nhận click trong dải tab, nên đo `tab_rect ∩ strip_rect`, không
+/// phải `tab_rect` nguyên vẹn. Chính sách (cùng `audit_targets` của U6): tab nằm trọn trong dải có vùng ≥ 24 dp; tab
+/// ở mép bị cuộn khuất một phần chỉ nhận click ở phần lộ ra (vùng phụ thuộc vị trí cuộn, có thể < 24 dp), và
+/// `reveal`/chọn tab đưa tab trọn vào dải; nút đóng chỉ hiện và bấm được khi nằm trọn trong dải nên luôn ≥ 24 dp.
 #[test]
 fn touch_targets_are_at_least_24_dp() {
     for scale in [1.0f32, 1.25, 1.5, 2.0] {
@@ -801,19 +981,44 @@ fn touch_targets_are_at_least_24_dp() {
             let mut scene = Scene::new(bar, 600.0, scale, Theme::light());
             let min = scene.theme.controls.min_target;
             assert!(min >= 24.0);
-            for offset in [0.0, 100.0, f32::MAX] {
+            for offset in [0.0, 80.0, 100.0, 1234.5, f32::MAX] {
                 scene.set_scroll(offset);
                 let strip = scene.strip();
+                let view = strip.strip_rect();
                 for i in strip.visible_range() {
                     let tab = strip.tab_rect(i);
+                    let live = clip_x(tab, view);
                     assert!(
                         tab.size.width >= min && tab.size.height >= min,
                         "tab {i} @{scale}"
                     );
-                    if scene.bar().tabs()[i].on_close.is_some() {
+                    let whole = (live.size.width - tab.size.width).abs() < 1.0e-3;
+                    if whole {
+                        assert!(live.size.width >= min, "tab trọn {i} @{scale}");
+                    }
+                    // Vùng nhận click đúng bằng phần lộ ra: trong phần đó là tab `i`, ngoài dải thì không.
+                    if live.size.width > 0.0 {
+                        let inside =
+                            Point::new(live.origin.x + live.size.width / 2.0, centre(tab).y);
+                        assert!(matches!(
+                            scene.bar().hit_test(&strip, inside, None),
+                            Some(TabHit::Tab(j) | TabHit::Close(j)) if j == i
+                        ));
+                    }
+                    if !whole {
+                        let hidden = if tab.origin.x < view.origin.x {
+                            Point::new(view.origin.x - 0.5, centre(tab).y)
+                        } else {
+                            Point::new(view.origin.x + view.size.width + 0.5, centre(tab).y)
+                        };
+                        assert_ne!(strip.tab_at(hidden), Some(i), "phần khuất của tab {i}");
+                    }
+                    if scene.bar().close_visible(&strip, i, Some(i)) {
                         let close = strip.close_rect(i);
+                        let live_close = clip_x(close, view);
                         assert!(
-                            close.size.width >= min - 1.0e-3 && close.size.height >= min - 1.0e-3,
+                            live_close.size.width >= min - 1.0e-3
+                                && close.size.height >= min - 1.0e-3,
                             "nút đóng {i} @{scale}: {close:?}"
                         );
                         // Nút đóng nằm trọn trong tab của nó.
@@ -821,13 +1026,90 @@ fn touch_targets_are_at_least_24_dp() {
                         assert!(close.origin.x + close.size.width <= tab.origin.x + tab.size.width);
                     }
                 }
-                if strip.overflow() {
+                if strip.has_scroll_buttons() {
                     for button in [strip.prev_button(), strip.next_button()] {
                         assert!(button.size.width >= min && button.size.height >= min);
                     }
                 }
             }
+            // Đưa từng tab vào khung (như khi chọn): vùng bấm là cả tab.
+            for i in 0..scene.bar().tabs().len() {
+                let offset = scene.strip().reveal(i);
+                scene.set_scroll(offset);
+                let strip = scene.strip();
+                let live = clip_x(strip.tab_rect(i), strip.strip_rect());
+                assert!(
+                    live.size.width >= min,
+                    "tab {i} sau reveal @{scale}: {live:?}"
+                );
+            }
         }
+    }
+}
+
+/// Codex tabs-r1 #2: thanh quá hẹp cho hai nút cuộn và một dải tab không có nút cuộn (hai nút không bao giờ chồng
+/// nhau); tab vẫn bấm được và cuộn được bằng con lăn. Ngưỡng là `3 × min_target` (72 dp): 72 có nút, 71 và 20 không.
+#[test]
+fn a_bar_too_narrow_for_scroll_buttons_has_none_and_still_works() {
+    let min = Theme::light().controls.min_target;
+    let threshold = 3.0 * min;
+    // Ngay trên ngưỡng: có nút, dải tab rộng đúng `min_target`, hai nút không chồng nhau.
+    let at = Scene::light(many_tabs(30), threshold);
+    let strip = at.strip();
+    assert!(strip.overflow() && strip.has_scroll_buttons());
+    assert_eq!(strip.strip_rect().size.width, min);
+    assert!(
+        strip.prev_button().origin.x + strip.prev_button().size.width
+            <= strip.next_button().origin.x + 1.0e-3
+    );
+    assert_eq!(
+        at.bar().hit_test(&strip, centre(strip.next_button()), None),
+        Some(TabHit::ScrollNext)
+    );
+    // Ngay dưới ngưỡng và rất hẹp (20 dp): không nút, dải tab là cả thanh.
+    // Bề rộng nguyên: layout snap rect của thanh vào pixel (71,5 dp ở tỉ lệ 1 thành 72, đúng ngưỡng).
+    for width in [threshold - 1.0, 20.0] {
+        let mut scene = Scene::light(many_tabs(30), width);
+        let strip = scene.strip();
+        assert!(strip.overflow(), "{width}");
+        assert!(!strip.has_scroll_buttons(), "{width}");
+        assert_eq!(strip.strip_rect(), strip.bar());
+        assert_eq!(strip.prev_button().size, Size::new(0.0, 0.0));
+        assert_eq!(strip.next_button().size, Size::new(0.0, 0.0));
+        // Bên phải thanh là tab, không phải một nút vô hình.
+        let right = Point::new(width - 1.0, 18.0);
+        assert_eq!(
+            scene.bar().hit_test(&strip, right, None),
+            Some(TabHit::Tab(0))
+        );
+        assert_eq!(
+            scene
+                .bar()
+                .click(&strip, right, PointerButton::Primary, None),
+            TabResponse::Select {
+                index: 0,
+                msg: select("t0")
+            }
+        );
+        // Không vẽ glyph nút cuộn.
+        let texts = texts(&scene.paint());
+        assert!(!texts.iter().any(|t| t == "\u{25C2}"));
+        let next = Icon::ChevronRight.glyph().expect("▸ là chữ");
+        assert!(!texts.iter().any(|t| t == next));
+        // Con lăn vẫn cuộn; tới cuối thì tab cuối nằm ở mép phải.
+        assert_eq!(
+            scene
+                .bar()
+                .wheel(&strip, ScrollDelta::Points { x: 0.0, y: -10.0 }),
+            TabResponse::Scroll(10.0)
+        );
+        scene.set_scroll(f32::MAX);
+        let strip = scene.strip();
+        assert_eq!(strip.max_scroll(), 30.0 * 96.0 - width);
+        assert_eq!(
+            scene.bar().hit_test(&strip, right, None),
+            Some(TabHit::Tab(29))
+        );
     }
 }
 
@@ -881,25 +1163,42 @@ fn badges_keep_aa_contrast_in_both_themes_for_every_status_role() {
 
 #[test]
 fn work_is_bounded_by_the_visible_tabs_not_by_the_tab_count() {
-    let primitives = |n: usize| {
-        let scene = Scene::light(many_tabs(n).selected("t0"), 600.0);
-        let strip = scene.strip();
-        let visible = strip.visible_range().len();
-        let list = scene.paint();
-        (visible, flat(&list).len(), texts(&list).len())
-    };
-    let (v30, p30, t30) = primitives(30);
-    let (v1000, p1000, t1000) = primitives(1000);
-    let (v100000, p100000, _) = primitives(100_000);
-    assert_eq!(v30, v1000);
-    assert_eq!(v30, v100000);
-    assert!(
-        v30 <= 8,
-        "dải 552 dp / 96 dp chứa nhiều nhất 7 tab giao: {v30}"
-    );
-    assert_eq!(p30, p1000, "số primitive không đổi theo số tab");
-    assert_eq!(p30, p100000);
-    assert_eq!(t30, t1000);
+    // Codex tabs-r1 #4: chọn tab **cuối** (trước đây mỗi lần vẽ tìm chỉ số tab chọn bằng duyệt tuyến tính, và test chỉ
+    // chọn `t0` nên không lộ) và khoá không khớp tab nào (duyệt hết danh sách nếu tìm lúc vẽ). Chỉ số được tính một
+    // lần ở `TabBar::selected`; vẽ đọc O(1). Số primitive không đếm được thời gian, nên kèm bench `tab_bar_bench`.
+    for pick in ["last", "missing", "first"] {
+        let primitives = |n: usize| {
+            let key = match pick {
+                "last" => format!("t{}", n - 1),
+                "missing" => "khong-co".to_owned(),
+                _ => "t0".to_owned(),
+            };
+            let bar = many_tabs(n).selected(key.as_str());
+            let expect = match pick {
+                "last" => Some(n - 1),
+                "missing" => None,
+                _ => Some(0),
+            };
+            assert_eq!(bar.selected_index(), expect, "{pick}, {n}");
+            let scene = Scene::light(bar, 600.0);
+            let strip = scene.strip();
+            let visible = strip.visible_range().len();
+            let list = scene.paint();
+            (visible, flat(&list).len(), texts(&list).len())
+        };
+        let (v30, p30, t30) = primitives(30);
+        let (v1000, p1000, t1000) = primitives(1000);
+        let (v100000, p100000, _) = primitives(100_000);
+        assert_eq!(v30, v1000);
+        assert_eq!(v30, v100000);
+        assert!(
+            v30 <= 8,
+            "dải 552 dp / 96 dp chứa nhiều nhất 7 tab giao: {v30}"
+        );
+        assert_eq!(p30, p1000, "{pick}: số primitive không đổi theo số tab");
+        assert_eq!(p30, p100000, "{pick}");
+        assert_eq!(t30, t1000, "{pick}");
+    }
     // Hit-test cũng không phụ thuộc số tab: tab cuối khi cuộn tới cuối.
     let mut scene = Scene::light(many_tabs(100_000), 600.0);
     scene.set_scroll(f32::MAX);
@@ -907,6 +1206,7 @@ fn work_is_bounded_by_the_visible_tabs_not_by_the_tab_count() {
     let hit = scene.bar().hit_test(
         &strip,
         Point::new(strip.tab_rect(99_999).origin.x + 20.0, 18.0),
+        None,
     );
     assert_eq!(hit, Some(TabHit::Tab(99_999)));
 }
@@ -948,7 +1248,9 @@ fn colors_come_from_the_theme_roles() {
 #[ignore = "bench: chạy với --release --ignored --nocapture"]
 fn tab_bar_bench() {
     for n in [3usize, 30, 1_000, 100_000] {
-        let scene = Scene::light(many_tabs(n).selected("t1"), 1280.0);
+        // Chọn tab cuối: chi phí tìm tab chọn (nếu có) lộ ra ở số tab lớn.
+        let last = format!("t{}", n - 1);
+        let scene = Scene::light(many_tabs(n).selected(last.as_str()), 1280.0);
         let mut layout_ns = Vec::new();
         let mut paint_ns = Vec::new();
         for _ in 0..300 {
