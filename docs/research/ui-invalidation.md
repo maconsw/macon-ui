@@ -26,7 +26,7 @@ cargo test --release --locked -p macon-ui --lib invalidation -- --ignored --noca
 
 Đầu ra có các dòng `ENV`, `COLUMNS`, `RESULT` (hình dạng, n, kịch bản, phép, số cặp, p50/p95/p99 ns **mỗi node**, số mẫu,
 bit sinh ra). Bench là test `invalidation::tests::classify_cost_bench` (`#[ignore]`, chỉ in, không assert thời gian).
-Phần xác định của bench (số cặp, bit từng kịch bản) được kiểm trong test thường
+Phần xác định của bench (số node, độ sâu, số cặp, và bit của từng cặp theo kịch bản) được kiểm trong test thường
 `bench_trees_have_the_requested_shape_and_scenarios_classify_as_labelled`.
 
 ## 3. Cái gì được đo
