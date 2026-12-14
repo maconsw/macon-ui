@@ -47,7 +47,8 @@ Thoát 0 nếu ghi xong / khớp, 1 nếu --check lệch, 2 nếu không chạy 
 trùng đường dẫn JSON, vd. `--out map.json`: kiểm trước khi đọc hay ghi; đích là thư mục hay không ghi được, xem
 `write_pair`). Ghi cặp là nguyên tử theo TỪNG tệp (tệp tạm + `os.replace`), KHÔNG nguyên tử giữa hai tệp: lỗi ghi
 được khôi phục cố gắng hết sức; tiến trình bị dừng giữa hai lần thay có thể để cặp lệch, khi đó chạy lại
-`python tools/generate_codemap.py`, và `--check` phát hiện cặp lệch.
+`python tools/generate_codemap.py`, và `--check` phát hiện cặp lệch. Không có khoá bao cả cặp: hai lượt ghi đồng thời
+vào cùng đích có thể để cặp lệch (Markdown của lượt này, JSON của lượt kia); chạy một lượt tại một thời điểm.
 """
 import argparse
 import difflib
@@ -533,7 +534,9 @@ LIMITS = (
     "`use macon_ui::widgets as w` không ghép được với widget (vẫn ghép với module `widgets`);",
     "seam: chỉ `trait` khai báo `pub`/`pub(..)` cấp tệp; nơi cài đặt ghép theo TÊN cuối của trait (trait cùng tên ở "
     "crate khác bị tính nhầm), chỉ `impl` cấp tệp; phương thức là `fn` trực tiếp trong thân trait;",
-    "nhãn `planned` không dùng: mã chưa có quy ước TODO/ADR liên kết để suy ra.",
+    "nhãn `planned` không dùng: mã chưa có quy ước TODO/ADR liên kết để suy ra;",
+    "ghi: nguyên tử theo từng tệp, không nguyên tử giữa hai tệp và không có khoá; hai lượt ghi đồng thời vào cùng đích "
+    "có thể để cặp lệch: chạy một lượt tại một thời điểm; `--check` phát hiện lệch.",
 )
 
 HEADER = """Nguồn: cây module của `crates/macon-ui/src` (theo `mod x;` từ `lib.rs`: `foo.rs` cùng thư mục `foo/`, `foo/mod.rs`, tệp nạp bằng `#[path]`), `crates/macon-ui/tests/*.rs` (và `tests/<d>/main.rs`) và `crates/macon-ui/examples/`; không gồm `target/`, mã của engine hay dependency ngoài. Đường dẫn tương đối thư mục crate.
@@ -888,7 +891,9 @@ def write_pair(outputs):
     các tệp. Lỗi trước bước thay thì không đích nào đổi; lỗi khi thay (hiếm: vd. đích bị khoá giữa chừng) thì khôi
     phục cố gắng hết sức các đích đã thay từ bản sao; khôi phục cũng lỗi thì thông báo nêu tệp chưa khôi phục được
     (cặp có thể lệch). Tiến trình bị dừng giữa hai lần thay cũng có thể để cặp lệch: chạy lại script (`--check` phát
-    hiện lệch). Tệp tạm được dọn trong mọi trường hợp (cố gắng hết sức). Trả chuỗi lỗi (rỗng nếu xong), không ném
+    hiện lệch). Không có khoá bao cả cặp: hai lượt ghi đồng thời vào cùng đích có thể để cặp lệch (vd. thứ tự thay
+    Markdown A, Markdown B, JSON B, JSON A: cả hai lượt trả thành công với Markdown của B và JSON của A); chạy một lượt
+    tại một thời điểm, `--check` phát hiện lệch. Tệp tạm được dọn trong mọi trường hợp (cố gắng hết sức). Trả chuỗi lỗi (rỗng nếu xong), không ném
     `OSError`."""
     for p, _ in outputs:
         if p.is_dir():

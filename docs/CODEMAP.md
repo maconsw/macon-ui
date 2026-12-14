@@ -17,7 +17,8 @@ Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 - test: chỉ đếm dòng bắt đầu bằng `#[test]` (không `#[tokio::test]`, không `#[test]` viết sau mã cùng dòng); test tích hợp ghép theo import chỉ cho biết có dùng, không phải bao phủ; `tests/<d>/main.rs` đếm mọi `*.rs` dưới `tests/<d>/`;
 - widget: chỉ module con TRỰC TIẾP của `widgets`; import qua tên re-export (`macon_ui::widgets::Tabs`) hay bí danh `use macon_ui::widgets as w` không ghép được với widget (vẫn ghép với module `widgets`);
 - seam: chỉ `trait` khai báo `pub`/`pub(..)` cấp tệp; nơi cài đặt ghép theo TÊN cuối của trait (trait cùng tên ở crate khác bị tính nhầm), chỉ `impl` cấp tệp; phương thức là `fn` trực tiếp trong thân trait;
-- nhãn `planned` không dùng: mã chưa có quy ước TODO/ADR liên kết để suy ra.
+- nhãn `planned` không dùng: mã chưa có quy ước TODO/ADR liên kết để suy ra;
+- ghi: nguyên tử theo từng tệp, không nguyên tử giữa hai tệp và không có khoá; hai lượt ghi đồng thời vào cùng đích có thể để cặp lệch: chạy một lượt tại một thời điểm; `--check` phát hiện lệch.
 
 Nguồn: cây module của `crates/macon-ui/src` (theo `mod x;` từ `lib.rs`: `foo.rs` cùng thư mục `foo/`, `foo/mod.rs`, tệp nạp bằng `#[path]`), `crates/macon-ui/tests/*.rs` (và `tests/<d>/main.rs`) và `crates/macon-ui/examples/`; không gồm `target/`, mã của engine hay dependency ngoài. Đường dẫn tương đối thư mục crate.
 
