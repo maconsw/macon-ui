@@ -50,7 +50,7 @@ không thêm phụ thuộc. Không làm ảnh gallery (PM cập nhật sau).
 5. **Tiếng Việt NFC và NFD.** Ranh giới là grapheme (UAX #29 của `text_index` engine), nên dấu tổ hợp của NFD không bao giờ
    bị tách khỏi chữ gốc; số đo là của shaper (test: NFC và NFD cùng bề rộng với phông thật).
 
-## Golden đổi (chờ PM duyệt)
+## Golden đổi (chờ chủ dự án xác nhận)
 
 Chỉ golden của U-LIST, và chỉ một tệp:
 
@@ -59,18 +59,22 @@ Chỉ golden của U-LIST, và chỉ một tệp:
 | `tests/golden/list/narrow_badge_trailing_light.txt` | 4 dòng `text ... "đang build rất lâu"` → `"đang build"` (vị trí, cỡ, màu, vùng cắt không đổi) | Chữ huy hiệu dài trong vùng 62 dp giờ được cắt ở ranh giới grapheme cuối cùng vừa vùng (đo giả 6 dp/ký tự: 10 ký tự = 60 dp) thay vì vẽ cả chuỗi rồi để vùng cắt ngang glyph thứ 11. Đây là hành vi yêu cầu (2) của WP. |
 
 Không đổi: `sidebar_light`, `sidebar_dark`, `sidebar_focused_light`, `sidebar_focused_dark` (mọi chữ vừa vùng; với đo giả 0,5
-em, số đo thật qua `CachedMeasureCaret` bằng đúng số đo danh nghĩa cũ, kể cả khoảng hở). Không golden nào của WP khác đổi
-(`cargo test --workspace` xanh).
+em, số đo thật qua `CachedMeasureCaret` bằng đúng số đo danh nghĩa cũ, kể cả khoảng hở). Không golden nào của WP khác đổi:
+lượt gate đầu chạy `cargo test --workspace --locked -- --skip offscreen_` (bỏ các test `offscreen_`); lượt sửa Codex
+list-measure-r1 chạy `cargo test --workspace --locked` **không** bỏ test nào (xem "Lệnh đã chạy"). Các sửa của lượt r1 không
+đổi thêm golden nào (golden đều ở scale 1 với pad/gap nguyên, nơi mép sau snap bằng mép chưa snap).
 
 ## Test
 
 `widgets/list.rs` (`mod tests`):
 
 - `random_real_font_rows_agree_with_the_reference_model`: **mô hình tham chiếu ngẫu nhiên với phông thật** (Be Vietnam Pro đi
-  kèm repo ở `examples/gallery_render/fonts`, nạp bằng `TextSystem::with_font_data`, không cần phông hệ thống), 400 hàng: chuỗi
-  ghép ngẫu nhiên từ Latin, số, tiếng Việt NFC và NFD, emoji ghép (ZWJ, màu da, cờ), chữ rộng (CJK, toàn khổ), dấu cách; bề
-  rộng hàng 0..440 dp (một phần tư < 60 dp); scale 1 / 1,25 / 2; có/không thụt, huy hiệu, chữ phụ, chữ cuối hàng. Bất biến:
-  vùng không âm, không giao nhau, nằm trong hàng; chữ giữ lại không tràn khỏi vùng và hàng; chỗ cắt bằng mô hình (tiền tố dài
+  kèm repo ở `examples/gallery_render/fonts`, nạp bằng `TextSystem::with_font_data`, không cần phông hệ thống), 600 hàng (lượt
+  r1; trước 400): chuỗi ghép ngẫu nhiên từ Latin, số, tiếng Việt NFC và NFD, emoji ghép (ZWJ, màu da, cờ), chữ rộng (CJK, toàn
+  khổ), dấu cách, cộng ký tự ghép ở cuối chữ chính và đầu chữ phụ (r1 #1); bề rộng hàng 0..440 dp (một phần tư < 60 dp), gốc
+  và bề rộng lẻ; scale 1 / 1,25 / 1,5 / 2 / 3; pad/gap mặc định và lẻ (r1 #2); có/không thụt, huy hiệu, chữ huy hiệu, chữ phụ,
+  chữ cuối hàng. Bất biến: vùng không âm, không giao nhau (cả ô icon, cả theo pixel đã snap), nằm trong hàng; chữ giữ lại không
+  tràn khỏi vùng và hàng; chỗ cắt bằng mô hình (tiền tố dài
   nhất vừa, đọc thẳng từ bảng bằng quét tuyến tính) và là ranh giới grapheme theo `text_index::is_grapheme_boundary` của
   engine; chữ cuối hàng sát mép phải, không quá 0,4 hàng, nguyên vẹn khi đủ chỗ, không bị chữ chính/huy hiệu đè, và khi vắng
   mặt thì đúng là không grapheme nào vừa; cùng số đo cho cùng hình học; **đo lại từ đầu** (phông mới, bộ nhớ đệm mới) cho đúng
@@ -90,7 +94,41 @@ em, số đo thật qua `CachedMeasureCaret` bằng đúng số đo danh nghĩa 
 
 - `a_narrow_row_places_and_cuts_text_by_the_real_font`: **hàng hẹp (140 dp) + trailing với phông thật** qua `Harness`
   (`UiApp`): "(0)" nguyên vẹn và kết thúc sát mép phải theo bề rộng thật của nó (khác số đo danh nghĩa > 0,5 dp); chữ huy hiệu
-  bị cắt ở ranh giới grapheme, không chạm chữ cuối hàng; chữ chính không còn chỗ thì không vẽ.
+  bị cắt ở ranh giới grapheme, không chạm chữ cuối hàng, và (r1 #3) tiền tố đã vẽ vừa **clip của chính nó** (duyệt display
+  list giữ clip: `clipped_texts`); chữ chính không còn chỗ thì không vẽ.
+
+## Sửa theo Codex list-measure-r1
+
+Cả bốn phát hiện đều đúng khi kiểm bằng mã; mỗi sửa có test đỏ trước (chạy trên home1 với mã chưa sửa).
+
+1. **Cắt giữa grapheme của chuỗi ghép** (`main_keep`). Ranh giới của chữ chính đứng riêng không chắc là ranh giới của chuỗi
+   ghép: `"a\u{600}"` + `"  b"`: U+0600 (Prepend) kết cụm với dấu cách đầu của khoảng hở, nên `keep = 3` nằm giữa cụm. Sửa:
+   mọi nhánh cắt của `main_keep` đi qua **một** hàm, `main_boundary_floor`, lùi về ranh giới grapheme lớn nhất `≤ keep` của
+   chính chuỗi ghép (`text_input::grapheme_around`, tách cục bộ). Chỉ biên chữ chính/khoảng hở có thể đổi (UAX #29 quyết định
+   một chỗ ngắt bằng ngữ cảnh trước và một ký tự sau; khoảng hở bắt đầu bằng dấu cách). Test đỏ trước:
+   `a_prepend_ending_the_primary_text_is_never_split_from_the_gap` ("rộng 50: cắt `a\u{600}  b` tại byte 3"). Mô hình ngẫu
+   nhiên phông thật thêm ký tự ghép (U+0600..0605, U+06DD, U+070F, ZWJ, regional indicator lẻ, dấu tổ hợp) ở cuối chữ chính
+   và đầu chữ phụ; mô hình chuỗi ghép viết lại **độc lập**: ứng viên là mọi ranh giới vừa chỗ của chữ chính và chữ phụ, chỉ
+   giữ ứng viên là ranh giới grapheme của chuỗi ghép theo `text_index::is_grapheme_boundary` (cả chuỗi), lấy lớn nhất.
+2. **Chữ cuối hàng (và chữ sau icon) giao icon đã snap** (`RowGeometry::compute`). Ví dụ của Codex đúng: pad 8,6, gap 0,1,
+   icon 16, scale 1: icon `[9, 25)`, giới hạn `34,8 − 24,7` cho chữ cuối hàng bắt đầu ở 24. Cùng gốc: vùng chữ huy hiệu/chữ
+   chính (và tiêu đề nhóm) bắt đầu ở `8,6 + 16 + 0,1 = 24,7`, trong icon. Sửa: `after_icon(x)` = mép phải **thật** của icon
+   (đã snap, không nhỏ hơn mép chưa snap) + gap, làm tròn **lên** lưới pixel; chữ sau icon bắt đầu ở đó, và chữ cuối hàng
+   không bắt đầu trước nó (giới hạn bề rộng tính từ nó; gốc `snap_down(right − width)` kẹp `≥` nó cho sai số làm tròn). Không
+   có huy hiệu: phần thụt vào làm tròn lên. Test đỏ trước: `odd_padding_never_lets_text_zones_overlap_the_snapped_icon` (quét
+   hàng 30..80 dp bước 0,1, mục và tiêu đề nhóm; "vùng badge `x: 24.7` bắt đầu trong icon `[9, 25)`"); mô hình ngẫu nhiên
+   phông thật thêm pad/gap lẻ (8,6/0,1; 7,3/0,7; 5,5/1,3; 9,4/2,45), gốc và bề rộng hàng lẻ, năm scale (1; 1,25; 1,5; 2; 3),
+   mục không huy hiệu, và bất biến "các vùng (cả ô icon) không giao nhau theo pixel đã snap" (`assert_disjoint_in_pixels`).
+3. **Test phông thật bỏ clip** (`tests/list.rs`). Đúng: `flat` bỏ nhóm clip và test chỉ so với `trailing_x`, trong khi vùng
+   huy hiệu kết thúc ở `left − gap`. Test nay giữ clip (`clipped_texts`) và kiểm tiền tố đã vẽ `≤` mép phải clip của chính huy
+   hiệu (sai số 0,01 dp), và clip đó `≤ trailing_x`. Đột biến M8 dưới đây xác nhận test cũ qua còn test mới bắt.
+4. **Change note** (mục này và "Golden đổi"): ghi đúng bộ lọc của lượt gate đầu, lượt này chạy không bỏ test; golden chờ chủ
+   dự án xác nhận.
+
+Thêm một sửa nhỏ do mô hình mở rộng lộ ra: vùng chữ **rộng 0** (hàng hết chỗ, vùng có thể nằm ngoài hàng) vẫn "giữ" một
+grapheme rộng 0 (ZWJ đứng riêng) vì gốc snap xuống nằm trước mép trái vùng làm `avail` dương. Không vẽ ra gì (vùng cắt rỗng)
+nhưng trái nghĩa `keep = 0: không đủ chỗ`. Sửa: `TextSlot::avail` trả NaN cho vùng rộng 0. Test đỏ trước:
+`a_zero_width_zone_keeps_no_text_even_a_zero_width_grapheme` ("chữ chính giữ chữ trong vùng rộng 0 … keep: 3").
 
 ## Đột biến
 
@@ -107,6 +145,7 @@ widgets::list::tests` (M1, M7: thêm/hoặc `--test list` với test nêu trong 
 | M5 bề rộng vùng âm (bỏ `.max(0.0)`) | 3 test: `a_long_badge_text_...`, `random_rows_...`, `random_real_font_rows_...` ("vùng ... có kích thước âm") |
 | M6 bỏ giới hạn `TRAILING_SHARE` của chữ cuối hàng | `random_rows_have_disjoint_regions_...`, `random_real_font_rows_...` |
 | M7 vẽ cả chuỗi, bỏ qua `keep` | golden `narrow_badge_trailing_light`, tích hợp `a_narrow_row_places_and_cuts_text_by_the_real_font` |
+| M8 (r1) huy hiệu vượt clip của nó: `stops.fit(slot.avail() + gap)` | tích hợp `a_narrow_row_places_and_cuts_text_by_the_real_font`: "chữ huy hiệu `"đang build "` (tới 112.668) vượt clip của nó … (mép phải 109)"; khẳng định cũ `end ≤ trailing_x` (113) vẫn qua |
 
 ## Số đo (home1)
 
@@ -129,6 +168,20 @@ Việt, chữ phụ, chữ cuối hàng; bề rộng 120..400 dp; 300 vòng. Ben
   3,16 ms; 10.000 hàng: khung ép vẽ p50 259 → 371 µs, nhấn ↓ p50 134 → 117 ms (nhiễu của máy dùng chung lớn hơn chênh lệch;
   phần thêm của khung ép vẽ là lượt duyệt cây tìm hàng thấy được của `measure_list_rows`).
 
+**Lượt sửa Codex list-measure-r1** (cùng bench; "trước" = `905cf82`, "sau" = `b926e7a`; hai cây build và chạy xen kẽ trong
+**cùng một** phiên home1 để cùng nhiễu):
+
+| Lượt | Hình học p50, trước → sau | Chuẩn bị + hình học p50, trước → sau | p95 sau |
+|---|---:|---:|---:|
+| 1 | 428 → 478 µs | 703 → 779 µs | 997 µs |
+| 2 | 430 → 430 µs | 707 → 692 µs | 767 µs |
+| 3 | 408 → 417 µs | 671 → 670 µs | 740 µs |
+
+Lần đo mới khi không đổi: 0 (cả hai). Ngân sách ≤ 1 ms p50 vẫn đạt, không nới. Bản đầu của sửa #1 (cấp phát chuỗi ghép và
+tách grapheme ở **mọi** hàng) đã vượt: hình học 506 → 807 / 843 µs, chuẩn bị + hình học 828 → 1.137 / 1.173 µs (hai lượt cùng
+phiên). Sửa: chỉ biên của chữ chính có thể không là ranh giới của chuỗi ghép (lập luận UAX #29 ở `main_boundary_floor`), nên
+chỉ kiểm chỗ đó, và chỉ khi có chữ phụ (commit `b926e7a`); mô hình ngẫu nhiên vẫn kiểm kết quả trên cả chuỗi ghép.
+
 ## Lệnh đã chạy (home1, qua `remote-check.sh`)
 
 - Gate (lần cuối, `REMOTE_EXIT=0`): `cargo fmt --check && cargo clippy --workspace --all-targets --locked -- -D warnings &&
@@ -143,6 +196,14 @@ Việt, chữ phụ, chữ cuối hàng; bề rộng 120..400 dp; 300 vòng. Ben
 - Bench "trước": `cargo test --release -p macon-ui --lib --locked -- --ignored --nocapture bench_row_geometry && cargo test
   --release -p macon-ui --test list --locked -- --ignored --nocapture bench_list_rows` ở `f986e59`.
 - Đột biến: như mục "Đột biến" (một lần chạy, kèm `bench_list_rows` sau).
+- **Lượt Codex list-measure-r1** (`REMOTE_EXIT=0`, trên `b926e7a`, **không** `--skip`): `cargo fmt --check && cargo clippy
+  --workspace --all-targets --locked -- -D warnings && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked &&
+  python3 tools/check_boundaries.py --root . && cargo build --examples --locked && cargo test --workspace --locked`. Kết quả:
+  fmt, clippy, doc sạch; "Ranh giới kiến trúc: OK"; 41 dòng `test result: ok`, 0 failed (lib 358 passed, `tests/list.rs` 52
+  passed; 4 test `offscreen_` của `engine_contract` chạy và qua). Test đỏ trước khi sửa: `cargo test -p macon-ui --lib --locked -- a_prepend_ending odd_padding random_real_font` (3
+  đỏ) và `-- a_zero_width_zone` (đỏ). Mỗi commit trung gian (`669e12b`, `5e1e000`, `a37887e`) kiểm riêng: `cargo fmt --check &&
+  cargo clippy -p macon-ui --all-targets --locked -- -D warnings && cargo test -p macon-ui --lib --locked -- widgets::list &&
+  cargo test -p macon-ui --test list --locked`, đều `REMOTE_EXIT=0`. Bench: như "Số đo".
 - Cục bộ chỉ `cargo fmt --all`.
 
 ## Chưa kiểm / không chắc
