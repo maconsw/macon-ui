@@ -11,18 +11,24 @@ không thêm phụ thuộc. Không làm ảnh gallery (PM cập nhật sau).
 ## Phạm vi
 
 - `widgets/list.rs`: `RowTexts` (bộ nhớ đệm số đo và hình học của các hàng thấy được), `measure_rows` (tính hình học của các
-  hàng thấy được, đo mọi chuỗi nó cần), `RowMeasure` (nguồn số đo: `Measuring` có host, `Reading` chỉ đọc),
+  hàng thấy được, đo mọi chuỗi nó cần), `RowHost` (lượt r3: hai phép đo của host, bề rộng liền chuỗi và bảng vị trí con
+  trỏ), `RowMeasure` (nguồn số đo: `Measuring` có host, `Reading` chỉ đọc), `cut` (lượt r3: chốt chỗ cắt bằng số đo liền chuỗi),
   `RowGeometry::compute` (mô hình mép duy nhất), `TextSlot` (vùng, tung độ gốc, `keep`: số byte được vẽ; gốc chữ là mép trái
   vùng), `paint_entry` vẽ `chuỗi[..keep]` theo hình học đã tính.
-- `widgets/text_input.rs`: `CaretStops::fit` và `fit_within` (tiền tố dài nhất vừa một bề rộng, cắt ở ranh giới của bảng).
+- `widgets/text_input.rs`: `CaretStops::fit` và `fit_within` (tiền tố dài nhất vừa một bề rộng, cắt ở ranh giới của bảng);
+  `single_line` thành `pub(crate)` (lượt r3).
+- `dispatch.rs` (lượt r3): `InputIndex::has_list_entries`, cờ "cây có hàng danh sách" ghi trong lượt dựng chỉ mục.
 - `paint.rs`: `PaintInput::row_texts` (`pub(crate)`), `visible` thành `pub(crate)` (cùng điều kiện "hàng thấy được").
-- `app.rs`: `UiApp::row_texts` và `measure_list_rows` (gọi ngay trước khi vẽ).
+- `app.rs`: `UiApp::row_texts` và `measure_list_rows` (gọi ngay trước khi vẽ; lượt r3: nguồn `HostRows`, bỏ qua khi cây không
+  có hàng danh sách).
 - Test: `widgets/list.rs` (`mod tests`), `tests/list.rs`, `tests/list_text_clip.rs` (lượt r2); golden
   `tests/golden/list/narrow_badge_trailing_light.txt`.
 
 ## Quyết định
 
-1. **Một đường đo, không có đường thứ hai.** Painter và `UiCx` không lộ API đo chữ (paint không có host). Đường đo chữ thật
+1. **Một đường đo, không có đường thứ hai** (lượt r3 tách hai vai trò, xem "Quy tắc duy nhất" ở mục "Sửa theo Codex
+   list-measure-r3": số quyết định là `UiHost::measure_text` của chính chuỗi sẽ vẽ; đường dưới đây chỉ còn **đề xuất** chỗ
+   cắt). Painter và `UiCx` không lộ API đo chữ (paint không có host). Đường đo chữ thật
    đã có là của ô nhập văn bản (U8b): `with_caret_metrics` trong `app.rs` chọn `UiHost::caret_metrics` của host, không có thì
    `CachedMeasureCaret` (bản đo theo đoạn trên `UiHost::measure_text`, nhớ bề rộng đoạn trong `SegmentWidths`), rồi
    `CaretStops::measure` dựng bảng hoành độ tại **mọi ranh giới grapheme**. Danh sách dùng đúng đường đó, kể cả bộ nhớ đoạn
@@ -52,15 +58,17 @@ không thêm phụ thuộc. Không làm ảnh gallery (PM cập nhật sau).
    - mỗi đoạn chữ giữ **tiền tố dài nhất vừa** vùng của nó, cắt ở **ranh giới grapheme** (ứng viên từ `CaretStops::fit`);
      không grapheme nào vừa thì `keep = 0` và không vẽ (đường "không đủ chỗ" như cũ: vùng rộng 0 thì không vẽ). Vẫn cắt
      theo vùng như cũ (chặn phần nhô của glyph);
-   - **đo tiền tố như sẽ vẽ** (lượt r2, Codex list-measure-r2 #1): hợp đồng `CaretMetrics` cho phép host lấy vị trí con trỏ
-     từ bố cục cả chuỗi, nên vị trí trong bảng của cả chuỗi không chắc bằng bề rộng của tiền tố đứng riêng (`AV`: bảng
-     `[0, 6, 14]`, `A` riêng rộng 8). Chữ bị cắt thì tiền tố đã cắt được đo lại trên **chính chuỗi và kiểu chữ sẽ vẽ**
-     (`settle`); vượt thì lùi một grapheme và đo lại, tối đa 8 lần, vẫn vượt thì không vẽ. Chữ giữ nguyên thì bề rộng là
-     cuối bảng của chính nó (không đo thêm). Tiền tố đã đo được nhớ như mọi chuỗi (khoá văn bản + kiểu chữ);
+   - **đo tiền tố như sẽ vẽ** (lượt r2, Codex list-measure-r2 #1; lượt r3 thay bằng quy tắc duy nhất): hợp đồng
+     `CaretMetrics` cho phép host lấy vị trí con trỏ từ bố cục cả chuỗi, nên vị trí trong bảng của cả chuỗi không chắc bằng
+     bề rộng của tiền tố đứng riêng (`AV`: bảng `[0, 6, 14]`, `A` riêng rộng 8). Từ r3: **mọi** bề rộng quyết định (giữ
+     nguyên hay cắt, mép đặt theo bề rộng chữ) là số đo liền chuỗi của chính chuỗi sẽ vẽ; bảng chỉ đề xuất ứng viên, `cut`
+     xác nhận nó (lùi khi vượt, tiến khi grapheme kế còn vừa; tối đa 8 lần đo mỗi đoạn chữ). Mọi số đo được nhớ theo (văn
+     bản, kiểu chữ);
    - chữ chính + phụ vẫn là **một** `TextPrimitive` (span chỉ đổi cỡ thành cỡ `caption` cho chữ phụ). Primitive có hai đoạn
-     dàn riêng: **đầu** `chính + khoảng hở` (`body`, từ lượt r2 đo là **một** chuỗi, trước đây chính và khoảng hở đo riêng
-     rồi cộng) và chữ phụ (`body` với cỡ `caption`); bề rộng phần vẽ là tổng hai đoạn, mỗi đoạn đo trên chính chuỗi của nó.
-     Chữ phụ bị cắt trước, không còn grapheme nào của nó thì bỏ luôn khoảng hở; đầu không vừa thì cắt chữ chính;
+     dàn riêng (engine shape hai đoạn khác cỡ thành hai lượt nối tiếp; host chỉ đo được một kiểu chữ mỗi lần): **đầu**
+     `chính + khoảng hở` (`body`, từ lượt r2 đo là **một** chuỗi) và chữ phụ (`body` với cỡ `caption`); bề rộng phần vẽ là
+     tổng bề rộng liền chuỗi của hai đoạn **của chính phần vẽ** (r3). Chữ phụ bị cắt trước, không còn grapheme nào của nó
+     thì bỏ luôn khoảng hở; đầu không vừa thì cắt chữ chính;
    - chữ cuối hàng bị cắt (vượt 0,4 hàng hay phần còn lại) thì vùng của nó co theo phần được giữ, vẫn sát mép phải. Gốc
      của nó snap **xuống** lưới pixel (trước đây làm tròn), nên chữ giữ lại luôn kết thúc trước mép phải; vùng có thể rộng hơn
      phần chữ dưới một pixel vật lý;
@@ -147,6 +155,29 @@ bằng `TextSystem::layout_text(text, style, spans)`, bố cục có span mà en
 - `random_rows_with_a_real_font_fit_their_drawn_clips`: cùng mô hình, 6 theme × 5 scale × 6 danh sách, phông thật.
 - `the_kerning_host_differs_between_the_whole_string_and_a_prefix`: tiền đề của host giả.
 
+Lượt r3 (`tests/list_text_clip.rs`): `Kerning` nay cài cả `measure_text` (cùng mô hình với `CaretMetrics` của nó); thêm host
+`Spacey` (chỉ `measure_text`: 6 dp/ký tự, mỗi cặp `" A"` thêm 2 dp, nên bảng theo đoạn của `UiApp` cho `" A"` rộng 12 còn
+chuỗi liền rộng 14); `render` nhận `Host::{Kerning, Spacey, RealFont}`; mảnh chữ thêm `fi`, `" A"`, `"x A"`.
+
+- `a_first_grapheme_that_fits_alone_is_drawn_even_when_the_table_says_no` (r3 #1): `fi` thân 14 dp trong vùng 7 dp: display
+  list có `"f"` trong clip rộng 7 dp; cùng ca với chữ cuối hàng (pad 2, hàng 15,5 dp, phần 6,2 dp: `"f"` rộng 6).
+- `a_kept_text_is_measured_as_one_run_not_by_segments` (r3 #2): chữ cuối hàng `" A"` ở hàng 40 dp có clip `[18, 32]` (không
+  phải `[20, 32]`); chữ chính `" A"` trong vùng 13 dp chỉ còn `" "`.
+- `random_rows_on_three_hosts_fit_and_keep_every_grapheme_that_fits`: 3 host × 6 theme × 5 scale (10/10/4 danh sách). Trên
+  chính primitive đã vẽ, đo liền chuỗi theo host (`Kerning`: từng đoạn span dàn riêng; `Spacey`: như vậy; phông thật:
+  `layout_text` với span): vừa clip (`Check`) **và tối đại** (`check_maximal`): với chữ chính, chữ huy hiệu và tiêu đề nhóm
+  (vùng của chúng đúng bằng chỗ dành cho chữ), primitive thêm một grapheme của chuỗi gốc (chữ chính: ranh giới của chuỗi
+  ghép, bỏ phần chỉ có khoảng hở) không vừa clip. Hàng được nhận ra theo tung độ, đoạn chữ theo màu (bỏ hàng đang chọn);
+  chữ cuối hàng có vùng co theo phần vẽ nên tối đại của nó kiểm ở mô hình trong crate.
+- `the_spacey_host_widens_a_space_before_a`: tiền đề của host giả.
+
+Lượt r3 (`widgets/list.rs`, `mod tests`): mô hình tham chiếu trong crate thành `reference_model` chạy trên ba host
+(`random_real_font_...`, `random_kerning_rows_agree_with_the_reference_model`, `random_spacey_rows_agree_with_the_reference_model`),
+đo tham chiếu **liền chuỗi** (`TextMeasure::measure` của chính host, trước r3 là cuối bảng theo đoạn); `Meter` chạy trên
+`RowHost`; `vietnamese_...` đòi bề rộng đúng bằng số đo cả chuỗi của engine và không dựng bảng cho chữ vừa;
+`a_list_that_appears_after_a_rebuild_is_measured_and_drawn` (cờ của #3 theo đúng cây mỗi lần dựng lại); bench
+`bench_redraw_of_a_large_tree_without_lists`.
+
 ## Sửa theo Codex list-measure-r1
 
 Cả bốn phát hiện đều đúng khi kiểm bằng mã; mỗi sửa có test đỏ trước (chạy trên home1 với mã chưa sửa).
@@ -208,18 +239,64 @@ Phụ: `CaretStops::fit_within` (ứng viên `≤` hết chữ chính trên bả
 `for_each_text` và `main_boundary_floor` không còn (hình học tự quyết định chuỗi cần đo; mọi ứng viên của bảng đầu đã là ranh
 giới của chuỗi ghép).
 
+## Sửa theo Codex list-measure-r3
+
+Cả ba phát hiện đúng khi kiểm bằng mã và test đỏ trước khi sửa (trên `f4b3417`, `cargo test -p macon-ui --locked --test
+list_text_clip`: 3/10 đỏ): #1 `left: [] right: ["f"]`; #2 `chữ " A" tới 34, quá mép phải clip 32 (x 20, rộng 12)`, đúng số
+của Codex; mô hình ba host: `Spacey: chữ "x A" tới 357, quá mép phải clip 355`.
+
+Đây là vòng thứ tư của cùng một lớp lỗi (quyết định cắt/giữ chữ dựa trên bảng con trỏ của một chuỗi **khác** chuỗi sẽ vẽ:
+r1 chuỗi ghép, r2 tiền tố đo theo chuỗi gốc, r3 bảng của cả chuỗi và bảng theo đoạn), nên sửa bằng **một quy tắc duy nhất**
+(`RowHost`, doc của `RowGeometry::compute`):
+
+> Bề rộng của thứ sẽ vẽ = số đo **liền chuỗi** của chính chuỗi (đoạn span) của primitive sẽ vẽ: `UiHost::measure_text` của
+> chính chuỗi đó (một dòng), nhớ theo (chuỗi, kiểu chữ: cỡ, họ phông; đoạn span là một kiểu chữ riêng) trong `RowTexts`.
+> Bảng vị trí con trỏ (`CaretMetrics` hay bản theo đoạn) chỉ **đề xuất** điểm cắt khởi đầu; `cut` xác nhận: vượt thì lùi
+> một grapheme và đo lại, grapheme kế còn vừa thì tiến; tối đa `CUT_MEASURES` = 8 lần đo mỗi đoạn chữ (lý do ở doc của
+> hằng: bảng chỉ lệch do tương tác cục bộ, thường một grapheme; giới hạn chặn chi phí với host mà bảng lệch xa; hết lượt
+> khi lùi thì không vẽ gì, khi tiến thì giữ phần đã xác nhận).
+
+| Nhánh | Trước r3 | Từ r3 (số đo liền chuỗi của phần sẽ vẽ) |
+|---|---|---|
+| Giữ nguyên một chuỗi (chữ chính không phụ, chữ huy hiệu, tiêu đề, chữ cuối hàng) | cuối bảng của chuỗi (`CachedMeasureCaret`: tổng các đoạn) | `measure_text(chuỗi)`; không dựng bảng |
+| Cắt một chuỗi | ứng viên `fit` của bảng; `settle` chỉ lùi, dừng ở `keep = 0` | ứng viên `fit` của bảng, chốt bằng `cut` (lùi **và tiến**) trên `measure_text(tiền tố)` |
+| Chữ chính + phụ, giữ nguyên | cuối bảng của đầu + cuối bảng của chữ phụ | `measure_text(đầu)` + `measure_text(chữ phụ)` (hai đoạn của primitive) |
+| Chữ phụ bị cắt | bảng chữ phụ, `settle` trên tổng | `measure_text(đầu)` + `fit_plain(chữ phụ, phần còn lại)` |
+| Chỉ còn chữ chính | bảng của đầu, `settle` + `main_prev` | ứng viên từ bảng của đầu, `cut` trên chuỗi ghép với ranh giới `≤` hết chữ chính |
+| Mép phải vùng huy hiệu (`main_left`) | cuối bảng của chữ huy hiệu | `measure_text(chữ huy hiệu)` |
+| Mép trái chữ cuối hàng | cuối bảng (giữ nguyên) / tiền tố đo (cắt) | `measure_text` của phần vẽ, cả khi giữ nguyên |
+
+1. **Bỏ chữ dù tiền tố vừa** (`fit_plain_by`, `settle`). Đúng: `fi` bảng `[0, 7.5, 14.5]`, ứng viên 0, `settle` dừng ngay.
+   Sửa: `cut` tiến từ ứng viên khi grapheme kế (đo liền chuỗi) còn vừa. Ca `Harness` với host `Kerning` (có `measure_text`)
+   thấy `"f"` trong vùng 7 dp.
+2. **Nhánh giữ nguyên dùng bảng theo đoạn** (`fit_plain_by`, `main_keep`, chữ cuối hàng). Đúng: `CachedMeasureCaret` cắt
+   đoạn sau khoảng trắng và cộng, primitive dàn liền. Sửa: mọi nhánh theo quy tắc trên (`HostRows` trong `app.rs`:
+   `text_width` = `host.measure_text(chuỗi, single_line(kiểu))`, `caret_stops` = `with_caret_metrics` như ô nhập).
+3. **Lượt duyệt thêm mỗi khung** (`measure_list_rows`). Đúng: bench cũ chỉ gọi `prepare_row`. Đo (mục "Số đo"): lượt duyệt
+   là 3,5–6,1 % một khung vẽ lại cây 10.001 nhãn không có `ListEntry` và 16–28 % khi các nhãn trong `ScrollView`, vượt 2 %,
+   nên thêm cờ `InputIndex::has_list_entries` ghi ngay trong lượt dựng chỉ mục (đã duyệt mọi phần tử ở mỗi lần dựng lại và
+   layout lại; không duyệt thêm), và `measure_list_rows` bỏ qua khi cờ tắt. Phạm vi `bench_row_geometry_...` ghi rõ: chỉ
+   chuẩn bị + tra hình học của 1.000 hàng, không gồm lượt duyệt cây (bench mới `bench_redraw_of_a_large_tree_without_lists`
+   đo phần đó).
+
+Không bác bỏ phát hiện nào. Không golden nào đổi: chỉ `narrow_badge_trailing_light.txt` (đã duyệt) khác `main`; đo giả của
+golden cộng được nên bề rộng liền chuỗi bằng cuối bảng.
+
 ## Đột biến
 
 Mỗi đột biến sửa một chỗ (bằng `sed`) trong bản sao của cây trên home1, chạy test nêu dưới, rồi khôi phục tệp (`cmp` xác
 nhận sed đã áp dụng và tệp đã khôi phục: in `RESTORED`). Kết quả mong đợi: đỏ. Gồm **7 ca của lượt đầu (M1–M7), M8 của lượt
-r1 và M9–M11 của lượt r2**; mỗi ca chạy trên mã của lượt đó (M1–M8 không chạy lại trên mã r2). Kết quả từng ca ở bảng: **cả
-11 đều bị bắt**.
+r1, M9–M11 của lượt r2 và M12–M16 của lượt r3**; mỗi ca chạy trên mã của lượt đó (M1–M11 không chạy lại trên mã r3). Kết quả
+từng ca ở bảng: **cả 16 đều bị bắt**.
 
 - Lượt đầu (M1–M7): `cargo test -p macon-ui --lib --locked widgets::list::tests` (M1, M7: thêm/hoặc `--test list`).
 - Lượt r1 (M8): `--test list`.
 - Lượt r2 (M9–M11, trên cây của `dfce61d`; ba dòng bị đột biến giữ nguyên ở `a1fc65f`; M10, M11 chạy lại với
   `--no-fail-fast` để thấy đủ các tệp test):
   `cargo test --no-fail-fast -p macon-ui --locked --lib --test list_text_clip --test list`.
+- Lượt r3 (M12–M16): mỗi đột biến là một bản sao riêng của cây sửa (thư mục và `target` riêng, sửa bằng Python cục bộ, có
+  kiểm chuỗi cũ xuất hiện đúng số lần), chạy trên home1 `cargo test -p macon-ui --locked -q --lib list::` rồi
+  `cargo test -p macon-ui --locked -q --test list_text_clip --test list`.
 
 | Đột biến | Bị bắt bởi (đỏ) |
 |---|---|
@@ -234,6 +311,11 @@ r1 và M9–M11 của lượt r2**; mỗi ca chạy trên mã của lượt đó
 | M9 (r2) dùng toạ độ của chuỗi gốc: `settle` nhận ứng viên không cần đo (`if true \|\| w <= avail`) | 3 test của `tests/list_text_clip.rs`: `a_kerned_prefix_...`, `a_kerned_trailing_prefix_...`, `random_rows_with_a_kerning_host_...`. Test trong crate và `tests/list.rs` qua (host theo đoạn và đo giả cho tiền tố đúng bằng vị trí trong bảng): chỉ host có kerning lộ ra lỗi này |
 | M10 (r2) gốc chữ lệch mép trái clip: `TextSlot::origin` làm tròn `x` về dp nguyên | `random_real_font_rows_agree_...` (gốc chữ là mép trái vùng), `odd_padding_starts_every_text_at_its_clip_left_edge`, `random_rows_with_a_kerning_host_...`, `random_rows_with_a_real_font_...` |
 | M11 (r2) mép trái chưa snap khi không có huy hiệu: `grid.up(indent)` → `indent` | `random_real_font_rows_agree_...` ("mép vùng … không nằm trên lưới pixel"). `tests/list_text_clip.rs` qua: gốc vẫn trùng clip theo cấu trúc, và gốc hàng trong app nằm trên lưới |
+| M12 (r3) **bảng quyết định giữ nguyên**: `whole` = cuối bảng thay vì `width` | `random_spacey_rows_...` ("chữ cuối hàng tràn khỏi vùng … tới 273"), `vietnamese_...`, `a_kept_text_is_measured_as_one_run_...` ("tới 34, quá mép phải clip 32"), `random_rows_on_three_hosts_...` (`Spacey`) |
+| M13 (r3) **bảng quyết định chỗ cắt**: trong `cut`, `w` = vị trí trong bảng (`x_at`) thay vì đo tiền tố | `random_kerning_rows_...`, `random_spacey_rows_...`, 6 test của `tests/list_text_clip.rs` (cả `a_first_grapheme_...`, `a_kerned_prefix_...`, `random_rows_with_a_kerning_host_...`) |
+| M14 (r3) không tiến (vòng tiến của `cut` không chạy) | `a_first_grapheme_that_fits_alone_is_drawn_...` (`left: [] right: ["f"]`). Hai mô hình ngẫu nhiên có kerning **không** bắt: kerning dương (`fi`) đúng ở biên vùng hiếm gặp; ca xác định giữ lỗi này |
+| M15 (r3) bề rộng đầu chữ chính từ bảng (`head_width` = cuối bảng) | `random_spacey_rows_...` ("chữ chính rộng 158 > chỗ 156"), `random_rows_on_three_hosts_...` (`Spacey`, primitive có span tới 222,67 > 221,67) |
+| M16 (r3) luôn bỏ qua lượt duyệt (`if true`) | `unchanged_rows_...`, `a_new_text_generation_...`, `a_list_that_appears_after_a_rebuild_...`, tích hợp `a_narrow_row_places_and_cuts_text_by_the_real_font` ("kết thúc ở 132.648, mép phải 132") |
 
 ## Số đo (home1)
 
@@ -293,6 +375,39 @@ r2), chỉ để đối chiếu: trong app nó không chạy thêm lần nào.
   989 µs (lượt khác 1,77 ms), hình học riêng 535 → 878 µs. Commit `a1fc65f` gộp lại: mỗi đoạn chữ không bị cắt chỉ tra bảng
   một lần.
 
+**Lượt sửa Codex list-measure-r3** ("trước" = `f4b3417`, "sau" = cây của `81d94ae`; hai cây build `--release` trong thư mục
+và `target` riêng, chạy xen kẽ 4 lượt trong **cùng một** phiên home1). Phạm vi của bench này: chỉ chuẩn bị (hình học với
+nguồn có host) + tra hình học khi vẽ của 1.000 hàng, **không** gồm lượt duyệt cây tìm hàng của `measure_list_rows`.
+
+| Lượt | Một khung p50, trước → sau | p95 sau | Chuẩn bị sau | Tra khi vẽ sau | Hình học riêng, trước → sau |
+|---|---:|---:|---:|---:|---:|
+| 1 | 676 → 811 µs | 863 µs | 757 µs | 52 µs | 586 → 713 µs |
+| 2 | 665 → 810 µs | 875 µs | 755 µs | 53 µs | 581 → 714 µs |
+| 3 | 673 → 825 µs | 895 µs | 771 µs | 54 µs | 584 → 726 µs |
+| 4 | 661 → 793 µs | 863 µs | 739 µs | 52 µs | 576 → 698 µs |
+
+- Ngân sách "hình học 1.000 hàng ≤ 1 ms p50": đạt, không nới (793–825 µs; +20 % so với r2: mỗi đoạn chữ bị cắt tra thêm bề
+  rộng của cả chuỗi và của tiền tố kế tiếp). Lần đo mới khi 1.000 hàng không đổi: **0** (đếm tất định `RowTexts::measured`).
+- Đo lạnh 1.000 hàng: 3.771 lần đo (3.062 bề rộng liền chuỗi, 709 bảng vị trí con trỏ **chỉ cho chuỗi bị cắt**), 85,7–89,2 ms,
+  so với 2.556 chuỗi, 57,0–60,5 ms trước. Chuỗi vừa chỗ chỉ tốn một lần đo bề rộng (không bảng); lần đo xác nhận chỉ có ở chuỗi
+  không vừa, và được nhớ. `unchanged_rows_are_never_measured_again` vẫn đúng `2 × số hàng + 1` ở khung đầu, 0 khi không đổi,
+  đúng 1 khi một chữ cuối hàng đổi.
+
+`bench_redraw_of_a_large_tree_without_lists` (r3 #3; cây 10.001 widget: 10.000 nhãn trong một cột, không `ListEntry`; 200
+vòng; một khung vẽ lại cây không đổi và riêng lượt duyệt, xen kẽ trong cùng tiến trình). Phiên 1 (chưa có cờ): vẽ lại p50
+2,66 ms, lượt duyệt 131,5 µs (4,94 %); trong `ScrollView`: 345,7 µs, lượt duyệt 54,9 µs (15,88 %). Phiên 2, xen kẽ 4 lượt
+"trước cờ" (`81d94ae` + bench) và "sau cờ" (`4f2eee3`):
+
+| Lượt | Cột: vẽ lại p50 trước → sau | Cột: lượt duyệt (trước, % vẽ lại) | `ScrollView`: vẽ lại p50 trước → sau | `ScrollView`: lượt duyệt (trước, %) |
+|---|---:|---:|---:|---:|
+| 1 | 3,93 → 3,86 ms | 236 µs (6,0 %) | 603 → 289 µs | 109 µs (18,1 %) |
+| 2 | 4,03 → 3,81 ms | 247 µs (6,1 %) | 352 → 281 µs | 66 µs (18,9 %) |
+| 3 | 4,12 → 9,81 ms | 250 µs (6,1 %) | 478 → 818 µs | 116 µs (24,4 %) |
+| 4 | 9,68 → 9,53 ms | 341 µs (3,5 %) | 689 → 305 µs | 191 µs (27,7 %) |
+
+Máy dùng chung ồn từ lượt 3 (khung cột 9,5–9,8 ms ở cả hai cây). Lượt duyệt vượt 2 % ở mọi lượt, nên có cờ; với cột không
+cuộn, chênh lệch (~0,25 ms) nhỏ hơn nhiễu, với `ScrollView` khung vẽ lại giảm rõ ở 3/4 lượt (281–305 µs so với 352–689 µs).
+
 ## Lệnh đã chạy (home1, qua `remote-check.sh`)
 
 - Gate (lần cuối, `REMOTE_EXIT=0`): `cargo fmt --check && cargo clippy --workspace --all-targets --locked -- -D warnings &&
@@ -324,18 +439,35 @@ r2), chỉ để đối chiếu: trong app nó không chạy thêm lần nào.
   (5/6 đỏ, thông báo ở mục "Sửa theo Codex list-measure-r2"). Commit trung gian kiểm bằng `cargo fmt --check && cargo clippy -p
   macon-ui --all-targets --locked -- -D warnings && cargo test -p macon-ui --lib --locked && cargo test -p macon-ui --test list
   --locked && cargo test -p macon-ui --test list_text_clip --locked`, `REMOTE_EXIT=0`. Đột biến và bench: như hai mục trên.
+- **Lượt Codex list-measure-r3**: test đỏ trước khi sửa (`lm-r3-red1`, cây `f4b3417` + test mới): `cargo test -p macon-ui
+  --locked --test list_text_clip` → 3 đỏ (thông báo ở mục "Sửa theo Codex list-measure-r3"), `REMOTE_EXIT=0` của lệnh
+  `tail`. Commit trung gian `81d94ae` (`lm-r3-c1`) và `4f2eee3` (`lm-r3-c2`): `cargo fmt --check && cargo clippy -p macon-ui
+  --all-targets --locked -- -D warnings && cargo test -p macon-ui --lib --locked && cargo test -p macon-ui --test list
+  --locked && cargo test -p macon-ui --test list_text_clip --locked`, `REMOTE_EXIT=0`. Bench (`lm-r3-bench1`, `lm-r3-bench2`)
+  và đột biến (`lm-r3-mut1`): như hai mục trên. Gate (`lm-r3-gate2`, trên `4f2eee3`, **không** `--skip`, `REMOTE_EXIT=0`): `cargo fmt --check && cargo clippy --workspace
+  --all-targets --locked -- -D warnings && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked && python3
+  tools/check_boundaries.py --root . && cargo build --examples --locked && cargo test --workspace --locked`. Kết quả: fmt,
+  clippy, doc sạch; "Ranh giới kiến trúc: OK"; 42 dòng `test result: ok`, 0 failed (lib 361 passed, `tests/list.rs` 52
+  passed, `tests/list_text_clip.rs` 10 passed; 4 test `offscreen_` của `engine_contract` chạy và qua); không golden nào đổi
+  thêm. Lượt gate đầu (`lm-r3-gate1`) bị dừng tay vì lệnh `RUSTDOCFLAGS` bị escape sai, không có kết quả.
 - Cục bộ chỉ `cargo fmt --all`.
 
 ## Chưa kiểm / không chắc
 
 - **Chưa nhìn ảnh thật**: không chạy GPU/cửa sổ; ảnh gallery do PM chụp lại. Bằng chứng là display list và số đo của
   `TextSystem` (cùng phông với gallery).
-- **Cộng số đo theo đoạn**: `CachedMeasureCaret` đo theo đoạn (cắt ở khoảng trắng, ≤ 32 grapheme) rồi cộng, nên bề rộng của
-  cả chuỗi có thể lệch số đo liền một khối vài phần trăm dp (kerning qua khoảng trắng); chữ chính và chữ phụ (hai kiểu chữ) cũng
-  đo riêng rồi cộng. Đó là cùng sai số mà ô nhập đã chấp nhận ở U8b; vùng cắt vẫn chặn mọi phần nhô.
+- **Cộng số đo theo đoạn** (đã sửa ở r3): bề rộng quyết định là số đo liền chuỗi của chính chuỗi sẽ vẽ; bảng theo đoạn chỉ
+  đề xuất chỗ cắt. Còn lại: chữ chính và chữ phụ (hai kiểu chữ của một primitive) đo riêng từng đoạn rồi cộng (mục dưới).
+- **Giới hạn 8 lần đo mỗi đoạn chữ**: với host mà bảng lệch bề rộng liền chuỗi hơn vài grapheme, `cut` có thể hết lượt khi
+  đang tiến và giữ phần ngắn hơn phần dài nhất vừa (an toàn: không tràn). Ba host được kiểm không chạm giới hạn (mô hình tối
+  đại qua), nhưng không có test riêng cho trường hợp hết lượt.
+- **Bề rộng có khoảng trắng cuối**: đầu `chính + khoảng hở` đo liền chuỗi bằng `measure_text`; với phông thật engine tính cả
+  khoảng trắng cuối (`random_rows_on_three_hosts_...` đo lại bằng `layout_text` có span và không thấy tràn). Host mà
+  `measure_text` bỏ khoảng trắng cuối dòng sẽ đặt chữ phụ thiếu bề rộng khoảng hở; chưa có host như vậy để kiểm.
 - **Engine thật có `caret_metrics` thì khác**: host có `UiHost::caret_metrics` (bố cục một khối) sẽ được dùng thay
-  `CachedMeasureCaret`; `Context` của engine được ghim chưa có nên chưa kiểm trên engine thật. Từ r2, phép cắt không còn tin
-  vị trí con trỏ của host cho tiền tố (đo lại tiền tố), nên host như vậy chỉ làm tốn thêm lần đo; kiểm bằng host giả `Kerning`.
+  `CachedMeasureCaret`; `Context` của engine được ghim chưa có nên chưa kiểm trên engine thật. Từ r3, vị trí con trỏ của host
+  chỉ đề xuất chỗ cắt (mọi bề rộng quyết định từ `measure_text`), nên host như vậy chỉ đổi số lần đo; kiểm bằng host giả
+  `Kerning` (cả `CaretMetrics` và `measure_text`).
 - **Kerning qua chỗ đổi cỡ của span** (r2): `CaretMetrics`/`measure_text` chỉ đo một kiểu chữ, nên primitive chữ chính + phụ
   được đo theo từng đoạn một cỡ rồi cộng; tương tác shaping giữa hai đoạn (dấu cách cuối khoảng hở và ký tự đầu chữ phụ)
   không đo được qua hợp đồng này. Với phông thật, mô hình tham chiếu đo lại bằng **bố cục có span của engine**
