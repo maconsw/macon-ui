@@ -20,13 +20,12 @@
 //! nhận phần của nó qua bộ nhận riêng (`Canvas::on_event`), không qua `on_platform_event`.
 //! Chưa hỗ trợ đổi tiêu đề cửa sổ (chờ `set_title` ở engine).
 
-use std::collections::HashSet;
 use std::fmt;
 use std::time::Duration;
 
 use crate::components::Element;
 use crate::dispatch::{
-    self, CanvasInput, Env, FocusIndex, InputIndex, InputState, PendingSizes, Routed,
+    self, CanvasInput, Env, FocusIndex, InputIndex, InputState, PendingSizes, Routed, UiTimers,
 };
 use crate::engine::Error;
 use crate::engine::display_list::DisplayList;
@@ -65,6 +64,12 @@ pub trait UiHost {
     /// Hẹn một `PlatformEvent::Timer(id)` sau `delay` (một lần).
     fn set_timer_after(&mut self, delay: Duration) -> Result<TimerId, Error>;
     /// Huỷ hẹn giờ chưa bắn; `false` nếu id lạ, đã bắn hoặc đã huỷ.
+    ///
+    /// Hợp đồng mà `UiApp` dựa vào (như `Context` của engine được ghim): `TimerId` không tái dùng trong một host, và với
+    /// hẹn **báo** do chính host này cấp, chưa từng huỷ, `false` nghĩa là hẹn đã bắn và `PlatformEvent::Timer(id)` của nó
+    /// **sẽ** được giao đúng một lần (trừ khi vòng lặp kết thúc trước). Engine lấy cả lô hẹn đến hạn khỏi hàng đợi rồi mới
+    /// giao từng `Timer`, nên huỷ một hẹn cùng lô trong lúc xử lý sự kiện trước nó trả `false`. `UiApp` nhớ hẹn nội bộ đã
+    /// huỷ mà không được xác nhận tới khi sự kiện đó tới, để tiêu thụ nó (không tới app).
     fn cancel_timer(&mut self, id: TimerId) -> bool;
     /// Đổi chế độ vẽ.
     fn set_redraw_mode(&mut self, mode: RedrawMode);
@@ -612,7 +617,8 @@ pub struct UiApp<A: Ui> {
     text_generation: u64,
     window_focused: bool,
     dirty: bool,
-    ui_timers: HashSet<TimerId>,
+    /// Hẹn giờ nội bộ của UI (nhấp đúp, và hẹn nội bộ đã huỷ chưa giao): đường huỷ duy nhất `UiTimers::cancel`.
+    ui_timers: UiTimers,
     index: InputIndex<A::Msg>,
     /// Chỉ mục của khung trước, giữ từ lúc chốt khung tới khi mọi thông báo mất trạng thái của các đời vừa kết thúc đã
     /// giao cho bộ nhận của chúng (ở khung trước).
@@ -684,7 +690,7 @@ where
             text_generation: 0,
             window_focused: true,
             dirty: true,
-            ui_timers: HashSet::new(),
+            ui_timers: UiTimers::default(),
             index: InputIndex::default(),
             retired: None,
             input: InputState::default(),
@@ -852,12 +858,10 @@ where
         let period = self.theme.motion.caret_blink;
         let sync = self.blink.sync(focused, self.window_focused, period, reset);
         let mut repaint = sync.repaint;
-        // Huỷ không được xác nhận (hẹn đã bắn, sự kiện còn chờ giao trong lô của engine): sự kiện muộn được tiêu thụ ở
-        // nhánh `Timer` của `route`, không tới app (Codex u8b-r8 #2).
-        if let Some(timer) = sync.cancel
-            && !host.cancel_timer(timer)
-        {
-            self.blink.cancel_unconfirmed(timer);
+        // Đường huỷ duy nhất của hẹn nội bộ: huỷ không được xác nhận (hẹn đã bắn, sự kiện còn chờ giao trong lô của engine)
+        // được ghi lại, và sự kiện muộn được tiêu thụ ở nhánh `Timer` của `route`, không tới app (Codex u8b-r8 #2, r9 #1).
+        if let Some(timer) = sync.cancel {
+            self.ui_timers.cancel(host, timer);
         }
         if sync.schedule {
             let timer = host.set_timer_after(period).ok();
@@ -980,10 +984,10 @@ where
                     // Hẹn nhấp nháy của UI: đổi pha, vẽ lại (không dựng lại `view`); hẹn kế ở `sync_caret`.
                     self.blink.fired();
                     host.request_redraw();
-                } else if self.blink.take_stale(*id) {
-                    // Hẹn nhấp nháy đã huỷ nhưng đã bắn cùng lô với sự kiện đổi focus: bỏ (không tới app, không đổi pha
-                    // hay hẹn hiện tại).
-                } else if self.ui_timers.remove(id) {
+                } else if self.ui_timers.take_cancelled(*id) {
+                    // Hẹn nội bộ (nhấp nháy, nhấp đúp) đã huỷ nhưng đã bắn cùng lô với sự kiện huỷ nó: bỏ (không tới app,
+                    // không đổi pha, hẹn hay chuỗi nhấp hiện tại).
+                } else if self.ui_timers.take_click(*id) {
                     // Hẹn giờ nội bộ của UI (hạn nhấp đúp): không tới app.
                     self.runtime
                         .canvas_life_mut()
@@ -1416,9 +1420,7 @@ where
         // `crate::keyboard`). Mọi trạng thái canvas của chúng đã kết thúc ở `reconcile` (`CanvasLife::retire`); hẹn giờ
         // nhấp đúp của chuỗi bị huỷ ở đó được huỷ ở host ngay khi khung chốt.
         for timer in runtime.canvas_life_mut().take_retired_timers() {
-            if self.ui_timers.remove(&timer) {
-                host.cancel_timer(timer);
-            }
+            self.ui_timers.cancel_click(host, timer);
         }
         // Canvas: mất trạng thái của các đời vừa kết thúc tới bộ nhận của khung trước, nên giữ chỉ mục đó tới khi chúng
         // đã giao (`settle`). Một khung mới tới khi thông báo của khung trước nữa còn chờ (chỉ khi lần settle đó chạm giới
@@ -1488,6 +1490,9 @@ where
 {
     platform::run(config, UiApp::new(app))
 }
+
+#[cfg(test)]
+mod timer_model;
 
 #[cfg(test)]
 mod tests {
@@ -1669,7 +1674,7 @@ mod tests {
         app.handle(PlatformEvent::RedrawRequested, &mut host);
         click_inc(&mut app, &mut host);
         assert_eq!(app.click_count(), 1);
-        assert_eq!(app.ui_timers.len(), 1, "hẹn giờ nhấp đúp đang treo");
+        assert_eq!(app.ui_timers.click_len(), 1, "hẹn giờ nhấp đúp đang treo");
 
         // `duration` tràn `Instant`: engine trả `Error::Budget` trước khi giao sự kiện đầu tiên (và trước cả
         // khi nạp font), nên không cần font hệ thống cho test này.
@@ -1681,7 +1686,11 @@ mod tests {
         )
         .expect_err("duration tràn Instant");
         assert!(matches!(err, Error::Budget(_)), "{err:?}");
-        assert_eq!(app.ui_timers.len(), 1, "lỗi khởi tạo không được bỏ hẹn giờ");
+        assert_eq!(
+            app.ui_timers.click_len(),
+            1,
+            "lỗi khởi tạo không được bỏ hẹn giờ"
+        );
 
         // Chuỗi nhấp cũng còn: nhấp lần hai (cùng chỗ, chưa hết 500 ms) là lần nhấp thứ hai.
         click_inc(&mut app, &mut host);

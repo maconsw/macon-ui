@@ -1083,7 +1083,7 @@ pub(crate) struct Env<'a, Msg> {
     pub runtime: &'a mut UiRuntime,
     pub input: &'a mut InputState,
     pub host: &'a mut dyn UiHost,
-    pub ui_timers: &'a mut HashSet<TimerId>,
+    pub ui_timers: &'a mut UiTimers,
     /// Số dp của một "dòng" (`typography.scroll_line_height`): bước của con lăn theo dòng và của mũi tên.
     pub scroll_line: f32,
     /// Khung đã vẽ của các thanh tab (lần vẽ cuối): nguồn duy nhất cho hit-test của thanh tab.
@@ -1553,23 +1553,91 @@ fn untaken<Msg>(routed: &Routed<Msg>) -> bool {
     routed.forward && routed.target.is_none() && routed.messages.is_empty()
 }
 
-/// [`ClickTimers`] ở host thật: hẹn giờ nội bộ của UI (`ui_timers`) đi cùng host.
+/// Hẹn giờ **nội bộ** của UI (hạn nhấp đúp của chuỗi nhấp, nhấp nháy của con trỏ): `Timer` của chúng không bao giờ tới
+/// app. Giữ hai tập:
+///
+/// - `click`: hẹn nhấp đúp đang chờ (của chuỗi nhấp, `widgets::canvas::ClickChain`);
+/// - `cancelled`: hẹn nội bộ (nhấp đúp hay nhấp nháy) đã xin huỷ mà host **không** xác nhận
+///   ([`UiHost::cancel_timer`] trả `false`): theo hợp đồng của hàm đó, `Timer(id)` của chúng **sẽ** được giao đúng một lần.
+///
+/// [`UiTimers::cancel`] là **đường huỷ duy nhất** của mọi hẹn nội bộ (nhấp nháy: `UiApp::sync_blink`, mọi chuyển của
+/// `CaretBlink::sync`, gồm đổi chủ, tắt, đổi chu kỳ, sửa chữ; nhấp đúp: chuỗi nhấp bị cắt và chuỗi của widget bị gỡ khi chốt
+/// khung, `UiApp::rebuild`), và nó **luôn** ghi nhận kết quả. Không có trần hay LRU: `TimerId` không tái dùng trong một
+/// engine (`Scheduler`), nên mỗi phần tử của `cancelled` là đúng một sự kiện còn chờ giao và rời tập khi sự kiện đó tới
+/// ([`UiTimers::take_cancelled`]); kích thước tập bằng số sự kiện thật còn chờ (engine ghim: nhiều nhất một hẹn nhấp nháy
+/// và một hẹn nhấp đúp mỗi lô hẹn đến hạn, `changes/U8b.md` r9-1). Chạy lại trên engine mới thì cả hai tập bị bỏ
+/// ([`UiTimers::clear`]): id của engine mới đếm lại từ đầu.
+#[derive(Debug, Default)]
+pub(crate) struct UiTimers {
+    click: HashSet<TimerId>,
+    cancelled: HashSet<TimerId>,
+}
+
+impl UiTimers {
+    /// Huỷ hẹn nội bộ `id` ở host và ghi nhận kết quả: host không xác nhận (hẹn đã bắn, `Timer(id)` còn chờ giao) thì nhớ
+    /// `id` để sự kiện đó được tiêu thụ ([`UiTimers::take_cancelled`]), không tới app.
+    pub(crate) fn cancel(&mut self, host: &mut dyn UiHost, id: TimerId) {
+        if !host.cancel_timer(id) {
+            self.cancelled.insert(id);
+        }
+    }
+
+    /// Huỷ hẹn nhấp đúp `id` nếu nó còn chờ (qua [`UiTimers::cancel`]).
+    pub(crate) fn cancel_click(&mut self, host: &mut dyn UiHost, id: TimerId) {
+        if self.click.remove(&id) {
+            self.cancel(host, id);
+        }
+    }
+
+    /// Hẹn nhấp đúp `id` vừa được host cấp.
+    pub(crate) fn arm_click(&mut self, id: TimerId) {
+        self.click.insert(id);
+    }
+
+    /// `Timer(id)` là sự kiện muộn của một hẹn nội bộ đã huỷ: gỡ nó khỏi tập (mỗi hẹn bắn một lần).
+    pub(crate) fn take_cancelled(&mut self, id: TimerId) -> bool {
+        self.cancelled.remove(&id)
+    }
+
+    /// `Timer(id)` là hẹn nhấp đúp đang chờ: gỡ nó khỏi tập.
+    pub(crate) fn take_click(&mut self, id: TimerId) -> bool {
+        self.click.remove(&id)
+    }
+
+    /// Chạy lại trên engine mới: mọi hẹn của engine cũ (đang chờ hay đã huỷ chưa giao) mất cùng nó.
+    pub(crate) fn clear(&mut self) {
+        self.click.clear();
+        self.cancelled.clear();
+    }
+
+    /// Số hẹn nhấp đúp đang chờ.
+    #[cfg(test)]
+    pub(crate) fn click_len(&self) -> usize {
+        self.click.len()
+    }
+
+    /// Hẹn nội bộ đã huỷ mà sự kiện còn chờ giao.
+    #[cfg(test)]
+    pub(crate) fn cancelled(&self) -> &HashSet<TimerId> {
+        &self.cancelled
+    }
+}
+
+/// [`ClickTimers`] ở host thật: hẹn giờ nội bộ của UI ([`UiTimers`]) đi cùng host.
 struct HostClickTimers<'a> {
     host: &'a mut dyn UiHost,
-    ui_timers: &'a mut HashSet<TimerId>,
+    ui_timers: &'a mut UiTimers,
 }
 
 impl ClickTimers for HostClickTimers<'_> {
     fn cancel(&mut self, timer: TimerId) {
-        if self.ui_timers.remove(&timer) {
-            self.host.cancel_timer(timer);
-        }
+        self.ui_timers.cancel_click(&mut *self.host, timer);
     }
 
     fn arm(&mut self) -> Option<TimerId> {
         // Hết ngân sách hẹn giờ thì thôi: chuỗi về `Idle`, lần nhấn kế tiếp tính lại từ 1.
         let timer = self.host.set_timer_after(DOUBLE_CLICK).ok()?;
-        self.ui_timers.insert(timer);
+        self.ui_timers.arm_click(timer);
         Some(timer)
     }
 }
