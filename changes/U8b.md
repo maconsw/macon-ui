@@ -88,6 +88,8 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
 | 3 | Preedit có thể lọt vào `on_change` qua `text_changed` của state hiển thị | `on_change` đọc **chỉ** `EditOutcome::text_changed` của chuỗi đã chốt, một chỗ duy nhất (`respond`) | `telex_preedit_then_commit_emits_on_change_only_for_the_commit`; đột biến M2 |
 | 4 | Hẹn nhấp nháy có thể rò khi đổi chủ hay sửa chữ liên tục | `CaretBlink::sync` trả `cancel` trước `schedule`; `UiApp::sync_caret` huỷ ở host trước khi hẹn | `typing_restarts_the_blink_visible_and_never_leaks_timers`, `blink_keeps_one_timer_iff_focused_window_focused_and_period_nonzero`; đột biến M5, M8 |
 | 5 | Bản đo dựa trên `measure_text` có thể bỏ khoảng trắng cuối: con trỏ sau dấu cách không đi | `MeasureCaret` đo tiền tố kết thúc bằng khoảng trắng kèm chữ mốc rồi trừ | `measure_caret_counts_trailing_spaces_and_hit_tests_to_the_nearest_boundary` |
+| r1-1 | Đường `paint` công khai (không có state soạn thảo) vẽ `spec.value` thô: bỏ qua việc `TextEditState::new` lọc ký tự điều khiển và `with_max_len` cắt, nên `value = "abcd"`, `max_len(2)` vẫn vẽ `"abcd"` (hai đường cho một việc, một đường bỏ qua quy tắc) | MỘT quy tắc chữ hiển thị, `text_edit::normalized` (loại ký tự điều khiển rồi cắt theo grapheme, mượn khi không đổi gì): `TextEditState::{new, set_text, with_max_len}` và `TextInput::display_value` (đường `paint` công khai) đều gọi nó; chỉ `paint` đọc `value`, qua `display_value`. Giá trị rỗng sau chuẩn hoá hiện chữ gợi ý ở cả hai đường | `tests/text_input_paint.rs`: `direct_paint_hides_control_characters`, `direct_paint_truncates_to_max_len`, `truncation_never_splits_a_grapheme` (NFD tiếng Việt, ZWJ, cờ), `controls_are_stripped_before_counting_graphemes`, `a_value_that_normalises_to_nothing_shows_the_placeholder`, `direct_paint_and_uiapp_draw_the_same_text_and_colors`, `random_specs_draw_the_same_text_and_colors_on_both_paths`; `text_input_model.rs` (`direct_paint_matches_uiapp` mỗi bước); unit `normalized_is_what_the_state_keeps_and_borrows_when_nothing_changes`; đột biến R1a |
+| r1-2 | Ô cho đổi nền (`.surface(..)`) nhưng chữ và con trỏ luôn `on_surface`, bỏ qua `.color(..)`: nền `Primary` sáng #1A56DB mang chữ #1C1C1C | Màu theo nền hiệu lực của ô (`Painter::backdrop_over(nền riêng, nền tổ tiên)`, nền riêng mặc định `surface`) và `Painter::text_color_over`, cùng hàm với `Label`/`Button` (không có quy tắc thứ hai; `Label` cũng dùng `backdrop_over`): chữ, con trỏ, gạch chân = `.color(..)` nếu có, không thì màu "trên" nền (`on_color_over`). Chữ gợi ý: `text_secondary` trên `background`/`surface`/`surface_variant`, màu "trên" nền trên `Primary`/`Selection` (theme không có token chữ phụ cho hai nền đó). Viền: `outline` trên ba nền thường, màu "trên" nền trên hai nền kia. Vùng chọn: `selection` trên ba nền thường, màu "trên" nền ở alpha `state_layers.pressed` trên hai nền kia. Cùng một hàm `text_input::paint` cho hai đường nên màu không thể lệch | `text_input_paint.rs`: `text_color_follows_the_effective_surface_like_a_label` (so với chữ của `Label` trên cùng nền, 6 nền × 2 theme × 2 đường), `text_on_a_primary_input_uses_on_primary`, `an_explicit_color_wins_on_both_paths`, `placeholder_follows_the_effective_surface`, `caret_selection_and_border_follow_the_effective_surface`, `the_preedit_underline_follows_the_effective_surface`, `a_disabled_input_fades_text_and_border_once`, `contrast_audit_passes_on_every_surface_and_both_paths` (`audit_text_contrast`); K-row: 4 hàng `style.color`/`style.surface` của `TextInput` trong `invalidation.rs` (PAINT); đột biến R1b-R1f |
 
 ## Quyết định (lệch đặc tả, cần PM xem)
 
@@ -130,6 +132,10 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
   focus, modal), 160 kịch bản × 60 bước, SplitMix64 hạt cố định; so chuỗi đã chốt, số `on_change`, chữ đang vẽ, vùng IME
   sau **mỗi** bước. Thao tác: gõ phím, chữ độc lập, preedit có/không con trỏ, huỷ preedit (rỗng, `ImeDisabled`),
   Backspace, Delete, ←/→/Home/End ± Shift, Ctrl+A, app đổi giá trị giữa chừng, rời ô và quay lại, mở modal và đóng bằng Esc.
+- `tests/text_input_paint.rs` (15 test, sửa r1): hai đường vẽ (`paint` công khai không có state soạn thảo, và `UiApp`) cho
+  cùng chữ và màu: ký tự điều khiển, `max_len` ở ranh giới grapheme (NFD tiếng Việt, ZWJ, cờ), màu chữ/gợi ý/con trỏ/gạch
+  chân/vùng chọn/viền theo nền hiệu lực trên 6 nền × 2 theme, `.color(..)` tường minh, vô hiệu mờ đúng một lần, audit
+  tương phản; so sánh ngẫu nhiên 300 ô (SplitMix64).
 - Unit (`widgets/text_input.rs`): vùng IME (thấy được, khuất 4 hướng, không hữu hạn), `CaretBlink`, `MeasureCaret`.
 - `tests/bench_text_input.rs`: hai test xác định (số lần đo mỗi khung không tăng theo số ô; nhấp nháy đúng một khung, không
   dựng lại view) và bench `#[ignore]`.
@@ -147,6 +153,17 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
 | M6 | vùng IME không cắt/kẹp | 3 |
 | M7 | bỏ `canvas_in_scope` ở cổng của ô | **0** (chốt chặn thừa, xem Giới hạn) |
 | M8 | hẹn nhấp nháy cả khi cửa sổ mất focus | 2 |
+
+Sửa r1 (home1, mỗi đột biến chạy `--test text_input_paint --test text_input_model`, rồi hoàn lại):
+
+| # | Đột biến | Test đỏ |
+|---|---|---|
+| R1a | `paint` trực tiếp vẽ `spec.value` thô | 7 |
+| R1b | chữ luôn `on_surface` | 7 |
+| R1c | bỏ qua `.color(..)` | 1 |
+| R1d | chữ gợi ý luôn `text_secondary` | 2 |
+| R1e | viền luôn `outline`, vùng chọn luôn `selection` | 2 |
+| R1f | nền hiệu lực luôn là nền tổ tiên (bỏ nền riêng của ô) | 7 |
 
 ## Hiệu năng (bench `text_input_bench`, release, home1)
 
