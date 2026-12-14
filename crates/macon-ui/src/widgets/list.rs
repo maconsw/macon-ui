@@ -654,9 +654,9 @@ pub(crate) struct RowTexts {
     pass: u64,
     /// Theo kiểu chữ (vài kiểu mỗi theme, tìm tuyến tính như `SegmentWidths`), rồi theo văn bản.
     styles: Vec<(TextStyle, HashMap<String, Measured>)>,
-    /// Hình học của các hàng của lần chuẩn bị hiện tại: (chỉ số node trong layout, `rect` của hàng, hình học), chỉ số
-    /// tăng dần (thứ tự duyệt trước của cây, như `paint`).
-    rows: Vec<(usize, Rect, RowGeometry)>,
+    /// Hình học của các hàng của lần chuẩn bị hiện tại: (chỉ số node trong layout, `rect` và clip của tổ tiên của hàng,
+    /// hình học), chỉ số tăng dần (thứ tự duyệt trước của cây, như `paint`).
+    rows: Vec<(usize, (Rect, Option<Rect>), RowGeometry)>,
     /// Số bảng vị trí con trỏ đã phải dựng (không có sẵn) từ lúc tạo: đếm tất định.
     tables: u64,
     /// Số bề rộng liền chuỗi đã phải đo (không có sẵn) từ lúc tạo: đếm tất định.
@@ -769,31 +769,32 @@ impl RowTexts {
         w
     }
 
-    /// Tính (và giữ cho lần vẽ này) hình học của hàng là node thứ `index` của layout, `rect`, đo mọi chuỗi nó cần bằng
-    /// `host`.
+    /// Tính (và giữ cho lần vẽ này) hình học của hàng là node thứ `index` của layout, `rect`, clip của tổ tiên `clip`,
+    /// đo mọi chuỗi nó cần bằng `host`.
     pub(crate) fn prepare_row<Msg>(
         &mut self,
-        (index, rect): (usize, Rect),
+        (index, rect, clip): (usize, Rect, Option<Rect>),
         entry: &ListEntry<Msg>,
         (theme, scale): (&Theme, f32),
         host: &mut dyn RowHost,
     ) {
         let geometry = RowGeometry::compute(
             rect,
+            clip,
             entry,
             theme,
             scale,
             &mut Measuring { texts: self, host },
         );
         debug_assert!(self.rows.last().is_none_or(|r| r.0 < index));
-        self.rows.push((index, rect, geometry));
+        self.rows.push((index, (rect, clip), geometry));
     }
 
-    /// Hình học đã tính ở lần chuẩn bị này cho node thứ `index` của layout, nếu hàng đó vẫn ở `rect`.
-    pub(crate) fn row(&self, index: usize, rect: Rect) -> Option<&RowGeometry> {
+    /// Hình học đã tính ở lần chuẩn bị này cho node thứ `index` của layout, nếu hàng đó vẫn ở `rect` dưới clip `clip`.
+    pub(crate) fn row(&self, index: usize, rect: Rect, clip: Option<Rect>) -> Option<&RowGeometry> {
         let i = self.rows.binary_search_by_key(&index, |r| r.0).ok()?;
         let (_, at, geometry) = &self.rows[i];
-        (*at == rect).then_some(geometry)
+        (*at == (rect, clip)).then_some(geometry)
     }
 
     /// Kết thúc lần chuẩn bị: quá [`ROW_TEXT_CACHE_MAX`] **chuỗi** (số mục, không phải số byte) thì chỉ giữ chuỗi của
@@ -869,7 +870,7 @@ pub(crate) fn measure_rows<Msg>(
             && node.tag == ENTRY_TAG
             && visible(node)
         {
-            texts.prepare_row((i, node.rect), entry, (theme, scale), host);
+            texts.prepare_row((i, node.rect, node.clip), entry, (theme, scale), host);
         }
         stack.extend(element.children().iter().rev());
     }
@@ -1191,6 +1192,36 @@ impl TextSlot {
             f32::NAN
         }
     }
+
+    /// Chỗ cho chữ trong clip **hiệu lực** của vùng (Codex list-measure-r5 #2): từ gốc chữ tới mép phải của vùng ∩ clip
+    /// ngang `clip` của tổ tiên (`None`: không bị cắt), đúng phần mà [`text_run`] để lộ. Clip bắt đầu sau gốc chữ
+    /// (grapheme đầu sẽ bị cắt) hay không còn chỗ: NaN, nên không giữ grapheme nào.
+    fn avail_within(&self, clip: Option<Rect>) -> f32 {
+        let Some(clip) = clip else {
+            return self.avail();
+        };
+        let left = self.zone.origin.x;
+        if clip.origin.x > left {
+            return f32::NAN;
+        }
+        let room = (left + self.zone.size.width).min(clip.origin.x + clip.size.width) - left;
+        if room > 0.0 { room } else { f32::NAN }
+    }
+
+    /// Chốt lại phần giữ `keep` của `text` (một kiểu chữ) trong clip hiệu lực ([`TextSlot::avail_within`]): clip hẹp
+    /// hơn vùng thì cắt tiếp tiền tố đã giữ ([`fit_plain`]: tiền tố dài hơn đã không vừa vùng nên càng không vừa clip);
+    /// không thì giữ nguyên, không đo thêm.
+    fn keep_within(
+        &mut self,
+        m: &mut impl RowMeasure,
+        (text, style): (&str, &TextStyle),
+        clip: Option<Rect>,
+    ) {
+        let within = self.avail_within(clip);
+        if self.keep > 0 && (within.is_nan() || within < self.avail()) {
+            self.keep = fit_plain(m, &text[..self.keep], style, within).0;
+        }
+    }
 }
 
 /// Lưới pixel vật lý ở `scale` (dp mỗi pixel `1 / scale`): mọi mép của vùng chữ (cũng là gốc chữ) nằm trên lưới này.
@@ -1327,9 +1358,12 @@ impl RowGeometry {
     /// và của mọi lần đo chữ của hàng. `UiApp` tính nó lúc chuẩn bị khung với nguồn có host ([`Measuring`]) rồi vẽ đúng
     /// nó ([`paint_entry`]); test hình học gọi thẳng.
     ///
+    /// `clip`: clip của tổ tiên của hàng (`LayoutNode::clip`, đúng clip mà [`paint_entry`] dùng).
+    ///
     /// **Mô hình mép** (một định nghĩa, Codex list-measure-r2 #2): mọi mép trái và mép phải của vùng chữ nằm trên lưới
     /// pixel của `scale` ([`Grid`]), và gốc chữ **là** mép trái vùng ([`TextSlot::origin`]), nên chỗ cho chữ là đúng bề
-    /// rộng vùng ([`TextSlot::avail`]) và clip ([`text_run`]: vùng ∩ hàng ∩ clip tổ tiên) bắt đầu đúng ở gốc chữ:
+    /// rộng vùng ([`TextSlot::avail`]) và clip ([`text_run`]: vùng ∩ hàng ∩ clip tổ tiên) bắt đầu đúng ở gốc chữ. Vị trí
+    /// các vùng chỉ phụ thuộc hàng và số đo, **không** phụ thuộc `clip`:
     ///
     /// - `right` = mép phải hàng − `pad`, làm tròn **xuống**: mép phải của chữ cuối hàng (hay của chữ chính/tiêu đề khi
     ///   không có chữ cuối hàng);
@@ -1356,8 +1390,15 @@ impl RowGeometry {
     /// ([`TextSlot::keep`]; bảng vị trí con trỏ chỉ đề xuất ứng viên, [`cut`] chốt): tiền tố **dài nhất** vừa với host có
     /// bề rộng tiền tố đơn điệu, cực đại cục bộ với mọi host (bảo đảm ở [`cut`]); chữ cuối hàng bị cắt thì vùng của nó co
     /// lại theo phần vẽ, vẫn sát mép phải.
+    ///
+    /// **Clip của tổ tiên** (Codex list-measure-r5 #2, hợp đồng PM chọn): "chỗ" của mỗi đoạn là phần của vùng còn lộ sau
+    /// clip **hiệu lực** (hàng ∩ vùng ∩ clip ngang của tổ tiên, [`TextSlot::avail_within`]), nên clip của tổ tiên không bao
+    /// giờ cắt giữa một grapheme đã giữ; clip hiệu lực rỗng, hẹp hơn mọi tiền tố, hay bắt đầu sau gốc chữ (grapheme đầu sẽ
+    /// bị cắt) thì đoạn đó không được vẽ. Chiều dọc: clip của tổ tiên vẫn cắt glyph theo chiều dọc (hàng cuộn dở ra khỏi
+    /// `ScrollView`), như mọi widget.
     pub(crate) fn compute<Msg>(
         rect: Rect,
+        clip: Option<Rect>,
         entry: &ListEntry<Msg>,
         theme: &Theme,
         scale: f32,
@@ -1393,7 +1434,7 @@ impl RowGeometry {
                 geometry.icon = Some(icon_rect(x));
                 if !header.title.is_empty() {
                     let mut slot = slot(after_icon(x), right, &caption);
-                    slot.keep = fit_plain(m, &header.title, &caption, slot.avail()).0;
+                    slot.keep = fit_plain(m, &header.title, &caption, slot.avail_within(clip)).0;
                     geometry.main = Some(slot);
                 }
             }
@@ -1424,6 +1465,7 @@ impl RowGeometry {
                         };
                         if slot.keep > 0 {
                             content_right = grid.down(slot.zone.origin.x - gap);
+                            slot.keep_within(m, (text, &caption), clip);
                             geometry.trailing = Some(slot);
                         }
                     }
@@ -1451,6 +1493,7 @@ impl RowGeometry {
                         }
                         let mut slot = slot(content_start, main_left.min(content_right), &caption);
                         slot.keep = keep;
+                        slot.keep_within(m, (text, &caption), clip);
                         geometry.badge_text = Some(slot);
                     }
                 }
@@ -1461,7 +1504,7 @@ impl RowGeometry {
                         &item.primary,
                         item.secondary.as_deref(),
                         (&body, &span_style(&body, &caption)),
-                        slot.avail(),
+                        slot.avail_within(clip),
                     );
                     geometry.main = Some(slot);
                 }
@@ -1492,11 +1535,18 @@ pub(crate) fn paint_entry<Msg>(
     let colors = &theme.colors;
     let disabled = ctx.style.disabled;
     let selected = matches!(entry, ListEntry::Item { item, .. } if item.selected);
-    let geometry = match texts.and_then(|t| t.row(index, rect)) {
-        Some(geometry) => *geometry,
-        None => RowGeometry::compute(rect, entry, theme, painter.scale, &mut Reading(texts)),
-    };
     let node_clip = ctx.node.clip;
+    let geometry = match texts.and_then(|t| t.row(index, rect, node_clip)) {
+        Some(geometry) => *geometry,
+        None => RowGeometry::compute(
+            rect,
+            node_clip,
+            entry,
+            theme,
+            painter.scale,
+            &mut Reading(texts),
+        ),
+    };
     painter.set_clip(node_clip);
 
     if selected {
@@ -1619,7 +1669,8 @@ fn kept(text: &str, slot: TextSlot) -> Option<&str> {
     text.get(..slot.keep).filter(|s| !s.is_empty())
 }
 
-/// Một đoạn chữ cắt theo `zone` ∩ hàng ∩ clip của tổ tiên; vùng rỗng thì không vẽ.
+/// Một đoạn chữ cắt theo `zone` ∩ hàng ∩ clip của tổ tiên (clip hiệu lực; phần giữ đã chọn để vừa nó:
+/// [`TextSlot::avail_within`]); vùng rỗng thì không vẽ.
 fn text_run(
     painter: &mut Painter<'_>,
     node_clip: Option<Rect>,
@@ -1965,9 +2016,21 @@ mod tests {
             theme: &Theme,
             scale: f32,
         ) -> RowGeometry {
+            self.geometry_in((row, None), entry, theme, scale)
+        }
+
+        /// Như [`Meter::geometry`], hàng dưới clip của tổ tiên `clip`.
+        fn geometry_in(
+            &mut self,
+            (row, clip): (Rect, Option<Rect>),
+            entry: &ListEntry<Msg>,
+            theme: &Theme,
+            scale: f32,
+        ) -> RowGeometry {
             self.texts.begin(0, scale);
             let geometry = RowGeometry::compute(
                 row,
+                clip,
                 entry,
                 theme,
                 scale,
@@ -2833,6 +2896,116 @@ mod tests {
         }
     }
 
+    /// Codex list-measure-r5 #2 (hợp đồng PM, phương án A) trên hình học, host `KerningHost` (đơn điệu): hàng ngẫu nhiên
+    /// dưới clip ngẫu nhiên của tổ tiên (cắt bên phải bất kỳ đâu, kể cả trước gốc chữ; mép trái đôi khi sau gốc chữ).
+    /// Vị trí các vùng **không** phụ thuộc clip; mỗi đoạn giữ đúng tiền tố dài nhất (ranh giới grapheme) vừa clip hiệu lực
+    /// (vùng ∩ clip, đo mới, [`check_cut`]), nên clip không cắt giữa grapheme nào; clip bắt đầu sau gốc chữ hay hẹp hơn
+    /// mọi tiền tố: đoạn đó không giữ gì.
+    #[test]
+    fn random_ancestor_clips_never_cut_a_kept_grapheme() {
+        let theme = Theme::light();
+        let (body, caption) = styles(&theme);
+        let span = span_style(&body, &caption);
+        let mut rng = Rng(0xC11B_5EED_0000_0005);
+        let mut meter = Meter::with_host(KerningHost);
+        let mut font = KerningHost;
+        let (mut narrowed, mut dropped_left) = (0, 0);
+        for case in 0..1500 {
+            let width = 60.0 + rng.below(340) as f32;
+            let row = Rect::new(
+                Point::new(rng.below(20) as f32, 0.0),
+                Size::new(width, 28.0),
+            );
+            let left = row.origin.x - 4.0 + rng.below(48) as f32;
+            let right = row.origin.x + rng.below(width as u64 + 20) as f32;
+            let clip = Rect::new(
+                Point::new(left, -50.0),
+                Size::new((right - left).max(0.0), 200.0),
+            );
+            let (badge_text, primary, secondary, trailing) =
+                (rng.mixed(3), rng.mixed(6), rng.mixed(3), rng.mixed(2));
+            let e = entry(
+                Some(badge_text.as_str()),
+                &primary,
+                Some(secondary.as_str()),
+                Some(trailing.as_str()),
+                rng.below(2) == 0,
+            );
+            let free = meter.geometry(row, &e, &theme, 1.0);
+            let g = meter.geometry_in((row, Some(clip)), &e, &theme, 1.0);
+            let what = format!("ca {case}: hàng {row:?}, clip {clip:?}: {g:?}");
+            let zones = |g: &RowGeometry| {
+                [g.badge_text, g.main, g.trailing].map(|s| s.map(|s| (s.zone, s.top)))
+            };
+            assert_eq!(
+                zones(&g),
+                zones(&free),
+                "{what}: vị trí không phụ thuộc clip"
+            );
+            assert_eq!(g.icon, free.icon, "{what}: icon");
+            // Chỗ trong clip hiệu lực: từ gốc chữ tới mép phải vùng ∩ clip; clip bắt đầu sau gốc chữ: không chỗ nào.
+            let room = |slot: TextSlot| {
+                let l = slot.zone.origin.x;
+                let r = slot.right().min(clip.origin.x + clip.size.width);
+                if clip.origin.x <= l && r - l > 0.0 {
+                    r - l
+                } else {
+                    f32::NAN
+                }
+            };
+            // Huy hiệu, chữ cuối hàng: tiền tố dài nhất của phần giữ khi không có clip (ứng viên dài hơn nó đã không vừa
+            // vùng, nên không vừa clip hiệu lực hẹp hơn).
+            for (name, slot, free_slot, text) in [
+                ("huy hiệu", g.badge_text, free.badge_text, &badge_text),
+                ("chữ cuối hàng", g.trailing, free.trailing, &trailing),
+            ] {
+                let (Some(slot), Some(free_slot)) = (slot, free_slot) else {
+                    continue;
+                };
+                narrowed += usize::from(slot.keep < free_slot.keep);
+                dropped_left +=
+                    usize::from(clip.origin.x > slot.zone.origin.x && free_slot.keep > 0);
+                check_cut(
+                    &what,
+                    name,
+                    row,
+                    text,
+                    slot,
+                    room(slot),
+                    |k| fresh_width(&mut font, &text[..k], &caption),
+                    boundaries_after(text, slot.keep, |b| b <= free_slot.keep),
+                );
+            }
+            if let (Some(slot), Some(free_slot)) = (g.main, free.main) {
+                narrowed += usize::from(slot.keep < free_slot.keep);
+                let (full, start) = main_text(&primary, Some(&secondary));
+                let drawn = |font: &mut KerningHost, k: usize| match start {
+                    Some(s) if k > s => {
+                        fresh_width(font, &full[..s], &body) + fresh_width(font, &full[s..k], &span)
+                    }
+                    _ => fresh_width(font, &full[..k], &body),
+                };
+                let longer = boundaries_after(&full, slot.keep, |b| {
+                    start.is_none_or(|s| b <= primary.len() || b > s)
+                });
+                check_cut(
+                    &what,
+                    "chữ chính",
+                    row,
+                    &full,
+                    slot,
+                    room(slot),
+                    |k| drawn(&mut font, k),
+                    longer,
+                );
+            }
+        }
+        assert!(
+            narrowed > 300 && dropped_left > 30,
+            "đủ ca: clip cắt bớt {narrowed}, clip bắt đầu sau gốc chữ {dropped_left}"
+        );
+    }
+
     /// Host `H` mà bề rộng liền chuỗi của mọi chuỗi có `§` là `bad` (bảng vị trí con trỏ: của `H`, chỉ đề xuất).
     struct Poisoned<H> {
         host: H,
@@ -3478,7 +3651,7 @@ mod tests {
         let prepare = |texts: &mut RowTexts, host: &mut dyn RowHost| {
             texts.begin(0, 1.0);
             for (i, (rect, entry)) in rows.iter().enumerate() {
-                texts.prepare_row((i, *rect), entry, (&theme, 1.0), host);
+                texts.prepare_row((i, *rect, None), entry, (&theme, 1.0), host);
             }
             texts.finish();
         };
@@ -3494,7 +3667,7 @@ mod tests {
             prepare(&mut texts, &mut host);
             let p = t.elapsed();
             for (i, (rect, _)) in rows.iter().enumerate() {
-                std::hint::black_box(texts.row(i, *rect).copied());
+                std::hint::black_box(texts.row(i, *rect, None).copied());
             }
             let all = t.elapsed();
             total.push(all);
@@ -3504,6 +3677,7 @@ mod tests {
             for (rect, entry) in &rows {
                 std::hint::black_box(RowGeometry::compute(
                     *rect,
+                    None,
                     entry,
                     &theme,
                     1.0,

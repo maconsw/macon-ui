@@ -868,6 +868,79 @@ fn a_bad_measurement_of_one_run_drops_only_that_run() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Clip ngang của tổ tiên (Codex list-measure-r5 #2)
+// ---------------------------------------------------------------------------------------------
+
+/// Một danh sách rộng `list` dp trong `ScrollView` rộng `view` dp: clip của tổ tiên cắt ngang hàng.
+struct Narrow {
+    view: f32,
+    list: f32,
+    items: Vec<ListItem<Msg>>,
+}
+
+impl Ui for Narrow {
+    type Msg = Msg;
+
+    fn update(&mut self, _: Msg) {}
+
+    fn view(&self) -> Element<Msg> {
+        Element::column(vec![
+            Element::scroll_view(vec![
+                Element::list(ListView::flat(self.items.clone()))
+                    .with_key("l")
+                    .width(Length::Fixed(self.list)),
+            ])
+            .with_key("sv")
+            .width(Length::Fixed(self.view))
+            .height(Length::Fixed(4.0 * ROW)),
+        ])
+    }
+}
+
+/// Codex list-measure-r5 #2, hợp đồng PM chọn (phương án A): tiền tố được giữ theo **clip hiệu lực** (hàng ∩ vùng chữ
+/// ∩ clip ngang của tổ tiên), nên clip của tổ tiên không bao giờ cắt giữa một grapheme. Phản ví dụ của Codex: vùng chữ
+/// `[8, 72]` giữ đủ chuỗi rộng 56 dp nhưng clip của tổ tiên kết thúc ở 30. Ở đây: danh sách rộng 200 dp trong
+/// `ScrollView` rộng 40 dp (thân 14 dp: 7 dp mỗi ký tự; vùng chữ chính bắt đầu ở 8): chữ chính `"abcdefgh"` (56 dp)
+/// phải còn đúng `"abcd"` (28 ≤ 32 < 35); chữ cuối hàng (mép phải 192, ngoài clip) không được vẽ; mọi chữ đã vẽ vừa clip
+/// của nó (bộ kiểm chung). Clip hẹp hơn một grapheme (`ScrollView` rộng 12 dp: còn 4 dp): không vẽ chữ chính.
+#[test]
+fn an_ancestor_clip_never_cuts_a_kept_grapheme() {
+    for (view, want) in [(40.0, vec!["abcd".to_owned()]), (12.0, Vec::new())] {
+        let app = Narrow {
+            view,
+            list: 200.0,
+            items: vec![item("a", "abcdefgh", None, Some("(1)"), None)],
+        };
+        let mut h = Harness::builder(app, Size::new(240.0, 6.0 * ROW))
+            .caret_metrics(Kerning)
+            .measure(Kerning)
+            .start();
+        let list = h.render().clone();
+        let row = h
+            .layout()
+            .nodes()
+            .iter()
+            .find(|n| n.tag == ENTRY_TAG)
+            .expect("có hàng")
+            .clone();
+        let clip = row.clip.expect("hàng bị clip của tổ tiên cắt");
+        assert!(
+            row.rect.size.width >= 200.0 - 1e-3 && clip.size.width <= view + 1e-3,
+            "tiền đề: hàng {:?} rộng hơn clip {clip:?}",
+            row.rect
+        );
+        let what = format!("ScrollView rộng {view}");
+        let check = Check {
+            what: &what,
+            scale: 1.0,
+            tolerance: 1e-3,
+            icons: false,
+        };
+        assert_eq!(check.run(&list, kerned_width), want, "{what}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Mô hình ngẫu nhiên
 // ---------------------------------------------------------------------------------------------
 
