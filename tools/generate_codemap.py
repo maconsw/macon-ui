@@ -3,8 +3,8 @@
 # (crate `macon-ui`, không nhập `check_boundaries.py`; thêm số test theo tệp, mục widget, seam, ví dụ, `tests/<d>/main.rs`,
 # số liệu và giới hạn ở đầu bản đồ); đồng bộ thủ công: thay đổi ở một bên phải đưa sang bên kia (phần chung: mô hình
 # module, schema, `--check`, `write_pair`).
-"""Sinh `docs/CODEMAP.md` và `docs/CODEMAP.json` (bản đồ module của macon-ui) từ mã nguồn; `--check` ép cả hai tệp đã
-commit khớp mã.
+"""Sinh `docs/CODEMAP.md` và `docs/CODEMAP.json` (bản đồ module của macon-ui) từ mã nguồn; `--check` xác nhận cả hai
+tệp TRÊN ĐĨA khớp mã (dùng checkout sạch khi cần xác nhận hai tệp trong commit).
 
 Hai tệp sinh cùng lúc từ CÙNG một mô hình dữ liệu (`build_model`): JSON là mô hình đó (khoá sắp xếp, LF), Markdown là
 bản đọc cho người. Nguồn: CHỈ cây module của `crates/macon-ui/src` (theo `mod x;` từ `lib.rs`, kể cả tệp nạp bằng
@@ -42,7 +42,7 @@ Giới hạn: xem `LIMITS` (in ở đầu `docs/CODEMAP.md`) và `tools/rust_sca
 Đầu ra tất định: sắp xếp ổn định, LF, không dấu thời gian, không đường dẫn máy (đường dẫn tương đối thư mục crate).
 
 Dùng:  python tools/generate_codemap.py [--root .] [--out docs/CODEMAP.md]       # ghi .md và .json cùng tên
-       python tools/generate_codemap.py --check                                  # so cả hai với tệp đã commit
+       python tools/generate_codemap.py --check                                  # so cả hai tệp trên đĩa với bản sinh lại
 Thoát 0 nếu ghi xong / khớp, 1 nếu --check lệch, 2 nếu không chạy được (thiếu src, thiếu tệp khi --check, `--out`
 trùng đường dẫn JSON, vd. `--out map.json`: kiểm trước khi đọc hay ghi; đích là thư mục hay không ghi được, xem
 `write_pair`). Ghi cặp là nguyên tử theo TỪNG tệp (tệp tạm + `os.replace`), KHÔNG nguyên tử giữa hai tệp: lỗi ghi
@@ -536,7 +536,7 @@ LIMITS = (
     "crate khác bị tính nhầm), chỉ `impl` cấp tệp; phương thức là `fn` trực tiếp trong thân trait;",
     "nhãn `planned` không dùng: mã chưa có quy ước TODO/ADR liên kết để suy ra;",
     "ghi: nguyên tử theo từng tệp, không nguyên tử giữa hai tệp và không có khoá; hai lượt ghi đồng thời vào cùng đích "
-    "có thể để cặp lệch: chạy một lượt tại một thời điểm; `--check` phát hiện lệch.",
+    "có thể để cặp lệch: chạy một lượt tại một thời điểm; `--check` phát hiện lệch (so hai tệp trên đĩa, không so commit).",
 )
 
 HEADER = """Nguồn: cây module của `crates/macon-ui/src` (theo `mod x;` từ `lib.rs`: `foo.rs` cùng thư mục `foo/`, `foo/mod.rs`, tệp nạp bằng `#[path]`), `crates/macon-ui/tests/*.rs` (và `tests/<d>/main.rs`) và `crates/macon-ui/examples/`; không gồm `target/`, mã của engine hay dependency ngoài. Đường dẫn tương đối thư mục crate.
@@ -839,7 +839,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".", help="thư mục gốc repo (chứa crates/)")
     ap.add_argument("--out", default=None, help=f"tệp Markdown (mặc định {DEFAULT_OUT.as_posix()} dưới --root); JSON cùng tên đuôi .json")
-    ap.add_argument("--check", action="store_true", help="không ghi; so hai tệp đã commit với bản sinh lại, lệch thì thoát 1")
+    ap.add_argument("--check", action="store_true", help="không ghi; so hai tệp TRÊN ĐĨA với bản sinh lại, lệch thì thoát 1 (xác nhận tệp trong commit: dùng checkout sạch)")
     args = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
