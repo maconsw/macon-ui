@@ -1,7 +1,8 @@
 //! Test của U-LIST: `ListView` (danh sách có nhóm và mục chọn). Golden thanh bên (spec 7.2, sáng/tối), bàn phím (một
 //! điểm dừng của Tab, ↑/↓/Home/End, Enter/Space, ←/→ thu/mở nhóm, lần lặp), cuộn mục hoạt động vào khung qua
 //! `ScrollIntent` (300 mục, tới mục 250), chuột (nhấp chọn, nhấp đúp kích hoạt, tiêu đề nhóm), vô hiệu, modal, và kiểm
-//! tương phản/vùng bấm/cỡ chữ. Thuần CPU: `FakeHost`, đo giả 0,5 em/ký tự, không font, không GPU.
+//! tương phản/vùng bấm/cỡ chữ. Thuần CPU: `FakeHost`, đo giả 0,5 em/ký tự, không GPU; riêng
+//! `a_narrow_row_places_and_cuts_text_by_the_real_font` (U-LIST-MEASURE) đo bằng phông thật đi kèm repo (Be Vietnam Pro).
 //!
 //! Mô hình tham chiếu ngẫu nhiên nằm ở `mod model` (gần cuối tệp này), phép đo hiệu năng (`#[ignore]`) ở cuối cùng. Golden ở `tests/golden/list/`; ghi lại bằng
 //! `MACON_UI_UPDATE_GOLDEN=1`.
@@ -10,11 +11,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use macon_ui::components::{Element, SurfaceRole};
+use macon_ui::components::{Element, SurfaceRole, TextRole};
 use macon_ui::engine::display_list::{DisplayList, Primitive};
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton};
 use macon_ui::engine::platform::PlatformEvent;
+use macon_ui::engine::text::TextSystem;
 use macon_ui::icons::Icon;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::Length;
@@ -442,6 +444,86 @@ fn golden_narrow_row_with_a_long_badge_and_a_trailing_text_light() {
     app.list_width = 140.0;
     let mut h = harness(app);
     golden("narrow_badge_trailing_light", &mut h);
+}
+
+/// Phông thật đi kèm repo (Be Vietnam Pro, của `examples/gallery_render`): đo tất định, không cần phông hệ thống.
+const REAL_FONT: &[u8] =
+    include_bytes!("../examples/gallery_render/fonts/BeVietnamPro-Regular.ttf");
+
+fn real_font() -> TextSystem {
+    TextSystem::with_font_data(REAL_FONT.to_vec()).expect("nạp được Be Vietnam Pro")
+}
+
+/// U-LIST-MEASURE: hàng hẹp (140 dp) có huy hiệu chữ dài và chữ cuối hàng, đo bằng **phông thật** qua `UiApp` (cùng đường
+/// đo với ô nhập). Chữ cuối hàng nguyên vẹn, kết thúc sát mép phải theo bề rộng thật của nó (không phải 0,5 em mỗi ký tự);
+/// chữ huy hiệu bị cắt ở ranh giới grapheme, vừa vùng của nó và không chạm chữ cuối hàng; chữ chính không còn chỗ thì
+/// không vẽ.
+#[test]
+fn a_narrow_row_places_and_cuts_text_by_the_real_font() {
+    let mut app = sidebar(false);
+    let badge = "đang build rất lâu";
+    app.badge_text = Some(badge);
+    app.list_width = 140.0;
+    let theme = app.theme();
+    let mut h = Harness::builder(app, VIEWPORT).measure(real_font()).start();
+    let list = h.render().clone();
+    let caption = theme.typography.style_for(TextRole::Caption);
+    let mut font = real_font();
+    let trailing_width = font.measure("(0)", &caption).width;
+    assert!(
+        (trailing_width - 3.0 * caption.size * 0.5).abs() > 0.5,
+        "phông thật phải khác số đo danh nghĩa: {trailing_width}"
+    );
+    let right = 140.0 - theme.spacing.sm;
+    let primitives: Vec<_> = flat(&list)
+        .into_iter()
+        .filter_map(|p| match p {
+            Primitive::Text(t) => Some(t),
+            _ => None,
+        })
+        .collect();
+    let trailing: Vec<_> = primitives.iter().filter(|t| t.text == "(0)").collect();
+    assert_eq!(trailing.len(), 4, "mỗi mục một chữ cuối hàng nguyên vẹn");
+    for t in &trailing {
+        let end = t.origin.x + trailing_width;
+        assert!(
+            end <= right + 1e-3 && right - end < 1.0,
+            "chữ cuối hàng kết thúc ở {end}, mép phải {right}"
+        );
+    }
+    let cut: Vec<_> = primitives
+        .iter()
+        .filter(|t| t.text != badge && badge.starts_with(t.text.as_str()) && !t.text.is_empty())
+        .collect();
+    assert_eq!(
+        cut.len(),
+        4,
+        "chữ huy hiệu bị cắt ở mỗi mục: {primitives:?}"
+    );
+    for t in &cut {
+        assert_eq!(
+            macon_ui::engine::text_index::is_grapheme_boundary(badge, t.text.len()),
+            Ok(true),
+            "cắt giữa một grapheme: {:?}",
+            t.text
+        );
+        let end = t.origin.x + font.measure(&t.text, &caption).width;
+        let trailing_x = trailing
+            .iter()
+            .find(|r| (r.origin.y - t.origin.y).abs() < 1.0)
+            .expect("cùng hàng")
+            .origin
+            .x;
+        assert!(
+            end <= trailing_x,
+            "chữ huy hiệu {:?} (tới {end}) chạm chữ cuối hàng ({trailing_x})",
+            t.text
+        );
+    }
+    assert!(
+        !primitives.iter().any(|t| t.text.starts_with("Mục")),
+        "chữ chính không còn chỗ thì không vẽ"
+    );
 }
 
 #[test]
