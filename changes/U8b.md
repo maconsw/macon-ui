@@ -37,12 +37,15 @@ Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
 - Chuột: nhấn đặt con trỏ tại grapheme gần nhất (Shift: mở rộng vùng chọn), kéo khi giữ nút thì chọn, nhả không đổi
   gì. Kéo chỉ chọn khi **chính lần nhấn đang giữ** đã đặt được con trỏ (r5: `InputState::text_drag`, chỉ `respond` bật;
   lần nhấn bị bỏ vì không có khung đã chốt thì lần rê sau đó cũng bị bỏ, kể cả khi vẽ đã phục hồi trước khi nhả). Hit-test chỉ đọc **khung đã vẽ đã chốt** (`TextFrame`, xem dưới), không đọc chuỗi của state, không đo chữ: tìm
-  nhị phân trên bảng vị trí con trỏ của khung (O(log n)); cách đều hai ranh giới: ranh giới trước; nhiều ranh giới cùng
-  hoành độ (grapheme rộng 0): ranh giới **nhỏ nhất** của dãy. Ranh giới tìm được trên chữ đã vẽ được đưa về chuỗi đã
-  chốt **lúc vẽ** theo **cấu trúc** preedit mà khung giữ (`TextFrame::to_committed`: trước preedit giữ nguyên; trên
-  preedit về đầu hay cuối vùng chuỗi đã chốt bị preedit thay, đầu nào gần hơn **theo hoành độ** trong bảng của khung
-  (r5: không theo số byte), cách đều: đầu; sau preedit dịch theo chênh lệch độ dài),
-  rồi qua **từng lần sửa** chuỗi đã chốt ghi lại từ sau lần vẽ (`Splice` {đầu, cuối trước, cuối sau}, suy từ lệnh sửa và
+  nhị phân (O(log n)) trên **tập đích** của khung (`TextFrame::targets`), **một** bước từ hoành độ ra byte của chuỗi đã
+  chốt **lúc vẽ** (r7: không chọn ranh giới của chữ đã vẽ rồi mới quy đổi); quy tắc duy nhất `nearest`: cách đều hai
+  điểm: điểm trước; nhiều điểm cùng hoành độ (grapheme rộng 0): điểm **đầu** của dãy. Không có preedit, tập đích là
+  bảng vị trí con trỏ của chữ đã vẽ. Có preedit, tập đích (định nghĩa duy nhất `hit_targets`) là: ranh giới grapheme của
+  chuỗi đã chốt trước vùng bị preedit thay mà hoành độ **nhỏ hơn hẳn** đầu gạch chân, hai đầu vùng bị thay ở hai đầu
+  gạch chân, và ranh giới sau vùng bị thay mà hoành độ (của byte tương ứng trên chữ đã vẽ) **lớn hơn hẳn** cuối gạch
+  chân. Gạch chân là dãy grapheme nhỏ nhất phủ preedit (`CaretStops::x_in`), nên có thể phủ cả grapheme đã chốt mà
+  preedit ghép vào; nhấn trên gạch chân luôn cho đầu hay cuối vùng IME đang thay, đầu nào gần điểm nhấn hơn trên màn
+  hình (cách đều: đầu). Rồi qua **từng lần sửa** chuỗi đã chốt ghi lại từ sau lần vẽ (`Splice` {đầu, cuối trước, cuối sau}, suy từ lệnh sửa và
   được kiểm lại trên hai chuỗi; state có thể đã đổi mà chưa vẽ lại: sự kiện chuột tới trước `RedrawRequested`), rồi kẹp
   lùi về ranh giới grapheme của chuỗi hiện tại (không lùi vào chữ vừa chèn ở lần sửa cuối). Không có quy tắc đoán theo
   tiền tố/hậu tố chung. Lần sửa không khớp vùng suy từ lệnh, quá 4.096 lần sửa, hay độ dài suy ra không khớp
@@ -52,7 +55,7 @@ Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
   `RedrawRequested`), cùng lúc với khung đã vẽ mới.
 - **Khung đã vẽ** (`TextFrame`, nội bộ, bất biến, trường riêng): dựng một lần cho mọi ô ngay trước mỗi lần vẽ và
   **chỉ được chốt cùng kết quả vẽ thành công** (vẽ lỗi: không chốt khung nào, khung cũ cũng bị bỏ). Giữ: chữ đã vẽ (chuỗi
-  có preedit, hoặc chữ gợi ý), cấu trúc preedit (vùng preedit trong chữ đã vẽ, vùng chuỗi đã chốt bị thay), độ dài chuỗi
+  có preedit, hoặc chữ gợi ý), tập đích của hit-test khi có preedit (r7, thay cho cấu trúc preedit), độ dài chuỗi
   đã chốt, bảng vị trí con trỏ (`CaretStops`: ranh giới grapheme và hoành độ, hữu hạn, ≥ 0, không giảm; chung `Arc` giữa
   các khung khi chữ, kiểu chữ, thế hệ font không đổi), gốc chữ đã trừ độ lệch cuộn, độ lệch cuộn, vùng chọn, gạch chân
   preedit, hộp con trỏ, vùng thấy được. Vẽ, hit-test, kéo chọn, vùng IME và hộp chọn cùng đọc khung này; bảng được đo bằng
@@ -142,6 +145,8 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
 | r6-4 | `MeasureCaret::caret_positions` (công khai) cắt `text[stops[j-1]..stops[j]]` thẳng: `text = "é"`, `stops = [0, 1, 2]` panic | `valid_stops` kiểm trước khi cắt (tăng ngặt, bắt đầu 0, kết thúc `text.len()`, mọi phần tử trên ranh giới ký tự); không hợp lệ → `Vec` rỗng, ghi ở rustdoc (`# stops không hợp lệ`) và ở hợp đồng `CaretMetrics::caret_positions`. Một chỗ (`segmented_positions`) nên cả bản đo có nhớ của `UiApp` | `measure_caret_returns_nothing_for_invalid_stops_and_never_panics`; thuộc tính 6 (`measure_caret_never_panics_and_answers_by_the_validity_of_stops`) |
 | r6-5 | Rustdoc `TextInput::placeholder` ghi `text_secondary`, `paint` dùng màu "trên" nền khi nền là `Primary`/`Selection` | Rustdoc ghi đủ quy tắc màu của `paint` (nền thường, nền khác, vô hiệu) | — |
 | r6-6 | Merge commit `ad4cebd` còn `# Conflicts:` | Như r5-7: **không** viết lại lịch sử đã đẩy; PM dùng thông điệp merge gọn | — |
+| r7-1 | `TextFrames::hit` chọn ranh giới của **chữ đã vẽ** trước rồi mới quy đổi (`to_committed`): `abc`, chọn `b` (1..2), preedit U+0301 → đã vẽ `a\u{301}c`, gạch chân phủ `a\u{301}`; nhấn ở nửa trái gạch chân chọn ranh giới 0 rồi `b <= shown.start` trả 0, **ngoài** vùng IME đang thay (đầu là 1). Kiểm lại khi sửa: chỉ loại theo byte (`c < L`) vẫn sót grapheme rộng 0 ngay trước gạch chân (`\u{301}` đứng đầu, con trỏ 2, preedit `a`: byte 0 cùng hoành độ với đầu gạch chân, nhỏ hơn, nên quy tắc "đầu dãy trùng" chọn nó) | **Một** bước từ hoành độ ra byte trên tập đích của khung đã ghép preedit. Tập đích định nghĩa **một** lần (`hit_targets`, đọc qua `TextFrame::targets`, dựng trong `frame_of`): ranh giới grapheme của chuỗi đã chốt ngoài vùng bị thay mà hoành độ nằm **ngoài hẳn** gạch chân, cộng hai đầu vùng bị thay ở hai đầu gạch chân (`x_in`, cùng hàm vẽ gạch chân). Hit-test là `nearest` (quy tắc duy nhất, cũng là quy tắc của `CaretStops::hit_test`) trên tập đó. `to_committed` bị **bỏ** (đường quy đổi thứ hai sẽ là định nghĩa thứ hai của tập); mô hình độc lập của `text_input_stale_frame.rs` đổi sang một bước | unit `a_press_on_a_preedit_merged_with_the_grapheme_before_stays_on_the_replaced_range`; `a_press_on_a_preedit_goes_to_the_end_of_the_replaced_range_nearer_on_screen` (thêm 14,5 dp → 3: hai bước cho 1); props `hit_tests_on_merged_and_replacing_preedits_match_hand_computed_targets`, `text_frames_match_the_grapheme_model` (thuộc tính 5 mới); đột biến R7a–R7f |
+| r7-2 | Oracle hit-test của `props.rs` chỉ kiểm `committed_b.contains(&b)` (byte 0 của ca trên vẫn đạt); ánh xạ chỉ kiểm không giảm, trong chuỗi, ở biên UTF-8 | Oracle **tính chính xác**: `reference_targets` (theo nghĩa, ranh giới oracle, quét tuyến tính, không gọi mã crate) cho tập đích; tập đích của khung phải **bằng từng điểm**; mỗi hoành độ mẫu (NaN, ±∞, mỗi đích ± 0,5, đúng và ± 0,25 quanh trung điểm hai đích liền nhau, hai phía trung điểm gạch chân, sát hai đầu bên trong) phải cho **đúng** byte của `reference_nearest` (khoảng cách nhỏ nhất, bằng nhau: chỉ số nhỏ nhất; quá cuối: cuối); thêm bất biến độc lập: ranh giới oracle, không trong vùng bị thay, nhấn trong gạch chân cho đúng một đầu vùng bị thay, thuộc tập đích của khung. Ca cố định viết tay (tập đích và byte ở từng hoành độ): Codex `abc`/`b`/U+0301, U+0301 chèn sau `a`, preedit ghép với dấu tổ hợp **sau**, chèn giữa, thay vùng chọn, CJK thay vùng chọn, dấu tổ hợp đứng đầu rộng 0, ZWJ ghép với emoji sau, emoji ghép sau ZWJ đã chốt; mỗi ca có hoành độ mà cách hai bước cho byte khác. Test tự kiểm độ phủ: > 1/4 trường hợp có tập đích preedit, có trường hợp byte 0 bị gạch chân nuốt | như cột trước; đột biến R7a–R7f |
 
 **Kiểm tra theo thuộc tính (r6, đóng lớp lỗi).** Bảy vòng review của cùng khu vực (`TextFrame`, ánh xạ preedit/con trỏ,
 bảng `CaretStops`) đều thuộc **một lớp**: trường hợp biên Unicode/preedit (grapheme ghép qua biên preedit, dấu tổ hợp
@@ -152,8 +157,8 @@ không có ký tự mà luật khác áp dụng) và hoành độ mô hình = t�
 crate trên bảng chữ. Thuộc tính: (1) bảng có đúng ranh giới oracle, hữu hạn, ≥ 0, không giảm, dùng lại khi chữ không đổi;
 (2) gạch chân = dãy grapheme nhỏ nhất phủ preedit, rộng > 0 khi các grapheme đó có bề rộng; (3) con trỏ IME trong gạch
 chân, ở hai đầu đúng hai đầu; không preedit: đúng ranh giới con trỏ, vùng chọn đúng hai đầu; (4) vùng IME hữu hạn, trong
-`bounds` và cửa sổ; (5) `to_committed` không giảm, trong độ dài, trên ranh giới ký tự; nhấn ở mọi hoành độ (kể cả NaN, vô
-cực) cho ranh giới grapheme của chuỗi đã chốt; (6) `MeasureCaret` với `stops` hợp lệ/không hợp lệ không panic và trả
+`bounds` và cửa sổ; (5) (r7, thay "nhấn cho một ranh giới bất kỳ") tập đích của khung bằng từng điểm tập đích của mô
+hình tham chiếu, và nhấn ở mọi hoành độ mẫu cho **đúng** byte của mô hình (xem hàng r7-2); (6) `MeasureCaret` với `stops` hợp lệ/không hợp lệ không panic và trả
 đúng theo rustdoc. Mọi bản đo: mô hình, `MeasureCaret` thật, và host sai hợp đồng (NaN, vô cực, âm, thiếu/thừa phần tử).
 Test tự kiểm độ phủ: > 1/4 trường hợp có preedit, > 1/50 có biên preedit nằm giữa một grapheme của chữ đã vẽ.
 
@@ -194,8 +199,10 @@ Test tự kiểm độ phủ: > 1/4 trường hợp có preedit, > 1/50 có biê
 ## Giới hạn
 
 - Nhấp đúp chọn từ, nhấp ba chọn hết: chưa làm.
-- Nhấn chuột lúc đang có preedit: hit-test trên chữ đã vẽ (có preedit), rồi đưa về chuỗi đã chốt theo cấu trúc preedit
-  (nhấn trên preedit: về đầu hay cuối vùng bị thay); preedit bị huỷ bởi `SetCaret` như mọi lệnh của U8a.
+- Nhấn chuột lúc đang có preedit: một bước trên tập đích của khung (nhấn trên gạch chân: về đầu hay cuối vùng bị thay);
+  preedit bị huỷ bởi `SetCaret` như mọi lệnh của U8a. Ranh giới đã chốt mà preedit ghép vào (nằm dưới gạch chân, như
+  byte 0 của `a` khi preedit là U+0301 ngay sau nó, hay cuối `👩` khi preedit `👨` + ZWJ đứng trước nó) **không** đặt
+  được bằng chuột cho tới khi preedit kết thúc.
 - Nhấn/kéo tới trước khung vẽ lại sau một lần sửa không suy được vùng, sau hơn 4.096 lần sửa, hay khi lần vẽ cuối lỗi:
   bị **bỏ** (không đoán); khung kế dùng lại được.
 - **Hiệu năng với engine được ghim** (r4, số ở mục "Hiệu năng"): hit-test không còn đo chữ; chi phí đo dời sang việc
@@ -258,6 +265,11 @@ Test tự kiểm độ phủ: > 1/4 trường hợp có preedit, > 1/50 có biê
   `measure_caret_returns_nothing_for_invalid_stops_and_never_panics`; thuộc tính (`widgets/text_input/props.rs`):
   `the_oracle_segmentation_matches_the_crate_on_the_alphabet`, `measure_caret_never_panics_and_answers_by_the_validity_of_stops`,
   `text_frames_match_the_grapheme_model`.
+- r7: unit (`widgets/text_input.rs`): `a_press_on_a_preedit_merged_with_the_grapheme_before_stays_on_the_replaced_range`,
+  thêm ca 14,5/13,5 dp ở `a_press_on_a_preedit_goes_to_the_end_of_the_replaced_range_nearer_on_screen` (ca cũ "nhấn ở
+  ký tự 2 của `a界ad`" đổi 1 → 3: điểm 15 dp gần cuối gạch chân (21) hơn đầu (7); hai bước từng cho 1); thuộc tính
+  (`props.rs`): `hit_tests_on_merged_and_replacing_preedits_match_hand_computed_targets` (9 ca cố định), thuộc tính 5
+  của `text_frames_match_the_grapheme_model` viết lại; `tests/text_input_stale_frame.rs`: mô hình một bước.
 
 ### Đột biến (home1, mỗi đột biến chạy `--lib --test text_input --test text_input_model`, rồi hoàn lại)
 
@@ -332,6 +344,20 @@ trừ khi ghi khác. Kiểm tra theo thuộc tính bắt **cả bảy** đột b
 | R6h | `set_caret_metrics` không tăng thế hệ chữ (r6-2) | `--test text_input` | 1: `replacing_the_host_caret_metrics_after_a_frame_remeasures_the_same_text` |
 | R6i | `begin_rerun` không gọi `host_replaced` (r6-3) | `--lib` | 1: `a_rerun_reports_the_same_ime_area_and_cursor_to_the_new_host` |
 | R6j | `host_replaced` không quên vùng IME của canvas (r6-3) | `--lib` | 1: `a_rerun_reports_the_same_ime_area_and_cursor_to_the_new_host` |
+
+Sửa r7 (home1, một lượt `python3` trên bản sao của cây ở home1: mỗi đột biến thay chuỗi trong
+`widgets/text_input.rs`, chạy `cargo test -p macon-ui --locked --no-fail-fast --lib --test text_input --test
+text_input_stale_frame`, rồi hoàn lại; không đổi gì trong worktree). Cả sáu bị bắt; `props` (thuộc tính 5 và ca cố
+định) bắt cả sáu.
+
+| # | Đột biến | Test đỏ |
+|---|---|---|
+| R7a | Đảo thứ tự: chọn ranh giới của chữ đã vẽ trước rồi mới quy đổi (`nearest` trên `stops`, rồi tìm đích ở hoành độ đó) | 3: `hit_tests_on_merged_and_replacing_preedits_match_hand_computed_targets`, `text_frames_match_the_grapheme_model`, `a_press_on_a_preedit_goes_to_the_end_of_the_replaced_range_nearer_on_screen` |
+| R7b | Bỏ ràng buộc vùng: mọi ranh giới ngoài vùng bị thay đều là đích (`if x < x0` và `if x > x1` → `if true`) | 3: hai test `props` trên, `a_press_on_a_preedit_merged_with_the_grapheme_before_stays_on_the_replaced_range` |
+| R7c | Tie sai: cách đều chọn điểm sau (`<=` → `<` trong `nearest`) | 7: hai test `props`, `a_press_on_a_preedit_goes_to_the_end_of_the_replaced_range_nearer_on_screen`, `a_press_on_a_preedit_merged_with_the_grapheme_before_stays_on_the_replaced_range`, `hit_test_matches_a_linear_scan_on_tables_with_repeats`, `hit_test_prefers_the_smallest_boundary_of_equal_positions_and_the_earlier_on_ties`, `random_typing_preedit_and_clicking_on_stale_frames_follow_the_painted_structure` |
+| R7d | Bảng cũ: `hit` đọc thẳng bảng `stops` của chữ đã vẽ, không qua tập đích | 9: hai test `props`, 4 unit preedit (`a_preedit_over_a_selection_…`, `a_press_on_a_preedit_goes_…`, `a_press_on_a_preedit_merged_…`, `repeated_letters_around_a_preedit_…`), cả ba test của `text_input_stale_frame.rs` |
+| R7e | Đầu trái gạch chân tính vào vùng ngoài (`x < x0` → `x <= x0`: grapheme rộng 0 ngay trước gạch chân thành đích) | 3: hai test `props`, `a_press_on_a_preedit_merged_with_the_grapheme_before_stays_on_the_replaced_range` |
+| R7f | Cuối gạch chân lùi về ranh giới ≤ (`x_at(shown.end)` thay `x_in`) | 2: hai test `props` |
 
 ## Hiệu năng (bench `text_input_bench`, release, home1)
 
