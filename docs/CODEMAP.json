@@ -6489,7 +6489,7 @@
           "declared": true,
           "doc": "`ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.",
           "path": "src/widgets/list.rs",
-          "tests": 36
+          "tests": 37
         },
         {
           "class": "production",
@@ -7447,11 +7447,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 451,
+          "line": 443,
           "methods": [
             {
               "class": "production",
-              "line": 452,
+              "line": 444,
               "name": "caret_positions",
               "vis": ""
             }
@@ -7463,11 +7463,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 579,
+          "line": 571,
           "methods": [
             {
               "class": "production",
-              "line": 580,
+              "line": 572,
               "name": "caret_positions",
               "vis": ""
             }
@@ -7479,11 +7479,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1415,
+          "line": 1407,
           "methods": [
             {
               "class": "production",
-              "line": 1416,
+              "line": 1408,
               "name": "default",
               "vis": ""
             }
@@ -7629,7 +7629,7 @@
             "tests": 3
           }
         ],
-        "unit": 102
+        "unit": 103
       },
       "used_by": [
         "app",
@@ -7663,13 +7663,13 @@
         },
         {
           "class": "production",
-          "line": 451,
+          "line": 443,
           "path": "src/widgets/text_input.rs",
           "type": "MeasureCaret"
         },
         {
           "class": "production",
-          "line": 579,
+          "line": 571,
           "path": "src/widgets/text_input.rs",
           "type": "CachedMeasureCaret"
         },
@@ -7987,7 +7987,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 395,
+  "src_tests": 396,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
@@ -8340,7 +8340,7 @@
           "declared": true,
           "doc": "`ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.",
           "path": "src/widgets/list.rs",
-          "tests": 36
+          "tests": 37
         }
       ],
       "methods": [
@@ -8615,7 +8615,7 @@
             "tests": 48
           }
         ],
-        "unit": 36
+        "unit": 37
       },
       "visibility": "pub"
     },
@@ -9399,7 +9399,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 449,
+          "line": 441,
           "name": "MeasureCaret",
           "path": "src/widgets/text_input.rs",
           "vis": "pub"
@@ -9504,11 +9504,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 451,
+          "line": 443,
           "methods": [
             {
               "class": "production",
-              "line": 452,
+              "line": 444,
               "name": "caret_positions",
               "vis": ""
             }
@@ -9520,11 +9520,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 579,
+          "line": 571,
           "methods": [
             {
               "class": "production",
-              "line": 580,
+              "line": 572,
               "name": "caret_positions",
               "vis": ""
             }
@@ -9536,11 +9536,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1415,
+          "line": 1407,
           "methods": [
             {
               "class": "production",
-              "line": 1416,
+              "line": 1408,
               "name": "default",
               "vis": ""
             }

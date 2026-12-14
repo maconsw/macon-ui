@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 20 module cấp cao, 40 tệp nguồn, 10 widget, 7 seam (trait), 395 `#[test]` trong `src/`, 43 tệp test tích hợp (936 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 20 module cấp cao, 40 tệp nguồn, 10 widget, 7 seam (trait), 396 `#[test]` trong `src/`, 43 tệp test tích hợp (936 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -88,7 +88,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 
 - `CaretMetrics` (`widgets`, `src/widgets/text_input.rs:254`, `pub`)
   - `fn`: `caret_positions` L260
-  - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:53`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:445`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:451`), `CachedMeasureCaret` (`src/widgets/text_input.rs:579`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
+  - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:53`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:445`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:443`), `CachedMeasureCaret` (`src/widgets/text_input.rs:571`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
 - `ClickTimers` (`widgets`, `src/widgets/canvas.rs:513`, `pub(crate)`)
   - `fn`: `cancel` L515, `arm` L517
   - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1693`), `RetiredTimers` (`src/widgets/canvas.rs:523`), `NoTimers` (`src/widgets/canvas.rs:536`)
@@ -768,7 +768,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/button.rs`: Vẽ `Button`: nền theo sắc thái, lớp trạng thái hover/pressed, chữ căn giữa.
   - `src/widgets/canvas.rs` [20 test]: `Canvas`: widget để app tự vẽ (chỗ cắm của `term_view` ở macon-term).
   - `src/widgets/label.rs`: Vẽ `Label`: một đoạn chữ đặt tại góc vùng nội dung.
-  - `src/widgets/list.rs` [36 test]: `ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.
+  - `src/widgets/list.rs` [37 test]: `ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.
   - `src/widgets/mod.rs`: (gốc module, mô tả ở trên)
   - `src/widgets/modal.rs`: `Modal`: lớp phủ bẫy focus (hộp xác nhận, bảng lệnh). U-OVERLAY.
   - `src/widgets/panel.rs`: Vẽ nền và viền của vùng chứa (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`) và của `Label` có nền.
@@ -812,12 +812,12 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Hasher for TextHasher` (`src/widgets/list.rs:697`): `write`, `write_u8`, `finish`
   - `RowMeasure for Measuring` (`src/widgets/list.rs:1043`): `with_stops`, `run_width`, `head_width`
   - `RowMeasure for Reading` (`src/widgets/list.rs:1067`): `with_stops`, `run_width`, `head_width`
-  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:451`): `caret_positions`
-  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:579`): `caret_positions`
-  - `Default for CaretBlink` (`src/widgets/text_input.rs:1415`): `default`
+  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:443`): `caret_positions`
+  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:571`): `caret_positions`
+  - `Default for CaretBlink` (`src/widgets/text_input.rs:1407`): `default`
 - Phụ thuộc: `callback`, `components`, `icons`, `id`, `layouts`, `paint`, `runtime`, `text_edit`, `themes`
 - Được dùng bởi: `app`, `components`, `dispatch`, `invalidation`, `layouts`, `paint`, `runtime`, `testing`
-- Test đơn vị trong module (`#[test]`): 102
+- Test đơn vị trong module (`#[test]`): 103
 - Test tích hợp (`tests/`):
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_text_area.rs` (theo import; 2 test)
@@ -912,7 +912,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Hasher for TextHasher` (`src/widgets/list.rs:697`): `write`, `write_u8`, `finish`
   - `RowMeasure for Measuring` (`src/widgets/list.rs:1043`): `with_stops`, `run_width`, `head_width`
   - `RowMeasure for Reading` (`src/widgets/list.rs:1067`): `with_stops`, `run_width`, `head_width`
-- Test đơn vị trong module (`#[test]`): 36
+- Test đơn vị trong module (`#[test]`): 37
 - Test tích hợp (`tests/`):
   - `list.rs` (theo tên; 53 test)
   - `list_text_clip.rs` (theo tên; 16 test)
@@ -1021,15 +1021,15 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/text_input.rs` [23 test]: (gốc module, mô tả ở trên)
   - `src/widgets/text_input/props.rs` (test-only) [5 test]: Kiểm tra theo thuộc tính của khung đã vẽ (Codex u8b-r6): vòng 7 của cùng khu vực (`TextFrame`, ánh xạ preedit/con trỏ, bảng `CaretStops`) đều là lỗi "trường hợp biên Unicode/preedit", nên lớp lỗi được đóng bằng **một mô hình tham chiếu** chạy trên đầu vào ngẫu nhiên thay vì thêm từng ví dụ.
 - API (mục `pub` cấp tệp gốc `src/widgets/text_input.rs`):
-  - struct: `MeasureCaret` L449, `TextInput` L103
+  - struct: `MeasureCaret` L441, `TextInput` L103
   - trait: `CaretMetrics` L254
 - Phương thức (`impl Type`):
   - `TextInput` (`src/widgets/text_input.rs:112`): `new` L116, `placeholder` L136, `on_submit` L148, `on_cancel` L156, `max_len` L164, `value` L170
   - `Element` (`src/widgets/text_input.rs:233`): `text_input` L239
 - `impl Trait for Type`:
-  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:451`): `caret_positions`
-  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:579`): `caret_positions`
-  - `Default for CaretBlink` (`src/widgets/text_input.rs:1415`): `default`
+  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:443`): `caret_positions`
+  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:571`): `caret_positions`
+  - `Default for CaretBlink` (`src/widgets/text_input.rs:1407`): `default`
 - Test đơn vị trong module (`#[test]`): 28
 - Test tích hợp (`tests/`):
   - `text_input.rs` (theo tên; 48 test)
