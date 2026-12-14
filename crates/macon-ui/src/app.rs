@@ -1401,18 +1401,20 @@ where
     /// chuỗi nó cần bằng host ([`HostRows`]: bề rộng liền chuỗi từ `UiHost::measure_text`, bảng vị trí con trỏ từ **cùng**
     /// bản đo con trỏ với ô nhập), khoá theo thế hệ chữ và scale của UI. Chuỗi đã có không được đo lại; vẽ dùng đúng hình
     /// học này.
-    fn measure_list_rows(&mut self, host: &mut dyn UiHost) {
+    pub(crate) fn measure_list_rows(&mut self, host: &mut dyn UiHost) {
         let Some(tree) = &self.tree else {
             return;
         };
         let (layout, theme, texts) = (&self.layout, &self.theme, &mut self.row_texts);
         let scale = self.scale;
         texts.begin(self.text_generation, scale);
-        // Cây không có hàng nào (cờ ghi khi dựng chỉ mục, `InputIndex::has_list_entries`): không duyệt cây. Codex
-        // list-measure-r3 #3: trên home1 lượt duyệt là 3,5–6,1 % một khung vẽ lại cây 10.001 nhãn, 16–28 % khi chúng trong
-        // `ScrollView` (`changes/U-LIST-MEASURE.md`). Lần chuẩn bị rỗng vẫn kết thúc (Codex list-measure-r4 #3): cùng scale
-        // và thế hệ chữ thì `begin` giữ số đo, nên chỉ `finish` dọn được bộ nhớ đã quá giới hạn của khung trước.
-        if !self.index.has_list_entries() {
+        // Các hàng thấy được của cây được ghi khi dựng chỉ mục (`InputIndex::list_rows`, cùng layout): không duyệt cây,
+        // lấy thẳng từng hàng theo đường từ gốc (Codex list-measure-r3 #3, r5 #3: lượt duyệt cả cây là 3,5–6,1 % một
+        // khung vẽ lại cây 10.001 nhãn, 16–28 % khi chúng trong `ScrollView`, 27 % với cây 6.005 node có danh sách 1.000
+        // hàng; số đo ở `changes/U-LIST-MEASURE.md`). Lần chuẩn bị rỗng vẫn kết thúc (Codex list-measure-r4 #3): cùng
+        // scale và thế hệ chữ thì `begin` giữ số đo, nên chỉ `finish` dọn được bộ nhớ đã quá giới hạn của khung trước.
+        let index = &self.index;
+        if index.list_rows().is_empty() {
             texts.finish();
             return;
         }
@@ -1421,7 +1423,11 @@ where
             cache: &mut self.segment_widths,
             generation: self.text_generation,
         };
-        list::measure_rows(tree, layout, (theme, scale), texts, &mut rows);
+        let rows_of_tree = list::RowIndex {
+            rows: index.list_rows(),
+            up: |i| index.parent_slot(i),
+        };
+        list::measure_rows(tree, layout, rows_of_tree, (theme, scale), texts, &mut rows);
         texts.finish();
     }
 

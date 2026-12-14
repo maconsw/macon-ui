@@ -564,9 +564,14 @@ pub(crate) struct InputIndex<Msg> {
     by_id: HashMap<WidgetId, usize>,
     pub focus: FocusIndex,
     scope: Option<Range<usize>>,
-    /// Cây có ít nhất một hàng danh sách (`ElementKind::ListEntry`): ghi trong chính lượt dựng chỉ mục (`build`), để
-    /// `UiApp` bỏ qua lượt duyệt cây tìm hàng cần đo ở mỗi khung khi cây không có hàng nào (Codex list-measure-r3 #3).
-    list_entries: bool,
+    /// Chỉ số (trong `nodes`, cũng là chỉ số node của layout: cùng thứ tự duyệt trước) của các hàng danh sách
+    /// (`ElementKind::ListEntry`) **thấy được** (`paint::visible` trên node layout của chúng: đúng các hàng mà `paint` vẽ),
+    /// tăng dần: ghi trong chính lượt dựng chỉ mục (`build`, dựng lại cùng layout ở mỗi lần dựng lại hay layout lại), để
+    /// `UiApp` không phải duyệt cây tìm hàng cần đo ở mỗi khung (Codex list-measure-r3 #3, r5 #3).
+    list_rows: Vec<usize>,
+    /// Thứ tự của mỗi nút trong các con của cha nó (gốc: 0): cùng `parent`, cho đường từ gốc tới một hàng
+    /// ([`InputIndex::parent_slot`]).
+    ordinals: Vec<usize>,
 }
 
 impl<Msg> Default for InputIndex<Msg> {
@@ -576,7 +581,8 @@ impl<Msg> Default for InputIndex<Msg> {
             by_id: HashMap::new(),
             focus: FocusIndex::default(),
             scope: None,
-            list_entries: false,
+            list_rows: Vec::new(),
+            ordinals: Vec::new(),
         }
     }
 }
@@ -597,7 +603,10 @@ impl<Msg: Clone> InputIndex<Msg> {
         // cắt con (`clips: false`), nên không có bước này thì nội dung `Fixed` vẫn có thể tràn vào cửa sổ dù modal không có
         // vùng nào. Modal vẫn là phạm vi input và vẫn chặn nền (overlay-r6).
         let mut voids: Vec<Option<Rect>> = Vec::with_capacity(nodes.capacity());
-        let mut list_entries = false;
+        let mut list_rows = Vec::new();
+        // `kids[p]`: số con của nút `p` đã gặp (thứ tự của con kế tiếp).
+        let mut kids: Vec<usize> = Vec::with_capacity(nodes.capacity());
+        let mut ordinals: Vec<usize> = Vec::with_capacity(nodes.capacity());
         for (i, (id, element)) in resolved.into_iter().enumerate() {
             let depth = id.depth();
             while let Some(&top) = open.last()
@@ -608,6 +617,11 @@ impl<Msg: Clone> InputIndex<Msg> {
             }
             let parent = open.last().copied();
             open.push(i);
+            ordinals.push(parent.map_or(0, |p| {
+                kids[p] += 1;
+                kids[p] - 1
+            }));
+            kids.push(0);
             let void = parent.and_then(|p| {
                 let up = &nodes[p];
                 voids[p].or_else(|| {
@@ -624,10 +638,10 @@ impl<Msg: Clone> InputIndex<Msg> {
                 })
             });
             voids.push(void);
-            let (rect, clip, empty, scroll) =
+            let (rect, clip, empty, scroll, painted) =
                 layout
                     .get(&id)
-                    .map_or((Rect::default(), None, false, None), |node| {
+                    .map_or((Rect::default(), None, false, None, false), |node| {
                         // Vùng nhìn của MỌI widget bị cắt theo viewport (rect của gốc): widget nằm hoàn toàn ngoài
                         // cửa sổ có vùng rỗng, trong modal hay không (mục "Widget có vùng rỗng" ở `//!`); hậu duệ của
                         // modal không có vùng với tới được bị cắt hết (`voids`).
@@ -643,10 +657,18 @@ impl<Msg: Clone> InputIndex<Msg> {
                         // `!(rộng > 0 && cao > 0)` chứ không phải `rộng <= 0 || cao <= 0`: NaN cũng là rỗng.
                         // `rect` kích thước 0 mà không bị cắt cũng là vùng rỗng.
                         let empty = !(visible.width > 0.0 && visible.height > 0.0);
-                        (node.rect, clip, empty, node.scroll)
+                        (
+                            node.rect,
+                            clip,
+                            empty,
+                            node.scroll,
+                            crate::paint::visible(node),
+                        )
                     });
             let behavior = behavior_of(element.kind(), element.style_props().text);
-            list_entries |= matches!(behavior, Behavior::ListEntry(_));
+            if painted && matches!(behavior, Behavior::ListEntry(_)) {
+                list_rows.push(i);
+            }
             let focusable = element.is_focusable() && !empty;
             let props = element.interaction_props();
             let is_modal = matches!(behavior, Behavior::Modal { .. });
@@ -713,7 +735,8 @@ impl<Msg: Clone> InputIndex<Msg> {
         }
         let scope = focus_scope_root(&nodes).map(|root| root..nodes[root].end);
         Self {
-            list_entries,
+            list_rows,
+            ordinals,
             ..Self::with_scope(nodes, scope)
         }
     }
@@ -746,13 +769,20 @@ impl<Msg> InputIndex<Msg> {
             by_id,
             focus: FocusIndex { order },
             scope,
-            list_entries: false,
+            list_rows: Vec::new(),
+            ordinals: Vec::new(),
         }
     }
 
-    /// Cây của chỉ mục có ít nhất một hàng danh sách (ghi khi dựng, không duyệt lại).
-    pub fn has_list_entries(&self) -> bool {
-        self.list_entries
+    /// Chỉ số node của các hàng danh sách thấy được, tăng dần (ghi khi dựng, không duyệt lại; rỗng: không hàng nào cần
+    /// vẽ).
+    pub fn list_rows(&self) -> &[usize] {
+        &self.list_rows
+    }
+
+    /// (Cha, thứ tự trong các con của cha) của nút thứ `i`; gốc hay ngoài chỉ mục: `None`.
+    pub fn parent_slot(&self, i: usize) -> Option<(usize, usize)> {
+        Some((self.nodes.get(i)?.parent?, *self.ordinals.get(i)?))
     }
 
     /// Nút của widget `id`.
@@ -3682,7 +3712,8 @@ mod tests {
             nodes,
             focus: focus_of(&[2]),
             scope: Some(1..3),
-            list_entries: false,
+            list_rows: Vec::new(),
+            ordinals: Vec::new(),
         };
         assert_eq!(index.hit(Point::new(3.5, 3.5)).map(|n| &n.id), Some(&id(2)));
         assert!(

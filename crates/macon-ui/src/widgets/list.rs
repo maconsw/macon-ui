@@ -849,22 +849,52 @@ impl RowTexts {
     }
 }
 
+/// Các hàng danh sách **thấy được** của một khung, theo chỉ số node (thứ tự duyệt trước, như `layout` và `paint`): ghi
+/// trong lượt dựng chỉ mục input đã có (`InputIndex::build`, cùng layout), để mỗi khung không phải duyệt cây tìm hàng
+/// (Codex list-measure-r5 #3).
+pub(crate) struct RowIndex<'a, F> {
+    /// Chỉ số node của các `ListEntry` thấy được ([`visible`]), tăng dần.
+    pub rows: &'a [usize],
+    /// `up(i)`: (cha, thứ tự trong các con của cha) của node `i`; gốc: `None`. Cho đường từ gốc tới một hàng.
+    pub up: F,
+}
+
 /// Tính hình học (và đo mọi chuỗi nó cần) cho mọi hàng **thấy được** của cây (`root` và `layout` của cùng một khung,
 /// cùng thứ tự duyệt trước và cùng chỉ số node như `paint`): hàng vẽ ra thì đã có hình học, hàng ngoài khung không tốn
 /// lần đo nào. Gọi giữa [`RowTexts::begin`] và [`RowTexts::finish`], với `scale` của lần vẽ.
+///
+/// Không duyệt cây (Codex list-measure-r5 #3): mỗi hàng của `index` được lấy thẳng theo đường từ gốc (thứ tự con ở mỗi
+/// tầng), nên chi phí là O(số hàng thấy được × độ sâu), không phụ thuộc số node khác của cây hay số hàng ngoài khung.
+/// Đường không dẫn tới một `ListEntry` thấy được có đúng chỉ số đó (chỉ mục không khớp cây): bỏ qua hàng đó.
 pub(crate) fn measure_rows<Msg>(
     root: &Element<Msg>,
     layout: &LayoutTree,
+    index: RowIndex<'_, impl Fn(usize) -> Option<(usize, usize)>>,
     (theme, scale): (&Theme, f32),
     texts: &mut RowTexts,
     host: &mut dyn RowHost,
 ) {
+    let RowIndex { rows, up } = index;
     let nodes = layout.nodes();
-    let mut stack = vec![root];
-    let mut index = 0usize;
-    while let Some(element) = stack.pop() {
-        let i = index;
-        index += 1;
+    let mut path = Vec::new();
+    for &i in rows {
+        // Đường từ hàng lên gốc (cha luôn đứng trước con trong thứ tự duyệt trước, nên vòng này dừng).
+        path.clear();
+        let mut at = i;
+        while let Some((parent, ordinal)) = up(at).filter(|&(parent, _)| parent < at) {
+            path.push(ordinal);
+            at = parent;
+        }
+        if at != 0 {
+            continue;
+        }
+        let Some(element) = path
+            .iter()
+            .rev()
+            .try_fold(root, |element, &k| element.children().get(k))
+        else {
+            continue;
+        };
         if let ElementKind::ListEntry(entry) = element.kind()
             && let Some(node) = nodes.get(i)
             && node.tag == ENTRY_TAG
@@ -872,7 +902,6 @@ pub(crate) fn measure_rows<Msg>(
         {
             texts.prepare_row((i, node.rect, node.clip), entry, (theme, scale), host);
         }
-        stack.extend(element.children().iter().rev());
     }
 }
 
@@ -3387,6 +3416,47 @@ mod tests {
         assert_eq!(measured(&h), first + 1);
     }
 
+    /// Codex list-measure-r5 #3: lượt đo không duyệt cây mà lấy thẳng các hàng thấy được do chỉ mục ghi (dựng lại cùng
+    /// layout ở mỗi lần cuộn hay dựng lại). Sau mỗi lần cuộn (và một lần dựng lại), **mọi** hàng mà `paint` vẽ
+    /// (`visible`) đều có hình học đã tính cho đúng `rect` và clip của nó (không rơi về số đo danh nghĩa), và chỉ chúng.
+    #[test]
+    fn every_painted_row_has_prepared_geometry_after_scrolling() {
+        let rows = Rows {
+            trailing: (0..1000).map(|i| format!("({i})")).collect(),
+        };
+        let mut h = crate::testing::Harness::builder(rows, Size::new(300.0, 240.0))
+            .measure(real_font())
+            .start();
+        let mut firsts = Vec::new();
+        for step in 0..12 {
+            h.render();
+            let texts = h.ui_app().row_texts();
+            let mut painted = Vec::new();
+            for (i, n) in h.layout().nodes().iter().enumerate() {
+                if n.tag == ENTRY_TAG {
+                    assert_eq!(
+                        texts.row(i, n.rect, n.clip).is_some(),
+                        visible(n),
+                        "lần {step}: hàng {i} {:?} (clip {:?})",
+                        n.rect,
+                        n.clip
+                    );
+                    if visible(n) {
+                        painted.push(i);
+                    }
+                }
+            }
+            assert!((5..=12).contains(&painted.len()), "lần {step}: {painted:?}");
+            firsts.push(painted[0]);
+            h.scroll_at(Point::new(50.0, 100.0), -7.0);
+            if step == 6 {
+                h.post([RowMsg::Set(400, "(đổi)".to_owned())]);
+            }
+        }
+        firsts.dedup();
+        assert!(firsts.len() > 5, "đã cuộn: hàng đầu thấy được {firsts:?}");
+    }
+
     /// Khoá của số đo gồm thế hệ chữ và scale: đổi một trong hai thì mọi chuỗi thấy được đo lại (đúng một lần).
     #[test]
     fn a_new_text_generation_or_scale_measures_the_rows_again() {
@@ -3582,51 +3652,176 @@ mod tests {
         assert_eq!(h.ui_app().row_texts().entries(), 0);
     }
 
-    /// Codex list-measure-r3 #3: `UiApp::redraw` gọi `measure_list_rows` mỗi khung, và lượt đó duyệt **cả cây** tìm hàng
-    /// cần đo. Đo, xen kẽ trong cùng một tiến trình, với cây 10.001 widget không có `ListEntry` (trong `ScrollView` hay
-    /// không): một khung vẽ lại cây không đổi (`Harness::render`) và riêng lượt duyệt (`begin` + `measure_rows` + `finish`
-    /// trên cùng cây và layout). Từ khi có cờ "cây có hàng danh sách" (`InputIndex::has_list_entries`), khung vẽ lại của
-    /// cây như thế **không** còn lượt duyệt; số "riêng lượt duyệt" là phần đã bỏ (trước cờ, nó nằm trong khung vẽ lại).
-    /// Chỉ in số. Chạy:
+    /// Codex list-measure-r3 #3: `UiApp::redraw` gọi `measure_list_rows` mỗi khung. Đo, xen kẽ trong cùng một tiến trình,
+    /// với cây 10.001 widget không có `ListEntry` (trong `ScrollView` hay không): một khung vẽ lại cây không đổi
+    /// (`Harness::render`) và riêng lượt đo hàng của khung đó (`UiApp::measure_list_rows`, đúng hàm `redraw` gọi). Cây
+    /// không có hàng nào thì lượt đó không đi vào cây (chỉ `begin` + `finish`); số của lượt duyệt cả cây trước đó (r3)
+    /// ở `changes/U-LIST-MEASURE.md`. Chỉ in số. Chạy:
     /// `cargo test --release -p macon-ui --lib -- --ignored --nocapture bench_redraw_of_a_large_tree`.
     #[test]
     #[ignore = "bench: chạy với --release --ignored --nocapture"]
     fn bench_redraw_of_a_large_tree_without_lists() {
-        use crate::runtime::Ui as _;
         for scrolled in [false, true] {
-            let view = Labels { scrolled }.view();
             let mut h =
                 crate::testing::Harness::builder(Labels { scrolled }, Size::new(300.0, 240.0))
                     .start();
             h.render();
-            let theme = Theme::light();
-            let mut texts = RowTexts::default();
-            let mut host = MeasureHost {
-                measure: FixedAdvanceMeasure::default(),
-                cache: SegmentWidths::default(),
-            };
             let (mut redraw, mut walk) = (Vec::new(), Vec::new());
             for _ in 0..200 {
                 let t = std::time::Instant::now();
                 std::hint::black_box(h.render());
                 redraw.push(t.elapsed());
                 let t = std::time::Instant::now();
-                texts.begin(0, 1.0);
-                measure_rows(&view, h.layout(), (&theme, 1.0), &mut texts, &mut host);
-                texts.finish();
+                h.measure_list_rows();
                 walk.push(t.elapsed());
             }
-            assert_eq!(texts.measured(), 0, "không có hàng nào để đo");
+            assert_eq!(
+                h.ui_app().row_texts().measured(),
+                0,
+                "không có hàng nào để đo"
+            );
             redraw.sort();
             walk.sort();
             println!(
                 "redraw of 10001 widgets without ListEntry (scroll view: {scrolled}): redraw p50 {:?} p95 {:?}; \
-                 list walk alone p50 {:?} p95 {:?} ({:.2}% of redraw p50)",
+                 list-row pass alone (measure_list_rows) p50 {:?} p95 {:?} ({:.2}% of redraw p50)",
                 redraw[100],
                 redraw[190],
                 walk[100],
                 walk[190],
                 100.0 * walk[100].as_secs_f64() / redraw[100].as_secs_f64()
+            );
+        }
+    }
+
+    /// Cây lớn có (hay không có) danh sách dài: một `ScrollView` 240 × 200 dp chứa 1.000 hàng (`list`: huy hiệu, chữ
+    /// chính, chữ phụ, chữ cuối hàng; vài hàng thấy được) hay, cùng chỗ, 1.000 nhãn (cùng số node, **không** `ListEntry`);
+    /// sau nó 5.000 nhãn, trong một `ScrollView` cao 40 dp (`scrolled`) hay không.
+    struct Big {
+        list: bool,
+        scrolled: bool,
+    }
+
+    impl crate::runtime::Ui for Big {
+        type Msg = RowMsg;
+
+        fn update(&mut self, _: RowMsg) {}
+
+        fn view(&self) -> Element<RowMsg> {
+            let inner = if self.list {
+                let items = (0..1000)
+                    .map(|i| {
+                        ListItem::new(
+                            format!("r{i}"),
+                            format!("phiên {i}: Tiếng Việt"),
+                            RowMsg::Pick,
+                        )
+                        .secondary("phụ")
+                        .trailing(format!("({i})"))
+                        .leading(badge(Some("chờ")))
+                    })
+                    .collect();
+                Element::list(ListView::flat(items))
+            } else {
+                Element::column(
+                    (0..1000)
+                        .map(|i| Element::label(format!("phiên {i}")).with_key(format!("r{i}")))
+                        .collect(),
+                )
+            };
+            let labels = Element::column(
+                (0..5000)
+                    .map(|i| Element::label(format!("nhãn {i}")).with_key(format!("n{i}")))
+                    .collect(),
+            );
+            let labels = if self.scrolled {
+                Element::scroll_view(vec![labels]).height(Length::Fixed(40.0))
+            } else {
+                labels
+            };
+            Element::column(vec![
+                Element::scroll_view(vec![inner.with_key("list")])
+                    .with_key("sv")
+                    .width(Length::Fixed(240.0))
+                    .height(Length::Fixed(200.0)),
+                labels.with_key("labels"),
+            ])
+        }
+    }
+
+    /// Codex list-measure-r5 #3: khung vẽ lại **không đổi** (`Harness::render`, đường `UiApp::redraw` thật) của cây lớn
+    /// (≥ 5.000 node ngoài danh sách) có danh sách 1.000 hàng trong `ScrollView` nhỏ, so với cùng cây không có
+    /// `ListEntry`; và riêng lượt đo hàng danh sách của khung đó (`UiApp::measure_list_rows`, đúng hàm `redraw` gọi; mọi
+    /// hàng thấy được đã đo: 0 lần đo mới). Ngân sách (PM): lượt đó ≤ 10 % khung vẽ lại của cây không có danh sách
+    /// (p50). Xen kẽ ba phép đo trong cùng vòng. Chỉ in số. Chạy:
+    /// `cargo test --release -p macon-ui --lib -- --ignored --nocapture bench_redraw_of_a_large_tree_with_a_long_list`.
+    #[test]
+    #[ignore = "bench: chạy với --release --ignored --nocapture"]
+    fn bench_redraw_of_a_large_tree_with_a_long_list() {
+        const ROUNDS: usize = 400;
+        let pct = |v: &[std::time::Duration], p: usize| v[(v.len() * p / 100).min(v.len() - 1)];
+        for scrolled in [false, true] {
+            let start = |list| {
+                crate::testing::Harness::builder(Big { list, scrolled }, Size::new(300.0, 400.0))
+                    .measure(real_font())
+                    .start()
+            };
+            let (mut with, mut without) = (start(true), start(false));
+            let nodes = with.layout().nodes().len();
+            let shown = with
+                .layout()
+                .nodes()
+                .iter()
+                .filter(|n| n.tag == ENTRY_TAG && visible(n))
+                .count();
+            assert!(
+                nodes > 6000 && (5..=12).contains(&shown),
+                "{nodes} node, {shown} hàng thấy được"
+            );
+            assert_eq!(without.layout().nodes().len(), nodes, "cùng số node");
+            for _ in 0..20 {
+                with.render();
+                without.render();
+                with.measure_list_rows();
+            }
+            let measured = with.ui_app().row_texts().measured();
+            assert!(measured > 0, "hàng thấy được đã đo");
+            let (mut a, mut b, mut walk) = (Vec::new(), Vec::new(), Vec::new());
+            for _ in 0..ROUNDS {
+                let t = std::time::Instant::now();
+                std::hint::black_box(with.render());
+                a.push(t.elapsed());
+                let t = std::time::Instant::now();
+                std::hint::black_box(without.render());
+                b.push(t.elapsed());
+                let t = std::time::Instant::now();
+                with.measure_list_rows();
+                walk.push(t.elapsed());
+            }
+            assert_eq!(
+                with.ui_app().row_texts().measured(),
+                measured,
+                "hàng không đổi: 0 lần đo mới"
+            );
+            for v in [&mut a, &mut b, &mut walk] {
+                v.sort();
+            }
+            println!(
+                "unchanged redraw, {nodes} nodes, {shown} visible of 1000 list rows, 5000 labels (scroll view: {scrolled}): \
+                 with list p50 {:?} p95 {:?} p99 {:?}; same tree without ListEntry p50 {:?} p95 {:?} p99 {:?}; \
+                 list-row pass alone (measure_list_rows) p50 {:?} p95 {:?} p99 {:?} = {:.2}% of the no-list redraw p50 \
+                 (budget 10%); with/without redraw p50 {:+.2}%",
+                pct(&a, 50),
+                pct(&a, 95),
+                pct(&a, 99),
+                pct(&b, 50),
+                pct(&b, 95),
+                pct(&b, 99),
+                pct(&walk, 50),
+                pct(&walk, 95),
+                pct(&walk, 99),
+                100.0 * pct(&walk, 50).as_secs_f64() / pct(&b, 50).as_secs_f64(),
+                100.0 * (pct(&a, 50).as_secs_f64() / pct(&b, 50).as_secs_f64() - 1.0),
             );
         }
     }
