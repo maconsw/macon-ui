@@ -144,6 +144,18 @@ Mã sinh ảnh ở commit `36de581` (cây sạch, `--ui-rev 36de581bcd31c7c33328
   `scroll_offset=scroll[80 dp], pressed=scroll, dragged=scroll[-10 dp to 55.405407 dp]`: kéo thumb lên 10 dp cuộn từ
   80 về 55,4 dp, rồi rê về điểm nhấn cho đúng ảnh cũ.
 
+### Đổi chữ minh họa của cảnh `tabs`
+
+Chữ trong panel của cảnh `tabs` đổi từ `Finished in 2.4 s` thành `Build finished` (chủ dự án không muốn ảnh trên trang
+công khai trông như một số đo hiệu năng; chữ chỉ là nội dung minh họa). Không đổi gì khác trong ví dụ. Mã sinh ảnh ở
+commit `916608a` (cây sạch, `--ui-rev 916608a1e716d48ea877d9fcc921ec96afb4ab41`), cùng engine và adapter:
+
+- Hai tiến trình `--check`: mỗi lượt 28/28 ảnh giống byte; `diff -r` giữa hai thư mục không khác gì.
+- **Chỉ 4 PNG đổi** (cảnh `tabs`, hai chủ đề): `tabs-selected-{light,dark}@2x.png`, `tabs-hover-{light,dark}@2x.png`.
+  24 PNG còn lại giống byte bộ trước (so sha256 từng tệp), nên `sha256` của chúng trong manifest không đổi.
+- Manifest đổi `ui_rev`, `sha256` của 4 ảnh trên, và `verified_state` của `scroll-dragging` (bộ trước ở `ce7af22`, chưa có
+  phần `dragged=...` của r2; xem mục trên).
+
 ## Phát hiện (chưa sửa, ngoài phạm vi WP)
 
 - **Chữ cuối hàng của `list` bị cắt với phông thật.** `RowGeometry::compute` (`src/widgets/list.rs`) giữ chỗ cho
