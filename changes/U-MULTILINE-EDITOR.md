@@ -91,7 +91,9 @@ bị bỏ tới khung kế (không đoán), giống U8b. Giá trị do app đổ
   (sửa sau khi làm: thiết kế bước 0 định ước lượng theo bề rộng trung bình; mã chọn 1 dòng cho đơn giản và tất định —
   `Wrap::None` thì chính xác). Hệ quả: khung đầu (chưa đoạn nào đo) đo tối đa `số dòng thấy được + 3` đoạn, kể cả khi
   mỗi đoạn ngắt thành nhiều dòng. Khung đo xong một đoạn thì tính lại vùng nhìn và lặp tới khi mọi đoạn giao vùng nhìn đã
-  đo (trần 64 vòng). Toạ độ dọc của mọi thứ trong **một** khung đều theo cùng bảng (nhất quán trong khung); một đoạn được
+  đo (trần 64 vòng; sửa sau review: mọi đường ra của vòng, kể cả ở trần, trả hình học — bảng dòng, vị trí con trỏ, độ
+  lệch cuộn, vùng nhìn — suy **sau** lần đo cuối, trong một giá trị `Settled` duy nhất mà khung lấy mọi thứ từ đó). Toạ
+  độ dọc của mọi thứ trong **một** khung đều theo cùng bảng (nhất quán trong khung); một đoạn được
   đo lần đầu khi cuộn tới có thể đổi chiều cao, nội dung dưới nó dời và thanh cuộn (độ lệch tối đa) đổi (giới hạn ghi
   rõ). Quyết định về U-VIRTUAL-LIST: TextArea **không** dùng nó (không phụ thuộc mềm): ảo hoá ở đây là theo dòng chữ
   trong một node, không phải theo node con; không làm bản tạm của U-VIRTUAL-LIST.
@@ -213,8 +215,9 @@ bị bỏ tới khung kế (không đoán), giống U8b. Giá trị do app đổ
 ### Kiểm thử → yêu cầu
 
 Số test của WP: 52 (`tests/text_area.rs`) + 1 mô hình ngẫu nhiên 120 phiên × 60 bước = 7.200 bước
-(`tests/text_area_model.rs`) + 1 test đếm thường và 1 bench `#[ignore]` (`tests/bench_text_area.rs`) + 9 test đơn vị
-(`widgets/text_area/tests.rs`) + 6 test đơn vị lõi nhiều dòng (`text_edit.rs`) = 69 test chạy ở cổng (bench không tính).
+(`tests/text_area_model.rs`) + 1 test đếm thường và 1 bench `#[ignore]` (`tests/bench_text_area.rs`) + 10 test đơn vị
+(`widgets/text_area/tests.rs`; 9 lúc đầu, thêm 1 khi sửa sau review) + 6 test đơn vị lõi nhiều dòng (`text_edit.rs`) =
+70 test chạy ở cổng (bench không tính).
 
 | Yêu cầu | Test |
 |---|---|
@@ -286,6 +289,53 @@ khởi động). Số đếm (test thường, tất định): sửa một đoạ
 
 13/13 bị bắt; mã được hoàn nguyên (`git checkout`) sau mỗi lần chạy.
 
+### Sửa sau review (Codex u-textarea-r1)
+
+1. **Hình học một thế hệ.** Trước: `first_line`, vị trí con trỏ và vùng nhìn được tính **trước** khi đo các đoạn của vòng;
+   vòng dừng ở trần 64 khi vừa có đoạn đổi chiều cao thì khung ghép bảng dòng cũ với bảng đoạn mới. Nay một closure
+   `settle` suy **mọi** giá trị dẫn xuất (bảng dòng, vị trí con trỏ, độ lệch cuộn dọc/ngang và tối đa, vùng nhìn) thành
+   một giá trị `Settled`; vòng trả `Settled` suy **sau** lần đo cuối ở mọi đường ra (không còn đoạn phải đo, hay trần),
+   và khung chỉ lấy hình học từ đó. Số lần duyệt O(n) mỗi khung không đổi.
+   Test: `a_frame_stopped_at_the_round_cap_is_one_generation` (phiên ngẫu nhiên 12 seed × 40 thao tác — phím, gõ,
+   Enter, con lăn, nhấn — trên tài liệu 20..119 đoạn, bản đo `Shifting` cho mỗi lần đo một bề rộng ký tự khác) kiểm
+   sau mỗi thao tác: bảng dòng khớp số dòng của từng đoạn, độ lệch cuộn tối đa theo tổng, độ lệch trong biên, dòng đã vẽ
+   đúng các dòng của vùng nhìn ± đệm có đoạn đã đo, hộp con trỏ ở dòng của bảng và trong vùng nhìn khi con trỏ/chuỗi vừa
+   đổi. Trần hạ bằng `ROUND_CAP` (`#[cfg(test)]`): trần 0 (nhánh trần chạy thật: đếm `ROUND_CAP_HITS` > 0), trần 1..3,
+   và trần thật 64 (0 lần chạm trần). Trước khi sửa, test đỏ ở trần 1 ("bảng dòng của đoạn 48 không cùng thế hệ").
+   Ghi chú: một host đổi bề rộng mỗi lần đo **không** làm vòng mất hội tụ được, vì mỗi đoạn chỉ đo một lần mỗi khung và
+   đoạn chỉ cao thêm (mục "Chưa kiểm / giới hạn"); vì vậy nhánh trần cần trần hạ trong test. Mô hình ngẫu nhiên tích hợp
+   (`tests/text_area_model.rs`) không đặt được trần (test tích hợp không có `cfg(test)` của crate) và tài liệu của nó
+   ≤ 11 dòng, nên phiên ngẫu nhiên với host này nằm ở test đơn vị trên.
+2. **Mô hình so chữ đã vẽ đầy đủ.** Trước: mỗi chữ đã vẽ chỉ cần xuất hiện theo thứ tự trong các dòng của mô hình (không vẽ
+   gì, hay thiếu dòng, vẫn đạt). Nay mô hình tính các dòng giao vùng nhìn ± 3 dòng đệm theo độ lệch cuộn của ô và so
+   **bằng nhau** (cùng số phần tử, cùng thứ tự, cùng chữ, tung độ lệch < 0,51 dp) với các `TextPrimitive` đã vẽ; dòng
+   rỗng không có chữ nên tài liệu rỗng phải vẽ đúng 0 chữ.
+3. Tài liệu `TextEditState::set_text`: tách quy tắc chữ một dòng và nhiều dòng; nêu cả `max_len` và `max_bytes`.
+
+Đột biến thêm (chạy trên home1, mỗi đột biến trên một bản sao ngoài worktree):
+
+| # | Đột biến | Bị bắt bởi |
+|---|---|---|
+| 14 | Hết vòng thì dùng hình học tính trước lần đo cuối (hành vi cũ) | `a_frame_stopped_at_the_round_cap_is_one_generation` |
+| 15 | Không vẽ dòng nào (`paint` bỏ mọi dòng của khung) | mô hình (bản mô hình trước khi sửa: **không** bắt) |
+| 16 | Bỏ một dòng nhìn thấy (dòng đã vẽ đầu tiên) | mô hình (bản mô hình trước khi sửa: **không** bắt) |
+
+Chạy lại hai đột biến cũ ở đoạn mã đã đổi: #10 (không cuộn theo con trỏ) bị bắt bởi 4 test của `text_area`, mô hình,
+test đếm của bench và test mới; #13 (vùng nhìn = mọi dòng) bị bắt bởi `the_first_frame_measures_only_the_visible_paragraphs`,
+`only_visible_lines_and_their_padding_are_painted`, test đếm của bench và test mới. 11 đột biến cũ còn lại ở mã không đổi
+nên không chạy lại (không có script).
+
+Số đo sau khi sửa (home1, release, cùng lệnh):
+
+| Hàng | p50 | p95 | p99 | Ngân sách (p50) |
+|---|---|---|---|---|
+| engine-measure, khung đầu | 4,581 ms | 4,706 ms | 4,706 ms | ≤ 20 ms |
+| engine-measure, gõ một chữ (kèm khung) | 1,801 ms | 2,461 ms | 2,723 ms | ≤ 4 ms |
+| engine-measure, nhấn + nhả (không vẽ lại) | 0,179 ms | 0,183 ms | 0,186 ms | ≤ 1 ms |
+| engine-measure, kéo (không vẽ lại) | 0,172 ms | 0,174 ms | 0,176 ms | ≤ 1 ms |
+
+Sửa một đoạn ⇒ 1 đoạn đo + ngắt lại: các test đếm vẫn đạt. Golden không đổi.
+
 ### Chưa kiểm / giới hạn
 
 - **IME thật chưa kiểm**: mọi test IME đưa sự kiện giả lập theo hợp đồng của engine. Cần kiểm tay trên cửa sổ thật:
@@ -294,8 +344,11 @@ khởi động). Số đếm (test thường, tất định): sửa một đoạ
 - Không có GPU/cửa sổ ở máy dự án: chưa nhìn bằng mắt bản vẽ thật (chỉ golden display list).
 - Tỉ lệ khác 1 (DPI) chưa có test riêng cho `TextArea` (đường làm tròn pixel dùng chung với `TextInput`).
 - PageUp/PageDown tới đoạn chưa đo về đầu đoạn đó (cột mong muốn mất): có trong mã, chưa có test (mô hình giữ tài liệu ≤
-  11 dòng nên mọi đoạn đã đo). Trần 64 vòng đo của một khung và nhánh quá 4.096 lần sửa giữa hai khung của ô nhiều dòng
-  chưa có test riêng (nhánh của U8b có test ở `TextInput`).
+  11 dòng nên mọi đoạn đã đo). Nhánh quá 4.096 lần sửa giữa hai khung của ô nhiều dòng chưa có test riêng (nhánh của
+  U8b có test ở `TextInput`).
+- Trần 64 vòng đo: không host nào chạm được nó bằng đường thật (mỗi đoạn đo tối đa một lần mỗi khung và đoạn chỉ cao
+  thêm, nên vùng nhìn sau một vòng đo chỉ còn phủ đoạn đã đo; phiên thử với bản đo đổi bề rộng mỗi lần đo không chạm
+  trần). Nhánh trần được kiểm bằng trần hạ trong test (`ROUND_CAP`, chỉ `#[cfg(test)]`): xem mục "Sửa sau review".
 - Chi phí mỗi khung vẫn O(n) theo độ dài chuỗi với hằng số nhỏ (sao chép, tìm `\n`, so đoạn); con số trên là cho
   ≈ 0,6 MB. Tài liệu lớn hơn nhiều (ví dụ gần trần 1 MiB) chưa đo.
 - Ngắt `Word` là đơn giản hoá của UAX #14 (chỉ khoảng trắng và U+200B); kerning qua chỗ ngắt mềm không tính; chữ hai
