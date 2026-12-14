@@ -59,8 +59,9 @@ mục 1.5 (hiện trạng macon-ui), bảng WP mục 7.2 (U-R1). Engine rev củ
   test tích hợp nên luôn là đường mới: cột có padding + gap, hàng có padding + gap + `Fill` + căn giữa, cột chia `Fill`
   theo trọng số 1 : 3, `Stack` căn hai trục, `ScrollView` trước và sau cuộn 30 dp: rect, clip, `content_size`, độ lệch,
   dải và con trượt). Chỉ mục input và danh sách vẽ chưa có ca tính tay riêng cho đường mới ngoài các test có sẵn.
-- `tests/bench_tree.rs` (baseline R0) **không sửa**: nó mô phỏng đường ống bằng API công khai (gồm bước clone) và vẫn đúng như
-  một số đo của đường cũ; chú thích "lặp lại đúng các bước của `UiApp::rebuild`" của nó giờ chỉ đúng với bản trước U-R1.
+- `tests/bench_tree.rs` (baseline R0): **mã đo không sửa**: nó mô phỏng đường ống bằng API công khai (gồm bước clone) và
+  vẫn đúng như một số đo của đường cũ. Chú thích của nó đã sửa tại chỗ (Codex u-r1-r1): bench đo đường dựng thủ công mô
+  phỏng **bản trước U-R1** (baseline R0), không phải chi phí đường hiện tại; đường hiện tại đo bằng `tests/bench_rebuild.rs`.
 
 ## Test → yêu cầu
 
