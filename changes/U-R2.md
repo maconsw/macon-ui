@@ -433,12 +433,20 @@ Ngân sách `rebuild_same` ≤ +10% so với `main` **chưa đạt được bằ
 dõi cùng các số đo cần lặp lại của U-R1 ở issue macon-ui #36. Vòng u-r2-r3 chỉ thêm một phép so `tag` mỗi nút khi focus
 cửa sổ đổi (không ở khung dựng lại cây không đổi), nên không đổi phép đo cần làm. Vòng u-r2-r4 thêm một phép đọc cờ
 `layout_stale` mỗi khung và một phép so state khi độ lệch cuộn chữ đổi (không ở khung dựng lại cây không đổi), nên cũng
-không đổi phép đo; MỚI khi đo lại là commit mã cuối của nhánh lúc đó.
+không đổi phép đo; MỚI khi đo lại là commit mã cuối của nhánh lúc đó. Từ vòng u-r2-ta, đường dựng lại và chốt bit có
+thêm phần tích hợp `TextArea` (khung vùng, `Node::queued`), nên `a580a9a` **không** còn là bản để đo: đo bản ghim ở dưới.
+Vòng u-r2-r5 chỉ sửa test và ghi chú, cộng vết vẽ của `paint` chỉ có khi `cfg(test)` (không có trong bản `--release` của
+bench).
+
+Ngân sách **CHƯA chứng minh**; đo lại trên máy rảnh là **điều kiện MỞ U-R3** (issue macon-ui #36). Ngoại lệ merge do chủ
+dự án quyết.
 
 Cách đo lại (máy không có tiến trình nặng khác; ghi `cat /proc/loadavg` trước mỗi vòng):
 
-- Bản: MAIN = `2d0653a` (`main`, gốc của nhánh), MỚI = `a580a9a` (commit mã cuối của vòng u-r2-r3; commit sau chỉ sửa
-  ghi chú này). Mỗi bản là một bản sao `git archive <commit>` riêng, **target riêng** (không dùng chung
+- Bản: MAIN = `987e995` (`main` đã merge vào nhánh ở `847dc1b`, gốc chung hiện tại; `2d0653a` của các lượt đo trước
+  không có `TextArea` của PR #39 nên chênh với nó gồm cả PR đó), MỚI = `143c3b0` (ghi SHA của **commit mã cuối**, không phải commit tài
+  liệu: commit cuối của nhánh chạm `crates/`; các commit sau nó chỉ sửa ghi chú này. Nhánh có thêm commit mã thì cập
+  nhật SHA này). Mỗi bản là một bản sao `git archive <commit>` riêng, **target riêng** (không dùng chung
   `CARGO_TARGET_DIR`: bản sao `git archive` mang mtime của commit, target chung có thể chạy nhầm binary cũ).
 - Lệnh, trong gốc từng bản sao, sau một lần `--no-run` để biên dịch:
   `cargo test --release --locked -p macon-ui --test bench_rebuild -- --ignored --nocapture --test-threads=1 rebuild_frame_bench`
