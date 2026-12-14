@@ -40,6 +40,10 @@
 //! [`CaretMetrics`](text_input::CaretMetrics) và khung đã vẽ của ô (vẽ, hit-test chuột và vùng IME cùng đọc); state
 //! soạn thảo (lõi U8a) nằm ở `WidgetState::edit`.
 //!
+//! [`text_area`] có struct mô tả riêng ([`TextArea`](text_area::TextArea)), ô soạn nhiều dòng trên cùng lõi soạn thảo (chế
+//! độ nhiều dòng) và cùng bản đo con trỏ; khung đã vẽ của nó (bảng dòng mềm theo đoạn, chỉ dựng phần thấy được) là nguồn
+//! duy nhất của vẽ, hit-test, di chuyển dọc và vùng IME. Cột mong muốn và độ lệch cuộn dọc nằm ở `WidgetState`.
+//!
 //! `scroll.rs` (U7) là phần riêng của `ScrollView` (cũng là biến thể sẵn có): thanh cuộn, và các bước chốt khung của cuộn;
 //! phần layout nằm ở `layouts.rs`, phần input (con lăn, phím, kéo thanh cuộn) ở `dispatch.rs`.
 //!
