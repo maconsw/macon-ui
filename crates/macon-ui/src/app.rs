@@ -665,7 +665,8 @@ pub struct UiApp<A: Ui> {
     text_frames: TextFrames,
     /// Bề rộng đoạn chữ đã đo của bản đo con trỏ mặc định (khi host không có `UiHost::caret_metrics`).
     segment_widths: SegmentWidths,
-    /// Số đo chữ thật của các hàng danh sách (`list::RowTexts`): điền ngay trước mỗi lần vẽ, chỉ đo chuỗi chưa có.
+    /// Số đo chữ thật của các hàng danh sách (`list::RowTexts`): điền ngay trước mỗi lần vẽ, chỉ đo chuỗi chưa có. Bề rộng
+    /// quyết định từ `UiHost::measure_text`, bảng vị trí con trỏ chỉ đề xuất chỗ cắt (`HostRows`).
     row_texts: RowTexts,
     /// Con trỏ nhấp nháy của ô nhập đang focus (`widgets::text_input::CaretBlink`).
     blink: CaretBlink,

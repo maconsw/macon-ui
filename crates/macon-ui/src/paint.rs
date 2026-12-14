@@ -68,8 +68,10 @@ pub struct PaintInput<'a> {
     /// Khung đã vẽ của các ô nhập văn bản (gốc chữ đã cuộn, vùng chọn, con trỏ), do `UiApp` dựng ngay trước khi vẽ bằng
     /// `CaretMetrics` của host. `None` (gọi [`paint`] trực tiếp): ô vẽ chữ từ đầu vùng nội dung, không con trỏ.
     pub(crate) text_frames: Option<&'a TextFrames>,
-    /// Số đo chữ thật của các hàng danh sách thấy được (`list::RowTexts`), do `UiApp` điền ngay trước khi vẽ bằng cùng
-    /// `CaretMetrics` của host. `None` (gọi [`paint`] trực tiếp, không có host để đo): hàng đo chữ danh nghĩa.
+    /// Số đo chữ thật và hình học đã tính của các hàng danh sách thấy được (`list::RowTexts`), do `UiApp` điền ngay
+    /// trước khi vẽ. Hai vai trò: bề rộng **quyết định** (giữ hay cắt chữ, mép đặt theo bề rộng chữ) là bề rộng liền chuỗi
+    /// `UiHost::measure_text` của chính chuỗi sẽ vẽ; bảng vị trí con trỏ (`CaretMetrics` của host, như ô nhập) chỉ đề
+    /// xuất chỗ cắt. `None` (gọi [`paint`] trực tiếp, không có host để đo): hàng đo chữ danh nghĩa.
     pub(crate) row_texts: Option<&'a list::RowTexts>,
 }
 
