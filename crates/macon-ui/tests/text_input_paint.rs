@@ -543,8 +543,8 @@ impl SplitMix64 {
     }
 }
 
-/// Grapheme ghép sẵn, ký tự điều khiển và ký tự rỗng bề rộng.
-const PIECES: [&str; 14] = [
+/// Grapheme ghép sẵn, ký tự điều khiển, ngắt dòng/đoạn (UAX #14 BK, CR, LF, NL) và ký tự rỗng bề rộng.
+const PIECES: [&str; 20] = [
     "a",
     "Z",
     "ệ",
@@ -559,16 +559,46 @@ const PIECES: [&str; 14] = [
     "\r\n",
     "\u{7f}",
     "\u{0}",
+    "\r",
+    "\u{b}",
+    "\u{c}",
+    "\u{85}",
+    "\u{2028}",
+    "\u{2029}",
 ];
+
+/// Ngắt bắt buộc của UAX #14 (lớp BK, CR, LF, NL), liệt kê tay (oracle độc lập với mã).
+const MANDATORY_BREAKS: [char; 7] = [
+    '\u{a}', '\u{b}', '\u{c}', '\u{d}', '\u{85}', '\u{2028}', '\u{2029}',
+];
+
+/// Mọi chữ phát ra renderer là một dòng: không ký tự điều khiển, không ngắt bắt buộc.
+fn assert_single_line(list: &DisplayList, ctx: &str) {
+    for t in texts(list) {
+        assert!(
+            !t.text
+                .chars()
+                .any(|c| c.is_control() || MANDATORY_BREAKS.contains(&c)),
+            "{ctx}: renderer nhận {:?}",
+            t.text
+        );
+    }
+}
+
+fn random_text(rng: &mut SplitMix64, max: usize) -> String {
+    (0..rng.below(max))
+        .map(|_| PIECES[rng.below(PIECES.len())])
+        .collect()
+}
 
 #[test]
 fn random_specs_draw_the_same_text_and_colors_on_both_paths() {
     let mut rng = SplitMix64(0x7061_696e_7470_6174);
-    for _ in 0..300 {
-        let value: String = (0..rng.below(14))
-            .map(|_| PIECES[rng.below(PIECES.len())])
-            .collect();
+    for i in 0..300 {
+        let value = random_text(&mut rng, 14);
         let mut case = Case::new(&value).surface(SURFACES[rng.below(SURFACES.len())]);
+        // Codex u8b-r9 #2: chữ gợi ý cũng sinh từ cùng bảng (có ngắt dòng/đoạn).
+        case.placeholder = random_text(&mut rng, 6);
         if rng.below(3) != 0 {
             case.max_len = Some(rng.below(8));
         }
@@ -584,10 +614,57 @@ fn random_specs_draw_the_same_text_and_colors_on_both_paths() {
         } else {
             Theme::dark()
         };
-        assert_eq!(
-            shown(&direct(&case, &theme)),
-            shown(&via_app(&case, &theme)),
-            "{case:?}"
-        );
+        let direct_list = direct(&case, &theme);
+        let app_list = via_app(&case, &theme);
+        assert_single_line(&direct_list, &format!("paint công khai {case:?}"));
+        assert_single_line(&app_list, &format!("UiApp {case:?}"));
+        assert_eq!(shown(&direct_list), shown(&app_list), "{case:?}");
+        // Preedit của IME (ô đang focus, chuỗi bất kỳ của cùng bảng) qua `UiApp`.
+        if i % 3 == 0 && !case.disabled {
+            let preedit = random_text(&mut rng, 6);
+            let mut h = app_harness(&case, &theme);
+            h.key(macon_ui::engine::input::NamedKey::Tab);
+            h.ime_preedit(&preedit, None);
+            let list = h.presented().expect("đã vẽ").clone();
+            assert_single_line(&list, &format!("preedit {preedit:?} {case:?}"));
+        }
     }
+}
+
+/// Codex u8b-r9 #2: chữ gợi ý và chữ chính có ngắt dòng/đoạn (LF, CR, VT, FF, NEL, U+2028, U+2029) tới renderer thành
+/// một dòng, trên cả đường `paint` công khai lẫn `UiApp`.
+#[test]
+fn line_breaks_in_the_value_and_placeholder_never_reach_the_renderer() {
+    let theme = Theme::light();
+    let breaks = "1\n2\r3\u{b}4\u{c}5\u{85}6\u{2028}7\u{2029}8";
+    let mut empty = Case::new("");
+    empty.placeholder = breaks.to_owned();
+    for (case, want) in [(Case::new(breaks), "12345678"), (empty, "12345678")] {
+        for (path, list) in [
+            ("paint công khai", direct(&case, &theme)),
+            ("UiApp", via_app(&case, &theme)),
+        ] {
+            assert_single_line(&list, path);
+            assert_eq!(
+                shown(&list).into_iter().map(|(s, _)| s).collect::<Vec<_>>(),
+                [want],
+                "{path} {case:?}"
+            );
+        }
+    }
+}
+
+/// Codex u8b-r9 #2: preedit có ngắt dòng/đoạn tới renderer thành một dòng (qua `UiApp`).
+#[test]
+fn line_breaks_in_a_preedit_never_reach_the_renderer() {
+    let theme = Theme::light();
+    let mut h = app_harness(&Case::new("ab"), &theme);
+    h.key(macon_ui::engine::input::NamedKey::Tab);
+    h.ime_preedit("x\u{2028}y\nz\u{85}", Some((0, 1)));
+    let list = h.presented().expect("đã vẽ").clone();
+    assert_single_line(&list, "preedit");
+    assert_eq!(
+        shown(&list).into_iter().map(|(s, _)| s).collect::<Vec<_>>(),
+        ["abxyz"]
+    );
 }

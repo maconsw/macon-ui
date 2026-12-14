@@ -319,9 +319,10 @@ struct KindFacts<'a, Msg> {
     focusable: Option<bool>,
     /// Dữ liệu tab của `TabBar`; so bằng [`classify_tab_bar`].
     tab_bar: Option<&'a TabBar<Msg>>,
-    /// Chữ vẽ trong ô nhập văn bản: chữ **hiển thị** (`TextInput::display_value`: `value` đã loại ký tự điều khiển và cắt
-    /// theo `max_len`, đúng chữ mà cả hai đường vẽ dùng) và `placeholder`; đổi ⇒ `PAINT` (layout không đọc). `Cow`: mượn
-    /// `value` trừ khi nó có ký tự điều khiển (khi đó là chuỗi đã loại chúng, cấp phát: mục "Chi phí").
+    /// Chữ vẽ trong ô nhập văn bản: chữ **hiển thị** (`TextInput::display_value`: `value` đã qua `text_edit::single_line_text`
+    /// và cắt theo `max_len`, đúng chữ mà cả hai đường vẽ dùng) và `placeholder` (đã một dòng từ lúc dựng); đổi ⇒ `PAINT`
+    /// (layout không đọc). `Cow`: mượn `value` trừ khi nó có ký tự điều khiển hay ngắt dòng (khi đó là chuỗi đã loại
+    /// chúng, cấp phát: mục "Chi phí").
     input_text: Option<(std::borrow::Cow<'a, str>, &'a str)>,
     /// Dữ liệu của một hàng danh sách; so bằng [`classify_list_entry`].
     list_entry: Option<&'a ListEntry<Msg>>,

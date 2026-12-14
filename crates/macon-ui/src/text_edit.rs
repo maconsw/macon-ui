@@ -8,7 +8,9 @@
 //! Lõi này chỉ nhận [`EditCommand`] và báo [`EditOutcome`]; [`command_for_key`] đổi phím sang lệnh theo quy ước Windows.
 //!
 //! Quy ước chung:
-//! - Đây là lõi **một dòng**: ký tự điều khiển (xuống dòng, tab, …) bị loại khi chèn.
+//! - Đây là lõi **một dòng**: mọi ký tự điều khiển (nhóm Cc: xuống dòng, tab, NEL U+0085, …) và mọi ngắt bắt buộc
+//!   của UAX #14 (thêm U+2028, U+2029) bị **loại** ở mọi đường vào (chèn, giá trị của app, preedit), theo **một** quy
+//!   tắc (`single_line_text`).
 //! - Preedit do IME sở hữu. Chỉ [`EditCommand::SetPreedit`] và [`EditCommand::Insert`] tác động lên nó theo cách riêng;
 //!   mọi lệnh khác **huỷ preedit trước** rồi mới chạy, để trạng thái không bao giờ kẹt nếu IME quên báo kết thúc.
 //! - Soạn bằng IME không làm mất chữ đang chọn: chuỗi chính và vùng chọn **giữ nguyên suốt phiên soạn**, preedit chỉ
@@ -147,7 +149,8 @@ pub struct TextEditState {
 }
 
 impl TextEditState {
-    /// Experimental: trạng thái với chữ ban đầu (loại ký tự điều khiển), con trỏ ở cuối, không có vùng chọn.
+    /// Experimental: trạng thái với chữ ban đầu (loại ký tự điều khiển và ngắt dòng, quy tắc một dòng của module), con trỏ ở
+    /// cuối, không có vùng chọn.
     pub fn new(text: impl Into<String>) -> Self {
         let text = text.into();
         let text = normalized(&text, None).into_owned();
@@ -224,7 +227,7 @@ impl TextEditState {
     ///
     /// - Giá trị trùng chuỗi hiện có thì **không làm gì** (giữ nguyên con trỏ, vùng chọn và preedit), để app phản chiếu
     ///   lại `on_change` mà không phá phiên IME.
-    /// - Giá trị khác thì ký tự điều khiển bị loại, chữ bị cắt theo `max_len`, con trỏ và điểm neo được kẹp về ranh giới
+    /// - Giá trị khác thì ký tự điều khiển và ngắt dòng bị loại (quy tắc một dòng của module), chữ bị cắt theo `max_len`, con trỏ và điểm neo được kẹp về ranh giới
     ///   grapheme trong chuỗi mới. Preedit được giữ nguyên.
     pub fn set_text(&mut self, text: impl Into<String>) {
         let text = text.into();
@@ -308,7 +311,7 @@ impl TextEditState {
             self.preedit = None;
             return;
         }
-        let preedit = strip_preedit_controls(&preedit);
+        let preedit = single_line_preedit(&preedit);
         if preedit.text.is_empty() {
             self.preedit = None;
             return;
@@ -319,7 +322,7 @@ impl TextEditState {
     }
 
     fn insert(&mut self, s: &str) {
-        let s = strip_controls(s);
+        let s = single_line_text(s);
         if s.is_empty() {
             return;
         }
@@ -414,8 +417,9 @@ impl TextEditState {
         self.anchor = self.caret;
     }
 
-    /// Cắt `self.text` theo `max_len`. `self.text` đã sạch ký tự điều khiển ở mọi nơi gọi (`with_max_len` sau `new`,
-    /// `set_text` sau `normalized`), nên chỉ cắt grapheme, không lọc lại; không có giới hạn thì không duyệt chuỗi (Codex
+    /// Cắt `self.text` theo `max_len` bằng [`first_graphemes`] (quy tắc cắt chung với [`normalized`]). `self.text` đã qua
+    /// [`single_line_text`] ở mọi nơi gọi (`with_max_len` sau `new`, `set_text` sau `normalized`), nên chỉ cắt grapheme,
+    /// không lọc lại; không có giới hạn thì không duyệt chuỗi (Codex
     /// u8b-r8 #3: đường đồng bộ giá trị không giới hạn quét chuỗi đúng một lần).
     fn truncate_to_max(&mut self) {
         let Some(max) = self.max_len else {
@@ -494,32 +498,50 @@ pub fn command_for_key(key: &Key, modifiers: Modifiers) -> Option<EditCommand> {
 
 #[cfg(test)]
 thread_local! {
-    /// Số lượt quét tìm ký tự điều khiển ([`has_controls`]) của luồng test này: kiểm chi phí của đường đồng bộ giá trị.
+    /// Số lượt quét tìm ký tự bị loại ([`has_line_breaks`]) của luồng test này: kiểm chi phí của đường đồng bộ giá trị.
     static CONTROL_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// `s` có ký tự điều khiển: **lượt quét cả chuỗi duy nhất** của việc lọc (đếm trong test).
-fn has_controls(s: &str) -> bool {
+/// Ký tự bị loại khỏi chữ **một dòng** (quy tắc duy nhất, [`single_line_text`]):
+///
+/// - mọi ký tự điều khiển (`char::is_control`, nhóm Cc: U+0000–U+001F, U+007F–U+009F), gồm LF, CR, tab, VT U+000B,
+///   FF U+000C và NEL U+0085;
+/// - mọi ký tự **ngắt bắt buộc** của UAX #14 (lớp BK, CR, LF, NL: U+000A, U+000B, U+000C, U+000D, U+0085, U+2028,
+///   U+2029). Ngoài nhóm Cc, lớp đó chỉ còn U+2028 LINE SEPARATOR và U+2029 PARAGRAPH SEPARATOR.
+///
+/// Ký tự bị **loại**, không thay bằng khoảng trắng: giữ nguyên quy tắc đã có của lõi (`"a\nb"` thành `"ab"`, như HTML
+/// "strip newlines" của `<input type=text>`), nên số grapheme của `max_len` và chỉ số con trỏ của preedit ánh xạ thẳng
+/// sang chuỗi đã lọc.
+fn breaks_single_line(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
+}
+
+/// `s` có ký tự bị loại ([`breaks_single_line`]): **lượt quét cả chuỗi duy nhất** của việc lọc (đếm trong test).
+fn has_line_breaks(s: &str) -> bool {
     #[cfg(test)]
     CONTROL_SCANS.with(|n| n.set(n.get() + 1));
-    s.chars().any(char::is_control)
+    s.chars().any(breaks_single_line)
 }
 
-/// Loại ký tự điều khiển (xuống dòng, tab, NUL, …): lõi này là một dòng.
-fn strip_controls(s: &str) -> String {
-    s.chars().filter(|c| !c.is_control()).collect()
-}
-
-/// Chữ chính của một giá trị do app đưa vào: loại ký tự điều khiển rồi cắt theo `max_len` (grapheme) ở ranh giới
-/// grapheme. Đây là quy tắc DUY NHẤT của chữ hiển thị: [`TextEditState::new`], [`TextEditState::set_text`],
-/// [`TextEditState::with_max_len`] và đường vẽ không qua `UiApp` đều dùng nó, nên hai đường không thể lệch nhau.
-/// Không có gì để loại hay cắt thì mượn `s`, không cấp phát.
-pub(crate) fn normalized(s: &str, max_len: Option<usize>) -> Cow<'_, str> {
-    let stripped = if has_controls(s) {
-        Cow::Owned(strip_controls(s))
+/// Chữ một dòng của `s`: loại mọi ký tự của [`breaks_single_line`]. Hàm **duy nhất** lọc chữ của ô nhập: chuỗi chính
+/// (chèn, giá trị của app qua [`normalized`]), preedit của IME và chữ gợi ý (`TextInput::placeholder`), nên không chuỗi
+/// nào tới renderer còn ký tự ngắt dòng. Không có gì để loại thì mượn `s`, không cấp phát.
+pub(crate) fn single_line_text(s: &str) -> Cow<'_, str> {
+    if has_line_breaks(s) {
+        Cow::Owned(s.chars().filter(|&c| !breaks_single_line(c)).collect())
     } else {
         Cow::Borrowed(s)
-    };
+    }
+}
+
+/// Chữ chính của một giá trị do app đưa vào: [`single_line_text`] rồi cắt theo `max_len` (grapheme) ở ranh giới
+/// grapheme bằng [`first_graphemes`]. Đây là quy tắc DUY NHẤT của chữ hiển thị: [`TextEditState::new`],
+/// [`TextEditState::set_text`] và đường vẽ không qua `UiApp` (`TextInput::display_value`) gọi nó;
+/// [`TextEditState::with_max_len`] nhận chuỗi đã lọc nên chỉ cắt, qua cùng [`first_graphemes`]
+/// (`TextEditState::truncate_to_max`). Nhờ vậy hai đường không thể lệch nhau. Không có gì để loại hay cắt thì mượn `s`,
+/// không cấp phát.
+pub(crate) fn normalized(s: &str, max_len: Option<usize>) -> Cow<'_, str> {
+    let stripped = single_line_text(s);
     let Some(max) = max_len else {
         return stripped;
     };
@@ -546,20 +568,20 @@ fn ceil_grapheme(text: &str, byte: usize) -> usize {
         .unwrap_or(text.len())
 }
 
-/// Loại ký tự điều khiển khỏi preedit và ánh xạ lại `cursor` sang chỉ số byte của chuỗi đã lọc, để khoảng
-/// vẫn trỏ đúng các ký tự IME đã chỉ. Khoảng không hợp lệ trên chuỗi gốc (đảo ngược, quá dài, giữa một ký
-/// tự) bị bỏ thành `None`.
-fn strip_preedit_controls(preedit: &Preedit) -> Preedit {
+/// Preedit một dòng: [`single_line_text`] trên chữ của IME, và `cursor` ánh xạ lại sang chỉ số byte của chuỗi đã lọc,
+/// để khoảng vẫn trỏ đúng các ký tự IME đã chỉ. Khoảng không hợp lệ trên chuỗi gốc (đảo ngược, quá dài, giữa một ký tự)
+/// bị bỏ thành `None`.
+fn single_line_preedit(preedit: &Preedit) -> Preedit {
     let original = &preedit.text;
     let map = |byte: usize| {
         (byte <= original.len() && original.is_char_boundary(byte))
-            .then(|| strip_controls(&original[..byte]).len())
+            .then(|| single_line_text(&original[..byte]).len())
     };
     let cursor = preedit
         .cursor
         .filter(|(start, end)| start <= end)
         .and_then(|(start, end)| Some((map(start)?, map(end)?)));
-    Preedit::new(strip_controls(original), cursor)
+    Preedit::new(single_line_text(original), cursor)
 }
 
 /// `n` grapheme đầu của `s`.
@@ -703,6 +725,7 @@ mod tests {
             format!("{nfd}{nfd}x"),
             format!("{family}{family}"),
             format!("a\n{family}\r\nb"),
+            "a\u{2028}b\u{2029}c\u{85}d\u{b}e\u{c}f".to_owned(),
         ];
         for text in &inputs {
             for max in [None, Some(0), Some(1), Some(2), Some(9)] {
@@ -726,6 +749,51 @@ mod tests {
         assert!(matches!(normalized("abc", Some(5)), Cow::Borrowed("abc")));
         assert!(matches!(normalized("abc", Some(2)), Cow::Borrowed("ab")));
         assert!(matches!(normalized("a\nb", None), Cow::Owned(_)));
+    }
+
+    /// Codex u8b-r9 #2: quy tắc một dòng loại mọi ký tự điều khiển và **mọi** ngắt bắt buộc của UAX #14 (BK, CR, LF, NL,
+    /// liệt kê tay), giữ mọi ký tự khác (kể cả khoảng trắng không ngắt, ZWSP, ZWJ, BOM là định dạng chứ không ngắt dòng).
+    #[test]
+    fn single_line_text_drops_controls_and_every_mandatory_break() {
+        let mandatory = [
+            '\u{a}', '\u{b}', '\u{c}', '\u{d}', '\u{85}', '\u{2028}', '\u{2029}',
+        ];
+        for c in mandatory {
+            let s = format!("a{c}b");
+            assert_eq!(single_line_text(&s), "ab", "U+{:04X}", c as u32);
+        }
+        for c in ['\u{0}', '\u{9}', '\u{1f}', '\u{7f}', '\u{9f}'] {
+            assert_eq!(
+                single_line_text(&format!("a{c}b")),
+                "ab",
+                "U+{:04X}",
+                c as u32
+            );
+        }
+        let kept = "a\u{a0}b\u{200b}c\u{200d}d\u{feff}e ệ\u{1F468}\u{200D}\u{1F469}";
+        assert!(matches!(single_line_text(kept), Cow::Borrowed(k) if k == kept));
+        // Chèn, preedit và giá trị của app đi qua cùng quy tắc.
+        let mut state = TextEditState::new("x\u{2028}y");
+        assert_eq!(state.text(), "xy");
+        state.set_text("p\u{2029}q\u{85}r");
+        assert_eq!(state.text(), "pqr");
+        state.apply(EditCommand::Move {
+            motion: Motion::End,
+            select: false,
+        });
+        state.apply(EditCommand::Insert("1\u{2028}2".to_owned()));
+        assert_eq!(state.text(), "pqr12");
+        state.apply(EditCommand::SetPreedit(Preedit::new(
+            "m\u{2029}n",
+            Some((4, 5)),
+        )));
+        let preedit = state.preedit().expect("preedit");
+        assert_eq!(preedit.text, "mn");
+        assert_eq!(
+            preedit.cursor,
+            Some((1, 2)),
+            "khoảng ánh xạ sang chuỗi đã lọc"
+        );
     }
 
     /// Codex u8b-r8 #3, kiểm chi phí: đồng bộ một giá trị mới (`set_text`, đường `sync_text_values` mỗi lần dựng lại

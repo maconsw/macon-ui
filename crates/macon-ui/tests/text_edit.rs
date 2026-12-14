@@ -948,9 +948,20 @@ impl Lcg {
     }
 }
 
+/// Ngắt bắt buộc của UAX #14 (lớp BK, CR, LF, NL), liệt kê tay (oracle độc lập với mã).
+const MANDATORY_BREAKS: [char; 7] = [
+    '\u{a}', '\u{b}', '\u{c}', '\u{d}', '\u{85}', '\u{2028}', '\u{2029}',
+];
+
+/// `s` là chữ một dòng: không ký tự điều khiển, không ngắt bắt buộc.
+fn single_line(s: &str) -> bool {
+    !s.chars()
+        .any(|c| c.is_control() || MANDATORY_BREAKS.contains(&c))
+}
+
 #[test]
 fn random_commands_keep_invariants() {
-    const PIECES: [&str; 9] = [
+    const PIECES: [&str; 14] = [
         "a",
         "ế",
         "e\u{301}",
@@ -960,6 +971,12 @@ fn random_commands_keep_invariants() {
         "xin chào",
         "\u{301}",
         "漢字",
+        // Codex u8b-r9 #2: ngắt dòng/đoạn (UAX #14 BK, CR, LF, NL) trong chữ chèn và preedit.
+        "a\u{2028}b",
+        "\u{2029}",
+        "\r\n",
+        "x\u{85}y",
+        "\u{b}\u{c}",
     ];
     for (seed, max) in [
         (1u64, None),
@@ -1027,7 +1044,11 @@ fn random_commands_keep_invariants() {
                 text_index::check_grapheme_boundary(t, sel.end).is_ok(),
                 "{cmd:?}"
             );
-            assert!(t.chars().all(|c| !c.is_control()), "{cmd:?}");
+            assert!(single_line(t), "{cmd:?}: {t:?}");
+            assert!(single_line(&s.display().0), "{cmd:?}: hiển thị");
+            if let Some(p) = s.preedit() {
+                assert!(single_line(&p.text), "{cmd:?}: preedit");
+            }
             if let Some(m) = max {
                 assert!(
                     text_index::grapheme_count(t) <= m,

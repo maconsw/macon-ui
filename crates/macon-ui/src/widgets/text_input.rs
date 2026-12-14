@@ -88,7 +88,9 @@ use crate::layouts::{
 };
 use crate::paint::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
 use crate::runtime::UiRuntime;
-use crate::text_edit::{EditCommand, Preedit, TextEditState, command_for_key, normalized};
+use crate::text_edit::{
+    EditCommand, Preedit, TextEditState, command_for_key, normalized, single_line_text,
+};
 use crate::themes::Theme;
 
 // ---------------------------------------------------------------------------------------------
@@ -109,7 +111,8 @@ pub struct TextInput<Msg> {
 
 impl<Msg> TextInput<Msg> {
     /// Experimental: Ô hiển thị `value` (chuỗi do app giữ); `on_change` đổi chuỗi mới (đã chốt) thành thông điệp. Ký tự
-    /// điều khiển (xuống dòng, tab...) trong `value` không được hiển thị (lõi một dòng).
+    /// điều khiển và ngắt dòng/đoạn (xuống dòng, tab, U+2028, U+2029...) trong `value` không được hiển thị (lõi một dòng,
+    /// quy tắc `text_edit::single_line_text`).
     pub fn new(
         value: impl Into<String>,
         on_change: impl Fn(String) -> Msg + Send + Sync + 'static,
@@ -126,10 +129,16 @@ impl<Msg> TextInput<Msg> {
 
     /// Experimental: Chữ gợi ý hiện khi chuỗi và preedit đều rỗng. Màu: `text_secondary` trên nền thường (`Background`,
     /// `Surface`, `SurfaceVariant`); trên nền khác (`Primary`, `Selection`) là màu "trên" nền đó để giữ tương phản; ô vô
-    /// hiệu thì mờ đi như phần còn lại của ô (cùng quy tắc với `paint`).
+    /// hiệu thì mờ đi như phần còn lại của ô (cùng quy tắc với `paint`). Một dòng như chữ chính: ký tự điều khiển và
+    /// ngắt dòng/đoạn bị loại ngay ở đây (cùng quy tắc `text_edit::single_line_text`), nên cả hai đường vẽ không bao giờ
+    /// đưa chúng tới renderer.
     #[must_use]
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
-        self.placeholder = text.into();
+        let text = text.into();
+        self.placeholder = match single_line_text(&text) {
+            Cow::Borrowed(_) => text,
+            Cow::Owned(clean) => clean,
+        };
         self
     }
 
@@ -162,7 +171,7 @@ impl<Msg> TextInput<Msg> {
         &self.value
     }
 
-    /// Chữ chính thật sự hiển thị: `value` đã loại ký tự điều khiển và cắt theo `max_len` ở ranh giới grapheme. Nguồn
+    /// Chữ chính thật sự hiển thị: `value` đã qua `text_edit::single_line_text` và cắt theo `max_len` ở ranh giới grapheme. Nguồn
     /// duy nhất của chữ hiển thị khi không có state soạn thảo (`paint` gọi trực tiếp); đường `UiApp` dựng state bằng
     /// chính quy tắc này (`text_edit::normalized`), nên hai đường cho cùng chữ.
     pub(crate) fn display_value(&self) -> Cow<'_, str> {
@@ -1395,8 +1404,8 @@ impl CaretBlink {
 /// chữ (hoặc chữ gợi ý `text_secondary`), gạch chân preedit, con trỏ. Chữ, con trỏ và gạch chân theo màu tường minh
 /// `.color(..)` nếu có, không thì màu "trên" nền hiệu lực (cùng `Painter::text_color_over` với `Label` và `Button`); trên
 /// nền `Primary` hay `Selection` chữ gợi ý và viền theo màu "trên" nền đó, vùng chọn là màu đó ở alpha `pressed`. Không có
-/// khung đã vẽ (gọi `paint` trực tiếp, không qua `UiApp`) thì vẽ [`TextInput::display_value`] (chữ đã loại ký tự điều
-/// khiển và cắt theo `max_len`, đúng chữ của đường `UiApp`) từ đầu vùng nội dung, không có con trỏ hay vùng chọn. Vô hiệu:
+/// khung đã vẽ (gọi `paint` trực tiếp, không qua `UiApp`) thì vẽ [`TextInput::display_value`] (chữ một dòng, cắt theo
+/// `max_len`, đúng chữ của đường `UiApp`; chữ gợi ý cũng đã một dòng từ `TextInput::placeholder`) từ đầu vùng nội dung, không có con trỏ hay vùng chọn. Vô hiệu:
 /// mọi màu mờ đi.
 pub(crate) fn paint<Msg>(
     painter: &mut Painter<'_>,
