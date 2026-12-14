@@ -16,6 +16,9 @@
 //!    khác); nơi nào tra widget theo MỘT khóa (như `Modal::initial_focus`) thì tự quy định phạm vi và cách chọn
 //!    khi khớp nhiều, không dựa vào thứ tự cây một cách ngầm định.
 //!
+//! Bên trong, mỗi đời widget là một nút của arena với định danh nội bộ `NodeId` (`crate::retained`); `WidgetId` và
+//! các quy tắc trên không đổi.
+//!
 //! Module này KHÔNG có layout, vẽ hay dựng `DisplayList`. Khi U5 thêm chỗ dựng `DisplayList`: chủ dự án
 //! yêu cầu CHƯA áp dụng tối ưu "bỏ qua `draw` nếu `DisplayList` giống khung trước" ở Beta.
 
@@ -24,6 +27,7 @@ use crate::components::Element;
 use crate::engine::input::{Key as InputKey, Modifiers};
 use crate::engine::platform::PlatformEvent;
 use crate::id::{Key, WidgetId};
+use crate::retained::{Arena, NodeId, SegmentRole, widget_hash};
 use crate::themes::Theme;
 use crate::widgets::scroll::{PendingScroll, ScrollIntent};
 use std::collections::HashSet;
@@ -71,13 +75,7 @@ pub struct ResolvedWidget {
 /// nên cây sâu cỡ hàng chục nghìn tầng có thể tràn ngăn xếp ở chỗ khác. Beta chỉ hỗ trợ cây sâu vài
 /// trăm tầng; giao diện thật nông hơn nhiều.
 pub fn resolve_ids<Msg>(root: &Element<Msg>) -> Result<Vec<ResolvedWidget>, ReconcileError> {
-    Ok(resolve_elements(root)?
-        .into_iter()
-        .map(|(id, element)| ResolvedWidget {
-            id,
-            tag: element.tag(),
-        })
-        .collect())
+    Ok(ResolvedTree::resolve(root)?.widgets)
 }
 
 /// Như [`resolve_ids`] nhưng giữ cả phần tử của mỗi id (cùng thứ tự duyệt trước); `dispatch` dựng chỉ mục
@@ -86,9 +84,22 @@ pub(crate) fn resolve_elements<Msg>(
     root: &Element<Msg>,
 ) -> Result<Vec<(WidgetId, &Element<Msg>)>, ReconcileError> {
     let mut out = Vec::new();
-    let mut stack = vec![(root, WidgetId::root())];
-    while let Some((element, id)) = stack.pop() {
-        out.push((id.clone(), element));
+    walk(root, |id, element, _| out.push((id, element)))?;
+    Ok(out)
+}
+
+/// Duyệt trước cây `root` (ngăn xếp tường minh, không đệ quy), gán id theo quy tắc ở đầu module và gọi `visit(id,
+/// phần tử, chỉ số của cha theo thứ tự duyệt)` cho từng phần tử. Trùng khoá thì dừng ngay với lỗi (nơi gọi bỏ những gì
+/// đã thăm). Nơi định nghĩa id **duy nhất** (`resolve_ids`, `resolve_elements`, `ResolvedTree` đều đi qua đây).
+fn walk<'e, Msg>(
+    root: &'e Element<Msg>,
+    mut visit: impl FnMut(WidgetId, &'e Element<Msg>, Option<usize>),
+) -> Result<(), ReconcileError> {
+    let mut count = 0usize;
+    let mut stack = vec![(root, WidgetId::root(), None)];
+    while let Some((element, id, parent)) = stack.pop() {
+        let here = count;
+        count += 1;
         let mut seen: HashSet<&Key> = HashSet::new();
         let mut unkeyed = 0usize;
         let mut children = Vec::with_capacity(element.children().len());
@@ -108,11 +119,55 @@ pub(crate) fn resolve_elements<Msg>(
                     id.positional_child(unkeyed - 1)
                 }
             };
-            children.push((child, child_id));
+            children.push((child, child_id, Some(here)));
         }
+        visit(id, element, parent);
         stack.extend(children.into_iter().rev());
     }
-    Ok(out)
+    Ok(())
+}
+
+/// Cây đã gán id và **đã kiểm** (không trùng khoá), chưa áp vào runtime: kết quả bước "kiểm" của `reconcile`
+/// ([`UiRuntime::apply`] là bước "áp"). Giữ tham chiếu tới chính cây đã phân giải, nên layout dùng lại đúng các id này
+/// (`layouts::layout_resolved`) mà không thể ghép nhầm id của cây khác.
+#[derive(Debug)]
+pub(crate) struct ResolvedTree<'e, Msg> {
+    root: &'e Element<Msg>,
+    /// Id và loại theo thứ tự duyệt trước (cha trước con).
+    widgets: Vec<ResolvedWidget>,
+    /// Chỉ số (trong `widgets`) của cha mỗi phần tử; `None` với gốc. Cha luôn đứng trước con.
+    parents: Vec<Option<usize>>,
+}
+
+impl<'e, Msg> ResolvedTree<'e, Msg> {
+    /// Gán id cho mọi phần tử của `root` (quy tắc ở đầu module); lỗi trùng khoá giống hệt [`resolve_ids`]. Không đổi gì
+    /// ngoài kết quả trả về.
+    pub(crate) fn resolve(root: &'e Element<Msg>) -> Result<Self, ReconcileError> {
+        let mut widgets = Vec::new();
+        let mut parents = Vec::new();
+        walk(root, |id, element, parent| {
+            widgets.push(ResolvedWidget {
+                id,
+                tag: element.tag(),
+            });
+            parents.push(parent);
+        })?;
+        Ok(Self {
+            root,
+            widgets,
+            parents,
+        })
+    }
+
+    /// Cây đã phân giải.
+    pub(crate) fn root(&self) -> &'e Element<Msg> {
+        self.root
+    }
+
+    /// Id và loại theo thứ tự duyệt trước.
+    pub(crate) fn widgets(&self) -> &[ResolvedWidget] {
+        &self.widgets
+    }
 }
 
 /// Experimental: State riêng của widget do runtime giữ theo `WidgetId` (không nằm trong `Element`).
@@ -259,12 +314,20 @@ pub struct ReconcileReport {
     pub focus_cleared: Option<WidgetId>,
 }
 
+/// Một đời nút trong arena của [`UiRuntime`] (xem `crate::retained`).
 #[derive(Debug, Clone)]
-struct Entry {
+struct Node {
+    /// Id của widget mà đời này thuộc về (ánh xạ ngược của `UiRuntime::index`).
+    id: WidgetId,
     tag: &'static str,
     state: WidgetState,
     /// Thế hệ của đời widget này: cấp mới mỗi khi widget xuất hiện hoặc bị đặt lại (xem `UiRuntime::life`).
     generation: u64,
+    /// Băm của `id` (`retained::widget_hash`), tính một lần lúc cấp đời: gốc của khoá segment của nút.
+    segment_hash: u64,
+    /// Lần áp `reconcile` gần nhất thấy nút này trong cây (`UiRuntime::epoch`): nút không được thấy ở lần áp hiện tại
+    /// là nút bị gỡ.
+    seen: u64,
 }
 
 /// Experimental: Runtime của UI: giữ state widget theo `WidgetId`, pointer capture, widget đang focus, widget đang
@@ -278,8 +341,19 @@ struct Entry {
 /// `PhantomData` không mang dữ liệu.
 #[derive(Debug, Clone, Default)]
 pub struct UiRuntime {
-    states: std::collections::HashMap<WidgetId, Entry>,
-    order: Vec<WidgetId>,
+    /// Ánh xạ `WidgetId -> NodeId` của các widget đang sống; chỉ bước áp của `reconcile` (`apply`) đổi nó.
+    index: std::collections::HashMap<WidgetId, NodeId>,
+    /// Các đời nút đang sống (state, loại, thế hệ đời) theo `NodeId`.
+    nodes: Arena<Node>,
+    /// Nút của cây đã reconcile gần nhất, theo thứ tự duyệt trước.
+    order: Vec<NodeId>,
+    /// Số lần áp `reconcile` (đánh dấu nút được thấy, `Node::seen`).
+    epoch: u64,
+    /// Tổng số `NodeId` đã cấp (mỗi widget mới hoặc bị đặt lại một lần): bộ đếm `UiFrameStats::node_allocs`.
+    node_allocs: u64,
+    /// Bộ đệm dùng lại giữa các lần áp (tránh cấp phát mỗi khung): `NodeId` cũ của từng phần tử cây mới, cờ đặt lại.
+    scratch_found: Vec<Option<NodeId>>,
+    scratch_reset: Vec<bool>,
     capture: crate::capture::PointerCapture,
     focus: Option<WidgetId>,
     hover: Option<WidgetId>,
@@ -298,8 +372,8 @@ pub struct UiRuntime {
     relayout: bool,
 }
 
-/// Một modal đang mở và đích trả focus khi nó đóng. Lưu trong [`UiRuntime`] để sống qua các khung và được hoàn tác
-/// cùng runtime khi dựng khung lỗi.
+/// Một modal đang mở và đích trả focus khi nó đóng. Lưu trong [`UiRuntime`] để sống qua các khung; dựng khung lỗi thì
+/// không đổi, như mọi trạng thái của runtime (mọi lỗi được kiểm trước khi runtime bị đổi, `UiApp::rebuild`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OverlayEntry {
     /// Id của nút `modal`.
@@ -322,54 +396,80 @@ impl UiRuntime {
     /// Widget mới và widget bị đặt lại bắt đầu một **đời** mới (thế hệ mới); đời của widget bị gỡ hoặc bị đặt lại
     /// kết thúc ngay tại đây, cùng mọi trạng thái canvas gắn với nó.
     ///
-    /// Lỗi (trùng khóa) được phát hiện TRƯỚC khi đổi gì, nên khi `Err` runtime giữ nguyên.
+    /// Hai bước: **kiểm** (gán id, phát hiện trùng khóa; không đổi gì) rồi **áp** (không thể lỗi). Lỗi chỉ có ở bước
+    /// kiểm, nên khi `Err` runtime giữ nguyên.
     pub fn reconcile<Msg>(
         &mut self,
         root: &Element<Msg>,
     ) -> Result<ReconcileReport, ReconcileError> {
-        let resolved = resolve_ids(root)?;
+        let resolved = ResolvedTree::resolve(root)?;
+        Ok(self.apply(&resolved))
+    }
+
+    /// Bước **áp** của [`reconcile`](Self::reconcile) với cây đã kiểm: không có đường lỗi. Chi phí O(N) phép tra
+    /// `WidgetId` (không clone runtime); cây không đổi thì không cấp `NodeId` nào (`node_allocs` không tăng) và không
+    /// cấp phát bộ nhớ cho nút (các bộ đệm dùng lại; chỉ báo cáo rỗng).
+    ///
+    /// Ba lượt: (1) tra `NodeId` hiện có của từng phần tử cây mới và đánh dấu nút được thấy; (2) gỡ nút không được thấy,
+    /// theo thứ tự duyệt trước của cây **cũ** (ô arena thu hồi, thế hệ ô tăng, ánh xạ bị xoá); (3) theo thứ tự duyệt trước
+    /// của cây mới: giữ nút cùng loại mà cha không bị đặt lại, đặt lại nút đổi loại hay có cha bị đặt lại (đời cũ thu hồi,
+    /// cấp `NodeId` mới), thêm nút mới.
+    pub(crate) fn apply<Msg>(&mut self, tree: &ResolvedTree<'_, Msg>) -> ReconcileReport {
         let mut report = ReconcileReport::default();
-        let live: HashSet<&WidgetId> = resolved.iter().map(|w| &w.id).collect();
-        for id in &self.order {
-            if !live.contains(id) {
-                self.states.remove(id);
-                report.removed.push(id.clone());
+        self.epoch += 1;
+        let epoch = self.epoch;
+        let widgets = tree.widgets();
+        let mut found = std::mem::take(&mut self.scratch_found);
+        found.clear();
+        for widget in widgets {
+            let hit = self.index.get(&widget.id).copied();
+            let live = hit.and_then(|node| self.nodes.get_mut(node).map(|n| (node, n)));
+            found.push(live.map(|(node, n)| {
+                n.seen = epoch;
+                node
+            }));
+        }
+        let mut order = std::mem::take(&mut self.order);
+        for &node in &order {
+            if self.nodes.get(node).is_some_and(|n| n.seen != epoch)
+                && let Some(gone) = self.nodes.remove(node)
+            {
+                self.index.remove(&gone.id);
+                report.removed.push(gone.id);
             }
         }
-        // Duyệt trước: cha được xử lý trước con, nên cha đã bị đặt lại thì con thấy ngay qua `reset_ids`.
-        let mut reset_ids: HashSet<WidgetId> = HashSet::new();
-        for widget in &resolved {
-            let parent_reset = widget
-                .id
-                .parent()
-                .is_some_and(|parent| reset_ids.contains(&parent));
-            match self.states.get_mut(&widget.id) {
-                Some(entry) if entry.tag == widget.tag && !parent_reset => {}
-                Some(entry) => {
-                    self.generations += 1;
-                    *entry = Entry {
-                        tag: widget.tag,
-                        state: WidgetState::default(),
-                        generation: self.generations,
+        order.clear();
+        // Duyệt trước: cha được xử lý trước con, nên cha đã bị đặt lại thì con thấy ngay qua `reset`.
+        let mut reset = std::mem::take(&mut self.scratch_reset);
+        reset.clear();
+        reset.resize(widgets.len(), false);
+        for (i, widget) in widgets.iter().enumerate() {
+            let parent_reset = tree.parents[i].is_some_and(|parent| reset[parent]);
+            let kept = found[i].and_then(|node| self.nodes.get(node).map(|n| (node, n.tag)));
+            let node = match kept {
+                Some((node, tag)) if tag == widget.tag && !parent_reset => node,
+                Some((old, _)) => {
+                    let fresh = match self.nodes.remove(old) {
+                        Some(ended) => self.new_node(ended.id, widget.tag),
+                        None => self.new_node(widget.id.clone(), widget.tag),
                     };
-                    reset_ids.insert(widget.id.clone());
+                    self.index.insert(widget.id.clone(), fresh);
+                    reset[i] = true;
                     report.reset.push(widget.id.clone());
+                    fresh
                 }
                 None => {
-                    self.generations += 1;
-                    self.states.insert(
-                        widget.id.clone(),
-                        Entry {
-                            tag: widget.tag,
-                            state: WidgetState::default(),
-                            generation: self.generations,
-                        },
-                    );
+                    let fresh = self.new_node(widget.id.clone(), widget.tag);
+                    self.index.insert(widget.id.clone(), fresh);
                     report.added.push(widget.id.clone());
+                    fresh
                 }
-            }
+            };
+            order.push(node);
         }
-        self.order = resolved.into_iter().map(|w| w.id).collect();
+        self.order = order;
+        self.scratch_found = found;
+        self.scratch_reset = reset;
         let mut gone: Vec<WidgetId> = report
             .removed
             .iter()
@@ -378,7 +478,7 @@ impl UiRuntime {
             .collect();
         // Chủ capture không có trong cây mới (kể cả id chưa từng tồn tại) cũng bị hủy.
         if let Some(owner) = self.capture.owner()
-            && !self.states.contains_key(owner)
+            && !self.index.contains_key(owner)
         {
             gone.push(owner.clone());
         }
@@ -392,32 +492,171 @@ impl UiRuntime {
         if self.focus.as_ref().is_some_and(|f| gone.contains(f)) {
             report.focus_cleared = self.focus.take();
         }
-        Ok(report)
+        report
+    }
+
+    /// Cấp một đời nút mới cho `id` (state mặc định, thế hệ đời mới, băm khoá segment tính tại đây một lần).
+    fn new_node(&mut self, id: WidgetId, tag: &'static str) -> NodeId {
+        self.generations += 1;
+        self.node_allocs += 1;
+        let segment_hash = widget_hash(&id);
+        self.nodes.insert(Node {
+            id,
+            tag,
+            state: WidgetState::default(),
+            generation: self.generations,
+            segment_hash,
+            seen: self.epoch,
+        })
+    }
+
+    fn node(&self, id: &WidgetId) -> Option<&Node> {
+        self.index.get(id).and_then(|&node| self.nodes.get(node))
+    }
+
+    fn node_mut(&mut self, id: &WidgetId) -> Option<&mut Node> {
+        let node = *self.index.get(id)?;
+        self.nodes.get_mut(node)
+    }
+
+    /// Tổng số `NodeId` đã cấp từ khi tạo runtime (mỗi widget mới hoặc bị đặt lại ở `reconcile` một lần).
+    pub(crate) fn node_allocs(&self) -> u64 {
+        self.node_allocs
+    }
+
+    /// `NodeId` của đời hiện tại của widget `id`, nếu runtime đang theo dõi nó. Nơi gắn bộ nhớ đệm theo nút về sau.
+    #[allow(
+        dead_code,
+        reason = "chưa có bộ nhớ đệm theo nút; test dùng để kiểm ánh xạ"
+    )]
+    pub(crate) fn node_id(&self, id: &WidgetId) -> Option<NodeId> {
+        self.index.get(id).copied()
+    }
+
+    /// Widget của đời `node`, nếu đời đó còn sống (`None` khi đã bị gỡ hoặc đặt lại, kể cả khi ô đã được dùng lại).
+    #[allow(
+        dead_code,
+        reason = "chưa có bộ nhớ đệm theo nút; test dùng để kiểm ánh xạ"
+    )]
+    pub(crate) fn node_widget(&self, node: NodeId) -> Option<&WidgetId> {
+        self.nodes.get(node).map(|n| &n.id)
+    }
+
+    /// Khoá segment của vai trò `role` của đời `node` (băm của `WidgetId` tính một lần lúc cấp đời, trộn với vai trò);
+    /// `None` nếu đời đã kết thúc.
+    #[allow(
+        dead_code,
+        reason = "khoá segment chưa có nơi dùng: engine ghim của macon-ui chưa có Primitive::Segment"
+    )]
+    pub(crate) fn segment_key(&self, node: NodeId, role: SegmentRole) -> Option<u64> {
+        self.nodes
+            .get(node)
+            .map(|n| crate::retained::segment_key(n.segment_hash, role))
+    }
+
+    /// Kiểm bất biến của bản đồ nút (test): mỗi mục ánh xạ trỏ tới một đời sống mang đúng id đó; số đời sống bằng số mục
+    /// ánh xạ và bằng số nút của cây cuối; `order` gồm các đời sống, không lặp; focus và hover (nếu có) đang được theo
+    /// dõi; arena không rò ô (`Arena::check`).
+    #[cfg(test)]
+    pub(crate) fn check_nodes(&self) -> Result<(), String> {
+        self.nodes.check()?;
+        for (id, &node) in &self.index {
+            match self.nodes.get(node) {
+                Some(n) if &n.id == id => {}
+                Some(n) => return Err(format!("{id} trỏ tới đời của {}", n.id)),
+                None => return Err(format!("{id} trỏ tới đời đã kết thúc {node:?}")),
+            }
+        }
+        if self.nodes.len() != self.index.len() || self.order.len() != self.index.len() {
+            return Err(format!(
+                "{} đời sống, {} mục ánh xạ, {} nút trong thứ tự cây",
+                self.nodes.len(),
+                self.index.len(),
+                self.order.len()
+            ));
+        }
+        let mut distinct = HashSet::new();
+        for &node in &self.order {
+            if self.nodes.get(node).is_none() || !distinct.insert(node) {
+                return Err(format!("thứ tự cây có {node:?} chết hoặc lặp"));
+            }
+        }
+        for id in self.focus.iter().chain(&self.hover) {
+            if !self.index.contains_key(id) {
+                return Err(format!("focus/hover {id} không được theo dõi"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Số ô arena đã cấp (test: không rò ô dưới vòng quay thêm/gỡ).
+    #[cfg(test)]
+    pub(crate) fn slot_count(&self) -> usize {
+        self.nodes.slot_count()
+    }
+
+    /// Id của cây đã reconcile gần nhất theo thứ tự duyệt trước (test).
+    #[cfg(test)]
+    pub(crate) fn tree_order(&self) -> Vec<WidgetId> {
+        self.order
+            .iter()
+            .filter_map(|&node| self.nodes.get(node).map(|n| n.id.clone()))
+            .collect()
+    }
+
+    /// Loại của widget `id` (test).
+    #[cfg(test)]
+    pub(crate) fn tag(&self, id: &WidgetId) -> Option<&'static str> {
+        self.node(id).map(|n| n.tag)
+    }
+
+    /// Ảnh chụp có thứ tự ổn định của mọi trạng thái runtime (test): so hai runtime, hay một runtime trước/sau một lần
+    /// dựng lỗi. Không gồm `NodeId` (nội bộ) và các bộ đệm dùng lại.
+    #[cfg(test)]
+    pub(crate) fn fingerprint(&self) -> String {
+        let mut nodes: Vec<String> = self
+            .order
+            .iter()
+            .filter_map(|&node| self.nodes.get(node))
+            .map(|n| format!("{} {} {} {:?}", n.id, n.tag, n.generation, n.state))
+            .collect();
+        nodes.sort();
+        format!(
+            "nodes={nodes:#?}\ncapture={:?}\nfocus={:?}\nhover={:?}\noverlays={:?}\ngenerations={}\nscroll={:?}\nrelayout={}\ncanvas={}",
+            self.capture,
+            self.focus,
+            self.hover,
+            self.overlays,
+            self.generations,
+            self.scroll_pending,
+            self.relayout,
+            self.canvas.fingerprint(),
+        )
     }
 
     /// Experimental: Số widget đang có state.
     pub fn len(&self) -> usize {
-        self.states.len()
+        self.index.len()
     }
 
     /// Experimental: Chưa có widget nào.
     pub fn is_empty(&self) -> bool {
-        self.states.is_empty()
+        self.index.is_empty()
     }
 
     /// Experimental: Widget có đang được runtime theo dõi không.
     pub fn contains(&self, id: &WidgetId) -> bool {
-        self.states.contains_key(id)
+        self.index.contains_key(id)
     }
 
     /// Experimental: State của widget.
     pub fn state(&self, id: &WidgetId) -> Option<&WidgetState> {
-        self.states.get(id).map(|e| &e.state)
+        self.node(id).map(|n| &n.state)
     }
 
     /// Experimental: State có thể sửa của widget.
     pub fn state_mut(&mut self, id: &WidgetId) -> Option<&mut WidgetState> {
-        self.states.get_mut(id).map(|e| &mut e.state)
+        self.node_mut(id).map(|n| &mut n.state)
     }
 
     /// Experimental: Trạng thái pointer capture.
@@ -441,7 +680,7 @@ impl UiRuntime {
 
     /// Thế hệ của đời hiện tại của widget `id`: cấp mới mỗi khi `reconcile` thấy nó xuất hiện hoặc đặt lại nó.
     pub(crate) fn generation(&self, id: &WidgetId) -> Option<u64> {
-        self.states.get(id).map(|entry| entry.generation)
+        self.node(id).map(|n| n.generation)
     }
 
     /// Trạng thái theo đời canvas (`paint` ghi bộ nhớ đệm qua `&UiRuntime`).
@@ -477,12 +716,12 @@ impl UiRuntime {
     /// huỷ **ngay lúc** focus rời ô, không đợi cuối lô thông điệp, nên rời ô rồi quay lại cùng ô trong một lô (hai
     /// `on_message` gọi `UiCx::blur` rồi `UiCx::focus`) vẫn huỷ preedit.
     pub(crate) fn set_focus(&mut self, id: Option<WidgetId>) -> bool {
-        let id = id.filter(|i| self.states.contains_key(i));
+        let id = id.filter(|i| self.index.contains_key(i));
         if self.focus == id {
             return false;
         }
         if let Some(old) = self.focus.take()
-            && let Some(entry) = self.states.get_mut(&old)
+            && let Some(entry) = self.node_mut(&old)
         {
             entry.state.focused = false;
             let composing = entry
@@ -497,7 +736,7 @@ impl UiRuntime {
             }
         }
         if let Some(new) = &id
-            && let Some(entry) = self.states.get_mut(new)
+            && let Some(entry) = self.node_mut(new)
         {
             entry.state.focused = true;
         }
@@ -511,7 +750,7 @@ impl UiRuntime {
     /// snap vào pixel vật lý) của khung đã dựng nằm ở
     /// [`LayoutNode::scroll`](crate::layouts::LayoutNode::scroll).
     pub fn scroll_offset(&self, id: &WidgetId) -> Option<f32> {
-        self.states.get(id).map(|e| e.state.scroll_offset)
+        self.node(id).map(|e| e.state.scroll_offset)
     }
 
     /// Đặt độ lệch cuộn (`WidgetState::scroll_offset`) của `id`: setter duy nhất của nó (H5), cho cả `ScrollView`
@@ -519,7 +758,7 @@ impl UiRuntime {
     /// (`needs_relayout`; với `TabBar` là siêu tập an toàn, như hàng `LAYOUT | PAINT` của `invalidation`). Id không có
     /// trong runtime: không làm gì.
     pub(crate) fn set_scroll_offset(&mut self, id: &WidgetId, offset: f32) -> bool {
-        let Some(entry) = self.states.get_mut(id) else {
+        let Some(entry) = self.node_mut(id) else {
             return false;
         };
         // So từng bit: `NaN` thay `NaN` (cùng bit) không phải đổi, `0.0` thay `-0.0` là đổi. NaN ghi vào một `ScrollView`
@@ -560,18 +799,18 @@ impl UiRuntime {
 
     /// Đặt widget hover (cập nhật `WidgetState::hovered`); `true` nếu có đổi.
     pub(crate) fn set_hover(&mut self, id: Option<WidgetId>) -> bool {
-        let id = id.filter(|i| self.states.contains_key(i));
+        let id = id.filter(|i| self.index.contains_key(i));
         if self.hover == id {
             return false;
         }
         if let Some(old) = self.hover.take()
-            && let Some(entry) = self.states.get_mut(&old)
+            && let Some(entry) = self.node_mut(&old)
         {
             entry.state.hovered = false;
             entry.state.hover_part = None;
         }
         if let Some(new) = &id
-            && let Some(entry) = self.states.get_mut(new)
+            && let Some(entry) = self.node_mut(new)
         {
             entry.state.hovered = true;
         }
@@ -586,7 +825,7 @@ impl UiRuntime {
         id: &WidgetId,
         edit: Option<crate::text_edit::TextEditState>,
     ) -> bool {
-        match self.states.get_mut(id) {
+        match self.node_mut(id) {
             Some(entry) if entry.state.edit != edit => {
                 entry.state.edit = edit;
                 true
@@ -598,7 +837,7 @@ impl UiRuntime {
     /// Đặt độ lệch cuộn ngang của chữ (`WidgetState::text_scroll_x`) của `id`: setter duy nhất của nó (H5); `true` nếu có
     /// đổi (so từng bit, như `set_scroll_offset`). Chỉ đổi vẽ, không xin layout lại.
     pub(crate) fn set_text_scroll_x(&mut self, id: &WidgetId, x: f32) -> bool {
-        match self.states.get_mut(id) {
+        match self.node_mut(id) {
             Some(entry) if entry.state.text_scroll_x.to_bits() != x.to_bits() => {
                 entry.state.text_scroll_x = x;
                 true
@@ -610,7 +849,7 @@ impl UiRuntime {
     /// Đặt hàng hoạt động (`WidgetState::active_item`) của danh sách `id`; `true` nếu có đổi (cho bit `PAINT`: vòng focus
     /// của hàng). Không cần layout lại: hình học không phụ thuộc nó. Chỉ có hiệu lực với widget có trong runtime.
     pub(crate) fn set_active_item(&mut self, id: &WidgetId, active: Option<Key>) -> bool {
-        match self.states.get_mut(id) {
+        match self.node_mut(id) {
             Some(entry) if entry.state.active_item != active => {
                 entry.state.active_item = active;
                 true
@@ -622,10 +861,10 @@ impl UiRuntime {
     /// Đặt vùng con đang được trỏ (`WidgetState::hover_part`) của widget **đang hover**; `true` nếu có đổi.
     /// Không có widget hover thì không làm gì (`set_hover` đã xoá vùng con của widget cũ).
     pub(crate) fn set_hover_part(&mut self, part: Option<usize>) -> bool {
-        let Some(id) = &self.hover else {
+        let Some(node) = self.hover.as_ref().and_then(|id| self.index.get(id)) else {
             return false;
         };
-        match self.states.get_mut(id) {
+        match self.nodes.get_mut(*node) {
             Some(entry) if entry.state.hover_part != part => {
                 entry.state.hover_part = part;
                 true
