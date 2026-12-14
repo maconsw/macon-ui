@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use macon_ui::components::{Element, SurfaceRole, TextRole};
-use macon_ui::engine::display_list::{DisplayList, Primitive};
+use macon_ui::engine::display_list::{ClipShape, DisplayList, Primitive, TextPrimitive};
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton};
 use macon_ui::engine::platform::PlatformEvent;
@@ -378,6 +378,38 @@ fn flat(list: &DisplayList) -> Vec<Primitive> {
     out
 }
 
+/// Mọi chữ đã vẽ cùng vùng clip có hiệu lực của nó: giao các nhóm clip bao nó (`None`: không nhóm clip nào).
+fn clipped_texts(list: &DisplayList) -> Vec<(TextPrimitive, Option<Rect>)> {
+    fn intersect(a: Rect, b: Rect) -> Rect {
+        let left = a.origin.x.max(b.origin.x);
+        let top = a.origin.y.max(b.origin.y);
+        let right = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
+        let bottom = (a.origin.y + a.size.height).min(b.origin.y + b.size.height);
+        Rect::new(
+            Point::new(left, top),
+            Size::new((right - left).max(0.0), (bottom - top).max(0.0)),
+        )
+    }
+    fn walk(list: &DisplayList, clip: Option<Rect>, out: &mut Vec<(TextPrimitive, Option<Rect>)>) {
+        for p in list.iter() {
+            match p {
+                Primitive::Clip(group) => {
+                    let ClipShape::Rect(shape) = *group.shape() else {
+                        panic!("hình clip lạ");
+                    };
+                    let inner = clip.map_or(shape, |c| intersect(c, shape));
+                    walk(group.content(), Some(inner), out);
+                }
+                Primitive::Text(t) => out.push((t.clone(), clip)),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(list, None, &mut out);
+    out
+}
+
 fn golden_path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/golden/list")
@@ -475,13 +507,10 @@ fn a_narrow_row_places_and_cuts_text_by_the_real_font() {
         "phông thật phải khác số đo danh nghĩa: {trailing_width}"
     );
     let right = 140.0 - theme.spacing.sm;
-    let primitives: Vec<_> = flat(&list)
-        .into_iter()
-        .filter_map(|p| match p {
-            Primitive::Text(t) => Some(t),
-            _ => None,
-        })
-        .collect();
+    // Giữ clip của từng chữ (Codex list-measure-r1 #3): chữ huy hiệu phải vừa clip **của chính nó** (kết thúc ở
+    // `mép trái chữ cuối hàng - gap`), không chỉ chưa chạm chữ cuối hàng.
+    let clipped = clipped_texts(&list);
+    let primitives: Vec<_> = clipped.iter().map(|(t, _)| t.clone()).collect();
     let trailing: Vec<_> = primitives.iter().filter(|t| t.text == "(0)").collect();
     assert_eq!(trailing.len(), 4, "mỗi mục một chữ cuối hàng nguyên vẹn");
     for t in &trailing {
@@ -491,16 +520,18 @@ fn a_narrow_row_places_and_cuts_text_by_the_real_font() {
             "chữ cuối hàng kết thúc ở {end}, mép phải {right}"
         );
     }
-    let cut: Vec<_> = primitives
+    let cut: Vec<_> = clipped
         .iter()
-        .filter(|t| t.text != badge && badge.starts_with(t.text.as_str()) && !t.text.is_empty())
+        .filter(|(t, _)| {
+            t.text != badge && badge.starts_with(t.text.as_str()) && !t.text.is_empty()
+        })
         .collect();
     assert_eq!(
         cut.len(),
         4,
         "chữ huy hiệu bị cắt ở mỗi mục: {primitives:?}"
     );
-    for t in &cut {
+    for (t, clip) in &cut {
         assert_eq!(
             macon_ui::engine::text_index::is_grapheme_boundary(badge, t.text.len()),
             Ok(true),
@@ -518,6 +549,19 @@ fn a_narrow_row_places_and_cuts_text_by_the_real_font() {
             end <= trailing_x,
             "chữ huy hiệu {:?} (tới {end}) chạm chữ cuối hàng ({trailing_x})",
             t.text
+        );
+        // Bề rộng tiền tố đã vẽ (số đo thật của cả tiền tố) không vượt mép phải clip của chính huy hiệu: không grapheme
+        // nào bị clip cắt ngang. Sai số 0,01 dp cho chênh lệch giữa số đo cả chuỗi và số đo theo đoạn của bảng.
+        let clip = clip.expect("chữ huy hiệu có clip");
+        let clip_right = clip.origin.x + clip.size.width;
+        assert!(
+            end <= clip_right + 0.01,
+            "chữ huy hiệu {:?} (tới {end}) vượt clip của nó {clip:?} (mép phải {clip_right})",
+            t.text
+        );
+        assert!(
+            clip_right <= trailing_x,
+            "clip huy hiệu {clip:?} chạm chữ cuối hàng ({trailing_x})"
         );
     }
     assert!(
