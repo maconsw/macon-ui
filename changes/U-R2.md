@@ -23,11 +23,12 @@ bẩn và lan truyền). Không file test hay golden có sẵn nào bị sửa.
      đổi thì nút đang focus nhận `PAINT` (vòng focus chỉ vẽ khi cửa sổ có focus; ADR giao việc này cho U-R3, làm ở đây vì
      rẻ và oracle cần), và **mọi canvas** cũng vậy (painter nhận `CanvasPaint::window_focused`, trường đó nằm trong khoá
      đệm; Codex u-r2-r3 #1); khung chữ của ô nhập mà **chính lần vẽ này** dùng khác khung đã vẽ ở độ lệch cuộn ngang hay pha
-     nhấp nháy của con trỏ (`TextFrame::differs_outside_state`) thì ô nhận `PAINT`. Chưa có lần vẽ thành công làm mốc
-     (khung đầu, hoặc lần vẽ trước **lỗi**) thì mọi nút nhận `FRESH`.
-   - **mốc "đã vẽ" chỉ chốt sau khi vẽ thành công** (`UiRuntime::commit_painted`, sau `commit_text_frames`): state của
-     các nút đã đổi (ghi vào bộ đệm `unpainted` lúc chốt bit, và lúc `set_text_scroll_x` ghi độ lệch cuộn đã vẽ) thành
-     mốc, môi trường của khung thành mốc môi trường. Vẽ lỗi: mốc giữ nguyên, mốc môi trường bỏ (`discard_painted`).
+     nhấp nháy của con trỏ (`TextFrame::differs_outside_state`) thì ô nhận `PAINT`. Không có mốc (khung đầu, lần vẽ
+     trước **lỗi**, hoặc khung trước vẽ trên **layout cũ**) thì mọi nút nhận `FRESH`.
+   - **mốc "đã vẽ" chỉ chốt sau khi vẽ thành công trên layout hiện hành** (`UiRuntime::commit_painted`, sau
+     `commit_text_frames`): state của các nút đã đổi (ghi vào bộ đệm `unpainted` lúc chốt bit, và lúc `set_text_scroll_x`
+     ghi độ lệch cuộn đã vẽ) thành mốc, môi trường của khung thành mốc môi trường. Vẽ lỗi, hay vẽ khi lần dựng khung lỗi
+     (`layout_stale`, bất biến ở "Trường mốc"): không chốt gì, mốc môi trường bỏ (`discard_painted`).
 2. **Phần tử cũ của một nút.** `UiApp` giữ cây đã dựng lần trước (`tree`); nút giữ `pos`, vị trí của nó trong cây đã áp lần
    trước. Bước áp duyệt cây cũ theo thứ tự duyệt trước (`runtime::preorder`, **cùng thứ tự** với `walk`, không gán id) và lấy
    phần tử ở `pos`. Không có cây cũ (`reconcile` công khai), cây cũ khác số nút với lần áp trước, hay phần tử ở `pos` khác
@@ -54,6 +55,9 @@ bẩn và lan truyền). Không file test hay golden có sẵn nào bị sửa.
 - **Chưa có lần vẽ thành công làm mốc** (khung đầu, hoặc sau một lần vẽ lỗi): mọi nút `FRESH`. Khung đầu không đổi (mọi
   nút đã là đời mới). Sau vẽ lỗi, màn hình là danh sách rỗng, nên coi như chưa vẽ gì (Codex u-r2-r1 #1); phần cây và state
   của khung lỗi không phải mốc.
+- **Khung vẽ trên layout cũ không chốt mốc** (Codex u-r2-r4 #1): sau một lần dựng khung lỗi, mọi khung tới khung đầu tiên
+  vừa áp được layout vừa vẽ thành công mang `FRESH` (dư bit có chủ ý; bit chưa dùng để bỏ việc). Xem bất biến ở "Trường
+  mốc".
 
 ## Nguồn vẽ: lúc ghi, lúc đọc (Codex u-r2-r1 #2)
 
@@ -91,25 +95,46 @@ thì `LAYOUT` toàn cây rơi vào khung **không** đổi hình học và thi�
 lại chữ không có bit môi trường nào. Sau khi sửa, `PaintedEnv` tách đầu vào của layout đã áp (`LaidOutEnv`, ghi cùng
 `UiApp::layout` từ `CheckedLayoutInput`) khỏi đầu vào chỉ painter đọc.
 
-Mọi trường chốt cùng một lúc: `painted_env = Some(env)` (và `commit_painted`) **chỉ** sau khi `paint_tree` thành công;
-vẽ lỗi thì `painted_env = None`, `discard_painted`, khung chữ rỗng. Cột "test" là ca của
-`invalidation_model::baselines_come_from_the_committed_frame_across_build_errors` (A1–G2, mỗi khung kiểm `last_error`,
-bit từng nút và `bit_counts`; khung vẽ cây dự phòng mà đầu vào vẽ không đổi còn được kiểm gửi **đúng** danh sách của
-khung trước) và các test có sẵn.
+Mọi trường chốt cùng một lúc: `painted_env = Some(env)` (và `commit_painted`) **chỉ** sau khi `paint_tree` thành công
+**và** layout hiện hành (`layout_stale` tắt); ngược lại `painted_env = None`, `discard_painted` (vẽ lỗi: thêm khung chữ
+rỗng). Cột "test" là ca của `invalidation_model::baselines_come_from_the_committed_frame_across_build_errors` (A1–G2, mỗi
+khung kiểm `last_error`, bit từng nút và `bit_counts`; khung vẽ cây dự phòng mà đầu vào vẽ không đổi còn được kiểm gửi
+**đúng** danh sách của khung trước), `a_frame_drawn_from_a_stale_layout_commits_no_baseline` và các test có sẵn.
+
+**Bất biến kết thúc lớp lỗi (Codex u-r2-r4 #1, vòng 5 của lớp "mốc so quanh đường lỗi").** Bốn vòng trước vá từng
+trường mốc trên từng đường lỗi; vòng 4 còn một tổ hợp: viewport bị từ chối, cuộn trên cây dự phòng (độ lệch vào state,
+`relayout` lỗi ở `check_layout_input`), vẽ dự phòng thành công chốt độ lệch chưa áp làm mốc; trở về đúng viewport ban đầu
+thì layout áp độ lệch đó (hình học đổi) trong khi mốc môi trường và mốc state đều bằng giá trị hiện tại: khung đổi hình
+học không có `LAYOUT` (đã chạy, đỏ: oracle báo "hình học đổi, không nút nào có LAYOUT/STRUCTURE"). Thay vì xét tổ hợp,
+vòng này dùng **một** bất biến:
+
+> Khung mà layout **không** áp được (bất kỳ lỗi nào ở `rebuild`: `resolve`, `check_layout_input`; hay ở `relayout`) vẽ
+> cây dự phòng trên layout cũ và **không chốt mốc nào** (`painted_env`, `Node::painted`, mọi trường của bảng dưới). Cờ
+> `UiApp::layout_stale` bật khi lần dựng khung lỗi và chỉ tắt ở nơi ghi `laid_out` (layout áp thành công). Khung vẽ khi cờ
+> bật bỏ mốc (`painted_env = None`), nên mọi khung sau nó, tới khung đầu tiên vừa áp được layout vừa vẽ thành công, mang
+> `STRUCTURE | LAYOUT | PAINT` trên mọi nút.
+
+Khung dự phòng **đầu tiên** vẫn so với mốc của khung đã chốt trước nó (mốc đó đúng là thứ đang trên màn hình), nên bit của
+nó không đổi so với trước. Chỉ "không chốt" mà vẫn giữ mốc cũ cho các khung sau thì **sai**: hover bật ở khung dự phòng
+thứ nhất rồi tắt ở khung thứ hai làm state bằng lại mốc cũ, khung thứ hai mất `PAINT` dù màn hình đổi; vì vậy mốc bị bỏ,
+không chỉ giữ. Giá: các khung dự phòng sau khung đầu và khung phục hồi mang bit đầy đủ (dư bit, cho phép: bit chưa dùng để
+bỏ việc; đường lỗi dựng khung hiếm). Bất biến này bao mọi tổ hợp (cuộn, đổi state, đổi tỉ lệ, font, theme, focus cửa sổ
+xen giữa viewport bị từ chối và lúc phục hồi), nên các hàng dưới chỉ còn mô tả khung dự phòng đầu và khung phục hồi.
 
 | Trường mốc | Nguồn giá trị (đầu vào nào của `paint`) | Đường lỗi có thể làm lệch → hành vi | Test |
 |---|---|---|---|
-| `theme` | `UiApp::theme`: theme của cây đã dựng, chỉ gán khi dựng thành công (layout và vẽ cùng đọc) | `view` hỏng hay viewport hỏng: theme mới của app không áp, vẽ dùng theme cũ → mốc cũ, bit rỗng; dựng được → `LAYOUT \| PAINT` ×N | E1 (rỗng), E2; ca tính tay bước 9 |
-| `layout.viewport` | viewport của `CheckedLayoutInput` của layout **đã áp** (`rebuild`, `relayout`), không phải `self.size` | `Resized` hỏng: `check_layout_input` lỗi, layout không áp → bit rỗng, trở về kích thước cũ → bit rỗng (trước: `LAYOUT` ×13 ở cả hai, đã chạy, đỏ); `view` hỏng + `Resized` hợp lệ: không áp → rỗng; layout lại do cuộn trên cây dự phòng áp viewport mới → `LAYOUT` ×13 ở **đúng** khung đó | A1, A2, C1, C2; ca tính tay bước 11 |
-| `layout.scale` | `scale_factor` của `CheckedLayoutInput` của layout đã áp | `Resized` hỏng kèm tỉ lệ mới: layout giữ tỉ lệ cũ; khung dựng lại được ở tỉ lệ mới → `LAYOUT \| PAINT` ×N | B2, B3; ca tính tay bước 10 |
-| `layout.text_generation` | `UiApp::text_generation` lúc layout áp (bản đo của host lúc đó; `observe_text_generation` chạy đầu `handle`) | font đổi khi `view` hỏng: layout giữ số đo cũ; dựng lại (hay layout lại do cuộn) đo lại → `LAYOUT \| PAINT` ×N ở khung đó (trước: khung đo lại không bit môi trường) | D2; ca tính tay bước 12 |
+| `theme` | `UiApp::theme`: theme của cây đã dựng, chỉ gán khi dựng thành công (layout và vẽ cùng đọc) | `view` hỏng hay viewport hỏng: theme mới của app không áp, vẽ dùng theme cũ → khung dự phòng đầu: bit rỗng; khung dựng được sau nó → `FRESH` ×N (bất biến) | E1 (rỗng), E2 (`FRESH`); ca tính tay bước 9 (`LAYOUT \| PAINT` ×N, không qua đường lỗi) |
+| `layout.viewport` | viewport của `CheckedLayoutInput` của layout **đã áp** (`rebuild`, `relayout`), không phải `self.size` | `Resized` hỏng: `check_layout_input` lỗi, layout không áp → khung dự phòng: bit rỗng; trở về kích thước cũ → `FRESH` ×13 (bất biến; trước u-r2-r2: `LAYOUT` ×13 ở cả hai khung, đã chạy, đỏ; u-r2-r2..r3: rỗng, thiếu `LAYOUT` khi có cuộn xen giữa, Codex u-r2-r4 #1); `view` hỏng + `Resized` hợp lệ: không áp → rỗng; layout lại do cuộn trên cây dự phòng áp viewport mới → `FRESH` ×13 ở **đúng** khung đó, khung kế rỗng | A1, A2, C1–C3; `a_frame_drawn_from_a_stale_layout…`; ca tính tay bước 11 |
+| `layout.scale` | `scale_factor` của `CheckedLayoutInput` của layout đã áp | `Resized` hỏng kèm tỉ lệ mới: layout giữ tỉ lệ cũ; khung dựng lại được ở tỉ lệ mới → `FRESH` ×N (bất biến); khung đổi tỉ lệ kế đó → `LAYOUT \| PAINT` ×N | B2, B3; ca tính tay bước 10 |
+| `layout.text_generation` | `UiApp::text_generation` lúc layout áp (bản đo của host lúc đó; `observe_text_generation` chạy đầu `handle`) | font đổi khi `view` hỏng: layout giữ số đo cũ; dựng lại (hay layout lại do cuộn) đo lại → `FRESH` ×N ở khung đó (bất biến; trước u-r2-r2: khung đo lại không bit môi trường) | D2; ca tính tay bước 12 |
 | `paint_scale` | `UiApp::scale`: painter đọc thẳng (`PaintInput`); đã lọc hữu hạn, dương ở `Resized`, không có đường từ chối riêng | `Resized` hỏng kèm tỉ lệ mới: painter dùng tỉ lệ mới trên layout cũ → `PAINT` ×N (không `LAYOUT`) | B1 |
 | `paint_text_generation` | `UiApp::text_generation`: `PaintInput` (khoá canvas K6, chữ do host vẽ) | font đổi khi dựng lỗi: vẽ đọc thế hệ mới trên layout cũ → `PAINT` ×N | D1 |
-| `window_focused` | `UiApp::window_focused`: `PaintInput` đọc thẳng (vòng focus; painter canvas qua `CanvasPaint::window_focused`), không có đường từ chối | không đường lỗi nào làm lệch: cây dự phòng vẫn vẽ vòng focus và canvas theo giá trị hiện tại → `PAINT` trên nút đang focus **và mọi canvas** | G1, G2 (nút); `window_focus_marks_the_focused_node_and_every_canvas` (nút + canvas không giữ focus); ca tính tay bước 16 |
-| có mốc hay không (`painted_env`) | kết quả `paint_tree` | `PaintError`: danh sách rỗng tới host → `None`, khung kế `FRESH` ×N tới lần vẽ thành công | `the_frame_after_a_failed_paint…`, `every_frame_after_failed_paints…`, `a_failed_paint_drops_the_painted_text_frames` |
-| `Node::painted` (bản chụp `WidgetState`) | state lúc chốt bit (nút vào `unpainted` ở `seal_frame_bits`) và độ lệch cuộn chữ ghi sau vẽ (`set_text_scroll_x`) | dựng lỗi: state vẫn được vẽ trên cây dự phòng → chốt cùng lần vẽ đó (F1 `PAINT`, F2 rỗng); `PaintError`: mốc giữ, khung kế `FRESH`; layout lại do cuộn: `scroll_offset` là state → bit ở khung cuộn, khung kế rỗng | F1–F3; ca tính tay bước 13; `text_frame_sources…`; `the_frame_after_a_failed_paint…` |
+| `window_focused` | `UiApp::window_focused`: `PaintInput` đọc thẳng (vòng focus; painter canvas qua `CanvasPaint::window_focused`), không có đường từ chối | không đường lỗi nào làm lệch: cây dự phòng vẫn vẽ vòng focus và canvas theo giá trị hiện tại → khung dự phòng đầu: `PAINT` trên nút đang focus **và mọi canvas**; khung sửa `view` sau nó: `FRESH` (bất biến) | G1 (nút), G2 (`FRESH`); `window_focus_marks_the_focused_node_and_every_canvas` (nút + canvas không giữ focus); ca tính tay bước 16 |
+| có mốc hay không (`painted_env`) | kết quả `paint_tree` và `layout_stale` | `PaintError`: danh sách rỗng tới host → `None`, khung kế `FRESH` ×N tới lần vẽ thành công; khung vẽ trên layout cũ → `None` (dưới) | `the_frame_after_a_failed_paint…`, `every_frame_after_failed_paints…`, `a_failed_paint_drops_the_painted_text_frames` |
+| `Node::painted` (bản chụp `WidgetState`) | state lúc chốt bit (nút vào `unpainted` ở `seal_frame_bits`) và độ lệch cuộn chữ ghi sau vẽ (`set_text_scroll_x`) | dựng lỗi: khung dự phòng đầu so với mốc (F1 `PAINT`) và **không chốt**; khung dự phòng sau và khung sửa `view` → `FRESH` (F2, F3); độ lệch cuộn đặt trên cây dự phòng (layout chưa áp) không thành mốc (Codex u-r2-r4 #1); `PaintError`: mốc giữ, khung kế `FRESH`; layout lại do cuộn thành công: `scroll_offset` là state → bit ở khung cuộn, khung kế rỗng | F1–F3; `a_frame_drawn_from_a_stale_layout…`; ca tính tay bước 13; `text_frame_sources…`; `the_frame_after_a_failed_paint…` |
+| `layout_stale` (cờ của `UiApp`, không phải giá trị so) | bật ở `redraw` khi `rebuild` hay `relayout` lỗi; tắt **chỉ** ở nơi ghi `laid_out` (`rebuild`, `rebuild_by_clone`, `relayout` thành công) | bật: khung không chốt mốc nào, `painted_env = None`, `discard_painted` → các khung sau `FRESH` ×N tới khung đầu tiên áp được layout và vẽ thành công; khung đó chốt. `relayout` chỉ lỗi khi viewport hỏng, mà `Resized` luôn đặt `dirty` nên `rebuild` của khung đó đã lỗi trước: phép bật ở `relayout` hiện không đổi kết quả (giữ cho đường lỗi mới; M30 sống, tương đương) | `a_frame_drawn_from_a_stale_layout_commits_no_baseline` (viewport hợp lệ → cuộn → viewport hỏng → cuộn trên cây dự phòng → trở về: hình học đổi, oracle `check` ở mọi khung kể cả khung dự phòng, `FRESH` ×13, bộ đếm (13, 13, 13), khung kế rỗng); A–G; fuzz (đột biến "viewport bị từ chối") |
 | `UiApp::text_frames` (khung chữ đã vẽ) | khung chờ (`pending`) mà chính lần vẽ dùng | `PaintError`: khung rỗng, khung kế `FRESH` | `a_failed_paint_drops_the_painted_text_frames` (đường lỗi: ô đã vẽ có khung, canvas cùng cây làm vẽ lỗi → khung chữ rỗng ở chính lần lỗi, phục hồi có lại khung và `FRESH`, khung kế rỗng); `text_frame_sources…` chỉ cho đường thành công (khung chờ thành khung đã vẽ) (Codex u-r2-r3 #3) |
-| cây cũ của `classify` (`UiApp::tree`) và `Node::pos` | cây của lần dựng **thành công** gần nhất; `pos` ghi ở bước áp | mọi lỗi dựng (`resolve`, `check_layout_input`) trả **trước** bước áp: cây, `pos` không đổi → dựng lại cây y hệt sau lỗi: 13 nút so, bit rỗng; vẽ lỗi sau một lần dựng thành công: khung kế `FRESH` nên bit so với cây chưa vẽ không được dùng một mình | C3, F3 (13 so, rỗng); `retained_model::a_failed_build_then_a_good_one…` |
+| cây cũ của `classify` (`UiApp::tree`) và `Node::pos` | cây của lần dựng **thành công** gần nhất; `pos` ghi ở bước áp | mọi lỗi dựng (`resolve`, `check_layout_input`) trả **trước** bước áp: cây, `pos` không đổi → dựng lại cây y hệt sau lỗi: 13 nút so (bit của `classify` rỗng; khung mang `FRESH` nếu khung trước vẽ trên layout cũ, F3); vẽ lỗi sau một lần dựng thành công: khung kế `FRESH` nên bit so với cây chưa vẽ không được dùng một mình | C3 (13 so, rỗng), F3 (13 so, `FRESH`); `retained_model::a_failed_build_then_a_good_one…` |
 
 Không phải mốc: `self.size` (chỉ là đầu vào chờ kiểm; ngoài layout nó chỉ vào `FrameInput::window` của khung chữ, dùng
 để kẹp vùng IME, không phải đầu vào vẽ) và `self.frames` (khung thanh tab cho hit-test, không phải đầu vào vẽ).
@@ -119,20 +144,21 @@ Mutation M18–M22 (dưới) đưa lại từng nguồn chưa chốt và đều 
 
 | Yêu cầu | Test |
 |---|---|
-| (a) Fuzz: bit sinh ra ⊇ bit tối thiểu suy từ oracle độc lập (khung trước/sau của đường vẽ toàn cây: hình học + lệnh vẽ theo nút; oracle không gọi hàm phân loại) | `invalidation_model::generated_bits_cover_the_minimal_bits_of_random_mutations`: 60 seed × 40 bước, **một** đột biến mỗi khung, 24 loại: màu, nền, viền, vô hiệu, rộng, cao, đệm, khoảng cách, chữ, `on_press`, khoá, thêm, xoá, đổi chỗ, loại; theme, `scale_factor`, viewport, font (đổi bản đo chữ của host: thế hệ chữ tăng, đo khác); hover, nhấn/nhả, focus (Tab), cuộn, focus cửa sổ; cộng hai loại không đổi (dựng lại cây y hệt, chỉ vẽ). Lần chạy ghi: 2.504 khung; mọi loại đột biến đều có khung có bit (assert). Chạy lại sau Codex u-r2-r1 (phép so theo thứ tự phát toàn cục): cùng 2.504 khung, xanh |
+| (a) Fuzz: bit sinh ra ⊇ bit tối thiểu suy từ oracle độc lập (khung trước/sau của đường vẽ toàn cây: hình học + lệnh vẽ theo nút; oracle không gọi hàm phân loại) | `invalidation_model::generated_bits_cover_the_minimal_bits_of_random_mutations`: 60 seed × 40 bước, **một** đột biến mỗi khung, 24 loại: màu, nền, viền, vô hiệu, rộng, cao, đệm, khoảng cách, chữ, `on_press`, khoá, thêm, xoá, đổi chỗ, loại; theme, `scale_factor`, viewport, font (đổi bản đo chữ của host: thế hệ chữ tăng, đo khác); hover, nhấn/nhả, focus (Tab), cuộn, focus cửa sổ; cộng hai loại không đổi (dựng lại cây y hệt, chỉ vẽ). Lần chạy ghi: 2.504 khung; mọi loại đột biến đều có khung có bit (assert). Chạy lại sau Codex u-r2-r1 (phép so theo thứ tự phát toàn cục): cùng 2.504 khung, xanh. **Sau Codex u-r2-r4**: thêm loại thứ 25 "viewport bị từ chối" (nhiều khung: viewport hỏng, 0–2 khung dự phòng nữa, mỗi khung dự phòng có thể kèm cuộn, hover hay focus cửa sổ, rồi trở về **đúng** viewport và tỉ lệ cũ); mọi khung, kể cả khung dự phòng (`capture_with`, `last_error` = `Layout`), qua oracle (a), (a'); assert có khung trở về đổi hình học. Lần chạy ghi: 2.734 khung, 318 khung của loại mới (230 có bit), 2 khung trở về đổi hình học (cuộn trong cây ngẫu nhiên ít khi đổi độ lệch: loại "scroll" 17/109 khung có bit), xanh |
 | Bit tối thiểu theo nút | đời mới ⇒ `STRUCTURE`; danh sách id con đổi ⇒ `STRUCTURE`; lệnh vẽ đổi mà hình học của nút và của cha không đổi ⇒ `PAINT` (trừ phụ thuộc khai báo: tổ tiên đổi `surface` và mang `PAINT`); hình học đổi ⇒ có nút mang `LAYOUT`/`STRUCTURE` (xem giới hạn) |
 | (a') Bit **đủ** để dựng lại khung | mô phỏng đường tăng dần chỉ theo bit phải ra **đúng** khung đầy đủ, mỗi khung. Cấu trúc **theo nút** (Codex u-r2-r2 #2): nút không có `STRUCTURE` giữ danh sách con của khung trước, đời mới không có `STRUCTURE` không được tạo; `STRUCTURE` của nút khác không thay cho bit đó. Hình học giữ hay tính lại cả cây; lệnh vẽ giữ hay phát lại theo nút |
-| (b) Bỏ bit thì lệch | mỗi khung, bỏ từng bit `PAINT`/`LAYOUT`/`STRUCTURE` của từng nút (tối đa 12 nút có bit mỗi khung) rồi mô phỏng lại; mỗi loại phải có ca lệch, và **mọi** lần bỏ `STRUCTURE` của đời mới hay của cha có danh sách con đổi phải lệch (assert). Lần chạy ghi (sau Codex u-r2-r2): `PAINT` lệch 872/2.108, `LAYOUT` 349/2.235, `STRUCTURE` **360/360** (đời mới 290/290, cha có con đổi 70/70, khác 0/0). Trước khi sửa `STRUCTURE` là 117/360: mô phỏng cũ chỉ kiểm cây khi **không nút nào** có `STRUCTURE`, nên 243 lần bỏ `STRUCTURE` bắt buộc (của cha khi con mới vẫn `FRESH`, hay của một đời mới khi nút khác còn `STRUCTURE`) bị đếm là bit dư. `PAINT`, `LAYOUT` không đổi (cùng khung, cùng số lần thử: phép kiểm cấu trúc chỉ đọc `STRUCTURE`). Ca không lệch còn lại là bit dư (siêu tập, cho phép): `LAYOUT` khi nút khác còn `LAYOUT`/`STRUCTURE` (hình học cả cây, giới hạn của mô phỏng), `PAINT` khi hình học của nút đã đổi |
-| Bit reset giữa các khung; khung không đổi có bit rỗng **chính xác** | fuzz (241 khung không đổi: 114 dựng lại cây y hệt, 127 chỉ vẽ; assert mọi nút `NONE` và bộ đếm 0), `invalidation_model::bits_of_a_frame_without_changes_are_empty_after_a_frame_with_changes` |
+| (b) Bỏ bit thì lệch | mỗi khung, bỏ từng bit `PAINT`/`LAYOUT`/`STRUCTURE` của từng nút (tối đa 12 nút có bit mỗi khung) rồi mô phỏng lại; mỗi loại phải có ca lệch, và **mọi** lần bỏ `STRUCTURE` của đời mới hay của cha có danh sách con đổi phải lệch (assert). Lần chạy ghi (sau Codex u-r2-r2): `PAINT` lệch 872/2.108, `LAYOUT` 349/2.235, `STRUCTURE` **360/360** (đời mới 290/290, cha có con đổi 70/70, khác 0/0). Sau Codex u-r2-r4 (thêm loại mới): `PAINT` 920/2.954, `LAYOUT` 320/3.145, `STRUCTURE` bắt buộc 386/386 (đời mới 311/311, cha có con đổi 75/75); `STRUCTURE` loại "khác" 0/633 là `FRESH` của khung dự phòng và khung phục hồi (dư bit có chủ ý). Trước khi sửa `STRUCTURE` là 117/360: mô phỏng cũ chỉ kiểm cây khi **không nút nào** có `STRUCTURE`, nên 243 lần bỏ `STRUCTURE` bắt buộc (của cha khi con mới vẫn `FRESH`, hay của một đời mới khi nút khác còn `STRUCTURE`) bị đếm là bit dư. `PAINT`, `LAYOUT` không đổi (cùng khung, cùng số lần thử: phép kiểm cấu trúc chỉ đọc `STRUCTURE`). Ca không lệch còn lại là bit dư (siêu tập, cho phép): `LAYOUT` khi nút khác còn `LAYOUT`/`STRUCTURE` (hình học cả cây, giới hạn của mô phỏng), `PAINT` khi hình học của nút đã đổi |
+| Bit reset giữa các khung; khung không đổi có bit rỗng **chính xác** | fuzz (241 khung không đổi: 114 dựng lại cây y hệt, 127 chỉ vẽ; sau u-r2-r4: 239 = 109 + 130; assert mọi nút `NONE` và bộ đếm 0), `invalidation_model::bits_of_a_frame_without_changes_are_empty_after_a_frame_with_changes` |
 | Ca có kết quả kỳ vọng **tính tay** từ bảng QĐ-2 (không qua oracle) | `invalidation_model::hand_computed_bits_match_the_adr_table`, cây 13 widget, 18 bước, bit **từng nút** và bộ đếm: khung đầu `FRESH` ×13; chỉ vẽ: rỗng, 0 nút so; cây y hệt: rỗng, 13 nút so, 0 nút cấp; màu nhãn: `PAINT`; rộng nút: `LAYOUT`; chữ nhãn: `LAYOUT \| PAINT`; thêm nhãn: `STRUCTURE` trên panel + `FRESH` trên nhãn; xoá: `STRUCTURE` trên panel, `retired_nodes` = đúng `NodeId` của nhãn; theme, scale: `LAYOUT \| PAINT` ×13; viewport: `LAYOUT` ×13; font: `LAYOUT \| PAINT` ×13; cuộn: `LAYOUT \| PAINT` chỉ trên `ScrollView`; hover, Tab, mất focus cửa sổ, nhấn: `PAINT` chỉ trên nút; đổi loại: `FRESH` trên nút đó, cha không bit, 12 nút so, đời cũ ghi lại |
 | Bộ đếm tất định, cây 10.001 widget; `node_allocs = 0` khi cây không đổi | `tests/invalidation_counts.rs` (API công khai): khung đầu (0 so, 10.001 cấp, `FRESH` ×10.001); cây không đổi ×3: 10.001 so, 0 bit, 0 cấp; màu một nhãn: `PAINT` 1; thêm hàng: `STRUCTURE` 5, `LAYOUT`/`PAINT` 4, 4 cấp; bỏ hàng: `STRUCTURE` 1, 4 đời kết thúc; đổi loại hàng: 9.997 so, 4 cấp, 4 đời kết thúc; khung chỉ vẽ: 0 so, 0 bit. `tests/retained.rs` (U-R1, không sửa) vẫn xanh |
 | Bộ đếm khớp bit đã lưu | mỗi khung của fuzz: `bit_counts` = đếm lại từ bit của từng nút |
 | (d) Thêm biến thể `ElementKind` / trường `StyleProps` mà không sửa `classify` thì đỏ | hợp đồng của U-R2a không đổi: destructuring đầy đủ trong `invalidation.rs`, `invalidation::tests::table_covers_every_field`, `components::tests::every_element_field_is_known_to_classify` (xanh, không sửa) |
 | Đường dựng lại mới == đường cũ (oracle U-R1), giờ cả bộ đếm mới | `retained_model::rebuild_matches_the_clone_oracle_on_random_event_sequences` (không sửa; so cả `frame_stats`) |
 | Vẽ lỗi không phải "đã vẽ" (Codex u-r2-r1 #1) | `invalidation_model::the_frame_after_a_failed_paint_is_marked_as_never_painted`: khung lỗi vẽ (canvas trả clip quá sâu) có hover trên nút; khung phục hồi (cùng state, cùng môi trường): `FRESH` ×4, bộ đếm (4, 4, 4); khung kế không đổi: bit rỗng (oracle, `exact_none`); con trỏ rời nút: chỉ nút `PAINT`. `every_frame_after_failed_paints_is_marked_until_one_succeeds`: ba khung lỗi liên tiếp đều `FRESH`, rồi khung thành công `FRESH`, khung kế rỗng. Trước khi sửa: khung phục hồi chỉ canvas có `PAINT`, nút hover và nhãn `NONE` (đã chạy, đỏ) |
-| Nguồn vẽ của khung chữ thuộc **chính** khung vẽ nó (Codex u-r2-r1 #2) | `invalidation_model::text_frame_sources_mark_the_frame_that_paints_them`, mỗi khung qua oracle (`check`): gõ chuỗi dài hơn ô (độ lệch cuộn > 0): chỉ ô `PAINT`; khung kế: rỗng (`exact_none`; trước khi sửa: ô `PAINT` muộn một khung, đã chạy, đỏ); ô rộng hơn (độ lệch nhỏ lại, chữ giữ nguyên): ô `LAYOUT \| PAINT` ngay khung đó, khung kế rỗng; hai nhịp nháy: ô `PAINT` ở khung vẽ pha mới, khung kế rỗng |
+| Nguồn vẽ của khung chữ thuộc **chính** khung vẽ nó (Codex u-r2-r1 #2) | `invalidation_model::text_frame_sources_mark_the_frame_that_paints_them`, mỗi khung qua oracle (`check`): gõ chuỗi dài hơn ô (độ lệch cuộn > 0): chỉ ô `PAINT`; khung kế: rỗng (`exact_none`; trước khi sửa: ô `PAINT` muộn một khung, đã chạy, đỏ); ô rộng hơn (độ lệch nhỏ lại, chữ giữ nguyên): ô `LAYOUT \| PAINT` ngay khung đó, khung kế rỗng; hai nhịp nháy: ô `PAINT` ở khung vẽ pha mới, khung kế rỗng. Sau Codex u-r2-r4 #3: khung gõ (state đổi lúc chốt bit **và** độ lệch đổi sau khi vẽ) chép state thành mốc đúng **một** lần (`painted_copies`, `cfg(test)`) |
 | Mô phỏng so **thứ tự phát toàn cục** (Codex u-r2-r1 #3) | `invalidation_model::simulation_compares_the_global_paint_order`: khung y hệt: bằng; vòng focus (lệnh cuối, của nút) đưa lên đầu: lệch; **mọi** cặp lệnh liền nhau của hai chủ khác nhau đổi chỗ: lệch (≥ 5 cặp). Trước khi sửa (so theo nhóm lệnh của từng nút): "vòng focus lên trước" không bị bắt (đã chạy, đỏ). Fuzz và mọi ca tính tay dùng phép so mới |
-| Mốc so lấy từ khung đã chốt qua các đường lỗi dựng khung (Codex u-r2-r2 #1) | `invalidation_model::baselines_come_from_the_committed_frame_across_build_errors`, cây 13 widget, mỗi khung kiểm `last_error`, bit từng nút, `bit_counts`: A viewport hỏng (`Layout`) rồi trở về: rỗng, rỗng (cùng danh sách vẽ); B viewport hỏng kèm tỉ lệ 2: `PAINT` ×13, rồi layout ở tỉ lệ 2: `LAYOUT \| PAINT` ×13; C `view` hỏng (`Reconcile`) + viewport mới: rỗng, layout lại do cuộn: `LAYOUT` ×13 (`ScrollView` `LAYOUT \| PAINT`), sửa `view`: rỗng, 13 so; D font đổi khi `view` hỏng: `PAINT` ×13, sửa: `LAYOUT \| PAINT` ×13; E theme khi `view` hỏng: rỗng, sửa: `LAYOUT \| PAINT` ×13; F hover khi `view` hỏng: nút `PAINT`, chỉ vẽ: rỗng, sửa: rỗng; G mất/có focus cửa sổ khi `view` hỏng / khi sửa: nút `PAINT`. Trước khi sửa: A1 `LAYOUT` ×13 (đã chạy, đỏ) |
+| Mốc so lấy từ khung đã chốt qua các đường lỗi dựng khung (Codex u-r2-r2 #1) | `invalidation_model::baselines_come_from_the_committed_frame_across_build_errors`, cây 13 widget, mỗi khung kiểm `last_error`, bit từng nút, `bit_counts`: A viewport hỏng (`Layout`) rồi trở về: rỗng, `FRESH` ×13 (cùng danh sách vẽ); B viewport hỏng kèm tỉ lệ 2: `PAINT` ×13, rồi layout ở tỉ lệ 2: `FRESH` ×13, rồi tỉ lệ 1: `LAYOUT \| PAINT` ×13; C `view` hỏng (`Reconcile`) + viewport mới: rỗng, layout lại do cuộn (0 lần dựng lại): `FRESH` ×13, sửa `view`: rỗng, 13 so; D font đổi khi `view` hỏng: `PAINT` ×13, sửa: `FRESH` ×13; E theme khi `view` hỏng: rỗng, sửa: `FRESH` ×13; F hover khi `view` hỏng: nút `PAINT`, chỉ vẽ (khung dự phòng thứ hai): `FRESH` ×13, sửa: `FRESH` ×13; G mất focus cửa sổ khi `view` hỏng: nút `PAINT`, có lại focus khi sửa: `FRESH` ×13. Trước khi sửa vòng u-r2-r2: A1 `LAYOUT` ×13 (đã chạy, đỏ). Vòng u-r2-r4 đổi các khung sau khung dự phòng đầu sang `FRESH` (bất biến ở "Trường mốc") |
+| Layout không áp được thì không chốt mốc nào (Codex u-r2-r4 #1) | `invalidation_model::a_frame_drawn_from_a_stale_layout_commits_no_baseline`, cây 13 widget: viewport hợp lệ → cuộn xuống (layout lại, chốt) → viewport hỏng (khung dự phòng) → cuộn lên trên cây dự phòng (độ lệch vào state, `relayout` lỗi, hình học không đổi) → trở về đúng viewport ban đầu (hình học đổi: assert) → khung kế. Mỗi khung qua oracle `check` so với khung đã hiện ngay trước (kể cả khung dự phòng: `capture_with`): hình học, lệnh vẽ từng nút, danh sách ghép lại so với danh sách đầy đủ. Khung trở về: `FRESH` trên **mọi** nút, bộ đếm (13, 13, 13); khung kế rỗng (`exact_none`). Trước khi sửa: oracle báo "/#2: hình học đổi, không nút nào có LAYOUT/STRUCTURE" ở khung trở về (đã chạy trên home1, đỏ) |
 | Mô phỏng cấu trúc theo nút (Codex u-r2-r2 #2) | `invalidation_model::simulation_needs_structure_on_each_changed_parent_and_new_life`: bit đầy đủ: bằng; bỏ `STRUCTURE` của cha khi thêm con (con mới vẫn `FRESH`): lệch; bỏ `STRUCTURE` của con mới (vẫn `LAYOUT \| PAINT`): lệch; xoá con, bỏ của cha: lệch; đổi loại, bỏ của đời mới: lệch; thêm con vào hai cha, bỏ của **một** cha: lệch (cả hai cha). Trước khi sửa: "bỏ STRUCTURE của cha" không lệch (đã chạy, đỏ). Fuzz assert mọi lần bỏ `STRUCTURE` bắt buộc đều lệch |
 | Bộ đệm `unpainted` dùng lại dung lượng (Codex u-r2-r2 #4) | `invalidation_model::the_unpainted_buffer_keeps_its_capacity_across_frames`: sau hover (cấp lần đầu), rời nút, chỉ vẽ, vẽ lỗi có state đổi (`discard_painted`), khung phục hồi: độ dài 0, cùng dung lượng |
 | Focus của cửa sổ là đầu vào của painter canvas (Codex u-r2-r3 #1) | `invalidation_model::window_focus_marks_the_focused_node_and_every_canvas`: cột nút + canvas có màu theo `window_focused`, nút giữ focus bàn phím; mất rồi có lại focus cửa sổ, mỗi lần qua oracle (`check`): lệnh của canvas đổi thật (assert), bit từng nút = nút `PAINT` + canvas `PAINT`, `bit_counts` (2, 0, 0); khung kế rỗng (`exact_none`). Trước khi sửa (chỉ nút giữ focus): oracle báo canvas "lệnh vẽ đổi, hình học không đổi, thiếu PAINT" (đã chạy, đỏ) |
@@ -152,7 +178,7 @@ Mutation M18–M22 (dưới) đưa lại từng nguồn chưa chốt và đều 
   nháy con trỏ, khung chữ), `canvas` (bảng K1–K8), `modal` (khung nội dung theo `rect` con đầu), `tab_bar`, `list` (vòng focus
   hàng hoạt động). Phụ thuộc vẽ khai báo mà oracle cho qua đúng một: nền (`surface`) của tổ tiên.
 
-## Mutation (10 + 7, đều bị giết)
+## Mutation (M1–M34: 33 bị giết, M30 sống vì tương đương)
 
 Áp từng mutation bằng script trên **bản sao ngoài worktree** (không commit), chạy `cargo test -p macon-ui --lib --
 invalidation_model retained_model` và `--test invalidation_counts` trên home1. Riêng test fuzz giết cả 10.
@@ -238,6 +264,24 @@ bị giết bởi đúng các test ở bảng trên, cộng thêm ở vài mutat
 | M26 (#1) focus cửa sổ chỉ đánh dấu nút giữ focus bàn phím (bỏ phần canvas) | `window_focus_marks_the_focused_node_and_every_canvas` |
 | M27 (#3) vẽ lỗi vẫn chốt khung chữ chờ (`text_frames = pending`) | `a_failed_paint_drops_the_painted_text_frames` |
 
+### Chạy lại M1–M27 và mutation mới (Codex u-r2-r4)
+
+Cùng `mutate.py` và `run.sh`, bản sao ngoài worktree của mã `cedc3ca` (cây làm việc, không `.git`), cùng lệnh test trên
+home1. Mẫu của M11, M14, M21, M23 sửa theo mã mới, cùng ý nghĩa (M11: chốt cả khi vẽ lỗi, giữ điều kiện layout hiện hành;
+M14: `set_text_scroll_x` không ghi nút vào `unpainted`; M21, M23: không ghi `laid_out`, giữ dòng tắt cờ). Bản gốc trước và
+sau loạt chạy: 24 + 1 test xanh. Cả 34 mutation áp được (đúng một chỗ khớp). M1–M27 **bị giết**, mỗi cái bởi ít nhất các
+test ở bảng trên (thêm `a_frame_drawn_from_a_stale_layout…` ở M4, M7, M12, M16).
+
+| Mutation | Test đỏ |
+|---|---|
+| M28 (#1) chốt mốc cả khi layout cũ (`if ok && !self.layout_stale` → `if ok`) | `a_frame_drawn_from_a_stale_layout…`, mốc (A–G), fuzz |
+| M29 (#1) `rebuild` lỗi không bật `layout_stale` | mốc (A–G), fuzz |
+| M30 (#1) `relayout` lỗi không bật `layout_stale` | **sống**: tương đương. `relayout` chỉ lỗi khi viewport hỏng (cây đã dựng thì `resolve` không lỗi); `Resized` luôn đặt `dirty`, nên khung đầu sau viewport hỏng chạy `rebuild`, lỗi và đã bật cờ; cờ chỉ tắt khi layout áp được, tức viewport đã hợp lệ. Phép bật ở `relayout` giữ cho đường lỗi mới sau này |
+| M31 (#1) `rebuild` thành công không tắt cờ | `a_frame_drawn_from_a_stale_layout…`, mốc (A–G), fuzz, `retained_model::rebuild_matches_the_clone_oracle…` |
+| M32 (#1) `relayout` thành công không tắt cờ | mốc (A–G) (C3) |
+| M33 (#3) `set_text_scroll_x` ghi trùng nút đã có mục | `text_frame_sources…` (hai lần chép) |
+| M34 (#3) `set_text_scroll_x` coi mọi nút là đã có mục | `text_frame_sources…` (bit muộn một khung) |
+
 ## Số đo (ngân sách: classify không làm chậm dựng lại cây không đổi quá 10%)
 
 `tests/bench_rebuild.rs` (U-R1, không sửa): `handle(RedrawRequested)` của `UiApp` thật với `FakeHost`, 100 khung mỗi loại
@@ -269,13 +313,16 @@ còn giữ danh sách phần tử: đường layout lại do cuộn (`relayout`,
 phần tử nào để phân loại**. Nhận định cũ "không cấp phát thêm gì so với trước U-R2" là **sai** (Codex u-r2-r2 #4): mọi
 khung vẽ (kể cả khung layout lại do cuộn) chốt bit, và nút có state đổi được `push` vào bộ đệm `unpainted` (cùng nút có
 độ lệch cuộn chữ đổi sau khi vẽ); `Vec` đó cấp phát khi thiếu dung lượng, và `commit_painted` chép state thành mốc bằng
-`clone_from` (có thể cấp phát nếu state chứa chuỗi soạn thảo dài hơn bản chụp). Bộ đệm **dùng lại dung lượng** giữa các
-khung (`drain(..)` khi chốt, `clear` khi vẽ lỗi): chỉ cấp phát khi **số lượt ghi** trong một khung vượt mức cao nhất đã có
-(`the_unpainted_buffer_keeps_its_capacity_across_frames`; khung không có lượt ghi nào thì không cấp phát). Số lượt ghi, không
-phải số nút: mục trùng **không** bị loại, nên một ô nhập vừa sửa chữ (state khác mốc lúc chốt bit) vừa đổi độ lệch cuộn sau
-khi vẽ (`set_text_scroll_x`) trong cùng khung có hai mục, và `commit_painted` chép state của nó hai lần (lần sau không đổi
-gì, `clone_from` dùng lại dung lượng). Không thêm phép loại trùng: nó cần thêm một phép so hay cờ mỗi lượt ghi để tiết kiệm
-một lần chép hiếm (Codex u-r2-r3 #4).
+`clone_from`. `WidgetState` dùng `Clone` dẫn xuất, nên `clone_from` là bản mặc định (`*painted = state.clone()`): nó
+**không** dùng lại dung lượng của bản chụp cũ, mỗi lần chép một state có state soạn thảo (`edit`, chứa `String`) cấp phát
+chuỗi mới (Codex u-r2-r4 #3: ghi chú vòng trước nói lần chép thứ hai "dùng lại dung lượng" là **sai**). Bộ đệm
+`unpainted` thì **dùng lại dung lượng** giữa các khung (`drain(..)` khi chốt, `clear` khi không chốt): chỉ cấp phát khi
+**số mục** trong một khung vượt mức cao nhất đã có (`the_unpainted_buffer_keeps_its_capacity_across_frames`; khung không có
+mục nào thì không cấp phát). Mỗi nút tối đa một mục mỗi khung (Codex u-r2-r4 #3): `set_text_scroll_x` (sau khi vẽ) chỉ ghi
+nút mà state còn bằng mốc trước lần ghi đó; nút đã khác mốc đã được `seal_frame_bits` của cùng khung ghi (cùng phép so
+`!=`, `paint` không đổi state). Giá: một phép so `WidgetState` mỗi lần độ lệch cuộn chữ đổi (O(độ dài chữ), không cấp phát);
+được: ô vừa sửa chữ vừa đổi độ lệch chỉ chép state một lần (`text_frame_sources…` assert đúng một lần chép, bộ đếm
+`painted_copies` chỉ có khi `cfg(test)`).
 
 ### Đo lại sau Codex u-r2-r1
 
@@ -332,7 +379,9 @@ luận, chưa đo được trên máy này.
 Ngân sách `rebuild_same` ≤ +10% so với `main` **chưa đạt được bằng số đo**: không tuyên bố đạt, không nới ngân sách. Máy
 đo hiện có (home1, dùng chung) luôn tải (7–20 trên 28 lõi ở các lượt đo trước), nên PM quyết **không** đo lại ở vòng này mà ghi thành nợ, theo
 dõi cùng các số đo cần lặp lại của U-R1 ở issue macon-ui #36. Vòng u-r2-r3 chỉ thêm một phép so `tag` mỗi nút khi focus
-cửa sổ đổi (không ở khung dựng lại cây không đổi), nên không đổi phép đo cần làm.
+cửa sổ đổi (không ở khung dựng lại cây không đổi), nên không đổi phép đo cần làm. Vòng u-r2-r4 thêm một phép đọc cờ
+`layout_stale` mỗi khung và một phép so state khi độ lệch cuộn chữ đổi (không ở khung dựng lại cây không đổi), nên cũng
+không đổi phép đo; MỚI khi đo lại là commit mã cuối của nhánh lúc đó.
 
 Cách đo lại (máy không có tiến trình nặng khác; ghi `cat /proc/loadavg` trước mỗi vòng):
 
@@ -356,9 +405,12 @@ Cách đo lại (máy không có tiến trình nặng khác; ghi `cat /proc/load
   tự riêng (`modal` phủ, canvas) chưa được mô hình.
 - Số đo trên máy dùng chung tải cao (xem trên); chưa có máy yên để định lượng chi phí riêng của phân loại trong đường ống.
 - Lượt so state ở khung chỉ vẽ (O(N)) chưa đo riêng.
-- Bit môi trường của painter (tỉ lệ, thế hệ chữ khác layout đã áp) là `PAINT` toàn cây, siêu tập: oracle không chạy
-  được ở khung lỗi dựng (`capture` cần `last_error` rỗng), nên các khung đó chỉ có kết quả tính tay (A–G), không qua
-  mô phỏng (a').
+- Bit môi trường của painter (tỉ lệ, thế hệ chữ khác layout đã áp) là `PAINT` toàn cây, siêu tập. Từ vòng u-r2-r4,
+  oracle chạy được ở khung lỗi dựng (`capture_with`: khung dự phòng là danh sách đã tới host) cho viewport bị từ chối
+  (fuzz, `a_frame_drawn_from_a_stale_layout…`); khung lỗi do `view` hỏng (`Reconcile`) và các khung D (font), B (tỉ lệ)
+  vẫn chỉ có kết quả tính tay (A–G), fuzz không sinh `view` hỏng.
+- Khung dự phòng sau khung đầu và khung phục hồi mang `FRESH` (dư bit có chủ ý, bất biến u-r2-r4): U-R3 khi dùng bit để
+  bỏ việc sẽ làm lại toàn bộ ở các khung đó; đúng, không tối ưu.
 - Các commit sửa theo Codex u-r2-r1: gate đầy đủ chỉ chạy ở commit cuối; từng commit trung gian chỉ được kiểm bằng
   `cargo clippy -p macon-ui --all-targets -- -D warnings` và các test `invalidation_model`, `retained_model`,
   `invalidation_counts` (xanh cả bốn).
@@ -369,8 +421,16 @@ Cách đo lại (máy không có tiến trình nặng khác; ghi `cat /proc/load
   examples, `cargo test --workspace`, không skip) chạy trên `a580a9a`; ba commit trung gian (`a16321a`, `c5eab77`,
   `1f1c29b`) chỉ được kiểm bằng `cargo clippy -p macon-ui --all-targets --locked -- -D warnings` và cùng ba nhóm test
   (xanh cả ba).
-- Ngân sách `rebuild_same` ≤ +10% so với `main` **chưa khẳng định** (vòng u-r2-r2: trung vị trong ngân sách, 3/12 vòng
-  vượt trên máy tải 8–15). Vòng u-r2-r3 không đo lại: **nợ đo lại trên máy rảnh**, lệnh và commit cơ sở ở "Nợ: đo lại
-  ngân sách trên máy rảnh", theo dõi ở issue macon-ui #36.
+- Các commit sửa theo Codex u-r2-r4: gate đầy đủ (fmt, clippy, rustdoc `-D warnings`, `check_boundaries.py`, build
+  examples, `cargo test --workspace`, không skip) chạy trên mã của `cedc3ca`; ba commit trung gian (`55d9864`, `3efdedc`,
+  `b41e382`) chỉ được kiểm bằng `cargo clippy -p macon-ui --all-targets --locked -- -D warnings` và cùng ba nhóm test
+  (xanh cả ba).
+- Fuzz chỉ có 2 khung trở về sau viewport bị từ chối mà hình học đổi (2.734 khung): ca của Codex u-r2-r4 #1 được chặn chủ
+  yếu bởi ca tính tay `a_frame_drawn_from_a_stale_layout…`; fuzz vẫn giết M28.
+- **Ngân sách `rebuild_same` ≤ +10% CHƯA chứng minh** (PM giữ quyết định, Codex u-r2-r4 #2): 3/12 vòng vượt ngưỡng
+  (+13,2%, +17,4%, +14,6%) trên máy dùng chung (home1, tải 8–15); U-R2 **không** tuyên bố đạt. Đo lại trên máy rảnh là
+  **điều kiện MỞ của U-R3** (issue macon-ui #36; lệnh và commit cơ sở ở "Nợ: đo lại ngân sách trên máy rảnh"). U-R2 không
+  đổi hành vi dựng/vẽ (bit chỉ được lưu, chưa dùng để bỏ việc), nên rủi ro là chi phí phân loại. Ngoại lệ merge khi ngân
+  sách chưa chứng minh do chủ dự án quyết. Vòng u-r2-r4 không đo lại và không sửa mã vì mục này.
 - Phụ thuộc vẽ của focus cửa sổ (Codex u-r2-r3 #1) đánh dấu **mọi** canvas theo tag (siêu tập: canvas có painter không
   đọc `window_focused` cũng nhận `PAINT`); chưa có cách biết painter nào đọc trường đó.
