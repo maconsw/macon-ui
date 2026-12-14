@@ -11,7 +11,7 @@ use crate::components::{Element, ElementKind};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::text::{MAX_FONT_DP, TextStyle};
 use crate::id::WidgetId;
-use crate::runtime::{ReconcileError, UiRuntime, resolve_ids};
+use crate::runtime::{ReconcileError, ResolvedTree, UiRuntime};
 use crate::themes::Theme;
 
 /// Hệ số chiều cao dòng so với cỡ chữ; khớp hằng nội bộ của engine (`text/style.rs`).
@@ -389,7 +389,7 @@ impl LayoutNode {
 }
 
 /// Experimental: Kết quả layout cả cây, theo thứ tự duyệt trước, cùng thứ tự với
-/// [`resolve_ids`].
+/// [`resolve_ids`](crate::runtime::resolve_ids).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LayoutTree {
     nodes: Vec<LayoutNode>,
@@ -397,7 +397,7 @@ pub struct LayoutTree {
 }
 
 impl LayoutTree {
-    /// Experimental: Dựng cây từ các nút đã theo thứ tự duyệt trước (cùng thứ tự với [`resolve_ids`]). Dùng
+    /// Experimental: Dựng cây từ các nút đã theo thứ tự duyệt trước (cùng thứ tự với [`resolve_ids`](crate::runtime::resolve_ids)). Dùng
     /// cho test vẽ/sự kiện muốn dựng tay một `LayoutTree` mà không qua `layout`.
     pub fn from_nodes(nodes: Vec<LayoutNode>) -> Self {
         let index = nodes
@@ -1027,12 +1027,49 @@ pub fn layout<Msg>(
     measure: &mut dyn TextMeasure,
     runtime: &UiRuntime,
 ) -> Result<LayoutTree, LayoutError> {
+    let input = check_layout_input(*input)?;
+    let tree = ResolvedTree::resolve(root)?;
+    Ok(layout_resolved(&tree, &input, measure, runtime))
+}
+
+/// Đầu vào layout đã qua [`check_layout_input`]: chỉ dựng được qua hàm đó, nên [`layout_resolved`] nhận nó thì không
+/// còn lỗi nào để trả.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CheckedLayoutInput<'a>(LayoutInput<'a>);
+
+impl<'a> CheckedLayoutInput<'a> {
+    /// Đầu vào đã kiểm.
+    pub(crate) fn get(&self) -> &LayoutInput<'a> {
+        &self.0
+    }
+}
+
+/// Mọi điều kiện lỗi của layout không phụ thuộc cây (viewport không hữu hạn, âm hoặc quá [`MAX_DIMENSION`]); lỗi còn lại
+/// của [`layout`] là trùng khoá, do [`ResolvedTree::resolve`] kiểm. Dùng chung cho `layout` và cho bước "kiểm" của
+/// `UiApp::rebuild` (kiểm hết trước khi đổi runtime), nên hai nơi không thể lệch nhau.
+pub(crate) fn check_layout_input(
+    input: LayoutInput<'_>,
+) -> Result<CheckedLayoutInput<'_>, LayoutError> {
     let viewport = input.viewport;
     let valid = |v: f32| v.is_finite() && (0.0..=MAX_DIMENSION).contains(&v);
     if !(valid(viewport.width) && valid(viewport.height)) {
         return Err(LayoutError::InvalidViewport(viewport));
     }
-    let ids = resolve_ids(root)?;
+    Ok(CheckedLayoutInput(input))
+}
+
+/// Thân của [`layout`] trên cây đã gán id (dùng lại id của `tree`, không phân giải lại) và đầu vào đã kiểm: không có
+/// đường lỗi.
+pub(crate) fn layout_resolved<Msg>(
+    tree: &ResolvedTree<'_, Msg>,
+    input: &CheckedLayoutInput<'_>,
+    measure: &mut dyn TextMeasure,
+    runtime: &UiRuntime,
+) -> LayoutTree {
+    let input = input.get();
+    let viewport = input.viewport;
+    let root = tree.root();
+    let ids = tree.widgets();
     let theme = input.theme;
 
     // Duyệt trước bằng ngăn xếp tường minh (cùng thứ tự với `resolve_ids`): (phần tử, cha, độ sâu).
@@ -1380,7 +1417,7 @@ pub fn layout<Msg>(
             depth,
         });
     }
-    Ok(LayoutTree::from_nodes(nodes))
+    LayoutTree::from_nodes(nodes)
 }
 
 #[cfg(test)]
