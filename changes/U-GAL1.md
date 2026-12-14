@@ -133,6 +133,17 @@ Mã sinh ảnh ở commit `ce7af22` (cây sạch, `--ui-rev ce7af228832573fafec0
   `focused=list, active_item=list[build]`; `scroll_offset=scroll[80 dp]` (4 dòng × 20 dp),
   `scroll_offset=scroll[80 dp], pressed=scroll`; `focused=cancel` (modal).
 
+### Sau review Codex ui-render-r2
+
+Mã sinh ảnh ở commit `36de581` (cây sạch, `--ui-rev 36de581bcd31c7c333283f537c26f8413795ede4`), cùng engine và adapter:
+
+- Hai tiến trình `--check` (`gallery-out`, `gallery-out2`): mỗi lượt 28/28 ảnh giống byte; `diff -r` không khác gì;
+  không còn thư mục staging. Thời gian vẽ 3 564 ms và 3 271 ms.
+- **28/28 PNG giống byte bộ đang dùng** (`ce7af22`, so sha256 từng tệp), nên `sha256` trong manifest không đổi. Manifest
+  chỉ đổi `ui_rev` và `verified_state` của `scroll-dragging` (hai chủ đề):
+  `scroll_offset=scroll[80 dp], pressed=scroll, dragged=scroll[-10 dp to 55.405407 dp]`: kéo thumb lên 10 dp cuộn từ
+  80 về 55,4 dp, rồi rê về điểm nhấn cho đúng ảnh cũ.
+
 ## Phát hiện (chưa sửa, ngoài phạm vi WP)
 
 - **Chữ cuối hàng của `list` bị cắt với phông thật.** `RowGeometry::compute` (`src/widgets/list.rs`) giữ chỗ cho
