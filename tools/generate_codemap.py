@@ -393,6 +393,9 @@ def build_model(root):
         "examples": examples,
         "missing_docs": sorted(set(missing)),
         "unmatched_integration_tests": unmatched,
+        # tổng theo TỆP: mỗi tệp dưới `src/` một lần (gồm `lib.rs` với test ở gốc và trong `mod m { }` nội tuyến, tệp
+        # mồ côi); không cộng `files[].tests` vì module nội tuyến chung tệp `lib.rs` và tệp nạp ở nhiều module
+        "src_tests": sum(len(_TEST_ATTR.findall(f.masked)) for rel, f in crate.files.items() if not rel.startswith("../")),
     }
 
 
@@ -402,7 +405,7 @@ _STR, _INT, _LIST, _DICT, _BOOL = str, int, list, dict, bool
 _SCHEMA = {
     "root": {
         "schema_version": _INT, "crate": _STR, "doc": _STR, "modules": _LIST, "widgets": _LIST, "seams": _LIST,
-        "examples": _LIST, "missing_docs": _LIST, "unmatched_integration_tests": _LIST,
+        "examples": _LIST, "missing_docs": _LIST, "unmatched_integration_tests": _LIST, "src_tests": _INT,
     },
     "module": {
         "name": _STR, "visibility": _STR, "doc": _STR, "root": _STR, "files": _LIST, "api": _LIST, "methods": _LIST,
@@ -547,7 +550,7 @@ Cách đọc:
 
 SCHEMA_DOC = """Sinh cùng lúc và từ cùng mô hình dữ liệu với tệp này; khoá sắp xếp, LF, không dấu thời gian. `schema_version` 1 (schema của macon-ui, khác bản của macon-engine ở các khoá đánh dấu *):
 
-- gốc: `schema_version` (int), `crate`, `doc` (str), `modules` (list), `widgets`* (list), `seams`* (list), `examples`* (list), `missing_docs` (list str), `unmatched_integration_tests` (list `{file, tests}`).
+- gốc: `schema_version` (int), `crate`, `doc` (str), `modules` (list), `widgets`* (list), `seams`* (list), `examples`* (list), `missing_docs` (list str), `unmatched_integration_tests` (list `{file, tests}`), `src_tests`* (int: số `#[test]` trong mọi tệp `.rs` dưới `src/`, mỗi tệp một lần, gồm `lib.rs`).
 - `modules[]`: `name`, `visibility` (`pub` | `private` | `undeclared`), `doc` (đoạn đầu `//!` của tệp gốc, rỗng nếu thiếu), `root` (tệp gốc), `files[]` `{path, class, doc, declared, tests* (int)}`, `api[]` `{kind, name, path, line, class, vis}`, `methods[]` `{impl (inherent | trait), type, trait (str | null), path, line, class, methods[] {name, line, class, vis}}`, `reexported_at_crate_root` (list str), `depends_on`, `used_by` (list str), `tests` `{unit (int), integration[] {file, tests, match (name | import)}}`.
 - `widgets[]`*: `name`, `visibility`, `doc`, `root`, `files[]`, `api[]`, `methods[]`, `tests` (như `modules[]`).
 - `seams[]`*: `{name, module (module cấp cao, rỗng nếu ở lib.rs), path, line, class, vis, methods[] {name, line}, implementors[] {type, path, line, class}}`.
@@ -572,10 +575,9 @@ def stats(model):
     files = {f["path"] for m in model["modules"] for f in m["files"]}
     integ = {t["file"]: t["tests"] for m in model["modules"] + model["widgets"] for t in m["tests"]["integration"]}
     integ.update({t["file"]: t["tests"] for t in model["unmatched_integration_tests"]})
-    unit = {f["path"]: f["tests"] for m in model["modules"] for f in m["files"]}
     return {
         "modules": len(model["modules"]), "files": len(files), "widgets": len(model["widgets"]), "seams": len(model["seams"]),
-        "unit_tests": sum(unit.values()), "integration_files": len(integ), "integration_tests": sum(integ.values()),
+        "unit_tests": model["src_tests"], "integration_files": len(integ), "integration_tests": sum(integ.values()),
         "unmatched": len(model["unmatched_integration_tests"]), "examples": len(model["examples"]),
         "missing_docs": len(model["missing_docs"]),
     }

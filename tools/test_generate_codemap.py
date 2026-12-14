@@ -1020,6 +1020,37 @@ class UiLayout(unittest.TestCase):
         tabs = widget(model, "tabs")
         self.assertEqual((tabs["root"], tabs["visibility"]), ("src/widgets/tabs.rs", "undeclared"))
 
+    def test_src_test_total_counts_each_file_once_including_lib_rs(self):
+        # hồi quy Codex uicodemap-r1: test ở gốc lib.rs và hai `mod m { }` nội tuyến (chung khoá `src/lib.rs`)
+        lib = (
+            "//! Crate.\n"
+            "mod a {\n    #[test]\n    fn x() {}\n}\n"
+            "mod b {\n    #[test]\n    fn y() {}\n}\n"
+            "#[test]\nfn root() {}\n"
+            "// #[test] trong comment\n"
+            "const S: &str = \"\n#[test]\n\";\n"
+            "pub mod api;\n"
+        )
+        files = {
+            f"{SRC}/lib.rs": lib,
+            f"{SRC}/api.rs": "//! API.\n#[test]\nfn t() {}\n/*\n#[test]\n*/\n",
+            f"{SRC}/stray/orphan.rs": "#[test]\nfn o() {}\n",  # tệp mồ côi dưới src/, không thuộc module nào
+        }
+        with tempfile.TemporaryDirectory() as d:
+            root = make(d, files)
+            model = gc.build_model(root)
+            md = gc.render(root)
+            independent = sum(
+                len(re.findall(r"(?m)^[ \t]*#\[test\]", gc.rs.mask(p.read_text(encoding="utf-8"))))
+                for p in (root / SRC).rglob("*.rs")
+            )
+        self.assertEqual(independent, 5)  # a, b, gốc lib.rs, api.rs, orphan.rs
+        self.assertEqual(model["src_tests"], independent)
+        self.assertEqual(gc.stats(model)["unit_tests"], independent)
+        self.assertIn("5 `#[test]` trong `src/`", md)
+        # số theo thân khối của từng module nội tuyến giữ nguyên
+        self.assertEqual([module(model, n)["tests"]["unit"] for n in ("a", "b", "api")], [1, 1, 1])
+
     def test_engine_reexport_is_not_a_dependency(self):
         self.assertEqual(module(self.data, "app")["depends_on"], [])
         self.assertEqual(module(self.data, "dispatch")["depends_on"], ["widgets"])
