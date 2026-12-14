@@ -621,6 +621,45 @@ struct PreeditSpan {
 pub(crate) struct HitTargets {
     xs: Vec<f32>,
     bytes: Vec<usize>,
+    /// Khoá dùng lại ([`preedit_targets`]): cấu trúc preedit mà tập được dựng cho.
+    span: PreeditSpan,
+    /// Khoá dùng lại: phần của chuỗi đã chốt mà preedit che (`đã chốt[span.replaced]`).
+    replaced_text: String,
+}
+
+/// Tập đích của khung có preedit: dùng lại (`Arc`) tập của khung đã chốt `previous` khi nó được dựng từ **cùng** đầu vào,
+/// không thì dựng bằng [`hit_targets`] (Codex u8b-r8 #4: dựng lại là tách cả chuỗi đã chốt và tra bảng tại mọi ranh
+/// giới, O(n log n) mỗi lần vẽ lại, kể cả khung chỉ nhấp nháy). Đầu vào của [`hit_targets`] là bảng, chuỗi đã chốt và
+/// cấu trúc preedit; khoá so đủ cả ba:
+///
+/// - bảng: **cùng** `Arc` với khung trước (`Arc::ptr_eq`), tức cùng chữ đã vẽ, kiểu chữ và thế hệ chữ (bảng chỉ được dùng
+///   chung khi ba thứ đó không đổi, [`frame_of`]);
+/// - cấu trúc preedit (`shown`, `replaced`) bằng nhau;
+/// - phần bị che của chuỗi đã chốt bằng nhau. Chuỗi đã chốt = `chữ đã vẽ[..shown.start]` + phần bị che + `chữ đã vẽ[shown.end..]`
+///   (`shown.start == replaced.start`), nên cùng chữ đã vẽ, cùng cấu trúc và cùng phần bị che là cùng chuỗi đã chốt.
+///
+/// Khung trước chỉ là khung **đã chốt** (vẽ thành công), như bảng: không có đường dùng lại kết quả của lần vẽ lỗi.
+fn preedit_targets(
+    previous: Option<&TextFrame>,
+    stops: &Arc<CaretStops>,
+    committed: &str,
+    span: &PreeditSpan,
+) -> Arc<HitTargets> {
+    if let Some(prev) = previous
+        && Arc::ptr_eq(&prev.stops, stops)
+        && let Some(targets) = &prev.targets
+        && targets.span == *span
+        && committed.get(span.replaced.clone()) == Some(targets.replaced_text.as_str())
+    {
+        return Arc::clone(targets);
+    }
+    Arc::new(hit_targets(stops, committed, span))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Số lần dựng tập đích ([`hit_targets`]) của luồng test này: kiểm việc dùng lại giữa các khung.
+    static HIT_TARGET_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// **Định nghĩa duy nhất** của tập đích hợp lệ khi có preedit (Codex u8b-r7 #1). Gạch chân phủ `[x0, x1]` của chữ đã
@@ -642,10 +681,17 @@ fn hit_targets(stops: &CaretStops, committed: &str, preedit: &PreeditSpan) -> Hi
     let PreeditSpan { shown, replaced } = preedit;
     let x0 = stops.x_in(shown, shown.start);
     let x1 = stops.x_in(shown, shown.end);
+    #[cfg(test)]
+    HIT_TARGET_BUILDS.with(|n| n.set(n.get() + 1));
     let boundaries = grapheme_boundaries(committed);
     let mut targets = HitTargets {
         xs: Vec::with_capacity(boundaries.len() + 2),
         bytes: Vec::with_capacity(boundaries.len() + 2),
+        span: preedit.clone(),
+        replaced_text: committed
+            .get(replaced.clone())
+            .unwrap_or_default()
+            .to_owned(),
     };
     let mut push = |x: f32, c: usize| {
         targets.xs.push(x);
@@ -757,9 +803,10 @@ pub(crate) struct TextFrame {
     /// Bảng vị trí con trỏ của chữ đã vẽ ([`TextFrame::painted`]); dùng chung (`Arc`) với khung trước khi chữ, kiểu chữ
     /// và thế hệ chữ không đổi.
     stops: Arc<CaretStops>,
-    /// Tập đích của hit-test khi có preedit ([`hit_targets`]); `None`: chữ đã vẽ là chuỗi đã chốt (hay chữ gợi ý của
-    /// chuỗi rỗng), tập đích là bảng `stops`. Đọc qua [`TextFrame::targets`].
-    targets: Option<HitTargets>,
+    /// Tập đích của hit-test khi có preedit ([`hit_targets`]); dùng chung (`Arc`) với khung trước khi đầu vào của nó
+    /// không đổi ([`preedit_targets`]). `None`: chữ đã vẽ là chuỗi đã chốt (hay chữ gợi ý của chuỗi rỗng), tập đích là
+    /// bảng `stops`. Đọc qua [`TextFrame::targets`].
+    targets: Option<Arc<HitTargets>>,
     /// Độ dài (byte) của chuỗi đã chốt lúc vẽ.
     committed_len: usize,
     /// Độ lệch cuộn ngang đã chọn (ghi vào runtime khi khung được chốt).
@@ -986,7 +1033,7 @@ pub(crate) fn frame_of(
         _ => Arc::new(CaretStops::measure(metrics, painted, &style)),
     };
     let targets = match (&preedit, edit) {
-        (Some(p), Some(edit)) => Some(hit_targets(&stops, edit.text(), p)),
+        (Some(p), Some(edit)) => Some(preedit_targets(previous, &stops, edit.text(), p)),
         _ => None,
     };
     let text_y = snap(content.origin.y + ((content.size.height - line_h) / 2.0).max(0.0));
@@ -2064,7 +2111,11 @@ mod tests {
         f.shown = shown.to_owned();
         f.stops = Arc::new(CaretStops::measure(&mut fixed(), shown, &style));
         f.targets = preedit.map(|(shown, replaced)| {
-            hit_targets(&f.stops, committed, &PreeditSpan { shown, replaced })
+            Arc::new(hit_targets(
+                &f.stops,
+                committed,
+                &PreeditSpan { shown, replaced },
+            ))
         });
         f.committed_len = committed.len();
         f

@@ -16,6 +16,10 @@
 //!   `TextSystem::layout_text` mỗi bảng. Không có font hệ thống thì hai hàng engine in `SKIPPED`. Ngân sách PM:
 //!   hit-test ≤ 0,5 ms với 10.000 grapheme.
 //!
+//! - `preedit_redraw_bench` (`#[ignore]`, r8): bấm giờ riêng khung vẽ lại khi ô 10.000 grapheme đang có preedit ngắn
+//!   (bảng và tập đích của preedit được dùng lại); in p50/p95/p99 và **assert** p50 ≤ ngân sách (số đo home1 ở
+//!   `changes/U8b.md`).
+//!
 //! Chạy bench: `cargo test --release -p macon-ui --test bench_text_input -- --ignored --nocapture`.
 
 use std::sync::Arc;
@@ -266,6 +270,43 @@ fn text_input_bench() {
             println!("{n:>6} {len:>7} {p50:>10.2?} {p95:>10.2?} {p99:>10.2?} | {b50:>10.2?}");
         }
     }
+}
+
+/// Ngân sách p50 của một khung vẽ lại (không dựng lại `view`) khi ô 10.000 grapheme đang có preedit (r8, home1, release:
+/// p50 6,5 µs khi tập đích được dùng lại, 738 µs khi dựng lại mỗi khung; ngân sách ≈ 15 lần số đo, dưới 1/7 số đo khi
+/// không dùng lại; xem `changes/U8b.md`).
+const PREEDIT_REDRAW_BUDGET: Duration = Duration::from_micros(100);
+
+/// Codex u8b-r8 #4: bấm giờ **riêng** khung vẽ lại khi ô dài đang có preedit ngắn (IME đang soạn ở cuối chuỗi 10.000
+/// grapheme chữ Việt tổ hợp, đường mặc định, `FixedAdvanceMeasure`). Khung không dựng lại `view` và chữ đã vẽ không đổi,
+/// nên bảng **và** tập đích của preedit được dùng lại; trước r8 tập đích được dựng lại mỗi khung (tách cả chuỗi đã chốt,
+/// tra bảng tại mọi ranh giới). In p50/p95/p99 và assert p50 ≤ [`PREEDIT_REDRAW_BUDGET`].
+#[test]
+#[ignore = "bench: chạy với --ignored --nocapture"]
+fn preedit_redraw_bench() {
+    const ROUNDS: usize = 200;
+    let mut h = Harness::builder(
+        Long {
+            value: viet(10_000),
+        },
+        VIEWPORT,
+    )
+    .measure(FixedAdvanceMeasure::new(0.5))
+    .start();
+    h.key(NamedKey::Tab);
+    h.ime_preedit("vie\u{0302}\u{0323}", Some((1, 1)));
+    let views = h.view_count();
+    let (p50, p95, p99) = sample(ROUNDS, 5, |_| {
+        h.render();
+    });
+    assert_eq!(h.view_count(), views, "vẽ lại không dựng lại view");
+    println!(
+        "preedit redraw (10.000 grapheme, preedit 3 grapheme ở cuối): p50 {p50:.2?} p95 {p95:.2?} p99 {p99:.2?} (ngân sách p50 {PREEDIT_REDRAW_BUDGET:?})"
+    );
+    assert!(
+        p50 <= PREEDIT_REDRAW_BUDGET,
+        "p50 {p50:?} vượt ngân sách {PREEDIT_REDRAW_BUDGET:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

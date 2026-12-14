@@ -397,6 +397,12 @@ fn text_frames_match_the_grapheme_model() {
             Arc::ptr_eq(&frame.stops, &again.stops),
             "dùng lại bảng: {what}"
         );
+        // Codex u8b-r8 #4: cùng đầu vào thì tập đích của preedit cũng được dùng lại, không dựng lại.
+        match (&frame.targets, &again.targets) {
+            (Some(a), Some(b)) => assert!(Arc::ptr_eq(a, b), "dùng lại tập đích: {what}"),
+            (None, None) => {}
+            _ => panic!("có preedit ở một khung mà không ở khung kia: {what}"),
+        }
         assert_eq!(frame, again, "{what}");
 
         // 1. Bảng: ranh giới oracle; hoành độ hữu hạn, ≥ 0, không giảm; bản đo mô hình: đúng tổng bề rộng.
@@ -682,6 +688,17 @@ fn model_frame(
     caret: usize,
     preedit: &str,
 ) -> (TextFrame, TextEditState) {
+    model_frame_after(committed, anchor, caret, preedit, None)
+}
+
+/// Như [`model_frame`], với khung đã chốt `previous` của ô (dùng lại bảng và tập đích).
+fn model_frame_after(
+    committed: &str,
+    anchor: usize,
+    caret: usize,
+    preedit: &str,
+    previous: Option<&TextFrame>,
+) -> (TextFrame, TextEditState) {
     let theme = Theme::light();
     let id = WidgetId::from_keys(["t"]);
     let tree: Element<()> = Element::column(vec![
@@ -720,13 +737,40 @@ fn model_frame(
         &spec,
         &node,
         &runtime,
-        None,
+        previous,
         &mut Metrics::Model,
         &input,
     )
     .expect("vùng nội dung có diện tích");
     assert_eq!(frame.origin.x, 0.0);
     (frame, edit)
+}
+
+/// Codex u8b-r8 #4: tập đích của khung có preedit được **dùng lại** (cùng `Arc`, không dựng) khi bảng (cùng `Arc`), cấu
+/// trúc preedit và phần bị che của chuỗi đã chốt giống khung trước; khác một trong các khoá thì dựng lại, và tập dựng lại
+/// bằng tập dựng từ đầu (không có khung trước).
+#[test]
+fn preedit_targets_are_reused_exactly_when_their_inputs_match() {
+    let builds = || HIT_TARGET_BUILDS.with(std::cell::Cell::get);
+    let (first, _) = model_frame("xabcy", 1, 4, "z");
+    let targets = |f: &TextFrame| Arc::clone(f.targets.as_ref().expect("có preedit"));
+    // Cùng đầu vào (khung nhấp nháy, vẽ lại): không dựng.
+    let before = builds();
+    let (again, _) = model_frame_after("xabcy", 1, 4, "z", Some(&first));
+    assert_eq!(builds(), before, "cùng đầu vào: không dựng lại tập đích");
+    assert!(Arc::ptr_eq(&targets(&first), &targets(&again)));
+    // Cùng chữ đã vẽ (`xzy`) và cấu trúc, khác phần bị che (`abc` → `pqr`): bảng dùng chung, tập dựng lại.
+    let before = builds();
+    let (other, _) = model_frame_after("xpqry", 1, 4, "z", Some(&first));
+    assert!(Arc::ptr_eq(&first.stops, &other.stops), "cùng chữ đã vẽ");
+    assert_eq!(builds(), before + 1, "khác phần bị che: dựng lại");
+    let (fresh, _) = model_frame("xpqry", 1, 4, "z");
+    assert_eq!(other.targets(), fresh.targets());
+    // Khác cấu trúc (vùng bị thay `1..3`, chữ đã vẽ `xzcy` khác): dựng lại.
+    let before = builds();
+    let (moved, _) = model_frame_after("xabcy", 1, 3, "z", Some(&first));
+    assert_eq!(builds(), before + 1, "khác cấu trúc: dựng lại");
+    assert_eq!(moved.targets(), model_frame("xabcy", 1, 3, "z").0.targets());
 }
 
 /// Codex u8b-r7 #2: ca cố định, kỳ vọng **viết tay** (tập đích và byte ở từng hoành độ), kiểm cả với mô hình tham chiếu.
