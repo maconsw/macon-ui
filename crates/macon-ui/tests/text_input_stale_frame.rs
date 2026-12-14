@@ -1,15 +1,17 @@
-//! Hit-test chuột của `TextInput` khi state đã đổi mà **chưa vẽ lại** (U8b r3): sự kiện tới trước `RedrawRequested`
-//! (`Harness::send_before_redraw`). Hit-test chỉ đọc khung đã vẽ (chữ đã vẽ, gốc, kiểu chữ, độ cuộn của cùng một lần
-//! vẽ) rồi đưa chỉ số sang chuỗi hiện tại theo tiền tố/hậu tố chung dài nhất (`text_input::map_painted_byte`):
+//! Hit-test chuột của `TextInput` trên **khung đã vẽ** (U8b r3, thiết kế lại ở r4): sự kiện chuột có thể tới trước
+//! `RedrawRequested` khi state đã đổi (`Harness::send_before_redraw`). Hit-test chỉ đọc khung đã chốt của lần vẽ cuối
+//! (bảng vị trí con trỏ của chữ đã vẽ, gốc, cấu trúc preedit) rồi đưa vị trí sang chuỗi hiện tại **có cấu trúc**, không
+//! đoán bằng tiền tố/hậu tố chung:
 //!
-//! - vị trí trong tiền tố chung giữ nguyên; trong hậu tố chung (khi có) giữ khoảng cách tới cuối; còn lại (trên phần
-//!   đã bị thay, hay ở cuối chữ đã vẽ khi không có hậu tố chung) về đầu phần thay đổi `p`;
-//! - nên con trỏ luôn là ranh giới grapheme của chuỗi hiện tại và không bao giờ nằm sau chữ chưa vẽ trừ khi nó bám vào
-//!   một chữ đã vẽ còn nguyên ở hậu tố chung: kết quả `r ≤ p`, hoặc hậu tố chung khác rỗng và `r ≥ len − s`.
+//! - chữ đã vẽ → chuỗi đã chốt lúc vẽ theo cấu trúc preedit của khung (trước preedit: giữ; trên preedit: đầu hay cuối
+//!   vùng bị che, gần hơn; sau: dịch theo chênh lệch độ dài);
+//! - rồi qua từng lần sửa chuỗi đã chốt từ sau lần vẽ, vùng bị thay lấy từ chính lệnh sửa (trước hay đúng đầu vùng: giữ,
+//!   nên không bao giờ nhảy qua chữ vừa chèn chưa vẽ; trong vùng: về đầu; sau: dịch).
 //!
 //! Bảng: {khớp, state dài hơn (chèn cuối, chèn đầu), ngắn hơn, thay giữa, app đổi giá trị, preedit đã vẽ, preedit chưa
-//! vẽ} × {nhấn, kéo, nhả}; rồi mô hình ngẫu nhiên xen kẽ chèn chữ, xoá, di chuyển, preedit, nhấn, kéo, nhả và (thỉnh
-//! thoảng) vẽ. Đo giả 0,5 em (7 dp/ký tự).
+//! vẽ} × {nhấn, kéo, nhả}; rồi mô hình ngẫu nhiên (bảng chữ **nhỏ** nên chữ lặp và preedit trùng chữ xung quanh xảy ra
+//! thường xuyên) xen kẽ chèn chữ, xoá, di chuyển, chọn, preedit, nhấn, kéo, nhả và (thỉnh thoảng) vẽ. Đo giả 0,5 em (7
+//! dp/ký tự).
 //!
 //! Giá trị do app đổi: `view` chạy lười ở `RedrawRequested`, nên giá trị mới chỉ vào state ở khung kế, cùng lúc với
 //! khung đã vẽ mới; giữa hai khung state giữ chuỗi do người dùng sửa (hàng "app đổi giá trị").
@@ -415,16 +417,23 @@ fn drag_on_a_stale_frame_selects_between_mapped_positions() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Mô hình ngẫu nhiên: chèn chữ và chuột xen kẽ, không vẽ lại giữa chừng
+// Mô hình ngẫu nhiên: chữ lặp, preedit, chèn chữ và chuột xen kẽ, không vẽ lại giữa chừng
 // ---------------------------------------------------------------------------------------------
 
 const SEED: u64 = 0x7374_616c_6566_726d; // "staleFrm"
 const SCENARIOS: u64 = 200;
 const STEPS: usize = 50;
-const MAX_CHARS: usize = 60;
+const MAX_CHARS: usize = 40;
 
-/// Grapheme ghép sẵn, không nhập với phần tử kề (ASCII, chữ Việt NFC, NFD `e` + dấu sắc, khoảng trắng).
-const ALPHABET: [&str; 6] = ["a", "b", "ệ", "e\u{0301}", " ", "Đ"];
+/// Bảng chữ **nhỏ** (chữ lặp và preedit trùng chữ xung quanh hay xảy ra): mỗi phần tử một grapheme, không nhập với phần
+/// tử kề (`ă` dựng sẵn và `a` + U+0306 tổ hợp).
+const ALPHABET: [&str; 5] = ["a", "b", "ă", "a\u{0306}", "e"];
+
+/// Preedit, từ cùng bảng chữ.
+const PREEDITS: [&str; 4] = ["a", "ab", "ă", "e"];
+
+/// Grapheme khác có thể xuất hiện: bản viết hoa khi app viết hoa giá trị.
+const EXTRA: [&str; 5] = ["A", "B", "Ă", "A\u{0306}", "E"];
 
 struct SplitMix64(u64);
 
@@ -442,10 +451,7 @@ impl SplitMix64 {
     }
 }
 
-/// Grapheme khác có thể xuất hiện: preedit ("x", "y") và bản viết hoa khi app viết hoa giá trị.
-const EXTRA: [&str; 8] = ["x", "y", "A", "B", "Ệ", "E\u{0301}", "X", "Y"];
-
-/// Ranh giới grapheme của chuỗi ghép từ `ALPHABET` (mỗi phần tử một grapheme) kèm hoành độ (7 dp mỗi ký tự).
+/// Ranh giới grapheme của chuỗi ghép từ `ALPHABET`/`EXTRA` (mỗi phần tử một grapheme) kèm hoành độ (7 dp mỗi ký tự).
 fn stops(s: &str) -> Vec<(usize, f32)> {
     let mut out = vec![(0, 0.0)];
     let (mut byte, mut chars) = (0, 0);
@@ -477,8 +483,89 @@ fn model_hit(painted: &str, x: f32) -> usize {
     best.0
 }
 
-/// Mô hình ánh xạ (viết độc lập với mã của crate): tiền tố/hậu tố chung theo ký tự.
-fn model_map(painted: &str, current: &str, byte: usize) -> (usize, usize, usize) {
+/// Mô hình (viết độc lập với mã của crate) của khung đã vẽ: chữ đã vẽ, cấu trúc preedit `(vùng trong chữ đã vẽ, vùng bị
+/// che của chuỗi đã chốt)`, và các lần sửa chuỗi đã chốt từ sau lần vẽ `(đầu, cuối trước, cuối sau)`.
+struct Model {
+    painted: String,
+    preedit: Option<(usize, usize, usize, usize)>,
+    edits: Vec<(usize, usize, usize)>,
+}
+
+/// State soạn thảo của ô: (chuỗi đã chốt, vùng chọn, preedit).
+fn edit_state(h: &Harness<Form>) -> (String, std::ops::Range<usize>, Option<String>) {
+    let edit = h
+        .ui_app()
+        .runtime()
+        .state(&name())
+        .and_then(|s| s.edit.clone())
+        .expect("ô có state soạn thảo");
+    let preedit = edit.preedit().map(|p| p.text.clone());
+    (edit.text().to_owned(), edit.selection(), preedit)
+}
+
+impl Model {
+    /// Khung vừa vẽ: chụp lại từ state (preedit che vùng chọn), kiểm đúng là chữ đã present.
+    fn painted_now(h: &Harness<Form>) -> Self {
+        let (text, sel, preedit) = edit_state(h);
+        let (shown, preedit) = match preedit {
+            Some(p) => (
+                format!("{}{p}{}", &text[..sel.start], &text[sel.end..]),
+                Some((sel.start, sel.start + p.len(), sel.start, sel.end)),
+            ),
+            None => (text, None),
+        };
+        assert_eq!(painted(h), shown, "khung đã vẽ");
+        Self {
+            painted: shown,
+            preedit,
+            edits: Vec::new(),
+        }
+    }
+
+    /// Lần sửa chuỗi đã chốt `before` → `after` thay vùng `range` (theo nghĩa của thao tác, mô hình tự tính).
+    fn edited(&mut self, before: &str, after: &str, range: std::ops::Range<usize>) {
+        if before != after {
+            let end_after = after.len() - (before.len() - range.end);
+            self.edits.push((range.start, range.end, end_after));
+        }
+    }
+
+    /// Byte của chuỗi hiện tại dưới byte `b` của chữ đã vẽ.
+    fn map(&self, b: usize) -> usize {
+        let mut p = match self.preedit {
+            None => b,
+            Some((s0, s1, r0, r1)) => {
+                if b <= s0 {
+                    b
+                } else if b >= s1 {
+                    b - s1 + r1
+                } else if b - s0 <= s1 - b {
+                    r0
+                } else {
+                    r1
+                }
+            }
+        };
+        for &(start, end_before, end_after) in &self.edits {
+            p = if p <= start {
+                p
+            } else if p >= end_before {
+                p - end_before + end_after
+            } else {
+                start
+            };
+        }
+        p
+    }
+
+    fn stale(&self, current: &str) -> bool {
+        self.painted != current || !self.edits.is_empty()
+    }
+}
+
+/// Quy tắc **cũ** (r3, đã bỏ): tiền tố/hậu tố chung giữa chữ đã vẽ và chuỗi hiện tại. Chỉ để đếm số lần mô hình gặp
+/// trường hợp mà quy tắc cũ cho kết quả khác (chữ lặp, preedit trùng chữ xung quanh): đột biến trở lại quy tắc đó phải đỏ.
+fn prefix_rule(painted: &str, current: &str, byte: usize) -> usize {
     let pc: Vec<char> = painted.chars().collect();
     let cc: Vec<char> = current.chars().collect();
     let mut p = 0;
@@ -491,20 +578,21 @@ fn model_map(painted: &str, current: &str, byte: usize) -> (usize, usize, usize)
     }
     let bytes = |cs: &[char]| cs.iter().map(|c| c.len_utf8()).sum::<usize>();
     let (p, s) = (bytes(&pc[..p]), bytes(&pc[pc.len() - s..]));
-    let mapped = if byte <= p {
+    if byte <= p {
         byte
     } else if s > 0 && byte >= painted.len() - s {
         current.len() - (painted.len() - byte)
     } else {
         p
-    };
-    (mapped, p, s)
+    }
 }
 
 #[test]
-fn random_typing_and_clicking_without_redraws_never_point_into_unpainted_text() {
+fn random_typing_preedit_and_clicking_on_stale_frames_follow_the_painted_structure() {
     let mut rng = SplitMix64(SEED);
     let mut stale_hits = 0;
+    let mut prefix_rule_wrong = 0;
+    let mut preedit_hits = 0;
     for scenario in 0..SCENARIOS {
         let len = rng.below(8);
         let value: String = (0..len)
@@ -512,32 +600,50 @@ fn random_typing_and_clicking_without_redraws_never_point_into_unpainted_text() 
             .collect();
         // Một phần tư số kịch bản: app viết hoa mọi giá trị nhận được (giá trị có điều khiển bị app đổi ở khung kế).
         let mut h = start(&value, scenario % 4 == 3);
+        let mut model = Model::painted_now(&h);
         let mut held = false;
         for step in 0..STEPS {
             let ctx = || format!("kịch bản {scenario} bước {step}");
-            let (current, _, _) = state(&h);
-            match rng.below(9) {
+            let (current, sel, _) = edit_state(&h);
+            let (_, caret, _) = state(&h);
+            match rng.below(10) {
                 0 | 1 if current.chars().count() < MAX_CHARS - 4 => {
                     let n = 1 + rng.below(3);
                     let s: String = (0..n)
                         .map(|_| ALPHABET[rng.below(ALPHABET.len())])
                         .collect();
                     text_now(&mut h, &s);
+                    let after = state(&h).0;
+                    model.edited(&current, &after, sel);
                 }
-                2 => key_now(&mut h, NamedKey::Backspace, false),
+                2 => {
+                    key_now(&mut h, NamedKey::Backspace, false);
+                    let after = state(&h).0;
+                    let range = if sel.is_empty() {
+                        caret - (current.len() - after.len())..caret
+                    } else {
+                        sel
+                    };
+                    model.edited(&current, &after, range);
+                }
                 3 => {
-                    let k = [NamedKey::Home, NamedKey::End, NamedKey::ArrowLeft][rng.below(3)];
+                    let k = [
+                        NamedKey::Home,
+                        NamedKey::End,
+                        NamedKey::ArrowLeft,
+                        NamedKey::ArrowRight,
+                    ][rng.below(4)];
                     key_now(&mut h, k, rng.below(2) == 0);
                 }
                 4 if current.chars().count() < MAX_CHARS - 4 => {
-                    preedit_now(&mut h, ["x", "xy", "y"][rng.below(3)]);
+                    preedit_now(&mut h, PREEDITS[rng.below(PREEDITS.len())]);
                 }
                 5 => {
                     h.render();
+                    model = Model::painted_now(&h);
                 }
                 _ => {
                     // Chuột: nhấn (hay kéo nếu đang giữ, hay nhả) tại một điểm ngẫu nhiên trên chữ đã vẽ.
-                    let painted = painted(&h);
                     let (ox, oy) = origin(&h);
                     let x = rng.below((MAX_CHARS + 6) * 4) as f32 * (ADV / 4.0) - ADV;
                     let at = Point::new(ox + x, oy);
@@ -564,10 +670,16 @@ fn random_typing_and_clicking_without_redraws_never_point_into_unpainted_text() 
                     }
                     let (text, caret, anchor) = state(&h);
                     assert_eq!(text, current, "{}: chuột không đổi chuỗi", ctx());
-                    let byte = model_hit(&painted, x);
-                    let (expected, p, s) = model_map(&painted, &current, byte);
-                    if painted != current {
+                    let byte = model_hit(&model.painted, x);
+                    let expected = model.map(byte);
+                    if model.stale(&current) {
                         stale_hits += 1;
+                    }
+                    if model.preedit.is_some() {
+                        preedit_hits += 1;
+                    }
+                    if prefix_rule(&model.painted, &current, byte) != expected {
+                        prefix_rule_wrong += 1;
                     }
                     assert_eq!(
                         text_index::is_grapheme_boundary(&current, caret),
@@ -575,16 +687,14 @@ fn random_typing_and_clicking_without_redraws_never_point_into_unpainted_text() 
                         "{}: con trỏ {caret} không phải ranh giới grapheme của {current:?}",
                         ctx()
                     );
-                    assert!(
-                        caret <= p || (s > 0 && caret >= current.len() - s),
-                        "{}: con trỏ {caret} trỏ vào chữ chưa vẽ (đã vẽ {painted:?}, hiện tại {current:?}, p {p}, s {s})",
-                        ctx()
-                    );
                     assert_eq!(
                         caret,
                         expected,
-                        "{}: x {x} trên {painted:?} (byte {byte}) → {current:?}",
-                        ctx()
+                        "{}: x {x} trên {:?} (byte {byte}, preedit {:?}, sửa {:?}) → {current:?}",
+                        ctx(),
+                        model.painted,
+                        model.preedit,
+                        model.edits
                     );
                     if action == 0 {
                         assert_eq!(anchor, caret, "{}: nhấn không Shift thu vùng chọn", ctx());
@@ -595,9 +705,17 @@ fn random_typing_and_clicking_without_redraws_never_point_into_unpainted_text() 
             }
         }
     }
-    // Mô hình phải thật sự thử khung cũ (chữ đã vẽ khác chuỗi hiện tại) đủ nhiều.
+    // Mô hình phải thật sự thử khung cũ, preedit đã vẽ và những ca mà quy tắc tiền tố chung cũ sai, đủ nhiều.
     assert!(
         stale_hits >= 300,
         "chỉ {stale_hits} lần nhấn/kéo trên khung cũ"
+    );
+    assert!(
+        preedit_hits >= 100,
+        "chỉ {preedit_hits} lần nhấn/kéo trên preedit đã vẽ"
+    );
+    assert!(
+        prefix_rule_wrong >= 50,
+        "chỉ {prefix_rule_wrong} ca quy tắc tiền tố chung cũ sai"
     );
 }

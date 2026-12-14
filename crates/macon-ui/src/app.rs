@@ -46,7 +46,8 @@ use crate::widgets::canvas::{ClickStep, NoTimers};
 use crate::widgets::scroll::{self, ScrollIntent};
 use crate::widgets::tabs::TabFrames;
 use crate::widgets::text_input::{
-    self, CaretBlink, CaretMetrics, FrameInput, MeasureCaret, TextEvent, TextFrame, TextFrames,
+    self, CachedMeasureCaret, CaretBlink, CaretMetrics, FrameInput, SegmentWidths, TextEvent,
+    TextFrame, TextFrames,
 };
 
 /// Experimental: Môi trường mà UI chạy trong đó. `Context` của engine cài trait này (mỗi hàm uỷ quyền
@@ -86,8 +87,9 @@ pub trait UiHost {
         0
     }
     /// Đo vị trí con trỏ của ô nhập văn bản ([`TextInput`](crate::widgets::text_input::TextInput)) bằng bố cục chữ riêng
-    /// của host. Mặc định `None`: `UiApp` dùng [`MeasureCaret`] trên [`UiHost::measure_text`] (đo tiền tố chuỗi). `Context`
-    /// của engine được ghim dùng mặc định (chưa có API bố cục chữ qua `Context`).
+    /// của host (một bố cục mỗi chuỗi, đọc vị trí con trỏ tại mọi ranh giới grapheme). Mặc định `None`: `UiApp` đo theo
+    /// đoạn như [`MeasureCaret`](crate::widgets::text_input::MeasureCaret) trên [`UiHost::measure_text`], có nhớ bề rộng
+    /// đoạn đã đo. `Context` của engine được ghim dùng mặc định (`Context` chưa có API bố cục chữ).
     fn caret_metrics(&mut self) -> Option<&mut dyn CaretMetrics> {
         None
     }
@@ -429,13 +431,23 @@ impl TextMeasure for HostMeasure<'_> {
     }
 }
 
-/// Chạy `f` với `CaretMetrics` của host ([`UiHost::caret_metrics`]), không có thì với [`MeasureCaret`] trên
-/// `measure_text` của host. Chỗ duy nhất chọn bản đo con trỏ, nên vẽ và hit-test chuột luôn dùng cùng một bản.
-fn with_caret_metrics<R>(host: &mut dyn UiHost, f: impl FnOnce(&mut dyn CaretMetrics) -> R) -> R {
+/// Chạy `f` với `CaretMetrics` của host ([`UiHost::caret_metrics`]), không có thì với bản đo theo đoạn trên
+/// `measure_text` của host, nhớ bề rộng đoạn trong `cache` (thế hệ chữ `generation`). Chỗ duy nhất chọn bản đo con trỏ;
+/// chỉ việc dựng khung đã vẽ đo chữ (hit-test chuột tra bảng của khung, không đo).
+fn with_caret_metrics<R>(
+    host: &mut dyn UiHost,
+    cache: &mut SegmentWidths,
+    generation: u64,
+    f: impl FnOnce(&mut dyn CaretMetrics) -> R,
+) -> R {
     if let Some(metrics) = host.caret_metrics() {
         return f(metrics);
     }
-    f(&mut MeasureCaret(HostMeasure(host)))
+    f(&mut CachedMeasureCaret {
+        measure: HostMeasure(host),
+        cache,
+        generation,
+    })
 }
 
 /// Layout `tree`, chốt state phụ thuộc layout và dựng chỉ mục input của **một** khung: dùng chung cho `rebuild` (cây
@@ -610,8 +622,11 @@ pub struct UiApp<A: Ui> {
     last_error: Option<UiError>,
     /// `UiError::SettleLimit` của lần `handle`/`post` gần nhất (xem [`UiApp::settle_error`]).
     settle_error: Option<UiError>,
-    /// Khung đã vẽ của các ô nhập văn bản ở lần vẽ cuối (vẽ, hit-test chuột của ô và vùng IME cùng đọc).
+    /// Khung đã vẽ của các ô nhập văn bản ở lần vẽ **thành công** cuối (rỗng sau một lần vẽ lỗi): nguồn duy nhất của
+    /// hit-test và kéo chọn chuột, vị trí con trỏ, vùng chọn và vùng IME của ô.
     text_frames: TextFrames,
+    /// Bề rộng đoạn chữ đã đo của bản đo con trỏ mặc định (khi host không có `UiHost::caret_metrics`).
+    segment_widths: SegmentWidths,
     /// Con trỏ nhấp nháy của ô nhập đang focus (`widgets::text_input::CaretBlink`).
     blink: CaretBlink,
     /// Một ô nhập vừa đổi chuỗi, con trỏ hay preedit trong sự kiện này: nhấp nháy bắt đầu lại ở pha "hiện".
@@ -676,6 +691,7 @@ where
             last_error: None,
             settle_error: None,
             text_frames: TextFrames::default(),
+            segment_widths: SegmentWidths::default(),
             blink: CaretBlink::default(),
             caret_reset: false,
         }
@@ -803,17 +819,14 @@ where
     }
 
     /// Cuối mỗi `handle`/`post`: đồng bộ con trỏ nhấp nháy với ô nhập đang focus và focus của cửa sổ
-    /// (`CaretBlink::sync`): ô vừa mất focus bị huỷ preedit; hẹn cũ bị huỷ ở host **trước** khi hẹn mới được tạo, nên
-    /// không bao giờ có quá một hẹn nhấp nháy.
+    /// (`CaretBlink::sync`): hẹn cũ bị huỷ ở host **trước** khi hẹn mới được tạo, nên không bao giờ có quá một hẹn nhấp
+    /// nháy. (Preedit của ô mất focus bị huỷ ngay lúc focus đổi, ở `UiRuntime::set_focus`, không ở đây.)
     fn sync_caret(&mut self, host: &mut dyn UiHost) {
         let focused = dispatch::focused_text_input(&self.index, &self.runtime);
         let reset = std::mem::take(&mut self.caret_reset);
         let period = self.theme.motion.caret_blink;
         let sync = self.blink.sync(focused, self.window_focused, period, reset);
         let mut repaint = sync.repaint;
-        if let Some(old) = &sync.blurred {
-            repaint |= text_input::blurred(&mut self.runtime, old);
-        }
         if let Some(timer) = sync.cancel {
             host.cancel_timer(timer);
         }
@@ -895,18 +908,15 @@ where
         self.run_messages(message.into_iter().collect(), host);
     }
 
-    /// Bước (c) của cổng giao cho ô nhập `id`: áp sự kiện (`widgets::text_input::respond`, hit-test chuột theo khung đã vẽ
-    /// của ô), xin khung nếu state đổi, rồi chạy `on_message` của thông điệp ô phát (`on_change`, `on_submit`,
-    /// `on_cancel`), mỗi cái rồi settle.
+    /// Bước (c) của cổng giao cho ô nhập `id`: áp sự kiện (`widgets::text_input::respond`: hit-test chuột tra khung đã
+    /// chốt của ô, không đo chữ; lần sửa chuỗi được ghi vào khung đó), xin khung nếu state đổi, rồi chạy `on_message` của
+    /// thông điệp ô phát (`on_change`, `on_submit`, `on_cancel`), mỗi cái rồi settle.
     fn respond_text(&mut self, id: &WidgetId, event: TextEvent, host: &mut dyn UiHost) {
         let Some(spec) = dispatch::text_input_of(&self.index, id) else {
             return;
         };
-        let frame = self.text_frames.get(id);
-        let runtime = &mut self.runtime;
-        let response = with_caret_metrics(host, |metrics| {
-            text_input::respond(spec, id, runtime, frame, metrics, event)
-        });
+        let response =
+            text_input::respond(spec, id, &mut self.runtime, &mut self.text_frames, event);
         if response.repaint {
             host.request_redraw();
         }
@@ -1212,10 +1222,18 @@ where
             &self.theme,
             self.scale,
         );
-        self.compute_text_frames(host);
-        let painted = self.paint_tree();
+        // Khung đã vẽ của ô nhập được dựng cho lần vẽ này và chỉ được chốt cùng kết quả của nó: vẽ lỗi (danh sách rỗng
+        // gửi xuống host) thì không còn khung nào, nên không có click hay vùng IME theo chữ vắng mặt trên màn hình.
+        let pending = self.compute_text_frames(host);
+        let painted = self.paint_tree(&pending);
+        let text_frames = if painted.is_ok() {
+            pending
+        } else {
+            TextFrames::default()
+        };
         let (list, frames) = self.list_or_empty(painted);
         self.frames = frames;
+        self.commit_text_frames(text_frames);
         dispatch::frame_committed(
             &self.index,
             &self.frames,
@@ -1235,20 +1253,34 @@ where
         self.settle(host);
     }
 
-    /// Ngay trước khi vẽ: khung đã vẽ của mọi ô nhập văn bản (một lần đo, bằng `UiHost::caret_metrics` hay
-    /// `MeasureCaret`), kể cả độ lệch cuộn ngang giữ con trỏ trong vùng nhìn. Vẽ, hit-test chuột của ô và vùng IME đọc
-    /// khung này tới lần vẽ sau.
-    fn compute_text_frames(&mut self, host: &mut dyn UiHost) {
+    /// Ngay trước khi vẽ: khung đã vẽ (chưa chốt) của mọi ô nhập văn bản, kể cả độ lệch cuộn ngang giữ con trỏ trong
+    /// vùng nhìn. Chỉ ô có chữ đã vẽ đổi mới được đo (một lời gọi `CaretMetrics::caret_positions` mỗi ô); ô khác dùng lại
+    /// bảng của khung đã chốt. Không đổi runtime.
+    fn compute_text_frames(&mut self, host: &mut dyn UiHost) -> TextFrames {
         let input = FrameInput {
             theme: &self.theme,
             scale: self.scale,
             window: Rect::new(Point::new(0.0, 0.0), self.size),
             caret_on: self.window_focused && self.blink.visible(),
+            generation: self.text_generation,
         };
-        let (index, layout, runtime) = (&self.index, &self.layout, &mut self.runtime);
-        self.text_frames = with_caret_metrics(host, |metrics| {
-            dispatch::text_frames(index, layout, runtime, metrics, &input)
-        });
+        let (index, layout, runtime, previous) =
+            (&self.index, &self.layout, &self.runtime, &self.text_frames);
+        with_caret_metrics(
+            host,
+            &mut self.segment_widths,
+            self.text_generation,
+            |metrics| dispatch::text_frames(index, layout, runtime, previous, metrics, &input),
+        )
+    }
+
+    /// Chốt khung đã vẽ của các ô nhập sau một lần vẽ (rỗng nếu vẽ lỗi): độ lệch cuộn ngang của khung vào runtime (setter
+    /// `set_text_scroll_x`), rồi khung thay khung cũ (các lần sửa ghi sau khung cũ bị bỏ cùng nó).
+    fn commit_text_frames(&mut self, frames: TextFrames) {
+        for (id, frame) in frames.iter() {
+            self.runtime.set_text_scroll_x(id, frame.scroll());
+        }
+        self.text_frames = frames;
     }
 
     /// Sau khi vẽ: hộp con trỏ của ô nhập đang focus ở khung vừa vẽ, cắt vào vùng thấy được của chữ (luôn hữu hạn, trong
@@ -1387,7 +1419,7 @@ where
         Ok(())
     }
 
-    fn paint_tree(&self) -> Result<(DisplayList, TabFrames), PaintError> {
+    fn paint_tree(&self, text_frames: &TextFrames) -> Result<(DisplayList, TabFrames), PaintError> {
         let Some(tree) = &self.tree else {
             return Ok((DisplayList::new(), TabFrames::default()));
         };
@@ -1395,7 +1427,7 @@ where
             .with_focused(self.runtime.focused())
             .with_window_focused(self.window_focused)
             .with_text_generation(self.text_generation)
-            .with_text_frames(&self.text_frames);
+            .with_text_frames(text_frames);
         paint_frames(tree, &self.layout, &self.runtime, &input)
     }
 }

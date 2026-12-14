@@ -14,10 +14,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use macon_ui::app::UiCx;
+use macon_ui::app::{UiCx, UiError};
 use macon_ui::components::Element;
-use macon_ui::engine::display_list::{DisplayList, Primitive};
-use macon_ui::engine::geometry::{Point, Rect, Size};
+use macon_ui::engine::display_list::{
+    ClipGroup, ClipShape, DisplayList, MAX_CLIP_DEPTH, Primitive, RectPrimitive,
+};
+use macon_ui::engine::geometry::{Color, Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::engine::text::TextStyle;
@@ -29,6 +31,7 @@ use macon_ui::testing::{
     Harness, assert_golden, audit_targets, audit_text_sizes, dump_display_list,
 };
 use macon_ui::themes::Theme;
+use macon_ui::widgets::canvas::{Canvas, CanvasPaint};
 use macon_ui::widgets::list::{ListItem, ListView};
 use macon_ui::widgets::modal::Modal;
 use macon_ui::widgets::text_input::{CaretMetrics, TextInput};
@@ -54,6 +57,10 @@ enum Msg {
     Dismiss,
     DialogChange(String),
     Ok,
+    /// `UiCx::blur` (r4: đổi focus giữa một lô thông điệp).
+    Blur,
+    /// `UiCx::focus` tới ô `name`.
+    FocusName,
 }
 
 /// App thử: ô `main/name` (có điều khiển), nút `main/ok`, tuỳ chọn modal `dialog` chứa ô `dialog/body/dlg`.
@@ -133,6 +140,17 @@ impl Ui for Form {
             }
             Msg::DialogChange(s) => self.dialog_value = s,
             Msg::Ok => self.oks += 1,
+            Msg::Blur | Msg::FocusName => {}
+        }
+    }
+
+    fn on_message(&mut self, msg: Msg, cx: &mut UiCx<'_>) {
+        match msg {
+            Msg::Blur => cx.blur(),
+            Msg::FocusName => {
+                cx.focus(&name());
+            }
+            other => self.update(other),
         }
     }
 
@@ -264,7 +282,10 @@ fn dump(h: &Harness<Form>) -> String {
 }
 
 /// Vùng nội dung của ô `id` (hộp trừ đệm ngang 8 dp).
-fn content_x(h: &Harness<Form>, id: &WidgetId) -> f32 {
+fn content_x<A: Ui>(h: &Harness<A>, id: &WidgetId) -> f32
+where
+    A::Msg: Clone + 'static,
+{
     h.rect_of(id).expect("ô có trong cây").origin.x + 8.0
 }
 
@@ -394,6 +415,31 @@ fn blur_cancels_the_preedit_and_emits_nothing() {
     assert!(!dump(&h).contains("\"abc\""));
     assert_eq!(value(&h), "a");
     assert!(h.app().changes.is_empty());
+}
+
+/// Codex u8b-r4 #4: một lô `post` rời ô (`UiCx::blur`) rồi focus lại **cùng** ô. Preedit phải bị huỷ ngay lúc focus rời
+/// ô, không đợi cuối lô (cuối lô chủ của con trỏ vẫn là ô đó nên `CaretBlink::sync` không thấy lần mất focus).
+#[test]
+fn blurring_and_refocusing_the_same_input_in_one_batch_cancels_the_preedit() {
+    let mut h = focused(Form::with_value("a"));
+    h.ime_preedit("bc", Some((2, 2)));
+    assert!(dump(&h).contains("\"abc\""));
+    h.post([Msg::Blur, Msg::FocusName]);
+    assert_eq!(h.focused(), Some(name()), "cuối lô ô vẫn focus");
+    assert!(
+        !dump(&h).contains("\"abc\""),
+        "preedit bị huỷ lúc focus rời ô: {}",
+        dump(&h)
+    );
+    // IME chốt sau đó chỉ chèn chữ chốt (không còn preedit cũ che chỗ nào).
+    h.type_text("x");
+    assert_eq!(value(&h), "ax");
+    assert_eq!(h.app().changes, ["ax"]);
+    // Đổi focus qua lại nhiều lần trong một lô: cũng vậy.
+    h.ime_preedit("yz", None);
+    h.post([Msg::Blur, Msg::FocusName, Msg::Blur, Msg::FocusName]);
+    assert!(!dump(&h).contains("\"axyz\""));
+    assert!(dump(&h).contains("\"ax\""));
 }
 
 #[test]
@@ -1068,6 +1114,138 @@ fn a_search_input_above_a_list_keeps_its_keys_and_tab_reaches_the_list() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Khung đã vẽ chỉ được chốt cùng một lần vẽ thành công (Codex u8b-r4 #3)
+// ---------------------------------------------------------------------------------------------
+
+/// Danh sách có `depth` nhóm clip lồng nhau quanh một hình chữ nhật.
+fn nested(depth: usize, area: Rect) -> DisplayList {
+    let mut list = DisplayList::new();
+    list.push_rect(RectPrimitive::new(area, Color::new(0.0, 0.0, 0.0, 1.0)));
+    for _ in 0..depth {
+        let group = ClipGroup::new(ClipShape::Rect(area), list).expect("clip");
+        list = DisplayList::new();
+        list.push_clip(group);
+    }
+    list
+}
+
+/// Ô `main/in` cạnh một canvas vẽ lỗi (clip lồng quá `MAX_CLIP_DEPTH`: `PaintError::Clip`) khi `broken`.
+struct Broken {
+    value: String,
+    broken: bool,
+}
+
+impl Ui for Broken {
+    type Msg = String;
+
+    fn update(&mut self, s: String) {
+        self.value = s;
+    }
+
+    fn view(&self) -> Element<String> {
+        let broken = self.broken;
+        let painter = move |p: &CanvasPaint<'_>| {
+            if broken {
+                nested(MAX_CLIP_DEPTH, p.rect)
+            } else {
+                DisplayList::new()
+            }
+        };
+        Element::stack(vec![
+            Element::column(vec![
+                Element::text_input(TextInput::new(self.value.clone(), |s| s))
+                    .with_key("in")
+                    .width(Length::Fixed(WIDTH)),
+                Element::canvas(Canvas::new(painter).paint_key(u64::from(broken)))
+                    .with_key("bad")
+                    .width(Length::Fixed(100.0))
+                    .height(Length::Fixed(20.0)),
+            ])
+            .with_key("main"),
+        ])
+    }
+}
+
+/// Vẽ lỗi (danh sách rỗng gửi xuống host): khung của ô (dựng cho lần vẽ đó, theo chữ `abcdxyz` vắng mặt trên màn
+/// hình) không được chốt; nhấn chuột không đặt con trỏ theo nó và vùng IME không theo nó. Hết lỗi thì khung mới được
+/// chốt và mọi thứ theo khung đó.
+#[test]
+fn a_failed_paint_commits_no_text_frame_for_clicks_or_the_ime_area() {
+    let input = WidgetId::from_keys(["main", "in"]);
+    let mut h = Harness::new(
+        Broken {
+            value: "abcd".to_owned(),
+            broken: false,
+        },
+        VIEWPORT,
+    );
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(input.clone()));
+    let x = content_x(&h, &input);
+    let y = h.rect_of(&input).expect("ô").origin.y + 10.0;
+    let good = h.host().ime_area().expect("vùng IME của khung tốt");
+    assert_eq!(good.origin.x, x + 4.0 * ADV);
+    let caret = |h: &Harness<Broken>| {
+        let edit = h
+            .ui_app()
+            .runtime()
+            .state(&input)
+            .and_then(|s| s.edit.clone());
+        let edit = edit.expect("state soạn thảo");
+        (edit.text().to_owned(), edit.caret(), edit.selection())
+    };
+
+    // Chữ đổi cùng lúc canvas vẽ lỗi: khung `abcdxyz` không bao giờ tới màn hình.
+    h.app_mut().broken = true;
+    h.type_text("xyz");
+    assert!(
+        matches!(h.ui_app().last_error(), Some(UiError::Paint(_))),
+        "{:?}",
+        h.ui_app().last_error()
+    );
+    assert_eq!(
+        h.presented().map(|l| l.iter().count()),
+        Some(0),
+        "danh sách rỗng"
+    );
+    assert_eq!(
+        h.host().ime_area(),
+        Some(good),
+        "vùng IME không theo chữ chưa vẽ"
+    );
+    assert_eq!(caret(&h), ("abcdxyz".to_owned(), 7, 7..7));
+    // Nhấn và kéo trên chỗ của ký tự 5 (chưa từng vẽ): không có khung đã chốt, bị bỏ.
+    let at = |chars: f32| Point::new(x + chars * ADV + 1.0, y);
+    h.send_before_redraw(PlatformEvent::PointerMoved { position: at(5.0) });
+    h.send_before_redraw(PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state: ButtonState::Pressed,
+        position: at(5.0),
+    });
+    assert_eq!(caret(&h), ("abcdxyz".to_owned(), 7, 7..7), "nhấn bị bỏ");
+    h.send_before_redraw(PlatformEvent::PointerMoved { position: at(2.0) });
+    assert_eq!(caret(&h), ("abcdxyz".to_owned(), 7, 7..7), "kéo bị bỏ");
+    h.send(PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state: ButtonState::Released,
+        position: at(2.0),
+    });
+    assert!(matches!(h.ui_app().last_error(), Some(UiError::Paint(_))));
+    assert_eq!(h.host().ime_area(), Some(good));
+
+    // Hết lỗi: khung mới được chốt; vùng IME và nhấn theo nó.
+    h.app_mut().broken = false;
+    h.render();
+    assert!(h.ui_app().last_error().is_none());
+    assert_eq!(
+        h.host().ime_area().expect("vùng IME").origin.x,
+        x + 7.0 * ADV
+    );
+    h.click_at(at(5.0));
+    assert_eq!(caret(&h), ("abcdxyz".to_owned(), 5, 5..5));
+}
+
+// ---------------------------------------------------------------------------------------------
 // Hook đo con trỏ
 // ---------------------------------------------------------------------------------------------
 
@@ -1075,9 +1253,9 @@ fn a_search_input_above_a_list_keeps_its_keys_and_tab_reaches_the_list() {
 struct Wide(Arc<AtomicUsize>);
 
 impl CaretMetrics for Wide {
-    fn caret_x(&mut self, _text: &str, _style: &TextStyle, byte: usize) -> f32 {
+    fn caret_positions(&mut self, _text: &str, _style: &TextStyle, stops: &[usize]) -> Vec<f32> {
         self.0.fetch_add(1, Ordering::Relaxed);
-        byte as f32 * 20.0
+        stops.iter().map(|&b| b as f32 * 20.0).collect()
     }
 }
 

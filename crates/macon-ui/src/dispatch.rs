@@ -3313,12 +3313,14 @@ pub(crate) fn sync_text_values<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRun
     }
 }
 
-/// Khung đã vẽ của mọi ô nhập trong chỉ mục (`widgets::text_input::frame_of`), từ layout của cùng khung; ghi độ lệch
-/// cuộn ngang vào runtime. `UiApp` gọi ngay trước mỗi lần vẽ.
+/// Khung đã vẽ của mọi ô nhập trong chỉ mục (`widgets::text_input::frame_of`), từ layout của cùng khung, **chưa chốt**:
+/// không đổi runtime (độ lệch cuộn ngang nằm trong khung). Bảng vị trí con trỏ được dùng lại từ `previous` (khung đã chốt)
+/// khi chữ của ô không đổi. `UiApp` gọi ngay trước mỗi lần vẽ và chỉ chốt kết quả khi lần vẽ thành công.
 pub(crate) fn text_frames<Msg>(
     index: &InputIndex<Msg>,
     layout: &LayoutTree,
-    runtime: &mut UiRuntime,
+    runtime: &UiRuntime,
+    previous: &TextFrames,
     metrics: &mut dyn CaretMetrics,
     input: &FrameInput<'_>,
 ) -> TextFrames {
@@ -3335,7 +3337,16 @@ pub(crate) fn text_frames<Msg>(
             placeholder: &spec.placeholder,
             disabled: node.disabled,
         };
-        if let Some(frame) = frame_of(&node.id, &spec, layout_node, runtime, metrics, input) {
+        let before = previous.get(&node.id);
+        if let Some(frame) = frame_of(
+            &node.id,
+            &spec,
+            layout_node,
+            runtime,
+            before,
+            metrics,
+            input,
+        ) {
             frames.insert(node.id.clone(), frame);
         }
     }

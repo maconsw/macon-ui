@@ -32,17 +32,24 @@
 //!
 //! # Đo và vẽ
 //!
-//! Vị trí con trỏ trên màn hình do [`CaretMetrics`] tính. `UiHost::caret_metrics` cho host cài bản riêng; không có
-//! (mặc định, kể cả `Context` của engine: bản engine được ghim chưa có API bố cục chữ qua `Context`) thì dùng
-//! [`MeasureCaret`], đo **tiền tố** chuỗi bằng `measure_text`. Trước mỗi lần vẽ, `UiApp` dựng **khung đã vẽ**
-//! (`TextFrame`) của mỗi ô từ một lần đo duy nhất: chữ đã vẽ, gốc chữ (đã trừ độ lệch cuộn ngang giữ con trỏ trong vùng
-//! nhìn), vùng chọn, gạch chân preedit, hộp con trỏ. Vẽ, hit-test của chuột và vùng IME báo cho host đều đọc khung đó,
-//! nên ba việc không lệch nhau.
+//! Vị trí con trỏ trên màn hình là một **bảng** (`CaretStops`): hoành độ tại mọi ranh giới grapheme của chữ đã vẽ,
+//! tính một lần bằng [`CaretMetrics::caret_positions`]. `UiHost::caret_metrics` cho host cài bản riêng (dựng trên một
+//! bố cục chữ); không có (mặc định, kể cả `Context` của engine được ghim: `Context` chưa có API bố cục chữ) thì dùng bản
+//! đo theo **đoạn** của [`MeasureCaret`] (mỗi đoạn ≤ 32 grapheme, cắt sau khoảng trắng; `UiApp` nhớ bề rộng của đoạn đã
+//! đo). Bảng của một ô được dùng lại giữa các khung khi chữ đã vẽ, kiểu chữ và thế hệ chữ không đổi.
 //!
-//! Hit-test chỉ đọc **snapshot** đó (cả chữ đã vẽ, không đọc chuỗi của state), vì sự kiện chuột có thể tới trước
-//! `RedrawRequested` khi state đã đổi (chữ vừa gõ chưa vẽ, preedit đã vẽ nhưng không thuộc chuỗi đã chốt). Chỉ số tìm được
-//! trên chữ đã vẽ được đưa sang chuỗi hiện tại theo tiền tố/hậu tố chung dài nhất (`map_painted_byte`), luôn trên ranh
-//! giới grapheme của chuỗi hiện tại và không bao giờ vào phần chưa vẽ.
+//! Mỗi lần vẽ, `UiApp` dựng **khung đã vẽ** (`TextFrame`, bất biến) của mỗi ô: chữ đã vẽ và bảng của nó, cấu trúc của
+//! chữ đó (vùng preedit trong chữ đã vẽ và vùng chuỗi đã chốt mà preedit che), gốc chữ (đã trừ độ lệch cuộn ngang giữ con
+//! trỏ trong vùng nhìn), vùng chọn, gạch chân preedit, hộp con trỏ. Khung chỉ được **chốt** khi lần vẽ dùng nó thành công
+//! (vẽ lỗi: không còn khung nào). Vẽ, hit-test và kéo chọn của chuột, vùng IME báo cho host đều đọc khung đã chốt (nguồn
+//! duy nhất), nên không lệch nhau và không bao giờ theo chữ chưa vẽ.
+//!
+//! Hit-test: tìm nhị phân trên bảng (không đo chữ) cho một ranh giới của chữ đã vẽ; cấu trúc preedit của khung đưa nó về
+//! chuỗi đã chốt **lúc vẽ** (trước preedit: giữ; trên preedit: đầu hay cuối vùng bị che, gần hơn; sau preedit: dịch theo
+//! chênh lệch độ dài). Sự kiện chuột có thể tới trước `RedrawRequested` khi chuỗi đã chốt đã đổi (chữ vừa gõ chưa vẽ):
+//! mỗi lần sửa sau khung được ghi thành một `Splice` neo tại chỗ sửa (không đoán bằng tiền tố chung), và vị trí được đưa
+//! qua từng lần sửa (trước chỗ sửa: giữ; trong phần bị thay: về đầu nó; sau: dịch). Kết quả luôn là ranh giới grapheme của
+//! chuỗi hiện tại và không bao giờ nằm sau chữ chưa vẽ ở chỗ sửa.
 //!
 //! # Nhấp nháy
 //!
@@ -53,6 +60,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::callback::Callback;
@@ -215,110 +223,280 @@ impl<Msg> Element<Msg> {
 // Đo vị trí con trỏ
 // ---------------------------------------------------------------------------------------------
 
-/// Experimental: Hình học của con trỏ trên một dòng chữ, toạ độ **cục bộ** (gốc ở đầu dòng, `x` tăng sang phải). Mọi chỉ
-/// số là byte UTF-8; nơi gọi chỉ truyền ranh giới grapheme.
+/// Experimental: Hình học của con trỏ trên một dòng chữ, toạ độ **cục bộ** (gốc ở đầu dòng, `x` tăng sang phải).
 ///
-/// Chỉ `caret_x` là bắt buộc; `hit_test` và `selection_rects` có cài đặt mặc định dựng trên nó (giả định `caret_x`
-/// không giảm theo `byte`: đúng với chữ trái sang phải; chữ hai chiều chưa hỗ trợ).
+/// Một phương thức: hoành độ tại **mọi** ranh giới grapheme của một chuỗi, tính một lần cho cả chuỗi (cài đặt nên dựng
+/// **một** bố cục chữ rồi đọc vị trí con trỏ từ đó). `UiApp` gọi nó khi chữ đã vẽ của một ô đổi (không gọi mỗi khung,
+/// không gọi khi hit-test) và giữ kết quả thành bảng; hit-test chuột, vị trí con trỏ, vùng chọn và gạch chân preedit đều
+/// tra bảng đó.
 pub trait CaretMetrics {
-    /// Experimental: Toạ độ `x` của con trỏ đứng trước byte `byte` của `text` (0 ở đầu chuỗi).
-    fn caret_x(&mut self, text: &str, style: &TextStyle, byte: usize) -> f32;
+    /// Experimental: Hoành độ của con trỏ đứng trước từng byte của `stops`, cùng thứ tự. `stops` là **mọi** ranh giới
+    /// grapheme của `text`, tăng dần, gồm 0 và `text.len()` (nơi gọi dựng). Kết quả nên không giảm (chữ trái sang phải;
+    /// chữ hai chiều chưa hỗ trợ); nơi gọi làm sạch nó: thiếu phần tử thì lấy giá trị cuối, giá trị không hữu hạn thì lấy
+    /// giá trị trước (0 ở đầu), giá trị nhỏ hơn giá trị trước (kể cả âm ở đầu) được nâng lên bằng nó.
+    fn caret_positions(&mut self, text: &str, style: &TextStyle, stops: &[usize]) -> Vec<f32>;
+}
 
-    /// Experimental: Ranh giới grapheme gần `x` nhất (`x ≤ 0` hay NaN: 0; quá cuối chuỗi: `text.len()`; cách đều hai
-    /// ranh giới: ranh giới trước).
-    ///
-    /// Cài đặt mặc định: tìm nhị phân theo byte, mỗi điểm dò được kẹp về ranh giới grapheme bằng phép tách **cục bộ**
-    /// quanh nó (không duyệt cả chuỗi): O(log n) lần `caret_x`, chỉ tại ranh giới grapheme, cộng O(log n × độ dài
-    /// grapheme) việc tách chữ.
-    fn hit_test(&mut self, text: &str, style: &TextStyle, x: f32) -> usize {
-        if text.is_empty() || x.is_nan() {
-            return 0;
+/// Bảng vị trí con trỏ của một dòng chữ: hoành độ (cục bộ) tại **mọi** ranh giới grapheme, tính một lần cho một chuỗi.
+///
+/// Bất biến: `bytes` tăng ngặt từ 0 tới độ dài chuỗi (có ít nhất một phần tử); `xs` cùng độ dài, hữu hạn, ≥ 0, không giảm.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct CaretStops {
+    bytes: Vec<usize>,
+    xs: Vec<f32>,
+}
+
+impl CaretStops {
+    /// Bảng của chuỗi rỗng: một ranh giới (0) tại hoành độ 0.
+    pub(crate) fn empty() -> Self {
+        Self {
+            bytes: vec![0],
+            xs: vec![0.0],
         }
-        let mut a = self.caret_x(text, style, 0);
-        if x <= a {
-            return 0;
-        }
-        let mut b = self.caret_x(text, style, text.len());
-        if x >= b {
-            return text.len();
-        }
-        // Bất biến: `lo` < `hi` là ranh giới grapheme, a = x(lo) ≤ x < x(hi) = b.
-        let (mut lo, mut hi) = (0, text.len());
-        loop {
-            let mut mid = lo + (hi - lo) / 2;
-            while !text.is_char_boundary(mid) {
-                mid -= 1;
-            }
-            if mid == lo {
-                mid = lo + text[lo..].chars().next().map_or(0, char::len_utf8);
-                if mid >= hi {
-                    break;
-                }
-            }
-            // lo < mid < hi; ranh giới grapheme gần `mid` nằm trong [lo, hi] vì lo, hi là ranh giới.
-            let (g0, g1) = grapheme_around(text, mid);
-            let probe = if g0 > lo {
-                g0
-            } else if g1 < hi {
-                g1
-            } else {
-                // [lo, hi) là một grapheme: hai ranh giới liền nhau.
-                break;
-            };
-            let m = self.caret_x(text, style, probe);
-            if m <= x {
-                (lo, a) = (probe, m);
-            } else {
-                (hi, b) = (probe, m);
-            }
-        }
-        if x - a <= b - x { lo } else { hi }
     }
 
-    /// Experimental: Các hình chữ nhật tô nền cho vùng chọn `range` (một dòng: nhiều nhất một hình, cao một dòng chữ).
-    fn selection_rects(&mut self, text: &str, style: &TextStyle, range: Range<usize>) -> Vec<Rect> {
-        if range.is_empty() {
-            return Vec::new();
+    /// Bảng của `text` theo `metrics` (một lời gọi [`CaretMetrics::caret_positions`]; chuỗi rỗng: không gọi).
+    pub(crate) fn measure(metrics: &mut dyn CaretMetrics, text: &str, style: &TextStyle) -> Self {
+        if text.is_empty() {
+            return Self::empty();
         }
-        let x0 = self.caret_x(text, style, range.start);
-        let x1 = self.caret_x(text, style, range.end);
-        vec![Rect::new(
-            Point::new(x0.min(x1), 0.0),
-            Size::new((x1 - x0).abs(), line_height(style)),
-        )]
+        let bytes = grapheme_boundaries(text);
+        let xs = metrics.caret_positions(text, style, &bytes);
+        Self::from_parts(bytes, &xs)
+    }
+
+    /// Ghép ranh giới với hoành độ thô (làm sạch theo hợp đồng của [`CaretMetrics::caret_positions`]).
+    fn from_parts(bytes: Vec<usize>, raw: &[f32]) -> Self {
+        let mut xs = Vec::with_capacity(bytes.len());
+        let mut last = 0.0_f32;
+        for i in 0..bytes.len() {
+            let x = raw.get(i).copied().unwrap_or(last);
+            last = if x.is_finite() { x.max(last) } else { last };
+            xs.push(last);
+        }
+        Self { bytes, xs }
+    }
+
+    /// Ranh giới grapheme (byte), tăng dần, từ 0 tới độ dài chuỗi.
+    #[cfg(test)]
+    pub(crate) fn boundaries(&self) -> &[usize] {
+        &self.bytes
+    }
+
+    /// Bề rộng của dòng: hoành độ của ranh giới cuối.
+    pub(crate) fn width(&self) -> f32 {
+        self.xs.last().copied().unwrap_or(0.0)
+    }
+
+    /// Hoành độ của con trỏ đứng trước `byte`: tại ranh giới lớn nhất `≤ byte` (tra bảng, O(log n)).
+    pub(crate) fn x_at(&self, byte: usize) -> f32 {
+        let i = self.bytes.partition_point(|&b| b <= byte);
+        self.xs[i.saturating_sub(1)]
+    }
+
+    /// Ranh giới gần `x` nhất (tìm nhị phân, không đo chữ). Quy tắc:
+    ///
+    /// - `x` NaN hay `≤` hoành độ đầu: ranh giới đầu (0); `x` lớn hơn hoành độ cuối: ranh giới cuối (độ dài chuỗi);
+    /// - cách đều hai ranh giới: ranh giới **trước**;
+    /// - nhiều ranh giới cùng hoành độ (grapheme rộng 0, như dấu tổ hợp đứng riêng hay ZWJ): ranh giới **nhỏ nhất** của
+    ///   dãy trùng đó.
+    pub(crate) fn hit_test(&self, x: f32) -> usize {
+        let last = self.xs.len() - 1;
+        if x.is_nan() || x <= self.xs[0] {
+            return self.bytes[0];
+        }
+        if x > self.xs[last] {
+            return self.bytes[last];
+        }
+        // xs[0] < x ≤ xs[last]: `after` là chỉ số đầu tiên có hoành độ ≥ x (đầu dãy trùng của nó), 1 ≤ after ≤ last.
+        let after = self.xs.partition_point(|&v| v < x);
+        let left = self.xs[after - 1];
+        // Đầu dãy trùng của hoành độ liền trước.
+        let before = self.xs.partition_point(|&v| v < left);
+        if x - left <= self.xs[after] - x {
+            self.bytes[before]
+        } else {
+            self.bytes[after]
+        }
     }
 }
 
-/// Experimental: [`CaretMetrics`] dựng trên một bản đo chữ: `caret_x` là bề rộng của **tiền tố** `text[..byte]`. Tiền tố
-/// kết thúc bằng khoảng trắng được đo kèm một chữ mốc rồi trừ bề rộng mốc, để dấu cách cuối vẫn đẩy con trỏ đi dù bản
-/// đo bỏ khoảng trắng cuối dòng. Không tính kerning qua ranh giới con trỏ; chữ hai chiều chưa hỗ trợ.
+/// Mọi ranh giới grapheme của `text` (gồm 0 và `text.len()`), một lượt; mỗi bước tách **cục bộ** (O(độ dài grapheme)).
+pub(crate) fn grapheme_boundaries(text: &str) -> Vec<usize> {
+    let mut out = vec![0];
+    let mut at = 0;
+    while at < text.len() {
+        let step = text_index::next_grapheme(&text[at..], 0)
+            .ok()
+            .flatten()
+            .filter(|&n| n > 0)
+            .unwrap_or(text.len() - at);
+        at += step;
+        out.push(at);
+    }
+    out
+}
+
+/// Experimental: [`CaretMetrics`] dựng trên một bản đo chữ (`TextMeasure`), cho host không có API bố cục chữ (như
+/// `Context` của engine được ghim: chỉ có `measure_text`).
+///
+/// Chữ được chia thành **đoạn**: một đoạn kết thúc sau grapheme có khoảng trắng hoặc khi đủ 32 grapheme. Hoành độ của một
+/// ranh giới là tổng bề rộng các đoạn trước nó cộng bề rộng **tiền tố trong đoạn** của nó; mỗi đoạn được đo riêng, nên chi
+/// phí là O(số grapheme × độ dài đoạn) chứ không O(n²) như đo tiền tố của cả chuỗi. Tiền tố kết thúc bằng khoảng trắng
+/// được đo kèm một chữ mốc rồi trừ bề rộng mốc, để dấu cách cuối vẫn đẩy con trỏ đi dù bản đo bỏ khoảng trắng cuối dòng.
+///
+/// Giới hạn: kerning giữa hai đoạn (sau khoảng trắng, hay giữa hai khúc 32 grapheme của một chuỗi liền không có khoảng
+/// trắng) và giữa hai phía của con trỏ không được tính; chữ hai chiều chưa hỗ trợ. `UiApp` dùng cùng cách chia và nhớ
+/// bề rộng của đoạn đã đo (theo kiểu chữ và thế hệ chữ), nên sửa chữ chỉ đo lại đoạn mới.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MeasureCaret<M>(pub M);
 
 impl<M: TextMeasure> CaretMetrics for MeasureCaret<M> {
-    fn caret_x(&mut self, text: &str, style: &TextStyle, byte: usize) -> f32 {
-        let mut at = byte.min(text.len());
-        while !text.is_char_boundary(at) {
-            at -= 1;
+    fn caret_positions(&mut self, text: &str, style: &TextStyle, stops: &[usize]) -> Vec<f32> {
+        let style = single_line(style);
+        segmented_positions(text, stops, |segment, ends, out| {
+            prefix_widths(&mut self.0, &style, segment, ends, out);
+        })
+    }
+}
+
+/// Số grapheme tối đa của một đoạn đo liền (xem [`MeasureCaret`]).
+const SEGMENT_GRAPHEMES: usize = 32;
+
+/// `style` không ngắt dòng.
+fn single_line(style: &TextStyle) -> TextStyle {
+    let mut style = *style;
+    style.max_width = None;
+    style
+}
+
+/// Hoành độ tại từng ranh giới `stops` của `text`, dựng từ bề rộng của từng đoạn: `widths(đoạn, ends, out)` đẩy vào
+/// `out` bề rộng của `đoạn[..e]` cho mỗi `e` của `ends` (ranh giới cục bộ của đoạn, tăng dần, phần tử cuối là độ dài đoạn).
+fn segmented_positions(
+    text: &str,
+    stops: &[usize],
+    mut widths: impl FnMut(&str, &[usize], &mut Vec<f32>),
+) -> Vec<f32> {
+    let mut xs = Vec::with_capacity(stops.len());
+    if stops.is_empty() {
+        return xs;
+    }
+    xs.push(0.0);
+    let mut base = 0.0_f32;
+    let mut ends = Vec::with_capacity(SEGMENT_GRAPHEMES);
+    let mut measured = Vec::with_capacity(SEGMENT_GRAPHEMES);
+    let mut i = 0;
+    while i + 1 < stops.len() {
+        let start = stops[i];
+        let mut j = i + 1;
+        while j + 1 < stops.len()
+            && j - i < SEGMENT_GRAPHEMES
+            && !text[stops[j - 1]..stops[j]].contains(char::is_whitespace)
+        {
+            j += 1;
         }
-        if at == 0 {
-            return 0.0;
+        let segment = &text[start..stops[j]];
+        ends.clear();
+        ends.extend(stops[i + 1..=j].iter().map(|&b| b - start));
+        measured.clear();
+        widths(segment, &ends, &mut measured);
+        let mut end_width = 0.0;
+        for k in 0..ends.len() {
+            let w = measured.get(k).copied().unwrap_or(end_width);
+            end_width = if w.is_finite() { w.max(0.0) } else { end_width };
+            xs.push(base + end_width);
         }
-        let mut style = *style;
-        style.max_width = None;
-        let prefix = &text[..at];
-        let width = if prefix.ends_with(char::is_whitespace) {
+        base += end_width;
+        i = j;
+    }
+    xs
+}
+
+/// Bề rộng của `segment[..e]` cho mỗi `e` của `ends`, đẩy vào `out`.
+fn prefix_widths<M: TextMeasure + ?Sized>(
+    measure: &mut M,
+    style: &TextStyle,
+    segment: &str,
+    ends: &[usize],
+    out: &mut Vec<f32>,
+) {
+    for &end in ends {
+        let prefix = &segment[..end];
+        let width = if prefix.is_empty() {
+            0.0
+        } else if prefix.ends_with(char::is_whitespace) {
             const MARK: &str = "x";
-            let with_mark = self.0.measure(&format!("{prefix}{MARK}"), &style).width;
-            with_mark - self.0.measure(MARK, &style).width
+            let with_mark = measure.measure(&format!("{prefix}{MARK}"), style).width;
+            with_mark - measure.measure(MARK, style).width
         } else {
-            self.0.measure(prefix, &style).width
+            measure.measure(prefix, style).width
         };
-        if width.is_finite() {
+        out.push(if width.is_finite() {
             width.max(0.0)
         } else {
             0.0
+        });
+    }
+}
+
+/// Bề rộng các đoạn đã đo của bản đo mặc định trong `UiApp` (đường không có `UiHost::caret_metrics`), theo kiểu chữ;
+/// xoá khi thế hệ chữ đổi hay khi vượt [`SEGMENT_CACHE_MAX`] mục (bộ nhớ có chặn).
+#[derive(Debug, Default)]
+pub(crate) struct SegmentWidths {
+    generation: u64,
+    styles: Vec<(TextStyle, SegmentMap)>,
+    entries: usize,
+}
+
+/// Đoạn → hoành độ con trỏ tương đối tại các ranh giới bên trong đoạn (một kiểu chữ).
+type SegmentMap = HashMap<String, Box<[f32]>>;
+
+/// Số đoạn tối đa được nhớ (mỗi đoạn ≤ 32 grapheme).
+const SEGMENT_CACHE_MAX: usize = 16_384;
+
+/// [`MeasureCaret`] có nhớ bề rộng đoạn ([`SegmentWidths`]): bản đo mặc định của `UiApp`.
+pub(crate) struct CachedMeasureCaret<'a, M> {
+    pub(crate) measure: M,
+    pub(crate) cache: &'a mut SegmentWidths,
+    /// Thế hệ chữ của UI lúc đo (đổi thì bỏ mọi bề rộng đã nhớ).
+    pub(crate) generation: u64,
+}
+
+impl<M: TextMeasure> CaretMetrics for CachedMeasureCaret<'_, M> {
+    fn caret_positions(&mut self, text: &str, style: &TextStyle, stops: &[usize]) -> Vec<f32> {
+        let style = single_line(style);
+        let cache = &mut *self.cache;
+        if cache.generation != self.generation {
+            *cache = SegmentWidths {
+                generation: self.generation,
+                ..SegmentWidths::default()
+            };
         }
+        let slot = match cache.styles.iter().position(|(s, _)| *s == style) {
+            Some(i) => i,
+            None => {
+                cache.styles.push((style, HashMap::new()));
+                cache.styles.len() - 1
+            }
+        };
+        let measure = &mut self.measure;
+        segmented_positions(text, stops, |segment, ends, out| {
+            if let Some(widths) = cache.styles[slot].1.get(segment) {
+                out.extend_from_slice(widths);
+                return;
+            }
+            prefix_widths(measure, &style, segment, ends, out);
+            if cache.entries >= SEGMENT_CACHE_MAX {
+                for (_, map) in &mut cache.styles {
+                    map.clear();
+                }
+                cache.entries = 0;
+            }
+            cache.styles[slot]
+                .1
+                .insert(segment.to_owned(), out.clone().into_boxed_slice());
+            cache.entries += 1;
+        })
     }
 }
 
@@ -350,64 +528,6 @@ pub(crate) fn grapheme_around(text: &str, at: usize) -> (usize, usize) {
     if end <= at { (at, at) } else { (start, end) }
 }
 
-/// Ánh xạ chỉ số byte `byte` của chữ **đã vẽ** (`painted`, chuỗi của khung đã vẽ) sang ranh giới grapheme của chuỗi
-/// **hiện tại** `current` (state lúc sự kiện tới, có thể đã đổi sau lần vẽ đó: chữ vừa chèn hay xoá, app đổi giá trị,
-/// preedit được vẽ nhưng không thuộc chuỗi đã chốt).
-///
-/// Quy tắc (tiền tố và hậu tố chung dài nhất): gọi `p` là độ dài (byte) tiền tố chung, `s` là độ dài hậu tố chung
-/// (không chồng lên tiền tố). Đoạn `painted[p..len - s]` là phần đã vẽ mà không còn, `current[p..len - s]` là phần
-/// **chưa vẽ**.
-///
-/// - `byte ≤ p` (trong tiền tố chung): giữ nguyên;
-/// - hậu tố chung khác rỗng và `byte ≥ painted.len() − s` (bám vào một chữ đã vẽ còn nguyên ở hậu tố): cùng khoảng
-///   cách tới cuối chuỗi, `current.len() − (painted.len() − byte)`;
-/// - còn lại (trên phần đã bị thay, hay ở cuối chữ đã vẽ khi không có hậu tố chung): `p`, đầu phần thay đổi. Ví dụ đã
-///   vẽ `ab`, hiện tại `abx`: nhấn bên phải chữ đang thấy cho 2 (trước `x` chưa vẽ), không phải 3.
-///
-/// Kết quả được kẹp lùi về ranh giới grapheme của `current`; nếu việc kẹp rơi vào **trong** phần chưa vẽ (hậu tố bắt
-/// đầu giữa một grapheme của `current`) thì lấy ranh giới tại hoặc trước `p`. Vì vậy kết quả `r` luôn là ranh giới
-/// grapheme của `current`, `r ≤ p` hoặc (`s > 0` và `r ≥ current.len() − s`): không bao giờ nằm trong hay ngay sau
-/// phần chưa vẽ trừ khi bám vào chữ đã vẽ phía sau nó; `r` không giảm theo `byte`. Hai chuỗi bằng nhau thì là phép
-/// đồng nhất (trên ranh giới grapheme).
-pub(crate) fn map_painted_byte(painted: &str, current: &str, byte: usize) -> usize {
-    let mut byte = byte.min(painted.len());
-    while !painted.is_char_boundary(byte) {
-        byte -= 1;
-    }
-    let floor = |at: usize| grapheme_around(current, at).0;
-    if painted == current {
-        return floor(byte);
-    }
-    let prefix: usize = painted
-        .chars()
-        .zip(current.chars())
-        .take_while(|(a, b)| a == b)
-        .map(|(a, _)| a.len_utf8())
-        .sum();
-    let room = painted.len().min(current.len()) - prefix;
-    let mut suffix = 0;
-    for (a, b) in painted.chars().rev().zip(current.chars().rev()) {
-        if a != b || suffix + a.len_utf8() > room {
-            break;
-        }
-        suffix += a.len_utf8();
-    }
-    let unpainted_end = current.len() - suffix;
-    let mapped = if byte <= prefix {
-        byte
-    } else if suffix > 0 && byte >= painted.len() - suffix {
-        current.len() - (painted.len() - byte)
-    } else {
-        prefix
-    };
-    let snapped = floor(mapped);
-    if snapped > prefix && snapped < unpainted_end {
-        floor(prefix)
-    } else {
-        snapped
-    }
-}
-
 /// Chiều cao một dòng chữ của `style` (hệ số của engine; cỡ không hợp lệ: 0).
 pub(crate) fn line_height(style: &TextStyle) -> f32 {
     let h = style.size * LINE_HEIGHT_FACTOR;
@@ -418,29 +538,122 @@ pub(crate) fn line_height(style: &TextStyle) -> f32 {
 // Khung đã vẽ
 // ---------------------------------------------------------------------------------------------
 
-/// Khung đã vẽ của một ô: mọi thứ vẽ, hit-test chuột và vùng IME cần, tính **một lần** trước khi vẽ (toạ độ tuyệt đối).
+/// Cấu trúc của chữ đã vẽ khi có preedit: `shown` là vùng preedit trong chữ đã vẽ, `replaced` là vùng của chuỗi đã chốt
+/// (lúc vẽ) mà preedit che (vùng chọn; rỗng nếu không chọn gì). Chữ đã vẽ = `đã chốt[..replaced.start]` + preedit +
+/// `đã chốt[replaced.end..]`, và `shown.start == replaced.start`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PreeditSpan {
+    shown: Range<usize>,
+    replaced: Range<usize>,
+}
+
+/// Một lần sửa chuỗi đã chốt sau lần vẽ của khung: `trước[start..end_before]` được thay bằng `sau[start..end_after]`,
+/// phần còn lại giữ nguyên. Vùng bị thay lấy từ **chính lệnh sửa** ([`replaced_range`]) rồi được kiểm lại trên hai chuỗi
+/// ([`Splice::replacing`]): không đoán bằng tiền tố hay hậu tố chung, nên chữ lặp (`aaaa` chèn `a` ở byte 2) không làm
+/// lệch vị trí.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Splice {
+    start: usize,
+    end_before: usize,
+    end_after: usize,
+}
+
+/// Vùng của chuỗi đã chốt mà lệnh `command` (áp lên `before`, cho chuỗi dài `after_len` byte) thay thế, theo nghĩa của
+/// lệnh ở U8a: chèn thay vùng chọn (hay chèn tại con trỏ); xoá vùng chọn nếu có; không có vùng chọn thì xoá lùi bỏ phần
+/// ngay trước con trỏ, xoá tới bỏ phần ngay sau con trỏ (độ dài phần bị bỏ là chênh lệch độ dài).
+fn replaced_range(command: &EditCommand, before: &TextEditState, after_len: usize) -> Range<usize> {
+    let selection = before.selection();
+    if !selection.is_empty() || matches!(command, EditCommand::Insert(_)) {
+        return selection;
+    }
+    let caret = before.caret();
+    let removed = before.text().len().saturating_sub(after_len);
+    match command {
+        EditCommand::Backspace | EditCommand::DeleteWordBackward => {
+            caret.saturating_sub(removed)..caret
+        }
+        _ => caret..caret + removed,
+    }
+}
+
+impl Splice {
+    /// Lần sửa thay `before[replaced]` bằng phần tương ứng của `after`, nếu hai chuỗi đúng là như vậy (phần trước và
+    /// phần sau vùng bị thay giữ nguyên từng byte); `None` nếu không khớp (khi đó vị trí không được đoán).
+    pub(crate) fn replacing(before: &str, after: &str, replaced: Range<usize>) -> Option<Self> {
+        let Range {
+            start,
+            end: end_before,
+        } = replaced;
+        let tail = before.len().checked_sub(end_before)?;
+        let end_after = after.len().checked_sub(tail)?;
+        let same = start <= end_before
+            && start <= end_after
+            && before.get(..start)? == after.get(..start)?
+            && before.get(end_before..)? == after.get(end_after..)?;
+        same.then_some(Self {
+            start,
+            end_before,
+            end_after,
+        })
+    }
+
+    /// Vị trí `p` (byte của chuỗi trước lần sửa) trên chuỗi sau lần sửa: trước hay đúng đầu phần thay đổi: giữ (không bao
+    /// giờ nhảy qua chữ vừa chèn, chưa vẽ); trong phần bị thay: về đầu nó; từ cuối phần bị thay trở đi: dịch theo chênh
+    /// lệch độ dài. Không giảm theo `p`.
+    fn map(&self, p: usize) -> usize {
+        if p <= self.start {
+            p
+        } else if p >= self.end_before {
+            p - self.end_before + self.end_after
+        } else {
+            self.start
+        }
+    }
+
+    /// Độ dài chuỗi sau lần sửa, từ độ dài trước.
+    fn map_len(&self, len: usize) -> usize {
+        len - (self.end_before - self.start) + (self.end_after - self.start)
+    }
+}
+
+/// Số lần sửa nhiều nhất được nhớ giữa hai khung (vượt thì hit-test bị bỏ tới khung kế, xem [`TextFrames::hit`]).
+const MAX_SPLICES: usize = 4096;
+
+/// Khung đã vẽ của một ô: mọi thứ vẽ, hit-test và kéo chọn chuột, vùng IME cần, dựng **một lần** cho một lần vẽ (toạ độ
+/// tuyệt đối) và **bất biến** sau đó (không có setter). `UiApp` chỉ chốt nó khi lần vẽ dùng nó thành công.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct TextFrame {
     /// Kiểu chữ đã dùng để đo và vẽ.
-    pub(crate) style: TextStyle,
+    style: TextStyle,
+    /// Thế hệ chữ của UI lúc đo (dùng lại bảng `stops` chỉ khi không đổi).
+    generation: u64,
     /// Gốc dòng chữ (đã trừ độ lệch cuộn ngang).
-    pub(crate) origin: Point,
+    origin: Point,
     /// Chữ được vẽ: chuỗi có preedit chèn vào, hoặc chữ gợi ý.
-    pub(crate) shown: String,
+    shown: String,
     /// `shown` là chữ gợi ý.
-    pub(crate) placeholder: bool,
+    placeholder: bool,
+    /// Bảng vị trí con trỏ của chữ đã vẽ ([`TextFrame::painted`]); dùng chung (`Arc`) với khung trước khi chữ, kiểu chữ
+    /// và thế hệ chữ không đổi.
+    stops: Arc<CaretStops>,
+    /// Cấu trúc preedit của chữ đã vẽ (`None`: chữ đã vẽ là chuỗi đã chốt, hay chữ gợi ý).
+    preedit: Option<PreeditSpan>,
+    /// Độ dài (byte) của chuỗi đã chốt lúc vẽ.
+    committed_len: usize,
+    /// Độ lệch cuộn ngang đã chọn (ghi vào runtime khi khung được chốt).
+    scroll: f32,
     /// Vùng thấy được của chữ: vùng nội dung của ô giao clip của tổ tiên (rộng hoặc cao 0 khi ô bị cuộn khuất).
-    pub(crate) clip: Rect,
+    clip: Rect,
     /// Vùng mà vùng IME phải nằm trong: [`ime_bounds`] của clip của tổ tiên (không có thì vùng nội dung) và cửa sổ.
-    pub(crate) bounds: Rect,
+    bounds: Rect,
     /// Nền vùng chọn (chỉ khi ô đang focus và không có preedit).
-    pub(crate) selection: Vec<Rect>,
+    selection: Vec<Rect>,
     /// Gạch chân của preedit.
-    pub(crate) underline: Option<Rect>,
+    underline: Option<Rect>,
     /// Hộp con trỏ khi ô đang focus (kể cả lúc con trỏ đang ẩn vì nhấp nháy): nguồn của vùng IME.
-    pub(crate) caret: Option<Rect>,
+    caret: Option<Rect>,
     /// Con trỏ được vẽ ở khung này (đang focus, cửa sổ có focus, pha "hiện" của nhấp nháy).
-    pub(crate) caret_visible: bool,
+    caret_visible: bool,
 }
 
 /// Vùng mà vùng IME phải nằm trong. **Chính sách**: `region` (clip của tổ tiên, không có thì vùng nội dung của ô) giao
@@ -453,10 +666,26 @@ pub(crate) fn ime_bounds(region: Rect, window: Rect) -> Rect {
 }
 
 impl TextFrame {
-    /// Chuỗi hiển thị đã vẽ ở khung này (chuỗi có preedit chèn vào; rỗng khi đang hiện chữ gợi ý): chữ mà hit-test
-    /// chuột đo, cùng snapshot với `origin` và `style`.
-    pub(crate) fn painted(&self) -> &str {
+    /// Chuỗi hiển thị đã vẽ ở khung này (chuỗi có preedit chèn vào; rỗng khi đang hiện chữ gợi ý): chữ của bảng `stops`.
+    fn painted(&self) -> &str {
         if self.placeholder { "" } else { &self.shown }
+    }
+
+    /// Byte `b` (ranh giới của chữ đã vẽ) trên chuỗi đã chốt **lúc vẽ**, theo cấu trúc preedit: trước preedit giữ; trên
+    /// preedit về đầu hay cuối vùng bị che, đầu nào gần hơn (cách đều: đầu); sau preedit dịch theo chênh lệch độ dài.
+    fn to_committed(&self, b: usize) -> usize {
+        let Some(p) = &self.preedit else {
+            return b;
+        };
+        if b <= p.shown.start {
+            b
+        } else if b >= p.shown.end {
+            b - p.shown.end + p.replaced.end
+        } else if b - p.shown.start <= p.shown.end - b {
+            p.replaced.start
+        } else {
+            p.replaced.end
+        }
     }
 
     /// Vùng IME báo cho host: hộp con trỏ cắt vào vùng thấy được của chữ và vào `bounds` (luôn hữu hạn, nằm trong cửa
@@ -488,12 +717,20 @@ impl TextFrame {
             .clamp(bounds.origin.y, bounds.origin.y + bounds.size.height);
         Some(Rect::new(Point::new(x, y), Size::new(0.0, 0.0)))
     }
+
+    /// Độ lệch cuộn ngang đã chọn ở khung này.
+    pub(crate) fn scroll(&self) -> f32 {
+        self.scroll
+    }
 }
 
-/// Khung đã vẽ của mọi ô ở lần vẽ cuối, theo `WidgetId`.
+/// Khung đã vẽ của mọi ô ở lần vẽ **thành công** cuối (theo `WidgetId`), cùng các lần sửa chuỗi đã chốt của mỗi ô từ sau
+/// lần vẽ đó. Nguồn duy nhất của hit-test, kéo chọn, vị trí con trỏ, vùng IME và hộp chọn.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct TextFrames {
     frames: HashMap<WidgetId, TextFrame>,
+    /// Lần sửa từ sau lần vẽ, theo thứ tự; `None`: quá [`MAX_SPLICES`] lần (không còn đưa được vị trí sang chuỗi hiện tại).
+    edits: HashMap<WidgetId, Option<Vec<Splice>>>,
 }
 
 impl TextFrames {
@@ -503,6 +740,53 @@ impl TextFrames {
 
     pub(crate) fn insert(&mut self, id: WidgetId, frame: TextFrame) {
         self.frames.insert(id, frame);
+    }
+
+    /// Mọi khung (để chốt độ lệch cuộn).
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&WidgetId, &TextFrame)> {
+        self.frames.iter()
+    }
+
+    /// Ghi một lần sửa chuỗi đã chốt của ô `id` (sau lần vẽ của khung); `None` (lần sửa không khớp vùng của lệnh) hay quá
+    /// [`MAX_SPLICES`] lần: từ đây tới khung kế, nhấn và kéo trên ô bị bỏ.
+    pub(crate) fn record(&mut self, id: &WidgetId, splice: Option<Splice>) {
+        let entry = self
+            .edits
+            .entry(id.clone())
+            .or_insert_with(|| Some(Vec::new()));
+        match (entry.as_mut(), splice) {
+            (Some(list), Some(splice)) if list.len() < MAX_SPLICES => list.push(splice),
+            _ => *entry = None,
+        }
+    }
+
+    /// Ranh giới grapheme của chuỗi **hiện tại** `current` của ô `id` dưới điểm `at`, chỉ từ khung đã chốt: tìm nhị phân
+    /// trên bảng của chữ đã vẽ, đưa về chuỗi đã chốt lúc vẽ bằng cấu trúc preedit ([`TextFrame::to_committed`]), rồi qua
+    /// từng lần sửa từ sau lần vẽ ([`Splice::map`]); kẹp lùi về ranh giới grapheme của `current` (không lùi vào chữ vừa
+    /// chèn ở lần sửa cuối). `None` (sự kiện bị bỏ, không đoán): chưa có khung đã chốt (chưa vẽ, hay lần vẽ cuối lỗi), quá
+    /// nhiều lần sửa, hay độ dài suy ra không khớp `current`.
+    pub(crate) fn hit(&self, id: &WidgetId, current: &str, at: Point) -> Option<usize> {
+        let frame = self.frames.get(id)?;
+        let painted = frame.stops.hit_test(at.x - frame.origin.x);
+        let mut byte = frame.to_committed(painted);
+        let mut len = frame.committed_len;
+        let mut last = None;
+        if let Some(edits) = self.edits.get(id) {
+            for splice in edits.as_ref()? {
+                byte = splice.map(byte);
+                len = splice.map_len(len);
+                last = Some(splice);
+            }
+        }
+        if len != current.len() {
+            return None;
+        }
+        let floor = |at: usize| grapheme_around(current, at).0;
+        let snapped = floor(byte);
+        Some(match last {
+            Some(s) if snapped > s.start && snapped < s.end_after => floor(s.start),
+            _ => snapped,
+        })
     }
 }
 
@@ -533,17 +817,21 @@ pub(crate) struct FrameInput<'a> {
     pub(crate) window: Rect,
     /// Con trỏ được vẽ ở pha này (cửa sổ có focus và pha "hiện" của nhấp nháy).
     pub(crate) caret_on: bool,
+    /// Thế hệ chữ của UI (font đổi thì đo lại).
+    pub(crate) generation: u64,
 }
 
-/// Dựng khung đã vẽ của ô `id` (node `node` của layout) và ghi độ lệch cuộn ngang đã chọn vào runtime (setter
-/// `set_text_scroll_x`). Ô đang focus: độ lệch nhỏ nhất giữ con trỏ trong vùng nhìn, kẹp vào `[0, bề rộng chữ + con trỏ -
-/// vùng nhìn]`; ô không focus: 0 (hiện đầu chuỗi). Chỉ ô đang focus mới được đo (`metrics`), nên chi phí mỗi khung là
-/// O(1) lần đo cho mỗi ô không focus. `None` nếu vùng nội dung rỗng.
+/// Dựng khung đã vẽ của ô `id` (node `node` của layout), **không** đổi runtime (độ lệch cuộn đã chọn nằm trong khung,
+/// `UiApp` ghi nó khi chốt khung). Bảng vị trí con trỏ được dùng lại từ `previous` (khung đã chốt của ô) khi chữ đã vẽ,
+/// kiểu chữ và thế hệ chữ không đổi; không thì đo bằng `metrics` (một lời gọi). Ô đang focus: độ lệch nhỏ nhất giữ con
+/// trỏ trong vùng nhìn, kẹp vào `[0, bề rộng chữ + con trỏ - vùng nhìn]`; ô không focus: 0 (hiện đầu chuỗi). `None` nếu
+/// vùng nội dung rỗng.
 pub(crate) fn frame_of(
     id: &WidgetId,
     spec: &FrameSpec<'_>,
     node: &LayoutNode,
-    runtime: &mut UiRuntime,
+    runtime: &UiRuntime,
+    previous: Option<&TextFrame>,
     metrics: &mut dyn CaretMetrics,
     input: &FrameInput<'_>,
 ) -> Option<TextFrame> {
@@ -555,15 +843,32 @@ pub(crate) fn frame_of(
     let snap = |v: f32| snap_to_pixel(v, input.scale);
     let line_h = line_height(&style);
     let focused = runtime.focused() == Some(id) && !spec.disabled;
-    let edit = runtime.state(id).and_then(|s| s.edit.clone());
-    let (text, preedit_range) = edit
-        .as_ref()
-        .map_or_else(|| (String::new(), None), TextEditState::display);
+    let edit = runtime.state(id).and_then(|s| s.edit.as_ref());
+    let (text, preedit_range) = edit.map_or_else(|| (String::new(), None), TextEditState::display);
     let is_placeholder = text.is_empty();
+    let preedit = match (&preedit_range, edit) {
+        (Some(range), Some(edit)) => Some(PreeditSpan {
+            shown: range.clone(),
+            replaced: edit.selection(),
+        }),
+        _ => None,
+    };
+    let committed_len = edit.map_or(0, |e| e.text().len());
     let shown = if is_placeholder {
         spec.placeholder.to_owned()
     } else {
         text
+    };
+    let painted: &str = if is_placeholder { "" } else { &shown };
+    let stops = match previous {
+        Some(prev)
+            if prev.painted() == painted
+                && prev.style == style
+                && prev.generation == input.generation =>
+        {
+            Arc::clone(&prev.stops)
+        }
+        _ => Arc::new(CaretStops::measure(metrics, painted, &style)),
     };
     let text_y = snap(content.origin.y + ((content.size.height - line_h) / 2.0).max(0.0));
     let caret_w = caret_width(input.scale);
@@ -571,14 +876,12 @@ pub(crate) fn frame_of(
     let mut caret = None;
     let mut selection = Vec::new();
     let mut underline = None;
-    if focused && let Some(edit) = &edit {
-        // Chữ dùng để đo: chuỗi hiển thị thật (rỗng khi đang hiện chữ gợi ý: con trỏ ở đầu).
-        let measured: &str = if is_placeholder { "" } else { &shown };
+    if focused && let Some(edit) = edit {
         let caret_byte = match (&preedit_range, edit.preedit()) {
             (Some(range), Some(p)) => range.start + p.cursor.map_or(p.text.len(), |(_, end)| end),
             _ => edit.caret(),
         };
-        let x = metrics.caret_x(measured, &style, caret_byte.min(measured.len()));
+        let x = stops.x_at(caret_byte.min(painted.len()));
         let view = content.size.width;
         let stored = runtime.state(id).map_or(0.0, |s| s.text_scroll_x).max(0.0);
         scroll = if stored.is_finite() { stored } else { 0.0 };
@@ -588,7 +891,7 @@ pub(crate) fn frame_of(
         if x < scroll {
             scroll = x;
         }
-        let total = metrics.caret_x(measured, &style, measured.len());
+        let total = stops.width();
         scroll = scroll.clamp(0.0, (total + caret_w - view).max(0.0));
         let origin_x = snap(content.origin.x - scroll);
         caret = Some(Rect::new(
@@ -597,8 +900,8 @@ pub(crate) fn frame_of(
         ));
         match &preedit_range {
             Some(range) => {
-                let x0 = metrics.caret_x(measured, &style, range.start);
-                let x1 = metrics.caret_x(measured, &style, range.end);
+                let x0 = stops.x_at(range.start);
+                let x1 = stops.x_at(range.end);
                 underline = Some(Rect::new(
                     Point::new(origin_x + x0.min(x1), text_y + line_h - caret_w),
                     Size::new((x1 - x0).abs(), caret_w),
@@ -606,28 +909,30 @@ pub(crate) fn frame_of(
             }
             None => {
                 let range = edit.selection();
-                selection = metrics
-                    .selection_rects(measured, &style, range)
-                    .into_iter()
-                    .map(|r| {
-                        Rect::new(
-                            Point::new(origin_x + r.origin.x, text_y + r.origin.y),
-                            r.size,
-                        )
-                    })
-                    .collect();
+                if !range.is_empty() {
+                    let x0 = stops.x_at(range.start);
+                    let x1 = stops.x_at(range.end);
+                    selection.push(Rect::new(
+                        Point::new(origin_x + x0.min(x1), text_y),
+                        Size::new((x1 - x0).abs(), line_h),
+                    ));
+                }
             }
         }
     }
-    runtime.set_text_scroll_x(id, scroll);
     let origin = Point::new(snap(content.origin.x - scroll), text_y);
     let clip = node.clip.map_or(content, |c| intersect(c, content));
     let bounds = ime_bounds(node.clip.unwrap_or(content), input.window);
     Some(TextFrame {
         style,
+        generation: input.generation,
         origin,
         shown,
         placeholder: is_placeholder,
+        stops,
+        preedit,
+        committed_len,
+        scroll,
         clip,
         bounds,
         selection,
@@ -698,30 +1003,15 @@ fn is_plain(modifiers: Modifiers) -> bool {
     !modifiers.ctrl && !modifiers.alt && !modifiers.logo
 }
 
-/// Ranh giới grapheme của chuỗi **hiện tại** `current` dưới điểm `at`. Chỉ đọc **một** snapshot nhất quán: khung đã
-/// vẽ `frame` (chữ đã vẽ, kiểu chữ, gốc chữ đã trừ độ lệch cuộn ngang, cùng một lần vẽ), nên hit-test theo đúng hình
-/// người dùng đang thấy kể cả khi state đã đổi mà chưa vẽ lại (chữ vừa chèn trước `RedrawRequested`, app đổi giá trị,
-/// preedit). Chỉ số trên chữ đã vẽ được đưa sang `current` bằng [`map_painted_byte`]. Chưa vẽ lần nào thì `None`.
-fn hit(
-    frame: Option<&TextFrame>,
-    metrics: &mut dyn CaretMetrics,
-    current: &str,
-    at: Point,
-) -> Option<usize> {
-    let f = frame?;
-    let painted = f.painted();
-    let byte = metrics.hit_test(painted, &f.style, at.x - f.origin.x);
-    Some(map_painted_byte(painted, current, byte))
-}
-
-/// Áp một đầu vào lên ô `id` (mô tả `spec`, khung đã vẽ `frame` cho hit-test chuột): đổi state qua setter `set_edit`,
-/// trả thông điệp. Chỗ **duy nhất** gọi `on_change`, và chỉ khi chuỗi đã chốt đổi.
+/// Áp một đầu vào lên ô `id` (mô tả `spec`): đổi state qua setter `set_edit`, trả thông điệp. Chỗ **duy nhất** gọi
+/// `on_change`, và chỉ khi chuỗi đã chốt đổi. Nhấn và kéo chuột chỉ đọc khung đã chốt của ô ([`TextFrames::hit`], không
+/// đo chữ); mỗi lần chuỗi đã chốt đổi được ghi vào `frames` ([`TextFrames::record`], neo tại chỗ sửa) để lần nhấn tới
+/// trước khung kế vẫn theo đúng chữ đang thấy.
 pub(crate) fn respond<Msg: Clone>(
     spec: &TextInput<Msg>,
     id: &WidgetId,
     runtime: &mut UiRuntime,
-    frame: Option<&TextFrame>,
-    metrics: &mut dyn CaretMetrics,
+    frames: &mut TextFrames,
     event: TextEvent,
 ) -> Response<Msg> {
     let Some(mut edit) = runtime.state(id).and_then(|s| s.edit.clone()) else {
@@ -753,19 +1043,41 @@ pub(crate) fn respond<Msg: Clone>(
         TextEvent::Preedit(preedit) => Some(EditCommand::SetPreedit(preedit)),
         TextEvent::ImeEnded => Some(EditCommand::ClearPreedit),
         TextEvent::Press { at, extend } => {
-            hit(frame, metrics, edit.text(), at).map(|byte| EditCommand::SetCaret {
-                byte,
-                select: extend,
-            })
+            frames
+                .hit(id, edit.text(), at)
+                .map(|byte| EditCommand::SetCaret {
+                    byte,
+                    select: extend,
+                })
         }
-        TextEvent::Drag { at } => hit(frame, metrics, edit.text(), at)
+        TextEvent::Drag { at } => frames
+            .hit(id, edit.text(), at)
             .map(|byte| EditCommand::SetCaret { byte, select: true }),
     };
     let Some(command) = command else {
         return Response::nothing();
     };
+    let edited_range = matches!(
+        command,
+        EditCommand::Insert(_)
+            | EditCommand::Backspace
+            | EditCommand::Delete
+            | EditCommand::DeleteWordBackward
+            | EditCommand::DeleteWordForward
+    )
+    .then(|| command.clone());
     let outcome = edit.apply(command);
     let committed = outcome.text_changed.then(|| edit.text().to_owned());
+    if outcome.text_changed
+        && let Some(before) = runtime.state(id).and_then(|s| s.edit.as_ref())
+    {
+        // Chỉ lệnh sửa chữ đổi được chuỗi đã chốt; vùng bị thay lấy từ lệnh và được kiểm lại trên hai chuỗi.
+        let splice = edited_range.and_then(|command| {
+            let range = replaced_range(&command, before, edit.text().len());
+            Splice::replacing(before.text(), edit.text(), range)
+        });
+        frames.record(id, splice);
+    }
     let repaint = runtime.set_edit(id, Some(edit));
     Response {
         messages: committed
@@ -775,18 +1087,6 @@ pub(crate) fn respond<Msg: Clone>(
         repaint,
         edited: outcome.text_changed || outcome.caret_moved || outcome.preedit_changed,
     }
-}
-
-/// Ô `id` mất focus: huỷ preedit (IME không còn soạn vào nó). `true` nếu state đổi.
-pub(crate) fn blurred(runtime: &mut UiRuntime, id: &WidgetId) -> bool {
-    let Some(mut edit) = runtime.state(id).and_then(|s| s.edit.clone()) else {
-        return false;
-    };
-    if edit.preedit().is_none() {
-        return false;
-    }
-    edit.apply(EditCommand::ClearPreedit);
-    runtime.set_edit(id, Some(edit))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -815,8 +1115,6 @@ impl Default for CaretBlink {
 /// Việc [`CaretBlink::sync`] yêu cầu người gọi làm.
 #[derive(Debug, Default)]
 pub(crate) struct BlinkSync {
-    /// Ô vừa mất focus (để huỷ preedit của nó).
-    pub(crate) blurred: Option<WidgetId>,
     /// Hẹn cũ cần huỷ ở host (huỷ **trước** khi hẹn mới được tạo).
     pub(crate) cancel: Option<TimerId>,
     /// Cần hẹn mới (người gọi đặt hẹn rồi báo lại bằng [`CaretBlink::scheduled`]).
@@ -853,8 +1151,9 @@ impl CaretBlink {
     ) -> BlinkSync {
         let mut out = BlinkSync::default();
         let mut reset = reset;
+        // Đổi chủ: con trỏ hiện lại ngay. Preedit của ô vừa mất focus đã bị huỷ ngay lúc focus đổi (`UiRuntime::set_focus`).
         if self.owner != focused {
-            out.blurred = std::mem::replace(&mut self.owner, focused);
+            self.owner = focused;
             reset = true;
         }
         let active = self.owner.is_some() && window_focused && !period.is_zero();
@@ -1009,9 +1308,14 @@ mod tests {
     fn frame(caret: Rect, clip: Rect, bounds: Rect) -> TextFrame {
         TextFrame {
             style: TextStyle::new(14.0),
+            generation: 0,
             origin: Point::new(0.0, 0.0),
             shown: String::new(),
             placeholder: false,
+            stops: Arc::new(CaretStops::empty()),
+            preedit: None,
+            committed_len: 0,
+            scroll: 0.0,
             clip,
             bounds,
             selection: Vec::new(),
@@ -1231,96 +1535,11 @@ mod tests {
         assert!(b.sync(Some(a.clone()), true, period, false).schedule);
         assert!(b.scheduled(None), "từ chối: vẽ lại ở pha hiện");
         assert!(b.visible());
-        // Mất focus: báo ô vừa mất focus.
+        // Mất focus: huỷ hẹn, không hẹn.
+        b.sync(Some(a), true, period, false);
+        b.scheduled(Some(timer(3)));
         let out = b.sync(None, true, period, false);
-        assert_eq!(out.blurred, Some(a));
-    }
-
-    /// `(p, s)` của [`map_painted_byte`], tính lại độc lập theo ký tự.
-    fn common(painted: &str, current: &str) -> (usize, usize) {
-        let (a, b): (Vec<char>, Vec<char>) = (painted.chars().collect(), current.chars().collect());
-        let mut p = 0;
-        while p < a.len() && p < b.len() && a[p] == b[p] {
-            p += 1;
-        }
-        let mut s = 0;
-        while s < a.len() - p && s < b.len() - p && a[a.len() - 1 - s] == b[b.len() - 1 - s] {
-            s += 1;
-        }
-        let bytes = |cs: &[char]| cs.iter().map(|c| c.len_utf8()).sum::<usize>();
-        (bytes(&a[..p]), bytes(&a[a.len() - s..]))
-    }
-
-    #[test]
-    fn map_painted_byte_examples() {
-        // Lỗi r3: đã vẽ "ab", hiện tại "abx": bên phải chữ đang thấy là 2, không phải 3.
-        assert_eq!(map_painted_byte("ab", "abx", 2), 2);
-        assert_eq!(map_painted_byte("ab", "abx", 99), 2);
-        // Chèn đầu: bám hậu tố chung.
-        assert_eq!(map_painted_byte("ab", "xab", 1), 2);
-        assert_eq!(map_painted_byte("ab", "xab", 2), 3);
-        // Thay toàn bộ: không có gì để bám, về 0.
-        assert_eq!(map_painted_byte("abcd", "ABCDX", 4), 0);
-        // Preedit đã vẽ ("xy" chèn ở 2): trên preedit về chỗ chèn, sau preedit bám phần sau.
-        assert_eq!(map_painted_byte("abxycd", "abcd", 3), 2);
-        assert_eq!(map_painted_byte("abxycd", "abcd", 5), 3);
-        // Tiền tố chung kết thúc giữa một grapheme của chuỗi hiện tại ("e" rồi dấu tổ hợp): lùi về đầu grapheme.
-        assert_eq!(map_painted_byte("e", "e\u{0301}", 1), 0);
-        assert_eq!(map_painted_byte("ae", "ae\u{0301}b", 2), 1);
-        // Byte giữa một ký tự của chữ đã vẽ (bản đo của host trả bậy): lùi về ranh giới ký tự.
-        assert_eq!(map_painted_byte("ệa", "ệa", 1), 0);
-        // Chưa vẽ gì (chữ gợi ý): mọi vị trí về đầu chuỗi hiện tại.
-        assert_eq!(map_painted_byte("", "abc", 0), 0);
-    }
-
-    /// Mọi cặp chuỗi ngắn trên một bảng có dấu tổ hợp, ZWJ, chữ nhiều byte, mọi byte: kết quả là ranh giới grapheme của
-    /// chuỗi hiện tại, không nằm trong (hay ngay sau) phần chưa vẽ trừ khi bám hậu tố chung, không giảm theo byte, và
-    /// là phép đồng nhất khi hai chuỗi bằng nhau.
-    #[test]
-    fn map_painted_byte_lands_on_a_current_boundary_outside_unpainted_text() {
-        const PIECES: [&str; 6] = ["a", "e", "\u{0301}", "ệ", "\u{200D}", "\u{1F468}"];
-        let mut words = vec![String::new()];
-        for _ in 0..3 {
-            let mut next = Vec::new();
-            for w in &words {
-                for p in PIECES {
-                    next.push(format!("{w}{p}"));
-                }
-            }
-            words.extend(next.clone());
-            words.dedup();
-            if words.len() > 300 {
-                break;
-            }
-        }
-        words.sort();
-        words.dedup();
-        for painted in &words {
-            for current in &words {
-                let (p, s) = common(painted, current);
-                let mut last = 0;
-                for byte in 0..=painted.len() + 1 {
-                    let r = map_painted_byte(painted, current, byte);
-                    assert_eq!(
-                        text_index::is_grapheme_boundary(current, r),
-                        Ok(true),
-                        "{painted:?} → {current:?} @ {byte}: {r}"
-                    );
-                    assert!(
-                        r <= p || (s > 0 && r >= current.len() - s),
-                        "{painted:?} → {current:?} @ {byte}: {r} (p {p}, s {s})"
-                    );
-                    assert!(r >= last, "không giảm: {painted:?} → {current:?} @ {byte}");
-                    last = r;
-                    if painted == current
-                        && byte <= painted.len()
-                        && text_index::is_grapheme_boundary(painted, byte) == Ok(true)
-                    {
-                        assert_eq!(r, byte, "đồng nhất: {painted:?} @ {byte}");
-                    }
-                }
-            }
-        }
+        assert!(out.cancel.is_some() && !out.schedule);
     }
 
     /// Tách cục bộ cho đúng kết quả của phép tách cả chuỗi tại mọi byte: dấu tổ hợp (cả chuỗi dài), cờ (cặp ký hiệu
@@ -1361,33 +1580,104 @@ mod tests {
         }
     }
 
-    /// Hit-test mặc định (tìm nhị phân, tách grapheme cục bộ) cho đúng kết quả của phép quét tuyến tính mọi ranh giới.
+    /// Ranh giới grapheme một lượt cho đúng kết quả của phép tách cả chuỗi.
     #[test]
-    fn default_hit_test_matches_a_linear_scan() {
-        let mut m = MeasureCaret(crate::layouts::FixedAdvanceMeasure::new(0.5));
-        let style = TextStyle::new(14.0);
+    fn grapheme_boundaries_match_the_whole_string_segmentation() {
+        let long_marks = format!("a{}b", "\u{0301}".repeat(50));
         for text in [
             "",
             "a",
-            "e\u{0301}bc",
-            "Tiê\u{0301}ng Viê\u{0323}t",
-            "\u{1F468}\u{200D}\u{1F469}x",
+            "e\u{0302}\u{0301}x",
+            "\u{1F1FB}\u{1F1F3}\u{1F1EF}",
+            "x\u{1F468}\u{200D}\u{1F469}y",
+            "a\r\nb",
+            long_marks.as_str(),
         ] {
-            let bounds: Vec<usize> = (0..=text_index::grapheme_count(text))
+            let expected: Vec<usize> = (0..=text_index::grapheme_count(text))
                 .map(|k| text_index::grapheme_to_byte(text, k).expect("trong chuỗi"))
                 .collect();
-            for i in -4..(text.chars().count() as i32 * 4 + 8) {
-                let x = i as f32 * 1.75;
-                let mut best = 0;
-                for &b in &bounds {
-                    let bx = m.caret_x(text, &style, b);
-                    if (x - bx).abs() < (x - m.caret_x(text, &style, best)).abs() {
-                        best = b;
+            assert_eq!(grapheme_boundaries(text), expected, "{text:?}");
+        }
+    }
+
+    fn stops(xs: &[f32]) -> CaretStops {
+        CaretStops::from_parts((0..xs.len()).collect(), xs)
+    }
+
+    /// Codex r4 #5: tie-break đã công bố trên bảng có vị trí trùng (grapheme rộng 0): `[0, 7, 7, 14]` cho `abc`, tại
+    /// x = 7 là ranh giới nhỏ nhất của dãy trùng (1), không phải 2; cách đều hai ranh giới: ranh giới trước.
+    #[test]
+    fn hit_test_prefers_the_smallest_boundary_of_equal_positions_and_the_earlier_on_ties() {
+        let t = stops(&[0.0, 7.0, 7.0, 14.0]);
+        assert_eq!(t.hit_test(7.0), 1, "dãy trùng: nhỏ nhất");
+        assert_eq!(t.hit_test(6.9), 1);
+        assert_eq!(t.hit_test(3.5), 0, "cách đều 0 và 7: trước");
+        assert_eq!(t.hit_test(3.6), 1);
+        assert_eq!(
+            t.hit_test(10.5),
+            1,
+            "cách đều 7 (dãy 1..=2) và 14: trước, đầu dãy"
+        );
+        assert_eq!(t.hit_test(10.6), 3);
+        assert_eq!(t.hit_test(-1.0), 0);
+        assert_eq!(t.hit_test(f32::NAN), 0);
+        assert_eq!(t.hit_test(99.0), 3);
+        // Grapheme rộng 0 ở đầu: x = 0 là ranh giới 0.
+        assert_eq!(stops(&[0.0, 0.0, 7.0]).hit_test(0.0), 0);
+        // Chuỗi rỗng.
+        assert_eq!(CaretStops::empty().hit_test(5.0), 0);
+    }
+
+    /// Hit-test trên bảng (tìm nhị phân) bằng phép quét tuyến tính: khoảng cách nhỏ nhất, chỉ số nhỏ nhất khi bằng (tức
+    /// đầu dãy trùng và ranh giới trước khi cách đều), trên mọi bảng không giảm ngắn có giá trị trùng.
+    #[test]
+    fn hit_test_matches_a_linear_scan_on_tables_with_repeats() {
+        let values = [0.0, 3.0, 7.0];
+        for len in 1..=5 {
+            let mut idx = vec![0usize; len];
+            loop {
+                let mut xs: Vec<f32> = idx.iter().map(|&i| values[i]).collect();
+                xs.sort_by(f32::total_cmp);
+                let t = stops(&xs);
+                for k in -4..40 {
+                    let x = k as f32 * 0.25;
+                    if x > xs[len - 1] {
+                        assert_eq!(t.hit_test(x), len - 1);
+                        continue;
                     }
+                    let mut best = 0;
+                    for (i, v) in xs.iter().enumerate() {
+                        if (x - v).abs() < (x - xs[best]).abs() {
+                            best = i;
+                        }
+                    }
+                    assert_eq!(t.hit_test(x), best, "{xs:?} @ {x}");
                 }
-                assert_eq!(m.hit_test(text, &style, x), best, "{text:?} @ {x}");
+                let mut d = 0;
+                while d < len && idx[d] == values.len() - 1 {
+                    idx[d] = 0;
+                    d += 1;
+                }
+                if d == len {
+                    break;
+                }
+                idx[d] += 1;
             }
         }
+    }
+
+    /// Bảng được làm sạch: không hữu hạn → giá trị trước, âm hay giảm → nâng lên, thiếu → giá trị cuối.
+    #[test]
+    fn caret_stops_are_finite_nonnegative_and_nondecreasing() {
+        let t = CaretStops::from_parts(vec![0, 1, 2, 3, 4], &[-3.0, 5.0, f32::NAN, 2.0]);
+        assert_eq!(t.xs, vec![0.0, 5.0, 5.0, 5.0, 5.0]);
+        assert_eq!(t.x_at(0), 0.0);
+        assert_eq!(t.x_at(1), 5.0);
+        assert_eq!(t.width(), 5.0);
+    }
+
+    fn fixed() -> MeasureCaret<crate::layouts::FixedAdvanceMeasure> {
+        MeasureCaret(crate::layouts::FixedAdvanceMeasure::new(0.5))
     }
 
     /// Bản đo bỏ khoảng trắng cuối chuỗi.
@@ -1399,29 +1689,249 @@ mod tests {
         }
     }
 
+    /// Bản đo theo đoạn cho đúng bề rộng tiền tố (7 dp mỗi ký tự) tại mọi ranh giới, kể cả qua chỗ cắt đoạn (khoảng
+    /// trắng, 32 grapheme liền) và với bản đo bỏ khoảng trắng cuối.
     #[test]
-    fn measure_caret_counts_trailing_spaces_and_hit_tests_to_the_nearest_boundary() {
-        let mut m = MeasureCaret(crate::layouts::FixedAdvanceMeasure::new(0.5));
+    fn segmented_measure_caret_matches_prefix_widths() {
         let style = TextStyle::new(14.0);
-        assert_eq!(m.caret_x("ab ", &style, 3), 21.0);
-        assert_eq!(m.caret_x("ab ", &style, 0), 0.0);
-        // Bản đo bỏ khoảng trắng cuối dòng (như bố cục chữ thật): dấu cách cuối vẫn đẩy con trỏ đi.
-        let mut trimming = MeasureCaret(Trimming(crate::layouts::FixedAdvanceMeasure::new(0.5)));
-        assert_eq!(trimming.caret_x("ab ", &style, 2), 14.0);
-        assert_eq!(trimming.caret_x("ab ", &style, 3), 21.0);
-        assert_eq!(trimming.caret_x("a  ", &style, 3), 21.0);
-        // Byte giữa một ký tự nhiều byte: lùi về ranh giới ký tự.
-        assert_eq!(m.caret_x("ệa", &style, 1), 0.0);
-        let text = "e\u{0301}bc";
-        assert_eq!(m.hit_test(text, &style, -5.0), 0);
-        assert_eq!(m.hit_test(text, &style, f32::NAN), 0);
-        // "e" + dấu là một grapheme (2 char = 14 dp): 6 dp gần 0, 8 dp gần 14 (byte 3).
-        assert_eq!(m.hit_test(text, &style, 6.0), 0);
-        assert_eq!(m.hit_test(text, &style, 8.0), 3);
-        assert_eq!(m.hit_test(text, &style, 999.0), text.len());
+        let long = "x".repeat(70);
+        let words = "Tiê\u{0301}ng Viê\u{0323}t  ab ".repeat(5);
+        for text in [
+            "",
+            "ab ",
+            "a  ",
+            "e\u{0301}bc",
+            long.as_str(),
+            words.as_str(),
+        ] {
+            let expected: Vec<f32> = grapheme_boundaries(text)
+                .iter()
+                .map(|&b| text[..b].chars().count() as f32 * 7.0)
+                .collect();
+            let t = CaretStops::measure(&mut fixed(), text, &style);
+            assert_eq!(t.xs, expected, "{text:?}");
+            let mut trimming =
+                MeasureCaret(Trimming(crate::layouts::FixedAdvanceMeasure::new(0.5)));
+            let t = CaretStops::measure(&mut trimming, text, &style);
+            assert_eq!(t.xs, expected, "bỏ khoảng trắng cuối: {text:?}");
+        }
+        let t = CaretStops::measure(&mut fixed(), "e\u{0301}bc", &style);
+        assert_eq!(t.boundaries(), &[0, 3, 4, 5]);
+        // "e" + dấu là một grapheme (2 ký tự = 14 dp): 6 dp gần 0, 8 dp gần 14 (byte 3).
+        assert_eq!(t.hit_test(6.0), 0);
+        assert_eq!(t.hit_test(8.0), 3);
+    }
+
+    /// Đếm lần đo của một `TextMeasure`.
+    struct Counting(usize);
+
+    impl TextMeasure for Counting {
+        fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+            self.0 += 1;
+            crate::layouts::FixedAdvanceMeasure::new(0.5).measure(text, style)
+        }
+    }
+
+    /// Bản đo mặc định của `UiApp` nhớ bề rộng đoạn: đo lại chuỗi chỉ đo đoạn mới; đổi thế hệ chữ thì đo lại hết.
+    #[test]
+    fn cached_measure_caret_measures_only_new_segments() {
+        let style = TextStyle::new(14.0);
+        let text = "Tiê\u{0301}ng Viê\u{0323}t ".repeat(50);
+        let mut cache = SegmentWidths::default();
+        let run = |text: &str, generation: u64, cache: &mut SegmentWidths| {
+            let mut m = CachedMeasureCaret {
+                measure: Counting(0),
+                cache,
+                generation,
+            };
+            let t = CaretStops::measure(&mut m, text, &style);
+            (t, m.measure.0)
+        };
+        let (first, n1) = run(&text, 0, &mut cache);
+        assert!(n1 > 0 && n1 < 20, "hai đoạn khác nhau: {n1} lần đo");
+        let (again, n2) = run(&text, 0, &mut cache);
+        assert_eq!((again, n2), (first.clone(), 0), "đoạn đã nhớ: không đo");
+        let edited = format!("{text}xyz");
+        let (_, n3) = run(&edited, 0, &mut cache);
+        assert!(n3 > 0 && n3 <= 4, "chỉ đoạn mới: {n3}");
+        let (fresh, n4) = run(&text, 1, &mut cache);
+        assert_eq!(fresh, first);
+        assert_eq!(n4, n1, "thế hệ chữ đổi: đo lại");
+    }
+
+    /// Khung của chữ đã vẽ `shown` (7 dp mỗi ký tự, gốc 0) với cấu trúc preedit `(vùng trong chữ đã vẽ, vùng bị che)`.
+    fn painted_frame(
+        shown: &str,
+        preedit: Option<(Range<usize>, Range<usize>)>,
+        committed_len: usize,
+    ) -> TextFrame {
+        let style = TextStyle::new(14.0);
+        let mut f = frame(
+            rect(0.0, 0.0, 1.0, 17.5),
+            rect(0.0, 0.0, 999.0, 30.0),
+            rect(0.0, 0.0, 999.0, 30.0),
+        );
+        f.shown = shown.to_owned();
+        f.stops = Arc::new(CaretStops::measure(&mut fixed(), shown, &style));
+        f.preedit = preedit.map(|(shown, replaced)| PreeditSpan { shown, replaced });
+        f.committed_len = committed_len;
+        f
+    }
+
+    fn frames_of(f: TextFrame) -> (TextFrames, WidgetId) {
+        let id = WidgetId::root().positional_child(0);
+        let mut frames = TextFrames::default();
+        frames.insert(id.clone(), f);
+        (frames, id)
+    }
+
+    /// Byte (chuỗi hiện tại `current`) của lần nhấn tại ranh giới thứ `chars` ký tự của chữ đã vẽ.
+    fn press(frames: &TextFrames, id: &WidgetId, current: &str, chars: usize) -> Option<usize> {
+        frames.hit(id, current, Point::new(chars as f32 * 7.0 + 1.0, 5.0))
+    }
+
+    /// Codex r4 #2: chuỗi đã chốt `aaaa`, preedit `a` ở mọi vị trí `k` (khung hiện `aaaaa`): nhấn ngay sau preedit là `k`
+    /// trên chuỗi đã chốt (ánh xạ tiền tố chung cũ cho `k + 1` khi `k < 4`); trước preedit giữ, sau dịch lùi 1.
+    #[test]
+    fn repeated_letters_around_a_preedit_map_through_the_structure() {
+        for k in 0..=4 {
+            let (frames, id) = painted_frame("aaaaa", Some((k..k + 1, k..k)), 4).pipe(frames_of);
+            for b in 0..=5 {
+                let expected = if b <= k { b } else { b - 1 };
+                assert_eq!(
+                    press(&frames, &id, "aaaa", b),
+                    Some(expected),
+                    "preedit tại {k}, nhấn {b}"
+                );
+            }
+        }
+    }
+
+    /// Preedit che vùng chọn (`bc` của `abcd` thay bằng `xyz`): trên preedit về đầu/cuối vùng bị che, gần hơn.
+    #[test]
+    fn a_preedit_over_a_selection_maps_to_the_ends_of_the_replaced_range() {
+        let (frames, id) = painted_frame("axyzd", Some((1..4, 1..3)), 4).pipe(frames_of);
+        let got: Vec<_> = (0..=5).map(|b| press(&frames, &id, "abcd", b)).collect();
+        assert_eq!(got, [0, 1, 1, 3, 3, 4].map(Some));
+        // Preedit trùng chữ xung quanh (`ab` chèn giữa `abab`).
+        let (frames, id) = painted_frame("ababab", Some((2..4, 2..2)), 4).pipe(frames_of);
+        let got: Vec<_> = (0..=6).map(|b| press(&frames, &id, "abab", b)).collect();
+        assert_eq!(got, [0, 1, 2, 2, 2, 3, 4].map(Some));
+    }
+
+    /// Telex: `Tiếng ` đã chốt, preedit `việt` (NFD, dấu tổ hợp) ở cuối: sau preedit là cuối chuỗi đã chốt; trên preedit về
+    /// đầu hay cuối gần hơn; mọi kết quả là ranh giới grapheme.
+    #[test]
+    fn a_telex_preedit_maps_to_its_insertion_point() {
+        let committed = "Tiê\u{0301}ng ";
+        let preedit = "vie\u{0302}\u{0323}t";
+        let shown = format!("{committed}{preedit}");
+        let at = committed.len();
+        let (frames, id) =
+            painted_frame(&shown, Some((at..shown.len(), at..at)), at).pipe(frames_of);
+        let chars = shown.chars().count();
+        assert_eq!(press(&frames, &id, committed, chars), Some(at));
+        assert_eq!(press(&frames, &id, committed, 7), Some(at), "đầu preedit");
+        assert_eq!(press(&frames, &id, committed, 8), Some(at), "gần đầu");
         assert_eq!(
-            m.selection_rects(text, &style, 3..5),
-            vec![Rect::new(Point::new(14.0, 0.0), Size::new(14.0, 17.5))]
+            press(&frames, &id, committed, chars - 1),
+            Some(at),
+            "gần cuối: cùng chỗ chèn"
+        );
+        for c in 0..=chars + 2 {
+            let r = press(&frames, &id, committed, c).expect("có khung");
+            assert_eq!(
+                text_index::is_grapheme_boundary(committed, r),
+                Ok(true),
+                "{c}"
+            );
+        }
+    }
+
+    /// Vùng bị thay lấy từ lệnh (không từ tiền tố chung), kể cả với chữ lặp; lần sửa không khớp vùng đó thì `None`.
+    #[test]
+    fn splices_come_from_the_command_and_are_checked() {
+        let at = |text: &str, caret: usize, anchor: usize| {
+            let mut e = TextEditState::new(text);
+            e.apply(EditCommand::SetCaret {
+                byte: anchor,
+                select: false,
+            });
+            e.apply(EditCommand::SetCaret {
+                byte: caret,
+                select: true,
+            });
+            e
+        };
+        let splice = |command: EditCommand, before: &TextEditState| {
+            let mut after = before.clone();
+            after.apply(command.clone());
+            let range = replaced_range(&command, before, after.text().len());
+            Splice::replacing(before.text(), after.text(), range).expect("khớp")
+        };
+        // Chèn `a` ở byte 2 của `aaaa` (tiền tố chung là 4: đoán theo nó sẽ đặt lần sửa ở cuối).
+        let ins = splice(EditCommand::Insert("a".into()), &at("aaaa", 2, 2));
+        assert_eq!((ins.start, ins.end_before, ins.end_after), (2, 2, 3));
+        assert_eq!(
+            (0..=4).map(|p| ins.map(p)).collect::<Vec<_>>(),
+            [0, 1, 2, 4, 5]
+        );
+        // Xoá lùi ở byte 2 của `aaaa`.
+        let del = splice(EditCommand::Backspace, &at("aaaa", 2, 2));
+        assert_eq!((del.start, del.end_before, del.end_after), (1, 2, 1));
+        assert_eq!(
+            (0..=4).map(|p| del.map(p)).collect::<Vec<_>>(),
+            [0, 1, 1, 2, 3]
+        );
+        // Xoá tới ở byte 1 của `abab`.
+        let fwd = splice(EditCommand::Delete, &at("abab", 1, 1));
+        assert_eq!((fwd.start, fwd.end_before, fwd.end_after), (1, 2, 1));
+        // Thay vùng chọn `xb` bằng `yyb`: cả vùng chọn bị thay (dù `b` cuối trùng).
+        let mut sel = at("axbc", 3, 1);
+        let rep = splice(EditCommand::Insert("yyb".into()), &sel);
+        assert_eq!((rep.start, rep.end_before, rep.end_after), (1, 3, 4));
+        assert_eq!(rep.map(2), 1, "giữa vùng bị thay: về đầu nó");
+        assert_eq!(rep.map_len(4), 5);
+        // Xoá vùng chọn.
+        sel = at("axbc", 1, 3);
+        let cut = splice(EditCommand::Backspace, &sel);
+        assert_eq!((cut.start, cut.end_before, cut.end_after), (1, 3, 1));
+        // Không khớp: không đoán.
+        assert_eq!(Splice::replacing("abcd", "xbcd", 1..2), None);
+        assert_eq!(Splice::replacing("ab", "abc", 3..3), None);
+    }
+
+    /// Chữ vừa gõ trước khung kế, chữ lặp: khung `aaaa`, chèn `a` ở byte 2: nhấn trên chữ đã vẽ theo đúng chữ đó.
+    #[test]
+    fn a_press_on_a_stale_frame_follows_the_recorded_edits() {
+        let (mut frames, id) = painted_frame("aaaa", None, 4).pipe(frames_of);
+        frames.record(&id, Splice::replacing("aaaa", "aaaaa", 2..2));
+        let got: Vec<_> = (0..=4).map(|b| press(&frames, &id, "aaaaa", b)).collect();
+        assert_eq!(got, [0, 1, 2, 4, 5].map(Some));
+        // Độ dài suy ra không khớp chuỗi hiện tại: bỏ (không đoán).
+        assert_eq!(press(&frames, &id, "aaaaaa", 1), None);
+        // Quá nhiều lần sửa: bỏ tới khung kế.
+        for _ in 0..MAX_SPLICES {
+            frames.record(&id, Splice::replacing("a", "a", 0..0));
+        }
+        assert_eq!(press(&frames, &id, "aaaaa", 1), None);
+        // Lần sửa không khớp lệnh: bỏ tới khung kế.
+        let (mut frames, id) = painted_frame("aaaa", None, 4).pipe(frames_of);
+        frames.record(&id, None);
+        assert_eq!(press(&frames, &id, "aaaa", 1), None);
+        // Chưa có khung: bỏ.
+        assert_eq!(
+            TextFrames::default().hit(&id, "a", Point::new(0.0, 0.0)),
+            None
         );
     }
+
+    /// Gọi `f(self)` (đọc thẳng hàng trong test).
+    trait Pipe: Sized {
+        fn pipe<R>(self, f: impl FnOnce(Self) -> R) -> R {
+            f(self)
+        }
+    }
+
+    impl<T> Pipe for T {}
 }

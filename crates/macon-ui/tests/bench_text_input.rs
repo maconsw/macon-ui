@@ -1,18 +1,20 @@
 //! Ngân sách hiệu năng của `TextInput` (U8b).
 //!
-//! - Test thường (cổng CI, không phụ thuộc máy): số lần gọi `CaretMetrics::caret_x` mỗi khung **không tăng theo số ô**
-//!   (chỉ ô đang focus được đo; ô không focus vẽ từ đầu vùng nội dung, không đo), nhấp nháy không dựng lại `view`, và
-//!   một lần hit-test mặc định gọi `caret_x` **O(log n)** lần (r3).
+//! - Test thường (cổng CI, không phụ thuộc máy, r4): bảng vị trí con trỏ (`CaretMetrics::caret_positions`) được đo
+//!   **một lần mỗi lần chữ đổi**, không theo khung hay số ô (đổi focus, di chuyển con trỏ, nhấp nháy, nhấn, kéo không
+//!   đo); nhấp nháy không dựng lại `view`; bản đo mặc định theo đoạn đo O(n) ký tự cho cả bảng; gõ chữ ở cuối chuỗi
+//!   dài trên đường mặc định của `UiApp` chỉ đo đoạn mới.
 //! - `text_input_bench` (`#[ignore]`): bấm giờ một lần gõ (sự kiện `TextInput` + khung vẽ lại, qua `Harness`) và một
 //!   khung nhấp nháy, trên biểu mẫu 1 và 50 ô, chuỗi 100 / 1.000 / 10.000 ký tự; in p50/p95/p99 (không assert thời
 //!   gian). Đo chữ bằng `FixedAdvanceMeasure` (không font).
-//! - `hit_test_bench` (`#[ignore]`, r3): hit-test (gọi thẳng `CaretMetrics::hit_test`), nhấn và kéo chọn (sự kiện qua
-//!   `Harness`, gồm khung vẽ lại) trên chuỗi 1.000 / 10.000 / 100.000 grapheme chữ Việt **tổ hợp** (NFD), với ba bản đo:
-//!   `MeasureCaret(FixedAdvanceMeasure)`; `MeasureCaret` trên `TextSystem::measure` của engine (font hệ thống, đúng
-//!   đường của `Context::measure_text` mà `UiApp` dùng với engine được ghim); và `LayoutCaret` (bản đo của bench dựng
-//!   trên `TextSystem::layout_text`: một bố cục mỗi chuỗi, con trỏ và hit-test đọc từ bố cục; đường mà host có API bố
-//!   cục chữ cài qua `UiHost::caret_metrics`). Không có font hệ thống thì hai bản đo của engine in `SKIPPED`.
-//!   Ngân sách PM: hit-test ≤ 0,5 ms với 10.000 grapheme.
+//! - `hit_test_bench` (`#[ignore]`, r4): trên chuỗi 1.000 / 10.000 / 100.000 grapheme chữ Việt **tổ hợp** (NFD), lặp
+//!   hoặc đa dạng, bấm giờ: dựng một bảng (một lời gọi `caret_positions`), gõ một chữ (kèm khung), hit-test qua
+//!   `Harness` **không** vẽ lại (tra bảng của khung đã vẽ), nhấn + nhả và kéo (kèm khung). Ba bản đo: `fixed` và
+//!   `engine-measure` là **đường mặc định** (`Harness` chỉ cài `TextMeasure`; `UiApp` dựng bảng bằng bản đo theo đoạn
+//!   có nhớ đệm) với `FixedAdvanceMeasure` và với `TextSystem::measure` của engine (font hệ thống, đúng việc
+//!   `Context::measure_text` làm); `engine-layout` cài `UiHost::caret_metrics` một bản đo dựng trên **một**
+//!   `TextSystem::layout_text` mỗi bảng. Không có font hệ thống thì hai hàng engine in `SKIPPED`. Ngân sách PM:
+//!   hit-test ≤ 0,5 ms với 10.000 grapheme.
 //!
 //! Chạy bench: `cargo test --release -p macon-ui --test bench_text_input -- --ignored --nocapture`.
 
@@ -24,7 +26,7 @@ use macon_ui::components::Element;
 use macon_ui::engine::geometry::{Point, Size};
 use macon_ui::engine::input::{ButtonState, NamedKey, PointerButton};
 use macon_ui::engine::platform::PlatformEvent;
-use macon_ui::engine::text::{Affinity, TextLayout, TextStyle, TextSystem};
+use macon_ui::engine::text::{Affinity, TextStyle, TextSystem};
 use macon_ui::engine::text_index;
 use macon_ui::layouts::{FixedAdvanceMeasure, Length, TextMeasure};
 use macon_ui::runtime::Ui;
@@ -69,13 +71,13 @@ impl Ui for Form {
     }
 }
 
-/// Bản đo 7 dp mỗi byte, đếm lần gọi.
+/// Bản đo con trỏ của host: 7 dp mỗi byte, đếm lời gọi `caret_positions` (mỗi lời gọi là một bảng của một ô).
 struct Counting(Arc<AtomicUsize>);
 
 impl CaretMetrics for Counting {
-    fn caret_x(&mut self, _text: &str, _style: &TextStyle, byte: usize) -> f32 {
+    fn caret_positions(&mut self, _text: &str, _style: &TextStyle, stops: &[usize]) -> Vec<f32> {
         self.0.fetch_add(1, Ordering::Relaxed);
-        byte as f32 * 7.0
+        stops.iter().map(|&b| b as f32 * 7.0).collect()
     }
 }
 
@@ -84,30 +86,44 @@ const VIEWPORT: Size = Size {
     height: 600.0,
 };
 
-/// Số lần `caret_x` của một khung vẽ lại khi ô đầu đang focus, với `n` ô.
-fn calls_per_frame(n: usize) -> usize {
-    let calls = Arc::new(AtomicUsize::new(0));
-    let mut h = Harness::builder(Form::new(n, "abc".to_owned()), VIEWPORT)
-        .caret_metrics(Counting(calls.clone()))
-        .start();
-    h.key(NamedKey::Tab);
-    let before = calls.load(Ordering::Relaxed);
-    h.render();
-    calls.load(Ordering::Relaxed) - before
+/// Cổng CI (r4): khung đầu đo mỗi ô **một** lần; đổi focus, di chuyển con trỏ, nhấp nháy, nhấn và kéo không đo; gõ chữ
+/// vào ô đang focus đo đúng ô đó một lần, với 1 hay 50 ô.
+#[test]
+fn caret_tables_are_measured_once_per_text_change_not_per_frame_or_input() {
+    for n in [1, 50] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut h = Harness::builder(Form::new(n, "abc".to_owned()), VIEWPORT)
+            .caret_metrics(Counting(calls.clone()))
+            .start();
+        let count = || calls.load(Ordering::Relaxed);
+        assert_eq!(count(), n, "{n} ô: khung đầu đo mỗi ô một lần");
+        h.key(NamedKey::Tab);
+        assert_eq!(count(), n, "đổi focus: bảng dùng lại");
+        h.type_text("x");
+        assert_eq!(count(), n + 1, "gõ chữ: chỉ ô đang focus được đo lại");
+        h.key(NamedKey::ArrowLeft);
+        for _ in 0..10 {
+            h.advance(Theme::light().motion.caret_blink);
+        }
+        let first = h.focused().expect("ô đầu đang focus");
+        let rect = h.rect_of(&first).expect("ô đầu có trong cây");
+        let at = Point::new(rect.origin.x + 12.0, rect.origin.y + rect.size.height / 2.0);
+        h.click_at(at);
+        h.send(press_event(at, ButtonState::Pressed));
+        h.send(PlatformEvent::PointerMoved {
+            position: Point::new(at.x + 9.0, at.y),
+        });
+        h.send(press_event(at, ButtonState::Released));
+        assert_eq!(
+            count(),
+            n + 1,
+            "di chuyển con trỏ, nhấp nháy, nhấn, kéo: không đo"
+        );
+    }
 }
 
 #[test]
-fn caret_measuring_per_frame_does_not_grow_with_the_number_of_inputs() {
-    let one = calls_per_frame(1);
-    let fifty = calls_per_frame(50);
-    assert!(one > 0, "ô đang focus được đo");
-    assert_eq!(fifty, one, "ô không focus không được đo");
-    // Con trỏ và bề rộng chữ (không vùng chọn, không preedit).
-    assert!(one <= 2, "{one} lần đo mỗi khung");
-}
-
-#[test]
-fn blinking_repaints_without_rebuilding_the_view_or_measuring_unfocused_inputs() {
+fn blinking_repaints_without_rebuilding_the_view_or_measuring() {
     let calls = Arc::new(AtomicUsize::new(0));
     let mut h = Harness::builder(Form::new(50, "abc".to_owned()), VIEWPORT)
         .caret_metrics(Counting(calls.clone()))
@@ -124,7 +140,77 @@ fn blinking_repaints_without_rebuilding_the_view_or_measuring_unfocused_inputs()
         draws + 10,
         "mỗi lần nhấp nháy đúng một khung"
     );
-    assert!(calls.load(Ordering::Relaxed) - before <= 10 * 2);
+    assert_eq!(calls.load(Ordering::Relaxed), before, "nhấp nháy không đo");
+}
+
+/// `TextMeasure` 7 dp mỗi ký tự, đếm lần đo và tổng số ký tự đã đo.
+#[derive(Clone, Default)]
+struct CountingMeasure {
+    calls: Arc<AtomicUsize>,
+    chars: Arc<AtomicUsize>,
+}
+
+impl TextMeasure for CountingMeasure {
+    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        self.chars
+            .fetch_add(text.chars().count(), Ordering::Relaxed);
+        FixedAdvanceMeasure::new(0.5).measure(text, style)
+    }
+}
+
+/// Cổng CI (r4): bản đo mặc định theo đoạn đo O(n × độ dài đoạn) ký tự cho cả bảng (đo tiền tố cả chuỗi là O(n²): với
+/// 10.000 grapheme khoảng 5·10⁷ ký tự), và cho đúng bề rộng tiền tố tại mọi ranh giới.
+#[test]
+fn the_default_caret_table_measures_linearly_many_characters() {
+    let style = TextStyle::new(14.0);
+    for n in [1_000, 10_000, 100_000] {
+        let text = viet(n);
+        let stops = boundaries(&text);
+        assert_eq!(stops.len(), n + 1);
+        let counting = CountingMeasure::default();
+        let mut m = MeasureCaret(counting.clone());
+        let xs = m.caret_positions(&text, &style, &stops);
+        let calls = counting.calls.load(Ordering::Relaxed);
+        let chars = counting.chars.load(Ordering::Relaxed);
+        assert!(calls <= 2 * n, "{n} grapheme: {calls} lần đo");
+        assert!(chars <= 40 * n, "{n} grapheme: {chars} ký tự đã đo");
+        for (k, (&b, &x)) in stops.iter().zip(&xs).enumerate().step_by(97) {
+            assert_eq!(x, text[..b].chars().count() as f32 * 7.0, "ranh giới {k}");
+        }
+    }
+}
+
+/// Cổng CI (r4), đường mặc định của `UiApp` (không có `caret_metrics`): gõ thêm chữ ở cuối chuỗi 10.000 grapheme chỉ đo
+/// đoạn mới (bề rộng các đoạn khác được nhớ); nhấn và kéo không đo.
+#[test]
+fn typing_at_the_end_of_a_long_text_measures_only_the_new_segment() {
+    let counting = CountingMeasure::default();
+    let mut h = Harness::builder(
+        Long {
+            value: viet(10_000),
+        },
+        VIEWPORT,
+    )
+    .measure(counting.clone())
+    .start();
+    h.key(NamedKey::Tab);
+    let count = || counting.calls.load(Ordering::Relaxed);
+    let before = count();
+    h.type_text("y");
+    let typed = count() - before;
+    assert!((1..=70).contains(&typed), "{typed} lần đo cho một chữ gõ");
+    let rect = h
+        .rect_of(&macon_ui::id::WidgetId::from_keys(["main", "in"]))
+        .expect("ô có trong cây");
+    let at = Point::new(rect.origin.x + 40.0, rect.origin.y + rect.size.height / 2.0);
+    let before = count();
+    h.send(press_event(at, ButtonState::Pressed));
+    h.send(PlatformEvent::PointerMoved {
+        position: Point::new(at.x + 30.0, at.y),
+    });
+    h.send(press_event(at, ButtonState::Released));
+    assert_eq!(count(), before, "nhấn, kéo: không đo");
 }
 
 fn percentiles(mut samples: Vec<Duration>) -> (Duration, Duration, Duration) {
@@ -171,7 +257,7 @@ fn text_input_bench() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Hit-test và kéo chọn trên chuỗi dài (r3)
+// Hit-test, nhấn, kéo, gõ trên chuỗi dài qua đường chạy mặc định (r4)
 // ---------------------------------------------------------------------------------------------
 
 /// Grapheme chữ Việt **tổ hợp** (NFD: chữ gốc + dấu, có grapheme ba ký tự).
@@ -189,52 +275,74 @@ const VIET: [&str; 11] = [
     " ",
 ];
 
-/// Chuỗi đúng `n` grapheme chữ Việt tổ hợp.
+/// Chuỗi đúng `n` grapheme chữ Việt tổ hợp, lặp hai từ (`Tiếng Việt `).
 fn viet(n: usize) -> String {
     (0..n).map(|i| VIET[i % VIET.len()]).collect()
 }
 
-/// Bản đo 7 dp mỗi ký tự, đếm lần gọi (hit-test mặc định).
-struct CountingChars(Arc<AtomicUsize>);
-
-impl CaretMetrics for CountingChars {
-    fn caret_x(&mut self, text: &str, _style: &TextStyle, byte: usize) -> f32 {
-        self.0.fetch_add(1, Ordering::Relaxed);
-        // Kiểm ranh giới grapheme (quét cả chuỗi) chỉ trên chuỗi ngắn cho nhanh.
-        if text.len() < 4096 {
-            assert_eq!(text_index::is_grapheme_boundary(text, byte), Ok(true));
-        }
-        text[..byte].chars().count() as f32 * 7.0
+/// Chuỗi đúng `n` grapheme chữ Việt tổ hợp (NFD) gồm các âm tiết **ngẫu nhiên** (phụ âm đầu, nguyên âm có dấu phụ, dấu
+/// thanh, phụ âm cuối), cách nhau bằng dấu cách: hầu hết các từ khác nhau (trường hợp xấu cho việc nhớ bề rộng đoạn).
+fn varied(n: usize) -> String {
+    const ONSETS: [&str; 23] = [
+        "", "b", "c", "ch", "d", "đ", "g", "h", "kh", "l", "m", "n", "ng", "nh", "ph", "qu", "r",
+        "s", "t", "th", "tr", "v", "x",
+    ];
+    const VOWELS: [&str; 12] = [
+        "a",
+        "a\u{0306}",
+        "a\u{0302}",
+        "e",
+        "e\u{0302}",
+        "i",
+        "o",
+        "o\u{0302}",
+        "o\u{031B}",
+        "u",
+        "u\u{031B}",
+        "y",
+    ];
+    const TONES: [&str; 6] = [
+        "", "\u{0301}", "\u{0300}", "\u{0309}", "\u{0303}", "\u{0323}",
+    ];
+    const CODAS: [&str; 9] = ["", "c", "ch", "m", "n", "ng", "nh", "p", "t"];
+    let mut state = 0x5eed_u64;
+    let mut next = |k: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((state >> 33) % k as u64) as usize
+    };
+    let (mut text, mut count) = (String::new(), 0);
+    while count < n {
+        let mut syllable = String::new();
+        syllable.push_str(ONSETS[next(ONSETS.len())]);
+        syllable.push_str(VOWELS[next(VOWELS.len())]);
+        syllable.push_str(TONES[next(TONES.len())]);
+        syllable.push_str(CODAS[next(CODAS.len())]);
+        syllable.push(' ');
+        count += text_index::grapheme_count(&syllable);
+        text.push_str(&syllable);
     }
+    let end = text_index::grapheme_to_byte(&text, n).expect("đủ grapheme");
+    text.truncate(end);
+    text
 }
 
-/// Cổng CI: hit-test mặc định gọi `caret_x` O(log n) lần (hai đầu chuỗi rồi tìm nhị phân theo byte: không quá
-/// log2(số byte) + 2 lần nữa, có dư cho việc kẹp về ranh giới grapheme), và chỉ tại ranh giới grapheme (kiểm trên
-/// chuỗi 1.000 grapheme; chuỗi dài hơn: bản đo cắt `text[..byte]`, panic nếu không phải ranh giới ký tự).
-#[test]
-fn default_hit_test_measures_logarithmically_many_times() {
-    for n in [1_000, 10_000, 100_000] {
-        let text = viet(n);
-        let calls = Arc::new(AtomicUsize::new(0));
-        let mut m = CountingChars(calls.clone());
-        let style = TextStyle::new(14.0);
-        let total = text.chars().count() as f32 * 7.0;
-        let bound = 2 + (usize::BITS - text.len().leading_zeros()) as usize + 2;
-        for k in 0..=20 {
-            calls.store(0, Ordering::Relaxed);
-            let x = total * k as f32 / 20.0 + 1.0;
-            let at = m.hit_test(&text, &style, x);
-            assert_eq!(text_index::is_grapheme_boundary(&text, at), Ok(true));
-            let used = calls.load(Ordering::Relaxed);
-            assert!(
-                used <= bound,
-                "{n} grapheme: {used} lần đo (giới hạn {bound})"
-            );
-        }
+/// Mọi ranh giới grapheme của `text` (gồm 0 và `text.len()`).
+fn boundaries(text: &str) -> Vec<usize> {
+    let mut out = vec![0];
+    let mut at = 0;
+    while at < text.len() {
+        at += text_index::next_grapheme(&text[at..], 0)
+            .expect("ranh giới")
+            .expect("chưa hết chuỗi");
+        out.push(at);
     }
+    out
 }
 
-/// `TextSystem::measure` của engine làm `TextMeasure` (đúng việc `Context::measure_text` làm).
+/// `TextSystem::measure` của engine làm `TextMeasure`: đúng việc `Context::measure_text` làm (một dòng uỷ quyền), nên
+/// `FakeHost` dùng nó là đường của `UiApp` trên `Context` của engine được ghim.
 struct EngineMeasure(TextSystem);
 
 impl TextMeasure for EngineMeasure {
@@ -243,40 +351,25 @@ impl TextMeasure for EngineMeasure {
     }
 }
 
-/// `CaretMetrics` dựng trên `TextSystem::layout_text`: một bố cục cho mỗi (chuỗi, kiểu chữ), con trỏ và hit-test đọc từ
-/// bố cục đó (`TextLayout::caret_rect`, `TextLayout::hit_test`), không shape lại.
-struct LayoutCaret {
-    system: TextSystem,
-    cached: Option<(String, TextStyle, TextLayout)>,
-}
-
-impl LayoutCaret {
-    fn layout(&mut self, text: &str, style: &TextStyle) -> Option<&TextLayout> {
-        let mut style = *style;
-        style.max_width = None;
-        let fresh = !matches!(&self.cached, Some((t, s, _)) if t == text && *s == style);
-        if fresh {
-            let layout = self.system.layout_text(text, &style, &[]).ok()?;
-            self.cached = Some((text.to_owned(), style, layout));
-        }
-        self.cached.as_ref().map(|(_, _, l)| l)
-    }
-}
+/// `CaretMetrics` dựng trên **một** `TextSystem::layout_text` mỗi lời gọi: hoành độ tại mọi ranh giới đọc từ bố cục đó
+/// (`TextLayout::caret_rect`), không shape lại. Đường của host có API bố cục chữ (`UiHost::caret_metrics`).
+struct LayoutCaret(TextSystem);
 
 impl CaretMetrics for LayoutCaret {
-    fn caret_x(&mut self, text: &str, style: &TextStyle, byte: usize) -> f32 {
-        self.layout(text, style)
-            .and_then(|l| l.caret_rect(byte, Affinity::Downstream).ok())
-            .map_or(0.0, |r| r.origin.x)
-    }
-
-    fn hit_test(&mut self, text: &str, style: &TextStyle, x: f32) -> usize {
-        if !x.is_finite() {
-            return 0;
-        }
-        self.layout(text, style)
-            .and_then(|l| l.hit_test(Point::new(x, 0.0)).ok())
-            .map_or(0, |c| c.index)
+    fn caret_positions(&mut self, text: &str, style: &TextStyle, stops: &[usize]) -> Vec<f32> {
+        let mut style = *style;
+        style.max_width = None;
+        let Ok(layout) = self.0.layout_text(text, &style, &[]) else {
+            return vec![0.0; stops.len()];
+        };
+        stops
+            .iter()
+            .map(|&b| {
+                layout
+                    .caret_rect(b, Affinity::Downstream)
+                    .map_or(0.0, |r| r.origin.x)
+            })
+            .collect()
     }
 }
 
@@ -340,8 +433,54 @@ fn press_event(at: Point, state: ButtonState) -> PlatformEvent {
     }
 }
 
-/// Bench một bản đo: hit-test trực tiếp (trên toàn chuỗi), nhấn và kéo qua `Harness` (trong vùng nhìn của ô).
-fn bench_metrics<M: CaretMetrics + 'static>(label: &str, make: &mut dyn FnMut() -> Option<M>) {
+/// Bản đo của một hàng bench.
+#[derive(Clone, Copy)]
+enum Kind {
+    /// Đường mặc định, `FakeHost` đo bằng `FixedAdvanceMeasure` (không font).
+    Fixed,
+    /// Đường mặc định, `FakeHost` đo bằng `TextSystem::measure` (font hệ thống): đường của `Context`.
+    EngineMeasure,
+    /// Hook `UiHost::caret_metrics` với [`LayoutCaret`].
+    EngineLayout,
+}
+
+impl Kind {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Fixed => "fixed",
+            Self::EngineMeasure => "engine-measure",
+            Self::EngineLayout => "engine-layout",
+        }
+    }
+
+    /// Bản đo con trỏ dùng để bấm giờ việc dựng **một** bảng (không có bộ nhớ đệm đoạn của `UiApp`).
+    fn metrics(self) -> Option<Box<dyn CaretMetrics>> {
+        match self {
+            Self::Fixed => Some(Box::new(MeasureCaret(FixedAdvanceMeasure::new(0.5)))),
+            Self::EngineMeasure => {
+                system_text().map(|t| Box::new(MeasureCaret(EngineMeasure(t))) as Box<_>)
+            }
+            Self::EngineLayout => system_text().map(|t| Box::new(LayoutCaret(t)) as Box<_>),
+        }
+    }
+
+    /// `Harness` của ô `Long` với bản đo của hàng: hai hàng đầu **không** cài `caret_metrics` (đường mặc định).
+    fn harness(self, value: String) -> Option<Harness<Long>> {
+        let builder = Harness::builder(Long { value }, VIEWPORT);
+        match self {
+            Self::Fixed => Some(builder.measure(FixedAdvanceMeasure::new(0.5)).start()),
+            Self::EngineMeasure => system_text().map(|t| builder.measure(EngineMeasure(t)).start()),
+            Self::EngineLayout => {
+                system_text().map(|t| builder.caret_metrics(LayoutCaret(t)).start())
+            }
+        }
+    }
+}
+
+/// Bench một hàng: dựng bảng (một lời gọi `caret_positions`), gõ một chữ ở cuối (khung vẽ lại), hit-test qua `Harness`
+/// **không** vẽ lại (định tuyến, tra bảng của khung đã chốt, ánh xạ, `SetCaret`), nhấn + nhả kèm khung vẽ lại, kéo (một
+/// lần rê) kèm khung vẽ lại.
+fn bench_row(kind: Kind, text_label: &str, make: fn(usize) -> String) {
     let style = TextStyle::new(14.0);
     for n in [1_000, 10_000, 100_000] {
         let rounds = match n {
@@ -349,32 +488,39 @@ fn bench_metrics<M: CaretMetrics + 'static>(label: &str, make: &mut dyn FnMut() 
             10_000 => 50,
             _ => 10,
         };
-        let text = viet(n);
-        let Some(mut m) = make() else {
+        let text = make(n);
+        let stops = boundaries(&text);
+        let Some(mut m) = kind.metrics() else {
             return;
         };
-        let total = m.caret_x(&text, &style, text.len()).max(1.0);
-        let (h50, h95, h99) = sample(rounds, 3, |i| {
-            let x = total * ((i * 7919) % 1000) as f32 / 1000.0;
-            std::hint::black_box(m.hit_test(&text, &style, x));
+        let (t50, _, _) = sample(rounds.min(20), 2, |_| {
+            std::hint::black_box(m.caret_positions(&text, &style, &stops));
         });
-        let Some(m) = make() else {
+        let Some(mut h) = kind.harness(text.clone()) else {
             return;
         };
-        let mut h = Harness::builder(
-            Long {
-                value: text.clone(),
-            },
-            VIEWPORT,
-        )
-        .caret_metrics(m)
-        .start();
         h.key(NamedKey::Tab);
+        let (g50, g95, _) = sample(rounds, 3, |_| {
+            h.type_text("y");
+        });
         let rect = h
             .rect_of(&macon_ui::id::WidgetId::from_keys(["main", "in"]))
             .expect("ô có trong cây");
         let y = rect.origin.y + rect.size.height / 2.0;
         let at = |i: usize| Point::new(rect.origin.x + 8.0 + ((i * 37) % 280) as f32, y);
+        h.render();
+        let mut hits = Vec::with_capacity(rounds);
+        for i in 0..rounds + 3 {
+            let t = Instant::now();
+            h.send_before_redraw(press_event(at(i), ButtonState::Pressed));
+            let elapsed = t.elapsed();
+            h.send_before_redraw(press_event(at(i), ButtonState::Released));
+            if i >= 3 {
+                hits.push(elapsed);
+            }
+        }
+        let (h50, h95, h99) = percentiles(hits);
+        h.render();
         let (p50, p95, _) = sample(rounds, 3, |i| {
             h.send(press_event(at(i), ButtonState::Pressed));
             h.send(press_event(at(i), ButtonState::Released));
@@ -387,7 +533,8 @@ fn bench_metrics<M: CaretMetrics + 'static>(label: &str, make: &mut dyn FnMut() 
         });
         h.send(press_event(at(0), ButtonState::Released));
         println!(
-            "{label:>14} {n:>7} | {h50:>10.2?} {h95:>10.2?} {h99:>10.2?} | {p50:>10.2?} {p95:>10.2?} | {d50:>10.2?} {d95:>10.2?}"
+            "{:>14} {text_label:>8} {n:>7} | {t50:>10.2?} | {g50:>10.2?} {g95:>10.2?} | {h50:>10.2?} {h95:>10.2?} {h99:>10.2?} | {p50:>10.2?} {p95:>10.2?} | {d50:>10.2?} {d95:>10.2?}",
+            kind.label()
         );
     }
 }
@@ -396,22 +543,26 @@ fn bench_metrics<M: CaretMetrics + 'static>(label: &str, make: &mut dyn FnMut() 
 #[ignore = "bench: chạy với --ignored --nocapture"]
 fn hit_test_bench() {
     println!(
-        "TextInput hit-test bench (chữ Việt NFD; nhấn = nhấn + nhả + khung vẽ lại; kéo = một lần rê + khung vẽ lại)"
+        "TextInput bench r4 (chữ Việt NFD; bảng = một lời gọi caret_positions; gõ = một chữ + khung; hit = nhấn qua Harness không vẽ lại; nhấn = nhấn + nhả + khung; kéo = một lần rê + khung)"
     );
     println!(
-        "{:>14} {:>7} | {:>10} {:>10} {:>10} | {:>10} {:>10} | {:>10} {:>10}",
-        "bản đo", "graph.", "hit p50", "p95", "p99", "nhấn p50", "p95", "kéo p50", "p95"
+        "{:>14} {:>8} {:>7} | {:>10} | {:>10} {:>10} | {:>10} {:>10} {:>10} | {:>10} {:>10} | {:>10} {:>10}",
+        "bản đo",
+        "chữ",
+        "graph.",
+        "bảng p50",
+        "gõ p50",
+        "p95",
+        "hit p50",
+        "p95",
+        "p99",
+        "nhấn p50",
+        "p95",
+        "kéo p50",
+        "p95"
     );
-    bench_metrics("fixed", &mut || {
-        Some(MeasureCaret(FixedAdvanceMeasure::new(0.5)))
-    });
-    bench_metrics("engine-measure", &mut || {
-        system_text().map(|t| MeasureCaret(EngineMeasure(t)))
-    });
-    bench_metrics("engine-layout", &mut || {
-        system_text().map(|system| LayoutCaret {
-            system,
-            cached: None,
-        })
-    });
+    for kind in [Kind::Fixed, Kind::EngineMeasure, Kind::EngineLayout] {
+        bench_row(kind, "lặp", viet);
+        bench_row(kind, "đa dạng", varied);
+    }
 }

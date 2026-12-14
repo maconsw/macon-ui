@@ -472,6 +472,10 @@ impl UiRuntime {
 
     /// Đặt widget focus (cập nhật `WidgetState::focused`); `true` nếu có đổi. Id không có trong runtime bị
     /// coi như `None`.
+    ///
+    /// Setter **duy nhất** của focus, nên cũng là chỗ duy nhất huỷ preedit của ô nhập văn bản vừa mất focus (U8b r4):
+    /// huỷ **ngay lúc** focus rời ô, không đợi cuối lô thông điệp, nên rời ô rồi quay lại cùng ô trong một lô (hai
+    /// `on_message` gọi `UiCx::blur` rồi `UiCx::focus`) vẫn huỷ preedit.
     pub(crate) fn set_focus(&mut self, id: Option<WidgetId>) -> bool {
         let id = id.filter(|i| self.states.contains_key(i));
         if self.focus == id {
@@ -481,6 +485,16 @@ impl UiRuntime {
             && let Some(entry) = self.states.get_mut(&old)
         {
             entry.state.focused = false;
+            let composing = entry
+                .state
+                .edit
+                .as_ref()
+                .and_then(|e| e.preedit())
+                .is_some();
+            if composing && let Some(mut edit) = entry.state.edit.clone() {
+                edit.apply(crate::text_edit::EditCommand::ClearPreedit);
+                self.set_edit(&old, Some(edit));
+            }
         }
         if let Some(new) = &id
             && let Some(entry) = self.states.get_mut(new)
