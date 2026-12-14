@@ -857,6 +857,14 @@ impl CanvasLife {
         slot_of(&mut self.slots(), life).last_ime = Some(area);
     }
 
+    /// Quên vùng IME host đã nhận từ **mọi** đời: host vừa được thay (`dispatch::host_replaced`), host mới chưa nhận
+    /// vùng nào, nên canvas đang focus báo lại vùng của nó ở lần kế.
+    pub(crate) fn forget_host_ime(&self) {
+        for slot in self.slots().values_mut() {
+            slot.last_ime = None;
+        }
+    }
+
     /// Quên vùng IME host đã nhận từ đời `life` (canvas mất focus hoặc bỏ vùng): lần sau xét lại với vùng host đang
     /// giữ lúc đó, nên bên khác đã đặt vùng khác thì canvas đặt lại.
     pub(crate) fn ime_forget(&self, life: &Life) {

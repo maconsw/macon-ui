@@ -734,7 +734,8 @@ where
     /// nội bộ của UI (hạn nhấp đúp) và chuỗi nhấp gắn với chúng. Hẹn giờ thuộc engine của lượt trước và đã mất cùng
     /// nó, trong khi `TimerId` đếm lại từ đầu ở engine mới: giữ lại thì id cũ trùng id hẹn giờ của app và UI
     /// nuốt `Timer` của app (hoặc huỷ nhầm hẹn giờ đó khi nhấp). Layout, chỉ mục input, state widget và trạng
-    /// thái app được giữ.
+    /// thái app được giữ. Trạng thái "đã gửi cho host" (vùng IME, hình con trỏ) về trạng thái của host mới
+    /// (`dispatch::host_replaced`).
     pub(crate) fn begin_rerun(&mut self) {
         self.ui_timers.clear();
         // Thế hệ chữ của engine mới không so được với của engine cũ (cùng giá trị chưa chắc cùng bộ font): coi là đã đổi.
@@ -747,6 +748,8 @@ where
             .click_step(ClickStep::Cut, &mut NoTimers);
         // Hẹn nhấp nháy cũng vậy: lần đồng bộ kế tiếp hẹn lại trên engine mới.
         self.blink.forget_timer();
+        // Host mới chưa nhận vùng IME hay hình con trỏ nào (Codex u8b-r6 #3).
+        dispatch::host_replaced(&mut self.runtime, &mut self.input);
     }
 
     /// Experimental: Trả ứng dụng bên trong, bỏ phần còn lại của `UiApp` (runtime, layout, cây đã dựng). Dùng để
@@ -1657,6 +1660,100 @@ mod tests {
         // Chuỗi nhấp cũng còn: nhấp lần hai (cùng chỗ, chưa hết 500 ms) là lần nhấp thứ hai.
         click_inc(&mut app, &mut host);
         assert_eq!(app.click_count(), 2, "chuỗi nhấp không bị quên");
+    }
+
+    /// Ô nhập hay canvas (có vùng IME cục bộ) khoá `owner`, focus được bằng Tab.
+    struct ImeOwner {
+        canvas: bool,
+    }
+
+    impl Ui for ImeOwner {
+        type Msg = ();
+        fn update(&mut self, _: ()) {}
+        fn view(&self) -> Element<()> {
+            let owner = if self.canvas {
+                Element::canvas(
+                    crate::widgets::canvas::Canvas::new(|_| DisplayList::new())
+                        .on_event(|_| None)
+                        .ime_cursor_area(Rect::new(Point::new(3.0, 4.0), Size::new(1.0, 10.0))),
+                )
+                .width(crate::layouts::Length::Fixed(120.0))
+                .height(crate::layouts::Length::Fixed(40.0))
+            } else {
+                Element::text_input(crate::widgets::text_input::TextInput::new("abc", |_| ()))
+            };
+            Element::column(vec![owner.with_key("owner")])
+        }
+    }
+
+    /// Một sự kiện rồi một khung.
+    fn framed<A: Ui<Msg = ()>>(app: &mut UiApp<A>, host: &mut FakeHost, event: PlatformEvent) {
+        app.handle(event, host);
+        app.handle(PlatformEvent::RedrawRequested, host);
+    }
+
+    /// Codex u8b-r6 #3: chạy lại trên engine mới với cùng ô (hay canvas) đang focus, cùng toạ độ: host mới nhận vùng IME
+    /// của lượt mình dù hình chữ nhật trùng vùng host cũ đã nhận; hình con trỏ (cùng loại trạng thái "đã gửi cho host")
+    /// cũng vậy.
+    #[test]
+    fn a_rerun_reports_the_same_ime_area_and_cursor_to_the_new_host() {
+        use crate::engine::input::{Key, Modifiers, NamedKey};
+        for canvas in [false, true] {
+            let mut app = UiApp::new(ImeOwner { canvas }).with_draw(false);
+            let mut old = FakeHost::new();
+            let resized = || PlatformEvent::Resized {
+                size: Size::new(200.0, 100.0),
+                scale_factor: 1.0,
+            };
+            framed(&mut app, &mut old, resized());
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                let tab = PlatformEvent::key(
+                    Key::Named(NamedKey::Tab),
+                    state,
+                    false,
+                    Modifiers::default(),
+                );
+                framed(&mut app, &mut old, tab);
+            }
+            let owner = crate::id::WidgetId::from_keys(["owner"]);
+            assert_eq!(app.runtime().focused(), Some(&owner), "canvas {canvas}");
+            let rect = app.layout().get(&owner).expect("có trong layout").rect;
+            let inside = Point::new(rect.origin.x + 5.0, rect.origin.y + 5.0);
+            framed(
+                &mut app,
+                &mut old,
+                PlatformEvent::PointerMoved { position: inside },
+            );
+            let area = old.ime_area().expect("host cũ nhận vùng IME");
+            let cursor = old.cursor();
+            assert_eq!(
+                cursor,
+                if canvas {
+                    CursorIcon::Default
+                } else {
+                    CursorIcon::Text
+                }
+            );
+
+            app.begin_rerun();
+            let mut new = FakeHost::new();
+            framed(&mut app, &mut new, resized());
+            framed(
+                &mut app,
+                &mut new,
+                PlatformEvent::PointerMoved { position: inside },
+            );
+            assert_eq!(
+                new.ime_area(),
+                Some(area),
+                "canvas {canvas}: host mới nhận vùng IME"
+            );
+            assert_eq!(
+                new.cursor(),
+                cursor,
+                "canvas {canvas}: host mới nhận hình con trỏ"
+            );
+        }
     }
 
     #[test]

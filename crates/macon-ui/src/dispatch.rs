@@ -1009,6 +1009,17 @@ impl TabPresses {
     }
 }
 
+/// Host vừa được thay (chạy lại trên engine mới, `UiApp::begin_rerun`): host mới chưa nhận gì từ UI. **Chỗ duy nhất**
+/// đặt lại mọi trạng thái "đã gửi cho host" khi đổi host (Codex u8b-r6 #3), về đúng trạng thái của một host mới: vùng IME
+/// host đang giữ (chung cho app, canvas, ô nhập: [`InputState::ime_area`]) là không có, vùng IME mỗi canvas đã báo
+/// được quên (`CanvasLife::forget_host_ime`), hình con trỏ là mặc định. Không đặt lại thì lần báo đầu cho host mới bị
+/// coi là trùng lần đã gửi cho host cũ và bị bỏ.
+pub(crate) fn host_replaced(runtime: &mut UiRuntime, input: &mut InputState) {
+    input.ime_area = None;
+    input.cursor = CursorIcon::Default;
+    runtime.canvas_life_mut().forget_host_ime();
+}
+
 impl Default for InputState {
     fn default() -> Self {
         Self {
