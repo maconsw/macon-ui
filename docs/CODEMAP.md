@@ -1,0 +1,1022 @@
+# CODEMAP: macon-ui
+
+<!-- Sinh tự động bởi `tools/generate_codemap.py` cùng `docs/CODEMAP.json`: KHÔNG sửa tay. Sinh lại: `python tools/generate_codemap.py`; `--check` báo lệch nếu một trong hai tệp lệch mã. -->
+
+Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `cargo add macon-ui`.
+
+## Số liệu và giới hạn
+
+Số liệu: 20 module cấp cao, 40 tệp nguồn, 10 widget, 5 seam (trait), 369 `#[test]` trong `src/`, 41 tệp test tích hợp (917 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+
+Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
+
+- quét văn bản, không phải parser Rust: mục, đường dẫn và `impl` do macro sinh không thấy (trừ `$crate::x` viết sẵn);
+- `cfg` khác `#[cfg(test)]` không được đánh giá: mục `#[cfg(not(test))]` và mục theo feature đều tính là production;
+- `impl` lồng trong hàm hay `mod { }` (kể cả `mod tests { }`) không được liệt kê, trừ `impl` trực tiếp trong thân module nội tuyến cấp cao `mod m { }` ở `lib.rs`; không xét hiển thị của kiểu khi liệt kê phương thức;
+- phụ thuộc: `use crate::x::*` tính là cạnh tới `x`; bí danh có hiệu lực cả tệp; đi qua `crate::engine` (re-export của `macon_engine`) không phải cạnh;
+- test: chỉ đếm dòng bắt đầu bằng `#[test]` (không `#[tokio::test]`, không `#[test]` viết sau mã cùng dòng); test tích hợp ghép theo import chỉ cho biết có dùng, không phải bao phủ; `tests/<d>/main.rs` đếm mọi `*.rs` dưới `tests/<d>/`;
+- widget: chỉ module con TRỰC TIẾP của `widgets`; import qua tên re-export (`macon_ui::widgets::Tabs`) hay bí danh `use macon_ui::widgets as w` không ghép được với widget (vẫn ghép với module `widgets`);
+- seam: chỉ `trait` khai báo `pub`/`pub(..)` cấp tệp; nơi cài đặt ghép theo TÊN cuối của trait (trait cùng tên ở crate khác bị tính nhầm), chỉ `impl` cấp tệp; phương thức là `fn` trực tiếp trong thân trait;
+- nhãn `planned` không dùng: mã chưa có quy ước TODO/ADR liên kết để suy ra;
+- ghi: nguyên tử theo từng tệp, không nguyên tử giữa hai tệp và không có khoá; hai lượt ghi đồng thời vào cùng đích có thể để cặp lệch: chạy một lượt tại một thời điểm; `--check` phát hiện lệch (so hai tệp trên đĩa, không so commit).
+
+Nguồn: cây module của `crates/macon-ui/src` (theo `mod x;` từ `lib.rs`: `foo.rs` cùng thư mục `foo/`, `foo/mod.rs`, tệp nạp bằng `#[path]`), `crates/macon-ui/tests/*.rs` (và `tests/<d>/main.rs`) và `crates/macon-ui/examples/`; không gồm `target/`, mã của engine hay dependency ngoài. Đường dẫn tương đối thư mục crate.
+
+Cách đọc:
+
+- Nhãn: tệp, mục hay phương thức không ghi nhãn là `production`; `test-only` là phạm vi của `cfg(test)`: mục sau `#[cfg(test)]`, thân khối có `#![cfg(test)]` ở đầu khối, cả tệp khi `#![cfg(test)]` ở đầu tệp, và mọi tệp con của module khai báo trong các phạm vi đó; tệp nạp ở nhiều module có mặt ở từng module, nhãn theo ngữ cảnh nạp của module đó; `experimental` là `#[doc(hidden)]` hoặc dòng `//! Trạng thái: experimental` đầu tệp.
+- API: mục `pub` cấp tệp gốc của module (module nội bộ: mọi `pub(..)`) và lá `pub use`, kèm dòng (`L12`).
+- Phương thức: `impl Type` liệt kê phương thức hiển thị như API; `impl Trait for Type` liệt kê mọi `fn`. Chỉ khối `impl` cấp tệp trong tệp không phải test-only (với module nội tuyến `mod m { }` ở `lib.rs`: khối `impl` trực tiếp trong thân khối).
+- Phụ thuộc: cạnh `a -> b` khi mã không phải test của `a` nhắc tới `b` qua `crate::b` (cả trong biểu thức), nhóm `use crate::{..}`, `super::`/`self::`, bí danh `use .. as x`, tên re-export ở `lib.rs`, `$crate::b`, `pub use`. `tools/check_boundaries.py` của macon-ui không dùng đồ thị này.
+- Test đơn vị: số `#[test]` trong mọi tệp của module (kể cả test-only), và của từng tệp (`[n test]`); test tích hợp ghép theo tên tệp hoặc theo import `macon_ui::x`.
+- Seam: trait của crate (điểm nối giữa các phần, vd. `UiHost` giữa app và môi trường chạy) kèm `fn` của trait và mọi `impl Trait for Type` cấp tệp. Điểm nối để thêm widget (biến thể `ElementKind` và các nhánh `match`) mô tả ở tài liệu module `widgets`.
+- Widget: module con của `widgets`, cùng các trường như module; test tích hợp ghép theo tên widget hoặc import `macon_ui::widgets::x`.
+
+## Dữ liệu máy đọc (`docs/CODEMAP.json`)
+
+Sinh cùng lúc và từ cùng mô hình dữ liệu với tệp này; khoá sắp xếp, LF, không dấu thời gian. `schema_version` 1 (schema của macon-ui, khác bản của macon-engine ở các khoá đánh dấu *):
+
+- gốc: `schema_version` (int), `crate`, `doc` (str), `modules` (list), `widgets`* (list), `seams`* (list), `examples`* (list), `missing_docs` (list str), `unmatched_integration_tests` (list `{file, tests}`), `src_tests`* (int: số `#[test]` trong mọi tệp `.rs` dưới `src/`, mỗi tệp một lần, gồm `lib.rs`).
+- `modules[]`: `name`, `visibility` (`pub` | `private` | `undeclared`), `doc` (đoạn đầu `//!` của tệp gốc, rỗng nếu thiếu), `root` (tệp gốc), `files[]` `{path, class, doc, declared, tests* (int)}`, `api[]` `{kind, name, path, line, class, vis}`, `methods[]` `{impl (inherent | trait), type, trait (str | null), path, line, class, methods[] {name, line, class, vis}}`, `reexported_at_crate_root` (list str), `depends_on`, `used_by` (list str), `tests` `{unit (int), integration[] {file, tests, match (name | import)}}`.
+- `widgets[]`*: `name`, `visibility`, `doc`, `root`, `files[]`, `api[]`, `methods[]`, `tests` (như `modules[]`).
+- `seams[]`*: `{name, module (module cấp cao, rỗng nếu ở lib.rs), path, line, class, vis, methods[] {name, line}, implementors[] {type, path, line, class}}`.
+- `examples[]`*: `{file, doc, modules (list str), widgets (list str)}`.
+- `class`: `production` | `test-only` | `experimental`. Bỏ hay đổi kiểu một khoá thì tăng `schema_version`.
+
+## Mục lục
+
+- [Seam](#seam): trait của crate và nơi cài đặt
+- [`app`](#app): `pub mod`
+- [`callback`](#callback): `pub mod`
+- [`capture`](#capture): `pub mod`
+- [`components`](#components): `pub mod`
+- [`dispatch`](#dispatch): `mod` (nội bộ)
+- [`icons`](#icons): `pub mod`
+- [`id`](#id): `pub mod`
+- [`invalidation`](#invalidation): `pub mod`
+- [`keyboard`](#keyboard): `mod` (nội bộ)
+- [`layouts`](#layouts): `pub mod`
+- [`paint`](#paint): `pub mod`
+- [`retained`](#retained): `mod` (nội bộ)
+- [`retained_model`](#retained_model): `mod` (nội bộ)
+- [`runtime`](#runtime): `pub mod`
+- [`shortcuts`](#shortcuts): `pub mod`
+- [`styles`](#styles): `pub mod`
+- [`testing`](#testing): `pub mod`
+- [`text_edit`](#text_edit): `pub mod`
+- [`themes`](#themes): `pub mod`
+- [`widgets`](#widgets): `pub mod`
+- [`widgets::button`](#widgetsbutton): widget, `pub mod`
+- [`widgets::canvas`](#widgetscanvas): widget, `pub mod`
+- [`widgets::label`](#widgetslabel): widget, `pub mod`
+- [`widgets::list`](#widgetslist): widget, `pub mod`
+- [`widgets::modal`](#widgetsmodal): widget, `pub mod`
+- [`widgets::panel`](#widgetspanel): widget, `pub mod`
+- [`widgets::scroll`](#widgetsscroll): widget, `pub mod`
+- [`widgets::tabs`](#widgetstabs): widget, `pub mod`
+- [`widgets::text_area`](#widgetstext_area): widget, `pub mod`
+- [`widgets::text_input`](#widgetstext_input): widget, `pub mod`
+- [Ví dụ](#ví-dụ-examples): `examples/`
+
+## Thiếu tài liệu module
+
+Tệp được kiểm: mọi tệp của các module dưới `src/`. Ngoại lệ (không kiểm): tệp tên `tests.rs` (test đơn vị; `//!` là quy ước, không bị lint ép) và tệp ngoài `src/` nạp bằng `#[path]`.
+
+Không thiếu `//!` trong các tệp được kiểm.
+
+## Seam
+
+- `CaretMetrics` (`widgets`, `src/widgets/text_input.rs:254`, `pub`)
+  - `fn`: `caret_positions` L260
+  - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:53`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:445`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:432`), `CachedMeasureCaret` (`src/widgets/text_input.rs:560`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
+- `ClickTimers` (`widgets`, `src/widgets/canvas.rs:513`, `pub(crate)`)
+  - `fn`: `cancel` L515, `arm` L517
+  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1648`), `RetiredTimers` (`src/widgets/canvas.rs:523`), `NoTimers` (`src/widgets/canvas.rs:536`)
+- `TextMeasure` (`layouts`, `src/layouts.rs:23`, `pub`)
+  - `fn`: `measure` L25
+  - Cài đặt: `Context` (`src/app.rs:149`), `UiHost + '_` (`src/app.rs:157`), `TextSystem` (`src/app.rs:163`), `HostMeasure` (`src/app.rs:458`), `FixedAdvanceMeasure` (`src/layouts.rs:93`), `FakeHost` (`src/testing/host.rs:218`)
+- `Ui` (`runtime`, `src/runtime.rs:252`, `pub`)
+  - `fn`: `update` L257, `view` L260, `theme` L263, `on_message` L268, `on_key` L284, `on_platform_event` L300
+  - Cài đặt: `App` (`src/app/timer_model.rs:119`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:363`) (test-only)
+- `UiHost` (`app`, `src/app.rs:61`, `pub`)
+  - `fn`: `measure_text` L63, `request_redraw` L65, `request_redraw_after` L67, `set_timer_after` L69, `cancel_timer` L77, `set_redraw_mode` L79, `draw` L81, `set_cursor` L83, `set_ime_cursor_area` L86, `proxy` L88, `exit` L90, `text_generation` L97, `caret_metrics` L105
+  - Cài đặt: `Context` (`src/app.rs:110`), `RaceHost` (`src/app/timer_model.rs:241`) (test-only), `FakeHost` (`src/testing/host.rs:224`)
+
+## app
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Cầu nối giữa lớp UI và vòng lặp của engine.
+- Tệp:
+  - `src/app.rs` [7 test]: (gốc module, mô tả ở trên)
+  - `src/app/timer_model.rs` (test-only) [2 test]: Mô hình ngẫu nhiên của hẹn giờ nội bộ (Codex u8b-r9 #1): đóng lớp lỗi "huỷ hẹn nội bộ không được xác nhận rồi `Timer` của nó lọt tới app" bằng **một** mô hình tham chiếu, thay vì từng ví dụ.
+- API (mục `pub` cấp tệp gốc `src/app.rs`):
+  - struct: `UiApp` L613, `UiCx` L178, `UiFrameStats` L431
+  - enum: `UiError` L366
+  - trait: `UiHost` L61
+  - fn: `run` L1635
+- Phương thức (`impl Type`):
+  - `UiCx` (`src/app.rs:200`): `request_redraw` L203, `request_redraw_after` L210, `set_timer_after` L216, `cancel_timer` L221, `invalidate` L226, `proxy` L231, `exit` L236, `scale_factor` L241, `viewport` L246, `focused` L254, `event_target` L264, `focus` L285, `focus_next` L307, `focus_prev` L312, `scroll_into_view` L336, `blur` L344, `set_ime_cursor_area` L353
+  - `UiApp` (`src/app.rs:690`): `new` L696, `with_draw` L733, `with_focus_escape` L742, `app` L748, `app_mut` L754, `into_app` L783, `runtime` L788, `layout` L793, `click_count` L799, `interactive_ids` L807, `view_count` L819, `frame_stats` L825, `last_error` L840, `settle_error` L848, `handle` L854, `post` L1172
+- `impl Trait for Type`:
+  - `UiHost for Context` (`src/app.rs:110`): `measure_text`, `request_redraw`, `request_redraw_after`, `set_timer_after`, `cancel_timer`, `set_redraw_mode`, `draw`, `set_cursor`, `set_ime_cursor_area`, `proxy`, `exit`, `text_generation`
+  - `TextMeasure for Context` (`src/app.rs:149`): `measure`
+  - `TextMeasure for UiHost + '_` (`src/app.rs:157`): `measure`
+  - `TextMeasure for TextSystem` (`src/app.rs:163`): `measure`
+  - `fmt::Debug for UiCx` (`src/app.rs:191`): `fmt`
+  - `fmt::Display for UiError` (`src/app.rs:382`): `fmt`
+  - `std::error::Error for UiError` (`src/app.rs:397`): `source`
+  - `From<ReconcileError> for UiError` (`src/app.rs:408`): `from`
+  - `From<LayoutError> for UiError` (`src/app.rs:414`): `from`
+  - `From<PaintError> for UiError` (`src/app.rs:420`): `from`
+  - `TextMeasure for HostMeasure` (`src/app.rs:458`): `measure`
+  - `fmt::Debug for UiApp` (`src/app.rs:676`): `fmt`
+  - `App for UiApp` (`src/app.rs:1623`): `event`
+- Phụ thuộc: `components`, `dispatch`, `id`, `keyboard`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widgets`
+- Được dùng bởi: `dispatch`, `runtime`, `testing`
+- Test đơn vị trong module (`#[test]`): 9
+- Test tích hợp (`tests/`):
+  - `app.rs` (theo tên; 31 test)
+  - `app_headless.rs` (theo tên; 2 test)
+  - `bench_rebuild.rs` (theo import; 2 test)
+  - `canvas.rs` (theo import; 53 test)
+  - `canvas_gate.rs` (theo import; 3 test)
+  - `canvas_modal.rs` (theo import; 4 test)
+  - `canvas_model.rs` (theo import; 10 test)
+  - `canvas_scroll.rs` (theo import; 2 test)
+  - `canvas_textgen.rs` (theo import; 2 test)
+  - `click_timer_budget.rs` (theo import; 4 test)
+  - `dispatch.rs` (theo import; 99 test)
+  - `headless_scripted.rs` (theo import; 13 test)
+  - `key_routing_model.rs` (theo import; 2 test)
+  - `modal.rs` (theo import; 64 test)
+  - `modal_key_scope.rs` (theo import; 16 test)
+  - `modal_scroll.rs` (theo import; 7 test)
+  - `rebuild_layout.rs` (theo import; 5 test)
+  - `retained.rs` (theo import; 1 test)
+  - `scroll.rs` (theo import; 72 test)
+  - `scroll_intent_model.rs` (theo import; 1 test)
+  - `scroll_tabs.rs` (theo import; 4 test)
+  - `skel.rs` (theo import; 37 test)
+  - `tabs.rs` (theo import; 57 test)
+  - `text_area.rs` (theo import; 53 test)
+  - `text_generation_observe.rs` (theo import; 4 test)
+  - `text_input.rs` (theo import; 48 test)
+  - `text_input_model.rs` (theo import; 2 test)
+
+## callback
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Closure có thể nhân bản và so sánh, để cây mô tả [`Element`](crate::components::Element) vẫn `Clone + PartialEq + Debug + Send + Sync` khi widget cần mang theo một hàm (ví dụ `on_change`).
+- Tệp: `src/callback.rs`
+- API (mục `pub` cấp tệp gốc `src/callback.rs`):
+  - struct: `Callback` L15
+- Phương thức (`impl Type`):
+  - `Callback` (`src/callback.rs:17`): `new` L19, `call` L24
+- `impl Trait for Type`:
+  - `Clone for Callback` (`src/callback.rs:29`): `clone`
+  - `PartialEq for Callback` (`src/callback.rs:35`): `eq`
+  - `fmt::Debug for Callback` (`src/callback.rs:41`): `fmt`
+- Phụ thuộc: (không module nào trong crate)
+- Được dùng bởi: `widgets`
+- Test đơn vị trong module (`#[test]`): 0
+- Test tích hợp (`tests/`):
+  - `skel.rs` (theo import; 37 test)
+
+## capture
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Quy tắc pointer capture (experimental): kiểu dữ liệu và hàm thuần; `dispatch` nối vào sự kiện con trỏ.
+- Tệp: `src/capture.rs`
+- API (mục `pub` cấp tệp gốc `src/capture.rs`):
+  - struct: `PointerCapture` L44
+  - enum: `CaptureError` L24
+- Phương thức (`impl Type`):
+  - `PointerCapture` (`src/capture.rs:48`): `new` L50, `owner` L55, `begin` L63, `release` L77, `widgets_removed` L87, `window_focus_lost` L95, `press_while_captured` L101, `pointer_left` L107
+- `impl Trait for Type`:
+  - `fmt::Display for CaptureError` (`src/capture.rs:32`): `fmt`
+  - `std::error::Error for CaptureError` (`src/capture.rs:40`): (không có `fn`)
+- Phụ thuộc: `id`
+- Được dùng bởi: `runtime`
+- Test đơn vị trong module (`#[test]`): 13
+- Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
+
+## components
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Component library: Text, Button, Input, Checkbox, ScrollView... Layout cấp cao dựng trên layout của engine (Split, Dock, Responsive...). Typed style API, design tokens (màu, typography, spacing, radius). Theme Light/Dark. Bộ icon.
+- Tệp: `src/components.rs`
+- API (mục `pub` cấp tệp gốc `src/components.rs`):
+  - struct: `Element` L342, `InteractionProps` L328, `KeyCapture` L206, `StyleProps` L92
+  - enum: `BorderRole` L62, `ElementKind` L120, `SurfaceRole` L43, `TextRole` L26, `Tone` L75
+- Phương thức (`impl Type`):
+  - `ElementKind` (`src/components.rs:174`): `tag` L176
+  - `KeyCapture` (`src/components.rs:221`): `with_tab` L244, `with_escape` L251, `with_arrows` L258, `with_enter` L265, `with_page_keys` L272, `with_home_end` L279, `holds` L286
+  - `Element` (`src/components.rs:353`): `new` L355, `label` L375, `button` L380, `panel` L390, `row` L397, `column` L402, `stack` L407, `scroll_view` L423, `with_key` L429, `with_child` L436, `key` L442, `kind` L447, `tag` L452, `children` L457, `width` L463, `height` L470, `fill` L480, `padding` L489, `gap` L497, `align` L504, `justify` L511, `min_size` L518, `max_size` L525, `layout_props` L538, `focusable` L553, `key_capture` L560, `cursor_icon` L568, `interaction_props` L574, `text_role` L614, `color` L621, `surface` L628, `border` L635, `radius` L642, `tone` L649, `wrap` L656, `disabled` L664, `style_props` L677
+- Phụ thuộc: `id`, `layouts`, `themes`, `widgets`
+- Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `runtime`, `themes`, `widgets`
+- Test đơn vị trong module (`#[test]`): 10
+- Test tích hợp (`tests/`):
+  - `app.rs` (theo import; 31 test)
+  - `app_headless.rs` (theo import; 2 test)
+  - `bench_rebuild.rs` (theo import; 2 test)
+  - `bench_text_area.rs` (theo import; 2 test)
+  - `bench_text_input.rs` (theo import; 7 test)
+  - `bench_tree.rs` (theo import; 6 test)
+  - `canvas.rs` (theo import; 53 test)
+  - `canvas_gate.rs` (theo import; 3 test)
+  - `canvas_modal.rs` (theo import; 4 test)
+  - `canvas_model.rs` (theo import; 10 test)
+  - `canvas_scroll.rs` (theo import; 2 test)
+  - `canvas_textgen.rs` (theo import; 2 test)
+  - `click_timer_budget.rs` (theo import; 4 test)
+  - `dispatch.rs` (theo import; 99 test)
+  - `headless_scripted.rs` (theo import; 13 test)
+  - `hit_audit_model.rs` (theo import; 1 test)
+  - `key_routing_model.rs` (theo import; 2 test)
+  - `layout.rs` (theo import; 22 test)
+  - `list.rs` (theo import; 52 test)
+  - `modal.rs` (theo import; 64 test)
+  - `modal_key_scope.rs` (theo import; 16 test)
+  - `modal_lifecycle.rs` (theo import; 16 test)
+  - `modal_scroll.rs` (theo import; 7 test)
+  - `paint.rs` (theo import; 48 test)
+  - `rebuild_layout.rs` (theo import; 5 test)
+  - `retained.rs` (theo import; 1 test)
+  - `scroll.rs` (theo import; 72 test)
+  - `scroll_intent_model.rs` (theo import; 1 test)
+  - `scroll_tabs.rs` (theo import; 4 test)
+  - `skel.rs` (theo import; 37 test)
+  - `tabs.rs` (theo import; 57 test)
+  - `text_area.rs` (theo import; 53 test)
+  - `text_area_model.rs` (theo import; 1 test)
+  - `text_generation_observe.rs` (theo import; 4 test)
+  - `text_input.rs` (theo import; 48 test)
+  - `text_input_model.rs` (theo import; 2 test)
+  - `text_input_paint.rs` (theo import; 17 test)
+  - `text_input_stale_frame.rs` (theo import; 3 test)
+
+## dispatch
+
+- Hiển thị: `mod` (nội bộ)
+- Trách nhiệm: Chuyển sự kiện input vào cây widget: hit-test, hover/press/click, pointer capture, focus, phím.
+- Tệp: `src/dispatch.rs`
+- API (mục `pub` cấp tệp gốc `src/dispatch.rs`):
+  - struct: `Env` L1095, `FocusIndex` L522, `InputIndex` L562, `InputNode` L425, `InputState` L916, `PendingSizes` L3045, `Routed` L1112, `UiTimers` L1587
+  - enum: `Behavior` L349, `CanvasInput` L1179, `PointerTo` L1194
+  - fn: `apply_focus` L1210, `apply_focus_visible` L1225, `area_frames` L3542, `canvas_ime` L3160, `commit_hover` L1872, `deliver_input` L3261, `event_started` L1064, `focused_text_input` L3385, `frame_committed` L2122, `host_replaced` L1031, `ime_to_focused` L2873, `key_handled_by_app` L2660, `key_pressed` L2678, `key_released` L2846, `key_target_in_scope` L2753, `next_transition` L3100, `pointer_button` L1522, `pointer_left` L1513, `pointer_moved` L1499, `report_ime_area` L3212, `scroll` L2263, `settle_active` L2190, `settle_capture` L2096, `settle_focus` L1243, `settle_overlays` L1309, `settle_tabs` L2022, `sync_pointer` L1435, `sync_pointer_position` L1081, `sync_text_values` L3477, `take_canvas_input` L3228, `text_area_of` L3350, `text_frames` L3503, `text_input` L2861, `text_input_event` L3403, `text_input_of` L3331, `transitions_pending` L3192, `window_focus_lost` L2079
+  - const: `DOUBLE_CLICK` L337
+- Phương thức (`impl Type`):
+  - `FocusIndex` (`src/dispatch.rs:526`): `contains` L527, `step` L533, `skip_subtree` L549
+  - `InputIndex` (`src/dispatch.rs:580`): `build` L583
+  - `InputIndex` (`src/dispatch.rs:725`): `node` L744, `hit` L805, `interactive_ids` L825, `effective_hit_rect` L837
+  - `InputState` (`src/dispatch.rs:1055`): `modifiers_changed` L1057
+  - `UiTimers` (`src/dispatch.rs:1592`): `cancel` L1595, `cancel_click` L1602, `arm_click` L1609, `take_cancelled` L1614, `take_click` L1619, `clear` L1624, `click_len` L1631 (test-only), `cancelled` L1637 (test-only)
+  - `PendingSizes` (`src/dispatch.rs:3050`): `new` L3051
+- `impl Trait for Type`:
+  - `Default for InputIndex` (`src/dispatch.rs:569`): `default`
+  - `Default for InputState` (`src/dispatch.rs:1037`): `default`
+  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:1648`): `cancel`, `arm`
+- Phụ thuộc: `app`, `components`, `id`, `keyboard`, `layouts`, `runtime`, `shortcuts`, `text_edit`, `themes`, `widgets`
+- Được dùng bởi: `app`
+- Test đơn vị trong module (`#[test]`): 8
+- Test tích hợp (`tests/`):
+  - `dispatch.rs` (theo tên; 99 test)
+
+## icons
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Bộ icon tạm (experimental): mỗi icon là một ký tự Unicode hoặc vài hình chữ nhật, vẽ vào `DisplayList`.
+- Tệp: `src/icons.rs`
+- API (mục `pub` cấp tệp gốc `src/icons.rs`): (không có)
+- Phương thức (`impl Type`):
+  - `Icon` (`src/icons.rs:114`): `glyph` L117, `label` L136, `paint` L157, `paint_scaled` L175
+- Phụ thuộc: `layouts`, `themes`
+- Được dùng bởi: `widgets`
+- Test đơn vị trong module (`#[test]`): 0
+- Test tích hợp (`tests/`):
+  - `icons.rs` (theo tên; 30 test)
+  - `list.rs` (theo import; 52 test)
+  - `scroll_tabs.rs` (theo import; 4 test)
+  - `tabs.rs` (theo import; 57 test)
+
+## id
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Định danh widget ổn định (experimental).
+- Tệp: `src/id.rs`
+- API (mục `pub` cấp tệp gốc `src/id.rs`):
+  - struct: `Key` L11, `WidgetId` L52
+  - enum: `Segment` L39
+- Phương thức (`impl Type`):
+  - `Key` (`src/id.rs:13`): `new` L15, `as_str` L20
+  - `WidgetId` (`src/id.rs:56`): `root` L58, `keyed_child` L64, `positional_child` L70, `from_keys` L77, `path` L94, `depth` L99, `is_root` L104, `parent` L109, `is_descendant_of` L117
+- `impl Trait for Type`:
+  - `From<&str> for Key` (`src/id.rs:25`): `from`
+  - `From<String> for Key` (`src/id.rs:31`): `from`
+  - `fmt::Display for WidgetId` (`src/id.rs:122`): `fmt`
+- Phụ thuộc: (không module nào trong crate)
+- Được dùng bởi: `app`, `capture`, `components`, `dispatch`, `keyboard`, `layouts`, `paint`, `retained`, `runtime`, `testing`, `widgets`
+- Test đơn vị trong module (`#[test]`): 8
+- Test tích hợp (`tests/`):
+  - `app.rs` (theo import; 31 test)
+  - `bench_text_area.rs` (theo import; 2 test)
+  - `bench_text_input.rs` (theo import; 7 test)
+  - `bench_tree.rs` (theo import; 6 test)
+  - `canvas.rs` (theo import; 53 test)
+  - `canvas_gate.rs` (theo import; 3 test)
+  - `canvas_modal.rs` (theo import; 4 test)
+  - `canvas_model.rs` (theo import; 10 test)
+  - `canvas_scroll.rs` (theo import; 2 test)
+  - `click_timer_budget.rs` (theo import; 4 test)
+  - `dispatch.rs` (theo import; 99 test)
+  - `headless_scripted.rs` (theo import; 13 test)
+  - `hit_audit_model.rs` (theo import; 1 test)
+  - `key_routing_model.rs` (theo import; 2 test)
+  - `layout.rs` (theo import; 22 test)
+  - `list.rs` (theo import; 52 test)
+  - `modal.rs` (theo import; 64 test)
+  - `modal_key_scope.rs` (theo import; 16 test)
+  - `modal_lifecycle.rs` (theo import; 16 test)
+  - `modal_scroll.rs` (theo import; 7 test)
+  - `paint.rs` (theo import; 48 test)
+  - `rebuild_layout.rs` (theo import; 5 test)
+  - `scroll.rs` (theo import; 72 test)
+  - `scroll_intent_model.rs` (theo import; 1 test)
+  - `scroll_tabs.rs` (theo import; 4 test)
+  - `skel.rs` (theo import; 37 test)
+  - `tabs.rs` (theo import; 57 test)
+  - `text_area.rs` (theo import; 53 test)
+  - `text_area_model.rs` (theo import; 1 test)
+  - `text_input.rs` (theo import; 48 test)
+  - `text_input_model.rs` (theo import; 2 test)
+  - `text_input_stale_frame.rs` (theo import; 3 test)
+
+## invalidation
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Hợp đồng Invalidation của retained UI (experimental; ADR 0017 QĐ-1, QĐ-2, QĐ-3 phần quy tắc, QĐ-6).
+- Tệp: `src/invalidation.rs`
+- API (mục `pub` cấp tệp gốc `src/invalidation.rs`):
+  - struct: `Invalidation` L193
+- Phương thức (`impl Type`):
+  - `Invalidation` (`src/invalidation.rs:195`): `union` L210, `contains` L216, `intersects` L222, `is_empty` L228
+- `impl Trait for Type`:
+  - `BitOr for Invalidation` (`src/invalidation.rs:233`): `bitor`
+  - `BitOrAssign for Invalidation` (`src/invalidation.rs:241`): `bitor_assign`
+  - `fmt::Debug for Invalidation` (`src/invalidation.rs:247`): `fmt`
+- Phụ thuộc: `components`, `layouts`, `runtime`, `widgets`
+- Được dùng bởi: (không module nào trong crate)
+- Test đơn vị trong module (`#[test]`): 21
+- Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
+
+## keyboard
+
+- Hiển thị: `mod` (nội bộ)
+- Trách nhiệm: Máy trạng thái bàn phím của lớp UI: phím đang giữ đi đâu, `TextInput` kế tiếp thuộc lần nhấn nào, và yêu cầu focus đang chờ.
+- Tệp: `src/keyboard.rs`
+- API (mục `pub` cấp tệp gốc `src/keyboard.rs`):
+  - struct: `Keyboard` L174, `PendingFocus` L151
+  - enum: `KeyDest` L93
+- Phương thức (`impl Type`):
+  - `PendingFocus` (`src/keyboard.rs:155`): `request` L157, `cancel` L162, `take` L167
+  - `Keyboard` (`src/keyboard.rs:183`): `pressed` L199, `route_of` L226, `repeated` L233, `released` L249, `take_text` L266, `expire_text` L271, `frame_committed` L281, `window_focus_lost` L298
+- Phụ thuộc: `id`
+- Được dùng bởi: `app`, `dispatch`
+- Test đơn vị trong module (`#[test]`): 16
+- Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
+
+## layouts
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Layout cấp cao dựng trên layout của engine (Split, Dock, Responsive...).
+- Tệp: `src/layouts.rs`
+- API (mục `pub` cấp tệp gốc `src/layouts.rs`):
+  - struct: `FixedAdvanceMeasure` L37, `Insets` L146, `LayoutInput` L435, `LayoutNode` L345, `LayoutProps` L227, `LayoutTree` L394, `ScrollInfo` L267
+  - enum: `Align` L195, `Justify` L210, `LayoutError` L458, `Length` L134
+  - trait: `TextMeasure` L23
+  - fn: `layout` L1034, `snap_to_pixel` L495
+  - const: `MAX_DIMENSION` L507
+- Phương thức (`impl Type`):
+  - `FixedAdvanceMeasure` (`src/layouts.rs:41`): `new` L43
+  - `Insets` (`src/layouts.rs:157`): `all` L162, `symmetric` L167, `new` L172
+  - `LayoutNode` (`src/layouts.rs:371`): `new` L375
+  - `LayoutTree` (`src/layouts.rs:399`): `from_nodes` L402, `nodes` L412, `get` L417, `len` L422, `is_empty` L427
+  - `LayoutInput` (`src/layouts.rs:444`): `new` L446
+- `impl Trait for Type`:
+  - `Default for FixedAdvanceMeasure` (`src/layouts.rs:48`): `default`
+  - `TextMeasure for FixedAdvanceMeasure` (`src/layouts.rs:93`): `measure`
+  - `Default for LayoutProps` (`src/layouts.rs:246`): `default`
+  - `fmt::Display for LayoutError` (`src/layouts.rs:465`): `fmt`
+  - `std::error::Error for LayoutError` (`src/layouts.rs:478`): `source`
+  - `From<ReconcileError> for LayoutError` (`src/layouts.rs:487`): `from`
+- Phụ thuộc: `components`, `id`, `runtime`, `themes`, `widgets`
+- Được dùng bởi: `app`, `components`, `dispatch`, `icons`, `invalidation`, `paint`, `styles`, `testing`, `widgets`
+- Test đơn vị trong module (`#[test]`): 19
+- Test tích hợp (`tests/`):
+  - `app.rs` (theo import; 31 test)
+  - `bench_text_area.rs` (theo import; 2 test)
+  - `bench_text_input.rs` (theo import; 7 test)
+  - `bench_tree.rs` (theo import; 6 test)
+  - `canvas.rs` (theo import; 53 test)
+  - `canvas_gate.rs` (theo import; 3 test)
+  - `canvas_modal.rs` (theo import; 4 test)
+  - `canvas_model.rs` (theo import; 10 test)
+  - `canvas_scroll.rs` (theo import; 2 test)
+  - `click_timer_budget.rs` (theo import; 4 test)
+  - `dispatch.rs` (theo import; 99 test)
+  - `hit_audit_model.rs` (theo import; 1 test)
+  - `icons.rs` (theo import; 30 test)
+  - `key_routing_model.rs` (theo import; 2 test)
+  - `layout.rs` (theo import; 22 test)
+  - `list.rs` (theo import; 52 test)
+  - `modal.rs` (theo import; 64 test)
+  - `modal_key_scope.rs` (theo import; 16 test)
+  - `modal_lifecycle.rs` (theo import; 16 test)
+  - `modal_scroll.rs` (theo import; 7 test)
+  - `paint.rs` (theo import; 48 test)
+  - `rebuild_layout.rs` (theo import; 5 test)
+  - `scroll.rs` (theo import; 72 test)
+  - `scroll_intent_model.rs` (theo import; 1 test)
+  - `scroll_tabs.rs` (theo import; 4 test)
+  - `skel.rs` (theo import; 37 test)
+  - `tabs.rs` (theo import; 57 test)
+  - `text_area.rs` (theo import; 53 test)
+  - `text_area_model.rs` (theo import; 1 test)
+  - `text_generation_observe.rs` (theo import; 4 test)
+  - `text_input.rs` (theo import; 48 test)
+  - `text_input_model.rs` (theo import; 2 test)
+  - `text_input_paint.rs` (theo import; 17 test)
+  - `text_input_stale_frame.rs` (theo import; 3 test)
+
+## paint
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Vẽ cây phần tử đã có layout thành [`DisplayList`] của engine (U4: Panel, Label, Button).
+- Tệp: `src/paint.rs`
+- API (mục `pub` cấp tệp gốc `src/paint.rs`):
+  - struct: `PaintInput` L54
+  - enum: `PaintError` L129
+  - fn: `paint` L172
+- Phương thức (`impl Type`):
+  - `PaintInput` (`src/paint.rs:76`): `new` L78, `with_focused` L106, `with_window_focused` L113, `with_text_generation` L120
+- `impl Trait for Type`:
+  - `fmt::Display for PaintError` (`src/paint.rs:138`): `fmt`
+  - `std::error::Error for PaintError` (`src/paint.rs:152`): (không có `fn`)
+- Phụ thuộc: `components`, `id`, `layouts`, `runtime`, `themes`, `widgets`
+- Được dùng bởi: `app`, `widgets`
+- Test đơn vị trong module (`#[test]`): 0
+- Test tích hợp (`tests/`):
+  - `paint.rs` (theo tên; 48 test)
+  - `bench_rebuild.rs` (theo import; 2 test)
+  - `canvas.rs` (theo import; 53 test)
+  - `scroll.rs` (theo import; 72 test)
+  - `skel.rs` (theo import; 37 test)
+  - `tabs.rs` (theo import; 57 test)
+  - `text_input_model.rs` (theo import; 2 test)
+  - `text_input_paint.rs` (theo import; 17 test)
+
+## retained
+
+- Hiển thị: `mod` (nội bộ)
+- Trách nhiệm: Cây giữ lại (retained) nội bộ: arena nút với định danh [`NodeId`] và khoá segment của một đời nút.
+- Tệp: `src/retained.rs`
+- API (mục `pub` cấp tệp gốc `src/retained.rs`):
+  - struct: `Arena` L53, `NodeId` L26
+  - enum: `SegmentRole` L187
+  - fn: `segment_key` L230, `widget_hash` L208
+- Phương thức (`impl Type`):
+  - `NodeId` (`src/retained.rs:31`): `index` L34 (test-only), `generation` L40 (test-only)
+  - `Arena` (`src/retained.rs:69`): `insert` L74, `remove` L99, `get` L114, `get_mut` L122, `len` L131 (test-only), `slot_count` L137 (test-only), `force_generation` L143 (test-only), `check` L151 (test-only)
+- `impl Trait for Type`:
+  - `Default for Arena` (`src/retained.rs:59`): `default`
+- Phụ thuộc: `id`
+- Được dùng bởi: `runtime`
+- Test đơn vị trong module (`#[test]`): 10
+- Test tích hợp (`tests/`):
+  - `retained.rs` (theo tên; 1 test)
+
+## retained_model
+
+- Hiển thị: `mod` (nội bộ)
+- Trách nhiệm: Test của arena nút và đường dựng lại "kiểm trước rồi áp" (chỉ biên dịch khi test).
+- Tệp: `src/retained_model.rs` (test-only)
+- API (mục `pub` cấp tệp gốc `src/retained_model.rs`): (không có)
+- Phụ thuộc: (không module nào trong crate)
+- Được dùng bởi: (không module nào trong crate)
+- Test đơn vị trong module (`#[test]`): 11
+- Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
+
+## runtime
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Lõi runtime của UI (experimental).
+- Tệp: `src/runtime.rs`
+- API (mục `pub` cấp tệp gốc `src/runtime.rs`):
+  - struct: `KeyPress` L223, `ReconcileReport` L309, `ResolvedWidget` L63, `UiRuntime` L349, `WidgetState` L179
+  - enum: `EventFlow` L213, `ReconcileError` L39
+  - trait: `Ui` L252
+  - fn: `resolve_ids` L77
+- Phương thức (`impl Type`):
+  - `KeyPress` (`src/runtime.rs:232`): `new` L234
+  - `UiRuntime` (`src/runtime.rs:394`): `new` L396, `reconcile` L407, `len` L644, `is_empty` L649, `contains` L654, `state` L659, `state_mut` L664, `capture` L669, `capture_mut` L674, `focused` L704, `hovered` L709, `scroll_offset` L758
+- `impl Trait for Type`:
+  - `fmt::Display for ReconcileError` (`src/runtime.rs:49`): `fmt`
+  - `std::error::Error for ReconcileError` (`src/runtime.rs:59`): (không có `fn`)
+- Phụ thuộc: `app`, `capture`, `components`, `id`, `retained`, `text_edit`, `themes`, `widgets`
+- Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `testing`, `widgets`
+- Test đơn vị trong module (`#[test]`): 33
+- Test tích hợp (`tests/`):
+  - `app.rs` (theo import; 31 test)
+  - `app_headless.rs` (theo import; 2 test)
+  - `bench_rebuild.rs` (theo import; 2 test)
+  - `bench_text_area.rs` (theo import; 2 test)
+  - `bench_text_input.rs` (theo import; 7 test)
+  - `bench_tree.rs` (theo import; 6 test)
+  - `canvas.rs` (theo import; 53 test)
+  - `canvas_gate.rs` (theo import; 3 test)
+  - `canvas_modal.rs` (theo import; 4 test)
+  - `canvas_model.rs` (theo import; 10 test)
+  - `canvas_scroll.rs` (theo import; 2 test)
+  - `canvas_textgen.rs` (theo import; 2 test)
+  - `click_timer_budget.rs` (theo import; 4 test)
+  - `dispatch.rs` (theo import; 99 test)
+  - `headless_scripted.rs` (theo import; 13 test)
+  - `hit_audit_model.rs` (theo import; 1 test)
+  - `key_routing_model.rs` (theo import; 2 test)
+  - `layout.rs` (theo import; 22 test)
+  - `list.rs` (theo import; 52 test)
+  - `modal.rs` (theo import; 64 test)
+  - `modal_key_scope.rs` (theo import; 16 test)
+  - `modal_lifecycle.rs` (theo import; 16 test)
+  - `modal_scroll.rs` (theo import; 7 test)
+  - `paint.rs` (theo import; 48 test)
+  - `rebuild_layout.rs` (theo import; 5 test)
+  - `retained.rs` (theo import; 1 test)
+  - `scroll.rs` (theo import; 72 test)
+  - `scroll_intent_model.rs` (theo import; 1 test)
+  - `scroll_tabs.rs` (theo import; 4 test)
+  - `skel.rs` (theo import; 37 test)
+  - `tabs.rs` (theo import; 57 test)
+  - `text_area.rs` (theo import; 53 test)
+  - `text_area_model.rs` (theo import; 1 test)
+  - `text_generation_observe.rs` (theo import; 4 test)
+  - `text_input.rs` (theo import; 48 test)
+  - `text_input_model.rs` (theo import; 2 test)
+  - `text_input_paint.rs` (theo import; 17 test)
+  - `text_input_stale_frame.rs` (theo import; 3 test)
+
+## shortcuts
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Phím tắt (experimental): tổ hợp phím [`KeyChord`], cách đọc/ghi chuỗi như `"Ctrl+Shift+T"`, và bảng ràng buộc [`Shortcuts`] từ tổ hợp phím sang thông điệp của ứng dụng.
+- Tệp: `src/shortcuts.rs`
+- API (mục `pub` cấp tệp gốc `src/shortcuts.rs`):
+  - struct: `KeyChord` L120, `Shortcuts` L328
+  - enum: `ChordKey` L91, `ChordParseError` L131
+- Phương thức (`impl Type`):
+  - `KeyChord` (`src/shortcuts.rs:160`): `key` L162, `ctrl` L167, `shift` L172, `alt` L177, `logo` L182, `parse` L202, `matches` L275, `label` L295
+  - `Shortcuts` (`src/shortcuts.rs:340`): `new` L342, `bind` L353, `iter` L363, `len` L368, `is_empty` L373
+  - `Shortcuts` (`src/shortcuts.rs:378`): `lookup` L380
+- `impl Trait for Type`:
+  - `Hash for ChordKey` (`src/shortcuts.rs:99`): `hash`
+  - `fmt::Display for ChordParseError` (`src/shortcuts.rs:144`): `fmt`
+  - `std::error::Error for ChordParseError` (`src/shortcuts.rs:158`): (không có `fn`)
+  - `Default for Shortcuts` (`src/shortcuts.rs:332`): `default`
+- Phụ thuộc: (không module nào trong crate)
+- Được dùng bởi: `app`, `dispatch`, `testing`
+- Test đơn vị trong module (`#[test]`): 33
+- Test tích hợp (`tests/`):
+  - `dispatch.rs` (theo import; 99 test)
+
+## styles
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Typed style API, design tokens (màu, typography, spacing, radius).
+- Tệp: `src/styles.rs`
+- API (mục `pub` cấp tệp gốc `src/styles.rs`):
+  - struct: `ContrastIssue` L122
+  - fn: `audit_text_contrast` L663, `blend_over` L92, `contrast_ratio` L105, `hex` L24, `relative_luminance` L98
+  - const: `WCAG_AA_NON_TEXT` L21, `WCAG_AA_NORMAL_TEXT` L17
+- Phương thức (`impl Type`):
+  - `ContrastIssue` (`src/styles.rs:139`): `new` L141
+- Phụ thuộc: `layouts`
+- Được dùng bởi: `themes`
+- Test đơn vị trong module (`#[test]`): 57
+- Test tích hợp (`tests/`):
+  - `icons.rs` (theo import; 30 test)
+  - `list.rs` (theo import; 52 test)
+  - `modal.rs` (theo import; 64 test)
+  - `paint.rs` (theo import; 48 test)
+  - `tabs.rs` (theo import; 57 test)
+  - `text_input.rs` (theo import; 48 test)
+  - `text_input_paint.rs` (theo import; 17 test)
+
+## testing
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Công cụ test cho lớp UI (experimental): kết xuất `DisplayList` thành văn bản để so golden, so golden an toàn, [`FakeHost`] là môi trường giả cho [`UiHost`](crate::app::UiHost), và [`Harness`] chạy cả một [`UiApp`](crate::app::UiApp) trên `FakeHost` với thời gian ảo (có sẵn hàm bơm input: `click`, `press`, `type_text`...) và [`audit_targets`] kiểm vùng bấm tối thiểu.
+- Tệp:
+  - `src/testing/audit.rs`: Kiểm tra cỡ chữ trên `DisplayList` (WCAG: chữ giao diện không nhỏ hơn mức tối thiểu).
+  - `src/testing/harness.rs`: [`Harness`]: chạy một [`UiApp`] trên [`FakeHost`] với thời gian ảo, thuần CPU (không font, không GPU).
+  - `src/testing/host.rs`: [`FakeHost`]: môi trường giả cho [`UiHost`], dùng thời gian ảo.
+  - `src/testing/mod.rs` [6 test]: (gốc module, mô tả ở trên)
+  - `src/testing/scripted.rs`: Chạy một [`UiApp`] trên `headless` THẬT của engine với kịch bản input theo thời gian ảo: cùng vòng lặp, `Context`, hẹn giờ và `Proxy` như đường cửa sổ, nhưng không cửa sổ và (với [`UiApp::with_draw`]`(false)`) không GPU. Đo chữ bằng `Context::measure_text` thật nên cần font hệ thống; thiếu font thì chạy trả `Error::Font` (test in `SKIPPED`, trừ khi đặt `MACON_REQUIRE_GPU`).
+  - `src/testing/targets.rs` [2 test]: [`audit_targets`]: kiểm vùng bấm tối thiểu (WCAG 2.5.8) của các widget nhận click hoặc focus.
+- API (mục `pub` cấp tệp gốc `src/testing/mod.rs`):
+  - fn: `assert_golden` L160, `dump_display_list` L147
+  - `pub use`: `FakeHost` L24, `FiredTimer` L24, `Harness` L23, `HarnessBuilder` L23, `ScriptedRun` L25, `TargetIssue` L26, `TextSizeIssue` L22, `audit_targets` L26, `audit_text_sizes` L22, `click_events` L25, `run_scripted` L25, `run_scripted_app` L25
+- Phương thức (`impl Type`):
+  - `TextSizeIssue` (`src/testing/audit.rs:20`): `new` L22
+  - `Harness` (`src/testing/harness.rs:44`): `new` L50, `builder` L56, `with_focus_escape` L83, `send` L92, `send_before_redraw` L101, `post` L108, `click` L124, `click_at` L140, `press` L160, `key` L177, `type_text` L190, `ime_preedit` L195, `hover` L203, `scroll_at` L209, `window_focus` L217, `focused` L222, `click_count` L227, `interactive_ids` L234, `advance` L249, `render` L300, `presented` L314, `exited` L319, `redraw_count` L324, `view_count` L329, `draw_count` L334, `app` L339, `app_mut` L345, `ui_app` L350, `layout` L355, `rect_of` L360, `host` L365
+  - `HarnessBuilder` (`src/testing/harness.rs:414`): `scale` L420, `measure` L427, `caret_metrics` L434, `start` L443
+  - `FakeHost` (`src/testing/host.rs:49`): `new` L51, `with_measure` L56, `set_caret_metrics` L84, `now` L95, `advance` L101, `next_deadline` L107, `advance_to` L114, `take_redraw_request` L130, `pending_draw` L138, `take_draw` L145, `end_event` L155, `ime_area` L166, `cursor` L171, `exited` L176, `redraw_mode` L181, `pending_timers` L186
+- `impl Trait for Type`:
+  - `std::fmt::Debug for Harness` (`src/testing/harness.rs:461`): `fmt`
+  - `Default for FakeHost` (`src/testing/host.rs:197`): `default`
+  - `std::fmt::Debug for FakeHost` (`src/testing/host.rs:203`): `fmt`
+  - `TextMeasure for FakeHost` (`src/testing/host.rs:218`): `measure`
+  - `UiHost for FakeHost` (`src/testing/host.rs:224`): `measure_text`, `request_redraw`, `request_redraw_after`, `set_timer_after`, `cancel_timer`, `set_redraw_mode`, `draw`, `set_cursor`, `set_ime_cursor_area`, `proxy`, `exit`, `text_generation`, `caret_metrics`
+  - `App for Counting` (`src/testing/scripted.rs:47`): `event`
+- Phụ thuộc: `app`, `id`, `layouts`, `runtime`, `shortcuts`, `widgets`
+- Được dùng bởi: (không module nào trong crate)
+- Test đơn vị trong module (`#[test]`): 8
+- Test tích hợp (`tests/`):
+  - `app.rs` (theo import; 31 test)
+  - `bench_rebuild.rs` (theo import; 2 test)
+  - `bench_text_area.rs` (theo import; 2 test)
+  - `bench_text_input.rs` (theo import; 7 test)
+  - `canvas.rs` (theo import; 53 test)
+  - `canvas_gate.rs` (theo import; 3 test)
+  - `canvas_modal.rs` (theo import; 4 test)
+  - `canvas_model.rs` (theo import; 10 test)
+  - `canvas_scroll.rs` (theo import; 2 test)
+  - `click_timer_budget.rs` (theo import; 4 test)
+  - `dispatch.rs` (theo import; 99 test)
+  - `headless_scripted.rs` (theo import; 13 test)
+  - `hit_audit_model.rs` (theo import; 1 test)
+  - `icons.rs` (theo import; 30 test)
+  - `key_routing_model.rs` (theo import; 2 test)
+  - `list.rs` (theo import; 52 test)
+  - `modal.rs` (theo import; 64 test)
+  - `modal_key_scope.rs` (theo import; 16 test)
+  - `modal_lifecycle.rs` (theo import; 16 test)
+  - `modal_scroll.rs` (theo import; 7 test)
+  - `paint.rs` (theo import; 48 test)
+  - `rebuild_layout.rs` (theo import; 5 test)
+  - `retained.rs` (theo import; 1 test)
+  - `scroll.rs` (theo import; 72 test)
+  - `scroll_intent_model.rs` (theo import; 1 test)
+  - `scroll_tabs.rs` (theo import; 4 test)
+  - `skel.rs` (theo import; 37 test)
+  - `tabs.rs` (theo import; 57 test)
+  - `text_area.rs` (theo import; 53 test)
+  - `text_area_model.rs` (theo import; 1 test)
+  - `text_generation_observe.rs` (theo import; 4 test)
+  - `text_input.rs` (theo import; 48 test)
+  - `text_input_model.rs` (theo import; 2 test)
+  - `text_input_paint.rs` (theo import; 17 test)
+  - `text_input_stale_frame.rs` (theo import; 3 test)
+
+## text_edit
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Lõi soạn văn bản thuần (U8a): trạng thái, lệnh và phép biến đổi, không phụ thuộc layout, font hay GPU.
+- Tệp: `src/text_edit.rs`
+- API (mục `pub` cấp tệp gốc `src/text_edit.rs`):
+  - struct: `EditOutcome` L131, `Preedit` L37, `TextEditState` L142
+  - enum: `EditCommand` L88, `Motion` L70
+  - fn: `command_for_key` L542
+- Phương thức (`impl Type`):
+  - `Preedit` (`src/text_edit.rs:44`): `new` L46
+  - `TextEditState` (`src/text_edit.rs:157`): `new` L160, `multiline` L186, `is_multiline` L202, `with_max_bytes` L210, `max_bytes` L218, `with_max_len` L224, `max_len` L232, `text` L237, `caret` L242, `selection` L247, `selected_text` L252, `preedit` L257, `display` L267, `set_text` L292, `apply` L308
+- Phụ thuộc: (không module nào trong crate)
+- Được dùng bởi: `dispatch`, `runtime`, `widgets`
+- Test đơn vị trong module (`#[test]`): 15
+- Test tích hợp (`tests/`):
+  - `text_edit.rs` (theo tên; 65 test)
+
+## themes
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Theme Light/Dark (experimental): bộ token màu, bo góc, khoảng cách, chữ, chuyển động.
+- Tệp: `src/themes.rs`
+- API (mục `pub` cấp tệp gốc `src/themes.rs`):
+  - struct: `ColorTokens` L70, `ContrastCheck` L154, `ControlTokens` L447, `MotionTokens` L526, `RadiusTokens` L320, `SpacingTokens` L346, `StateLayers` L47, `Theme` L558, `Typography` L382
+  - enum: `ColorRole` L113, `ThemeMode` L37
+- Phương thức (`impl Type`):
+  - `StateLayers` (`src/themes.rs:56`): `new` L58
+  - `ContrastCheck` (`src/themes.rs:165`): `new` L167, `ratio` L172, `passes` L177
+  - `ColorTokens` (`src/themes.rs:182`): `text_pairs` L184, `all` L205, `named` L224, `role` L238, `contrast_checks` L271
+  - `RadiusTokens` (`src/themes.rs:331`): `new` L333
+  - `SpacingTokens` (`src/themes.rs:359`): `new` L374
+  - `Typography` (`src/themes.rs:401`): `caption_style` L407, `body_style` L412, `title_style` L417, `headline_style` L422, `mono_style` L427, `style_for` L433
+  - `ControlTokens` (`src/themes.rs:475`): `new` L480, `target_sizes` L511
+  - `MotionTokens` (`src/themes.rs:537`): `new` L539
+  - `Theme` (`src/themes.rs:575`): `light` L577, `dark` L609
+- `impl Trait for Type`:
+  - `Default for Theme` (`src/themes.rs:693`): `default`
+- Phụ thuộc: `components`, `styles`
+- Được dùng bởi: `app`, `components`, `dispatch`, `icons`, `layouts`, `paint`, `runtime`, `widgets`
+- Test đơn vị trong module (`#[test]`): 22
+- Test tích hợp (`tests/`):
+  - `app.rs` (theo import; 31 test)
+  - `bench_rebuild.rs` (theo import; 2 test)
+  - `bench_text_input.rs` (theo import; 7 test)
+  - `bench_tree.rs` (theo import; 6 test)
+  - `canvas.rs` (theo import; 53 test)
+  - `canvas_scroll.rs` (theo import; 2 test)
+  - `icons.rs` (theo import; 30 test)
+  - `layout.rs` (theo import; 22 test)
+  - `list.rs` (theo import; 52 test)
+  - `modal.rs` (theo import; 64 test)
+  - `modal_scroll.rs` (theo import; 7 test)
+  - `paint.rs` (theo import; 48 test)
+  - `scroll.rs` (theo import; 72 test)
+  - `scroll_intent_model.rs` (theo import; 1 test)
+  - `scroll_tabs.rs` (theo import; 4 test)
+  - `skel.rs` (theo import; 37 test)
+  - `tabs.rs` (theo import; 57 test)
+  - `text_area.rs` (theo import; 53 test)
+  - `text_input.rs` (theo import; 48 test)
+  - `text_input_model.rs` (theo import; 2 test)
+  - `text_input_paint.rs` (theo import; 17 test)
+
+## widgets
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Các widget cụ thể và "điểm nối" để thêm widget mới ít xung đột nhất khi nhiều WP chạy song song.
+- Tệp:
+  - `src/widgets/button.rs`: Vẽ `Button`: nền theo sắc thái, lớp trạng thái hover/pressed, chữ căn giữa.
+  - `src/widgets/canvas.rs` [20 test]: `Canvas`: widget để app tự vẽ (chỗ cắm của `term_view` ở macon-term).
+  - `src/widgets/label.rs`: Vẽ `Label`: một đoạn chữ đặt tại góc vùng nội dung.
+  - `src/widgets/list.rs` [10 test]: `ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.
+  - `src/widgets/mod.rs`: (gốc module, mô tả ở trên)
+  - `src/widgets/modal.rs`: `Modal`: lớp phủ bẫy focus (hộp xác nhận, bảng lệnh). U-OVERLAY.
+  - `src/widgets/panel.rs`: Vẽ nền và viền của vùng chứa (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`) và của `Label` có nền.
+  - `src/widgets/scroll.rs` [1 test]: `ScrollView` dọc (U7): vẽ thanh cuộn, và hai bước chốt khung của cuộn (ghi độ lệch đã kẹp về runtime, thực hiện yêu cầu "cuộn vào tầm nhìn").
+  - `src/widgets/tabs.rs` [4 test]: Thanh tab ([`TabBar`], U-TABS): mô tả, hình học, vẽ và logic sự kiện thuần.
+  - `src/widgets/tabs/frame_tests.rs` (test-only) [2 test]: Test thuộc tính ngẫu nhiên của các vùng bấm trong `TabFrame` (Codex tabs-r4, `changes/U-TABS.md` mục "Codex tabs-r4").
+  - `src/widgets/tabs/model_tests.rs` (test-only) [1 test]: Test mô hình tham chiếu ngẫu nhiên của thanh tab (Codex tabs-r3, `changes/U-TABS.md` mục "Bảng trạng thái nhấn").
+  - `src/widgets/text_area.rs`: `TextArea`: ô soạn văn bản **nhiều dòng**, có điều khiển (controlled), dựng trên lõi soạn thảo [`TextEditState`] ở chế độ nhiều dòng ([`TextEditState::multiline`]) và trên cùng nền với [`TextInput`](crate::widgets::text_input::TextInput).
+  - `src/widgets/text_area/tests.rs` (test-only) [10 test]: (test đơn vị)
+  - `src/widgets/text_input.rs` [23 test]: `TextInput` (U8b): ô nhập văn bản **một dòng**, có điều khiển (controlled), dựng trên lõi soạn thảo [`TextEditState`] của U8a.
+  - `src/widgets/text_input/props.rs` (test-only) [5 test]: Kiểm tra theo thuộc tính của khung đã vẽ (Codex u8b-r6): vòng 7 của cùng khu vực (`TextFrame`, ánh xạ preedit/con trỏ, bảng `CaretStops`) đều là lỗi "trường hợp biên Unicode/preedit", nên lớp lỗi được đóng bằng **một mô hình tham chiếu** chạy trên đầu vào ngẫu nhiên thay vì thêm từng ví dụ.
+- API (mục `pub` cấp tệp gốc `src/widgets/mod.rs`):
+  - mod: `button` L55, `canvas` L56, `label` L57, `list` L58, `modal` L59, `panel` L60, `scroll` L61, `tabs` L62, `text_area` L63, `text_input` L64
+- Phương thức (`impl Type`):
+  - `Canvas` (`src/widgets/canvas.rs:257`): `new` L260, `on_event` L275, `focusable` L286, `key_capture` L295, `ime_cursor_area` L303, `cursor` L311, `paint_key` L320
+  - `Element` (`src/widgets/canvas.rs:342`): `canvas` L344
+  - `ListItem` (`src/widgets/list.rs:130`): `new` L132, `secondary` L147, `leading` L154, `trailing` L161, `selected` L168, `on_activate` L175
+  - `ListSection` (`src/widgets/list.rs:201`): `new` L203, `title` L215, `collapsed` L222, `on_toggle` L229
+  - `ListView` (`src/widgets/list.rs:241`): `new` L243, `flat` L248, `sections` L253
+  - `ListEntry` (`src/widgets/list.rs:288`): `key` L290
+  - `Element` (`src/widgets/list.rs:298`): `list` L303
+  - `Modal` (`src/widgets/modal.rs:111`): `new` L113, `on_dismiss` L126, `placement` L133, `width` L141, `scrim` L148, `initial_focus` L161
+  - `Element` (`src/widgets/modal.rs:167`): `modal` L170
+  - `StatusBadge` (`src/widgets/tabs.rs:114`): `new` L116, `text` L127
+  - `Tab` (`src/widgets/tabs.rs:150`): `new` L152, `status` L164, `closable` L171
+  - `TabBar` (`src/widgets/tabs.rs:189`): `new` L191, `selected` L204, `tab_width` L215, `tabs` L222, `selected_key` L228, `selected_index` L236, `close_visible` L246, `strip` L254
+  - `Element` (`src/widgets/tabs.rs:267`): `tab_bar` L270
+  - `TabBar` (`src/widgets/tabs.rs:328`): `hit_test` L333, `click` L351, `key` L375, `wheel` L401
+  - `TabStrip` (`src/widgets/tabs.rs:545`): `compute` L552, `bar` L615, `strip_rect` L620, `tab_width` L625, `scroll` L630, `max_scroll` L635, `overflow` L640, `has_scroll_buttons` L646, `count` L651, `clamp_scroll` L657, `can_scroll_prev` L666, `can_scroll_next` L671, `prev_button` L677, `next_button` L688, `tab_rect` L717, `tab_at` L734, `close_rect` L766, `visible_range` L783, `reveal` L804
+  - `TextArea` (`src/widgets/text_area.rs:131`): `new` L134, `placeholder` L153, `wrap` L164, `rows` L172, `on_submit` L181, `max_bytes` L190, `value` L196
+  - `Element` (`src/widgets/text_area.rs:246`): `text_area` L250
+  - `TextInput` (`src/widgets/text_input.rs:112`): `new` L116, `placeholder` L136, `on_submit` L148, `on_cancel` L156, `max_len` L164, `value` L170
+  - `Element` (`src/widgets/text_input.rs:233`): `text_input` L239
+- `impl Trait for Type`:
+  - `PartialEq for PaintFn` (`src/widgets/canvas.rs:224`): `eq`
+  - `fmt::Debug for PaintFn` (`src/widgets/canvas.rs:230`): `fmt`
+  - `ClickTimers for RetiredTimers` (`src/widgets/canvas.rs:523`): `cancel`, `arm`
+  - `ClickTimers for NoTimers` (`src/widgets/canvas.rs:536`): `cancel`, `arm`
+  - `Clone for CanvasLife` (`src/widgets/canvas.rs:574`): `clone`
+  - `From<&ListEntry<Msg>> for EntryFacts` (`src/widgets/list.rs:372`): `from`
+  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:432`): `caret_positions`
+  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:560`): `caret_positions`
+  - `Default for CaretBlink` (`src/widgets/text_input.rs:1396`): `default`
+- Phụ thuộc: `callback`, `components`, `icons`, `id`, `layouts`, `paint`, `runtime`, `text_edit`, `themes`
+- Được dùng bởi: `app`, `components`, `dispatch`, `invalidation`, `layouts`, `paint`, `runtime`, `testing`
+- Test đơn vị trong module (`#[test]`): 76
+- Test tích hợp (`tests/`):
+  - `bench_text_area.rs` (theo import; 2 test)
+  - `bench_text_input.rs` (theo import; 7 test)
+  - `canvas.rs` (theo import; 53 test)
+  - `canvas_gate.rs` (theo import; 3 test)
+  - `canvas_modal.rs` (theo import; 4 test)
+  - `canvas_model.rs` (theo import; 10 test)
+  - `canvas_scroll.rs` (theo import; 2 test)
+  - `canvas_textgen.rs` (theo import; 2 test)
+  - `click_timer_budget.rs` (theo import; 4 test)
+  - `hit_audit_model.rs` (theo import; 1 test)
+  - `list.rs` (theo import; 52 test)
+  - `modal.rs` (theo import; 64 test)
+  - `modal_key_scope.rs` (theo import; 16 test)
+  - `modal_lifecycle.rs` (theo import; 16 test)
+  - `modal_scroll.rs` (theo import; 7 test)
+  - `scroll_tabs.rs` (theo import; 4 test)
+  - `tabs.rs` (theo import; 57 test)
+  - `text_area.rs` (theo import; 53 test)
+  - `text_area_model.rs` (theo import; 1 test)
+  - `text_generation_observe.rs` (theo import; 4 test)
+  - `text_input.rs` (theo import; 48 test)
+  - `text_input_model.rs` (theo import; 2 test)
+  - `text_input_paint.rs` (theo import; 17 test)
+  - `text_input_stale_frame.rs` (theo import; 3 test)
+
+## widgets::button
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Vẽ `Button`: nền theo sắc thái, lớp trạng thái hover/pressed, chữ căn giữa.
+- Tệp: `src/widgets/button.rs`
+- API (mục `pub` cấp tệp gốc `src/widgets/button.rs`): (không có)
+- Test đơn vị trong module (`#[test]`): 0
+- Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
+
+## widgets::canvas
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: `Canvas`: widget để app tự vẽ (chỗ cắm của `term_view` ở macon-term).
+- Tệp: `src/widgets/canvas.rs`
+- API (mục `pub` cấp tệp gốc `src/widgets/canvas.rs`):
+  - struct: `Canvas` L244, `CanvasPaint` L123
+  - enum: `CanvasEvent` L142
+- Phương thức (`impl Type`):
+  - `Canvas` (`src/widgets/canvas.rs:257`): `new` L260, `on_event` L275, `focusable` L286, `key_capture` L295, `ime_cursor_area` L303, `cursor` L311, `paint_key` L320
+  - `Element` (`src/widgets/canvas.rs:342`): `canvas` L344
+- `impl Trait for Type`:
+  - `PartialEq for PaintFn` (`src/widgets/canvas.rs:224`): `eq`
+  - `fmt::Debug for PaintFn` (`src/widgets/canvas.rs:230`): `fmt`
+  - `ClickTimers for RetiredTimers` (`src/widgets/canvas.rs:523`): `cancel`, `arm`
+  - `ClickTimers for NoTimers` (`src/widgets/canvas.rs:536`): `cancel`, `arm`
+  - `Clone for CanvasLife` (`src/widgets/canvas.rs:574`): `clone`
+- Test đơn vị trong module (`#[test]`): 20
+- Test tích hợp (`tests/`):
+  - `canvas.rs` (theo tên; 53 test)
+  - `canvas_gate.rs` (theo tên; 3 test)
+  - `canvas_modal.rs` (theo tên; 4 test)
+  - `canvas_model.rs` (theo tên; 10 test)
+  - `canvas_scroll.rs` (theo tên; 2 test)
+  - `canvas_textgen.rs` (theo tên; 2 test)
+  - `click_timer_budget.rs` (theo import; 4 test)
+  - `text_generation_observe.rs` (theo import; 4 test)
+  - `text_input.rs` (theo import; 48 test)
+
+## widgets::label
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Vẽ `Label`: một đoạn chữ đặt tại góc vùng nội dung.
+- Tệp: `src/widgets/label.rs`
+- API (mục `pub` cấp tệp gốc `src/widgets/label.rs`): (không có)
+- Test đơn vị trong module (`#[test]`): 0
+- Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
+
+## widgets::list
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: `ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.
+- Tệp: `src/widgets/list.rs`
+- API (mục `pub` cấp tệp gốc `src/widgets/list.rs`):
+  - struct: `ListHeader` L261, `ListItem` L111, `ListSection` L187, `ListView` L237
+  - enum: `ListEntry` L276
+- Phương thức (`impl Type`):
+  - `ListItem` (`src/widgets/list.rs:130`): `new` L132, `secondary` L147, `leading` L154, `trailing` L161, `selected` L168, `on_activate` L175
+  - `ListSection` (`src/widgets/list.rs:201`): `new` L203, `title` L215, `collapsed` L222, `on_toggle` L229
+  - `ListView` (`src/widgets/list.rs:241`): `new` L243, `flat` L248, `sections` L253
+  - `ListEntry` (`src/widgets/list.rs:288`): `key` L290
+  - `Element` (`src/widgets/list.rs:298`): `list` L303
+- `impl Trait for Type`:
+  - `From<&ListEntry<Msg>> for EntryFacts` (`src/widgets/list.rs:372`): `from`
+- Test đơn vị trong module (`#[test]`): 10
+- Test tích hợp (`tests/`):
+  - `list.rs` (theo tên; 52 test)
+  - `click_timer_budget.rs` (theo import; 4 test)
+  - `text_input.rs` (theo import; 48 test)
+
+## widgets::modal
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: `Modal`: lớp phủ bẫy focus (hộp xác nhận, bảng lệnh). U-OVERLAY.
+- Tệp: `src/widgets/modal.rs`
+- API (mục `pub` cấp tệp gốc `src/widgets/modal.rs`):
+  - struct: `Modal` L102
+  - enum: `Placement` L86
+- Phương thức (`impl Type`):
+  - `Modal` (`src/widgets/modal.rs:111`): `new` L113, `on_dismiss` L126, `placement` L133, `width` L141, `scrim` L148, `initial_focus` L161
+  - `Element` (`src/widgets/modal.rs:167`): `modal` L170
+- Test đơn vị trong module (`#[test]`): 0
+- Test tích hợp (`tests/`):
+  - `modal.rs` (theo tên; 64 test)
+  - `modal_key_scope.rs` (theo tên; 16 test)
+  - `modal_lifecycle.rs` (theo tên; 16 test)
+  - `modal_scroll.rs` (theo tên; 7 test)
+  - `canvas_modal.rs` (theo import; 4 test)
+  - `hit_audit_model.rs` (theo import; 1 test)
+  - `list.rs` (theo import; 52 test)
+  - `text_area.rs` (theo import; 53 test)
+  - `text_input.rs` (theo import; 48 test)
+  - `text_input_model.rs` (theo import; 2 test)
+
+## widgets::panel
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Vẽ nền và viền của vùng chứa (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`) và của `Label` có nền.
+- Tệp: `src/widgets/panel.rs`
+- API (mục `pub` cấp tệp gốc `src/widgets/panel.rs`): (không có)
+- Test đơn vị trong module (`#[test]`): 0
+- Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
+
+## widgets::scroll
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: `ScrollView` dọc (U7): vẽ thanh cuộn, và hai bước chốt khung của cuộn (ghi độ lệch đã kẹp về runtime, thực hiện yêu cầu "cuộn vào tầm nhìn").
+- Tệp: `src/widgets/scroll.rs`
+- API (mục `pub` cấp tệp gốc `src/widgets/scroll.rs`): (không có)
+- Test đơn vị trong module (`#[test]`): 1
+- Test tích hợp (`tests/`):
+  - `scroll.rs` (theo tên; 72 test)
+  - `scroll_intent_model.rs` (theo tên; 1 test)
+  - `scroll_tabs.rs` (theo tên; 4 test)
+
+## widgets::tabs
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: Thanh tab ([`TabBar`], U-TABS): mô tả, hình học, vẽ và logic sự kiện thuần.
+- Tệp:
+  - `src/widgets/tabs.rs` [4 test]: (gốc module, mô tả ở trên)
+  - `src/widgets/tabs/frame_tests.rs` (test-only) [2 test]: Test thuộc tính ngẫu nhiên của các vùng bấm trong `TabFrame` (Codex tabs-r4, `changes/U-TABS.md` mục "Codex tabs-r4").
+  - `src/widgets/tabs/model_tests.rs` (test-only) [1 test]: Test mô hình tham chiếu ngẫu nhiên của thanh tab (Codex tabs-r3, `changes/U-TABS.md` mục "Bảng trạng thái nhấn").
+- API (mục `pub` cấp tệp gốc `src/widgets/tabs.rs`):
+  - struct: `StatusBadge` L103, `Tab` L137, `TabBar` L179, `TabStrip` L514
+  - enum: `TabHit` L278, `TabResponse` L307
+- Phương thức (`impl Type`):
+  - `StatusBadge` (`src/widgets/tabs.rs:114`): `new` L116, `text` L127
+  - `Tab` (`src/widgets/tabs.rs:150`): `new` L152, `status` L164, `closable` L171
+  - `TabBar` (`src/widgets/tabs.rs:189`): `new` L191, `selected` L204, `tab_width` L215, `tabs` L222, `selected_key` L228, `selected_index` L236, `close_visible` L246, `strip` L254
+  - `Element` (`src/widgets/tabs.rs:267`): `tab_bar` L270
+  - `TabBar` (`src/widgets/tabs.rs:328`): `hit_test` L333, `click` L351, `key` L375, `wheel` L401
+  - `TabStrip` (`src/widgets/tabs.rs:545`): `compute` L552, `bar` L615, `strip_rect` L620, `tab_width` L625, `scroll` L630, `max_scroll` L635, `overflow` L640, `has_scroll_buttons` L646, `count` L651, `clamp_scroll` L657, `can_scroll_prev` L666, `can_scroll_next` L671, `prev_button` L677, `next_button` L688, `tab_rect` L717, `tab_at` L734, `close_rect` L766, `visible_range` L783, `reveal` L804
+- Test đơn vị trong module (`#[test]`): 7
+- Test tích hợp (`tests/`):
+  - `tabs.rs` (theo tên; 57 test)
+  - `click_timer_budget.rs` (theo import; 4 test)
+  - `list.rs` (theo import; 52 test)
+  - `modal_key_scope.rs` (theo import; 16 test)
+  - `scroll_tabs.rs` (theo import; 4 test)
+
+## widgets::text_area
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: `TextArea`: ô soạn văn bản **nhiều dòng**, có điều khiển (controlled), dựng trên lõi soạn thảo [`TextEditState`] ở chế độ nhiều dòng ([`TextEditState::multiline`]) và trên cùng nền với [`TextInput`](crate::widgets::text_input::TextInput).
+- Tệp:
+  - `src/widgets/text_area.rs`: (gốc module, mô tả ở trên)
+  - `src/widgets/text_area/tests.rs` (test-only) [10 test]: (test đơn vị)
+- API (mục `pub` cấp tệp gốc `src/widgets/text_area.rs`):
+  - struct: `AreaCaret` L293, `TextArea` L120
+  - enum: `Wrap` L105
+  - const: `DEFAULT_MAX_BYTES` L93, `DEFAULT_MAX_ROWS` L99, `DEFAULT_MIN_ROWS` L96
+- Phương thức (`impl Type`):
+  - `TextArea` (`src/widgets/text_area.rs:131`): `new` L134, `placeholder` L153, `wrap` L164, `rows` L172, `on_submit` L181, `max_bytes` L190, `value` L196
+  - `Element` (`src/widgets/text_area.rs:246`): `text_area` L250
+- Test đơn vị trong module (`#[test]`): 10
+- Test tích hợp (`tests/`):
+  - `text_area.rs` (theo tên; 53 test)
+  - `text_area_model.rs` (theo tên; 1 test)
+  - `bench_text_area.rs` (theo import; 2 test)
+
+## widgets::text_input
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: `TextInput` (U8b): ô nhập văn bản **một dòng**, có điều khiển (controlled), dựng trên lõi soạn thảo [`TextEditState`] của U8a.
+- Tệp:
+  - `src/widgets/text_input.rs` [23 test]: (gốc module, mô tả ở trên)
+  - `src/widgets/text_input/props.rs` (test-only) [5 test]: Kiểm tra theo thuộc tính của khung đã vẽ (Codex u8b-r6): vòng 7 của cùng khu vực (`TextFrame`, ánh xạ preedit/con trỏ, bảng `CaretStops`) đều là lỗi "trường hợp biên Unicode/preedit", nên lớp lỗi được đóng bằng **một mô hình tham chiếu** chạy trên đầu vào ngẫu nhiên thay vì thêm từng ví dụ.
+- API (mục `pub` cấp tệp gốc `src/widgets/text_input.rs`):
+  - struct: `MeasureCaret` L430, `TextInput` L103
+  - trait: `CaretMetrics` L254
+- Phương thức (`impl Type`):
+  - `TextInput` (`src/widgets/text_input.rs:112`): `new` L116, `placeholder` L136, `on_submit` L148, `on_cancel` L156, `max_len` L164, `value` L170
+  - `Element` (`src/widgets/text_input.rs:233`): `text_input` L239
+- `impl Trait for Type`:
+  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:432`): `caret_positions`
+  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:560`): `caret_positions`
+  - `Default for CaretBlink` (`src/widgets/text_input.rs:1396`): `default`
+- Test đơn vị trong module (`#[test]`): 28
+- Test tích hợp (`tests/`):
+  - `text_input.rs` (theo tên; 48 test)
+  - `text_input_model.rs` (theo tên; 2 test)
+  - `text_input_paint.rs` (theo tên; 17 test)
+  - `text_input_stale_frame.rs` (theo tên; 3 test)
+  - `bench_text_area.rs` (theo import; 2 test)
+  - `bench_text_input.rs` (theo import; 7 test)
+  - `text_area.rs` (theo import; 53 test)
+
+## Ví dụ (`examples/`)
+
+- `canvas_grid.rs`: Ví dụ `Canvas`: lưới chữ đơn cách 80×24 giả (chỗ cắm của `term_view`), con trỏ nhấp nháy, phím in ra log. Dùng: `app`, `components`, `layouts`, `runtime`, `themes`, `widgets`, `widgets::canvas`
+- `focus_demo.rs`: Ví dụ cho U6: focus, focus lock và phím tắt cấp app, trên cửa sổ thật. Dùng: `app`, `components`, `layouts`, `runtime`, `shortcuts`, `themes`
+- `form.rs`: Ví dụ cho U8b: biểu mẫu có hai ô nhập văn bản (`TextInput`) và một hộp thoại có ô nhập, trên cửa sổ thật. Dùng: `app`, `components`, `layouts`, `runtime`, `widgets`, `widgets::modal`, `widgets::text_input`
+- `gallery_render/main.rs`: Render real macon-ui widgets offscreen to PNG for the gallery's "Preview" frames, plus a `manifest.json`. Dùng: `components`, `icons`, `id`, `layouts`, `runtime`, `testing`, `themes`, `widgets`, `widgets::list`, `widgets::modal`, `widgets::tabs`
+- `hello.rs`: Ví dụ tối thiểu cho vòng đời của U5: `view` → layout → present, hẹn giờ và `Harness`, trên cửa sổ thật. Dùng: `app`, `components`, `layouts`, `runtime`, `themes`
+
+## Test tích hợp không ghép được với module hay widget nào
+
+- `engine_contract.rs` (49 test)
