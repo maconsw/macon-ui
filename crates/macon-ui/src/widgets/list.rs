@@ -883,19 +883,35 @@ fn prev_boundary(text: &str, at: usize) -> usize {
 /// Phần giữ của `text` (một kiểu chữ: một `TextPrimitive` không span) trong `avail` dp: (byte giữ, bề rộng phần vẽ).
 /// Giữ cả chuỗi thì bề rộng là của chính chuỗi (cuối bảng của nó); cắt thì đo tiền tố đã cắt ([`settle`]).
 fn fit_plain(m: &mut impl RowMeasure, text: &str, style: &TextStyle, avail: f32) -> (usize, f32) {
+    let (_, keep, drawn) = fit_plain_by(m, text, style, |_| avail);
+    (keep, drawn)
+}
+
+/// Như [`fit_plain`], với chỗ tính từ bề rộng của cả chuỗi (`room(bề rộng)`): một lần tra bảng khi giữ cả chuỗi. Trả
+/// (chỗ, byte giữ, bề rộng phần vẽ).
+fn fit_plain_by(
+    m: &mut impl RowMeasure,
+    text: &str,
+    style: &TextStyle,
+    room: impl FnOnce(f32) -> f32,
+) -> (f32, usize, f32) {
     if text.is_empty() {
-        return (0, 0.0);
+        return (room(0.0), 0, 0.0);
     }
-    let (keep, x) = m.with_stops(text, style, |s| s.fit(avail));
+    let (avail, (keep, x)) = m.with_stops(text, style, |s| {
+        let avail = room(s.width());
+        (avail, s.fit(avail))
+    });
     if keep == text.len() {
-        return (keep, x);
+        return (avail, keep, x);
     }
-    settle(
+    let (keep, drawn) = settle(
         keep,
         avail,
         |k| width(m, &text[..k], style),
         |k| prev_boundary(text, k),
-    )
+    );
+    (avail, keep, drawn)
 }
 
 /// Chiều cao một dòng của `style` (như engine: 1,25 lần cỡ chữ đã kẹp; cỡ không hợp lệ: 0). Chỉ để căn giữa theo chiều dọc.
@@ -1070,7 +1086,10 @@ fn main_keep(
         return fit_plain(m, primary, body, avail).0;
     };
     let (head, secondary) = text.split_at(start);
-    let head_width = width(m, head, body);
+    // Một lần tra bảng của đầu: bề rộng của nó và ứng viên trong chữ chính.
+    let (head_width, in_primary) = m.with_stops(head, body, |s| {
+        (s.width(), s.fit_within(avail, primary.len()).0)
+    });
     let k = if head_width <= avail {
         m.with_stops(secondary, span, |s| s.fit(avail - head_width).0)
     } else {
@@ -1081,29 +1100,29 @@ fn main_keep(
         return text.len();
     }
     let keep = match k {
-        0 => m.with_stops(head, body, |s| s.fit_within(avail, primary.len()).0),
+        0 => in_primary,
         k => start + k,
     };
     settle(
         keep,
         avail,
-        |k| main_width(m, &text, start, k, (body, span)),
+        |k| main_width(m, &text, (start, head_width), k, (body, span)),
         |k| main_prev(&text, primary.len(), start, k),
     )
     .0
 }
 
-/// Bề rộng của `text[..keep]` (chuỗi ghép, chữ phụ từ byte `start`) vẽ như [`paint_entry`]: đoạn `body` và (nếu giữ được
-/// chữ phụ) đoạn span, mỗi đoạn đo trên chính chuỗi của nó rồi cộng.
+/// Bề rộng của `text[..keep]` (chuỗi ghép, chữ phụ từ byte `start`; đầu `text[..start]` rộng `head_width`) vẽ như
+/// [`paint_entry`]: đoạn `body` và (nếu giữ được chữ phụ) đoạn span, mỗi đoạn đo trên chính chuỗi của nó rồi cộng.
 fn main_width(
     m: &mut impl RowMeasure,
     text: &str,
-    start: usize,
+    (start, head_width): (usize, f32),
     keep: usize,
     (body, span): (&TextStyle, &TextStyle),
 ) -> f32 {
     if keep > start {
-        width(m, &text[..start], body) + width(m, &text[start..keep], span)
+        head_width + width(m, &text[start..keep], span)
     } else {
         width(m, &text[..keep], body)
     }
@@ -1199,10 +1218,10 @@ impl RowGeometry {
                 // Chữ cuối hàng trước: nó giữ độ rộng, phần còn lại của hàng chia cho huy hiệu và chữ chính.
                 let mut content_right = right;
                 if let Some(text) = item.trailing.as_ref().filter(|t| !t.is_empty()) {
-                    let cap = width(m, text, &caption)
-                        .min(rect.size.width * TRAILING_SHARE)
-                        .min((right - content_start).max(0.0));
-                    let (keep, drawn) = fit_plain(m, text, &caption, cap);
+                    let (_, keep, drawn) = fit_plain_by(m, text, &caption, |full| {
+                        full.min(rect.size.width * TRAILING_SHARE)
+                            .min((right - content_start).max(0.0))
+                    });
                     if keep > 0 && drawn > 0.0 {
                         // Mép trái làm tròn **xuống**: vùng không hẹp hơn phần vẽ (có thể rộng hơn dưới một pixel vật
                         // lý); kẹp `≥ content_start` chỉ cho sai số làm tròn (`drawn ≤ cap ≤ right − content_start`),
@@ -1224,9 +1243,12 @@ impl RowGeometry {
                 if let Some(badge) = &item.leading {
                     geometry.icon = Some(icon_rect(indent));
                     if let Some(text) = &badge.text {
-                        main_left = grid.up(content_start + width(m, text, &caption) + gap);
+                        let (_, keep, _) = fit_plain_by(m, text, &caption, |full| {
+                            main_left = grid.up(content_start + full + gap);
+                            slot(content_start, main_left.min(content_right), &caption).avail()
+                        });
                         let mut slot = slot(content_start, main_left.min(content_right), &caption);
-                        slot.keep = fit_plain(m, text, &caption, slot.avail()).0;
+                        slot.keep = keep;
                         geometry.badge_text = Some(slot);
                     }
                 }
