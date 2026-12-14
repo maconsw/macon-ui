@@ -2150,7 +2150,9 @@ fn text_frame_sources_mark_the_frame_that_paints_them() {
     assert_eq!(app.runtime().focused(), Some(&input));
     let f0 = capture(&app, &mut host, "focus");
 
-    // 1. Gõ chuỗi dài hơn ô: con trỏ ra ngoài vùng nhìn, khung chọn độ lệch cuộn mới (và chữ đổi: PAINT).
+    // 1. Gõ chuỗi dài hơn ô: con trỏ ra ngoài vùng nhìn, khung chọn độ lệch cuộn mới (và chữ đổi: PAINT). Ô vừa đổi
+    //    state lúc chốt bit vừa đổi độ lệch sau khi vẽ: một mục, một lần chép thành mốc (Codex u-r2-r4 #3).
+    let copies = app.runtime().painted_copies();
     app.handle(
         PlatformEvent::TextInput("abcdefghijklmnopqrstuvwxyz".to_owned()),
         &mut host,
@@ -2158,6 +2160,11 @@ fn text_frame_sources_mark_the_frame_that_paints_them() {
     app.handle(redraw(), &mut host);
     let scrolled = text_scroll(&app, &input);
     assert!(scrolled > 0.0, "{scrolled}");
+    assert_eq!(
+        app.runtime().painted_copies() - copies,
+        1,
+        "gõ: số lần chép mốc"
+    );
     let f1 = capture(&app, &mut host, "gõ");
     check(&f0, &f1, "gõ", false);
     assert_eq!(dirty(&app), vec![(input.clone(), PAINT)]);
