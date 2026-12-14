@@ -306,6 +306,16 @@ impl CaretStops {
         &self.bytes
     }
 
+    /// Mọi ranh giới grapheme (byte), tăng ngặt từ 0 tới độ dài chuỗi.
+    pub(crate) fn bytes(&self) -> &[usize] {
+        &self.bytes
+    }
+
+    /// Hoành độ tại từng ranh giới của [`CaretStops::bytes`] (cùng độ dài, hữu hạn, ≥ 0, không giảm).
+    pub(crate) fn xs(&self) -> &[f32] {
+        &self.xs
+    }
+
     /// Bề rộng của dòng: hoành độ của ranh giới cuối.
     pub(crate) fn width(&self) -> f32 {
         self.xs.last().copied().unwrap_or(0.0)
@@ -375,19 +385,25 @@ impl CaretStops {
 /// - nhiều điểm cùng hoành độ (grapheme rộng 0, như dấu tổ hợp đứng riêng hay ZWJ; hai đầu vùng bị thay khi không chọn
 ///   gì): điểm **đầu** của dãy trùng đó.
 pub(crate) fn nearest(xs: &[f32], x: f32) -> usize {
-    let last = xs.len() - 1;
-    if x.is_nan() || x <= xs[0] {
+    nearest_by(xs, |&v| v, x)
+}
+
+/// [`nearest`] trên một lát phần tử bất kỳ, hoành độ của mỗi phần tử do `x_of` đọc (không giảm theo chỉ số): cùng quy
+/// tắc, không dựng dãy hoành độ riêng (tìm nhị phân thẳng trên `items`, không cấp phát).
+pub(crate) fn nearest_by<T>(items: &[T], x_of: impl Fn(&T) -> f32, x: f32) -> usize {
+    let last = items.len() - 1;
+    if x.is_nan() || x <= x_of(&items[0]) {
         return 0;
     }
-    if x > xs[last] {
+    if x > x_of(&items[last]) {
         return last;
     }
-    // xs[0] < x ≤ xs[last]: `after` là chỉ số đầu tiên có hoành độ ≥ x (đầu dãy trùng của nó), 1 ≤ after ≤ last.
-    let after = xs.partition_point(|&v| v < x);
-    let left = xs[after - 1];
+    // x(0) < x ≤ x(last): `after` là chỉ số đầu tiên có hoành độ ≥ x (đầu dãy trùng của nó), 1 ≤ after ≤ last.
+    let after = items.partition_point(|e| x_of(e) < x);
+    let left = x_of(&items[after - 1]);
     // Đầu dãy trùng của hoành độ liền trước.
-    let before = xs.partition_point(|&v| v < left);
-    if x - left <= xs[after] - x {
+    let before = items.partition_point(|e| x_of(e) < left);
+    if x - left <= x_of(&items[after]) - x {
         before
     } else {
         after
@@ -778,6 +794,29 @@ fn replaced_range(command: &EditCommand, before: &TextEditState, after_len: usiz
     }
 }
 
+/// Lần sửa mà lệnh `command` vừa làm (chuỗi đã chốt `before` → `after`), cho ô một dòng và ô nhiều dòng: chỉ lệnh sửa
+/// chữ (chèn, xoá) có vùng bị thay ([`replaced_range`], kiểm lại bằng [`Splice::replacing`]); lệnh khác hay vùng không
+/// khớp: `None` (nơi ghi bỏ nhấn/kéo tới khung kế, không đoán).
+pub(crate) fn edit_splice(
+    command: &EditCommand,
+    before: &TextEditState,
+    after: &TextEditState,
+) -> Option<Splice> {
+    let edits = matches!(
+        command,
+        EditCommand::Insert(_)
+            | EditCommand::Backspace
+            | EditCommand::Delete
+            | EditCommand::DeleteWordBackward
+            | EditCommand::DeleteWordForward
+    );
+    if !edits {
+        return None;
+    }
+    let range = replaced_range(command, before, after.text().len());
+    Splice::replacing(before.text(), after.text(), range)
+}
+
 impl Splice {
     /// Lần sửa thay `before[replaced]` bằng phần tương ứng của `after`, nếu hai chuỗi đúng là như vậy (phần trước và
     /// phần sau vùng bị thay giữ nguyên từng byte); `None` nếu không khớp (khi đó vị trí không được đoán).
@@ -816,10 +855,89 @@ impl Splice {
     fn map_len(&self, len: usize) -> usize {
         len - (self.end_before - self.start) + (self.end_after - self.start)
     }
+
+    /// Ngược của [`Splice::map`]: vị trí `p` của chuỗi **sau** lần sửa trên chuỗi trước: trước hay đúng đầu phần thay đổi:
+    /// giữ; trong phần mới chèn (chưa vẽ): về đầu nó (chỗ người dùng đang thấy); từ cuối phần mới trở đi: dịch ngược.
+    /// Không giảm theo `p`.
+    pub(crate) fn unmap(&self, p: usize) -> usize {
+        if p <= self.start {
+            p
+        } else if p >= self.end_after {
+            p - self.end_after + self.end_before
+        } else {
+            self.start
+        }
+    }
 }
 
 /// Số lần sửa nhiều nhất được nhớ giữa hai khung (vượt thì hit-test bị bỏ tới khung kế, xem [`TextFrames::hit`]).
-const MAX_SPLICES: usize = 4096;
+pub(crate) const MAX_SPLICES: usize = 4096;
+
+/// Thêm một lần sửa vào danh sách của một ô (quy tắc chung của ô một dòng và nhiều dòng): `None` (lần sửa không khớp
+/// vùng của lệnh) hay quá [`MAX_SPLICES`] lần thì danh sách thành `None` tới khung kế.
+pub(crate) fn push_splice(entry: &mut Option<Vec<Splice>>, splice: Option<Splice>) {
+    match (entry.as_mut(), splice) {
+        (Some(list), Some(splice)) if list.len() < MAX_SPLICES => list.push(splice),
+        _ => *entry = None,
+    }
+}
+
+/// Byte `byte` của chuỗi đã chốt **lúc vẽ** (dài `frame_len`) đưa xuôi qua các lần sửa `edits` tới chuỗi hiện tại
+/// `current`, kẹp lùi về ranh giới grapheme của `current` (không lùi vào chữ vừa chèn ở lần sửa cuối). Quy tắc duy nhất
+/// của ô một dòng ([`TextFrames::hit`]) và ô nhiều dòng. `None`: quá nhiều lần sửa hay độ dài suy ra không khớp
+/// `current` (không đoán).
+pub(crate) fn map_through(
+    edits: Option<&Option<Vec<Splice>>>,
+    frame_len: usize,
+    byte: usize,
+    current: &str,
+) -> Option<usize> {
+    let mut byte = byte;
+    let mut len = frame_len;
+    let mut last = None;
+    if let Some(edits) = edits {
+        for splice in edits.as_ref()? {
+            byte = splice.map(byte);
+            len = splice.map_len(len);
+            last = Some(splice);
+        }
+    }
+    if len != current.len() {
+        return None;
+    }
+    let floor = |at: usize| grapheme_around(current, at).0;
+    let snapped = floor(byte);
+    Some(match last {
+        Some(s) if snapped > s.start && snapped < s.end_after => floor(s.start),
+        _ => snapped,
+    })
+}
+
+/// Ngược của [`map_through`]: byte `byte` của chuỗi hiện tại `current` đưa ngược qua các lần sửa (cuối trước) về chuỗi đã
+/// chốt lúc vẽ ([`Splice::unmap`]). `None` như [`map_through`] (cùng kiểm độ dài).
+pub(crate) fn unmap_through(
+    edits: Option<&Option<Vec<Splice>>>,
+    frame_len: usize,
+    byte: usize,
+    current: &str,
+) -> Option<usize> {
+    let mut len = frame_len;
+    let list: &[Splice] = match edits {
+        Some(edits) => edits.as_ref()?,
+        None => &[],
+    };
+    for splice in list {
+        len = splice.map_len(len);
+    }
+    if len != current.len() {
+        return None;
+    }
+    Some(
+        list.iter()
+            .rev()
+            .fold(byte.min(current.len()), |p, s| s.unmap(p)),
+    )
+}
 
 /// Khung đã vẽ của một ô: mọi thứ vẽ, hit-test và kéo chọn chuột, vùng IME cần, dựng **một lần** cho một lần vẽ (toạ độ
 /// tuyệt đối) và **bất biến** sau đó (không có setter). `UiApp` chỉ chốt nó khi lần vẽ dùng nó thành công.
@@ -888,36 +1006,41 @@ impl TextFrame {
     /// sổ). Con trỏ không thấy được (ô bị cuộn khuất một phần hay toàn bộ, theo bất kỳ hướng nào) thì là hộp rỗng tại
     /// điểm gần con trỏ nhất trong `bounds`.
     pub(crate) fn ime_area(&self) -> Option<Rect> {
-        let caret = self.caret?;
-        let (clip, bounds) = (self.clip, self.bounds);
-        let finite = [caret, clip, bounds].iter().all(|r| {
-            [r.origin.x, r.origin.y, r.size.width, r.size.height]
-                .iter()
-                .all(|v| v.is_finite())
-        });
-        if !finite || bounds.size.width < 0.0 || bounds.size.height < 0.0 {
-            return None;
-        }
-        let cut = intersect(intersect(caret, clip), bounds);
-        if cut.size.width > 0.0 && cut.size.height > 0.0 {
-            return Some(cut);
-        }
-        // Giao rỗng: gốc của nó có thể nằm ngoài cả hai vùng (hai hộp rời nhau), nên kẹp chính con trỏ vào `bounds`.
-        let x = caret
-            .origin
-            .x
-            .clamp(bounds.origin.x, bounds.origin.x + bounds.size.width);
-        let y = caret
-            .origin
-            .y
-            .clamp(bounds.origin.y, bounds.origin.y + bounds.size.height);
-        Some(Rect::new(Point::new(x, y), Size::new(0.0, 0.0)))
+        ime_area_of(self.caret?, self.clip, self.bounds)
     }
 
     /// Độ lệch cuộn ngang đã chọn ở khung này.
     pub(crate) fn scroll(&self) -> f32 {
         self.scroll
     }
+}
+
+/// Vùng IME của hộp con trỏ `caret` (quy tắc chung của ô một dòng và nhiều dòng): cắt vào vùng thấy được `clip` và vào
+/// `bounds` ([`ime_bounds`]); giao rỗng thì hộp rỗng tại điểm gần con trỏ nhất trong `bounds`. `None` nếu hình học không
+/// hữu hạn hay `bounds` âm.
+pub(crate) fn ime_area_of(caret: Rect, clip: Rect, bounds: Rect) -> Option<Rect> {
+    let finite = [caret, clip, bounds].iter().all(|r| {
+        [r.origin.x, r.origin.y, r.size.width, r.size.height]
+            .iter()
+            .all(|v| v.is_finite())
+    });
+    if !finite || bounds.size.width < 0.0 || bounds.size.height < 0.0 {
+        return None;
+    }
+    let cut = intersect(intersect(caret, clip), bounds);
+    if cut.size.width > 0.0 && cut.size.height > 0.0 {
+        return Some(cut);
+    }
+    // Giao rỗng: gốc của nó có thể nằm ngoài cả hai vùng (hai hộp rời nhau), nên kẹp chính con trỏ vào `bounds`.
+    let x = caret
+        .origin
+        .x
+        .clamp(bounds.origin.x, bounds.origin.x + bounds.size.width);
+    let y = caret
+        .origin
+        .y
+        .clamp(bounds.origin.y, bounds.origin.y + bounds.size.height);
+    Some(Rect::new(Point::new(x, y), Size::new(0.0, 0.0)))
 }
 
 /// Khung đã vẽ của mọi ô ở lần vẽ **thành công** cuối (theo `WidgetId`), cùng các lần sửa chuỗi đã chốt của mỗi ô từ sau
@@ -950,10 +1073,7 @@ impl TextFrames {
             .edits
             .entry(id.clone())
             .or_insert_with(|| Some(Vec::new()));
-        match (entry.as_mut(), splice) {
-            (Some(list), Some(splice)) if list.len() < MAX_SPLICES => list.push(splice),
-            _ => *entry = None,
-        }
+        push_splice(entry, splice);
     }
 
     /// Ranh giới grapheme của chuỗi **hiện tại** `current` của ô `id` dưới điểm `at`, chỉ từ khung đã chốt: **một** bước
@@ -965,30 +1085,13 @@ impl TextFrames {
     pub(crate) fn hit(&self, id: &WidgetId, current: &str, at: Point) -> Option<usize> {
         let frame = self.frames.get(id)?;
         let (xs, bytes) = frame.targets();
-        let mut byte = bytes[nearest(xs, at.x - frame.origin.x)];
-        let mut len = frame.committed_len;
-        let mut last = None;
-        if let Some(edits) = self.edits.get(id) {
-            for splice in edits.as_ref()? {
-                byte = splice.map(byte);
-                len = splice.map_len(len);
-                last = Some(splice);
-            }
-        }
-        if len != current.len() {
-            return None;
-        }
-        let floor = |at: usize| grapheme_around(current, at).0;
-        let snapped = floor(byte);
-        Some(match last {
-            Some(s) if snapped > s.start && snapped < s.end_after => floor(s.start),
-            _ => snapped,
-        })
+        let byte = bytes[nearest(xs, at.x - frame.origin.x)];
+        map_through(self.edits.get(id), frame.committed_len, byte, current)
     }
 }
 
 /// Bề rộng con trỏ: 1 dp, ít nhất một pixel vật lý.
-fn caret_width(scale: f32) -> f32 {
+pub(crate) fn caret_width(scale: f32) -> f32 {
     if scale.is_finite() && scale > 0.0 {
         1.0_f32.max(1.0 / scale)
     } else {
@@ -1272,26 +1375,14 @@ pub(crate) fn respond<Msg: Clone>(
     let Some(command) = command else {
         return Response::nothing();
     };
-    let edited_range = matches!(
-        command,
-        EditCommand::Insert(_)
-            | EditCommand::Backspace
-            | EditCommand::Delete
-            | EditCommand::DeleteWordBackward
-            | EditCommand::DeleteWordForward
-    )
-    .then(|| command.clone());
+    let applied = command.clone();
     let outcome = edit.apply(command);
     let committed = outcome.text_changed.then(|| edit.text().to_owned());
     if outcome.text_changed
         && let Some(before) = runtime.state(id).and_then(|s| s.edit.as_ref())
     {
         // Chỉ lệnh sửa chữ đổi được chuỗi đã chốt; vùng bị thay lấy từ lệnh và được kiểm lại trên hai chuỗi.
-        let splice = edited_range.and_then(|command| {
-            let range = replaced_range(&command, before, edit.text().len());
-            Splice::replacing(before.text(), edit.text(), range)
-        });
-        frames.record(id, splice);
+        frames.record(id, edit_splice(&applied, before, &edit));
     }
     let repaint = runtime.set_edit(id, Some(edit));
     Response {

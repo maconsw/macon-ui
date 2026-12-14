@@ -605,6 +605,8 @@ struct KindLayout<'a> {
     contains: bool,
     /// Cuộn dọc con theo `WidgetState::scroll_offset` (có thanh cuộn).
     scrolls: bool,
+    /// Số dòng chữ của lá (`TextArea`): chiều cao tối thiểu = số dòng × chiều cao dòng của kiểu chữ + đệm dọc.
+    rows: Option<usize>,
 }
 
 /// Đặc tính layout của `kind`.
@@ -621,6 +623,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         clips: false,
         contains: false,
         scrolls: false,
+        rows: None,
     };
     match kind {
         ElementKind::Label { text } => KindLayout {
@@ -684,6 +687,13 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         },
         ElementKind::ListEntry(_) => KindLayout {
             min_height: theme.controls.list_row_height,
+            ..base
+        },
+        // Lá cao theo số đoạn của chữ hiển thị kẹp vào `[min_rows, max_rows]` (`TextArea::layout_rows`); chữ không làm ô
+        // rộng ra (`Fill`) và dòng mềm không làm ô cao thêm: layout không đo chữ. Nội dung cao hơn cuộn trong ô.
+        ElementKind::TextArea(area) => KindLayout {
+            padding: Insets::symmetric(theme.spacing.sm, theme.spacing.xs),
+            rows: Some(area.layout_rows()),
             ..base
         },
     }
@@ -1094,15 +1104,24 @@ pub(crate) fn layout_resolved<Msg>(
         .map(|&(element, _, _)| {
             let k = kind_layout(element.kind(), theme);
             let props = element.layout_props();
+            let text_style = theme.typography.style_for(element.style_props().text);
+            let pad = effective_padding(element, theme);
+            let floor = match k.rows {
+                Some(rows) => {
+                    rows as f32 * crate::widgets::text_input::line_height(&text_style)
+                        + pad.vertical()
+                }
+                None => k.min_height,
+            };
             Item {
                 props,
                 mode: k.mode,
                 text: k.text,
-                text_style: theme.typography.style_for(element.style_props().text),
+                text_style,
                 wrap: k.wrap && element.style_props().wrap,
                 shrinkable: k.shrinkable,
-                pad: effective_padding(element, theme),
-                floor: sane(k.min_height),
+                pad,
+                floor: sane(floor),
                 clips: k.clips,
                 contains: k.contains,
                 scrolls: k.scrolls,

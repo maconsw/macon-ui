@@ -328,6 +328,7 @@ use crate::widgets::canvas::{
 use crate::widgets::list::{self, Candidate, EntryFacts, ListKey};
 use crate::widgets::scroll::ScrollIntent;
 use crate::widgets::tabs::{TabBar, TabFrame, TabFrames, TabHit, TabResponse, TabTarget};
+use crate::widgets::text_area::{self, AreaFrames, AreaSpec, TextArea};
 use crate::widgets::text_input::{
     CaretMetrics, FrameInput, FrameSpec, TextEvent, TextFrames, TextInput, frame_of,
 };
@@ -376,6 +377,11 @@ pub(crate) enum Behavior<Msg> {
     /// Một hàng của danh sách: nhấp (chọn, kích hoạt khi nhấp đúp, thu/mở nhóm) theo `widgets::list::click`. Chỉ giữ dữ kiện
     /// input (khoá, thông điệp), không giữ chữ hiển thị.
     ListEntry(Box<EntryFacts<Msg>>),
+    /// Ô soạn nhiều dòng: như `TextInput`, tới `widgets::text_area::respond` qua cổng giao; con lăn cuộn chữ của nó.
+    TextArea {
+        spec: Box<TextArea<Msg>>,
+        role: TextRole,
+    },
 }
 
 /// Không có nhánh `_`: thêm biến thể mới ở `ElementKind` phải thêm nhánh ở đây (quy tắc điểm nối). `role`: vai trò chữ
@@ -404,6 +410,10 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, role: TextRole) -> Behavior<
         | ElementKind::Stack => Behavior::Inert,
         ElementKind::Canvas { canvas } => Behavior::Canvas(canvas.clone()),
         ElementKind::TextInput(spec) => Behavior::TextInput {
+            spec: Box::new(spec.clone()),
+            role,
+        },
+        ElementKind::TextArea(spec) => Behavior::TextArea {
             spec: Box::new(spec.clone()),
             role,
         },
@@ -647,6 +657,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 Behavior::Button { .. }
                 | Behavior::TabBar(_)
                 | Behavior::TextInput { .. }
+                | Behavior::TextArea { .. }
                 | Behavior::ListEntry(_) => true,
                 Behavior::Canvas(canvas) => canvas.on_event.is_some(),
                 // Nút `modal` là đích con trỏ (scrim, `target` dưới đây) nhưng không phải widget tương tác. Danh sách tự nó
@@ -669,6 +680,8 @@ impl<Msg: Clone> InputIndex<Msg> {
                 ),
                 // Ô nhập: con trỏ chữ; giữ mũi tên, Home/End (Enter, Esc khi có thông điệp: `TextInput::key_capture`).
                 Behavior::TextInput { spec, .. } => (CursorIcon::Text, spec.key_capture(), false),
+                // Ô nhiều dòng: con trỏ chữ; giữ mũi tên, Home/End, PageUp/PageDown, Enter (`TextArea::key_capture`).
+                Behavior::TextArea { spec, .. } => (CursorIcon::Text, spec.key_capture(), false),
                 Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } | Behavior::List => {
                     (CursorIcon::Default, KeyCapture::NONE, false)
                 }
@@ -771,7 +784,8 @@ impl<Msg> InputIndex<Msg> {
             | Behavior::Scroll
             | Behavior::TabBar(_)
             | Behavior::List
-            | Behavior::TextInput { .. } => Some(node).filter(|node| node.focusable),
+            | Behavior::TextInput { .. }
+            | Behavior::TextArea { .. } => Some(node).filter(|node| node.focusable),
         }
     }
 
@@ -1103,6 +1117,8 @@ pub(crate) struct Env<'a, Msg> {
     pub scroll_line: f32,
     /// Khung đã vẽ của các thanh tab (lần vẽ cuối): nguồn duy nhất cho hit-test của thanh tab.
     pub frames: &'a TabFrames,
+    /// Khung đã vẽ của các ô nhiều dòng (lần vẽ cuối): biên cuộn của con lăn trên ô.
+    pub area_frames: &'a AreaFrames,
 }
 
 /// Kết quả một bước: thông điệp widget phát ra, có chuyển tiếp sự kiện gốc cho app không, và sự kiện chờ giao cho
@@ -1705,6 +1721,7 @@ fn press<Msg: Clone>(
         | Behavior::Canvas(_)
         | Behavior::Scroll
         | Behavior::TextInput { .. }
+        | Behavior::TextArea { .. }
         | Behavior::List
         | Behavior::ListEntry(_) => None,
     });
@@ -1827,6 +1844,7 @@ fn release<Msg: Clone>(
             | Behavior::Canvas(_)
             | Behavior::Scroll
             | Behavior::TextInput { .. }
+            | Behavior::TextArea { .. }
             | Behavior::List => activation_messages(node),
         },
     };
@@ -1891,6 +1909,7 @@ pub(crate) fn commit_hover<Msg>(
             | Behavior::Canvas(_)
             | Behavior::Scroll
             | Behavior::TextInput { .. }
+            | Behavior::TextArea { .. }
             | Behavior::List
             | Behavior::ListEntry(_) => None,
         });
@@ -2065,7 +2084,8 @@ fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
         | Behavior::List
         | Behavior::ListEntry(_)
         | Behavior::Scroll
-        | Behavior::TextInput { .. } => Vec::new(),
+        | Behavior::TextInput { .. }
+        | Behavior::TextArea { .. } => Vec::new(),
     }
 }
 
@@ -2241,7 +2261,7 @@ fn scroll_by<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, delta: f32) -> 
 /// `Scroll` (`event`; con lăn, touchpad): leo lên các tổ tiên từ điểm bắt đầu do `pointer_target` quyết định (thanh cuộn
 /// của một `ScrollView`: chính `ScrollView` đó; không thì nút trên cùng dưới con trỏ); widget trong cùng **còn cuộn được
 /// theo sự kiện đó** nhận nó, đã tới đầu/cuối thì chuyển ra tổ tiên ngoài hơn; không ai nhận thì tới canvas có bộ nhận
-/// đang giữ capture ([`secondary_to_canvas`]), không có thì chuyển tiếp cho app như trước. Ba loại widget nhận:
+/// đang giữ capture ([`secondary_to_canvas`]), không có thì chuyển tiếp cho app như trước. Bốn loại widget nhận:
 ///
 /// - thanh tab (không vô hiệu): cuộn dải tab nếu `TabBar::wheel` cuộn được (hình học từ **khung đã vẽ**, độ lệch từ state:
 ///   các bước liên tiếp trước khung kế tiếp cộng dồn); thanh chưa được vẽ thì không nhận. Không phải nguồn của bộ phân
@@ -2253,6 +2273,8 @@ fn scroll_by<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, delta: f32) -> 
 ///   thì canvas này); `Scroll` tới bộ nhận ở toạ độ cục bộ qua cổng giao. Đường leo đi từ trong ra, nên canvas trong
 ///   `ScrollView` nhận con lăn trên nó trước `ScrollView` tổ tiên; trên dải thanh cuộn thì không (đường leo bắt đầu ở
 ///   chính `ScrollView`).
+/// - `TextArea` (không vô hiệu): chỉ trục dọc, như `ScrollView` (biên từ khung đã chốt của ô); con lăn ngang đi tiếp lên
+///   tổ tiên kể cả khi chữ `Wrap::None` còn tràn ngang (chữ của ô cuộn ngang theo con trỏ).
 pub(crate) fn scroll<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     event: &PlatformEvent,
@@ -2321,6 +2343,29 @@ pub(crate) fn scroll<Msg: Clone>(
                             event: event.clone(),
                             to: PointerTo::Listening(position),
                         });
+                    }
+                }
+                // Ô nhiều dòng: con lăn **dọc** cuộn chữ của chính nó khi còn cuộn được theo hướng đó (biên từ khung đã
+                // chốt; độ lệch từ state, nên các bước liên tiếp trước khung kế cộng dồn), chạm đầu/cuối thì leo tiếp.
+                // Con lăn **ngang** không bao giờ được ô nhận, kể cả khi chữ `Wrap::None` còn tràn ngang: nó leo tiếp
+                // lên tổ tiên (chữ của ô chỉ cuộn ngang theo con trỏ; cuộn ngang bằng con lăn là WP U-TEXT-HSCROLL).
+                Behavior::TextArea { .. } => {
+                    if vertical && let Some(frame) = env.area_frames.get(&node.id) {
+                        let max = frame.max_scroll_y();
+                        let stored = env.runtime.state(&node.id).map_or(0.0, |s| s.text_scroll_y);
+                        let offset = if stored.is_finite() { stored } else { 0.0 }.clamp(0.0, max);
+                        let can_scroll = if change > 0.0 {
+                            offset < max
+                        } else {
+                            offset > 0.0
+                        };
+                        if can_scroll {
+                            let next = (offset + change).clamp(0.0, max);
+                            if env.runtime.set_text_scroll_y(&node.id, next) {
+                                env.host.request_redraw();
+                            }
+                            return Routed::consumed();
+                        }
                     }
                 }
                 // Nút `modal` (scrim) không cuộn; nó là gốc của phạm vi nên lần leo dừng ở đó (U-OVERLAY).
@@ -2558,7 +2603,8 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
         | Behavior::Inert
         | Behavior::Canvas(_)
         | Behavior::ListEntry(_)
-        | Behavior::TextInput { .. } => false,
+        | Behavior::TextInput { .. }
+        | Behavior::TextArea { .. } => false,
     }
 }
 
@@ -2570,7 +2616,10 @@ fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
     match &node.behavior {
         // Canvas: "chuyển tiếp" tới chính nó, `take_canvas_input` đổi thành sự kiện chờ giao cho canvas.
         // Ô nhập: như canvas, "chuyển tiếp" tới chính nó rồi được giao qua cổng.
-        Behavior::Inert | Behavior::Canvas(_) | Behavior::TextInput { .. } => true,
+        Behavior::Inert
+        | Behavior::Canvas(_)
+        | Behavior::TextInput { .. }
+        | Behavior::TextArea { .. } => true,
         // Nút `modal` không focus được nên không bao giờ là đích của phím; chọn `false` cho đủ nhánh.
         Behavior::Button { .. }
         | Behavior::Modal { .. }
@@ -2609,7 +2658,8 @@ fn key_action<Msg: Clone>(
         | Behavior::Inert
         | Behavior::ListEntry(_)
         | Behavior::Canvas(_)
-        | Behavior::TextInput { .. } => activation_messages(node),
+        | Behavior::TextInput { .. }
+        | Behavior::TextArea { .. } => activation_messages(node),
     })
 }
 
@@ -2779,7 +2829,8 @@ fn route_key_repeat<Msg: Clone>(
                     | Behavior::Canvas(_)
                     | Behavior::ListEntry(_)
                     | Behavior::TabBar(_)
-                    | Behavior::TextInput { .. } => {}
+                    | Behavior::TextInput { .. }
+                    | Behavior::TextArea { .. } => {}
                 }
             }
             Routed::consumed()
@@ -2863,7 +2914,8 @@ fn ready_for_keys<Msg>(runtime: &UiRuntime, node: &InputNode<Msg>) -> bool {
         | Behavior::List
         | Behavior::ListEntry(_)
         | Behavior::TabBar(_)
-        | Behavior::TextInput { .. } => true,
+        | Behavior::TextInput { .. }
+        | Behavior::TextArea { .. } => true,
     }
 }
 
@@ -2886,7 +2938,8 @@ fn canvas_of<'a, Msg>(
         | Behavior::List
         | Behavior::ListEntry(_)
         | Behavior::TabBar(_)
-        | Behavior::TextInput { .. } => None,
+        | Behavior::TextInput { .. }
+        | Behavior::TextArea { .. } => None,
     }
 }
 
@@ -3303,13 +3356,44 @@ pub(crate) fn text_input_of<'a, Msg>(
         | Behavior::Scroll
         | Behavior::TabBar(_)
         | Behavior::List
-        | Behavior::ListEntry(_) => None,
+        | Behavior::ListEntry(_)
+        | Behavior::TextArea { .. } => None,
     }
+}
+
+/// Mô tả của ô nhiều dòng `id` trong `index`, nếu `id` là ô nhiều dòng.
+pub(crate) fn text_area_of<'a, Msg>(
+    index: &'a InputIndex<Msg>,
+    id: &WidgetId,
+) -> Option<&'a TextArea<Msg>> {
+    match &index.node(id)?.behavior {
+        Behavior::TextArea { spec, .. } => Some(spec),
+        Behavior::Inert
+        | Behavior::Button { .. }
+        | Behavior::Modal { .. }
+        | Behavior::Canvas(_)
+        | Behavior::Scroll
+        | Behavior::TabBar(_)
+        | Behavior::List
+        | Behavior::ListEntry(_)
+        | Behavior::TextInput { .. } => None,
+    }
+}
+
+/// Ô nhập một dòng hay nhiều dòng.
+fn is_text_editor<Msg>(behavior: &Behavior<Msg>) -> bool {
+    matches!(
+        behavior,
+        Behavior::TextInput { .. } | Behavior::TextArea { .. }
+    )
 }
 
 /// Đích chuyển tiếp mà cổng giao nhận thay app: canvas hay ô nhập văn bản ([`take_canvas_input`]).
 fn receives_input<Msg>(index: &InputIndex<Msg>, id: &WidgetId) -> bool {
-    is_canvas(index, id) || text_input_of(index, id).is_some()
+    is_canvas(index, id)
+        || index
+            .node(id)
+            .is_some_and(|node| is_text_editor(&node.behavior))
 }
 
 /// Ô nhập đang focus (không vô hiệu), nếu có: chủ của con trỏ nhấp nháy và của vùng IME.
@@ -3318,7 +3402,7 @@ pub(crate) fn focused_text_input<Msg>(
     runtime: &UiRuntime,
 ) -> Option<WidgetId> {
     focused_node(index, runtime)
-        .filter(|node| !node.disabled && matches!(node.behavior, Behavior::TextInput { .. }))
+        .filter(|node| !node.disabled && is_text_editor(&node.behavior))
         .map(|node| node.id.clone())
 }
 
@@ -3362,10 +3446,7 @@ pub(crate) fn text_input_event<Msg>(
         | CanvasInput::WindowFocus(_) => return None,
     };
     let node = index.node(id)?;
-    if !matches!(node.behavior, Behavior::TextInput { .. })
-        || node.disabled
-        || node.empty
-        || !canvas_in_scope(index, id)
+    if !is_text_editor(&node.behavior) || node.disabled || node.empty || !canvas_in_scope(index, id)
     {
         return None;
     }
@@ -3410,9 +3491,23 @@ fn text_event(event: &PlatformEvent, modifiers: Modifiers) -> Option<TextEvent> 
 /// chuỗi của các ô).
 pub(crate) fn sync_text_values<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) {
     for node in &index.nodes {
-        if let Behavior::TextInput { spec, .. } = &node.behavior {
-            let current = runtime.state(&node.id).and_then(|s| s.edit.clone());
-            runtime.set_edit(&node.id, Some(spec.synced(current)));
+        match &node.behavior {
+            Behavior::TextInput { spec, .. } => {
+                let current = runtime.state(&node.id).and_then(|s| s.edit.clone());
+                runtime.set_edit(&node.id, Some(spec.synced(current)));
+            }
+            Behavior::TextArea { spec, .. } => {
+                let current = runtime.state(&node.id).and_then(|s| s.edit.clone());
+                runtime.set_edit(&node.id, Some(spec.synced(current)));
+            }
+            Behavior::Inert
+            | Behavior::Button { .. }
+            | Behavior::Modal { .. }
+            | Behavior::Canvas(_)
+            | Behavior::Scroll
+            | Behavior::TabBar(_)
+            | Behavior::List
+            | Behavior::ListEntry(_) => {}
         }
     }
 }
@@ -3448,6 +3543,45 @@ pub(crate) fn text_frames<Msg>(
             layout_node,
             runtime,
             before,
+            metrics,
+            input,
+        ) {
+            frames.insert(node.id.clone(), frame);
+        }
+    }
+    frames
+}
+
+/// Khung đã vẽ của mọi ô nhiều dòng trong chỉ mục (`widgets::text_area::frame_of`), như [`text_frames`]: từ layout của
+/// cùng khung, **chưa chốt**, không đổi runtime; bố cục đoạn khớp được dùng lại từ `previous` (khung đã chốt).
+pub(crate) fn area_frames<Msg>(
+    index: &InputIndex<Msg>,
+    layout: &LayoutTree,
+    runtime: &UiRuntime,
+    previous: &AreaFrames,
+    metrics: &mut dyn CaretMetrics,
+    input: &FrameInput<'_>,
+) -> AreaFrames {
+    let mut frames = AreaFrames::default();
+    for node in &index.nodes {
+        let Behavior::TextArea { spec, role } = &node.behavior else {
+            continue;
+        };
+        let Some(layout_node) = layout.get(&node.id) else {
+            continue;
+        };
+        let area = AreaSpec {
+            style: input.theme.typography.style_for(*role),
+            placeholder: &spec.placeholder,
+            disabled: node.disabled,
+            wrap: spec.wrap,
+        };
+        if let Some(frame) = text_area::frame_of(
+            &node.id,
+            &area,
+            layout_node,
+            runtime,
+            previous.get(&node.id),
             metrics,
             input,
         ) {
