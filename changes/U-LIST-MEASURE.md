@@ -21,8 +21,10 @@ không thêm phụ thuộc. Không làm ảnh gallery (PM cập nhật sau).
   đoạn theo "Bảng trạng thái", thay `fit_plain_by`), `TextSlot::skip` (phần vẽ `chuỗi[skip..keep]`: chữ phụ đứng một mình
   khi đoạn chữ chính `Bad`); lượt r7: `main_keep` xét số đo của chữ phụ trước, và chữ chính đứng một mình (không chữ phụ,
   chữ phụ `Bad` hay không vừa) luôn đo và cắt trên chính chuỗi chữ chính.
-- `widgets/text_input.rs`: `CaretStops::fit` và `fit_within` (tiền tố dài nhất vừa một bề rộng, cắt ở ranh giới của bảng);
-  `single_line` thành `pub(crate)` (lượt r3).
+- `widgets/text_input.rs`: `CaretStops::fit` (tiền tố dài nhất vừa một bề rộng, cắt ở ranh giới của bảng; ứng viên của
+  `cut`, gọi từ `fit_good` qua `s.fit(avail)`); `single_line` thành `pub(crate)` (lượt r3). `fit_within` (lượt r2, ứng
+  viên `≤` hết chữ chính) từ r7 chỉ còn được gọi từ `fit` với `end = usize::MAX` (không giới hạn), nên được gộp vào `fit`
+  ở r8 (Codex list-measure-r8 #3; `pub(crate)`, không đổi API công khai).
 - `dispatch.rs` (lượt r3): `InputIndex::has_list_entries`, cờ "cây có hàng danh sách" ghi trong lượt dựng chỉ mục; lượt r5
   thay bằng `InputIndex::list_rows` (chỉ số node của các hàng **thấy được**) và `parent_slot` (cha, thứ tự trong các con).
 - `paint.rs`: `PaintInput::row_texts` (`pub(crate)`), `visible` thành `pub(crate)` (cùng điều kiện "hàng thấy được").
@@ -129,8 +131,16 @@ list-measure-r7"). Từ r6 bất biến này đúng **bằng cấu trúc**, khô
 | Chữ huy hiệu | cả chuỗi (`caption`) | giữ; vùng `[content_start, min(main_left, content_right)]` | cắt trong `[content_start, min(lên(content_start + w + gap), content_right)]`; không tiền tố nào vừa: bỏ | bỏ (vùng rộng 0) | giữ ≥ 1 grapheme: `main_left` = lên(`content_start` + w + gap); bỏ: `main_left` = `content_start` |
 | Chữ chính (không rỗng), có chữ phụ không rỗng và `Good` | đầu `chính + "  "` (`body`) | giữ chữ chính và khoảng hở; chữ phụ xếp trong `avail − w` | chữ phụ và khoảng hở bị bỏ; chữ chính đứng một mình (dòng dưới) | chữ chính **và khoảng hở** bị bỏ | chữ phụ: ngay sau đầu (`Good` vừa); **từ `main_left`**, đứng một mình trong cả `avail` (`Bad`); không có (`Good` quá rộng) |
 | Chữ chính, không chữ phụ (hay chữ phụ `Bad`) | cả chữ chính (`body`) | giữ | cắt ở ranh giới của chính chữ chính | bỏ | — |
-| Chữ phụ | cả chữ phụ (`body` cỡ `caption`), xét **trước** chữ chính | giữ | cắt; không grapheme nào vừa: bỏ | bỏ: như hàng không có chữ phụ | bỏ (hay không giữ gì): chữ chính đứng một mình, không khoảng hở, đo và cắt trên chính chuỗi chữ chính (r7) |
+| Chữ phụ | cả chữ phụ (`body` cỡ `caption`), xét **trước** chữ chính | giữ | cắt; không grapheme nào vừa: bỏ | bỏ: như hàng không có chữ phụ | bỏ (hay không giữ gì): chữ chính đứng một mình, không khoảng hở, đo và cắt trên chính chuỗi chữ chính (r7; r8: cả khi đầu `Bad`) |
 | Tiêu đề nhóm | cả chuỗi (`caption`) | giữ | cắt | bỏ | — |
+
+**Thứ tự ưu tiên** (Codex list-measure-r8 #1): dòng "Chữ phụ" thắng dòng "Chữ chính, có chữ phụ". Chữ phụ bị bỏ vì **bất
+kỳ** lý do nào (`Bad`; không giữ được grapheme nào, sau đầu `Good` vừa **hay** đứng một mình vì đầu `Bad`; đầu `Good` không
+vừa) thì chữ chính được đo lại **một mình** (số đo của đoạn chữ chính lúc đó là cả chữ chính, không phải đầu) và hàng đúng
+bằng hàng không có chữ phụ. Đầu `Bad` chỉ bỏ chữ chính khi chữ phụ đứng một mình giữ được ≥ 1 grapheme. Ví dụ (ca của
+Codex): còn 7 dp, `"a"` 6 dp, đầu `"a  "` NaN, chữ phụ `"b"` 10 dp: vẽ `"a"` như hàng không có chữ phụ (trước r8: không vẽ
+gì). Còn lại (chưa xử lý, mô hình không sinh): đầu `Good` mà cả chữ chính `Bad`, chữ phụ bị bỏ (không giữ gì sau đầu, hay đầu
+không vừa): không vẽ gì, trong khi hàng không có chữ chính có thể vẽ chữ phụ đứng một mình (mục "Chưa kiểm / không chắc").
 
 Sau đó mỗi đoạn còn giữ được chốt theo clip **hiệu lực** của tổ tiên (r5 #2; vị trí không đổi). Chữ chính rỗng với chữ phụ
 không rỗng (r7, đổi hành vi): **không có** chữ chính, như dòng `Bad` của chữ chính: chữ phụ từ `main_left`, không khoảng hở
@@ -583,14 +593,47 @@ mới không phụ thuộc mã sửa; đột biến M37, M38 là bằng chứng 
 
 Golden: không đổi (so với `origin/main` chỉ `narrow_badge_trailing_light.txt` đã duyệt; gate không ghi lại golden nào).
 
+## Sửa theo Codex list-measure-r8
+
+Không phát hiện nào CHẶN; hai "nên sửa" và một "nhỏ", cả ba đúng khi kiểm bằng mã (`77b3767`). Không bác bỏ phát hiện nào.
+
+1. **Đầu `Bad` + chữ phụ không giữ gì: cả hai đoạn biến mất** (`main_keep`, commit `db0e60e`). Nhánh đầu `Bad` xếp chữ phụ
+   đứng một mình trong cả `avail` rồi trả `(0, 0)` khi `k == 0`, trong khi hàng không có chữ phụ đo chữ chính một mình và
+   vẽ nó. Ca của Codex: còn 7 dp, `"a"` 6 dp, đầu `"a  "` NaN, `"b"` 10 dp: mã r7 không vẽ gì, hàng không chữ phụ vẽ `"a"`.
+   Oracle của mô hình tiêm lỗi đi cùng nhánh nên không thấy. Sửa: chốt **thứ tự ưu tiên** trong "Bảng trạng thái" (chữ phụ
+   bị bỏ vì bất kỳ lý do nào thì chữ chính được đo lại một mình); `main_keep` cho nhánh đầu `Bad` với `k == 0` rơi xuống
+   đúng `fit_plain(primary)` như hàng không có chữ phụ (một `match` trên `head_width`, một đường ra chung). Test:
+   - ca xác định `a_bad_head_with_a_secondary_that_keeps_nothing_draws_the_primary_alone` (host trả đúng ba số đo trên, hàng
+     43 dp, huy hiệu chỉ icon: vùng chữ chính `[28, 35]`, `avail` 7): hình học `skip` 0, `keep` 1; display list (nội dung,
+     vị trí, clip) **bằng** display list của hàng không có chữ phụ, và hàng đó vẽ `"a"`;
+   - mô hình tiêm lỗi: oracle viết lại theo bảng (đầu Bad: chữ phụ đứng một mình giữ `k > 0` thì vẽ nó, không thì chữ chính
+     đứng một mình); `bad_parts` theo cùng quy tắc: khi chữ phụ `Good`, chữ chính là đoạn `Bad` nếu đầu `Bad` **và** (cả chữ
+     chính `Bad` hay chữ phụ được vẽ, tức hàng bỏ chữ chính theo oracle có vẽ chữ phụ). Tình huống mới "chữ chính vẽ một mình
+     khi đầu Bad và chữ phụ không giữ gì": 6 ca với hạt cố định (cần chỗ hẹp, như clip của tổ tiên), ngưỡng ≥ 1;
+   - đỏ trước sửa: chạy hai test trên mã sửa (`lm-r8-focus1`) và trên bản sao cây mã sửa cộng lại `return (0, 0)` cũ
+     (lượt dò `lm-r8-mut1`; tên này sau đó bị dùng lại cho lượt đột biến 41 ca, chạy nối tiếp, không đồng thời): ở bản sao,
+     ca xác định đỏ ("chữ chính `a` đứng một mình": `(0, 0)` ≠ `(0, 1)`), mô hình tiêm lỗi đỏ ở ca 406 (chữ chính
+     `"eabeed"`, chữ phụ `"\u{70f}stsq\u{70f}"`, clip rộng 21: oracle vẽ `"e"`, mã không vẽ gì). Ở mã sửa, ca xác định qua;
+     mô hình chỉ đỏ ở ngưỡng đếm cũ (≥ 30, có 6 ca), hạ thành ≥ 1. Đột biến M41.
+2. **Bench: kết luận vượt phạm vi số đo** (mục "Số đo", lượt r7). Sửa văn bản, không đo thêm: ngân sách +10 % đạt theo thống
+   kê tổng hợp **của phiên** `lm-r7-bench3`; `lm-r7-bench2` vượt; nguyên nhân chênh lệch giữa hai phiên chưa được xác lập;
+   số từng vòng ở `pm/tmp/lm-r7/bench2.log`, `bench3.log`; nợ đo lại theo cặp trên máy có tải ổn định (issue do PM mở).
+3. **Mục "Phạm vi" còn ghi `CaretStops::fit_within`.** Kiểm mã: từ r7, người gọi duy nhất của `fit_within` là chính `fit`
+   với `end = usize::MAX` (`partition_point` trên `bytes` trả hết bảng, nên `min` không đổi gì); đường cắt gọi `s.fit(avail)`
+   trong `fit_good`. `fit_within` là `pub(crate)`, không thuộc API công khai: gộp vào `fit` (commit `1c96fa9`, hành vi y
+   hệt) và sửa mục "Phạm vi".
+
+Hình học 1.000 hàng sau sửa: mục "Số đo", lượt r8. Golden: không đổi (so với `origin/main` chỉ
+`narrow_badge_trailing_light.txt`; gate không ghi lại golden nào).
+
 ## Đột biến
 
 Mỗi đột biến sửa một chỗ (bằng `sed`; r3, r5: Python) trong bản sao của cây trên home1, chạy test nêu dưới, rồi khôi phục tệp (`cmp` xác
 nhận sed đã áp dụng và tệp đã khôi phục: in `RESTORED`). Kết quả mong đợi: đỏ. Gồm **7 ca của lượt đầu (M1–M7), M8 của lượt
-r1, M9–M11 của lượt r2, M12–M16 của lượt r3, M17–M21 của lượt r4, M22–M29 của lượt r5, M30–M35 của lượt r6 và M36–M40 của
-lượt r7**. Lượt r6 chạy lại **cả 35** trên mã r6 (M1–M29 viết lại theo mã mới, cùng ý), mục "Lượt r6" dưới bảng: **cả 35
-đều bị bắt** (M14 sau khi thêm một test, xem đó). Lượt r7 chạy lại **cả 40** trên mã r7 (mục "Lượt r7"). Bảng dưới là kết
-quả của lượt gốc từng ca.
+r1, M9–M11 của lượt r2, M12–M16 của lượt r3, M17–M21 của lượt r4, M22–M29 của lượt r5, M30–M35 của lượt r6, M36–M40 của
+lượt r7 và M41 của lượt r8**. Lượt r6 chạy lại **cả 35** trên mã r6 (M1–M29 viết lại theo mã mới, cùng ý), mục "Lượt r6"
+dưới bảng: **cả 35 đều bị bắt** (M14 sau khi thêm một test, xem đó). Lượt r7 chạy lại **cả 40** trên mã r7 (mục "Lượt r7"),
+lượt r8 **cả 41** trên mã r8 (mục "Lượt r8"). Bảng dưới là kết quả của lượt gốc từng ca.
 
 - Lượt đầu (M1–M7): `cargo test -p macon-ui --lib --locked widgets::list::tests` (M1, M7: thêm/hoặc `--test list`).
 - Lượt r1 (M8): `--test list`.
@@ -688,6 +731,21 @@ wider_one_is_drawn`, `cut_keeps_…`, `random_ancestor_clips_…`), M21 9, M22 6
 M31 2, M32 9, M33 4 (gồm `a_bad_secondary_draws_the_row_exactly_as_without_it`), M34 7, M35 3 (gồm ca hồi quy mới). Mô hình
 tiêm lỗi bắt 25/40 (M2, M3, M6–M9, M11, M12, M15, M21–M27, M30–M36, M39, M40); M37, M38 là đột biến của bench, ngoài phạm vi
 mô hình.
+
+**Lượt r8** (`lm-r8-mut1`, cây `0d5c628` qua `git archive`, ngoài worktree; script r7 chuyển sang mã r8, chế độ `check` xác
+nhận cục bộ cả 41 chuỗi cũ xuất hiện đúng số lần; cùng lệnh mỗi đột biến như r7; mọi ca `RESTORED`, không ca nào `SKIP`): **cả
+41 đều bị bắt**. Nền: lib 390, `bench_list_frames` 1 (1 ignored), `list` 52, `list_text_clip` 16 passed. Viết lại theo mã r8
+(cùng ý): M30 (khoảng hở vẽ trước chữ phụ, trong nhánh `None` của `match`), M34 (đầu `Bad` bỏ chữ phụ: xoá phần xếp chữ phụ,
+rơi xuống `fit_plain(primary)` như r5), M36 (ứng viên `≤` hết chữ chính tính thẳng từ `bytes()`/`xs()` của bảng đầu, vì
+`fit_within` đã gộp vào `fit`). Mới:
+
+| Đột biến (r8) | Bị bắt bởi (đỏ) |
+|---|---|
+| M41 #1: đầu `Bad`, chữ phụ đứng một mình không giữ gì → `(0, 0)` (mã r7) | `a_bad_head_with_a_secondary_that_keeps_nothing_draws_the_primary_alone`, `random_faulty_hosts_…` |
+
+M1–M40 trên mã r8 (số test đỏ): M1 11, M2 5, M3 17, M4 2, M5 6, M6 6, M7 16, M8 10, M9 13, M10 7, M11 5, M12 10, M13 14, M14
+1, M15 4, M16 16, M17 2, M18 3, M19 1, M20 4, M21 9, M22 6, M23 5, M24 9, M25 3, M26 2, M27 2, M28 16, M29 5, M30 6, M31 2,
+M32 9, M33 4, M34 7, M35 3, M36 6, M37 1, M38 1, M39 1, M40 2. Log: `pm/tmp/lm-r8/mut1.log` (thư mục PM, ngoài repo).
 
 ## Số đo (home1)
 
@@ -901,13 +959,19 @@ mỗi vòng (ms); "min p50" là p50 thấp nhất.
 | | (ii) cuộn | 69,20 / 75,92 / 84,45 (67,61) | 77,18 / 99,23 / 100,91 (68,41) | +11,5 / +30,7 / +19,5 % |
 | | (iii) dựng lại cây chỉ nhãn | 82,00 / 89,31 / 95,90 (80,09) | 91,91 / 119,14 / 121,69 (80,89) | +12,1 / +33,4 / +26,9 % |
 
-- Ngân sách ≤ +10 % ở **mỗi** tình huống, p50 / p95 / p99: **đạt ở `lm-r7-bench3`**, không nới. `lm-r7-bench2` (cùng mã,
-  cùng script, máy tải 11) vượt theo phép trung vị: p50 mỗi vòng có hai mức (≈ 68 và ≈ 94–99 ms ở (ii); ≈ 80 và ≈ 103–116
-  ms ở (iii)) ở **cả hai** cây, và HEAD rơi vào mức cao ở 4/8 vòng, `main` ở 2/8 (vòng 8 của `main`: 86,2 / 103,1 ms). Ở hai
-  vòng mà cả hai cây cùng ở mức thấp (6, 7) HEAD so với `main` p50: (i) +4,0 / +3,4 %, (ii) +1,0 / +1,2 %, (iii) +1,2 /
-  +0,1 %. Vì thế đo lại ở phiên riêng (`lm-r7-bench3`, chỉ bench khung, 12 vòng, ghi load average mỗi vòng) thay vì tối ưu:
-  phần chênh lớn là nhiễu, không phải mã. Trong `lm-r7-bench3`, vòng 1–6, HEAD so với `main` p50: (i) +3,2–4,4 %, (ii)
-  0,0–0,7 %, (iii) −0,8 – +0,3 %; vòng 7–12 dao động −22 – +16 % theo cả hai chiều (máy lại có tải).
+- **Kết luận có điều kiện** (Codex list-measure-r8 #2): ngân sách ≤ +10 % ở **mỗi** tình huống, p50 / p95 / p99, **đạt
+  theo thống kê tổng hợp của phiên `lm-r7-bench3`** (máy yên hơn: load average 8,6 → 1,0 → 7,4), không nới. Phiên
+  `lm-r7-bench2` (cùng mã, cùng script, máy tải nặng: load average 11,0 → 5,7) **vượt**: p95 (ii) +30,7 %, (iii) +33,4 %,
+  so với +3,4 % và +3,1 % ở `lm-r7-bench3`. **Nguyên nhân** chênh lệch giữa hai phiên **chưa được xác lập**: tải máy là
+  một giả thuyết, chưa được chứng minh; không kết luận "đạt" không điều kiện. Số từng vòng (p50 / p95 / p99 và load
+  average mỗi vòng) lưu ở `pm/tmp/lm-r7/bench2.log` và `pm/tmp/lm-r7/bench3.log` (thư mục PM trên máy dev, **ngoài**
+  repo). **Nợ**: đo lại theo cặp (xen kẽ `main` / HEAD) trên máy có tải ổn định; theo dõi bằng issue macon-ui do PM mở.
+- Quan sát (không phải kết luận nguyên nhân): ở `lm-r7-bench2`, p50 mỗi vòng có hai mức (≈ 68 và ≈ 94–99 ms ở (ii); ≈ 80
+  và ≈ 103–116 ms ở (iii)) ở **cả hai** cây, và HEAD rơi vào mức cao ở 4/8 vòng, `main` ở 2/8 (vòng 8 của `main`: 86,2 /
+  103,1 ms). Ở hai vòng mà cả hai cây cùng ở mức thấp (6, 7) HEAD so với `main` p50: (i) +4,0 / +3,4 %, (ii) +1,0 / +1,2 %,
+  (iii) +1,2 / +0,1 %. Vì thế đã đo lại ở phiên riêng (`lm-r7-bench3`, chỉ bench khung, 12 vòng, ghi load average mỗi
+  vòng) thay vì tối ưu. Ngay trong `lm-r7-bench3`, vòng 1–6, HEAD so với `main` p50: (i) +3,2–4,4 %, (ii) 0,0–0,7 %, (iii)
+  −0,8 – +0,3 %; vòng 7–12 dao động −22 – +16 % theo cả hai chiều (máy lại có tải).
 - Phiên đầu `lm-r7-bench1` (trên `cc2c853`, trước commit `15b6d93`; load average 6,8 → 12,3): ba vòng đầu (i) +6 %, (ii)
   +1–3 %, (iii) +0–3 %; thay bằng hai phiên trên vì mã đổi.
 - (i) là toàn bộ chi phí của WP này trên khung không đổi (`main` chưa có số đo thật): ≈ +0,12 ms, gồm lượt đo hàng và tra
@@ -928,6 +992,23 @@ HEAD; xen kẽ 4 vòng, `taskset -c 5`). Cột là p50 "một khung" (chuẩn b�
   894–912 µs, **nhanh hơn r6 cùng phiên** (991–1.032 µs, vượt 1 ms ở vòng 1) vì không còn cấp phát chuỗi ghép mỗi hàng.
   p95 HEAD 955–1.008 µs.
 - Lần đo mới khi 1.000 hàng không đổi: **0** ở mọi vòng, mọi cây.
+
+**Lượt sửa Codex list-measure-r8, hình học 1.000 hàng** (`bench_row_geometry_of_1000_unchanged_rows`; không đổi mã đo).
+Phiên `lm-r8-bench1` (HEAD `0d5c628`, 4 lượt liền, không ghim lõi; load average 6,2 → 10,6): p50 "một khung" 984 / 987 / 992
+/ 982 µs, p95 998–1.019 µs. Vì cao hơn số r7 ở phiên khác (894–912 µs), đo lại **theo cặp** ở phiên `lm-r8-bench2` (r7 =
+`77b3767`, r8 = `0d5c628`, hai cây `git archive` với `target` riêng, mọi tệp `touch` trước khi build; 6 vòng xen kẽ, thứ tự
+đổi mỗi vòng, `taskset -c 5`; load average 10,4 → 9,1):
+
+| Vòng | 1 | 2 | 3 | 4 | 5 | 6 | Trung vị |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| r7, p50 "một khung" (µs) | 976 | 832 | 834 | 811 | 914 | 851 | 843 |
+| r8, p50 "một khung" (µs) | 937 | 830 | 808 | 831 | 905 | 843 | 837 |
+
+- p50 **< 1 ms** ở mọi vòng của cả hai phiên; r8 so với r7 cùng phiên: trung vị −0,7 % (r7 842,5 µs), từng vòng −4,0 – +2,5 %. Sửa #1 chỉ đổi
+  nhánh đầu `Bad` (host thật không trả số đo hỏng), sửa #3 bỏ một `partition_point` thừa; không thấy chênh lệch vượt nhiễu.
+- p95 ở `lm-r8-bench2` là 1,52–1,53 ms ở **cả hai** cây (ghim một lõi trên máy tải 9–10); ngân sách là p50, nên không kết luận
+  gì về p95 từ phiên này. Đo lạnh 4.366 lần đo ở mọi lượt (như r7); lần đo mới khi 1.000 hàng không đổi: **0**. Log:
+  `pm/tmp/lm-r8/bench1.log`, `bench2.log` (thư mục PM, ngoài repo).
 
 ## Lệnh đã chạy (home1, qua `remote-check.sh`)
 
@@ -1024,6 +1105,17 @@ HEAD; xen kẽ 4 vòng, `taskset -c 5`). Cột là p50 "một khung" (chuẩn b�
   (lib 389 passed, `tests/list.rs` 52, `tests/list_text_clip.rs` 16, `tests/bench_list_frames.rs` 1 passed + 1 ignored; 4
   test `offscreen_` của `engine_contract` chạy và qua); unittest công cụ "Ran 208 tests … OK"; "CODEMAP: khớp mã". So với
   `origin/main` chỉ golden `narrow_badge_trailing_light.txt` khác.
+- **Lượt Codex list-measure-r8**: dò (`lm-r8-focus1` trên mã sửa, `lm-r8-mut1` trên bản sao có đột biến M41): `cargo test -p
+  macon-ui --lib --locked -- widgets::list::tests::a_bad_head widgets::list::tests::random_faulty_hosts
+  widgets::list::tests::a_bad_secondary` (kết quả ở mục "Sửa theo Codex list-measure-r8" #1). Đột biến (`lm-r8-mut1`, lần thứ
+  hai, `python3 mut.py`) và bench (`lm-r8-bench1`, `lm-r8-bench2`): hai mục trên. Gate (`lm-r8-gate1`, trên `0d5c628`,
+  **không** `--skip`, không lọc, `REMOTE_EXIT=0`): `cargo fmt --check && cargo clippy --workspace --all-targets --locked -- -D
+  warnings && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked && python3 tools/check_boundaries.py --root
+  . && cargo build --examples --locked && cargo test --workspace --locked && python3 -m unittest discover -s tools -p
+  test_*.py && python3 tools/generate_codemap.py --check`. Kết quả: fmt, clippy, doc sạch (0 dòng `warning`/`error`); "Ranh
+  giới kiến trúc: OK"; 46 dòng `test result: ok`, 0 failed (lib 390 passed, `tests/list.rs` 52, `tests/list_text_clip.rs`
+  16, `tests/bench_list_frames.rs` 1 passed + 1 ignored; 4 test `offscreen_` của `engine_contract` chạy và qua); unittest
+  công cụ "Ran 208 tests … OK"; "CODEMAP: khớp mã". So với `origin/main` chỉ golden `narrow_badge_trailing_light.txt` khác.
 - Cục bộ chỉ `cargo fmt --all` và `python tools/generate_codemap.py [--check]`.
 
 ## Chưa kiểm / không chắc
@@ -1078,10 +1170,17 @@ HEAD; xen kẽ 4 vòng, `taskset -c 5`). Cột là p50 "một khung" (chuẩn b�
 - **Chữ chính đo được một mình nhưng đầu `chính + "  "` đo hỏng** (r6, r7): khi chữ phụ `Good`, chữ chính bị bỏ (số đo
   của đoạn là số đo của đầu), dù `chính` đứng riêng vừa. Từ r7, khi chữ phụ `Bad` thì không có đầu: chữ chính đo một mình
   và được vẽ (như hàng không có chữ phụ). Vì vậy quyết định của chữ chính phụ thuộc số đo **của chính** chữ phụ (cả chuỗi,
-  không phụ thuộc vị trí), điều r6 đã tránh; bất biến "hàng có đoạn Bad = hàng không có đoạn đó" đòi đúng điều này.
-- **Bench khung (r7)**: đạt ≤ +10 % ở phiên `lm-r7-bench3`; phiên `lm-r7-bench2` (load average 11) vượt theo trung vị vì p50
-  từng vòng nhảy giữa hai mức ở cả hai cây (mục "Số đo", lượt r7). Bench khung không tách riêng phần của r7: `main` chưa có
-  số đo thật, nên (i) +4 % là chi phí của cả WP trên khung không đổi. Chưa có cách giữ máy home1 yên khi đo.
+  không phụ thuộc vị trí), điều r6 đã tránh; bất biến "hàng có đoạn Bad = hàng không có đoạn đó" đòi đúng điều này. Từ r8,
+  đầu `Bad` mà chữ phụ đứng một mình không giữ gì thì chữ chính cũng đo một mình (thứ tự ưu tiên, mục "Bảng trạng thái").
+- **Đầu `Good` nhưng cả chữ chính `Bad`** (r8, chưa xử lý): khi chữ phụ bị bỏ (không giữ gì sau đầu, hay đầu không vừa),
+  chữ chính đo lại một mình, `Bad`, nên không vẽ gì; hàng không có chữ chính lại có thể vẽ chữ phụ đứng một mình. Bất biến
+  "hàng có đoạn Bad = hàng không có đoạn đó" không được bảo đảm ở ca này. Mô hình tiêm lỗi không sinh nó (chữ chính `Bad`
+  luôn kèm đầu `Bad`); không có test.
+- **Bench khung (r7)**: đạt ≤ +10 % theo thống kê tổng hợp **của phiên** `lm-r7-bench3`; phiên `lm-r7-bench2` (load
+  average 11) **vượt** (p50 từng vòng nhảy giữa hai mức ở cả hai cây; mục "Số đo", lượt r7). Nguyên nhân chênh lệch giữa
+  hai phiên **chưa được xác lập** (Codex list-measure-r8 #2); nợ đo lại theo cặp trên máy có tải ổn định (issue macon-ui do
+  PM mở). Bench khung không tách riêng phần của r7: `main` chưa có số đo thật, nên (i) +4 % là chi phí của cả WP trên khung
+  không đổi. Chưa có cách giữ máy home1 yên khi đo.
 - **Chuỗi trong mô hình tiêm lỗi** (r7): ký tự nối ở đầu/cuối là danh sách cố định 9 mục (4 Prepend, ZWJ, U+0301, 👩‍💻, 🇻🇳,
   một regional indicator lẻ); Prepend ở **giữa** từ, SpacingMark (vd. U+093F) và chuỗi Hangul chưa sinh. Phông của test không
   có emoji: emoji đo bằng glyph thay thế.
