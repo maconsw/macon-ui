@@ -147,6 +147,12 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
 | r6-6 | Merge commit `ad4cebd` còn `# Conflicts:` | Như r5-7: **không** viết lại lịch sử đã đẩy; PM dùng thông điệp merge gọn | — |
 | r7-1 | `TextFrames::hit` chọn ranh giới của **chữ đã vẽ** trước rồi mới quy đổi (`to_committed`): `abc`, chọn `b` (1..2), preedit U+0301 → đã vẽ `a\u{301}c`, gạch chân phủ `a\u{301}`; nhấn ở nửa trái gạch chân chọn ranh giới 0 rồi `b <= shown.start` trả 0, **ngoài** vùng IME đang thay (đầu là 1). Kiểm lại khi sửa: chỉ loại theo byte (`c < L`) vẫn sót grapheme rộng 0 ngay trước gạch chân (`\u{301}` đứng đầu, con trỏ 2, preedit `a`: byte 0 cùng hoành độ với đầu gạch chân, nhỏ hơn, nên quy tắc "đầu dãy trùng" chọn nó) | **Một** bước từ hoành độ ra byte trên tập đích của khung đã ghép preedit. Tập đích định nghĩa **một** lần (`hit_targets`, đọc qua `TextFrame::targets`, dựng trong `frame_of`): ranh giới grapheme của chuỗi đã chốt ngoài vùng bị thay mà hoành độ nằm **ngoài hẳn** gạch chân, cộng hai đầu vùng bị thay ở hai đầu gạch chân (`x_in`, cùng hàm vẽ gạch chân). Hit-test là `nearest` (quy tắc duy nhất, cũng là quy tắc của `CaretStops::hit_test`) trên tập đó. `to_committed` bị **bỏ** (đường quy đổi thứ hai sẽ là định nghĩa thứ hai của tập); mô hình độc lập của `text_input_stale_frame.rs` đổi sang một bước | unit `a_press_on_a_preedit_merged_with_the_grapheme_before_stays_on_the_replaced_range`; `a_press_on_a_preedit_goes_to_the_end_of_the_replaced_range_nearer_on_screen` (thêm 14,5 dp → 3: hai bước cho 1); props `hit_tests_on_merged_and_replacing_preedits_match_hand_computed_targets`, `text_frames_match_the_grapheme_model` (thuộc tính 5 mới); đột biến R7a–R7f |
 | r7-2 | Oracle hit-test của `props.rs` chỉ kiểm `committed_b.contains(&b)` (byte 0 của ca trên vẫn đạt); ánh xạ chỉ kiểm không giảm, trong chuỗi, ở biên UTF-8 | Oracle **tính chính xác**: `reference_targets` (theo nghĩa, ranh giới oracle, quét tuyến tính, không gọi mã crate) cho tập đích; tập đích của khung phải **bằng từng điểm**; mỗi hoành độ mẫu (NaN, ±∞, mỗi đích ± 0,5, đúng và ± 0,25 quanh trung điểm hai đích liền nhau, hai phía trung điểm gạch chân, sát hai đầu bên trong) phải cho **đúng** byte của `reference_nearest` (khoảng cách nhỏ nhất, bằng nhau: chỉ số nhỏ nhất; quá cuối: cuối); thêm bất biến độc lập: ranh giới oracle, không trong vùng bị thay, nhấn trong gạch chân cho đúng một đầu vùng bị thay, thuộc tập đích của khung. Ca cố định viết tay (tập đích và byte ở từng hoành độ): Codex `abc`/`b`/U+0301, U+0301 chèn sau `a`, preedit ghép với dấu tổ hợp **sau**, chèn giữa, thay vùng chọn, CJK thay vùng chọn, dấu tổ hợp đứng đầu rộng 0, ZWJ ghép với emoji sau, emoji ghép sau ZWJ đã chốt; mỗi ca có hoành độ mà cách hai bước cho byte khác. Test tự kiểm độ phủ: > 1/4 trường hợp có tập đích preedit, có trường hợp byte 0 bị gạch chân nuốt | như cột trước; đột biến R7a–R7f |
+| r8-1 | `RedrawRequested` dựng lại cây và đổi focus (modal mở đặt focus vào ô của nó, `UiCx::focus` đang chờ) **trong** `rebuild`, nhưng `compute_text_frames` đọc `self.blink.visible()` của chủ **cũ**; `sync_caret` chỉ chạy cuối `handle`, sau `host.draw`. Con trỏ ô nền đang ẩn thì khung đầu của ô mới cũng ẩn | Pha nhấp nháy thuộc chủ (ô đang focus): **một** hàm `UiApp::caret_phase`, chỗ duy nhất cho `FrameInput::caret_on`, đồng bộ nhấp nháy với ô đang focus của **khung đang dựng** (`sync_blink`: huỷ/xin hẹn, đổi chủ → pha hiện) rồi mới đọc pha; khung đó vẽ đúng pha nên không xin thêm khung. `sync_caret` (cuối `handle`/`post`) gọi cùng `sync_blink` | `the_first_frame_of_a_modal_shows_its_caret_while_the_background_caret_is_hidden` (display list **đầu tiên** của modal qua một `RedrawRequested` duy nhất có con trỏ của ô trong modal; một hẹn; một chu kỳ sau mới ẩn); đột biến R8a |
+| r8-2 | `sync_caret` bỏ id hẹn khi xin huỷ và bỏ qua kết quả `host.cancel_timer` (`false` khi hẹn đã bắn): `Timer` của hẹn đó tới sau thì `owns_timer` sai và nhánh `Timer` chuyển nó cho app | Hẹn đã xin huỷ mà host **không** xác nhận được nhớ trong `CaretBlink::stale` (tối đa `MAX_STALE_BLINKS` = 8, đầy thì bỏ cái cũ nhất; xoá ở `forget_timer` khi chạy lại trên engine mới). Nhánh `Timer` tiêu thụ sự kiện muộn của chúng (`take_stale`, một lần mỗi hẹn): không tới app, không đổi pha hay hẹn hiện tại. **Hợp đồng timer của engine ghim (`d27c7bf`), đã đọc mã:** đường cửa sổ `Runner::fire_due_timers` → `due_events` → `Timers::take_due` gỡ **cả lô** hẹn đến hạn khỏi hàng đợi rồi mới `dispatch_in_order` từng `Timer(id)`; `Context::cancel_timer` → `Scheduler::cancel` chỉ gỡ hẹn còn trong `live`, nên huỷ một hẹn cùng lô (trong lúc xử lý sự kiện trước nó) trả `false` và sự kiện **vẫn được giao**. Đường headless của engine (`Source::Timer` → `pop_next`) gỡ từng hẹn một nên huỷ ở đó có hiệu lực. `FakeHost::advance_to` + `Harness::fire_due` giống đường cửa sổ (cả lô) | unit `unconfirmed_blink_cancels_are_consumed_once_and_bounded`; `a_blink_timer_fired_in_the_same_batch_as_a_blur_never_reaches_the_app` (giờ của app và hẹn nhấp nháy cùng hạn, giờ của app bỏ focus, `FakeHost` trả `false` khi huỷ; app chỉ thấy giờ của nó); đột biến R8b |
+| r8-3 | `truncate_to_max` (r6 trở đi) gọi `normalized(&self.text, self.max_len)`, mà `normalized` quét `is_control` cả chuỗi trước khi xét giới hạn: `set_text` không giới hạn quét chuỗi đã lọc lần thứ hai | `truncate_to_max` thoát ngay khi không có giới hạn và chỉ cắt grapheme (`first_graphemes`, dừng sau `max` grapheme) trên chữ **đã lọc**; `normalized` cắt bằng **một** lượt `first_graphemes` (bỏ `grapheme_count` cả chuỗi). Lượt quét điều khiển gom vào `has_controls` (đếm trong test) | unit `syncing_a_value_scans_for_controls_once_with_or_without_a_limit` (`set_text` 10.001 ký tự: đúng một lượt quét với `None`, `Some(5)`, `Some(20000)`; `with_max_len` trên chữ đã lọc: 0); đột biến R8c |
+| r8-4 | Có preedit thì `frame_of` dựng lại tập đích (`hit_targets`: tách cả chuỗi đã chốt, hai `Vec`, `x_at` mỗi ranh giới) mỗi lần vẽ, kể cả khung nhấp nháy, dù bảng đã dùng lại | `preedit_targets`: dùng lại `Arc<HitTargets>` của khung **đã chốt** khi bảng cùng `Arc` (cùng chữ đã vẽ, kiểu chữ, thế hệ chữ), cấu trúc preedit (`shown`, `replaced`) bằng nhau **và** phần bị che của chuỗi đã chốt bằng nhau (khoá lưu trong `HitTargets`; chuỗi đã chốt = tiền tố của chữ đã vẽ + phần bị che + hậu tố, nên ba khoá xác định đủ đầu vào của `hit_targets`, hàm thuần). Chỉ khung đã chốt (vẽ thành công) được dùng lại, như bảng | props `preedit_targets_are_reused_exactly_when_their_inputs_match` (đếm lần dựng: cùng đầu vào 0, khác phần bị che 1, khác cấu trúc 1, kết quả bằng tập dựng từ đầu); thuộc tính 1 của `text_frames_match_the_grapheme_model` thêm `Arc::ptr_eq` cho tập đích; bench `preedit_redraw_bench` (ngân sách, mục Hiệu năng); đột biến R8d, R8e |
+| r8-5 | Rustdoc module `text_input.rs`, đoạn "Hit-test", còn tả cách cũ (chọn ranh giới của chữ đã vẽ rồi quy đổi qua cấu trúc preedit) | Đoạn viết lại theo tập đích hiện hành (một bước `nearest` trên `TextFrame::targets`; không preedit: bảng; có preedit: ranh giới ngoài hẳn gạch chân + hai đầu vùng bị che; dùng lại giữa các khung); đoạn "Nhấp nháy" thêm r8-1, r8-2 | — |
+| r8-6 | Merge commit `ad4cebd` còn `# Conflicts:` | Như r5-7, r6-6: **không** viết lại lịch sử đã đẩy; PM dùng thông điệp merge gọn | — |
 
 **Kiểm tra theo thuộc tính (r6, đóng lớp lỗi).** Bảy vòng review của cùng khu vực (`TextFrame`, ánh xạ preedit/con trỏ,
 bảng `CaretStops`) đều thuộc **một lớp**: trường hợp biên Unicode/preedit (grapheme ghép qua biên preedit, dấu tổ hợp
@@ -270,6 +276,12 @@ Test tự kiểm độ phủ: > 1/4 trường hợp có preedit, > 1/50 có biê
   ký tự 2 của `a界ad`" đổi 1 → 3: điểm 15 dp gần cuối gạch chân (21) hơn đầu (7); hai bước từng cho 1); thuộc tính
   (`props.rs`): `hit_tests_on_merged_and_replacing_preedits_match_hand_computed_targets` (9 ca cố định), thuộc tính 5
   của `text_frames_match_the_grapheme_model` viết lại; `tests/text_input_stale_frame.rs`: mô hình một bước.
+- r8: `tests/text_input.rs`: `the_first_frame_of_a_modal_shows_its_caret_while_the_background_caret_is_hidden`,
+  `a_blink_timer_fired_in_the_same_batch_as_a_blur_never_reaches_the_app`; unit (`widgets/text_input.rs`):
+  `unconfirmed_blink_cancels_are_consumed_once_and_bounded`; unit (`text_edit.rs`):
+  `syncing_a_value_scans_for_controls_once_with_or_without_a_limit`; thuộc tính (`props.rs`):
+  `preedit_targets_are_reused_exactly_when_their_inputs_match`, thuộc tính 1 của `text_frames_match_the_grapheme_model`
+  kiểm thêm tập đích dùng lại (`Arc::ptr_eq`); bench `preedit_redraw_bench` (`#[ignore]`, có ngân sách).
 
 ### Đột biến (home1, mỗi đột biến chạy `--lib --test text_input --test text_input_model`, rồi hoàn lại)
 
@@ -358,6 +370,17 @@ text_input_stale_frame`, rồi hoàn lại; không đổi gì trong worktree). C
 | R7d | Bảng cũ: `hit` đọc thẳng bảng `stops` của chữ đã vẽ, không qua tập đích | 9: hai test `props`, 4 unit preedit (`a_preedit_over_a_selection_…`, `a_press_on_a_preedit_goes_…`, `a_press_on_a_preedit_merged_…`, `repeated_letters_around_a_preedit_…`), cả ba test của `text_input_stale_frame.rs` |
 | R7e | Đầu trái gạch chân tính vào vùng ngoài (`x < x0` → `x <= x0`: grapheme rộng 0 ngay trước gạch chân thành đích) | 3: hai test `props`, `a_press_on_a_preedit_merged_with_the_grapheme_before_stays_on_the_replaced_range` |
 | R7f | Cuối gạch chân lùi về ranh giới ≤ (`x_at(shown.end)` thay `x_in`) | 2: hai test `props` |
+
+Sửa r8 (home1, một lượt: `patch -p1` từng đột biến trên bản sao của cây ở home1, `cargo test -p macon-ui --locked
+--no-fail-fast --lib --test text_input`, rồi `patch -R`; không đổi gì trong worktree). Cả năm bị bắt.
+
+| # | Đột biến | Test đỏ |
+|---|---|---|
+| R8a | `caret_phase` không đồng bộ nhấp nháy (bỏ `sync_blink`, đọc pha của chủ cũ) | 1: `the_first_frame_of_a_modal_shows_its_caret_while_the_background_caret_is_hidden` |
+| R8b | nhánh `Timer` bỏ tiêu thụ hẹn đã huỷ (`false && take_stale`) | 1: `a_blink_timer_fired_in_the_same_batch_as_a_blur_never_reaches_the_app` (app nhận `Timer` của hẹn nhấp nháy) |
+| R8c | `truncate_to_max` trở lại `normalized(&self.text, self.max_len)` (quét lại, không thoát sớm) | 1: `syncing_a_value_scans_for_controls_once_with_or_without_a_limit` |
+| R8d | bỏ dùng lại tập đích (`previous.filter(\|_\| false)`) | 2: `preedit_targets_are_reused_exactly_when_their_inputs_match`, `text_frames_match_the_grapheme_model`; bench `preedit_redraw_bench` đỏ (p50 1,17 ms > 100 µs) |
+| R8e | khoá bỏ phần bị che (`replaced_text`) | 1: `preedit_targets_are_reused_exactly_when_their_inputs_match` |
 
 ## Hiệu năng (bench `text_input_bench`, release, home1)
 
@@ -452,6 +475,23 @@ So với r3 (cùng máy): `engine-measure` 10.000 "lặp" hit p50 **42,56 ms →
 - `engine-layout` (một `layout_text` mỗi bảng, rồi `TextLayout::caret_rect` mỗi ranh giới) là **O(n²)**: 7 ms với 1.000,
   751 ms với 10.000 (mỗi `caret_rect` duyệt bố cục). Bản cài cho `Context` khi có E-TXT1 phải đọc mọi vị trí con trỏ trong
   **một lượt** qua các cụm glyph của bố cục, không gọi `caret_rect` từng ranh giới.
+
+### Vẽ lại khi đang có preedit (r8, bench `preedit_redraw_bench`, release, home1)
+
+Cách đo: `cargo test --release -p macon-ui --test bench_text_input -- --ignored --nocapture preedit_redraw_bench`. Ô
+10.000 grapheme chữ Việt tổ hợp (đường mặc định, `FixedAdvanceMeasure`), focus, preedit `việ` (3 grapheme) ở cuối; mỗi
+mẫu một `Harness::render` (khung vẽ lại, không dựng lại `view`), 5 lần khởi động, 200 mẫu. **Assert** p50 ≤ 100 µs.
+
+| Lượt | Tập đích | p50 | p95 | p99 |
+|---|---|---|---|---|
+| 1 | dùng lại | 6.54 µs | 6.66 µs | 6.92 µs |
+| 2 | dùng lại | 7.54 µs | 7.72 µs | 8.01 µs |
+| 1 | dựng lại mỗi khung (đột biến R8d) | 738 µs | 882 µs | 963 µs |
+| 2 | dựng lại mỗi khung (đột biến R8d) | 1.17 ms | 1.57 ms | 1.65 ms |
+
+Ngân sách 100 µs: ≈ 13–15 lần số đo khi dùng lại (dư cho máy CI chậm hơn), dưới 1/7 số đo khi dựng lại, nên bench đỏ
+khi bỏ bộ nhớ đệm (lượt 2). Phần còn lại của khung (sao chép chữ hiển thị, so chữ đã vẽ với khung trước) là O(n)
+`memcpy`/`memcmp`.
 
 ### Hit-test và kéo chọn (r3, lịch sử)
 
