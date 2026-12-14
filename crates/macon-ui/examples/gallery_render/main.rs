@@ -1826,6 +1826,17 @@ mod tests {
     }
 
     #[test]
+    fn sha256_matches_the_fips_180_4_examples() {
+        sha256_self_test().unwrap();
+        // Many blocks (the 56-byte FIPS example already needs a padding block of its own). Digest from Python's
+        // hashlib.
+        assert_eq!(
+            sha256_hex(&[b'a'; 1_000]),
+            "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"
+        );
+    }
+
+    #[test]
     fn ui_rev_is_required_and_keeps_the_dirty_mark() {
         let sha = "7B95484aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         assert_eq!(sha.len(), 40);

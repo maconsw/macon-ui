@@ -51,6 +51,8 @@ revision không có `-dirty`. `engine_rev` thì gắn lúc biên dịch (`Cargo.
 
 Test của ví dụ (không cần GPU; `cargo test --workspace` không chạy test của example):
 `cargo test --example gallery_render --locked` và `cargo clippy --example gallery_render --profile test --locked -- -D warnings`.
+Các vector chuẩn SHA-256 (FIPS 180-4) chạy cả trong một `#[test]`, không chỉ lúc chạy chương trình (repo không có sẵn
+SHA-256 nào dùng được mà không thêm phụ thuộc).
 
 ## Cách vẽ
 
