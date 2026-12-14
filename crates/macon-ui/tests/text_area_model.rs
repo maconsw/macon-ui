@@ -2,8 +2,9 @@
 //! đường đo mặc định `CachedMeasureCaret`): chữ là dãy grapheme của một bảng chữ nhỏ (tiếng Việt NFC và NFD, emoji ZWJ,
 //! khoảng trắng, `\n`), bố cục dòng mềm (`Wrap::Anywhere` tham lam, hay `Wrap::None`) và mọi quy tắc con trỏ được viết
 //! lại trên chỉ số grapheme, không gọi mã của crate. Mỗi bước so: chuỗi đã chốt, con trỏ, điểm neo, `on_change` (đúng một
-//! lần khi và chỉ khi chuỗi đã chốt đổi), chữ đã vẽ (dãy con theo thứ tự của các dòng của mô hình), vùng IME (hoành độ và
-//! tung độ của con trỏ trên dòng của mô hình, cả phía của chỗ ngắt mềm).
+//! lần khi và chỉ khi chuỗi đã chốt đổi), chữ đã vẽ (**đúng** các dòng có chữ của mô hình giao vùng nhìn ± 3 dòng đệm theo
+//! độ lệch cuộn của ô, theo thứ tự và tung độ, so cả hai chiều), vùng IME (hoành độ và tung độ của con trỏ trên dòng của
+//! mô hình, cả phía của chỗ ngắt mềm).
 //!
 //! Thao tác: gõ (có `\n`), Enter, Backspace, Delete, ←/→, ↑/↓ (cột mong muốn), Home/End (dòng hiển thị), Ctrl+Home/End,
 //! PageUp/PageDown, có hay không Shift; nhấn chuột trên một dòng thấy được; gõ rồi nhấn **trước** khi vẽ lại (khung khác
@@ -31,6 +32,8 @@ const ADV: f32 = 7.0;
 const LINE: f32 = 17.5;
 /// Ô 8 dòng: tối đa 8 dòng thấy được + 3 dòng đệm đều được đo.
 const MAX_LINES: usize = 11;
+/// Số dòng đệm được vẽ ở mỗi phía của vùng nhìn (mục 3 của `changes/U-MULTILINE-EDITOR.md`).
+const PAD: usize = 3;
 
 /// Bảng chữ: mỗi phần tử là **một** grapheme, và không phần tử nào nhập với phần tử đứng trước hay sau.
 const UNITS: &[&str] = &["a", "b", " ", "ệ", "e\u{301}", "👩\u{200d}💻", "đ", "\n"];
@@ -329,11 +332,12 @@ fn scroll(h: &Harness<Doc>) -> (f32, f32) {
     (s.text_scroll_x, s.text_scroll_y)
 }
 
-fn painted(h: &Harness<Doc>) -> Vec<String> {
-    fn walk(list: &DisplayList, out: &mut Vec<String>) {
+/// Chữ đã vẽ theo thứ tự của danh sách: chuỗi và tung độ của mỗi `TextPrimitive`.
+fn painted(h: &Harness<Doc>) -> Vec<(String, f32)> {
+    fn walk(list: &DisplayList, out: &mut Vec<(String, f32)>) {
         for p in list.iter() {
             match p {
-                Primitive::Text(t) => out.push(t.text.clone()),
+                Primitive::Text(t) => out.push((t.text.clone(), t.origin.y)),
                 Primitive::Clip(group) => walk(group.content(), out),
                 _ => {}
             }
@@ -819,19 +823,30 @@ impl Case {
             .iter()
             .map(|l| shown[l.start..l.end].concat())
             .collect();
-        let mut it = texts.iter();
-        for p in painted(&self.h) {
-            assert!(
-                it.any(|t| *t == p),
-                "dòng đã vẽ {p:?} không theo thứ tự dòng của mô hình {texts:?}\n{}",
-                ctx()
-            );
-        }
+        // Chữ đã vẽ: **đúng** các dòng giao vùng nhìn ± đệm theo độ lệch cuộn của ô (mọi dòng có chữ, theo thứ tự, mỗi dòng
+        // ở tung độ của nó; dòng rỗng không có chữ để vẽ, nên tài liệu rỗng không vẽ gì), so cả hai chiều.
+        let (cx, cy, _, ch) = content(&self.h);
+        let (sx, sy) = scroll(&self.h);
+        let lo = ((sy / LINE).floor() as usize).saturating_sub(PAD);
+        let hi = (((sy + ch) / LINE).ceil() as usize + PAD).min(lines.len());
+        let want: Vec<(String, f32)> = (lo..hi.max(lo))
+            .filter(|&k| !texts[k].is_empty())
+            .map(|k| (texts[k].clone(), (cy - sy + k as f32 * LINE).round()))
+            .collect();
+        let got = painted(&self.h);
+        let same = got.len() == want.len()
+            && got
+                .iter()
+                .zip(&want)
+                .all(|((t, y), (wt, wy))| t == wt && (y - wy).abs() < 0.51);
+        assert!(
+            same,
+            "chữ đã vẽ {got:?}, mô hình (dòng {lo}..{hi} của {texts:?}) {want:?}\n{}",
+            ctx()
+        );
         // Vùng IME: hộp con trỏ trên dòng của mô hình.
         let up = self.m.preedit.is_none() && self.m.up();
         let (k, x) = locate(&shown, &lines, caret_d, up);
-        let (cx, cy, _, _) = content(&self.h);
-        let (sx, sy) = scroll(&self.h);
         let area = self.h.host().ime_area().expect("vùng IME");
         let want_x = (cx - sx).round() + x;
         let want_y = (cy - sy + k as f32 * LINE).round();
