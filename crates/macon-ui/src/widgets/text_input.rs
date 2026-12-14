@@ -237,7 +237,8 @@ pub trait CaretMetrics {
     /// Experimental: Hoành độ của con trỏ đứng trước từng byte của `stops`, cùng thứ tự. `stops` là **mọi** ranh giới
     /// grapheme của `text`, tăng dần, gồm 0 và `text.len()` (nơi gọi dựng). Kết quả nên không giảm (chữ trái sang phải;
     /// chữ hai chiều chưa hỗ trợ); nơi gọi làm sạch nó: thiếu phần tử thì lấy giá trị cuối, giá trị không hữu hạn thì lấy
-    /// giá trị trước (0 ở đầu), giá trị nhỏ hơn giá trị trước (kể cả âm ở đầu) được nâng lên bằng nó.
+    /// giá trị trước (0 ở đầu), giá trị nhỏ hơn giá trị trước (kể cả âm ở đầu) được nâng lên bằng nó. Cài đặt nên không
+    /// panic khi `stops` sai (gọi trực tiếp); [`MeasureCaret`] khi đó trả `Vec` rỗng.
     fn caret_positions(&mut self, text: &str, style: &TextStyle, stops: &[usize]) -> Vec<f32>;
 }
 
@@ -375,6 +376,14 @@ pub(crate) fn grapheme_boundaries(text: &str) -> Vec<usize> {
 /// Giới hạn: kerning giữa hai đoạn (sau khoảng trắng, hay giữa hai khúc 32 grapheme của một chuỗi liền không có khoảng
 /// trắng) và giữa hai phía của con trỏ không được tính; chữ hai chiều chưa hỗ trợ. `UiApp` dùng cùng cách chia và nhớ
 /// bề rộng của đoạn đã đo (theo kiểu chữ và thế hệ chữ), nên sửa chữ chỉ đo lại đoạn mới.
+///
+/// # `stops` không hợp lệ
+///
+/// `caret_positions` không panic với bất kỳ đầu vào nào. `stops` phải tăng ngặt, bắt đầu ở 0, kết thúc ở `text.len()`
+/// và mọi phần tử nằm trên ranh giới ký tự UTF-8 của `text`; vi phạm một điều (ví dụ `text = "é"`, `stops = [0, 1, 2]`:
+/// byte 1 nằm giữa `é`) thì kết quả là `Vec` **rỗng** (không đo gì; nơi gọi theo hợp đồng của
+/// [`CaretMetrics::caret_positions`] coi mọi hoành độ là 0). Ranh giới ký tự không phải ranh giới grapheme vẫn được đo như
+/// đã cho.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MeasureCaret<M>(pub M);
 
@@ -397,17 +406,27 @@ fn single_line(style: &TextStyle) -> TextStyle {
     style
 }
 
+/// `stops` đo được trên `text` mà không cắt giữa một ký tự: tăng ngặt, bắt đầu ở 0, kết thúc ở `text.len()`, mọi phần tử
+/// là ranh giới ký tự UTF-8 của `text` (Codex u8b-r6 #4).
+fn valid_stops(text: &str, stops: &[usize]) -> bool {
+    stops.first() == Some(&0)
+        && stops.last() == Some(&text.len())
+        && stops.windows(2).all(|w| w[0] < w[1])
+        && stops.iter().all(|&b| text.is_char_boundary(b))
+}
+
 /// Hoành độ tại từng ranh giới `stops` của `text`, dựng từ bề rộng của từng đoạn: `widths(đoạn, ends, out)` đẩy vào
 /// `out` bề rộng của `đoạn[..e]` cho mỗi `e` của `ends` (ranh giới cục bộ của đoạn, tăng dần, phần tử cuối là độ dài đoạn).
+/// `stops` không hợp lệ ([`valid_stops`]): `Vec` rỗng, không cắt chuỗi (không panic).
 fn segmented_positions(
     text: &str,
     stops: &[usize],
     mut widths: impl FnMut(&str, &[usize], &mut Vec<f32>),
 ) -> Vec<f32> {
-    let mut xs = Vec::with_capacity(stops.len());
-    if stops.is_empty() {
-        return xs;
+    if !valid_stops(text, stops) {
+        return Vec::new();
     }
+    let mut xs = Vec::with_capacity(stops.len());
     xs.push(0.0);
     let mut base = 0.0_f32;
     let mut ends = Vec::with_capacity(SEGMENT_GRAPHEMES);
@@ -1765,6 +1784,36 @@ mod tests {
     }
 
     /// Bảng được làm sạch: không hữu hạn → giá trị trước, âm hay giảm → nâng lên, thiếu → giá trị cuối.
+    /// Codex u8b-r6 #4: `MeasureCaret` (API công khai) không panic với `stops` sai; kết quả xác định theo rustdoc: rỗng.
+    #[test]
+    fn measure_caret_returns_nothing_for_invalid_stops_and_never_panics() {
+        let style = TextStyle::new(14.0);
+        let bad: [(&str, &[usize]); 8] = [
+            ("é", &[0, 1, 2]),
+            ("é", &[0, 1]),
+            ("ab", &[1, 2]),
+            ("ab", &[0, 1]),
+            ("ab", &[0, 3]),
+            ("ab", &[0, 2, 1, 2]),
+            ("ab", &[0, 1, 1, 2]),
+            ("ab", &[]),
+        ];
+        for (text, stops) in bad {
+            assert_eq!(
+                fixed().caret_positions(text, &style, stops),
+                Vec::<f32>::new(),
+                "{text:?} {stops:?}"
+            );
+        }
+        assert_eq!(fixed().caret_positions("é", &style, &[0, 2]), [0.0, 7.0]);
+        assert_eq!(fixed().caret_positions("", &style, &[0]), [0.0]);
+        // Ranh giới ký tự giữa một grapheme vẫn được đo như đã cho.
+        assert_eq!(
+            fixed().caret_positions("e\u{301}", &style, &[0, 1, 3]),
+            [0.0, 7.0, 14.0]
+        );
+    }
+
     #[test]
     fn caret_stops_are_finite_nonnegative_and_nondecreasing() {
         let t = CaretStops::from_parts(vec![0, 1, 2, 3, 4], &[-3.0, 5.0, f32::NAN, 2.0]);
