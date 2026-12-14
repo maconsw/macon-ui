@@ -2554,6 +2554,28 @@ fn only_area_paints(app: &UiApp<Note>, step: &str) {
     );
 }
 
+/// Một khung của các ca nguồn vẽ của khung vùng: vẽ (không lỗi, đúng **một** lần chép mốc), oracle (`check`) so với
+/// `before`, chỉ ô có bit và có `PAINT`; rồi khung kế, không đổi gì: rỗng (`exact_none`), thành `before` mới.
+#[track_caller]
+fn area_paint_step(app: &mut UiApp<Note>, host: &mut FakeHost, before: &mut Frame, name: &str) {
+    let copies = app.runtime().painted_copies();
+    app.handle(redraw(), host);
+    assert!(app.last_error().is_none(), "{name}: {:?}", app.last_error());
+    assert_eq!(
+        app.runtime().painted_copies() - copies,
+        1,
+        "{name}: số lần chép mốc"
+    );
+    let after = capture(app, host, name);
+    check(before, &after, name, false);
+    only_area_paints(app, name);
+    // Khung kế, không đổi gì: rỗng.
+    app.handle(redraw(), host);
+    let still = capture(app, host, &format!("sau {name}"));
+    check(&after, &still, &format!("sau {name}"), true);
+    *before = still;
+}
+
 /// Độ lệch cuộn dọc/ngang mà khung vùng chọn, khoá con trỏ đã đưa vào tầm nhìn và pha nhấp nháy là đầu vào của lần vẽ ô
 /// nhiều dòng nằm ngoài state lúc chốt bit (độ lệch và khoá chỉ được ghi vào state **sau** khi vẽ, bởi
 /// `commit_text_frames`). Bit `PAINT` của chúng thuộc **chính** khung vẽ giá trị mới (khung vùng của lần vẽ đó,
@@ -2568,29 +2590,11 @@ fn area_frame_sources_mark_the_frame_that_paints_them() {
     app.handle(redraw(), &mut host);
     let mut before = capture(&app, &mut host, "sau focus");
     check(&f0, &before, "sau focus", true);
-    let mut step = |app: &mut UiApp<Note>, host: &mut FakeHost, name: &str| {
-        let copies = app.runtime().painted_copies();
-        app.handle(redraw(), host);
-        assert!(app.last_error().is_none(), "{name}: {:?}", app.last_error());
-        assert_eq!(
-            app.runtime().painted_copies() - copies,
-            1,
-            "{name}: số lần chép mốc"
-        );
-        let after = capture(app, host, name);
-        check(&before, &after, name, false);
-        only_area_paints(app, name);
-        // Khung kế, không đổi gì: rỗng.
-        app.handle(redraw(), host);
-        let still = capture(app, host, &format!("sau {name}"));
-        check(&after, &still, &format!("sau {name}"), true);
-        before = still;
-    };
 
     // 1. Gõ 12 dòng vào ô ba dòng: con trỏ ra dưới vùng nhìn, khung chọn độ lệch dọc mới. Ô đổi state lúc chốt bit **và**
     //    đổi độ lệch, khoá con trỏ sau khi vẽ: một mục, một lần chép.
     type_lines(&mut app, &mut host, 12);
-    step(&mut app, &mut host, "gõ");
+    area_paint_step(&mut app, &mut host, &mut before, "gõ");
     let (_, typed) = area_scroll(&app);
     assert!(typed > 0.0, "{typed}");
 
@@ -2600,19 +2604,19 @@ fn area_frame_sources_mark_the_frame_that_paints_them() {
             app.handle(event, &mut host);
         }
     }
-    step(&mut app, &mut host, "con trỏ lên");
+    area_paint_step(&mut app, &mut host, &mut before, "con trỏ lên");
     assert_eq!(area_scroll(&app).1.to_bits(), 0.0f32.to_bits());
 
     // 3. Con lăn xuống một dòng (sự kiện, `set_text_scroll_y` **trước** khi vẽ): một lần chép dù nút có mục từ setter.
     app.handle(area_wheel(&app, -1.0), &mut host);
-    step(&mut app, &mut host, "con lăn");
+    area_paint_step(&mut app, &mut host, &mut before, "con lăn");
     let (_, wheeled) = area_scroll(&app);
     assert!(wheeled > 0.0, "{wheeled}");
 
     // 4. Ô cao 13 dòng: nội dung vừa vùng nhìn, độ lệch dọc kẹp về 0 ở **khung này**. State của ô không đổi lúc chốt bit
     //    (số dòng chỉ cho `LAYOUT`), nên `PAINT` chỉ đến từ khung vùng, và lần ghi độ lệch sau khi vẽ là mục duy nhất.
     app.post([NoteMsg::Rows(13)], &mut host);
-    step(&mut app, &mut host, "ô cao hơn");
+    area_paint_step(&mut app, &mut host, &mut before, "ô cao hơn");
     assert_eq!(area_scroll(&app).1.to_bits(), 0.0f32.to_bits());
 
     // 5. Hai nhịp nháy: pha con trỏ đổi, state không đổi: `PAINT` trên ô ở khung vẽ pha mới, không chép mốc nào.
@@ -2635,6 +2639,37 @@ fn area_frame_sources_mark_the_frame_that_paints_them() {
         check(&after, &still, &format!("sau {name}"), true);
         before = still;
     }
+}
+
+/// Như `area_frame_sources_mark_the_frame_that_paints_them`, theo chiều **ngang** (Codex u-r2-r5 #3): ô `Wrap::None`
+/// rộng 200, một dòng 30 ký tự (210 dp với bản đo giả 0,5 em, chữ 14) dài hơn vùng nội dung. Gõ dòng đó: khung chọn độ
+/// lệch ngang > 0 (dọc giữ 0). Ô rộng 300: dòng vừa vùng nhìn, độ lệch ngang kẹp về 0 ở **khung này**; state của ô không
+/// đổi lúc chốt bit (bề rộng chỉ cho `LAYOUT`) và độ lệch dọc, pha nháy giữ nguyên, nên `PAINT` chỉ đến từ phép so độ lệch
+/// ngang của `AreaFrame::differs_outside_state`; khung kế rỗng. Mỗi khung qua oracle (`check`).
+#[test]
+fn area_horizontal_scroll_marks_the_frame_that_paints_it() {
+    let mut host = FakeHost::new();
+    let (mut app, f0) = focused_note(Wrap::None, &mut host);
+    app.handle(redraw(), &mut host);
+    let mut before = capture(&app, &mut host, "sau focus");
+    check(&f0, &before, "sau focus", true);
+
+    // 1. Gõ một dòng dài hơn ô (con trỏ ở cuối dòng): độ lệch ngang > 0, dọc 0.
+    app.handle(PlatformEvent::TextInput("x".repeat(30)), &mut host);
+    area_paint_step(&mut app, &mut host, &mut before, "gõ dòng dài");
+    let (typed, y) = area_scroll(&app);
+    assert!(typed > 0.0, "{typed}");
+    assert_eq!(y.to_bits(), 0.0f32.to_bits());
+
+    // 2. Ô rộng hơn dòng: độ lệch ngang kẹp về 0 chỉ trong khung vùng của khung này.
+    app.post([NoteMsg::Width(300.0)], &mut host);
+    area_paint_step(&mut app, &mut host, &mut before, "ô rộng hơn");
+    let (x, y) = area_scroll(&app);
+    assert_eq!(
+        (x.to_bits(), y.to_bits()),
+        (0.0f32.to_bits(), 0.0f32.to_bits()),
+        "({x}, {y})"
+    );
 }
 
 /// Hợp đồng của các setter ghi mục `unpainted` (`set_text_scroll_x`, `set_text_scroll_y`, `set_area_caret`), ở mức
