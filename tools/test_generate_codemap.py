@@ -761,20 +761,17 @@ class CheckMode(unittest.TestCase):
 
 
 class RealTree(unittest.TestCase):
-    """Cây thật của macon-ui: tệp đã commit khớp mã, và vài số đếm tay độc lập."""
+    """Cây thật của macon-ui: vài số đếm tay độc lập, tính từ mã (không đọc `docs/CODEMAP.*` đã commit).
+
+    Khác engine: KHÔNG có test "tệp đã commit khớp mã" ở đây, vì CI của macon-ui chạy bộ test này; kiểm lệch là việc
+    của `python tools/generate_codemap.py --check` (đưa vào CI cần chủ dự án duyệt)."""
 
     @classmethod
     def setUpClass(cls):
         cls.model = gc.build_model(REPO)
 
-    def test_committed_codemap_files_match_the_real_tree(self):
-        md_path, js_path = REPO / "docs/CODEMAP.md", REPO / "docs/CODEMAP.json"
-        self.assertTrue(md_path.is_file(), "thiếu docs/CODEMAP.md: chạy python tools/generate_codemap.py")
-        self.assertTrue(js_path.is_file(), "thiếu docs/CODEMAP.json: chạy python tools/generate_codemap.py")
-        md, js = gc.render_all(REPO)
-        report = gc.drift_report(gc._read(md_path), md) + gc.json_drift_report(gc._read(js_path), js)
-        self.assertEqual(report, "", report)
-        self.assertEqual(gc.schema_errors(json.loads(gc._read(js_path))), [])
+    def test_real_tree_model_matches_schema(self):
+        self.assertEqual(gc.schema_errors(self.model), [])
 
     def test_multi_file_modules_match_a_hand_count(self):
         # `testing/mod.rs` + tệp con; `app.rs` + `app/`; widget `tabs.rs` + `tabs/` (test ở ba tệp)

@@ -9,4 +9,4 @@ Hướng dẫn cho người và công cụ làm việc trong repo `macon-ui`. Hi
 - Dòng mô tả crate là đoạn đầu của `//!` ở `lib.rs`; "trách nhiệm" của module hay widget là đoạn đầu `//!` của tệp gốc. Thiếu thì bản đồ ghi "(chưa có tài liệu module)", không tự suy ra.
 - `tools/rust_scan.py`, `tools/test_rust_scan.py`, `tools/test_use_model.py` chép nguyên văn từ `macon-engine`; `tools/generate_codemap.py` và `tools/test_generate_codemap.py` chép rồi điều chỉnh cho macon-ui. Dòng đầu mỗi tệp ghi SHA nguồn. Đồng bộ thủ công: đổi ở một bên phải đưa sang bên kia.
 - `tools/check_boundaries.py` của macon-ui không dùng `rust_scan.py`.
-- Test của công cụ: `python -m unittest discover -s tools -p "test_*.py"`.
+- Test của công cụ: `python -m unittest discover -s tools -p "test_*.py"` (CI đã chạy lệnh này). Bộ test không so `docs/CODEMAP.*` đã commit với mã; CI chưa chạy `--check`.
