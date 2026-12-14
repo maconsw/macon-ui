@@ -382,6 +382,32 @@ fn preedit_is_underlined_and_caret_follows_the_preedit_cursor() {
     assert_eq!(ime(&h).origin.x, x + 3.0 * ADV);
 }
 
+/// Codex u8b-r6 #1: chuỗi đã chốt là một dấu tổ hợp U+0301, con trỏ ở byte 0, preedit `a`: chữ đã vẽ `a\u{301}` là
+/// **một** grapheme (ranh giới 0 và 3), biên preedit (byte 1) nằm giữa nó. Gạch chân phủ trọn grapheme đó (2 ký tự ×
+/// 7 dp, không rộng 0) và con trỏ IME ở cuối preedit là cuối grapheme (không nằm trước `a`). Con trỏ IME ở đầu preedit
+/// là đầu grapheme.
+#[test]
+fn a_preedit_merged_with_a_committed_combining_mark_underlines_the_whole_grapheme() {
+    let mut h = focused(Form::with_value("\u{0301}"));
+    named(&mut h, NamedKey::Home, false, false);
+    h.ime_preedit("a", Some((1, 1)));
+    let x = content_x(&h, &name());
+    let d = dump(&h);
+    assert!(d.contains(&format!("rect {x:.2},")), "{d}");
+    assert!(
+        d.contains("14.00x1.00"),
+        "gạch chân rộng trọn grapheme: {d}"
+    );
+    assert_eq!(
+        ime(&h).origin.x,
+        x + 2.0 * ADV,
+        "con trỏ IME ở cuối preedit"
+    );
+    h.ime_preedit("a", Some((0, 0)));
+    assert_eq!(ime(&h).origin.x, x, "con trỏ IME ở đầu preedit");
+    assert_eq!(value(&h), "\u{0301}", "preedit không đổi chuỗi đã chốt");
+}
+
 #[test]
 fn key_text_alone_is_never_inserted() {
     let mut h = focused(Form::default());

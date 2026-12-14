@@ -44,6 +44,10 @@
 //! (vẽ lỗi: không còn khung nào). Vẽ, hit-test và kéo chọn của chuột, vùng IME báo cho host đều đọc khung đã chốt (nguồn
 //! duy nhất), nên không lệch nhau và không bao giờ theo chữ chưa vẽ.
 //!
+//! Preedit có thể ghép với chữ đã chốt kề nó thành một grapheme (preedit `a` trước dấu tổ hợp U+0301 đã chốt), nên biên
+//! của nó có thể nằm **giữa** một grapheme của chữ đã vẽ. Quy tắc duy nhất (`CaretStops::x_in`): vùng preedit được vẽ
+//! như dãy grapheme nhỏ nhất phủ nó; gạch chân, con trỏ IME trong preedit và ánh xạ nhấn trên preedit đều theo đó.
+//!
 //! Hit-test: tìm nhị phân trên bảng (không đo chữ) cho một ranh giới của chữ đã vẽ; cấu trúc preedit của khung đưa nó về
 //! chuỗi đã chốt **lúc vẽ** (trước preedit: giữ; trên preedit: đầu hay cuối vùng bị che, gần hơn; sau preedit: dịch theo
 //! chênh lệch độ dài). Sự kiện chuột có thể tới trước `RedrawRequested` khi chuỗi đã chốt đã đổi (chữ vừa gõ chưa vẽ):
@@ -288,10 +292,33 @@ impl CaretStops {
         self.xs.last().copied().unwrap_or(0.0)
     }
 
-    /// Hoành độ của con trỏ đứng trước `byte`: tại ranh giới lớn nhất `≤ byte` (tra bảng, O(log n)).
+    /// Hoành độ của con trỏ đứng trước `byte`: tại ranh giới lớn nhất `≤ byte` (tra bảng, O(log n)). Đúng cho mọi ranh
+    /// giới; điểm của vùng preedit (có thể nằm giữa một grapheme của chữ đã vẽ) đi qua [`CaretStops::x_in`].
     pub(crate) fn x_at(&self, byte: usize) -> f32 {
         let i = self.bytes.partition_point(|&b| b <= byte);
         self.xs[i.saturating_sub(1)]
+    }
+
+    /// Hoành độ tại ranh giới nhỏ nhất `≥ byte` (quá cuối: ranh giới cuối).
+    fn x_ceil(&self, byte: usize) -> f32 {
+        let i = self.bytes.partition_point(|&b| b < byte);
+        self.xs[i.min(self.xs.len() - 1)]
+    }
+
+    /// Hoành độ của byte `b` thuộc vùng `range` của chữ đã vẽ (`range.start ≤ b ≤ range.end`; vùng preedit). **Quy tắc
+    /// duy nhất** cho điểm nằm giữa một grapheme của chữ đã vẽ (Codex u8b-r6 #1: preedit `a` trước dấu tổ hợp U+0301 của
+    /// chuỗi đã chốt vẽ thành **một** grapheme `a\u{301}`, nên biên preedit byte 1 nằm giữa nó): vùng được vẽ như dãy
+    /// grapheme **nhỏ nhất phủ nó**, từ ranh giới `≤ range.start` tới ranh giới `≥ range.end`. Cuối vùng (`b ==
+    /// range.end`, vùng không rỗng) là cuối dãy đó; điểm khác lùi về ranh giới `≤ b`. Hệ quả: vùng không rỗng rộng bằng
+    /// trọn các grapheme nó chạm (gạch chân không bao giờ rộng 0 khi các grapheme đó có bề rộng), và mọi điểm của vùng
+    /// nằm trong `[x_in(start), x_in(end)]` (con trỏ IME không ra ngoài gạch chân). Điểm đã là ranh giới: đúng hoành độ
+    /// của nó.
+    pub(crate) fn x_in(&self, range: &Range<usize>, b: usize) -> f32 {
+        if b >= range.end && range.start < range.end {
+            self.x_ceil(range.end)
+        } else {
+            self.x_at(b)
+        }
     }
 
     /// Ranh giới gần `x` nhất (tìm nhị phân, không đo chữ). Quy tắc:
@@ -695,9 +722,10 @@ impl TextFrame {
         } else if b >= p.shown.end {
             b - p.shown.end + p.replaced.end
         } else {
-            let x = self.stops.x_at(b);
-            let to_start = x - self.stops.x_at(p.shown.start);
-            let to_end = self.stops.x_at(p.shown.end) - x;
+            // Cùng quy tắc với gạch chân và con trỏ ([`CaretStops::x_in`]).
+            let x = self.stops.x_in(&p.shown, b);
+            let to_start = x - self.stops.x_in(&p.shown, p.shown.start);
+            let to_end = self.stops.x_in(&p.shown, p.shown.end) - x;
             if to_start <= to_end {
                 p.replaced.start
             } else {
@@ -895,11 +923,14 @@ pub(crate) fn frame_of(
     let mut selection = Vec::new();
     let mut underline = None;
     if focused && let Some(edit) = edit {
-        let caret_byte = match (&preedit_range, edit.preedit()) {
-            (Some(range), Some(p)) => range.start + p.cursor.map_or(p.text.len(), |(_, end)| end),
-            _ => edit.caret(),
+        // Con trỏ trong preedit (có thể giữa một grapheme của chữ đã vẽ): quy tắc của `CaretStops::x_in`, như gạch chân.
+        let x = match (&preedit_range, edit.preedit()) {
+            (Some(range), Some(p)) => stops.x_in(
+                range,
+                range.start + p.cursor.map_or(p.text.len(), |(_, end)| end),
+            ),
+            _ => stops.x_at(edit.caret()),
         };
-        let x = stops.x_at(caret_byte.min(painted.len()));
         let view = content.size.width;
         let stored = runtime.state(id).map_or(0.0, |s| s.text_scroll_x).max(0.0);
         scroll = if stored.is_finite() { stored } else { 0.0 };
@@ -918,11 +949,12 @@ pub(crate) fn frame_of(
         ));
         match &preedit_range {
             Some(range) => {
-                let x0 = stops.x_at(range.start);
-                let x1 = stops.x_at(range.end);
+                // Trọn các grapheme mà preedit chạm (`CaretStops::x_in`); bảng không giảm nên `x1 ≥ x0`.
+                let x0 = stops.x_in(range, range.start);
+                let x1 = stops.x_in(range, range.end);
                 underline = Some(Rect::new(
-                    Point::new(origin_x + x0.min(x1), text_y + line_h - caret_w),
-                    Size::new((x1 - x0).abs(), caret_w),
+                    Point::new(origin_x + x0, text_y + line_h - caret_w),
+                    Size::new((x1 - x0).max(0.0), caret_w),
                 ));
             }
             None => {
