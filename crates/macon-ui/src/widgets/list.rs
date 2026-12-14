@@ -818,9 +818,15 @@ impl TextSlot {
         self.zone.origin.x + self.zone.size.width
     }
 
-    /// Chỗ cho chữ: từ gốc tới mép phải của vùng (âm hay rất nhỏ khi không đủ chỗ).
+    /// Chỗ cho chữ: từ gốc tới mép phải của vùng (âm hay rất nhỏ khi không đủ chỗ). Vùng rộng 0 (hàng hết chỗ; vùng có
+    /// thể nằm ngoài hàng): NaN, nên không giữ grapheme nào, kể cả grapheme rộng 0 (gốc snap xuống có thể nằm trước mép
+    /// trái vùng, làm hiệu số dương).
     fn avail(&self) -> f32 {
-        self.right() - self.origin.x
+        if self.zone.size.width > 0.0 {
+            self.right() - self.origin.x
+        } else {
+            f32::NAN
+        }
     }
 }
 
@@ -1687,6 +1693,44 @@ mod tests {
         assert!(only_a, "có bề rộng chỉ đủ cho chữ chính");
     }
 
+    /// Vùng chữ rộng 0 (hàng hết chỗ; vùng có thể nằm ngoài hàng) không giữ grapheme nào, kể cả grapheme rộng 0 (ZWJ đứng
+    /// riêng, phông thật): gốc snap xuống có thể nằm trước mép trái vùng, nên "chỗ" từ gốc tới mép phải vùng dương dù vùng
+    /// rộng 0. Có và không có huy hiệu, gốc hàng lẻ, bốn scale.
+    #[test]
+    fn a_zero_width_zone_keeps_no_text_even_a_zero_width_grapheme() {
+        let theme = Theme::light();
+        let with_badge = entry(Some("abc"), "\u{200D}", None, None, false);
+        let mut without_badge = with_badge.clone();
+        if let ListEntry::Item { item, .. } = &mut without_badge {
+            item.leading = None;
+        }
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let texts = prepared(&[&with_badge, &without_badge], &theme, scale, real_font());
+            for tenths in 0..40 {
+                for width in [0.0, 5.0, 20.0, 30.0] {
+                    let row = Rect::new(
+                        Point::new(tenths as f32 / 10.0, 0.0),
+                        Size::new(width, 28.0),
+                    );
+                    for e in [&with_badge, &without_badge] {
+                        let g = RowGeometry::compute(row, e, &theme, scale, Some(&texts));
+                        for (name, slot) in [("huy hiệu", g.badge_text), ("chữ chính", g.main)]
+                        {
+                            if let Some(slot) = slot
+                                && slot.zone.size.width <= 0.0
+                            {
+                                assert_eq!(
+                                    slot.keep, 0,
+                                    "scale {scale}, hàng {row:?}: {name} giữ chữ trong vùng rộng 0 {slot:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Các vùng (kể cả ô icon) không giao nhau theo **pixel đã snap** ở `scale`: mỗi mép làm tròn về pixel vật lý gần nhất;
     /// hai vùng có diện tích theo pixel không chung pixel nào.
     fn assert_disjoint_in_pixels(g: &RowGeometry, scale: f32, what: &str) {
@@ -2010,21 +2054,24 @@ mod tests {
             } else {
                 snap_up(indent)
             };
+            // Chỗ cho chữ của một đoạn: từ gốc tới mép phải vùng; vùng rộng 0: không chỗ nào (kể cả cho grapheme rộng 0).
+            let room = |slot: TextSlot| {
+                if slot.zone.size.width > 0.0 {
+                    slot.right() - slot.origin.x
+                } else {
+                    f32::NAN
+                }
+            };
             if let (Some(text), Some(slot)) = (
                 item.leading.as_ref().and_then(|b| b.text.as_ref()),
                 g.badge_text,
             ) {
-                let model = model_cut(&table(&texts, text, &caption), slot.right() - slot.origin.x);
+                let model = model_cut(&table(&texts, text, &caption), room(slot));
                 check_slot(&what, "huy hiệu", *row, text, slot, model);
             }
             if let Some(slot) = g.main {
                 let (full, _) = main_text(&item.primary, item.secondary.as_deref());
-                let model = model_main(
-                    &texts,
-                    item,
-                    (&body, &caption),
-                    slot.right() - slot.origin.x,
-                );
+                let model = model_main(&texts, item, (&body, &caption), room(slot));
                 check_slot(&what, "chữ chính", *row, &full, slot, model);
             }
             match (
