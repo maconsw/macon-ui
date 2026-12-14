@@ -154,13 +154,18 @@
 //!
 //! # Chi phí
 //!
-//! Phân loại một cặp node không cấp phát (chỉ so sánh, không có `Vec`/`String`/`Box`): O(số con) cho so khoá
-//! con cộng O(độ dài chữ) khi nhãn có chữ; mọi thuộc tính còn lại là O(1) mỗi trường. **Ngoại lệ `TabBar`:** một
-//! node chứa cả danh sách tab (tab không phải node), nên một cặp `TabBar` tốn O(T + Bₜ) với T là số tab của cặp
+//! Phân loại một cặp node không cấp phát (chỉ so sánh, không có `Vec`/`String`/`Box`), **trừ `TextInput`** (dưới):
+//! O(số con) cho so khoá con cộng O(độ dài chữ) khi nhãn có chữ; mọi thuộc tính còn lại là O(1) mỗi trường.
+//! **Ngoại lệ `TextInput`:** chữ được so là chữ **hiển thị** của mỗi bên (`TextInput::display_value`, quy tắc duy nhất
+//! `text_edit::normalized`), O(độ dài `value`) mỗi bên (quét ký tự điều khiển, đếm grapheme khi có `max_len`). Nó mượn
+//! `value` khi không có gì để loại (cắt theo `max_len` cũng chỉ mượn một lát), và **cấp phát một `String`** cho bên nào
+//! có ký tự điều khiển (`"a\nb"`), vì phải so chữ đã loại chúng. Không chuẩn hoá sẵn lúc dựng `TextInput`: `value()`
+//! công khai trả đúng chuỗi app đưa vào, và chuẩn hoá ở `view` sẽ tốn mỗi lần dựng thay vì chỉ khi so.
+//! **Ngoại lệ `TabBar`:** một node chứa cả danh sách tab (tab không phải node), nên một cặp `TabBar` tốn O(T + Bₜ) với T là số tab của cặp
 //! (lấy `min` của hai bên, cộng một phép so độ dài) và Bₜ là tổng số byte được so của các tab ghép cặp: khoá, nhãn,
 //! chữ ngắn và `label` của huy hiệu (so `==` dừng ở byte khác đầu tiên, nên Bₜ là chặn trên); một thanh 100.000
 //! tab là 100.000 lần so tab dù thanh chỉ là một node. Cả cây là O(N + T + B) với N là số node, T là tổng số tab
-//! của mọi `TabBar` và B là tổng số byte chữ được so (`Label.text`, `Button.label`, cùng Bₜ); chỉ khi độ dài chữ
+//! của mọi `TabBar` và B là tổng số byte chữ được so (`Label.text`, `Button.label`, `value` của `TextInput`, cùng Bₜ); chỉ khi độ dài chữ
 //! mỗi node và số tab mỗi thanh bị chặn thì mới là O(N) theo số node. Số đo thật ở
 //! `docs/research/ui-invalidation.md` (chưa có kịch bản `TabBar`).
 
@@ -315,7 +320,8 @@ struct KindFacts<'a, Msg> {
     /// Dữ liệu tab của `TabBar`; so bằng [`classify_tab_bar`].
     tab_bar: Option<&'a TabBar<Msg>>,
     /// Chữ vẽ trong ô nhập văn bản: chữ **hiển thị** (`TextInput::display_value`: `value` đã loại ký tự điều khiển và cắt
-    /// theo `max_len`, đúng chữ mà cả hai đường vẽ dùng) và `placeholder`; đổi ⇒ `PAINT` (layout không đọc).
+    /// theo `max_len`, đúng chữ mà cả hai đường vẽ dùng) và `placeholder`; đổi ⇒ `PAINT` (layout không đọc). `Cow`: mượn
+    /// `value` trừ khi nó có ký tự điều khiển (khi đó là chuỗi đã loại chúng, cấp phát: mục "Chi phí").
     input_text: Option<(std::borrow::Cow<'a, str>, &'a str)>,
     /// Dữ liệu của một hàng danh sách; so bằng [`classify_list_entry`].
     list_entry: Option<&'a ListEntry<Msg>>,
