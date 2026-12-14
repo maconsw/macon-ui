@@ -68,9 +68,12 @@
 //! - Hàng tiêu đề: chevron ▾ (mở) / ▸ (thu) và tên nhóm (`text_secondary`, `caption`).
 //! - Vòng focus của hàng hoạt động (khi danh sách có focus và cửa sổ có focus) nằm **bên trong** hàng
 //!   (`controls.focus_ring_width`): vòng chỉ chiếm đúng `rect` của hàng, nên khi hàng nằm trọn trong khung (sau cuộn-vào-khung bằng phím, test `random_reference_model_agrees_with_the_widget`) hai cạnh bên không bị clip của `ScrollView` cắt.
-//! - Vị trí chữ dùng số đo **danh nghĩa** (0,5 em mỗi ký tự, như tab): paint chưa có số đo chữ thật. Mỗi đoạn chữ cắt theo
-//!   vùng của nó (không có "…"). Chữ chính + phụ luôn nối liền nhau (một đoạn); chỉ vị trí bắt đầu của `trailing` và
-//!   bề rộng vùng chính dựa vào số đo danh nghĩa.
+//! - Vị trí và chỗ cắt chữ dùng số đo **thật** (U-LIST-MEASURE): ngay trước khi vẽ, `UiApp` đo mọi chuỗi của các hàng
+//!   thấy được bằng cùng bản đo con trỏ với ô nhập văn bản (U8b, `CaretMetrics` của host) và nhớ kết quả theo (văn bản,
+//!   kiểu chữ, scale, thế hệ chữ) trong `RowTexts`; hàng không đổi không tốn lần đo nào. Mỗi đoạn chữ được **cắt ở ranh
+//!   giới grapheme** để vừa vùng của nó (không có "…"; không grapheme nào vừa thì không vẽ), rồi vẫn cắt theo vùng. Chữ
+//!   chính + phụ luôn nối liền nhau (một đoạn; chữ phụ bị cắt trước). Gọi [`crate::paint::paint`] trực tiếp (không có
+//!   host) thì đo danh nghĩa 0,5 em mỗi ký tự.
 //! - Danh sách **không ảo hoá** (mọi hàng là node; chỉ hàng giao với clip được vẽ): chi phí mỗi lần dựng khung là O(số
 //!   hàng); số đo ở `changes/U-LIST.md`.
 //!
@@ -79,17 +82,23 @@
 //! `Element::disabled(true)` trên node `list` đặt vô hiệu cho **mọi hàng** (xem `Element::disabled`): không focus, không
 //! hover, không nhấn, vẽ mờ.
 
+use std::borrow::Cow;
+use std::collections::HashMap;
+
 use crate::components::{Element, ElementKind, TextRole};
 use crate::engine::display_list::{RectPrimitive, TextPrimitive};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{Key as InputKey, Modifiers, NamedKey};
-use crate::engine::text::{Span, TextStyle};
+use crate::engine::text::{MAX_FONT_DP, Span, TextStyle};
 use crate::icons::Icon;
 use crate::id::Key;
-use crate::layouts::{LayoutNode, LayoutTree, Length, intersect};
-use crate::paint::{NodeCtx, Painter, has_area, scale_alpha};
+use crate::layouts::{
+    FixedAdvanceMeasure, LINE_HEIGHT_FACTOR, LayoutNode, LayoutTree, Length, intersect,
+};
+use crate::paint::{NodeCtx, Painter, has_area, scale_alpha, visible};
 use crate::themes::Theme;
-use crate::widgets::tabs::{StatusBadge, nominal, paint_icon};
+use crate::widgets::tabs::{StatusBadge, paint_icon};
+use crate::widgets::text_input::{CaretMetrics, CaretStops, MeasureCaret};
 
 /// Hai khoảng trắng giữa chữ chính và chữ phụ.
 const SECONDARY_GAP: &str = "  ";
@@ -597,20 +606,235 @@ pub(crate) fn ring_box(row: Rect) -> Rect {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Số đo chữ của hàng
+// ---------------------------------------------------------------------------------------------
+
+/// Số chuỗi đã đo được giữ mà không cần dọn; vượt thì chỉ giữ chuỗi của các hàng vừa chuẩn bị ([`RowTexts::finish`]).
+const ROW_TEXT_CACHE_MAX: usize = 4096;
+
+/// Số đo chữ **thật** của các hàng danh sách: bảng vị trí con trỏ ([`CaretStops`]) tại mọi ranh giới grapheme của mỗi
+/// chuỗi, đo bằng **cùng** đường đo với ô nhập văn bản (U8b): `CaretMetrics` của host (`UiHost::caret_metrics`), không có
+/// thì bản đo theo đoạn trên `UiHost::measure_text` có nhớ bề rộng đoạn (`app::with_caret_metrics`). Không có đường đo
+/// thứ hai: vẽ chỉ **đọc** bảng này.
+///
+/// Khoá: (văn bản, kiểu chữ, scale, thế hệ chữ). Scale hay thế hệ chữ khác lần chuẩn bị trước thì bỏ hết (bản đo có thể
+/// đã đổi); cùng khoá thì cùng số (một chuỗi chỉ được đo một lần chừng nào khoá còn). `UiApp` điền nó ngay trước khi vẽ
+/// ([`measure_rows`]: chỉ hàng thấy được, chỉ chuỗi chưa có), nên hàng không đổi không tốn lần đo nào.
+#[derive(Debug, Default)]
+pub(crate) struct RowTexts {
+    /// Thế hệ chữ của UI ở lần chuẩn bị gần nhất.
+    generation: u64,
+    /// `f32::to_bits` của scale ở lần chuẩn bị gần nhất.
+    scale_bits: u32,
+    /// Số thứ tự của lần chuẩn bị hiện tại: chuỗi được dùng ở lần này mang số này (để dọn khi quá giới hạn).
+    pass: u64,
+    /// Theo kiểu chữ (vài kiểu mỗi theme, tìm tuyến tính như `SegmentWidths`), rồi theo văn bản.
+    styles: Vec<(TextStyle, HashMap<String, Measured>)>,
+    /// Số chuỗi đã phải đo (không có sẵn) từ lúc tạo: đếm tất định.
+    measured: u64,
+}
+
+/// Một chuỗi đã đo và lần chuẩn bị gần nhất dùng nó.
+#[derive(Debug)]
+struct Measured {
+    stops: CaretStops,
+    pass: u64,
+}
+
+impl RowTexts {
+    /// Bắt đầu một lần chuẩn bị với thế hệ chữ `generation` và `scale`: khác lần trước thì bỏ mọi số đo.
+    pub(crate) fn begin(&mut self, generation: u64, scale: f32) {
+        let scale_bits = scale.to_bits();
+        if self.generation != generation || self.scale_bits != scale_bits {
+            self.styles.clear();
+            self.generation = generation;
+            self.scale_bits = scale_bits;
+        }
+        self.pass = self.pass.wrapping_add(1);
+    }
+
+    /// Chuỗi `text` theo `style` có trong bảng; chưa có thì đo (một lời gọi `CaretMetrics::caret_positions`).
+    fn ensure(&mut self, metrics: &mut dyn CaretMetrics, text: &str, style: &TextStyle) {
+        let slot = match self.styles.iter().position(|(s, _)| s == style) {
+            Some(i) => i,
+            None => {
+                self.styles.push((*style, HashMap::new()));
+                self.styles.len() - 1
+            }
+        };
+        let pass = self.pass;
+        let map = &mut self.styles[slot].1;
+        if let Some(found) = map.get_mut(text) {
+            found.pass = pass;
+            return;
+        }
+        let stops = CaretStops::measure(metrics, text, style);
+        self.measured += 1;
+        map.insert(text.to_owned(), Measured { stops, pass });
+    }
+
+    /// Mọi chuỗi của `entry` có trong bảng.
+    pub(crate) fn prepare<Msg>(
+        &mut self,
+        entry: &ListEntry<Msg>,
+        theme: &Theme,
+        metrics: &mut dyn CaretMetrics,
+    ) {
+        let (body, caption) = styles(theme);
+        for_each_text(entry, &body, &caption, |text, style| {
+            self.ensure(metrics, text, style);
+        });
+    }
+
+    /// Kết thúc lần chuẩn bị: quá [`ROW_TEXT_CACHE_MAX`] chuỗi thì chỉ giữ chuỗi của lần này (bộ nhớ ≤ max(giới hạn, số
+    /// chuỗi của các hàng thấy được)).
+    pub(crate) fn finish(&mut self) {
+        let total: usize = self.styles.iter().map(|(_, m)| m.len()).sum();
+        if total > ROW_TEXT_CACHE_MAX {
+            let pass = self.pass;
+            for (_, map) in &mut self.styles {
+                map.retain(|_, m| m.pass == pass);
+            }
+            self.styles.retain(|(_, m)| !m.is_empty());
+        }
+    }
+
+    /// Bảng của `text` theo `style`, nếu đã đo.
+    pub(crate) fn get(&self, text: &str, style: &TextStyle) -> Option<&CaretStops> {
+        self.styles
+            .iter()
+            .find(|(s, _)| s == style)
+            .and_then(|(_, map)| map.get(text))
+            .map(|m| &m.stops)
+    }
+
+    /// Số chuỗi đã phải đo từ lúc tạo (test: hàng không đổi thì số này không đổi).
+    #[cfg(test)]
+    pub(crate) fn measured(&self) -> u64 {
+        self.measured
+    }
+}
+
+/// Mọi chuỗi mà hình học của `entry` đo, với kiểu chữ của nó: tiêu đề nhóm (`caption`); chữ huy hiệu (`caption`), chữ
+/// chính (`body`), khoảng hở và chữ phụ (`body`, `caption`), chữ cuối hàng (`caption`). Chuỗi rỗng bị bỏ.
+fn for_each_text<Msg>(
+    entry: &ListEntry<Msg>,
+    body: &TextStyle,
+    caption: &TextStyle,
+    mut f: impl FnMut(&str, &TextStyle),
+) {
+    let mut each = |text: &str, style: &TextStyle| {
+        if !text.is_empty() {
+            f(text, style);
+        }
+    };
+    match entry {
+        ListEntry::Header(header) => each(&header.title, caption),
+        ListEntry::Item { item, .. } => {
+            if let Some(text) = item.leading.as_ref().and_then(|b| b.text.as_ref()) {
+                each(text, caption);
+            }
+            each(&item.primary, body);
+            if let Some(secondary) = item.secondary.as_ref().filter(|s| !s.is_empty()) {
+                each(SECONDARY_GAP, body);
+                each(secondary, caption);
+            }
+            if let Some(trailing) = &item.trailing {
+                each(trailing, caption);
+            }
+        }
+    }
+}
+
+/// Điền `texts` cho mọi hàng **thấy được** của cây (`root` và `layout` của cùng một khung, cùng thứ tự duyệt trước như
+/// `paint`): hàng vẽ ra thì đã có số đo, hàng ngoài khung không tốn lần đo nào. Gọi giữa [`RowTexts::begin`] và
+/// [`RowTexts::finish`].
+pub(crate) fn measure_rows<Msg>(
+    root: &Element<Msg>,
+    layout: &LayoutTree,
+    theme: &Theme,
+    texts: &mut RowTexts,
+    metrics: &mut dyn CaretMetrics,
+) {
+    let nodes = layout.nodes();
+    let mut stack = vec![root];
+    let mut index = 0usize;
+    while let Some(element) = stack.pop() {
+        let node = nodes.get(index);
+        index += 1;
+        if let ElementKind::ListEntry(entry) = element.kind()
+            && let Some(node) = node
+            && node.tag == ENTRY_TAG
+            && visible(node)
+        {
+            texts.prepare(entry, theme, metrics);
+        }
+        stack.extend(element.children().iter().rev());
+    }
+}
+
+/// Bảng của `text` theo `style`: từ `texts` nếu có; không thì đo danh nghĩa (0,5 em mỗi ký tự, `FixedAdvanceMeasure`
+/// qua cùng `MeasureCaret`). Nhánh danh nghĩa chỉ dành cho người gọi [`crate::paint::paint`] trực tiếp (không có host để
+/// đo); `UiApp` luôn chuẩn bị đủ mọi hàng nó vẽ.
+fn line<'a>(texts: Option<&'a RowTexts>, text: &str, style: &TextStyle) -> Cow<'a, CaretStops> {
+    match texts.and_then(|t| t.get(text, style)) {
+        Some(stops) => Cow::Borrowed(stops),
+        None => Cow::Owned(CaretStops::measure(
+            &mut MeasureCaret(FixedAdvanceMeasure::default()),
+            text,
+            style,
+        )),
+    }
+}
+
+/// Chiều cao một dòng của `style` (như engine: 1,25 lần cỡ chữ đã kẹp; cỡ không hợp lệ: 0). Chỉ để căn giữa theo chiều dọc.
+fn line_height(style: &TextStyle) -> f32 {
+    if style.size.is_finite() && style.size > 0.0 {
+        style.size.min(MAX_FONT_DP) * LINE_HEIGHT_FACTOR
+    } else {
+        0.0
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Vẽ
 // ---------------------------------------------------------------------------------------------
+
+/// Một đoạn chữ đã đặt chỗ: gốc, vùng cắt, và số byte đầu của chữ được vẽ.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TextSlot {
+    /// Gốc chữ (đã snap).
+    pub origin: Point,
+    /// Vùng cắt.
+    pub zone: Rect,
+    /// Chữ được vẽ là `chuỗi[..keep]`: tiền tố dài nhất vừa từ `origin` tới mép phải của `zone` theo số đo thật, cắt ở
+    /// một ranh giới grapheme (bằng độ dài chuỗi khi chữ vừa; 0: không đủ chỗ, không vẽ).
+    pub keep: usize,
+}
+
+impl TextSlot {
+    /// Mép phải của vùng.
+    fn right(&self) -> f32 {
+        self.zone.origin.x + self.zone.size.width
+    }
+
+    /// Chỗ cho chữ: từ gốc tới mép phải của vùng (âm hay rất nhỏ khi không đủ chỗ).
+    fn avail(&self) -> f32 {
+        self.right() - self.origin.x
+    }
+}
 
 /// Hình học của một hàng (dp, đã snap): các ô, tính từ `rect` của hàng.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RowGeometry {
     /// Ô icon (huy hiệu của mục, chevron của tiêu đề).
     pub icon: Option<Rect>,
-    /// Gốc chữ ngắn của huy hiệu và vùng cắt của nó.
-    pub badge_text: Option<(Point, Rect)>,
-    /// Gốc chữ chính (và phụ), và vùng cắt của nó.
-    pub main: Option<(Point, Rect)>,
-    /// Gốc chữ cuối hàng và vùng cắt của nó.
-    pub trailing: Option<(Point, Rect)>,
+    /// Chữ ngắn của huy hiệu.
+    pub badge_text: Option<TextSlot>,
+    /// Chữ chính (và phụ): `keep` tính trên chuỗi ghép `chính + SECONDARY_GAP + phụ` ([`main_text`]).
+    pub main: Option<TextSlot>,
+    /// Chữ cuối hàng.
+    pub trailing: Option<TextSlot>,
     /// Vạch trái 2 dp.
     pub bar: Rect,
 }
@@ -631,19 +855,72 @@ fn styles(theme: &Theme) -> (TextStyle, TextStyle) {
     )
 }
 
+/// Chuỗi ghép của chữ chính và phụ (một đoạn chữ): `chính`, rồi `SECONDARY_GAP + phụ` nếu có chữ phụ. Trả cả byte bắt đầu
+/// của chữ phụ (span cỡ `caption`).
+pub(crate) fn main_text(primary: &str, secondary: Option<&str>) -> (String, Option<usize>) {
+    let mut text = primary.to_owned();
+    match secondary.filter(|s| !s.is_empty()) {
+        Some(secondary) => {
+            text.push_str(SECONDARY_GAP);
+            let start = text.len();
+            text.push_str(secondary);
+            (text, Some(start))
+        }
+        None => (text, None),
+    }
+}
+
+/// Số byte đầu của chuỗi ghép ([`main_text`]) vừa `avail` dp: chữ chính đo bằng `body`, khoảng hở bằng `body`, chữ phụ
+/// bằng `caption` (hai kiểu chữ nên đo riêng rồi cộng). Chữ phụ bị cắt trước; không còn grapheme nào của nó thì bỏ luôn
+/// khoảng hở; chữ chính không vừa thì cắt chữ chính (chữ phụ không còn).
+fn main_keep(
+    texts: Option<&RowTexts>,
+    primary: &str,
+    secondary: Option<&str>,
+    (body, caption): (&TextStyle, &TextStyle),
+    avail: f32,
+) -> usize {
+    let first = line(texts, primary, body);
+    let Some(secondary) = secondary.filter(|s| !s.is_empty()) else {
+        return first.fit(avail).0;
+    };
+    let rest = avail - first.width() - line(texts, SECONDARY_GAP, body).width();
+    if rest.is_nan() || rest < 0.0 {
+        return first.fit(avail).0;
+    }
+    match line(texts, secondary, caption).fit(rest).0 {
+        0 => primary.len(),
+        k => primary.len() + SECONDARY_GAP.len() + k,
+    }
+}
+
 impl RowGeometry {
     /// Bố cục **một lần** của hàng: nguồn duy nhất của các vùng icon, chữ huy hiệu, chữ chính (và phụ), chữ cuối hàng
     /// cho vẽ ([`paint_entry`]) và test hình học. Các vùng cắt chữ **không giao nhau** và nằm trong hàng, từ trái sang phải:
     /// `icon | chữ huy hiệu | chữ chính | chữ cuối hàng`. Hàng hẹp: chữ cuối hàng giữ độ rộng của nó (tối đa
     /// [`TRAILING_SHARE`] hàng và không đè lên icon), phần còn lại cắt chữ chính trước, rồi mới chữ huy hiệu. Vùng chữ huy
     /// hiệu kết thúc ở chỗ bắt đầu vùng chữ chính (lấy luôn khoảng hở), không kéo tới mép phải hàng.
+    ///
+    /// Bề rộng chữ là số đo **thật** trong `texts` ([`RowTexts`]; `None` hay chuỗi chưa đo: danh nghĩa, xem [`line`]). Mỗi
+    /// đoạn chữ được cắt ở ranh giới grapheme để vừa từ gốc của nó tới mép phải vùng của nó ([`TextSlot::keep`]); chữ
+    /// cuối hàng bị cắt thì vùng của nó co lại theo phần còn lại, vẫn sát mép phải.
     pub(crate) fn compute<Msg>(
         rect: Rect,
         entry: &ListEntry<Msg>,
         theme: &Theme,
         scale: f32,
+        texts: Option<&RowTexts>,
     ) -> Self {
         let snap = |v: f32| crate::layouts::snap_to_pixel(v, scale);
+        // Như `snap` nhưng không bao giờ lớn hơn `v` (`snap` chỉ đổi `v` khi scale hợp lệ).
+        let snap_down = |v: f32| {
+            let s = snap(v);
+            if s > v {
+                ((v * scale).floor() / scale).min(v)
+            } else {
+                s
+            }
+        };
         let pad = positive_or(theme.spacing.sm, 8.0);
         let gap = positive_or(theme.spacing.xs, 4.0);
         let icon = positive_or(theme.controls.icon_size, 16.0);
@@ -655,6 +932,15 @@ impl RowGeometry {
             Size::new(BAR_DP.min(rect.size.width), rect.size.height),
         );
         let icon_rect = |x: f32| Rect::new(Point::new(snap(x), top(icon)), Size::new(icon, icon));
+        // Đoạn chữ có vùng `[left, zone_right]` của hàng (rộng ≥ 0) và gốc đã snap ở `left`; chưa giữ chữ nào.
+        let slot = |left: f32, zone_right: f32, style: &TextStyle| TextSlot {
+            origin: Point::new(snap(left), top(line_height(style))),
+            zone: Rect::new(
+                Point::new(left, rect.origin.y),
+                Size::new((zone_right - left).max(0.0), rect.size.height),
+            ),
+            keep: 0,
+        };
         let mut cursor = rect.origin.x + pad;
         let mut geometry = Self {
             icon: None,
@@ -668,12 +954,9 @@ impl RowGeometry {
                 geometry.icon = Some(icon_rect(cursor));
                 cursor += icon + gap;
                 if !header.title.is_empty() {
-                    let height = nominal(&header.title, &caption).height;
-                    let zone = Rect::new(
-                        Point::new(cursor, rect.origin.y),
-                        Size::new((right - cursor).max(0.0), rect.size.height),
-                    );
-                    geometry.main = Some((Point::new(snap(cursor), top(height)), zone));
+                    let mut slot = slot(cursor, right, &caption);
+                    slot.keep = line(texts, &header.title, &caption).fit(slot.avail()).0;
+                    geometry.main = Some(slot);
                 }
             }
             ListEntry::Item { item, grouped } => {
@@ -689,19 +972,19 @@ impl RowGeometry {
                     };
                 let mut content_right = right;
                 if let Some(text) = item.trailing.as_ref().filter(|t| !t.is_empty()) {
-                    let measured = nominal(text, &caption);
-                    let width = measured
-                        .width
+                    let stops = line(texts, text, &caption);
+                    let cap = stops
+                        .width()
                         .min(rect.size.width * TRAILING_SHARE)
                         .min((right - content_start).max(0.0));
-                    if width > 0.0 {
-                        let left = right - width;
-                        let zone = Rect::new(
-                            Point::new(left, rect.origin.y),
-                            Size::new(width, rect.size.height),
-                        );
-                        geometry.trailing =
-                            Some((Point::new(snap(left), top(measured.height)), zone));
+                    let (keep, width) = stops.fit(cap);
+                    if keep > 0 && width > 0.0 {
+                        // Gốc snap **xuống** lưới pixel: chữ giữ lại luôn kết thúc trước mép phải (vùng có thể rộng hơn
+                        // phần chữ dưới một pixel vật lý).
+                        let left = snap_down(right - width);
+                        let mut slot = slot(left, right, &caption);
+                        slot.keep = keep;
+                        geometry.trailing = Some(slot);
                         content_right = left - gap;
                     }
                 }
@@ -709,25 +992,26 @@ impl RowGeometry {
                     geometry.icon = Some(icon_rect(cursor));
                     cursor += icon + gap;
                     if let Some(text) = &badge.text {
-                        let measured = nominal(text, &caption);
+                        let stops = line(texts, text, &caption);
+                        let width = stops.width();
                         // Tới chỗ chữ chính bắt đầu (kể cả khoảng hở), không quá phần còn lại của hàng.
-                        let zone_right = (cursor + measured.width + gap).min(content_right);
-                        let zone = Rect::new(
-                            Point::new(cursor, rect.origin.y),
-                            Size::new((zone_right - cursor).max(0.0), rect.size.height),
-                        );
-                        geometry.badge_text =
-                            Some((Point::new(snap(cursor), top(measured.height)), zone));
-                        cursor += measured.width + gap;
+                        let zone_right = (cursor + width + gap).min(content_right);
+                        let mut slot = slot(cursor, zone_right, &caption);
+                        slot.keep = stops.fit(slot.avail()).0;
+                        geometry.badge_text = Some(slot);
+                        cursor += width + gap;
                     }
                 }
                 if !item.primary.is_empty() || item.secondary.is_some() {
-                    let height = nominal(&item.primary, &body).height;
-                    let zone = Rect::new(
-                        Point::new(cursor, rect.origin.y),
-                        Size::new((content_right - cursor).max(0.0), rect.size.height),
+                    let mut slot = slot(cursor, content_right, &body);
+                    slot.keep = main_keep(
+                        texts,
+                        &item.primary,
+                        item.secondary.as_deref(),
+                        (&body, &caption),
+                        slot.avail(),
                     );
-                    geometry.main = Some((Point::new(snap(cursor), top(height)), zone));
+                    geometry.main = Some(slot);
                 }
             }
         }
@@ -739,11 +1023,12 @@ fn clip_to(node_clip: Option<Rect>, region: Rect) -> Rect {
     node_clip.map_or(region, |c| intersect(c, region))
 }
 
-/// Vẽ một hàng của danh sách: nền, vạch, icon, chữ.
+/// Vẽ một hàng của danh sách: nền, vạch, icon, chữ. `texts`: số đo chữ của hàng (`UiApp`), xem [`RowGeometry::compute`].
 pub(crate) fn paint_entry<Msg>(
     painter: &mut Painter<'_>,
     ctx: &NodeCtx<'_>,
     entry: &ListEntry<Msg>,
+    texts: Option<&RowTexts>,
 ) {
     let rect = ctx.node.rect;
     if !has_area(rect) {
@@ -753,7 +1038,7 @@ pub(crate) fn paint_entry<Msg>(
     let colors = &theme.colors;
     let disabled = ctx.style.disabled;
     let selected = matches!(entry, ListEntry::Item { item, .. } if item.selected);
-    let geometry = RowGeometry::compute(rect, entry, theme, painter.scale);
+    let geometry = RowGeometry::compute(rect, entry, theme, painter.scale, texts);
     let node_clip = ctx.node.clip;
     painter.set_clip(node_clip);
 
@@ -800,13 +1085,15 @@ pub(crate) fn paint_entry<Msg>(
                     paint_icon(painter, icon, icon_rect, color);
                 }
             }
-            if let Some((origin, zone)) = geometry.main {
+            if let Some(slot) = geometry.main
+                && let Some(text) = kept(&header.title, slot)
+            {
                 text_run(
                     painter,
                     node_clip,
                     rect,
-                    zone,
-                    TextPrimitive::new(origin, header.title.as_str(), color, caption),
+                    slot.zone,
+                    TextPrimitive::new(slot.origin, text, color, caption),
                 );
             }
         }
@@ -825,51 +1112,54 @@ pub(crate) fn paint_entry<Msg>(
                     painter.set_clip(Some(region));
                     paint_icon(painter, badge.icon, icon_rect, color);
                 }
-                if let (Some(text), Some((origin, zone))) = (&badge.text, geometry.badge_text) {
+                if let (Some(text), Some(slot)) = (&badge.text, geometry.badge_text)
+                    && let Some(text) = kept(text, slot)
+                {
                     text_run(
                         painter,
                         node_clip,
                         rect,
-                        zone,
-                        TextPrimitive::new(origin, text.as_str(), color, caption),
+                        slot.zone,
+                        TextPrimitive::new(slot.origin, text, color, caption),
                     );
                 }
             }
-            if let Some((origin, zone)) = geometry.main {
+            if let Some(slot) = geometry.main {
                 let primary = painter.fade(colors.on_surface, disabled);
-                let mut text = item.primary.clone();
-                let mut spans = Vec::new();
-                if let Some(secondary) = item.secondary.as_ref().filter(|s| !s.is_empty()) {
-                    text.push_str(SECONDARY_GAP);
-                    let start = text.len();
-                    text.push_str(secondary);
-                    spans.push(
-                        Span::new(start..text.len())
+                let (text, secondary_start) = main_text(&item.primary, item.secondary.as_deref());
+                if let Some(text) = kept(&text, slot) {
+                    let mut primitive = TextPrimitive::new(slot.origin, text, primary, body);
+                    if let Some(start) = secondary_start.filter(|&s| s < text.len()) {
+                        let span = Span::new(start..text.len())
                             .with_size(caption.size)
-                            .with_color(painter.fade(secondary_color, disabled)),
-                    );
+                            .with_color(painter.fade(secondary_color, disabled));
+                        if let Ok(with) = primitive.clone().with_spans(vec![span]) {
+                            primitive = with;
+                        }
+                    }
+                    text_run(painter, node_clip, rect, slot.zone, primitive);
                 }
-                let mut primitive = TextPrimitive::new(origin, text.clone(), primary, body);
-                if !spans.is_empty()
-                    && let Ok(with) = primitive.clone().with_spans(spans)
-                {
-                    primitive = with;
-                }
-                text_run(painter, node_clip, rect, zone, primitive);
             }
-            if let (Some(text), Some((origin, zone))) = (&item.trailing, geometry.trailing) {
+            if let (Some(text), Some(slot)) = (&item.trailing, geometry.trailing)
+                && let Some(text) = kept(text, slot)
+            {
                 let color = painter.fade(secondary_color, disabled);
                 text_run(
                     painter,
                     node_clip,
                     rect,
-                    zone,
-                    TextPrimitive::new(origin, text.as_str(), color, caption),
+                    slot.zone,
+                    TextPrimitive::new(slot.origin, text, color, caption),
                 );
             }
         }
     }
     painter.set_clip(node_clip);
+}
+
+/// Phần được vẽ của `text` theo `slot` (`text[..keep]`); rỗng (không đủ chỗ) hay `keep` không phải ranh giới ký tự: `None`.
+fn kept(text: &str, slot: TextSlot) -> Option<&str> {
+    text.get(..slot.keep).filter(|s| !s.is_empty())
 }
 
 /// Một đoạn chữ cắt theo `zone` ∩ hàng ∩ clip của tổ tiên; vùng rỗng thì không vẽ.
@@ -890,6 +1180,9 @@ fn text_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::text::TextSystem;
+    use crate::layouts::TextMeasure;
+    use crate::widgets::text_input::{CachedMeasureCaret, SegmentWidths};
 
     #[derive(Debug, Clone, PartialEq)]
     enum Msg {
@@ -1099,19 +1392,31 @@ mod tests {
         ListEntry::Item { item, grouped }
     }
 
-    /// Các vùng có diện tích của một hàng, theo tên.
-    fn regions(g: &RowGeometry) -> Vec<(&'static str, Rect)> {
+    /// Các vùng của một hàng, theo tên (kể cả vùng rộng 0).
+    fn all_regions(g: &RowGeometry) -> Vec<(&'static str, Rect)> {
         let mut out = Vec::new();
         out.extend(g.icon.map(|r| ("icon", r)));
-        out.extend(g.badge_text.map(|(_, z)| ("badge", z)));
-        out.extend(g.main.map(|(_, z)| ("main", z)));
-        out.extend(g.trailing.map(|(_, z)| ("trailing", z)));
+        out.extend(g.badge_text.map(|s| ("badge", s.zone)));
+        out.extend(g.main.map(|s| ("main", s.zone)));
+        out.extend(g.trailing.map(|s| ("trailing", s.zone)));
+        out
+    }
+
+    /// Các vùng có diện tích của một hàng, theo tên.
+    fn regions(g: &RowGeometry) -> Vec<(&'static str, Rect)> {
+        let mut out = all_regions(g);
         out.retain(|(_, r)| r.size.width > 0.0 && r.size.height > 0.0);
         out
     }
 
     fn assert_regions_are_disjoint_and_inside(row: Rect, g: &RowGeometry, what: &str) {
         const EPS: f32 = 1e-3;
+        for (name, r) in all_regions(g) {
+            assert!(
+                r.size.width >= 0.0 && r.size.height >= 0.0,
+                "{what}: vùng {name} {r:?} có kích thước âm"
+            );
+        }
         let zones = regions(g);
         for (name, r) in &zones {
             assert!(
@@ -1132,15 +1437,57 @@ mod tests {
         }
     }
 
+    /// Bảng số đo của `entries` qua **cùng đường với `UiApp`** (`CachedMeasureCaret` trên `measure`, thế hệ 0, scale
+    /// `scale`).
+    fn prepared<M: TextMeasure>(
+        entries: &[&ListEntry<Msg>],
+        theme: &Theme,
+        scale: f32,
+        measure: M,
+    ) -> RowTexts {
+        let mut texts = RowTexts::default();
+        let mut cache = SegmentWidths::default();
+        let mut metrics = CachedMeasureCaret {
+            measure,
+            cache: &mut cache,
+            generation: 0,
+        };
+        texts.begin(0, scale);
+        for entry in entries {
+            texts.prepare(entry, theme, &mut metrics);
+        }
+        texts.finish();
+        texts
+    }
+
+    /// Hình học của `entry` trong `row` với số đo danh nghĩa (0,5 em mỗi ký tự) qua đường của `UiApp`.
+    fn nominal_geometry(row: Rect, entry: &ListEntry<Msg>, theme: &Theme) -> RowGeometry {
+        let texts = prepared(&[entry], theme, 1.0, FixedAdvanceMeasure::default());
+        RowGeometry::compute(row, entry, theme, 1.0, Some(&texts))
+    }
+
+    /// Bề rộng danh nghĩa (0,5 em mỗi ký tự).
+    fn nominal_width(text: &str, style: &TextStyle) -> f32 {
+        FixedAdvanceMeasure::default().measure(text, style).width
+    }
+
+    /// Phông thật đi kèm repo (Be Vietnam Pro, của `examples/gallery_render`): đo tất định, không cần phông hệ thống.
+    const REAL_FONT: &[u8] =
+        include_bytes!("../../examples/gallery_render/fonts/BeVietnamPro-Regular.ttf");
+
+    fn real_font() -> TextSystem {
+        TextSystem::with_font_data(REAL_FONT.to_vec()).expect("nạp được Be Vietnam Pro")
+    }
+
     #[test]
     fn a_long_badge_text_and_a_trailing_text_do_not_overlap() {
         let theme = Theme::light();
         let row = Rect::new(Point::new(0.0, 0.0), Size::new(200.0, 28.0));
         let long = "x".repeat(40);
         let entry = entry(Some(&long), "Mục", None, Some("(12)"), true);
-        let g = RowGeometry::compute(row, &entry, &theme, 1.0);
-        let (_, badge) = g.badge_text.expect("chữ huy hiệu");
-        let (_, trailing) = g.trailing.expect("chữ cuối hàng");
+        let g = nominal_geometry(row, &entry, &theme);
+        let badge = g.badge_text.expect("chữ huy hiệu").zone;
+        let trailing = g.trailing.expect("chữ cuối hàng").zone;
         assert!(
             badge.origin.x + badge.size.width <= trailing.origin.x,
             "huy hiệu {badge:?} không được vươn vào chữ cuối hàng {trailing:?}"
@@ -1152,14 +1499,14 @@ mod tests {
     fn narrow_rows_cut_the_main_text_before_the_badge_and_keep_the_trailing_text() {
         let theme = Theme::light();
         let caption = theme.typography.style_for(TextRole::Caption);
-        let badge_width = nominal("abcdef", &caption).width;
-        let trailing_width = nominal("(12)", &caption).width;
+        let badge_width = nominal_width("abcdef", &caption);
+        let trailing_width = nominal_width("(12)", &caption);
         let entry = entry(Some("abcdef"), "Mục rất rất dài", None, Some("(12)"), true);
         let geometry = |width: f32| {
             let row = Rect::new(Point::new(0.0, 0.0), Size::new(width, 28.0));
-            RowGeometry::compute(row, &entry, &theme, 1.0)
+            nominal_geometry(row, &entry, &theme)
         };
-        let main_width = |g: &RowGeometry| g.main.map_or(0.0, |(_, z)| z.size.width);
+        let main_width = |g: &RowGeometry| g.main.map_or(0.0, |s| s.zone.size.width);
         // Thu hẹp dần: chữ chính hết chỗ trước, và đúng lúc đó huy hiệu còn nguyên.
         let width = (100..=300)
             .rev()
@@ -1168,18 +1515,22 @@ mod tests {
             .expect("hàng đủ hẹp để cắt hết chữ chính");
         assert!(width > 100.0, "chữ chính phải còn chỗ ở hàng đủ rộng");
         let g = geometry(width);
-        let (_, badge) = g.badge_text.expect("chữ huy hiệu");
+        let badge = g.badge_text.expect("chữ huy hiệu");
         assert!(
-            badge.size.width >= badge_width,
+            badge.zone.size.width >= badge_width && badge.keep == "abcdef".len(),
             "huy hiệu chưa bị cắt: {badge:?}"
         );
-        // Hàng hẹp hơn nữa: huy hiệu bị cắt, chữ cuối hàng vẫn nguyên.
+        // Hàng hẹp hơn nữa: huy hiệu bị cắt (ở ranh giới ký tự), chữ cuối hàng vẫn nguyên.
         let g = geometry(width - 12.0);
-        let (_, badge) = g.badge_text.expect("chữ huy hiệu");
-        assert!(badge.size.width < badge_width, "huy hiệu bị cắt: {badge:?}");
-        let (_, trailing) = g.trailing.expect("chữ cuối hàng");
+        let badge = g.badge_text.expect("chữ huy hiệu");
         assert!(
-            (trailing.size.width - trailing_width).abs() < 1e-3,
+            badge.zone.size.width < badge_width && badge.keep < "abcdef".len(),
+            "huy hiệu bị cắt: {badge:?}"
+        );
+        let trailing = g.trailing.expect("chữ cuối hàng");
+        assert!(
+            (trailing.zone.size.width - trailing_width).abs() < 1e-3
+                && trailing.keep == "(12)".len(),
             "chữ cuối hàng giữ nguyên"
         );
     }
@@ -1190,6 +1541,7 @@ mod tests {
         let mut rng = Rng(0xD1B5_4A32_D192_ED03);
         for theme in [Theme::light(), Theme::dark()] {
             let caption = theme.typography.style_for(TextRole::Caption);
+            let per = caption.size * 0.5;
             for case in 0..3000 {
                 let width = 64.0 + rng.below(337) as f32;
                 let row = Rect::new(
@@ -1216,34 +1568,491 @@ mod tests {
                     trailing.as_deref(),
                     grouped,
                 );
-                let g = RowGeometry::compute(row, &entry, &theme, 1.0);
+                let g = nominal_geometry(row, &entry, &theme);
                 let what = format!(
                     "ca {case}: rộng {width}, badge {badge_text:?}, trailing {trailing:?}, chính {primary:?}"
                 );
                 assert_regions_are_disjoint_and_inside(row, &g, &what);
                 // Hàng hẹp: huy hiệu chỉ bị cắt khi chữ chính đã hết chỗ.
-                if let (Some(text), Some((_, zone))) = (&badge_text, g.badge_text) {
-                    let full = nominal(text, &caption).width;
-                    if zone.size.width + 1e-3 < full {
-                        let main_width = g.main.map_or(0.0, |(_, z)| z.size.width);
+                if let (Some(text), Some(slot)) = (&badge_text, g.badge_text) {
+                    let full = nominal_width(text, &caption);
+                    if slot.zone.size.width + 1e-3 < full {
+                        let main_width = g.main.map_or(0.0, |s| s.zone.size.width);
                         assert!(
                             main_width <= 1e-3,
                             "{what}: huy hiệu bị cắt khi chữ chính còn chỗ"
                         );
                     }
                 }
-                // Chữ cuối hàng giữ độ rộng của nó khi hàng đủ rộng (không bị cắt bởi vùng icon).
-                if let (Some(text), Some((_, zone))) = (&trailing, g.trailing)
+                // Chữ cuối hàng giữ độ rộng của nó khi hàng đủ rộng (không bị cắt bởi vùng icon); bị giới hạn bởi
+                // `TRAILING_SHARE` thì cắt ở ranh giới ký tự gần nhất.
+                if let (Some(text), Some(slot)) = (&trailing, g.trailing)
                     && width >= 160.0
                 {
-                    let want = nominal(text, &caption).width.min(width * TRAILING_SHARE);
+                    let cap = nominal_width(text, &caption).min(width * TRAILING_SHARE);
+                    let want = (cap / per).floor() * per;
                     assert!(
-                        (zone.size.width - want).abs() < 1e-3,
-                        "{what}: chữ cuối hàng bị cắt"
+                        (slot.zone.size.width - want).abs() < 1e-3,
+                        "{what}: chữ cuối hàng {slot:?}, muốn rộng {want}"
                     );
                 }
             }
         }
+    }
+
+    #[test]
+    fn fit_cuts_only_at_grapheme_boundaries() {
+        let style = TextStyle::new(12.0);
+        // Một grapheme NFD (e + dấu mũ + dấu sắc: 3 ký tự, 18 dp danh nghĩa) rồi `x`.
+        let text = "e\u{302}\u{301}x";
+        let stops = CaretStops::measure(
+            &mut MeasureCaret(FixedAdvanceMeasure::default()),
+            text,
+            &style,
+        );
+        assert_eq!(stops.fit(17.9), (0, 0.0), "không chia đôi grapheme");
+        assert_eq!(stops.fit(18.0), (5, 18.0));
+        assert_eq!(stops.fit(23.9), (5, 18.0));
+        assert_eq!(stops.fit(24.0), (6, 24.0));
+        assert_eq!(stops.fit(1e9), (6, 24.0));
+        assert_eq!(stops.fit(-1.0), (0, 0.0), "bề rộng âm: không đủ chỗ");
+        assert_eq!(stops.fit(f32::NAN), (0, 0.0));
+    }
+
+    /// Tiếng Việt NFC và NFD đo bằng phông thật: cùng bề rộng (shaper ghép dấu), khớp số đo cả chuỗi của engine, và chỗ
+    /// cắt luôn ở ranh giới grapheme.
+    #[test]
+    fn vietnamese_nfc_and_nfd_measure_the_same_with_a_real_font() {
+        let theme = Theme::light();
+        let body = theme.typography.style_for(TextRole::Body);
+        let nfc = "Tiếng Việt có dấu: Nguyễn, đường, ở";
+        let nfd = "Tie\u{302}\u{301}ng Vie\u{323}\u{302}t co\u{301} da\u{302}\u{301}u: Nguye\u{302}\u{303}n, đu\u{31B}o\u{31B}\u{300}ng, o\u{31B}\u{309}";
+        let a = entry(None, nfc, None, None, false);
+        let b = entry(None, nfd, None, None, false);
+        let texts = prepared(&[&a, &b], &theme, 1.0, real_font());
+        let wa = texts.get(nfc, &body).expect("NFC đã đo").width();
+        let wb = texts.get(nfd, &body).expect("NFD đã đo").width();
+        let whole = real_font().measure(nfc, &body).width;
+        assert!(wa > 100.0, "bề rộng thật {wa}");
+        assert!((wa - wb).abs() < 0.5, "NFC {wa} ≠ NFD {wb}");
+        assert!(
+            (wa - whole).abs() < 1.0,
+            "theo đoạn {wa} ≠ cả chuỗi {whole}"
+        );
+        for width in (40..=400).step_by(7) {
+            let row = Rect::new(Point::new(0.0, 0.0), Size::new(width as f32, 28.0));
+            for (text, e) in [(nfc, &a), (nfd, &b)] {
+                let g = RowGeometry::compute(row, e, &theme, 1.0, Some(&texts));
+                let keep = g.main.expect("có chữ chính").keep;
+                assert_eq!(
+                    crate::engine::text_index::is_grapheme_boundary(text, keep),
+                    Ok(true),
+                    "rộng {width}: cắt {text:?} tại {keep}"
+                );
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Mô hình tham chiếu ngẫu nhiên với phông thật (U-LIST-MEASURE)
+    // -----------------------------------------------------------------------------------------
+
+    /// Mảnh chữ: Latin, số, tiếng Việt NFC và NFD, emoji ghép (ZWJ, màu da, cờ), chữ rộng (CJK, toàn khổ), dấu cách.
+    const PIECES: &[&str] = &[
+        "abc",
+        "Hello",
+        "WWW",
+        "il1",
+        " ",
+        " ",
+        "0123",
+        "(12)",
+        "42",
+        "Tiếng",
+        "Việt",
+        "đường",
+        "Nguyễn",
+        "ở",
+        "Vie\u{323}\u{302}t",
+        "e\u{302}\u{301}",
+        "a\u{306}\u{300}",
+        "o\u{31B}\u{303}",
+        "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+        "\u{1F44D}\u{1F3FD}",
+        "\u{1F1FB}\u{1F1F3}",
+        "漢字",
+        "ｗｉｄｅ",
+    ];
+
+    impl Rng {
+        /// Tối đa `max` mảnh ngẫu nhiên nối nhau.
+        fn mixed(&mut self, max: u64) -> String {
+            let n = self.below(max + 1);
+            (0..n)
+                .map(|_| PIECES[self.below(PIECES.len() as u64) as usize])
+                .collect()
+        }
+    }
+
+    /// Mô hình: (ranh giới, hoành độ) của `text` đọc thẳng từ bảng (chuỗi rỗng: chỉ `(0, 0)`).
+    fn table(texts: &RowTexts, text: &str, style: &TextStyle) -> Vec<(usize, f32)> {
+        if text.is_empty() {
+            return vec![(0, 0.0)];
+        }
+        let stops = texts.get(text, style).expect("chuỗi của hàng đã đo");
+        stops
+            .boundaries()
+            .iter()
+            .copied()
+            .zip(stops.xs().iter().copied())
+            .collect()
+    }
+
+    /// Mô hình: ranh giới cuối có hoành độ ≤ `avail` (quét tuyến tính từ cuối), và hoành độ của nó.
+    fn model_cut(table: &[(usize, f32)], avail: f32) -> (usize, f32) {
+        table
+            .iter()
+            .rev()
+            .find(|(_, x)| *x <= avail)
+            .copied()
+            .unwrap_or((0, 0.0))
+    }
+
+    /// Mô hình chỗ cắt của chuỗi ghép chính + phụ: (byte giữ, bề rộng phần giữ).
+    fn model_main(
+        texts: &RowTexts,
+        item: &ListItem<Msg>,
+        (body, caption): (&TextStyle, &TextStyle),
+        avail: f32,
+    ) -> (usize, f32) {
+        let primary = table(texts, &item.primary, body);
+        let pw = primary.last().map_or(0.0, |p| p.1);
+        let secondary = item.secondary.as_deref().filter(|s| !s.is_empty());
+        let Some(secondary) = secondary else {
+            return model_cut(&primary, avail);
+        };
+        let gw = table(texts, SECONDARY_GAP, body)
+            .last()
+            .map_or(0.0, |p| p.1);
+        let rest = avail - pw - gw;
+        if rest.is_nan() || rest < 0.0 {
+            return model_cut(&primary, avail);
+        }
+        match model_cut(&table(texts, secondary, caption), rest) {
+            (0, _) => (item.primary.len(), pw),
+            (k, x) => (item.primary.len() + SECONDARY_GAP.len() + k, pw + gw + x),
+        }
+    }
+
+    /// Kiểm một đoạn chữ: chỗ cắt đúng mô hình, ở ranh giới grapheme, và chữ giữ lại không tràn khỏi vùng của nó và hàng.
+    fn check_slot(
+        what: &str,
+        name: &str,
+        row: Rect,
+        full: &str,
+        slot: TextSlot,
+        model: (usize, f32),
+    ) {
+        const EPS: f32 = 1e-3;
+        assert_eq!(slot.keep, model.0, "{what}: {name} cắt khác mô hình");
+        assert_eq!(
+            crate::engine::text_index::is_grapheme_boundary(full, slot.keep),
+            Ok(true),
+            "{what}: {name} cắt {full:?} giữa một grapheme (byte {})",
+            slot.keep
+        );
+        if slot.keep > 0 {
+            let end = slot.origin.x + model.1;
+            assert!(
+                end <= slot.zone.origin.x + slot.zone.size.width + EPS,
+                "{what}: {name} tràn khỏi vùng {:?} (tới {end})",
+                slot.zone
+            );
+            assert!(
+                end <= row.origin.x + row.size.width + EPS,
+                "{what}: {name} tràn khỏi hàng {row:?} (tới {end})"
+            );
+        }
+    }
+
+    /// Mô hình tham chiếu với phông thật: chuỗi ngẫu nhiên (Latin, số, tiếng Việt NFC/NFD, emoji ghép, chữ rộng) và bề
+    /// rộng hàng ngẫu nhiên (kể cả rất hẹp), ba scale. Bất biến: vùng không âm, không giao nhau, nằm trong hàng; chữ giữ
+    /// lại không tràn khỏi vùng và hàng; chỗ cắt đúng mô hình (tiền tố dài nhất vừa) và ở ranh giới grapheme; chữ cuối hàng
+    /// sát mép phải, không quá `TRAILING_SHARE`, không bị chữ chính đè và nguyên vẹn khi đủ chỗ; đo lại (phông mới, bộ nhớ
+    /// đệm mới) cho đúng hình học cũ.
+    #[test]
+    fn random_real_font_rows_agree_with_the_reference_model() {
+        const EPS: f32 = 1e-3;
+        let theme = Theme::light();
+        let (body, caption) = styles(&theme);
+        let pad = positive_or(theme.spacing.sm, 8.0);
+        let gap = positive_or(theme.spacing.xs, 4.0);
+        let icon = positive_or(theme.controls.icon_size, 16.0);
+        let mut rng = Rng(0x5EED_0F11_CE5A_A5A5);
+        let mut cases = Vec::new();
+        for _ in 0..400 {
+            let width = match rng.below(4) {
+                0 => rng.below(60) as f32,
+                _ => 40.0 + rng.below(400) as f32,
+            };
+            let scale = [1.0, 1.25, 2.0][rng.below(3) as usize];
+            let row = Rect::new(
+                Point::new(rng.below(20) as f32, 0.0),
+                Size::new(width, 28.0),
+            );
+            let badge_text = (rng.below(3) != 0).then(|| rng.mixed(4));
+            let trailing = (rng.below(4) != 0).then(|| rng.mixed(3));
+            let secondary = (rng.below(2) == 0).then(|| rng.mixed(3));
+            let e = entry(
+                badge_text.as_deref(),
+                &rng.mixed(6),
+                secondary.as_deref(),
+                trailing.as_deref(),
+                rng.below(2) == 0,
+            );
+            cases.push((row, scale, e));
+        }
+        let mut texts = RowTexts::default();
+        let mut cache = SegmentWidths::default();
+        let mut metrics = CachedMeasureCaret {
+            measure: real_font(),
+            cache: &mut cache,
+            generation: 0,
+        };
+        let mut geometries = Vec::new();
+        for (case, (row, scale, e)) in cases.iter().enumerate() {
+            texts.begin(0, *scale);
+            texts.prepare(e, &theme, &mut metrics);
+            texts.finish();
+            let g = RowGeometry::compute(*row, e, &theme, *scale, Some(&texts));
+            assert_eq!(
+                g,
+                RowGeometry::compute(*row, e, &theme, *scale, Some(&texts)),
+                "ca {case}: cùng số đo phải cho cùng hình học"
+            );
+            let ListEntry::Item { item, grouped } = e else {
+                unreachable!("ca nào cũng là mục");
+            };
+            let what = format!("ca {case}: hàng {row:?}, scale {scale}, mục {item:?}");
+            // Ô icon có cỡ cố định và luôn đặt ở đầu hàng (từ U-LIST; vẽ cắt theo hàng), nên chỉ kiểm nó khi hàng đủ rộng
+            // như test danh nghĩa (≥ 64 dp); vùng chữ được kiểm ở mọi bề rộng.
+            let mut zones = g.clone();
+            if row.size.width < 64.0 {
+                zones.icon = None;
+            }
+            assert_regions_are_disjoint_and_inside(*row, &zones, &what);
+            let right = row.origin.x + row.size.width - pad;
+            if let (Some(text), Some(slot)) = (
+                item.leading.as_ref().and_then(|b| b.text.as_ref()),
+                g.badge_text,
+            ) {
+                let model = model_cut(&table(&texts, text, &caption), slot.right() - slot.origin.x);
+                check_slot(&what, "huy hiệu", *row, text, slot, model);
+            }
+            if let Some(slot) = g.main {
+                let (full, _) = main_text(&item.primary, item.secondary.as_deref());
+                let model = model_main(
+                    &texts,
+                    item,
+                    (&body, &caption),
+                    slot.right() - slot.origin.x,
+                );
+                check_slot(&what, "chữ chính", *row, &full, slot, model);
+            }
+            let content_start =
+                row.origin.x + pad + if *grouped { icon + gap } else { 0.0 } + icon + gap;
+            match (
+                item.trailing.as_deref().filter(|t| !t.is_empty()),
+                g.trailing,
+            ) {
+                (Some(text), Some(slot)) => {
+                    let t = table(&texts, text, &caption);
+                    let full = t.last().map_or(0.0, |p| p.1);
+                    let cap = full
+                        .min(row.size.width * TRAILING_SHARE)
+                        .min((right - content_start).max(0.0));
+                    let model = model_cut(&t, cap);
+                    check_slot(&what, "chữ cuối hàng", *row, text, slot, model);
+                    assert!(
+                        (slot.right() - right).abs() < EPS,
+                        "{what}: chữ cuối hàng không sát mép phải {right}: {slot:?}"
+                    );
+                    // Gốc snap xuống lưới pixel: vùng rộng hơn phần chữ dưới một pixel vật lý.
+                    assert!(
+                        slot.zone.size.width <= row.size.width * TRAILING_SHARE + 1.0 / scale + EPS,
+                        "{what}: chữ cuối hàng quá {TRAILING_SHARE} hàng: {slot:?}"
+                    );
+                    if full <= row.size.width * TRAILING_SHARE && full <= right - content_start {
+                        assert_eq!(
+                            slot.keep,
+                            text.len(),
+                            "{what}: đủ chỗ mà chữ cuối hàng bị cắt"
+                        );
+                    }
+                    for (name, other) in [("chữ chính", g.main), ("huy hiệu", g.badge_text)] {
+                        if let Some(other) = other
+                            && other.keep > 0
+                        {
+                            assert!(
+                                other.right() <= slot.zone.origin.x + EPS,
+                                "{what}: {name} {other:?} đè chữ cuối hàng {slot:?}"
+                            );
+                        }
+                    }
+                }
+                (Some(text), None) => {
+                    // Không đủ chỗ: không grapheme nào của chữ cuối hàng vừa phần dành cho nó.
+                    let t = table(&texts, text, &caption);
+                    let full = t.last().map_or(0.0, |p| p.1);
+                    let cap = full
+                        .min(row.size.width * TRAILING_SHARE)
+                        .min((right - content_start).max(0.0));
+                    let first = t.get(1).map_or(0.0, |p| p.1);
+                    assert!(
+                        first > cap || first <= 0.0,
+                        "{what}: chữ cuối hàng vừa {cap} dp mà không được vẽ"
+                    );
+                }
+                (None, slot) => assert!(slot.is_none(), "{what}: chữ cuối hàng thừa"),
+            }
+            geometries.push(g);
+        }
+        // Đo lại từ đầu (phông mới, bộ nhớ đệm mới): cùng phông + cỡ + scale cho cùng số, nên cùng hình học.
+        for (case, ((row, scale, e), before)) in cases.iter().zip(&geometries).enumerate() {
+            let again = prepared(&[e], &theme, *scale, real_font());
+            assert_eq!(
+                &RowGeometry::compute(*row, e, &theme, *scale, Some(&again)),
+                before,
+                "ca {case}: đo lại cho hình học khác"
+            );
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Bộ nhớ đệm số đo trong `UiApp`: hàng không đổi không được đo lại
+    // -----------------------------------------------------------------------------------------
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum RowMsg {
+        Pick,
+        Set(usize, String),
+    }
+
+    /// 1.000 hàng trong một `ScrollView` cao 200 dp (chỉ vài hàng thấy được).
+    struct Rows {
+        trailing: Vec<String>,
+    }
+
+    impl crate::runtime::Ui for Rows {
+        type Msg = RowMsg;
+
+        fn update(&mut self, msg: RowMsg) {
+            if let RowMsg::Set(i, text) = msg {
+                self.trailing[i] = text;
+            }
+        }
+
+        fn view(&self) -> Element<RowMsg> {
+            let items = self
+                .trailing
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    ListItem::new(
+                        format!("r{i}"),
+                        format!("phiên {i}: Tiếng Việt"),
+                        RowMsg::Pick,
+                    )
+                    .secondary("phụ")
+                    .trailing(t.as_str())
+                })
+                .collect();
+            Element::scroll_view(vec![Element::list(ListView::flat(items)).with_key("list")])
+                .with_key("sv")
+                .width(Length::Fixed(240.0))
+                .height(Length::Fixed(200.0))
+        }
+    }
+
+    fn measured(h: &crate::testing::Harness<Rows>) -> u64 {
+        h.ui_app().row_texts().measured()
+    }
+
+    /// Đếm tất định (`RowTexts::measured`): khung đầu đo đúng chuỗi của các hàng thấy được; khung vẽ lại, di chuột, dựng
+    /// lại cây mà hàng không đổi: 0 lần đo mới; đổi chữ của một hàng: đúng một lần; thế hệ chữ đổi: đo lại.
+    #[test]
+    fn unchanged_rows_are_never_measured_again() {
+        let rows = Rows {
+            trailing: (0..1000).map(|i| format!("({i})")).collect(),
+        };
+        let mut h = crate::testing::Harness::builder(rows, Size::new(300.0, 240.0))
+            .measure(real_font())
+            .start();
+        h.render();
+        let first = measured(&h);
+        // Chỉ hàng thấy được (vài hàng của 1.000), mỗi hàng 4 chuỗi (chính, khoảng hở, phụ, cuối hàng); khoảng hở và chữ
+        // phụ chung mọi hàng.
+        let shown = h
+            .layout()
+            .nodes()
+            .iter()
+            .filter(|n| n.tag == ENTRY_TAG && visible(n))
+            .count() as u64;
+        assert!((5..=12).contains(&shown), "hàng thấy được: {shown}");
+        assert_eq!(first, 2 * shown + 2, "chỉ đo chuỗi của hàng thấy được");
+        for _ in 0..5 {
+            h.render();
+        }
+        h.hover(Point::new(50.0, 40.0));
+        h.render();
+        assert_eq!(measured(&h), first, "hàng không đổi: không đo lại");
+        // Dựng lại cây (thông điệp tới app) với một hàng ngoài khung đổi chữ: vẫn không đo.
+        h.post([RowMsg::Set(900, "(khác)".to_owned())]);
+        h.render();
+        assert_eq!(measured(&h), first, "hàng ngoài khung không được đo");
+        // Một hàng thấy được đổi chữ cuối hàng: đúng một lần đo mới.
+        h.post([RowMsg::Set(1, "(mới)".to_owned())]);
+        h.render();
+        assert_eq!(measured(&h), first + 1, "chỉ chuỗi mới được đo");
+        h.render();
+        assert_eq!(measured(&h), first + 1);
+    }
+
+    /// Khoá của số đo gồm thế hệ chữ và scale: đổi một trong hai thì mọi chuỗi thấy được đo lại (đúng một lần).
+    #[test]
+    fn a_new_text_generation_or_scale_measures_the_rows_again() {
+        use crate::engine::platform::PlatformEvent;
+        let rows = Rows {
+            trailing: (0..3).map(|i| format!("({i})")).collect(),
+        };
+        let mut host = crate::testing::FakeHost::with_measure(real_font());
+        let mut app = crate::app::UiApp::new(rows).with_draw(false);
+        let resized = |scale_factor: f32| PlatformEvent::Resized {
+            size: Size::new(300.0, 240.0),
+            scale_factor,
+        };
+        app.handle(resized(1.0), &mut host);
+        app.handle(PlatformEvent::RedrawRequested, &mut host);
+        let first = app.row_texts().measured();
+        assert!(first > 0);
+        app.handle(PlatformEvent::RedrawRequested, &mut host);
+        assert_eq!(app.row_texts().measured(), first);
+        host.set_measure(real_font());
+        app.handle(PlatformEvent::RedrawRequested, &mut host);
+        assert_eq!(
+            app.row_texts().measured(),
+            2 * first,
+            "thế hệ chữ đổi: mọi chuỗi đo lại"
+        );
+        app.handle(resized(2.0), &mut host);
+        app.handle(PlatformEvent::RedrawRequested, &mut host);
+        assert_eq!(
+            app.row_texts().measured(),
+            3 * first,
+            "scale đổi: mọi chuỗi đo lại"
+        );
+        app.handle(PlatformEvent::RedrawRequested, &mut host);
+        assert_eq!(app.row_texts().measured(), 3 * first);
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1273,23 +2082,66 @@ mod tests {
 
     /// Chỉ in số (máy dùng chung), không assert thời gian. Chạy:
     /// `cargo test --release -p macon-ui --lib -- --ignored --nocapture bench_row_geometry`.
+    ///
+    /// Đo, với phông thật: lần đầu đo 1.000 hàng (lạnh); rồi mỗi vòng là việc của một khung khi 1.000 hàng đã đo và không
+    /// đổi: chuẩn bị (tra bảng, 0 lần đo) + hình học của cả 1.000 hàng. Đối chiếu: hình học danh nghĩa trước WP này đo
+    /// cùng 1.000 hàng ở commit trước (`changes/U-LIST-MEASURE.md`).
     #[test]
     #[ignore = "bench: chạy với --release --ignored --nocapture"]
     fn bench_row_geometry_of_1000_unchanged_rows() {
         let theme = Theme::light();
         let rows = bench_rows();
-        let mut samples = Vec::new();
+        let mut texts = RowTexts::default();
+        let mut cache = SegmentWidths::default();
+        let mut metrics = CachedMeasureCaret {
+            measure: real_font(),
+            cache: &mut cache,
+            generation: 0,
+        };
+        let t = std::time::Instant::now();
+        texts.begin(0, 1.0);
+        for (_, entry) in &rows {
+            texts.prepare(entry, &theme, &mut metrics);
+        }
+        texts.finish();
+        let cold = t.elapsed();
+        let after_cold = texts.measured();
+        let (mut total, mut prepare, mut geometry) = (Vec::new(), Vec::new(), Vec::new());
         for _ in 0..300 {
             let t = std::time::Instant::now();
-            for (rect, entry) in &rows {
-                std::hint::black_box(RowGeometry::compute(*rect, entry, &theme, 1.0));
+            texts.begin(0, 1.0);
+            for (_, entry) in &rows {
+                texts.prepare(entry, &theme, &mut metrics);
             }
-            samples.push(t.elapsed());
+            texts.finish();
+            let prepared = t.elapsed();
+            for (rect, entry) in &rows {
+                std::hint::black_box(RowGeometry::compute(
+                    *rect,
+                    entry,
+                    &theme,
+                    1.0,
+                    Some(&texts),
+                ));
+            }
+            let all = t.elapsed();
+            total.push(all);
+            prepare.push(prepared);
+            geometry.push(all - prepared);
         }
-        samples.sort();
+        for samples in [&mut total, &mut prepare, &mut geometry] {
+            samples.sort();
+        }
+        assert_eq!(texts.measured(), after_cold, "hàng không đổi: 0 lần đo mới");
         println!(
-            "list row geometry, 1000 rows, nominal: p50 {:?} p95 {:?}",
-            samples[150], samples[285]
+            "list row geometry, 1000 rows, real font: cold measure {cold:?} ({after_cold} strings); \
+             cached, per frame: prepare + geometry p50 {:?} p95 {:?} (prepare p50 {:?}, geometry p50 {:?}); \
+             new measurements while unchanged: {}",
+            total[150],
+            total[285],
+            prepare[150],
+            geometry[150],
+            texts.measured() - after_cold
         );
     }
 }

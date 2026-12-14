@@ -306,9 +306,26 @@ impl CaretStops {
         &self.bytes
     }
 
+    /// Hoành độ tại từng ranh giới (cùng thứ tự với [`CaretStops::boundaries`]).
+    #[cfg(test)]
+    pub(crate) fn xs(&self) -> &[f32] {
+        &self.xs
+    }
+
     /// Bề rộng của dòng: hoành độ của ranh giới cuối.
     pub(crate) fn width(&self) -> f32 {
         self.xs.last().copied().unwrap_or(0.0)
+    }
+
+    /// Tiền tố dài nhất vừa `max` dp, cắt ở một ranh giới grapheme của bảng: `(số byte, bề rộng)`. Không grapheme nào vừa
+    /// (hay `max` âm, NaN): `(0, 0)`. Dùng để cắt chữ một dòng theo số đo thật (`widgets::list`).
+    pub(crate) fn fit(&self, max: f32) -> (usize, f32) {
+        // `xs` không giảm: số ranh giới có hoành độ ≤ max (NaN: không ranh giới nào, kể cả 0).
+        let n = self.xs.partition_point(|&x| x <= max);
+        match n.checked_sub(1) {
+            Some(i) => (self.bytes[i], self.xs[i]),
+            None => (0, 0.0),
+        }
     }
 
     /// Hoành độ của con trỏ đứng trước `byte`: tại ranh giới lớn nhất `≤ byte` (tra bảng, O(log n)). Đúng cho mọi ranh

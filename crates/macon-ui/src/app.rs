@@ -42,6 +42,7 @@ use crate::runtime::{EventFlow, KeyPress, ReconcileError, Ui, UiRuntime};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
 use crate::widgets::canvas::{ClickStep, NoTimers};
+use crate::widgets::list::{self, RowTexts};
 use crate::widgets::scroll::{self, ScrollIntent};
 use crate::widgets::tabs::TabFrames;
 use crate::widgets::text_input::{
@@ -636,6 +637,8 @@ pub struct UiApp<A: Ui> {
     text_frames: TextFrames,
     /// Bề rộng đoạn chữ đã đo của bản đo con trỏ mặc định (khi host không có `UiHost::caret_metrics`).
     segment_widths: SegmentWidths,
+    /// Số đo chữ thật của các hàng danh sách (`list::RowTexts`): điền ngay trước mỗi lần vẽ, chỉ đo chuỗi chưa có.
+    row_texts: RowTexts,
     /// Con trỏ nhấp nháy của ô nhập đang focus (`widgets::text_input::CaretBlink`).
     blink: CaretBlink,
     /// Một ô nhập vừa đổi chuỗi, con trỏ hay preedit trong sự kiện này: nhấp nháy bắt đầu lại ở pha "hiện".
@@ -701,6 +704,7 @@ where
             settle_error: None,
             text_frames: TextFrames::default(),
             segment_widths: SegmentWidths::default(),
+            row_texts: RowTexts::default(),
             blink: CaretBlink::default(),
             caret_reset: false,
         }
@@ -1264,6 +1268,7 @@ where
         );
         // Khung đã vẽ của ô nhập được dựng cho lần vẽ này và chỉ được chốt cùng kết quả của nó: vẽ lỗi (danh sách rỗng
         // gửi xuống host) thì không còn khung nào, nên không có click hay vùng IME theo chữ vắng mặt trên màn hình.
+        self.measure_list_rows(host);
         let pending = self.compute_text_frames(host);
         let painted = self.paint_tree(&pending);
         let text_frames = if painted.is_ok() {
@@ -1314,6 +1319,29 @@ where
             self.text_generation,
             |metrics| dispatch::text_frames(index, layout, runtime, previous, metrics, &input),
         )
+    }
+
+    /// Ngay trước khi vẽ: số đo chữ thật của mọi hàng danh sách thấy được (`list::measure_rows`), bằng **cùng** bản đo con
+    /// trỏ với ô nhập (`with_caret_metrics`), khoá theo thế hệ chữ và scale của UI. Chuỗi đã có không được đo lại.
+    fn measure_list_rows(&mut self, host: &mut dyn UiHost) {
+        let Some(tree) = &self.tree else {
+            return;
+        };
+        let (layout, theme, texts) = (&self.layout, &self.theme, &mut self.row_texts);
+        texts.begin(self.text_generation, self.scale);
+        with_caret_metrics(
+            host,
+            &mut self.segment_widths,
+            self.text_generation,
+            |metrics| list::measure_rows(tree, layout, theme, texts, metrics),
+        );
+        texts.finish();
+    }
+
+    /// Số đo chữ của các hàng danh sách (test trong crate).
+    #[cfg(test)]
+    pub(crate) fn row_texts(&self) -> &RowTexts {
+        &self.row_texts
     }
 
     /// Chốt khung đã vẽ của các ô nhập sau một lần vẽ (rỗng nếu vẽ lỗi): độ lệch cuộn ngang của khung vào runtime (setter
@@ -1467,7 +1495,8 @@ where
             .with_focused(self.runtime.focused())
             .with_window_focused(self.window_focused)
             .with_text_generation(self.text_generation)
-            .with_text_frames(text_frames);
+            .with_text_frames(text_frames)
+            .with_row_texts(&self.row_texts);
         paint_frames(tree, &self.layout, &self.runtime, &input)
     }
 }
