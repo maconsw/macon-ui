@@ -21,12 +21,16 @@ Không cần cửa sổ hay GPU thật: `OffscreenRenderer` với `prefer_softwa
 **Công bố.** Không gì được ghi vào `--out` trước khi toàn bộ kết quả xong: ảnh, `--check` (lượt hai ghi vào thư mục
 nháp **bên trong** thư mục staging rồi xoá) và `manifest.json` (ghi cuối) đều dựng trong thư mục staging riêng
 `.<tên out>.staging-<pid>-<n>` cạnh `--out` (cùng thư mục cha nên cùng hệ thống tệp; tạo bằng `create_dir`, có sẵn thì
-lỗi). Xong mới công bố: `remove_dir(--out)` nếu nó là thư mục rỗng (lệnh này từ chối thư mục có dữ liệu) rồi **một**
-`rename` staging → `--out`. Lỗi ở bất kỳ bước nào (ghi PNG, thiếu glyph, `--check` khác, ghi manifest, công bố) thì
-thư mục staging bị xoá và `--out` giữ nguyên như trước, nên chạy lại được ngay. Hai tiến trình cùng nhắm một `--out`:
-tiến trình công bố sau thấy `--out` không còn rỗng (`remove_dir` hoặc `rename` từ chối) và lỗi, bộ của tiến trình trước
-còn nguyên. `--out` có dữ liệu thì bị từ chối **trước** khi vẽ. Tiến trình bị giết giữa chừng có thể để lại thư mục
-staging (không bao giờ là `--out` dở dang); xoá tay.
+lỗi). Xong mới công bố: nếu `--out` đã có (thư mục rỗng), nó **không bị xoá trước** mà được `rename` sang tên riêng
+`.<tên out>.replaced-<pid>-<n>` cạnh nó, kiểm lại vẫn rỗng, rồi **một** `rename` staging → `--out`; chỉ khi bước đó
+thành công mới xoá thư mục đã dời. Nếu `rename` staging → `--out` lỗi, thư mục đã dời được `rename` trả về `--out`
+(chính thư mục cũ, không phải thư mục mới tạo); không trả về được thì lỗi nói rõ nó đang ở đâu. Lỗi ở bất kỳ bước nào
+(ghi PNG, thiếu glyph, `--check` khác, ghi manifest, công bố) thì thư mục staging bị xoá và `--out` giữ nguyên như
+trước, nên chạy lại được ngay; staging không xoá được thì báo ra stderr (trước đây lỗi này bị bỏ qua). Hai tiến trình
+cùng nhắm một `--out`: tiến trình công bố sau thấy `--out` không còn rỗng (kiểm rỗng, thư mục đã dời hoá ra có dữ liệu
+thì trả về, hoặc `rename` từ chối) và lỗi, bộ của tiến trình trước còn nguyên. `--out` có dữ liệu thì bị từ chối
+**trước** khi vẽ. Tiến trình bị giết giữa chừng có thể để lại thư mục staging (không bao giờ là `--out` dở dang); xoá
+tay. Bị giết đúng giữa hai lần `rename` thì `--out` vắng và thư mục rỗng cũ nằm ở tên `.replaced-…`.
 
 **Quy tắc `ui_rev`.** `--ui-rev` là sha đủ 40 ký tự của commit mà **cây được biên dịch** đang ở, thêm hậu tố `-dirty` nếu
 cây đó có thay đổi chưa commit (kể cả tệp chưa track), tính **trước khi** chép cây đi biên dịch:

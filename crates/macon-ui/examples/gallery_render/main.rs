@@ -27,8 +27,9 @@
 //!   `--any-adapter` is given.
 //! - **Publishing.** Nothing is written to `--out` until the whole result (images, `--check`, manifest) is complete: the
 //!   run builds it in a private staging directory next to `--out` and then renames that directory to `--out` in one
-//!   step. Any failure removes the staging directory, so `--out` either holds a complete, checked set or is left as it
-//!   was. `--out` must be absent or empty, and only one run can publish into it.
+//!   step (an existing empty `--out` is moved aside first and put back if that rename fails). Any failure removes the
+//!   staging directory, so `--out` either holds a complete, checked set or is left as it was. `--out` must be absent
+//!   or empty, and only one run can publish into it.
 //! - **Manifest.** `manifest.json` lists every image (`name`, `widget`, `state`, `theme`, `file`, pixel `width` and
 //!   `height`, `scale`, `sha256`, `verified_state`) and a `renderer` block (`engine_rev` from `Cargo.lock`, `ui_rev`,
 //!   `backend`, `adapter`, `fonts`, `generated_by`). It records no machine paths, user names or timings; timings go to
@@ -1081,12 +1082,17 @@ fn parse_args() -> Result<Args, String> {
 /// - `out` must be absent or an empty directory (checked first, so a doomed run fails before rendering);
 /// - the staging directory (`.<out name>.staging-<pid>-<n>` in `out`'s parent, so the rename stays on one file system)
 ///   is created with `create_dir`, which fails if it exists: no two runs share one;
-/// - any error from `produce`, or from publishing, removes the staging directory and leaves `out` as it was;
-/// - publishing removes an empty `out` with `remove_dir` (which refuses a non-empty directory) and renames the staging
-///   directory onto it. A run that loses a race finds `out` non-empty and fails: `remove_dir` refuses it, or `rename`
-///   does (a directory cannot replace a non-empty one), so only one run's set is ever in `out`.
+/// - any error from `produce`, or from publishing, removes the staging directory and leaves `out` as it was (a
+///   staging directory that cannot be removed is reported on stderr);
+/// - publishing moves an existing, still empty `out` aside to `.<out name>.replaced-<pid>-<n>` with one `rename`,
+///   renames the staging directory to `out`, and only then removes the set-aside directory. If the staging rename
+///   fails, the set-aside directory is renamed back to `out` (the same directory, not a new one). A run that loses a
+///   race finds `out` non-empty and fails: the emptiness check refuses it, the set-aside directory turns out not to be
+///   empty (it is put back), or `rename` does (a directory cannot replace a non-empty one), so only one run's set is
+///   ever in `out`.
 ///
-/// A killed process can leave its staging directory behind (never a partial `out`); it can be deleted by hand.
+/// A killed process can leave its staging directory behind (never a partial `out`); it can be deleted by hand. Killed
+/// between the two renames, it also leaves `out` missing and the original empty directory at its set-aside name.
 fn publish<T>(out: &Path, produce: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
     ensure_free(out)?;
     let staging = Staging::create(out)?;
@@ -1115,21 +1121,7 @@ struct Staging {
 
 impl Staging {
     fn create(out: &Path) -> Result<Self, String> {
-        let name = out
-            .file_name()
-            .ok_or_else(|| format!("--out {} does not name a directory", out.display()))?;
-        let parent = match out.parent() {
-            Some(p) if !p.as_os_str().is_empty() => p,
-            _ => Path::new("."),
-        };
-        std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let path = parent.join(format!(
-            ".{}.staging-{}-{}",
-            name.to_string_lossy(),
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let path = private_sibling(out, "staging")?;
         std::fs::create_dir(&path).map_err(|e| format!("create {}: {e}", path.display()))?;
         Ok(Self {
             path,
@@ -1137,32 +1129,94 @@ impl Staging {
         })
     }
 
+    /// Publishes the staging directory as `out` (see [`publish`]). An existing `out` is not deleted first: it is moved
+    /// aside to a private name next to it, checked to be still empty, and removed only once the staging directory has
+    /// taken its place. If publishing fails, it is moved back, so `out` is the directory it was.
     fn commit(mut self, out: &Path) -> Result<(), String> {
-        match std::fs::remove_dir(out) {
-            Ok(()) => {}
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(format!(
-                    "{} is no longer empty (another run?): {e}",
-                    out.display()
-                ));
-            }
+        let busy = || format!("{} is no longer empty (another run?)", out.display());
+        // Most races are caught here, before anything is moved.
+        ensure_free(out).map_err(|_| busy())?;
+        let aside = private_sibling(out, "replaced")?;
+        let aside = match std::fs::rename(out, &aside) {
+            Ok(()) => Some(aside),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("move {} aside: {e}", out.display())),
+        };
+        if let Some(aside) = &aside
+            && !std::fs::read_dir(aside).is_ok_and(|mut entries| entries.next().is_none())
+        {
+            // Filled after the check above: put it back untouched.
+            return Err(restore(aside, out, busy()));
         }
-        std::fs::rename(&self.path, out).map_err(|e| {
-            format!(
+        if let Err(e) = std::fs::rename(&self.path, out) {
+            let error = format!(
                 "publish {}: {e} (another run may have published it first)",
                 out.display()
-            )
-        })?;
+            );
+            return Err(match &aside {
+                Some(aside) => restore(aside, out, error),
+                None => error,
+            });
+        }
         self.published = true;
+        if let Some(aside) = aside
+            && let Err(e) = std::fs::remove_dir(&aside)
+        {
+            eprintln!(
+                "gallery_render: published, but the empty directory that was {} is left at {}: {e}",
+                out.display(),
+                aside.display()
+            );
+        }
         Ok(())
     }
 }
 
+/// Moves the original `out`, set aside at `aside`, back after publishing failed. Returns `error`, extended if it could
+/// not be put back (the message then says where it is).
+fn restore(aside: &Path, out: &Path, error: String) -> String {
+    match std::fs::rename(aside, out) {
+        Ok(()) => error,
+        Err(e) => format!(
+            "{error}; the original {} could not be put back and is at {}: {e}",
+            out.display(),
+            aside.display()
+        ),
+    }
+}
+
+/// `.<out name>.<tag>-<pid>-<n>` in `out`'s parent (created if missing): a name no other run uses, on the file system
+/// of `out`, so a `rename` between the two is one step.
+fn private_sibling(out: &Path, tag: &str) -> Result<PathBuf, String> {
+    let name = out
+        .file_name()
+        .ok_or_else(|| format!("--out {} does not name a directory", out.display()))?;
+    let parent = match out.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    Ok(parent.join(format!(
+        ".{}.{tag}-{}-{}",
+        name.to_string_lossy(),
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )))
+}
+
 impl Drop for Staging {
     fn drop(&mut self) {
-        if !self.published {
-            let _ = std::fs::remove_dir_all(&self.path);
+        if self.published {
+            return;
+        }
+        match std::fs::remove_dir_all(&self.path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => eprintln!(
+                "gallery_render: could not remove the staging directory {}: {e}; delete it by hand",
+                self.path.display()
+            ),
         }
     }
 }
@@ -1499,6 +1553,39 @@ mod tests {
             // A run after the failure is not refused.
             publish(&out, write_two).unwrap();
             assert_eq!(entries(&out), ["a.png", "manifest.json"]);
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_failed_publish_rename_puts_the_original_out_back() {
+        for out_exists in [false, true] {
+            let (root, out) = sandbox(&format!("rename-{out_exists}"));
+            if out_exists {
+                std::fs::create_dir(&out).unwrap();
+            }
+            // The staging directory vanishes before publishing, so the real `rename(staging, out)` fails after an
+            // existing `out` has already been moved aside.
+            let err = publish(&out, |dir| {
+                write_two(dir)?;
+                std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+            })
+            .unwrap_err();
+            assert!(
+                err.starts_with(&format!("publish {}", out.display())),
+                "{err}"
+            );
+            assert!(!err.contains("could not be put back"), "{err}");
+            if out_exists {
+                assert!(entries(&out).is_empty(), "out changed");
+                assert_eq!(entries(&root), ["out"], "set-aside out not put back");
+            } else {
+                assert!(entries(&root).is_empty(), "{:?}", entries(&root));
+            }
+            // The restored `out` is usable at once.
+            publish(&out, write_two).unwrap();
+            assert_eq!(entries(&out), ["a.png", "manifest.json"]);
+            assert_eq!(entries(&root), ["out"]);
             std::fs::remove_dir_all(&root).unwrap();
         }
     }
