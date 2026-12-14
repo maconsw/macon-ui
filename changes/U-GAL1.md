@@ -6,16 +6,28 @@ Chỉ thêm một ví dụ và phông đi kèm nó; không đổi API của thư
 ## Sinh ảnh
 
 ```text
-cargo run --example gallery_render --locked -- --out gallery-out [--check] [--ui-rev <git sha>] [--any-adapter]
+cargo run --example gallery_render --locked -- --out gallery-out --ui-rev <git sha>[-dirty] [--check] [--any-adapter]
 ```
 
 - `--out <dir>`: thư mục ra (phải rỗng hoặc chưa có, để không có ảnh cũ nằm cạnh manifest).
 - `--check`: vẽ lại toàn bộ bằng bộ vẽ và hệ thống chữ mới, lỗi nếu có PNG nào khác byte.
-- `--ui-rev`: sha git (40 ký tự) ghi vào manifest. Không truyền thì hỏi `git rev-parse HEAD`, không được thì ghi `unknown`.
-  Trên home1 (`pm/tools/remote-check.sh` chép cây **không có** `.git`) phải truyền.
+- `--ui-rev` (**bắt buộc**): revision của macon-ui ghi vào manifest, xem quy tắc dưới.
 - `--any-adapter`: chấp nhận adapter khác llvmpipe (mặc định từ chối, vì hai bộ vẽ phần mềm khác nhau không hứa cùng pixel).
 
 Không cần cửa sổ hay GPU thật: `OffscreenRenderer` với `prefer_software` (lavapipe trên Linux).
+
+**Quy tắc `ui_rev`.** `--ui-rev` là sha đủ 40 ký tự của commit mà **cây được biên dịch** đang ở, thêm hậu tố `-dirty` nếu
+cây đó có thay đổi chưa commit (kể cả tệp chưa track), tính **trước khi** chép cây đi biên dịch:
+
+```text
+rev=$(git rev-parse HEAD)$(test -z "$(git status --porcelain)" || echo -dirty)
+```
+
+Chương trình **không** hỏi git: lúc chạy, `HEAD` có thể đã khác commit đã biên dịch (checkout sang commit khác, sửa chưa
+commit), và bản dựng trên home1 (`pm/tools/remote-check.sh`) chép cây **không có** `.git`. Gắn lúc biên dịch cũng không
+dùng: phải thêm build script vào crate thư viện `macon-ui` (repo chưa có build script nào; nó sẽ chạy ở mọi bản dựng của
+thư viện, kể cả của người dùng crate) mà bản chép trên home1 vẫn không có `.git` để đọc. Bộ ảnh chính thức chỉ dùng
+revision không có `-dirty`. `engine_rev` thì gắn lúc biên dịch (`Cargo.lock` được nhúng vào binary).
 
 Test của ví dụ (không cần GPU; `cargo test --workspace` không chạy test của example):
 `cargo test --example gallery_render --locked` và `cargo clippy --example gallery_render --profile test --locked -- -D warnings`.

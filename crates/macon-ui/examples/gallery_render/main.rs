@@ -1,7 +1,7 @@
 //! Render real macon-ui widgets offscreen to PNG for the gallery's "Preview" frames, plus a `manifest.json`.
 //!
 //! ```text
-//! cargo run --example gallery_render --locked -- --out gallery-out [--check] [--ui-rev <git sha>] [--any-adapter]
+//! cargo run --example gallery_render --locked -- --out gallery-out --ui-rev <git sha>[-dirty] [--check] [--any-adapter]
 //! ```
 //!
 //! Every image is drawn by macon-ui (`layout` + `paint`) and macon-engine (`OffscreenRenderer`, software adapter); nothing
@@ -29,6 +29,10 @@
 //!   `height`, `scale`, `sha256`, `verified_state`) and a `renderer` block (`engine_rev` from `Cargo.lock`, `ui_rev`,
 //!   `backend`, `adapter`, `fonts`, `generated_by`). It records no machine paths, user names or timings; timings go to
 //!   stderr only.
+//! - **Revisions.** `engine_rev` is fixed when the binary is compiled (`Cargo.lock` is embedded). `ui_rev` is not asked
+//!   of git at run time (a binary built from one checkout can run after another is checked out, and the remote build
+//!   copies the tree without `.git`), so `--ui-rev` is required: the full sha of the commit the binary was built from,
+//!   with `-dirty` appended when the working tree had changes (see `changes/U-GAL1.md`).
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -833,23 +837,28 @@ fn engine_rev() -> Option<String> {
     None
 }
 
-/// `--ui-rev` if given, else `git rev-parse HEAD` of the source tree, else `"unknown"` (the remote build copies the
-/// tree without `.git`, so pass `--ui-rev` there).
+/// The macon-ui revision for the manifest: `--ui-rev`, which is required. It is the full sha of the commit the binary
+/// was built from, with `-dirty` appended when the built tree had uncommitted changes.
+///
+/// It is not read from git here: at run time `HEAD` may no longer be the commit the binary was built from (another
+/// checkout, uncommitted edits), and the remote build copies the tree without `.git`. Nor at build time: that needs a
+/// build script in the `macon-ui` library crate, which would run for every build of the library (the repo has none)
+/// and would still see no `.git` in the remote copy where the official images are made.
 fn ui_rev(arg: Option<String>) -> Result<String, String> {
-    if let Some(rev) = arg {
-        if rev.len() == 40 && rev.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Ok(rev.to_ascii_lowercase());
-        }
-        return Err(format!("--ui-rev must be a 40-digit git sha, got {rev:?}"));
+    let rev = arg.ok_or(
+        "--ui-rev is required: the full git sha the binary was built from, plus -dirty if the tree had changes",
+    )?;
+    let (sha, dirty) = match rev.strip_suffix("-dirty") {
+        Some(sha) => (sha, true),
+        None => (rev.as_str(), false),
+    };
+    if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!(
+            "--ui-rev must be a 40-digit git sha, optionally followed by -dirty; got {rev:?}"
+        ));
     }
-    let git = std::process::Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output();
-    Ok(match git {
-        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).trim().to_owned(),
-        _ => "unknown".to_owned(),
-    })
+    let sha = sha.to_ascii_lowercase();
+    Ok(if dirty { format!("{sha}-dirty") } else { sha })
 }
 
 fn json_str(s: &str) -> String {
@@ -1031,7 +1040,7 @@ struct Args {
 }
 
 const USAGE: &str =
-    "usage: gallery_render --out <dir> [--check] [--ui-rev <git sha>] [--any-adapter]";
+    "usage: gallery_render --out <dir> --ui-rev <git sha>[-dirty] [--check] [--any-adapter]";
 
 fn parse_args() -> Result<Args, String> {
     let mut out = None;
@@ -1319,5 +1328,31 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("second pass got adapter"), "{err}");
+    }
+
+    #[test]
+    fn ui_rev_is_required_and_keeps_the_dirty_mark() {
+        let sha = "7B95484aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        assert_eq!(sha.len(), 40);
+        assert_eq!(
+            ui_rev(Some(sha.to_owned())).unwrap(),
+            sha.to_ascii_lowercase()
+        );
+        assert_eq!(
+            ui_rev(Some(format!("{sha}-dirty"))).unwrap(),
+            format!("{}-dirty", sha.to_ascii_lowercase())
+        );
+        let err = ui_rev(None).unwrap_err();
+        assert!(err.contains("--ui-rev is required"), "{err}");
+        for bad in [
+            "7b95484",
+            "unknown",
+            "-dirty",
+            &format!("{sha}-DIRTY"),
+            &format!("{sha}x"),
+        ] {
+            let err = ui_rev(Some(bad.to_owned())).unwrap_err();
+            assert!(err.contains("40-digit git sha"), "{bad}: {err}");
+        }
     }
 }
