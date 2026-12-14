@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use macon_ui::app::{UiCx, UiError};
+use macon_ui::app::{UiApp, UiCx, UiError};
 use macon_ui::components::Element;
 use macon_ui::engine::display_list::{
     ClipGroup, ClipShape, DisplayList, MAX_CLIP_DEPTH, Primitive, RectPrimitive,
@@ -28,7 +28,7 @@ use macon_ui::layouts::Length;
 use macon_ui::runtime::{EventFlow, Ui};
 use macon_ui::styles::contrast_ratio;
 use macon_ui::testing::{
-    Harness, assert_golden, audit_targets, audit_text_sizes, dump_display_list,
+    FakeHost, Harness, assert_golden, audit_targets, audit_text_sizes, dump_display_list,
 };
 use macon_ui::themes::Theme;
 use macon_ui::widgets::canvas::{Canvas, CanvasPaint};
@@ -1413,6 +1413,76 @@ fn the_host_caret_metrics_hook_drives_drawing_hit_testing_and_the_ime_area() {
     h.click_at(Point::new(x + 21.0, rect.origin.y + 10.0));
     h.type_text("X");
     assert_eq!(value(&h), "aXbc", "hit-test dùng cùng bản đo");
+}
+
+/// Codex u8b-r6 #2: thay bản đo con trỏ của `FakeHost` **sau** khung đầu rồi vẽ lại cùng chữ, cùng kiểu chữ: thế hệ chữ
+/// của host tăng nên bảng cũ (đo bằng bản đo cũ) không được dùng lại; vị trí con trỏ, vùng IME và hit-test theo bản đo
+/// mới.
+#[test]
+fn replacing_the_host_caret_metrics_after_a_frame_remeasures_the_same_text() {
+    let mut app = UiApp::new(Form::with_value("abc"));
+    let mut host = FakeHost::new();
+    let redraw = |app: &mut UiApp<Form>, host: &mut FakeHost, event: PlatformEvent| {
+        app.handle(event, host);
+        app.handle(PlatformEvent::RedrawRequested, host);
+    };
+    redraw(
+        &mut app,
+        &mut host,
+        PlatformEvent::Resized {
+            size: VIEWPORT,
+            scale_factor: 1.0,
+        },
+    );
+    let tab = |state| {
+        PlatformEvent::key(
+            Key::Named(NamedKey::Tab),
+            state,
+            false,
+            Modifiers::default(),
+        )
+    };
+    redraw(&mut app, &mut host, tab(ButtonState::Pressed));
+    redraw(&mut app, &mut host, tab(ButtonState::Released));
+    assert_eq!(app.runtime().focused(), Some(&name()));
+    let x = app
+        .layout()
+        .get(&name())
+        .expect("ô có trong cây")
+        .content
+        .origin
+        .x;
+    assert_eq!(host.ime_area().expect("vùng IME").origin.x, x + 3.0 * ADV);
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    host.set_caret_metrics(Wide(calls.clone()));
+    app.handle(PlatformEvent::RedrawRequested, &mut host);
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        1,
+        "đo lại một lần bằng bản đo mới"
+    );
+    assert_eq!(host.ime_area().expect("vùng IME").origin.x, x + 60.0);
+    // Hit-test theo bảng mới: 21 dp là gần ranh giới byte 1 (20 dp), không phải byte 3 (21 dp của bảng cũ).
+    let rect = app.layout().get(&name()).unwrap().rect;
+    let at = Point::new(x + 21.0, rect.origin.y + 10.0);
+    for event in [
+        PlatformEvent::PointerMoved { position: at },
+        PlatformEvent::PointerButton {
+            button: PointerButton::Primary,
+            state: ButtonState::Pressed,
+            position: at,
+        },
+        PlatformEvent::PointerButton {
+            button: PointerButton::Primary,
+            state: ButtonState::Released,
+            position: at,
+        },
+        PlatformEvent::TextInput("X".to_owned()),
+    ] {
+        redraw(&mut app, &mut host, event);
+    }
+    assert_eq!(app.app().value, "aXbc");
 }
 
 // ---------------------------------------------------------------------------------------------

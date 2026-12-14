@@ -82,14 +82,17 @@ pub trait UiHost {
     /// Thế hệ chữ của host (`Context::text_generation` của engine): giá trị **không trong suốt**, chỉ để so bằng/khác
     /// với lần đọc trước của cùng một host; đổi nghĩa là font hoặc họ generic đã đổi. `UiApp` đọc nó một lần mỗi sự
     /// kiện ([`UiApp::handle`]) và đưa vào khoá của canvas (K6, [`PaintInput::text_generation`]). Mặc định 0 (host
-    /// không đổi được font, như `FakeHost`).
+    /// không đổi được font). Host mà kết quả đo chữ hay đo con trỏ ([`UiHost::measure_text`], [`UiHost::caret_metrics`])
+    /// có thể đổi cho cùng chuỗi và kiểu chữ **phải** đổi giá trị này khi đó: `UiApp` chỉ đo lại theo nó (bảng vị trí con
+    /// trỏ của ô nhập được dùng lại khi chữ, kiểu chữ và thế hệ chữ không đổi). `FakeHost` tăng nó mỗi lần đổi bản đo.
     fn text_generation(&self) -> u64 {
         0
     }
     /// Đo vị trí con trỏ của ô nhập văn bản ([`TextInput`](crate::widgets::text_input::TextInput)) bằng bố cục chữ riêng
     /// của host (một bố cục mỗi chuỗi, đọc vị trí con trỏ tại mọi ranh giới grapheme). Mặc định `None`: `UiApp` đo theo
     /// đoạn như [`MeasureCaret`](crate::widgets::text_input::MeasureCaret) trên [`UiHost::measure_text`], có nhớ bề rộng
-    /// đoạn đã đo. `Context` của engine được ghim dùng mặc định (`Context` chưa có API bố cục chữ).
+    /// đoạn đã đo. `Context` của engine được ghim dùng mặc định (`Context` chưa có API bố cục chữ). Kết quả được dùng lại
+    /// giữa các khung khi chữ, kiểu chữ và [`UiHost::text_generation`] không đổi: đổi bản đo thì đổi cả thế hệ chữ.
     fn caret_metrics(&mut self) -> Option<&mut dyn CaretMetrics> {
         None
     }
