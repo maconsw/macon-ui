@@ -12,7 +12,8 @@
 //!   gạch chân tại con trỏ, cửa sổ gợi ý của IME nằm ngay dưới con trỏ; `on_change` chỉ in khi chữ được chốt;
 //! - IME tiếng Nhật: gõ "nihon", chọn chữ Hán; khung gợi ý theo con trỏ cả khi ô đã cuộn ngang;
 //! - Backspace xoá đúng một chữ (kể cả emoji ghép, chữ có dấu tổ hợp); Ctrl+←/→ nhảy theo từ; Shift chọn; Ctrl+A;
-//! - con trỏ nhấp nháy chỉ khi ô có focus và cửa sổ có focus (chuyển sang cửa sổ khác: con trỏ đứng yên, hiện);
+//! - con trỏ nhấp nháy chỉ khi ô có focus và cửa sổ có focus (chuyển sang cửa sổ khác: con trỏ **ẩn**, không nhấp nháy;
+//!   quay lại cửa sổ: con trỏ hiện ngay rồi nhấp nháy lại);
 //! - Enter ở ô "Tên" in `gửi`; nút "Mở hộp thoại" rồi Esc ở ô trong hộp thoại in `huỷ` (ô có `on_cancel`, hộp thoại
 //!   vẫn mở); bấm lên nền mờ thì đóng hộp thoại (`on_dismiss`); khi hộp thoại mở, gõ không tới ô nền.
 
