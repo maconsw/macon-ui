@@ -7,11 +7,13 @@
 //! - `text_area_bench` (`#[ignore]`): bấm giờ trên tài liệu 5.000 đoạn chữ Việt, ô 600 × 20 dòng, qua `Harness`: khung
 //!   đầu (`Resized` + layout + vẽ), gõ một chữ ở giữa tài liệu (sự kiện `TextInput` + khung vẽ lại), nhấn và kéo
 //!   (hit-test trên khung đã chốt, **không** vẽ lại, và kèm khung). Hai bản đo: `engine-measure` là đường mặc định của
-//!   `UiApp` với `TextSystem::measure` của engine (font hệ thống, đúng việc `Context::measure_text` làm; không có font
-//!   thì in `SKIPPED`) và `fixed` (`FixedAdvanceMeasure`, không font). In p50/p95/p99 và **assert** p50 của hàng
-//!   `engine-measure` ≤ ngân sách: gõ ≤ 4 ms, nhấn/kéo ≤ 1 ms, khung đầu ≤ 20 ms.
+//!   `UiApp` với `TextSystem::measure` của engine (font hệ thống, đúng việc `Context::measure_text` làm) và `fixed`
+//!   (`FixedAdvanceMeasure`, không font). In p50/p95/p99 và **assert** p50 của hàng `engine-measure` ≤ ngân sách: gõ
+//!   ≤ 4 ms, nhấn/kéo ≤ 1 ms, khung đầu ≤ 20 ms.
 //!
-//! Chạy bench: `cargo test --release -p macon-ui --test bench_text_area -- --ignored --nocapture`.
+//! Chạy bench: `cargo test --release -p macon-ui --test bench_text_area -- --ignored --nocapture`. Lệnh này **đòi font
+//! hệ thống**: hàng `fixed` chạy trước (không cần font), rồi thiếu font thì bench **panic** ("không có phông hệ thống:
+//! ngân sách engine không kiểm được"), không bao giờ báo đạt mà chưa kiểm ngân sách.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -189,14 +191,12 @@ impl TextMeasure for EngineMeasure {
     }
 }
 
-fn system_text() -> Option<TextSystem> {
-    match TextSystem::new() {
-        Ok(t) => Some(t),
-        Err(e) => {
-            println!("SKIPPED đo chữ thật: không có font hệ thống ({e})");
-            None
-        }
-    }
+/// Chữ của engine với font hệ thống. Không có font thì **panic**: bench chạy tường minh để kiểm ngân sách engine, nên
+/// thiếu font là kết quả không kiểm được chứ không phải "đạt".
+fn system_text() -> TextSystem {
+    TextSystem::new().unwrap_or_else(|e| {
+        panic!("không có phông hệ thống: ngân sách engine không kiểm được ({e})")
+    })
 }
 
 fn percentiles(mut samples: Vec<Duration>) -> (Duration, Duration, Duration) {
@@ -335,11 +335,10 @@ fn text_area_bench() {
         "TextArea bench: {PARAGRAPHS} đoạn, ô 600 × 20 dòng, qua Harness (đường đo mặc định của UiApp)"
     );
     run("fixed", &mut || Box::new(FixedAdvanceMeasure::default()));
-    if system_text().is_none() {
-        return;
-    }
+    // Thiếu font: panic ở đây (sau phần không cần font), không bao giờ "đạt" mà chưa kiểm ngân sách engine.
+    drop(system_text());
     let (first, typing, press, drag) = run("engine-measure", &mut || {
-        Box::new(EngineMeasure(TextSystem::new().expect("font hệ thống")))
+        Box::new(EngineMeasure(system_text()))
     });
     assert!(first <= 20.0, "khung đầu p50 {first:.3} ms > 20 ms");
     assert!(typing <= 4.0, "gõ p50 {typing:.3} ms > 4 ms");
