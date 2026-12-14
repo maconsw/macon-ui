@@ -48,8 +48,9 @@
 //! | `TabBar`: số tab, khoá hoặc thứ tự tab đổi; `min_width`, `max_width` | `LAYOUT \| PAINT` (hình học các tab trong node đổi; không phải `STRUCTURE`: tab không có `WidgetId` riêng) |
 //! | `TabBar.selected`; `Tab.label`, `Tab.status` (cả huy hiệu), `Tab.on_close`: `Some` ↔ `None` | `PAINT` (bề rộng tab không phụ thuộc nhãn hay huy hiệu) |
 //! | `Tab.on_select`, `Tab.on_close`: giá trị `Msg` khác | không bit nào (như `Button.on_press`) |
-//! | `TextInput.value`, `TextInput.placeholder` | `PAINT` (bề rộng ô không theo chữ: layout không đọc chúng) |
-//! | `TextInput.on_change` (closure khác), `on_submit`, `on_cancel` (`Some` ↔ `None` hay giá trị khác), `max_len` | không bit nào (chỉ dispatch và bước đồng bộ state đọc; hệ quả nhìn thấy được đi qua `WidgetState.edit`) |
+//! | `TextInput.value`, `TextInput.max_len` khi chữ **hiển thị** (`display_value`: loại ký tự điều khiển, cắt theo `max_len`) đổi; `TextInput.placeholder` | `PAINT` (bề rộng ô không theo chữ: layout không đọc chúng) |
+//! | `TextInput.value`, `max_len` mà chữ hiển thị không đổi (`max_len` 2 → `None` với `value = "ab"`) | không bit nào (cả hai đường vẽ chỉ đọc chữ hiển thị) |
+//! | `TextInput.on_change` (closure khác), `on_submit`, `on_cancel` (`Some` ↔ `None` hay giá trị khác) | không bit nào (chỉ dispatch đọc) |
 //! | `WidgetState.edit`, `WidgetState.text_scroll_x` | `PAINT` (chữ, con trỏ, vùng chọn, preedit, cuộn ngang trong ô; layout không đọc) |
 //! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
 //! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |
@@ -313,8 +314,9 @@ struct KindFacts<'a, Msg> {
     focusable: Option<bool>,
     /// Dữ liệu tab của `TabBar`; so bằng [`classify_tab_bar`].
     tab_bar: Option<&'a TabBar<Msg>>,
-    /// Chữ vẽ trong ô nhập văn bản (`value`, `placeholder`); đổi ⇒ `PAINT` (layout không đọc).
-    input_text: Option<(&'a str, &'a str)>,
+    /// Chữ vẽ trong ô nhập văn bản: chữ **hiển thị** (`TextInput::display_value`: `value` đã loại ký tự điều khiển và cắt
+    /// theo `max_len`, đúng chữ mà cả hai đường vẽ dùng) và `placeholder`; đổi ⇒ `PAINT` (layout không đọc).
+    input_text: Option<(std::borrow::Cow<'a, str>, &'a str)>,
     /// Dữ liệu của một hàng danh sách; so bằng [`classify_list_entry`].
     list_entry: Option<&'a ListEntry<Msg>>,
 }
@@ -428,10 +430,12 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
         }
         ElementKind::TextInput(input) => {
             // Destructure đủ: thêm trường vào `TextInput` thì phải quyết nó vào ô nào. `on_change` là `Callback` (so địa
-            // chỉ, mỗi `view` một closure mới) nên không cho bit; `on_submit`/`on_cancel` chỉ đổi phím ô giữ (dispatch);
-            // `max_len` chỉ đọc ở bước đồng bộ state, nên chữ bị cắt hiện ra qua `WidgetState.edit` (`PAINT`).
+            // chỉ, mỗi `view` một closure mới) nên không cho bit; `on_submit`/`on_cancel` chỉ đổi phím ô giữ (dispatch).
+            // `value` và `max_len` vào bit qua chữ **hiển thị** (`display_value`): đường `paint` công khai vẽ đúng chữ đó, nên
+            // đổi giới hạn mà chữ hiển thị đổi (`abcd`: 2 → 3 cho `ab` → `abc`) là `PAINT`, không đổi chữ hiển thị thì
+            // không bit nào. Ô cao cố định, rộng theo `Length`: không bao giờ `LAYOUT`.
             let TextInput {
-                value,
+                value: _,
                 on_change: _,
                 on_submit: _,
                 on_cancel: _,
@@ -446,7 +450,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 paint_key: None,
                 focusable: None,
                 tab_bar: None,
-                input_text: Some((value, placeholder)),
+                input_text: Some((input.display_value(), placeholder)),
                 list_entry: None,
             }
         }
@@ -1541,10 +1545,32 @@ mod tests {
                 text_input(|t| t.on_cancel(Msg::B)),
                 NONE,
             ),
+            // `max_len` không cắt `"v"`: chữ hiển thị không đổi, không bit nào.
             row(
                 "kind.text_input.max_len",
                 text_input(|t| t),
                 text_input(|t| t.max_len(3)),
+                NONE,
+            ),
+            // Codex u8b-r4: cùng `value = "abcd"`, giới hạn 2 → 3 đổi chữ hiển thị `ab` → `abc` (đường `paint` công khai
+            // vẽ đúng chữ đó): `PAINT`.
+            row(
+                "kind.text_input.max_len",
+                Element::text_input(TextInput::new("abcd", |_| Msg::A).max_len(2)),
+                Element::text_input(TextInput::new("abcd", |_| Msg::A).max_len(3)),
+                PAINT,
+            ),
+            row(
+                "kind.text_input.max_len",
+                Element::text_input(TextInput::new("abcd", |_| Msg::A).max_len(2)),
+                Element::text_input(TextInput::new("abcd", |_| Msg::A)),
+                PAINT,
+            ),
+            // Giá trị khác mà chữ hiển thị như nhau (ký tự điều khiển bị loại): không bit nào.
+            row(
+                "kind.text_input.value",
+                Element::text_input(TextInput::new("ab", |_| Msg::A)),
+                Element::text_input(TextInput::new("a\nb", |_| Msg::A)),
                 NONE,
             ),
         ]
