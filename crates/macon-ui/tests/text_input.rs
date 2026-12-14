@@ -84,6 +84,8 @@ struct Form {
     dismiss: bool,
     /// Sự kiện tới `on_platform_event` (để chứng minh đầu vào của ô không rò ra app).
     leaked: Vec<String>,
+    /// Chu kỳ nhấp nháy của theme (`None`: của `Theme::light`).
+    blink: Option<Duration>,
 }
 
 impl Default for Form {
@@ -106,6 +108,7 @@ impl Default for Form {
             dialog_cancel: false,
             dismiss: true,
             leaked: Vec::new(),
+            blink: None,
         }
     }
 }
@@ -142,6 +145,14 @@ impl Ui for Form {
             Msg::Ok => self.oks += 1,
             Msg::Blur | Msg::FocusName => {}
         }
+    }
+
+    fn theme(&self) -> Theme {
+        let mut theme = Theme::light();
+        if let Some(period) = self.blink {
+            theme.motion.caret_blink = period;
+        }
+        theme
     }
 
     fn on_message(&mut self, msg: Msg, cx: &mut UiCx<'_>) {
@@ -877,6 +888,42 @@ fn typing_restarts_the_blink_visible_and_never_leaks_timers() {
         h.advance(blink() / 2);
     }
     named(&mut h, NamedKey::ArrowLeft, false, false);
+    assert_eq!(h.host().pending_timers(), 1);
+}
+
+/// Codex u8b-r5 #3: theme đổi chu kỳ nhấp nháy từ một giá trị dương sang giá trị dương khác khi cùng ô giữ focus: hẹn
+/// đang chờ theo chu kỳ cũ bị huỷ và hẹn lại theo chu kỳ mới (đồng hồ giả của `FakeHost`), luôn đúng một hẹn.
+#[test]
+fn a_theme_with_a_new_positive_blink_period_reschedules_the_pending_blink() {
+    let (slow, fast) = (Duration::from_millis(800), Duration::from_millis(100));
+    let mut h = focused(Form {
+        value: "ab".to_owned(),
+        blink: Some(slow),
+        ..Form::default()
+    });
+    assert_eq!(h.host().pending_timers(), 1);
+    assert!(dump(&h).contains(CARET));
+    // Chậm → nhanh: sau một chu kỳ nhanh (trước hạn 800 ms của hẹn cũ) con trỏ đã đổi pha.
+    h.app_mut().blink = Some(fast);
+    h.render();
+    assert_eq!(h.focused(), Some(name()));
+    assert_eq!(h.host().pending_timers(), 1, "hẹn cũ đã huỷ: đúng một hẹn");
+    h.advance(fast);
+    assert!(!dump(&h).contains(CARET), "nhấp nháy theo chu kỳ mới");
+    h.advance(fast);
+    assert!(dump(&h).contains(CARET));
+    assert_eq!(h.host().pending_timers(), 1);
+    // Nhanh → chậm: hẹn 100 ms đang chờ bị thay; 200 ms sau vẫn chưa đổi pha, tới 800 ms mới đổi.
+    h.app_mut().blink = Some(slow);
+    h.render();
+    assert_eq!(h.host().pending_timers(), 1);
+    h.advance(fast * 2);
+    assert!(dump(&h).contains(CARET), "chu kỳ chậm: chưa đổi pha");
+    h.advance(slow - fast * 2);
+    assert!(
+        !dump(&h).contains(CARET),
+        "đổi pha đúng hạn của chu kỳ chậm"
+    );
     assert_eq!(h.host().pending_timers(), 1);
 }
 

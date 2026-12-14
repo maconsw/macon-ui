@@ -820,7 +820,7 @@ where
 
     /// Cuối mỗi `handle`/`post`: đồng bộ con trỏ nhấp nháy với ô nhập đang focus và focus của cửa sổ
     /// (`CaretBlink::sync`): hẹn cũ bị huỷ ở host **trước** khi hẹn mới được tạo, nên không bao giờ có quá một hẹn nhấp
-    /// nháy. (Preedit của ô mất focus bị huỷ ngay lúc focus đổi, ở `UiRuntime::set_focus`, không ở đây.)
+    /// nháy; chu kỳ đọc từ theme của khung đã dựng, và hẹn đang chờ theo chu kỳ khác được hẹn lại (Codex u8b-r5 #3). (Preedit của ô mất focus bị huỷ ngay lúc focus đổi, ở `UiRuntime::set_focus`, không ở đây.)
     fn sync_caret(&mut self, host: &mut dyn UiHost) {
         let focused = dispatch::focused_text_input(&self.index, &self.runtime);
         let reset = std::mem::take(&mut self.caret_reset);

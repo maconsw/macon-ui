@@ -1121,12 +1121,16 @@ pub(crate) fn respond<Msg: Clone>(
 // Nhấp nháy
 // ---------------------------------------------------------------------------------------------
 
-/// Máy trạng thái của con trỏ: ô đang focus (`owner`), hẹn giờ nhấp nháy và pha hiện/ẩn. Bất biến sau mỗi lần
-/// [`CaretBlink::sync`]: có hẹn **khi và chỉ khi** có ô đang focus, cửa sổ có focus, chu kỳ khác 0 và host nhận hẹn.
+/// Máy trạng thái của con trỏ: ô đang focus (`owner`), hẹn giờ nhấp nháy (cùng chu kỳ đã dùng để đặt nó) và pha hiện/ẩn.
+/// Bất biến sau mỗi lần [`CaretBlink::sync`]: có hẹn **khi và chỉ khi** có ô đang focus, cửa sổ có focus, chu kỳ khác 0
+/// và host nhận hẹn; hẹn đang chờ luôn được đặt theo **chu kỳ hiện tại** (theme đổi chu kỳ thì hẹn cũ bị huỷ và hẹn lại,
+/// Codex u8b-r5 #3).
 #[derive(Debug, Clone)]
 pub(crate) struct CaretBlink {
     owner: Option<WidgetId>,
     timer: Option<TimerId>,
+    /// Chu kỳ mà hẹn đang chờ (`timer`) được đặt theo; ghi ở `sync` khi nó xin hẹn. Chỉ có nghĩa khi `timer` là `Some`.
+    period: Duration,
     visible: bool,
 }
 
@@ -1135,6 +1139,7 @@ impl Default for CaretBlink {
         Self {
             owner: None,
             timer: None,
+            period: Duration::ZERO,
             visible: true,
         }
     }
@@ -1169,7 +1174,9 @@ impl CaretBlink {
     }
 
     /// Đồng bộ với ô đang focus `focused` (ô `TextInput` không vô hiệu, `None` nếu không có), trạng thái focus của cửa
-    /// sổ, chu kỳ `period` và cờ `reset` (vừa có sửa chữ hay di chuyển con trỏ: về pha "hiện", hẹn lại từ đầu).
+    /// sổ, chu kỳ `period` và cờ `reset` (vừa có sửa chữ hay di chuyển con trỏ: về pha "hiện", hẹn lại từ đầu). Hàm
+    /// chuyển **duy nhất** của hẹn nhấp nháy: hẹn đang chờ đặt theo chu kỳ khác `period` (theme đổi chu kỳ, kể cả từ
+    /// dương sang dương khác, khi cùng ô giữ focus) được xử lý như `reset`: trả hẹn cũ để huỷ **trước** khi xin hẹn mới.
     pub(crate) fn sync(
         &mut self,
         focused: Option<WidgetId>,
@@ -1184,6 +1191,10 @@ impl CaretBlink {
             self.owner = focused;
             reset = true;
         }
+        // Hẹn đang chờ theo chu kỳ cũ: hẹn lại theo chu kỳ mới.
+        if self.timer.is_some() && self.period != period {
+            reset = true;
+        }
         let active = self.owner.is_some() && window_focused && !period.is_zero();
         if !active || reset {
             out.cancel = self.timer.take();
@@ -1191,6 +1202,9 @@ impl CaretBlink {
             self.visible = true;
         }
         out.schedule = active && self.timer.is_none();
+        if out.schedule {
+            self.period = period;
+        }
         out
     }
 
@@ -1568,6 +1582,30 @@ mod tests {
         b.scheduled(Some(timer(3)));
         let out = b.sync(None, true, period, false);
         assert!(out.cancel.is_some() && !out.schedule);
+    }
+
+    /// Codex u8b-r5 #3: hẹn đang chờ nhớ chu kỳ của nó; chu kỳ đổi từ dương sang dương khác khi cùng ô giữ focus thì hẹn
+    /// cũ bị trả để huỷ và hẹn mới được xin (một lần chuyển), không thì không đổi gì.
+    #[test]
+    fn a_new_positive_period_reschedules_the_pending_blink() {
+        let (slow, fast) = (Duration::from_millis(800), Duration::from_millis(100));
+        let a = WidgetId::root().positional_child(0);
+        let mut b = CaretBlink::default();
+        assert!(b.sync(Some(a.clone()), true, slow, false).schedule);
+        b.scheduled(Some(timer(0)));
+        assert!(
+            !b.sync(Some(a.clone()), true, slow, false).schedule,
+            "cùng chu kỳ: giữ hẹn"
+        );
+        let out = b.sync(Some(a.clone()), true, fast, false);
+        assert_eq!(out.cancel, Some(timer(0)), "chu kỳ đổi: huỷ hẹn cũ");
+        assert!(out.schedule, "rồi hẹn theo chu kỳ mới");
+        b.scheduled(Some(timer(1)));
+        assert!(!b.sync(Some(a.clone()), true, fast, false).schedule);
+        // Đổi lại: cũng hẹn lại.
+        let out = b.sync(Some(a), true, slow, false);
+        assert_eq!(out.cancel, Some(timer(1)));
+        assert!(out.schedule);
     }
 
     /// Tách cục bộ cho đúng kết quả của phép tách cả chuỗi tại mọi byte: dấu tổ hợp (cả chuỗi dài), cờ (cặp ký hiệu
