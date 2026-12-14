@@ -15,16 +15,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use macon_ui::app::UiCx;
 use macon_ui::components::Element;
 use macon_ui::engine::display_list::{DisplayList, Primitive};
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton};
 use macon_ui::engine::platform::PlatformEvent;
+use macon_ui::engine::scheduler::TimerId;
 use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::Length;
-use macon_ui::runtime::Ui;
+use macon_ui::runtime::{EventFlow, KeyPress, Ui};
 use macon_ui::testing::{Harness, assert_golden, dump_display_list};
+use macon_ui::themes::Theme;
 use macon_ui::widgets::text_area::{TextArea, Wrap};
 use macon_ui::widgets::text_input::CaretMetrics;
 
@@ -1134,6 +1137,66 @@ fn the_caret_blinks_only_while_focused() {
     h.key(NamedKey::Tab);
     assert_eq!(h.focused(), Some(ok_button()));
     assert_eq!(h.host().pending_timers(), 0, "rời ô thì huỷ hẹn");
+}
+
+/// App một ô nhiều dòng: ở lần nhấn phím đầu (trước khi Tab đặt focus và hẹn nhấp nháy được xin) hẹn một giờ của chính
+/// nó cùng hạn với hẹn nhấp nháy; khi giờ đó bắn thì bỏ focus. Ghi mọi `Timer` tới `on_platform_event`.
+#[derive(Default)]
+struct BlurOnTimer {
+    own: Option<TimerId>,
+    seen: Vec<TimerId>,
+}
+
+impl Ui for BlurOnTimer {
+    type Msg = String;
+
+    fn update(&mut self, _: String) {}
+
+    fn on_key(&mut self, _: &KeyPress, cx: &mut UiCx<'_>) -> EventFlow {
+        if self.own.is_none() {
+            self.own = cx.set_timer_after(Theme::light().motion.caret_blink).ok();
+        }
+        EventFlow::Continue
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+        if let PlatformEvent::Timer(id) = event {
+            self.seen.push(*id);
+            if Some(*id) == self.own {
+                cx.blur();
+            }
+        }
+        EventFlow::Continue
+    }
+
+    fn view(&self) -> Element<String> {
+        Element::stack(vec![
+            Element::column(vec![
+                Element::text_area(TextArea::new("ab\ncd", |s| s))
+                    .with_key("doc")
+                    .width(Length::Fixed(WIDTH)),
+            ])
+            .with_key("main"),
+        ])
+    }
+}
+
+/// Hẹn của app và hẹn nhấp nháy đến hạn cùng lúc (`Harness` lấy cả lô rồi mới giao): giờ của app bỏ focus, lần đồng bộ
+/// huỷ hẹn nhấp nháy đã bắn; sự kiện muộn của hẹn đó bị UI tiêu thụ (đường huỷ duy nhất qua bộ ghi hẹn), không tới app.
+#[test]
+fn a_blink_timer_fired_in_the_same_batch_as_a_blur_never_reaches_the_app() {
+    let mut h = Harness::new(BlurOnTimer::default(), VIEWPORT);
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(doc()));
+    let own = h.app().own.expect("app đã hẹn giờ");
+    assert_eq!(h.host().pending_timers(), 2, "giờ của app và hẹn nhấp nháy");
+    h.advance(Theme::light().motion.caret_blink);
+    assert_eq!(h.focused(), None, "giờ của app đã bỏ focus");
+    assert_eq!(h.app().seen, vec![own], "hẹn nhấp nháy đã huỷ bị tiêu thụ");
+    assert_eq!(h.host().pending_timers(), 0);
+    h.key(NamedKey::Tab);
+    assert_eq!(h.host().pending_timers(), 1);
+    assert_eq!(h.app().seen.len(), 1);
 }
 
 // ---------------------------------------------------------------------------------------------
