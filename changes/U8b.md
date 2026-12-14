@@ -41,7 +41,7 @@ Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
   focus hiện từ đầu chuỗi.
 - **Vùng IME**: sau mỗi lần vẽ, hộp con trỏ của ô đang focus (1 dp × một dòng) cắt vào vùng thấy được của chữ, vào clip
   của tổ tiên và vào cửa sổ được báo bằng `set_ime_cursor_area` khi khác vùng host đang giữ. Con trỏ không thấy được (ô bị
-  cuộn khuất một phần, ô rộng hơn cửa sổ) thì là hộp rỗng tại điểm gần nhất trong vùng thấy được. Luôn hữu hạn.
+  cuộn khuất một phần, ô rộng hơn cửa sổ) thì là hộp rỗng tại điểm gần nhất trong vùng thấy được. Luôn hữu hạn và trong cửa sổ, kể cả khi vùng nội dung của ô nằm hẳn ngoài cửa sổ (viền còn thấy): khi đó cửa sổ thắng clip tổ tiên (`text_input::ime_bounds`).
 - **Nhấp nháy**: một hẹn giờ nội bộ (`set_timer_after(theme.motion.caret_blink)`) **khi và chỉ khi** có ô đang focus (không
   vô hiệu) và cửa sổ có focus; đồng bộ ở cuối mỗi `handle`/`post`. Hẹn cũ bị huỷ ở host **trước** khi hẹn mới được tạo (đổi
   chủ, sửa chữ, di chuyển con trỏ: con trỏ hiện lại ngay). Nhấp nháy chỉ vẽ lại, không dựng lại `view`. Host từ chối hẹn
@@ -90,6 +90,8 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
 | 5 | Bản đo dựa trên `measure_text` có thể bỏ khoảng trắng cuối: con trỏ sau dấu cách không đi | `MeasureCaret` đo tiền tố kết thúc bằng khoảng trắng kèm chữ mốc rồi trừ | `measure_caret_counts_trailing_spaces_and_hit_tests_to_the_nearest_boundary` |
 | r1-1 | Đường `paint` công khai (không có state soạn thảo) vẽ `spec.value` thô: bỏ qua việc `TextEditState::new` lọc ký tự điều khiển và `with_max_len` cắt, nên `value = "abcd"`, `max_len(2)` vẫn vẽ `"abcd"` (hai đường cho một việc, một đường bỏ qua quy tắc) | MỘT quy tắc chữ hiển thị, `text_edit::normalized` (loại ký tự điều khiển rồi cắt theo grapheme, mượn khi không đổi gì): `TextEditState::{new, set_text, with_max_len}` và `TextInput::display_value` (đường `paint` công khai) đều gọi nó; chỉ `paint` đọc `value`, qua `display_value`. Giá trị rỗng sau chuẩn hoá hiện chữ gợi ý ở cả hai đường | `tests/text_input_paint.rs`: `direct_paint_hides_control_characters`, `direct_paint_truncates_to_max_len`, `truncation_never_splits_a_grapheme` (NFD tiếng Việt, ZWJ, cờ), `controls_are_stripped_before_counting_graphemes`, `a_value_that_normalises_to_nothing_shows_the_placeholder`, `direct_paint_and_uiapp_draw_the_same_text_and_colors`, `random_specs_draw_the_same_text_and_colors_on_both_paths`; `text_input_model.rs` (`direct_paint_matches_uiapp` mỗi bước); unit `normalized_is_what_the_state_keeps_and_borrows_when_nothing_changes`; đột biến R1a |
 | r1-2 | Ô cho đổi nền (`.surface(..)`) nhưng chữ và con trỏ luôn `on_surface`, bỏ qua `.color(..)`: nền `Primary` sáng #1A56DB mang chữ #1C1C1C | Màu theo nền hiệu lực của ô (`Painter::backdrop_over(nền riêng, nền tổ tiên)`, nền riêng mặc định `surface`) và `Painter::text_color_over`, cùng hàm với `Label`/`Button` (không có quy tắc thứ hai; `Label` cũng dùng `backdrop_over`): chữ, con trỏ, gạch chân = `.color(..)` nếu có, không thì màu "trên" nền (`on_color_over`). Chữ gợi ý: `text_secondary` trên `background`/`surface`/`surface_variant`, màu "trên" nền trên `Primary`/`Selection` (theme không có token chữ phụ cho hai nền đó). Viền: `outline` trên ba nền thường, màu "trên" nền trên hai nền kia. Vùng chọn: `selection` trên ba nền thường, màu "trên" nền ở alpha `state_layers.pressed` trên hai nền kia. Cùng một hàm `text_input::paint` cho hai đường nên màu không thể lệch | `text_input_paint.rs`: `text_color_follows_the_effective_surface_like_a_label` (so với chữ của `Label` trên cùng nền, 6 nền × 2 theme × 2 đường), `text_on_a_primary_input_uses_on_primary`, `an_explicit_color_wins_on_both_paths`, `placeholder_follows_the_effective_surface`, `caret_selection_and_border_follow_the_effective_surface`, `the_preedit_underline_follows_the_effective_surface`, `a_disabled_input_fades_text_and_border_once`, `contrast_audit_passes_on_every_surface_and_both_paths` (`audit_text_contrast`); K-row: 4 hàng `style.color`/`style.surface` của `TextInput` trong `invalidation.rs` (PAINT); đột biến R1b-R1f |
+| r2-1 | `bounds = intersect(clip hoặc nội dung, cửa sổ)` dùng giao giữ `max` của hai gốc kể cả khi hai hình **rời nhau**: ô còn viền trong cửa sổ nhưng vùng nội dung bắt đầu sau mép phải (x = 403, cửa sổ rộng 400) cho `bounds` rỗng tại x = 403; `ime_area` kẹp con trỏ vào chính `bounds` nên báo vùng IME **ngoài cửa sổ**. Cùng giao ấy được chép ở ba nơi (`layouts`, `styles`, `tabs`) | MỘT phép giao, `layouts::intersect`: giao rỗng có kích thước 0 theo trục rời nhau và gốc là điểm của hình **thứ nhất** gần hình thứ hai nhất (luôn nằm trong hình thứ nhất); hai bản chép ở `styles.rs` và `tabs.rs` bị xoá, dùng chung. Chính sách vùng IME (`text_input::ime_bounds`, ghi ở rustdoc): `bounds` = `intersect(cửa sổ, clip tổ tiên hoặc vùng nội dung)`; hai hình rời nhau thì **cửa sổ thắng**: hộp rỗng tại điểm của cửa sổ gần vùng đó nhất, nên vùng IME luôn hữu hạn và trong cửa sổ, và trong clip tổ tiên mỗi khi giao khác rỗng. Hit-test, clip, tab đổi hành vi **chỉ ở gốc của hình rỗng** (hình rỗng không chứa điểm nào, `Rect::contains` nửa mở) | unit (`widgets/text_input.rs`): `ime_bounds_of_a_region_disjoint_from_the_window_is_a_point_in_the_window` (phải, trái, dưới, trên, hai chéo), `ime_area_of_content_outside_the_window_stays_in_the_window` (5 vùng × 6 vị trí con trỏ), `intersect_of_disjoint_rects_is_an_empty_rect_inside_the_first`; `tests/text_input.rs`: `an_input_whose_content_is_outside_the_window_keeps_the_ime_area_inside_the_window` (viền thò vào 1–8 dp, nội dung ngoài; có và không có `ScrollView` tổ tiên); `tests/text_input_model.rs`: `random_trees_with_inputs_beside_the_window_keep_the_ime_area_in_the_window` (160 cây ngẫu nhiên × 40 bước: cửa sổ, lệch ngang/dọc, ô trong/ngoài `ScrollView`; đòi có đủ ô focus được mà nội dung ngoài cửa sổ); đột biến R2a |
+| r2-2 | `examples/form.rs` và `tests/text_input.rs` đòi kiểm Telex, Unikey, IME Nhật trên cửa sổ thật, mà các test chỉ đưa sự kiện giả lập; không có bằng chứng IME thật | Không sửa mã: sửa **lời**. Ví dụ, đầu `tests/text_input.rs`, rustdoc của `TextInput`, test `telex_preedit_...` và mục "Chưa kiểm" ghi rõ "đã kiểm bằng giả lập sự kiện; chưa kiểm bằng IME thật"; việc kiểm là mục "U8b TextInput" của `MANUAL-CHECKS.md` (PM), **chờ kiểm tay ban đêm**. Không câu nào khẳng định IME thật hoạt động | không có test (việc cần người ngồi máy); đã rà `grep Telex\|Unikey\|Nhật\|IME thật` trên `crates`, `changes`, `docs` |
 
 ## Quyết định (lệch đặc tả, cần PM xem)
 
@@ -132,6 +134,8 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
   focus, modal), 160 kịch bản × 60 bước, SplitMix64 hạt cố định; so chuỗi đã chốt, số `on_change`, chữ đang vẽ, vùng IME
   sau **mỗi** bước. Thao tác: gõ phím, chữ độc lập, preedit có/không con trỏ, huỷ preedit (rỗng, `ImeDisabled`),
   Backspace, Delete, ←/→/Home/End ± Shift, Ctrl+A, app đổi giá trị giữa chừng, rời ô và quay lại, mở modal và đóng bằng Esc.
+- `tests/text_input_model.rs`: thêm (r2) `random_trees_with_inputs_beside_the_window_keep_the_ime_area_in_the_window`: 160 cây ngẫu nhiên
+  (cửa sổ, lệch ngang/dọc, ô trong/ngoài `ScrollView`) × 40 bước, vùng IME hữu hạn và trong cửa sổ sau mỗi bước.
 - `tests/text_input_paint.rs` (15 test, sửa r1): hai đường vẽ (`paint` công khai không có state soạn thảo, và `UiApp`) cho
   cùng chữ và màu: ký tự điều khiển, `max_len` ở ranh giới grapheme (NFD tiếng Việt, ZWJ, cờ), màu chữ/gợi ý/con trỏ/gạch
   chân/vùng chọn/viền theo nền hiệu lực trên 6 nền × 2 theme, `.color(..)` tường minh, vô hiệu mờ đúng một lần, audit
@@ -165,6 +169,12 @@ Sửa r1 (home1, mỗi đột biến chạy `--test text_input_paint --test text
 | R1e | viền luôn `outline`, vùng chọn luôn `selection` | 2 |
 | R1f | nền hiệu lực luôn là nền tổ tiên (bỏ nền riêng của ô) | 7 |
 
+Sửa r2 (home1, đột biến chạy `--lib --test text_input --test text_input_model`, rồi hoàn lại):
+
+| # | Đột biến | Test đỏ |
+|---|---|---|
+| R2a | `layouts::intersect` trở lại giao cũ (gốc = `max` của hai gốc, kể cả khi rời nhau) | 5: ba unit (`ime_bounds_of_a_region_disjoint_from_the_window_is_empty_inside_the_window`, `ime_area_of_content_outside_the_window_stays_in_the_window`, `intersect_of_disjoint_rects_is_an_empty_rect_inside_the_first`), `an_input_whose_content_is_outside_the_window_keeps_the_ime_area_inside_the_window`, `random_trees_with_inputs_beside_the_window_keep_the_ime_area_in_the_window` (kịch bản 5: vùng IME ở x = 175 trong cửa sổ rộng 173) |
+
 ## Hiệu năng (bench `text_input_bench`, release, home1)
 
 Cách đo: `cargo test --release -p macon-ui --test bench_text_input -- --ignored --nocapture`. Mỗi mẫu là một lần gõ
@@ -197,8 +207,10 @@ ban đêm** / sau E-TXT1.
 
 ## Chưa kiểm
 
-- Gõ bằng IME thật (Telex của Microsoft, Unikey, IME tiếng Nhật) trên cửa sổ thật với `cargo run -p macon-ui --example
-  form`: đã ghi vào `MANUAL-CHECKS.md` của PM, **chưa chạy**. Các test IME ở đây dùng chuỗi sự kiện tổng hợp theo hợp đồng
-  của engine (`Key.text`, `ImePreedit`, `TextInput`), không phải IME thật.
+- **IME thật: CHƯA kiểm.** Telex của Microsoft, Unikey (Telex, Unicode dựng sẵn) và IME tiếng Nhật trên cửa sổ thật với `cargo run -p
+  macon-ui --example form`: cần người ngồi máy; mục "U8b TextInput" trong `MANUAL-CHECKS.md` của PM, **chờ kiểm tay ban đêm**.
+  Các test IME ở đây **đã kiểm bằng giả lập sự kiện; chưa kiểm bằng IME thật**: chuỗi sự kiện tổng hợp theo hợp đồng của
+  engine (`Key.text`, `ImePreedit`, `TextInput`) đi qua `Harness`/`FakeHost`. Không có bằng chứng nào về hành vi của IME thật
+  hay về vị trí khung gợi ý IME trên màn hình thật (chỉ kiểm giá trị `set_ime_cursor_area` mà `FakeHost` nhận).
 - Vị trí con trỏ với font thật (khoảng trắng cuối, kerning, dấu tổ hợp): chỉ thử với bản đo giả.
 - Phần GPU của bench: chờ chạy ban đêm.

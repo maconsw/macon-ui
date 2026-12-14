@@ -2,6 +2,11 @@
 //!
 //! Chạy: `cargo run -p macon-ui --example form`. Thông điệp in ra cửa sổ dòng lệnh.
 //!
+//! **Trạng thái kiểm: CHƯA kiểm bằng IME thật.** Các test của `TextInput` đã kiểm bằng giả lập sự kiện (chuỗi
+//! `Key.text`, `ImePreedit`, `TextInput` theo hợp đồng của engine, qua `Harness`/`FakeHost`); chưa có kết quả nào từ
+//! Telex, Unikey hay IME tiếng Nhật trên cửa sổ thật. Việc đó cần người ngồi máy: mục "U8b TextInput" trong
+//! `MANUAL-CHECKS.md` của PM, **chờ kiểm tay ban đêm**. Không coi hành vi IME thật là đã được xác nhận.
+//!
 //! Danh sách kiểm tay (ghi kết quả vào MANUAL-CHECKS của PM):
 //! - gõ "Việt Nam" bằng Telex của Microsoft, rồi bằng Unikey (Telex, bảng mã Unicode dựng sẵn): chữ đang soạn hiện
 //!   gạch chân tại con trỏ, cửa sổ gợi ý của IME nằm ngay dưới con trỏ; `on_change` chỉ in khi chữ được chốt;
