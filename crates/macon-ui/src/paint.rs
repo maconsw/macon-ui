@@ -292,7 +292,7 @@ pub(crate) fn paint_frames<Msg>(
                 }
                 ElementKind::List => panel::paint_surface(&mut painter, &ctx, 0.0),
                 ElementKind::ListEntry(entry) => {
-                    list::paint_entry(&mut painter, &ctx, entry, input.row_texts);
+                    list::paint_entry(&mut painter, &ctx, entry, (input.row_texts, i));
                     None
                 }
             };

@@ -1350,19 +1350,21 @@ where
         )
     }
 
-    /// Ngay trước khi vẽ: số đo chữ thật của mọi hàng danh sách thấy được (`list::measure_rows`), bằng **cùng** bản đo con
-    /// trỏ với ô nhập (`with_caret_metrics`), khoá theo thế hệ chữ và scale của UI. Chuỗi đã có không được đo lại.
+    /// Ngay trước khi vẽ: hình học của mọi hàng danh sách thấy được (`list::measure_rows`), cùng scale với lần vẽ, đo mọi
+    /// chuỗi nó cần bằng **cùng** bản đo con trỏ với ô nhập (`with_caret_metrics`), khoá theo thế hệ chữ và scale của UI.
+    /// Chuỗi đã có không được đo lại; vẽ dùng đúng hình học này.
     fn measure_list_rows(&mut self, host: &mut dyn UiHost) {
         let Some(tree) = &self.tree else {
             return;
         };
         let (layout, theme, texts) = (&self.layout, &self.theme, &mut self.row_texts);
-        texts.begin(self.text_generation, self.scale);
+        let scale = self.scale;
+        texts.begin(self.text_generation, scale);
         with_caret_metrics(
             host,
             &mut self.segment_widths,
             self.text_generation,
-            |metrics| list::measure_rows(tree, layout, theme, texts, metrics),
+            |metrics| list::measure_rows(tree, layout, (theme, scale), texts, metrics),
         );
         texts.finish();
     }
