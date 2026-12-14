@@ -197,7 +197,7 @@ Mutation M18–M22 (dưới) đưa lại từng nguồn chưa chốt và đều 
   lại của oracle vẽ `TextArea` không khung (mỗi đoạn một dòng, không con trỏ) và khác danh sách đã gửi host; mọi ca có ô
   nhiều dòng sẽ dừng ở assert "vết vẽ khác khung đã vẽ" (merge chỉ thêm khung vùng vào `paint_tree`).
 
-## Mutation (M1–M34: 33 bị giết, M30 sống vì tương đương)
+## Mutation (M1–M34, N1–N9: 42 bị giết, M30 sống vì tương đương)
 
 Áp từng mutation bằng script trên **bản sao ngoài worktree** (không commit), chạy `cargo test -p macon-ui --lib --
 invalidation_model retained_model` và `--test invalidation_counts` trên home1. Riêng test fuzz giết cả 10.
@@ -300,6 +300,36 @@ test ở bảng trên (thêm `a_frame_drawn_from_a_stale_layout…` ở M4, M7, 
 | M32 (#1) `relayout` thành công không tắt cờ | mốc (A–G) (C3) |
 | M33 (#3) `set_text_scroll_x` ghi trùng nút đã có mục | `text_frame_sources…` (hai lần chép) |
 | M34 (#3) `set_text_scroll_x` coi mọi nút là đã có mục | `text_frame_sources…` (bit muộn một khung) |
+
+### Chạy lại M1–M34 và mutation mới (tích hợp `TextArea`, u-r2-ta)
+
+Cùng `run.sh`; `mutate.py` thêm N1–N9, bản sao `git archive` ngoài worktree của `d38fa78`, cùng lệnh test trên home1. Mẫu
+của năm mutation sửa theo mã mới, cùng ý nghĩa: M14 (`set_text_scroll_x` không ghi mục: bỏ lời gọi `queue_painted`), M25
+(`mem::take` chỉ ở `commit_painted`: `discard_painted` giờ cũng rút bằng `drain`), M27 (nhánh lỗi chốt khung chữ chờ, khung
+vùng vẫn rỗng), M33 (`queue_painted` bỏ qua cờ `queued`: ghi trùng), M34 (`queue_painted` không bao giờ ghi mục). Bản gốc
+trước và sau loạt chạy: 29 + 1 test xanh. Cả 43 mutation áp được (đúng một chỗ khớp, kiểm trước bằng một script đếm chỉ
+đọc). M1–M34: 33 **bị giết**, mỗi cái bởi ít nhất các test ở các bảng trên (thêm các test mới của ô nhiều dòng ở M4–M8,
+M11, M12, M14, M17, M23, M28, M29, M31, M33, M34); M30 sống (tương đương, như trên). Mới:
+
+| Mutation | Test đỏ |
+|---|---|
+| N1 `set_text_scroll_y` không ghi nút vào `unpainted` | `area_frame_sources…` (ô cao hơn), `state_written_after_the_seal…`, fuzz ô nhiều dòng |
+| N2 `seal_invalidation` bỏ khung vùng (`if false && area_changed`) | `area_frame_sources…`, fuzz ô nhiều dòng |
+| N3 vẽ lỗi vẫn chốt khung vùng chờ | `a_failed_paint_drops_the_painted_area_frames` |
+| N4 `set_area_caret` không ghi nút vào `unpainted` | `state_written_after_the_seal…` (chỉ test mức runtime: xem "Chưa kiểm") |
+| N5 `AreaFrame::differs_outside_state` bỏ độ lệch dọc | `area_frame_sources…` (ô cao hơn: độ lệch kẹp không có `PAINT`) |
+| N6 `AreaFrame::differs_outside_state` bỏ pha nhấp nháy | `area_frame_sources…`, fuzz ô nhiều dòng |
+| N7 `seal_frame_bits` ghi mục bỏ qua cờ (trùng với mục của setter ghi trước chốt bit) | `state_written_after_the_seal…`, `area_frame_sources…`, `a_failed_paint_drops_the_painted_area_frames`, `an_area_drawn_from_a_stale_layout…`, fuzz ô nhiều dòng |
+| N8 `discard_painted` không tắt cờ (nút kẹt "đã có mục", mốc không bao giờ chốt lại) | `state_written_after_the_seal…`, `the_frame_after_a_failed_paint…`, `a_failed_paint_drops_the_painted_area_frames`, `an_area_drawn_from_a_stale_layout…`, `a_frame_drawn_from_a_stale_layout…`, cả hai fuzz |
+| N9 `paint_tree` không nhận khung vùng (ô vẽ không khung) | `area_frame_sources…`, `a_failed_paint_drops_the_painted_area_frames`, `an_area_drawn_from_a_stale_layout…`, fuzz ô nhiều dòng |
+
+Bằng chứng "đỏ trước khi sửa": các test mới chạy trên `847dc1b` (merge của PM) cộng **chỉ** sửa `paint_trace` (không có
+nó, mọi ca có ô nhiều dòng dừng ở "vết vẽ khác khung đã vẽ"): 15 + 3 đỏ. `area_frame_sources…` đỏ ở bước "ô cao hơn" (0 lần
+chép: độ lệch ghi sau vẽ không vào mốc); `state_written_after_the_seal…` đỏ ở `text_scroll_x: hai lần ghi, một mục` (2
+lần chép: phép đoán `state != painted` của `set_text_scroll_x` cũ ghi trùng khi setter chạy trước chốt bit, đúng đường
+của con lăn và `text_area::respond` nếu `set_text_scroll_y`/`set_area_caret` dùng cùng phép đoán); fuzz ô nhiều dòng đỏ ở
+seed 0 bước 19 (nhịp nháy: "lệnh vẽ đổi, hình học không đổi, thiếu PAINT" trên ô). `a_failed_paint_drops_the_painted_area_frames`
+và `an_area_drawn_from_a_stale_layout…` xanh ngay (đường lỗi đã đúng sau merge; chúng giết N3, N7–N9).
 
 ## Số đo (ngân sách: classify không làm chậm dựng lại cây không đổi quá 10%)
 
@@ -462,5 +492,7 @@ Cách đo lại (máy không có tiến trình nặng khác; ghi `cat /proc/load
 - `WidgetState` so bằng `PartialEq` dẫn xuất: một `f32` `NaN` trong state (ví dụ `AreaCaret::goal_x` nếu bản đo của host
   trả `NaN`) làm state khác mốc mãi, nên ô mang `PAINT` và một lần chép mỗi khung (siêu tập, không sai). Chưa kiểm đường nào
   đưa `NaN` vào đó; độ lệch cuộn thì khung luôn kẹp về giá trị hữu hạn.
-- Các commit tích hợp `TextArea` (u-r2-ta): gate đầy đủ chạy trên commit cuối; hai commit mã (`e0a9f90`, `7a32bd4`) không
-  được kiểm riêng (chỉ biên dịch cùng commit test `d38fa78`, nơi clippy và `invalidation_model`, `retained_model` xanh).
+- Các commit tích hợp `TextArea` (u-r2-ta): gate đầy đủ (fmt, clippy, rustdoc `-D warnings`, `check_boundaries.py`, build
+  examples, `cargo test --workspace`, không skip) chạy trên `cb12179` và trên commit cuối (chỉ khác ghi chú này); mutation
+  trên mã của `d38fa78` (giống mã của hai commit đó). Hai commit mã trung gian (`e0a9f90`, `7a32bd4`) không được biên dịch
+  riêng.
