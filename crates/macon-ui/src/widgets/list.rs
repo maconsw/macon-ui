@@ -720,8 +720,10 @@ impl RowTexts {
         (*at == rect).then_some(geometry)
     }
 
-    /// Kết thúc lần chuẩn bị: quá [`ROW_TEXT_CACHE_MAX`] chuỗi thì chỉ giữ chuỗi của lần này (bộ nhớ ≤ max(giới hạn, số
-    /// chuỗi của các hàng thấy được)).
+    /// Kết thúc lần chuẩn bị: quá [`ROW_TEXT_CACHE_MAX`] **chuỗi** (số mục, không phải số byte) thì chỉ giữ chuỗi của
+    /// lần này. Đây là giới hạn số mục **sau khi dọn** (≤ max(giới hạn, số chuỗi của các hàng thấy được)), không phải
+    /// giới hạn bộ nhớ: mỗi mục giữ một bản sao chuỗi và hai bảng theo số grapheme, nên chuỗi dài tốn nhiều hơn. Chuỗi bị
+    /// dọn (hàng đã ra khỏi khung) được đo lại nếu hàng của nó thấy được lại.
     pub(crate) fn finish(&mut self) {
         let total: usize = self.styles.iter().map(|(_, m)| m.len()).sum();
         if total > ROW_TEXT_CACHE_MAX {
