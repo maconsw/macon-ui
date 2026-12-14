@@ -324,16 +324,8 @@ impl CaretStops {
     /// Tiền tố dài nhất vừa `max` dp, cắt ở một ranh giới grapheme của bảng: `(số byte, bề rộng)`. Không grapheme nào vừa
     /// (hay `max` âm, NaN): `(0, 0)`. Dùng để cắt chữ một dòng theo số đo thật (`widgets::list`).
     pub(crate) fn fit(&self, max: f32) -> (usize, f32) {
-        self.fit_within(max, usize::MAX)
-    }
-
-    /// Như [`CaretStops::fit`] nhưng chỉ xét ranh giới `≤ end` (byte).
-    pub(crate) fn fit_within(&self, max: f32, end: usize) -> (usize, f32) {
-        // `xs` không giảm: số ranh giới có hoành độ ≤ max (NaN: không ranh giới nào, kể cả 0); `bytes` tăng ngặt.
-        let n = self
-            .xs
-            .partition_point(|&x| x <= max)
-            .min(self.bytes.partition_point(|&b| b <= end));
+        // `xs` không giảm: số ranh giới có hoành độ ≤ max (NaN: không ranh giới nào, kể cả 0).
+        let n = self.xs.partition_point(|&x| x <= max);
         match n.checked_sub(1) {
             Some(i) => (self.bytes[i], self.xs[i]),
             None => (0, 0.0),
