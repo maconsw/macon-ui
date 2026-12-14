@@ -117,7 +117,9 @@ impl<Msg> TextInput<Msg> {
         }
     }
 
-    /// Experimental: Chữ gợi ý hiện (màu `text_secondary`) khi chuỗi và preedit đều rỗng.
+    /// Experimental: Chữ gợi ý hiện khi chuỗi và preedit đều rỗng. Màu: `text_secondary` trên nền thường (`Background`,
+    /// `Surface`, `SurfaceVariant`); trên nền khác (`Primary`, `Selection`) là màu "trên" nền đó để giữ tương phản; ô vô
+    /// hiệu thì mờ đi như phần còn lại của ô (cùng quy tắc với `paint`).
     #[must_use]
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.placeholder = text.into();
