@@ -8,6 +8,8 @@
 //! Lõi này chỉ nhận [`EditCommand`] và báo [`EditOutcome`]; [`command_for_key`] đổi phím sang lệnh theo quy ước Windows.
 //!
 //! Quy ước chung:
+//! - Chế độ nhiều dòng ([`TextEditState::multiline`], cho `TextArea`) giữ `\n` và có quy tắc chữ riêng; mọi điều ở
+//!   dưới nói về chế độ mặc định.
 //! - Đây là lõi **một dòng**: mọi ký tự điều khiển (nhóm Cc: xuống dòng, tab, NEL U+0085, …) và mọi ngắt bắt buộc
 //!   của UAX #14 (thêm U+2028, U+2029) bị **loại** ở mọi đường vào (chèn, giá trị của app, preedit), theo **một** quy
 //!   tắc (`single_line_text`).
@@ -146,6 +148,10 @@ pub struct TextEditState {
     preedit: Option<Preedit>,
     /// Số grapheme tối đa của `text`.
     max_len: Option<usize>,
+    /// Chế độ nhiều dòng ([`TextEditState::multiline`]): chữ theo [`multiline_text`], phép grapheme/từ cục bộ theo đoạn.
+    multiline: bool,
+    /// Số byte tối đa của `text` ([`TextEditState::with_max_bytes`]).
+    max_bytes: Option<usize>,
 }
 
 impl TextEditState {
@@ -161,7 +167,56 @@ impl TextEditState {
             anchor: end,
             preedit: None,
             max_len: None,
+            multiline: false,
+            max_bytes: None,
         }
+    }
+
+    /// Experimental: trạng thái **nhiều dòng** với chữ ban đầu, con trỏ ở cuối, không có vùng chọn.
+    ///
+    /// Khác chế độ một dòng của [`TextEditState::new`] ở ba điểm (mọi điểm khác giữ nguyên):
+    /// - chữ theo quy tắc nhiều dòng (một hàm duy nhất, ở mọi đường vào: chữ ban đầu, [`TextEditState::set_text`],
+    ///   [`EditCommand::Insert`]): `\r\n` và `\r` đơn thành `\n`; các ngắt bắt buộc khác của UAX #14 (U+000B, U+000C,
+    ///   U+0085, U+2028, U+2029) thành `\n`; mọi ký tự điều khiển khác (gồm tab) bị loại. Preedit vẫn theo quy tắc một
+    ///   dòng (không chứa ngắt đoạn);
+    /// - phép grapheme và từ (bước trái/phải, kẹp vị trí, Ctrl+←/→, Ctrl+Backspace/Delete) chỉ duyệt **đoạn** chứa vị trí
+    ///   (`\n` luôn là một grapheme riêng và là ranh giới từ theo UAX #29), cho cùng kết quả với phép trên cả chuỗi;
+    /// - [`Motion::Home`]/[`Motion::End`] là đầu/cuối **chuỗi** (Ctrl+Home/End); đầu/cuối dòng và lên/xuống dòng cần bố
+    ///   cục nên do widget đổi thành [`EditCommand::SetCaret`].
+    pub fn multiline(text: impl Into<String>) -> Self {
+        let text = text.into();
+        let text = normalized_multiline(&text, None).into_owned();
+        let end = text.len();
+        Self {
+            text,
+            caret: end,
+            anchor: end,
+            preedit: None,
+            max_len: None,
+            multiline: true,
+            max_bytes: None,
+        }
+    }
+
+    /// Experimental: trạng thái ở chế độ nhiều dòng ([`TextEditState::multiline`]).
+    pub fn is_multiline(&self) -> bool {
+        self.multiline
+    }
+
+    /// Experimental: đặt giới hạn số **byte** (UTF-8) của chuỗi chính; chữ hiện có dài hơn bị cắt ở ranh giới grapheme
+    /// cuối cùng không vượt giới hạn. Chèn vượt giới hạn bị cắt ở ranh giới grapheme của phần chèn (không chèn nửa
+    /// grapheme); giá trị của app dài hơn bị cắt như trên.
+    #[must_use]
+    pub fn with_max_bytes(mut self, bytes: usize) -> Self {
+        self.max_bytes = Some(bytes);
+        self.truncate_to_max();
+        self.clamp_selection();
+        self
+    }
+
+    /// Experimental: giới hạn số byte, nếu có.
+    pub fn max_bytes(&self) -> Option<usize> {
+        self.max_bytes
     }
 
     /// Experimental: đặt giới hạn số **grapheme** của chuỗi chính; chữ hiện có dài hơn bị cắt bớt ở cuối.
@@ -225,13 +280,22 @@ impl TextEditState {
 
     /// Experimental: đặt chuỗi chính theo giá trị do app điều khiển.
     ///
-    /// - Giá trị trùng chuỗi hiện có thì **không làm gì** (giữ nguyên con trỏ, vùng chọn và preedit), để app phản chiếu
-    ///   lại `on_change` mà không phá phiên IME.
-    /// - Giá trị khác thì ký tự điều khiển và ngắt dòng bị loại (quy tắc một dòng của module), chữ bị cắt theo `max_len`, con trỏ và điểm neo được kẹp về ranh giới
-    ///   grapheme trong chuỗi mới. Preedit được giữ nguyên.
+    /// - Giá trị trước hết được làm sạch theo quy tắc chữ của state:
+    ///   - **một dòng** (mặc định): ký tự điều khiển và ngắt dòng bị loại;
+    ///   - **nhiều dòng** ([`TextEditState::multiline`]): `\r\n` và `\r` đơn thành `\n`, các ngắt bắt buộc khác (U+000B,
+    ///     U+000C, U+0085, U+2028, U+2029) thành `\n`, ký tự điều khiển khác (gồm tab) bị loại.
+    /// - Giá trị đã làm sạch trùng chuỗi hiện có thì **không làm gì** (giữ nguyên con trỏ, vùng chọn và preedit), để app
+    ///   phản chiếu lại `on_change` mà không phá phiên IME.
+    /// - Giá trị khác thì thay chuỗi rồi cắt theo cả hai giới hạn có đặt: [`max_len`](Self::max_len) (số grapheme) và
+    ///   [`max_bytes`](Self::max_bytes) (số byte UTF-8), luôn ở ranh giới grapheme; con trỏ và điểm neo được kẹp về
+    ///   ranh giới grapheme trong chuỗi mới. Preedit được giữ nguyên.
     pub fn set_text(&mut self, text: impl Into<String>) {
         let text = text.into();
-        let text = normalized(&text, None);
+        let text = if self.multiline {
+            normalized_multiline(&text, None)
+        } else {
+            normalized(&text, None)
+        };
         if text == self.text {
             return;
         }
@@ -281,13 +345,13 @@ impl TextEditState {
             }
             EditCommand::DeleteWordBackward => {
                 if !self.delete_selection() {
-                    let start = word_left(&self.text, self.caret);
+                    let start = word_left(&self.text, self.caret, self.multiline);
                     self.delete_range(start..self.caret);
                 }
             }
             EditCommand::DeleteWordForward => {
                 if !self.delete_selection() {
-                    let end = word_right(&self.text, self.caret);
+                    let end = word_right(&self.text, self.caret, self.multiline);
                     self.delete_range(self.caret..end);
                 }
             }
@@ -297,7 +361,7 @@ impl TextEditState {
                 self.caret = self.text.len();
             }
             EditCommand::SetCaret { byte, select } => {
-                let to = floor_grapheme(&self.text, byte);
+                let to = self.floor(byte);
                 self.place_caret(to, select);
             }
             EditCommand::ClearPreedit => {}
@@ -322,12 +386,28 @@ impl TextEditState {
     }
 
     fn insert(&mut self, s: &str) {
-        let s = single_line_text(s);
+        let s = if self.multiline {
+            multiline_text(s)
+        } else {
+            single_line_text(s)
+        };
         if s.is_empty() {
             return;
         }
         let sel = self.selection();
         let kept = self.text.len() - sel.len();
+        // Trần byte: phần chèn cắt ở ranh giới grapheme của chính nó (số byte không đổi khi ghép với hai phía).
+        let s = match self.max_bytes {
+            Some(max) => {
+                let room = max.saturating_sub(kept);
+                let piece = &s[..floor_grapheme_in(&s, room.min(s.len()), self.multiline)];
+                if piece.is_empty() {
+                    return;
+                }
+                Cow::Owned(piece.to_owned())
+            }
+            None => s,
+        };
         // Cắt phần chèn cho vừa `max_len`, đếm theo grapheme. Chỗ ghép với hai phía có thể nhập grapheme
         // (dấu tổ hợp, ZWJ, cờ), mỗi chỗ ghép làm số grapheme giảm tối đa 1; nên chừa dư 2 rồi để vòng co kiểm lại.
         let mut take = text_index::grapheme_count(&s);
@@ -353,7 +433,7 @@ impl TextEditState {
                 }
                 let caret = sel.start + piece.len();
                 self.text = candidate;
-                self.caret = ceil_grapheme(&self.text, caret);
+                self.caret = ceil_grapheme(&self.text, caret, self.multiline);
                 self.anchor = self.caret;
                 return;
             }
@@ -374,8 +454,8 @@ impl TextEditState {
             Motion::Right if !select && !sel.is_empty() => sel.end,
             Motion::Left => self.step(self.caret, Direction::Backward),
             Motion::Right => self.step(self.caret, Direction::Forward),
-            Motion::WordLeft => word_left(&self.text, self.caret),
-            Motion::WordRight => word_right(&self.text, self.caret),
+            Motion::WordLeft => word_left(&self.text, self.caret, self.multiline),
+            Motion::WordRight => word_right(&self.text, self.caret, self.multiline),
             Motion::Home => 0,
             Motion::End => self.text.len(),
         };
@@ -391,11 +471,12 @@ impl TextEditState {
 
     /// Ranh giới grapheme liền kề `from` theo hướng cho trước; đứng yên ở hai đầu.
     fn step(&self, from: usize, dir: Direction) -> usize {
-        let next = match dir {
-            Direction::Forward => text_index::next_grapheme(&self.text, from),
-            Direction::Backward => text_index::prev_grapheme(&self.text, from),
-        };
-        next.ok().flatten().unwrap_or(from)
+        step_grapheme(&self.text, from, dir, self.multiline)
+    }
+
+    /// Ranh giới grapheme lớn nhất không vượt `byte` theo chế độ của state.
+    fn floor(&self, byte: usize) -> usize {
+        floor_grapheme_in(&self.text, byte, self.multiline)
     }
 
     /// Xoá vùng chọn; trả `true` nếu có vùng chọn để xoá.
@@ -413,7 +494,7 @@ impl TextEditState {
             return;
         }
         self.text.replace_range(range.clone(), "");
-        self.caret = floor_grapheme(&self.text, range.start);
+        self.caret = self.floor(range.start);
         self.anchor = self.caret;
     }
 
@@ -422,16 +503,21 @@ impl TextEditState {
     /// không lọc lại; không có giới hạn thì không duyệt chuỗi (Codex
     /// u8b-r8 #3: đường đồng bộ giá trị không giới hạn quét chuỗi đúng một lần).
     fn truncate_to_max(&mut self) {
-        let Some(max) = self.max_len else {
-            return;
-        };
-        let keep = first_graphemes(&self.text, max).len();
-        self.text.truncate(keep);
+        if let Some(max) = self.max_len {
+            let keep = first_graphemes(&self.text, max).len();
+            self.text.truncate(keep);
+        }
+        if let Some(max) = self.max_bytes
+            && self.text.len() > max
+        {
+            let keep = floor_grapheme_in(&self.text, max, self.multiline);
+            self.text.truncate(keep);
+        }
     }
 
     fn clamp_selection(&mut self) {
-        self.caret = floor_grapheme(&self.text, self.caret);
-        self.anchor = floor_grapheme(&self.text, self.anchor);
+        self.caret = self.floor(self.caret);
+        self.anchor = self.floor(self.anchor);
     }
 }
 
@@ -556,16 +642,13 @@ pub(crate) fn normalized(s: &str, max_len: Option<usize>) -> Cow<'_, str> {
     }
 }
 
-/// Ranh giới grapheme nhỏ nhất không nhỏ hơn `byte` (kẹp về cuối chuỗi nếu `byte` quá lớn).
-fn ceil_grapheme(text: &str, byte: usize) -> usize {
-    let floor = floor_grapheme(text, byte);
+/// Ranh giới grapheme nhỏ nhất không nhỏ hơn `byte` (kẹp về cuối chuỗi nếu `byte` quá lớn); `multiline`: cục bộ theo đoạn.
+fn ceil_grapheme(text: &str, byte: usize, multiline: bool) -> usize {
+    let floor = floor_grapheme_in(text, byte, multiline);
     if floor >= byte {
         return floor;
     }
-    text_index::next_grapheme(text, floor)
-        .ok()
-        .flatten()
-        .unwrap_or(text.len())
+    step_grapheme(text, floor, Direction::Forward, multiline)
 }
 
 /// Preedit một dòng: [`single_line_text`] trên chữ của IME, và `cursor` ánh xạ lại sang chỉ số byte của chuỗi đã lọc,
@@ -609,15 +692,188 @@ fn floor_grapheme(text: &str, byte: usize) -> usize {
     text_index::grapheme_to_byte(prefix, last).unwrap_or(0)
 }
 
+/// Đoạn (không gồm `\n`) chứa `at`: `at` ngay sau một `\n` thuộc đoạn sau. `at` được kẹp vào chuỗi; tìm theo byte
+/// (`\n` là ASCII, không bao giờ nằm trong một ký tự nhiều byte), O(độ dài đoạn).
+pub(crate) fn paragraph_at(text: &str, at: usize) -> Range<usize> {
+    let at = at.min(text.len());
+    let bytes = text.as_bytes();
+    let start = bytes[..at]
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .map_or(0, |i| i + 1);
+    let end = bytes[at..]
+        .iter()
+        .position(|&b| b == b'\n')
+        .map_or(text.len(), |i| at + i);
+    start..end
+}
+
+/// Ranh giới grapheme liền kề `from` (đã là ranh giới) theo hướng cho trước; đứng yên ở hai đầu. `multiline`: chỉ duyệt
+/// đoạn chứa `from` (`\n` là một grapheme riêng: UAX #29 GB4/GB5), cùng kết quả với phép trên cả chuỗi.
+fn step_grapheme(text: &str, from: usize, dir: Direction, multiline: bool) -> usize {
+    if !multiline {
+        let next = match dir {
+            Direction::Forward => text_index::next_grapheme(text, from),
+            Direction::Backward => text_index::prev_grapheme(text, from),
+        };
+        return next.ok().flatten().unwrap_or(from);
+    }
+    let bytes = text.as_bytes();
+    match dir {
+        Direction::Forward => {
+            if from >= text.len() {
+                return from;
+            }
+            if bytes[from] == b'\n' {
+                return from + 1;
+            }
+            let p = paragraph_at(text, from);
+            text_index::next_grapheme(&text[p.clone()], from - p.start)
+                .ok()
+                .flatten()
+                .map_or(from, |n| p.start + n)
+        }
+        Direction::Backward => {
+            if from == 0 || from > text.len() {
+                return from;
+            }
+            if bytes[from - 1] == b'\n' {
+                return from - 1;
+            }
+            let p = paragraph_at(text, from);
+            text_index::prev_grapheme(&text[p.clone()], from - p.start)
+                .ok()
+                .flatten()
+                .map_or(from, |n| p.start + n)
+        }
+    }
+}
+
+/// [`floor_grapheme`] theo chế độ: `multiline` chỉ duyệt đoạn chứa `byte`.
+fn floor_grapheme_in(text: &str, byte: usize, multiline: bool) -> usize {
+    if !multiline {
+        return floor_grapheme(text, byte);
+    }
+    let mut at = byte.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    let p = paragraph_at(text, at);
+    p.start + floor_grapheme(&text[p.clone()], at - p.start)
+}
+
+/// Ranh giới từ (UAX #29) kế tiếp theo `dir` (như `text_index::word_boundary`, `at` là ranh giới grapheme). `multiline`:
+/// chỉ duyệt đoạn chứa `at`; `\n` là một đoạn từ riêng (WB3a, WB3b), nên kết quả bằng phép trên cả chuỗi.
+fn word_step(text: &str, at: usize, dir: Direction, multiline: bool) -> usize {
+    if !multiline {
+        return text_index::word_boundary(text, at, dir).unwrap_or(at);
+    }
+    let bytes = text.as_bytes();
+    let at = at.min(text.len());
+    match dir {
+        Direction::Forward => {
+            if at == text.len() {
+                return at;
+            }
+            if bytes[at] == b'\n' {
+                return at + 1;
+            }
+        }
+        Direction::Backward => {
+            if at == 0 {
+                return 0;
+            }
+            if bytes[at - 1] == b'\n' {
+                return at - 1;
+            }
+        }
+    }
+    let p = paragraph_at(text, at);
+    let local = at - p.start;
+    p.start + text_index::word_boundary(&text[p], local, dir).unwrap_or(local)
+}
+
+/// Có ký tự mà quy tắc nhiều dòng ([`multiline_text`]) phải đổi hay loại: mọi ký tự điều khiển trừ `\n` (gồm `\r`), và
+/// U+2028, U+2029. Quét theo byte (một lượt) theo khối 64 byte: mỗi khối được lọc thô bằng một phép gộp **không** dừng
+/// sớm (trình biên dịch vector hoá được; chuỗi của ô nhiều dòng có thể dài cả MiB và được quét ở mỗi lần sửa), chỉ khối
+/// có byte đáng ngờ (điều khiển C0, DEL, byte đầu `0xC2` của C1, byte đầu `0xE2` của U+2028/U+2029) mới được kiểm kỹ.
+fn needs_multiline_clean(s: &str) -> bool {
+    const CHUNK: usize = 64;
+    let b = s.as_bytes();
+    let exact = |i: usize| {
+        let x = b[i];
+        (x < 0x20 && x != b'\n')
+            || x == 0x7f
+            || (x == 0xc2 && matches!(b.get(i + 1), Some(0x80..=0x9f)))
+            || (x == 0xe2
+                && b.get(i + 1) == Some(&0x80)
+                && matches!(b.get(i + 2), Some(0xa8 | 0xa9)))
+    };
+    let suspect = |x: u8| ((x < 0x20) & (x != b'\n')) | (x == 0x7f) | (x == 0xc2) | (x == 0xe2);
+    let mut start = 0;
+    for chunk in b.chunks(CHUNK) {
+        if chunk.iter().fold(false, |acc, &x| acc | suspect(x))
+            && (start..start + chunk.len()).any(exact)
+        {
+            return true;
+        }
+        start += chunk.len();
+    }
+    false
+}
+
+/// Chữ **nhiều dòng** của `s` (quy tắc duy nhất của ô nhiều dòng, xem [`TextEditState::multiline`]): `\r\n` và `\r`
+/// đơn thành `\n`; U+000B, U+000C, U+0085, U+2028, U+2029 thành `\n`; ký tự điều khiển khác bị loại. Không có gì để
+/// đổi thì mượn `s`, không cấp phát.
+pub(crate) fn multiline_text(s: &str) -> Cow<'_, str> {
+    if !needs_multiline_clean(s) {
+        return Cow::Borrowed(s);
+    }
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                out.push('\n');
+            }
+            '\n' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}' => out.push('\n'),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    Cow::Owned(out)
+}
+
+/// Chữ chính nhiều dòng của một giá trị do app đưa vào: [`multiline_text`] rồi cắt theo `max_bytes` ở ranh giới grapheme
+/// lớn nhất không vượt giới hạn. Quy tắc DUY NHẤT của chữ hiển thị của ô nhiều dòng (state và đường vẽ không qua
+/// `UiApp`). Không có gì để đổi hay cắt thì mượn `s`.
+pub(crate) fn normalized_multiline(s: &str, max_bytes: Option<usize>) -> Cow<'_, str> {
+    let clean = multiline_text(s);
+    let Some(max) = max_bytes.filter(|&m| m < clean.len()) else {
+        return clean;
+    };
+    let keep = floor_grapheme_in(&clean, max, true);
+    match clean {
+        Cow::Borrowed(b) => Cow::Borrowed(&b[..keep]),
+        Cow::Owned(mut o) => {
+            o.truncate(keep);
+            Cow::Owned(o)
+        }
+    }
+}
+
 fn is_blank(segment: &str) -> bool {
     segment.chars().all(char::is_whitespace)
 }
 
-/// Đầu từ liền trước `from`, bỏ qua khoảng trắng (Ctrl+←, Ctrl+Backspace).
-fn word_left(text: &str, from: usize) -> usize {
+/// Đầu từ liền trước `from`, bỏ qua khoảng trắng (Ctrl+←, Ctrl+Backspace); `multiline`: ranh giới từ cục bộ theo đoạn.
+fn word_left(text: &str, from: usize, multiline: bool) -> usize {
     let mut at = from;
     loop {
-        let prev = text_index::word_boundary(text, at, Direction::Backward).unwrap_or(at);
+        let prev = word_step(text, at, Direction::Backward, multiline);
         if prev == at {
             return at;
         }
@@ -629,11 +885,11 @@ fn word_left(text: &str, from: usize) -> usize {
     }
 }
 
-/// Đầu từ kế tiếp sau `from`, bỏ qua khoảng trắng đi kèm (Ctrl+→, Ctrl+Delete).
-fn word_right(text: &str, from: usize) -> usize {
-    let mut at = text_index::word_boundary(text, from, Direction::Forward).unwrap_or(from);
+/// Đầu từ kế tiếp sau `from`, bỏ qua khoảng trắng đi kèm (Ctrl+→, Ctrl+Delete); `multiline`: cục bộ theo đoạn.
+fn word_right(text: &str, from: usize, multiline: bool) -> usize {
+    let mut at = word_step(text, from, Direction::Forward, multiline);
     while at < text.len() {
-        let next = text_index::word_boundary(text, at, Direction::Forward).unwrap_or(at);
+        let next = word_step(text, at, Direction::Forward, multiline);
         if next > at && is_blank(&text[at..next]) {
             at = next;
         } else {
@@ -650,25 +906,25 @@ mod tests {
     #[test]
     fn word_left_skips_blank_segments() {
         let t = "hello  world";
-        assert_eq!(word_left(t, 12), 7);
-        assert_eq!(word_left(t, 7), 0);
-        assert_eq!(word_left(t, 0), 0);
+        assert_eq!(word_left(t, 12, false), 7);
+        assert_eq!(word_left(t, 7, false), 0);
+        assert_eq!(word_left(t, 0, false), 0);
     }
 
     #[test]
     fn word_right_skips_trailing_blank() {
         let t = "hello  world";
-        assert_eq!(word_right(t, 0), 7);
-        assert_eq!(word_right(t, 7), 12);
-        assert_eq!(word_right(t, 12), 12);
+        assert_eq!(word_right(t, 0, false), 7);
+        assert_eq!(word_right(t, 7, false), 12);
+        assert_eq!(word_right(t, 12, false), 12);
     }
 
     #[test]
     fn word_helpers_treat_punctuation_as_own_word() {
         let t = "a-b";
-        assert_eq!(word_right(t, 0), 1);
-        assert_eq!(word_right(t, 1), 2);
-        assert_eq!(word_left(t, 3), 2);
+        assert_eq!(word_right(t, 0, false), 1);
+        assert_eq!(word_right(t, 1, false), 2);
+        assert_eq!(word_left(t, 3, false), 2);
     }
 
     #[test]
@@ -826,5 +1082,206 @@ mod tests {
         assert_eq!(first_graphemes("e\u{301}x", 1), "e\u{301}");
         assert_eq!(first_graphemes("ab", 5), "ab");
         assert_eq!(first_graphemes("ab", 0), "");
+    }
+
+    // ---- Chế độ nhiều dòng (U-MULTILINE-EDITOR) ----
+
+    /// Phép cục bộ theo đoạn cho cùng kết quả với phép trên cả chuỗi, ở mọi byte (kẹp) và mọi ranh giới (bước, từ).
+    #[test]
+    fn multiline_helpers_match_whole_string_operations_at_every_byte() {
+        let texts = [
+            "",
+            "\n",
+            "\n\n",
+            "a\nb",
+            "ab\n\ncd\n",
+            "e\u{301}\n\u{301}x",
+            "x\u{1F469}\u{200D}\u{1F4BB}\ny \u{1F1FB}\u{1F1F3}\n\u{1F1FB}",
+            "Tie\u{302}\u{301}ng Vie\u{323}\u{302}t\nhai  từ.\n  \n",
+            "a.b\nc,d e\n\u{1F44D}\u{1F3FD}",
+            "một hai\n  ba",
+        ];
+        for text in texts {
+            for byte in 0..=text.len() + 1 {
+                assert_eq!(
+                    floor_grapheme_in(text, byte, true),
+                    floor_grapheme(text, byte),
+                    "floor {text:?} @ {byte}"
+                );
+            }
+            let count = text_index::grapheme_count(text);
+            let bounds: Vec<usize> = (0..=count)
+                .map(|i| text_index::grapheme_to_byte(text, i).expect("ranh giới"))
+                .collect();
+            for &b in &bounds {
+                for dir in [Direction::Forward, Direction::Backward] {
+                    assert_eq!(
+                        step_grapheme(text, b, dir, true),
+                        step_grapheme(text, b, dir, false),
+                        "step {text:?} @ {b} {dir:?}"
+                    );
+                    assert_eq!(
+                        word_step(text, b, dir, true),
+                        word_step(text, b, dir, false),
+                        "word {text:?} @ {b} {dir:?}"
+                    );
+                }
+                assert_eq!(word_left(text, b, true), word_left(text, b, false));
+                assert_eq!(word_right(text, b, true), word_right(text, b, false));
+                assert_eq!(ceil_grapheme(text, b, true), b);
+            }
+        }
+        // Ctrl+← ở đầu đoạn: bỏ qua khoảng trắng và `\n`, về đầu từ cuối của đoạn trước.
+        assert_eq!(word_left("một hai\n  ba", 12, true), 6);
+    }
+
+    #[test]
+    fn multiline_text_normalizes_breaks_and_drops_other_controls() {
+        assert_eq!(multiline_text("a\r\nb\rc\nd"), "a\nb\nc\nd");
+        assert_eq!(
+            multiline_text("1\u{b}2\u{c}3\u{85}4\u{2028}5\u{2029}6"),
+            "1\n2\n3\n4\n5\n6"
+        );
+        assert_eq!(multiline_text("t\ta\u{0}b\u{7f}c\u{9f}d"), "tabcd");
+        assert_eq!(multiline_text("\r\r\n\n"), "\n\n\n");
+        let kept = "a\nb ệ\u{1F468}\u{200D}\u{1F469} \u{a0}\u{200b}";
+        assert!(matches!(multiline_text(kept), Cow::Borrowed(k) if k == kept));
+        let mut s = TextEditState::multiline("x\r\ny");
+        assert!(s.is_multiline() && !TextEditState::new("x").is_multiline());
+        assert_eq!(s.text(), "x\ny");
+        s.set_text("p\rq");
+        assert_eq!(s.text(), "p\nq");
+        s.apply(EditCommand::Insert("1\r\n2".to_owned()));
+        assert_eq!(s.text(), "p\nq1\n2");
+        // Preedit vẫn một dòng.
+        s.apply(EditCommand::SetPreedit(Preedit::new("m\nn", None)));
+        assert_eq!(s.preedit().expect("preedit").text, "mn");
+        // Chế độ một dòng không đổi: ngắt dòng bị loại.
+        let mut one = TextEditState::new("ab");
+        one.apply(EditCommand::Insert("\n".to_owned()));
+        assert_eq!(one.text(), "ab");
+    }
+
+    #[test]
+    fn multiline_clean_check_matches_a_char_level_definition_at_every_chunk_offset() {
+        // Định nghĩa tham chiếu theo ký tự: điều khiển trừ `\n`, hay U+2028/U+2029.
+        let reference = |s: &str| {
+            s.chars()
+                .any(|c| (c.is_control() && c != '\n') || matches!(c, '\u{2028}' | '\u{2029}'))
+        };
+        let pieces = [
+            "a",
+            "ệ",
+            "\n",
+            "\r",
+            "\t",
+            "\u{7f}",
+            "\u{85}",
+            "\u{9f}",
+            "\u{a0}",
+            "©",
+            "–",
+            "\u{2028}",
+            "\u{2029}",
+            "\u{2027}",
+            "\u{202a}",
+            "\u{2000}",
+            "👩\u{200d}💻",
+            "\u{0}",
+        ];
+        let mut seed = 0x51ED_u64;
+        let mut next = |n: usize| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((seed >> 33) as usize) % n
+        };
+        for _ in 0..4000 {
+            // Đệm ASCII dài tuỳ ý để mảnh đáng ngờ rơi vào mọi vị trí trong khối 64 byte, kể cả vắt qua hai khối.
+            let mut s = "x".repeat(next(140));
+            for _ in 0..next(4) {
+                s.push_str(pieces[next(pieces.len())]);
+                s.push_str(&"y".repeat(next(70)));
+            }
+            assert_eq!(needs_multiline_clean(&s), reference(&s), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn multiline_enter_inserts_a_break_and_backspace_joins_paragraphs() {
+        let mut s = TextEditState::multiline("ab");
+        s.apply(EditCommand::SetCaret {
+            byte: 1,
+            select: false,
+        });
+        s.apply(EditCommand::Insert("\n".to_owned()));
+        assert_eq!((s.text(), s.caret()), ("a\nb", 2));
+        s.apply(EditCommand::Backspace);
+        assert_eq!((s.text(), s.caret()), ("ab", 1));
+        // Chữ tổ hợp NFD hai phía ngắt đoạn: xoá `\n` rồi đúng một grapheme.
+        let mut s = TextEditState::multiline("e\u{301}\ne\u{301}");
+        s.apply(EditCommand::SetCaret {
+            byte: 4,
+            select: false,
+        });
+        s.apply(EditCommand::Backspace);
+        assert_eq!((s.text(), s.caret()), ("e\u{301}e\u{301}", 3));
+        s.apply(EditCommand::Backspace);
+        assert_eq!((s.text(), s.caret()), ("e\u{301}", 0));
+        // Delete ở cuối đoạn nối đoạn sau.
+        let mut s = TextEditState::multiline("a\n\u{1F469}\u{200D}\u{1F4BB}");
+        s.apply(EditCommand::SetCaret {
+            byte: 1,
+            select: false,
+        });
+        s.apply(EditCommand::Delete);
+        assert_eq!(s.text(), "a\u{1F469}\u{200D}\u{1F4BB}");
+        s.apply(EditCommand::Delete);
+        assert_eq!(s.text(), "a", "emoji ZWJ là một grapheme");
+    }
+
+    #[test]
+    fn max_bytes_cuts_on_grapheme_boundaries() {
+        let mut s = TextEditState::multiline("").with_max_bytes(5);
+        assert_eq!(s.max_bytes(), Some(5));
+        s.apply(EditCommand::Insert(
+            "ab\u{1F468}\u{200D}\u{1F469}".to_owned(),
+        ));
+        assert_eq!(
+            s.text(),
+            "ab",
+            "emoji ZWJ 11 byte không vừa: không chèn nửa"
+        );
+        s.apply(EditCommand::Insert("e\u{301}x".to_owned()));
+        assert_eq!(s.text(), "abe\u{301}");
+        let out = s.apply(EditCommand::Insert("y".to_owned()));
+        assert!(!out.text_changed && s.text() == "abe\u{301}");
+        s.set_text("123e\u{301}");
+        assert_eq!(s.text(), "123", "giá trị của app cắt ở ranh giới grapheme");
+        assert_eq!(s.caret(), 3);
+        let s = TextEditState::multiline("abcdef").with_max_bytes(0);
+        assert_eq!((s.text(), s.caret()), ("", 0));
+        assert_eq!(normalized_multiline("a\r\nbc", Some(3)), "a\nb");
+        assert_eq!(normalized_multiline("a\r\nbc", Some(usize::MAX)), "a\nbc");
+        assert!(matches!(
+            normalized_multiline("ab", Some(2)),
+            Cow::Borrowed("ab")
+        ));
+        // Chọn rồi chèn: chỗ trống tính cả vùng bị thay.
+        let mut s = TextEditState::multiline("abcd").with_max_bytes(4);
+        s.apply(EditCommand::SelectAll);
+        s.apply(EditCommand::Insert("wxyz!".to_owned()));
+        assert_eq!(s.text(), "wxyz");
+    }
+
+    #[test]
+    fn paragraph_at_finds_the_paragraph_around_a_byte() {
+        let t = "ab\n\ncd";
+        assert_eq!(paragraph_at(t, 0), 0..2);
+        assert_eq!(paragraph_at(t, 2), 0..2);
+        assert_eq!(paragraph_at(t, 3), 3..3);
+        assert_eq!(paragraph_at(t, 4), 4..6);
+        assert_eq!(paragraph_at(t, 99), 4..6);
+        assert_eq!(paragraph_at("", 0), 0..0);
     }
 }

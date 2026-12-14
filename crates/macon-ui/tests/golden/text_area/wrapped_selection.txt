@@ -1,0 +1,14 @@
+rect 0.00,0.00 400.00x300.00 fill=#FAFAFAFF r=0.00 border=none
+rect 0.00,0.00 200.00x61.00 fill=#FFFFFFFF r=4.00 border=1.00/#767676FF
+clip 8.00,4.00 184.00x53.00
+  rect 36.00,4.00 32.38x17.50 fill=#BBD6FBFF r=0.00 border=none
+  rect 8.00,22.00 175.00x17.50 fill=#BBD6FBFF r=0.00 border=none
+  rect 8.00,39.00 28.00x17.50 fill=#BBD6FBFF r=0.00 border=none
+  text 8.00,4.00 "Xin chào" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  text 8.00,22.00 "Tiếng Việt có dấu và một " size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  text 8.00,39.00 "dòng rất dài để ngắt mềm" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  text 8.00,57.00 "cuối" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  rect 36.00,39.00 1.00x17.50 fill=#1C1C1CFF r=0.00 border=none
+rect 0.00,61.00 38.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+text 12.00,68.00 "OK" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect -2.00,-2.00 204.00x65.00 fill=#00000000 r=6.00 border=2.00/#1A56DBFF

@@ -17,6 +17,7 @@ use crate::widgets::canvas::Canvas;
 use crate::widgets::list::ListEntry;
 use crate::widgets::modal::Placement;
 use crate::widgets::tabs::TabBar;
+use crate::widgets::text_area::TextArea;
 use crate::widgets::text_input::TextInput;
 
 /// Experimental: Vai trò chữ (chọn kiểu chữ trong `Typography`, xem `Typography::style_for`).
@@ -166,6 +167,8 @@ pub enum ElementKind<Msg> {
     /// Một hàng của danh sách (U-LIST): tiêu đề nhóm hoặc mục; phần tử lá cao `controls.list_row_height`, dựng bởi
     /// [`Element::list`].
     ListEntry(ListEntry<Msg>),
+    /// Ô soạn văn bản nhiều dòng (U-MULTILINE-EDITOR, xem [`crate::widgets::text_area`]): phần tử lá.
+    TextArea(TextArea<Msg>),
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -185,6 +188,7 @@ impl<Msg> ElementKind<Msg> {
             Self::TextInput(_) => "text_input",
             Self::List => crate::widgets::list::LIST_TAG,
             Self::ListEntry(_) => crate::widgets::list::ENTRY_TAG,
+            Self::TextArea(_) => "text_area",
         }
     }
 }
@@ -590,7 +594,8 @@ impl<Msg> Element<Msg> {
                 ElementKind::Button { .. }
                 | ElementKind::TabBar(_)
                 | ElementKind::List
-                | ElementKind::TextInput(_) => true,
+                | ElementKind::TextInput(_)
+                | ElementKind::TextArea(_) => true,
                 // Mặc định của canvas: `Canvas::focusable`, không đặt thì theo có bộ nhận sự kiện hay không.
                 ElementKind::Canvas { canvas } => canvas.is_focusable(),
                 ElementKind::Label { .. }

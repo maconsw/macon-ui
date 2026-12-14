@@ -199,6 +199,12 @@ pub struct WidgetState {
     /// (`dispatch::settle_active`); `None` với widget không phải danh sách hoặc danh sách rỗng. Chỉ `set_active_item` đổi
     /// nó (H5).
     pub active_item: Option<Key>,
+    /// Độ lệch cuộn dọc (dp) của chữ trong `TextArea` ở lần vẽ cuối (giữ con trỏ trong vùng nhìn khi con trỏ đổi, con lăn
+    /// đổi nó); 0 với widget khác. Giá trị không hữu hạn hay âm được coi là 0 khi dựng khung.
+    pub text_scroll_y: f32,
+    /// Trạng thái con trỏ riêng của `TextArea` (cột mong muốn, phía chỗ ngắt mềm, lần đưa con trỏ vào tầm nhìn; xem
+    /// [`crate::widgets::text_area::AreaCaret`]); mặc định với widget khác.
+    pub area_caret: crate::widgets::text_area::AreaCaret,
 }
 
 /// Experimental: Kết quả của [`Ui::on_platform_event`].
@@ -840,6 +846,34 @@ impl UiRuntime {
         match self.node_mut(id) {
             Some(entry) if entry.state.text_scroll_x.to_bits() != x.to_bits() => {
                 entry.state.text_scroll_x = x;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Đặt độ lệch cuộn dọc của chữ (`WidgetState::text_scroll_y`) của `id`: setter duy nhất của nó (H5); `true` nếu có
+    /// đổi (so từng bit). Chỉ đổi vẽ, không xin layout lại.
+    pub(crate) fn set_text_scroll_y(&mut self, id: &WidgetId, y: f32) -> bool {
+        match self.node_mut(id) {
+            Some(entry) if entry.state.text_scroll_y.to_bits() != y.to_bits() => {
+                entry.state.text_scroll_y = y;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Đặt trạng thái con trỏ của ô nhiều dòng (`WidgetState::area_caret`) của `id`: setter duy nhất của nó (H5); `true`
+    /// nếu có đổi. Chỉ đổi vẽ.
+    pub(crate) fn set_area_caret(
+        &mut self,
+        id: &WidgetId,
+        caret: crate::widgets::text_area::AreaCaret,
+    ) -> bool {
+        match self.node_mut(id) {
+            Some(entry) if entry.state.area_caret != caret => {
+                entry.state.area_caret = caret;
                 true
             }
             _ => false,
