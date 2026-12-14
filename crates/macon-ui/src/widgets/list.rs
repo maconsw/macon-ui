@@ -98,7 +98,7 @@ use crate::layouts::{
 use crate::paint::{NodeCtx, Painter, has_area, scale_alpha, visible};
 use crate::themes::Theme;
 use crate::widgets::tabs::{StatusBadge, paint_icon};
-use crate::widgets::text_input::{CaretMetrics, CaretStops, MeasureCaret};
+use crate::widgets::text_input::{CaretMetrics, CaretStops, MeasureCaret, grapheme_around};
 
 /// Hai khoảng trắng giữa chữ chính và chữ phụ.
 const SECONDARY_GAP: &str = "  ";
@@ -872,7 +872,7 @@ pub(crate) fn main_text(primary: &str, secondary: Option<&str>) -> (String, Opti
 
 /// Số byte đầu của chuỗi ghép ([`main_text`]) vừa `avail` dp: chữ chính đo bằng `body`, khoảng hở bằng `body`, chữ phụ
 /// bằng `caption` (hai kiểu chữ nên đo riêng rồi cộng). Chữ phụ bị cắt trước; không còn grapheme nào của nó thì bỏ luôn
-/// khoảng hở; chữ chính không vừa thì cắt chữ chính (chữ phụ không còn).
+/// khoảng hở; chữ chính không vừa thì cắt chữ chính (chữ phụ không còn). Mọi nhánh cắt đi qua [`main_boundary_floor`].
 fn main_keep(
     texts: Option<&RowTexts>,
     primary: &str,
@@ -881,16 +881,31 @@ fn main_keep(
     avail: f32,
 ) -> usize {
     let first = line(texts, primary, body);
-    let Some(secondary) = secondary.filter(|s| !s.is_empty()) else {
-        return first.fit(avail).0;
+    let keep = match secondary.filter(|s| !s.is_empty()) {
+        None => first.fit(avail).0,
+        Some(secondary) => {
+            let rest = avail - first.width() - line(texts, SECONDARY_GAP, body).width();
+            if rest.is_nan() || rest < 0.0 {
+                first.fit(avail).0
+            } else {
+                match line(texts, secondary, caption).fit(rest).0 {
+                    0 => primary.len(),
+                    k => primary.len() + SECONDARY_GAP.len() + k,
+                }
+            }
+        }
     };
-    let rest = avail - first.width() - line(texts, SECONDARY_GAP, body).width();
-    if rest.is_nan() || rest < 0.0 {
-        return first.fit(avail).0;
-    }
-    match line(texts, secondary, caption).fit(rest).0 {
-        0 => primary.len(),
-        k => primary.len() + SECONDARY_GAP.len() + k,
+    main_boundary_floor(primary, secondary, keep)
+}
+
+/// Ranh giới grapheme lớn nhất `≤ keep` **của chuỗi ghép** ([`main_text`]). Ranh giới của chữ chính hay chữ phụ đo riêng
+/// chưa chắc là ranh giới của chuỗi ghép (Codex list-measure-r1 #1): ký tự Prepend ở cuối chữ chính (U+0600) kết cụm với
+/// dấu cách đầu của khoảng hở, nên biên của chữ chính nằm giữa một grapheme. Phần giữ lại chỉ ngắn đi, nên vẫn vừa.
+fn main_boundary_floor(primary: &str, secondary: Option<&str>, keep: usize) -> usize {
+    if secondary.is_some_and(|s| !s.is_empty()) {
+        grapheme_around(&main_text(primary, secondary).0, keep).0
+    } else {
+        grapheme_around(primary, keep).0
     }
 }
 
@@ -1617,6 +1632,38 @@ mod tests {
         assert_eq!(stops.fit(1e9), (6, 24.0));
         assert_eq!(stops.fit(-1.0), (0, 0.0), "bề rộng âm: không đủ chỗ");
         assert_eq!(stops.fit(f32::NAN), (0, 0.0));
+    }
+
+    /// Codex list-measure-r1 #1: chữ chính kết thúc bằng U+0600 (Prepend) kết cụm với dấu cách đầu của khoảng hở trong
+    /// chuỗi ghép `"a\u{600}  b"`, nên biên của chữ chính đứng riêng (byte 3) không phải ranh giới grapheme của chuỗi ghép.
+    /// Ở mọi bề rộng, chỗ cắt là ranh giới grapheme **của chuỗi ghép**: chỉ đủ chỗ cho chữ chính thì lùi về `a`.
+    #[test]
+    fn a_prepend_ending_the_primary_text_is_never_split_from_the_gap() {
+        let theme = Theme::light();
+        let primary = "a\u{600}";
+        let (full, _) = main_text(primary, Some("b"));
+        assert_eq!(
+            crate::engine::text_index::is_grapheme_boundary(&full, primary.len()),
+            Ok(false),
+            "tiền đề: U+0600 kết cụm với dấu cách sau nó"
+        );
+        let e = entry(None, primary, Some("b"), None, false);
+        let texts = prepared(&[&e], &theme, 1.0, FixedAdvanceMeasure::default());
+        let mut only_a = false;
+        for width in 0..=200 {
+            let row = Rect::new(Point::new(0.0, 0.0), Size::new(width as f32, 28.0));
+            let keep = RowGeometry::compute(row, &e, &theme, 1.0, Some(&texts))
+                .main
+                .expect("có chữ chính")
+                .keep;
+            assert_eq!(
+                crate::engine::text_index::is_grapheme_boundary(&full, keep),
+                Ok(true),
+                "rộng {width}: cắt {full:?} tại byte {keep}"
+            );
+            only_a |= keep == 1;
+        }
+        assert!(only_a, "có bề rộng chỉ đủ cho chữ chính");
     }
 
     /// Tiếng Việt NFC và NFD đo bằng phông thật: cùng bề rộng (shaper ghép dấu), khớp số đo cả chuỗi của engine, và chỗ
