@@ -1882,6 +1882,75 @@ fn baselines_come_from_the_committed_frame_across_build_errors() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Focus của cửa sổ là đầu vào của painter canvas (Codex u-r2-r3 #1)
+// ---------------------------------------------------------------------------------------------
+
+/// Cột gồm một nút và một canvas mà màu theo focus của **cửa sổ** (`CanvasPaint::window_focused`).
+struct WindowCanvas;
+
+impl Ui for WindowCanvas {
+    type Msg = FlakyMsg;
+
+    fn update(&mut self, _: FlakyMsg) {}
+
+    fn view(&self) -> Element<FlakyMsg> {
+        let canvas = Canvas::new(|p| {
+            let shade = if p.window_focused { 0.8 } else { 0.3 };
+            let mut list = DisplayList::new();
+            list.push_rect(RectPrimitive::new(
+                p.rect,
+                Color::new(shade, shade, shade, 1.0),
+            ));
+            list
+        });
+        Element::column(vec![
+            Element::button("nút", FlakyMsg::Press),
+            Element::canvas(canvas).height(Length::Fixed(40.0)),
+        ])
+    }
+}
+
+/// Focus của cửa sổ đổi: nút đang giữ focus bàn phím (vòng focus) **và** mọi canvas (painter đọc `window_focused`, khoá
+/// đệm của canvas có trường đó) nhận `PAINT`, ở chính khung vẽ giá trị mới; khung kế không đổi gì thì rỗng. Mỗi khung
+/// qua oracle: lệnh của canvas đổi thật.
+#[test]
+fn window_focus_marks_the_focused_node_and_every_canvas() {
+    let mut host = FakeHost::new();
+    let mut app = UiApp::new(WindowCanvas);
+    app.handle(resized(Size::new(200.0, 120.0), 1.0), &mut host);
+    app.handle(redraw(), &mut host);
+    let button = pos(root(), 0);
+    let canvas = pos(root(), 1);
+    tab(&mut app, &mut host);
+    app.handle(redraw(), &mut host);
+    assert_eq!(app.runtime().focused(), Some(&button));
+    let mut before = capture(&app, &mut host, "focus nút");
+    let at = |f: &Frame| f.index[&canvas];
+    for focused in [false, true] {
+        let ctx = format!("cửa sổ có focus = {focused}");
+        app.handle(PlatformEvent::FocusChanged(focused), &mut host);
+        app.handle(redraw(), &mut host);
+        let after = capture(&app, &mut host, &ctx);
+        assert_ne!(
+            before.nodes[at(&before)].parts,
+            after.nodes[at(&after)].parts,
+            "{ctx}: lệnh của canvas đổi theo focus cửa sổ"
+        );
+        check(&before, &after, &ctx, false);
+        assert_eq!(
+            dirty(&app),
+            vec![(button.clone(), PAINT), (canvas.clone(), PAINT)],
+            "{ctx}"
+        );
+        assert_eq!(app.frame_stats().bit_counts, counts(2, 0, 0), "{ctx}");
+        app.handle(redraw(), &mut host);
+        let still = capture(&app, &mut host, &format!("sau {ctx}"));
+        check(&after, &still, &format!("sau {ctx}"), true);
+        before = still;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Nguồn vẽ của khung chữ, ngoài `WidgetState` (Codex u-r2-r1 #2)
 // ---------------------------------------------------------------------------------------------
 

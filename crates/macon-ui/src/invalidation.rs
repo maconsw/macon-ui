@@ -94,7 +94,8 @@
 //! - `WidgetState.focused` (U6) cho `PAINT`, không `LAYOUT`: layout không đọc focus; vẽ đọc nó để phát vòng
 //!   focus (vẽ sau cùng, ngoài thứ tự cây). Vòng focus là segment riêng của node (H4), nên `PAINT` trên node cũ và
 //!   node mới cùng quy tắc 4 là đủ. Focus của **cửa sổ** (`window_focused`) cũng đổi vòng focus nhưng không thuộc
-//!   `WidgetState`; U-R3 phải coi nó là phụ thuộc vẽ của node đang focus.
+//!   `WidgetState`; nó là phụ thuộc vẽ của node đang focus (U-R2: `UiRuntime::seal_frame_bits` đánh dấu khi nó đổi;
+//!   U-R3 giữ phụ thuộc này khi chuyển sang setter).
 //! - `Modal` (U-OVERLAY): `placement` đổi chỗ đặt nội dung nên `LAYOUT`; `scrim` đổi lệnh vẽ nền mờ nên `PAINT`. `on_dismiss`
 //!   chỉ dùng khi nhấp scrim hoặc Esc (chỉ mục input dựng lại mỗi khung) và `initial_focus` chỉ đọc lúc modal mở, nên cả hai
 //!   không bit nào. Hệ quả nhìn thấy được của việc mở/đóng modal (focus chuyển vào, trả về; hover bị chặn) đi qua
@@ -103,9 +104,11 @@
 //!   khi vùng đó đổi thì chính node `modal` nhận `PAINT` theo quy tắc 3; khung của nội dung được vẽ bởi node `modal` từ
 //!   `rect` của con đầu, nên `rect` của con đầu đổi cũng làm node `modal` phải vẽ lại (U-R3 phải ghi phụ thuộc này).
 //! - Canvas (U-CANVAS) đã có hàng ở bảng trên. `focused`, `hovered` và `pressed` của canvas là hàng K7 của bảng kích
-//!   hoạt; `window_focused` là đầu vào của painter nên cũng phải làm painter chạy lại. Khi U-R3 cài setter state,
-//!   cả bốn phải đánh dấu `PAINT` cho canvas. Modal mở/đóng đổi `focused`/`hovered` của canvas nền (bỏ focus khi mở, trả
-//!   focus khi đóng) qua chính các setter đó, nên không cần hàng riêng cho cặp canvas × modal.
+//!   hoạt; `window_focused` là đầu vào của painter nên cũng phải làm painter chạy lại. Ở U-R2 cả bốn cho `PAINT` trên
+//!   canvas khi chốt bit (`UiRuntime::seal_frame_bits`: ba trường đầu qua `classify_state`, `window_focused` đánh dấu
+//!   **mọi** canvas); khi U-R3 cài setter state, cả bốn vẫn phải đánh dấu `PAINT` cho canvas. Modal mở/đóng đổi
+//!   `focused`/`hovered` của canvas nền (bỏ focus khi mở, trả focus khi đóng) qua chính các setter đó, nên không cần
+//!   hàng riêng cho cặp canvas × modal.
 //! - Cuộn có giới hạn và thanh cuộn (U7) không thêm trường nào vào `Element`, `StyleProps`, `LayoutProps`,
 //!   `InteractionProps` hay `WidgetState` (chỉ dùng `scroll_offset`, `pressed` và `StyleProps::disabled`), nên không
 //!   thêm hàng vào bảng. Giới hạn `[0, max_offset]` là kết quả của layout (`LayoutNode::scroll`), không phải thuộc

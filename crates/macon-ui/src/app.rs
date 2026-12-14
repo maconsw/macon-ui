@@ -504,13 +504,14 @@ struct PaintedEnv {
     paint_scale: f32,
     /// Thế hệ chữ của lần vẽ (khoá canvas K6, chữ do host vẽ): khác thế hệ của layout khi font đổi mà lần dựng lỗi.
     paint_text_generation: u64,
-    /// Focus của cửa sổ (vòng focus), vẽ đọc thẳng.
+    /// Focus của cửa sổ, vẽ đọc thẳng: vòng focus của nút đang focus và painter của mọi canvas.
     window_focused: bool,
 }
 
 impl PaintedEnv {
-    /// Bit môi trường (toàn cây) từ `self` (khung trước) sang `now`, và focus của cửa sổ có đổi không. Đầu vào của layout
-    /// đã áp cho bit của `classify_env`; tỉ lệ hay thế hệ chữ chỉ painter đọc (layout giữ đầu vào cũ) cho `PAINT`.
+    /// Bit môi trường (toàn cây) từ `self` (khung trước) sang `now`, và focus của cửa sổ có đổi không (cho `PAINT` trên
+    /// nút đang focus và mọi canvas, `UiRuntime::seal_frame_bits`). Đầu vào của layout đã áp cho bit của
+    /// `classify_env`; tỉ lệ hay thế hệ chữ chỉ painter đọc (layout giữ đầu vào cũ) cho `PAINT`.
     fn diff(&self, now: &Self) -> (Invalidation, bool) {
         let mut bits = Invalidation::NONE;
         if self.theme != now.theme {

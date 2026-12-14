@@ -34,6 +34,9 @@ use crate::widgets::scroll::{PendingScroll, ScrollIntent};
 use std::collections::HashSet;
 use std::fmt;
 
+/// Tag của canvas ([`Element::tag`] của `ElementKind::Canvas`): nút có painter đọc focus của cửa sổ (`seal_frame_bits`).
+const CANVAS_TAG: &str = "canvas";
+
 /// Experimental: Lỗi khi dựng cây id/reconcile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -647,7 +650,8 @@ impl UiRuntime {
     ///   `invalidation::classify_state(đã vẽ, hiện tại)`. Bắt được mọi đường đổi state (setter, `state_mut`), kể cả đổi
     ///   giữa hai khung mà không dựng lại `view` (hover, nhấn, cuộn). Mốc **không** đổi ở đây: nút được ghi vào
     ///   `unpainted`, và chỉ [`commit_painted`](Self::commit_painted), sau khi vẽ thành công, mới chép state thành mốc;
-    /// - `focus_ring` (focus của cửa sổ đổi) thì nút đang focus nhận `PAINT` (vòng focus chỉ vẽ khi cửa sổ có focus).
+    /// - `focus_ring` (focus của cửa sổ đổi) thì nút đang focus nhận `PAINT` (vòng focus chỉ vẽ khi cửa sổ có focus), và
+    ///   **mọi** canvas cũng vậy: painter của canvas nhận `window_focused` (`CanvasPaint::window_focused`, trong khoá đệm).
     ///
     /// O(N) phép so state. Cấp phát: chỉ `unpainted.push` của nút có state đổi. `unpainted` giữ dung lượng giữa các khung
     /// (`commit_painted` rút bằng `drain(..)`, `discard_painted` dùng `clear`: cả hai giữ dung lượng), nên chỉ cấp phát
@@ -673,7 +677,9 @@ impl UiRuntime {
                 bits |= classify_state(&n.painted, &n.state);
                 self.unpainted.push(node);
             }
-            if focused == Some(node) {
+            // Focus của cửa sổ: vòng focus của nút đang focus, và painter của mọi canvas (`CanvasPaint::window_focused`
+            // là đầu vào của nó, nằm trong khoá đệm).
+            if focused == Some(node) || (focus_ring && n.tag == CANVAS_TAG) {
                 bits |= Invalidation::PAINT;
             }
             n.mark(frame, bits);
