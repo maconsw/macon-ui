@@ -649,7 +649,9 @@ impl UiRuntime {
     ///   `unpainted`, và chỉ [`commit_painted`](Self::commit_painted), sau khi vẽ thành công, mới chép state thành mốc;
     /// - `focus_ring` (focus của cửa sổ đổi) thì nút đang focus nhận `PAINT` (vòng focus chỉ vẽ khi cửa sổ có focus).
     ///
-    /// O(N) phép so state. Không cấp phát khi không state nào đổi (bộ đệm `unpainted` dùng lại).
+    /// O(N) phép so state. Cấp phát: chỉ `unpainted.push` của nút có state đổi. `unpainted` giữ dung lượng giữa các khung
+    /// (`commit_painted` rút bằng `drain(..)`, `discard_painted` dùng `clear`: cả hai giữ dung lượng), nên chỉ cấp phát
+    /// khi số nút ghi vào trong một khung vượt mức cao nhất đã có; khung không có state nào đổi thì không cấp phát.
     pub(crate) fn seal_frame_bits(
         &mut self,
         env: Invalidation,
@@ -694,6 +696,12 @@ impl UiRuntime {
     /// Sau một lần vẽ **lỗi** (không có gì được vẽ): mốc "đã vẽ" giữ nguyên.
     pub(crate) fn discard_painted(&mut self) {
         self.unpainted.clear();
+    }
+
+    /// Độ dài và dung lượng của bộ đệm `unpainted` (test: dung lượng dùng lại giữa các khung).
+    #[cfg(test)]
+    pub(crate) fn unpainted_buffer(&self) -> (usize, usize) {
+        (self.unpainted.len(), self.unpainted.capacity())
     }
 
     /// Bit invalidation của đời `node` trong khung bit hiện tại (`NONE` nếu đời đã kết thúc hay chưa được đánh dấu ở

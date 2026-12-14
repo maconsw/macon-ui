@@ -1660,6 +1660,45 @@ fn every_frame_after_failed_paints_is_marked_until_one_succeeds() {
     assert_eq!(dirty(&app), vec![]);
 }
 
+/// Bộ đệm `unpainted` (nút chờ chốt mốc "đã vẽ") rỗng sau mỗi khung và giữ dung lượng giữa các khung, cả sau vẽ thành
+/// công (`commit_painted`) lẫn vẽ lỗi (`discard_painted`): khung có state đổi chỉ cấp phát khi số nút đổi vượt mức đã có
+/// (Codex u-r2-r2 #4).
+#[test]
+fn the_unpainted_buffer_keeps_its_capacity_across_frames() {
+    let mut host = FakeHost::new();
+    let mut app = UiApp::new(Flaky { bad: false });
+    app.handle(resized(Size::new(200.0, 120.0), 1.0), &mut host);
+    app.handle(redraw(), &mut host);
+    let button = pos(root(), 0);
+    let over = center_of(&app, &button);
+    let away = PlatformEvent::PointerMoved {
+        position: Point::new(199.0, 119.0),
+    };
+    // Hover: một nút đổi state, bộ đệm cấp lần đầu.
+    app.handle(PlatformEvent::PointerMoved { position: over }, &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(app.last_error().is_none());
+    let (len, cap) = app.runtime().unpainted_buffer();
+    assert_eq!(len, 0, "rút hết sau khi chốt");
+    assert!(cap >= 1, "{cap}");
+    // Rời nút (vẽ thành công), rồi chỉ vẽ: cùng dung lượng.
+    app.handle(away.clone(), &mut host);
+    app.handle(redraw(), &mut host);
+    assert_eq!(app.runtime().unpainted_buffer(), (0, cap), "rời nút");
+    app.handle(redraw(), &mut host);
+    assert_eq!(app.runtime().unpainted_buffer(), (0, cap), "chỉ vẽ");
+    // Vẽ lỗi có state đổi: bỏ (không chốt), cùng dung lượng.
+    app.post([FlakyMsg::Bad(true)], &mut host);
+    app.handle(PlatformEvent::PointerMoved { position: over }, &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(matches!(app.last_error(), Some(UiError::Paint(_))));
+    assert_eq!(app.runtime().unpainted_buffer(), (0, cap), "vẽ lỗi");
+    app.post([FlakyMsg::Bad(false)], &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(app.last_error().is_none());
+    assert_eq!(app.runtime().unpainted_buffer(), (0, cap), "phục hồi");
+}
+
 // ---------------------------------------------------------------------------------------------
 // Mốc so lấy từ khung đã chốt, qua các đường lỗi dựng khung (Codex u-r2-r2 #1)
 // ---------------------------------------------------------------------------------------------
