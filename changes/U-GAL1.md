@@ -9,12 +9,24 @@ Chỉ thêm một ví dụ và phông đi kèm nó; không đổi API của thư
 cargo run --example gallery_render --locked -- --out gallery-out --ui-rev <git sha>[-dirty] [--check] [--any-adapter]
 ```
 
-- `--out <dir>`: thư mục ra (phải rỗng hoặc chưa có, để không có ảnh cũ nằm cạnh manifest).
-- `--check`: vẽ lại toàn bộ bằng bộ vẽ và hệ thống chữ mới, lỗi nếu có PNG nào khác byte.
+- `--out <dir>`: thư mục ra (phải rỗng hoặc chưa có, để không có ảnh cũ nằm cạnh manifest). Ghi **tất cả hoặc không
+  gì**, xem "Công bố" dưới.
+- `--check`: vẽ lại toàn bộ bằng bộ vẽ và hệ thống chữ mới, lỗi nếu adapter khác, có PNG nào khác byte hoặc trạng thái đã
+  kiểm khác.
 - `--ui-rev` (**bắt buộc**): revision của macon-ui ghi vào manifest, xem quy tắc dưới.
 - `--any-adapter`: chấp nhận adapter khác llvmpipe (mặc định từ chối, vì hai bộ vẽ phần mềm khác nhau không hứa cùng pixel).
 
 Không cần cửa sổ hay GPU thật: `OffscreenRenderer` với `prefer_software` (lavapipe trên Linux).
+
+**Công bố.** Không gì được ghi vào `--out` trước khi toàn bộ kết quả xong: ảnh, `--check` (lượt hai ghi vào thư mục
+nháp **bên trong** thư mục staging rồi xoá) và `manifest.json` (ghi cuối) đều dựng trong thư mục staging riêng
+`.<tên out>.staging-<pid>-<n>` cạnh `--out` (cùng thư mục cha nên cùng hệ thống tệp; tạo bằng `create_dir`, có sẵn thì
+lỗi). Xong mới công bố: `remove_dir(--out)` nếu nó là thư mục rỗng (lệnh này từ chối thư mục có dữ liệu) rồi **một**
+`rename` staging → `--out`. Lỗi ở bất kỳ bước nào (ghi PNG, thiếu glyph, `--check` khác, ghi manifest, công bố) thì
+thư mục staging bị xoá và `--out` giữ nguyên như trước, nên chạy lại được ngay. Hai tiến trình cùng nhắm một `--out`:
+tiến trình công bố sau thấy `--out` không còn rỗng (`remove_dir` hoặc `rename` từ chối) và lỗi, bộ của tiến trình trước
+còn nguyên. `--out` có dữ liệu thì bị từ chối **trước** khi vẽ. Tiến trình bị giết giữa chừng có thể để lại thư mục
+staging (không bao giờ là `--out` dở dang); xoá tay.
 
 **Quy tắc `ui_rev`.** `--ui-rev` là sha đủ 40 ký tự của commit mà **cây được biên dịch** đang ở, thêm hậu tố `-dirty` nếu
 cây đó có thay đổi chưa commit (kể cả tệp chưa track), tính **trước khi** chép cây đi biên dịch:

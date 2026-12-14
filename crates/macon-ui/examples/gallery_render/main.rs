@@ -25,6 +25,10 @@
 //!   adapter, every PNG is byte-identical and every scene verified the same state. Different software rasterisers
 //!   (lavapipe vs WARP) are not promised to agree, so the run refuses any adapter other than llvmpipe (lavapipe) unless
 //!   `--any-adapter` is given.
+//! - **Publishing.** Nothing is written to `--out` until the whole result (images, `--check`, manifest) is complete: the
+//!   run builds it in a private staging directory next to `--out` and then renames that directory to `--out` in one
+//!   step. Any failure removes the staging directory, so `--out` either holds a complete, checked set or is left as it
+//!   was. `--out` must be absent or empty, and only one run can publish into it.
 //! - **Manifest.** `manifest.json` lists every image (`name`, `widget`, `state`, `theme`, `file`, pixel `width` and
 //!   `height`, `scale`, `sha256`, `verified_state`) and a `renderer` block (`engine_rev` from `Cargo.lock`, `ui_rev`,
 //!   `backend`, `adapter`, `fonts`, `generated_by`). It records no machine paths, user names or timings; timings go to
@@ -35,8 +39,10 @@
 //!   with `-dirty` appended when the working tree had changes (see `changes/U-GAL1.md`).
 
 use std::fmt::Write as _;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
 use macon_ui::components::{Element, TextRole, Tone};
@@ -1065,14 +1071,100 @@ fn parse_args() -> Result<Args, String> {
     })
 }
 
-/// Refuses an output directory that already has entries, so no stale image can sit next to the manifest.
-fn prepare_dir(dir: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
-    let mut entries = std::fs::read_dir(dir).map_err(|e| format!("read {}: {e}", dir.display()))?;
-    if entries.next().is_some() {
-        return Err(format!("{} is not empty", dir.display()));
+// ---------------------------------------------------------------------------------------------
+// Publishing: all or nothing
+// ---------------------------------------------------------------------------------------------
+
+/// Builds a result with `produce` in a private staging directory next to `out`, then publishes it as `out` with one
+/// `rename`, so `out` never holds a partial or unchecked set:
+///
+/// - `out` must be absent or an empty directory (checked first, so a doomed run fails before rendering);
+/// - the staging directory (`.<out name>.staging-<pid>-<n>` in `out`'s parent, so the rename stays on one file system)
+///   is created with `create_dir`, which fails if it exists: no two runs share one;
+/// - any error from `produce`, or from publishing, removes the staging directory and leaves `out` as it was;
+/// - publishing removes an empty `out` with `remove_dir` (which refuses a non-empty directory) and renames the staging
+///   directory onto it. A run that loses a race finds `out` non-empty and fails: `remove_dir` refuses it, or `rename`
+///   does (a directory cannot replace a non-empty one), so only one run's set is ever in `out`.
+///
+/// A killed process can leave its staging directory behind (never a partial `out`); it can be deleted by hand.
+fn publish<T>(out: &Path, produce: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
+    ensure_free(out)?;
+    let staging = Staging::create(out)?;
+    let value = produce(&staging.path)?;
+    staging.commit(out)?;
+    Ok(value)
+}
+
+/// `out` is absent or an empty directory.
+fn ensure_free(out: &Path) -> Result<(), String> {
+    match std::fs::read_dir(out) {
+        Ok(mut entries) => match entries.next() {
+            None => Ok(()),
+            Some(_) => Err(format!("{} is not empty", out.display())),
+        },
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("{} is not a usable directory: {e}", out.display())),
     }
-    Ok(())
+}
+
+/// The private directory a run builds its result in; removed on drop unless published.
+struct Staging {
+    path: PathBuf,
+    published: bool,
+}
+
+impl Staging {
+    fn create(out: &Path) -> Result<Self, String> {
+        let name = out
+            .file_name()
+            .ok_or_else(|| format!("--out {} does not name a directory", out.display()))?;
+        let parent = match out.parent() {
+            Some(p) if !p.as_os_str().is_empty() => p,
+            _ => Path::new("."),
+        };
+        std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let path = parent.join(format!(
+            ".{}.staging-{}-{}",
+            name.to_string_lossy(),
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&path).map_err(|e| format!("create {}: {e}", path.display()))?;
+        Ok(Self {
+            path,
+            published: false,
+        })
+    }
+
+    fn commit(mut self, out: &Path) -> Result<(), String> {
+        match std::fs::remove_dir(out) {
+            Ok(()) => {}
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(format!(
+                    "{} is no longer empty (another run?): {e}",
+                    out.display()
+                ));
+            }
+        }
+        std::fs::rename(&self.path, out).map_err(|e| {
+            format!(
+                "publish {}: {e} (another run may have published it first)",
+                out.display()
+            )
+        })?;
+        self.published = true;
+        Ok(())
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
 }
 
 /// A renderer on a software adapter (see [`BACKEND`]).
@@ -1109,20 +1201,32 @@ fn run() -> Result<(), String> {
     let args = parse_args()?;
     sha256_self_test()?;
     let engine_rev = engine_rev().ok_or("no macon-engine git source in Cargo.lock")?;
-    let ui_rev = ui_rev(args.ui_rev)?;
-    prepare_dir(&args.out)?;
+    let ui_rev = ui_rev(args.ui_rev.clone())?;
+    let count = publish(&args.out, |dir| {
+        build(dir, &engine_rev, &ui_rev, args.check, args.any_adapter)
+    })?;
+    eprintln!("published {count} images and manifest.json");
+    Ok(())
+}
 
+/// Renders every image into `dir`, runs `--check` if asked, and writes `manifest.json` last. `dir` is the staging
+/// directory of [`publish`], so an error here leaves nothing behind.
+fn build(
+    dir: &Path,
+    engine_rev: &str,
+    ui_rev: &str,
+    check: bool,
+    any_adapter: bool,
+) -> Result<usize, String> {
     let mut renderer = new_renderer()?;
     let adapter = renderer.adapter_name().to_owned();
     eprintln!("adapter: {adapter}");
-    accept_adapter(&adapter, args.any_adapter)?;
+    accept_adapter(&adapter, any_adapter)?;
 
     let started = Instant::now();
-    let images = render_all(&mut renderer, &args.out)?;
+    let images = render_all(&mut renderer, dir)?;
     let elapsed = started.elapsed();
-    let manifest = manifest(&images, &engine_rev, &ui_rev, &adapter);
-    std::fs::write(args.out.join("manifest.json"), &manifest)
-        .map_err(|e| format!("write manifest: {e}"))?;
+    let manifest = manifest(&images, engine_rev, ui_rev, &adapter);
     let bytes: usize = images.iter().map(|i| i.png.len()).sum();
     eprintln!(
         "rendered {} images ({} bytes of PNG) in {} ms",
@@ -1131,10 +1235,11 @@ fn run() -> Result<(), String> {
         elapsed.as_millis()
     );
 
-    if args.check {
-        // A second, independent pass: fresh renderer and text system, written to a scratch directory.
-        let scratch = args.out.join(".check");
-        prepare_dir(&scratch)?;
+    if check {
+        // A second, independent pass: fresh renderer and text system, written to a scratch directory inside the
+        // staging directory and removed before publishing.
+        let scratch = dir.join(".check");
+        std::fs::create_dir(&scratch).map_err(|e| format!("create scratch: {e}"))?;
         let mut fresh = new_renderer()?;
         // The second pass must run on the same adapter, read from its own renderer: comparing bytes across two
         // different rasterisers would not check determinism on one backend.
@@ -1153,7 +1258,7 @@ fn run() -> Result<(), String> {
         if images.len() != again.len() || !differ.is_empty() {
             return Err(format!("--check: second pass differs: {differ:?}"));
         }
-        if manifest != self::manifest(&again, &engine_rev, &ui_rev, &again_adapter) {
+        if manifest != self::manifest(&again, engine_rev, ui_rev, &again_adapter) {
             return Err("--check: second manifest differs".to_owned());
         }
         eprintln!(
@@ -1161,7 +1266,9 @@ fn run() -> Result<(), String> {
             images.len()
         );
     }
-    Ok(())
+    std::fs::write(dir.join("manifest.json"), &manifest)
+        .map_err(|e| format!("write manifest: {e}"))?;
+    Ok(images.len())
 }
 
 fn main() -> ExitCode {
@@ -1328,6 +1435,114 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("second pass got adapter"), "{err}");
+    }
+
+    /// A fresh, empty directory for one test; `out` inside it does not exist yet.
+    fn sandbox(tag: &str) -> (PathBuf, PathBuf) {
+        let root =
+            std::env::temp_dir().join(format!("gallery_render-test-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let out = root.join("out");
+        (root, out)
+    }
+
+    fn entries(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn write_two(dir: &Path) -> Result<(), String> {
+        std::fs::write(dir.join("a.png"), b"a").map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("manifest.json"), b"{}").map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn publish_moves_the_finished_set_into_place_and_leaves_no_staging() {
+        for out_exists in [false, true] {
+            let (root, out) = sandbox(&format!("ok-{out_exists}"));
+            if out_exists {
+                std::fs::create_dir(&out).unwrap(); // An empty `--out` is allowed.
+            }
+            let n = publish(&out, |dir| write_two(dir).map(|()| 2)).unwrap();
+            assert_eq!(n, 2);
+            assert_eq!(entries(&out), ["a.png", "manifest.json"]);
+            assert_eq!(entries(&root), ["out"], "staging directory left behind");
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_failure_part_way_leaves_nothing_in_or_next_to_out() {
+        for out_exists in [false, true] {
+            let (root, out) = sandbox(&format!("fail-{out_exists}"));
+            if out_exists {
+                std::fs::create_dir(&out).unwrap();
+            }
+            // Some images written, then an error (a write error, a --check mismatch...): no manifest, no images.
+            let err = publish(&out, |dir| {
+                std::fs::write(dir.join("a.png"), b"a").unwrap();
+                Err::<(), _>("--check: second pass differs".to_owned())
+            })
+            .unwrap_err();
+            assert_eq!(err, "--check: second pass differs");
+            if out_exists {
+                assert!(entries(&out).is_empty(), "out changed");
+                assert_eq!(entries(&root), ["out"]);
+            } else {
+                assert!(entries(&root).is_empty(), "{:?}", entries(&root));
+            }
+            // A run after the failure is not refused.
+            publish(&out, write_two).unwrap();
+            assert_eq!(entries(&out), ["a.png", "manifest.json"]);
+            std::fs::remove_dir_all(&root).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_non_empty_out_is_refused_before_anything_is_produced() {
+        let (root, out) = sandbox("busy");
+        std::fs::create_dir(&out).unwrap();
+        std::fs::write(out.join("old.png"), b"old").unwrap();
+        let mut ran = false;
+        let err = publish(&out, |_| {
+            ran = true;
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(err.contains("is not empty"), "{err}");
+        assert!(!ran, "produced into a doomed run");
+        assert_eq!(entries(&out), ["old.png"]);
+        assert_eq!(entries(&root), ["out"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_run_that_loses_the_race_for_out_keeps_the_winners_set() {
+        let (root, out) = sandbox("race");
+        // Another run publishes into `out` while this one is still producing.
+        let err = publish(&out, |dir| {
+            write_two(dir)?;
+            publish(&out, |other| {
+                std::fs::write(other.join("winner.png"), b"w").map_err(|e| e.to_string())
+            })
+        })
+        .unwrap_err();
+        assert!(
+            err.contains("no longer empty") || err.contains("published it first"),
+            "{err}"
+        );
+        assert_eq!(entries(&out), ["winner.png"]);
+        assert_eq!(
+            entries(&root),
+            ["out"],
+            "loser's staging directory left behind"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
