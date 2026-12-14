@@ -46,12 +46,13 @@ use crate::runtime::{EventFlow, KeyPress, ReconcileError, ResolvedTree, Ui, UiRu
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
 use crate::widgets::canvas::{ClickStep, NoTimers};
+use crate::widgets::list::{self, RowTexts};
 use crate::widgets::scroll::{self, ScrollIntent};
 use crate::widgets::tabs::TabFrames;
 use crate::widgets::text_area::{self, AreaFrame, AreaFrames};
 use crate::widgets::text_input::{
-    self, CachedMeasureCaret, CaretBlink, CaretMetrics, FrameInput, SegmentWidths, TextEvent,
-    TextFrames,
+    self, CachedMeasureCaret, CaretBlink, CaretMetrics, CaretStops, FrameInput, SegmentWidths,
+    TextEvent, TextFrames, single_line,
 };
 
 /// Experimental: Môi trường mà UI chạy trong đó. `Context` của engine cài trait này (mỗi hàm uỷ quyền
@@ -575,6 +576,27 @@ fn with_caret_metrics<R>(
     })
 }
 
+/// Nguồn số đo của hàng danh sách trên host ([`list::RowHost`], quy tắc duy nhất ở đó): bề rộng **liền chuỗi** từ
+/// [`UiHost::measure_text`] của chính chuỗi (một dòng); bảng vị trí con trỏ, chỉ để đề xuất chỗ cắt, qua
+/// [`with_caret_metrics`] (cùng bản đo và bộ nhớ đoạn với ô nhập).
+struct HostRows<'a> {
+    host: &'a mut dyn UiHost,
+    cache: &'a mut SegmentWidths,
+    generation: u64,
+}
+
+impl list::RowHost for HostRows<'_> {
+    fn caret_stops(&mut self, text: &str, style: &TextStyle) -> CaretStops {
+        with_caret_metrics(&mut *self.host, self.cache, self.generation, |metrics| {
+            CaretStops::measure(metrics, text, style)
+        })
+    }
+
+    fn text_width(&mut self, text: &str, style: &TextStyle) -> f32 {
+        self.host.measure_text(text, &single_line(style)).width
+    }
+}
+
 /// Layout `tree`, chốt state phụ thuộc layout và dựng chỉ mục input của **một** khung: dùng chung cho `rebuild` (cây
 /// mới) và `relayout` (cùng cây, chỉ độ lệch cuộn đổi). Không có đường lỗi: nơi gọi đã kiểm cây (`ResolvedTree`, trùng
 /// khoá) và đầu vào layout (`CheckedLayoutInput`, viewport) **trước** khi đổi `runtime`/`input` (kiểm trước rồi áp).
@@ -741,6 +763,9 @@ pub struct UiApp<A: Ui> {
     area_frames: AreaFrames,
     /// Bề rộng đoạn chữ đã đo của bản đo con trỏ mặc định (khi host không có `UiHost::caret_metrics`).
     segment_widths: SegmentWidths,
+    /// Số đo chữ thật của các hàng danh sách (`list::RowTexts`): điền ngay trước mỗi lần vẽ, chỉ đo chuỗi chưa có. Bề rộng
+    /// quyết định từ `UiHost::measure_text`, bảng vị trí con trỏ chỉ đề xuất chỗ cắt (`HostRows`).
+    row_texts: RowTexts,
     /// Con trỏ nhấp nháy của ô nhập đang focus (`widgets::text_input::CaretBlink`).
     blink: CaretBlink,
     /// Một ô nhập vừa đổi chuỗi, con trỏ hay preedit trong sự kiện này: nhấp nháy bắt đầu lại ở pha "hiện".
@@ -824,6 +849,7 @@ where
             text_frames: TextFrames::default(),
             area_frames: AreaFrames::default(),
             segment_widths: SegmentWidths::default(),
+            row_texts: RowTexts::default(),
             blink: CaretBlink::default(),
             caret_reset: false,
             stats: UiFrameStats::default(),
@@ -1450,6 +1476,7 @@ where
         );
         // Khung đã vẽ của ô nhập được dựng cho lần vẽ này và chỉ được chốt cùng kết quả của nó: vẽ lỗi (danh sách rỗng
         // gửi xuống host) thì không còn khung nào, nên không có click hay vùng IME theo chữ vắng mặt trên màn hình.
+        self.measure_list_rows(host);
         let (pending, pending_areas) = self.compute_text_frames(host);
         let env = self.seal_invalidation(&pending, &pending_areas);
         let painted = self.paint_tree(&pending, &pending_areas);
@@ -1584,6 +1611,46 @@ where
                 )
             },
         )
+    }
+
+    /// Ngay trước khi vẽ: hình học của mọi hàng danh sách thấy được (`list::measure_rows`), cùng scale với lần vẽ, đo mọi
+    /// chuỗi nó cần bằng host ([`HostRows`]: bề rộng liền chuỗi từ `UiHost::measure_text`, bảng vị trí con trỏ từ **cùng**
+    /// bản đo con trỏ với ô nhập), khoá theo thế hệ chữ và scale của UI. Chuỗi đã có không được đo lại; vẽ dùng đúng hình
+    /// học này.
+    pub(crate) fn measure_list_rows(&mut self, host: &mut dyn UiHost) {
+        let Some(tree) = &self.tree else {
+            return;
+        };
+        let (layout, theme, texts) = (&self.layout, &self.theme, &mut self.row_texts);
+        let scale = self.scale;
+        texts.begin(self.text_generation, scale);
+        // Các hàng thấy được của cây được ghi khi dựng chỉ mục (`InputIndex::list_rows`, cùng layout): không duyệt cây,
+        // lấy thẳng từng hàng theo đường từ gốc (Codex list-measure-r3 #3, r5 #3: lượt duyệt cả cây là 3,5–6,1 % một
+        // khung vẽ lại cây 10.001 nhãn, 16–28 % khi chúng trong `ScrollView`, 27 % với cây 6.005 node có danh sách 1.000
+        // hàng; số đo ở `changes/U-LIST-MEASURE.md`). Lần chuẩn bị rỗng vẫn kết thúc (Codex list-measure-r4 #3): cùng
+        // scale và thế hệ chữ thì `begin` giữ số đo, nên chỉ `finish` dọn được bộ nhớ đã quá giới hạn của khung trước.
+        let index = &self.index;
+        if index.list_rows().is_empty() {
+            texts.finish();
+            return;
+        }
+        let mut rows = HostRows {
+            host,
+            cache: &mut self.segment_widths,
+            generation: self.text_generation,
+        };
+        let rows_of_tree = list::RowIndex {
+            rows: index.list_rows(),
+            up: |i| index.parent_slot(i),
+        };
+        list::measure_rows(tree, layout, rows_of_tree, (theme, scale), texts, &mut rows);
+        texts.finish();
+    }
+
+    /// Số đo chữ của các hàng danh sách (test trong crate).
+    #[cfg(test)]
+    pub(crate) fn row_texts(&self) -> &RowTexts {
+        &self.row_texts
     }
 
     /// Chốt khung đã vẽ của các ô nhập và ô nhiều dòng sau một lần vẽ (rỗng nếu vẽ lỗi): độ lệch cuộn ngang của khung ô
@@ -1855,6 +1922,7 @@ where
             .with_window_focused(self.window_focused)
             .with_text_generation(self.text_generation)
             .with_text_frames(text_frames)
+            .with_row_texts(&self.row_texts)
             .with_area_frames(area_frames);
         paint_frames(tree, &self.layout, &self.runtime, &input)
     }

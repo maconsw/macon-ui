@@ -1,7 +1,8 @@
 //! Test của U-LIST: `ListView` (danh sách có nhóm và mục chọn). Golden thanh bên (spec 7.2, sáng/tối), bàn phím (một
 //! điểm dừng của Tab, ↑/↓/Home/End, Enter/Space, ←/→ thu/mở nhóm, lần lặp), cuộn mục hoạt động vào khung qua
 //! `ScrollIntent` (300 mục, tới mục 250), chuột (nhấp chọn, nhấp đúp kích hoạt, tiêu đề nhóm), vô hiệu, modal, và kiểm
-//! tương phản/vùng bấm/cỡ chữ. Thuần CPU: `FakeHost`, đo giả 0,5 em/ký tự, không font, không GPU.
+//! tương phản/vùng bấm/cỡ chữ. Thuần CPU: `FakeHost`, đo giả 0,5 em/ký tự, không GPU; riêng
+//! `a_narrow_row_places_and_cuts_text_by_the_real_font` (U-LIST-MEASURE) đo bằng phông thật đi kèm repo (Be Vietnam Pro).
 //!
 //! Mô hình tham chiếu ngẫu nhiên nằm ở `mod model` (gần cuối tệp này), phép đo hiệu năng (`#[ignore]`) ở cuối cùng. Golden ở `tests/golden/list/`; ghi lại bằng
 //! `MACON_UI_UPDATE_GOLDEN=1`.
@@ -10,11 +11,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use macon_ui::components::{Element, SurfaceRole};
-use macon_ui::engine::display_list::{DisplayList, Primitive};
+use macon_ui::components::{Element, SurfaceRole, TextRole};
+use macon_ui::engine::display_list::{ClipShape, DisplayList, Primitive, TextPrimitive};
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton};
 use macon_ui::engine::platform::PlatformEvent;
+use macon_ui::engine::text::TextSystem;
 use macon_ui::icons::Icon;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::Length;
@@ -376,6 +378,38 @@ fn flat(list: &DisplayList) -> Vec<Primitive> {
     out
 }
 
+/// Mọi chữ đã vẽ cùng vùng clip có hiệu lực của nó: giao các nhóm clip bao nó (`None`: không nhóm clip nào).
+fn clipped_texts(list: &DisplayList) -> Vec<(TextPrimitive, Option<Rect>)> {
+    fn intersect(a: Rect, b: Rect) -> Rect {
+        let left = a.origin.x.max(b.origin.x);
+        let top = a.origin.y.max(b.origin.y);
+        let right = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
+        let bottom = (a.origin.y + a.size.height).min(b.origin.y + b.size.height);
+        Rect::new(
+            Point::new(left, top),
+            Size::new((right - left).max(0.0), (bottom - top).max(0.0)),
+        )
+    }
+    fn walk(list: &DisplayList, clip: Option<Rect>, out: &mut Vec<(TextPrimitive, Option<Rect>)>) {
+        for p in list.iter() {
+            match p {
+                Primitive::Clip(group) => {
+                    let ClipShape::Rect(shape) = *group.shape() else {
+                        panic!("hình clip lạ");
+                    };
+                    let inner = clip.map_or(shape, |c| intersect(c, shape));
+                    walk(group.content(), Some(inner), out);
+                }
+                Primitive::Text(t) => out.push((t.clone(), clip)),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(list, None, &mut out);
+    out
+}
+
 fn golden_path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/golden/list")
@@ -442,6 +476,98 @@ fn golden_narrow_row_with_a_long_badge_and_a_trailing_text_light() {
     app.list_width = 140.0;
     let mut h = harness(app);
     golden("narrow_badge_trailing_light", &mut h);
+}
+
+/// Phông thật đi kèm repo (Be Vietnam Pro, của `examples/gallery_render`): đo tất định, không cần phông hệ thống.
+const REAL_FONT: &[u8] =
+    include_bytes!("../examples/gallery_render/fonts/BeVietnamPro-Regular.ttf");
+
+fn real_font() -> TextSystem {
+    TextSystem::with_font_data(REAL_FONT.to_vec()).expect("nạp được Be Vietnam Pro")
+}
+
+/// U-LIST-MEASURE: hàng hẹp (140 dp) có huy hiệu chữ dài và chữ cuối hàng, đo bằng **phông thật** qua `UiApp` (cùng đường
+/// đo với ô nhập). Chữ cuối hàng nguyên vẹn, kết thúc sát mép phải theo bề rộng thật của nó (không phải 0,5 em mỗi ký tự);
+/// chữ huy hiệu bị cắt ở ranh giới grapheme, vừa vùng của nó và không chạm chữ cuối hàng; chữ chính không còn chỗ thì
+/// không vẽ.
+#[test]
+fn a_narrow_row_places_and_cuts_text_by_the_real_font() {
+    let mut app = sidebar(false);
+    let badge = "đang build rất lâu";
+    app.badge_text = Some(badge);
+    app.list_width = 140.0;
+    let theme = app.theme();
+    let mut h = Harness::builder(app, VIEWPORT).measure(real_font()).start();
+    let list = h.render().clone();
+    let caption = theme.typography.style_for(TextRole::Caption);
+    let mut font = real_font();
+    let trailing_width = font.measure("(0)", &caption).width;
+    assert!(
+        (trailing_width - 3.0 * caption.size * 0.5).abs() > 0.5,
+        "phông thật phải khác số đo danh nghĩa: {trailing_width}"
+    );
+    let right = 140.0 - theme.spacing.sm;
+    // Giữ clip của từng chữ (Codex list-measure-r1 #3): chữ huy hiệu phải vừa clip **của chính nó** (kết thúc ở
+    // `mép trái chữ cuối hàng - gap`), không chỉ chưa chạm chữ cuối hàng.
+    let clipped = clipped_texts(&list);
+    let primitives: Vec<_> = clipped.iter().map(|(t, _)| t.clone()).collect();
+    let trailing: Vec<_> = primitives.iter().filter(|t| t.text == "(0)").collect();
+    assert_eq!(trailing.len(), 4, "mỗi mục một chữ cuối hàng nguyên vẹn");
+    for t in &trailing {
+        let end = t.origin.x + trailing_width;
+        assert!(
+            end <= right + 1e-3 && right - end < 1.0,
+            "chữ cuối hàng kết thúc ở {end}, mép phải {right}"
+        );
+    }
+    let cut: Vec<_> = clipped
+        .iter()
+        .filter(|(t, _)| {
+            t.text != badge && badge.starts_with(t.text.as_str()) && !t.text.is_empty()
+        })
+        .collect();
+    assert_eq!(
+        cut.len(),
+        4,
+        "chữ huy hiệu bị cắt ở mỗi mục: {primitives:?}"
+    );
+    for (t, clip) in &cut {
+        assert_eq!(
+            macon_ui::engine::text_index::is_grapheme_boundary(badge, t.text.len()),
+            Ok(true),
+            "cắt giữa một grapheme: {:?}",
+            t.text
+        );
+        let end = t.origin.x + font.measure(&t.text, &caption).width;
+        let trailing_x = trailing
+            .iter()
+            .find(|r| (r.origin.y - t.origin.y).abs() < 1.0)
+            .expect("cùng hàng")
+            .origin
+            .x;
+        assert!(
+            end <= trailing_x,
+            "chữ huy hiệu {:?} (tới {end}) chạm chữ cuối hàng ({trailing_x})",
+            t.text
+        );
+        // Bề rộng tiền tố đã vẽ (số đo thật của cả tiền tố) không vượt mép phải clip của chính huy hiệu: không grapheme
+        // nào bị clip cắt ngang. Sai số 0,01 dp cho chênh lệch giữa số đo cả chuỗi và số đo theo đoạn của bảng.
+        let clip = clip.expect("chữ huy hiệu có clip");
+        let clip_right = clip.origin.x + clip.size.width;
+        assert!(
+            end <= clip_right + 0.01,
+            "chữ huy hiệu {:?} (tới {end}) vượt clip của nó {clip:?} (mép phải {clip_right})",
+            t.text
+        );
+        assert!(
+            clip_right <= trailing_x,
+            "clip huy hiệu {clip:?} chạm chữ cuối hàng ({trailing_x})"
+        );
+    }
+    assert!(
+        !primitives.iter().any(|t| t.text.starts_with("Mục")),
+        "chữ chính không còn chỗ thì không vẽ"
+    );
 }
 
 #[test]
