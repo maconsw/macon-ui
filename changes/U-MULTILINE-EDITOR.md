@@ -1,6 +1,7 @@
 # U-MULTILINE-EDITOR: ô soạn văn bản nhiều dòng `TextArea`
 
-Trạng thái: **bước 0, thiết kế** (viết trước mã). Các mục "Kết quả" ở cuối được điền khi WP xong.
+Trạng thái: **đã làm**. Mục 1–9 là thiết kế của bước 0 (viết trước mã), đã sửa lại ở các chỗ mã chọn khác (ghi rõ
+"sửa sau khi làm"); kết quả, số đo, đột biến và mục chưa kiểm ở cuối.
 
 ## Phạm vi (theo mục 4.20 của `UI-TERM-WPS.md`)
 
@@ -80,13 +81,18 @@ bị bỏ tới khung kế (không đoán), giống U8b. Giá trị do app đổ
   Giới hạn: kerning qua chỗ ngắt dòng không tính (như ranh giới đoạn đo của U8b).
 - **Tính lại chỉ đoạn bị sửa.** Khung mới so bảng đoạn với khung đã chốt trước: khớp tiền tố và hậu tố các đoạn có chữ,
   kiểu chữ, thế hệ chữ, chế độ ngắt và bề rộng ngắt bằng nhau thì **dùng lại** `Arc<ParaLayout>` (hoặc trạng thái chưa
-  đo); chỉ đoạn ở giữa (bị sửa) được ngắt lại khi cần vẽ. Gõ một ký tự: đúng 1 đoạn ngắt lại; Enter: 2 (hai nửa);
-  Backspace nối dòng: 1. Có bộ đếm tất định (`#[cfg(test)]` và số liệu bench) đếm số đoạn được ngắt lại mỗi khung.
+  đo); chỉ đoạn ở giữa (bị sửa) được đo và ngắt lại khi cần vẽ. Chế độ ngắt hay bề rộng đổi (ô hẹp lại): đoạn khớp được
+  ngắt lại trên bảng cũ, **không** đo lại. Số đếm (sửa sau khi làm, theo mã): gõ một ký tự: đúng 1 đoạn đo + ngắt lại;
+  Backspace nối hai đoạn: 1; Enter giữa một đoạn: tối đa 2 (hai nửa, nửa rỗng không cần đo); Enter ở cuối đoạn: 0 (đoạn
+  cũ khớp tiền tố, đoạn mới rỗng). Bộ đếm tất định: `#[cfg(test)]` trong module (`PARA_MEASURES`, `PARA_WRAPS`) và số lời
+  gọi `CaretMetrics::caret_positions` qua hook của host (test tích hợp, test thường của bench).
 - **Lười theo khung nhìn (ảo hoá dòng tự làm, không qua U-VIRTUAL-LIST).** Chỉ đoạn chứa con trỏ (và một đoạn mỗi phía
-  của nó, để ↑/↓ luôn chính xác) và các đoạn giao khung nhìn ± 3 dòng đệm được đo/ngắt. Đoạn chưa đo có số dòng **ước
-  lượng**: `Wrap::None` luôn 1 (chính xác); có ngắt: `max(1, ceil(số byte × bề rộng trung bình mỗi byte của các đoạn đã
-  đo trong khung / width))`, chưa đoạn nào được đo thì 1. Toạ độ dọc của mọi thứ trong **một** khung đều theo cùng bảng
-  (nhất quán trong khung); một đoạn được đo lần đầu khi cuộn tới có thể đổi chiều cao, nội dung dưới nó dời (giới hạn ghi
+  của nó, để ↑/↓ luôn chính xác) và các đoạn giao khung nhìn ± 3 dòng đệm được đo/ngắt. Đoạn chưa đo tính là **1 dòng**
+  (sửa sau khi làm: thiết kế bước 0 định ước lượng theo bề rộng trung bình; mã chọn 1 dòng cho đơn giản và tất định —
+  `Wrap::None` thì chính xác). Hệ quả: khung đầu (chưa đoạn nào đo) đo tối đa `số dòng thấy được + 3` đoạn, kể cả khi
+  mỗi đoạn ngắt thành nhiều dòng. Khung đo xong một đoạn thì tính lại vùng nhìn và lặp tới khi mọi đoạn giao vùng nhìn đã
+  đo (trần 64 vòng). Toạ độ dọc của mọi thứ trong **một** khung đều theo cùng bảng (nhất quán trong khung); một đoạn được
+  đo lần đầu khi cuộn tới có thể đổi chiều cao, nội dung dưới nó dời và thanh cuộn (độ lệch tối đa) đổi (giới hạn ghi
   rõ). Quyết định về U-VIRTUAL-LIST: TextArea **không** dùng nó (không phụ thuộc mềm): ảo hoá ở đây là theo dòng chữ
   trong một node, không phải theo node con; không làm bản tạm của U-VIRTUAL-LIST.
 - Chi phí mỗi khung còn lại là O(n) với hằng số nhỏ: sao chép chữ hiển thị, tìm `\n`, so chữ các đoạn (memcmp), cộng dồn
@@ -102,7 +108,7 @@ bị bỏ tới khung kế (không đoán), giống U8b. Giá trị do app đổ
 - **Cột mong muốn** (`goal_x`, dp tính từ đầu dòng): ↑/↓/PageUp/PageDown đầu tiên lấy hoành độ hiện tại của con trỏ trong
   khung làm cột mong muốn; các lần ↑/↓ kế tiếp dùng lại nó (qua dòng ngắn rồi dòng dài vẫn về cột cũ). Đích = ranh giới
   gần `goal_x` nhất trên dòng đích (quy tắc `nearest` của U8b: cách đều lấy điểm trước, dãy trùng lấy điểm đầu). Mọi lệnh
-  khác (gõ, xoá, ←/→, Home/End, chuột, giá trị app đổi làm con trỏ đổi) xoá cột mong muốn. Cột được lưu **kèm byte con
+  khác (gõ, xoá, ←/→, Home/End, chuột, đặt/chốt/huỷ preedit, giá trị app đổi làm con trỏ đổi) xoá cột mong muốn. Cột được lưu **kèm byte con
   trỏ** mà nó áp dụng: state đổi con trỏ qua đường khác thì cột tự hết hiệu lực (không cần mọi đường nhớ xoá).
 - ↑ trên dòng đầu: về đầu tài liệu; ↓ trên dòng cuối: về cuối (giữ cột mong muốn). Shift giữ điểm neo (chọn xuyên dòng).
 - Home/End: đầu/cuối dòng hiển thị; Ctrl+Home/End: đầu/cuối tài liệu. PageUp/PageDown: dời con trỏ số dòng của khung
@@ -165,9 +171,11 @@ bị bỏ tới khung kế (không đoán), giống U8b. Giá trị do app đổ
   PageUp/PageDown, Shift chọn xuyên dòng rồi gõ thay, nhấn/kéo, preedit nhiều dòng (gạch chân, hit-test, vùng IME),
   giá trị app đổi giữa chừng (sự kiện trước khung vẽ), cuộn giữ con trỏ, con lăn, `on_change` chỉ khi chữ commit đổi,
   `on_submit`, Esc trong modal, trần byte, biên (rỗng, NaN/∞/âm/0 bề rộng, hàng 0), audit tương phản/vùng bấm, golden.
-- `tests/text_area_model.rs`: **mô hình tham chiếu** viết riêng từ tài liệu này (chuỗi `Vec<char>` + con trỏ theo chỉ
-  số grapheme, ngắt dòng theo đặc tả ở mục 3 với bản đo cố định), chuỗi ngẫu nhiên tất định {gõ, Enter, xoá, ←/→, ↑/↓,
-  Home/End, chọn, đổi giá trị từ ngoài, resize, preedit}; so chữ, con trỏ, vùng chọn, dòng của con trỏ.
+- `tests/text_area_model.rs`: **mô hình tham chiếu** viết riêng từ tài liệu này (chuỗi là dãy grapheme của một bảng chữ
+  nhỏ + con trỏ theo chỉ số grapheme, ngắt dòng theo đặc tả ở mục 3 với bản đo cố định), chuỗi ngẫu nhiên tất định {gõ,
+  Enter, xoá, ←/→, ↑/↓, PageUp/Down, Home/End, Ctrl+Home/End, chọn, nhấn, gõ rồi nhấn trước khung, đổi giá trị từ ngoài,
+  preedit/chốt/huỷ}; so chữ, con trỏ, vùng chọn, `on_change`, chữ đã vẽ, vùng IME. (Sửa sau khi làm: resize không nằm
+  trong mô hình; có test riêng `a_narrower_box_rewraps_without_changing_the_value` và test đếm của bench.)
 - Unit trong module: ngắt dòng (bảng ca + so với cách ngắt ngây thơ), đếm đoạn ngắt lại, ánh xạ ngược `Splice`, lõi
   nhiều dòng so với phép trên cả chuỗi ở mọi byte.
 - Đột biến dự kiến: dùng state thay khung cho ↑/↓; mất cột mong muốn; ngắt lại cả tài liệu mỗi khung; `on_change` khi
@@ -176,3 +184,120 @@ bị bỏ tới khung kế (không đoán), giống U8b. Giá trị do app đổ
 - Bench `bench_text_area` (`#[ignore]`, release, home1, chữ đo bằng `TextSystem::measure` của engine qua đường mặc định):
   tài liệu 5.000 dòng: gõ một ký tự p50 ≤ 4 ms, nhấn/kéo hit-test p50 ≤ 1 ms, khung đầu ≤ 20 ms; số đoạn ngắt lại khi sửa
   một đoạn = 1 (đếm tất định, test thường).
+
+## Kết quả
+
+### API công khai thêm (mọi mục `Experimental:`)
+
+- `widgets::text_area`: `TextArea<Msg>` (`new`, `placeholder`, `wrap`, `rows(min, max)`, `on_submit`, `max_bytes`, `value`),
+  `Wrap { None, Word, Anywhere }` (`#[non_exhaustive]`, mặc định `Word`), `AreaCaret` (mờ), `DEFAULT_MAX_BYTES` (1 MiB),
+  `DEFAULT_MIN_ROWS` (3), `DEFAULT_MAX_ROWS` (8); `Element::text_area`; biến thể `ElementKind::TextArea` (ở cuối).
+- `WidgetState::text_scroll_y` (độ lệch cuộn dọc của ô nhiều dòng), `WidgetState::area_caret`.
+- `TextEditState::multiline`, `is_multiline`, `with_max_bytes`, `max_bytes`.
+
+### Quyết định (ngoài mục 1–9)
+
+1. Ngắt mềm trên bảng `CaretStops` của đoạn (cùng nguồn số đo với `TextInput`), không qua `layout_text` của engine: `Context`
+   ghim không có `layout_text` (mục "Điều kiện thật của engine").
+2. Đoạn chưa đo tính 1 dòng (mục 3, sửa sau khi làm).
+3. Đặt, chốt hay huỷ preedit xoá cột mong muốn (như mọi lệnh không dọc); mô hình tham chiếu phát hiện điểm này lúc viết và
+   được viết theo nó.
+4. `wrap_lines`: chỗ ngắt đúng sau grapheme cuối (một grapheme quá rộng ở cuối đoạn) không mở dòng rỗng — lỗi tìm thấy
+   bằng test đơn vị (bảng ca), đã sửa trước commit đầu của widget; mô hình tham chiếu ghi rõ "mỗi dòng mềm có ít nhất
+   một grapheme".
+5. Hiệu năng: phép quét ký tự điều khiển của quy tắc nhiều dòng (`needs_multiline_clean`, chạy vài lần mỗi lần sửa trên
+   cả chuỗi: đồng bộ giá trị, layout, phân loại thay đổi) được viết lại theo khối 64 byte không dừng sớm (vector hoá
+   được). Trước khi sửa, bench gõ p50 = 4,69 ms (vượt ngân sách 4 ms); sau: 2,28 ms. Có test so với định nghĩa theo ký
+   tự ở mọi vị trí trong khối và vắt qua hai khối.
+
+### Kiểm thử → yêu cầu
+
+Số test của WP: 52 (`tests/text_area.rs`) + 1 mô hình ngẫu nhiên 120 phiên × 60 bước = 7.200 bước
+(`tests/text_area_model.rs`) + 1 test đếm thường và 1 bench `#[ignore]` (`tests/bench_text_area.rs`) + 9 test đơn vị
+(`widgets/text_area/tests.rs`) + 6 test đơn vị lõi nhiều dòng (`text_edit.rs`) = 69 test chạy ở cổng (bench không tính).
+
+| Yêu cầu | Test |
+|---|---|
+| Enter chèn `\n`; Shift/Ctrl+Enter gửi `on_submit` (không lặp); không có `on_submit`: Shift+Enter chèn, Ctrl/Alt+Enter không làm gì | `enter_inserts_a_line_feed_…`, `shift_or_ctrl_enter_submits_once_…`, `without_on_submit_…`, `escape_in_a_modal_text_area_…` |
+| Backspace/Delete nối đoạn; xoá trọn grapheme NFD, ZWJ | `backspace_at_a_paragraph_start_…`, `backspace_removes_whole_graphemes_…`, mô hình, `multiline_enter_inserts_a_break_…` |
+| Quy tắc chữ nhiều dòng, trần byte | `commits_normalize_line_breaks_…`, `max_bytes_cuts_typing_…`, `multiline_text_normalizes_…`, `max_bytes_cuts_on_grapheme_boundaries`, `multiline_clean_check_matches_…` |
+| Ngắt mềm theo quy tắc, không cắt giữa grapheme (Việt NFC/NFD, emoji ZWJ) | `wrap_lines_match_an_independent_model_…` (3.000 ca), `wrap_lines_start_on_grapheme_boundaries_…`, `word_wrap_breaks_after_spaces_…`, `soft_breaks_never_split_…`, `word_wrap_breaks_after_spaces_within_the_content_width`, `wrap_none_keeps_one_line_…`, `a_narrower_box_rewraps_…` |
+| Biên bề rộng (NaN, 0, −0, âm, ±∞, `None`, rỗng, ô rộng 0/1/8/16/17) | `wrap_lines_keep_one_line_for_unusable_widths`, `an_empty_or_zero_width_box_never_panics` |
+| ↑/↓ giữ cột mong muốn; ↑ dòng đầu → 0, ↓ dòng cuối → cuối; dòng mềm trong một đoạn | `up_and_down_keep_the_desired_column_…`, `up_on_the_first_line_…`, `up_and_down_step_through_soft_lines_…`, `area_caret_goal_and_side_hold_only_…`, mô hình |
+| Home/End theo dòng hiển thị, phía upstream ở chỗ ngắt mềm; Ctrl+Home/End | `home_and_end_follow_the_visual_line_…`, `a_press_on_a_soft_break_end_…`, `para_layout_places_soft_break_boundaries_…`, mô hình |
+| PageUp/PageDown | `page_down_and_page_up_move_by_the_visible_line_count`, mô hình |
+| Chọn qua nhiều dòng rồi gõ thay; Ctrl+A | `shift_arrows_select_across_lines_…`, `ctrl_a_selects_every_paragraph`, `press_and_drag_select_across_lines`, mô hình |
+| Nhấn/kéo qua bảng của khung, không đo tiền tố | `pressing_and_dragging_never_measure_text`, `a_press_past_a_line_end_…`, test đếm của bench, mô hình |
+| Khung khác state (sự kiện trước khung vẽ; app đổi giá trị giữa chừng) | `a_press_before_the_redraw_maps_through_an_unpainted_line_break`, `arrow_keys_before_the_redraw_read_the_painted_frame_…`, `an_app_rewriting_the_value_reaches_state_and_frame_together`, mô hình (gõ rồi nhấn trước khung; app đổi giá trị) |
+| Preedit nhiều dòng (gạch chân qua chỗ ngắt mềm, vùng IME theo `cursor`), preedit trên vùng chọn nhiều đoạn, preedit có ngắt dòng vẫn một dòng, rời focus huỷ preedit | `preedit_is_painted_in_its_line_…`, `a_preedit_crossing_a_soft_break_…`, `a_preedit_over_a_selection_across_lines_…`, `a_preedit_with_line_breaks_stays_on_one_line`, `moving_focus_away_cancels_the_preedit_…`, `preedit_targets_keep_bytes_monotonic_…` (1.500 ca), mô hình, golden `preedit_soft_break` |
+| `on_change` chỉ khi chuỗi đã chốt đổi | `navigation_selection_and_presses_never_emit_on_change`, `preedit_is_painted_…`, `max_bytes_cuts_typing_…`, `an_app_rejecting_a_change_…`, mô hình (đếm mỗi bước) |
+| Vùng IME theo dòng của con trỏ | `the_ime_area_follows_the_caret_line`, mô hình (mỗi bước) |
+| Cuộn giữ con trỏ; con lăn; chạm đầu | `typing_past_the_last_row_scrolls_…`, `the_wheel_scrolls_the_text_and_the_next_edit_reveals_…`, `wrap_none_keeps_one_line_and_scrolls_horizontally_…` |
+| Chỉ dựng/vẽ dòng thấy được + đệm; khung đầu chỉ đo phần thấy được | `only_visible_lines_and_their_padding_are_painted`, `the_first_frame_measures_only_the_visible_paragraphs`, test đếm của bench |
+| Sửa một đoạn ⇒ đo + ngắt lại đúng 1 đoạn (đếm tất định) | `typing_a_character_measures_and_wraps_exactly_one_paragraph` (đơn vị, đếm cả ngắt dòng), `editing_one_paragraph_measures_exactly_that_paragraph`, `editing_one_wrapped_paragraph_of_a_large_document_measures_exactly_one` (5.000 đoạn có ngắt mềm) |
+| Hàng của ô (`rows`, kẹp min/max, 0) | `the_box_height_follows_the_paragraph_count_…`, `enter_grows_the_box_up_to_max_rows` |
+| Chữ gợi ý, giá trị bị app từ chối, vô hiệu | `the_placeholder_shows_its_lines_only_while_empty`, `an_app_rejecting_a_change_…`, `a_disabled_box_takes_no_focus_input_or_timer`, golden `placeholder` |
+| Nhấp nháy: một hẹn, huỷ qua bộ ghi hẹn | `the_caret_blinks_only_while_focused`, `a_blink_timer_fired_in_the_same_batch_as_a_blur_never_reaches_the_app` |
+| Tab rời ô, Esc không bị giữ (modal đóng) | `tab_leaves_the_box_while_arrows_stay_in_it`, `escape_in_a_modal_text_area_…` |
+| Đầu vào xấu (điểm NaN/∞, con lăn NaN/∞/±1e30) | `hostile_pointer_and_wheel_input_never_panics` |
+| Audit cỡ chữ, vùng bấm; golden | `the_box_passes_the_text_size_and_target_audits`, `golden_wrapped_text_with_a_selection_across_lines`, `golden_preedit_across_a_soft_break`, `golden_placeholder` |
+| Phân loại thay đổi (invalidation) phủ mọi trường mới | các test vét cạn sẵn có của `invalidation.rs` (đã thêm hàng cho 8 trường của `TextArea` và 2 trường `WidgetState`) |
+
+Golden mới chỉ ở `tests/golden/text_area/` (3 tệp); golden của WP khác không đổi.
+
+### Số đo (home1, release, `cargo test --release -p macon-ui --test bench_text_area -- --ignored --nocapture`)
+
+Tài liệu 5.000 đoạn chữ Việt (~100 ký tự mỗi đoạn, ≈ 0,6 MB; mỗi đoạn ngắt mềm thành 2 dòng ở ô rộng 600), ô 600 × 20
+dòng, qua `Harness`, đường đo mặc định của `UiApp` (bản đo theo đoạn có nhớ đệm trên `measure_text` của host).
+`engine-measure`: host đo bằng `TextSystem::measure` của engine (font hệ thống thật); `fixed`: `FixedAdvanceMeasure`.
+
+| Hàng | p50 | p95 | p99 | Ngân sách (p50) |
+|---|---|---|---|---|
+| engine-measure, khung đầu | 6,086 ms | 6,167 ms | 6,167 ms | ≤ 20 ms |
+| engine-measure, gõ một chữ (kèm khung) | 2,284 ms | 3,218 ms | 3,649 ms | ≤ 4 ms |
+| engine-measure, nhấn + nhả (không vẽ lại) | 0,215 ms | 0,227 ms | 0,229 ms | ≤ 1 ms |
+| engine-measure, kéo (không vẽ lại) | 0,207 ms | 0,215 ms | 0,219 ms | ≤ 1 ms |
+| engine-measure, kéo (kèm khung) | 0,752 ms | 0,763 ms | 0,769 ms | — |
+| fixed, khung đầu | 3,467 ms | 4,086 ms | 4,086 ms | — |
+| fixed, gõ một chữ (kèm khung) | 2,182 ms | 3,187 ms | 3,226 ms | — |
+| fixed, nhấn + nhả / kéo (không vẽ lại) | 0,214 / 0,207 ms | 0,224 / 0,216 ms | 0,227 / 0,219 ms | — |
+
+Bench **assert** bốn ngân sách trên hàng `engine-measure`. Khung đầu: 10 mẫu (2 khởi động); các hàng khác 200 mẫu (20
+khởi động). Số đếm (test thường, tất định): sửa một đoạn ⇒ 1 đoạn đo + ngắt lại; khung đầu ≤ 23 đoạn đo (20 dòng + 3
+đệm); di chuyển, nhấn, kéo, nhấp nháy, đổi bề rộng: 0 đoạn đo.
+
+### Đột biến (mỗi đột biến chạy trên home1: test đơn vị của crate + `text_area`, `text_area_model`, `bench_text_area`)
+
+| # | Đột biến | Bị bắt bởi |
+|---|---|---|
+| 1 | Khung khác state: hit-test trả byte của khung, không qua các lần sửa | `a_press_before_the_redraw_maps_through_an_unpainted_line_break` |
+| 2 | Mất cột mong muốn (↑/↓ không ghi `goal_x`) | `up_and_down_keep_the_desired_column_across_short_lines` |
+| 3 | Ngắt lại cả tài liệu (không dùng lại bố cục của khung trước) | `typing_a_character_measures_and_wraps_exactly_one_paragraph`, `editing_one_wrapped_paragraph_…` |
+| 4 | `on_change` khi preedit đổi | 5 test preedit của `text_area`, mô hình |
+| 5 | Đo lại đoạn của con trỏ mỗi khung (thay cho "hit-test/khung chỉ đọc bảng đã có"; hit-test của ô không có đường tới bản đo nên không đột biến trực tiếp được thành đo tiền tố) | `pressing_and_dragging_never_measure_text`, `editing_one_paragraph_…`, `editing_one_wrapped_paragraph_…` |
+| 6 | Cắt giữa grapheme (chỗ ngắt mềm lùi một ký tự) | 4 test đơn vị ngắt dòng, 7 test của `text_area` (gồm 2 golden), mô hình |
+| 7 | Huỷ hẹn nhấp nháy không qua bộ ghi hẹn (`host.cancel_timer`) | `a_blink_timer_fired_in_the_same_batch_as_a_blur_never_reaches_the_app` (TextArea), 2 test của `app::timer_model` |
+| 8 | Shift+Enter không gửi `on_submit` | `shift_or_ctrl_enter_submits_once_…` |
+| 9 | Bỏ phía upstream của End ở dòng mềm | `home_and_end_follow_the_visual_line_…`, mô hình, test đếm của bench |
+| 10 | Không cuộn theo con trỏ | 4 test cuộn/vẽ của `text_area`, mô hình, test đếm của bench |
+| 11 | Phép quét theo khối bỏ sót byte cuối của khối | `multiline_clean_check_matches_a_char_level_definition_at_every_chunk_offset` |
+| 12 | PageUp/PageDown theo một dòng | `page_down_and_page_up_move_by_the_visible_line_count`, mô hình |
+| 13 | Vẽ mọi dòng (bỏ giới hạn vùng nhìn + đệm) | `only_visible_lines_and_their_padding_are_painted`, `the_first_frame_measures_only_the_visible_paragraphs`, test đếm của bench |
+
+13/13 bị bắt; mã được hoàn nguyên (`git checkout`) sau mỗi lần chạy.
+
+### Chưa kiểm / giới hạn
+
+- **IME thật chưa kiểm**: mọi test IME đưa sự kiện giả lập theo hợp đồng của engine. Cần kiểm tay trên cửa sổ thật:
+  Telex, Unikey, IME tiếng Nhật với preedit dài vắt qua chỗ ngắt mềm, preedit trên vùng chọn nhiều đoạn, vị trí cửa sổ
+  ứng viên khi ô cuộn. Chưa có ví dụ chạy được dành riêng cho `TextArea`.
+- Không có GPU/cửa sổ ở máy dự án: chưa nhìn bằng mắt bản vẽ thật (chỉ golden display list).
+- Tỉ lệ khác 1 (DPI) chưa có test riêng cho `TextArea` (đường làm tròn pixel dùng chung với `TextInput`).
+- PageUp/PageDown tới đoạn chưa đo về đầu đoạn đó (cột mong muốn mất): có trong mã, chưa có test (mô hình giữ tài liệu ≤
+  11 dòng nên mọi đoạn đã đo). Trần 64 vòng đo của một khung và nhánh quá 4.096 lần sửa giữa hai khung của ô nhiều dòng
+  chưa có test riêng (nhánh của U8b có test ở `TextInput`).
+- Chi phí mỗi khung vẫn O(n) theo độ dài chuỗi với hằng số nhỏ (sao chép, tìm `\n`, so đoạn); con số trên là cho
+  ≈ 0,6 MB. Tài liệu lớn hơn nhiều (ví dụ gần trần 1 MiB) chưa đo.
+- Ngắt `Word` là đơn giản hoá của UAX #14 (chỉ khoảng trắng và U+200B); kerning qua chỗ ngắt mềm không tính; chữ hai
+  chiều chưa hỗ trợ; ô không cao theo dòng mềm.
+- Bench đo `TextSystem::measure` (đúng việc `Context::measure_text` làm) qua `FakeHost`, không qua `Context` thật.
