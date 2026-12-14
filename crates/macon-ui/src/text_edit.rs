@@ -280,10 +280,15 @@ impl TextEditState {
 
     /// Experimental: đặt chuỗi chính theo giá trị do app điều khiển.
     ///
-    /// - Giá trị trùng chuỗi hiện có thì **không làm gì** (giữ nguyên con trỏ, vùng chọn và preedit), để app phản chiếu
-    ///   lại `on_change` mà không phá phiên IME.
-    /// - Giá trị khác thì ký tự điều khiển và ngắt dòng bị loại (quy tắc một dòng của module), chữ bị cắt theo `max_len`, con trỏ và điểm neo được kẹp về ranh giới
-    ///   grapheme trong chuỗi mới. Preedit được giữ nguyên.
+    /// - Giá trị trước hết được làm sạch theo quy tắc chữ của state:
+    ///   - **một dòng** (mặc định): ký tự điều khiển và ngắt dòng bị loại;
+    ///   - **nhiều dòng** ([`TextEditState::multiline`]): `\r\n` và `\r` đơn thành `\n`, các ngắt bắt buộc khác (U+000B,
+    ///     U+000C, U+0085, U+2028, U+2029) thành `\n`, ký tự điều khiển khác (gồm tab) bị loại.
+    /// - Giá trị đã làm sạch trùng chuỗi hiện có thì **không làm gì** (giữ nguyên con trỏ, vùng chọn và preedit), để app
+    ///   phản chiếu lại `on_change` mà không phá phiên IME.
+    /// - Giá trị khác thì thay chuỗi rồi cắt theo cả hai giới hạn có đặt: [`max_len`](Self::max_len) (số grapheme) và
+    ///   [`max_bytes`](Self::max_bytes) (số byte UTF-8), luôn ở ranh giới grapheme; con trỏ và điểm neo được kẹp về
+    ///   ranh giới grapheme trong chuỗi mới. Preedit được giữ nguyên.
     pub fn set_text(&mut self, text: impl Into<String>) {
         let text = text.into();
         let text = if self.multiline {
