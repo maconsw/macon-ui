@@ -16,6 +16,10 @@ cargo run --example gallery_render --locked -- --out gallery-out --ui-rev <git s
 - `--ui-rev` (**bắt buộc**): revision của macon-ui ghi vào manifest, xem quy tắc dưới.
 - `--any-adapter`: chấp nhận adapter khác llvmpipe (mặc định từ chối, vì hai bộ vẽ phần mềm khác nhau không hứa cùng pixel).
 
+Giá trị của `--out`/`--ui-rev` là đối số kế tiếp và không được bắt đầu bằng `--`: `--out --check ...` báo thiếu giá trị
+thay vì lấy `--check` làm thư mục và bỏ lượt kiểm (thư mục tên như vậy viết `./--check`). Đối số đọc bằng `args_os`:
+đường dẫn `--out` không phải Unicode vẫn dùng được, các đối số khác không phải Unicode thì lỗi rõ (không panic).
+
 Không cần cửa sổ hay GPU thật: `OffscreenRenderer` với `prefer_software` (lavapipe trên Linux).
 
 **Công bố.** Không gì được ghi vào `--out` trước khi toàn bộ kết quả xong: ảnh, `--check` (lượt hai ghi vào thư mục

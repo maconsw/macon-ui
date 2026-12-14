@@ -39,6 +39,7 @@
 //!   copies the tree without `.git`), so `--ui-rev` is required: the full sha of the commit the binary was built from,
 //!   with `-dirty` appended when the working tree had changes (see `changes/U-GAL1.md`).
 
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -1039,6 +1040,7 @@ fn sha256_self_test() -> Result<(), String> {
 // Command line
 // ---------------------------------------------------------------------------------------------
 
+#[derive(Debug)]
 struct Args {
     out: PathBuf,
     check: bool,
@@ -1049,17 +1051,38 @@ struct Args {
 const USAGE: &str =
     "usage: gallery_render --out <dir> --ui-rev <git sha>[-dirty] [--check] [--any-adapter]";
 
-fn parse_args() -> Result<Args, String> {
+/// Parses the arguments after the program name. They are read as `OsString`, so a non-Unicode argument is an error
+/// rather than a panic, and the `--out` directory is kept as given (it may be any path the platform allows).
+///
+/// The value of `--out` or `--ui-rev` is the next argument, which must not start with `--`: in
+/// `--out --check --ui-rev <sha>` the value is missing, and taking `--check` as the directory would silently drop the
+/// check. A directory whose name starts with `--` can be given as `./--name`.
+fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
     let mut out = None;
     let mut check = false;
     let mut ui_rev = None;
     let mut any_adapter = false;
-    let mut args = std::env::args().skip(1);
+    let mut args = args.into_iter();
     while let Some(arg) = args.next() {
+        let arg = arg
+            .into_string()
+            .map_err(|a| format!("argument {a:?} is not valid Unicode\n{USAGE}"))?;
         match arg.as_str() {
-            "--out" => out = Some(PathBuf::from(args.next().ok_or("--out needs a directory")?)),
+            "--out" => {
+                out = Some(PathBuf::from(flag_value(
+                    &mut args,
+                    "--out",
+                    "a directory",
+                )?))
+            }
             "--check" => check = true,
-            "--ui-rev" => ui_rev = Some(args.next().ok_or("--ui-rev needs a git sha")?),
+            "--ui-rev" => {
+                let rev = flag_value(&mut args, "--ui-rev", "a git sha")?;
+                ui_rev = Some(
+                    rev.into_string()
+                        .map_err(|v| format!("--ui-rev {v:?} is not valid Unicode"))?,
+                );
+            }
             "--any-adapter" => any_adapter = true,
             other => return Err(format!("unknown argument {other:?}\n{USAGE}")),
         }
@@ -1070,6 +1093,22 @@ fn parse_args() -> Result<Args, String> {
         ui_rev,
         any_adapter,
     })
+}
+
+/// The value after `flag`: the next argument, unless it is missing or is itself a flag (starts with `--`).
+fn flag_value(
+    args: &mut impl Iterator<Item = OsString>,
+    flag: &str,
+    what: &str,
+) -> Result<OsString, String> {
+    match args.next() {
+        Some(v) if !v.as_encoded_bytes().starts_with(b"--") => Ok(v),
+        Some(v) => Err(format!(
+            "{flag} needs {what}, got {v:?} (a directory with that name can be written ./{})\n{USAGE}",
+            v.to_string_lossy()
+        )),
+        None => Err(format!("{flag} needs {what}\n{USAGE}")),
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1252,7 +1291,7 @@ fn same_adapter(first: &str, second: &str) -> Result<(), String> {
 }
 
 fn run() -> Result<(), String> {
-    let args = parse_args()?;
+    let args = parse_args(std::env::args_os().skip(1))?;
     sha256_self_test()?;
     let engine_rev = engine_rev().ok_or("no macon-engine git source in Cargo.lock")?;
     let ui_rev = ui_rev(args.ui_rev.clone())?;
@@ -1630,6 +1669,76 @@ mod tests {
             "loser's staging directory left behind"
         );
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn os(args: &[&str]) -> Vec<OsString> {
+        args.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn a_flag_is_never_taken_as_the_value_of_another() {
+        let sha = "a".repeat(40);
+        let args = parse_args(os(&["--out", "gallery-out", "--check", "--ui-rev", &sha])).unwrap();
+        assert_eq!(args.out, PathBuf::from("gallery-out"));
+        assert!(args.check);
+        assert_eq!(args.ui_rev.as_deref(), Some(sha.as_str()));
+        // `--check` is not a directory: the value of `--out` is missing, and the check is not dropped silently.
+        let err = parse_args(os(&["--out", "--check", "--ui-rev", &sha])).unwrap_err();
+        assert!(
+            err.starts_with("--out needs a directory, got \"--check\""),
+            "{err}"
+        );
+        let err = parse_args(os(&["--out", "o", "--ui-rev", "--any-adapter"])).unwrap_err();
+        assert!(
+            err.starts_with("--ui-rev needs a git sha, got \"--any-adapter\""),
+            "{err}"
+        );
+        let err = parse_args(os(&["--check", "--out"])).unwrap_err();
+        assert!(err.starts_with("--out needs a directory\n"), "{err}");
+        // A directory whose name starts with `--` is still reachable.
+        let args = parse_args(os(&["--out", "./--check", "--ui-rev", &sha])).unwrap();
+        assert_eq!(args.out, PathBuf::from("./--check"));
+        assert!(!args.check);
+    }
+
+    /// `prefix` followed by something that is not Unicode (a lone 0xff byte, or an unpaired surrogate on Windows).
+    #[cfg(unix)]
+    fn non_unicode(prefix: &str) -> OsString {
+        use std::os::unix::ffi::OsStringExt;
+        let mut bytes = prefix.as_bytes().to_vec();
+        bytes.push(0xff);
+        OsString::from_vec(bytes)
+    }
+
+    #[cfg(windows)]
+    fn non_unicode(prefix: &str) -> OsString {
+        use std::os::windows::ffi::OsStringExt;
+        let mut wide: Vec<u16> = prefix.encode_utf16().collect();
+        wide.push(0xd800);
+        OsString::from_wide(&wide)
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn a_non_unicode_out_is_kept_and_other_non_unicode_arguments_are_refused() {
+        let sha = OsString::from("a".repeat(40));
+        let odd = non_unicode("gallery-");
+        assert!(odd.to_str().is_none());
+        let args = parse_args(vec![
+            "--out".into(),
+            odd.clone(),
+            "--ui-rev".into(),
+            sha.clone(),
+        ])
+        .unwrap();
+        assert_eq!(args.out, PathBuf::from(&odd));
+        let err = parse_args(vec![odd.clone()]).unwrap_err();
+        assert!(err.contains("is not valid Unicode"), "{err}");
+        let err = parse_args(vec!["--out".into(), "o".into(), "--ui-rev".into(), odd]).unwrap_err();
+        assert!(
+            err.starts_with("--ui-rev ") && err.contains("is not valid Unicode"),
+            "{err}"
+        );
     }
 
     #[test]
