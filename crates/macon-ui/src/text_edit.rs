@@ -414,9 +414,14 @@ impl TextEditState {
         self.anchor = self.caret;
     }
 
+    /// Cắt `self.text` theo `max_len`. `self.text` đã sạch ký tự điều khiển ở mọi nơi gọi (`with_max_len` sau `new`,
+    /// `set_text` sau `normalized`), nên chỉ cắt grapheme, không lọc lại; không có giới hạn thì không duyệt chuỗi (Codex
+    /// u8b-r8 #3: đường đồng bộ giá trị không giới hạn quét chuỗi đúng một lần).
     fn truncate_to_max(&mut self) {
-        // `self.text` đã sạch ký tự điều khiển nên `normalized` chỉ cắt (và mượn `self.text`).
-        let keep = normalized(&self.text, self.max_len).len();
+        let Some(max) = self.max_len else {
+            return;
+        };
+        let keep = first_graphemes(&self.text, max).len();
         self.text.truncate(keep);
     }
 
@@ -487,6 +492,19 @@ pub fn command_for_key(key: &Key, modifiers: Modifiers) -> Option<EditCommand> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Số lượt quét tìm ký tự điều khiển ([`has_controls`]) của luồng test này: kiểm chi phí của đường đồng bộ giá trị.
+    static CONTROL_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// `s` có ký tự điều khiển: **lượt quét cả chuỗi duy nhất** của việc lọc (đếm trong test).
+fn has_controls(s: &str) -> bool {
+    #[cfg(test)]
+    CONTROL_SCANS.with(|n| n.set(n.get() + 1));
+    s.chars().any(char::is_control)
+}
+
 /// Loại ký tự điều khiển (xuống dòng, tab, NUL, …): lõi này là một dòng.
 fn strip_controls(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
@@ -497,7 +515,7 @@ fn strip_controls(s: &str) -> String {
 /// [`TextEditState::with_max_len`] và đường vẽ không qua `UiApp` đều dùng nó, nên hai đường không thể lệch nhau.
 /// Không có gì để loại hay cắt thì mượn `s`, không cấp phát.
 pub(crate) fn normalized(s: &str, max_len: Option<usize>) -> Cow<'_, str> {
-    let stripped = if s.chars().any(char::is_control) {
+    let stripped = if has_controls(s) {
         Cow::Owned(strip_controls(s))
     } else {
         Cow::Borrowed(s)
@@ -505,9 +523,7 @@ pub(crate) fn normalized(s: &str, max_len: Option<usize>) -> Cow<'_, str> {
     let Some(max) = max_len else {
         return stripped;
     };
-    if text_index::grapheme_count(&stripped) <= max {
-        return stripped;
-    }
+    // Một lượt dừng sau `max` grapheme (chuỗi ngắn hơn: cả chuỗi, không cắt gì).
     let keep = first_graphemes(&stripped, max).len();
     match stripped {
         Cow::Borrowed(b) => Cow::Borrowed(&b[..keep]),
@@ -710,6 +726,31 @@ mod tests {
         assert!(matches!(normalized("abc", Some(5)), Cow::Borrowed("abc")));
         assert!(matches!(normalized("abc", Some(2)), Cow::Borrowed("ab")));
         assert!(matches!(normalized("a\nb", None), Cow::Owned(_)));
+    }
+
+    /// Codex u8b-r8 #3, kiểm chi phí: đồng bộ một giá trị mới (`set_text`, đường `sync_text_values` mỗi lần dựng lại
+    /// `view`) quét chuỗi tìm ký tự điều khiển **đúng một lần**, có hay không có `max_len`; cắt theo `max_len` không lọc
+    /// lại chuỗi đã lọc. `with_max_len` trên chữ đã lọc không quét.
+    #[test]
+    fn syncing_a_value_scans_for_controls_once_with_or_without_a_limit() {
+        let scans = || CONTROL_SCANS.with(std::cell::Cell::get);
+        let long = "x".repeat(10_000);
+        for max in [None, Some(5), Some(20_000)] {
+            let mut state = TextEditState::new("ab");
+            if let Some(n) = max {
+                state = state.with_max_len(n);
+            }
+            let before = scans();
+            state.set_text(format!("{long}y"));
+            assert_eq!(scans() - before, 1, "set_text, max {max:?}");
+            let kept = if max == Some(5) { 5 } else { 10_001 };
+            assert_eq!(state.text().len(), kept, "max {max:?}");
+        }
+        let state = TextEditState::new(long.clone());
+        let before = scans();
+        let state = state.with_max_len(3);
+        assert_eq!(scans() - before, 0, "with_max_len: chữ đã lọc, chỉ cắt");
+        assert_eq!(state.text(), "xxx");
     }
 
     #[test]
