@@ -66,7 +66,8 @@ bẩn và lan truyền). Không file test hay golden có sẵn nào bị sửa.
 ## Nguồn vẽ: lúc ghi, lúc đọc (Codex u-r2-r1 #2)
 
 Một `RedrawRequested` (`UiApp::redraw`) theo thứ tự: mở khung bit → dựng lại (`rebuild`) hoặc layout lại (`relayout`) →
-`commit_hover` → `compute_text_frames` (khung chữ **chờ**, pha nhấp nháy) → **chốt bit** (`seal_invalidation`) → `paint` →
+`commit_hover` → `measure_list_rows` (số đo chữ của hàng danh sách, merge từ `main`, U-LIST-MEASURE) →
+`compute_text_frames` (khung chữ **chờ**, pha nhấp nháy) → **chốt bit** (`seal_invalidation`) → `paint` →
 `commit_text_frames` → **chốt mốc "đã vẽ"** (chỉ khi vẽ thành công) → `frame_committed`, `draw`, `settle`. Mọi thay đổi ghi
 **sau** khi chốt mốc (trong `settle`, hay ở sự kiện trước khung kế) chưa được vẽ, nên thuộc khung kế: chúng được so với mốc
 ở lần chốt bit sau (đúng).
@@ -86,6 +87,7 @@ Một `RedrawRequested` (`UiApp::redraw`) theo thứ tự: mở khung bit → d�
 | Pha nhấp nháy con trỏ (`caret_visible`) | hẹn giờ nhấp nháy (sự kiện `Timer`), đồng bộ trong `compute_text_frames` (trước chốt bit) | so khung chờ với khung đã vẽ lúc chốt bit (khung chữ và khung vùng) | đã sửa: trước đây **không có bit** (ghi ở "Chưa kiểm") |
 | Theme, viewport, `scale_factor`, thế hệ chữ, focus cửa sổ | `rebuild` (theme), sự kiện `Resized`/`FocusChanged`, `observe_text_generation` (đầu `handle`) | chốt bit, so với môi trường của lần vẽ thành công | mốc là đầu vào mà lần vẽ **đã đọc**, lấy từ trạng thái đã chốt (layout đã áp), không từ `Resized` chưa được chấp nhận: bảng "Trường mốc" (Codex u-r2-r2 #1) |
 | Lệnh của canvas | painter, theo khoá đệm (`paint_key` của phần tử, `rect`, state, môi trường) | qua các nguồn trên | dữ liệu chia sẻ đổi mà `paint_key` giữ nguyên là lỗi của app (U-CANVAS) |
+| Số đo chữ của hàng danh sách (`RowTexts`, merge từ `main`, U-LIST-MEASURE) | `measure_list_rows` (trước chốt bit), đo bằng host, khoá theo chuỗi, thế hệ chữ và tỉ lệ | qua các nguồn khác: chữ của hàng là thuộc tính phần tử (`classify`), thế hệ chữ và tỉ lệ là môi trường (`PAINT` mọi nút), vị trí hàng là hình học | không có bit riêng: cùng chuỗi, thế hệ chữ và tỉ lệ thì số đo của host coi là tất định (đo lại sau khi bộ nhớ đệm bị dọn cho cùng số) |
 | Hình học (layout) | `rebuild`/`relayout` | không có bit riêng theo nút | chưa lan truyền (U-R3), xem "Chưa kiểm" |
 
 Giữa chốt bit và chốt mốc, state chỉ được ghi bởi `commit_text_frames` (`text_scroll_x`, `text_scroll_y`, `area_caret`,
