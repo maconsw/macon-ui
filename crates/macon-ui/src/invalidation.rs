@@ -68,6 +68,10 @@
 //! | `TextInput.value`, `max_len` mà chữ hiển thị không đổi (`max_len` 2 → `None` với `value = "ab"`) | không bit nào (cả hai đường vẽ chỉ đọc chữ hiển thị) |
 //! | `TextInput.on_change` (closure khác), `on_submit`, `on_cancel` (`Some` ↔ `None` hay giá trị khác) | không bit nào (chỉ dispatch đọc) |
 //! | `WidgetState.edit`, `WidgetState.text_scroll_x` | `PAINT` (chữ, con trỏ, vùng chọn, preedit, cuộn ngang trong ô; layout không đọc) |
+//! | `TextArea.value`, `max_bytes` khi chữ **hiển thị** (`display_value`: quy tắc nhiều dòng, cắt theo trần byte) đổi; `placeholder`, `wrap` | `PAINT` |
+//! | `TextArea.value`, `max_bytes`, `min_rows`, `max_rows` khi số dòng của ô (`rows_for` chữ hiển thị: số đoạn kẹp vào `[min, max]`) đổi | `LAYOUT` (thêm `PAINT` nếu chữ hiển thị cũng đổi) |
+//! | `TextArea.on_change` (closure khác), `on_submit` | không bit nào (chỉ dispatch đọc) |
+//! | `WidgetState.text_scroll_y`, `WidgetState.area_caret` | `PAINT` (cuộn dọc, cột mong muốn, phía chỗ ngắt mềm, lần đưa con trỏ vào tầm nhìn của `TextArea`; layout không đọc) |
 //! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
 //! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |
 //! | `list`: số hàng, khoá hoặc thứ tự hàng đổi (thu/mở nhóm, thêm/xoá mục) | `STRUCTURE` trên node `list` (hàng là node có `WidgetId` theo khoá, H6) |
@@ -195,6 +199,7 @@ use crate::widgets::canvas::Canvas;
 use crate::widgets::list::{ListEntry, ListHeader, ListItem};
 use crate::widgets::modal::Placement;
 use crate::widgets::tabs::{Tab, TabBar};
+use crate::widgets::text_area::TextArea;
 use crate::widgets::text_input::TextInput;
 use core::fmt;
 use core::ops::{BitOr, BitOrAssign};
@@ -374,6 +379,9 @@ struct KindFacts<'a, Msg> {
     /// (layout không đọc). `Cow`: mượn `value` trừ khi nó có ký tự điều khiển hay ngắt dòng (khi đó là chuỗi đã loại
     /// chúng, cấp phát: mục "Chi phí").
     input_text: Option<(std::borrow::Cow<'a, str>, &'a str)>,
+    /// Ô nhiều dòng: chữ **hiển thị** (`TextArea::display_value`), chữ gợi ý và cách ngắt dòng (đổi ⇒ `PAINT`), số dòng
+    /// của ô (`TextArea::rows_for`; đổi ⇒ `LAYOUT`).
+    area: Option<AreaFacts<'a>>,
     /// Dữ liệu của một hàng danh sách; so bằng [`classify_list_entry`].
     list_entry: Option<&'a ListEntry<Msg>>,
 }
@@ -390,6 +398,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             tab_bar: None,
             input_text: None,
             list_entry: None,
+            area: None,
         },
         ElementKind::Button { label, on_press } => KindFacts {
             text: Some(label),
@@ -401,6 +410,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             tab_bar: None,
             input_text: None,
             list_entry: None,
+            area: None,
         },
         ElementKind::TabBar(bar) => KindFacts {
             text: None,
@@ -412,6 +422,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             tab_bar: Some(bar),
             input_text: None,
             list_entry: None,
+            area: None,
         },
         ElementKind::ListEntry(entry) => KindFacts {
             text: None,
@@ -423,6 +434,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             tab_bar: None,
             input_text: None,
             list_entry: Some(entry),
+            area: None,
         },
         ElementKind::Panel
         | ElementKind::Row
@@ -439,6 +451,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             tab_bar: None,
             input_text: None,
             list_entry: None,
+            area: None,
         },
         ElementKind::Modal {
             // Chỉ dùng khi nhấp scrim hoặc Esc (chỉ mục input dựng lại mỗi khung, không so giá trị `Msg`); layout và
@@ -458,6 +471,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             tab_bar: None,
             input_text: None,
             list_entry: None,
+            area: None,
         },
         ElementKind::Canvas { canvas } => {
             // Destructure đủ: thêm trường vào `Canvas` thì phải quyết nó vào ô nào. `painter` và `on_event` là
@@ -483,6 +497,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 tab_bar: None,
                 input_text: None,
                 list_entry: None,
+                area: None,
             }
         }
         ElementKind::TextInput(input) => {
@@ -509,9 +524,53 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 tab_bar: None,
                 input_text: Some((input.display_value(), placeholder)),
                 list_entry: None,
+                area: None,
+            }
+        }
+        ElementKind::TextArea(area) => {
+            // Destructure đủ: thêm trường vào `TextArea` thì phải quyết nó vào ô nào. `on_change` (closure) và `on_submit`
+            // chỉ dispatch đọc. `value`, `max_bytes` vào bit qua chữ hiển thị; `value`, `max_bytes`, `min_rows`, `max_rows`
+            // vào `LAYOUT` qua số dòng của ô.
+            let TextArea {
+                value: _,
+                on_change: _,
+                on_submit: _,
+                placeholder,
+                wrap,
+                min_rows: _,
+                max_rows: _,
+                max_bytes: _,
+            } = area;
+            let shown = area.display_value();
+            let rows = area.rows_for(&shown);
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                area: Some(AreaFacts {
+                    shown,
+                    placeholder,
+                    wrap: *wrap,
+                    rows,
+                }),
             }
         }
     }
+}
+
+/// Dữ kiện phân loại của một `TextArea` ([`KindFacts::area`]).
+#[derive(PartialEq)]
+struct AreaFacts<'a> {
+    shown: std::borrow::Cow<'a, str>,
+    placeholder: &'a str,
+    wrap: crate::widgets::text_area::Wrap,
+    rows: usize,
 }
 
 fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalidation {
@@ -539,6 +598,14 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
     }
     if let (Some(old), Some(new)) = (old.list_entry, new.list_entry) {
         bits |= classify_list_entry(old, new);
+    }
+    if let (Some(old), Some(new)) = (&old.area, &new.area) {
+        if old.shown != new.shown || old.placeholder != new.placeholder || old.wrap != new.wrap {
+            bits |= Invalidation::PAINT;
+        }
+        if old.rows != new.rows {
+            bits |= Invalidation::LAYOUT;
+        }
     }
     bits
 }
@@ -832,6 +899,7 @@ fn classify_interaction(old: &InteractionProps, new: &InteractionProps) -> Inval
 /// vào setter state của runtime (H5). `text_scroll_x` chỉ được ghi **sau** khi vẽ (độ lệch mà lần vẽ đó đã dùng, và nó
 /// thành mốc "đã vẽ"), nên ở `UiApp` bit của độ lệch cuộn đến từ khung chữ của chính lần vẽ
 /// (`TextFrame::differs_outside_state`), không từ phép so này.
+/// `text_scroll_y` và `area_caret` (`TextArea`) cũng chỉ `PAINT`.
 pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidation {
     let WidgetState {
         scroll_offset: old_scroll,
@@ -842,6 +910,8 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         edit: old_edit,
         text_scroll_x: old_text_scroll,
         active_item: old_active,
+        text_scroll_y: old_scroll_y,
+        area_caret: old_area_caret,
     } = old;
     let WidgetState {
         scroll_offset: new_scroll,
@@ -852,6 +922,8 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         edit: new_edit,
         text_scroll_x: new_text_scroll,
         active_item: new_active,
+        text_scroll_y: new_scroll_y,
+        area_caret: new_area_caret,
     } = new;
     let mut bits = Invalidation::NONE;
     if old_scroll != new_scroll {
@@ -864,6 +936,8 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         || old_edit != new_edit
         || old_text_scroll != new_text_scroll
         || old_active != new_active
+        || old_scroll_y != new_scroll_y
+        || old_area_caret != new_area_caret
     {
         bits |= Invalidation::PAINT;
     }
@@ -1086,8 +1160,14 @@ mod tests {
             Element::tab_bar(tab_bar(&["a", "b"])),
             text_input(|t| t),
             Element::list(list_view(false)),
+            text_area(|t| t),
             list_entry_el(item_entry("a")),
         ]
+    }
+
+    /// Ô nhiều dòng (`value` "v", `on_change` mới mỗi lần gọi), sửa bằng `f`.
+    fn text_area(f: impl FnOnce(TextArea<Msg>) -> TextArea<Msg>) -> El {
+        Element::text_area(f(TextArea::new("v", |_| Msg::A)))
     }
 
     /// Ô nhập văn bản (`value` "v", `on_change` mới mỗi lần gọi), sửa bằng `f`.
@@ -1149,6 +1229,28 @@ mod tests {
                     "kind.tab_bar.selected",
                     "kind.tab_bar.min_width",
                     "kind.tab_bar.max_width",
+                ]
+            }
+            ElementKind::TextArea(area) => {
+                let TextArea {
+                    value: _,
+                    on_change: _,
+                    on_submit: _,
+                    placeholder: _,
+                    wrap: _,
+                    min_rows: _,
+                    max_rows: _,
+                    max_bytes: _,
+                } = area;
+                &[
+                    "kind.text_area.value",
+                    "kind.text_area.on_change",
+                    "kind.text_area.on_submit",
+                    "kind.text_area.placeholder",
+                    "kind.text_area.wrap",
+                    "kind.text_area.min_rows",
+                    "kind.text_area.max_rows",
+                    "kind.text_area.max_bytes",
                 ]
             }
             ElementKind::TextInput(input) => {
@@ -1274,7 +1376,7 @@ mod tests {
         ]
     }
 
-    fn state_fields(state: &WidgetState) -> [&'static str; 8] {
+    fn state_fields(state: &WidgetState) -> [&'static str; 10] {
         let WidgetState {
             scroll_offset: _,
             hovered: _,
@@ -1284,6 +1386,8 @@ mod tests {
             edit: _,
             text_scroll_x: _,
             active_item: _,
+            text_scroll_y: _,
+            area_caret: _,
         } = state;
         [
             "state.scroll_offset",
@@ -1294,6 +1398,8 @@ mod tests {
             "state.edit",
             "state.text_scroll_x",
             "state.active_item",
+            "state.text_scroll_y",
+            "state.area_caret",
         ]
     }
 
@@ -1562,6 +1668,68 @@ mod tests {
                 modal_with(|m| m.initial_focus("ok")),
                 modal_with(|m| m.initial_focus("cancel")),
                 NONE,
+            ),
+            // Ô nhiều dòng: chữ vẽ đổi là `PAINT`; số đoạn (kẹp vào số dòng) đổi là `LAYOUT`; closure thì không bit.
+            row(
+                "kind.text_area.value",
+                text_area(|t| t),
+                Element::text_area(TextArea::new("khác", |_| Msg::A)),
+                PAINT,
+            ),
+            row(
+                "kind.text_area.value",
+                text_area(|t| t.rows(1, 5)),
+                Element::text_area(TextArea::new("v\nw", |_| Msg::A).rows(1, 5)),
+                LAYOUT | PAINT,
+            ),
+            // `\r\n` và `\n` cho cùng chữ hiển thị: không bit nào.
+            row(
+                "kind.text_area.value",
+                Element::text_area(TextArea::new("a\nb", |_| Msg::A)),
+                Element::text_area(TextArea::new("a\r\nb", |_| Msg::A)),
+                NONE,
+            ),
+            row(
+                "kind.text_area.on_change",
+                text_area(|t| t),
+                text_area(|t| t),
+                NONE,
+            ),
+            row(
+                "kind.text_area.on_submit",
+                text_area(|t| t),
+                text_area(|t| t.on_submit(Msg::A)),
+                NONE,
+            ),
+            row(
+                "kind.text_area.placeholder",
+                text_area(|t| t),
+                text_area(|t| t.placeholder("Ghi chú")),
+                PAINT,
+            ),
+            row(
+                "kind.text_area.wrap",
+                text_area(|t| t),
+                text_area(|t| t.wrap(crate::widgets::text_area::Wrap::None)),
+                PAINT,
+            ),
+            row(
+                "kind.text_area.min_rows",
+                text_area(|t| t),
+                text_area(|t| t.rows(5, 8)),
+                LAYOUT,
+            ),
+            row(
+                "kind.text_area.max_rows",
+                text_area(|t| t.rows(1, 1)),
+                text_area(|t| t.rows(1, 2)),
+                NONE,
+            ),
+            row(
+                "kind.text_area.max_bytes",
+                text_area(|t| t),
+                text_area(|t| t.max_bytes(0)),
+                PAINT,
             ),
             // Ô nhập văn bản: chữ vẽ đổi là `PAINT` (bề rộng ô không theo chữ); closure, phím giữ, giới hạn thì không bit.
             row(
@@ -2237,7 +2405,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 13, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 14, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };
@@ -2293,6 +2461,8 @@ mod tests {
             edit: None,
             text_scroll_x: 0.0,
             active_item: None,
+            text_scroll_y: 0.0,
+            area_caret: crate::widgets::text_area::AreaCaret::default(),
         }
     }
 
@@ -2416,6 +2586,26 @@ mod tests {
                 "state.text_scroll_x",
                 editing(None, f32::NAN),
                 editing(None, f32::NAN),
+                PAINT,
+            ),
+            // Ô nhiều dòng: cuộn dọc và trạng thái con trỏ chỉ vẽ lại.
+            (
+                "state.text_scroll_y",
+                base(),
+                WidgetState {
+                    text_scroll_y: 35.0,
+                    ..base()
+                },
+                PAINT,
+            ),
+            (
+                "state.area_caret",
+                base(),
+                WidgetState {
+                    area_caret: crate::widgets::text_area::AreaCaret::default()
+                        .with_revealed_for_test(),
+                    ..base()
+                },
                 PAINT,
             ),
         ]
