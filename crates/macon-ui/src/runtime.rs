@@ -362,6 +362,9 @@ struct Node {
     bits_frame: u64,
     /// State của nút lúc khung trước được vẽ (`UiRuntime::seal_frame_bits`): mốc so của `classify_state`.
     painted: WidgetState,
+    /// Nút đang có mục trong `UiRuntime::unpainted` (bật khi ghi mục, tắt khi `commit_painted`/`discard_painted` rút
+    /// bộ đệm): mỗi nút tối đa một mục, dù state được ghi trước hay sau khi chốt bit.
+    queued: bool,
 }
 
 impl Node {
@@ -409,6 +412,9 @@ pub struct UiRuntime {
     retired_nodes: Vec<NodeId>,
     /// Nút mà mốc "đã vẽ" (`Node::painted`) có thể đã khác state, chờ lần vẽ của khung có kết quả: vẽ thành công thì
     /// state của chúng thành mốc (`commit_painted`), vẽ lỗi thì mốc giữ nguyên (`discard_painted`). Bộ đệm dùng lại.
+    /// Ghi mục: `seal_frame_bits` (state khác mốc) và các setter của state mà `UiApp` ghi **sau** khi vẽ
+    /// (`set_text_scroll_x`, `set_text_scroll_y`, `set_area_caret`; chúng ghi mục cả khi được gọi trước khi vẽ); mỗi nút
+    /// tối đa một mục (`Node::queued`).
     unpainted: Vec<NodeId>,
     /// Test: tổng số lần `commit_painted` chép state thành mốc (mỗi mục của `unpainted` một lần).
     #[cfg(test)]
@@ -629,6 +635,7 @@ impl UiRuntime {
             bits: FRESH,
             bits_frame: self.bits_frame,
             painted: WidgetState::default(),
+            queued: false,
         })
     }
 
@@ -666,10 +673,11 @@ impl UiRuntime {
     /// - `focus_ring` (focus của cửa sổ đổi) thì nút đang focus nhận `PAINT` (vòng focus chỉ vẽ khi cửa sổ có focus), và
     ///   **mọi** canvas cũng vậy: painter của canvas nhận `window_focused` (`CanvasPaint::window_focused`, trong khoá đệm).
     ///
-    /// O(N) phép so state. Cấp phát ở đây: chỉ `unpainted.push`, một lượt cho mỗi nút có state đổi, cộng (sau khi vẽ) một
-    /// lượt cho mỗi nút mà [`set_text_scroll_x`](Self::set_text_scroll_x) đổi độ lệch khi state của nó còn bằng mốc (nút
-    /// đã có mục thì không ghi lần nữa: mỗi nút tối đa một mục mỗi khung). `unpainted` giữ dung lượng giữa các khung
-    /// (`commit_painted` rút bằng `drain(..)`, `discard_painted` dùng `clear`: cả hai giữ dung lượng), nên chỉ cấp phát khi
+    /// O(N) phép so state. Cấp phát ở đây: chỉ `unpainted.push`, một lượt cho mỗi nút có state đổi mà chưa có mục, cộng
+    /// một lượt cho mỗi nút chưa có mục mà một setter ghi mục ([`set_text_scroll_x`](Self::set_text_scroll_x),
+    /// [`set_text_scroll_y`](Self::set_text_scroll_y), [`set_area_caret`](Self::set_area_caret)) đổi state (nút đã có mục
+    /// thì không ghi lần nữa, `Node::queued`: mỗi nút tối đa một mục mỗi khung). `unpainted` giữ dung lượng giữa các khung
+    /// (`commit_painted` và `discard_painted` rút bằng `drain(..)`, giữ dung lượng), nên chỉ cấp phát khi
     /// **số mục** trong một khung vượt mức cao nhất đã có; khung không có mục nào thì không cấp phát. Lần chép thành mốc ở
     /// `commit_painted` cấp phát riêng (xem đó).
     pub(crate) fn seal_frame_bits(
@@ -691,7 +699,10 @@ impl UiRuntime {
             let mut bits = env;
             if n.state != n.painted {
                 bits |= classify_state(&n.painted, &n.state);
-                self.unpainted.push(node);
+                if !n.queued {
+                    n.queued = true;
+                    self.unpainted.push(node);
+                }
             }
             // Focus của cửa sổ: vòng focus của nút đang focus, và painter của mọi canvas (`CanvasPaint::window_focused`
             // là đầu vào của nó, nằm trong khoá đệm).
@@ -704,9 +715,9 @@ impl UiRuntime {
         counts
     }
 
-    /// Sau một lần vẽ **thành công**: state hiện tại của mọi nút trong `unpainted` (state khác mốc lúc chốt bit, và độ
-    /// lệch cuộn chữ ghi sau khi vẽ) thành mốc "đã vẽ" của khung sau. Gọi sau `UiApp::commit_text_frames` (độ lệch cuộn
-    /// đã vẽ nằm trong state) và trước mọi thay đổi state của khung sau.
+    /// Sau một lần vẽ **thành công**: state hiện tại của mọi nút trong `unpainted` (state khác mốc lúc chốt bit, và state
+    /// mà khung chữ ghi sau khi vẽ: độ lệch cuộn ngang/dọc, khoá con trỏ đã đưa vào tầm nhìn) thành mốc "đã vẽ" của khung
+    /// sau. Gọi sau `UiApp::commit_text_frames` (giá trị đã vẽ nằm trong state) và trước mọi thay đổi state của khung sau.
     ///
     /// Một lần chép mỗi mục (mỗi nút tối đa một mục). Cấp phát: `WidgetState` dùng `Clone` dẫn xuất, nên `clone_from` là
     /// bản mặc định (`*painted = state.clone()`), **không** dùng lại dung lượng của bản chụp cũ: mỗi lần chép một state có
@@ -714,6 +725,8 @@ impl UiRuntime {
     pub(crate) fn commit_painted(&mut self) {
         for node in self.unpainted.drain(..) {
             if let Some(n) = self.nodes.get_mut(node) {
+                debug_assert!(n.queued, "unpainted: mục trùng của {}", n.id);
+                n.queued = false;
                 n.painted.clone_from(&n.state);
                 #[cfg(test)]
                 {
@@ -729,9 +742,27 @@ impl UiRuntime {
         self.painted_copies
     }
 
-    /// Sau một lần vẽ **lỗi** (không có gì được vẽ): mốc "đã vẽ" giữ nguyên.
+    /// Sau một lần vẽ **lỗi** (không có gì được vẽ) hay vẽ trên layout cũ: mốc "đã vẽ" giữ nguyên; nút còn khác mốc được
+    /// `seal_frame_bits` của khung sau ghi mục lại.
     pub(crate) fn discard_painted(&mut self) {
-        self.unpainted.clear();
+        for node in self.unpainted.drain(..) {
+            if let Some(n) = self.nodes.get_mut(node) {
+                debug_assert!(n.queued, "unpainted: mục trùng của {}", n.id);
+                n.queued = false;
+            }
+        }
+    }
+
+    /// Ghi nút `node` (state vừa đổi qua một setter) vào `unpainted` nếu nó chưa có mục: state đó thành mốc "đã vẽ" cùng
+    /// lần vẽ thành công kế tiếp. Dùng cho state mà `UiApp` ghi **sau** khi vẽ (giá trị lần vẽ đó đã dùng), để nó không
+    /// thành một thay đổi "mới" ở khung sau; gọi trước khi vẽ cũng đúng (khung kế vẫn so state với mốc lúc chốt bit).
+    fn queue_painted(&mut self, node: NodeId) {
+        if let Some(n) = self.nodes.get_mut(node)
+            && !n.queued
+        {
+            n.queued = true;
+            self.unpainted.push(node);
+        }
     }
 
     /// Độ dài và dung lượng của bộ đệm `unpainted` (test: dung lượng dùng lại giữa các khung).
@@ -1082,21 +1113,18 @@ impl UiRuntime {
 
     /// Đặt độ lệch cuộn ngang của chữ (`WidgetState::text_scroll_x`) của `id`: setter duy nhất của nó (H5); `true` nếu có
     /// đổi (so từng bit, như `set_scroll_offset`). Chỉ đổi vẽ, không xin layout lại. `UiApp` gọi nó **sau** khi vẽ, với
-    /// độ lệch mà lần vẽ đó đã dùng: nút đổi được ghi vào `unpainted` để giá trị này thành mốc "đã vẽ"
-    /// (`commit_painted`), không thành một thay đổi "mới" ở khung sau. Nút mà state đã khác mốc trước lần ghi này đã có
-    /// mục trong `unpainted` (`seal_frame_bits` của cùng khung ghi đúng các nút đó, bằng cùng phép so `!=`, và `paint`
-    /// không đổi state), nên không ghi lần nữa: mỗi nút một mục, một lần chép.
+    /// độ lệch mà lần vẽ đó đã dùng (khung của ô một dòng và ô nhiều dòng): nút đổi được ghi vào `unpainted`
+    /// ([`queue_painted`](Self::queue_painted)) để giá trị này thành mốc "đã vẽ" (`commit_painted`), không thành một thay
+    /// đổi "mới" ở khung sau. Nút đã có mục (state khác mốc lúc chốt bit, hay một setter khác của cùng khung) không được
+    /// ghi lần nữa: mỗi nút một mục, một lần chép.
     pub(crate) fn set_text_scroll_x(&mut self, id: &WidgetId, x: f32) -> bool {
         let Some(&node) = self.index.get(id) else {
             return false;
         };
         match self.nodes.get_mut(node) {
             Some(entry) if entry.state.text_scroll_x.to_bits() != x.to_bits() => {
-                let queued = entry.state != entry.painted;
                 entry.state.text_scroll_x = x;
-                if !queued {
-                    self.unpainted.push(node);
-                }
+                self.queue_painted(node);
                 true
             }
             _ => false,
@@ -1104,11 +1132,17 @@ impl UiRuntime {
     }
 
     /// Đặt độ lệch cuộn dọc của chữ (`WidgetState::text_scroll_y`) của `id`: setter duy nhất của nó (H5); `true` nếu có
-    /// đổi (so từng bit). Chỉ đổi vẽ, không xin layout lại.
+    /// đổi (so từng bit). Chỉ đổi vẽ, không xin layout lại. Người gọi: con lăn trên ô nhiều dòng (trước khi vẽ: khung kế
+    /// so state với mốc) và `UiApp::commit_text_frames` (**sau** khi vẽ, độ lệch khung đó đã vẽ). Như
+    /// [`set_text_scroll_x`](Self::set_text_scroll_x): nút đổi được ghi vào `unpainted`, mỗi nút một mục.
     pub(crate) fn set_text_scroll_y(&mut self, id: &WidgetId, y: f32) -> bool {
-        match self.node_mut(id) {
+        let Some(&node) = self.index.get(id) else {
+            return false;
+        };
+        match self.nodes.get_mut(node) {
             Some(entry) if entry.state.text_scroll_y.to_bits() != y.to_bits() => {
                 entry.state.text_scroll_y = y;
+                self.queue_painted(node);
                 true
             }
             _ => false,
@@ -1116,15 +1150,21 @@ impl UiRuntime {
     }
 
     /// Đặt trạng thái con trỏ của ô nhiều dòng (`WidgetState::area_caret`) của `id`: setter duy nhất của nó (H5); `true`
-    /// nếu có đổi. Chỉ đổi vẽ.
+    /// nếu có đổi. Chỉ đổi vẽ. Người gọi: sự kiện của ô (`text_area::respond`, trước khi vẽ) và
+    /// `UiApp::commit_text_frames` (**sau** khi vẽ: khoá con trỏ mà khung đó đã đưa vào tầm nhìn). Như
+    /// [`set_text_scroll_x`](Self::set_text_scroll_x): nút đổi được ghi vào `unpainted`, mỗi nút một mục.
     pub(crate) fn set_area_caret(
         &mut self,
         id: &WidgetId,
         caret: crate::widgets::text_area::AreaCaret,
     ) -> bool {
-        match self.node_mut(id) {
+        let Some(&node) = self.index.get(id) else {
+            return false;
+        };
+        match self.nodes.get_mut(node) {
             Some(entry) if entry.state.area_caret != caret => {
                 entry.state.area_caret = caret;
+                self.queue_painted(node);
                 true
             }
             _ => false,
