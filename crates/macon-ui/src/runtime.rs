@@ -27,6 +27,7 @@ use crate::components::Element;
 use crate::engine::input::{Key as InputKey, Modifiers};
 use crate::engine::platform::PlatformEvent;
 use crate::id::{Key, WidgetId};
+use crate::invalidation::{FRESH, Invalidation, InvalidationCounts, classify, classify_state};
 use crate::retained::{Arena, NodeId, SegmentRole, widget_hash};
 use crate::themes::Theme;
 use crate::widgets::scroll::{PendingScroll, ScrollIntent};
@@ -137,6 +138,8 @@ pub(crate) struct ResolvedTree<'e, Msg> {
     widgets: Vec<ResolvedWidget>,
     /// Chỉ số (trong `widgets`) của cha mỗi phần tử; `None` với gốc. Cha luôn đứng trước con.
     parents: Vec<Option<usize>>,
+    /// Phần tử của mỗi id (cùng thứ tự với `widgets`): bước áp so nó với phần tử cũ (`invalidation::classify`).
+    elements: Vec<&'e Element<Msg>>,
 }
 
 impl<'e, Msg> ResolvedTree<'e, Msg> {
@@ -145,17 +148,20 @@ impl<'e, Msg> ResolvedTree<'e, Msg> {
     pub(crate) fn resolve(root: &'e Element<Msg>) -> Result<Self, ReconcileError> {
         let mut widgets = Vec::new();
         let mut parents = Vec::new();
+        let mut elements = Vec::new();
         walk(root, |id, element, parent| {
             widgets.push(ResolvedWidget {
                 id,
                 tag: element.tag(),
             });
             parents.push(parent);
+            elements.push(element);
         })?;
         Ok(Self {
             root,
             widgets,
             parents,
+            elements,
         })
     }
 
@@ -168,6 +174,19 @@ impl<'e, Msg> ResolvedTree<'e, Msg> {
     pub(crate) fn widgets(&self) -> &[ResolvedWidget] {
         &self.widgets
     }
+}
+
+/// Các phần tử của cây `root` theo thứ tự duyệt trước, **cùng thứ tự** với [`walk`] (lấy ra một phần tử, rồi đẩy con
+/// của nó theo thứ tự ngược), nhưng không gán id (không cấp phát `WidgetId`): phần tử thứ `i` là phần tử của widget thứ
+/// `i` mà `walk` đã thăm trên cùng cây.
+fn preorder<Msg>(root: &Element<Msg>, capacity: usize) -> Vec<&Element<Msg>> {
+    let mut out = Vec::with_capacity(capacity);
+    let mut stack = vec![root];
+    while let Some(element) = stack.pop() {
+        out.push(element);
+        stack.extend(element.children().iter().rev());
+    }
+    out
 }
 
 /// Experimental: State riêng của widget do runtime giữ theo `WidgetId` (không nằm trong `Element`).
@@ -328,6 +347,26 @@ struct Node {
     /// Lần áp `reconcile` gần nhất thấy nút này trong cây (`UiRuntime::epoch`): nút không được thấy ở lần áp hiện tại
     /// là nút bị gỡ.
     seen: u64,
+    /// Vị trí (thứ tự duyệt trước) của nút trong cây đã áp gần nhất: chỉ số phần tử cũ của nó ở lần áp kế tiếp.
+    pos: usize,
+    /// Bit invalidation của nút trong khung bit `bits_frame` (xem [`Node::mark`]).
+    bits: Invalidation,
+    /// Khung bit (`UiRuntime::bits_frame`) mà `bits` thuộc về; khác khung hiện tại thì `bits` coi như rỗng.
+    bits_frame: u64,
+    /// State của nút lúc khung trước được vẽ (`UiRuntime::seal_frame_bits`): mốc so của `classify_state`.
+    painted: WidgetState,
+}
+
+impl Node {
+    /// Hợp `bits` vào bit của nút trong khung bit `frame`. Bit của khung cũ bị bỏ trước (đặt lại O(1) mỗi khung, không
+    /// phải duyệt cây khi mở khung).
+    fn mark(&mut self, frame: u64, bits: Invalidation) {
+        if self.bits_frame != frame {
+            self.bits = Invalidation::NONE;
+            self.bits_frame = frame;
+        }
+        self.bits |= bits;
+    }
 }
 
 /// Experimental: Runtime của UI: giữ state widget theo `WidgetId`, pointer capture, widget đang focus, widget đang
@@ -354,6 +393,13 @@ pub struct UiRuntime {
     /// Bộ đệm dùng lại giữa các lần áp (tránh cấp phát mỗi khung): `NodeId` cũ của từng phần tử cây mới, cờ đặt lại.
     scratch_found: Vec<Option<NodeId>>,
     scratch_reset: Vec<bool>,
+    /// Khung bit hiện tại: tăng ở `begin_frame_bits` (mỗi khung của `UiApp`, mỗi `reconcile` công khai); bit của nút
+    /// thuộc khung khác coi như rỗng.
+    bits_frame: u64,
+    /// Số nút giữ đời được so bằng `invalidation::classify` ở lần áp gần nhất (`UiFrameStats::nodes_classified`).
+    classified: u64,
+    /// `NodeId` của các đời kết thúc (gỡ, hoặc đời cũ của nút bị đặt lại) trong khung bit hiện tại, theo thứ tự thu hồi.
+    retired_nodes: Vec<NodeId>,
     capture: crate::capture::PointerCapture,
     focus: Option<WidgetId>,
     hover: Option<WidgetId>,
@@ -403,21 +449,51 @@ impl UiRuntime {
         root: &Element<Msg>,
     ) -> Result<ReconcileReport, ReconcileError> {
         let resolved = ResolvedTree::resolve(root)?;
-        Ok(self.apply(&resolved))
+        // Không có cây cũ để so: nút giữ đời nhận bit siêu tập (`invalidation::FRESH`), trong một khung bit mới.
+        self.begin_frame_bits();
+        Ok(self.apply(&resolved, None))
+    }
+
+    /// Như [`reconcile`](Self::reconcile) (không mở khung bit mới) nhưng phân loại thay đổi của từng nút giữ đời so với
+    /// `old`, cây đã áp lần trước (đường dựng lại cũ của `UiApp`, oracle trong test).
+    #[cfg(test)]
+    pub(crate) fn reconcile_from<Msg>(
+        &mut self,
+        root: &Element<Msg>,
+        old: Option<&Element<Msg>>,
+    ) -> Result<ReconcileReport, ReconcileError> {
+        let resolved = ResolvedTree::resolve(root)?;
+        Ok(self.apply(&resolved, old))
     }
 
     /// Bước **áp** của [`reconcile`](Self::reconcile) với cây đã kiểm: không có đường lỗi. Chi phí O(N) phép tra
-    /// `WidgetId` (không clone runtime); cây không đổi thì không cấp `NodeId` nào (`node_allocs` không tăng) và không
-    /// cấp phát bộ nhớ cho nút (các bộ đệm dùng lại; chỉ báo cáo rỗng).
+    /// `WidgetId` cộng O(N) phép phân loại nông (không clone runtime); cây không đổi thì không cấp `NodeId` nào
+    /// (`node_allocs` không tăng) và không cấp phát bộ nhớ cho nút (các bộ đệm dùng lại; chỉ báo cáo rỗng và danh sách
+    /// phần tử cũ, một `Vec` mỗi lần áp).
     ///
     /// Ba lượt: (1) tra `NodeId` hiện có của từng phần tử cây mới và đánh dấu nút được thấy; (2) gỡ nút không được thấy,
-    /// theo thứ tự duyệt trước của cây **cũ** (ô arena thu hồi, thế hệ ô tăng, ánh xạ bị xoá); (3) theo thứ tự duyệt trước
-    /// của cây mới: giữ nút cùng loại mà cha không bị đặt lại, đặt lại nút đổi loại hay có cha bị đặt lại (đời cũ thu hồi,
-    /// cấp `NodeId` mới), thêm nút mới.
-    pub(crate) fn apply<Msg>(&mut self, tree: &ResolvedTree<'_, Msg>) -> ReconcileReport {
+    /// theo thứ tự duyệt trước của cây **cũ** (ô arena thu hồi, thế hệ ô tăng, ánh xạ bị xoá, `NodeId` ghi vào
+    /// `retired_nodes`); (3) theo thứ tự duyệt trước của cây mới: giữ nút cùng loại mà cha không bị đặt lại, đặt lại nút
+    /// đổi loại hay có cha bị đặt lại (đời cũ thu hồi, cấp `NodeId` mới), thêm nút mới.
+    ///
+    /// **Bit invalidation** (khung bit hiện tại, ADR 0017 QĐ-2, QĐ-5 (A)): nút giữ đời nhận
+    /// `invalidation::classify(phần tử cũ, phần tử mới)`; nút mới và nút bị đặt lại nhận `invalidation::FRESH`. Phần tử
+    /// cũ của nút là phần tử ở vị trí `Node::pos` của `old` theo thứ tự duyệt trước; `old` phải là cây của lần áp trước.
+    /// Không có `old`, hay `old` không khớp lần áp trước (khác số nút, hoặc phần tử ở vị trí đó khác loại), thì nút giữ
+    /// đời nhận `FRESH` (siêu tập an toàn) và không được tính là đã phân loại.
+    pub(crate) fn apply<Msg>(
+        &mut self,
+        tree: &ResolvedTree<'_, Msg>,
+        old: Option<&Element<Msg>>,
+    ) -> ReconcileReport {
         let mut report = ReconcileReport::default();
+        let old_elements = old
+            .map(|root| preorder(root, self.order.len()))
+            .filter(|elements| elements.len() == self.order.len());
+        self.classified = 0;
         self.epoch += 1;
         let epoch = self.epoch;
+        let frame = self.bits_frame;
         let widgets = tree.widgets();
         let mut found = std::mem::take(&mut self.scratch_found);
         found.clear();
@@ -435,6 +511,7 @@ impl UiRuntime {
                 && let Some(gone) = self.nodes.remove(node)
             {
                 self.index.remove(&gone.id);
+                self.retired_nodes.push(node);
                 report.removed.push(gone.id);
             }
         }
@@ -445,13 +522,34 @@ impl UiRuntime {
         reset.resize(widgets.len(), false);
         for (i, widget) in widgets.iter().enumerate() {
             let parent_reset = tree.parents[i].is_some_and(|parent| reset[parent]);
-            let kept = found[i].and_then(|node| self.nodes.get(node).map(|n| (node, n.tag)));
+            let kept = found[i].and_then(|node| self.nodes.get(node).map(|n| (node, n.tag, n.pos)));
             let node = match kept {
-                Some((node, tag)) if tag == widget.tag && !parent_reset => node,
-                Some((old, _)) => {
+                Some((node, tag, pos)) if tag == widget.tag && !parent_reset => {
+                    // Phần tử cũ của nút: vị trí của nó trong cây đã áp lần trước.
+                    let before = old_elements
+                        .as_ref()
+                        .and_then(|elements| elements.get(pos))
+                        .filter(|element| element.tag() == widget.tag);
+                    let bits = match before {
+                        Some(before) => {
+                            self.classified += 1;
+                            classify(*before, tree.elements[i])
+                        }
+                        None => FRESH,
+                    };
+                    if let Some(n) = self.nodes.get_mut(node) {
+                        n.mark(frame, bits);
+                        n.pos = i;
+                    }
+                    node
+                }
+                Some((old, _, _)) => {
                     let fresh = match self.nodes.remove(old) {
-                        Some(ended) => self.new_node(ended.id, widget.tag),
-                        None => self.new_node(widget.id.clone(), widget.tag),
+                        Some(ended) => {
+                            self.retired_nodes.push(old);
+                            self.new_node(ended.id, widget.tag, i)
+                        }
+                        None => self.new_node(widget.id.clone(), widget.tag, i),
                     };
                     self.index.insert(widget.id.clone(), fresh);
                     reset[i] = true;
@@ -459,7 +557,7 @@ impl UiRuntime {
                     fresh
                 }
                 None => {
-                    let fresh = self.new_node(widget.id.clone(), widget.tag);
+                    let fresh = self.new_node(widget.id.clone(), widget.tag, i);
                     self.index.insert(widget.id.clone(), fresh);
                     report.added.push(widget.id.clone());
                     fresh
@@ -495,8 +593,9 @@ impl UiRuntime {
         report
     }
 
-    /// Cấp một đời nút mới cho `id` (state mặc định, thế hệ đời mới, băm khoá segment tính tại đây một lần).
-    fn new_node(&mut self, id: WidgetId, tag: &'static str) -> NodeId {
+    /// Cấp một đời nút mới cho `id` ở vị trí `pos` của cây đang áp (state mặc định, thế hệ đời mới, băm khoá segment
+    /// tính tại đây một lần, bit `FRESH` trong khung bit hiện tại; state "đã vẽ" là mặc định: đời mới chưa được vẽ).
+    fn new_node(&mut self, id: WidgetId, tag: &'static str, pos: usize) -> NodeId {
         self.generations += 1;
         self.node_allocs += 1;
         let segment_hash = widget_hash(&id);
@@ -507,7 +606,61 @@ impl UiRuntime {
             generation: self.generations,
             segment_hash,
             seen: self.epoch,
+            pos,
+            bits: FRESH,
+            bits_frame: self.bits_frame,
+            painted: WidgetState::default(),
         })
+    }
+
+    /// Mở một khung bit mới: bit của mọi nút (kể cả nút không có trong lần áp kế) coi như rỗng, danh sách đời đã kết
+    /// thúc bị xoá. O(1). `UiApp` gọi ở đầu mỗi `RedrawRequested`.
+    pub(crate) fn begin_frame_bits(&mut self) {
+        self.bits_frame += 1;
+        self.retired_nodes.clear();
+    }
+
+    /// Số nút giữ đời được so bằng `invalidation::classify` ở lần áp gần nhất.
+    pub(crate) fn classified(&self) -> u64 {
+        self.classified
+    }
+
+    /// Chốt bit của khung hiện tại, **ngay trước khi vẽ**, và trả số nút mang từng bit. Với mỗi nút của cây:
+    /// - hợp `env` (thay đổi môi trường của khung, `invalidation::classify_env`, toàn cây);
+    /// - `WidgetState` khác state đã vẽ ở khung trước thì hợp `invalidation::classify_state(đã vẽ, hiện tại)`, rồi state
+    ///   hiện tại thành mốc "đã vẽ" của khung sau. Bắt được mọi đường đổi state (setter, `state_mut`), kể cả đổi giữa hai
+    ///   khung mà không dựng lại `view` (hover, nhấn, cuộn);
+    /// - `focus_ring` (focus của cửa sổ đổi) thì nút đang focus nhận `PAINT` (vòng focus chỉ vẽ khi cửa sổ có focus).
+    ///
+    /// O(N) phép so state (`clone_from` chỉ khi khác). Không cấp phát khi không state nào đổi.
+    pub(crate) fn seal_frame_bits(
+        &mut self,
+        env: Invalidation,
+        focus_ring: bool,
+    ) -> InvalidationCounts {
+        let frame = self.bits_frame;
+        let focused = self
+            .focus
+            .as_ref()
+            .filter(|_| focus_ring)
+            .and_then(|id| self.index.get(id).copied());
+        let mut counts = InvalidationCounts::default();
+        for &node in &self.order {
+            let Some(n) = self.nodes.get_mut(node) else {
+                continue;
+            };
+            let mut bits = env;
+            if n.state != n.painted {
+                bits |= classify_state(&n.painted, &n.state);
+                n.painted.clone_from(&n.state);
+            }
+            if focused == Some(node) {
+                bits |= Invalidation::PAINT;
+            }
+            n.mark(frame, bits);
+            counts.add(n.bits);
+        }
+        counts
     }
 
     fn node(&self, id: &WidgetId) -> Option<&Node> {

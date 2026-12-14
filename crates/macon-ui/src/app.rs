@@ -35,6 +35,7 @@ use crate::engine::platform::{self, App, Context, PlatformEvent, RedrawMode, Win
 use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::{TextStyle, TextSystem};
 use crate::id::WidgetId;
+use crate::invalidation::{EnvChange, Invalidation, InvalidationCounts, classify_env};
 use crate::keyboard::PendingFocus;
 use crate::layouts::{
     CheckedLayoutInput, LayoutError, LayoutInput, LayoutTree, TextMeasure, check_layout_input,
@@ -438,6 +439,48 @@ pub struct UiFrameStats {
     /// Số nút **cấp mới** trong khung: mỗi widget mới xuất hiện hoặc bị đặt lại (đổi loại, hoặc tổ tiên đổi loại) là
     /// một. Cây không đổi thì bằng 0 (runtime không bị sao chép, widget còn lại giữ nút của nó).
     pub node_allocs: u64,
+    /// Số nút **giữ đời** mà lần dựng lại đã so phần tử cũ với phần tử mới để sinh bit invalidation (ADR 0017 QĐ-2). Nút
+    /// mới hay bị đặt lại không được so (chúng nhận `STRUCTURE | LAYOUT | PAINT`). 0 khi không dựng lại hoặc dựng lỗi.
+    pub nodes_classified: u64,
+    /// Số đời nút kết thúc trong khung: widget bị gỡ, cộng widget bị đặt lại (đời cũ của nó). 0 khi không dựng lại.
+    pub nodes_removed: u64,
+    /// Số nút của cây mang từng bit invalidation trong khung (chốt ngay trước khi vẽ): bit của lần dựng lại, của state
+    /// đổi so với khung trước và của môi trường (theme, viewport, tỉ lệ, thế hệ chữ). **Chưa** dùng để bỏ việc: mọi khung
+    /// vẫn layout và vẽ cả cây.
+    pub bit_counts: InvalidationCounts,
+}
+
+/// Môi trường mà một khung đã được vẽ với (mốc so của bit môi trường ở khung sau, `UiApp::seal_invalidation`).
+#[derive(Debug, Clone, Copy)]
+struct PaintedEnv {
+    theme: Theme,
+    size: Size,
+    scale: f32,
+    text_generation: u64,
+    window_focused: bool,
+}
+
+impl PaintedEnv {
+    /// Bit môi trường (toàn cây) từ `self` (khung trước) sang `now`, và focus của cửa sổ có đổi không. Số thực so theo
+    /// bit (`NaN` thay `NaN` cùng bit không phải đổi), như các setter của runtime.
+    fn diff(&self, now: &Self) -> (Invalidation, bool) {
+        let mut bits = Invalidation::NONE;
+        if self.theme != now.theme {
+            bits |= classify_env(EnvChange::Theme);
+        }
+        if self.size.width.to_bits() != now.size.width.to_bits()
+            || self.size.height.to_bits() != now.size.height.to_bits()
+        {
+            bits |= classify_env(EnvChange::Viewport);
+        }
+        if self.scale.to_bits() != now.scale.to_bits() {
+            bits |= classify_env(EnvChange::ScaleFactor);
+        }
+        if self.text_generation != now.text_generation {
+            bits |= classify_env(EnvChange::TextGeneration);
+        }
+        (bits, self.window_focused != now.window_focused)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -649,6 +692,8 @@ pub struct UiApp<A: Ui> {
     caret_reset: bool,
     /// Bộ đếm của lần `RedrawRequested` gần nhất ([`UiApp::frame_stats`]).
     stats: UiFrameStats,
+    /// Môi trường của khung vẽ gần nhất (`None` trước khung đầu): mốc so của bit môi trường.
+    painted_env: Option<PaintedEnv>,
     /// Test: dựng lại bằng đường cũ (sao chép runtime) để làm oracle cho đường "kiểm trước rồi áp".
     #[cfg(test)]
     legacy_rebuild: bool,
@@ -716,6 +761,7 @@ where
             blink: CaretBlink::default(),
             caret_reset: false,
             stats: UiFrameStats::default(),
+            painted_env: None,
             #[cfg(test)]
             legacy_rebuild: false,
         }
@@ -1271,6 +1317,8 @@ where
         let mut gone = Vec::new();
         let mut rebuilt = false;
         self.stats = UiFrameStats::default();
+        // Khung bit mới: bit của khung trước không còn (ADR 0017 QĐ-2; chốt ở `seal_invalidation` ngay trước khi vẽ).
+        self.runtime.begin_frame_bits();
         if self.dirty {
             self.dirty = false;
             match self.rebuild(host) {
@@ -1294,6 +1342,7 @@ where
         // Khung đã vẽ của ô nhập được dựng cho lần vẽ này và chỉ được chốt cùng kết quả của nó: vẽ lỗi (danh sách rỗng
         // gửi xuống host) thì không còn khung nào, nên không có click hay vùng IME theo chữ vắng mặt trên màn hình.
         let pending = self.compute_text_frames(host);
+        self.seal_invalidation();
         let painted = self.paint_tree(&pending);
         let text_frames = if painted.is_ok() {
             pending
@@ -1320,6 +1369,31 @@ where
             self.input.sizes = Some(PendingSizes::new(self.scale));
         }
         self.settle(host);
+    }
+
+    /// Ngay trước khi vẽ: chốt bit invalidation của khung (`UiRuntime::seal_frame_bits`) với thay đổi môi trường so với
+    /// khung vẽ trước (theme của cây đã dựng, viewport, tỉ lệ, thế hệ chữ; lần đầu: mọi thay đổi) và focus của cửa sổ, rồi
+    /// ghi số nút mang từng bit vào bộ đếm. Môi trường hiện tại thành mốc của khung sau. Không đổi gì mà vẽ đọc.
+    fn seal_invalidation(&mut self) {
+        let now = PaintedEnv {
+            theme: self.theme,
+            size: self.size,
+            scale: self.scale,
+            text_generation: self.text_generation,
+            window_focused: self.window_focused,
+        };
+        let (env, focus_ring) = match &self.painted_env {
+            Some(before) => before.diff(&now),
+            None => (
+                classify_env(EnvChange::Theme)
+                    | classify_env(EnvChange::Viewport)
+                    | classify_env(EnvChange::ScaleFactor)
+                    | classify_env(EnvChange::TextGeneration),
+                true,
+            ),
+        };
+        self.stats.bit_counts = self.runtime.seal_frame_bits(env, focus_ring);
+        self.painted_env = Some(now);
     }
 
     /// Ngay trước khi vẽ: khung đã vẽ (chưa chốt) của mọi ô nhập văn bản, kể cả độ lệch cuộn ngang giữ con trỏ trong
@@ -1432,11 +1506,13 @@ where
         // Kiểm: không đổi gì.
         let resolved = ResolvedTree::resolve(&tree)?;
         let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &theme))?;
-        // Áp: từ đây không còn đường lỗi.
+        // Áp: từ đây không còn đường lỗi. Bit invalidation của mỗi nút giữ đời so với cây đã dựng (và đã vẽ) lần trước.
         let allocs_before = self.runtime.node_allocs();
-        let report = self.runtime.apply(&resolved);
+        let report = self.runtime.apply(&resolved, self.tree.as_ref());
         self.stats.node_allocs += self.runtime.node_allocs() - allocs_before;
         self.stats.nodes_reconciled += resolved.widgets().len() as u64;
+        self.stats.nodes_classified += self.runtime.classified();
+        self.stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
         let fresh: Vec<WidgetId> = report.added.iter().chain(&report.reset).cloned().collect();
         let gone: Vec<WidgetId> = report
             .removed
@@ -1491,7 +1567,7 @@ where
         self.stats.view_calls += 1;
         let mut runtime = self.runtime.clone();
         let allocs_before = runtime.node_allocs();
-        let report = runtime.reconcile(&tree)?;
+        let report = runtime.reconcile_from(&tree, self.tree.as_ref())?;
         let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &theme))?;
         let resolved = ResolvedTree::resolve(&tree).map_err(LayoutError::from)?;
         let fresh: Vec<WidgetId> = report.added.iter().chain(&report.reset).cloned().collect();
@@ -1520,6 +1596,8 @@ where
         self.retired = Some(std::mem::replace(&mut self.index, index));
         self.stats.node_allocs += runtime.node_allocs() - allocs_before;
         self.stats.nodes_reconciled += resolved.widgets().len() as u64;
+        self.stats.nodes_classified += runtime.classified();
+        self.stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
         self.runtime = runtime;
         self.theme = theme;
         self.layout = tree_layout;

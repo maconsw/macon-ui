@@ -1,9 +1,18 @@
 //! Hợp đồng Invalidation của retained UI (experimental; ADR 0017 QĐ-1, QĐ-2, QĐ-3 phần quy tắc, QĐ-6).
 //!
-//! Module này chỉ là **hợp đồng và hàm thuần**: kiểu [`Invalidation`], hàm phân loại thay đổi của một node
-//! thành bit, và các điều khoản mà mọi WP sau phải giữ. `UiApp` chưa dùng nó: hành vi của runtime, layout
-//! và vẽ **không đổi** (vẫn dựng lại và vẽ cả cây mỗi lần `view`). U-R2 mới gọi hàm phân loại trong
-//! rebuild, U-R3 mới có cờ bẩn và lan truyền.
+//! Module này là **hợp đồng và hàm thuần**: kiểu [`Invalidation`], hàm phân loại thay đổi của một node
+//! thành bit, và các điều khoản mà mọi WP sau phải giữ.
+//!
+//! **Nơi sinh bit (U-R2).** Mỗi khung (`RedrawRequested`) của `UiApp` mở một **khung bit** mới: mọi bit của khung
+//! trước bị bỏ. Bit của một node trong khung là hợp của:
+//! - lúc dựng lại, bước áp `reconcile` so phần tử cũ và mới của mỗi node **giữ đời** bằng hàm phân loại nông (node mới
+//!   hay bị đặt lại nhận `STRUCTURE | LAYOUT | PAINT`; node bị gỡ được ghi lại theo `NodeId` của đời vừa kết thúc);
+//! - ngay trước khi vẽ: `WidgetState` so với state **đã vẽ ở khung trước** (`classify_state`), các thay đổi môi
+//!   trường so với khung trước (`classify_env`: theme, viewport, `scale_factor`, thế hệ chữ) cho **mọi** node, và
+//!   focus của cửa sổ đổi cho node đang focus (`PAINT`, vòng focus).
+//!
+//! Bit được lưu trong nút arena (`NodeId`) và đếm ở `UiFrameStats::bit_counts`. **Chưa có pha nào dùng bit để bỏ
+//! việc**: `UiApp` vẫn layout và vẽ cả cây mỗi khung (hành vi ngoài không đổi). U-R3 mới có cờ bẩn và lan truyền.
 //!
 //! # Các bit ([`Invalidation`])
 //!
@@ -268,15 +277,50 @@ impl fmt::Debug for Invalidation {
 /// `LAYOUT | PAINT`: nhãn đổi chữ hoặc kiểu chữ.
 const LAYOUT_PAINT: Invalidation = Invalidation::LAYOUT.union(Invalidation::PAINT);
 
+/// Bit của một node **mới** hoặc bị **đặt lại** (đời mới): `STRUCTURE | LAYOUT | PAINT` (quy tắc 5: coi như thêm, và
+/// node mới mang `LAYOUT | PAINT`). Cũng là bit siêu tập an toàn khi không có phần tử cũ để so.
+pub(crate) const FRESH: Invalidation = Invalidation::STRUCTURE.union(LAYOUT_PAINT);
+
+/// Experimental: Số node của một khung mang từng bit (một node có nhiều bit được đếm ở mỗi bit của nó). Đọc qua
+/// `UiFrameStats::bit_counts`. Là số đếm tất định (không phải thời gian).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct InvalidationCounts {
+    /// Số node mang [`Invalidation::PAINT`].
+    pub paint: u64,
+    /// Số node mang [`Invalidation::COMPOSITE`] (luôn 0: bit chưa có nguồn sinh).
+    pub composite: u64,
+    /// Số node mang [`Invalidation::LAYOUT`].
+    pub layout: u64,
+    /// Số node mang [`Invalidation::STRUCTURE`].
+    pub structure: u64,
+}
+
+impl InvalidationCounts {
+    /// Cộng bit của một node.
+    pub(crate) fn add(&mut self, bits: Invalidation) {
+        let Self {
+            paint,
+            composite,
+            layout,
+            structure,
+        } = self;
+        for (bit, count) in [
+            (Invalidation::PAINT, paint),
+            (Invalidation::COMPOSITE, composite),
+            (Invalidation::LAYOUT, layout),
+            (Invalidation::STRUCTURE, structure),
+        ] {
+            *count += u64::from(bits.contains(bit));
+        }
+    }
+}
+
 /// Thay đổi ở cấp cửa sổ hoặc môi trường, không thuộc về một node (hàng "toàn cây" của bảng QĐ-2).
 ///
 /// `match` trên enum này không có `_` nên thêm một nguồn thay đổi toàn cục mà chưa phân loại không biên dịch
 /// được. Phạm vi là **toàn cây**: mọi node phải nhận bit này.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "hợp đồng của U-R2a; U-R3 sinh bit từ các nguồn này"
-)]
 pub(crate) enum EnvChange {
     /// `Ui::theme` trả theme khác.
     Theme,
@@ -289,10 +333,6 @@ pub(crate) enum EnvChange {
 }
 
 /// Bit cho một thay đổi toàn cục (xem [`EnvChange`]).
-#[allow(
-    dead_code,
-    reason = "hợp đồng của U-R2a; U-R3 gọi khi theme/viewport/scale/chữ đổi"
-)]
 pub(crate) const fn classify_env(change: EnvChange) -> Invalidation {
     match change {
         EnvChange::Theme | EnvChange::TextGeneration => LAYOUT_PAINT,
@@ -730,8 +770,8 @@ fn same_child_keys<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> bool {
 ///
 /// Khi `tag` khác, trả về đúng `STRUCTURE` (node bị reset, coi như xoá rồi thêm) và **không** xét thuộc tính
 /// khác: state và cây con cũ bị bỏ nên so thuộc tính không còn nghĩa.
-// Chưa có người gọi ngoài test cho tới U-R2 (tích hợp vào rebuild).
-#[allow(dead_code, reason = "hợp đồng của U-R2a; U-R2 gọi trong rebuild")]
+///
+/// Người gọi: bước áp của `reconcile` (`UiRuntime::apply`), cho mỗi node giữ đời.
 pub(crate) fn classify<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> Invalidation {
     if old.tag() != new.tag() {
         return Invalidation::STRUCTURE;
@@ -776,8 +816,9 @@ fn classify_interaction(old: &InteractionProps, new: &InteractionProps) -> Inval
 /// focus; layout không đọc chúng); `hover_part` cho `PAINT` (tab dưới con trỏ của `TabBar`: lớp hover và nút đóng).
 /// `classify_state` không biết `tag`, nên `LAYOUT | PAINT` là siêu tập an toàn cho cả `ScrollView` lẫn `TabBar`. `edit` và
 /// `text_scroll_x` (U8b) cho `PAINT`: chữ, con trỏ, vùng chọn, preedit và cuộn ngang nằm trong rect của ô, layout không đọc.
-// Chưa có người gọi ngoài test cho tới U-R3 (setter state đánh dấu bit).
-#[allow(dead_code, reason = "hợp đồng của U-R2a; U-R3 gọi trong setter state")]
+///
+/// Người gọi (U-R2): `UiRuntime::seal_frame_bits`, ngay trước khi vẽ, so state hiện tại với state đã vẽ ở khung trước.
+/// U-R3 có thể chuyển việc này vào setter state (H5).
 pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidation {
     let WidgetState {
         scroll_offset: old_scroll,
