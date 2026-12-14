@@ -213,40 +213,61 @@ impl<Msg> Element<Msg> {
 /// Experimental: Hình học của con trỏ trên một dòng chữ, toạ độ **cục bộ** (gốc ở đầu dòng, `x` tăng sang phải). Mọi chỉ
 /// số là byte UTF-8; nơi gọi chỉ truyền ranh giới grapheme.
 ///
-/// Chỉ `caret_x` là bắt buộc; `hit_test` và `selection_rects` có cài đặt mặc định dựng trên nó (tìm nhị phân trên ranh
-/// giới grapheme, giả định `caret_x` không giảm theo `byte`: đúng với chữ trái sang phải; chữ hai chiều chưa hỗ trợ).
+/// Chỉ `caret_x` là bắt buộc; `hit_test` và `selection_rects` có cài đặt mặc định dựng trên nó (giả định `caret_x`
+/// không giảm theo `byte`: đúng với chữ trái sang phải; chữ hai chiều chưa hỗ trợ).
 pub trait CaretMetrics {
     /// Experimental: Toạ độ `x` của con trỏ đứng trước byte `byte` của `text` (0 ở đầu chuỗi).
     fn caret_x(&mut self, text: &str, style: &TextStyle, byte: usize) -> f32;
 
-    /// Experimental: Ranh giới grapheme gần `x` nhất (`x ≤ 0` hay NaN: 0; quá cuối chuỗi: `text.len()`).
+    /// Experimental: Ranh giới grapheme gần `x` nhất (`x ≤ 0` hay NaN: 0; quá cuối chuỗi: `text.len()`; cách đều hai
+    /// ranh giới: ranh giới trước).
+    ///
+    /// Cài đặt mặc định: tìm nhị phân theo byte, mỗi điểm dò được kẹp về ranh giới grapheme bằng phép tách **cục bộ**
+    /// quanh nó (không duyệt cả chuỗi): O(log n) lần `caret_x`, chỉ tại ranh giới grapheme, cộng O(log n × độ dài
+    /// grapheme) việc tách chữ.
     fn hit_test(&mut self, text: &str, style: &TextStyle, x: f32) -> usize {
-        if text.is_empty() || x.is_nan() || x <= self.caret_x(text, style, 0) {
+        if text.is_empty() || x.is_nan() {
             return 0;
         }
-        if x >= self.caret_x(text, style, text.len()) {
+        let mut a = self.caret_x(text, style, 0);
+        if x <= a {
+            return 0;
+        }
+        let mut b = self.caret_x(text, style, text.len());
+        if x >= b {
             return text.len();
         }
-        let byte_of = |k: usize| text_index::grapheme_to_byte(text, k).unwrap_or(text.len());
-        // Bất biến: x(lo) < x < x(hi) theo chỉ số grapheme.
-        let (mut lo, mut hi) = (0, text_index::grapheme_count(text));
-        while hi - lo > 1 {
-            let mid = lo + (hi - lo) / 2;
-            if self.caret_x(text, style, byte_of(mid)) <= x {
-                lo = mid;
+        // Bất biến: `lo` < `hi` là ranh giới grapheme, a = x(lo) ≤ x < x(hi) = b.
+        let (mut lo, mut hi) = (0, text.len());
+        loop {
+            let mut mid = lo + (hi - lo) / 2;
+            while !text.is_char_boundary(mid) {
+                mid -= 1;
+            }
+            if mid == lo {
+                mid = lo + text[lo..].chars().next().map_or(0, char::len_utf8);
+                if mid >= hi {
+                    break;
+                }
+            }
+            // lo < mid < hi; ranh giới grapheme gần `mid` nằm trong [lo, hi] vì lo, hi là ranh giới.
+            let (g0, g1) = grapheme_around(text, mid);
+            let probe = if g0 > lo {
+                g0
+            } else if g1 < hi {
+                g1
             } else {
-                hi = mid;
+                // [lo, hi) là một grapheme: hai ranh giới liền nhau.
+                break;
+            };
+            let m = self.caret_x(text, style, probe);
+            if m <= x {
+                (lo, a) = (probe, m);
+            } else {
+                (hi, b) = (probe, m);
             }
         }
-        let (a, b) = (
-            self.caret_x(text, style, byte_of(lo)),
-            self.caret_x(text, style, byte_of(hi)),
-        );
-        if x - a <= b - x {
-            byte_of(lo)
-        } else {
-            byte_of(hi)
-        }
+        if x - a <= b - x { lo } else { hi }
     }
 
     /// Experimental: Các hình chữ nhật tô nền cho vùng chọn `range` (một dòng: nhiều nhất một hình, cao một dòng chữ).
@@ -294,6 +315,34 @@ impl<M: TextMeasure> CaretMetrics for MeasureCaret<M> {
             0.0
         }
     }
+}
+
+/// Hai ranh giới grapheme liền nhau của `text` bao quanh `at` (kẹp về ranh giới ký tự phía trước): `(at, at)` nếu `at`
+/// đã là ranh giới. Chỉ tách **cục bộ** quanh `at`, O(độ dài grapheme), không duyệt cả chuỗi như
+/// `text_index::check_grapheme_boundary`:
+///
+/// - ranh giới của `text[..at]` nhỏ hơn `at` là ranh giới của `text` (UAX #29 quyết định một chỗ ngắt bằng ngữ cảnh phía
+///   trước và đúng một ký tự phía sau), nên grapheme cuối của tiền tố bắt đầu tại một ranh giới thật `start`
+///   (`text_index::prev_grapheme` với chỉ số bằng độ dài tiền tố: không quét);
+/// - tách xuôi từ `start` là chính xác vì `start` là ranh giới (cùng lập luận với `text_index::next_grapheme`):
+///   grapheme đầu của `text[start..]` kết thúc tại `end ≥ at`.
+pub(crate) fn grapheme_around(text: &str, at: usize) -> (usize, usize) {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    if at == 0 || at == text.len() {
+        return (at, at);
+    }
+    let start = text_index::prev_grapheme(&text[..at], at)
+        .ok()
+        .flatten()
+        .unwrap_or(0);
+    let end = text_index::next_grapheme(&text[start..], 0)
+        .ok()
+        .flatten()
+        .map_or(text.len(), |n| start + n);
+    if end <= at { (at, at) } else { (start, end) }
 }
 
 /// Chiều cao một dòng chữ của `style` (hệ số của engine; cỡ không hợp lệ: 0).
@@ -1111,6 +1160,73 @@ mod tests {
         // Mất focus: báo ô vừa mất focus.
         let out = b.sync(None, true, period, false);
         assert_eq!(out.blurred, Some(a));
+    }
+
+    /// Tách cục bộ cho đúng kết quả của phép tách cả chuỗi tại mọi byte: dấu tổ hợp (cả chuỗi dài), cờ (cặp ký hiệu
+    /// vùng: chẵn lẻ), emoji ZWJ, CRLF, Hangul.
+    #[test]
+    fn grapheme_around_matches_the_whole_string_segmentation() {
+        let long_marks = format!("a{}b", "\u{0301}".repeat(50));
+        let texts = [
+            "",
+            "a",
+            "e\u{0302}\u{0301}x",
+            "\u{1F1FB}\u{1F1F3}\u{1F1EF}\u{1F1F5}\u{1F1FA}",
+            "x\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}y",
+            "a\r\nb",
+            "\u{1100}\u{1161}\u{11A8}가",
+            long_marks.as_str(),
+        ];
+        for text in texts {
+            let bounds: Vec<usize> = (0..=text_index::grapheme_count(text))
+                .map(|k| text_index::grapheme_to_byte(text, k).expect("trong chuỗi"))
+                .collect();
+            for at in 0..=text.len() + 1 {
+                let mut c = at.min(text.len());
+                while !text.is_char_boundary(c) {
+                    c -= 1;
+                }
+                let expected = if bounds.contains(&c) {
+                    (c, c)
+                } else {
+                    let after = bounds
+                        .iter()
+                        .position(|&b| b > c)
+                        .expect("có ranh giới sau");
+                    (bounds[after - 1], bounds[after])
+                };
+                assert_eq!(grapheme_around(text, at), expected, "{text:?} @ {at}");
+            }
+        }
+    }
+
+    /// Hit-test mặc định (tìm nhị phân, tách grapheme cục bộ) cho đúng kết quả của phép quét tuyến tính mọi ranh giới.
+    #[test]
+    fn default_hit_test_matches_a_linear_scan() {
+        let mut m = MeasureCaret(crate::layouts::FixedAdvanceMeasure::new(0.5));
+        let style = TextStyle::new(14.0);
+        for text in [
+            "",
+            "a",
+            "e\u{0301}bc",
+            "Tiê\u{0301}ng Viê\u{0323}t",
+            "\u{1F468}\u{200D}\u{1F469}x",
+        ] {
+            let bounds: Vec<usize> = (0..=text_index::grapheme_count(text))
+                .map(|k| text_index::grapheme_to_byte(text, k).expect("trong chuỗi"))
+                .collect();
+            for i in -4..(text.chars().count() as i32 * 4 + 8) {
+                let x = i as f32 * 1.75;
+                let mut best = 0;
+                for &b in &bounds {
+                    let bx = m.caret_x(text, &style, b);
+                    if (x - bx).abs() < (x - m.caret_x(text, &style, best)).abs() {
+                        best = b;
+                    }
+                }
+                assert_eq!(m.hit_test(text, &style, x), best, "{text:?} @ {x}");
+            }
+        }
     }
 
     /// Bản đo bỏ khoảng trắng cuối chuỗi.
