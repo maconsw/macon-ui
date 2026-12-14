@@ -12,7 +12,7 @@ không thêm phụ thuộc. Không làm ảnh gallery (PM cập nhật sau).
 
 - `widgets/list.rs`: `RowTexts` (bộ nhớ đệm số đo và hình học của các hàng thấy được), `measure_rows` (tính hình học của các
   hàng thấy được, đo mọi chuỗi nó cần), `RowHost` (lượt r3: hai phép đo của host, bề rộng liền chuỗi và bảng vị trí con
-  trỏ), `RowMeasure` (nguồn số đo: `Measuring` có host, `Reading` chỉ đọc), `cut` (lượt r3: chốt chỗ cắt bằng số đo liền chuỗi),
+  trỏ), `RowMeasure` (nguồn số đo: `Measuring` có host, `Reading` chỉ đọc), `cut` (lượt r3: chốt chỗ cắt bằng số đo liền chuỗi; lượt r4: pha dự phòng `cut_bisect`),
   `RowGeometry::compute` (mô hình mép duy nhất), `TextSlot` (vùng, tung độ gốc, `keep`: số byte được vẽ; gốc chữ là mép trái
   vùng), `paint_entry` vẽ `chuỗi[..keep]` theo hình học đã tính.
 - `widgets/text_input.rs`: `CaretStops::fit` và `fit_within` (tiền tố dài nhất vừa một bề rộng, cắt ở ranh giới của bảng);
@@ -55,9 +55,11 @@ không thêm phụ thuộc. Không làm ảnh gallery (PM cập nhật sau).
      `[xuống(right − bề rộng vẽ), right]`; `content_right` = mép trái chữ cuối hàng − gap (làm tròn xuống); chữ huy hiệu
      `[content_start, min(main_left, content_right)]` với `main_left` = `content_start` + bề rộng chữ huy hiệu + gap (làm
      tròn lên); chữ chính `[main_left, content_right]`; tiêu đề nhóm `[sau icon, right]`;
-   - mỗi đoạn chữ giữ **tiền tố dài nhất vừa** vùng của nó, cắt ở **ranh giới grapheme** (ứng viên từ `CaretStops::fit`);
-     không grapheme nào vừa thì `keep = 0` và không vẽ (đường "không đủ chỗ" như cũ: vùng rộng 0 thì không vẽ). Vẫn cắt
-     theo vùng như cũ (chặn phần nhô của glyph);
+   - mỗi đoạn chữ giữ một **tiền tố đã xác nhận vừa** vùng của nó, cắt ở **ranh giới grapheme** (ứng viên từ
+     `CaretStops::fit`, chốt bằng `cut`); bảo đảm chính xác (lượt r4, quyết định của PM) ở mục "Sửa theo Codex
+     list-measure-r4": tiền tố **dài nhất** vừa khi bề rộng tiền tố của host đơn điệu, cực đại cục bộ với mọi host. Không
+     tiền tố nào được xác nhận vừa thì `keep = 0` và không vẽ (đường "không đủ chỗ" như cũ: vùng rộng 0 thì không vẽ). Vẫn
+     cắt theo vùng như cũ (chặn phần nhô của glyph);
    - **đo tiền tố như sẽ vẽ** (lượt r2, Codex list-measure-r2 #1; lượt r3 thay bằng quy tắc duy nhất): hợp đồng
      `CaretMetrics` cho phép host lấy vị trí con trỏ từ bố cục cả chuỗi, nên vị trí trong bảng của cả chuỗi không chắc bằng
      bề rộng của tiền tố đứng riêng (`AV`: bảng `[0, 6, 14]`, `A` riêng rộng 8). Từ r3: **mọi** bề rộng quyết định (giữ
@@ -171,6 +173,19 @@ chuỗi liền rộng 14); `render` nhận `Host::{Kerning, Spacey, RealFont}`; 
   chữ cuối hàng có vùng co theo phần vẽ nên tối đại của nó kiểm ở mô hình trong crate.
 - `the_spacey_host_widens_a_space_before_a`: tiền đề của host giả.
 
+Lượt r4 (`tests/list_text_clip.rs`): `check_maximal` viết lại (Codex list-measure-r4 #2b): duyệt **mọi hàng** (ghép với `rect`
+của hàng trong layout, `render_rows`), tính vùng của chữ chính, chữ huy hiệu và tiêu đề nhóm theo **mô hình mép** (đối chiếu
+với clip đã vẽ khi có chữ, sai số 0,001 dp), kể cả khi hàng **không phát** chữ đó; rồi mọi ranh giới được phép dài hơn phần
+đã vẽ (chuỗi > 64 ranh giới: 64 ranh giới lấy mẫu với hạt cố định, luôn gồm ranh giới kế tiếp) đo liền chuỗi không vừa vùng.
+Host không đơn điệu (`Wobbly`) chỉ được kiểm phần được cam kết: ranh giới kế tiếp không vừa. Thêm host `Wobbly` (`A` 2 dp,
+`B` 4, `C` 10, ký tự khác 0,5 em; chuỗi kết thúc bằng `A` thêm 6 dp: `A`, `AB`, `ABC` = 8, 6, 16; bảng con trỏ là cực đại
+dồn của bề rộng tiền tố), test tiền đề `the_wobbly_host_narrows_when_a_grapheme_follows_a_final_a`, và:
+
+- `a_long_label_whose_table_drifts_far_keeps_the_longest_prefix` (r4 #1): `Spacey`, chữ chính `" A"` × 100 và × 1.000 trong
+  vùng 420 dp: display list có đúng 30 cặp;
+- `a_prefix_that_fits_after_a_wider_one_is_drawn` (r4 #2): `Wobbly`, chữ chính và tiêu đề nhóm `ABC` trong vùng 7 dp: vẽ `AB`;
+- `random_rows_on_four_hosts_...` (đổi tên từ `..._three_hosts_...`): thêm `Wobbly` (10 danh sách mỗi theme × scale).
+
 Lượt r3 (`widgets/list.rs`, `mod tests`): mô hình tham chiếu trong crate thành `reference_model` chạy trên ba host
 (`random_real_font_...`, `random_kerning_rows_agree_with_the_reference_model`, `random_spacey_rows_agree_with_the_reference_model`),
 đo tham chiếu **liền chuỗi** (`TextMeasure::measure` của chính host, trước r3 là cuối bảng theo đoạn); `Meter` chạy trên
@@ -282,12 +297,57 @@ r1 chuỗi ghép, r2 tiền tố đo theo chuỗi gốc, r3 bảng của cả ch
 Không bác bỏ phát hiện nào. Không golden nào đổi: chỉ `narrow_badge_trailing_light.txt` (đã duyệt) khác `main`; đo giả của
 golden cộng được nên bề rộng liền chuỗi bằng cuối bảng.
 
+## Sửa theo Codex list-measure-r4
+
+Bốn phát hiện đều đúng khi kiểm bằng mã và test đỏ trước khi sửa (`lm-r4-red2`, trên `53ff702` + test mới, `cargo test -p
+macon-ui --locked --no-fail-fast -q --lib --test list_text_clip -- a_long a_prefix_that_fits cut_keeps removing_every
+random_rows_on_four the_wobbly`): 7 đỏ. #1 `100 cặp trong 420 dp: giữ 60 byte` (`left: (0, 0.0)`, cả qua `UiApp`: display
+list rỗng), đúng số của Codex; #2 `giữ AB; đã đo [3, 1]` (`left: (0, 0.0)`), qua `UiApp` `left: []`; mô hình ngẫu nhiên
+`ca 0: 1504 grapheme, đơn điệu true: giữ 364 nhưng tiền tố 365 chưa đo hay vừa` (pha cục bộ hết lượt khi đang tiến); #3
+`không còn hàng nào: chuỗi cũ được dọn` (`left: 4400`). Lượt đỏ đầu (`lm-r4-red1`) lỗi biên dịch của test, sửa rồi chạy lại.
+Lần chạy đỏ cũng lộ một lỗi của chính mô hình mới (vùng lệch clip 1 dp do lấy mép hàng từ lề trái chưa snap), sửa bằng cách
+lấy `rect` hàng từ layout.
+
+1. **Bỏ trắng nhãn dài khi bảng lệch tích luỹ** (`cut`). Sửa: `cut` có hai pha. Pha **cục bộ** như r3 (tối đa
+   `CUT_MEASURES` = 8 lần đo: lùi khi vượt, tiến khi grapheme kế còn vừa) chỉ **kết thúc** khi phần giữ khác rỗng và
+   grapheme kế đã đo là vượt (hay hết chuỗi). Còn lại (hết lượt khi lùi hay khi tiến, hay chỉ còn phần rỗng) thì sang pha
+   **dự phòng** `cut_bisect`: tìm nhị phân trên mọi ranh giới grapheme `≤ limit`, từ phần đã xác nhận vừa tới mốc sau ranh
+   giới cuối; bất biến `lo` vừa, `hi` đã đo là vượt (hay mốc), tối đa `⌈log2(n + 1)⌉` lần đo (`n` grapheme). **Ngân sách số
+   lần đo bề rộng**: mỗi đoạn chữ ≤ 1 (cả chuỗi) + 8 + `⌈log2(n + 1)⌉` (200 grapheme: 17; 2.000 grapheme: 20); mỗi hàng có
+   tối đa 5 đoạn chữ phải cắt (chữ cuối hàng và lần chốt lại trên vùng đã snap, chữ huy hiệu, chữ phụ, chữ chính) nên ≤ 5
+   lần ngân sách đó, cộng một bảng con trỏ mỗi chuỗi bị cắt. Mọi số đo được nhớ: hàng không đổi không đo lại.
+2. **Dừng ở tiền tố kế tiếp** (`cut`, `check_maximal`). Theo quyết định phạm vi của PM:
+   - **bảo đảm** (doc của `cut`), với mọi host: phần giữ là ranh giới grapheme `≤ limit` mà bề rộng liền chuỗi **đã đo**
+     vừa (không vượt clip); là **cực đại cục bộ** (hết chuỗi, hay tiền tố dài hơn một grapheme đã đo và vượt); là tiền tố
+     **dài nhất trong các tiền tố đã đo** mà vừa (không bỏ trắng khi có tiền tố vừa trong giới hạn tìm kiếm = các tiền tố
+     hai pha đo); số lần đo trong ngân sách trên. Host có bề rộng tiền tố **đơn điệu** (phông thật, `Kerning`, `Spacey`):
+     cực đại cục bộ là tiền tố **dài nhất** vừa. Host **không** đơn điệu: chỉ ba bảo đảm đầu; một tiền tố vừa nằm ngoài các
+     điểm tìm nhị phân đo có thể không được tìm thấy (ví dụ `A`, `AB`, `ABC`, `ABCD` rộng 8, 9, 6, 20, bảng cực đại dồn
+     `[0, 8, 9, 9, 20]`, vùng 7 dp: pha cục bộ dừng ở phần rỗng, tìm nhị phân đo `AB` rồi `A`, đều vượt, nên không vẽ dù
+     `ABC` vừa);
+   - ca của Codex (`ABC`, bảng `[0, 6, 8, 16]`, bề rộng 8, 6, 16, vùng 7 dp): pha cục bộ dừng ở phần rỗng, nên tìm nhị phân
+     chạy, đo `AB` (6) rồi `ABC` (16): giữ `AB`;
+   - test: `a_prefix_that_fits_after_a_wider_one_is_still_found` (trong crate, đúng bảng của Codex) và qua `UiApp`
+     (`Wobbly`); mô hình `cut_keeps_a_confirmed_prefix_within_its_budget_on_scripted_hosts` (3.000 ca: chuỗi 1..1.600
+     grapheme, host có kịch bản đơn điệu hay không, bảng nhân 0,5..2 cộng nhiễu; đòi đúng bốn bảo đảm, và tiền tố dài nhất
+     với host đơn điệu, duyệt hết); `check_maximal` mới ở `tests/list_text_clip.rs` (mục "Test", lượt r4); mô hình trong
+     crate (`check_cut`) nay đòi **mọi** ranh giới dài hơn không vừa (ba host đơn điệu), kể cả chữ cuối hàng không được vẽ.
+3. **`finish` không chạy khi cây hết hàng danh sách** (`measure_list_rows`). Sửa: nhánh không có hàng gọi `texts.finish()`
+   trước khi trả. Test `removing_every_list_trims_an_oversized_row_text_cache` (1.100 hàng × 4 chuỗi riêng = 4.400 mục > 4.096,
+   rồi gỡ danh sách ở cùng scale và thế hệ chữ): 0 mục ngay khung sau. Cách ghi giới hạn ở "Quyết định" 2 không đổi.
+4. **Chú thích `PaintInput::row_texts`** (và trường `UiApp::row_texts`): ghi đúng hai vai trò (bề rộng quyết định từ
+   `UiHost::measure_text` của chính chuỗi sẽ vẽ; `CaretMetrics` chỉ đề xuất chỗ cắt). `app.rs` ~499 (`HostRows::text_width`)
+   là bằng chứng của Codex, chú thích ở đó đã đúng nên không đổi.
+
+Không bác bỏ phát hiện nào. Không golden nào đổi (so với `origin/main` chỉ `narrow_badge_trailing_light.txt` đã duyệt): các
+host của golden đơn điệu và pha cục bộ của chúng kết thúc ở lần đo đầu, nên phần giữ như cũ.
+
 ## Đột biến
 
 Mỗi đột biến sửa một chỗ (bằng `sed`) trong bản sao của cây trên home1, chạy test nêu dưới, rồi khôi phục tệp (`cmp` xác
 nhận sed đã áp dụng và tệp đã khôi phục: in `RESTORED`). Kết quả mong đợi: đỏ. Gồm **7 ca của lượt đầu (M1–M7), M8 của lượt
-r1, M9–M11 của lượt r2 và M12–M16 của lượt r3**; mỗi ca chạy trên mã của lượt đó (M1–M11 không chạy lại trên mã r3). Kết quả
-từng ca ở bảng: **cả 16 đều bị bắt**.
+r1, M9–M11 của lượt r2, M12–M16 của lượt r3 và M17–M21 của lượt r4**; mỗi ca chạy trên mã của lượt đó (M1–M16 không chạy lại
+trên mã r4). Kết quả từng ca ở bảng: **cả 21 đều bị bắt**.
 
 - Lượt đầu (M1–M7): `cargo test -p macon-ui --lib --locked widgets::list::tests` (M1, M7: thêm/hoặc `--test list`).
 - Lượt r1 (M8): `--test list`.
@@ -297,6 +357,10 @@ từng ca ở bảng: **cả 16 đều bị bắt**.
 - Lượt r3 (M12–M16): mỗi đột biến là một bản sao riêng của cây sửa (thư mục và `target` riêng, sửa bằng Python cục bộ, có
   kiểm chuỗi cũ xuất hiện đúng số lần), chạy trên home1 `cargo test -p macon-ui --locked -q --lib list::` rồi
   `cargo test -p macon-ui --locked -q --test list_text_clip --test list`.
+- Lượt r4 (M17–M20, `lm-r4-mut1`; M21, `lm-r4-mut2`): trên home1, cùng một cây, `sed -i` rồi `grep -c` xác nhận chỗ đổi có
+  mặt (M18: 2, gồm một `return (0, 0.0);` có sẵn), `cargo test -p macon-ui --locked --no-fail-fast -q --lib --test list_text_clip --test list` (M21: `--test
+  list_text_clip` cùng bản `tests/list_text_clip.rs` của `53ff702` chép tạm thành một tệp test thứ hai, xoá ngay sau lượt
+  chạy), rồi chép lại tệp gốc và `cmp` (`RESTORED`).
 
 | Đột biến | Bị bắt bởi (đỏ) |
 |---|---|
@@ -316,6 +380,11 @@ từng ca ở bảng: **cả 16 đều bị bắt**.
 | M14 (r3) không tiến (vòng tiến của `cut` không chạy) | `a_first_grapheme_that_fits_alone_is_drawn_...` (`left: [] right: ["f"]`). Hai mô hình ngẫu nhiên có kerning **không** bắt: kerning dương (`fi`) đúng ở biên vùng hiếm gặp; ca xác định giữ lỗi này |
 | M15 (r3) bề rộng đầu chữ chính từ bảng (`head_width` = cuối bảng) | `random_spacey_rows_...` ("chữ chính rộng 158 > chỗ 156"), `random_rows_on_three_hosts_...` (`Spacey`, primitive có span tới 222,67 > 221,67) |
 | M16 (r3) luôn bỏ qua lượt duyệt (`if true`) | `unchanged_rows_...`, `a_new_text_generation_...`, `a_list_that_appears_after_a_rebuild_...`, tích hợp `a_narrow_row_places_and_cuts_text_by_the_real_font` ("kết thúc ở 132.648, mép phải 132") |
+| M17 (r4) **dừng ở tiền tố kế tiếp**: không tìm nhị phân khi pha cục bộ dừng ở phần rỗng (`if settled && keep > 0` → `if settled`, tức hành vi r3) | `a_prefix_that_fits_after_a_wider_one_is_still_found` (crate), `a_prefix_that_fits_after_a_wider_one_is_drawn` (`Wobbly` qua `UiApp`). Hai mô hình ngẫu nhiên **không** bắt: với hành vi r3 phần rỗng vẫn là cực đại cục bộ và dài nhất trong các tiền tố đã đo; ca xác định giữ lỗi này |
+| M18 (r4) hết lượt khi lùi thì bỏ trắng (`return cut_bisect(…, (0, 0.0))` → `return (0, 0.0)`, hành vi r3) | `a_long_text_whose_table_drifts_far_...` (crate), `cut_keeps_a_confirmed_prefix_...`, `a_long_label_whose_table_drifts_far_...` (`Spacey` qua `UiApp`) |
+| M19 (r4) bỏ `finish` ở nhánh không có hàng | `removing_every_list_trims_an_oversized_row_text_cache` |
+| M20 (r4) bỏ trắng khi bảng không đề xuất gì (`fit_plain_by`: `if candidate == 0 { return (avail, 0, 0.0); }`) | `cut_keeps_a_confirmed_prefix_...`, `a_first_grapheme_that_fits_alone_...`, `a_prefix_that_fits_after_a_wider_one_is_drawn` |
+| M21 (r4) bỏ trắng khi chỉ grapheme đầu vừa (pha cục bộ kết thúc ở grapheme đầu thì trả `(0, 0)`) | `check_maximal` mới, ở đúng đoạn **không phát chữ**: `random_rows_on_four_hosts_...` ("chữ chính giữ 0 byte của … trong vùng 9 dp nhưng \"đ\" (rộng 7) cũng vừa"), cùng 3 ca xác định. Bản `check_maximal` cũ (chỉ primitive đã vẽ) cũng đỏ, nhưng gián tiếp: ở chữ phụ bị bỏ trắng của một primitive còn vẽ ("`\u{301}WAVEWWW  (` cũng vừa") |
 
 ## Số đo (home1)
 
@@ -408,6 +477,27 @@ vòng; một khung vẽ lại cây không đổi và riêng lượt duyệt, xen
 Máy dùng chung ồn từ lượt 3 (khung cột 9,5–9,8 ms ở cả hai cây). Lượt duyệt vượt 2 % ở mọi lượt, nên có cờ; với cột không
 cuộn, chênh lệch (~0,25 ms) nhỏ hơn nhiễu, với `ScrollView` khung vẽ lại giảm rõ ở 3/4 lượt (281–305 µs so với 352–689 µs).
 
+**Lượt sửa Codex list-measure-r4** (`bench_row_geometry_of_1000_unchanged_rows`; "trước" = `53ff702`, "sau" = cây của
+`f7ad2df`; hai cây build `--release` trong thư mục và `target` riêng, chạy xen kẽ trong **cùng một** phiên home1). Phiên 2
+(`lm-r4-bench2`, load average 8,5–10 trong lúc chạy), 6 lượt:
+
+| Lượt | Một khung p50, trước → sau | p95 sau | Chuẩn bị sau | Tra khi vẽ sau | Hình học riêng, trước → sau |
+|---|---:|---:|---:|---:|---:|
+| 1 | 838 → 865 µs | 1.060 µs | 809 µs | 52 µs | 730 → 770 µs |
+| 2 | 812 → 841 µs | 933 µs | 789 µs | 52 µs | 714 → 735 µs |
+| 3 | 824 → 856 µs | 928 µs | 803 µs | 53 µs | 725 → 743 µs |
+| 4 | 817 → 840 µs | 1.052 µs | 786 µs | 53 µs | 705 → 748 µs |
+| 5 | 830 → 873 µs | 954 µs | 819 µs | 55 µs | 724 → 764 µs |
+| 6 | 866 → 886 µs | 951 µs | 829 µs | 55 µs | 762 → 773 µs |
+
+- Ngân sách "hình học 1.000 hàng ≤ 1 ms p50": đạt, không nới (840–886 µs; +2–5 % so với "trước" cùng phiên). Phiên 1
+  (`lm-r4-bench1`, 4 lượt, máy ồn hơn): "sau" 1.069 / 883 / 848 / 878 µs, "trước" 893 / 1.000 / 778 / 813 µs: lượt 1 của
+  "sau" (1,07 ms) và lượt 2 của "trước" (1,00 ms) chạm/vượt 1 ms, cùng lúc máy ồn; phiên 2 chạy lại để có số ổn định hơn.
+- Lần đo mới khi 1.000 hàng không đổi: **0** (cả hai). Đo lạnh: 3.782 lần đo (3.073 bề rộng) so với 3.771 (3.062): 11 bề
+  rộng thêm là các điểm tìm nhị phân của đoạn chữ không còn grapheme nào vừa (pha dự phòng chạy khi pha cục bộ dừng ở phần
+  rỗng; với phông thật đơn điệu nó chỉ xác nhận lại là rỗng). Phần thêm mỗi khung (đã nhớ) là tách ranh giới grapheme và vài
+  lần tra bảng của các đoạn đó.
+
 ## Lệnh đã chạy (home1, qua `remote-check.sh`)
 
 - Gate (lần cuối, `REMOTE_EXIT=0`): `cargo fmt --check && cargo clippy --workspace --all-targets --locked -- -D warnings &&
@@ -450,6 +540,17 @@ cuộn, chênh lệch (~0,25 ms) nhỏ hơn nhiễu, với `ScrollView` khung v�
   clippy, doc sạch; "Ranh giới kiến trúc: OK"; 42 dòng `test result: ok`, 0 failed (lib 361 passed, `tests/list.rs` 52
   passed, `tests/list_text_clip.rs` 10 passed; 4 test `offscreen_` của `engine_contract` chạy và qua); không golden nào đổi
   thêm. Lượt gate đầu (`lm-r3-gate1`) bị dừng tay vì lệnh `RUSTDOCFLAGS` bị escape sai, không có kết quả.
+- **Lượt Codex list-measure-r4**: test đỏ trước khi sửa (`lm-r4-red2`, mục "Sửa theo Codex list-measure-r4"). Sau sửa
+  (`lm-r4-fix2`): `cargo test -p macon-ui --locked --no-fail-fast -q --lib --test list_text_clip --test list` → lib 365, `list`
+  52, `list_text_clip` 13 passed, `REMOTE_EXIT=0`. Commit trung gian `26568a5`, `3a33b41`, `9f25889` (mỗi commit `git archive`
+  ra thư mục riêng): `cargo fmt --check && cargo clippy -p macon-ui --all-targets --locked -- -D warnings && cargo test -p
+  macon-ui --locked -q --lib && cargo test -p macon-ui --locked -q --test list --test list_text_clip`, đều `REMOTE_EXIT=0`.
+  Đột biến (`lm-r4-mut1`, `lm-r4-mut2`) và bench (`lm-r4-bench1`, `lm-r4-bench2`): như hai mục trên. Gate (`lm-r4-gate1`, trên
+  `f7ad2df`, **không** `--skip`, `REMOTE_EXIT=0`): `cargo fmt --check && cargo clippy --workspace --all-targets --locked -- -D
+  warnings && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked && python3 tools/check_boundaries.py --root .
+  && cargo build --examples --locked && cargo test --workspace --locked`. Kết quả: fmt, clippy, doc sạch; "Ranh giới kiến trúc:
+  OK"; 42 dòng `test result: ok`, 0 failed (lib 365 passed, `tests/list.rs` 52 passed, `tests/list_text_clip.rs` 13 passed; 4
+  test `offscreen_` của `engine_contract` chạy và qua); so với `origin/main` chỉ golden `narrow_badge_trailing_light.txt` khác.
 - Cục bộ chỉ `cargo fmt --all`.
 
 ## Chưa kiểm / không chắc
@@ -458,11 +559,13 @@ cuộn, chênh lệch (~0,25 ms) nhỏ hơn nhiễu, với `ScrollView` khung v�
   `TextSystem` (cùng phông với gallery).
 - **Cộng số đo theo đoạn** (đã sửa ở r3): bề rộng quyết định là số đo liền chuỗi của chính chuỗi sẽ vẽ; bảng theo đoạn chỉ
   đề xuất chỗ cắt. Còn lại: chữ chính và chữ phụ (hai kiểu chữ của một primitive) đo riêng từng đoạn rồi cộng (mục dưới).
-- **Giới hạn 8 lần đo mỗi đoạn chữ**: với host mà bảng lệch bề rộng liền chuỗi hơn vài grapheme, `cut` có thể hết lượt khi
-  đang tiến và giữ phần ngắn hơn phần dài nhất vừa (an toàn: không tràn). Ba host được kiểm không chạm giới hạn (mô hình tối
-  đại qua), nhưng không có test riêng cho trường hợp hết lượt.
+- **Host có bề rộng tiền tố không đơn điệu** (r4): chỉ được bảo đảm cực đại cục bộ và "dài nhất trong các tiền tố đã đo"
+  (mục "Sửa theo Codex list-measure-r4" #2, có phản ví dụ). Chưa có bằng chứng phông thật nào như vậy: mô hình phông thật
+  (Be Vietnam Pro, kể cả NFD, emoji thay thế) nay đòi **mọi** ranh giới dài hơn không vừa và qua, nhưng chỉ trên chuỗi của
+  mô hình ngẫu nhiên. (Mục cũ "giới hạn 8 lần đo, hết lượt khi tiến thì giữ phần ngắn hơn" không còn: hết lượt thì tìm nhị
+  phân; có test riêng: `cut_keeps_a_confirmed_prefix_...`, `a_long_..._drifts_far_...`.)
 - **Bề rộng có khoảng trắng cuối**: đầu `chính + khoảng hở` đo liền chuỗi bằng `measure_text`; với phông thật engine tính cả
-  khoảng trắng cuối (`random_rows_on_three_hosts_...` đo lại bằng `layout_text` có span và không thấy tràn). Host mà
+  khoảng trắng cuối (`random_rows_on_four_hosts_...` đo lại bằng `layout_text` có span và không thấy tràn). Host mà
   `measure_text` bỏ khoảng trắng cuối dòng sẽ đặt chữ phụ thiếu bề rộng khoảng hở; chưa có host như vậy để kiểm.
 - **Engine thật có `caret_metrics` thì khác**: host có `UiHost::caret_metrics` (bố cục một khối) sẽ được dùng thay
   `CachedMeasureCaret`; `Context` của engine được ghim chưa có nên chưa kiểm trên engine thật. Từ r3, vị trí con trỏ của host
