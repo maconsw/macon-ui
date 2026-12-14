@@ -49,7 +49,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use crate::callback::Callback;
-use crate::components::{Element, ElementKind, KeyCapture, SurfaceRole};
+use crate::components::{BorderRole, Element, ElementKind, KeyCapture, SurfaceRole};
 use crate::engine::display_list::{RectPrimitive, TextPrimitive};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{Key, Modifiers, NamedKey};
@@ -60,7 +60,7 @@ use crate::id::WidgetId;
 use crate::layouts::{
     LINE_HEIGHT_FACTOR, LayoutNode, Length, TextMeasure, intersect, snap_to_pixel,
 };
-use crate::paint::{NodeCtx, Painter, corner_radius, has_area};
+use crate::paint::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
 use crate::runtime::UiRuntime;
 use crate::text_edit::{EditCommand, Preedit, TextEditState, command_for_key, normalized};
 use crate::themes::Theme;
@@ -755,9 +755,13 @@ impl CaretBlink {
 // Vẽ
 // ---------------------------------------------------------------------------------------------
 
-/// Vẽ ô: nền `surface`, viền `outline`, rồi (cắt theo vùng nội dung) nền vùng chọn, chữ (hoặc chữ gợi ý màu
-/// `text_secondary`), gạch chân preedit, con trỏ. Không có khung đã vẽ (gọi `paint` trực tiếp, không qua `UiApp`) thì vẽ
-/// [`TextInput::display_value`] (chữ đã loại ký tự điều khiển và cắt theo `max_len`) từ đầu vùng nội dung, không có con trỏ hay vùng chọn. Vô hiệu: mọi màu mờ đi.
+/// Vẽ ô: nền `surface` (hoặc `.surface(..)` của ô), viền `outline`, rồi (cắt theo vùng nội dung) nền vùng chọn `selection`,
+/// chữ (hoặc chữ gợi ý `text_secondary`), gạch chân preedit, con trỏ. Chữ, con trỏ và gạch chân theo màu tường minh
+/// `.color(..)` nếu có, không thì màu "trên" nền hiệu lực (cùng `Painter::text_color_over` với `Label` và `Button`); trên
+/// nền `Primary` hay `Selection` chữ gợi ý và viền theo màu "trên" nền đó, vùng chọn là màu đó ở alpha `pressed`. Không có
+/// khung đã vẽ (gọi `paint` trực tiếp, không qua `UiApp`) thì vẽ [`TextInput::display_value`] (chữ đã loại ký tự điều
+/// khiển và cắt theo `max_len`, đúng chữ của đường `UiApp`) từ đầu vùng nội dung, không có con trỏ hay vùng chọn. Vô hiệu:
+/// mọi màu mờ đi.
 pub(crate) fn paint<Msg>(
     painter: &mut Painter<'_>,
     ctx: &NodeCtx<'_>,
@@ -768,15 +772,34 @@ pub(crate) fn paint<Msg>(
     let colors = &theme.colors;
     let disabled = ctx.style.disabled;
     let radius = corner_radius(ctx.style, theme.radius.small);
-    let fill = painter
-        .surface_color(match ctx.style.surface {
-            SurfaceRole::None => SurfaceRole::Surface,
-            role => role,
-        })
-        .unwrap_or(colors.surface);
-    let (border_w, border_c) = painter
-        .border_of(crate::components::BorderRole::Outline)
-        .unwrap_or((1.0, colors.outline));
+    // Nền riêng của ô (mặc định `surface`) và nền hiệu lực chữ nằm trên: cùng quy tắc với `Label`.
+    let own = match ctx.style.surface {
+        SurfaceRole::None => SurfaceRole::Surface,
+        role => role,
+    };
+    let backdrop = painter.backdrop_over(own, ctx.backdrop);
+    let fill = painter.surface_color(own).unwrap_or(colors.surface);
+    // Chỉ ba nền thường có token riêng cho chữ phụ, viền và vùng chọn (đều đã được audit tương phản); trên nền khác
+    // (`Primary`, `Selection`) chúng theo màu "trên" nền (`Painter::on_color_over`) để không mất tương phản.
+    let plain_ground = matches!(
+        backdrop,
+        SurfaceRole::Background | SurfaceRole::Surface | SurfaceRole::SurfaceVariant
+    );
+    let on_color = painter.on_color_over(backdrop);
+    // Chữ, con trỏ, gạch chân preedit: màu tường minh hoặc màu "trên" nền hiệu lực (`Painter::text_color_over`).
+    let text_color = painter.text_color_over(backdrop, ctx.style);
+    let placeholder_color = painter.fade(
+        if plain_ground {
+            colors.text_secondary
+        } else {
+            on_color
+        },
+        disabled,
+    );
+    let border = painter
+        .border_of(BorderRole::Outline)
+        .map(|(w, c)| (w, if plain_ground { c } else { on_color }));
+    let (border_w, border_c) = border.unwrap_or((1.0, colors.outline));
     painter.rect(
         RectPrimitive::new(ctx.node.rect, painter.fade(fill, disabled))
             .rounded(radius)
@@ -791,32 +814,36 @@ pub(crate) fn paint<Msg>(
         return;
     }
     painter.set_clip(Some(clip));
-    let text_color = painter.fade(colors.on_surface, disabled);
+    let selection_color = if plain_ground {
+        colors.selection
+    } else {
+        scale_alpha(on_color, colors.state_layers.pressed)
+    };
     let Some(frame) = frame else {
         let style = theme.typography.style_for(ctx.style.text);
         let value = spec.display_value();
         let (shown, color) = if value.is_empty() {
-            (spec.placeholder.as_str(), colors.text_secondary)
+            (spec.placeholder.as_str(), placeholder_color)
         } else {
-            (value.as_ref(), colors.on_surface)
+            (value.as_ref(), text_color)
         };
         if !shown.is_empty() {
             let y = content.origin.y + ((content.size.height - line_height(&style)) / 2.0).max(0.0);
             painter.text(TextPrimitive::new(
                 Point::new(content.origin.x, painter.snap(y)),
                 shown,
-                painter.fade(color, disabled),
+                color,
                 style,
             ));
         }
         return;
     };
     for rect in &frame.selection {
-        painter.rect(RectPrimitive::new(*rect, colors.selection));
+        painter.rect(RectPrimitive::new(*rect, selection_color));
     }
     if !frame.shown.is_empty() {
         let color = if frame.placeholder {
-            painter.fade(colors.text_secondary, disabled)
+            placeholder_color
         } else {
             text_color
         };

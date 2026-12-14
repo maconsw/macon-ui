@@ -26,6 +26,8 @@
 //! Chữ mặc định lấy màu "trên" nền (`on_background`, `on_surface`, `on_primary`) của tổ tiên gần nhất có
 //! vẽ nền, nên chữ trên panel `Primary` không bị mất tương phản; `StyleProps::color` đè lên. Nhãn có nền
 //! đặc riêng (`.surface(..)`) thì chữ lấy màu "trên" chính nền đó chứ không phải nền của tổ tiên.
+//! Ô nhập văn bản theo cùng quy tắc (`Painter::backdrop_over`, `Painter::text_color_over`) với nền riêng của nó (mặc định
+//! `surface`): chữ, con trỏ và gạch chân cũng nhận `StyleProps::color`.
 //!
 //! # Vô hiệu
 //! `disabled` nhân alpha `state_layers.disabled` của **mọi** màu phần tử đó phát ra: nền, viền và chữ (cả
@@ -229,8 +231,8 @@ pub(crate) fn paint_frames<Msg>(
                     let surface = panel::paint_surface(&mut painter, &ctx, 0.0);
                     // Chữ nằm trên nền của chính nhãn nếu nền đó đặc; nền trong suốt thì chữ vẫn nằm
                     // trên nền của tổ tiên.
-                    if let Some(role) = surface.filter(|role| painter.is_opaque(*role)) {
-                        ctx.backdrop = role;
+                    if let Some(role) = surface {
+                        ctx.backdrop = painter.backdrop_over(role, ctx.backdrop);
                     }
                     label::paint(&mut painter, &ctx, text);
                     surface
@@ -577,14 +579,36 @@ impl<'a> Painter<'a> {
 
     /// Màu chữ của nút: màu tường minh, hoặc màu "trên" nền gần nhất; mờ đi khi vô hiệu.
     pub(crate) fn text_color(&self, ctx: &NodeCtx<'_>) -> Color {
-        let role = ctx.style.color.unwrap_or(match ctx.backdrop {
+        self.text_color_over(ctx.backdrop, ctx.style)
+    }
+
+    /// Nền mà chữ của một phần tử thật sự nằm trên: nền riêng `own` nếu đặc, không thì nền `inherited` của tổ tiên.
+    /// Nguồn duy nhất của quy tắc này (nhãn và ô nhập đều dùng).
+    pub(crate) fn backdrop_over(&self, own: SurfaceRole, inherited: SurfaceRole) -> SurfaceRole {
+        if self.is_opaque(own) { own } else { inherited }
+    }
+
+    /// Màu chữ trên nền `backdrop`: màu tường minh của `style`, hoặc màu "trên" nền đó ([`Painter::on_color_over`]); mờ
+    /// đi khi vô hiệu. Nguồn duy nhất của quy tắc "chữ theo nền" (nhãn, nút và ô nhập).
+    pub(crate) fn text_color_over(&self, backdrop: SurfaceRole, style: &StyleProps) -> Color {
+        let color = style.color.map_or_else(
+            || self.on_color_over(backdrop),
+            |role| self.theme.colors.role(role),
+        );
+        self.fade(color, style.disabled)
+    }
+
+    /// Màu "trên" nền `backdrop` (chưa mờ): `on_primary` trên `Primary`, `on_surface` trên các nền bề mặt và vùng
+    /// chọn, `on_background` còn lại.
+    pub(crate) fn on_color_over(&self, backdrop: SurfaceRole) -> Color {
+        let role = match backdrop {
             SurfaceRole::Primary => ColorRole::OnPrimary,
             SurfaceRole::Surface | SurfaceRole::SurfaceVariant | SurfaceRole::Selection => {
                 ColorRole::OnSurface
             }
             SurfaceRole::Background | SurfaceRole::None => ColorRole::OnBackground,
-        });
-        self.fade(self.theme.colors.role(role), ctx.style.disabled)
+        };
+        self.theme.colors.role(role)
     }
 
     /// Mờ `color` theo alpha vô hiệu của theme nếu `disabled`.

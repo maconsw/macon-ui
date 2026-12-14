@@ -1764,6 +1764,32 @@ mod tests {
             ),
             row("style.tone", base(), base().tone(Tone::Danger), PAINT),
             row("style.disabled", base(), base().disabled(true), PAINT),
+            // Ô nhập văn bản: màu chữ, con trỏ, vùng chọn, viền theo nền hiệu lực và `color`, nên đổi `surface`/`color`
+            // của chính ô phải có `PAINT` như `Label` (sửa r1 của U8b).
+            row(
+                "style.color",
+                text_input(|t| t),
+                text_input(|t| t).color(ColorRole::Error),
+                PAINT,
+            ),
+            row(
+                "style.color",
+                text_input(|t| t).color(ColorRole::Primary),
+                text_input(|t| t).color(ColorRole::Error),
+                PAINT,
+            ),
+            row(
+                "style.surface",
+                text_input(|t| t),
+                text_input(|t| t).surface(SurfaceRole::Primary),
+                PAINT,
+            ),
+            row(
+                "style.surface",
+                text_input(|t| t).surface(SurfaceRole::Primary),
+                text_input(|t| t).surface(SurfaceRole::Surface),
+                PAINT,
+            ),
         ]
     }
 
