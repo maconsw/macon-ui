@@ -3541,6 +3541,143 @@ mod tests {
         assert!(firsts.len() > 5, "đã cuộn: hàng đầu thấy được {firsts:?}");
     }
 
+    /// Bản đo "rộng": 1 em mỗi ký tự, gấp đôi số đo danh nghĩa (0,5 em), nên hình học tính với host khác rõ rệt hình học
+    /// của nhánh dự phòng (`Reading(None)`, số đo danh nghĩa).
+    struct WideMeasure;
+
+    impl TextMeasure for WideMeasure {
+        fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+            Size::new(
+                text.chars().count() as f32 * style.size,
+                style.size * LINE_HEIGHT_FACTOR,
+            )
+        }
+    }
+
+    /// Các chữ đã vẽ của `list`, mỗi chữ với clip **hiệu lực** của nó (giao các clip lồng nhau).
+    fn texts_with_clips(
+        list: &crate::engine::display_list::DisplayList,
+    ) -> Vec<(Rect, TextPrimitive)> {
+        use crate::engine::display_list::{ClipShape, DisplayList, Primitive};
+        fn walk(list: &DisplayList, clip: Rect, out: &mut Vec<(Rect, TextPrimitive)>) {
+            for p in list.iter() {
+                match p {
+                    Primitive::Text(t) => out.push((clip, t.clone())),
+                    Primitive::Clip(group) => {
+                        let ClipShape::Rect(shape) = *group.shape() else {
+                            panic!("hình clip lạ");
+                        };
+                        walk(group.content(), intersect(clip, shape), out);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let everything = Rect::new(Point::new(-1e9, -1e9), Size::new(2e9, 2e9));
+        walk(list, everything, &mut out);
+        out
+    }
+
+    /// Codex list-measure-r6 #3: sau mỗi lần cuộn (và một lần dựng lại cây), mọi hàng **vẽ ra** (kể cả hàng vừa xuất
+    /// hiện) có chữ chính và chữ cuối hàng **đúng** chuỗi, gốc và clip của hình học tính bằng số đo của host (host
+    /// `WideMeasure`, khác rõ rệt số đo danh nghĩa: tiền đề kiểm ở mỗi hàng), không phải của nhánh dự phòng. Bắt cả lỗi
+    /// `paint_entry` không nhận `row_texts` (vẽ theo số đo danh nghĩa) mà kiểm "có hình học" không thấy.
+    #[test]
+    fn rows_that_appear_after_scrolling_are_drawn_with_the_host_widths() {
+        let rows = Rows {
+            trailing: (0..1000).map(|i| format!("({i})")).collect(),
+        };
+        let mut h = crate::testing::Harness::builder(rows, Size::new(300.0, 240.0))
+            .measure(WideMeasure)
+            .start();
+        let theme = Theme::light();
+        let (mut shown_before, mut fresh) = (Vec::new(), 0);
+        for step in 0..12 {
+            let drawn = texts_with_clips(h.render());
+            let nodes = h.layout().nodes();
+            let entries: Vec<usize> = (0..nodes.len())
+                .filter(|&i| nodes[i].tag == ENTRY_TAG)
+                .collect();
+            let mut shown = Vec::new();
+            for (k, &i) in entries.iter().enumerate() {
+                let n = &nodes[i];
+                if !visible(n) {
+                    continue;
+                }
+                shown.push(k);
+                fresh += usize::from(step > 0 && !shown_before.contains(&k));
+                // Hàng thứ `k` của danh sách, dựng như `Rows::view`.
+                let trailing = h.app().trailing[k].clone();
+                let entry = ListEntry::Item {
+                    item: ListItem::new(
+                        format!("r{k}"),
+                        format!("phiên {k}: Tiếng Việt"),
+                        Msg::Select("r"),
+                    )
+                    .secondary("phụ")
+                    .trailing(trailing.as_str()),
+                    grouped: false,
+                };
+                let mut meter = Meter::new(WideMeasure);
+                let want = meter.geometry_in((n.rect, n.clip), &entry, &theme, 1.0);
+                let nominal =
+                    RowGeometry::compute(n.rect, n.clip, &entry, &theme, 1.0, &mut Reading(None));
+                let ListEntry::Item { item, .. } = &entry else {
+                    unreachable!()
+                };
+                let (full, _) = main_text(&item.primary, item.secondary.as_deref());
+                for (name, slot, nominal_slot, text) in [
+                    ("chữ chính", want.main, nominal.main, full.as_str()),
+                    (
+                        "chữ cuối hàng",
+                        want.trailing,
+                        nominal.trailing,
+                        trailing.as_str(),
+                    ),
+                ] {
+                    let what = format!(
+                        "lần {step}: hàng {k} {name}, rect {:?} clip {:?}",
+                        n.rect, n.clip
+                    );
+                    let slot = slot.expect("có vùng");
+                    let expect = kept(text, slot).expect("có chữ").to_owned();
+                    let region = clip_to(n.clip, intersect(n.rect, slot.zone));
+                    // Tiền đề: số đo danh nghĩa cho chuỗi hay vùng khác.
+                    assert_ne!(
+                        nominal_slot.map(|s| (kept(text, s).map(str::to_owned), s.zone)),
+                        Some((Some(expect.clone()), slot.zone)),
+                        "{what}: tiền đề"
+                    );
+                    let found = drawn.iter().any(|(clip, t)| {
+                        t.text == expect
+                            && t.origin == slot.origin()
+                            && (clip.origin.x - region.origin.x).abs() < 1e-3
+                            && (clip.size.width - region.size.width).abs() < 1e-3
+                            && (clip.origin.y - region.origin.y).abs() < 1e-3
+                            && (clip.size.height - region.size.height).abs() < 1e-3
+                    });
+                    assert!(
+                        found,
+                        "{what}: không thấy {expect:?} ở {:?} trong clip {region:?}; đã vẽ: {:?}",
+                        slot.origin(),
+                        drawn
+                            .iter()
+                            .filter(|(c, _)| (c.origin.y - region.origin.y).abs() < 1.0)
+                            .collect::<Vec<_>>()
+                    );
+                }
+            }
+            assert!(!shown.is_empty(), "lần {step}: có hàng thấy được");
+            shown_before = shown;
+            h.scroll_at(Point::new(50.0, 100.0), -7.0);
+            if step == 6 {
+                h.post([RowMsg::Set(shown_before[0] + 12, "(đổi)".to_owned())]);
+            }
+        }
+        assert!(fresh > 20, "đủ hàng vừa xuất hiện sau cuộn: {fresh}");
+    }
+
     /// Khoá của số đo gồm thế hệ chữ và scale: đổi một trong hai thì mọi chuỗi thấy được đo lại (đúng một lần).
     #[test]
     fn a_new_text_generation_or_scale_measures_the_rows_again() {
