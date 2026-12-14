@@ -1,0 +1,1230 @@
+//! Test của bit invalidation sinh trong dựng lại (U-R2; ADR 0017 QĐ-2, QĐ-5 (A)); chỉ biên dịch khi test.
+//!
+//! # Oracle
+//!
+//! Oracle **không** dùng hàm phân loại (`invalidation::classify*`) hay bit nào: nó so hai khung liên tiếp do **đường
+//! vẽ toàn cây** tạo ra (chính `UiApp`: layout cả cây, rồi `paint::paint_traced`, cùng đầu vào với lần vẽ thật và trả
+//! đúng danh sách đã gửi tới host, điều này được assert mỗi khung). Mỗi lệnh vẽ được gán cho nút phát ra nó (nền gốc:
+//! nút gốc; thanh cuộn: `ScrollView` của nó; vòng focus: nút đang focus). Từ đó, với mỗi nút (ghép theo `WidgetId` và
+//! đời): hình học (`rect`, `content`, `clip`, `measured`, `content_size`, `scroll`), danh sách id con, lệnh vẽ của nó.
+//!
+//! **Giới hạn** (ghi theo bài học U-R1): oracle dùng chung layout và paint với đường thật. Thứ được kiểm ở đây là
+//! **bit**, không phải layout hay paint: một lỗi chung của layout/paint làm hai khung cùng sai theo một cách, và bit
+//! vẫn được so đúng với khung (sai) đó. Tính đúng của layout có ca tính tay riêng (`tests/rebuild_layout.rs`), của
+//! paint có golden. Ngoài ra `hand_computed_bits_match_the_adr_table` là các ca có kết quả kỳ vọng **tính tay** từ
+//! bảng QĐ-2, không qua oracle.
+//!
+//! # Các phép kiểm
+//!
+//! - **(a) bit sinh ra ⊇ bit tối thiểu** (`minimal_violations`), mỗi khung so với khung trước:
+//!   - nút mới hay bị đặt lại (đời mới) phải có `STRUCTURE`; nút giữ đời mà danh sách id con đổi phải có `STRUCTURE`;
+//!   - nút giữ đời có lệnh vẽ đổi mà hình học của nó **và** của cha không đổi phải có `PAINT`, trừ phụ thuộc vẽ khai
+//!     báo duy nhất có trong cây thử (QĐ-3 quy tắc 4): một tổ tiên đổi `surface` và mang `PAINT` (màu chữ theo nền);
+//!   - có hình học nào đổi thì phải có **ít nhất một** nút mang `LAYOUT` hay `STRUCTURE`. Không chặt hơn được khi chưa
+//!     có lan truyền (U-R3): bit là **nông**, nên con của một panel đổi padding, hay anh em sau một nhãn dài ra, dời chỗ
+//!     mà không có bit riêng; tập "nút có thể gây ra" một thay đổi hình học là cả cây (cha, anh em, con cháu).
+//! - **(a') đủ để dựng lại** (`simulate`): mô phỏng một đường tăng dần chỉ dùng bit: không có `STRUCTURE` thì giữ cây
+//!   của khung trước; không có `LAYOUT`/`STRUCTURE` thì giữ toàn bộ hình học cũ; mỗi nút giữ lệnh vẽ cũ trừ khi có
+//!   `PAINT`, hình học của nó hay của cha đổi (quy tắc 3), hoặc phụ thuộc nền ở trên; nút đời mới chỉ được vẽ nếu có
+//!   `STRUCTURE` hay `PAINT`. Khung mô phỏng phải **bằng** khung đầy đủ.
+//! - **(b) bỏ bit thì lệch**: với mỗi nút và mỗi bit `PAINT`/`LAYOUT`/`STRUCTURE` nó mang, bỏ đúng bit đó rồi mô phỏng
+//!   lại; đếm số lần khung lệch (bit cần) và không lệch (bit dư, cho phép: siêu tập an toàn). Mỗi loại bit phải có ca
+//!   cần. Độ mịn của mô phỏng là giới hạn: hình học được giữ hay tính lại **cả cây** (chưa có cache layout theo nút).
+//! - **Chính xác ở khung không đổi**: khung không có thay đổi nào (chỉ vẽ lại, hay dựng lại cây y hệt) phải có bit
+//!   rỗng ở **mọi** nút: bắt bit không được đặt lại giữa hai khung (siêu tập không bị (a) bắt).
+
+use std::collections::HashMap;
+
+use crate::app::{UiApp, UiFrameStats};
+use crate::components::{BorderRole, Element, ElementKind, SurfaceRole};
+use crate::engine::display_list::Primitive;
+use crate::engine::geometry::{Point, Rect, Size};
+use crate::engine::input::{
+    ButtonState, Key as InputKey, Modifiers, NamedKey, PointerButton, ScrollDelta,
+};
+use crate::engine::platform::PlatformEvent;
+use crate::id::{Key, WidgetId};
+use crate::invalidation::{FRESH, Invalidation, InvalidationCounts};
+use crate::layouts::{FixedAdvanceMeasure, Insets, Length};
+use crate::runtime::Ui;
+use crate::testing::FakeHost;
+use crate::themes::{ColorRole, Theme};
+
+const NONE: Invalidation = Invalidation::NONE;
+const PAINT: Invalidation = Invalidation::PAINT;
+const LAYOUT: Invalidation = Invalidation::LAYOUT;
+const STRUCTURE: Invalidation = Invalidation::STRUCTURE;
+const LAYOUT_PAINT: Invalidation = LAYOUT.union(PAINT);
+
+/// PRNG `SplitMix64`: xác định theo seed, không thêm phụ thuộc.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+
+    fn chance(&mut self, percent: usize) -> bool {
+        self.below(100) < percent
+    }
+}
+
+/// Một giá trị của `options` khác `current` (`options` có ít nhất hai giá trị khác nhau).
+fn other<T: Copy + PartialEq>(options: &[T], current: T, rng: &mut Rng) -> T {
+    loop {
+        let value = options[rng.below(options.len())];
+        if value != current {
+            return value;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cây mô tả ngẫu nhiên
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Kind {
+    Column,
+    Row,
+    Stack,
+    Panel,
+    Scroll,
+    Label,
+    Button,
+}
+
+const CONTAINERS: [Kind; 5] = [
+    Kind::Column,
+    Kind::Row,
+    Kind::Stack,
+    Kind::Panel,
+    Kind::Scroll,
+];
+const LEAVES: [Kind; 2] = [Kind::Label, Kind::Button];
+/// Độ sâu tối đa (chặn mọi hàm đệ quy trên `Spec`).
+const MAX_DEPTH: usize = 4;
+const TEXTS: [&str; 6] = ["a", "bb", "ccc dd", "eeee", "f", "gg hh ii jj"];
+const COLORS: [Option<ColorRole>; 4] = [
+    None,
+    Some(ColorRole::Primary),
+    Some(ColorRole::Error),
+    Some(ColorRole::TextSecondary),
+];
+const SURFACES: [SurfaceRole; 4] = [
+    SurfaceRole::None,
+    SurfaceRole::Surface,
+    SurfaceRole::Primary,
+    SurfaceRole::SurfaceVariant,
+];
+
+#[derive(Debug, Clone, PartialEq)]
+struct Spec {
+    kind: Kind,
+    key: Option<u8>,
+    text: usize,
+    color: Option<ColorRole>,
+    surface: SurfaceRole,
+    border: BorderRole,
+    disabled: bool,
+    width: Option<f32>,
+    height: Option<f32>,
+    padding: Option<f32>,
+    gap: f32,
+    pressable: bool,
+    kids: Vec<Spec>,
+}
+
+impl Spec {
+    fn new(kind: Kind) -> Self {
+        Self {
+            kind,
+            key: None,
+            text: 0,
+            color: None,
+            surface: SurfaceRole::None,
+            border: BorderRole::None,
+            disabled: false,
+            width: None,
+            // `ScrollView` thấp để nội dung tràn và cuộn được.
+            height: (kind == Kind::Scroll).then_some(40.0),
+            padding: None,
+            gap: 0.0,
+            pressable: true,
+            kids: Vec::new(),
+        }
+    }
+
+    fn random(rng: &mut Rng, depth: usize) -> Self {
+        let leaf = depth + 1 >= MAX_DEPTH || rng.chance(45);
+        let kind = if leaf {
+            LEAVES[rng.below(LEAVES.len())]
+        } else {
+            CONTAINERS[rng.below(CONTAINERS.len())]
+        };
+        let mut spec = Self::new(kind);
+        spec.text = rng.below(TEXTS.len());
+        if rng.chance(30) {
+            spec.color = COLORS[rng.below(COLORS.len())];
+        }
+        if rng.chance(30) {
+            spec.surface = SURFACES[rng.below(SURFACES.len())];
+        }
+        spec.pressable = rng.chance(80);
+        if !leaf {
+            for _ in 0..rng.below(4) {
+                let kid = Self::random(rng, depth + 1);
+                spec.kids.push(kid);
+            }
+            for i in 0..spec.kids.len() {
+                if rng.chance(40) {
+                    spec.kids[i].key = free_key(&spec.kids, i, rng);
+                }
+            }
+        }
+        spec
+    }
+
+    fn is_container(&self) -> bool {
+        CONTAINERS.contains(&self.kind)
+    }
+
+    fn count(&self) -> usize {
+        1 + self.kids.iter().map(Self::count).sum::<usize>()
+    }
+
+    /// Nút thứ `index` theo thứ tự duyệt trước, kèm độ sâu.
+    fn nth(&mut self, index: &mut usize, depth: usize) -> Option<(&mut Spec, usize)> {
+        if *index == 0 {
+            return Some((self, depth));
+        }
+        *index -= 1;
+        for kid in &mut self.kids {
+            if let Some(found) = kid.nth(index, depth + 1) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    fn pick(&mut self, rng: &mut Rng) -> (&mut Spec, usize) {
+        let mut index = rng.below(self.count());
+        self.nth(&mut index, 0).expect("chỉ số trong cây")
+    }
+
+    /// Một đột biến ngẫu nhiên của cây (luôn đổi cây, trừ đổi chỗ hai con không khoá giống hệt nhau); trả tên của nó.
+    fn mutate(&mut self, rng: &mut Rng) -> &'static str {
+        loop {
+            let what = rng.below(15);
+            let (node, depth) = self.pick(rng);
+            match what {
+                0 => {
+                    node.color = other(&COLORS, node.color, rng);
+                    return "màu";
+                }
+                1 => {
+                    node.surface = other(&SURFACES, node.surface, rng);
+                    return "nền";
+                }
+                2 => {
+                    node.border = if node.border == BorderRole::None {
+                        BorderRole::Decorative
+                    } else {
+                        BorderRole::None
+                    };
+                    return "viền";
+                }
+                3 => {
+                    node.disabled = !node.disabled;
+                    return "vô hiệu";
+                }
+                4 => {
+                    let w = Some(20.0 + rng.below(10) as f32 * 10.0);
+                    node.width = other(&[None, w], node.width, rng);
+                    return "rộng";
+                }
+                5 => {
+                    let h = Some(10.0 + rng.below(8) as f32 * 10.0);
+                    node.height = other(&[None, h], node.height, rng);
+                    return "cao";
+                }
+                6 => {
+                    node.padding =
+                        other(&[None, Some(0.0), Some(4.0), Some(10.0)], node.padding, rng);
+                    return "đệm";
+                }
+                7 if node.is_container() => {
+                    node.gap = other(&[0.0, 4.0, 8.0], node.gap, rng);
+                    return "khoảng cách";
+                }
+                8 if !node.is_container() => {
+                    node.text = (node.text + 1 + rng.below(TEXTS.len() - 1)) % TEXTS.len();
+                    return "chữ";
+                }
+                9 if node.kind == Kind::Button => {
+                    node.pressable = !node.pressable;
+                    return "on_press";
+                }
+                10 if !node.kids.is_empty() => {
+                    let i = rng.below(node.kids.len());
+                    let key = if rng.chance(30) {
+                        None
+                    } else {
+                        free_key(&node.kids, i, rng)
+                    };
+                    if key == node.kids[i].key {
+                        continue;
+                    }
+                    node.kids[i].key = key;
+                    return "khoá";
+                }
+                11 if node.is_container() && depth + 1 < MAX_DEPTH && node.kids.len() < 5 => {
+                    let mut kid = Self::random(rng, depth + 1);
+                    kid.key = if rng.chance(50) {
+                        free_key(&node.kids, usize::MAX, rng)
+                    } else {
+                        None
+                    };
+                    let at = rng.below(node.kids.len() + 1);
+                    node.kids.insert(at, kid);
+                    return "thêm";
+                }
+                12 if !node.kids.is_empty() => {
+                    let i = rng.below(node.kids.len());
+                    node.kids.remove(i);
+                    return "xoá";
+                }
+                13 if node.kids.len() >= 2 => {
+                    let i = rng.below(node.kids.len());
+                    let j = (i + 1 + rng.below(node.kids.len() - 1)) % node.kids.len();
+                    node.kids.swap(i, j);
+                    return "đổi chỗ";
+                }
+                14 => {
+                    if node.is_container() {
+                        node.kind = other(&CONTAINERS, node.kind, rng);
+                        if node.kind == Kind::Scroll && node.height.is_none() {
+                            node.height = Some(40.0);
+                        }
+                    } else {
+                        node.kind = other(&LEAVES, node.kind, rng);
+                    }
+                    return "loại";
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn element(&self) -> Element<Msg> {
+        let kids: Vec<Element<Msg>> = self.kids.iter().map(Self::element).collect();
+        let text = TEXTS[self.text];
+        let mut e = match self.kind {
+            Kind::Column => Element::column(kids),
+            Kind::Row => Element::row(kids),
+            Kind::Stack => Element::stack(kids),
+            Kind::Panel => Element::panel(kids),
+            Kind::Scroll => Element::scroll_view(kids),
+            Kind::Label => Element::label(text),
+            Kind::Button if self.pressable => Element::button(text, Msg::Press),
+            Kind::Button => Element::new(ElementKind::Button {
+                label: text.to_owned(),
+                on_press: None,
+            }),
+        };
+        if let Some(key) = self.key {
+            e = e.with_key(Key::new(format!("k{key}")));
+        }
+        if let Some(color) = self.color {
+            e = e.color(color);
+        }
+        e = e
+            .surface(self.surface)
+            .border(self.border)
+            .disabled(self.disabled)
+            .gap(self.gap);
+        if let Some(w) = self.width {
+            e = e.width(Length::Fixed(w));
+        }
+        if let Some(h) = self.height {
+            e = e.height(Length::Fixed(h));
+        }
+        if let Some(p) = self.padding {
+            e = e.padding(Insets::all(p));
+        }
+        e
+    }
+}
+
+/// Một khoá chưa có ở các con `kids` (trừ con thứ `skip`), hoặc `None` nếu hết khoá.
+fn free_key(kids: &[Spec], skip: usize, rng: &mut Rng) -> Option<u8> {
+    let free: Vec<u8> = (0..8u8)
+        .filter(|k| {
+            kids.iter()
+                .enumerate()
+                .all(|(j, s)| j == skip || s.key != Some(*k))
+        })
+        .collect();
+    (!free.is_empty()).then(|| free[rng.below(free.len())])
+}
+
+// ---------------------------------------------------------------------------------------------
+// App thử
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+enum Msg {
+    Set(Box<Spec>),
+    Dark(bool),
+    Press,
+    /// Đánh dấu dựng lại, cây giữ nguyên.
+    Noop,
+}
+
+struct App {
+    spec: Spec,
+    dark: bool,
+}
+
+impl Ui for App {
+    type Msg = Msg;
+
+    fn update(&mut self, msg: Msg) {
+        match msg {
+            Msg::Set(spec) => self.spec = *spec,
+            Msg::Dark(dark) => self.dark = dark,
+            Msg::Press | Msg::Noop => {}
+        }
+    }
+
+    fn view(&self) -> Element<Msg> {
+        self.spec.element()
+    }
+
+    fn theme(&self) -> Theme {
+        if self.dark {
+            Theme::dark()
+        } else {
+            Theme::light()
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Khung do đường vẽ toàn cây tạo ra (oracle)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+struct NodeFacts {
+    id: WidgetId,
+    /// Thế hệ đời (`UiRuntime::generation`): khác thì nút bị đặt lại.
+    life: u64,
+    parent: Option<usize>,
+    children: Vec<WidgetId>,
+    /// `rect`, `content`, `clip`, `measured`, `content_size`, `scroll` (dạng `Debug`: so theo bit cả `-0.0`, `NaN`).
+    geometry: String,
+    /// Lệnh vẽ của nút (kèm clip), theo thứ tự phát.
+    cmds: Vec<(Option<Rect>, Primitive)>,
+    /// `StyleProps::surface` của phần tử (phụ thuộc vẽ khai báo: nền của tổ tiên).
+    surface: SurfaceRole,
+    /// Bit mà runtime lưu cho nút ở khung này (không dùng trong phần oracle).
+    bits: Invalidation,
+}
+
+#[derive(Debug)]
+struct Frame {
+    nodes: Vec<NodeFacts>,
+    index: HashMap<WidgetId, usize>,
+    stats: UiFrameStats,
+}
+
+impl Frame {
+    /// Nút của khung này ứng với `x` của khung sau: cùng `WidgetId` **và** cùng đời.
+    fn old_of(&self, x: &NodeFacts) -> Option<&NodeFacts> {
+        self.index
+            .get(&x.id)
+            .map(|&j| &self.nodes[j])
+            .filter(|o| o.life == x.life)
+    }
+}
+
+fn preorder<Msg>(root: &Element<Msg>) -> Vec<&Element<Msg>> {
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(element) = stack.pop() {
+        out.push(element);
+        stack.extend(element.children().iter().rev());
+    }
+    out
+}
+
+/// Khung vừa vẽ của `app`, sau một `RedrawRequested`. Vết vẽ phải là đúng danh sách đã gửi tới host.
+fn capture(app: &UiApp<App>, host: &mut FakeHost, ctx: &str) -> Frame {
+    assert!(app.last_error().is_none(), "{ctx}: {:?}", app.last_error());
+    let drawn = host.take_draw();
+    let (list, trace) = app.paint_trace().expect("vẽ lại khung");
+    assert_eq!(
+        Some(&list),
+        drawn.as_ref(),
+        "{ctx}: vết vẽ khác khung đã vẽ"
+    );
+    let layout = app.layout().nodes();
+    let elements = preorder(app.built_tree().expect("có cây"));
+    assert_eq!(elements.len(), layout.len(), "{ctx}");
+    let rt = app.runtime();
+    let mut cmds = vec![Vec::new(); layout.len()];
+    for (owner, clip, primitive) in trace {
+        cmds[owner].push((clip, primitive));
+    }
+    let mut children = vec![Vec::new(); layout.len()];
+    for node in layout {
+        if let Some(parent) = node.parent {
+            children[parent].push(node.id.clone());
+        }
+    }
+    let nodes: Vec<NodeFacts> = layout
+        .iter()
+        .enumerate()
+        .map(|(i, n)| NodeFacts {
+            id: n.id.clone(),
+            life: rt.generation(&n.id).expect("nút có đời"),
+            parent: n.parent,
+            children: std::mem::take(&mut children[i]),
+            geometry: format!(
+                "{:?}",
+                (
+                    n.rect,
+                    n.content,
+                    n.clip,
+                    n.measured,
+                    n.content_size,
+                    n.scroll
+                )
+            ),
+            cmds: std::mem::take(&mut cmds[i]),
+            surface: elements[i].style_props().surface,
+            bits: rt.node_id(&n.id).map_or(NONE, |node| rt.invalidation(node)),
+        })
+        .collect();
+    // Bộ đếm của khung bằng đúng bit đã lưu trong các nút.
+    let mut counts = InvalidationCounts::default();
+    for n in &nodes {
+        counts.add(n.bits);
+    }
+    assert_eq!(counts, app.frame_stats().bit_counts, "{ctx}: bộ đếm bit");
+    let index = nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.id.clone(), i))
+        .collect();
+    Frame {
+        nodes,
+        index,
+        stats: app.frame_stats(),
+    }
+}
+
+/// Hình học của cha của nút `i` (khung `f1`) khác khung trước.
+fn parent_moved(f0: &Frame, f1: &Frame, i: usize) -> bool {
+    f1.nodes[i].parent.is_some_and(|p| {
+        let parent = &f1.nodes[p];
+        f0.old_of(parent)
+            .is_none_or(|old| old.geometry != parent.geometry)
+    })
+}
+
+/// Phụ thuộc vẽ khai báo (QĐ-3 quy tắc 4) có trong cây thử: một tổ tiên của nút `i` đổi `surface` và mang `PAINT`.
+fn surface_dep(f0: &Frame, f1: &Frame, i: usize, bits: &[Invalidation]) -> bool {
+    let mut up = f1.nodes[i].parent;
+    while let Some(a) = up {
+        let ancestor = &f1.nodes[a];
+        if bits[a].contains(PAINT)
+            && f0
+                .old_of(ancestor)
+                .is_none_or(|old| old.surface != ancestor.surface)
+        {
+            return true;
+        }
+        up = ancestor.parent;
+    }
+    false
+}
+
+/// (a) Bit tối thiểu suy từ hai khung mà bit của `f1` thiếu (rỗng nếu đủ).
+fn minimal_violations(f0: &Frame, f1: &Frame) -> Vec<String> {
+    let bits: Vec<Invalidation> = f1.nodes.iter().map(|n| n.bits).collect();
+    let mut out = Vec::new();
+    let mut moved = None;
+    for (i, x) in f1.nodes.iter().enumerate() {
+        let Some(old) = f0.old_of(x) else {
+            if !x.bits.contains(STRUCTURE) {
+                out.push(format!("{}: đời mới thiếu STRUCTURE ({:?})", x.id, x.bits));
+            }
+            continue;
+        };
+        if old.children != x.children && !x.bits.contains(STRUCTURE) {
+            out.push(format!("{}: con đổi, thiếu STRUCTURE ({:?})", x.id, x.bits));
+        }
+        if old.geometry != x.geometry {
+            moved.get_or_insert_with(|| x.id.clone());
+        } else if old.cmds != x.cmds
+            && !x.bits.contains(PAINT)
+            && !parent_moved(f0, f1, i)
+            && !surface_dep(f0, f1, i, &bits)
+        {
+            out.push(format!(
+                "{}: lệnh vẽ đổi, hình học không đổi, thiếu PAINT ({:?})",
+                x.id, x.bits
+            ));
+        }
+    }
+    if let Some(id) = moved
+        && !bits.iter().any(|b| b.intersects(LAYOUT.union(STRUCTURE)))
+    {
+        out.push(format!(
+            "{id}: hình học đổi, không nút nào có LAYOUT/STRUCTURE"
+        ));
+    }
+    out
+}
+
+/// (a') Dựng khung `f1` từ khung `f0` chỉ theo `bits` (xem tài liệu module); `Some(lý do)` nếu kết quả lệch `f1`.
+fn simulate(f0: &Frame, f1: &Frame, bits: &[Invalidation]) -> Option<String> {
+    let any = |b: Invalidation| bits.iter().any(|x| x.intersects(b));
+    if !any(STRUCTURE) {
+        let same_tree = f0.nodes.len() == f1.nodes.len()
+            && f0
+                .nodes
+                .iter()
+                .zip(&f1.nodes)
+                .all(|(a, b)| a.id == b.id && a.life == b.life && a.children == b.children);
+        if !same_tree {
+            return Some("cây đổi mà không nút nào có STRUCTURE".to_owned());
+        }
+    }
+    if !any(LAYOUT.union(STRUCTURE)) {
+        // Cây giữ nguyên (đã kiểm ở trên): giữ hình học của khung trước.
+        if let Some((_, b)) = f0
+            .nodes
+            .iter()
+            .zip(&f1.nodes)
+            .find(|(a, b)| a.geometry != b.geometry)
+        {
+            return Some(format!("{}: hình học cũ được giữ nhưng đã đổi", b.id));
+        }
+    }
+    for (i, x) in f1.nodes.iter().enumerate() {
+        let old = f0.old_of(x);
+        let repaint = match old {
+            None => bits[i].intersects(STRUCTURE.union(PAINT)),
+            Some(old) => {
+                bits[i].contains(PAINT)
+                    || old.geometry != x.geometry
+                    || parent_moved(f0, f1, i)
+                    || surface_dep(f0, f1, i, bits)
+            }
+        };
+        let predicted: &[(Option<Rect>, Primitive)] = if repaint {
+            &x.cmds
+        } else {
+            old.map_or(&[], |o| &o.cmds)
+        };
+        if predicted != x.cmds.as_slice() {
+            return Some(format!(
+                "{}: lệnh vẽ cũ được giữ nhưng đã đổi (bit {:?})",
+                x.id, bits[i]
+            ));
+        }
+    }
+    None
+}
+
+/// `bits` bỏ bit `drop`.
+fn without(bits: Invalidation, drop: Invalidation) -> Invalidation {
+    [PAINT, Invalidation::COMPOSITE, LAYOUT, STRUCTURE]
+        .into_iter()
+        .filter(|&b| b != drop && bits.contains(b))
+        .fold(NONE, |acc, b| acc | b)
+}
+
+/// Đếm của (b): `[PAINT, LAYOUT, STRUCTURE]`.
+#[derive(Debug, Default)]
+struct Drops {
+    tried: [usize; 3],
+    needed: [usize; 3],
+}
+
+const DROPPED: [Invalidation; 3] = [PAINT, LAYOUT, STRUCTURE];
+
+impl Drops {
+    /// (b) Bỏ từng bit của từng nút (tối đa `limit` nút có bit, chọn ngẫu nhiên khi nhiều hơn) rồi mô phỏng lại.
+    fn run(&mut self, f0: &Frame, f1: &Frame, rng: &mut Rng, limit: usize) {
+        let bits: Vec<Invalidation> = f1.nodes.iter().map(|n| n.bits).collect();
+        let mut holders: Vec<usize> = (0..bits.len()).filter(|&i| !bits[i].is_empty()).collect();
+        while holders.len() > limit {
+            holders.swap_remove(rng.below(holders.len()));
+        }
+        for i in holders {
+            for (k, &b) in DROPPED.iter().enumerate() {
+                if !bits[i].contains(b) {
+                    continue;
+                }
+                let mut dropped = bits.clone();
+                dropped[i] = without(bits[i], b);
+                self.tried[k] += 1;
+                if simulate(f0, f1, &dropped).is_some() {
+                    self.needed[k] += 1;
+                }
+            }
+        }
+    }
+}
+
+/// Kiểm (a), (a') của khung `f1` so với `f0`; `exact_none`: khung không có thay đổi nào, mọi bit phải rỗng.
+fn check(f0: &Frame, f1: &Frame, ctx: &str, exact_none: bool) {
+    let violations = minimal_violations(f0, f1);
+    assert!(
+        violations.is_empty(),
+        "{ctx}: thiếu bit tối thiểu: {violations:#?}"
+    );
+    let bits: Vec<Invalidation> = f1.nodes.iter().map(|n| n.bits).collect();
+    if let Some(why) = simulate(f0, f1, &bits) {
+        panic!("{ctx}: bit không đủ để dựng lại khung: {why}");
+    }
+    if exact_none {
+        let dirty: Vec<_> = f1
+            .nodes
+            .iter()
+            .filter(|n| !n.bits.is_empty())
+            .map(|n| (n.id.to_string(), n.bits))
+            .collect();
+        assert!(
+            dirty.is_empty(),
+            "{ctx}: khung không đổi mà có bit: {dirty:?}"
+        );
+        assert_eq!(f1.stats.bit_counts, InvalidationCounts::default(), "{ctx}");
+    }
+}
+
+fn redraw() -> PlatformEvent {
+    PlatformEvent::RedrawRequested
+}
+
+fn resized(size: Size, scale_factor: f32) -> PlatformEvent {
+    PlatformEvent::Resized { size, scale_factor }
+}
+
+/// Tâm của một nút layout loại `tag` chọn ngẫu nhiên (hoặc một điểm ngẫu nhiên nếu không có).
+fn target(app: &UiApp<App>, tag: &str, rng: &mut Rng) -> Point {
+    let nodes: Vec<Rect> = app
+        .layout()
+        .nodes()
+        .iter()
+        .filter(|n| n.tag == tag)
+        .map(|n| n.rect)
+        .collect();
+    match nodes.get(rng.below(nodes.len().max(1))) {
+        Some(r) if rng.chance(85) => Point::new(
+            r.origin.x + r.size.width / 2.0,
+            r.origin.y + r.size.height / 2.0,
+        ),
+        _ => Point::new(rng.below(320) as f32, rng.below(240) as f32),
+    }
+}
+
+#[test]
+fn generated_bits_cover_the_minimal_bits_of_random_mutations() {
+    let mut drops = Drops::default();
+    let mut seen: HashMap<&'static str, (usize, usize)> = HashMap::new();
+    let mut frames = 0usize;
+    for seed in 0..60u64 {
+        let mut rng = Rng(7_000 + seed);
+        let mut spec = Spec::random(&mut rng, 0);
+        let mut dark = false;
+        let mut size = Size::new(320.0, 240.0);
+        let mut scale = 1.0f32;
+        let mut advance = 0.6f32;
+        let mut window_focused = true;
+        let mut host = FakeHost::new();
+        host.set_measure(FixedAdvanceMeasure::new(advance));
+        let mut app = UiApp::new(App {
+            spec: spec.clone(),
+            dark,
+        });
+        app.handle(resized(size, scale), &mut host);
+        app.handle(redraw(), &mut host);
+        let mut f0 = capture(&app, &mut host, &format!("seed {seed} khung đầu"));
+        assert!(
+            f0.nodes.iter().all(|n| n.bits == FRESH),
+            "seed {seed}: khung đầu mọi nút là đời mới"
+        );
+        for step in 0..40 {
+            // Mỗi phần tử: (sự kiện trước khung, khung không đổi?) — một đột biến mỗi khung.
+            let mut batches: Vec<(Vec<PlatformEvent>, bool)> = Vec::new();
+            let label = match rng.below(20) {
+                0..=8 => {
+                    let label = spec.mutate(&mut rng);
+                    app.post([Msg::Set(Box::new(spec.clone()))], &mut host);
+                    batches.push((Vec::new(), false));
+                    label
+                }
+                9 => {
+                    dark = !dark;
+                    app.post([Msg::Dark(dark)], &mut host);
+                    batches.push((Vec::new(), false));
+                    "theme"
+                }
+                10 => {
+                    scale = other(&[1.0, 1.25, 2.0], scale, &mut rng);
+                    batches.push((vec![resized(size, scale)], false));
+                    "scale"
+                }
+                11 => {
+                    size = other(
+                        &[
+                            Size::new(320.0, 240.0),
+                            Size::new(200.0, 300.0),
+                            Size::new(480.0, 120.0),
+                        ],
+                        size,
+                        &mut rng,
+                    );
+                    batches.push((vec![resized(size, scale)], false));
+                    "viewport"
+                }
+                12 => {
+                    advance = other(&[0.5, 0.6, 0.7], advance, &mut rng);
+                    host.set_measure(FixedAdvanceMeasure::new(advance));
+                    batches.push((Vec::new(), false));
+                    "font"
+                }
+                13 => {
+                    let position = target(&app, "button", &mut rng);
+                    batches.push((vec![PlatformEvent::PointerMoved { position }], false));
+                    "hover"
+                }
+                14 => {
+                    let position = target(&app, "button", &mut rng);
+                    for state in [ButtonState::Pressed, ButtonState::Released] {
+                        let event = PlatformEvent::PointerButton {
+                            button: PointerButton::Primary,
+                            state,
+                            position,
+                        };
+                        batches.push((vec![event], false));
+                    }
+                    "press"
+                }
+                15 => {
+                    let tab = [ButtonState::Pressed, ButtonState::Released].map(|state| {
+                        PlatformEvent::key(
+                            InputKey::Named(NamedKey::Tab),
+                            state,
+                            false,
+                            Modifiers::default(),
+                        )
+                    });
+                    batches.push((tab.to_vec(), false));
+                    "focus"
+                }
+                16 => {
+                    let position = target(&app, "scroll_view", &mut rng);
+                    // `y < 0` cuộn xuống (độ lệch tăng), `y > 0` cuộn lên (`dispatch`: độ lệch đổi `-y` dòng).
+                    let y = if rng.chance(70) { -3.0 } else { 3.0 };
+                    let event = PlatformEvent::Scroll {
+                        delta: ScrollDelta::Lines { x: 0.0, y },
+                        position,
+                    };
+                    batches.push((vec![event], false));
+                    "scroll"
+                }
+                17 => {
+                    window_focused = !window_focused;
+                    batches.push((vec![PlatformEvent::FocusChanged(window_focused)], false));
+                    "window focus"
+                }
+                18 => {
+                    app.post([Msg::Noop], &mut host);
+                    batches.push((Vec::new(), true));
+                    "noop"
+                }
+                _ => {
+                    batches.push((Vec::new(), true));
+                    "redraw"
+                }
+            };
+            for (events, exact_none) in batches {
+                for event in events {
+                    app.handle(event, &mut host);
+                }
+                app.handle(redraw(), &mut host);
+                let ctx = format!("seed {seed} bước {step} ({label})");
+                let f1 = capture(&app, &mut host, &ctx);
+                check(&f0, &f1, &ctx, exact_none);
+                drops.run(&f0, &f1, &mut rng, 12);
+                let changed = f1.nodes.iter().any(|n| !n.bits.is_empty());
+                let entry = seen.entry(label).or_default();
+                entry.0 += 1;
+                entry.1 += usize::from(changed);
+                frames += 1;
+                f0 = f1;
+            }
+        }
+    }
+    let mut labels: Vec<_> = seen.iter().collect();
+    labels.sort();
+    eprintln!("{frames} khung; theo đột biến (khung, khung có bit): {labels:?}");
+    eprintln!(
+        "bỏ bit (PAINT, LAYOUT, STRUCTURE): thử {:?}, lệch {:?}",
+        drops.tried, drops.needed
+    );
+    for label in [
+        "màu",
+        "nền",
+        "viền",
+        "vô hiệu",
+        "rộng",
+        "cao",
+        "đệm",
+        "khoảng cách",
+        "chữ",
+        "on_press",
+        "khoá",
+        "thêm",
+        "xoá",
+        "đổi chỗ",
+        "loại",
+        "theme",
+        "scale",
+        "viewport",
+        "font",
+        "hover",
+        "press",
+        "focus",
+        "scroll",
+        "window focus",
+    ] {
+        let (n, with_bits) = seen.get(label).copied().unwrap_or_default();
+        assert!(
+            with_bits > 0,
+            "đột biến `{label}` chưa sinh bit nào ({n} khung)"
+        );
+    }
+    for (k, needed) in drops.needed.iter().enumerate() {
+        assert!(
+            *needed > 0,
+            "bit {:?}: chưa có ca bỏ bit mà khung lệch",
+            DROPPED[k]
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ca tính tay (không qua oracle): bit kỳ vọng suy trực tiếp từ bảng QĐ-2
+// ---------------------------------------------------------------------------------------------
+
+fn label(text: usize) -> Spec {
+    let mut spec = Spec::new(Kind::Label);
+    spec.text = text;
+    spec
+}
+
+/// Cây của ca tính tay (13 widget, id ghi bên phải):
+///
+/// ```text
+/// column                         gốc
+///   label "a"                    gốc/#0
+///   button "bb" (khoá k1)        gốc/k1
+///   panel                        gốc/#1
+///     label "ccc dd"             gốc/#1/#0
+///   scroll_view (cao 40)         gốc/#2
+///     column                     gốc/#2/#0
+///       label × 6                gốc/#2/#0/#0..#5
+/// ```
+fn hand_tree() -> Spec {
+    let mut button = Spec::new(Kind::Button);
+    button.key = Some(1);
+    button.text = 1;
+    let mut panel = Spec::new(Kind::Panel);
+    panel.kids.push(label(2));
+    let mut content = Spec::new(Kind::Column);
+    content.kids = (0..6).map(|_| label(3)).collect();
+    let mut scroll = Spec::new(Kind::Scroll);
+    scroll.kids.push(content);
+    let mut root = Spec::new(Kind::Column);
+    root.kids = vec![label(0), button, panel, scroll];
+    root
+}
+
+fn root() -> WidgetId {
+    WidgetId::root()
+}
+
+fn pos(parent: WidgetId, i: usize) -> WidgetId {
+    parent.positional_child(i)
+}
+
+/// Bit khác rỗng của khung, theo thứ tự cây.
+fn dirty(app: &UiApp<App>) -> Vec<(WidgetId, Invalidation)> {
+    let rt = app.runtime();
+    app.layout()
+        .nodes()
+        .iter()
+        .filter_map(|n| {
+            let bits = rt.invalidation(rt.node_id(&n.id)?);
+            (!bits.is_empty()).then(|| (n.id.clone(), bits))
+        })
+        .collect()
+}
+
+fn counts(paint: u64, layout: u64, structure: u64) -> InvalidationCounts {
+    InvalidationCounts {
+        paint,
+        composite: 0,
+        layout,
+        structure,
+    }
+}
+
+struct Hand {
+    app: UiApp<App>,
+    host: FakeHost,
+    spec: Spec,
+}
+
+impl Hand {
+    fn set(&mut self, f: impl FnOnce(&mut Spec)) {
+        f(&mut self.spec);
+        self.app
+            .post([Msg::Set(Box::new(self.spec.clone()))], &mut self.host);
+        self.frame();
+    }
+
+    fn send(&mut self, event: PlatformEvent) {
+        self.app.handle(event, &mut self.host);
+        self.frame();
+    }
+
+    fn frame(&mut self) {
+        self.app.handle(redraw(), &mut self.host);
+        assert!(self.app.last_error().is_none());
+    }
+
+    fn center(&self, id: &WidgetId) -> Point {
+        let r = self.app.layout().get(id).expect("có nút").rect;
+        Point::new(
+            r.origin.x + r.size.width / 2.0,
+            r.origin.y + r.size.height / 2.0,
+        )
+    }
+
+    #[track_caller]
+    fn expect(&self, step: &str, bits: &[(WidgetId, Invalidation)], counted: InvalidationCounts) {
+        assert_eq!(dirty(&self.app), bits, "{step}: bit theo nút");
+        assert_eq!(self.app.frame_stats().bit_counts, counted, "{step}: bộ đếm");
+    }
+
+    #[track_caller]
+    fn expect_all(&self, step: &str, bits: Invalidation) {
+        let all: Vec<_> = self
+            .app
+            .layout()
+            .nodes()
+            .iter()
+            .map(|n| (n.id.clone(), bits))
+            .collect();
+        assert_eq!(all.len(), 13);
+        let n = all.len() as u64;
+        let c = |b: Invalidation| if bits.contains(b) { n } else { 0 };
+        self.expect(step, &all, counts(c(PAINT), c(LAYOUT), c(STRUCTURE)));
+    }
+}
+
+#[test]
+fn hand_computed_bits_match_the_adr_table() {
+    let a = pos(root(), 0);
+    let b = root().keyed_child(Key::new("k1"));
+    let panel = pos(root(), 1);
+    let c = pos(panel.clone(), 0);
+    let scroll = pos(root(), 2);
+    let spec = hand_tree();
+    let mut host = FakeHost::new();
+    host.set_measure(FixedAdvanceMeasure::new(0.6));
+    let mut h = Hand {
+        app: UiApp::new(App {
+            spec: spec.clone(),
+            dark: false,
+        }),
+        host,
+        spec,
+    };
+    h.app
+        .handle(resized(Size::new(320.0, 240.0), 1.0), &mut h.host);
+    h.frame();
+    // 1. Khung đầu: 13 đời mới.
+    h.expect_all("khung đầu", FRESH);
+    let s = h.app.frame_stats();
+    assert_eq!(
+        (s.nodes_classified, s.node_allocs, s.nodes_removed),
+        (0, 13, 0)
+    );
+
+    // 2. Chỉ vẽ lại: không dựng lại, không bit.
+    h.frame();
+    h.expect("chỉ vẽ", &[], counts(0, 0, 0));
+    assert_eq!(h.app.frame_stats().nodes_classified, 0);
+
+    // 3. Dựng lại cây y hệt: 13 nút được so, không bit, không cấp nút.
+    h.app.post([Msg::Noop], &mut h.host);
+    h.frame();
+    h.expect("cây không đổi", &[], counts(0, 0, 0));
+    let s = h.app.frame_stats();
+    assert_eq!(
+        (s.nodes_classified, s.node_allocs, s.nodes_removed),
+        (13, 0, 0)
+    );
+
+    // 4. Màu chữ của nhãn: `StyleProps.color` → PAINT.
+    h.set(|s| s.kids[0].color = Some(ColorRole::Error));
+    h.expect("màu", &[(a.clone(), PAINT)], counts(1, 0, 0));
+
+    // 5. Bề rộng của nút: `LayoutProps.width` → LAYOUT.
+    h.set(|s| s.kids[1].width = Some(90.0));
+    h.expect("rộng", &[(b.clone(), LAYOUT)], counts(0, 1, 0));
+
+    // 6. Chữ của nhãn: `Label.text` → LAYOUT | PAINT.
+    h.set(|s| s.kids[2].kids[0].text = 4);
+    h.expect("chữ", &[(c.clone(), LAYOUT_PAINT)], counts(1, 1, 0));
+
+    // 7. Thêm một nhãn không khoá vào cuối panel: STRUCTURE trên panel, đời mới trên nhãn.
+    let d = pos(panel.clone(), 1);
+    h.set(|s| s.kids[2].kids.push(label(5)));
+    h.expect(
+        "thêm",
+        &[(panel.clone(), STRUCTURE), (d.clone(), FRESH)],
+        counts(1, 1, 2),
+    );
+    let s = h.app.frame_stats();
+    assert_eq!(
+        (s.nodes_classified, s.node_allocs, s.nodes_removed),
+        (13, 1, 0)
+    );
+    let d_node = h.app.runtime().node_id(&d).expect("nhãn mới có nút");
+
+    // 8. Bỏ nó: STRUCTURE trên panel; đời của nhãn được ghi theo đúng `NodeId` của nó.
+    h.set(|s| {
+        s.kids[2].kids.pop();
+    });
+    h.expect("xoá", &[(panel.clone(), STRUCTURE)], counts(0, 0, 1));
+    let s = h.app.frame_stats();
+    assert_eq!((s.nodes_classified, s.nodes_removed), (13, 1));
+    assert_eq!(h.app.runtime().retired_nodes(), &[d_node]);
+    assert_eq!(
+        h.app.runtime().invalidation(d_node),
+        NONE,
+        "đời đã kết thúc"
+    );
+
+    // 9-12. Môi trường: toàn cây.
+    h.app.post([Msg::Dark(true)], &mut h.host);
+    h.frame();
+    h.expect_all("theme", LAYOUT_PAINT);
+    h.send(resized(Size::new(320.0, 240.0), 2.0));
+    h.expect_all("scale", LAYOUT_PAINT);
+    h.send(resized(Size::new(300.0, 200.0), 2.0));
+    h.expect_all("viewport", LAYOUT);
+    h.host.set_measure(FixedAdvanceMeasure::new(0.7));
+    h.frame();
+    h.expect_all("font", LAYOUT_PAINT);
+
+    // 13. Cuộn `ScrollView` (con trỏ trên nội dung chỉ có nhãn: không hover): `scroll_offset` → LAYOUT | PAINT trên
+    // chính nó; con dời chỗ không có bit riêng (lan truyền là U-R3).
+    let at = h.center(&scroll);
+    h.send(PlatformEvent::Scroll {
+        // Cuộn xuống: độ lệch tăng `-y` dòng.
+        delta: ScrollDelta::Lines { x: 0.0, y: -3.0 },
+        position: at,
+    });
+    assert!(h.app.runtime().scroll_offset(&scroll).unwrap() > 0.0);
+    h.expect("cuộn", &[(scroll.clone(), LAYOUT_PAINT)], counts(1, 1, 0));
+
+    // 14. Hover nút: `hovered` → PAINT.
+    let at = h.center(&b);
+    h.send(PlatformEvent::PointerMoved { position: at });
+    h.expect("hover", &[(b.clone(), PAINT)], counts(1, 0, 0));
+
+    // 15. Tab: focus vào nút (widget focus được đầu tiên) → PAINT; Tab cũng dựng lại cây y hệt (13 nút được so).
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        h.app.handle(
+            PlatformEvent::key(
+                InputKey::Named(NamedKey::Tab),
+                state,
+                false,
+                Modifiers::default(),
+            ),
+            &mut h.host,
+        );
+    }
+    h.frame();
+    assert_eq!(h.app.runtime().focused(), Some(&b));
+    h.expect("focus", &[(b.clone(), PAINT)], counts(1, 0, 0));
+    assert_eq!(h.app.frame_stats().nodes_classified, 13);
+
+    // 16. Cửa sổ mất focus: vòng focus của nút đang focus → PAINT.
+    h.send(PlatformEvent::FocusChanged(false));
+    h.expect("focus cửa sổ", &[(b.clone(), PAINT)], counts(1, 0, 0));
+
+    // 17. Nhấn nút: `pressed` → PAINT.
+    let at = h.center(&b);
+    h.send(PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state: ButtonState::Pressed,
+        position: at,
+    });
+    h.expect("nhấn", &[(b.clone(), PAINT)], counts(1, 0, 0));
+
+    // 18. Đổi loại nhãn "a" thành nút: đời mới (STRUCTURE | LAYOUT | PAINT), đời cũ kết thúc; cha giữ dãy khoá con.
+    let a_node = h.app.runtime().node_id(&a).expect("nút");
+    h.set(|s| s.kids[0].kind = Kind::Button);
+    h.expect("loại", &[(a.clone(), FRESH)], counts(1, 1, 1));
+    let s = h.app.frame_stats();
+    assert_eq!(
+        (s.nodes_classified, s.node_allocs, s.nodes_removed),
+        (12, 1, 1)
+    );
+    assert_eq!(h.app.runtime().retired_nodes(), &[a_node]);
+}
+
+#[test]
+fn bits_of_a_frame_without_changes_are_empty_after_a_frame_with_changes() {
+    // Bit thuộc về **một** khung: khung có thay đổi rồi khung không đổi (chỉ vẽ, rồi dựng lại cây y hệt).
+    let spec = hand_tree();
+    let mut h = Hand {
+        app: UiApp::new(App {
+            spec: spec.clone(),
+            dark: false,
+        }),
+        host: FakeHost::new(),
+        spec,
+    };
+    h.app
+        .handle(resized(Size::new(320.0, 240.0), 1.0), &mut h.host);
+    h.frame();
+    h.set(|s| s.kids[0].color = Some(ColorRole::Primary));
+    assert_eq!(dirty(&h.app).len(), 1);
+    h.frame();
+    h.expect("chỉ vẽ sau khi đổi", &[], counts(0, 0, 0));
+    h.set(|s| s.kids[1].width = Some(50.0));
+    assert_eq!(dirty(&h.app).len(), 1);
+    h.app.post([Msg::Noop], &mut h.host);
+    h.frame();
+    h.expect("cây y hệt sau khi đổi", &[], counts(0, 0, 0));
+}

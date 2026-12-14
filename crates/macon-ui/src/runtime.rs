@@ -663,6 +663,22 @@ impl UiRuntime {
         counts
     }
 
+    /// Bit invalidation của đời `node` trong khung bit hiện tại (`NONE` nếu đời đã kết thúc hay chưa được đánh dấu ở
+    /// khung này).
+    #[cfg(test)]
+    pub(crate) fn invalidation(&self, node: NodeId) -> Invalidation {
+        self.nodes
+            .get(node)
+            .filter(|n| n.bits_frame == self.bits_frame)
+            .map_or(Invalidation::NONE, |n| n.bits)
+    }
+
+    /// `NodeId` của các đời đã kết thúc trong khung bit hiện tại (gỡ, hay đời cũ của nút bị đặt lại).
+    #[cfg(test)]
+    pub(crate) fn retired_nodes(&self) -> &[NodeId] {
+        &self.retired_nodes
+    }
+
     fn node(&self, id: &WidgetId) -> Option<&Node> {
         self.index.get(id).and_then(|&node| self.nodes.get(node))
     }

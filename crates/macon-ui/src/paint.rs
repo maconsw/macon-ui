@@ -175,12 +175,45 @@ pub(crate) fn paint_frames<Msg>(
     runtime: &UiRuntime,
     input: &PaintInput<'_>,
 ) -> Result<(DisplayList, TabFrames), PaintError> {
+    let painter = Painter::new(input.theme, input.scale_factor);
+    let (painter, frames) = paint_into(root, layout, runtime, input, painter)?;
+    painter.finish().map(|list| (list, frames))
+}
+
+/// Như [`paint_frames`], kèm **chủ** của từng lệnh vẽ (test; oracle của bit invalidation): mỗi phần tử là (chỉ số nút
+/// layout theo thứ tự duyệt trước, clip của lệnh, lệnh) theo đúng thứ tự phát. Nền gốc thuộc nút 0, thanh cuộn thuộc
+/// `ScrollView` của nó, vòng focus thuộc nút đang focus. Danh sách vẽ trả về là đúng danh sách của [`paint_frames`].
+#[cfg(test)]
+#[allow(
+    clippy::type_complexity,
+    reason = "bộ ba (chủ, clip, lệnh) chỉ dùng trong test"
+)]
+pub(crate) fn paint_traced<Msg>(
+    root: &Element<Msg>,
+    layout: &LayoutTree,
+    runtime: &UiRuntime,
+    input: &PaintInput<'_>,
+) -> Result<(DisplayList, Vec<(usize, Option<Rect>, Primitive)>), PaintError> {
+    let painter = Painter::new(input.theme, input.scale_factor);
+    let (mut painter, _) = paint_into(root, layout, runtime, input, painter)?;
+    let trace = std::mem::take(&mut painter.trace);
+    painter.finish().map(|list| (list, trace))
+}
+
+/// Thân của [`paint_frames`]: phát lệnh vẽ của cả cây vào `painter` (chưa gom clip) và trả lại nó.
+fn paint_into<'p, Msg>(
+    root: &Element<Msg>,
+    layout: &LayoutTree,
+    runtime: &UiRuntime,
+    input: &PaintInput<'_>,
+    mut painter: Painter<'p>,
+) -> Result<(Painter<'p>, TabFrames), PaintError> {
     let mut frames = TabFrames::default();
     let nodes = layout.nodes();
     let Some(root_node) = nodes.first() else {
-        return Ok((DisplayList::new(), frames));
+        return Ok((painter, frames));
     };
-    let mut painter = Painter::new(input.theme, input.scale_factor);
+    painter.set_owner(0);
     if has_area(root_node.rect) {
         painter.rect(RectPrimitive::new(
             root_node.rect,
@@ -188,7 +221,8 @@ pub(crate) fn paint_frames<Msg>(
         ));
     }
 
-    let mut ring: Option<FocusRing> = None;
+    // Vòng focus và nút sở hữu nó (chủ của lệnh vẽ, chỉ test đọc).
+    let mut ring: Option<(usize, FocusRing)> = None;
     // Duyệt trước bằng ngăn xếp tường minh, mang theo nền gần nhất có vẽ. Thanh cuộn của một `ScrollView` là
     // bước riêng đẩy vào ngăn xếp TRƯỚC các con của nó, nên được lấy ra sau mọi hậu duệ (vẽ đè lên nội dung).
     let mut stack: Vec<Step<'_, Msg>> = vec![Step::Node(root, SurfaceRole::Background)];
@@ -201,6 +235,7 @@ pub(crate) fn paint_frames<Msg>(
                 pressed,
                 disabled,
             } => {
+                painter.set_owner(node);
                 if let Some(node) = nodes.get(node) {
                     painter.set_clip(node.clip);
                     scroll::paint_scrollbar(&mut painter, node, pressed, disabled);
@@ -225,6 +260,7 @@ pub(crate) fn paint_frames<Msg>(
                 pressed: state.is_some_and(|s| s.pressed),
                 backdrop,
             };
+            painter.set_owner(i);
             painter.set_clip(node.clip);
             let painted = match element.kind() {
                 ElementKind::Label { text } => {
@@ -307,7 +343,7 @@ pub(crate) fn paint_frames<Msg>(
                     _ => focus_ring(&painter, &ctx, element, parent_clip(nodes, node)),
                 };
                 if let Some(found) = found {
-                    ring = Some(found);
+                    ring = Some((i, found));
                 }
             }
         }
@@ -317,7 +353,8 @@ pub(crate) fn paint_frames<Msg>(
         }
     }
 
-    if let Some(ring) = ring {
+    if let Some((owner, ring)) = ring {
+        painter.set_owner(owner);
         painter.set_clip(ring.clip);
         painter.rect(ring.rect);
     }
@@ -325,7 +362,7 @@ pub(crate) fn paint_frames<Msg>(
     runtime
         .canvas_life()
         .retain(|id| layout.get(id).is_some_and(|node| node.tag == "canvas"));
-    painter.finish().map(|list| (list, frames))
+    Ok((painter, frames))
 }
 
 /// Một bước của duyệt trước trong [`paint`].
@@ -503,6 +540,11 @@ pub(crate) struct Painter<'a> {
     pub(crate) scale: f32,
     clip: Option<Rect>,
     segments: Vec<(Option<Rect>, Vec<Primitive>)>,
+    /// Test: nút đang phát lệnh (chỉ số layout) và mọi lệnh đã phát kèm chủ và clip ([`paint_traced`]).
+    #[cfg(test)]
+    owner: usize,
+    #[cfg(test)]
+    trace: Vec<(usize, Option<Rect>, Primitive)>,
 }
 
 impl<'a> Painter<'a> {
@@ -512,8 +554,21 @@ impl<'a> Painter<'a> {
             scale,
             clip: None,
             segments: Vec::new(),
+            #[cfg(test)]
+            owner: 0,
+            #[cfg(test)]
+            trace: Vec::new(),
         }
     }
+
+    /// Nút (chỉ số layout) sở hữu các lệnh phát sau đây: chỉ test ghi lại (`paint_traced`); ngoài test không làm gì.
+    #[cfg(test)]
+    fn set_owner(&mut self, owner: usize) {
+        self.owner = owner;
+    }
+
+    #[cfg(not(test))]
+    fn set_owner(&mut self, _owner: usize) {}
 
     /// Đặt vùng clip cho các lệnh sau.
     pub(crate) fn set_clip(&mut self, clip: Option<Rect>) {
@@ -543,6 +598,8 @@ impl<'a> Painter<'a> {
     }
 
     fn push(&mut self, primitive: Primitive) {
+        #[cfg(test)]
+        self.trace.push((self.owner, self.clip, primitive.clone()));
         match self.segments.last_mut() {
             Some((clip, primitives)) if *clip == self.clip => primitives.push(primitive),
             _ => self.segments.push((self.clip, vec![primitive])),

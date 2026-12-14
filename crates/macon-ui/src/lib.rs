@@ -10,6 +10,8 @@ mod dispatch;
 pub mod icons;
 pub mod id;
 pub mod invalidation;
+#[cfg(test)]
+mod invalidation_model;
 mod keyboard;
 pub mod layouts;
 pub mod paint;

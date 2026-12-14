@@ -874,6 +874,41 @@ where
         self
     }
 
+    /// Test: cây của khung đã dựng gần nhất.
+    #[cfg(test)]
+    pub(crate) fn built_tree(&self) -> Option<&Element<A::Msg>> {
+        self.tree.as_ref()
+    }
+
+    /// Test: vẽ lại khung hiện tại với **đúng** đầu vào của lần vẽ trong `redraw` (`paint_tree`: cây, layout, runtime,
+    /// theme, tỉ lệ, focus, focus cửa sổ, thế hệ chữ, khung ô nhập đã chốt), kèm chủ của từng lệnh
+    /// (`paint::paint_traced`). Chỉ đúng bằng lần vẽ thật khi không có gì đổi giữa lần vẽ đó và lời gọi này (không canvas,
+    /// không ô nhập): nơi gọi so danh sách trả về với danh sách đã gửi tới host.
+    #[cfg(test)]
+    #[allow(
+        clippy::type_complexity,
+        reason = "bộ ba (chủ, clip, lệnh) chỉ dùng trong test"
+    )]
+    pub(crate) fn paint_trace(
+        &self,
+    ) -> Result<
+        (
+            DisplayList,
+            Vec<(usize, Option<Rect>, crate::engine::display_list::Primitive)>,
+        ),
+        PaintError,
+    > {
+        let Some(tree) = &self.tree else {
+            return Ok((DisplayList::new(), Vec::new()));
+        };
+        let input = PaintInput::new(&self.theme, self.scale)
+            .with_focused(self.runtime.focused())
+            .with_window_focused(self.window_focused)
+            .with_text_generation(self.text_generation)
+            .with_text_frames(&self.text_frames);
+        crate::paint::paint_traced(tree, &self.layout, &self.runtime, &input)
+    }
+
     /// Experimental: Lỗi của khung vừa vẽ (`None` nếu khung đó dựng và vẽ thành công). Lỗi dựng khung (`Reconcile`,
     /// `Layout`) giữ nguyên tới lần dựng khung thành công kế tiếp (trong lúc đó khung vẽ cây dự phòng): dựng lại `view`,
     /// hoặc chỉ layout lại cây dự phòng khi độ lệch cuộn đổi (U7); khung không dựng gì (chỉ đổi hover) không xoá nó. Lỗi
