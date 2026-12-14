@@ -35,7 +35,7 @@ use crate::engine::platform::{self, App, Context, PlatformEvent, RedrawMode, Win
 use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::{TextStyle, TextSystem};
 use crate::id::WidgetId;
-use crate::invalidation::{EnvChange, Invalidation, InvalidationCounts, classify_env};
+use crate::invalidation::{EnvChange, FRESH, Invalidation, InvalidationCounts, classify_env};
 use crate::keyboard::PendingFocus;
 use crate::layouts::{
     CheckedLayoutInput, LayoutError, LayoutInput, LayoutTree, TextMeasure, check_layout_input,
@@ -450,7 +450,7 @@ pub struct UiFrameStats {
     pub bit_counts: InvalidationCounts,
 }
 
-/// Môi trường mà một khung đã được vẽ với (mốc so của bit môi trường ở khung sau, `UiApp::seal_invalidation`).
+/// Môi trường của một lần vẽ thành công (mốc so của bit môi trường ở các khung sau, `UiApp::seal_invalidation`).
 #[derive(Debug, Clone, Copy)]
 struct PaintedEnv {
     theme: Theme,
@@ -692,7 +692,8 @@ pub struct UiApp<A: Ui> {
     caret_reset: bool,
     /// Bộ đếm của lần `RedrawRequested` gần nhất ([`UiApp::frame_stats`]).
     stats: UiFrameStats,
-    /// Môi trường của khung vẽ gần nhất (`None` trước khung đầu): mốc so của bit môi trường.
+    /// Môi trường của lần vẽ **thành công** gần nhất: mốc so của bit môi trường. `None` trước lần vẽ thành công đầu tiên
+    /// và sau một lần vẽ lỗi (khung kế coi mọi nút như chưa từng vẽ).
     painted_env: Option<PaintedEnv>,
     /// Test: dựng lại bằng đường cũ (sao chép runtime) để làm oracle cho đường "kiểm trước rồi áp".
     #[cfg(test)]
@@ -1367,16 +1368,22 @@ where
         // Khung đã vẽ của ô nhập được dựng cho lần vẽ này và chỉ được chốt cùng kết quả của nó: vẽ lỗi (danh sách rỗng
         // gửi xuống host) thì không còn khung nào, nên không có click hay vùng IME theo chữ vắng mặt trên màn hình.
         let pending = self.compute_text_frames(host);
-        self.seal_invalidation();
+        let env = self.seal_invalidation();
         let painted = self.paint_tree(&pending);
-        let text_frames = if painted.is_ok() {
-            pending
-        } else {
-            TextFrames::default()
-        };
+        let ok = painted.is_ok();
+        let text_frames = if ok { pending } else { TextFrames::default() };
         let (list, frames) = self.list_or_empty(painted);
         self.frames = frames;
         self.commit_text_frames(text_frames);
+        // Mốc "đã vẽ" của bit invalidation chỉ chốt cùng kết quả vẽ (sau khi độ lệch cuộn chữ đã vẽ vào state): vẽ lỗi
+        // thì màn hình là danh sách rỗng, nên khung kế coi mọi nút như chưa từng vẽ (Codex u-r2-r1 #1).
+        if ok {
+            self.painted_env = Some(env);
+            self.runtime.commit_painted();
+        } else {
+            self.painted_env = None;
+            self.runtime.discard_painted();
+        }
         dispatch::frame_committed(
             &self.index,
             &self.frames,
@@ -1396,10 +1403,13 @@ where
         self.settle(host);
     }
 
-    /// Ngay trước khi vẽ: chốt bit invalidation của khung (`UiRuntime::seal_frame_bits`) với thay đổi môi trường so với
-    /// khung vẽ trước (theme của cây đã dựng, viewport, tỉ lệ, thế hệ chữ; lần đầu: mọi thay đổi) và focus của cửa sổ, rồi
-    /// ghi số nút mang từng bit vào bộ đếm. Môi trường hiện tại thành mốc của khung sau. Không đổi gì mà vẽ đọc.
-    fn seal_invalidation(&mut self) {
+    /// Ngay trước khi vẽ: chốt bit invalidation của khung (`UiRuntime::seal_frame_bits`) và ghi số nút mang từng bit
+    /// vào bộ đếm. Mốc so là lần vẽ **thành công** gần nhất: thay đổi môi trường (theme của cây đã dựng, viewport, tỉ
+    /// lệ, thế hệ chữ) và focus của cửa sổ so với môi trường của lần vẽ đó; chưa có lần vẽ thành công nào (khung đầu, hay
+    /// lần vẽ trước lỗi: màn hình là danh sách rỗng) thì mọi nút nhận `FRESH`.
+    ///
+    /// Trả môi trường của khung: `redraw` chỉ lấy nó làm mốc khi vẽ thành công. Không đổi gì mà vẽ đọc.
+    fn seal_invalidation(&mut self) -> PaintedEnv {
         let now = PaintedEnv {
             theme: self.theme,
             size: self.size,
@@ -1409,16 +1419,10 @@ where
         };
         let (env, focus_ring) = match &self.painted_env {
             Some(before) => before.diff(&now),
-            None => (
-                classify_env(EnvChange::Theme)
-                    | classify_env(EnvChange::Viewport)
-                    | classify_env(EnvChange::ScaleFactor)
-                    | classify_env(EnvChange::TextGeneration),
-                true,
-            ),
+            None => (FRESH, true),
         };
         self.stats.bit_counts = self.runtime.seal_frame_bits(env, focus_ring);
-        self.painted_env = Some(now);
+        now
     }
 
     /// Ngay trước khi vẽ: khung đã vẽ (chưa chốt) của mọi ô nhập văn bản, kể cả độ lệch cuộn ngang giữ con trỏ trong

@@ -400,6 +400,9 @@ pub struct UiRuntime {
     classified: u64,
     /// `NodeId` của các đời kết thúc (gỡ, hoặc đời cũ của nút bị đặt lại) trong khung bit hiện tại, theo thứ tự thu hồi.
     retired_nodes: Vec<NodeId>,
+    /// Nút mà mốc "đã vẽ" (`Node::painted`) có thể đã khác state, chờ lần vẽ của khung có kết quả: vẽ thành công thì
+    /// state của chúng thành mốc (`commit_painted`), vẽ lỗi thì mốc giữ nguyên (`discard_painted`). Bộ đệm dùng lại.
+    unpainted: Vec<NodeId>,
     capture: crate::capture::PointerCapture,
     focus: Option<WidgetId>,
     hover: Option<WidgetId>,
@@ -626,13 +629,15 @@ impl UiRuntime {
     }
 
     /// Chốt bit của khung hiện tại, **ngay trước khi vẽ**, và trả số nút mang từng bit. Với mỗi nút của cây:
-    /// - hợp `env` (thay đổi môi trường của khung, `invalidation::classify_env`, toàn cây);
-    /// - `WidgetState` khác state đã vẽ ở khung trước thì hợp `invalidation::classify_state(đã vẽ, hiện tại)`, rồi state
-    ///   hiện tại thành mốc "đã vẽ" của khung sau. Bắt được mọi đường đổi state (setter, `state_mut`), kể cả đổi giữa hai
-    ///   khung mà không dựng lại `view` (hover, nhấn, cuộn);
+    /// - hợp `env` (thay đổi môi trường của khung, `invalidation::classify_env`, toàn cây; `UiApp` truyền
+    ///   `invalidation::FRESH` khi chưa có lần vẽ thành công nào làm mốc);
+    /// - `WidgetState` khác state **đã vẽ** (mốc của lần vẽ thành công gần nhất) thì hợp
+    ///   `invalidation::classify_state(đã vẽ, hiện tại)`. Bắt được mọi đường đổi state (setter, `state_mut`), kể cả đổi
+    ///   giữa hai khung mà không dựng lại `view` (hover, nhấn, cuộn). Mốc **không** đổi ở đây: nút được ghi vào
+    ///   `unpainted`, và chỉ [`commit_painted`](Self::commit_painted), sau khi vẽ thành công, mới chép state thành mốc;
     /// - `focus_ring` (focus của cửa sổ đổi) thì nút đang focus nhận `PAINT` (vòng focus chỉ vẽ khi cửa sổ có focus).
     ///
-    /// O(N) phép so state (`clone_from` chỉ khi khác). Không cấp phát khi không state nào đổi.
+    /// O(N) phép so state. Không cấp phát khi không state nào đổi (bộ đệm `unpainted` dùng lại).
     pub(crate) fn seal_frame_bits(
         &mut self,
         env: Invalidation,
@@ -652,7 +657,7 @@ impl UiRuntime {
             let mut bits = env;
             if n.state != n.painted {
                 bits |= classify_state(&n.painted, &n.state);
-                n.painted.clone_from(&n.state);
+                self.unpainted.push(node);
             }
             if focused == Some(node) {
                 bits |= Invalidation::PAINT;
@@ -661,6 +666,21 @@ impl UiRuntime {
             counts.add(n.bits);
         }
         counts
+    }
+
+    /// Sau một lần vẽ **thành công**: state hiện tại của mọi nút trong `unpainted` (state khác mốc lúc chốt bit) thành
+    /// mốc "đã vẽ" của khung sau. Gọi sau `UiApp::commit_text_frames` và trước mọi thay đổi state của khung sau.
+    pub(crate) fn commit_painted(&mut self) {
+        for node in self.unpainted.drain(..) {
+            if let Some(n) = self.nodes.get_mut(node) {
+                n.painted.clone_from(&n.state);
+            }
+        }
+    }
+
+    /// Sau một lần vẽ **lỗi** (không có gì được vẽ): mốc "đã vẽ" giữ nguyên.
+    pub(crate) fn discard_painted(&mut self) {
+        self.unpainted.clear();
     }
 
     /// Bit invalidation của đời `node` trong khung bit hiện tại (`NONE` nếu đời đã kết thúc hay chưa được đánh dấu ở

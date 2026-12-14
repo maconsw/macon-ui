@@ -38,10 +38,12 @@
 
 use std::collections::HashMap;
 
-use crate::app::{UiApp, UiFrameStats};
+use crate::app::{UiApp, UiError, UiFrameStats};
 use crate::components::{BorderRole, Element, ElementKind, SurfaceRole};
-use crate::engine::display_list::Primitive;
-use crate::engine::geometry::{Point, Rect, Size};
+use crate::engine::display_list::{
+    ClipGroup, ClipShape, DisplayList, MAX_CLIP_DEPTH, Primitive, RectPrimitive,
+};
+use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::engine::input::{
     ButtonState, Key as InputKey, Modifiers, NamedKey, PointerButton, ScrollDelta,
 };
@@ -53,6 +55,7 @@ use crate::paint::PaintPart;
 use crate::runtime::Ui;
 use crate::testing::FakeHost;
 use crate::themes::{ColorRole, Theme};
+use crate::widgets::canvas::Canvas;
 
 const NONE: Invalidation = Invalidation::NONE;
 const PAINT: Invalidation = Invalidation::PAINT;
@@ -1384,4 +1387,155 @@ where
             host,
         );
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mốc "đã vẽ" chỉ chốt khi vẽ thành công (Codex u-r2-r1 #1)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+enum FlakyMsg {
+    Bad(bool),
+    Press,
+}
+
+/// Cột gồm một nút, một nhãn và một canvas. `bad`: painter của canvas trả clip lồng đã ở `MAX_CLIP_DEPTH`, nên bọc thêm
+/// clip của canvas thì `paint` lỗi (`PaintError::Clip`), **sau** khi khung đã dựng; `UiApp` gửi danh sách rỗng.
+struct Flaky {
+    bad: bool,
+}
+
+impl Ui for Flaky {
+    type Msg = FlakyMsg;
+
+    fn update(&mut self, msg: FlakyMsg) {
+        if let FlakyMsg::Bad(bad) = msg {
+            self.bad = bad;
+        }
+    }
+
+    fn view(&self) -> Element<FlakyMsg> {
+        let bad = self.bad;
+        let canvas = Canvas::new(move |p| {
+            if bad {
+                nested(MAX_CLIP_DEPTH, p.rect)
+            } else {
+                let mut list = DisplayList::new();
+                list.push_rect(RectPrimitive::new(p.rect, Color::new(0.2, 0.4, 0.6, 1.0)));
+                list
+            }
+        })
+        .paint_key(u64::from(bad));
+        Element::column(vec![
+            Element::button("nút", FlakyMsg::Press),
+            Element::label("nhãn"),
+            Element::canvas(canvas).height(Length::Fixed(40.0)),
+        ])
+    }
+}
+
+fn center_of<A: Ui>(app: &UiApp<A>, id: &WidgetId) -> Point
+where
+    A::Msg: Clone + 'static,
+{
+    let r = app.layout().get(id).expect("có nút").rect;
+    Point::new(
+        r.origin.x + r.size.width / 2.0,
+        r.origin.y + r.size.height / 2.0,
+    )
+}
+
+/// Bit của **mọi** nút của khung, theo thứ tự cây.
+fn all_bits<A: Ui>(app: &UiApp<A>) -> Vec<(WidgetId, Invalidation)>
+where
+    A::Msg: Clone + 'static,
+{
+    let rt = app.runtime();
+    app.layout()
+        .nodes()
+        .iter()
+        .map(|n| {
+            let bits = rt.node_id(&n.id).map_or(NONE, |node| rt.invalidation(node));
+            (n.id.clone(), bits)
+        })
+        .collect()
+}
+
+fn nested(depth: usize, area: Rect) -> DisplayList {
+    let mut list = DisplayList::new();
+    list.push_rect(RectPrimitive::new(area, Color::new(0.0, 0.0, 0.0, 1.0)));
+    for _ in 0..depth {
+        let group = ClipGroup::new(ClipShape::Rect(area), list).expect("clip");
+        list = DisplayList::new();
+        list.push_clip(group);
+    }
+    list
+}
+
+/// Lần vẽ lỗi (danh sách rỗng tới host) không phải "đã vẽ": khung kế tiếp coi mọi nút như chưa từng vẽ (`FRESH`), dù
+/// state, môi trường và cây của nó trùng với khung lỗi. Sau một lần vẽ thành công, mốc so là chính lần vẽ đó.
+#[test]
+fn the_frame_after_a_failed_paint_is_marked_as_never_painted() {
+    let mut host = FakeHost::new();
+    let mut app = UiApp::new(Flaky { bad: false });
+    app.handle(resized(Size::new(200.0, 120.0), 1.0), &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(app.last_error().is_none(), "{:?}", app.last_error());
+    let button = pos(root(), 0);
+    let over = center_of(&app, &button);
+    // Khung lỗi vẽ: canvas hỏng, và nút được hover trong cùng khung (state đổi chỉ có ở khung lỗi).
+    app.post([FlakyMsg::Bad(true)], &mut host);
+    app.handle(PlatformEvent::PointerMoved { position: over }, &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(
+        matches!(app.last_error(), Some(UiError::Paint(_))),
+        "{:?}",
+        app.last_error()
+    );
+    // Khung phục hồi: màn hình đang trống, nên mọi nút mang đủ bit.
+    app.post([FlakyMsg::Bad(false)], &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(app.last_error().is_none(), "{:?}", app.last_error());
+    let all = all_bits(&app);
+    assert_eq!(all.len(), 4, "{all:?}");
+    assert!(
+        all.iter().all(|(_, bits)| *bits == FRESH),
+        "khung phục hồi: {all:?}"
+    );
+    assert_eq!(app.frame_stats().bit_counts, counts(4, 4, 4));
+    let f1 = capture(&app, &mut host, "phục hồi");
+    // Khung kế, không đổi gì: không bit.
+    app.handle(redraw(), &mut host);
+    let f2 = capture(&app, &mut host, "sau phục hồi");
+    check(&f1, &f2, "sau phục hồi", true);
+    // Con trỏ rời nút: chỉ nút có PAINT (mốc state là state của lần vẽ phục hồi).
+    app.handle(
+        PlatformEvent::PointerMoved {
+            position: Point::new(199.0, 119.0),
+        },
+        &mut host,
+    );
+    app.handle(redraw(), &mut host);
+    let f3 = capture(&app, &mut host, "rời nút");
+    check(&f2, &f3, "rời nút", false);
+    assert_eq!(dirty(&app), vec![(button, PAINT)]);
+}
+
+/// Nhiều khung vẽ lỗi liên tiếp: mỗi khung đều coi như chưa vẽ, tới lần vẽ thành công.
+#[test]
+fn every_frame_after_failed_paints_is_marked_until_one_succeeds() {
+    let mut host = FakeHost::new();
+    let mut app = UiApp::new(Flaky { bad: true });
+    app.handle(resized(Size::new(200.0, 120.0), 1.0), &mut host);
+    for _ in 0..3 {
+        app.handle(redraw(), &mut host);
+        assert!(matches!(app.last_error(), Some(UiError::Paint(_))));
+        assert!(all_bits(&app).iter().all(|(_, bits)| *bits == FRESH));
+    }
+    app.post([FlakyMsg::Bad(false)], &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(app.last_error().is_none());
+    assert!(all_bits(&app).iter().all(|(_, bits)| *bits == FRESH));
+    app.handle(redraw(), &mut host);
+    assert_eq!(dirty(&app), vec![]);
 }
