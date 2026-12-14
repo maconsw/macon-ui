@@ -837,6 +837,12 @@ impl RowTexts {
     pub(crate) fn measured_tables(&self) -> u64 {
         self.tables
     }
+
+    /// Số chuỗi (theo kiểu chữ) đang giữ (test).
+    #[cfg(test)]
+    pub(crate) fn entries(&self) -> usize {
+        self.styles.iter().map(|(_, m)| m.len()).sum()
+    }
 }
 
 /// Tính hình học (và đo mọi chuỗi nó cần) cho mọi hàng **thấy được** của cây (`root` và `layout` của cùng một khung,
@@ -3183,6 +3189,63 @@ mod tests {
             h.post([RowMsg::Pick]);
             assert!(!drawn(h.render()), "lần {round}: danh sách đã ẩn");
         }
+    }
+
+    /// 1.100 hàng cùng thấy được (cửa sổ cao), mỗi hàng bốn chuỗi riêng: chữ huy hiệu, đầu `chính + khoảng hở`, chữ phụ,
+    /// chữ cuối hàng. `Pick` gỡ/hiện danh sách.
+    struct Many {
+        show: bool,
+    }
+
+    impl crate::runtime::Ui for Many {
+        type Msg = RowMsg;
+
+        fn update(&mut self, msg: RowMsg) {
+            if msg == RowMsg::Pick {
+                self.show = !self.show;
+            }
+        }
+
+        fn view(&self) -> Element<RowMsg> {
+            let mut children = vec![Element::label("nhãn")];
+            if self.show {
+                let items = (0..1100)
+                    .map(|i| {
+                        ListItem::new(format!("r{i}"), format!("p{i}"), RowMsg::Pick)
+                            .secondary(format!("s{i}"))
+                            .trailing(format!("t{i}"))
+                            .leading(badge(Some(&format!("b{i}"))))
+                    })
+                    .collect();
+                children.push(Element::list(ListView::flat(items)).with_key("list"));
+            }
+            Element::column(children)
+        }
+    }
+
+    /// Codex list-measure-r4 #3: khung trước giữ quá [`ROW_TEXT_CACHE_MAX`] chuỗi, rồi danh sách bị gỡ ở **cùng** scale và
+    /// thế hệ chữ (`begin` không xoá số đo). Lần chuẩn bị rỗng vẫn phải kết thúc (`finish`), nên các chuỗi cũ được dọn
+    /// ngay, không nằm lại qua mọi khung không có danh sách.
+    #[test]
+    fn removing_every_list_trims_an_oversized_row_text_cache() {
+        let mut h =
+            crate::testing::Harness::builder(Many { show: true }, Size::new(400.0, 31_200.0))
+                .start();
+        h.render();
+        let full = h.ui_app().row_texts().entries();
+        assert!(
+            full > ROW_TEXT_CACHE_MAX,
+            "khung đầu giữ {full} chuỗi, cần quá {ROW_TEXT_CACHE_MAX}"
+        );
+        h.post([RowMsg::Pick]);
+        h.render();
+        assert_eq!(
+            h.ui_app().row_texts().entries(),
+            0,
+            "không còn hàng nào: chuỗi cũ được dọn"
+        );
+        h.render();
+        assert_eq!(h.ui_app().row_texts().entries(), 0);
     }
 
     /// Codex list-measure-r3 #3: `UiApp::redraw` gọi `measure_list_rows` mỗi khung, và lượt đó duyệt **cả cây** tìm hàng
