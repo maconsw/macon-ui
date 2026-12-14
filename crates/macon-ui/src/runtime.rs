@@ -628,6 +628,18 @@ impl UiRuntime {
         self.classified
     }
 
+    /// Hợp `PAINT` vào bit của `id` trong khung bit hiện tại (nguồn vẽ nằm ngoài `WidgetState`, ví dụ khung chữ của ô
+    /// nhập, `UiApp::seal_invalidation`). Phải gọi **trước** [`seal_frame_bits`](Self::seal_frame_bits) của khung để bộ
+    /// đếm tính nó. `id` không có trong runtime thì không làm gì.
+    pub(crate) fn mark_paint(&mut self, id: &WidgetId) {
+        let frame = self.bits_frame;
+        if let Some(&node) = self.index.get(id)
+            && let Some(n) = self.nodes.get_mut(node)
+        {
+            n.mark(frame, Invalidation::PAINT);
+        }
+    }
+
     /// Chốt bit của khung hiện tại, **ngay trước khi vẽ**, và trả số nút mang từng bit. Với mỗi nút của cây:
     /// - hợp `env` (thay đổi môi trường của khung, `invalidation::classify_env`, toàn cây; `UiApp` truyền
     ///   `invalidation::FRESH` khi chưa có lần vẽ thành công nào làm mốc);
@@ -668,8 +680,9 @@ impl UiRuntime {
         counts
     }
 
-    /// Sau một lần vẽ **thành công**: state hiện tại của mọi nút trong `unpainted` (state khác mốc lúc chốt bit) thành
-    /// mốc "đã vẽ" của khung sau. Gọi sau `UiApp::commit_text_frames` và trước mọi thay đổi state của khung sau.
+    /// Sau một lần vẽ **thành công**: state hiện tại của mọi nút trong `unpainted` (state khác mốc lúc chốt bit, và độ
+    /// lệch cuộn chữ ghi sau khi vẽ) thành mốc "đã vẽ" của khung sau. Gọi sau `UiApp::commit_text_frames` (độ lệch cuộn
+    /// đã vẽ nằm trong state) và trước mọi thay đổi state của khung sau.
     pub(crate) fn commit_painted(&mut self) {
         for node in self.unpainted.drain(..) {
             if let Some(n) = self.nodes.get_mut(node) {
@@ -1024,11 +1037,17 @@ impl UiRuntime {
     }
 
     /// Đặt độ lệch cuộn ngang của chữ (`WidgetState::text_scroll_x`) của `id`: setter duy nhất của nó (H5); `true` nếu có
-    /// đổi (so từng bit, như `set_scroll_offset`). Chỉ đổi vẽ, không xin layout lại.
+    /// đổi (so từng bit, như `set_scroll_offset`). Chỉ đổi vẽ, không xin layout lại. `UiApp` gọi nó **sau** khi vẽ, với
+    /// độ lệch mà lần vẽ đó đã dùng: nút đổi được ghi vào `unpainted` để giá trị này thành mốc "đã vẽ"
+    /// (`commit_painted`), không thành một thay đổi "mới" ở khung sau.
     pub(crate) fn set_text_scroll_x(&mut self, id: &WidgetId, x: f32) -> bool {
-        match self.node_mut(id) {
+        let Some(&node) = self.index.get(id) else {
+            return false;
+        };
+        match self.nodes.get_mut(node) {
             Some(entry) if entry.state.text_scroll_x.to_bits() != x.to_bits() => {
                 entry.state.text_scroll_x = x;
+                self.unpainted.push(node);
                 true
             }
             _ => false,

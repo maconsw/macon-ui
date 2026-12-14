@@ -1368,7 +1368,7 @@ where
         // Khung đã vẽ của ô nhập được dựng cho lần vẽ này và chỉ được chốt cùng kết quả của nó: vẽ lỗi (danh sách rỗng
         // gửi xuống host) thì không còn khung nào, nên không có click hay vùng IME theo chữ vắng mặt trên màn hình.
         let pending = self.compute_text_frames(host);
-        let env = self.seal_invalidation();
+        let env = self.seal_invalidation(&pending);
         let painted = self.paint_tree(&pending);
         let ok = painted.is_ok();
         let text_frames = if ok { pending } else { TextFrames::default() };
@@ -1406,10 +1406,12 @@ where
     /// Ngay trước khi vẽ: chốt bit invalidation của khung (`UiRuntime::seal_frame_bits`) và ghi số nút mang từng bit
     /// vào bộ đếm. Mốc so là lần vẽ **thành công** gần nhất: thay đổi môi trường (theme của cây đã dựng, viewport, tỉ
     /// lệ, thế hệ chữ) và focus của cửa sổ so với môi trường của lần vẽ đó; chưa có lần vẽ thành công nào (khung đầu, hay
-    /// lần vẽ trước lỗi: màn hình là danh sách rỗng) thì mọi nút nhận `FRESH`.
+    /// lần vẽ trước lỗi: màn hình là danh sách rỗng) thì mọi nút nhận `FRESH`. Khung chữ của ô nhập (`pending`, đúng khung
+    /// mà lần vẽ này dùng) khác khung đã vẽ ở đầu vào ngoài state (`TextFrame::differs_outside_state`: độ lệch cuộn
+    /// ngang, pha nhấp nháy) thì ô nhận `PAINT`; ô có khung ở một bên mà không có ở bên kia cũng vậy.
     ///
     /// Trả môi trường của khung: `redraw` chỉ lấy nó làm mốc khi vẽ thành công. Không đổi gì mà vẽ đọc.
-    fn seal_invalidation(&mut self) -> PaintedEnv {
+    fn seal_invalidation(&mut self, pending: &TextFrames) -> PaintedEnv {
         let now = PaintedEnv {
             theme: self.theme,
             size: self.size,
@@ -1421,6 +1423,20 @@ where
             Some(before) => before.diff(&now),
             None => (FRESH, true),
         };
+        for (id, frame) in pending.iter() {
+            let changed = self
+                .text_frames
+                .get(id)
+                .is_none_or(|painted| frame.differs_outside_state(painted));
+            if changed {
+                self.runtime.mark_paint(id);
+            }
+        }
+        for (id, _) in self.text_frames.iter() {
+            if pending.get(id).is_none() {
+                self.runtime.mark_paint(id);
+            }
+        }
         self.stats.bit_counts = self.runtime.seal_frame_bits(env, focus_ring);
         now
     }
@@ -1449,7 +1465,8 @@ where
     }
 
     /// Chốt khung đã vẽ của các ô nhập sau một lần vẽ (rỗng nếu vẽ lỗi): độ lệch cuộn ngang của khung vào runtime (setter
-    /// `set_text_scroll_x`), rồi khung thay khung cũ (các lần sửa ghi sau khung cũ bị bỏ cùng nó).
+    /// `set_text_scroll_x`, ghi nút vào mốc "đã vẽ" chờ chốt), rồi khung thay khung cũ (các lần sửa ghi sau khung cũ bị
+    /// bỏ cùng nó).
     fn commit_text_frames(&mut self, frames: TextFrames) {
         for (id, frame) in frames.iter() {
             self.runtime.set_text_scroll_x(id, frame.scroll());

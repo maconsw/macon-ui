@@ -899,6 +899,15 @@ impl TextFrame {
     pub(crate) fn scroll(&self) -> f32 {
         self.scroll
     }
+
+    /// Lần vẽ ô theo khung này khác lần vẽ theo `painted` (khung đã vẽ lần trước của cùng ô) ở một đầu vào **không** đến
+    /// từ `WidgetState`, layout hay môi trường: độ lệch cuộn ngang chọn cho khung này (chỉ được ghi vào state **sau** khi
+    /// vẽ, `UiApp::commit_text_frames`) hoặc pha nhấp nháy của con trỏ (`caret_visible`). `UiApp::seal_invalidation` cho
+    /// ô bit `PAINT` ở **chính** khung vẽ giá trị mới. Độ lệch so theo bit, như `UiRuntime::set_text_scroll_x`.
+    pub(crate) fn differs_outside_state(&self, painted: &TextFrame) -> bool {
+        self.scroll.to_bits() != painted.scroll.to_bits()
+            || self.caret_visible != painted.caret_visible
+    }
 }
 
 /// Khung đã vẽ của mọi ô ở lần vẽ **thành công** cuối (theo `WidgetId`), cùng các lần sửa chuỗi đã chốt của mỗi ô từ sau

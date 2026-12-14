@@ -53,9 +53,10 @@ use crate::invalidation::{FRESH, Invalidation, InvalidationCounts};
 use crate::layouts::{FixedAdvanceMeasure, Insets, Length};
 use crate::paint::PaintPart;
 use crate::runtime::Ui;
-use crate::testing::FakeHost;
+use crate::testing::{FakeHost, FiredTimer};
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::canvas::Canvas;
+use crate::widgets::text_input::TextInput;
 
 const NONE: Invalidation = Invalidation::NONE;
 const PAINT: Invalidation = Invalidation::PAINT;
@@ -1538,4 +1539,111 @@ fn every_frame_after_failed_paints_is_marked_until_one_succeeds() {
     assert!(all_bits(&app).iter().all(|(_, bits)| *bits == FRESH));
     app.handle(redraw(), &mut host);
     assert_eq!(dirty(&app), vec![]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Nguồn vẽ của khung chữ, ngoài `WidgetState` (Codex u-r2-r1 #2)
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+enum FieldMsg {
+    Change(String),
+    Width(f32),
+}
+
+/// Một ô nhập rộng `width` trên một nhãn.
+struct Field {
+    value: String,
+    width: f32,
+}
+
+impl Ui for Field {
+    type Msg = FieldMsg;
+
+    fn update(&mut self, msg: FieldMsg) {
+        match msg {
+            FieldMsg::Change(value) => self.value = value,
+            FieldMsg::Width(width) => self.width = width,
+        }
+    }
+
+    fn view(&self) -> Element<FieldMsg> {
+        Element::column(vec![
+            Element::text_input(TextInput::new(self.value.clone(), FieldMsg::Change))
+                .width(Length::Fixed(self.width)),
+            Element::label("nhãn"),
+        ])
+    }
+}
+
+fn text_scroll(app: &UiApp<Field>, id: &WidgetId) -> f32 {
+    app.runtime().state(id).expect("ô có state").text_scroll_x
+}
+
+/// Độ lệch cuộn ngang và pha nhấp nháy của con trỏ là đầu vào của lần vẽ ô nhập nằm trong **khung chữ** của lần vẽ đó
+/// (độ lệch chỉ được ghi vào state sau khi vẽ). Bit `PAINT` của chúng thuộc **chính** khung vẽ giá trị mới: không muộn
+/// một khung, không thừa ở khung kế.
+#[test]
+fn text_frame_sources_mark_the_frame_that_paints_them() {
+    let mut host = FakeHost::new();
+    let mut app = UiApp::new(Field {
+        value: String::new(),
+        width: 80.0,
+    });
+    app.handle(resized(Size::new(320.0, 120.0), 1.0), &mut host);
+    app.handle(redraw(), &mut host);
+    let input = pos(root(), 0);
+    tab(&mut app, &mut host);
+    app.handle(redraw(), &mut host);
+    assert_eq!(app.runtime().focused(), Some(&input));
+    let f0 = capture(&app, &mut host, "focus");
+
+    // 1. Gõ chuỗi dài hơn ô: con trỏ ra ngoài vùng nhìn, khung chọn độ lệch cuộn mới (và chữ đổi: PAINT).
+    app.handle(
+        PlatformEvent::TextInput("abcdefghijklmnopqrstuvwxyz".to_owned()),
+        &mut host,
+    );
+    app.handle(redraw(), &mut host);
+    let scrolled = text_scroll(&app, &input);
+    assert!(scrolled > 0.0, "{scrolled}");
+    let f1 = capture(&app, &mut host, "gõ");
+    check(&f0, &f1, "gõ", false);
+    assert_eq!(dirty(&app), vec![(input.clone(), PAINT)]);
+
+    // 2. Khung kế, không đổi gì: độ lệch đã vẽ ở khung trước, không phải nguồn mới.
+    app.handle(redraw(), &mut host);
+    let f2 = capture(&app, &mut host, "sau khi gõ");
+    check(&f1, &f2, "sau khi gõ", true);
+
+    // 3. Ô rộng hơn: chữ và con trỏ giữ nguyên, độ lệch cuộn nhỏ lại: PAINT trên ô ngay khung này (cùng LAYOUT do
+    //    bề rộng của phần tử).
+    app.post([FieldMsg::Width(160.0)], &mut host);
+    app.handle(redraw(), &mut host);
+    let wider = text_scroll(&app, &input);
+    assert!(wider < scrolled, "{wider} < {scrolled}");
+    let f3 = capture(&app, &mut host, "rộng");
+    check(&f2, &f3, "rộng", false);
+    assert_eq!(dirty(&app), vec![(input.clone(), LAYOUT_PAINT)]);
+    app.handle(redraw(), &mut host);
+    let f4 = capture(&app, &mut host, "sau khi rộng");
+    check(&f3, &f4, "sau khi rộng", true);
+
+    // 4. Nhịp nháy: pha con trỏ đổi, state không đổi: PAINT trên ô ở khung vẽ pha mới, rồi không gì ở khung kế.
+    for phase in 0..2 {
+        let period = Theme::light().motion.caret_blink;
+        for fired in host.advance(period) {
+            let event = match fired {
+                FiredTimer::Notify(id) => PlatformEvent::Timer(id),
+                _ => redraw(),
+            };
+            app.handle(event, &mut host);
+        }
+        app.handle(redraw(), &mut host);
+        let f5 = capture(&app, &mut host, "nháy");
+        check(&f4, &f5, &format!("nháy {phase}"), false);
+        assert_eq!(dirty(&app), vec![(input.clone(), PAINT)], "nháy {phase}");
+        app.handle(redraw(), &mut host);
+        let f6 = capture(&app, &mut host, "sau nháy");
+        check(&f5, &f6, &format!("sau nháy {phase}"), true);
+    }
 }
