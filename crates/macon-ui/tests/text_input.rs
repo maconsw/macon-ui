@@ -954,6 +954,30 @@ fn a_theme_with_a_new_positive_blink_period_reschedules_the_pending_blink() {
     assert_eq!(h.host().pending_timers(), 1);
 }
 
+/// Codex u8b-r8 #1: con trỏ của ô nền đang ở pha ẩn thì app mở modal có ô nhập; modal đặt focus vào ô của nó ngay khi
+/// khung được dựng. Pha nhấp nháy thuộc chủ (ô đang focus) nên được đồng bộ với chủ mới trước khi khung đó được dựng:
+/// display list **đầu tiên** của modal (một `RedrawRequested`, không có khung nào sau nó) đã có con trỏ của ô trong modal.
+#[test]
+fn the_first_frame_of_a_modal_shows_its_caret_while_the_background_caret_is_hidden() {
+    let mut h = focused(Form::with_value("ab"));
+    h.advance(blink());
+    assert!(!dump(&h).contains(CARET), "con trỏ ô nền đang ẩn");
+    h.app_mut().modal = true;
+    let draws = h.draw_count();
+    h.send_before_redraw(PlatformEvent::RedrawRequested);
+    assert_eq!(h.draw_count(), draws + 1, "đúng một khung");
+    assert_eq!(h.focused(), Some(dlg()));
+    assert_eq!(
+        dump(&h).matches(CARET).count(),
+        1,
+        "khung đầu của modal vẽ con trỏ của ô trong modal"
+    );
+    assert_eq!(h.host().pending_timers(), 1, "một hẹn, của chủ mới");
+    // Nhấp nháy của chủ mới bắt đầu từ pha hiện: một chu kỳ sau mới ẩn.
+    h.advance(blink());
+    assert!(!dump(&h).contains(CARET));
+}
+
 /// App một ô: ở lần nhấn phím đầu (`on_key`, **trước** khi Tab đặt focus và hẹn nhấp nháy được xin) hẹn một giờ của
 /// chính nó, cùng hạn với hẹn nhấp nháy; khi giờ đó bắn thì bỏ focus. Ghi mọi `Timer` tới `on_platform_event`.
 #[derive(Default)]

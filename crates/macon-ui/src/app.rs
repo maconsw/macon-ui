@@ -827,7 +827,26 @@ where
     /// Cuối mỗi `handle`/`post`: đồng bộ con trỏ nhấp nháy với ô nhập đang focus và focus của cửa sổ
     /// (`CaretBlink::sync`): hẹn cũ bị huỷ ở host **trước** khi hẹn mới được tạo, nên không bao giờ có quá một hẹn nhấp
     /// nháy; chu kỳ đọc từ theme của khung đã dựng, và hẹn đang chờ theo chu kỳ khác được hẹn lại (Codex u8b-r5 #3). (Preedit của ô mất focus bị huỷ ngay lúc focus đổi, ở `UiRuntime::set_focus`, không ở đây.)
+    /// Pha đổi thì xin một khung.
     fn sync_caret(&mut self, host: &mut dyn UiHost) {
+        if self.sync_blink(host) {
+            host.request_redraw();
+        }
+    }
+
+    /// Pha con trỏ của khung **đang dựng**: hàm duy nhất cho `FrameInput::caret_on` (`compute_text_frames`). Nhấp nháy
+    /// thuộc chủ của nó (ô đang focus) nên được đồng bộ với chủ **hiện tại**, tức ô đang focus sau khi khung này đã dựng
+    /// (modal vừa mở đặt focus vào ô của nó, `UiCx::focus` đang chờ được áp...), **trước** khi pha được đọc: ô vừa nhận
+    /// focus luôn vẽ con trỏ ở khung đầu của nó, dù pha của chủ cũ đang ẩn (Codex u8b-r8 #1). Khung này vẽ đúng pha vừa
+    /// đồng bộ nên không xin thêm khung.
+    fn caret_phase(&mut self, host: &mut dyn UiHost) -> bool {
+        let _ = self.sync_blink(host);
+        self.window_focused && self.blink.visible()
+    }
+
+    /// Đồng bộ nhấp nháy với ô đang focus, focus của cửa sổ và chu kỳ của theme (`CaretBlink::sync`), huỷ và xin hẹn ở
+    /// host. `true` nếu pha đổi (cần vẽ lại).
+    fn sync_blink(&mut self, host: &mut dyn UiHost) -> bool {
         let focused = dispatch::focused_text_input(&self.index, &self.runtime);
         let reset = std::mem::take(&mut self.caret_reset);
         let period = self.theme.motion.caret_blink;
@@ -844,9 +863,7 @@ where
             let timer = host.set_timer_after(period).ok();
             repaint |= self.blink.scheduled(timer);
         }
-        if repaint {
-            host.request_redraw();
-        }
+        repaint
     }
 
     /// Đọc thế hệ chữ của host: **chỗ duy nhất** `UiApp` đọc nó (như `scale` chỉ đổi ở `Resized`), một phép đọc `u64`, không
@@ -1274,13 +1291,15 @@ where
 
     /// Ngay trước khi vẽ: khung đã vẽ (chưa chốt) của mọi ô nhập văn bản, kể cả độ lệch cuộn ngang giữ con trỏ trong
     /// vùng nhìn. Chỉ ô có chữ đã vẽ đổi mới được đo (một lời gọi `CaretMetrics::caret_positions` mỗi ô); ô khác dùng lại
-    /// bảng của khung đã chốt. Không đổi runtime.
+    /// bảng của khung đã chốt. Không đổi runtime. Pha con trỏ lấy từ [`caret_phase`](Self::caret_phase) (nhấp nháy đồng
+    /// bộ với ô đang focus của chính khung này).
     fn compute_text_frames(&mut self, host: &mut dyn UiHost) -> TextFrames {
+        let caret_on = self.caret_phase(host);
         let input = FrameInput {
             theme: &self.theme,
             scale: self.scale,
             window: Rect::new(Point::new(0.0, 0.0), self.size),
-            caret_on: self.window_focused && self.blink.visible(),
+            caret_on,
             generation: self.text_generation,
         };
         let (index, layout, runtime, previous) =
