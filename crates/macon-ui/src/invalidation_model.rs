@@ -2056,3 +2056,109 @@ fn text_frame_sources_mark_the_frame_that_paints_them() {
         check(&f5, &f6, &format!("sau nháy {phase}"), true);
     }
 }
+
+#[derive(Debug, Clone, PartialEq)]
+enum FieldCanvasMsg {
+    Change(String),
+    Bad(bool),
+}
+
+/// Một ô nhập trên một canvas; `bad`: painter của canvas lỗi như ở [`Flaky`] (`PaintError::Clip`, sau khi khung đã dựng).
+struct FieldCanvas {
+    value: String,
+    bad: bool,
+}
+
+impl Ui for FieldCanvas {
+    type Msg = FieldCanvasMsg;
+
+    fn update(&mut self, msg: FieldCanvasMsg) {
+        match msg {
+            FieldCanvasMsg::Change(value) => self.value = value,
+            FieldCanvasMsg::Bad(bad) => self.bad = bad,
+        }
+    }
+
+    fn view(&self) -> Element<FieldCanvasMsg> {
+        let bad = self.bad;
+        let canvas = Canvas::new(move |p| {
+            if bad {
+                nested(MAX_CLIP_DEPTH, p.rect)
+            } else {
+                let mut list = DisplayList::new();
+                list.push_rect(RectPrimitive::new(p.rect, Color::new(0.2, 0.4, 0.6, 1.0)));
+                list
+            }
+        })
+        .paint_key(u64::from(bad));
+        Element::column(vec![
+            Element::text_input(TextInput::new(self.value.clone(), FieldCanvasMsg::Change))
+                .width(Length::Fixed(80.0)),
+            Element::canvas(canvas).height(Length::Fixed(40.0)),
+        ])
+    }
+}
+
+/// Khung chữ đã vẽ chỉ chốt cùng lần vẽ thành công (bảng "Trường mốc", `UiApp::text_frames`): ô nhập đã vẽ có khung, rồi
+/// canvas cùng cây làm vẽ lỗi: khung chữ bị xoá ở **chính** lần lỗi (danh sách rỗng tới host); khung phục hồi có lại khung
+/// chữ và mọi nút `FRESH`; khung kế, đầu vào giữ nguyên, bit rỗng (oracle, `exact_none`).
+#[test]
+fn a_failed_paint_drops_the_painted_text_frames() {
+    let mut host = FakeHost::new();
+    let mut app = UiApp::new(FieldCanvas {
+        value: String::new(),
+        bad: false,
+    });
+    app.handle(resized(Size::new(320.0, 120.0), 1.0), &mut host);
+    app.handle(redraw(), &mut host);
+    let input = pos(root(), 0);
+    tab(&mut app, &mut host);
+    app.handle(redraw(), &mut host);
+    assert_eq!(app.runtime().focused(), Some(&input));
+    app.handle(
+        PlatformEvent::TextInput("abcdefghijklmnopqrstuvwxyz".to_owned()),
+        &mut host,
+    );
+    app.handle(redraw(), &mut host);
+    assert!(app.last_error().is_none(), "{:?}", app.last_error());
+    assert!(app.text_frames().get(&input).is_some(), "ô đã vẽ có khung");
+    let scrolled = app.runtime().state(&input).expect("state").text_scroll_x;
+    assert!(scrolled > 0.0, "{scrolled}");
+    host.take_draw();
+
+    // Vẽ lỗi: không còn khung chữ nào (cũng không có khung chờ của lần lỗi).
+    app.post([FieldCanvasMsg::Bad(true)], &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(
+        matches!(app.last_error(), Some(UiError::Paint(_))),
+        "{:?}",
+        app.last_error()
+    );
+    assert_eq!(app.text_frames().iter().count(), 0, "vẽ lỗi xoá khung chữ");
+    assert!(
+        host.take_draw()
+            .is_some_and(|list| list == DisplayList::new()),
+        "vẽ lỗi gửi danh sách rỗng"
+    );
+
+    // Phục hồi: khung chữ có lại, mọi nút FRESH.
+    app.post([FieldCanvasMsg::Bad(false)], &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(app.last_error().is_none(), "{:?}", app.last_error());
+    assert!(
+        app.text_frames().get(&input).is_some(),
+        "khung chữ phục hồi"
+    );
+    let all = all_bits(&app);
+    assert_eq!(all.len(), 3, "{all:?}");
+    assert!(
+        all.iter().all(|(_, bits)| *bits == FRESH),
+        "khung phục hồi: {all:?}"
+    );
+    let f1 = capture(&app, &mut host, "phục hồi");
+
+    // Khung kế, đầu vào giữ nguyên: không bit.
+    app.handle(redraw(), &mut host);
+    let f2 = capture(&app, &mut host, "sau phục hồi");
+    check(&f1, &f2, "sau phục hồi", true);
+}
