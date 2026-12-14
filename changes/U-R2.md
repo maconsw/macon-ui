@@ -365,13 +365,16 @@ khung vẽ (kể cả khung layout lại do cuộn) chốt bit, và nút có sta
 `clone_from`. `WidgetState` dùng `Clone` dẫn xuất, nên `clone_from` là bản mặc định (`*painted = state.clone()`): nó
 **không** dùng lại dung lượng của bản chụp cũ, mỗi lần chép một state có state soạn thảo (`edit`, chứa `String`) cấp phát
 chuỗi mới (Codex u-r2-r4 #3: ghi chú vòng trước nói lần chép thứ hai "dùng lại dung lượng" là **sai**). Bộ đệm
-`unpainted` thì **dùng lại dung lượng** giữa các khung (`drain(..)` khi chốt, `clear` khi không chốt): chỉ cấp phát khi
-**số mục** trong một khung vượt mức cao nhất đã có (`the_unpainted_buffer_keeps_its_capacity_across_frames`; khung không có
-mục nào thì không cấp phát). Mỗi nút tối đa một mục mỗi khung (Codex u-r2-r4 #3): `set_text_scroll_x` (sau khi vẽ) chỉ ghi
-nút mà state còn bằng mốc trước lần ghi đó; nút đã khác mốc đã được `seal_frame_bits` của cùng khung ghi (cùng phép so
-`!=`, `paint` không đổi state). Giá: một phép so `WidgetState` mỗi lần độ lệch cuộn chữ đổi (O(độ dài chữ), không cấp phát);
-được: ô vừa sửa chữ vừa đổi độ lệch chỉ chép state một lần (`text_frame_sources…` assert đúng một lần chép, bộ đếm
-`painted_copies` chỉ có khi `cfg(test)`).
+`unpainted` thì **dùng lại dung lượng** giữa các khung: `commit_painted` (vẽ thành công) và `discard_painted` (vẽ lỗi hay vẽ
+trên layout cũ) đều rút nó bằng `drain(..)`, giữ dung lượng; chỉ cấp phát khi **số mục** trong một khung vượt mức cao nhất
+đã có (`the_unpainted_buffer_keeps_its_capacity_across_frames`; khung không có mục nào thì không cấp phát). Mỗi nút tối đa
+một mục mỗi khung (Codex u-r2-r4 #3) nhờ cờ `Node::queued`: bật khi nút được ghi mục (`seal_frame_bits` khi state khác mốc;
+`queue_painted` của các setter `set_text_scroll_x`, `set_text_scroll_y`, `set_area_caret`, gọi sau khi vẽ hay trước khi
+chốt bit), tắt khi mục được rút (`commit_painted`, `discard_painted`); nút đang có cờ không được ghi lần nữa. Giá: đọc và
+ghi một cờ mỗi lần ghi mục (O(1), không so `WidgetState`, không cấp phát), cộng một lượt O(số mục) khi rút. (Mô tả trước
+vòng u-r2-r5, "`clear` khi không chốt" và "setter so cả `WidgetState` với mốc, O(độ dài chữ)", là của mã trước u-r2-ta,
+đã cũ.) Được: ô vừa sửa chữ vừa đổi độ lệch chỉ chép state một lần (`text_frame_sources…`, `area_frame_sources…` assert
+đúng một lần chép, bộ đếm `painted_copies` chỉ có khi `cfg(test)`).
 
 ### Đo lại sau Codex u-r2-r1
 
