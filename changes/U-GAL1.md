@@ -103,6 +103,21 @@ Mã sinh ảnh ở commit `de07468`, engine `d27c7bf`, adapter `llvmpipe (LLVM 1
   (`gallery-out`, `gallery-out2`): `diff -r` không khác gì, kể cả `manifest.json`.
 - Chưa đặt ngân sách thời gian hay dung lượng (chưa có cơ sở); trên chỉ là số đo.
 
+### Sau review Codex ui-render-r1
+
+Mã sinh ảnh ở commit `ce7af22` (cây sạch, `--ui-rev ce7af228832573fafec0d75c4a7ef1a5d57c8c33`), cùng engine và adapter:
+
+- Hai tiến trình `--check` (`gallery-out`, `gallery-out2`): mỗi lượt 28/28 ảnh giống byte, cùng adapter và cùng
+  `verified_state`; `diff -r` giữa hai thư mục không khác gì. Thời gian vẽ 3 166 ms và 3 424 ms. Không còn thư mục
+  staging nào sau khi công bố.
+- Chạy lại vào `gallery-out` đã có dữ liệu: lỗi `gallery-out is not empty`, mã 1. Không có `--ui-rev`: lỗi, mã 1.
+- **28/28 PNG giống byte bộ trước** (`de07468`): hình không đổi; chỉ `manifest.json` đổi (`ui_rev`, `backend` mới,
+  thêm `adapter`, thêm `verified_state`). Như vậy tab hover cũ ở 24 dp và tâm tab 0 từ `TabStrip` cho cùng một ảnh.
+- `verified_state`: `idle` cho button default/disabled/tones, label, tabs selected; `focused=button`;
+  `hovered=button`; `pressed=button, focused=button`; `hovered=tabs[tab 0]`; `active_item=list[build]` (list selected),
+  `focused=list, active_item=list[build]`; `scroll_offset=scroll[80 dp]` (4 dòng × 20 dp),
+  `scroll_offset=scroll[80 dp], pressed=scroll`; `focused=cancel` (modal).
+
 ## Phát hiện (chưa sửa, ngoài phạm vi WP)
 
 - **Chữ cuối hàng của `list` bị cắt với phông thật.** `RowGeometry::compute` (`src/widgets/list.rs`) giữ chỗ cho
