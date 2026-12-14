@@ -200,6 +200,20 @@ def _widget_files(crate):
     return out
 
 
+def _widget_root(crate, by_rel):
+    """Tệp gốc của một widget, hoặc None: tệp có ngữ cảnh `widgets::<widget>`, ưu tiên tệp được KHAI BÁO (`mod x;`,
+    kể cả `#[path]`) theo thứ tự nạp trong cây khai báo (thứ tự khai báo); chỉ khi không có tệp khai báo mới lấy tệp
+    mồ côi quy theo thư mục, theo đường dẫn (`x.rs` trước `x/mod.rs`, như module cấp cao ở `rust_scan.Crate`)."""
+    order = {rel: i for i, rel in enumerate(crate.files)}  # thứ tự `_load`: `_walk` theo khai báo, rồi tệp mồ côi
+    roots = []
+    for rel, ctxs in by_rel.items():
+        here = [c for c in ctxs if len(c.modpath) == 2]
+        if here:
+            decl = any(c.via == "decl" for c in here)
+            roots.append(((0, order[rel], "") if decl else (1, 0, rel), rel))
+    return crate.files[min(roots)[1]] if roots else None
+
+
 def _widgets(crate, crate_dir):
     """Mục `widgets[]`: module con trực tiếp của `widgets` (có tệp gốc); `tests.integration` điền sau."""
     top = crate.modules.get(WIDGETS_MODULE)
@@ -209,10 +223,9 @@ def _widgets(crate, crate_dir):
     mod_vis = {it.name: it.vis for it in items if it.kind == "mod"}
     out = []
     for name, by_rel in sorted(_widget_files(crate).items()):
-        roots = [rel for rel, ctxs in by_rel.items() if any(len(c.modpath) == 2 for c in ctxs)]
-        if not roots:
+        root = _widget_root(crate, by_rel)
+        if root is None:
             continue  # chỉ có tệp con, không có tệp gốc (không xảy ra với cây hợp lệ)
-        root = crate.files[sorted(roots)[0]]
         root_ctxs = [c for c in by_rel[root.rel] if len(c.modpath) == 2]
         declared = any(c.via == "decl" for c in root_ctxs)
         vis = "pub" if mod_vis.get(name) == "pub" else "private" if declared else "undeclared"

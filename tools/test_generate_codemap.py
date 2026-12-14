@@ -986,6 +986,40 @@ class UiLayout(unittest.TestCase):
         for line in gc.LIMITS:
             self.assertIn(f"- {line}\n", top)
 
+    def test_declared_path_root_beats_orphan_file_of_same_widget_name(self):
+        # hồi quy Codex uicodemap-r1: `#[path = "z.rs"] pub mod tabs;` cùng tệp mồ côi `widgets/tabs.rs`: tệp gốc là z.rs
+        model = model_of({
+            **UI,
+            f"{SRC}/widgets/mod.rs": "//! Widget.\n\npub mod canvas;\n#[path = \"z.rs\"]\npub mod tabs;\nmod inner;\n",
+            f"{SRC}/widgets/z.rs": "//! Tab thật.\npub struct RealTabs;\n",
+        })
+        tabs = widget(model, "tabs")
+        self.assertEqual((tabs["root"], tabs["doc"], tabs["visibility"]), ("src/widgets/z.rs", "Tab thật.", "pub"))
+        self.assertEqual([a["name"] for a in tabs["api"]], ["RealTabs"])
+        self.assertIn("src/widgets/tabs.rs", [f["path"] for f in tabs["files"]])  # tệp mồ côi vẫn được liệt kê
+
+    def test_several_declared_roots_pick_the_first_declaration(self):
+        # hai khai báo cùng tên theo `cfg`: lấy khai báo trước (b.rs), không lấy theo chữ cái (a.rs)
+        model = model_of({
+            **UI,
+            f"{SRC}/widgets/mod.rs": (
+                "//! Widget.\n\npub mod canvas;\n#[cfg(test)]\n#[path = \"b.rs\"]\npub mod tabs;\n"
+                "#[cfg(not(test))]\n#[path = \"a.rs\"]\npub mod tabs;\nmod inner;\n"
+            ),
+            f"{SRC}/widgets/a.rs": "//! Bản A.\npub struct A;\n",
+            f"{SRC}/widgets/b.rs": "//! Bản B.\npub struct B;\n",
+        })
+        self.assertEqual((widget(model, "tabs")["root"], widget(model, "tabs")["doc"]), ("src/widgets/b.rs", "Bản B."))
+
+    def test_orphan_roots_without_declaration_prefer_file_over_mod_rs(self):
+        model = model_of({
+            **UI,
+            f"{SRC}/widgets/mod.rs": "//! Widget.\n\npub mod canvas;\nmod inner;\n",
+            f"{SRC}/widgets/tabs/mod.rs": "//! Bản mod.rs.\n",
+        })
+        tabs = widget(model, "tabs")
+        self.assertEqual((tabs["root"], tabs["visibility"]), ("src/widgets/tabs.rs", "undeclared"))
+
     def test_engine_reexport_is_not_a_dependency(self):
         self.assertEqual(module(self.data, "app")["depends_on"], [])
         self.assertEqual(module(self.data, "dispatch")["depends_on"], ["widgets"])
