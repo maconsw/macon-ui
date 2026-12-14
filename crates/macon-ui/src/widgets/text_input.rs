@@ -366,19 +366,25 @@ impl CaretStops {
 /// - nhiều điểm cùng hoành độ (grapheme rộng 0, như dấu tổ hợp đứng riêng hay ZWJ; hai đầu vùng bị thay khi không chọn
 ///   gì): điểm **đầu** của dãy trùng đó.
 pub(crate) fn nearest(xs: &[f32], x: f32) -> usize {
-    let last = xs.len() - 1;
-    if x.is_nan() || x <= xs[0] {
+    nearest_by(xs, |&v| v, x)
+}
+
+/// [`nearest`] trên một lát phần tử bất kỳ, hoành độ của mỗi phần tử do `x_of` đọc (không giảm theo chỉ số): cùng quy
+/// tắc, không dựng dãy hoành độ riêng (tìm nhị phân thẳng trên `items`, không cấp phát).
+pub(crate) fn nearest_by<T>(items: &[T], x_of: impl Fn(&T) -> f32, x: f32) -> usize {
+    let last = items.len() - 1;
+    if x.is_nan() || x <= x_of(&items[0]) {
         return 0;
     }
-    if x > xs[last] {
+    if x > x_of(&items[last]) {
         return last;
     }
-    // xs[0] < x ≤ xs[last]: `after` là chỉ số đầu tiên có hoành độ ≥ x (đầu dãy trùng của nó), 1 ≤ after ≤ last.
-    let after = xs.partition_point(|&v| v < x);
-    let left = xs[after - 1];
+    // x(0) < x ≤ x(last): `after` là chỉ số đầu tiên có hoành độ ≥ x (đầu dãy trùng của nó), 1 ≤ after ≤ last.
+    let after = items.partition_point(|e| x_of(e) < x);
+    let left = x_of(&items[after - 1]);
     // Đầu dãy trùng của hoành độ liền trước.
-    let before = xs.partition_point(|&v| v < left);
-    if x - left <= xs[after] - x {
+    let before = items.partition_point(|e| x_of(e) < left);
+    if x - left <= x_of(&items[after]) - x {
         before
     } else {
         after

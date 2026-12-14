@@ -81,8 +81,8 @@ use crate::text_edit::{
 };
 use crate::widgets::text_input::{
     CaretMetrics, CaretStops, FrameInput, Response, Splice, TextEvent, caret_width, edit_splice,
-    grapheme_boundaries, ime_area_of, ime_bounds, line_height, map_through, nearest, push_splice,
-    unmap_through,
+    grapheme_boundaries, ime_area_of, ime_bounds, line_height, map_through, nearest, nearest_by,
+    push_splice, unmap_through,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -856,8 +856,8 @@ impl AreaFrame {
             let lo = t.targets.partition_point(|e| e.line < k);
             let hi = t.targets.partition_point(|e| e.line <= k);
             if lo < hi {
-                let xs: Vec<f32> = t.targets[lo..hi].iter().map(|e| e.x).collect();
-                let e = t.targets[lo + nearest(&xs, x)];
+                // Tìm thẳng trên lát đích của dòng (không dựng dãy hoành độ theo số đích).
+                let e = t.targets[lo + nearest_by(&t.targets[lo..hi], |e| e.x, x)];
                 return (e.byte, e.upstream);
             }
             let (s, e) = (t.targets[t.ends.0], t.targets[t.ends.1]);
