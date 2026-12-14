@@ -36,6 +36,9 @@
 //!   cần. Độ mịn của mô phỏng là giới hạn: cấu trúc và lệnh vẽ theo nút, nhưng hình học được giữ hay tính lại **cả
 //!   cây** (chưa có cache layout theo nút), nên bỏ `LAYOUT` của một nút khi nút khác còn `LAYOUT`/`STRUCTURE` không lệch
 //!   ở phần hình học.
+//! - **Chính xác ở đời mới** (Codex u-r2-r5 #1): nút mới hay bị đặt lại mang **đúng** `FRESH` (`STRUCTURE`, `LAYOUT`,
+//!   `PAINT`), hợp đồng của runtime cho đời mới. (a) và (a') chỉ cần `STRUCTURE` ở đó (mô phỏng lấy danh sách con và lệnh
+//!   vẽ mới của đời mới từ bit đó), nên không bắt một đời mới thiếu `LAYOUT`/`PAINT`.
 //! - **Chính xác ở khung không đổi**: khung không có thay đổi nào (chỉ vẽ lại, hay dựng lại cây y hệt) phải có bit
 //!   rỗng ở **mọi** nút: bắt bit không được đặt lại giữa hai khung (siêu tập không bị (a) bắt).
 
@@ -811,12 +814,23 @@ impl Drops {
     }
 }
 
-/// Kiểm (a), (a') của khung `f1` so với `f0`; `exact_none`: khung không có thay đổi nào, mọi bit phải rỗng.
+/// Kiểm (a), (a') của khung `f1` so với `f0`, và bit **đúng** `FRESH` trên mọi đời mới (nút mới hay bị đặt lại);
+/// `exact_none`: khung không có thay đổi nào, mọi bit phải rỗng.
 fn check(f0: &Frame, f1: &Frame, ctx: &str, exact_none: bool) {
     let violations = minimal_violations(f0, f1);
     assert!(
         violations.is_empty(),
         "{ctx}: thiếu bit tối thiểu: {violations:#?}"
+    );
+    let not_fresh: Vec<_> = f1
+        .nodes
+        .iter()
+        .filter(|x| f0.old_of(x).is_none() && x.bits != FRESH)
+        .map(|x| (x.id.to_string(), x.bits))
+        .collect();
+    assert!(
+        not_fresh.is_empty(),
+        "{ctx}: đời mới không mang đúng FRESH: {not_fresh:?}"
     );
     let bits: Vec<Invalidation> = f1.nodes.iter().map(|n| n.bits).collect();
     if let Some(why) = simulate(f0, f1, &bits) {
