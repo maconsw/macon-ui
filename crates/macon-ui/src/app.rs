@@ -915,8 +915,14 @@ where
         let Some(spec) = dispatch::text_input_of(&self.index, id) else {
             return;
         };
-        let response =
-            text_input::respond(spec, id, &mut self.runtime, &mut self.text_frames, event);
+        let response = text_input::respond(
+            spec,
+            id,
+            &mut self.runtime,
+            &mut self.text_frames,
+            &mut self.input.text_drag,
+            event,
+        );
         if response.repaint {
             host.request_redraw();
         }

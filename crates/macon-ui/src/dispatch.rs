@@ -249,7 +249,8 @@
 //! theo các bước trên (1.3, lần lặp, lần nhả), chữ đi kèm lần nhấn (bước 4), văn bản độc lập và `Ime*` được **chuyển
 //! tiếp** tới nó như tới canvas, rồi [`take_canvas_input`] đổi thành sự kiện chờ giao, nên chúng không bao giờ tới
 //! `Ui::on_platform_event`. Nhấn nút chính lên ô (sau khi focus và capture đã đặt) và rê khi ô giữ capture cũng thành sự
-//! kiện chờ giao (`PointerTo::Captor`, `PointerTo::Hover`). Cổng `UiApp::deliver_input` tính lại đích lúc giao bằng
+//! kiện chờ giao (`PointerTo::Captor`, `PointerTo::Hover`); lần rê chỉ kéo chọn khi lần nhấn đang giữ đã đặt được con
+//! trỏ (`InputState::text_drag`). Cổng `UiApp::deliver_input` tính lại đích lúc giao bằng
 //! [`text_input_event`]: cùng vị từ phạm vi modal với canvas ([`canvas_in_scope`]), đích độc lập phải còn đang focus, ô không
 //! vô hiệu và có vùng; rồi `widgets::text_input::respond` áp lệnh soạn thảo. Chỉ một đường: không có chỗ nào khác sửa state
 //! soạn thảo theo sự kiện. Lần nhả phím tới ô bị nuốt.
@@ -911,6 +912,11 @@ pub(crate) struct InputState {
     pub ime_area: Option<Rect>,
     /// Đang kéo con trượt thanh cuộn (xem `ScrollDrag`).
     scroll_drag: Option<ScrollDrag>,
+    /// Ô nhập mà lần nhấn nút chính **đang giữ** đã đặt con trỏ (điểm neo) thành công: chỉ ô này biến lần rê thành kéo
+    /// chọn (Codex u8b-r5 #1). Chỉ `widgets::text_input::respond` bật nó (lần nhấn trúng khung đã chốt); mỗi lần nhấn
+    /// hay nhả nút chính và khi cửa sổ mất focus thì tắt (cùng chỗ với `scroll_drag`). Lần nhấn không đặt được con trỏ
+    /// (chưa có khung đã chốt, lần vẽ cuối lỗi) để nó tắt, nên lần rê sau khi vẽ phục hồi không chọn từ điểm neo cũ.
+    pub text_drag: Option<WidgetId>,
     /// Lần nhấn/lặp phím vừa xử lý đã được một `ScrollView` dùng (chỉ đổi độ lệch cuộn, một việc layout/paint). `UiApp`
     /// đọc và xoá nó sau `key_pressed` để quyết định có dựng lại `view` không.
     pub scrolled_by_key: bool,
@@ -1013,6 +1019,7 @@ impl Default for InputState {
             modifiers: Modifiers::default(),
             ime_area: None,
             scroll_drag: None,
+            text_drag: None,
             scrolled_by_key: false,
             presses: TabPresses::default(),
             sizes: None,
@@ -1576,6 +1583,7 @@ fn press<Msg: Clone>(
     let index = env.index;
     let mut changed = false;
     env.input.scroll_drag = None;
+    env.input.text_drag = None;
     // Lần nhả trước bị mất (nhả ngoài cửa sổ): bỏ capture cũ trước khi bắt đầu cái mới.
     let stale = env.runtime.capture_mut().press_while_captured();
     if let Some(stale) = &stale {
@@ -1677,6 +1685,7 @@ fn release<Msg: Clone>(
 ) -> Routed<Msg> {
     let index = env.index;
     env.input.scroll_drag = None;
+    env.input.text_drag = None;
     let tab_press = env.input.presses.release(TabButton::Primary);
     let Some(owner) = env.runtime.capture().owner().cloned() else {
         // Lần nhả không còn chủ: không phải cú nhấp và không đụng chuỗi. Lần nhấn đang giữ không bao giờ mất chủ mà chuỗi
@@ -1970,6 +1979,7 @@ fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
 /// bị quên: lần nhả tới sau (nếu có) bị nuốt vì app chưa từng thấy lần nhấn (Codex tabs-r3 #3).
 pub(crate) fn window_focus_lost<Msg>(env: &mut Env<'_, Msg>) {
     env.input.scroll_drag = None;
+    env.input.text_drag = None;
     if let Some(owner) = env.runtime.capture_mut().window_focus_lost() {
         set_pressed(env.runtime, &owner, false);
     }

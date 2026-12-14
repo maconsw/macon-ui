@@ -1245,6 +1245,73 @@ fn a_failed_paint_commits_no_text_frame_for_clicks_or_the_ime_area() {
     assert_eq!(caret(&h), ("abcdxyz".to_owned(), 5, 5..5));
 }
 
+/// Codex u8b-r5 #1: lần nhấn tới khi lần vẽ cuối lỗi không đặt con trỏ (không có khung đã chốt), nên nó không cho kéo
+/// chọn. Vẽ phục hồi **trong lúc vẫn giữ nút**, rồi rê: không được chọn từ điểm neo cũ (con trỏ 7 trước lần nhấn). Lần
+/// nhấn kế tiếp đặt được con trỏ thì kéo chọn như thường.
+#[test]
+fn a_press_that_placed_no_caret_does_not_drag_select_after_the_paint_recovers() {
+    let input = WidgetId::from_keys(["main", "in"]);
+    let mut h = Harness::new(
+        Broken {
+            value: "abcd".to_owned(),
+            broken: false,
+        },
+        VIEWPORT,
+    );
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(input.clone()));
+    let x = content_x(&h, &input);
+    let y = h.rect_of(&input).expect("ô").origin.y + 10.0;
+    let at = |chars: f32| Point::new(x + chars * ADV + 1.0, y);
+    let caret = |h: &Harness<Broken>| {
+        let edit = h
+            .ui_app()
+            .runtime()
+            .state(&input)
+            .and_then(|s| s.edit.clone());
+        let edit = edit.expect("state soạn thảo");
+        (edit.text().to_owned(), edit.caret(), edit.selection())
+    };
+    let button = |state: ButtonState, p: Point| PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state,
+        position: p,
+    };
+
+    h.app_mut().broken = true;
+    h.type_text("xyz");
+    assert!(matches!(h.ui_app().last_error(), Some(UiError::Paint(_))));
+    assert_eq!(caret(&h), ("abcdxyz".to_owned(), 7, 7..7));
+    // Nhấn khi không có khung đã chốt: bị bỏ, nhưng ô vẫn giữ capture.
+    h.send(PlatformEvent::PointerMoved { position: at(5.0) });
+    h.send(button(ButtonState::Pressed, at(5.0)));
+    assert_eq!(caret(&h), ("abcdxyz".to_owned(), 7, 7..7), "nhấn bị bỏ");
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&input));
+    // Vẽ phục hồi khi vẫn giữ nút: có khung đã chốt mới.
+    h.app_mut().broken = false;
+    h.render();
+    assert!(h.ui_app().last_error().is_none());
+    assert_eq!(h.ui_app().runtime().capture().owner(), Some(&input));
+    // Rê: lần nhấn đang giữ chưa đặt điểm neo nào, nên không chọn (trước đây: chọn 2..7 từ điểm neo cũ 7).
+    h.send(PlatformEvent::PointerMoved { position: at(2.0) });
+    assert_eq!(caret(&h), ("abcdxyz".to_owned(), 7, 7..7), "rê không chọn");
+    h.send(button(ButtonState::Released, at(2.0)));
+    assert_eq!(caret(&h), ("abcdxyz".to_owned(), 7, 7..7));
+
+    // Lần nhấn kế tiếp trúng khung đã chốt: đặt con trỏ, rồi kéo chọn từ đó.
+    h.send(PlatformEvent::PointerMoved { position: at(5.0) });
+    h.send(button(ButtonState::Pressed, at(5.0)));
+    assert_eq!(caret(&h), ("abcdxyz".to_owned(), 5, 5..5));
+    h.send(PlatformEvent::PointerMoved { position: at(2.0) });
+    assert_eq!(
+        caret(&h),
+        ("abcdxyz".to_owned(), 2, 2..5),
+        "kéo chọn từ lần nhấn này"
+    );
+    h.send(button(ButtonState::Released, at(2.0)));
+    assert_eq!(caret(&h), ("abcdxyz".to_owned(), 2, 2..5));
+}
+
 // ---------------------------------------------------------------------------------------------
 // Hook đo con trỏ
 // ---------------------------------------------------------------------------------------------

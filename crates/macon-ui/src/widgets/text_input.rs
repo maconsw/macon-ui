@@ -1018,11 +1018,18 @@ fn is_plain(modifiers: Modifiers) -> bool {
 /// `on_change`, và chỉ khi chuỗi đã chốt đổi. Nhấn và kéo chuột chỉ đọc khung đã chốt của ô ([`TextFrames::hit`], không
 /// đo chữ); mỗi lần chuỗi đã chốt đổi được ghi vào `frames` ([`TextFrames::record`], neo tại chỗ sửa) để lần nhấn tới
 /// trước khung kế vẫn theo đúng chữ đang thấy.
+///
+/// Kéo chọn (Codex u8b-r5 #1): `drag` là ô mà lần nhấn nút chính đang giữ đã đặt con trỏ (điểm neo) thành công. Đây là
+/// chỗ **duy nhất** bật nó: lần nhấn trúng khung đã chốt đặt `drag = Some(id)`, lần nhấn không đặt được con trỏ (không
+/// có khung đã chốt) đặt `None`. Lần rê chỉ thành `SetCaret { select: true }` khi `drag` là chính ô này, nên lần nhấn bị
+/// bỏ (vẽ lỗi) rồi vẽ phục hồi trước khi nhả không kéo chọn từ điểm neo cũ. `dispatch` tắt nó ở mỗi lần nhấn/nhả nút
+/// chính và khi cửa sổ mất focus.
 pub(crate) fn respond<Msg: Clone>(
     spec: &TextInput<Msg>,
     id: &WidgetId,
     runtime: &mut UiRuntime,
     frames: &mut TextFrames,
+    drag: &mut Option<WidgetId>,
     event: TextEvent,
 ) -> Response<Msg> {
     let Some(mut edit) = runtime.state(id).and_then(|s| s.edit.clone()) else {
@@ -1054,16 +1061,19 @@ pub(crate) fn respond<Msg: Clone>(
         TextEvent::Preedit(preedit) => Some(EditCommand::SetPreedit(preedit)),
         TextEvent::ImeEnded => Some(EditCommand::ClearPreedit),
         TextEvent::Press { at, extend } => {
-            frames
-                .hit(id, edit.text(), at)
-                .map(|byte| EditCommand::SetCaret {
-                    byte,
-                    select: extend,
-                })
+            let hit = frames.hit(id, edit.text(), at);
+            *drag = hit.map(|_| id.clone());
+            hit.map(|byte| EditCommand::SetCaret {
+                byte,
+                select: extend,
+            })
         }
-        TextEvent::Drag { at } => frames
-            .hit(id, edit.text(), at)
-            .map(|byte| EditCommand::SetCaret { byte, select: true }),
+        TextEvent::Drag { at } => match drag {
+            Some(armed) if armed == id => frames
+                .hit(id, edit.text(), at)
+                .map(|byte| EditCommand::SetCaret { byte, select: true }),
+            _ => None,
+        },
     };
     let Some(command) = command else {
         return Response::nothing();
