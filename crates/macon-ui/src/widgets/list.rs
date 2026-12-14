@@ -73,8 +73,9 @@
 //!   (văn bản, kiểu chữ, scale, thế hệ chữ) trong `RowTexts`; hàng không đổi không tốn lần đo nào, và vẽ dùng đúng hình
 //!   học đã tính. **Quy tắc duy nhất**: bề rộng của thứ sẽ vẽ là số đo **liền chuỗi** của chính chuỗi (đoạn span) của
 //!   primitive (`UiHost::measure_text`); bảng vị trí con trỏ (cùng bản đo với ô nhập, U8b) chỉ đề xuất chỗ cắt. Mỗi đoạn
-//!   chữ giữ tiền tố dài nhất, **cắt ở ranh giới grapheme**, mà bề rộng liền chuỗi vừa vùng của nó (không có "…"; không
-//!   grapheme nào vừa thì không vẽ), rồi vẫn cắt theo vùng. Chữ chính + phụ luôn nối liền nhau (một
+//!   chữ giữ một tiền tố **cắt ở ranh giới grapheme** mà bề rộng liền chuỗi (đã đo) vừa vùng của nó: tiền tố dài nhất vừa
+//!   khi bề rộng tiền tố của host đơn điệu, cực đại cục bộ với mọi host (không có "…"; không tiền tố nào được xác nhận
+//!   vừa thì không vẽ), rồi vẫn cắt theo vùng. Chữ chính + phụ luôn nối liền nhau (một
 //!   đoạn; chữ phụ bị cắt trước). Gọi [`crate::paint::paint`] trực tiếp (không có host) thì đo danh nghĩa 0,5 em mỗi ký
 //!   tự.
 //! - Danh sách **không ảo hoá** (mọi hàng là node; chỉ hàng giao với clip được vẽ): chi phí mỗi lần dựng khung là O(số
@@ -101,7 +102,7 @@ use crate::layouts::{
 use crate::paint::{NodeCtx, Painter, has_area, scale_alpha, visible};
 use crate::themes::Theme;
 use crate::widgets::tabs::{StatusBadge, paint_icon};
-use crate::widgets::text_input::{CaretStops, MeasureCaret, single_line};
+use crate::widgets::text_input::{CaretStops, MeasureCaret, grapheme_boundaries, single_line};
 
 /// Hai khoảng trắng giữa chữ chính và chữ phụ.
 const SECONDARY_GAP: &str = "  ";
@@ -949,20 +950,38 @@ fn width(m: &mut impl RowMeasure, text: &str, style: &TextStyle) -> f32 {
     }
 }
 
-/// Số lần đo liền chuỗi tối đa để chốt chỗ cắt của **một** đoạn chữ ([`cut`]). Ứng viên đến từ bảng vị trí con trỏ, chỉ
-/// lệch khỏi chỗ cắt đúng do tương tác **cục bộ** (kerning của một cặp; chỗ nối hai đoạn của bản đo theo đoạn), thường
-/// một grapheme: một lần đo xác nhận ứng viên và một lần thấy grapheme kế không vừa. Giới hạn chặn chi phí mỗi đoạn chữ
-/// (mỗi lần đo dàn một tiền tố) với host mà bảng lệch xa bề rộng liền chuỗi; hết lượt khi đang **lùi** thì không vẽ gì
-/// (không tràn), khi đang **tiến** thì giữ phần đã xác nhận (vừa, có thể chưa dài nhất). Mọi số đo được nhớ ([`RowTexts`]),
-/// nên hàng không đổi không đo lại.
+/// Số lần đo liền chuỗi tối đa của **pha cục bộ** khi chốt chỗ cắt của một đoạn chữ ([`cut`]). Ứng viên đến từ bảng vị
+/// trí con trỏ, thường chỉ lệch khỏi chỗ cắt đúng do tương tác **cục bộ** (kerning của một cặp; chỗ nối hai đoạn của bản
+/// đo theo đoạn), một grapheme: một lần đo xác nhận ứng viên và một lần thấy grapheme kế không vừa. Bảng có thể lệch xa
+/// hơn (sai lệch **tích luỹ** theo độ dài chuỗi, Codex list-measure-r4 #1: `Spacey`, `" A"` × 100 trong 420 dp lệch 10
+/// byte); khi đó pha cục bộ hết lượt và [`cut`] chuyển sang tìm nhị phân ([`cut_bisect`]), nên giới hạn này chỉ chặn chi
+/// phí của pha cục bộ, không bao giờ làm bỏ trắng chữ.
 const CUT_MEASURES: usize = 8;
 
 /// Chốt phần giữ `text[..keep]` (một kiểu chữ `style`, một primitive không span hay đoạn đầu của primitive có span) trong
 /// `avail` dp, từ ứng viên `candidate` (ranh giới grapheme của `text`, `≤ limit`, do bảng con trỏ đề xuất). Mọi quyết định
-/// theo bề rộng **liền chuỗi của chính tiền tố sẽ vẽ** ([`RowHost::text_width`]): ứng viên vượt `avail` thì lùi từng
-/// grapheme tới khi vừa; rồi tiến từng grapheme (ranh giới `≤ limit` của `text`) chừng nào tiền tố dài hơn còn vừa. Tối
-/// đa [`CUT_MEASURES`] lần đo. `over`: ranh giới đã biết là không vừa (cả chuỗi), không đo lại. Trả (byte giữ, bề rộng
-/// phần vẽ); không grapheme nào vừa (hay `avail` NaN/âm): (0, 0).
+/// theo bề rộng **liền chuỗi của chính tiền tố sẽ vẽ** ([`RowHost::text_width`]); bảng chỉ đề xuất. Trả (byte giữ, bề
+/// rộng phần vẽ); `avail` NaN/âm: (0, 0). `over`: ranh giới đã biết là không vừa (cả chuỗi).
+///
+/// Hai pha:
+///
+/// 1. **cục bộ** (tối đa [`CUT_MEASURES`] lần đo): ứng viên vượt thì lùi từng grapheme tới khi vừa; rồi tiến từng grapheme
+///    (ranh giới `≤ limit`) chừng nào tiền tố dài hơn còn vừa. Kết thúc ở phần giữ **khác rỗng** mà grapheme kế đã đo là
+///    vượt (hay hết chuỗi): xong;
+/// 2. **dự phòng** (pha 1 hết lượt, hay chỉ còn phần rỗng): tìm nhị phân trên **mọi** ranh giới `≤ limit`, từ phần đã xác
+///    nhận vừa tới hết chuỗi ([`cut_bisect`]): tối đa `⌈log2(n + 1)⌉` lần đo với `n` grapheme `≤ limit`.
+///
+/// **Bảo đảm** (quyết định của PM, `changes/U-LIST-MEASURE.md`), với mọi host:
+///
+/// - phần giữ là ranh giới grapheme `≤ limit` mà bề rộng liền chuỗi **đã đo** của nó vừa `avail` (không bao giờ vượt clip);
+/// - phần giữ là **cực đại cục bộ**: hết chuỗi (`limit`), hay tiền tố dài hơn một grapheme **đã được đo** và vượt;
+/// - phần giữ là tiền tố **dài nhất trong các tiền tố đã đo** mà vừa: không bỏ trắng nhãn khi có tiền tố vừa trong giới
+///   hạn tìm kiếm (các tiền tố hai pha đã đo);
+/// - số lần đo bề rộng mỗi đoạn chữ ≤ [`CUT_MEASURES`] + `⌈log2(n + 1)⌉` (cộng một lần đo cả chuỗi ở [`fit_plain_by`]).
+///
+/// Với host có bề rộng tiền tố **đơn điệu** (thêm grapheme không làm hẹp đi; phông thật và các host giả của test, trừ
+/// `Wobbly`), cực đại cục bộ là tiền tố **dài nhất** vừa. Host không đơn điệu (bề rộng tiền tố dao động) chỉ có ba bảo
+/// đảm đầu: một tiền tố vừa nằm ngoài các điểm tìm nhị phân đo có thể không được tìm thấy.
 fn cut(
     m: &mut impl RowMeasure,
     (text, style): (&str, &TextStyle),
@@ -978,7 +997,8 @@ fn cut(
     let (mut keep, mut drawn) = (candidate, 0.0);
     while keep > 0 {
         if budget == 0 {
-            return (0, 0.0);
+            // Hết lượt khi đang lùi: chưa có tiền tố khác rỗng nào được xác nhận.
+            return cut_bisect(m, (text, style), avail, limit, (0, 0.0));
         }
         budget -= 1;
         let w = width(m, &text[..keep], style);
@@ -989,19 +1009,60 @@ fn cut(
         over = Some(keep);
         keep = prev_boundary(text, keep);
     }
+    let mut settled = false;
     while budget > 0 {
-        let Some(next) = next_boundary(text, keep).filter(|&n| n <= limit && Some(n) != over)
-        else {
+        let Some(next) = next_boundary(text, keep).filter(|&n| n <= limit) else {
+            settled = true;
             break;
         };
+        if Some(next) == over {
+            settled = true;
+            break;
+        }
         budget -= 1;
         let w = width(m, &text[..next], style);
         if w > avail {
+            settled = true;
             break;
         }
         (keep, drawn) = (next, w);
     }
-    (keep, drawn)
+    if settled && keep > 0 {
+        return (keep, drawn);
+    }
+    cut_bisect(m, (text, style), avail, limit, (keep, drawn))
+}
+
+/// Pha dự phòng của [`cut`]: tìm nhị phân trên các ranh giới grapheme `≤ limit` của `text`, giữa phần đã xác nhận vừa
+/// `found` = (byte, bề rộng) và một mốc ngay sau ranh giới cuối. Bất biến: `lo` vừa (đã đo, hay là `found`); `hi` là mốc
+/// hay một ranh giới đã đo và vượt. Mỗi lần đo thu hẹp khoảng một nửa, nên tối đa `⌈log2(n + 1)⌉` lần đo (`n` grapheme
+/// `≤ limit`); khi dừng, `hi = lo + 1`: phần giữ là cực đại cục bộ với mọi host, và là tiền tố dài nhất vừa với host đơn
+/// điệu. Chỉ chạy khi pha cục bộ không chốt được (hiếm: bảng lệch xa, hay không grapheme nào vừa), nên tách ranh giới cả
+/// chuỗi ở đây không tốn gì cho hàng thường.
+fn cut_bisect(
+    m: &mut impl RowMeasure,
+    (text, style): (&str, &TextStyle),
+    avail: f32,
+    limit: usize,
+    (found, mut drawn): (usize, f32),
+) -> (usize, f32) {
+    let mut bounds = grapheme_boundaries(text);
+    bounds.retain(|&b| b <= limit);
+    let Ok(mut lo) = bounds.binary_search(&found) else {
+        debug_assert!(false, "phần đã xác nhận {found} không là ranh giới");
+        return (found, drawn);
+    };
+    let mut hi = bounds.len();
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        let w = width(m, &text[..bounds[mid]], style);
+        if w <= avail {
+            (lo, drawn) = (mid, w);
+        } else {
+            hi = mid;
+        }
+    }
+    (bounds[lo], drawn)
 }
 
 /// Ranh giới grapheme liền trước `at > 0` của `text` (`at` là một ranh giới). Ranh giới của `text[..at]` nhỏ hơn `at`
@@ -1215,7 +1276,7 @@ fn span_style(body: &TextStyle, caption: &TextStyle) -> TextStyle {
 /// hai lượt shaping nối tiếp, nên bề rộng của primitive là tổng bề rộng **liền chuỗi** của từng đoạn của **chính phần
 /// vẽ**: đầu (hay tiền tố chữ chính khi không còn chữ phụ) và tiền tố chữ phụ đã giữ.
 ///
-/// Chữ phụ bị cắt trước: đầu vừa thì giữ tiền tố dài nhất của chữ phụ vừa phần còn lại ([`fit_plain`] trên chính chuỗi
+/// Chữ phụ bị cắt trước: đầu vừa thì giữ tiền tố của chữ phụ vừa phần còn lại (bảo đảm của [`cut`]; [`fit_plain`] trên chính chuỗi
 /// chữ phụ). Không còn grapheme nào của chữ phụ (hay đầu không vừa) thì bỏ luôn khoảng hở và cắt chữ chính: ứng viên từ
 /// bảng của đầu (ranh giới `≤` hết chữ chính), chốt bằng bề rộng liền chuỗi của tiền tố ([`cut`], ranh giới của chuỗi
 /// ghép `≤` hết chữ chính).
@@ -1279,9 +1340,10 @@ impl RowGeometry {
     /// Bề rộng chữ là số đo **thật** của `m`, theo **một quy tắc** ([`RowHost`]): bề rộng của thứ sẽ vẽ là số đo liền
     /// chuỗi của chính chuỗi (đoạn span) của primitive, cho mọi nhánh: giữ nguyên chuỗi, cắt, chữ phụ, chữ huy hiệu, chữ
     /// cuối hàng; mép phải vùng chữ huy hiệu (`main_left`) và mép trái chữ cuối hàng cũng đặt theo số đó, kể cả khi giữ
-    /// nguyên chuỗi. Mỗi đoạn chữ giữ tiền tố dài nhất, cắt ở ranh giới grapheme, mà bề rộng ấy vừa chỗ của nó
-    /// ([`TextSlot::keep`]; bảng vị trí con trỏ chỉ đề xuất ứng viên, [`cut`]); chữ cuối hàng bị cắt thì vùng của nó co lại
-    /// theo phần vẽ, vẫn sát mép phải.
+    /// nguyên chuỗi. Mỗi đoạn chữ giữ một tiền tố cắt ở ranh giới grapheme mà bề rộng ấy (đã đo) vừa chỗ của nó
+    /// ([`TextSlot::keep`]; bảng vị trí con trỏ chỉ đề xuất ứng viên, [`cut`] chốt): tiền tố **dài nhất** vừa với host có
+    /// bề rộng tiền tố đơn điệu, cực đại cục bộ với mọi host (bảo đảm ở [`cut`]); chữ cuối hàng bị cắt thì vùng của nó co
+    /// lại theo phần vẽ, vẫn sát mép phải.
     pub(crate) fn compute<Msg>(
         rect: Rect,
         entry: &ListEntry<Msg>,
@@ -2379,8 +2441,9 @@ mod tests {
     }
 
     /// Kiểm một đoạn chữ của chuỗi vẽ `full`: chỗ cắt là ranh giới grapheme của `full`; phần vẽ (`drawn(k)`: bề rộng khi
-    /// giữ `k` byte, đo mới) vừa `avail` và không tràn khỏi vùng và hàng; và phần giữ **dài nhất**: ứng viên kế tiếp
-    /// (`next`, nếu có) không vừa. Gốc chữ là mép trái vùng.
+    /// giữ `k` byte, đo mới) vừa `avail` và không tràn khỏi vùng và hàng; và phần giữ **dài nhất**: **mọi** ứng viên dài
+    /// hơn (`longer`: mọi ranh giới được phép sau phần giữ, Codex list-measure-r4 #2; các host của mô hình này đều đơn
+    /// điệu) không vừa. Gốc chữ là mép trái vùng.
     #[allow(clippy::too_many_arguments)]
     fn check_cut(
         what: &str,
@@ -2390,7 +2453,7 @@ mod tests {
         slot: TextSlot,
         avail: f32,
         mut drawn: impl FnMut(usize) -> f32,
-        next: Option<usize>,
+        longer: Vec<usize>,
     ) {
         const EPS: f32 = 1e-3;
         assert_eq!(
@@ -2418,7 +2481,7 @@ mod tests {
                 "{what}: {name} tràn khỏi hàng {row:?} (tới {end})"
             );
         }
-        if let Some(next) = next {
+        for next in longer {
             let w = drawn(next);
             assert!(
                 w > avail || w.is_nan() || avail.is_nan(),
@@ -2428,10 +2491,13 @@ mod tests {
         }
     }
 
-    /// Ranh giới grapheme kế tiếp sau `at` của `text` (theo `text_index` của engine, quét cả chuỗi).
-    fn next_boundary(text: &str, at: usize) -> Option<usize> {
+    /// Mọi ranh giới grapheme sau `at` của `text` mà `ok` nhận (theo `text_index` của engine, quét cả chuỗi).
+    fn boundaries_after(text: &str, at: usize, ok: impl Fn(usize) -> bool) -> Vec<usize> {
         (at + 1..=text.len())
-            .find(|&b| crate::engine::text_index::is_grapheme_boundary(text, b) == Ok(true))
+            .filter(|&b| {
+                crate::engine::text_index::is_grapheme_boundary(text, b) == Ok(true) && ok(b)
+            })
+            .collect()
     }
 
     /// Mô hình tham chiếu với phông thật (và, ở hai test sau, hai host giả `KerningHost`, `Spacey`): chuỗi ngẫu nhiên
@@ -2607,7 +2673,7 @@ mod tests {
                     slot,
                     room(slot),
                     |k| fresh_width(&mut *font, &text[..k], &caption),
-                    next_boundary(text, slot.keep),
+                    boundaries_after(text, slot.keep, |_| true),
                 );
             }
             if let Some(slot) = g.main {
@@ -2621,9 +2687,8 @@ mod tests {
                     _ => fresh_width(font, &full[..k], &body),
                 };
                 // Ứng viên: ranh giới của chuỗi ghép, trừ phần chỉ có khoảng hở.
-                let next = (slot.keep + 1..=full.len()).find(|&b| {
-                    crate::engine::text_index::is_grapheme_boundary(&full, b) == Ok(true)
-                        && start.is_none_or(|s| b <= primary_end || b > s)
+                let longer = boundaries_after(&full, slot.keep, |b| {
+                    start.is_none_or(|s| b <= primary_end || b > s)
                 });
                 check_cut(
                     &what,
@@ -2633,7 +2698,7 @@ mod tests {
                     slot,
                     room(slot),
                     |k| drawn(&mut *font, k),
-                    next,
+                    longer,
                 );
             }
             match (
@@ -2653,7 +2718,7 @@ mod tests {
                         slot,
                         cap,
                         |k| fresh_width(&mut *font, &text[..k], &caption),
-                        next_boundary(text, slot.keep),
+                        boundaries_after(text, slot.keep, |_| true),
                     );
                     assert!(
                         (slot.right() - right).abs() < EPS,
@@ -2687,17 +2752,18 @@ mod tests {
                     }
                 }
                 (Some(text), None) => {
-                    // Không đủ chỗ: không grapheme nào của chữ cuối hàng vừa phần dành cho nó.
+                    // Không đủ chỗ: không tiền tố nào (mọi ranh giới) của chữ cuối hàng vừa phần dành cho nó.
                     let full = fresh_width(&mut *font, text, &caption);
                     let cap = full
                         .min(row.size.width * TRAILING_SHARE)
                         .min((right - content_start).max(0.0));
-                    let first = next_boundary(text, 0)
-                        .map_or(0.0, |b| fresh_width(&mut *font, &text[..b], &caption));
-                    assert!(
-                        first > cap || first <= 0.0,
-                        "{what}: chữ cuối hàng vừa {cap} dp mà không được vẽ"
-                    );
+                    for b in boundaries_after(text, 0, |_| true) {
+                        let w = fresh_width(&mut *font, &text[..b], &caption);
+                        assert!(
+                            w > cap || w <= 0.0,
+                            "{what}: chữ cuối hàng vừa {cap} dp mà không được vẽ ({b} byte rộng {w})"
+                        );
+                    }
                 }
                 (None, slot) => assert!(slot.is_none(), "{what}: chữ cuối hàng thừa"),
             }
@@ -2712,6 +2778,183 @@ mod tests {
                 "ca {case}: đo lại cho hình học khác"
             );
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // `cut`: bảng lệch xa và host không đơn điệu (Codex list-measure-r4 #1, #2)
+    // -----------------------------------------------------------------------------------------
+
+    /// Phần giữ của `text` trong `avail` dp qua đường của `UiApp` (`fit_plain`, nguồn có host, bộ nhớ mới), và số bề rộng
+    /// liền chuỗi đã phải đo.
+    fn fit_on(host: &mut dyn RowHost, text: &str, avail: f32) -> ((usize, f32), u64) {
+        let mut texts = RowTexts::default();
+        texts.begin(0, 1.0);
+        let style = TextStyle::new(12.0);
+        let out = fit_plain(
+            &mut Measuring {
+                texts: &mut texts,
+                host,
+            },
+            text,
+            &style,
+            avail,
+        );
+        (out, texts.widths)
+    }
+
+    /// Ngân sách số lần đo bề rộng của một đoạn chữ `n` grapheme mà [`cut`] phải cắt, tính độc lập: một lần đo cả chuỗi,
+    /// [`CUT_MEASURES`] lần ở pha cục bộ, `⌈log2(n + 1)⌉` lần tìm nhị phân.
+    fn cut_budget(n: usize) -> u64 {
+        (1 + CUT_MEASURES) as u64 + ((n + 1) as f64).log2().ceil() as u64
+    }
+
+    /// Codex list-measure-r4 #1, đúng phản ví dụ: host `Spacey` (bảng theo đoạn 6 dp/ký tự, chuỗi liền thêm 2 dp mỗi cặp
+    /// `" A"`), `" A"` × 100 trong 420 dp. Bảng đề xuất byte 70; byte 60 (30 cặp) rộng đúng 420; tám ứng viên 70..63 đều
+    /// vượt, nên pha cục bộ hết lượt khi đang lùi. Phải giữ byte 60, không bỏ trắng. Cùng vậy với 1.000 cặp (420 dp, và
+    /// 4.200 dp: bảng đề xuất byte 700, đúng là 600), trong ngân sách số lần đo.
+    #[test]
+    fn a_long_text_whose_table_drifts_far_keeps_the_longest_prefix_that_fits() {
+        let style = TextStyle::new(12.0);
+        for (pairs, avail, want) in [(100, 420.0, 60), (1000, 420.0, 60), (1000, 4200.0, 600)] {
+            let text = " A".repeat(pairs);
+            let mut host = MeasureHost {
+                measure: Spacey,
+                cache: SegmentWidths::default(),
+            };
+            let candidate = host.caret_stops(&text, &style).fit(avail).0;
+            assert!(
+                candidate >= want + CUT_MEASURES,
+                "{pairs} cặp, {avail} dp: bảng đề xuất byte {candidate}, cách chỗ đúng {want} quá ngân sách cục bộ"
+            );
+            let ((keep, drawn), measured) = fit_on(&mut host, &text, avail);
+            assert_eq!(
+                (keep, drawn),
+                (want, avail),
+                "{pairs} cặp trong {avail} dp: giữ {want} byte"
+            );
+            assert!(
+                measured <= cut_budget(2 * pairs),
+                "{pairs} cặp: {measured} lần đo > ngân sách {}",
+                cut_budget(2 * pairs)
+            );
+        }
+    }
+
+    /// Host giả có kịch bản cho chuỗi ASCII (mỗi byte một grapheme): bề rộng liền chuỗi của tiền tố dài `k` byte là
+    /// `widths[k]`, bảng vị trí con trỏ là `table` (theo byte). Ghi độ dài mọi tiền tố được đo bề rộng.
+    struct ScriptHost {
+        widths: Vec<f32>,
+        table: Vec<f32>,
+        measured: Vec<usize>,
+    }
+
+    impl CaretMetrics for ScriptHost {
+        fn caret_positions(&mut self, _: &str, _: &TextStyle, stops: &[usize]) -> Vec<f32> {
+            stops.iter().map(|&s| self.table[s]).collect()
+        }
+    }
+
+    impl RowHost for ScriptHost {
+        fn caret_stops(&mut self, text: &str, style: &TextStyle) -> CaretStops {
+            CaretStops::measure(self, text, style)
+        }
+
+        fn text_width(&mut self, text: &str, _: &TextStyle) -> f32 {
+            self.measured.push(text.len());
+            self.widths[text.len()]
+        }
+    }
+
+    /// Codex list-measure-r4 #2, đúng phản ví dụ: bảng `[0, 6, 8, 16]` cho `ABC`, vùng 7 dp, bề rộng đo riêng `A`, `AB`,
+    /// `ABC` là 8, 6, 16 (không đơn điệu). Bảng đề xuất `A`, `A` vượt; `AB` vừa và phải được giữ (không dừng ở tiền tố kế
+    /// tiếp của phần rỗng).
+    #[test]
+    fn a_prefix_that_fits_after_a_wider_one_is_still_found() {
+        let mut host = ScriptHost {
+            widths: vec![0.0, 8.0, 6.0, 16.0],
+            table: vec![0.0, 6.0, 8.0, 16.0],
+            measured: Vec::new(),
+        };
+        let (got, _) = fit_on(&mut host, "ABC", 7.0);
+        assert_eq!(got, (2, 6.0), "giữ `AB`; đã đo {:?}", host.measured);
+    }
+
+    /// Mô hình của bảo đảm của [`cut`] (qua `fit_plain`) trên host có kịch bản ngẫu nhiên, chuỗi 1..1.600 grapheme, bảng
+    /// lệch (nhân 0,5..2 và nhiễu) so với bề rộng liền chuỗi:
+    ///
+    /// - mọi host: phần giữ vừa (bề rộng trả về là số đo của nó); là cực đại cục bộ (hết chuỗi, hay tiền tố dài hơn một
+    ///   grapheme **đã được đo** và vượt); dài nhất trong các tiền tố đã đo mà vừa (không bỏ trắng khi có tiền tố đã đo
+    ///   vừa); số lần đo không quá ngân sách ([`cut_budget`]);
+    /// - host đơn điệu (bề rộng tiền tố không giảm): phần giữ là tiền tố **dài nhất** vừa, duyệt hết mọi ranh giới.
+    #[test]
+    fn cut_keeps_a_confirmed_prefix_within_its_budget_on_scripted_hosts() {
+        let mut rng = Rng(0x0C07_5C21_9700_0004);
+        let (mut monotone_cases, mut wobbly_cases, mut fallback) = (0, 0, 0);
+        for case in 0..3000 {
+            let len = match rng.below(4) {
+                0 => 1 + rng.below(4) as usize,
+                1 | 2 => 1 + rng.below(40) as usize,
+                _ => 100 + rng.below(1500) as usize,
+            };
+            let text: String = (0..len)
+                .map(|_| char::from(b'a' + rng.below(26) as u8))
+                .collect();
+            let monotone = rng.below(2) == 0;
+            let mut widths = vec![0.0_f32];
+            for _ in 0..len {
+                let last = widths[widths.len() - 1];
+                let step = if monotone {
+                    rng.below(13) as f32
+                } else {
+                    rng.below(21) as f32 - 8.0
+                };
+                widths.push((last + step).max(0.0));
+            }
+            let factor = [0.5, 0.8, 1.0, 1.25, 2.0][rng.below(5) as usize];
+            let table: Vec<f32> = widths
+                .iter()
+                .map(|w| w * factor + rng.below(9) as f32 - 4.0)
+                .collect();
+            let avail = rng.below((widths[len] * 1.2) as u64 + 2) as f32;
+            let mut host = ScriptHost {
+                widths: widths.clone(),
+                table,
+                measured: Vec::new(),
+            };
+            let ((keep, drawn), measured) = fit_on(&mut host, &text, avail);
+            let what = format!("ca {case}: {len} grapheme, đơn điệu {monotone}, {avail} dp");
+            let fits = |k: usize| widths[k] <= avail;
+            assert!(keep <= len && fits(keep), "{what}: giữ {keep} không vừa");
+            assert_eq!(drawn, widths[keep], "{what}: bề rộng phần vẽ");
+            assert!(
+                keep == len || (host.measured.contains(&(keep + 1)) && !fits(keep + 1)),
+                "{what}: giữ {keep} nhưng tiền tố {} chưa đo hay vừa",
+                keep + 1
+            );
+            let best = host.measured.iter().copied().filter(|&k| fits(k)).max();
+            assert_eq!(
+                keep,
+                best.unwrap_or(0),
+                "{what}: không phải tiền tố dài nhất đã đo mà vừa"
+            );
+            assert!(
+                measured <= cut_budget(len),
+                "{what}: {measured} lần đo > ngân sách {}",
+                cut_budget(len)
+            );
+            if monotone {
+                let longest = (0..=len).rev().find(|&k| fits(k)).unwrap_or(0);
+                assert_eq!(keep, longest, "{what}: không phải tiền tố dài nhất vừa");
+                monotone_cases += 1;
+            } else {
+                wobbly_cases += 1;
+            }
+            fallback += usize::from(measured > (1 + CUT_MEASURES) as u64);
+        }
+        assert!(
+            monotone_cases > 1000 && wobbly_cases > 1000 && fallback > 50,
+            "đủ ca: đơn điệu {monotone_cases}, không đơn điệu {wobbly_cases}, quá pha cục bộ {fallback}"
+        );
     }
 
     // -----------------------------------------------------------------------------------------
