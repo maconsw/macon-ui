@@ -10,20 +10,23 @@
 //!
 //! - **Scenes.** Each scene (see [`SCENES`]) is a real widget tree run by a real `UiApp` (through `testing::Harness`,
 //!   no window), put into its state by real input events (pointer move, button down, Tab, wheel) so dispatch sets hover,
-//!   press, focus, the list's active row and scroll offsets itself. The frame `UiApp` presents is then drawn by
-//!   `OffscreenRenderer`, once with [`Theme::light`] and once with [`Theme::dark`], at
-//!   [`LOGICAL`] dp and [`SCALE`]x, so every PNG is 640x360 px. TextInput is not rendered: macon-ui has no text input widget
-//!   yet (only the `text_edit` model); the manifest lists it under `skipped`.
+//!   press, focus, the list's active row and scroll offsets itself. Pointer targets come from the laid-out geometry (the
+//!   tab bar's own `TabStrip`), not from constants. After the frame is built, the run checks that the state the scene
+//!   asked for is the state the runtime holds (hovered widget and tab, pressed widget and pointer capture, focus, the
+//!   list's active row, the applied scroll offset) and fails otherwise; the facts it checked go into the manifest as
+//!   `verified_state`. That frame is then drawn by `OffscreenRenderer`, once with [`Theme::light`] and once with
+//!   [`Theme::dark`], at [`LOGICAL`] dp and [`SCALE`]x, so every PNG is 640x360 px. TextInput is not rendered: macon-ui
+//!   has no text input widget yet (only the `text_edit` model); the manifest lists it under `skipped`.
 //! - **Fonts.** Text uses only the fonts in `fonts/` (Be Vietnam Pro for text, the synthetic Macon Gallery Symbols as the
 //!   fallback for icon glyphs Be Vietnam Pro lacks), never system fonts, so shaping does not depend on the machine.
 //!   A scene that draws a glyph no bundled font has fails the run.
 //! - **Determinism.** Same inputs, same bytes: no timestamps, fixed order, fixed fonts, software adapter. `--check` renders
-//!   everything a second time with a fresh renderer and text system and fails unless every PNG is byte-identical.
-//!   Different software rasterisers (lavapipe vs WARP) are not promised to agree, so the run refuses any adapter other
-//!   than llvmpipe (lavapipe) unless `--any-adapter` is given.
+//!   everything a second time with a fresh renderer and text system and fails unless every PNG is byte-identical and
+//!   every scene verified the same state. Different software rasterisers (lavapipe vs WARP) are not promised to agree,
+//!   so the run refuses any adapter other than llvmpipe (lavapipe) unless `--any-adapter` is given.
 //! - **Manifest.** `manifest.json` lists every image (`name`, `widget`, `state`, `theme`, `file`, pixel `width` and
-//!   `height`, `scale`, `sha256`) and a `renderer` block (`engine_rev` from `Cargo.lock`, `ui_rev`, `backend`, `fonts`,
-//!   `generated_by`). It records no machine paths, user names or timings; timings go to stderr only.
+//!   `height`, `scale`, `sha256`, `verified_state`) and a `renderer` block (`engine_rev` from `Cargo.lock`, `ui_rev`,
+//!   `backend`, `fonts`, `generated_by`). It records no machine paths, user names or timings; timings go to stderr only.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -39,7 +42,7 @@ use macon_ui::engine::text::{FontConfig, TextSystem};
 use macon_ui::icons::Icon;
 use macon_ui::id::{Key, Segment, WidgetId};
 use macon_ui::layouts::{Align, Insets, Justify, Length};
-use macon_ui::runtime::{Ui, resolve_ids};
+use macon_ui::runtime::{Ui, WidgetState, resolve_ids};
 use macon_ui::testing::Harness;
 use macon_ui::themes::{ColorRole, Theme};
 use macon_ui::widgets::list::{ListItem, ListSection, ListView};
@@ -73,7 +76,8 @@ struct Scene {
     widget: &'static str,
     state: &'static str,
     build: fn() -> El,
-    stage: fn(&mut Stage<'_>),
+    /// Sends the input that puts the tree into `state` and declares the state it must reach (see [`Stage`]).
+    stage: fn(&mut Stage<'_>) -> Result<(), String>,
 }
 
 const SCENES: &[Scene] = &[
@@ -81,7 +85,7 @@ const SCENES: &[Scene] = &[
         widget: "button",
         state: "default",
         build: button,
-        stage: |_| {},
+        stage: |_| Ok(()),
     },
     Scene {
         widget: "button",
@@ -99,50 +103,62 @@ const SCENES: &[Scene] = &[
         widget: "button",
         state: "pressed",
         build: button,
-        stage: |s| s.press("button"),
+        // Pressing a focusable widget also focuses it (`dispatch`), so the image shows the focus ring too.
+        stage: |s| {
+            s.press("button")?;
+            s.expect_focus("button")
+        },
     },
     Scene {
         widget: "button",
         state: "disabled",
         build: || button_with(|b| b.disabled(true)),
-        stage: |_| {},
+        stage: |_| Ok(()),
     },
     Scene {
         widget: "button",
         state: "tones",
         build: button_tones,
-        stage: |_| {},
+        stage: |_| Ok(()),
     },
     Scene {
         widget: "label",
         state: "roles",
         build: label_roles,
-        stage: |_| {},
+        stage: |_| Ok(()),
     },
     Scene {
         widget: "tabs",
         state: "selected",
         build: tabs,
-        stage: |_| {},
+        stage: |_| Ok(()),
     },
     Scene {
         widget: "tabs",
         state: "hover",
         build: tabs,
-        // The pointer over the first (unselected) tab, 24 dp from the bar's left edge.
-        stage: |s| s.hover_at("tabs", 24.0),
+        // The pointer over the first tab, which is not the selected one.
+        stage: |s| {
+            if tab_bar().selected_index() == Some(0) {
+                return Err("tabs-hover must hover a tab that is not selected".to_owned());
+            }
+            s.hover_tab("tabs", 0)
+        },
     },
     Scene {
         widget: "list",
         state: "selected",
         build: list,
-        stage: |_| {},
+        stage: |s| s.expect_active("list", "build"),
     },
     Scene {
         widget: "list",
         state: "focused",
         build: list,
-        stage: |s| s.focus("list"),
+        stage: |s| {
+            s.focus("list")?;
+            s.expect_active("list", "build")
+        },
     },
     Scene {
         widget: "scroll",
@@ -155,8 +171,8 @@ const SCENES: &[Scene] = &[
         state: "dragging",
         build: scroll,
         stage: |s| {
-            s.wheel("scroll", -4.0);
-            s.press_thumb("scroll");
+            s.wheel("scroll", -4.0)?;
+            s.press_thumb("scroll")
         },
     },
     Scene {
@@ -231,8 +247,9 @@ fn label_roles() -> El {
     )
 }
 
-fn tabs() -> El {
-    let bar = TabBar::new(vec![
+/// The tab bar of the `tabs` scenes (also used to find a tab's rect: [`Stage::hover_tab`]).
+fn tab_bar() -> TabBar<()> {
+    TabBar::new(vec![
         Tab::new("terminal", "Terminal", ()).status(StatusBadge::new(
             Icon::StatusWorking,
             ColorRole::Success,
@@ -240,10 +257,13 @@ fn tabs() -> El {
         )),
         Tab::new("log", "Build log", ()).closable(()),
     ])
-    .selected("log");
+    .selected("log")
+}
+
+fn tabs() -> El {
     frame(
         Element::column(vec![
-            Element::tab_bar(bar).with_key("tabs"),
+            Element::tab_bar(tab_bar()).with_key("tabs"),
             Element::panel(vec![Element::label("Finished in 2.4 s")])
                 .padding(Insets::all(12.0))
                 .width(Length::Fill(1.0))
@@ -367,71 +387,134 @@ impl Ui for Preview {
 }
 
 /// Drives a preview into an interaction state with real input events (pointer, keyboard, wheel) through `UiApp`'s own
-/// dispatch, so hover, press, focus, the list's active row and scroll offsets are set exactly as at run time. A scene
-/// that names a missing key or cannot reach its state is a bug in this example and panics.
+/// dispatch, so hover, press, focus, the list's active row and scroll offsets are set exactly as at run time.
+///
+/// Every action also records the state it must produce ([`Expect`]). Once the frame is built, [`Stage::verify`] reads
+/// that state back from the runtime and the layout and fails if any of it is missing, or if state no action asked for
+/// is present (a hovered widget without pointer input, focus or pointer capture nobody declared). A scene that names a
+/// missing key or does not reach its state fails the run.
 struct Stage<'a> {
     harness: &'a mut Harness<Preview>,
     ids: Vec<WidgetId>,
+    expect: Vec<Expect>,
+    /// Whether any pointer event was sent (without one nothing may be hovered).
+    pointer_moved: bool,
+}
+
+/// A state a scene must be in when its frame is drawn. Keys are widget keys of the scene.
+#[derive(Debug)]
+enum Expect {
+    /// The pointer is over the widget (`UiRuntime::hovered`, `WidgetState::hovered`).
+    Hovered(String),
+    /// The pointer is over tab `index` of a tab bar (`WidgetState::hover_part`, committed just before drawing).
+    HoveredTab(String, usize),
+    /// The primary button is held on the widget: it is pressed and holds the pointer capture.
+    Pressed(String),
+    /// The widget has keyboard focus (`UiRuntime::focused`, `WidgetState::focused`).
+    Focused(String),
+    /// The list's active row has this item key (`WidgetState::active_item`).
+    ActiveItem(String, &'static str),
+    /// The scroll view's applied offset (dp) in the drawn layout, and the offset the runtime stores for it.
+    Scrolled(String, f32),
 }
 
 impl Stage<'_> {
     /// The one widget whose own key is `key`.
-    fn id(&self, key: &str) -> WidgetId {
+    fn id(&self, key: &str) -> Result<WidgetId, String> {
         let want = Segment::Keyed(Key::new(key));
         let found: Vec<&WidgetId> = self
             .ids
             .iter()
             .filter(|id| id.path().last() == Some(&want))
             .collect();
-        assert_eq!(
-            found.len(),
-            1,
-            "scene has {} widgets keyed {key:?}",
-            found.len()
-        );
-        found[0].clone()
+        match found.as_slice() {
+            [id] => Ok((*id).clone()),
+            _ => Err(format!("scene has {} widgets keyed {key:?}", found.len())),
+        }
     }
 
-    fn rect(&self, key: &str) -> Rect {
-        let id = self.id(key);
+    fn rect(&self, key: &str) -> Result<Rect, String> {
+        let id = self.id(key)?;
         self.harness
             .rect_of(&id)
-            .unwrap_or_else(|| panic!("{key:?} is not laid out"))
+            .ok_or_else(|| format!("{key:?} is not laid out"))
+    }
+
+    fn state(&self, key: &str) -> Result<&WidgetState, String> {
+        let id = self.id(key)?;
+        self.harness
+            .ui_app()
+            .runtime()
+            .state(&id)
+            .ok_or_else(|| format!("{key:?} has no runtime state"))
+    }
+
+    fn hover_point(&mut self, p: Point) {
+        self.pointer_moved = true;
+        self.harness.hover(p);
     }
 
     /// Moves the pointer over the centre of `key`.
-    fn hover(&mut self, key: &str) {
-        let r = self.rect(key);
-        self.harness.hover(centre(r));
+    fn hover(&mut self, key: &str) -> Result<(), String> {
+        let r = self.rect(key)?;
+        self.hover_point(centre(r));
+        self.expect.push(Expect::Hovered(key.to_owned()));
+        Ok(())
     }
 
-    /// Moves the pointer `dx` dp right of the left edge of `key`, vertically centred.
-    fn hover_at(&mut self, key: &str, dx: f32) {
-        let r = self.rect(key);
-        self.harness.hover(Point::new(r.origin.x + dx, centre(r).y));
+    /// Moves the pointer over the centre of tab `index` of the tab bar `key` (built by [`tab_bar`]), using the bar's
+    /// own geometry (`TabBar::strip`, which hit-testing and painting use too).
+    fn hover_tab(&mut self, key: &str, index: usize) -> Result<(), String> {
+        let id = self.id(key)?;
+        let rect = self.rect(key)?;
+        let offset = self
+            .harness
+            .ui_app()
+            .runtime()
+            .scroll_offset(&id)
+            .unwrap_or(0.0);
+        let theme = self.harness.app().theme;
+        let strip = tab_bar().strip(rect, offset, &theme, SCALE);
+        if index >= strip.count() {
+            return Err(format!(
+                "{key:?} has {} tabs, no tab {index}",
+                strip.count()
+            ));
+        }
+        let target = centre(strip.tab_rect(index));
+        if strip.tab_at(target) != Some(index) {
+            return Err(format!("the centre of tab {index} of {key:?} is not on it"));
+        }
+        self.hover_point(target);
+        self.expect.push(Expect::HoveredTab(key.to_owned(), index));
+        Ok(())
     }
 
     /// Holds the primary button down over the centre of `key` (no release).
-    fn press(&mut self, key: &str) {
-        let p = centre(self.rect(key));
+    fn press(&mut self, key: &str) -> Result<(), String> {
+        let p = centre(self.rect(key)?);
         self.press_at(p);
+        self.expect.push(Expect::Pressed(key.to_owned()));
+        Ok(())
     }
 
-    /// Holds the primary button down on the scroll thumb of `key`.
-    fn press_thumb(&mut self, key: &str) {
-        let id = self.id(key);
+    /// Holds the primary button down on the scroll thumb of `key`: the thumb is being dragged.
+    fn press_thumb(&mut self, key: &str) -> Result<(), String> {
+        let id = self.id(key)?;
         let thumb = self
             .harness
             .layout()
             .get(&id)
             .and_then(|node| node.scroll)
             .and_then(|scroll| scroll.thumb)
-            .unwrap_or_else(|| panic!("{key:?} has no scroll thumb"));
+            .ok_or_else(|| format!("{key:?} has no scroll thumb"))?;
         self.press_at(centre(thumb));
+        self.expect.push(Expect::Pressed(key.to_owned()));
+        Ok(())
     }
 
     fn press_at(&mut self, p: Point) {
-        self.harness.hover(p);
+        self.hover_point(p);
         self.harness.send(PlatformEvent::PointerButton {
             button: PointerButton::Primary,
             state: ButtonState::Pressed,
@@ -439,32 +522,167 @@ impl Stage<'_> {
         });
     }
 
-    /// Turns the wheel `lines` lines over the centre of `key` (negative scrolls towards the end).
-    fn wheel(&mut self, key: &str, lines: f32) {
-        let p = centre(self.rect(key));
+    /// Turns the wheel `lines` lines over the centre of `key` (negative scrolls towards the end). The offset it must
+    /// reach is the current one moved by `lines` times the theme's `scroll_line_height`, clamped to the scroll range;
+    /// a wheel that would not move the view is an error.
+    fn wheel(&mut self, key: &str, lines: f32) -> Result<(), String> {
+        let id = self.id(key)?;
+        let info = self
+            .harness
+            .layout()
+            .get(&id)
+            .and_then(|node| node.scroll)
+            .ok_or_else(|| format!("{key:?} is not a scroll view"))?;
+        let step = self.harness.app().theme.typography.scroll_line_height;
+        let want = (info.offset - lines * step).clamp(0.0, info.max_offset);
+        if want == info.offset {
+            return Err(format!(
+                "a {lines} line wheel does not move {key:?} (offset {}, max {})",
+                info.offset, info.max_offset
+            ));
+        }
+        let p = centre(self.rect(key)?);
+        self.pointer_moved = true;
         self.harness.scroll_at(p, lines);
+        self.expect
+            .retain(|e| !matches!(e, Expect::Scrolled(k, _) if k == key));
+        self.expect.push(Expect::Scrolled(key.to_owned(), want));
+        Ok(())
     }
 
     /// Presses Tab until `key` has keyboard focus.
-    fn focus(&mut self, key: &str) {
-        let id = self.id(key);
-        for _ in 0..self.ids.len() {
+    fn focus(&mut self, key: &str) -> Result<(), String> {
+        let id = self.id(key)?;
+        for _ in 0..=self.ids.len() {
             if self.harness.focused() == Some(id.clone()) {
-                return;
+                self.expect.push(Expect::Focused(key.to_owned()));
+                return Ok(());
             }
             self.harness.press("Tab");
         }
-        panic!("Tab never reaches {key:?}");
+        Err(format!("Tab never reaches {key:?}"))
     }
 
-    /// Asserts that `key` already has keyboard focus (for example by a modal's initial focus).
-    fn expect_focus(&mut self, key: &str) {
-        let id = self.id(key);
-        assert_eq!(
-            self.harness.focused(),
-            Some(id),
-            "{key:?} should have focus"
-        );
+    /// Declares that `key` has keyboard focus without sending input (a modal's initial focus, focus by a press).
+    fn expect_focus(&mut self, key: &str) -> Result<(), String> {
+        self.id(key)?;
+        self.expect.push(Expect::Focused(key.to_owned()));
+        Ok(())
+    }
+
+    /// Declares the active row of the list `key`.
+    fn expect_active(&mut self, key: &str, item: &'static str) -> Result<(), String> {
+        self.id(key)?;
+        self.expect.push(Expect::ActiveItem(key.to_owned(), item));
+        Ok(())
+    }
+
+    /// Checks the state of the frame just built against what the scene declared; returns the facts checked, in a
+    /// fixed form for the manifest (`"idle"` when the scene declared nothing).
+    fn verify(&self) -> Result<String, String> {
+        let runtime = self.harness.ui_app().runtime();
+        let key_of = |id: Option<&WidgetId>| -> String {
+            id.and_then(|id| id.path().last().cloned())
+                .map_or_else(|| "nothing".to_owned(), |s| format!("{s:?}"))
+        };
+        let declared = |f: fn(&Expect) -> bool| self.expect.iter().any(f);
+        if !self.pointer_moved && runtime.hovered().is_some() {
+            return Err(format!(
+                "{} is hovered without pointer input",
+                key_of(runtime.hovered())
+            ));
+        }
+        if !declared(|e| matches!(e, Expect::Focused(_))) && runtime.focused().is_some() {
+            return Err(format!(
+                "{} has focus the scene did not declare",
+                key_of(runtime.focused())
+            ));
+        }
+        if !declared(|e| matches!(e, Expect::Pressed(_))) && runtime.capture().owner().is_some() {
+            return Err(format!(
+                "{} holds the pointer capture the scene did not declare",
+                key_of(runtime.capture().owner())
+            ));
+        }
+        let mut facts = Vec::new();
+        for expect in &self.expect {
+            let fact = match expect {
+                Expect::Hovered(key) => {
+                    let id = self.id(key)?;
+                    if runtime.hovered() != Some(&id) || !self.state(key)?.hovered {
+                        return Err(format!(
+                            "{key:?} should be hovered, {} is",
+                            key_of(runtime.hovered())
+                        ));
+                    }
+                    format!("hovered={key}")
+                }
+                Expect::HoveredTab(key, index) => {
+                    let id = self.id(key)?;
+                    let part = self.state(key)?.hover_part;
+                    if runtime.hovered() != Some(&id) || part != Some(*index) {
+                        return Err(format!(
+                            "tab {index} of {key:?} should be hovered; hovered widget {}, tab {part:?}",
+                            key_of(runtime.hovered())
+                        ));
+                    }
+                    format!("hovered={key}[tab {index}]")
+                }
+                Expect::Pressed(key) => {
+                    let id = self.id(key)?;
+                    if !self.state(key)?.pressed || runtime.capture().owner() != Some(&id) {
+                        return Err(format!(
+                            "{key:?} should be pressed and hold the pointer capture (capture: {})",
+                            key_of(runtime.capture().owner())
+                        ));
+                    }
+                    format!("pressed={key}")
+                }
+                Expect::Focused(key) => {
+                    let id = self.id(key)?;
+                    if runtime.focused() != Some(&id) || !self.state(key)?.focused {
+                        return Err(format!(
+                            "{key:?} should have focus, {} has",
+                            key_of(runtime.focused())
+                        ));
+                    }
+                    format!("focused={key}")
+                }
+                Expect::ActiveItem(key, item) => {
+                    let active = self.state(key)?.active_item.clone();
+                    if active.as_ref().map(Key::as_str) != Some(*item) {
+                        return Err(format!(
+                            "the active row of {key:?} should be {item:?}, is {active:?}"
+                        ));
+                    }
+                    format!("active_item={key}[{item}]")
+                }
+                Expect::Scrolled(key, want) => {
+                    let id = self.id(key)?;
+                    let stored = runtime.scroll_offset(&id);
+                    let applied = self
+                        .harness
+                        .layout()
+                        .get(&id)
+                        .and_then(|node| node.scroll)
+                        .map(|info| info.offset);
+                    // The applied offset is snapped to physical pixels: within half a pixel of the target.
+                    let near = |v: Option<f32>| v.is_some_and(|v| (v - want).abs() <= 0.5 / SCALE);
+                    if !near(stored) || !near(applied) {
+                        return Err(format!(
+                            "{key:?} should be scrolled to {want} dp; stored {stored:?}, drawn {applied:?}"
+                        ));
+                    }
+                    format!("scroll_offset={key}[{want} dp]")
+                }
+            };
+            facts.push(fact);
+        }
+        Ok(if facts.is_empty() {
+            "idle".to_owned()
+        } else {
+            facts.join(", ")
+        })
     }
 }
 
@@ -488,6 +706,8 @@ struct Rendered {
     width: u32,
     height: u32,
     png: Vec<u8>,
+    /// What [`Stage::verify`] checked on the frame this image draws.
+    verified_state: String,
 }
 
 /// Text system with only the bundled fonts: Be Vietnam Pro for every generic family, the symbol font as fallback.
@@ -501,37 +721,57 @@ fn text_system() -> Result<TextSystem, String> {
     Ok(text)
 }
 
+/// The themes every scene is drawn in, with their file name part, in manifest order.
+fn themes() -> [(&'static str, Theme); 2] {
+    [("light", Theme::light()), ("dark", Theme::dark())]
+}
+
+/// Runs the tree of `build` in `theme`, stages it with `drive`, builds one frame and verifies the state of that frame.
+/// Returns the harness (whose presented list is the verified frame) and the verified facts.
+fn staged(
+    build: fn() -> El,
+    theme: Theme,
+    drive: impl FnOnce(&mut Stage<'_>) -> Result<(), String>,
+) -> Result<(Harness<Preview>, String), String> {
+    let ids = resolve_ids(&build())
+        .map_err(|e| format!("ids: {e}"))?
+        .into_iter()
+        .map(|w| w.id)
+        .collect();
+    let preview = Preview { build, theme };
+    let mut harness = Harness::builder(preview, LOGICAL)
+        .scale(SCALE)
+        .measure(text_system()?)
+        .start();
+    let mut stage = Stage {
+        harness: &mut harness,
+        ids,
+        expect: Vec::new(),
+        pointer_moved: false,
+    };
+    drive(&mut stage)?;
+    stage.harness.render();
+    let verified = stage.verify()?;
+    Ok((harness, verified))
+}
+
 /// Renders every scene in both themes into `dir`, returning the images in manifest order.
 fn render_all(renderer: &mut OffscreenRenderer, dir: &Path) -> Result<Vec<Rendered>, String> {
     let mut text = text_system()?;
-    let themes = [("light", Theme::light()), ("dark", Theme::dark())];
     let mut out = Vec::new();
     for scene in SCENES {
-        for (theme_name, theme) in &themes {
+        for (theme_name, theme) in themes() {
             let name = format!("{}-{}", scene.widget, scene.state);
             let file = format!("{name}-{theme_name}@{SCALE}x.png");
-            let ids = resolve_ids(&(scene.build)())
-                .map_err(|e| format!("{name}: ids: {e}"))?
-                .into_iter()
-                .map(|w| w.id)
-                .collect();
-            let preview = Preview {
-                build: scene.build,
-                theme: *theme,
-            };
-            let mut harness = Harness::builder(preview, LOGICAL)
-                .scale(SCALE)
-                .measure(text_system()?)
-                .start();
-            (scene.stage)(&mut Stage {
-                harness: &mut harness,
-                ids,
-            });
-            let list = harness.render().clone();
+            let (harness, verified_state) =
+                staged(scene.build, theme, scene.stage).map_err(|e| format!("{file}: {e}"))?;
+            let list = harness
+                .presented()
+                .ok_or_else(|| format!("{file}: no frame presented"))?;
             let missing_before = text.stats().glyphs_missing;
             let image = renderer
                 .render(
-                    &list,
+                    list,
                     LOGICAL,
                     SCALE,
                     theme.colors.background,
@@ -558,6 +798,7 @@ fn render_all(renderer: &mut OffscreenRenderer, dir: &Path) -> Result<Vec<Render
                 width: image.width,
                 height: image.height,
                 png,
+                verified_state,
             });
         }
     }
@@ -638,7 +879,7 @@ fn manifest(images: &[Rendered], engine_rev: &str, ui_rev: &str, backend: &str) 
         let _ = write!(
             m,
             "    {{\"name\": {}, \"widget\": {}, \"state\": {}, \"theme\": {}, \"file\": {}, \"width\": {}, \
-             \"height\": {}, \"scale\": {}, \"sha256\": {}}}",
+             \"height\": {}, \"scale\": {}, \"sha256\": {}, \"verified_state\": {}}}",
             json_str(&image.name),
             json_str(image.widget),
             json_str(image.state),
@@ -648,6 +889,7 @@ fn manifest(images: &[Rendered], engine_rev: &str, ui_rev: &str, backend: &str) 
             image.height,
             SCALE,
             json_str(&sha256_hex(&image.png)),
+            json_str(&image.verified_state),
         );
         m.push_str(if i + 1 < images.len() { ",\n" } else { "\n" });
     }
@@ -861,7 +1103,9 @@ fn run() -> Result<(), String> {
         let differ: Vec<&str> = images
             .iter()
             .zip(&again)
-            .filter(|(a, b)| a.file != b.file || a.png != b.png)
+            .filter(|(a, b)| {
+                a.file != b.file || a.png != b.png || a.verified_state != b.verified_state
+            })
             .map(|(a, _)| a.file.as_str())
             .collect();
         if images.len() != again.len() || !differ.is_empty() {
@@ -871,7 +1115,7 @@ fn run() -> Result<(), String> {
             return Err("--check: second manifest differs".to_owned());
         }
         eprintln!(
-            "check: {} images byte-identical on a second pass",
+            "check: {} images byte-identical and in the same verified state on a second pass",
             images.len()
         );
     }
@@ -885,5 +1129,123 @@ fn main() -> ExitCode {
             eprintln!("gallery_render: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+// Run with `cargo test --example gallery_render --locked` (an example's tests are not part of `cargo test --workspace`).
+// None of them needs a GPU: staging and verifying use `Harness` and the bundled fonts only.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_scene_reaches_and_verifies_its_state_in_both_themes() {
+        let mut seen = Vec::new();
+        for scene in SCENES {
+            for (theme_name, theme) in themes() {
+                let (_, verified) = staged(scene.build, theme, scene.stage).unwrap_or_else(|e| {
+                    panic!("{}-{} ({theme_name}): {e}", scene.widget, scene.state)
+                });
+                seen.push((scene.widget, scene.state, verified));
+            }
+        }
+        let verified = |widget: &str, state: &str| -> Vec<&str> {
+            seen.iter()
+                .filter(|(w, s, _)| *w == widget && *s == state)
+                .map(|(_, _, v)| v.as_str())
+                .collect()
+        };
+        // Both themes verify the same facts; the facts are the declared ones.
+        assert_eq!(verified("button", "default"), ["idle", "idle"]);
+        assert_eq!(verified("button", "hover"), ["hovered=button"; 2]);
+        assert_eq!(
+            verified("button", "pressed"),
+            ["pressed=button, focused=button"; 2]
+        );
+        assert_eq!(verified("tabs", "hover"), ["hovered=tabs[tab 0]"; 2]);
+        assert_eq!(
+            verified("list", "focused"),
+            ["focused=list, active_item=list[build]"; 2]
+        );
+        assert_eq!(verified("modal", "confirm"), ["focused=cancel"; 2]);
+        let scrolled = verified("scroll", "scrolled");
+        assert!(
+            scrolled[0].starts_with("scroll_offset=scroll["),
+            "{scrolled:?}"
+        );
+        let dragging = verified("scroll", "dragging");
+        assert_eq!(dragging[0], format!("{}, pressed=scroll", scrolled[0]));
+    }
+
+    #[test]
+    fn tab_hover_is_checked_against_the_tab_under_the_pointer() {
+        let light = Theme::light();
+        // Pointer on tab 1 while the scene declares tab 0: the runtime's hover part disagrees.
+        let err = staged(tabs, light, |s| {
+            s.hover_tab("tabs", 1)?;
+            s.expect = vec![Expect::HoveredTab("tabs".to_owned(), 0)];
+            Ok(())
+        })
+        .map(|(_, v)| v)
+        .expect_err("wrong tab must fail");
+        assert!(err.contains("tab 0 of \"tabs\" should be hovered"), "{err}");
+        assert!(err.contains("Some(1)"), "{err}");
+        // A tab that does not exist is refused before any input is sent.
+        let err = staged(tabs, light, |s| s.hover_tab("tabs", 2))
+            .map(|(_, v)| v)
+            .expect_err("no tab 2");
+        assert!(err.contains("no tab 2"), "{err}");
+    }
+
+    #[test]
+    fn missing_or_undeclared_state_fails() {
+        let light = Theme::light();
+        let fails = |drive: fn(&mut Stage<'_>) -> Result<(), String>, want: &str| {
+            let err = staged(button, light, drive)
+                .map(|(_, v)| v)
+                .expect_err(want);
+            assert!(err.contains(want), "{err:?} should contain {want:?}");
+        };
+        // Declared but never reached.
+        fails(|s| s.expect_focus("button"), "should have focus");
+        fails(
+            |s| {
+                s.expect.push(Expect::Hovered("button".to_owned()));
+                Ok(())
+            },
+            "should be hovered",
+        );
+        // Reached but not declared: focus and capture nobody asked for.
+        fails(
+            |s| {
+                s.focus("button")?;
+                s.expect.clear();
+                Ok(())
+            },
+            "has focus the scene did not declare",
+        );
+        fails(
+            |s| {
+                s.press("button")?;
+                s.expect.clear();
+                s.expect_focus("button")
+            },
+            "holds the pointer capture the scene did not declare",
+        );
+        // A key the scene does not have.
+        fails(|s| s.hover("nope"), "0 widgets keyed \"nope\"");
+    }
+
+    #[test]
+    fn wheel_declares_the_offset_it_must_reach_and_refuses_a_no_op() {
+        let light = Theme::light();
+        let step = light.typography.scroll_line_height;
+        let (_, verified) = staged(scroll, light, |s| s.wheel("scroll", -1.0)).unwrap();
+        assert_eq!(verified, format!("scroll_offset=scroll[{step} dp]"));
+        // At the top, scrolling up does not move the view: nothing to show, so the stage is refused.
+        let err = staged(scroll, light, |s| s.wheel("scroll", 3.0))
+            .map(|(_, v)| v)
+            .expect_err("no-op wheel");
+        assert!(err.contains("does not move"), "{err}");
     }
 }

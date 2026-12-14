@@ -17,11 +17,23 @@ cargo run --example gallery_render --locked -- --out gallery-out [--check] [--ui
 
 Không cần cửa sổ hay GPU thật: `OffscreenRenderer` với `prefer_software` (lavapipe trên Linux).
 
+Test của ví dụ (không cần GPU; `cargo test --workspace` không chạy test của example):
+`cargo test --example gallery_render --locked` và `cargo clippy --example gallery_render --profile test --locked -- -D warnings`.
+
 ## Cách vẽ
 
 - Mỗi cảnh là một cây widget thật chạy trong `UiApp` thật qua `testing::Harness` (không cửa sổ); trạng thái được dựng bằng
   **sự kiện thật** (rê chuột, nhấn nút chính, Tab, con lăn), nên chính `dispatch` đặt hover, nhấn, focus, hàng hoạt động của
   danh sách và độ lệch cuộn. Khung `UiApp` present được vẽ bằng `OffscreenRenderer` của engine.
+- **Khẳng định trạng thái trước khi chụp.** Mỗi thao tác của cảnh khai báo trạng thái đích; dựng khung xong, chương trình
+  đọc lại trạng thái từ runtime và layout (API công khai: `UiRuntime::hovered/focused/state/scroll_offset/capture`,
+  `LayoutNode::scroll`) và **lỗi rõ** nếu thiếu: widget đang hover, tab đang hover (`WidgetState::hover_part`), nút đang
+  nhấn và giữ pointer capture, focus, hàng hoạt động của danh sách (`active_item`), độ lệch cuộn đã áp (đích = độ lệch cũ
+  − số dòng × `typography.scroll_line_height`, kẹp vào khoảng cuộn; con lăn không làm cuộn thì lỗi). Trạng thái **không**
+  được khai báo cũng là lỗi (hover khi không có sự kiện con trỏ, focus hay capture không ai yêu cầu). Toạ độ con trỏ lấy
+  từ hình học thật: tab hover nhắm tâm `TabBar::strip(...).tab_rect(i)` (cùng hình học mà hit-test và vẽ dùng), không
+  còn hằng 24 dp. Các sự thật đã kiểm ghi vào manifest ở `verified_state` (`idle` nếu cảnh không khai báo gì); `--check`
+  so cả `verified_state` của hai lượt.
 - Kích thước logic 320×180 dp, tỉ lệ 2 → mọi ảnh 640×360 px. Chủ đề `Theme::light()` và `Theme::dark()`; nền khung là
   `colors.background` của chủ đề.
 - Cảnh (widget-trạng thái): `button` default/focus/hover/pressed/disabled/tones, `label` roles, `tabs` selected/hover,
@@ -42,7 +54,7 @@ Không có timestamp, thứ tự cố định, adapter phần mềm. Ảnh chỉ
 
 ```text
 { "renderer": { engine_rev, ui_rev, backend, fonts, generated_by },
-  "images":   [ { name, widget, state, theme, file, width, height, scale, sha256 } ],
+  "images":   [ { name, widget, state, theme, file, width, height, scale, sha256, verified_state } ],
   "skipped":  [ { widget, reason } ] }
 ```
 
