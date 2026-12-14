@@ -862,11 +862,16 @@ fn target(app: &UiApp<App>, tag: &str, rng: &mut Rng) -> Point {
     }
 }
 
+/// Nhãn của đột biến "viewport bị từ chối rồi trở về" trong fuzz.
+const STALE: &str = "viewport bị từ chối";
+
 #[test]
 fn generated_bits_cover_the_minimal_bits_of_random_mutations() {
     let mut drops = Drops::default();
     let mut seen: HashMap<&'static str, (usize, usize)> = HashMap::new();
     let mut frames = 0usize;
+    // Khung trở về sau viewport bị từ chối mà hình học đổi (ca của Codex u-r2-r4 #1).
+    let mut moved_on_return = 0usize;
     for seed in 0..60u64 {
         let mut rng = Rng(7_000 + seed);
         let mut spec = Spec::random(&mut rng, 0);
@@ -889,9 +894,11 @@ fn generated_bits_cover_the_minimal_bits_of_random_mutations() {
             "seed {seed}: khung đầu mọi nút là đời mới"
         );
         for step in 0..40 {
-            // Mỗi phần tử: (sự kiện trước khung, khung không đổi?) — một đột biến mỗi khung.
+            // Mỗi phần tử: (sự kiện trước khung, khung không đổi?) — một đột biến mỗi khung. `failing` khung đầu là khung
+            // dựng lỗi (`Layout`): vẽ cây dự phòng, oracle vẫn so chúng như mọi khung đã hiện.
             let mut batches: Vec<(Vec<PlatformEvent>, bool)> = Vec::new();
-            let label = match rng.below(20) {
+            let mut failing = 0usize;
+            let label = match rng.below(21) {
                 0..=8 => {
                     let label = spec.mutate(&mut rng);
                     app.post([Msg::Set(Box::new(spec.clone()))], &mut host);
@@ -978,19 +985,67 @@ fn generated_bits_cover_the_minimal_bits_of_random_mutations() {
                     batches.push((Vec::new(), true));
                     "noop"
                 }
+                19 => {
+                    // Viewport bị từ chối (layout không áp được, khung vẽ cây dự phòng trên layout cũ), thêm 0–2 khung dự
+                    // phòng; mỗi khung dự phòng có thể kèm cuộn, hover hay focus cửa sổ; rồi trở về **đúng** viewport và
+                    // tỉ lệ cũ (Codex u-r2-r4 #1). Vị trí tính trước, trên layout hiện tại: layout không đổi tới khung
+                    // trở về.
+                    let mut stale = vec![vec![resized(Size::new(2.0e7, size.height), scale)]];
+                    for _ in 0..rng.below(3) {
+                        stale.push(Vec::new());
+                    }
+                    for events in &mut stale {
+                        if rng.chance(75) {
+                            // Cuộn chiếm một nửa: nó là đầu vào mà layout cũ không áp (độ lệch vào state).
+                            events.push(match rng.below(4) {
+                                0 | 3 => PlatformEvent::Scroll {
+                                    delta: ScrollDelta::Lines {
+                                        x: 0.0,
+                                        y: if rng.chance(70) { -3.0 } else { 3.0 },
+                                    },
+                                    position: target(&app, "scroll_view", &mut rng),
+                                },
+                                1 => PlatformEvent::PointerMoved {
+                                    position: target(&app, "button", &mut rng),
+                                },
+                                _ => {
+                                    window_focused = !window_focused;
+                                    PlatformEvent::FocusChanged(window_focused)
+                                }
+                            });
+                        }
+                    }
+                    failing = stale.len();
+                    batches.extend(stale.into_iter().map(|events| (events, false)));
+                    batches.push((vec![resized(size, scale)], false));
+                    STALE
+                }
                 _ => {
                     batches.push((Vec::new(), true));
                     "redraw"
                 }
             };
-            for (events, exact_none) in batches {
+            let last = batches.len() - 1;
+            for (k, (events, exact_none)) in batches.into_iter().enumerate() {
                 for event in events {
                     app.handle(event, &mut host);
                 }
                 app.handle(redraw(), &mut host);
-                let ctx = format!("seed {seed} bước {step} ({label})");
-                let f1 = capture(&app, &mut host, &ctx);
+                let ctx = format!("seed {seed} bước {step} ({label}, khung {k})");
+                let error = if k < failing { "layout" } else { "none" };
+                let f1 = capture_with(&app, &mut host, &ctx, error);
                 check(&f0, &f1, &ctx, exact_none);
+                // Ca của Codex u-r2-r4 #1: khung trở về đổi hình học (độ lệch cuộn đặt trên cây dự phòng được áp) trong
+                // khi viewport và tỉ lệ bằng giá trị trước khi bị từ chối.
+                if label == STALE
+                    && k == last
+                    && f1
+                        .nodes
+                        .iter()
+                        .any(|x| f0.old_of(x).is_some_and(|old| old.geometry != x.geometry))
+                {
+                    moved_on_return += 1;
+                }
                 drops.run(&f0, &f1, &mut rng, 12);
                 let changed = f1.nodes.iter().any(|n| !n.bits.is_empty());
                 let entry = seen.entry(label).or_default();
@@ -1011,6 +1066,11 @@ fn generated_bits_cover_the_minimal_bits_of_random_mutations() {
     eprintln!(
         "bỏ STRUCTURE theo nút (thử, lệch): đời mới {:?}, con đổi {:?}, khác {:?}",
         drops.structure[0], drops.structure[1], drops.structure[2]
+    );
+    eprintln!("khung trở về sau viewport bị từ chối mà hình học đổi: {moved_on_return}");
+    assert!(
+        moved_on_return > 0,
+        "fuzz chưa có khung trở về đổi hình học (Codex u-r2-r4 #1)"
     );
     // STRUCTURE của đời mới và của cha có danh sách con đổi là bit bắt buộc: bỏ nó thì mô phỏng phải lệch, dù nút khác
     // vẫn có STRUCTURE (Codex u-r2-r2 #2).
@@ -1046,6 +1106,7 @@ fn generated_bits_cover_the_minimal_bits_of_random_mutations() {
         "focus",
         "scroll",
         "window focus",
+        STALE,
     ] {
         let (n, with_bits) = seen.get(label).copied().unwrap_or_default();
         assert!(
