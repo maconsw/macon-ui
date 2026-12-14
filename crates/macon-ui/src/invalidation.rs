@@ -7,12 +7,15 @@
 //! trước bị bỏ. Bit của một node trong khung là hợp của:
 //! - lúc dựng lại, bước áp `reconcile` so phần tử cũ và mới của mỗi node **giữ đời** bằng hàm phân loại nông (node mới
 //!   hay bị đặt lại nhận `STRUCTURE | LAYOUT | PAINT`; node bị gỡ được ghi lại theo `NodeId` của đời vừa kết thúc);
-//! - ngay trước khi vẽ: `WidgetState` so với state **đã vẽ ở khung trước** (`classify_state`), các thay đổi môi
-//!   trường so với khung trước (`classify_env`: theme, viewport, `scale_factor`, thế hệ chữ) cho **mọi** node, và
-//!   focus của cửa sổ đổi cho node đang focus (`PAINT`, vòng focus).
+//! - ngay trước khi vẽ, so với lần vẽ **thành công** gần nhất (mốc "đã vẽ", chỉ chốt **sau** khi lần vẽ của khung
+//!   thành công): `WidgetState` (`classify_state`), các thay đổi môi trường (`classify_env`: theme, viewport,
+//!   `scale_factor`, thế hệ chữ) cho **mọi** node, focus của cửa sổ đổi cho node đang focus (`PAINT`, vòng focus), và
+//!   khung chữ của ô nhập mà lần vẽ này dùng (độ lệch cuộn ngang, pha nhấp nháy của con trỏ: `PAINT` cho ô đó). Chưa có
+//!   lần vẽ thành công nào làm mốc (khung đầu, hay lần vẽ trước lỗi) thì mọi node nhận `STRUCTURE | LAYOUT | PAINT`.
 //!
 //! Bit được lưu trong nút arena (`NodeId`) và đếm ở `UiFrameStats::bit_counts`. **Chưa có pha nào dùng bit để bỏ
-//! việc**: `UiApp` vẫn layout và vẽ cả cây mỗi khung (hành vi ngoài không đổi). U-R3 mới có cờ bẩn và lan truyền.
+//! việc** (hành vi ngoài không đổi): mỗi `RedrawRequested` vẫn vẽ cả cây; layout cả cây chạy khi dựng lại `view` hoặc
+//! khi có yêu cầu layout lại (cuộn), như trước. U-R3 mới có cờ bẩn và lan truyền.
 //!
 //! # Các bit ([`Invalidation`])
 //!
