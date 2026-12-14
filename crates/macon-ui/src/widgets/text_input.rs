@@ -445,7 +445,7 @@ impl<M: TextMeasure> CaretMetrics for MeasureCaret<M> {
 const SEGMENT_GRAPHEMES: usize = 32;
 
 /// `style` không ngắt dòng.
-fn single_line(style: &TextStyle) -> TextStyle {
+pub(crate) fn single_line(style: &TextStyle) -> TextStyle {
     let mut style = *style;
     style.max_width = None;
     style

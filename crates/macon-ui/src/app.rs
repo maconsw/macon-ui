@@ -49,8 +49,8 @@ use crate::widgets::list::{self, RowTexts};
 use crate::widgets::scroll::{self, ScrollIntent};
 use crate::widgets::tabs::TabFrames;
 use crate::widgets::text_input::{
-    self, CachedMeasureCaret, CaretBlink, CaretMetrics, FrameInput, SegmentWidths, TextEvent,
-    TextFrame, TextFrames,
+    self, CachedMeasureCaret, CaretBlink, CaretMetrics, CaretStops, FrameInput, SegmentWidths,
+    TextEvent, TextFrame, TextFrames, single_line,
 };
 
 /// Experimental: Môi trường mà UI chạy trong đó. `Context` của engine cài trait này (mỗi hàm uỷ quyền
@@ -478,6 +478,27 @@ fn with_caret_metrics<R>(
         cache,
         generation,
     })
+}
+
+/// Nguồn số đo của hàng danh sách trên host ([`list::RowHost`], quy tắc duy nhất ở đó): bề rộng **liền chuỗi** từ
+/// [`UiHost::measure_text`] của chính chuỗi (một dòng); bảng vị trí con trỏ, chỉ để đề xuất chỗ cắt, qua
+/// [`with_caret_metrics`] (cùng bản đo và bộ nhớ đoạn với ô nhập).
+struct HostRows<'a> {
+    host: &'a mut dyn UiHost,
+    cache: &'a mut SegmentWidths,
+    generation: u64,
+}
+
+impl list::RowHost for HostRows<'_> {
+    fn caret_stops(&mut self, text: &str, style: &TextStyle) -> CaretStops {
+        with_caret_metrics(&mut *self.host, self.cache, self.generation, |metrics| {
+            CaretStops::measure(metrics, text, style)
+        })
+    }
+
+    fn text_width(&mut self, text: &str, style: &TextStyle) -> f32 {
+        self.host.measure_text(text, &single_line(style)).width
+    }
 }
 
 /// Layout `tree`, chốt state phụ thuộc layout và dựng chỉ mục input của **một** khung: dùng chung cho `rebuild` (cây
@@ -1351,8 +1372,9 @@ where
     }
 
     /// Ngay trước khi vẽ: hình học của mọi hàng danh sách thấy được (`list::measure_rows`), cùng scale với lần vẽ, đo mọi
-    /// chuỗi nó cần bằng **cùng** bản đo con trỏ với ô nhập (`with_caret_metrics`), khoá theo thế hệ chữ và scale của UI.
-    /// Chuỗi đã có không được đo lại; vẽ dùng đúng hình học này.
+    /// chuỗi nó cần bằng host ([`HostRows`]: bề rộng liền chuỗi từ `UiHost::measure_text`, bảng vị trí con trỏ từ **cùng**
+    /// bản đo con trỏ với ô nhập), khoá theo thế hệ chữ và scale của UI. Chuỗi đã có không được đo lại; vẽ dùng đúng hình
+    /// học này.
     fn measure_list_rows(&mut self, host: &mut dyn UiHost) {
         let Some(tree) = &self.tree else {
             return;
@@ -1360,12 +1382,12 @@ where
         let (layout, theme, texts) = (&self.layout, &self.theme, &mut self.row_texts);
         let scale = self.scale;
         texts.begin(self.text_generation, scale);
-        with_caret_metrics(
+        let mut rows = HostRows {
             host,
-            &mut self.segment_widths,
-            self.text_generation,
-            |metrics| list::measure_rows(tree, layout, (theme, scale), texts, metrics),
-        );
+            cache: &mut self.segment_widths,
+            generation: self.text_generation,
+        };
+        list::measure_rows(tree, layout, (theme, scale), texts, &mut rows);
         texts.finish();
     }
 
