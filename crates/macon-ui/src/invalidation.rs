@@ -48,6 +48,10 @@
 //! | `TabBar`: số tab, khoá hoặc thứ tự tab đổi; `min_width`, `max_width` | `LAYOUT \| PAINT` (hình học các tab trong node đổi; không phải `STRUCTURE`: tab không có `WidgetId` riêng) |
 //! | `TabBar.selected`; `Tab.label`, `Tab.status` (cả huy hiệu), `Tab.on_close`: `Some` ↔ `None` | `PAINT` (bề rộng tab không phụ thuộc nhãn hay huy hiệu) |
 //! | `Tab.on_select`, `Tab.on_close`: giá trị `Msg` khác | không bit nào (như `Button.on_press`) |
+//! | `TextInput.value`, `TextInput.max_len` khi chữ **hiển thị** (`display_value`: loại ký tự điều khiển, cắt theo `max_len`) đổi; `TextInput.placeholder` | `PAINT` (bề rộng ô không theo chữ: layout không đọc chúng) |
+//! | `TextInput.value`, `max_len` mà chữ hiển thị không đổi (`max_len` 2 → `None` với `value = "ab"`) | không bit nào (cả hai đường vẽ chỉ đọc chữ hiển thị) |
+//! | `TextInput.on_change` (closure khác), `on_submit`, `on_cancel` (`Some` ↔ `None` hay giá trị khác) | không bit nào (chỉ dispatch đọc) |
+//! | `WidgetState.edit`, `WidgetState.text_scroll_x` | `PAINT` (chữ, con trỏ, vùng chọn, preedit, cuộn ngang trong ô; layout không đọc) |
 //! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
 //! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |
 //! | `list`: số hàng, khoá hoặc thứ tự hàng đổi (thu/mở nhóm, thêm/xoá mục) | `STRUCTURE` trên node `list` (hàng là node có `WidgetId` theo khoá, H6) |
@@ -150,13 +154,18 @@
 //!
 //! # Chi phí
 //!
-//! Phân loại một cặp node không cấp phát (chỉ so sánh, không có `Vec`/`String`/`Box`): O(số con) cho so khoá
-//! con cộng O(độ dài chữ) khi nhãn có chữ; mọi thuộc tính còn lại là O(1) mỗi trường. **Ngoại lệ `TabBar`:** một
-//! node chứa cả danh sách tab (tab không phải node), nên một cặp `TabBar` tốn O(T + Bₜ) với T là số tab của cặp
+//! Phân loại một cặp node không cấp phát (chỉ so sánh, không có `Vec`/`String`/`Box`), **trừ `TextInput`** (dưới):
+//! O(số con) cho so khoá con cộng O(độ dài chữ) khi nhãn có chữ; mọi thuộc tính còn lại là O(1) mỗi trường.
+//! **Ngoại lệ `TextInput`:** chữ được so là chữ **hiển thị** của mỗi bên (`TextInput::display_value`, quy tắc duy nhất
+//! `text_edit::normalized`), O(độ dài `value`) mỗi bên (quét ký tự điều khiển, đếm grapheme khi có `max_len`). Nó mượn
+//! `value` khi không có gì để loại (cắt theo `max_len` cũng chỉ mượn một lát), và **cấp phát một `String`** cho bên nào
+//! có ký tự điều khiển (`"a\nb"`), vì phải so chữ đã loại chúng. Không chuẩn hoá sẵn lúc dựng `TextInput`: `value()`
+//! công khai trả đúng chuỗi app đưa vào, và chuẩn hoá ở `view` sẽ tốn mỗi lần dựng thay vì chỉ khi so.
+//! **Ngoại lệ `TabBar`:** một node chứa cả danh sách tab (tab không phải node), nên một cặp `TabBar` tốn O(T + Bₜ) với T là số tab của cặp
 //! (lấy `min` của hai bên, cộng một phép so độ dài) và Bₜ là tổng số byte được so của các tab ghép cặp: khoá, nhãn,
 //! chữ ngắn và `label` của huy hiệu (so `==` dừng ở byte khác đầu tiên, nên Bₜ là chặn trên); một thanh 100.000
 //! tab là 100.000 lần so tab dù thanh chỉ là một node. Cả cây là O(N + T + B) với N là số node, T là tổng số tab
-//! của mọi `TabBar` và B là tổng số byte chữ được so (`Label.text`, `Button.label`, cùng Bₜ); chỉ khi độ dài chữ
+//! của mọi `TabBar` và B là tổng số byte chữ được so (`Label.text`, `Button.label`, `value` của `TextInput`, cùng Bₜ); chỉ khi độ dài chữ
 //! mỗi node và số tab mỗi thanh bị chặn thì mới là O(N) theo số node. Số đo thật ở
 //! `docs/research/ui-invalidation.md` (chưa có kịch bản `TabBar`).
 
@@ -167,6 +176,7 @@ use crate::widgets::canvas::Canvas;
 use crate::widgets::list::{ListEntry, ListHeader, ListItem};
 use crate::widgets::modal::Placement;
 use crate::widgets::tabs::{Tab, TabBar};
+use crate::widgets::text_input::TextInput;
 use core::fmt;
 use core::ops::{BitOr, BitOrAssign};
 
@@ -309,6 +319,11 @@ struct KindFacts<'a, Msg> {
     focusable: Option<bool>,
     /// Dữ liệu tab của `TabBar`; so bằng [`classify_tab_bar`].
     tab_bar: Option<&'a TabBar<Msg>>,
+    /// Chữ vẽ trong ô nhập văn bản: chữ **hiển thị** (`TextInput::display_value`: `value` đã qua `text_edit::single_line_text`
+    /// và cắt theo `max_len`, đúng chữ mà cả hai đường vẽ dùng) và `placeholder` (đã một dòng từ lúc dựng); đổi ⇒ `PAINT`
+    /// (layout không đọc). `Cow`: mượn `value` trừ khi nó có ký tự điều khiển hay ngắt dòng (khi đó là chuỗi đã loại
+    /// chúng, cấp phát: mục "Chi phí").
+    input_text: Option<(std::borrow::Cow<'a, str>, &'a str)>,
     /// Dữ liệu của một hàng danh sách; so bằng [`classify_list_entry`].
     list_entry: Option<&'a ListEntry<Msg>>,
 }
@@ -323,6 +338,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             paint_key: None,
             focusable: None,
             tab_bar: None,
+            input_text: None,
             list_entry: None,
         },
         ElementKind::Button { label, on_press } => KindFacts {
@@ -333,6 +349,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             paint_key: None,
             focusable: None,
             tab_bar: None,
+            input_text: None,
             list_entry: None,
         },
         ElementKind::TabBar(bar) => KindFacts {
@@ -343,6 +360,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             paint_key: None,
             focusable: None,
             tab_bar: Some(bar),
+            input_text: None,
             list_entry: None,
         },
         ElementKind::ListEntry(entry) => KindFacts {
@@ -353,6 +371,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             paint_key: None,
             focusable: None,
             tab_bar: None,
+            input_text: None,
             list_entry: Some(entry),
         },
         ElementKind::Panel
@@ -368,6 +387,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             paint_key: None,
             focusable: None,
             tab_bar: None,
+            input_text: None,
             list_entry: None,
         },
         ElementKind::Modal {
@@ -386,6 +406,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             paint_key: None,
             focusable: None,
             tab_bar: None,
+            input_text: None,
             list_entry: None,
         },
         ElementKind::Canvas { canvas } => {
@@ -410,6 +431,33 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 paint_key: Some(*paint_key),
                 focusable: Some(canvas.is_focusable()),
                 tab_bar: None,
+                input_text: None,
+                list_entry: None,
+            }
+        }
+        ElementKind::TextInput(input) => {
+            // Destructure đủ: thêm trường vào `TextInput` thì phải quyết nó vào ô nào. `on_change` là `Callback` (so địa
+            // chỉ, mỗi `view` một closure mới) nên không cho bit; `on_submit`/`on_cancel` chỉ đổi phím ô giữ (dispatch).
+            // `value` và `max_len` vào bit qua chữ **hiển thị** (`display_value`): đường `paint` công khai vẽ đúng chữ đó, nên
+            // đổi giới hạn mà chữ hiển thị đổi (`abcd`: 2 → 3 cho `ab` → `abc`) là `PAINT`, không đổi chữ hiển thị thì
+            // không bit nào. Ô cao cố định, rộng theo `Length`: không bao giờ `LAYOUT`.
+            let TextInput {
+                value: _,
+                on_change: _,
+                on_submit: _,
+                on_cancel: _,
+                placeholder,
+                max_len: _,
+            } = input;
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: Some((input.display_value(), placeholder)),
                 list_entry: None,
             }
         }
@@ -428,7 +476,11 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
     if old.placement != new.placement {
         bits |= Invalidation::LAYOUT;
     }
-    if old.scrim != new.scrim || old.paint_key != new.paint_key || old.focusable != new.focusable {
+    if old.scrim != new.scrim
+        || old.paint_key != new.paint_key
+        || old.focusable != new.focusable
+        || old.input_text != new.input_text
+    {
         bits |= Invalidation::PAINT;
     }
     // `tag` bằng nhau (tiền điều kiện của `classify`) nên hai bên cùng là `TabBar` hoặc cùng không.
@@ -722,7 +774,8 @@ fn classify_interaction(old: &InteractionProps, new: &InteractionProps) -> Inval
 /// `scroll_offset` cho `LAYOUT | PAINT` (con dời vị trí, không đo lại chữ; **và** là đầu vào vẽ của chính node,
 /// ví dụ dải tab của `TabBar`); `hovered`, `pressed` và `focused` cho `PAINT` (lớp trạng thái của nút, vòng
 /// focus; layout không đọc chúng); `hover_part` cho `PAINT` (tab dưới con trỏ của `TabBar`: lớp hover và nút đóng).
-/// `classify_state` không biết `tag`, nên `LAYOUT | PAINT` là siêu tập an toàn cho cả `ScrollView` lẫn `TabBar`.
+/// `classify_state` không biết `tag`, nên `LAYOUT | PAINT` là siêu tập an toàn cho cả `ScrollView` lẫn `TabBar`. `edit` và
+/// `text_scroll_x` (U8b) cho `PAINT`: chữ, con trỏ, vùng chọn, preedit và cuộn ngang nằm trong rect của ô, layout không đọc.
 // Chưa có người gọi ngoài test cho tới U-R3 (setter state đánh dấu bit).
 #[allow(dead_code, reason = "hợp đồng của U-R2a; U-R3 gọi trong setter state")]
 pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidation {
@@ -732,6 +785,8 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         pressed: old_pressed,
         focused: old_focused,
         hover_part: old_part,
+        edit: old_edit,
+        text_scroll_x: old_text_scroll,
         active_item: old_active,
     } = old;
     let WidgetState {
@@ -740,6 +795,8 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         pressed: new_pressed,
         focused: new_focused,
         hover_part: new_part,
+        edit: new_edit,
+        text_scroll_x: new_text_scroll,
         active_item: new_active,
     } = new;
     let mut bits = Invalidation::NONE;
@@ -750,6 +807,8 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         || old_pressed != new_pressed
         || old_focused != new_focused
         || old_part != new_part
+        || old_edit != new_edit
+        || old_text_scroll != new_text_scroll
         || old_active != new_active
     {
         bits |= Invalidation::PAINT;
@@ -766,6 +825,7 @@ mod tests {
     use crate::engine::input::CursorIcon;
     use crate::icons::Icon;
     use crate::layouts::{Align, Insets, Justify, Length};
+    use crate::text_edit::TextEditState;
     use crate::themes::ColorRole;
     use crate::widgets::tabs::StatusBadge;
     use std::collections::BTreeSet;
@@ -970,9 +1030,15 @@ mod tests {
             modal(Placement::Center, true),
             Element::canvas(canvas()),
             Element::tab_bar(tab_bar(&["a", "b"])),
+            text_input(|t| t),
             Element::list(list_view(false)),
             list_entry_el(item_entry("a")),
         ]
+    }
+
+    /// Ô nhập văn bản (`value` "v", `on_change` mới mỗi lần gọi), sửa bằng `f`.
+    fn text_input(f: impl FnOnce(TextInput<Msg>) -> TextInput<Msg>) -> El {
+        Element::text_input(f(TextInput::new("v", |_| Msg::A)))
     }
 
     /// Tên các trường của từng biến thể; destructure đầy đủ nên thêm biến thể/trường mà không cập nhật đây thì
@@ -1029,6 +1095,24 @@ mod tests {
                     "kind.tab_bar.selected",
                     "kind.tab_bar.min_width",
                     "kind.tab_bar.max_width",
+                ]
+            }
+            ElementKind::TextInput(input) => {
+                let TextInput {
+                    value: _,
+                    on_change: _,
+                    on_submit: _,
+                    on_cancel: _,
+                    placeholder: _,
+                    max_len: _,
+                } = input;
+                &[
+                    "kind.text_input.value",
+                    "kind.text_input.on_change",
+                    "kind.text_input.on_submit",
+                    "kind.text_input.on_cancel",
+                    "kind.text_input.placeholder",
+                    "kind.text_input.max_len",
                 ]
             }
             ElementKind::ListEntry(entry) => match entry {
@@ -1136,13 +1220,15 @@ mod tests {
         ]
     }
 
-    fn state_fields(state: &WidgetState) -> [&'static str; 6] {
+    fn state_fields(state: &WidgetState) -> [&'static str; 8] {
         let WidgetState {
             scroll_offset: _,
             hovered: _,
             pressed: _,
             focused: _,
             hover_part: _,
+            edit: _,
+            text_scroll_x: _,
             active_item: _,
         } = state;
         [
@@ -1151,6 +1237,8 @@ mod tests {
             "state.pressed",
             "state.focused",
             "state.hover_part",
+            "state.edit",
+            "state.text_scroll_x",
             "state.active_item",
         ]
     }
@@ -1421,6 +1509,77 @@ mod tests {
                 modal_with(|m| m.initial_focus("cancel")),
                 NONE,
             ),
+            // Ô nhập văn bản: chữ vẽ đổi là `PAINT` (bề rộng ô không theo chữ); closure, phím giữ, giới hạn thì không bit.
+            row(
+                "kind.text_input.value",
+                text_input(|t| t),
+                Element::text_input(TextInput::new("khác", |_| Msg::A)),
+                PAINT,
+            ),
+            row(
+                "kind.text_input.value",
+                text_input(|t| t),
+                Element::text_input(TextInput::new("", |_| Msg::A)),
+                PAINT,
+            ),
+            row(
+                "kind.text_input.placeholder",
+                text_input(|t| t),
+                text_input(|t| t.placeholder("Tên")),
+                PAINT,
+            ),
+            row(
+                "kind.text_input.on_change",
+                text_input(|t| t),
+                text_input(|t| t),
+                NONE,
+            ),
+            row(
+                "kind.text_input.on_submit",
+                text_input(|t| t),
+                text_input(|t| t.on_submit(Msg::A)),
+                NONE,
+            ),
+            row(
+                "kind.text_input.on_submit",
+                text_input(|t| t.on_submit(Msg::A)),
+                text_input(|t| t.on_submit(Msg::B)),
+                NONE,
+            ),
+            row(
+                "kind.text_input.on_cancel",
+                text_input(|t| t),
+                text_input(|t| t.on_cancel(Msg::B)),
+                NONE,
+            ),
+            // `max_len` không cắt `"v"`: chữ hiển thị không đổi, không bit nào.
+            row(
+                "kind.text_input.max_len",
+                text_input(|t| t),
+                text_input(|t| t.max_len(3)),
+                NONE,
+            ),
+            // Codex u8b-r4: cùng `value = "abcd"`, giới hạn 2 → 3 đổi chữ hiển thị `ab` → `abc` (đường `paint` công khai
+            // vẽ đúng chữ đó): `PAINT`.
+            row(
+                "kind.text_input.max_len",
+                Element::text_input(TextInput::new("abcd", |_| Msg::A).max_len(2)),
+                Element::text_input(TextInput::new("abcd", |_| Msg::A).max_len(3)),
+                PAINT,
+            ),
+            row(
+                "kind.text_input.max_len",
+                Element::text_input(TextInput::new("abcd", |_| Msg::A).max_len(2)),
+                Element::text_input(TextInput::new("abcd", |_| Msg::A)),
+                PAINT,
+            ),
+            // Giá trị khác mà chữ hiển thị như nhau (ký tự điều khiển bị loại): không bit nào.
+            row(
+                "kind.text_input.value",
+                Element::text_input(TextInput::new("ab", |_| Msg::A)),
+                Element::text_input(TextInput::new("a\nb", |_| Msg::A)),
+                NONE,
+            ),
         ]
     }
 
@@ -1638,6 +1797,32 @@ mod tests {
             ),
             row("style.tone", base(), base().tone(Tone::Danger), PAINT),
             row("style.disabled", base(), base().disabled(true), PAINT),
+            // Ô nhập văn bản: màu chữ, con trỏ, vùng chọn, viền theo nền hiệu lực và `color`, nên đổi `surface`/`color`
+            // của chính ô phải có `PAINT` như `Label` (sửa r1 của U8b).
+            row(
+                "style.color",
+                text_input(|t| t),
+                text_input(|t| t).color(ColorRole::Error),
+                PAINT,
+            ),
+            row(
+                "style.color",
+                text_input(|t| t).color(ColorRole::Primary),
+                text_input(|t| t).color(ColorRole::Error),
+                PAINT,
+            ),
+            row(
+                "style.surface",
+                text_input(|t| t),
+                text_input(|t| t).surface(SurfaceRole::Primary),
+                PAINT,
+            ),
+            row(
+                "style.surface",
+                text_input(|t| t).surface(SurfaceRole::Primary),
+                text_input(|t| t).surface(SurfaceRole::Surface),
+                PAINT,
+            ),
         ]
     }
 
@@ -1998,7 +2183,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 12, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 13, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };
@@ -2051,7 +2236,18 @@ mod tests {
             pressed,
             focused,
             hover_part: None,
+            edit: None,
+            text_scroll_x: 0.0,
             active_item: None,
+        }
+    }
+
+    /// Ô nhập đang focus với state soạn thảo `edit` và độ lệch cuộn ngang `x`.
+    fn editing(edit: Option<crate::text_edit::TextEditState>, x: f32) -> WidgetState {
+        WidgetState {
+            edit,
+            text_scroll_x: x,
+            ..st(0.0, false, false, true)
         }
     }
 
@@ -2143,7 +2339,41 @@ mod tests {
                 },
                 LAYOUT | PAINT,
             ),
+            // Ô nhập văn bản: chữ, con trỏ, vùng chọn, preedit, cuộn ngang chỉ vẽ lại.
+            (
+                "state.edit",
+                editing(None, 0.0),
+                editing(Some(TextEditState::new("a")), 0.0),
+                PAINT,
+            ),
+            (
+                "state.edit",
+                editing(Some(TextEditState::new("ab")), 0.0),
+                editing(Some(moved(TextEditState::new("ab"))), 0.0),
+                PAINT,
+            ),
+            (
+                "state.text_scroll_x",
+                editing(None, 0.0),
+                editing(None, 12.5),
+                PAINT,
+            ),
+            (
+                "state.text_scroll_x",
+                editing(None, f32::NAN),
+                editing(None, f32::NAN),
+                PAINT,
+            ),
         ]
+    }
+
+    /// `state` với con trỏ lùi một grapheme (chỉ con trỏ đổi, chuỗi giữ nguyên).
+    fn moved(mut state: TextEditState) -> TextEditState {
+        state.apply(crate::text_edit::EditCommand::Move {
+            motion: crate::text_edit::Motion::Left,
+            select: false,
+        });
+        state
     }
 
     #[test]
@@ -2165,6 +2395,14 @@ mod tests {
         // Không trường nào của state đổi hình học ngoài cuộn: `focused` không bao giờ cho `LAYOUT`.
         assert!(!classify_state(&s, &st(0.0, false, false, true)).intersects(LAYOUT));
         assert!(!classify_state(&on_tab(None), &on_tab(Some(3))).intersects(LAYOUT));
+        assert!(
+            !classify_state(
+                &editing(None, 0.0),
+                &editing(Some(TextEditState::new("x")), 9.0)
+            )
+            .intersects(LAYOUT),
+            "soạn thảo không bao giờ đổi hình học"
+        );
     }
 
     // -----------------------------------------------------------------------------------------

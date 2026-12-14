@@ -12,6 +12,7 @@ use crate::engine::platform::{PlatformEvent, RedrawMode};
 use crate::engine::scheduler::{Proxy, Scheduler, TimerId};
 use crate::engine::text::TextStyle;
 use crate::layouts::{FixedAdvanceMeasure, TextMeasure};
+use crate::widgets::text_input::CaretMetrics;
 
 /// Experimental: Một hẹn giờ đã đến hạn khi [`FakeHost::advance`] chạy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +32,9 @@ pub enum FiredTimer {
 /// luôn `None` (engine không cho dựng `Proxy` từ ngoài).
 pub struct FakeHost {
     measure: Box<dyn TextMeasure>,
+    caret: Option<Box<dyn CaretMetrics>>,
+    /// Thế hệ chữ trả ở [`UiHost::text_generation`]: tăng mỗi lần bản đo chữ hay bản đo con trỏ đổi.
+    text_generation: u64,
     now: Instant,
     scheduler: Scheduler,
     kinds: HashMap<TimerId, bool>,
@@ -52,6 +56,8 @@ impl FakeHost {
     pub fn with_measure(m: impl TextMeasure + 'static) -> Self {
         Self {
             measure: Box::new(m),
+            caret: None,
+            text_generation: 0,
             now: Instant::now(),
             scheduler: Scheduler::new(),
             kinds: HashMap::new(),
@@ -64,9 +70,25 @@ impl FakeHost {
         }
     }
 
-    /// Đổi bản đo chữ, giữ nguyên mọi trạng thái khác (hẹn giờ, vùng IME, con trỏ...).
+    /// Đổi bản đo chữ, giữ nguyên mọi trạng thái khác (hẹn giờ, vùng IME, con trỏ...). Thế hệ chữ tăng (kết quả đo
+    /// có thể khác cho cùng chuỗi), như [`FakeHost::set_caret_metrics`].
     pub(crate) fn set_measure(&mut self, m: impl TextMeasure + 'static) {
         self.measure = Box::new(m);
+        self.bump_text_generation();
+    }
+
+    /// Experimental: Đặt bản đo con trỏ mà host trả ở [`UiHost::caret_metrics`] (mặc định không có: `UiApp` đo bằng
+    /// [`MeasureCaret`](crate::widgets::text_input::MeasureCaret) trên bản đo chữ của host). Đặt được bất kỳ lúc nào: thế
+    /// hệ chữ của host ([`UiHost::text_generation`]) tăng, nên `UiApp` không dùng lại bảng vị trí con trỏ đã đo bằng bản
+    /// đo cũ (Codex u8b-r6 #2) mà đo lại ở khung kế.
+    pub fn set_caret_metrics(&mut self, metrics: impl CaretMetrics + 'static) {
+        self.caret = Some(Box::new(metrics));
+        self.bump_text_generation();
+    }
+
+    /// Bản đo (chữ hay con trỏ) vừa đổi: mọi kết quả đo đã nhớ theo thế hệ chữ cũ hết hiệu lực.
+    fn bump_text_generation(&mut self) {
+        self.text_generation = self.text_generation.wrapping_add(1);
     }
 
     /// Experimental: Thời điểm ảo hiện tại.
@@ -184,6 +206,7 @@ impl std::fmt::Debug for FakeHost {
             .field("pending_timers", &self.scheduler.len())
             .field("pending_draw", &self.pending_draw.is_some())
             .field("cursor", &self.cursor)
+            .field("caret_metrics", &self.caret.is_some())
             .field("ime_area", &self.ime_area)
             .field("redraw_requested", &self.redraw_requested)
             .field("exited", &self.exited)
@@ -260,5 +283,16 @@ impl UiHost for FakeHost {
 
     fn exit(&mut self) {
         self.exited = true;
+    }
+
+    fn text_generation(&self) -> u64 {
+        self.text_generation
+    }
+
+    fn caret_metrics(&mut self) -> Option<&mut dyn CaretMetrics> {
+        match &mut self.caret {
+            Some(metrics) => Some(metrics.as_mut() as &mut dyn CaretMetrics),
+            None => None,
+        }
     }
 }

@@ -1,0 +1,9 @@
+rect 0.00,0.00 400.00x300.00 fill=#FAFAFAFF r=0.00 border=none
+rect 0.00,0.00 200.00x32.00 fill=#FFFFFFFF r=4.00 border=1.00/#767676FF
+clip 8.00,0.00 184.00x32.00
+  rect 71.00,7.00 21.00x17.50 fill=#BBD6FBFF r=0.00 border=none
+  text 8.00,7.00 "xin chào bạn" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  rect 71.00,7.00 1.00x17.50 fill=#1C1C1CFF r=0.00 border=none
+rect 0.00,32.00 38.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+text 12.00,39.00 "OK" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect -2.00,-2.00 204.00x36.00 fill=#00000000 r=6.00 border=2.00/#1A56DBFF

@@ -20,17 +20,16 @@
 //! nhận phần của nó qua bộ nhận riêng (`Canvas::on_event`), không qua `on_platform_event`.
 //! Chưa hỗ trợ đổi tiêu đề cửa sổ (chờ `set_title` ở engine).
 
-use std::collections::HashSet;
 use std::fmt;
 use std::time::Duration;
 
 use crate::components::Element;
 use crate::dispatch::{
-    self, CanvasInput, Env, FocusIndex, InputIndex, InputState, PendingSizes, Routed,
+    self, CanvasInput, Env, FocusIndex, InputIndex, InputState, PendingSizes, Routed, UiTimers,
 };
 use crate::engine::Error;
 use crate::engine::display_list::DisplayList;
-use crate::engine::geometry::{Rect, Size};
+use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{ButtonState, CursorIcon};
 use crate::engine::platform::{self, App, Context, PlatformEvent, RedrawMode, WindowConfig};
 use crate::engine::scheduler::{Proxy, TimerId};
@@ -45,6 +44,10 @@ use crate::themes::Theme;
 use crate::widgets::canvas::{ClickStep, NoTimers};
 use crate::widgets::scroll::{self, ScrollIntent};
 use crate::widgets::tabs::TabFrames;
+use crate::widgets::text_input::{
+    self, CachedMeasureCaret, CaretBlink, CaretMetrics, FrameInput, SegmentWidths, TextEvent,
+    TextFrame, TextFrames,
+};
 
 /// Experimental: Môi trường mà UI chạy trong đó. `Context` của engine cài trait này (mỗi hàm uỷ quyền
 /// một dòng); [`FakeHost`](crate::testing::FakeHost) là bản giả cho test.
@@ -61,6 +64,12 @@ pub trait UiHost {
     /// Hẹn một `PlatformEvent::Timer(id)` sau `delay` (một lần).
     fn set_timer_after(&mut self, delay: Duration) -> Result<TimerId, Error>;
     /// Huỷ hẹn giờ chưa bắn; `false` nếu id lạ, đã bắn hoặc đã huỷ.
+    ///
+    /// Hợp đồng mà `UiApp` dựa vào (như `Context` của engine được ghim): `TimerId` không tái dùng trong một host, và với
+    /// hẹn **báo** do chính host này cấp, chưa từng huỷ, `false` nghĩa là hẹn đã bắn và `PlatformEvent::Timer(id)` của nó
+    /// **sẽ** được giao đúng một lần (trừ khi vòng lặp kết thúc trước). Engine lấy cả lô hẹn đến hạn khỏi hàng đợi rồi mới
+    /// giao từng `Timer`, nên huỷ một hẹn cùng lô trong lúc xử lý sự kiện trước nó trả `false`. `UiApp` nhớ hẹn nội bộ đã
+    /// huỷ mà không được xác nhận tới khi sự kiện đó tới, để tiêu thụ nó (không tới app).
     fn cancel_timer(&mut self, id: TimerId) -> bool;
     /// Đổi chế độ vẽ.
     fn set_redraw_mode(&mut self, mode: RedrawMode);
@@ -78,9 +87,19 @@ pub trait UiHost {
     /// Thế hệ chữ của host (`Context::text_generation` của engine): giá trị **không trong suốt**, chỉ để so bằng/khác
     /// với lần đọc trước của cùng một host; đổi nghĩa là font hoặc họ generic đã đổi. `UiApp` đọc nó một lần mỗi sự
     /// kiện ([`UiApp::handle`]) và đưa vào khoá của canvas (K6, [`PaintInput::text_generation`]). Mặc định 0 (host
-    /// không đổi được font, như `FakeHost`).
+    /// không đổi được font). Host mà kết quả đo chữ hay đo con trỏ ([`UiHost::measure_text`], [`UiHost::caret_metrics`])
+    /// có thể đổi cho cùng chuỗi và kiểu chữ **phải** đổi giá trị này khi đó: `UiApp` chỉ đo lại theo nó (bảng vị trí con
+    /// trỏ của ô nhập được dùng lại khi chữ, kiểu chữ và thế hệ chữ không đổi). `FakeHost` tăng nó mỗi lần đổi bản đo.
     fn text_generation(&self) -> u64 {
         0
+    }
+    /// Đo vị trí con trỏ của ô nhập văn bản ([`TextInput`](crate::widgets::text_input::TextInput)) bằng bố cục chữ riêng
+    /// của host (một bố cục mỗi chuỗi, đọc vị trí con trỏ tại mọi ranh giới grapheme). Mặc định `None`: `UiApp` đo theo
+    /// đoạn như [`MeasureCaret`](crate::widgets::text_input::MeasureCaret) trên [`UiHost::measure_text`], có nhớ bề rộng
+    /// đoạn đã đo. `Context` của engine được ghim dùng mặc định (`Context` chưa có API bố cục chữ). Kết quả được dùng lại
+    /// giữa các khung khi chữ, kiểu chữ và [`UiHost::text_generation`] không đổi: đổi bản đo thì đổi cả thế hệ chữ.
+    fn caret_metrics(&mut self) -> Option<&mut dyn CaretMetrics> {
+        None
     }
 }
 
@@ -420,6 +439,25 @@ impl TextMeasure for HostMeasure<'_> {
     }
 }
 
+/// Chạy `f` với `CaretMetrics` của host ([`UiHost::caret_metrics`]), không có thì với bản đo theo đoạn trên
+/// `measure_text` của host, nhớ bề rộng đoạn trong `cache` (thế hệ chữ `generation`). Chỗ duy nhất chọn bản đo con trỏ;
+/// chỉ việc dựng khung đã vẽ đo chữ (hit-test chuột tra bảng của khung, không đo).
+fn with_caret_metrics<R>(
+    host: &mut dyn UiHost,
+    cache: &mut SegmentWidths,
+    generation: u64,
+    f: impl FnOnce(&mut dyn CaretMetrics) -> R,
+) -> R {
+    if let Some(metrics) = host.caret_metrics() {
+        return f(metrics);
+    }
+    f(&mut CachedMeasureCaret {
+        measure: HostMeasure(host),
+        cache,
+        generation,
+    })
+}
+
 /// Layout `tree`, chốt state phụ thuộc layout và dựng chỉ mục input của **một** khung: dùng chung cho `rebuild` (cây
 /// mới) và `relayout` (cùng cây, chỉ độ lệch cuộn đổi). `size_scale` là (viewport, scale). Chỉ lần layout đầu mới có
 /// thể lỗi, và nó chạy trước mọi thay đổi `runtime`/`input` (lỗi giữ nguyên cả hai).
@@ -540,7 +578,13 @@ fn build_frame<Msg: Clone>(
 ///   `on_message` của chúng đã chạy, tới đích tính lúc giao (phím, chữ, IME: theo focus; con trỏ: chủ capture, đích hover
 ///   hay điểm, không theo focus); `Resized` của một khung và chuyển trạng thái do chốt khung đó được báo **sau** khi khung
 ///   được vẽ (`paint` rồi `draw`) và trước khi `handle` trả về, tức trước khung kế;
-/// - `Timer(id)` chỉ tới app khi `id` không phải hẹn giờ nội bộ của UI;
+/// - `Timer(id)` chỉ tới app khi `id` không phải hẹn giờ nội bộ của UI (hạn nhấp đúp, nhấp nháy con trỏ của ô nhập văn
+///   bản, kể cả hẹn nhấp nháy đã huỷ mà host báo đã bắn: sự kiện tới muộn của nó bị bỏ);
+/// - ô nhập văn bản (`TextInput`, U8b): phím, chữ, IME, nhấn và kéo chuột tới nó đi qua cùng cổng giao với canvas (không
+///   tới `on_platform_event`); `on_change` chỉ phát khi chuỗi đã chốt đổi. Trước mỗi lần vẽ `UiApp` dựng khung đã vẽ của
+///   các ô (một lần đo bằng `UiHost::caret_metrics`); sau khi vẽ, hộp con trỏ của ô đang focus (cắt vào vùng thấy được) được
+///   báo làm vùng IME khi nó đổi. Cuối mỗi `handle`/`post`, con trỏ nhấp nháy được đồng bộ: **một** hẹn giờ nội bộ khi và
+///   chỉ khi có ô đang focus và cửa sổ có focus (hẹn cũ bị huỷ trước khi hẹn mới được tạo); ô mất focus thì preedit bị huỷ;
 /// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
 ///   có thể đã đổi trạng thái);
@@ -573,7 +617,8 @@ pub struct UiApp<A: Ui> {
     text_generation: u64,
     window_focused: bool,
     dirty: bool,
-    ui_timers: HashSet<TimerId>,
+    /// Hẹn giờ nội bộ của UI (nhấp đúp, và hẹn nội bộ đã huỷ chưa giao): đường huỷ duy nhất `UiTimers::cancel`.
+    ui_timers: UiTimers,
     index: InputIndex<A::Msg>,
     /// Chỉ mục của khung trước, giữ từ lúc chốt khung tới khi mọi thông báo mất trạng thái của các đời vừa kết thúc đã
     /// giao cho bộ nhận của chúng (ở khung trước).
@@ -586,6 +631,15 @@ pub struct UiApp<A: Ui> {
     last_error: Option<UiError>,
     /// `UiError::SettleLimit` của lần `handle`/`post` gần nhất (xem [`UiApp::settle_error`]).
     settle_error: Option<UiError>,
+    /// Khung đã vẽ của các ô nhập văn bản ở lần vẽ **thành công** cuối (rỗng sau một lần vẽ lỗi): nguồn duy nhất của
+    /// hit-test và kéo chọn chuột, vị trí con trỏ, vùng chọn và vùng IME của ô.
+    text_frames: TextFrames,
+    /// Bề rộng đoạn chữ đã đo của bản đo con trỏ mặc định (khi host không có `UiHost::caret_metrics`).
+    segment_widths: SegmentWidths,
+    /// Con trỏ nhấp nháy của ô nhập đang focus (`widgets::text_input::CaretBlink`).
+    blink: CaretBlink,
+    /// Một ô nhập vừa đổi chuỗi, con trỏ hay preedit trong sự kiện này: nhấp nháy bắt đầu lại ở pha "hiện".
+    caret_reset: bool,
 }
 
 /// Dựng [`Env`] từ các trường rời của `UiApp` (mượn tách nhau nên `self.app` vẫn dùng được).
@@ -636,7 +690,7 @@ where
             text_generation: 0,
             window_focused: true,
             dirty: true,
-            ui_timers: HashSet::new(),
+            ui_timers: UiTimers::default(),
             index: InputIndex::default(),
             retired: None,
             input: InputState::default(),
@@ -645,6 +699,10 @@ where
             view_count: 0,
             last_error: None,
             settle_error: None,
+            text_frames: TextFrames::default(),
+            segment_widths: SegmentWidths::default(),
+            blink: CaretBlink::default(),
+            caret_reset: false,
         }
     }
 
@@ -682,7 +740,8 @@ where
     /// nội bộ của UI (hạn nhấp đúp) và chuỗi nhấp gắn với chúng. Hẹn giờ thuộc engine của lượt trước và đã mất cùng
     /// nó, trong khi `TimerId` đếm lại từ đầu ở engine mới: giữ lại thì id cũ trùng id hẹn giờ của app và UI
     /// nuốt `Timer` của app (hoặc huỷ nhầm hẹn giờ đó khi nhấp). Layout, chỉ mục input, state widget và trạng
-    /// thái app được giữ.
+    /// thái app được giữ. Trạng thái "đã gửi cho host" (vùng IME, hình con trỏ) về trạng thái của host mới
+    /// (`dispatch::host_replaced`).
     pub(crate) fn begin_rerun(&mut self) {
         self.ui_timers.clear();
         // Thế hệ chữ của engine mới không so được với của engine cũ (cùng giá trị chưa chắc cùng bộ font): coi là đã đổi.
@@ -693,6 +752,10 @@ where
             .runtime
             .canvas_life_mut()
             .click_step(ClickStep::Cut, &mut NoTimers);
+        // Hẹn nhấp nháy cũng vậy: lần đồng bộ kế tiếp hẹn lại trên engine mới.
+        self.blink.forget_timer();
+        // Host mới chưa nhận vùng IME hay hình con trỏ nào (Codex u8b-r6 #3).
+        dispatch::host_replaced(&mut self.runtime, &mut self.input);
     }
 
     /// Experimental: Trả ứng dụng bên trong, bỏ phần còn lại của `UiApp` (runtime, layout, cây đã dựng). Dùng để
@@ -764,6 +827,47 @@ where
         self.settle(host);
         self.route(event, host);
         self.settle(host);
+        self.sync_caret(host);
+    }
+
+    /// Cuối mỗi `handle`/`post`: đồng bộ con trỏ nhấp nháy với ô nhập đang focus và focus của cửa sổ
+    /// (`CaretBlink::sync`): hẹn cũ bị huỷ ở host **trước** khi hẹn mới được tạo, nên không bao giờ có quá một hẹn nhấp
+    /// nháy; chu kỳ đọc từ theme của khung đã dựng, và hẹn đang chờ theo chu kỳ khác được hẹn lại (Codex u8b-r5 #3). (Preedit của ô mất focus bị huỷ ngay lúc focus đổi, ở `UiRuntime::set_focus`, không ở đây.)
+    /// Pha đổi thì xin một khung.
+    fn sync_caret(&mut self, host: &mut dyn UiHost) {
+        if self.sync_blink(host) {
+            host.request_redraw();
+        }
+    }
+
+    /// Pha con trỏ của khung **đang dựng**: hàm duy nhất cho `FrameInput::caret_on` (`compute_text_frames`). Nhấp nháy
+    /// thuộc chủ của nó (ô đang focus) nên được đồng bộ với chủ **hiện tại**, tức ô đang focus sau khi khung này đã dựng
+    /// (modal vừa mở đặt focus vào ô của nó, `UiCx::focus` đang chờ được áp...), **trước** khi pha được đọc: ô vừa nhận
+    /// focus luôn vẽ con trỏ ở khung đầu của nó, dù pha của chủ cũ đang ẩn (Codex u8b-r8 #1). Khung này vẽ đúng pha vừa
+    /// đồng bộ nên không xin thêm khung.
+    fn caret_phase(&mut self, host: &mut dyn UiHost) -> bool {
+        let _ = self.sync_blink(host);
+        self.window_focused && self.blink.visible()
+    }
+
+    /// Đồng bộ nhấp nháy với ô đang focus, focus của cửa sổ và chu kỳ của theme (`CaretBlink::sync`), huỷ và xin hẹn ở
+    /// host. `true` nếu pha đổi (cần vẽ lại).
+    fn sync_blink(&mut self, host: &mut dyn UiHost) -> bool {
+        let focused = dispatch::focused_text_input(&self.index, &self.runtime);
+        let reset = std::mem::take(&mut self.caret_reset);
+        let period = self.theme.motion.caret_blink;
+        let sync = self.blink.sync(focused, self.window_focused, period, reset);
+        let mut repaint = sync.repaint;
+        // Đường huỷ duy nhất của hẹn nội bộ: huỷ không được xác nhận (hẹn đã bắn, sự kiện còn chờ giao trong lô của engine)
+        // được ghi lại, và sự kiện muộn được tiêu thụ ở nhánh `Timer` của `route`, không tới app (Codex u8b-r8 #2, r9 #1).
+        if let Some(timer) = sync.cancel {
+            self.ui_timers.cancel(host, timer);
+        }
+        if sync.schedule {
+            let timer = host.set_timer_after(period).ok();
+            repaint |= self.blink.scheduled(timer);
+        }
+        repaint
     }
 
     /// Đọc thế hệ chữ của host: **chỗ duy nhất** `UiApp` đọc nó (như `scale` chỉ đổi ở `Resized`), một phép đọc `u64`, không
@@ -824,8 +928,39 @@ where
     /// settle sau đó). Bước định tuyến (`dispatch`) không bao giờ gọi bộ nhận; chuyển trạng thái chỉ được giao ở (a).
     fn deliver_input(&mut self, input: CanvasInput, host: &mut dyn UiHost) {
         self.settle(host);
+        // Ô nhập văn bản: cùng cổng, cùng thời điểm tính đích (sau settle), cùng vị từ phạm vi với canvas.
+        if let Some((id, event)) =
+            dispatch::text_input_event(&self.index, &self.runtime, &self.input, &input)
+        {
+            self.respond_text(&id, event, host);
+            return;
+        }
         let message = dispatch::deliver_input(&self.index, &self.runtime, &self.input, &input);
         self.run_messages(message.into_iter().collect(), host);
+    }
+
+    /// Bước (c) của cổng giao cho ô nhập `id`: áp sự kiện (`widgets::text_input::respond`: hit-test chuột tra khung đã
+    /// chốt của ô, không đo chữ; lần sửa chuỗi được ghi vào khung đó), xin khung nếu state đổi, rồi chạy `on_message` của
+    /// thông điệp ô phát (`on_change`, `on_submit`, `on_cancel`), mỗi cái rồi settle.
+    fn respond_text(&mut self, id: &WidgetId, event: TextEvent, host: &mut dyn UiHost) {
+        let Some(spec) = dispatch::text_input_of(&self.index, id) else {
+            return;
+        };
+        let response = text_input::respond(
+            spec,
+            id,
+            &mut self.runtime,
+            &mut self.text_frames,
+            &mut self.input.text_drag,
+            event,
+        );
+        if response.repaint {
+            host.request_redraw();
+        }
+        if response.edited {
+            self.caret_reset = true;
+        }
+        self.run_messages(response.messages, host);
     }
 
     fn route(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
@@ -845,7 +980,14 @@ where
                 self.forward(&event, None, host);
             }
             PlatformEvent::Timer(id) => {
-                if self.ui_timers.remove(id) {
+                if self.blink.owns_timer(*id) {
+                    // Hẹn nhấp nháy của UI: đổi pha, vẽ lại (không dựng lại `view`); hẹn kế ở `sync_caret`.
+                    self.blink.fired();
+                    host.request_redraw();
+                } else if self.ui_timers.take_cancelled(*id) {
+                    // Hẹn nội bộ (nhấp nháy, nhấp đúp) đã huỷ nhưng đã bắn cùng lô với sự kiện huỷ nó: bỏ (không tới app,
+                    // không đổi pha, hẹn hay chuỗi nhấp hiện tại).
+                } else if self.ui_timers.take_click(*id) {
                     // Hẹn giờ nội bộ của UI (hạn nhấp đúp): không tới app.
                     self.runtime
                         .canvas_life_mut()
@@ -987,6 +1129,7 @@ where
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>, host: &mut dyn UiHost) {
         self.settle_error = None;
         self.run_messages(messages.into_iter().collect(), host);
+        self.sync_caret(host);
     }
 
     /// Thông điệp của một sự kiện (widget, `post`, hay thông điệp bộ nhận canvas trả ở cổng), theo thứ tự: mỗi cái qua
@@ -1119,9 +1262,18 @@ where
             &self.theme,
             self.scale,
         );
-        let painted = self.paint_tree();
+        // Khung đã vẽ của ô nhập được dựng cho lần vẽ này và chỉ được chốt cùng kết quả của nó: vẽ lỗi (danh sách rỗng
+        // gửi xuống host) thì không còn khung nào, nên không có click hay vùng IME theo chữ vắng mặt trên màn hình.
+        let pending = self.compute_text_frames(host);
+        let painted = self.paint_tree(&pending);
+        let text_frames = if painted.is_ok() {
+            pending
+        } else {
+            TextFrames::default()
+        };
         let (list, frames) = self.list_or_empty(painted);
         self.frames = frames;
+        self.commit_text_frames(text_frames);
         dispatch::frame_committed(
             &self.index,
             &self.frames,
@@ -1132,12 +1284,58 @@ where
         if self.present {
             host.draw(list);
         }
+        self.report_text_ime(host);
         // Chỉ từ đây (khung đã vẽ) `Resized` của khung vừa dựng mới được giao; chuyển trạng thái do chốt khung (focus đang
         // chờ được áp, đời kết thúc...) đã chờ sẵn từ `rebuild`. Thông điệp của chúng xin một khung mới.
         if rebuilt {
             self.input.sizes = Some(PendingSizes::new(self.scale));
         }
         self.settle(host);
+    }
+
+    /// Ngay trước khi vẽ: khung đã vẽ (chưa chốt) của mọi ô nhập văn bản, kể cả độ lệch cuộn ngang giữ con trỏ trong
+    /// vùng nhìn. Chỉ ô có chữ đã vẽ đổi mới được đo (một lời gọi `CaretMetrics::caret_positions` mỗi ô); ô khác dùng lại
+    /// bảng của khung đã chốt. Không đổi runtime. Pha con trỏ lấy từ [`caret_phase`](Self::caret_phase) (nhấp nháy đồng
+    /// bộ với ô đang focus của chính khung này).
+    fn compute_text_frames(&mut self, host: &mut dyn UiHost) -> TextFrames {
+        let caret_on = self.caret_phase(host);
+        let input = FrameInput {
+            theme: &self.theme,
+            scale: self.scale,
+            window: Rect::new(Point::new(0.0, 0.0), self.size),
+            caret_on,
+            generation: self.text_generation,
+        };
+        let (index, layout, runtime, previous) =
+            (&self.index, &self.layout, &self.runtime, &self.text_frames);
+        with_caret_metrics(
+            host,
+            &mut self.segment_widths,
+            self.text_generation,
+            |metrics| dispatch::text_frames(index, layout, runtime, previous, metrics, &input),
+        )
+    }
+
+    /// Chốt khung đã vẽ của các ô nhập sau một lần vẽ (rỗng nếu vẽ lỗi): độ lệch cuộn ngang của khung vào runtime (setter
+    /// `set_text_scroll_x`), rồi khung thay khung cũ (các lần sửa ghi sau khung cũ bị bỏ cùng nó).
+    fn commit_text_frames(&mut self, frames: TextFrames) {
+        for (id, frame) in frames.iter() {
+            self.runtime.set_text_scroll_x(id, frame.scroll());
+        }
+        self.text_frames = frames;
+    }
+
+    /// Sau khi vẽ: hộp con trỏ của ô nhập đang focus ở khung vừa vẽ, cắt vào vùng thấy được của chữ (luôn hữu hạn, trong
+    /// cửa sổ; `TextFrame::ime_area`), được báo làm vùng IME khi khác vùng host đang giữ (trạng thái chung với app và
+    /// canvas, `dispatch::report_ime_area`).
+    fn report_text_ime(&mut self, host: &mut dyn UiHost) {
+        let Some(id) = dispatch::focused_text_input(&self.index, &self.runtime) else {
+            return;
+        };
+        if let Some(area) = self.text_frames.get(&id).and_then(TextFrame::ime_area) {
+            // Vùng luôn hữu hạn, kích thước không âm: host không có lý do từ chối; nếu vẫn từ chối thì lần vẽ sau báo lại.
+            let _ = dispatch::report_ime_area(&mut self.input.ime_area, host, area);
+        }
     }
 
     /// Khung đã vẽ của các thanh tab ở lần vẽ cuối (test trong crate).
@@ -1216,13 +1414,13 @@ where
             },
             host,
         )?;
+        // Ô nhập văn bản: `value` của cây mới vào state soạn thảo (trùng thì không đổi gì, khác thì con trỏ được kẹp).
+        dispatch::sync_text_values(&index, &mut runtime);
         // Đường phím của widget bị gỡ hoặc đặt lại đã bị quên trong `build_frame` (máy trạng thái bàn phím,
         // `crate::keyboard`). Mọi trạng thái canvas của chúng đã kết thúc ở `reconcile` (`CanvasLife::retire`); hẹn giờ
         // nhấp đúp của chuỗi bị huỷ ở đó được huỷ ở host ngay khi khung chốt.
         for timer in runtime.canvas_life_mut().take_retired_timers() {
-            if self.ui_timers.remove(&timer) {
-                host.cancel_timer(timer);
-            }
+            self.ui_timers.cancel_click(host, timer);
         }
         // Canvas: mất trạng thái của các đời vừa kết thúc tới bộ nhận của khung trước, nên giữ chỉ mục đó tới khi chúng
         // đã giao (`settle`). Một khung mới tới khi thông báo của khung trước nữa còn chờ (chỉ khi lần settle đó chạm giới
@@ -1261,14 +1459,15 @@ where
         Ok(())
     }
 
-    fn paint_tree(&self) -> Result<(DisplayList, TabFrames), PaintError> {
+    fn paint_tree(&self, text_frames: &TextFrames) -> Result<(DisplayList, TabFrames), PaintError> {
         let Some(tree) = &self.tree else {
             return Ok((DisplayList::new(), TabFrames::default()));
         };
         let input = PaintInput::new(&self.theme, self.scale)
             .with_focused(self.runtime.focused())
             .with_window_focused(self.window_focused)
-            .with_text_generation(self.text_generation);
+            .with_text_generation(self.text_generation)
+            .with_text_frames(text_frames);
         paint_frames(tree, &self.layout, &self.runtime, &input)
     }
 }
@@ -1291,6 +1490,9 @@ where
 {
     platform::run(config, UiApp::new(app))
 }
+
+#[cfg(test)]
+mod timer_model;
 
 #[cfg(test)]
 mod tests {
@@ -1472,7 +1674,7 @@ mod tests {
         app.handle(PlatformEvent::RedrawRequested, &mut host);
         click_inc(&mut app, &mut host);
         assert_eq!(app.click_count(), 1);
-        assert_eq!(app.ui_timers.len(), 1, "hẹn giờ nhấp đúp đang treo");
+        assert_eq!(app.ui_timers.click_len(), 1, "hẹn giờ nhấp đúp đang treo");
 
         // `duration` tràn `Instant`: engine trả `Error::Budget` trước khi giao sự kiện đầu tiên (và trước cả
         // khi nạp font), nên không cần font hệ thống cho test này.
@@ -1484,11 +1686,109 @@ mod tests {
         )
         .expect_err("duration tràn Instant");
         assert!(matches!(err, Error::Budget(_)), "{err:?}");
-        assert_eq!(app.ui_timers.len(), 1, "lỗi khởi tạo không được bỏ hẹn giờ");
+        assert_eq!(
+            app.ui_timers.click_len(),
+            1,
+            "lỗi khởi tạo không được bỏ hẹn giờ"
+        );
 
         // Chuỗi nhấp cũng còn: nhấp lần hai (cùng chỗ, chưa hết 500 ms) là lần nhấp thứ hai.
         click_inc(&mut app, &mut host);
         assert_eq!(app.click_count(), 2, "chuỗi nhấp không bị quên");
+    }
+
+    /// Ô nhập hay canvas (có vùng IME cục bộ) khoá `owner`, focus được bằng Tab.
+    struct ImeOwner {
+        canvas: bool,
+    }
+
+    impl Ui for ImeOwner {
+        type Msg = ();
+        fn update(&mut self, _: ()) {}
+        fn view(&self) -> Element<()> {
+            let owner = if self.canvas {
+                Element::canvas(
+                    crate::widgets::canvas::Canvas::new(|_| DisplayList::new())
+                        .on_event(|_| None)
+                        .ime_cursor_area(Rect::new(Point::new(3.0, 4.0), Size::new(1.0, 10.0))),
+                )
+                .width(crate::layouts::Length::Fixed(120.0))
+                .height(crate::layouts::Length::Fixed(40.0))
+            } else {
+                Element::text_input(crate::widgets::text_input::TextInput::new("abc", |_| ()))
+            };
+            Element::column(vec![owner.with_key("owner")])
+        }
+    }
+
+    /// Một sự kiện rồi một khung.
+    fn framed<A: Ui<Msg = ()>>(app: &mut UiApp<A>, host: &mut FakeHost, event: PlatformEvent) {
+        app.handle(event, host);
+        app.handle(PlatformEvent::RedrawRequested, host);
+    }
+
+    /// Codex u8b-r6 #3: chạy lại trên engine mới với cùng ô (hay canvas) đang focus, cùng toạ độ: host mới nhận vùng IME
+    /// của lượt mình dù hình chữ nhật trùng vùng host cũ đã nhận; hình con trỏ (cùng loại trạng thái "đã gửi cho host")
+    /// cũng vậy.
+    #[test]
+    fn a_rerun_reports_the_same_ime_area_and_cursor_to_the_new_host() {
+        use crate::engine::input::{Key, Modifiers, NamedKey};
+        for canvas in [false, true] {
+            let mut app = UiApp::new(ImeOwner { canvas }).with_draw(false);
+            let mut old = FakeHost::new();
+            let resized = || PlatformEvent::Resized {
+                size: Size::new(200.0, 100.0),
+                scale_factor: 1.0,
+            };
+            framed(&mut app, &mut old, resized());
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                let tab = PlatformEvent::key(
+                    Key::Named(NamedKey::Tab),
+                    state,
+                    false,
+                    Modifiers::default(),
+                );
+                framed(&mut app, &mut old, tab);
+            }
+            let owner = crate::id::WidgetId::from_keys(["owner"]);
+            assert_eq!(app.runtime().focused(), Some(&owner), "canvas {canvas}");
+            let rect = app.layout().get(&owner).expect("có trong layout").rect;
+            let inside = Point::new(rect.origin.x + 5.0, rect.origin.y + 5.0);
+            framed(
+                &mut app,
+                &mut old,
+                PlatformEvent::PointerMoved { position: inside },
+            );
+            let area = old.ime_area().expect("host cũ nhận vùng IME");
+            let cursor = old.cursor();
+            assert_eq!(
+                cursor,
+                if canvas {
+                    CursorIcon::Default
+                } else {
+                    CursorIcon::Text
+                }
+            );
+
+            app.begin_rerun();
+            let mut new = FakeHost::new();
+            framed(&mut app, &mut new, resized());
+            framed(
+                &mut app,
+                &mut new,
+                PlatformEvent::PointerMoved { position: inside },
+            );
+            assert_eq!(
+                new.ime_area(),
+                Some(area),
+                "canvas {canvas}: host mới nhận vùng IME"
+            );
+            assert_eq!(
+                new.cursor(),
+                cursor,
+                "canvas {canvas}: host mới nhận hình con trỏ"
+            );
+        }
     }
 
     #[test]

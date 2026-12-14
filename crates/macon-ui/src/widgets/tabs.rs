@@ -65,7 +65,7 @@ use crate::engine::text::TextStyle;
 use crate::icons::Icon;
 use crate::id::Key as TabKey;
 use crate::id::WidgetId;
-use crate::layouts::{FixedAdvanceMeasure, Length, TextMeasure, snap_to_pixel};
+use crate::layouts::{FixedAdvanceMeasure, Length, TextMeasure, intersect, snap_to_pixel};
 use crate::paint::{NodeCtx, Painter, has_area, scale_alpha};
 use crate::runtime::WidgetState;
 use crate::themes::{ColorRole, Theme};
@@ -1093,18 +1093,6 @@ fn inside(a: Rect, b: Rect) -> bool {
         && a.origin.y >= b.origin.y - SCROLL_EPS
         && a.origin.x + a.size.width <= b.origin.x + b.size.width + SCROLL_EPS
         && a.origin.y + a.size.height <= b.origin.y + b.size.height + SCROLL_EPS
-}
-
-/// Giao hai hình chữ nhật (rỗng nếu không giao).
-fn intersect(a: Rect, b: Rect) -> Rect {
-    let x0 = a.origin.x.max(b.origin.x);
-    let y0 = a.origin.y.max(b.origin.y);
-    let x1 = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
-    let y1 = (a.origin.y + a.size.height).min(b.origin.y + b.size.height);
-    Rect::new(
-        Point::new(x0, y0),
-        Size::new((x1 - x0).max(0.0), (y1 - y0).max(0.0)),
-    )
 }
 
 /// Vùng clip hiệu lực: giao của clip của node (nếu có) với `region`.
