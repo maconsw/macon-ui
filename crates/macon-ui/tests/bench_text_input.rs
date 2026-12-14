@@ -175,9 +175,21 @@ fn the_default_caret_table_measures_linearly_many_characters() {
         let chars = counting.chars.load(Ordering::Relaxed);
         assert!(calls <= 2 * n, "{n} grapheme: {calls} lần đo");
         assert!(chars <= 40 * n, "{n} grapheme: {chars} ký tự đã đo");
-        for (k, (&b, &x)) in stops.iter().zip(&xs).enumerate().step_by(97) {
-            assert_eq!(x, text[..b].chars().count() as f32 * 7.0, "ranh giới {k}");
+        // Oracle (Codex u8b-r5): đúng một hoành độ mỗi ranh giới, kể cả điểm cuối; số ký tự tích luỹ tính trong một lượt
+        // (O(n)), kiểm **mọi** ranh giới.
+        assert_eq!(xs.len(), stops.len(), "{n} grapheme: số hoành độ");
+        let (mut chars_before, mut prev) = (0usize, 0usize);
+        for (k, (&b, &x)) in stops.iter().zip(&xs).enumerate() {
+            chars_before += text[prev..b].chars().count();
+            prev = b;
+            assert_eq!(x, chars_before as f32 * 7.0, "ranh giới {k}");
         }
+        assert_eq!(stops.last(), Some(&text.len()));
+        assert_eq!(
+            xs.last().copied(),
+            Some(text.chars().count() as f32 * 7.0),
+            "{n} grapheme: điểm cuối là bề rộng cả chuỗi"
+        );
     }
 }
 
