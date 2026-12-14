@@ -15,6 +15,8 @@ Không làm (WP con, không làm bản tạm):
 - **U-TEXT-CLIPBOARD**: cắt/chép/dán qua `UiHost` (engine có API clipboard; nối qua `UiHost` là WP riêng).
 - **U-TEXT-SYNTAX**: tô màu cú pháp. **U-TEXT-GUTTER**: hiển thị số dòng.
 - **U-TEXT-CLICKS**: nhấp đúp chọn từ, nhấp ba chọn dòng (U8b cũng chưa có; cần chuỗi nhấp có hẹn giờ như `list`).
+- **U-TEXT-HSCROLL**: cuộn ngang chữ `Wrap::None` bằng con lăn/trackpad (nay con lăn ngang đi tiếp lên tổ tiên; chữ
+  chỉ cuộn ngang theo con trỏ, mục 6).
 - Hai chiều (RTL), tab hiển thị (ký tự tab bị loại như ở U8a).
 
 ## Điều kiện thật của engine (đã kiểm bằng mã)
@@ -141,9 +143,12 @@ bị bỏ tới khung kế (không đoán), giống U8b. Giá trị do app đổ
   độ lệch: nếu con trỏ đã đổi so với lần đã "đưa vào tầm nhìn" ghi trong state (khoá: con trỏ, điểm neo, độ dài chuỗi,
   vị trí con trỏ preedit) thì dời **tối thiểu** để hộp con trỏ nằm trong vùng nhìn; không thì giữ độ lệch đã lưu (để con
   lăn cuộn được xa con trỏ). Luôn kẹp vào `[0, nội dung - vùng nhìn]`. Ghi vào runtime khi khung được chốt (như U8b).
-- Con lăn trên ô: ô còn cuộn được theo chiều đó thì nhận (bước như `ScrollView`: `Lines` × `scroll_line_height`), đã
-  chạm đầu/cuối thì đi tiếp ra `ScrollView` tổ tiên (cùng quy tắc leo của `dispatch::scroll`). Biên cuộn đọc từ khung đã
-  chốt. Ghi chú: "bằng `ScrollIntent` của U7" — bộ phân xử U7 dành cho `ScrollView`; cuộn trong ô là của riêng ô (như
+- Con lăn **dọc** trên ô: ô còn cuộn được theo chiều dọc về hướng đó thì nhận (bước như `ScrollView`: `Lines` ×
+  `scroll_line_height`), đã chạm đầu/cuối thì đi tiếp ra `ScrollView` tổ tiên (cùng quy tắc leo của `dispatch::scroll`).
+  Biên cuộn đọc từ khung đã chốt. (Sửa sau review r2.) Con lăn **ngang** (phần `x` của `ScrollDelta`) **không** được ô
+  nhận, kể cả khi chữ `Wrap::None` còn tràn ngang: sự kiện đi tiếp lên tổ tiên (không `ScrollView` nào cuộn ngang, nên
+  thường tới `on_platform_event` của app). Chữ `Wrap::None` chỉ cuộn ngang **theo con trỏ**; cuộn ngang bằng con
+  lăn/trackpad là WP con U-TEXT-HSCROLL (mục "Không làm"). Ghi chú: "bằng `ScrollIntent` của U7" — bộ phân xử U7 dành cho `ScrollView`; cuộn trong ô là của riêng ô (như
   dải tab), không qua bộ phân xử; việc đưa **ô** vào tầm nhìn của `ScrollView` tổ tiên khi focus vẫn theo U7.
 
 ### 7. Layout, vẽ, hẹn giờ
@@ -214,10 +219,10 @@ bị bỏ tới khung kế (không đoán), giống U8b. Giá trị do app đổ
 
 ### Kiểm thử → yêu cầu
 
-Số test của WP: 52 (`tests/text_area.rs`) + 1 mô hình ngẫu nhiên 120 phiên × 60 bước = 7.200 bước
-(`tests/text_area_model.rs`) + 1 test đếm thường và 1 bench `#[ignore]` (`tests/bench_text_area.rs`) + 10 test đơn vị
-(`widgets/text_area/tests.rs`; 9 lúc đầu, thêm 1 khi sửa sau review) + 6 test đơn vị lõi nhiều dòng (`text_edit.rs`) =
-70 test chạy ở cổng (bench không tính).
+Số test của WP: 53 (`tests/text_area.rs`; 52 lúc đầu, thêm 1 khi sửa sau review r2) + 1 mô hình ngẫu nhiên 120 phiên ×
+60 bước = 7.200 bước (`tests/text_area_model.rs`) + 1 test đếm thường và 1 bench `#[ignore]` (`tests/bench_text_area.rs`)
++ 10 test đơn vị (`widgets/text_area/tests.rs`; 9 lúc đầu, thêm 1 khi sửa sau review r1) + 6 test đơn vị lõi nhiều dòng
+(`text_edit.rs`) = 71 test chạy ở cổng (bench không tính).
 
 | Yêu cầu | Test |
 |---|---|
@@ -235,7 +240,7 @@ Số test của WP: 52 (`tests/text_area.rs`) + 1 mô hình ngẫu nhiên 120 ph
 | Preedit nhiều dòng (gạch chân qua chỗ ngắt mềm, vùng IME theo `cursor`), preedit trên vùng chọn nhiều đoạn, preedit có ngắt dòng vẫn một dòng, rời focus huỷ preedit | `preedit_is_painted_in_its_line_…`, `a_preedit_crossing_a_soft_break_…`, `a_preedit_over_a_selection_across_lines_…`, `a_preedit_with_line_breaks_stays_on_one_line`, `moving_focus_away_cancels_the_preedit_…`, `preedit_targets_keep_bytes_monotonic_…` (1.500 ca), mô hình, golden `preedit_soft_break` |
 | `on_change` chỉ khi chuỗi đã chốt đổi | `navigation_selection_and_presses_never_emit_on_change`, `preedit_is_painted_…`, `max_bytes_cuts_typing_…`, `an_app_rejecting_a_change_…`, mô hình (đếm mỗi bước) |
 | Vùng IME theo dòng của con trỏ | `the_ime_area_follows_the_caret_line`, mô hình (mỗi bước) |
-| Cuộn giữ con trỏ; con lăn; chạm đầu | `typing_past_the_last_row_scrolls_…`, `the_wheel_scrolls_the_text_and_the_next_edit_reveals_…`, `wrap_none_keeps_one_line_and_scrolls_horizontally_…` |
+| Cuộn giữ con trỏ; con lăn dọc; chạm đầu; con lăn ngang không bị ô nhận (kể cả chữ tràn ngang) | `typing_past_the_last_row_scrolls_…`, `the_wheel_scrolls_the_text_and_the_next_edit_reveals_…`, `wrap_none_keeps_one_line_and_scrolls_horizontally_…`, `a_horizontal_wheel_passes_the_box_even_when_its_text_overflows_sideways` |
 | Chỉ dựng/vẽ dòng thấy được + đệm; khung đầu chỉ đo phần thấy được | `only_visible_lines_and_their_padding_are_painted`, `the_first_frame_measures_only_the_visible_paragraphs`, test đếm của bench |
 | Sửa một đoạn ⇒ đo + ngắt lại đúng 1 đoạn (đếm tất định) | `typing_a_character_measures_and_wraps_exactly_one_paragraph` (đơn vị, đếm cả ngắt dòng), `editing_one_paragraph_measures_exactly_that_paragraph`, `editing_one_wrapped_paragraph_of_a_large_document_measures_exactly_one` (5.000 đoạn có ngắt mềm) |
 | Hàng của ô (`rows`, kẹp min/max, 0) | `the_box_height_follows_the_paragraph_count_…`, `enter_grows_the_box_up_to_max_rows` |
@@ -249,6 +254,10 @@ Số test của WP: 52 (`tests/text_area.rs`) + 1 mô hình ngẫu nhiên 120 ph
 Golden mới chỉ ở `tests/golden/text_area/` (3 tệp); golden của WP khác không đổi.
 
 ### Số đo (home1, release, `cargo test --release -p macon-ui --test bench_text_area -- --ignored --nocapture`)
+
+Lệnh bench **đòi font hệ thống** (sửa sau review r2): hàng `fixed` (không cần font) chạy trước, rồi thiếu font thì bench
+panic "không có phông hệ thống: ngân sách engine không kiểm được"; trước đó nó `return` và báo đạt mà không kiểm ngân
+sách nào.
 
 Tài liệu 5.000 đoạn chữ Việt (~100 ký tự mỗi đoạn, ≈ 0,6 MB; mỗi đoạn ngắt mềm thành 2 dòng ở ô rộng 600), ô 600 × 20
 dòng, qua `Harness`, đường đo mặc định của `UiApp` (bản đo theo đoạn có nhớ đệm trên `measure_text` của host).
@@ -335,6 +344,41 @@ Số đo sau khi sửa (home1, release, cùng lệnh):
 | engine-measure, kéo (không vẽ lại) | 0,172 ms | 0,174 ms | 0,176 ms | ≤ 1 ms |
 
 Sửa một đoạn ⇒ 1 đoạn đo + ngắt lại: các test đếm vẫn đạt. Golden không đổi.
+
+### Sửa sau review (Codex u-textarea-r2)
+
+1. **Hợp đồng con lăn.** Tài liệu cũ nói ô nhận con lăn "khi còn cuộn được theo chiều đó", nhưng mã chỉ xét trục dọc:
+   con lăn ngang trên chữ `Wrap::None` còn tràn ngang vẫn đi tiếp lên tổ tiên. Theo quyết định của PM, hành vi giữ
+   nguyên và tài liệu được sửa (mục 6, tài liệu module `text_area`, `dispatch::scroll`): con lăn **dọc** được ô nhận khi
+   còn cuộn được theo chiều dọc; con lăn **ngang** đi tiếp lên tổ tiên; chữ `Wrap::None` chỉ cuộn ngang theo con trỏ.
+   Cuộn ngang bằng con lăn/trackpad là WP con **U-TEXT-HSCROLL** (mục "Không làm"). Test mới
+   `a_horizontal_wheel_passes_the_box_even_when_its_text_overflows_sideways`: chữ tràn cả trái lẫn phải, bốn sự kiện
+   `Points` ngang (±40, ±3) và một `Lines` ngang đều tới `on_platform_event` của app, `text_scroll_x`/`text_scroll_y` không
+   đổi; con lăn dọc thì bị ô nhận (không tới app, `text_scroll_y` giảm). Đột biến #17 (nhánh `TextArea` nhận mọi con lăn
+   ngang): chỉ test mới bắt (`tests/scroll.rs` vẫn đạt).
+2. **Bench thiếu font không còn "đạt".** Xem đầu mục "Số đo".
+3. **Hit-test có preedit không cấp phát theo số đích.** `target_on_line` từng dựng `Vec<f32>` từ mọi đích của dòng rồi gọi
+   `nearest`. Nay `nearest` là trường hợp riêng của `nearest_by` (cùng quy tắc, tìm nhị phân thẳng trên lát đích qua hàm
+   đọc hoành độ), nên `nearest` của `TextInput` và hit-test của ô dùng **một** quy tắc như trước. Bench thêm hai hàng trên
+   **một** đoạn 5.000 ký tự (ô 600 × 20 dòng) có preedit 600 ký tự vắt qua nhiều dòng thấy được (bench assert khung đã vẽ
+   có ≥ 3 dòng chứa preedit và ≥ 1 dòng chữ đã chốt trước mỗi phép đo); nhấn + nhả và kéo, không vẽ lại, assert p50 ≤ 1 ms.
+   Số đo (engine-measure, p50/p95/p99): **trước** khi sửa nhấn 0,023/0,038/0,042 ms, kéo 0,016/0,028/0,029 ms; **sau**
+   nhấn 0,023/0,038/0,040 ms, kéo 0,016/0,028/0,029 ms. Cấp phát cũ không đo được thành khác biệt (một dòng ~85 đích);
+   sửa để chi phí không tỉ lệ cấp phát theo số đích. Hit-test trên tài liệu 5.000 đoạn (≈ 0,2 ms) đắt hơn vì phần O(n)
+   mỗi sự kiện ngoài hit-test (mục "Chưa kiểm / giới hạn"), không phải tập đích.
+
+Số đo sau r2 (home1, release, cùng lệnh; cùng lượt với cổng):
+
+| Hàng | p50 | p95 | p99 | Ngân sách (p50) |
+|---|---|---|---|---|
+| engine-measure, khung đầu | 6,131 ms | 6,250 ms | 6,250 ms | ≤ 20 ms |
+| engine-measure, gõ một chữ (kèm khung) | 2,394 ms | 3,276 ms | 3,676 ms | ≤ 4 ms |
+| engine-measure, nhấn + nhả (không vẽ lại) | 0,215 ms | 0,223 ms | 0,230 ms | ≤ 1 ms |
+| engine-measure, kéo (không vẽ lại) | 0,206 ms | 0,210 ms | 0,212 ms | ≤ 1 ms |
+| engine-measure, nhấn đoạn 5.000 ký tự + preedit 600 ký tự | 0,023 ms | 0,038 ms | 0,040 ms | ≤ 1 ms |
+| engine-measure, kéo đoạn 5.000 ký tự + preedit 600 ký tự | 0,016 ms | 0,028 ms | 0,029 ms | ≤ 1 ms |
+
+Khung đầu dao động giữa các lượt (4,6–6,1 ms ở r1/r2, cùng mã đo); vẫn dưới ngân sách. Golden không đổi.
 
 ### Chưa kiểm / giới hạn
 
