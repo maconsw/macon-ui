@@ -95,9 +95,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `RowHost` (`widgets`, `src/widgets/list.rs:630`, `pub(crate)`)
   - `fn`: `caret_stops` L632, `text_width` L634
   - Cài đặt: `HostRows` (`src/app.rs:493`)
-- `RowMeasure` (`widgets`, `src/widgets/list.rs:979`, `pub(crate)`)
-  - `fn`: `with_stops` L981, `run_width` L990
-  - Cài đặt: `Measuring` (`src/widgets/list.rs:1000`), `Reading` (`src/widgets/list.rs:1020`)
+- `RowMeasure` (`widgets`, `src/widgets/list.rs:1018`, `pub(crate)`)
+  - `fn`: `with_stops` L1020, `run_width` L1029, `head_width` L1033
+  - Cài đặt: `Measuring` (`src/widgets/list.rs:1043`), `Reading` (`src/widgets/list.rs:1067`)
 - `TextMeasure` (`layouts`, `src/layouts.rs:23`, `pub`)
   - `fn`: `measure` L25
   - Cài đặt: `Context` (`src/app.rs:150`), `UiHost + '_` (`src/app.rs:158`), `TextSystem` (`src/app.rs:164`), `HostMeasure` (`src/app.rs:459`), `FixedAdvanceMeasure` (`src/layouts.rs:93`), `FakeHost` (`src/testing/host.rs:218`)
@@ -809,9 +809,9 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ClickTimers for NoTimers` (`src/widgets/canvas.rs:536`): `cancel`, `arm`
   - `Clone for CanvasLife` (`src/widgets/canvas.rs:574`): `clone`
   - `From<&ListEntry<Msg>> for EntryFacts` (`src/widgets/list.rs:386`): `from`
-  - `Hasher for TextHasher` (`src/widgets/list.rs:694`): `write`, `write_u8`, `finish`
-  - `RowMeasure for Measuring` (`src/widgets/list.rs:1000`): `with_stops`, `run_width`
-  - `RowMeasure for Reading` (`src/widgets/list.rs:1020`): `with_stops`, `run_width`
+  - `Hasher for TextHasher` (`src/widgets/list.rs:697`): `write`, `write_u8`, `finish`
+  - `RowMeasure for Measuring` (`src/widgets/list.rs:1043`): `with_stops`, `run_width`, `head_width`
+  - `RowMeasure for Reading` (`src/widgets/list.rs:1067`): `with_stops`, `run_width`, `head_width`
   - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:451`): `caret_positions`
   - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:579`): `caret_positions`
   - `Default for CaretBlink` (`src/widgets/text_input.rs:1415`): `default`
@@ -909,9 +909,9 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/widgets/list.rs:312`): `list` L317
 - `impl Trait for Type`:
   - `From<&ListEntry<Msg>> for EntryFacts` (`src/widgets/list.rs:386`): `from`
-  - `Hasher for TextHasher` (`src/widgets/list.rs:694`): `write`, `write_u8`, `finish`
-  - `RowMeasure for Measuring` (`src/widgets/list.rs:1000`): `with_stops`, `run_width`
-  - `RowMeasure for Reading` (`src/widgets/list.rs:1020`): `with_stops`, `run_width`
+  - `Hasher for TextHasher` (`src/widgets/list.rs:697`): `write`, `write_u8`, `finish`
+  - `RowMeasure for Measuring` (`src/widgets/list.rs:1043`): `with_stops`, `run_width`, `head_width`
+  - `RowMeasure for Reading` (`src/widgets/list.rs:1067`): `with_stops`, `run_width`, `head_width`
 - Test đơn vị trong module (`#[test]`): 36
 - Test tích hợp (`tests/`):
   - `list.rs` (theo tên; 53 test)
