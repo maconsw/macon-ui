@@ -683,7 +683,9 @@ impl TextFrame {
     }
 
     /// Byte `b` (ranh giới của chữ đã vẽ) trên chuỗi đã chốt **lúc vẽ**, theo cấu trúc preedit: trước preedit giữ; trên
-    /// preedit về đầu hay cuối vùng bị che, đầu nào gần hơn (cách đều: đầu); sau preedit dịch theo chênh lệch độ dài.
+    /// preedit về đầu hay cuối vùng bị che, đầu nào gần hơn **trên màn hình** (khoảng cách hoành độ trong bảng `stops`,
+    /// không phải số byte: `界` 3 byte và `a` 1 byte rộng như nhau với bản đo 7 dp/ký tự; cách đều: đầu); sau preedit
+    /// dịch theo chênh lệch độ dài.
     fn to_committed(&self, b: usize) -> usize {
         let Some(p) = &self.preedit else {
             return b;
@@ -692,10 +694,15 @@ impl TextFrame {
             b
         } else if b >= p.shown.end {
             b - p.shown.end + p.replaced.end
-        } else if b - p.shown.start <= p.shown.end - b {
-            p.replaced.start
         } else {
-            p.replaced.end
+            let x = self.stops.x_at(b);
+            let to_start = x - self.stops.x_at(p.shown.start);
+            let to_end = self.stops.x_at(p.shown.end) - x;
+            if to_start <= to_end {
+                p.replaced.start
+            } else {
+                p.replaced.end
+            }
         }
     }
 
@@ -1860,6 +1867,29 @@ mod tests {
         let (frames, id) = painted_frame("ababab", Some((2..4, 2..2)), 4).pipe(frames_of);
         let got: Vec<_> = (0..=6).map(|b| press(&frames, &id, "abab", b)).collect();
         assert_eq!(got, [0, 1, 2, 2, 2, 3, 4].map(Some));
+    }
+
+    /// Codex u8b-r5 #2: "đầu gần hơn" của vùng bị thay theo **hoành độ**, không theo byte. `abcd`, chọn `bc` (1..3), bản
+    /// đo 7 dp/ký tự. Preedit `界ab` (đã vẽ `a界abd`): ranh giới sau `界` (byte 4) cách đầu preedit 7 dp, cách cuối 14 dp
+    /// → đầu (1); theo byte (3 so với 2) sẽ là cuối (3). Preedit `ab界` (đã vẽ `aab界d`): ranh giới trước `界` (byte 3)
+    /// cách đầu 14 dp, cách cuối 7 dp → cuối (3); theo byte (2 so với 3) sẽ là đầu (1).
+    #[test]
+    fn a_press_on_a_preedit_goes_to_the_end_of_the_replaced_range_nearer_on_screen() {
+        let (frames, id) = painted_frame("a界abd", Some((1..6, 1..3)), 4).pipe(frames_of);
+        assert_eq!(
+            frames.get(&id).map(|f| f.stops.boundaries().to_vec()),
+            Some(vec![0, 1, 4, 5, 6, 7])
+        );
+        let got: Vec<_> = (0..=5).map(|c| press(&frames, &id, "abcd", c)).collect();
+        assert_eq!(got, [0, 1, 1, 3, 3, 4].map(Some));
+        let (frames, id) = painted_frame("aab界d", Some((1..6, 1..3)), 4).pipe(frames_of);
+        let got: Vec<_> = (0..=5).map(|c| press(&frames, &id, "abcd", c)).collect();
+        assert_eq!(got, [0, 1, 1, 3, 3, 4].map(Some));
+        // Cách đều trên màn hình (preedit `界a`, đã vẽ `a界ad`: ranh giới byte 4 cách hai đầu 7 dp): đầu; theo byte (3 so
+        // với 1) sẽ là cuối.
+        let (frames, id) = painted_frame("a界ad", Some((1..5, 1..3)), 4).pipe(frames_of);
+        let got: Vec<_> = (0..=4).map(|c| press(&frames, &id, "abcd", c)).collect();
+        assert_eq!(got, [0, 1, 1, 3, 4].map(Some));
     }
 
     /// Telex: `Tiếng ` đã chốt, preedit `việt` (NFD, dấu tổ hợp) ở cuối: sau preedit là cuối chuỗi đã chốt; trên preedit về
