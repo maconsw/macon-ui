@@ -69,7 +69,12 @@ Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
   vô hiệu) và cửa sổ có focus; đồng bộ ở cuối mỗi `handle`/`post`. Hẹn cũ bị huỷ ở host **trước** khi hẹn mới được tạo (đổi
   chủ, sửa chữ, di chuyển con trỏ: con trỏ hiện lại ngay). Hẹn đang chờ nhớ chu kỳ của nó: theme đổi chu kỳ (kể cả từ
   dương sang dương khác khi cùng ô giữ focus) thì hẹn cũ bị huỷ và hẹn lại theo chu kỳ mới (r5). Nhấp nháy chỉ vẽ lại, không dựng lại `view`. Host từ chối hẹn
-  thì con trỏ đứng yên ở pha hiện. Chạy lại trên engine mới (`begin_rerun`) quên hẹn cũ.
+  thì con trỏ đứng yên ở pha hiện. Chạy lại trên engine mới (`begin_rerun`) quên hẹn cũ. Mọi lần huỷ hẹn **nội bộ**
+  (nhấp nháy, nhấp đúp) đi qua **một** hàm, `dispatch::UiTimers::cancel`, luôn ghi nhận kết quả: host không xác nhận thì
+  id được nhớ tới khi `Timer` của nó tới rồi bị tiêu thụ (không tới app, không đổi pha hay hẹn hiện tại); không trần (r9-1).
+- **Một dòng** (r9-2): value, chữ gợi ý và preedit đi qua **một** quy tắc, `text_edit::single_line_text`: loại mọi ký tự
+  điều khiển (Cc, gồm LF, CR, tab, VT, FF, NEL) và mọi ngắt bắt buộc của UAX #14 (lớp BK, CR, LF, NL: thêm U+2028,
+  U+2029). Loại, không thay bằng khoảng trắng (như "strip newlines" của `<input type=text>` trong HTML).
 - Ô mất focus (Tab, modal mở, bị cuộn khuất hoàn toàn theo chính sách vùng rỗng của U7, bị vô hiệu, `cx.blur()`) thì
   preedit bị huỷ **ngay lúc focus đổi**, ở setter duy nhất của focus (`UiRuntime::set_focus`, qua `set_edit`), không
   chờ cuối lượt: rời ô rồi focus lại chính ô đó trong cùng một lô thông điệp cũng huỷ preedit (r4).
@@ -99,7 +104,7 @@ Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
 
 | Thuộc tính / state | Lớp | Ghi chú |
 |---|---|---|
-| `TextInput.value`, `TextInput.max_len` khi chữ **hiển thị** (`display_value`: loại ký tự điều khiển, cắt theo `max_len`) đổi; `TextInput.placeholder` | PAINT | không đổi kích thước (cao cố định, rộng theo `Length`); r4: `value = "abcd"`, `max_len` 2 → 3 đổi `ab` → `abc` là PAINT (r3 xếp `max_len` vào "không", trong khi đường `paint` công khai đọc nó) |
+| `TextInput.value`, `TextInput.max_len` khi chữ **hiển thị** (`display_value`: quy tắc một dòng `single_line_text`, cắt theo `max_len`) đổi; `TextInput.placeholder` | PAINT | không đổi kích thước (cao cố định, rộng theo `Length`); r4: `value = "abcd"`, `max_len` 2 → 3 đổi `ab` → `abc` là PAINT (r3 xếp `max_len` vào "không", trong khi đường `paint` công khai đọc nó) |
 | `value`, `max_len` mà chữ hiển thị không đổi (`max_len` `None` → 3 với `v`; `ab` → `a\nb`) | (không) | cả hai đường vẽ chỉ đọc chữ hiển thị; state soạn thảo đồng bộ khi dựng lại |
 | `on_change`, `on_submit`, `on_cancel` | (không) | chỉ đọc khi có sự kiện / khi đồng bộ |
 | `WidgetState.edit`, `WidgetState.text_scroll_x` | PAINT | setter `set_edit`/`set_text_scroll_x` không xin relayout; so bit (NaN) |
@@ -153,6 +158,10 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
 | r8-4 | Có preedit thì `frame_of` dựng lại tập đích (`hit_targets`: tách cả chuỗi đã chốt, hai `Vec`, `x_at` mỗi ranh giới) mỗi lần vẽ, kể cả khung nhấp nháy, dù bảng đã dùng lại | `preedit_targets`: dùng lại `Arc<HitTargets>` của khung **đã chốt** khi bảng cùng `Arc` (cùng chữ đã vẽ, kiểu chữ, thế hệ chữ), cấu trúc preedit (`shown`, `replaced`) bằng nhau **và** phần bị che của chuỗi đã chốt bằng nhau (khoá lưu trong `HitTargets`; chuỗi đã chốt = tiền tố của chữ đã vẽ + phần bị che + hậu tố, nên ba khoá xác định đủ đầu vào của `hit_targets`, hàm thuần). Chỉ khung đã chốt (vẽ thành công) được dùng lại, như bảng | props `preedit_targets_are_reused_exactly_when_their_inputs_match` (đếm lần dựng: cùng đầu vào 0, khác phần bị che 1, khác cấu trúc 1, kết quả bằng tập dựng từ đầu); thuộc tính 1 của `text_frames_match_the_grapheme_model` thêm `Arc::ptr_eq` cho tập đích; bench `preedit_redraw_bench` (ngân sách, mục Hiệu năng); đột biến R8d, R8e |
 | r8-5 | Rustdoc module `text_input.rs`, đoạn "Hit-test", còn tả cách cũ (chọn ranh giới của chữ đã vẽ rồi quy đổi qua cấu trúc preedit) | Đoạn viết lại theo tập đích hiện hành (một bước `nearest` trên `TextFrame::targets`; không preedit: bảng; có preedit: ranh giới ngoài hẳn gạch chân + hai đầu vùng bị che; dùng lại giữa các khung); đoạn "Nhấp nháy" thêm r8-1, r8-2 | — |
 | r8-6 | Merge commit `ad4cebd` còn `# Conflicts:` | Như r5-7, r6-6: **không** viết lại lịch sử đã đẩy; PM dùng thông điệp merge gọn | — |
+| r9-1 | `CaretBlink` chỉ nhớ 8 hẹn huỷ chưa xác nhận, đầy thì bỏ cái cũ nhất: host giao id đó sau 9 lần huỷ chưa xác nhận thì `owns_timer` và `take_stale` đều sai, `Timer` tới app. Cùng lớp (kiểm bằng mã): hẹn nhấp đúp bị huỷ ở `rebuild` (`take_retired_timers`) và khi chuỗi nhấp bị cắt (`HostClickTimers::cancel`) cũng bỏ kết quả `cancel_timer`, nên `Timer` của hẹn nhấp đúp đã bắn cùng lô cũng tới app | **Hợp đồng engine ghim (`d27c7bf`), đã đọc mã:** `TimerId` là `u64` đếm tăng của `Scheduler`, "không tái sử dụng trong một `Scheduler`" (rustdoc của `TimerId`), một bộ đếm chung cho hẹn của app và của UI, không có không gian tên hay epoch; `Scheduler::cancel` trả `false` khi id lạ, đã huỷ, hoặc **đã bắn** (`take_due` gỡ cả lô khỏi `live`, `fire_due_timers` giao hết lô qua `dispatch_in_order`, chỉ dừng khi app thoát). Với hẹn do chính host cấp và chưa từng huỷ, `false` ⇒ hẹn ở lô đang giao và `Timer(id)` **sẽ** tới đúng một lần (hoặc vòng lặp kết thúc). Mỗi lô chỉ chứa hẹn tạo **trước** khi lô được lấy, và UI chỉ giữ ≤ 1 hẹn nhấp nháy, ≤ 1 hẹn nhấp đúp đang chờ, nên với engine ghim số huỷ chưa xác nhận còn chờ tại một thời điểm ≤ 2; trần 8 không bao giờ đầy với engine ghim, nhưng `UiHost` là trait mở và sai khi giao muộn hơn. **Chọn (a):** tập id chờ giao **không trần**, bị chặn bởi số sự kiện thật còn chờ: phần tử vào khi host trả `false`, ra khi sự kiện tới; (b) không làm được vì engine không cho không gian id hay epoch (`TimerId` mờ, thứ tự `Ord` không thuộc hợp đồng). **Một** đường huỷ: `dispatch::UiTimers::cancel` (dùng bởi `sync_blink`, tức mọi chuyển của `CaretBlink::sync`: đổi chủ, tắt, đổi chu kỳ, sửa chữ, cửa sổ mất focus; bởi `cancel_click`: chuỗi nhấp bị cắt và chuỗi của widget bị gỡ ở `rebuild`). `CaretBlink::stale`, `MAX_STALE_BLINKS`, `cancel_unconfirmed`, `take_stale` bị bỏ. Nhánh `Timer`: hẹn nhấp nháy đang sở hữu → đổi pha; `take_cancelled` → bỏ; `take_click` → hết hạn chuỗi; còn lại → app. Rustdoc `UiHost::cancel_timer` ghi hợp đồng mà `UiApp` dựa vào | `app::timer_model` (mô hình ngẫu nhiên, 240 ca × 120 bước, xem "Kiểm thử"); `twenty_unconfirmed_blink_cancels_and_a_retired_click_timer_are_all_consumed`; `a_blink_timer_fired_in_the_same_batch_as_a_blur_never_reaches_the_app` (giữ); đột biến R9a–R9e |
+| r9-2 | Ô cam kết một dòng nhưng `.placeholder(..)` gán thẳng `text.into()` và cả hai đường vẽ đưa nguyên chữ gợi ý vào `TextPrimitive` (`"a\nb"` tới renderer có LF); value chỉ lọc `char::is_control`, nên U+2028 và U+2029 lọt qua (NEL U+0085, VT, FF là Cc nên đã bị lọc) | **Một** quy tắc `text_edit::single_line_text` (`breaks_single_line`: Cc ∪ ngắt bắt buộc UAX #14 BK/CR/LF/NL; ngoài Cc chỉ thêm U+2028, U+2029), dùng cho value (`normalized`, chèn), preedit (`single_line_preedit`, khoảng con trỏ ánh xạ sang chuỗi đã lọc) và chữ gợi ý (lọc ngay ở `TextInput::placeholder`, mượn khi sạch: chữ gợi ý không có getter công khai nên không vướng lý do của r5-4; một lượt quét chuỗi ngắn mỗi lần dựng). **Loại**, không thay bằng khoảng trắng: giữ quy tắc cũ (`"a\nb"` → `"ab"`, các test r1/r4), `max_len` đếm trên chuỗi đã lọc và chỉ số preedit ánh xạ thẳng | `tests/text_input_paint.rs`: `line_breaks_in_the_value_and_placeholder_never_reach_the_renderer` (cả đường `paint` công khai và `UiApp`), `line_breaks_in_a_preedit_never_reach_the_renderer`, `random_specs_draw_the_same_text_and_colors_on_both_paths` (bảng chữ thêm CR, VT, FF, NEL, U+2028, U+2029; chữ gợi ý ngẫu nhiên; preedit ngẫu nhiên qua `UiApp`; mọi chữ tới renderer kiểm bằng oracle liệt kê tay); `tests/text_edit.rs`: `random_commands_keep_invariants` (chèn và preedit có ngắt dòng; chuỗi, hiển thị, preedit một dòng); unit `single_line_text_drops_controls_and_every_mandatory_break`; đột biến R9f–R9h |
+| r9-3 | Rustdoc của `normalized` nói `TextEditState::with_max_len` gọi nó; thực tế `truncate_to_max` gọi `first_graphemes` (và test yêu cầu `with_max_len` không quét) | Rustdoc sửa: `new`, `set_text`, `display_value` gọi `normalized`; `with_max_len` nhận chuỗi đã lọc nên chỉ cắt, qua cùng `first_graphemes` | — (tài liệu) |
+| r9-4 | Merge commit `ad4cebd` còn `# Conflicts:` | Như r8-6: **không** viết lại lịch sử; PM dùng thông điệp merge sạch | — |
 
 **Kiểm tra theo thuộc tính (r6, đóng lớp lỗi).** Bảy vòng review của cùng khu vực (`TextFrame`, ánh xạ preedit/con trỏ,
 bảng `CaretStops`) đều thuộc **một lớp**: trường hợp biên Unicode/preedit (grapheme ghép qua biên preedit, dấu tổ hợp
@@ -282,6 +291,17 @@ Test tự kiểm độ phủ: > 1/4 trường hợp có preedit, > 1/50 có biê
   `syncing_a_value_scans_for_controls_once_with_or_without_a_limit`; thuộc tính (`props.rs`):
   `preedit_targets_are_reused_exactly_when_their_inputs_match`, thuộc tính 1 của `text_frames_match_the_grapheme_model`
   kiểm thêm tập đích dùng lại (`Arc::ptr_eq`); bench `preedit_redraw_bench` (`#[ignore]`, có ngân sách).
+- r9: mô hình (`src/app/timer_model.rs`): `internal_timers_never_reach_the_app_under_any_cancel_race`: host
+  `RaceHost` giữ đúng hợp đồng `cancel_timer` của engine ghim (id duy nhất từ `Scheduler` thật; huỷ một hẹn đang chờ có
+  thể gặp "đã bắn cùng lô" với xác suất 0 %, 30 %, 100 % theo ca: trả `false`, sự kiện vào lô chờ giao; sự kiện giao đúng
+  một lần, thứ tự bất kỳ, sớm hay muộn, xen giữa mọi thao tác); thao tác ngẫu nhiên: Tab, `UiCx::focus`/`blur`, gõ, nhấp
+  nút (hẹn nhấp đúp), nhấp ô, gỡ/thêm ô và nút, vô hiệu ô, đổi chu kỳ (cả 0), cửa sổ mất/được focus, app hẹn/huỷ giờ của
+  nó, bắn một lô, giao một sự kiện, vẽ. Sau **mỗi** bước so với mô hình tham chiếu: `Timer` tới app đúng bằng dãy giờ của
+  app đã giao; tập huỷ chưa giao của UI **bằng** tập hẹn nội bộ trong lô chờ giao mà host đã trả `false`; giao hẹn nhấp
+  nháy đã huỷ không đổi pha, không xin/huỷ hẹn, không dựng lại `view`, giao hẹn đang sở hữu thì đổi pha; ≤ 1 hẹn nhấp
+  nháy, ≤ 1 hẹn nhấp đúp đang chờ. Test tự kiểm độ phủ: đỉnh của tập > 8. Ca cố định
+  `twenty_unconfirmed_blink_cancels_and_a_retired_click_timer_are_all_consumed`. Unit `unconfirmed_blink_cancels_are_consumed_once_and_bounded`
+  bị **bỏ** (nó khoá chính hành vi bỏ id cũ). Một dòng: xem hàng r9-2.
 
 ### Đột biến (home1, mỗi đột biến chạy `--lib --test text_input --test text_input_model`, rồi hoàn lại)
 
@@ -381,6 +401,21 @@ Sửa r8 (home1, một lượt: `patch -p1` từng đột biến trên bản sao
 | R8c | `truncate_to_max` trở lại `normalized(&self.text, self.max_len)` (quét lại, không thoát sớm) | 1: `syncing_a_value_scans_for_controls_once_with_or_without_a_limit` |
 | R8d | bỏ dùng lại tập đích (`previous.filter(\|_\| false)`) | 2: `preedit_targets_are_reused_exactly_when_their_inputs_match`, `text_frames_match_the_grapheme_model`; bench `preedit_redraw_bench` đỏ (p50 1,17 ms > 100 µs) |
 | R8e | khoá bỏ phần bị che (`replaced_text`) | 1: `preedit_targets_are_reused_exactly_when_their_inputs_match` |
+
+Sửa r9 (home1, một lượt: script `python3` thay chuỗi từng đột biến trên bản sao của cây ở home1, `cargo test -p macon-ui
+--locked --no-fail-fast --lib --test text_input_paint --test text_edit --test text_input --test click_timer_budget`, rồi
+hoàn lại; không đổi gì trong worktree). Cả tám bị bắt; mô hình `app::timer_model` bắt cả năm đột biến hẹn giờ.
+
+| # | Đột biến | Test đỏ |
+|---|---|---|
+| R9a | `rebuild` bỏ kết quả huỷ hẹn nhấp đúp của widget bị gỡ (`take_click` rồi `host.cancel_timer` thẳng) | 2: `internal_timers_never_reach_the_app_under_any_cancel_race`, `twenty_unconfirmed_blink_cancels_and_a_retired_click_timer_are_all_consumed` |
+| R9b | LRU 8: `UiTimers::cancel` đầy 8 thì bỏ một id | 2: hai test `timer_model` |
+| R9c | nhánh `Timer` bỏ tiêu thụ (`false && take_cancelled`) | 3: hai test `timer_model`, `a_blink_timer_fired_in_the_same_batch_as_a_blur_never_reaches_the_app` |
+| R9d | `sync_blink` gọi `host.cancel_timer` thẳng, bỏ kết quả (lỗi r8-2) | 3: như R9c |
+| R9e | cắt chuỗi nhấp (`HostClickTimers::cancel`) bỏ kết quả | 1: `internal_timers_never_reach_the_app_under_any_cancel_race` |
+| R9f | `placeholder` gán thẳng, không lọc | 2: `line_breaks_in_the_value_and_placeholder_never_reach_the_renderer`, `random_specs_draw_the_same_text_and_colors_on_both_paths` |
+| R9g | value (`normalized`) chỉ lọc `char::is_control` | 4: hai test paint trên, `single_line_text_drops_controls_and_every_mandatory_break`, `syncing_a_value_scans_for_controls_once_with_or_without_a_limit` (đường lọc riêng không qua lượt quét đếm) |
+| R9h | preedit chỉ lọc `char::is_control` | 4: `line_breaks_in_a_preedit_never_reach_the_renderer`, `random_specs_draw_the_same_text_and_colors_on_both_paths`, `random_commands_keep_invariants`, `single_line_text_drops_controls_and_every_mandatory_break` |
 
 ## Hiệu năng (bench `text_input_bench`, release, home1)
 
