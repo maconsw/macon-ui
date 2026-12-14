@@ -540,16 +540,28 @@ fn snap_rect(r: Rect, scale: f32) -> Rect {
     )
 }
 
-/// Giao hai hình chữ nhật (có thể ra hình rỗng).
+/// **Phép giao hình chữ nhật duy nhất của crate** (hit-test, clip, vùng thấy được, tab, ô nhập, vẽ danh sách đều dùng
+/// hàm này; không nơi nào tự tính giao).
+///
+/// Theo từng trục: có phần chung (kể cả chỉ chạm cạnh) thì kết quả là phần chung. **Rời nhau** thì kết quả có kích thước
+/// 0 theo trục đó và gốc theo trục đó là điểm của `a` gần `b` nhất (cạnh của `a` quay về phía `b`), nên giao rỗng luôn
+/// có toạ độ xác định và **nằm trong `a`** (không bao giờ ở ngoài cả hai hình, khác với `max` của hai gốc). Vì vậy đưa
+/// hình ràng buộc làm `a` thì giao rỗng vẫn nằm trong hình ràng buộc: `intersect(cửa sổ, vùng)` luôn là hình hữu hạn
+/// trong cửa sổ. Hình rỗng không chứa điểm nào (`Rect::contains` nửa mở), nên hit-test và clip không đổi.
 pub(crate) fn intersect(a: Rect, b: Rect) -> Rect {
-    let x1 = a.origin.x.max(b.origin.x);
-    let y1 = a.origin.y.max(b.origin.y);
-    let x2 = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
-    let y2 = (a.origin.y + a.size.height).min(b.origin.y + b.size.height);
-    Rect::new(
-        Point::new(x1, y1),
-        Size::new((x2 - x1).max(0.0), (y2 - y1).max(0.0)),
-    )
+    let axis = |a0: f32, a_len: f32, b0: f32, b_len: f32| {
+        let a1 = a0 + a_len;
+        let lo = a0.max(b0);
+        let hi = a1.min(b0 + b_len);
+        if hi >= lo {
+            (lo, hi - lo)
+        } else {
+            (lo.min(a1).max(a0), 0.0)
+        }
+    };
+    let (x, w) = axis(a.origin.x, a.size.width, b.origin.x, b.size.width);
+    let (y, h) = axis(a.origin.y, a.size.height, b.origin.y, b.size.height);
+    Rect::new(Point::new(x, y), Size::new(w, h))
 }
 
 /// Sàn chiều cao (dp) của nút khi chiều cao là `Hug`/`Fill`. Bằng `controls.control_height` của chuẩn nhìn

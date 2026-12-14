@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use crate::engine::display_list::{ClipShape, DisplayList, Primitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::engine::text::{MAX_FONT_DP, Span, TextStyle};
+use crate::layouts::intersect;
 
 /// Experimental: Tỉ lệ tương phản tối thiểu WCAG 2.x mức AA cho chữ thường.
 pub const WCAG_AA_NORMAL_TEXT: f32 = 4.5;
@@ -211,18 +212,6 @@ fn inside(r: &Painted, p: Point) -> bool {
         Paint::Layer { .. } => 0.0,
     };
     in_rounded(r.rect, radius, p) && r.clip.is_none_or(|c| c.contains(p))
-}
-
-/// Giao hai hình chữ nhật; không giao thì trả rect kích thước 0 (không chứa điểm nào).
-fn intersect(a: Rect, b: Rect) -> Rect {
-    let x0 = a.origin.x.max(b.origin.x);
-    let y0 = a.origin.y.max(b.origin.y);
-    let x1 = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
-    let y1 = (a.origin.y + a.size.height).min(b.origin.y + b.size.height);
-    Rect::new(
-        Point::new(x0, y0),
-        Size::new((x1 - x0).max(0.0), (y1 - y0).max(0.0)),
-    )
 }
 
 /// Điểm thăm dò của chữ có gốc `origin` dưới `clip`: `origin + (1, 1)` nếu nó nằm trong clip và trong hộp chữ;

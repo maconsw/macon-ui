@@ -3,6 +3,10 @@
 //! Esc trong modal, phạm vi modal, `ScrollView`, giá trị có điều khiển, `max_len`, vô hiệu, hook `caret_metrics`,
 //! golden. Thuần CPU: đo giả 0,5 em/ký tự (chữ body 14 → 7 dp/ký tự, dòng 17,5 dp), không font, không GPU.
 //!
+//! **Mọi test IME ở đây (preedit kiểu Telex, chốt chữ) đưa sự kiện giả lập qua `Harness`/`FakeHost` theo hợp đồng của
+//! engine; chưa có test nào dùng IME thật.** Kiểm Telex, Unikey, IME tiếng Nhật trên cửa sổ thật còn chờ kiểm tay
+//! (`examples/form.rs`).
+//!
 //! Golden nằm ở `tests/golden/text_input/`; ghi lại bằng `MACON_UI_UPDATE_GOLDEN=1`.
 
 use std::path::PathBuf;
@@ -311,6 +315,7 @@ fn independent_text_input_commit_inserts_viet_nam() {
     assert_eq!(h.app().changes, ["Việt", "Việt ", "Việt Nam"]);
 }
 
+/// Chuỗi preedit kiểu Telex **giả lập** (không phải Telex hay Unikey thật): kiểm hợp đồng sự kiện, không kiểm IME thật.
 #[test]
 fn telex_preedit_then_commit_emits_on_change_only_for_the_commit() {
     let mut h = focused(Form::default());
@@ -604,6 +609,89 @@ fn an_input_wider_than_the_window_keeps_the_ime_area_inside_the_window() {
     // IME luôn trong cửa sổ, sát mép phải.
     assert!(finite(area) && inside(area, window), "{area:?}");
     assert!(area.origin.x >= VIEWPORT.width - 16.0, "{area:?}");
+}
+
+/// Ô đặt sau `dx` dp bên phải gốc (hàng): viền thò vào cửa sổ nhưng vùng nội dung (đệm 8 dp) nằm ngoài. `scroll`: ô nằm
+/// trong một `ScrollView` rộng 200 dp đặt ở chỗ đó (clip của tổ tiên là vùng nhìn của nó, cũng thò ra ngoài cửa sổ).
+struct Offset {
+    dx: f32,
+    scroll: bool,
+    value: String,
+}
+
+impl Ui for Offset {
+    type Msg = String;
+
+    fn update(&mut self, msg: String) {
+        self.value = msg;
+    }
+
+    fn view(&self) -> Element<String> {
+        let input = Element::text_input(TextInput::new(self.value.clone(), |s| s))
+            .with_key("field")
+            .width(Length::Fixed(150.0));
+        let host = if self.scroll {
+            Element::scroll_view(vec![input])
+                .with_key("sv")
+                .width(Length::Fixed(200.0))
+                .height(Length::Fixed(60.0))
+        } else {
+            input
+        };
+        Element::row(vec![
+            Element::label("")
+                .with_key("gap")
+                .width(Length::Fixed(self.dx))
+                .height(Length::Fixed(20.0)),
+            host,
+        ])
+    }
+}
+
+/// Hồi quy r2: ô mà viền còn trong cửa sổ nhưng vùng nội dung nằm hẳn ngoài (bên phải): vùng IME vẫn hữu hạn và trong
+/// cửa sổ, cả khi gõ, đang soạn và cuộn con trỏ; có và không có `ScrollView` tổ tiên.
+#[test]
+fn an_input_whose_content_is_outside_the_window_keeps_the_ime_area_inside_the_window() {
+    let window = Rect::new(Point::new(0.0, 0.0), VIEWPORT);
+    for scroll in [false, true] {
+        for dx in [392.0, 395.0, 399.0] {
+            let mut h = Harness::new(
+                Offset {
+                    dx,
+                    scroll,
+                    value: String::new(),
+                },
+                VIEWPORT,
+            );
+            let id = if scroll {
+                WidgetId::from_keys(["sv", "field"])
+            } else {
+                WidgetId::from_keys(["field"])
+            };
+            let rect = h.rect_of(&id).expect("ô có trong cây");
+            assert!(
+                rect.origin.x < VIEWPORT.width && rect.origin.x + 8.0 >= VIEWPORT.width,
+                "tiền đề: viền trong cửa sổ, nội dung ngoài ({scroll}, {dx}): {rect:?}"
+            );
+            h.key(NamedKey::Tab);
+            assert_eq!(h.focused(), Some(id.clone()), "viền còn thấy: focus được");
+            let label = format!("scroll={scroll} dx={dx}");
+            let area = h.host().ime_area().expect("đã báo vùng IME");
+            assert!(finite(area) && inside(area, window), "{label}: {area:?}");
+            h.type_text("xin chào");
+            h.ime_preedit("Việt", Some((2, 2)));
+            named_keys(&mut h);
+            let area = h.host().ime_area().expect("đã báo vùng IME");
+            assert!(finite(area) && inside(area, window), "{label}: {area:?}");
+        }
+    }
+}
+
+/// Đi con trỏ qua đầu và cuối (cuộn ngang) cho ô của `Offset`.
+fn named_keys(h: &mut Harness<Offset>) {
+    for k in [NamedKey::Home, NamedKey::End, NamedKey::ArrowLeft] {
+        h.key(k);
+    }
 }
 
 /// Ô nằm dưới vùng nhìn của một `ScrollView`.

@@ -21,7 +21,7 @@ use std::time::Duration;
 use macon_ui::app::UiCx;
 use macon_ui::components::Element;
 use macon_ui::engine::display_list::{DisplayList, Primitive};
-use macon_ui::engine::geometry::{Color, Size};
+use macon_ui::engine::geometry::{Color, Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::WidgetId;
@@ -554,4 +554,136 @@ fn random_sequences_match_the_reference_model() {
         }
     }
     assert_eq!(steps, SCENARIOS as usize * STEPS);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ô ở sát hay ngoài cửa sổ (r2)
+// ---------------------------------------------------------------------------------------------
+
+/// Cây ngẫu nhiên: ô đặt lệch `(dx, dy)` trong một cửa sổ cỡ ngẫu nhiên, có hoặc không trong `ScrollView`. Nhiều ô
+/// còn viền trong cửa sổ nhưng vùng nội dung nằm ngoài (hay không thấy được).
+struct Placed {
+    dx: f32,
+    dy: f32,
+    width: f32,
+    scroll: bool,
+    value: String,
+}
+
+impl Ui for Placed {
+    type Msg = String;
+
+    fn update(&mut self, msg: String) {
+        self.value = msg;
+    }
+
+    fn view(&self) -> Element<String> {
+        let input = Element::text_input(TextInput::new(self.value.clone(), |s| s))
+            .with_key("field")
+            .width(Length::Fixed(self.width));
+        let host = if self.scroll {
+            Element::scroll_view(vec![input])
+                .with_key("sv")
+                .width(Length::Fixed(self.width.min(220.0)))
+                .height(Length::Fixed(60.0))
+        } else {
+            input
+        };
+        Element::column(vec![
+            Element::label("")
+                .with_key("top")
+                .height(Length::Fixed(self.dy)),
+            Element::row(vec![
+                Element::label("")
+                    .with_key("gap")
+                    .width(Length::Fixed(self.dx))
+                    .height(Length::Fixed(20.0)),
+                host,
+            ])
+            .with_key("row"),
+        ])
+    }
+}
+
+#[test]
+fn random_trees_with_inputs_beside_the_window_keep_the_ime_area_in_the_window() {
+    let (mut focused_runs, mut outside_runs) = (0, 0);
+    for scenario in 0..SCENARIOS {
+        let mut rng = SplitMix64(SEED ^ 0xA5A5 ^ scenario.wrapping_mul(0x2545_F491_4F6C_DD1D));
+        let window = Size::new(120.0 + rng.below(400) as f32, 80.0 + rng.below(200) as f32);
+        let scroll = rng.below(2) == 0;
+        // Một nửa số cây đặt ô sát mép phải cửa sổ (viền thò vào 1..16 dp); phần còn lại rải khắp.
+        let dx = if rng.below(2) == 0 {
+            window.width - 1.0 - rng.below(15) as f32
+        } else {
+            rng.below(window.width as usize + 40) as f32
+        };
+        let dy = rng.below(window.height as usize) as f32;
+        let app = Placed {
+            dx,
+            dy,
+            width: 40.0 + rng.below(360) as f32,
+            scroll,
+            value: String::new(),
+        };
+        let mut h = Harness::new(app, window);
+        h.key(NamedKey::Tab);
+        let id = if scroll {
+            WidgetId::from_keys(["row", "sv", "field"])
+        } else {
+            WidgetId::from_keys(["row", "field"])
+        };
+        let rect = h.rect_of(&id).expect("ô có trong cây");
+        let focus = h.focused() == Some(id.clone());
+        outside_runs += usize::from(focus && rect.origin.x + 8.0 >= window.width);
+        focused_runs += usize::from(focus);
+        let window_rect = Rect::new(Point::new(0.0, 0.0), window);
+        for _ in 0..40 {
+            match rng.below(8) {
+                0..=2 => {
+                    h.type_text(rng.token());
+                }
+                3 => {
+                    h.ime_preedit(rng.token(), None);
+                }
+                4 => {
+                    h.ime_preedit("", None);
+                }
+                5 => {
+                    h.key([NamedKey::Home, NamedKey::End, NamedKey::ArrowLeft][rng.below(3)]);
+                }
+                6 => {
+                    h.key(NamedKey::Backspace);
+                }
+                _ => {
+                    h.type_text(&"w".repeat(1 + rng.below(30)));
+                }
+            }
+            if h.focused() != Some(id.clone()) {
+                continue;
+            }
+            let area = h.host().ime_area().expect("ô đang focus: có vùng IME");
+            let finite = [
+                area.origin.x,
+                area.origin.y,
+                area.size.width,
+                area.size.height,
+            ]
+            .iter()
+            .all(|v| v.is_finite());
+            let inside = area.origin.x >= -1e-3
+                && area.origin.y >= -1e-3
+                && area.origin.x + area.size.width <= window_rect.size.width + 1e-3
+                && area.origin.y + area.size.height <= window_rect.size.height + 1e-3;
+            assert!(
+                finite && inside,
+                "scenario {scenario}: dx={dx} dy={dy} scroll={scroll} cửa sổ {window:?}: {area:?}"
+            );
+        }
+    }
+    assert!(focused_runs > 20, "cây có ô focus được: {focused_runs}");
+    assert!(
+        outside_runs > 5,
+        "cây có ô focus được mà nội dung ngoài cửa sổ: {outside_runs}"
+    );
 }

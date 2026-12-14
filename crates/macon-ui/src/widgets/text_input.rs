@@ -26,6 +26,8 @@
 //!   ô chỉ giữ hai phím đó khi có thông điệp tương ứng, nên Esc trong một modal mà ô không có `on_cancel` vẫn đóng modal
 //!   (`on_dismiss`). Mũi tên, Home/End luôn là của ô khi nó đang focus; Tab vẫn chuyển focus.
 //! - `ImePreedit` đặt preedit (rỗng là huỷ), `ImeDisabled` huỷ preedit. Ô mất focus thì preedit bị huỷ.
+//!   Đường IME **đã kiểm bằng giả lập sự kiện; chưa kiểm bằng IME thật** (Telex, Unikey, IME tiếng Nhật trên cửa sổ thật:
+//!   xem `examples/form.rs`, chờ kiểm tay).
 //! - Nhấn nút chính đặt con trỏ tại điểm nhấn (Shift: mở rộng vùng chọn), kéo khi còn giữ nút thì chọn.
 //!
 //! # Đo và vẽ
@@ -317,7 +319,7 @@ pub(crate) struct TextFrame {
     pub(crate) placeholder: bool,
     /// Vùng thấy được của chữ: vùng nội dung của ô giao clip của tổ tiên (rộng hoặc cao 0 khi ô bị cuộn khuất).
     pub(crate) clip: Rect,
-    /// Vùng mà vùng IME phải nằm trong: clip của tổ tiên (không có thì vùng nội dung) giao cửa sổ.
+    /// Vùng mà vùng IME phải nằm trong: [`ime_bounds`] của clip của tổ tiên (không có thì vùng nội dung) và cửa sổ.
     pub(crate) bounds: Rect,
     /// Nền vùng chọn (chỉ khi ô đang focus và không có preedit).
     pub(crate) selection: Vec<Rect>,
@@ -327,6 +329,15 @@ pub(crate) struct TextFrame {
     pub(crate) caret: Option<Rect>,
     /// Con trỏ được vẽ ở khung này (đang focus, cửa sổ có focus, pha "hiện" của nhấp nháy).
     pub(crate) caret_visible: bool,
+}
+
+/// Vùng mà vùng IME phải nằm trong. **Chính sách**: `region` (clip của tổ tiên, không có thì vùng nội dung của ô) giao
+/// cửa sổ; vùng IME không bao giờ ra ngoài cửa sổ, và khi có clip thì nằm trong clip. Hai hình rời nhau (ô còn viền
+/// trong cửa sổ nhưng vùng nội dung nằm ngoài, mọi hướng) thì không có điểm nào thoả cả hai; khi đó cửa sổ thắng: kết
+/// quả là hộp rỗng tại điểm của cửa sổ gần `region` nhất (`intersect` nhận cửa sổ làm hình thứ nhất nên giao rỗng nằm
+/// trong cửa sổ). Luôn hữu hạn khi `window` hữu hạn.
+pub(crate) fn ime_bounds(region: Rect, window: Rect) -> Rect {
+    intersect(window, region)
 }
 
 impl TextFrame {
@@ -493,7 +504,7 @@ pub(crate) fn frame_of(
     runtime.set_text_scroll_x(id, scroll);
     let origin = Point::new(snap(content.origin.x - scroll), text_y);
     let clip = node.clip.map_or(content, |c| intersect(c, content));
-    let bounds = intersect(node.clip.unwrap_or(content), input.window);
+    let bounds = ime_bounds(node.clip.unwrap_or(content), input.window);
     Some(TextFrame {
         style,
         origin,
@@ -924,6 +935,121 @@ mod tests {
             assert!(within(area, view), "{caret:?} → {area:?}");
             assert_eq!(area.origin, expected);
         }
+    }
+
+    /// Hồi quy r2: vùng nội dung (hay clip) và cửa sổ **rời nhau** — ô còn viền trong cửa sổ nhưng nội dung nằm ngoài,
+    /// mọi hướng. Giao cũ giữ `max` của hai gốc nên `bounds` rỗng nằm ngoài cửa sổ và vùng IME theo nó ra ngoài.
+    #[test]
+    fn ime_bounds_of_a_region_disjoint_from_the_window_is_empty_inside_the_window() {
+        let window = rect(0.0, 0.0, 300.0, 200.0);
+        // Rỗng theo trục rời nhau (gốc ở mép cửa sổ quay về vùng), giữ phần chung theo trục còn lại.
+        let cases = [
+            (
+                "phải",
+                rect(310.0, 20.0, 100.0, 30.0),
+                rect(300.0, 20.0, 0.0, 30.0),
+            ),
+            (
+                "trái",
+                rect(-150.0, 20.0, 100.0, 30.0),
+                rect(0.0, 20.0, 0.0, 30.0),
+            ),
+            (
+                "dưới",
+                rect(20.0, 260.0, 100.0, 30.0),
+                rect(20.0, 200.0, 100.0, 0.0),
+            ),
+            (
+                "trên",
+                rect(20.0, -90.0, 100.0, 30.0),
+                rect(20.0, 0.0, 100.0, 0.0),
+            ),
+            (
+                "chéo",
+                rect(400.0, 400.0, 10.0, 10.0),
+                rect(300.0, 200.0, 0.0, 0.0),
+            ),
+            (
+                "chéo ngược",
+                rect(-50.0, -50.0, 10.0, 10.0),
+                rect(0.0, 0.0, 0.0, 0.0),
+            ),
+        ];
+        for (side, region, expected) in cases {
+            let b = ime_bounds(region, window);
+            assert_eq!(b, expected, "{side}");
+            assert!(within(b, window), "{side}: {b:?}");
+        }
+        // Có phần chung: chính phần chung, kể cả khi vùng thò ra một phía.
+        assert_eq!(
+            ime_bounds(rect(250.0, 20.0, 100.0, 30.0), window),
+            rect(250.0, 20.0, 50.0, 30.0)
+        );
+    }
+
+    /// Hồi quy r2: ô có nội dung ngoài cửa sổ ở mọi hướng, theo mọi vị trí con trỏ (cả hai bên gốc vùng nội dung): vùng
+    /// IME luôn hữu hạn và trong cửa sổ.
+    #[test]
+    fn ime_area_of_content_outside_the_window_stays_in_the_window() {
+        let window = rect(0.0, 0.0, 300.0, 200.0);
+        let regions = [
+            rect(303.0, 20.0, 184.0, 32.0),
+            rect(-400.0, 20.0, 184.0, 32.0),
+            rect(20.0, 240.0, 184.0, 32.0),
+            rect(20.0, -90.0, 184.0, 32.0),
+            rect(900.0, -900.0, 184.0, 32.0),
+        ];
+        for region in regions {
+            for dx in [-500.0, -1.0, 0.0, 7.0, 190.0, 1000.0] {
+                let caret = rect(region.origin.x + dx, region.origin.y + 7.0, 1.0, 17.5);
+                // Như `frame_of` khi ô không có clip tổ tiên: vùng thấy được của chữ là vùng nội dung.
+                let f = frame(caret, region, ime_bounds(region, window));
+                let area = f.ime_area().expect("hữu hạn");
+                assert!(
+                    [
+                        area.origin.x,
+                        area.origin.y,
+                        area.size.width,
+                        area.size.height
+                    ]
+                    .iter()
+                    .all(|v| v.is_finite())
+                        && within(area, window),
+                    "{region:?} dx={dx}: {area:?}"
+                );
+            }
+        }
+    }
+
+    /// Một phép giao cho cả crate: giao rỗng có gốc trong hình thứ nhất, giao có phần chung không đổi.
+    #[test]
+    fn intersect_of_disjoint_rects_is_an_empty_rect_inside_the_first() {
+        let a = rect(10.0, 10.0, 50.0, 40.0);
+        for b in [
+            rect(100.0, 20.0, 5.0, 5.0),
+            rect(-30.0, 20.0, 5.0, 5.0),
+            rect(20.0, 100.0, 5.0, 5.0),
+            rect(20.0, -30.0, 5.0, 5.0),
+            rect(100.0, 100.0, 5.0, 5.0),
+        ] {
+            for (p, q) in [(a, b), (b, a)] {
+                let i = intersect(p, q);
+                assert!(i.size.width == 0.0 || i.size.height == 0.0, "{p:?} {q:?}");
+                assert!(
+                    within(i, p),
+                    "gốc của giao rỗng nằm trong hình thứ nhất: {i:?}"
+                );
+            }
+        }
+        // Chạm cạnh: rỗng tại cạnh chung; có phần chung: phần chung.
+        assert_eq!(
+            intersect(a, rect(60.0, 10.0, 5.0, 40.0)),
+            rect(60.0, 10.0, 0.0, 40.0)
+        );
+        assert_eq!(
+            intersect(a, rect(40.0, 30.0, 100.0, 100.0)),
+            rect(40.0, 30.0, 20.0, 20.0)
+        );
     }
 
     #[test]
