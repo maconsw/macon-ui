@@ -811,7 +811,9 @@ class RealTree(unittest.TestCase):
         self.assertTrue(seam["methods"])
 
     def test_every_integration_test_file_is_accounted_for(self):
+        # `tests/*.rs` và `tests/<d>/main.rs` (đích Cargo dạng thư mục, hồi quy Codex uicodemap-r1)
         files = {f"tests/{p.name}" for p in (REPO / TESTS).glob("*.rs")}
+        files |= {f"tests/{p.parent.name}/main.rs" for p in (REPO / TESTS).glob("*/main.rs")}
         seen = {t["file"] for u in self.model["modules"] + self.model["widgets"] for t in u["tests"]["integration"]}
         seen |= {t["file"] for t in self.model["unmatched_integration_tests"]}
         self.assertEqual(seen, files)
