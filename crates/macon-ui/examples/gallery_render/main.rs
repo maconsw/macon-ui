@@ -21,12 +21,14 @@
 //!   fallback for icon glyphs Be Vietnam Pro lacks), never system fonts, so shaping does not depend on the machine.
 //!   A scene that draws a glyph no bundled font has fails the run.
 //! - **Determinism.** Same inputs, same bytes: no timestamps, fixed order, fixed fonts, software adapter. `--check` renders
-//!   everything a second time with a fresh renderer and text system and fails unless every PNG is byte-identical and
-//!   every scene verified the same state. Different software rasterisers (lavapipe vs WARP) are not promised to agree,
-//!   so the run refuses any adapter other than llvmpipe (lavapipe) unless `--any-adapter` is given.
+//!   everything a second time with a fresh renderer and text system and fails unless the second renderer got the same
+//!   adapter, every PNG is byte-identical and every scene verified the same state. Different software rasterisers
+//!   (lavapipe vs WARP) are not promised to agree, so the run refuses any adapter other than llvmpipe (lavapipe) unless
+//!   `--any-adapter` is given.
 //! - **Manifest.** `manifest.json` lists every image (`name`, `widget`, `state`, `theme`, `file`, pixel `width` and
 //!   `height`, `scale`, `sha256`, `verified_state`) and a `renderer` block (`engine_rev` from `Cargo.lock`, `ui_rev`,
-//!   `backend`, `fonts`, `generated_by`). It records no machine paths, user names or timings; timings go to stderr only.
+//!   `backend`, `adapter`, `fonts`, `generated_by`). It records no machine paths, user names or timings; timings go to
+//!   stderr only.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -866,12 +868,19 @@ fn json_str(s: &str) -> String {
     out
 }
 
-fn manifest(images: &[Rendered], engine_rev: &str, ui_rev: &str, backend: &str) -> String {
+/// What kind of adapter drew the images. `OffscreenConfig::with_prefer_software(true)` makes the engine request the
+/// adapter with wgpu's `force_fallback_adapter`, and wgpu (wgpu-core 31, `Instance::request_adapter`) then keeps only
+/// adapters whose device type is `Cpu`: a hardware adapter cannot be chosen, so every adapter this run accepts is a
+/// software one. The engine does not expose the device type itself; its adapter name goes into `adapter`.
+const BACKEND: &str = "software (wgpu fallback adapter, device type Cpu)";
+
+fn manifest(images: &[Rendered], engine_rev: &str, ui_rev: &str, adapter: &str) -> String {
     let mut m = String::from("{\n  \"renderer\": {\n");
     let fonts: Vec<String> = FONTS.iter().map(|f| json_str(f)).collect();
     let _ = writeln!(m, "    \"engine_rev\": {},", json_str(engine_rev));
     let _ = writeln!(m, "    \"ui_rev\": {},", json_str(ui_rev));
-    let _ = writeln!(m, "    \"backend\": {},", json_str(backend));
+    let _ = writeln!(m, "    \"backend\": {},", json_str(BACKEND));
+    let _ = writeln!(m, "    \"adapter\": {},", json_str(adapter));
     let _ = writeln!(m, "    \"fonts\": [{}],", fonts.join(", "));
     let _ = writeln!(m, "    \"generated_by\": \"gallery_render\"");
     m.push_str("  },\n  \"images\": [\n");
@@ -1057,6 +1066,36 @@ fn prepare_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// A renderer on a software adapter (see [`BACKEND`]).
+fn new_renderer() -> Result<OffscreenRenderer, String> {
+    OffscreenRenderer::new(OffscreenConfig::new().with_prefer_software(true))
+        .map_err(|e| format!("offscreen renderer: {e}"))
+}
+
+/// Only llvmpipe (lavapipe) is accepted by default: images are promised byte-identical on one software rasteriser, and
+/// home1's lavapipe is the reference. `--any-adapter` accepts another (still software) adapter; the manifest then names
+/// it in `adapter`.
+fn accept_adapter(adapter: &str, any_adapter: bool) -> Result<(), String> {
+    if adapter.contains("llvmpipe") || any_adapter {
+        Ok(())
+    } else {
+        Err(format!(
+            "adapter {adapter:?} is not llvmpipe (lavapipe); pass --any-adapter to accept it"
+        ))
+    }
+}
+
+/// `--check`'s second renderer must have the adapter of the first.
+fn same_adapter(first: &str, second: &str) -> Result<(), String> {
+    if first == second {
+        Ok(())
+    } else {
+        Err(format!(
+            "--check: second pass got adapter {second:?}, first pass {first:?}"
+        ))
+    }
+}
+
 fn run() -> Result<(), String> {
     let args = parse_args()?;
     sha256_self_test()?;
@@ -1064,24 +1103,15 @@ fn run() -> Result<(), String> {
     let ui_rev = ui_rev(args.ui_rev)?;
     prepare_dir(&args.out)?;
 
-    let mut renderer = OffscreenRenderer::new(OffscreenConfig::new().with_prefer_software(true))
-        .map_err(|e| format!("offscreen renderer: {e}"))?;
+    let mut renderer = new_renderer()?;
     let adapter = renderer.adapter_name().to_owned();
     eprintln!("adapter: {adapter}");
-    let backend = if adapter.contains("llvmpipe") {
-        "software (lavapipe)".to_owned()
-    } else if args.any_adapter {
-        format!("software ({adapter})")
-    } else {
-        return Err(format!(
-            "adapter {adapter:?} is not llvmpipe (lavapipe); pass --any-adapter to accept it"
-        ));
-    };
+    accept_adapter(&adapter, args.any_adapter)?;
 
     let started = Instant::now();
     let images = render_all(&mut renderer, &args.out)?;
     let elapsed = started.elapsed();
-    let manifest = manifest(&images, &engine_rev, &ui_rev, &backend);
+    let manifest = manifest(&images, &engine_rev, &ui_rev, &adapter);
     std::fs::write(args.out.join("manifest.json"), &manifest)
         .map_err(|e| format!("write manifest: {e}"))?;
     let bytes: usize = images.iter().map(|i| i.png.len()).sum();
@@ -1096,8 +1126,11 @@ fn run() -> Result<(), String> {
         // A second, independent pass: fresh renderer and text system, written to a scratch directory.
         let scratch = args.out.join(".check");
         prepare_dir(&scratch)?;
-        let mut fresh = OffscreenRenderer::new(OffscreenConfig::new().with_prefer_software(true))
-            .map_err(|e| format!("offscreen renderer: {e}"))?;
+        let mut fresh = new_renderer()?;
+        // The second pass must run on the same adapter, read from its own renderer: comparing bytes across two
+        // different rasterisers would not check determinism on one backend.
+        let again_adapter = fresh.adapter_name().to_owned();
+        same_adapter(&adapter, &again_adapter)?;
         let again = render_all(&mut fresh, &scratch)?;
         std::fs::remove_dir_all(&scratch).map_err(|e| format!("remove scratch: {e}"))?;
         let differ: Vec<&str> = images
@@ -1111,7 +1144,7 @@ fn run() -> Result<(), String> {
         if images.len() != again.len() || !differ.is_empty() {
             return Err(format!("--check: second pass differs: {differ:?}"));
         }
-        if manifest != self::manifest(&again, &engine_rev, &ui_rev, &backend) {
+        if manifest != self::manifest(&again, &engine_rev, &ui_rev, &again_adapter) {
             return Err("--check: second manifest differs".to_owned());
         }
         eprintln!(
@@ -1247,5 +1280,44 @@ mod tests {
             .map(|(_, v)| v)
             .expect_err("no-op wheel");
         assert!(err.contains("does not move"), "{err}");
+    }
+
+    #[test]
+    fn manifest_names_the_adapter_that_drew_the_images() {
+        for adapter in [
+            "llvmpipe (LLVM 15.0.7, 256 bits)",
+            "Microsoft Basic Render Driver",
+        ] {
+            let m = manifest(&[], "e", "u", adapter);
+            assert!(
+                m.contains(&format!("\"adapter\": {},", json_str(adapter))),
+                "{m}"
+            );
+            assert!(
+                m.contains("\"backend\": \"software (wgpu fallback adapter, device type Cpu)\","),
+                "{m}"
+            );
+        }
+    }
+
+    #[test]
+    fn adapters_are_accepted_and_compared_by_their_real_name() {
+        assert!(accept_adapter("llvmpipe (LLVM 15.0.7, 256 bits)", false).is_ok());
+        let err = accept_adapter("Microsoft Basic Render Driver", false).unwrap_err();
+        assert!(err.contains("pass --any-adapter"), "{err}");
+        assert!(accept_adapter("Microsoft Basic Render Driver", true).is_ok());
+        assert!(
+            same_adapter(
+                "llvmpipe (LLVM 15.0.7, 256 bits)",
+                "llvmpipe (LLVM 15.0.7, 256 bits)"
+            )
+            .is_ok()
+        );
+        let err = same_adapter(
+            "llvmpipe (LLVM 15.0.7, 256 bits)",
+            "Microsoft Basic Render Driver",
+        )
+        .unwrap_err();
+        assert!(err.contains("second pass got adapter"), "{err}");
     }
 }

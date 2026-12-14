@@ -53,14 +53,20 @@ Không có timestamp, thứ tự cố định, adapter phần mềm. Ảnh chỉ
 ## Manifest (`manifest.json`)
 
 ```text
-{ "renderer": { engine_rev, ui_rev, backend, fonts, generated_by },
+{ "renderer": { engine_rev, ui_rev, backend, adapter, fonts, generated_by },
   "images":   [ { name, widget, state, theme, file, width, height, scale, sha256, verified_state } ],
   "skipped":  [ { widget, reason } ] }
 ```
 
 `engine_rev` đọc từ `Cargo.lock` lúc biên dịch; `width`/`height` là pixel của PNG (kích thước hiển thị = chia cho `scale`);
-`backend` là `software (lavapipe)` khi adapter là llvmpipe. Không ghi đường dẫn máy, tên người dùng hay số đo thời gian
-(thời gian chỉ in ra stderr).
+`adapter` là tên adapter **thật** mà `OffscreenRenderer::adapter_name` trả (ví dụ `llvmpipe (LLVM 15.0.7, 256 bits)`;
+bản LLVM/Mesa ảnh hưởng pixel nên cần ghi). `backend` là loại adapter: `software (wgpu fallback adapter, device type
+Cpu)`. Loại này đúng với **mọi** adapter mà lần chạy nhận, kể cả khi có `--any-adapter`: `with_prefer_software(true)` làm
+engine xin adapter với `force_fallback_adapter`, và wgpu-core 31.0.1 (`Instance::request_adapter`, `instance.rs`) khi đó
+chỉ giữ adapter có `device_type == Cpu`, nên không thể chọn adapter phần cứng. API công khai của engine không trả loại
+thiết bị, nên loại được suy ra từ chính cách xin adapter, còn tên thì đọc thật. `--check` đọc tên adapter của **bộ vẽ
+thứ hai** và lỗi nếu khác lượt đầu (trước đây lượt hai không đọc adapter của nó). Không ghi đường dẫn máy, tên người dùng
+hay số đo thời gian (thời gian chỉ in ra stderr).
 
 ## Kết quả trên home1
 
