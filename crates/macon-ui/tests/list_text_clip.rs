@@ -867,6 +867,91 @@ fn a_bad_measurement_of_one_run_drops_only_that_run() {
     }
 }
 
+/// Host giả 0,5 em mỗi ký tự; chỉ đúng chuỗi `text` đo ra `bad`.
+#[derive(Debug, Clone, Copy)]
+struct OnlyBad {
+    text: &'static str,
+    bad: f32,
+}
+
+impl TextMeasure for OnlyBad {
+    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+        let width = if text == self.text {
+            self.bad
+        } else {
+            text.chars().count() as f32 * style.size * 0.5
+        };
+        Size::new(width, style.size * 1.25)
+    }
+}
+
+/// Codex list-measure-r6 #1, đúng phản ví dụ: hàng đủ rộng, host trả số đo hỏng **chỉ** cho đầu `"a  "` (chữ chính +
+/// khoảng hở, đoạn `body` của primitive); chữ chính `"a"` đứng riêng và chữ phụ `"b"` đo được. Trước đây chữ phụ bị bỏ
+/// và chữ chính `"a"` được vẽ. Bảng trạng thái: số đo của đoạn chữ chính là Bad, nên chữ chính bị bỏ cùng khoảng hở;
+/// chữ phụ là đoạn một mình từ **mép trái vùng chữ chính**: đúng chuỗi `"b"`, đúng gốc và clip của vùng đó (như khung
+/// không đầu độc, nơi `"a  b"` được vẽ), cỡ và màu chữ phụ (span phủ cả chuỗi); huy hiệu và chữ cuối hàng không đổi.
+#[test]
+fn a_bad_head_drops_only_the_primary_text_and_keeps_the_secondary() {
+    let render_with = |measure: OnlyBad, width: f32| {
+        let app = Lists {
+            theme: Theme::light(),
+            cases: vec![flat(
+                0.0,
+                width,
+                vec![item("a", "a", Some("b"), Some("(1)"), Some(Some("X")))],
+            )],
+        };
+        let list = Harness::builder(app, Size::new(width + 16.0, 3.0 * ROW))
+            .measure(measure)
+            .start()
+            .render()
+            .clone();
+        groups(&list)
+            .into_iter()
+            .flat_map(|(clip, texts)| texts.into_iter().map(move |t| (clip, t)))
+            .collect::<Vec<_>>()
+    };
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, -1e-7] {
+        let clean = render_with(OnlyBad { text: "", bad }, 140.0);
+        let got = render_with(OnlyBad { text: "a  ", bad }, 140.0);
+        let what = format!("đầu \"a  \" đo {bad}: {got:?} / không đầu độc {clean:?}");
+        let (main_clip, main) = clean
+            .iter()
+            .find(|(_, t)| t.text == "a  b")
+            .cloned()
+            .expect("khung không đầu độc vẽ \"a  b\"");
+        // Mọi chữ khác (huy hiệu, chữ cuối hàng) đúng như khung không đầu độc.
+        let others = |v: &[(Option<Rect>, TextPrimitive)]| {
+            v.iter()
+                .filter(|(c, _)| *c != main_clip)
+                .map(|p| format!("{p:?}"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(others(&got), others(&clean), "{what}");
+        assert_eq!(
+            others(&clean).len(),
+            3,
+            "{what}: icon, huy hiệu và chữ cuối hàng"
+        );
+        let in_main: Vec<_> = got.iter().filter(|(c, _)| *c == main_clip).collect();
+        assert_eq!(in_main.len(), 1, "{what}: một chữ trong vùng chữ chính");
+        let t = &in_main[0].1;
+        assert_eq!(t.text, "b", "{what}: chỉ còn chữ phụ");
+        assert_eq!(
+            t.origin, main.origin,
+            "{what}: gốc là mép trái vùng chữ chính"
+        );
+        assert_eq!((t.style, t.color), (main.style, main.color), "{what}");
+        let span = &main.spans[0];
+        assert_eq!(t.spans.len(), 1, "{what}");
+        assert_eq!(
+            (t.spans[0].range.clone(), t.spans[0].size, t.spans[0].color),
+            (0..1, span.size, span.color),
+            "{what}: cỡ và màu chữ phụ phủ cả chuỗi"
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Clip ngang của tổ tiên (Codex list-measure-r5 #2)
 // ---------------------------------------------------------------------------------------------
