@@ -688,12 +688,15 @@ fn style_map<'a>(
     &mut styles[slot].1
 }
 
-/// Bề rộng host trả, làm sạch: âm thành 0; NaN thành vô cực (không vừa chỗ nào: không vẽ thay vì tràn).
+/// Bề rộng host trả, làm sạch: số không hợp lệ (NaN, âm, kể cả −vô cực) thành +vô cực, như +vô cực host trả: chuỗi đó
+/// không vừa chỗ nào (không vẽ thay vì tràn). Bất biến (Codex list-measure-r5 #1): số đo không hợp lệ của **một** đoạn
+/// chữ chỉ làm đoạn đó bị bỏ (hay cắt về một tiền tố có số đo hợp lệ), không bao giờ dời hay bỏ đoạn khác: mọi mép đặt
+/// theo bề rộng chữ chỉ dùng số **hữu hạn** ([`RowGeometry::compute`]).
 fn clean_width(w: f32) -> f32 {
-    if w.is_nan() {
+    if w.is_nan() || w < 0.0 {
         f32::INFINITY
     } else {
-        w.max(0.0)
+        w
     }
 }
 
@@ -1336,7 +1339,10 @@ impl RowGeometry {
     /// - chữ cuối hàng: `[xuống(right − bề rộng vẽ), right]`, kẹp `≥ content_start`; `content_right` = mép trái của nó −
     ///   khoảng hở, làm tròn xuống (không có: `right`);
     /// - chữ huy hiệu: `[content_start, min(main_left, content_right)]`, với `main_left` = `content_start` + bề rộng chữ
-    ///   huy hiệu + khoảng hở, làm tròn lên (vùng lấy luôn khoảng hở, không kéo tới mép phải hàng);
+    ///   huy hiệu + khoảng hở, làm tròn lên (vùng lấy luôn khoảng hở, không kéo tới mép phải hàng). Bề rộng cả chuỗi không
+    ///   hữu hạn (số đo hỏng, [`clean_width`]): chỗ để cắt là tới `content_right` và `main_left` theo phần vẽ. Huy hiệu
+    ///   **không giữ** grapheme nào: không dành chỗ, `main_left` = `content_start` (vùng huy hiệu rộng 0; Codex
+    ///   list-measure-r5 #1: số đo hỏng của một đoạn không bao giờ dời hay bỏ đoạn khác);
     /// - chữ chính (và phụ): `[main_left, content_right]`; tiêu đề nhóm: `[sau icon, right]`.
     ///
     /// Các vùng cắt chữ **không giao nhau** và nằm trong hàng, từ trái sang phải: `icon | chữ huy hiệu | chữ chính | chữ
@@ -1426,10 +1432,23 @@ impl RowGeometry {
                 if let Some(badge) = &item.leading {
                     geometry.icon = Some(icon_rect(indent));
                     if let Some(text) = &badge.text {
-                        let (_, keep, _) = fit_plain_by(m, text, &caption, |full| {
-                            main_left = grid.up(content_start + full + gap);
-                            slot(content_start, main_left.min(content_right), &caption).avail()
+                        // Chỗ dành cho huy hiệu: tới hết cả chuỗi + khoảng hở nếu bề rộng cả chuỗi hữu hạn; không (số đo
+                        // hỏng) thì tới `content_right`, và mép phải đặt theo phần vẽ (hữu hạn, đã đo) bên dưới.
+                        let mut whole = 0.0;
+                        let (_, keep, drawn) = fit_plain_by(m, text, &caption, |full| {
+                            whole = full;
+                            let end = if full.is_finite() {
+                                grid.up(content_start + full + gap)
+                            } else {
+                                f32::INFINITY
+                            };
+                            slot(content_start, end.min(content_right), &caption).avail()
                         });
+                        // Huy hiệu không giữ gì: không dành chỗ, chữ chính bắt đầu ngay sau icon (Codex list-measure-r5 #1).
+                        if keep > 0 {
+                            let reserved = if whole.is_finite() { whole } else { drawn };
+                            main_left = grid.up(content_start + reserved + gap);
+                        }
                         let mut slot = slot(content_start, main_left.min(content_right), &caption);
                         slot.keep = keep;
                         geometry.badge_text = Some(slot);
@@ -2074,10 +2093,19 @@ mod tests {
                     "ca {case}: rộng {width}, badge {badge_text:?}, trailing {trailing:?}, chính {primary:?}"
                 );
                 assert_regions_are_disjoint_and_inside(row, &g, &what);
-                // Hàng hẹp: huy hiệu chỉ bị cắt khi chữ chính đã hết chỗ.
+                // Hàng hẹp: huy hiệu chỉ bị cắt khi chữ chính đã hết chỗ; huy hiệu không giữ gì thì không dành chỗ
+                // (chữ chính bắt đầu ở mép trái vùng huy hiệu, Codex list-measure-r5 #1).
                 if let (Some(text), Some(slot)) = (&badge_text, g.badge_text) {
                     let full = nominal_width(text, &caption);
-                    if slot.zone.size.width + 1e-3 < full {
+                    if slot.keep == 0 {
+                        assert_eq!(slot.zone.size.width, 0.0, "{what}: huy hiệu rỗng có vùng");
+                        if let Some(main) = g.main {
+                            assert_eq!(
+                                main.zone.origin.x, slot.zone.origin.x,
+                                "{what}: huy hiệu rỗng vẫn dành chỗ"
+                            );
+                        }
+                    } else if slot.zone.size.width + 1e-3 < full {
                         let main_width = g.main.map_or(0.0, |s| s.zone.size.width);
                         assert!(
                             main_width <= 1e-3,
@@ -2671,13 +2699,32 @@ mod tests {
                 item.leading.as_ref().and_then(|b| b.text.as_ref()),
                 g.badge_text,
             ) {
+                // Chỗ dành cho huy hiệu theo mô hình mép (độc lập với vùng đã lưu): tới hết cả chuỗi + khoảng hở, kẹp
+                // ở mép trái chữ cuối hàng − khoảng hở. Không giữ gì: vùng rộng 0 và chữ chính bắt đầu ở `content_start`
+                // (Codex list-measure-r5 #1); giữ: chữ chính bắt đầu sau cả chuỗi + khoảng hở.
+                let full = fresh_width(&mut *font, text, &caption);
+                let content_right = g
+                    .trailing
+                    .map_or(right, |t| grid.down(t.zone.origin.x - gap));
+                let end = grid.up(content_start + full + gap);
+                let fitted = TextSlot::new(*row, content_start, end.min(content_right), 0.0);
+                let main_left = if slot.keep == 0 {
+                    assert_eq!(slot.zone.size.width, 0.0, "{what}: huy hiệu rỗng có vùng");
+                    content_start
+                } else {
+                    assert_eq!(slot.zone, fitted.zone, "{what}: vùng huy hiệu");
+                    end
+                };
+                if let Some(main) = g.main {
+                    assert_eq!(main.zone.origin.x, main_left, "{what}: mép trái chữ chính");
+                }
                 check_cut(
                     &what,
                     "huy hiệu",
                     *row,
                     text,
                     slot,
-                    room(slot),
+                    room(fitted),
                     |k| fresh_width(&mut *font, &text[..k], &caption),
                     boundaries_after(text, slot.keep, |_| true),
                 );
@@ -2784,6 +2831,120 @@ mod tests {
                 "ca {case}: đo lại cho hình học khác"
             );
         }
+    }
+
+    /// Host `H` mà bề rộng liền chuỗi của mọi chuỗi có `§` là `bad` (bảng vị trí con trỏ: của `H`, chỉ đề xuất).
+    struct Poisoned<H> {
+        host: H,
+        bad: f32,
+    }
+
+    impl<H: RowHost> RowHost for Poisoned<H> {
+        fn caret_stops(&mut self, text: &str, style: &TextStyle) -> CaretStops {
+            self.host.caret_stops(text, style)
+        }
+
+        fn text_width(&mut self, text: &str, style: &TextStyle) -> f32 {
+            if text.contains('§') {
+                self.bad
+            } else {
+                self.host.text_width(text, style)
+            }
+        }
+    }
+
+    /// Codex list-measure-r5 #1, mô hình ngẫu nhiên của bất biến PM: số đo không hợp lệ (NaN, ±vô cực, âm) của **một**
+    /// đoạn chữ (huy hiệu, chữ chính + phụ, riêng chữ phụ, chữ cuối hàng; mọi tiền tố của nó cũng hỏng: bắt đầu bằng
+    /// `§`) chỉ làm đoạn đó bị bỏ: các vùng và phần giữ khác **đúng bằng** hình học của cùng mục bỏ hẳn đoạn đó. Hai host
+    /// (`KerningHost`, phông thật), bề rộng hàng (kể cả rất hẹp) và scale ngẫu nhiên.
+    #[test]
+    fn random_rows_with_one_bad_run_keep_every_other_run_in_place() {
+        const BAD: [f32; 5] = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, -1e9];
+        fn run<H: RowHost>(seed: u64, host: impl Fn(f32) -> H) {
+            let theme = Theme::light();
+            let mut rng = Rng(seed);
+            for case in 0..400 {
+                let width = match rng.below(4) {
+                    0 => rng.below(80) as f32,
+                    _ => 60.0 + rng.below(340) as f32 + rng.below(10) as f32 / 10.0,
+                };
+                let scale = [1.0, 1.25, 1.5, 2.0, 3.0][rng.below(5) as usize];
+                let row = Rect::new(
+                    Point::new(rng.below(20) as f32, 0.0),
+                    Size::new(width, 28.0),
+                );
+                let bad = BAD[rng.below(BAD.len() as u64) as usize];
+                let part = rng.below(4);
+                let badge_text = format!("x{}", rng.mixed(3));
+                let primary = format!("a{}", rng.mixed(5));
+                let secondary = format!("b{}", rng.mixed(3));
+                let trailing = format!("({})", rng.mixed(2));
+                let grouped = rng.below(2) == 0;
+                let poison = |s: &str, yes: bool| if yes { format!("§{s}") } else { s.to_owned() };
+                let poisoned = entry(
+                    Some(poison(&badge_text, part == 0).as_str()),
+                    &poison(&primary, part == 1),
+                    Some(poison(&secondary, (1..=2).contains(&part)).as_str()),
+                    Some(poison(&trailing, part == 3).as_str()),
+                    grouped,
+                );
+                let without = match part {
+                    0 => entry(None, &primary, Some(&secondary), Some(&trailing), grouped),
+                    1 => entry(Some(&badge_text), "", None, Some(&trailing), grouped),
+                    2 => entry(Some(&badge_text), &primary, None, Some(&trailing), grouped),
+                    _ => entry(Some(&badge_text), &primary, Some(&secondary), None, grouped),
+                };
+                let mut meter = Meter::with_host(host(bad));
+                let g = meter.geometry(row, &poisoned, &theme, scale);
+                let want = meter.geometry(row, &without, &theme, scale);
+                let what = format!(
+                    "ca {case}: phần {part} đo {bad}, hàng {row:?}, scale {scale}: {g:?} / {want:?}"
+                );
+                assert_eq!(g.icon, want.icon, "{what}: icon");
+                match part {
+                    0 => {
+                        assert_eq!(
+                            g.badge_text.map(|s| s.keep),
+                            Some(0),
+                            "{what}: huy hiệu bị bỏ"
+                        );
+                        assert_eq!((g.main, g.trailing), (want.main, want.trailing), "{what}");
+                    }
+                    1 => {
+                        assert_eq!(g.main.map(|s| s.keep), Some(0), "{what}: chữ chính bị bỏ");
+                        assert_eq!(
+                            (g.badge_text, g.trailing),
+                            (want.badge_text, want.trailing),
+                            "{what}"
+                        );
+                    }
+                    2 => assert_eq!(
+                        (g.badge_text, g.main, g.trailing),
+                        (want.badge_text, want.main, want.trailing),
+                        "{what}: chữ phụ bị bỏ, chữ chính như khi không có chữ phụ"
+                    ),
+                    _ => {
+                        assert_eq!(g.trailing, None, "{what}: chữ cuối hàng bị bỏ");
+                        assert_eq!(
+                            (g.badge_text, g.main),
+                            (want.badge_text, want.main),
+                            "{what}"
+                        );
+                    }
+                }
+            }
+        }
+        run(0xBAD0_5EED_0000_0001, |bad| Poisoned {
+            host: KerningHost,
+            bad,
+        });
+        run(0xBAD0_5EED_0000_0002, |bad| Poisoned {
+            host: MeasureHost {
+                measure: real_font(),
+                cache: SegmentWidths::default(),
+            },
+            bad,
+        });
     }
 
     // -----------------------------------------------------------------------------------------

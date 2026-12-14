@@ -784,6 +784,90 @@ fn odd_padding_starts_every_text_at_its_clip_left_edge() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Số đo không hợp lệ của một đoạn chữ (Codex list-measure-r5 #1)
+// ---------------------------------------------------------------------------------------------
+
+/// Host giả 0,5 em mỗi ký tự; chuỗi có `§` (đoạn bị "đầu độc") đo ra `bad` (NaN, ±vô cực, âm).
+#[derive(Debug, Clone, Copy)]
+struct Poison(f32);
+
+impl TextMeasure for Poison {
+    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+        let width = if text.contains('§') {
+            self.0
+        } else {
+            text.chars().count() as f32 * style.size * 0.5
+        };
+        Size::new(width, style.size * 1.25)
+    }
+}
+
+/// Chữ đã vẽ của `list`: (clip, primitive), mỗi cặp ở dạng `Debug` để so cả gốc, chuỗi, span và màu.
+fn drawn_texts(list: &DisplayList) -> Vec<String> {
+    groups(list)
+        .into_iter()
+        .flat_map(|(clip, texts)| texts.into_iter().map(move |t| format!("{clip:?} {t:?}")))
+        .collect()
+}
+
+/// Khung đã vẽ của một danh sách một mục rộng `width` dp, host `Poison(bad)`.
+fn render_poisoned(bad: f32, width: f32, item: ListItem<Msg>) -> DisplayList {
+    let app = Lists {
+        theme: Theme::light(),
+        cases: vec![flat(0.0, width, vec![item])],
+    };
+    Harness::builder(app, Size::new(width + 16.0, 3.0 * ROW))
+        .measure(Poison(bad))
+        .start()
+        .render()
+        .clone()
+}
+
+/// Codex list-measure-r5 #1, bất biến của PM: số đo không hợp lệ (NaN, ±vô cực, âm) của **một** đoạn chữ chỉ làm đoạn
+/// đó bị bỏ, không bao giờ dời hay bỏ đoạn khác. Phản ví dụ của Codex: hàng 140 dp, huy hiệu `"X"` đo NaN, chữ chính
+/// `"a"` đo 7 dp: trước đây mép trái chữ chính thành vô cực và `"a"` bị bỏ. Với mỗi đoạn bị đầu độc (huy hiệu, chữ chính
+/// và phụ, riêng chữ phụ, chữ cuối hàng) và mỗi số đo hỏng, display list phải **đúng bằng** khung của cùng mục bỏ hẳn
+/// đoạn đó: các đoạn còn lại được vẽ đúng chuỗi, đúng gốc, đúng clip.
+#[test]
+fn a_bad_measurement_of_one_run_drops_only_that_run() {
+    let cases: [(&str, ListItem<Msg>, ListItem<Msg>); 4] = [
+        (
+            "huy hiệu",
+            item("a", "a", None, Some("(1)"), Some(Some("§X"))),
+            item("a", "a", None, Some("(1)"), Some(None)),
+        ),
+        (
+            "chữ chính + phụ",
+            item("a", "§a", Some("§b"), Some("(1)"), Some(Some("X"))),
+            item("a", "", None, Some("(1)"), Some(Some("X"))),
+        ),
+        (
+            "chữ phụ",
+            item("a", "abc", Some("§b"), Some("(1)"), Some(Some("X"))),
+            item("a", "abc", None, Some("(1)"), Some(Some("X"))),
+        ),
+        (
+            "chữ cuối hàng",
+            item("a", "abc", Some("d"), Some("§1"), Some(Some("X"))),
+            item("a", "abc", Some("d"), None, Some(Some("X"))),
+        ),
+    ];
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, -1e9] {
+        for (name, poisoned, without) in &cases {
+            for width in [140.0, 60.0] {
+                let got = drawn_texts(&render_poisoned(bad, width, poisoned.clone()));
+                let want = drawn_texts(&render_poisoned(bad, width, without.clone()));
+                assert!(!want.is_empty(), "{name}, {bad}, {width} dp: còn đoạn khác");
+                assert_eq!(
+                    got, want,
+                    "{name} đo {bad} (hàng {width} dp): các đoạn khác phải như khi không có nó"
+                );
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Mô hình ngẫu nhiên
 // ---------------------------------------------------------------------------------------------
 
@@ -1173,15 +1257,21 @@ fn check_maximal(
                         };
                         width(&prefix(&whole, text.len(), caption.size))
                     };
-                    main_left = grid.up(content_start + full + gap);
+                    // Chỗ để cắt huy hiệu: tới hết cả chuỗi + khoảng hở. Huy hiệu không vẽ gì thì không dành chỗ: chữ
+                    // chính bắt đầu ở `content_start` (Codex list-measure-r5 #1).
+                    let end = grid.up(content_start + full + gap);
+                    let drawn = pick(colors.role(ColorRole::Success));
+                    if drawn.is_some() {
+                        main_left = end;
+                    }
                     segments.push(Segment {
                         name: "chữ huy hiệu",
                         source: text,
                         limit: usize::MAX,
                         start: None,
                         style: caption,
-                        zone: (content_start, main_left.min(content_right)),
-                        drawn: pick(colors.role(ColorRole::Success)),
+                        zone: (content_start, end.min(content_right)),
+                        drawn,
                     });
                 }
                 if !item.primary.is_empty() || item.secondary.is_some() {
