@@ -138,8 +138,6 @@ pub(crate) struct ResolvedTree<'e, Msg> {
     widgets: Vec<ResolvedWidget>,
     /// Chỉ số (trong `widgets`) của cha mỗi phần tử; `None` với gốc. Cha luôn đứng trước con.
     parents: Vec<Option<usize>>,
-    /// Phần tử của mỗi id (cùng thứ tự với `widgets`): bước áp so nó với phần tử cũ (`invalidation::classify`).
-    elements: Vec<&'e Element<Msg>>,
 }
 
 impl<'e, Msg> ResolvedTree<'e, Msg> {
@@ -148,20 +146,17 @@ impl<'e, Msg> ResolvedTree<'e, Msg> {
     pub(crate) fn resolve(root: &'e Element<Msg>) -> Result<Self, ReconcileError> {
         let mut widgets = Vec::new();
         let mut parents = Vec::new();
-        let mut elements = Vec::new();
         walk(root, |id, element, parent| {
             widgets.push(ResolvedWidget {
                 id,
                 tag: element.tag(),
             });
             parents.push(parent);
-            elements.push(element);
         })?;
         Ok(Self {
             root,
             widgets,
             parents,
-            elements,
         })
     }
 
@@ -471,8 +466,8 @@ impl UiRuntime {
 
     /// Bước **áp** của [`reconcile`](Self::reconcile) với cây đã kiểm: không có đường lỗi. Chi phí O(N) phép tra
     /// `WidgetId` cộng O(N) phép phân loại nông (không clone runtime); cây không đổi thì không cấp `NodeId` nào
-    /// (`node_allocs` không tăng) và không cấp phát bộ nhớ cho nút (các bộ đệm dùng lại; chỉ báo cáo rỗng và danh sách
-    /// phần tử cũ, một `Vec` mỗi lần áp).
+    /// (`node_allocs` không tăng) và không cấp phát bộ nhớ cho nút (các bộ đệm dùng lại; chỉ báo cáo rỗng, và khi có
+    /// `old`, hai danh sách tham chiếu phần tử cũ và mới theo thứ tự duyệt trước, mỗi lần áp).
     ///
     /// Ba lượt: (1) tra `NodeId` hiện có của từng phần tử cây mới và đánh dấu nút được thấy; (2) gỡ nút không được thấy,
     /// theo thứ tự duyệt trước của cây **cũ** (ô arena thu hồi, thế hệ ô tăng, ánh xạ bị xoá, `NodeId` ghi vào
@@ -490,14 +485,17 @@ impl UiRuntime {
         old: Option<&Element<Msg>>,
     ) -> ReconcileReport {
         let mut report = ReconcileReport::default();
-        let old_elements = old
+        let widgets = tree.widgets();
+        // Phần tử cũ và mới theo thứ tự duyệt trước: chỉ thu khi có cây cũ để so (đường layout lại do cuộn không đi qua
+        // `apply`; `reconcile` công khai không có cây cũ).
+        let elements = old
             .map(|root| preorder(root, self.order.len()))
-            .filter(|elements| elements.len() == self.order.len());
+            .filter(|before| before.len() == self.order.len())
+            .map(|before| (before, preorder(tree.root(), widgets.len())));
         self.classified = 0;
         self.epoch += 1;
         let epoch = self.epoch;
         let frame = self.bits_frame;
-        let widgets = tree.widgets();
         let mut found = std::mem::take(&mut self.scratch_found);
         found.clear();
         for widget in widgets {
@@ -529,14 +527,16 @@ impl UiRuntime {
             let node = match kept {
                 Some((node, tag, pos)) if tag == widget.tag && !parent_reset => {
                     // Phần tử cũ của nút: vị trí của nó trong cây đã áp lần trước.
-                    let before = old_elements
-                        .as_ref()
-                        .and_then(|elements| elements.get(pos))
-                        .filter(|element| element.tag() == widget.tag);
-                    let bits = match before {
-                        Some(before) => {
+                    let pair = elements.as_ref().and_then(|(before, after)| {
+                        before
+                            .get(pos)
+                            .filter(|element| element.tag() == widget.tag)
+                            .map(|&element| (element, after[i]))
+                    });
+                    let bits = match pair {
+                        Some((before, after)) => {
                             self.classified += 1;
-                            classify(*before, tree.elements[i])
+                            classify(before, after)
                         }
                         None => FRESH,
                     };
