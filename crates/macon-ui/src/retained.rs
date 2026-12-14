@@ -178,7 +178,7 @@ impl<T> Arena<T> {
 }
 
 /// Vai trò của một segment trong lệnh vẽ của một nút (một nút có thể phát nhiều segment: nội dung, vòng focus, thanh
-/// cuộn...). Cộng với `WidgetId` thành khoá segment.
+/// cuộn...). Cùng với băm của `WidgetId` thành khoá segment ([`segment_key`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(
     dead_code,
@@ -212,18 +212,27 @@ pub(crate) fn widget_hash(id: &WidgetId) -> u64 {
 }
 
 /// Khoá segment của vai trò `role` của nút có băm `widget_hash` (của [`widget_hash`]): O(1), không băm lại đường dẫn.
-/// Với cùng một nút, các vai trò khác nhau luôn cho khoá khác nhau (phép trộn là song ánh trên `u64` và các hằng cộng
-/// vào khác nhau); hai nút khác nhau chỉ trùng khoá khi băm 64 bit trùng.
 ///
-/// Chưa dùng: engine mà macon-ui đang ghim chưa có segment trong `DisplayList`; nơi phát segment sẽ đổi giá trị này sang
-/// kiểu khoá của engine khi nâng bản engine.
+/// Phép trộn hai bước: `mix(mix(widget_hash) ^ tag(role) * K)`, `mix` là bộ trộn cuối của splitmix64 (song ánh trên
+/// `u64`). Hệ quả:
+/// - cùng một nút, vai trò khác nhau **luôn** cho khoá khác nhau (`mix` song ánh, các `tag * K` khác nhau);
+/// - hai cặp (băm, vai trò) khác nhau **có thể** trùng khoá (3 × 2^64 đầu vào vào 2^64 khoá), với xác suất cỡ 2^-64 mỗi
+///   cặp; không loại trừ được. Băm được trộn **trước** khi gặp vai trò, nên không có đồng nhất thức đại số đơn giản nào
+///   trên băm (kiểu `h₂ = h₁ + C` hay `h₂ = h₁ ^ C` của phép trộn một bước) cho ra cặp trùng.
+///
+/// Engine phải coi hai segment trùng khoá trong một danh sách là lỗi cấu trúc và rơi về vẽ toàn khung (ADR 0017 QĐ-4,
+/// QĐ-7). Chưa dùng: engine mà macon-ui đang ghim chưa có segment trong `DisplayList`; việc xử lý khoá trùng làm cùng lúc
+/// nối khoá này vào engine (đổi giá trị này sang kiểu khoá của engine khi nâng bản engine).
 #[allow(
     dead_code,
     reason = "khoá segment chưa có nơi dùng: engine ghim của macon-ui chưa có Primitive::Segment"
 )]
 pub(crate) fn segment_key(widget_hash: u64, role: SegmentRole) -> u64 {
-    // Bộ trộn cuối của splitmix64 (song ánh), áp lên băm cộng bội lẻ của vai trò.
-    let mut z = widget_hash.wrapping_add(role.tag().wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    mix64(mix64(widget_hash) ^ role.tag().wrapping_mul(0x9E37_79B9_7F4A_7C15))
+}
+
+/// Bộ trộn cuối của splitmix64: song ánh trên `u64`, khuếch tán tốt (mỗi bit vào đổi khoảng nửa số bit ra).
+fn mix64(mut z: u64) -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^ (z >> 31)
@@ -338,6 +347,96 @@ mod tests {
             }
         }
         assert_eq!(keys.len(), 30_000);
+    }
+
+    /// Hằng `C` của phép trộn một bước cũ `mix(hash + tag * C)`: với nó mọi cặp `(h + (tag b - tag a) * C, a)` và
+    /// `(h, b)` trùng khoá.
+    const OLD_ROLE_STEP: u64 = 0x9E37_79B9_7F4A_7C15;
+
+    const ROLES: [SegmentRole; 3] = [
+        SegmentRole::Node,
+        SegmentRole::FocusRing,
+        SegmentRole::Scrollbar,
+    ];
+
+    #[test]
+    fn hashes_offset_by_a_role_step_do_not_share_a_key() {
+        // Đồng nhất thức của phép trộn cũ: `(h₁, FocusRing)` và `(h₁ + C, Node)` cho cùng một đầu vào bộ trộn. Kiểm cả
+        // bản XOR của cùng ý (`h ^ (tag a * C) ^ (tag b * C)`), để phép sửa không chỉ đổi `+` thành `^`.
+        let mut collisions = Vec::new();
+        for h in [
+            0,
+            1,
+            0xDEAD_BEEF,
+            u64::MAX,
+            OLD_ROLE_STEP,
+            0x0123_4567_89AB_CDEF,
+        ] {
+            for a in ROLES {
+                for b in ROLES {
+                    if a == b {
+                        continue;
+                    }
+                    let step = b.tag().wrapping_sub(a.tag()).wrapping_mul(OLD_ROLE_STEP);
+                    let xor =
+                        a.tag().wrapping_mul(OLD_ROLE_STEP) ^ b.tag().wrapping_mul(OLD_ROLE_STEP);
+                    for other in [h.wrapping_add(step), h ^ xor] {
+                        if segment_key(other, a) == segment_key(h, b) {
+                            collisions.push((h, b, other, a));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(collisions.is_empty(), "khoá trùng: {collisions:x?}");
+    }
+
+    #[test]
+    fn hashes_in_a_role_step_progression_do_not_collide() {
+        // 333.334 băm cách nhau đúng một bước cộng của phép trộn cũ, mỗi băm ba vai trò: phép trộn cũ trùng gần như
+        // mọi khoá ở đây.
+        let mut keys = HashSet::new();
+        let mut collisions = 0usize;
+        for i in 0..333_334u64 {
+            let h = i.wrapping_mul(OLD_ROLE_STEP);
+            for role in ROLES {
+                if !keys.insert(segment_key(h, role)) {
+                    collisions += 1;
+                }
+            }
+        }
+        assert_eq!(collisions, 0);
+    }
+
+    #[test]
+    fn a_million_random_hash_role_pairs_do_not_collide() {
+        // xorshift64* (khác họ với bộ trộn của khoá), seed cố định. Đếm cặp (băm, vai trò) **khác nhau** có cùng khoá.
+        // Tính chất chung, không phải test tái hiện: phép trộn cũ cũng qua test này (băm ngẫu nhiên gần như không rơi
+        // vào đồng nhất thức `h + C`); hai test trên mới bắt được nó.
+        let mut state = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = || {
+            state ^= state >> 12;
+            state ^= state << 25;
+            state ^= state >> 27;
+            state.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        };
+        let mut seen: std::collections::HashMap<u64, (u64, SegmentRole)> =
+            std::collections::HashMap::with_capacity(1_000_000);
+        let (mut distinct, mut collisions) = (0usize, 0usize);
+        for _ in 0..1_000_000 {
+            let h = next();
+            let role = ROLES[(next() % 3) as usize];
+            match seen.insert(segment_key(h, role), (h, role)) {
+                None => distinct += 1,
+                Some(prev) if prev != (h, role) => collisions += 1,
+                Some(_) => {}
+            }
+        }
+        assert_eq!(collisions, 0, "{collisions} cặp khác nhau trùng khoá");
+        assert!(
+            distinct > 999_000,
+            "đầu vào ngẫu nhiên lặp quá nhiều: {distinct}"
+        );
     }
 
     #[test]

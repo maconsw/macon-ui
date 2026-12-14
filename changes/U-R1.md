@@ -26,9 +26,13 @@ mục 1.5 (hiện trạng macon-ui), bảng WP mục 7.2 (U-R1). Engine rev củ
    - `relayout` (chỉ cuộn đổi) cũng kiểm trước (viewport rồi cây) rồi gọi cùng `build_frame`.
 3. **Khoá segment** (QĐ-4): `retained::widget_hash(&WidgetId) -> u64` tính **một lần mỗi đời nút** lúc cấp `NodeId` và giữ
    trong nút; `retained::segment_key(hash, SegmentRole) -> u64` trộn với vai trò (`Node`, `FocusRing`, `Scrollbar`) bằng
-   bộ trộn splitmix64 (song ánh: cùng nút, vai trò khác ⇒ khoá khác). **Chưa dùng ở đâu**: engine mà macon-ui ghim chưa có
-   `Primitive::Segment`/`SegmentKey` (có trên `main` engine từ E-D1), và WP này không nâng engine rev. Hàm có test, gắn
-   `#[allow(dead_code, reason = …)]`.
+   hai bước `mix(mix(hash) ^ tag * K)` (`mix` = bộ trộn cuối splitmix64, song ánh): cùng nút, vai trò khác ⇒ khoá khác,
+   luôn đúng. Hai cặp (băm, vai trò) khác nhau **có thể** trùng khoá, xác suất ~2^-64 mỗi cặp, không loại trừ; băm được
+   trộn trước khi gặp vai trò nên không có đồng nhất thức đại số kiểu `h₂ = h₁ + C` (bản một bước `mix(hash + tag * C)`
+   trước đây có: `(h, FocusRing)` và `(h + C, Node)` trùng khoá, Codex u-r1-r1). Engine coi khoá trùng trong một danh sách
+   là lỗi cấu trúc và rơi về vẽ toàn khung (ADR 0017 QĐ-4/QĐ-7). **Chưa dùng ở đâu**: engine mà macon-ui ghim chưa có
+   `Primitive::Segment`/`SegmentKey` (có trên `main` engine từ E-D1), và WP này không nâng engine rev; xử lý khoá trùng
+   làm cùng lúc nối khoá vào engine. Hàm có test, gắn `#[allow(dead_code, reason = …)]`.
 4. **Bộ đếm**: kiểu công khai mới `UiFrameStats` (Experimental, `#[non_exhaustive]`, `Copy`) đọc qua `UiApp::frame_stats()`:
    bộ đếm của lần `RedrawRequested` gần nhất (đặt lại đầu mỗi `RedrawRequested`): `view_calls`, `rebuilds` (dựng lại
    **thành công**), `nodes_reconciled`, `node_allocs` (số `NodeId` cấp mới = widget mới + widget bị đặt lại). Đây là phần
@@ -60,6 +64,7 @@ mục 1.5 (hiện trạng macon-ui), bảng WP mục 7.2 (U-R1). Engine rev củ
 | `node_allocs = 0` khi cây không đổi (tất định) | `retained_model::unchanged_tree_allocates_no_nodes_and_keeps_every_node_id`, `retained_model::frame_stats_count_view_rebuild_and_node_allocations`, `tests/retained.rs::rebuilding_an_unchanged_10k_tree_allocates_no_nodes` (10.001 widget: khung đầu 10.001, cây không đổi 0, thêm hàng 4, bỏ hàng 0, đổi loại hàng 4) |
 | Dùng lại ô với thế hệ cao hơn dưới vòng quay | `retained_model::churn_reuses_slots_with_higher_generations` |
 | Đặt lại cấp `NodeId` mới cho cả cây con; khoá segment theo `WidgetId` + vai trò | `retained_model::reset_gives_the_whole_subtree_new_node_ids_and_segment_keys_follow_the_life`, `retained::tests::segment_keys_*`, `keyed_and_positional_segments_hash_differently` (30.000 khoá không trùng) |
+| Khoá segment: không còn đồng nhất thức `h + C` / `h ^ C` giữa vai trò; tính chất va chạm | `retained::tests::hashes_offset_by_a_role_step_do_not_share_a_key`, `hashes_in_a_role_step_progression_do_not_collide` (đỏ với phép trộn một bước cũ: 666.666 khoá trùng trên 1.000.002), `a_million_random_hash_role_pairs_do_not_collide` (1.000.000 cặp ngẫu nhiên seed cố định, đếm cặp khác nhau trùng khoá: 0) |
 | Dựng lại mới == đường cũ (sao chép) trên chuỗi sự kiện ngẫu nhiên (đổi cây, đổi cỡ hợp lệ/NaN/âm/quá lớn/0, Tab, con trỏ, nhấn, cuộn, khung; có canvas và canvas vẽ lỗi): runtime, layout, lỗi, số `view`, bộ đếm, chỉ mục input, danh sách vẽ, xin khung, hẹn giờ | `retained_model::rebuild_matches_the_clone_oracle_on_random_event_sequences` (60 seed × 60 bước; phủ đủ 3 loại lỗi) |
 | Tiêm lỗi từng bước: trùng khoá | `retained_model::duplicate_key_fails_before_anything_changes` |
 | Tiêm lỗi: viewport hỏng (NaN, âm, quá lớn) trong khi cây mới **sẽ** gỡ/đặt lại/thêm widget nếu được áp | `retained_model::invalid_viewport_fails_before_reconcile_is_applied` |
