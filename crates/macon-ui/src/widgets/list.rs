@@ -1245,4 +1245,51 @@ mod tests {
             }
         }
     }
+
+    // -----------------------------------------------------------------------------------------
+    // Đo hiệu năng (U-LIST-MEASURE): hình học của 1.000 hàng không đổi
+    // -----------------------------------------------------------------------------------------
+
+    /// 1.000 hàng có huy hiệu, chữ chính tiếng Việt, chữ phụ và chữ cuối hàng; bề rộng 120..400 dp.
+    fn bench_rows() -> Vec<(Rect, ListEntry<Msg>)> {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        (0..1000)
+            .map(|i| {
+                let width = 120.0 + rng.below(281) as f32;
+                let row = Rect::new(Point::new(0.0, i as f32 * 28.0), Size::new(width, 28.0));
+                let primary = format!("phiên {i}: Tiếng Việt có dấu");
+                let trailing = format!("({i})");
+                let e = entry(
+                    Some("chờ"),
+                    &primary,
+                    Some("đang chạy"),
+                    Some(&trailing),
+                    i % 2 == 0,
+                );
+                (row, e)
+            })
+            .collect()
+    }
+
+    /// Chỉ in số (máy dùng chung), không assert thời gian. Chạy:
+    /// `cargo test --release -p macon-ui --lib -- --ignored --nocapture bench_row_geometry`.
+    #[test]
+    #[ignore = "bench: chạy với --release --ignored --nocapture"]
+    fn bench_row_geometry_of_1000_unchanged_rows() {
+        let theme = Theme::light();
+        let rows = bench_rows();
+        let mut samples = Vec::new();
+        for _ in 0..300 {
+            let t = std::time::Instant::now();
+            for (rect, entry) in &rows {
+                std::hint::black_box(RowGeometry::compute(*rect, entry, &theme, 1.0));
+            }
+            samples.push(t.elapsed());
+        }
+        samples.sort();
+        println!(
+            "list row geometry, 1000 rows, nominal: p50 {:?} p95 {:?}",
+            samples[150], samples[285]
+        );
+    }
 }
