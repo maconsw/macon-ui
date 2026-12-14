@@ -26,6 +26,8 @@
 //! Chữ mặc định lấy màu "trên" nền (`on_background`, `on_surface`, `on_primary`) của tổ tiên gần nhất có
 //! vẽ nền, nên chữ trên panel `Primary` không bị mất tương phản; `StyleProps::color` đè lên. Nhãn có nền
 //! đặc riêng (`.surface(..)`) thì chữ lấy màu "trên" chính nền đó chứ không phải nền của tổ tiên.
+//! Ô nhập văn bản theo cùng quy tắc (`Painter::backdrop_over`, `Painter::text_color_over`) với nền riêng của nó (mặc định
+//! `surface`): chữ, con trỏ và gạch chân cũng nhận `StyleProps::color`.
 //!
 //! # Vô hiệu
 //! `disabled` nhân alpha `state_layers.disabled` của **mọi** màu phần tử đó phát ra: nền, viền và chữ (cả
@@ -41,6 +43,7 @@ use crate::layouts::{Insets, LayoutNode, LayoutTree, effective_padding, snap_to_
 use crate::runtime::UiRuntime;
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::tabs::{TabFrame, TabFrames};
+use crate::widgets::text_input::{self, TextFrames};
 use crate::widgets::{button, canvas, label, list, modal, panel, scroll, tabs};
 use std::fmt;
 
@@ -62,6 +65,9 @@ pub struct PaintInput<'a> {
     /// người gọi `paint` trực tiếp không đổi font thì để mặc định 0. Chỉ [`Canvas`](crate::widgets::canvas::Canvas)
     /// đưa nó vào khoá bộ nhớ đệm.
     pub text_generation: u64,
+    /// Khung đã vẽ của các ô nhập văn bản (gốc chữ đã cuộn, vùng chọn, con trỏ), do `UiApp` dựng ngay trước khi vẽ bằng
+    /// `CaretMetrics` của host. `None` (gọi [`paint`] trực tiếp): ô vẽ chữ từ đầu vùng nội dung, không con trỏ.
+    pub(crate) text_frames: Option<&'a TextFrames>,
 }
 
 impl<'a> PaintInput<'a> {
@@ -73,7 +79,15 @@ impl<'a> PaintInput<'a> {
             focused: None,
             window_focused: true,
             text_generation: 0,
+            text_frames: None,
         }
+    }
+
+    /// Khung đã vẽ của các ô nhập văn bản (`UiApp`).
+    #[must_use]
+    pub(crate) fn with_text_frames(mut self, frames: &'a TextFrames) -> Self {
+        self.text_frames = Some(frames);
+        self
     }
 
     /// Experimental: Đặt widget đang focus.
@@ -217,8 +231,8 @@ pub(crate) fn paint_frames<Msg>(
                     let surface = panel::paint_surface(&mut painter, &ctx, 0.0);
                     // Chữ nằm trên nền của chính nhãn nếu nền đó đặc; nền trong suốt thì chữ vẫn nằm
                     // trên nền của tổ tiên.
-                    if let Some(role) = surface.filter(|role| painter.is_opaque(*role)) {
-                        ctx.backdrop = role;
+                    if let Some(role) = surface {
+                        ctx.backdrop = painter.backdrop_over(role, ctx.backdrop);
                     }
                     label::paint(&mut painter, &ctx, text);
                     surface
@@ -258,6 +272,11 @@ pub(crate) fn paint_frames<Msg>(
                     );
                     tabs::paint(&mut painter, &ctx, bar, &frame);
                     frames.push(node.id.clone(), frame);
+                    None
+                }
+                ElementKind::TextInput(spec) => {
+                    let frame = input.text_frames.and_then(|f| f.get(&node.id));
+                    text_input::paint(&mut painter, &ctx, spec, frame);
                     None
                 }
                 ElementKind::List => panel::paint_surface(&mut painter, &ctx, 0.0),
@@ -357,7 +376,7 @@ fn focus_ring<Msg>(
     }
     let default_radius = match element.kind() {
         ElementKind::Panel => theme.radius.medium,
-        ElementKind::Button { .. } => theme.radius.small,
+        ElementKind::Button { .. } | ElementKind::TextInput(_) => theme.radius.small,
         ElementKind::Label { .. }
         | ElementKind::Canvas { .. }
         | ElementKind::Row
@@ -560,14 +579,36 @@ impl<'a> Painter<'a> {
 
     /// Màu chữ của nút: màu tường minh, hoặc màu "trên" nền gần nhất; mờ đi khi vô hiệu.
     pub(crate) fn text_color(&self, ctx: &NodeCtx<'_>) -> Color {
-        let role = ctx.style.color.unwrap_or(match ctx.backdrop {
+        self.text_color_over(ctx.backdrop, ctx.style)
+    }
+
+    /// Nền mà chữ của một phần tử thật sự nằm trên: nền riêng `own` nếu đặc, không thì nền `inherited` của tổ tiên.
+    /// Nguồn duy nhất của quy tắc này (nhãn và ô nhập đều dùng).
+    pub(crate) fn backdrop_over(&self, own: SurfaceRole, inherited: SurfaceRole) -> SurfaceRole {
+        if self.is_opaque(own) { own } else { inherited }
+    }
+
+    /// Màu chữ trên nền `backdrop`: màu tường minh của `style`, hoặc màu "trên" nền đó ([`Painter::on_color_over`]); mờ
+    /// đi khi vô hiệu. Nguồn duy nhất của quy tắc "chữ theo nền" (nhãn, nút và ô nhập).
+    pub(crate) fn text_color_over(&self, backdrop: SurfaceRole, style: &StyleProps) -> Color {
+        let color = style.color.map_or_else(
+            || self.on_color_over(backdrop),
+            |role| self.theme.colors.role(role),
+        );
+        self.fade(color, style.disabled)
+    }
+
+    /// Màu "trên" nền `backdrop` (chưa mờ): `on_primary` trên `Primary`, `on_surface` trên các nền bề mặt và vùng
+    /// chọn, `on_background` còn lại.
+    pub(crate) fn on_color_over(&self, backdrop: SurfaceRole) -> Color {
+        let role = match backdrop {
             SurfaceRole::Primary => ColorRole::OnPrimary,
             SurfaceRole::Surface | SurfaceRole::SurfaceVariant | SurfaceRole::Selection => {
                 ColorRole::OnSurface
             }
             SurfaceRole::Background | SurfaceRole::None => ColorRole::OnBackground,
-        });
-        self.fade(self.theme.colors.role(role), ctx.style.disabled)
+        };
+        self.theme.colors.role(role)
     }
 
     /// Mờ `color` theo alpha vô hiệu của theme nếu `disabled`.

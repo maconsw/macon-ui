@@ -36,6 +36,10 @@
 //!
 //! [`tabs`] (U-TABS) có struct mô tả riêng (`TabBar`, `Tab`, `StatusBadge`) và logic sự kiện thuần.
 //!
+//! [`text_input`] (U8b) có struct mô tả riêng ([`TextInput`](text_input::TextInput)), trait đo con trỏ
+//! [`CaretMetrics`](text_input::CaretMetrics) và khung đã vẽ của ô (vẽ, hit-test chuột và vùng IME cùng đọc); state
+//! soạn thảo (lõi U8a) nằm ở `WidgetState::edit`.
+//!
 //! `scroll.rs` (U7) là phần riêng của `ScrollView` (cũng là biến thể sẵn có): thanh cuộn, và các bước chốt khung của cuộn;
 //! phần layout nằm ở `layouts.rs`, phần input (con lăn, phím, kéo thanh cuộn) ở `dispatch.rs`.
 //!
@@ -52,3 +56,4 @@ pub mod modal;
 pub mod panel;
 pub mod scroll;
 pub mod tabs;
+pub mod text_input;

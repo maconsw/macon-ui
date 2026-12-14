@@ -117,7 +117,8 @@ pub(crate) fn resolve_elements<Msg>(
 
 /// Experimental: State riêng của widget do runtime giữ theo `WidgetId` (không nằm trong `Element`).
 ///
-/// Có `scroll_offset`, hover/press/focus (U6), vùng con đang hover (U-TABS); U8 (caret/selection) sẽ bổ sung.
+/// Có `scroll_offset`, hover/press/focus (U6), vùng con đang hover (U-TABS), state soạn thảo và độ lệch cuộn ngang của ô
+/// nhập văn bản (U8b).
 #[derive(Debug, Clone, PartialEq, Default)]
 #[non_exhaustive]
 pub struct WidgetState {
@@ -133,6 +134,11 @@ pub struct WidgetState {
     /// hover và nút đóng của tab đó). `None` khi không hover, khi con trỏ ở chỗ không phải tab (nút cuộn) và với
     /// mọi widget không có vùng con.
     pub hover_part: Option<usize>,
+    /// State soạn thảo (chuỗi, con trỏ, vùng chọn, preedit) của `TextInput`; `None` với mọi widget khác. Chuỗi được đồng
+    /// bộ với `value` của cây mỗi lần `view` được dựng lại (xem [`crate::widgets::text_input`]).
+    pub edit: Option<crate::text_edit::TextEditState>,
+    /// Độ lệch cuộn ngang (dp) của chữ trong `TextInput` ở lần vẽ cuối (giữ con trỏ trong vùng nhìn); 0 với widget khác.
+    pub text_scroll_x: f32,
     /// Hàng hoạt động của `list` (khoá của hàng, có thể là tiêu đề nhóm): hàng mà bàn phím đang trỏ tới và vòng focus vẽ
     /// quanh. Tách khỏi mục **chọn** (`ListItem::selected`, do app giữ). Giá trị đã chốt luôn trỏ vào một hàng đang có
     /// (`dispatch::settle_active`); `None` với widget không phải danh sách hoặc danh sách rỗng. Chỉ `set_active_item` đổi
@@ -226,7 +232,8 @@ pub trait Ui {
     /// `dispatch`); cùng phím, `TextInput`, `Ime*` và lần nhả phím do widget **nhận chúng** chuyển tiếp
     /// (chỉ widget "app đóng vai", không phải nút; dùng `UiCx::event_target` để biết đích). Di chuyển con trỏ và
     /// nút chính không còn tới đây: UI xử lý hết. Phần tới một canvas (phím, chữ, IME của canvas đang nhận; nút
-    /// phụ và cuộn trên canvas có bộ nhận) đi tới `Canvas::on_event`, không tới đây. App tự áp cập nhật vào trạng
+    /// phụ và cuộn trên canvas có bộ nhận) đi tới `Canvas::on_event`, không tới đây; phần tới một ô nhập văn bản (`TextInput`:
+    /// phím, chữ, IME, lần nhả phím) do ô xử lý, cũng không tới đây. App tự áp cập nhật vào trạng
     /// thái của mình; sau lời gọi này `view` sẽ được dựng lại ở khung kế tiếp, nhưng app phải TỰ hẹn khung
     /// (`cx.request_redraw` hoặc `cx.request_redraw_after` để gộp khung): `Woken` không tự xin khung.
     fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
@@ -465,6 +472,10 @@ impl UiRuntime {
 
     /// Đặt widget focus (cập nhật `WidgetState::focused`); `true` nếu có đổi. Id không có trong runtime bị
     /// coi như `None`.
+    ///
+    /// Setter **duy nhất** của focus, nên cũng là chỗ duy nhất huỷ preedit của ô nhập văn bản vừa mất focus (U8b r4):
+    /// huỷ **ngay lúc** focus rời ô, không đợi cuối lô thông điệp, nên rời ô rồi quay lại cùng ô trong một lô (hai
+    /// `on_message` gọi `UiCx::blur` rồi `UiCx::focus`) vẫn huỷ preedit.
     pub(crate) fn set_focus(&mut self, id: Option<WidgetId>) -> bool {
         let id = id.filter(|i| self.states.contains_key(i));
         if self.focus == id {
@@ -474,6 +485,16 @@ impl UiRuntime {
             && let Some(entry) = self.states.get_mut(&old)
         {
             entry.state.focused = false;
+            let composing = entry
+                .state
+                .edit
+                .as_ref()
+                .and_then(|e| e.preedit())
+                .is_some();
+            if composing && let Some(mut edit) = entry.state.edit.clone() {
+                edit.apply(crate::text_edit::EditCommand::ClearPreedit);
+                self.set_edit(&old, Some(edit));
+            }
         }
         if let Some(new) = &id
             && let Some(entry) = self.states.get_mut(new)
@@ -556,6 +577,34 @@ impl UiRuntime {
         }
         self.hover = id;
         true
+    }
+
+    /// Đặt state soạn thảo (`WidgetState::edit`) của `id`: setter duy nhất của nó (H5); `true` nếu có đổi. Chỉ đổi vẽ
+    /// (hàng `PAINT` của `invalidation`), không xin layout lại. Id không có trong runtime: không làm gì.
+    pub(crate) fn set_edit(
+        &mut self,
+        id: &WidgetId,
+        edit: Option<crate::text_edit::TextEditState>,
+    ) -> bool {
+        match self.states.get_mut(id) {
+            Some(entry) if entry.state.edit != edit => {
+                entry.state.edit = edit;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Đặt độ lệch cuộn ngang của chữ (`WidgetState::text_scroll_x`) của `id`: setter duy nhất của nó (H5); `true` nếu có
+    /// đổi (so từng bit, như `set_scroll_offset`). Chỉ đổi vẽ, không xin layout lại.
+    pub(crate) fn set_text_scroll_x(&mut self, id: &WidgetId, x: f32) -> bool {
+        match self.states.get_mut(id) {
+            Some(entry) if entry.state.text_scroll_x.to_bits() != x.to_bits() => {
+                entry.state.text_scroll_x = x;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Đặt hàng hoạt động (`WidgetState::active_item`) của danh sách `id`; `true` nếu có đổi (cho bit `PAINT`: vòng focus

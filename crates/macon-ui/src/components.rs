@@ -17,6 +17,7 @@ use crate::widgets::canvas::Canvas;
 use crate::widgets::list::ListEntry;
 use crate::widgets::modal::Placement;
 use crate::widgets::tabs::TabBar;
+use crate::widgets::text_input::TextInput;
 
 /// Experimental: Vai trò chữ (chọn kiểu chữ trong `Typography`, xem `Typography::style_for`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -157,6 +158,8 @@ pub enum ElementKind<Msg> {
     },
     /// Thanh tab (U-TABS): phần tử lá; các tab là vùng con do `widgets::tabs::TabStrip` tính.
     TabBar(TabBar<Msg>),
+    /// Ô nhập văn bản một dòng (U8b, xem [`crate::widgets::text_input`]): phần tử lá.
+    TextInput(TextInput<Msg>),
     /// Danh sách có nhóm (U-LIST): vùng chứa xếp các [`ElementKind::ListEntry`] theo cột; dựng bằng
     /// [`Element::list`]. Focus được (một điểm dừng của Tab cho cả danh sách).
     List,
@@ -179,6 +182,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Modal { .. } => "modal",
             Self::Canvas { .. } => "canvas",
             Self::TabBar(_) => "tab_bar",
+            Self::TextInput(_) => "text_input",
             Self::List => crate::widgets::list::LIST_TAG,
             Self::ListEntry(_) => crate::widgets::list::ENTRY_TAG,
         }
@@ -531,7 +535,7 @@ impl<Msg> Element<Msg> {
         &self.layout
     }
 
-    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm, thanh tab và canvas có
+    /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm, thanh tab, ô nhập văn bản và canvas có
     /// bộ nhận sự kiện (xem [`Canvas::focusable`](crate::widgets::canvas::Canvas::focusable)) có thể focus; giá trị
     /// đặt ở đây thắng mặc định của canvas. Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể
     /// giá trị này. Nút `modal` ([`Element::modal`]) cũng không bao giờ nhận focus, kể cả `.focusable(true)`: modal là
@@ -583,7 +587,10 @@ impl<Msg> Element<Msg> {
         self.interaction
             .focusable
             .unwrap_or_else(|| match &self.kind {
-                ElementKind::Button { .. } | ElementKind::TabBar(_) | ElementKind::List => true,
+                ElementKind::Button { .. }
+                | ElementKind::TabBar(_)
+                | ElementKind::List
+                | ElementKind::TextInput(_) => true,
                 // Mặc định của canvas: `Canvas::focusable`, không đặt thì theo có bộ nhận sự kiện hay không.
                 ElementKind::Canvas { canvas } => canvas.is_focusable(),
                 ElementKind::Label { .. }
@@ -709,6 +716,13 @@ mod tests {
         assert_eq!(
             Element::<Msg>::tab_bar(TabBar::new(vec![])).tag(),
             "tab_bar"
+        );
+        let input = Element::<Msg>::text_input(TextInput::new("", |_| Msg::Ok));
+        assert_eq!(input.tag(), "text_input");
+        assert!(input.is_focusable(), "ô nhập focus mặc định");
+        assert!(
+            !input.disabled(true).is_focusable(),
+            "ô vô hiệu không focus"
         );
     }
 
