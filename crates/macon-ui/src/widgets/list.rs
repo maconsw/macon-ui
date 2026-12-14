@@ -731,10 +731,12 @@ fn style_map<'a>(styles: &'a mut Vec<(TextStyle, TextMap)>, style: &TextStyle) -
 /// Bề rộng liền chuỗi của **một** chuỗi sau bước kiểm hợp lệ **duy nhất** ([`Measured::of`]): số host trả chỉ đi vào
 /// hình học qua đây (cả nguồn có host lẫn nguồn chỉ đọc), nên không nhánh nào đọc số đo thô.
 ///
-/// Bất biến (Codex list-measure-r5 #1, r6 #1), theo **cấu trúc**: mỗi đoạn chữ (huy hiệu, chữ chính, chữ phụ, chữ cuối
-/// hàng, tiêu đề nhóm) có **một** số đo của chính nó ([`fit_run`], [`main_keep`]); `Bad` thì đoạn bị bỏ: bề rộng đã giữ
-/// 0, không chiếm chỗ, không khoảng hở; mọi mép của đoạn sau chỉ đọc bề rộng đã giữ (luôn `Good`, hữu hạn) của các đoạn
-/// đứng trước theo thứ tự quyết định `chữ cuối hàng → huy hiệu → chữ chính → chữ phụ`. Bảng trạng thái:
+/// Bất biến (Codex list-measure-r5 #1, r6 #1, r7 #1), theo **cấu trúc**: mỗi đoạn chữ (huy hiệu, chữ chính, chữ phụ, chữ
+/// cuối hàng, tiêu đề nhóm) có **một** số đo của chính nó ([`fit_run`], [`main_keep`]); `Bad` thì đoạn bị bỏ: bề rộng đã
+/// giữ 0, không chiếm chỗ, không khoảng hở, không góp vào chuỗi nào được đo hay cắt; mọi mép của đoạn sau chỉ đọc bề rộng
+/// đã giữ (luôn `Good`, hữu hạn) của các đoạn đứng trước theo thứ tự quyết định `chữ cuối hàng → huy hiệu → chữ chính →
+/// chữ phụ` (số đo của chính chữ phụ được xét trước chữ chính, vì nó quyết định chữ chính có đầu hay không). Hệ quả: display
+/// list của hàng có đoạn `Bad` đúng bằng display list của hàng không có đoạn đó. Bảng trạng thái:
 /// `changes/U-LIST-MEASURE.md`, mục "Bảng trạng thái".
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Measured {
@@ -1268,8 +1270,8 @@ pub(crate) struct TextSlot {
     /// Chữ được vẽ là `chuỗi[skip..keep]`: `keep` là chỗ cắt ở một ranh giới grapheme mà bề rộng **của chính phần vẽ**
     /// (đo như sẽ vẽ) vừa vùng (bằng độ dài chuỗi khi chữ vừa; `keep ≤ skip`: không đủ chỗ, không vẽ).
     pub keep: usize,
-    /// Byte đầu của phần vẽ: 0, trừ chữ chính + phụ khi đoạn chữ chính bị bỏ (số đo `Bad`, [`main_keep`]): khi đó phần
-    /// vẽ là chữ phụ đứng một mình (bỏ chữ chính và khoảng hở).
+    /// Byte đầu của phần vẽ: 0, trừ chữ chính + phụ khi đoạn chữ chính bị bỏ (rỗng hay số đo `Bad`, [`main_keep`]): khi
+    /// đó phần vẽ là chữ phụ đứng một mình (bỏ chữ chính và khoảng hở).
     pub skip: usize,
 }
 
@@ -1378,7 +1380,8 @@ pub(crate) struct RowGeometry {
     pub icon: Option<Rect>,
     /// Chữ ngắn của huy hiệu.
     pub badge_text: Option<TextSlot>,
-    /// Chữ chính (và phụ): `keep` tính trên chuỗi ghép `chính + SECONDARY_GAP + phụ` ([`main_text`]).
+    /// Chữ chính (và phụ): `skip`, `keep` là byte của chuỗi ghép `chính + SECONDARY_GAP + phụ` ([`main_text`]); khi chữ
+    /// phụ bị bỏ, `keep ≤` hết chữ chính và chỗ cắt là ranh giới của chính chữ chính ([`main_keep`]).
     pub main: Option<TextSlot>,
     /// Chữ cuối hàng.
     pub trailing: Option<TextSlot>,
@@ -1429,25 +1432,27 @@ fn span_style(body: &TextStyle, caption: &TextStyle) -> TextStyle {
 /// Chuỗi ghép được vẽ thành một `TextPrimitive` có hai đoạn một kiểu chữ: **đầu** `chính + SECONDARY_GAP` (`body`) và
 /// chữ phụ (span cỡ chú thích, [`span_style`]). Host chỉ đo được một kiểu chữ mỗi lần (`UiHost::measure_text`, không có
 /// bố cục có span), và engine dàn hai đoạn khác cỡ thành hai lượt shaping nối tiếp, nên bề rộng của primitive là tổng bề
-/// rộng **liền chuỗi** của từng đoạn của **chính phần vẽ**: đầu (hay tiền tố chữ chính khi không còn chữ phụ) và tiền tố
-/// chữ phụ đã giữ.
+/// rộng **liền chuỗi** của từng đoạn của **chính phần vẽ**: đầu và tiền tố chữ phụ đã giữ.
 ///
-/// Bảng trạng thái (`changes/U-LIST-MEASURE.md`), số đo của **đoạn chữ chính** là số đo của đầu khi có chữ phụ (không
-/// rỗng), của chữ chính khi không có:
+/// Bảng trạng thái (`changes/U-LIST-MEASURE.md`). Bất biến (Codex list-measure-r7 #1): phần vẽ của hàng có một đoạn
+/// `Bad` **đúng bằng** phần vẽ của hàng không có đoạn đó; theo cấu trúc, mọi nhánh bỏ một đoạn đi vào **đúng** nhánh của
+/// hàng không có đoạn đó:
 ///
-/// - đầu `Bad` (Codex list-measure-r6 #1): chữ chính bị bỏ **cùng khoảng hở**; chữ phụ là đoạn một mình từ mép trái vùng
-///   ([`fit_plain`] trên chính nó trong cả `avail`; `Bad` hay không vừa grapheme nào: không vẽ gì);
+/// - chữ phụ (không rỗng) có số đo của chính nó (cả chuỗi, quyết định **trước** chữ chính); `Bad`: như không có chữ phụ;
+/// - không có chữ phụ (hay chữ phụ `Bad`): chữ chính là đoạn một mình ([`fit_plain`] trên **chính chuỗi chữ chính**);
+/// - có chữ phụ `Good`: số đo của đoạn chữ chính là của đầu; chữ chính rỗng hay đầu `Bad` (Codex list-measure-r6 #1):
+///   chữ chính bị bỏ **cùng khoảng hở**, như không có chữ chính; chữ phụ là đoạn một mình từ mép trái vùng
+///   ([`fit_plain`] trên chính nó trong cả `avail`; không vừa grapheme nào: không vẽ gì);
 /// - đầu `Good` vừa: chữ phụ bị cắt trước: giữ tiền tố của chữ phụ vừa phần còn lại (bảo đảm của [`cut`]; [`fit_plain`]
-///   trên chính chuỗi chữ phụ; `Bad`: bỏ). Không còn grapheme nào của chữ phụ (hay đầu `Good` không vừa) thì bỏ luôn
-///   khoảng hở và cắt chữ chính: ứng viên từ bảng của đầu (ranh giới `≤` hết chữ chính), chốt bằng bề rộng liền chuỗi
-///   `Good` của tiền tố ([`cut`], ranh giới của chuỗi ghép `≤` hết chữ chính).
+///   trên chính chuỗi chữ phụ). Không còn grapheme nào của chữ phụ (hay đầu không vừa) thì chữ phụ và khoảng hở bị bỏ:
+///   chữ chính là đoạn một mình như khi không có chữ phụ.
 ///
-/// Mọi chỗ cắt là ranh giới grapheme **của chuỗi ghép**: ranh giới của đầu nhỏ hơn độ dài của nó là ranh giới của chuỗi
-/// ghép (UAX #29 quyết định một chỗ ngắt bằng ngữ cảnh phía trước và đúng một ký tự phía sau), và [`cut`] bước trên chính
-/// chuỗi ghép, nên biên của chữ chính, vốn không là ranh giới khi ký tự Prepend cuối chữ chính kết cụm với dấu cách của
-/// khoảng hở (Codex list-measure-r1 #1), không bao giờ được chọn; ranh giới `k > 0` của chữ phụ cũng vậy, vì trước nó
-/// trong chuỗi ghép chỉ thêm khoảng hở (dấu cách: cắt mọi chuỗi regional indicator, emoji ZWJ, phụ âm ghép Ấn) như đầu
-/// chuỗi.
+/// Đoạn bị bỏ không bao giờ góp vào chuỗi được đo hay cắt (Codex list-measure-r7 #1): chữ chính đứng một mình được cắt ở
+/// ranh giới grapheme **của chính nó** (là chuỗi được vẽ: phần vẽ `chuỗi ghép[..keep]` với `keep ≤` hết chữ chính, không
+/// span), không phải của chuỗi ghép, nên ký tự Prepend hay ZWJ cuối chữ chính không bị cắt theo dấu cách của khoảng hở
+/// không được vẽ. Khi chữ phụ được vẽ, chỗ cắt `hết đầu + k` (`k > 0`, ranh giới của chữ phụ) là ranh giới của chuỗi ghép,
+/// vì trước nó trong chuỗi ghép chỉ thêm khoảng hở (dấu cách: cắt mọi chuỗi regional indicator, emoji ZWJ, phụ âm ghép
+/// Ấn) như đầu chuỗi.
 fn main_keep(
     m: &mut impl RowMeasure,
     primary: &str,
@@ -1455,13 +1460,23 @@ fn main_keep(
     (body, span): (&TextStyle, &TextStyle),
     avail: f32,
 ) -> (usize, usize) {
+    let secondary =
+        secondary.filter(|s| !s.is_empty() && matches!(width(m, s, span), Measured::Good(_)));
     let (text, start) = main_text(primary, secondary);
     let Some(start) = start else {
         return (0, fit_plain(m, primary, body, avail).0);
     };
     let (head, secondary) = text.split_at(start);
-    let Measured::Good(head_width) = width(m, head, body) else {
-        // Đoạn chữ chính `Bad`: bề rộng đã giữ 0, không khoảng hở; chữ phụ đứng một mình.
+    let head_width = if primary.is_empty() {
+        None
+    } else {
+        match width(m, head, body) {
+            Measured::Good(w) => Some(w),
+            Measured::Bad => None,
+        }
+    };
+    let Some(head_width) = head_width else {
+        // Đoạn chữ chính rỗng hay `Bad`: bề rộng đã giữ 0, không khoảng hở; chữ phụ đứng một mình.
         let (k, _) = fit_plain(m, secondary, span, avail);
         return if k > 0 { (start, start + k) } else { (0, 0) };
     };
@@ -1471,14 +1486,7 @@ fn main_keep(
             return (0, start + k);
         }
     }
-    if avail.is_nan() || avail < 0.0 {
-        return (0, 0);
-    }
-    let candidate = m.with_stops(head, body, |s| s.fit_within(avail, primary.len()).0);
-    (
-        0,
-        cut(m, (&text, body), avail, (candidate, primary.len()), None).0,
-    )
+    (0, fit_plain(m, primary, body, avail).0)
 }
 
 impl RowGeometry {
@@ -1506,10 +1514,11 @@ impl RowGeometry {
     ///   rộng 0);
     /// - chữ chính (và phụ): `[main_left, content_right]`; tiêu đề nhóm: `[sau icon, right]`.
     ///
-    /// **Số đo hỏng** (Codex list-measure-r5 #1, r6 #1; [`Measured`]): mỗi đoạn có một số đo của chính nó; `Bad` thì đoạn
-    /// bị bỏ (bề rộng đã giữ 0, không khoảng hở), và các mép trên chỉ đọc bề rộng đã giữ của các đoạn đứng trước theo thứ
-    /// tự `chữ cuối hàng → huy hiệu → chữ chính → chữ phụ`, nên các đoạn khác đặt đúng như khi không có đoạn đó (bảng
-    /// trạng thái ở `changes/U-LIST-MEASURE.md`).
+    /// **Số đo hỏng** (Codex list-measure-r5 #1, r6 #1, r7 #1; [`Measured`]): mỗi đoạn có một số đo của chính nó; `Bad`
+    /// thì đoạn bị bỏ (bề rộng đã giữ 0, không khoảng hở, không góp vào chuỗi được đo hay cắt), và các mép trên chỉ đọc bề
+    /// rộng đã giữ của các đoạn đứng trước theo thứ tự `chữ cuối hàng → huy hiệu → chữ chính → chữ phụ`, nên các đoạn khác
+    /// đặt và cắt đúng như khi không có đoạn đó: hình học (và display list) của hàng bằng hình học của hàng bỏ hẳn đoạn đó
+    /// (bảng trạng thái ở `changes/U-LIST-MEASURE.md`).
     ///
     /// Các vùng cắt chữ **không giao nhau** và nằm trong hàng, từ trái sang phải: `icon | chữ huy hiệu | chữ chính | chữ
     /// cuối hàng`. Hàng hẹp: chữ cuối hàng giữ độ rộng của nó (tối đa [`TRAILING_SHARE`] hàng và không đè lên icon), phần
@@ -2342,11 +2351,13 @@ mod tests {
         assert_eq!(stops.fit(f32::NAN), (0, 0.0));
     }
 
-    /// Codex list-measure-r1 #1: chữ chính kết thúc bằng U+0600 (Prepend) kết cụm với dấu cách đầu của khoảng hở trong
-    /// chuỗi ghép `"a\u{600}  b"`, nên biên của chữ chính đứng riêng (byte 3) không phải ranh giới grapheme của chuỗi ghép.
-    /// Ở mọi bề rộng, chỗ cắt là ranh giới grapheme **của chuỗi ghép**: chỉ đủ chỗ cho chữ chính thì lùi về `a`.
+    /// Codex list-measure-r1 #1, r7 #1: chữ chính kết thúc bằng U+0600 (Prepend) kết cụm với dấu cách đầu của khoảng hở
+    /// trong chuỗi ghép `"a\u{600}  b"`, nên biên của chữ chính (byte 3) không phải ranh giới grapheme của chuỗi ghép. Ở mọi
+    /// bề rộng, chỗ cắt là ranh giới grapheme **của chuỗi được vẽ**: chuỗi ghép khi chữ phụ còn được vẽ (không bao giờ ở byte
+    /// 3); chữ chính đứng một mình khi chữ phụ bị bỏ, và khi đó hàng giữ đúng phần giữ của hàng không có chữ phụ (r7: đủ chỗ
+    /// cho chữ chính thì giữ cả `"a\u{600}"`, không lùi về `a` theo khoảng hở không được vẽ).
     #[test]
-    fn a_prepend_ending_the_primary_text_is_never_split_from_the_gap() {
+    fn a_prepend_ending_the_primary_text_is_cut_on_the_drawn_string() {
         let theme = Theme::light();
         let primary = "a\u{600}";
         let (full, _) = main_text(primary, Some("b"));
@@ -2356,23 +2367,32 @@ mod tests {
             "tiền đề: U+0600 kết cụm với dấu cách sau nó"
         );
         let e = entry(None, primary, Some("b"), None, false);
+        let alone = entry(None, primary, None, None, false);
         let mut meter = Meter::new(FixedAdvanceMeasure::default());
-        let mut only_a = false;
+        let mut whole_primary = false;
         for width in 0..=200 {
             let row = Rect::new(Point::new(0.0, 0.0), Size::new(width as f32, 28.0));
-            let keep = meter
+            let slot = meter
                 .geometry(row, &e, &theme, 1.0)
                 .main
-                .expect("có chữ chính")
-                .keep;
-            assert_eq!(
-                crate::engine::text_index::is_grapheme_boundary(&full, keep),
-                Ok(true),
-                "rộng {width}: cắt {full:?} tại byte {keep}"
-            );
-            only_a |= keep == 1;
+                .expect("có chữ chính");
+            let what = format!("rộng {width}: cắt {full:?} tại byte {}", slot.keep);
+            if slot.keep > primary.len() {
+                assert_eq!(
+                    crate::engine::text_index::is_grapheme_boundary(&full, slot.keep),
+                    Ok(true),
+                    "{what}"
+                );
+            } else {
+                assert_eq!(
+                    Some(slot),
+                    meter.geometry(row, &alone, &theme, 1.0).main,
+                    "{what}: chữ phụ bị bỏ, như hàng không có chữ phụ"
+                );
+            }
+            whole_primary |= slot.keep == primary.len();
         }
-        assert!(only_a, "có bề rộng chỉ đủ cho chữ chính");
+        assert!(whole_primary, "có bề rộng chỉ đủ cho chữ chính");
     }
 
     /// Vùng chữ rộng 0 (hàng hết chỗ; vùng có thể nằm ngoài hàng) không giữ grapheme nào, kể cả grapheme rộng 0 (ZWJ đứng
@@ -2723,6 +2743,64 @@ mod tests {
         }
     }
 
+    /// [`check_cut`] của chữ chính + phụ trên **chuỗi được vẽ** (Codex list-measure-r7 #1), bề rộng đo mới bằng `font`
+    /// (đoạn `body` và đoạn span đo riêng): chữ phụ đứng một mình khi `skip > 0` (chữ chính rỗng hay `Bad`); chữ chính
+    /// đứng một mình khi `keep ≤` hết chữ chính (chữ phụ bị bỏ); chuỗi ghép khi không. Ứng viên dài hơn: ranh giới của
+    /// chuỗi đứng một mình, và ranh giới của chuỗi ghép sau đầu (phần chỉ có khoảng hở không là ứng viên).
+    fn check_main<R: TextMeasure>(
+        (what, row): (&str, Rect),
+        (primary, secondary): (&str, Option<&str>),
+        (slot, avail): (TextSlot, f32),
+        font: &mut R,
+        (body, span): (&TextStyle, &TextStyle),
+    ) {
+        let (full, start) = main_text(primary, secondary);
+        if slot.skip > 0 {
+            let alone = &full[slot.skip..];
+            let slot = TextSlot {
+                keep: slot.keep - slot.skip,
+                skip: 0,
+                ..slot
+            };
+            check_cut(
+                what,
+                "chữ phụ đứng một mình",
+                row,
+                alone,
+                slot,
+                avail,
+                |k| fresh_width(&mut *font, &alone[..k], span),
+                boundaries_after(alone, slot.keep, |_| true),
+            );
+            return;
+        }
+        let drawn = |font: &mut R, k: usize| match start {
+            Some(s) if k > s => {
+                fresh_width(font, &full[..s], body) + fresh_width(font, &full[s..k], span)
+            }
+            _ => fresh_width(font, &full[..k], body),
+        };
+        let alone = slot.keep <= primary.len();
+        let mut longer = if alone {
+            boundaries_after(primary, slot.keep, |_| true)
+        } else {
+            Vec::new()
+        };
+        longer.extend(boundaries_after(&full, slot.keep, |b| {
+            start.is_some_and(|s| b > s)
+        }));
+        check_cut(
+            what,
+            "chữ chính",
+            row,
+            if alone { primary } else { &full },
+            slot,
+            avail,
+            |k| drawn(&mut *font, k),
+            longer,
+        );
+    }
+
     /// Mọi ranh giới grapheme sau `at` của `text` mà `ok` nhận (theo `text_index` của engine, quét cả chuỗi).
     fn boundaries_after(text: &str, at: usize, ok: impl Fn(usize) -> bool) -> Vec<usize> {
         (at + 1..=text.len())
@@ -2928,28 +3006,13 @@ mod tests {
                 );
             }
             if let Some(slot) = g.main {
-                let (full, start) = main_text(&item.primary, item.secondary.as_deref());
-                let primary_end = item.primary.len();
-                // Phần vẽ: đoạn `body` và (nếu còn chữ phụ) đoạn span, mỗi đoạn đo mới riêng.
-                let drawn = |font: &mut R, k: usize| match start {
-                    Some(s) if k > s => {
-                        fresh_width(font, &full[..s], &body) + fresh_width(font, &full[s..k], &span)
-                    }
-                    _ => fresh_width(font, &full[..k], &body),
-                };
-                // Ứng viên: ranh giới của chuỗi ghép, trừ phần chỉ có khoảng hở.
-                let longer = boundaries_after(&full, slot.keep, |b| {
-                    start.is_none_or(|s| b <= primary_end || b > s)
-                });
-                check_cut(
-                    &what,
-                    "chữ chính",
-                    *row,
-                    &full,
-                    slot,
-                    room(slot),
-                    |k| drawn(&mut *font, k),
-                    longer,
+                // Chuỗi được vẽ (Codex list-measure-r7 #1): [`check_main`].
+                check_main(
+                    (&what, *row),
+                    (&item.primary, item.secondary.as_deref()),
+                    (slot, room(slot)),
+                    &mut *font,
+                    (&body, &span),
                 );
             }
             match (
@@ -3113,25 +3176,12 @@ mod tests {
             }
             if let (Some(slot), Some(free_slot)) = (g.main, free.main) {
                 narrowed += usize::from(slot.keep < free_slot.keep);
-                let (full, start) = main_text(&primary, Some(&secondary));
-                let drawn = |font: &mut KerningHost, k: usize| match start {
-                    Some(s) if k > s => {
-                        fresh_width(font, &full[..s], &body) + fresh_width(font, &full[s..k], &span)
-                    }
-                    _ => fresh_width(font, &full[..k], &body),
-                };
-                let longer = boundaries_after(&full, slot.keep, |b| {
-                    start.is_none_or(|s| b <= primary.len() || b > s)
-                });
-                check_cut(
-                    &what,
-                    "chữ chính",
-                    row,
-                    &full,
-                    slot,
-                    room(slot),
-                    |k| drawn(&mut font, k),
-                    longer,
+                check_main(
+                    (&what, row),
+                    (&primary, Some(&secondary)),
+                    (slot, room(slot)),
+                    &mut font,
+                    (&body, &span),
                 );
             }
         }
@@ -3331,8 +3381,10 @@ mod tests {
     }
 
     /// Các chuỗi đo hỏng của một hàng: mọi chuỗi trong `whole`, và một tập con ngẫu nhiên (băm với `salt`, cố định) của
-    /// mọi chuỗi khác thuộc các bảng chữ trong `alphas`. Host trả `value` (NaN, ±vô cực, âm) cho chúng.
-    #[derive(Debug, Default)]
+    /// mọi chuỗi khác thuộc các bảng chữ trong `alphas` (theo ký tự ASCII đầu tiên của chuỗi: ký tự nối, Prepend, dấu tổ
+    /// hợp, emoji ở đầu chuỗi không thuộc bảng chữ nào; chuỗi không có ký tự ASCII nào chỉ hỏng nếu nằm trong `whole`).
+    /// Host trả `value` (NaN, ±vô cực, âm) cho chúng.
+    #[derive(Debug, Default, Clone)]
     struct Faults {
         whole: Vec<String>,
         alphas: Vec<&'static str>,
@@ -3345,7 +3397,7 @@ mod tests {
             if self.whole.iter().any(|w| w == text) {
                 return true;
             }
-            let Some(first) = text.chars().next() else {
+            let Some(first) = text.chars().find(char::is_ascii_alphanumeric) else {
                 return false;
             };
             // FNV-1a của chuỗi, trộn `salt`: chọn tập con tất định.
@@ -3387,11 +3439,11 @@ mod tests {
     /// Một đoạn đã vẽ: mép trái vùng, bề rộng vùng, tung độ gốc chữ, chuỗi vẽ.
     type Drawn = (f32, f32, f32, String);
 
-    /// Oracle **độc lập** (không gọi mã hình học của crate): bảng trạng thái của `changes/U-LIST-MEASURE.md`, mục "Bảng
-    /// trạng thái", viết lại trực tiếp cho phông giả (ký tự ASCII: mọi ranh giới ký tự là ranh giới grapheme; bề rộng
-    /// tiền tố đơn điệu, nên "cắt" là tiền tố dài nhất vừa). Mỗi đoạn có **một** số đo của chính nó (Bad: đoạn bị bỏ,
-    /// không chiếm chỗ, không khoảng hở); các mép chỉ đọc bề rộng đã giữ của các đoạn đứng trước theo thứ tự quyết định
-    /// `chữ cuối hàng → huy hiệu → chữ chính → chữ phụ`.
+    /// Oracle **độc lập** (không gọi mã hình học của crate; ranh giới grapheme theo `text_index` của engine): bảng trạng
+    /// thái của `changes/U-LIST-MEASURE.md`, mục "Bảng trạng thái", viết lại trực tiếp cho phông giả (bề rộng tiền tố đơn
+    /// điệu, nên "cắt" là tiền tố dài nhất vừa trong các ranh giới grapheme của **chuỗi được vẽ**). Mỗi đoạn có **một** số
+    /// đo của chính nó (Bad: đoạn bị bỏ, không chiếm chỗ, không khoảng hở); các mép chỉ đọc bề rộng đã giữ của các đoạn
+    /// đứng trước theo thứ tự quyết định `chữ cuối hàng → huy hiệu → chữ chính → chữ phụ`.
     struct Oracle<'a> {
         scale: f32,
         pad: f32,
@@ -3443,9 +3495,11 @@ mod tests {
             if room > 0.0 { room } else { f32::NAN }
         }
 
-        /// Tiền tố dài nhất của `text` (ASCII) vừa `avail` và bề rộng của nó; `avail` NaN: (0, 0).
+        /// Tiền tố dài nhất của `text`, cắt ở một ranh giới grapheme của chính `text`, vừa `avail` và bề rộng của nó;
+        /// `avail` NaN: (0, 0).
         fn longest(text: &str, size: f32, avail: f32) -> (usize, f32) {
             (1..=text.len())
+                .filter(|&k| crate::engine::text_index::is_grapheme_boundary(text, k) == Ok(true))
                 .map(|k| (k, fault_width(&text[..k], size)))
                 .rfind(|&(_, w)| w <= avail)
                 .unwrap_or((0, 0.0))
@@ -3582,12 +3636,19 @@ mod tests {
                         let width = (content_right - main_left).max(0.0);
                         let avail = Self::room(main_left, width, clip);
                         let primary = item.primary.as_str();
-                        let text = match item.secondary.as_deref().filter(|s| !s.is_empty()) {
-                            None => primary[..self.fit(primary, self.body, avail)].to_owned(),
+                        // Chữ chính đứng một mình (không chữ phụ, hay chữ phụ bị bỏ): cắt trên chính nó.
+                        let alone = || primary[..self.fit(primary, self.body, avail)].to_owned();
+                        // Chữ phụ Bad: như không có chữ phụ (số đo của chính nó, xét trước chữ chính).
+                        let text = match item
+                            .secondary
+                            .as_deref()
+                            .filter(|s| !s.is_empty() && !self.faults.is_bad(s))
+                        {
+                            None => alone(),
                             Some(secondary) => {
                                 let head = format!("{primary}{SECONDARY_GAP}");
-                                if self.faults.is_bad(&head) {
-                                    // Chữ chính Bad: bỏ nó và khoảng hở; chữ phụ đứng một mình từ mép trái vùng.
+                                if primary.is_empty() || self.faults.is_bad(&head) {
+                                    // Chữ chính rỗng hay Bad: bỏ nó và khoảng hở; chữ phụ đứng một mình từ mép trái.
                                     secondary[..self.fit(secondary, self.caption, avail)].to_owned()
                                 } else {
                                     let h = fault_width(&head, self.body);
@@ -3599,9 +3660,8 @@ mod tests {
                                     if k > 0 {
                                         format!("{head}{}", &secondary[..k])
                                     } else {
-                                        // Chữ phụ bị bỏ (Bad hay không vừa): chữ chính đứng một mình, không khoảng hở.
-                                        primary[..Self::longest(primary, self.body, avail).0]
-                                            .to_owned()
+                                        // Chữ phụ không vừa: chữ chính đứng một mình, không khoảng hở.
+                                        alone()
                                     }
                                 }
                             }
@@ -3649,12 +3709,153 @@ mod tests {
         }
     }
 
-    /// Codex list-measure-r6 #1, bất biến PM **bằng mô hình**: host giả trả số đo hỏng (NaN, ±vô cực, âm) cho một tập con
-    /// ngẫu nhiên các chuỗi (theo chuỗi): mỗi đoạn (huy hiệu, chữ chính, chữ phụ, chữ cuối hàng, tiêu đề nhóm) có thể Bad
-    /// (chuỗi cả đoạn và một tập con ngẫu nhiên các tiền tố của nó), và riêng chữ chính có ca **chỉ** đầu `chính +
-    /// khoảng hở` Bad (phản ví dụ của Codex). Bề rộng hàng (kể cả rất hẹp), gốc hàng, scale, clip của tổ tiên ngẫu nhiên.
-    /// Mọi đoạn **vẽ ra** (vùng, gốc, chuỗi) phải đúng bằng [`Oracle`]: đoạn Bad biến mất, các đoạn Good đặt như khi
-    /// không có nó. 4.000 hàng, hạt cố định.
+    /// Một đoạn chữ của hàng mà mô hình tiêm lỗi có thể làm hỏng.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    enum Part {
+        Title,
+        Badge,
+        Primary,
+        Secondary,
+        Trailing,
+    }
+
+    /// `entry` bỏ hẳn đoạn `part`: tiêu đề và chữ chính rỗng; chữ huy hiệu, chữ phụ, chữ cuối hàng `None`.
+    fn without(entry: &ListEntry<Msg>, part: Part) -> ListEntry<Msg> {
+        let mut entry = entry.clone();
+        match (&mut entry, part) {
+            (ListEntry::Header(header), Part::Title) => header.title.clear(),
+            (ListEntry::Item { item, .. }, Part::Badge) => {
+                if let Some(badge) = &mut item.leading {
+                    badge.text = None;
+                }
+            }
+            (ListEntry::Item { item, .. }, Part::Primary) => item.primary.clear(),
+            (ListEntry::Item { item, .. }, Part::Secondary) => item.secondary = None,
+            (ListEntry::Item { item, .. }, Part::Trailing) => item.trailing = None,
+            (_, part) => unreachable!("{part:?} không thuộc hàng này"),
+        }
+        entry
+    }
+
+    /// Các đoạn **Bad** của `entry` với `faults`, mỗi đoạn theo số đo của chính nó (bảng trạng thái): tiêu đề, huy hiệu,
+    /// chữ phụ, chữ cuối hàng: cả chuỗi; chữ chính (không rỗng): đầu `chính + khoảng hở` khi chữ phụ không rỗng và Good,
+    /// cả chữ chính khi không.
+    fn bad_parts(entry: &ListEntry<Msg>, faults: &Faults) -> Vec<Part> {
+        let bad = |t: Option<&str>| t.is_some_and(|t| !t.is_empty() && faults.is_bad(t));
+        match entry {
+            ListEntry::Header(header) => [(Part::Title, bad(Some(&header.title)))].to_vec(),
+            ListEntry::Item { item, .. } => {
+                let secondary = item.secondary.as_deref().filter(|s| !s.is_empty());
+                let primary = match secondary {
+                    Some(s) if !faults.is_bad(s) => {
+                        !item.primary.is_empty()
+                            && faults.is_bad(&format!("{}{SECONDARY_GAP}", item.primary))
+                    }
+                    _ => bad(Some(&item.primary)),
+                };
+                [
+                    (
+                        Part::Badge,
+                        bad(item.leading.as_ref().and_then(|b| b.text.as_deref())),
+                    ),
+                    (Part::Primary, primary),
+                    (Part::Secondary, bad(secondary)),
+                    (Part::Trailing, bad(item.trailing.as_deref())),
+                ]
+                .to_vec()
+            }
+        }
+        .into_iter()
+        .filter_map(|(part, yes)| yes.then_some(part))
+        .collect()
+    }
+
+    /// Display list của **một** hàng như `UiApp` vẽ nó: hình học tính với `host` (nguồn có host, như [`measure_rows`]),
+    /// rồi [`paint_entry`] vẽ đúng hình học đó, hàng dưới clip `clip` của tổ tiên.
+    fn paint_row(
+        host: &mut dyn RowHost,
+        (row, clip): (Rect, Option<Rect>),
+        entry: &ListEntry<Msg>,
+        theme: &Theme,
+        scale: f32,
+    ) -> crate::engine::display_list::DisplayList {
+        let mut texts = RowTexts::default();
+        texts.begin(0, scale);
+        texts.prepare_row((0, row, clip), entry, (theme, scale), host);
+        texts.finish();
+        let mut node = crate::layouts::LayoutNode::new(crate::id::WidgetId::root(), ENTRY_TAG, row);
+        node.clip = clip;
+        let style = crate::components::StyleProps::default();
+        let ctx = NodeCtx {
+            node: &node,
+            style: &style,
+            padding: crate::layouts::Insets::ZERO,
+            hovered: false,
+            pressed: false,
+            backdrop: crate::components::SurfaceRole::Surface,
+        };
+        let mut painter = Painter::new(theme, scale);
+        paint_entry(&mut painter, &ctx, entry, (Some(&texts), 0));
+        painter.finish().expect("display list hợp lệ")
+    }
+
+    /// Codex list-measure-r7 #1 (ca của Codex): chữ chính kết thúc bằng U+0600 (Prepend: kết cụm với dấu cách đầu của
+    /// khoảng hở trong chuỗi ghép), chữ phụ `"b"` đo hỏng (NaN, ±vô cực, âm), hàng đủ rộng. Display list (nội dung, vị trí,
+    /// clip) đúng bằng display list của hàng **bỏ hẳn** chữ phụ, nơi chữ chính `"a\u{600}"` được vẽ nguyên (trước r7: cắt trên
+    /// chuỗi ghép, chỉ còn `"a"`).
+    #[test]
+    fn a_bad_secondary_draws_the_row_exactly_as_without_it() {
+        struct OnlyB(f32);
+        impl RowHost for OnlyB {
+            fn caret_stops(&mut self, text: &str, style: &TextStyle) -> CaretStops {
+                CaretStops::measure(
+                    &mut MeasureCaret(FixedAdvanceMeasure::default()),
+                    text,
+                    style,
+                )
+            }
+
+            fn text_width(&mut self, text: &str, style: &TextStyle) -> f32 {
+                if text == "b" {
+                    self.0
+                } else {
+                    nominal_width(text, &single_line(style))
+                }
+            }
+        }
+        let theme = Theme::light();
+        let primary = "a\u{600}";
+        let with = entry(Some("x"), primary, Some("b"), Some("(1)"), false);
+        let alone = entry(Some("x"), primary, None, Some("(1)"), false);
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, -1e-7] {
+            for width in [120.0, 200.0, 400.0] {
+                let row = Rect::new(Point::new(0.0, 0.0), Size::new(width, 28.0));
+                let want = paint_row(&mut OnlyB(bad), (row, None), &alone, &theme, 1.0);
+                assert!(
+                    texts_with_clips(&want)
+                        .iter()
+                        .any(|(_, t)| t.text == primary),
+                    "tiền đề: hàng không chữ phụ rộng {width} vẽ nguyên chữ chính: {want:?}"
+                );
+                assert_eq!(
+                    paint_row(&mut OnlyB(bad), (row, None), &with, &theme, 1.0),
+                    want,
+                    "chữ phụ đo {bad}, hàng rộng {width}"
+                );
+            }
+        }
+    }
+
+    /// Codex list-measure-r6 #1, r7 #1, bất biến PM **bằng mô hình**: host giả trả số đo hỏng (NaN, ±vô cực, âm) cho một
+    /// tập con ngẫu nhiên các chuỗi (theo chuỗi): mỗi đoạn (huy hiệu, chữ chính, chữ phụ, chữ cuối hàng, tiêu đề nhóm) có
+    /// thể Bad (chuỗi cả đoạn và một tập con ngẫu nhiên các tiền tố của nó), và riêng chữ chính có ca **chỉ** đầu `chính +
+    /// khoảng hở` Bad (phản ví dụ của Codex r6). Bề rộng hàng (kể cả rất hẹp), gốc hàng, scale, clip của tổ tiên ngẫu nhiên;
+    /// từ r7, chữ chính và chữ phụ có ký tự nối ở **đầu và cuối** (Prepend, ZWJ, dấu tổ hợp, emoji ghép, regional indicator
+    /// lẻ) và chữ chính có thể rỗng. Hai bất biến, ở **mọi** hàng (6.000 hàng, hạt cố định):
+    ///
+    /// - mọi đoạn **vẽ ra** (vùng, gốc, chuỗi) đúng bằng [`Oracle`] (viết lại từ bảng trạng thái);
+    /// - (r7) display list của hàng (qua [`paint_entry`]: nội dung, vị trí, clip, span) đúng bằng display list của cùng hàng
+    ///   **bỏ hẳn** từng đoạn Bad ([`without`]), và của hàng bỏ mọi đoạn Bad.
     #[test]
     fn random_faulty_hosts_draw_every_good_run_as_if_the_bad_runs_were_absent() {
         const BAD: [f32; 6] = [
@@ -3665,11 +3866,43 @@ mod tests {
             -1e-7,
             -1e9,
         ];
+        /// Ký tự gắn ở đầu, cuối chữ chính và chữ phụ (Codex list-measure-r7 #1): bốn ký tự Prepend (kết cụm với ký tự
+        /// **sau** nó, kể cả dấu cách của khoảng hở), ZWJ, dấu tổ hợp, emoji ghép (ZWJ, cờ), regional indicator lẻ.
+        const JOINS: [&str; 9] = [
+            "\u{600}",
+            "\u{6DD}",
+            "\u{70F}",
+            "\u{110BD}",
+            "\u{200D}",
+            "\u{301}",
+            "\u{1F469}\u{200D}\u{1F4BB}",
+            "\u{1F1FB}\u{1F1F3}",
+            "\u{1F1FB}",
+        ];
         fn word(rng: &mut Rng, alpha: &str, max: u64) -> String {
             let chars: Vec<char> = alpha.chars().collect();
             (0..rng.below(max + 1))
                 .map(|_| chars[rng.below(chars.len() as u64) as usize])
                 .collect()
+        }
+        /// Từ của bảng chữ `alpha`, mỗi đầu có ký tự của [`JOINS`] với xác suất 1/2 (chỉ khi từ không rỗng: mọi chuỗi đo
+        /// hỏng có một ký tự của bảng chữ của đoạn mình, nên không là chuỗi mà đoạn khác đo).
+        fn decorated(rng: &mut Rng, alpha: &str, max: u64) -> String {
+            let join = |rng: &mut Rng| {
+                if rng.below(2) == 0 {
+                    JOINS[rng.below(JOINS.len() as u64) as usize]
+                } else {
+                    ""
+                }
+            };
+            let front = join(rng);
+            let core = word(rng, alpha, max);
+            let back = join(rng);
+            if core.is_empty() {
+                core
+            } else {
+                format!("{front}{core}{back}")
+            }
         }
         /// Đoạn `text` (bảng chữ `alpha`) Bad với xác suất 1/3: cả chuỗi và một tập con ngẫu nhiên các tiền tố.
         fn bad_run(rng: &mut Rng, faults: &mut Faults, text: &str, alpha: &'static str) -> bool {
@@ -3682,10 +3915,12 @@ mod tests {
         }
         let theme = Theme::light();
         let (body, caption) = styles(&theme);
-        let mut rng = Rng(0xFA17_5EED_0000_0006);
+        let mut rng = Rng(0xFA17_5EED_0000_0007);
         // Số ca theo tình huống (đủ để mỗi nhánh của bảng được chạy).
-        let mut seen = std::collections::BTreeMap::<&str, usize>::new();
-        for case in 0..4000 {
+        let mut seen = std::collections::BTreeMap::<String, usize>::new();
+        let mut count =
+            |name: &str, yes: bool| *seen.entry(name.to_owned()).or_default() += usize::from(yes);
+        for case in 0..6000 {
             let scale = [1.0, 1.25, 1.5, 2.0, 3.0][rng.below(5) as usize];
             let width = match rng.below(4) {
                 0 => rng.below(90) as f32,
@@ -3710,9 +3945,10 @@ mod tests {
             };
             let entry = if rng.below(8) == 0 {
                 let title = word(&mut rng, FAULT_TITLE, 8);
-                if bad_run(&mut rng, &mut faults, &title, FAULT_TITLE) {
-                    *seen.entry("tiêu đề Bad").or_default() += 1;
-                }
+                count(
+                    "tiêu đề Bad",
+                    bad_run(&mut rng, &mut faults, &title, FAULT_TITLE),
+                );
                 ListEntry::Header(ListHeader {
                     key: Key::from("s"),
                     title,
@@ -3720,24 +3956,27 @@ mod tests {
                     on_toggle: None,
                 })
             } else {
-                let primary = word(&mut rng, FAULT_PRIMARY, 8);
+                let primary = decorated(&mut rng, FAULT_PRIMARY, 8);
                 let mut item = ListItem::new("k", primary.clone(), Msg::Select("k"));
                 match rng.below(3) {
                     0 => {}
                     1 => item = item.leading(badge(None)),
                     _ => {
                         let text = word(&mut rng, FAULT_BADGE, 4);
-                        if bad_run(&mut rng, &mut faults, &text, FAULT_BADGE) {
-                            *seen.entry("huy hiệu Bad").or_default() += 1;
-                        }
+                        count(
+                            "huy hiệu Bad",
+                            bad_run(&mut rng, &mut faults, &text, FAULT_BADGE),
+                        );
                         item = item.leading(badge(Some(&text)));
                     }
                 }
-                let secondary = (rng.below(3) != 0).then(|| word(&mut rng, FAULT_SECONDARY, 6));
+                let secondary =
+                    (rng.below(3) != 0).then(|| decorated(&mut rng, FAULT_SECONDARY, 6));
                 if let Some(s) = &secondary {
-                    if bad_run(&mut rng, &mut faults, s, FAULT_SECONDARY) {
-                        *seen.entry("chữ phụ Bad").or_default() += 1;
-                    }
+                    count(
+                        "chữ phụ Bad",
+                        bad_run(&mut rng, &mut faults, s, FAULT_SECONDARY),
+                    );
                     item = item.secondary(s.as_str());
                 }
                 let head = format!("{primary}{SECONDARY_GAP}");
@@ -3745,19 +3984,20 @@ mod tests {
                     0 | 1 => {
                         faults.whole.extend([primary.clone(), head]);
                         faults.alphas.push(FAULT_PRIMARY);
-                        *seen.entry("chữ chính Bad").or_default() += 1;
+                        count("chữ chính Bad", true);
                     }
-                    2 => {
+                    2 | 3 => {
                         faults.whole.push(head);
-                        *seen.entry("chỉ đầu chữ chính Bad").or_default() += 1;
+                        count("chỉ đầu chữ chính Bad", true);
                     }
                     _ => {}
                 }
                 if rng.below(3) != 0 {
                     let t = word(&mut rng, FAULT_TRAILING, 4);
-                    if bad_run(&mut rng, &mut faults, &t, FAULT_TRAILING) {
-                        *seen.entry("chữ cuối hàng Bad").or_default() += 1;
-                    }
+                    count(
+                        "chữ cuối hàng Bad",
+                        bad_run(&mut rng, &mut faults, &t, FAULT_TRAILING),
+                    );
                     item = item.trailing(t);
                 }
                 ListEntry::Item {
@@ -3775,53 +4015,115 @@ mod tests {
                 faults: &faults,
             };
             let (want_icon, want) = oracle.row(row, clip, &entry);
+            let parts = bad_parts(&entry, &faults);
             // Đếm các tình huống mà một đoạn Good vẫn được vẽ cạnh một đoạn Bad.
             if let ListEntry::Item { item, .. } = &entry {
-                let bad = |t: Option<&str>| t.is_some_and(|t| !t.is_empty() && faults.is_bad(t));
-                let head = format!("{}{SECONDARY_GAP}", item.primary);
+                let primary = item.primary.as_str();
+                let has = |part| parts.contains(&part);
                 let secondary = item.secondary.as_deref().filter(|s| !s.is_empty());
-                let badge_text = item.leading.as_ref().and_then(|b| b.text.as_deref());
-                let trailing = item.trailing.as_deref();
+                let prepend_end = primary.ends_with(['\u{600}', '\u{6DD}', '\u{70F}', '\u{110BD}']);
                 for (name, yes) in [
                     (
                         "chữ phụ vẽ khi chữ chính Bad",
-                        secondary.is_some() && faults.is_bad(&head) && want[1].is_some(),
+                        has(Part::Primary) && secondary.is_some() && want[1].is_some(),
                     ),
                     (
                         "chữ chính vẽ khi huy hiệu Bad",
-                        bad(badge_text) && want[1].is_some(),
+                        has(Part::Badge) && want[1].is_some(),
                     ),
                     (
                         "chữ chính vẽ khi chữ cuối hàng Bad",
-                        bad(trailing) && want[1].is_some(),
+                        has(Part::Trailing) && want[1].is_some(),
                     ),
                     (
                         "chữ chính vẽ khi chữ phụ Bad",
-                        bad(secondary) && want[1].is_some(),
+                        has(Part::Secondary) && want[1].is_some(),
                     ),
                     (
                         "huy hiệu vẽ khi chữ chính Bad",
-                        faults.is_bad(&head) && want[0].is_some(),
+                        has(Part::Primary) && want[0].is_some(),
                     ),
                     (
                         "chữ cuối hàng vẽ khi đoạn khác Bad",
-                        (bad(badge_text) || bad(secondary)) && want[2].is_some(),
+                        (has(Part::Badge) || has(Part::Secondary)) && want[2].is_some(),
+                    ),
+                    (
+                        "chữ chính kết thúc bằng Prepend vẽ nguyên khi chữ phụ Bad",
+                        prepend_end
+                            && has(Part::Secondary)
+                            && want[1].as_ref().is_some_and(|d| d.3 == primary),
+                    ),
+                    (
+                        "chữ chính vẽ khi chỉ đầu Bad và chữ phụ Bad",
+                        has(Part::Secondary)
+                            && faults.is_bad(&format!("{primary}{SECONDARY_GAP}"))
+                            && want[1].is_some(),
+                    ),
+                    (
+                        "chữ phụ vẽ khi chữ chính rỗng",
+                        primary.is_empty() && want[1].is_some(),
+                    ),
+                    (
+                        "chữ phụ bắt đầu bằng ký tự nối được vẽ",
+                        secondary
+                            .is_some_and(|s| !s.starts_with(|c: char| c.is_ascii_alphanumeric()))
+                            && want[1]
+                                .as_ref()
+                                .is_some_and(|d| d.3.len() > primary.len() + SECONDARY_GAP.len()),
                     ),
                 ] {
-                    *seen.entry(name).or_default() += usize::from(yes);
+                    count(name, yes);
                 }
             }
-            let g =
-                Meter::with_host(FaultHost(faults)).geometry_in((row, clip), &entry, &theme, scale);
+            let g = Meter::with_host(FaultHost(faults.clone())).geometry_in(
+                (row, clip),
+                &entry,
+                &theme,
+                scale,
+            );
             let got = drawn_runs(&g, &entry);
             assert_eq!(
                 (g.icon, &got),
                 (want_icon, &want),
                 "ca {case}: hàng {row:?}, clip {clip:?}, scale {scale}, {entry:?}: {g:?}"
             );
+            // Bất biến r7: display list của hàng = display list của hàng bỏ hẳn từng đoạn Bad, và mọi đoạn Bad.
+            let paint = |e: &ListEntry<Msg>| {
+                paint_row(
+                    &mut FaultHost(faults.clone()),
+                    (row, clip),
+                    e,
+                    &theme,
+                    scale,
+                )
+            };
+            let drawn = paint(&entry);
+            let mut all = entry.clone();
+            for &part in &parts {
+                assert_eq!(
+                    drawn,
+                    paint(&without(&entry, part)),
+                    "ca {case}: đoạn {part:?} Bad (mọi đoạn Bad: {parts:?}), hàng {row:?}, clip {clip:?}, scale {scale}, \
+                     {entry:?}"
+                );
+                count(&format!("display list như khi bỏ {part:?}"), true);
+                all = without(&all, part);
+            }
+            assert_eq!(
+                drawn,
+                paint(&all),
+                "ca {case}: bỏ mọi đoạn Bad {parts:?}, hàng {row:?}, clip {clip:?}, scale {scale}, {entry:?}"
+            );
         }
+        // Tình huống hiếm (ca hồi quy r7 cần cả bốn điều kiện cùng lúc): ít nhất 30 ca; các tình huống khác: hơn 100.
+        const RARE: [&str; 1] = ["chữ chính kết thúc bằng Prepend vẽ nguyên khi chữ phụ Bad"];
         for (name, n) in &seen {
-            assert!(*n > 100, "đủ ca \"{name}\": {n} ({seen:?})");
+            let min = if RARE.contains(&name.as_str()) {
+                30
+            } else {
+                101
+            };
+            assert!(*n >= min, "đủ ca \"{name}\": {n} < {min} ({seen:?})");
         }
     }
 

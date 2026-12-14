@@ -1237,7 +1237,8 @@ struct Segment {
     name: &'static str,
     /// Chuỗi gốc (chữ chính có chữ phụ: chuỗi ghép).
     source: String,
-    /// Ranh giới được phép: `≤ limit` hay (có chữ phụ) `> start`; bỏ phần chỉ có khoảng hở.
+    /// Ranh giới được phép: `≤ limit` (ranh giới của `source[..limit]` đứng một mình: chữ chính khi chữ phụ bị bỏ, Codex
+    /// list-measure-r7 #1) hay (có chữ phụ) `> start` (ranh giới của `source`); bỏ phần chỉ có khoảng hở.
     limit: usize,
     start: Option<usize>,
     style: TextStyle,
@@ -1305,10 +1306,17 @@ fn check_segment(
         assert!(s.drawn.is_none(), "{what}: {name} vẽ trong vùng rộng 0");
         return 0;
     }
+    let alone = &s.source[..s.limit.min(s.source.len())];
     let mut longer: Vec<usize> = (kept + 1..=s.source.len())
         .filter(|&b| {
-            macon_ui::engine::text_index::is_grapheme_boundary(&s.source, b) == Ok(true)
-                && (b <= s.limit || s.start.is_none_or(|st| b > st))
+            let ok = |text: &str| {
+                macon_ui::engine::text_index::is_grapheme_boundary(text, b) == Ok(true)
+            };
+            if b <= alone.len() {
+                ok(alone)
+            } else {
+                s.start.is_none_or(|st| b > st) && ok(&s.source)
+            }
         })
         .collect();
     if !monotone {
@@ -1433,8 +1441,12 @@ fn check_maximal(
                     });
                 }
                 if !item.primary.is_empty() || item.secondary.is_some() {
+                    // Chữ chính rỗng (Codex list-measure-r7 #1): không có chữ chính, chữ phụ đứng một mình (span từ 0).
                     let (source, limit, start) =
                         match item.secondary.as_deref().filter(|s| !s.is_empty()) {
+                            Some(secondary) if item.primary.is_empty() => {
+                                (secondary.to_owned(), 0, Some(0))
+                            }
                             Some(secondary) => (
                                 format!("{}{GAP}{secondary}", item.primary),
                                 item.primary.len(),
