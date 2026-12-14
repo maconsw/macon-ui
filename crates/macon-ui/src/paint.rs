@@ -180,20 +180,33 @@ pub(crate) fn paint_frames<Msg>(
     painter.finish().map(|list| (list, frames))
 }
 
-/// Như [`paint_frames`], kèm **chủ** của từng lệnh vẽ (test; oracle của bit invalidation): mỗi phần tử là (chỉ số nút
-/// layout theo thứ tự duyệt trước, clip của lệnh, lệnh) theo đúng thứ tự phát. Nền gốc thuộc nút 0, thanh cuộn thuộc
-/// `ScrollView` của nó, vòng focus thuộc nút đang focus. Danh sách vẽ trả về là đúng danh sách của [`paint_frames`].
+/// Phần của một nút mà một lệnh vẽ thuộc về (vết vẽ của test, [`paint_traced`]): thứ tự phát của các phần là hợp đồng
+/// mà oracle của bit invalidation mô hình lại (`invalidation_model`): thân của nút theo thứ tự duyệt trước, thanh cuộn
+/// sau mọi hậu duệ của nó, vòng focus sau cùng.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PaintPart {
+    /// Lệnh của chính nút, phát khi nút được thăm (nền gốc thuộc thân của nút 0).
+    Body,
+    /// Thanh cuộn của `ScrollView`, phát sau mọi hậu duệ.
+    Scrollbar,
+    /// Vòng focus của nút đang focus, phát sau cùng.
+    Ring,
+}
+
+/// Một lệnh của vết vẽ: (chỉ số nút layout theo thứ tự duyệt trước, phần của nút, clip của lệnh, lệnh).
 #[cfg(test)]
-#[allow(
-    clippy::type_complexity,
-    reason = "bộ ba (chủ, clip, lệnh) chỉ dùng trong test"
-)]
+pub(crate) type TracedCommand = (usize, PaintPart, Option<Rect>, Primitive);
+
+/// Như [`paint_frames`], kèm **chủ** của từng lệnh vẽ (test; oracle của bit invalidation): mỗi phần tử là
+/// [`TracedCommand`] theo đúng thứ tự phát. Nền gốc thuộc thân của nút 0, thanh cuộn thuộc `ScrollView` của nó, vòng
+/// focus thuộc nút đang focus. Danh sách vẽ trả về là đúng danh sách của [`paint_frames`].
+#[cfg(test)]
 pub(crate) fn paint_traced<Msg>(
     root: &Element<Msg>,
     layout: &LayoutTree,
     runtime: &UiRuntime,
     input: &PaintInput<'_>,
-) -> Result<(DisplayList, Vec<(usize, Option<Rect>, Primitive)>), PaintError> {
+) -> Result<(DisplayList, Vec<TracedCommand>), PaintError> {
     let painter = Painter::new(input.theme, input.scale_factor);
     let (mut painter, _) = paint_into(root, layout, runtime, input, painter)?;
     let trace = std::mem::take(&mut painter.trace);
@@ -213,7 +226,7 @@ fn paint_into<'p, Msg>(
     let Some(root_node) = nodes.first() else {
         return Ok((painter, frames));
     };
-    painter.set_owner(0);
+    painter.set_owner(0, PaintPart::Body);
     if has_area(root_node.rect) {
         painter.rect(RectPrimitive::new(
             root_node.rect,
@@ -235,7 +248,7 @@ fn paint_into<'p, Msg>(
                 pressed,
                 disabled,
             } => {
-                painter.set_owner(node);
+                painter.set_owner(node, PaintPart::Scrollbar);
                 if let Some(node) = nodes.get(node) {
                     painter.set_clip(node.clip);
                     scroll::paint_scrollbar(&mut painter, node, pressed, disabled);
@@ -260,7 +273,7 @@ fn paint_into<'p, Msg>(
                 pressed: state.is_some_and(|s| s.pressed),
                 backdrop,
             };
-            painter.set_owner(i);
+            painter.set_owner(i, PaintPart::Body);
             painter.set_clip(node.clip);
             let painted = match element.kind() {
                 ElementKind::Label { text } => {
@@ -354,7 +367,7 @@ fn paint_into<'p, Msg>(
     }
 
     if let Some((owner, ring)) = ring {
-        painter.set_owner(owner);
+        painter.set_owner(owner, PaintPart::Ring);
         painter.set_clip(ring.clip);
         painter.rect(ring.rect);
     }
@@ -540,11 +553,12 @@ pub(crate) struct Painter<'a> {
     pub(crate) scale: f32,
     clip: Option<Rect>,
     segments: Vec<(Option<Rect>, Vec<Primitive>)>,
-    /// Test: nút đang phát lệnh (chỉ số layout) và mọi lệnh đã phát kèm chủ và clip ([`paint_traced`]).
+    /// Test: nút đang phát lệnh (chỉ số layout) cùng phần của nó, và mọi lệnh đã phát kèm chủ và clip
+    /// ([`paint_traced`]).
     #[cfg(test)]
-    owner: usize,
+    owner: (usize, PaintPart),
     #[cfg(test)]
-    trace: Vec<(usize, Option<Rect>, Primitive)>,
+    trace: Vec<TracedCommand>,
 }
 
 impl<'a> Painter<'a> {
@@ -555,20 +569,21 @@ impl<'a> Painter<'a> {
             clip: None,
             segments: Vec::new(),
             #[cfg(test)]
-            owner: 0,
+            owner: (0, PaintPart::Body),
             #[cfg(test)]
             trace: Vec::new(),
         }
     }
 
-    /// Nút (chỉ số layout) sở hữu các lệnh phát sau đây: chỉ test ghi lại (`paint_traced`); ngoài test không làm gì.
+    /// Nút (chỉ số layout) và phần của nó sở hữu các lệnh phát sau đây: chỉ test ghi lại (`paint_traced`); ngoài test
+    /// không làm gì.
     #[cfg(test)]
-    fn set_owner(&mut self, owner: usize) {
-        self.owner = owner;
+    fn set_owner(&mut self, owner: usize, part: PaintPart) {
+        self.owner = (owner, part);
     }
 
     #[cfg(not(test))]
-    fn set_owner(&mut self, _owner: usize) {}
+    fn set_owner(&mut self, _owner: usize, _part: PaintPart) {}
 
     /// Đặt vùng clip cho các lệnh sau.
     pub(crate) fn set_clip(&mut self, clip: Option<Rect>) {
@@ -599,7 +614,8 @@ impl<'a> Painter<'a> {
 
     fn push(&mut self, primitive: Primitive) {
         #[cfg(test)]
-        self.trace.push((self.owner, self.clip, primitive.clone()));
+        self.trace
+            .push((self.owner.0, self.owner.1, self.clip, primitive.clone()));
         match self.segments.last_mut() {
             Some((clip, primitives)) if *clip == self.clip => primitives.push(primitive),
             _ => self.segments.push((self.clip, vec![primitive])),

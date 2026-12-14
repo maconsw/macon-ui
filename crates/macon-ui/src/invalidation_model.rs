@@ -4,9 +4,10 @@
 //!
 //! Oracle **không** dùng hàm phân loại (`invalidation::classify*`) hay bit nào: nó so hai khung liên tiếp do **đường
 //! vẽ toàn cây** tạo ra (chính `UiApp`: layout cả cây, rồi `paint::paint_traced`, cùng đầu vào với lần vẽ thật và trả
-//! đúng danh sách đã gửi tới host, điều này được assert mỗi khung). Mỗi lệnh vẽ được gán cho nút phát ra nó (nền gốc:
-//! nút gốc; thanh cuộn: `ScrollView` của nó; vòng focus: nút đang focus). Từ đó, với mỗi nút (ghép theo `WidgetId` và
-//! đời): hình học (`rect`, `content`, `clip`, `measured`, `content_size`, `scroll`), danh sách id con, lệnh vẽ của nó.
+//! đúng danh sách đã gửi tới host, điều này được assert mỗi khung). Mỗi lệnh vẽ được gán cho nút phát ra nó và phần của
+//! nút (`PaintPart`; nền gốc: thân của nút gốc; thanh cuộn: `ScrollView` của nó; vòng focus: nút đang focus). Từ đó, với
+//! mỗi nút (ghép theo `WidgetId` và đời): hình học (`rect`, `content`, `clip`, `measured`, `content_size`, `scroll`),
+//! danh sách id con, lệnh vẽ của từng phần; và cả danh sách lệnh của khung theo thứ tự phát toàn cục.
 //!
 //! **Giới hạn** (ghi theo bài học U-R1): oracle dùng chung layout và paint với đường thật. Thứ được kiểm ở đây là
 //! **bit**, không phải layout hay paint: một lỗi chung của layout/paint làm hai khung cùng sai theo một cách, và bit
@@ -24,9 +25,11 @@
 //!     có lan truyền (U-R3): bit là **nông**, nên con của một panel đổi padding, hay anh em sau một nhãn dài ra, dời chỗ
 //!     mà không có bit riêng; tập "nút có thể gây ra" một thay đổi hình học là cả cây (cha, anh em, con cháu).
 //! - **(a') đủ để dựng lại** (`simulate`): mô phỏng một đường tăng dần chỉ dùng bit: không có `STRUCTURE` thì giữ cây
-//!   của khung trước; không có `LAYOUT`/`STRUCTURE` thì giữ toàn bộ hình học cũ; mỗi nút giữ lệnh vẽ cũ trừ khi có
-//!   `PAINT`, hình học của nó hay của cha đổi (quy tắc 3), hoặc phụ thuộc nền ở trên; nút đời mới chỉ được vẽ nếu có
-//!   `STRUCTURE` hay `PAINT`. Khung mô phỏng phải **bằng** khung đầy đủ.
+//!   của khung trước; không có `LAYOUT`/`STRUCTURE` thì giữ toàn bộ hình học cũ; mỗi nút giữ lệnh vẽ cũ (theo từng
+//!   phần: thân, thanh cuộn, vòng focus) trừ khi có `PAINT`, hình học của nó hay của cha đổi (quy tắc 3), hoặc phụ thuộc
+//!   nền ở trên; nút đời mới chỉ được vẽ nếu có `STRUCTURE` hay `PAINT`. Các phần được **ghép lại theo thứ tự phát**
+//!   (`paint_order`: mô hình độc lập của duyệt cây trong `paint`, dựng từ cây) và danh sách ghép lại phải **bằng** danh
+//!   sách đầy đủ, lệnh theo lệnh, kể cả thứ tự giữa các nút (lệnh vẽ chồng nhau: thứ tự là kết quả).
 //! - **(b) bỏ bit thì lệch**: với mỗi nút và mỗi bit `PAINT`/`LAYOUT`/`STRUCTURE` nó mang, bỏ đúng bit đó rồi mô phỏng
 //!   lại; đếm số lần khung lệch (bit cần) và không lệch (bit dư, cho phép: siêu tập an toàn). Mỗi loại bit phải có ca
 //!   cần. Độ mịn của mô phỏng là giới hạn: hình học được giữ hay tính lại **cả cây** (chưa có cache layout theo nút).
@@ -46,6 +49,7 @@ use crate::engine::platform::PlatformEvent;
 use crate::id::{Key, WidgetId};
 use crate::invalidation::{FRESH, Invalidation, InvalidationCounts};
 use crate::layouts::{FixedAdvanceMeasure, Insets, Length};
+use crate::paint::PaintPart;
 use crate::runtime::Ui;
 use crate::testing::FakeHost;
 use crate::themes::{ColorRole, Theme};
@@ -422,6 +426,18 @@ impl Ui for App {
 // Khung do đường vẽ toàn cây tạo ra (oracle)
 // ---------------------------------------------------------------------------------------------
 
+/// Một lệnh vẽ (kèm clip) trong khung.
+type Cmd = (Option<Rect>, Primitive);
+
+/// Chỉ số của một phần trong `NodeFacts::parts`.
+fn part_index(part: PaintPart) -> usize {
+    match part {
+        PaintPart::Body => 0,
+        PaintPart::Scrollbar => 1,
+        PaintPart::Ring => 2,
+    }
+}
+
 #[derive(Debug, Clone)]
 struct NodeFacts {
     id: WidgetId,
@@ -431,17 +447,21 @@ struct NodeFacts {
     children: Vec<WidgetId>,
     /// `rect`, `content`, `clip`, `measured`, `content_size`, `scroll` (dạng `Debug`: so theo bit cả `-0.0`, `NaN`).
     geometry: String,
-    /// Lệnh vẽ của nút (kèm clip), theo thứ tự phát.
-    cmds: Vec<(Option<Rect>, Primitive)>,
+    /// Lệnh vẽ của nút (kèm clip) theo từng phần (`PaintPart`: thân, thanh cuộn, vòng focus), theo thứ tự phát.
+    parts: [Vec<Cmd>; 3],
     /// `StyleProps::surface` của phần tử (phụ thuộc vẽ khai báo: nền của tổ tiên).
     surface: SurfaceRole,
     /// Bit mà runtime lưu cho nút ở khung này (không dùng trong phần oracle).
     bits: Invalidation,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Frame {
     nodes: Vec<NodeFacts>,
+    /// Mọi lệnh vẽ của khung (kèm clip) theo **thứ tự phát toàn cục** (đúng thứ tự của danh sách đã gửi host).
+    list: Vec<Cmd>,
+    /// Chủ (chỉ số nút, phần) của từng lệnh của `list`, cùng thứ tự.
+    owners: Vec<(usize, PaintPart)>,
     index: HashMap<WidgetId, usize>,
     stats: UiFrameStats,
 }
@@ -467,7 +487,10 @@ fn preorder<Msg>(root: &Element<Msg>) -> Vec<&Element<Msg>> {
 }
 
 /// Khung vừa vẽ của `app`, sau một `RedrawRequested`. Vết vẽ phải là đúng danh sách đã gửi tới host.
-fn capture(app: &UiApp<App>, host: &mut FakeHost, ctx: &str) -> Frame {
+fn capture<A: Ui>(app: &UiApp<A>, host: &mut FakeHost, ctx: &str) -> Frame
+where
+    A::Msg: Clone + 'static,
+{
     assert!(app.last_error().is_none(), "{ctx}: {:?}", app.last_error());
     let drawn = host.take_draw();
     let (list, trace) = app.paint_trace().expect("vẽ lại khung");
@@ -480,9 +503,13 @@ fn capture(app: &UiApp<App>, host: &mut FakeHost, ctx: &str) -> Frame {
     let elements = preorder(app.built_tree().expect("có cây"));
     assert_eq!(elements.len(), layout.len(), "{ctx}");
     let rt = app.runtime();
-    let mut cmds = vec![Vec::new(); layout.len()];
-    for (owner, clip, primitive) in trace {
-        cmds[owner].push((clip, primitive));
+    let mut parts: Vec<[Vec<Cmd>; 3]> = vec![Default::default(); layout.len()];
+    let mut list = Vec::with_capacity(trace.len());
+    let mut owners = Vec::with_capacity(trace.len());
+    for (owner, part, clip, primitive) in trace {
+        parts[owner][part_index(part)].push((clip, primitive.clone()));
+        list.push((clip, primitive));
+        owners.push((owner, part));
     }
     let mut children = vec![Vec::new(); layout.len()];
     for node in layout {
@@ -509,7 +536,7 @@ fn capture(app: &UiApp<App>, host: &mut FakeHost, ctx: &str) -> Frame {
                     n.scroll
                 )
             ),
-            cmds: std::mem::take(&mut cmds[i]),
+            parts: std::mem::take(&mut parts[i]),
             surface: elements[i].style_props().surface,
             bits: rt.node_id(&n.id).map_or(NONE, |node| rt.invalidation(node)),
         })
@@ -527,6 +554,8 @@ fn capture(app: &UiApp<App>, host: &mut FakeHost, ctx: &str) -> Frame {
         .collect();
     Frame {
         nodes,
+        list,
+        owners,
         index,
         stats: app.frame_stats(),
     }
@@ -575,7 +604,7 @@ fn minimal_violations(f0: &Frame, f1: &Frame) -> Vec<String> {
         }
         if old.geometry != x.geometry {
             moved.get_or_insert_with(|| x.id.clone());
-        } else if old.cmds != x.cmds
+        } else if old.parts != x.parts
             && !x.bits.contains(PAINT)
             && !parent_moved(f0, f1, i)
             && !surface_dep(f0, f1, i, &bits)
@@ -621,6 +650,9 @@ fn simulate(f0: &Frame, f1: &Frame, bits: &[Invalidation]) -> Option<String> {
             return Some(format!("{}: hình học cũ được giữ nhưng đã đổi", b.id));
         }
     }
+    // Lệnh của từng nút: phát lại (khung đầy đủ) hay giữ của khung trước.
+    let empty: [Vec<Cmd>; 3] = Default::default();
+    let mut kept: Vec<&[Vec<Cmd>; 3]> = Vec::with_capacity(f1.nodes.len());
     for (i, x) in f1.nodes.iter().enumerate() {
         let old = f0.old_of(x);
         let repaint = match old {
@@ -632,19 +664,67 @@ fn simulate(f0: &Frame, f1: &Frame, bits: &[Invalidation]) -> Option<String> {
                     || surface_dep(f0, f1, i, bits)
             }
         };
-        let predicted: &[(Option<Rect>, Primitive)] = if repaint {
-            &x.cmds
+        let predicted = if repaint {
+            &x.parts
         } else {
-            old.map_or(&[], |o| &o.cmds)
+            old.map_or(&empty, |o| &o.parts)
         };
-        if predicted != x.cmds.as_slice() {
+        if predicted != &x.parts {
             return Some(format!(
                 "{}: lệnh vẽ cũ được giữ nhưng đã đổi (bit {:?})",
                 x.id, bits[i]
             ));
         }
+        kept.push(predicted);
     }
-    None
+    // Ghép lại theo thứ tự phát (mô hình của `paint`, dựng từ cây; không có STRUCTURE thì cây này là cây của khung trước,
+    // đã kiểm ở trên) rồi so **cả danh sách** với danh sách đầy đủ, kể cả thứ tự giữa các chủ.
+    let assembled: Vec<&Cmd> = paint_order(f1)
+        .into_iter()
+        .flat_map(|(i, part)| &kept[i][part_index(part)])
+        .collect();
+    let first_diff = (0..assembled.len().max(f1.list.len()))
+        .find(|&k| assembled.get(k).copied() != f1.list.get(k));
+    first_diff.map(|k| {
+        let owner = f1
+            .owners
+            .get(k)
+            .map(|&(i, part)| (f1.nodes[i].id.to_string(), part));
+        format!(
+            "danh sách ghép lại ({} lệnh) khác khung đầy đủ ({} lệnh) từ lệnh {k} (chủ: {owner:?})",
+            assembled.len(),
+            f1.list.len()
+        )
+    })
+}
+
+/// Thứ tự phát các phần (`PaintPart`) của khung `f`, mô hình **độc lập** của duyệt cây trong `paint` (không đọc vết
+/// vẽ): thân của mỗi nút theo thứ tự duyệt trước, thanh cuộn của nút sau mọi hậu duệ của nó, rồi vòng focus của các nút
+/// theo thứ tự cây (chỉ nút đang focus có lệnh ở phần này).
+fn paint_order(f: &Frame) -> Vec<(usize, PaintPart)> {
+    enum Visit {
+        Enter(usize),
+        Exit(usize),
+    }
+    let mut out = Vec::with_capacity(3 * f.nodes.len());
+    let mut stack: Vec<Visit> = Vec::new();
+    if !f.nodes.is_empty() {
+        stack.push(Visit::Enter(0));
+    }
+    while let Some(visit) = stack.pop() {
+        match visit {
+            Visit::Enter(i) => {
+                out.push((i, PaintPart::Body));
+                stack.push(Visit::Exit(i));
+                for child in f.nodes[i].children.iter().rev() {
+                    stack.push(Visit::Enter(f.index[child]));
+                }
+            }
+            Visit::Exit(i) => out.push((i, PaintPart::Scrollbar)),
+        }
+    }
+    out.extend((0..f.nodes.len()).map(|i| (i, PaintPart::Ring)));
+    out
 }
 
 /// `bits` bỏ bit `drop`.
@@ -973,7 +1053,10 @@ fn pos(parent: WidgetId, i: usize) -> WidgetId {
 }
 
 /// Bit khác rỗng của khung, theo thứ tự cây.
-fn dirty(app: &UiApp<App>) -> Vec<(WidgetId, Invalidation)> {
+fn dirty<A: Ui>(app: &UiApp<A>) -> Vec<(WidgetId, Invalidation)>
+where
+    A::Msg: Clone + 'static,
+{
     let rt = app.runtime();
     app.layout()
         .nodes()
@@ -1227,4 +1310,78 @@ fn bits_of_a_frame_without_changes_are_empty_after_a_frame_with_changes() {
     h.app.post([Msg::Noop], &mut h.host);
     h.frame();
     h.expect("cây y hệt sau khi đổi", &[], counts(0, 0, 0));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Thứ tự phát toàn cục (Codex u-r2-r1 #3)
+// ---------------------------------------------------------------------------------------------
+
+/// Hai khung có **cùng** lệnh theo từng nút nhưng khác thứ tự phát toàn cục (`A₁, B₁, A₂` so với `A₁, A₂, B₁`) không
+/// được coi là bằng nhau: mô phỏng ghép lại danh sách theo thứ tự phát rồi so cả danh sách.
+#[test]
+fn simulation_compares_the_global_paint_order() {
+    let b = root().keyed_child(Key::new("k1"));
+    let spec = hand_tree();
+    let mut h = Hand {
+        app: UiApp::new(App {
+            spec: spec.clone(),
+            dark: false,
+        }),
+        host: FakeHost::new(),
+        spec,
+    };
+    h.app
+        .handle(resized(Size::new(320.0, 240.0), 1.0), &mut h.host);
+    h.frame();
+    tab(&mut h.app, &mut h.host);
+    h.frame();
+    assert_eq!(h.app.runtime().focused(), Some(&b));
+    let f0 = capture(&h.app, &mut h.host, "khung");
+    let none = vec![NONE; f0.nodes.len()];
+    assert_eq!(simulate(&f0, &f0.clone(), &none), None, "khung y hệt");
+    // Lệnh cuối là vòng focus của nút; đưa nó lên đầu: lệnh theo nút giữ nguyên, thứ tự toàn cục đổi.
+    let last = f0.owners.last().copied().expect("có lệnh");
+    assert_eq!((f0.nodes[last.0].id.clone(), last.1), (b, PaintPart::Ring));
+    let mut ring_first = f0.clone();
+    let ring = ring_first.list.pop().expect("có lệnh");
+    ring_first.list.insert(0, ring);
+    assert!(
+        simulate(&f0, &ring_first, &none).is_some(),
+        "vòng focus lên trước mọi lệnh"
+    );
+    // Mọi cặp lệnh liền nhau của hai chủ khác nhau (và khác nhau): đổi chỗ thì mô phỏng phải lệch.
+    let mut swaps = 0;
+    for k in 0..f0.list.len() - 1 {
+        if f0.owners[k].0 == f0.owners[k + 1].0 || f0.list[k] == f0.list[k + 1] {
+            continue;
+        }
+        let mut swapped = f0.clone();
+        swapped.list.swap(k, k + 1);
+        assert!(
+            simulate(&f0, &swapped, &none).is_some(),
+            "đổi chỗ lệnh {k} ({:?}) và {} ({:?}) không bị bắt",
+            f0.owners[k],
+            k + 1,
+            f0.owners[k + 1]
+        );
+        swaps += 1;
+    }
+    assert!(swaps >= 5, "{swaps} cặp");
+}
+
+fn tab<A: Ui>(app: &mut UiApp<A>, host: &mut FakeHost)
+where
+    A::Msg: Clone + 'static,
+{
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        app.handle(
+            PlatformEvent::key(
+                InputKey::Named(NamedKey::Tab),
+                state,
+                false,
+                Modifiers::default(),
+            ),
+            host,
+        );
+    }
 }

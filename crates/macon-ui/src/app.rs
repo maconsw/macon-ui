@@ -885,19 +885,9 @@ where
     /// (`paint::paint_traced`). Chỉ đúng bằng lần vẽ thật khi không có gì đổi giữa lần vẽ đó và lời gọi này (không canvas,
     /// không ô nhập): nơi gọi so danh sách trả về với danh sách đã gửi tới host.
     #[cfg(test)]
-    #[allow(
-        clippy::type_complexity,
-        reason = "bộ ba (chủ, clip, lệnh) chỉ dùng trong test"
-    )]
     pub(crate) fn paint_trace(
         &self,
-    ) -> Result<
-        (
-            DisplayList,
-            Vec<(usize, Option<Rect>, crate::engine::display_list::Primitive)>,
-        ),
-        PaintError,
-    > {
+    ) -> Result<(DisplayList, Vec<crate::paint::TracedCommand>), PaintError> {
         let Some(tree) = &self.tree else {
             return Ok((DisplayList::new(), Vec::new()));
         };
