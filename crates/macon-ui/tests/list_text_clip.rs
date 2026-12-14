@@ -6,15 +6,17 @@
 //! - mép phải của chữ (gốc + bề rộng đo lại) không quá mép phải clip;
 //! - các vùng clip đã vẽ (ô icon, vùng chữ) không giao nhau theo pixel đã snap.
 //!
-//! Và (Codex list-measure-r3) **không bỏ chữ khi tiền tố vừa**: chữ chính, chữ huy hiệu và tiêu đề nhóm (vùng của chúng là
-//! đúng chỗ dành cho chữ) giữ tiền tố dài nhất vừa, tức grapheme kế tiếp của chuỗi gốc, đo liền chuỗi, không vừa clip.
+//! Và (Codex list-measure-r3, r4 #2) **không bỏ chữ khi tiền tố vừa**: với chữ chính, chữ huy hiệu và tiêu đề nhóm (vùng
+//! của chúng là đúng chỗ dành cho chữ) của **mọi** hàng, kể cả hàng không phát chữ đó (vùng tính theo mô hình mép, đối
+//! chiếu với clip khi có chữ), mọi tiền tố dài hơn phần đã vẽ (chuỗi dài: lấy mẫu có hạt cố định), đo liền chuỗi, không vừa
+//! vùng. Host có bề rộng tiền tố không đơn điệu chỉ được bảo đảm cực đại cục bộ: tiền tố dài hơn một grapheme không vừa.
 //!
-//! Ba host: `Kerning`, host giả có kerning theo cặp ký tự (cả `CaretMetrics` lẫn `measure_text`), nên vị trí con trỏ trong
-//! cả chuỗi khác bề rộng của tiền tố đứng riêng (`AV`: bảng `[0, 6, 14]`, `A` đứng riêng rộng 8: phản ví dụ của Codex
-//! list-measure-r2 #1; `fi`: bảng `[0, 7.5, 14.5]`, `f` đứng riêng rộng 7: r3 #1); `Spacey`, host giả chỉ có
+//! Bốn host: `Kerning`, host giả có kerning theo cặp ký tự (cả `CaretMetrics` lẫn `measure_text`), nên vị trí con trỏ
+//! trong cả chuỗi khác bề rộng của tiền tố đứng riêng (`AV`: bảng `[0, 6, 14]`, `A` đứng riêng rộng 8: phản ví dụ của
+//! Codex list-measure-r2 #1; `fi`: bảng `[0, 7.5, 14.5]`, `f` đứng riêng rộng 7: r3 #1); `Spacey`, host giả chỉ có
 //! `measure_text` mà một cặp `" A"` rộng hơn tổng hai ký tự (bảng theo đoạn của `UiApp` cắt ở khoảng trắng rồi cộng: r3
-//! #2); và phông thật đi kèm repo (Be Vietnam Pro), đo lại bằng `TextSystem::layout_text` với span của primitive (bố cục
-//! mà engine vẽ).
+//! #2; sai lệch tích luỹ theo độ dài chuỗi: r4 #1); `Wobbly`, host giả có bề rộng tiền tố không đơn điệu (r4 #2); và phông
+//! thật đi kèm repo (Be Vietnam Pro), đo lại bằng `TextSystem::layout_text` với span của primitive (bố cục mà engine vẽ).
 
 use macon_ui::components::{Element, TextRole};
 use macon_ui::engine::display_list::{ClipShape, DisplayList, Primitive, TextPrimitive};
@@ -143,6 +145,64 @@ impl TextMeasure for Spacey {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Host giả có bề rộng tiền tố không đơn điệu
+// ---------------------------------------------------------------------------------------------
+
+/// Host giả có bề rộng tiền tố **không đơn điệu** (Codex list-measure-r4 #2): `A` rộng 2 dp, `B` 4 dp, `C` 10 dp, ký tự
+/// khác 0,5 em; chuỗi **kết thúc** bằng `A` thêm 6 dp (nét đuôi chỉ vẽ ở cuối dòng). Nên `A`, `AB`, `ABC` rộng 8, 6, 16:
+/// thêm một grapheme có thể làm chuỗi hẹp đi. Vị trí con trỏ (`CaretMetrics`) là bề rộng của từng tiền tố đo riêng,
+/// lấy cực đại dồn (bảng không giảm): `ABC` cho `[0, 8, 8, 16]`.
+#[derive(Debug, Clone, Copy, Default)]
+struct Wobbly;
+
+/// Bề rộng của `text` dàn liền ở cỡ `size` theo `Wobbly`.
+fn wobbly(text: &str, size: f32) -> f32 {
+    let advance: f32 = text
+        .chars()
+        .map(|c| match c {
+            'A' => 2.0,
+            'B' => 4.0,
+            'C' => 10.0,
+            _ => size * 0.5,
+        })
+        .sum();
+    advance + if text.ends_with('A') { 6.0 } else { 0.0 }
+}
+
+impl CaretMetrics for Wobbly {
+    fn caret_positions(&mut self, text: &str, style: &TextStyle, stops: &[usize]) -> Vec<f32> {
+        let mut most = 0.0_f32;
+        stops
+            .iter()
+            .map(|&s| {
+                most = most.max(wobbly(&text[..s], style.size));
+                most
+            })
+            .collect()
+    }
+}
+
+impl TextMeasure for Wobbly {
+    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+        Size::new(wobbly(text, style.size), style.size * 1.25)
+    }
+}
+
+#[test]
+fn the_wobbly_host_narrows_when_a_grapheme_follows_a_final_a() {
+    let style = TextStyle::new(14.0);
+    let widths: Vec<f32> = ["A", "AB", "ABC"]
+        .iter()
+        .map(|t| Wobbly.measure(t, &style).width)
+        .collect();
+    assert_eq!(widths, vec![8.0, 6.0, 16.0]);
+    assert_eq!(
+        Wobbly.caret_positions("ABC", &style, &[0, 1, 2, 3]),
+        vec![0.0, 8.0, 8.0, 16.0]
+    );
+}
+
 #[test]
 fn the_spacey_host_widens_a_space_before_a() {
     let style = TextStyle::new(12.0);
@@ -221,16 +281,28 @@ enum Host {
     Kerning,
     /// Chỉ `measure_text`, theo `Spacey` (bảng con trỏ do `UiApp` dựng theo đoạn).
     Spacey,
+    /// `CaretMetrics` và `measure_text` theo `Wobbly` (bề rộng tiền tố không đơn điệu).
+    Wobbly,
     /// Chỉ `measure_text`, phông thật.
     RealFont,
 }
 
 impl Host {
+    /// Bề rộng tiền tố của host này có đơn điệu không (thêm grapheme không làm hẹp đi): chỉ khi đó tiền tố được giữ là
+    /// tiền tố **dài nhất** vừa; host không đơn điệu chỉ được bảo đảm cực đại cục bộ (`check_maximal`).
+    fn monotone(self) -> bool {
+        self != Self::Wobbly
+    }
+
     /// Bề rộng của primitive `t` đã vẽ, đo lại theo host này trên **chính chuỗi và span của nó**.
     fn width(self, font: &mut TextSystem, t: &TextPrimitive) -> f32 {
         match self {
             Self::Kerning => kerned_width(t),
             Self::Spacey => runs(t).into_iter().map(|(run, _)| spacey(run)).sum(),
+            Self::Wobbly => runs(t)
+                .into_iter()
+                .map(|(run, size)| wobbly(run, size))
+                .sum(),
             Self::RealFont => {
                 font.layout_text(&t.text, &t.style, &t.spans)
                     .expect("dàn được chữ đã vẽ")
@@ -243,6 +315,14 @@ impl Host {
 
 /// Khung đã vẽ của `cases` với `theme` ở `scale`, trên `host`.
 fn render(theme: Theme, scale: f32, cases: Vec<Case>, host: Host) -> DisplayList {
+    render_rows(theme, scale, cases, host).0
+}
+
+/// Tag layout của một hàng danh sách (`ListEntry`, cả tiêu đề nhóm).
+const ENTRY_TAG: &str = "list_entry";
+
+/// Như [`render`], kèm `rect` của mọi hàng danh sách theo thứ tự cây (layout đã snap gốc và cỡ của hàng theo pixel).
+fn render_rows(theme: Theme, scale: f32, cases: Vec<Case>, host: Host) -> (DisplayList, Vec<Rect>) {
     let width = cases.iter().map(|c| c.lead + c.width).fold(0.0, f32::max) + 16.0;
     let height = cases.iter().map(|c| c.rows() as f32 * ROW).sum::<f32>() + 16.0;
     let app = Lists { theme, cases };
@@ -250,9 +330,18 @@ fn render(theme: Theme, scale: f32, cases: Vec<Case>, host: Host) -> DisplayList
     let mut h = match host {
         Host::Kerning => builder.caret_metrics(Kerning).measure(Kerning).start(),
         Host::Spacey => builder.measure(Spacey).start(),
+        Host::Wobbly => builder.caret_metrics(Wobbly).measure(Wobbly).start(),
         Host::RealFont => builder.measure(real_font()).start(),
     };
-    h.render().clone()
+    let list = h.render().clone();
+    let rows = h
+        .layout()
+        .nodes()
+        .iter()
+        .filter(|n| n.tag == ENTRY_TAG)
+        .map(|n| n.rect)
+        .collect();
+    (list, rows)
 }
 
 fn intersect(a: Rect, b: Rect) -> Rect {
@@ -570,6 +659,67 @@ fn a_kept_text_is_measured_as_one_run_not_by_segments() {
     );
 }
 
+/// Codex list-measure-r4 #1 qua `UiApp`: host `Spacey`, chữ chính `" A"` × 100 (và × 1.000) trong vùng 420 dp (hàng 436 dp,
+/// pad 8). Bảng theo đoạn (6 dp/ký tự) đề xuất byte 70, xa chỗ đúng hơn ngân sách lùi của pha cục bộ; display list phải
+/// có đúng 30 cặp (byte 60, rộng đúng 420 dp), không bỏ trắng; mọi tiền tố dài hơn (lấy mẫu) không vừa.
+#[test]
+fn a_long_label_whose_table_drifts_far_keeps_the_longest_prefix() {
+    for pairs in [100, 1000] {
+        let cases = vec![flat(
+            0.0,
+            436.0,
+            vec![item("a", &" A".repeat(pairs), None, None, None)],
+        )];
+        let theme = Theme::light();
+        let (list, rects) = render_rows(theme, 1.0, cases.clone(), Host::Spacey);
+        let what = format!("{pairs} cặp");
+        let check = Check {
+            what: &what,
+            scale: 1.0,
+            tolerance: 1e-3,
+            icons: true,
+        };
+        let mut font = real_font();
+        let drawn = check.run(&list, |t| Host::Spacey.width(&mut font, t));
+        assert_eq!(drawn, vec![" A".repeat(30)], "{what}: giữ 30 cặp");
+        let checked = check_maximal(&what, (&theme, 1.0), &cases, (&list, &rects), true, |t| {
+            Host::Spacey.width(&mut font, t)
+        });
+        assert_eq!(checked, 1, "{what}: chữ chính được kiểm tối đại");
+    }
+}
+
+/// Codex list-measure-r4 #2, host không đơn điệu (`Wobbly`: `A`, `AB`, `ABC` rộng 8, 6, 16 dp): chữ chính `ABC` trong vùng
+/// 7 dp (hàng 23 dp, pad 8). `A` không vừa nhưng `AB` vừa: display list phải có `AB`, không bỏ trắng. Cũng vậy với tiêu
+/// đề nhóm (`ABC` cỡ chú thích, vùng `[28, 35]` của hàng 43 dp: sau icon 16 dp và khoảng hở 4 dp).
+#[test]
+fn a_prefix_that_fits_after_a_wider_one_is_drawn() {
+    let theme = Theme::light();
+    let header = Case {
+        lead: 0.0,
+        width: 43.0,
+        sections: vec![ListSection::new("g", Vec::new()).title("ABC")],
+    };
+    let cases = vec![
+        flat(0.0, 23.0, vec![item("a", "ABC", None, None, None)]),
+        header,
+    ];
+    let (list, rects) = render_rows(theme, 1.0, cases.clone(), Host::Wobbly);
+    let check = Check {
+        what: "ABC",
+        scale: 1.0,
+        tolerance: 1e-3,
+        icons: false,
+    };
+    let mut font = real_font();
+    let drawn = check.run(&list, |t| Host::Wobbly.width(&mut font, t));
+    assert_eq!(drawn, vec!["AB".to_owned(), "AB".to_owned()]);
+    let checked = check_maximal("ABC", (&theme, 1.0), &cases, (&list, &rects), false, |t| {
+        Host::Wobbly.width(&mut font, t)
+    });
+    assert_eq!(checked, 2);
+}
+
 /// Codex list-measure-r2 #2: pad lẻ (8,25; 8,6; 0,1) ở năm scale. Vùng chữ (chữ chính khi không có huy hiệu, chữ sau
 /// icon, chữ huy hiệu, chữ cuối hàng, tiêu đề nhóm) có gốc chữ **trùng** mép trái clip, và chữ vừa mép phải clip.
 #[test]
@@ -770,134 +920,318 @@ const GAP: &str = "  ";
 /// Một hàng đã dựng của danh sách, theo thứ tự dọc.
 enum Row<'a> {
     Header(&'a str),
-    Item(&'a ListItem<Msg>),
+    /// Mục, và nó có nằm trong nhóm có tiêu đề không (thụt vào một icon và khoảng hở).
+    Item(&'a ListItem<Msg>, bool),
 }
 
-/// Các hàng của `cases` (xếp dọc từ tung độ 0, mỗi hàng cao `ROW`): (tung độ đỉnh, hàng).
-fn rows_of(cases: &[Case]) -> Vec<(f32, Row<'_>)> {
-    let mut out = Vec::new();
-    let mut top = 0.0_f32;
+/// Một hàng và `rect` của nó trong layout.
+struct Placed<'a> {
+    rect: Rect,
+    row: Row<'a>,
+}
+
+/// Các hàng của `cases` (xếp dọc từ tung độ 0, mỗi hàng cao `ROW`), ghép với `rects` (`rect` của các hàng trong layout,
+/// cùng thứ tự: [`render_rows`]).
+fn rows_of<'a>(what: &str, cases: &'a [Case], rects: &[Rect]) -> Vec<Placed<'a>> {
+    let mut rows = Vec::new();
     for case in cases {
         for section in &case.sections {
             if let Some(title) = &section.title {
-                out.push((top, Row::Header(title)));
-                top += ROW;
+                rows.push(Row::Header(title));
             }
             for item in &section.items {
-                out.push((top, Row::Item(item)));
-                top += ROW;
+                rows.push(Row::Item(item, section.title.is_some()));
             }
         }
     }
-    out
-}
-
-/// Ranh giới grapheme nhỏ nhất `> at` của `text` mà `ok` nhận (theo `text_index` của engine).
-fn next_boundary(text: &str, at: usize, ok: impl Fn(usize) -> bool) -> Option<usize> {
-    (at + 1..=text.len())
-        .find(|&b| macon_ui::engine::text_index::is_grapheme_boundary(text, b) == Ok(true) && ok(b))
-}
-
-/// Bất biến **tối đại** trên display list đã vẽ (Codex list-measure-r3 #1): với chữ chính, chữ huy hiệu và tiêu đề nhóm
-/// (vùng của chúng đúng bằng chỗ dành cho chữ; chữ cuối hàng thì vùng co theo phần vẽ, nên kiểm ở mô hình trong crate),
-/// primitive kế tiếp (thêm một grapheme của chuỗi gốc; với chữ chính: ranh giới của chuỗi ghép, bỏ phần chỉ có khoảng
-/// hở), đo liền chuỗi bằng `width`, **không** vừa clip. Hàng đang chọn được bỏ qua (huy hiệu và chữ chính cùng màu). Trả
-/// số chữ đã kiểm.
-fn check_maximal(
-    what: &str,
-    theme: &Theme,
-    cases: &[Case],
-    list: &DisplayList,
-    mut width: impl FnMut(&TextPrimitive) -> f32,
-) -> usize {
-    let caption = theme.typography.style_for(TextRole::Caption);
-    let colors = &theme.colors;
-    let rows = rows_of(cases);
-    let mut checked = 0;
-    for (clip, texts) in groups(list) {
-        let Some(clip) = clip else { continue };
-        if (clip.size.height - ROW).abs() >= 1e-3 {
-            continue;
-        }
-        let (_, row) = rows
-            .iter()
-            .find(|(top, _)| (top - clip.origin.y).abs() < 1e-3)
-            .unwrap_or_else(|| panic!("{what}: clip {clip:?} không ở hàng nào"));
-        for t in texts {
-            // (chuỗi gốc, ranh giới được phép, đầu chữ phụ nếu có).
-            let (source, limit, start): (String, usize, Option<usize>) = match row {
-                Row::Header(title) if t.color == colors.text_secondary => {
-                    ((*title).to_owned(), usize::MAX, None)
-                }
-                Row::Item(item) if item.selected => continue,
-                Row::Item(item) if t.color == colors.role(ColorRole::Success) => {
-                    let badge = item.leading.as_ref().and_then(|b| b.text.clone());
-                    (badge.expect("huy hiệu có chữ"), usize::MAX, None)
-                }
-                Row::Item(item) if t.color == colors.on_surface => {
-                    match item.secondary.as_deref().filter(|s| !s.is_empty()) {
-                        Some(secondary) => {
-                            let start = item.primary.len() + GAP.len();
-                            if let Some(span) = t.spans.first() {
-                                assert_eq!(
-                                    span.range.start, start,
-                                    "{what}: chữ phụ bắt đầu sau {GAP:?}"
-                                );
-                            }
-                            (
-                                format!("{}{GAP}{secondary}", item.primary),
-                                item.primary.len(),
-                                Some(start),
-                            )
-                        }
-                        None => (item.primary.clone(), usize::MAX, None),
-                    }
-                }
-                _ => continue,
-            };
+    assert_eq!(rows.len(), rects.len(), "{what}: số hàng trong layout");
+    rows.into_iter()
+        .zip(rects)
+        .enumerate()
+        .map(|(i, (row, &rect))| {
             assert!(
-                source.starts_with(&t.text),
-                "{what}: chữ vẽ {:?} không là tiền tố của {source:?}",
+                (rect.origin.y - i as f32 * ROW).abs() < 1e-3,
+                "{what}: hàng {i} ở {rect:?}"
+            );
+            Placed { rect, row }
+        })
+        .collect()
+}
+
+/// Lưới pixel của `scale`: **mô hình mép** của hàng (`changes/U-LIST-MEASURE.md`, "Quyết định" 3), viết lại ở đây để
+/// tính vùng của đoạn chữ **không** được vẽ (không có clip để đọc).
+#[derive(Debug, Clone, Copy)]
+struct Grid(f32);
+
+impl Grid {
+    fn round(self, v: f32) -> f32 {
+        macon_ui::layouts::snap_to_pixel(v, self.0)
+    }
+
+    /// Điểm lưới lớn nhất không quá `v`.
+    fn down(self, v: f32) -> f32 {
+        let s = self.round(v);
+        if s > v {
+            ((v * self.0).floor() / self.0).min(v)
+        } else {
+            s
+        }
+    }
+
+    /// Điểm lưới nhỏ nhất không dưới `v`.
+    fn up(self, v: f32) -> f32 {
+        let s = self.round(v);
+        if s < v {
+            ((v * self.0).ceil() / self.0).max(v)
+        } else {
+            s
+        }
+    }
+}
+
+/// Một đoạn chữ mà vùng đúng bằng chỗ dành cho chữ (chữ chính, chữ huy hiệu, tiêu đề nhóm; chữ cuối hàng thì vùng co theo
+/// phần vẽ, nên kiểm ở mô hình trong crate).
+struct Segment {
+    name: &'static str,
+    /// Chuỗi gốc (chữ chính có chữ phụ: chuỗi ghép).
+    source: String,
+    /// Ranh giới được phép: `≤ limit` hay (có chữ phụ) `> start`; bỏ phần chỉ có khoảng hở.
+    limit: usize,
+    start: Option<usize>,
+    style: TextStyle,
+    /// Vùng `[trái, phải]` theo mô hình mép.
+    zone: (f32, f32),
+    /// Clip và primitive đã vẽ; `None`: hàng không phát chữ này.
+    drawn: Option<(Rect, TextPrimitive)>,
+}
+
+/// Số ranh giới tối đa được kiểm cho một đoạn chữ dài (lấy mẫu có hạt cố định, luôn gồm ranh giới kế tiếp).
+const SAMPLED: usize = 64;
+
+/// Primitive của tiền tố `..b` của đoạn `s` (span cỡ chú thích cho phần chữ phụ), như danh sách sẽ vẽ.
+fn prefix(s: &Segment, b: usize, caption: f32) -> TextPrimitive {
+    let mut t = TextPrimitive::new(
+        Point::new(0.0, 0.0),
+        &s.source[..b],
+        Theme::light().colors.on_surface,
+        s.style,
+    );
+    if let Some(start) = s.start.filter(|&st| b > st) {
+        t.spans = vec![Span::new(start..b).with_size(caption)];
+    }
+    t
+}
+
+/// Kiểm một đoạn chữ: clip của chữ đã vẽ đúng là vùng của mô hình mép; và **mọi** ranh giới được phép dài hơn phần đã
+/// vẽ (đoạn không phát chữ: mọi ranh giới; chuỗi dài: [`SAMPLED`] ranh giới lấy mẫu), đo liền chuỗi bằng `width`, không
+/// vừa vùng. Host không đơn điệu (`monotone` sai) chỉ được bảo đảm **cực đại cục bộ**: chỉ kiểm ranh giới kế tiếp. Trả 1
+/// nếu đoạn có chỗ (đã kiểm), 0 nếu vùng rộng 0.
+fn check_segment(
+    what: &str,
+    s: &Segment,
+    (monotone, caption): (bool, f32),
+    width: &mut impl FnMut(&TextPrimitive) -> f32,
+) -> usize {
+    let name = s.name;
+    let (left, right) = s.zone;
+    let room = right - left;
+    let kept = match &s.drawn {
+        Some((clip, t)) => {
+            assert!(
+                (clip.origin.x - left).abs() < 1e-3
+                    && (clip.origin.x + clip.size.width - right).abs() < 1e-3,
+                "{what}: {name} {:?}: clip {clip:?} khác vùng [{left}, {right}] của mô hình mép",
                 t.text
             );
-            let next = next_boundary(&source, t.text.len(), |b| {
-                b <= limit || start.is_none_or(|s| b > s)
-            });
-            if let Some(next) = next {
-                let mut more = t.clone();
-                more.text = source[..next].to_owned();
-                more.spans = match start {
-                    Some(s) if next > s => vec![Span::new(s..next).with_size(caption.size)],
-                    _ => Vec::new(),
-                };
-                let w = width(&more);
-                assert!(
-                    w > clip.size.width - 1e-4,
-                    "{what}: vẽ {:?} trong clip rộng {} ({clip:?}) nhưng {:?} (rộng {w}) cũng vừa",
-                    t.text,
-                    clip.size.width,
-                    more.text
+            assert!(
+                s.source.starts_with(&t.text),
+                "{what}: {name} vẽ {:?}, không là tiền tố của {:?}",
+                t.text,
+                s.source
+            );
+            if let (Some(start), Some(span)) = (s.start, t.spans.first()) {
+                assert_eq!(
+                    span.range.start, start,
+                    "{what}: chữ phụ bắt đầu sau {GAP:?}"
                 );
             }
-            checked += 1;
+            t.text.len()
+        }
+        None => 0,
+    };
+    if room <= 0.0 {
+        assert!(s.drawn.is_none(), "{what}: {name} vẽ trong vùng rộng 0");
+        return 0;
+    }
+    let mut longer: Vec<usize> = (kept + 1..=s.source.len())
+        .filter(|&b| {
+            macon_ui::engine::text_index::is_grapheme_boundary(&s.source, b) == Ok(true)
+                && (b <= s.limit || s.start.is_none_or(|st| b > st))
+        })
+        .collect();
+    if !monotone {
+        longer.truncate(1);
+    } else if longer.len() > SAMPLED {
+        let mut rng = Rng(0x5A3F_1E5E_ED00_0001 ^ ((s.source.len() as u64) << 24) ^ kept as u64);
+        let mut sample = vec![longer[0]];
+        sample.extend((1..SAMPLED).map(|_| longer[rng.below(longer.len() as u64) as usize]));
+        longer = sample;
+    }
+    for b in longer {
+        let more = prefix(s, b, caption);
+        let w = width(&more);
+        assert!(
+            w > room - 1e-4,
+            "{what}: {name} giữ {kept} byte của {:?} trong vùng {room} dp nhưng {:?} (rộng {w}) cũng vừa",
+            s.source,
+            more.text
+        );
+    }
+    1
+}
+
+/// Bất biến **tối đại** trên display list đã vẽ (Codex list-measure-r3 #1, r4 #2), cho chữ chính, chữ huy hiệu và tiêu đề
+/// nhóm của mọi hàng **kể cả khi hàng không phát chữ đó**: vùng của đoạn chữ tính theo mô hình mép (và đối chiếu với clip
+/// khi có chữ), rồi [`check_segment`]: host đơn điệu thì không tiền tố nào dài hơn phần đã vẽ vừa vùng (hàng không phát
+/// chữ: không tồn tại tiền tố vừa); host không đơn điệu thì tiền tố dài hơn một grapheme không vừa. Hàng đang chọn được bỏ
+/// qua (huy hiệu và chữ chính cùng màu). Trả số đoạn chữ đã kiểm.
+fn check_maximal(
+    what: &str,
+    (theme, scale): (&Theme, f32),
+    cases: &[Case],
+    (list, rects): (&DisplayList, &[Rect]),
+    monotone: bool,
+    mut width: impl FnMut(&TextPrimitive) -> f32,
+) -> usize {
+    let body = theme.typography.style_for(TextRole::Body);
+    let caption = theme.typography.style_for(TextRole::Caption);
+    let colors = &theme.colors;
+    let grid = Grid(scale);
+    let (pad, gap, icon) = (theme.spacing.sm, theme.spacing.xs, theme.controls.icon_size);
+    let after_icon = |x: f32| grid.up((grid.round(x) + icon).max(x + icon) + gap);
+    let groups = groups(list);
+    let mut checked = 0;
+    for placed in rows_of(what, cases, rects) {
+        // Chữ đã vẽ của hàng: các clip cao bằng hàng ở tung độ của nó.
+        let drawn: Vec<(Rect, &TextPrimitive)> = groups
+            .iter()
+            .filter_map(|(clip, texts)| clip.map(|c| (c, texts)))
+            .filter(|(c, _)| {
+                (c.size.height - ROW).abs() < 1e-3
+                    && (c.origin.y - placed.rect.origin.y).abs() < 1e-3
+            })
+            .flat_map(|(c, texts)| texts.iter().map(move |t| (c, t)))
+            .collect();
+        let pick = |color| {
+            drawn
+                .iter()
+                .find(|(_, t)| t.color == color)
+                .map(|(c, t)| (*c, (*t).clone()))
+        };
+        let left = placed.rect.origin.x;
+        let right = grid.down(left + placed.rect.size.width - pad);
+        let mut segments = Vec::new();
+        match placed.row {
+            Row::Header(title) => {
+                if !title.is_empty() {
+                    segments.push(Segment {
+                        name: "tiêu đề",
+                        source: title.to_owned(),
+                        limit: usize::MAX,
+                        start: None,
+                        style: caption,
+                        zone: (after_icon(left + pad), right),
+                        drawn: pick(colors.text_secondary),
+                    });
+                }
+            }
+            Row::Item(item, _) if item.selected => continue,
+            Row::Item(item, grouped) => {
+                let indent = left + pad + if grouped { icon + gap } else { 0.0 };
+                let content_start = if item.leading.is_some() {
+                    after_icon(indent)
+                } else {
+                    grid.up(indent)
+                };
+                let content_right = match pick(colors.text_secondary) {
+                    Some((clip, _)) => grid.down(clip.origin.x - gap),
+                    None => right,
+                };
+                let mut main_left = content_start;
+                if let Some(text) = item.leading.as_ref().and_then(|b| b.text.clone()) {
+                    let full = if text.is_empty() {
+                        0.0
+                    } else {
+                        let whole = Segment {
+                            name: "",
+                            source: text.clone(),
+                            limit: usize::MAX,
+                            start: None,
+                            style: caption,
+                            zone: (0.0, 0.0),
+                            drawn: None,
+                        };
+                        width(&prefix(&whole, text.len(), caption.size))
+                    };
+                    main_left = grid.up(content_start + full + gap);
+                    segments.push(Segment {
+                        name: "chữ huy hiệu",
+                        source: text,
+                        limit: usize::MAX,
+                        start: None,
+                        style: caption,
+                        zone: (content_start, main_left.min(content_right)),
+                        drawn: pick(colors.role(ColorRole::Success)),
+                    });
+                }
+                if !item.primary.is_empty() || item.secondary.is_some() {
+                    let (source, limit, start) =
+                        match item.secondary.as_deref().filter(|s| !s.is_empty()) {
+                            Some(secondary) => (
+                                format!("{}{GAP}{secondary}", item.primary),
+                                item.primary.len(),
+                                Some(item.primary.len() + GAP.len()),
+                            ),
+                            None => (item.primary.clone(), usize::MAX, None),
+                        };
+                    segments.push(Segment {
+                        name: "chữ chính",
+                        source,
+                        limit,
+                        start,
+                        style: body,
+                        zone: (main_left, content_right),
+                        drawn: pick(colors.on_surface),
+                    });
+                }
+            }
+        }
+        for s in &segments {
+            checked += check_segment(what, s, (monotone, caption.size), &mut width);
         }
     }
     checked
 }
 
-/// Mô hình ngẫu nhiên trên **ba host** (Codex list-measure-r3): `Kerning`, `Spacey` và phông thật; sáu theme (pad/gap
-/// lẻ) × năm scale. Trên chính primitive đã vẽ, đo liền chuỗi theo host: chữ vừa clip (`Check`) và không bỏ grapheme nào
-/// còn vừa (`check_maximal`).
+/// Mô hình ngẫu nhiên trên **bốn host** (Codex list-measure-r3, r4 #2): `Kerning`, `Spacey`, `Wobbly` (không đơn điệu) và
+/// phông thật; sáu theme (pad/gap lẻ) × năm scale. Trên chính primitive đã vẽ, đo liền chuỗi theo host: chữ vừa clip
+/// (`Check`) và không bỏ tiền tố nào còn vừa (`check_maximal`: mọi ranh giới với host đơn điệu, kể cả đoạn không phát
+/// chữ; ranh giới kế tiếp với `Wobbly`).
 #[test]
-fn random_rows_on_three_hosts_fit_and_keep_every_grapheme_that_fits() {
+fn random_rows_on_four_hosts_fit_and_keep_every_grapheme_that_fits() {
     let mut rng = Rng(0x7E57_0F3E_0A57_0003);
     let mut font = real_font();
-    for (host, lists) in [(Host::Kerning, 10), (Host::Spacey, 10), (Host::RealFont, 4)] {
+    for (host, lists) in [
+        (Host::Kerning, 10),
+        (Host::Spacey, 10),
+        (Host::Wobbly, 10),
+        (Host::RealFont, 4),
+    ] {
         let (mut fit, mut maximal) = (0, 0);
         for (t, theme) in themes().into_iter().enumerate() {
             for scale in SCALES {
                 let cases = random_cases(&mut rng, lists);
-                let list = render(theme, scale, cases.clone(), host);
+                let (list, rects) = render_rows(theme, scale, cases.clone(), host);
                 let what = format!("{host:?}, theme {t}, scale {scale}");
                 let check = Check {
                     what: &what,
@@ -906,8 +1240,14 @@ fn random_rows_on_three_hosts_fit_and_keep_every_grapheme_that_fits() {
                     icons: false,
                 };
                 fit += check.run(&list, |p| host.width(&mut font, p)).len();
-                maximal +=
-                    check_maximal(&what, &theme, &cases, &list, |p| host.width(&mut font, p));
+                maximal += check_maximal(
+                    &what,
+                    (&theme, scale),
+                    &cases,
+                    (&list, &rects),
+                    host.monotone(),
+                    |p| host.width(&mut font, p),
+                );
             }
         }
         assert!(
