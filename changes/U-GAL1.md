@@ -61,7 +61,10 @@ Test của ví dụ (không cần GPU; `cargo test --workspace` không chạy te
   đọc lại trạng thái từ runtime và layout (API công khai: `UiRuntime::hovered/focused/state/scroll_offset/capture`,
   `LayoutNode::scroll`) và **lỗi rõ** nếu thiếu: widget đang hover, tab đang hover (`WidgetState::hover_part`), nút đang
   nhấn và giữ pointer capture, focus, hàng hoạt động của danh sách (`active_item`), độ lệch cuộn đã áp (đích = độ lệch cũ
-  − số dòng × `typography.scroll_line_height`, kẹp vào khoảng cuộn; con lăn không làm cuộn thì lỗi). Trạng thái **không**
+  − số dòng × `typography.scroll_line_height`, kẹp vào khoảng cuộn; con lăn không làm cuộn thì lỗi), và với
+  `scroll-dragging`, thao tác **kéo** thật sự cuộn: giữ nút trên thumb, rê con trỏ −10 dp, khung mới phải có độ lệch (lưu
+  và đã áp) = độ lệch đầu + dy / hành trình × `max_offset` (kẹp, phải khác độ lệch đầu), rồi rê về điểm nhấn (vẫn giữ
+  nút) nên khung chụp vẫn là thumb đang giữ ở độ lệch đầu, được kiểm lại như trên. Trạng thái **không**
   được khai báo cũng là lỗi (hover khi không có sự kiện con trỏ, focus hay capture không ai yêu cầu). Toạ độ con trỏ lấy
   từ hình học thật: tab hover nhắm tâm `TabBar::strip(...).tab_rect(i)` (cùng hình học mà hit-test và vẽ dùng), không
   còn hằng 24 dp. Các sự thật đã kiểm ghi vào manifest ở `verified_state` (`idle` nếu cảnh không khai báo gì); `--check`

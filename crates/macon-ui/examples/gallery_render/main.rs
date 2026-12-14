@@ -184,9 +184,10 @@ const SCENES: &[Scene] = &[
         widget: "scroll",
         state: "dragging",
         build: scroll,
+        // The thumb is dragged up and back while held, so the image shows it held where it was pressed.
         stage: |s| {
             s.wheel("scroll", -4.0)?;
-            s.press_thumb("scroll")
+            s.drag_thumb("scroll", -10.0)
         },
     },
     Scene {
@@ -430,6 +431,9 @@ enum Expect {
     ActiveItem(String, &'static str),
     /// The scroll view's applied offset (dp) in the drawn layout, and the offset the runtime stores for it.
     Scrolled(String, f32),
+    /// Moving the pointer `.1` dp with the thumb held scrolled the view to `.2` dp. Checked by [`Stage::drag_thumb`]
+    /// while staging (the drawn frame is back at the press point), and listed with the facts of the frame.
+    Dragged(String, f32, f32),
 }
 
 impl Stage<'_> {
@@ -512,18 +516,63 @@ impl Stage<'_> {
         Ok(())
     }
 
-    /// Holds the primary button down on the scroll thumb of `key`: the thumb is being dragged.
-    fn press_thumb(&mut self, key: &str) -> Result<(), String> {
+    /// Drags the scroll thumb of `key`: holds the primary button down on it, moves the pointer `dy` dp and checks that
+    /// the view followed, then moves the pointer back to where it pressed, still holding the button. The frame then
+    /// shows the thumb held at its starting place.
+    ///
+    /// While the pointer is `dy` away, the offset must be the starting one plus `dy / travel × max_offset` (clamped),
+    /// both as stored by the runtime and as applied in a fresh layout, and must differ from the starting one. Back at
+    /// the press point, the drag returns to its starting offset: the scroll view's [`Expect::Scrolled`] (from an earlier
+    /// wheel, or declared here at the starting offset) checks that with the rest of the frame.
+    fn drag_thumb(&mut self, key: &str, dy: f32) -> Result<(), String> {
         let id = self.id(key)?;
-        let thumb = self
+        let info = self
             .harness
             .layout()
             .get(&id)
             .and_then(|node| node.scroll)
-            .and_then(|scroll| scroll.thumb)
+            .ok_or_else(|| format!("{key:?} is not a scroll view"))?;
+        let thumb = info
+            .thumb
             .ok_or_else(|| format!("{key:?} has no scroll thumb"))?;
-        self.press_at(centre(thumb));
+        // The thumb's travel: the track less the thumb, both on the physical pixel grid (`ScrollInfo::thumb`).
+        let travel = info.track.size.height - thumb.size.height;
+        let start = info.offset;
+        let want = (start + dy / travel * info.max_offset).clamp(0.0, info.max_offset);
+        let near = |v: Option<f32>, want: f32| v.is_some_and(|v| (v - want).abs() <= 0.5 / SCALE);
+        if near(Some(want), start) {
+            return Err(format!(
+                "a {dy} dp drag does not move {key:?} (offset {start}, max {})",
+                info.max_offset
+            ));
+        }
+        let p = centre(thumb);
+        self.press_at(p);
         self.expect.push(Expect::Pressed(key.to_owned()));
+        self.hover_point(Point::new(p.x, p.y + dy));
+        self.harness.render();
+        let stored = self.harness.ui_app().runtime().scroll_offset(&id);
+        let applied = self
+            .harness
+            .layout()
+            .get(&id)
+            .and_then(|node| node.scroll)
+            .map(|info| info.offset);
+        if !near(stored, want) || !near(applied, want) {
+            return Err(format!(
+                "dragging the thumb of {key:?} {dy} dp should scroll it from {start} to {want} dp; stored \
+                 {stored:?}, drawn {applied:?}"
+            ));
+        }
+        self.hover_point(p);
+        if !self
+            .expect
+            .iter()
+            .any(|e| matches!(e, Expect::Scrolled(k, _) if k == key))
+        {
+            self.expect.push(Expect::Scrolled(key.to_owned(), start));
+        }
+        self.expect.push(Expect::Dragged(key.to_owned(), dy, want));
         Ok(())
     }
 
@@ -688,6 +737,9 @@ impl Stage<'_> {
                         ));
                     }
                     format!("scroll_offset={key}[{want} dp]")
+                }
+                Expect::Dragged(key, dy, reached) => {
+                    format!("dragged={key}[{dy} dp to {reached} dp]")
                 }
             };
             facts.push(fact);
@@ -1415,8 +1467,38 @@ mod tests {
             scrolled[0].starts_with("scroll_offset=scroll["),
             "{scrolled:?}"
         );
+        // Dragging: pressed on the thumb, the drag moved the view up from the wheel's offset, and the frame is back at
+        // that offset.
         let dragging = verified("scroll", "dragging");
-        assert_eq!(dragging[0], format!("{}, pressed=scroll", scrolled[0]));
+        assert_eq!(dragging[0], dragging[1]);
+        let prefix = format!("{}, pressed=scroll, dragged=scroll[-10 dp to ", scrolled[0]);
+        let reached: f32 = dragging[0]
+            .strip_prefix(&prefix)
+            .and_then(|rest| rest.strip_suffix(" dp]"))
+            .unwrap_or_else(|| panic!("{dragging:?}"))
+            .parse()
+            .unwrap();
+        assert_eq!(scrolled[0], "scroll_offset=scroll[80 dp]");
+        assert!((0.0..80.0).contains(&reached), "{dragging:?}");
+    }
+
+    #[test]
+    fn a_thumb_drag_must_move_the_view_and_return() {
+        let light = Theme::light();
+        // From the top, a drag down scrolls; the frame is back at offset 0, which is declared and checked.
+        let (_, verified) = staged(scroll, light, |s| s.drag_thumb("scroll", 10.0)).unwrap();
+        let rest = verified
+            .strip_prefix("pressed=scroll, scroll_offset=scroll[0 dp], dragged=scroll[10 dp to ")
+            .unwrap_or_else(|| panic!("{verified}"));
+        let reached: f32 = rest.strip_suffix(" dp]").unwrap().parse().unwrap();
+        assert!(reached > 0.0, "{verified}");
+        // A drag that cannot move the view (up from the top, or by nothing) is refused.
+        for dy in [-10.0, 0.0] {
+            let err = staged(scroll, light, |s| s.drag_thumb("scroll", dy))
+                .map(|(_, v)| v)
+                .expect_err("no-op drag");
+            assert!(err.contains("does not move"), "{dy}: {err}");
+        }
     }
 
     #[test]
