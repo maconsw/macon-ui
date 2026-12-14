@@ -2246,7 +2246,7 @@ fn scroll_by<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, delta: f32) -> 
 /// `Scroll` (`event`; con lăn, touchpad): leo lên các tổ tiên từ điểm bắt đầu do `pointer_target` quyết định (thanh cuộn
 /// của một `ScrollView`: chính `ScrollView` đó; không thì nút trên cùng dưới con trỏ); widget trong cùng **còn cuộn được
 /// theo sự kiện đó** nhận nó, đã tới đầu/cuối thì chuyển ra tổ tiên ngoài hơn; không ai nhận thì tới canvas có bộ nhận
-/// đang giữ capture ([`secondary_to_canvas`]), không có thì chuyển tiếp cho app như trước. Ba loại widget nhận:
+/// đang giữ capture ([`secondary_to_canvas`]), không có thì chuyển tiếp cho app như trước. Bốn loại widget nhận:
 ///
 /// - thanh tab (không vô hiệu): cuộn dải tab nếu `TabBar::wheel` cuộn được (hình học từ **khung đã vẽ**, độ lệch từ state:
 ///   các bước liên tiếp trước khung kế tiếp cộng dồn); thanh chưa được vẽ thì không nhận. Không phải nguồn của bộ phân
@@ -2258,6 +2258,8 @@ fn scroll_by<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, delta: f32) -> 
 ///   thì canvas này); `Scroll` tới bộ nhận ở toạ độ cục bộ qua cổng giao. Đường leo đi từ trong ra, nên canvas trong
 ///   `ScrollView` nhận con lăn trên nó trước `ScrollView` tổ tiên; trên dải thanh cuộn thì không (đường leo bắt đầu ở
 ///   chính `ScrollView`).
+/// - `TextArea` (không vô hiệu): chỉ trục dọc, như `ScrollView` (biên từ khung đã chốt của ô); con lăn ngang đi tiếp lên
+///   tổ tiên kể cả khi chữ `Wrap::None` còn tràn ngang (chữ của ô cuộn ngang theo con trỏ).
 pub(crate) fn scroll<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     event: &PlatformEvent,
@@ -2328,8 +2330,10 @@ pub(crate) fn scroll<Msg: Clone>(
                         });
                     }
                 }
-                // Ô nhiều dòng: cuộn dọc chữ của chính nó khi còn cuộn được theo hướng đó (biên từ khung đã chốt; độ lệch
-                // từ state, nên các bước liên tiếp trước khung kế cộng dồn), chạm đầu/cuối thì leo tiếp.
+                // Ô nhiều dòng: con lăn **dọc** cuộn chữ của chính nó khi còn cuộn được theo hướng đó (biên từ khung đã
+                // chốt; độ lệch từ state, nên các bước liên tiếp trước khung kế cộng dồn), chạm đầu/cuối thì leo tiếp.
+                // Con lăn **ngang** không bao giờ được ô nhận, kể cả khi chữ `Wrap::None` còn tràn ngang: nó leo tiếp
+                // lên tổ tiên (chữ của ô chỉ cuộn ngang theo con trỏ; cuộn ngang bằng con lăn là WP U-TEXT-HSCROLL).
                 Behavior::TextArea { .. } => {
                     if vertical && let Some(frame) = env.area_frames.get(&node.id) {
                         let max = frame.max_scroll_y();

@@ -56,9 +56,10 @@
 //! # Cuộn và kích thước
 //!
 //! Ô cuộn dọc (và ngang khi [`Wrap::None`]) bên trong: khi con trỏ đổi (so với lần đã đưa vào tầm nhìn), khung dời tối
-//! thiểu để thấy con trỏ; không thì giữ độ lệch đã lưu, nên con lăn cuộn được xa con trỏ. Con lăn trên ô cuộn ô khi còn
-//! cuộn được, chạm đầu/cuối thì đi tiếp ra `ScrollView` tổ tiên. Cao = số **đoạn** của `value` kẹp vào `[min_rows,
-//! max_rows]` dòng (dòng mềm không làm ô cao thêm: layout không đo chữ).
+//! thiểu để thấy con trỏ; không thì giữ độ lệch đã lưu, nên con lăn cuộn được xa con trỏ. Con lăn **dọc** trên ô cuộn ô
+//! khi còn cuộn được theo chiều dọc, chạm đầu/cuối thì đi tiếp ra `ScrollView` tổ tiên. Con lăn **ngang** không được ô
+//! nhận (đi tiếp lên tổ tiên), kể cả khi chữ [`Wrap::None`] còn tràn ngang: chữ chỉ cuộn ngang theo con trỏ. Cao = số
+//! **đoạn** của `value` kẹp vào `[min_rows, max_rows]` dòng (dòng mềm không làm ô cao thêm: layout không đo chữ).
 
 use std::borrow::Cow;
 use std::collections::HashMap;

@@ -19,7 +19,7 @@ use macon_ui::app::UiCx;
 use macon_ui::components::Element;
 use macon_ui::engine::display_list::{DisplayList, Primitive};
 use macon_ui::engine::geometry::{Point, Rect, Size};
-use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton};
+use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton, ScrollDelta};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::engine::scheduler::TimerId;
 use macon_ui::engine::text::TextStyle;
@@ -70,6 +70,8 @@ struct Doc {
     placeholder: String,
     max_bytes: Option<usize>,
     disabled: bool,
+    /// Số sự kiện con lăn tới `on_platform_event` (không widget nào nhận).
+    wheels: usize,
 }
 
 impl Default for Doc {
@@ -87,6 +89,7 @@ impl Default for Doc {
             placeholder: String::new(),
             max_bytes: None,
             disabled: false,
+            wheels: 0,
         }
     }
 }
@@ -114,6 +117,13 @@ impl Ui for Doc {
             Msg::Submit => self.submits += 1,
             Msg::Ok => {}
         }
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
+        if let PlatformEvent::Scroll { .. } = event {
+            self.wheels += 1;
+        }
+        EventFlow::Continue
     }
 
     fn view(&self) -> Element<Msg> {
@@ -498,6 +508,58 @@ fn wrap_none_keeps_one_line_and_scrolls_horizontally_to_the_caret() {
         .state(&doc())
         .map_or(-1.0, |s| s.text_scroll_x);
     assert_eq!(scroll_x, 0.0);
+}
+
+fn scroll_x(h: &Harness<Doc>) -> f32 {
+    h.ui_app()
+        .runtime()
+        .state(&doc())
+        .map_or(-1.0, |s| s.text_scroll_x)
+}
+
+/// Hợp đồng con lăn của ô (`Wrap::None`): con lăn **dọc** được ô nhận khi ô còn cuộn được theo chiều dọc; con lăn
+/// **ngang** không bao giờ bị ô nuốt (đi tiếp lên tổ tiên; ở đây không tổ tiên nào cuộn ngang nên tới app), kể cả khi
+/// nội dung còn tràn ngang về cả hai phía. Cuộn ngang của chữ chỉ theo con trỏ (cuộn ngang bằng con lăn: U-TEXT-HSCROLL).
+#[test]
+fn a_horizontal_wheel_passes_the_box_even_when_its_text_overflows_sideways() {
+    let mut h = focused(Doc {
+        wrap: Wrap::None,
+        rows: (3, 3),
+        ..Doc::default()
+    });
+    for i in 0..10 {
+        if i > 0 {
+            named(&mut h, NamedKey::Enter, false, false);
+        }
+        h.type_text(&format!("{i}{}", "x".repeat(60)));
+    }
+    // Con trỏ ở giữa dòng cuối: chữ tràn ngang cả trái lẫn phải.
+    times(&mut h, NamedKey::ArrowLeft, 30);
+    let (x0, y0) = (scroll_x(&h), scroll_y(&h));
+    assert!(x0 > 0.0, "tràn trái: {x0}");
+    assert!(x0 + content(&h).size.width < 61.0 * ADV, "tràn phải: {x0}");
+    assert!(y0 > 0.0, "còn cuộn lên được: {y0}");
+    let mid = at(&h, 1.0, 1.0);
+    for (i, x) in [-40.0, 40.0, -3.0, 3.0].into_iter().enumerate() {
+        h.send(PlatformEvent::Scroll {
+            delta: ScrollDelta::Points { x, y: 0.0 },
+            position: mid,
+        });
+        assert_eq!(h.app().wheels, i + 1, "con lăn ngang {x} tới app");
+        assert_eq!(scroll_x(&h), x0, "ô không cuộn ngang theo con lăn");
+        assert_eq!(scroll_y(&h), y0);
+    }
+    h.send(PlatformEvent::Scroll {
+        delta: ScrollDelta::Lines { x: 2.0, y: 0.0 },
+        position: mid,
+    });
+    assert_eq!(h.app().wheels, 5);
+    assert_eq!(scroll_x(&h), x0);
+    // Con lăn dọc: ô còn cuộn lên được nên nhận (không tới app).
+    h.scroll_at(mid, 1.0);
+    assert_eq!(h.app().wheels, 5, "con lăn dọc bị ô nhận");
+    assert!(scroll_y(&h) < y0, "cuộn dọc: {}", scroll_y(&h));
+    assert_eq!(scroll_x(&h), x0);
 }
 
 #[test]
