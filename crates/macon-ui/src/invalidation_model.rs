@@ -1542,6 +1542,188 @@ fn every_frame_after_failed_paints_is_marked_until_one_succeeds() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Mốc so lấy từ khung đã chốt, qua các đường lỗi dựng khung (Codex u-r2-r2 #1)
+// ---------------------------------------------------------------------------------------------
+
+/// Loại lỗi của khung vừa vẽ.
+fn error_kind<A: Ui>(app: &UiApp<A>) -> &'static str
+where
+    A::Msg: Clone + 'static,
+{
+    match app.last_error() {
+        None => "none",
+        Some(UiError::Reconcile(_)) => "reconcile",
+        Some(UiError::Layout(_)) => "layout",
+        Some(UiError::Paint(_)) => "paint",
+        Some(_) => "khác",
+    }
+}
+
+impl Hand {
+    /// Một khung có thể lỗi khi dựng: kiểm loại lỗi của nó.
+    #[track_caller]
+    fn frame_with_error(&mut self, step: &str, error: &str) {
+        self.app.handle(redraw(), &mut self.host);
+        assert_eq!(error_kind(&self.app), error, "{step}: last_error");
+    }
+
+    /// Đổi cây (có thể làm `view` hỏng) mà chưa vẽ.
+    fn post_spec(&mut self, f: impl FnOnce(&mut Spec)) {
+        f(&mut self.spec);
+        self.app
+            .post([Msg::Set(Box::new(self.spec.clone()))], &mut self.host);
+    }
+}
+
+/// Mỗi trường mốc của bit môi trường lấy từ khung **đã chốt** (layout đã áp, cây đã dựng), không từ đầu vào mà lần dựng
+/// vừa từ chối. Ca tính tay: mỗi khung kiểm `last_error`, bit từng nút và bộ đếm; khung vẽ cây dự phòng mà đầu vào vẽ
+/// không đổi thì gửi **đúng** danh sách của khung trước (nên bit rỗng là chính xác).
+#[test]
+fn baselines_come_from_the_committed_frame_across_build_errors() {
+    let b = root().keyed_child(Key::new("k1"));
+    let scroll = pos(root(), 2);
+    let ok = Size::new(320.0, 240.0);
+    let bad = Size::new(2.0e7, 240.0);
+    let spec = hand_tree();
+    let mut host = FakeHost::new();
+    host.set_measure(FixedAdvanceMeasure::new(0.6));
+    let mut h = Hand {
+        app: UiApp::new(App {
+            spec: spec.clone(),
+            dark: false,
+        }),
+        host,
+        spec,
+    };
+    h.app.handle(resized(ok, 1.0), &mut h.host);
+    h.frame_with_error("khung đầu", "none");
+    h.expect_all("khung đầu", FRESH);
+    let shown = h.host.take_draw().expect("vẽ");
+    // `view` hỏng: con đầu trùng khoá với nút (`k1`), `reconcile` lỗi; sửa: bỏ khoá.
+    let broken = |s: &mut Spec| s.kids[0].key = Some(1);
+    let fixed = |s: &mut Spec| s.kids[0].key = None;
+
+    // A. Viewport bị từ chối rồi trở về kích thước ban đầu: layout không đổi ở cả hai khung.
+    h.app.handle(resized(bad, 1.0), &mut h.host);
+    h.frame_with_error("A1 viewport hỏng", "layout");
+    h.expect("A1 viewport hỏng", &[], counts(0, 0, 0));
+    assert_eq!(
+        h.host.take_draw().as_ref(),
+        Some(&shown),
+        "A1: vẽ cây dự phòng"
+    );
+    h.app.handle(resized(ok, 1.0), &mut h.host);
+    h.frame_with_error("A2 trở về", "none");
+    h.expect("A2 trở về", &[], counts(0, 0, 0));
+    assert_eq!(h.app.frame_stats().nodes_classified, 13);
+    assert_eq!(h.host.take_draw().as_ref(), Some(&shown), "A2");
+
+    // B. Viewport bị từ chối cùng tỉ lệ mới: painter dùng tỉ lệ mới (PAINT), layout giữ tỉ lệ cũ; khung layout lại ở tỉ lệ
+    //    mới mới có LAYOUT.
+    h.app.handle(resized(bad, 2.0), &mut h.host);
+    h.frame_with_error("B1 viewport hỏng, tỉ lệ 2", "layout");
+    h.expect_all("B1 viewport hỏng, tỉ lệ 2", PAINT);
+    h.app.handle(resized(ok, 2.0), &mut h.host);
+    h.frame_with_error("B2 layout ở tỉ lệ 2", "none");
+    h.expect_all("B2 layout ở tỉ lệ 2", LAYOUT_PAINT);
+    h.app.handle(resized(ok, 1.0), &mut h.host);
+    h.frame_with_error("B3 tỉ lệ 1", "none");
+    h.expect_all("B3 tỉ lệ 1", LAYOUT_PAINT);
+    let shown = h.host.take_draw().expect("vẽ");
+
+    // C. `view` hỏng cùng viewport mới hợp lệ: lần dựng bị từ chối, layout giữ viewport cũ; layout lại do cuộn (trên cây
+    //    dự phòng) mới áp viewport mới: LAYOUT toàn cây ở **khung đó**.
+    h.post_spec(broken);
+    h.app
+        .handle(resized(Size::new(300.0, 200.0), 1.0), &mut h.host);
+    h.frame_with_error("C1 view hỏng, viewport mới", "reconcile");
+    h.expect("C1 view hỏng, viewport mới", &[], counts(0, 0, 0));
+    assert_eq!(h.host.take_draw().as_ref(), Some(&shown), "C1");
+    let at = h.center(&scroll);
+    h.app.handle(
+        PlatformEvent::Scroll {
+            delta: ScrollDelta::Lines { x: 0.0, y: -3.0 },
+            position: at,
+        },
+        &mut h.host,
+    );
+    h.frame_with_error("C2 layout lại do cuộn", "none");
+    assert_eq!(
+        h.app.layout().get(&root()).expect("gốc").rect.size,
+        Size::new(300.0, 200.0)
+    );
+    let mut expected: Vec<_> = h
+        .app
+        .layout()
+        .nodes()
+        .iter()
+        .map(|n| (n.id.clone(), LAYOUT))
+        .collect();
+    expected[h
+        .app
+        .layout()
+        .nodes()
+        .iter()
+        .position(|n| n.id == scroll)
+        .expect("cuộn")]
+    .1 = LAYOUT_PAINT;
+    h.expect("C2 layout lại do cuộn", &expected, counts(1, 13, 0));
+    h.post_spec(fixed);
+    h.frame_with_error("C3 view sửa", "none");
+    h.expect("C3 view sửa", &[], counts(0, 0, 0));
+    assert_eq!(h.app.frame_stats().nodes_classified, 13);
+
+    // D. Font đổi khi `view` hỏng: vẽ dùng thế hệ chữ mới (PAINT), layout giữ số đo cũ; dựng lại được thì đo lại.
+    h.post_spec(broken);
+    h.host.set_measure(FixedAdvanceMeasure::new(0.7));
+    h.frame_with_error("D1 view hỏng, font mới", "reconcile");
+    h.expect_all("D1 view hỏng, font mới", PAINT);
+    h.post_spec(fixed);
+    h.frame_with_error("D2 view sửa, đo lại", "none");
+    h.expect_all("D2 view sửa, đo lại", LAYOUT_PAINT);
+
+    // E. Theme đổi khi `view` hỏng: theme chỉ chốt cùng lần dựng.
+    h.post_spec(broken);
+    h.app.post([Msg::Dark(true)], &mut h.host);
+    h.frame_with_error("E1 view hỏng, theme mới", "reconcile");
+    h.expect("E1 view hỏng, theme mới", &[], counts(0, 0, 0));
+    h.post_spec(fixed);
+    h.frame_with_error("E2 view sửa", "none");
+    h.expect_all("E2 view sửa", LAYOUT_PAINT);
+
+    // F. State đổi khi vẽ cây dự phòng: bản chụp chốt cùng lần vẽ đó.
+    h.post_spec(broken);
+    let at = h.center(&b);
+    h.app
+        .handle(PlatformEvent::PointerMoved { position: at }, &mut h.host);
+    h.frame_with_error("F1 view hỏng, hover", "reconcile");
+    h.expect(
+        "F1 view hỏng, hover",
+        &[(b.clone(), PAINT)],
+        counts(1, 0, 0),
+    );
+    h.frame_with_error("F2 chỉ vẽ", "reconcile");
+    h.expect("F2 chỉ vẽ", &[], counts(0, 0, 0));
+    h.post_spec(fixed);
+    h.frame_with_error("F3 view sửa", "none");
+    h.expect("F3 view sửa", &[], counts(0, 0, 0));
+
+    // G. Focus của cửa sổ đổi khi vẽ cây dự phòng: vòng focus của nút đang focus.
+    tab(&mut h.app, &mut h.host);
+    h.frame_with_error("G0 focus nút", "none");
+    assert_eq!(h.app.runtime().focused(), Some(&b));
+    h.post_spec(broken);
+    h.app
+        .handle(PlatformEvent::FocusChanged(false), &mut h.host);
+    h.frame_with_error("G1 view hỏng, cửa sổ mất focus", "reconcile");
+    h.expect("G1", &[(b.clone(), PAINT)], counts(1, 0, 0));
+    h.post_spec(fixed);
+    h.app.handle(PlatformEvent::FocusChanged(true), &mut h.host);
+    h.frame_with_error("G2 view sửa, cửa sổ có focus", "none");
+    h.expect("G2", &[(b, PAINT)], counts(1, 0, 0));
+}
+
+// ---------------------------------------------------------------------------------------------
 // Nguồn vẽ của khung chữ, ngoài `WidgetState` (Codex u-r2-r1 #2)
 // ---------------------------------------------------------------------------------------------
 
