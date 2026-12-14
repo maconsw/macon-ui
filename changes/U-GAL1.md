@@ -1,0 +1,71 @@
+# U-GAL1: ảnh xem trước cho trang gallery (`examples/gallery_render`)
+
+Chỉ thêm một ví dụ và phông đi kèm nó; không đổi API của thư viện, không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
+Ảnh PNG **không** được commit vào repo này: chỉ có mã sinh ảnh.
+
+## Sinh ảnh
+
+```text
+cargo run --example gallery_render --locked -- --out gallery-out [--check] [--ui-rev <git sha>] [--any-adapter]
+```
+
+- `--out <dir>`: thư mục ra (phải rỗng hoặc chưa có, để không có ảnh cũ nằm cạnh manifest).
+- `--check`: vẽ lại toàn bộ bằng bộ vẽ và hệ thống chữ mới, lỗi nếu có PNG nào khác byte.
+- `--ui-rev`: sha git (40 ký tự) ghi vào manifest. Không truyền thì hỏi `git rev-parse HEAD`, không được thì ghi `unknown`.
+  Trên home1 (`pm/tools/remote-check.sh` chép cây **không có** `.git`) phải truyền.
+- `--any-adapter`: chấp nhận adapter khác llvmpipe (mặc định từ chối, vì hai bộ vẽ phần mềm khác nhau không hứa cùng pixel).
+
+Không cần cửa sổ hay GPU thật: `OffscreenRenderer` với `prefer_software` (lavapipe trên Linux).
+
+## Cách vẽ
+
+- Mỗi cảnh là một cây widget thật chạy trong `UiApp` thật qua `testing::Harness` (không cửa sổ); trạng thái được dựng bằng
+  **sự kiện thật** (rê chuột, nhấn nút chính, Tab, con lăn), nên chính `dispatch` đặt hover, nhấn, focus, hàng hoạt động của
+  danh sách và độ lệch cuộn. Khung `UiApp` present được vẽ bằng `OffscreenRenderer` của engine.
+- Kích thước logic 320×180 dp, tỉ lệ 2 → mọi ảnh 640×360 px. Chủ đề `Theme::light()` và `Theme::dark()`; nền khung là
+  `colors.background` của chủ đề.
+- Cảnh (widget-trạng thái): `button` default/focus/hover/pressed/disabled/tones, `label` roles, `tabs` selected/hover,
+  `list` selected/focused, `scroll` scrolled/dragging, `modal` confirm; 14 cảnh × 2 chủ đề = 28 ảnh.
+- TextInput **bỏ qua**: `main` chưa có widget nhập chữ (chỉ có mô hình `text_edit`); manifest ghi ở `skipped`.
+
+## Tất định và phông
+
+Chữ chỉ dùng phông trong `examples/gallery_render/fonts/` (không đọc phông hệ thống): Be Vietnam Pro 1.002 (SIL OFL 1.1,
+bản sao byte-giống tệp test của engine) cho chữ, và `MaconGallerySymbols.ttf` (tự dựng bằng `synth_symbols_font.py`, giấy
+phép của repo, dựng lại ra cùng byte) làm phông dự phòng cho các glyph icon mà Be Vietnam Pro không có (● ○ ◐ ▸ ▾ ✓ ✕ ↓ ⌕).
+Cảnh nào vẽ glyph mà cả hai phông đều thiếu thì lần chạy lỗi (đếm `TextStats::glyphs_missing`).
+
+Không có timestamp, thứ tự cố định, adapter phần mềm. Ảnh chỉ được hứa giống byte **trên cùng một bộ vẽ phần mềm**
+(cùng lavapipe/LLVM); máy khác bản Mesa có thể khác vài pixel khử răng cưa, nên chốt home1 làm nơi sinh ảnh.
+
+## Manifest (`manifest.json`)
+
+```text
+{ "renderer": { engine_rev, ui_rev, backend, fonts, generated_by },
+  "images":   [ { name, widget, state, theme, file, width, height, scale, sha256 } ],
+  "skipped":  [ { widget, reason } ] }
+```
+
+`engine_rev` đọc từ `Cargo.lock` lúc biên dịch; `width`/`height` là pixel của PNG (kích thước hiển thị = chia cho `scale`);
+`backend` là `software (lavapipe)` khi adapter là llvmpipe. Không ghi đường dẫn máy, tên người dùng hay số đo thời gian
+(thời gian chỉ in ra stderr).
+
+## Kết quả trên home1
+
+Mã sinh ảnh ở commit `de07468`, engine `d27c7bf`, adapter `llvmpipe (LLVM 15.0.7, 256 bits)`, bản dựng `dev` (không tối
+ưu), qua `pm/tools/remote-check.sh`:
+
+- 28 ảnh 640×360, tổng **341 558 byte** PNG (11,8–22,8 KB mỗi ảnh).
+- Thời gian vẽ toàn bộ (in ra stderr, không tính biên dịch): **3 073 ms** và **3 022 ms** ở hai tiến trình.
+- `--check` (lượt thứ hai trong cùng tiến trình, bộ vẽ và hệ thống chữ mới): 28/28 ảnh giống byte. Hai tiến trình riêng
+  (`gallery-out`, `gallery-out2`): `diff -r` không khác gì, kể cả `manifest.json`.
+- Chưa đặt ngân sách thời gian hay dung lượng (chưa có cơ sở); trên chỉ là số đo.
+
+## Phát hiện (chưa sửa, ngoài phạm vi WP)
+
+- **Chữ cuối hàng của `list` bị cắt với phông thật.** `RowGeometry::compute` (`src/widgets/list.rs`) giữ chỗ cho
+  `ListItem::trailing` bằng `tabs::nominal` (đo giả 0,5 em/ký tự; chú thích ở `src/widgets/tabs.rs`: paint chưa có số đo
+  chữ thật). Với Be Vietnam Pro, "2m" rộng 1,544 em nhưng chỉ được 1,0 em, nên chữ "m" bị cắt (ảnh thử đầu tiên cho thấy
+  "2r"). Cảnh dùng "(12)" (1,914 em, vừa 2,0 em giữ chỗ). Cần paint có số đo chữ thật.
+- **Không có phông đơn cách đi kèm**: `TextRole::Mono` sẽ hiện bằng Be Vietnam Pro, nên các cảnh không dùng nó.
+- Nhấn nút bằng chuột cũng đưa focus vào nút (hành vi hiện tại của `dispatch`), nên ảnh `button-pressed` có cả vòng focus.
