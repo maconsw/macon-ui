@@ -43,6 +43,7 @@ use crate::layouts::{Insets, LayoutNode, LayoutTree, effective_padding, snap_to_
 use crate::runtime::UiRuntime;
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::tabs::{TabFrame, TabFrames};
+use crate::widgets::text_area::{self, AreaFrames};
 use crate::widgets::text_input::{self, TextFrames};
 use crate::widgets::{button, canvas, label, list, modal, panel, scroll, tabs};
 use std::fmt;
@@ -68,6 +69,8 @@ pub struct PaintInput<'a> {
     /// Khung đã vẽ của các ô nhập văn bản (gốc chữ đã cuộn, vùng chọn, con trỏ), do `UiApp` dựng ngay trước khi vẽ bằng
     /// `CaretMetrics` của host. `None` (gọi [`paint`] trực tiếp): ô vẽ chữ từ đầu vùng nội dung, không con trỏ.
     pub(crate) text_frames: Option<&'a TextFrames>,
+    /// Khung đã vẽ của các ô nhiều dòng (`TextArea`), như `text_frames`. `None`: ô vẽ chữ hiển thị mỗi đoạn một dòng.
+    pub(crate) area_frames: Option<&'a AreaFrames>,
 }
 
 impl<'a> PaintInput<'a> {
@@ -80,6 +83,7 @@ impl<'a> PaintInput<'a> {
             window_focused: true,
             text_generation: 0,
             text_frames: None,
+            area_frames: None,
         }
     }
 
@@ -87,6 +91,13 @@ impl<'a> PaintInput<'a> {
     #[must_use]
     pub(crate) fn with_text_frames(mut self, frames: &'a TextFrames) -> Self {
         self.text_frames = Some(frames);
+        self
+    }
+
+    /// Khung đã vẽ của các ô nhiều dòng (`UiApp`).
+    #[must_use]
+    pub(crate) fn with_area_frames(mut self, frames: &'a AreaFrames) -> Self {
+        self.area_frames = Some(frames);
         self
     }
 
@@ -279,6 +290,11 @@ pub(crate) fn paint_frames<Msg>(
                     text_input::paint(&mut painter, &ctx, spec, frame);
                     None
                 }
+                ElementKind::TextArea(spec) => {
+                    let frame = input.area_frames.and_then(|f| f.get(&node.id));
+                    text_area::paint(&mut painter, &ctx, spec, frame);
+                    None
+                }
                 ElementKind::List => panel::paint_surface(&mut painter, &ctx, 0.0),
                 ElementKind::ListEntry(entry) => {
                     list::paint_entry(&mut painter, &ctx, entry);
@@ -376,7 +392,9 @@ fn focus_ring<Msg>(
     }
     let default_radius = match element.kind() {
         ElementKind::Panel => theme.radius.medium,
-        ElementKind::Button { .. } | ElementKind::TextInput(_) => theme.radius.small,
+        ElementKind::Button { .. } | ElementKind::TextInput(_) | ElementKind::TextArea(_) => {
+            theme.radius.small
+        }
         ElementKind::Label { .. }
         | ElementKind::Canvas { .. }
         | ElementKind::Row

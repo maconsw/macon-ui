@@ -47,9 +47,10 @@ use crate::themes::Theme;
 use crate::widgets::canvas::{ClickStep, NoTimers};
 use crate::widgets::scroll::{self, ScrollIntent};
 use crate::widgets::tabs::TabFrames;
+use crate::widgets::text_area::{self, AreaFrame, AreaFrames};
 use crate::widgets::text_input::{
     self, CachedMeasureCaret, CaretBlink, CaretMetrics, FrameInput, SegmentWidths, TextEvent,
-    TextFrame, TextFrames,
+    TextFrames,
 };
 
 /// Experimental: Môi trường mà UI chạy trong đó. `Context` của engine cài trait này (mỗi hàm uỷ quyền
@@ -641,6 +642,8 @@ pub struct UiApp<A: Ui> {
     /// Khung đã vẽ của các ô nhập văn bản ở lần vẽ **thành công** cuối (rỗng sau một lần vẽ lỗi): nguồn duy nhất của
     /// hit-test và kéo chọn chuột, vị trí con trỏ, vùng chọn và vùng IME của ô.
     text_frames: TextFrames,
+    /// Khung đã vẽ của các ô nhiều dòng (`TextArea`) ở lần vẽ thành công cuối (như `text_frames`).
+    area_frames: AreaFrames,
     /// Bề rộng đoạn chữ đã đo của bản đo con trỏ mặc định (khi host không có `UiHost::caret_metrics`).
     segment_widths: SegmentWidths,
     /// Con trỏ nhấp nháy của ô nhập đang focus (`widgets::text_input::CaretBlink`).
@@ -665,6 +668,7 @@ macro_rules! env {
             ui_timers: &mut $app.ui_timers,
             scroll_line: $app.theme.typography.scroll_line_height,
             frames: &$app.frames,
+            area_frames: &$app.area_frames,
         }
     };
 }
@@ -712,6 +716,7 @@ where
             last_error: None,
             settle_error: None,
             text_frames: TextFrames::default(),
+            area_frames: AreaFrames::default(),
             segment_widths: SegmentWidths::default(),
             blink: CaretBlink::default(),
             caret_reset: false,
@@ -971,17 +976,27 @@ where
     /// chốt của ô, không đo chữ; lần sửa chuỗi được ghi vào khung đó), xin khung nếu state đổi, rồi chạy `on_message` của
     /// thông điệp ô phát (`on_change`, `on_submit`, `on_cancel`), mỗi cái rồi settle.
     fn respond_text(&mut self, id: &WidgetId, event: TextEvent, host: &mut dyn UiHost) {
-        let Some(spec) = dispatch::text_input_of(&self.index, id) else {
+        let response = if let Some(spec) = dispatch::text_input_of(&self.index, id) {
+            text_input::respond(
+                spec,
+                id,
+                &mut self.runtime,
+                &mut self.text_frames,
+                &mut self.input.text_drag,
+                event,
+            )
+        } else if let Some(spec) = dispatch::text_area_of(&self.index, id) {
+            text_area::respond(
+                spec,
+                id,
+                &mut self.runtime,
+                &mut self.area_frames,
+                &mut self.input.text_drag,
+                event,
+            )
+        } else {
             return;
         };
-        let response = text_input::respond(
-            spec,
-            id,
-            &mut self.runtime,
-            &mut self.text_frames,
-            &mut self.input.text_drag,
-            event,
-        );
         if response.repaint {
             host.request_redraw();
         }
@@ -1293,16 +1308,16 @@ where
         );
         // Khung đã vẽ của ô nhập được dựng cho lần vẽ này và chỉ được chốt cùng kết quả của nó: vẽ lỗi (danh sách rỗng
         // gửi xuống host) thì không còn khung nào, nên không có click hay vùng IME theo chữ vắng mặt trên màn hình.
-        let pending = self.compute_text_frames(host);
-        let painted = self.paint_tree(&pending);
-        let text_frames = if painted.is_ok() {
-            pending
+        let (pending, pending_areas) = self.compute_text_frames(host);
+        let painted = self.paint_tree(&pending, &pending_areas);
+        let (text_frames, area_frames) = if painted.is_ok() {
+            (pending, pending_areas)
         } else {
-            TextFrames::default()
+            (TextFrames::default(), AreaFrames::default())
         };
         let (list, frames) = self.list_or_empty(painted);
         self.frames = frames;
-        self.commit_text_frames(text_frames);
+        self.commit_text_frames(text_frames, area_frames);
         dispatch::frame_committed(
             &self.index,
             &self.frames,
@@ -1326,7 +1341,7 @@ where
     /// vùng nhìn. Chỉ ô có chữ đã vẽ đổi mới được đo (một lời gọi `CaretMetrics::caret_positions` mỗi ô); ô khác dùng lại
     /// bảng của khung đã chốt. Không đổi runtime. Pha con trỏ lấy từ [`caret_phase`](Self::caret_phase) (nhấp nháy đồng
     /// bộ với ô đang focus của chính khung này).
-    fn compute_text_frames(&mut self, host: &mut dyn UiHost) -> TextFrames {
+    fn compute_text_frames(&mut self, host: &mut dyn UiHost) -> (TextFrames, AreaFrames) {
         let caret_on = self.caret_phase(host);
         let input = FrameInput {
             theme: &self.theme,
@@ -1335,23 +1350,44 @@ where
             caret_on,
             generation: self.text_generation,
         };
-        let (index, layout, runtime, previous) =
-            (&self.index, &self.layout, &self.runtime, &self.text_frames);
+        let (index, layout, runtime, previous, previous_areas) = (
+            &self.index,
+            &self.layout,
+            &self.runtime,
+            &self.text_frames,
+            &self.area_frames,
+        );
         with_caret_metrics(
             host,
             &mut self.segment_widths,
             self.text_generation,
-            |metrics| dispatch::text_frames(index, layout, runtime, previous, metrics, &input),
+            |metrics| {
+                (
+                    dispatch::text_frames(index, layout, runtime, previous, metrics, &input),
+                    dispatch::area_frames(index, layout, runtime, previous_areas, metrics, &input),
+                )
+            },
         )
     }
 
     /// Chốt khung đã vẽ của các ô nhập sau một lần vẽ (rỗng nếu vẽ lỗi): độ lệch cuộn ngang của khung vào runtime (setter
     /// `set_text_scroll_x`), rồi khung thay khung cũ (các lần sửa ghi sau khung cũ bị bỏ cùng nó).
-    fn commit_text_frames(&mut self, frames: TextFrames) {
+    fn commit_text_frames(&mut self, frames: TextFrames, areas: AreaFrames) {
         for (id, frame) in frames.iter() {
             self.runtime.set_text_scroll_x(id, frame.scroll());
         }
         self.text_frames = frames;
+        // Ô nhiều dòng: độ lệch cuộn dọc/ngang và khoá con trỏ đã đưa vào tầm nhìn của khung vào runtime.
+        for (id, frame) in areas.iter() {
+            let (x, y) = frame.scroll();
+            self.runtime.set_text_scroll_x(id, x);
+            self.runtime.set_text_scroll_y(id, y);
+            if let (Some(key), Some(state)) = (frame.reveal(), self.runtime.state(id)) {
+                let caret = state.area_caret.with_revealed(key);
+                self.runtime.set_area_caret(id, caret);
+            }
+        }
+        self.area_frames = areas;
     }
 
     /// Sau khi vẽ: hộp con trỏ của ô nhập đang focus ở khung vừa vẽ, cắt vào vùng thấy được của chữ (luôn hữu hạn, trong
@@ -1361,7 +1397,11 @@ where
         let Some(id) = dispatch::focused_text_input(&self.index, &self.runtime) else {
             return;
         };
-        if let Some(area) = self.text_frames.get(&id).and_then(TextFrame::ime_area) {
+        let area = match self.text_frames.get(&id) {
+            Some(frame) => frame.ime_area(),
+            None => self.area_frames.get(&id).and_then(AreaFrame::ime_area),
+        };
+        if let Some(area) = area {
             // Vùng luôn hữu hạn, kích thước không âm: host không có lý do từ chối; nếu vẫn từ chối thì lần vẽ sau báo lại.
             let _ = dispatch::report_ime_area(&mut self.input.ime_area, host, area);
         }
@@ -1556,7 +1596,11 @@ where
         Ok(())
     }
 
-    fn paint_tree(&self, text_frames: &TextFrames) -> Result<(DisplayList, TabFrames), PaintError> {
+    fn paint_tree(
+        &self,
+        text_frames: &TextFrames,
+        area_frames: &AreaFrames,
+    ) -> Result<(DisplayList, TabFrames), PaintError> {
         let Some(tree) = &self.tree else {
             return Ok((DisplayList::new(), TabFrames::default()));
         };
@@ -1564,7 +1608,8 @@ where
             .with_focused(self.runtime.focused())
             .with_window_focused(self.window_focused)
             .with_text_generation(self.text_generation)
-            .with_text_frames(text_frames);
+            .with_text_frames(text_frames)
+            .with_area_frames(area_frames);
         paint_frames(tree, &self.layout, &self.runtime, &input)
     }
 }
