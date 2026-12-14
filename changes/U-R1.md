@@ -44,7 +44,8 @@ mục 1.5 (hiện trạng macon-ui), bảng WP mục 7.2 (U-R1). Engine rev củ
 - **Thế hệ ô tăng lúc thu hồi**, không phải lúc dùng lại: `NodeId` cũ chết ngay khi đời kết thúc. Đặt lại (đổi loại) thu hồi
   rồi cấp lại (thường đúng ô đó, thế hệ + 1), nên cache gắn `NodeId` tự mất hiệu lực khi reset, đúng QĐ-4.
 - **Gỡ trước, thêm sau** trong `apply` (như thuật toán cũ): ô của widget bị gỡ được dùng lại ngay trong cùng lần áp, nên số ô
-  arena không vượt số widget sống lớn nhất từng có.
+  arena ≤ số widget sống cùng lúc lớn nhất từng có + số ô đã nghỉ (ô thu hồi ở thế hệ `u32::MAX` không vào danh sách
+  trống, nên lần cấp sau có thể mở ô mới: `retained::tests::slot_at_max_generation_retires_instead_of_wrapping`).
 - **Phát hiện widget bị gỡ bằng dấu `seen`** (số lần áp) thay cho `HashSet` của cả cây; cha bị đặt lại tra bằng chỉ số cha
   (`ResolvedTree::parents`) thay cho `WidgetId::parent()` (cấp phát một đường dẫn cho mỗi nút ở bản cũ). Bộ đệm tra cứu
   dùng lại giữa các lần áp.
