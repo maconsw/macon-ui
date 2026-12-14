@@ -69,6 +69,11 @@ pub struct PaintInput<'a> {
     /// Khung đã vẽ của các ô nhập văn bản (gốc chữ đã cuộn, vùng chọn, con trỏ), do `UiApp` dựng ngay trước khi vẽ bằng
     /// `CaretMetrics` của host. `None` (gọi [`paint`] trực tiếp): ô vẽ chữ từ đầu vùng nội dung, không con trỏ.
     pub(crate) text_frames: Option<&'a TextFrames>,
+    /// Số đo chữ thật và hình học đã tính của các hàng danh sách thấy được (`list::RowTexts`), do `UiApp` điền ngay
+    /// trước khi vẽ. Hai vai trò: bề rộng **quyết định** (giữ hay cắt chữ, mép đặt theo bề rộng chữ) là bề rộng liền chuỗi
+    /// `UiHost::measure_text` của chính chuỗi sẽ vẽ; bảng vị trí con trỏ (`CaretMetrics` của host, như ô nhập) chỉ đề
+    /// xuất chỗ cắt. `None` (gọi [`paint`] trực tiếp, không có host để đo): hàng đo chữ danh nghĩa.
+    pub(crate) row_texts: Option<&'a list::RowTexts>,
     /// Khung đã vẽ của các ô nhiều dòng (`TextArea`), như `text_frames`. `None`: ô vẽ chữ hiển thị mỗi đoạn một dòng.
     pub(crate) area_frames: Option<&'a AreaFrames>,
 }
@@ -83,6 +88,7 @@ impl<'a> PaintInput<'a> {
             window_focused: true,
             text_generation: 0,
             text_frames: None,
+            row_texts: None,
             area_frames: None,
         }
     }
@@ -91,6 +97,13 @@ impl<'a> PaintInput<'a> {
     #[must_use]
     pub(crate) fn with_text_frames(mut self, frames: &'a TextFrames) -> Self {
         self.text_frames = Some(frames);
+        self
+    }
+
+    /// Số đo chữ của các hàng danh sách (`UiApp`).
+    #[must_use]
+    pub(crate) fn with_row_texts(mut self, texts: &'a list::RowTexts) -> Self {
+        self.row_texts = Some(texts);
         self
     }
 
@@ -297,7 +310,7 @@ pub(crate) fn paint_frames<Msg>(
                 }
                 ElementKind::List => panel::paint_surface(&mut painter, &ctx, 0.0),
                 ElementKind::ListEntry(entry) => {
-                    list::paint_entry(&mut painter, &ctx, entry);
+                    list::paint_entry(&mut painter, &ctx, entry, (input.row_texts, i));
                     None
                 }
             };
@@ -356,8 +369,9 @@ enum Step<'e, Msg> {
     },
 }
 
-/// Widget này có thể phát primitive: rect có diện tích và không bị clip hết.
-fn visible(node: &LayoutNode) -> bool {
+/// Widget này có thể phát primitive: rect có diện tích và không bị clip hết (cũng là điều kiện để `UiApp` đo chữ của một
+/// hàng danh sách trước khi vẽ, `list::measure_rows`).
+pub(crate) fn visible(node: &LayoutNode) -> bool {
     has_area(node.rect) && node.clip.is_none_or(|clip| overlaps(node.rect, clip))
 }
 

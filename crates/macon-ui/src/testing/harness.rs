@@ -351,6 +351,13 @@ where
         &self.app
     }
 
+    /// Chỉ lượt đo hàng danh sách của một khung vẽ lại (`UiApp::measure_list_rows`, đúng hàm mà `redraw` gọi), không vẽ:
+    /// để đo hiệu năng của riêng lượt đó (test trong crate).
+    #[cfg(test)]
+    pub(crate) fn measure_list_rows(&mut self) {
+        self.app.measure_list_rows(&mut self.host);
+    }
+
     /// Layout của khung đã dựng gần nhất.
     pub fn layout(&self) -> &LayoutTree {
         self.app.layout()
