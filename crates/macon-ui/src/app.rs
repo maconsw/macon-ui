@@ -1413,6 +1413,12 @@ where
         &self.frames
     }
 
+    /// Khung đã chốt của các ô nhiều dòng ở lần vẽ cuối (test trong crate).
+    #[cfg(test)]
+    pub(crate) fn area_frames(&self) -> &AreaFrames {
+        &self.area_frames
+    }
+
     /// Kết quả `paint` thành danh sách để `draw`. Lỗi `paint` ghi vào `last_error` và cho **danh sách rỗng**:
     /// không có danh sách tốt cuối để giữ, vì `rebuild` đã chốt cây và runtime mới trước khi `paint` chạy (khác
     /// lỗi ở `view`/`reconcile`/`layout`, nơi `rebuild` giữ nguyên trạng thái tốt). Chạm tới qua API công khai: painter

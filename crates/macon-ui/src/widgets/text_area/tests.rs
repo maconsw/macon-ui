@@ -437,3 +437,196 @@ fn typing_a_character_measures_and_wraps_exactly_one_paragraph() {
     }
     assert!(h.app().value.starts_with("xệ y"));
 }
+
+/// Bản đo cho mỗi lần đo một bề rộng ký tự khác (3 tới 15 dp): cùng một đoạn đo hai lần ra hai số dòng mềm khác nhau, nên
+/// không phép tính nào của khung dựa được vào chuyện hai lần đo trùng nhau.
+struct Shifting(u32);
+
+impl CaretMetrics for Shifting {
+    fn caret_positions(&mut self, text: &str, _style: &TextStyle, stops: &[usize]) -> Vec<f32> {
+        self.0 = self.0.wrapping_add(1);
+        let k = 3.0 + (self.0 % 7) as f32 * 2.0;
+        stops
+            .iter()
+            .map(|&b| text[..b].chars().count() as f32 * k)
+            .collect()
+    }
+}
+
+/// Khung đã chốt của ô thử là **một thế hệ**: bảng dòng, tổng, độ lệch cuộn tối đa, các dòng đã vẽ và hộp con trỏ đều
+/// suy từ chính bảng đoạn của khung; `revealed`: lần thao tác vừa rồi đổi con trỏ hay chuỗi, nên con trỏ phải nằm trong
+/// vùng nhìn.
+fn assert_one_generation(h: &Harness<Doc>, revealed: bool, ctx: &dyn Fn() -> String) {
+    let frames: Vec<_> = h.ui_app().area_frames().iter().collect();
+    assert_eq!(frames.len(), 1, "một khung\n{}", ctx());
+    let (id, f) = frames[0];
+    assert_eq!(f.first_line.len(), f.paras.len() + 1, "{}", ctx());
+    assert_eq!(f.first_line[0], 0, "{}", ctx());
+    for (i, p) in f.paras.iter().enumerate() {
+        assert_eq!(
+            f.first_line[i + 1] - f.first_line[i],
+            p.lines(),
+            "bảng dòng của đoạn {i} không cùng thế hệ với bố cục của nó\n{}",
+            ctx()
+        );
+    }
+    let total = f.total_lines();
+    let view_h = f.clip.size.height;
+    assert_eq!(
+        f.max_scroll_y,
+        (total as f32 * f.line_h - view_h).max(0.0),
+        "{}",
+        ctx()
+    );
+    assert!(
+        (0.0..=f.max_scroll_y).contains(&f.scroll_y),
+        "độ lệch {} ngoài [0, {}]\n{}",
+        f.scroll_y,
+        f.max_scroll_y,
+        ctx()
+    );
+    // Dòng đã vẽ: đúng các dòng của vùng nhìn ± đệm (theo độ lệch của khung) mà đoạn đã đo, theo thứ tự, mỗi dòng đúng
+    // vùng byte của bảng.
+    let lo = ((f.scroll_y / f.line_h).floor() as usize).saturating_sub(PAD_LINES);
+    let hi = (((f.scroll_y + view_h) / f.line_h).ceil() as usize + PAD_LINES).min(total);
+    let want: Vec<(usize, Range<usize>)> = (lo..hi.max(lo))
+        .filter_map(|line| f.line_bounds(line).map(|(s, e, _)| (line, s..e)))
+        .collect();
+    let got: Vec<(usize, Range<usize>)> = f
+        .painted
+        .iter()
+        .map(|p| (p.line, p.range.clone()))
+        .collect();
+    assert_eq!(got, want, "dòng đã vẽ\n{}", ctx());
+    let edit = h
+        .ui_app()
+        .runtime()
+        .state(id)
+        .and_then(|s| s.edit.clone())
+        .expect("state soạn thảo");
+    let caret = f.caret.expect("ô đang focus có hộp con trỏ");
+    let c = edit.caret();
+    let lines = [f.locate(c, false).0, f.locate(c, true).0];
+    assert!(
+        lines.iter().any(|&k| f.line_y(k) == caret.origin.y),
+        "hộp con trỏ y={} không ở dòng {lines:?} của bảng\n{}",
+        caret.origin.y,
+        ctx()
+    );
+    if revealed {
+        let (top, bottom) = (f.clip.origin.y, f.clip.origin.y + view_h);
+        assert!(
+            caret.origin.y >= top - 1.0 && caret.origin.y + caret.size.height <= bottom + 1.0,
+            "con trỏ {caret:?} ngoài vùng nhìn {top}..{bottom}\n{}",
+            ctx()
+        );
+    }
+}
+
+#[allow(clippy::field_reassign_with_default)]
+fn chord(h: &mut Harness<Doc>, k: NamedKey, ctrl: bool) {
+    let mut m = Modifiers::default();
+    m.ctrl = ctrl;
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        h.send(PlatformEvent::key(Key::Named(k), state, false, m));
+    }
+}
+
+/// Phiên ngẫu nhiên trên tài liệu nhiều đoạn với bản đo [`Shifting`]; sau mỗi thao tác khung đã chốt là một thế hệ.
+/// Trả số khung đã dừng ở trần vòng đo.
+fn random_generation_sessions(cap: usize, seeds: Range<u64>) -> usize {
+    const UNITS: &[&str] = &["a", "b", "W", " ", "ệ", "e\u{301}", "👩\u{200d}💻"];
+    ROUND_CAP.with(|c| c.set(cap));
+    ROUND_CAP_HITS.with(|n| n.set(0));
+    for seed in seeds {
+        let mut rng = Rng(0x5E7_0000 + seed);
+        let n = 20 + rng.below(100);
+        let doc: Vec<String> = (0..n)
+            .map(|_| {
+                (0..rng.below(80))
+                    .map(|_| rng.pick(UNITS))
+                    .collect::<String>()
+            })
+            .collect();
+        let mut h = Harness::builder(
+            Doc {
+                value: doc.join("\n"),
+            },
+            Size::new(400.0, 300.0),
+        )
+        .caret_metrics(Shifting(seed as u32))
+        .start();
+        h.key(NamedKey::Tab);
+        let id = WidgetId::from_keys(["doc"]);
+        assert_eq!(h.focused(), Some(id.clone()));
+        let mut log = vec![format!("cap {cap} seed {seed} paragraphs {n}")];
+        let now = |h: &Harness<Doc>| {
+            h.ui_app()
+                .runtime()
+                .state(&id)
+                .and_then(|s| s.edit.as_ref())
+                .map(|e| (e.caret(), e.text().to_owned()))
+        };
+        assert_one_generation(&h, true, &|| log.join("\n"));
+        for _ in 0..40 {
+            let before = now(&h);
+            let r = h.rect_of(&id).expect("ô");
+            let keys = [
+                (NamedKey::Home, true),
+                (NamedKey::End, true),
+                (NamedKey::PageUp, false),
+                (NamedKey::PageDown, false),
+                (NamedKey::ArrowUp, false),
+                (NamedKey::ArrowDown, false),
+                (NamedKey::Enter, false),
+            ];
+            match rng.below(10) {
+                i @ 0..=6 => {
+                    let (k, ctrl) = keys[i];
+                    log.push(format!("key {k:?} ctrl={ctrl}"));
+                    chord(&mut h, k, ctrl);
+                }
+                7 => {
+                    let u = rng.pick(UNITS);
+                    log.push(format!("type {u:?}"));
+                    h.type_text(u);
+                }
+                8 => {
+                    let lines = rng.below(40) as f32 - 20.0;
+                    log.push(format!("wheel {lines}"));
+                    let mid = Point::new(
+                        r.origin.x + r.size.width / 2.0,
+                        r.origin.y + r.size.height / 2.0,
+                    );
+                    h.scroll_at(mid, lines);
+                }
+                _ => {
+                    let x = r.origin.x + rng.below(r.size.width as usize) as f32;
+                    let y = r.origin.y + rng.below(r.size.height as usize) as f32;
+                    log.push(format!("press {x} {y}"));
+                    h.click_at(Point::new(x, y));
+                }
+            }
+            let revealed = now(&h) != before;
+            assert_one_generation(&h, revealed, &|| log.join("\n"));
+        }
+    }
+    ROUND_CAP.with(|c| c.set(MAX_ROUNDS));
+    ROUND_CAP_HITS.with(std::cell::Cell::get)
+}
+
+#[test]
+fn a_frame_stopped_at_the_round_cap_is_one_generation() {
+    // Trần 0: dừng trước mọi vòng đo, khi vùng nhìn còn đoạn chưa đo (nhánh trần thật sự chạy). Trần 1..3: dừng ngay sau
+    // vòng đo làm các đoạn đổi chiều cao; khung vẫn phải suy mọi thứ từ bảng đoạn hiện tại (bắt bản "dùng hình học tính
+    // trước lần đo cuối").
+    assert!(
+        random_generation_sessions(0, 0..12) > 0,
+        "trần 0: phiên thử phải chạm nhánh trần"
+    );
+    for cap in [1, 2, 3] {
+        random_generation_sessions(cap, 0..12);
+    }
+    // Trần thật: phiên thử không chạm trần (vòng đo hội tụ).
+    assert_eq!(random_generation_sessions(MAX_ROUNDS, 0..12), 0);
+}

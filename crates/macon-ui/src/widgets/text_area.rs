@@ -708,6 +708,27 @@ fn preedit_targets(
 /// Số dòng đệm được đo và vẽ ở mỗi phía của vùng nhìn.
 const PAD_LINES: usize = 3;
 
+/// Trần số vòng đo của một khung: lưới an toàn (mỗi vòng chưa dừng đo ít nhất một đoạn mới, mỗi đoạn đo tối đa một lần
+/// mỗi khung, nên vòng lặp luôn dừng; trần chỉ chặn chi phí).
+const MAX_ROUNDS: usize = 64;
+
+#[cfg(test)]
+thread_local! {
+    /// Trần vòng đo của luồng test này (test hạ nó để chạm nhánh trần) và số khung đã dừng ở trần.
+    static ROUND_CAP: std::cell::Cell<usize> = const { std::cell::Cell::new(MAX_ROUNDS) };
+    static ROUND_CAP_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(not(test))]
+const fn max_rounds() -> usize {
+    MAX_ROUNDS
+}
+
+#[cfg(test)]
+fn max_rounds() -> usize {
+    ROUND_CAP.with(std::cell::Cell::get)
+}
+
 /// Một dòng được vẽ: dòng toàn cục, vùng byte của chữ hiển thị.
 #[derive(Debug, Clone, PartialEq)]
 struct PaintLine {
@@ -990,45 +1011,35 @@ pub(crate) fn frame_of(
     let stored_y = stored(state.map(|s| s.text_scroll_y));
     let stored_x = stored(state.map(|s| s.text_scroll_x));
     let upstream = edit.is_some_and(|e| view.upstream(e.caret())) && preedit.is_none();
-    // Lặp tới khi mọi đoạn giao vùng nhìn (± đệm) đã được đo: đo một đoạn có thể đổi số dòng của nó và dời vùng nhìn.
-    let mut first_line;
-    let mut sy;
-    let mut sx;
-    let mut caret_pos;
-    let mut visible;
-    let mut rounds = 0;
-    loop {
-        first_line = Vec::with_capacity(paras.len() + 1);
+    // Hình học của khung suy từ **một** bảng đoạn (một thế hệ): bảng dòng, tổng, vị trí con trỏ, độ lệch cuộn, vùng nhìn.
+    let settle = |paras: &[Para]| -> Settled {
+        let mut first_line = Vec::with_capacity(paras.len() + 1);
         let mut total = 0;
-        for p in &paras {
+        for p in paras {
             first_line.push(total);
             total += p.lines();
         }
         first_line.push(total);
-        let frame_probe = Probe {
-            paras: &paras,
-            first_line: &first_line,
-            preedit: preedit.as_ref(),
-        };
-        caret_pos = caret_d
-            .filter(|_| focused)
-            .map(|d| frame_probe.locate(d, upstream));
-        let max_y = (total as f32 * line_h - view_h).max(0.0);
-        let content_w = if spec.wrap == Wrap::None {
-            paras
+        let caret_pos = caret_d.filter(|_| focused).map(|d| {
+            Probe {
+                paras,
+                first_line: &first_line,
+                preedit: preedit.as_ref(),
+            }
+            .locate(d, upstream)
+        });
+        let max_scroll_y = (total as f32 * line_h - view_h).max(0.0);
+        let max_x = if spec.wrap == Wrap::None {
+            let content_w = paras
                 .iter()
                 .filter_map(|p| p.layout.as_ref().map(|l| l.stops.width()))
-                .fold(0.0_f32, f32::max)
-        } else {
-            0.0
-        };
-        let max_x = if spec.wrap == Wrap::None {
+                .fold(0.0_f32, f32::max);
             (content_w + caret_w - view_w).max(0.0)
         } else {
             0.0
         };
-        sy = stored_y;
-        sx = stored_x;
+        let mut sy = stored_y;
+        let mut sx = stored_x;
         if reveal && let Some((line, x)) = caret_pos {
             let top = line as f32 * line_h;
             if top + line_h - sy > view_h {
@@ -1046,30 +1057,50 @@ pub(crate) fn frame_of(
                 }
             }
         }
-        sy = sy.clamp(0.0, max_y);
-        sx = sx.clamp(0.0, max_x);
-        let lo = ((sy / line_h).floor() as usize).saturating_sub(PAD_LINES);
-        let hi = (((sy + view_h) / line_h).ceil() as usize + PAD_LINES).min(total);
-        visible = lo..hi.max(lo);
-        let mut grew = false;
-        if !visible.is_empty() {
-            let p_lo = first_line
-                .partition_point(|&f| f <= visible.start)
-                .saturating_sub(1);
-            let p_hi = first_line
-                .partition_point(|&f| f < visible.end)
-                .saturating_sub(1)
-                .min(paras.len() - 1);
-            for i in p_lo..=p_hi {
-                grew |= measure(&mut paras, i, metrics);
+        let scroll_y = sy.clamp(0.0, max_scroll_y);
+        let scroll_x = sx.clamp(0.0, max_x);
+        let lo = ((scroll_y / line_h).floor() as usize).saturating_sub(PAD_LINES);
+        let hi = (((scroll_y + view_h) / line_h).ceil() as usize + PAD_LINES).min(total);
+        Settled {
+            first_line,
+            caret_pos,
+            scroll_x,
+            scroll_y,
+            max_scroll_y,
+            visible: lo..hi.max(lo),
+        }
+    };
+    // Đo các đoạn giao vùng nhìn (± đệm) còn chưa đo rồi suy lại hình học, tới khi không còn đoạn nào phải đo (đo một đoạn
+    // có thể đổi số dòng của nó và dời vùng nhìn) hay tới trần vòng. Mọi đường ra đều trả hình học suy **sau** lần đo cuối,
+    // nên khung không thể ghép bảng dòng cũ với bảng đoạn vừa đổi.
+    let mut rounds = 0;
+    let settled = loop {
+        let s = settle(&paras);
+        let range = s.paras_in_view(paras.len());
+        if rounds == max_rounds() {
+            #[cfg(test)]
+            if paras[range].iter().any(|p| p.layout.is_none()) {
+                ROUND_CAP_HITS.with(|n| n.set(n.get() + 1));
             }
+            break s;
         }
         rounds += 1;
-        if !grew || rounds >= 64 {
-            break;
+        let mut grew = false;
+        for i in range {
+            grew |= measure(&mut paras, i, metrics);
         }
-    }
-    let total = *first_line.last().unwrap_or(&1);
+        if !grew {
+            break s;
+        }
+    };
+    let Settled {
+        first_line,
+        caret_pos,
+        scroll_x: sx,
+        scroll_y: sy,
+        max_scroll_y,
+        visible,
+    } = settled;
     let targets = match &preedit {
         Some((span, p)) => {
             let para = &paras[*p];
@@ -1118,7 +1149,7 @@ pub(crate) fn frame_of(
         scale: input.scale,
         scroll_x: sx,
         scroll_y: sy,
-        max_scroll_y: (total as f32 * line_h - view_h).max(0.0),
+        max_scroll_y,
         page_lines: ((view_h / line_h).floor() as usize).max(1),
         painted: Vec::new(),
         clip: node.clip.map_or(content, |c| intersect(c, content)),
@@ -1153,6 +1184,36 @@ pub(crate) fn frame_of(
         }
     }
     Some(frame)
+}
+
+/// Hình học của một khung suy **một lần** từ một bảng đoạn (một thế hệ): bảng dòng, vị trí con trỏ, độ lệch cuộn và vùng
+/// nhìn (dòng toàn cục, ± đệm). Khung lấy mọi giá trị này từ cùng một `Settled`.
+struct Settled {
+    first_line: Vec<usize>,
+    caret_pos: Option<(usize, f32)>,
+    scroll_x: f32,
+    scroll_y: f32,
+    max_scroll_y: f32,
+    visible: Range<usize>,
+}
+
+impl Settled {
+    /// Chỉ số các đoạn giao vùng nhìn (rỗng khi vùng nhìn rỗng); `n` là số đoạn.
+    fn paras_in_view(&self, n: usize) -> Range<usize> {
+        if self.visible.is_empty() {
+            return 0..0;
+        }
+        let lo = self
+            .first_line
+            .partition_point(|&f| f <= self.visible.start)
+            .saturating_sub(1);
+        let hi = self
+            .first_line
+            .partition_point(|&f| f < self.visible.end)
+            .saturating_sub(1)
+            .min(n - 1);
+        lo..hi + 1
+    }
 }
 
 /// Phần của khung đủ để tìm vị trí trong lúc dựng (trước khi khung có đủ trường).
