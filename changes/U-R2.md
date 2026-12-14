@@ -176,6 +176,10 @@ Mutation M18–M22 (dưới) đưa lại từng nguồn chưa chốt và đều 
 | Nguồn vẽ của khung vùng (`TextArea`) thuộc **chính** khung vẽ nó; state ghi sau vẽ là mốc (u-r2-ta) | `invalidation_model::area_frame_sources_mark_the_frame_that_paints_them`, ô `TextArea` ba dòng (cột: ô, nút, canvas), mỗi khung qua oracle (`check`), mỗi bước: đúng **một** lần chép mốc (`painted_copies`), chỉ ô có bit và có `PAINT`, khung kế rỗng (`exact_none`). Bước: gõ 12 dòng (độ lệch dọc > 0); ↑ ×11 (khung đưa con trỏ vào tầm nhìn, độ lệch về 0); con lăn xuống (độ lệch ghi **trước** chốt bit: vẫn một lần chép); ô 13 dòng (số dòng chỉ cho `LAYOUT`, độ lệch kẹp về 0 **chỉ** trong khung vùng: `PAINT` đến từ `AreaFrame::differs_outside_state`, lần ghi sau vẽ là mục duy nhất); hai nhịp nháy (`PAINT` chỉ trên ô, không chép mốc). `state_written_after_the_seal_becomes_the_painted_baseline` (mức runtime, từng setter `set_text_scroll_x`/`_y`, `set_area_caret`): ghi sau chốt bit → khung kế `NONE`, một lần chép; ghi trước chốt bit → `PAINT`, `discard_painted` → khung sau vẫn `PAINT`; ghi trước **và** sau chốt bit trong một khung → một lần chép. `debug_assert` trong `commit_painted`/`discard_painted` bắt mục trùng ở mọi test |
 | Vẽ lỗi xoá khung vùng; layout cũ không chốt (u-r2-ta) | `a_failed_paint_drops_the_painted_area_frames`; `an_area_drawn_from_a_stale_layout_commits_no_baseline` (`Wrap::None`, sáu dòng: viewport hỏng → con lăn và ↑ ×4 trên cây dự phòng (độ lệch đổi, khung vùng trên layout cũ) → trở về: `FRESH` mọi nút, khung kế rỗng; mọi khung kể cả khung dự phòng qua oracle) |
 | Fuzz ô nhiều dòng (u-r2-ta) | `invalidation_model::area_bits_cover_the_minimal_bits_of_random_edits`: 24 seed × 30 bước, cây cố định (ô `TextArea` với `Wrap` ngẫu nhiên, nút, canvas), mỗi bước một nhóm: gõ (kể cả chữ dài để ngắt dòng, `é`), Enter, phím con trỏ (↑ ↓ ← → Home End PageUp PageDown, 1–3 lần), con lăn trên ô, nhịp nháy, số dòng, bề rộng, Tab, focus cửa sổ, viewport, viewport bị từ chối (0–2 khung dự phòng kèm con lăn/phím/gõ, rồi trở về: assert `FRESH` mọi nút), dựng lại cây y hệt, chỉ vẽ; mọi khung qua oracle (a), (a'); **sau mỗi bước** một khung chỉ vẽ phải rỗng chính xác (bắt bit muộn của state ghi sau vẽ). Lần chạy ghi: 1.528 khung; mọi nhóm có sự kiện đều có khung có bit (assert): gõ 80/114, Enter 36/50, con trỏ 46/88, con lăn 21/59, nháy 18/42, số dòng 58/58, bề rộng 62/62, focus 23/54, focus cửa sổ 56/56, viewport 60/60, viewport bị từ chối 111/128; noop 0/22, chỉ vẽ 0/15 |
+| Đời mới mang **đúng** `FRESH` (Codex u-r2-r5 #1) | `check` (mọi khung của mọi test qua oracle, cả hai fuzz): nút mới hay bị đặt lại có bit bằng `FRESH`, không chỉ chứa `STRUCTURE` như (a), (a'). Trước khi sửa: N11 (đời mới chỉ `STRUCTURE`) qua được fuzz (đã chạy, xanh) |
+| Chuỗi sự kiện của fuzz không phụ thuộc bit (Codex u-r2-r5 #2) | (b) lấy mẫu bằng RNG riêng sinh từ (seed, bước, khung) (`drop_seed`). `invalidation_model::drop_sampling_keeps_the_event_sequence`: bốn seed chạy hai lần, lần hai (b) nhận `FRESH` trên mọi nút (như một bộ phân loại đánh dấu nhiều nút hơn; assert lần đó rút mẫu nhiều hơn): chuỗi sự kiện (nhãn, cây mô tả, theme, viewport, tỉ lệ, cỡ chữ, sự kiện nền tảng của từng khung) bằng nhau từng mục. Đổi RNG làm đổi chuỗi sự kiện của 60 seed so với các lần chạy trước: lần chạy ghi 2.738 khung (trước: 2.734), 2 khung trở về đổi hình học; (b): `PAINT` lệch 940/3.097, `LAYOUT` 323/3.279, `STRUCTURE` bắt buộc 379/379 (đời mới 305/305, cha có con đổi 74/74), loại "khác" 0/687 |
+| Độ lệch ngang của khung vùng thuộc **chính** khung vẽ nó (Codex u-r2-r5 #3) | `invalidation_model::area_horizontal_scroll_marks_the_frame_that_paints_it`: ô `Wrap::None` rộng 200, gõ một dòng 30 ký tự: độ lệch ngang > 0 (dọc 0); ô rộng 300: độ lệch ngang kẹp về 0, chỉ ô có bit và có `PAINT` ngay khung đó (state không đổi lúc chốt bit: `PAINT` chỉ đến từ phép so `scroll_x`), một lần chép mốc, khung kế rỗng; mỗi khung qua oracle. Trước khi sửa: N10 sống (đã chạy, xanh) |
+| Vết vẽ của oracle chỉ ghi khi cần (Codex u-r2-r5 #6) | `paint::tests::only_paint_traced_records_a_trace`: `paint_frames` không ghi lệnh nào vào vết (bộ đếm theo luồng, `cfg(test)`), `paint_traced` ghi đúng một lần mỗi lệnh của vết, hai đường cùng danh sách vẽ |
 | Vẽ lỗi xoá khung chữ đã vẽ (Codex u-r2-r3 #3) | `invalidation_model::a_failed_paint_drops_the_painted_text_frames`: ô nhập (đã gõ, độ lệch cuộn > 0) trên canvas; canvas làm vẽ lỗi (`PaintError`, danh sách rỗng tới host): `UiApp::text_frames` rỗng ở chính lần lỗi; phục hồi: khung của ô có lại, `FRESH` ×3; khung kế rỗng (oracle, `exact_none`). Hành vi đã đúng trước vòng này (test xanh ngay); test đỏ dưới mutation M27 |
 
 ### Oracle: độc lập tới đâu (giới hạn)
@@ -197,7 +201,7 @@ Mutation M18–M22 (dưới) đưa lại từng nguồn chưa chốt và đều 
   lại của oracle vẽ `TextArea` không khung (mỗi đoạn một dòng, không con trỏ) và khác danh sách đã gửi host; mọi ca có ô
   nhiều dòng sẽ dừng ở assert "vết vẽ khác khung đã vẽ" (merge chỉ thêm khung vùng vào `paint_tree`).
 
-## Mutation (M1–M34, N1–N9: 42 bị giết, M30 sống vì tương đương)
+## Mutation (M1–M34, N1–N13: 46 bị giết, M30 sống vì tương đương)
 
 Áp từng mutation bằng script trên **bản sao ngoài worktree** (không commit), chạy `cargo test -p macon-ui --lib --
 invalidation_model retained_model` và `--test invalidation_counts` trên home1. Riêng test fuzz giết cả 10.
@@ -330,6 +334,26 @@ lần chép: phép đoán `state != painted` của `set_text_scroll_x` cũ ghi t
 của con lăn và `text_area::respond` nếu `set_text_scroll_y`/`set_area_caret` dùng cùng phép đoán); fuzz ô nhiều dòng đỏ ở
 seed 0 bước 19 (nhịp nháy: "lệnh vẽ đổi, hình học không đổi, thiếu PAINT" trên ô). `a_failed_paint_drops_the_painted_area_frames`
 và `an_area_drawn_from_a_stale_layout…` xanh ngay (đường lỗi đã đúng sau merge; chúng giết N3, N7–N9).
+
+### Chạy lại M1–M34, N1–N9 và mutation mới (Codex u-r2-r5)
+
+`mutate.py` thêm N10–N13 (mẫu cũ không đổi: cả 47 khớp đúng một chỗ, kiểm trước bằng script đếm chỉ đọc), `run.sh` thêm
+`paint::tests` vào bộ lọc; bản sao `git archive` ngoài worktree của mã `143c3b0`, trên home1. Bản gốc trước và sau loạt
+chạy: 32 + 1 test xanh. M1–M34, N1–N9: 42 **bị giết**, mỗi cái bởi ít nhất các test ở các bảng trên (thêm
+`area_horizontal_scroll…` ở M2, M4, M6, M14, M17, M33, M34, N2, N7, N9, và `drop_sampling…` ở phần lớn các mutation mà
+fuzz cây ngẫu nhiên bắt, vì test đó chạy `check` trên bốn seed); M30 sống (tương đương, như trên). Mới:
+
+| Mutation | Test đỏ |
+|---|---|
+| N10 (#3) `AreaFrame::differs_outside_state` bỏ riêng độ lệch ngang (`scroll_x`) | `area_horizontal_scroll_marks_the_frame_that_paints_it` (bước "ô rộng hơn": ô chỉ `LAYOUT`) |
+| N11 (#1) đời mới chỉ mang `STRUCTURE` (`new_node`: `bits: Invalidation::STRUCTURE`) | fuzz cây ngẫu nhiên, `drop_sampling…`, ca tính tay, 10k |
+| N12 (#2, test) (b) lấy mẫu bằng `rng` của bộ sinh sự kiện thay vì RNG riêng của khung | `drop_sampling_keeps_the_event_sequence` |
+| N13 (#6) `paint_frames` dựng painter có ghi vết (`Painter::traced`) | `paint::tests::only_paint_traced_records_a_trace` (bản build không `cfg(test)` của `--test invalidation_counts` không biên dịch được vì `traced` chỉ có khi test: lỗi của chính mutation) |
+
+Bằng chứng "lọt trước khi sửa": N10 và N11 áp lên bản sao của `e595da5` (trước vòng này), cùng bộ lọc lib: N10 **sống**
+(29/29 xanh: ca tích hợp cũ chỉ đổi độ lệch dọc); N11 chỉ bị `hand_computed_bits_match_the_adr_table` bắt, fuzz và mọi ca
+qua oracle xanh (oracle chỉ đòi `STRUCTURE` ở đời mới). Sau vòng này N11 bị fuzz bắt qua phép kiểm `FRESH` chính xác của
+`check`. N12 không áp được lên `e595da5` (chưa có RNG riêng); đó là chính lỗi cần sửa.
 
 ## Số đo (ngân sách: classify không làm chậm dựng lại cây không đổi quá 10%)
 
@@ -503,6 +527,12 @@ Cách đo lại (máy không có tiến trình nặng khác; ghi `cat /proc/load
 - `WidgetState` so bằng `PartialEq` dẫn xuất: một `f32` `NaN` trong state (ví dụ `AreaCaret::goal_x` nếu bản đo của host
   trả `NaN`) làm state khác mốc mãi, nên ô mang `PAINT` và một lần chép mỗi khung (siêu tập, không sai). Chưa kiểm đường nào
   đưa `NaN` vào đó; độ lệch cuộn thì khung luôn kẹp về giá trị hữu hạn.
+- Các commit sửa theo Codex u-r2-r5: gate đầy đủ (fmt, clippy, rustdoc `-D warnings`, `check_boundaries.py`, build
+  examples, `cargo test --workspace`, không skip) chạy trên mã của `143c3b0` (commit sau chỉ sửa ghi chú này); mutation
+  trên cùng mã. Các commit mã trung gian (`c09f411`, `f23f338`, `b2948a7`) không được kiểm riêng; `clippy -p macon-ui` và
+  các test `invalidation_model`, `retained_model`, `paint::tests` chạy một lần trên `143c3b0` trước loạt mutation.
+- Thay đổi mã duy nhất của vòng u-r2-r5 nằm trong `cfg(test)` (`Painter::trace` thành `Option`, chỉ `paint_traced` bật):
+  không đổi kết quả vẽ (test so danh sách của hai đường; golden không đổi).
 - Các commit tích hợp `TextArea` (u-r2-ta): gate đầy đủ (fmt, clippy, rustdoc `-D warnings`, `check_boundaries.py`, build
   examples, `cargo test --workspace`, không skip) chạy trên `cb12179` và trên commit cuối (chỉ khác ghi chú này); mutation
   trên mã của `d38fa78` (giống mã của hai commit đó). Hai commit mã trung gian (`e0a9f90`, `7a32bd4`) không được biên dịch
