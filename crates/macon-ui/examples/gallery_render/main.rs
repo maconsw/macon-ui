@@ -21,8 +21,8 @@
 //!   fallback for icon glyphs Be Vietnam Pro lacks), never system fonts, so shaping does not depend on the machine.
 //!   A scene that draws a glyph no bundled font has fails the run.
 //! - **Determinism.** Same inputs, same bytes: no timestamps, fixed order, fixed fonts, software adapter. `--check` renders
-//!   everything a second time with a fresh renderer and text system and fails unless the second renderer got the same
-//!   adapter, every PNG is byte-identical and every scene verified the same state. Different software rasterisers
+//!   everything a second time with a fresh renderer and text system and fails unless the second renderer reports the
+//!   same adapter name, every PNG is byte-identical and every scene verified the same state. Different software rasterisers
 //!   (lavapipe vs WARP) are not promised to agree, so the run refuses any adapter other than llvmpipe (lavapipe) unless
 //!   `--any-adapter` is given.
 //! - **Publishing.** Nothing is written to `--out` until the whole result (images, `--check`, manifest) is complete: the
@@ -1331,13 +1331,15 @@ fn accept_adapter(adapter: &str, any_adapter: bool) -> Result<(), String> {
     }
 }
 
-/// `--check`'s second renderer must have the adapter of the first.
+/// `--check`'s second renderer must report the adapter name of the first. Only the name is compared: the engine exposes
+/// nothing else about the adapter, so two adapters or drivers with one name are not told apart (the PNG bytes are
+/// still compared on their own).
 fn same_adapter(first: &str, second: &str) -> Result<(), String> {
     if first == second {
         Ok(())
     } else {
         Err(format!(
-            "--check: second pass got adapter {second:?}, first pass {first:?}"
+            "--check: second pass got an adapter named {second:?}, first pass {first:?}"
         ))
     }
 }
@@ -1386,8 +1388,8 @@ fn build(
         let scratch = dir.join(".check");
         std::fs::create_dir(&scratch).map_err(|e| format!("create scratch: {e}"))?;
         let mut fresh = new_renderer()?;
-        // The second pass must run on the same adapter, read from its own renderer: comparing bytes across two
-        // different rasterisers would not check determinism on one backend.
+        // The second pass must report the same adapter name, read from its own renderer: comparing bytes across two
+        // different rasterisers would not check determinism on one backend. Only the name is known (`same_adapter`).
         let again_adapter = fresh.adapter_name().to_owned();
         same_adapter(&adapter, &again_adapter)?;
         let again = render_all(&mut fresh, &scratch)?;
@@ -1609,7 +1611,7 @@ mod tests {
             "Microsoft Basic Render Driver",
         )
         .unwrap_err();
-        assert!(err.contains("second pass got adapter"), "{err}");
+        assert!(err.contains("second pass got an adapter named"), "{err}");
     }
 
     /// A fresh, empty directory for one test; `out` inside it does not exist yet.

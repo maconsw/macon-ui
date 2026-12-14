@@ -11,8 +11,8 @@ cargo run --example gallery_render --locked -- --out gallery-out --ui-rev <git s
 
 - `--out <dir>`: thư mục ra (phải rỗng hoặc chưa có, để không có ảnh cũ nằm cạnh manifest). Ghi **tất cả hoặc không
   gì**, xem "Công bố" dưới.
-- `--check`: vẽ lại toàn bộ bằng bộ vẽ và hệ thống chữ mới, lỗi nếu adapter khác, có PNG nào khác byte hoặc trạng thái đã
-  kiểm khác.
+- `--check`: vẽ lại toàn bộ bằng bộ vẽ và hệ thống chữ mới, lỗi nếu **tên** adapter khác, có PNG nào khác byte hoặc
+  trạng thái đã kiểm khác.
 - `--ui-rev` (**bắt buộc**): revision của macon-ui ghi vào manifest, xem quy tắc dưới.
 - `--any-adapter`: chấp nhận adapter khác llvmpipe (mặc định từ chối, vì hai bộ vẽ phần mềm khác nhau không hứa cùng pixel).
 
@@ -100,7 +100,9 @@ Cpu)`. Loại này đúng với **mọi** adapter mà lần chạy nhận, kể 
 engine xin adapter với `force_fallback_adapter`, và wgpu-core 31.0.1 (`Instance::request_adapter`, `instance.rs`) khi đó
 chỉ giữ adapter có `device_type == Cpu`, nên không thể chọn adapter phần cứng. API công khai của engine không trả loại
 thiết bị, nên loại được suy ra từ chính cách xin adapter, còn tên thì đọc thật. `--check` đọc tên adapter của **bộ vẽ
-thứ hai** và lỗi nếu khác lượt đầu (trước đây lượt hai không đọc adapter của nó). Không ghi đường dẫn máy, tên người dùng
+thứ hai** và lỗi nếu khác lượt đầu (trước đây lượt hai không đọc adapter của nó). Chỉ so **tên**: engine không cho biết
+gì khác về adapter, nên hai adapter hay driver cùng tên không phân biệt được; phần so byte PNG vẫn chạy độc lập. Tên đó
+cũng là trường `adapter` đã có trong manifest. Không ghi đường dẫn máy, tên người dùng
 hay số đo thời gian (thời gian chỉ in ra stderr).
 
 ## Kết quả trên home1
