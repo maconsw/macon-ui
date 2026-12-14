@@ -777,6 +777,8 @@ struct Drops {
     needed: [usize; 3],
     /// Lần bỏ `STRUCTURE` theo nút mang nó: `[đời mới, giữ đời mà danh sách con đổi, khác]`, mỗi ô (thử, lệch).
     structure: [(usize, usize); 3],
+    /// Số lần rút mẫu (nút bị loại khi có nhiều nút mang bit hơn `limit`).
+    sampled: usize,
 }
 
 const DROPPED: [Invalidation; 3] = [PAINT, LAYOUT, STRUCTURE];
@@ -788,6 +790,7 @@ impl Drops {
         let mut holders: Vec<usize> = (0..bits.len()).filter(|&i| !bits[i].is_empty()).collect();
         while holders.len() > limit {
             holders.swap_remove(rng.below(holders.len()));
+            self.sampled += 1;
         }
         for i in holders {
             for (k, &b) in DROPPED.iter().enumerate() {
@@ -880,14 +883,32 @@ fn target(app: &UiApp<App>, tag: &str, rng: &mut Rng) -> Point {
 /// Nhãn của đột biến "viewport bị từ chối rồi trở về" trong fuzz.
 const STALE: &str = "viewport bị từ chối";
 
-#[test]
-fn generated_bits_cover_the_minimal_bits_of_random_mutations() {
-    let mut drops = Drops::default();
-    let mut seen: HashMap<&'static str, (usize, usize)> = HashMap::new();
-    let mut frames = 0usize;
-    // Khung trở về sau viewport bị từ chối mà hình học đổi (ca của Codex u-r2-r4 #1).
-    let mut moved_on_return = 0usize;
-    for seed in 0..60u64 {
+/// Seed của RNG lấy mẫu (b) ở khung `k` của bước `step` (seed của fuzz `seed`): chỉ phụ thuộc vị trí của khung, không
+/// phụ thuộc bit.
+fn drop_seed(seed: u64, step: usize, k: usize) -> u64 {
+    0xD20B_0000_0000_0000 ^ (seed << 32) ^ ((step as u64) << 8) ^ k as u64
+}
+
+/// Đếm của fuzz cây ngẫu nhiên, gom qua các seed.
+#[derive(Default)]
+struct Fuzz {
+    drops: Drops,
+    seen: HashMap<&'static str, (usize, usize)>,
+    frames: usize,
+    /// Khung trở về sau viewport bị từ chối mà hình học đổi (ca của Codex u-r2-r4 #1).
+    moved_on_return: usize,
+    /// Ghi chuỗi sự kiện đã sinh vào `events` (mỗi bước: nhãn, cây mô tả, theme, viewport, tỉ lệ, cỡ chữ; mỗi khung: sự
+    /// kiện nền tảng).
+    record: bool,
+    events: Vec<String>,
+    /// (b) nhận `FRESH` trên mọi nút thay cho bit thật: như một bộ phân loại đánh dấu nhiều nút hơn (chỉ test
+    /// `drop_sampling_keeps_the_event_sequence`; `check` vẫn nhận bit thật).
+    pad_drops: bool,
+}
+
+impl Fuzz {
+    /// Một seed: cây ngẫu nhiên, 40 bước đột biến, mỗi khung qua `check` và (b).
+    fn seed(&mut self, seed: u64) {
         let mut rng = Rng(7_000 + seed);
         let mut spec = Spec::random(&mut rng, 0);
         let mut dark = false;
@@ -1040,8 +1061,17 @@ fn generated_bits_cover_the_minimal_bits_of_random_mutations() {
                     "redraw"
                 }
             };
+            if self.record {
+                self.events.push(format!(
+                    "bước {step} ({label}): {spec:?}, tối {dark}, cỡ {size:?}, tỉ lệ {scale}, chữ {advance}"
+                ));
+            }
             let last = batches.len() - 1;
             for (k, (events, exact_none)) in batches.into_iter().enumerate() {
+                if self.record {
+                    self.events
+                        .push(format!("bước {step} khung {k}: {events:?}"));
+                }
                 for event in events {
                     app.handle(event, &mut host);
                 }
@@ -1059,18 +1089,44 @@ fn generated_bits_cover_the_minimal_bits_of_random_mutations() {
                         .iter()
                         .any(|x| f0.old_of(x).is_some_and(|old| old.geometry != x.geometry))
                 {
-                    moved_on_return += 1;
+                    self.moved_on_return += 1;
                 }
-                drops.run(&f0, &f1, &mut rng, 12);
+                // (b) lấy mẫu bằng RNG **riêng** của khung (Codex u-r2-r5 #2): số lần rút phụ thuộc số nút có bit, nên
+                // dùng chung `rng` thì một bộ phân loại khác (bản gốc so với mutation) làm đổi chuỗi sự kiện sau đó.
+                let mut sample = Rng(drop_seed(seed, step, k));
+                if self.pad_drops {
+                    let mut padded = f1.clone();
+                    for n in &mut padded.nodes {
+                        n.bits = FRESH;
+                    }
+                    self.drops.run(&f0, &padded, &mut sample, 12);
+                } else {
+                    self.drops.run(&f0, &f1, &mut sample, 12);
+                }
                 let changed = f1.nodes.iter().any(|n| !n.bits.is_empty());
-                let entry = seen.entry(label).or_default();
+                let entry = self.seen.entry(label).or_default();
                 entry.0 += 1;
                 entry.1 += usize::from(changed);
-                frames += 1;
+                self.frames += 1;
                 f0 = f1;
             }
         }
     }
+}
+
+#[test]
+fn generated_bits_cover_the_minimal_bits_of_random_mutations() {
+    let mut fuzz = Fuzz::default();
+    for seed in 0..60u64 {
+        fuzz.seed(seed);
+    }
+    let Fuzz {
+        drops,
+        seen,
+        frames,
+        moved_on_return,
+        ..
+    } = fuzz;
     let mut labels: Vec<_> = seen.iter().collect();
     labels.sort();
     eprintln!("{frames} khung; theo đột biến (khung, khung có bit): {labels:?}");
@@ -1136,6 +1192,41 @@ fn generated_bits_cover_the_minimal_bits_of_random_mutations() {
             DROPPED[k]
         );
     }
+}
+
+/// Chuỗi sự kiện của một seed không phụ thuộc bit (Codex u-r2-r5 #2): (b) lấy mẫu bằng RNG riêng, nên chạy lại cùng
+/// seed với (b) nhận `FRESH` trên mọi nút (như một bộ phân loại đánh dấu nhiều nút hơn: nhiều nút có bit hơn giới hạn
+/// lấy mẫu, nhiều lần rút hơn) sinh **đúng** chuỗi sự kiện của lần chạy với bit thật.
+#[test]
+fn drop_sampling_keeps_the_event_sequence() {
+    let run = |pad_drops: bool| {
+        let mut fuzz = Fuzz {
+            record: true,
+            pad_drops,
+            ..Fuzz::default()
+        };
+        for seed in 0..4u64 {
+            fuzz.seed(seed);
+        }
+        fuzz
+    };
+    let real = run(false);
+    let padded = run(true);
+    assert!(
+        padded.drops.sampled > real.drops.sampled,
+        "lần chạy độn phải rút mẫu nhiều hơn: {} so với {}",
+        padded.drops.sampled,
+        real.drops.sampled
+    );
+    let first_diff = (0..real.events.len().max(padded.events.len()))
+        .find(|&i| real.events.get(i) != padded.events.get(i));
+    assert_eq!(
+        first_diff.map(|i| (real.events.get(i), padded.events.get(i))),
+        None,
+        "chuỗi sự kiện đổi theo bit ({} so với {} mục)",
+        real.events.len(),
+        padded.events.len()
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
