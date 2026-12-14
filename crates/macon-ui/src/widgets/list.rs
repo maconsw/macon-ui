@@ -87,6 +87,7 @@
 //! hover, không nhấn, vẽ mờ.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::components::{Element, ElementKind, TextRole};
 use crate::engine::display_list::{RectPrimitive, TextPrimitive};
@@ -653,7 +654,7 @@ pub(crate) struct RowTexts {
     /// Số thứ tự của lần chuẩn bị hiện tại: chuỗi được dùng ở lần này mang số này (để dọn khi quá giới hạn).
     pass: u64,
     /// Theo kiểu chữ (vài kiểu mỗi theme, tìm tuyến tính như `SegmentWidths`), rồi theo văn bản.
-    styles: Vec<(TextStyle, HashMap<String, Measured>)>,
+    styles: Vec<(TextStyle, TextMap)>,
     /// Hình học của các hàng của lần chuẩn bị hiện tại: (chỉ số node trong layout, `rect` và clip của tổ tiên của hàng,
     /// hình học), chỉ số tăng dần (thứ tự duyệt trước của cây, như `paint`).
     rows: Vec<(usize, (Rect, Option<Rect>), RowGeometry)>,
@@ -673,15 +674,54 @@ struct Measured {
     pass: u64,
 }
 
+/// Số đo theo văn bản của một kiểu chữ. Tra bảng này là phần lớn việc của một khung có hàng không đổi (vài lần mỗi đoạn
+/// chữ), nên băm bằng [`TextHasher`] thay cho SipHash mặc định.
+type TextMap = HashMap<String, Measured, BuildHasherDefault<TextHasher>>;
+
+/// Hàm băm nhanh (kiểu Fx: xoay, XOR, nhân; 8 byte mỗi bước) cho khoá là chữ của các hàng. Không chống va chạm cố ý
+/// (HashDoS): khoá là chữ của chính UI, và va chạm chỉ làm chậm, không làm sai.
+#[derive(Debug, Default)]
+struct TextHasher(u64);
+
+impl TextHasher {
+    const SEED: u64 = 0x517c_c1b7_2722_0a95;
+
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(Self::SEED);
+    }
+}
+
+impl Hasher for TextHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        let mut chunks = bytes.chunks_exact(8);
+        for chunk in &mut chunks {
+            let mut word = [0u8; 8];
+            word.copy_from_slice(chunk);
+            self.add(u64::from_le_bytes(word));
+        }
+        let rest = chunks.remainder();
+        if !rest.is_empty() {
+            let mut word = [0u8; 8];
+            word[..rest.len()].copy_from_slice(rest);
+            self.add(u64::from_le_bytes(word));
+        }
+    }
+
+    fn write_u8(&mut self, byte: u8) {
+        self.add(u64::from(byte));
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 /// Bảng của `style` trong `styles` (chưa có thì thêm).
-fn style_map<'a>(
-    styles: &'a mut Vec<(TextStyle, HashMap<String, Measured>)>,
-    style: &TextStyle,
-) -> &'a mut HashMap<String, Measured> {
+fn style_map<'a>(styles: &'a mut Vec<(TextStyle, TextMap)>, style: &TextStyle) -> &'a mut TextMap {
     let slot = match styles.iter().position(|(s, _)| s == style) {
         Some(i) => i,
         None => {
-            styles.push((*style, HashMap::new()));
+            styles.push((*style, TextMap::default()));
             styles.len() - 1
         }
     };
