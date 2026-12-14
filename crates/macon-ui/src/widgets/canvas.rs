@@ -590,6 +590,21 @@ impl CanvasLife {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Ảnh chụp có thứ tự ổn định của mọi trạng thái theo đời canvas (test: `UiRuntime::fingerprint`).
+    #[cfg(test)]
+    pub(crate) fn fingerprint(&self) -> String {
+        let mut slots: Vec<String> = self
+            .slots()
+            .iter()
+            .map(|(id, slot)| format!("{id} {slot:?}"))
+            .collect();
+        slots.sort();
+        format!(
+            "slots={slots:?} seen={:?} chain={:?} clicks={} farewells={:?} timers={:?}",
+            self.seen, self.chain, self.click_count, self.farewells, self.retired_timers
+        )
+    }
+
     /// Kết thúc đời của mọi id trong `gone` (bị gỡ hoặc bị đặt lại ở lần `reconcile` này), **tất cả cùng lúc**:
     /// - lệnh vẽ, cỡ đã giao và vùng IME đã báo bị quên (đời mới là canvas mới: painter chạy, `Resized` lại);
     /// - focus/hover/capture đã báo của đời cũ thành thông báo `CaptureLost`, `PointerLeft`, `FocusLost` (thứ tự đó)

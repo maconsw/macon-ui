@@ -13,6 +13,9 @@ pub mod invalidation;
 mod keyboard;
 pub mod layouts;
 pub mod paint;
+mod retained;
+#[cfg(test)]
+mod retained_model;
 pub mod runtime;
 pub mod shortcuts;
 pub mod styles;
