@@ -7,11 +7,15 @@
 //! trước bị bỏ. Bit của một node trong khung là hợp của:
 //! - lúc dựng lại, bước áp `reconcile` so phần tử cũ và mới của mỗi node **giữ đời** bằng hàm phân loại nông (node mới
 //!   hay bị đặt lại nhận `STRUCTURE | LAYOUT | PAINT`; node bị gỡ được ghi lại theo `NodeId` của đời vừa kết thúc);
-//! - ngay trước khi vẽ, so với lần vẽ **thành công** gần nhất (mốc "đã vẽ", chỉ chốt **sau** khi lần vẽ của khung
-//!   thành công): `WidgetState` (`classify_state`), các thay đổi môi trường (`classify_env`: theme, viewport,
-//!   `scale_factor`, thế hệ chữ) cho **mọi** node, focus của cửa sổ đổi cho node đang focus (`PAINT`, vòng focus), và
-//!   khung chữ của ô nhập mà lần vẽ này dùng (độ lệch cuộn ngang, pha nhấp nháy của con trỏ: `PAINT` cho ô đó). Chưa có
-//!   lần vẽ thành công nào làm mốc (khung đầu, hay lần vẽ trước lỗi) thì mọi node nhận `STRUCTURE | LAYOUT | PAINT`.
+//! - ngay trước khi vẽ, so với mốc "đã vẽ" (chỉ chốt **sau** khi lần vẽ của khung thành công **và** layout của khung
+//!   hiện hành): `WidgetState` (`classify_state`); môi trường cho **mọi** node: theme của cây đã dựng, viewport,
+//!   `scale_factor` và thế hệ chữ của **layout đã áp** (`classify_env`), và tỉ lệ hay thế hệ chữ chỉ painter đọc (lần dựng
+//!   bị từ chối nên layout giữ đầu vào cũ: `PAINT` không `LAYOUT`); focus của cửa sổ đổi cho node đang focus (vòng focus)
+//!   **và mọi canvas** (painter nhận `window_focused`), đều `PAINT`; khung chữ của ô nhập mà lần vẽ này dùng (độ lệch
+//!   cuộn ngang, pha nhấp nháy của con trỏ: `PAINT` cho ô đó). Không có mốc thì mọi node nhận
+//!   `STRUCTURE | LAYOUT | PAINT`: khung đầu, sau một lần vẽ lỗi, và sau một khung vẽ trên **layout cũ** (lần dựng khung
+//!   lỗi: viewport hay `view` bị từ chối, `relayout` lỗi). Khung vẽ trên layout cũ không chốt mốc nào, nên mọi khung sau
+//!   nó tới khung đầu tiên vừa áp được layout vừa vẽ thành công đều nhận bit đầy đủ (`UiApp::redraw`, cờ `layout_stale`).
 //!
 //! Bit được lưu trong nút arena (`NodeId`) và đếm ở `UiFrameStats::bit_counts`. **Chưa có pha nào dùng bit để bỏ
 //! việc** (hành vi ngoài không đổi): mỗi `RedrawRequested` vẫn vẽ cả cây; layout cả cây chạy khi dựng lại `view` hoặc
@@ -94,8 +98,8 @@
 //! - `WidgetState.focused` (U6) cho `PAINT`, không `LAYOUT`: layout không đọc focus; vẽ đọc nó để phát vòng
 //!   focus (vẽ sau cùng, ngoài thứ tự cây). Vòng focus là segment riêng của node (H4), nên `PAINT` trên node cũ và
 //!   node mới cùng quy tắc 4 là đủ. Focus của **cửa sổ** (`window_focused`) cũng đổi vòng focus nhưng không thuộc
-//!   `WidgetState`; nó là phụ thuộc vẽ của node đang focus (U-R2: `UiRuntime::seal_frame_bits` đánh dấu khi nó đổi;
-//!   U-R3 giữ phụ thuộc này khi chuyển sang setter).
+//!   `WidgetState`; nó là phụ thuộc vẽ của node đang focus và của mọi canvas (U-R2: `UiRuntime::seal_frame_bits` đánh
+//!   dấu cả hai khi nó đổi, xem ghi chú Canvas dưới; U-R3 giữ phụ thuộc này khi chuyển sang setter).
 //! - `Modal` (U-OVERLAY): `placement` đổi chỗ đặt nội dung nên `LAYOUT`; `scrim` đổi lệnh vẽ nền mờ nên `PAINT`. `on_dismiss`
 //!   chỉ dùng khi nhấp scrim hoặc Esc (chỉ mục input dựng lại mỗi khung) và `initial_focus` chỉ đọc lúc modal mở, nên cả hai
 //!   không bit nào. Hệ quả nhìn thấy được của việc mở/đóng modal (focus chuyển vào, trả về; hover bị chặn) đi qua
