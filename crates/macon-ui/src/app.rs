@@ -1450,7 +1450,7 @@ where
         // Khung đã vẽ của ô nhập được dựng cho lần vẽ này và chỉ được chốt cùng kết quả của nó: vẽ lỗi (danh sách rỗng
         // gửi xuống host) thì không còn khung nào, nên không có click hay vùng IME theo chữ vắng mặt trên màn hình.
         let (pending, pending_areas) = self.compute_text_frames(host);
-        let env = self.seal_invalidation(&pending);
+        let env = self.seal_invalidation(&pending, &pending_areas);
         let painted = self.paint_tree(&pending, &pending_areas);
         let ok = painted.is_ok();
         let (text_frames, area_frames) = if ok {
@@ -1496,14 +1496,19 @@ where
     /// vào bộ đếm. Mốc so là lần vẽ **thành công** gần nhất: thay đổi môi trường (theme của cây đã dựng; viewport, tỉ
     /// lệ, thế hệ chữ của **layout đã áp**; tỉ lệ và thế hệ chữ của painter) và focus của cửa sổ so với môi trường của lần
     /// vẽ đó; chưa có mốc (khung đầu, lần vẽ trước lỗi: màn hình là danh sách rỗng, hay khung trước vẽ trên layout cũ:
-    /// `layout_stale`) thì mọi nút nhận `FRESH`. Khung chữ của ô nhập (`pending`, đúng khung mà lần vẽ này dùng) khác khung đã vẽ ở đầu vào ngoài state
-    /// (`TextFrame::differs_outside_state`: độ lệch cuộn ngang, pha nhấp nháy) thì ô nhận `PAINT`; ô có khung ở một bên
-    /// mà không có ở bên kia cũng vậy.
+    /// `layout_stale`) thì mọi nút nhận `FRESH`. Khung chữ của ô nhập (`pending`, đúng khung mà lần vẽ này dùng) khác khung
+    /// đã vẽ ở đầu vào ngoài state (`TextFrame::differs_outside_state`: độ lệch cuộn ngang, pha nhấp nháy) thì ô nhận
+    /// `PAINT`; ô có khung ở một bên mà không có ở bên kia cũng vậy. Ô nhiều dòng theo cùng quy tắc với khung vùng của nó
+    /// (`pending_areas`, `AreaFrame::differs_outside_state`: độ lệch cuộn ngang và dọc mà khung chọn, pha nhấp nháy).
     ///
     /// Môi trường của khung là đúng đầu vào mà `paint_tree` đọc: lần dựng khung lỗi (viewport hay `view` hỏng) để lại
     /// layout, cây và theme đã chốt, nên kích thước vừa bị từ chối (`self.size`) không phải mốc (Codex u-r2-r2 #1).
     /// Trả môi trường đó: `redraw` chỉ lấy nó làm mốc khi vẽ thành công. Không đổi gì mà vẽ đọc.
-    fn seal_invalidation(&mut self, pending: &TextFrames) -> PaintedEnv {
+    fn seal_invalidation(
+        &mut self,
+        pending: &TextFrames,
+        pending_areas: &AreaFrames,
+    ) -> PaintedEnv {
         let now = PaintedEnv {
             theme: self.theme,
             layout: self.laid_out,
@@ -1526,6 +1531,20 @@ where
         }
         for (id, _) in self.text_frames.iter() {
             if pending.get(id).is_none() {
+                self.runtime.mark_paint(id);
+            }
+        }
+        for (id, frame) in pending_areas.iter() {
+            let area_changed = self
+                .area_frames
+                .get(id)
+                .is_none_or(|painted| frame.differs_outside_state(painted));
+            if area_changed {
+                self.runtime.mark_paint(id);
+            }
+        }
+        for (id, _) in self.area_frames.iter() {
+            if pending_areas.get(id).is_none() {
                 self.runtime.mark_paint(id);
             }
         }
@@ -1566,9 +1585,11 @@ where
         )
     }
 
-    /// Chốt khung đã vẽ của các ô nhập sau một lần vẽ (rỗng nếu vẽ lỗi): độ lệch cuộn ngang của khung vào runtime (setter
-    /// `set_text_scroll_x`, ghi nút vào mốc "đã vẽ" chờ chốt), rồi khung thay khung cũ (các lần sửa ghi sau khung cũ bị
-    /// bỏ cùng nó).
+    /// Chốt khung đã vẽ của các ô nhập và ô nhiều dòng sau một lần vẽ (rỗng nếu vẽ lỗi): độ lệch cuộn ngang của khung ô
+    /// nhập, độ lệch cuộn ngang/dọc và khoá con trỏ đã đưa vào tầm nhìn của khung ô nhiều dòng vào runtime (setter
+    /// `set_text_scroll_x`, `set_text_scroll_y`, `set_area_caret`: mỗi setter ghi nút đổi vào mốc "đã vẽ" chờ chốt, nên
+    /// giá trị lần vẽ này đã dùng không thành thay đổi "mới" ở khung sau), rồi khung thay khung cũ (các lần sửa ghi sau
+    /// khung cũ bị bỏ cùng nó).
     fn commit_text_frames(&mut self, frames: TextFrames, areas: AreaFrames) {
         for (id, frame) in frames.iter() {
             self.runtime.set_text_scroll_x(id, frame.scroll());

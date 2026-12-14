@@ -899,7 +899,10 @@ fn classify_interaction(old: &InteractionProps, new: &InteractionProps) -> Inval
 /// vào setter state của runtime (H5). `text_scroll_x` chỉ được ghi **sau** khi vẽ (độ lệch mà lần vẽ đó đã dùng, và nó
 /// thành mốc "đã vẽ"), nên ở `UiApp` bit của độ lệch cuộn đến từ khung chữ của chính lần vẽ
 /// (`TextFrame::differs_outside_state`), không từ phép so này.
-/// `text_scroll_y` và `area_caret` (`TextArea`) cũng chỉ `PAINT`.
+/// `text_scroll_y` và `area_caret` (`TextArea`) cũng chỉ `PAINT`. Chúng được ghi ở hai lúc: sự kiện (con lăn, phím, chuột;
+/// trước khi vẽ: phép so này cho bit ở khung kế) và `UiApp::commit_text_frames` (**sau** khi vẽ: độ lệch và khoá đưa con
+/// trỏ vào tầm nhìn mà khung vùng đã vẽ; lần ghi đó vào thẳng mốc, nên bit của nó đến từ khung vùng của chính lần vẽ,
+/// `AreaFrame::differs_outside_state`).
 pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidation {
     let WidgetState {
         scroll_offset: old_scroll,
