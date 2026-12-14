@@ -43,6 +43,7 @@
 //! cửa sổ đang có focus; không có thì không có hẹn nào. Mỗi lần đổi chủ hay sửa chữ, hẹn cũ bị huỷ trước khi hẹn mới
 //! được tạo (con trỏ hiện lại ngay). Host từ chối hẹn (hết ngân sách) thì con trỏ đứng yên ở trạng thái hiện.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::time::Duration;
@@ -61,7 +62,7 @@ use crate::layouts::{
 };
 use crate::paint::{NodeCtx, Painter, corner_radius, has_area};
 use crate::runtime::UiRuntime;
-use crate::text_edit::{EditCommand, Preedit, TextEditState, command_for_key};
+use crate::text_edit::{EditCommand, Preedit, TextEditState, command_for_key, normalized};
 use crate::themes::Theme;
 
 // ---------------------------------------------------------------------------------------------
@@ -131,6 +132,13 @@ impl<Msg> TextInput<Msg> {
     /// Experimental: Chuỗi do app đưa vào.
     pub fn value(&self) -> &str {
         &self.value
+    }
+
+    /// Chữ chính thật sự hiển thị: `value` đã loại ký tự điều khiển và cắt theo `max_len` ở ranh giới grapheme. Nguồn
+    /// duy nhất của chữ hiển thị khi không có state soạn thảo (`paint` gọi trực tiếp); đường `UiApp` dựng state bằng
+    /// chính quy tắc này (`text_edit::normalized`), nên hai đường cho cùng chữ.
+    pub(crate) fn display_value(&self) -> Cow<'_, str> {
+        normalized(&self.value, self.max_len)
     }
 
     /// Nhóm phím điều hướng ô giữ khi đang focus: mũi tên và Home/End luôn; Enter khi có `on_submit`, Esc khi có
@@ -749,7 +757,7 @@ impl CaretBlink {
 
 /// Vẽ ô: nền `surface`, viền `outline`, rồi (cắt theo vùng nội dung) nền vùng chọn, chữ (hoặc chữ gợi ý màu
 /// `text_secondary`), gạch chân preedit, con trỏ. Không có khung đã vẽ (gọi `paint` trực tiếp, không qua `UiApp`) thì vẽ
-/// `value` từ đầu vùng nội dung, không có con trỏ hay vùng chọn. Vô hiệu: mọi màu mờ đi.
+/// [`TextInput::display_value`] (chữ đã loại ký tự điều khiển và cắt theo `max_len`) từ đầu vùng nội dung, không có con trỏ hay vùng chọn. Vô hiệu: mọi màu mờ đi.
 pub(crate) fn paint<Msg>(
     painter: &mut Painter<'_>,
     ctx: &NodeCtx<'_>,
@@ -786,10 +794,11 @@ pub(crate) fn paint<Msg>(
     let text_color = painter.fade(colors.on_surface, disabled);
     let Some(frame) = frame else {
         let style = theme.typography.style_for(ctx.style.text);
-        let (shown, color) = if spec.value.is_empty() {
+        let value = spec.display_value();
+        let (shown, color) = if value.is_empty() {
             (spec.placeholder.as_str(), colors.text_secondary)
         } else {
-            (spec.value.as_str(), colors.on_surface)
+            (value.as_ref(), colors.on_surface)
         };
         if !shown.is_empty() {
             let y = content.origin.y + ((content.size.height - line_height(&style)) / 2.0).max(0.0);

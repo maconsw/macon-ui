@@ -20,12 +20,14 @@ use std::time::Duration;
 
 use macon_ui::app::UiCx;
 use macon_ui::components::Element;
-use macon_ui::engine::geometry::Size;
+use macon_ui::engine::display_list::{DisplayList, Primitive};
+use macon_ui::engine::geometry::{Color, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::WidgetId;
-use macon_ui::layouts::Length;
-use macon_ui::runtime::{EventFlow, Ui};
+use macon_ui::layouts::{FixedAdvanceMeasure, LayoutInput, Length, layout};
+use macon_ui::paint::{PaintInput, paint};
+use macon_ui::runtime::{EventFlow, Ui, UiRuntime};
 use macon_ui::testing::{Harness, dump_display_list};
 use macon_ui::widgets::modal::Modal;
 use macon_ui::widgets::text_input::TextInput;
@@ -458,8 +460,49 @@ fn step(rng: &mut SplitMix64, h: &mut Harness<App>, m: &mut Model) -> String {
     }
 }
 
+/// Chữ và màu của mọi đoạn chữ, theo thứ tự vẽ (duyệt cả nhóm clip).
+fn drawn_text(list: &DisplayList) -> Vec<(String, Color)> {
+    let mut out = Vec::new();
+    for p in list.iter() {
+        match p {
+            Primitive::Text(t) => out.push((t.text.clone(), t.color)),
+            Primitive::Clip(group) => out.extend(drawn_text(group.content())),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Đường `paint` công khai (layout và runtime dựng mới từ chính cây của app, KHÔNG có state soạn thảo) vẽ cùng chữ và
+/// cùng màu với đường `UiApp` mỗi khi không có preedit (preedit chỉ có ở state soạn thảo).
+fn direct_paint_matches_uiapp(h: &Harness<App>, m: &Model, ctx: &dyn Fn() -> String) {
+    // Preedit chỉ có ở state soạn thảo; khi modal mở, preedit của IME đi tới ô trong modal (mô hình chỉ theo dõi ô nền).
+    if m.preedit.is_some() || m.modal {
+        return;
+    }
+    let theme = macon_ui::themes::Theme::light();
+    let root = h.app().view();
+    let mut runtime = UiRuntime::new();
+    runtime.reconcile(&root).expect("reconcile");
+    let tree = layout(
+        &root,
+        &LayoutInput::new(Size::new(500.0, 300.0), 1.0, &theme),
+        &mut FixedAdvanceMeasure::new(0.5),
+        &runtime,
+    )
+    .expect("layout");
+    let direct = paint(&root, &tree, &runtime, &PaintInput::new(&theme, 1.0)).expect("paint");
+    assert_eq!(
+        drawn_text(&direct),
+        drawn_text(h.presented().expect("đã vẽ")),
+        "paint công khai và UiApp phải vẽ cùng chữ; {}",
+        ctx()
+    );
+}
+
 fn check(h: &Harness<App>, m: &Model, trail: &[String]) {
     let ctx = || format!("sau: {:?}", &trail[trail.len().saturating_sub(8)..]);
+    direct_paint_matches_uiapp(h, m, &ctx);
     assert_eq!(h.app().value, m.committed(), "chuỗi đã chốt; {}", ctx());
     assert_eq!(h.app().changes, m.changes, "số on_change; {}", ctx());
     assert_eq!(

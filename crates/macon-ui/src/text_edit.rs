@@ -18,6 +18,7 @@
 //!   và `Delete` xoá vùng chọn (chữ vẫn nằm trong chuỗi chính suốt phiên soạn).
 //! - Đầu vào sai không gây panic: vị trí ngoài chuỗi hoặc nằm giữa grapheme được kẹp về ranh giới gần nhất phía trước.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use macon_engine::input::{Key, Modifiers, NamedKey};
@@ -148,7 +149,8 @@ pub struct TextEditState {
 impl TextEditState {
     /// Experimental: trạng thái với chữ ban đầu (loại ký tự điều khiển), con trỏ ở cuối, không có vùng chọn.
     pub fn new(text: impl Into<String>) -> Self {
-        let text = strip_controls(&text.into());
+        let text = text.into();
+        let text = normalized(&text, None).into_owned();
         let end = text.len();
         Self {
             text,
@@ -225,11 +227,12 @@ impl TextEditState {
     /// - Giá trị khác thì ký tự điều khiển bị loại, chữ bị cắt theo `max_len`, con trỏ và điểm neo được kẹp về ranh giới
     ///   grapheme trong chuỗi mới. Preedit được giữ nguyên.
     pub fn set_text(&mut self, text: impl Into<String>) {
-        let text = strip_controls(&text.into());
+        let text = text.into();
+        let text = normalized(&text, None);
         if text == self.text {
             return;
         }
-        self.text = text;
+        self.text = text.into_owned();
         self.truncate_to_max();
         self.clamp_selection();
     }
@@ -412,12 +415,9 @@ impl TextEditState {
     }
 
     fn truncate_to_max(&mut self) {
-        if let Some(max) = self.max_len
-            && text_index::grapheme_count(&self.text) > max
-        {
-            let keep = first_graphemes(&self.text, max).len();
-            self.text.truncate(keep);
-        }
+        // `self.text` đã sạch ký tự điều khiển nên `normalized` chỉ cắt (và mượn `self.text`).
+        let keep = normalized(&self.text, self.max_len).len();
+        self.text.truncate(keep);
     }
 
     fn clamp_selection(&mut self) {
@@ -490,6 +490,32 @@ pub fn command_for_key(key: &Key, modifiers: Modifiers) -> Option<EditCommand> {
 /// Loại ký tự điều khiển (xuống dòng, tab, NUL, …): lõi này là một dòng.
 fn strip_controls(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// Chữ chính của một giá trị do app đưa vào: loại ký tự điều khiển rồi cắt theo `max_len` (grapheme) ở ranh giới
+/// grapheme. Đây là quy tắc DUY NHẤT của chữ hiển thị: [`TextEditState::new`], [`TextEditState::set_text`],
+/// [`TextEditState::with_max_len`] và đường vẽ không qua `UiApp` đều dùng nó, nên hai đường không thể lệch nhau.
+/// Không có gì để loại hay cắt thì mượn `s`, không cấp phát.
+pub(crate) fn normalized(s: &str, max_len: Option<usize>) -> Cow<'_, str> {
+    let stripped = if s.chars().any(char::is_control) {
+        Cow::Owned(strip_controls(s))
+    } else {
+        Cow::Borrowed(s)
+    };
+    let Some(max) = max_len else {
+        return stripped;
+    };
+    if text_index::grapheme_count(&stripped) <= max {
+        return stripped;
+    }
+    let keep = first_graphemes(&stripped, max).len();
+    match stripped {
+        Cow::Borrowed(b) => Cow::Borrowed(&b[..keep]),
+        Cow::Owned(mut o) => {
+            o.truncate(keep);
+            Cow::Owned(o)
+        }
+    }
 }
 
 /// Ranh giới grapheme nhỏ nhất không nhỏ hơn `byte` (kẹp về cuối chuỗi nếu `byte` quá lớn).
@@ -648,6 +674,42 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn normalized_is_what_the_state_keeps_and_borrows_when_nothing_changes() {
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        let nfd = "e\u{0323}\u{0302}";
+        let inputs = [
+            "".to_owned(),
+            "abcd".to_owned(),
+            "a\nb\tc\u{7f}d".to_owned(),
+            format!("{nfd}{nfd}x"),
+            format!("{family}{family}"),
+            format!("a\n{family}\r\nb"),
+        ];
+        for text in &inputs {
+            for max in [None, Some(0), Some(1), Some(2), Some(9)] {
+                let state = match max {
+                    Some(n) => TextEditState::new(text.clone()).with_max_len(n),
+                    None => TextEditState::new(text.clone()),
+                };
+                assert_eq!(normalized(text, max), state.text(), "{text:?} {max:?}");
+                let mut set = TextEditState::default();
+                if let Some(n) = max {
+                    set = set.with_max_len(n);
+                }
+                set.set_text(text.clone());
+                assert_eq!(
+                    normalized(text, max),
+                    set.text(),
+                    "set_text {text:?} {max:?}"
+                );
+            }
+        }
+        assert!(matches!(normalized("abc", Some(5)), Cow::Borrowed("abc")));
+        assert!(matches!(normalized("abc", Some(2)), Cow::Borrowed("ab")));
+        assert!(matches!(normalized("a\nb", None), Cow::Owned(_)));
     }
 
     #[test]
