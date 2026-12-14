@@ -1393,6 +1393,9 @@ pub(crate) fn paint<Msg>(
 }
 
 #[cfg(test)]
+mod props;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
