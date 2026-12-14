@@ -279,7 +279,7 @@ fn tabs() -> El {
     frame(
         Element::column(vec![
             Element::tab_bar(tab_bar()).with_key("tabs"),
-            Element::panel(vec![Element::label("Finished in 2.4 s")])
+            Element::panel(vec![Element::label("Build finished")])
                 .padding(Insets::all(12.0))
                 .width(Length::Fill(1.0))
                 .height(Length::Fill(1.0)),
