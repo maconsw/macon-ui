@@ -789,17 +789,32 @@ fn word_step(text: &str, at: usize, dir: Direction, multiline: bool) -> usize {
 }
 
 /// Có ký tự mà quy tắc nhiều dòng ([`multiline_text`]) phải đổi hay loại: mọi ký tự điều khiển trừ `\n` (gồm `\r`), và
-/// U+2028, U+2029. Quét theo byte (một lượt).
+/// U+2028, U+2029. Quét theo byte (một lượt) theo khối 64 byte: mỗi khối được lọc thô bằng một phép gộp **không** dừng
+/// sớm (trình biên dịch vector hoá được; chuỗi của ô nhiều dòng có thể dài cả MiB và được quét ở mỗi lần sửa), chỉ khối
+/// có byte đáng ngờ (điều khiển C0, DEL, byte đầu `0xC2` của C1, byte đầu `0xE2` của U+2028/U+2029) mới được kiểm kỹ.
 fn needs_multiline_clean(s: &str) -> bool {
+    const CHUNK: usize = 64;
     let b = s.as_bytes();
-    b.iter().enumerate().any(|(i, &x)| {
+    let exact = |i: usize| {
+        let x = b[i];
         (x < 0x20 && x != b'\n')
             || x == 0x7f
             || (x == 0xc2 && matches!(b.get(i + 1), Some(0x80..=0x9f)))
             || (x == 0xe2
                 && b.get(i + 1) == Some(&0x80)
                 && matches!(b.get(i + 2), Some(0xa8 | 0xa9)))
-    })
+    };
+    let suspect = |x: u8| ((x < 0x20) & (x != b'\n')) | (x == 0x7f) | (x == 0xc2) | (x == 0xe2);
+    let mut start = 0;
+    for chunk in b.chunks(CHUNK) {
+        if chunk.iter().fold(false, |acc, &x| acc | suspect(x))
+            && (start..start + chunk.len()).any(exact)
+        {
+            return true;
+        }
+        start += chunk.len();
+    }
+    false
 }
 
 /// Chữ **nhiều dòng** của `s` (quy tắc duy nhất của ô nhiều dòng, xem [`TextEditState::multiline`]): `\r\n` và `\r`
@@ -1140,6 +1155,51 @@ mod tests {
         let mut one = TextEditState::new("ab");
         one.apply(EditCommand::Insert("\n".to_owned()));
         assert_eq!(one.text(), "ab");
+    }
+
+    #[test]
+    fn multiline_clean_check_matches_a_char_level_definition_at_every_chunk_offset() {
+        // Định nghĩa tham chiếu theo ký tự: điều khiển trừ `\n`, hay U+2028/U+2029.
+        let reference = |s: &str| {
+            s.chars()
+                .any(|c| (c.is_control() && c != '\n') || matches!(c, '\u{2028}' | '\u{2029}'))
+        };
+        let pieces = [
+            "a",
+            "ệ",
+            "\n",
+            "\r",
+            "\t",
+            "\u{7f}",
+            "\u{85}",
+            "\u{9f}",
+            "\u{a0}",
+            "©",
+            "–",
+            "\u{2028}",
+            "\u{2029}",
+            "\u{2027}",
+            "\u{202a}",
+            "\u{2000}",
+            "👩\u{200d}💻",
+            "\u{0}",
+        ];
+        let mut seed = 0x51ED_u64;
+        let mut next = |n: usize| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((seed >> 33) as usize) % n
+        };
+        for _ in 0..4000 {
+            // Đệm ASCII dài tuỳ ý để mảnh đáng ngờ rơi vào mọi vị trí trong khối 64 byte, kể cả vắt qua hai khối.
+            let mut s = "x".repeat(next(140));
+            for _ in 0..next(4) {
+                s.push_str(pieces[next(pieces.len())]);
+                s.push_str(&"y".repeat(next(70)));
+            }
+            assert_eq!(needs_multiline_clean(&s), reference(&s), "{s:?}");
+        }
     }
 
     #[test]
