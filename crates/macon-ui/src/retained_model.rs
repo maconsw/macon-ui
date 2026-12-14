@@ -8,7 +8,10 @@
 //!   `NodeId`), số `NodeId` cấp bằng số widget mới cộng bị đặt lại, arena không rò ô.
 //! - **Oracle của `UiApp`**: hai `UiApp` nhận cùng chuỗi sự kiện ngẫu nhiên (đổi cây, đổi cỡ hợp lệ và hỏng, Tab, con
 //!   trỏ, cuộn, khung), một dựng lại bằng đường cũ (sao chép runtime, `with_legacy_rebuild`), một bằng đường mới; sau
-//!   mỗi sự kiện mọi thứ quan sát được phải bằng nhau.
+//!   mỗi sự kiện mọi thứ quan sát được phải bằng nhau. **Giới hạn**: đường cũ ở đây vẫn gọi `UiRuntime::reconcile` hiện
+//!   tại và dùng chung `build_frame`/`layout_resolved` với đường mới, nên oracle này chỉ chứng minh thứ tự kiểm/áp và
+//!   tính giao dịch, không bắt được lỗi chung của các phần đó. `reconcile` được chứng minh riêng bằng mô hình [`Legacy`]
+//!   ở trên (không dùng chung mã với arena); bố cục bằng các ca có kết quả tính tay ở `tests/rebuild_layout.rs`.
 //! - **Tiêm lỗi từng bước** của lần dựng lại: trùng khoá (bước kiểm `reconcile`), viewport hỏng (bước kiểm layout), cả
 //!   hai, và lỗi vẽ (sau khi chốt): không bước lỗi nào để lại trạng thái nửa vời.
 

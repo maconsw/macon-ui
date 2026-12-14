@@ -51,6 +51,14 @@ mục 1.5 (hiện trạng macon-ui), bảng WP mục 7.2 (U-R1). Engine rev củ
 - **Oracle đường cũ giữ trong mã test**: `UiApp::rebuild_by_clone` (`#[cfg(test)]`, bật bằng `with_legacy_rebuild`) là đường
   sao chép runtime cũ; trường cờ `legacy_rebuild` chỉ có khi `cfg(test)`. Mô hình `reconcile` cũ được chép nguyên vào
   `src/retained_model.rs` (`Legacy`).
+- **Giới hạn của oracle đường cũ** (Codex u-r1-r1): `rebuild_by_clone` vẫn gọi `UiRuntime::reconcile` **mới** (arena) và
+  dùng chung `build_frame`/`layout_resolved` với đường mới, nên phép so "mới == cũ" chỉ chứng minh thứ tự kiểm/áp và tính
+  giao dịch (lỗi không đổi gì, khung thành công giống hệt bản sao chép), **không** phát hiện lỗi chung trong reconcile,
+  layout hay chỉ mục. Hai phần đó có bằng chứng độc lập riêng: `reconcile` so với mô hình `Legacy` (bản chép thuật toán
+  cũ, không dùng mã arena); bố cục so với **kết quả tính tay** ở `tests/rebuild_layout.rs` (5 ca chạy qua `UiApp` thật,
+  test tích hợp nên luôn là đường mới: cột có padding + gap, hàng có padding + gap + `Fill` + căn giữa, cột chia `Fill`
+  theo trọng số 1 : 3, `Stack` căn hai trục, `ScrollView` trước và sau cuộn 30 dp: rect, clip, `content_size`, độ lệch,
+  dải và con trượt). Chỉ mục input và danh sách vẽ chưa có ca tính tay riêng cho đường mới ngoài các test có sẵn.
 - `tests/bench_tree.rs` (baseline R0) **không sửa**: nó mô phỏng đường ống bằng API công khai (gồm bước clone) và vẫn đúng như
   một số đo của đường cũ; chú thích "lặp lại đúng các bước của `UiApp::rebuild`" của nó giờ chỉ đúng với bản trước U-R1.
 
@@ -66,6 +74,7 @@ mục 1.5 (hiện trạng macon-ui), bảng WP mục 7.2 (U-R1). Engine rev củ
 | Đặt lại cấp `NodeId` mới cho cả cây con; khoá segment theo `WidgetId` + vai trò | `retained_model::reset_gives_the_whole_subtree_new_node_ids_and_segment_keys_follow_the_life`, `retained::tests::segment_keys_*`, `keyed_and_positional_segments_hash_differently` (30.000 khoá không trùng) |
 | Khoá segment: không còn đồng nhất thức `h + C` / `h ^ C` giữa vai trò; tính chất va chạm | `retained::tests::hashes_offset_by_a_role_step_do_not_share_a_key`, `hashes_in_a_role_step_progression_do_not_collide` (đỏ với phép trộn một bước cũ: 666.666 khoá trùng trên 1.000.002), `a_million_random_hash_role_pairs_do_not_collide` (1.000.000 cặp ngẫu nhiên seed cố định, đếm cặp khác nhau trùng khoá: 0) |
 | Dựng lại mới == đường cũ (sao chép) trên chuỗi sự kiện ngẫu nhiên (đổi cây, đổi cỡ hợp lệ/NaN/âm/quá lớn/0, Tab, con trỏ, nhấn, cuộn, khung; có canvas và canvas vẽ lỗi): runtime, layout, lỗi, số `view`, bộ đếm, chỉ mục input, danh sách vẽ, xin khung, hẹn giờ | `retained_model::rebuild_matches_the_clone_oracle_on_random_event_sequences` (60 seed × 60 bước; phủ đủ 3 loại lỗi) |
+| Bố cục của đường mới đúng kết quả tính tay (không so với đường khác) | `tests/rebuild_layout.rs` (5 ca: cột padding + gap, hàng padding + gap + `Fill` + căn giữa, `Fill` 1 : 3, `Stack` căn hai trục, `ScrollView` trước/sau cuộn) |
 | Tiêm lỗi từng bước: trùng khoá | `retained_model::duplicate_key_fails_before_anything_changes` |
 | Tiêm lỗi: viewport hỏng (NaN, âm, quá lớn) trong khi cây mới **sẽ** gỡ/đặt lại/thêm widget nếu được áp | `retained_model::invalid_viewport_fails_before_reconcile_is_applied` |
 | Cả hai lỗi: `Reconcile` thắng, không đổi gì | `retained_model::reconcile_error_wins_over_layout_error_and_changes_nothing` |

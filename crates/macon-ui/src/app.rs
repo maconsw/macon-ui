@@ -1477,6 +1477,12 @@ where
 
     /// Đường dựng lại **cũ** (trước khi có "kiểm trước rồi áp"), giữ làm oracle cho test: `reconcile` trên bản sao của
     /// runtime, bản sao chỉ thay bản cũ khi mọi bước đã thành công. Kết quả ngoài phải giống hệt [`rebuild`](Self::rebuild).
+    ///
+    /// **Giới hạn**: oracle này chỉ khác đường mới ở **thứ tự kiểm/áp và cách giao dịch** (sao chép rồi thay, so với kiểm
+    /// trước rồi áp). Nó vẫn gọi `UiRuntime::reconcile` hiện tại (bản dùng arena) và dùng chung `build_frame`,
+    /// `layout_resolved` với đường mới, nên **không** phát hiện lỗi chung của các phần đó. Thuật toán `reconcile` được
+    /// kiểm riêng với mô hình `Legacy` (bản chép thuật toán cũ, `retained_model`); bố cục được kiểm với kết quả tính tay
+    /// trong `tests/rebuild_layout.rs`.
     #[cfg(test)]
     fn rebuild_by_clone(&mut self, host: &mut dyn UiHost) -> Result<Vec<WidgetId>, UiError> {
         let theme = self.app.theme();
