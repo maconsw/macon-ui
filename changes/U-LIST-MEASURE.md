@@ -50,7 +50,7 @@ không thêm phụ thuộc. Không làm ảnh gallery (PM cập nhật sau).
 5. **Tiếng Việt NFC và NFD.** Ranh giới là grapheme (UAX #29 của `text_index` engine), nên dấu tổ hợp của NFD không bao giờ
    bị tách khỏi chữ gốc; số đo là của shaper (test: NFC và NFD cùng bề rộng với phông thật).
 
-## Golden đổi (chờ chủ dự án xác nhận)
+## Golden đổi (chủ dự án đã duyệt 2026-12-14)
 
 Chỉ golden của U-LIST, và chỉ một tệp:
 
