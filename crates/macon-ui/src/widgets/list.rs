@@ -3853,6 +3853,26 @@ mod tests {
         (1 + CUT_MEASURES) as u64 + ((n + 1) as f64).log2().ceil() as u64
     }
 
+    /// Chi phí của ca thường ([`CUT_MEASURES`]): bảng đúng (đo giả 0,5 em, cỡ 12: 6 dp mỗi ký tự), nên pha cục bộ chốt
+    /// ngay: một lần đo cả chuỗi, một lần xác nhận ứng viên, một lần thấy grapheme kế không vừa: **đúng 3** bề rộng, không
+    /// rơi sang tìm nhị phân (pha cục bộ không tiến thì vẫn ra đúng chỗ cắt nhờ tìm nhị phân, nhưng tốn hơn: đột biến M14).
+    #[test]
+    fn a_cut_confirmed_by_an_exact_table_costs_three_widths() {
+        for (text, avail, keep) in [
+            ("abcdefghijklmnop", 26.0, 4),
+            ("abcdefghijklmnop", 61.0, 10),
+            ("đường dài", 13.0, 2),
+        ] {
+            let mut host = MeasureHost {
+                measure: FixedAdvanceMeasure::default(),
+                cache: SegmentWidths::default(),
+            };
+            let ((got, _), widths) = fit_on(&mut host, text, avail);
+            let want = text.char_indices().nth(keep).map_or(text.len(), |(i, _)| i);
+            assert_eq!((got, widths), (want, 3), "{text:?} trong {avail} dp");
+        }
+    }
+
     /// Codex list-measure-r4 #1, đúng phản ví dụ: host `Spacey` (bảng theo đoạn 6 dp/ký tự, chuỗi liền thêm 2 dp mỗi cặp
     /// `" A"`), `" A"` × 100 trong 420 dp. Bảng đề xuất byte 70; byte 60 (30 cặp) rộng đúng 420; tám ứng viên 70..63 đều
     /// vượt, nên pha cục bộ hết lượt khi đang lùi. Phải giữ byte 60, không bỏ trắng. Cùng vậy với 1.000 cặp (420 dp, và
