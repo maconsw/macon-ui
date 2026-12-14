@@ -14,7 +14,8 @@ Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
 - `ElementKind::TextInput(TextInput<Msg>)` (tag `"text_input"`).
 - `WidgetState`: `edit: Option<TextEditState>`, `text_scroll_x: f32` (struct đã `#[non_exhaustive]`).
 - `UiHost::caret_metrics(&mut self) -> Option<&mut dyn CaretMetrics>` (mặc định `None`).
-- `FakeHost::set_caret_metrics`, `HarnessBuilder::caret_metrics`.
+- `FakeHost::set_caret_metrics`, `HarnessBuilder::caret_metrics`, `Harness::send_before_redraw` (r3: đưa một sự kiện mà
+  không phát `RedrawRequested` sau đó, mô phỏng sự kiện tới trước khung).
 - `examples/form.rs` (chỉ build, không chạy cửa sổ ở WP này).
 
 ## Hành vi
@@ -32,11 +33,18 @@ Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
 - Phím: `command_for_key` của U8a; Enter (không Ctrl/Alt/Logo, không lặp) → `on_submit`; Esc → `on_cancel`. Ô chỉ giữ
   Enter/Esc khi có thông điệp tương ứng, nên Esc ở ô không có `on_cancel` trong modal đóng modal (`on_dismiss`). Mũi tên,
   Home/End luôn thuộc ô khi focus; Tab vẫn chuyển focus.
-- Chuột: nhấn đặt con trỏ tại grapheme gần nhất (Shift: mở rộng vùng chọn), kéo khi giữ nút thì chọn. Hit-test dùng
-  **khung đã vẽ** (cùng gốc chữ, cùng độ lệch cuộn với hình trên màn hình).
+- Chuột: nhấn đặt con trỏ tại grapheme gần nhất (Shift: mở rộng vùng chọn), kéo khi giữ nút thì chọn, nhả không đổi
+  gì. Hit-test chỉ đọc **một snapshot**: khung đã vẽ (chữ đã vẽ, kiểu chữ, gốc chữ, độ lệch cuộn của cùng một lần vẽ),
+  không đọc chuỗi của state. Chỉ số tìm được trên chữ đã vẽ được đưa sang chuỗi hiện tại (state có thể đã đổi mà chưa vẽ
+  lại: sự kiện chuột tới trước `RedrawRequested`) bằng `text_input::map_painted_byte`: gọi `p`, `s` là độ dài tiền tố,
+  hậu tố chung dài nhất; vị trí `≤ p` giữ nguyên; hậu tố chung khác rỗng và vị trí `≥ len − s` thì giữ khoảng cách tới
+  cuối; còn lại về `p` (đầu phần thay đổi); rồi kẹp lùi về ranh giới grapheme của chuỗi hiện tại. Kết quả `r` luôn là
+  ranh giới grapheme của chuỗi hiện tại, `r ≤ p` hoặc (`s > 0` và `r ≥ len − s`), không giảm theo vị trí. Ví dụ đã vẽ
+  `ab`, state `abx`: nhấn bên phải chữ đang thấy cho 2, không phải 3. Giá trị do app đổi chỉ vào state ở khung kế (`view`
+  chạy lười ở `RedrawRequested`), cùng lúc với khung đã vẽ mới.
 - **Khung đã vẽ** (`TextFrame`, nội bộ): ngay trước mỗi lần vẽ, `UiApp` tính một lần cho mọi ô (chỉ ô đang focus được đo):
-  gốc chữ đã trừ độ lệch cuộn, vùng chọn, gạch chân preedit, hộp con trỏ, vùng thấy được. Vẽ, hit-test chuột và vùng IME
-  cùng đọc khung này.
+  chữ đã vẽ (chuỗi có preedit, hoặc chữ gợi ý), gốc chữ đã trừ độ lệch cuộn, vùng chọn, gạch chân preedit, hộp con trỏ,
+  vùng thấy được. Vẽ, hit-test chuột và vùng IME cùng đọc khung này.
 - **Cuộn ngang**: độ lệch nhỏ nhất giữ con trỏ trong vùng nhìn, kẹp vào `[0, bề rộng chữ + con trỏ − vùng nhìn]`. Ô không
   focus hiện từ đầu chuỗi.
 - **Vùng IME**: sau mỗi lần vẽ, hộp con trỏ của ô đang focus (1 dp × một dòng) cắt vào vùng thấy được của chữ, vào clip
@@ -63,8 +71,9 @@ Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
 | `TextInput` độc lập (IME chốt) | `ime_to_focused` | `Commit`, đích phải còn focus (`focused_only`) | `independent_text_input_commit_inserts_viet_nam`, `telex_preedit_then_commit_emits_on_change_only_for_the_commit` |
 | `ImePreedit` / `ImeDisabled` | `ime_to_focused` | `SetPreedit` / `ClearPreedit` | `preedit_is_underlined_and_caret_follows_the_preedit_cursor`, `ime_disabled_and_empty_preedit_clear_the_preedit_without_on_change` |
 | `Key { text }` không có `TextInput` | như phím | không chèn | `key_text_alone_is_never_inserted` |
-| Nhấn nút chính | `press` (focus + capture) → `PointerTo::Captor` | chủ capture lúc giao là ô → `SetCaret` | `click_places_the_caret_and_drag_selects`, `shift_click_extends_the_selection_from_the_caret` |
-| Rê khi giữ nút | `PointerTo::Hover` | chủ capture là ô → `SetCaret { select }` | `click_places_the_caret_and_drag_selects` |
+| Nhấn nút chính | `press` (focus + capture) → `PointerTo::Captor` | chủ capture lúc giao là ô → hit-test trên khung đã vẽ → `map_painted_byte` → `SetCaret` | `click_places_the_caret_and_drag_selects`, `shift_click_extends_the_selection_from_the_caret`, `press_on_a_stale_frame_maps_the_painted_position_to_the_current_text` |
+| Rê khi giữ nút | `PointerTo::Hover` | chủ capture là ô → như trên → `SetCaret { select }` | `click_places_the_caret_and_drag_selects`, `drag_on_a_stale_frame_selects_between_mapped_positions` |
+| Nhả nút chính | — | không tới ô (`text_event` → `None`) | hai test trên (nhả không đổi state), mô hình `random_typing_and_clicking_without_redraws_never_point_into_unpainted_text` |
 | Bất kỳ, khi modal mở | phạm vi modal ở định tuyến; cổng kiểm lại `canvas_in_scope` | bị bỏ | `a_modal_blocks_keys_ime_and_clicks_to_the_background_input` |
 | Bất kỳ, sau khi mất focus | — | preedit bị huỷ ở `sync_caret` | `blur_cancels_the_preedit_and_emits_nothing` |
 
@@ -92,6 +101,10 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
 | r1-2 | Ô cho đổi nền (`.surface(..)`) nhưng chữ và con trỏ luôn `on_surface`, bỏ qua `.color(..)`: nền `Primary` sáng #1A56DB mang chữ #1C1C1C | Màu theo nền hiệu lực của ô (`Painter::backdrop_over(nền riêng, nền tổ tiên)`, nền riêng mặc định `surface`) và `Painter::text_color_over`, cùng hàm với `Label`/`Button` (không có quy tắc thứ hai; `Label` cũng dùng `backdrop_over`): chữ, con trỏ, gạch chân = `.color(..)` nếu có, không thì màu "trên" nền (`on_color_over`). Chữ gợi ý: `text_secondary` trên `background`/`surface`/`surface_variant`, màu "trên" nền trên `Primary`/`Selection` (theme không có token chữ phụ cho hai nền đó). Viền: `outline` trên ba nền thường, màu "trên" nền trên hai nền kia. Vùng chọn: `selection` trên ba nền thường, màu "trên" nền ở alpha `state_layers.pressed` trên hai nền kia. Cùng một hàm `text_input::paint` cho hai đường nên màu không thể lệch | `text_input_paint.rs`: `text_color_follows_the_effective_surface_like_a_label` (so với chữ của `Label` trên cùng nền, 6 nền × 2 theme × 2 đường), `text_on_a_primary_input_uses_on_primary`, `an_explicit_color_wins_on_both_paths`, `placeholder_follows_the_effective_surface`, `caret_selection_and_border_follow_the_effective_surface`, `the_preedit_underline_follows_the_effective_surface`, `a_disabled_input_fades_text_and_border_once`, `contrast_audit_passes_on_every_surface_and_both_paths` (`audit_text_contrast`); K-row: 4 hàng `style.color`/`style.surface` của `TextInput` trong `invalidation.rs` (PAINT); đột biến R1b-R1f |
 | r2-1 | `bounds = intersect(clip hoặc nội dung, cửa sổ)` dùng giao giữ `max` của hai gốc kể cả khi hai hình **rời nhau**: ô còn viền trong cửa sổ nhưng vùng nội dung bắt đầu sau mép phải (x = 403, cửa sổ rộng 400) cho `bounds` rỗng tại x = 403; `ime_area` kẹp con trỏ vào chính `bounds` nên báo vùng IME **ngoài cửa sổ**. Cùng giao ấy được chép ở ba nơi (`layouts`, `styles`, `tabs`) | MỘT phép giao, `layouts::intersect`: giao rỗng có kích thước 0 theo trục rời nhau và gốc là điểm của hình **thứ nhất** gần hình thứ hai nhất (luôn nằm trong hình thứ nhất); hai bản chép ở `styles.rs` và `tabs.rs` bị xoá, dùng chung. Chính sách vùng IME (`text_input::ime_bounds`, ghi ở rustdoc): `bounds` = `intersect(cửa sổ, clip tổ tiên hoặc vùng nội dung)`; hai hình rời nhau thì **cửa sổ thắng**: hộp rỗng tại điểm của cửa sổ gần vùng đó nhất, nên vùng IME luôn hữu hạn và trong cửa sổ, và trong clip tổ tiên mỗi khi giao khác rỗng. Hit-test, clip, tab đổi hành vi **chỉ ở gốc của hình rỗng** (hình rỗng không chứa điểm nào, `Rect::contains` nửa mở) | unit (`widgets/text_input.rs`): `ime_bounds_of_a_region_disjoint_from_the_window_is_a_point_in_the_window` (phải, trái, dưới, trên, hai chéo), `ime_area_of_content_outside_the_window_stays_in_the_window` (5 vùng × 6 vị trí con trỏ), `intersect_of_disjoint_rects_is_an_empty_rect_inside_the_first`; `tests/text_input.rs`: `an_input_whose_content_is_outside_the_window_keeps_the_ime_area_inside_the_window` (viền thò vào 1–8 dp, nội dung ngoài; có và không có `ScrollView` tổ tiên); `tests/text_input_model.rs`: `random_trees_with_inputs_beside_the_window_keep_the_ime_area_in_the_window` (160 cây ngẫu nhiên × 40 bước: cửa sổ, lệch ngang/dọc, ô trong/ngoài `ScrollView`; đòi có đủ ô focus được mà nội dung ngoài cửa sổ); đột biến R2a |
 | r2-2 | `examples/form.rs` và `tests/text_input.rs` đòi kiểm Telex, Unikey, IME Nhật trên cửa sổ thật, mà các test chỉ đưa sự kiện giả lập; không có bằng chứng IME thật | Không sửa mã: sửa **lời**. Ví dụ, đầu `tests/text_input.rs`, rustdoc của `TextInput`, test `telex_preedit_...` và mục "Chưa kiểm" ghi rõ "đã kiểm bằng giả lập sự kiện; chưa kiểm bằng IME thật"; việc kiểm là mục "U8b TextInput" của `MANUAL-CHECKS.md` (PM), **chờ kiểm tay ban đêm**. Không câu nào khẳng định IME thật hoạt động | không có test (việc cần người ngồi máy); đã rà `grep Telex\|Unikey\|Nhật\|IME thật` trên `crates`, `changes`, `docs` |
+| r3-1 | Hit-test lấy gốc và kiểu chữ từ khung đã vẽ nhưng lấy **chuỗi** từ state hiện tại (`edit.text()`): chữ chèn rồi sự kiện nhấn tới trước `RedrawRequested` thì khung còn `ab` mà state đã `abx`, nhấn bên phải chữ đang thấy đặt con trỏ sau `x` chưa vẽ (trái cam kết dùng khung đã vẽ). Cùng gốc lỗi: khi preedit đã vẽ, hình học là của chuỗi có preedit mà chuỗi đo là chuỗi đã chốt (nhấn sau preedit lệch đúng độ dài preedit) | Hit-test chỉ đọc **một snapshot**: `TextFrame::painted()` (chữ đã vẽ ở khung đó; rỗng khi đang hiện chữ gợi ý), cùng `origin`, `style` của khung; chỉ số được đưa sang chuỗi hiện tại bằng **một** quy tắc, `map_painted_byte` (tiền tố/hậu tố chung, xem "Hành vi"): kết quả luôn là ranh giới grapheme của chuỗi hiện tại, `r ≤ p` hoặc (`s > 0` và `r ≥ len − s`), không giảm theo vị trí, đồng nhất khi hai chuỗi bằng nhau. Vùng IME vốn đã đọc hộp con trỏ của cùng khung (không đổi) | `tests/text_input_stale_frame.rs`: bảng 8 trạng thái {khớp, dài hơn (chèn cuối, chèn đầu), ngắn hơn, thay giữa, app đổi giá trị, preedit đã vẽ, preedit chưa vẽ} × {nhấn, kéo, nhả} (`press_on_a_stale_frame_maps_the_painted_position_to_the_current_text`, `drag_on_a_stale_frame_selects_between_mapped_positions`), mô hình ngẫu nhiên `random_typing_and_clicking_without_redraws_never_point_into_unpainted_text` (200 kịch bản × 50 bước: chèn, xoá, di chuyển, preedit, nhấn, kéo, nhả xen kẽ, chỉ thỉnh thoảng vẽ; ¼ kịch bản app viết hoa giá trị; so con trỏ với mô hình hit-test + ánh xạ viết độc lập, kiểm ranh giới grapheme và không vào phần chưa vẽ; đòi ≥ 300 lần nhấn/kéo trên khung cũ); unit `map_painted_byte_examples`, `map_painted_byte_lands_on_a_current_boundary_outside_unpainted_text` (mọi cặp chuỗi ≤ 3 mảnh trên bảng có dấu tổ hợp, ZWJ, chữ nhiều byte, mọi byte); đột biến R3a, R3b |
+| r3-2 | Hit-test mặc định tìm nhị phân nhưng mỗi bước gọi `caret_x` (bản mặc định đo một tiền tố) **và** `grapheme_to_byte` từ đầu chuỗi; bench chỉ đo gõ và nhấp nháy với `FixedAdvanceMeasure`, không đo nhấn/kéo trên chuỗi dài hay đo chữ thật | Hit-test mặc định: O(log n) lần `caret_x`, chỉ tại ranh giới grapheme; điểm dò được kẹp về ranh giới bằng phép tách **cục bộ** (`grapheme_around`, O(độ dài grapheme)) thay vì các hàm `text_index` quét từ đầu chuỗi; ánh xạ cũng kẹp cục bộ. Đo thật ở mục "Hiệu năng": ngân sách PM (≤ 0,5 ms với 10.000 grapheme) đạt với bản đo dựng trên bố cục chữ của engine (80 µs) và bản đo giả (357 µs); **không** đạt với `MeasureCaret` trên `measure` của engine (42 ms), đường duy nhất `Context` ghim có: giới hạn ghi ở "Giới hạn" | `default_hit_test_measures_logarithmically_many_times` (cổng CI: ≤ 2 + log2(số byte) + 2 lần đo với 1.000 / 10.000 / 100.000 grapheme, chỉ tại ranh giới grapheme), unit `grapheme_around_matches_the_whole_string_segmentation` (cờ, ZWJ, CRLF, Hangul, 50 dấu tổ hợp, mọi byte), `default_hit_test_matches_a_linear_scan`; bench `hit_test_bench` |
+| r3-3 | Tài liệu ghi Telex, Unikey, IME Nhật chưa kiểm trên cửa sổ thật (đúng) | Không đổi mã. Mục "Chưa kiểm" liệt kê đúng bốn việc (Telex, Unikey, IME tiếng Nhật, vị trí khung gợi ý); WP không khẳng định IME thật đã xác minh; việc kiểm là mục "U8b TextInput" của `MANUAL-CHECKS.md` (PM) | không có test (cần người ngồi máy) |
+| r3-4 | Merge commit `ad4cebd` còn khối `# Conflicts:` trong body | Lịch sử đã đẩy: **không** viết lại. Commit mới giữ message gọn | — |
 
 ## Quyết định (lệch đặc tả, cần PM xem)
 
@@ -111,7 +124,15 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
 ## Giới hạn
 
 - Nhấp đúp chọn từ, nhấp ba chọn hết: chưa làm.
-- Hit-test chuột lúc đang có preedit dùng chuỗi đã chốt (preedit bị huỷ bởi `SetCaret` như mọi lệnh của U8a).
+- Nhấn chuột lúc đang có preedit: hit-test trên chữ đã vẽ (có preedit), rồi ánh xạ sang chuỗi đã chốt (nhấn trên preedit:
+  về chỗ chèn); preedit bị huỷ bởi `SetCaret` như mọi lệnh của U8a.
+- **Hiệu năng hit-test với engine được ghim** (r3, số ở mục "Hiệu năng"): `Context` chỉ có `measure_text`, nên `UiApp`
+  dùng `MeasureCaret` (đo tiền tố): mỗi lần hit-test shape O(log n) tiền tố, mỗi tiền tố O(n). Đo thật: 1,1 ms với 1.000
+  grapheme, 42 ms với 10.000, 0,5 s với 100.000: **vượt** ngân sách PM (0,5 ms với 10.000) từ khoảng 1.000 grapheme;
+  mỗi khung vẽ của ô đang focus cũng shape hai tiền tố (con trỏ, bề rộng chữ). Không sửa được ở UI mà không có API bố cục
+  chữ (bảng vị trí con trỏ tính một lần mỗi khung cần n lần đo tiền tố). Hướng sửa: khi engine ghim có
+  `Context::layout_text` (E-TXT1, quyết định 1), cài `CaretMetrics` cho `Context` trên một bố cục mỗi chuỗi như
+  `LayoutCaret` của bench (80 µs với 10.000 grapheme, 0,77 ms với 100.000).
 - Đo con trỏ bằng tiền tố: không tính kerning qua ranh giới con trỏ, chưa hỗ trợ chữ hai chiều.
 - Vùng IME chỉ báo khi có ô nhập đang focus; vùng cũ không bị xoá khi ô mất focus (engine không có lệnh xoá vùng).
 - Ô không focus luôn hiện từ đầu chuỗi (độ lệch cuộn về 0 khi mất focus).
@@ -141,8 +162,13 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
   chân/vùng chọn/viền theo nền hiệu lực trên 6 nền × 2 theme, `.color(..)` tường minh, vô hiệu mờ đúng một lần, audit
   tương phản; so sánh ngẫu nhiên 300 ô (SplitMix64).
 - Unit (`widgets/text_input.rs`): vùng IME (thấy được, khuất 4 hướng, không hữu hạn), `CaretBlink`, `MeasureCaret`.
-- `tests/bench_text_input.rs`: hai test xác định (số lần đo mỗi khung không tăng theo số ô; nhấp nháy đúng một khung, không
-  dựng lại view) và bench `#[ignore]`.
+- `tests/bench_text_input.rs`: ba test xác định (số lần đo mỗi khung không tăng theo số ô; nhấp nháy đúng một khung, không
+  dựng lại view; r3: hit-test mặc định O(log n) lần đo) và hai bench `#[ignore]` (`text_input_bench`, r3: `hit_test_bench`).
+- `tests/text_input_stale_frame.rs` (r3, 3 test): hit-test khi state đổi mà chưa vẽ lại (`Harness::send_before_redraw`):
+  bảng 8 trạng thái × {nhấn, kéo, nhả} và mô hình ngẫu nhiên (xem hàng r3-1).
+- Unit (r3, `widgets/text_input.rs`): `map_painted_byte_examples`,
+  `map_painted_byte_lands_on_a_current_boundary_outside_unpainted_text`, `grapheme_around_matches_the_whole_string_segmentation`,
+  `default_hit_test_matches_a_linear_scan`.
 - `invalidation.rs`: hàng mới của bảng (xem trên).
 
 ### Đột biến (home1, mỗi đột biến chạy `--lib --test text_input --test text_input_model`, rồi hoàn lại)
@@ -175,6 +201,13 @@ Sửa r2 (home1, đột biến chạy `--lib --test text_input --test text_input
 |---|---|---|
 | R2a | `layouts::intersect` trở lại giao cũ (gốc = `max` của hai gốc, kể cả khi rời nhau) | 5: ba unit (`ime_bounds_of_a_region_disjoint_from_the_window_is_empty_inside_the_window`, `ime_area_of_content_outside_the_window_stays_in_the_window`, `intersect_of_disjoint_rects_is_an_empty_rect_inside_the_first`), `an_input_whose_content_is_outside_the_window_keeps_the_ime_area_inside_the_window`, `random_trees_with_inputs_beside_the_window_keep_the_ime_area_in_the_window` (kịch bản 5: vùng IME ở x = 175 trong cửa sổ rộng 173) |
 
+Sửa r3 (home1, đột biến chạy `--lib --test text_input_stale_frame` (R3a thêm `--test text_input --test text_input_model`), rồi hoàn lại):
+
+| # | Đột biến | Test đỏ |
+|---|---|---|
+| R3a | hit-test đo chuỗi của state như cũ (`let painted = current;` trong `hit`) | 3: cả ba test của `text_input_stale_frame.rs` (ví dụ "state dài hơn (chèn cuối)": nhấn ở ký tự 40 trên `abcd` cho 6 trong `abcdxy`; mô hình: con trỏ 4 trong `ệa` khi chưa vẽ gì). `--lib`, `text_input`, `text_input_model` vẫn xanh (không có khung cũ) |
+| R3b | bỏ điều kiện `s > 0` của nhánh hậu tố (cuối chữ đã vẽ luôn về cuối chuỗi hiện tại) | 2 unit: `map_painted_byte_examples` (`abcd` → `ABCDX` tại 4 cho 5), `map_painted_byte_lands_on_a_current_boundary_outside_unpainted_text` (`a` → `e` tại 1 cho 1, p 0, s 0). `text_input_stale_frame` không chạy ở lần này (cargo dừng ở binary đỏ đầu tiên) |
+
 ## Hiệu năng (bench `text_input_bench`, release, home1)
 
 Cách đo: `cargo test --release -p macon-ui --test bench_text_input -- --ignored --nocapture`. Mỗi mẫu là một lần gõ
@@ -192,8 +225,42 @@ IME) hoặc một khung nhấp nháy (hẹn bắn → vẽ lại, không dựng 
 | 50 | 10.000 | 335.82 µs | 377.67 µs | 392.42 µs | 73.32 µs |
 
 Chi phí theo số ô đến từ đường ống chung (dựng lại `view`, layout, vẽ cả cây), không từ việc đo con trỏ (test xác định:
-số lần `caret_x` mỗi khung bằng nhau với 1 và 50 ô). Phần GPU (vẽ chữ thật, tải glyph) và đo bằng font thật: **chờ chạy
-ban đêm** / sau E-TXT1.
+số lần `caret_x` mỗi khung bằng nhau với 1 và 50 ô). Phần GPU (vẽ chữ thật, tải glyph): **chờ chạy ban đêm**.
+
+### Hit-test và kéo chọn (r3, bench `hit_test_bench`, release, home1)
+
+Cách đo: `cargo test --release -p macon-ui --test bench_text_input hit_test_bench -- --ignored --nocapture`. Chuỗi 1.000 /
+10.000 / 100.000 grapheme chữ Việt **tổ hợp** (`Tiếng Việt ` phân rã NFD lặp lại, có grapheme ba ký tự; `ế` = `e` + U+0302 + U+0301). "hit" gọi thẳng
+`CaretMetrics::hit_test` tại x rải đều trên cả chuỗi; "nhấn" là nhấn + nhả qua `Harness` (định tuyến, hit-test trên khung
+đã vẽ, ánh xạ, `SetCaret`, khung vẽ lại); "kéo" là một lần rê khi giữ nút + khung vẽ lại (ô rộng 300, điểm trong vùng nhìn).
+Mẫu: 200 / 50 / 10 (theo độ dài), 3 lần khởi động. Ba bản đo:
+
+- `fixed`: `MeasureCaret(FixedAdvanceMeasure)` (không font);
+- `engine-measure`: `MeasureCaret` trên `TextSystem::measure` của engine với font hệ thống (headless, không GPU): **đúng
+  đường** `UiApp` chạy trên `Context` của engine được ghim (`Context::measure_text` gọi chính hàm này);
+- `engine-layout`: `LayoutCaret` của bench, dựng trên `TextSystem::layout_text` (một bố cục mỗi chuỗi; con trỏ từ
+  `TextLayout::caret_rect`, hit-test từ `TextLayout::hit_test`): đường của host có API bố cục chữ (`UiHost::caret_metrics`).
+
+| Bản đo | Grapheme | hit p50 | p95 | p99 | nhấn p50 | p95 | kéo p50 | p95 |
+|---|---|---|---|---|---|---|---|---|
+| fixed | 1.000 | 42.75 µs | 70.65 µs | 90.00 µs | 110.85 µs | 127.97 µs | 86.30 µs | 113.94 µs |
+| fixed | 10.000 | 357.18 µs | 533.16 µs | 591.12 µs | 921.70 µs | 1.10 ms | 874.10 µs | 959.29 µs |
+| fixed | 100.000 | 3.64 ms | 5.53 ms | 5.53 ms | 10.37 ms | 10.94 ms | 10.36 ms | 10.80 ms |
+| engine-measure | 1.000 | 1.14 ms | 3.15 ms | 4.13 ms | 36.51 µs | 787.19 µs | 30.69 µs | 32.08 µs |
+| engine-measure | 10.000 | 42.56 ms | 80.77 ms | 83.86 ms | 91.02 ms | 98.99 ms | 91.03 ms | 102.83 ms |
+| engine-measure | 100.000 | 506.58 ms | 791.64 ms | 791.64 ms | 1.31 s | 1.44 s | 1.31 s | 1.37 s |
+| engine-layout | 1.000 | 7.83 µs | 7.90 µs | 7.92 µs | 75.73 µs | 87.74 µs | 68.76 µs | 93.26 µs |
+| engine-layout | 10.000 | 79.62 µs | 104.14 µs | 148.13 µs | 528.94 µs | 670.98 µs | 673.80 µs | 763.86 µs |
+| engine-layout | 100.000 | 766.47 µs | 786.23 µs | 786.23 µs | 5.17 ms | 5.34 ms | 6.50 ms | 6.52 ms |
+
+Trước tối ưu r3 (cùng máy, cùng bench): `fixed` hit 10.000 = 841 µs, 100.000 = 7.38 ms (mỗi bước tìm nhị phân gọi
+`grapheme_to_byte` từ đầu chuỗi); bản giữa (tách mọi ranh giới một lần) 640 µs / 6.47 ms.
+
+Ngân sách PM (đặc tả 4.15 không nêu số): hit-test ≤ 0,5 ms với 10.000 grapheme. **Đạt**: `engine-layout` (80 µs), `fixed`
+(357 µs p50; p95 533 µs). **Không đạt**: `engine-measure` (42 ms): chi phí là shape O(log n) tiền tố, mỗi tiền tố O(n), không
+phải phần của UI; `engine-measure` 1.000 grapheme "nhấn" nhanh hơn "hit" vì các tiền tố ≤ 16 KiB trúng bộ nhớ đệm bố cục
+của engine khi nhấn lặp quanh cùng vùng. Giới hạn và hướng sửa: mục "Giới hạn". "nhấn"/"kéo" gồm cả khung vẽ lại (vẽ và
+đo con trỏ, bề rộng chữ của ô đang focus) nên lớn hơn "hit".
 
 ## Gộp với `origin/main` (U-LIST, PR #30)
 
@@ -207,10 +274,17 @@ ban đêm** / sau E-TXT1.
 
 ## Chưa kiểm
 
-- **IME thật: CHƯA kiểm.** Telex của Microsoft, Unikey (Telex, Unicode dựng sẵn) và IME tiếng Nhật trên cửa sổ thật với `cargo run -p
-  macon-ui --example form`: cần người ngồi máy; mục "U8b TextInput" trong `MANUAL-CHECKS.md` của PM, **chờ kiểm tay ban đêm**.
+- **IME thật: CHƯA kiểm.** WP này **không** khẳng định IME thật đã được xác minh. Bốn việc chờ kiểm trên cửa sổ thật với
+  `cargo run -p macon-ui --example form` (cần người ngồi máy; mục "U8b TextInput" trong `MANUAL-CHECKS.md` của PM, **chờ
+  kiểm tay ban đêm**):
+  1. Telex của Microsoft;
+  2. Unikey (Telex, Unicode dựng sẵn);
+  3. IME tiếng Nhật;
+  4. vị trí khung gợi ý của IME trên màn hình (theo con trỏ, cả khi ô đã cuộn ngang).
+
   Các test IME ở đây **đã kiểm bằng giả lập sự kiện; chưa kiểm bằng IME thật**: chuỗi sự kiện tổng hợp theo hợp đồng của
   engine (`Key.text`, `ImePreedit`, `TextInput`) đi qua `Harness`/`FakeHost`. Không có bằng chứng nào về hành vi của IME thật
   hay về vị trí khung gợi ý IME trên màn hình thật (chỉ kiểm giá trị `set_ime_cursor_area` mà `FakeHost` nhận).
-- Vị trí con trỏ với font thật (khoảng trắng cuối, kerning, dấu tổ hợp): chỉ thử với bản đo giả.
+- Vị trí con trỏ với font thật (khoảng trắng cuối, kerning, dấu tổ hợp): test chỉ dùng bản đo giả; font thật mới chỉ được
+  bấm giờ (bench r3), chưa so vị trí.
 - Phần GPU của bench: chờ chạy ban đêm.
