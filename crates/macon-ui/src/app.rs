@@ -1382,6 +1382,12 @@ where
         let (layout, theme, texts) = (&self.layout, &self.theme, &mut self.row_texts);
         let scale = self.scale;
         texts.begin(self.text_generation, scale);
+        // Cây không có hàng nào (cờ ghi khi dựng chỉ mục, `InputIndex::has_list_entries`): không duyệt cây. Codex
+        // list-measure-r3 #3: trên home1 lượt duyệt là 3,5–6,1 % một khung vẽ lại cây 10.001 nhãn, 16–28 % khi chúng trong
+        // `ScrollView` (`changes/U-LIST-MEASURE.md`).
+        if !self.index.has_list_entries() {
+            return;
+        }
         let mut rows = HostRows {
             host,
             cache: &mut self.segment_widths,

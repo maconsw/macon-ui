@@ -2866,6 +2866,131 @@ mod tests {
             .collect()
     }
 
+    /// Cây lớn **không có** `ListEntry`: 10.000 nhãn trong một cột (10.001 widget), trong `ScrollView` hay không.
+    struct Labels {
+        scrolled: bool,
+    }
+
+    impl crate::runtime::Ui for Labels {
+        type Msg = RowMsg;
+
+        fn update(&mut self, _: RowMsg) {}
+
+        fn view(&self) -> Element<RowMsg> {
+            let column = Element::column(
+                (0..10_000)
+                    .map(|i| Element::label(format!("nhãn {i}")).with_key(format!("n{i}")))
+                    .collect(),
+            );
+            if self.scrolled {
+                Element::scroll_view(vec![column])
+                    .with_key("sv")
+                    .width(Length::Fixed(240.0))
+                    .height(Length::Fixed(200.0))
+            } else {
+                column
+            }
+        }
+    }
+
+    /// Danh sách hiện/ẩn theo thông điệp (`Pick` đảo).
+    struct Toggle {
+        show: bool,
+    }
+
+    impl crate::runtime::Ui for Toggle {
+        type Msg = RowMsg;
+
+        fn update(&mut self, msg: RowMsg) {
+            if msg == RowMsg::Pick {
+                self.show = !self.show;
+            }
+        }
+
+        fn view(&self) -> Element<RowMsg> {
+            let mut children = vec![Element::label("nhãn")];
+            if self.show {
+                let items = vec![ListItem::new("r", "hàng", RowMsg::Pick).trailing("(1)")];
+                children.push(Element::list(ListView::flat(items)).with_key("list"));
+            }
+            Element::column(children)
+        }
+    }
+
+    /// Cờ "cây có hàng danh sách" (Codex list-measure-r3 #3) theo đúng cây của mỗi lần dựng lại: danh sách xuất hiện sau
+    /// một lần dựng lại thì hàng của nó được đo và vẽ; mất đi rồi xuất hiện lại cũng vậy.
+    #[test]
+    fn a_list_that_appears_after_a_rebuild_is_measured_and_drawn() {
+        let mut h =
+            crate::testing::Harness::builder(Toggle { show: false }, Size::new(300.0, 240.0))
+                .measure(real_font())
+                .start();
+        let drawn = |list: &crate::engine::display_list::DisplayList| {
+            format!("{list:?}").contains("\"hàng\"")
+        };
+        assert!(!drawn(h.render()));
+        assert_eq!(h.ui_app().row_texts().measured(), 0);
+        for round in 0..2 {
+            h.post([RowMsg::Pick]);
+            assert!(drawn(h.render()), "lần {round}: hàng được vẽ");
+            assert!(
+                h.ui_app().row_texts().measured() > 0,
+                "lần {round}: hàng được đo"
+            );
+            h.post([RowMsg::Pick]);
+            assert!(!drawn(h.render()), "lần {round}: danh sách đã ẩn");
+        }
+    }
+
+    /// Codex list-measure-r3 #3: `UiApp::redraw` gọi `measure_list_rows` mỗi khung, và lượt đó duyệt **cả cây** tìm hàng
+    /// cần đo. Đo, xen kẽ trong cùng một tiến trình, với cây 10.001 widget không có `ListEntry` (trong `ScrollView` hay
+    /// không): một khung vẽ lại cây không đổi (`Harness::render`) và riêng lượt duyệt (`begin` + `measure_rows` + `finish`
+    /// trên cùng cây và layout). Từ khi có cờ "cây có hàng danh sách" (`InputIndex::has_list_entries`), khung vẽ lại của
+    /// cây như thế **không** còn lượt duyệt; số "riêng lượt duyệt" là phần đã bỏ (trước cờ, nó nằm trong khung vẽ lại).
+    /// Chỉ in số. Chạy:
+    /// `cargo test --release -p macon-ui --lib -- --ignored --nocapture bench_redraw_of_a_large_tree`.
+    #[test]
+    #[ignore = "bench: chạy với --release --ignored --nocapture"]
+    fn bench_redraw_of_a_large_tree_without_lists() {
+        use crate::runtime::Ui as _;
+        for scrolled in [false, true] {
+            let view = Labels { scrolled }.view();
+            let mut h =
+                crate::testing::Harness::builder(Labels { scrolled }, Size::new(300.0, 240.0))
+                    .start();
+            h.render();
+            let theme = Theme::light();
+            let mut texts = RowTexts::default();
+            let mut host = MeasureHost {
+                measure: FixedAdvanceMeasure::default(),
+                cache: SegmentWidths::default(),
+            };
+            let (mut redraw, mut walk) = (Vec::new(), Vec::new());
+            for _ in 0..200 {
+                let t = std::time::Instant::now();
+                std::hint::black_box(h.render());
+                redraw.push(t.elapsed());
+                let t = std::time::Instant::now();
+                texts.begin(0, 1.0);
+                measure_rows(&view, h.layout(), (&theme, 1.0), &mut texts, &mut host);
+                texts.finish();
+                walk.push(t.elapsed());
+            }
+            assert_eq!(texts.measured(), 0, "không có hàng nào để đo");
+            redraw.sort();
+            walk.sort();
+            println!(
+                "redraw of 10001 widgets without ListEntry (scroll view: {scrolled}): redraw p50 {:?} p95 {:?}; \
+                 list walk alone p50 {:?} p95 {:?} ({:.2}% of redraw p50)",
+                redraw[100],
+                redraw[190],
+                walk[100],
+                walk[190],
+                100.0 * walk[100].as_secs_f64() / redraw[100].as_secs_f64()
+            );
+        }
+    }
+
     /// Chỉ in số (máy dùng chung), không assert thời gian. Chạy:
     /// `cargo test --release -p macon-ui --lib -- --ignored --nocapture bench_row_geometry`.
     ///

@@ -554,6 +554,9 @@ pub(crate) struct InputIndex<Msg> {
     by_id: HashMap<WidgetId, usize>,
     pub focus: FocusIndex,
     scope: Option<Range<usize>>,
+    /// Cây có ít nhất một hàng danh sách (`ElementKind::ListEntry`): ghi trong chính lượt dựng chỉ mục (`build`), để
+    /// `UiApp` bỏ qua lượt duyệt cây tìm hàng cần đo ở mỗi khung khi cây không có hàng nào (Codex list-measure-r3 #3).
+    list_entries: bool,
 }
 
 impl<Msg> Default for InputIndex<Msg> {
@@ -563,6 +566,7 @@ impl<Msg> Default for InputIndex<Msg> {
             by_id: HashMap::new(),
             focus: FocusIndex::default(),
             scope: None,
+            list_entries: false,
         }
     }
 }
@@ -583,6 +587,7 @@ impl<Msg: Clone> InputIndex<Msg> {
         // cắt con (`clips: false`), nên không có bước này thì nội dung `Fixed` vẫn có thể tràn vào cửa sổ dù modal không có
         // vùng nào. Modal vẫn là phạm vi input và vẫn chặn nền (overlay-r6).
         let mut voids: Vec<Option<Rect>> = Vec::with_capacity(nodes.capacity());
+        let mut list_entries = false;
         for (i, (id, element)) in resolved.into_iter().enumerate() {
             let depth = id.depth();
             while let Some(&top) = open.last()
@@ -631,6 +636,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                         (node.rect, clip, empty, node.scroll)
                     });
             let behavior = behavior_of(element.kind(), element.style_props().text);
+            list_entries |= matches!(behavior, Behavior::ListEntry(_));
             let focusable = element.is_focusable() && !empty;
             let props = element.interaction_props();
             let is_modal = matches!(behavior, Behavior::Modal { .. });
@@ -693,7 +699,10 @@ impl<Msg: Clone> InputIndex<Msg> {
             nodes[top].end = len;
         }
         let scope = focus_scope_root(&nodes).map(|root| root..nodes[root].end);
-        Self::with_scope(nodes, scope)
+        Self {
+            list_entries,
+            ..Self::with_scope(nodes, scope)
+        }
     }
 }
 
@@ -724,7 +733,13 @@ impl<Msg> InputIndex<Msg> {
             by_id,
             focus: FocusIndex { order },
             scope,
+            list_entries: false,
         }
+    }
+
+    /// Cây của chỉ mục có ít nhất một hàng danh sách (ghi khi dựng, không duyệt lại).
+    pub fn has_list_entries(&self) -> bool {
+        self.list_entries
     }
 
     /// Nút của widget `id`.
@@ -3533,6 +3548,7 @@ mod tests {
             nodes,
             focus: focus_of(&[2]),
             scope: Some(1..3),
+            list_entries: false,
         };
         assert_eq!(index.hit(Point::new(3.5, 3.5)).map(|n| &n.id), Some(&id(2)));
         assert!(
