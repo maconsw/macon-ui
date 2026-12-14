@@ -1855,6 +1855,26 @@ mod tests {
         "ｗｉｄｅ",
     ];
 
+    /// Ký tự ghép với ký tự kề nó (Codex list-measure-r1 #1), đặt ở cuối chữ chính và đầu chữ phụ, nơi chuỗi ghép nối
+    /// chúng qua khoảng hở: Prepend (U+0600..0605, U+06DD, U+070F: kết cụm với ký tự **sau** nó), ZWJ, một regional
+    /// indicator lẻ (cờ VN tách đôi), dấu tổ hợp; chuỗi rỗng: không thêm gì.
+    const JOINERS: &[&str] = &[
+        "",
+        "",
+        "\u{600}",
+        "\u{601}",
+        "\u{602}",
+        "\u{603}",
+        "\u{604}",
+        "\u{605}",
+        "\u{6DD}",
+        "\u{70F}",
+        "\u{200D}",
+        "\u{1F1FB}",
+        "\u{1F1F3}",
+        "\u{301}",
+    ];
+
     impl Rng {
         /// Tối đa `max` mảnh ngẫu nhiên nối nhau.
         fn mixed(&mut self, max: u64) -> String {
@@ -1862,6 +1882,11 @@ mod tests {
             (0..n)
                 .map(|_| PIECES[self.below(PIECES.len() as u64) as usize])
                 .collect()
+        }
+
+        /// Một phần tử ngẫu nhiên của [`JOINERS`].
+        fn joiner(&mut self) -> &'static str {
+            JOINERS[self.below(JOINERS.len() as u64) as usize]
         }
     }
 
@@ -1889,30 +1914,39 @@ mod tests {
             .unwrap_or((0, 0.0))
     }
 
-    /// Mô hình chỗ cắt của chuỗi ghép chính + phụ: (byte giữ, bề rộng phần giữ).
+    /// Mô hình chỗ cắt của chuỗi ghép chính + phụ: (byte giữ, bề rộng phần giữ). Ứng viên: mọi ranh giới của chữ chính
+    /// vừa `avail`, rồi (khi chữ chính và khoảng hở vừa) mọi ranh giới khác 0 của chữ phụ vừa phần còn lại; chỉ giữ ứng
+    /// viên là ranh giới grapheme **của chuỗi ghép** (kiểm bằng `text_index`, cả chuỗi), lấy ứng viên lớn nhất.
     fn model_main(
         texts: &RowTexts,
         item: &ListItem<Msg>,
         (body, caption): (&TextStyle, &TextStyle),
         avail: f32,
     ) -> (usize, f32) {
+        let (full, _) = main_text(&item.primary, item.secondary.as_deref());
         let primary = table(texts, &item.primary, body);
         let pw = primary.last().map_or(0.0, |p| p.1);
-        let secondary = item.secondary.as_deref().filter(|s| !s.is_empty());
-        let Some(secondary) = secondary else {
-            return model_cut(&primary, avail);
-        };
-        let gw = table(texts, SECONDARY_GAP, body)
-            .last()
-            .map_or(0.0, |p| p.1);
-        let rest = avail - pw - gw;
-        if rest.is_nan() || rest < 0.0 {
-            return model_cut(&primary, avail);
+        let mut fits: Vec<(usize, f32)> =
+            primary.iter().copied().filter(|p| p.1 <= avail).collect();
+        if let Some(secondary) = item.secondary.as_deref().filter(|s| !s.is_empty()) {
+            let gw = table(texts, SECONDARY_GAP, body)
+                .last()
+                .map_or(0.0, |p| p.1);
+            let rest = avail - pw - gw;
+            if !(rest.is_nan() || rest < 0.0) {
+                let base = item.primary.len() + SECONDARY_GAP.len();
+                fits.extend(
+                    table(texts, secondary, caption)
+                        .into_iter()
+                        .skip(1)
+                        .filter(|p| p.1 <= rest)
+                        .map(|(k, x)| (base + k, pw + gw + x)),
+                );
+            }
         }
-        match model_cut(&table(texts, secondary, caption), rest) {
-            (0, _) => (item.primary.len(), pw),
-            (k, x) => (item.primary.len() + SECONDARY_GAP.len() + k, pw + gw + x),
-        }
+        fits.into_iter()
+            .rfind(|(b, _)| crate::engine::text_index::is_grapheme_boundary(&full, *b) == Ok(true))
+            .unwrap_or((0, 0.0))
     }
 
     /// Kiểm một đoạn chữ: chỗ cắt đúng mô hình, ở ranh giới grapheme, và chữ giữ lại không tràn khỏi vùng của nó và hàng.
@@ -1946,12 +1980,13 @@ mod tests {
         }
     }
 
-    /// Mô hình tham chiếu với phông thật: chuỗi ngẫu nhiên (Latin, số, tiếng Việt NFC/NFD, emoji ghép, chữ rộng), bề rộng
-    /// hàng và gốc hàng ngẫu nhiên (kể cả rất hẹp, kể cả lẻ), pad/gap lẻ, năm scale (1; 1,25; 1,5; 2; 3), có và không có
-    /// huy hiệu. Bất biến: vùng không âm, không giao nhau (cả ô icon, cả theo pixel đã snap), nằm trong hàng; chữ giữ lại
-    /// không tràn khỏi vùng và hàng; chỗ cắt đúng mô hình (tiền tố dài nhất vừa) và ở ranh giới grapheme; chữ cuối hàng sát
-    /// mép phải, không trước icon đã snap và khoảng hở, không quá `TRAILING_SHARE`, không bị chữ chính đè và nguyên vẹn khi
-    /// đủ chỗ; đo lại (phông mới, bộ nhớ đệm mới) cho đúng hình học cũ.
+    /// Mô hình tham chiếu với phông thật: chuỗi ngẫu nhiên (Latin, số, tiếng Việt NFC/NFD, emoji ghép, chữ rộng; ký tự
+    /// ghép — Prepend, ZWJ, regional indicator lẻ, dấu tổ hợp — ở cuối chữ chính và đầu chữ phụ), bề rộng hàng và gốc hàng
+    /// ngẫu nhiên (kể cả rất hẹp, kể cả lẻ), pad/gap lẻ, năm scale (1; 1,25; 1,5; 2; 3), có và không có huy hiệu. Bất biến:
+    /// vùng không âm, không giao nhau (cả ô icon, cả theo pixel đã snap), nằm trong hàng; chữ giữ lại không tràn khỏi vùng
+    /// và hàng; chỗ cắt đúng mô hình (tiền tố dài nhất vừa) và là ranh giới grapheme **của chuỗi được vẽ** (chuỗi ghép với
+    /// chữ chính); chữ cuối hàng sát mép phải, không trước icon đã snap và khoảng hở, không quá `TRAILING_SHARE`, không bị
+    /// chữ chính đè và nguyên vẹn khi đủ chỗ; đo lại (phông mới, bộ nhớ đệm mới) cho đúng hình học cũ.
     #[test]
     fn random_real_font_rows_agree_with_the_reference_model() {
         const EPS: f32 = 1e-3;
@@ -1981,8 +2016,10 @@ mod tests {
             );
             let badge_text = (rng.below(3) != 0).then(|| rng.mixed(4));
             let trailing = (rng.below(4) != 0).then(|| rng.mixed(3));
-            let primary = rng.mixed(6);
-            let secondary = (rng.below(2) == 0).then(|| rng.mixed(3));
+            // Ký tự ghép ở cuối chữ chính và đầu chữ phụ (Codex list-measure-r1 #1).
+            let primary = format!("{}{}", rng.mixed(6), rng.joiner());
+            let secondary =
+                (rng.below(2) == 0).then(|| format!("{}{}", rng.joiner(), rng.mixed(3)));
             let mut e = entry(
                 badge_text.as_deref(),
                 &primary,
