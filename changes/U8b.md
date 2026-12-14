@@ -136,6 +136,26 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
 | r5-5 | Oracle của `the_default_caret_table_measures_linearly_many_characters` không kiểm `xs.len()` (bản đo trả `vec![0.0]` vẫn đạt) và đếm lại `text[..b].chars()` từ đầu cho mỗi mẫu | Kiểm `xs.len() == stops.len()`, ranh giới cuối là `text.len()` và hoành độ cuối là bề rộng cả chuỗi; số ký tự tích luỹ trong **một lượt**, kiểm **mọi** ranh giới (không còn `step_by(97)`) | chính test đó |
 | r5-6 | Bảng dẫn tên test cũ: hàng 5 (`measure_caret_counts_trailing_spaces_…`, đã bỏ ở r4), hàng r2-1 (`…_is_a_point_in_the_window`) | Dẫn hai test hiện hành: `segmented_measure_caret_matches_prefix_widths`, `ime_bounds_of_a_region_disjoint_from_the_window_is_empty_inside_the_window` | — |
 | r5-7 | Merge commit `ad4cebd` còn khối `# Conflicts:` (bảy đường dẫn) trong thân | Lịch sử đã đẩy: **không** viết lại (như r3-4, r4-8). **Ghi chú cho PM:** khi merge PR #32 bằng squash, dùng thông điệp gọn, bỏ khối `# Conflicts:` | — |
+| r6-1 | `CaretStops::x_at` làm tròn xuống ranh giới grapheme: chuỗi đã chốt `\u{301}`, con trỏ 0, preedit `a` → chữ đã vẽ `a\u{301}` (ranh giới 0, 3), preedit 0..1 nên `x_at(0) == x_at(1)`: gạch chân rộng 0, con trỏ IME ở cuối preedit nằm trước `a` | **Một** quy tắc cho điểm nằm giữa một grapheme của chữ đã vẽ, ở **một** hàm `CaretStops::x_in`: vùng preedit vẽ như dãy grapheme nhỏ nhất phủ nó (đầu: ranh giới ≤, cuối: ranh giới ≥); điểm cuối vùng là cuối dãy, điểm khác lùi về ranh giới ≤. Gạch chân, con trỏ IME trong preedit và ánh xạ nhấn trên preedit (`to_committed`) đều gọi nó | `a_preedit_merged_with_a_committed_combining_mark_underlines_the_whole_grapheme` (`tests/text_input.rs`, qua `Harness`); thuộc tính 2, 3 của `text_frames_match_the_grapheme_model` |
+| r6-2 | `FakeHost::set_caret_metrics` chỉ thay bản đo; khung dùng lại `Arc` bảng khi chữ, kiểu chữ, thế hệ chữ bằng nhau, mà `FakeHost` luôn trả thế hệ 0: đổi bản đo sau khung đầu rồi vẽ lại cùng chữ dùng bảng cũ | Sửa gốc: `FakeHost` có thế hệ chữ riêng, tăng ở `set_caret_metrics` và `set_measure` (`UiHost::text_generation`); rustdoc của `UiHost::text_generation` và `UiHost::caret_metrics` ghi hợp đồng: host mà kết quả đo có thể đổi cho cùng chuỗi **phải** đổi thế hệ chữ | `replacing_the_host_caret_metrics_after_a_frame_remeasures_the_same_text` (vị trí con trỏ, vùng IME, hit-test theo bản đo mới; đo lại đúng một lần) |
+| r6-3 | `begin_rerun` đổi engine nhưng giữ `InputState::ime_area`: host mới cần đúng hình chữ nhật host cũ đã nhận thì lần báo đầu bị lọc là trùng | Một hàm `dispatch::host_replaced` (gọi duy nhất từ `begin_rerun`) đặt lại **mọi** trạng thái "đã gửi cho host" về trạng thái của host mới: `ime_area = None`, hình con trỏ `Default` (cùng loại lỗi: `set_cursor` cũng lọc trùng) và vùng IME đã báo của mọi canvas (`CanvasLife::forget_host_ime`, cũng lọc trùng theo đời) | `a_rerun_reports_the_same_ime_area_and_cursor_to_the_new_host` (`app.rs`, ô nhập và canvas, cùng toạ độ ở hai lượt) |
+| r6-4 | `MeasureCaret::caret_positions` (công khai) cắt `text[stops[j-1]..stops[j]]` thẳng: `text = "é"`, `stops = [0, 1, 2]` panic | `valid_stops` kiểm trước khi cắt (tăng ngặt, bắt đầu 0, kết thúc `text.len()`, mọi phần tử trên ranh giới ký tự); không hợp lệ → `Vec` rỗng, ghi ở rustdoc (`# stops không hợp lệ`) và ở hợp đồng `CaretMetrics::caret_positions`. Một chỗ (`segmented_positions`) nên cả bản đo có nhớ của `UiApp` | `measure_caret_returns_nothing_for_invalid_stops_and_never_panics`; thuộc tính 6 (`measure_caret_never_panics_and_answers_by_the_validity_of_stops`) |
+| r6-5 | Rustdoc `TextInput::placeholder` ghi `text_secondary`, `paint` dùng màu "trên" nền khi nền là `Primary`/`Selection` | Rustdoc ghi đủ quy tắc màu của `paint` (nền thường, nền khác, vô hiệu) | — |
+| r6-6 | Merge commit `ad4cebd` còn `# Conflicts:` | Như r5-7: **không** viết lại lịch sử đã đẩy; PM dùng thông điệp merge gọn | — |
+
+**Kiểm tra theo thuộc tính (r6, đóng lớp lỗi).** Bảy vòng review của cùng khu vực (`TextFrame`, ánh xạ preedit/con trỏ,
+bảng `CaretStops`) đều thuộc **một lớp**: trường hợp biên Unicode/preedit (grapheme ghép qua biên preedit, dấu tổ hợp
+đứng đầu, emoji ZWJ, cờ, ký tự rộng khác nhau, bảng đo sai hợp đồng). `widgets/text_input/props.rs` đóng lớp đó bằng mô
+hình tham chiếu thay cho ví dụ: PRNG `SplitMix64` tự viết, seed cố định, 3000 trường hợp mỗi thuộc tính, không thêm phụ
+thuộc. Oracle không dùng bộ tách của engine: bộ tách grapheme viết riêng cho bảng chữ thử (GB9, GB11, GB12/13; bảng chữ
+không có ký tự mà luật khác áp dụng) và hoành độ mô hình = tổng bề rộng ký tự; test riêng kiểm oracle khớp bộ tách của
+crate trên bảng chữ. Thuộc tính: (1) bảng có đúng ranh giới oracle, hữu hạn, ≥ 0, không giảm, dùng lại khi chữ không đổi;
+(2) gạch chân = dãy grapheme nhỏ nhất phủ preedit, rộng > 0 khi các grapheme đó có bề rộng; (3) con trỏ IME trong gạch
+chân, ở hai đầu đúng hai đầu; không preedit: đúng ranh giới con trỏ, vùng chọn đúng hai đầu; (4) vùng IME hữu hạn, trong
+`bounds` và cửa sổ; (5) `to_committed` không giảm, trong độ dài, trên ranh giới ký tự; nhấn ở mọi hoành độ (kể cả NaN, vô
+cực) cho ranh giới grapheme của chuỗi đã chốt; (6) `MeasureCaret` với `stops` hợp lệ/không hợp lệ không panic và trả
+đúng theo rustdoc. Mọi bản đo: mô hình, `MeasureCaret` thật, và host sai hợp đồng (NaN, vô cực, âm, thiếu/thừa phần tử).
+Test tự kiểm độ phủ: > 1/4 trường hợp có preedit, > 1/50 có biên preedit nằm giữa một grapheme của chữ đã vẽ.
 
 ## Trạng thái khung đã vẽ (`TextFrame`, r4)
 
@@ -232,6 +252,12 @@ của kind và 2 trường state; mẫu thêm một biến thể (`changing_the_
   `a_press_on_a_preedit_goes_to_the_end_of_the_replaced_range_nearer_on_screen`,
   `a_new_positive_period_reschedules_the_pending_blink`; oracle chặt hơn ở
   `the_default_caret_table_measures_linearly_many_characters`.
+- r6: `tests/text_input.rs`: `a_preedit_merged_with_a_committed_combining_mark_underlines_the_whole_grapheme`,
+  `replacing_the_host_caret_metrics_after_a_frame_remeasures_the_same_text`; unit (`app.rs`):
+  `a_rerun_reports_the_same_ime_area_and_cursor_to_the_new_host`; unit (`widgets/text_input.rs`):
+  `measure_caret_returns_nothing_for_invalid_stops_and_never_panics`; thuộc tính (`widgets/text_input/props.rs`):
+  `the_oracle_segmentation_matches_the_crate_on_the_alphabet`, `measure_caret_never_panics_and_answers_by_the_validity_of_stops`,
+  `text_frames_match_the_grapheme_model`.
 
 ### Đột biến (home1, mỗi đột biến chạy `--lib --test text_input --test text_input_model`, rồi hoàn lại)
 
@@ -289,6 +315,23 @@ Sửa r5 (home1, mỗi đột biến trên một bản sao của cây ngoài wor
 | R5a | nhánh `Drag` của `respond` bỏ điều kiện `text_drag` (`Some(armed) if armed == id` → `_`) | 1: `a_press_that_placed_no_caret_does_not_drag_select_after_the_paint_recovers` (`--lib` xanh) |
 | R5b | `to_committed` so byte như cũ (`b − đầu ≤ cuối − b`) | 1: `a_press_on_a_preedit_goes_to_the_end_of_the_replaced_range_nearer_on_screen` (`text_input` xanh) |
 | R5c | `sync` bỏ qua chu kỳ đổi (`if false && …`) | 2: `a_new_positive_period_reschedules_the_pending_blink`, `a_theme_with_a_new_positive_blink_period_reschedules_the_pending_blink` |
+
+Sửa r6 (home1, mỗi đột biến trên bản sao của cây ở home1, `cargo test -p macon-ui --locked --no-fail-fast` với target
+ghi trong cột, rồi hoàn lại; không đổi gì trong worktree). `props` = `widgets::text_input::props::text_frames_match_the_grapheme_model`
+trừ khi ghi khác. Kiểm tra theo thuộc tính bắt **cả bảy** đột biến của khung/bảng (R6a–R6g); R6f chỉ nó bắt.
+
+| # | Đột biến | Target | Test đỏ |
+|---|---|---|---|
+| R6a | `x_in` luôn lùi về ranh giới ≤ (lỗi r6-1 cũ: `if false`) | `--lib --test text_input` | 2: `a_preedit_merged_with_a_committed_combining_mark_underlines_the_whole_grapheme`, `props` |
+| R6b | `x_ceil` lấy ranh giới **sau** (`b <= byte`) | `--lib` | 3: `props`, `a_preedit_over_a_selection_maps_to_the_ends_of_the_replaced_range`, `a_press_on_a_preedit_goes_to_the_end_of_the_replaced_range_nearer_on_screen` |
+| R6c | `valid_stops` luôn đúng (`true \|\| …`) | `--lib` | 2: `measure_caret_never_panics_and_answers_by_the_validity_of_stops` (props), `measure_caret_returns_nothing_for_invalid_stops_and_never_panics` |
+| R6d | `from_parts` cho hoành độ giảm/âm (`x` thay `x.max(last)`) | `--lib` | 2: `props`, `caret_stops_are_finite_nonnegative_and_nondecreasing` |
+| R6e | `ime_area` không cắt vào `bounds` | `--lib` | 2: `props`, `ime_area_of_content_outside_the_window_stays_in_the_window` |
+| R6f | `hit` không kẹp về ranh giới grapheme (`snapped = byte`) | `--lib` | 1: `props` |
+| R6g | `to_committed` sau preedit dịch theo **đầu** vùng bị thay | `--lib` | 3: `props`, `a_preedit_over_a_selection_maps_to_the_ends_of_the_replaced_range`, `a_press_on_a_preedit_goes_to_the_end_of_the_replaced_range_nearer_on_screen` |
+| R6h | `set_caret_metrics` không tăng thế hệ chữ (r6-2) | `--test text_input` | 1: `replacing_the_host_caret_metrics_after_a_frame_remeasures_the_same_text` |
+| R6i | `begin_rerun` không gọi `host_replaced` (r6-3) | `--lib` | 1: `a_rerun_reports_the_same_ime_area_and_cursor_to_the_new_host` |
+| R6j | `host_replaced` không quên vùng IME của canvas (r6-3) | `--lib` | 1: `a_rerun_reports_the_same_ime_area_and_cursor_to_the_new_host` |
 
 ## Hiệu năng (bench `text_input_bench`, release, home1)
 
