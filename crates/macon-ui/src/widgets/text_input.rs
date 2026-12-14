@@ -48,9 +48,13 @@
 //! của nó có thể nằm **giữa** một grapheme của chữ đã vẽ. Quy tắc duy nhất (`CaretStops::x_in`): vùng preedit được vẽ
 //! như dãy grapheme nhỏ nhất phủ nó; gạch chân, con trỏ IME trong preedit và ánh xạ nhấn trên preedit đều theo đó.
 //!
-//! Hit-test: tìm nhị phân trên bảng (không đo chữ) cho một ranh giới của chữ đã vẽ; cấu trúc preedit của khung đưa nó về
-//! chuỗi đã chốt **lúc vẽ** (trước preedit: giữ; trên preedit: đầu hay cuối vùng bị che, gần hơn; sau preedit: dịch theo
-//! chênh lệch độ dài). Sự kiện chuột có thể tới trước `RedrawRequested` khi chuỗi đã chốt đã đổi (chữ vừa gõ chưa vẽ):
+//! Hit-test (không đo chữ): **một** bước tìm nhị phân trên **tập đích** của khung (`TextFrame::targets`), mỗi điểm là
+//! `(hoành độ trên chữ đã vẽ, byte của chuỗi đã chốt lúc vẽ)`; điểm gần nhất cho thẳng byte, không chọn ranh giới của chữ
+//! đã vẽ rồi mới quy đổi. Không có preedit, tập đích là chính bảng (chữ đã vẽ là chuỗi đã chốt). Có preedit, tập đích
+//! (`hit_targets`, định nghĩa duy nhất) gồm các ranh giới của chuỗi đã chốt nằm hẳn ngoài gạch chân (trước: hoành độ của
+//! tiền tố; sau: hoành độ của byte tương ứng trên chữ đã vẽ) và đúng hai điểm cho gạch chân: đầu vùng bị che tại đầu gạch
+//! chân, cuối vùng bị che tại cuối gạch chân; tập này được dùng lại giữa các khung khi bảng, cấu trúc preedit và phần bị
+//! che không đổi. Sự kiện chuột có thể tới trước `RedrawRequested` khi chuỗi đã chốt đã đổi (chữ vừa gõ chưa vẽ):
 //! mỗi lần sửa sau khung được ghi thành một `Splice` neo tại chỗ sửa (không đoán bằng tiền tố chung), và vị trí được đưa
 //! qua từng lần sửa (trước chỗ sửa: giữ; trong phần bị thay: về đầu nó; sau: dịch). Kết quả luôn là ranh giới grapheme của
 //! chuỗi hiện tại và không bao giờ nằm sau chữ chưa vẽ ở chỗ sửa.
@@ -59,7 +63,10 @@
 //!
 //! Con trỏ nhấp nháy theo `theme.motion.caret_blink` bằng **một** hẹn giờ nội bộ của UI, chỉ khi có ô đang focus **và**
 //! cửa sổ đang có focus; không có thì không có hẹn nào. Mỗi lần đổi chủ hay sửa chữ, hẹn cũ bị huỷ trước khi hẹn mới
-//! được tạo (con trỏ hiện lại ngay). Host từ chối hẹn (hết ngân sách) thì con trỏ đứng yên ở trạng thái hiện.
+//! được tạo (con trỏ hiện lại ngay). Host từ chối hẹn (hết ngân sách) thì con trỏ đứng yên ở trạng thái hiện. Pha được
+//! đồng bộ với ô đang focus của khung **trước** khi khung đó được dựng (ô vừa nhận focus, kể cả ô của modal vừa mở, vẽ con
+//! trỏ ngay ở khung đầu). Hẹn đã xin huỷ mà host báo đã bắn được nhớ (có trần) để sự kiện tới muộn của nó bị bỏ, không
+//! tới app.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
