@@ -488,6 +488,23 @@ fn bench_row(kind: Kind, text_label: &str, make: fn(usize) -> String) {
             10_000 => 50,
             _ => 10,
         };
+        if matches!(kind, Kind::EngineLayout) && n == 100_000 {
+            // `TextLayout::caret_rect` duyệt bố cục mỗi lần gọi: bảng n ranh giới là O(n²) (home1: 7 ms với 1.000
+            // grapheme, 751 ms với 10.000), nên hàng 100.000 tốn hàng chục phút mà không đổi kết luận.
+            println!(
+                "{:>14} {text_label:>8} {n:>7} | SKIPPED (caret_rect O(n) mỗi ranh giới)",
+                kind.label()
+            );
+            continue;
+        }
+        let started = Instant::now();
+        let progress = |phase: &str| {
+            eprintln!(
+                "  [{} {text_label} {n}] {phase} xong sau {:.2?}",
+                kind.label(),
+                started.elapsed()
+            );
+        };
         let text = make(n);
         let stops = boundaries(&text);
         let Some(mut m) = kind.metrics() else {
@@ -496,6 +513,7 @@ fn bench_row(kind: Kind, text_label: &str, make: fn(usize) -> String) {
         let (t50, _, _) = sample(rounds.min(20), 2, |_| {
             std::hint::black_box(m.caret_positions(&text, &style, &stops));
         });
+        progress("bảng");
         let Some(mut h) = kind.harness(text.clone()) else {
             return;
         };
@@ -503,6 +521,7 @@ fn bench_row(kind: Kind, text_label: &str, make: fn(usize) -> String) {
         let (g50, g95, _) = sample(rounds, 3, |_| {
             h.type_text("y");
         });
+        progress("gõ");
         let rect = h
             .rect_of(&macon_ui::id::WidgetId::from_keys(["main", "in"]))
             .expect("ô có trong cây");
@@ -520,11 +539,13 @@ fn bench_row(kind: Kind, text_label: &str, make: fn(usize) -> String) {
             }
         }
         let (h50, h95, h99) = percentiles(hits);
+        progress("hit");
         h.render();
         let (p50, p95, _) = sample(rounds, 3, |i| {
             h.send(press_event(at(i), ButtonState::Pressed));
             h.send(press_event(at(i), ButtonState::Released));
         });
+        progress("nhấn");
         h.send(press_event(at(0), ButtonState::Pressed));
         let (d50, d95, _) = sample(rounds, 3, |i| {
             h.send(PlatformEvent::PointerMoved {
