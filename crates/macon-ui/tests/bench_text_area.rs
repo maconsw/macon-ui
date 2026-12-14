@@ -8,8 +8,10 @@
 //!   đầu (`Resized` + layout + vẽ), gõ một chữ ở giữa tài liệu (sự kiện `TextInput` + khung vẽ lại), nhấn và kéo
 //!   (hit-test trên khung đã chốt, **không** vẽ lại, và kèm khung). Hai bản đo: `engine-measure` là đường mặc định của
 //!   `UiApp` với `TextSystem::measure` của engine (font hệ thống, đúng việc `Context::measure_text` làm) và `fixed`
-//!   (`FixedAdvanceMeasure`, không font). In p50/p95/p99 và **assert** p50 của hàng `engine-measure` ≤ ngân sách: gõ
-//!   ≤ 4 ms, nhấn/kéo ≤ 1 ms, khung đầu ≤ 20 ms.
+//!   (`FixedAdvanceMeasure`, không font). Thêm hit-test trên **dòng dài có preedit dài**: một đoạn 5.000 ký tự (ngắt
+//!   mềm thành nhiều chục dòng), preedit 600 ký tự vắt qua nhiều dòng thấy được; nhấn và kéo không vẽ lại trên khung có
+//!   preedit (tập đích của đoạn có preedit). In p50/p95/p99 và **assert** p50 của hàng `engine-measure` ≤ ngân sách: gõ
+//!   ≤ 4 ms, nhấn/kéo (cả có preedit) ≤ 1 ms, khung đầu ≤ 20 ms.
 //!
 //! Chạy bench: `cargo test --release -p macon-ui --test bench_text_area -- --ignored --nocapture`. Lệnh này **đòi font
 //! hệ thống**: hàng `fixed` chạy trước (không cần font), rồi thiếu font thì bench **panic** ("không có phông hệ thống:
@@ -20,6 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use macon_ui::components::Element;
+use macon_ui::engine::display_list::{DisplayList, Primitive};
 use macon_ui::engine::geometry::{Point, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton};
 use macon_ui::engine::platform::PlatformEvent;
@@ -66,6 +69,19 @@ impl Ui for Editor {
 
 fn doc() -> WidgetId {
     WidgetId::from_keys(["main", "doc"])
+}
+
+/// Số ký tự của đoạn duy nhất trong phép đo dòng dài có preedit, và của preedit.
+const LONG_CHARS: usize = 5000;
+const PREEDIT_CHARS: usize = 600;
+
+/// `n` ký tự chữ Việt (NFC) lặp một câu có khoảng trắng (có chỗ ngắt mềm `Word`), không có `\n`.
+fn vietnamese(n: usize) -> String {
+    "Tiếng Việt có dấu, gõ thử một đoạn văn bản thật dài. "
+        .chars()
+        .cycle()
+        .take(n)
+        .collect()
 }
 
 /// Tài liệu `PARAGRAPHS` đoạn chữ Việt (NFC), mỗi đoạn ~100 ký tự.
@@ -319,6 +335,98 @@ fn run(label: &str, make: &mut dyn FnMut() -> Box<dyn TextMeasure>) -> (f64, f64
     (first, typing, press, drag)
 }
 
+/// Bấm giờ hit-test trên **một** đoạn `LONG_CHARS` ký tự có preedit `PREEDIT_CHARS` ký tự vắt qua nhiều dòng thấy
+/// được; trả p50 (ms) của (nhấn + nhả, kéo), cả hai không vẽ lại (khung đã vẽ có preedit).
+fn run_long_preedit(label: &str, make: &mut dyn FnMut() -> Box<dyn TextMeasure>) -> (f64, f64) {
+    let mut h = Harness::builder(
+        Editor {
+            value: vietnamese(LONG_CHARS),
+            width: 600.0,
+            rows: 20,
+        },
+        VIEWPORT,
+    )
+    .measure(BoxedMeasure(make()))
+    .start();
+    h.key(NamedKey::Tab);
+    key(&mut h, NamedKey::Home, ctrl());
+    let r = h.rect_of(&doc()).expect("ô");
+    let base = Point::new(r.origin.x + 20.0, r.origin.y + 12.0);
+    let at = |i: usize| {
+        Point::new(
+            base.x + (i % 37) as f32 * 15.0,
+            base.y + (i % 19) as f32 * 17.5,
+        )
+    };
+    // Con trỏ ở dòng thứ 6 của ô: preedit chiếm khoảng dòng 6..14, các dòng trên và dưới nó có đích đã chốt, dòng giữa
+    // nằm trọn dưới gạch chân.
+    let caret = Point::new(r.origin.x + 300.0, r.origin.y + 6.0 * 17.5 + 12.0);
+    h.hover(caret);
+    h.send(button(caret, ButtonState::Pressed));
+    h.send(button(caret, ButtonState::Released));
+    let preedit: String = "nhập liệu IME dài "
+        .chars()
+        .cycle()
+        .take(PREEDIT_CHARS)
+        .collect();
+    h.ime_preedit(&preedit, None);
+    let mut presses = Vec::with_capacity(200);
+    for i in 0..220 {
+        // Nhấn xoá preedit trong state; khung kế tiếp (ngoài phép đo) dựng lại preedit ở con trỏ mới.
+        h.advance(Duration::from_secs(1));
+        h.ime_preedit(&preedit, None);
+        assert_preedit_painted(&h);
+        let p = at(i);
+        let t = Instant::now();
+        h.send_before_redraw(PlatformEvent::PointerMoved { position: p });
+        h.send_before_redraw(button(p, ButtonState::Pressed));
+        h.send_before_redraw(button(p, ButtonState::Released));
+        if i >= 20 {
+            presses.push(t.elapsed());
+        }
+    }
+    let press = row(label, "nhấn dòng dài + preedit", percentiles(presses));
+    h.advance(Duration::from_secs(1));
+    h.ime_preedit(&preedit, None);
+    assert_preedit_painted(&h);
+    // Nhấn không vẽ lại: khung đã vẽ (có preedit) là nguồn của mọi lần kéo dưới.
+    h.send_before_redraw(PlatformEvent::PointerMoved { position: at(0) });
+    h.send_before_redraw(button(at(0), ButtonState::Pressed));
+    let drag = row(
+        label,
+        "kéo dòng dài + preedit",
+        sample(200, 20, |i| {
+            h.send_before_redraw(PlatformEvent::PointerMoved {
+                position: at(i + 1),
+            });
+        }),
+    );
+    h.send(button(at(0), ButtonState::Released));
+    (press, drag)
+}
+
+/// Khung đã vẽ có preedit trải nhiều dòng (≥ 3 dòng đã vẽ chứa chữ của preedit) và có dòng chữ đã chốt: phép đo đi
+/// qua tập đích của đoạn có preedit.
+fn assert_preedit_painted(h: &Harness<Editor>) {
+    fn walk(list: &DisplayList, out: &mut Vec<String>) {
+        for p in list.iter() {
+            match p {
+                Primitive::Text(t) => out.push(t.text.clone()),
+                Primitive::Clip(group) => walk(group.content(), out),
+                _ => {}
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    walk(h.presented().expect("đã vẽ"), &mut lines);
+    let with_preedit = lines.iter().filter(|l| l.contains("nhập")).count();
+    let committed = lines.iter().filter(|l| l.contains("Tiếng")).count();
+    assert!(
+        with_preedit >= 3 && committed >= 1,
+        "khung không có preedit dài: {with_preedit} dòng preedit, {committed} dòng đã chốt"
+    );
+}
+
 /// `TextMeasure` hộp hoá (cho phép chọn bản đo khi chạy).
 struct BoxedMeasure(Box<dyn TextMeasure>);
 
@@ -335,13 +443,25 @@ fn text_area_bench() {
         "TextArea bench: {PARAGRAPHS} đoạn, ô 600 × 20 dòng, qua Harness (đường đo mặc định của UiApp)"
     );
     run("fixed", &mut || Box::new(FixedAdvanceMeasure::default()));
+    run_long_preedit("fixed", &mut || Box::new(FixedAdvanceMeasure::default()));
     // Thiếu font: panic ở đây (sau phần không cần font), không bao giờ "đạt" mà chưa kiểm ngân sách engine.
     drop(system_text());
     let (first, typing, press, drag) = run("engine-measure", &mut || {
+        Box::new(EngineMeasure(system_text()))
+    });
+    let (long_press, long_drag) = run_long_preedit("engine-measure", &mut || {
         Box::new(EngineMeasure(system_text()))
     });
     assert!(first <= 20.0, "khung đầu p50 {first:.3} ms > 20 ms");
     assert!(typing <= 4.0, "gõ p50 {typing:.3} ms > 4 ms");
     assert!(press <= 1.0, "nhấn p50 {press:.3} ms > 1 ms");
     assert!(drag <= 1.0, "kéo p50 {drag:.3} ms > 1 ms");
+    assert!(
+        long_press <= 1.0,
+        "nhấn dòng dài + preedit p50 {long_press:.3} ms > 1 ms"
+    );
+    assert!(
+        long_drag <= 1.0,
+        "kéo dòng dài + preedit p50 {long_drag:.3} ms > 1 ms"
+    );
 }
