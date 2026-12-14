@@ -439,19 +439,26 @@ fn prefix_widths<M: TextMeasure + ?Sized>(
     }
 }
 
-/// Bề rộng các đoạn đã đo của bản đo mặc định trong `UiApp` (đường không có `UiHost::caret_metrics`), theo kiểu chữ;
-/// xoá khi thế hệ chữ đổi hay khi vượt [`SEGMENT_CACHE_MAX`] mục (bộ nhớ có chặn).
+/// Bề rộng các đoạn đã đo của bản đo mặc định trong `UiApp` (đường không có `UiHost::caret_metrics`), theo kiểu chữ.
+/// Bỏ hết khi thế hệ chữ đổi. Sau mỗi lần dựng bảng, nếu tổng số đoạn vượt [`SEGMENT_CACHE_MAX`] thì chỉ giữ các đoạn của
+/// chuỗi vừa dựng: chuỗi nhiều đoạn hơn giới hạn không tự đẩy đoạn của chính nó ra (gõ một chữ vẫn chỉ đo đoạn mới), và
+/// bộ nhớ ≤ max(giới hạn, số đoạn của chuỗi vừa dựng) + số đoạn của một lần dựng.
 #[derive(Debug, Default)]
 pub(crate) struct SegmentWidths {
     generation: u64,
     styles: Vec<(TextStyle, SegmentMap)>,
-    entries: usize,
+}
+
+impl SegmentWidths {
+    fn entries(&self) -> usize {
+        self.styles.iter().map(|(_, m)| m.len()).sum()
+    }
 }
 
 /// Đoạn → hoành độ con trỏ tương đối tại các ranh giới bên trong đoạn (một kiểu chữ).
 type SegmentMap = HashMap<String, Box<[f32]>>;
 
-/// Số đoạn tối đa được nhớ (mỗi đoạn ≤ 32 grapheme).
+/// Số đoạn được nhớ mà không cần bỏ (mỗi đoạn ≤ 32 grapheme).
 const SEGMENT_CACHE_MAX: usize = 16_384;
 
 /// [`MeasureCaret`] có nhớ bề rộng đoạn ([`SegmentWidths`]): bản đo mặc định của `UiApp`.
@@ -479,24 +486,28 @@ impl<M: TextMeasure> CaretMetrics for CachedMeasureCaret<'_, M> {
                 cache.styles.len() - 1
             }
         };
+        // Đoạn của chuỗi này (đã nhớ thì chuyển sang, chưa thì đo).
+        let mut used = SegmentMap::new();
+        let old = &mut cache.styles[slot].1;
         let measure = &mut self.measure;
-        segmented_positions(text, stops, |segment, ends, out| {
-            if let Some(widths) = cache.styles[slot].1.get(segment) {
+        let xs = segmented_positions(text, stops, |segment, ends, out| {
+            if let Some(widths) = used.get(segment) {
                 out.extend_from_slice(widths);
-                return;
+            } else if let Some((key, widths)) = old.remove_entry(segment) {
+                out.extend_from_slice(&widths);
+                used.insert(key, widths);
+            } else {
+                prefix_widths(measure, &style, segment, ends, out);
+                used.insert(segment.to_owned(), out.clone().into_boxed_slice());
             }
-            prefix_widths(measure, &style, segment, ends, out);
-            if cache.entries >= SEGMENT_CACHE_MAX {
-                for (_, map) in &mut cache.styles {
-                    map.clear();
-                }
-                cache.entries = 0;
+        });
+        if cache.entries() + used.len() > SEGMENT_CACHE_MAX {
+            for (_, map) in &mut cache.styles {
+                map.clear();
             }
-            cache.styles[slot]
-                .1
-                .insert(segment.to_owned(), out.clone().into_boxed_slice());
-            cache.entries += 1;
-        })
+        }
+        cache.styles[slot].1.extend(used);
+        xs
     }
 }
 
@@ -1757,6 +1768,28 @@ mod tests {
         let (fresh, n4) = run(&text, 1, &mut cache);
         assert_eq!(fresh, first);
         assert_eq!(n4, n1, "thế hệ chữ đổi: đo lại");
+
+        // Nhiều đoạn khác nhau hơn giới hạn: các đoạn của chuỗi vừa dựng được giữ trọn, nên gõ thêm ở cuối chỉ đo đoạn
+        // mới; đoạn của chuỗi cũ không còn dùng bị bỏ (bộ nhớ có chặn).
+        let many: String = (0..SEGMENT_CACHE_MAX + 100)
+            .map(|i| format!("w{i} "))
+            .collect();
+        let (_, m1) = run(&many, 1, &mut cache);
+        assert!(m1 > SEGMENT_CACHE_MAX, "{m1}");
+        assert_eq!(
+            cache.entries(),
+            SEGMENT_CACHE_MAX + 100,
+            "chỉ đoạn của `many`"
+        );
+        let (_, m2) = run(&format!("{many}z"), 1, &mut cache);
+        assert!(m2 > 0 && m2 <= 2, "chỉ đoạn mới: {m2}");
+        let (_, m3) = run(&format!("{many}zy"), 1, &mut cache);
+        assert!(m3 > 0 && m3 <= 2, "chỉ đoạn mới: {m3}");
+        assert!(
+            cache.entries() <= SEGMENT_CACHE_MAX + 101,
+            "{}",
+            cache.entries()
+        );
     }
 
     /// Khung của chữ đã vẽ `shown` (7 dp mỗi ký tự, gốc 0) với cấu trúc preedit `(vùng trong chữ đã vẽ, vùng bị che)`.
