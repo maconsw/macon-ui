@@ -446,7 +446,7 @@ pub struct UiFrameStats {
     pub nodes_removed: u64,
     /// Số nút của cây mang từng bit invalidation trong khung (chốt ngay trước khi vẽ): bit của lần dựng lại, của state
     /// và khung chữ của ô nhập đổi so với lần vẽ thành công gần nhất, và của môi trường (theme, viewport, tỉ lệ, thế hệ
-    /// chữ); sau một lần vẽ lỗi, mọi nút. **Chưa** dùng để bỏ việc: mỗi `RedrawRequested` vẫn vẽ cả cây, và layout cả cây
+    /// chữ); sau một lần vẽ lỗi hay một khung vẽ trên layout cũ (lần dựng khung lỗi), mọi nút. **Chưa** dùng để bỏ việc: mỗi `RedrawRequested` vẫn vẽ cả cây, và layout cả cây
     /// chạy khi dựng lại hay khi có yêu cầu layout lại (cuộn), như trước U-R2.
     pub bit_counts: InvalidationCounts,
 }
@@ -744,11 +744,17 @@ pub struct UiApp<A: Ui> {
     caret_reset: bool,
     /// Bộ đếm của lần `RedrawRequested` gần nhất ([`UiApp::frame_stats`]).
     stats: UiFrameStats,
-    /// Môi trường của lần vẽ **thành công** gần nhất: mốc so của bit môi trường. `None` trước lần vẽ thành công đầu tiên
-    /// và sau một lần vẽ lỗi (khung kế coi mọi nút như chưa từng vẽ).
+    /// Môi trường của lần vẽ **thành công** gần nhất trên layout **hiện hành** (`layout_stale` tắt): mốc so của bit môi
+    /// trường. `None` trước lần vẽ đó, sau một lần vẽ lỗi, và sau một khung vẽ trên layout cũ (khung kế coi mọi nút như
+    /// chưa từng vẽ).
     painted_env: Option<PaintedEnv>,
     /// Đầu vào môi trường của `layout` (layout đã áp), ghi cùng lúc với nó; `None` trước layout đầu tiên.
     laid_out: Option<LaidOutEnv>,
+    /// Lần dựng khung gần nhất (`rebuild` hay `relayout`) **lỗi**: `layout` là layout cũ, không phản ánh đầu vào hiện tại
+    /// (viewport, tỉ lệ, cây, độ lệch cuộn). Bật ở `redraw` khi một trong hai lỗi; chỉ tắt ở nơi ghi `laid_out` (layout áp
+    /// thành công). Khung vẽ khi cờ bật **không chốt mốc nào** (`painted_env = None`, `discard_painted`), nên mọi khung sau
+    /// nó mang `FRESH` tới khung đầu tiên vừa áp được layout vừa vẽ thành công (Codex u-r2-r4 #1).
+    layout_stale: bool,
     /// Test: dựng lại bằng đường cũ (sao chép runtime) để làm oracle cho đường "kiểm trước rồi áp".
     #[cfg(test)]
     legacy_rebuild: bool,
@@ -818,6 +824,7 @@ where
             stats: UiFrameStats::default(),
             painted_env: None,
             laid_out: None,
+            layout_stale: false,
             #[cfg(test)]
             legacy_rebuild: false,
         }
@@ -1408,10 +1415,15 @@ where
                     rebuilt = true;
                     self.last_error = None;
                 }
-                Err(e) => self.last_error = Some(e),
+                Err(e) => {
+                    self.layout_stale = true;
+                    self.last_error = Some(e);
+                }
             }
         } else if self.runtime.needs_relayout() {
-            self.last_error = self.relayout(host).err();
+            let relaid = self.relayout(host);
+            self.layout_stale |= relaid.is_err();
+            self.last_error = relaid.err();
         }
         dispatch::commit_hover(
             &self.index,
@@ -1430,9 +1442,12 @@ where
         let (list, frames) = self.list_or_empty(painted);
         self.frames = frames;
         self.commit_text_frames(text_frames);
-        // Mốc "đã vẽ" của bit invalidation chỉ chốt cùng kết quả vẽ (sau khi độ lệch cuộn chữ đã vẽ vào state): vẽ lỗi
-        // thì màn hình là danh sách rỗng, nên khung kế coi mọi nút như chưa từng vẽ (Codex u-r2-r1 #1).
-        if ok {
+        // Mốc "đã vẽ" của bit invalidation chỉ chốt cùng kết quả vẽ (sau khi độ lệch cuộn chữ đã vẽ vào state), và chỉ khi
+        // layout hiện hành. Vẽ lỗi thì màn hình là danh sách rỗng (Codex u-r2-r1 #1); vẽ trên layout cũ thì state đã vẽ
+        // (độ lệch cuộn chưa áp, ...) không khớp hình học trên màn hình (Codex u-r2-r4 #1). Cả hai: không chốt gì, bỏ mốc
+        // môi trường, nên khung kế coi mọi nút như chưa từng vẽ. Không chốt mà vẫn giữ mốc cũ thì sai: thay đổi bật ở một
+        // khung dự phòng rồi tắt ở khung sau (hover) sẽ bằng mốc cũ và mất `PAINT`.
+        if ok && !self.layout_stale {
             self.painted_env = Some(env);
             self.runtime.commit_painted();
         } else {
@@ -1461,8 +1476,8 @@ where
     /// Ngay trước khi vẽ: chốt bit invalidation của khung (`UiRuntime::seal_frame_bits`) và ghi số nút mang từng bit
     /// vào bộ đếm. Mốc so là lần vẽ **thành công** gần nhất: thay đổi môi trường (theme của cây đã dựng; viewport, tỉ
     /// lệ, thế hệ chữ của **layout đã áp**; tỉ lệ và thế hệ chữ của painter) và focus của cửa sổ so với môi trường của lần
-    /// vẽ đó; chưa có lần vẽ thành công nào (khung đầu, hay lần vẽ trước lỗi: màn hình là danh sách rỗng) thì mọi nút nhận
-    /// `FRESH`. Khung chữ của ô nhập (`pending`, đúng khung mà lần vẽ này dùng) khác khung đã vẽ ở đầu vào ngoài state
+    /// vẽ đó; chưa có mốc (khung đầu, lần vẽ trước lỗi: màn hình là danh sách rỗng, hay khung trước vẽ trên layout cũ:
+    /// `layout_stale`) thì mọi nút nhận `FRESH`. Khung chữ của ô nhập (`pending`, đúng khung mà lần vẽ này dùng) khác khung đã vẽ ở đầu vào ngoài state
     /// (`TextFrame::differs_outside_state`: độ lệch cuộn ngang, pha nhấp nháy) thì ô nhận `PAINT`; ô có khung ở một bên
     /// mà không có ở bên kia cũng vậy.
     ///
@@ -1656,6 +1671,7 @@ where
         // hạn) thì các thông báo đó không còn bộ nhận: chúng bị bỏ (trạng thái đã xoá).
         self.retired = Some(std::mem::replace(&mut self.index, index));
         self.laid_out = Some(laid_out);
+        self.layout_stale = false;
         self.theme = theme;
         self.layout = tree_layout;
         self.tree = Some(tree);
@@ -1713,6 +1729,7 @@ where
         self.stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
         self.runtime = runtime;
         self.laid_out = Some(laid_out);
+        self.layout_stale = false;
         self.theme = theme;
         self.layout = tree_layout;
         self.tree = Some(tree);
@@ -1748,6 +1765,7 @@ where
         // Layout lại áp đầu vào **hiện tại** (viewport, tỉ lệ, bản đo) trên cây đã dựng: có thể khác layout trước nếu lần
         // dựng lại trước đó bị từ chối (`view` hỏng) sau một `Resized` hay đổi font.
         self.laid_out = Some(laid_out);
+        self.layout_stale = false;
         self.layout = tree_layout;
         Ok(())
     }
