@@ -14,13 +14,16 @@ không thêm phụ thuộc. Không làm ảnh gallery (PM cập nhật sau).
   hàng thấy được, đo mọi chuỗi nó cần), `RowHost` (lượt r3: hai phép đo của host, bề rộng liền chuỗi và bảng vị trí con
   trỏ), `RowMeasure` (nguồn số đo: `Measuring` có host, `Reading` chỉ đọc), `cut` (lượt r3: chốt chỗ cắt bằng số đo liền chuỗi; lượt r4: pha dự phòng `cut_bisect`),
   `RowGeometry::compute` (mô hình mép duy nhất), `TextSlot` (vùng, tung độ gốc, `keep`: số byte được vẽ; gốc chữ là mép trái
-  vùng), `paint_entry` vẽ `chuỗi[..keep]` theo hình học đã tính.
+  vùng; lượt r5: `avail_within`, `keep_within` cho clip hiệu lực), `paint_entry` vẽ `chuỗi[..keep]` theo hình học đã tính;
+  lượt r5: `RowIndex` (các hàng thấy được của chỉ mục cho `measure_rows`), `TextHasher` (băm khoá chuỗi của `RowTexts`).
 - `widgets/text_input.rs`: `CaretStops::fit` và `fit_within` (tiền tố dài nhất vừa một bề rộng, cắt ở ranh giới của bảng);
   `single_line` thành `pub(crate)` (lượt r3).
-- `dispatch.rs` (lượt r3): `InputIndex::has_list_entries`, cờ "cây có hàng danh sách" ghi trong lượt dựng chỉ mục.
+- `dispatch.rs` (lượt r3): `InputIndex::has_list_entries`, cờ "cây có hàng danh sách" ghi trong lượt dựng chỉ mục; lượt r5
+  thay bằng `InputIndex::list_rows` (chỉ số node của các hàng **thấy được**) và `parent_slot` (cha, thứ tự trong các con).
 - `paint.rs`: `PaintInput::row_texts` (`pub(crate)`), `visible` thành `pub(crate)` (cùng điều kiện "hàng thấy được").
 - `app.rs`: `UiApp::row_texts` và `measure_list_rows` (gọi ngay trước khi vẽ; lượt r3: nguồn `HostRows`, bỏ qua khi cây không
-  có hàng danh sách).
+  có hàng danh sách; lượt r5: lấy thẳng các hàng thấy được của chỉ mục, `pub(crate)` cho bench).
+- `testing/harness.rs` (lượt r5, chỉ `cfg(test)`): `Harness::measure_list_rows` gọi đúng `UiApp::measure_list_rows` (bench).
 - Test: `widgets/list.rs` (`mod tests`), `tests/list.rs`, `tests/list_text_clip.rs` (lượt r2); golden
   `tests/golden/list/narrow_badge_trailing_light.txt`.
 
@@ -54,7 +57,12 @@ không thêm phụ thuộc. Không làm ảnh gallery (PM cập nhật sau).
      xuống); `content_start` = sau icon đã snap + gap, hay sau phần thụt vào (làm tròn lên); chữ cuối hàng
      `[xuống(right − bề rộng vẽ), right]`; `content_right` = mép trái chữ cuối hàng − gap (làm tròn xuống); chữ huy hiệu
      `[content_start, min(main_left, content_right)]` với `main_left` = `content_start` + bề rộng chữ huy hiệu + gap (làm
-     tròn lên); chữ chính `[main_left, content_right]`; tiêu đề nhóm `[sau icon, right]`;
+     tròn lên); chữ chính `[main_left, content_right]`; tiêu đề nhóm `[sau icon, right]`. Từ r5: huy hiệu không giữ grapheme
+     nào thì không dành chỗ (`main_left` = `content_start`), và bề rộng cả chuỗi không hữu hạn thì `main_left` theo phần vẽ
+     (mục "Sửa theo Codex list-measure-r5" #1);
+   - **clip của tổ tiên** (r5, mục "Sửa theo Codex list-measure-r5" #2): vị trí các vùng không phụ thuộc clip; phần giữ của
+     mỗi đoạn vừa clip **hiệu lực** (hàng ∩ vùng ∩ clip ngang của tổ tiên), nên clip của tổ tiên không cắt giữa grapheme đã
+     giữ;
    - mỗi đoạn chữ giữ một **tiền tố đã xác nhận vừa** vùng của nó, cắt ở **ranh giới grapheme** (ứng viên từ
      `CaretStops::fit`, chốt bằng `cut`); bảo đảm chính xác (lượt r4, quyết định của PM) ở mục "Sửa theo Codex
      list-measure-r4": tiền tố **dài nhất** vừa khi bề rộng tiền tố của host đơn điệu, cực đại cục bộ với mọi host. Không
@@ -64,8 +72,9 @@ không thêm phụ thuộc. Không làm ảnh gallery (PM cập nhật sau).
      `CaretMetrics` cho phép host lấy vị trí con trỏ từ bố cục cả chuỗi, nên vị trí trong bảng của cả chuỗi không chắc bằng
      bề rộng của tiền tố đứng riêng (`AV`: bảng `[0, 6, 14]`, `A` riêng rộng 8). Từ r3: **mọi** bề rộng quyết định (giữ
      nguyên hay cắt, mép đặt theo bề rộng chữ) là số đo liền chuỗi của chính chuỗi sẽ vẽ; bảng chỉ đề xuất ứng viên, `cut`
-     xác nhận nó (lùi khi vượt, tiến khi grapheme kế còn vừa; tối đa 8 lần đo mỗi đoạn chữ). Mọi số đo được nhớ theo (văn
-     bản, kiểu chữ);
+     xác nhận nó (lùi khi vượt, tiến khi grapheme kế còn vừa; tối đa 8 lần đo ở **pha cục bộ** này: hết lượt thì `cut`
+     chuyển sang tìm nhị phân `cut_bisect`, nên ngân sách đầy đủ mỗi đoạn chữ là 1 + 8 + `⌈log2(n + 1)⌉` lần đo, `n` grapheme:
+     mục "Sửa theo Codex list-measure-r4" #1; Codex list-measure-r5 #4). Mọi số đo được nhớ theo (văn bản, kiểu chữ);
    - chữ chính + phụ vẫn là **một** `TextPrimitive` (span chỉ đổi cỡ thành cỡ `caption` cho chữ phụ). Primitive có hai đoạn
      dàn riêng (engine shape hai đoạn khác cỡ thành hai lượt nối tiếp; host chỉ đo được một kiểu chữ mỗi lần): **đầu**
      `chính + khoảng hở` (`body`, từ lượt r2 đo là **một** chuỗi) và chữ phụ (`body` với cỡ `caption`); bề rộng phần vẽ là
@@ -78,7 +87,8 @@ không thêm phụ thuộc. Không làm ảnh gallery (PM cập nhật sau).
      danh nghĩa cũ với chuỗi một dòng.
 4. **Hình học tính một lần** (lượt r2): đo phần vẽ cần host, mà vẽ không có host, nên `UiApp` tính `RowGeometry` của mỗi
    hàng thấy được ngay trước khi vẽ (`measure_rows` → `RowTexts::prepare_row`, nguồn `Measuring`: đo mọi chuỗi hình học hỏi,
-   kể cả tiền tố), giữ theo (chỉ số node, `rect`), và `paint_entry` vẽ đúng hình học đó (`RowTexts::row`). Danh sách chuỗi
+   kể cả tiền tố), giữ theo (chỉ số node, `rect`; từ r5 cả clip của tổ tiên), và `paint_entry` vẽ đúng hình học đó
+   (`RowTexts::row`). Từ r5 `measure_rows` không duyệt cây: chỉ mục input ghi sẵn các hàng thấy được. Danh sách chuỗi
    cần đo vì thế do chính hình học quyết định (bỏ `for_each_text`, danh sách chuỗi riêng trước đây).
 5. **Gọi `paint` trực tiếp** (API công khai, không có host): không có `RowTexts`, hình học tính khi vẽ với nguồn chỉ đọc
    (`Reading`): đo danh nghĩa (`FixedAdvanceMeasure` 0,5 em qua cùng `MeasureCaret`/`CaretStops`), tức hành vi cũ cộng phép
@@ -342,12 +352,68 @@ lấy `rect` hàng từ layout.
 Không bác bỏ phát hiện nào. Không golden nào đổi (so với `origin/main` chỉ `narrow_badge_trailing_light.txt` đã duyệt): các
 host của golden đơn điệu và pha cục bộ của chúng kết thúc ở lần đo đầu, nên phần giữ như cũ.
 
+## Sửa theo Codex list-measure-r5
+
+Không phát hiện nào CHẶN; ba "nên sửa" và một "nhỏ", đều đúng khi kiểm bằng mã. Test đỏ trước khi sửa (`lm-r5-red`, cây
+`eac10a5` + test và bench mới): `cargo test -p macon-ui --test list_text_clip --locked -- a_bad_measurement an_ancestor_clip`
+→ 2 đỏ: #1 `huy hiệu đo NaN (hàng 140 dp): các đoạn khác phải như khi không có nó` (display list thiếu đúng primitive `"a"` ở
+`[28, 110]`, đúng phản ví dụ của Codex); #2 `ScrollView rộng 40: chữ "abcdefgh" (span []) tới 64, quá mép phải clip 40`.
+#3: bench mới trên cùng cây (mục "Số đo", lượt r5): lượt đo hàng 27,04 % khung vẽ lại cây không có danh sách (> 10 %).
+
+1. **Số đo hỏng của huy hiệu làm mất chữ chính** (`RowGeometry::compute`). Bất biến PM: số đo không hợp lệ (NaN, ±vô cực,
+   âm) của **một** đoạn chữ chỉ làm đoạn đó bị bỏ (hay cắt về một tiền tố có số đo hợp lệ), không bao giờ dời hay bỏ đoạn
+   khác. Sửa: `clean_width` coi số âm (kể cả −vô cực) là không hợp lệ như NaN (thành +vô cực: không vừa chỗ nào; trước đây âm
+   thành 0, tức "vừa mọi chỗ"); huy hiệu **không giữ** grapheme nào thì không dành chỗ (`main_left` = `content_start`, vùng
+   huy hiệu rộng 0); bề rộng cả chuỗi không hữu hạn mà vẫn giữ một tiền tố thì chỗ để cắt là tới `content_right` và
+   `main_left` đặt theo phần vẽ (hữu hạn, đã đo). Rà mọi chỗ dùng `clean_width`/bề rộng cả chuỗi trong `compute`: tiêu đề nhóm
+   và chữ chính chỉ ảnh hưởng chính chúng; chữ cuối hàng dời `content_right` theo **phần vẽ** (hữu hạn) và chỉ khi giữ được
+   gì; chỉ huy hiệu dùng bề rộng cả chuỗi để đặt mép, nay chỉ khi hữu hạn và có giữ. Hệ quả nhỏ cho số đo hợp lệ: huy hiệu
+   rỗng hay không vừa grapheme nào (hàng rất hẹp) nay nhường chỗ cho chữ chính (trước đây chữ chính cũng mất chỗ); chuỗi huy
+   hiệu rỗng `""` nay như không có chữ huy hiệu. Test: `a_bad_measurement_of_one_run_drops_only_that_run` (`Harness`, host
+   `Poison`: mỗi đoạn — huy hiệu, chữ chính và phụ, riêng chữ phụ, chữ cuối hàng — đo NaN, +vô cực, −vô cực, −1, −1e9; hàng 140
+   và 60 dp; display list phải **đúng bằng** khung của cùng mục bỏ hẳn đoạn đó); mô hình ngẫu nhiên mới
+   `random_rows_with_one_bad_run_keep_every_other_run_in_place` (800 ca, `KerningHost` và phông thật bọc trong `Poisoned`:
+   hình học các đoạn khác bằng đúng hình học của mục bỏ đoạn đó); `a_badge_whose_whole_width_is_bad_reserves_only_its_drawn_prefix`
+   (cả chuỗi `"XY"` NaN, `"X"` đo được: huy hiệu giữ `"X"`, chữ chính ở 38). Các host giả của mô hình tham chiếu cũ không
+   sinh số đo không hữu hạn, nên bất biến này có mô hình ngẫu nhiên riêng (trên); mô hình tham chiếu cũ (trong crate) và
+   `check_maximal` (tích hợp) nay tính độc lập chỗ của huy hiệu và đòi mép trái chữ chính đúng quy tắc mới.
+2. **Clip ngang của tổ tiên** (`text_run`). **Chọn phương án A** (hợp đồng PM): clip của tổ tiên của hàng là
+   `LayoutNode::clip`, đã có khi tính hình học (`measure_rows` đọc chính node layout mà `paint` vẽ), nên không cần đổi kiến
+   trúc: `RowGeometry::compute` nhận `clip`; vị trí các vùng không đổi theo clip; phần giữ của mỗi đoạn chọn theo clip
+   **hiệu lực** (`TextSlot::avail_within`: từ gốc chữ tới mép phải của vùng ∩ clip ngang; tiêu đề và chữ chính cắt thẳng
+   trên chỗ đó, huy hiệu và chữ cuối hàng — vị trí phụ thuộc phần vẽ không clip — chốt lại tiền tố đã giữ, `keep_within`,
+   không đo thêm khi clip không hẹp hơn vùng). Clip hiệu lực rỗng, hẹp hơn mọi tiền tố, hay **bắt đầu sau gốc chữ**
+   (grapheme đầu sẽ bị cắt; không xảy ra với layout hiện có vì không có cuộn ngang) thì đoạn đó không được vẽ. Chiều dọc: clip
+   vẫn cắt glyph (hàng cuộn dở), như mọi widget. Hình học đã tính khoá theo (`rect`, clip). Doc của `RowGeometry::compute`
+   (câu "clip … bắt đầu đúng ở gốc chữ" nay đúng cho clip hiệu lực) và của `text_run` sửa theo. Test:
+   `an_ancestor_clip_never_cuts_a_kept_grapheme` (`Harness`, danh sách 200 dp trong `ScrollView` 40 dp: còn đúng `"abcd"`,
+   28 ≤ 32 < 35; `ScrollView` 12 dp: không vẽ chữ chính; bộ kiểm chung đòi mọi chữ vừa clip đã vẽ) và mô hình ngẫu nhiên
+   `random_ancestor_clips_never_cut_a_kept_grapheme` (1.500 ca, `KerningHost`: vị trí không phụ thuộc clip, mỗi đoạn giữ đúng
+   tiền tố dài nhất vừa clip hiệu lực, clip bắt đầu sau gốc chữ thì không giữ gì).
+3. **Lượt duyệt cả cây mỗi khung khi có danh sách** (`measure_list_rows`). Đo trước (bench mới
+   `bench_redraw_of_a_large_tree_with_a_long_list`, đường `Harness::render` thật): vượt ngân sách 10 % khi 5.000 nhãn nằm trong
+   `ScrollView`. Lần sửa đầu (chỉ đi vào cây con có hàng, dùng `end` của chỉ mục) **không** đủ: 28,02 % (vẫn chạm cả 1.000 hàng
+   của danh sách). Sửa: lượt dựng chỉ mục input (đã thăm mọi node ở mỗi lần dựng lại và layout lại, cùng layout với khung vẽ)
+   ghi chỉ số node của các hàng **thấy được** (`paint::visible`, đúng điều kiện `paint` vẽ) và thứ tự của mỗi node trong các
+   con của cha; `measure_rows` lấy thẳng từng hàng theo đường từ gốc (O(hàng thấy được × độ sâu)), không duyệt cây. Sau sửa:
+   3,87 % (mục "Số đo"). Test: `every_painted_row_has_prepared_geometry_after_scrolling` (1.000 hàng, 12 lần cuộn và một lần
+   dựng lại: mọi hàng `paint` vẽ có hình học đã tính cho đúng `rect` và clip, và chỉ chúng); các test cũ
+   (`unchanged_rows_…`, `a_list_that_appears_…`, `removing_every_list_…`) qua.
+4. **"Tối đa 8 lần đo mỗi đoạn chữ"** ("Quyết định" 3): sửa thành giới hạn của pha cục bộ và dẫn sang ngân sách đầy đủ
+   1 + 8 + `⌈log2(n + 1)⌉` ở mục r4.
+
+Ngân sách "hình học 1.000 hàng ≤ 1 ms p50": sau ba sửa trên, so xen kẽ cho thấy chậm hơn "trước" 1–10 % và có lượt vượt
+1 ms; commit `c6089e5` đổi hàm băm của bảng số đo chuỗi (`TextHasher`) để lấy lại mức "trước" (mục "Số đo", lượt r5).
+
+Không bác bỏ phát hiện nào. Golden: không đổi thêm (gate không ghi lại golden nào; so với `origin/main` chỉ
+`narrow_badge_trailing_light.txt` đã duyệt).
+
 ## Đột biến
 
-Mỗi đột biến sửa một chỗ (bằng `sed`) trong bản sao của cây trên home1, chạy test nêu dưới, rồi khôi phục tệp (`cmp` xác
+Mỗi đột biến sửa một chỗ (bằng `sed`; r3, r5: Python) trong bản sao của cây trên home1, chạy test nêu dưới, rồi khôi phục tệp (`cmp` xác
 nhận sed đã áp dụng và tệp đã khôi phục: in `RESTORED`). Kết quả mong đợi: đỏ. Gồm **7 ca của lượt đầu (M1–M7), M8 của lượt
-r1, M9–M11 của lượt r2, M12–M16 của lượt r3 và M17–M21 của lượt r4**; mỗi ca chạy trên mã của lượt đó (M1–M16 không chạy lại
-trên mã r4). Kết quả từng ca ở bảng: **cả 21 đều bị bắt**.
+r1, M9–M11 của lượt r2, M12–M16 của lượt r3, M17–M21 của lượt r4 và M22–M29 của lượt r5**; mỗi ca chạy trên mã của lượt đó
+(M1–M16 không chạy lại trên mã r4; M17–M20 chạy lại trên mã r5). Kết quả từng ca ở bảng: **cả 29 đều bị bắt**.
 
 - Lượt đầu (M1–M7): `cargo test -p macon-ui --lib --locked widgets::list::tests` (M1, M7: thêm/hoặc `--test list`).
 - Lượt r1 (M8): `--test list`.
@@ -361,6 +427,13 @@ trên mã r4). Kết quả từng ca ở bảng: **cả 21 đều bị bắt**.
   mặt (M18: 2, gồm một `return (0, 0.0);` có sẵn), `cargo test -p macon-ui --locked --no-fail-fast -q --lib --test list_text_clip --test list` (M21: `--test
   list_text_clip` cùng bản `tests/list_text_clip.rs` của `53ff702` chép tạm thành một tệp test thứ hai, xoá ngay sau lượt
   chạy), rồi chép lại tệp gốc và `cmp` (`RESTORED`).
+- Lượt r5 (`lm-r5-mut1`, trên `c80f509`): bản sao cây (`git archive`, ngoài worktree) kèm một script Python: chạy nền
+  (baseline: lib 385, `list` 52, `list_text_clip` 15 passed), rồi mỗi đột biến thay đúng chuỗi cũ (kiểm số lần xuất hiện),
+  chạy `cargo test -p macon-ui --locked --no-fail-fast --lib --test list_text_clip --test list`, ghi các test đỏ, khôi phục
+  tệp và so lại nội dung (`RESTORED`). Chạy lại **M17–M20** của r4 trên mã r5 (đều bị bắt: M17 bởi hai ca `a_prefix_that_fits_…`;
+  M18 bởi `a_long_label_…`, `a_long_text_…`, `cut_keeps_…`; M19 bởi `removing_every_list_…`; M20 bởi `a_first_grapheme_…`,
+  `a_prefix_that_fits_…_drawn`, `cut_keeps_…`, `random_ancestor_clips_…`) và **M22–M29** mới. M1–M16 và M21 không chạy lại
+  (mã của chúng đã đổi qua các lượt; script cũ không còn).
 
 | Đột biến | Bị bắt bởi (đỏ) |
 |---|---|
@@ -385,6 +458,14 @@ trên mã r4). Kết quả từng ca ở bảng: **cả 21 đều bị bắt**.
 | M19 (r4) bỏ `finish` ở nhánh không có hàng | `removing_every_list_trims_an_oversized_row_text_cache` |
 | M20 (r4) bỏ trắng khi bảng không đề xuất gì (`fit_plain_by`: `if candidate == 0 { return (avail, 0, 0.0); }`) | `cut_keeps_a_confirmed_prefix_...`, `a_first_grapheme_that_fits_alone_...`, `a_prefix_that_fits_after_a_wider_one_is_drawn` |
 | M21 (r4) bỏ trắng khi chỉ grapheme đầu vừa (pha cục bộ kết thúc ở grapheme đầu thì trả `(0, 0)`) | `check_maximal` mới, ở đúng đoạn **không phát chữ**: `random_rows_on_four_hosts_...` ("chữ chính giữ 0 byte của … trong vùng 9 dp nhưng \"đ\" (rộng 7) cũng vừa"), cùng 3 ca xác định. Bản `check_maximal` cũ (chỉ primitive đã vẽ) cũng đỏ, nhưng gián tiếp: ở chữ phụ bị bỏ trắng của một primitive còn vẽ ("`\u{301}WAVEWWW  (` cũng vừa") |
+| M22 (r5 #1) huy hiệu rỗng vẫn dành chỗ (`if keep > 0` → luôn đúng) | 7 test: `a_bad_measurement_of_one_run_…`, `random_rows_with_one_bad_run_…`, `random_rows_have_disjoint_regions_…`, ba `random_*_rows_agree_with_the_reference_model`, `random_rows_on_four_hosts_…` |
+| M23 (r5 #1) số âm đi qua (`w < 0.0` → `w == f32::NEG_INFINITY`) | `a_bad_measurement_of_one_run_…`, `random_rows_with_one_bad_run_…` |
+| M24 (r5 #1) dành chỗ theo bề rộng cả chuỗi kể cả khi không hữu hạn | `a_badge_whose_whole_width_is_bad_reserves_only_its_drawn_prefix` (thêm ở r5 để bắt đúng nhánh này: hai test kia đầu độc mọi tiền tố nên huy hiệu không giữ gì) |
+| M25 (r5 #2) bỏ qua clip của tổ tiên (`avail_within` = `avail`) | `an_ancestor_clip_never_cuts_a_kept_grapheme`, `random_ancestor_clips_never_cut_a_kept_grapheme` |
+| M26 (r5 #2) cho phép clip bắt đầu sau gốc chữ | `random_ancestor_clips_…` (ca `Harness` không có cuộn ngang nên không tạo được clip như vậy) |
+| M27 (r5 #2) huy hiệu, chữ cuối hàng không chốt lại theo clip (`keep_within(…, None)`) | `random_ancestor_clips_…` |
+| M28 (r5 #3) thứ tự con lệch một (`kids[p] - 1` → `kids[p]`) | 14 test (cả `every_painted_row_has_prepared_geometry_after_scrolling`, `unchanged_rows_…`, các mô hình của `tests/list_text_clip.rs`) |
+| M29 (r5 #3) hàng sau node 60 không được ghi | `every_painted_row_has_prepared_geometry_after_scrolling`, `removing_every_list_…`, `random_rows_on_four_hosts_…`, `random_rows_with_a_kerning_host_…` |
 
 ## Số đo (home1)
 
@@ -498,6 +579,61 @@ cuộn, chênh lệch (~0,25 ms) nhỏ hơn nhiễu, với `ScrollView` khung v�
   rỗng; với phông thật đơn điệu nó chỉ xác nhận lại là rỗng). Phần thêm mỗi khung (đã nhớ) là tách ranh giới grapheme và vài
   lần tra bảng của các đoạn đó.
 
+**Lượt sửa Codex list-measure-r5 #3** (`bench_redraw_of_a_large_tree_with_a_long_list`, mới; `cargo test --release -p
+macon-ui --lib --locked -- --ignored --nocapture bench_redraw_of_a_large_tree_with`). Đường đo: `Harness::render` (gọi
+`UiApp::redraw` thật) của một cây **không đổi**: danh sách 1.000 hàng (huy hiệu, chữ chính, phụ, cuối hàng) trong một
+`ScrollView` 240 × 200 dp (8 hàng thấy được), sau nó 5.000 nhãn, hoặc thẳng trong cột (cây "cột", 6.004 node) hoặc trong một
+`ScrollView` cao 40 dp (cây "`ScrollView`", 6.005 node); "không có danh sách" là **cùng cây, cùng số node** với 1.000 hàng
+thay bằng 1.000 nhãn (không `ListEntry`, nên `measure_list_rows` trả ngay). 400 vòng xen kẽ, p50/p95/p99. **Ngân sách**: lượt thêm do danh
+sách, tức đúng `UiApp::measure_list_rows` (gọi qua `Harness::measure_list_rows`, cùng hàm `redraw` gọi), đo riêng trên cây có
+danh sách đã vẽ, ≤ 10 % p50 của khung vẽ lại cây không có danh sách. Cột "vẽ lại có/không" là cả khung, gồm cả vẽ 8 hàng
+danh sách (nền, icon, chữ, khác với 8 nhãn), nên không phải số của ngân sách; ghi để đối chiếu.
+
+Trước sửa (`lm-r5-red`, một lượt): cột: lượt đo hàng 5,34 %; `ScrollView`: 27,04 % (> 10 %). Lần sửa đầu (`lm-r5-fix1`,
+chỉ bỏ qua cây con không có hàng): `ScrollView` 28,02 %, không đạt; sửa lại (ghi hàng thấy được lúc dựng chỉ mục). Xen kẽ
+trong **cùng một** phiên home1 (`lm-r5-ba`, load average 9,6–13,6), "trước" = `eac10a5` + bench (`lm-r5-bb`), "sau" = `c80f509`:
+
+| Lượt | Cây | Lượt đo hàng p50 / p95 / p99, trước → sau | % khung không danh sách p50, trước → sau | Vẽ lại có / không danh sách p50 (sau) |
+|---|---|---:|---:|---:|
+| 1 | cột | 74,6 / 115,0 / 127,1 → 14,0 / 38,9 / 43,3 µs | 4,30 → **0,64 %** | 2,161 / 2,199 ms |
+| 1 | `ScrollView` | 47,5 / 49,3 / 68,6 → 6,4 / 7,0 / 23,6 µs | 27,70 → **3,77 %** | 192,5 / 169,1 µs |
+| 2 | cột | 94,5 / 129,8 / 139,0 → 9,3 / 34,0 / 45,3 µs | 4,64 → **0,52 %** | 1,761 / 1,792 ms |
+| 2 | `ScrollView` | 47,8 / 53,8 / 77,9 → 7,3 / 7,9 / 21,3 µs | 27,61 → **3,77 %** | 220,9 / 194,6 µs |
+| 3 | cột | 78,7 / 134,9 / 153,6 → 14,3 / 40,1 / 57,2 µs | 4,42 → **0,61 %** | 2,268 / 2,339 ms |
+| 3 | `ScrollView` | 47,9 / 50,5 / 68,0 → 6,5 / 7,6 / 9,5 µs | 27,53 → **3,65 %** | 201,3 / 177,0 µs |
+
+- Trên HEAD cuối (`c6089e5`, sau gate `lm-r5-gate1`, một lượt): cột 34,0 / 40,0 / 47,3 µs = **1,31 %**; `ScrollView` 7,4 /
+  9,9 / 14,5 µs = **3,91 %** (khung không danh sách p50 189,9 µs; vẽ lại có / không danh sách 218,2 / 189,9 µs).
+- Ngân sách ≤ 10 %: **đạt** ở mọi lượt (≤ 3,91 %, `ScrollView` là ca xấu nhất), không nới. Kết luận chỉ cho đúng đường trên
+  (khung không đổi, chỉ mục input không dựng lại); khung có dựng lại (cuộn, đổi dữ liệu) dựng chỉ mục O(số node) như trước
+  r5, và nay ghi thêm hai `Vec` (hàng thấy được, thứ tự con) trong lượt đó: chưa đo riêng.
+- Cả khung vẽ lại với `ScrollView`: +13,5–13,8 % so với cây không danh sách (trước sửa: +36,7–37,4 %); phần còn lại là vẽ 8
+  hàng danh sách (nhiều primitive hơn 8 nhãn) và không thuộc lượt đo hàng.
+
+**Lượt sửa Codex list-measure-r5, hình học 1.000 hàng** (`bench_row_geometry_of_1000_unchanged_rows`, clip `None`; "trước"
+= `eac10a5`, "sau" = `c80f509`, "sau + băm" = `c6089e5`; các cây build `--release` trong thư mục và `target` riêng, chạy xen
+kẽ trong cùng phiên home1). Cột là p50 "một khung" (chuẩn bị + tra khi vẽ), con số của ngân sách ≤ 1 ms.
+
+| Phiên (load average) | Lượt | Trước | Sau | Sau + băm |
+|---|---|---:|---:|---:|
+| `lm-r5-ba` (9,6–13,6) | 1 / 2 / 3 | 996 / 979 / 976 µs | 1.786 / 1.009 / 1.109 ms | — |
+| `lm-r5-fx2` (7,8–8,9) | 1 / 2 / 3 / 4 / 5 | 839 / 884 / 848 / 874 / 848 µs | 906 / 971 / 883 / 885 / 907 µs | 1.080 / 854 / 841 / 863 / 883 µs |
+| `lm-r5-fx3` (7,9–8,7), thứ tự đổi mỗi lượt | 1 … 8 | — | 889 / 873 / 1.044 / 917 / 882 / 922 / 912 / 877 µs | 843 / 841 / 966 / 914 / 840 / 844 / 855 / 836 µs |
+| `lm-r5-gate1`, ngay sau gate (build cả workspace) | 1 | — | — | **1.142 ms** |
+| `lm-r5-fx4` (7,8–9,5), thứ tự đổi mỗi lượt | 1 … 6 | 845 / 873 / 850 / 837 / 843 / 846 µs | — | 882 / 840 / 835 / 854 / 853 / 853 µs |
+
+- Ở phiên tải nặng (`lm-r5-ba`) cả "trước" đã sát 1 ms (976–996 µs) và "sau" vượt ở cả ba lượt; ở phiên nhẹ hơn "sau" chậm
+  hơn "trước" 1–10 % (với clip `None` phần thêm là so khoá `(rect, clip)` khi tra, phần tử `rows` lớn hơn, và chữ chính có
+  thêm chỗ khi huy hiệu không giữ gì) và vẫn vượt 1 ms ở một lượt (`lm-r5-fx3` lượt 3: 1.044 µs).
+- Không nới ngân sách: commit `c6089e5` băm khoá chuỗi của `RowTexts` bằng hàm băm kiểu Fx (`TextHasher`, không thêm phụ
+  thuộc) thay SipHash. "Sau + băm" nhanh hơn "sau" ở **8/8** cặp của `lm-r5-fx3` (−0,3 % tới −8,5 %, trung vị ≈ −5 %), gần
+  mức "trước"; p50 836–966 µs, mọi lượt < 1 ms. Lượt 1 của `lm-r5-fx2` (1.080 µs, lần đo lạnh 96 ms cũng cao) là lượt duy
+  nhất của "sau + băm" vượt 1 ms trong các phiên so xen kẽ. Lượt chạy một mình ngay sau gate (`lm-r5-gate1`) cho 1.142 µs (p95
+  1.530 µs, hình học riêng 1.007 µs: cả lần đo lạnh 105 ms cũng cao), không có "trước" cùng lúc để so; chạy lại riêng ngay sau
+  đó (`lm-r5-fx4`), HEAD 835–882 µs ngang "trước" 837–873 µs, mọi lượt < 1 ms. Khoảng dư vẫn mỏng (3–16 %) trên máy dùng
+  chung; phiên tải nặng như `lm-r5-ba` chưa chạy lại với "sau + băm".
+- Lần đo mới khi 1.000 hàng không đổi: **0** ở mọi lượt, mọi cây. Đo lạnh 3.782 lần đo, như r4.
+
 ## Lệnh đã chạy (home1, qua `remote-check.sh`)
 
 - Gate (lần cuối, `REMOTE_EXIT=0`): `cargo fmt --check && cargo clippy --workspace --all-targets --locked -- -D warnings &&
@@ -551,6 +687,20 @@ cuộn, chênh lệch (~0,25 ms) nhỏ hơn nhiễu, với `ScrollView` khung v�
   && cargo build --examples --locked && cargo test --workspace --locked`. Kết quả: fmt, clippy, doc sạch; "Ranh giới kiến trúc:
   OK"; 42 dòng `test result: ok`, 0 failed (lib 365 passed, `tests/list.rs` 52 passed, `tests/list_text_clip.rs` 13 passed; 4
   test `offscreen_` của `engine_contract` chạy và qua); so với `origin/main` chỉ golden `narrow_badge_trailing_light.txt` khác.
+- **Lượt Codex list-measure-r5**: test đỏ trước khi sửa (`lm-r5-red`, mục "Sửa theo Codex list-measure-r5"). Sau sửa
+  (`lm-r5-fix1`, `lm-r5-fix2`): `cargo test -p macon-ui --locked --test list_text_clip` và `cargo test -p macon-ui --locked
+  --lib -- list::` qua, kèm bench (mục "Số đo"); `lm-r5-fix3`: `cargo test -p macon-ui --locked --no-fail-fast` (lọc bằng
+  `grep` ở home1, nên chỉ để dò; kết quả chính thức là gate dưới). Commit trung gian `a6eb36c` (`lm-r5-c1`) và `7373aad`
+  (`lm-r5-c2`), mỗi commit `git archive` ra thư mục riêng: `cargo fmt --check && cargo clippy -p macon-ui --all-targets
+  --locked -- -D warnings && cargo test -p macon-ui --locked --lib -- list:: && cargo test -p macon-ui --locked --test
+  list_text_clip`, đều `REMOTE_EXIT=0` (c1: 26 + 14 passed; c2: 27 + 15 passed). Đột biến (`lm-r5-mut1`) và bench
+  (`lm-r5-ba`, cây "trước" `lm-r5-bb`; `lm-r5-fx2`, `lm-r5-fx3`, `lm-r5-fx4`): như hai mục trên. Gate (`lm-r5-gate1`, trên
+  `c6089e5`, **không** `--skip`, `REMOTE_EXIT=0`): `cargo fmt --check && cargo clippy --workspace --all-targets --locked -- -D
+  warnings && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked && python3 tools/check_boundaries.py --root .
+  && cargo build --examples --locked && cargo test --workspace --locked`, rồi hai bench. Kết quả: fmt, clippy, doc sạch; "Ranh
+  giới kiến trúc: OK"; 46 dòng `test result: ok`, 0 failed (lib 385 passed, `tests/list.rs` 52 passed,
+  `tests/list_text_clip.rs` 15 passed; 4 test `offscreen_` của `engine_contract` chạy và qua); so với `origin/main` chỉ golden
+  `narrow_badge_trailing_light.txt` khác.
 - Cục bộ chỉ `cargo fmt --all`.
 
 ## Chưa kiểm / không chắc
@@ -586,3 +736,14 @@ cuộn, chênh lệch (~0,25 ms) nhỏ hơn nhiễu, với `ScrollView` khung v�
 - **Emoji**: phông của test không có emoji, nên emoji ghép được đo bằng glyph thay thế của phông; bất biến (không chia đôi
   grapheme) vẫn đúng, nhưng bề rộng emoji màu thật chưa kiểm.
 - `tabs` vẫn dùng số đo danh nghĩa (`tabs::nominal`), ngoài phạm vi WP này.
+- **Clip bắt đầu sau gốc chữ** (r5 #2): đoạn đó bỏ hẳn (không vẽ phần còn lại). Layout hiện có không cuộn ngang nên không
+  xảy ra; chỉ mô hình ngẫu nhiên trong crate kiểm nhánh này. Chiều dọc clip vẫn cắt glyph như mọi widget.
+- **Số đo âm** (r5 #1): mọi số âm, kể cả âm rất nhỏ do làm tròn (ví dụ `-1e-7`), nay là không hợp lệ (đoạn đó bị bỏ). Host
+  hiện có không trả số âm; `-0.0` vẫn hợp lệ (`-0.0 < 0.0` sai), `-1e-7` thì không.
+- **Chỉ mục và layout đồng bộ** (r5 #3): `measure_rows` tin chỉ số node và thứ tự con của chỉ mục input khớp layout của
+  khung (chỉ mục dựng lại cùng layout). Đường đi không về gốc, con không tồn tại hay node không phải hàng thấy được thì hàng
+  đó bị bỏ qua và `paint` tính hình học bằng nguồn chỉ đọc. `every_painted_row_…` kiểm sau cuộn và dựng lại; chưa có test
+  riêng cho đổi cỡ cửa sổ hay đổi theme.
+- **Số đo trên máy dùng chung**: bench một tiến trình, nhiễu lớn giữa các phiên (mục "Số đo"). Ngân sách hình học 1.000
+  hàng ≤ 1 ms còn dư mỏng: ở phiên tải nặng, cả mã trước r5 đã 976–996 µs; "sau + băm" chỉ đo ở phiên load ~8.
+- **Đột biến cũ** M1–M16, M21 không chạy lại trên mã r5.
