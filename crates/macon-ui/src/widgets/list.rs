@@ -904,15 +904,21 @@ fn main_keep(
     main_boundary_floor(primary, secondary, keep)
 }
 
-/// Ranh giới grapheme lớn nhất `≤ keep` **của chuỗi ghép** ([`main_text`]). Ranh giới của chữ chính hay chữ phụ đo riêng
+/// Ranh giới grapheme lớn nhất `≤ keep` **của chuỗi ghép** ([`main_text`]), với `keep` là một ranh giới của chữ chính,
+/// hay `chữ chính + khoảng hở + k` với `k > 0` một ranh giới của chữ phụ. Ranh giới của chữ chính hay chữ phụ đo riêng
 /// chưa chắc là ranh giới của chuỗi ghép (Codex list-measure-r1 #1): ký tự Prepend ở cuối chữ chính (U+0600) kết cụm với
 /// dấu cách đầu của khoảng hở, nên biên của chữ chính nằm giữa một grapheme. Phần giữ lại chỉ ngắn đi, nên vẫn vừa.
+///
+/// Chỉ biên của chữ chính cần kiểm (và chỉ khi có chữ phụ): UAX #29 quyết định một chỗ ngắt bằng ngữ cảnh phía trước và
+/// đúng **một** ký tự phía sau, nên ranh giới bên trong chữ chính giữ nguyên trong chuỗi ghép; ranh giới `k > 0` của chữ
+/// phụ cũng vậy, vì ngữ cảnh trước nó trong chuỗi ghép chỉ thêm khoảng hở (dấu cách: cắt mọi chuỗi regional indicator,
+/// emoji ZWJ, phụ âm ghép Ấn) như đầu chuỗi. Không cấp phát chuỗi ghép ở mọi hàng (bench hình học 1.000 hàng); mô hình
+/// ngẫu nhiên kiểm kết quả bằng `text_index` trên cả chuỗi ghép.
 fn main_boundary_floor(primary: &str, secondary: Option<&str>, keep: usize) -> usize {
-    if secondary.is_some_and(|s| !s.is_empty()) {
-        grapheme_around(&main_text(primary, secondary).0, keep).0
-    } else {
-        grapheme_around(primary, keep).0
+    if keep != primary.len() || keep == 0 || secondary.is_none_or(str::is_empty) {
+        return keep;
     }
+    grapheme_around(&main_text(primary, secondary).0, keep).0
 }
 
 impl RowGeometry {
