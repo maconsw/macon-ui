@@ -936,6 +936,15 @@ impl RowGeometry {
                 s
             }
         };
+        // Như `snap` nhưng không bao giờ nhỏ hơn `v`.
+        let snap_up = |v: f32| {
+            let s = snap(v);
+            if s < v {
+                ((v * scale).ceil() / scale).max(v)
+            } else {
+                s
+            }
+        };
         let pad = positive_or(theme.spacing.sm, 8.0);
         let gap = positive_or(theme.spacing.xs, 4.0);
         let icon = positive_or(theme.controls.icon_size, 16.0);
@@ -947,6 +956,10 @@ impl RowGeometry {
             Size::new(BAR_DP.min(rect.size.width), rect.size.height),
         );
         let icon_rect = |x: f32| Rect::new(Point::new(snap(x), top(icon)), Size::new(icon, icon));
+        // Mép trái của chữ sau ô icon đặt ở `x`: sau mép phải **thật** của icon (đã snap, không nhỏ hơn mép chưa snap) và
+        // khoảng hở, làm tròn lên lưới pixel. Icon snap lên thì vùng chữ tính từ `x + icon + gap` chưa snap có thể chồng lên
+        // nó (Codex list-measure-r1 #2: pad 8,6, gap 0,1: icon `[9, 25)`, chữ từ 24,7).
+        let after_icon = |x: f32| snap_up((snap(x) + icon).max(x + icon) + gap);
         // Đoạn chữ có vùng `[left, zone_right]` của hàng (rộng ≥ 0) và gốc đã snap ở `left`; chưa giữ chữ nào.
         let slot = |left: f32, zone_right: f32, style: &TextStyle| TextSlot {
             origin: Point::new(snap(left), top(line_height(style))),
@@ -967,7 +980,7 @@ impl RowGeometry {
         match entry {
             ListEntry::Header(header) => {
                 geometry.icon = Some(icon_rect(cursor));
-                cursor += icon + gap;
+                cursor = after_icon(cursor);
                 if !header.title.is_empty() {
                     let mut slot = slot(cursor, right, &caption);
                     slot.keep = line(texts, &header.title, &caption).fit(slot.avail()).0;
@@ -978,13 +991,13 @@ impl RowGeometry {
                 if *grouped {
                     cursor += icon + gap;
                 }
-                // Chữ cuối hàng trước: nó giữ độ rộng, phần còn lại của hàng chia cho huy hiệu và chữ chính.
-                let content_start = cursor
-                    + if item.leading.is_some() {
-                        icon + gap
-                    } else {
-                        0.0
-                    };
+                // Chữ cuối hàng trước: nó giữ độ rộng, phần còn lại của hàng chia cho huy hiệu và chữ chính. Nó không bắt
+                // đầu trước `content_start` (trên lưới pixel): sau icon đã snap và khoảng hở, hay sau phần thụt vào.
+                let content_start = if item.leading.is_some() {
+                    after_icon(cursor)
+                } else {
+                    snap_up(cursor)
+                };
                 let mut content_right = right;
                 if let Some(text) = item.trailing.as_ref().filter(|t| !t.is_empty()) {
                     let stops = line(texts, text, &caption);
@@ -995,8 +1008,9 @@ impl RowGeometry {
                     let (keep, width) = stops.fit(cap);
                     if keep > 0 && width > 0.0 {
                         // Gốc snap **xuống** lưới pixel: chữ giữ lại luôn kết thúc trước mép phải (vùng có thể rộng hơn
-                        // phần chữ dưới một pixel vật lý).
-                        let left = snap_down(right - width);
+                        // phần chữ dưới một pixel vật lý); không trước `content_start` (`width ≤ right - content_start`,
+                        // nên chỉ sai số làm tròn mới cần kẹp).
+                        let left = snap_down(right - width).max(content_start);
                         let mut slot = slot(left, right, &caption);
                         slot.keep = keep;
                         geometry.trailing = Some(slot);
@@ -1005,7 +1019,7 @@ impl RowGeometry {
                 }
                 if let Some(badge) = &item.leading {
                     geometry.icon = Some(icon_rect(cursor));
-                    cursor += icon + gap;
+                    cursor = content_start;
                     if let Some(text) = &badge.text {
                         let stops = line(texts, text, &caption);
                         let width = stops.width();
@@ -1440,6 +1454,13 @@ mod tests {
                 "{what}: vùng {name} {r:?} ra ngoài hàng {row:?}"
             );
         }
+        assert_regions_are_disjoint(g, what);
+    }
+
+    /// Các vùng có diện tích (kể cả ô icon) không giao nhau (dp, sai số 1e-3).
+    fn assert_regions_are_disjoint(g: &RowGeometry, what: &str) {
+        const EPS: f32 = 1e-3;
+        let zones = regions(g);
         for (i, (a_name, a)) in zones.iter().enumerate() {
             for (b_name, b) in &zones[i + 1..] {
                 let overlap = a.origin.x < b.origin.x + b.size.width - EPS
@@ -1666,6 +1687,65 @@ mod tests {
         assert!(only_a, "có bề rộng chỉ đủ cho chữ chính");
     }
 
+    /// Các vùng (kể cả ô icon) không giao nhau theo **pixel đã snap** ở `scale`: mỗi mép làm tròn về pixel vật lý gần nhất;
+    /// hai vùng có diện tích theo pixel không chung pixel nào.
+    fn assert_disjoint_in_pixels(g: &RowGeometry, scale: f32, what: &str) {
+        let px = |v: f32| (v * scale).round();
+        let zones: Vec<_> = all_regions(g)
+            .into_iter()
+            .map(|(name, r)| (name, px(r.origin.x), px(r.origin.x + r.size.width)))
+            .filter(|(_, left, right)| right > left)
+            .collect();
+        for (i, (a, al, ar)) in zones.iter().enumerate() {
+            for (b, bl, br) in &zones[i + 1..] {
+                assert!(
+                    !(al < br && bl < ar),
+                    "{what}: vùng {a} [{al}, {ar}) giao vùng {b} [{bl}, {br}) (pixel, scale {scale}): {g:?}"
+                );
+            }
+        }
+    }
+
+    /// Codex list-measure-r1 #2: pad 8,6, gap 0,1, icon 16 dp, scale 1: icon snap lên `[9, 25)`. Chỗ dành cho chữ cuối hàng
+    /// và mép trái các vùng chữ sau icon phải tính từ mép phải **thật** của icon sau snap, không từ `8,6 + 16 + 0,1 = 24,7`
+    /// (ví dụ của Codex: hàng 43,4 dp, chữ cuối hàng 10 dp bắt đầu ở 24 và giao icon 1 dp). Quét bề rộng hàng, có và không
+    /// có chữ phụ; cả hàng tiêu đề nhóm.
+    #[test]
+    fn odd_padding_never_lets_text_zones_overlap_the_snapped_icon() {
+        let mut theme = Theme::light();
+        theme.spacing.sm = 8.6;
+        theme.spacing.xs = 0.1;
+        theme.controls.icon_size = 16.0;
+        let e = entry(Some("ab"), "xyz", None, Some("ab"), false);
+        let header = ListEntry::<Msg>::Header(ListHeader {
+            key: Key::new("h"),
+            title: "Nhóm".to_owned(),
+            collapsed: false,
+            on_toggle: None,
+        });
+        let texts = prepared(&[&e, &header], &theme, 1.0, FixedAdvanceMeasure::default());
+        for tenths in 300..=800 {
+            let width = tenths as f32 / 10.0;
+            let row = Rect::new(Point::new(0.0, 0.0), Size::new(width, 28.0));
+            for entry in [&e, &header] {
+                let g = RowGeometry::compute(row, entry, &theme, 1.0, Some(&texts));
+                let icon = g.icon.expect("ô icon");
+                assert_eq!(icon.origin.x, 9.0, "icon snap lên pixel 9");
+                let what = format!("rộng {width}");
+                for (name, zone) in regions(&g) {
+                    if name != "icon" {
+                        assert!(
+                            zone.origin.x >= icon.origin.x + icon.size.width,
+                            "{what}: vùng {name} {zone:?} bắt đầu trong icon {icon:?}"
+                        );
+                    }
+                }
+                assert_regions_are_disjoint_and_inside(row, &g, &what);
+                assert_disjoint_in_pixels(&g, 1.0, &what);
+            }
+        }
+    }
+
     /// Tiếng Việt NFC và NFD đo bằng phông thật: cùng bề rộng (shaper ghép dấu), khớp số đo cả chuỗi của engine, và chỗ
     /// cắt luôn ở ranh giới grapheme.
     #[test]
@@ -1822,42 +1902,57 @@ mod tests {
         }
     }
 
-    /// Mô hình tham chiếu với phông thật: chuỗi ngẫu nhiên (Latin, số, tiếng Việt NFC/NFD, emoji ghép, chữ rộng) và bề
-    /// rộng hàng ngẫu nhiên (kể cả rất hẹp), ba scale. Bất biến: vùng không âm, không giao nhau, nằm trong hàng; chữ giữ
-    /// lại không tràn khỏi vùng và hàng; chỗ cắt đúng mô hình (tiền tố dài nhất vừa) và ở ranh giới grapheme; chữ cuối hàng
-    /// sát mép phải, không quá `TRAILING_SHARE`, không bị chữ chính đè và nguyên vẹn khi đủ chỗ; đo lại (phông mới, bộ nhớ
-    /// đệm mới) cho đúng hình học cũ.
+    /// Mô hình tham chiếu với phông thật: chuỗi ngẫu nhiên (Latin, số, tiếng Việt NFC/NFD, emoji ghép, chữ rộng), bề rộng
+    /// hàng và gốc hàng ngẫu nhiên (kể cả rất hẹp, kể cả lẻ), pad/gap lẻ, năm scale (1; 1,25; 1,5; 2; 3), có và không có
+    /// huy hiệu. Bất biến: vùng không âm, không giao nhau (cả ô icon, cả theo pixel đã snap), nằm trong hàng; chữ giữ lại
+    /// không tràn khỏi vùng và hàng; chỗ cắt đúng mô hình (tiền tố dài nhất vừa) và ở ranh giới grapheme; chữ cuối hàng sát
+    /// mép phải, không trước icon đã snap và khoảng hở, không quá `TRAILING_SHARE`, không bị chữ chính đè và nguyên vẹn khi
+    /// đủ chỗ; đo lại (phông mới, bộ nhớ đệm mới) cho đúng hình học cũ.
     #[test]
     fn random_real_font_rows_agree_with_the_reference_model() {
         const EPS: f32 = 1e-3;
-        let theme = Theme::light();
-        let (body, caption) = styles(&theme);
-        let pad = positive_or(theme.spacing.sm, 8.0);
-        let gap = positive_or(theme.spacing.xs, 4.0);
-        let icon = positive_or(theme.controls.icon_size, 16.0);
+        // Theme mặc định và các theme có pad/gap lẻ (Codex list-measure-r1 #2: mép sau snap khác mép chưa snap).
+        let themes: Vec<Theme> = [(8.0, 4.0), (8.6, 0.1), (7.3, 0.7), (5.5, 1.3), (9.4, 2.45)]
+            .into_iter()
+            .map(|(pad, gap)| {
+                let mut theme = Theme::light();
+                theme.spacing.sm = pad;
+                theme.spacing.xs = gap;
+                theme
+            })
+            .collect();
+        let (body, caption) = styles(&themes[0]);
         let mut rng = Rng(0x5EED_0F11_CE5A_A5A5);
         let mut cases = Vec::new();
-        for _ in 0..400 {
+        for _ in 0..600 {
             let width = match rng.below(4) {
                 0 => rng.below(60) as f32,
-                _ => 40.0 + rng.below(400) as f32,
+                _ => 40.0 + rng.below(400) as f32 + rng.below(10) as f32 / 10.0,
             };
-            let scale = [1.0, 1.25, 2.0][rng.below(3) as usize];
+            let scale = [1.0, 1.25, 1.5, 2.0, 3.0][rng.below(5) as usize];
+            let theme = rng.below(themes.len() as u64) as usize;
             let row = Rect::new(
-                Point::new(rng.below(20) as f32, 0.0),
+                Point::new(rng.below(20) as f32 + rng.below(4) as f32 * 0.3, 0.0),
                 Size::new(width, 28.0),
             );
             let badge_text = (rng.below(3) != 0).then(|| rng.mixed(4));
             let trailing = (rng.below(4) != 0).then(|| rng.mixed(3));
+            let primary = rng.mixed(6);
             let secondary = (rng.below(2) == 0).then(|| rng.mixed(3));
-            let e = entry(
+            let mut e = entry(
                 badge_text.as_deref(),
-                &rng.mixed(6),
+                &primary,
                 secondary.as_deref(),
                 trailing.as_deref(),
                 rng.below(2) == 0,
             );
-            cases.push((row, scale, e));
+            // Một phần các mục không có huy hiệu (chữ bắt đầu ngay sau phần thụt vào).
+            if rng.below(4) == 0
+                && let ListEntry::Item { item, .. } = &mut e
+            {
+                item.leading = None;
+            }
+            cases.push((row, scale, theme, e));
         }
         let mut texts = RowTexts::default();
         let mut cache = SegmentWidths::default();
@@ -1867,28 +1962,54 @@ mod tests {
             generation: 0,
         };
         let mut geometries = Vec::new();
-        for (case, (row, scale, e)) in cases.iter().enumerate() {
-            texts.begin(0, *scale);
-            texts.prepare(e, &theme, &mut metrics);
+        for (case, (row, scale, theme, e)) in cases.iter().enumerate() {
+            let (scale, theme) = (*scale, &themes[*theme]);
+            let pad = positive_or(theme.spacing.sm, 8.0);
+            let gap = positive_or(theme.spacing.xs, 4.0);
+            let icon = positive_or(theme.controls.icon_size, 16.0);
+            texts.begin(0, scale);
+            texts.prepare(e, theme, &mut metrics);
             texts.finish();
-            let g = RowGeometry::compute(*row, e, &theme, *scale, Some(&texts));
+            let g = RowGeometry::compute(*row, e, theme, scale, Some(&texts));
             assert_eq!(
                 g,
-                RowGeometry::compute(*row, e, &theme, *scale, Some(&texts)),
+                RowGeometry::compute(*row, e, theme, scale, Some(&texts)),
                 "ca {case}: cùng số đo phải cho cùng hình học"
             );
             let ListEntry::Item { item, grouped } = e else {
                 unreachable!("ca nào cũng là mục");
             };
-            let what = format!("ca {case}: hàng {row:?}, scale {scale}, mục {item:?}");
-            // Ô icon có cỡ cố định và luôn đặt ở đầu hàng (từ U-LIST; vẽ cắt theo hàng), nên chỉ kiểm nó khi hàng đủ rộng
-            // như test danh nghĩa (≥ 64 dp); vùng chữ được kiểm ở mọi bề rộng.
+            let what = format!(
+                "ca {case}: hàng {row:?}, scale {scale}, pad {pad}, gap {gap}, mục {item:?}"
+            );
+            // Ô icon có cỡ cố định và luôn đặt ở đầu hàng (từ U-LIST; vẽ cắt theo hàng), nên chỉ kiểm nó nằm trong hàng khi
+            // hàng đủ rộng như test danh nghĩa (≥ 64 dp); vùng chữ được kiểm ở mọi bề rộng. Không giao nhau (cả ô icon,
+            // theo pixel đã snap): mọi bề rộng.
             let mut zones = g.clone();
             if row.size.width < 64.0 {
                 zones.icon = None;
             }
             assert_regions_are_disjoint_and_inside(*row, &zones, &what);
+            assert_regions_are_disjoint(&g, &what);
+            assert_disjoint_in_pixels(&g, scale, &what);
             let right = row.origin.x + row.size.width - pad;
+            // Mép trái nhỏ nhất của chữ cuối hàng: sau mép phải **thật** của icon (đã snap, không nhỏ hơn mép chưa snap) và
+            // khoảng hở, làm tròn lên lưới pixel; không có huy hiệu: phần thụt vào làm tròn lên.
+            let snap_up = |v: f32| {
+                let s = crate::layouts::snap_to_pixel(v, scale);
+                if s < v {
+                    ((v * scale).ceil() / scale).max(v)
+                } else {
+                    s
+                }
+            };
+            let indent = row.origin.x + pad + if *grouped { icon + gap } else { 0.0 };
+            let content_start = if item.leading.is_some() {
+                let icon_left = crate::layouts::snap_to_pixel(indent, scale);
+                snap_up((icon_left + icon).max(indent + icon) + gap)
+            } else {
+                snap_up(indent)
+            };
             if let (Some(text), Some(slot)) = (
                 item.leading.as_ref().and_then(|b| b.text.as_ref()),
                 g.badge_text,
@@ -1906,8 +2027,6 @@ mod tests {
                 );
                 check_slot(&what, "chữ chính", *row, &full, slot, model);
             }
-            let content_start =
-                row.origin.x + pad + if *grouped { icon + gap } else { 0.0 } + icon + gap;
             match (
                 item.trailing.as_deref().filter(|t| !t.is_empty()),
                 g.trailing,
@@ -1923,6 +2042,10 @@ mod tests {
                     assert!(
                         (slot.right() - right).abs() < EPS,
                         "{what}: chữ cuối hàng không sát mép phải {right}: {slot:?}"
+                    );
+                    assert!(
+                        slot.zone.origin.x >= content_start - EPS,
+                        "{what}: chữ cuối hàng bắt đầu trước {content_start} (icon và khoảng hở): {slot:?}"
                     );
                     // Gốc snap xuống lưới pixel: vùng rộng hơn phần chữ dưới một pixel vật lý.
                     assert!(
@@ -1965,10 +2088,11 @@ mod tests {
             geometries.push(g);
         }
         // Đo lại từ đầu (phông mới, bộ nhớ đệm mới): cùng phông + cỡ + scale cho cùng số, nên cùng hình học.
-        for (case, ((row, scale, e), before)) in cases.iter().zip(&geometries).enumerate() {
-            let again = prepared(&[e], &theme, *scale, real_font());
+        for (case, ((row, scale, theme, e), before)) in cases.iter().zip(&geometries).enumerate() {
+            let theme = &themes[*theme];
+            let again = prepared(&[e], theme, *scale, real_font());
             assert_eq!(
-                &RowGeometry::compute(*row, e, &theme, *scale, Some(&again)),
+                &RowGeometry::compute(*row, e, theme, *scale, Some(&again)),
                 before,
                 "ca {case}: đo lại cho hình học khác"
             );
