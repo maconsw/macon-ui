@@ -22,10 +22,11 @@ use macon_ui::engine::display_list::{
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton};
 use macon_ui::engine::platform::PlatformEvent;
+use macon_ui::engine::scheduler::TimerId;
 use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::Length;
-use macon_ui::runtime::{EventFlow, Ui};
+use macon_ui::runtime::{EventFlow, KeyPress, Ui};
 use macon_ui::styles::contrast_ratio;
 use macon_ui::testing::{
     FakeHost, Harness, assert_golden, audit_targets, audit_text_sizes, dump_display_list,
@@ -951,6 +952,72 @@ fn a_theme_with_a_new_positive_blink_period_reschedules_the_pending_blink() {
         "đổi pha đúng hạn của chu kỳ chậm"
     );
     assert_eq!(h.host().pending_timers(), 1);
+}
+
+/// App một ô: ở lần nhấn phím đầu (`on_key`, **trước** khi Tab đặt focus và hẹn nhấp nháy được xin) hẹn một giờ của
+/// chính nó, cùng hạn với hẹn nhấp nháy; khi giờ đó bắn thì bỏ focus. Ghi mọi `Timer` tới `on_platform_event`.
+#[derive(Default)]
+struct BlurOnTimer {
+    own: Option<TimerId>,
+    seen: Vec<TimerId>,
+}
+
+impl Ui for BlurOnTimer {
+    type Msg = String;
+
+    fn update(&mut self, _: String) {}
+
+    fn on_key(&mut self, _: &KeyPress, cx: &mut UiCx<'_>) -> EventFlow {
+        if self.own.is_none() {
+            self.own = cx.set_timer_after(blink()).ok();
+        }
+        EventFlow::Continue
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+        if let PlatformEvent::Timer(id) = event {
+            self.seen.push(*id);
+            if Some(*id) == self.own {
+                cx.blur();
+            }
+        }
+        EventFlow::Continue
+    }
+
+    fn view(&self) -> Element<String> {
+        Element::stack(vec![
+            Element::column(vec![
+                Element::text_input(TextInput::new("ab", |s| s))
+                    .with_key("in")
+                    .width(Length::Fixed(WIDTH)),
+            ])
+            .with_key("main"),
+        ])
+    }
+}
+
+/// Codex u8b-r8 #2: hẹn của app và hẹn nhấp nháy đến hạn cùng lúc; như đường cửa sổ của engine, `Harness` lấy cả lô
+/// khỏi hàng đợi rồi mới giao. Giờ của app (tạo trước) bỏ focus, nên lần đồng bộ cuối sự kiện đó xin huỷ hẹn nhấp nháy
+/// và host trả `false` (đã bắn); sự kiện của hẹn đó tới ngay sau phải bị UI tiêu thụ, không tới app.
+#[test]
+fn a_blink_timer_fired_in_the_same_batch_as_a_blur_never_reaches_the_app() {
+    let mut h = Harness::new(BlurOnTimer::default(), VIEWPORT);
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(WidgetId::from_keys(["main", "in"])));
+    let own = h.app().own.expect("app đã hẹn giờ");
+    assert_eq!(h.host().pending_timers(), 2, "giờ của app và hẹn nhấp nháy");
+    h.advance(blink());
+    assert_eq!(h.focused(), None, "giờ của app đã bỏ focus");
+    assert_eq!(
+        h.app().seen,
+        vec![own],
+        "chỉ giờ của app tới app; hẹn nhấp nháy đã huỷ bị tiêu thụ"
+    );
+    assert_eq!(h.host().pending_timers(), 0, "không còn nhấp nháy");
+    // Ô nhận focus lại: nhấp nháy chạy như thường (hẹn cũ không ảnh hưởng hẹn mới).
+    h.key(NamedKey::Tab);
+    assert_eq!(h.host().pending_timers(), 1);
+    assert_eq!(h.app().seen.len(), 1);
 }
 
 // ---------------------------------------------------------------------------------------------

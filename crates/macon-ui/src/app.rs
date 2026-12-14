@@ -574,7 +574,7 @@ fn build_frame<Msg: Clone>(
 ///   hay điểm, không theo focus); `Resized` của một khung và chuyển trạng thái do chốt khung đó được báo **sau** khi khung
 ///   được vẽ (`paint` rồi `draw`) và trước khi `handle` trả về, tức trước khung kế;
 /// - `Timer(id)` chỉ tới app khi `id` không phải hẹn giờ nội bộ của UI (hạn nhấp đúp, nhấp nháy con trỏ của ô nhập văn
-///   bản);
+///   bản, kể cả hẹn nhấp nháy đã huỷ mà host báo đã bắn: sự kiện tới muộn của nó bị bỏ);
 /// - ô nhập văn bản (`TextInput`, U8b): phím, chữ, IME, nhấn và kéo chuột tới nó đi qua cùng cổng giao với canvas (không
 ///   tới `on_platform_event`); `on_change` chỉ phát khi chuỗi đã chốt đổi. Trước mỗi lần vẽ `UiApp` dựng khung đã vẽ của
 ///   các ô (một lần đo bằng `UiHost::caret_metrics`); sau khi vẽ, hộp con trỏ của ô đang focus (cắt vào vùng thấy được) được
@@ -833,8 +833,12 @@ where
         let period = self.theme.motion.caret_blink;
         let sync = self.blink.sync(focused, self.window_focused, period, reset);
         let mut repaint = sync.repaint;
-        if let Some(timer) = sync.cancel {
-            host.cancel_timer(timer);
+        // Huỷ không được xác nhận (hẹn đã bắn, sự kiện còn chờ giao trong lô của engine): sự kiện muộn được tiêu thụ ở
+        // nhánh `Timer` của `route`, không tới app (Codex u8b-r8 #2).
+        if let Some(timer) = sync.cancel
+            && !host.cancel_timer(timer)
+        {
+            self.blink.cancel_unconfirmed(timer);
         }
         if sync.schedule {
             let timer = host.set_timer_after(period).ok();
@@ -959,6 +963,9 @@ where
                     // Hẹn nhấp nháy của UI: đổi pha, vẽ lại (không dựng lại `view`); hẹn kế ở `sync_caret`.
                     self.blink.fired();
                     host.request_redraw();
+                } else if self.blink.take_stale(*id) {
+                    // Hẹn nhấp nháy đã huỷ nhưng đã bắn cùng lô với sự kiện đổi focus: bỏ (không tới app, không đổi pha
+                    // hay hẹn hiện tại).
                 } else if self.ui_timers.remove(id) {
                     // Hẹn giờ nội bộ của UI (hạn nhấp đúp): không tới app.
                     self.runtime

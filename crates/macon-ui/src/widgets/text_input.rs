@@ -1237,7 +1237,15 @@ pub(crate) struct CaretBlink {
     /// Chu kỳ mà hẹn đang chờ (`timer`) được đặt theo; ghi ở `sync` khi nó xin hẹn. Chỉ có nghĩa khi `timer` là `Some`.
     period: Duration,
     visible: bool,
+    /// Hẹn đã xin huỷ mà host **không** xác nhận ([`CaretBlink::cancel_unconfirmed`]): sự kiện của chúng có thể còn tới.
+    /// Nhiều nhất [`MAX_STALE_BLINKS`] phần tử (đầy thì bỏ cái cũ nhất).
+    stale: Vec<TimerId>,
 }
+
+/// Số hẹn nhấp nháy đã xin huỷ mà chưa xác nhận được nhớ. Một lô hẹn đến hạn của engine chỉ chứa nhiều nhất một hẹn
+/// nhấp nháy (luôn chỉ có một hẹn đang chờ), nên vài chỗ là đủ; trần giữ bộ nhớ hữu hạn kể cả khi host trả `false` cho
+/// hẹn không bao giờ tới.
+const MAX_STALE_BLINKS: usize = 8;
 
 impl Default for CaretBlink {
     fn default() -> Self {
@@ -1246,6 +1254,7 @@ impl Default for CaretBlink {
             timer: None,
             period: Duration::ZERO,
             visible: true,
+            stale: Vec::new(),
         }
     }
 }
@@ -1324,10 +1333,34 @@ impl CaretBlink {
         false
     }
 
-    /// Chạy lại trên engine mới: hẹn của engine cũ đã mất (không huỷ ở host mới).
+    /// Host không xác nhận lần huỷ hẹn `id` mà [`CaretBlink::sync`] trả (`UiHost::cancel_timer` cho `false`: hẹn đã bắn).
+    /// Engine được ghim lấy **cả lô** hẹn đến hạn khỏi hàng đợi rồi mới giao từng `Timer` (đường cửa sổ:
+    /// `fire_due_timers` → `due_events` → `Timers::take_due`; `FakeHost`/`Harness` cũng vậy), nên khi một sự kiện trước
+    /// trong lô đổi focus thì hẹn nhấp nháy cùng lô huỷ không được nhưng vẫn sẽ được giao. Nhớ `id` để sự kiện muộn đó
+    /// được tiêu thụ ([`CaretBlink::take_stale`]), không tới app (Codex u8b-r8 #2).
+    pub(crate) fn cancel_unconfirmed(&mut self, id: TimerId) {
+        if self.stale.len() >= MAX_STALE_BLINKS {
+            self.stale.remove(0);
+        }
+        self.stale.push(id);
+    }
+
+    /// `id` là hẹn nhấp nháy đã huỷ mà sự kiện tới muộn: gỡ nó khỏi tập (mỗi hẹn bắn một lần). Không đổi pha hay hẹn
+    /// đang chờ.
+    pub(crate) fn take_stale(&mut self, id: TimerId) -> bool {
+        let Some(i) = self.stale.iter().position(|&t| t == id) else {
+            return false;
+        };
+        self.stale.remove(i);
+        true
+    }
+
+    /// Chạy lại trên engine mới: hẹn của engine cũ đã mất (không huỷ ở host mới), kể cả hẹn đã huỷ chưa xác nhận (id
+    /// của engine mới đếm lại từ đầu: giữ thì nuốt nhầm `Timer` của app).
     pub(crate) fn forget_timer(&mut self) {
         self.timer = None;
         self.visible = true;
+        self.stale.clear();
     }
 }
 
@@ -1714,6 +1747,36 @@ mod tests {
         let out = b.sync(Some(a), true, slow, false);
         assert_eq!(out.cancel, Some(timer(1)));
         assert!(out.schedule);
+    }
+
+    /// Codex u8b-r8 #2: hẹn đã huỷ mà host không xác nhận được nhận ra **một** lần (mỗi hẹn bắn một lần), không đụng tới
+    /// hẹn đang chờ hay pha; tập có trần (đầy thì bỏ cái cũ nhất) và rỗng lại khi chạy trên engine mới.
+    #[test]
+    fn unconfirmed_blink_cancels_are_consumed_once_and_bounded() {
+        let period = Duration::from_millis(530);
+        let a = WidgetId::root().positional_child(0);
+        let mut b = CaretBlink::default();
+        b.sync(Some(a.clone()), true, period, false);
+        b.scheduled(Some(timer(0)));
+        let out = b.sync(Some(a.clone()), true, period, true);
+        assert_eq!(out.cancel, Some(timer(0)));
+        b.cancel_unconfirmed(timer(0));
+        b.scheduled(Some(timer(1)));
+        assert!(!b.take_stale(timer(1)), "hẹn đang chờ không phải hẹn cũ");
+        assert!(b.take_stale(timer(0)));
+        assert!(!b.take_stale(timer(0)), "chỉ một lần");
+        assert!(
+            b.owns_timer(timer(1)) && b.visible(),
+            "hẹn và pha giữ nguyên"
+        );
+        for n in 0..(MAX_STALE_BLINKS as u64 + 3) {
+            b.cancel_unconfirmed(timer(10 + n));
+        }
+        assert_eq!(b.stale.len(), MAX_STALE_BLINKS);
+        assert!(!b.take_stale(timer(10)), "cũ nhất đã bị bỏ");
+        assert!(b.take_stale(timer(10 + MAX_STALE_BLINKS as u64 + 2)));
+        b.forget_timer();
+        assert!(b.stale.is_empty());
     }
 
     /// Tách cục bộ cho đúng kết quả của phép tách cả chuỗi tại mọi byte: dấu tổ hợp (cả chuỗi dài), cờ (cặp ký hiệu
