@@ -180,9 +180,9 @@ pub(crate) fn paint_frames<Msg>(
     painter.finish().map(|list| (list, frames))
 }
 
-/// Phần của một nút mà một lệnh vẽ thuộc về (vết vẽ của test, [`paint_traced`]): thứ tự phát của các phần là hợp đồng
-/// mà oracle của bit invalidation mô hình lại (`invalidation_model`): thân của nút theo thứ tự duyệt trước, thanh cuộn
-/// sau mọi hậu duệ của nó, vòng focus sau cùng.
+/// Phần của một nút mà một lệnh vẽ thuộc về (vết vẽ của test, `paint_traced`, chỉ có khi `cfg(test)`): thứ tự phát
+/// của các phần là hợp đồng mà oracle của bit invalidation mô hình lại (`invalidation_model`): thân của nút theo thứ tự
+/// duyệt trước, thanh cuộn sau mọi hậu duệ của nó, vòng focus sau cùng.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PaintPart {
     /// Lệnh của chính nút, phát khi nút được thăm (nền gốc thuộc thân của nút 0).
