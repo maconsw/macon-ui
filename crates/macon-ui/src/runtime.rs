@@ -177,6 +177,9 @@ impl<'e, Msg> ResolvedTree<'e, Msg> {
 /// Các phần tử của cây `root` theo thứ tự duyệt trước, **cùng thứ tự** với [`walk`] (lấy ra một phần tử, rồi đẩy con
 /// của nó theo thứ tự ngược), nhưng không gán id (không cấp phát `WidgetId`): phần tử thứ `i` là phần tử của widget thứ
 /// `i` mà `walk` đã thăm trên cùng cây.
+///
+/// Cấp phát mỗi lần gọi: danh sách trả về (dung lượng `capacity`) và ngăn xếp duyệt (`vec![root]`, lớn lên tới số phần tử
+/// chờ thăm lớn nhất).
 fn preorder<Msg>(root: &Element<Msg>, capacity: usize) -> Vec<&Element<Msg>> {
     let mut out = Vec::with_capacity(capacity);
     let mut stack = vec![root];
@@ -470,7 +473,8 @@ impl UiRuntime {
     /// Bước **áp** của [`reconcile`](Self::reconcile) với cây đã kiểm: không có đường lỗi. Chi phí O(N) phép tra
     /// `WidgetId` cộng O(N) phép phân loại nông (không clone runtime); cây không đổi thì không cấp `NodeId` nào
     /// (`node_allocs` không tăng) và không cấp phát bộ nhớ cho nút (các bộ đệm dùng lại; chỉ báo cáo rỗng, và khi có
-    /// `old`, hai danh sách tham chiếu phần tử cũ và mới theo thứ tự duyệt trước, mỗi lần áp).
+    /// `old`, mỗi lần áp: hai lần [`preorder`], mỗi lần một danh sách tham chiếu phần tử theo thứ tự duyệt trước và một
+    /// ngăn xếp duyệt; lần của cây mới bị bỏ khi cây cũ khác số nút với lần áp trước).
     ///
     /// Ba lượt: (1) tra `NodeId` hiện có của từng phần tử cây mới và đánh dấu nút được thấy; (2) gỡ nút không được thấy,
     /// theo thứ tự duyệt trước của cây **cũ** (ô arena thu hồi, thế hệ ô tăng, ánh xạ bị xoá, `NodeId` ghi vào
@@ -653,9 +657,12 @@ impl UiRuntime {
     /// - `focus_ring` (focus của cửa sổ đổi) thì nút đang focus nhận `PAINT` (vòng focus chỉ vẽ khi cửa sổ có focus), và
     ///   **mọi** canvas cũng vậy: painter của canvas nhận `window_focused` (`CanvasPaint::window_focused`, trong khoá đệm).
     ///
-    /// O(N) phép so state. Cấp phát: chỉ `unpainted.push` của nút có state đổi. `unpainted` giữ dung lượng giữa các khung
-    /// (`commit_painted` rút bằng `drain(..)`, `discard_painted` dùng `clear`: cả hai giữ dung lượng), nên chỉ cấp phát
-    /// khi số nút ghi vào trong một khung vượt mức cao nhất đã có; khung không có state nào đổi thì không cấp phát.
+    /// O(N) phép so state. Cấp phát: chỉ `unpainted.push`, một lượt cho mỗi nút có state đổi ở đây, cộng một lượt cho mỗi
+    /// lần [`set_text_scroll_x`](Self::set_text_scroll_x) đổi độ lệch sau khi vẽ (cùng nút có thể vào hai lần: chữ sửa và
+    /// độ lệch cuộn đổi trong cùng khung; `commit_painted` khi đó chép state hai lần, lần sau không đổi gì). `unpainted` giữ
+    /// dung lượng giữa các khung (`commit_painted` rút bằng `drain(..)`, `discard_painted` dùng `clear`: cả hai giữ dung
+    /// lượng), nên chỉ cấp phát khi **số lượt ghi** trong một khung vượt mức cao nhất đã có; khung không có lượt ghi nào
+    /// thì không cấp phát.
     pub(crate) fn seal_frame_bits(
         &mut self,
         env: Invalidation,
@@ -1053,7 +1060,8 @@ impl UiRuntime {
     /// Đặt độ lệch cuộn ngang của chữ (`WidgetState::text_scroll_x`) của `id`: setter duy nhất của nó (H5); `true` nếu có
     /// đổi (so từng bit, như `set_scroll_offset`). Chỉ đổi vẽ, không xin layout lại. `UiApp` gọi nó **sau** khi vẽ, với
     /// độ lệch mà lần vẽ đó đã dùng: nút đổi được ghi vào `unpainted` để giá trị này thành mốc "đã vẽ"
-    /// (`commit_painted`), không thành một thay đổi "mới" ở khung sau.
+    /// (`commit_painted`), không thành một thay đổi "mới" ở khung sau. Không loại mục trùng: nút có thể đã được
+    /// `seal_frame_bits` ghi ở cùng khung (state khác mốc), khi đó nó có hai mục và được chép hai lần.
     pub(crate) fn set_text_scroll_x(&mut self, id: &WidgetId, x: f32) -> bool {
         let Some(&node) = self.index.get(id) else {
             return false;
