@@ -35,9 +35,14 @@
 //! Vị trí con trỏ trên màn hình do [`CaretMetrics`] tính. `UiHost::caret_metrics` cho host cài bản riêng; không có
 //! (mặc định, kể cả `Context` của engine: bản engine được ghim chưa có API bố cục chữ qua `Context`) thì dùng
 //! [`MeasureCaret`], đo **tiền tố** chuỗi bằng `measure_text`. Trước mỗi lần vẽ, `UiApp` dựng **khung đã vẽ**
-//! (`TextFrame`) của mỗi ô từ một lần đo duy nhất: gốc chữ (đã trừ độ lệch cuộn ngang giữ con trỏ trong vùng nhìn),
-//! vùng chọn, gạch chân preedit, hộp con trỏ. Vẽ, hit-test của chuột và vùng IME báo cho host đều đọc khung đó, nên ba
-//! việc không lệch nhau.
+//! (`TextFrame`) của mỗi ô từ một lần đo duy nhất: chữ đã vẽ, gốc chữ (đã trừ độ lệch cuộn ngang giữ con trỏ trong vùng
+//! nhìn), vùng chọn, gạch chân preedit, hộp con trỏ. Vẽ, hit-test của chuột và vùng IME báo cho host đều đọc khung đó,
+//! nên ba việc không lệch nhau.
+//!
+//! Hit-test chỉ đọc **snapshot** đó (cả chữ đã vẽ, không đọc chuỗi của state), vì sự kiện chuột có thể tới trước
+//! `RedrawRequested` khi state đã đổi (chữ vừa gõ chưa vẽ, preedit đã vẽ nhưng không thuộc chuỗi đã chốt). Chỉ số tìm được
+//! trên chữ đã vẽ được đưa sang chuỗi hiện tại theo tiền tố/hậu tố chung dài nhất (`map_painted_byte`), luôn trên ranh
+//! giới grapheme của chuỗi hiện tại và không bao giờ vào phần chưa vẽ.
 //!
 //! # Nhấp nháy
 //!
@@ -345,6 +350,64 @@ pub(crate) fn grapheme_around(text: &str, at: usize) -> (usize, usize) {
     if end <= at { (at, at) } else { (start, end) }
 }
 
+/// Ánh xạ chỉ số byte `byte` của chữ **đã vẽ** (`painted`, chuỗi của khung đã vẽ) sang ranh giới grapheme của chuỗi
+/// **hiện tại** `current` (state lúc sự kiện tới, có thể đã đổi sau lần vẽ đó: chữ vừa chèn hay xoá, app đổi giá trị,
+/// preedit được vẽ nhưng không thuộc chuỗi đã chốt).
+///
+/// Quy tắc (tiền tố và hậu tố chung dài nhất): gọi `p` là độ dài (byte) tiền tố chung, `s` là độ dài hậu tố chung
+/// (không chồng lên tiền tố). Đoạn `painted[p..len - s]` là phần đã vẽ mà không còn, `current[p..len - s]` là phần
+/// **chưa vẽ**.
+///
+/// - `byte ≤ p` (trong tiền tố chung): giữ nguyên;
+/// - hậu tố chung khác rỗng và `byte ≥ painted.len() − s` (bám vào một chữ đã vẽ còn nguyên ở hậu tố): cùng khoảng
+///   cách tới cuối chuỗi, `current.len() − (painted.len() − byte)`;
+/// - còn lại (trên phần đã bị thay, hay ở cuối chữ đã vẽ khi không có hậu tố chung): `p`, đầu phần thay đổi. Ví dụ đã
+///   vẽ `ab`, hiện tại `abx`: nhấn bên phải chữ đang thấy cho 2 (trước `x` chưa vẽ), không phải 3.
+///
+/// Kết quả được kẹp lùi về ranh giới grapheme của `current`; nếu việc kẹp rơi vào **trong** phần chưa vẽ (hậu tố bắt
+/// đầu giữa một grapheme của `current`) thì lấy ranh giới tại hoặc trước `p`. Vì vậy kết quả `r` luôn là ranh giới
+/// grapheme của `current`, `r ≤ p` hoặc (`s > 0` và `r ≥ current.len() − s`): không bao giờ nằm trong hay ngay sau
+/// phần chưa vẽ trừ khi bám vào chữ đã vẽ phía sau nó; `r` không giảm theo `byte`. Hai chuỗi bằng nhau thì là phép
+/// đồng nhất (trên ranh giới grapheme).
+pub(crate) fn map_painted_byte(painted: &str, current: &str, byte: usize) -> usize {
+    let mut byte = byte.min(painted.len());
+    while !painted.is_char_boundary(byte) {
+        byte -= 1;
+    }
+    let floor = |at: usize| grapheme_around(current, at).0;
+    if painted == current {
+        return floor(byte);
+    }
+    let prefix: usize = painted
+        .chars()
+        .zip(current.chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(a, _)| a.len_utf8())
+        .sum();
+    let room = painted.len().min(current.len()) - prefix;
+    let mut suffix = 0;
+    for (a, b) in painted.chars().rev().zip(current.chars().rev()) {
+        if a != b || suffix + a.len_utf8() > room {
+            break;
+        }
+        suffix += a.len_utf8();
+    }
+    let unpainted_end = current.len() - suffix;
+    let mapped = if byte <= prefix {
+        byte
+    } else if suffix > 0 && byte >= painted.len() - suffix {
+        current.len() - (painted.len() - byte)
+    } else {
+        prefix
+    };
+    let snapped = floor(mapped);
+    if snapped > prefix && snapped < unpainted_end {
+        floor(prefix)
+    } else {
+        snapped
+    }
+}
+
 /// Chiều cao một dòng chữ của `style` (hệ số của engine; cỡ không hợp lệ: 0).
 pub(crate) fn line_height(style: &TextStyle) -> f32 {
     let h = style.size * LINE_HEIGHT_FACTOR;
@@ -390,6 +453,12 @@ pub(crate) fn ime_bounds(region: Rect, window: Rect) -> Rect {
 }
 
 impl TextFrame {
+    /// Chuỗi hiển thị đã vẽ ở khung này (chuỗi có preedit chèn vào; rỗng khi đang hiện chữ gợi ý): chữ mà hit-test
+    /// chuột đo, cùng snapshot với `origin` và `style`.
+    pub(crate) fn painted(&self) -> &str {
+        if self.placeholder { "" } else { &self.shown }
+    }
+
     /// Vùng IME báo cho host: hộp con trỏ cắt vào vùng thấy được của chữ và vào `bounds` (luôn hữu hạn, nằm trong cửa
     /// sổ). Con trỏ không thấy được (ô bị cuộn khuất một phần hay toàn bộ, theo bất kỳ hướng nào) thì là hộp rỗng tại
     /// điểm gần con trỏ nhất trong `bounds`.
@@ -629,15 +698,20 @@ fn is_plain(modifiers: Modifiers) -> bool {
     !modifiers.ctrl && !modifiers.alt && !modifiers.logo
 }
 
-/// Ranh giới grapheme của `text` dưới điểm `at`, theo khung đã vẽ `frame` (gốc chữ đã trừ độ lệch cuộn ngang): cùng
-/// hình học với chữ người dùng đang thấy. Chưa vẽ lần nào thì `None`.
+/// Ranh giới grapheme của chuỗi **hiện tại** `current` dưới điểm `at`. Chỉ đọc **một** snapshot nhất quán: khung đã
+/// vẽ `frame` (chữ đã vẽ, kiểu chữ, gốc chữ đã trừ độ lệch cuộn ngang, cùng một lần vẽ), nên hit-test theo đúng hình
+/// người dùng đang thấy kể cả khi state đã đổi mà chưa vẽ lại (chữ vừa chèn trước `RedrawRequested`, app đổi giá trị,
+/// preedit). Chỉ số trên chữ đã vẽ được đưa sang `current` bằng [`map_painted_byte`]. Chưa vẽ lần nào thì `None`.
 fn hit(
     frame: Option<&TextFrame>,
     metrics: &mut dyn CaretMetrics,
-    text: &str,
+    current: &str,
     at: Point,
 ) -> Option<usize> {
-    frame.map(|f| metrics.hit_test(text, &f.style, at.x - f.origin.x))
+    let f = frame?;
+    let painted = f.painted();
+    let byte = metrics.hit_test(painted, &f.style, at.x - f.origin.x);
+    Some(map_painted_byte(painted, current, byte))
 }
 
 /// Áp một đầu vào lên ô `id` (mô tả `spec`, khung đã vẽ `frame` cho hit-test chuột): đổi state qua setter `set_edit`,
@@ -1160,6 +1234,93 @@ mod tests {
         // Mất focus: báo ô vừa mất focus.
         let out = b.sync(None, true, period, false);
         assert_eq!(out.blurred, Some(a));
+    }
+
+    /// `(p, s)` của [`map_painted_byte`], tính lại độc lập theo ký tự.
+    fn common(painted: &str, current: &str) -> (usize, usize) {
+        let (a, b): (Vec<char>, Vec<char>) = (painted.chars().collect(), current.chars().collect());
+        let mut p = 0;
+        while p < a.len() && p < b.len() && a[p] == b[p] {
+            p += 1;
+        }
+        let mut s = 0;
+        while s < a.len() - p && s < b.len() - p && a[a.len() - 1 - s] == b[b.len() - 1 - s] {
+            s += 1;
+        }
+        let bytes = |cs: &[char]| cs.iter().map(|c| c.len_utf8()).sum::<usize>();
+        (bytes(&a[..p]), bytes(&a[a.len() - s..]))
+    }
+
+    #[test]
+    fn map_painted_byte_examples() {
+        // Lỗi r3: đã vẽ "ab", hiện tại "abx": bên phải chữ đang thấy là 2, không phải 3.
+        assert_eq!(map_painted_byte("ab", "abx", 2), 2);
+        assert_eq!(map_painted_byte("ab", "abx", 99), 2);
+        // Chèn đầu: bám hậu tố chung.
+        assert_eq!(map_painted_byte("ab", "xab", 1), 2);
+        assert_eq!(map_painted_byte("ab", "xab", 2), 3);
+        // Thay toàn bộ: không có gì để bám, về 0.
+        assert_eq!(map_painted_byte("abcd", "ABCDX", 4), 0);
+        // Preedit đã vẽ ("xy" chèn ở 2): trên preedit về chỗ chèn, sau preedit bám phần sau.
+        assert_eq!(map_painted_byte("abxycd", "abcd", 3), 2);
+        assert_eq!(map_painted_byte("abxycd", "abcd", 5), 3);
+        // Tiền tố chung kết thúc giữa một grapheme của chuỗi hiện tại ("e" rồi dấu tổ hợp): lùi về đầu grapheme.
+        assert_eq!(map_painted_byte("e", "e\u{0301}", 1), 0);
+        assert_eq!(map_painted_byte("ae", "ae\u{0301}b", 2), 1);
+        // Byte giữa một ký tự của chữ đã vẽ (bản đo của host trả bậy): lùi về ranh giới ký tự.
+        assert_eq!(map_painted_byte("ệa", "ệa", 1), 0);
+        // Chưa vẽ gì (chữ gợi ý): mọi vị trí về đầu chuỗi hiện tại.
+        assert_eq!(map_painted_byte("", "abc", 0), 0);
+    }
+
+    /// Mọi cặp chuỗi ngắn trên một bảng có dấu tổ hợp, ZWJ, chữ nhiều byte, mọi byte: kết quả là ranh giới grapheme của
+    /// chuỗi hiện tại, không nằm trong (hay ngay sau) phần chưa vẽ trừ khi bám hậu tố chung, không giảm theo byte, và
+    /// là phép đồng nhất khi hai chuỗi bằng nhau.
+    #[test]
+    fn map_painted_byte_lands_on_a_current_boundary_outside_unpainted_text() {
+        const PIECES: [&str; 6] = ["a", "e", "\u{0301}", "ệ", "\u{200D}", "\u{1F468}"];
+        let mut words = vec![String::new()];
+        for _ in 0..3 {
+            let mut next = Vec::new();
+            for w in &words {
+                for p in PIECES {
+                    next.push(format!("{w}{p}"));
+                }
+            }
+            words.extend(next.clone());
+            words.dedup();
+            if words.len() > 300 {
+                break;
+            }
+        }
+        words.sort();
+        words.dedup();
+        for painted in &words {
+            for current in &words {
+                let (p, s) = common(painted, current);
+                let mut last = 0;
+                for byte in 0..=painted.len() + 1 {
+                    let r = map_painted_byte(painted, current, byte);
+                    assert_eq!(
+                        text_index::is_grapheme_boundary(current, r),
+                        Ok(true),
+                        "{painted:?} → {current:?} @ {byte}: {r}"
+                    );
+                    assert!(
+                        r <= p || (s > 0 && r >= current.len() - s),
+                        "{painted:?} → {current:?} @ {byte}: {r} (p {p}, s {s})"
+                    );
+                    assert!(r >= last, "không giảm: {painted:?} → {current:?} @ {byte}");
+                    last = r;
+                    if painted == current
+                        && byte <= painted.len()
+                        && text_index::is_grapheme_boundary(painted, byte) == Ok(true)
+                    {
+                        assert_eq!(r, byte, "đồng nhất: {painted:?} @ {byte}");
+                    }
+                }
+            }
+        }
     }
 
     /// Tách cục bộ cho đúng kết quả của phép tách cả chuỗi tại mọi byte: dấu tổ hợp (cả chuỗi dài), cờ (cặp ký hiệu

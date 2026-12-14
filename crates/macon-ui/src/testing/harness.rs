@@ -95,6 +95,14 @@ where
         self
     }
 
+    /// Experimental: Đưa một sự kiện vào app **không** phát `RedrawRequested` sau đó: mô phỏng sự kiện tới trước
+    /// khung mà sự kiện trước đã xin (engine giao các sự kiện đang chờ trước khi vẽ). Yêu cầu vẽ còn treo tới
+    /// [`Harness::send`] (hay hàm tiện ích dựng trên nó) hoặc [`Harness::render`] kế tiếp.
+    pub fn send_before_redraw(&mut self, event: PlatformEvent) -> &mut Self {
+        self.dispatch(event);
+        self
+    }
+
     /// Experimental: Đưa thông điệp widget vào app như thể widget vừa phát chúng trong **một** sự kiện
     /// (dùng cho tới khi U6 nối input thật).
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>) -> &mut Self {
