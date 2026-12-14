@@ -1477,7 +1477,7 @@
           {
             "file": "tests/bench_list_frames.rs",
             "match": "import",
-            "tests": 1
+            "tests": 2
           },
           {
             "file": "tests/bench_rebuild.rs",
@@ -2416,7 +2416,7 @@
           {
             "file": "tests/bench_list_frames.rs",
             "match": "import",
-            "tests": 1
+            "tests": 2
           },
           {
             "file": "tests/list.rs",
@@ -3432,7 +3432,7 @@
           {
             "file": "tests/bench_list_frames.rs",
             "match": "import",
-            "tests": 1
+            "tests": 2
           },
           {
             "file": "tests/bench_text_area.rs",
@@ -4215,7 +4215,7 @@
           {
             "file": "tests/bench_list_frames.rs",
             "match": "import",
-            "tests": 1
+            "tests": 2
           },
           {
             "file": "tests/bench_rebuild.rs",
@@ -5504,7 +5504,7 @@
           {
             "file": "tests/bench_list_frames.rs",
             "match": "import",
-            "tests": 1
+            "tests": 2
           },
           {
             "file": "tests/bench_rebuild.rs",
@@ -6245,7 +6245,7 @@
           {
             "file": "tests/bench_list_frames.rs",
             "match": "import",
-            "tests": 1
+            "tests": 2
           },
           {
             "file": "tests/bench_rebuild.rs",
@@ -6489,7 +6489,7 @@
           "declared": true,
           "doc": "`ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.",
           "path": "src/widgets/list.rs",
-          "tests": 35
+          "tests": 36
         },
         {
           "class": "production",
@@ -7391,17 +7391,17 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 998,
+          "line": 1000,
           "methods": [
             {
               "class": "production",
-              "line": 999,
+              "line": 1001,
               "name": "with_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1008,
+              "line": 1010,
               "name": "run_width",
               "vis": ""
             }
@@ -7413,17 +7413,17 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1018,
+          "line": 1020,
           "methods": [
             {
               "class": "production",
-              "line": 1019,
+              "line": 1021,
               "name": "with_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1035,
+              "line": 1037,
               "name": "run_width",
               "vis": ""
             }
@@ -7489,7 +7489,7 @@
           {
             "file": "tests/bench_list_frames.rs",
             "match": "import",
-            "tests": 1
+            "tests": 2
           },
           {
             "file": "tests/bench_text_area.rs",
@@ -7617,7 +7617,7 @@
             "tests": 3
           }
         ],
-        "unit": 101
+        "unit": 102
       },
       "used_by": [
         "app",
@@ -7749,25 +7749,25 @@
       "implementors": [
         {
           "class": "production",
-          "line": 998,
+          "line": 1000,
           "path": "src/widgets/list.rs",
           "type": "Measuring"
         },
         {
           "class": "production",
-          "line": 1018,
+          "line": 1020,
           "path": "src/widgets/list.rs",
           "type": "Reading"
         }
       ],
-      "line": 977,
+      "line": 979,
       "methods": [
         {
-          "line": 979,
+          "line": 981,
           "name": "with_stops"
         },
         {
-          "line": 988,
+          "line": 990,
           "name": "run_width"
         }
       ],
@@ -7971,7 +7971,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 394,
+  "src_tests": 395,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
@@ -8324,7 +8324,7 @@
           "declared": true,
           "doc": "`ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.",
           "path": "src/widgets/list.rs",
-          "tests": 35
+          "tests": 36
         }
       ],
       "methods": [
@@ -8515,17 +8515,17 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 998,
+          "line": 1000,
           "methods": [
             {
               "class": "production",
-              "line": 999,
+              "line": 1001,
               "name": "with_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1008,
+              "line": 1010,
               "name": "run_width",
               "vis": ""
             }
@@ -8537,17 +8537,17 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1018,
+          "line": 1020,
           "methods": [
             {
               "class": "production",
-              "line": 1019,
+              "line": 1021,
               "name": "with_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1035,
+              "line": 1037,
               "name": "run_width",
               "vis": ""
             }
@@ -8574,7 +8574,7 @@
           {
             "file": "tests/bench_list_frames.rs",
             "match": "import",
-            "tests": 1
+            "tests": 2
           },
           {
             "file": "tests/click_timer_budget.rs",
@@ -8587,7 +8587,7 @@
             "tests": 48
           }
         ],
-        "unit": 35
+        "unit": 36
       },
       "visibility": "pub"
     },
@@ -9172,7 +9172,7 @@
           {
             "file": "tests/bench_list_frames.rs",
             "match": "import",
-            "tests": 1
+            "tests": 2
           },
           {
             "file": "tests/click_timer_budget.rs",

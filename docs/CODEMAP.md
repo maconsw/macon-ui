@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 20 module cấp cao, 40 tệp nguồn, 10 widget, 7 seam (trait), 394 `#[test]` trong `src/`, 43 tệp test tích hợp (935 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 20 module cấp cao, 40 tệp nguồn, 10 widget, 7 seam (trait), 395 `#[test]` trong `src/`, 43 tệp test tích hợp (936 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -95,9 +95,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `RowHost` (`widgets`, `src/widgets/list.rs:630`, `pub(crate)`)
   - `fn`: `caret_stops` L632, `text_width` L634
   - Cài đặt: `HostRows` (`src/app.rs:493`)
-- `RowMeasure` (`widgets`, `src/widgets/list.rs:977`, `pub(crate)`)
-  - `fn`: `with_stops` L979, `run_width` L988
-  - Cài đặt: `Measuring` (`src/widgets/list.rs:998`), `Reading` (`src/widgets/list.rs:1018`)
+- `RowMeasure` (`widgets`, `src/widgets/list.rs:979`, `pub(crate)`)
+  - `fn`: `with_stops` L981, `run_width` L990
+  - Cài đặt: `Measuring` (`src/widgets/list.rs:1000`), `Reading` (`src/widgets/list.rs:1020`)
 - `TextMeasure` (`layouts`, `src/layouts.rs:23`, `pub`)
   - `fn`: `measure` L25
   - Cài đặt: `Context` (`src/app.rs:150`), `UiHost + '_` (`src/app.rs:158`), `TextSystem` (`src/app.rs:164`), `HostMeasure` (`src/app.rs:459`), `FixedAdvanceMeasure` (`src/layouts.rs:93`), `FakeHost` (`src/testing/host.rs:218`)
@@ -225,7 +225,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
   - `app_headless.rs` (theo import; 2 test)
-  - `bench_list_frames.rs` (theo import; 1 test)
+  - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_rebuild.rs` (theo import; 2 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
@@ -304,7 +304,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `icons.rs` (theo tên; 30 test)
-  - `bench_list_frames.rs` (theo import; 1 test)
+  - `bench_list_frames.rs` (theo import; 2 test)
   - `list.rs` (theo import; 53 test)
   - `list_text_clip.rs` (theo import; 16 test)
   - `scroll_tabs.rs` (theo import; 4 test)
@@ -425,7 +425,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 19
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
-  - `bench_list_frames.rs` (theo import; 1 test)
+  - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_tree.rs` (theo import; 6 test)
@@ -541,7 +541,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
   - `app_headless.rs` (theo import; 2 test)
-  - `bench_list_frames.rs` (theo import; 1 test)
+  - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_rebuild.rs` (theo import; 2 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
@@ -657,7 +657,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 8
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
-  - `bench_list_frames.rs` (theo import; 1 test)
+  - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_rebuild.rs` (theo import; 2 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
@@ -737,7 +737,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 22
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
-  - `bench_list_frames.rs` (theo import; 1 test)
+  - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_rebuild.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_tree.rs` (theo import; 6 test)
@@ -768,7 +768,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/button.rs`: Vẽ `Button`: nền theo sắc thái, lớp trạng thái hover/pressed, chữ căn giữa.
   - `src/widgets/canvas.rs` [20 test]: `Canvas`: widget để app tự vẽ (chỗ cắm của `term_view` ở macon-term).
   - `src/widgets/label.rs`: Vẽ `Label`: một đoạn chữ đặt tại góc vùng nội dung.
-  - `src/widgets/list.rs` [35 test]: `ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.
+  - `src/widgets/list.rs` [36 test]: `ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.
   - `src/widgets/mod.rs`: (gốc module, mô tả ở trên)
   - `src/widgets/modal.rs`: `Modal`: lớp phủ bẫy focus (hộp xác nhận, bảng lệnh). U-OVERLAY.
   - `src/widgets/panel.rs`: Vẽ nền và viền của vùng chứa (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`) và của `Label` có nền.
@@ -810,16 +810,16 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Clone for CanvasLife` (`src/widgets/canvas.rs:574`): `clone`
   - `From<&ListEntry<Msg>> for EntryFacts` (`src/widgets/list.rs:386`): `from`
   - `Hasher for TextHasher` (`src/widgets/list.rs:694`): `write`, `write_u8`, `finish`
-  - `RowMeasure for Measuring` (`src/widgets/list.rs:998`): `with_stops`, `run_width`
-  - `RowMeasure for Reading` (`src/widgets/list.rs:1018`): `with_stops`, `run_width`
+  - `RowMeasure for Measuring` (`src/widgets/list.rs:1000`): `with_stops`, `run_width`
+  - `RowMeasure for Reading` (`src/widgets/list.rs:1020`): `with_stops`, `run_width`
   - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:451`): `caret_positions`
   - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:579`): `caret_positions`
   - `Default for CaretBlink` (`src/widgets/text_input.rs:1415`): `default`
 - Phụ thuộc: `callback`, `components`, `icons`, `id`, `layouts`, `paint`, `runtime`, `text_edit`, `themes`
 - Được dùng bởi: `app`, `components`, `dispatch`, `invalidation`, `layouts`, `paint`, `runtime`, `testing`
-- Test đơn vị trong module (`#[test]`): 101
+- Test đơn vị trong module (`#[test]`): 102
 - Test tích hợp (`tests/`):
-  - `bench_list_frames.rs` (theo import; 1 test)
+  - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
   - `canvas.rs` (theo import; 53 test)
@@ -910,13 +910,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `impl Trait for Type`:
   - `From<&ListEntry<Msg>> for EntryFacts` (`src/widgets/list.rs:386`): `from`
   - `Hasher for TextHasher` (`src/widgets/list.rs:694`): `write`, `write_u8`, `finish`
-  - `RowMeasure for Measuring` (`src/widgets/list.rs:998`): `with_stops`, `run_width`
-  - `RowMeasure for Reading` (`src/widgets/list.rs:1018`): `with_stops`, `run_width`
-- Test đơn vị trong module (`#[test]`): 35
+  - `RowMeasure for Measuring` (`src/widgets/list.rs:1000`): `with_stops`, `run_width`
+  - `RowMeasure for Reading` (`src/widgets/list.rs:1020`): `with_stops`, `run_width`
+- Test đơn vị trong module (`#[test]`): 36
 - Test tích hợp (`tests/`):
   - `list.rs` (theo tên; 53 test)
   - `list_text_clip.rs` (theo tên; 16 test)
-  - `bench_list_frames.rs` (theo import; 1 test)
+  - `bench_list_frames.rs` (theo import; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 48 test)
 
@@ -986,7 +986,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 7
 - Test tích hợp (`tests/`):
   - `tabs.rs` (theo tên; 57 test)
-  - `bench_list_frames.rs` (theo import; 1 test)
+  - `bench_list_frames.rs` (theo import; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `list.rs` (theo import; 53 test)
   - `list_text_clip.rs` (theo import; 16 test)
