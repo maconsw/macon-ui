@@ -24,15 +24,18 @@
 //!   - có hình học nào đổi thì phải có **ít nhất một** nút mang `LAYOUT` hay `STRUCTURE`. Không chặt hơn được khi chưa
 //!     có lan truyền (U-R3): bit là **nông**, nên con của một panel đổi padding, hay anh em sau một nhãn dài ra, dời chỗ
 //!     mà không có bit riêng; tập "nút có thể gây ra" một thay đổi hình học là cả cây (cha, anh em, con cháu).
-//! - **(a') đủ để dựng lại** (`simulate`): mô phỏng một đường tăng dần chỉ dùng bit: không có `STRUCTURE` thì giữ cây
-//!   của khung trước; không có `LAYOUT`/`STRUCTURE` thì giữ toàn bộ hình học cũ; mỗi nút giữ lệnh vẽ cũ (theo từng
+//! - **(a') đủ để dựng lại** (`simulate`): mô phỏng một đường tăng dần chỉ dùng bit: cấu trúc **theo nút**: nút không
+//!   có `STRUCTURE` giữ danh sách con của khung trước, đời mới không có `STRUCTURE` không được tạo (bit của nút khác
+//!   không thay cho nó); không nút nào có `LAYOUT`/`STRUCTURE` thì giữ toàn bộ hình học cũ; mỗi nút giữ lệnh vẽ cũ (theo từng
 //!   phần: thân, thanh cuộn, vòng focus) trừ khi có `PAINT`, hình học của nó hay của cha đổi (quy tắc 3), hoặc phụ thuộc
 //!   nền ở trên; nút đời mới chỉ được vẽ nếu có `STRUCTURE` hay `PAINT`. Các phần được **ghép lại theo thứ tự phát**
 //!   (`paint_order`: mô hình độc lập của duyệt cây trong `paint`, dựng từ cây) và danh sách ghép lại phải **bằng** danh
 //!   sách đầy đủ, lệnh theo lệnh, kể cả thứ tự giữa các nút (lệnh vẽ chồng nhau: thứ tự là kết quả).
 //! - **(b) bỏ bit thì lệch**: với mỗi nút và mỗi bit `PAINT`/`LAYOUT`/`STRUCTURE` nó mang, bỏ đúng bit đó rồi mô phỏng
 //!   lại; đếm số lần khung lệch (bit cần) và không lệch (bit dư, cho phép: siêu tập an toàn). Mỗi loại bit phải có ca
-//!   cần. Độ mịn của mô phỏng là giới hạn: hình học được giữ hay tính lại **cả cây** (chưa có cache layout theo nút).
+//!   cần. Độ mịn của mô phỏng là giới hạn: cấu trúc và lệnh vẽ theo nút, nhưng hình học được giữ hay tính lại **cả
+//!   cây** (chưa có cache layout theo nút), nên bỏ `LAYOUT` của một nút khi nút khác còn `LAYOUT`/`STRUCTURE` không lệch
+//!   ở phần hình học.
 //! - **Chính xác ở khung không đổi**: khung không có thay đổi nào (chỉ vẽ lại, hay dựng lại cây y hệt) phải có bit
 //!   rỗng ở **mọi** nút: bắt bit không được đặt lại giữa hai khung (siêu tập không bị (a) bắt).
 
@@ -632,26 +635,36 @@ fn minimal_violations(f0: &Frame, f1: &Frame) -> Vec<String> {
 /// (a') Dựng khung `f1` từ khung `f0` chỉ theo `bits` (xem tài liệu module); `Some(lý do)` nếu kết quả lệch `f1`.
 fn simulate(f0: &Frame, f1: &Frame, bits: &[Invalidation]) -> Option<String> {
     let any = |b: Invalidation| bits.iter().any(|x| x.intersects(b));
-    if !any(STRUCTURE) {
-        let same_tree = f0.nodes.len() == f1.nodes.len()
-            && f0
-                .nodes
-                .iter()
-                .zip(&f1.nodes)
-                .all(|(a, b)| a.id == b.id && a.life == b.life && a.children == b.children);
-        if !same_tree {
-            return Some("cây đổi mà không nút nào có STRUCTURE".to_owned());
+    // Cấu trúc, **theo nút** (Codex u-r2-r2 #2): nút có `STRUCTURE` lấy danh sách con mới; nút giữ đời không có nó giữ
+    // danh sách con của khung trước; đời mới không có nó thì mô phỏng không tạo được (không có gì để giữ). Gốc là nút 0
+    // của cả hai khung, nên cây mô phỏng bằng cây đầy đủ khi và chỉ khi mọi nút có danh sách con dự đoán bằng danh sách
+    // thật. `STRUCTURE` của một nút khác (ví dụ con mới vẫn `FRESH`) không thay cho bit của cha.
+    for (i, x) in f1.nodes.iter().enumerate() {
+        let predicted = if bits[i].contains(STRUCTURE) {
+            Some(&x.children)
+        } else {
+            f0.old_of(x).map(|old| &old.children)
+        };
+        match predicted {
+            None => return Some(format!("{}: đời mới không có STRUCTURE", x.id)),
+            Some(children) if children != &x.children => {
+                return Some(format!(
+                    "{}: danh sách con cũ được giữ nhưng đã đổi (bit {:?})",
+                    x.id, bits[i]
+                ));
+            }
+            Some(_) => {}
         }
     }
     if !any(LAYOUT.union(STRUCTURE)) {
-        // Cây giữ nguyên (đã kiểm ở trên): giữ hình học của khung trước.
-        if let Some((_, b)) = f0
+        // Không nút nào có STRUCTURE: mọi nút giữ đời và danh sách con (đã kiểm ở trên), nên cây giữ nguyên; giữ hình
+        // học của khung trước.
+        if let Some(x) = f1
             .nodes
             .iter()
-            .zip(&f1.nodes)
-            .find(|(a, b)| a.geometry != b.geometry)
+            .find(|x| f0.old_of(x).is_none_or(|old| old.geometry != x.geometry))
         {
-            return Some(format!("{}: hình học cũ được giữ nhưng đã đổi", b.id));
+            return Some(format!("{}: hình học cũ được giữ nhưng đã đổi", x.id));
         }
     }
     // Lệnh của từng nút: phát lại (khung đầy đủ) hay giữ của khung trước.
@@ -681,8 +694,8 @@ fn simulate(f0: &Frame, f1: &Frame, bits: &[Invalidation]) -> Option<String> {
         }
         kept.push(predicted);
     }
-    // Ghép lại theo thứ tự phát (mô hình của `paint`, dựng từ cây; không có STRUCTURE thì cây này là cây của khung trước,
-    // đã kiểm ở trên) rồi so **cả danh sách** với danh sách đầy đủ, kể cả thứ tự giữa các chủ.
+    // Ghép lại theo thứ tự phát (mô hình của `paint`, dựng từ cây; cây mô phỏng theo nút đã kiểm bằng cây của `f1` ở
+    // trên) rồi so **cả danh sách** với danh sách đầy đủ, kể cả thứ tự giữa các chủ.
     let assembled: Vec<&Cmd> = paint_order(f1)
         .into_iter()
         .flat_map(|(i, part)| &kept[i][part_index(part)])
@@ -744,6 +757,8 @@ fn without(bits: Invalidation, drop: Invalidation) -> Invalidation {
 struct Drops {
     tried: [usize; 3],
     needed: [usize; 3],
+    /// Lần bỏ `STRUCTURE` theo nút mang nó: `[đời mới, giữ đời mà danh sách con đổi, khác]`, mỗi ô (thử, lệch).
+    structure: [(usize, usize); 3],
 }
 
 const DROPPED: [Invalidation; 3] = [PAINT, LAYOUT, STRUCTURE];
@@ -764,8 +779,17 @@ impl Drops {
                 let mut dropped = bits.clone();
                 dropped[i] = without(bits[i], b);
                 self.tried[k] += 1;
-                if simulate(f0, f1, &dropped).is_some() {
-                    self.needed[k] += 1;
+                let needed = simulate(f0, f1, &dropped).is_some();
+                self.needed[k] += usize::from(needed);
+                if b == STRUCTURE {
+                    let x = &f1.nodes[i];
+                    let kind = match f0.old_of(x) {
+                        None => 0,
+                        Some(old) if old.children != x.children => 1,
+                        Some(_) => 2,
+                    };
+                    self.structure[kind].0 += 1;
+                    self.structure[kind].1 += usize::from(needed);
                 }
             }
         }
@@ -970,6 +994,19 @@ fn generated_bits_cover_the_minimal_bits_of_random_mutations() {
         "bỏ bit (PAINT, LAYOUT, STRUCTURE): thử {:?}, lệch {:?}",
         drops.tried, drops.needed
     );
+    eprintln!(
+        "bỏ STRUCTURE theo nút (thử, lệch): đời mới {:?}, con đổi {:?}, khác {:?}",
+        drops.structure[0], drops.structure[1], drops.structure[2]
+    );
+    // STRUCTURE của đời mới và của cha có danh sách con đổi là bit bắt buộc: bỏ nó thì mô phỏng phải lệch, dù nút khác
+    // vẫn có STRUCTURE (Codex u-r2-r2 #2).
+    for (kind, (tried, needed)) in drops.structure.iter().take(2).enumerate() {
+        assert_eq!(
+            tried, needed,
+            "bỏ STRUCTURE bắt buộc (loại {kind}) không lệch"
+        );
+        assert!(*tried > 0, "chưa thử bỏ STRUCTURE loại {kind}");
+    }
     for label in [
         "màu",
         "nền",
@@ -1371,6 +1408,88 @@ fn simulation_compares_the_global_paint_order() {
         swaps += 1;
     }
     assert!(swaps >= 5, "{swaps} cặp");
+}
+
+/// Bỏ bit `drop` của nút `id` trong bit của khung `f`.
+fn dropping(f: &Frame, id: &WidgetId, drop: Invalidation) -> Vec<Invalidation> {
+    let mut bits: Vec<Invalidation> = f.nodes.iter().map(|n| n.bits).collect();
+    let i = f.index[id];
+    bits[i] = without(bits[i], drop);
+    bits
+}
+
+/// Mô phỏng dựng cấu trúc **theo nút** (Codex u-r2-r2 #2): cha có danh sách con đổi mà không có `STRUCTURE` giữ danh
+/// sách con cũ, đời mới không có `STRUCTURE` không được tạo; `STRUCTURE` của một nút khác (ví dụ con mới vẫn `FRESH`)
+/// không thay cho bit đó.
+#[test]
+fn simulation_needs_structure_on_each_changed_parent_and_new_life() {
+    let a = pos(root(), 0);
+    let panel = pos(root(), 1);
+    let d = pos(panel.clone(), 1);
+    let spec = hand_tree();
+    let mut h = Hand {
+        app: UiApp::new(App {
+            spec: spec.clone(),
+            dark: false,
+        }),
+        host: FakeHost::new(),
+        spec,
+    };
+    h.app
+        .handle(resized(Size::new(320.0, 240.0), 1.0), &mut h.host);
+    h.frame();
+    let f0 = capture(&h.app, &mut h.host, "đầu");
+
+    // Thêm con: STRUCTURE trên panel, FRESH trên con mới.
+    h.set(|s| s.kids[2].kids.push(label(5)));
+    let f1 = capture(&h.app, &mut h.host, "thêm");
+    let bits: Vec<Invalidation> = f1.nodes.iter().map(|n| n.bits).collect();
+    assert_eq!(simulate(&f0, &f1, &bits), None, "thêm: bit đầy đủ");
+    assert!(
+        simulate(&f0, &f1, &dropping(&f1, &panel, STRUCTURE)).is_some(),
+        "thêm: bỏ STRUCTURE của cha (con mới vẫn FRESH) phải lệch"
+    );
+    assert!(
+        simulate(&f0, &f1, &dropping(&f1, &d, STRUCTURE)).is_some(),
+        "thêm: bỏ STRUCTURE của đời mới (vẫn LAYOUT | PAINT) phải lệch"
+    );
+
+    // Xoá con: STRUCTURE chỉ trên panel.
+    h.set(|s| {
+        s.kids[2].kids.pop();
+    });
+    let f2 = capture(&h.app, &mut h.host, "xoá");
+    assert!(
+        simulate(&f1, &f2, &dropping(&f2, &panel, STRUCTURE)).is_some(),
+        "xoá: bỏ STRUCTURE của cha phải lệch"
+    );
+
+    // Đổi loại: đời mới FRESH, cha giữ dãy con.
+    h.set(|s| s.kids[0].kind = Kind::Button);
+    let f3 = capture(&h.app, &mut h.host, "loại");
+    let bits: Vec<Invalidation> = f3.nodes.iter().map(|n| n.bits).collect();
+    assert_eq!(simulate(&f2, &f3, &bits), None, "loại: bit đầy đủ");
+    assert!(
+        simulate(&f2, &f3, &dropping(&f3, &a, STRUCTURE)).is_some(),
+        "loại: bỏ STRUCTURE của đời mới phải lệch"
+    );
+
+    // Thêm hai con vào hai cha khác nhau: bỏ STRUCTURE của **một** cha (cha kia vẫn có) phải lệch.
+    h.set(|s| {
+        s.kids[2].kids.push(label(5));
+        s.kids[3].kids[0].kids.push(label(1));
+    });
+    let f4 = capture(&h.app, &mut h.host, "thêm hai");
+    let content = pos(pos(root(), 2), 0);
+    assert!(f4.nodes[f4.index[&content]].bits.contains(STRUCTURE));
+    assert!(
+        simulate(&f3, &f4, &dropping(&f4, &panel, STRUCTURE)).is_some(),
+        "thêm hai: bỏ STRUCTURE của panel phải lệch"
+    );
+    assert!(
+        simulate(&f3, &f4, &dropping(&f4, &content, STRUCTURE)).is_some(),
+        "thêm hai: bỏ STRUCTURE của cột trong ScrollView phải lệch"
+    );
 }
 
 fn tab<A: Ui>(app: &mut UiApp<A>, host: &mut FakeHost)
