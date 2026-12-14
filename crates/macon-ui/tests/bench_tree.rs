@@ -12,11 +12,14 @@
 //!
 //! # Đường ống được mô phỏng
 //!
-//! [`rebuild`] lặp lại đúng các bước của `UiApp::rebuild` (`crates/macon-ui/src/app.rs`): `view`,
-//! nhân bản `UiRuntime`, `reconcile` trên bản sao, `layout`, rồi thay trạng thái cũ (giải phóng cây, runtime và
-//! layout của khung trước). Mỗi pha được bấm giờ riêng. Trong `UiApp` mọi sự kiện nền tảng được chuyển cho app
-//! và mọi thông điệp widget đều đánh dấu `dirty`, nên MỌI kịch bản dưới đây (kể cả "không đổi gì") chạy lại
-//! toàn bộ đường ống; bench ghi lại đúng chi phí đó.
+//! **Đây là đường dựng thủ công mô phỏng đường CŨ (baseline R0), KHÔNG phải chi phí của `UiApp::rebuild` hiện tại.**
+//! [`rebuild`] lặp lại các bước của `UiApp::rebuild` **trước U-R1**: `view`, nhân bản `UiRuntime`, `reconcile` trên bản
+//! sao, `layout`, rồi thay trạng thái cũ (giải phóng cây, runtime và layout của khung trước). Từ U-R1, `UiApp::rebuild`
+//! không còn nhân bản runtime ("kiểm trước rồi áp", xem `changes/U-R1.md`), nên pha `clone` ở đây không còn trên đường
+//! thật. Chi phí của đường hiện tại đo bằng `tests/bench_rebuild.rs` (bench của U-R1: `UiApp` thật với `FakeHost`). Bench
+//! này giữ nguyên để so với số baseline đã ghi. Mỗi pha được bấm giờ riêng. Trong `UiApp` mọi sự kiện nền tảng được
+//! chuyển cho app và mọi thông điệp widget đều đánh dấu `dirty`, nên MỌI kịch bản dưới đây (kể cả "không đổi gì") chạy
+//! lại toàn bộ đường ống; bench ghi lại chi phí đó của đường cũ.
 //!
 //! # Giới hạn đã biết
 //!
@@ -253,7 +256,7 @@ impl Ui for Model {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Đường ống mô phỏng `UiApp::rebuild`
+// Đường ống mô phỏng `UiApp::rebuild` của bản trước U-R1 (có nhân bản runtime)
 // ---------------------------------------------------------------------------------------------
 
 /// Cửa sổ: kích thước (dp) và hệ số tỉ lệ.
@@ -302,7 +305,8 @@ struct Outcome {
     report: ReconcileReport,
 }
 
-/// Một lần `view → clone runtime → reconcile → layout → thay trạng thái`, đúng thứ tự của `UiApp::rebuild`.
+/// Một lần `view → clone runtime → reconcile → layout → thay trạng thái`, đúng thứ tự của `UiApp::rebuild` **trước U-R1**
+/// (đường hiện tại không clone runtime; đo nó bằng `tests/bench_rebuild.rs`).
 fn rebuild(model: &Model, window: Window, theme: &Theme, state: &mut Option<State>) -> Outcome {
     let mut times = Times::default();
 
