@@ -13,7 +13,7 @@
 //!   đúng bảng chữ này (UAX #29: GB9 không ngắt trước Extend/ZWJ, GB11 `ExtPict Extend* ZWJ × ExtPict`, GB12/13 cặp
 //!   regional indicator; bảng chữ không có Control, Prepend, SpacingMark, jamo L/V/T nên mọi chỗ khác đều ngắt), và
 //!   hoành độ của một ranh giới trong bản đo mô hình là tổng bề rộng ký tự đứng trước nó.
-//! - **Thuộc tính** (mọi lời gọi `frame_of`, `CaretStops::x_at`/`x_in`, `TextFrame::to_committed`/`ime_area`,
+//! - **Thuộc tính** (mọi lời gọi `frame_of`, `CaretStops::x_at`/`x_in`, `TextFrame::targets`/`ime_area`,
 //!   `TextFrames::hit`, `MeasureCaret::caret_positions` không panic):
 //!   1. bảng của khung có đúng các ranh giới của oracle, hoành độ hữu hạn, ≥ 0, không giảm (bản đo mô hình: đúng tổng
 //!      bề rộng); dựng lại với khung trước cùng chữ thì dùng lại bảng;
@@ -22,8 +22,12 @@
 //!   3. con trỏ IME nằm trong gạch chân: ở đầu preedit là đầu gạch chân, ở cuối là cuối gạch chân; không có preedit thì
 //!      đúng hoành độ của ranh giới con trỏ; vùng chọn đúng hai đầu của nó;
 //!   4. vùng IME hữu hạn, nằm trong `bounds` của khung và trong cửa sổ;
-//!   5. ánh xạ chữ đã vẽ → chuỗi đã chốt không giảm, trong độ dài, trên ranh giới ký tự; nhấn chuột ở **mọi** hoành độ
-//!      (kể cả NaN, vô cực) cho một ranh giới grapheme (oracle) của chuỗi đã chốt;
+//!   5. (r7) tập đích của khung **bằng từng điểm** tập đích của mô hình tham chiếu ([`reference_targets`]: ranh giới
+//!      oracle của chuỗi đã chốt ngoài vùng bị thay mà hoành độ nằm ngoài hẳn gạch chân, cộng hai đầu vùng bị thay ở hai
+//!      đầu gạch chân); nhấn ở mọi hoành độ mẫu (NaN, vô cực, quanh mỗi điểm đích, đúng và quanh trung điểm của hai
+//!      đích liền nhau, hai phía trung điểm gạch chân) cho **đúng** byte của mô hình (điểm gần nhất quét tuyến tính,
+//!      bằng nhau: chỉ số nhỏ nhất), là ranh giới oracle của chuỗi đã chốt, không trong vùng bị thay, và nhấn trong gạch
+//!      chân cho đúng một đầu vùng bị thay. Ca cố định viết tay: [`hit_tests_on_merged_and_replacing_preedits_match_hand_computed_targets`];
 //!   6. `MeasureCaret`: `stops` hợp lệ cho đúng số phần tử, không giảm; không hợp lệ cho `Vec` rỗng (rustdoc).
 
 use super::*;
@@ -299,6 +303,7 @@ fn text_frames_match_the_grapheme_model() {
     let window = rect(0.0, 0.0, 400.0, 300.0);
     let id = WidgetId::from_keys(["t"]);
     let (mut preedits, mut merged) = (0, 0);
+    let (mut with_preedit_targets, mut committed_start_excluded) = (0, 0);
     for case in 0..CASES {
         let committed = random_text(&mut rng, 10);
         let tree: Element<()> = Element::column(vec![
@@ -501,40 +506,389 @@ fn text_frames_match_the_grapheme_model() {
             assert_eq!(frame.ime_area(), None, "{what}");
         }
 
-        // 5. Ánh xạ về chuỗi đã chốt và hit-test.
-        let mut last = 0;
-        for &b in &frame.stops.bytes {
-            let r = frame.to_committed(b);
-            assert!(r >= last, "{what}: không giảm");
-            assert!(
-                r <= committed.len() && committed.is_char_boundary(r),
-                "{what}: {b} → {r}"
-            );
-            last = r;
+        // 5. Tập đích và hit-test: đúng **từng** điểm của mô hình tham chiếu, và đúng byte mong đợi ở mọi hoành độ mẫu.
+        let model_targets = reference_targets(&committed, &edit, &bytes, &xs);
+        let (txs, tbytes) = frame.targets();
+        assert_eq!(
+            (txs, tbytes),
+            (&model_targets.xs[..], &model_targets.bytes[..]),
+            "{what}: tập đích"
+        );
+        if range.is_some() {
+            with_preedit_targets += 1;
+            if !model_targets.bytes.contains(&0) {
+                committed_start_excluded += 1;
+            }
         }
-        let mut frames = TextFrames::default();
-        frames.insert(id.clone(), frame.clone());
-        let mut probes = vec![
-            f32::NAN,
-            f32::INFINITY,
-            f32::NEG_INFINITY,
-            -1e9,
-            1e9,
+        check_hits(
+            &frame,
+            &edit,
+            &model_targets,
             rng.range(-50.0, 400.0),
-        ];
-        for &x in &xs {
-            probes.extend([x - 0.5, x, x + 0.5]);
-        }
-        for x in probes {
-            let at = Point::new(origin_x + x, frame.origin.y);
-            let hit = frames.hit(&id, edit.text(), at);
-            assert!(
-                hit.is_some_and(|b| committed_b.contains(&b)),
-                "{what}: nhấn tại {x} → {hit:?}"
-            );
-        }
+            &what,
+        );
     }
     // Sinh dữ liệu chạm đúng lớp lỗi: nhiều preedit, trong đó có preedit mà biên nằm giữa một grapheme của chữ đã vẽ.
     assert!(preedits > CASES / 4, "{preedits}");
     assert!(merged > CASES / 50, "{merged}");
+    assert!(with_preedit_targets > CASES / 4, "{with_preedit_targets}");
+    // Có trường hợp byte 0 của chuỗi đã chốt bị cụm preedit nuốt (lỗi Codex u8b-r7 #1 ở dạng ngẫu nhiên).
+    assert!(committed_start_excluded > 0, "{committed_start_excluded}");
+}
+
+/// Tập đích tham chiếu `(hoành độ, byte của chuỗi đã chốt)` của khung vẽ `edit` (`painted_b`/`xs`: ranh giới **oracle**
+/// của chữ đã vẽ và hoành độ của bảng), viết theo **nghĩa**, quét tuyến tính, không gọi mã của crate: mỗi ranh giới
+/// grapheme (oracle) `c` của chuỗi đã chốt nằm trên chữ đã vẽ tại byte `p(c)` (trước vùng chọn: giữ; sau vùng chọn: dịch
+/// theo chênh lệch độ dài preedit/vùng chọn; trong vùng chọn: bị preedit che, không phải đích), hoành độ là của ranh
+/// giới oracle `≤ p(c)`. Ranh giới mà hoành độ nằm trong gạch chân `[x0, x1]` (dãy grapheme nhỏ nhất phủ preedit) **không**
+/// phải đích; gạch chân đại diện bởi hai đầu vùng bị thay ở `x0` và `x1`.
+fn reference_targets(
+    committed: &str,
+    edit: &TextEditState,
+    painted_b: &[usize],
+    xs: &[f32],
+) -> Reference {
+    let committed_b = oracle_boundaries(committed);
+    let Some(r) = edit.display().1 else {
+        return Reference {
+            xs: xs.to_vec(),
+            bytes: painted_b.to_vec(),
+            underline: None,
+        };
+    };
+    let sel = edit.selection();
+    // Gạch chân: từ ranh giới ≤ đầu preedit tới ranh giới ≥ cuối preedit (thuộc tính 2).
+    let (x0, x1) = (
+        floor_x(painted_b, xs, r.start),
+        ceil_x(painted_b, xs, r.end),
+    );
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    for &c in &committed_b {
+        let x = if c <= sel.start {
+            floor_x(painted_b, xs, c)
+        } else if c >= sel.end {
+            floor_x(painted_b, xs, c - sel.end + r.end)
+        } else {
+            continue;
+        };
+        if x < x0 {
+            before.push((x, c));
+        } else if x > x1 {
+            after.push((x, c));
+        }
+    }
+    let (xs, bytes) = before
+        .into_iter()
+        .chain([(x0, sel.start), (x1, sel.end)])
+        .chain(after)
+        .unzip();
+    Reference {
+        xs,
+        bytes,
+        underline: Some((x0, x1)),
+    }
+}
+
+/// Tập đích tham chiếu và hai đầu gạch chân (có preedit).
+struct Reference {
+    xs: Vec<f32>,
+    bytes: Vec<usize>,
+    underline: Option<(f32, f32)>,
+}
+
+/// Chỉ số đích cho nhấn tại `x`, quét tuyến tính: NaN → đầu; quá hoành độ cuối → cuối; còn lại so điểm **gần nhất bên
+/// trái** (hoành độ lớn nhất `≤ x`) với điểm **gần nhất bên phải** (nhỏ nhất `≥ x`), mỗi bên là chỉ số đầu của dãy
+/// trùng; cách đều: bên trái. (Không so khoảng cách tới mọi điểm: với hoành độ rác cỡ 1e30, `|x − v|` làm tròn bằng
+/// nhau cho cả những điểm không kề.)
+fn reference_nearest(xs: &[f32], x: f32) -> usize {
+    if x.is_nan() {
+        return 0;
+    }
+    if x > xs[xs.len() - 1] {
+        return xs.len() - 1;
+    }
+    let first_of = |v: f32| xs.iter().position(|&w| w == v).expect("có");
+    let left = xs.iter().copied().filter(|&v| v <= x).reduce(f32::max);
+    let right = xs.iter().copied().filter(|&v| v >= x).reduce(f32::min);
+    match (left, right) {
+        (Some(l), Some(r)) if x - l <= r - x => first_of(l),
+        (_, Some(r)) => first_of(r),
+        (Some(l), None) => first_of(l),
+        (None, None) => 0,
+    }
+}
+
+/// Nhấn ở mọi hoành độ mẫu (NaN, vô cực, mỗi điểm đích ± 0,5, trung điểm giữa hai đích liền nhau ± 0,25 và **đúng**
+/// trung điểm (cách đều), hai phía trung điểm gạch chân, `extra`): kết quả **bằng** byte của mô hình tham chiếu; thêm
+/// các bất biến độc lập: ranh giới grapheme (oracle) của chuỗi đã chốt, không trong vùng bị thay, nhấn **trong** gạch chân
+/// cho đúng một đầu vùng bị thay, và thuộc tập đích của khung.
+fn check_hits(frame: &TextFrame, edit: &TextEditState, model: &Reference, extra: f32, what: &str) {
+    let (rxs, rbytes, underline) = (&model.xs, &model.bytes, model.underline);
+    let id = WidgetId::from_keys(["t"]);
+    let committed = edit.text();
+    let committed_b = oracle_boundaries(committed);
+    let sel = edit.selection();
+    let mut frames = TextFrames::default();
+    frames.insert(id.clone(), frame.clone());
+    let mut probes = vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1e9, 1e9, extra];
+    for &x in rxs {
+        probes.extend([x - 0.5, x, x + 0.5]);
+    }
+    for w in rxs.windows(2) {
+        let m = (w[0] + w[1]) / 2.0;
+        probes.extend([m - 0.25, m, m + 0.25]);
+    }
+    // Hai phía trung điểm gạch chân và sát hai đầu bên trong.
+    if let Some((x0, x1)) = underline {
+        let m = (x0 + x1) / 2.0;
+        probes.extend([m - 0.25, m, m + 0.25, x0 + 0.1, x1 - 0.1]);
+    }
+    let (txs, tbytes) = frame.targets();
+    for x in probes {
+        let at = Point::new(frame.origin.x + x, frame.origin.y);
+        let hit = frames.hit(&id, committed, at);
+        // Hoành độ cục bộ mà `hit` thấy (cộng rồi trừ gốc có thể làm tròn: mẫu cách đều phải so trên đúng giá trị đó).
+        let x = at.x - frame.origin.x;
+        let expected = rbytes[reference_nearest(rxs, x)];
+        assert_eq!(hit, Some(expected), "{what}: nhấn tại {x}");
+        assert!(committed_b.contains(&expected), "{what}: {x} → {expected}");
+        // Có preedit thì vùng chọn là vùng bị thay (không preedit: nhấn trong vùng chọn là hợp lệ).
+        assert!(
+            underline.is_none() || !(sel.start < expected && expected < sel.end),
+            "{what}: {x} → {expected} trong vùng bị thay {sel:?}"
+        );
+        if let Some((x0, x1)) = underline
+            && x0 < x
+            && x < x1
+        {
+            assert!(
+                expected == sel.start || expected == sel.end,
+                "{what}: nhấn trong gạch chân tại {x} → {expected}, vùng bị thay {sel:?}"
+            );
+        }
+        assert!(
+            tbytes.contains(&expected) && txs.len() == tbytes.len(),
+            "{what}: {expected} thuộc tập đích"
+        );
+    }
+}
+
+/// Khung vẽ (bản đo mô hình, gốc 0, ô focus rộng 400 dp, không cuộn) của chuỗi đã chốt `committed` với vùng chọn
+/// `anchor..caret` và preedit `preedit`.
+fn model_frame(
+    committed: &str,
+    anchor: usize,
+    caret: usize,
+    preedit: &str,
+) -> (TextFrame, TextEditState) {
+    let theme = Theme::light();
+    let id = WidgetId::from_keys(["t"]);
+    let tree: Element<()> = Element::column(vec![
+        Element::text_input(TextInput::new(committed.to_owned(), |_| ())).with_key("t"),
+    ]);
+    let mut runtime = UiRuntime::new();
+    runtime.reconcile(&tree).expect("cây hợp lệ");
+    let mut edit = TextEditState::new(committed.to_owned());
+    edit.apply(EditCommand::SetCaret {
+        byte: anchor,
+        select: false,
+    });
+    edit.apply(EditCommand::SetCaret {
+        byte: caret,
+        select: true,
+    });
+    assert_eq!(edit.selection(), anchor.min(caret)..anchor.max(caret));
+    edit.apply(EditCommand::SetPreedit(Preedit::new(preedit, None)));
+    runtime.set_edit(&id, Some(edit.clone()));
+    runtime.set_focus(Some(id.clone()));
+    let node = LayoutNode::new(id.clone(), "text_input", rect(0.0, 0.0, 400.0, 30.0));
+    let input = FrameInput {
+        theme: &theme,
+        scale: 1.0,
+        window: rect(0.0, 0.0, 400.0, 300.0),
+        caret_on: true,
+        generation: 0,
+    };
+    let spec = FrameSpec {
+        style: TextStyle::new(14.0),
+        placeholder: "",
+        disabled: false,
+    };
+    let frame = frame_of(
+        &id,
+        &spec,
+        &node,
+        &runtime,
+        None,
+        &mut Metrics::Model,
+        &input,
+    )
+    .expect("vùng nội dung có diện tích");
+    assert_eq!(frame.origin.x, 0.0);
+    (frame, edit)
+}
+
+/// Codex u8b-r7 #2: ca cố định, kỳ vọng **viết tay** (tập đích và byte ở từng hoành độ), kiểm cả với mô hình tham chiếu.
+/// Bản đo mô hình: chữ Latin 7 dp, dấu tổ hợp và ZWJ 0, `界`/`한` 14, emoji người 16. Mỗi ca có hoành độ mà cách cũ
+/// (chọn ranh giới chữ đã vẽ rồi quy đổi) cho byte khác, ghi ở chú thích.
+#[test]
+fn hit_tests_on_merged_and_replacing_preedits_match_hand_computed_targets() {
+    type Case = (
+        &'static str,
+        &'static str,
+        usize,
+        usize,
+        &'static str,
+        &'static [f32],
+        &'static [usize],
+        &'static [(f32, usize)],
+    );
+    let cases: &[Case] = &[
+        // Codex: `abc`, chọn `b`, preedit U+0301 → `a\u{301}c` (0, 7, 14). Cụm `a\u{301}` nuốt byte 0. Cách cũ: x = 2
+        // → ranh giới 0 → byte 0 (ngoài vùng bị thay).
+        (
+            "chọn b, U+0301 ghép với a",
+            "abc",
+            1,
+            2,
+            "\u{301}",
+            &[0.0, 7.0, 14.0],
+            &[1, 2, 3],
+            &[
+                (-1.0, 1),
+                (2.0, 1),
+                (3.5, 1),
+                (3.6, 2),
+                (10.5, 2),
+                (10.6, 3),
+                (99.0, 3),
+            ],
+        ),
+        // Không chọn gì, U+0301 chèn sau `a` → `a\u{301}bc`: hai đầu vùng bị thay đều là 1. Cách cũ: x = 1 → 0.
+        (
+            "chèn U+0301 sau a",
+            "abc",
+            1,
+            1,
+            "\u{301}",
+            &[0.0, 7.0, 14.0, 21.0],
+            &[1, 1, 2, 3],
+            &[(1.0, 1), (5.0, 1), (10.5, 1), (10.6, 2), (25.0, 3)],
+        ),
+        // Preedit ghép với grapheme **sau**: `\u{301}b`, con trỏ 0, preedit `a` → `a\u{301}b` (0, 7, 14); byte 2 (sau
+        // dấu) nằm dưới gạch chân, không phải đích. Cách cũ: x = 5 → ranh giới 3 → byte 2.
+        (
+            "a ghép với U+0301 sau",
+            "\u{301}b",
+            0,
+            0,
+            "a",
+            &[0.0, 7.0, 14.0],
+            &[0, 0, 3],
+            &[(5.0, 0), (7.0, 0), (10.5, 0), (10.6, 3), (20.0, 3)],
+        ),
+        // Preedit chèn giữa: `abc`, con trỏ 1, preedit `xy` → `axybc` (0, 7, 14, 21, 28, 35).
+        (
+            "chèn giữa",
+            "abc",
+            1,
+            1,
+            "xy",
+            &[0.0, 7.0, 21.0, 28.0, 35.0],
+            &[0, 1, 1, 2, 3],
+            &[
+                (3.5, 0),
+                (3.6, 1),
+                (14.0, 1),
+                (24.5, 1),
+                (24.6, 2),
+                (40.0, 3),
+            ],
+        ),
+        // Thay vùng chọn: `abcd`, chọn `bc`, preedit `x界` → `ax界d` (0, 7, 14, 28, 35). Cách cũ: x = 19 → ranh giới 2
+        // (14 dp, giữa preedit) → đầu (1); một bước: gần cuối gạch chân (28) hơn → 3.
+        (
+            "thay vùng chọn",
+            "abcd",
+            1,
+            3,
+            "x界",
+            &[0.0, 7.0, 28.0, 35.0],
+            &[0, 1, 3, 4],
+            &[(17.5, 1), (17.6, 3), (19.0, 3), (31.5, 3), (31.6, 4)],
+        ),
+        // CJK: `a界b`, chọn `界`, preedit `한한` → `a한한b` (0, 7, 21, 35, 42). Cách cũ: x = 22 → ranh giới giữa hai `한`
+        // (21) → cách đều → đầu (1); một bước: x = 22 gần cuối gạch chân (35) hơn → 4.
+        (
+            "CJK thay vùng chọn",
+            "a界b",
+            4,
+            1,
+            "한한",
+            &[0.0, 7.0, 35.0, 42.0],
+            &[0, 1, 4, 5],
+            &[(21.0, 1), (22.0, 4), (38.5, 4), (38.6, 5)],
+        ),
+        // Grapheme rộng 0 ngay trước gạch chân: `\u{301}` đứng đầu (một grapheme, 0 dp), con trỏ 2, preedit `a` →
+        // `\u{301}a` (0, 0, 7). Byte 0 ở **cùng** hoành độ với đầu gạch chân, nhỏ hơn, nên quy tắc "đầu dãy trùng" sẽ
+        // chọn nó nếu nó thuộc tập; nó không thuộc tập. Cách cũ: x = 2 → ranh giới 0 → byte 0.
+        (
+            "dấu tổ hợp đứng đầu rộng 0",
+            "\u{301}",
+            2,
+            2,
+            "a",
+            &[0.0, 7.0],
+            &[2, 2],
+            &[(-1.0, 2), (0.0, 2), (2.0, 2), (5.0, 2), (99.0, 2)],
+        ),
+        // ZWJ: `👩`, con trỏ 0, preedit `👨` + ZWJ → `👨‍👩` một grapheme (0, 32): cả chuỗi dưới gạch chân, mọi nhấn về
+        // chỗ chèn 0. Cách cũ: x = 30 → ranh giới 11 → byte 4.
+        (
+            "ZWJ ghép với emoji sau",
+            "\u{1F469}",
+            0,
+            0,
+            "\u{1F468}\u{200D}",
+            &[0.0, 32.0],
+            &[0, 0],
+            &[(-1.0, 0), (16.0, 0), (30.0, 0), (99.0, 0)],
+        ),
+        // ZWJ ghép với emoji trước: `👨‍` (ZWJ cuối) + `b`, con trỏ 7 (sau ZWJ), preedit `👩` → `👨‍👩b` (0, 32, 39); byte
+        // 0 bị cụm nuốt. Cách cũ: x = 5 → ranh giới 0 → byte 0.
+        (
+            "emoji sau ZWJ đã chốt",
+            "\u{1F468}\u{200D}b",
+            7,
+            7,
+            "\u{1F469}",
+            &[0.0, 32.0, 39.0],
+            &[7, 7, 8],
+            &[(5.0, 7), (16.0, 7), (35.5, 7), (35.6, 8)],
+        ),
+    ];
+    for &(name, committed, anchor, caret, preedit, txs, tbytes, hits) in cases {
+        let (frame, edit) = model_frame(committed, anchor, caret, preedit);
+        assert_eq!(frame.targets(), (txs, tbytes), "{name}: tập đích");
+        let painted = frame.painted().to_owned();
+        let painted_b = oracle_boundaries(&painted);
+        let model = reference_targets(committed, &edit, &painted_b, &frame.stops.xs);
+        assert_eq!(
+            (&model.xs[..], &model.bytes[..]),
+            (txs, tbytes),
+            "{name}: mô hình tham chiếu"
+        );
+        let mut frames = TextFrames::default();
+        let id = WidgetId::from_keys(["t"]);
+        frames.insert(id.clone(), frame.clone());
+        for &(x, expected) in hits {
+            assert_eq!(
+                frames.hit(&id, committed, Point::new(x, frame.origin.y)),
+                Some(expected),
+                "{name}: nhấn tại {x}"
+            );
+        }
+        check_hits(&frame, &edit, &model, 0.0, name);
+    }
 }

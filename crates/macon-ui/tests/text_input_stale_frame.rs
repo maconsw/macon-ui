@@ -3,8 +3,9 @@
 //! (bảng vị trí con trỏ của chữ đã vẽ, gốc, cấu trúc preedit) rồi đưa vị trí sang chuỗi hiện tại **có cấu trúc**, không
 //! đoán bằng tiền tố/hậu tố chung:
 //!
-//! - chữ đã vẽ → chuỗi đã chốt lúc vẽ theo cấu trúc preedit của khung (trước preedit: giữ; trên preedit: đầu hay cuối
-//!   vùng bị che, gần hơn; sau: dịch theo chênh lệch độ dài);
+//! - hoành độ → chuỗi đã chốt lúc vẽ trong **một** bước, trên tập đích của khung (r7): ranh giới của chữ đã vẽ trước
+//!   preedit (giữ) và sau preedit (dịch theo chênh lệch độ dài), cùng hai đầu vùng bị che ở hai đầu preedit; điểm gần
+//!   nhất, cách đều: trước;
 //! - rồi qua từng lần sửa chuỗi đã chốt từ sau lần vẽ, vùng bị thay lấy từ chính lệnh sửa (trước hay đúng đầu vùng: giữ,
 //!   nên không bao giờ nhảy qua chữ vừa chèn chưa vẽ; trong vùng: về đầu; sau: dịch).
 //!
@@ -471,7 +472,7 @@ fn stops(s: &str) -> Vec<(usize, f32)> {
     out
 }
 
-/// Mô hình hit-test trên chữ đã vẽ: ranh giới gần `x` nhất, cách đều thì ranh giới trước.
+/// Ranh giới của chữ đã vẽ gần `x` nhất, cách đều thì ranh giới trước: chỉ để đếm ca quy tắc tiền tố cũ sai.
 fn model_hit(painted: &str, x: f32) -> usize {
     let st = stops(painted);
     let mut best = st[0];
@@ -530,22 +531,38 @@ impl Model {
         }
     }
 
-    /// Byte của chuỗi hiện tại dưới byte `b` của chữ đã vẽ.
-    fn map(&self, b: usize) -> usize {
-        let mut p = match self.preedit {
-            None => b,
+    /// Byte của chuỗi hiện tại dưới hoành độ `x` của chữ đã vẽ: **một** bước trên tập đích (bảng chữ này không có
+    /// grapheme ghép qua biên preedit, nên hai đầu preedit là ranh giới của chữ đã vẽ), rồi qua các lần sửa.
+    fn hit(&self, x: f32) -> usize {
+        let st = stops(&self.painted);
+        let targets: Vec<(usize, f32)> = match self.preedit {
+            None => st,
             Some((s0, s1, r0, r1)) => {
-                if b <= s0 {
-                    b
-                } else if b >= s1 {
-                    b - s1 + r1
-                } else if b - s0 <= s1 - b {
-                    r0
-                } else {
-                    r1
-                }
+                let at = |b: usize| {
+                    st.iter()
+                        .find(|&&(k, _)| k == b)
+                        .expect("đầu preedit là ranh giới")
+                        .1
+                };
+                st.iter()
+                    .filter(|&&(b, _)| b < s0)
+                    .copied()
+                    .chain([(r0, at(s0)), (r1, at(s1))])
+                    .chain(
+                        st.iter()
+                            .filter(|&&(b, _)| b > s1)
+                            .map(|&(b, bx)| (b - s1 + r1, bx)),
+                    )
+                    .collect()
             }
         };
+        let mut best = targets[0];
+        for &(b, bx) in &targets {
+            if (x - bx).abs() < (x - best.1).abs() {
+                best = (b, bx);
+            }
+        }
+        let mut p = best.0;
         for &(start, end_before, end_after) in &self.edits {
             p = if p <= start {
                 p
@@ -671,7 +688,7 @@ fn random_typing_preedit_and_clicking_on_stale_frames_follow_the_painted_structu
                     let (text, caret, anchor) = state(&h);
                     assert_eq!(text, current, "{}: chuột không đổi chuỗi", ctx());
                     let byte = model_hit(&model.painted, x);
-                    let expected = model.map(byte);
+                    let expected = model.hit(x);
                     if model.stale(&current) {
                         stale_hits += 1;
                     }

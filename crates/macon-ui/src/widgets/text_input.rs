@@ -324,30 +324,38 @@ impl CaretStops {
         }
     }
 
-    /// Ranh giới gần `x` nhất (tìm nhị phân, không đo chữ). Quy tắc:
-    ///
-    /// - `x` NaN hay `≤` hoành độ đầu: ranh giới đầu (0); `x` lớn hơn hoành độ cuối: ranh giới cuối (độ dài chuỗi);
-    /// - cách đều hai ranh giới: ranh giới **trước**;
-    /// - nhiều ranh giới cùng hoành độ (grapheme rộng 0, như dấu tổ hợp đứng riêng hay ZWJ): ranh giới **nhỏ nhất** của
-    ///   dãy trùng đó.
+    /// Ranh giới gần `x` nhất của bảng này, theo quy tắc của [`nearest`]. Hit-test của ô đi qua tập đích của khung
+    /// ([`TextFrame::targets`]); hàm này chỉ còn để kiểm quy tắc trên bảng của một chuỗi.
+    #[cfg(test)]
     pub(crate) fn hit_test(&self, x: f32) -> usize {
-        let last = self.xs.len() - 1;
-        if x.is_nan() || x <= self.xs[0] {
-            return self.bytes[0];
-        }
-        if x > self.xs[last] {
-            return self.bytes[last];
-        }
-        // xs[0] < x ≤ xs[last]: `after` là chỉ số đầu tiên có hoành độ ≥ x (đầu dãy trùng của nó), 1 ≤ after ≤ last.
-        let after = self.xs.partition_point(|&v| v < x);
-        let left = self.xs[after - 1];
-        // Đầu dãy trùng của hoành độ liền trước.
-        let before = self.xs.partition_point(|&v| v < left);
-        if x - left <= self.xs[after] - x {
-            self.bytes[before]
-        } else {
-            self.bytes[after]
-        }
+        self.bytes[nearest(&self.xs, x)]
+    }
+}
+
+/// Chỉ số của điểm gần `x` nhất trên dãy hoành độ `xs` (không rỗng, không giảm), tìm nhị phân. **Quy tắc duy nhất** của
+/// mọi hit-test chữ:
+///
+/// - `x` NaN hay `≤` hoành độ đầu: chỉ số đầu; `x` lớn hơn hoành độ cuối: chỉ số cuối;
+/// - cách đều hai điểm: điểm **trước**;
+/// - nhiều điểm cùng hoành độ (grapheme rộng 0, như dấu tổ hợp đứng riêng hay ZWJ; hai đầu vùng bị thay khi không chọn
+///   gì): điểm **đầu** của dãy trùng đó.
+pub(crate) fn nearest(xs: &[f32], x: f32) -> usize {
+    let last = xs.len() - 1;
+    if x.is_nan() || x <= xs[0] {
+        return 0;
+    }
+    if x > xs[last] {
+        return last;
+    }
+    // xs[0] < x ≤ xs[last]: `after` là chỉ số đầu tiên có hoành độ ≥ x (đầu dãy trùng của nó), 1 ≤ after ≤ last.
+    let after = xs.partition_point(|&v| v < x);
+    let left = xs[after - 1];
+    // Đầu dãy trùng của hoành độ liền trước.
+    let before = xs.partition_point(|&v| v < left);
+    if x - left <= xs[after] - x {
+        before
+    } else {
+        after
     }
 }
 
@@ -606,6 +614,60 @@ struct PreeditSpan {
     replaced: Range<usize>,
 }
 
+/// Tập đích của hit-test của một khung: mỗi điểm là `(hoành độ trên chữ đã vẽ, byte của chuỗi đã chốt lúc vẽ)`, hoành độ
+/// không giảm, byte không giảm. Nhấn tại `x` cho byte của điểm [`nearest`] — **một** bước từ hoành độ ra byte, không chọn
+/// ranh giới của chữ đã vẽ rồi mới quy đổi.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HitTargets {
+    xs: Vec<f32>,
+    bytes: Vec<usize>,
+}
+
+/// **Định nghĩa duy nhất** của tập đích hợp lệ khi có preedit (Codex u8b-r7 #1). Gạch chân phủ `[x0, x1]` của chữ đã
+/// vẽ: dãy grapheme **nhỏ nhất phủ** preedit ([`CaretStops::x_in`], cùng hàm vẽ gạch chân), nên có thể phủ cả grapheme
+/// đã chốt mà preedit ghép vào (liền trước hay liền sau). Tập đích gồm:
+///
+/// - ranh giới grapheme `c ≤ đầu vùng bị thay` của chuỗi đã chốt mà hoành độ (`x_at(c)`, tiền tố giữ nguyên trên chữ đã
+///   vẽ) **nhỏ hơn hẳn** `x0`;
+/// - **hai** điểm đại diện cho gạch chân: đầu vùng bị thay tại `x0`, cuối vùng bị thay tại `x1`;
+/// - ranh giới grapheme `c ≥ cuối vùng bị thay` mà hoành độ (của byte tương ứng trên chữ đã vẽ, `x_at`) **lớn hơn hẳn**
+///   `x1`.
+///
+/// Mọi byte của tập là ranh giới grapheme của chuỗi đã chốt (hai đầu vùng chọn luôn là ranh giới) ngoài phần bên trong
+/// của vùng bị thay; hoành độ và byte không giảm. Không ranh giới nào khác nằm ở hoành độ trong `[x0, x1]`, nên nhấn
+/// trên gạch chân (kể cả đúng hai đầu) chỉ cho đầu hay cuối vùng IME đang thay ([`nearest`]): `abc`, chọn `b`, preedit
+/// U+0301 vẽ `a\u{301}c`, gạch chân phủ `a\u{301}`, byte 0 **không** thuộc tập; grapheme rộng 0 ngay trước gạch chân
+/// (dấu tổ hợp đứng đầu chuỗi) cũng không, dù nó là ranh giới nhỏ hơn ở cùng hoành độ `x0`.
+fn hit_targets(stops: &CaretStops, committed: &str, preedit: &PreeditSpan) -> HitTargets {
+    let PreeditSpan { shown, replaced } = preedit;
+    let x0 = stops.x_in(shown, shown.start);
+    let x1 = stops.x_in(shown, shown.end);
+    let boundaries = grapheme_boundaries(committed);
+    let mut targets = HitTargets {
+        xs: Vec::with_capacity(boundaries.len() + 2),
+        bytes: Vec::with_capacity(boundaries.len() + 2),
+    };
+    let mut push = |x: f32, c: usize| {
+        targets.xs.push(x);
+        targets.bytes.push(c);
+    };
+    for &c in boundaries.iter().filter(|&&c| c <= replaced.start) {
+        let x = stops.x_at(c);
+        if x < x0 {
+            push(x, c);
+        }
+    }
+    push(x0, replaced.start);
+    push(x1, replaced.end);
+    for &c in boundaries.iter().filter(|&&c| c >= replaced.end) {
+        let x = stops.x_at(c - replaced.end + shown.end);
+        if x > x1 {
+            push(x, c);
+        }
+    }
+    targets
+}
+
 /// Một lần sửa chuỗi đã chốt sau lần vẽ của khung: `trước[start..end_before]` được thay bằng `sau[start..end_after]`,
 /// phần còn lại giữ nguyên. Vùng bị thay lấy từ **chính lệnh sửa** ([`replaced_range`]) rồi được kiểm lại trên hai chuỗi
 /// ([`Splice::replacing`]): không đoán bằng tiền tố hay hậu tố chung, nên chữ lặp (`aaaa` chèn `a` ở byte 2) không làm
@@ -695,8 +757,9 @@ pub(crate) struct TextFrame {
     /// Bảng vị trí con trỏ của chữ đã vẽ ([`TextFrame::painted`]); dùng chung (`Arc`) với khung trước khi chữ, kiểu chữ
     /// và thế hệ chữ không đổi.
     stops: Arc<CaretStops>,
-    /// Cấu trúc preedit của chữ đã vẽ (`None`: chữ đã vẽ là chuỗi đã chốt, hay chữ gợi ý).
-    preedit: Option<PreeditSpan>,
+    /// Tập đích của hit-test khi có preedit ([`hit_targets`]); `None`: chữ đã vẽ là chuỗi đã chốt (hay chữ gợi ý của
+    /// chuỗi rỗng), tập đích là bảng `stops`. Đọc qua [`TextFrame::targets`].
+    targets: Option<HitTargets>,
     /// Độ dài (byte) của chuỗi đã chốt lúc vẽ.
     committed_len: usize,
     /// Độ lệch cuộn ngang đã chọn (ghi vào runtime khi khung được chốt).
@@ -730,28 +793,12 @@ impl TextFrame {
         if self.placeholder { "" } else { &self.shown }
     }
 
-    /// Byte `b` (ranh giới của chữ đã vẽ) trên chuỗi đã chốt **lúc vẽ**, theo cấu trúc preedit: trước preedit giữ; trên
-    /// preedit về đầu hay cuối vùng bị che, đầu nào gần hơn **trên màn hình** (khoảng cách hoành độ trong bảng `stops`,
-    /// không phải số byte: `界` 3 byte và `a` 1 byte rộng như nhau với bản đo 7 dp/ký tự; cách đều: đầu); sau preedit
-    /// dịch theo chênh lệch độ dài.
-    fn to_committed(&self, b: usize) -> usize {
-        let Some(p) = &self.preedit else {
-            return b;
-        };
-        if b <= p.shown.start {
-            b
-        } else if b >= p.shown.end {
-            b - p.shown.end + p.replaced.end
-        } else {
-            // Cùng quy tắc với gạch chân và con trỏ ([`CaretStops::x_in`]).
-            let x = self.stops.x_in(&p.shown, b);
-            let to_start = x - self.stops.x_in(&p.shown, p.shown.start);
-            let to_end = self.stops.x_in(&p.shown, p.shown.end) - x;
-            if to_start <= to_end {
-                p.replaced.start
-            } else {
-                p.replaced.end
-            }
+    /// Tập đích hợp lệ của hit-test ở khung này: `(hoành độ, byte của chuỗi đã chốt lúc vẽ)`, hai dãy cùng độ dài, không
+    /// rỗng, không giảm. Có preedit: [`hit_targets`] (định nghĩa duy nhất); không: bảng `stops` của chữ đã vẽ.
+    pub(crate) fn targets(&self) -> (&[f32], &[usize]) {
+        match &self.targets {
+            Some(t) => (&t.xs, &t.bytes),
+            None => (&self.stops.xs, &self.stops.bytes),
         }
     }
 
@@ -827,15 +874,16 @@ impl TextFrames {
         }
     }
 
-    /// Ranh giới grapheme của chuỗi **hiện tại** `current` của ô `id` dưới điểm `at`, chỉ từ khung đã chốt: tìm nhị phân
-    /// trên bảng của chữ đã vẽ, đưa về chuỗi đã chốt lúc vẽ bằng cấu trúc preedit ([`TextFrame::to_committed`]), rồi qua
-    /// từng lần sửa từ sau lần vẽ ([`Splice::map`]); kẹp lùi về ranh giới grapheme của `current` (không lùi vào chữ vừa
-    /// chèn ở lần sửa cuối). `None` (sự kiện bị bỏ, không đoán): chưa có khung đã chốt (chưa vẽ, hay lần vẽ cuối lỗi), quá
-    /// nhiều lần sửa, hay độ dài suy ra không khớp `current`.
+    /// Ranh giới grapheme của chuỗi **hiện tại** `current` của ô `id` dưới điểm `at`, chỉ từ khung đã chốt: **một** bước
+    /// tìm nhị phân trên tập đích của khung ([`TextFrame::targets`], [`nearest`]) cho byte của chuỗi đã chốt lúc vẽ, rồi
+    /// qua từng lần sửa từ sau lần vẽ ([`Splice::map`]); kẹp lùi về ranh giới grapheme của `current` (không lùi vào chữ
+    /// vừa chèn ở lần sửa cuối). Không có lần sửa thì kết quả là đúng điểm của tập đích. `None` (sự kiện bị bỏ, không
+    /// đoán): chưa có khung đã chốt (chưa vẽ, hay lần vẽ cuối lỗi), quá nhiều lần sửa, hay độ dài suy ra không khớp
+    /// `current`.
     pub(crate) fn hit(&self, id: &WidgetId, current: &str, at: Point) -> Option<usize> {
         let frame = self.frames.get(id)?;
-        let painted = frame.stops.hit_test(at.x - frame.origin.x);
-        let mut byte = frame.to_committed(painted);
+        let (xs, bytes) = frame.targets();
+        let mut byte = bytes[nearest(xs, at.x - frame.origin.x)];
         let mut len = frame.committed_len;
         let mut last = None;
         if let Some(edits) = self.edits.get(id) {
@@ -937,6 +985,10 @@ pub(crate) fn frame_of(
         }
         _ => Arc::new(CaretStops::measure(metrics, painted, &style)),
     };
+    let targets = match (&preedit, edit) {
+        (Some(p), Some(edit)) => Some(hit_targets(&stops, edit.text(), p)),
+        _ => None,
+    };
     let text_y = snap(content.origin.y + ((content.size.height - line_h) / 2.0).max(0.0));
     let caret_w = caret_width(input.scale);
     let mut scroll = 0.0;
@@ -1001,7 +1053,7 @@ pub(crate) fn frame_of(
         shown,
         placeholder: is_placeholder,
         stops,
-        preedit,
+        targets,
         committed_len,
         scroll,
         clip,
@@ -1411,7 +1463,7 @@ mod tests {
             shown: String::new(),
             placeholder: false,
             stops: Arc::new(CaretStops::empty()),
-            preedit: None,
+            targets: None,
             committed_len: 0,
             scroll: 0.0,
             clip,
@@ -1933,11 +1985,12 @@ mod tests {
         );
     }
 
-    /// Khung của chữ đã vẽ `shown` (7 dp mỗi ký tự, gốc 0) với cấu trúc preedit `(vùng trong chữ đã vẽ, vùng bị che)`.
+    /// Khung của chữ đã vẽ `shown` (7 dp mỗi ký tự, gốc 0) của chuỗi đã chốt `committed`, với cấu trúc preedit `(vùng
+    /// trong chữ đã vẽ, vùng bị che)`; tập đích dựng bằng chính [`hit_targets`].
     fn painted_frame(
         shown: &str,
         preedit: Option<(Range<usize>, Range<usize>)>,
-        committed_len: usize,
+        committed: &str,
     ) -> TextFrame {
         let style = TextStyle::new(14.0);
         let mut f = frame(
@@ -1947,9 +2000,43 @@ mod tests {
         );
         f.shown = shown.to_owned();
         f.stops = Arc::new(CaretStops::measure(&mut fixed(), shown, &style));
-        f.preedit = preedit.map(|(shown, replaced)| PreeditSpan { shown, replaced });
-        f.committed_len = committed_len;
+        f.targets = preedit.map(|(shown, replaced)| {
+            hit_targets(&f.stops, committed, &PreeditSpan { shown, replaced })
+        });
+        f.committed_len = committed.len();
         f
+    }
+
+    /// Byte (chuỗi `current`) của lần nhấn tại hoành độ `x` (dp) của chữ đã vẽ.
+    fn press_x(frames: &TextFrames, id: &WidgetId, current: &str, x: f32) -> Option<usize> {
+        frames.hit(id, current, Point::new(x, 5.0))
+    }
+
+    /// Codex u8b-r7 #1: `abc`, chọn `b` (1..2), preedit U+0301: chữ đã vẽ `a\u{301}c` (ranh giới 0, 3, 4; 7 dp mỗi ký
+    /// tự: 0, 14, 21), gạch chân phủ cả `a\u{301}` (0..14). Nhấn ở nửa trái gạch chân từng chọn ranh giới 0 của chữ đã
+    /// vẽ rồi quy đổi thành byte 0, **ngoài** vùng IME đang thay. Nay: tập đích `(0, 1), (14, 2), (21, 3)`; byte 0 không
+    /// thuộc tập nên không bao giờ là kết quả.
+    #[test]
+    fn a_press_on_a_preedit_merged_with_the_grapheme_before_stays_on_the_replaced_range() {
+        let (frames, id) = painted_frame("a\u{301}c", Some((1..3, 1..2)), "abc").pipe(frames_of);
+        let f = frames.get(&id).expect("khung");
+        assert_eq!(f.targets(), (&[0.0, 14.0, 21.0][..], &[1, 2, 3][..]));
+        let cases = [
+            (f32::NAN, 1),
+            (-5.0, 1),
+            (0.0, 1),
+            (2.0, 1),
+            (6.9, 1),
+            (7.0, 1),
+            (7.1, 2),
+            (14.0, 2),
+            (17.5, 2),
+            (17.6, 3),
+            (99.0, 3),
+        ];
+        for (x, expected) in cases {
+            assert_eq!(press_x(&frames, &id, "abc", x), Some(expected), "x = {x}");
+        }
     }
 
     fn frames_of(f: TextFrame) -> (TextFrames, WidgetId) {
@@ -1969,7 +2056,8 @@ mod tests {
     #[test]
     fn repeated_letters_around_a_preedit_map_through_the_structure() {
         for k in 0..=4 {
-            let (frames, id) = painted_frame("aaaaa", Some((k..k + 1, k..k)), 4).pipe(frames_of);
+            let (frames, id) =
+                painted_frame("aaaaa", Some((k..k + 1, k..k)), "aaaa").pipe(frames_of);
             for b in 0..=5 {
                 let expected = if b <= k { b } else { b - 1 };
                 assert_eq!(
@@ -1984,11 +2072,11 @@ mod tests {
     /// Preedit che vùng chọn (`bc` của `abcd` thay bằng `xyz`): trên preedit về đầu/cuối vùng bị che, gần hơn.
     #[test]
     fn a_preedit_over_a_selection_maps_to_the_ends_of_the_replaced_range() {
-        let (frames, id) = painted_frame("axyzd", Some((1..4, 1..3)), 4).pipe(frames_of);
+        let (frames, id) = painted_frame("axyzd", Some((1..4, 1..3)), "abcd").pipe(frames_of);
         let got: Vec<_> = (0..=5).map(|b| press(&frames, &id, "abcd", b)).collect();
         assert_eq!(got, [0, 1, 1, 3, 3, 4].map(Some));
         // Preedit trùng chữ xung quanh (`ab` chèn giữa `abab`).
-        let (frames, id) = painted_frame("ababab", Some((2..4, 2..2)), 4).pipe(frames_of);
+        let (frames, id) = painted_frame("ababab", Some((2..4, 2..2)), "abab").pipe(frames_of);
         let got: Vec<_> = (0..=6).map(|b| press(&frames, &id, "abab", b)).collect();
         assert_eq!(got, [0, 1, 2, 2, 2, 3, 4].map(Some));
     }
@@ -1999,21 +2087,30 @@ mod tests {
     /// cách đầu 14 dp, cách cuối 7 dp → cuối (3); theo byte (2 so với 3) sẽ là đầu (1).
     #[test]
     fn a_press_on_a_preedit_goes_to_the_end_of_the_replaced_range_nearer_on_screen() {
-        let (frames, id) = painted_frame("a界abd", Some((1..6, 1..3)), 4).pipe(frames_of);
+        let (frames, id) = painted_frame("a界abd", Some((1..6, 1..3)), "abcd").pipe(frames_of);
         assert_eq!(
             frames.get(&id).map(|f| f.stops.boundaries().to_vec()),
             Some(vec![0, 1, 4, 5, 6, 7])
         );
         let got: Vec<_> = (0..=5).map(|c| press(&frames, &id, "abcd", c)).collect();
         assert_eq!(got, [0, 1, 1, 3, 3, 4].map(Some));
-        let (frames, id) = painted_frame("aab界d", Some((1..6, 1..3)), 4).pipe(frames_of);
+        let (frames, id) = painted_frame("aab界d", Some((1..6, 1..3)), "abcd").pipe(frames_of);
         let got: Vec<_> = (0..=5).map(|c| press(&frames, &id, "abcd", c)).collect();
         assert_eq!(got, [0, 1, 1, 3, 3, 4].map(Some));
-        // Cách đều trên màn hình (preedit `界a`, đã vẽ `a界ad`: ranh giới byte 4 cách hai đầu 7 dp): đầu; theo byte (3 so
-        // với 1) sẽ là cuối.
-        let (frames, id) = painted_frame("a界ad", Some((1..5, 1..3)), 4).pipe(frames_of);
+        // Preedit `界a`, đã vẽ `a界ad` (hai đầu gạch chân ở 7 và 21 dp): cách đều (14 dp): đầu; theo byte (3 so với 1) sẽ
+        // là cuối.
+        let (frames, id) = painted_frame("a界ad", Some((1..5, 1..3)), "abcd").pipe(frames_of);
         let got: Vec<_> = (0..=4).map(|c| press(&frames, &id, "abcd", c)).collect();
-        assert_eq!(got, [0, 1, 1, 3, 4].map(Some));
+        assert_eq!(got, [0, 1, 3, 3, 4].map(Some));
+        assert_eq!(
+            press_x(&frames, &id, "abcd", 14.0),
+            Some(1),
+            "cách đều: đầu"
+        );
+        // Codex u8b-r7 #1: **một** bước từ hoành độ ra byte. Tại 14,5 dp, ranh giới gần nhất của chữ đã vẽ là byte 4 (ở
+        // 14 dp, giữa preedit); quy đổi nó (cách đều hai đầu) cho đầu (1), nhưng điểm nhấn gần cuối gạch chân hơn: 3.
+        assert_eq!(press_x(&frames, &id, "abcd", 14.5), Some(3), "gần cuối hơn");
+        assert_eq!(press_x(&frames, &id, "abcd", 13.5), Some(1), "gần đầu hơn");
     }
 
     /// Telex: `Tiếng ` đã chốt, preedit `việt` (NFD, dấu tổ hợp) ở cuối: sau preedit là cuối chuỗi đã chốt; trên preedit về
@@ -2025,7 +2122,7 @@ mod tests {
         let shown = format!("{committed}{preedit}");
         let at = committed.len();
         let (frames, id) =
-            painted_frame(&shown, Some((at..shown.len(), at..at)), at).pipe(frames_of);
+            painted_frame(&shown, Some((at..shown.len(), at..at)), committed).pipe(frames_of);
         let chars = shown.chars().count();
         assert_eq!(press(&frames, &id, committed, chars), Some(at));
         assert_eq!(press(&frames, &id, committed, 7), Some(at), "đầu preedit");
@@ -2101,7 +2198,7 @@ mod tests {
     /// Chữ vừa gõ trước khung kế, chữ lặp: khung `aaaa`, chèn `a` ở byte 2: nhấn trên chữ đã vẽ theo đúng chữ đó.
     #[test]
     fn a_press_on_a_stale_frame_follows_the_recorded_edits() {
-        let (mut frames, id) = painted_frame("aaaa", None, 4).pipe(frames_of);
+        let (mut frames, id) = painted_frame("aaaa", None, "aaaa").pipe(frames_of);
         frames.record(&id, Splice::replacing("aaaa", "aaaaa", 2..2));
         let got: Vec<_> = (0..=4).map(|b| press(&frames, &id, "aaaaa", b)).collect();
         assert_eq!(got, [0, 1, 2, 4, 5].map(Some));
@@ -2113,7 +2210,7 @@ mod tests {
         }
         assert_eq!(press(&frames, &id, "aaaaa", 1), None);
         // Lần sửa không khớp lệnh: bỏ tới khung kế.
-        let (mut frames, id) = painted_frame("aaaa", None, 4).pipe(frames_of);
+        let (mut frames, id) = painted_frame("aaaa", None, "aaaa").pipe(frames_of);
         frames.record(&id, None);
         assert_eq!(press(&frames, &id, "aaaa", 1), None);
         // Chưa có khung: bỏ.
