@@ -55,10 +55,11 @@ use crate::id::{Key, WidgetId};
 use crate::invalidation::{FRESH, Invalidation, InvalidationCounts};
 use crate::layouts::{FixedAdvanceMeasure, Insets, Length};
 use crate::paint::PaintPart;
-use crate::runtime::Ui;
+use crate::runtime::{Ui, UiRuntime};
 use crate::testing::{FakeHost, FiredTimer};
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::canvas::Canvas;
+use crate::widgets::text_area::{AreaCaret, TextArea, Wrap};
 use crate::widgets::text_input::TextInput;
 
 const NONE: Invalidation = Invalidation::NONE;
@@ -2311,4 +2312,615 @@ fn a_failed_paint_drops_the_painted_text_frames() {
     app.handle(redraw(), &mut host);
     let f2 = capture(&app, &mut host, "sau phục hồi");
     check(&f1, &f2, "sau phục hồi", true);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ô nhiều dòng (`TextArea`): khung vùng và state ghi sau khi vẽ
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+enum NoteMsg {
+    Change(String),
+    Rows(usize),
+    Width(f32),
+    Bad(bool),
+    Press,
+    Noop,
+}
+
+/// Cột gồm một ô nhiều dòng (`rows` dòng cố định, rộng `width`), một nút và một canvas; `bad`: painter của canvas lỗi như
+/// ở [`Flaky`] (`PaintError::Clip`, sau khi khung đã dựng).
+struct Note {
+    value: String,
+    rows: usize,
+    width: f32,
+    wrap: Wrap,
+    bad: bool,
+}
+
+impl Note {
+    fn new(wrap: Wrap) -> Self {
+        Self {
+            value: String::new(),
+            rows: 3,
+            width: 200.0,
+            wrap,
+            bad: false,
+        }
+    }
+}
+
+impl Ui for Note {
+    type Msg = NoteMsg;
+
+    fn update(&mut self, msg: NoteMsg) {
+        match msg {
+            NoteMsg::Change(value) => self.value = value,
+            NoteMsg::Rows(rows) => self.rows = rows,
+            NoteMsg::Width(width) => self.width = width,
+            NoteMsg::Bad(bad) => self.bad = bad,
+            NoteMsg::Press | NoteMsg::Noop => {}
+        }
+    }
+
+    fn view(&self) -> Element<NoteMsg> {
+        let bad = self.bad;
+        let canvas = Canvas::new(move |p| {
+            if bad {
+                nested(MAX_CLIP_DEPTH, p.rect)
+            } else {
+                let mut list = DisplayList::new();
+                list.push_rect(RectPrimitive::new(p.rect, Color::new(0.2, 0.4, 0.6, 1.0)));
+                list
+            }
+        })
+        .paint_key(u64::from(bad));
+        let area = TextArea::new(self.value.clone(), NoteMsg::Change)
+            .wrap(self.wrap)
+            .rows(self.rows, self.rows);
+        Element::column(vec![
+            Element::text_area(area).width(Length::Fixed(self.width)),
+            Element::button("nút", NoteMsg::Press),
+            Element::canvas(canvas).height(Length::Fixed(30.0)),
+        ])
+    }
+}
+
+fn area_id() -> WidgetId {
+    pos(root(), 0)
+}
+
+/// Nhấn rồi nhả phím `key` (không phím bổ trợ).
+fn key_events(key: NamedKey) -> [PlatformEvent; 2] {
+    [ButtonState::Pressed, ButtonState::Released]
+        .map(|state| PlatformEvent::key(InputKey::Named(key), state, false, Modifiers::default()))
+}
+
+/// Độ lệch cuộn (ngang, dọc) trong state của ô.
+fn area_scroll(app: &UiApp<Note>) -> (f32, f32) {
+    let s = app.runtime().state(&area_id()).expect("ô có state");
+    (s.text_scroll_x, s.text_scroll_y)
+}
+
+/// Con lăn dọc `y` dòng (`y > 0`: lên) ở tâm ô.
+fn area_wheel(app: &UiApp<Note>, y: f32) -> PlatformEvent {
+    PlatformEvent::Scroll {
+        delta: ScrollDelta::Lines { x: 0.0, y },
+        position: center_of(app, &area_id()),
+    }
+}
+
+/// Gõ `lines` dòng (Enter giữa các dòng) vào ô đang focus, chưa vẽ.
+fn type_lines(app: &mut UiApp<Note>, host: &mut FakeHost, lines: usize) {
+    for i in 0..lines {
+        if i > 0 {
+            for event in key_events(NamedKey::Enter) {
+                app.handle(event, host);
+            }
+        }
+        app.handle(PlatformEvent::TextInput(format!("dòng {i}")), host);
+    }
+}
+
+/// Viewport của các ca `Note`: đủ cao cho ô 13 dòng, nút và canvas.
+fn note_viewport() -> Size {
+    Size::new(320.0, 480.0)
+}
+
+/// Ô `Note` đã vẽ và được focus bằng Tab, khung đã vẽ cuối.
+fn focused_note(wrap: Wrap, host: &mut FakeHost) -> (UiApp<Note>, Frame) {
+    let mut app = UiApp::new(Note::new(wrap));
+    app.handle(resized(note_viewport(), 1.0), host);
+    app.handle(redraw(), host);
+    tab(&mut app, host);
+    app.handle(redraw(), host);
+    assert_eq!(app.runtime().focused(), Some(&area_id()));
+    let f = capture(&app, host, "focus ô");
+    (app, f)
+}
+
+/// Bit của ô là `PAINT` (có thể kèm bit khác) và không nút nào khác có bit.
+#[track_caller]
+fn only_area_paints(app: &UiApp<Note>, step: &str) {
+    let dirty = dirty(app);
+    assert!(
+        dirty.len() == 1 && dirty[0].0 == area_id() && dirty[0].1.contains(PAINT),
+        "{step}: {dirty:?}"
+    );
+}
+
+/// Độ lệch cuộn dọc/ngang mà khung vùng chọn, khoá con trỏ đã đưa vào tầm nhìn và pha nhấp nháy là đầu vào của lần vẽ ô
+/// nhiều dòng nằm ngoài state lúc chốt bit (độ lệch và khoá chỉ được ghi vào state **sau** khi vẽ, bởi
+/// `commit_text_frames`). Bit `PAINT` của chúng thuộc **chính** khung vẽ giá trị mới (khung vùng của lần vẽ đó,
+/// `AreaFrame::differs_outside_state`), không muộn, không thừa ở khung kế (lần ghi sau vẽ vào thẳng mốc: `unpainted`);
+/// mỗi khung chép state của ô thành mốc đúng một lần. Mỗi khung qua oracle (`check`).
+#[test]
+fn area_frame_sources_mark_the_frame_that_paints_them() {
+    let area = area_id();
+    let mut host = FakeHost::new();
+    let (mut app, f0) = focused_note(Wrap::Word, &mut host);
+    // Khung kế của lần focus: khoá con trỏ đưa vào tầm nhìn (ghi sau khi vẽ) đã là mốc.
+    app.handle(redraw(), &mut host);
+    let mut before = capture(&app, &mut host, "sau focus");
+    check(&f0, &before, "sau focus", true);
+    let mut step = |app: &mut UiApp<Note>, host: &mut FakeHost, name: &str| {
+        let copies = app.runtime().painted_copies();
+        app.handle(redraw(), host);
+        assert!(app.last_error().is_none(), "{name}: {:?}", app.last_error());
+        assert_eq!(
+            app.runtime().painted_copies() - copies,
+            1,
+            "{name}: số lần chép mốc"
+        );
+        let after = capture(app, host, name);
+        check(&before, &after, name, false);
+        only_area_paints(app, name);
+        // Khung kế, không đổi gì: rỗng.
+        app.handle(redraw(), host);
+        let still = capture(app, host, &format!("sau {name}"));
+        check(&after, &still, &format!("sau {name}"), true);
+        before = still;
+    };
+
+    // 1. Gõ 12 dòng vào ô ba dòng: con trỏ ra dưới vùng nhìn, khung chọn độ lệch dọc mới. Ô đổi state lúc chốt bit **và**
+    //    đổi độ lệch, khoá con trỏ sau khi vẽ: một mục, một lần chép.
+    type_lines(&mut app, &mut host, 12);
+    step(&mut app, &mut host, "gõ");
+    let (_, typed) = area_scroll(&app);
+    assert!(typed > 0.0, "{typed}");
+
+    // 2. Con trỏ lên 11 dòng (về dòng đầu): con trỏ ra trên vùng nhìn, khung đưa nó vào tầm nhìn: độ lệch về 0.
+    for _ in 0..11 {
+        for event in key_events(NamedKey::ArrowUp) {
+            app.handle(event, &mut host);
+        }
+    }
+    step(&mut app, &mut host, "con trỏ lên");
+    assert_eq!(area_scroll(&app).1.to_bits(), 0.0f32.to_bits());
+
+    // 3. Con lăn xuống một dòng (sự kiện, `set_text_scroll_y` **trước** khi vẽ): một lần chép dù nút có mục từ setter.
+    app.handle(area_wheel(&app, -1.0), &mut host);
+    step(&mut app, &mut host, "con lăn");
+    let (_, wheeled) = area_scroll(&app);
+    assert!(wheeled > 0.0, "{wheeled}");
+
+    // 4. Ô cao 13 dòng: nội dung vừa vùng nhìn, độ lệch dọc kẹp về 0 ở **khung này**. State của ô không đổi lúc chốt bit
+    //    (số dòng chỉ cho `LAYOUT`), nên `PAINT` chỉ đến từ khung vùng, và lần ghi độ lệch sau khi vẽ là mục duy nhất.
+    app.post([NoteMsg::Rows(13)], &mut host);
+    step(&mut app, &mut host, "ô cao hơn");
+    assert_eq!(area_scroll(&app).1.to_bits(), 0.0f32.to_bits());
+
+    // 5. Hai nhịp nháy: pha con trỏ đổi, state không đổi: `PAINT` trên ô ở khung vẽ pha mới, không chép mốc nào.
+    for phase in 0..2 {
+        let name = format!("nháy {phase}");
+        let period = Theme::light().motion.caret_blink;
+        for fired in host.advance(period) {
+            if let FiredTimer::Notify(id) = fired {
+                app.handle(PlatformEvent::Timer(id), &mut host);
+            }
+        }
+        let copies = app.runtime().painted_copies();
+        app.handle(redraw(), &mut host);
+        assert_eq!(app.runtime().painted_copies(), copies, "{name}");
+        let after = capture(&app, &mut host, &name);
+        check(&before, &after, &name, false);
+        assert_eq!(dirty(&app), vec![(area.clone(), PAINT)], "{name}");
+        app.handle(redraw(), &mut host);
+        let still = capture(&app, &mut host, &format!("sau {name}"));
+        check(&after, &still, &format!("sau {name}"), true);
+        before = still;
+    }
+}
+
+/// Hợp đồng của các setter ghi mục `unpainted` (`set_text_scroll_x`, `set_text_scroll_y`, `set_area_caret`), ở mức
+/// runtime, mỗi setter riêng: ghi **sau** chốt bit (như `commit_text_frames`) thì giá trị thành mốc cùng lần chốt mốc (khung
+/// kế rỗng); ghi **trước** chốt bit (sự kiện) thì khung đó có `PAINT`, vẽ lỗi (`discard_painted`) giữ mốc nên khung sau vẫn
+/// `PAINT`; ghi cả trước lẫn sau chốt bit trong một khung: một mục, một lần chép.
+#[test]
+fn state_written_after_the_seal_becomes_the_painted_baseline() {
+    /// Ghi lần thứ `n` (giá trị khác lần trước) qua một setter.
+    type Write = fn(&mut UiRuntime, &WidgetId, u16) -> bool;
+    fn scroll_x(rt: &mut UiRuntime, id: &WidgetId, n: u16) -> bool {
+        rt.set_text_scroll_x(id, f32::from(n))
+    }
+    fn scroll_y(rt: &mut UiRuntime, id: &WidgetId, n: u16) -> bool {
+        rt.set_text_scroll_y(id, f32::from(n))
+    }
+    fn area_caret(rt: &mut UiRuntime, id: &WidgetId, n: u16) -> bool {
+        let caret = if n.is_multiple_of(2) {
+            AreaCaret::default()
+        } else {
+            AreaCaret::default().with_revealed_for_test()
+        };
+        rt.set_area_caret(id, caret)
+    }
+    let tree: Element<NoteMsg> = Element::column(vec![Element::text_area(TextArea::new(
+        "a\nb",
+        NoteMsg::Change,
+    ))]);
+    let id = area_id();
+    let mut rt = UiRuntime::new();
+    rt.reconcile(&tree).expect("cây hợp lệ");
+    let node = rt.node_id(&id).expect("ô có nút");
+    rt.seal_frame_bits(FRESH, true);
+    rt.commit_painted();
+    let seal = |rt: &mut UiRuntime| {
+        rt.begin_frame_bits();
+        rt.seal_frame_bits(NONE, false);
+        rt.invalidation(node)
+    };
+    let writes: [(&str, Write); 3] = [
+        ("text_scroll_x", scroll_x),
+        ("text_scroll_y", scroll_y),
+        ("area_caret", area_caret),
+    ];
+    let mut count = 0u16;
+    let mut next = || {
+        count += 1;
+        count
+    };
+    for (name, write) in writes {
+        // Sau chốt bit.
+        assert_eq!(seal(&mut rt), NONE, "{name}: mở đầu");
+        let copies = rt.painted_copies();
+        assert!(write(&mut rt, &id, next()), "{name}: đổi");
+        rt.commit_painted();
+        assert_eq!(rt.painted_copies() - copies, 1, "{name}: sau chốt bit");
+        assert_eq!(seal(&mut rt), NONE, "{name}: ghi sau chốt bit là mốc");
+        rt.commit_painted();
+        // Trước chốt bit, rồi vẽ lỗi.
+        assert!(write(&mut rt, &id, next()), "{name}: đổi");
+        assert_eq!(seal(&mut rt), PAINT, "{name}: ghi trước chốt bit");
+        rt.discard_painted();
+        assert_eq!(seal(&mut rt), PAINT, "{name}: vẽ lỗi giữ mốc");
+        let copies = rt.painted_copies();
+        rt.commit_painted();
+        assert_eq!(rt.painted_copies() - copies, 1, "{name}: sau vẽ lỗi");
+        assert_eq!(seal(&mut rt), NONE, "{name}: sau chốt");
+        rt.commit_painted();
+        // Trước **và** sau chốt bit trong một khung.
+        assert!(write(&mut rt, &id, next()), "{name}: đổi");
+        assert_eq!(seal(&mut rt), PAINT, "{name}: hai lần ghi");
+        assert!(write(&mut rt, &id, next()), "{name}: đổi");
+        let copies = rt.painted_copies();
+        rt.commit_painted();
+        assert_eq!(
+            rt.painted_copies() - copies,
+            1,
+            "{name}: hai lần ghi, một mục"
+        );
+        assert_eq!(seal(&mut rt), NONE, "{name}: hai lần ghi là mốc");
+        rt.commit_painted();
+        assert_eq!(rt.unpainted_buffer().0, 0, "{name}");
+    }
+}
+
+/// Khung vùng đã vẽ chỉ chốt cùng lần vẽ thành công (như `a_failed_paint_drops_the_painted_text_frames`): ô nhiều dòng đã
+/// vẽ (sáu dòng, cuộn dọc > 0) có khung; canvas cùng cây làm vẽ lỗi, cùng khung con lăn đổi độ lệch của ô: khung vùng bị
+/// xoá ở **chính** lần lỗi, độ lệch đã cuộn còn trong state; phục hồi: khung vùng có lại, mọi nút `FRESH`; khung kế rỗng.
+#[test]
+fn a_failed_paint_drops_the_painted_area_frames() {
+    let area = area_id();
+    let mut host = FakeHost::new();
+    let (mut app, _) = focused_note(Wrap::Word, &mut host);
+    type_lines(&mut app, &mut host, 6);
+    app.handle(redraw(), &mut host);
+    assert!(app.last_error().is_none(), "{:?}", app.last_error());
+    assert!(app.area_frames().get(&area).is_some(), "ô đã vẽ có khung");
+    let (_, typed) = area_scroll(&app);
+    assert!(typed > 0.0, "{typed}");
+    host.take_draw();
+
+    // Vẽ lỗi, cùng khung con lăn lên: không còn khung vùng nào (cũng không có khung chờ của lần lỗi).
+    app.post([NoteMsg::Bad(true)], &mut host);
+    app.handle(area_wheel(&app, 1.0), &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(
+        matches!(app.last_error(), Some(UiError::Paint(_))),
+        "{:?}",
+        app.last_error()
+    );
+    assert_eq!(app.area_frames().iter().count(), 0, "vẽ lỗi xoá khung vùng");
+    let (_, wheeled) = area_scroll(&app);
+    assert!(wheeled < typed, "{wheeled} < {typed}");
+    assert!(
+        host.take_draw()
+            .is_some_and(|list| list == DisplayList::new()),
+        "vẽ lỗi gửi danh sách rỗng"
+    );
+
+    // Phục hồi: khung vùng có lại, mọi nút FRESH.
+    app.post([NoteMsg::Bad(false)], &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(app.last_error().is_none(), "{:?}", app.last_error());
+    assert!(
+        app.area_frames().get(&area).is_some(),
+        "khung vùng phục hồi"
+    );
+    let all = all_bits(&app);
+    assert_eq!(all.len(), 4, "{all:?}");
+    assert!(
+        all.iter().all(|(_, bits)| *bits == FRESH),
+        "khung phục hồi: {all:?}"
+    );
+    let f1 = capture(&app, &mut host, "phục hồi");
+
+    // Khung kế, đầu vào giữ nguyên: không bit.
+    app.handle(redraw(), &mut host);
+    let f2 = capture(&app, &mut host, "sau phục hồi");
+    check(&f1, &f2, "sau phục hồi", true);
+}
+
+/// Viewport bị từ chối khi ô nhiều dòng đang cuộn (như `a_frame_drawn_from_a_stale_layout_commits_no_baseline`): trên cây
+/// dự phòng, con lăn và con trỏ lên đổi độ lệch dọc của ô (khung vùng dựng trên layout cũ, vẽ thành công, độ lệch và khoá
+/// con trỏ được ghi sau khi vẽ) nhưng không chốt mốc nào; trở về đúng viewport cũ: `FRESH` trên mọi nút; khung kế rỗng.
+/// Mọi khung, kể cả khung dự phòng, qua oracle.
+#[test]
+fn an_area_drawn_from_a_stale_layout_commits_no_baseline() {
+    let ok = Size::new(320.0, 240.0);
+    let bad = Size::new(2.0e7, 240.0);
+    let mut host = FakeHost::new();
+    let (mut app, _) = focused_note(Wrap::None, &mut host);
+    type_lines(&mut app, &mut host, 6);
+    app.handle(redraw(), &mut host);
+    let f0 = capture(&app, &mut host, "gõ");
+    let (_, typed) = area_scroll(&app);
+    assert!(typed > 0.0, "{typed}");
+
+    // 1. Viewport bị từ chối: khung dự phòng.
+    app.handle(resized(bad, 1.0), &mut host);
+    app.handle(redraw(), &mut host);
+    let f1 = capture_with(&app, &mut host, "1 viewport hỏng", "layout");
+    check(&f0, &f1, "1 viewport hỏng", false);
+
+    // 2. Con lăn lên trên cây dự phòng (trước khi vẽ), rồi con trỏ lên bốn dòng (khung vùng đưa con trỏ vào tầm nhìn,
+    //    ghi sau khi vẽ): vẽ thành công trên layout cũ, không chốt.
+    app.handle(area_wheel(&app, 1.0), &mut host);
+    for _ in 0..4 {
+        for event in key_events(NamedKey::ArrowUp) {
+            app.handle(event, &mut host);
+        }
+    }
+    app.handle(redraw(), &mut host);
+    let (_, stale) = area_scroll(&app);
+    assert!(stale < typed, "{stale} < {typed}");
+    let f2 = capture_with(&app, &mut host, "2 cuộn trên cây dự phòng", "layout");
+    check(&f1, &f2, "2 cuộn trên cây dự phòng", false);
+    assert!(
+        all_bits(&app).iter().all(|(_, bits)| *bits == FRESH),
+        "2: khung dự phòng thứ hai {:?}",
+        all_bits(&app)
+    );
+
+    // 3. Trở về viewport ban đầu: layout áp được, mọi nút FRESH.
+    app.handle(resized(ok, 1.0), &mut host);
+    app.handle(redraw(), &mut host);
+    let f3 = capture(&app, &mut host, "3 trở về");
+    check(&f2, &f3, "3 trở về", false);
+    assert!(
+        all_bits(&app).iter().all(|(_, bits)| *bits == FRESH),
+        "3: {:?}",
+        all_bits(&app)
+    );
+
+    // 4. Khung kế: mốc đã chốt ở khung 3.
+    app.handle(redraw(), &mut host);
+    let f4 = capture(&app, &mut host, "4 sau khi trở về");
+    check(&f3, &f4, "4 sau khi trở về", true);
+}
+
+/// Nhãn của đột biến "viewport bị từ chối rồi trở về" trong fuzz ô nhiều dòng.
+const AREA_STALE: &str = "viewport bị từ chối";
+
+/// Fuzz của ô nhiều dòng (cây cố định: ô, nút, canvas; cây thử của fuzz chung không có ô soạn thảo): mỗi bước một nhóm sự
+/// kiện ngẫu nhiên (gõ, Enter, phím con trỏ, con lăn trên ô, nhịp nháy, đổi số dòng hay bề rộng của ô, Tab, focus cửa sổ,
+/// viewport, viewport bị từ chối rồi trở về, dựng lại cây y hệt, chỉ vẽ), mọi khung qua oracle (a), (a'); sau mỗi bước
+/// một khung chỉ vẽ phải có bit rỗng **chính xác** (không bit muộn từ state ghi sau khi vẽ).
+#[test]
+fn area_bits_cover_the_minimal_bits_of_random_edits() {
+    let mut seen: HashMap<&'static str, (usize, usize)> = HashMap::new();
+    let mut frames = 0usize;
+    for seed in 0..24u64 {
+        let mut rng = Rng(9_000 + seed);
+        let wrap = [Wrap::Word, Wrap::None, Wrap::Anywhere][rng.below(3)];
+        let mut host = FakeHost::new();
+        let (mut app, mut f0) = focused_note(wrap, &mut host);
+        let mut size = note_viewport();
+        let mut rows = 3usize;
+        let mut width = 200.0f32;
+        let mut window_focused = true;
+        for step in 0..30 {
+            let mut batches: Vec<(Vec<PlatformEvent>, bool)> = Vec::new();
+            let mut failing = 0usize;
+            let label = match rng.below(14) {
+                0 | 1 => {
+                    let text = ["ab", "x y z", "một câu khá dài để ngắt dòng", "é"][rng.below(4)];
+                    batches.push((vec![PlatformEvent::TextInput(text.to_owned())], false));
+                    "gõ"
+                }
+                2 => {
+                    batches.push((key_events(NamedKey::Enter).to_vec(), false));
+                    "Enter"
+                }
+                3 | 4 => {
+                    let key = [
+                        NamedKey::ArrowUp,
+                        NamedKey::ArrowDown,
+                        NamedKey::ArrowLeft,
+                        NamedKey::ArrowRight,
+                        NamedKey::Home,
+                        NamedKey::End,
+                        NamedKey::PageUp,
+                        NamedKey::PageDown,
+                    ][rng.below(8)];
+                    let mut events = Vec::new();
+                    for _ in 0..1 + rng.below(3) {
+                        events.extend(key_events(key));
+                    }
+                    batches.push((events, false));
+                    "con trỏ"
+                }
+                5 => {
+                    let sign = if rng.chance(50) { 1.0 } else { -1.0 };
+                    let y = sign * (1 + rng.below(3)) as f32;
+                    batches.push((vec![area_wheel(&app, y)], false));
+                    "con lăn"
+                }
+                6 => {
+                    for fired in host.advance(Theme::light().motion.caret_blink) {
+                        if let FiredTimer::Notify(id) = fired {
+                            app.handle(PlatformEvent::Timer(id), &mut host);
+                        }
+                    }
+                    batches.push((Vec::new(), false));
+                    "nháy"
+                }
+                7 => {
+                    rows = other(&[2, 3, 5], rows, &mut rng);
+                    app.post([NoteMsg::Rows(rows)], &mut host);
+                    batches.push((Vec::new(), false));
+                    "số dòng"
+                }
+                8 => {
+                    width = other(&[120.0, 200.0, 280.0], width, &mut rng);
+                    app.post([NoteMsg::Width(width)], &mut host);
+                    batches.push((Vec::new(), false));
+                    "bề rộng"
+                }
+                9 => {
+                    let mut events = key_events(NamedKey::Tab).to_vec();
+                    if rng.chance(50) {
+                        events.extend(key_events(NamedKey::Tab));
+                    }
+                    batches.push((events, false));
+                    "focus"
+                }
+                10 => {
+                    window_focused = !window_focused;
+                    batches.push((vec![PlatformEvent::FocusChanged(window_focused)], false));
+                    "window focus"
+                }
+                11 => {
+                    size = other(
+                        &[
+                            note_viewport(),
+                            Size::new(200.0, 300.0),
+                            Size::new(480.0, 160.0),
+                        ],
+                        size,
+                        &mut rng,
+                    );
+                    batches.push((vec![resized(size, 1.0)], false));
+                    "viewport"
+                }
+                12 => {
+                    // Viewport bị từ chối, 0–2 khung dự phòng nữa, mỗi khung dự phòng có thể kèm con lăn, phím con trỏ
+                    // hay gõ (state của ô đổi trên layout cũ), rồi trở về đúng viewport cũ.
+                    let mut stale = vec![vec![resized(Size::new(2.0e7, size.height), 1.0)]];
+                    for _ in 0..rng.below(3) {
+                        stale.push(Vec::new());
+                    }
+                    for events in &mut stale {
+                        if rng.chance(75) {
+                            match rng.below(3) {
+                                0 => events.push(area_wheel(
+                                    &app,
+                                    if rng.chance(50) { 1.0 } else { -1.0 },
+                                )),
+                                1 => events.extend(key_events(
+                                    [NamedKey::ArrowUp, NamedKey::ArrowDown][rng.below(2)],
+                                )),
+                                _ => events.push(PlatformEvent::TextInput("q".to_owned())),
+                            }
+                        }
+                    }
+                    failing = stale.len();
+                    batches.extend(stale.into_iter().map(|events| (events, false)));
+                    batches.push((vec![resized(size, 1.0)], false));
+                    AREA_STALE
+                }
+                13 if rng.chance(50) => {
+                    app.post([NoteMsg::Noop], &mut host);
+                    batches.push((Vec::new(), true));
+                    "noop"
+                }
+                _ => {
+                    batches.push((Vec::new(), true));
+                    "redraw"
+                }
+            };
+            let last = batches.len() - 1;
+            for (k, (events, exact_none)) in batches.into_iter().enumerate() {
+                for event in events {
+                    app.handle(event, &mut host);
+                }
+                app.handle(redraw(), &mut host);
+                let ctx = format!("seed {seed} bước {step} ({label}, khung {k})");
+                let error = if k < failing { "layout" } else { "none" };
+                let f1 = capture_with(&app, &mut host, &ctx, error);
+                check(&f0, &f1, &ctx, exact_none);
+                if label == AREA_STALE && k == last {
+                    assert!(
+                        f1.nodes.iter().all(|n| n.bits == FRESH),
+                        "{ctx}: khung trở về"
+                    );
+                }
+                let changed = f1.nodes.iter().any(|n| !n.bits.is_empty());
+                let entry = seen.entry(label).or_default();
+                entry.0 += 1;
+                entry.1 += usize::from(changed);
+                frames += 1;
+                f0 = f1;
+            }
+            // Khung kế, không đổi gì: rỗng chính xác (state ghi sau khi vẽ đã là mốc).
+            app.handle(redraw(), &mut host);
+            let ctx = format!("seed {seed} bước {step} ({label}, khung kế)");
+            let f1 = capture(&app, &mut host, &ctx);
+            check(&f0, &f1, &ctx, true);
+            frames += 1;
+            f0 = f1;
+        }
+    }
+    let mut labels: Vec<_> = seen.iter().collect();
+    labels.sort();
+    eprintln!("{frames} khung; theo nhóm sự kiện (khung, khung có bit): {labels:?}");
+    for label in [
+        "gõ",
+        "Enter",
+        "con trỏ",
+        "con lăn",
+        "nháy",
+        "số dòng",
+        "bề rộng",
+        "focus",
+        "window focus",
+        "viewport",
+        AREA_STALE,
+    ] {
+        let (n, with_bits) = seen.get(label).copied().unwrap_or_default();
+        assert!(
+            with_bits > 0,
+            "nhóm `{label}` chưa sinh bit nào ({n} khung)"
+        );
+    }
 }
