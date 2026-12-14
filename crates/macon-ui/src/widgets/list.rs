@@ -3055,6 +3055,50 @@ mod tests {
         }
     }
 
+    /// Codex list-measure-r5 #1, nhánh còn lại: cả chuỗi huy hiệu `"XY"` đo hỏng (NaN) nhưng tiền tố `"X"` đo được (đo giả
+    /// 0,5 em). Huy hiệu giữ `"X"` (chỗ để cắt tới `content_right`), và chữ chính bắt đầu sau **phần vẽ** + khoảng hở, không
+    /// ở vô cực: hàng 140 dp, icon `[8, 24]`, `content_start` 28, `"X"` (chú thích 12 dp) rộng 6, khoảng hở 4: mép 38.
+    #[test]
+    fn a_badge_whose_whole_width_is_bad_reserves_only_its_drawn_prefix() {
+        struct WholeBad;
+
+        impl RowHost for WholeBad {
+            fn caret_stops(&mut self, text: &str, style: &TextStyle) -> CaretStops {
+                CaretStops::measure(
+                    &mut MeasureCaret(FixedAdvanceMeasure::default()),
+                    text,
+                    style,
+                )
+            }
+
+            fn text_width(&mut self, text: &str, style: &TextStyle) -> f32 {
+                if text == "XY" {
+                    f32::NAN
+                } else {
+                    nominal_width(text, &single_line(style))
+                }
+            }
+        }
+
+        let theme = Theme::light();
+        let e = entry(Some("XY"), "a", None, None, false);
+        let row = Rect::new(Point::new(0.0, 0.0), Size::new(140.0, 28.0));
+        let g = Meter::with_host(WholeBad).geometry(row, &e, &theme, 1.0);
+        let badge = g.badge_text.expect("chữ huy hiệu");
+        let main = g.main.expect("chữ chính");
+        assert_eq!(badge.keep, 1, "huy hiệu giữ `X`: {badge:?}");
+        assert_eq!(
+            (badge.zone.origin.x, badge.right()),
+            (28.0, 38.0),
+            "{badge:?}"
+        );
+        assert_eq!(
+            (main.zone.origin.x, main.keep),
+            (38.0, 1),
+            "chữ chính sau phần vẽ của huy hiệu: {main:?}"
+        );
+    }
+
     /// Codex list-measure-r5 #1, mô hình ngẫu nhiên của bất biến PM: số đo không hợp lệ (NaN, ±vô cực, âm) của **một**
     /// đoạn chữ (huy hiệu, chữ chính + phụ, riêng chữ phụ, chữ cuối hàng; mọi tiền tố của nó cũng hỏng: bắt đầu bằng
     /// `§`) chỉ làm đoạn đó bị bỏ: các vùng và phần giữ khác **đúng bằng** hình học của cùng mục bỏ hẳn đoạn đó. Hai host
