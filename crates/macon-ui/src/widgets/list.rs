@@ -671,6 +671,9 @@ struct TextEntry {
     width: Option<Measured>,
     /// Bảng vị trí con trỏ (chỉ chuỗi phải cắt cần).
     stops: Option<CaretStops>,
+    /// Bề rộng liền chuỗi của **đầu** `chuỗi + SECONDARY_GAP` khi chuỗi là chữ chính có chữ phụ ([`RowMeasure::head_width`]):
+    /// nhớ trên mục của chính chữ chính, nên tra nó không phải dựng chuỗi đầu (Codex list-measure-r7: giữ ngân sách hình học).
+    head: Option<Measured>,
     pass: u64,
 }
 
@@ -803,6 +806,7 @@ impl RowTexts {
         let entry = TextEntry {
             width: None,
             stops: Some(stops),
+            head: None,
             pass,
         };
         map.insert(text.to_owned(), entry);
@@ -829,9 +833,39 @@ impl RowTexts {
         let entry = TextEntry {
             width: Some(w),
             stops: None,
+            head: None,
             pass,
         };
         map.insert(text.to_owned(), entry);
+        w
+    }
+
+    /// Bề rộng liền chuỗi ([`Measured`]) của đầu `primary + SECONDARY_GAP` theo `style`, nhớ trên mục của `primary`; chưa
+    /// có thì dựng chuỗi đầu, đo (một lời gọi [`RowHost::text_width`]) và nhớ.
+    fn head(&mut self, host: &mut dyn RowHost, primary: &str, style: &TextStyle) -> Measured {
+        let pass = self.pass;
+        let map = style_map(&mut self.styles, style);
+        let measure =
+            |host: &mut dyn RowHost| Measured::of(host.text_width(&head_text(primary), style));
+        if let Some(found) = map.get_mut(primary) {
+            found.pass = pass;
+            if let Some(w) = found.head {
+                return w;
+            }
+            let w = measure(host);
+            self.widths += 1;
+            found.head = Some(w);
+            return w;
+        }
+        let w = measure(host);
+        self.widths += 1;
+        let entry = TextEntry {
+            width: None,
+            stops: None,
+            head: Some(w),
+            pass,
+        };
+        map.insert(primary.to_owned(), entry);
         w
     }
 
@@ -894,6 +928,11 @@ impl RowTexts {
     /// Bề rộng liền chuỗi của `text` theo `style`, nếu đã đo.
     pub(crate) fn text_width(&self, text: &str, style: &TextStyle) -> Option<Measured> {
         self.get(text, style).and_then(|m| m.width)
+    }
+
+    /// Bề rộng liền chuỗi của đầu `primary + SECONDARY_GAP` theo `style`, nếu đã đo.
+    pub(crate) fn head_width(&self, primary: &str, style: &TextStyle) -> Option<Measured> {
+        self.get(primary, style).and_then(|m| m.head)
     }
 
     /// Số lần đo (bảng + bề rộng) đã phải làm từ lúc tạo (test: hàng không đổi thì số này không đổi).
@@ -988,6 +1027,10 @@ pub(crate) trait RowMeasure {
     /// Bề rộng **liền chuỗi** của `text` (không rỗng) theo `style`, đã qua bước kiểm hợp lệ ([`Measured::of`]): số đo
     /// **quyết định** ([`RowHost`]).
     fn run_width(&mut self, text: &str, style: &TextStyle) -> Measured;
+
+    /// Như [`RowMeasure::run_width`] cho đầu `primary + SECONDARY_GAP` ([`head_text`]), tra theo `primary`: cùng số đo
+    /// liền chuỗi của chuỗi đầu, không dựng chuỗi đó khi đã nhớ.
+    fn head_width(&mut self, primary: &str, style: &TextStyle) -> Measured;
 }
 
 /// Nguồn có host: chuỗi chưa có trong `texts` thì đo bằng `host` (một lần mỗi loại số đo) và nhớ. Dùng khi chuẩn bị khung
@@ -1009,6 +1052,10 @@ impl RowMeasure for Measuring<'_> {
 
     fn run_width(&mut self, text: &str, style: &TextStyle) -> Measured {
         self.texts.width(self.host, text, style)
+    }
+
+    fn head_width(&mut self, primary: &str, style: &TextStyle) -> Measured {
+        self.texts.head(self.host, primary, style)
     }
 }
 
@@ -1037,14 +1084,23 @@ impl RowMeasure for Reading<'_> {
     fn run_width(&mut self, text: &str, style: &TextStyle) -> Measured {
         self.0
             .and_then(|t| t.text_width(text, style))
-            .unwrap_or_else(|| {
-                Measured::of(
-                    FixedAdvanceMeasure::default()
-                        .measure(text, &single_line(style))
-                        .width,
-                )
-            })
+            .unwrap_or_else(|| nominal_width(text, style))
     }
+
+    fn head_width(&mut self, primary: &str, style: &TextStyle) -> Measured {
+        self.0
+            .and_then(|t| t.head_width(primary, style))
+            .unwrap_or_else(|| nominal_width(&head_text(primary), style))
+    }
+}
+
+/// Số đo danh nghĩa (0,5 em mỗi ký tự) liền chuỗi của `text`, qua bước kiểm hợp lệ: nguồn chỉ đọc ([`Reading`]).
+fn nominal_width(text: &str, style: &TextStyle) -> Measured {
+    Measured::of(
+        FixedAdvanceMeasure::default()
+            .measure(text, &single_line(style))
+            .width,
+    )
 }
 
 /// Bề rộng liền chuỗi của `text` dàn **một mình** theo `style` (`Good(0)` với chuỗi rỗng).
@@ -1220,20 +1276,29 @@ fn fit_run(
     let Measured::Good(whole) = width(m, text, style) else {
         return None;
     };
-    let avail = room(whole);
+    Some(fit_good(m, (text, style), whole, room(whole)))
+}
+
+/// Phần `Good` của [`fit_run`]: `text` có số đo cả chuỗi `whole` (đã đo, `Good`), chỗ `avail`.
+fn fit_good(
+    m: &mut impl RowMeasure,
+    (text, style): (&str, &TextStyle),
+    whole: f32,
+    avail: f32,
+) -> Run {
     if whole <= avail {
-        return Some(Run {
+        return Run {
             whole,
             keep: text.len(),
             drawn: whole,
-        });
+        };
     }
     if avail.is_nan() || avail < 0.0 {
-        return Some(Run {
+        return Run {
             whole,
             keep: 0,
             drawn: 0.0,
-        });
+        };
     }
     let candidate = m.with_stops(text, style, |s| s.fit(avail).0);
     let (keep, drawn) = cut(
@@ -1243,7 +1308,7 @@ fn fit_run(
         (candidate, text.len()),
         Some(text.len()),
     );
-    Some(Run { whole, keep, drawn })
+    Run { whole, keep, drawn }
 }
 
 /// Chiều cao một dòng của `style` (như engine: 1,25 lần cỡ chữ đã kẹp; cỡ không hợp lệ: 0). Chỉ để căn giữa theo chiều dọc.
@@ -1420,6 +1485,14 @@ pub(crate) fn main_text(primary: &str, secondary: Option<&str>) -> (String, Opti
     }
 }
 
+/// Đầu `primary + SECONDARY_GAP` của chuỗi ghép ([`main_text`]): đoạn `body` của primitive khi có chữ phụ.
+fn head_text(primary: &str) -> String {
+    let mut head = String::with_capacity(primary.len() + SECONDARY_GAP.len());
+    head.push_str(primary);
+    head.push_str(SECONDARY_GAP);
+    head
+}
+
 /// Kiểu chữ của đoạn chữ phụ khi vẽ: chữ chính + phụ là **một** `TextPrimitive` kiểu `body` có span chỉ đổi cỡ (thành
 /// cỡ `caption`), nên đoạn chữ phụ được dàn bằng `body` với cỡ đó (với theme hiện có: bằng đúng `caption`).
 fn span_style(body: &TextStyle, caption: &TextStyle) -> TextStyle {
@@ -1460,28 +1533,32 @@ fn main_keep(
     (body, span): (&TextStyle, &TextStyle),
     avail: f32,
 ) -> (usize, usize) {
-    let secondary =
-        secondary.filter(|s| !s.is_empty() && matches!(width(m, s, span), Measured::Good(_)));
-    let (text, start) = main_text(primary, secondary);
-    let Some(start) = start else {
+    // Số đo của chính chữ phụ, một lần (dùng lại khi xếp nó).
+    let secondary = secondary
+        .filter(|s| !s.is_empty())
+        .and_then(|s| match width(m, s, span) {
+            Measured::Good(w) => Some((s, w)),
+            Measured::Bad => None,
+        });
+    let Some((secondary, whole)) = secondary else {
         return (0, fit_plain(m, primary, body, avail).0);
     };
-    let (head, secondary) = text.split_at(start);
+    let start = primary.len() + SECONDARY_GAP.len();
     let head_width = if primary.is_empty() {
         None
     } else {
-        match width(m, head, body) {
+        match m.head_width(primary, body) {
             Measured::Good(w) => Some(w),
             Measured::Bad => None,
         }
     };
     let Some(head_width) = head_width else {
         // Đoạn chữ chính rỗng hay `Bad`: bề rộng đã giữ 0, không khoảng hở; chữ phụ đứng một mình.
-        let (k, _) = fit_plain(m, secondary, span, avail);
+        let k = fit_good(m, (secondary, span), whole, avail).keep;
         return if k > 0 { (start, start + k) } else { (0, 0) };
     };
     if head_width <= avail {
-        let (k, _) = fit_plain(m, secondary, span, avail - head_width);
+        let k = fit_good(m, (secondary, span), whole, avail - head_width).keep;
         if k > 0 {
             return (0, start + k);
         }
