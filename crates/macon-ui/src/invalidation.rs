@@ -815,7 +815,8 @@ fn classify_interaction(old: &InteractionProps, new: &InteractionProps) -> Inval
     Invalidation::NONE
 }
 
-/// Phân loại thay đổi `WidgetState` của **một** node (do setter của runtime gọi, H5).
+/// Phân loại thay đổi `WidgetState` của **một** node: state của lần vẽ thành công gần nhất (`old`) so với state hiện tại
+/// (`new`), gọi từ `UiRuntime::seal_frame_bits` ngay trước khi vẽ.
 ///
 /// `scroll_offset` cho `LAYOUT | PAINT` (con dời vị trí, không đo lại chữ; **và** là đầu vào vẽ của chính node,
 /// ví dụ dải tab của `TabBar`); `hovered`, `pressed` và `focused` cho `PAINT` (lớp trạng thái của nút, vòng
@@ -823,10 +824,10 @@ fn classify_interaction(old: &InteractionProps, new: &InteractionProps) -> Inval
 /// `classify_state` không biết `tag`, nên `LAYOUT | PAINT` là siêu tập an toàn cho cả `ScrollView` lẫn `TabBar`. `edit` và
 /// `text_scroll_x` (U8b) cho `PAINT`: chữ, con trỏ, vùng chọn, preedit và cuộn ngang nằm trong rect của ô, layout không đọc.
 ///
-/// Người gọi (U-R2): `UiRuntime::seal_frame_bits`, ngay trước khi vẽ, so state hiện tại với state của lần vẽ thành
-/// công gần nhất. U-R3 có thể chuyển việc này vào setter state (H5). `text_scroll_x` chỉ được ghi **sau** khi vẽ (độ
-/// lệch mà lần vẽ đó đã dùng, và nó thành mốc "đã vẽ"), nên ở `UiApp` bit của độ lệch cuộn đến từ khung chữ của chính
-/// lần vẽ (`TextFrame::differs_outside_state`), không từ phép so này.
+/// Người gọi (U-R2): `UiRuntime::seal_frame_bits` (so bản chụp, bắt mọi đường đổi state). U-R3 có thể chuyển lời gọi
+/// vào setter state của runtime (H5). `text_scroll_x` chỉ được ghi **sau** khi vẽ (độ lệch mà lần vẽ đó đã dùng, và nó
+/// thành mốc "đã vẽ"), nên ở `UiApp` bit của độ lệch cuộn đến từ khung chữ của chính lần vẽ
+/// (`TextFrame::differs_outside_state`), không từ phép so này.
 pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidation {
     let WidgetState {
         scroll_offset: old_scroll,
