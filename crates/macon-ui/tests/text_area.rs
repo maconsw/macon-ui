@@ -26,8 +26,11 @@ use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::Length;
 use macon_ui::runtime::{EventFlow, KeyPress, Ui};
-use macon_ui::testing::{Harness, assert_golden, dump_display_list};
+use macon_ui::testing::{
+    Harness, assert_golden, audit_targets, audit_text_sizes, dump_display_list,
+};
 use macon_ui::themes::Theme;
+use macon_ui::widgets::modal::Modal;
 use macon_ui::widgets::text_area::{TextArea, Wrap};
 use macon_ui::widgets::text_input::CaretMetrics;
 
@@ -634,7 +637,7 @@ fn ctrl_a_selects_every_paragraph() {
 }
 
 #[test]
-fn tab_and_escape_leave_the_box_while_arrows_stay_in_it() {
+fn tab_leaves_the_box_while_arrows_stay_in_it() {
     let mut h = focused(Doc::with("a\nb"));
     named(&mut h, NamedKey::ArrowUp, false, false);
     named(&mut h, NamedKey::ArrowDown, false, false);
@@ -1197,6 +1200,101 @@ fn a_blink_timer_fired_in_the_same_batch_as_a_blur_never_reaches_the_app() {
     h.key(NamedKey::Tab);
     assert_eq!(h.host().pending_timers(), 1);
     assert_eq!(h.app().seen.len(), 1);
+}
+
+/// App có modal (`on_dismiss`) chứa một ô nhiều dòng.
+struct Dialog {
+    open: bool,
+    value: String,
+    dismisses: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum DialogMsg {
+    Change(String),
+    Dismiss,
+}
+
+impl Ui for Dialog {
+    type Msg = DialogMsg;
+
+    fn update(&mut self, msg: DialogMsg) {
+        match msg {
+            DialogMsg::Change(s) => self.value = s,
+            DialogMsg::Dismiss => {
+                self.dismisses += 1;
+                self.open = false;
+            }
+        }
+    }
+
+    fn view(&self) -> Element<DialogMsg> {
+        let mut layers = vec![Element::column(vec![Element::label("nền")]).with_key("main")];
+        if self.open {
+            let body = Element::column(vec![
+                Element::text_area(TextArea::new(self.value.clone(), DialogMsg::Change))
+                    .with_key("note"),
+            ])
+            .with_key("body");
+            layers.push(
+                Element::modal(
+                    Modal::new(body)
+                        .width(Length::Fixed(240.0))
+                        .on_dismiss(DialogMsg::Dismiss),
+                )
+                .with_key("dialog"),
+            );
+        }
+        Element::stack(layers)
+    }
+}
+
+#[test]
+fn escape_in_a_modal_text_area_dismisses_the_modal_and_enter_stays_in_the_box() {
+    let note = WidgetId::from_keys(["dialog", "body", "note"]);
+    let mut h = Harness::new(
+        Dialog {
+            open: true,
+            value: "a".to_owned(),
+            dismisses: 0,
+        },
+        VIEWPORT,
+    );
+    h.click(&note);
+    assert_eq!(h.focused(), Some(note));
+    h.advance(Duration::from_secs(1));
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        h.send(PlatformEvent::key(
+            Key::Named(NamedKey::Enter),
+            state,
+            false,
+            Modifiers::default(),
+        ));
+    }
+    assert_eq!(h.app().value, "a\n", "Enter xuống dòng trong ô");
+    assert!(h.app().open);
+    for state in [ButtonState::Pressed, ButtonState::Released] {
+        h.send(PlatformEvent::key(
+            Key::Named(NamedKey::Escape),
+            state,
+            false,
+            Modifiers::default(),
+        ));
+    }
+    assert_eq!(h.app().dismisses, 1, "Esc không bị ô giữ");
+    assert!(!h.app().open);
+    assert_eq!(
+        h.host().pending_timers(),
+        0,
+        "ô biến mất: huỷ hẹn nhấp nháy"
+    );
+}
+
+#[test]
+fn the_box_passes_the_text_size_and_target_audits() {
+    let h = focused(Doc::with("Xin chào\ndòng hai"));
+    assert!(audit_text_sizes(h.presented().unwrap(), 12.0).is_empty());
+    assert!(audit_targets(h.ui_app(), &h.interactive_ids(), 24.0).is_empty());
 }
 
 // ---------------------------------------------------------------------------------------------
