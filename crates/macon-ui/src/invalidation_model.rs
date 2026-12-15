@@ -3,8 +3,10 @@
 //! # Oracle
 //!
 //! Oracle **không** dùng hàm phân loại (`invalidation::classify*`) hay bit nào: nó so hai khung liên tiếp do **đường
-//! vẽ toàn cây** tạo ra (chính `UiApp`: layout cả cây, rồi `paint::paint_traced`, cùng đầu vào với lần vẽ thật và trả
-//! đúng danh sách đã gửi tới host, điều này được assert mỗi khung). Mỗi lệnh vẽ được gán cho nút phát ra nó và phần của
+//! vẽ toàn cây** tạo ra (chính `UiApp`: layout cả cây, rồi `paint::paint_traced`, cùng đầu vào với lần vẽ thật). Mỗi
+//! khung, danh sách mà lần vẽ lại đó trả về phải bằng danh sách đã gửi tới host, và **vết vẽ** (nguồn duy nhất của lệnh
+//! trong `Frame`) phải khớp danh sách đã gửi đó từng lệnh, theo thứ tự, kể cả clip (`trace_mismatch`): một lệnh có trên
+//! màn hình mà vết bỏ sót không lọt qua các phép so ở dưới. Mỗi lệnh vẽ được gán cho nút phát ra nó và phần của
 //! nút (`PaintPart`; nền gốc: thân của nút gốc; thanh cuộn: `ScrollView` của nó; vòng focus: nút đang focus). Từ đó, với
 //! mỗi nút (ghép theo `WidgetId` và đời): hình học (`rect`, `content`, `clip`, `measured`, `content_size`, `scroll`),
 //! danh sách id con, lệnh vẽ của từng phần; và cả danh sách lệnh của khung theo thứ tự phát toàn cục.
@@ -58,7 +60,7 @@ use crate::engine::text::TextStyle;
 use crate::id::{Key, WidgetId};
 use crate::invalidation::{FRESH, Invalidation, InvalidationCounts};
 use crate::layouts::{FixedAdvanceMeasure, Insets, Length, TextMeasure};
-use crate::paint::PaintPart;
+use crate::paint::{PaintPart, TracedCommand};
 use crate::runtime::{Ui, UiRuntime};
 use crate::testing::{FakeHost, FiredTimer};
 use crate::themes::{ColorRole, Theme};
@@ -500,7 +502,48 @@ fn preorder<Msg>(root: &Element<Msg>) -> Vec<&Element<Msg>> {
     out
 }
 
-/// Khung vừa vẽ của `app`, sau một `RedrawRequested` không lỗi. Vết vẽ phải là đúng danh sách đã gửi tới host.
+/// Chỗ đầu tiên mà vết vẽ khác danh sách đã gửi tới host (`None`: khớp): **cùng lệnh, cùng thứ tự, cùng clip**, không
+/// thiếu, không thừa. Một mục của danh sách là lệnh của vết phát không clip (kể cả nhóm clip dựng sẵn của canvas), hoặc
+/// một nhóm clip mà `Painter::finish` gom từ các lệnh liền nhau có đúng clip đó. Lệnh của vết có clip rỗng không có trong
+/// danh sách (`finish` bỏ chúng: vô hình).
+fn trace_mismatch(drawn: &DisplayList, trace: &[TracedCommand]) -> Option<String> {
+    let mut commands = trace
+        .iter()
+        .map(|(_, _, clip, primitive)| (*clip, primitive))
+        .enumerate()
+        .filter(|(_, (clip, _))| clip.is_none_or(|c| c.size.width > 0.0 && c.size.height > 0.0))
+        .peekable();
+    for (at, item) in drawn.iter().enumerate() {
+        if commands.next_if(|(_, c)| *c == (None, item)).is_some() {
+            continue;
+        }
+        let segment = match item {
+            Primitive::Clip(group) => match *group.shape() {
+                ClipShape::Rect(clip) => Some((clip, group.content())),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some((clip, content)) = segment.filter(|(_, content)| !content.is_empty()) else {
+            return Some(format!("mục {at} của danh sách không có trong vết"));
+        };
+        for (inner, primitive) in content.iter().enumerate() {
+            let next = commands.next();
+            if next.is_none_or(|(_, c)| c != (Some(clip), primitive)) {
+                return Some(format!(
+                    "lệnh {inner} trong nhóm clip ở mục {at} của danh sách khác lệnh {:?} của vết",
+                    next.map(|(k, _)| k)
+                ));
+            }
+        }
+    }
+    commands
+        .next()
+        .map(|(k, _)| format!("lệnh {k} của vết không có trong danh sách"))
+}
+
+/// Khung vừa vẽ của `app`, sau một `RedrawRequested` không lỗi. Vết vẽ phải khớp danh sách đã gửi tới host
+/// (`trace_mismatch`).
 fn capture<A: Ui>(app: &UiApp<A>, host: &mut FakeHost, ctx: &str) -> Frame
 where
     A::Msg: Clone + 'static,
@@ -520,13 +563,25 @@ where
         "{ctx}: last_error {:?}",
         app.last_error()
     );
-    let drawn = host.take_draw();
+    let drawn = host.take_draw().unwrap_or_else(|| panic!("{ctx}: chưa vẽ"));
     let (list, trace) = app.paint_trace().expect("vẽ lại khung");
-    assert_eq!(
-        Some(&list),
-        drawn.as_ref(),
-        "{ctx}: vết vẽ khác khung đã vẽ"
-    );
+    assert_eq!(list, drawn, "{ctx}: lần vẽ lại khác khung đã vẽ");
+    frame_of(app, &drawn, trace, ctx).unwrap_or_else(|why| panic!("{ctx}: {why}"))
+}
+
+/// Khung của `app` dựng từ vết vẽ `trace`; `Err` nếu vết khác danh sách `drawn` đã gửi tới host (`trace_mismatch`).
+fn frame_of<A: Ui>(
+    app: &UiApp<A>,
+    drawn: &DisplayList,
+    trace: Vec<TracedCommand>,
+    ctx: &str,
+) -> Result<Frame, String>
+where
+    A::Msg: Clone + 'static,
+{
+    if let Some(why) = trace_mismatch(drawn, &trace) {
+        return Err(format!("vết vẽ khác danh sách đã gửi tới host: {why}"));
+    }
     let layout = app.layout().nodes();
     let elements = preorder(app.built_tree().expect("có cây"));
     assert_eq!(elements.len(), layout.len(), "{ctx}");
@@ -580,13 +635,13 @@ where
         .enumerate()
         .map(|(i, n)| (n.id.clone(), i))
         .collect();
-    Frame {
+    Ok(Frame {
         nodes,
         list,
         owners,
         index,
         stats: app.frame_stats(),
-    }
+    })
 }
 
 /// Hình học của cha của nút `i` (khung `f1`) khác khung trước.
@@ -1594,6 +1649,93 @@ fn simulation_compares_the_global_paint_order() {
     assert!(swaps >= 5, "{swaps} cặp");
 }
 
+/// Vết vẽ khác danh sách đã gửi tới host thì không dựng được khung nào (Codex ur2-opt2-r2 #3). Giữ nguyên danh sách, sửa
+/// vết: bỏ, lặp hay đổi clip của **từng** lệnh, đổi chỗ từng cặp lệnh liền nhau khác nhau. Mọi lần sửa phải bị bắt; trước
+/// đây chúng lọt, vì `Frame::list` và `NodeFacts::parts` cùng lấy từ vết. Hai cây phủ mọi dạng mục của danh sách: lệnh
+/// không clip, nhóm clip của `ScrollView`, thanh cuộn, vòng focus, nhóm clip dựng sẵn của canvas.
+#[test]
+fn a_trace_that_differs_from_the_drawn_list_is_rejected() {
+    /// Số lệnh của vết theo dạng: `[không clip, có clip, nhóm clip dựng sẵn, thanh cuộn, vòng focus]`.
+    fn every_edit_is_caught<A: Ui>(app: &UiApp<A>, host: &mut FakeHost, name: &str) -> [usize; 5]
+    where
+        A::Msg: Clone + 'static,
+    {
+        let drawn = host.take_draw().expect("đã vẽ");
+        let (_, trace) = app.paint_trace().expect("vẽ lại khung");
+        let reject = |edited: Vec<TracedCommand>, what: &str, k: usize| {
+            assert!(
+                frame_of(app, &drawn, edited, name).is_err(),
+                "{name}: {what} lệnh {k} ({:?}) của vết không bị bắt",
+                trace[k]
+            );
+        };
+        assert_eq!(
+            frame_of(app, &drawn, trace.clone(), name).err(),
+            None,
+            "{name}: vết nguyên vẹn"
+        );
+        for k in 0..trace.len() {
+            let mut missing = trace.clone();
+            missing.remove(k);
+            reject(missing, "bỏ", k);
+            let mut repeated = trace.clone();
+            repeated.insert(k, trace[k].clone());
+            reject(repeated, "lặp", k);
+            let moved = Rect::new(Point::new(1.0, 2.0), Size::new(3.0, 4.0));
+            for clip in [None, Some(moved)] {
+                if clip != trace[k].2 {
+                    let mut clipped = trace.clone();
+                    clipped[k].2 = clip;
+                    reject(clipped, "đổi clip", k);
+                }
+            }
+            if k > 0 && (trace[k - 1].2, &trace[k - 1].3) != (trace[k].2, &trace[k].3) {
+                let mut swapped = trace.clone();
+                swapped.swap(k - 1, k);
+                reject(swapped, "đổi chỗ với lệnh trước", k);
+            }
+        }
+        let count = |f: fn(&TracedCommand) -> bool| trace.iter().filter(|c| f(c)).count();
+        [
+            count(|c| c.2.is_none()),
+            count(|c| c.2.is_some()),
+            count(|c| matches!(c.3, Primitive::Clip(_))),
+            count(|c| c.1 == PaintPart::Scrollbar),
+            count(|c| c.1 == PaintPart::Ring),
+        ]
+    }
+    let mut host = FakeHost::new();
+    let mut app = UiApp::new(App {
+        spec: hand_tree(),
+        dark: false,
+    });
+    app.handle(resized(Size::new(320.0, 240.0), 1.0), &mut host);
+    app.handle(redraw(), &mut host);
+    tab(&mut app, &mut host);
+    app.handle(redraw(), &mut host);
+    let tree = every_edit_is_caught(&app, &mut host, "cây 13 widget");
+    let mut host = FakeHost::new();
+    let mut app = UiApp::new(WindowCanvas);
+    app.handle(resized(Size::new(200.0, 120.0), 1.0), &mut host);
+    app.handle(redraw(), &mut host);
+    let canvas = every_edit_is_caught(&app, &mut host, "canvas");
+    for (k, kind) in [
+        "không clip",
+        "có clip",
+        "nhóm dựng sẵn",
+        "thanh cuộn",
+        "vòng focus",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(
+            tree[k] + canvas[k] > 0,
+            "chưa có lệnh {kind}: {tree:?} {canvas:?}"
+        );
+    }
+}
+
 /// Bỏ bit `drop` của nút `id` trong bit của khung `f`.
 fn dropping(f: &Frame, id: &WidgetId, drop: Invalidation) -> Vec<Invalidation> {
     let mut bits: Vec<Invalidation> = f.nodes.iter().map(|n| n.bits).collect();
@@ -1914,9 +2056,14 @@ fn the_paint_trace_of_a_list_matches_the_drawn_frame() {
     app.handle(redraw(), &mut host);
     assert!(app.last_error().is_none(), "{:?}", app.last_error());
     assert!(app.row_texts().measured() > 0, "hàng đo bằng host");
-    let drawn = host.take_draw();
-    let (list, _) = app.paint_trace().expect("vẽ lại khung");
-    assert_eq!(Some(&list), drawn.as_ref(), "vết vẽ khác khung đã vẽ");
+    let drawn = host.take_draw().expect("đã vẽ");
+    let (list, trace) = app.paint_trace().expect("vẽ lại khung");
+    assert_eq!(list, drawn, "lần vẽ lại khác khung đã vẽ");
+    assert_eq!(
+        trace_mismatch(&drawn, &trace),
+        None,
+        "vết vẽ khác khung đã vẽ"
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
