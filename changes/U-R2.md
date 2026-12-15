@@ -191,12 +191,14 @@ Mutation M18–M22 (dưới) đưa lại từng nguồn chưa chốt và đều 
 | Chuỗi sự kiện của fuzz không phụ thuộc bit (Codex u-r2-r5 #2) | (b) lấy mẫu bằng RNG riêng sinh từ (seed, bước, khung) (`drop_seed`). `invalidation_model::drop_sampling_keeps_the_event_sequence`: bốn seed chạy hai lần, lần hai (b) nhận `FRESH` trên mọi nút (như một bộ phân loại đánh dấu nhiều nút hơn; assert lần đó rút mẫu nhiều hơn): chuỗi sự kiện (nhãn, cây mô tả, theme, viewport, tỉ lệ, cỡ chữ, sự kiện nền tảng của từng khung) bằng nhau từng mục. Đổi RNG làm đổi chuỗi sự kiện của 60 seed so với các lần chạy trước: lần chạy ghi 2.738 khung (trước: 2.734), 2 khung trở về đổi hình học; (b): `PAINT` lệch 940/3.097, `LAYOUT` 323/3.279, `STRUCTURE` bắt buộc 379/379 (đời mới 305/305, cha có con đổi 74/74), loại "khác" 0/687 |
 | Độ lệch ngang của khung vùng thuộc **chính** khung vẽ nó (Codex u-r2-r5 #3) | `invalidation_model::area_horizontal_scroll_marks_the_frame_that_paints_it`: ô `Wrap::None` rộng 200, gõ một dòng 30 ký tự: độ lệch ngang > 0 (dọc 0); ô rộng 300: độ lệch ngang kẹp về 0, chỉ ô có bit và có `PAINT` ngay khung đó (state không đổi lúc chốt bit: `PAINT` chỉ đến từ phép so `scroll_x`), một lần chép mốc, khung kế rỗng; mỗi khung qua oracle. Trước khi sửa: N10 sống (đã chạy, xanh) |
 | Vết vẽ của oracle chỉ ghi khi cần (Codex u-r2-r5 #6) | `paint::tests::only_paint_traced_records_a_trace`: `paint_frames` không ghi lệnh nào vào vết (bộ đếm theo luồng, `cfg(test)`), `paint_traced` ghi đúng một lần mỗi lệnh của vết, hai đường cùng danh sách vẽ |
+| Vết vẽ khớp danh sách đã gửi host từng lệnh, đúng thứ tự, cả clip (Codex ur2-opt2-r2 #3) | `trace_mismatch`, gọi ở mọi khung của mọi test qua oracle (`capture_with` → `frame_of`). `invalidation_model::a_trace_that_differs_from_the_drawn_list_is_rejected`: giữ nguyên danh sách, sửa vết (bỏ, lặp, đổi clip của **từng** lệnh; đổi chỗ từng cặp liền nhau khác nhau), mọi lần sửa phải bị bắt; cây 13 widget có focus (nhóm clip của `ScrollView`, thanh cuộn, vòng focus) và cây có canvas (nhóm clip dựng sẵn), assert có đủ các dạng đó. `the_paint_trace_of_a_list_matches_the_drawn_frame` so thêm vết của `ListView` |
 | Vẽ lỗi xoá khung chữ đã vẽ (Codex u-r2-r3 #3) | `invalidation_model::a_failed_paint_drops_the_painted_text_frames`: ô nhập (đã gõ, độ lệch cuộn > 0) trên canvas; canvas làm vẽ lỗi (`PaintError`, danh sách rỗng tới host): `UiApp::text_frames` rỗng ở chính lần lỗi; phục hồi: khung của ô có lại, `FRESH` ×3; khung kế rỗng (oracle, `exact_none`). Hành vi đã đúng trước vòng này (test xanh ngay); test đỏ dưới mutation M27 |
 
 ### Oracle: độc lập tới đâu (giới hạn)
 
 - Oracle **không** dùng hàm phân loại hay bit. Nhưng nó **dùng chung layout và paint** với đường thật (khung "đầy đủ" là
-  chính khung `UiApp` vẽ; vết vẽ lấy bằng `paint_traced`, assert bằng danh sách đã gửi host). Thứ được kiểm là bit, không
+  chính khung `UiApp` vẽ; vết vẽ lấy bằng `paint_traced`, mỗi khung được đối chiếu từng lệnh với danh sách đã gửi host:
+  `trace_mismatch`). Thứ được kiểm là bit, không
   phải layout/paint: một lỗi chung của layout/paint làm hai khung cùng sai, và bit vẫn được so với khung sai đó. Layout có ca
   tính tay ở `tests/rebuild_layout.rs` (U-R1), paint có golden; ca bit tính tay ở trên không qua oracle.
 - Kiểm `LAYOUT` là **toàn cây** ("hình học đổi ⇒ có nút mang `LAYOUT`/`STRUCTURE`"), không theo nút: bit là nông, chưa
@@ -514,8 +516,9 @@ bench).
 Ngân sách **CHƯA chứng minh**; đo lại trên máy rảnh là **điều kiện MỞ U-R3** (issue macon-ui #36). Ngoại lệ merge do chủ
 dự án quyết. Sau tối ưu 2026-12-15 vẫn **chưa** chứng minh theo tiêu chí này: Flat trung vị +7,1 % ở cả hai lượt sạch,
 nhưng 2/48 vòng vượt +10 %. Lề PM đặt (≤ +6 %, 0/48) cũng chưa đạt; xem "Tối ưu `rebuild_same`". Sau opt2 (lối tắt
-`classify`, `8367f78`) và cách đo opt2 (PM duyệt, đăng ký trước): Flat +5,2 % ở cả hai lượt, 0/48 vòng sạch > +10 %, tức
-**đạt lề** theo quy tắc đó ("Lượt đo cuối (opt2)"); việc coi đó là trả nợ ngân sách và mở U-R3 là của PM.
+`classify`, `8367f78`) và cách đo opt2 (PM duyệt, đăng ký trước): **`8367f78` so với `7b10219`** được Flat +5,2 % ở cả hai
+lượt, 0/48 vòng sạch > +10 %, tức **đạt lề** theo quy tắc đó ("Lượt đo cuối (opt2)"). Số đó là của đúng cặp SHA này; bản
+mã cuối của nhánh đo riêng ở "Đo bản mã cuối". Việc coi đó là trả nợ ngân sách và mở U-R3 là của PM.
 
 Cách đo lại (máy không có tiến trình nặng khác; ghi `cat /proc/loadavg` trước mỗi vòng):
 
@@ -877,7 +880,7 @@ mở đầu bằng `cargo clippy -p macon-ui --all-targets --locked -- -D warnin
 
 O01–O09 đỏ ở test bảng (so `classify` với bit mong đợi), không chỉ ở `debug_assert`.
 
-#### Lượt đo cuối (opt2): **đạt lề** theo quy tắc đã đăng ký
+#### Lượt đo cuối (opt2), `8367f78` so với `7b10219`: **đạt lề** theo quy tắc đã đăng ký
 
 Đo theo "Cách đo opt2" (quy tắc commit ở `255f81a`, trước lượt đo đầu tiên). A = mã của `8367f78` (bản sao `git archive`
 của `255f81a`; các commit sau `8367f78` chỉ sửa ghi chú và `docs/CODEMAP.*`), B = `origin/main` `7b10219`. Bốn lần gọi
@@ -911,8 +914,8 @@ Số **chưa lọc** (cùng bảng, Flat `rebuild_same` p50): chỉ bỏ vòng n
 +0,4 … +8,8 %), lượt 2 +5,2 % (29 vòng, 0 > +10 %, dải −1,9 … +9,4 %); không lọc gì: lượt 1 +5,2 % (30 vòng, 0 > +10 %),
 lượt 2 +5,2 % (32 vòng, **1** > +10 %: p0v04, +28,7 %, A1 chạy lúc tải 1,88). Keyed chưa lọc tải: +3,1 % và +3,0 %, 0 > +10 %.
 
-**Kết luận theo tiêu chí đã đăng ký:** Flat `rebuild_same` p50 trung vị trên vòng sạch +5,2 % ở cả hai lượt (≤ +6 %), 0/48
-vòng sạch > +10 %: **đạt lề PM**. p95 +4,4 / +3,9 %, p99 +7,5 / +2,9 % (trung vị, dưới +10 %); theo từng vòng p99 > +10 % ở
+**Kết luận theo tiêu chí đã đăng ký, cho cặp `8367f78` / `7b10219`** (mã sau đó đo ở "Đo bản mã cuối"): Flat
+`rebuild_same` p50 trung vị trên vòng sạch +5,2 % ở cả hai lượt (≤ +6 %), 0/48 vòng sạch > +10 %: **đạt lề PM**. p95 +4,4 / +3,9 %, p99 +7,5 / +2,9 % (trung vị, dưới +10 %); theo từng vòng p99 > +10 % ở
 16/48 vòng (p99 là mẫu chậm thứ hai của 100 khung). Không ghi vào issue #36 (PM quyết).
 
 Đọc số và giới hạn của quy tắc:
@@ -1029,8 +1032,36 @@ focus của cửa sổ, và khung vùng của `TextArea` (cuộn ngang, cuộn d
 | P01 `paint_input` thiếu `with_row_texts` | 11 test, gồm `rows_that_appear_after_scrolling_are_drawn_with_the_host_widths`, `list_text_clip` |
 | P02 `paint_input` thiếu `with_text_frames` | 20 test (ô nhập: con trỏ, preedit, golden) |
 
-**Không đo lại ABBA.** Vòng lặp O(N) của `seal_frame_bits` và `classify` không đổi. Phép so thêm nằm ở `commit_painted`, một lần
+**Không đo lại ABBA ở vòng này** (đã đo ở vòng sau: "Đo bản mã cuối"). Vòng lặp O(N) của `seal_frame_bits` và `classify` không đổi. Phép so thêm nằm ở `commit_painted`, một lần
 cho mỗi nút **có mục** (state đã đổi), cạnh lần chép đã có; cây không đổi không có mục nào.
+
+### Codex ur2-opt2-r2
+
+**#1, `parse.py` nhận dữ liệu ABBA sai.** Đúng. Dòng đóng (`-- sau B1 …`) gán tải cho lần chạy đang mở dù khác nhãn, và
+dòng CSV trùng ghi đè dòng trước; kiểm tập nhãn vẫn đạt. Giờ thứ tự A1 B1 B2 A2 được kiểm theo vị trí, dòng đóng phải cùng
+nhãn với lần chạy đang mở, số vòng phải liên tiếp, đủ số đo, log phải tới dòng "hết đo"; sai thì dừng với tệp, dòng và
+vòng, không in bảng. `test_parse.py` (20 test, dữ liệu giả; một test so `tables.md` với `runs.csv` đã commit): parser mới
+20/20 xanh, parser cũ đỏ 17/20 (`ur2opt2r2-parse1`, `-parsectl1`). Chạy lại trên bốn log gốc: `runs.csv` và `tables.md`
+giống từng byte, nên số đã công bố không đổi.
+
+**#3, vết vẽ chỉ được so với chính nó.** Đúng: `Frame::list` và lệnh theo nút cùng lấy từ vết, nên lệnh có trong danh sách
+đã gửi host mà vết bỏ sót thì không phép so nào thấy. Sửa bằng `trace_mismatch` (xem "Test → yêu cầu").
+
+**#4, rustdoc.** `rebuild_by_clone` gọi `reconcile_from`; `relayout` dùng viewport, tỉ lệ và bản đo hiện tại, có thể chưa
+từng được áp sau một lần dựng bị từ chối, nên trả lỗi được.
+
+#### Đo bản mã cuối (#2; đăng ký trước khi đo)
+
+Từ `8367f78` tới bản cuối, mã ngoài `cfg(test)` đổi ở hai commit: `a4e284c` (`commit_painted` so state trước khi tắt cờ) và
+`3de3e08` (dựng `PaintInput` ở một chỗ). Hai lượt 24 vòng ở trên không đo chúng. Mục này được commit trước lượt đo:
+
+- A = bản sao `git archive` của commit chứa mục này (SHA ghi cùng kết quả), B = `origin/main` `7b10219`.
+- Mọi quy tắc của "Cách đo opt2" (`255f81a`) giữ nguyên: bản `bench_rebuild.rs` có p99 giống hệt nhau, vòng A1 B1 B2 A2,
+  chờ tải, cờ nhiễm tải và nhiễm chế độ, cách tính giá trị vòng, cùng `bench2.sh`.
+- Khác duy nhất: **một** lượt, tới khi đủ **12** vòng sạch. Một phần dừng ở 12 vòng sạch hoặc 20 vòng; chưa đủ thì chạy phần
+  kế tới khi tổng ≥ 12. Mọi phần và mọi vòng đều báo.
+- Tiêu chí không đổi: Flat `rebuild_same` p50 trung vị trên vòng sạch ≤ +6 % và 0 vòng sạch > +10 %. Không đạt thì dừng và
+  báo PM.
 
 ## Chưa kiểm / giới hạn
 
@@ -1072,7 +1103,7 @@ cho mỗi nút **có mục** (state đã đổi), cạnh lần chép đã có; c
   vòng (chi phí thật, không phải nhiễu). U-R2 **không** tuyên bố đạt. Phân tích theo pha và đề xuất sửa ở "Đo lại trên
   máy yên (2026-12-15)". Sau tối ưu (đề xuất 1 và 3, "Tối ưu `rebuild_same`"), hai lượt sạch: Flat p50 trung vị +7,1 %,
   2/48 vòng > +10 % (+15,9 %, +11,8 %: A rơi vào "chế độ chậm" của tiến trình, gặp ở cả B, chưa rõ nguyên nhân); lề PM
-  đặt (≤ +6 %, 0/48 vòng > +10 %) **chưa đạt**. Sau opt2 (lối tắt `classify` cho cặp không đổi, cách đo A1 B1 B2 A2 với
+  đặt (≤ +6 %, 0/48 vòng > +10 %) **chưa đạt**. Sau opt2 (`8367f78` so với `7b10219`; lối tắt `classify` cho cặp không đổi, cách đo A1 B1 B2 A2 với
   vòng nhiễm chế độ bị loại, PM duyệt): Flat +5,2 % / +5,2 %, 0/48 vòng sạch > +10 %, Keyed +3,1 % / +3,0 %: **đạt lề**
   theo quy tắc đã đăng ký ("Lượt đo cuối (opt2)"). Lượt cũ trên máy tải: 3/12 vòng vượt (+13,2 %,
   +17,4 %, +14,6 %), là nhiễu. U-R2 không đổi hành vi dựng/vẽ (bit chỉ được lưu, chưa dùng để bỏ việc), nên rủi ro là
