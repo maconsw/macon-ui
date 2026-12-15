@@ -84,7 +84,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 730,
+          "line": 737,
           "name": "UiApp",
           "path": "src/app.rs",
           "vis": "pub"
@@ -124,7 +124,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 1944,
+          "line": 1956,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -276,101 +276,101 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 821,
+          "line": 828,
           "methods": [
             {
               "class": "production",
-              "line": 827,
+              "line": 834,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 868,
+              "line": 875,
               "name": "with_draw",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 877,
+              "line": 884,
               "name": "with_focus_escape",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 883,
+              "line": 890,
               "name": "app",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 889,
+              "line": 896,
               "name": "app_mut",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 918,
+              "line": 925,
               "name": "into_app",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 923,
+              "line": 930,
               "name": "runtime",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 928,
+              "line": 935,
               "name": "layout",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 934,
+              "line": 941,
               "name": "click_count",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 942,
+              "line": 949,
               "name": "interactive_ids",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 954,
+              "line": 961,
               "name": "view_count",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 960,
+              "line": 967,
               "name": "frame_stats",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1002,
+              "line": 1003,
               "name": "last_error",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1010,
+              "line": 1011,
               "name": "settle_error",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1016,
+              "line": 1017,
               "name": "handle",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1334,
+              "line": 1335,
               "name": "post",
               "vis": "pub"
             }
@@ -608,11 +608,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 554,
+          "line": 561,
           "methods": [
             {
               "class": "production",
-              "line": 555,
+              "line": 562,
               "name": "measure",
               "vis": ""
             }
@@ -624,17 +624,17 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 588,
+          "line": 595,
           "methods": [
             {
               "class": "production",
-              "line": 589,
+              "line": 596,
               "name": "caret_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 595,
+              "line": 602,
               "name": "text_width",
               "vis": ""
             }
@@ -646,11 +646,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 807,
+          "line": 814,
           "methods": [
             {
               "class": "production",
-              "line": 808,
+              "line": 815,
               "name": "fmt",
               "vis": ""
             }
@@ -662,11 +662,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1932,
+          "line": 1944,
           "methods": [
             {
               "class": "production",
-              "line": 1936,
+              "line": 1948,
               "name": "event",
               "vis": ""
             }
@@ -2819,7 +2819,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 215,
+          "line": 216,
           "name": "Invalidation",
           "path": "src/invalidation.rs",
           "vis": "pub"
@@ -2827,7 +2827,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 306,
+          "line": 307,
           "name": "InvalidationCounts",
           "path": "src/invalidation.rs",
           "vis": "pub"
@@ -2853,29 +2853,29 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 217,
+          "line": 218,
           "methods": [
             {
               "class": "production",
-              "line": 232,
+              "line": 233,
               "name": "union",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 238,
+              "line": 239,
               "name": "contains",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 244,
+              "line": 245,
               "name": "intersects",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 250,
+              "line": 251,
               "name": "is_empty",
               "vis": "pub"
             }
@@ -2887,11 +2887,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 255,
+          "line": 256,
           "methods": [
             {
               "class": "production",
-              "line": 258,
+              "line": 259,
               "name": "bitor",
               "vis": ""
             }
@@ -2903,11 +2903,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 263,
+          "line": 264,
           "methods": [
             {
               "class": "production",
-              "line": 264,
+              "line": 265,
               "name": "bitor_assign",
               "vis": ""
             }
@@ -2919,11 +2919,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 269,
+          "line": 270,
           "methods": [
             {
               "class": "production",
-              "line": 271,
+              "line": 272,
               "name": "fmt",
               "vis": ""
             }
@@ -2962,7 +2962,7 @@
           "declared": true,
           "doc": "Test của bit invalidation sinh trong dựng lại (U-R2; ADR 0017 QĐ-2, QĐ-5 (A)); chỉ biên dịch khi test.",
           "path": "src/invalidation_model.rs",
-          "tests": 21
+          "tests": 22
         }
       ],
       "methods": [],
@@ -2971,7 +2971,7 @@
       "root": "src/invalidation_model.rs",
       "tests": {
         "integration": [],
-        "unit": 21
+        "unit": 22
       },
       "used_by": [],
       "visibility": "private"
@@ -4058,7 +4058,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 471,
+          "line": 473,
           "name": "UiRuntime",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -4122,7 +4122,7 @@
           "declared": true,
           "doc": "Lõi runtime của UI (experimental).",
           "path": "src/runtime.rs",
-          "tests": 37
+          "tests": 38
         }
       ],
       "methods": [
@@ -4145,77 +4145,77 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 534,
+          "line": 536,
           "methods": [
             {
               "class": "production",
-              "line": 536,
+              "line": 538,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 547,
+              "line": 549,
               "name": "reconcile",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1034,
+              "line": 1040,
               "name": "len",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1039,
+              "line": 1045,
               "name": "is_empty",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1044,
+              "line": 1050,
               "name": "contains",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1049,
+              "line": 1055,
               "name": "state",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1054,
+              "line": 1060,
               "name": "state_mut",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1059,
+              "line": 1065,
               "name": "capture",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1064,
+              "line": 1070,
               "name": "capture_mut",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1094,
+              "line": 1100,
               "name": "focused",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1099,
+              "line": 1105,
               "name": "hovered",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1148,
+              "line": 1154,
               "name": "scroll_offset",
               "vis": "pub"
             }
@@ -4477,7 +4477,7 @@
             "tests": 3
           }
         ],
-        "unit": 37
+        "unit": 38
       },
       "used_by": [
         "app",
@@ -7819,7 +7819,7 @@
       "implementors": [
         {
           "class": "production",
-          "line": 588,
+          "line": 595,
           "path": "src/app.rs",
           "type": "HostRows"
         }
@@ -7899,7 +7899,7 @@
         },
         {
           "class": "production",
-          "line": 554,
+          "line": 561,
           "path": "src/app.rs",
           "type": "HostMeasure"
         },
@@ -7939,37 +7939,37 @@
         },
         {
           "class": "test-only",
-          "line": 413,
+          "line": 415,
           "path": "src/invalidation_model.rs",
           "type": "App"
         },
         {
           "class": "test-only",
-          "line": 1710,
+          "line": 1712,
           "path": "src/invalidation_model.rs",
           "type": "Flaky"
         },
         {
           "class": "test-only",
-          "line": 2177,
+          "line": 2179,
           "path": "src/invalidation_model.rs",
           "type": "WindowCanvas"
         },
         {
           "class": "test-only",
-          "line": 2255,
+          "line": 2257,
           "path": "src/invalidation_model.rs",
           "type": "Field"
         },
         {
           "class": "test-only",
-          "line": 2365,
+          "line": 2367,
           "path": "src/invalidation_model.rs",
           "type": "FieldCanvas"
         },
         {
           "class": "test-only",
-          "line": 2495,
+          "line": 2497,
           "path": "src/invalidation_model.rs",
           "type": "Note"
         },
@@ -8107,7 +8107,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 423,
+  "src_tests": 425,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
