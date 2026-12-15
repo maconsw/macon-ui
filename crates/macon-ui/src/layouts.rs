@@ -15,19 +15,12 @@ use crate::layout_types::sane;
 use crate::runtime::{ReconcileError, ResolvedTree, UiRuntime};
 use crate::themes::Theme;
 
+pub use crate::host::TextMeasure;
 pub(crate) use crate::layout_types::intersect;
 pub use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length, MAX_DIMENSION};
 
 /// Hệ số chiều cao dòng so với cỡ chữ; khớp hằng nội bộ của engine (`text/style.rs`).
 pub(crate) const LINE_HEIGHT_FACTOR: f32 = 1.25;
-
-/// Experimental: Đo kích thước (dp) của chữ. Layout chỉ phụ thuộc trait này để test được không cần
-/// font: bản thật bọc `TextSystem::measure`/`Context::measure_text` của engine, bản test dùng
-/// [`FixedAdvanceMeasure`].
-pub trait TextMeasure {
-    /// Kích thước của `text` khi dàn theo `style` (theo `style.max_width` nếu có).
-    fn measure(&mut self, text: &str, style: &TextStyle) -> Size;
-}
 
 /// Experimental: Bản đo giả xác định, không cần font: mỗi `char` rộng `advance_em * cỡ chữ`, dòng cao
 /// `1.25 * cỡ chữ` (như engine); chữ rỗng cao đúng một dòng; cỡ chữ không hợp lệ (NaN, vô cực, ≤ 0) hoặc

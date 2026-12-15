@@ -93,6 +93,8 @@ use crate::text_edit::{
 };
 use crate::themes::Theme;
 
+pub use crate::host::CaretMetrics;
+
 // ---------------------------------------------------------------------------------------------
 // Mô tả
 // ---------------------------------------------------------------------------------------------
@@ -244,21 +246,6 @@ impl<Msg> Element<Msg> {
 // ---------------------------------------------------------------------------------------------
 // Đo vị trí con trỏ
 // ---------------------------------------------------------------------------------------------
-
-/// Experimental: Hình học của con trỏ trên một dòng chữ, toạ độ **cục bộ** (gốc ở đầu dòng, `x` tăng sang phải).
-///
-/// Một phương thức: hoành độ tại **mọi** ranh giới grapheme của một chuỗi, tính một lần cho cả chuỗi (cài đặt nên dựng
-/// **một** bố cục chữ rồi đọc vị trí con trỏ từ đó). `UiApp` gọi nó khi chữ đã vẽ của một ô đổi (không gọi mỗi khung,
-/// không gọi khi hit-test) và giữ kết quả thành bảng; hit-test chuột, vị trí con trỏ, vùng chọn và gạch chân preedit đều
-/// tra bảng đó.
-pub trait CaretMetrics {
-    /// Experimental: Hoành độ của con trỏ đứng trước từng byte của `stops`, cùng thứ tự. `stops` là **mọi** ranh giới
-    /// grapheme của `text`, tăng dần, gồm 0 và `text.len()` (nơi gọi dựng). Kết quả nên không giảm (chữ trái sang phải;
-    /// chữ hai chiều chưa hỗ trợ); nơi gọi làm sạch nó: thiếu phần tử thì lấy giá trị cuối, giá trị không hữu hạn thì lấy
-    /// giá trị trước (0 ở đầu), giá trị nhỏ hơn giá trị trước (kể cả âm ở đầu) được nâng lên bằng nó. Cài đặt nên không
-    /// panic khi `stops` sai (gọi trực tiếp); [`MeasureCaret`] khi đó trả `Vec` rỗng.
-    fn caret_positions(&mut self, text: &str, style: &TextStyle, stops: &[usize]) -> Vec<f32>;
-}
 
 /// Bảng vị trí con trỏ của một dòng chữ: hoành độ (cục bộ) tại **mọi** ranh giới grapheme, tính một lần cho một chuỗi.
 ///

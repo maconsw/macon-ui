@@ -805,9 +805,9 @@ class RealTree(unittest.TestCase):
 
     def test_ui_host_seam_lists_its_implementors(self):
         seam = next(s for s in self.model["seams"] if s["name"] == "UiHost")
-        self.assertEqual((seam["module"], seam["path"]), ("app", "src/app.rs"))
+        self.assertEqual((seam["module"], seam["path"]), ("host", "src/host.rs"))
         impls = {(i["type"], i["path"], i["class"]) for i in seam["implementors"]}
-        self.assertLessEqual({("Context", "src/app.rs", "production"), ("FakeHost", "src/testing/host.rs", "production")}, impls)
+        self.assertLessEqual({("Context", "src/host.rs", "production"), ("FakeHost", "src/testing/host.rs", "production")}, impls)
         self.assertTrue(seam["methods"])
 
     def test_every_integration_test_file_is_accounted_for(self):
