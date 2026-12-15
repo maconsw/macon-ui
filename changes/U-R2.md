@@ -976,6 +976,62 @@ nhiễm chế độ (không cờ: sạch). p95/p99 từng vòng trong log của 
 - Không lọc thì đuôi của lượt 2 xấu hơn: Flat p95 > +10 % ở 7/32 vòng và p99 ở 13/32 (vòng sạch: 2/24 và 7/24). Tiêu chí đã
   đăng ký chỉ dùng p50 của vòng sạch, nên kết luận không đổi.
 
+### Codex ur2-opt2-r1
+
+**#1, `NaN` và cờ `Node::touched`.** Đúng, và rộng hơn phát hiện: không chỉ panic ở bản debug. Quy tắc đã công bố
+(`invalidation.rs`): `NaN` không bằng chính nó nên **luôn** cho bit, ở mọi khung, theo hàng của trường trong
+`classify_state` (`scroll_offset`: `LAYOUT | PAINT`; `text_scroll_x`, `text_scroll_y`, `area_caret`: `PAINT`). Từ `4ac6ee1`
+(cờ `touched`), `commit_painted` tắt cờ vô điều kiện sau khi chép, nên từ khung thứ hai bản release **mất** bit đó. Sửa:
+cờ chỉ tắt khi state bằng bản vừa chép (`PartialEq`, cùng phép so với `seal_frame_bits`); bất biến "cờ tắt ⇒ state == mốc"
+giờ đúng cả với `NaN`.
+
+Đối chứng trên home1 (`ur2opt2r1-ctl2`, bản sao `git archive` cộng test, mỗi bản target riêng), test
+`runtime_tests::a_nan_state_carries_its_bits_in_every_frame`:
+
+| Bản | debug | release |
+|---|---|---|
+| `main` `7b10219` | `classify_state(s, s.clone())` với `NaN`: `LAYOUT \| PAINT` / `PAINT` đúng hàng | (không chạy) |
+| `9cec4cc` (nhánh, ngay trước cờ `touched`) | xanh | xanh |
+| `d46cfa9` (trước khi sửa) | đỏ: panic ở `debug_assert` của `seal_frame_bits` | đỏ: khung 1 `NONE`, cần `PAINT \| LAYOUT` |
+| bản sửa | xanh | xanh |
+
+`main` **chưa có** `seal_frame_bits` hay bit theo khung (U-R2 thêm chúng; ở đó `classify_state` chưa có người gọi), nên không so
+được "bit mỗi khung" với `main`: chỉ so được quy tắc của hàm. Đối chứng của hành vi theo khung là `9cec4cc`.
+
+Đường host → state `NaN` trong `UiApp`: **không có**. Đọc mọi nơi ghi trường số của state:
+
+- `scroll_offset`: `dispatch::scroll_to` bỏ `NaN` rồi kẹp; con lăn cần `change.is_finite()`; `tabs::scroll_to` và
+  `TabStrip::clamp_scroll` đưa `NaN` về 0; `scroll::sync_offsets` đưa `NaN` về 0 sau mỗi layout;
+- `text_scroll_x`, `text_scroll_y`: `frame_of` của hai loại ô lọc giá trị cũ không hữu hạn rồi kẹp; hoành độ đến từ
+  `CaretStops::from_parts`, nơi thay số đo không hữu hạn bằng giá trị trước đó;
+- `area_caret.goal_x`: hoành độ của `CaretStops` (hiệu hai số hữu hạn), hoặc cột cũ đã lọc `is_finite`;
+- viewport và tỉ lệ hỏng bị từ chối trước khi vào layout; `UiApp::runtime` chỉ cho mượn `&UiRuntime`.
+
+Test `invalidation_model::a_host_with_broken_measures_puts_no_nan_into_the_state`: bản đo chữ và bản đo con trỏ trả `NaN`,
++∞, −∞; con lăn và `Resized` mang số hỏng; state của mọi nút được kiểm sau **mỗi** sự kiện. Chỉ code trong crate dùng
+`state_mut` hay setter mới tạo được ca này, nên lỗi không lộ ra ở bản đã đẩy; sửa để bất biến không dựa vào lập luận đó.
+
+**#2, bảng opt2.** Xem "Bảng đầy đủ và dữ liệu thô".
+
+**#3, `PaintInput`.** `paint_tree` và `paint_trace` dựng nó qua `UiApp::paint_input`. Test
+`the_paint_trace_of_a_list_matches_the_drawn_frame` giữ nguyên, nhưng giờ hai đường luôn thiếu hay đủ nguồn **cùng nhau**,
+nên nó không còn bắt một nguồn bị quên: việc đó do các test vẽ (P01, P02 dưới đây).
+
+**#4, rustdoc.** `UiFrameStats::bit_counts` và tóm tắt của `invalidation.rs` liệt kê mọi nguồn trong `seal_invalidation`: thêm
+focus của cửa sổ, và khung vùng của `TextArea` (cuộn ngang, cuộn dọc, nhấp nháy).
+
+**Mutation** (`ur2opt2r1-mut1`, mã của `84a28f6`; bản gốc trước và sau: 80 + 1 xanh): 27/27 bị giết. Chạy lại nhóm cờ và mốc
+(M07, M14, M25, N01, N04, N07, N08, N17–N22) và lối tắt (O01–O10). N09 sửa mẫu theo `paint_input`. Mới:
+
+| Mutation | Test đỏ |
+|---|---|
+| N23 `commit_painted` tắt `touched` vô điều kiện | chỉ `a_nan_state_carries_its_bits_in_every_frame` |
+| P01 `paint_input` thiếu `with_row_texts` | 11 test, gồm `rows_that_appear_after_scrolling_are_drawn_with_the_host_widths`, `list_text_clip` |
+| P02 `paint_input` thiếu `with_text_frames` | 20 test (ô nhập: con trỏ, preedit, golden) |
+
+**Không đo lại ABBA.** Vòng lặp O(N) của `seal_frame_bits` và `classify` không đổi. Phép so thêm nằm ở `commit_painted`, một lần
+cho mỗi nút **có mục** (state đã đổi), cạnh lần chép đã có; cây không đổi không có mục nào.
+
 ## Chưa kiểm / giới hạn
 
 - **Bit chưa được dùng** để bỏ việc (U-R3); chưa có lan truyền (QĐ-3): con dời chỗ vì cha, anh em hay cuộn không có bit
@@ -1030,9 +1086,8 @@ nhiễm chế độ (không cờ: sạch). p95/p99 từng vòng trong log của 
 - `set_area_caret` ghi mục sau vẽ: ở mức `UiApp` chưa tìm được đường nào ghi khoá con trỏ sau vẽ khi state của ô **không**
   đổi lúc chốt bit (khoá chỉ đổi khi chữ, con trỏ, vùng chọn, preedit hay focus đổi: đều là state), nên bỏ lần ghi mục đó
   chỉ bị test mức runtime bắt (N04). Giữ vì hợp đồng "mọi lần ghi sau vẽ là mốc" không nên dựa vào lập luận đó.
-- `WidgetState` so bằng `PartialEq` dẫn xuất: một `f32` `NaN` trong state (ví dụ `AreaCaret::goal_x` nếu bản đo của host
-  trả `NaN`) làm state khác mốc mãi, nên ô mang `PAINT` và một lần chép mỗi khung (siêu tập, không sai). Chưa kiểm đường nào
-  đưa `NaN` vào đó; độ lệch cuộn thì khung luôn kẹp về giá trị hữu hạn.
+- `WidgetState` so bằng `PartialEq` dẫn xuất: một `f32` `NaN` trong state làm state khác mốc mãi, nên nút mang bit và một lần
+  chép mỗi khung (siêu tập, không sai). Đã kiểm: host không đưa được `NaN` vào state qua `UiApp` ("Codex ur2-opt2-r1").
 - Các commit sửa theo Codex u-r2-r5: gate đầy đủ (fmt, clippy, rustdoc `-D warnings`, `check_boundaries.py`, build
   examples, `cargo test --workspace`, không skip) chạy trên mã của `143c3b0` (commit sau chỉ sửa ghi chú này); mutation
   trên cùng mã. Các commit mã trung gian (`c09f411`, `f23f338`, `b2948a7`) không được kiểm riêng; `clippy -p macon-ui` và
