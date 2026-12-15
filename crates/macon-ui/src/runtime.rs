@@ -433,8 +433,10 @@ struct Node {
     bits: Invalidation,
     /// Khung bit (`UiRuntime::bits_frame`) mà `bits` thuộc về; khác khung hiện tại thì `bits` coi như rỗng.
     bits_frame: u64,
-    /// State của nút lúc khung trước được vẽ (`UiRuntime::seal_frame_bits`): mốc so của `classify_state`.
-    painted: WidgetState,
+    /// State của nút lúc khung trước được vẽ (`UiRuntime::seal_frame_bits`): mốc so của `classify_state`. `None`: mốc là
+    /// state mặc định (`UiRuntime::blank`; đời mới, chưa lần chép nào). Nằm ngoài nút (hộp, cấp ở lần chép đầu của đời)
+    /// để `Node` nhỏ: mọi lượt duyệt arena của đường dựng lại đụng ít bộ nhớ hơn.
+    painted: Option<Box<WidgetState>>,
     /// Nút đang có mục trong `UiRuntime::unpainted` (bật khi ghi mục, tắt khi `commit_painted`/`discard_painted` rút
     /// bộ đệm): mỗi nút tối đa một mục, dù state được ghi trước hay sau khi chốt bit.
     queued: bool,
@@ -489,6 +491,8 @@ pub struct UiRuntime {
     /// (`set_text_scroll_x`, `set_text_scroll_y`, `set_area_caret`; chúng ghi mục cả khi được gọi trước khi vẽ); mỗi nút
     /// tối đa một mục (`Node::queued`).
     unpainted: Vec<NodeId>,
+    /// `WidgetState::default()`: mốc "đã vẽ" của nút chưa có bản chụp (`Node::painted` là `None`). Không bao giờ đổi.
+    blank: WidgetState,
     /// Test: tổng số lần `commit_painted` chép state thành mốc (mỗi mục của `unpainted` một lần).
     #[cfg(test)]
     painted_copies: u64,
@@ -724,7 +728,7 @@ impl UiRuntime {
             pos,
             bits: FRESH,
             bits_frame: self.bits_frame,
-            painted: WidgetState::default(),
+            painted: None,
             queued: false,
         })
     }
@@ -787,8 +791,9 @@ impl UiRuntime {
                 continue;
             };
             let mut bits = env;
-            if n.state != n.painted {
-                bits |= classify_state(&n.painted, &n.state);
+            let painted = n.painted.as_deref().unwrap_or(&self.blank);
+            if n.state != *painted {
+                bits |= classify_state(painted, &n.state);
                 if !n.queued {
                     n.queued = true;
                     self.unpainted.push(node);
@@ -811,13 +816,17 @@ impl UiRuntime {
     ///
     /// Một lần chép mỗi mục (mỗi nút tối đa một mục). Cấp phát: `WidgetState` dùng `Clone` dẫn xuất, nên `clone_from` là
     /// bản mặc định (`*painted = state.clone()`), **không** dùng lại dung lượng của bản chụp cũ: mỗi lần chép một state có
-    /// state soạn thảo (`edit`, chứa chuỗi) cấp phát chuỗi mới.
+    /// state soạn thảo (`edit`, chứa chuỗi) cấp phát chuỗi mới. Lần chép đầu của một đời cấp thêm hộp của bản chụp
+    /// (`Node::painted`); các lần sau chép vào hộp đó.
     pub(crate) fn commit_painted(&mut self) {
         for node in self.unpainted.drain(..) {
             if let Some(n) = self.nodes.get_mut(node) {
                 debug_assert!(n.queued, "unpainted: mục trùng của {}", n.id);
                 n.queued = false;
-                n.painted.clone_from(&n.state);
+                match &mut n.painted {
+                    Some(painted) => (**painted).clone_from(&n.state),
+                    None => n.painted = Some(Box::new(n.state.clone())),
+                }
                 #[cfg(test)]
                 {
                     self.painted_copies += 1;
@@ -1722,6 +1731,15 @@ mod runtime_tests {
             rt.reconcile(&keyed_list(&refs)).unwrap();
             assert_eq!(rt.len(), 6, "vòng {round}: root + 5 con, không rò state");
         }
+    }
+
+    /// Bản chụp "đã vẽ" nằm ngoài nút (`Node::painted` là hộp), nên `Node` không mang hai `WidgetState`: mọi lượt duyệt
+    /// arena của đường dựng lại đụng ít bộ nhớ hơn. In cỡ để ghi chú đo dùng (`--nocapture`).
+    #[test]
+    fn a_node_holds_one_widget_state() {
+        let (node, state) = (size_of::<Node>(), size_of::<WidgetState>());
+        println!("size_of::<Node>() = {node}, size_of::<WidgetState>() = {state}");
+        assert!(node < 2 * state, "Node {node} B, WidgetState {state} B");
     }
 
     /// Cột các nhãn có khoá `(khoá, chữ)`.
