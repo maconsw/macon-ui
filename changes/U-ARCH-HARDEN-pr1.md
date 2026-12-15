@@ -31,3 +31,17 @@ vòng và cờ nhiễm của `changes/U-R2.md`, "Cách đo opt2".
 - **Bằng chứng tất định** (đo cùng lúc, không thay ngưỡng): `size_of`/`align_of` của các kiểu đã chuyển và của các kiểu chứa
   chúng; số lần cấp phát và số byte mỗi khung; số lệnh máy mức người dùng của từng bench nếu home1 cho đọc bộ đếm; cỡ mã máy.
 - Bộ phân tích: `changes/U-ARCH-HARDEN-pr1/parse.py` (kiểm lỗi dữ liệu, test ở `test_parse.py`).
+
+### Bổ sung sau phần đo đầu tiên, trước khi tính chênh A so với B
+
+Phần `l1p1` (8 vòng) đã chạy; mới xem số vòng sạch và chênh giữa hai lần chạy **cùng bản**, chưa tính B / A. Riêng bản in thô
+của A1 và một phần B1 trong phần bị loại `l1p0` đã được đọc khi tìm lỗi của `parse.py`.
+
+- Phần `l1p0` bị loại: chờ tải quá 30 phút trước B1 của vòng 0 (tải 2,39 do việc khác trên home1), chưa xong vòng nào.
+- Vòng sạch ở `l1p1`: `rebuild_frame_bench` 4/8, `bench_list_frames` 4/8, `paint_and_state_lookup_bench` **1/8** (nhiễm chế độ
+  7/8). Ở 5 vòng không nhiễm tải, hai lần chạy cùng bản của `paint_fn` chênh tới 4,4 % (Flat) và 5,3 % (Keyed), của
+  `Keyed paint` có trung vị 4,8 %.
+- **Kết thúc một lượt**: khi `rebuild_frame_bench` và `bench_list_frames` đều có ≥ 24 vòng sạch, hoặc sau 6 phần không bị loại.
+  Bench nào chưa đủ 24 vòng sạch thì được ghi là **chưa đủ dữ liệu để kết luận**, không phải "đạt", kèm số đã có và bằng
+  chứng tất định.
+- Ngưỡng +2 %, hai cờ nhiễm, số vòng sạch yêu cầu và tiêu chí phân giải giữ nguyên.
