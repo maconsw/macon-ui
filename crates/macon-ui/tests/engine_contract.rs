@@ -175,12 +175,18 @@ fn rect_primitive_builders() {
     assert_eq!(plain.fill, Color::WHITE);
     assert_eq!(plain.corner_radius, 0.0);
     assert!(plain.border.is_none());
+    // Gradient và bóng (WP-GRAD, WP-SHADOW) chỉ có khi gọi `with_*`: `new` để trống. macon-ui không gọi các
+    // `with_*` đó, và `testing::dump_display_list` không in các trường này.
+    assert!(plain.paint.is_none());
+    assert!(plain.shadow.is_none());
+    assert!(plain.inner_shadow.is_none());
 
     let styled = plain.clone().rounded(6.0).bordered(2.0, Color::BLACK);
     assert_eq!(styled.corner_radius, 6.0);
     let border = styled.border.expect("có viền");
     assert_eq!(border.width, 2.0);
     assert_eq!(border.color, Color::BLACK);
+    assert!(styled.paint.is_none() && styled.shadow.is_none() && styled.inner_shadow.is_none());
     // `RectPrimitive` là `Clone` (không còn `Copy` từ WP-GRAD): hàm dựng nhận giá trị, bản gốc đã clone
     // không đổi.
     assert!(plain.border.is_none());
