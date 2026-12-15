@@ -191,6 +191,9 @@
 //! của mọi `TabBar` và B là tổng số byte chữ được so (`Label.text`, `Button.label`, `value` của `TextInput`, cùng Bₜ); chỉ khi độ dài chữ
 //! mỗi node và số tab mỗi thanh bị chặn thì mới là O(N) theo số node. Số đo thật ở
 //! `docs/research/ui-invalidation.md` (chưa có kịch bản `TabBar`).
+//!
+//! Cặp **không đổi** của nhãn, nút và vùng chứa đi lối tắt (`unchanged_common`): cùng các phép so, cùng bậc chi phí, nhưng
+//! không dựng dữ kiện loại cho từng bên. Cặp có thay đổi trả thêm phần lối tắt đã so trước khi thấy khác.
 
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
 use crate::layouts::LayoutProps;
@@ -849,7 +852,67 @@ fn same_child_keys<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> bool {
 /// khác: state và cây con cũ bị bỏ nên so thuộc tính không còn nghĩa.
 ///
 /// Người gọi: bước áp của `reconcile` (`UiRuntime::apply`), cho mỗi node giữ đời.
+///
+/// Cặp không đổi thuộc các loại hay gặp nhất đi lối tắt [`unchanged_common`] (không dựng `KindFacts`); mọi cặp khác đi
+/// đường đầy đủ [`classify_fields`]. Kết quả luôn là của `classify_fields`: lối tắt chỉ trả `NONE` khi chứng minh
+/// được `classify_fields` cũng trả `NONE` (bất biến ở [`unchanged_common`], `debug_assert` ở đây).
 pub(crate) fn classify<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> Invalidation {
+    if unchanged_common(old, new) {
+        debug_assert_eq!(
+            classify_fields(old, new),
+            Invalidation::NONE,
+            "lối tắt của classify trả NONE cho cặp có thay đổi"
+        );
+        return Invalidation::NONE;
+    }
+    classify_fields(old, new)
+}
+
+/// Lối tắt của [`classify`] cho cặp **không đổi** thuộc các loại hay gặp nhất: nhãn, nút và vùng chứa không có dữ kiện
+/// riêng (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`, `List`).
+///
+/// **Bất biến:** `true` ⇒ `classify_fields(old, new) == NONE`. Lối tắt so **đúng** các giá trị mà `classify_fields`
+/// so cho hai loại đó, bằng cùng phép `==`: cùng biến thể (nên cùng `tag`); chữ của nhãn, hay nhãn và `on_press`
+/// có/không của nút (`KindFacts::text`, `KindFacts::pressable`; mọi ô khác của `KindFacts` là `None` ở cả hai bên);
+/// dãy khoá con ([`same_child_keys`]); cờ padding tường minh; cả [`LayoutProps`] và cả [`StyleProps`] (`==` dẫn xuất
+/// là hội của `==` từng trường, đúng phủ định của phép `!=` từng trường ở [`classify_layout`], [`classify_style`]);
+/// `InteractionProps` không cho bit nào. Một `f32` là `NaN` làm `==` sai, nên cặp đó đi đường đầy đủ (và nhận bit như
+/// trước).
+///
+/// Sai an toàn: loại khác (canvas, ô nhập, thanh tab, hàng danh sách...), hay bất kỳ giá trị nào khác, thì `false`, và
+/// `classify` đi đường đầy đủ. Lối tắt chỉ bỏ việc, không đổi kết quả. Trường mới của `LayoutProps`/`StyleProps` tự vào
+/// phép `==` dẫn xuất (chặt hơn, vẫn an toàn); biến thể mới của `ElementKind` rơi vào nhánh `_` (đường đầy đủ, nơi
+/// `match` đầy đủ buộc phải phân loại nó).
+fn unchanged_common<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> bool {
+    let kind_same = match (old.kind(), new.kind()) {
+        (ElementKind::Label { text: a }, ElementKind::Label { text: b }) => a == b,
+        (
+            ElementKind::Button {
+                label: a,
+                on_press: pa,
+            },
+            ElementKind::Button {
+                label: b,
+                on_press: pb,
+            },
+        ) => a == b && pa.is_some() == pb.is_some(),
+        (ElementKind::Panel, ElementKind::Panel)
+        | (ElementKind::Row, ElementKind::Row)
+        | (ElementKind::Column, ElementKind::Column)
+        | (ElementKind::Stack, ElementKind::Stack)
+        | (ElementKind::ScrollView, ElementKind::ScrollView)
+        | (ElementKind::List, ElementKind::List) => true,
+        _ => false,
+    };
+    kind_same
+        && old.has_explicit_padding() == new.has_explicit_padding()
+        && old.layout_props() == new.layout_props()
+        && old.style_props() == new.style_props()
+        && same_child_keys(old, new)
+}
+
+/// Đường đầy đủ của [`classify`]: phân loại từng phần (loại, dãy khoá con, padding, layout, kiểu dáng, tương tác).
+fn classify_fields<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> Invalidation {
     if old.tag() != new.tag() {
         return Invalidation::STRUCTURE;
     }
@@ -2394,6 +2457,68 @@ mod tests {
         }
         for s in samples() {
             assert_eq!(classify(&s, &s.clone()), NONE, "{}", s.tag());
+        }
+    }
+
+    /// Lối tắt `unchanged_common` so với đường đầy đủ `classify_fields` (oracle): trên mọi hàng của bảng (hai chiều,
+    /// và mỗi bên với bản sao của nó), mọi cặp biến thể và các ca `NaN`, lối tắt chỉ trả `true` khi đường đầy đủ trả
+    /// `NONE`, và `classify` luôn bằng đường đầy đủ. Bảng có một hàng cho mỗi trường (`table_covers_every_field`), nên
+    /// lối tắt bỏ sót một trường mà nó phải so (chữ, `on_press`, khoá con, padding, layout, kiểu dáng) thì đỏ ở đây.
+    #[test]
+    fn the_shortcut_agrees_with_the_full_classification() {
+        let check = |old: &El, new: &El, what: &str| {
+            let full = classify_fields(old, new);
+            if unchanged_common(old, new) {
+                assert_eq!(full, NONE, "lối tắt nhận {what} là không đổi");
+            }
+            assert_eq!(classify(old, new), full, "{what}");
+        };
+        let mut pairs = Vec::new();
+        for r in all_rows() {
+            pairs.push((r.old.clone(), r.new.clone(), r.field));
+            pairs.push((r.new.clone(), r.old.clone(), r.field));
+            pairs.push((r.old.clone(), r.old, r.field));
+            pairs.push((r.new.clone(), r.new, r.field));
+        }
+        for a in samples() {
+            for b in samples() {
+                pairs.push((a.clone(), b, "biến thể"));
+            }
+        }
+        pairs.push((
+            El::column(vec![]).gap(f32::NAN),
+            El::column(vec![]).gap(f32::NAN),
+            "NaN layout",
+        ));
+        pairs.push((
+            El::label("x").radius(f32::NAN),
+            El::label("x").radius(f32::NAN),
+            "NaN kiểu dáng",
+        ));
+        let mut taken = 0;
+        for (old, new, what) in &pairs {
+            check(old, new, what);
+            taken += usize::from(unchanged_common(old, new));
+        }
+        assert!(taken > 0, "lối tắt không được dùng lần nào");
+        // Lối tắt được dùng cho cặp không đổi của đúng tám loại nó nhận (nếu không, `classify` đúng nhưng mất lợi).
+        let common = [
+            "label",
+            "button",
+            "panel",
+            "row",
+            "column",
+            "stack",
+            "scroll_view",
+            "list",
+        ];
+        for s in samples() {
+            assert_eq!(
+                unchanged_common(&s, &s.clone()),
+                common.contains(&s.tag()),
+                "{}",
+                s.tag()
+            );
         }
     }
 
