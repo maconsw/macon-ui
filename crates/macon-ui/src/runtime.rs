@@ -1766,6 +1766,72 @@ mod runtime_tests {
         assert!(node < 2 * state, "Node {node} B, WidgetState {state} B");
     }
 
+    /// Mọi đường ghi `WidgetState` bật `Node::touched` (chốt bit chỉ so state của nút có cờ): sau một lần chốt mốc, ghi
+    /// qua từng đường làm khung kế mang bit trên đúng nút đó, và khung sau nữa (mốc đã chép) không mang bit. Gồm
+    /// `set_hover_part` trên nút **vẫn** hover từ khung trước (con trỏ sang tab khác của cùng thanh, `commit_hover`):
+    /// đường đó không qua `node_mut`, nên chỉ cờ do chính nó bật báo state đổi.
+    #[test]
+    fn every_state_write_reaches_the_next_seal() {
+        use crate::text_edit::TextEditState;
+        use crate::widgets::text_area::AreaCaret;
+        type Write = fn(&mut UiRuntime, &WidgetId);
+        let writes: [(&str, Write); 10] = [
+            ("state_mut", |rt, id| {
+                rt.state_mut(id).expect("có state").pressed = true;
+            }),
+            ("set_focus", |rt, id| {
+                assert!(rt.set_focus(Some(id.clone())))
+            }),
+            ("set_hover", |rt, id| {
+                assert!(rt.set_hover(Some(id.clone())))
+            }),
+            ("set_hover_part", |rt, _| {
+                assert!(rt.set_hover_part(Some(1)))
+            }),
+            ("set_scroll_offset", |rt, id| {
+                assert!(rt.set_scroll_offset(id, 5.0));
+            }),
+            ("set_edit", |rt, id| {
+                assert!(rt.set_edit(id, Some(TextEditState::new("a"))));
+            }),
+            ("set_active_item", |rt, id| {
+                assert!(rt.set_active_item(id, Some(Key::new("x"))));
+            }),
+            ("set_text_scroll_x", |rt, id| {
+                assert!(rt.set_text_scroll_x(id, 5.0));
+            }),
+            ("set_text_scroll_y", |rt, id| {
+                assert!(rt.set_text_scroll_y(id, 5.0));
+            }),
+            ("set_area_caret", |rt, id| {
+                assert!(rt.set_area_caret(id, AreaCaret::default().with_revealed_for_test()));
+            }),
+        ];
+        let id = pos(0);
+        let seal = |rt: &mut UiRuntime| {
+            rt.begin_frame_bits();
+            rt.seal_frame_bits(Invalidation::NONE, false);
+            let bits = bits_of(rt, &id);
+            rt.commit_painted();
+            bits
+        };
+        for (name, write) in writes {
+            let mut rt = UiRuntime::new();
+            rt.reconcile(&El::column(vec![El::scroll_view(vec![])]))
+                .unwrap();
+            if name == "set_hover_part" {
+                // Nút đã hover từ khung trước: mốc có `hovered`.
+                assert!(rt.set_hover(Some(id.clone())));
+            }
+            rt.seal_frame_bits(FRESH, true);
+            rt.commit_painted();
+            assert_eq!(seal(&mut rt), Invalidation::NONE, "{name}: mở đầu");
+            write(&mut rt, &id);
+            assert_ne!(seal(&mut rt), Invalidation::NONE, "{name}: ghi");
+            assert_eq!(seal(&mut rt), Invalidation::NONE, "{name}: mốc đã chép");
+        }
+    }
+
     /// Cột các nhãn có khoá `(khoá, chữ)`.
     fn keyed_labels(items: &[(&str, &str)]) -> El {
         El::column(
