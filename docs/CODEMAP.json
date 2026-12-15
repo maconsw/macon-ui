@@ -1149,7 +1149,7 @@
       ],
       "depends_on": [
         "id",
-        "layouts",
+        "layout_types",
         "themes",
         "widgets"
       ],
@@ -2365,6 +2365,7 @@
     {
       "api": [],
       "depends_on": [
+        "layout_types",
         "layouts",
         "themes"
       ],
@@ -2382,29 +2383,29 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 114,
+          "line": 115,
           "methods": [
             {
               "class": "production",
-              "line": 117,
+              "line": 118,
               "name": "glyph",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 136,
+              "line": 137,
               "name": "label",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 157,
+              "line": 158,
               "name": "paint",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 175,
+              "line": 176,
               "name": "paint_scaled",
               "vis": "pub"
             }
@@ -2835,7 +2836,7 @@
       ],
       "depends_on": [
         "components",
-        "layouts",
+        "layout_types",
         "runtime",
         "widgets"
       ],
@@ -3122,7 +3123,159 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 37,
+          "line": 28,
+          "name": "Insets",
+          "path": "src/layout_types.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "struct",
+          "line": 109,
+          "name": "LayoutProps",
+          "path": "src/layout_types.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "enum",
+          "line": 77,
+          "name": "Align",
+          "path": "src/layout_types.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "enum",
+          "line": 92,
+          "name": "Justify",
+          "path": "src/layout_types.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "enum",
+          "line": 16,
+          "name": "Length",
+          "path": "src/layout_types.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "fn",
+          "line": 167,
+          "name": "intersect",
+          "path": "src/layout_types.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "fn",
+          "line": 151,
+          "name": "sane",
+          "path": "src/layout_types.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "const",
+          "line": 147,
+          "name": "MAX_DIMENSION",
+          "path": "src/layout_types.rs",
+          "vis": "pub"
+        }
+      ],
+      "depends_on": [],
+      "doc": "Kiểu thuộc tính layout ([`Length`], [`Insets`], [`Align`], [`Justify`], [`LayoutProps`]), trần kích thước [`MAX_DIMENSION`] và phép giao hình chữ nhật [`intersect`]: module lá, mọi tầng dùng được.",
+      "files": [
+        {
+          "class": "production",
+          "declared": true,
+          "doc": "Kiểu thuộc tính layout ([`Length`], [`Insets`], [`Align`], [`Justify`], [`LayoutProps`]), trần kích thước [`MAX_DIMENSION`] và phép giao hình chữ nhật [`intersect`]: module lá, mọi tầng dùng được.",
+          "path": "src/layout_types.rs",
+          "tests": 0
+        }
+      ],
+      "methods": [
+        {
+          "class": "production",
+          "impl": "inherent",
+          "line": 39,
+          "methods": [
+            {
+              "class": "production",
+              "line": 44,
+              "name": "all",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 49,
+              "name": "symmetric",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 54,
+              "name": "new",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 64,
+              "name": "horizontal",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 69,
+              "name": "vertical",
+              "vis": "pub(crate)"
+            }
+          ],
+          "path": "src/layout_types.rs",
+          "trait": null,
+          "type": "Insets"
+        },
+        {
+          "class": "production",
+          "impl": "trait",
+          "line": 128,
+          "methods": [
+            {
+              "class": "production",
+              "line": 129,
+              "name": "default",
+              "vis": ""
+            }
+          ],
+          "path": "src/layout_types.rs",
+          "trait": "Default",
+          "type": "LayoutProps"
+        }
+      ],
+      "name": "layout_types",
+      "reexported_at_crate_root": [],
+      "root": "src/layout_types.rs",
+      "tests": {
+        "integration": [],
+        "unit": 0
+      },
+      "used_by": [
+        "components",
+        "icons",
+        "invalidation",
+        "layouts",
+        "styles"
+      ],
+      "visibility": "private"
+    },
+    {
+      "api": [
+        {
+          "class": "production",
+          "kind": "struct",
+          "line": 41,
           "name": "FixedAdvanceMeasure",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -3130,15 +3283,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 146,
-          "name": "Insets",
-          "path": "src/layouts.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
-          "kind": "struct",
-          "line": 435,
+          "line": 305,
           "name": "LayoutInput",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -3146,7 +3291,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 345,
+          "line": 215,
           "name": "LayoutNode",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -3154,15 +3299,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 227,
-          "name": "LayoutProps",
-          "path": "src/layouts.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
-          "kind": "struct",
-          "line": 394,
+          "line": 264,
           "name": "LayoutTree",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -3170,7 +3307,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 267,
+          "line": 137,
           "name": "ScrollInfo",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -3178,39 +3315,15 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 195,
-          "name": "Align",
-          "path": "src/layouts.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
-          "kind": "enum",
-          "line": 210,
-          "name": "Justify",
-          "path": "src/layouts.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
-          "kind": "enum",
-          "line": 458,
+          "line": 328,
           "name": "LayoutError",
           "path": "src/layouts.rs",
           "vis": "pub"
         },
         {
           "class": "production",
-          "kind": "enum",
-          "line": 134,
-          "name": "Length",
-          "path": "src/layouts.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
           "kind": "trait",
-          "line": 23,
+          "line": 27,
           "name": "TextMeasure",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -3218,7 +3331,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 1034,
+          "line": 864,
           "name": "layout",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -3226,15 +3339,55 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 495,
+          "line": 365,
           "name": "snap_to_pixel",
           "path": "src/layouts.rs",
           "vis": "pub"
         },
         {
           "class": "production",
-          "kind": "const",
-          "line": 507,
+          "kind": "use",
+          "line": 19,
+          "name": "Align",
+          "path": "src/layouts.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 19,
+          "name": "Insets",
+          "path": "src/layouts.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 19,
+          "name": "Justify",
+          "path": "src/layouts.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 19,
+          "name": "LayoutProps",
+          "path": "src/layouts.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 19,
+          "name": "Length",
+          "path": "src/layouts.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 19,
           "name": "MAX_DIMENSION",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -3243,6 +3396,7 @@
       "depends_on": [
         "components",
         "id",
+        "layout_types",
         "runtime",
         "themes",
         "widgets"
@@ -3261,11 +3415,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 41,
+          "line": 45,
           "methods": [
             {
               "class": "production",
-              "line": 43,
+              "line": 47,
               "name": "new",
               "vis": "pub"
             }
@@ -3277,39 +3431,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 157,
+          "line": 241,
           "methods": [
             {
               "class": "production",
-              "line": 162,
-              "name": "all",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 167,
-              "name": "symmetric",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 172,
-              "name": "new",
-              "vis": "pub"
-            }
-          ],
-          "path": "src/layouts.rs",
-          "trait": null,
-          "type": "Insets"
-        },
-        {
-          "class": "production",
-          "impl": "inherent",
-          "line": 371,
-          "methods": [
-            {
-              "class": "production",
-              "line": 375,
+              "line": 245,
               "name": "new",
               "vis": "pub"
             }
@@ -3321,35 +3447,35 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 399,
+          "line": 269,
           "methods": [
             {
               "class": "production",
-              "line": 402,
+              "line": 272,
               "name": "from_nodes",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 412,
+              "line": 282,
               "name": "nodes",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 417,
+              "line": 287,
               "name": "get",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 422,
+              "line": 292,
               "name": "len",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 427,
+              "line": 297,
               "name": "is_empty",
               "vis": "pub"
             }
@@ -3361,11 +3487,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 444,
+          "line": 314,
           "methods": [
             {
               "class": "production",
-              "line": 446,
+              "line": 316,
               "name": "new",
               "vis": "pub"
             }
@@ -3377,11 +3503,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 48,
+          "line": 52,
           "methods": [
             {
               "class": "production",
-              "line": 50,
+              "line": 54,
               "name": "default",
               "vis": ""
             }
@@ -3393,11 +3519,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 93,
+          "line": 97,
           "methods": [
             {
               "class": "production",
-              "line": 94,
+              "line": 98,
               "name": "measure",
               "vis": ""
             }
@@ -3409,27 +3535,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 246,
+          "line": 335,
           "methods": [
             {
               "class": "production",
-              "line": 247,
-              "name": "default",
-              "vis": ""
-            }
-          ],
-          "path": "src/layouts.rs",
-          "trait": "Default",
-          "type": "LayoutProps"
-        },
-        {
-          "class": "production",
-          "impl": "trait",
-          "line": 465,
-          "methods": [
-            {
-              "class": "production",
-              "line": 466,
+              "line": 336,
               "name": "fmt",
               "vis": ""
             }
@@ -3441,11 +3551,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 478,
+          "line": 348,
           "methods": [
             {
               "class": "production",
-              "line": 479,
+              "line": 349,
               "name": "source",
               "vis": ""
             }
@@ -3457,11 +3567,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 487,
+          "line": 357,
           "methods": [
             {
               "class": "production",
-              "line": 488,
+              "line": 358,
               "name": "from",
               "vis": ""
             }
@@ -3661,12 +3771,9 @@
       },
       "used_by": [
         "app",
-        "components",
         "dispatch",
         "icons",
-        "invalidation",
         "paint",
-        "styles",
         "testing",
         "widgets"
       ],
@@ -4797,7 +4904,7 @@
         }
       ],
       "depends_on": [
-        "layouts"
+        "layout_types"
       ],
       "doc": "Typed style API, design tokens (màu, typography, spacing, radius).",
       "files": [
@@ -7905,7 +8012,7 @@
         },
         {
           "class": "production",
-          "line": 93,
+          "line": 97,
           "path": "src/layouts.rs",
           "type": "FixedAdvanceMeasure"
         },
@@ -7916,10 +8023,10 @@
           "type": "FakeHost"
         }
       ],
-      "line": 23,
+      "line": 27,
       "methods": [
         {
-          "line": 25,
+          "line": 29,
           "name": "measure"
         }
       ],

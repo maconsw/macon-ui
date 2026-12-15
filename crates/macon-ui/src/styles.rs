@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use crate::engine::display_list::{ClipShape, DisplayList, Primitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::engine::text::{MAX_FONT_DP, Span, TextStyle};
-use crate::layouts::intersect;
+use crate::layout_types::intersect;
 
 /// Experimental: Tỉ lệ tương phản tối thiểu WCAG 2.x mức AA cho chữ thường.
 pub const WCAG_AA_NORMAL_TEXT: f32 = 4.5;

@@ -26,7 +26,8 @@
 use crate::engine::display_list::{DisplayList, RectPrimitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::engine::text::TextStyle;
-use crate::layouts::{MAX_DIMENSION, TextMeasure};
+use crate::layout_types::MAX_DIMENSION;
+use crate::layouts::TextMeasure;
 use crate::themes::Theme;
 
 /// Bề dày nét vẽ bằng hình chữ nhật (dp), trước khi làm tròn thành pixel vật lý.

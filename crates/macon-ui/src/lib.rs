@@ -13,6 +13,7 @@ pub mod invalidation;
 #[cfg(test)]
 mod invalidation_model;
 mod keyboard;
+mod layout_types;
 pub mod layouts;
 pub mod paint;
 mod retained;

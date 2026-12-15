@@ -197,7 +197,7 @@
 //! không dựng dữ kiện loại cho từng bên. Cặp có thay đổi trả thêm phần lối tắt đã so trước khi thấy khác.
 
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
-use crate::layouts::LayoutProps;
+use crate::layout_types::LayoutProps;
 use crate::runtime::WidgetState;
 use crate::widgets::canvas::Canvas;
 use crate::widgets::list::{ListEntry, ListHeader, ListItem};

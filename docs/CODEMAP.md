@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 21 module cấp cao, 41 tệp nguồn, 10 widget, 7 seam (trait), 426 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 22 module cấp cao, 42 tệp nguồn, 10 widget, 7 seam (trait), 426 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -56,6 +56,7 @@ Sinh cùng lúc và từ cùng mô hình dữ liệu với tệp này; khoá s�
 - [`invalidation`](#invalidation): `pub mod`
 - [`invalidation_model`](#invalidation_model): `mod` (nội bộ)
 - [`keyboard`](#keyboard): `mod` (nội bộ)
+- [`layout_types`](#layout_types): `mod` (nội bộ)
 - [`layouts`](#layouts): `pub mod`
 - [`paint`](#paint): `pub mod`
 - [`retained`](#retained): `mod` (nội bộ)
@@ -99,9 +100,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `RowMeasure` (`widgets`, `src/widgets/list.rs:1018`, `pub(crate)`)
   - `fn`: `with_stops` L1020, `run_width` L1029, `head_width` L1033
   - Cài đặt: `Measuring` (`src/widgets/list.rs:1043`), `Reading` (`src/widgets/list.rs:1067`)
-- `TextMeasure` (`layouts`, `src/layouts.rs:23`, `pub`)
-  - `fn`: `measure` L25
-  - Cài đặt: `Context` (`src/app.rs:151`), `UiHost + '_` (`src/app.rs:159`), `TextSystem` (`src/app.rs:165`), `HostMeasure` (`src/app.rs:561`), `FixedAdvanceMeasure` (`src/layouts.rs:93`), `FakeHost` (`src/testing/host.rs:218`)
+- `TextMeasure` (`layouts`, `src/layouts.rs:27`, `pub`)
+  - `fn`: `measure` L29
+  - Cài đặt: `Context` (`src/app.rs:151`), `UiHost + '_` (`src/app.rs:159`), `TextSystem` (`src/app.rs:165`), `HostMeasure` (`src/app.rs:561`), `FixedAdvanceMeasure` (`src/layouts.rs:97`), `FakeHost` (`src/testing/host.rs:218`)
 - `Ui` (`runtime`, `src/runtime.rs:345`, `pub`)
   - `fn`: `update` L350, `view` L353, `theme` L356, `on_message` L361, `on_key` L377, `on_platform_event` L393
   - Cài đặt: `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:417`) (test-only), `Flaky` (`src/invalidation_model.rs:1854`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2326`) (test-only), `Field` (`src/invalidation_model.rs:2404`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2514`) (test-only), `Note` (`src/invalidation_model.rs:2644`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:363`) (test-only)
@@ -221,7 +222,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ElementKind` (`src/components.rs:174`): `tag` L176
   - `KeyCapture` (`src/components.rs:221`): `with_tab` L244, `with_escape` L251, `with_arrows` L258, `with_enter` L265, `with_page_keys` L272, `with_home_end` L279, `holds` L286
   - `Element` (`src/components.rs:353`): `new` L355, `label` L375, `button` L380, `panel` L390, `row` L397, `column` L402, `stack` L407, `scroll_view` L423, `with_key` L429, `with_child` L436, `key` L442, `kind` L447, `tag` L452, `children` L457, `width` L463, `height` L470, `fill` L480, `padding` L489, `gap` L497, `align` L504, `justify` L511, `min_size` L518, `max_size` L525, `layout_props` L538, `focusable` L553, `key_capture` L560, `cursor_icon` L568, `interaction_props` L574, `text_role` L614, `color` L621, `surface` L628, `border` L635, `radius` L642, `tone` L649, `wrap` L656, `disabled` L664, `style_props` L677
-- Phụ thuộc: `id`, `layouts`, `themes`, `widgets`
+- Phụ thuộc: `id`, `layout_types`, `themes`, `widgets`
 - Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `runtime`, `themes`, `widgets`
 - Test đơn vị trong module (`#[test]`): 10
 - Test tích hợp (`tests/`):
@@ -301,8 +302,8 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Tệp: `src/icons.rs`
 - API (mục `pub` cấp tệp gốc `src/icons.rs`): (không có)
 - Phương thức (`impl Type`):
-  - `Icon` (`src/icons.rs:114`): `glyph` L117, `label` L136, `paint` L157, `paint_scaled` L175
-- Phụ thuộc: `layouts`, `themes`
+  - `Icon` (`src/icons.rs:115`): `glyph` L118, `label` L137, `paint` L158, `paint_scaled` L176
+- Phụ thuộc: `layout_types`, `layouts`, `themes`
 - Được dùng bởi: `widgets`
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
@@ -378,7 +379,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `BitOr for Invalidation` (`src/invalidation.rs:256`): `bitor`
   - `BitOrAssign for Invalidation` (`src/invalidation.rs:264`): `bitor_assign`
   - `fmt::Debug for Invalidation` (`src/invalidation.rs:270`): `fmt`
-- Phụ thuộc: `components`, `layouts`, `runtime`, `widgets`
+- Phụ thuộc: `components`, `layout_types`, `runtime`, `widgets`
 - Được dùng bởi: `app`, `runtime`
 - Test đơn vị trong module (`#[test]`): 22
 - Test tích hợp (`tests/`):
@@ -411,32 +412,49 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 16
 - Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
 
+## layout_types
+
+- Hiển thị: `mod` (nội bộ)
+- Trách nhiệm: Kiểu thuộc tính layout ([`Length`], [`Insets`], [`Align`], [`Justify`], [`LayoutProps`]), trần kích thước [`MAX_DIMENSION`] và phép giao hình chữ nhật [`intersect`]: module lá, mọi tầng dùng được.
+- Tệp: `src/layout_types.rs`
+- API (mục `pub` cấp tệp gốc `src/layout_types.rs`):
+  - struct: `Insets` L28, `LayoutProps` L109
+  - enum: `Align` L77, `Justify` L92, `Length` L16
+  - fn: `intersect` L167, `sane` L151
+  - const: `MAX_DIMENSION` L147
+- Phương thức (`impl Type`):
+  - `Insets` (`src/layout_types.rs:39`): `all` L44, `symmetric` L49, `new` L54, `horizontal` L64, `vertical` L69
+- `impl Trait for Type`:
+  - `Default for LayoutProps` (`src/layout_types.rs:128`): `default`
+- Phụ thuộc: (không module nào trong crate)
+- Được dùng bởi: `components`, `icons`, `invalidation`, `layouts`, `styles`
+- Test đơn vị trong module (`#[test]`): 0
+- Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
+
 ## layouts
 
 - Hiển thị: `pub mod`
 - Trách nhiệm: Layout cấp cao dựng trên layout của engine (Split, Dock, Responsive...).
 - Tệp: `src/layouts.rs`
 - API (mục `pub` cấp tệp gốc `src/layouts.rs`):
-  - struct: `FixedAdvanceMeasure` L37, `Insets` L146, `LayoutInput` L435, `LayoutNode` L345, `LayoutProps` L227, `LayoutTree` L394, `ScrollInfo` L267
-  - enum: `Align` L195, `Justify` L210, `LayoutError` L458, `Length` L134
-  - trait: `TextMeasure` L23
-  - fn: `layout` L1034, `snap_to_pixel` L495
-  - const: `MAX_DIMENSION` L507
+  - struct: `FixedAdvanceMeasure` L41, `LayoutInput` L305, `LayoutNode` L215, `LayoutTree` L264, `ScrollInfo` L137
+  - enum: `LayoutError` L328
+  - trait: `TextMeasure` L27
+  - fn: `layout` L864, `snap_to_pixel` L365
+  - `pub use`: `Align` L19, `Insets` L19, `Justify` L19, `LayoutProps` L19, `Length` L19, `MAX_DIMENSION` L19
 - Phương thức (`impl Type`):
-  - `FixedAdvanceMeasure` (`src/layouts.rs:41`): `new` L43
-  - `Insets` (`src/layouts.rs:157`): `all` L162, `symmetric` L167, `new` L172
-  - `LayoutNode` (`src/layouts.rs:371`): `new` L375
-  - `LayoutTree` (`src/layouts.rs:399`): `from_nodes` L402, `nodes` L412, `get` L417, `len` L422, `is_empty` L427
-  - `LayoutInput` (`src/layouts.rs:444`): `new` L446
+  - `FixedAdvanceMeasure` (`src/layouts.rs:45`): `new` L47
+  - `LayoutNode` (`src/layouts.rs:241`): `new` L245
+  - `LayoutTree` (`src/layouts.rs:269`): `from_nodes` L272, `nodes` L282, `get` L287, `len` L292, `is_empty` L297
+  - `LayoutInput` (`src/layouts.rs:314`): `new` L316
 - `impl Trait for Type`:
-  - `Default for FixedAdvanceMeasure` (`src/layouts.rs:48`): `default`
-  - `TextMeasure for FixedAdvanceMeasure` (`src/layouts.rs:93`): `measure`
-  - `Default for LayoutProps` (`src/layouts.rs:246`): `default`
-  - `fmt::Display for LayoutError` (`src/layouts.rs:465`): `fmt`
-  - `std::error::Error for LayoutError` (`src/layouts.rs:478`): `source`
-  - `From<ReconcileError> for LayoutError` (`src/layouts.rs:487`): `from`
-- Phụ thuộc: `components`, `id`, `runtime`, `themes`, `widgets`
-- Được dùng bởi: `app`, `components`, `dispatch`, `icons`, `invalidation`, `paint`, `styles`, `testing`, `widgets`
+  - `Default for FixedAdvanceMeasure` (`src/layouts.rs:52`): `default`
+  - `TextMeasure for FixedAdvanceMeasure` (`src/layouts.rs:97`): `measure`
+  - `fmt::Display for LayoutError` (`src/layouts.rs:335`): `fmt`
+  - `std::error::Error for LayoutError` (`src/layouts.rs:348`): `source`
+  - `From<ReconcileError> for LayoutError` (`src/layouts.rs:357`): `from`
+- Phụ thuộc: `components`, `id`, `layout_types`, `runtime`, `themes`, `widgets`
+- Được dùng bởi: `app`, `dispatch`, `icons`, `paint`, `testing`, `widgets`
 - Test đơn vị trong module (`#[test]`): 19
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
@@ -631,7 +649,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - const: `WCAG_AA_NON_TEXT` L21, `WCAG_AA_NORMAL_TEXT` L17
 - Phương thức (`impl Type`):
   - `ContrastIssue` (`src/styles.rs:139`): `new` L141
-- Phụ thuộc: `layouts`
+- Phụ thuộc: `layout_types`
 - Được dùng bởi: `themes`
 - Test đơn vị trong module (`#[test]`): 57
 - Test tích hợp (`tests/`):
