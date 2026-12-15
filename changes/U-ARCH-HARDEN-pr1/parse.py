@@ -82,7 +82,8 @@ def rows_of_log(luot, phan, path):
             rows.append(row)
             row = None
         else:
-            if m := re.match(r"(Flat|Keyed)\t(\w+)\tp50=([\d.]+) ms\tp95=([\d.]+) ms", line):
+            # libtest in "test <tên> ... " trước dòng đầu tiên mà bench in ra
+            if m := re.match(r"(?:test \w+ \.\.\. )?(Flat|Keyed)\t(\w+)\tp50=([\d.]+) ms\tp95=([\d.]+) ms", line):
                 case, values = f"{m.group(1)} {m.group(2)}", [float(v) for v in m.group(3, 4)]
             elif m := re.search(r"bench (\w+) \(\d+ nodes, one frame per sample\): p50 ([\d.]+)(\D+) p95 ([\d.]+)(\D+) p99 ", line):
                 case = f"list {m.group(1)}"

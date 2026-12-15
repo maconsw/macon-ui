@@ -21,7 +21,8 @@ def run_lines(label, scale=1.0, load="0.20", swap=None):
         if kind == "list":
             out.append(f"test x ... bench {name} (6004 nodes, one frame per sample): p50 {ms(case)}ms p95 {ms(case) * 1000:.1f}µs p99 12ms")
         else:
-            out.append(f"{kind}\t{name}\tp50={ms(case):.3f} ms\tp95=11.000 ms")
+            first = "test paint_and_state_lookup_bench ... " if case == "Flat paint_fn" else ""  # như log thật của home1
+            out.append(f"{first}{kind}\t{name}\tp50={ms(case):.3f} ms\tp95=11.000 ms")
     return out + [f"-- sau {label} load={load} 0.1 0.1 1/9 9"]
 
 
