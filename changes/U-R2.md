@@ -774,6 +774,39 @@ sạch nào > +10 %.
 3. **Bỏ lượt duyệt O(N) của chốt bit khi không có thay đổi.** Ví dụ giữ danh sách nút có cờ thay vì đọc cờ của mọi nút.
    Trần lợi khoảng 0,15 ms (S − `4ac6ee1`); bộ đếm bit vẫn cần đếm.
 
+### Vòng tối ưu thứ hai (opt2, 2026-12-15)
+
+PM chọn đề xuất 1 (lối tắt `classify` cho cặp bằng nhau), đề xuất 3 chỉ khi số đo cho thấy cần, và đổi cách đo theo
+đề xuất 2 (PM duyệt). Ngân sách và lề **không đổi**: Flat `rebuild_same` p50 trung vị ≤ +6 % so với `main`, và 0 vòng
+sạch > +10 % trên hai lượt.
+
+#### Cách đo opt2 (đăng ký trước khi đo, PM duyệt)
+
+Quy tắc này được ghi và commit **trước** lượt đo cuối, và không đổi sau khi thấy số.
+
+- Bản: A = bản sao `git archive` của commit mã cuối của nhánh (SHA ghi cùng số đo), B = `origin/main` (`7b10219`; mã
+  `crates/` như `67f38c7` của các lượt trước). Mỗi bản target riêng; `bench_rebuild.rs` của hai bản giống hệt nhau, có
+  thêm p99 (như "Đo lại trên máy yên"; không commit).
+- Lệnh mỗi lần chạy, trong gốc bản sao: `taskset -c 5 cargo test --release --locked -p macon-ui --test bench_rebuild --
+  --ignored --nocapture --test-threads=1 rebuild_frame_bench`. Trước **mỗi** lần chạy chờ tải 1 phút < 0,30 (tối đa
+  10 phút); sau mỗi lần nghỉ 1,2 lần thời gian chạy; ghi `/proc/loadavg` trước và sau mỗi lần.
+- **Một vòng = bốn tiến trình theo thứ tự A1 B1 B2 A2.** Giá trị của vòng: A = trung bình của A1 và A2, B = trung bình
+  của B1 và B2 (từng phân vị p50, p95, p99); chênh của vòng = A / B − 1.
+- **Vòng NHIỄM TẢI**: một mẫu tải 1 phút ≥ 1,0 trong vòng (quy tắc cũ, giữ nguyên).
+- **Vòng NHIỄM CHẾ ĐỘ**: hai lần chạy **cùng bản** trong vòng chênh nhau > 3 % (max / min − 1 của p50, A1 với A2 hoặc
+  B1 với B2) ở Flat **hoặc** Keyed `rebuild_same`. Đây là dấu hiệu của "chế độ chậm" của tiến trình (+1,2–1,3 ms ở Flat,
+  gặp ở cả A và B, xem "Lượt sạch sau tối ưu"), không phải chi phí của mã: phép thử chỉ so một bản với chính nó.
+- **Vòng SẠCH** = không nhiễm tải và không nhiễm chế độ. Số liệu chính (p50/p95/p99 trung vị, số vòng > +10 %) tính
+  trên vòng sạch. **Báo cả hai**: số vòng nhiễm trên tổng (từng loại), và cùng bảng trên số liệu **chưa lọc** (chỉ bỏ
+  vòng nhiễm tải; và mọi vòng). Báo thô p50 từng vòng: A1, A2, B1, B2.
+- **≥ 24 vòng sạch mỗi lượt, hai lượt.** Bộ chạy cục bộ của `remote-check` dừng ở 2 giờ, mà một vòng bốn lần chạy mất
+  khoảng 5 phút, nên một lượt gồm các **phần** liên tiếp (mỗi phần một lần gọi `remote-check`, tối đa 12 vòng sạch hoặc
+  20 vòng; phần sau bắt đầu sau khi phần trước trả `REMOTE_EXIT`), cho tới khi tổng vòng sạch của lượt ≥ 24. Mọi phần
+  và mọi vòng (kể cả vòng nhiễm) đều báo. Số vòng mỗi phần chỉ do quy tắc dừng này quyết, không theo kết quả.
+- **Tiêu chí (không đổi):** Flat `rebuild_same` p50 trung vị trên vòng sạch ≤ +6 % ở mỗi lượt, và 0 vòng sạch có p50
+  > +10 % ở cả hai lượt; p95/p99 ghi lại. Keyed ghi lại cùng cách. Không vòng sạch nào bị bỏ sau khi đo.
+- Script: `bench2.sh` (vòng, cờ nhiễm, quy tắc dừng) và `parse2.py` (bảng), ngoài worktree.
+
 ## Chưa kiểm / giới hạn
 
 - **Bit chưa được dùng** để bỏ việc (U-R3); chưa có lan truyền (QĐ-3): con dời chỗ vì cha, anh em hay cuộn không có bit
