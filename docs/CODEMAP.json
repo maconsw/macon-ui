@@ -947,7 +947,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 342,
+          "line": 327,
           "name": "Element",
           "path": "src/components.rs",
           "vis": "pub"
@@ -955,7 +955,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 328,
+          "line": 313,
           "name": "InteractionProps",
           "path": "src/components.rs",
           "vis": "pub"
@@ -963,7 +963,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 206,
+          "line": 191,
           "name": "KeyCapture",
           "path": "src/components.rs",
           "vis": "pub"
@@ -971,7 +971,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 92,
+          "line": 77,
           "name": "StyleProps",
           "path": "src/components.rs",
           "vis": "pub"
@@ -979,7 +979,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 62,
+          "line": 47,
           "name": "BorderRole",
           "path": "src/components.rs",
           "vis": "pub"
@@ -987,7 +987,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 120,
+          "line": 105,
           "name": "ElementKind",
           "path": "src/components.rs",
           "vis": "pub"
@@ -995,7 +995,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 43,
+          "line": 28,
           "name": "SurfaceRole",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1003,16 +1003,16 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 26,
-          "name": "TextRole",
+          "line": 60,
+          "name": "Tone",
           "path": "src/components.rs",
           "vis": "pub"
         },
         {
           "class": "production",
-          "kind": "enum",
-          "line": 75,
-          "name": "Tone",
+          "kind": "use",
+          "line": 23,
+          "name": "TextRole",
           "path": "src/components.rs",
           "vis": "pub"
         }
@@ -1037,11 +1037,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 174,
+          "line": 159,
           "methods": [
             {
               "class": "production",
-              "line": 176,
+              "line": 161,
               "name": "tag",
               "vis": "pub"
             }
@@ -1053,47 +1053,47 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 221,
+          "line": 206,
           "methods": [
             {
               "class": "production",
-              "line": 244,
+              "line": 229,
               "name": "with_tab",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 251,
+              "line": 236,
               "name": "with_escape",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 258,
+              "line": 243,
               "name": "with_arrows",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 265,
+              "line": 250,
               "name": "with_enter",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 272,
+              "line": 257,
               "name": "with_page_keys",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 279,
+              "line": 264,
               "name": "with_home_end",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 286,
+              "line": 271,
               "name": "holds",
               "vis": "pub"
             }
@@ -1105,227 +1105,227 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 353,
+          "line": 338,
           "methods": [
             {
               "class": "production",
-              "line": 355,
+              "line": 340,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 375,
+              "line": 360,
               "name": "label",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 380,
+              "line": 365,
               "name": "button",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 390,
+              "line": 375,
               "name": "panel",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 397,
+              "line": 382,
               "name": "row",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 402,
+              "line": 387,
               "name": "column",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 407,
+              "line": 392,
               "name": "stack",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 423,
+              "line": 408,
               "name": "scroll_view",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 429,
+              "line": 414,
               "name": "with_key",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 436,
+              "line": 421,
               "name": "with_child",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 442,
+              "line": 427,
               "name": "key",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 447,
+              "line": 432,
               "name": "kind",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 452,
+              "line": 437,
               "name": "tag",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 457,
+              "line": 442,
               "name": "children",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 463,
+              "line": 448,
               "name": "width",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 470,
+              "line": 455,
               "name": "height",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 480,
+              "line": 465,
               "name": "fill",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 489,
+              "line": 474,
               "name": "padding",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 497,
+              "line": 482,
               "name": "gap",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 504,
+              "line": 489,
               "name": "align",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 511,
+              "line": 496,
               "name": "justify",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 518,
+              "line": 503,
               "name": "min_size",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 525,
+              "line": 510,
               "name": "max_size",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 538,
+              "line": 523,
               "name": "layout_props",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 553,
+              "line": 538,
               "name": "focusable",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 560,
+              "line": 545,
               "name": "key_capture",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 568,
+              "line": 553,
               "name": "cursor_icon",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 574,
+              "line": 559,
               "name": "interaction_props",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 614,
+              "line": 599,
               "name": "text_role",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 621,
+              "line": 606,
               "name": "color",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 628,
+              "line": 613,
               "name": "surface",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 635,
+              "line": 620,
               "name": "border",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 642,
+              "line": 627,
               "name": "radius",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 649,
+              "line": 634,
               "name": "tone",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 656,
+              "line": 641,
               "name": "wrap",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 664,
+              "line": 649,
               "name": "disabled",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 677,
+              "line": 662,
               "name": "style_props",
               "vis": "pub"
             }
@@ -1555,7 +1555,6 @@
         "layouts",
         "paint",
         "runtime",
-        "themes",
         "widgets"
       ],
       "visibility": "pub"
@@ -6134,7 +6133,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 70,
+          "line": 72,
           "name": "ColorTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -6142,7 +6141,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 154,
+          "line": 156,
           "name": "ContrastCheck",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -6150,7 +6149,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 447,
+          "line": 449,
           "name": "ControlTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -6158,7 +6157,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 526,
+          "line": 528,
           "name": "MotionTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -6166,7 +6165,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 320,
+          "line": 322,
           "name": "RadiusTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -6174,7 +6173,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 346,
+          "line": 348,
           "name": "SpacingTokens",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -6182,7 +6181,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 47,
+          "line": 49,
           "name": "StateLayers",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -6190,7 +6189,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 558,
+          "line": 560,
           "name": "Theme",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -6198,7 +6197,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 382,
+          "line": 384,
           "name": "Typography",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -6206,7 +6205,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 113,
+          "line": 115,
           "name": "ColorRole",
           "path": "src/themes.rs",
           "vis": "pub"
@@ -6214,14 +6213,13 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 37,
+          "line": 39,
           "name": "ThemeMode",
           "path": "src/themes.rs",
           "vis": "pub"
         }
       ],
       "depends_on": [
-        "components",
         "styles"
       ],
       "doc": "Theme Light/Dark (experimental): bộ token màu, bo góc, khoảng cách, chữ, chuyển động.",
@@ -6232,17 +6230,24 @@
           "doc": "Theme Light/Dark (experimental): bộ token màu, bo góc, khoảng cách, chữ, chuyển động.",
           "path": "src/themes.rs",
           "tests": 22
+        },
+        {
+          "class": "production",
+          "declared": true,
+          "doc": "Vai trò chữ [`TextRole`]: khoá chọn kiểu chữ trong `Typography`. Ở module con này để `themes` không phụ thuộc `components`; đường dẫn công khai là `macon_ui::components::TextRole` (`components` re-export).",
+          "path": "src/themes/roles.rs",
+          "tests": 0
         }
       ],
       "methods": [
         {
           "class": "production",
           "impl": "inherent",
-          "line": 56,
+          "line": 58,
           "methods": [
             {
               "class": "production",
-              "line": 58,
+              "line": 60,
               "name": "new",
               "vis": "pub"
             }
@@ -6254,23 +6259,23 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 165,
+          "line": 167,
           "methods": [
             {
               "class": "production",
-              "line": 167,
+              "line": 169,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 172,
+              "line": 174,
               "name": "ratio",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 177,
+              "line": 179,
               "name": "passes",
               "vis": "pub"
             }
@@ -6282,35 +6287,35 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 182,
+          "line": 184,
           "methods": [
             {
               "class": "production",
-              "line": 184,
+              "line": 186,
               "name": "text_pairs",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 205,
+              "line": 207,
               "name": "all",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 224,
+              "line": 226,
               "name": "named",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 238,
+              "line": 240,
               "name": "role",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 271,
+              "line": 273,
               "name": "contrast_checks",
               "vis": "pub"
             }
@@ -6322,11 +6327,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 331,
+          "line": 333,
           "methods": [
             {
               "class": "production",
-              "line": 333,
+              "line": 335,
               "name": "new",
               "vis": "pub"
             }
@@ -6338,11 +6343,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 359,
+          "line": 361,
           "methods": [
             {
               "class": "production",
-              "line": 374,
+              "line": 376,
               "name": "new",
               "vis": "pub"
             }
@@ -6354,41 +6359,41 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 401,
+          "line": 403,
           "methods": [
             {
               "class": "production",
-              "line": 407,
+              "line": 409,
               "name": "caption_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 412,
+              "line": 414,
               "name": "body_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 417,
+              "line": 419,
               "name": "title_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 422,
+              "line": 424,
               "name": "headline_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 427,
+              "line": 429,
               "name": "mono_style",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 433,
+              "line": 435,
               "name": "style_for",
               "vis": "pub"
             }
@@ -6400,17 +6405,17 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 475,
+          "line": 477,
           "methods": [
             {
               "class": "production",
-              "line": 480,
+              "line": 482,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 511,
+              "line": 513,
               "name": "target_sizes",
               "vis": "pub"
             }
@@ -6422,11 +6427,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 537,
+          "line": 539,
           "methods": [
             {
               "class": "production",
-              "line": 539,
+              "line": 541,
               "name": "new",
               "vis": "pub"
             }
@@ -6438,17 +6443,17 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 575,
+          "line": 577,
           "methods": [
             {
               "class": "production",
-              "line": 577,
+              "line": 579,
               "name": "light",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 609,
+              "line": 611,
               "name": "dark",
               "vis": "pub"
             }
@@ -6460,11 +6465,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 693,
+          "line": 695,
           "methods": [
             {
               "class": "production",
-              "line": 695,
+              "line": 697,
               "name": "default",
               "vis": ""
             }

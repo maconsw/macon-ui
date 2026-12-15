@@ -25,11 +25,13 @@
 //! Tên theo DTCG là đường dẫn `color.<token>` (ví dụ `color.surface-variant`); tên Rust giữ `snake_case`.
 //! Kích thước (`ControlTokens`) tương ứng nhóm `dimension.*`, chữ tương ứng `typography.*`.
 
-use crate::components::TextRole;
 use crate::engine::geometry::Color;
 use crate::engine::text::{FontFamily, TextStyle};
 use crate::styles::{WCAG_AA_NON_TEXT, WCAG_AA_NORMAL_TEXT, contrast_ratio, hex};
+use crate::themes::roles::TextRole;
 use std::time::Duration;
+
+pub(crate) mod roles;
 
 /// Experimental: Chế độ sáng/tối của theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

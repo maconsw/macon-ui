@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 23 module cấp cao, 43 tệp nguồn, 10 widget, 7 seam (trait), 426 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 23 module cấp cao, 44 tệp nguồn, 10 widget, 7 seam (trait), 426 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -213,14 +213,15 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Component library: Text, Button, Input, Checkbox, ScrollView... Layout cấp cao dựng trên layout của engine (Split, Dock, Responsive...). Typed style API, design tokens (màu, typography, spacing, radius). Theme Light/Dark. Bộ icon.
 - Tệp: `src/components.rs`
 - API (mục `pub` cấp tệp gốc `src/components.rs`):
-  - struct: `Element` L342, `InteractionProps` L328, `KeyCapture` L206, `StyleProps` L92
-  - enum: `BorderRole` L62, `ElementKind` L120, `SurfaceRole` L43, `TextRole` L26, `Tone` L75
+  - struct: `Element` L327, `InteractionProps` L313, `KeyCapture` L191, `StyleProps` L77
+  - enum: `BorderRole` L47, `ElementKind` L105, `SurfaceRole` L28, `Tone` L60
+  - `pub use`: `TextRole` L23
 - Phương thức (`impl Type`):
-  - `ElementKind` (`src/components.rs:174`): `tag` L176
-  - `KeyCapture` (`src/components.rs:221`): `with_tab` L244, `with_escape` L251, `with_arrows` L258, `with_enter` L265, `with_page_keys` L272, `with_home_end` L279, `holds` L286
-  - `Element` (`src/components.rs:353`): `new` L355, `label` L375, `button` L380, `panel` L390, `row` L397, `column` L402, `stack` L407, `scroll_view` L423, `with_key` L429, `with_child` L436, `key` L442, `kind` L447, `tag` L452, `children` L457, `width` L463, `height` L470, `fill` L480, `padding` L489, `gap` L497, `align` L504, `justify` L511, `min_size` L518, `max_size` L525, `layout_props` L538, `focusable` L553, `key_capture` L560, `cursor_icon` L568, `interaction_props` L574, `text_role` L614, `color` L621, `surface` L628, `border` L635, `radius` L642, `tone` L649, `wrap` L656, `disabled` L664, `style_props` L677
+  - `ElementKind` (`src/components.rs:159`): `tag` L161
+  - `KeyCapture` (`src/components.rs:206`): `with_tab` L229, `with_escape` L236, `with_arrows` L243, `with_enter` L250, `with_page_keys` L257, `with_home_end` L264, `holds` L271
+  - `Element` (`src/components.rs:338`): `new` L340, `label` L360, `button` L365, `panel` L375, `row` L382, `column` L387, `stack` L392, `scroll_view` L408, `with_key` L414, `with_child` L421, `key` L427, `kind` L432, `tag` L437, `children` L442, `width` L448, `height` L455, `fill` L465, `padding` L474, `gap` L482, `align` L489, `justify` L496, `min_size` L503, `max_size` L510, `layout_props` L523, `focusable` L538, `key_capture` L545, `cursor_icon` L553, `interaction_props` L559, `text_role` L599, `color` L606, `surface` L613, `border` L620, `radius` L627, `tone` L634, `wrap` L641, `disabled` L649, `style_props` L662
 - Phụ thuộc: `id`, `layout_types`, `themes`, `widgets`
-- Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `runtime`, `themes`, `widgets`
+- Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `runtime`, `widgets`
 - Test đơn vị trong module (`#[test]`): 10
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
@@ -765,23 +766,25 @@ Không thiếu `//!` trong các tệp được kiểm.
 
 - Hiển thị: `pub mod`
 - Trách nhiệm: Theme Light/Dark (experimental): bộ token màu, bo góc, khoảng cách, chữ, chuyển động.
-- Tệp: `src/themes.rs`
+- Tệp:
+  - `src/themes.rs` [22 test]: (gốc module, mô tả ở trên)
+  - `src/themes/roles.rs`: Vai trò chữ [`TextRole`]: khoá chọn kiểu chữ trong `Typography`. Ở module con này để `themes` không phụ thuộc `components`; đường dẫn công khai là `macon_ui::components::TextRole` (`components` re-export).
 - API (mục `pub` cấp tệp gốc `src/themes.rs`):
-  - struct: `ColorTokens` L70, `ContrastCheck` L154, `ControlTokens` L447, `MotionTokens` L526, `RadiusTokens` L320, `SpacingTokens` L346, `StateLayers` L47, `Theme` L558, `Typography` L382
-  - enum: `ColorRole` L113, `ThemeMode` L37
+  - struct: `ColorTokens` L72, `ContrastCheck` L156, `ControlTokens` L449, `MotionTokens` L528, `RadiusTokens` L322, `SpacingTokens` L348, `StateLayers` L49, `Theme` L560, `Typography` L384
+  - enum: `ColorRole` L115, `ThemeMode` L39
 - Phương thức (`impl Type`):
-  - `StateLayers` (`src/themes.rs:56`): `new` L58
-  - `ContrastCheck` (`src/themes.rs:165`): `new` L167, `ratio` L172, `passes` L177
-  - `ColorTokens` (`src/themes.rs:182`): `text_pairs` L184, `all` L205, `named` L224, `role` L238, `contrast_checks` L271
-  - `RadiusTokens` (`src/themes.rs:331`): `new` L333
-  - `SpacingTokens` (`src/themes.rs:359`): `new` L374
-  - `Typography` (`src/themes.rs:401`): `caption_style` L407, `body_style` L412, `title_style` L417, `headline_style` L422, `mono_style` L427, `style_for` L433
-  - `ControlTokens` (`src/themes.rs:475`): `new` L480, `target_sizes` L511
-  - `MotionTokens` (`src/themes.rs:537`): `new` L539
-  - `Theme` (`src/themes.rs:575`): `light` L577, `dark` L609
+  - `StateLayers` (`src/themes.rs:58`): `new` L60
+  - `ContrastCheck` (`src/themes.rs:167`): `new` L169, `ratio` L174, `passes` L179
+  - `ColorTokens` (`src/themes.rs:184`): `text_pairs` L186, `all` L207, `named` L226, `role` L240, `contrast_checks` L273
+  - `RadiusTokens` (`src/themes.rs:333`): `new` L335
+  - `SpacingTokens` (`src/themes.rs:361`): `new` L376
+  - `Typography` (`src/themes.rs:403`): `caption_style` L409, `body_style` L414, `title_style` L419, `headline_style` L424, `mono_style` L429, `style_for` L435
+  - `ControlTokens` (`src/themes.rs:477`): `new` L482, `target_sizes` L513
+  - `MotionTokens` (`src/themes.rs:539`): `new` L541
+  - `Theme` (`src/themes.rs:577`): `light` L579, `dark` L611
 - `impl Trait for Type`:
-  - `Default for Theme` (`src/themes.rs:693`): `default`
-- Phụ thuộc: `components`, `styles`
+  - `Default for Theme` (`src/themes.rs:695`): `default`
+- Phụ thuộc: `styles`
 - Được dùng bởi: `app`, `components`, `dispatch`, `icons`, `layouts`, `paint`, `runtime`, `widgets`
 - Test đơn vị trong module (`#[test]`): 22
 - Test tích hợp (`tests/`):
