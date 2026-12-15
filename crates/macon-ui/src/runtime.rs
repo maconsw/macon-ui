@@ -440,6 +440,10 @@ struct Node {
     /// Nút đang có mục trong `UiRuntime::unpainted` (bật khi ghi mục, tắt khi `commit_painted`/`discard_painted` rút
     /// bộ đệm): mỗi nút tối đa một mục, dù state được ghi trước hay sau khi chốt bit.
     queued: bool,
+    /// State có thể đã khác mốc "đã vẽ": bật ở mọi lần mượn state để ghi (`UiRuntime::node_mut` và các setter ghi
+    /// thẳng vào nút), tắt khi `seal_frame_bits` thấy state bằng mốc hay `commit_painted` chép state thành mốc. Tắt thì
+    /// state bằng mốc (bất biến, `debug_assert` ở `seal_frame_bits`), nên chốt bit bỏ qua phép so state của nút.
+    touched: bool,
 }
 
 impl Node {
@@ -730,6 +734,7 @@ impl UiRuntime {
             bits_frame: self.bits_frame,
             painted: None,
             queued: false,
+            touched: false,
         })
     }
 
@@ -762,12 +767,14 @@ impl UiRuntime {
     ///   `invalidation::FRESH` khi chưa có lần vẽ thành công nào làm mốc);
     /// - `WidgetState` khác state **đã vẽ** (mốc của lần vẽ thành công gần nhất) thì hợp
     ///   `invalidation::classify_state(đã vẽ, hiện tại)`. Bắt được mọi đường đổi state (setter, `state_mut`), kể cả đổi
-    ///   giữa hai khung mà không dựng lại `view` (hover, nhấn, cuộn). Mốc **không** đổi ở đây: nút được ghi vào
-    ///   `unpainted`, và chỉ [`commit_painted`](Self::commit_painted), sau khi vẽ thành công, mới chép state thành mốc;
+    ///   giữa hai khung mà không dựng lại `view` (hover, nhấn, cuộn): mọi đường đó mượn nút để ghi và bật
+    ///   `Node::touched`, và chỉ nút có cờ được so (nút không cờ có state bằng mốc). Mốc **không** đổi ở đây: nút được ghi
+    ///   vào `unpainted`, và chỉ [`commit_painted`](Self::commit_painted), sau khi vẽ thành công, mới chép state thành mốc;
     /// - `focus_ring` (focus của cửa sổ đổi) thì nút đang focus nhận `PAINT` (vòng focus chỉ vẽ khi cửa sổ có focus), và
     ///   **mọi** canvas cũng vậy: painter của canvas nhận `window_focused` (`CanvasPaint::window_focused`, trong khoá đệm).
     ///
-    /// O(N) phép so state. Cấp phát ở đây: chỉ `unpainted.push`, một lượt cho mỗi nút có state đổi mà chưa có mục, cộng
+    /// O(N) bước (bit, bộ đếm); phép so state chỉ ở nút có `Node::touched`. Cấp phát ở đây: chỉ `unpainted.push`, một
+    /// lượt cho mỗi nút có state đổi mà chưa có mục, cộng
     /// một lượt cho mỗi nút chưa có mục mà một setter ghi mục ([`set_text_scroll_x`](Self::set_text_scroll_x),
     /// [`set_text_scroll_y`](Self::set_text_scroll_y), [`set_area_caret`](Self::set_area_caret)) đổi state (nút đã có mục
     /// thì không ghi lần nữa, `Node::queued`: mỗi nút tối đa một mục mỗi khung). `unpainted` giữ dung lượng giữa các khung
@@ -792,11 +799,20 @@ impl UiRuntime {
             };
             let mut bits = env;
             let painted = n.painted.as_deref().unwrap_or(&self.blank);
-            if n.state != *painted {
-                bits |= classify_state(painted, &n.state);
-                if !n.queued {
-                    n.queued = true;
-                    self.unpainted.push(node);
+            debug_assert!(
+                n.touched || n.state == *painted,
+                "{}: state khác mốc mà không có cờ",
+                n.id
+            );
+            if n.touched {
+                if n.state != *painted {
+                    bits |= classify_state(painted, &n.state);
+                    if !n.queued {
+                        n.queued = true;
+                        self.unpainted.push(node);
+                    }
+                } else {
+                    n.touched = false;
                 }
             }
             // Focus của cửa sổ: vòng focus của nút đang focus, và painter của mọi canvas (`CanvasPaint::window_focused`
@@ -827,6 +843,7 @@ impl UiRuntime {
                     Some(painted) => (**painted).clone_from(&n.state),
                     None => n.painted = Some(Box::new(n.state.clone())),
                 }
+                n.touched = false;
                 #[cfg(test)]
                 {
                     self.painted_copies += 1;
@@ -890,9 +907,12 @@ impl UiRuntime {
         self.index.get(id).and_then(|&node| self.nodes.get(node))
     }
 
+    /// Nút của `id`, mượn để ghi state: bật `Node::touched` (state có thể khác mốc từ đây).
     fn node_mut(&mut self, id: &WidgetId) -> Option<&mut Node> {
         let node = *self.index.get(id)?;
-        self.nodes.get_mut(node)
+        let n = self.nodes.get_mut(node)?;
+        n.touched = true;
+        Some(n)
     }
 
     /// Tổng số `NodeId` đã cấp từ khi tạo runtime (mỗi widget mới hoặc bị đặt lại ở `reconcile` một lần).
@@ -1223,6 +1243,7 @@ impl UiRuntime {
         match self.nodes.get_mut(node) {
             Some(entry) if entry.state.text_scroll_x.to_bits() != x.to_bits() => {
                 entry.state.text_scroll_x = x;
+                entry.touched = true;
                 self.queue_painted(node);
                 true
             }
@@ -1241,6 +1262,7 @@ impl UiRuntime {
         match self.nodes.get_mut(node) {
             Some(entry) if entry.state.text_scroll_y.to_bits() != y.to_bits() => {
                 entry.state.text_scroll_y = y;
+                entry.touched = true;
                 self.queue_painted(node);
                 true
             }
@@ -1263,6 +1285,7 @@ impl UiRuntime {
         match self.nodes.get_mut(node) {
             Some(entry) if entry.state.area_caret != caret => {
                 entry.state.area_caret = caret;
+                entry.touched = true;
                 self.queue_painted(node);
                 true
             }
@@ -1291,6 +1314,7 @@ impl UiRuntime {
         match self.nodes.get_mut(*node) {
             Some(entry) if entry.state.hover_part != part => {
                 entry.state.hover_part = part;
+                entry.touched = true;
                 true
             }
             _ => false,
