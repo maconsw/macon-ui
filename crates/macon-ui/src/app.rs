@@ -446,10 +446,17 @@ pub struct UiFrameStats {
     pub nodes_classified: u64,
     /// Số đời nút kết thúc trong khung: widget bị gỡ, cộng widget bị đặt lại (đời cũ của nó). 0 khi không dựng lại.
     pub nodes_removed: u64,
-    /// Số nút của cây mang từng bit invalidation trong khung (chốt ngay trước khi vẽ): bit của lần dựng lại, của state
-    /// và khung chữ của ô nhập đổi so với lần vẽ thành công gần nhất, và của môi trường (theme, viewport, tỉ lệ, thế hệ
-    /// chữ); sau một lần vẽ lỗi hay một khung vẽ trên layout cũ (lần dựng khung lỗi), mọi nút. **Chưa** dùng để bỏ việc: mỗi `RedrawRequested` vẫn vẽ cả cây, và layout cả cây
-    /// chạy khi dựng lại hay khi có yêu cầu layout lại (cuộn), như trước U-R2.
+    /// Số nút của cây mang từng bit invalidation trong khung (chốt ngay trước khi vẽ). Nguồn bit: lần dựng lại của khung;
+    /// và, so với lần vẽ thành công gần nhất:
+    /// - state của widget (`WidgetState`);
+    /// - khung chữ của `TextInput` (cuộn ngang, pha nhấp nháy) và khung vùng của `TextArea` (cuộn ngang và dọc, pha nhấp
+    ///   nháy), kể cả khi ô bắt đầu hay thôi có khung;
+    /// - môi trường, trên mọi nút: theme, viewport, tỉ lệ, thế hệ chữ;
+    /// - focus của cửa sổ, trên nút đang focus và mọi canvas.
+    ///
+    /// Chưa có lần vẽ nào để so (khung đầu, sau một lần vẽ lỗi hay một khung vẽ trên layout cũ vì lần dựng khung lỗi) thì
+    /// mọi nút mang đủ bit. **Chưa** dùng để bỏ việc: mỗi `RedrawRequested` vẫn vẽ cả cây, và layout cả cây chạy khi dựng
+    /// lại hay khi có yêu cầu layout lại (cuộn), như trước U-R2.
     pub bit_counts: InvalidationCounts,
 }
 

@@ -11,8 +11,9 @@
 //!   hiện hành): `WidgetState` (`classify_state`); môi trường cho **mọi** node: theme của cây đã dựng, viewport,
 //!   `scale_factor` và thế hệ chữ của **layout đã áp** (`classify_env`), và tỉ lệ hay thế hệ chữ chỉ painter đọc (lần dựng
 //!   bị từ chối nên layout giữ đầu vào cũ: `PAINT` không `LAYOUT`); focus của cửa sổ đổi cho node đang focus (vòng focus)
-//!   **và mọi canvas** (painter nhận `window_focused`), đều `PAINT`; khung chữ của ô nhập mà lần vẽ này dùng (độ lệch
-//!   cuộn ngang, pha nhấp nháy của con trỏ: `PAINT` cho ô đó). Không có mốc thì mọi node nhận
+//!   **và mọi canvas** (painter nhận `window_focused`), đều `PAINT`; khung mà lần vẽ này dùng của ô nhập (`TextInput`: độ
+//!   lệch cuộn ngang, pha nhấp nháy của con trỏ) và của ô nhiều dòng (`TextArea`: độ lệch cuộn ngang **và dọc**, pha nhấp
+//!   nháy), khác khung đã vẽ hay chỉ có ở một bên: `PAINT` cho ô đó. Không có mốc thì mọi node nhận
 //!   `STRUCTURE | LAYOUT | PAINT`: khung đầu, sau một lần vẽ lỗi, và sau một khung vẽ trên **layout cũ** (lần dựng khung
 //!   lỗi: viewport hay `view` bị từ chối, `relayout` lỗi). Khung vẽ trên layout cũ không chốt mốc nào, nên mọi khung sau
 //!   nó tới khung đầu tiên vừa áp được layout vừa vẽ thành công đều nhận bit đầy đủ (`UiApp::redraw`, cờ `layout_stale`).
