@@ -214,7 +214,7 @@ Mutation M18–M22 (dưới) đưa lại từng nguồn chưa chốt và đều 
   lại của oracle vẽ `TextArea` không khung (mỗi đoạn một dòng, không con trỏ) và khác danh sách đã gửi host; mọi ca có ô
   nhiều dòng sẽ dừng ở assert "vết vẽ khác khung đã vẽ" (merge chỉ thêm khung vùng vào `paint_tree`).
 
-## Mutation (M1–M34, N1–N22, O01–O10: 65 bị giết, M30 sống vì tương đương; O01–O10 ở "Mutation (opt2)")
+## Mutation (M1–M34, N1–N23, O01–O10, P01, P02, T01–T05: 73 bị giết, M30 sống vì tương đương; O ở "Mutation (opt2)", N23 và P ở "Codex ur2-opt2-r1", T ở "Codex ur2-opt2-r2")
 
 Áp từng mutation bằng script trên **bản sao ngoài worktree** (không commit), chạy `cargo test -p macon-ui --lib --
 invalidation_model retained_model` và `--test invalidation_counts` trên home1. Riêng test fuzz giết cả 10.
@@ -517,13 +517,13 @@ Ngân sách **CHƯA chứng minh**; đo lại trên máy rảnh là **điều ki
 dự án quyết. Sau tối ưu 2026-12-15 vẫn **chưa** chứng minh theo tiêu chí này: Flat trung vị +7,1 % ở cả hai lượt sạch,
 nhưng 2/48 vòng vượt +10 %. Lề PM đặt (≤ +6 %, 0/48) cũng chưa đạt; xem "Tối ưu `rebuild_same`". Sau opt2 (lối tắt
 `classify`, `8367f78`) và cách đo opt2 (PM duyệt, đăng ký trước): **`8367f78` so với `7b10219`** được Flat +5,2 % ở cả hai
-lượt, 0/48 vòng sạch > +10 %, tức **đạt lề** theo quy tắc đó ("Lượt đo cuối (opt2)"). Số đó là của đúng cặp SHA này; bản
-mã cuối của nhánh đo riêng ở "Đo bản mã cuối". Việc coi đó là trả nợ ngân sách và mở U-R3 là của PM.
+lượt, 0/48 vòng sạch > +10 %, tức **đạt lề** theo quy tắc đó ("Lượt đo cuối (opt2)"). Số đó là của đúng cặp SHA này. Bản
+mã cuối (`5c7b991`) đo riêng, một lượt 12 vòng sạch: Flat +4,7 %, 0/12, cũng đạt ("Đo bản mã cuối"). Việc coi đó là trả nợ ngân sách và mở U-R3 là của PM.
 
 Cách đo lại (máy không có tiến trình nặng khác; ghi `cat /proc/loadavg` trước mỗi vòng):
 
 - Bản: MAIN = `987e995` (`main` đã merge vào nhánh ở `847dc1b`, gốc chung hiện tại; `2d0653a` của các lượt đo trước
-  không có `TextArea` của PR #39 nên chênh với nó gồm cả PR đó), MỚI = `8367f78` (opt2; trước đó `143c3b0`; ghi SHA của **commit mã cuối**, không phải commit tài
+  không có `TextArea` của PR #39 nên chênh với nó gồm cả PR đó), MỚI = `5c7b991` (bản mã cuối; trước đó `8367f78`, `143c3b0`; ghi SHA của **commit mã cuối**, không phải commit tài
   liệu: commit cuối của nhánh chạm `crates/`; các commit sau nó chỉ sửa ghi chú này. Nhánh có thêm commit mã thì cập
   nhật SHA này). Mỗi bản là một bản sao `git archive <commit>` riêng, **target riêng** (không dùng chung
   `CARGO_TARGET_DIR`: bản sao `git archive` mang mtime của commit, target chung có thể chạy nhầm binary cũ).
@@ -1063,6 +1063,48 @@ Từ `8367f78` tới bản cuối, mã ngoài `cfg(test)` đổi ở hai commit:
 - Tiêu chí không đổi: Flat `rebuild_same` p50 trung vị trên vòng sạch ≤ +6 % và 0 vòng sạch > +10 %. Không đạt thì dừng và
   báo PM.
 
+**Kết quả: bản cuối đã đo, đạt lề.** A = `5c7b991` (commit cuối chạm `crates/` là `ccf8b86`), B = `7b10219`. Một phần
+(`ur2opt2r2-final3a`, `REMOTE_EXIT=0`), 20 vòng: 12 sạch, 3 nhiễm tải, 7 nhiễm chế độ (2 vòng nhiễm cả hai). Flat
+`rebuild_same` p50 **+4,7 %** (≤ +6 %), **0/12** vòng sạch > +10 %, dải +4,4 … +5,0 %; Keyed +3,3 %, 0/12. Tải 1 phút
+0,24 … 6,48 (160 mẫu), ở vòng sạch tối đa 0,48.
+
+| Lượt | Vòng được tính | Số vòng | Tình huống | A p50 / p95 / p99 (ms) | B p50 / p95 / p99 (ms) | A so B, p50 / p95 / p99 | vòng > +10 % (p50 / p95 / p99) | dải p50 |
+|---|---|---:|---|---:|---:|---:|---:|---:|
+| 3 | sạch | 12 | Flat `rebuild_same` | 16,488 / 17,402 / 18,773 | 15,751 / 16,545 / 18,076 | +4,7 / +3,8 / +1,6 % | 0 / 4 / 5 | +4,4 … +5,0 % |
+| 3 | chỉ bỏ nhiễm tải | 17 | Flat `rebuild_same` | 16,488 / 17,538 / 18,899 | 15,755 / 16,715 / 18,101 | +4,7 / +4,7 / +3,6 % | 0 / 5 / 7 | +0,0 … +9,0 % |
+| 3 | mọi vòng | 20 | Flat `rebuild_same` | 16,494 / 17,543 / 19,320 | 15,758 / 16,754 / 18,165 | +4,7 / +4,8 / +4,1 % | 2 / 6 / 8 | +0,0 … +15,4 % |
+| 3 | sạch | 12 | Keyed `rebuild_same` | 23,704 / 24,628 / 26,952 | 22,968 / 24,598 / 26,241 | +3,3 / +2,3 / +3,3 % | 0 / 2 / 4 | +2,6 … +3,6 % |
+| 3 | chỉ bỏ nhiễm tải | 17 | Keyed `rebuild_same` | 23,698 / 24,654 / 27,032 | 22,971 / 24,354 / 26,252 | +3,2 / +3,0 / +2,1 % | 0 / 3 / 5 | +1,2 … +5,4 % |
+| 3 | mọi vòng | 20 | Keyed `rebuild_same` | 23,704 / 24,840 / 27,675 | 22,973 / 24,285 / 26,241 | +3,2 / +3,3 / +3,5 % | 0 / 4 / 7 | +1,2 … +9,4 % |
+
+- p95 và p99 ghi lại, không thuộc tiêu chí: ở vòng sạch, Flat vượt +10 % ở 4/12 vòng (p95) và 5/12 vòng (p99).
+- Không lọc thì Flat có 2/20 vòng > +10 % (v16 +15,4 %, v17 +14,3 %): cả hai nhiễm tải, sau khi chờ quá 10 phút mà tải
+  ngoài chưa xuống dưới 0,30. Trong 5 vòng chỉ nhiễm chế độ, 3 do B và 2 do A.
+- +4,7 % thấp hơn +5,2 % của `8367f78`, nhưng hai số thuộc hai lượt khác nhau và bản cuối không có thay đổi nhằm tăng tốc:
+  không coi đó là cải thiện. Hai lượt 24 vòng ở trên vẫn là số của `8367f78`.
+- `runs.csv` thêm lượt 3 (80 dòng), `tables.md` thêm phần "bản mã cuối" (sáu tình huống); các dòng cũ không đổi.
+
+Số thô p50 (ms), A1 A2 B1 B2 → chênh (%), cờ **T** nhiễm tải, **C** nhiễm chế độ; p95/p99 từng vòng ở `runs.csv`:
+
+- Flat rebuild_same p50:
+  p0v00 16,477 16,489 15,845 15,733 → +4,4; p0v01 16,521 16,491 15,766 15,757 → +4,7; p0v02 16,480 16,496 15,700 15,788 → +4,7; p0v03 16,481 16,495 15,762 15,745 → +4,7; p0v04 16,506 16,485 15,736 15,774 → +4,7; p0v05 16,546 16,717 15,825 15,761 → +5,3 T; p0v06 16,492 16,520 15,755 16,400 → +2,7 C; p0v07 16,476 16,510 15,720 15,713 → +4,9; p0v08 16,469 16,463 15,733 15,759 → +4,6; p0v09 16,487 16,465 15,751 15,774 → +4,5; p0v10 16,526 16,486 15,862 17,053 → +0,3 C; p0v11 16,467 16,484 15,736 15,760 → +4,6; p0v12 16,824 16,499 15,743 15,851 → +5,5 C; p0v13 16,503 16,448 17,111 15,830 → +0,0 C; p0v14 17,835 16,472 15,747 15,732 → +9,0 C; p0v15 16,493 16,482 15,782 15,754 → +4,6; p0v16 16,492 19,947 15,808 15,774 → +15,4 TC; p0v17 19,446 16,505 15,701 15,755 → +14,3 TC; p0v18 16,452 16,476 15,730 15,729 → +4,7; p0v19 16,533 16,498 15,741 15,728 → +5,0
+- Keyed rebuild_same p50:
+  p0v00 23,662 23,925 22,948 23,044 → +3,5; p0v01 23,746 23,668 22,915 22,830 → +3,6; p0v02 23,774 23,730 23,006 22,935 → +3,4; p0v03 23,681 23,613 23,116 23,001 → +2,6; p0v04 23,605 23,746 23,049 23,034 → +2,8; p0v05 23,724 23,735 23,053 22,972 → +3,1 T; p0v06 23,711 23,643 23,037 23,777 → +1,2 C; p0v07 23,710 23,714 22,936 22,849 → +3,6; p0v08 23,613 23,788 22,889 22,904 → +3,5; p0v09 23,821 23,727 22,902 23,027 → +3,5; p0v10 23,720 23,660 23,187 23,013 → +2,6 C; p0v11 23,680 23,717 22,953 23,067 → +3,0; p0v12 24,836 23,567 22,903 23,009 → +5,4 C; p0v13 23,753 23,638 22,911 22,980 → +3,3 C; p0v14 23,607 23,654 23,062 22,887 → +2,9 C; p0v15 23,689 23,725 22,967 23,077 → +3,0; p0v16 23,661 28,583 22,832 24,932 → +9,4 TC; p0v17 25,173 23,649 22,838 22,902 → +6,7 TC; p0v18 23,663 23,638 22,897 22,952 → +3,2; p0v19 23,700 23,673 22,956 22,942 → +3,2
+
+**Mutation** (`ur2opt2r2-mutA`, `-mutB`, mã của `5595f9a`; bản gốc trước và sau: 81 + 1 xanh). Phép đối chiếu nằm ở mọi test
+qua oracle nên chạy lại cả bộ: M1–M34, N1–N23, O01–O10, P01, P02 và T01–T05 mới: 73/74 bị giết, M30 sống (tương đương, như
+trước).
+
+| Mutation | Test đỏ |
+|---|---|
+| T01 bỏ phép đối chiếu vết với danh sách đã gửi host | chỉ `a_trace_that_differs_from_the_drawn_list_is_rejected` |
+| T02 đối chiếu bỏ qua clip | chỉ test đó |
+| T03 không báo lệnh thừa của vết | chỉ test đó |
+| T04 `Painter::push` không ghi lệnh thanh cuộn vào vết | 6 test, gồm fuzz |
+| T05 `Painter::push` ghi vết không kèm clip | 14 test |
+| Đối chứng T01 + T04 (vết bỏ sót, oracle như trước khi sửa) | chỉ test mới: fuzz và mọi test cũ **xanh**, đúng lỗ hổng #3 |
+| Đối chứng T01 + T05 | test mới và `the_paint_trace_of_a_list…` (đã thêm phép so); mọi test khác xanh |
+
 ## Chưa kiểm / giới hạn
 
 - **Bit chưa được dùng** để bỏ việc (U-R3); chưa có lan truyền (QĐ-3): con dời chỗ vì cha, anh em hay cuộn không có bit
@@ -1105,7 +1147,8 @@ Từ `8367f78` tới bản cuối, mã ngoài `cfg(test)` đổi ở hai commit:
   2/48 vòng > +10 % (+15,9 %, +11,8 %: A rơi vào "chế độ chậm" của tiến trình, gặp ở cả B, chưa rõ nguyên nhân); lề PM
   đặt (≤ +6 %, 0/48 vòng > +10 %) **chưa đạt**. Sau opt2 (`8367f78` so với `7b10219`; lối tắt `classify` cho cặp không đổi, cách đo A1 B1 B2 A2 với
   vòng nhiễm chế độ bị loại, PM duyệt): Flat +5,2 % / +5,2 %, 0/48 vòng sạch > +10 %, Keyed +3,1 % / +3,0 %: **đạt lề**
-  theo quy tắc đã đăng ký ("Lượt đo cuối (opt2)"). Lượt cũ trên máy tải: 3/12 vòng vượt (+13,2 %,
+  theo quy tắc đã đăng ký ("Lượt đo cuối (opt2)"). Bản mã cuối `5c7b991`, một lượt 12 vòng sạch: Flat +4,7 %, 0/12, Keyed
+  +3,3 % ("Đo bản mã cuối"). Lượt cũ trên máy tải: 3/12 vòng vượt (+13,2 %,
   +17,4 %, +14,6 %), là nhiễu. U-R2 không đổi hành vi dựng/vẽ (bit chỉ được lưu, chưa dùng để bỏ việc), nên rủi ro là
   chi phí phân loại. Ngân sách được chứng minh vẫn là **điều kiện MỞ của U-R3** (issue macon-ui #36); ngoại lệ merge
   khi ngân sách chưa chứng minh do chủ dự án quyết. Vòng u-r2-r4 không đo lại và không sửa mã vì mục này.
@@ -1156,6 +1199,11 @@ Từ `8367f78` tới bản cuối, mã ngoài `cfg(test)` đổi ở hai commit:
 - Codex ur2-opt2-r1: gate đầy đủ (cùng các lệnh, không grep, không skip) chạy trên `4365acd` (`ur2opt2r1-gate1`,
   `REMOTE_EXIT=0`: 47 nhóm test ok, lib 419 passed, unittest 208 OK, CODEMAP khớp); commit sau chỉ sửa ghi chú này. Các
   commit trung gian không được kiểm riêng.
+- Codex ur2-opt2-r2: gate đầy đủ (cùng các lệnh, không grep, không skip, thêm test của `parse.py`) chạy trên `5c7b991`
+  (`ur2opt2r2-gate1`, `REMOTE_EXIT=0`: 47 nhóm test ok, lib 420 passed, unittest 208 và 20 OK, CODEMAP khớp). Commit sau chỉ
+  sửa `changes/`. Các commit trung gian không được kiểm riêng.
+- Bản mã cuối chỉ được đo **một** lượt 12 vòng sạch, trong một cửa sổ khoảng 75 phút; không có lượt lặp lại để thấy độ lệch
+  giữa các lượt.
 - Merge `origin/main` (`7b10219`: chỉ thêm `changes/U-ARCH-HARDEN-design.md` và một bước CI kiểm CODEMAP) vào nhánh ở
   `1d28235`, trước opt2: không xung đột, `generate_codemap.py --check` khớp ngay sau merge.
 - Opt2 không làm đề xuất 3 (lượt O(N) khi chốt bit): ladder cho +5,2 %, đã dưới lề, nên brief không cho làm. Lượt O(N) đó
