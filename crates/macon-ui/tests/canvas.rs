@@ -206,7 +206,7 @@ fn clip_rect(group: &ClipGroup) -> Rect {
 fn rect_prims(list: &DisplayList) -> Vec<RectPrimitive> {
     list.iter()
         .filter_map(|p| match p {
-            Primitive::Rect(r) => Some(*r),
+            Primitive::Rect(r) => Some(r.clone()),
             _ => None,
         })
         .collect()

@@ -345,7 +345,7 @@ fn selected_tab_has_a_two_dp_underline_and_a_different_fill_not_just_a_colour() 
         let rects: Vec<_> = prims
             .iter()
             .filter_map(|p| match p {
-                Primitive::Rect(r) => Some(*r),
+                Primitive::Rect(r) => Some(r.clone()),
                 _ => None,
             })
             .collect();
