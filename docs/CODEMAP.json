@@ -4034,7 +4034,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 243,
+          "line": 316,
           "name": "KeyPress",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -4042,7 +4042,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 329,
+          "line": 402,
           "name": "ReconcileReport",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -4058,7 +4058,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 392,
+          "line": 471,
           "name": "UiRuntime",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -4066,7 +4066,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 199,
+          "line": 272,
           "name": "WidgetState",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -4074,7 +4074,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 233,
+          "line": 306,
           "name": "EventFlow",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -4090,7 +4090,7 @@
         {
           "class": "production",
           "kind": "trait",
-          "line": 272,
+          "line": 345,
           "name": "Ui",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -4122,18 +4122,18 @@
           "declared": true,
           "doc": "Lõi runtime của UI (experimental).",
           "path": "src/runtime.rs",
-          "tests": 33
+          "tests": 37
         }
       ],
       "methods": [
         {
           "class": "production",
           "impl": "inherent",
-          "line": 252,
+          "line": 325,
           "methods": [
             {
               "class": "production",
-              "line": 254,
+              "line": 327,
               "name": "new",
               "vis": "pub"
             }
@@ -4145,77 +4145,77 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 453,
+          "line": 534,
           "methods": [
             {
               "class": "production",
-              "line": 455,
+              "line": 536,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 466,
+              "line": 547,
               "name": "reconcile",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 915,
+              "line": 1034,
               "name": "len",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 920,
+              "line": 1039,
               "name": "is_empty",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 925,
+              "line": 1044,
               "name": "contains",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 930,
+              "line": 1049,
               "name": "state",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 935,
+              "line": 1054,
               "name": "state_mut",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 940,
+              "line": 1059,
               "name": "capture",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 945,
+              "line": 1064,
               "name": "capture_mut",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 975,
+              "line": 1094,
               "name": "focused",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 980,
+              "line": 1099,
               "name": "hovered",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1029,
+              "line": 1148,
               "name": "scroll_offset",
               "vis": "pub"
             }
@@ -4248,6 +4248,22 @@
           "path": "src/runtime.rs",
           "trait": "std::error::Error",
           "type": "ReconcileError"
+        },
+        {
+          "class": "production",
+          "impl": "trait",
+          "line": 192,
+          "methods": [
+            {
+              "class": "production",
+              "line": 195,
+              "name": "next",
+              "vis": ""
+            }
+          ],
+          "path": "src/runtime.rs",
+          "trait": "Iterator",
+          "type": "Preorder"
         }
       ],
       "name": "runtime",
@@ -4461,7 +4477,7 @@
             "tests": 3
           }
         ],
-        "unit": 33
+        "unit": 37
       },
       "used_by": [
         "app",
@@ -7976,30 +7992,30 @@
           "type": "Doc"
         }
       ],
-      "line": 272,
+      "line": 345,
       "methods": [
         {
-          "line": 277,
+          "line": 350,
           "name": "update"
         },
         {
-          "line": 280,
+          "line": 353,
           "name": "view"
         },
         {
-          "line": 283,
+          "line": 356,
           "name": "theme"
         },
         {
-          "line": 288,
+          "line": 361,
           "name": "on_message"
         },
         {
-          "line": 304,
+          "line": 377,
           "name": "on_key"
         },
         {
-          "line": 320,
+          "line": 393,
           "name": "on_platform_event"
         }
       ],
@@ -8091,7 +8107,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 418,
+  "src_tests": 422,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
