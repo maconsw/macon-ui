@@ -975,8 +975,8 @@ where
     }
 
     /// Test: vẽ lại khung hiện tại với **đúng** đầu vào của lần vẽ trong `redraw` (`paint_tree`: cây, layout, runtime,
-    /// theme, tỉ lệ, focus, focus cửa sổ, thế hệ chữ, khung đã chốt của ô nhập và ô nhiều dòng), kèm chủ của từng lệnh
-    /// (`paint::paint_traced`). Chỉ đúng bằng lần vẽ thật khi không có gì đổi giữa lần vẽ đó và lời gọi này (không canvas,
+    /// theme, tỉ lệ, focus, focus cửa sổ, thế hệ chữ, khung đã chốt của ô nhập và ô nhiều dòng, số đo chữ của hàng danh
+    /// sách), kèm chủ của từng lệnh (`paint::paint_traced`). Chỉ đúng bằng lần vẽ thật khi không có gì đổi giữa lần vẽ đó và lời gọi này (không canvas,
     /// không ô nhập): nơi gọi so danh sách trả về với danh sách đã gửi tới host.
     #[cfg(test)]
     pub(crate) fn paint_trace(
@@ -990,6 +990,7 @@ where
             .with_window_focused(self.window_focused)
             .with_text_generation(self.text_generation)
             .with_text_frames(&self.text_frames)
+            .with_row_texts(&self.row_texts)
             .with_area_frames(&self.area_frames);
         crate::paint::paint_traced(tree, &self.layout, &self.runtime, &input)
     }

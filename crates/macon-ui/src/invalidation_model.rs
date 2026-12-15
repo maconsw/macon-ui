@@ -62,6 +62,7 @@ use crate::runtime::{Ui, UiRuntime};
 use crate::testing::{FakeHost, FiredTimer};
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::canvas::Canvas;
+use crate::widgets::list::{ListItem, ListView};
 use crate::widgets::text_area::{AreaCaret, TextArea, Wrap};
 use crate::widgets::text_input::TextInput;
 
@@ -1878,6 +1879,42 @@ fn the_unpainted_buffer_keeps_its_capacity_across_frames() {
     app.handle(redraw(), &mut host);
     assert!(app.last_error().is_none());
     assert_eq!(app.runtime().unpainted_buffer(), (0, cap), "phục hồi");
+}
+
+/// Vết vẽ của oracle (`UiApp::paint_trace`) dùng cùng đầu vào với lần vẽ thật, kể cả số đo chữ của hàng danh sách
+/// (`RowTexts`, U-LIST-MEASURE, có từ lần merge `main`): hàng đo bằng host 0,7 em mỗi ký tự, còn đường dự phòng khi
+/// thiếu số đo dùng 0,5 em, nên vết thiếu `row_texts` đặt chữ cuối hàng khác chỗ và khác danh sách đã gửi tới host.
+#[test]
+fn the_paint_trace_of_a_list_matches_the_drawn_frame() {
+    #[derive(Debug, Clone, PartialEq)]
+    enum RowMsg {
+        Pick,
+    }
+    struct Rows;
+    impl Ui for Rows {
+        type Msg = RowMsg;
+        fn update(&mut self, _: RowMsg) {}
+        fn view(&self) -> Element<RowMsg> {
+            let items = (0..3)
+                .map(|i| {
+                    ListItem::new(format!("r{i}"), format!("hàng {i}"), RowMsg::Pick)
+                        .secondary("phụ")
+                        .trailing(format!("({i})"))
+                })
+                .collect();
+            Element::list(ListView::flat(items))
+        }
+    }
+    let mut host = FakeHost::new();
+    host.set_measure(FixedAdvanceMeasure::new(0.7));
+    let mut app = UiApp::new(Rows);
+    app.handle(resized(Size::new(300.0, 200.0), 1.0), &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(app.last_error().is_none(), "{:?}", app.last_error());
+    assert!(app.row_texts().measured() > 0, "hàng đo bằng host");
+    let drawn = host.take_draw();
+    let (list, _) = app.paint_trace().expect("vẽ lại khung");
+    assert_eq!(Some(&list), drawn.as_ref(), "vết vẽ khác khung đã vẽ");
 }
 
 // ---------------------------------------------------------------------------------------------

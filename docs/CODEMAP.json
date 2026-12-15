@@ -124,7 +124,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 1943,
+          "line": 1944,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -352,25 +352,25 @@
             },
             {
               "class": "production",
-              "line": 1001,
+              "line": 1002,
               "name": "last_error",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1009,
+              "line": 1010,
               "name": "settle_error",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1015,
+              "line": 1016,
               "name": "handle",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1333,
+              "line": 1334,
               "name": "post",
               "vis": "pub"
             }
@@ -662,11 +662,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1931,
+          "line": 1932,
           "methods": [
             {
               "class": "production",
-              "line": 1935,
+              "line": 1936,
               "name": "event",
               "vis": ""
             }
@@ -2962,7 +2962,7 @@
           "declared": true,
           "doc": "Test của bit invalidation sinh trong dựng lại (U-R2; ADR 0017 QĐ-2, QĐ-5 (A)); chỉ biên dịch khi test.",
           "path": "src/invalidation_model.rs",
-          "tests": 20
+          "tests": 21
         }
       ],
       "methods": [],
@@ -2971,7 +2971,7 @@
       "root": "src/invalidation_model.rs",
       "tests": {
         "integration": [],
-        "unit": 20
+        "unit": 21
       },
       "used_by": [],
       "visibility": "private"
@@ -7923,37 +7923,37 @@
         },
         {
           "class": "test-only",
-          "line": 412,
+          "line": 413,
           "path": "src/invalidation_model.rs",
           "type": "App"
         },
         {
           "class": "test-only",
-          "line": 1709,
+          "line": 1710,
           "path": "src/invalidation_model.rs",
           "type": "Flaky"
         },
         {
           "class": "test-only",
-          "line": 2140,
+          "line": 2177,
           "path": "src/invalidation_model.rs",
           "type": "WindowCanvas"
         },
         {
           "class": "test-only",
-          "line": 2218,
+          "line": 2255,
           "path": "src/invalidation_model.rs",
           "type": "Field"
         },
         {
           "class": "test-only",
-          "line": 2328,
+          "line": 2365,
           "path": "src/invalidation_model.rs",
           "type": "FieldCanvas"
         },
         {
           "class": "test-only",
-          "line": 2458,
+          "line": 2495,
           "path": "src/invalidation_model.rs",
           "type": "Note"
         },
@@ -8091,7 +8091,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 417,
+  "src_tests": 418,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
