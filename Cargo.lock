@@ -919,7 +919,7 @@ dependencies = [
 [[package]]
 name = "macon-engine"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/maconsw/macon-engine?rev=d27c7bfa2613d3a317bdcfd8873ef65eb692d1e6#d27c7bfa2613d3a317bdcfd8873ef65eb692d1e6"
+source = "git+https://github.com/maconsw/macon-engine?rev=b77f1d0e69329029afcd4a032f868d235b50ba9b#b77f1d0e69329029afcd4a032f868d235b50ba9b"
 dependencies = [
  "arboard",
  "cosmic-text",
@@ -929,6 +929,7 @@ dependencies = [
  "swash",
  "unicode-script",
  "unicode-segmentation",
+ "web-time",
  "wgpu",
  "winit",
 ]
