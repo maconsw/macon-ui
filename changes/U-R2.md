@@ -1122,6 +1122,9 @@ cho mỗi nút **có mục** (state đã đổi), cạnh lần chép đã có; c
   unittest `tools`, `generate_codemap.py --check`, không grep, không skip) chạy trên `255f81a` (`ur2opt2-gate1`,
   `REMOTE_EXIT=0`: 47 nhóm test ok, lib 417 passed, unittest 208 OK, CODEMAP khớp); commit sau chỉ sửa ghi chú này.
   Commit mã `8367f78` không có commit mã trung gian. Mutation chạy trên mã của `255f81a`.
+- Codex ur2-opt2-r1: gate đầy đủ (cùng các lệnh, không grep, không skip) chạy trên `4365acd` (`ur2opt2r1-gate1`,
+  `REMOTE_EXIT=0`: 47 nhóm test ok, lib 419 passed, unittest 208 OK, CODEMAP khớp); commit sau chỉ sửa ghi chú này. Các
+  commit trung gian không được kiểm riêng.
 - Merge `origin/main` (`7b10219`: chỉ thêm `changes/U-ARCH-HARDEN-design.md` và một bước CI kiểm CODEMAP) vào nhánh ở
   `1d28235`, trước opt2: không xung đột, `generate_codemap.py --check` khớp ngay sau merge.
 - Opt2 không làm đề xuất 3 (lượt O(N) khi chốt bit): ladder cho +5,2 %, đã dưới lề, nên brief không cho làm. Lượt O(N) đó
