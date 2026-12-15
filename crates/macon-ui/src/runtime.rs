@@ -174,20 +174,93 @@ impl<'e, Msg> ResolvedTree<'e, Msg> {
     }
 }
 
-/// Các phần tử của cây `root` theo thứ tự duyệt trước, **cùng thứ tự** với [`walk`] (lấy ra một phần tử, rồi đẩy con
-/// của nó theo thứ tự ngược), nhưng không gán id (không cấp phát `WidgetId`): phần tử thứ `i` là phần tử của widget thứ
-/// `i` mà `walk` đã thăm trên cùng cây.
+/// Các phần tử của cây theo thứ tự duyệt trước, từng phần tử một, **cùng thứ tự** với [`walk`] (lấy ra một phần tử, rồi
+/// đẩy con của nó theo thứ tự ngược), nhưng không gán id (không cấp phát `WidgetId`): phần tử thứ `i` là phần tử của
+/// widget thứ `i` mà `walk` đã thăm trên cùng cây.
 ///
-/// Cấp phát mỗi lần gọi: danh sách trả về (dung lượng `capacity`) và ngăn xếp duyệt (`vec![root]`, lớn lên tới số phần tử
-/// chờ thăm lớn nhất).
-fn preorder<Msg>(root: &Element<Msg>, capacity: usize) -> Vec<&Element<Msg>> {
-    let mut out = Vec::with_capacity(capacity);
-    let mut stack = vec![root];
-    while let Some(element) = stack.pop() {
-        out.push(element);
-        stack.extend(element.children().iter().rev());
+/// Cấp phát: chỉ ngăn xếp duyệt (`vec![root]`, lớn lên tới số phần tử chờ thăm lớn nhất); không thu danh sách.
+struct Preorder<'e, Msg> {
+    stack: Vec<&'e Element<Msg>>,
+}
+
+impl<'e, Msg> Preorder<'e, Msg> {
+    fn new(root: &'e Element<Msg>) -> Self {
+        Self { stack: vec![root] }
     }
-    out
+}
+
+impl<'e, Msg> Iterator for Preorder<'e, Msg> {
+    type Item = &'e Element<Msg>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let element = self.stack.pop()?;
+        self.stack.extend(element.children().iter().rev());
+        Some(element)
+    }
+}
+
+/// Phần tử của cây **cũ** theo vị trí duyệt trước, cho bước áp ([`UiRuntime::apply`]).
+///
+/// Mặc định đi **song song** với cây mới (`Walk`): khi bước áp ở phần tử mới thứ `i`, `here` là phần tử cũ ở vị trí `i`,
+/// đúng phần tử cũ của một nút không dời chỗ (`Node::pos == i`), không thu danh sách nào. Lần đầu cần vị trí khác `i`
+/// (nút dời chỗ: chèn, xoá hay đổi thứ tự phía trước nó) thì thu cả cây cũ một lần (`Indexed`) và tra theo chỉ số từ đó.
+enum OldElements<'e, Msg> {
+    Walk {
+        root: &'e Element<Msg>,
+        rest: Preorder<'e, Msg>,
+        /// Phần tử cũ ở vị trí hiện tại; `None` khi cây cũ đã hết.
+        here: Option<&'e Element<Msg>>,
+        /// Số phần tử cũ đã đi qua.
+        seen: usize,
+    },
+    Indexed(Vec<&'e Element<Msg>>),
+}
+
+impl<'e, Msg> OldElements<'e, Msg> {
+    fn new(root: &'e Element<Msg>) -> Self {
+        Self::Walk {
+            root,
+            rest: Preorder::new(root),
+            here: None,
+            seen: 0,
+        }
+    }
+
+    /// Sang vị trí kế: gọi đúng một lần cho mỗi phần tử mới, theo thứ tự (lần đầu: vị trí 0).
+    fn advance(&mut self) {
+        if let Self::Walk {
+            rest, here, seen, ..
+        } = self
+        {
+            *here = rest.next();
+            *seen += usize::from(here.is_some());
+        }
+    }
+
+    /// Phần tử cũ ở vị trí `pos` khi bước áp đang ở vị trí `i` (`capacity`: số phần tử dự kiến của cây cũ).
+    fn at(&mut self, pos: usize, i: usize, capacity: usize) -> Option<&'e Element<Msg>> {
+        match self {
+            Self::Walk { here, .. } if pos == i => *here,
+            Self::Walk { root, .. } => {
+                let mut all = Vec::with_capacity(capacity);
+                all.extend(Preorder::new(*root));
+                let found = all.get(pos).copied();
+                *self = Self::Indexed(all);
+                found
+            }
+            Self::Indexed(all) => all.get(pos).copied(),
+        }
+    }
+
+    /// Cây cũ có đúng `expected` phần tử: đi nốt phần chưa đi, dừng ngay khi quá `expected`.
+    fn has_len(self, expected: usize) -> bool {
+        match self {
+            Self::Walk { rest, seen, .. } => {
+                seen + rest.take(expected.saturating_sub(seen) + 1).count() == expected
+            }
+            Self::Indexed(all) => all.len() == expected,
+        }
+    }
 }
 
 /// Experimental: State riêng của widget do runtime giữ theo `WidgetId` (không nằm trong `Element`).
@@ -488,8 +561,8 @@ impl UiRuntime {
     /// Bước **áp** của [`reconcile`](Self::reconcile) với cây đã kiểm: không có đường lỗi. Chi phí O(N) phép tra
     /// `WidgetId` cộng O(N) phép phân loại nông (không clone runtime); cây không đổi thì không cấp `NodeId` nào
     /// (`node_allocs` không tăng) và không cấp phát bộ nhớ cho nút (các bộ đệm dùng lại; chỉ báo cáo rỗng, và khi có
-    /// `old`, mỗi lần áp: hai lần [`preorder`], mỗi lần một danh sách tham chiếu phần tử theo thứ tự duyệt trước và một
-    /// ngăn xếp duyệt; lần của cây mới bị bỏ khi cây cũ khác số nút với lần áp trước).
+    /// `old`, mỗi lần áp: hai ngăn xếp duyệt [`Preorder`], một cho cây cũ và một cho cây mới, đi song song với lượt (3);
+    /// cộng một danh sách tham chiếu phần tử của cây cũ, chỉ khi có nút dời chỗ, [`OldElements`]).
     ///
     /// Ba lượt: (1) tra `NodeId` hiện có của từng phần tử cây mới và đánh dấu nút được thấy; (2) gỡ nút không được thấy,
     /// theo thứ tự duyệt trước của cây **cũ** (ô arena thu hồi, thế hệ ô tăng, ánh xạ bị xoá, `NodeId` ghi vào
@@ -508,12 +581,11 @@ impl UiRuntime {
     ) -> ReconcileReport {
         let mut report = ReconcileReport::default();
         let widgets = tree.widgets();
-        // Phần tử cũ và mới theo thứ tự duyệt trước: chỉ thu khi có cây cũ để so (đường layout lại do cuộn không đi qua
-        // `apply`; `reconcile` công khai không có cây cũ).
-        let elements = old
-            .map(|root| preorder(root, self.order.len()))
-            .filter(|before| before.len() == self.order.len())
-            .map(|before| (before, preorder(tree.root(), widgets.len())));
+        let before_len = self.order.len();
+        // Phần tử cũ và mới theo thứ tự duyệt trước, đi song song với lượt (3), chỉ khi có cây cũ để so (đường layout lại
+        // do cuộn không đi qua `apply`; `reconcile` công khai không có cây cũ).
+        let mut before = old.map(OldElements::new);
+        let mut after = old.map(|_| Preorder::new(tree.root()));
         self.classified = 0;
         self.epoch += 1;
         let epoch = self.epoch;
@@ -544,21 +616,27 @@ impl UiRuntime {
         reset.clear();
         reset.resize(widgets.len(), false);
         for (i, widget) in widgets.iter().enumerate() {
+            if let Some(before) = before.as_mut() {
+                before.advance();
+            }
+            let element = after.as_mut().and_then(Iterator::next);
             let parent_reset = tree.parents[i].is_some_and(|parent| reset[parent]);
             let kept = found[i].and_then(|node| self.nodes.get(node).map(|n| (node, n.tag, n.pos)));
             let node = match kept {
                 Some((node, tag, pos)) if tag == widget.tag && !parent_reset => {
                     // Phần tử cũ của nút: vị trí của nó trong cây đã áp lần trước.
-                    let pair = elements.as_ref().and_then(|(before, after)| {
-                        before
-                            .get(pos)
-                            .filter(|element| element.tag() == widget.tag)
-                            .map(|&element| (element, after[i]))
-                    });
+                    let pair = before
+                        .as_mut()
+                        .and_then(|elements| elements.at(pos, i, before_len))
+                        .filter(|old| old.tag() == widget.tag)
+                        .zip(element);
                     let bits = match pair {
-                        Some((before, after)) => {
+                        Some((old, new)) => {
                             self.classified += 1;
-                            classify(before, after)
+                            let bits = classify(old, new);
+                            // Lượt sửa khi cây cũ khác số nút (sau vòng lặp) dựa vào điều này.
+                            debug_assert!(FRESH.contains(bits), "classify ngoài FRESH: {bits:?}");
+                            bits
                         }
                         None => FRESH,
                     };
@@ -589,6 +667,18 @@ impl UiRuntime {
                 }
             };
             order.push(node);
+        }
+        // Cây cũ không khớp lần áp trước (khác số nút): nút giữ đời nhận `FRESH` và không được tính là đã phân loại. Số nút
+        // của cây cũ chỉ biết sau khi đi hết nó, nên bit đã phân loại ở trên được hợp thêm `FRESH`: vì `classify` chỉ trả
+        // bit trong `FRESH` (`debug_assert` ở trên), kết quả giống hệt việc không phân loại. Nút mới và nút bị đặt lại đã
+        // mang `FRESH` trong khung bit này (`new_node`), nên hợp thêm không đổi chúng.
+        if before.is_some_and(|before| !before.has_len(before_len)) {
+            self.classified = 0;
+            for &node in &order {
+                if let Some(n) = self.nodes.get_mut(node) {
+                    n.mark(frame, FRESH);
+                }
+            }
         }
         self.order = order;
         self.scratch_found = found;
@@ -1631,6 +1721,96 @@ mod runtime_tests {
             let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
             rt.reconcile(&keyed_list(&refs)).unwrap();
             assert_eq!(rt.len(), 6, "vòng {round}: root + 5 con, không rò state");
+        }
+    }
+
+    /// Cột các nhãn có khoá `(khoá, chữ)`.
+    fn keyed_labels(items: &[(&str, &str)]) -> El {
+        El::column(
+            items
+                .iter()
+                .map(|&(key, text)| El::label(text).with_key(key))
+                .collect(),
+        )
+    }
+
+    /// Bit của widget `id` trong khung bit hiện tại.
+    fn bits_of(rt: &UiRuntime, id: &WidgetId) -> Invalidation {
+        rt.invalidation(rt.node_id(id).expect("có nút"))
+    }
+
+    /// Bước áp so mỗi nút giữ đời với phần tử cũ ở **vị trí cũ** của nó (`Node::pos`), không với phần tử cũ ở cùng vị trí
+    /// với nó trong cây mới: `c` và `b` đổi chỗ, chỉ chữ của `b` đổi.
+    #[test]
+    fn a_moved_node_is_classified_against_its_own_old_element() {
+        let old = keyed_labels(&[("a", "1"), ("b", "2"), ("c", "3")]);
+        let new = keyed_labels(&[("a", "1"), ("c", "3"), ("b", "2 đổi")]);
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&old).unwrap();
+        rt.begin_frame_bits();
+        rt.reconcile_from(&new, Some(&old)).unwrap();
+        assert_eq!(rt.classified(), 4);
+        assert_eq!(bits_of(&rt, &WidgetId::root()), classify(&old, &new));
+        assert_eq!(bits_of(&rt, &kid("a")), Invalidation::NONE);
+        assert_eq!(bits_of(&rt, &kid("c")), Invalidation::NONE, "c không đổi");
+        let b = classify(&old.children()[1], &new.children()[2]);
+        assert_ne!(b, Invalidation::NONE, "chữ của b đổi");
+        assert_eq!(bits_of(&rt, &kid("b")), b);
+    }
+
+    /// Cây cũ khác số nút với lần áp trước (không phải cây của lần áp đó): mọi nút giữ đời nhận `FRESH`, không nút nào được
+    /// tính là đã phân loại, kể cả khi phần tử ở vị trí cũ của nút cùng loại; cây cũ ngắn hơn hay dài hơn, nút không dời
+    /// chỗ (không khoá) hay dời chỗ (đổi thứ tự có khoá).
+    #[test]
+    fn an_old_tree_of_another_size_gives_fresh_bits() {
+        let applied = keyed_labels(&[("a", "1"), ("b", "2"), ("c", "3")]);
+        let cases = [
+            (
+                "ngắn hơn",
+                keyed_labels(&[("a", "1"), ("b", "2")]),
+                &applied,
+            ),
+            ("chỉ gốc", El::column(vec![]), &applied),
+            (
+                "dài hơn",
+                keyed_labels(&[("a", "1"), ("b", "2"), ("c", "3"), ("d", "4")]),
+                &applied,
+            ),
+        ];
+        let moved = keyed_labels(&[("a", "1"), ("c", "3"), ("b", "2")]);
+        let moved_cases = [
+            (
+                "dời chỗ, ngắn hơn",
+                keyed_labels(&[("a", "1"), ("b", "2")]),
+                &moved,
+            ),
+            (
+                "dời chỗ, dài hơn",
+                keyed_labels(&[("a", "1"), ("b", "2"), ("c", "3"), ("d", "4")]),
+                &moved,
+            ),
+        ];
+        for (name, old, new) in cases.iter().chain(&moved_cases) {
+            let mut rt = UiRuntime::new();
+            rt.reconcile(&applied).unwrap();
+            rt.begin_frame_bits();
+            let report = rt.reconcile_from(*new, Some(old)).unwrap();
+            assert!(
+                report.added.is_empty() && report.removed.is_empty() && report.reset.is_empty()
+            );
+            assert_eq!(rt.classified(), 0, "{name}");
+            for id in [WidgetId::root(), kid("a"), kid("b"), kid("c")] {
+                assert_eq!(bits_of(&rt, &id), FRESH, "{name}: {id}");
+            }
+        }
+        // Đối chứng: cây cũ đúng là cây đã áp thì mọi nút được phân loại (cây không đổi: không bit nào).
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&applied).unwrap();
+        rt.begin_frame_bits();
+        rt.reconcile_from(&applied, Some(&applied)).unwrap();
+        assert_eq!(rt.classified(), 4);
+        for id in [WidgetId::root(), kid("a"), kid("b"), kid("c")] {
+            assert_eq!(bits_of(&rt, &id), Invalidation::NONE, "{id}");
         }
     }
 }
