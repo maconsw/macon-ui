@@ -21,8 +21,9 @@ PR #38 còn mở) trừ khi ghi khác; mọi dòng đã được đọc hoặc l
   `components` (chúng là payload của `ElementKind`); (2) kiểu state mà runtime giữ (`WidgetState`, `AreaCaret`,
   `PendingScroll`/`ScrollIntent`, khối `CanvasLife`) xuống module mới `widget_state`; (3) trait cổng ra môi trường
   (`UiHost`, `TextMeasure`, `CaretMetrics`) xuống lá mới `host`; (4) kiểu thuộc tính layout và `intersect` xuống lá mới
-  `layout_types`; (5) primitive vẽ (`Painter`, `NodeCtx`, `PaintError`, hàm tiện ích) sang module mới `painter` dưới
-  `widgets`; (6) định nghĩa `UiCx` vào `runtime` (phương thức ở lại `app`); (7) `FocusIndex` vào `keyboard`, `TextRole`
+  `layout_types`; (5) primitive vẽ (`Painter`, `NodeCtx`, `PaintError`, hàm tiện ích) sang module **cấp cao** mới
+  `painter` (`src/painter.rs`, khai báo ở `lib.rs`) ở tầng 9, ngay dưới `widgets` (tầng 10) theo nghĩa tầng: `widgets`
+  phụ thuộc `painter`; `painter` **không** là module con của `widgets`; (6) định nghĩa `UiCx` vào `runtime` (phương thức ở lại `app`); (7) `FocusIndex` vào `keyboard`, `TextRole`
   vào `themes`, `line_height` vào `layouts`; (8) **một** chỗ đảo phụ thuộc thật: `canvas::paint` nhận `PaintEnv` thay
   cho `PaintInput`.
 - 4 module cấp cao mới, đều **riêng tư** (`mod x;`), cùng 3 module con riêng tư mới trong module có sẵn
@@ -194,7 +195,7 @@ khả năng đổi hành vi/API hay xung đột.
 | 12 | dispatch→app | `UiHost` (app.rs:57–109) | b | trait cùng `impl UiHost for Context` (app.rs:111–148) và 3 `impl TextMeasure` (app.rs:150–168) sang lá `host`; `CaretMetrics` (widgets/text_input.rs:248–261, kiểu trả về của `UiHost::caret_metrics`, app.rs:106) đi cùng | ~130 dòng | thấp (trait là seam công khai: đường dẫn giữ bằng `pub use`) |
 | 40 | themes→components | `TextRole` (components.rs:23–38) | a | sang `themes/roles.rs` (module con riêng tư); `components` `pub use` | ~16 dòng | thấp |
 | 28 | layouts→widgets | `line_height` (widgets/text_input.rs:630–634) | c | sang `layouts` cạnh `LINE_HEIGHT_FACTOR` (layouts.rs:18) | 5 dòng | thấp |
-| 15, 45 | dispatch→paint, widgets→paint | `Painter`, `NodeCtx`, `PaintError`, `focus_ring_box`, `has_area`, `non_negative`, `corner_radius`, `scale_alpha`, `visible` | a, c | sang module mới `painter` (dưới `widgets`): `PaintError` + `Display`/`Error` (paint.rs:127–152), `PaintPart`/`TracedCommand` (paint.rs:194–209, cần cho trường `cfg(test)` của `Painter`), hàm tiện ích + `focus_ring_width`, `overlaps` (paint.rs:496–562), `NodeCtx` (paint.rs:563–573), `Painter` + impl (paint.rs:574–754), `visible` (paint.rs:415–418) | ~330 dòng | trung bình (khối lớn; `paint.rs` là tệp nóng của U-R3) |
+| 15, 45 | dispatch→paint, widgets→paint | `Painter`, `NodeCtx`, `PaintError`, `focus_ring_box`, `has_area`, `non_negative`, `corner_radius`, `scale_alpha`, `visible` | a, c | sang module cấp cao mới `painter` (tầng 9; `widgets` ở tầng 10 phụ thuộc nó): `PaintError` + `Display`/`Error` (paint.rs:127–152), `PaintPart`/`TracedCommand` (paint.rs:194–209, cần cho trường `cfg(test)` của `Painter`), hàm tiện ích + `focus_ring_width`, `overlaps` (paint.rs:496–562), `NodeCtx` (paint.rs:563–573), `Painter` + impl (paint.rs:574–754), `visible` (paint.rs:415–418) | ~330 dòng | trung bình (khối lớn; `paint.rs` là tệp nóng của U-R3) |
 | 45 | widgets→paint | `PaintInput` (canvas.rs:911) | **d** | `canvas::paint` (canvas.rs:907) chỉ đọc `scale_factor`, `theme`, `text_generation`, `focused`, `window_focused` của `PaintInput` (canvas.rs:918–927); `PaintInput` có trường kiểu của widgets (`text_frames`, `area_frames`, paint.rs:71, 73) nên không xuống được. Đảo bằng **tham số**: `PaintEnv` (Copy, 5 trường) trong `painter`, `paint` dựng một lần mỗi lượt vẽ, truyền ở paint.rs:323 | ~30 dòng | thấp; chi phí chạy O(1)/khung |
 | 34 | runtime→app | `UiCx` (app.rs:179–190) | **d** | trait `Ui` (runtime.rs:272) nhận `&mut UiCx` trong chữ ký công khai; đường `runtime::Ui` và `app::UiCx` phải giữ. Chuyển **định nghĩa** struct (app.rs:174–199, kèm `Debug`) vào `runtime/cx.rs`; **phương thức** (`impl UiCx<'_>` từ app.rs:201) ở lại `app` (Rust cho phép `impl` cố hữu ở module khác cùng crate). Trường thành `pub(crate)`. Điều kiện: `UiHost` đã ở `host`, `FocusIndex` (dispatch.rs:519–558; trường `focus: &FocusIndex` app.rs:186) đã ở `keyboard` | ~30 dòng + ~40 dòng `FocusIndex` | trung bình: runtime không gọi phương thức nào của `UiCx` (mặc định của `Ui` chỉ `let _ = cx`, runtime.rs:289, 305, 321), nên không thành phụ thuộc ẩn |
 | 11, 24 | components→widgets, invalidation→widgets | kiểu mô tả của 6 widget (ở HEAD): `Canvas`, `CanvasEvent`, `CanvasPaint`, `PaintFn` + `impl Canvas` (canvas.rs:119–341; builder `Element::canvas` từ 342 ở lại); `TextInput` + impl (text_input.rs:100–232; `Element::text_input` từ 233 ở lại); `TextArea`, `Wrap`, `DEFAULT_*` + impl (text_area.rs:93–245); `StatusBadge`, `Tab`, `TabBar` + impl mô tả, `DEFAULT_MIN/MAX_WIDTH` (tabs.rs:74–77, 93–266; `TabHit`/`TabTarget`/`TabResponse` từ 268 ở lại); `LIST_TAG`, `ENTRY_TAG` (list.rs:100–103), `ListItem` + impl (list.rs:105–~181), `ListHeader`, `ListEntry` + impl (list.rs:258–295; `ListSection`/`ListView` ở 182–256 ở lại); `Placement` (modal.rs:83–96) | a | sang `components/kinds/<widget>.rs`, mỗi widget `pub use` lại. Đi kèm: khối `impl` mô tả (builder, getter, phương thức thuần mà module dưới gọi, §2.5). Phương thức hành vi ở lại `widgets` trong khối `impl` riêng: `TabBar::close_visible`, `TabBar::strip` (tabs.rs:246, 254, `pub`, dùng `TabStrip`) và `impl<Msg: Clone> TabBar<Msg>` (tabs.rs:328); vị trí khối `impl` không đổi API | ~800 dòng (6 commit) | trung bình: khối lớn, VirtualList sẽ thêm biến thể `ElementKind` (§8) |
@@ -299,25 +300,69 @@ Vì nguồn là module riêng tư, rustdoc hiển thị mục ở đường re-e
 ### 4.5 Kiểm API công khai (công cụ thật, đã dò)
 
 Dò home1 (lượt `uarch-probe-1215a`, 2026-12-15): **không có** `cargo public-api`, **không có** `cargo semver-checks`,
-chỉ toolchain `1.96.0` stable (không nightly để xuất rustdoc JSON). Vì vậy:
+chỉ toolchain `1.96.0` stable. **Nguồn chữ ký = rustdoc HTML**, không dùng rustdoc JSON: đã kiểm trên `rustdoc 1.96.0
+(ac68faa20 2026-05-25)` (cùng bản với home1): `rustdoc --help` chỉ liệt kê `--output-format [html]`, và
+`rustdoc --output-format json x.rs` báo "the -Z unstable-options flag must be passed to enable --output-format for
+documentation generation (see https://github.com/rust-lang/rust/issues/76578)"; `-Z` thì "only accepted on the nightly
+compiler". Không dùng `RUSTC_BOOTSTRAP` để lách.
 
-1. **Mỗi commit (cục bộ, rẻ)**: so `docs/CODEMAP.json` trước/sau bằng một script nhỏ (đề xuất
-   `tools/api_surface.py`, stdlib, có unittest): tập `(module|widget, tên)` của mọi `api[]` có `vis == "pub"` trong module
-   `pub mod` (bỏ qua `kind`, vì `struct` thành `use`), cộng tập `(type, method)` của mọi phương thức `pub` trong `methods[]`
-   gộp **toàn crate** (phương thức đổi module khi `impl` đổi tệp). Hai tập phải bằng nhau.
-2. **Cuối nhánh (home1)**: `cargo doc --no-deps --locked -p macon-ui` ở A (main trước) và B (đầu nhánh); so danh sách mục
-   trong `target/doc/macon_ui/all.html` và tập tệp `*.html` dưới `target/doc/macon_ui/` (bỏ `src/`); khối khai báo
-   `<pre class="rust item-decl">` của từng trang so sau khi bỏ liên kết nguồn. Phải giống hệt. Script đề xuất:
-   `tools/rustdoc_surface.py` (stdlib `html.parser`).
+Hai script mới ở B0b (stdlib, có unittest), so **tập dòng đã chuẩn hoá** (sắp xếp, bỏ trùng; khác một dòng là lệch):
+
+- `tools/api_surface.py A.json B.json` (đầu vào `docs/CODEMAP.json`, **chỉ tên**): (i) `(module|widget, tên)` của mọi
+  `api[]` có `vis == "pub"` trong module `pub mod` (bỏ qua `kind`, vì `struct` thành `use`); (ii) `(type, method)` của
+  mọi phương thức `pub` trong `methods[]` gộp **toàn crate** (phương thức đổi module khi `impl` đổi tệp); (iii)
+  `(type, trait)` của mọi khối `impl` có `impl == "trait"` và `type` là tên thuộc (i). CODEMAP **không** có chữ ký (khoá
+  của phương thức chỉ có `line`, `name`, `vis`), nên script này không bắt được đổi kiểu.
+- `tools/rustdoc_surface.py <thư mục doc macon_ui>` (stdlib `html.parser`, **chữ ký đầy đủ**): duyệt mọi `*.html` dưới
+  thư mục (bỏ `src/`, `static.files/`, `search*`, `settings.html`, `help.html`), in một dòng cho mỗi:
+  (a) `trang` (tập trang = tập mục công khai, kể cả `all.html` tách theo từng mục);
+  (b) `trang | decl | <văn bản của <pre class="rust item-decl">>` (khai báo kiểu: trường `pub`, biến thể, chữ ký hàm tự do,
+  kiểu hằng, toàn bộ trait kèm chữ ký phương thức);
+  (c) `trang | <văn bản h3.code-header của khối impl> | <văn bản h4.code-header của từng mục trong khối>`: với khối `impl`
+  cố hữu đó là **chữ ký phương thức** (`pub fn len(&self) -> u32`, kèm generic, `where`, `const`/`unsafe`/`async`); với
+  khối `impl Trait for Type` đó là **header trait impl** (kèm generic và bound) cùng chữ ký từng mục liên kết; gồm cả mục
+  "Trait Implementations", "Auto Trait Implementations" (`Send`, `Sync`...) và "Blanket Implementations".
+  Văn bản lấy bằng cách nối text node, bỏ `<a class="anchor">`, `<span class="rightside">` (liên kết "Source", phiên bản),
+  rồi gộp khoảng trắng. Khoá theo (trang, header, mục) chứ không theo thứ tự khối, nên tách một khối `impl` thành hai khối
+  cùng header (§4.4, ví dụ `TabBar`) không lệch, còn đổi bound của header thì lệch (đúng: chữ ký hiệu dụng đổi).
+  Tên lớp CSS trên là của rustdoc HTML hiện hành: **chưa kiểm** trên 1.96.0; B0b ghim bằng fixture lấy từ `cargo doc` thật
+  trên home1 (xem ca kiểm chứng dưới).
+
+Chạy ở đâu, lúc nào:
+
+1. **Mỗi commit**:
+   - Cục bộ, trước khi gửi gate (rẻ, không cargo): `python tools/api_surface.py <CODEMAP.json của commit trước> docs/CODEMAP.json`
+     (bản trước lấy bằng `git show HEAD~1:docs/CODEMAP.json` ra tệp ngoài repo). Lệch thì sửa trước khi gửi.
+   - Trên home1, nối vào gate §7.1 **sau** bước `cargo doc` của chính gate (không biên dịch thêm):
+     `python3 tools/rustdoc_surface.py target/doc/macon_ui` (thư mục target mặc định; home1 có đặt `CARGO_TARGET_DIR`
+     hay không: chưa kiểm, có thì dùng thư mục đó) in toàn bộ tập dòng giữa hai dòng
+     mốc `API-SURFACE-BEGIN`/`API-SURFACE-END` và dòng cuối `API-SURFACE-SHA256=<băm>`. Người cài lưu khối đó ngoài repo
+     (`pm/tmp/uarch-api/<sha>.txt`) và `diff` với commit trước: phải **rỗng**. Mốc so của commit đầu mỗi PR là lượt cùng
+     lệnh trên `main` ngay trước PR (ở PR 1, B0a/B0b không đụng `src/` nên B0b cũng là mốc).
+2. **Cuối mỗi PR** (home1, độc lập với chuỗi mỗi commit): `git archive` A = `main` ngay trước PR và B = commit cuối của PR
+   ra hai thư mục riêng, target riêng; ở mỗi bản `cargo doc --no-deps --locked -p macon-ui` rồi
+   `tools/rustdoc_surface.py` (bản của B cho cả hai); hai tập dòng phải **giống hệt**; thêm `api_surface.py` trên hai
+   `docs/CODEMAP.json`. Ở PR 3 so thêm A = `main` trước PR 1 với B cuối (lũy kế ba PR).
 3. Test tích hợp và ví dụ chỉ dùng API công khai (`tests/*.rs`, `examples/`) biên dịch không sửa: lưới an toàn thứ ba.
 
-**[MỞ-2]** Cài `cargo-public-api` + nightly trên home1 (cần chủ dự án duyệt) thay cho (2), hay chấp nhận (2).
+**Ca kiểm chứng bắt buộc ở B0b** (home1, trên bản `git archive` ngoài repo, không commit): (k1) đổi
+`pub fn click_count(&self) -> u32` (`app.rs:825` ở `main` hiện tại; thân `self.runtime.canvas_life().click_count()`)
+thành `-> u64` với thân `u64::from(…)`: **giữ tên**, `api_surface.py` phải không lệch (giới hạn đã biết) và
+`rustdoc_surface.py` phải lệch ở trang `app/struct.UiApp.html` (dòng `-` chứa `click_count(&self) -> u32`, dòng `+`
+chứa `-> u64`), và mọi dòng lệch đều chứa `click_count`; (k2) thêm một derive (ví dụ
+`Hash`) vào một kiểu `pub` mà mọi trường đã có trait đó: `rustdoc_surface.py` phải báo dòng trait impl mới; (k3) không sửa
+gì: hai lượt cho tập giống hệt (tất định). HTML của (k1)–(k3) cắt thành fixture nhỏ cho unittest của `rustdoc_surface.py`. Ca nào
+không ra như trên thì dừng, báo PM: phép kiểm API chưa đủ để dùng.
+
+**[MỞ-2]** Cài `cargo-public-api` + nightly trên home1 (cần chủ dự án duyệt) thay cho rustdoc HTML, hay chấp nhận HTML
+(đã chốt ở §9: HTML).
 
 ## 5. Kế hoạch từng bước
 
 Điều kiện bắt đầu ở §8.3. Mỗi commit: (i) biên dịch, clippy, doc, test qua gate home1 (§7.1); (ii) chạy
-`python tools/generate_codemap.py` và commit `docs/CODEMAP.{md,json}` **trong cùng commit** (CI `--check`); (iii) chạy
-`tools/api_surface.py` (bước B0) so với commit trước: không lệch; (iv) in danh sách vòng còn lại (hàm ở B0) và ghi số cạnh
+`python tools/generate_codemap.py` và commit `docs/CODEMAP.{md,json}` **trong cùng commit** (CI `--check`); (iii) kiểm API
+mỗi commit theo §4.5 (1) (`api_surface.py` cục bộ, `rustdoc_surface.py` trong gate home1; từ B0b) so với commit trước:
+không lệch; (iv) in danh sách vòng còn lại (hàm ở B0a) và ghi số cạnh
 còn phải phá vào thông điệp nộp PM (không vào commit message). Thứ tự: chuyển cơ học trước (B1–B7, B9, B10), đảo phụ
 thuộc sau (B8), nối checker cuối (B11). Một SCC duy nhất nên thứ tự đi từ tầng thấp lên.
 
@@ -327,30 +372,48 @@ Xung đột ước lượng với U-R3 (cờ bẩn + lan truyền: dự kiến �
 `paint.rs`, `dispatch.rs`, `app.rs`, `invalidation.rs`, `themes.rs:676`, `widgets/scroll.rs`, `widgets/list.rs`). Vì
 U-ARCH-HARDEN vào trước, "xung đột" chủ yếu là: nhánh mở song song (u-r2-opt1) và số dòng trong thiết kế VirtualList trôi.
 
+Chia PR theo quyết định PM (§9, MỞ-9): **ba PR tuần tự**, mỗi PR vào `main` xanh rồi mới mở PR kế:
+
+| PR | Bước | Nội dung |
+|---|---|---|
+| PR 1 | B0a, B0b, B1–B4 | công cụ (checker chưa nối `main()`, so API), chuyển cơ học các lá (`layout_types`, `host`, `TextRole`, `line_height`) |
+| PR 2 | B5–B9 (B9a–f) | `FocusIndex`, `UiCx`, `painter`, `PaintEnv`, kiểu mô tả widget |
+| PR 3 | B10a–c, B11, B12a, B12b | `widget_state` (gỡ cạnh cuối), nối checker vào `main()`, dọn re-export tạm, ghi kết quả |
+
+§9 tóm PR 3 là "checker, gỡ `CYCLE_ALLOW`, dọn"; ở macon-ui không có `CYCLE_ALLOW` để gỡ (§6.1), phần engine là PR engine
+riêng (§9, MỞ-3), và B10a–c (chuyển sang `widget_state`) cũng nằm trong PR 3 vì đánh số B10–B12. Mỗi PR: gate mọi commit,
+kiểm API cuối PR (§4.5 (2)), đối chứng hiệu năng (§7.3) với A = `main` ngay trước PR đó. Checker chỉ khoá ở B11 (PR 3),
+nên PR 1 và PR 2 không làm CI đỏ dù SCC còn; trong lúc ba PR chưa vào hết, §8.3 (2) vẫn áp dụng (không mở U-R3).
+
 | Bước | Commit (tiếng Anh, ≤ 60 ký tự) | Tệp đụng | Cạnh gỡ (§2.3) | Xung đột U-R3 / VL |
 |---|---|---|---|---|
-| B0 | `Port the module cycle and layer checks from engine` | `tools/check_boundaries.py`, `tools/test_check_boundaries.py`, `tools/api_surface.py` (+ test) | — (hàm + self-test trên cây giả; **chưa** gọi trong `main()`) | không |
+| B0a | `Port the module cycle and layer checks from engine` | `tools/check_boundaries.py`, `tools/test_check_boundaries.py` | — (hàm + self-test trên cây giả; **chưa** gọi trong `main()`) | không |
+| B0b | `Add public API surface comparison tools` | `tools/api_surface.py`, `tools/rustdoc_surface.py`, `tools/test_api_surface.py`, `tools/test_rustdoc_surface.py` (+ fixture HTML nhỏ của ca k1–k3 dưới `tools/testdata/rustdoc_surface/`, §4.5) | — | không |
 | B1 | `Move shared layout types into layout_types` | `lib.rs`, `layout_types.rs` (mới), `layouts.rs`, `styles.rs:14`, `icons.rs:29`, `components.rs:14`, `invalidation.rs:196` | 39, 9, 22, nửa 19 | thấp / thấp (VL trỏ layouts.rs:1385–1408: trôi dòng) |
 | B2 | `Move UiHost, TextMeasure and CaretMetrics into host` | `lib.rs`, `host.rs` (mới), `app.rs:57–168`, `layouts.rs:20–26`, `widgets/text_input.rs:248–261`, `dispatch.rs:308`, `icons.rs:29` | 12, nửa còn lại 19 | thấp / thấp |
 | B3 | `Move TextRole into themes` | `themes.rs:28`, `themes/roles.rs` (mới), `components.rs:23–38` | 40 | thấp / thấp |
 | B4 | `Move line_height next to LINE_HEIGHT_FACTOR` | `layouts.rs:18, 1111`, `widgets/text_input.rs:630–634` | 28 | thấp / thấp |
 | B5 | `Move FocusIndex into keyboard` | `keyboard.rs`, `dispatch.rs:519–558, 738, 3610–3640` | — (chuẩn bị B6) | thấp / thấp |
 | B6 | `Define UiCx in runtime and keep its methods in app` | `runtime.rs:25` (+ `mod cx;`), `runtime/cx.rs` (mới), `app.rs:174–199` | 34 | trung bình (dòng đầu `runtime.rs`, `app.rs`) / thấp |
-| B7 | `Move painting primitives into painter` | `lib.rs`, `painter.rs` (mới), `paint.rs:127–152, 194–209, 415–418, 496–754`, `widgets/{button,canvas,label,list,modal,panel,scroll,tabs,text_area,text_input}.rs` (dòng `use`), `dispatch.rs` (`visible`, chỉ sau khi gộp main) | 15, phần lớn 45 | **cao** với U-R3 nếu U-R3 sửa `Painter` / trung bình VL (5 chỗ `paint.rs`) |
+| B7 | `Move painting primitives into painter` | `lib.rs` (`mod painter;`: module **cấp cao** tầng 9, không phải `widgets::painter`), `painter.rs` (mới), `paint.rs:127–152, 194–209, 415–418, 496–754`, `widgets/{button,canvas,label,list,modal,panel,scroll,tabs,text_area,text_input}.rs` (dòng `use`), `dispatch.rs` (`visible`, chỉ sau khi gộp main) | 15, phần lớn 45 | **cao** với U-R3 nếu U-R3 sửa `Painter` / trung bình VL (5 chỗ `paint.rs`) |
 | B8 | `Pass a paint environment to the canvas painter` | `painter.rs`, `paint.rs:323` (+ dựng `PaintEnv`), `widgets/canvas.rs:907–930` | phần còn lại 45 | thấp / thấp |
 | B9a–f | `Move <widget> descriptors into components` (6 commit: modal, text_input, text_area, tabs, list, canvas) | `components.rs` (+ `mod kinds;`, dòng 16–21, 189–190), `components/kinds*.rs` (mới), `widgets/<w>.rs`, `invalidation.rs:198–203, 572` | 11, 24 (gỡ hết ở B9f) | thấp / **cao** (VL thêm `ElementKind::VirtualList` và kiểu mô tả: phải theo quy tắc mới, §8) |
 | B10a | `Move WidgetState and AreaCaret into widget_state` | `lib.rs`, `widget_state.rs` (mới), `runtime.rs:193–228, 227, 1159`, `widgets/text_area.rs:255–327`, `invalidation.rs:197` | 23, phần `AreaCaret` của 38 | trung bình (runtime.rs) / trung bình (VL thêm state ảo ở runtime) |
 | B10b | `Move scroll intents into widget_state` | `widget_state/scroll.rs` (mới), `widgets/scroll.rs:69–154`, `runtime.rs:33` | phần 38 | thấp / trung bình (VL đụng scroll.rs:126–153, 227–262) |
 | B10c | `Move canvas life state into widget_state` | `widget_state/canvas.rs` (mới), `widgets/canvas.rs:362–899`, `runtime.rs:432, 950–969` | phần còn lại 38 (hết SCC) | trung bình / thấp |
 | B11 | `Fail the boundary check on module cycles and layers` | `tools/check_boundaries.py` (`main()`), test cây thật, `tools/generate_codemap.py` (docstring dòng 25–26 và câu "Cách đọc" nói checker không dùng đồ thị), `tools/rust_scan.py` dòng 3 (chú thích riêng của UI), `widgets/mod.rs` (seam thêm widget), `docs/CODEMAP.*` | — (khoá lại) | không |
-| B12 | `Record the U-ARCH-HARDEN results` | `changes/U-ARCH-HARDEN.md` | — | không |
+| B12a | `Drop the temporary crate-internal re-exports` | mã: mọi `pub(crate) use` mà B1–B10 để lại ở đường cũ (dự kiến theo §4.3: `layouts.rs` (`intersect`), `dispatch.rs` (`FocusIndex`), `paint.rs` (`Painter`, `NodeCtx`, hàm tiện ích, `visible`), `widgets/text_input.rs` (`line_height`), `widgets/scroll.rs` (`PendingScroll`, `ScrollIntent`), `widgets/canvas.rs` (`Life`, `CanvasLife`, chuỗi nhấp, `ClickTimers`...), `widgets/text_area.rs` (`RevealKey`)) cùng các tệp còn nhập qua đường cũ (đổi `use` sang đường mới: `app.rs`, `dispatch.rs`, `paint.rs`, `runtime.rs`, `layouts.rs`, `widgets/*.rs`, test đơn vị trong `src/`); `docs/CODEMAP.*` sinh lại. Danh sách chính xác lấy bằng `git diff <main trước PR 1>..HEAD -- crates/macon-ui/src` lọc dòng thêm có `pub(crate) use`, ghi vào thông điệp nộp PM. **Không** đụng `pub use` của đường công khai (§4.3) | — (không đổi đồ thị tầng: chỉ bỏ cạnh đi xuống thừa) | trung bình (nhiều tệp, chỉ dòng `use`) / thấp |
+| B12b | `Record the U-ARCH-HARDEN results` | `changes/U-ARCH-HARDEN.md` (không mã): bảng kiểm API mỗi commit và cuối mỗi PR, kết quả hiệu năng ba PR, phép tìm §2.5 chạy lại, đổi tên nếu có (§9, MỞ-1) | — | không |
+
+B12a và B12b là hai commit riêng (mỗi commit một ý): B12a đổi mã và qua gate + kiểm API như mọi commit mã; B12b chỉ ghi
+tài liệu. Commit mã cuối của PR 3 (B của đối chứng hiệu năng và kiểm API cuối PR) là B12a.
 
 Ghi chú: B7 và B8 có thể gộp nếu reviewer muốn một commit; giữ riêng để B7 là chuyển cơ học thuần (diff kiểm bằng
 `git diff --color-moved=plain --color-moved-ws=allow-indentation-change`: mọi dòng đổi ngoài khối "moved" chỉ là `use`,
 `mod`, `pub use`, `pub(crate)`). Sau B10c đồ thị phải khớp mô phỏng Phụ lục B; lệch thì dừng, báo PM.
 
-**[MỞ-9]** Một PR (~20 commit) hay ba PR (B0–B6, B7–B9, B10–B12)? Checker chỉ khoá ở B11 nên chia PR không làm CI đỏ;
-đề xuất **một PR** để đo hiệu năng một lần trên toàn bộ thay đổi.
+**[MỞ-9]** Đã chốt (§9): ba PR B0–B4 / B5–B9 / B10–B12 như bảng đầu mục này (đề xuất "một PR" và cách chia
+B0–B6 / B7–B9 / B10–B12 của bản trước bị thay).
 
 ## 6. Công cụ
 
@@ -393,15 +456,31 @@ Ghi chú: B7 và B8 có thể gộp nếu reviewer muốn một commit; giữ ri
   không còn trong cây là lỗi; `crate::engine` hợp lệ; đích lạ là lỗi.
 - **Mô hình ngẫu nhiên** (kiểu `tools/test_use_model.py`, seed cố định, không cargo): sinh DAG N module (6–14) theo tầng
   ngẫu nhiên, mỗi cạnh viết bằng một dạng ngẫu nhiên trong các dạng trên, đặt trong tệp gốc hoặc tệp con; oracle 1: không
-  báo vòng và không báo tầng. Đột biến mỗi mẫu: thêm **một** cạnh ngược `b -> a` với a đi tới được b (dạng ngẫu nhiên):
-  oracle 2: báo đúng **một** SCC bằng tập module trên đường a…b và cạnh ngược có trong chi tiết. Đột biến "vô hại": cùng
-  cạnh ngược nhưng trong comment, chuỗi, `#[cfg(test)] mod`, tệp chỉ nạp trong test: oracle 3: không báo.
+  báo vòng và không báo tầng.
+  - **Chọn cặp**: từ đồ thị **mô hình** (danh sách cạnh mà bộ sinh đã viết, không phải đầu ra của checker) tính
+    `P = {(a, b) : a ≠ b, có đường a →+ b}`. Nếu `P` rỗng (DAG sinh ra không có cạnh), bộ sinh thêm **một** cạnh
+    `u -> v` với `u` lấy ngẫu nhiên ở tầng cao nhất có module, `v` ở một tầng thấp hơn (bộ sinh luôn xếp module vào ít nhất hai tầng khác nhau nên `v` tồn tại; vẫn là DAG, viết ra mã như cạnh
+    thường, oracle 1 chạy **sau** bước này), rồi tính lại `P`. Sau đó `(a, b)` lấy đều trong `P` bằng RNG của mẫu; mỗi
+    mẫu vì vậy luôn có ≥ 1 cặp hợp lệ. Bộ sinh assert `P` không rỗng (lỗi bộ sinh thì test đỏ, không bỏ qua mẫu).
+  - **Đột biến**: thêm **một** cạnh ngược `b -> a` (dạng ngẫu nhiên). **Oracle 2**: checker báo đúng **một** SCC, tập
+    module của nó bằng `Reach(a) ∩ CoReach(b)` tính trên đồ thị mô hình **trước** đột biến, trong đó `Reach(a)` = các đỉnh
+    đi tới được từ `a` (tính cả `a`), `CoReach(b)` = các đỉnh mà từ đó đi tới được `b` (tính cả `b`); cạnh ngược `b->a` có
+    trong chi tiết. (Đồ thị trước đột biến là DAG nên mọi vòng mới đều đi qua `b -> a`, và một đỉnh nằm trên vòng đó khi và
+    chỉ khi nó ở giữa `a` và `b` trên một đường nào đó: đúng tập giao, kể cả khi có nhiều đường.)
+  - **Ca cố định hình thoi** (ngoài mô hình ngẫu nhiên): `a -> x -> b`, `a -> y -> b`, thêm `b -> a`; kỳ vọng SCC
+    `{a, x, y, b}`. Thêm `a -> z` (z không tới được b) và `w -> b` (a không tới được w): `z`, `w` **không** thuộc SCC.
+    Oracle kiểu "các module trên một đường a…b" sẽ thiếu `x` hoặc `y` ở ca này.
+  - Đột biến "vô hại": cùng cạnh ngược nhưng trong comment, chuỗi, `#[cfg(test)] mod`, tệp chỉ nạp trong test: oracle 3:
+    không báo.
 - **MUTANTS** của chính checker (như `MUTANTS` của `test_use_model.py`): thay một đoạn mã của `check_boundaries.py` (bỏ
   `pub use` khỏi cạnh, so `<=` thay `<` ở tầng, bỏ SCC cuối, bỏ module con); mỗi đột biến phải làm ít nhất một test đỏ.
 - **Cây thật** (thêm ở B11): `check_module_cycles` và `check_module_layers` trên `crates/macon-ui/src` trả rỗng; mọi module
   trong `MODULE_LAYERS` có trong cây.
-- `api_surface.py`: test trên hai JSON giả (đổi kind không lệch; mất một tên, đổi `pub` thành `pub(crate)`, mất phương thức:
-  lệch).
+- `api_surface.py`: test trên hai JSON giả (đổi kind không lệch; mất một tên, đổi `pub` thành `pub(crate)`, mất phương thức,
+  mất một trait impl: lệch; đổi kiểu trả về giữ tên: **không** lệch, ghi rõ là giới hạn).
+- `rustdoc_surface.py`: test trên fixture HTML của ca k1–k3 (§4.5): đổi chữ ký giữ tên (`-> u32` thành `-> u64`) lệch;
+  thêm/bớt trait impl lệch; tách một khối `impl` thành hai khối cùng header, đổi thứ tự khối, đổi liên kết "Source" hay số
+  dòng: không lệch.
 
 ### 6.4 CI
 
@@ -426,8 +505,9 @@ không dùng đồ thị này", in vào `docs/CODEMAP.md`); `tools/rust_scan.py`
 
 - Gate mỗi commit (home1, qua `remote-check.sh`, tên lượt duy nhất, `touch` worktree trước): `cargo fmt --check && cargo
   clippy --workspace --all-targets --locked -- -D warnings && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-  --locked && cargo test --workspace --locked -- --skip offscreen_` rồi `python3 tools/check_boundaries.py` và
-  `python3 -m unittest discover -s tools -p "test_*.py"`.
+  --locked && cargo test --workspace --locked -- --skip offscreen_` rồi `python3 tools/check_boundaries.py`,
+  `python3 -m unittest discover -s tools -p "test_*.py"` và (từ B0b) `python3 tools/rustdoc_surface.py
+  target/doc/macon_ui` (§4.5 (1)); nối bằng `&&` để `REMOTE_EXIT` là mã của cả chuỗi.
 - Test (số của CODEMAP sinh lại, `9cec4cc`): 421 `#[test]` trong `src/`, 44 tệp test tích hợp với 937 `#[test]` (gate
   u-r2-merge-remeasure ghi 1400 test, 208 unittest, theo `pm/macon-engine/STATUS.md`, chưa kiểm lại).
 - Golden văn bản: 53 tệp dưới `tests/golden/{canvas,icons,list,modal,paint,scroll,skel,tabs,text_area,text_input}` (so
@@ -444,7 +524,8 @@ không dùng đồ thị này", in vào `docs/CODEMAP.md`); `tools/rust_scan.py`
 2. Diff cơ học: mỗi commit B1–B7, B9, B10 kiểm bằng `git diff --color-moved` như §5; dòng thân hàm không được đổi.
 3. B8 (đảo tham số) là thay đổi logic duy nhất: `PaintEnv` lấy đúng 5 trường từ `PaintInput` ở cùng chỗ; test canvas
    (`tests/canvas*.rs`, `canvas_textgen.rs`) và golden canvas bao.
-4. API: §4.5 (1) mỗi commit, (2) cuối nhánh.
+4. API: §4.5 (1) mỗi commit (tên cục bộ + chữ ký trong gate home1), (2) cuối mỗi PR (A/B dựng riêng), ở PR 3 thêm lũy kế
+   so với `main` trước PR 1.
 5. Đồ thị: sau B11, `check_boundaries.py` xanh; CODEMAP `--check` xanh; bảng §2.3 chạy lại cho 0 cạnh trong SCC.
 
 ### 7.3 Đối chứng hiệu năng
@@ -462,21 +543,40 @@ Bench (đều `#[ignore]`, `--release`):
 | `bench_scroll_trees`, `canvas_12k_primitives`, `layout_1000_nodes`, `bench_list_rows`, `modal_bench`, `scripted_run_cost` | `tests/scroll.rs:2536`, `canvas.rs:983`, `layout.rs:1291`, `list.rs:2667`, `modal.rs:1897`, `headless_scripted.rs:608` | tham khảo |
 
 Cách đo (theo u-r2-merge-remeasure, `STATUS.md` 08:20, và mục "Cách đo lại" của `changes/U-R2.md:468–479`):
-- A = `main` ngay trước nhánh (commit ghim), B = commit mã cuối của nhánh. Mỗi bản `git archive` riêng, **target riêng**,
+- Đo **mỗi PR** (§5): A = `main` ngay trước PR đó (commit ghim), B = commit mã cuối của PR (PR 3: B12a). Sau PR 3 đo thêm
+  một lần **lũy kế**: A = `main` trước PR 1, B = B12a, cùng ngưỡng, để ba lần "≤ +2 %" không cộng dồn thành +6 %. Mỗi bản
+  `git archive` riêng, **target riêng**,
   biên dịch `--no-run` trước. Vì `remote-check.sh` chỉ chép một thư mục và bỏ `.git`, dựng sẵn một thư mục ngoài repo
   (ví dụ dưới `pm/tmp/`) chứa `A/`, `B/` và `run.sh`, rồi chạy `remote-check.sh <thư mục đó> <tên> "bash run.sh"`.
-- ABBA ≥ 24 vòng mỗi lượt, **2 lượt sạch**: vòng lẻ A→B, vòng chẵn B→A; trước mỗi vòng chờ tới khi `loadavg` 1 phút
-  < 0,30 và ghi `cat /proc/loadavg`; ghim lõi `taskset -c <cùng một lõi>`; `--test-threads=1`; lệnh như U-R2.md:476.
+- ABBA ≥ 24 vòng mỗi lượt, **2 lượt sạch**: vòng lẻ A→B, vòng chẵn B→A; ghim lõi `taskset -c <cùng một lõi>`;
+  `--test-threads=1`; lệnh như U-R2.md:476. Biên dịch `--no-run` cả A và B **trước** vòng 1 (không biên dịch giữa các vòng).
+- **Chờ tải có giới hạn** (`run.sh` làm, không phải người): trước khi biên dịch và trước mỗi vòng, đọc `/proc/loadavg`
+  mỗi 15 s cho tới khi `loadavg` 1 phút < 0,30; chờ **tối đa 30 phút** mỗi lần. Mỗi lần chờ ghi giờ bắt đầu, giờ kết thúc
+  và dòng `/proc/loadavg` cuối; sau mỗi vòng ghi thêm một dòng `/proc/loadavg`. Trần thời gian chờ của một lượt vì vậy là
+  25 × 30 phút (1 lần trước biên dịch + 24 vòng) cộng thời gian bench; trong `pm/tools/remote-check.sh` không có `timeout` (grep
+  `timeout`: 0 kết quả), giới hạn của phiên SSH phía home1: chưa kiểm.
+- **Điều kiện loại một lượt** (lượt bị loại vẫn được ghi đủ mọi vòng đã chạy kèm lý do; không bỏ vòng lẻ trong lượt được
+  tính): (L1) một lần chờ hết 30 phút mà `loadavg` 1 phút vẫn ≥ 0,30: dừng lượt ngay; (L2) dòng `/proc/loadavg` ghi sau
+  một vòng có `loadavg` 1 phút > 1,30 (tiến trình bench đơn luồng tự đóng góp khoảng 1,0, nên > 1,30 nghĩa là có tải
+  khác chạy cùng); (L3) `remote-check.sh` thoát khác 0 vì lý do hạ tầng (mất kết nối, hết đĩa). Bench lỗi biên dịch, panic
+  hay thiếu dòng kết quả **không** phải nhiễu: dừng, báo PM, không chạy lại.
+- **Ngân sách chạy lại**: mỗi lượt cần (lượt 1, lượt 2) được **chạy lại tối đa 3 lần** khi bị loại (≤ 4 lần thử mỗi lượt,
+  ≤ 8 lần thử cho một phép đo A/B). Giữa hai lần thử không đổi gì ở A, B, lệnh hay ngưỡng.
+- **Hết ngân sách** (một lượt cần đã thử 4 lần mà chưa sạch): ghi "**phép đo chưa đạt điều kiện để kết luận**" vào
+  thông điệp nộp PM (và vào `changes/U-ARCH-HARDEN.md` ở B12b), kèm mọi lần thử, lý do loại và dòng loadavg; **giữ
+  ngưỡng +2 %** (không nới, không thay bằng khoảng tin cậy, không tính lượt bẩn); PR đó **chưa** đạt điều kiện hiệu năng;
+  báo PM và chờ quyết định (ví dụ đo lại vào giờ khác).
 - Chỉ số: p50 (kèm p95) từng vòng; chênh theo cặp trong cùng vòng `(B − A) / A`.
-- **Ngưỡng**: trung vị 24 chênh p50 ≤ **+2 %** cho mỗi bench chặn, ở **cả hai** lượt; báo đủ mọi vòng, không bỏ vòng.
+- **Ngưỡng**: trung vị 24 chênh p50 ≤ **+2 %** cho mỗi bench chặn, ở **cả hai** lượt sạch; báo đủ mọi vòng, không bỏ vòng.
   Vượt: không merge, tìm nguyên nhân (thường là phân vùng codegen unit).
 
 Chi phí gián tiếp có thể có: (1) chuyển hàm giữa module đổi cách chia codegen unit (profile release mặc định, workspace
 `Cargo.toml` không có `[profile]`: 16 CGU, ThinLTO cục bộ vẫn inline xuyên CGU) nên kỳ vọng ≈ 0 nhưng không bảo đảm;
 (2) bench là crate test riêng, gọi qua API công khai: chuyển trong cùng crate không đổi khả năng inline xuyên crate;
 (3) `PaintEnv` (B8): dựng một struct Copy 5 trường mỗi lượt vẽ, O(1)/khung; (4) `pub use`, `pub(crate)`: không có chi phí
-chạy. **[MỞ-5]** Nếu độ nhiễu của home1 (IQR của chênh theo cặp) > 2 % thì ngưỡng +2 % không phân giải được: PM quyết
-(thêm lượt, hay ngưỡng theo khoảng tin cậy).
+chạy. **[MỞ-5]** Đã chốt (§9): chỉ tính lượt sạch, không nới ngưỡng; giới hạn chờ/chạy lại và cách kết thúc khi hết
+ngân sách ở trên. Độ nhiễu (IQR của chênh theo cặp) của từng lượt vẫn được báo; IQR > 2 % không làm lượt bị loại, chỉ
+ghi kèm để PM đọc kết quả.
 
 ## 8. Rủi ro, câu hỏi mở, điều kiện bắt đầu
 
@@ -511,8 +611,9 @@ chạy. **[MỞ-5]** Nếu độ nhiễu của home1 (IQR của chênh theo cặ
 
 1. PR #38 (U-R2) đã vào `main`, gồm cả phần gộp `main` (`b764550`) và u-r2-opt1 (wt `ui-ur2`, đang sửa `runtime.rs`).
 2. Không có PR mở nào khác đụng 11 module của SCC (U-R3 chưa bắt đầu mã).
-3. Bước 0 của người cài: chạy lại Phụ lục A và B trên `main` mới; nếu tập mục của 14 cạnh khác bảng §2.3/§3 (ngoài số
-   dòng) thì cập nhật thiết kế và báo PM trước khi viết mã.
+3. Bước 0 của người cài: chạy quy trình ở Phụ lục B (gồm Phụ lục A) trên `main` mới và lưu các tệp mà Phụ lục B nêu;
+   nếu tập mục của 14 cạnh khác bảng §2.3/§3 (ngoài số dòng) hoặc script Phụ lục B không in "0 SCC, tầng 0..13 khớp
+   §4.2" thì cập nhật thiết kế và báo PM trước khi viết mã.
 4. Ghim commit A cho đo hiệu năng (= `main` lúc tách nhánh).
 5. PM trả lời ít nhất [MỞ-1], [MỞ-2], [MỞ-7], [MỞ-8].
 
@@ -528,6 +629,10 @@ chạy. **[MỞ-5]** Nếu độ nhiễu của home1 (IQR của chênh theo cặ
   (mục giống cây gộp thử), chưa đọc từng dòng.
 - Hiệu năng sau khi chuyển: chưa đo.
 - Số test của gate u-r2-merge-remeasure (1400/208/47) lấy từ `STATUS.md`, chưa chạy lại.
+- Tên lớp CSS của rustdoc HTML mà `rustdoc_surface.py` dựa vào (`item-decl`, `code-header`, `anchor`, `rightside`) trên
+  1.96.0: chưa kiểm (B0b ghim bằng fixture thật, ca k1–k3 ở §4.5); `CARGO_TARGET_DIR` trên home1: chưa kiểm.
+- Giới hạn thời gian của phiên SSH khi một lượt đo chờ tải tới 25 × 30 phút: chưa kiểm.
+- Script Phụ lục B đã chạy trên `9cec4cc` (cục bộ, Python thuần); trên `main` sau U-R2: chưa chạy (bước 0, §8.3).
 
 ## Phụ lục A: script ghi mục của từng cạnh
 
@@ -575,15 +680,196 @@ SCC: Tarjan trên khoá `a->b` (như `_sccs` của engine). Bảng §2.3 = các 
 
 ## Phụ lục B: mô phỏng tầng đích
 
-Trên đầu ra Phụ lục A của `9cec4cc` (và cây gộp thử `7fce633`): (1) mỗi chỗ nhắc có đường dẫn khớp bảng chuyển (cột "Mục"
-của §3, ví dụ `layouts::Insets → layout_types`, `app::UiCx → runtime`, `widgets::canvas::CanvasLife → widget_state`) được
-đổi đích sang module mới; chỗ `widgets -> paint::PaintInput` bị bỏ (B8); (2) thêm cạnh re-export cũ → mới (`layouts →
-layout_types, host`; `app → host, runtime`; `widgets → host, components, widget_state, layouts`; `components → themes`;
-`runtime → widget_state`; `paint → painter`; `dispatch → keyboard`); (3) thêm phụ thuộc của chính mã được chuyển (`painter →
-components, layouts, layout_types, themes, id`; `components → callback, icons, themes, layout_types, id`; `widget_state →
-id, text_edit, components, themes`; `runtime → host, keyboard, id` cho `UiCx`; `keyboard → id`). Kết quả: **0 SCC**; tầng
-theo đường dài nhất tới lá đúng như cột cuối của §4.2 (testing ở tầng 13). Mô phỏng không biên dịch gì: nó chỉ chứng minh
-bảng chuyển đủ để phá mọi vòng **mà bộ quét thấy**.
+Mô phỏng không biên dịch gì: nó chỉ chứng minh bảng chuyển đủ để phá mọi vòng **mà bộ quét thấy** (phụ thuộc qua phương
+thức: §2.5). Tái lập được bằng các bước dưới, chỉ cần `git`, Python 3 và `tools/` của `main` (không cargo).
+
+**Đầu vào** (sinh từ cùng một commit `M` = `main` mới, mọi tệp đặt ngoài repo, ví dụ `pm/tmp/uarch-sim/<M>/`):
+
+1. `git archive M | tar -x -C <cây M>` (thư mục rỗng mới).
+2. `python -I -X utf8 tools/generate_codemap.py --root <cây M> --out <nháp>/CODEMAP.md` → `<nháp>/CODEMAP.json` (cũng là
+   cách kiểm `docs/CODEMAP.json` của `M` đúng mã: `--root <cây M> --check` phải thoát 0).
+3. Lưu script Phụ lục A thành `<nháp>/appendix_a.py`, chạy
+   `python -I -X utf8 <nháp>/appendix_a.py <cây M>/crates/macon-ui/src <cây M>/tools > <nháp>/edges.json`.
+4. Lưu script dưới thành `<nháp>/appendix_b.py`, chạy
+   `python -I -X utf8 <nháp>/appendix_b.py <nháp>/edges.json <nháp>/CODEMAP.json > <nháp>/sim.txt`; mã thoát 0 = đạt.
+
+**Ánh xạ** (hằng trong script; cập nhật khi bảng §3 đổi, mỗi đổi ghi lý do): `MOVES` = cột "Mục" của §3, khớp theo **tiền
+tố đoạn** đường dẫn tuyệt đối (`widgets::canvas::Canvas` khớp `widgets::canvas::Canvas::new` nhưng không khớp
+`widgets::canvas::CanvasLife`); `DROP` = chỗ nhắc bị bỏ hẳn (B8); `EXTRA` = cạnh re-export cũ → mới (§4.3) cộng phụ thuộc
+của chính mã được chuyển. Phần sau phải liệt kê tay: mã được chuyển dùng tên **trần** nhập bằng `use` ở đầu tệp cũ (ví dụ
+khối `Painter` dùng `LayoutNode` qua `use crate::layouts::…` ở `paint.rs:42`), bộ quét gán chỗ nhắc đó cho tệp chứ không cho
+khối, nên script không tự suy ra được. Khi lặp lại trên `M`, người cài đọc lại các khối ở §3 (theo số dòng mới) và đối
+chiếu `EXTRA` với tên trần mà khối dùng; ghi kết quả đối chiếu (khối → module các tên trần) vào thông điệp nộp PM.
+
+**Thao tác** của script: (1) mỗi chỗ nhắc trong `edges.json` khớp `MOVES` được đổi đích sang module mới, khớp `DROP` thì bỏ;
+đích mới trùng nguồn thì bỏ (chỗ nhắc trở thành nội bộ); (2) thêm các cạnh `EXTRA`; (3) đồ thị gồm module của CODEMAP trừ
+hai module test-only, cộng 4 module mới; (4) Tarjan tìm SCC > 1 module; (5) nếu 0 SCC, tầng = độ dài đường dài nhất tới lá,
+so với `EXPECTED` (= cột "Module" của §4.2) và kiểm mọi cạnh đi xuống hẳn. Script cũng kiểm đầu vào: tập khoá `a->b` của
+`edges.json` phải trùng `depends_on` của CODEMAP (khác thì hai tệp không cùng một bản).
+
+**Đầu ra kỳ vọng** (đã chạy trên `9cec4cc`, 2026-12-15; dòng "luật không khớp…" là thông tin: các mục đó chỉ dùng trong
+module gốc nên không có chỗ nhắc giữa module, ở `9cec4cc` là 18 luật):
+
+```
+luật không khớp chỗ nhắc nào giữa module (18; thông tin, mục chỉ dùng trong module gốc): paint::PaintPart->painter, …
+23 module, 95 cạnh, 0 SCC
+tầng 0: callback, host, id, layout_types, shortcuts, text_edit
+tầng 1: capture, keyboard, retained, styles
+tầng 2: themes
+tầng 3: icons
+tầng 4: components
+tầng 5: widget_state
+tầng 6: invalidation
+tầng 7: runtime
+tầng 8: layouts
+tầng 9: painter
+tầng 10: widgets
+tầng 11: dispatch, paint
+tầng 12: app
+tầng 13: testing
+KẾT QUẢ: 0 SCC, tầng 0..13 khớp §4.2
+```
+
+Kiểm script bắt lỗi (2026-12-15, trên `9cec4cc`, bản sao đột biến ngoài repo): bỏ luật `app::UiCx` → thoát 1,
+`SCC: app, dispatch, layouts, paint, painter, runtime, widgets`; bỏ `DROP` của `PaintInput` → thoát 1, `SCC: paint,
+widgets`; bỏ luật `runtime::WidgetState` → thoát 1, `SCC: invalidation, runtime`.
+
+**Lưu lại** (đính kèm thông điệp nộp PM của bước 0, không commit): SHA của `M`; `edges.json`; `sim.txt`; mã thoát; mọi
+thay đổi `MOVES`/`DROP`/`EXTRA` so với bản dưới, kèm lý do; kết quả đối chiếu tên trần ở trên. Sau B10c (và ở B11 trên cây
+thật) checker thay cho mô phỏng: đồ thị thật (CODEMAP sinh lại) phải có 0 SCC và xếp được đúng các tầng của `sim.txt`/§4.2;
+lệch thì dừng, báo PM (§5).
+
+```python
+import sys, json
+# Đối số: (1) JSON của Phụ lục A, (2) docs/CODEMAP.json của cùng bản. Thoát 0 khi 0 SCC và tầng khớp; 1 khi lệch.
+edges_in = json.load(open(sys.argv[1], encoding="utf-8"))
+codemap = json.load(open(sys.argv[2], encoding="utf-8"))
+TEST_ONLY = {"invalidation_model", "retained_model"}
+NEW = ["host", "layout_types", "widget_state", "painter"]
+# (1) Bảng chuyển = cột "Mục" của §3: tiền tố đường dẫn (theo đoạn `::`) -> module đích mới.
+MOVES = {
+    "layout_types": ["layouts::Length", "layouts::Insets", "layouts::Align", "layouts::Justify",
+                     "layouts::LayoutProps", "layouts::MAX_DIMENSION", "layouts::intersect"],
+    "host": ["layouts::TextMeasure", "app::UiHost", "widgets::text_input::CaretMetrics"],
+    "themes": ["components::TextRole"],
+    "layouts": ["widgets::text_input::line_height"],
+    "keyboard": ["dispatch::FocusIndex"],
+    "runtime": ["app::UiCx"],
+    "painter": ["paint::Painter", "paint::NodeCtx", "paint::PaintError", "paint::PaintPart",
+                "paint::TracedCommand", "paint::focus_ring_box", "paint::focus_ring_width", "paint::has_area",
+                "paint::non_negative", "paint::corner_radius", "paint::scale_alpha", "paint::visible",
+                "paint::overlaps"],
+    "components": ["widgets::canvas::Canvas", "widgets::canvas::CanvasEvent", "widgets::canvas::CanvasPaint",
+                   "widgets::canvas::PaintFn", "widgets::text_input::TextInput", "widgets::text_area::TextArea",
+                   "widgets::text_area::Wrap", "widgets::text_area::DEFAULT_MAX_BYTES",
+                   "widgets::text_area::DEFAULT_MIN_ROWS", "widgets::text_area::DEFAULT_MAX_ROWS",
+                   "widgets::tabs::StatusBadge", "widgets::tabs::Tab", "widgets::tabs::TabBar",
+                   "widgets::tabs::DEFAULT_MIN_WIDTH", "widgets::tabs::DEFAULT_MAX_WIDTH",
+                   "widgets::list::LIST_TAG", "widgets::list::ENTRY_TAG", "widgets::list::ListItem",
+                   "widgets::list::ListHeader", "widgets::list::ListEntry", "widgets::modal::Placement"],
+    "widget_state": ["runtime::WidgetState", "widgets::text_area::AreaCaret", "widgets::text_area::RevealKey",
+                     "widgets::scroll::PendingScroll", "widgets::scroll::ScrollIntent",
+                     "widgets::canvas::CacheKey", "widgets::canvas::Life", "widgets::canvas::Slot",
+                     "widgets::canvas::Seen", "widgets::canvas::ClickChain", "widgets::canvas::CountOn",
+                     "widgets::canvas::ClickStep", "widgets::canvas::ClickTimers", "widgets::canvas::RetiredTimers",
+                     "widgets::canvas::NoTimers", "widgets::canvas::CanvasLife"],
+}
+DROP = {("widgets", "paint::PaintInput")}  # B8: canvas::paint nhận PaintEnv (ở painter) thay cho PaintInput
+# (2) cạnh re-export cũ -> mới và (3) phụ thuộc của chính mã được chuyển (tên trần qua `use` đầu tệp: bộ quét
+# không gán được cho khối nên liệt kê tay, đọc từ khối ở §3).
+EXTRA = {
+    "layouts": ["layout_types", "host"], "app": ["host", "runtime"],
+    "widgets": ["host", "components", "widget_state", "layouts", "painter"],
+    "components": ["themes", "callback", "icons", "id", "layout_types", "text_edit"],
+    "runtime": ["widget_state", "host", "keyboard", "id"], "paint": ["painter"], "dispatch": ["keyboard"],
+    "painter": ["components", "layouts", "layout_types", "themes", "id"],
+    "widget_state": ["id", "text_edit", "components", "themes"], "keyboard": ["id"],
+}
+EXPECTED = {0: ["id", "callback", "text_edit", "shortcuts", "host", "layout_types"],
+            1: ["keyboard", "capture", "retained", "styles"], 2: ["themes"], 3: ["icons"], 4: ["components"],
+            5: ["widget_state"], 6: ["invalidation"], 7: ["runtime"], 8: ["layouts"], 9: ["painter"],
+            10: ["widgets"], 11: ["dispatch", "paint"], 12: ["app"], 13: ["testing"]}
+ok = True
+mods = {m["name"] for m in codemap["modules"]} - TEST_ONLY
+# Kiểm đầu vào: cạnh của Phụ lục A phải trùng depends_on của CODEMAP (cùng bộ quét, cùng bản).
+cm = {f"{m['name']}->{d}" for m in codemap["modules"] if m["name"] not in TEST_ONLY for d in m["depends_on"]}
+if cm != set(edges_in):
+    ok = False; print("LỆCH đầu vào: chỉ CODEMAP", sorted(cm - set(edges_in)), "chỉ Phụ lục A", sorted(set(edges_in) - cm))
+def target(path):
+    seg = path.split("::")
+    for dst, prefixes in MOVES.items():
+        for p in prefixes:
+            ps = p.split("::")
+            if seg[:len(ps)] == ps:
+                return dst, p
+    return None, None
+used = set(); refs = {}
+for key, rows in edges_in.items():
+    a, b = key.split("->")
+    for f, line, path, how, vis in rows:
+        if (a, path) in DROP:
+            used.add(("DROP", path)); continue
+        dst, rule = target(path)
+        if rule: used.add((dst, rule))
+        t = dst or b
+        if t != a:
+            refs.setdefault((a, t), []).append(f"{f}:{line} {path}")
+for a, ts in EXTRA.items():
+    for t in ts:
+        refs.setdefault((a, t), []).append("(EXTRA)")
+idle = [f"{p}->{d}" for d, ps in MOVES.items() for p in ps if (d, p) not in used]
+print(f"luật không khớp chỗ nhắc nào giữa module ({len(idle)}; thông tin, mục chỉ dùng trong module gốc):", ", ".join(idle))
+nodes = sorted(mods | set(NEW))
+adj = {n: sorted({t for (a, t) in refs if a == n}) for n in nodes}
+for n, ts in adj.items():
+    for t in ts:
+        if t not in adj:
+            ok = False; print(f"LỖI: đích lạ {n}->{t}")
+# SCC (Tarjan lặp), chỉ in SCC > 1 module.
+index, low, stack, on, sccs, counter = {}, {}, [], set(), [], [0]
+def strong(v):
+    work = [(v, 0)]
+    while work:
+        v, i = work.pop()
+        if i == 0:
+            index[v] = low[v] = counter[0]; counter[0] += 1; stack.append(v); on.add(v)
+        nxt = adj.get(v, [])
+        if i < len(nxt):
+            work.append((v, i + 1)); w = nxt[i]
+            if w not in index: work.append((w, 0))
+            elif w in on: low[v] = min(low[v], index[w])
+            continue
+        for w in nxt:
+            if w in on: low[v] = min(low[v], low[w])
+        if low[v] == index[v]:
+            comp = []
+            while True:
+                w = stack.pop(); on.discard(w); comp.append(w)
+                if w == v: break
+            if len(comp) > 1: sccs.append(sorted(comp))
+for n in nodes:
+    if n not in index: strong(n)
+print(f"{len(nodes)} module, {sum(len(v) for v in adj.values())} cạnh, {len(sccs)} SCC")
+for c in sccs:
+    ok = False; print("SCC:", ", ".join(c))
+if not sccs:
+    layer = {}
+    def depth(n):
+        if n not in layer: layer[n] = 1 + max((depth(t) for t in adj[n]), default=-1)
+        return layer[n]
+    got = {}
+    for n in nodes: got.setdefault(depth(n), []).append(n)
+    want = {k: sorted(v) for k, v in EXPECTED.items()}
+    for k in sorted(set(got) | set(want)):
+        g = sorted(got.get(k, [])); mark = "" if g == want.get(k, []) else f"   KHÁC §4.2: {want.get(k, [])}"
+        if mark: ok = False
+        print(f"tầng {k}: {', '.join(g)}{mark}")
+    for (a, t), rs in sorted(refs.items()):
+        if layer[t] >= layer[a]:
+            ok = False; print(f"cạnh không đi xuống {a}->{t}: {rs[:5]}")
+print("KẾT QUẢ:", "0 SCC, tầng 0..13 khớp §4.2" if ok else "LỆCH (xem trên)")
+sys.exit(0 if ok else 1)
+```
 
 ## 9. Quyết định của PM (2026-12-15)
 
@@ -603,3 +889,11 @@ Theo quyết định của chủ dự án (P1, không ngoại lệ vòng phụ t
 | MỞ-10 bảng tầng trong CODEMAP | Không; checker là nguồn duy nhất. |
 
 Điều kiện bắt đầu mã (§8.3): U-R2 (macon-ui #38) và `u-r2-opt1` đã vào `main`; PM đã trả lời MỞ-1, 2, 7, 8 (ở trên).
+
+Cách áp dụng các quyết định trên (bổ sung sau Codex `uarch-design-r1`; nội dung quyết định không đổi):
+
+- MỞ-2, MỞ-4: "so API sau từng commit" = §4.5 (1) (tên qua CODEMAP cục bộ + chữ ký qua rustdoc HTML trong gate home1);
+  cuối mỗi PR = §4.5 (2); nguồn chữ ký là rustdoc HTML vì rustdoc JSON cần nightly (đã kiểm, §4.5).
+- MỞ-5: giới hạn chờ (30 phút mỗi lần), điều kiện loại lượt (L1–L3), tối đa 3 lần chạy lại mỗi lượt, và kết luận
+  "phép đo chưa đạt điều kiện để kết luận" khi hết ngân sách, ngưỡng vẫn +2 %: §7.3.
+- MỞ-6, MỞ-9: bảng PR và bước ở §5; "dọn" là commit mã B12a, tách khỏi commit ghi kết quả B12b; PR 3 gồm cả B10a–c.
