@@ -1,11 +1,11 @@
 """Bảng của "Lượt đo cuối (opt2)" (changes/U-R2.md) từ dữ liệu thô từng lần chạy.
 
     python parse.py tables runs.csv > tables.md
-    python parse.py csv 1 a.log b.log 2 c.log d.log > runs.csv
+    python parse.py csv 1 a.log b.log 2 c.log d.log 3 e.log > runs.csv
 
 `csv` rút dữ liệu thô từ log của bộ chạy (số lượt, rồi các phần của lượt đó theo thứ tự). Mỗi dòng của `runs.csv` là một
-tiến trình `rebuild_frame_bench`: A = mã của 8367f78, B = origin/main 7b10219; tải 1 phút trước và sau; p50/p95/p99 (ms)
-của từng tình huống.
+tiến trình `rebuild_frame_bench`: A = mã của 8367f78 (lượt 1, 2) hay bản mã cuối 5c7b991 (lượt 3), B = origin/main 7b10219;
+tải 1 phút trước và sau; p50/p95/p99 (ms) của từng tình huống.
 
 Quy tắc đăng ký trước ("Cách đo opt2"): vòng = A1 B1 B2 A2. NHIỄM TẢI: một mẫu tải 1 phút >= 1,0. NHIỄM CHẾ ĐỘ: p50 của
 hai lần chạy cùng bản chênh > 3 % (max / min - 1) ở Flat hoặc Keyed rebuild_same. SẠCH: không nhiễm gì. Giá trị của vòng:
@@ -177,17 +177,11 @@ def line(luot, choice, case, rounds):
     return "| " + " | ".join(cells + [vn(ms("A")), vn(ms("B")), vn(diff) + " %", over, vn(span) + " %"]) + " |"
 
 
-def print_tables(path):
-    rounds = read_rounds(path)
-    print("# U-R2, lượt đo cuối (opt2): đủ bảng")
-    print()
-    print("Sinh bằng `python parse.py tables runs.csv`; không sửa tay. A = mã của `8367f78`, B = `origin/main` `7b10219`.")
-    print('A, B: trung vị qua vòng của giá trị vòng; "A so B": trung vị của chênh theo vòng. Quy tắc lọc: "Cách đo opt2" ở')
-    print("`changes/U-R2.md`.")
-    print()
+def print_set(rounds, lots):
+    """Số vòng nhiễm và bảng sáu tình huống của các lượt `lots` (và gộp, nếu có hơn một lượt)."""
     print("| Lượt | Vòng | Nhiễm tải | Nhiễm chế độ | Sạch |")
     print("|---|---:|---:|---:|---:|")
-    for luot in (1, 2):
+    for luot in lots:
         own = [r for r in rounds if r.luot == luot]
         clean = sum(not (r.load or r.mode) for r in own)
         print(f"| {luot} | {len(own)} | {sum(r.load for r in own)} | {sum(r.mode for r in own)} | {clean} |")
@@ -196,6 +190,9 @@ def print_tables(path):
         ("chỉ bỏ nhiễm tải", lambda r: not r.load),
         ("mọi vòng", lambda r: True),
     ]
+    groups = [(str(luot), {luot}) for luot in lots]
+    if len(lots) > 1:
+        groups.append(("+".join(map(str, lots)), set(lots)))
     for case in CASES:
         kind, name = case.split(" ")
         print(f"\n## {kind} `{name}`\n")
@@ -204,9 +201,28 @@ def print_tables(path):
             "A so B, p50 / p95 / p99 | vòng > +10 % (p50 / p95 / p99) | dải p50 |"
         )
         print("|---|---|---:|---|---:|---:|---:|---:|---:|")
-        for label, lots in (("1", {1}), ("2", {2}), ("1+2", {1, 2})):
+        for label, group in groups:
             for choice, keep in choices:
-                print(line(label, choice, case, [r for r in rounds if r.luot in lots and keep(r)]))
+                print(line(label, choice, case, [r for r in rounds if r.luot in group and keep(r)]))
+
+
+def print_tables(path):
+    rounds = read_rounds(path)
+    print("# U-R2, lượt đo cuối (opt2): đủ bảng")
+    print()
+    print("Sinh bằng `python parse.py tables runs.csv`; không sửa tay. A = mã của `8367f78`, B = `origin/main` `7b10219`.")
+    print('A, B: trung vị qua vòng của giá trị vòng; "A so B": trung vị của chênh theo vòng. Quy tắc lọc: "Cách đo opt2" ở')
+    print("`changes/U-R2.md`.")
+    print()
+    print_set(rounds, (1, 2))
+    if any(r.luot == 3 for r in rounds):
+        print()
+        print("# U-R2, bản mã cuối (lượt 3): đủ bảng")
+        print()
+        print("A = mã của `5c7b991` (bản mã cuối của nhánh), B = `origin/main` `7b10219`. Cùng cách tính và quy tắc lọc; số vòng")
+        print('đăng ký ở "Đo bản mã cuối". Không gộp với lượt 1, 2: khác mã A.')
+        print()
+        print_set(rounds, (3,))
 
 
 def main():
