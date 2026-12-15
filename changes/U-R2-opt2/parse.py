@@ -10,6 +10,10 @@ của từng tình huống.
 Quy tắc đăng ký trước ("Cách đo opt2"): vòng = A1 B1 B2 A2. NHIỄM TẢI: một mẫu tải 1 phút >= 1,0. NHIỄM CHẾ ĐỘ: p50 của
 hai lần chạy cùng bản chênh > 3 % (max / min - 1) ở Flat hoặc Keyed rebuild_same. SẠCH: không nhiễm gì. Giá trị của vòng:
 A = trung bình A1, A2; B = trung bình B1, B2; chênh = A / B - 1.
+
+Dữ liệu sai cấu trúc là LỖI kèm vị trí (tệp:dòng, vòng), không bảng nào được in: nhãn trùng, thiếu hay sai thứ tự
+A1 B1 B2 A2; dòng đóng ("-- sau B1") khác nhãn đang mở; số vòng không liên tiếp; thiếu hay trùng số đo; log dừng trước
+dòng "== hết đo". Test: python -m unittest discover -s changes/U-R2-opt2 -p "test_*.py" (từ gốc repo).
 """
 
 import csv
@@ -24,35 +28,82 @@ QUANTILES = ["p50", "p95", "p99"]
 HEAD = ["luot", "phan", "vong", "chay", "tai_truoc", "tai_sau"] + [f"{c} {q}" for c in CASES for q in QUANTILES]
 
 
+class DataError(Exception):
+    """Dữ liệu sai cấu trúc; thông báo mở đầu bằng vị trí."""
+
+
+def check_label(at, done, label):
+    """`label` phải là lần chạy kế tiếp của vòng đã có các lần chạy `done` (theo thứ tự)."""
+    if label not in RUNS:
+        raise DataError(f"{at}: nhãn lạ {label}")
+    if label in done:
+        raise DataError(f"{at}: nhãn trùng {label} (vòng đã có {' '.join(done)})")
+    want = RUNS[len(done)]
+    if label != want:
+        raise DataError(f"{at}: sai thứ tự hoặc thiếu lần chạy: gặp {label}, cần {want}")
+
+
 def rows_of_log(luot, phan, path):
     with open(path, encoding="utf-8", errors="replace") as f:
         lines = f.read().splitlines()
-    rows, vong, row = [], None, None
-    for line in lines:
-        if m := re.match(r"== vòng (\d+)", line):
-            vong = int(m.group(1))
-        elif m := re.match(r"-- (sau )?(A1|A2|B1|B2) bench_rebuild load=(\d+\.\d+) ", line):
+    # `done`: nhãn các lần chạy đã mở của vòng `vong`; `row`: lần chạy đang mở (None: không có); `ended`: đã gặp "hết đo".
+    rows, vong, done, row, ended = [], None, [], None, False
+    for n, line in enumerate(lines, 1):
+        at = f"{path}:{n} (vòng {vong})"
+        if m := re.match(r"== (?:vòng (\d+)|hết đo: .* / (\d+) vòng)", line):
+            if row is not None:
+                raise DataError(f"{at}: lần chạy {row['chay']} chưa đóng")
+            if vong is not None and len(done) < len(RUNS):
+                raise DataError(f"{at}: thiếu lần chạy {RUNS[len(done)]}")
+            count = 0 if vong is None else vong + 1
+            if ended or int(m.group(1) or m.group(2)) != count:
+                raise DataError(f"{at}: {line!r}: số vòng không khớp, đã đọc {count} vòng")
             if m.group(1):
-                row["tai_sau"] = m.group(3)
+                vong, done = count, []
             else:
-                row = {"luot": luot, "phan": phan, "vong": vong, "chay": m.group(2), "tai_truoc": m.group(3)}
-                rows.append(row)
+                ended = True
+        elif m := re.match(r"-- (sau )?(\S+) bench_rebuild load=(\d+\.\d+) ", line):
+            label = m.group(2)
+            if not m.group(1):
+                if row is not None:
+                    raise DataError(f"{at}: mở {label} khi {row['chay']} chưa đóng")
+                if vong is None or ended:
+                    raise DataError(f"{at}: lần chạy {label} nằm ngoài vòng")
+                check_label(at, done, label)
+                done.append(label)
+                row = {"luot": luot, "phan": phan, "vong": vong, "chay": label, "tai_truoc": m.group(3)}
+                continue
+            if row is None or row["chay"] != label:
+                opened = "không lần chạy nào" if row is None else row["chay"]
+                raise DataError(f"{at}: đóng {label} nhưng đang mở {opened}")
+            row["tai_sau"] = m.group(3)
+            if missing := [h for h in HEAD if h not in row]:
+                raise DataError(f"{at}: {label} thiếu số đo {', '.join(missing)}")
+            rows.append(row)
+            row = None
         elif m := re.match(r"(Flat|Keyed)\t(\w+)\tp50=([\d.]+) ms\tp95=([\d.]+) ms\tp99=([\d.]+) ms", line):
+            case = f"{m.group(1)} {m.group(2)}"
+            if row is None or case not in CASES or f"{case} p50" in row:
+                raise DataError(f"{at}: số đo {case} lạ, trùng hoặc nằm ngoài lần chạy")
             for q, v in zip(QUANTILES, m.group(3, 4, 5)):
-                row[f"{m.group(1)} {m.group(2)} {q}"] = v
+                row[f"{case} {q}"] = v
+    if not ended:
+        raise DataError(f"{path}:{len(lines)} (vòng {vong}): log dừng trước dòng hết đo")
     return rows
 
 
 def write_csv(args):
-    out = csv.DictWriter(sys.stdout, HEAD, lineterminator="\n")
-    out.writeheader()
+    rows = []
     luot = phan = 0
     for arg in args:
         if arg.isdigit():
             luot, phan = int(arg), 0
         else:
-            out.writerows(rows_of_log(luot, phan, arg))
+            rows += rows_of_log(luot, phan, arg)
             phan += 1
+    out = csv.DictWriter(sys.stdout, HEAD, lineterminator="\n")
+    out.writeheader()
+    out.writerows(rows)
 
 
 def spread(a, b):
@@ -81,13 +132,33 @@ class Round:
 
 
 def read_rounds(path):
-    groups = {}
+    rounds, key, runs = [], None, {}
     with open(path, encoding="utf-8", newline="") as f:
-        for row in csv.DictReader(f):
-            groups.setdefault((int(row["luot"]), int(row["phan"]), int(row["vong"])), {})[row["chay"]] = row
-    for key, runs in groups.items():
-        assert sorted(runs) == sorted(RUNS), f"vòng {key} thiếu lần chạy"
-    return [Round(key[0], runs) for key, runs in sorted(groups.items())]
+        reader = csv.DictReader(f)
+        if reader.fieldnames != HEAD:
+            raise DataError(f"{path}:1: dòng đầu khác các cột đã định")
+        for row in reader:
+            now = tuple(int(row[k]) for k in ("luot", "phan", "vong"))
+            at = f"{path}:{reader.line_num} (lượt {now[0]}, phần {now[1]}, vòng {now[2]})"
+            if None in row or not all(row.values()):
+                raise DataError(f"{at}: thừa hoặc thiếu giá trị")
+            if not runs:
+                # Vòng kế của cùng phần, hoặc vòng 0 của phần kế hay của lượt kế.
+                luot, phan, vong = key or (0, 0, 0)
+                later = [(luot + 1, 0, 0)] + ([(luot, phan, vong + 1), (luot, phan + 1, 0)] if key else [])
+                if now not in later:
+                    raise DataError(f"{at}: vòng không liên tiếp (vòng trước: {key})")
+                key = now
+            elif now != key:
+                raise DataError(f"{at}: vòng trước {key} thiếu lần chạy {RUNS[len(runs)]}")
+            check_label(at, list(runs), row["chay"])
+            runs[row["chay"]] = row
+            if len(runs) == len(RUNS):
+                rounds.append(Round(key[0], runs))
+                runs = {}
+    if runs:
+        raise DataError(f"{path}:{reader.line_num}: vòng cuối {key} thiếu lần chạy {RUNS[len(runs)]}")
+    return rounds
 
 
 def vn(text):
@@ -140,12 +211,17 @@ def print_tables(path):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
-    if len(sys.argv) >= 3 and sys.argv[1] == "csv":
-        write_csv(sys.argv[2:])
-    elif len(sys.argv) == 3 and sys.argv[1] == "tables":
-        print_tables(sys.argv[2])
-    else:
-        sys.exit(__doc__)
+    sys.stderr.reconfigure(encoding="utf-8")
+    try:
+        if len(sys.argv) >= 3 and sys.argv[1] == "csv":
+            write_csv(sys.argv[2:])
+        elif len(sys.argv) == 3 and sys.argv[1] == "tables":
+            print_tables(sys.argv[2])
+        else:
+            sys.exit(__doc__)
+    except DataError as e:
+        sys.exit(f"LỖI: {e}")
 
 
-main()
+if __name__ == "__main__":
+    main()
