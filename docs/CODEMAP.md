@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 21 module cấp cao, 41 tệp nguồn, 10 widget, 7 seam (trait), 425 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 21 module cấp cao, 41 tệp nguồn, 10 widget, 7 seam (trait), 426 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -104,7 +104,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Context` (`src/app.rs:151`), `UiHost + '_` (`src/app.rs:159`), `TextSystem` (`src/app.rs:165`), `HostMeasure` (`src/app.rs:561`), `FixedAdvanceMeasure` (`src/layouts.rs:93`), `FakeHost` (`src/testing/host.rs:218`)
 - `Ui` (`runtime`, `src/runtime.rs:345`, `pub`)
   - `fn`: `update` L350, `view` L353, `theme` L356, `on_message` L361, `on_key` L377, `on_platform_event` L393
-  - Cài đặt: `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:415`) (test-only), `Flaky` (`src/invalidation_model.rs:1712`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2179`) (test-only), `Field` (`src/invalidation_model.rs:2257`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2367`) (test-only), `Note` (`src/invalidation_model.rs:2497`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:363`) (test-only)
+  - Cài đặt: `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:417`) (test-only), `Flaky` (`src/invalidation_model.rs:1854`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2326`) (test-only), `Field` (`src/invalidation_model.rs:2404`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2514`) (test-only), `Note` (`src/invalidation_model.rs:2644`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:363`) (test-only)
 - `UiHost` (`app`, `src/app.rs:63`, `pub`)
   - `fn`: `measure_text` L65, `request_redraw` L67, `request_redraw_after` L69, `set_timer_after` L71, `cancel_timer` L79, `set_redraw_mode` L81, `draw` L83, `set_cursor` L85, `set_ime_cursor_area` L88, `proxy` L90, `exit` L92, `text_generation` L99, `caret_metrics` L107
   - Cài đặt: `Context` (`src/app.rs:112`), `RaceHost` (`src/app/timer_model.rs:241`) (test-only), `FakeHost` (`src/testing/host.rs:224`)
@@ -120,7 +120,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - struct: `UiApp` L737, `UiCx` L180, `UiFrameStats` L433
   - enum: `UiError` L368
   - trait: `UiHost` L63
-  - fn: `run` L1956
+  - fn: `run` L1960
 - Phương thức (`impl Type`):
   - `UiCx` (`src/app.rs:202`): `request_redraw` L205, `request_redraw_after` L212, `set_timer_after` L218, `cancel_timer` L223, `invalidate` L228, `proxy` L233, `exit` L238, `scale_factor` L243, `viewport` L248, `focused` L256, `event_target` L266, `focus` L287, `focus_next` L309, `focus_prev` L314, `scroll_into_view` L338, `blur` L346, `set_ime_cursor_area` L355
   - `UiApp` (`src/app.rs:828`): `new` L834, `with_draw` L875, `with_focus_escape` L884, `app` L890, `app_mut` L896, `into_app` L925, `runtime` L930, `layout` L935, `click_count` L941, `interactive_ids` L949, `view_count` L961, `frame_stats` L967, `last_error` L1003, `settle_error` L1011, `handle` L1017, `post` L1335
@@ -138,7 +138,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TextMeasure for HostMeasure` (`src/app.rs:561`): `measure`
   - `list::RowHost for HostRows` (`src/app.rs:595`): `caret_stops`, `text_width`
   - `fmt::Debug for UiApp` (`src/app.rs:814`): `fmt`
-  - `App for UiApp` (`src/app.rs:1944`): `event`
+  - `App for UiApp` (`src/app.rs:1948`): `event`
 - Phụ thuộc: `components`, `dispatch`, `id`, `invalidation`, `keyboard`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widgets`
 - Được dùng bởi: `dispatch`, `runtime`, `testing`
 - Test đơn vị trong module (`#[test]`): 9
@@ -392,7 +392,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/invalidation_model.rs`): (không có)
 - Phụ thuộc: (không module nào trong crate)
 - Được dùng bởi: (không module nào trong crate)
-- Test đơn vị trong module (`#[test]`): 22
+- Test đơn vị trong module (`#[test]`): 23
 - Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
 
 ## keyboard

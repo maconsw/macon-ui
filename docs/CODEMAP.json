@@ -124,7 +124,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 1956,
+          "line": 1960,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -662,11 +662,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1944,
+          "line": 1948,
           "methods": [
             {
               "class": "production",
-              "line": 1948,
+              "line": 1952,
               "name": "event",
               "vis": ""
             }
@@ -2962,7 +2962,7 @@
           "declared": true,
           "doc": "Test của bit invalidation sinh trong dựng lại (U-R2; ADR 0017 QĐ-2, QĐ-5 (A)); chỉ biên dịch khi test.",
           "path": "src/invalidation_model.rs",
-          "tests": 22
+          "tests": 23
         }
       ],
       "methods": [],
@@ -2971,7 +2971,7 @@
       "root": "src/invalidation_model.rs",
       "tests": {
         "integration": [],
-        "unit": 22
+        "unit": 23
       },
       "used_by": [],
       "visibility": "private"
@@ -7939,37 +7939,37 @@
         },
         {
           "class": "test-only",
-          "line": 415,
+          "line": 417,
           "path": "src/invalidation_model.rs",
           "type": "App"
         },
         {
           "class": "test-only",
-          "line": 1712,
+          "line": 1854,
           "path": "src/invalidation_model.rs",
           "type": "Flaky"
         },
         {
           "class": "test-only",
-          "line": 2179,
+          "line": 2326,
           "path": "src/invalidation_model.rs",
           "type": "WindowCanvas"
         },
         {
           "class": "test-only",
-          "line": 2257,
+          "line": 2404,
           "path": "src/invalidation_model.rs",
           "type": "Field"
         },
         {
           "class": "test-only",
-          "line": 2367,
+          "line": 2514,
           "path": "src/invalidation_model.rs",
           "type": "FieldCanvas"
         },
         {
           "class": "test-only",
-          "line": 2497,
+          "line": 2644,
           "path": "src/invalidation_model.rs",
           "type": "Note"
         },
@@ -8107,7 +8107,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 425,
+  "src_tests": 426,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
