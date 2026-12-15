@@ -1,0 +1,256 @@
+"""Bảng đối chứng hiệu năng của U-ARCH-HARDEN PR 1 (changes/U-ARCH-HARDEN-pr1.md) từ dữ liệu thô từng lần chạy.
+
+    python parse.py csv 1 a.log b.log 2 c.log d.log > runs.csv     # số lượt, rồi log các phần của lượt đó theo thứ tự
+    python parse.py tables runs.csv > tables.md
+    python parse.py count runs.csv                                 # số vòng sạch của từng bench ở từng lượt
+
+Bản dùng lại của changes/U-R2-opt2/parse.py: cùng vòng A1 B1 B2 A2, cùng quy tắc nhiễm, cùng kiểm lỗi dữ liệu (nhãn trùng,
+thiếu, sai thứ tự; dòng đóng khác nhãn đang mở; số vòng không liên tiếp; thiếu hay trùng số đo; log cụt: LỖI kèm vị trí,
+không in bảng nào). Khác: mỗi lần chạy gồm ba bench; chênh là B / A - 1 (B = nhánh, A = main).
+"""
+
+import csv
+import math
+import re
+import statistics
+import sys
+
+RUNS = ["A1", "B1", "B2", "A2"]
+# bench -> (tình huống được đo, tình huống quyết định cờ nhiễm chế độ của bench đó)
+BENCHES = {
+    "rebuild": (
+        [f"{s} {n}" for s in ("Flat", "Keyed") for n in ("rebuild_same", "rebuild_churn", "paint")],
+        ["Flat rebuild_same", "Keyed rebuild_same"],
+    ),
+    "paint_state": ([f"{s} {n}" for s in ("Flat", "Keyed") for n in ("paint_fn", "state_lookup")], ["Flat paint_fn", "Keyed paint_fn"]),
+    "list": (["list unchanged", "list scroll", "list rebuild_labels"], ["list scroll", "list rebuild_labels"]),
+}
+CASES = [c for cases, _ in BENCHES.values() for c in cases]
+QUANTILES = ["p50", "p95"]
+HEAD = ["luot", "phan", "vong", "chay", "tai_truoc", "tai_sau"] + [f"{c} {q}" for c in CASES for q in QUANTILES]
+LIMIT = 2.0  # %
+UNITS = {"ns": 1e-6, "µs": 1e-3, "ms": 1.0, "s": 1e3}
+
+
+class DataError(Exception):
+    """Dữ liệu sai cấu trúc; thông báo mở đầu bằng vị trí."""
+
+
+def check_label(at, done, label):
+    if label not in RUNS:
+        raise DataError(f"{at}: nhãn lạ {label}")
+    if label in done:
+        raise DataError(f"{at}: nhãn trùng {label} (vòng đã có {' '.join(done)})")
+    if label != RUNS[len(done)]:
+        raise DataError(f"{at}: sai thứ tự hoặc thiếu lần chạy: gặp {label}, cần {RUNS[len(done)]}")
+
+
+def rows_of_log(luot, phan, path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        lines = f.read().splitlines()
+    rows, vong, done, row, ended = [], None, [], None, False
+    for n, line in enumerate(lines, 1):
+        at = f"{path}:{n} (vòng {vong})"
+        if m := re.match(r"== (?:vòng (\d+)|hết đo: .* / (\d+) vòng)", line):
+            if row is not None:
+                raise DataError(f"{at}: lần chạy {row['chay']} chưa đóng")
+            if vong is not None and len(done) < len(RUNS):
+                raise DataError(f"{at}: thiếu lần chạy {RUNS[len(done)]}")
+            count = 0 if vong is None else vong + 1
+            if ended or int(m.group(1) or m.group(2)) != count:
+                raise DataError(f"{at}: {line!r}: số vòng không khớp, đã đọc {count} vòng")
+            if m.group(1):
+                vong, done = count, []
+            else:
+                ended = True
+        elif m := re.match(r"-- (sau )?(\S+) load=(\d+\.\d+) ", line):
+            label = m.group(2)
+            if not m.group(1):
+                if row is not None:
+                    raise DataError(f"{at}: mở {label} khi {row['chay']} chưa đóng")
+                if vong is None or ended:
+                    raise DataError(f"{at}: lần chạy {label} nằm ngoài vòng")
+                check_label(at, done, label)
+                done.append(label)
+                row = {"luot": luot, "phan": phan, "vong": vong, "chay": label, "tai_truoc": m.group(3)}
+                continue
+            if row is None or row["chay"] != label:
+                raise DataError(f"{at}: đóng {label} nhưng đang mở {'không lần chạy nào' if row is None else row['chay']}")
+            row["tai_sau"] = m.group(3)
+            if missing := [h for h in HEAD if h not in row]:
+                raise DataError(f"{at}: {label} thiếu số đo {', '.join(missing)}")
+            rows.append(row)
+            row = None
+        else:
+            if m := re.match(r"(Flat|Keyed)\t(\w+)\tp50=([\d.]+) ms\tp95=([\d.]+) ms", line):
+                case, values = f"{m.group(1)} {m.group(2)}", [float(v) for v in m.group(3, 4)]
+            elif m := re.search(r"bench (\w+) \(\d+ nodes, one frame per sample\): p50 ([\d.]+)(\D+) p95 ([\d.]+)(\D+) p99 ", line):
+                case = f"list {m.group(1)}"
+                values = [float(v) * UNITS[u] for v, u in (m.group(2, 3), m.group(4, 5))]
+            else:
+                continue
+            if row is None or case not in CASES or f"{case} p50" in row:
+                raise DataError(f"{at}: số đo {case} lạ, trùng hoặc nằm ngoài lần chạy")
+            for q, v in zip(QUANTILES, values):
+                row[f"{case} {q}"] = f"{v:.4f}"
+    if not ended:
+        raise DataError(f"{path}:{len(lines)} (vòng {vong}): log dừng trước dòng hết đo")
+    return rows
+
+
+def write_csv(args):
+    rows, luot, phan = [], 0, 0
+    for arg in args:
+        if arg.isdigit():
+            luot, phan = int(arg), 0
+        else:
+            rows += rows_of_log(luot, phan, arg)
+            phan += 1
+    out = csv.DictWriter(sys.stdout, HEAD, lineterminator="\n")
+    out.writeheader()
+    out.writerows(rows)
+
+
+class Round:
+    """Một vòng đủ bốn lần chạy."""
+
+    def __init__(self, luot, runs):
+        self.luot, self.runs = luot, runs
+        self.load = max(float(r[k]) for r in runs.values() for k in ("tai_truoc", "tai_sau")) >= 1.0
+        self.mode = {
+            bench: any(max(p) / min(p) - 1 > 0.03 for c in budget for p in ([self.ms(v + i, c) for i in "12"] for v in "AB"))
+            for bench, (_, budget) in BENCHES.items()
+        }
+
+    def ms(self, run, case, q="p50"):
+        return float(self.runs[run][f"{case} {q}"])
+
+    def value(self, version, case, q="p50"):
+        return (self.ms(version + "1", case, q) + self.ms(version + "2", case, q)) / 2
+
+    def change(self, case, q="p50"):
+        return (self.value("B", case, q) / self.value("A", case, q) - 1) * 100
+
+    def noise(self, case):
+        """Chênh giữa hai lần chạy CÙNG bản (%), cho A và B: độ phân giải của phép đo, không phụ thuộc mã."""
+        return [abs(self.ms(v + "2", case) / self.ms(v + "1", case) - 1) * 100 for v in "AB"]
+
+    def clean(self, bench):
+        return not (self.load or self.mode[bench])
+
+
+def read_rounds(path):
+    rounds, key, runs = [], None, {}
+    with open(path, encoding="utf-8", newline="") as f:
+        reader = csv.DictReader(f)
+        if reader.fieldnames != HEAD:
+            raise DataError(f"{path}:1: dòng đầu khác các cột đã định")
+        for row in reader:
+            now = tuple(int(row[k]) for k in ("luot", "phan", "vong"))
+            at = f"{path}:{reader.line_num} (lượt {now[0]}, phần {now[1]}, vòng {now[2]})"
+            if None in row or not all(row.values()):
+                raise DataError(f"{at}: thừa hoặc thiếu giá trị")
+            if not runs:
+                luot, phan, vong = key or (0, 0, 0)
+                later = [(luot + 1, 0, 0)] + ([(luot, phan, vong + 1), (luot, phan + 1, 0)] if key else [])
+                if now not in later:
+                    raise DataError(f"{at}: vòng không liên tiếp (vòng trước: {key})")
+                key = now
+            elif now != key:
+                raise DataError(f"{at}: vòng trước {key} thiếu lần chạy {RUNS[len(runs)]}")
+            check_label(at, list(runs), row["chay"])
+            runs[row["chay"]] = row
+            if len(runs) == len(RUNS):
+                rounds.append(Round(key[0], runs))
+                runs = {}
+    if runs:
+        raise DataError(f"{path}:{reader.line_num}: vòng cuối {key} thiếu lần chạy {RUNS[len(runs)]}")
+    return rounds
+
+
+def median_interval(values):
+    """Khoảng tin cậy ≥ 95 % của trung vị theo thống kê thứ tự (nhị thức); (nan, nan) khi quá ít mẫu."""
+    v, n = sorted(values), len(values)
+    tail, k = 0.0, 0
+    while k < n // 2 and tail + math.comb(n, k) / 2**n <= 0.025:
+        tail += math.comb(n, k) / 2**n
+        k += 1
+    return (v[k - 1], v[n - k]) if k else (math.nan, math.nan)
+
+
+def vn(text):
+    return text.replace(".", ",").replace("-", "−")
+
+
+def line(luot, choice, case, rounds):
+    if len(rounds) < 2:
+        return f"| {luot} | {choice} | {len(rounds)} | (quá ít vòng) | | | | | |"
+    med = lambda version: statistics.median(r.value(version, case) for r in rounds)
+    change = [r.change(case) for r in rounds]
+    quart = statistics.quantiles(change, n=4)
+    low, high = median_interval(change)
+    noise = statistics.median(x for r in rounds for x in r.noise(case))
+    p95 = statistics.median(r.change(case, "p95") for r in rounds)
+    cells = [
+        f"{med('A'):.3f} / {med('B'):.3f}", f"{statistics.median(change):+.2f}", f"{low:+.2f} … {high:+.2f}",
+        f"{quart[2] - quart[0]:.2f}", f"{noise:.2f}", f"{p95:+.2f}",
+    ]
+    return f"| {luot} | {choice} | {len(rounds)} | " + " | ".join(vn(c) for c in cells) + " |"
+
+
+def print_counts(rounds):
+    print("| Lượt | Bench | Vòng | Nhiễm tải | Nhiễm chế độ | Sạch |")
+    print("|---|---|---:|---:|---:|---:|")
+    for luot in sorted({r.luot for r in rounds}):
+        own = [r for r in rounds if r.luot == luot]
+        for bench in BENCHES:
+            print(f"| {luot} | {bench} | {len(own)} | {sum(r.load for r in own)} | {sum(r.mode[bench] for r in own)} | {sum(r.clean(bench) for r in own)} |")
+
+
+def print_tables(path):
+    rounds = read_rounds(path)
+    lots = sorted({r.luot for r in rounds})
+    print("# U-ARCH-HARDEN PR 1: đối chứng hiệu năng, đủ bảng")
+    print()
+    print("Sinh bằng `python parse.py tables runs.csv`; không sửa tay. Quy tắc: `changes/U-ARCH-HARDEN-pr1.md`.")
+    print()
+    print_counts(rounds)
+    print()
+    print("## Kết luận theo ngưỡng (vòng sạch, trung vị chênh p50)")
+    print()
+    print("| Tình huống | " + " | ".join(f"lượt {luot}" for luot in lots) + f" | ≤ +{LIMIT:.0f} % ở mọi lượt |")
+    print("|---|" + "---:|" * len(lots) + "---|")
+    for bench, (cases, _) in BENCHES.items():
+        for case in cases:
+            kept = [[r.change(case) for r in rounds if r.luot == luot and r.clean(bench)] for luot in lots]
+            meds = [statistics.median(k) if k else math.nan for k in kept]
+            print(f"| {case} | " + " | ".join(vn(f"{m:+.2f} %") for m in meds) + f" | {'đạt' if all(m <= LIMIT for m in meds) else 'KHÔNG'} |")
+    for bench, (cases, _) in BENCHES.items():
+        choices = [("sạch", lambda r: r.clean(bench)), ("chỉ bỏ nhiễm tải", lambda r: not r.load), ("mọi vòng", lambda r: True)]
+        for case in cases:
+            print(f"\n## {case}\n")
+            print("| Lượt | Vòng được tính | Số vòng | A / B p50 (ms) | B so A (%) | khoảng 95 % của trung vị | IQR | nhiễu cùng bản | p95 B so A (%) |")
+            print("|---|---|---:|---:|---:|---:|---:|---:|---:|")
+            for luot in lots:
+                for choice, keep in choices:
+                    print(line(luot, choice, case, [r for r in rounds if r.luot == luot and keep(r)]))
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    sys.stderr.reconfigure(encoding="utf-8")
+    try:
+        if len(sys.argv) >= 4 and sys.argv[1] == "csv":
+            write_csv(sys.argv[2:])
+        elif len(sys.argv) == 3 and sys.argv[1] == "tables":
+            print_tables(sys.argv[2])
+        elif len(sys.argv) == 3 and sys.argv[1] == "count":
+            print_counts(read_rounds(sys.argv[2]))
+        else:
+            sys.exit(__doc__)
+    except DataError as e:
+        sys.exit(f"LỖI: {e}")
+
+
+if __name__ == "__main__":
+    main()
