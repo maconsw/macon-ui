@@ -27,11 +27,15 @@ use crate::components::Element;
 use crate::engine::input::{Key as InputKey, Modifiers};
 use crate::engine::platform::PlatformEvent;
 use crate::id::{Key, WidgetId};
+use crate::invalidation::{FRESH, Invalidation, InvalidationCounts, classify, classify_state};
 use crate::retained::{Arena, NodeId, SegmentRole, widget_hash};
 use crate::themes::Theme;
 use crate::widgets::scroll::{PendingScroll, ScrollIntent};
 use std::collections::HashSet;
 use std::fmt;
+
+/// Tag của canvas ([`Element::tag`] của `ElementKind::Canvas`): nút có painter đọc focus của cửa sổ (`seal_frame_bits`).
+const CANVAS_TAG: &str = "canvas";
 
 /// Experimental: Lỗi khi dựng cây id/reconcile.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,6 +171,95 @@ impl<'e, Msg> ResolvedTree<'e, Msg> {
     /// Id và loại theo thứ tự duyệt trước.
     pub(crate) fn widgets(&self) -> &[ResolvedWidget] {
         &self.widgets
+    }
+}
+
+/// Các phần tử của cây theo thứ tự duyệt trước, từng phần tử một, **cùng thứ tự** với [`walk`] (lấy ra một phần tử, rồi
+/// đẩy con của nó theo thứ tự ngược), nhưng không gán id (không cấp phát `WidgetId`): phần tử thứ `i` là phần tử của
+/// widget thứ `i` mà `walk` đã thăm trên cùng cây.
+///
+/// Cấp phát: chỉ ngăn xếp duyệt (`vec![root]`, lớn lên tới số phần tử chờ thăm lớn nhất); không thu danh sách.
+struct Preorder<'e, Msg> {
+    stack: Vec<&'e Element<Msg>>,
+}
+
+impl<'e, Msg> Preorder<'e, Msg> {
+    fn new(root: &'e Element<Msg>) -> Self {
+        Self { stack: vec![root] }
+    }
+}
+
+impl<'e, Msg> Iterator for Preorder<'e, Msg> {
+    type Item = &'e Element<Msg>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let element = self.stack.pop()?;
+        self.stack.extend(element.children().iter().rev());
+        Some(element)
+    }
+}
+
+/// Phần tử của cây **cũ** theo vị trí duyệt trước, cho bước áp ([`UiRuntime::apply`]).
+///
+/// Mặc định đi **song song** với cây mới (`Walk`): khi bước áp ở phần tử mới thứ `i`, `here` là phần tử cũ ở vị trí `i`,
+/// đúng phần tử cũ của một nút không dời chỗ (`Node::pos == i`), không thu danh sách nào. Lần đầu cần vị trí khác `i`
+/// (nút dời chỗ: chèn, xoá hay đổi thứ tự phía trước nó) thì thu cả cây cũ một lần (`Indexed`) và tra theo chỉ số từ đó.
+enum OldElements<'e, Msg> {
+    Walk {
+        root: &'e Element<Msg>,
+        rest: Preorder<'e, Msg>,
+        /// Phần tử cũ ở vị trí hiện tại; `None` khi cây cũ đã hết.
+        here: Option<&'e Element<Msg>>,
+        /// Số phần tử cũ đã đi qua.
+        seen: usize,
+    },
+    Indexed(Vec<&'e Element<Msg>>),
+}
+
+impl<'e, Msg> OldElements<'e, Msg> {
+    fn new(root: &'e Element<Msg>) -> Self {
+        Self::Walk {
+            root,
+            rest: Preorder::new(root),
+            here: None,
+            seen: 0,
+        }
+    }
+
+    /// Sang vị trí kế: gọi đúng một lần cho mỗi phần tử mới, theo thứ tự (lần đầu: vị trí 0).
+    fn advance(&mut self) {
+        if let Self::Walk {
+            rest, here, seen, ..
+        } = self
+        {
+            *here = rest.next();
+            *seen += usize::from(here.is_some());
+        }
+    }
+
+    /// Phần tử cũ ở vị trí `pos` khi bước áp đang ở vị trí `i` (`capacity`: số phần tử dự kiến của cây cũ).
+    fn at(&mut self, pos: usize, i: usize, capacity: usize) -> Option<&'e Element<Msg>> {
+        match self {
+            Self::Walk { here, .. } if pos == i => *here,
+            Self::Walk { root, .. } => {
+                let mut all = Vec::with_capacity(capacity);
+                all.extend(Preorder::new(*root));
+                let found = all.get(pos).copied();
+                *self = Self::Indexed(all);
+                found
+            }
+            Self::Indexed(all) => all.get(pos).copied(),
+        }
+    }
+
+    /// Cây cũ có đúng `expected` phần tử: đi nốt phần chưa đi, dừng ngay khi quá `expected`.
+    fn has_len(self, expected: usize) -> bool {
+        match self {
+            Self::Walk { rest, seen, .. } => {
+                seen + rest.take(expected.saturating_sub(seen) + 1).count() == expected
+            }
+            Self::Indexed(all) => all.len() == expected,
+        }
     }
 }
 
@@ -334,6 +427,37 @@ struct Node {
     /// Lần áp `reconcile` gần nhất thấy nút này trong cây (`UiRuntime::epoch`): nút không được thấy ở lần áp hiện tại
     /// là nút bị gỡ.
     seen: u64,
+    /// Vị trí (thứ tự duyệt trước) của nút trong cây đã áp gần nhất: chỉ số phần tử cũ của nó ở lần áp kế tiếp.
+    pos: usize,
+    /// Bit invalidation của nút trong khung bit `bits_frame` (xem [`Node::mark`]).
+    bits: Invalidation,
+    /// Khung bit (`UiRuntime::bits_frame`) mà `bits` thuộc về; khác khung hiện tại thì `bits` coi như rỗng.
+    bits_frame: u64,
+    /// State của nút lúc khung trước được vẽ (`UiRuntime::seal_frame_bits`): mốc so của `classify_state`. `None`: mốc là
+    /// state mặc định (`UiRuntime::blank`; đời mới, chưa lần chép nào). Nằm ngoài nút (hộp, cấp ở lần chép đầu của đời)
+    /// để `Node` nhỏ: mọi lượt duyệt arena của đường dựng lại đụng ít bộ nhớ hơn.
+    painted: Option<Box<WidgetState>>,
+    /// Nút đang có mục trong `UiRuntime::unpainted` (bật khi ghi mục, tắt khi `commit_painted`/`discard_painted` rút
+    /// bộ đệm): mỗi nút tối đa một mục, dù state được ghi trước hay sau khi chốt bit.
+    queued: bool,
+    /// State có thể đã khác mốc "đã vẽ": bật ở mọi lần mượn state để ghi (`UiRuntime::node_mut` và các setter ghi
+    /// thẳng vào nút), chỉ tắt khi state **bằng** mốc theo `PartialEq` (`seal_frame_bits` thấy bằng, hay `commit_painted`
+    /// vừa chép state thành mốc). Bất biến: cờ tắt ⇒ `state == mốc` (`debug_assert` ở `seal_frame_bits`), nên chốt bit bỏ
+    /// qua phép so state của nút. State chứa `NaN` không bao giờ bằng mốc, kể cả bản chép của chính nó, nên cờ giữ bật:
+    /// nút nhận bit và được chép ở mọi khung tới khi `NaN` bị thay (quy tắc `NaN` ở [`crate::invalidation`]).
+    touched: bool,
+}
+
+impl Node {
+    /// Hợp `bits` vào bit của nút trong khung bit `frame`. Bit của khung cũ bị bỏ trước (đặt lại O(1) mỗi khung, không
+    /// phải duyệt cây khi mở khung).
+    fn mark(&mut self, frame: u64, bits: Invalidation) {
+        if self.bits_frame != frame {
+            self.bits = Invalidation::NONE;
+            self.bits_frame = frame;
+        }
+        self.bits |= bits;
+    }
 }
 
 /// Experimental: Runtime của UI: giữ state widget theo `WidgetId`, pointer capture, widget đang focus, widget đang
@@ -360,6 +484,24 @@ pub struct UiRuntime {
     /// Bộ đệm dùng lại giữa các lần áp (tránh cấp phát mỗi khung): `NodeId` cũ của từng phần tử cây mới, cờ đặt lại.
     scratch_found: Vec<Option<NodeId>>,
     scratch_reset: Vec<bool>,
+    /// Khung bit hiện tại: tăng ở `begin_frame_bits` (mỗi khung của `UiApp`, mỗi `reconcile` công khai); bit của nút
+    /// thuộc khung khác coi như rỗng.
+    bits_frame: u64,
+    /// Số nút giữ đời được so bằng `invalidation::classify` ở lần áp gần nhất (`UiFrameStats::nodes_classified`).
+    classified: u64,
+    /// `NodeId` của các đời kết thúc (gỡ, hoặc đời cũ của nút bị đặt lại) trong khung bit hiện tại, theo thứ tự thu hồi.
+    retired_nodes: Vec<NodeId>,
+    /// Nút mà mốc "đã vẽ" (`Node::painted`) có thể đã khác state, chờ lần vẽ của khung có kết quả: vẽ thành công thì
+    /// state của chúng thành mốc (`commit_painted`), vẽ lỗi thì mốc giữ nguyên (`discard_painted`). Bộ đệm dùng lại.
+    /// Ghi mục: `seal_frame_bits` (state khác mốc) và các setter của state mà `UiApp` ghi **sau** khi vẽ
+    /// (`set_text_scroll_x`, `set_text_scroll_y`, `set_area_caret`; chúng ghi mục cả khi được gọi trước khi vẽ); mỗi nút
+    /// tối đa một mục (`Node::queued`).
+    unpainted: Vec<NodeId>,
+    /// `WidgetState::default()`: mốc "đã vẽ" của nút chưa có bản chụp (`Node::painted` là `None`). Không bao giờ đổi.
+    blank: WidgetState,
+    /// Test: tổng số lần `commit_painted` chép state thành mốc (mỗi mục của `unpainted` một lần).
+    #[cfg(test)]
+    painted_copies: u64,
     capture: crate::capture::PointerCapture,
     focus: Option<WidgetId>,
     hover: Option<WidgetId>,
@@ -409,22 +551,55 @@ impl UiRuntime {
         root: &Element<Msg>,
     ) -> Result<ReconcileReport, ReconcileError> {
         let resolved = ResolvedTree::resolve(root)?;
-        Ok(self.apply(&resolved))
+        // Không có cây cũ để so: nút giữ đời nhận bit siêu tập (`invalidation::FRESH`), trong một khung bit mới.
+        self.begin_frame_bits();
+        Ok(self.apply(&resolved, None))
+    }
+
+    /// Như [`reconcile`](Self::reconcile) (không mở khung bit mới) nhưng phân loại thay đổi của từng nút giữ đời so với
+    /// `old`, cây đã áp lần trước (đường dựng lại cũ của `UiApp`, oracle trong test).
+    #[cfg(test)]
+    pub(crate) fn reconcile_from<Msg>(
+        &mut self,
+        root: &Element<Msg>,
+        old: Option<&Element<Msg>>,
+    ) -> Result<ReconcileReport, ReconcileError> {
+        let resolved = ResolvedTree::resolve(root)?;
+        Ok(self.apply(&resolved, old))
     }
 
     /// Bước **áp** của [`reconcile`](Self::reconcile) với cây đã kiểm: không có đường lỗi. Chi phí O(N) phép tra
-    /// `WidgetId` (không clone runtime); cây không đổi thì không cấp `NodeId` nào (`node_allocs` không tăng) và không
-    /// cấp phát bộ nhớ cho nút (các bộ đệm dùng lại; chỉ báo cáo rỗng).
+    /// `WidgetId` cộng O(N) phép phân loại nông (không clone runtime); cây không đổi thì không cấp `NodeId` nào
+    /// (`node_allocs` không tăng) và không cấp phát bộ nhớ cho nút (các bộ đệm dùng lại; chỉ báo cáo rỗng, và khi có
+    /// `old`, mỗi lần áp: hai ngăn xếp duyệt [`Preorder`], một cho cây cũ và một cho cây mới, đi song song với lượt (3);
+    /// cộng một danh sách tham chiếu phần tử của cây cũ, chỉ khi có nút dời chỗ, [`OldElements`]).
     ///
     /// Ba lượt: (1) tra `NodeId` hiện có của từng phần tử cây mới và đánh dấu nút được thấy; (2) gỡ nút không được thấy,
-    /// theo thứ tự duyệt trước của cây **cũ** (ô arena thu hồi, thế hệ ô tăng, ánh xạ bị xoá); (3) theo thứ tự duyệt trước
-    /// của cây mới: giữ nút cùng loại mà cha không bị đặt lại, đặt lại nút đổi loại hay có cha bị đặt lại (đời cũ thu hồi,
-    /// cấp `NodeId` mới), thêm nút mới.
-    pub(crate) fn apply<Msg>(&mut self, tree: &ResolvedTree<'_, Msg>) -> ReconcileReport {
+    /// theo thứ tự duyệt trước của cây **cũ** (ô arena thu hồi, thế hệ ô tăng, ánh xạ bị xoá, `NodeId` ghi vào
+    /// `retired_nodes`); (3) theo thứ tự duyệt trước của cây mới: giữ nút cùng loại mà cha không bị đặt lại, đặt lại nút
+    /// đổi loại hay có cha bị đặt lại (đời cũ thu hồi, cấp `NodeId` mới), thêm nút mới.
+    ///
+    /// **Bit invalidation** (khung bit hiện tại, ADR 0017 QĐ-2, QĐ-5 (A)): nút giữ đời nhận
+    /// `invalidation::classify(phần tử cũ, phần tử mới)`; nút mới và nút bị đặt lại nhận `invalidation::FRESH`. Phần tử
+    /// cũ của nút là phần tử ở vị trí `Node::pos` của `old` theo thứ tự duyệt trước; `old` phải là cây của lần áp trước.
+    /// Không có `old`, hay `old` không khớp lần áp trước (khác số nút, hoặc phần tử ở vị trí đó khác loại), thì nút giữ
+    /// đời nhận `FRESH` (siêu tập an toàn) và không được tính là đã phân loại.
+    pub(crate) fn apply<Msg>(
+        &mut self,
+        tree: &ResolvedTree<'_, Msg>,
+        old: Option<&Element<Msg>>,
+    ) -> ReconcileReport {
         let mut report = ReconcileReport::default();
+        let widgets = tree.widgets();
+        let before_len = self.order.len();
+        // Phần tử cũ và mới theo thứ tự duyệt trước, đi song song với lượt (3), chỉ khi có cây cũ để so (đường layout lại
+        // do cuộn không đi qua `apply`; `reconcile` công khai không có cây cũ).
+        let mut before = old.map(OldElements::new);
+        let mut after = old.map(|_| Preorder::new(tree.root()));
+        self.classified = 0;
         self.epoch += 1;
         let epoch = self.epoch;
-        let widgets = tree.widgets();
+        let frame = self.bits_frame;
         let mut found = std::mem::take(&mut self.scratch_found);
         found.clear();
         for widget in widgets {
@@ -441,6 +616,7 @@ impl UiRuntime {
                 && let Some(gone) = self.nodes.remove(node)
             {
                 self.index.remove(&gone.id);
+                self.retired_nodes.push(node);
                 report.removed.push(gone.id);
             }
         }
@@ -450,14 +626,43 @@ impl UiRuntime {
         reset.clear();
         reset.resize(widgets.len(), false);
         for (i, widget) in widgets.iter().enumerate() {
+            if let Some(before) = before.as_mut() {
+                before.advance();
+            }
+            let element = after.as_mut().and_then(Iterator::next);
             let parent_reset = tree.parents[i].is_some_and(|parent| reset[parent]);
-            let kept = found[i].and_then(|node| self.nodes.get(node).map(|n| (node, n.tag)));
+            let kept = found[i].and_then(|node| self.nodes.get(node).map(|n| (node, n.tag, n.pos)));
             let node = match kept {
-                Some((node, tag)) if tag == widget.tag && !parent_reset => node,
-                Some((old, _)) => {
+                Some((node, tag, pos)) if tag == widget.tag && !parent_reset => {
+                    // Phần tử cũ của nút: vị trí của nó trong cây đã áp lần trước.
+                    let pair = before
+                        .as_mut()
+                        .and_then(|elements| elements.at(pos, i, before_len))
+                        .filter(|old| old.tag() == widget.tag)
+                        .zip(element);
+                    let bits = match pair {
+                        Some((old, new)) => {
+                            self.classified += 1;
+                            let bits = classify(old, new);
+                            // Lượt sửa khi cây cũ khác số nút (sau vòng lặp) dựa vào điều này.
+                            debug_assert!(FRESH.contains(bits), "classify ngoài FRESH: {bits:?}");
+                            bits
+                        }
+                        None => FRESH,
+                    };
+                    if let Some(n) = self.nodes.get_mut(node) {
+                        n.mark(frame, bits);
+                        n.pos = i;
+                    }
+                    node
+                }
+                Some((old, _, _)) => {
                     let fresh = match self.nodes.remove(old) {
-                        Some(ended) => self.new_node(ended.id, widget.tag),
-                        None => self.new_node(widget.id.clone(), widget.tag),
+                        Some(ended) => {
+                            self.retired_nodes.push(old);
+                            self.new_node(ended.id, widget.tag, i)
+                        }
+                        None => self.new_node(widget.id.clone(), widget.tag, i),
                     };
                     self.index.insert(widget.id.clone(), fresh);
                     reset[i] = true;
@@ -465,13 +670,25 @@ impl UiRuntime {
                     fresh
                 }
                 None => {
-                    let fresh = self.new_node(widget.id.clone(), widget.tag);
+                    let fresh = self.new_node(widget.id.clone(), widget.tag, i);
                     self.index.insert(widget.id.clone(), fresh);
                     report.added.push(widget.id.clone());
                     fresh
                 }
             };
             order.push(node);
+        }
+        // Cây cũ không khớp lần áp trước (khác số nút): nút giữ đời nhận `FRESH` và không được tính là đã phân loại. Số nút
+        // của cây cũ chỉ biết sau khi đi hết nó, nên bit đã phân loại ở trên được hợp thêm `FRESH`: vì `classify` chỉ trả
+        // bit trong `FRESH` (`debug_assert` ở trên), kết quả giống hệt việc không phân loại. Nút mới và nút bị đặt lại đã
+        // mang `FRESH` trong khung bit này (`new_node`), nên hợp thêm không đổi chúng.
+        if before.is_some_and(|before| !before.has_len(before_len)) {
+            self.classified = 0;
+            for &node in &order {
+                if let Some(n) = self.nodes.get_mut(node) {
+                    n.mark(frame, FRESH);
+                }
+            }
         }
         self.order = order;
         self.scratch_found = found;
@@ -501,8 +718,9 @@ impl UiRuntime {
         report
     }
 
-    /// Cấp một đời nút mới cho `id` (state mặc định, thế hệ đời mới, băm khoá segment tính tại đây một lần).
-    fn new_node(&mut self, id: WidgetId, tag: &'static str) -> NodeId {
+    /// Cấp một đời nút mới cho `id` ở vị trí `pos` của cây đang áp (state mặc định, thế hệ đời mới, băm khoá segment
+    /// tính tại đây một lần, bit `FRESH` trong khung bit hiện tại; state "đã vẽ" là mặc định: đời mới chưa được vẽ).
+    fn new_node(&mut self, id: WidgetId, tag: &'static str, pos: usize) -> NodeId {
         self.generations += 1;
         self.node_allocs += 1;
         let segment_hash = widget_hash(&id);
@@ -513,16 +731,194 @@ impl UiRuntime {
             generation: self.generations,
             segment_hash,
             seen: self.epoch,
+            pos,
+            bits: FRESH,
+            bits_frame: self.bits_frame,
+            painted: None,
+            queued: false,
+            touched: false,
         })
+    }
+
+    /// Mở một khung bit mới: bit của mọi nút (kể cả nút không có trong lần áp kế) coi như rỗng, danh sách đời đã kết
+    /// thúc bị xoá. O(1). `UiApp` gọi ở đầu mỗi `RedrawRequested`.
+    pub(crate) fn begin_frame_bits(&mut self) {
+        self.bits_frame += 1;
+        self.retired_nodes.clear();
+    }
+
+    /// Số nút giữ đời được so bằng `invalidation::classify` ở lần áp gần nhất.
+    pub(crate) fn classified(&self) -> u64 {
+        self.classified
+    }
+
+    /// Hợp `PAINT` vào bit của `id` trong khung bit hiện tại (nguồn vẽ nằm ngoài `WidgetState`, ví dụ khung chữ của ô
+    /// nhập, `UiApp::seal_invalidation`). Phải gọi **trước** [`seal_frame_bits`](Self::seal_frame_bits) của khung để bộ
+    /// đếm tính nó. `id` không có trong runtime thì không làm gì.
+    pub(crate) fn mark_paint(&mut self, id: &WidgetId) {
+        let frame = self.bits_frame;
+        if let Some(&node) = self.index.get(id)
+            && let Some(n) = self.nodes.get_mut(node)
+        {
+            n.mark(frame, Invalidation::PAINT);
+        }
+    }
+
+    /// Chốt bit của khung hiện tại, **ngay trước khi vẽ**, và trả số nút mang từng bit. Với mỗi nút của cây:
+    /// - hợp `env` (thay đổi môi trường của khung, `invalidation::classify_env`, toàn cây; `UiApp` truyền
+    ///   `invalidation::FRESH` khi chưa có lần vẽ thành công nào làm mốc);
+    /// - `WidgetState` khác state **đã vẽ** (mốc của lần vẽ thành công gần nhất) thì hợp
+    ///   `invalidation::classify_state(đã vẽ, hiện tại)`. Bắt được mọi đường đổi state (setter, `state_mut`), kể cả đổi
+    ///   giữa hai khung mà không dựng lại `view` (hover, nhấn, cuộn): mọi đường đó mượn nút để ghi và bật
+    ///   `Node::touched`, và chỉ nút có cờ được so (nút không cờ có state bằng mốc; state có `NaN` giữ cờ, nên cho bit ở
+    ///   mọi khung, như khi so mọi nút). Mốc **không** đổi ở đây: nút được ghi
+    ///   vào `unpainted`, và chỉ [`commit_painted`](Self::commit_painted), sau khi vẽ thành công, mới chép state thành mốc;
+    /// - `focus_ring` (focus của cửa sổ đổi) thì nút đang focus nhận `PAINT` (vòng focus chỉ vẽ khi cửa sổ có focus), và
+    ///   **mọi** canvas cũng vậy: painter của canvas nhận `window_focused` (`CanvasPaint::window_focused`, trong khoá đệm).
+    ///
+    /// O(N) bước (bit, bộ đếm); phép so state chỉ ở nút có `Node::touched`. Cấp phát ở đây: chỉ `unpainted.push`, một
+    /// lượt cho mỗi nút có state đổi mà chưa có mục, cộng
+    /// một lượt cho mỗi nút chưa có mục mà một setter ghi mục ([`set_text_scroll_x`](Self::set_text_scroll_x),
+    /// [`set_text_scroll_y`](Self::set_text_scroll_y), [`set_area_caret`](Self::set_area_caret)) đổi state (nút đã có mục
+    /// thì không ghi lần nữa, `Node::queued`: mỗi nút tối đa một mục mỗi khung). `unpainted` giữ dung lượng giữa các khung
+    /// (`commit_painted` và `discard_painted` rút bằng `drain(..)`, giữ dung lượng), nên chỉ cấp phát khi
+    /// **số mục** trong một khung vượt mức cao nhất đã có; khung không có mục nào thì không cấp phát. Lần chép thành mốc ở
+    /// `commit_painted` cấp phát riêng (xem đó).
+    pub(crate) fn seal_frame_bits(
+        &mut self,
+        env: Invalidation,
+        focus_ring: bool,
+    ) -> InvalidationCounts {
+        let frame = self.bits_frame;
+        let focused = self
+            .focus
+            .as_ref()
+            .filter(|_| focus_ring)
+            .and_then(|id| self.index.get(id).copied());
+        let mut counts = InvalidationCounts::default();
+        for &node in &self.order {
+            let Some(n) = self.nodes.get_mut(node) else {
+                continue;
+            };
+            let mut bits = env;
+            let painted = n.painted.as_deref().unwrap_or(&self.blank);
+            debug_assert!(
+                n.touched || n.state == *painted,
+                "{}: state khác mốc mà không có cờ",
+                n.id
+            );
+            if n.touched {
+                if n.state != *painted {
+                    bits |= classify_state(painted, &n.state);
+                    if !n.queued {
+                        n.queued = true;
+                        self.unpainted.push(node);
+                    }
+                } else {
+                    n.touched = false;
+                }
+            }
+            // Focus của cửa sổ: vòng focus của nút đang focus, và painter của mọi canvas (`CanvasPaint::window_focused`
+            // là đầu vào của nó, nằm trong khoá đệm).
+            if focused == Some(node) || (focus_ring && n.tag == CANVAS_TAG) {
+                bits |= Invalidation::PAINT;
+            }
+            n.mark(frame, bits);
+            counts.add(n.bits);
+        }
+        counts
+    }
+
+    /// Sau một lần vẽ **thành công**: state hiện tại của mọi nút trong `unpainted` (state khác mốc lúc chốt bit, và state
+    /// mà khung chữ ghi sau khi vẽ: độ lệch cuộn ngang/dọc, khoá con trỏ đã đưa vào tầm nhìn) thành mốc "đã vẽ" của khung
+    /// sau. Gọi sau `UiApp::commit_text_frames` (giá trị đã vẽ nằm trong state) và trước mọi thay đổi state của khung sau.
+    ///
+    /// Một lần chép mỗi mục (mỗi nút tối đa một mục). Cấp phát: `WidgetState` dùng `Clone` dẫn xuất, nên `clone_from` là
+    /// bản mặc định (`*painted = state.clone()`), **không** dùng lại dung lượng của bản chụp cũ: mỗi lần chép một state có
+    /// state soạn thảo (`edit`, chứa chuỗi) cấp phát chuỗi mới. Lần chép đầu của một đời cấp thêm hộp của bản chụp
+    /// (`Node::painted`); các lần sau chép vào hộp đó.
+    ///
+    /// Cờ `Node::touched` chỉ tắt khi state bằng bản vừa chép: khác nhau chỉ có thể do `NaN`, và khi đó khung sau phải so
+    /// (và cho bit) tiếp. Phép so này chỉ ở nút có mục, không ở lượt duyệt O(N) của mỗi khung.
+    pub(crate) fn commit_painted(&mut self) {
+        for node in self.unpainted.drain(..) {
+            if let Some(n) = self.nodes.get_mut(node) {
+                debug_assert!(n.queued, "unpainted: mục trùng của {}", n.id);
+                n.queued = false;
+                match &mut n.painted {
+                    Some(painted) => (**painted).clone_from(&n.state),
+                    None => n.painted = Some(Box::new(n.state.clone())),
+                }
+                n.touched = n.painted.as_deref() != Some(&n.state);
+                #[cfg(test)]
+                {
+                    self.painted_copies += 1;
+                }
+            }
+        }
+    }
+
+    /// Tổng số lần chép state thành mốc "đã vẽ" (test: một lần mỗi nút mỗi khung).
+    #[cfg(test)]
+    pub(crate) fn painted_copies(&self) -> u64 {
+        self.painted_copies
+    }
+
+    /// Sau một lần vẽ **lỗi** (không có gì được vẽ) hay vẽ trên layout cũ: mốc "đã vẽ" giữ nguyên; nút còn khác mốc được
+    /// `seal_frame_bits` của khung sau ghi mục lại.
+    pub(crate) fn discard_painted(&mut self) {
+        for node in self.unpainted.drain(..) {
+            if let Some(n) = self.nodes.get_mut(node) {
+                debug_assert!(n.queued, "unpainted: mục trùng của {}", n.id);
+                n.queued = false;
+            }
+        }
+    }
+
+    /// Ghi nút `node` (state vừa đổi qua một setter) vào `unpainted` nếu nó chưa có mục: state đó thành mốc "đã vẽ" cùng
+    /// lần vẽ thành công kế tiếp. Dùng cho state mà `UiApp` ghi **sau** khi vẽ (giá trị lần vẽ đó đã dùng), để nó không
+    /// thành một thay đổi "mới" ở khung sau; gọi trước khi vẽ cũng đúng (khung kế vẫn so state với mốc lúc chốt bit).
+    fn queue_painted(&mut self, node: NodeId) {
+        if let Some(n) = self.nodes.get_mut(node)
+            && !n.queued
+        {
+            n.queued = true;
+            self.unpainted.push(node);
+        }
+    }
+
+    /// Độ dài và dung lượng của bộ đệm `unpainted` (test: dung lượng dùng lại giữa các khung).
+    #[cfg(test)]
+    pub(crate) fn unpainted_buffer(&self) -> (usize, usize) {
+        (self.unpainted.len(), self.unpainted.capacity())
+    }
+
+    /// Bit invalidation của đời `node` trong khung bit hiện tại (`NONE` nếu đời đã kết thúc hay chưa được đánh dấu ở
+    /// khung này).
+    #[cfg(test)]
+    pub(crate) fn invalidation(&self, node: NodeId) -> Invalidation {
+        self.nodes
+            .get(node)
+            .filter(|n| n.bits_frame == self.bits_frame)
+            .map_or(Invalidation::NONE, |n| n.bits)
+    }
+
+    /// `NodeId` của các đời đã kết thúc trong khung bit hiện tại (gỡ, hay đời cũ của nút bị đặt lại).
+    #[cfg(test)]
+    pub(crate) fn retired_nodes(&self) -> &[NodeId] {
+        &self.retired_nodes
     }
 
     fn node(&self, id: &WidgetId) -> Option<&Node> {
         self.index.get(id).and_then(|&node| self.nodes.get(node))
     }
 
+    /// Nút của `id`, mượn để ghi state: bật `Node::touched` (state có thể khác mốc từ đây).
     fn node_mut(&mut self, id: &WidgetId) -> Option<&mut Node> {
         let node = *self.index.get(id)?;
-        self.nodes.get_mut(node)
+        let n = self.nodes.get_mut(node)?;
+        n.touched = true;
+        Some(n)
     }
 
     /// Tổng số `NodeId` đã cấp từ khi tạo runtime (mỗi widget mới hoặc bị đặt lại ở `reconcile` một lần).
@@ -841,11 +1237,20 @@ impl UiRuntime {
     }
 
     /// Đặt độ lệch cuộn ngang của chữ (`WidgetState::text_scroll_x`) của `id`: setter duy nhất của nó (H5); `true` nếu có
-    /// đổi (so từng bit, như `set_scroll_offset`). Chỉ đổi vẽ, không xin layout lại.
+    /// đổi (so từng bit, như `set_scroll_offset`). Chỉ đổi vẽ, không xin layout lại. `UiApp` gọi nó **sau** khi vẽ, với
+    /// độ lệch mà lần vẽ đó đã dùng (khung của ô một dòng và ô nhiều dòng): nút đổi được ghi vào `unpainted`
+    /// ([`queue_painted`](Self::queue_painted)) để giá trị này thành mốc "đã vẽ" (`commit_painted`), không thành một thay
+    /// đổi "mới" ở khung sau. Nút đã có mục (state khác mốc lúc chốt bit, hay một setter khác của cùng khung) không được
+    /// ghi lần nữa: mỗi nút một mục, một lần chép.
     pub(crate) fn set_text_scroll_x(&mut self, id: &WidgetId, x: f32) -> bool {
-        match self.node_mut(id) {
+        let Some(&node) = self.index.get(id) else {
+            return false;
+        };
+        match self.nodes.get_mut(node) {
             Some(entry) if entry.state.text_scroll_x.to_bits() != x.to_bits() => {
                 entry.state.text_scroll_x = x;
+                entry.touched = true;
+                self.queue_painted(node);
                 true
             }
             _ => false,
@@ -853,11 +1258,18 @@ impl UiRuntime {
     }
 
     /// Đặt độ lệch cuộn dọc của chữ (`WidgetState::text_scroll_y`) của `id`: setter duy nhất của nó (H5); `true` nếu có
-    /// đổi (so từng bit). Chỉ đổi vẽ, không xin layout lại.
+    /// đổi (so từng bit). Chỉ đổi vẽ, không xin layout lại. Người gọi: con lăn trên ô nhiều dòng (trước khi vẽ: khung kế
+    /// so state với mốc) và `UiApp::commit_text_frames` (**sau** khi vẽ, độ lệch khung đó đã vẽ). Như
+    /// [`set_text_scroll_x`](Self::set_text_scroll_x): nút đổi được ghi vào `unpainted`, mỗi nút một mục.
     pub(crate) fn set_text_scroll_y(&mut self, id: &WidgetId, y: f32) -> bool {
-        match self.node_mut(id) {
+        let Some(&node) = self.index.get(id) else {
+            return false;
+        };
+        match self.nodes.get_mut(node) {
             Some(entry) if entry.state.text_scroll_y.to_bits() != y.to_bits() => {
                 entry.state.text_scroll_y = y;
+                entry.touched = true;
+                self.queue_painted(node);
                 true
             }
             _ => false,
@@ -865,15 +1277,22 @@ impl UiRuntime {
     }
 
     /// Đặt trạng thái con trỏ của ô nhiều dòng (`WidgetState::area_caret`) của `id`: setter duy nhất của nó (H5); `true`
-    /// nếu có đổi. Chỉ đổi vẽ.
+    /// nếu có đổi. Chỉ đổi vẽ. Người gọi: sự kiện của ô (`text_area::respond`, trước khi vẽ) và
+    /// `UiApp::commit_text_frames` (**sau** khi vẽ: khoá con trỏ mà khung đó đã đưa vào tầm nhìn). Như
+    /// [`set_text_scroll_x`](Self::set_text_scroll_x): nút đổi được ghi vào `unpainted`, mỗi nút một mục.
     pub(crate) fn set_area_caret(
         &mut self,
         id: &WidgetId,
         caret: crate::widgets::text_area::AreaCaret,
     ) -> bool {
-        match self.node_mut(id) {
+        let Some(&node) = self.index.get(id) else {
+            return false;
+        };
+        match self.nodes.get_mut(node) {
             Some(entry) if entry.state.area_caret != caret => {
                 entry.state.area_caret = caret;
+                entry.touched = true;
+                self.queue_painted(node);
                 true
             }
             _ => false,
@@ -901,6 +1320,7 @@ impl UiRuntime {
         match self.nodes.get_mut(*node) {
             Some(entry) if entry.state.hover_part != part => {
                 entry.state.hover_part = part;
+                entry.touched = true;
                 true
             }
             _ => false,
@@ -1340,6 +1760,258 @@ mod runtime_tests {
             let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
             rt.reconcile(&keyed_list(&refs)).unwrap();
             assert_eq!(rt.len(), 6, "vòng {round}: root + 5 con, không rò state");
+        }
+    }
+
+    /// Bản chụp "đã vẽ" nằm ngoài nút (`Node::painted` là hộp), nên `Node` không mang hai `WidgetState`: mọi lượt duyệt
+    /// arena của đường dựng lại đụng ít bộ nhớ hơn. In cỡ để ghi chú đo dùng (`--nocapture`).
+    #[test]
+    fn a_node_holds_one_widget_state() {
+        let (node, state) = (size_of::<Node>(), size_of::<WidgetState>());
+        println!("size_of::<Node>() = {node}, size_of::<WidgetState>() = {state}");
+        assert!(node < 2 * state, "Node {node} B, WidgetState {state} B");
+    }
+
+    /// Mọi đường ghi `WidgetState` bật `Node::touched` (chốt bit chỉ so state của nút có cờ): sau một lần chốt mốc, ghi
+    /// qua từng đường làm khung kế mang bit trên đúng nút đó, và khung sau nữa (mốc đã chép) không mang bit. Gồm
+    /// `set_hover_part` trên nút **vẫn** hover từ khung trước (con trỏ sang tab khác của cùng thanh, `commit_hover`):
+    /// đường đó không qua `node_mut`, nên chỉ cờ do chính nó bật báo state đổi.
+    #[test]
+    fn every_state_write_reaches_the_next_seal() {
+        use crate::text_edit::TextEditState;
+        use crate::widgets::text_area::AreaCaret;
+        type Write = fn(&mut UiRuntime, &WidgetId);
+        let writes: [(&str, Write); 10] = [
+            ("state_mut", |rt, id| {
+                rt.state_mut(id).expect("có state").pressed = true;
+            }),
+            ("set_focus", |rt, id| {
+                assert!(rt.set_focus(Some(id.clone())))
+            }),
+            ("set_hover", |rt, id| {
+                assert!(rt.set_hover(Some(id.clone())))
+            }),
+            ("set_hover_part", |rt, _| {
+                assert!(rt.set_hover_part(Some(1)))
+            }),
+            ("set_scroll_offset", |rt, id| {
+                assert!(rt.set_scroll_offset(id, 5.0));
+            }),
+            ("set_edit", |rt, id| {
+                assert!(rt.set_edit(id, Some(TextEditState::new("a"))));
+            }),
+            ("set_active_item", |rt, id| {
+                assert!(rt.set_active_item(id, Some(Key::new("x"))));
+            }),
+            ("set_text_scroll_x", |rt, id| {
+                assert!(rt.set_text_scroll_x(id, 5.0));
+            }),
+            ("set_text_scroll_y", |rt, id| {
+                assert!(rt.set_text_scroll_y(id, 5.0));
+            }),
+            ("set_area_caret", |rt, id| {
+                assert!(rt.set_area_caret(id, AreaCaret::default().with_revealed_for_test()));
+            }),
+        ];
+        let id = pos(0);
+        let seal = |rt: &mut UiRuntime| {
+            rt.begin_frame_bits();
+            rt.seal_frame_bits(Invalidation::NONE, false);
+            let bits = bits_of(rt, &id);
+            rt.commit_painted();
+            bits
+        };
+        for (name, write) in writes {
+            let mut rt = UiRuntime::new();
+            rt.reconcile(&El::column(vec![El::scroll_view(vec![])]))
+                .unwrap();
+            if name == "set_hover_part" {
+                // Nút đã hover từ khung trước: mốc có `hovered`.
+                assert!(rt.set_hover(Some(id.clone())));
+            }
+            rt.seal_frame_bits(FRESH, true);
+            rt.commit_painted();
+            assert_eq!(seal(&mut rt), Invalidation::NONE, "{name}: mở đầu");
+            write(&mut rt, &id);
+            assert_ne!(seal(&mut rt), Invalidation::NONE, "{name}: ghi");
+            assert_eq!(seal(&mut rt), Invalidation::NONE, "{name}: mốc đã chép");
+        }
+    }
+
+    /// Quy tắc `NaN` của `invalidation` ("`NaN` không bằng chính nó nên luôn cho bit") đúng ở mọi khung, không chỉ ở khung
+    /// ghi (Codex ur2-opt2-r1 #1): `NaN` ở từng trường số của `WidgetState`, qua `state_mut` và qua setter của trường, cho
+    /// đúng hàng của `classify_state` ở mỗi lần chốt bit dù không ai ghi lại, mỗi khung một lần chép; vẽ lỗi cũng vậy. Ghi
+    /// lại giá trị hữu hạn: một khung có bit, rồi rỗng. Cùng kết quả khi `debug_assert` bật (không panic) và tắt.
+    #[test]
+    fn a_nan_state_carries_its_bits_in_every_frame() {
+        use crate::widgets::text_area::AreaCaret;
+        const PAINT: Invalidation = Invalidation::PAINT;
+        const LAYOUT_PAINT: Invalidation = Invalidation::LAYOUT.union(PAINT);
+        type Write = fn(&mut UiRuntime, &WidgetId, f32);
+        let writes: [(&str, Write, Invalidation); 8] = [
+            (
+                "state_mut.scroll_offset",
+                |rt, id, v| rt.state_mut(id).expect("có state").scroll_offset = v,
+                LAYOUT_PAINT,
+            ),
+            (
+                "state_mut.text_scroll_x",
+                |rt, id, v| rt.state_mut(id).expect("có state").text_scroll_x = v,
+                PAINT,
+            ),
+            (
+                "state_mut.text_scroll_y",
+                |rt, id, v| rt.state_mut(id).expect("có state").text_scroll_y = v,
+                PAINT,
+            ),
+            (
+                "state_mut.area_caret",
+                |rt, id, v| {
+                    rt.state_mut(id).expect("có state").area_caret =
+                        AreaCaret::default().with_goal_for_test(v);
+                },
+                PAINT,
+            ),
+            (
+                "set_scroll_offset",
+                |rt, id, v| assert!(rt.set_scroll_offset(id, v)),
+                LAYOUT_PAINT,
+            ),
+            (
+                "set_text_scroll_x",
+                |rt, id, v| assert!(rt.set_text_scroll_x(id, v)),
+                PAINT,
+            ),
+            (
+                "set_text_scroll_y",
+                |rt, id, v| assert!(rt.set_text_scroll_y(id, v)),
+                PAINT,
+            ),
+            (
+                "set_area_caret",
+                |rt, id, v| {
+                    assert!(rt.set_area_caret(id, AreaCaret::default().with_goal_for_test(v)));
+                },
+                PAINT,
+            ),
+        ];
+        let id = pos(0);
+        let seal = |rt: &mut UiRuntime| {
+            rt.begin_frame_bits();
+            rt.seal_frame_bits(Invalidation::NONE, false);
+            bits_of(rt, &id)
+        };
+        for (name, write, want) in writes {
+            let mut rt = UiRuntime::new();
+            rt.reconcile(&El::column(vec![El::scroll_view(vec![])]))
+                .unwrap();
+            rt.seal_frame_bits(FRESH, true);
+            rt.commit_painted();
+            write(&mut rt, &id, f32::NAN);
+            for frame in 0..3 {
+                let copies = rt.painted_copies();
+                assert_eq!(seal(&mut rt), want, "{name}: khung {frame}");
+                rt.commit_painted();
+                assert_eq!(rt.painted_copies() - copies, 1, "{name}: khung {frame}");
+            }
+            assert_eq!(seal(&mut rt), want, "{name}: khung vẽ lỗi");
+            rt.discard_painted();
+            assert_eq!(seal(&mut rt), want, "{name}: sau vẽ lỗi");
+            rt.commit_painted();
+            write(&mut rt, &id, 5.0);
+            assert_eq!(seal(&mut rt), want, "{name}: giá trị hữu hạn");
+            rt.commit_painted();
+            assert_eq!(seal(&mut rt), Invalidation::NONE, "{name}: mốc đã chép");
+        }
+    }
+
+    /// Cột các nhãn có khoá `(khoá, chữ)`.
+    fn keyed_labels(items: &[(&str, &str)]) -> El {
+        El::column(
+            items
+                .iter()
+                .map(|&(key, text)| El::label(text).with_key(key))
+                .collect(),
+        )
+    }
+
+    /// Bit của widget `id` trong khung bit hiện tại.
+    fn bits_of(rt: &UiRuntime, id: &WidgetId) -> Invalidation {
+        rt.invalidation(rt.node_id(id).expect("có nút"))
+    }
+
+    /// Bước áp so mỗi nút giữ đời với phần tử cũ ở **vị trí cũ** của nó (`Node::pos`), không với phần tử cũ ở cùng vị trí
+    /// với nó trong cây mới: `c` và `b` đổi chỗ, chỉ chữ của `b` đổi.
+    #[test]
+    fn a_moved_node_is_classified_against_its_own_old_element() {
+        let old = keyed_labels(&[("a", "1"), ("b", "2"), ("c", "3")]);
+        let new = keyed_labels(&[("a", "1"), ("c", "3"), ("b", "2 đổi")]);
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&old).unwrap();
+        rt.begin_frame_bits();
+        rt.reconcile_from(&new, Some(&old)).unwrap();
+        assert_eq!(rt.classified(), 4);
+        assert_eq!(bits_of(&rt, &WidgetId::root()), classify(&old, &new));
+        assert_eq!(bits_of(&rt, &kid("a")), Invalidation::NONE);
+        assert_eq!(bits_of(&rt, &kid("c")), Invalidation::NONE, "c không đổi");
+        let b = classify(&old.children()[1], &new.children()[2]);
+        assert_ne!(b, Invalidation::NONE, "chữ của b đổi");
+        assert_eq!(bits_of(&rt, &kid("b")), b);
+    }
+
+    /// Cây cũ khác số nút với lần áp trước (không phải cây của lần áp đó): mọi nút giữ đời nhận `FRESH`, không nút nào được
+    /// tính là đã phân loại, kể cả khi phần tử ở vị trí cũ của nút cùng loại; cây cũ ngắn hơn hay dài hơn, nút không dời
+    /// chỗ (không khoá) hay dời chỗ (đổi thứ tự có khoá).
+    #[test]
+    fn an_old_tree_of_another_size_gives_fresh_bits() {
+        let applied = keyed_labels(&[("a", "1"), ("b", "2"), ("c", "3")]);
+        let cases = [
+            (
+                "ngắn hơn",
+                keyed_labels(&[("a", "1"), ("b", "2")]),
+                &applied,
+            ),
+            ("chỉ gốc", El::column(vec![]), &applied),
+            (
+                "dài hơn",
+                keyed_labels(&[("a", "1"), ("b", "2"), ("c", "3"), ("d", "4")]),
+                &applied,
+            ),
+        ];
+        let moved = keyed_labels(&[("a", "1"), ("c", "3"), ("b", "2")]);
+        let moved_cases = [
+            (
+                "dời chỗ, ngắn hơn",
+                keyed_labels(&[("a", "1"), ("b", "2")]),
+                &moved,
+            ),
+            (
+                "dời chỗ, dài hơn",
+                keyed_labels(&[("a", "1"), ("b", "2"), ("c", "3"), ("d", "4")]),
+                &moved,
+            ),
+        ];
+        for (name, old, new) in cases.iter().chain(&moved_cases) {
+            let mut rt = UiRuntime::new();
+            rt.reconcile(&applied).unwrap();
+            rt.begin_frame_bits();
+            let report = rt.reconcile_from(*new, Some(old)).unwrap();
+            assert!(
+                report.added.is_empty() && report.removed.is_empty() && report.reset.is_empty()
+            );
+            assert_eq!(rt.classified(), 0, "{name}");
+            for id in [WidgetId::root(), kid("a"), kid("b"), kid("c")] {
+                assert_eq!(bits_of(&rt, &id), FRESH, "{name}: {id}");
+            }
+        }
+        // Đối chứng: cây cũ đúng là cây đã áp thì mọi nút được phân loại (cây không đổi: không bit nào).
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&applied).unwrap();
+        rt.begin_frame_bits();
+        rt.reconcile_from(&applied, Some(&applied)).unwrap();
+        assert_eq!(rt.classified(), 4);
+        for id in [WidgetId::root(), kid("a"), kid("b"), kid("c")] {
+            assert_eq!(bits_of(&rt, &id), Invalidation::NONE, "{id}");
         }
     }
 }

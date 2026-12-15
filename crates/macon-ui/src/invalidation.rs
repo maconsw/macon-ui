@@ -1,9 +1,26 @@
 //! Hợp đồng Invalidation của retained UI (experimental; ADR 0017 QĐ-1, QĐ-2, QĐ-3 phần quy tắc, QĐ-6).
 //!
-//! Module này chỉ là **hợp đồng và hàm thuần**: kiểu [`Invalidation`], hàm phân loại thay đổi của một node
-//! thành bit, và các điều khoản mà mọi WP sau phải giữ. `UiApp` chưa dùng nó: hành vi của runtime, layout
-//! và vẽ **không đổi** (vẫn dựng lại và vẽ cả cây mỗi lần `view`). U-R2 mới gọi hàm phân loại trong
-//! rebuild, U-R3 mới có cờ bẩn và lan truyền.
+//! Module này là **hợp đồng và hàm thuần**: kiểu [`Invalidation`], hàm phân loại thay đổi của một node
+//! thành bit, và các điều khoản mà mọi WP sau phải giữ.
+//!
+//! **Nơi sinh bit (U-R2).** Mỗi khung (`RedrawRequested`) của `UiApp` mở một **khung bit** mới: mọi bit của khung
+//! trước bị bỏ. Bit của một node trong khung là hợp của:
+//! - lúc dựng lại, bước áp `reconcile` so phần tử cũ và mới của mỗi node **giữ đời** bằng hàm phân loại nông (node mới
+//!   hay bị đặt lại nhận `STRUCTURE | LAYOUT | PAINT`; node bị gỡ được ghi lại theo `NodeId` của đời vừa kết thúc);
+//! - ngay trước khi vẽ, so với mốc "đã vẽ" (chỉ chốt **sau** khi lần vẽ của khung thành công **và** layout của khung
+//!   hiện hành): `WidgetState` (`classify_state`); môi trường cho **mọi** node: theme của cây đã dựng, viewport,
+//!   `scale_factor` và thế hệ chữ của **layout đã áp** (`classify_env`), và tỉ lệ hay thế hệ chữ chỉ painter đọc (lần dựng
+//!   bị từ chối nên layout giữ đầu vào cũ: `PAINT` không `LAYOUT`); focus của cửa sổ đổi cho node đang focus (vòng focus)
+//!   **và mọi canvas** (painter nhận `window_focused`), đều `PAINT`; khung mà lần vẽ này dùng của ô nhập (`TextInput`: độ
+//!   lệch cuộn ngang, pha nhấp nháy của con trỏ) và của ô nhiều dòng (`TextArea`: độ lệch cuộn ngang **và dọc**, pha nhấp
+//!   nháy), khác khung đã vẽ hay chỉ có ở một bên: `PAINT` cho ô đó. Không có mốc thì mọi node nhận
+//!   `STRUCTURE | LAYOUT | PAINT`: khung đầu, sau một lần vẽ lỗi, và sau một khung vẽ trên **layout cũ** (lần dựng khung
+//!   lỗi: viewport hay `view` bị từ chối, `relayout` lỗi). Khung vẽ trên layout cũ không chốt mốc nào, nên mọi khung sau
+//!   nó tới khung đầu tiên vừa áp được layout vừa vẽ thành công đều nhận bit đầy đủ (`UiApp::redraw`, cờ `layout_stale`).
+//!
+//! Bit được lưu trong nút arena (`NodeId`) và đếm ở `UiFrameStats::bit_counts`. **Chưa có pha nào dùng bit để bỏ
+//! việc** (hành vi ngoài không đổi): mỗi `RedrawRequested` vẫn vẽ cả cây; layout cả cây chạy khi dựng lại `view` hoặc
+//! khi có yêu cầu layout lại (cuộn), như trước. U-R3 mới có cờ bẩn và lan truyền.
 //!
 //! # Các bit ([`Invalidation`])
 //!
@@ -86,7 +103,8 @@
 //! - `WidgetState.focused` (U6) cho `PAINT`, không `LAYOUT`: layout không đọc focus; vẽ đọc nó để phát vòng
 //!   focus (vẽ sau cùng, ngoài thứ tự cây). Vòng focus là segment riêng của node (H4), nên `PAINT` trên node cũ và
 //!   node mới cùng quy tắc 4 là đủ. Focus của **cửa sổ** (`window_focused`) cũng đổi vòng focus nhưng không thuộc
-//!   `WidgetState`; U-R3 phải coi nó là phụ thuộc vẽ của node đang focus.
+//!   `WidgetState`; nó là phụ thuộc vẽ của node đang focus và của mọi canvas (U-R2: `UiRuntime::seal_frame_bits` đánh
+//!   dấu cả hai khi nó đổi, xem ghi chú Canvas dưới; U-R3 giữ phụ thuộc này khi chuyển sang setter).
 //! - `Modal` (U-OVERLAY): `placement` đổi chỗ đặt nội dung nên `LAYOUT`; `scrim` đổi lệnh vẽ nền mờ nên `PAINT`. `on_dismiss`
 //!   chỉ dùng khi nhấp scrim hoặc Esc (chỉ mục input dựng lại mỗi khung) và `initial_focus` chỉ đọc lúc modal mở, nên cả hai
 //!   không bit nào. Hệ quả nhìn thấy được của việc mở/đóng modal (focus chuyển vào, trả về; hover bị chặn) đi qua
@@ -95,9 +113,11 @@
 //!   khi vùng đó đổi thì chính node `modal` nhận `PAINT` theo quy tắc 3; khung của nội dung được vẽ bởi node `modal` từ
 //!   `rect` của con đầu, nên `rect` của con đầu đổi cũng làm node `modal` phải vẽ lại (U-R3 phải ghi phụ thuộc này).
 //! - Canvas (U-CANVAS) đã có hàng ở bảng trên. `focused`, `hovered` và `pressed` của canvas là hàng K7 của bảng kích
-//!   hoạt; `window_focused` là đầu vào của painter nên cũng phải làm painter chạy lại. Khi U-R3 cài setter state,
-//!   cả bốn phải đánh dấu `PAINT` cho canvas. Modal mở/đóng đổi `focused`/`hovered` của canvas nền (bỏ focus khi mở, trả
-//!   focus khi đóng) qua chính các setter đó, nên không cần hàng riêng cho cặp canvas × modal.
+//!   hoạt; `window_focused` là đầu vào của painter nên cũng phải làm painter chạy lại. Ở U-R2 cả bốn cho `PAINT` trên
+//!   canvas khi chốt bit (`UiRuntime::seal_frame_bits`: ba trường đầu qua `classify_state`, `window_focused` đánh dấu
+//!   **mọi** canvas); khi U-R3 cài setter state, cả bốn vẫn phải đánh dấu `PAINT` cho canvas. Modal mở/đóng đổi
+//!   `focused`/`hovered` của canvas nền (bỏ focus khi mở, trả focus khi đóng) qua chính các setter đó, nên không cần
+//!   hàng riêng cho cặp canvas × modal.
 //! - Cuộn có giới hạn và thanh cuộn (U7) không thêm trường nào vào `Element`, `StyleProps`, `LayoutProps`,
 //!   `InteractionProps` hay `WidgetState` (chỉ dùng `scroll_offset`, `pressed` và `StyleProps::disabled`), nên không
 //!   thêm hàng vào bảng. Giới hạn `[0, max_offset]` là kết quả của layout (`LayoutNode::scroll`), không phải thuộc
@@ -172,6 +192,9 @@
 //! của mọi `TabBar` và B là tổng số byte chữ được so (`Label.text`, `Button.label`, `value` của `TextInput`, cùng Bₜ); chỉ khi độ dài chữ
 //! mỗi node và số tab mỗi thanh bị chặn thì mới là O(N) theo số node. Số đo thật ở
 //! `docs/research/ui-invalidation.md` (chưa có kịch bản `TabBar`).
+//!
+//! Cặp **không đổi** của nhãn, nút và vùng chứa đi lối tắt (`unchanged_common`): cùng các phép so, cùng bậc chi phí, nhưng
+//! không dựng dữ kiện loại cho từng bên. Cặp có thay đổi trả thêm phần lối tắt đã so trước khi thấy khác.
 
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
 use crate::layouts::LayoutProps;
@@ -273,15 +296,50 @@ impl fmt::Debug for Invalidation {
 /// `LAYOUT | PAINT`: nhãn đổi chữ hoặc kiểu chữ.
 const LAYOUT_PAINT: Invalidation = Invalidation::LAYOUT.union(Invalidation::PAINT);
 
+/// Bit của một node **mới** hoặc bị **đặt lại** (đời mới): `STRUCTURE | LAYOUT | PAINT` (quy tắc 5: coi như thêm, và
+/// node mới mang `LAYOUT | PAINT`). Cũng là bit siêu tập an toàn khi không có phần tử cũ để so.
+pub(crate) const FRESH: Invalidation = Invalidation::STRUCTURE.union(LAYOUT_PAINT);
+
+/// Experimental: Số node của một khung mang từng bit (một node có nhiều bit được đếm ở mỗi bit của nó). Đọc qua
+/// `UiFrameStats::bit_counts`. Là số đếm tất định (không phải thời gian).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct InvalidationCounts {
+    /// Số node mang [`Invalidation::PAINT`].
+    pub paint: u64,
+    /// Số node mang [`Invalidation::COMPOSITE`] (luôn 0: bit chưa có nguồn sinh).
+    pub composite: u64,
+    /// Số node mang [`Invalidation::LAYOUT`].
+    pub layout: u64,
+    /// Số node mang [`Invalidation::STRUCTURE`].
+    pub structure: u64,
+}
+
+impl InvalidationCounts {
+    /// Cộng bit của một node.
+    pub(crate) fn add(&mut self, bits: Invalidation) {
+        let Self {
+            paint,
+            composite,
+            layout,
+            structure,
+        } = self;
+        for (bit, count) in [
+            (Invalidation::PAINT, paint),
+            (Invalidation::COMPOSITE, composite),
+            (Invalidation::LAYOUT, layout),
+            (Invalidation::STRUCTURE, structure),
+        ] {
+            *count += u64::from(bits.contains(bit));
+        }
+    }
+}
+
 /// Thay đổi ở cấp cửa sổ hoặc môi trường, không thuộc về một node (hàng "toàn cây" của bảng QĐ-2).
 ///
 /// `match` trên enum này không có `_` nên thêm một nguồn thay đổi toàn cục mà chưa phân loại không biên dịch
 /// được. Phạm vi là **toàn cây**: mọi node phải nhận bit này.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "hợp đồng của U-R2a; U-R3 sinh bit từ các nguồn này"
-)]
 pub(crate) enum EnvChange {
     /// `Ui::theme` trả theme khác.
     Theme,
@@ -294,10 +352,6 @@ pub(crate) enum EnvChange {
 }
 
 /// Bit cho một thay đổi toàn cục (xem [`EnvChange`]).
-#[allow(
-    dead_code,
-    reason = "hợp đồng của U-R2a; U-R3 gọi khi theme/viewport/scale/chữ đổi"
-)]
 pub(crate) const fn classify_env(change: EnvChange) -> Invalidation {
     match change {
         EnvChange::Theme | EnvChange::TextGeneration => LAYOUT_PAINT,
@@ -797,9 +851,69 @@ fn same_child_keys<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> bool {
 ///
 /// Khi `tag` khác, trả về đúng `STRUCTURE` (node bị reset, coi như xoá rồi thêm) và **không** xét thuộc tính
 /// khác: state và cây con cũ bị bỏ nên so thuộc tính không còn nghĩa.
-// Chưa có người gọi ngoài test cho tới U-R2 (tích hợp vào rebuild).
-#[allow(dead_code, reason = "hợp đồng của U-R2a; U-R2 gọi trong rebuild")]
+///
+/// Người gọi: bước áp của `reconcile` (`UiRuntime::apply`), cho mỗi node giữ đời.
+///
+/// Cặp không đổi thuộc các loại hay gặp nhất đi lối tắt [`unchanged_common`] (không dựng `KindFacts`); mọi cặp khác đi
+/// đường đầy đủ [`classify_fields`]. Kết quả luôn là của `classify_fields`: lối tắt chỉ trả `NONE` khi chứng minh
+/// được `classify_fields` cũng trả `NONE` (bất biến ở [`unchanged_common`], `debug_assert` ở đây).
 pub(crate) fn classify<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> Invalidation {
+    if unchanged_common(old, new) {
+        debug_assert_eq!(
+            classify_fields(old, new),
+            Invalidation::NONE,
+            "lối tắt của classify trả NONE cho cặp có thay đổi"
+        );
+        return Invalidation::NONE;
+    }
+    classify_fields(old, new)
+}
+
+/// Lối tắt của [`classify`] cho cặp **không đổi** thuộc các loại hay gặp nhất: nhãn, nút và vùng chứa không có dữ kiện
+/// riêng (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`, `List`).
+///
+/// **Bất biến:** `true` ⇒ `classify_fields(old, new) == NONE`. Lối tắt so **đúng** các giá trị mà `classify_fields`
+/// so cho hai loại đó, bằng cùng phép `==`: cùng biến thể (nên cùng `tag`); chữ của nhãn, hay nhãn và `on_press`
+/// có/không của nút (`KindFacts::text`, `KindFacts::pressable`; mọi ô khác của `KindFacts` là `None` ở cả hai bên);
+/// dãy khoá con ([`same_child_keys`]); cờ padding tường minh; cả [`LayoutProps`] và cả [`StyleProps`] (`==` dẫn xuất
+/// là hội của `==` từng trường, đúng phủ định của phép `!=` từng trường ở [`classify_layout`], [`classify_style`]);
+/// `InteractionProps` không cho bit nào. Một `f32` là `NaN` làm `==` sai, nên cặp đó đi đường đầy đủ (và nhận bit như
+/// trước).
+///
+/// Sai an toàn: loại khác (canvas, ô nhập, thanh tab, hàng danh sách...), hay bất kỳ giá trị nào khác, thì `false`, và
+/// `classify` đi đường đầy đủ. Lối tắt chỉ bỏ việc, không đổi kết quả. Trường mới của `LayoutProps`/`StyleProps` tự vào
+/// phép `==` dẫn xuất (chặt hơn, vẫn an toàn); biến thể mới của `ElementKind` rơi vào nhánh `_` (đường đầy đủ, nơi
+/// `match` đầy đủ buộc phải phân loại nó).
+fn unchanged_common<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> bool {
+    let kind_same = match (old.kind(), new.kind()) {
+        (ElementKind::Label { text: a }, ElementKind::Label { text: b }) => a == b,
+        (
+            ElementKind::Button {
+                label: a,
+                on_press: pa,
+            },
+            ElementKind::Button {
+                label: b,
+                on_press: pb,
+            },
+        ) => a == b && pa.is_some() == pb.is_some(),
+        (ElementKind::Panel, ElementKind::Panel)
+        | (ElementKind::Row, ElementKind::Row)
+        | (ElementKind::Column, ElementKind::Column)
+        | (ElementKind::Stack, ElementKind::Stack)
+        | (ElementKind::ScrollView, ElementKind::ScrollView)
+        | (ElementKind::List, ElementKind::List) => true,
+        _ => false,
+    };
+    kind_same
+        && old.has_explicit_padding() == new.has_explicit_padding()
+        && old.layout_props() == new.layout_props()
+        && old.style_props() == new.style_props()
+        && same_child_keys(old, new)
+}
+
+/// Đường đầy đủ của [`classify`]: phân loại từng phần (loại, dãy khoá con, padding, layout, kiểu dáng, tương tác).
+fn classify_fields<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> Invalidation {
     if old.tag() != new.tag() {
         return Invalidation::STRUCTURE;
     }
@@ -836,16 +950,23 @@ fn classify_interaction(old: &InteractionProps, new: &InteractionProps) -> Inval
     Invalidation::NONE
 }
 
-/// Phân loại thay đổi `WidgetState` của **một** node (do setter của runtime gọi, H5).
+/// Phân loại thay đổi `WidgetState` của **một** node: state của lần vẽ thành công gần nhất (`old`) so với state hiện tại
+/// (`new`), gọi từ `UiRuntime::seal_frame_bits` ngay trước khi vẽ.
 ///
 /// `scroll_offset` cho `LAYOUT | PAINT` (con dời vị trí, không đo lại chữ; **và** là đầu vào vẽ của chính node,
 /// ví dụ dải tab của `TabBar`); `hovered`, `pressed` và `focused` cho `PAINT` (lớp trạng thái của nút, vòng
 /// focus; layout không đọc chúng); `hover_part` cho `PAINT` (tab dưới con trỏ của `TabBar`: lớp hover và nút đóng).
 /// `classify_state` không biết `tag`, nên `LAYOUT | PAINT` là siêu tập an toàn cho cả `ScrollView` lẫn `TabBar`. `edit` và
 /// `text_scroll_x` (U8b) cho `PAINT`: chữ, con trỏ, vùng chọn, preedit và cuộn ngang nằm trong rect của ô, layout không đọc.
-/// `text_scroll_y` và `area_caret` (`TextArea`) cũng chỉ `PAINT`.
-// Chưa có người gọi ngoài test cho tới U-R3 (setter state đánh dấu bit).
-#[allow(dead_code, reason = "hợp đồng của U-R2a; U-R3 gọi trong setter state")]
+///
+/// Người gọi (U-R2): `UiRuntime::seal_frame_bits` (so bản chụp, bắt mọi đường đổi state). U-R3 có thể chuyển lời gọi
+/// vào setter state của runtime (H5). `text_scroll_x` chỉ được ghi **sau** khi vẽ (độ lệch mà lần vẽ đó đã dùng, và nó
+/// thành mốc "đã vẽ"), nên ở `UiApp` bit của độ lệch cuộn đến từ khung chữ của chính lần vẽ
+/// (`TextFrame::differs_outside_state`), không từ phép so này.
+/// `text_scroll_y` và `area_caret` (`TextArea`) cũng chỉ `PAINT`. Chúng được ghi ở hai lúc: sự kiện (con lăn, phím, chuột;
+/// trước khi vẽ: phép so này cho bit ở khung kế) và `UiApp::commit_text_frames` (**sau** khi vẽ: độ lệch và khoá đưa con
+/// trỏ vào tầm nhìn mà khung vùng đã vẽ; lần ghi đó vào thẳng mốc, nên bit của nó đến từ khung vùng của chính lần vẽ,
+/// `AreaFrame::differs_outside_state`).
 pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidation {
     let WidgetState {
         scroll_offset: old_scroll,
@@ -2337,6 +2458,68 @@ mod tests {
         }
         for s in samples() {
             assert_eq!(classify(&s, &s.clone()), NONE, "{}", s.tag());
+        }
+    }
+
+    /// Lối tắt `unchanged_common` so với đường đầy đủ `classify_fields` (oracle): trên mọi hàng của bảng (hai chiều,
+    /// và mỗi bên với bản sao của nó), mọi cặp biến thể và các ca `NaN`, lối tắt chỉ trả `true` khi đường đầy đủ trả
+    /// `NONE`, và `classify` luôn bằng đường đầy đủ. Bảng có một hàng cho mỗi trường (`table_covers_every_field`), nên
+    /// lối tắt bỏ sót một trường mà nó phải so (chữ, `on_press`, khoá con, padding, layout, kiểu dáng) thì đỏ ở đây.
+    #[test]
+    fn the_shortcut_agrees_with_the_full_classification() {
+        let check = |old: &El, new: &El, what: &str| {
+            let full = classify_fields(old, new);
+            if unchanged_common(old, new) {
+                assert_eq!(full, NONE, "lối tắt nhận {what} là không đổi");
+            }
+            assert_eq!(classify(old, new), full, "{what}");
+        };
+        let mut pairs = Vec::new();
+        for r in all_rows() {
+            pairs.push((r.old.clone(), r.new.clone(), r.field));
+            pairs.push((r.new.clone(), r.old.clone(), r.field));
+            pairs.push((r.old.clone(), r.old, r.field));
+            pairs.push((r.new.clone(), r.new, r.field));
+        }
+        for a in samples() {
+            for b in samples() {
+                pairs.push((a.clone(), b, "biến thể"));
+            }
+        }
+        pairs.push((
+            El::column(vec![]).gap(f32::NAN),
+            El::column(vec![]).gap(f32::NAN),
+            "NaN layout",
+        ));
+        pairs.push((
+            El::label("x").radius(f32::NAN),
+            El::label("x").radius(f32::NAN),
+            "NaN kiểu dáng",
+        ));
+        let mut taken = 0;
+        for (old, new, what) in &pairs {
+            check(old, new, what);
+            taken += usize::from(unchanged_common(old, new));
+        }
+        assert!(taken > 0, "lối tắt không được dùng lần nào");
+        // Lối tắt được dùng cho cặp không đổi của đúng tám loại nó nhận (nếu không, `classify` đúng nhưng mất lợi).
+        let common = [
+            "label",
+            "button",
+            "panel",
+            "row",
+            "column",
+            "stack",
+            "scroll_view",
+            "list",
+        ];
+        for s in samples() {
+            assert_eq!(
+                unchanged_common(&s, &s.clone()),
+                common.contains(&s.tag()),
+                "{}",
+                s.tag()
+            );
         }
     }
 

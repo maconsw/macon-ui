@@ -314,6 +314,13 @@ impl AreaCaret {
         self
     }
 
+    /// Cột mong muốn `x`, kể cả giá trị không hữu hạn (test quy tắc `NaN`).
+    #[cfg(test)]
+    pub(crate) fn with_goal_for_test(mut self, x: f32) -> Self {
+        self.goal_x = Some(x);
+        self
+    }
+
     /// Một giá trị khác mặc định (test phân loại).
     #[cfg(test)]
     pub(crate) fn with_revealed_for_test(self) -> Self {
@@ -921,6 +928,18 @@ impl AreaFrame {
     /// Khoá con trỏ đã đưa vào tầm nhìn (ô đang focus), để ghi vào runtime khi chốt.
     pub(crate) fn reveal(&self) -> Option<RevealKey> {
         self.reveal
+    }
+
+    /// Lần vẽ ô theo khung này khác lần vẽ theo `painted` (khung đã vẽ lần trước của cùng ô) ở một đầu vào **không** đến
+    /// từ `WidgetState`, layout hay môi trường (như `TextFrame::differs_outside_state`): độ lệch cuộn ngang hay dọc mà
+    /// khung này chọn (đưa con trỏ vào tầm nhìn, kẹp theo nội dung; chỉ được ghi vào state **sau** khi vẽ,
+    /// `UiApp::commit_text_frames`) hoặc pha nhấp nháy của con trỏ (`caret_visible`). Chữ, preedit, con trỏ và vùng chọn đến
+    /// từ `WidgetState::edit`; khoá đưa vào tầm nhìn (`reveal`) không được vẽ. `UiApp::seal_invalidation` cho ô bit `PAINT`
+    /// ở **chính** khung vẽ giá trị mới. Độ lệch so theo bit, như `UiRuntime::set_text_scroll_y`.
+    pub(crate) fn differs_outside_state(&self, painted: &AreaFrame) -> bool {
+        self.scroll_x.to_bits() != painted.scroll_x.to_bits()
+            || self.scroll_y.to_bits() != painted.scroll_y.to_bits()
+            || self.caret_visible != painted.caret_visible
     }
 }
 

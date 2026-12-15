@@ -35,6 +35,7 @@ use crate::engine::platform::{self, App, Context, PlatformEvent, RedrawMode, Win
 use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::{TextStyle, TextSystem};
 use crate::id::WidgetId;
+use crate::invalidation::{EnvChange, FRESH, Invalidation, InvalidationCounts, classify_env};
 use crate::keyboard::PendingFocus;
 use crate::layouts::{
     CheckedLayoutInput, LayoutError, LayoutInput, LayoutTree, TextMeasure, check_layout_input,
@@ -440,6 +441,107 @@ pub struct UiFrameStats {
     /// Số nút **cấp mới** trong khung: mỗi widget mới xuất hiện hoặc bị đặt lại (đổi loại, hoặc tổ tiên đổi loại) là
     /// một. Cây không đổi thì bằng 0 (runtime không bị sao chép, widget còn lại giữ nút của nó).
     pub node_allocs: u64,
+    /// Số nút **giữ đời** mà lần dựng lại đã so phần tử cũ với phần tử mới để sinh bit invalidation (ADR 0017 QĐ-2). Nút
+    /// mới hay bị đặt lại không được so (chúng nhận `STRUCTURE | LAYOUT | PAINT`). 0 khi không dựng lại hoặc dựng lỗi.
+    pub nodes_classified: u64,
+    /// Số đời nút kết thúc trong khung: widget bị gỡ, cộng widget bị đặt lại (đời cũ của nó). 0 khi không dựng lại.
+    pub nodes_removed: u64,
+    /// Số nút của cây mang từng bit invalidation trong khung (chốt ngay trước khi vẽ). Nguồn bit: lần dựng lại của khung;
+    /// và, so với lần vẽ thành công gần nhất:
+    /// - state của widget (`WidgetState`);
+    /// - khung chữ của `TextInput` (cuộn ngang, pha nhấp nháy) và khung vùng của `TextArea` (cuộn ngang và dọc, pha nhấp
+    ///   nháy), kể cả khi ô bắt đầu hay thôi có khung;
+    /// - môi trường, trên mọi nút: theme, viewport, tỉ lệ, thế hệ chữ;
+    /// - focus của cửa sổ, trên nút đang focus và mọi canvas.
+    ///
+    /// Chưa có lần vẽ nào để so (khung đầu, sau một lần vẽ lỗi hay một khung vẽ trên layout cũ vì lần dựng khung lỗi) thì
+    /// mọi nút mang đủ bit. **Chưa** dùng để bỏ việc: mỗi `RedrawRequested` vẫn vẽ cả cây, và layout cả cây chạy khi dựng
+    /// lại hay khi có yêu cầu layout lại (cuộn), như trước U-R2.
+    pub bit_counts: InvalidationCounts,
+}
+
+/// Đầu vào môi trường của layout **đã áp** (`UiApp::layout`): viewport và tỉ lệ của đầu vào đã kiểm
+/// (`CheckedLayoutInput`), thế hệ chữ của bản đo lúc đó. Chỉ ghi cùng lúc với `UiApp::layout` (dựng lại hay layout lại
+/// thành công), nên đầu vào mà lần dựng vừa từ chối (viewport hỏng, `view` hỏng) không bao giờ vào đây.
+#[derive(Debug, Clone, Copy)]
+struct LaidOutEnv {
+    viewport: Size,
+    scale: f32,
+    text_generation: u64,
+}
+
+impl LaidOutEnv {
+    /// Môi trường của layout dựng từ `checked` với bản đo của thế hệ chữ `text_generation`.
+    fn of(checked: &CheckedLayoutInput<'_>, text_generation: u64) -> Self {
+        let input = checked.get();
+        Self {
+            viewport: input.viewport,
+            scale: input.scale_factor,
+            text_generation,
+        }
+    }
+
+    /// Bit của layout đã áp đổi từ `self` sang `now` (số thực so theo bit, như các setter của runtime).
+    fn diff(&self, now: &Self) -> Invalidation {
+        let mut bits = Invalidation::NONE;
+        if self.viewport.width.to_bits() != now.viewport.width.to_bits()
+            || self.viewport.height.to_bits() != now.viewport.height.to_bits()
+        {
+            bits |= classify_env(EnvChange::Viewport);
+        }
+        if self.scale.to_bits() != now.scale.to_bits() {
+            bits |= classify_env(EnvChange::ScaleFactor);
+        }
+        if self.text_generation != now.text_generation {
+            bits |= classify_env(EnvChange::TextGeneration);
+        }
+        bits
+    }
+}
+
+/// Môi trường của một lần vẽ thành công (mốc so của bit môi trường ở các khung sau, `UiApp::seal_invalidation`). Mọi
+/// trường là **đúng giá trị mà lần vẽ đó đọc**, từ trạng thái đã chốt: không trường nào lấy từ đầu vào mà lần dựng khung
+/// đã từ chối (`changes/U-R2.md`, bảng "Trường mốc").
+#[derive(Debug, Clone, Copy)]
+struct PaintedEnv {
+    /// Theme của cây đã dựng (`UiApp::theme`: chỉ đổi cùng lần dựng thành công; layout và vẽ cùng đọc).
+    theme: Theme,
+    /// Đầu vào của layout đã áp (`UiApp::laid_out`); `None` khi chưa có layout nào được áp.
+    layout: Option<LaidOutEnv>,
+    /// Tỉ lệ của painter (`UiApp::scale`, đã lọc ở `Resized`): khác tỉ lệ của layout khi lần dựng từ chối viewport đi
+    /// kèm tỉ lệ mới. Chỉ vẽ đọc nó trên layout cũ.
+    paint_scale: f32,
+    /// Thế hệ chữ của lần vẽ (khoá canvas K6, chữ do host vẽ): khác thế hệ của layout khi font đổi mà lần dựng lỗi.
+    paint_text_generation: u64,
+    /// Focus của cửa sổ, vẽ đọc thẳng: vòng focus của nút đang focus và painter của mọi canvas.
+    window_focused: bool,
+}
+
+impl PaintedEnv {
+    /// Bit môi trường (toàn cây) từ `self` (khung trước) sang `now`, và focus của cửa sổ có đổi không (cho `PAINT` trên
+    /// nút đang focus và mọi canvas, `UiRuntime::seal_frame_bits`). Đầu vào của layout đã áp cho bit của
+    /// `classify_env`; tỉ lệ hay thế hệ chữ chỉ painter đọc (layout giữ đầu vào cũ) cho `PAINT`.
+    fn diff(&self, now: &Self) -> (Invalidation, bool) {
+        let mut bits = Invalidation::NONE;
+        if self.theme != now.theme {
+            bits |= classify_env(EnvChange::Theme);
+        }
+        bits |= match (&self.layout, &now.layout) {
+            (Some(before), Some(after)) => before.diff(after),
+            (None, None) => Invalidation::NONE,
+            _ => {
+                classify_env(EnvChange::Viewport)
+                    | classify_env(EnvChange::ScaleFactor)
+                    | classify_env(EnvChange::TextGeneration)
+            }
+        };
+        if self.paint_scale.to_bits() != now.paint_scale.to_bits()
+            || self.paint_text_generation != now.paint_text_generation
+        {
+            bits |= Invalidation::PAINT;
+        }
+        (bits, self.window_focused != now.window_focused)
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -677,6 +779,17 @@ pub struct UiApp<A: Ui> {
     caret_reset: bool,
     /// Bộ đếm của lần `RedrawRequested` gần nhất ([`UiApp::frame_stats`]).
     stats: UiFrameStats,
+    /// Môi trường của lần vẽ **thành công** gần nhất trên layout **hiện hành** (`layout_stale` tắt): mốc so của bit môi
+    /// trường. `None` trước lần vẽ đó, sau một lần vẽ lỗi, và sau một khung vẽ trên layout cũ (khung kế coi mọi nút như
+    /// chưa từng vẽ).
+    painted_env: Option<PaintedEnv>,
+    /// Đầu vào môi trường của `layout` (layout đã áp), ghi cùng lúc với nó; `None` trước layout đầu tiên.
+    laid_out: Option<LaidOutEnv>,
+    /// Lần dựng khung gần nhất (`rebuild` hay `relayout`) **lỗi**: `layout` là layout cũ, không phản ánh đầu vào hiện tại
+    /// (viewport, tỉ lệ, cây, độ lệch cuộn). Bật ở `redraw` khi một trong hai lỗi; chỉ tắt ở nơi ghi `laid_out` (layout áp
+    /// thành công). Khung vẽ khi cờ bật **không chốt mốc nào** (`painted_env = None`, `discard_painted`), nên mọi khung sau
+    /// nó mang `FRESH` tới khung đầu tiên vừa áp được layout vừa vẽ thành công (Codex u-r2-r4 #1).
+    layout_stale: bool,
     /// Test: dựng lại bằng đường cũ (sao chép runtime) để làm oracle cho đường "kiểm trước rồi áp".
     #[cfg(test)]
     legacy_rebuild: bool,
@@ -747,6 +860,9 @@ where
             blink: CaretBlink::default(),
             caret_reset: false,
             stats: UiFrameStats::default(),
+            painted_env: None,
+            laid_out: None,
+            layout_stale: false,
             #[cfg(test)]
             legacy_rebuild: false,
         }
@@ -857,6 +973,27 @@ where
     pub(crate) fn with_legacy_rebuild(mut self) -> Self {
         self.legacy_rebuild = true;
         self
+    }
+
+    /// Test: cây của khung đã dựng gần nhất.
+    #[cfg(test)]
+    pub(crate) fn built_tree(&self) -> Option<&Element<A::Msg>> {
+        self.tree.as_ref()
+    }
+
+    /// Test: vẽ lại khung hiện tại với **đúng** đầu vào của lần vẽ trong `redraw` (chung `paint_input`: cây, layout, runtime,
+    /// theme, tỉ lệ, focus, focus cửa sổ, thế hệ chữ, khung đã chốt của ô nhập và ô nhiều dòng, số đo chữ của hàng danh
+    /// sách), kèm chủ của từng lệnh (`paint::paint_traced`). Chỉ đúng bằng lần vẽ thật khi không có gì đổi giữa lần vẽ đó và lời gọi này (không canvas,
+    /// không ô nhập): nơi gọi so danh sách trả về với danh sách đã gửi tới host.
+    #[cfg(test)]
+    pub(crate) fn paint_trace(
+        &self,
+    ) -> Result<(DisplayList, Vec<crate::paint::TracedCommand>), PaintError> {
+        let Some(tree) = &self.tree else {
+            return Ok((DisplayList::new(), Vec::new()));
+        };
+        let input = self.paint_input(&self.text_frames, &self.area_frames);
+        crate::paint::paint_traced(tree, &self.layout, &self.runtime, &input)
     }
 
     /// Experimental: Lỗi của khung vừa vẽ (`None` nếu khung đó dựng và vẽ thành công). Lỗi dựng khung (`Reconcile`,
@@ -1312,6 +1449,8 @@ where
         let mut gone = Vec::new();
         let mut rebuilt = false;
         self.stats = UiFrameStats::default();
+        // Khung bit mới: bit của khung trước không còn (ADR 0017 QĐ-2; chốt ở `seal_invalidation` ngay trước khi vẽ).
+        self.runtime.begin_frame_bits();
         if self.dirty {
             self.dirty = false;
             match self.rebuild(host) {
@@ -1320,10 +1459,15 @@ where
                     rebuilt = true;
                     self.last_error = None;
                 }
-                Err(e) => self.last_error = Some(e),
+                Err(e) => {
+                    self.layout_stale = true;
+                    self.last_error = Some(e);
+                }
             }
         } else if self.runtime.needs_relayout() {
-            self.last_error = self.relayout(host).err();
+            let relaid = self.relayout(host);
+            self.layout_stale |= relaid.is_err();
+            self.last_error = relaid.err();
         }
         dispatch::commit_hover(
             &self.index,
@@ -1336,8 +1480,10 @@ where
         // gửi xuống host) thì không còn khung nào, nên không có click hay vùng IME theo chữ vắng mặt trên màn hình.
         self.measure_list_rows(host);
         let (pending, pending_areas) = self.compute_text_frames(host);
+        let env = self.seal_invalidation(&pending, &pending_areas);
         let painted = self.paint_tree(&pending, &pending_areas);
-        let (text_frames, area_frames) = if painted.is_ok() {
+        let ok = painted.is_ok();
+        let (text_frames, area_frames) = if ok {
             (pending, pending_areas)
         } else {
             (TextFrames::default(), AreaFrames::default())
@@ -1345,6 +1491,18 @@ where
         let (list, frames) = self.list_or_empty(painted);
         self.frames = frames;
         self.commit_text_frames(text_frames, area_frames);
+        // Mốc "đã vẽ" của bit invalidation chỉ chốt cùng kết quả vẽ (sau khi độ lệch cuộn chữ đã vẽ vào state), và chỉ khi
+        // layout hiện hành. Vẽ lỗi thì màn hình là danh sách rỗng (Codex u-r2-r1 #1); vẽ trên layout cũ thì state đã vẽ
+        // (độ lệch cuộn chưa áp, ...) không khớp hình học trên màn hình (Codex u-r2-r4 #1). Cả hai: không chốt gì, bỏ mốc
+        // môi trường, nên khung kế coi mọi nút như chưa từng vẽ. Không chốt mà vẫn giữ mốc cũ thì sai: thay đổi bật ở một
+        // khung dự phòng rồi tắt ở khung sau (hover) sẽ bằng mốc cũ và mất `PAINT`.
+        if ok && !self.layout_stale {
+            self.painted_env = Some(env);
+            self.runtime.commit_painted();
+        } else {
+            self.painted_env = None;
+            self.runtime.discard_painted();
+        }
         dispatch::frame_committed(
             &self.index,
             &self.frames,
@@ -1362,6 +1520,66 @@ where
             self.input.sizes = Some(PendingSizes::new(self.scale));
         }
         self.settle(host);
+    }
+
+    /// Ngay trước khi vẽ: chốt bit invalidation của khung (`UiRuntime::seal_frame_bits`) và ghi số nút mang từng bit
+    /// vào bộ đếm. Mốc so là lần vẽ **thành công** gần nhất: thay đổi môi trường (theme của cây đã dựng; viewport, tỉ
+    /// lệ, thế hệ chữ của **layout đã áp**; tỉ lệ và thế hệ chữ của painter) và focus của cửa sổ so với môi trường của lần
+    /// vẽ đó; chưa có mốc (khung đầu, lần vẽ trước lỗi: màn hình là danh sách rỗng, hay khung trước vẽ trên layout cũ:
+    /// `layout_stale`) thì mọi nút nhận `FRESH`. Khung chữ của ô nhập (`pending`, đúng khung mà lần vẽ này dùng) khác khung
+    /// đã vẽ ở đầu vào ngoài state (`TextFrame::differs_outside_state`: độ lệch cuộn ngang, pha nhấp nháy) thì ô nhận
+    /// `PAINT`; ô có khung ở một bên mà không có ở bên kia cũng vậy. Ô nhiều dòng theo cùng quy tắc với khung vùng của nó
+    /// (`pending_areas`, `AreaFrame::differs_outside_state`: độ lệch cuộn ngang và dọc mà khung chọn, pha nhấp nháy).
+    ///
+    /// Môi trường của khung là đúng đầu vào mà `paint_tree` đọc: lần dựng khung lỗi (viewport hay `view` hỏng) để lại
+    /// layout, cây và theme đã chốt, nên kích thước vừa bị từ chối (`self.size`) không phải mốc (Codex u-r2-r2 #1).
+    /// Trả môi trường đó: `redraw` chỉ lấy nó làm mốc khi vẽ thành công. Không đổi gì mà vẽ đọc.
+    fn seal_invalidation(
+        &mut self,
+        pending: &TextFrames,
+        pending_areas: &AreaFrames,
+    ) -> PaintedEnv {
+        let now = PaintedEnv {
+            theme: self.theme,
+            layout: self.laid_out,
+            paint_scale: self.scale,
+            paint_text_generation: self.text_generation,
+            window_focused: self.window_focused,
+        };
+        let (env, focus_ring) = match &self.painted_env {
+            Some(before) => before.diff(&now),
+            None => (FRESH, true),
+        };
+        for (id, frame) in pending.iter() {
+            let changed = self
+                .text_frames
+                .get(id)
+                .is_none_or(|painted| frame.differs_outside_state(painted));
+            if changed {
+                self.runtime.mark_paint(id);
+            }
+        }
+        for (id, _) in self.text_frames.iter() {
+            if pending.get(id).is_none() {
+                self.runtime.mark_paint(id);
+            }
+        }
+        for (id, frame) in pending_areas.iter() {
+            let area_changed = self
+                .area_frames
+                .get(id)
+                .is_none_or(|painted| frame.differs_outside_state(painted));
+            if area_changed {
+                self.runtime.mark_paint(id);
+            }
+        }
+        for (id, _) in self.area_frames.iter() {
+            if pending_areas.get(id).is_none() {
+                self.runtime.mark_paint(id);
+            }
+        }
+        self.stats.bit_counts = self.runtime.seal_frame_bits(env, focus_ring);
+        now
     }
 
     /// Ngay trước khi vẽ: khung đã vẽ (chưa chốt) của mọi ô nhập văn bản, kể cả độ lệch cuộn ngang giữ con trỏ trong
@@ -1437,8 +1655,11 @@ where
         &self.row_texts
     }
 
-    /// Chốt khung đã vẽ của các ô nhập sau một lần vẽ (rỗng nếu vẽ lỗi): độ lệch cuộn ngang của khung vào runtime (setter
-    /// `set_text_scroll_x`), rồi khung thay khung cũ (các lần sửa ghi sau khung cũ bị bỏ cùng nó).
+    /// Chốt khung đã vẽ của các ô nhập và ô nhiều dòng sau một lần vẽ (rỗng nếu vẽ lỗi): độ lệch cuộn ngang của khung ô
+    /// nhập, độ lệch cuộn ngang/dọc và khoá con trỏ đã đưa vào tầm nhìn của khung ô nhiều dòng vào runtime (setter
+    /// `set_text_scroll_x`, `set_text_scroll_y`, `set_area_caret`: mỗi setter ghi nút đổi vào mốc "đã vẽ" chờ chốt, nên
+    /// giá trị lần vẽ này đã dùng không thành thay đổi "mới" ở khung sau), rồi khung thay khung cũ (các lần sửa ghi sau
+    /// khung cũ bị bỏ cùng nó).
     fn commit_text_frames(&mut self, frames: TextFrames, areas: AreaFrames) {
         for (id, frame) in frames.iter() {
             self.runtime.set_text_scroll_x(id, frame.scroll());
@@ -1478,6 +1699,12 @@ where
     #[cfg(test)]
     pub(crate) fn tab_frames(&self) -> &TabFrames {
         &self.frames
+    }
+
+    /// Khung đã vẽ (đã chốt) của các ô nhập văn bản (test).
+    #[cfg(test)]
+    pub(crate) fn text_frames(&self) -> &TextFrames {
+        &self.text_frames
     }
 
     /// Khung đã chốt của các ô nhiều dòng ở lần vẽ cuối (test trong crate).
@@ -1545,11 +1772,14 @@ where
         // Kiểm: không đổi gì.
         let resolved = ResolvedTree::resolve(&tree)?;
         let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &theme))?;
-        // Áp: từ đây không còn đường lỗi.
+        let laid_out = LaidOutEnv::of(&checked, self.text_generation);
+        // Áp: từ đây không còn đường lỗi. Bit invalidation của mỗi nút giữ đời so với cây đã dựng (và đã vẽ) lần trước.
         let allocs_before = self.runtime.node_allocs();
-        let report = self.runtime.apply(&resolved);
+        let report = self.runtime.apply(&resolved, self.tree.as_ref());
         self.stats.node_allocs += self.runtime.node_allocs() - allocs_before;
         self.stats.nodes_reconciled += resolved.widgets().len() as u64;
+        self.stats.nodes_classified += self.runtime.classified();
+        self.stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
         let fresh: Vec<WidgetId> = report.added.iter().chain(&report.reset).cloned().collect();
         let gone: Vec<WidgetId> = report
             .removed
@@ -1581,6 +1811,8 @@ where
         // đã giao (`settle`). Một khung mới tới khi thông báo của khung trước nữa còn chờ (chỉ khi lần settle đó chạm giới
         // hạn) thì các thông báo đó không còn bộ nhận: chúng bị bỏ (trạng thái đã xoá).
         self.retired = Some(std::mem::replace(&mut self.index, index));
+        self.laid_out = Some(laid_out);
+        self.layout_stale = false;
         self.theme = theme;
         self.layout = tree_layout;
         self.tree = Some(tree);
@@ -1592,7 +1824,7 @@ where
     /// runtime, bản sao chỉ thay bản cũ khi mọi bước đã thành công. Kết quả ngoài phải giống hệt [`rebuild`](Self::rebuild).
     ///
     /// **Giới hạn**: oracle này chỉ khác đường mới ở **thứ tự kiểm/áp và cách giao dịch** (sao chép rồi thay, so với kiểm
-    /// trước rồi áp). Nó vẫn gọi `UiRuntime::reconcile` hiện tại (bản dùng arena) và dùng chung `build_frame`,
+    /// trước rồi áp). Nó vẫn gọi `UiRuntime::reconcile_from` hiện tại (bản dùng arena) và dùng chung `build_frame`,
     /// `layout_resolved` với đường mới, nên **không** phát hiện lỗi chung của các phần đó. Thuật toán `reconcile` được
     /// kiểm riêng với mô hình `Legacy` (bản chép thuật toán cũ, `retained_model`); bố cục được kiểm với kết quả tính tay
     /// trong `tests/rebuild_layout.rs`.
@@ -1604,8 +1836,9 @@ where
         self.stats.view_calls += 1;
         let mut runtime = self.runtime.clone();
         let allocs_before = runtime.node_allocs();
-        let report = runtime.reconcile(&tree)?;
+        let report = runtime.reconcile_from(&tree, self.tree.as_ref())?;
         let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &theme))?;
+        let laid_out = LaidOutEnv::of(&checked, self.text_generation);
         let resolved = ResolvedTree::resolve(&tree).map_err(LayoutError::from)?;
         let fresh: Vec<WidgetId> = report.added.iter().chain(&report.reset).cloned().collect();
         let gone: Vec<WidgetId> = report
@@ -1633,7 +1866,11 @@ where
         self.retired = Some(std::mem::replace(&mut self.index, index));
         self.stats.node_allocs += runtime.node_allocs() - allocs_before;
         self.stats.nodes_reconciled += resolved.widgets().len() as u64;
+        self.stats.nodes_classified += runtime.classified();
+        self.stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
         self.runtime = runtime;
+        self.laid_out = Some(laid_out);
+        self.layout_stale = false;
         self.theme = theme;
         self.layout = tree_layout;
         self.tree = Some(tree);
@@ -1642,8 +1879,12 @@ where
     }
 
     /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn đổi
-    /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab. Lỗi (không thể xảy ra với
-    /// cây đã dựng được, vì đầu vào layout không đổi) giữ nguyên khung trước.
+    /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab.
+    ///
+    /// Đầu vào là viewport, tỉ lệ và bản đo **hiện tại**, không phải của layout đang giữ: sau một lần dựng bị từ chối
+    /// (`Resized` hỏng, hay `view` hỏng sau một `Resized` hoặc đổi font) chúng có thể chưa từng được áp. Viewport hay tỉ lệ
+    /// không hợp lệ thì trả `UiError::Layout`, giữ nguyên khung trước và yêu cầu layout lại; hợp lệ thì áp đầu vào mới trên
+    /// cây đã dựng. Trùng khoá thì không xảy ra: cây này đã qua kiểm khi dựng.
     fn relayout(&mut self, host: &mut dyn UiHost) -> Result<(), UiError> {
         let Some(tree) = &self.tree else {
             self.runtime.clear_relayout();
@@ -1651,6 +1892,7 @@ where
         };
         // Kiểm trước (cùng thứ tự lỗi với `layout`: viewport rồi trùng khoá), rồi áp.
         let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &self.theme))?;
+        let laid_out = LaidOutEnv::of(&checked, self.text_generation);
         let resolved = ResolvedTree::resolve(tree).map_err(LayoutError::from)?;
         let (tree_layout, index) = build_frame(
             &resolved,
@@ -1665,6 +1907,10 @@ where
             host,
         );
         self.index = index;
+        // Layout lại áp đầu vào **hiện tại** (viewport, tỉ lệ, bản đo) trên cây đã dựng: có thể khác layout trước nếu lần
+        // dựng lại trước đó bị từ chối (`view` hỏng) sau một `Resized` hay đổi font.
+        self.laid_out = Some(laid_out);
+        self.layout_stale = false;
         self.layout = tree_layout;
         Ok(())
     }
@@ -1677,14 +1923,25 @@ where
         let Some(tree) = &self.tree else {
             return Ok((DisplayList::new(), TabFrames::default()));
         };
-        let input = PaintInput::new(&self.theme, self.scale)
+        let input = self.paint_input(text_frames, area_frames);
+        paint_frames(tree, &self.layout, &self.runtime, &input)
+    }
+
+    /// Đầu vào vẽ của khung hiện tại: **chỗ duy nhất** dựng `PaintInput` của `UiApp`, cho lần vẽ thật (`paint_tree`, với
+    /// khung chờ chốt của ô nhập và ô nhiều dòng) lẫn vết vẽ của oracle (`paint_trace`, với khung đã chốt). Nguồn vẽ mới
+    /// thêm ở đây tới cả hai.
+    fn paint_input<'a>(
+        &'a self,
+        text_frames: &'a TextFrames,
+        area_frames: &'a AreaFrames,
+    ) -> PaintInput<'a> {
+        PaintInput::new(&self.theme, self.scale)
             .with_focused(self.runtime.focused())
             .with_window_focused(self.window_focused)
             .with_text_generation(self.text_generation)
             .with_text_frames(text_frames)
             .with_row_texts(&self.row_texts)
-            .with_area_frames(area_frames);
-        paint_frames(tree, &self.layout, &self.runtime, &input)
+            .with_area_frames(area_frames)
     }
 }
 
