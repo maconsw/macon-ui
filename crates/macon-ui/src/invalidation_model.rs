@@ -54,17 +54,19 @@ use crate::engine::input::{
     ButtonState, Key as InputKey, Modifiers, NamedKey, PointerButton, ScrollDelta,
 };
 use crate::engine::platform::PlatformEvent;
+use crate::engine::text::TextStyle;
 use crate::id::{Key, WidgetId};
 use crate::invalidation::{FRESH, Invalidation, InvalidationCounts};
-use crate::layouts::{FixedAdvanceMeasure, Insets, Length};
+use crate::layouts::{FixedAdvanceMeasure, Insets, Length, TextMeasure};
 use crate::paint::PaintPart;
 use crate::runtime::{Ui, UiRuntime};
 use crate::testing::{FakeHost, FiredTimer};
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::canvas::Canvas;
 use crate::widgets::list::{ListItem, ListView};
+use crate::widgets::tabs::{Tab, TabBar};
 use crate::widgets::text_area::{AreaCaret, TextArea, Wrap};
-use crate::widgets::text_input::TextInput;
+use crate::widgets::text_input::{CaretMetrics, TextInput};
 
 const NONE: Invalidation = Invalidation::NONE;
 const PAINT: Invalidation = Invalidation::PAINT;
@@ -2789,6 +2791,134 @@ fn state_written_after_the_seal_becomes_the_painted_baseline() {
         assert_eq!(seal(&mut rt), NONE, "{name}: hai lần ghi là mốc");
         rt.commit_painted();
         assert_eq!(rt.unpainted_buffer().0, 0, "{name}");
+    }
+}
+
+/// Host trả số đo hỏng (`NaN`, ±vô cực) cho mọi lần đo chữ và đo con trỏ, kèm sự kiện có số hỏng (con lăn, `Resized`),
+/// không đưa được `NaN` vào `WidgetState` qua `UiApp` (Codex ur2-opt2-r1 #1): sau mỗi sự kiện, state của mọi nút bằng chính
+/// nó (`PartialEq`: chỉ `NaN` làm sai), và khung cuối không đổi gì có bit rỗng. Cây có mọi widget giữ số trong state:
+/// `ScrollView`, `TabBar`, `TextInput`, `TextArea` (cuộn ngang `Wrap::None`; ↑/↓ ghi cột mong muốn).
+#[test]
+fn a_host_with_broken_measures_puts_no_nan_into_the_state() {
+    #[derive(Debug, Clone, PartialEq)]
+    enum Msg {
+        Field(String),
+        Area(String),
+        Pick,
+    }
+    struct Form {
+        field: String,
+        area: String,
+    }
+    impl Ui for Form {
+        type Msg = Msg;
+        fn update(&mut self, msg: Msg) {
+            match msg {
+                Msg::Field(v) => self.field = v,
+                Msg::Area(v) => self.area = v,
+                Msg::Pick => {}
+            }
+        }
+        fn view(&self) -> Element<Msg> {
+            let tabs = (0..12)
+                .map(|i| Tab::new(format!("t{i}"), format!("tab {i}"), Msg::Pick))
+                .collect();
+            let area = TextArea::new(self.area.clone(), Msg::Area)
+                .wrap(Wrap::None)
+                .rows(3, 3);
+            let mut children = vec![
+                Element::tab_bar(TabBar::new(tabs).selected("t9")),
+                Element::text_input(TextInput::new(self.field.clone(), Msg::Field)),
+                Element::text_area(area),
+            ];
+            children.extend((0..20).map(|i| Element::label(format!("dòng {i}"))));
+            Element::column(vec![
+                Element::scroll_view(children).height(Length::Fixed(200.0)),
+            ])
+        }
+    }
+    struct Broken(f32);
+    impl TextMeasure for Broken {
+        fn measure(&mut self, _: &str, _: &TextStyle) -> Size {
+            Size::new(self.0, self.0)
+        }
+    }
+    impl CaretMetrics for Broken {
+        fn caret_positions(&mut self, _: &str, _: &TextStyle, stops: &[usize]) -> Vec<f32> {
+            vec![self.0; stops.len()]
+        }
+    }
+    /// Giao một sự kiện rồi kiểm state của mọi nút.
+    fn step(app: &mut UiApp<Form>, host: &mut FakeHost, event: PlatformEvent, ctx: &str) {
+        let what = format!("{ctx}: {event:?}");
+        app.handle(event, host);
+        for id in app.runtime().tree_order() {
+            let state = app.runtime().state(&id).expect("có state");
+            assert!(*state == state.clone(), "{what}: {id}: {state:?}");
+        }
+    }
+    let scroll = pos(root(), 0);
+    let [bar, field, area] = [0, 1, 2].map(|i| pos(scroll.clone(), i));
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        for caret_metrics in [false, true] {
+            let ctx = format!("số đo {bad}, bản đo con trỏ riêng: {caret_metrics}");
+            let mut host = FakeHost::with_measure(Broken(bad));
+            if caret_metrics {
+                host.set_caret_metrics(Broken(bad));
+            }
+            let mut app = UiApp::new(Form {
+                field: "chữ".into(),
+                area: "một\nhai\nba\nbốn\nnăm".into(),
+            });
+            let window = resized(Size::new(300.0, 400.0), 1.0);
+            step(&mut app, &mut host, window.clone(), &ctx);
+            step(&mut app, &mut host, redraw(), &ctx);
+            assert!(app.last_error().is_none(), "{ctx}: {:?}", app.last_error());
+            for target in [&bar, &field, &area] {
+                let at = center_of(&app, target);
+                for lines in [-1.0, bad, f32::MAX, f32::MIN] {
+                    for delta in [
+                        ScrollDelta::Lines { x: lines, y: lines },
+                        ScrollDelta::Points { x: lines, y: lines },
+                    ] {
+                        let position = at;
+                        let wheel = PlatformEvent::Scroll { delta, position };
+                        step(&mut app, &mut host, wheel, &ctx);
+                    }
+                }
+                step(&mut app, &mut host, redraw(), &ctx);
+            }
+            let mut typed = 0;
+            for _ in 0..4 {
+                for event in key_events(NamedKey::Tab) {
+                    step(&mut app, &mut host, event, &ctx);
+                }
+                if [&field, &area].contains(&app.runtime().focused().unwrap_or(&scroll)) {
+                    typed += 1;
+                }
+                step(&mut app, &mut host, redraw(), &ctx);
+                for key in [NamedKey::ArrowUp, NamedKey::ArrowDown, NamedKey::PageDown] {
+                    for event in key_events(key) {
+                        step(&mut app, &mut host, event, &ctx);
+                    }
+                }
+                step(
+                    &mut app,
+                    &mut host,
+                    PlatformEvent::TextInput("x".into()),
+                    &ctx,
+                );
+                step(&mut app, &mut host, redraw(), &ctx);
+            }
+            assert!(typed >= 2, "{ctx}: Tab phải tới cả hai ô");
+            step(&mut app, &mut host, resized(Size::new(bad, bad), bad), &ctx);
+            step(&mut app, &mut host, redraw(), &ctx);
+            step(&mut app, &mut host, window, &ctx);
+            step(&mut app, &mut host, redraw(), &ctx);
+            step(&mut app, &mut host, redraw(), &ctx);
+            assert!(app.last_error().is_none(), "{ctx}: {:?}", app.last_error());
+            assert_eq!(dirty(&app), [], "{ctx}: khung không đổi gì");
+        }
     }
 }
 
