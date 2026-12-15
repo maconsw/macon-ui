@@ -584,3 +584,22 @@ components, layouts, layout_types, themes, id`; `components → callback, icons,
 id, text_edit, components, themes`; `runtime → host, keyboard, id` cho `UiCx`; `keyboard → id`). Kết quả: **0 SCC**; tầng
 theo đường dài nhất tới lá đúng như cột cuối của §4.2 (testing ở tầng 13). Mô phỏng không biên dịch gì: nó chỉ chứng minh
 bảng chuyển đủ để phá mọi vòng **mà bộ quét thấy**.
+
+## 9. Quyết định của PM (2026-12-15)
+
+Theo quyết định của chủ dự án (P1, không ngoại lệ vòng phụ thuộc, không `CYCLE_ALLOW`, thứ tự UI: U-R2 -> U-ARCH-HARDEN -> U-R3 -> VirtualList).
+
+| Câu hỏi | Quyết định |
+|---|---|
+| MỞ-1 tên module mới | Chấp nhận `host`, `layout_types`, `widget_state`, `painter`, `components::kinds`, `themes::roles`, `runtime::cx` như §4.1. Người cài đổi tên chỉ khi có lý do ghi rõ trong `changes/U-ARCH-HARDEN.md`. |
+| MỞ-2 công cụ API | rustdoc HTML stable (`api_surface.py` + `all.html`), **không** cài `cargo-public-api`/nightly trên home1. |
+| MỞ-3 `CYCLE_ALLOW` | **Gỡ hoàn toàn** `CYCLE_ALLOW` và cờ `--no-cycle-allow` ở cả macon-ui và engine (không còn lối thoát); kiểm vòng module ở lại trong `check_boundaries.py` của mỗi repo, hai bản phải cùng luật, cùng thông báo lỗi và cùng bộ self-test (mô hình ngẫu nhiên + mutation). Phần engine: PR engine nhỏ riêng, chạy gate home1. |
+| MỞ-4 bước so API trong CI | **Không** thêm vào CI (đổi workflow cần chủ dự án duyệt). So API sau từng commit trên home1 và dán kết quả vào `changes/U-ARCH-HARDEN.md`. |
+| MỞ-5 nhiễu > +2 % | Chỉ tính các lượt sạch (loadavg < 0,30 trước biên dịch, ghi suốt phần đo, ABBA >= 24 vòng, >= 2 lượt); lượt nhiễu bị loại và chạy lại; **không nới** ngưỡng. |
+| MỞ-6 `pub(crate) use` tạm | Dọn ở commit cuối (B12): không để re-export thừa; đường công khai cũ giữ bằng `pub use`. |
+| MỞ-7 VirtualList | Trước khi cài VirtualList, sửa `changes/U-VIRTUAL-LIST-design.md` theo quy tắc tầng (kiểu mô tả ở `components::kinds`, state ảo ở `widget_state`); PM giao bước đó sau khi U-ARCH-HARDEN vào `main`. |
+| MỞ-8 mẫu `UiCx` | Chấp nhận: kiểu khai báo ở `runtime::cx`, phương thức cài ở `app`. |
+| MỞ-9 số PR | **Ba PR tuần tự** (B0-B4 chuyển cơ học các lá; B5-B9 phần còn lại; B10-B12 checker, gỡ `CYCLE_ALLOW`, dọn), mỗi PR vào `main` xanh trước khi mở PR kế. |
+| MỞ-10 bảng tầng trong CODEMAP | Không; checker là nguồn duy nhất. |
+
+Điều kiện bắt đầu mã (§8.3): U-R2 (macon-ui #38) và `u-r2-opt1` đã vào `main`; PM đã trả lời MỞ-1, 2, 7, 8 (ở trên).
