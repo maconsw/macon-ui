@@ -441,8 +441,10 @@ struct Node {
     /// bộ đệm): mỗi nút tối đa một mục, dù state được ghi trước hay sau khi chốt bit.
     queued: bool,
     /// State có thể đã khác mốc "đã vẽ": bật ở mọi lần mượn state để ghi (`UiRuntime::node_mut` và các setter ghi
-    /// thẳng vào nút), tắt khi `seal_frame_bits` thấy state bằng mốc hay `commit_painted` chép state thành mốc. Tắt thì
-    /// state bằng mốc (bất biến, `debug_assert` ở `seal_frame_bits`), nên chốt bit bỏ qua phép so state của nút.
+    /// thẳng vào nút), chỉ tắt khi state **bằng** mốc theo `PartialEq` (`seal_frame_bits` thấy bằng, hay `commit_painted`
+    /// vừa chép state thành mốc). Bất biến: cờ tắt ⇒ `state == mốc` (`debug_assert` ở `seal_frame_bits`), nên chốt bit bỏ
+    /// qua phép so state của nút. State chứa `NaN` không bao giờ bằng mốc, kể cả bản chép của chính nó, nên cờ giữ bật:
+    /// nút nhận bit và được chép ở mọi khung tới khi `NaN` bị thay (quy tắc `NaN` ở [`crate::invalidation`]).
     touched: bool,
 }
 
@@ -768,7 +770,8 @@ impl UiRuntime {
     /// - `WidgetState` khác state **đã vẽ** (mốc của lần vẽ thành công gần nhất) thì hợp
     ///   `invalidation::classify_state(đã vẽ, hiện tại)`. Bắt được mọi đường đổi state (setter, `state_mut`), kể cả đổi
     ///   giữa hai khung mà không dựng lại `view` (hover, nhấn, cuộn): mọi đường đó mượn nút để ghi và bật
-    ///   `Node::touched`, và chỉ nút có cờ được so (nút không cờ có state bằng mốc). Mốc **không** đổi ở đây: nút được ghi
+    ///   `Node::touched`, và chỉ nút có cờ được so (nút không cờ có state bằng mốc; state có `NaN` giữ cờ, nên cho bit ở
+    ///   mọi khung, như khi so mọi nút). Mốc **không** đổi ở đây: nút được ghi
     ///   vào `unpainted`, và chỉ [`commit_painted`](Self::commit_painted), sau khi vẽ thành công, mới chép state thành mốc;
     /// - `focus_ring` (focus của cửa sổ đổi) thì nút đang focus nhận `PAINT` (vòng focus chỉ vẽ khi cửa sổ có focus), và
     ///   **mọi** canvas cũng vậy: painter của canvas nhận `window_focused` (`CanvasPaint::window_focused`, trong khoá đệm).
@@ -834,6 +837,9 @@ impl UiRuntime {
     /// bản mặc định (`*painted = state.clone()`), **không** dùng lại dung lượng của bản chụp cũ: mỗi lần chép một state có
     /// state soạn thảo (`edit`, chứa chuỗi) cấp phát chuỗi mới. Lần chép đầu của một đời cấp thêm hộp của bản chụp
     /// (`Node::painted`); các lần sau chép vào hộp đó.
+    ///
+    /// Cờ `Node::touched` chỉ tắt khi state bằng bản vừa chép: khác nhau chỉ có thể do `NaN`, và khi đó khung sau phải so
+    /// (và cho bit) tiếp. Phép so này chỉ ở nút có mục, không ở lượt duyệt O(N) của mỗi khung.
     pub(crate) fn commit_painted(&mut self) {
         for node in self.unpainted.drain(..) {
             if let Some(n) = self.nodes.get_mut(node) {
@@ -843,7 +849,7 @@ impl UiRuntime {
                     Some(painted) => (**painted).clone_from(&n.state),
                     None => n.painted = Some(Box::new(n.state.clone())),
                 }
-                n.touched = false;
+                n.touched = n.painted.as_deref() != Some(&n.state);
                 #[cfg(test)]
                 {
                     self.painted_copies += 1;
@@ -1828,6 +1834,93 @@ mod runtime_tests {
             assert_eq!(seal(&mut rt), Invalidation::NONE, "{name}: mở đầu");
             write(&mut rt, &id);
             assert_ne!(seal(&mut rt), Invalidation::NONE, "{name}: ghi");
+            assert_eq!(seal(&mut rt), Invalidation::NONE, "{name}: mốc đã chép");
+        }
+    }
+
+    /// Quy tắc `NaN` của `invalidation` ("`NaN` không bằng chính nó nên luôn cho bit") đúng ở mọi khung, không chỉ ở khung
+    /// ghi (Codex ur2-opt2-r1 #1): `NaN` ở từng trường số của `WidgetState`, qua `state_mut` và qua setter của trường, cho
+    /// đúng hàng của `classify_state` ở mỗi lần chốt bit dù không ai ghi lại, mỗi khung một lần chép; vẽ lỗi cũng vậy. Ghi
+    /// lại giá trị hữu hạn: một khung có bit, rồi rỗng. Cùng kết quả khi `debug_assert` bật (không panic) và tắt.
+    #[test]
+    fn a_nan_state_carries_its_bits_in_every_frame() {
+        use crate::widgets::text_area::AreaCaret;
+        const PAINT: Invalidation = Invalidation::PAINT;
+        const LAYOUT_PAINT: Invalidation = Invalidation::LAYOUT.union(PAINT);
+        type Write = fn(&mut UiRuntime, &WidgetId, f32);
+        let writes: [(&str, Write, Invalidation); 8] = [
+            (
+                "state_mut.scroll_offset",
+                |rt, id, v| rt.state_mut(id).expect("có state").scroll_offset = v,
+                LAYOUT_PAINT,
+            ),
+            (
+                "state_mut.text_scroll_x",
+                |rt, id, v| rt.state_mut(id).expect("có state").text_scroll_x = v,
+                PAINT,
+            ),
+            (
+                "state_mut.text_scroll_y",
+                |rt, id, v| rt.state_mut(id).expect("có state").text_scroll_y = v,
+                PAINT,
+            ),
+            (
+                "state_mut.area_caret",
+                |rt, id, v| {
+                    rt.state_mut(id).expect("có state").area_caret =
+                        AreaCaret::default().with_goal_for_test(v);
+                },
+                PAINT,
+            ),
+            (
+                "set_scroll_offset",
+                |rt, id, v| assert!(rt.set_scroll_offset(id, v)),
+                LAYOUT_PAINT,
+            ),
+            (
+                "set_text_scroll_x",
+                |rt, id, v| assert!(rt.set_text_scroll_x(id, v)),
+                PAINT,
+            ),
+            (
+                "set_text_scroll_y",
+                |rt, id, v| assert!(rt.set_text_scroll_y(id, v)),
+                PAINT,
+            ),
+            (
+                "set_area_caret",
+                |rt, id, v| {
+                    assert!(rt.set_area_caret(id, AreaCaret::default().with_goal_for_test(v)));
+                },
+                PAINT,
+            ),
+        ];
+        let id = pos(0);
+        let seal = |rt: &mut UiRuntime| {
+            rt.begin_frame_bits();
+            rt.seal_frame_bits(Invalidation::NONE, false);
+            bits_of(rt, &id)
+        };
+        for (name, write, want) in writes {
+            let mut rt = UiRuntime::new();
+            rt.reconcile(&El::column(vec![El::scroll_view(vec![])]))
+                .unwrap();
+            rt.seal_frame_bits(FRESH, true);
+            rt.commit_painted();
+            write(&mut rt, &id, f32::NAN);
+            for frame in 0..3 {
+                let copies = rt.painted_copies();
+                assert_eq!(seal(&mut rt), want, "{name}: khung {frame}");
+                rt.commit_painted();
+                assert_eq!(rt.painted_copies() - copies, 1, "{name}: khung {frame}");
+            }
+            assert_eq!(seal(&mut rt), want, "{name}: khung vẽ lỗi");
+            rt.discard_painted();
+            assert_eq!(seal(&mut rt), want, "{name}: sau vẽ lỗi");
+            rt.commit_painted();
+            write(&mut rt, &id, 5.0);
+            assert_eq!(seal(&mut rt), want, "{name}: giá trị hữu hạn");
+            rt.commit_painted();
             assert_eq!(seal(&mut rt), Invalidation::NONE, "{name}: mốc đã chép");
         }
     }

@@ -314,6 +314,13 @@ impl AreaCaret {
         self
     }
 
+    /// Cột mong muốn `x`, kể cả giá trị không hữu hạn (test quy tắc `NaN`).
+    #[cfg(test)]
+    pub(crate) fn with_goal_for_test(mut self, x: f32) -> Self {
+        self.goal_x = Some(x);
+        self
+    }
+
     /// Một giá trị khác mặc định (test phân loại).
     #[cfg(test)]
     pub(crate) fn with_revealed_for_test(self) -> Self {
