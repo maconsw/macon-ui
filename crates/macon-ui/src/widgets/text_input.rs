@@ -83,9 +83,7 @@ use crate::engine::scheduler::TimerId;
 use crate::engine::text::TextStyle;
 use crate::engine::text_index;
 use crate::id::WidgetId;
-use crate::layouts::{
-    LINE_HEIGHT_FACTOR, LayoutNode, Length, TextMeasure, intersect, snap_to_pixel,
-};
+use crate::layouts::{LayoutNode, Length, TextMeasure, intersect, snap_to_pixel};
 use crate::paint::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
 use crate::runtime::UiRuntime;
 use crate::text_edit::{
@@ -94,6 +92,7 @@ use crate::text_edit::{
 use crate::themes::Theme;
 
 pub use crate::host::CaretMetrics;
+pub(crate) use crate::layouts::line_height;
 
 // ---------------------------------------------------------------------------------------------
 // Mô tả
@@ -623,12 +622,6 @@ pub(crate) fn grapheme_around(text: &str, at: usize) -> (usize, usize) {
         .flatten()
         .map_or(text.len(), |n| start + n);
     if end <= at { (at, at) } else { (start, end) }
-}
-
-/// Chiều cao một dòng chữ của `style` (hệ số của engine; cỡ không hợp lệ: 0).
-pub(crate) fn line_height(style: &TextStyle) -> f32 {
-    let h = style.size * LINE_HEIGHT_FACTOR;
-    if h.is_finite() && h > 0.0 { h } else { 0.0 }
 }
 
 // ---------------------------------------------------------------------------------------------

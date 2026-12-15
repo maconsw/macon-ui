@@ -22,6 +22,12 @@ pub use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length, MAX_D
 /// Hệ số chiều cao dòng so với cỡ chữ; khớp hằng nội bộ của engine (`text/style.rs`).
 pub(crate) const LINE_HEIGHT_FACTOR: f32 = 1.25;
 
+/// Chiều cao một dòng chữ của `style` (hệ số của engine; cỡ không hợp lệ: 0).
+pub(crate) fn line_height(style: &TextStyle) -> f32 {
+    let h = style.size * LINE_HEIGHT_FACTOR;
+    if h.is_finite() && h > 0.0 { h } else { 0.0 }
+}
+
 /// Experimental: Bản đo giả xác định, không cần font: mỗi `char` rộng `advance_em * cỡ chữ`, dòng cao
 /// `1.25 * cỡ chữ` (như engine); chữ rỗng cao đúng một dòng; cỡ chữ không hợp lệ (NaN, vô cực, ≤ 0) hoặc
 /// `advance_em` không hợp lệ (NaN, vô cực, âm), hoặc kích thước đo tràn thành vô cực, đo ra `0 x 0`, cỡ lớn hơn `MAX_FONT_DP` bị kẹp (như engine).
@@ -930,10 +936,7 @@ pub(crate) fn layout_resolved<Msg>(
             let text_style = theme.typography.style_for(element.style_props().text);
             let pad = effective_padding(element, theme);
             let floor = match k.rows {
-                Some(rows) => {
-                    rows as f32 * crate::widgets::text_input::line_height(&text_style)
-                        + pad.vertical()
-                }
+                Some(rows) => rows as f32 * line_height(&text_style) + pad.vertical(),
                 None => k.min_height,
             };
             Item {

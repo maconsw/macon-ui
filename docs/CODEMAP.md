@@ -91,7 +91,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 
 - `CaretMetrics` (`host`, `src/host.rs:31`, `pub`)
   - `fn`: `caret_positions` L37
-  - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:53`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:445`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:430`), `CachedMeasureCaret` (`src/widgets/text_input.rs:558`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
+  - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:53`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:445`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:429`), `CachedMeasureCaret` (`src/widgets/text_input.rs:557`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
 - `ClickTimers` (`widgets`, `src/widgets/canvas.rs:513`, `pub(crate)`)
   - `fn`: `cancel` L515, `arm` L517
   - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1693`), `RetiredTimers` (`src/widgets/canvas.rs:523`), `NoTimers` (`src/widgets/canvas.rs:536`)
@@ -103,7 +103,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Measuring` (`src/widgets/list.rs:1043`), `Reading` (`src/widgets/list.rs:1067`)
 - `TextMeasure` (`host`, `src/host.rs:20`, `pub`)
   - `fn`: `measure` L22
-  - Cài đặt: `HostMeasure` (`src/app.rs:450`), `Context` (`src/host.rs:133`), `UiHost + '_` (`src/host.rs:141`), `TextSystem` (`src/host.rs:147`), `FixedAdvanceMeasure` (`src/layouts.rs:90`), `FakeHost` (`src/testing/host.rs:218`)
+  - Cài đặt: `HostMeasure` (`src/app.rs:450`), `Context` (`src/host.rs:133`), `UiHost + '_` (`src/host.rs:141`), `TextSystem` (`src/host.rs:147`), `FixedAdvanceMeasure` (`src/layouts.rs:96`), `FakeHost` (`src/testing/host.rs:218`)
 - `Ui` (`runtime`, `src/runtime.rs:345`, `pub`)
   - `fn`: `update` L350, `view` L353, `theme` L356, `on_message` L361, `on_key` L377, `on_platform_event` L393
   - Cài đặt: `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:417`) (test-only), `Flaky` (`src/invalidation_model.rs:1854`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2326`) (test-only), `Field` (`src/invalidation_model.rs:2404`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2514`) (test-only), `Note` (`src/invalidation_model.rs:2644`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:363`) (test-only)
@@ -452,22 +452,22 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Layout cấp cao dựng trên layout của engine (Split, Dock, Responsive...).
 - Tệp: `src/layouts.rs`
 - API (mục `pub` cấp tệp gốc `src/layouts.rs`):
-  - struct: `FixedAdvanceMeasure` L34, `LayoutInput` L298, `LayoutNode` L208, `LayoutTree` L257, `ScrollInfo` L130
-  - enum: `LayoutError` L321
-  - fn: `layout` L857, `snap_to_pixel` L358
+  - struct: `FixedAdvanceMeasure` L40, `LayoutInput` L304, `LayoutNode` L214, `LayoutTree` L263, `ScrollInfo` L136
+  - enum: `LayoutError` L327
+  - fn: `layout` L863, `snap_to_pixel` L364
   - `pub use`: `Align` L20, `Insets` L20, `Justify` L20, `LayoutProps` L20, `Length` L20, `MAX_DIMENSION` L20, `TextMeasure` L18
 - Phương thức (`impl Type`):
-  - `FixedAdvanceMeasure` (`src/layouts.rs:38`): `new` L40
-  - `LayoutNode` (`src/layouts.rs:234`): `new` L238
-  - `LayoutTree` (`src/layouts.rs:262`): `from_nodes` L265, `nodes` L275, `get` L280, `len` L285, `is_empty` L290
-  - `LayoutInput` (`src/layouts.rs:307`): `new` L309
+  - `FixedAdvanceMeasure` (`src/layouts.rs:44`): `new` L46
+  - `LayoutNode` (`src/layouts.rs:240`): `new` L244
+  - `LayoutTree` (`src/layouts.rs:268`): `from_nodes` L271, `nodes` L281, `get` L286, `len` L291, `is_empty` L296
+  - `LayoutInput` (`src/layouts.rs:313`): `new` L315
 - `impl Trait for Type`:
-  - `Default for FixedAdvanceMeasure` (`src/layouts.rs:45`): `default`
-  - `TextMeasure for FixedAdvanceMeasure` (`src/layouts.rs:90`): `measure`
-  - `fmt::Display for LayoutError` (`src/layouts.rs:328`): `fmt`
-  - `std::error::Error for LayoutError` (`src/layouts.rs:341`): `source`
-  - `From<ReconcileError> for LayoutError` (`src/layouts.rs:350`): `from`
-- Phụ thuộc: `components`, `host`, `id`, `layout_types`, `runtime`, `themes`, `widgets`
+  - `Default for FixedAdvanceMeasure` (`src/layouts.rs:51`): `default`
+  - `TextMeasure for FixedAdvanceMeasure` (`src/layouts.rs:96`): `measure`
+  - `fmt::Display for LayoutError` (`src/layouts.rs:334`): `fmt`
+  - `std::error::Error for LayoutError` (`src/layouts.rs:347`): `source`
+  - `From<ReconcileError> for LayoutError` (`src/layouts.rs:356`): `from`
+- Phụ thuộc: `components`, `host`, `id`, `layout_types`, `runtime`, `themes`
 - Được dùng bởi: `app`, `dispatch`, `paint`, `testing`, `widgets`
 - Test đơn vị trong module (`#[test]`): 19
 - Test tích hợp (`tests/`):
@@ -853,8 +853,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TabStrip` (`src/widgets/tabs.rs:545`): `compute` L552, `bar` L615, `strip_rect` L620, `tab_width` L625, `scroll` L630, `max_scroll` L635, `overflow` L640, `has_scroll_buttons` L646, `count` L651, `clamp_scroll` L657, `can_scroll_prev` L666, `can_scroll_next` L671, `prev_button` L677, `next_button` L688, `tab_rect` L717, `tab_at` L734, `close_rect` L766, `visible_range` L783, `reveal` L804
   - `TextArea` (`src/widgets/text_area.rs:131`): `new` L134, `placeholder` L153, `wrap` L164, `rows` L172, `on_submit` L181, `max_bytes` L190, `value` L196
   - `Element` (`src/widgets/text_area.rs:246`): `text_area` L250
-  - `TextInput` (`src/widgets/text_input.rs:114`): `new` L118, `placeholder` L138, `on_submit` L150, `on_cancel` L158, `max_len` L166, `value` L172
-  - `Element` (`src/widgets/text_input.rs:235`): `text_input` L241
+  - `TextInput` (`src/widgets/text_input.rs:113`): `new` L117, `placeholder` L137, `on_submit` L149, `on_cancel` L157, `max_len` L165, `value` L171
+  - `Element` (`src/widgets/text_input.rs:234`): `text_input` L240
 - `impl Trait for Type`:
   - `PartialEq for PaintFn` (`src/widgets/canvas.rs:224`): `eq`
   - `fmt::Debug for PaintFn` (`src/widgets/canvas.rs:230`): `fmt`
@@ -865,11 +865,11 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Hasher for TextHasher` (`src/widgets/list.rs:697`): `write`, `write_u8`, `finish`
   - `RowMeasure for Measuring` (`src/widgets/list.rs:1043`): `with_stops`, `run_width`, `head_width`
   - `RowMeasure for Reading` (`src/widgets/list.rs:1067`): `with_stops`, `run_width`, `head_width`
-  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:430`): `caret_positions`
-  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:558`): `caret_positions`
-  - `Default for CaretBlink` (`src/widgets/text_input.rs:1403`): `default`
+  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:429`): `caret_positions`
+  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:557`): `caret_positions`
+  - `Default for CaretBlink` (`src/widgets/text_input.rs:1396`): `default`
 - Phụ thuộc: `callback`, `components`, `host`, `icons`, `id`, `layouts`, `paint`, `runtime`, `text_edit`, `themes`
-- Được dùng bởi: `app`, `components`, `dispatch`, `invalidation`, `layouts`, `paint`, `runtime`, `testing`
+- Được dùng bởi: `app`, `components`, `dispatch`, `invalidation`, `paint`, `runtime`, `testing`
 - Test đơn vị trong module (`#[test]`): 103
 - Test tích hợp (`tests/`):
   - `bench_list_frames.rs` (theo import; 2 test)
@@ -1074,15 +1074,15 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/text_input.rs` [23 test]: (gốc module, mô tả ở trên)
   - `src/widgets/text_input/props.rs` (test-only) [5 test]: Kiểm tra theo thuộc tính của khung đã vẽ (Codex u8b-r6): vòng 7 của cùng khu vực (`TextFrame`, ánh xạ preedit/con trỏ, bảng `CaretStops`) đều là lỗi "trường hợp biên Unicode/preedit", nên lớp lỗi được đóng bằng **một mô hình tham chiếu** chạy trên đầu vào ngẫu nhiên thay vì thêm từng ví dụ.
 - API (mục `pub` cấp tệp gốc `src/widgets/text_input.rs`):
-  - struct: `MeasureCaret` L428, `TextInput` L105
-  - `pub use`: `CaretMetrics` L96
+  - struct: `MeasureCaret` L427, `TextInput` L104
+  - `pub use`: `CaretMetrics` L94
 - Phương thức (`impl Type`):
-  - `TextInput` (`src/widgets/text_input.rs:114`): `new` L118, `placeholder` L138, `on_submit` L150, `on_cancel` L158, `max_len` L166, `value` L172
-  - `Element` (`src/widgets/text_input.rs:235`): `text_input` L241
+  - `TextInput` (`src/widgets/text_input.rs:113`): `new` L117, `placeholder` L137, `on_submit` L149, `on_cancel` L157, `max_len` L165, `value` L171
+  - `Element` (`src/widgets/text_input.rs:234`): `text_input` L240
 - `impl Trait for Type`:
-  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:430`): `caret_positions`
-  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:558`): `caret_positions`
-  - `Default for CaretBlink` (`src/widgets/text_input.rs:1403`): `default`
+  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:429`): `caret_positions`
+  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:557`): `caret_positions`
+  - `Default for CaretBlink` (`src/widgets/text_input.rs:1396`): `default`
 - Test đơn vị trong module (`#[test]`): 28
 - Test tích hợp (`tests/`):
   - `text_input.rs` (theo tên; 48 test)
