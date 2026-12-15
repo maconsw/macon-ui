@@ -974,7 +974,7 @@ where
         self.tree.as_ref()
     }
 
-    /// Test: vẽ lại khung hiện tại với **đúng** đầu vào của lần vẽ trong `redraw` (`paint_tree`: cây, layout, runtime,
+    /// Test: vẽ lại khung hiện tại với **đúng** đầu vào của lần vẽ trong `redraw` (chung `paint_input`: cây, layout, runtime,
     /// theme, tỉ lệ, focus, focus cửa sổ, thế hệ chữ, khung đã chốt của ô nhập và ô nhiều dòng, số đo chữ của hàng danh
     /// sách), kèm chủ của từng lệnh (`paint::paint_traced`). Chỉ đúng bằng lần vẽ thật khi không có gì đổi giữa lần vẽ đó và lời gọi này (không canvas,
     /// không ô nhập): nơi gọi so danh sách trả về với danh sách đã gửi tới host.
@@ -985,13 +985,7 @@ where
         let Some(tree) = &self.tree else {
             return Ok((DisplayList::new(), Vec::new()));
         };
-        let input = PaintInput::new(&self.theme, self.scale)
-            .with_focused(self.runtime.focused())
-            .with_window_focused(self.window_focused)
-            .with_text_generation(self.text_generation)
-            .with_text_frames(&self.text_frames)
-            .with_row_texts(&self.row_texts)
-            .with_area_frames(&self.area_frames);
+        let input = self.paint_input(&self.text_frames, &self.area_frames);
         crate::paint::paint_traced(tree, &self.layout, &self.runtime, &input)
     }
 
@@ -1918,14 +1912,25 @@ where
         let Some(tree) = &self.tree else {
             return Ok((DisplayList::new(), TabFrames::default()));
         };
-        let input = PaintInput::new(&self.theme, self.scale)
+        let input = self.paint_input(text_frames, area_frames);
+        paint_frames(tree, &self.layout, &self.runtime, &input)
+    }
+
+    /// Đầu vào vẽ của khung hiện tại: **chỗ duy nhất** dựng `PaintInput` của `UiApp`, cho lần vẽ thật (`paint_tree`, với
+    /// khung chờ chốt của ô nhập và ô nhiều dòng) lẫn vết vẽ của oracle (`paint_trace`, với khung đã chốt). Nguồn vẽ mới
+    /// thêm ở đây tới cả hai.
+    fn paint_input<'a>(
+        &'a self,
+        text_frames: &'a TextFrames,
+        area_frames: &'a AreaFrames,
+    ) -> PaintInput<'a> {
+        PaintInput::new(&self.theme, self.scale)
             .with_focused(self.runtime.focused())
             .with_window_focused(self.window_focused)
             .with_text_generation(self.text_generation)
             .with_text_frames(text_frames)
             .with_row_texts(&self.row_texts)
-            .with_area_frames(area_frames);
-        paint_frames(tree, &self.layout, &self.runtime, &input)
+            .with_area_frames(area_frames)
     }
 }
 
