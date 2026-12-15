@@ -212,7 +212,7 @@ Mutation M18–M22 (dưới) đưa lại từng nguồn chưa chốt và đều 
   lại của oracle vẽ `TextArea` không khung (mỗi đoạn một dòng, không con trỏ) và khác danh sách đã gửi host; mọi ca có ô
   nhiều dòng sẽ dừng ở assert "vết vẽ khác khung đã vẽ" (merge chỉ thêm khung vùng vào `paint_tree`).
 
-## Mutation (M1–M34, N1–N22: 55 bị giết, M30 sống vì tương đương)
+## Mutation (M1–M34, N1–N22, O01–O10: 65 bị giết, M30 sống vì tương đương; O01–O10 ở "Mutation (opt2)")
 
 Áp từng mutation bằng script trên **bản sao ngoài worktree** (không commit), chạy `cargo test -p macon-ui --lib --
 invalidation_model retained_model` và `--test invalidation_counts` trên home1. Riêng test fuzz giết cả 10.
@@ -513,12 +513,14 @@ bench).
 
 Ngân sách **CHƯA chứng minh**; đo lại trên máy rảnh là **điều kiện MỞ U-R3** (issue macon-ui #36). Ngoại lệ merge do chủ
 dự án quyết. Sau tối ưu 2026-12-15 vẫn **chưa** chứng minh theo tiêu chí này: Flat trung vị +7,1 % ở cả hai lượt sạch,
-nhưng 2/48 vòng vượt +10 %. Lề PM đặt (≤ +6 %, 0/48) cũng chưa đạt; xem "Tối ưu `rebuild_same`".
+nhưng 2/48 vòng vượt +10 %. Lề PM đặt (≤ +6 %, 0/48) cũng chưa đạt; xem "Tối ưu `rebuild_same`". Sau opt2 (lối tắt
+`classify`, `8367f78`) và cách đo opt2 (PM duyệt, đăng ký trước): Flat +5,2 % ở cả hai lượt, 0/48 vòng sạch > +10 %, tức
+**đạt lề** theo quy tắc đó ("Lượt đo cuối (opt2)"); việc coi đó là trả nợ ngân sách và mở U-R3 là của PM.
 
 Cách đo lại (máy không có tiến trình nặng khác; ghi `cat /proc/loadavg` trước mỗi vòng):
 
 - Bản: MAIN = `987e995` (`main` đã merge vào nhánh ở `847dc1b`, gốc chung hiện tại; `2d0653a` của các lượt đo trước
-  không có `TextArea` của PR #39 nên chênh với nó gồm cả PR đó), MỚI = `143c3b0` (ghi SHA của **commit mã cuối**, không phải commit tài
+  không có `TextArea` của PR #39 nên chênh với nó gồm cả PR đó), MỚI = `8367f78` (opt2; trước đó `143c3b0`; ghi SHA của **commit mã cuối**, không phải commit tài
   liệu: commit cuối của nhánh chạm `crates/`; các commit sau nó chỉ sửa ghi chú này. Nhánh có thêm commit mã thì cập
   nhật SHA này). Mỗi bản là một bản sao `git archive <commit>` riêng, **target riêng** (không dùng chung
   `CARGO_TARGET_DIR`: bản sao `git archive` mang mtime của commit, target chung có thể chạy nhầm binary cũ).
@@ -637,7 +639,7 @@ làm ở U-R2 hay đầu U-R3 là của PM.
 ### Tối ưu `rebuild_same` (2026-12-15)
 
 PM quyết: không nới ngân sách; làm đề xuất 1 và 3 trong U-R2. Mục tiêu lề: Flat `rebuild_same` p50 trung vị **≤ +6 %** so
-với `main` và **0/48 vòng > +10 %** qua hai lượt sạch; p95/p99 ghi lại, mục tiêu ≤ +10 %. **Kết quả: CHƯA đạt lề** (số ở
+với `main` và **0/48 vòng > +10 %** qua hai lượt sạch; p95/p99 ghi lại, mục tiêu ≤ +10 %. **Kết quả của vòng này: CHƯA đạt lề** (vòng opt2 sau đó đạt: "Lượt đo cuối (opt2)"; số của vòng này ở
 "Lượt sạch sau tối ưu"). Flat p50 trung vị giảm từ +9,5 % xuống **+7,1 %** ở cả hai lượt sạch. Mỗi lượt có một vòng
 vượt +10 % (2/48), cả hai do "chế độ chậm" của tiến trình đo; chế độ này gặp ở cả hai bản.
 
@@ -807,6 +809,137 @@ Quy tắc này được ghi và commit **trước** lượt đo cuối, và khô
   > +10 % ở cả hai lượt; p95/p99 ghi lại. Keyed ghi lại cùng cách. Không vòng sạch nào bị bỏ sau khi đo.
 - Script: `bench2.sh` (vòng, cờ nhiễm, quy tắc dừng) và `parse2.py` (bảng), ngoài worktree.
 
+#### Lối tắt `classify` cho cặp không đổi (`8367f78`)
+
+`classify` giờ thử `unchanged_common` trước: với cặp **nhãn–nhãn**, **nút–nút** hay cùng một loại vùng chứa không có dữ
+kiện riêng (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`, `List`), nó so đúng các giá trị mà đường đầy đủ
+(`classify_fields`, thân cũ của `classify`) so, bằng cùng phép `==`: chữ (và `on_press` có/không của nút), dãy khoá
+con, cờ padding tường minh, cả `LayoutProps` và cả `StyleProps` (`==` dẫn xuất = hội của `==` từng trường, đúng phủ định
+của phép `!=` từng trường ở `classify_layout`/`classify_style`). Bằng hết thì trả `NONE` mà không dựng `KindFacts` cho
+hai bên; khác bất kỳ chỗ nào, hay loại khác, thì đi đường đầy đủ. Không đổi API, hành vi, golden.
+
+- **Bất biến:** `unchanged_common(a, b)` ⇒ `classify_fields(a, b) == NONE`; vì vậy `classify == classify_fields` với mọi
+  cặp. `NaN` làm `==` sai nên cặp đó đi đường đầy đủ (vẫn nhận bit, `nan_is_never_reported_as_unchanged` xanh). Trường
+  mới của `LayoutProps`/`StyleProps` tự vào `==` dẫn xuất (chặt hơn, vẫn an toàn); biến thể mới của `ElementKind` rơi vào
+  nhánh `_` (đường đầy đủ, nơi `match` đầy đủ buộc phải phân loại nó).
+- **Kiểm:** `debug_assert_eq!(classify_fields(a, b), NONE)` mỗi lần lối tắt trả `NONE`, nên mọi test bản debug (oracle,
+  hai fuzz, ca tính tay) so lối tắt với đường đầy đủ ở mọi cặp đi qua `apply`. Test mới
+  `invalidation::tests::the_shortcut_agrees_with_the_full_classification`: mọi hàng của bảng QĐ-2 (hai chiều, và mỗi bên
+  với bản sao của nó; bảng có một hàng cho mỗi trường), mọi cặp biến thể, hai ca `NaN`: lối tắt `true` ⇒ đường đầy đủ
+  `NONE`, và `classify` = đường đầy đủ; cộng lối tắt phải được dùng cho cặp không đổi của đúng tám loại đó.
+- `classify_cost_bench` (home1, `--release`, `taskset -c 5`, hai lần mỗi bản xen kẽ H V V H, lượt `ur2opt2-lad1`), ns
+  mỗi nút, p50, 10.000 nút: cây không đổi **57,0 → 26,9** (phẳng) và **63,4 → 36,9** (hàng); đổi chữ mọi nhãn 55,5 →
+  40,1 và 62,3 → 44,7 (nút và vùng chứa vẫn đi lối tắt); đổi màu mọi lá **56,6 → 64,4** và 61,9 → 65,6/74,9 (lối tắt
+  so chữ và layout rồi mới thấy khác ở kiểu dáng: giá thêm ~8 ns mỗi nút đổi). `==` của cả cây (`derive(PartialEq)`,
+  tham chiếu): 21,6 và 26,0.
+
+Ladder `ur2opt2-lad1` (`rebuild_frame_bench`, bản sao `git archive`, target riêng, hình vuông Latin 3×3, chờ tải 1 phút
+< 0,30 trước mỗi lần chạy, nghỉ 1,2 lần thời gian chạy; 11 vòng, vòng 7 bị loại vì tải 2,20, còn 10): H = `1d28235`
+(nhánh sau merge `main`, mã = `4ac6ee1`), V = H + lối tắt (mã của `8367f78`), B = `origin/main` `7b10219`.
+
+| Tình huống | H so B, p50 / p95 / p99 | V so B, p50 / p95 / p99 | V − H (trung vị theo vòng) | dải p50 V so B |
+|---|---:|---:|---:|---:|
+| Flat `rebuild_same` | +7,1 / +8,4 / +5,6 % | **+5,2 / +4,9 / +9,1 %** | **−0,300 ms** | +4,0 … +6,8 % |
+| Keyed `rebuild_same` | +3,4 / +1,9 / −0,6 % | +2,8 / +0,3 / −9,0 % | −0,147 ms | +2,3 … +3,7 % |
+| Flat `rebuild_churn` | +7,2 / +8,8 / +7,4 % | +5,7 / +7,0 / +5,5 % | −0,210 ms | +2,9 … +7,4 % |
+| Keyed `rebuild_churn` | +3,9 / +3,6 / +4,2 % | +3,2 / +3,9 / +3,2 % | −0,188 ms | +2,2 … +4,0 % |
+| Flat `paint` (chỉ vẽ) | +1,7 / +2,4 / +1,4 % | +2,2 / +3,1 / +3,0 % | +0,014 ms | +1,3 … +7,6 % |
+| Keyed `paint` (chỉ vẽ) | +3,3 / +1,8 / +0,3 % | +4,3 / +8,2 / +12,0 % | +0,085 ms | −2,7 … +15,4 % |
+
+Khung chỉ vẽ không gọi `classify`, nên H và V **cùng mã** ở đó: hiệu của chúng (tới +0,085 ms, 2/10 vòng Keyed `paint`
+V > +10 %) là nhiễu do bố trí mã của từng bản build, như ở "Theo pha". Lợi trên Flat `rebuild_same` (0,30 ms) khớp
+`classify_cost_bench` (30 ns × 10.000 nút).
+
+**Đề xuất 3 (bỏ lượt duyệt O(N) khi chốt bit) không làm.** Brief chỉ cho làm nếu số đo cho thấy cần để đạt +6 %; ladder
+cho V +5,2 % trung vị (10/10 vòng ≤ +6,8 %), nên chưa cần. Quyết định này dựa trên ladder, trước lượt đo cuối.
+
+#### Mutation (opt2)
+
+`mutate.py` thêm O01–O10 cho lối tắt; 66 mẫu (M1–M34, N1–N22, O01–O10) khớp đúng một chỗ trên mã của `255f81a` (script
+đếm chỉ đọc). `run.sh` thêm `invalidation::tests` vào bộ lọc. Hai lượt trên home1 (bản sao `git archive` ngoài worktree,
+mở đầu bằng `cargo clippy -p macon-ui --all-targets --locked -- -D warnings`): `ur2opt2-mut1` (M01–M34) và
+`ur2opt2-mut2` (N01–N22, O01–O10); bản gốc trước và sau mỗi lượt: 78 + 1 test xanh. **65/66 bị giết**, M30 sống (tương
+đương, như trước). M1–M34, N1–N22 bị giết bởi ít nhất các test như ở các lượt trước (N19 bởi
+`every_state_write_reaches_the_next_seal`).
+
+| Mutation | Test đỏ |
+|---|---|
+| O01 lối tắt nhãn chỉ so độ dài chữ | `every_row…`, `classification_is_symmetric`, `composite_has_no_producer`, `the_shortcut_agrees…`, fuzz cây ngẫu nhiên, `drop_sampling…` |
+| O02 lối tắt nút bỏ so nhãn | như O01 |
+| O03 lối tắt nút bỏ `on_press` có/không | `every_row…`, `classification_is_symmetric`, `composite_has_no_producer`, `the_shortcut_agrees…`, fuzz |
+| O04 bỏ cờ padding | như O01 |
+| O05 bỏ `LayoutProps` | 9 test, gồm `nan_is_never…`, `every_row…`, `the_shortcut_agrees…`, ca tính tay, fuzz |
+| O06 bỏ `StyleProps` | 11 test, gồm `the_shortcut_agrees…`, ca tính tay, fuzz, `bit_counts_of_a_10k_tree…` |
+| O07 bỏ dãy khoá con | 16 test, gồm `the_shortcut_agrees…`, oracle U-R1, ca tính tay, fuzz, 10k |
+| O08 bỏ điều kiện bằng nhau (lối tắt khi cùng `tag`) | 32 test |
+| O09 lối tắt nhận cả `Canvas` (có `paint_key`) | 9 test, gồm `every_row…`, `the_shortcut_agrees…`, hai test vẽ lỗi |
+| O10 lối tắt không bao giờ dùng (đúng, chỉ mất lợi) | `the_shortcut_agrees…` (phần "được dùng cho tám loại") |
+
+O01–O09 đỏ ở test bảng (so `classify` với bit mong đợi), không chỉ ở `debug_assert`.
+
+#### Lượt đo cuối (opt2): **đạt lề** theo quy tắc đã đăng ký
+
+Đo theo "Cách đo opt2" (quy tắc commit ở `255f81a`, trước lượt đo đầu tiên). A = mã của `8367f78` (bản sao `git archive`
+của `255f81a`; các commit sau `8367f78` chỉ sửa ghi chú và `docs/CODEMAP.*`), B = `origin/main` `7b10219`. Bốn lần gọi
+`remote-check`, tuần tự (mỗi phần bắt đầu sau khi phần trước trả `REMOTE_EXIT=0`): `ur2opt2-final1a` (16 vòng, 12 sạch),
+`-final1b` (14 vòng, 12 sạch), `-final2a` (17 vòng, 12 sạch), `-final2b` (15 vòng, 12 sạch). Tải 1 phút suốt phần đo:
+0,25 … 2,46 (500 mẫu); mọi mẫu ≥ 1,0 (tải ngoài theo đợt) nằm trong vòng đã đánh dấu nhiễm tải; tải tối đa ở vòng sạch
+0,63.
+
+| Lượt | Vòng | Nhiễm tải | Nhiễm chế độ | Sạch |
+|---|---:|---:|---:|---:|
+| 1 | 30 | 1 | 6 (5 trong vòng không nhiễm tải) | 24 |
+| 2 | 32 | 3 | 8 (5 trong vòng không nhiễm tải) | 24 |
+
+`rebuild_frame_bench`, vòng sạch (A, B: trung vị qua vòng của giá trị vòng = trung bình hai lần chạy cùng bản; "A so B"
+là trung vị của chênh theo vòng):
+
+| Lượt | Tình huống | A p50 / p95 / p99 (ms) | B p50 / p95 / p99 (ms) | A so B, p50 / p95 / p99 | vòng > +10 % (p50 / p95 / p99) | dải p50 |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | Flat `rebuild_same` | 17,123 / 17,881 / 19,663 | 16,289 / 17,040 / 18,509 | **+5,2 / +4,4 / +7,5 %** | **0** / 1 / 9 (của 24) | +3,5 … +6,6 % |
+| 1 | Keyed `rebuild_same` | 24,483 / 26,080 / 28,679 | 23,755 / 24,595 / 26,373 | +3,1 / +6,6 / +9,2 % | 0 / 1 / 10 | +2,3 … +3,6 % |
+| 2 | Flat `rebuild_same` | 16,576 / 17,246 / 18,938 | 15,761 / 16,746 / 18,510 | **+5,2 / +3,9 / +2,9 %** | **0** / 2 / 7 (của 24) | −1,9 … +5,7 % |
+| 2 | Keyed `rebuild_same` | 23,672 / 24,796 / 28,044 | 22,986 / 24,288 / 26,544 | +3,0 / +2,7 / +4,8 % | 0 / 0 / 7 | +2,3 … +3,6 % |
+| 1+2 | Flat `rebuild_same` (48 vòng) | 16,606 / 17,622 / 19,332 | 15,786 / 17,011 / 18,510 | **+5,2 / +4,4 / +5,9 %** | **0/48** / 3 / 16 | −1,9 … +6,6 % |
+| 1+2 | Keyed `rebuild_same` (48 vòng) | 23,697 / 25,313 / 28,517 | 23,025 / 24,476 / 26,373 | +3,1 / +4,8 / +6,6 % | 0/48 / 1 / 17 | +2,3 … +3,6 % |
+| 1+2 | Flat `rebuild_churn` | 17,371 / 18,774 / 20,220 | 16,221 / 17,364 / 18,813 | +6,8 / +8,0 / +6,6 % | 0 / 18 / 19 | +5,2 … +8,4 % |
+| 1+2 | Keyed `rebuild_churn` | 23,818 / 25,365 / 28,121 | 23,102 / 24,695 / 27,052 | +3,1 / +2,7 / +3,4 % | 0 / 3 / 13 | +1,6 … +5,5 % |
+| 1+2 | Flat `paint` (chỉ vẽ) | 3,373 / 3,584 / 3,681 | 3,301 / 3,545 / 3,646 | +1,8 / +0,3 / −0,6 % | 0 / 5 / 7 | −2,2 … +6,8 % |
+| 1+2 | Keyed `paint` (chỉ vẽ) | 2,468 / 2,640 / 2,712 | 2,417 / 2,572 / 2,636 | +2,9 / +1,7 / +2,0 % | 1 / 6 / 9 | −1,6 … +10,6 % |
+
+Số **chưa lọc** (cùng bảng, Flat `rebuild_same` p50): chỉ bỏ vòng nhiễm tải: lượt 1 +5,2 % (29 vòng, 0 > +10 %, dải
++0,4 … +8,8 %), lượt 2 +5,2 % (29 vòng, 0 > +10 %, dải −1,9 … +9,4 %); không lọc gì: lượt 1 +5,2 % (30 vòng, 0 > +10 %),
+lượt 2 +5,2 % (32 vòng, **1** > +10 %: p0v04, +28,7 %, A1 chạy lúc tải 1,88). Keyed chưa lọc tải: +3,1 % và +3,0 %, 0 > +10 %.
+
+**Kết luận theo tiêu chí đã đăng ký:** Flat `rebuild_same` p50 trung vị trên vòng sạch +5,2 % ở cả hai lượt (≤ +6 %), 0/48
+vòng sạch > +10 %: **đạt lề PM**. p95 +4,4 / +3,9 %, p99 +7,5 / +2,9 % (trung vị, dưới +10 %); theo từng vòng p99 > +10 % ở
+16/48 vòng (p99 là mẫu chậm thứ hai của 100 khung). Không ghi vào issue #36 (PM quyết).
+
+Đọc số và giới hạn của quy tắc:
+
+- Chế độ chậm gặp ở **cả hai bản**, cỡ +1,2 … +1,4 ms ở Flat (A 17,92 so 16,61; B 17,12 so 15,75). Trong 10 vòng nhiễm chế
+  độ mà không nhiễm tải, 5 do B, 4 do A, 1 cả hai; vòng do B có chênh thấp (+0,4 … +3,6 %), vòng do A cao (+6,2 … +9,4 %),
+  nên lọc bỏ chúng không kéo trung vị về một phía (trung vị chưa lọc chế độ cũng +5,2 % ở cả hai lượt). Tính cả 4 vòng
+  nhiễm tải: 14 vòng nhiễm chế độ, 6 do B, 6 do A, 2 cả hai.
+- Quy tắc chỉ bắt chế độ chậm ở **một** trong hai lần chạy cùng bản. Vòng p1v01 của lượt 2 có **cả hai** lần B chậm (16,945
+  và 16,957, B thường ≈ 15,75), nên được tính sạch với −1,9 %: vòng đó làm A trông tốt hơn, không đổi được kết luận "0 vòng
+  > +10 %" và gần như không đổi trung vị (bỏ vòng đó: trung vị lượt 2 vẫn +5,2 %). Ở lượt 1 phần b, cả A và B cùng chậm hơn
+  khoảng 0,5 ms suốt phần (A ≈ 17,1, B ≈ 16,3 so 16,6 và 15,8 ở phần a), chênh theo cặp không đổi (+5,2 %).
+- Mức thật của Flat khoảng **+5,2 %** (ladder `ur2opt2-lad1`: +5,2 %), Keyed +3,0 %. So với trước opt2 (+7,1 %, +3,9 %)
+  là −0,30 ms ở Flat, đúng phần `classify` của cặp không đổi.
+
+Số thô từng vòng, p50 ms, thứ tự A1 A2 B1 B2 → chênh A so B (%); `p0`/`p1` = phần a/b của lượt; cờ: **T** nhiễm tải, **C**
+nhiễm chế độ (không cờ: sạch). p95/p99 từng vòng trong log của từng phần (`parse2.py`).
+
+- lượt 1, Flat rebuild_same:
+  p0v00 16,609 16,555 15,758 15,747 → +5,3; p0v01 16,550 16,651 15,705 15,794 → +5,4; p0v02 16,587 16,538 15,786 15,763 → +5,0; p0v03 16,558 16,582 15,802 16,996 → +1,0 C; p0v04 16,605 16,633 15,997 15,736 → +4,7; p0v05 16,582 16,572 15,788 15,722 → +5,2; p0v06 16,552 16,599 21,014 15,887 → -10,2 TC; p0v07 16,636 16,587 15,706 15,734 → +5,7; p0v08 16,527 16,557 16,966 15,987 → +0,4 C; p0v09 16,573 16,553 15,812 16,178 → +3,6 C; p0v10 16,585 16,558 15,774 15,734 → +5,2; p0v11 16,601 16,636 15,781 15,731 → +5,5; p0v12 17,090 17,152 16,408 16,332 → +4,6; p0v13 17,554 17,149 16,189 16,362 → +6,6; p0v14 17,125 17,119 16,180 16,409 → +5,1; p0v15 17,130 17,168 16,306 16,295 → +5,2; p1v00 17,264 18,427 16,332 16,460 → +8,8 C; p1v01 17,104 17,187 16,227 16,354 → +5,2; p1v02 17,273 17,119 16,300 16,390 → +5,2; p1v03 17,253 17,144 16,225 16,345 → +5,6; p1v04 17,250 17,202 16,422 16,426 → +4,9; p1v05 17,136 17,234 16,176 16,333 → +5,7; p1v06 17,204 17,180 16,355 16,311 → +5,3; p1v07 17,225 17,163 16,324 16,251 → +5,6; p1v08 17,132 17,118 16,350 16,233 → +5,1; p1v09 17,136 17,706 16,480 16,313 → +6,2 C; p1v10 17,083 17,103 16,342 16,381 → +4,5; p1v11 17,228 17,113 16,481 16,383 → +4,5; p1v12 16,985 17,098 16,344 16,581 → +3,5; p1v13 17,378 17,173 16,344 16,381 → +5,6
+- lượt 1, Keyed rebuild_same:
+  p0v00 23,537 23,633 22,895 23,000 → +2,8; p0v01 23,720 23,629 23,109 22,968 → +2,8; p0v02 23,670 23,643 23,096 22,913 → +2,8; p0v03 23,624 23,651 22,972 22,892 → +3,1 C; p0v04 23,664 23,791 23,122 22,920 → +3,1; p0v05 23,733 23,664 22,886 22,931 → +3,4; p0v06 23,596 23,720 30,454 23,113 → -11,7 TC; p0v07 23,759 23,681 23,020 22,959 → +3,2; p0v08 23,588 23,719 23,009 22,928 → +3,0 C; p0v09 23,558 23,605 23,046 24,230 → -0,2 C; p0v10 23,645 23,647 23,183 23,042 → +2,3; p0v11 23,637 23,713 22,851 22,989 → +3,3; p0v12 24,596 24,641 23,979 23,686 → +3,3; p0v13 24,404 24,557 23,680 23,701 → +3,3; p0v14 24,427 24,447 23,676 23,894 → +2,7; p0v15 24,441 24,473 23,732 23,786 → +2,9; p1v00 24,470 24,395 23,754 24,315 → +1,7 C; p1v01 24,329 24,586 23,827 23,602 → +3,1; p1v02 24,755 24,652 23,919 23,925 → +3,3; p1v03 24,430 24,541 23,832 23,752 → +2,9; p1v04 24,626 25,048 24,126 23,922 → +3,4; p1v05 24,591 24,646 23,770 23,765 → +3,6; p1v06 24,622 24,574 23,861 23,974 → +2,8; p1v07 24,479 24,518 23,886 23,648 → +3,1; p1v08 24,499 24,488 23,768 23,743 → +3,1; p1v09 24,577 24,391 23,702 23,772 → +3,1 C; p1v10 24,342 24,654 23,830 23,681 → +3,1; p1v11 24,641 24,441 23,886 23,923 → +2,7; p1v12 24,480 24,554 23,688 23,738 → +3,4; p1v13 24,571 24,403 23,880 23,724 → +2,9
+- lượt 2, Flat rebuild_same:
+  p0v00 16,537 16,529 15,761 15,813 → +4,7; p0v01 16,610 17,923 15,770 15,914 → +9,0 C; p0v02 16,588 16,636 15,850 15,783 → +5,0; p0v03 17,953 16,825 15,765 16,985 → +6,2 C; p0v04 25,704 16,640 17,131 15,764 → +28,7 TC; p0v05 16,518 16,576 15,750 15,832 → +4,8; p0v06 16,585 16,576 15,694 16,903 → +1,7 C; p0v07 16,560 16,611 15,804 15,740 → +5,2; p0v08 16,638 16,558 15,710 15,802 → +5,3; p0v09 16,551 16,572 15,754 15,749 → +5,1; p0v10 16,559 16,542 15,728 15,968 → +4,4; p0v11 16,640 16,582 15,708 15,722 → +5,7; p0v12 16,565 16,586 15,809 15,737 → +5,1; p0v13 16,577 17,851 15,724 15,740 → +9,4 C; p0v14 16,670 16,648 15,770 15,782 → +5,6; p0v15 16,529 16,541 15,740 15,725 → +5,1; p0v16 16,555 16,553 15,722 15,751 → +5,2; p1v00 16,539 16,610 15,747 15,725 → +5,3; p1v01 16,701 16,569 16,945 16,957 → -1,9; p1v02 16,561 16,605 15,798 15,736 → +5,2; p1v03 16,673 16,590 15,748 17,117 → +1,2 C; p1v04 17,415 16,675 15,769 15,786 → +8,0 TC; p1v05 17,752 16,605 15,767 15,804 → +8,8 TC; p1v06 16,534 16,619 15,736 15,758 → +5,3; p1v07 16,578 16,555 15,737 15,725 → +5,3; p1v08 16,592 16,560 15,760 15,751 → +5,2; p1v09 16,570 16,572 15,869 15,733 → +4,9; p1v10 16,621 16,541 15,747 15,824 → +5,0; p1v11 16,622 16,546 15,761 15,721 → +5,4; p1v12 16,659 16,599 15,732 15,738 → +5,7; p1v13 16,592 16,557 15,804 15,840 → +4,8; p1v14 16,550 16,562 15,741 15,767 → +5,1
+- lượt 2, Keyed rebuild_same:
+  p0v00 23,569 23,655 23,043 23,133 → +2,3; p0v01 23,564 23,653 23,107 22,899 → +2,6 C; p0v02 23,699 23,715 23,090 23,028 → +2,8; p0v03 23,704 23,810 22,948 22,873 → +3,7 C; p0v04 33,818 23,692 22,988 23,009 → +25,0 TC; p0v05 23,661 23,625 22,973 22,945 → +3,0; p0v06 23,646 23,693 22,950 22,887 → +3,3 C; p0v07 23,712 23,680 22,998 22,976 → +3,1; p0v08 23,745 23,595 23,023 23,021 → +2,8; p0v09 23,608 23,620 22,889 22,929 → +3,1; p0v10 23,633 23,702 22,996 22,930 → +3,1; p0v11 23,685 23,755 23,053 23,042 → +2,9; p0v12 23,699 23,625 22,883 22,944 → +3,3; p0v13 23,665 23,647 22,996 23,120 → +2,6 C; p0v14 23,701 23,724 23,005 22,930 → +3,2; p0v15 23,606 23,675 22,974 23,015 → +2,8; p0v16 23,666 23,670 22,947 22,908 → +3,2; p1v00 23,599 23,679 23,005 23,027 → +2,7; p1v01 23,619 23,734 23,041 23,039 → +2,8; p1v02 23,651 23,632 22,952 23,104 → +2,7; p1v03 23,612 23,707 23,032 22,804 → +3,2 C; p1v04 25,649 23,697 22,892 22,917 → +7,7 TC; p1v05 37,624 23,653 22,872 22,900 → +33,9 TC; p1v06 23,612 23,706 23,044 22,893 → +3,0; p1v07 23,708 23,725 22,939 22,862 → +3,6; p1v08 23,729 23,659 22,928 23,013 → +3,1; p1v09 23,659 23,627 23,148 23,045 → +2,4; p1v10 23,774 23,572 22,986 23,008 → +2,9; p1v11 23,695 23,674 22,897 22,981 → +3,2; p1v12 23,726 23,866 23,029 22,943 → +3,5; p1v13 23,645 23,731 22,948 23,095 → +2,9; p1v14 23,580 23,770 22,964 22,937 → +3,2
+
 ## Chưa kiểm / giới hạn
 
 - **Bit chưa được dùng** để bỏ việc (U-R3); chưa có lan truyền (QĐ-3): con dời chỗ vì cha, anh em hay cuộn không có bit
@@ -847,7 +980,9 @@ Quy tắc này được ghi và commit **trước** lượt đo cuối, và khô
   vòng (chi phí thật, không phải nhiễu). U-R2 **không** tuyên bố đạt. Phân tích theo pha và đề xuất sửa ở "Đo lại trên
   máy yên (2026-12-15)". Sau tối ưu (đề xuất 1 và 3, "Tối ưu `rebuild_same`"), hai lượt sạch: Flat p50 trung vị +7,1 %,
   2/48 vòng > +10 % (+15,9 %, +11,8 %: A rơi vào "chế độ chậm" của tiến trình, gặp ở cả B, chưa rõ nguyên nhân); lề PM
-  đặt (≤ +6 %, 0/48 vòng > +10 %) **chưa đạt**. Lượt cũ trên máy tải: 3/12 vòng vượt (+13,2 %,
+  đặt (≤ +6 %, 0/48 vòng > +10 %) **chưa đạt**. Sau opt2 (lối tắt `classify` cho cặp không đổi, cách đo A1 B1 B2 A2 với
+  vòng nhiễm chế độ bị loại, PM duyệt): Flat +5,2 % / +5,2 %, 0/48 vòng sạch > +10 %, Keyed +3,1 % / +3,0 %: **đạt lề**
+  theo quy tắc đã đăng ký ("Lượt đo cuối (opt2)"). Lượt cũ trên máy tải: 3/12 vòng vượt (+13,2 %,
   +17,4 %, +14,6 %), là nhiễu. U-R2 không đổi hành vi dựng/vẽ (bit chỉ được lưu, chưa dùng để bỏ việc), nên rủi ro là
   chi phí phân loại. Ngân sách được chứng minh vẫn là **điều kiện MỞ của U-R3** (issue macon-ui #36); ngoại lệ merge
   khi ngân sách chưa chứng minh do chủ dự án quyết. Vòng u-r2-r4 không đo lại và không sửa mã vì mục này.
@@ -888,8 +1023,21 @@ Quy tắc này được ghi và commit **trước** lượt đo cuối, và khô
     `invalidation_model`, `retained_model`, `paint::tests` và `--test invalidation_counts` (69 + 1 xanh);
   - `9cec4cc`: cùng các lệnh (71 + 1 xanh);
   - `4ac6ee1`: thêm `cargo test -p macon-ui --locked` (xanh).
-- "Chế độ chậm" của tiến trình đo (khoảng +1,2–1,3 ms ở Flat `rebuild_same`, gặp ở cả A và B) chưa tìm được nguyên nhân;
-  nó quyết định tiêu chí "mọi vòng ≤ +10 %" (xem "Lượt sạch sau tối ưu").
+- "Chế độ chậm" của tiến trình đo (khoảng +1,2–1,4 ms ở Flat `rebuild_same`, gặp ở cả A và B) chưa tìm được nguyên nhân;
+  nó quyết định tiêu chí "mọi vòng ≤ +10 %" (xem "Lượt sạch sau tối ưu"). Cách đo opt2 tách nó bằng hai lần chạy mỗi bản mỗi
+  vòng (14/62 vòng nhiễm chế độ), nhưng **không** bắt được vòng mà cả hai lần chạy cùng bản đều chậm (p1v01 của lượt 2,
+  tính sạch với −1,9 %).
+- Opt2: gate đầy đủ (fmt, clippy, rustdoc `-D warnings`, build examples, `cargo test --workspace`, `check_boundaries.py`,
+  unittest `tools`, `generate_codemap.py --check`, không grep, không skip) chạy trên `255f81a` (`ur2opt2-gate1`,
+  `REMOTE_EXIT=0`: 47 nhóm test ok, lib 417 passed, unittest 208 OK, CODEMAP khớp); commit sau chỉ sửa ghi chú này.
+  Commit mã `8367f78` không có commit mã trung gian. Mutation chạy trên mã của `255f81a`.
+- Merge `origin/main` (`7b10219`: chỉ thêm `changes/U-ARCH-HARDEN-design.md` và một bước CI kiểm CODEMAP) vào nhánh ở
+  `1d28235`, trước opt2: không xung đột, `generate_codemap.py --check` khớp ngay sau merge.
+- Opt2 không làm đề xuất 3 (lượt O(N) khi chốt bit): ladder cho +5,2 %, đã dưới lề, nên brief không cho làm. Lượt O(N) đó
+  vẫn còn ở mọi khung vẽ (~0,15 ms cận trên ở Flat).
+- Lượt đo cuối opt2 không chạy `bench_list_frames` (brief chỉ đặt tiêu chí cho `rebuild_same`); `classify_cost_bench` và
+  ladder chỉ một lượt. Khung chỉ vẽ không đi qua `classify`: chênh của nó (Keyed `paint` +2,9 %, 1/48 vòng > +10 %) là
+  của U-R2 trước opt2 cộng nhiễu bố trí mã, không phải của lối tắt.
 - `bench_list_frames` của lượt sạch 2 chỉ có một vòng sạch. Lượt 2 không có `uptime` cuối vì bộ chạy cục bộ dừng ở giới
   hạn 2 giờ; không biết phần còn lại của lượt trên home1 có chạy tiếp hay không.
 - Cận trên S và C và biến thể R, N2 chỉ đo một lượt ladder mỗi biến thể (10 vòng).
