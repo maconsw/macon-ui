@@ -480,6 +480,112 @@ Cách đo lại (máy không có tiến trình nặng khác; ghi `cat /proc/load
 - Tiêu chí: chênh MỚI so với MAIN trong **cùng vòng** ≤ +10% ở mọi vòng, cả Flat lẫn Keyed. Vòng nào vượt thì ghi số và tải,
   không bỏ vòng.
 
+### Đo lại trên máy yên (2026-12-15)
+
+Lượt đo trả nợ ở trên (issue macon-ui #36), sau khi merge `main` (`67f38c7`) vào nhánh. **Kết quả: ngân sách vẫn CHƯA
+chứng minh** theo tiêu chí ghi ở mục nợ ("≤ +10 % ở **mọi** vòng"): 47/48 vòng của hai lượt sạch đạt, **một vòng Flat
+`rebuild_same` +10,4 %**; trung vị theo cặp +9,5 % (Flat) và +6,9 % (Keyed). Flat nằm trong 8,8–9,9 % ở 46/48 vòng (một
+vòng +0,9 % vì B chậm bất thường), tức chỉ cách ngưỡng 0,1–1,2 điểm phần trăm. Ngân sách không nới; phân tích theo pha và đề xuất sửa ở dưới.
+
+Cách đo:
+
+- Bản: A = nhánh đã merge, mã của `b46a6c0` (`b764550` + ghi chú; commit sau, `25be8d3`, chỉ sửa mã `cfg(test)`, không
+  có trong bản `--release` của bench), B = `origin/main` = `67f38c7`. Mỗi bản là bản sao `git archive` riêng (ngoài
+  worktree), mọi tệp `touch` sau khi giải nén, **target riêng**.
+- Bench: `tests/bench_rebuild.rs` (`rebuild_frame_bench`, như các lượt trước), **cộng p99**: trong cả hai bản sao (giống
+  hệt nhau, không commit) `run` trả thêm `percentile(&samples, 0.99)` và dòng in có `p99=`; lấy mẫu và đo giờ không đổi
+  (100 khung sau 10 khởi động, nên p99 là mẫu chậm thứ hai). Cùng lượt, bench rẻ hơn có sẵn của `main`:
+  `tests/bench_list_frames.rs` (U-LIST-MEASURE: khung không đổi, cuộn, dựng lại cây chỉ nhãn; 400 mẫu, có p99).
+- Lệnh mỗi lần chạy, trong gốc bản sao: `taskset -c 5 cargo test --release --locked -p macon-ui --test bench_rebuild --
+  --ignored --nocapture --test-threads=1 rebuild_frame_bench` (và `--test bench_list_frames ... bench_list_frames`). Mỗi
+  lượt remote-check: biên dịch cả hai bản (`--no-run`), chờ tải 1 phút < 0,30, rồi **24 vòng ABBA** của
+  `rebuild_frame_bench` (vòng chẵn A rồi B, vòng lẻ B rồi A) và 4 vòng ABBA của `bench_list_frames`. Chuỗi lệnh của lượt:
+  `uptime && bash bench.sh && uptime`; script ghi `/proc/loadavg` trước và sau **mỗi** lần chạy.
+- Tải do chính bench: bench chạy một luồng, chạy liền thì tải 1 phút tự tiến tới 1,0. Để tiêu chí "tải 1 phút < 1,0 suốt
+  lượt" đo được tải của máy chứ không phải của bench, sau mỗi lần chạy script nghỉ 1,2 lần thời gian chạy. Tiêu chí áp cho
+  phần đo (từ "bắt đầu đo" tới `uptime` cuối); bước biên dịch (`-j 8`) đẩy tải lên rồi được chờ tan trước khi đo.
+- Máy: home1, 28 lõi, Linux 5.15, không phiên người dùng nào (`0 users`).
+
+| Lượt | Giờ home1 | `uptime` đầu chuỗi (trước biên dịch) | Lúc bắt đầu đo | Tải 1 phút suốt phần đo (min … max, 113 mẫu) | `uptime` cuối | Dùng? |
+|---|---|---|---|---|---|---|
+| `ur2rb-bench1` | 23:12 → 23:56 | 1,72 / 1,98 / 1,56 (dư của lượt mutation vừa xong) | 0,28 / 2,27 / 2,05 | 0,19 … 0,81 | 0,28 / 0,43 / 0,61 | có |
+| `ur2rb-bench2` | 23:56 → 00:40 | 0,20 / 0,40 / 0,59 | 0,23 / 1,79 / 1,42 | 0,19 … 0,83 | 0,31 / 0,45 / 0,56 | có |
+
+Không lượt nào bị loại. Hai lượt chạy tuần tự (lượt 2 bắt đầu sau khi lượt 1 trả `REMOTE_EXIT=0`).
+
+`rebuild_frame_bench`, ms; "A so B" là trung vị qua các vòng của chênh **theo cặp** (A so với B trong cùng vòng); "dải"
+là chênh p50 thấp nhất và cao nhất của từng vòng.
+
+| Lượt | Tình huống | A p50 / p95 / p99 (trung vị) | B p50 / p95 / p99 (trung vị) | A so B, p50 / p95 / p99 | vòng A chậm hơn (p50) | vòng > +10 % (p50) | dải p50 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | Flat `rebuild_same` | 17,241 / 17,998 / 20,967 | 15,729 / 16,416 / 18,012 | **+9,6 / +11,6 / +12,6 %** | 24/24 | **1/24** | +0,9 … **+10,4 %** |
+| 1 | Keyed `rebuild_same` | 24,520 / 25,516 / 29,361 | 22,949 / 23,851 / 27,486 | +6,9 / +6,8 / +7,4 % | 24/24 | 0/24 | +4,9 … +7,4 % |
+| 1 | Flat `rebuild_churn` | 17,571 / 18,662 / 21,005 | 16,109 / 16,794 / 18,332 | +9,0 / +10,4 / +12,6 % | 24/24 | 2/24 | +7,7 … +10,4 % |
+| 1 | Keyed `rebuild_churn` | 24,563 / 25,508 / 29,100 | 23,014 / 24,098 / 27,630 | +6,7 / +5,4 / +5,4 % | 24/24 | 0/24 | +4,8 … +8,1 % |
+| 1 | Flat `paint` (chỉ vẽ) | 3,346 / 3,502 / 3,571 | 3,236 / 3,381 / 3,481 | +3,4 / +4,3 / +5,2 % | 22/24 | 0/24 | −0,4 … +8,5 % |
+| 1 | Keyed `paint` (chỉ vẽ) | 2,538 / 2,633 / 2,679 | 2,360 / 2,436 / 2,527 | +8,0 / +8,9 / +7,3 % | 24/24 | 1/24 | +4,5 … +10,2 % |
+| 2 | Flat `rebuild_same` | 17,246 / 17,912 / 20,626 | 15,742 / 16,266 / 16,714 | **+9,5 / +9,9 / +10,3 %** | 24/24 | 0/24 | +8,8 … +9,9 % |
+| 2 | Keyed `rebuild_same` | 24,547 / 25,557 / 29,259 | 22,968 / 23,880 / 27,634 | +6,9 / +7,1 / +5,1 % | 24/24 | 0/24 | +6,4 … +7,8 % |
+| 2 | Flat `rebuild_churn` | 17,514 / 18,767 / 20,983 | 16,193 / 16,842 / 17,518 | +8,6 / +11,3 / +10,4 % | 24/24 | 3/24 | +7,5 … +11,2 % |
+| 2 | Keyed `rebuild_churn` | 24,601 / 25,452 / 28,514 | 23,050 / 23,991 / 27,811 | +6,8 / +5,5 / +2,5 % | 24/24 | 0/24 | +6,3 … +7,3 % |
+| 2 | Flat `paint` (chỉ vẽ) | 3,345 / 3,471 / 3,573 | 3,238 / 3,370 / 3,427 | +3,1 / +2,9 / +2,8 % | 23/24 | 0/24 | +0,0 … +8,7 % |
+| 2 | Keyed `paint` (chỉ vẽ) | 2,538 / 2,608 / 2,681 | 2,413 / 2,492 / 2,537 | +5,8 / +5,7 / +7,1 % | 23/24 | 3/24 | −0,0 … +13,5 % |
+
+Gộp 48 vòng của hai lượt: Flat `rebuild_same` p50 / p95 / p99 trung vị **+9,5 / +10,6 / +11,6 %**, p50 > +10 % ở **1/48**
+vòng (lượt 1, vòng 8: +10,4 %), p95 > +10 % ở 25/48, p99 > +10 % ở 25/48; Keyed `rebuild_same` +6,9 / +6,8 / +6,7 %, p50
+> +10 % ở 0/48 (p95: 14/48, p99: 16/48). Chênh p50 từng vòng của Flat (lượt 1): +9,8 +9,5 +9,8 +9,6 +9,8 +0,9 +9,6 +9,5
+**+10,4** +9,7 +9,7 +9,3 +9,5 +9,8 +9,8 +9,3 +9,6 +9,5 +9,5 +9,5 +9,8 +9,7 +9,3 +9,5; (lượt 2): +9,9 +9,9 +9,3 +9,4 +9,4
++9,4 +9,5 +9,4 +9,5 +9,6 +9,4 +8,8 +9,9 +9,1 +9,8 +9,7 +9,3 +9,3 +9,3 +9,6 +9,8 +9,4 +9,6 +9,8. Máy yên nên chênh rất
+đều (dải 8,8–10,4 % trừ một vòng B chậm bất thường ở lượt 1): con số **là chi phí thật**, không phải nhiễu; các lượt cũ
+trên máy tải (+13,2 %, +17,4 %, +14,6 %) là nhiễu, nhưng chi phí thật nằm ngay dưới ngưỡng.
+
+`bench_list_frames` (4 vòng mỗi lượt, p50 / p95 / p99 trung vị theo cặp, A so B): lượt 1: không đổi +3,1 / +2,6 / +2,8 %
+(A 3,175 ms, B 3,080 ms), cuộn +1,8 / +2,1 / +1,1 % (69,5 / 68,4 ms), dựng lại cây chỉ nhãn +2,4 / +3,2 / +0,3 %
+(82,3 / 80,6 ms); lượt 2: +2,8 / +2,3 / +3,4 %, +0,2 / +1,2 / −0,9 %, +0,8 / +0,1 / −0,4 %. Không vòng nào > +10 %.
+
+#### Theo pha (lượt `ur2rb-ladder1`)
+
+Để biết phần chênh nằm ở đâu, một lượt riêng (00:40 → 01:01 giờ home1, tải 1 phút 0,29 … 0,68 suốt phần đo, 66 mẫu) đo
+bốn bản theo hình vuông Latin, 8 vòng (mỗi bản một lần mỗi vòng, vị trí đổi), cùng script, `taskset -c 5`, nghỉ giữa các
+lần chạy: A; **C** = A nhưng `classify(before, after)` trong `UiRuntime::apply` thay bằng `Invalidation::NONE` (cây không
+đổi nên `classify` vốn trả `NONE`: cùng kết quả, bớt đúng lời gọi); **P** = C và không thu hai danh sách `preorder` (mọi
+nút giữ đời nhận `NONE`); B. C và P chỉ có trong bản sao đo. Chênh là trung vị theo vòng của hiệu p50 (ms):
+
+| Tình huống | A − B (tổng) | A − C: `classify` | C − P: hai lượt `preorder` | P − B: phần còn lại của U-R2 |
+|---|---:|---:|---:|---:|
+| Flat `rebuild_same` (B 15,764 ms) | +1,467 (+9,2 %) | +0,467 (32 %) | +0,380 (26 %) | +0,621 (42 %) |
+| Keyed `rebuild_same` (B 22,955 ms) | +1,611 (+6,9 %) | +0,622 (39 %) | +0,281 (17 %) | +0,671 (42 %) |
+| Flat `paint` (chỉ vẽ, B 3,243 ms) | +0,165 | (+0,075) | (+0,098) | (+0,090) |
+| Keyed `paint` (chỉ vẽ, B 2,353 ms) | +0,186 | (+0,014) | (−0,114) | (+0,276) |
+
+Khung chỉ vẽ không đi qua `apply`, nên A, C, P **cùng mã** ở đó: hiệu giữa chúng (trong ngoặc, tới ±0,11 ms) là nhiễu do
+bố trí mã của từng bản build; mỗi ô của hàng dựng lại có sai số cỡ đó. Cùng lượt, `invalidation::tests::classify_cost_bench`
+(bản A, `--release`, lõi 5): `classify` cây không đổi 58,1 ns/nút (phẳng, 10.000 nút) và 63,6 ns/nút (hàng, 9.997 cặp),
+tức 0,58 và 0,64 ms mỗi lần dựng lại, khớp A − C (0,47 và 0,62 ms).
+
+Đọc số (Flat, nơi sát ngưỡng): ~1,47 ms thêm mỗi khung dựng lại = **`classify` ~0,47 ms** (gọi trên 10.000 cặp, ~47 ns
+mỗi cặp trong đường ống) + **hai lượt `preorder` ~0,38 ms** (duyệt cây cũ và cây mới, cấp hai `Vec` 10.000 con trỏ cộng
+ngăn xếp duyệt) + **~0,62 ms còn lại**. Phần còn lại có ~0,1–0,17 ms chung với khung chỉ vẽ (A − B của `paint`: chốt bit
+`seal_frame_bits` so `WidgetState` với mốc ở mọi nút và đếm bit), phần kia chỉ ở khung dựng lại; lượt này **không tách
+tiếp** được nó. Ứng viên (chưa đo riêng): `Node` lớn hơn (thêm `pos`, `bits`, `bits_frame`, `painted: WidgetState`,
+`queued`) làm mọi lượt duyệt arena của đường dựng lại (`apply`, gán `pos`, `mark`) đụng nhiều bộ nhớ hơn, và `mark` mỗi nút.
+
+#### Đề xuất sửa (chưa làm; ngân sách không nới)
+
+1. **Bỏ hai lượt `preorder` trên đường dựng lại** (~0,3–0,4 ms, ~2–2,5 điểm phần trăm): so cây cũ và cây mới bằng một
+   lượt duyệt **song song** theo thứ tự duyệt trước khi cấu trúc khớp (cùng số nút, cùng loại ở từng vị trí, điều `apply`
+   đã kiểm), không thu danh sách; chỉ rơi về đường hiện tại khi lệch. Hoặc để `ResolvedTree::resolve` ghi phần tử của
+   cây **mới** trong lượt duyệt nó vốn có, chỉ khi có cây cũ (đường dựng lại; đường layout lại do cuộn không trả giá này,
+   giữ được kết luận Codex u-r2-r1 #4). Ước lượng sau sửa: Flat ~+7 %.
+2. **Giảm giá `classify` cho nút không đổi** (~0,47 ms): so trường rẻ, hay đổi nhất trước (chữ, khoá) và thoát sớm khi
+   khác; với cây không đổi vẫn phải so hết, nên mức lợi phải đo bằng `classify_cost_bench` trước khi làm.
+3. **Phần còn lại** (~0,5–0,6 ms): đo riêng trước (một biến thể bản sao bỏ `seal_frame_bits`, một biến thể chuyển
+   `painted` ra bảng bên cạnh để `Node` nhỏ lại); nếu đúng là cỡ `Node`, giữ bản chụp `painted` ngoài `Node` (chỉ cho nút
+   có state khác mặc định) hay thay so bản chụp bằng cờ do setter bật (H5, đã ghi là việc của U-R3).
+
+Đề xuất 1 một mình đủ đưa Flat xuống dưới ngưỡng với biên ~3 điểm; cần một lượt đo lại cùng cách sau khi sửa. Quyết định
+làm ở U-R2 hay đầu U-R3 là của PM.
+
 ## Chưa kiểm / giới hạn
 
 - **Bit chưa được dùng** để bỏ việc (U-R3); chưa có lan truyền (QĐ-3): con dời chỗ vì cha, anh em hay cuộn không có bit
@@ -489,7 +595,8 @@ Cách đo lại (máy không có tiến trình nặng khác; ghi `cat /proc/load
   có bit (Codex u-r2-r1 #2) nhưng chỉ có ca tính tay, chưa vào fuzz; khung vùng của ô nhiều dòng có fuzz riêng (u-r2-ta).
 - Mô hình thứ tự phát (`paint_order`) chỉ mô tả các phần có trong cây thử (thân, thanh cuộn, vòng focus); widget có thứ
   tự riêng (`modal` phủ, canvas) chưa được mô hình.
-- Số đo trên máy dùng chung tải cao (xem trên); chưa có máy yên để định lượng chi phí riêng của phân loại trong đường ống.
+- Số đo cũ trên máy dùng chung tải cao (xem trên); lượt máy yên (2026-12-15) định lượng được chi phí theo pha ("Theo
+  pha"), trừ ~0,5 ms "phần còn lại" chỉ ở khung dựng lại, chưa tách.
 - Lượt so state ở khung chỉ vẽ (O(N)) chưa đo riêng.
 - Bit môi trường của painter (tỉ lệ, thế hệ chữ khác layout đã áp) là `PAINT` toàn cây, siêu tập. Từ vòng u-r2-r4,
   oracle chạy được ở khung lỗi dựng (`capture_with`: khung dự phòng là danh sách đã tới host) cho viewport bị từ chối
@@ -513,11 +620,14 @@ Cách đo lại (máy không có tiến trình nặng khác; ghi `cat /proc/load
   (xanh cả ba).
 - Fuzz chỉ có 2 khung trở về sau viewport bị từ chối mà hình học đổi (2.734 khung): ca của Codex u-r2-r4 #1 được chặn chủ
   yếu bởi ca tính tay `a_frame_drawn_from_a_stale_layout…`; fuzz vẫn giết M28.
-- **Ngân sách `rebuild_same` ≤ +10% CHƯA chứng minh** (PM giữ quyết định, Codex u-r2-r4 #2): 3/12 vòng vượt ngưỡng
-  (+13,2%, +17,4%, +14,6%) trên máy dùng chung (home1, tải 8–15); U-R2 **không** tuyên bố đạt. Đo lại trên máy rảnh là
-  **điều kiện MỞ của U-R3** (issue macon-ui #36; lệnh và commit cơ sở ở "Nợ: đo lại ngân sách trên máy rảnh"). U-R2 không
-  đổi hành vi dựng/vẽ (bit chỉ được lưu, chưa dùng để bỏ việc), nên rủi ro là chi phí phân loại. Ngoại lệ merge khi ngân
-  sách chưa chứng minh do chủ dự án quyết. Vòng u-r2-r4 không đo lại và không sửa mã vì mục này.
+- **Ngân sách `rebuild_same` ≤ +10% CHƯA chứng minh** (PM giữ quyết định, Codex u-r2-r4 #2). Đo lại trên máy yên
+  (2026-12-15, hai lượt sạch, tải 1 phút ≤ 0,83 suốt phần đo, 48 vòng ABBA): Flat p50 trung vị **+9,5 %**, **1/48 vòng
+  +10,4 %**; Keyed +6,9 %, 0/48. Theo tiêu chí "mọi vòng" vẫn chưa đạt, và Flat chỉ cách ngưỡng 0,1–1,2 điểm ở 46/48
+  vòng (chi phí thật, không phải nhiễu). U-R2 **không** tuyên bố đạt. Phân tích theo pha và đề xuất sửa (bỏ hai lượt
+  `preorder`, ~0,3–0,4 ms) ở "Đo lại trên máy yên (2026-12-15)". Lượt cũ trên máy tải: 3/12 vòng vượt (+13,2 %,
+  +17,4 %, +14,6 %), là nhiễu. U-R2 không đổi hành vi dựng/vẽ (bit chỉ được lưu, chưa dùng để bỏ việc), nên rủi ro là
+  chi phí phân loại. Ngân sách được chứng minh vẫn là **điều kiện MỞ của U-R3** (issue macon-ui #36); ngoại lệ merge
+  khi ngân sách chưa chứng minh do chủ dự án quyết. Vòng u-r2-r4 không đo lại và không sửa mã vì mục này.
 - Phụ thuộc vẽ của focus cửa sổ (Codex u-r2-r3 #1) đánh dấu **mọi** canvas theo tag (siêu tập: canvas có painter không
   đọc `window_focused` cũng nhận `PAINT`); chưa có cách biết painter nào đọc trường đó.
 - `TextArea` (u-r2-ta): fuzz ô nhiều dòng không sinh IME (preedit), nhấn/kéo chuột, chọn bằng Shift, dán, `max_bytes`,
@@ -539,3 +649,12 @@ Cách đo lại (máy không có tiến trình nặng khác; ghi `cat /proc/load
   examples, `cargo test --workspace`, không skip) chạy trên `cb12179` và trên commit cuối (chỉ khác ghi chú này); mutation
   trên mã của `d38fa78` (giống mã của hai commit đó). Hai commit mã trung gian (`e0a9f90`, `7a32bd4`) không được biên dịch
   riêng.
+- Merge `main` (`67f38c7`: U-LIST-MEASURE, UI-CODEMAP) vào nhánh (`b764550`, 2026-12-15): xung đột duy nhất ở
+  `app.rs` (`measure_list_rows`/`row_texts` của `main` cạnh tài liệu `commit_text_frames` của U-R2), giữ cả hai;
+  `docs/CODEMAP.*` sinh lại. Lỗi merge ngữ nghĩa tìm thấy khi đọc diff: `UiApp::paint_trace` (`cfg(test)`, vết vẽ của
+  oracle) dựng `PaintInput` riêng, thiếu `with_row_texts` mà `paint_tree` của `main` có, nên vết của cây có `ListView`
+  khác danh sách đã vẽ; sửa ở `25be8d3` cùng test `the_paint_trace_of_a_list_matches_the_drawn_frame` (đỏ trước khi sửa,
+  xanh sau). Fuzz và cây thử của oracle không có `ListView`, nên các test U-R2 có sẵn không bắt được lỗi này. Gate đầy đủ
+  (fmt, clippy, rustdoc `-D warnings`, `check_boundaries.py`, build examples, `cargo test --workspace`, unittest
+  `tools`, `generate_codemap.py --check`, không skip) chạy trên `b46a6c0` và trên `25be8d3`; 47 mutation (mẫu N09 sửa theo
+  dòng `with_row_texts` mới) chạy trên cả hai: 46 bị giết, M30 sống (tương đương, như trước).
