@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 21 module cấp cao, 41 tệp nguồn, 10 widget, 7 seam (trait), 422 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 21 module cấp cao, 41 tệp nguồn, 10 widget, 7 seam (trait), 423 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -371,16 +371,16 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Hợp đồng Invalidation của retained UI (experimental; ADR 0017 QĐ-1, QĐ-2, QĐ-3 phần quy tắc, QĐ-6).
 - Tệp: `src/invalidation.rs`
 - API (mục `pub` cấp tệp gốc `src/invalidation.rs`):
-  - struct: `Invalidation` L212, `InvalidationCounts` L303
+  - struct: `Invalidation` L215, `InvalidationCounts` L306
 - Phương thức (`impl Type`):
-  - `Invalidation` (`src/invalidation.rs:214`): `union` L229, `contains` L235, `intersects` L241, `is_empty` L247
+  - `Invalidation` (`src/invalidation.rs:217`): `union` L232, `contains` L238, `intersects` L244, `is_empty` L250
 - `impl Trait for Type`:
-  - `BitOr for Invalidation` (`src/invalidation.rs:252`): `bitor`
-  - `BitOrAssign for Invalidation` (`src/invalidation.rs:260`): `bitor_assign`
-  - `fmt::Debug for Invalidation` (`src/invalidation.rs:266`): `fmt`
+  - `BitOr for Invalidation` (`src/invalidation.rs:255`): `bitor`
+  - `BitOrAssign for Invalidation` (`src/invalidation.rs:263`): `bitor_assign`
+  - `fmt::Debug for Invalidation` (`src/invalidation.rs:269`): `fmt`
 - Phụ thuộc: `components`, `layouts`, `runtime`, `widgets`
 - Được dùng bởi: `app`, `runtime`
-- Test đơn vị trong module (`#[test]`): 21
+- Test đơn vị trong module (`#[test]`): 22
 - Test tích hợp (`tests/`):
   - `invalidation_counts.rs` (theo tên; 1 test)
 

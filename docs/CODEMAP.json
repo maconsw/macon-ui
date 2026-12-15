@@ -2819,7 +2819,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 212,
+          "line": 215,
           "name": "Invalidation",
           "path": "src/invalidation.rs",
           "vis": "pub"
@@ -2827,7 +2827,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 303,
+          "line": 306,
           "name": "InvalidationCounts",
           "path": "src/invalidation.rs",
           "vis": "pub"
@@ -2846,36 +2846,36 @@
           "declared": true,
           "doc": "Hợp đồng Invalidation của retained UI (experimental; ADR 0017 QĐ-1, QĐ-2, QĐ-3 phần quy tắc, QĐ-6).",
           "path": "src/invalidation.rs",
-          "tests": 21
+          "tests": 22
         }
       ],
       "methods": [
         {
           "class": "production",
           "impl": "inherent",
-          "line": 214,
+          "line": 217,
           "methods": [
             {
               "class": "production",
-              "line": 229,
+              "line": 232,
               "name": "union",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 235,
+              "line": 238,
               "name": "contains",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 241,
+              "line": 244,
               "name": "intersects",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 247,
+              "line": 250,
               "name": "is_empty",
               "vis": "pub"
             }
@@ -2887,11 +2887,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 252,
+          "line": 255,
           "methods": [
             {
               "class": "production",
-              "line": 255,
+              "line": 258,
               "name": "bitor",
               "vis": ""
             }
@@ -2903,11 +2903,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 260,
+          "line": 263,
           "methods": [
             {
               "class": "production",
-              "line": 261,
+              "line": 264,
               "name": "bitor_assign",
               "vis": ""
             }
@@ -2919,11 +2919,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 266,
+          "line": 269,
           "methods": [
             {
               "class": "production",
-              "line": 268,
+              "line": 271,
               "name": "fmt",
               "vis": ""
             }
@@ -2944,7 +2944,7 @@
             "tests": 1
           }
         ],
-        "unit": 21
+        "unit": 22
       },
       "used_by": [
         "app",
@@ -8107,7 +8107,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 422,
+  "src_tests": 423,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
