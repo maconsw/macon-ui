@@ -1824,7 +1824,7 @@ where
     /// runtime, bản sao chỉ thay bản cũ khi mọi bước đã thành công. Kết quả ngoài phải giống hệt [`rebuild`](Self::rebuild).
     ///
     /// **Giới hạn**: oracle này chỉ khác đường mới ở **thứ tự kiểm/áp và cách giao dịch** (sao chép rồi thay, so với kiểm
-    /// trước rồi áp). Nó vẫn gọi `UiRuntime::reconcile` hiện tại (bản dùng arena) và dùng chung `build_frame`,
+    /// trước rồi áp). Nó vẫn gọi `UiRuntime::reconcile_from` hiện tại (bản dùng arena) và dùng chung `build_frame`,
     /// `layout_resolved` với đường mới, nên **không** phát hiện lỗi chung của các phần đó. Thuật toán `reconcile` được
     /// kiểm riêng với mô hình `Legacy` (bản chép thuật toán cũ, `retained_model`); bố cục được kiểm với kết quả tính tay
     /// trong `tests/rebuild_layout.rs`.
@@ -1879,8 +1879,12 @@ where
     }
 
     /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn đổi
-    /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab. Lỗi (không thể xảy ra với
-    /// cây đã dựng được, vì đầu vào layout không đổi) giữ nguyên khung trước.
+    /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab.
+    ///
+    /// Đầu vào là viewport, tỉ lệ và bản đo **hiện tại**, không phải của layout đang giữ: sau một lần dựng bị từ chối
+    /// (`Resized` hỏng, hay `view` hỏng sau một `Resized` hoặc đổi font) chúng có thể chưa từng được áp. Viewport hay tỉ lệ
+    /// không hợp lệ thì trả `UiError::Layout`, giữ nguyên khung trước và yêu cầu layout lại; hợp lệ thì áp đầu vào mới trên
+    /// cây đã dựng. Trùng khoá thì không xảy ra: cây này đã qua kiểm khi dựng.
     fn relayout(&mut self, host: &mut dyn UiHost) -> Result<(), UiError> {
         let Some(tree) = &self.tree else {
             self.runtime.clear_relayout();
