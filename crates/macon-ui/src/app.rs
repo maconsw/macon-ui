@@ -36,7 +36,6 @@ use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::TextStyle;
 use crate::id::WidgetId;
 use crate::invalidation::{EnvChange, FRESH, Invalidation, InvalidationCounts, classify_env};
-use crate::keyboard::{FocusIndex, PendingFocus};
 use crate::layouts::{
     CheckedLayoutInput, LayoutError, LayoutInput, LayoutTree, TextMeasure, check_layout_input,
     layout_resolved,
@@ -56,37 +55,11 @@ use crate::widgets::text_input::{
 };
 
 pub use crate::host::UiHost;
+pub use crate::runtime::cx::UiCx;
 
 // ---------------------------------------------------------------------------------------------
 // UiCx
 // ---------------------------------------------------------------------------------------------
-
-/// Experimental: Ngữ cảnh mà [`Ui`] nhận ở `on_message`, `on_key` và `on_platform_event`: hẹn giờ, đánh thức
-/// từ luồng nền, thoát, vùng IME, focus. Chỉ `UiApp` dựng được (trường riêng tư).
-///
-/// Hẹn giờ tạo qua `UiCx` là hẹn giờ **của app**: đến hạn thì app nhận `PlatformEvent::Timer(id)` ở
-/// `on_platform_event`. Hẹn giờ nội bộ của UI (như nhận diện nhấp đúp ở U6) không bao giờ tới app.
-pub struct UiCx<'a> {
-    host: &'a mut dyn UiHost,
-    dirty: &'a mut bool,
-    ime_area: &'a mut Option<Rect>,
-    viewport: Size,
-    scale_factor: f32,
-    runtime: &'a mut UiRuntime,
-    focus: &'a FocusIndex,
-    /// Yêu cầu focus đang chờ: chủ là máy trạng thái bàn phím (`crate::keyboard`), `UiCx` chỉ mượn.
-    pending_focus: &'a mut PendingFocus,
-    target: Option<&'a WidgetId>,
-}
-
-impl fmt::Debug for UiCx<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("UiCx")
-            .field("viewport", &self.viewport)
-            .field("scale_factor", &self.scale_factor)
-            .finish_non_exhaustive()
-    }
-}
 
 impl UiCx<'_> {
     /// Experimental: Đánh dấu `view` phải dựng lại và xin một khung. Nhiều lần gọi trong cùng một sự kiện

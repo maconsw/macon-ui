@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 23 module cấp cao, 44 tệp nguồn, 10 widget, 7 seam (trait), 426 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 23 module cấp cao, 45 tệp nguồn, 10 widget, 7 seam (trait), 426 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -104,15 +104,15 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1652`), `RetiredTimers` (`src/widgets/canvas.rs:523`), `NoTimers` (`src/widgets/canvas.rs:536`)
 - `RowHost` (`widgets`, `src/widgets/list.rs:630`, `pub(crate)`)
   - `fn`: `caret_stops` L632, `text_width` L634
-  - Cài đặt: `HostRows` (`src/app.rs:484`)
+  - Cài đặt: `HostRows` (`src/app.rs:457`)
 - `RowMeasure` (`widgets`, `src/widgets/list.rs:1018`, `pub(crate)`)
   - `fn`: `with_stops` L1020, `run_width` L1029, `head_width` L1033
   - Cài đặt: `Measuring` (`src/widgets/list.rs:1043`), `Reading` (`src/widgets/list.rs:1067`)
 - `TextMeasure` (`host`, `src/host.rs:20`, `pub`)
   - `fn`: `measure` L22
-  - Cài đặt: `HostMeasure` (`src/app.rs:450`), `Context` (`src/host.rs:133`), `UiHost + '_` (`src/host.rs:141`), `TextSystem` (`src/host.rs:147`), `FixedAdvanceMeasure` (`src/layouts.rs:96`), `FakeHost` (`src/testing/host.rs:218`)
-- `Ui` (`runtime`, `src/runtime.rs:345`, `pub`)
-  - `fn`: `update` L350, `view` L353, `theme` L356, `on_message` L361, `on_key` L377, `on_platform_event` L393
+  - Cài đặt: `HostMeasure` (`src/app.rs:423`), `Context` (`src/host.rs:133`), `UiHost + '_` (`src/host.rs:141`), `TextSystem` (`src/host.rs:147`), `FixedAdvanceMeasure` (`src/layouts.rs:96`), `FakeHost` (`src/testing/host.rs:218`)
+- `Ui` (`runtime`, `src/runtime.rs:347`, `pub`)
+  - `fn`: `update` L352, `view` L355, `theme` L358, `on_message` L363, `on_key` L379, `on_platform_event` L395
   - Cài đặt: `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:417`) (test-only), `Flaky` (`src/invalidation_model.rs:1854`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2326`) (test-only), `Field` (`src/invalidation_model.rs:2404`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2514`) (test-only), `Note` (`src/invalidation_model.rs:2644`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:363`) (test-only)
 - `UiHost` (`host`, `src/host.rs:45`, `pub`)
   - `fn`: `measure_text` L47, `request_redraw` L49, `request_redraw_after` L51, `set_timer_after` L53, `cancel_timer` L61, `set_redraw_mode` L63, `draw` L65, `set_cursor` L67, `set_ime_cursor_area` L70, `proxy` L72, `exit` L74, `text_generation` L81, `caret_metrics` L89
@@ -126,26 +126,25 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/app.rs` [7 test]: (gốc module, mô tả ở trên)
   - `src/app/timer_model.rs` (test-only) [2 test]: Mô hình ngẫu nhiên của hẹn giờ nội bộ (Codex u8b-r9 #1): đóng lớp lỗi "huỷ hẹn nội bộ không được xác nhận rồi `Timer` của nó lọt tới app" bằng **một** mô hình tham chiếu, thay vì từng ví dụ.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
-  - struct: `UiApp` L626, `UiCx` L69, `UiFrameStats` L322
-  - enum: `UiError` L257
-  - fn: `run` L1849
-  - `pub use`: `UiHost` L58
+  - struct: `UiApp` L599, `UiFrameStats` L295
+  - enum: `UiError` L230
+  - fn: `run` L1822
+  - `pub use`: `UiCx` L58, `UiHost` L57
 - Phương thức (`impl Type`):
-  - `UiCx` (`src/app.rs:91`): `request_redraw` L94, `request_redraw_after` L101, `set_timer_after` L107, `cancel_timer` L112, `invalidate` L117, `proxy` L122, `exit` L127, `scale_factor` L132, `viewport` L137, `focused` L145, `event_target` L155, `focus` L176, `focus_next` L198, `focus_prev` L203, `scroll_into_view` L227, `blur` L235, `set_ime_cursor_area` L244
-  - `UiApp` (`src/app.rs:717`): `new` L723, `with_draw` L764, `with_focus_escape` L773, `app` L779, `app_mut` L785, `into_app` L814, `runtime` L819, `layout` L824, `click_count` L830, `interactive_ids` L838, `view_count` L850, `frame_stats` L856, `last_error` L892, `settle_error` L900, `handle` L906, `post` L1224
+  - `UiCx` (`src/app.rs:64`): `request_redraw` L67, `request_redraw_after` L74, `set_timer_after` L80, `cancel_timer` L85, `invalidate` L90, `proxy` L95, `exit` L100, `scale_factor` L105, `viewport` L110, `focused` L118, `event_target` L128, `focus` L149, `focus_next` L171, `focus_prev` L176, `scroll_into_view` L200, `blur` L208, `set_ime_cursor_area` L217
+  - `UiApp` (`src/app.rs:690`): `new` L696, `with_draw` L737, `with_focus_escape` L746, `app` L752, `app_mut` L758, `into_app` L787, `runtime` L792, `layout` L797, `click_count` L803, `interactive_ids` L811, `view_count` L823, `frame_stats` L829, `last_error` L865, `settle_error` L873, `handle` L879, `post` L1197
 - `impl Trait for Type`:
-  - `fmt::Debug for UiCx` (`src/app.rs:82`): `fmt`
-  - `fmt::Display for UiError` (`src/app.rs:273`): `fmt`
-  - `std::error::Error for UiError` (`src/app.rs:288`): `source`
-  - `From<ReconcileError> for UiError` (`src/app.rs:299`): `from`
-  - `From<LayoutError> for UiError` (`src/app.rs:305`): `from`
-  - `From<PaintError> for UiError` (`src/app.rs:311`): `from`
-  - `TextMeasure for HostMeasure` (`src/app.rs:450`): `measure`
-  - `list::RowHost for HostRows` (`src/app.rs:484`): `caret_stops`, `text_width`
-  - `fmt::Debug for UiApp` (`src/app.rs:703`): `fmt`
-  - `App for UiApp` (`src/app.rs:1837`): `event`
-- Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `keyboard`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widgets`
-- Được dùng bởi: `runtime`, `testing`
+  - `fmt::Display for UiError` (`src/app.rs:246`): `fmt`
+  - `std::error::Error for UiError` (`src/app.rs:261`): `source`
+  - `From<ReconcileError> for UiError` (`src/app.rs:272`): `from`
+  - `From<LayoutError> for UiError` (`src/app.rs:278`): `from`
+  - `From<PaintError> for UiError` (`src/app.rs:284`): `from`
+  - `TextMeasure for HostMeasure` (`src/app.rs:423`): `measure`
+  - `list::RowHost for HostRows` (`src/app.rs:457`): `caret_stops`, `text_width`
+  - `fmt::Debug for UiApp` (`src/app.rs:676`): `fmt`
+  - `App for UiApp` (`src/app.rs:1810`): `event`
+- Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widgets`
+- Được dùng bởi: `testing`
 - Test đơn vị trong module (`#[test]`): 9
 - Test tích hợp (`tests/`):
   - `app.rs` (theo tên; 31 test)
@@ -312,7 +311,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TextMeasure for UiHost + '_` (`src/host.rs:141`): `measure`
   - `TextMeasure for TextSystem` (`src/host.rs:147`): `measure`
 - Phụ thuộc: (không module nào trong crate)
-- Được dùng bởi: `app`, `dispatch`, `icons`, `layouts`, `widgets`
+- Được dùng bởi: `app`, `dispatch`, `icons`, `layouts`, `runtime`, `widgets`
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
 
@@ -430,7 +429,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Keyboard` (`src/keyboard.rs:185`): `pressed` L201, `route_of` L228, `repeated` L235, `released` L251, `take_text` L268, `expire_text` L273, `frame_committed` L283, `window_focus_lost` L300
   - `FocusIndex` (`src/keyboard.rs:336`): `contains` L337, `step` L343, `skip_subtree` L359
 - Phụ thuộc: `id`
-- Được dùng bởi: `app`, `dispatch`
+- Được dùng bởi: `dispatch`, `runtime`
 - Test đơn vị trong module (`#[test]`): 16
 - Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
 
@@ -577,20 +576,23 @@ Không thiếu `//!` trong các tệp được kiểm.
 
 - Hiển thị: `pub mod`
 - Trách nhiệm: Lõi runtime của UI (experimental).
-- Tệp: `src/runtime.rs`
+- Tệp:
+  - `src/runtime.rs` [38 test]: (gốc module, mô tả ở trên)
+  - `src/runtime/cx.rs`: Định nghĩa [`UiCx`]: ngữ cảnh mà trait [`Ui`](crate::runtime::Ui) nhận trong chữ ký, nên kiểu khai báo ở đây; các phương thức của nó cài ở `crate::app` (chúng gọi `dispatch`). `runtime` không gọi phương thức nào của nó.
 - API (mục `pub` cấp tệp gốc `src/runtime.rs`):
-  - struct: `KeyPress` L316, `ReconcileReport` L402, `ResolvedWidget` L67, `UiRuntime` L473, `WidgetState` L272
-  - enum: `EventFlow` L306, `ReconcileError` L43
-  - trait: `Ui` L345
-  - fn: `resolve_ids` L81
+  - struct: `KeyPress` L318, `ReconcileReport` L404, `ResolvedWidget` L69, `UiRuntime` L475, `WidgetState` L274
+  - enum: `EventFlow` L308, `ReconcileError` L45
+  - trait: `Ui` L347
+  - fn: `resolve_ids` L83
 - Phương thức (`impl Type`):
-  - `KeyPress` (`src/runtime.rs:325`): `new` L327
-  - `UiRuntime` (`src/runtime.rs:536`): `new` L538, `reconcile` L549, `len` L1040, `is_empty` L1045, `contains` L1050, `state` L1055, `state_mut` L1060, `capture` L1065, `capture_mut` L1070, `focused` L1100, `hovered` L1105, `scroll_offset` L1154
+  - `KeyPress` (`src/runtime.rs:327`): `new` L329
+  - `UiRuntime` (`src/runtime.rs:538`): `new` L540, `reconcile` L551, `len` L1042, `is_empty` L1047, `contains` L1052, `state` L1057, `state_mut` L1062, `capture` L1067, `capture_mut` L1072, `focused` L1102, `hovered` L1107, `scroll_offset` L1156
 - `impl Trait for Type`:
-  - `fmt::Display for ReconcileError` (`src/runtime.rs:53`): `fmt`
-  - `std::error::Error for ReconcileError` (`src/runtime.rs:63`): (không có `fn`)
-  - `Iterator for Preorder` (`src/runtime.rs:192`): `next`
-- Phụ thuộc: `app`, `capture`, `components`, `id`, `invalidation`, `retained`, `text_edit`, `themes`, `widgets`
+  - `fmt::Display for ReconcileError` (`src/runtime.rs:55`): `fmt`
+  - `std::error::Error for ReconcileError` (`src/runtime.rs:65`): (không có `fn`)
+  - `Iterator for Preorder` (`src/runtime.rs:194`): `next`
+  - `fmt::Debug for UiCx` (`src/runtime/cx.rs:32`): `fmt`
+- Phụ thuộc: `capture`, `components`, `host`, `id`, `invalidation`, `keyboard`, `retained`, `text_edit`, `themes`, `widgets`
 - Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `testing`, `widgets`
 - Test đơn vị trong module (`#[test]`): 38
 - Test tích hợp (`tests/`):
