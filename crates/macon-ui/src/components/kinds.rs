@@ -3,3 +3,4 @@
 //! đường dẫn công khai của nó.
 
 pub(crate) mod modal;
+pub(crate) mod text_input;

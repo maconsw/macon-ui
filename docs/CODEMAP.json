@@ -929,6 +929,7 @@
         "unit": 0
       },
       "used_by": [
+        "components",
         "widgets"
       ],
       "visibility": "pub"
@@ -1138,8 +1139,10 @@
         }
       ],
       "depends_on": [
+        "callback",
         "id",
         "layout_types",
+        "text_edit",
         "themes",
         "widgets"
       ],
@@ -1164,6 +1167,13 @@
           "declared": true,
           "doc": "[`Placement`]: vị trí nội dung của `Modal`, dữ liệu của `ElementKind::Modal`. Đường dẫn công khai là `macon_ui::widgets::modal::Placement`.",
           "path": "src/components/kinds/modal.rs",
+          "tests": 0
+        },
+        {
+          "class": "production",
+          "declared": true,
+          "doc": "[`TextInput`]: mô tả của ô nhập một dòng, dữ liệu của `ElementKind::TextInput`. Đường dẫn công khai là `macon_ui::widgets::text_input::TextInput`.",
+          "path": "src/components/kinds/text_input.rs",
           "tests": 0
         }
       ],
@@ -1467,6 +1477,52 @@
           "path": "src/components.rs",
           "trait": null,
           "type": "Element"
+        },
+        {
+          "class": "production",
+          "impl": "inherent",
+          "line": 22,
+          "methods": [
+            {
+              "class": "production",
+              "line": 26,
+              "name": "new",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 46,
+              "name": "placeholder",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 58,
+              "name": "on_submit",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 66,
+              "name": "on_cancel",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 74,
+              "name": "max_len",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 80,
+              "name": "value",
+              "vis": "pub"
+            }
+          ],
+          "path": "src/components/kinds/text_input.rs",
+          "trait": null,
+          "type": "TextInput"
         }
       ],
       "name": "components",
@@ -6549,6 +6605,7 @@
         "unit": 15
       },
       "used_by": [
+        "components",
         "dispatch",
         "runtime",
         "widgets"
@@ -7874,57 +7931,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 113,
+          "line": 98,
           "methods": [
             {
               "class": "production",
-              "line": 117,
-              "name": "new",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 137,
-              "name": "placeholder",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 149,
-              "name": "on_submit",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 157,
-              "name": "on_cancel",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 165,
-              "name": "max_len",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 171,
-              "name": "value",
-              "vis": "pub"
-            }
-          ],
-          "path": "src/widgets/text_input.rs",
-          "trait": null,
-          "type": "TextInput"
-        },
-        {
-          "class": "production",
-          "impl": "inherent",
-          "line": 234,
-          "methods": [
-            {
-              "class": "production",
-              "line": 240,
+              "line": 104,
               "name": "text_input",
               "vis": "pub"
             }
@@ -8128,11 +8139,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 429,
+          "line": 293,
           "methods": [
             {
               "class": "production",
-              "line": 430,
+              "line": 294,
               "name": "caret_positions",
               "vis": ""
             }
@@ -8144,11 +8155,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 557,
+          "line": 421,
           "methods": [
             {
               "class": "production",
-              "line": 558,
+              "line": 422,
               "name": "caret_positions",
               "vis": ""
             }
@@ -8160,11 +8171,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1396,
+          "line": 1260,
           "methods": [
             {
               "class": "production",
-              "line": 1397,
+              "line": 1261,
               "name": "default",
               "vis": ""
             }
@@ -8343,13 +8354,13 @@
         },
         {
           "class": "production",
-          "line": 429,
+          "line": 293,
           "path": "src/widgets/text_input.rs",
           "type": "MeasureCaret"
         },
         {
           "class": "production",
-          "line": 557,
+          "line": 421,
           "path": "src/widgets/text_input.rs",
           "type": "CachedMeasureCaret"
         },
@@ -10115,24 +10126,24 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 427,
+          "line": 291,
           "name": "MeasureCaret",
           "path": "src/widgets/text_input.rs",
           "vis": "pub"
         },
         {
           "class": "production",
-          "kind": "struct",
-          "line": 104,
-          "name": "TextInput",
+          "kind": "use",
+          "line": 91,
+          "name": "CaretMetrics",
           "path": "src/widgets/text_input.rs",
           "vis": "pub"
         },
         {
           "class": "production",
           "kind": "use",
-          "line": 94,
-          "name": "CaretMetrics",
+          "line": 90,
+          "name": "TextInput",
           "path": "src/widgets/text_input.rs",
           "vis": "pub"
         }
@@ -10158,57 +10169,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 113,
+          "line": 98,
           "methods": [
             {
               "class": "production",
-              "line": 117,
-              "name": "new",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 137,
-              "name": "placeholder",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 149,
-              "name": "on_submit",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 157,
-              "name": "on_cancel",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 165,
-              "name": "max_len",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 171,
-              "name": "value",
-              "vis": "pub"
-            }
-          ],
-          "path": "src/widgets/text_input.rs",
-          "trait": null,
-          "type": "TextInput"
-        },
-        {
-          "class": "production",
-          "impl": "inherent",
-          "line": 234,
-          "methods": [
-            {
-              "class": "production",
-              "line": 240,
+              "line": 104,
               "name": "text_input",
               "vis": "pub"
             }
@@ -10220,11 +10185,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 429,
+          "line": 293,
           "methods": [
             {
               "class": "production",
-              "line": 430,
+              "line": 294,
               "name": "caret_positions",
               "vis": ""
             }
@@ -10236,11 +10201,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 557,
+          "line": 421,
           "methods": [
             {
               "class": "production",
-              "line": 558,
+              "line": 422,
               "name": "caret_positions",
               "vis": ""
             }
@@ -10252,11 +10217,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1396,
+          "line": 1260,
           "methods": [
             {
               "class": "production",
-              "line": 1397,
+              "line": 1261,
               "name": "default",
               "vis": ""
             }
