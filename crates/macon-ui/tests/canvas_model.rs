@@ -771,7 +771,7 @@ enum Step {
     Advance,
     Reset(usize),
     Toggle(usize),
-    /// Vỏ đổi loại trong một khung lỗi layout (viewport NaN), rồi khung hợp lệ: bản clone của runtime bị bỏ.
+    /// Vỏ đổi loại trong một khung lỗi layout (viewport NaN), rồi khung hợp lệ: lần dựng lỗi không đổi runtime.
     BadLayoutReset(usize),
     /// Một khung trùng khoá (lỗi `Reconcile`), rồi khung tốt cùng cây cũ.
     BadReconcile,

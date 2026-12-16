@@ -44,9 +44,10 @@ use crate::paint::{PaintError, PaintInput, paint_frames};
 use crate::runtime::{EventFlow, KeyPress, ReconcileError, ResolvedTree, Ui, UiRuntime};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
-use crate::widgets::canvas::{ClickStep, NoTimers};
+use crate::widget_state::canvas::{ClickStep, NoTimers};
+use crate::widget_state::scroll::ScrollIntent;
 use crate::widgets::list::{self, RowTexts};
-use crate::widgets::scroll::{self, ScrollIntent};
+use crate::widgets::scroll;
 use crate::widgets::tabs::TabFrames;
 use crate::widgets::text_area::{self, AreaFrame, AreaFrames};
 use crate::widgets::text_input::{

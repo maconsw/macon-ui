@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Chép từ macon-engine ee325befdd9838109b2936504527e333ba810fcb tools/rust_scan.py (nguyên văn, chỉ thêm các dòng chú thích này); đồng bộ thủ công: thay đổi ở một bên phải đưa sang bên kia.
-# Ở macon-ui chỉ tools/generate_codemap.py dùng bộ quét này; tools/check_boundaries.py của macon-ui chưa dùng (chưa có kiểm tra đồ thị module), nên mọi chỗ nhắc check_boundaries.py dưới đây nói về bản của engine.
+# Ở macon-ui cả tools/generate_codemap.py (chế độ thường) lẫn tools/check_boundaries.py (kiểm vòng và tầng module, chế độ bảo thủ) dùng bộ quét này; "bộ quét cũ của check_boundaries.py" dưới đây nói về bản của engine.
 """Bộ quét văn bản Rust dùng chung cho `tools/check_boundaries.py` và `tools/generate_codemap.py` (chỉ stdlib).
 
 Không phải parser Rust: quét văn bản đã che comment/chuỗi, theo luật tệp của rustc. Cung cấp:

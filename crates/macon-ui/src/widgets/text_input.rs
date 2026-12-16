@@ -81,7 +81,8 @@ use crate::engine::scheduler::TimerId;
 use crate::engine::text::TextStyle;
 use crate::engine::text_index;
 use crate::id::WidgetId;
-use crate::layouts::{LayoutNode, Length, TextMeasure, intersect, snap_to_pixel};
+use crate::layout_types::intersect;
+use crate::layouts::{LayoutNode, Length, TextMeasure, line_height, snap_to_pixel};
 use crate::painter::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
 use crate::runtime::UiRuntime;
 use crate::text_edit::{EditCommand, Preedit, TextEditState, command_for_key};
@@ -89,7 +90,6 @@ use crate::themes::Theme;
 
 pub use crate::components::kinds::text_input::TextInput;
 pub use crate::host::CaretMetrics;
-pub(crate) use crate::layouts::line_height;
 
 // ---------------------------------------------------------------------------------------------
 // Mô tả

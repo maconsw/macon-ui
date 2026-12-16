@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
 """Kiểm tra ranh giới kiến trúc của Macon (docs/architecture/DEPENDENCY_RULES.md, ADR 0009).
 
-Dùng được ở cả hai repo (`macon-ui` và `macon-engine`); ranh giới giữa hai repo do `deny.toml` và bảng dưới đây giữ.
-Hai kiểm tra:
+Bản của repo `macon-ui` (repo `macon-engine` có bản riêng, cùng cách chạy); ranh giới giữa hai repo do `deny.toml` và bảng
+dưới đây giữ. Bốn kiểm tra:
   1. Phụ thuộc giữa các crate `macon-*` đúng bảng cho phép, và `macon-engine` chỉ đến từ nguồn được duyệt:
      git `maconsw/macon-engine` có ghim `rev` (giai đoạn phát triển), registry (sau khi phát hành), hoặc path khi
      chính repo này chứa `macon-engine`.
   2. API riêng của OS chỉ được dùng trong module `platform` của `macon-engine`; mọi crate khác không dùng trực tiếp.
 
-Hai hàm đồ thị module của `crates/macon-ui/src` (`check_module_cycles`: không có vòng giữa module cấp cao;
-`check_module_layers`: mọi cạnh đi xuống tầng thấp hơn hẳn theo `MODULE_LAYERS`) đã có cùng self-test nhưng `main()` CHƯA
-gọi: cây hiện tại còn vòng, changes/U-ARCH-HARDEN-design.md §5 gọi chúng ở bước B11. Không có danh sách ngoại lệ.
+  3. Không có vòng phụ thuộc giữa các module cấp cao của `crates/macon-ui/src` (`check_module_cycles`).
+  4. Mọi cạnh giữa các module đó đi xuống tầng thấp hơn hẳn theo `MODULE_LAYERS`, và mọi module có tầng
+     (`check_module_layers`).
+
+Kiểm tra 3 và 4 không có danh sách ngoại lệ: vi phạm thì sửa mã, hoặc xếp tầng cho module mới trong `MODULE_LAYERS`.
 Phần đồ thị (`module_edges`, `_sccs`, `check_module_cycles`) chép từ macon-engine
 4237797b67d9d3c3260bb0e6fa67c5ec1238e7d1 tools/check_boundaries.py, bỏ mọi nhánh ngoại lệ vòng; đồng bộ thủ công: thay đổi
 ở một bên phải đưa sang bên kia. Cạnh lấy từ `tools/rust_scan.py` ở chế độ bảo thủ, không tính mã test; giới hạn của bộ
 quét ghi ở đầu tệp đó (đáng chú ý: phụ thuộc chỉ qua lời gọi phương thức `x.f()` không có đường dẫn nên không thấy).
 
 Dùng:  python tools/check_boundaries.py [--root .]
-Thoát 0 nếu sạch, 1 nếu có vi phạm, 2 nếu không chạy được `cargo metadata`.
+Thoát 0 nếu sạch, 1 nếu có vi phạm, 2 nếu không chạy được `cargo metadata` hoặc workspace không có crate `macon-ui`.
 """
 import argparse
 import json
@@ -37,6 +39,7 @@ ALLOWED_CRATE_DEPS = {
 }
 
 ENGINE = "macon-engine"
+UI = "macon-ui"
 ENGINE_GIT = "git+https://github.com/maconsw/macon-engine"
 ENGINE_REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 # Chỉ trong crate macon-engine, module này được dùng API OS.
@@ -229,6 +232,15 @@ def check_module_layers(src, layers=None):
     return errors
 
 
+def check_workspace_modules(metadata):
+    errors = []
+    for pkg in metadata["packages"]:
+        if pkg["name"] == UI:
+            src = Path(pkg["manifest_path"]).parent / "src"
+            errors += check_module_cycles(src) + check_module_layers(src)
+    return errors
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
@@ -245,7 +257,10 @@ def main(argv=None):
         print("cargo metadata thất bại:\n" + out.stderr, file=sys.stderr)
         return 2
     metadata = json.loads(out.stdout)
-    errors = check_crate_dag(metadata) + check_workspace_os_api(metadata)
+    if not any(p["name"] == UI for p in metadata["packages"]):
+        print(f"Không thấy crate `{UI}` trong workspace tại {args.root}: sai --root?", file=sys.stderr)
+        return 2
+    errors = check_crate_dag(metadata) + check_workspace_os_api(metadata) + check_workspace_modules(metadata)
     if errors:
         print("Vi phạm ranh giới kiến trúc:")
         for e in errors:

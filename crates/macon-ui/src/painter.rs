@@ -263,7 +263,7 @@ impl<'a> Painter<'a> {
     }
 
     /// Vai trò nền có màu đặc (alpha 1) trong theme hiện tại.
-    pub(crate) fn is_opaque(&self, role: SurfaceRole) -> bool {
+    fn is_opaque(&self, role: SurfaceRole) -> bool {
         self.surface_color(role).is_some_and(|c| c.a >= 1.0)
     }
 

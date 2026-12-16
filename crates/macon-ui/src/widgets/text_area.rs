@@ -72,19 +72,22 @@ use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{Key, NamedKey};
 use crate::engine::text::TextStyle;
 use crate::id::WidgetId;
-use crate::layouts::{LayoutNode, Length, intersect, snap_to_pixel};
+use crate::layout_types::intersect;
+use crate::layouts::{LayoutNode, Length, line_height, snap_to_pixel};
 use crate::painter::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
 use crate::runtime::UiRuntime;
 use crate::text_edit::{EditCommand, TextEditState, command_for_key};
+use crate::widget_state::RevealKey;
 use crate::widgets::text_input::{
     CaretMetrics, CaretStops, FrameInput, Response, Splice, TextEvent, caret_width, edit_splice,
-    grapheme_boundaries, ime_area_of, ime_bounds, line_height, map_through, nearest, nearest_by,
-    push_splice, unmap_through,
+    grapheme_boundaries, ime_area_of, ime_bounds, map_through, nearest, nearest_by, push_splice,
+    unmap_through,
 };
 
 pub use crate::components::kinds::text_area::{
     DEFAULT_MAX_BYTES, DEFAULT_MAX_ROWS, DEFAULT_MIN_ROWS, TextArea, Wrap,
 };
+pub use crate::widget_state::AreaCaret;
 
 // ---------------------------------------------------------------------------------------------
 // Mô tả
@@ -96,87 +99,6 @@ impl<Msg> Element<Msg> {
     /// `with_key`.
     pub fn text_area(t: TextArea<Msg>) -> Self {
         Self::new(ElementKind::TextArea(t)).width(Length::Fill(1.0))
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Trạng thái con trỏ của ô
-// ---------------------------------------------------------------------------------------------
-
-/// Khoá của lần đưa con trỏ vào tầm nhìn: con trỏ, điểm neo, độ dài chuỗi đã chốt, vị trí con trỏ trong preedit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RevealKey {
-    caret: usize,
-    anchor: usize,
-    len: usize,
-    preedit: Option<usize>,
-}
-
-impl RevealKey {
-    fn of(edit: &TextEditState) -> Self {
-        let sel = edit.selection();
-        let caret = edit.caret();
-        let anchor = if caret == sel.start {
-            sel.end
-        } else {
-            sel.start
-        };
-        Self {
-            caret,
-            anchor,
-            len: edit.text().len(),
-            preedit: edit
-                .preedit()
-                .map(|p| p.cursor.map_or(p.text.len(), |(_, end)| end)),
-        }
-    }
-}
-
-/// Experimental: Trạng thái con trỏ riêng của [`TextArea`] giữa các sự kiện (`WidgetState::area_caret`): cột mong muốn
-/// của ↑/↓, phía của chỗ ngắt dòng mềm, lần đưa con trỏ vào tầm nhìn đã chốt. Mờ: chỉ widget đọc và ghi. Cột mong muốn và
-/// phía gắn với byte con trỏ mà chúng được ghi cho: con trỏ đổi qua đường khác (giá trị app đổi, `UiRuntime::state_mut`)
-/// thì chúng tự hết hiệu lực; giá trị không hữu hạn bị bỏ qua.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct AreaCaret {
-    at: usize,
-    goal_x: Option<f32>,
-    upstream: bool,
-    revealed: Option<RevealKey>,
-}
-
-impl AreaCaret {
-    /// Cột mong muốn còn hiệu lực cho con trỏ `caret`.
-    fn goal(&self, caret: usize) -> Option<f32> {
-        self.goal_x.filter(|x| x.is_finite() && self.at == caret)
-    }
-
-    /// Cờ upstream còn hiệu lực cho con trỏ `caret`.
-    fn upstream(&self, caret: usize) -> bool {
-        self.upstream && self.at == caret
-    }
-
-    /// Bản ghi lần đưa con trỏ vào tầm nhìn `key` (khung chốt ghi).
-    pub(crate) fn with_revealed(mut self, key: RevealKey) -> Self {
-        self.revealed = Some(key);
-        self
-    }
-
-    /// Cột mong muốn `x`, kể cả giá trị không hữu hạn (test quy tắc `NaN`).
-    #[cfg(test)]
-    pub(crate) fn with_goal_for_test(mut self, x: f32) -> Self {
-        self.goal_x = Some(x);
-        self
-    }
-
-    /// Một giá trị khác mặc định (test phân loại).
-    #[cfg(test)]
-    pub(crate) fn with_revealed_for_test(self) -> Self {
-        self.with_revealed(RevealKey {
-            caret: 0,
-            anchor: 0,
-            len: 0,
-            preedit: None,
-        })
     }
 }
 
