@@ -1,6 +1,9 @@
 //! Kiểu mô tả của các widget là dữ liệu của [`ElementKind`](crate::components::ElementKind): struct, builder và phương
 //! thức thuần trên mô tả. Đo, vẽ, hit-test và xử lý sự kiện ở `crate::widgets::<tên>`, nơi cũng re-export kiểu mô tả ở
 //! đường dẫn công khai của nó.
+//!
+//! Ngoại lệ: `Canvas::emit` gọi bộ nhận sự kiện của app (`on_event`). Nó chỉ chuyển tiếp lời gọi; chọn đích, đổi sự kiện và
+//! thời điểm gọi là việc của `crate::dispatch` (`call_receiver`, chỗ gọi duy nhất ngoài test).
 
 pub(crate) mod canvas;
 pub(crate) mod list;
