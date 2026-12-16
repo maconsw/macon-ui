@@ -9,6 +9,7 @@
 //! ở cấp phần tử ([`InteractionProps`]).
 
 use crate::components::kinds::modal::Placement;
+use crate::components::kinds::tabs::TabBar;
 use crate::components::kinds::text_area::TextArea;
 use crate::components::kinds::text_input::TextInput;
 use crate::engine::geometry::Size;
@@ -18,7 +19,6 @@ use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::ColorRole;
 use crate::widgets::canvas::Canvas;
 use crate::widgets::list::ListEntry;
-use crate::widgets::tabs::TabBar;
 
 pub use crate::themes::roles::TextRole;
 

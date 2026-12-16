@@ -1140,6 +1140,7 @@
       ],
       "depends_on": [
         "callback",
+        "icons",
         "id",
         "layout_types",
         "text_edit",
@@ -1167,6 +1168,13 @@
           "declared": true,
           "doc": "[`Placement`]: vị trí nội dung của `Modal`, dữ liệu của `ElementKind::Modal`. Đường dẫn công khai là `macon_ui::widgets::modal::Placement`.",
           "path": "src/components/kinds/modal.rs",
+          "tests": 0
+        },
+        {
+          "class": "production",
+          "declared": true,
+          "doc": "[`TabBar`], [`Tab`], [`StatusBadge`]: mô tả của thanh tab, dữ liệu của `ElementKind::TabBar`. Đường dẫn công khai là `macon_ui::widgets::tabs::..`; hình học, hit-test và phím của `TabBar` cài ở đó.",
+          "path": "src/components/kinds/tabs.rs",
           "tests": 0
         },
         {
@@ -1484,6 +1492,102 @@
           "path": "src/components.rs",
           "trait": null,
           "type": "Element"
+        },
+        {
+          "class": "production",
+          "impl": "inherent",
+          "line": 34,
+          "methods": [
+            {
+              "class": "production",
+              "line": 36,
+              "name": "new",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 47,
+              "name": "text",
+              "vis": "pub"
+            }
+          ],
+          "path": "src/components/kinds/tabs.rs",
+          "trait": null,
+          "type": "StatusBadge"
+        },
+        {
+          "class": "production",
+          "impl": "inherent",
+          "line": 70,
+          "methods": [
+            {
+              "class": "production",
+              "line": 72,
+              "name": "new",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 84,
+              "name": "status",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 91,
+              "name": "closable",
+              "vis": "pub"
+            }
+          ],
+          "path": "src/components/kinds/tabs.rs",
+          "trait": null,
+          "type": "Tab"
+        },
+        {
+          "class": "production",
+          "impl": "inherent",
+          "line": 109,
+          "methods": [
+            {
+              "class": "production",
+              "line": 111,
+              "name": "new",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 124,
+              "name": "selected",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 135,
+              "name": "tab_width",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 142,
+              "name": "tabs",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 148,
+              "name": "selected_key",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 156,
+              "name": "selected_index",
+              "vis": "pub"
+            }
+          ],
+          "path": "src/components/kinds/tabs.rs",
+          "trait": null,
+          "type": "TabBar"
         },
         {
           "class": "production",
@@ -2724,6 +2828,7 @@
         "unit": 0
       },
       "used_by": [
+        "components",
         "widgets"
       ],
       "visibility": "pub"
@@ -7640,103 +7745,17 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 114,
+          "line": 92,
           "methods": [
             {
               "class": "production",
-              "line": 116,
-              "name": "new",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 127,
-              "name": "text",
-              "vis": "pub"
-            }
-          ],
-          "path": "src/widgets/tabs.rs",
-          "trait": null,
-          "type": "StatusBadge"
-        },
-        {
-          "class": "production",
-          "impl": "inherent",
-          "line": 150,
-          "methods": [
-            {
-              "class": "production",
-              "line": 152,
-              "name": "new",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 164,
-              "name": "status",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 171,
-              "name": "closable",
-              "vis": "pub"
-            }
-          ],
-          "path": "src/widgets/tabs.rs",
-          "trait": null,
-          "type": "Tab"
-        },
-        {
-          "class": "production",
-          "impl": "inherent",
-          "line": 189,
-          "methods": [
-            {
-              "class": "production",
-              "line": 191,
-              "name": "new",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 204,
-              "name": "selected",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 215,
-              "name": "tab_width",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 222,
-              "name": "tabs",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 228,
-              "name": "selected_key",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 236,
-              "name": "selected_index",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 246,
+              "line": 99,
               "name": "close_visible",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 254,
+              "line": 107,
               "name": "strip",
               "vis": "pub"
             }
@@ -7748,11 +7767,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 267,
+          "line": 120,
           "methods": [
             {
               "class": "production",
-              "line": 270,
+              "line": 123,
               "name": "tab_bar",
               "vis": "pub"
             }
@@ -7764,29 +7783,29 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 328,
+          "line": 181,
           "methods": [
             {
               "class": "production",
-              "line": 333,
+              "line": 186,
               "name": "hit_test",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 351,
+              "line": 204,
               "name": "click",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 375,
+              "line": 228,
               "name": "key",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 401,
+              "line": 254,
               "name": "wheel",
               "vis": "pub"
             }
@@ -7798,119 +7817,119 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 545,
+          "line": 398,
           "methods": [
             {
               "class": "production",
-              "line": 552,
+              "line": 405,
               "name": "compute",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 615,
+              "line": 468,
               "name": "bar",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 620,
+              "line": 473,
               "name": "strip_rect",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 625,
+              "line": 478,
               "name": "tab_width",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 630,
+              "line": 483,
               "name": "scroll",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 635,
+              "line": 488,
               "name": "max_scroll",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 640,
+              "line": 493,
               "name": "overflow",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 646,
+              "line": 499,
               "name": "has_scroll_buttons",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 651,
+              "line": 504,
               "name": "count",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 657,
+              "line": 510,
               "name": "clamp_scroll",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 666,
+              "line": 519,
               "name": "can_scroll_prev",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 671,
+              "line": 524,
               "name": "can_scroll_next",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 677,
+              "line": 530,
               "name": "prev_button",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 688,
+              "line": 541,
               "name": "next_button",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 717,
+              "line": 570,
               "name": "tab_rect",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 734,
+              "line": 587,
               "name": "tab_at",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 766,
+              "line": 619,
               "name": "close_rect",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 783,
+              "line": 636,
               "name": "visible_range",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 804,
+              "line": 657,
               "name": "reveal",
               "vis": "pub"
             }
@@ -9568,31 +9587,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 103,
-          "name": "StatusBadge",
-          "path": "src/widgets/tabs.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
-          "kind": "struct",
-          "line": 137,
-          "name": "Tab",
-          "path": "src/widgets/tabs.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
-          "kind": "struct",
-          "line": 179,
-          "name": "TabBar",
-          "path": "src/widgets/tabs.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
-          "kind": "struct",
-          "line": 514,
+          "line": 367,
           "name": "TabStrip",
           "path": "src/widgets/tabs.rs",
           "vis": "pub"
@@ -9600,7 +9595,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 278,
+          "line": 131,
           "name": "TabHit",
           "path": "src/widgets/tabs.rs",
           "vis": "pub"
@@ -9608,8 +9603,32 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 307,
+          "line": 160,
           "name": "TabResponse",
+          "path": "src/widgets/tabs.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 75,
+          "name": "StatusBadge",
+          "path": "src/widgets/tabs.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 75,
+          "name": "Tab",
+          "path": "src/widgets/tabs.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 75,
+          "name": "TabBar",
           "path": "src/widgets/tabs.rs",
           "vis": "pub"
         }
@@ -9642,103 +9661,17 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 114,
+          "line": 92,
           "methods": [
             {
               "class": "production",
-              "line": 116,
-              "name": "new",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 127,
-              "name": "text",
-              "vis": "pub"
-            }
-          ],
-          "path": "src/widgets/tabs.rs",
-          "trait": null,
-          "type": "StatusBadge"
-        },
-        {
-          "class": "production",
-          "impl": "inherent",
-          "line": 150,
-          "methods": [
-            {
-              "class": "production",
-              "line": 152,
-              "name": "new",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 164,
-              "name": "status",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 171,
-              "name": "closable",
-              "vis": "pub"
-            }
-          ],
-          "path": "src/widgets/tabs.rs",
-          "trait": null,
-          "type": "Tab"
-        },
-        {
-          "class": "production",
-          "impl": "inherent",
-          "line": 189,
-          "methods": [
-            {
-              "class": "production",
-              "line": 191,
-              "name": "new",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 204,
-              "name": "selected",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 215,
-              "name": "tab_width",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 222,
-              "name": "tabs",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 228,
-              "name": "selected_key",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 236,
-              "name": "selected_index",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 246,
+              "line": 99,
               "name": "close_visible",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 254,
+              "line": 107,
               "name": "strip",
               "vis": "pub"
             }
@@ -9750,11 +9683,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 267,
+          "line": 120,
           "methods": [
             {
               "class": "production",
-              "line": 270,
+              "line": 123,
               "name": "tab_bar",
               "vis": "pub"
             }
@@ -9766,29 +9699,29 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 328,
+          "line": 181,
           "methods": [
             {
               "class": "production",
-              "line": 333,
+              "line": 186,
               "name": "hit_test",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 351,
+              "line": 204,
               "name": "click",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 375,
+              "line": 228,
               "name": "key",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 401,
+              "line": 254,
               "name": "wheel",
               "vis": "pub"
             }
@@ -9800,119 +9733,119 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 545,
+          "line": 398,
           "methods": [
             {
               "class": "production",
-              "line": 552,
+              "line": 405,
               "name": "compute",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 615,
+              "line": 468,
               "name": "bar",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 620,
+              "line": 473,
               "name": "strip_rect",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 625,
+              "line": 478,
               "name": "tab_width",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 630,
+              "line": 483,
               "name": "scroll",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 635,
+              "line": 488,
               "name": "max_scroll",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 640,
+              "line": 493,
               "name": "overflow",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 646,
+              "line": 499,
               "name": "has_scroll_buttons",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 651,
+              "line": 504,
               "name": "count",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 657,
+              "line": 510,
               "name": "clamp_scroll",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 666,
+              "line": 519,
               "name": "can_scroll_prev",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 671,
+              "line": 524,
               "name": "can_scroll_next",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 677,
+              "line": 530,
               "name": "prev_button",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 688,
+              "line": 541,
               "name": "next_button",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 717,
+              "line": 570,
               "name": "tab_rect",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 734,
+              "line": 587,
               "name": "tab_at",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 766,
+              "line": 619,
               "name": "close_rect",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 783,
+              "line": 636,
               "name": "visible_range",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 804,
+              "line": 657,
               "name": "reveal",
               "vis": "pub"
             }

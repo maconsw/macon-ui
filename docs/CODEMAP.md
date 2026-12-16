@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 24 module cấp cao, 50 tệp nguồn, 10 widget, 7 seam (trait), 427 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 24 module cấp cao, 51 tệp nguồn, 10 widget, 7 seam (trait), 427 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -222,6 +222,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/components.rs` [10 test]: (gốc module, mô tả ở trên)
   - `src/components/kinds.rs`: Kiểu mô tả của các widget là dữ liệu của [`ElementKind`](crate::components::ElementKind): struct, builder và phương thức thuần trên mô tả. Đo, vẽ, hit-test và xử lý sự kiện ở `crate::widgets::<tên>`, nơi cũng re-export kiểu mô tả ở đường dẫn công khai của nó.
   - `src/components/kinds/modal.rs`: [`Placement`]: vị trí nội dung của `Modal`, dữ liệu của `ElementKind::Modal`. Đường dẫn công khai là `macon_ui::widgets::modal::Placement`.
+  - `src/components/kinds/tabs.rs`: [`TabBar`], [`Tab`], [`StatusBadge`]: mô tả của thanh tab, dữ liệu của `ElementKind::TabBar`. Đường dẫn công khai là `macon_ui::widgets::tabs::..`; hình học, hit-test và phím của `TabBar` cài ở đó.
   - `src/components/kinds/text_area.rs`: [`TextArea`] cùng [`Wrap`] và các giá trị mặc định: mô tả của ô soạn nhiều dòng, dữ liệu của `ElementKind::TextArea`. Đường dẫn công khai là `macon_ui::widgets::text_area::..`.
   - `src/components/kinds/text_input.rs`: [`TextInput`]: mô tả của ô nhập một dòng, dữ liệu của `ElementKind::TextInput`. Đường dẫn công khai là `macon_ui::widgets::text_input::TextInput`.
 - API (mục `pub` cấp tệp gốc `src/components.rs`):
@@ -232,9 +233,12 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ElementKind` (`src/components.rs:161`): `tag` L163
   - `KeyCapture` (`src/components.rs:208`): `with_tab` L231, `with_escape` L238, `with_arrows` L245, `with_enter` L252, `with_page_keys` L259, `with_home_end` L266, `holds` L273
   - `Element` (`src/components.rs:340`): `new` L342, `label` L362, `button` L367, `panel` L377, `row` L384, `column` L389, `stack` L394, `scroll_view` L410, `with_key` L416, `with_child` L423, `key` L429, `kind` L434, `tag` L439, `children` L444, `width` L450, `height` L457, `fill` L467, `padding` L476, `gap` L484, `align` L491, `justify` L498, `min_size` L505, `max_size` L512, `layout_props` L525, `focusable` L540, `key_capture` L547, `cursor_icon` L555, `interaction_props` L561, `text_role` L601, `color` L608, `surface` L615, `border` L622, `radius` L629, `tone` L636, `wrap` L643, `disabled` L651, `style_props` L664
+  - `StatusBadge` (`src/components/kinds/tabs.rs:34`): `new` L36, `text` L47
+  - `Tab` (`src/components/kinds/tabs.rs:70`): `new` L72, `status` L84, `closable` L91
+  - `TabBar` (`src/components/kinds/tabs.rs:109`): `new` L111, `selected` L124, `tab_width` L135, `tabs` L142, `selected_key` L148, `selected_index` L156
   - `TextArea` (`src/components/kinds/text_area.rs:49`): `new` L52, `placeholder` L71, `wrap` L82, `rows` L90, `on_submit` L99, `max_bytes` L108, `value` L114
   - `TextInput` (`src/components/kinds/text_input.rs:22`): `new` L26, `placeholder` L46, `on_submit` L58, `on_cancel` L66, `max_len` L74, `value` L80
-- Phụ thuộc: `callback`, `id`, `layout_types`, `text_edit`, `themes`, `widgets`
+- Phụ thuộc: `callback`, `icons`, `id`, `layout_types`, `text_edit`, `themes`, `widgets`
 - Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `painter`, `runtime`, `widgets`
 - Test đơn vị trong module (`#[test]`): 10
 - Test tích hợp (`tests/`):
@@ -332,7 +336,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Phương thức (`impl Type`):
   - `Icon` (`src/icons.rs:115`): `glyph` L118, `label` L137, `paint` L158, `paint_scaled` L176
 - Phụ thuộc: `host`, `layout_types`, `themes`
-- Được dùng bởi: `widgets`
+- Được dùng bởi: `components`, `widgets`
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `icons.rs` (theo tên; 30 test)
@@ -879,12 +883,10 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/widgets/list.rs:312`): `list` L317
   - `Modal` (`src/widgets/modal.rs:98`): `new` L100, `on_dismiss` L113, `placement` L120, `width` L128, `scrim` L135, `initial_focus` L148
   - `Element` (`src/widgets/modal.rs:154`): `modal` L157
-  - `StatusBadge` (`src/widgets/tabs.rs:114`): `new` L116, `text` L127
-  - `Tab` (`src/widgets/tabs.rs:150`): `new` L152, `status` L164, `closable` L171
-  - `TabBar` (`src/widgets/tabs.rs:189`): `new` L191, `selected` L204, `tab_width` L215, `tabs` L222, `selected_key` L228, `selected_index` L236, `close_visible` L246, `strip` L254
-  - `Element` (`src/widgets/tabs.rs:267`): `tab_bar` L270
-  - `TabBar` (`src/widgets/tabs.rs:328`): `hit_test` L333, `click` L351, `key` L375, `wheel` L401
-  - `TabStrip` (`src/widgets/tabs.rs:545`): `compute` L552, `bar` L615, `strip_rect` L620, `tab_width` L625, `scroll` L630, `max_scroll` L635, `overflow` L640, `has_scroll_buttons` L646, `count` L651, `clamp_scroll` L657, `can_scroll_prev` L666, `can_scroll_next` L671, `prev_button` L677, `next_button` L688, `tab_rect` L717, `tab_at` L734, `close_rect` L766, `visible_range` L783, `reveal` L804
+  - `TabBar` (`src/widgets/tabs.rs:92`): `close_visible` L99, `strip` L107
+  - `Element` (`src/widgets/tabs.rs:120`): `tab_bar` L123
+  - `TabBar` (`src/widgets/tabs.rs:181`): `hit_test` L186, `click` L204, `key` L228, `wheel` L254
+  - `TabStrip` (`src/widgets/tabs.rs:398`): `compute` L405, `bar` L468, `strip_rect` L473, `tab_width` L478, `scroll` L483, `max_scroll` L488, `overflow` L493, `has_scroll_buttons` L499, `count` L504, `clamp_scroll` L510, `can_scroll_prev` L519, `can_scroll_next` L524, `prev_button` L530, `next_button` L541, `tab_rect` L570, `tab_at` L587, `close_rect` L619, `visible_range` L636, `reveal` L657
   - `Element` (`src/widgets/text_area.rs:93`): `text_area` L97
   - `Element` (`src/widgets/text_input.rs:98`): `text_input` L104
 - `impl Trait for Type`:
@@ -1059,15 +1061,14 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/tabs/frame_tests.rs` (test-only) [2 test]: Test thuộc tính ngẫu nhiên của các vùng bấm trong `TabFrame` (Codex tabs-r4, `changes/U-TABS.md` mục "Codex tabs-r4").
   - `src/widgets/tabs/model_tests.rs` (test-only) [1 test]: Test mô hình tham chiếu ngẫu nhiên của thanh tab (Codex tabs-r3, `changes/U-TABS.md` mục "Bảng trạng thái nhấn").
 - API (mục `pub` cấp tệp gốc `src/widgets/tabs.rs`):
-  - struct: `StatusBadge` L103, `Tab` L137, `TabBar` L179, `TabStrip` L514
-  - enum: `TabHit` L278, `TabResponse` L307
+  - struct: `TabStrip` L367
+  - enum: `TabHit` L131, `TabResponse` L160
+  - `pub use`: `StatusBadge` L75, `Tab` L75, `TabBar` L75
 - Phương thức (`impl Type`):
-  - `StatusBadge` (`src/widgets/tabs.rs:114`): `new` L116, `text` L127
-  - `Tab` (`src/widgets/tabs.rs:150`): `new` L152, `status` L164, `closable` L171
-  - `TabBar` (`src/widgets/tabs.rs:189`): `new` L191, `selected` L204, `tab_width` L215, `tabs` L222, `selected_key` L228, `selected_index` L236, `close_visible` L246, `strip` L254
-  - `Element` (`src/widgets/tabs.rs:267`): `tab_bar` L270
-  - `TabBar` (`src/widgets/tabs.rs:328`): `hit_test` L333, `click` L351, `key` L375, `wheel` L401
-  - `TabStrip` (`src/widgets/tabs.rs:545`): `compute` L552, `bar` L615, `strip_rect` L620, `tab_width` L625, `scroll` L630, `max_scroll` L635, `overflow` L640, `has_scroll_buttons` L646, `count` L651, `clamp_scroll` L657, `can_scroll_prev` L666, `can_scroll_next` L671, `prev_button` L677, `next_button` L688, `tab_rect` L717, `tab_at` L734, `close_rect` L766, `visible_range` L783, `reveal` L804
+  - `TabBar` (`src/widgets/tabs.rs:92`): `close_visible` L99, `strip` L107
+  - `Element` (`src/widgets/tabs.rs:120`): `tab_bar` L123
+  - `TabBar` (`src/widgets/tabs.rs:181`): `hit_test` L186, `click` L204, `key` L228, `wheel` L254
+  - `TabStrip` (`src/widgets/tabs.rs:398`): `compute` L405, `bar` L468, `strip_rect` L473, `tab_width` L478, `scroll` L483, `max_scroll` L488, `overflow` L493, `has_scroll_buttons` L499, `count` L504, `clamp_scroll` L510, `can_scroll_prev` L519, `can_scroll_next` L524, `prev_button` L530, `next_button` L541, `tab_rect` L570, `tab_at` L587, `close_rect` L619, `visible_range` L636, `reveal` L657
 - Test đơn vị trong module (`#[test]`): 7
 - Test tích hợp (`tests/`):
   - `tabs.rs` (theo tên; 57 test)
