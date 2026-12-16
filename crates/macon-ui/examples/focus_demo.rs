@@ -1,7 +1,7 @@
 //! Ví dụ cho U6: focus, focus lock và phím tắt cấp app, trên cửa sổ thật.
 //!
-//! Chạy: `cargo run -p macon-ui --example focus_demo`. Kết quả in ra cửa sổ dòng lệnh (khung giao diện còn
-//! là bản giữ chỗ: việc vẽ widget và vòng focus thuộc U4, nên cửa sổ hiện mới chỉ có nền).
+//! Chạy: `cargo run -p macon-ui --example focus_demo`. Kết quả in ra cửa sổ dòng lệnh; cửa sổ vẽ ba nút, panel
+//! "terminal" và vòng focus quanh widget đang có focus.
 //!
 //! Danh sách kiểm tay:
 //! - bấm vào vùng cửa sổ chứa nút: in `thông điệp: ...`; Tab / Shift+Tab đổi focus giữa ba nút và "terminal"

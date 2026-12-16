@@ -15,8 +15,8 @@
 //!   asked for is the state the runtime holds (hovered widget and tab, pressed widget and pointer capture, focus, the
 //!   list's active row, the applied scroll offset) and fails otherwise; the facts it checked go into the manifest as
 //!   `verified_state`. That frame is then drawn by `OffscreenRenderer`, once with [`Theme::light`] and once with
-//!   [`Theme::dark`], at [`LOGICAL`] dp and [`SCALE`]x, so every PNG is 640x360 px. TextInput is not rendered: macon-ui
-//!   has no text input widget yet (only the `text_edit` model); the manifest lists it under `skipped`.
+//!   [`Theme::dark`], at [`LOGICAL`] dp and [`SCALE`]x, so every PNG is 640x360 px. TextInput is not rendered: no scene
+//!   shows the `text_input` widget yet; the manifest lists it under `skipped` (see [`SKIPPED`]).
 //! - **Fonts.** Text uses only the fonts in `fonts/` (Be Vietnam Pro for text, the synthetic Macon Gallery Symbols as the
 //!   fallback for icon glyphs Be Vietnam Pro lacks), never system fonts, so shaping does not depend on the machine.
 //!   A scene that draws a glyph no bundled font has fails the run.
@@ -199,7 +199,8 @@ const SCENES: &[Scene] = &[
     },
 ];
 
-/// Widgets a gallery page would show but that macon-ui does not have yet: `(widget, reason)`.
+/// Widgets a gallery page would show but that no scene renders yet: `(widget, reason)`. The `text_input` reason
+/// predates the `TextInput` widget; it is kept as is because it is written into `manifest.json`.
 const SKIPPED: &[(&str, &str)] = &[(
     "text_input",
     "macon-ui has no text input widget yet (only the text_edit model)",
