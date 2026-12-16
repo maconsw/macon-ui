@@ -227,6 +227,13 @@ unittest của `U-ARCH-HARDEN-pr1` và 5 của `U-ARCH-HARDEN-pr2`. Rustdoc cùn
 Ở `747b4b1` (gộp `main` `3c592eb`: README, mô tả gói, chú thích ví dụ), do PM chạy (`pm198-uarch2`), `REMOTE_EXIT=0`: 1409 qua, 0 hỏng, 21
 `ignored`; 273, 13 và 5 unittest. Lượt đó không chạy `rustdoc_surface.py`.
 
+Sau các sửa theo review, ở `6c8e457` (cây sạch, home1, `uarch2fix1-g1`), `REMOTE_EXIT=0`: `cargo fmt --check`, `clippy -D warnings`, `cargo doc` với
+`-D warnings`, `cargo test --workspace --locked` (1409 qua, 0 hỏng, 21 `ignored`), ví dụ, `check_boundaries.py`, `generate_codemap.py --check`, unittest:
+273 của `tools`, 13 của `U-ARCH-HARDEN-pr1`, 10 của `U-ARCH-HARDEN-pr2`. Bề mặt API so với bản gốc `8897e6d`: rustdoc giống hệt từng dòng (SHA-256
+như bảng ở mục "API công khai"), `api_surface.py` giống nhau, 507 dòng.
+
+Commit ghi đoạn này nằm sau `6c8e457` và chỉ đổi ghi chú này, nên không thể tự ghi SHA của nó. Gate chạy lại ở nó được báo trong PR.
+
 ### Chỗ lệch so với thiết kế
 
 - Số dòng trong bảng §5: `UiCx` ở `app.rs:63–90` (bảng: 174–199), `visible` ở `paint.rs:428–432` (bảng: 415–418) và các hàm vẽ sau nó
