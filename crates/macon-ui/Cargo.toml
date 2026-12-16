@@ -1,6 +1,7 @@
 [package]
 name = "macon-ui"
-description = "GUI framework cua Macon: widget, state, layout, style, component"
+description = "Declarative UI framework on macon-engine: elements, layout, themes, interaction and widgets"
+repository = "https://github.com/maconsw/macon-ui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
