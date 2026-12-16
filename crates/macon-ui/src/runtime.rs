@@ -479,7 +479,7 @@ pub struct UiRuntime {
     generations: u64,
     /// Mọi trạng thái gắn theo đời canvas (bộ nhớ đệm lệnh vẽ, cỡ, vùng IME, focus/hover/capture đã báo, chuỗi nhấp);
     /// mỗi bản clone có bảng riêng.
-    canvas: crate::widgets::canvas::CanvasLife,
+    canvas: crate::widget_state::canvas::CanvasLife,
     /// Yêu cầu cuộn vào tầm nhìn đang chờ lần chốt khung kế tiếp (do focus hay do app); chỉ bộ phân xử
     /// [`ScrollIntent::arbitrate`] đổi nó (`scroll_intent`).
     scroll_pending: PendingScroll,
@@ -1039,9 +1039,9 @@ impl UiRuntime {
     }
 
     /// Đời hiện tại của widget `id` (id và thế hệ), nếu runtime đang theo dõi nó.
-    pub(crate) fn life(&self, id: &WidgetId) -> Option<crate::widgets::canvas::Life> {
+    pub(crate) fn life(&self, id: &WidgetId) -> Option<crate::widget_state::canvas::Life> {
         self.generation(id)
-            .map(|generation| crate::widgets::canvas::Life {
+            .map(|generation| crate::widget_state::canvas::Life {
                 id: id.clone(),
                 generation,
             })
@@ -1053,12 +1053,12 @@ impl UiRuntime {
     }
 
     /// Trạng thái theo đời canvas (`paint` ghi bộ nhớ đệm qua `&UiRuntime`).
-    pub(crate) fn canvas_life(&self) -> &crate::widgets::canvas::CanvasLife {
+    pub(crate) fn canvas_life(&self) -> &crate::widget_state::canvas::CanvasLife {
         &self.canvas
     }
 
     /// Trạng thái theo đời canvas, có thể sửa (`dispatch`: đã báo, chuỗi nhấp).
-    pub(crate) fn canvas_life_mut(&mut self) -> &mut crate::widgets::canvas::CanvasLife {
+    pub(crate) fn canvas_life_mut(&mut self) -> &mut crate::widget_state::canvas::CanvasLife {
         &mut self.canvas
     }
 

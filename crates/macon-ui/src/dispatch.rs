@@ -321,11 +321,9 @@ use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
 use crate::text_edit::Preedit;
 use crate::themes::Theme;
+use crate::widget_state::canvas::{ClickStep, ClickTimers, CountOn, Life};
 use crate::widget_state::scroll::ScrollIntent;
-use crate::widgets::canvas::{
-    Canvas, CanvasEvent, ClickStep, ClickTimers, CountOn, EventCtx, Life, ime_area_absolute,
-    translate,
-};
+use crate::widgets::canvas::{Canvas, CanvasEvent, EventCtx, ime_area_absolute, translate};
 use crate::widgets::list::{self, Candidate, EntryFacts, ListKey};
 use crate::widgets::tabs::{TabBar, TabFrame, TabFrames, TabHit, TabResponse, TabTarget};
 use crate::widgets::text_area::{self, AreaFrames, AreaSpec, TextArea};
@@ -1576,7 +1574,7 @@ fn untaken<Msg>(routed: &Routed<Msg>) -> bool {
 /// Hẹn giờ **nội bộ** của UI (hạn nhấp đúp của chuỗi nhấp, nhấp nháy của con trỏ): `Timer` của chúng không bao giờ tới
 /// app. Giữ hai tập:
 ///
-/// - `click`: hẹn nhấp đúp đang chờ (của chuỗi nhấp, `widgets::canvas::ClickChain`);
+/// - `click`: hẹn nhấp đúp đang chờ (của chuỗi nhấp, `widget_state::canvas::ClickChain`);
 /// - `cancelled`: hẹn nội bộ (nhấp đúp hay nhấp nháy) đã xin huỷ mà host **không** xác nhận
 ///   ([`UiHost::cancel_timer`] trả `false`): theo hợp đồng của hàm đó, `Timer(id)` của chúng **sẽ** được giao đúng một lần.
 ///
@@ -1662,7 +1660,7 @@ impl ClickTimers for HostClickTimers<'_> {
     }
 }
 
-/// Chỗ **duy nhất** áp một bước của chuỗi nhấp (máy trạng thái `Idle`/`Pressed`/`Completed` và bảng chuyển ở `ClickChain` của `widgets::canvas`): đưa bước
+/// Chỗ **duy nhất** áp một bước của chuỗi nhấp (máy trạng thái `Idle`/`Pressed`/`Completed` và bảng chuyển ở `ClickChain` của `widget_state::canvas`): đưa bước
 /// cho `CanvasLife::click_step`, hàm này huỷ hẹn giờ của chuỗi cũ ở host **trước** khi hẹn giờ 500 ms mới khi một cú nhấp
 /// hoàn tất (hẹn giờ cũ còn chiếm chỗ của ngân sách). Trả số đếm (`Press`: dự kiến; `Complete`: của cú nhấp vừa hoàn tất, `None`
 /// nếu không phải cú nhấp). Widget bị đặt lại cùng id là đời mới, nên lần nhấn đầu trên nó là lần 1.

@@ -7,6 +7,7 @@
 use crate::id::Key;
 use crate::text_edit::TextEditState;
 
+pub(crate) mod canvas;
 pub(crate) mod scroll;
 
 /// Experimental: State riêng của widget do runtime giữ theo `WidgetId` (không nằm trong `Element`).
