@@ -177,6 +177,9 @@ Trên home1 ở `4f955ac` (`uarch1b-gate-a`), `REMOTE_EXIT=0`: `cargo fmt --chec
 qua, 0 hỏng, 21 `ignored`), `cargo build --examples --locked`, `tools/check_boundaries.py --root .`, `tools/generate_codemap.py
 --check`, unittest của `tools` (266) và của `parse.py` (10), `tools/rustdoc_surface.py` (cùng SHA-256 như trên).
 
+Sau review, cùng chuỗi lệnh ở `7dc4246` (`uarch1fix1-gate-a`), `REMOTE_EXIT=0`: `cargo test` 1408 qua, 0 hỏng, 21 `ignored`;
+unittest của `tools` 273 và của `parse.py` 13; `tools/rustdoc_surface.py` cùng SHA-256 như trên. Mã Rust không đổi từ `4f5570f`.
+
 ### Không kết luận được
 
 - PR 1 có giữ mức ≤ +2 % ở bất kỳ tình huống nào hay không, kể cả `Keyed paint`.
