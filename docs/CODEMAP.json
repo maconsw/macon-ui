@@ -1172,6 +1172,13 @@
         {
           "class": "production",
           "declared": true,
+          "doc": "[`TextArea`] cùng [`Wrap`] và các giá trị mặc định: mô tả của ô soạn nhiều dòng, dữ liệu của `ElementKind::TextArea`. Đường dẫn công khai là `macon_ui::widgets::text_area::..`.",
+          "path": "src/components/kinds/text_area.rs",
+          "tests": 0
+        },
+        {
+          "class": "production",
+          "declared": true,
           "doc": "[`TextInput`]: mô tả của ô nhập một dòng, dữ liệu của `ElementKind::TextInput`. Đường dẫn công khai là `macon_ui::widgets::text_input::TextInput`.",
           "path": "src/components/kinds/text_input.rs",
           "tests": 0
@@ -1477,6 +1484,58 @@
           "path": "src/components.rs",
           "trait": null,
           "type": "Element"
+        },
+        {
+          "class": "production",
+          "impl": "inherent",
+          "line": 49,
+          "methods": [
+            {
+              "class": "production",
+              "line": 52,
+              "name": "new",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 71,
+              "name": "placeholder",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 82,
+              "name": "wrap",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 90,
+              "name": "rows",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 99,
+              "name": "on_submit",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 108,
+              "name": "max_bytes",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 114,
+              "name": "value",
+              "vis": "pub"
+            }
+          ],
+          "path": "src/components/kinds/text_area.rs",
+          "trait": null,
+          "type": "TextArea"
         },
         {
           "class": "production",
@@ -7863,63 +7922,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 131,
+          "line": 93,
           "methods": [
             {
               "class": "production",
-              "line": 134,
-              "name": "new",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 153,
-              "name": "placeholder",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 164,
-              "name": "wrap",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 172,
-              "name": "rows",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 181,
-              "name": "on_submit",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 190,
-              "name": "max_bytes",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 196,
-              "name": "value",
-              "vis": "pub"
-            }
-          ],
-          "path": "src/widgets/text_area.rs",
-          "trait": null,
-          "type": "TextArea"
-        },
-        {
-          "class": "production",
-          "impl": "inherent",
-          "line": 246,
-          "methods": [
-            {
-              "class": "production",
-              "line": 250,
+              "line": 97,
               "name": "text_area",
               "vis": "pub"
             }
@@ -9964,48 +9971,48 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 293,
+          "line": 140,
           "name": "AreaCaret",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
         },
         {
           "class": "production",
-          "kind": "struct",
-          "line": 120,
-          "name": "TextArea",
-          "path": "src/widgets/text_area.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
-          "kind": "enum",
-          "line": 105,
-          "name": "Wrap",
-          "path": "src/widgets/text_area.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
-          "kind": "const",
-          "line": 93,
+          "kind": "use",
+          "line": 86,
           "name": "DEFAULT_MAX_BYTES",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
         },
         {
           "class": "production",
-          "kind": "const",
-          "line": 99,
+          "kind": "use",
+          "line": 86,
           "name": "DEFAULT_MAX_ROWS",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
         },
         {
           "class": "production",
-          "kind": "const",
-          "line": 96,
+          "kind": "use",
+          "line": 86,
           "name": "DEFAULT_MIN_ROWS",
+          "path": "src/widgets/text_area.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 86,
+          "name": "TextArea",
+          "path": "src/widgets/text_area.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 86,
+          "name": "Wrap",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
         }
@@ -10031,63 +10038,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 131,
+          "line": 93,
           "methods": [
             {
               "class": "production",
-              "line": 134,
-              "name": "new",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 153,
-              "name": "placeholder",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 164,
-              "name": "wrap",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 172,
-              "name": "rows",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 181,
-              "name": "on_submit",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 190,
-              "name": "max_bytes",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 196,
-              "name": "value",
-              "vis": "pub"
-            }
-          ],
-          "path": "src/widgets/text_area.rs",
-          "trait": null,
-          "type": "TextArea"
-        },
-        {
-          "class": "production",
-          "impl": "inherent",
-          "line": 246,
-          "methods": [
-            {
-              "class": "production",
-              "line": 250,
+              "line": 97,
               "name": "text_area",
               "vis": "pub"
             }

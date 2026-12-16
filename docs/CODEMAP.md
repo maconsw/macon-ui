@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 24 module cấp cao, 49 tệp nguồn, 10 widget, 7 seam (trait), 427 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 24 module cấp cao, 50 tệp nguồn, 10 widget, 7 seam (trait), 427 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -222,6 +222,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/components.rs` [10 test]: (gốc module, mô tả ở trên)
   - `src/components/kinds.rs`: Kiểu mô tả của các widget là dữ liệu của [`ElementKind`](crate::components::ElementKind): struct, builder và phương thức thuần trên mô tả. Đo, vẽ, hit-test và xử lý sự kiện ở `crate::widgets::<tên>`, nơi cũng re-export kiểu mô tả ở đường dẫn công khai của nó.
   - `src/components/kinds/modal.rs`: [`Placement`]: vị trí nội dung của `Modal`, dữ liệu của `ElementKind::Modal`. Đường dẫn công khai là `macon_ui::widgets::modal::Placement`.
+  - `src/components/kinds/text_area.rs`: [`TextArea`] cùng [`Wrap`] và các giá trị mặc định: mô tả của ô soạn nhiều dòng, dữ liệu của `ElementKind::TextArea`. Đường dẫn công khai là `macon_ui::widgets::text_area::..`.
   - `src/components/kinds/text_input.rs`: [`TextInput`]: mô tả của ô nhập một dòng, dữ liệu của `ElementKind::TextInput`. Đường dẫn công khai là `macon_ui::widgets::text_input::TextInput`.
 - API (mục `pub` cấp tệp gốc `src/components.rs`):
   - struct: `Element` L329, `InteractionProps` L315, `KeyCapture` L193, `StyleProps` L79
@@ -231,6 +232,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ElementKind` (`src/components.rs:161`): `tag` L163
   - `KeyCapture` (`src/components.rs:208`): `with_tab` L231, `with_escape` L238, `with_arrows` L245, `with_enter` L252, `with_page_keys` L259, `with_home_end` L266, `holds` L273
   - `Element` (`src/components.rs:340`): `new` L342, `label` L362, `button` L367, `panel` L377, `row` L384, `column` L389, `stack` L394, `scroll_view` L410, `with_key` L416, `with_child` L423, `key` L429, `kind` L434, `tag` L439, `children` L444, `width` L450, `height` L457, `fill` L467, `padding` L476, `gap` L484, `align` L491, `justify` L498, `min_size` L505, `max_size` L512, `layout_props` L525, `focusable` L540, `key_capture` L547, `cursor_icon` L555, `interaction_props` L561, `text_role` L601, `color` L608, `surface` L615, `border` L622, `radius` L629, `tone` L636, `wrap` L643, `disabled` L651, `style_props` L664
+  - `TextArea` (`src/components/kinds/text_area.rs:49`): `new` L52, `placeholder` L71, `wrap` L82, `rows` L90, `on_submit` L99, `max_bytes` L108, `value` L114
   - `TextInput` (`src/components/kinds/text_input.rs:22`): `new` L26, `placeholder` L46, `on_submit` L58, `on_cancel` L66, `max_len` L74, `value` L80
 - Phụ thuộc: `callback`, `id`, `layout_types`, `text_edit`, `themes`, `widgets`
 - Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `painter`, `runtime`, `widgets`
@@ -883,8 +885,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/widgets/tabs.rs:267`): `tab_bar` L270
   - `TabBar` (`src/widgets/tabs.rs:328`): `hit_test` L333, `click` L351, `key` L375, `wheel` L401
   - `TabStrip` (`src/widgets/tabs.rs:545`): `compute` L552, `bar` L615, `strip_rect` L620, `tab_width` L625, `scroll` L630, `max_scroll` L635, `overflow` L640, `has_scroll_buttons` L646, `count` L651, `clamp_scroll` L657, `can_scroll_prev` L666, `can_scroll_next` L671, `prev_button` L677, `next_button` L688, `tab_rect` L717, `tab_at` L734, `close_rect` L766, `visible_range` L783, `reveal` L804
-  - `TextArea` (`src/widgets/text_area.rs:131`): `new` L134, `placeholder` L153, `wrap` L164, `rows` L172, `on_submit` L181, `max_bytes` L190, `value` L196
-  - `Element` (`src/widgets/text_area.rs:246`): `text_area` L250
+  - `Element` (`src/widgets/text_area.rs:93`): `text_area` L97
   - `Element` (`src/widgets/text_input.rs:98`): `text_input` L104
 - `impl Trait for Type`:
   - `PartialEq for PaintFn` (`src/widgets/canvas.rs:224`): `eq`
@@ -1085,12 +1086,10 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/text_area.rs`: (gốc module, mô tả ở trên)
   - `src/widgets/text_area/tests.rs` (test-only) [10 test]: (test đơn vị)
 - API (mục `pub` cấp tệp gốc `src/widgets/text_area.rs`):
-  - struct: `AreaCaret` L293, `TextArea` L120
-  - enum: `Wrap` L105
-  - const: `DEFAULT_MAX_BYTES` L93, `DEFAULT_MAX_ROWS` L99, `DEFAULT_MIN_ROWS` L96
+  - struct: `AreaCaret` L140
+  - `pub use`: `DEFAULT_MAX_BYTES` L86, `DEFAULT_MAX_ROWS` L86, `DEFAULT_MIN_ROWS` L86, `TextArea` L86, `Wrap` L86
 - Phương thức (`impl Type`):
-  - `TextArea` (`src/widgets/text_area.rs:131`): `new` L134, `placeholder` L153, `wrap` L164, `rows` L172, `on_submit` L181, `max_bytes` L190, `value` L196
-  - `Element` (`src/widgets/text_area.rs:246`): `text_area` L250
+  - `Element` (`src/widgets/text_area.rs:93`): `text_area` L97
 - Test đơn vị trong module (`#[test]`): 10
 - Test tích hợp (`tests/`):
   - `text_area.rs` (theo tên; 53 test)
