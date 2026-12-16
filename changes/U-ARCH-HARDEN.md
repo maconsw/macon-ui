@@ -1,7 +1,8 @@
 # U-ARCH-HARDEN: kết quả ba PR
 
 Thiết kế: `changes/U-ARCH-HARDEN-design.md`. Chi tiết, quy tắc đo và số liệu của hai PR đầu: `changes/U-ARCH-HARDEN-pr1.md`,
-`changes/U-ARCH-HARDEN-pr2.md`. Tệp này tóm tắt cả ba PR và ghi đủ phần của PR 3 (B10a–c, B11, B12a, B12b).
+`changes/U-ARCH-HARDEN-pr2.md`. Lượt đo hiệu năng gộp: `changes/U-ARCH-HARDEN-measure.md`. Tệp này tóm tắt cả ba PR và ghi đủ phần của PR 3
+(B10a–c, B11, B12a, B12b).
 
 ## Tóm tắt
 
@@ -11,7 +12,8 @@ Thiết kế: `changes/U-ARCH-HARDEN-design.md`. Chi tiết, quy tắc đo và s
   module chưa có tầng. Không có danh sách ngoại lệ. `.github` không đổi.
 - API công khai giống hệt trước PR 1 ở từng commit mã.
 - Cỡ kiểu, số cấp phát và danh sách vẽ không đổi. Mã máy có đổi ở PR 2 và PR 3.
-- **Tốc độ chưa được kiểm.** Ngưỡng +2 % của §7.3 còn mở, chờ một lượt đo gộp (mục "Còn nợ").
+- **Tốc độ: đạt ngưỡng +2 % của §7.3** ở cả 13 tình huống, theo lượt đo gộp sau PR 3 (17/12/2026). `list unchanged` chậm đi khoảng 1,9 %, sát ngưỡng
+  (mục "Hiệu năng").
 
 | Mốc | Vòng còn lại (module / cạnh / cạnh đi lên) |
 |---|---|
@@ -90,9 +92,27 @@ Cả ba nay riêng tư. Ở 173 chỗ còn lại, bỏ `pub(crate)` là lỗi bi
 |---|---|
 | PR 1 | 13 / 13 tình huống "chưa đủ dữ liệu để kết luận" (một lượt dở, 4 tới 13 vòng sạch trên 24 cần có) |
 | PR 2 | 0 vòng: cả hai phần hết hạn chờ tải. 13 / 13 "chưa đủ dữ liệu để kết luận" |
-| PR 3 | không đo, theo quyết định của PM |
+| PR 3 | không đo riêng, theo quyết định của PM |
+| **Gộp PR 1–PR 3** | **13 / 13 tình huống đạt** (hai lượt, 80 và 49 vòng; ít nhất 27 vòng sạch mỗi bench mỗi lượt) |
 
-Không tình huống nào được tuyên bố "đạt".
+Hai phép đo riêng của PR 1 và PR 2 vẫn là "chưa đủ dữ liệu để kết luận"; không PR nào có kết luận riêng.
+
+Lượt đo gộp: A = `1124a11`, B = `043a1f1` (`main` sau PR 3), cùng engine, home1 dành riêng. Quy tắc được commit trước khi đo và không đổi. Đủ số, khoảng tin cậy và bản chưa lọc:
+`changes/U-ARCH-HARDEN-measure.md`. Trung vị chênh p50 của B so với A (%), lượt 1 / lượt 2:
+
+| Tình huống | Chênh | | Tình huống | Chênh |
+|---|---:|---|---|---:|
+| Flat rebuild_same | −0,16 / −0,23 | | Flat state_lookup | −13,62 / −13,74 |
+| Flat rebuild_churn | −0,10 / −0,20 | | Keyed paint_fn | −1,28 / −1,35 |
+| Flat paint | −1,69 / −1,31 | | Keyed state_lookup | −0,95 / −1,05 |
+| Keyed rebuild_same | +0,22 / +0,08 | | **list unchanged** | **+1,87 / +1,86** |
+| Keyed rebuild_churn | +0,18 / +0,05 | | list scroll | −0,10 / −0,42 |
+| Keyed paint | −1,04 / −1,29 | | list rebuild_labels | +0,34 / −0,20 |
+| Flat paint_fn | −2,05 / −2,11 | | | |
+
+- `list unchanged` (vẽ lại cây có danh sách không đổi) chậm đi thật, khoảng 0,06 ms trên 3,18 ms: cả tám phần đo đều cho mức tăng. Khoảng ≥ 95 % của hai lượt nằm dưới +2 % nhưng chạm +1,99. Nguyên nhân chưa
+  biết: có thể do mã máy đổi ở PR 2 và PR 3, có thể chỉ do vị trí mã.
+- Các tình huống nhanh hơn không được tính là cải thiện: ở PR 1, `Flat state_lookup` cũng chênh −13,96 % khi mã máy của bench giống hệt.
 
 ### Bằng chứng tất định
 
@@ -124,17 +144,10 @@ Cỡ / căn lề của kiểu đã chuyển ở PR 3 (byte, A = B): `WidgetState
 
 ## Còn nợ
 
-### Lượt đo gộp PR 1–PR 3
+### Lượt đo gộp PR 1–PR 3: đã trả
 
-Quyết định của PM (2026-12-16): một lượt đo gộp sau khi PR 3 merge, với home1 dành riêng.
-
-- A = `90e386c` (`main` trước PR 1), B = commit cuối của PR 3 (mã Rust như `b073e28`).
-- Bench chặn: `rebuild_frame_bench`, `paint_and_state_lookup_bench` (`tests/bench_rebuild.rs`), `bench_list_frames` (`tests/bench_list_frames.rs`).
-- Ngưỡng giữ nguyên: trung vị chênh p50 ≤ +2 % ở mỗi bench. Quy tắc của lượt đo phải được chốt và commit **trước** khi đo. `Keyed paint` (+3,12 % trên 9 vòng ở PR 1) là
-  tình huống cần xem đầu tiên.
-- **Cần PM chọn lại A hoặc chấp nhận một yếu tố lẫn vào.** Giữa `90e386c` và B, `main` còn nâng ghim `macon-engine` từ `d27c7bf` lên `b77f1d0` (#48), nên A/B với `90e386c` đo cả phần
-  đổi của engine. `1124a11` là `main` ngay sau #48: cùng engine với B và chưa có mã của PR 1. Dùng nó làm A thì phép đo chỉ còn phần của U-ARCH-HARDEN.
-- Phép đo gộp không cho biết PR nào gây ra phần chênh.
+Đã đo xong, kết quả ở mục "Hiệu năng". A là `1124a11` thay cho `90e386c` nêu ban đầu, theo quyết định của PM: giữa hai bản đó `main` nâng ghim `macon-engine` từ `d27c7bf` lên `b77f1d0` (#48), nên
+`90e386c` sẽ đo cả phần đổi của engine. Còn lại: chưa tìm nguyên nhân của +1,9 % ở `list unchanged`. Phép đo gộp không cho biết PR nào gây ra nó.
 
 ### Nợ biết trước về quyền
 
@@ -182,6 +195,7 @@ Commit chứa tệp này chỉ thêm tài liệu nên không thể tự ghi SHA 
 
 ## Chưa kiểm
 
-- Tốc độ, ở mọi tình huống, của cả ba PR.
+- Tốc độ của từng PR riêng lẻ, và của các bench "tham khảo" ở §7.3.
+- Nguyên nhân của +1,9 % ở `list unchanged`.
 - Nguyên nhân khác biệt mã máy.
 - Mã generic mà ứng dụng khác với hai bench tự sinh.
