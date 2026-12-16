@@ -8,19 +8,21 @@
 //! layout và vẽ nằm ở các module khác; xử lý sự kiện nằm ở `dispatch` (U6), cấu hình bằng thuộc tính tương tác
 //! ở cấp phần tử ([`InteractionProps`]).
 
+use crate::components::kinds::canvas::Canvas;
+use crate::components::kinds::list::ListEntry;
+use crate::components::kinds::modal::Placement;
+use crate::components::kinds::tabs::TabBar;
+use crate::components::kinds::text_area::TextArea;
+use crate::components::kinds::text_input::TextInput;
 use crate::engine::geometry::Size;
 use crate::engine::input::{CursorIcon, Key as InputKey, NamedKey};
 use crate::id::Key;
 use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::ColorRole;
-use crate::widgets::canvas::Canvas;
-use crate::widgets::list::ListEntry;
-use crate::widgets::modal::Placement;
-use crate::widgets::tabs::TabBar;
-use crate::widgets::text_area::TextArea;
-use crate::widgets::text_input::TextInput;
 
 pub use crate::themes::roles::TextRole;
+
+pub(crate) mod kinds;
 
 /// Experimental: Vai trò màu nền của một phần tử.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -171,8 +173,8 @@ impl<Msg> ElementKind<Msg> {
             Self::Canvas { .. } => "canvas",
             Self::TabBar(_) => "tab_bar",
             Self::TextInput(_) => "text_input",
-            Self::List => crate::widgets::list::LIST_TAG,
-            Self::ListEntry(_) => crate::widgets::list::ENTRY_TAG,
+            Self::List => crate::components::kinds::list::LIST_TAG,
+            Self::ListEntry(_) => crate::components::kinds::list::ENTRY_TAG,
             Self::TextArea(_) => "text_area",
         }
     }

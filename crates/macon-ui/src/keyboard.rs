@@ -5,6 +5,8 @@
 //! `InputState` của `dispatch`); `dispatch`, `UiApp` và `UiCx` chỉ đổi chúng qua các hàm chuyển của
 //! [`Keyboard`] và [`PendingFocus`], không ai tự đọc focus hiện tại để đoán đích của một phím đang giữ.
 //!
+//! [`FocusIndex`] (thứ tự focus của một khung) cũng khai báo ở đây; `dispatch` dựng nó cùng chỉ mục input.
+//!
 //! # Trạng thái
 //!
 //! - **Bảng đường phím**: với mỗi phím đang giữ (khóa: [`HeldKey`], là **phím vật lý** của sự kiện), một mục
@@ -322,6 +324,57 @@ fn may_produce_text(key: &Key, modifiers: Modifiers) -> bool {
         Key::Character(_) | Key::Unidentified | Key::Named(NamedKey::Space)
     );
     texty && !shortcut
+}
+
+/// Thứ tự focus (duyệt trước, chỉ widget focus được trong phạm vi) của một khung. Yêu cầu focus đang chờ
+/// không nằm ở đây mà ở [`Keyboard`] (sống qua các khung, có một chủ).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FocusIndex {
+    order: Vec<WidgetId>,
+}
+
+impl FocusIndex {
+    /// `order`: widget focus được của khung, theo thứ tự cây (`dispatch` tính).
+    pub fn new(order: Vec<WidgetId>) -> Self {
+        Self { order }
+    }
+
+    #[cfg(test)]
+    pub fn order(&self) -> &[WidgetId] {
+        &self.order
+    }
+
+    pub fn contains(&self, id: &WidgetId) -> bool {
+        self.order.contains(id)
+    }
+
+    /// Widget kế tiếp (hoặc trước đó) theo thứ tự cây, quay vòng. Không có `current` (hoặc nằm ngoài phạm vi):
+    /// tiến thì lấy đầu, lùi thì lấy cuối.
+    pub fn step(&self, current: Option<&WidgetId>, backwards: bool) -> Option<&WidgetId> {
+        let n = self.order.len();
+        if n == 0 {
+            return None;
+        }
+        let pos = current.and_then(|c| self.order.iter().position(|id| id == c));
+        let next = match (pos, backwards) {
+            (Some(p), false) => (p + 1) % n,
+            (Some(p), true) => (p + n - 1) % n,
+            (None, false) => 0,
+            (None, true) => n - 1,
+        };
+        self.order.get(next)
+    }
+
+    /// Widget focus được kế tiếp nằm ngoài cây con của `current` (quay vòng); `None` nếu không còn ai khác.
+    pub fn skip_subtree(&self, current: &WidgetId) -> Option<&WidgetId> {
+        let n = self.order.len();
+        let Some(pos) = self.order.iter().position(|id| id == current) else {
+            return self.step(Some(current), false);
+        };
+        (1..n)
+            .map(|k| &self.order[(pos + k) % n])
+            .find(|candidate| !candidate.is_descendant_of(current))
+    }
 }
 
 #[cfg(test)]

@@ -22,17 +22,19 @@
 //! Module này KHÔNG có layout, vẽ hay dựng `DisplayList`. Khi U5 thêm chỗ dựng `DisplayList`: chủ dự án
 //! yêu cầu CHƯA áp dụng tối ưu "bỏ qua `draw` nếu `DisplayList` giống khung trước" ở Beta.
 
-use crate::app::UiCx;
 use crate::components::Element;
 use crate::engine::input::{Key as InputKey, Modifiers};
 use crate::engine::platform::PlatformEvent;
 use crate::id::{Key, WidgetId};
 use crate::invalidation::{FRESH, Invalidation, InvalidationCounts, classify, classify_state};
 use crate::retained::{Arena, NodeId, SegmentRole, widget_hash};
+use crate::runtime::cx::UiCx;
 use crate::themes::Theme;
 use crate::widgets::scroll::{PendingScroll, ScrollIntent};
 use std::collections::HashSet;
 use std::fmt;
+
+pub(crate) mod cx;
 
 /// Tag của canvas ([`Element::tag`] của `ElementKind::Canvas`): nút có painter đọc focus của cửa sổ (`seal_frame_bits`).
 const CANVAS_TAG: &str = "canvas";

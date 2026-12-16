@@ -17,6 +17,7 @@ mod keyboard;
 mod layout_types;
 pub mod layouts;
 pub mod paint;
+mod painter;
 mod retained;
 #[cfg(test)]
 mod retained_model;

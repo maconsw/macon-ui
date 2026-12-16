@@ -19,7 +19,7 @@
 //! | K3 | `rect` của canvas khác (tuyệt đối, đã snap) | khoá bộ nhớ đệm |
 //! | K4 | `scale_factor` khác | khoá bộ nhớ đệm |
 //! | K5 | theme khác | khoá bộ nhớ đệm |
-//! | K6 | thế hệ chữ khác (`Context::text_generation` của engine, qua [`PaintInput::text_generation`]) | khoá bộ nhớ đệm (`changes/U-TEXTGEN.md`) |
+//! | K6 | thế hệ chữ khác (`Context::text_generation` của engine, qua [`PaintInput::text_generation`](crate::paint::PaintInput::text_generation)) | khoá bộ nhớ đệm (`changes/U-TEXTGEN.md`) |
 //! | K7 | `focused`, `hovered` hoặc `pressed` của canvas đổi | khoá bộ nhớ đệm |
 //! | K8 | đường toàn bộ chạy (oracle, test) | bộ nhớ đệm chỉ là tối ưu: kết quả phải bằng nhau |
 //!
@@ -101,243 +101,20 @@
 //!   `ime_cursor_area` (dù một khung) thì vùng của nó bị quên: khai báo lại cùng vùng sau khi app đã đặt vùng khác vẫn
 //!   tới host.
 
-use crate::callback::Callback;
-use crate::components::{Element, ElementKind, KeyCapture};
+use crate::components::{Element, ElementKind};
 use crate::engine::display_list::{ClipGroup, ClipShape, DisplayList};
 use crate::engine::geometry::{Point, Rect, Size};
-use crate::engine::input::{ButtonState, CursorIcon, Key, Modifiers, PointerButton, ScrollDelta};
+use crate::engine::input::Modifiers;
 use crate::engine::platform::PlatformEvent;
 use crate::engine::scheduler::TimerId;
 use crate::id::WidgetId;
-use crate::paint::{NodeCtx, PaintError, PaintInput, Painter};
+use crate::painter::{NodeCtx, PaintEnv, PaintError, Painter};
 use crate::runtime::UiRuntime;
 use crate::themes::Theme;
 use std::collections::HashMap;
-use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// Experimental: Đầu vào của painter. Chỉ đọc; xem hợp đồng "painter không được gọi mỗi khung" ở tài liệu
-/// module.
-#[derive(Debug, Clone, Copy)]
-#[non_exhaustive]
-pub struct CanvasPaint<'a> {
-    /// Hình chữ nhật của canvas, toạ độ dp **tuyệt đối** trong cửa sổ, đã snap vào pixel vật lý. Painter
-    /// phát primitive trực tiếp theo toạ độ này.
-    pub rect: Rect,
-    /// Pixel vật lý trên dp.
-    pub scale_factor: f32,
-    /// Theme hiện tại.
-    pub theme: &'a Theme,
-    /// Canvas đang giữ focus.
-    pub focused: bool,
-    /// Con trỏ đang ở trên canvas.
-    pub hovered: bool,
-    /// Cửa sổ đang có focus.
-    pub window_focused: bool,
-}
-
-/// Experimental: Sự kiện gửi tới bộ nhận của canvas. Toạ độ là cục bộ (gốc ở góc trên-trái của canvas).
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub enum CanvasEvent {
-    /// Con trỏ di chuyển (kể cả khi đang giữ capture và con trỏ đã ra ngoài canvas).
-    PointerMoved {
-        /// Vị trí cục bộ.
-        position: Point,
-        /// Phím bổ trợ đang giữ.
-        modifiers: Modifiers,
-    },
-    /// Nhấn hoặc nhả nút chuột.
-    PointerButton {
-        /// Nút.
-        button: PointerButton,
-        /// Nhấn hay nhả.
-        state: ButtonState,
-        /// Vị trí cục bộ.
-        position: Point,
-        /// Số lần nhấn liên tiếp (1, 2, 3...).
-        click_count: u8,
-        /// Phím bổ trợ đang giữ.
-        modifiers: Modifiers,
-    },
-    /// Con trỏ rời canvas.
-    PointerLeft,
-    /// Canvas mất capture không do người dùng nhả (mất focus cửa sổ, widget bị gỡ, lần nhấn mới khi lần nhả trước
-    /// đã mất: phát trước lần nhấn đó, kể cả khi lần nhấn mới bắt lại chính canvas này).
-    CaptureLost,
-    /// Cuộn.
-    Scroll {
-        /// Độ cuộn.
-        delta: ScrollDelta,
-        /// Vị trí cục bộ.
-        position: Point,
-        /// Phím bổ trợ đang giữ.
-        modifiers: Modifiers,
-    },
-    /// Phím. Lần nhấn chỉ tới canvas đang có focus; lần lặp và lần nhả đi theo đích của lần nhấn tương ứng, kể cả khi
-    /// focus đã đổi giữa chừng.
-    Key {
-        /// Phím logic.
-        key: Key,
-        /// Nhấn hay nhả.
-        state: ButtonState,
-        /// Do giữ phím lặp lại.
-        repeat: bool,
-        /// Phím bổ trợ đang giữ.
-        modifiers: Modifiers,
-    },
-    /// Văn bản đã gõ hoặc IME commit. Văn bản độc lập (dán, IME chốt chữ) chỉ tới canvas đang có focus; chữ đi kèm
-    /// một lần nhấn đi theo đích của lần nhấn đó.
-    Text(String),
-    /// Văn bản IME đang soạn (chỉ khi canvas có focus); `text` rỗng là hết soạn.
-    ImePreedit {
-        /// Văn bản đang soạn.
-        text: String,
-        /// Khoảng byte của con trỏ trong `text`.
-        cursor: Option<(usize, usize)>,
-    },
-    /// IME bật (chỉ khi canvas có focus).
-    ImeEnabled,
-    /// IME tắt (chỉ khi canvas có focus).
-    ImeDisabled,
-    /// Canvas nhận focus.
-    FocusGained,
-    /// Canvas mất focus.
-    FocusLost,
-    /// Cửa sổ nhận hoặc mất focus (chỉ tới canvas đang có focus).
-    WindowFocus(bool),
-    /// Cỡ do layout cấp cho canvas khác lần trước (phát ở lần đầu thấy canvas và mỗi khi cỡ hoặc
-    /// `scale_factor` đổi).
-    Resized {
-        /// Kích thước mới (dp).
-        size: Size,
-        /// Pixel vật lý trên dp.
-        scale_factor: f32,
-    },
-}
-
-/// Painter: closure `for<'a> Fn(&CanvasPaint<'a>) -> DisplayList`. `PartialEq` so **địa chỉ** như
-/// [`Callback`] (hai closure tạo riêng luôn khác nhau); khác nhau ở đây không kích hoạt vẽ lại (QĐ-6.1).
-#[derive(Clone)]
-pub(crate) struct PaintFn(Arc<dyn for<'a> Fn(&CanvasPaint<'a>) -> DisplayList + Send + Sync>);
-
-impl PartialEq for PaintFn {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl fmt::Debug for PaintFn {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("PaintFn(..)")
-    }
-}
-
-/// Experimental: Mô tả một canvas (painter, bộ nhận sự kiện, focus, phím giữ, con trỏ, vùng IME). Dựng bằng
-/// [`Canvas::new`] rồi đưa vào [`Element::canvas`]. Xem tài liệu module về hợp đồng của painter và đường đi
-/// của sự kiện.
-///
-/// `focusable`, `key_capture` và `cursor` ở đây là mặc định **của canvas**; builder cùng tên ở cấp phần tử
-/// ([`Element::focusable`], [`Element::key_capture`], [`Element::cursor_icon`]) vẫn dùng được: `focusable` và
-/// `cursor_icon` đặt ở phần tử thì thắng, còn `key_capture` của hai nơi được **hợp** lại.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Canvas<Msg> {
-    pub(crate) painter: PaintFn,
-    pub(crate) on_event: Option<Callback<CanvasEvent, Option<Msg>>>,
-    /// `None`: theo mặc định (có `on_event` thì nhận focus).
-    pub(crate) focusable: Option<bool>,
-    /// Nhóm phím điều hướng canvas giữ khi đang focus.
-    pub(crate) key_capture: KeyCapture,
-    /// Vùng con trỏ nhập (cục bộ) cho cửa sổ gợi ý của IME.
-    pub(crate) ime_area: Option<Rect>,
-    pub(crate) cursor: CursorIcon,
-    pub(crate) paint_key: u64,
-}
-
-impl<Msg> Canvas<Msg> {
-    /// Experimental: Canvas với `painter`. Painter phải là hàm thuần (H8) và **không** được gọi mỗi khung: xem
-    /// tài liệu module.
-    pub fn new(painter: impl Fn(&CanvasPaint<'_>) -> DisplayList + Send + Sync + 'static) -> Self {
-        Self {
-            painter: PaintFn(Arc::new(painter)),
-            on_event: None,
-            focusable: None,
-            key_capture: KeyCapture::NONE,
-            ime_area: None,
-            cursor: CursorIcon::Default,
-            paint_key: 0,
-        }
-    }
-
-    /// Experimental: Bộ nhận sự kiện; trả `Some(msg)` để phát thông điệp tới `Ui::on_message`. Có bộ nhận thì
-    /// canvas nhận focus theo mặc định (xem [`Canvas::focusable`]).
-    #[must_use]
-    pub fn on_event(
-        mut self,
-        f: impl Fn(CanvasEvent) -> Option<Msg> + Send + Sync + 'static,
-    ) -> Self {
-        self.on_event = Some(Callback::new(f));
-        self
-    }
-
-    /// Experimental: Cho phép hay không canvas nhận focus (Tab, bấm chuột). Mặc định `true` khi có
-    /// [`Canvas::on_event`], ngược lại `false`.
-    #[must_use]
-    pub fn focusable(mut self, yes: bool) -> Self {
-        self.focusable = Some(yes);
-        self
-    }
-
-    /// Experimental: Nhóm phím điều hướng canvas giữ cho mình khi đang focus (mặc định [`KeyCapture::NONE`];
-    /// terminal: [`KeyCapture::ALL`], để Tab, Escape, mũi tên... tới chương trình chạy trong nó). Phím tắt cấp
-    /// app và hợp phím thoát focus (mặc định `Ctrl+Shift+F6`) vẫn chạy trước, nên người dùng không bị nhốt.
-    #[must_use]
-    pub fn key_capture(mut self, k: KeyCapture) -> Self {
-        self.key_capture = k;
-        self
-    }
-
-    /// Experimental: Vùng con trỏ nhập, toạ độ **cục bộ**. UI đổi sang toạ độ tuyệt đối và báo cho IME khi
-    /// canvas có focus và giá trị đổi.
-    #[must_use]
-    pub fn ime_cursor_area(mut self, local: Rect) -> Self {
-        self.ime_area = Some(local);
-        self
-    }
-
-    /// Experimental: Hình con trỏ khi con trỏ ở trên canvas (terminal: `CursorIcon::Text`). Hình khác mặc định
-    /// cũng làm canvas không có bộ nhận thành đích của con trỏ (hover).
-    #[must_use]
-    pub fn cursor(mut self, c: CursorIcon) -> Self {
-        self.cursor = c;
-        self
-    }
-
-    /// Experimental: Khoá vẽ lại (mặc định 0). Painter chạy lại khi khoá khác lần chạy gần nhất; đây là cách
-    /// **duy nhất** để app ép painter chạy lại. Đặt khoá theo mọi thứ painter đọc từ trạng thái app (ví dụ
-    /// `hash(grid_generation, cursor_on)`).
-    #[must_use]
-    pub fn paint_key(mut self, key: u64) -> Self {
-        self.paint_key = key;
-        self
-    }
-
-    /// Canvas có nhận focus không (mặc định theo có `on_event` hay không).
-    pub(crate) fn is_focusable(&self) -> bool {
-        self.focusable.unwrap_or(self.on_event.is_some())
-    }
-
-    /// Canvas có bộ nhận không: sự kiện chỉ **được giao** khi có, và chỉ điều đã giao mới được ghi là "đã báo" (quy
-    /// tắc ghi-sau-khi-giao của [`CanvasLife`]).
-    pub(crate) fn listens(&self) -> bool {
-        self.on_event.is_some()
-    }
-
-    /// Gọi bộ nhận sự kiện (nếu có).
-    pub(crate) fn emit(&self, event: CanvasEvent) -> Option<Msg> {
-        self.on_event.as_ref().and_then(|f| f.call(event))
-    }
-}
+pub use crate::components::kinds::canvas::{Canvas, CanvasEvent, CanvasPaint};
 
 impl<Msg> Element<Msg> {
     /// Experimental: Phần tử canvas, layout mặc định `Fill × Fill`.
@@ -908,7 +685,7 @@ pub(crate) fn paint<Msg>(
     painter: &mut Painter<'_>,
     ctx: &NodeCtx<'_>,
     canvas: &Canvas<Msg>,
-    input: &PaintInput<'_>,
+    env: &PaintEnv<'_>,
     runtime: &UiRuntime,
 ) -> Result<(), PaintError> {
     let node = ctx.node;
@@ -919,13 +696,13 @@ pub(crate) fn paint<Msg>(
     let key = CacheKey {
         paint_key: canvas.paint_key,
         rect,
-        scale_factor: input.scale_factor,
-        theme: *input.theme,
-        text_generation: input.text_generation,
-        focused: input.focused == Some(&node.id),
+        scale_factor: env.scale_factor,
+        theme: *env.theme,
+        text_generation: env.text_generation,
+        focused: env.focused == Some(&node.id),
         hovered: ctx.hovered,
         pressed: ctx.pressed,
-        window_focused: input.window_focused,
+        window_focused: env.window_focused,
     };
     // Widget không có trong runtime (người gọi `paint` chưa `reconcile` cây này) thì không có đời để giữ bộ nhớ đệm,
     // và painter sẽ chạy mỗi lần vẽ: từ chối, không gọi painter.
@@ -939,7 +716,7 @@ pub(crate) fn paint<Msg>(
             let args = CanvasPaint {
                 rect,
                 scale_factor: key.scale_factor,
-                theme: input.theme,
+                theme: env.theme,
                 focused: key.focused,
                 hovered: key.hovered,
                 window_focused: key.window_focused,
@@ -1053,6 +830,7 @@ mod tests {
     use super::*;
     use crate::engine::display_list::RectPrimitive;
     use crate::engine::geometry::Color;
+    use crate::engine::input::{ButtonState, Key, PointerButton, ScrollDelta};
 
     #[derive(Debug, Clone, PartialEq)]
     enum Msg {

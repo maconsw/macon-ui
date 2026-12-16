@@ -315,7 +315,7 @@ use crate::engine::platform::PlatformEvent;
 use crate::engine::scheduler::TimerId;
 use crate::host::UiHost;
 use crate::id::{Key as WidgetKey, Segment, WidgetId};
-use crate::keyboard::{KeyDest, Keyboard};
+use crate::keyboard::{FocusIndex, KeyDest, Keyboard};
 use crate::layouts::{LayoutTree, ScrollInfo, intersect};
 use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
@@ -516,47 +516,6 @@ fn focus_scope_root<Msg>(nodes: &[InputNode<Msg>]) -> Option<usize> {
     modal_layers(nodes).last()
 }
 
-/// Thứ tự focus (duyệt trước, chỉ widget focus được trong phạm vi) của một khung. Yêu cầu focus đang chờ
-/// không nằm ở đây mà ở [`Keyboard`] (sống qua các khung, có một chủ).
-#[derive(Debug, Clone, Default)]
-pub(crate) struct FocusIndex {
-    order: Vec<WidgetId>,
-}
-
-impl FocusIndex {
-    pub fn contains(&self, id: &WidgetId) -> bool {
-        self.order.contains(id)
-    }
-
-    /// Widget kế tiếp (hoặc trước đó) theo thứ tự cây, quay vòng. Không có `current` (hoặc nằm ngoài phạm vi):
-    /// tiến thì lấy đầu, lùi thì lấy cuối.
-    pub fn step(&self, current: Option<&WidgetId>, backwards: bool) -> Option<&WidgetId> {
-        let n = self.order.len();
-        if n == 0 {
-            return None;
-        }
-        let pos = current.and_then(|c| self.order.iter().position(|id| id == c));
-        let next = match (pos, backwards) {
-            (Some(p), false) => (p + 1) % n,
-            (Some(p), true) => (p + n - 1) % n,
-            (None, false) => 0,
-            (None, true) => n - 1,
-        };
-        self.order.get(next)
-    }
-
-    /// Widget focus được kế tiếp nằm ngoài cây con của `current` (quay vòng); `None` nếu không còn ai khác.
-    pub fn skip_subtree(&self, current: &WidgetId) -> Option<&WidgetId> {
-        let n = self.order.len();
-        let Some(pos) = self.order.iter().position(|id| id == current) else {
-            return self.step(Some(current), false);
-        };
-        (1..n)
-            .map(|k| &self.order[(pos + k) % n])
-            .find(|candidate| !candidate.is_descendant_of(current))
-    }
-}
-
 /// Chỉ mục input của một khung đã dựng: dựng cùng lúc với layout, thay thế cùng lúc.
 #[derive(Debug, Clone)]
 pub(crate) struct InputIndex<Msg> {
@@ -565,7 +524,7 @@ pub(crate) struct InputIndex<Msg> {
     pub focus: FocusIndex,
     scope: Option<Range<usize>>,
     /// Chỉ số (trong `nodes`, cũng là chỉ số node của layout: cùng thứ tự duyệt trước) của các hàng danh sách
-    /// (`ElementKind::ListEntry`) **thấy được** (`paint::visible` trên node layout của chúng: đúng các hàng mà `paint` vẽ),
+    /// (`ElementKind::ListEntry`) **thấy được** (`painter::visible` trên node layout của chúng: đúng các hàng mà `paint` vẽ),
     /// tăng dần: ghi trong chính lượt dựng chỉ mục (`build`, dựng lại cùng layout ở mỗi lần dựng lại hay layout lại), để
     /// `UiApp` không phải duyệt cây tìm hàng cần đo ở mỗi khung (Codex list-measure-r3 #3, r5 #3).
     list_rows: Vec<usize>,
@@ -662,7 +621,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                             clip,
                             empty,
                             node.scroll,
-                            crate::paint::visible(node),
+                            crate::painter::visible(node),
                         )
                     });
             let behavior = behavior_of(element.kind(), element.style_props().text);
@@ -767,7 +726,7 @@ impl<Msg> InputIndex<Msg> {
         Self {
             nodes,
             by_id,
-            focus: FocusIndex { order },
+            focus: FocusIndex::new(order),
             scope,
             list_rows: Vec::new(),
             ordinals: Vec::new(),
@@ -3653,9 +3612,7 @@ mod tests {
     }
 
     fn focus_of(ids: &[usize]) -> FocusIndex {
-        FocusIndex {
-            order: ids.iter().map(|&i| id(i)).collect(),
-        }
+        FocusIndex::new(ids.iter().map(|&i| id(i)).collect())
     }
 
     #[test]
@@ -3678,9 +3635,7 @@ mod tests {
     fn skip_subtree_jumps_over_descendants_and_ends_in_none_when_alone() {
         let parent = id(1);
         let child = parent.positional_child(0);
-        let f = FocusIndex {
-            order: vec![parent.clone(), child.clone(), id(2)],
-        };
+        let f = FocusIndex::new(vec![parent.clone(), child.clone(), id(2)]);
         assert_eq!(f.skip_subtree(&parent), Some(&id(2)));
         assert_eq!(f.skip_subtree(&id(2)), Some(&parent), "quay vòng");
         let lone = focus_of(&[1]);
@@ -3753,7 +3708,7 @@ mod tests {
         assert_eq!(ends, [5, 4, 3, 4, 5]);
         // Mọi nút cùng một rect: nút sau trong duyệt trước nằm trên, là nút "c".
         assert_eq!(index.hit(Point::new(1.0, 1.0)).map(|n| &n.id), Some(&id(1)));
-        assert_eq!(index.focus.order.len(), 2);
+        assert_eq!(index.focus.order().len(), 2);
     }
 
     /// Cây `column[a, m[b, c], d]` (nút 0..=5 theo thứ tự duyệt trước), chỉ mục có phạm vi focus là cây con
@@ -3783,7 +3738,7 @@ mod tests {
         );
         let built = InputIndex::build(&tree, &layout, &UiRuntime::new());
         assert_eq!(built.nodes.len(), 6);
-        assert_eq!(built.focus.order.len(), 4, "không phạm vi: cả bốn nút");
+        assert_eq!(built.focus.order().len(), 4, "không phạm vi: cả bốn nút");
         let scope = built.nodes[2].end;
         assert_eq!(scope, 5, "m chứa b và c");
         let index = InputIndex::with_scope(built.nodes, Some(2..scope));
@@ -3833,7 +3788,7 @@ mod tests {
             index.nodes[4].id.clone(),
             index.nodes[5].id.clone(),
         );
-        assert_eq!(index.focus.order, [b.clone(), c.clone()]);
+        assert_eq!(index.focus.order(), [b.clone(), c.clone()]);
         assert_eq!(index.focus.step(None, false), Some(&b));
         assert_eq!(
             index.focus.step(Some(&c), false),

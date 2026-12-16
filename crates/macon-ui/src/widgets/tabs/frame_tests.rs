@@ -20,7 +20,7 @@
 use super::{Tab, TabBar, TabFrame, TabHit, TabTarget, clip_to, intersect};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::layouts::snap_to_pixel;
-use crate::paint::has_area;
+use crate::painter::has_area;
 use crate::themes::Theme;
 
 /// Số mẫu.

@@ -78,22 +78,9 @@ use crate::components::{BorderRole, Element, ElementKind, SurfaceRole};
 use crate::engine::display_list::RectPrimitive;
 use crate::id::Key;
 use crate::layouts::{Align, Insets, Justify, LayoutNode, Length};
-use crate::paint::{NodeCtx, Painter, corner_radius, has_area};
+use crate::painter::{NodeCtx, Painter, corner_radius, has_area};
 
-/// Experimental: Vị trí của nội dung modal trong vùng của lớp phủ.
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
-pub enum Placement {
-    /// Giữa vùng phủ (hộp xác nhận).
-    Center,
-    /// Giữa theo chiều ngang, cách mép trên `offset` dp (bảng lệnh).
-    TopCenter {
-        /// Khoảng cách tới mép trên (dp); giá trị không hợp lệ (âm, NaN, vô hạn) coi là 0. Lớn hơn chỗ trống thì nội
-        /// dung bám mép dưới của vùng phủ: nội dung không bao giờ bị đẩy ra ngoài. Nội dung cao `Fill` đầy phần dưới
-        /// offset nhưng không thấp hơn chiều cao tự nhiên của nó: offset không bao giờ ép nội dung về 0.
-        offset: f32,
-    },
-}
+pub use crate::components::kinds::modal::Placement;
 
 /// Experimental: Mô tả một lớp phủ bẫy focus; dựng bằng builder rồi đưa vào [`Element::modal`].
 ///

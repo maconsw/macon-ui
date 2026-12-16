@@ -9,7 +9,7 @@
 use crate::components::SurfaceRole;
 use crate::engine::display_list::RectPrimitive;
 use crate::engine::geometry::Color;
-use crate::paint::{NodeCtx, Painter, corner_radius};
+use crate::painter::{NodeCtx, Painter, corner_radius};
 
 /// Vẽ rect nền/viền của `ctx`, bo góc `style.radius` hoặc `default_radius`. Không vẽ gì khi cả nền lẫn viền
 /// đều không có. Trả về vai trò nền đã vẽ (để làm nền gần nhất cho các con), `None` nếu không có nền.

@@ -196,15 +196,15 @@
 //! Cặp **không đổi** của nhãn, nút và vùng chứa đi lối tắt (`unchanged_common`): cùng các phép so, cùng bậc chi phí, nhưng
 //! không dựng dữ kiện loại cho từng bên. Cặp có thay đổi trả thêm phần lối tắt đã so trước khi thấy khác.
 
+use crate::components::kinds::canvas::Canvas;
+use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
+use crate::components::kinds::modal::Placement;
+use crate::components::kinds::tabs::{Tab, TabBar};
+use crate::components::kinds::text_area::TextArea;
+use crate::components::kinds::text_input::TextInput;
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
 use crate::layout_types::LayoutProps;
 use crate::runtime::WidgetState;
-use crate::widgets::canvas::Canvas;
-use crate::widgets::list::{ListEntry, ListHeader, ListItem};
-use crate::widgets::modal::Placement;
-use crate::widgets::tabs::{Tab, TabBar};
-use crate::widgets::text_area::TextArea;
-use crate::widgets::text_input::TextInput;
 use core::fmt;
 use core::ops::{BitOr, BitOrAssign};
 
@@ -573,7 +573,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
 struct AreaFacts<'a> {
     shown: std::borrow::Cow<'a, str>,
     placeholder: &'a str,
-    wrap: crate::widgets::text_area::Wrap,
+    wrap: crate::components::kinds::text_area::Wrap,
     rows: usize,
 }
 

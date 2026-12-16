@@ -1,0 +1,126 @@
+//! [`ListEntry`], [`ListItem`], [`ListHeader`]: hàng của danh sách, dữ liệu của `ElementKind::ListEntry`, cùng tên loại của
+//! node `list` và của hàng. Đường dẫn công khai là `macon_ui::widgets::list::..`; nhóm (`ListSection`, `ListView`) ở đó.
+
+use crate::components::kinds::tabs::StatusBadge;
+use crate::id::Key;
+
+/// Tên loại của node `list` (`ElementKind::tag`).
+pub(crate) const LIST_TAG: &str = "list";
+/// Tên loại của một hàng (`ElementKind::tag`).
+pub(crate) const ENTRY_TAG: &str = "list_entry";
+
+/// Experimental: Một mục của danh sách.
+///
+/// Dựng bằng [`ListItem::new`] và các hàm `secondary`, `leading`, `trailing`, `selected`, `on_activate` (struct
+/// `#[non_exhaustive]`: bên ngoài crate không dựng được bằng literal).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ListItem<Msg> {
+    /// Khoá của mục, duy nhất trong cả danh sách (chung với khoá của nhóm).
+    pub key: Key,
+    /// Chữ chính.
+    pub primary: String,
+    /// Chữ phụ, nối ngay sau chữ chính (cỡ `caption`).
+    pub secondary: Option<String>,
+    /// Huy hiệu trạng thái ở đầu hàng (icon, chữ ngắn tuỳ chọn; trạng thái không bao giờ chỉ là màu).
+    pub leading: Option<StatusBadge>,
+    /// Chữ ở mép phải của hàng.
+    pub trailing: Option<String>,
+    /// Mục đang được chọn (do app giữ).
+    pub selected: bool,
+    /// Phát khi người dùng chọn mục (nhấp, Space; Enter nếu không có `on_activate`).
+    pub on_select: Msg,
+    /// Phát khi người dùng kích hoạt mục (nhấp đúp, Enter). Không có thì dùng `on_select`.
+    pub on_activate: Option<Msg>,
+}
+
+impl<Msg> ListItem<Msg> {
+    /// Experimental: Mục `key` với chữ chính `primary`, phát `on_select` khi được chọn.
+    pub fn new(key: impl Into<Key>, primary: impl Into<String>, on_select: Msg) -> Self {
+        Self {
+            key: key.into(),
+            primary: primary.into(),
+            secondary: None,
+            leading: None,
+            trailing: None,
+            selected: false,
+            on_select,
+            on_activate: None,
+        }
+    }
+
+    /// Experimental: Đặt chữ phụ.
+    #[must_use]
+    pub fn secondary(mut self, text: impl Into<String>) -> Self {
+        self.secondary = Some(text.into());
+        self
+    }
+
+    /// Experimental: Đặt huy hiệu trạng thái ở đầu hàng.
+    #[must_use]
+    pub fn leading(mut self, badge: StatusBadge) -> Self {
+        self.leading = Some(badge);
+        self
+    }
+
+    /// Experimental: Đặt chữ ở mép phải.
+    #[must_use]
+    pub fn trailing(mut self, text: impl Into<String>) -> Self {
+        self.trailing = Some(text.into());
+        self
+    }
+
+    /// Experimental: Đặt mục đang được chọn.
+    #[must_use]
+    pub fn selected(mut self, yes: bool) -> Self {
+        self.selected = yes;
+        self
+    }
+
+    /// Experimental: Đặt thông điệp kích hoạt (nhấp đúp, Enter).
+    #[must_use]
+    pub fn on_activate(mut self, msg: Msg) -> Self {
+        self.on_activate = Some(msg);
+        self
+    }
+}
+
+/// Experimental: Hàng tiêu đề của một nhóm (nội bộ của [`ElementKind::ListEntry`](crate::components::ElementKind::ListEntry); dựng bằng [`Element::list`](crate::components::Element::list)).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct ListHeader<Msg> {
+    /// Khoá của nhóm (cũng là khoá của hàng).
+    pub key: Key,
+    /// Tên nhóm.
+    pub title: String,
+    /// Nhóm đang thu (chevron ▸).
+    pub collapsed: bool,
+    /// Phát khi thu/mở.
+    pub on_toggle: Option<Msg>,
+}
+
+/// Experimental: Một hàng của node `list` (dựng bằng [`Element::list`](crate::components::Element::list); ngoài danh sách nó vẫn vẽ và nhận nhấp, nhưng
+/// không có mục hoạt động và bàn phím).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum ListEntry<Msg> {
+    /// Tiêu đề nhóm.
+    Header(ListHeader<Msg>),
+    /// Mục.
+    Item {
+        /// Mục.
+        item: ListItem<Msg>,
+        /// Mục thuộc nhóm có tiêu đề (thụt vào; ← thu nhóm của nó).
+        grouped: bool,
+    },
+}
+
+impl<Msg> ListEntry<Msg> {
+    /// Experimental: Khoá của hàng.
+    pub fn key(&self) -> &Key {
+        match self {
+            Self::Header(header) => &header.key,
+            Self::Item { item, .. } => &item.key,
+        }
+    }
+}
