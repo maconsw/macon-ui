@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use crate::components::Element;
 use crate::dispatch::{
-    self, CanvasInput, Env, FocusIndex, InputIndex, InputState, PendingSizes, Routed, UiTimers,
+    self, CanvasInput, Env, InputIndex, InputState, PendingSizes, Routed, UiTimers,
 };
 use crate::engine::Error;
 use crate::engine::display_list::DisplayList;
@@ -36,7 +36,7 @@ use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::TextStyle;
 use crate::id::WidgetId;
 use crate::invalidation::{EnvChange, FRESH, Invalidation, InvalidationCounts, classify_env};
-use crate::keyboard::PendingFocus;
+use crate::keyboard::{FocusIndex, PendingFocus};
 use crate::layouts::{
     CheckedLayoutInput, LayoutError, LayoutInput, LayoutTree, TextMeasure, check_layout_input,
     layout_resolved,

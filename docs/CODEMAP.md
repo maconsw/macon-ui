@@ -101,7 +101,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:53`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:445`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:429`), `CachedMeasureCaret` (`src/widgets/text_input.rs:557`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
 - `ClickTimers` (`widgets`, `src/widgets/canvas.rs:513`, `pub(crate)`)
   - `fn`: `cancel` L515, `arm` L517
-  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1693`), `RetiredTimers` (`src/widgets/canvas.rs:523`), `NoTimers` (`src/widgets/canvas.rs:536`)
+  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1652`), `RetiredTimers` (`src/widgets/canvas.rs:523`), `NoTimers` (`src/widgets/canvas.rs:536`)
 - `RowHost` (`widgets`, `src/widgets/list.rs:630`, `pub(crate)`)
   - `fn`: `caret_stops` L632, `text_width` L634
   - Cài đặt: `HostRows` (`src/app.rs:484`)
@@ -279,21 +279,20 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Chuyển sự kiện input vào cây widget: hit-test, hover/press/click, pointer capture, focus, phím.
 - Tệp: `src/dispatch.rs`
 - API (mục `pub` cấp tệp gốc `src/dispatch.rs`):
-  - struct: `Env` L1140, `FocusIndex` L522, `InputIndex` L562, `InputNode` L425, `InputState` L961, `PendingSizes` L3090, `Routed` L1157, `UiTimers` L1632
-  - enum: `Behavior` L349, `CanvasInput` L1224, `PointerTo` L1239
-  - fn: `apply_focus` L1255, `apply_focus_visible` L1270, `area_frames` L3587, `canvas_ime` L3205, `commit_hover` L1917, `deliver_input` L3306, `event_started` L1109, `focused_text_input` L3430, `frame_committed` L2167, `host_replaced` L1076, `ime_to_focused` L2918, `key_handled_by_app` L2705, `key_pressed` L2723, `key_released` L2891, `key_target_in_scope` L2798, `next_transition` L3145, `pointer_button` L1567, `pointer_left` L1558, `pointer_moved` L1544, `report_ime_area` L3257, `scroll` L2308, `settle_active` L2235, `settle_capture` L2141, `settle_focus` L1288, `settle_overlays` L1354, `settle_tabs` L2067, `sync_pointer` L1480, `sync_pointer_position` L1126, `sync_text_values` L3522, `take_canvas_input` L3273, `text_area_of` L3395, `text_frames` L3548, `text_input` L2906, `text_input_event` L3448, `text_input_of` L3376, `transitions_pending` L3237, `window_focus_lost` L2124
+  - struct: `Env` L1099, `InputIndex` L521, `InputNode` L425, `InputState` L920, `PendingSizes` L3049, `Routed` L1116, `UiTimers` L1591
+  - enum: `Behavior` L349, `CanvasInput` L1183, `PointerTo` L1198
+  - fn: `apply_focus` L1214, `apply_focus_visible` L1229, `area_frames` L3546, `canvas_ime` L3164, `commit_hover` L1876, `deliver_input` L3265, `event_started` L1068, `focused_text_input` L3389, `frame_committed` L2126, `host_replaced` L1035, `ime_to_focused` L2877, `key_handled_by_app` L2664, `key_pressed` L2682, `key_released` L2850, `key_target_in_scope` L2757, `next_transition` L3104, `pointer_button` L1526, `pointer_left` L1517, `pointer_moved` L1503, `report_ime_area` L3216, `scroll` L2267, `settle_active` L2194, `settle_capture` L2100, `settle_focus` L1247, `settle_overlays` L1313, `settle_tabs` L2026, `sync_pointer` L1439, `sync_pointer_position` L1085, `sync_text_values` L3481, `take_canvas_input` L3232, `text_area_of` L3354, `text_frames` L3507, `text_input` L2865, `text_input_event` L3407, `text_input_of` L3335, `transitions_pending` L3196, `window_focus_lost` L2083
   - const: `DOUBLE_CLICK` L337
 - Phương thức (`impl Type`):
-  - `FocusIndex` (`src/dispatch.rs:526`): `contains` L527, `step` L533, `skip_subtree` L549
-  - `InputIndex` (`src/dispatch.rs:590`): `build` L593
-  - `InputIndex` (`src/dispatch.rs:757`): `list_rows` L779, `parent_slot` L784, `node` L789, `hit` L850, `interactive_ids` L870, `effective_hit_rect` L882
-  - `InputState` (`src/dispatch.rs:1100`): `modifiers_changed` L1102
-  - `UiTimers` (`src/dispatch.rs:1637`): `cancel` L1640, `cancel_click` L1647, `arm_click` L1654, `take_cancelled` L1659, `take_click` L1664, `clear` L1669, `click_len` L1676 (test-only), `cancelled` L1682 (test-only)
-  - `PendingSizes` (`src/dispatch.rs:3095`): `new` L3096
+  - `InputIndex` (`src/dispatch.rs:549`): `build` L552
+  - `InputIndex` (`src/dispatch.rs:716`): `list_rows` L738, `parent_slot` L743, `node` L748, `hit` L809, `interactive_ids` L829, `effective_hit_rect` L841
+  - `InputState` (`src/dispatch.rs:1059`): `modifiers_changed` L1061
+  - `UiTimers` (`src/dispatch.rs:1596`): `cancel` L1599, `cancel_click` L1606, `arm_click` L1613, `take_cancelled` L1618, `take_click` L1623, `clear` L1628, `click_len` L1635 (test-only), `cancelled` L1641 (test-only)
+  - `PendingSizes` (`src/dispatch.rs:3054`): `new` L3055
 - `impl Trait for Type`:
-  - `Default for InputIndex` (`src/dispatch.rs:577`): `default`
-  - `Default for InputState` (`src/dispatch.rs:1082`): `default`
-  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:1693`): `cancel`, `arm`
+  - `Default for InputIndex` (`src/dispatch.rs:536`): `default`
+  - `Default for InputState` (`src/dispatch.rs:1041`): `default`
+  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:1652`): `cancel`, `arm`
 - Phụ thuộc: `components`, `host`, `id`, `keyboard`, `layouts`, `paint`, `runtime`, `shortcuts`, `text_edit`, `themes`, `widgets`
 - Được dùng bởi: `app`
 - Test đơn vị trong module (`#[test]`): 8
@@ -424,11 +423,12 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Máy trạng thái bàn phím của lớp UI: phím đang giữ đi đâu, `TextInput` kế tiếp thuộc lần nhấn nào, và yêu cầu focus đang chờ.
 - Tệp: `src/keyboard.rs`
 - API (mục `pub` cấp tệp gốc `src/keyboard.rs`):
-  - struct: `Keyboard` L174, `PendingFocus` L151
-  - enum: `KeyDest` L93
+  - struct: `FocusIndex` L332, `Keyboard` L176, `PendingFocus` L153
+  - enum: `KeyDest` L95
 - Phương thức (`impl Type`):
-  - `PendingFocus` (`src/keyboard.rs:155`): `request` L157, `cancel` L162, `take` L167
-  - `Keyboard` (`src/keyboard.rs:183`): `pressed` L199, `route_of` L226, `repeated` L233, `released` L249, `take_text` L266, `expire_text` L271, `frame_committed` L281, `window_focus_lost` L298
+  - `PendingFocus` (`src/keyboard.rs:157`): `request` L159, `cancel` L164, `take` L169
+  - `Keyboard` (`src/keyboard.rs:185`): `pressed` L201, `route_of` L228, `repeated` L235, `released` L251, `take_text` L268, `expire_text` L273, `frame_committed` L283, `window_focus_lost` L300
+  - `FocusIndex` (`src/keyboard.rs:336`): `contains` L337, `step` L343, `skip_subtree` L359
 - Phụ thuộc: `id`
 - Được dùng bởi: `app`, `dispatch`
 - Test đơn vị trong module (`#[test]`): 16
