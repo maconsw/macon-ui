@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Chép từ macon-engine ee325befdd9838109b2936504527e333ba810fcb tools/generate_codemap.py rồi điều chỉnh cho macon-ui
-# (crate `macon-ui`, không nhập `check_boundaries.py`; thêm số test theo tệp, mục widget, seam, ví dụ, `tests/<d>/main.rs`,
-# số liệu và giới hạn ở đầu bản đồ); đồng bộ thủ công: thay đổi ở một bên phải đưa sang bên kia (phần chung: mô hình
+# (crate `macon-ui`, không nhập `check_boundaries.py`; thêm mục `pub` ở gốc crate, số test theo tệp, mục widget, seam, ví
+# dụ, `tests/<d>/main.rs`, số liệu và giới hạn ở đầu bản đồ); đồng bộ thủ công: thay đổi ở một bên phải đưa sang bên kia (phần chung: mô hình
 # module, schema, `--check`, `write_pair`).
 """Sinh `docs/CODEMAP.md` và `docs/CODEMAP.json` (bản đồ module của macon-ui) từ mã nguồn; `--check` xác nhận cả hai
 tệp TRÊN ĐĨA khớp mã (dùng checkout sạch khi cần xác nhận hai tệp trong commit).
@@ -388,6 +388,7 @@ def build_model(root):
         "schema_version": SCHEMA_VERSION,
         "crate": CRATE,
         "doc": first_paragraph(doc_block(crate.lib.text)) if crate.lib else "",
+        "crate_api": _api(crate.lib.text, crate.lib.masked, False, False, _crate_rel(crate.lib.path, crate_dir), "pub"),
         "modules": modules,
         "widgets": widgets,
         "seams": _seams(crate, crate_dir),
@@ -405,7 +406,7 @@ def build_model(root):
 _STR, _INT, _LIST, _DICT, _BOOL = str, int, list, dict, bool
 _SCHEMA = {
     "root": {
-        "schema_version": _INT, "crate": _STR, "doc": _STR, "modules": _LIST, "widgets": _LIST, "seams": _LIST,
+        "schema_version": _INT, "crate": _STR, "doc": _STR, "crate_api": _LIST, "modules": _LIST, "widgets": _LIST, "seams": _LIST,
         "examples": _LIST, "missing_docs": _LIST, "unmatched_integration_tests": _LIST, "src_tests": _INT,
     },
     "module": {
@@ -496,6 +497,8 @@ def schema_errors(data):
             errors.append(f"$.missing_docs[{i}]: phải là chuỗi")
     for i, u in enumerate(_items(data, "unmatched_integration_tests")):
         _check_obj(u, "unmatched", f"$.unmatched_integration_tests[{i}]", errors)
+    for i, a in enumerate(_items(data, "crate_api")):
+        _check_obj(a, "api", f"$.crate_api[{i}]", errors)
     for i, mod in enumerate(_items(data, "modules")):
         where = f"$.modules[{i}]"
         _check_unit(mod, "module", where, errors)
@@ -553,7 +556,7 @@ Cách đọc:
 
 SCHEMA_DOC = """Sinh cùng lúc và từ cùng mô hình dữ liệu với tệp này; khoá sắp xếp, LF, không dấu thời gian. `schema_version` 1 (schema của macon-ui, khác bản của macon-engine ở các khoá đánh dấu *):
 
-- gốc: `schema_version` (int), `crate`, `doc` (str), `modules` (list), `widgets`* (list), `seams`* (list), `examples`* (list), `missing_docs` (list str), `unmatched_integration_tests` (list `{file, tests}`), `src_tests`* (int: số `#[test]` trong mọi tệp `.rs` dưới `src/`, mỗi tệp một lần, gồm `lib.rs`).
+- gốc: `schema_version` (int), `crate`, `doc` (str), `crate_api`* (list: mục `pub` ở gốc `lib.rs`, như `api[]` của module), `modules` (list), `widgets`* (list), `seams`* (list), `examples`* (list), `missing_docs` (list str), `unmatched_integration_tests` (list `{file, tests}`), `src_tests`* (int: số `#[test]` trong mọi tệp `.rs` dưới `src/`, mỗi tệp một lần, gồm `lib.rs`).
 - `modules[]`: `name`, `visibility` (`pub` | `private` | `undeclared`), `doc` (đoạn đầu `//!` của tệp gốc, rỗng nếu thiếu), `root` (tệp gốc), `files[]` `{path, class, doc, declared, tests* (int)}`, `api[]` `{kind, name, path, line, class, vis}`, `methods[]` `{impl (inherent | trait), type, trait (str | null), path, line, class, methods[] {name, line, class, vis}}`, `reexported_at_crate_root` (list str), `depends_on`, `used_by` (list str), `tests` `{unit (int), integration[] {file, tests, match (name | import)}}`.
 - `widgets[]`*: `name`, `visibility`, `doc`, `root`, `files[]`, `api[]`, `methods[]`, `tests` (như `modules[]`).
 - `seams[]`*: `{name, module (module cấp cao, rỗng nếu ở lib.rs), path, line, class, vis, methods[] {name, line}, implementors[] {type, path, line, class}}`.
@@ -566,6 +569,7 @@ MISSING_DOCS_SCOPE = (
     "`//!` là quy ước, không bị lint ép) và tệp ngoài `src/` nạp bằng `#[path]`."
 )
 
+CRATE_ROOT_TITLE = "Gốc crate (`lib.rs`)"
 UNMATCHED_TITLE = "Test tích hợp không ghép được với module hay widget nào"
 
 
@@ -621,6 +625,7 @@ def render_md(model):
     w("")
     w("## Mục lục")
     w("")
+    w("- [Gốc crate](#gốc-crate-librs): mục `pub` của `lib.rs`")
     w("- [Seam](#seam): trait của crate và nơi cài đặt")
     for mod in model["modules"]:
         w(f"- [`{mod['name']}`](#{mod['name']}): {VIS_LABEL[mod['visibility']]}")
@@ -639,6 +644,10 @@ def render_md(model):
             w(f"- `{p}`")
     else:
         w("Không thiếu `//!` trong các tệp được kiểm.")
+    w("")
+    w(f"## {CRATE_ROOT_TITLE}")
+    w("")
+    _render_api(w, "src/lib.rs", model["crate_api"])
     w("")
     _render_seams(w, model["seams"])
     for mod in model["modules"]:
@@ -682,6 +691,19 @@ def _render_seams(w, seams):
     w("")
 
 
+def _render_api(w, path, api):
+    """Danh sách mục `pub` của tệp gốc `path`, theo loại."""
+    if not api:
+        w(f"- API (mục `pub` cấp tệp gốc `{path}`): (không có)")
+        return
+    w(f"- API (mục `pub` cấp tệp gốc `{path}`):")
+    for kind in KIND_ORDER:
+        entries = [a for a in api if a["kind"] == kind]
+        if entries:
+            label = "`pub use`" if kind == "use" else kind
+            w(f"  - {label}: " + ", ".join(f"`{a['name']}` L{a['line']}{_label(a['class'])}" for a in entries))
+
+
 def _render_unit(w, title, mod, vis_label):
     """Một module hay widget."""
     w(f"## {title}")
@@ -703,15 +725,7 @@ def _render_unit(w, title, mod, vis_label):
             undeclared = "" if f["declared"] else " (không có khai báo `mod` dẫn tới)"
             count = f" [{f['tests']} test]" if f["tests"] else ""
             w(f"  - `{f['path']}`{_label(f['class'])}{undeclared}{count}: {desc}")
-    if mod["api"]:
-        w(f"- API (mục `pub` cấp tệp gốc `{root['path']}`):")
-        for kind in KIND_ORDER:
-            entries = [a for a in mod["api"] if a["kind"] == kind]
-            if entries:
-                label = "`pub use`" if kind == "use" else kind
-                w(f"  - {label}: " + ", ".join(f"`{a['name']}` L{a['line']}{_label(a['class'])}" for a in entries))
-    else:
-        w(f"- API (mục `pub` cấp tệp gốc `{root['path']}`): (không có)")
+    _render_api(w, root["path"], mod["api"])
     if mod.get("reexported_at_crate_root"):
         w("- Re-export ở lib.rs: " + ", ".join(f"`{n}`" for n in mod["reexported_at_crate_root"]))
     inherent = [m for m in mod["methods"] if m["impl"] == "inherent"]

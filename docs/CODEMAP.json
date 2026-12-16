@@ -1,5 +1,143 @@
 {
   "crate": "macon-ui",
+  "crate_api": [
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 5,
+      "name": "app",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 6,
+      "name": "callback",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 7,
+      "name": "capture",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 8,
+      "name": "components",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 11,
+      "name": "icons",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 12,
+      "name": "id",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 13,
+      "name": "invalidation",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 18,
+      "name": "layouts",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 19,
+      "name": "paint",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 23,
+      "name": "runtime",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 24,
+      "name": "shortcuts",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 25,
+      "name": "styles",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 26,
+      "name": "testing",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 27,
+      "name": "text_edit",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 28,
+      "name": "themes",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "mod",
+      "line": 29,
+      "name": "widgets",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    },
+    {
+      "class": "production",
+      "kind": "use",
+      "line": 32,
+      "name": "engine",
+      "path": "src/lib.rs",
+      "vis": "pub"
+    }
+  ],
   "doc": "Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `cargo add macon-ui`.",
   "examples": [
     {
