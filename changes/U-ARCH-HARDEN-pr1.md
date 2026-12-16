@@ -56,7 +56,7 @@ luận được**: cả 13 tình huống là "chưa đủ dữ liệu để kế
 
 PM dừng phần đo lúc 12:55 (giờ máy dev) sau khoảng 10 giờ đo, vì home1 liên tục có việc khác. Lúc đó lượt 1 mới có 3 phần hợp
 lệ, nên chưa tới điều kiện kết thúc một lượt đã đăng ký (24 vòng sạch hoặc 6 phần hợp lệ), và lượt 2 chưa bắt đầu. Quyết định
-dừng không dựa vào số B / A: tới lúc đó chưa ai tính chúng. Không đo thêm, không nới ngưỡng, không đổi quy tắc.
+dừng không dựa vào số B / A: theo nhật ký của lượt làm việc trước, tới lúc đó chưa ai tính chúng. Không đo thêm, không nới ngưỡng, không đổi quy tắc.
 
 | Phần | Bắt đầu đo (UTC) | Vòng đủ | `phan` trong `runs.csv` | Trạng thái |
 |---|---|---:|---|---|
@@ -116,8 +116,8 @@ Một lượt tuần tự trên home1 (`uarch1b-det-a`), A = `90e386c`, B = `987
 |---|---|---|---|
 | `size_of` / `align_of` của 24 kiểu | bảng dưới | bảng dưới | giống hệt |
 | Cấp phát mỗi khung, 9 tình huống, 4 khung mỗi tình huống | bảng dưới | bảng dưới | giống hệt |
-| Mã máy `bench_rebuild` (che địa chỉ, đổi tên module đã chuyển) | 2045 tên hàm, 286833 lệnh | 2045 tên hàm, 286833 lệnh | khác 0 tên |
-| Mã máy `bench_list_frames` | 3547 tên hàm, 499291 lệnh | 3547 tên hàm, 499291 lệnh | chỉ khác tên của `TextSystem::measure` (11 lệnh ở cả hai) |
+| Mã máy `bench_rebuild` (che địa chỉ, đổi tên module đã chuyển) | 2045 hàm, 286833 lệnh | 2045 hàm, 286833 lệnh | khác 0 hàm |
+| Mã máy `bench_list_frames` | 3547 hàm, 499291 lệnh | 3547 hàm, 499291 lệnh | chỉ khác tên của `TextSystem::measure` (11 lệnh ở cả hai) |
 | `.text` của `bench_rebuild` / `bench_list_frames` | 1155064 / 2006200 byte | 1155064 / 2006200 byte | giống hệt |
 | `size`, cột text, của hai bench | 1905631 / 3276899 | 1905619 / 3276887 | B ít hơn 12 byte, ở `.rodata` và `.eh_frame` |
 | `libmacon_ui.rlib` phát hành, cột text | 339242 | 339267 | B nhiều hơn 25 byte |
@@ -157,6 +157,13 @@ Cỡ / căn lề (byte, A = B): `Length` 8/4, `Option<Length>` 8/4, `Insets` 16/
   thuộc `engine`; `themes::roles` không phụ thuộc gì.
 - Vòng còn lại là phần của PR 2 và PR 3; `main()` của checker chưa kiểm vòng (nối ở B11). Không có `CYCLE_ALLOW` nào trong mã hay
   công cụ của repo.
+
+### Gate
+
+Trên home1 ở `4f955ac` (`uarch1b-gate-a`), `REMOTE_EXIT=0`: `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked --
+-D warnings`, `cargo doc --workspace --no-deps --locked` với `RUSTDOCFLAGS="-D warnings"`, `cargo test --workspace --locked` (1408
+qua, 0 hỏng, 21 `ignored`), `cargo build --examples --locked`, `tools/check_boundaries.py --root .`, `tools/generate_codemap.py
+--check`, unittest của `tools` (266) và của `parse.py` (10), `tools/rustdoc_surface.py` (cùng SHA-256 như trên).
 
 ### Không kết luận được
 
