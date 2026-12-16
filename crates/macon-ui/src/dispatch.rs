@@ -726,7 +726,7 @@ impl<Msg> InputIndex<Msg> {
         Self {
             nodes,
             by_id,
-            focus: FocusIndex { order },
+            focus: FocusIndex::new(order),
             scope,
             list_rows: Vec::new(),
             ordinals: Vec::new(),
@@ -3612,9 +3612,7 @@ mod tests {
     }
 
     fn focus_of(ids: &[usize]) -> FocusIndex {
-        FocusIndex {
-            order: ids.iter().map(|&i| id(i)).collect(),
-        }
+        FocusIndex::new(ids.iter().map(|&i| id(i)).collect())
     }
 
     #[test]
@@ -3637,9 +3635,7 @@ mod tests {
     fn skip_subtree_jumps_over_descendants_and_ends_in_none_when_alone() {
         let parent = id(1);
         let child = parent.positional_child(0);
-        let f = FocusIndex {
-            order: vec![parent.clone(), child.clone(), id(2)],
-        };
+        let f = FocusIndex::new(vec![parent.clone(), child.clone(), id(2)]);
         assert_eq!(f.skip_subtree(&parent), Some(&id(2)));
         assert_eq!(f.skip_subtree(&id(2)), Some(&parent), "quay vòng");
         let lone = focus_of(&[1]);
@@ -3712,7 +3708,7 @@ mod tests {
         assert_eq!(ends, [5, 4, 3, 4, 5]);
         // Mọi nút cùng một rect: nút sau trong duyệt trước nằm trên, là nút "c".
         assert_eq!(index.hit(Point::new(1.0, 1.0)).map(|n| &n.id), Some(&id(1)));
-        assert_eq!(index.focus.order.len(), 2);
+        assert_eq!(index.focus.order().len(), 2);
     }
 
     /// Cây `column[a, m[b, c], d]` (nút 0..=5 theo thứ tự duyệt trước), chỉ mục có phạm vi focus là cây con
@@ -3742,7 +3738,7 @@ mod tests {
         );
         let built = InputIndex::build(&tree, &layout, &UiRuntime::new());
         assert_eq!(built.nodes.len(), 6);
-        assert_eq!(built.focus.order.len(), 4, "không phạm vi: cả bốn nút");
+        assert_eq!(built.focus.order().len(), 4, "không phạm vi: cả bốn nút");
         let scope = built.nodes[2].end;
         assert_eq!(scope, 5, "m chứa b và c");
         let index = InputIndex::with_scope(built.nodes, Some(2..scope));
@@ -3792,7 +3788,7 @@ mod tests {
             index.nodes[4].id.clone(),
             index.nodes[5].id.clone(),
         );
-        assert_eq!(index.focus.order, [b.clone(), c.clone()]);
+        assert_eq!(index.focus.order(), [b.clone(), c.clone()]);
         assert_eq!(index.focus.step(None, false), Some(&b));
         assert_eq!(
             index.focus.step(Some(&c), false),

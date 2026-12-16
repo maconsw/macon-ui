@@ -447,7 +447,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Phương thức (`impl Type`):
   - `PendingFocus` (`src/keyboard.rs:157`): `request` L159, `cancel` L164, `take` L169
   - `Keyboard` (`src/keyboard.rs:185`): `pressed` L201, `route_of` L228, `repeated` L235, `released` L251, `take_text` L268, `expire_text` L273, `frame_committed` L283, `window_focus_lost` L300
-  - `FocusIndex` (`src/keyboard.rs:336`): `contains` L337, `step` L343, `skip_subtree` L359
+  - `FocusIndex` (`src/keyboard.rs:336`): `new` L338, `order` L343 (test-only), `contains` L347, `step` L353, `skip_subtree` L369
 - Phụ thuộc: `id`
 - Được dùng bởi: `dispatch`, `runtime`
 - Test đơn vị trong module (`#[test]`): 16

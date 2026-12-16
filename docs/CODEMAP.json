@@ -3652,19 +3652,31 @@
           "methods": [
             {
               "class": "production",
-              "line": 337,
+              "line": 338,
+              "name": "new",
+              "vis": "pub"
+            },
+            {
+              "class": "test-only",
+              "line": 343,
+              "name": "order",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 347,
               "name": "contains",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 343,
+              "line": 353,
               "name": "step",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 359,
+              "line": 369,
               "name": "skip_subtree",
               "vis": "pub"
             }

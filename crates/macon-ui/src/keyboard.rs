@@ -330,10 +330,20 @@ fn may_produce_text(key: &Key, modifiers: Modifiers) -> bool {
 /// không nằm ở đây mà ở [`Keyboard`] (sống qua các khung, có một chủ).
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FocusIndex {
-    pub(crate) order: Vec<WidgetId>,
+    order: Vec<WidgetId>,
 }
 
 impl FocusIndex {
+    /// `order`: widget focus được của khung, theo thứ tự cây (`dispatch` tính).
+    pub fn new(order: Vec<WidgetId>) -> Self {
+        Self { order }
+    }
+
+    #[cfg(test)]
+    pub fn order(&self) -> &[WidgetId] {
+        &self.order
+    }
+
     pub fn contains(&self, id: &WidgetId) -> bool {
         self.order.contains(id)
     }
