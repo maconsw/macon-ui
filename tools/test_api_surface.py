@@ -29,8 +29,10 @@ MODEL = {
         module("app", [item("UiApp"), item("run", "fn")], [block("UiApp", [("new", "pub"), ("len", "pub"), ("inner", "pub(crate)")])]),
         module("layouts", [item("Length", "enum")], [block("Length", [("fmt", "")], "fmt::Debug")]),
         module("host", [item("Hidden")], [block("Hidden", [("go", "pub")]), block("Hidden", trait="Clone")], "private"),
+        module("icons", [], [block("Icon", [("label", "pub")])]),  # `Icon` do macro sinh: CODEMAP không thấy khai báo
         module("widgets", [item("list", "mod")], [block("ListItem", [("new", "pub")])]),
     ],
+    "crate_api": [item("app", "mod"), item("engine", "use")],
     "widgets": [module("list", [item("ListItem")], [block("ListItem", [("new", "pub")])])],
 }
 
@@ -38,16 +40,36 @@ MODEL = {
 class Surface(unittest.TestCase):
     def setUp(self):
         self.new = copy.deepcopy(MODEL)
-        self.app, self.layouts, self.host, self.widgets = self.new["modules"]
+        self.app, self.layouts, self.host, self.icons, self.widgets = self.new["modules"]
 
     def lines(self):
         return ap.diff(ap.surface(MODEL), ap.surface(self.new))
 
     def test_the_lines_of_a_model(self):
         self.assertEqual(sorted(ap.surface(MODEL)), [
-            "impl Length Debug", "item app UiApp", "item app run", "item layouts Length", "item widgets list",
-            "item widgets::list ListItem", "method Hidden go", "method ListItem new", "method UiApp len", "method UiApp new",
+            "impl Length Debug", "item app UiApp", "item app run", "item crate app", "item crate engine", "item layouts Length",
+            "item widgets list", "item widgets::list ListItem", "method Icon label", "method ListItem new", "method UiApp len",
+            "method UiApp new",
         ])
+
+    def test_a_lost_reexport_at_the_crate_root_differs(self):
+        self.new["crate_api"].pop()
+        self.assertEqual(self.lines(), ["- item crate engine"])
+
+    def test_a_changed_method_of_an_internal_type_does_not_differ(self):
+        self.host["methods"][0]["methods"][0]["name"] = "run"
+        self.assertEqual(self.lines(), [])
+
+    def test_methods_of_a_private_type_count_once_it_is_reexported(self):
+        for place, where in ((self.app["api"], "app"), (self.new["crate_api"], "crate")):
+            with self.subTest(where=where):
+                place.append(item("Hidden", "use"))
+                self.assertEqual(self.lines(), ["+ impl Hidden Clone", f"+ item {where} Hidden", "+ method Hidden go"])
+                place.pop()
+
+    def test_a_changed_method_of_a_public_type_declared_by_a_macro_differs(self):
+        self.icons["methods"][0]["methods"][0]["name"] = "title"
+        self.assertEqual(self.lines(), ["- method Icon label", "+ method Icon title"])
 
     def test_a_type_moved_down_with_a_reexport_does_not_differ(self):
         self.layouts["api"] = [item("Length", "use")]
@@ -122,7 +144,8 @@ class CommandLine(unittest.TestCase):
         code, out, _ = self.run_main(same, json.dumps(other))
         self.assertEqual(code, 1)
         self.assertIn("- item app run", out)
-        for broken in ("{", "{}"):
+        old_schema = {k: v for k, v in MODEL.items() if k != "crate_api"}  # sinh bằng bản cũ: không được coi là "giống nhau"
+        for broken in ("{", "{}", json.dumps(old_schema)):
             code, _, err = self.run_main(same, broken)
             self.assertEqual(code, 2)
             self.assertIn("new.json", err)
@@ -130,8 +153,9 @@ class CommandLine(unittest.TestCase):
     def test_the_committed_code_map_is_readable(self):
         path = Path(ap.__file__).resolve().parent.parent / "docs" / "CODEMAP.json"
         lines = ap.surface(json.loads(path.read_text(encoding="utf-8")))
-        for line in ("item app UiHost", "item layouts Length", "method UiApp new", "item widgets::text_input CaretMetrics"):
+        for line in ("item crate engine", "method Icon glyph", "item app UiHost", "item layouts Length", "method UiApp new", "item widgets::text_input CaretMetrics"):
             self.assertIn(line, lines)
+        self.assertFalse([line for line in lines if line.startswith(("method Keyboard ", "method InputIndex "))])
 
 
 if __name__ == "__main__":
