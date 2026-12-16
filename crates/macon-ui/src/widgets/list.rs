@@ -89,6 +89,7 @@
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
+use crate::components::kinds::list::{ENTRY_TAG, LIST_TAG};
 use crate::components::{Element, ElementKind, TextRole};
 use crate::engine::display_list::{RectPrimitive, TextPrimitive};
 use crate::engine::geometry::{Point, Rect, Size};
@@ -102,8 +103,10 @@ use crate::layouts::{
 };
 use crate::painter::{NodeCtx, Painter, has_area, scale_alpha, visible};
 use crate::themes::Theme;
-use crate::widgets::tabs::{StatusBadge, paint_icon};
+use crate::widgets::tabs::paint_icon;
 use crate::widgets::text_input::{CaretStops, MeasureCaret, grapheme_boundaries, single_line};
+
+pub use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
 
 /// Hai khoảng trắng giữa chữ chính và chữ phụ.
 const SECONDARY_GAP: &str = "  ";
@@ -111,86 +114,6 @@ const SECONDARY_GAP: &str = "  ";
 const BAR_DP: f32 = 2.0;
 /// Phần tối đa của bề rộng hàng mà chữ `trailing` được chiếm.
 const TRAILING_SHARE: f32 = 0.4;
-/// Tên loại của node `list` (`ElementKind::tag`).
-pub(crate) const LIST_TAG: &str = "list";
-/// Tên loại của một hàng (`ElementKind::tag`).
-pub(crate) const ENTRY_TAG: &str = "list_entry";
-
-/// Experimental: Một mục của danh sách.
-///
-/// Dựng bằng [`ListItem::new`] và các hàm `secondary`, `leading`, `trailing`, `selected`, `on_activate` (struct
-/// `#[non_exhaustive]`: bên ngoài crate không dựng được bằng literal).
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub struct ListItem<Msg> {
-    /// Khoá của mục, duy nhất trong cả danh sách (chung với khoá của nhóm).
-    pub key: Key,
-    /// Chữ chính.
-    pub primary: String,
-    /// Chữ phụ, nối ngay sau chữ chính (cỡ `caption`).
-    pub secondary: Option<String>,
-    /// Huy hiệu trạng thái ở đầu hàng (icon, chữ ngắn tuỳ chọn; trạng thái không bao giờ chỉ là màu).
-    pub leading: Option<StatusBadge>,
-    /// Chữ ở mép phải của hàng.
-    pub trailing: Option<String>,
-    /// Mục đang được chọn (do app giữ).
-    pub selected: bool,
-    /// Phát khi người dùng chọn mục (nhấp, Space; Enter nếu không có `on_activate`).
-    pub on_select: Msg,
-    /// Phát khi người dùng kích hoạt mục (nhấp đúp, Enter). Không có thì dùng `on_select`.
-    pub on_activate: Option<Msg>,
-}
-
-impl<Msg> ListItem<Msg> {
-    /// Experimental: Mục `key` với chữ chính `primary`, phát `on_select` khi được chọn.
-    pub fn new(key: impl Into<Key>, primary: impl Into<String>, on_select: Msg) -> Self {
-        Self {
-            key: key.into(),
-            primary: primary.into(),
-            secondary: None,
-            leading: None,
-            trailing: None,
-            selected: false,
-            on_select,
-            on_activate: None,
-        }
-    }
-
-    /// Experimental: Đặt chữ phụ.
-    #[must_use]
-    pub fn secondary(mut self, text: impl Into<String>) -> Self {
-        self.secondary = Some(text.into());
-        self
-    }
-
-    /// Experimental: Đặt huy hiệu trạng thái ở đầu hàng.
-    #[must_use]
-    pub fn leading(mut self, badge: StatusBadge) -> Self {
-        self.leading = Some(badge);
-        self
-    }
-
-    /// Experimental: Đặt chữ ở mép phải.
-    #[must_use]
-    pub fn trailing(mut self, text: impl Into<String>) -> Self {
-        self.trailing = Some(text.into());
-        self
-    }
-
-    /// Experimental: Đặt mục đang được chọn.
-    #[must_use]
-    pub fn selected(mut self, yes: bool) -> Self {
-        self.selected = yes;
-        self
-    }
-
-    /// Experimental: Đặt thông điệp kích hoạt (nhấp đúp, Enter).
-    #[must_use]
-    pub fn on_activate(mut self, msg: Msg) -> Self {
-        self.on_activate = Some(msg);
-        self
-    }
-}
 
 /// Experimental: Một nhóm mục. Nhóm có `title` có hàng tiêu đề (▾/▸) và thụt các mục; nhóm không có `title` không có
 /// hàng tiêu đề, **luôn mở** (`collapsed` và `on_toggle` bị bỏ qua: không có chỗ để mở lại).
@@ -266,46 +189,6 @@ impl<Msg> ListView<Msg> {
     /// Experimental: Các nhóm.
     pub fn sections(&self) -> &[ListSection<Msg>] {
         &self.sections
-    }
-}
-
-/// Experimental: Hàng tiêu đề của một nhóm (nội bộ của [`ElementKind::ListEntry`]; dựng bằng [`Element::list`]).
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub struct ListHeader<Msg> {
-    /// Khoá của nhóm (cũng là khoá của hàng).
-    pub key: Key,
-    /// Tên nhóm.
-    pub title: String,
-    /// Nhóm đang thu (chevron ▸).
-    pub collapsed: bool,
-    /// Phát khi thu/mở.
-    pub on_toggle: Option<Msg>,
-}
-
-/// Experimental: Một hàng của node `list` (dựng bằng [`Element::list`]; ngoài danh sách nó vẫn vẽ và nhận nhấp, nhưng
-/// không có mục hoạt động và bàn phím).
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub enum ListEntry<Msg> {
-    /// Tiêu đề nhóm.
-    Header(ListHeader<Msg>),
-    /// Mục.
-    Item {
-        /// Mục.
-        item: ListItem<Msg>,
-        /// Mục thuộc nhóm có tiêu đề (thụt vào; ← thu nhóm của nó).
-        grouped: bool,
-    },
-}
-
-impl<Msg> ListEntry<Msg> {
-    /// Experimental: Khoá của hàng.
-    pub fn key(&self) -> &Key {
-        match self {
-            Self::Header(header) => &header.key,
-            Self::Item { item, .. } => &item.key,
-        }
     }
 }
 
@@ -1917,6 +1800,7 @@ mod tests {
     use super::*;
     use crate::engine::text::TextSystem;
     use crate::layouts::TextMeasure;
+    use crate::widgets::tabs::StatusBadge;
     use crate::widgets::text_input::{CachedMeasureCaret, CaretMetrics, SegmentWidths};
 
     #[derive(Debug, Clone, PartialEq)]
