@@ -628,7 +628,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `fmt::Display for ReconcileError` (`src/runtime.rs:55`): `fmt`
   - `std::error::Error for ReconcileError` (`src/runtime.rs:65`): (không có `fn`)
   - `Iterator for Preorder` (`src/runtime.rs:194`): `next`
-  - `fmt::Debug for UiCx` (`src/runtime/cx.rs:32`): `fmt`
+  - `fmt::Debug for UiCx` (`src/runtime/cx.rs:35`): `fmt`
 - Phụ thuộc: `capture`, `components`, `host`, `id`, `invalidation`, `keyboard`, `retained`, `text_edit`, `themes`, `widgets`
 - Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `testing`, `widgets`
 - Test đơn vị trong module (`#[test]`): 38

@@ -5230,11 +5230,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 32,
+          "line": 35,
           "methods": [
             {
               "class": "production",
-              "line": 33,
+              "line": 36,
               "name": "fmt",
               "vis": ""
             }

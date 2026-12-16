@@ -2,6 +2,9 @@
 //! phương thức của nó cài ở `crate::app` (chúng gọi `dispatch`). `runtime` không gọi phương thức nào của nó.
 //!
 //! Đường dẫn công khai là `macon_ui::app::UiCx` (`app` re-export).
+//!
+//! Trường là `pub(crate)` vì `app` không phải module cha của module này, nên không có mức hẹp hơn mà `app` còn dùng được. Quy
+//! ước: chỉ `crate::app` dựng `UiCx` và đọc, ghi trường của nó.
 
 use std::fmt;
 
