@@ -1,0 +1,196 @@
+# macon-ui
+
+A declarative UI framework in Rust, built on [macon-engine](https://github.com/maconsw/macon-engine). An application is a type that implements `Ui`: it owns its state, changes that state in `update` when a widget sends a message (`Msg`), and describes the whole widget tree from the state in `view`, in the style of the Elm architecture. macon-ui keeps the state of each widget between frames (focus, hover, scroll position, text being edited), lays the tree out, paints it into the engine's display list and routes input to the widgets. Its only dependency is macon-engine: there is no egui, web view or browser terminal underneath.
+
+Where it sits:
+
+- [macon-engine](https://github.com/maconsw/macon-engine): window loop, headless runtime, GPU rendering (wgpu), text. It knows nothing about widgets.
+- **macon-ui** (this repository): elements, layout, themes, interaction, widgets. It re-exports the engine as `macon_ui::engine`.
+- [macon-sdk](https://github.com/maconsw/macon-sdk): the entry point for application developers, a curated API on top of macon-ui. **If you are building an application, start there.**
+
+## Status
+
+Developer Preview (workspace version `0.0.1`). Public items are documented as experimental, and the API changes without notice. It is **not published to crates.io** (`publish = false`), and the crate name has not been checked for availability or trademark conflicts, so nothing here promises a published name.
+
+## Requirements
+
+- Rust `1.96.0` with rustfmt and clippy, pinned in [`rust-toolchain.toml`](rust-toolchain.toml); edition 2024.
+- macon-engine, fetched from git at the commit pinned in [`Cargo.toml`](Cargo.toml). Opening a window or rendering offscreen needs what the engine needs: a GPU with a Vulkan, DX12 or Metal driver, or a software adapter, and system fonts. On headless Linux, CI installs `mesa-vulkan-drivers`, `libvulkan1`, `fonts-dejavu-core` and `fonts-noto-core`.
+- Most tests need neither a GPU nor fonts (see [Testing without a window](#testing-without-a-window)).
+
+Platforms checked so far, and how far:
+
+- Linux and Windows: CI builds the workspace, runs clippy and runs the test suite on `ubuntu-latest` and `windows-latest`. Tests that need a GPU adapter or system fonts print `SKIPPED` and pass when none is found, unless `MACON_REQUIRE_GPU=1` is set.
+- Linux with a software GPU: a CI job runs the suite on lavapipe with `MACON_REQUIRE_GPU=1`, including the offscreen rendering tests (`offscreen_*`), and fails if any test is skipped.
+- Real windows: the examples `hello`, `focus_demo`, `form` and `canvas_grid` open a window. CI only compiles them. No manual check on a real window is recorded in this repository, on any platform. Input method editors (Telex, Unikey, Japanese IME) were tested only with simulated events, not with a real IME.
+- macOS: **not** checked.
+
+## Use it from git
+
+```toml
+[dependencies]
+macon-ui = { git = "https://github.com/maconsw/macon-ui", rev = "<commit>" }
+```
+
+Pin a `rev`: the API is still moving. macon-ui itself pins macon-engine to one commit (the `rev` in [`Cargo.toml`](Cargo.toml)). Reach the engine through `macon_ui::engine` instead of adding macon-engine as a second dependency: if you do add it, it must be the same git source and `rev`, or Cargo builds two copies of the engine whose types do not match.
+
+## A first look
+
+A window with two labels and a button. This is [`crates/macon-ui/examples/hello.rs`](crates/macon-ui/examples/hello.rs) with its comments removed and its strings translated:
+
+```rust
+use macon_ui::app::run;
+use macon_ui::components::Element;
+use macon_ui::engine::geometry::Size;
+use macon_ui::engine::platform::WindowConfig;
+use macon_ui::layouts::Insets;
+use macon_ui::runtime::Ui;
+use macon_ui::themes::Theme;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Msg {
+    Pressed,
+}
+
+struct Hello {
+    presses: u32,
+}
+
+impl Ui for Hello {
+    type Msg = Msg;
+
+    fn update(&mut self, msg: Msg) {
+        match msg {
+            Msg::Pressed => self.presses += 1,
+        }
+    }
+
+    fn view(&self) -> Element<Msg> {
+        Element::panel(vec![
+            Element::label("Hello, Macon UI"),
+            Element::label(format!("Presses: {}", self.presses)),
+            Element::button("Press", Msg::Pressed).with_key("press"),
+        ])
+        .padding(Insets::all(16.0))
+        .gap(8.0)
+    }
+
+    fn theme(&self) -> Theme {
+        Theme::dark()
+    }
+}
+
+fn main() -> Result<(), macon_ui::engine::Error> {
+    run(
+        WindowConfig::new("Macon UI: hello", Size::new(640.0, 360.0)),
+        Hello { presses: 0 },
+    )
+}
+```
+
+Run the original with `cargo run -p macon-ui --example hello`.
+
+The same `Hello` type (without `main`) runs without a window, a GPU or fonts under `testing::Harness`, which drives the app with virtual time and real input events. The button is found by its key:
+
+```rust
+use macon_ui::engine::geometry::Size;
+use macon_ui::id::WidgetId;
+use macon_ui::testing::Harness;
+
+#[test]
+fn pressing_the_button_counts() {
+    let mut h = Harness::new(Hello { presses: 0 }, Size::new(640.0, 360.0));
+    h.click(&WidgetId::from_keys(["press"]));
+    h.click(&WidgetId::from_keys(["press"]));
+    assert_eq!(h.app().presses, 2);
+}
+```
+
+## What is in it
+
+The crate is `crates/macon-ui`. Everything below is in the code at the current commit; [`docs/CODEMAP.md`](docs/CODEMAP.md) lists every module, public item and test file.
+
+- **Elements** (`components`): `Element<Msg>` is an immutable description of the tree, built with `Element::label`, `button`, `panel`, `row`, `column`, `stack` and `scroll_view`, plus one constructor per widget below. Each element carries layout properties (`width`, `height`, `fill`, `padding`, `gap`, `align`, `justify`, `min_size`, `max_size`), style properties (text role, colour role, surface, border, radius, button tone, wrapping, disabled) and interaction properties (focusable, key capture, cursor icon). Keys (`with_key`) give widgets a stable identity, so their state survives reordering.
+- **Widgets** (`widgets`), 10 modules:
+  - `button`, `label`, `panel`: painting of buttons, labels and container backgrounds and borders (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`);
+  - `scroll`: vertical `ScrollView` with a scrollbar and "scroll into view";
+  - `list`: `ListView`, a list with groups and an active row, driven by the arrow keys;
+  - `tabs`: `TabBar`, tabs with status badges;
+  - `modal`: `Modal`, an overlay that traps focus (confirmation dialog, command palette);
+  - `canvas`: `Canvas`, an area the application paints itself; the painter runs only when one of its inputs changes, not every frame;
+  - `text_input`: `TextInput`, a single-line controlled text field with IME preedit;
+  - `text_area`: `TextArea`, a multi-line controlled text field with soft wrapping.
+- **Layout** (`layouts`): a one-axis flex layout over `Length`, `Insets`, `Align` and `Justify`, with text measured through the `TextMeasure` trait.
+- **Themes and styles** (`themes`, `styles`): `Theme::light()` and `Theme::dark()`, with tokens for colour, radius, spacing, typography, controls and motion; WCAG contrast computation and an audit of text contrast in a display list.
+- **Interaction** (`dispatch`, `capture`, `shortcuts`, `text_edit`): hit-testing, hover, press, click and double click, pointer capture, focus with Tab and Shift+Tab, widgets that keep every key (with `Ctrl+Shift+F6` as the default way out), application shortcuts parsed from strings such as `"Ctrl+Shift+T"`, and a text editing core (`TextEditState`) that does not depend on layout, fonts or a GPU.
+- **Icons** (`icons`): a temporary set of 13 icons, drawn as a Unicode glyph or a few rectangles.
+
+### Testing without a window
+
+The `testing` module is how the crate tests itself, and it is public:
+
+- `FakeHost` stands in for the window and the engine; `Harness` runs a whole application on it with virtual time (`click`, `press`, `type_text`, `scroll_at`, `advance`, ...), measuring text with `FixedAdvanceMeasure`, so no fonts and no GPU are needed.
+- `dump_display_list` turns a frame into text, and `assert_golden` compares it with a file under `tests/golden/` (rewrite the files with `MACON_UI_UPDATE_GOLDEN=1`).
+- `audit_targets` and `audit_text_sizes` check minimum hit targets and text sizes.
+- `run_scripted` runs an application on the engine's real headless runtime with scripted input; it measures text with system fonts.
+
+Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples): `hello`, `focus_demo` (focus and shortcuts), `form` (text fields and a dialog), `canvas_grid` (a monospace character grid on a `Canvas`) and `gallery_render` (renders widget scenes offscreen to PNG files with a software adapter and the fonts bundled next to it).
+
+## Known limits
+
+- `ListView` is not virtualised: every row is a node in the tree, so building a frame costs time in proportion to the number of rows. A virtual list exists only as a design ([`changes/U-VIRTUAL-LIST-design.md`](changes/U-VIRTUAL-LIST-design.md)); there is no code for it yet.
+- `ScrollView` scrolls vertically only.
+- There is no checkbox, image element, or split or dock layout yet, even though the `components` and `layouts` module docs name some of them as goals.
+- The icon set is temporary; whether a glyph icon shows depends on the fonts of the machine.
+- Real windows and real input methods have not been checked by hand (see [Requirements](#requirements)).
+- Open issues track the rest, for example a `ListView` row that draws nothing when the host returns an invalid text measurement for its main text ([#42](https://github.com/maconsw/macon-ui/issues/42)).
+
+## Documentation
+
+- [`docs/CODEMAP.md`](docs/CODEMAP.md): generated map of modules, public items, widgets, traits, tests and examples, with a machine-readable copy in [`docs/CODEMAP.json`](docs/CODEMAP.json). The text is in Vietnamese.
+- [`docs/research/`](docs/research): performance measurements of the UI (baseline and invalidation cost). The text is in Vietnamese.
+- [`changes/`](changes): one change note per piece of work (API changes, what was checked and what was not). The text is in Vietnamese.
+- API reference: `cargo doc -p macon-ui --no-deps --open`. The doc comments are in Vietnamese.
+
+## Layout of the repository
+
+- `crates/macon-ui`: the library (`src/`), integration tests and golden files (`tests/`), examples (`examples/`).
+- `tools`: Python scripts (standard library only) that check architecture boundaries (`check_boundaries.py`), generate the code map (`generate_codemap.py`) and compare the public API between two commits (`api_surface.py`, `rustdoc_surface.py`), with their tests.
+- `changes`, `docs`: see [Documentation](#documentation).
+- [`deny.toml`](deny.toml): `cargo-deny` configuration (advisories, licences, allowed sources).
+
+## Development
+
+The commands of the CI jobs `check` and `boundaries` (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
+
+```sh
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo check --workspace --locked
+cargo test --workspace --locked
+python -m unittest discover -s tools -p "test_*.py"
+python tools/check_boundaries.py
+python tools/generate_codemap.py --check
+```
+
+The `boundaries` job also runs `cargo-deny`. A separate job (`gpu-linux`) runs the tests on lavapipe with `MACON_REQUIRE_GPU=1`, and a scheduled workflow ([`.github/workflows/engine-compat.yml`](.github/workflows/engine-compat.yml)) builds and tests against macon-engine `main` (or a branch, tag or commit chosen when run by hand) instead of the pinned commit; it never runs on pull requests and is not a required check.
+
+Conventions (from [`CLAUDE.md`](CLAUDE.md)):
+
+- `docs/CODEMAP.md` and `docs/CODEMAP.json` are generated together by `tools/generate_codemap.py`. Do not edit them by hand: after changing modules, widgets, public items, traits, module docs, tests or examples, run `python tools/generate_codemap.py`, then `python tools/generate_codemap.py --check`, and commit both files.
+- `tools/rust_scan.py` and some other scripts are copied from macon-engine; the first line of each records the source commit, and a change on one side has to be carried to the other by hand.
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([`LICENSE-APACHE`](LICENSE-APACHE))
+- MIT license ([`LICENSE-MIT`](LICENSE-MIT))
+
+at your option.
+
+The font `BeVietnamPro-Regular.ttf` used by the `gallery_render` example is under the SIL Open Font License 1.1 ([`crates/macon-ui/examples/gallery_render/fonts/OFL.txt`](crates/macon-ui/examples/gallery_render/fonts/OFL.txt)); the library does not load it.
+
+### Contribution
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
