@@ -67,7 +67,7 @@ chú thích, dòng `use` và `pub(crate)`. Không thân hàm nào đổi logic. 
 - B9: đường dẫn tới `LIST_TAG`, `ENTRY_TAG`, `Wrap`; trường của `PaintFn` thành `pub(crate)` và viết lại theo `rustfmt`; thêm một khối `impl<Msg>
   TabBar<Msg>` vì `close_visible` và `strip` ở lại `widgets/tabs.rs`; các dòng `mod`.
 - Phần không phải dòng chuyển còn lại là `use`, tài liệu và liên kết, `pub(crate)` (gồm `FocusIndex::order`, trường của `UiCx`,
-  `DEFAULT_MIN_WIDTH`, `DEFAULT_MAX_WIDTH`).
+  `DEFAULT_MIN_WIDTH`, `DEFAULT_MAX_WIDTH`). `FocusIndex::order` trở lại riêng tư sau review (mục "Sửa sau review").
 
 ### B8: môi trường vẽ
 
@@ -176,6 +176,45 @@ Tải lúc bắt đầu chờ gồm cả phần biên dịch A và B của chín
 
 **Không tình huống nào được tuyên bố "đạt".** Mức ≤ +2 % của thiết kế §7.3 chưa được kiểm cho PR 2, kể cả ở các bench vẽ mà B7–B9 có thể ảnh hưởng.
 
+### Quyết định của PM về đo thời gian (2026-12-16)
+
+Nguồn: `pm/macon-engine/STATUS.md`, mục 15:59 (ngoài repo này): "KHÔNG đo thêm ở PR2 (đo vô nghĩa khi home1 bận); đã đăng ký: MỘT lượt đo gộp
+PR1-PR3 so với bản trước PR1 ở cuối PR3 với home1 ĐƯỢC DÀNH RIÊNG".
+
+- **Ai quyết, quyết gì**: PM. PR 2 được merge khi tiêu chí hiệu năng **còn mở**, với tuyên bố "chưa đủ dữ liệu để kết luận", không phải "đạt".
+- **Vì sao**: hai phần đo được phép đều hết 15 phút chờ mà tải chưa xuống dưới 0,30; đo thêm khi home1 còn việc khác không cho vòng sạch.
+- **Căn cứ trong thiết kế**: §7.3 không cho tự coi là đạt. Khi không có lượt sạch, nó yêu cầu ghi "phép đo chưa đạt điều kiện để kết luận", giữ
+  ngưỡng +2 %, coi PR là "**chưa** đạt điều kiện hiệu năng", "báo PM và chờ quyết định"; §9 (MỞ-5) cũng cấm nới ngưỡng. Cụm "chưa đủ dữ
+  liệu để kết luận" là của quy tắc đã đăng ký ở PR 1 và ở đầu tệp này, cùng nghĩa, không phải chữ của thiết kế.
+- **Khác với thiết kế**: §7.3 đòi phép đo riêng cho từng PR và một phép đo lũy kế sau PR 3. Theo quyết định này PR 2 không có phép đo riêng; chỉ
+  còn phép đo gộp. Phép đo gộp không cho biết PR nào gây ra phần chênh.
+- **Còn nợ**, ở cuối PR 3: một lượt đo gộp, A = `90e386c` (`main` trước PR 1), B = commit mã cuối của PR 3, home1 dành riêng, ngưỡng giữ nguyên:
+  trung vị chênh p50 ≤ +2 % ở mỗi bench chặn. Vượt ngưỡng thì theo §7.3: không merge, tìm nguyên nhân. §7.3 cần 2 lượt sạch, còn quyết
+  định ghi một lượt: quy tắc của phép đo gộp phải được chốt và commit trước khi đo.
+- **Số đã có** (A so B, từ bảng mã máy ở trên): số lệnh trong tệp nhị phân của `bench_rebuild` −0,06 % (290400 còn 290214), của `bench_list_frames`
+  −0,07 % (502722 còn 502368); cột text của `libmacon_ui.rlib` −0,19 % (342081 còn 341429 byte). Đây là số lệnh tĩnh và cỡ mã, không phải
+  số lệnh thực thi hay thời gian: **không đủ để kết luận về tốc độ**.
+  Chúng đo ở `0a74587`, trước `d429d22` (mục dưới), và không đo lại.
+
+### Sửa sau review (Codex `uarch2-r1`)
+
+Review không có mục chặn. Cả năm phát hiện đều đúng với mã.
+
+| Phát hiện | Xử lý |
+|---|---|
+| Ngưỡng +2 % chưa được kiểm | Ghi quyết định của PM và khoản còn nợ (mục trên). |
+| Gate gắn với SHA cũ | Gate và bề mặt API chạy lại ở mã mới (mục "Gate"). |
+| `tables.py` đổi biến toàn cục của bộ phân tích PR 1, `main` chưa được test | `fdcb1ed`: `only(bench)` trả lại cấu hình khi ra khỏi khối, kể cả khi lỗi; test gọi `clean`, `csv` và lệnh sai qua tiến trình riêng, `tables` qua `main`, và đổi thứ tự gọi. Bản cũ và tám đột biến (không trả lại, không trả lại khi lỗi, bỏ `print`, nhầm nhánh, nhầm tên lệnh, `sys.exit` thay `print`, `csv` không chọn bench, `tables` nhầm nhánh) đều làm test đỏ (`uarch2fix1-mut-a`). |
+| `Canvas::emit` ở `kinds` gọi callback | Ghi ngoại lệ vào `//!` của `components/kinds.rs`. Không dời hàm: B9f là chuyển mã cơ học và thân hàm giống hệt `8897e6d`. |
+| `FocusIndex::order` là `pub(crate)` | `d429d22`: riêng tư trở lại; `dispatch` dựng qua `FocusIndex::new`, test đọc qua `order()` chỉ có trong test. Năm chỗ của unit test trong `dispatch.rs` đổi theo, nhiều hơn mức "chỉ dòng `use`" của §7.2. |
+| Trường của `UiCx` là `pub(crate)` | **Đã biết, không siết ở PR 2**; lý do ở dưới. |
+
+`UiCx` khai báo ở `runtime::cx` còn phương thức ở `app` theo MỞ-8 (§9). Rust chỉ cho giới hạn quyền tới module cha của nơi khai báo: `pub(super)` làm `app`
+không đọc được trường (E0616), `pub(in crate::app)` bị từ chối (E0742); cả hai được thử bằng `rustc` trên home1. Siết bằng hàm dựng và hàm truy cập
+thì phải sửa thân của các phương thức đang mượn nhiều trường cùng lúc (ví dụ `apply_focus_visible(self.runtime, self.host, …)`), tức không còn
+là chuyển mã cơ học. Hiện chỉ `app.rs` dựng `UiCx` và dùng trường của nó; quy ước đó được ghi ở `//!` của `runtime/cx.rs`. PR 3 (B10–B12) xem lại việc
+này; B10–B12 như đã thiết kế không tự giải quyết nó, vì vị trí của `UiCx` không đổi.
+
 ### Gate
 
 `main` và cả 10 commit mã, mỗi bản một lượt trên home1 (`uarch2-g1-00` … `uarch2-g1-10`), tất cả `REMOTE_EXIT=0`: `cargo fmt --check`, `clippy -D warnings`,
@@ -184,6 +223,9 @@ Tải lúc bắt đầu chờ gồm cả phần biên dịch A và B của chín
 
 Ở `319566f` (mã của B9f cộng ghi chú này; `uarch2-g2-final`), `REMOTE_EXIT=0`: cùng chuỗi lệnh (1409 qua, 0 hỏng, 21 `ignored`), thêm 13
 unittest của `U-ARCH-HARDEN-pr1` và 5 của `U-ARCH-HARDEN-pr2`. Rustdoc cùng SHA-256 như trên.
+
+Ở `747b4b1` (gộp `main` `3c592eb`: README, mô tả gói, chú thích ví dụ), do PM chạy (`pm198-uarch2`), `REMOTE_EXIT=0`: 1409 qua, 0 hỏng, 21
+`ignored`; 273, 13 và 5 unittest. Lượt đó không chạy `rustdoc_surface.py`.
 
 ### Chỗ lệch so với thiết kế
 
