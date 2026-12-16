@@ -31,7 +31,9 @@ BENCHES = {
 }
 CASES = [c for cases, _ in BENCHES.values() for c in cases]
 QUANTILES = ["p50", "p95"]
-HEAD = ["luot", "phan", "bi_loai", "vong", "chay", "tai_truoc", "tai_sau"] + [f"{c} {q}" for c in CASES for q in QUANTILES]
+LOADS = ["tai_truoc", "tai_sau"]
+TIMES = [f"{c} {q}" for c in CASES for q in QUANTILES]
+HEAD = ["luot", "phan", "bi_loai", "vong", "chay"] + LOADS + TIMES
 LIMIT = 2.0  # %
 PASSES = [1, 2]  # số lượt đã đăng ký
 NEED = 24  # vòng sạch mỗi bench ở mỗi lượt
@@ -129,20 +131,27 @@ def write_csv(args):
     out.writerows(rows)
 
 
+def number(at, column, text):
+    """Giá trị của một ô CSV: tải hữu hạn, không âm; thời lượng (ms) hữu hạn, dương."""
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)?", text) or column in TIMES and not float(text):
+        raise DataError(f"{at}: cột {column} = {text!r}: cần số thập phân {'dương' if column in TIMES else 'không âm'}")
+    return float(text)
+
+
 class Round:
     """Một vòng đủ bốn lần chạy."""
 
     def __init__(self, luot, runs):
         self.luot, self.runs = luot, runs
         self.rejected = runs["A1"]["bi_loai"] != "0"
-        self.load = max(float(r[k]) for r in runs.values() for k in ("tai_truoc", "tai_sau")) >= 1.0
+        self.load = max(r[k] for r in runs.values() for k in LOADS) >= 1.0
         self.mode = {
             bench: any(max(p) / min(p) - 1 > 0.03 for c in budget for p in ([self.ms(v + i, c) for i in "12"] for v in "AB"))
             for bench, (_, budget) in BENCHES.items()
         }
 
     def ms(self, run, case, q="p50"):
-        return float(self.runs[run][f"{case} {q}"])
+        return self.runs[run][f"{case} {q}"]
 
     def value(self, version, case, q="p50"):
         return (self.ms(version + "1", case, q) + self.ms(version + "2", case, q)) / 2
@@ -165,10 +174,14 @@ def read_rounds(path):
         if reader.fieldnames != HEAD:
             raise DataError(f"{path}:1: dòng đầu khác các cột đã định")
         for row in reader:
-            now = tuple(int(row[k]) for k in ("luot", "phan", "vong"))
-            at = f"{path}:{reader.line_num} (lượt {now[0]}, phần {now[1]}, vòng {now[2]})"
+            at = f"{path}:{reader.line_num}"
             if None in row or not all(row.values()):
                 raise DataError(f"{at}: thừa hoặc thiếu giá trị")
+            for k in ("luot", "phan", "vong"):
+                if not re.fullmatch("[0-9]+", row[k]):
+                    raise DataError(f"{at}: cột {k} = {row[k]!r}: cần số nguyên không âm")
+            now = tuple(int(row[k]) for k in ("luot", "phan", "vong"))
+            at += f" (lượt {now[0]}, phần {now[1]}, vòng {now[2]})"
             if not runs:
                 luot, phan, vong = key or (0, 0, 0)
                 later = [(luot + 1, 0, 0)] + ([(luot, phan, vong + 1), (luot, phan + 1, 0)] if key else [])
@@ -180,7 +193,7 @@ def read_rounds(path):
             if row["bi_loai"] not in ("0", "1") or runs and row["bi_loai"] != runs["A1"]["bi_loai"]:
                 raise DataError(f"{at}: bi_loai = {row['bi_loai']!r} sai hoặc khác trong cùng vòng")
             check_label(at, list(runs), row["chay"])
-            runs[row["chay"]] = row
+            runs[row["chay"]] = {**row, **{k: number(at, k, row[k]) for k in LOADS + TIMES}}
             if len(runs) == len(RUNS):
                 rounds.append(Round(key[0], runs))
                 runs = {}

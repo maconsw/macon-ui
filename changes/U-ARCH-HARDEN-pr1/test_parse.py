@@ -1,6 +1,7 @@
 """Test của parse.py với dữ liệu giả: python -m unittest discover -s changes/U-ARCH-HARDEN-pr1 -p "test_*.py" (từ gốc repo)."""
 
 import contextlib
+import csv
 import io
 import os
 import tempfile
@@ -104,6 +105,33 @@ class ParseTest(unittest.TestCase):
             f.write("\n".join(lines[:2] + lines[3:]) + "\n")
         with self.assertRaises(parse.DataError):
             parse.read_rounds(self.csv)
+
+    def test_a_csv_number_that_is_not_usable_is_rejected_with_its_line_and_column(self):
+        self.rounds(log_lines([{}]))
+        with open(self.csv, encoding="utf-8", newline="") as f:
+            good = list(csv.reader(f))
+        for column, values in (
+            ("tai_truoc", ("nan", "inf", "-0.10", "1.2.3", "x")),  # tải 0 là hợp lệ
+            ("tai_sau", ("nan", "-inf", "1e999")),
+            ("Flat rebuild_same p50", ("nan", "inf", "0", "0.0000", "-1.0000", "1,5", "1_0", " 10.0")),
+            ("list scroll p95", ("nan", "0.0000", "10.0ms")),
+            ("vong", ("x", "-1", "0.0")),
+        ):
+            for value in values:
+                with self.subTest(column=column, value=value):
+                    rows = [list(r) for r in good]
+                    rows[1][parse.HEAD.index(column)] = value  # A1: `max()` giữ `nan` ở phần tử đầu
+                    with open(self.csv, "w", encoding="utf-8", newline="") as f:
+                        csv.writer(f, lineterminator="\n").writerows(rows)
+                    with self.assertRaises(parse.DataError) as caught:
+                        parse.read_rounds(self.csv)
+                    for word in (f"{self.csv}:2", column, repr(value)):
+                        self.assertIn(word, str(caught.exception))
+        rows = [list(r) for r in good]
+        rows[1][parse.HEAD.index("tai_truoc")] = "0.00"
+        with open(self.csv, "w", encoding="utf-8", newline="") as f:
+            csv.writer(f, lineterminator="\n").writerows(rows)
+        self.assertTrue(parse.read_rounds(self.csv)[0].clean("list"))
 
     def test_the_interval_of_the_median(self):
         # n = 24: 2 * P(Bin(24, 1/2) <= 6) = 0,0227 và <= 7 là 0,064, nên khoảng là giá trị thứ 7 và thứ 18
