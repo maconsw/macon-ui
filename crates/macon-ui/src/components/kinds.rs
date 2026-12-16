@@ -2,6 +2,7 @@
 //! thức thuần trên mô tả. Đo, vẽ, hit-test và xử lý sự kiện ở `crate::widgets::<tên>`, nơi cũng re-export kiểu mô tả ở
 //! đường dẫn công khai của nó.
 
+pub(crate) mod canvas;
 pub(crate) mod list;
 pub(crate) mod modal;
 pub(crate) mod tabs;

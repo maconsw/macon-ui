@@ -8,6 +8,7 @@
 //! layout và vẽ nằm ở các module khác; xử lý sự kiện nằm ở `dispatch` (U6), cấu hình bằng thuộc tính tương tác
 //! ở cấp phần tử ([`InteractionProps`]).
 
+use crate::components::kinds::canvas::Canvas;
 use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::tabs::TabBar;
@@ -18,7 +19,6 @@ use crate::engine::input::{CursorIcon, Key as InputKey, NamedKey};
 use crate::id::Key;
 use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::ColorRole;
-use crate::widgets::canvas::Canvas;
 
 pub use crate::themes::roles::TextRole;
 

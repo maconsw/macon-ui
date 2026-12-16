@@ -929,8 +929,7 @@
         "unit": 0
       },
       "used_by": [
-        "components",
-        "widgets"
+        "components"
       ],
       "visibility": "pub"
     },
@@ -1144,8 +1143,7 @@
         "id",
         "layout_types",
         "text_edit",
-        "themes",
-        "widgets"
+        "themes"
       ],
       "doc": "Component library: Text, Button, Input, Checkbox, ScrollView... Layout cấp cao dựng trên layout của engine (Split, Dock, Responsive...). Typed style API, design tokens (màu, typography, spacing, radius). Theme Light/Dark. Bộ icon.",
       "files": [
@@ -1161,6 +1159,13 @@
           "declared": true,
           "doc": "Kiểu mô tả của các widget là dữ liệu của [`ElementKind`](crate::components::ElementKind): struct, builder và phương thức thuần trên mô tả. Đo, vẽ, hit-test và xử lý sự kiện ở `crate::widgets::<tên>`, nơi cũng re-export kiểu mô tả ở đường dẫn công khai của nó.",
           "path": "src/components/kinds.rs",
+          "tests": 0
+        },
+        {
+          "class": "production",
+          "declared": true,
+          "doc": "[`Canvas`], [`CanvasPaint`], [`CanvasEvent`]: mô tả của canvas, đầu vào của painter và sự kiện tới bộ nhận. [`Canvas`] là dữ liệu của `ElementKind::Canvas`. Đường dẫn công khai là `macon_ui::widgets::canvas::..`; hợp đồng của painter và đường đi của sự kiện ở tài liệu module đó.",
+          "path": "src/components/kinds/canvas.rs",
           "tests": 0
         },
         {
@@ -1503,6 +1508,58 @@
         {
           "class": "production",
           "impl": "inherent",
+          "line": 155,
+          "methods": [
+            {
+              "class": "production",
+              "line": 158,
+              "name": "new",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 173,
+              "name": "on_event",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 184,
+              "name": "focusable",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 193,
+              "name": "key_capture",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 201,
+              "name": "ime_cursor_area",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 209,
+              "name": "cursor",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 218,
+              "name": "paint_key",
+              "vis": "pub"
+            }
+          ],
+          "path": "src/components/kinds/canvas.rs",
+          "trait": null,
+          "type": "Canvas"
+        },
+        {
+          "class": "production",
+          "impl": "inherent",
           "line": 37,
           "methods": [
             {
@@ -1755,6 +1812,38 @@
           "path": "src/components/kinds/text_input.rs",
           "trait": null,
           "type": "TextInput"
+        },
+        {
+          "class": "production",
+          "impl": "trait",
+          "line": 122,
+          "methods": [
+            {
+              "class": "production",
+              "line": 123,
+              "name": "eq",
+              "vis": ""
+            }
+          ],
+          "path": "src/components/kinds/canvas.rs",
+          "trait": "PartialEq",
+          "type": "PaintFn"
+        },
+        {
+          "class": "production",
+          "impl": "trait",
+          "line": 128,
+          "methods": [
+            {
+              "class": "production",
+              "line": 129,
+              "name": "fmt",
+              "vis": ""
+            }
+          ],
+          "path": "src/components/kinds/canvas.rs",
+          "trait": "fmt::Debug",
+          "type": "PaintFn"
         }
       ],
       "name": "components",
@@ -3282,8 +3371,7 @@
       "depends_on": [
         "components",
         "layout_types",
-        "runtime",
-        "widgets"
+        "runtime"
       ],
       "doc": "Hợp đồng Invalidation của retained UI (experimental; ADR 0017 QĐ-1, QĐ-2, QĐ-3 phần quy tắc, QĐ-6).",
       "files": [
@@ -7342,7 +7430,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 55,
+          "line": 57,
           "name": "button",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7350,7 +7438,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 56,
+          "line": 58,
           "name": "canvas",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7358,7 +7446,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 57,
+          "line": 59,
           "name": "label",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7366,7 +7454,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 58,
+          "line": 60,
           "name": "list",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7374,7 +7462,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 59,
+          "line": 61,
           "name": "modal",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7382,7 +7470,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 60,
+          "line": 62,
           "name": "panel",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7390,7 +7478,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 61,
+          "line": 63,
           "name": "scroll",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7398,7 +7486,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 62,
+          "line": 64,
           "name": "tabs",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7406,7 +7494,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 63,
+          "line": 65,
           "name": "text_area",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7414,14 +7502,13 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 64,
+          "line": 66,
           "name": "text_input",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
         }
       ],
       "depends_on": [
-        "callback",
         "components",
         "host",
         "icons",
@@ -7544,63 +7631,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 257,
+          "line": 119,
           "methods": [
             {
               "class": "production",
-              "line": 260,
-              "name": "new",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 275,
-              "name": "on_event",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 286,
-              "name": "focusable",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 295,
-              "name": "key_capture",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 303,
-              "name": "ime_cursor_area",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 311,
-              "name": "cursor",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 320,
-              "name": "paint_key",
-              "vis": "pub"
-            }
-          ],
-          "path": "src/widgets/canvas.rs",
-          "trait": null,
-          "type": "Canvas"
-        },
-        {
-          "class": "production",
-          "impl": "inherent",
-          "line": 342,
-          "methods": [
-            {
-              "class": "production",
-              "line": 344,
+              "line": 121,
               "name": "canvas",
               "vis": "pub"
             }
@@ -7980,49 +8015,17 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 224,
+          "line": 300,
           "methods": [
             {
               "class": "production",
-              "line": 225,
-              "name": "eq",
-              "vis": ""
-            }
-          ],
-          "path": "src/widgets/canvas.rs",
-          "trait": "PartialEq",
-          "type": "PaintFn"
-        },
-        {
-          "class": "production",
-          "impl": "trait",
-          "line": 230,
-          "methods": [
-            {
-              "class": "production",
-              "line": 231,
-              "name": "fmt",
-              "vis": ""
-            }
-          ],
-          "path": "src/widgets/canvas.rs",
-          "trait": "fmt::Debug",
-          "type": "PaintFn"
-        },
-        {
-          "class": "production",
-          "impl": "trait",
-          "line": 523,
-          "methods": [
-            {
-              "class": "production",
-              "line": 524,
+              "line": 301,
               "name": "cancel",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 527,
+              "line": 304,
               "name": "arm",
               "vis": ""
             }
@@ -8034,17 +8037,17 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 536,
+          "line": 313,
           "methods": [
             {
               "class": "production",
-              "line": 537,
+              "line": 314,
               "name": "cancel",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 538,
+              "line": 315,
               "name": "arm",
               "vis": ""
             }
@@ -8056,11 +8059,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 574,
+          "line": 351,
           "methods": [
             {
               "class": "production",
-              "line": 575,
+              "line": 352,
               "name": "clone",
               "vis": ""
             }
@@ -8358,9 +8361,7 @@
       },
       "used_by": [
         "app",
-        "components",
         "dispatch",
-        "invalidation",
         "paint",
         "runtime",
         "testing"
@@ -8427,25 +8428,25 @@
         },
         {
           "class": "production",
-          "line": 523,
+          "line": 300,
           "path": "src/widgets/canvas.rs",
           "type": "RetiredTimers"
         },
         {
           "class": "production",
-          "line": 536,
+          "line": 313,
           "path": "src/widgets/canvas.rs",
           "type": "NoTimers"
         }
       ],
-      "line": 513,
+      "line": 290,
       "methods": [
         {
-          "line": 515,
+          "line": 292,
           "name": "cancel"
         },
         {
-          "line": 517,
+          "line": 294,
           "name": "arm"
         }
       ],
@@ -8780,25 +8781,25 @@
       "api": [
         {
           "class": "production",
-          "kind": "struct",
-          "line": 244,
+          "kind": "use",
+          "line": 117,
           "name": "Canvas",
           "path": "src/widgets/canvas.rs",
           "vis": "pub"
         },
         {
           "class": "production",
-          "kind": "struct",
-          "line": 123,
-          "name": "CanvasPaint",
+          "kind": "use",
+          "line": 117,
+          "name": "CanvasEvent",
           "path": "src/widgets/canvas.rs",
           "vis": "pub"
         },
         {
           "class": "production",
-          "kind": "enum",
-          "line": 142,
-          "name": "CanvasEvent",
+          "kind": "use",
+          "line": 117,
+          "name": "CanvasPaint",
           "path": "src/widgets/canvas.rs",
           "vis": "pub"
         }
@@ -8817,63 +8818,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 257,
+          "line": 119,
           "methods": [
             {
               "class": "production",
-              "line": 260,
-              "name": "new",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 275,
-              "name": "on_event",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 286,
-              "name": "focusable",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 295,
-              "name": "key_capture",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 303,
-              "name": "ime_cursor_area",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 311,
-              "name": "cursor",
-              "vis": "pub"
-            },
-            {
-              "class": "production",
-              "line": 320,
-              "name": "paint_key",
-              "vis": "pub"
-            }
-          ],
-          "path": "src/widgets/canvas.rs",
-          "trait": null,
-          "type": "Canvas"
-        },
-        {
-          "class": "production",
-          "impl": "inherent",
-          "line": 342,
-          "methods": [
-            {
-              "class": "production",
-              "line": 344,
+              "line": 121,
               "name": "canvas",
               "vis": "pub"
             }
@@ -8885,49 +8834,17 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 224,
+          "line": 300,
           "methods": [
             {
               "class": "production",
-              "line": 225,
-              "name": "eq",
-              "vis": ""
-            }
-          ],
-          "path": "src/widgets/canvas.rs",
-          "trait": "PartialEq",
-          "type": "PaintFn"
-        },
-        {
-          "class": "production",
-          "impl": "trait",
-          "line": 230,
-          "methods": [
-            {
-              "class": "production",
-              "line": 231,
-              "name": "fmt",
-              "vis": ""
-            }
-          ],
-          "path": "src/widgets/canvas.rs",
-          "trait": "fmt::Debug",
-          "type": "PaintFn"
-        },
-        {
-          "class": "production",
-          "impl": "trait",
-          "line": 523,
-          "methods": [
-            {
-              "class": "production",
-              "line": 524,
+              "line": 301,
               "name": "cancel",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 527,
+              "line": 304,
               "name": "arm",
               "vis": ""
             }
@@ -8939,17 +8856,17 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 536,
+          "line": 313,
           "methods": [
             {
               "class": "production",
-              "line": 537,
+              "line": 314,
               "name": "cancel",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 538,
+              "line": 315,
               "name": "arm",
               "vis": ""
             }
@@ -8961,11 +8878,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 574,
+          "line": 351,
           "methods": [
             {
               "class": "production",
-              "line": 575,
+              "line": 352,
               "name": "clone",
               "vis": ""
             }

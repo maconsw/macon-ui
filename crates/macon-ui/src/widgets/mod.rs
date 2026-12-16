@@ -1,11 +1,13 @@
 //! Các widget cụ thể và "điểm nối" để thêm widget mới ít xung đột nhất khi nhiều WP chạy song song.
 //!
 //! # Quy tắc điểm nối
-//! Mỗi widget mới nằm trong **một tệp riêng** `src/widgets/<tên>.rs`, gồm: struct mô tả (builder), khối
+//! Mỗi widget mới nằm trong **một tệp riêng** `src/widgets/<tên>.rs`, gồm: khối
 //! `impl<Msg> Element<Msg> { pub fn <tên>(..) }` (inherent impl đặt được ở module khác trong cùng crate)
-//! cùng các hàm `measure`, `paint`, `event` của widget đó.
+//! cùng các hàm `measure`, `paint`, `event` của widget đó. Kiểu mô tả (struct, builder) mà biến thể `ElementKind` mang nằm
+//! ở `src/components/kinds/<tên>.rs` (khai báo trong `components/kinds.rs`), và tệp widget `pub use` lại nó: `components`
+//! không phụ thuộc `widgets`.
 //!
-//! Ngoài tệp đó, mỗi WP widget chỉ sửa **đúng 6 chỗ**, mỗi chỗ là thêm ở cuối:
+//! Ngoài hai tệp đó, mỗi WP widget chỉ sửa **đúng 6 chỗ**, mỗi chỗ là thêm ở cuối:
 //! 1. một biến thể ở cuối [`ElementKind`](crate::components::ElementKind);
 //! 2. một nhánh trong `ElementKind::tag()` (`components.rs`);
 //! 3. một nhánh trong hàm `intrinsic_size` (`layouts.rs`);
