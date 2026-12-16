@@ -11,12 +11,11 @@ use crate::components::{Element, ElementKind};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::text::{MAX_FONT_DP, TextStyle};
 use crate::id::WidgetId;
-use crate::layout_types::sane;
+use crate::layout_types::{intersect, sane};
 use crate::runtime::{ReconcileError, ResolvedTree, UiRuntime};
 use crate::themes::Theme;
 
 pub use crate::host::TextMeasure;
-pub(crate) use crate::layout_types::intersect;
 pub use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length, MAX_DIMENSION};
 
 /// Hệ số chiều cao dòng so với cỡ chữ; khớp hằng nội bộ của engine (`text/style.rs`).

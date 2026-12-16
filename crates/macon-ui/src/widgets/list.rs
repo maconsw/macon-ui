@@ -98,8 +98,9 @@ use crate::engine::text::{MAX_FONT_DP, Span, TextStyle};
 use crate::engine::text_index;
 use crate::icons::Icon;
 use crate::id::Key;
+use crate::layout_types::intersect;
 use crate::layouts::{
-    FixedAdvanceMeasure, LINE_HEIGHT_FACTOR, LayoutNode, LayoutTree, Length, TextMeasure, intersect,
+    FixedAdvanceMeasure, LINE_HEIGHT_FACTOR, LayoutNode, LayoutTree, Length, TextMeasure,
 };
 use crate::painter::{NodeCtx, Painter, has_area, scale_alpha, visible};
 use crate::themes::Theme;

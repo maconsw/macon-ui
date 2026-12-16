@@ -72,15 +72,16 @@ use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{Key, NamedKey};
 use crate::engine::text::TextStyle;
 use crate::id::WidgetId;
-use crate::layouts::{LayoutNode, Length, intersect, snap_to_pixel};
+use crate::layout_types::intersect;
+use crate::layouts::{LayoutNode, Length, line_height, snap_to_pixel};
 use crate::painter::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
 use crate::runtime::UiRuntime;
 use crate::text_edit::{EditCommand, TextEditState, command_for_key};
 use crate::widget_state::RevealKey;
 use crate::widgets::text_input::{
     CaretMetrics, CaretStops, FrameInput, Response, Splice, TextEvent, caret_width, edit_splice,
-    grapheme_boundaries, ime_area_of, ime_bounds, line_height, map_through, nearest, nearest_by,
-    push_splice, unmap_through,
+    grapheme_boundaries, ime_area_of, ime_bounds, map_through, nearest, nearest_by, push_splice,
+    unmap_through,
 };
 
 pub use crate::components::kinds::text_area::{
