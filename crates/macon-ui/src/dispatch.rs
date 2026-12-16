@@ -321,12 +321,12 @@ use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
 use crate::text_edit::Preedit;
 use crate::themes::Theme;
+use crate::widget_state::scroll::ScrollIntent;
 use crate::widgets::canvas::{
     Canvas, CanvasEvent, ClickStep, ClickTimers, CountOn, EventCtx, Life, ime_area_absolute,
     translate,
 };
 use crate::widgets::list::{self, Candidate, EntryFacts, ListKey};
-use crate::widgets::scroll::ScrollIntent;
 use crate::widgets::tabs::{TabBar, TabFrame, TabFrames, TabHit, TabResponse, TabTarget};
 use crate::widgets::text_area::{self, AreaFrames, AreaSpec, TextArea};
 use crate::widgets::text_input::{

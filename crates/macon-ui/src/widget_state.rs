@@ -7,6 +7,8 @@
 use crate::id::Key;
 use crate::text_edit::TextEditState;
 
+pub(crate) mod scroll;
+
 /// Experimental: State riêng của widget do runtime giữ theo `WidgetId` (không nằm trong `Element`).
 ///
 /// Có `scroll_offset`, hover/press/focus (U6), vùng con đang hover (U-TABS), state soạn thảo và độ lệch cuộn ngang của ô

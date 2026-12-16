@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 25 module cấp cao, 54 tệp nguồn, 10 widget, 7 seam (trait), 427 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 25 module cấp cao, 55 tệp nguồn, 10 widget, 7 seam (trait), 427 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -106,13 +106,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1652`), `RetiredTimers` (`src/widgets/canvas.rs:300`), `NoTimers` (`src/widgets/canvas.rs:313`)
 - `RowHost` (`widgets`, `src/widgets/list.rs:513`, `pub(crate)`)
   - `fn`: `caret_stops` L515, `text_width` L517
-  - Cài đặt: `HostRows` (`src/app.rs:457`)
+  - Cài đặt: `HostRows` (`src/app.rs:458`)
 - `RowMeasure` (`widgets`, `src/widgets/list.rs:901`, `pub(crate)`)
   - `fn`: `with_stops` L903, `run_width` L912, `head_width` L916
   - Cài đặt: `Measuring` (`src/widgets/list.rs:926`), `Reading` (`src/widgets/list.rs:950`)
 - `TextMeasure` (`host`, `src/host.rs:20`, `pub`)
   - `fn`: `measure` L22
-  - Cài đặt: `HostMeasure` (`src/app.rs:423`), `Context` (`src/host.rs:133`), `UiHost + '_` (`src/host.rs:141`), `TextSystem` (`src/host.rs:147`), `FixedAdvanceMeasure` (`src/layouts.rs:96`), `FakeHost` (`src/testing/host.rs:218`)
+  - Cài đặt: `HostMeasure` (`src/app.rs:424`), `Context` (`src/host.rs:133`), `UiHost + '_` (`src/host.rs:141`), `TextSystem` (`src/host.rs:147`), `FixedAdvanceMeasure` (`src/layouts.rs:96`), `FakeHost` (`src/testing/host.rs:218`)
 - `Ui` (`runtime`, `src/runtime.rs:312`, `pub`)
   - `fn`: `update` L317, `view` L320, `theme` L323, `on_message` L328, `on_key` L344, `on_platform_event` L360
   - Cài đặt: `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:417`) (test-only), `Flaky` (`src/invalidation_model.rs:1854`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2326`) (test-only), `Field` (`src/invalidation_model.rs:2404`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2514`) (test-only), `Note` (`src/invalidation_model.rs:2644`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:363`) (test-only)
@@ -128,24 +128,24 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/app.rs` [7 test]: (gốc module, mô tả ở trên)
   - `src/app/timer_model.rs` (test-only) [2 test]: Mô hình ngẫu nhiên của hẹn giờ nội bộ (Codex u8b-r9 #1): đóng lớp lỗi "huỷ hẹn nội bộ không được xác nhận rồi `Timer` của nó lọt tới app" bằng **một** mô hình tham chiếu, thay vì từng ví dụ.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
-  - struct: `UiApp` L599, `UiFrameStats` L295
-  - enum: `UiError` L230
-  - fn: `run` L1822
-  - `pub use`: `UiCx` L58, `UiHost` L57
+  - struct: `UiApp` L600, `UiFrameStats` L296
+  - enum: `UiError` L231
+  - fn: `run` L1823
+  - `pub use`: `UiCx` L59, `UiHost` L58
 - Phương thức (`impl Type`):
-  - `UiCx` (`src/app.rs:64`): `request_redraw` L67, `request_redraw_after` L74, `set_timer_after` L80, `cancel_timer` L85, `invalidate` L90, `proxy` L95, `exit` L100, `scale_factor` L105, `viewport` L110, `focused` L118, `event_target` L128, `focus` L149, `focus_next` L171, `focus_prev` L176, `scroll_into_view` L200, `blur` L208, `set_ime_cursor_area` L217
-  - `UiApp` (`src/app.rs:690`): `new` L696, `with_draw` L737, `with_focus_escape` L746, `app` L752, `app_mut` L758, `into_app` L787, `runtime` L792, `layout` L797, `click_count` L803, `interactive_ids` L811, `view_count` L823, `frame_stats` L829, `last_error` L865, `settle_error` L873, `handle` L879, `post` L1197
+  - `UiCx` (`src/app.rs:65`): `request_redraw` L68, `request_redraw_after` L75, `set_timer_after` L81, `cancel_timer` L86, `invalidate` L91, `proxy` L96, `exit` L101, `scale_factor` L106, `viewport` L111, `focused` L119, `event_target` L129, `focus` L150, `focus_next` L172, `focus_prev` L177, `scroll_into_view` L201, `blur` L209, `set_ime_cursor_area` L218
+  - `UiApp` (`src/app.rs:691`): `new` L697, `with_draw` L738, `with_focus_escape` L747, `app` L753, `app_mut` L759, `into_app` L788, `runtime` L793, `layout` L798, `click_count` L804, `interactive_ids` L812, `view_count` L824, `frame_stats` L830, `last_error` L866, `settle_error` L874, `handle` L880, `post` L1198
 - `impl Trait for Type`:
-  - `fmt::Display for UiError` (`src/app.rs:246`): `fmt`
-  - `std::error::Error for UiError` (`src/app.rs:261`): `source`
-  - `From<ReconcileError> for UiError` (`src/app.rs:272`): `from`
-  - `From<LayoutError> for UiError` (`src/app.rs:278`): `from`
-  - `From<PaintError> for UiError` (`src/app.rs:284`): `from`
-  - `TextMeasure for HostMeasure` (`src/app.rs:423`): `measure`
-  - `list::RowHost for HostRows` (`src/app.rs:457`): `caret_stops`, `text_width`
-  - `fmt::Debug for UiApp` (`src/app.rs:676`): `fmt`
-  - `App for UiApp` (`src/app.rs:1810`): `event`
-- Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widgets`
+  - `fmt::Display for UiError` (`src/app.rs:247`): `fmt`
+  - `std::error::Error for UiError` (`src/app.rs:262`): `source`
+  - `From<ReconcileError> for UiError` (`src/app.rs:273`): `from`
+  - `From<LayoutError> for UiError` (`src/app.rs:279`): `from`
+  - `From<PaintError> for UiError` (`src/app.rs:285`): `from`
+  - `TextMeasure for HostMeasure` (`src/app.rs:424`): `measure`
+  - `list::RowHost for HostRows` (`src/app.rs:458`): `caret_stops`, `text_width`
+  - `fmt::Debug for UiApp` (`src/app.rs:677`): `fmt`
+  - `App for UiApp` (`src/app.rs:1811`): `event`
+- Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
 - Test đơn vị trong module (`#[test]`): 9
 - Test tích hợp (`tests/`):
@@ -313,7 +313,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Default for InputIndex` (`src/dispatch.rs:536`): `default`
   - `Default for InputState` (`src/dispatch.rs:1041`): `default`
   - `ClickTimers for HostClickTimers` (`src/dispatch.rs:1652`): `cancel`, `arm`
-- Phụ thuộc: `components`, `host`, `id`, `keyboard`, `layouts`, `painter`, `runtime`, `shortcuts`, `text_edit`, `themes`, `widgets`
+- Phụ thuộc: `components`, `host`, `id`, `keyboard`, `layouts`, `painter`, `runtime`, `shortcuts`, `text_edit`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `app`
 - Test đơn vị trong module (`#[test]`): 8
 - Test tích hợp (`tests/`):
@@ -865,15 +865,20 @@ Không thiếu `//!` trong các tệp được kiểm.
 
 - Hiển thị: `mod` (nội bộ)
 - Trách nhiệm: State mà [`UiRuntime`](crate::runtime::UiRuntime) giữ giữa các khung, theo widget hay cho cả cửa sổ: kiểu dữ liệu cùng các luật thuần trên chính dữ liệu đó. `runtime` giữ và ghi qua setter của nó; `widgets` và `dispatch` đọc khi vẽ và xử lý sự kiện. Module này không biết ai dùng nó.
-- Tệp: `src/widget_state.rs`
+- Tệp:
+  - `src/widget_state.rs`: (gốc module, mô tả ở trên)
+  - `src/widget_state/scroll.rs` [1 test]: Yêu cầu cuộn vào tầm nhìn đang chờ ([`PendingScroll`]) và bộ phân xử các nguồn cuộn ([`ScrollIntent::arbitrate`]). Quy tắc và bảng ở mục "Phân xử" của tài liệu [`widgets::scroll`](crate::widgets::scroll), nơi cũng thực hiện yêu cầu.
 - API (mục `pub` cấp tệp gốc `src/widget_state.rs`):
-  - struct: `AreaCaret` L81, `RevealKey` L49, `WidgetState` L16
+  - struct: `AreaCaret` L83, `RevealKey` L51, `WidgetState` L18
+  - mod: `scroll` L10
 - Phương thức (`impl Type`):
-  - `RevealKey` (`src/widget_state.rs:56`): `of` L57
-  - `AreaCaret` (`src/widget_state.rs:88`): `goal` L90, `upstream` L95, `with_revealed` L100, `with_goal_for_test` L107 (test-only), `with_revealed_for_test` L114 (test-only)
+  - `RevealKey` (`src/widget_state.rs:58`): `of` L59
+  - `AreaCaret` (`src/widget_state.rs:90`): `goal` L92, `upstream` L97, `with_revealed` L102, `with_goal_for_test` L109 (test-only), `with_revealed_for_test` L116 (test-only)
+  - `PendingScroll` (`src/widget_state/scroll.rs:18`): `take_for_frame` L21, `is_some` L30
+  - `ScrollIntent` (`src/widget_state/scroll.rs:60`): `arbitrate` L63
 - Phụ thuộc: `id`, `text_edit`
-- Được dùng bởi: `invalidation`, `runtime`, `widgets`
-- Test đơn vị trong module (`#[test]`): 0
+- Được dùng bởi: `app`, `dispatch`, `invalidation`, `runtime`, `widgets`
+- Test đơn vị trong module (`#[test]`): 1
 - Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
 
 ## widgets
@@ -888,7 +893,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/mod.rs`: (gốc module, mô tả ở trên)
   - `src/widgets/modal.rs`: `Modal`: lớp phủ bẫy focus (hộp xác nhận, bảng lệnh). U-OVERLAY.
   - `src/widgets/panel.rs`: Vẽ nền và viền của vùng chứa (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`) và của `Label` có nền.
-  - `src/widgets/scroll.rs` [1 test]: `ScrollView` dọc (U7): vẽ thanh cuộn, và hai bước chốt khung của cuộn (ghi độ lệch đã kẹp về runtime, thực hiện yêu cầu "cuộn vào tầm nhìn").
+  - `src/widgets/scroll.rs`: `ScrollView` dọc (U7): vẽ thanh cuộn, và hai bước chốt khung của cuộn (ghi độ lệch đã kẹp về runtime, thực hiện yêu cầu "cuộn vào tầm nhìn").
   - `src/widgets/tabs.rs` [4 test]: Thanh tab ([`TabBar`], U-TABS): mô tả, hình học, vẽ và logic sự kiện thuần.
   - `src/widgets/tabs/frame_tests.rs` (test-only) [2 test]: Test thuộc tính ngẫu nhiên của các vùng bấm trong `TabFrame` (Codex tabs-r4, `changes/U-TABS.md` mục "Codex tabs-r4").
   - `src/widgets/tabs/model_tests.rs` (test-only) [1 test]: Test mô hình tham chiếu ngẫu nhiên của thanh tab (Codex tabs-r3, `changes/U-TABS.md` mục "Bảng trạng thái nhấn").
@@ -924,7 +929,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Default for CaretBlink` (`src/widgets/text_input.rs:1260`): `default`
 - Phụ thuộc: `components`, `host`, `icons`, `id`, `layouts`, `painter`, `runtime`, `text_edit`, `themes`, `widget_state`
 - Được dùng bởi: `app`, `dispatch`, `paint`, `runtime`, `testing`
-- Test đơn vị trong module (`#[test]`): 103
+- Test đơn vị trong module (`#[test]`): 102
 - Test tích hợp (`tests/`):
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_text_area.rs` (theo import; 2 test)
@@ -1060,7 +1065,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `ScrollView` dọc (U7): vẽ thanh cuộn, và hai bước chốt khung của cuộn (ghi độ lệch đã kẹp về runtime, thực hiện yêu cầu "cuộn vào tầm nhìn").
 - Tệp: `src/widgets/scroll.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/scroll.rs`): (không có)
-- Test đơn vị trong module (`#[test]`): 1
+- Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `scroll.rs` (theo tên; 72 test)
   - `scroll_intent_model.rs` (theo tên; 1 test)

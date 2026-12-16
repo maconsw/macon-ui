@@ -30,7 +30,7 @@ use crate::invalidation::{FRESH, Invalidation, InvalidationCounts, classify, cla
 use crate::retained::{Arena, NodeId, SegmentRole, widget_hash};
 use crate::runtime::cx::UiCx;
 use crate::themes::Theme;
-use crate::widgets::scroll::{PendingScroll, ScrollIntent};
+use crate::widget_state::scroll::{PendingScroll, ScrollIntent};
 use std::collections::HashSet;
 use std::fmt;
 
