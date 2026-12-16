@@ -151,6 +151,17 @@ pub(crate) struct NodeCtx<'a> {
     pub(crate) backdrop: SurfaceRole,
 }
 
+/// Môi trường của khung mà hàm vẽ canvas đọc (`widgets::canvas::paint`): đúng năm trường cùng tên của
+/// [`PaintInput`](crate::paint::PaintInput), để `widgets` không phụ thuộc `paint`. `paint` dựng nó một lần mỗi lượt vẽ.
+#[derive(Clone, Copy)]
+pub(crate) struct PaintEnv<'a> {
+    pub(crate) theme: &'a Theme,
+    pub(crate) scale_factor: f32,
+    pub(crate) focused: Option<&'a WidgetId>,
+    pub(crate) window_focused: bool,
+    pub(crate) text_generation: u64,
+}
+
 /// Bộ gom lệnh vẽ, chia thành đoạn theo vùng clip (xem phần "Clip phẳng" ở đầu module `paint`).
 pub(crate) struct Painter<'a> {
     pub(crate) theme: &'a Theme,

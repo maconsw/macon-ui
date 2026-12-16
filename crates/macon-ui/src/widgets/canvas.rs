@@ -19,7 +19,7 @@
 //! | K3 | `rect` của canvas khác (tuyệt đối, đã snap) | khoá bộ nhớ đệm |
 //! | K4 | `scale_factor` khác | khoá bộ nhớ đệm |
 //! | K5 | theme khác | khoá bộ nhớ đệm |
-//! | K6 | thế hệ chữ khác (`Context::text_generation` của engine, qua [`PaintInput::text_generation`]) | khoá bộ nhớ đệm (`changes/U-TEXTGEN.md`) |
+//! | K6 | thế hệ chữ khác (`Context::text_generation` của engine, qua [`PaintInput::text_generation`](crate::paint::PaintInput::text_generation)) | khoá bộ nhớ đệm (`changes/U-TEXTGEN.md`) |
 //! | K7 | `focused`, `hovered` hoặc `pressed` của canvas đổi | khoá bộ nhớ đệm |
 //! | K8 | đường toàn bộ chạy (oracle, test) | bộ nhớ đệm chỉ là tối ưu: kết quả phải bằng nhau |
 //!
@@ -109,8 +109,7 @@ use crate::engine::input::{ButtonState, CursorIcon, Key, Modifiers, PointerButto
 use crate::engine::platform::PlatformEvent;
 use crate::engine::scheduler::TimerId;
 use crate::id::WidgetId;
-use crate::paint::PaintInput;
-use crate::painter::{NodeCtx, PaintError, Painter};
+use crate::painter::{NodeCtx, PaintEnv, PaintError, Painter};
 use crate::runtime::UiRuntime;
 use crate::themes::Theme;
 use std::collections::HashMap;
@@ -909,7 +908,7 @@ pub(crate) fn paint<Msg>(
     painter: &mut Painter<'_>,
     ctx: &NodeCtx<'_>,
     canvas: &Canvas<Msg>,
-    input: &PaintInput<'_>,
+    env: &PaintEnv<'_>,
     runtime: &UiRuntime,
 ) -> Result<(), PaintError> {
     let node = ctx.node;
@@ -920,13 +919,13 @@ pub(crate) fn paint<Msg>(
     let key = CacheKey {
         paint_key: canvas.paint_key,
         rect,
-        scale_factor: input.scale_factor,
-        theme: *input.theme,
-        text_generation: input.text_generation,
-        focused: input.focused == Some(&node.id),
+        scale_factor: env.scale_factor,
+        theme: *env.theme,
+        text_generation: env.text_generation,
+        focused: env.focused == Some(&node.id),
         hovered: ctx.hovered,
         pressed: ctx.pressed,
-        window_focused: input.window_focused,
+        window_focused: env.window_focused,
     };
     // Widget không có trong runtime (người gọi `paint` chưa `reconcile` cây này) thì không có đời để giữ bộ nhớ đệm,
     // và painter sẽ chạy mỗi lần vẽ: từ chối, không gọi painter.
@@ -940,7 +939,7 @@ pub(crate) fn paint<Msg>(
             let args = CanvasPaint {
                 rect,
                 scale_factor: key.scale_factor,
-                theme: input.theme,
+                theme: env.theme,
                 focused: key.focused,
                 hovered: key.hovered,
                 window_focused: key.window_focused,

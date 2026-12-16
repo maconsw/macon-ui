@@ -42,8 +42,8 @@ use crate::layouts::{LayoutNode, LayoutTree, effective_padding};
 #[cfg(test)]
 use crate::painter::TracedCommand;
 use crate::painter::{
-    NodeCtx, PaintPart, Painter, corner_radius, focus_ring_box, focus_ring_width, has_area,
-    overlaps, visible,
+    NodeCtx, PaintEnv, PaintPart, Painter, corner_radius, focus_ring_box, focus_ring_width,
+    has_area, overlaps, visible,
 };
 use crate::runtime::UiRuntime;
 use crate::themes::Theme;
@@ -118,6 +118,17 @@ impl<'a> PaintInput<'a> {
     pub(crate) fn with_area_frames(mut self, frames: &'a AreaFrames) -> Self {
         self.area_frames = Some(frames);
         self
+    }
+
+    /// Phần mà hàm vẽ canvas đọc ([`PaintEnv`]).
+    pub(crate) fn env(&self) -> PaintEnv<'a> {
+        PaintEnv {
+            theme: self.theme,
+            scale_factor: self.scale_factor,
+            focused: self.focused,
+            window_focused: self.window_focused,
+            text_generation: self.text_generation,
+        }
     }
 
     /// Experimental: Đặt widget đang focus.
@@ -206,6 +217,7 @@ fn paint_into<'p, Msg>(
     input: &PaintInput<'_>,
     mut painter: Painter<'p>,
 ) -> Result<(Painter<'p>, TabFrames), PaintError> {
+    let env = input.env();
     let mut frames = TabFrames::default();
     let nodes = layout.nodes();
     let Some(root_node) = nodes.first() else {
@@ -288,7 +300,7 @@ fn paint_into<'p, Msg>(
                     modal::paint(&mut painter, &ctx, *scrim, content)
                 }
                 ElementKind::Canvas { canvas: spec } => {
-                    canvas::paint(&mut painter, &ctx, spec, input, runtime)?;
+                    canvas::paint(&mut painter, &ctx, spec, &env, runtime)?;
                     None
                 }
                 ElementKind::TabBar(bar) => {
@@ -462,6 +474,29 @@ mod tests {
     use crate::engine::geometry::Size;
     use crate::layouts::{FixedAdvanceMeasure, LayoutInput, layout};
     use crate::painter::TRACED;
+
+    /// Môi trường đưa cho canvas mang đúng năm giá trị của [`PaintInput`] (mọi trường khác giá trị mặc định của `new`).
+    #[test]
+    fn the_paint_env_carries_the_five_input_fields() {
+        let dark = Theme::dark();
+        let id = WidgetId::root().positional_child(3);
+        let input = PaintInput::new(&dark, 1.25)
+            .with_focused(Some(&id))
+            .with_window_focused(false)
+            .with_text_generation(7);
+        let PaintEnv {
+            theme,
+            scale_factor,
+            focused,
+            window_focused,
+            text_generation,
+        } = input.env();
+        assert!(std::ptr::eq(theme, &dark));
+        assert_eq!(scale_factor, 1.25);
+        assert_eq!(focused, Some(&id));
+        assert!(!window_focused);
+        assert_eq!(text_generation, 7);
+    }
 
     /// Vết vẽ chỉ được ghi khi gọi [`paint_traced`] (Codex u-r2-r5 #6): [`paint_frames`] (đường vẽ thật, cả trong test)
     /// không ghi, không clone lệnh nào vào vết; hai đường trả cùng một danh sách vẽ.
