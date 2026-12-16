@@ -155,8 +155,13 @@ Cỡ / căn lề (byte, A = B): `Length` 8/4, `Option<Length>` 8/4, `Insets` 16/
 ### API công khai, cấu trúc
 
 - Rustdoc trên home1 (`uarch1b-api-a`; `cargo doc --no-deps --locked -p macon-ui` ở từng bản, rồi `tools/rustdoc_surface.py` của
-  B): 6926 dòng mỗi bản, cùng `API-SURFACE-SHA256=e2a627e20d16f1dec822691a69dbc6d44e0826a485eef0fc05733268ccfde085`, `diff` rỗng.
-- `python tools/api_surface.py <CODEMAP.json của A> docs/CODEMAP.json`: "API công khai (tên): giống nhau, 512 dòng".
+  B): 6923 dòng mỗi bản (6926 kể cả ba dòng mốc), cùng `API-SURFACE-SHA256=e2a627e20d16f1dec822691a69dbc6d44e0826a485eef0fc05733268ccfde085`, `diff` rỗng.
+  Sau review, công cụ đòi mỗi mục của trang có đúng một chữ ký đọc được; chạy lại (`uarch1fix1-api-a`) ở A, B = `37fe8b9`, HEAD
+  `4f5570f` và `main` `1124a11`: cả bốn vẫn 6923 dòng và cùng SHA-256 trên, `diff` rỗng.
+- `tools/api_surface.py` giữa A và B: giống nhau, **507 dòng** mỗi bản (cùng lượt; A với HEAD và `main` với HEAD cũng vậy). Bản
+  trước review cho 512 dòng: nay thêm 17 mục gốc crate (16 `pub mod`, `pub use macon_engine as engine`) và bỏ 22 phương thức của
+  kiểu nội bộ (`InputIndex`, `Keyboard`, `FocusIndex`, `PendingFocus`, `InputState`). `CODEMAP.json` đã commit ở A chưa có khoá
+  `crate_api`, nên bản của A được sinh lại từ cây của A bằng `tools/generate_codemap.py` hiện tại.
 - `git diff 90e386c HEAD -- crates`: 300 dòng chuyển nguyên văn. Phần lệch còn lại là `use`/`mod`/re-export, tài liệu `//!` và
   liên kết `///`, `pub(crate)` cho `horizontal`, `vertical`, `sane`, và một nhánh `match` gọi `line_height` viết lại một dòng.
 - Đồ thị module (`module_edges`, `_sccs` của `tools/check_boundaries.py`): vòng từ 11 module, 47 cạnh, 14 cạnh đi lên còn **8 module,
