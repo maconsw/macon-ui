@@ -209,11 +209,15 @@ impl ClickTimers for NoTimers {
 /// (`FocusGained` nếu đang focus, `Resized` của cỡ hiện tại) trước mọi phím. Mất trạng thái thì luôn xoá. Bảng
 /// "Gắn/gỡ bộ nhận" ở `changes/U-CANVAS.md`.
 ///
-/// Nằm trong `UiRuntime` nên đi theo giao dịch dựng khung: `reconcile` chạy trên bản clone của runtime và gọi
-/// `retire` ngay khi biết id nào bị gỡ hoặc đặt lại; khung lỗi bỏ bản clone nên bản đã chốt không bị đụng. Mỗi bản
-/// runtime **sở hữu** bảng của nó (vòng đời L6): `Clone` sao chép bảng (lệnh vẽ nằm trong `Arc` bất biến nên không
-/// sao chép primitive). `slots` nằm dưới `Mutex` vì `paint` chỉ nhận `&UiRuntime`; khoá không bao giờ được giữ khi
-/// gọi mã của app.
+/// Nằm trong `UiRuntime` nên đi theo giao dịch dựng khung, **kiểm trước rồi áp** (`UiApp::rebuild`): trùng khoá
+/// (`ResolvedTree::resolve`) và đầu vào layout (`check_layout_input`) được kiểm khi chưa đổi gì, rồi `UiRuntime::apply` đổi
+/// thẳng runtime đang dùng và gọi `retire` khi đã biết id nào bị gỡ hoặc đặt lại. Lần dựng lỗi dừng ở bước kiểm nên không
+/// đụng bảng này. Đường dựng trên bản clone của runtime (`UiApp::rebuild_by_clone`, lần dựng lỗi thì bỏ bản clone) chỉ có
+/// trong test, làm oracle để so với đường trên.
+///
+/// Mỗi bản runtime **sở hữu** bảng của nó (vòng đời L6): `Clone` sao chép bảng (lệnh vẽ nằm trong `Arc` bất biến nên
+/// không sao chép primitive). `slots` nằm dưới `Mutex` vì `paint` chỉ nhận `&UiRuntime`; khoá không bao giờ được giữ
+/// khi gọi mã của app.
 #[derive(Debug, Default)]
 pub(crate) struct CanvasLife {
     slots: Mutex<HashMap<WidgetId, Slot>>,

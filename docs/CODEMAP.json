@@ -7572,119 +7572,119 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 240,
+          "line": 244,
           "methods": [
             {
               "class": "test-only",
-              "line": 248,
+              "line": 252,
               "name": "fingerprint",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 268,
+              "line": 272,
               "name": "retire",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 295,
+              "line": 299,
               "name": "click_lost",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 309,
+              "line": 313,
               "name": "next_farewell",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 315,
+              "line": 319,
               "name": "farewell",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 320,
+              "line": 324,
               "name": "has_farewells",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 325,
+              "line": 329,
               "name": "take_retired_timers",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 333,
+              "line": 337,
               "name": "click_step",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 437,
+              "line": 441,
               "name": "click_count",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 442,
+              "line": 446,
               "name": "hit",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 453,
+              "line": 457,
               "name": "put",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 458,
+              "line": 462,
               "name": "retain",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 479,
+              "line": 483,
               "name": "size_event",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 493,
+              "line": 497,
               "name": "size_delivered",
               "vis": "pub(crate)"
             },
             {
               "class": "test-only",
-              "line": 507,
+              "line": 511,
               "name": "ime_reported",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 519,
+              "line": 523,
               "name": "ime_changed",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 524,
+              "line": 528,
               "name": "ime_delivered",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 530,
+              "line": 534,
               "name": "forget_host_ime",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 538,
+              "line": 542,
               "name": "ime_forget",
               "vis": "pub(crate)"
             }
@@ -7778,11 +7778,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 227,
+          "line": 231,
           "methods": [
             {
               "class": "production",
-              "line": 228,
+              "line": 232,
               "name": "clone",
               "vis": ""
             }
