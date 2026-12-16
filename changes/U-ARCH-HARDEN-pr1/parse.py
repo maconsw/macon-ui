@@ -7,6 +7,10 @@
 Bản dùng lại của changes/U-R2-opt2/parse.py: cùng vòng A1 B1 B2 A2, cùng quy tắc nhiễm, cùng kiểm lỗi dữ liệu (nhãn trùng,
 thiếu, sai thứ tự; dòng đóng khác nhãn đang mở; số vòng không liên tiếp; thiếu hay trùng số đo; log cụt: LỖI kèm vị trí,
 không in bảng nào). Khác: mỗi lần chạy gồm ba bench; chênh là B / A - 1 (B = nhánh, A = main).
+
+Phần bị loại (log kết thúc bằng "-- chờ tải quá 30 phút") vẫn vào runs.csv với bi_loai = 1: các vòng đủ bốn lần chạy của nó có
+trong bảng "kể cả phần bị loại", không được tính vào số vòng sạch hay kết luận. Vòng dở của nó không có giá trị B / A nên không
+được ghi; số lần chạy dở in ra stderr.
 """
 
 import csv
@@ -27,8 +31,10 @@ BENCHES = {
 }
 CASES = [c for cases, _ in BENCHES.values() for c in cases]
 QUANTILES = ["p50", "p95"]
-HEAD = ["luot", "phan", "vong", "chay", "tai_truoc", "tai_sau"] + [f"{c} {q}" for c in CASES for q in QUANTILES]
+HEAD = ["luot", "phan", "bi_loai", "vong", "chay", "tai_truoc", "tai_sau"] + [f"{c} {q}" for c in CASES for q in QUANTILES]
 LIMIT = 2.0  # %
+PASSES = [1, 2]  # số lượt đã đăng ký
+NEED = 24  # vòng sạch mỗi bench ở mỗi lượt
 UNITS = {"ns": 1e-6, "µs": 1e-3, "ms": 1.0, "s": 1e3}
 
 
@@ -48,7 +54,7 @@ def check_label(at, done, label):
 def rows_of_log(luot, phan, path):
     with open(path, encoding="utf-8", errors="replace") as f:
         lines = f.read().splitlines()
-    rows, vong, done, row, ended = [], None, [], None, False
+    rows, vong, done, row, ended, rejected = [], None, [], None, False, False
     for n, line in enumerate(lines, 1):
         at = f"{path}:{n} (vòng {vong})"
         if m := re.match(r"== (?:vòng (\d+)|hết đo: .* / (\d+) vòng)", line):
@@ -63,6 +69,10 @@ def rows_of_log(luot, phan, path):
                 vong, done = count, []
             else:
                 ended = True
+        elif line.startswith("-- chờ tải quá "):
+            if row is not None or ended:
+                raise DataError(f"{at}: phần bị loại giữa một lần chạy hoặc sau khi đã hết đo")
+            ended = rejected = True
         elif m := re.match(r"-- (sau )?(\S+) load=(\d+\.\d+) ", line):
             label = m.group(2)
             if not m.group(1):
@@ -72,7 +82,7 @@ def rows_of_log(luot, phan, path):
                     raise DataError(f"{at}: lần chạy {label} nằm ngoài vòng")
                 check_label(at, done, label)
                 done.append(label)
-                row = {"luot": luot, "phan": phan, "vong": vong, "chay": label, "tai_truoc": m.group(3)}
+                row = {"luot": luot, "phan": phan, "bi_loai": 0, "vong": vong, "chay": label, "tai_truoc": m.group(3)}
                 continue
             if row is None or row["chay"] != label:
                 raise DataError(f"{at}: đóng {label} nhưng đang mở {'không lần chạy nào' if row is None else row['chay']}")
@@ -96,6 +106,13 @@ def rows_of_log(luot, phan, path):
                 row[f"{case} {q}"] = f"{v:.4f}"
     if not ended:
         raise DataError(f"{path}:{len(lines)} (vòng {vong}): log dừng trước dòng hết đo")
+    if rejected:
+        if len(done) < len(RUNS):
+            print(f"{path}: phần bị loại, không ghi vòng dở {vong} ({len(done)} lần chạy: {' '.join(done)})", file=sys.stderr)
+            rows = [r for r in rows if r["vong"] != vong]
+        rows = [{**r, "bi_loai": 1} for r in rows]
+    if not rows:
+        raise DataError(f"{path}:{len(lines)}: không có vòng nào đủ bốn lần chạy")
     return rows
 
 
@@ -117,6 +134,7 @@ class Round:
 
     def __init__(self, luot, runs):
         self.luot, self.runs = luot, runs
+        self.rejected = runs["A1"]["bi_loai"] != "0"
         self.load = max(float(r[k]) for r in runs.values() for k in ("tai_truoc", "tai_sau")) >= 1.0
         self.mode = {
             bench: any(max(p) / min(p) - 1 > 0.03 for c in budget for p in ([self.ms(v + i, c) for i in "12"] for v in "AB"))
@@ -159,6 +177,8 @@ def read_rounds(path):
                 key = now
             elif now != key:
                 raise DataError(f"{at}: vòng trước {key} thiếu lần chạy {RUNS[len(runs)]}")
+            if row["bi_loai"] not in ("0", "1") or runs and row["bi_loai"] != runs["A1"]["bi_loai"]:
+                raise DataError(f"{at}: bi_loai = {row['bi_loai']!r} sai hoặc khác trong cùng vòng")
             check_label(at, list(runs), row["chay"])
             runs[row["chay"]] = row
             if len(runs) == len(RUNS):
@@ -177,6 +197,22 @@ def median_interval(values):
         tail += math.comb(n, k) / 2**n
         k += 1
     return (v[k - 1], v[n - k]) if k else (math.nan, math.nan)
+
+
+def resolved(values):
+    """Khoảng ≥ 95 % của trung vị không rộng quá ±LIMIT điểm quanh trung vị."""
+    low, high = median_interval(values)
+    med = statistics.median(values) if values else math.nan
+    return med - low <= LIMIT and high - med <= LIMIT
+
+
+def verdict(kept):
+    """`kept`: chênh p50 của các vòng sạch, theo từng lượt trong PASSES."""
+    if any(len(k) < NEED for k in kept):
+        return "chưa đủ dữ liệu để kết luận"
+    if any(statistics.median(k) > LIMIT for k in kept):
+        return "vượt ngưỡng"
+    return "đạt" if all(resolved(k) for k in kept) else f"không phân giải được {LIMIT:.0f} %"
 
 
 def vn(text):
@@ -203,36 +239,46 @@ def print_counts(rounds):
     print("| Lượt | Bench | Vòng | Nhiễm tải | Nhiễm chế độ | Sạch |")
     print("|---|---|---:|---:|---:|---:|")
     for luot in sorted({r.luot for r in rounds}):
-        own = [r for r in rounds if r.luot == luot]
-        for bench in BENCHES:
-            print(f"| {luot} | {bench} | {len(own)} | {sum(r.load for r in own)} | {sum(r.mode[bench] for r in own)} | {sum(r.clean(bench) for r in own)} |")
+        for rejected, name in ((False, f"{luot}"), (True, f"{luot} (phần bị loại, không tính)")):
+            own = [r for r in rounds if r.luot == luot and r.rejected == rejected]
+            for bench in BENCHES if own else ():
+                print(f"| {name} | {bench} | {len(own)} | {sum(r.load for r in own)} | {sum(r.mode[bench] for r in own)} | {sum(r.clean(bench) for r in own)} |")
 
 
 def print_tables(path):
     rounds = read_rounds(path)
-    lots = sorted({r.luot for r in rounds})
     print("# U-ARCH-HARDEN PR 1: đối chứng hiệu năng, đủ bảng")
     print()
     print("Sinh bằng `python parse.py tables runs.csv`; không sửa tay. Quy tắc: `changes/U-ARCH-HARDEN-pr1.md`.")
     print()
     print_counts(rounds)
     print()
-    print("## Kết luận theo ngưỡng (vòng sạch, trung vị chênh p50)")
+    print("## Kết luận theo quy tắc đã đăng ký (vòng sạch của phần hợp lệ, trung vị chênh p50)")
     print()
-    print("| Tình huống | " + " | ".join(f"lượt {luot}" for luot in lots) + f" | ≤ +{LIMIT:.0f} % ở mọi lượt |")
-    print("|---|" + "---:|" * len(lots) + "---|")
+    print(f"Cần ≥ {NEED} vòng sạch ở mỗi lượt trong {len(PASSES)} lượt; trung vị ≤ +{LIMIT:.0f} %; khoảng ≥ 95 % của trung vị trong ±{LIMIT:.0f} điểm.")
+    print()
+    print("| Tình huống | " + " | ".join(f"lượt {p}: vòng sạch | lượt {p}: B so A | lượt {p}: phân giải {LIMIT:.0f} %" for p in PASSES) + " | Kết luận |")
+    print("|---|" + "---:|---:|---|" * len(PASSES) + "---|")
     for bench, (cases, _) in BENCHES.items():
         for case in cases:
-            kept = [[r.change(case) for r in rounds if r.luot == luot and r.clean(bench)] for luot in lots]
-            meds = [statistics.median(k) if k else math.nan for k in kept]
-            print(f"| {case} | " + " | ".join(vn(f"{m:+.2f} %") for m in meds) + f" | {'đạt' if all(m <= LIMIT for m in meds) else 'KHÔNG'} |")
+            kept = [[r.change(case) for r in rounds if r.luot == p and not r.rejected and r.clean(bench)] for p in PASSES]
+            cells = [
+                f"{len(k)} | {vn(f'{statistics.median(k):+.2f} %') if k else '(không có)'} | {'có' if resolved(k) else 'không'}" for k in kept
+            ]
+            print(f"| {case} | " + " | ".join(cells) + f" | {verdict(kept)} |")
     for bench, (cases, _) in BENCHES.items():
-        choices = [("sạch", lambda r: r.clean(bench)), ("chỉ bỏ nhiễm tải", lambda r: not r.load), ("mọi vòng", lambda r: True)]
+        choices = [
+            ("sạch", lambda r: not r.rejected and r.clean(bench)),
+            ("chỉ bỏ nhiễm tải", lambda r: not r.rejected and not r.load),
+            ("mọi vòng", lambda r: not r.rejected),
+            ("sạch, kể cả phần bị loại", lambda r: r.clean(bench)),
+            ("mọi vòng, kể cả phần bị loại", lambda r: True),
+        ]
         for case in cases:
             print(f"\n## {case}\n")
             print("| Lượt | Vòng được tính | Số vòng | A / B p50 (ms) | B so A (%) | khoảng 95 % của trung vị | IQR | nhiễu cùng bản | p95 B so A (%) |")
             print("|---|---|---:|---:|---:|---:|---:|---:|---:|")
-            for luot in lots:
+            for luot in sorted({r.luot for r in rounds}):
                 for choice, keep in choices:
                     print(line(luot, choice, case, [r for r in rounds if r.luot == luot and keep(r)]))
 

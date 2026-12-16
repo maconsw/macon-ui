@@ -110,16 +110,56 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(parse.median_interval(range(1, 25)), (7, 18))
         self.assertTrue(all(x != x for x in parse.median_interval([1, 2, 3])))
 
-    def test_the_verdict_table_uses_the_median_of_clean_rounds(self):
-        slow = {"B1": {"scale": 1.03}, "B2": {"scale": 1.03}}
-        dirty = {**slow, "A1": {"load": "2.00"}}
-        for rounds, word in (([slow, slow, {}], "KHÔNG"), ([slow, {}, {}], "đạt"), ([dirty, dirty, dirty, {}, {}], "đạt")):
-            self.rounds(log_lines(rounds))
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                parse.print_tables(self.csv)
-            row = next(l for l in out.getvalue().splitlines() if l.startswith("| Flat rebuild_same |"))
-            self.assertTrue(row.endswith(f"| {word} |"), row)
+    def verdict_row(self, passes, case="Flat rebuild_same"):
+        """`passes`: vòng của từng lượt, mỗi lượt một phần."""
+        args = []
+        for i, rounds in enumerate(passes, 1):
+            path = f"{self.log}{i}"
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write("\n".join(log_lines(rounds)) + "\n")
+            args += [str(i), path]
+        with open(self.csv, "w", encoding="utf-8", newline="") as f, contextlib.redirect_stdout(f):
+            parse.write_csv(args)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            parse.print_tables(self.csv)
+        return next(l for l in out.getvalue().splitlines() if l.startswith(f"| {case} |"))
+
+    def test_the_verdict_follows_the_registered_rules(self):
+        b = lambda scale: {"B1": {"scale": scale}, "B2": {"scale": scale}}
+        dirty = {**b(1.03), "A1": {"load": "2.00"}}
+        short = "chưa đủ dữ liệu để kết luận"
+        for passes, word in (
+            ([[{}] * 24], short),  # thiếu lượt hai
+            ([[{}] * 24, [{}] * 23], short),
+            ([[{}] * 24, [{}] * 23 + [dirty]], short),  # vòng nhiễm không được đếm
+            ([[b(1.03)] * 23, [b(1.03)] * 23], short),
+            ([[{}] * 24, [{}] * 24 + [dirty] * 30], "đạt"),  # và không đổi trung vị
+            ([[{}] * 24, [b(1.03)] * 24], "vượt ngưỡng"),
+            ([[{}] * 24, [b(0.95)] * 9 + [{}] * 6 + [b(1.05)] * 9], "không phân giải được 2 %"),
+        ):
+            row = self.verdict_row(passes)
+            self.assertTrue(row.endswith(f"| {word} |"), (word, row))
+
+    def test_a_rejected_part_is_kept_but_never_counted(self):
+        lines = log_lines([{}, {}, {}])
+        at = lambda start, nth=0: [i for i, l in enumerate(lines) if l.startswith(start)][nth]
+        timeout = "-- chờ tải quá 30 phút: 2.39 2.33 2.75 2/937 1"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rounds = self.rounds(lines[:at("-- B2", 2)] + [timeout])  # dừng sau B1 của vòng 2
+        self.assertEqual([r.rejected for r in rounds], [True, True])
+        self.assertIn("vòng dở 2 (2 lần chạy: A1 B1)", err.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            parse.print_tables(self.csv)
+        self.assertIn("| 1 (phần bị loại, không tính) | list | 2 | 0 | 0 | 2 |", out.getvalue())
+        self.assertIn("| list scroll | 0 | (không có) | không | 0 | (không có) | không | chưa đủ", out.getvalue())
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(len(self.rounds(lines[:at("== vòng 2")] + [timeout])), 2)  # hết hạn ngay giữa hai vòng
+            self.assert_bad(lines[:at("-- B1")] + [timeout], "không có vòng nào")
+        self.assert_bad(lines[:at("-- sau B1")] + [timeout], "giữa một lần chạy")
+        self.assert_bad(lines[:at("-- B1", 1)] + [timeout] + lines[at("-- B1", 1):], "nằm ngoài vòng")
 
     def test_the_committed_tables_come_from_the_committed_runs(self):
         here = os.path.dirname(os.path.abspath(__file__))
