@@ -229,7 +229,7 @@ def line(luot, choice, case, rounds):
     noise = statistics.median(x for r in rounds for x in r.noise(case))
     p95 = statistics.median(r.change(case, "p95") for r in rounds)
     cells = [
-        f"{med('A'):.3f} / {med('B'):.3f}", f"{statistics.median(change):+.2f}", f"{low:+.2f} … {high:+.2f}",
+        f"{med('A'):.3f} / {med('B'):.3f}", f"{statistics.median(change):+.2f}", "(quá ít vòng)" if math.isnan(low) else f"{low:+.2f} … {high:+.2f}",
         f"{quart[2] - quart[0]:.2f}", f"{noise:.2f}", f"{p95:+.2f}",
     ]
     return f"| {luot} | {choice} | {len(rounds)} | " + " | ".join(vn(c) for c in cells) + " |"
