@@ -300,7 +300,7 @@ impl CanvasLife {
 
     /// Mọi thông báo mất trạng thái còn chờ, theo thứ tự (test).
     #[cfg(test)]
-    pub(crate) fn take_farewells(&mut self) -> Vec<(Life, CanvasEvent)> {
+    fn take_farewells(&mut self) -> Vec<(Life, CanvasEvent)> {
         std::mem::take(&mut self.farewells)
     }
 

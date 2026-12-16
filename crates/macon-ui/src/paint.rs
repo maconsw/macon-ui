@@ -121,7 +121,7 @@ impl<'a> PaintInput<'a> {
     }
 
     /// Phần mà hàm vẽ canvas đọc ([`PaintEnv`]).
-    pub(crate) fn env(&self) -> PaintEnv<'a> {
+    fn env(&self) -> PaintEnv<'a> {
         PaintEnv {
             theme: self.theme,
             scale_factor: self.scale_factor,

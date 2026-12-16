@@ -570,7 +570,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - type: `TracedCommand` L62 (test-only)
   - fn: `corner_radius` L126, `focus_ring_box` L87, `focus_ring_width` L77, `has_area` L100, `non_negative` L121, `overlaps` L113, `scale_alpha` L134, `visible` L72
 - Phương thức (`impl Type`):
-  - `Painter` (`src/painter.rs:180`): `new` L181, `traced` L196 (test-only), `set_owner` L206 (test-only), `set_owner` L211, `set_clip` L214, `snap` L219, `rect` L224, `text` L229, `clip_group` L235, `surface_color` L253, `is_opaque` L266, `border_of` L271, `text_color` L281, `backdrop_over` L287, `text_color_over` L293, `on_color_over` L303, `fade` L315, `finish` L323
+  - `Painter` (`src/painter.rs:180`): `new` L181, `traced` L196 (test-only), `set_owner` L206 (test-only), `set_owner` L211, `set_clip` L214, `snap` L219, `rect` L224, `text` L229, `clip_group` L235, `surface_color` L253, `border_of` L271, `text_color` L281, `backdrop_over` L287, `text_color_over` L293, `on_color_over` L303, `fade` L315, `finish` L323
 - `impl Trait for Type`:
   - `fmt::Display for PaintError` (`src/painter.rs:31`): `fmt`
   - `std::error::Error for PaintError` (`src/painter.rs:45`): (không có `fn`)
@@ -875,7 +875,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Phương thức (`impl Type`):
   - `RevealKey` (`src/widget_state.rs:59`): `of` L60
   - `AreaCaret` (`src/widget_state.rs:91`): `goal` L93, `upstream` L98, `with_revealed` L103, `with_goal_for_test` L110 (test-only), `with_revealed_for_test` L117 (test-only)
-  - `CanvasLife` (`src/widget_state/canvas.rs:240`): `fingerprint` L248 (test-only), `retire` L268, `click_lost` L295, `take_farewells` L303 (test-only), `next_farewell` L309, `farewell` L315, `has_farewells` L320, `take_retired_timers` L325, `click_step` L333, `click_count` L437, `hit` L442, `put` L453, `retain` L458, `size_event` L479, `size_delivered` L493, `ime_reported` L507 (test-only), `ime_changed` L519, `ime_delivered` L524, `forget_host_ime` L530, `ime_forget` L538
+  - `CanvasLife` (`src/widget_state/canvas.rs:240`): `fingerprint` L248 (test-only), `retire` L268, `click_lost` L295, `next_farewell` L309, `farewell` L315, `has_farewells` L320, `take_retired_timers` L325, `click_step` L333, `click_count` L437, `hit` L442, `put` L453, `retain` L458, `size_event` L479, `size_delivered` L493, `ime_reported` L507 (test-only), `ime_changed` L519, `ime_delivered` L524, `forget_host_ime` L530, `ime_forget` L538
   - `PendingScroll` (`src/widget_state/scroll.rs:18`): `take_for_frame` L21, `is_some` L30
   - `ScrollIntent` (`src/widget_state/scroll.rs:60`): `arbitrate` L63
 - `impl Trait for Type`:

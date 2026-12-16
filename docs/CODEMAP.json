@@ -4703,12 +4703,6 @@
             },
             {
               "class": "production",
-              "line": 266,
-              "name": "is_opaque",
-              "vis": "pub(crate)"
-            },
-            {
-              "class": "production",
               "line": 271,
               "name": "border_of",
               "vis": "pub(crate)"
@@ -7596,12 +7590,6 @@
               "class": "production",
               "line": 295,
               "name": "click_lost",
-              "vis": "pub(crate)"
-            },
-            {
-              "class": "test-only",
-              "line": 303,
-              "name": "take_farewells",
               "vis": "pub(crate)"
             },
             {
