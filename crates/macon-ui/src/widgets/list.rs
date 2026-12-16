@@ -100,7 +100,7 @@ use crate::id::Key;
 use crate::layouts::{
     FixedAdvanceMeasure, LINE_HEIGHT_FACTOR, LayoutNode, LayoutTree, Length, TextMeasure, intersect,
 };
-use crate::paint::{NodeCtx, Painter, has_area, scale_alpha, visible};
+use crate::painter::{NodeCtx, Painter, has_area, scale_alpha, visible};
 use crate::themes::Theme;
 use crate::widgets::tabs::{StatusBadge, paint_icon};
 use crate::widgets::text_input::{CaretStops, MeasureCaret, grapheme_boundaries, single_line};

@@ -61,7 +61,7 @@
 use crate::engine::display_list::RectPrimitive;
 use crate::id::WidgetId;
 use crate::layouts::{LayoutNode, LayoutTree};
-use crate::paint::{Painter, focus_ring_box};
+use crate::painter::{Painter, focus_ring_box};
 use crate::runtime::UiRuntime;
 use crate::themes::Theme;
 use crate::widgets::list;
@@ -203,7 +203,7 @@ pub(crate) fn sync_offsets(runtime: &mut UiRuntime, layout: &LayoutTree) {
 /// cầu do focus sinh ra mà đích đã mất focus cũng bị bỏ (`UiRuntime::take_scroll_request`).
 ///
 /// "Hộp của đích" là hộp **sẽ được vẽ**: đích đang giữ focus (mọi yêu cầu do focus, và `scroll_into_view` tới widget
-/// đang focus) thì là hộp vòng focus (`paint::focus_ring_box`: `rect` nới bằng độ dày vòng, snap), vì vòng được vẽ dưới
+/// đang focus) thì là hộp vòng focus (`painter::focus_ring_box`: `rect` nới bằng độ dày vòng, snap), vì vòng được vẽ dưới
 /// clip của tổ tiên và căn theo `rect` sẽ cắt mất cạnh vòng nằm sát mép (Codex u7-r4 #3); widget không focus thì là
 /// `rect`. Phần vòng nằm ngoài giới hạn cuộn (đích ở sát đầu/cuối nội dung) không thể đưa vào được.
 ///

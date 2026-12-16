@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 23 module cấp cao, 45 tệp nguồn, 10 widget, 7 seam (trait), 426 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 24 module cấp cao, 46 tệp nguồn, 10 widget, 7 seam (trait), 426 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -61,6 +61,7 @@ Sinh cùng lúc và từ cùng mô hình dữ liệu với tệp này; khoá s�
 - [`layout_types`](#layout_types): `mod` (nội bộ)
 - [`layouts`](#layouts): `pub mod`
 - [`paint`](#paint): `pub mod`
+- [`painter`](#painter): `mod` (nội bộ)
 - [`retained`](#retained): `mod` (nội bộ)
 - [`retained_model`](#retained_model): `mod` (nội bộ)
 - [`runtime`](#runtime): `pub mod`
@@ -91,17 +92,17 @@ Không thiếu `//!` trong các tệp được kiểm.
 ## Gốc crate (`lib.rs`)
 
 - API (mục `pub` cấp tệp gốc `src/lib.rs`):
-  - mod: `app` L5, `callback` L6, `capture` L7, `components` L8, `icons` L11, `id` L12, `invalidation` L13, `layouts` L18, `paint` L19, `runtime` L23, `shortcuts` L24, `styles` L25, `testing` L26, `text_edit` L27, `themes` L28, `widgets` L29
-  - `pub use`: `engine` L32
+  - mod: `app` L5, `callback` L6, `capture` L7, `components` L8, `icons` L11, `id` L12, `invalidation` L13, `layouts` L18, `paint` L19, `runtime` L24, `shortcuts` L25, `styles` L26, `testing` L27, `text_edit` L28, `themes` L29, `widgets` L30
+  - `pub use`: `engine` L33
 
 ## Seam
 
 - `CaretMetrics` (`host`, `src/host.rs:31`, `pub`)
   - `fn`: `caret_positions` L37
   - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:53`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:445`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:429`), `CachedMeasureCaret` (`src/widgets/text_input.rs:557`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
-- `ClickTimers` (`widgets`, `src/widgets/canvas.rs:513`, `pub(crate)`)
-  - `fn`: `cancel` L515, `arm` L517
-  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1652`), `RetiredTimers` (`src/widgets/canvas.rs:523`), `NoTimers` (`src/widgets/canvas.rs:536`)
+- `ClickTimers` (`widgets`, `src/widgets/canvas.rs:514`, `pub(crate)`)
+  - `fn`: `cancel` L516, `arm` L518
+  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1652`), `RetiredTimers` (`src/widgets/canvas.rs:524`), `NoTimers` (`src/widgets/canvas.rs:537`)
 - `RowHost` (`widgets`, `src/widgets/list.rs:630`, `pub(crate)`)
   - `fn`: `caret_stops` L632, `text_width` L634
   - Cài đặt: `HostRows` (`src/app.rs:457`)
@@ -227,7 +228,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `KeyCapture` (`src/components.rs:206`): `with_tab` L229, `with_escape` L236, `with_arrows` L243, `with_enter` L250, `with_page_keys` L257, `with_home_end` L264, `holds` L271
   - `Element` (`src/components.rs:338`): `new` L340, `label` L360, `button` L365, `panel` L375, `row` L382, `column` L387, `stack` L392, `scroll_view` L408, `with_key` L414, `with_child` L421, `key` L427, `kind` L432, `tag` L437, `children` L442, `width` L448, `height` L455, `fill` L465, `padding` L474, `gap` L482, `align` L489, `justify` L496, `min_size` L503, `max_size` L510, `layout_props` L523, `focusable` L538, `key_capture` L545, `cursor_icon` L553, `interaction_props` L559, `text_role` L599, `color` L606, `surface` L613, `border` L620, `radius` L627, `tone` L634, `wrap` L641, `disabled` L649, `style_props` L662
 - Phụ thuộc: `id`, `layout_types`, `themes`, `widgets`
-- Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `runtime`, `widgets`
+- Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `painter`, `runtime`, `widgets`
 - Test đơn vị trong module (`#[test]`): 10
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
@@ -292,7 +293,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Default for InputIndex` (`src/dispatch.rs:536`): `default`
   - `Default for InputState` (`src/dispatch.rs:1041`): `default`
   - `ClickTimers for HostClickTimers` (`src/dispatch.rs:1652`): `cancel`, `arm`
-- Phụ thuộc: `components`, `host`, `id`, `keyboard`, `layouts`, `paint`, `runtime`, `shortcuts`, `text_edit`, `themes`, `widgets`
+- Phụ thuộc: `components`, `host`, `id`, `keyboard`, `layouts`, `painter`, `runtime`, `shortcuts`, `text_edit`, `themes`, `widgets`
 - Được dùng bởi: `app`
 - Test đơn vị trong module (`#[test]`): 8
 - Test tích hợp (`tests/`):
@@ -350,7 +351,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `From<String> for Key` (`src/id.rs:31`): `from`
   - `fmt::Display for WidgetId` (`src/id.rs:122`): `fmt`
 - Phụ thuộc: (không module nào trong crate)
-- Được dùng bởi: `app`, `capture`, `components`, `dispatch`, `keyboard`, `layouts`, `paint`, `retained`, `runtime`, `testing`, `widgets`
+- Được dùng bởi: `app`, `capture`, `components`, `dispatch`, `keyboard`, `layouts`, `paint`, `painter`, `retained`, `runtime`, `testing`, `widgets`
 - Test đơn vị trong module (`#[test]`): 8
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
@@ -448,7 +449,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `impl Trait for Type`:
   - `Default for LayoutProps` (`src/layout_types.rs:128`): `default`
 - Phụ thuộc: (không module nào trong crate)
-- Được dùng bởi: `components`, `icons`, `invalidation`, `layouts`, `styles`
+- Được dùng bởi: `components`, `icons`, `invalidation`, `layouts`, `painter`, `styles`
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
 
@@ -474,7 +475,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `std::error::Error for LayoutError` (`src/layouts.rs:347`): `source`
   - `From<ReconcileError> for LayoutError` (`src/layouts.rs:356`): `from`
 - Phụ thuộc: `components`, `host`, `id`, `layout_types`, `runtime`, `themes`
-- Được dùng bởi: `app`, `dispatch`, `paint`, `testing`, `widgets`
+- Được dùng bởi: `app`, `dispatch`, `paint`, `painter`, `testing`, `widgets`
 - Test đơn vị trong module (`#[test]`): 19
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
@@ -520,16 +521,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Vẽ cây phần tử đã có layout thành [`DisplayList`] của engine (U4: Panel, Label, Button).
 - Tệp: `src/paint.rs`
 - API (mục `pub` cấp tệp gốc `src/paint.rs`):
-  - struct: `PaintInput` L54
-  - enum: `PaintError` L142
-  - fn: `paint` L185
+  - struct: `PaintInput` L60
+  - fn: `paint` L163
+  - `pub use`: `PaintError` L55
 - Phương thức (`impl Type`):
-  - `PaintInput` (`src/paint.rs:81`): `new` L83, `with_focused` L119, `with_window_focused` L126, `with_text_generation` L133
-- `impl Trait for Type`:
-  - `fmt::Display for PaintError` (`src/paint.rs:151`): `fmt`
-  - `std::error::Error for PaintError` (`src/paint.rs:165`): (không có `fn`)
-- Phụ thuộc: `components`, `id`, `layouts`, `runtime`, `themes`, `widgets`
-- Được dùng bởi: `app`, `dispatch`, `widgets`
+  - `PaintInput` (`src/paint.rs:87`): `new` L89, `with_focused` L125, `with_window_focused` L132, `with_text_generation` L139
+- Phụ thuộc: `components`, `id`, `layouts`, `painter`, `runtime`, `themes`, `widgets`
+- Được dùng bởi: `app`, `widgets`
 - Test đơn vị trong module (`#[test]`): 1
 - Test tích hợp (`tests/`):
   - `paint.rs` (theo tên; 48 test)
@@ -540,6 +538,26 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `tabs.rs` (theo import; 57 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
+
+## painter
+
+- Hiển thị: `mod` (nội bộ)
+- Trách nhiệm: Primitive vẽ dùng chung: bộ gom lệnh [`Painter`], ngữ cảnh của một nút [`NodeCtx`], lỗi [`PaintError`] và các hàm tiện ích (điều kiện thấy được, hộp vòng focus, bo góc, alpha). Mọi hàm vẽ của `widgets` nhận `Painter`; thứ tự vẽ, clip phẳng và lượt duyệt cây ở [`paint`](crate::paint).
+- Tệp: `src/painter.rs`
+- API (mục `pub` cấp tệp gốc `src/painter.rs`):
+  - struct: `NodeCtx` L144, `Painter` L155
+  - enum: `PaintError` L22, `PaintPart` L51
+  - type: `TracedCommand` L62 (test-only)
+  - fn: `corner_radius` L126, `focus_ring_box` L87, `focus_ring_width` L77, `has_area` L100, `non_negative` L121, `overlaps` L113, `scale_alpha` L134, `visible` L72
+- Phương thức (`impl Type`):
+  - `Painter` (`src/painter.rs:169`): `new` L170, `traced` L185 (test-only), `set_owner` L195 (test-only), `set_owner` L200, `set_clip` L203, `snap` L208, `rect` L213, `text` L218, `clip_group` L224, `surface_color` L242, `is_opaque` L255, `border_of` L260, `text_color` L270, `backdrop_over` L276, `text_color_over` L282, `on_color_over` L292, `fade` L304, `finish` L312
+- `impl Trait for Type`:
+  - `fmt::Display for PaintError` (`src/painter.rs:31`): `fmt`
+  - `std::error::Error for PaintError` (`src/painter.rs:45`): (không có `fn`)
+- Phụ thuộc: `components`, `id`, `layout_types`, `layouts`, `themes`
+- Được dùng bởi: `dispatch`, `paint`, `widgets`
+- Test đơn vị trong module (`#[test]`): 0
+- Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
 
 ## retained
 
@@ -794,7 +812,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `impl Trait for Type`:
   - `Default for Theme` (`src/themes.rs:695`): `default`
 - Phụ thuộc: `styles`
-- Được dùng bởi: `app`, `components`, `dispatch`, `icons`, `layouts`, `paint`, `runtime`, `widgets`
+- Được dùng bởi: `app`, `components`, `dispatch`, `icons`, `layouts`, `paint`, `painter`, `runtime`, `widgets`
 - Test đơn vị trong module (`#[test]`): 22
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
@@ -845,8 +863,8 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/widgets/mod.rs`):
   - mod: `button` L55, `canvas` L56, `label` L57, `list` L58, `modal` L59, `panel` L60, `scroll` L61, `tabs` L62, `text_area` L63, `text_input` L64
 - Phương thức (`impl Type`):
-  - `Canvas` (`src/widgets/canvas.rs:257`): `new` L260, `on_event` L275, `focusable` L286, `key_capture` L295, `ime_cursor_area` L303, `cursor` L311, `paint_key` L320
-  - `Element` (`src/widgets/canvas.rs:342`): `canvas` L344
+  - `Canvas` (`src/widgets/canvas.rs:258`): `new` L261, `on_event` L276, `focusable` L287, `key_capture` L296, `ime_cursor_area` L304, `cursor` L312, `paint_key` L321
+  - `Element` (`src/widgets/canvas.rs:343`): `canvas` L345
   - `ListItem` (`src/widgets/list.rs:144`): `new` L146, `secondary` L161, `leading` L168, `trailing` L175, `selected` L182, `on_activate` L189
   - `ListSection` (`src/widgets/list.rs:215`): `new` L217, `title` L229, `collapsed` L236, `on_toggle` L243
   - `ListView` (`src/widgets/list.rs:255`): `new` L257, `flat` L262, `sections` L267
@@ -865,11 +883,11 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TextInput` (`src/widgets/text_input.rs:113`): `new` L117, `placeholder` L137, `on_submit` L149, `on_cancel` L157, `max_len` L165, `value` L171
   - `Element` (`src/widgets/text_input.rs:234`): `text_input` L240
 - `impl Trait for Type`:
-  - `PartialEq for PaintFn` (`src/widgets/canvas.rs:224`): `eq`
-  - `fmt::Debug for PaintFn` (`src/widgets/canvas.rs:230`): `fmt`
-  - `ClickTimers for RetiredTimers` (`src/widgets/canvas.rs:523`): `cancel`, `arm`
-  - `ClickTimers for NoTimers` (`src/widgets/canvas.rs:536`): `cancel`, `arm`
-  - `Clone for CanvasLife` (`src/widgets/canvas.rs:574`): `clone`
+  - `PartialEq for PaintFn` (`src/widgets/canvas.rs:225`): `eq`
+  - `fmt::Debug for PaintFn` (`src/widgets/canvas.rs:231`): `fmt`
+  - `ClickTimers for RetiredTimers` (`src/widgets/canvas.rs:524`): `cancel`, `arm`
+  - `ClickTimers for NoTimers` (`src/widgets/canvas.rs:537`): `cancel`, `arm`
+  - `Clone for CanvasLife` (`src/widgets/canvas.rs:575`): `clone`
   - `From<&ListEntry<Msg>> for EntryFacts` (`src/widgets/list.rs:386`): `from`
   - `Hasher for TextHasher` (`src/widgets/list.rs:697`): `write`, `write_u8`, `finish`
   - `RowMeasure for Measuring` (`src/widgets/list.rs:1043`): `with_stops`, `run_width`, `head_width`
@@ -877,7 +895,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:429`): `caret_positions`
   - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:557`): `caret_positions`
   - `Default for CaretBlink` (`src/widgets/text_input.rs:1396`): `default`
-- Phụ thuộc: `callback`, `components`, `host`, `icons`, `id`, `layouts`, `paint`, `runtime`, `text_edit`, `themes`
+- Phụ thuộc: `callback`, `components`, `host`, `icons`, `id`, `layouts`, `paint`, `painter`, `runtime`, `text_edit`, `themes`
 - Được dùng bởi: `app`, `components`, `dispatch`, `invalidation`, `paint`, `runtime`, `testing`
 - Test đơn vị trong module (`#[test]`): 103
 - Test tích hợp (`tests/`):
@@ -923,17 +941,17 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Canvas`: widget để app tự vẽ (chỗ cắm của `term_view` ở macon-term).
 - Tệp: `src/widgets/canvas.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/canvas.rs`):
-  - struct: `Canvas` L244, `CanvasPaint` L123
-  - enum: `CanvasEvent` L142
+  - struct: `Canvas` L245, `CanvasPaint` L124
+  - enum: `CanvasEvent` L143
 - Phương thức (`impl Type`):
-  - `Canvas` (`src/widgets/canvas.rs:257`): `new` L260, `on_event` L275, `focusable` L286, `key_capture` L295, `ime_cursor_area` L303, `cursor` L311, `paint_key` L320
-  - `Element` (`src/widgets/canvas.rs:342`): `canvas` L344
+  - `Canvas` (`src/widgets/canvas.rs:258`): `new` L261, `on_event` L276, `focusable` L287, `key_capture` L296, `ime_cursor_area` L304, `cursor` L312, `paint_key` L321
+  - `Element` (`src/widgets/canvas.rs:343`): `canvas` L345
 - `impl Trait for Type`:
-  - `PartialEq for PaintFn` (`src/widgets/canvas.rs:224`): `eq`
-  - `fmt::Debug for PaintFn` (`src/widgets/canvas.rs:230`): `fmt`
-  - `ClickTimers for RetiredTimers` (`src/widgets/canvas.rs:523`): `cancel`, `arm`
-  - `ClickTimers for NoTimers` (`src/widgets/canvas.rs:536`): `cancel`, `arm`
-  - `Clone for CanvasLife` (`src/widgets/canvas.rs:574`): `clone`
+  - `PartialEq for PaintFn` (`src/widgets/canvas.rs:225`): `eq`
+  - `fmt::Debug for PaintFn` (`src/widgets/canvas.rs:231`): `fmt`
+  - `ClickTimers for RetiredTimers` (`src/widgets/canvas.rs:524`): `cancel`, `arm`
+  - `ClickTimers for NoTimers` (`src/widgets/canvas.rs:537`): `cancel`, `arm`
+  - `Clone for CanvasLife` (`src/widgets/canvas.rs:575`): `clone`
 - Test đơn vị trong module (`#[test]`): 20
 - Test tích hợp (`tests/`):
   - `canvas.rs` (theo tên; 53 test)

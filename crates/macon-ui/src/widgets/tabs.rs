@@ -66,7 +66,7 @@ use crate::icons::Icon;
 use crate::id::Key as TabKey;
 use crate::id::WidgetId;
 use crate::layouts::{FixedAdvanceMeasure, Length, TextMeasure, intersect, snap_to_pixel};
-use crate::paint::{NodeCtx, Painter, has_area, scale_alpha};
+use crate::painter::{NodeCtx, Painter, has_area, scale_alpha};
 use crate::runtime::WidgetState;
 use crate::themes::{ColorRole, Theme};
 use core::ops::Range;

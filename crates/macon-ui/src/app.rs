@@ -850,7 +850,7 @@ where
     #[cfg(test)]
     pub(crate) fn paint_trace(
         &self,
-    ) -> Result<(DisplayList, Vec<crate::paint::TracedCommand>), PaintError> {
+    ) -> Result<(DisplayList, Vec<crate::painter::TracedCommand>), PaintError> {
         let Some(tree) = &self.tree else {
             return Ok((DisplayList::new(), Vec::new()));
         };

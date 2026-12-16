@@ -19,7 +19,7 @@
 use crate::components::{BorderRole, SurfaceRole, Tone};
 use crate::engine::display_list::{RectPrimitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point};
-use crate::paint::{NodeCtx, Painter, corner_radius, has_area, non_negative, scale_alpha};
+use crate::painter::{NodeCtx, Painter, corner_radius, has_area, non_negative, scale_alpha};
 
 /// Vẽ nút với chữ `label`.
 pub(crate) fn paint(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, label: &str) {

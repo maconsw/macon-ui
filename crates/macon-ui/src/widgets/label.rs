@@ -1,7 +1,7 @@
 //! Vẽ `Label`: một đoạn chữ đặt tại góc vùng nội dung.
 
 use crate::engine::display_list::TextPrimitive;
-use crate::paint::{NodeCtx, Painter, has_area};
+use crate::painter::{NodeCtx, Painter, has_area};
 
 /// Vẽ chữ `text` của nhãn: kiểu chữ theo `style.text`, màu theo `Painter::text_color`, xuống dòng theo bề
 /// rộng vùng nội dung khi `style.wrap`. Chữ rỗng hoặc vùng nội dung rỗng thì không phát gì.

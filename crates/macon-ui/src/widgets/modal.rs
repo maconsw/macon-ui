@@ -78,7 +78,7 @@ use crate::components::{BorderRole, Element, ElementKind, SurfaceRole};
 use crate::engine::display_list::RectPrimitive;
 use crate::id::Key;
 use crate::layouts::{Align, Insets, Justify, LayoutNode, Length};
-use crate::paint::{NodeCtx, Painter, corner_radius, has_area};
+use crate::painter::{NodeCtx, Painter, corner_radius, has_area};
 
 /// Experimental: Vị trí của nội dung modal trong vùng của lớp phủ.
 #[derive(Debug, Clone, Copy, PartialEq)]

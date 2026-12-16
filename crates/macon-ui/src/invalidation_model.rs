@@ -60,7 +60,7 @@ use crate::engine::text::TextStyle;
 use crate::id::{Key, WidgetId};
 use crate::invalidation::{FRESH, Invalidation, InvalidationCounts};
 use crate::layouts::{FixedAdvanceMeasure, Insets, Length, TextMeasure};
-use crate::paint::{PaintPart, TracedCommand};
+use crate::painter::{PaintPart, TracedCommand};
 use crate::runtime::{Ui, UiRuntime};
 use crate::testing::{FakeHost, FiredTimer};
 use crate::themes::{ColorRole, Theme};

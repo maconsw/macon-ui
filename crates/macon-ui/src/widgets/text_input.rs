@@ -84,7 +84,7 @@ use crate::engine::text::TextStyle;
 use crate::engine::text_index;
 use crate::id::WidgetId;
 use crate::layouts::{LayoutNode, Length, TextMeasure, intersect, snap_to_pixel};
-use crate::paint::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
+use crate::painter::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
 use crate::runtime::UiRuntime;
 use crate::text_edit::{
     EditCommand, Preedit, TextEditState, command_for_key, normalized, single_line_text,

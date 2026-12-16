@@ -74,7 +74,7 @@ use crate::engine::input::{Key, NamedKey};
 use crate::engine::text::TextStyle;
 use crate::id::WidgetId;
 use crate::layouts::{LayoutNode, Length, intersect, snap_to_pixel};
-use crate::paint::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
+use crate::painter::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
 use crate::runtime::UiRuntime;
 use crate::text_edit::{
     EditCommand, TextEditState, command_for_key, multiline_text, normalized_multiline,

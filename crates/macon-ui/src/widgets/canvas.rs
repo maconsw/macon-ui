@@ -109,7 +109,8 @@ use crate::engine::input::{ButtonState, CursorIcon, Key, Modifiers, PointerButto
 use crate::engine::platform::PlatformEvent;
 use crate::engine::scheduler::TimerId;
 use crate::id::WidgetId;
-use crate::paint::{NodeCtx, PaintError, PaintInput, Painter};
+use crate::paint::PaintInput;
+use crate::painter::{NodeCtx, PaintError, Painter};
 use crate::runtime::UiRuntime;
 use crate::themes::Theme;
 use std::collections::HashMap;

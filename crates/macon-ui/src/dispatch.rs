@@ -524,7 +524,7 @@ pub(crate) struct InputIndex<Msg> {
     pub focus: FocusIndex,
     scope: Option<Range<usize>>,
     /// Chỉ số (trong `nodes`, cũng là chỉ số node của layout: cùng thứ tự duyệt trước) của các hàng danh sách
-    /// (`ElementKind::ListEntry`) **thấy được** (`paint::visible` trên node layout của chúng: đúng các hàng mà `paint` vẽ),
+    /// (`ElementKind::ListEntry`) **thấy được** (`painter::visible` trên node layout của chúng: đúng các hàng mà `paint` vẽ),
     /// tăng dần: ghi trong chính lượt dựng chỉ mục (`build`, dựng lại cùng layout ở mỗi lần dựng lại hay layout lại), để
     /// `UiApp` không phải duyệt cây tìm hàng cần đo ở mỗi khung (Codex list-measure-r3 #3, r5 #3).
     list_rows: Vec<usize>,
@@ -621,7 +621,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                             clip,
                             empty,
                             node.scroll,
-                            crate::paint::visible(node),
+                            crate::painter::visible(node),
                         )
                     });
             let behavior = behavior_of(element.kind(), element.style_props().text);
