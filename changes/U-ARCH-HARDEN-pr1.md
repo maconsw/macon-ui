@@ -19,8 +19,10 @@ vòng và cờ nhiễm của `changes/U-R2.md`, "Cách đo opt2".
 - **Giá trị của vòng**: A = trung bình p50 của A1 và A2, B = trung bình của B1 và B2; chênh = B / A − 1.
 - **Nhiễm tải** (cả vòng): một mẫu tải 1 phút ≥ 1,0. **Nhiễm chế độ** (riêng từng bench): hai lần chạy **cùng bản** chênh
   > 3 % p50 ở `rebuild_same` (Flat hoặc Keyed) với `rebuild_frame_bench`; ở `paint_fn` (Flat hoặc Keyed) với
-  `paint_and_state_lookup_bench`; ở `scroll` hoặc `rebuild_labels` với `bench_list_frames`. Cờ chỉ so một bản với chính nó,
-  nên không che được một hồi quy. **Sạch** = không nhiễm gì.
+  `paint_and_state_lookup_bench`; ở `scroll` hoặc `rebuild_labels` với `bench_list_frames`. Cờ chỉ so một bản với chính nó:
+  bộ lọc giữ được mức tăng đồng đều giữa hai lần chạy, nhưng có thể loại một vòng mà mức tăng chỉ xuất hiện ở một lần chạy (A1/A2 =
+  100/100, B1/B2 = 100/108: chênh +4 %, vòng bị loại vì B1 và B2 chênh 8 %). Số chưa lọc có để đối chiếu. **Sạch** = không nhiễm gì.
+  (Câu này được chỉnh lời sau review, sau khi đã có số; quy tắc và ngưỡng không đổi.)
 - **Số vòng**: hai lượt, mỗi lượt ≥ 24 vòng sạch **ở từng bench**. Một lượt gồm nhiều phần liên tiếp; một phần dừng khi đủ 12
   vòng sạch ở cả ba bench, hết 20 vòng, hoặc đã chạy 95 phút (không mở vòng mới). Số vòng không phụ thuộc kết quả so A với B.
   Không vòng nào bị bỏ sau khi đo; mọi vòng có trong `changes/U-ARCH-HARDEN-pr1/runs.csv`.

@@ -82,9 +82,13 @@ class ParseTest(unittest.TestCase):
                 r = self.rounds(log_lines([{"A2": {"swap": (case, 1.031)}}]))[0]
                 self.assertEqual({b for b in parse.BENCHES if not r.clean(b)}, {bench}, case)
                 self.assertTrue(self.rounds(log_lines([{"A2": {"swap": (case, 1.029)}}]))[0].clean(bench))
-        # chênh giữa hai BẢN không bao giờ làm vòng nhiễm: phép lọc không được che một hồi quy
+        # mức tăng đồng đều ở cả hai lần chạy của một bản không làm vòng nhiễm
         r = self.rounds(log_lines([{"B1": {"scale": 1.5}, "B2": {"scale": 1.5}}]))[0]
         self.assertTrue(all(r.clean(b) for b in parse.BENCHES))
+        # mức tăng chỉ ở một lần chạy thì có thể: +4 % ở giá trị của vòng, nhưng B1 và B2 chênh 8 %
+        r = self.rounds(log_lines([{"B2": {"scale": 1.08}}]))[0]
+        self.assertEqual(r.change("Flat rebuild_same"), 4)
+        self.assertFalse(any(r.clean(b) for b in parse.BENCHES))
 
     def test_exactly_three_percent_apart_does_not_mark_the_round(self):
         for a2, clean in ((1.0299, True), (1.03, True), (1.0301, False)):
