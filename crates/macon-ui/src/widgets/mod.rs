@@ -5,9 +5,11 @@
 //! `impl<Msg> Element<Msg> { pub fn <tên>(..) }` (inherent impl đặt được ở module khác trong cùng crate)
 //! cùng các hàm `measure`, `paint`, `event` của widget đó. Kiểu mô tả (struct, builder) mà biến thể `ElementKind` mang nằm
 //! ở `src/components/kinds/<tên>.rs` (khai báo trong `components/kinds.rs`), và tệp widget `pub use` lại nó: `components`
-//! không phụ thuộc `widgets`.
+//! không phụ thuộc `widgets`. State mà runtime giữ giữa các khung nằm ở `src/widget_state.rs` (trường của `WidgetState`) hoặc
+//! `src/widget_state/<tên>.rs`: `runtime` cũng không phụ thuộc `widgets`. `tools/check_boundaries.py` kiểm hướng phụ thuộc
+//! theo bảng tầng `MODULE_LAYERS` của nó.
 //!
-//! Ngoài hai tệp đó, mỗi WP widget chỉ sửa **đúng 6 chỗ**, mỗi chỗ là thêm ở cuối:
+//! Ngoài các tệp đó, mỗi WP widget chỉ sửa **đúng 6 chỗ**, mỗi chỗ là thêm ở cuối:
 //! 1. một biến thể ở cuối [`ElementKind`](crate::components::ElementKind);
 //! 2. một nhánh trong `ElementKind::tag()` (`components.rs`);
 //! 3. một nhánh trong hàm `intrinsic_size` (`layouts.rs`);

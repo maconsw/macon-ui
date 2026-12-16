@@ -1,4 +1,5 @@
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -145,17 +146,38 @@ class OsApi(unittest.TestCase):
         self.assertEqual(len(cb.check_os_api("khong-ton-tai")), 1)
 
 
-class EndToEnd(unittest.TestCase):
-    """Chạy script thật trên một workspace giả (không cần mạng)."""
+def write_tree(root, files):
+    root = Path(root)
+    for rel, content in files.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8", newline="")
+    return root
 
-    def make(self, d, ui_src, engine_dep):
+
+def layered_tree():
+    """Cây giả sạch có đúng các module của `MODULE_LAYERS`: mỗi module nhắc module đầu của tầng ngay dưới."""
+    names = [m for layer in cb.MODULE_LAYERS for m in layer]
+    files = {"lib.rs": "".join(f"mod {m};\n" for m in names) + "pub use macon_engine as engine;\n"}
+    for i, layer in enumerate(cb.MODULE_LAYERS):
+        for m in layer:
+            files[f"{m}.rs"] = f"use crate::{cb.MODULE_LAYERS[i - 1][0]}::X;\n" if i else ""
+    return files
+
+
+class EndToEnd(unittest.TestCase):
+    """Chạy script thật trên một workspace giả (không cần mạng): `lib.rs` là `ui_src` rồi các `mod` của `layered_tree`;
+    `files` thay hay thêm tệp dưới `src/`."""
+
+    def make(self, d, ui_src, engine_dep, files=None):
         d = Path(d)
-        (d / "crates/macon-ui/src").mkdir(parents=True)
+        tree = layered_tree()
+        tree["lib.rs"] = ui_src + tree["lib.rs"]
+        write_tree(d / "crates/macon-ui/src", {**tree, **(files or {})})
         (d / "Cargo.toml").write_text('[workspace]\nresolver = "3"\nmembers = ["crates/*"]\n', encoding="utf-8")
         (d / "crates/macon-ui/Cargo.toml").write_text(
             f'[package]\nname = "macon-ui"\nversion = "0.0.1"\nedition = "2024"\n[dependencies]\n{engine_dep}\n', encoding="utf-8"
         )
-        (d / "crates/macon-ui/src/lib.rs").write_text(ui_src, encoding="utf-8")
 
     def run_script(self, d):
         script = Path(cb.__file__).resolve()
@@ -187,14 +209,61 @@ class EndToEnd(unittest.TestCase):
             (Path(d) / "Cargo.toml").write_text("not toml [", encoding="utf-8")
             self.assertEqual(self.run_script(d).returncode, 2)
 
+    def run_tree(self, files, ui_src=""):
+        with tempfile.TemporaryDirectory() as d:
+            self.make(d, ui_src, self.GIT, files)
+            r = self.run_script(d)
+        return r.returncode, r.stdout, r.stderr
 
-def write_tree(root, files):
-    root = Path(root)
-    for rel, content in files.items():
-        p = root / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8", newline="")
-    return root
+    def test_module_cycle_exit_1(self):
+        code, out, err = self.run_tree({"callback.rs": "\nuse crate::app::UiApp;\n"})
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("vòng phụ thuộc giữa module app, callback,", out)
+        self.assertIn("callback->app (", out)
+        self.assertIn("/callback.rs:2)", out)
+
+    def test_upward_edge_without_a_cycle_exit_1(self):
+        # `shortcuts` (tầng 0) không được module nào của cây giả nhắc, nên cạnh đi lên từ nó không khép vòng.
+        code, out, err = self.run_tree({"shortcuts.rs": "use crate::themes::Theme;\n"})
+        self.assertEqual(code, 1, out + err)
+        self.assertNotIn("vòng phụ thuộc", out)
+        self.assertIn("/shortcuts.rs:1: module `shortcuts` (tầng 0) import `crate::themes` (tầng 2)", out)
+
+    def test_module_without_a_layer_exit_1(self):
+        code, out, err = self.run_tree({"extra.rs": ""}, "mod extra;\n")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("module `extra` chưa có tầng trong MODULE_LAYERS", out)
+
+    def test_workspace_without_macon_ui_exit_2(self):
+        # Không có crate để kiểm đồ thị thì không được báo OK.
+        with tempfile.TemporaryDirectory() as d:
+            self.make(d, "", self.GIT)
+            manifest = Path(d) / "crates/macon-ui/Cargo.toml"
+            manifest.write_text(manifest.read_text(encoding="utf-8").replace('"macon-ui"', '"other"'), encoding="utf-8")
+            r = self.run_script(d)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("Không thấy crate `macon-ui`", r.stderr)
+
+
+class RealTree(unittest.TestCase):
+    """Cây thật của repo: không vòng, đúng tầng; và cùng cây đó với một cạnh ngược thì hỏng (kiểm không rỗng)."""
+
+    SRC = Path(cb.__file__).resolve().parent.parent / "crates/macon-ui/src"
+
+    def test_the_real_tree_has_no_cycle_and_respects_the_layers(self):
+        self.assertTrue(self.SRC.is_dir(), self.SRC)
+        self.assertEqual(cb.check_module_cycles(self.SRC), [])
+        self.assertEqual(cb.check_module_layers(self.SRC), [])
+
+    def test_one_upward_edge_in_the_real_tree_is_a_cycle_and_a_layer_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(shutil.copytree(self.SRC, Path(d) / "src"))
+            with open(root / "runtime.rs", "a", encoding="utf-8", newline="") as f:
+                f.write("use crate::widgets::canvas::Canvas;\n")
+            cycles, layers = cb.check_module_cycles(root), cb.check_module_layers(root)
+        self.assertEqual([e.split(": ", 1)[0] for e in cycles], ["vòng phụ thuộc giữa module layouts, painter, runtime, widgets"])
+        self.assertEqual(len(layers), 1, layers)
+        self.assertIn("module `runtime` (tầng 7) import `crate::widgets` (tầng 10)", layers[0])
 
 
 class ModuleCycles(unittest.TestCase):

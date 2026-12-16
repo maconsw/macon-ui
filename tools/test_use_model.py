@@ -1,5 +1,5 @@
 # Chép từ macon-engine ee325befdd9838109b2936504527e333ba810fcb tools/test_use_model.py (nguyên văn, chỉ thêm các dòng chú thích này); đồng bộ thủ công: thay đổi ở một bên phải đưa sang bên kia.
-# `old_module_edges` dưới đây chép từ tools/check_boundaries.py của macon-engine (93c0165), không phải của macon-ui: mô hình kiểm bộ quét, không kiểm cổng của repo này.
+# `old_module_edges` dưới đây chép từ tools/check_boundaries.py của macon-engine (93c0165), không phải của macon-ui: mô hình này kiểm bộ quét; cổng của repo này được kiểm ở tools/test_check_boundaries.py.
 """Mô hình tham chiếu ngẫu nhiên cho ngữ pháp `use` của `tools/rust_scan.py` (seed cố định; không cần cargo).
 
 `UseGen(seed)` dựng `runtime.rs` gồm vài câu `use` ngẫu nhiên theo ngữ pháp Rust: nhóm lồng nhiều tầng (cả nhóm không

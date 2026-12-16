@@ -7822,7 +7822,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 57,
+          "line": 59,
           "name": "button",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7830,7 +7830,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 58,
+          "line": 60,
           "name": "canvas",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7838,7 +7838,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 59,
+          "line": 61,
           "name": "label",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7846,7 +7846,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 60,
+          "line": 62,
           "name": "list",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7854,7 +7854,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 61,
+          "line": 63,
           "name": "modal",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7862,7 +7862,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 62,
+          "line": 64,
           "name": "panel",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7870,7 +7870,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 63,
+          "line": 65,
           "name": "scroll",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7878,7 +7878,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 64,
+          "line": 66,
           "name": "tabs",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7886,7 +7886,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 65,
+          "line": 67,
           "name": "text_area",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
@@ -7894,7 +7894,7 @@
         {
           "class": "production",
           "kind": "mod",
-          "line": 66,
+          "line": 68,
           "name": "text_input",
           "path": "src/widgets/mod.rs",
           "vis": "pub"
