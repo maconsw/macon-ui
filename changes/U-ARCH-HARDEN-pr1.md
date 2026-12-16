@@ -74,6 +74,11 @@ Không log nào mất. Mọi vòng đủ bốn lần chạy (34) có trong `runs
 Trước khi tính B / A lần đầu, `parse.py` được sửa cho đúng quy tắc (`52650e4`): bản cũ in "đạt" chỉ theo trung vị, không xét số
 vòng sạch và phân giải, và không đọc được phần bị loại.
 
+Sau review, `parse.py` so ngưỡng và làm tròn trên số hữu tỉ của đúng chuỗi thập phân trong CSV, và từ chối tải hay thời lượng không
+hợp lệ. Dựng lại từ cùng `runs.csv`: số vòng sạch, cờ nhiễm, mọi hiệu phần trăm và cả 13 kết luận **không đổi**. 20 dòng của
+`tables.md` đổi 0,001 ms ở cột A / B p50, chỗ giá trị nằm đúng giữa hai số làm tròn; hai dòng ở bảng dưới (`Flat rebuild_same`,
+`Keyed state_lookup`) theo đó.
+
 | Lượt 1, phần hợp lệ | Vòng | Nhiễm tải | Nhiễm chế độ | Sạch | Cần |
 |---|---:|---:|---:|---:|---:|
 | `rebuild_frame_bench` | 23 | 7 | 13 | 9 | 24 |
@@ -84,7 +89,7 @@ Lượt 2: 0 vòng. Số mô tả của lượt 1 (B so A, %; đủ bảng ở `
 
 | Tình huống | Sạch | A / B p50 (ms) | p50 | khoảng ≥ 95 % | IQR | p95 | cùng bản: trung vị / lớn nhất | p50, chỉ bỏ nhiễm tải | p50, mọi vòng hợp lệ | p50, thêm phần bị loại |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Flat rebuild_same | 9 | 16,447 / 16,544 | +0,45 | +0,23 … +0,79 | 0,45 | +0,31 | 0,26 / 2,21 | +0,32 | +0,38 | +0,49 |
+| Flat rebuild_same | 9 | 16,448 / 16,544 | +0,45 | +0,23 … +0,79 | 0,45 | +0,31 | 0,26 / 2,21 | +0,32 | +0,38 | +0,49 |
 | Flat rebuild_churn | 9 | 17,114 / 17,139 | +0,15 | −1,51 … +1,41 | 2,30 | +0,74 | 0,76 / 3,60 | +0,10 | +0,21 | +0,26 |
 | Flat paint | 9 | 3,368 / 3,395 | +0,62 | −1,16 … +2,82 | 3,65 | +0,93 | 3,30 / 5,30 | +0,59 | +0,47 | +0,63 |
 | Keyed rebuild_same | 9 | 23,648 / 23,648 | −0,06 | −0,25 … +0,10 | 0,31 | −2,26 | 0,23 / 0,51 | −0,10 | −0,05 | −0,06 |
@@ -93,7 +98,7 @@ Lượt 2: 0 vòng. Số mô tả của lượt 1 (B so A, %; đủ bảng ở `
 | Flat paint_fn | 4 | 3,148 / 3,184 | +1,16 | (quá ít vòng) | 0,44 | +2,97 | 0,08 / 0,25 | +0,85 | +0,81 | +0,50 |
 | Flat state_lookup | 4 | 0,716 / 0,616 | −13,96 | (quá ít vòng) | 0,33 | −13,20 | 0,37 / 1,26 | −13,85 | −13,96 | −13,85 |
 | Keyed paint_fn | 4 | 2,129 / 2,159 | +1,31 | (quá ít vòng) | 0,28 | +3,66 | 0,16 / 0,80 | +1,29 | +1,24 | +1,16 |
-| Keyed state_lookup | 4 | 0,950 / 0,925 | −2,71 | (quá ít vòng) | 0,40 | +0,00 | 0,21 / 0,53 | −2,71 | −2,74 | −2,79 |
+| Keyed state_lookup | 4 | 0,950 / 0,924 | −2,71 | (quá ít vòng) | 0,40 | +0,00 | 0,21 / 0,53 | −2,71 | −2,74 | −2,79 |
 | list unchanged | 13 | 3,100 / 3,101 | +0,18 | −0,16 … +0,40 | 0,52 | +0,56 | 0,25 / 6,85 | +0,20 | +0,05 | +0,05 |
 | list scroll | 13 | 67,842 / 67,831 | +0,23 | −0,56 … +0,63 | 1,06 | +0,18 | 0,59 / 1,82 | +0,24 | +0,22 | −0,32 |
 | list rebuild_labels | 13 | 80,344 / 80,758 | +0,49 | −0,52 … +0,92 | 1,28 | +0,05 | 0,55 / 1,50 | +0,81 | +0,49 | +0,03 |

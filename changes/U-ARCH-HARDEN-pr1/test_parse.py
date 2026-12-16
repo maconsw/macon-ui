@@ -68,7 +68,7 @@ class ParseTest(unittest.TestCase):
 
     def test_the_change_is_b_over_a_of_the_means(self):
         r = self.rounds(log_lines([{"B1": {"scale": 1.01}, "B2": {"scale": 1.03}}]))[0]
-        self.assertAlmostEqual(r.change("Flat rebuild_same"), 2.0)
+        self.assertEqual(r.change("Flat rebuild_same"), 2)  # số hữu tỉ, không có sai số nhị phân
         self.assertTrue(all(r.clean(b) for b in parse.BENCHES))
 
     def test_a_load_sample_of_one_marks_the_round_for_every_bench(self):
@@ -85,6 +85,14 @@ class ParseTest(unittest.TestCase):
         # chênh giữa hai BẢN không bao giờ làm vòng nhiễm: phép lọc không được che một hồi quy
         r = self.rounds(log_lines([{"B1": {"scale": 1.5}, "B2": {"scale": 1.5}}]))[0]
         self.assertTrue(all(r.clean(b) for b in parse.BENCHES))
+
+    def test_exactly_three_percent_apart_does_not_mark_the_round(self):
+        for a2, clean in ((1.0299, True), (1.03, True), (1.0301, False)):
+            for bench, (_, budget) in parse.BENCHES.items():
+                for case in budget:
+                    with self.subTest(a2=a2, case=case):
+                        r = self.rounds(log_lines([{"A2": {"swap": (case, a2)}}]))[0]
+                        self.assertEqual(r.clean(bench), clean)
 
     def test_broken_logs_are_rejected(self):
         good = log_lines([{}, {}])
@@ -133,6 +141,13 @@ class ParseTest(unittest.TestCase):
             csv.writer(f, lineterminator="\n").writerows(rows)
         self.assertTrue(parse.read_rounds(self.csv)[0].clean("list"))
 
+    def test_a_number_halfway_between_two_printed_ones_is_rounded_exactly(self):
+        # số nhị phân gần nhất của các giá trị này lệch khỏi điểm giữa; số hữu tỉ thì đúng giữa và về số chẵn
+        for text, shown in (("16.4475", "16.448"), ("0.9245", "0.924"), ("2.0005", "2.000"), ("1.0015", "1.002")):
+            self.assertEqual(parse.show(parse.Fraction(text), 3), shown)
+        for value, shown in ((parse.Fraction(-271, 100), "-2.71"), (parse.Fraction(-1, 1000), "-0.00"), (parse.Fraction(0), "+0.00")):
+            self.assertEqual(parse.show(value, 2, "+"), shown)
+
     def test_the_interval_of_the_median(self):
         # n = 24: 2 * P(Bin(24, 1/2) <= 6) = 0,0227 và <= 7 là 0,064, nên khoảng là giá trị thứ 7 và thứ 18
         self.assertEqual(parse.median_interval(range(1, 25)), (7, 18))
@@ -164,6 +179,10 @@ class ParseTest(unittest.TestCase):
             ([[b(1.03)] * 23, [b(1.03)] * 23], short),
             ([[{}] * 24, [{}] * 24 + [dirty] * 30], "đạt"),  # và không đổi trung vị
             ([[{}] * 24, [b(1.03)] * 24], "vượt ngưỡng"),
+            ([[b(1.0199)] * 24] * 2, "đạt"),
+            ([[b(1.02)] * 24] * 2, "đạt"),  # đúng +2 % không vượt: 10,200 / 10,000
+            ([[{}] * 24, [b(1.0201)] * 24], "vượt ngưỡng"),
+            ([[{}] * 24, [b(0.98)] * 9 + [{}] * 6 + [b(1.02)] * 9], "đạt"),  # khoảng rộng đúng ±2 điểm vẫn phân giải được
             ([[{}] * 24, [b(0.95)] * 9 + [{}] * 6 + [b(1.05)] * 9], "không phân giải được 2 %"),
         ):
             row = self.verdict_row(passes)

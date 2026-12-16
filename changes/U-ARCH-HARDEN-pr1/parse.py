@@ -11,6 +11,10 @@ không in bảng nào). Khác: mỗi lần chạy gồm ba bench; chênh là B /
 Phần bị loại (log kết thúc bằng "-- chờ tải quá 30 phút") vẫn vào runs.csv với bi_loai = 1: các vòng đủ bốn lần chạy của nó có
 trong bảng "kể cả phần bị loại", không được tính vào số vòng sạch hay kết luận. Vòng dở của nó không có giá trị B / A nên không
 được ghi; số lần chạy dở in ra stderr.
+
+Số đọc từ CSV là `Fraction` của đúng chuỗi thập phân đã ghi, và mọi phép tính tới khi so ngưỡng đều là số hữu tỉ: đúng +2 % không
+vượt, đúng 3 % không nhiễm (số thực nhị phân cho 10.2 / 10 - 1 > 0.02). Số in ra cũng
+được làm tròn trên số hữu tỉ (`show`; đúng giữa hai số thì về số chẵn).
 """
 
 import csv
@@ -18,6 +22,7 @@ import math
 import re
 import statistics
 import sys
+from fractions import Fraction
 
 RUNS = ["A1", "B1", "B2", "A2"]
 # bench -> (tình huống được đo, tình huống quyết định cờ nhiễm chế độ của bench đó)
@@ -34,7 +39,8 @@ QUANTILES = ["p50", "p95"]
 LOADS = ["tai_truoc", "tai_sau"]
 TIMES = [f"{c} {q}" for c in CASES for q in QUANTILES]
 HEAD = ["luot", "phan", "bi_loai", "vong", "chay"] + LOADS + TIMES
-LIMIT = 2.0  # %
+LIMIT = 2  # %
+MODE_LIMIT = Fraction(3, 100)  # chênh p50 giữa hai lần chạy cùng bản
 PASSES = [1, 2]  # số lượt đã đăng ký
 NEED = 24  # vòng sạch mỗi bench ở mỗi lượt
 UNITS = {"ns": 1e-6, "µs": 1e-3, "ms": 1.0, "s": 1e3}
@@ -133,20 +139,20 @@ def write_csv(args):
 
 def number(at, column, text):
     """Giá trị của một ô CSV: tải hữu hạn, không âm; thời lượng (ms) hữu hạn, dương."""
-    if not re.fullmatch(r"[0-9]+(\.[0-9]+)?", text) or column in TIMES and not float(text):
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)?", text) or column in TIMES and not Fraction(text):
         raise DataError(f"{at}: cột {column} = {text!r}: cần số thập phân {'dương' if column in TIMES else 'không âm'}")
-    return float(text)
+    return Fraction(text)
 
 
 class Round:
-    """Một vòng đủ bốn lần chạy."""
+    """Một vòng đủ bốn lần chạy; tải và thời lượng là `Fraction` (xem `number`)."""
 
     def __init__(self, luot, runs):
         self.luot, self.runs = luot, runs
         self.rejected = runs["A1"]["bi_loai"] != "0"
-        self.load = max(r[k] for r in runs.values() for k in LOADS) >= 1.0
+        self.load = max(r[k] for r in runs.values() for k in LOADS) >= 1
         self.mode = {
-            bench: any(max(p) / min(p) - 1 > 0.03 for c in budget for p in ([self.ms(v + i, c) for i in "12"] for v in "AB"))
+            bench: any(max(p) / min(p) - 1 > MODE_LIMIT for c in budget for p in ([self.ms(v + i, c) for i in "12"] for v in "AB"))
             for bench, (_, budget) in BENCHES.items()
         }
 
@@ -232,18 +238,24 @@ def vn(text):
     return text.replace(".", ",").replace("-", "−")
 
 
+def show(x, digits, sign=""):
+    """`x` làm tròn đúng tới `digits` chữ số (`float` chỉ để định dạng số đã tròn); số âm tròn về 0 vẫn giữ dấu trừ."""
+    return ("-" if x < 0 else sign) + f"{float(round(abs(x), digits)):.{digits}f}"
+
+
 def line(luot, choice, case, rounds):
     if len(rounds) < 2:
         return f"| {luot} | {choice} | {len(rounds)} | (quá ít vòng) | | | | | |"
-    med = lambda version: statistics.median(r.value(version, case) for r in rounds)
+    med = lambda version: show(statistics.median(r.value(version, case) for r in rounds), 3)
     change = [r.change(case) for r in rounds]
     quart = statistics.quantiles(change, n=4)
     low, high = median_interval(change)
     noise = statistics.median(x for r in rounds for x in r.noise(case))
     p95 = statistics.median(r.change(case, "p95") for r in rounds)
     cells = [
-        f"{med('A'):.3f} / {med('B'):.3f}", f"{statistics.median(change):+.2f}", "(quá ít vòng)" if math.isnan(low) else f"{low:+.2f} … {high:+.2f}",
-        f"{quart[2] - quart[0]:.2f}", f"{noise:.2f}", f"{p95:+.2f}",
+        f"{med('A')} / {med('B')}", show(statistics.median(change), 2, "+"),
+        "(quá ít vòng)" if math.isnan(low) else f"{show(low, 2, '+')} … {show(high, 2, '+')}",
+        show(quart[2] - quart[0], 2), show(noise, 2), show(p95, 2, "+"),
     ]
     return f"| {luot} | {choice} | {len(rounds)} | " + " | ".join(vn(c) for c in cells) + " |"
 
@@ -276,7 +288,7 @@ def print_tables(path):
         for case in cases:
             kept = [[r.change(case) for r in rounds if r.luot == p and not r.rejected and r.clean(bench)] for p in PASSES]
             cells = [
-                f"{len(k)} | {vn(f'{statistics.median(k):+.2f} %') if k else '(không có)'} | {'có' if resolved(k) else 'không'}" for k in kept
+                f"{len(k)} | {vn(show(statistics.median(k), 2, '+')) + ' %' if k else '(không có)'} | {'có' if resolved(k) else 'không'}" for k in kept
             ]
             print(f"| {case} | " + " | ".join(cells) + f" | {verdict(kept)} |")
     for bench, (cases, _) in BENCHES.items():
