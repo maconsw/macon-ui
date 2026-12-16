@@ -83,15 +83,16 @@ use crate::engine::scheduler::TimerId;
 use crate::engine::text::TextStyle;
 use crate::engine::text_index;
 use crate::id::WidgetId;
-use crate::layouts::{
-    LINE_HEIGHT_FACTOR, LayoutNode, Length, TextMeasure, intersect, snap_to_pixel,
-};
+use crate::layouts::{LayoutNode, Length, TextMeasure, intersect, snap_to_pixel};
 use crate::paint::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
 use crate::runtime::UiRuntime;
 use crate::text_edit::{
     EditCommand, Preedit, TextEditState, command_for_key, normalized, single_line_text,
 };
 use crate::themes::Theme;
+
+pub use crate::host::CaretMetrics;
+pub(crate) use crate::layouts::line_height;
 
 // ---------------------------------------------------------------------------------------------
 // Mô tả
@@ -244,21 +245,6 @@ impl<Msg> Element<Msg> {
 // ---------------------------------------------------------------------------------------------
 // Đo vị trí con trỏ
 // ---------------------------------------------------------------------------------------------
-
-/// Experimental: Hình học của con trỏ trên một dòng chữ, toạ độ **cục bộ** (gốc ở đầu dòng, `x` tăng sang phải).
-///
-/// Một phương thức: hoành độ tại **mọi** ranh giới grapheme của một chuỗi, tính một lần cho cả chuỗi (cài đặt nên dựng
-/// **một** bố cục chữ rồi đọc vị trí con trỏ từ đó). `UiApp` gọi nó khi chữ đã vẽ của một ô đổi (không gọi mỗi khung,
-/// không gọi khi hit-test) và giữ kết quả thành bảng; hit-test chuột, vị trí con trỏ, vùng chọn và gạch chân preedit đều
-/// tra bảng đó.
-pub trait CaretMetrics {
-    /// Experimental: Hoành độ của con trỏ đứng trước từng byte của `stops`, cùng thứ tự. `stops` là **mọi** ranh giới
-    /// grapheme của `text`, tăng dần, gồm 0 và `text.len()` (nơi gọi dựng). Kết quả nên không giảm (chữ trái sang phải;
-    /// chữ hai chiều chưa hỗ trợ); nơi gọi làm sạch nó: thiếu phần tử thì lấy giá trị cuối, giá trị không hữu hạn thì lấy
-    /// giá trị trước (0 ở đầu), giá trị nhỏ hơn giá trị trước (kể cả âm ở đầu) được nâng lên bằng nó. Cài đặt nên không
-    /// panic khi `stops` sai (gọi trực tiếp); [`MeasureCaret`] khi đó trả `Vec` rỗng.
-    fn caret_positions(&mut self, text: &str, style: &TextStyle, stops: &[usize]) -> Vec<f32>;
-}
 
 /// Bảng vị trí con trỏ của một dòng chữ: hoành độ (cục bộ) tại **mọi** ranh giới grapheme, tính một lần cho một chuỗi.
 ///
@@ -636,12 +622,6 @@ pub(crate) fn grapheme_around(text: &str, at: usize) -> (usize, usize) {
         .flatten()
         .map_or(text.len(), |n| start + n);
     if end <= at { (at, at) } else { (start, end) }
-}
-
-/// Chiều cao một dòng chữ của `style` (hệ số của engine; cỡ không hợp lệ: 0).
-pub(crate) fn line_height(style: &TextStyle) -> f32 {
-    let h = style.size * LINE_HEIGHT_FACTOR;
-    if h.is_finite() && h > 0.0 { h } else { 0.0 }
 }
 
 // ---------------------------------------------------------------------------------------------

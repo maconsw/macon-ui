@@ -30,10 +30,10 @@ use crate::dispatch::{
 use crate::engine::Error;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Point, Rect, Size};
-use crate::engine::input::{ButtonState, CursorIcon};
-use crate::engine::platform::{self, App, Context, PlatformEvent, RedrawMode, WindowConfig};
+use crate::engine::input::ButtonState;
+use crate::engine::platform::{self, App, Context, PlatformEvent, WindowConfig};
 use crate::engine::scheduler::{Proxy, TimerId};
-use crate::engine::text::{TextStyle, TextSystem};
+use crate::engine::text::TextStyle;
 use crate::id::WidgetId;
 use crate::invalidation::{EnvChange, FRESH, Invalidation, InvalidationCounts, classify_env};
 use crate::keyboard::PendingFocus;
@@ -55,118 +55,7 @@ use crate::widgets::text_input::{
     TextEvent, TextFrames, single_line,
 };
 
-/// Experimental: Môi trường mà UI chạy trong đó. `Context` của engine cài trait này (mỗi hàm uỷ quyền
-/// một dòng); [`FakeHost`](crate::testing::FakeHost) là bản giả cho test.
-///
-/// Trait này **không kín** (bên ngoài crate được phép cài), nên method thêm sau này phải có cài đặt mặc
-/// định, nếu không sẽ phá mọi `impl` có sẵn.
-pub trait UiHost {
-    /// Kích thước (dp) của `text` khi dàn theo `style`.
-    fn measure_text(&mut self, text: &str, style: &TextStyle) -> Size;
-    /// Yêu cầu một khung `RedrawRequested` nữa.
-    fn request_redraw(&mut self);
-    /// Hẹn một khung `RedrawRequested` sau `delay`. Lỗi `Error::Budget` nếu tràn hạn hoặc quá nhiều hẹn.
-    fn request_redraw_after(&mut self, delay: Duration) -> Result<TimerId, Error>;
-    /// Hẹn một `PlatformEvent::Timer(id)` sau `delay` (một lần).
-    fn set_timer_after(&mut self, delay: Duration) -> Result<TimerId, Error>;
-    /// Huỷ hẹn giờ chưa bắn; `false` nếu id lạ, đã bắn hoặc đã huỷ.
-    ///
-    /// Hợp đồng mà `UiApp` dựa vào (như `Context` của engine được ghim): `TimerId` không tái dùng trong một host, và với
-    /// hẹn **báo** do chính host này cấp, chưa từng huỷ, `false` nghĩa là hẹn đã bắn và `PlatformEvent::Timer(id)` của nó
-    /// **sẽ** được giao đúng một lần (trừ khi vòng lặp kết thúc trước). Engine lấy cả lô hẹn đến hạn khỏi hàng đợi rồi mới
-    /// giao từng `Timer`, nên huỷ một hẹn cùng lô trong lúc xử lý sự kiện trước nó trả `false`. `UiApp` nhớ hẹn nội bộ đã
-    /// huỷ mà không được xác nhận tới khi sự kiện đó tới, để tiêu thụ nó (không tới app).
-    fn cancel_timer(&mut self, id: TimerId) -> bool;
-    /// Đổi chế độ vẽ.
-    fn set_redraw_mode(&mut self, mode: RedrawMode);
-    /// Đặt display list cho khung hiện tại.
-    fn draw(&mut self, list: DisplayList);
-    /// Đặt hình con trỏ chuột.
-    fn set_cursor(&mut self, icon: CursorIcon);
-    /// Báo vùng (dp) của con trỏ nhập liệu cho cửa sổ gợi ý của IME. Lỗi nếu vùng không hữu hạn hoặc
-    /// kích thước âm.
-    fn set_ime_cursor_area(&mut self, area: Rect) -> Result<(), Error>;
-    /// Tay cầm để luồng nền đánh thức vòng lặp. `Context`: `Some`; `FakeHost`: `None`.
-    fn proxy(&self) -> Option<Proxy>;
-    /// Thoát vòng lặp.
-    fn exit(&mut self);
-    /// Thế hệ chữ của host (`Context::text_generation` của engine): giá trị **không trong suốt**, chỉ để so bằng/khác
-    /// với lần đọc trước của cùng một host; đổi nghĩa là font hoặc họ generic đã đổi. `UiApp` đọc nó một lần mỗi sự
-    /// kiện ([`UiApp::handle`]) và đưa vào khoá của canvas (K6, [`PaintInput::text_generation`]). Mặc định 0 (host
-    /// không đổi được font). Host mà kết quả đo chữ hay đo con trỏ ([`UiHost::measure_text`], [`UiHost::caret_metrics`])
-    /// có thể đổi cho cùng chuỗi và kiểu chữ **phải** đổi giá trị này khi đó: `UiApp` chỉ đo lại theo nó (bảng vị trí con
-    /// trỏ của ô nhập được dùng lại khi chữ, kiểu chữ và thế hệ chữ không đổi). `FakeHost` tăng nó mỗi lần đổi bản đo.
-    fn text_generation(&self) -> u64 {
-        0
-    }
-    /// Đo vị trí con trỏ của ô nhập văn bản ([`TextInput`](crate::widgets::text_input::TextInput)) bằng bố cục chữ riêng
-    /// của host (một bố cục mỗi chuỗi, đọc vị trí con trỏ tại mọi ranh giới grapheme). Mặc định `None`: `UiApp` đo theo
-    /// đoạn như [`MeasureCaret`](crate::widgets::text_input::MeasureCaret) trên [`UiHost::measure_text`], có nhớ bề rộng
-    /// đoạn đã đo. `Context` của engine được ghim dùng mặc định (`Context` chưa có API bố cục chữ). Kết quả được dùng lại
-    /// giữa các khung khi chữ, kiểu chữ và [`UiHost::text_generation`] không đổi: đổi bản đo thì đổi cả thế hệ chữ.
-    fn caret_metrics(&mut self) -> Option<&mut dyn CaretMetrics> {
-        None
-    }
-}
-
-impl UiHost for Context<'_> {
-    fn measure_text(&mut self, text: &str, style: &TextStyle) -> Size {
-        Context::measure_text(self, text, style)
-    }
-    fn request_redraw(&mut self) {
-        Context::request_redraw(self);
-    }
-    fn request_redraw_after(&mut self, delay: Duration) -> Result<TimerId, Error> {
-        Context::request_redraw_after(self, delay)
-    }
-    fn set_timer_after(&mut self, delay: Duration) -> Result<TimerId, Error> {
-        Context::set_timer_after(self, delay)
-    }
-    fn cancel_timer(&mut self, id: TimerId) -> bool {
-        Context::cancel_timer(self, id)
-    }
-    fn set_redraw_mode(&mut self, mode: RedrawMode) {
-        Context::set_redraw_mode(self, mode);
-    }
-    fn draw(&mut self, list: DisplayList) {
-        Context::draw(self, list);
-    }
-    fn set_cursor(&mut self, icon: CursorIcon) {
-        Context::set_cursor(self, icon);
-    }
-    fn set_ime_cursor_area(&mut self, area: Rect) -> Result<(), Error> {
-        Context::set_ime_cursor_area(self, area)
-    }
-    fn proxy(&self) -> Option<Proxy> {
-        Some(Context::proxy(self))
-    }
-    fn exit(&mut self) {
-        Context::exit(self);
-    }
-    fn text_generation(&self) -> u64 {
-        Context::text_generation(self)
-    }
-}
-
-impl TextMeasure for Context<'_> {
-    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
-        self.measure_text(text, style)
-    }
-}
-
-/// Cho phép truyền `&mut dyn UiHost` thẳng vào [`layout`](crate::layouts::layout), không cần biết host
-/// thật hay giả.
-impl TextMeasure for dyn UiHost + '_ {
-    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
-        self.measure_text(text, style)
-    }
-}
-
-impl TextMeasure for TextSystem {
-    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
-        TextSystem::measure(self, text, style)
-    }
-}
+pub use crate::host::UiHost;
 
 // ---------------------------------------------------------------------------------------------
 // UiCx
@@ -1970,6 +1859,7 @@ mod timer_model;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::input::CursorIcon;
     use crate::testing::FakeHost;
 
     struct Silent {

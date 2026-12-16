@@ -305,7 +305,6 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::time::Duration;
 
-use crate::app::UiHost;
 use crate::components::{Element, ElementKind, KeyCapture, TextRole};
 use crate::engine::Error;
 use crate::engine::geometry::{Point, Rect, Size};
@@ -314,6 +313,7 @@ use crate::engine::input::{
 };
 use crate::engine::platform::PlatformEvent;
 use crate::engine::scheduler::TimerId;
+use crate::host::UiHost;
 use crate::id::{Key as WidgetKey, Segment, WidgetId};
 use crate::keyboard::{KeyDest, Keyboard};
 use crate::layouts::{LayoutTree, ScrollInfo, intersect};

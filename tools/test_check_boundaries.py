@@ -1,7 +1,8 @@
-import json
+import random
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -185,6 +186,373 @@ class EndToEnd(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "Cargo.toml").write_text("not toml [", encoding="utf-8")
             self.assertEqual(self.run_script(d).returncode, 2)
+
+
+def write_tree(root, files):
+    root = Path(root)
+    for rel, content in files.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8", newline="")
+    return root
+
+
+class ModuleCycles(unittest.TestCase):
+    """Chép từ `ModuleCycles` của macon-engine (bỏ các test ngoại lệ: ở đây không có ngoại lệ), thêm các dạng viết khác."""
+
+    def check(self, files):
+        with tempfile.TemporaryDirectory() as d:
+            return cb.check_module_cycles(write_tree(d, files))
+
+    def test_acyclic_graph_is_clean(self):
+        self.assertEqual(self.check({"lib.rs": "", "a.rs": "use crate::b::X;", "b.rs": "use crate::c::Y;", "c.rs": ""}), [])
+
+    def test_two_module_cycle_is_an_error_in_the_engine_format(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = write_tree(d, {"a.rs": "\nuse crate::b::X;", "b.rs": "use crate::a::Y;"})
+            errs = cb.check_module_cycles(root)
+            self.assertEqual(
+                errs, [f"vòng phụ thuộc giữa module a, b: a->b ({root.as_posix()}/a.rs:2); b->a ({root.as_posix()}/b.rs:1)"]
+            )
+
+    def test_three_module_cycle_is_one_error(self):
+        errs = self.check({"a.rs": "use crate::b::X;", "b.rs": "use crate::c::X;", "c.rs": "use crate::a::X;"})
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("a, b, c", errs[0])
+
+    def test_grouped_import_counts(self):
+        files = {"a.rs": "use crate::{b::X, c::{Y, Z}};", "b.rs": "", "c.rs": "use crate::a::W;"}
+        errs = self.check(files)
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("a, c", errs[0])
+
+    def test_path_in_expression_counts(self):
+        self.assertEqual(len(self.check({"a.rs": "fn f() { crate::b::g(); }", "b.rs": "use crate::a::X;"})), 1)
+
+    def test_every_spelling_of_an_edge_closes_a_cycle(self):
+        lib = "mod a;\nmod b;\npub use b::Shown;\n"
+        for name, files in {
+            "pub use": {"a.rs": "pub use crate::b::X;"},
+            "pub(crate) use": {"a.rs": "pub(crate) use crate::b::X;"},
+            "super từ tệp gốc": {"a.rs": "use super::b::X;"},
+            "super từ tệp con": {"a.rs": "mod inner;", "a/inner.rs": "use super::super::b::X;"},
+            "bí danh": {"a.rs": "use crate::b as y;\nfn f() { y::g(); }"},
+            "bí danh của gốc crate": {"a.rs": "use crate as root;\nfn f() { root::b::g(); }"},
+            "tên re-export ở lib.rs": {"a.rs": "fn f(_: crate::Shown) {}"},
+            "$crate trong macro": {"a.rs": "macro_rules! m { () => { $crate::b::g() }; }"},
+        }.items():
+            with self.subTest(form=name):
+                errs = self.check({"lib.rs": lib, "b.rs": "use crate::a::W;", **files})
+                self.assertEqual(len(errs), 1, errs)
+                self.assertIn("giữa module a, b:", errs[0])
+
+    def test_submodule_files_belong_to_their_top_level_module(self):
+        files = {"text.rs": "", "text/caret.rs": "use crate::index::X;", "index.rs": "use crate::text::Y;"}
+        self.assertEqual(len(self.check(files)), 1)
+
+    def test_same_module_reference_is_not_an_edge(self):
+        self.assertEqual(self.check({"a.rs": "use crate::a::X;", "a/inner.rs": "use crate::a::Y;"}), [])
+
+    def test_comments_strings_and_cfg_test_modules_are_ignored(self):
+        files = {
+            "a.rs": "// use crate::b::X;\n/// crate::b::Y\nfn f() -> &'static str { \"crate::b::X\" }\n"
+            "#[cfg(test)]\nmod tests {\n    use crate::b::Z;\n    fn t() { if true { } }\n}\n",
+            "b.rs": "use crate::a::W;",
+        }
+        self.assertEqual(self.check(files), [])
+
+    def test_code_after_cfg_test_module_still_counts(self):
+        files = {"a.rs": "#[cfg(test)]\nmod tests { fn t() { } }\nuse crate::b::X;", "b.rs": "use crate::a::W;"}
+        self.assertEqual(len(self.check(files)), 1)
+
+    def test_independent_cycles_are_reported_separately(self):
+        files = {"a.rs": "use crate::b::X;", "b.rs": "use crate::a::Y;", "c.rs": "use crate::d::X;", "d.rs": "use crate::c::Y;"}
+        errs = self.check(files)
+        self.assertEqual(len(errs), 2, errs)
+        self.assertIn("a, b", errs[0])
+        self.assertIn("c, d", errs[1])
+
+    def test_missing_src_dir(self):
+        self.assertEqual(len(cb.check_module_cycles("/không/có/thư/mục")), 1)
+
+    def test_there_is_no_exception_list(self):
+        self.assertEqual([n for n in dir(cb) if "ALLOW" in n], ["ALLOWED_CRATE_DEPS"])
+
+
+class ModuleLayers(unittest.TestCase):
+    LAYERS = (("low", "leaf"), ("mid",), ("left", "right"), ("top",))
+    CLEAN = {
+        "lib.rs": "mod leaf;\nmod left;\nmod low;\nmod mid;\nmod right;\nmod top;\npub use macon_engine as engine;\n",
+        "low.rs": "use crate::engine::geometry::Rect;\n", "leaf.rs": "", "mid.rs": "use crate::low::X;\n",
+        "left.rs": "use crate::mid::X;\nuse crate::leaf::Y;\n", "right.rs": "use crate::{low::X, mid::Y};\n",
+        "top.rs": "use crate::left::X;\nuse crate::right::Y;\n",
+    }
+
+    def check(self, files=None, layers=LAYERS):
+        with tempfile.TemporaryDirectory() as d:
+            return cb.check_module_layers(write_tree(d, {**self.CLEAN, **(files or {})}), layers)
+
+    def test_downward_edges_and_engine_paths_are_clean(self):
+        self.assertEqual(self.check(), [])
+
+    def test_upward_edge_is_reported_at_every_place(self):
+        errs = self.check({"mid.rs": "use crate::low::X;\nuse crate::top::T;\nfn f() { crate::top::g(); }\n"})
+        self.assertEqual(len(errs), 2, errs)
+        tail = "module `mid` (tầng 1) import `crate::top` (tầng 3): chỉ được phụ thuộc tầng thấp hơn"
+        self.assertTrue(errs[0].endswith("/mid.rs:2: " + tail), errs)
+        self.assertTrue(errs[1].endswith("/mid.rs:3: " + tail), errs)
+
+    def test_edge_inside_one_layer_is_an_error_in_both_directions(self):
+        for a, b in (("left", "right"), ("right", "left")):
+            with self.subTest(edge=f"{a}->{b}"):
+                errs = self.check({f"{a}.rs": f"use crate::{b}::X;\n"})
+                self.assertEqual(len(errs), 1, errs)
+                self.assertIn(f"module `{a}` (tầng 2) import `crate::{b}` (tầng 2)", errs[0])
+
+    def test_edges_of_child_files_count_for_the_top_level_module(self):
+        errs = self.check({"mid.rs": "mod inner;\n", "mid/inner.rs": "\nuse super::super::top::T;\n"})
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("/mid/inner.rs:2: module `mid`", errs[0])
+
+    def test_module_without_a_layer_is_an_error(self):
+        errs = self.check({"lib.rs": self.CLEAN["lib.rs"] + "mod extra;\n", "extra.rs": "use crate::top::T;\n"})
+        self.assertEqual(errs, ["module `extra` chưa có tầng trong MODULE_LAYERS"])
+
+    def test_test_only_module_needs_no_layer(self):
+        lib = self.CLEAN["lib.rs"] + "#[cfg(test)]\nmod model;\n"
+        self.assertEqual(self.check({"lib.rs": lib, "model.rs": "use crate::top::T;\n"}), [])
+
+    def test_table_entry_that_left_the_tree_is_an_error(self):
+        errs = self.check(layers=self.LAYERS + (("gone",),))
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("mục `gone` của MODULE_LAYERS không còn trong cây", errs[0])
+
+    def test_unknown_crate_root_name_is_an_error(self):
+        errs = self.check({"low.rs": "fn f() { crate::gpu::draw(); }\n"})
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("/low.rs:1: module `low` nhắc `crate::gpu`", errs[0])
+
+    def test_name_reexported_by_lib_counts_as_its_module_only(self):
+        lib = self.CLEAN["lib.rs"] + "pub use top::Shown;\n"
+        self.assertEqual(self.check({"lib.rs": self.CLEAN["lib.rs"] + "pub use low::Shown;\n", "mid.rs": "use crate::Shown;\n"}), [])
+        errs = self.check({"lib.rs": lib, "mid.rs": "use crate::Shown;\n"})
+        self.assertEqual(len(errs), 1, errs)
+        self.assertIn("import `crate::top`", errs[0])
+
+    def test_missing_src_dir(self):
+        self.assertEqual(len(cb.check_module_layers("/không/có/thư/mục")), 1)
+
+    def test_default_table_names_each_module_once(self):
+        names = [m for layer in cb.MODULE_LAYERS for m in layer]
+        self.assertEqual(len(names), len(set(names)))
+
+
+# ------------------------------------------------------------------------------------------ mô hình ngẫu nhiên
+
+SEEDS = range(120)
+# Mỗi dạng là MỘT dòng mã nên mỗi cạnh có đúng một chỗ `tệp:dòng`. `{b}`: module đích, `{k}`: số riêng của đoạn,
+# `{up}`: `super::` đủ để về gốc crate từ tệp chứa đoạn. Tên re-export `Re_<b>` khai báo ở `lib.rs` (`GraphGen.files`).
+FORMS = {
+    "use": "use crate::{b}::X{k};",
+    "pub use": "pub use crate::{b}::X{k};",
+    "nhóm": "use crate::{{{b}::{{X{k}, Y{k}}}, engine::Z{k}}};",
+    "biểu thức": "fn f{k}() {{ crate::{b}::g(); }}",
+    "super": "use {up}{b}::X{k};",
+    "bí danh": "use crate::{b} as al{k}; fn f{k}() {{ al{k}::g(); }}",
+    "re-export ở lib.rs": "fn f{k}(_: crate::Re_{b}) {{}}",
+    "$crate": "macro_rules! m{k} {{ () => {{ $crate::{b}::g() }}; }}",
+}
+HARMLESS = {
+    "comment": "// use crate::{b}::X{k};",
+    "doc": "/// [`crate::{b}::X{k}`]",
+    "comment khối": "/* use crate::{b}::X{k}; */",
+    "chuỗi": 'const S{k}: &str = "crate::{b}::X";',
+    "cfg(test) mod": "#[cfg(test)] mod t{k} {{ use crate::{b}::X; }}",
+    "tệp test": None,  # tệp con `tests.rs` nạp bằng `#[cfg(test)] mod tests;`
+}
+
+
+class GraphGen:
+    """Một cây giả: module `m0..`, mỗi module có tệp gốc và tệp con `inner`, xếp vào ít nhất hai tầng; cạnh chỉ đi xuống
+    (nên là DAG). `edges` là TẬP CẠNH BIẾT TRƯỚC; `pairs` là mọi cặp (a, b) có đường a -> .. -> b trong nó."""
+
+    def __init__(self, seed):
+        self.rng = rng = random.Random(seed)
+        self.k = 0
+        self.modules = [f"m{i}" for i in range(rng.randint(6, 14))]
+        shuffled = rng.sample(self.modules, len(self.modules))
+        cuts = sorted(rng.sample(range(1, len(shuffled)), rng.randint(1, min(5, len(shuffled) - 1))))
+        self.layers = tuple(tuple(shuffled[i:j]) for i, j in zip([0] + cuts, cuts + [len(shuffled)]))
+        self.tier = {m: i for i, names in enumerate(self.layers) for m in names}
+        self.lines = {(m, f): [] for m in self.modules for f in ("root", "inner", "tests")}
+        self.edges = set()
+        self.forms = set()
+        density = rng.choice((0.0, 0.05, 0.2, 0.5))
+        for a in self.modules:
+            for b in self.modules:
+                if self.tier[b] < self.tier[a] and rng.random() < density:
+                    self.add(a, b)
+        if not self.edges:
+            self.add(rng.choice(self.layers[-1]), rng.choice(self.layers[rng.randrange(len(self.layers) - 1)]))
+        self.pairs = sorted((a, b) for a in self.modules for b in self.reach(a) if b != a)
+        assert self.pairs, "bộ sinh: không có cặp (a, b) nào"
+
+    def reach(self, a, reverse=False):
+        seen, todo = {a}, [a]
+        while todo:
+            v = todo.pop()
+            for x, y in self.edges:
+                x, y = (y, x) if reverse else (x, y)
+                if x == v and y not in seen:
+                    seen.add(y)
+                    todo.append(y)
+        return seen
+
+    def line(self, template, b, where):
+        self.k += 1
+        return template.format(b=b, k=self.k, up="super::" * (1 if where == "root" else 2))
+
+    def add(self, a, b):
+        """Viết cạnh `a -> b` bằng một dạng ngẫu nhiên; trả `(tệp, chỉ số dòng trong phần thân)`."""
+        form, where = self.rng.choice(sorted(FORMS)), self.rng.choice(("root", "inner"))
+        self.forms.add((form, where))
+        self.edges.add((a, b))
+        self.lines[a, where].append(self.line(FORMS[form], b, where))
+        return a, where, len(self.lines[a, where]) - 1
+
+    def add_harmless(self, a, b):
+        form = self.rng.choice(sorted(HARMLESS))
+        self.forms.add((form, "vô hại"))
+        if HARMLESS[form] is None:
+            self.lines[a, "tests"].append(self.line(FORMS["use"], b, "tests"))
+        else:
+            where = self.rng.choice(("root", "inner"))
+            self.lines[a, where].append(self.line(HARMLESS[form], b, where))
+
+    HEAD = ["mod inner;", "#[cfg(test)]", "mod tests;", "use crate::engine::geometry::Rect;"]
+
+    def files(self):
+        out = {"lib.rs": "".join(f"mod {m};\npub use {m}::Re_{m};\n" for m in self.modules) + "pub use macon_engine as engine;\n"}
+        for m in self.modules:
+            out[f"{m}.rs"] = "\n".join(self.HEAD + self.lines[m, "root"]) + "\n"
+            for f in ("inner", "tests"):
+                out[f"{m}/{f}.rs"] = "\n".join(self.lines[m, f]) + "\n"
+        return out
+
+    def place(self, at):
+        m, where, i = at
+        return f"{m}.rs:{i + 1 + len(self.HEAD)}" if where == "root" else f"{m}/{where}.rs:{i + 1}"
+
+
+def graph_discrepancies(checker, gen):
+    """Chỗ `checker` (module `check_boundaries` hoặc đột biến của nó) lệch oracle trên mẫu `gen`."""
+    bad = []
+
+    def run():
+        with tempfile.TemporaryDirectory() as d:
+            root = write_tree(d, gen.files())
+            strip = lambda errs: [e.replace(root.as_posix() + "/", "") for e in errs]
+            edges = {e for e in checker.module_edges(root) if e[1] in gen.tier}
+            return edges, strip(checker.check_module_cycles(root)), strip(checker.check_module_layers(root, gen.layers))
+
+    # Oracle 1: cây DAG theo tầng không có lỗi nào; đồ thị đọc được đúng bằng đồ thị đã viết.
+    edges, cycles, layers = run()
+    if edges != gen.edges:
+        bad.append(f"oracle 1: cạnh thiếu {sorted(gen.edges - edges)}, thừa {sorted(edges - gen.edges)}")
+    if cycles or layers:
+        bad.append(f"oracle 1: {(cycles + layers)[:2]}")
+    a, b = gen.rng.choice(gen.pairs)
+    # Oracle 3: cạnh ngược trong phần không phải mã production không đổi gì.
+    gen.add_harmless(b, a)
+    if run() != (edges, cycles, layers):
+        bad.append(f"oracle 3: cạnh ngược vô hại {b}->{a} làm đổi kết quả")
+    # Oracle 2: cạnh ngược b -> a khép đúng một SCC = Reach(a) giao CoReach(b) của DAG trước đột biến.
+    want = sorted(gen.reach(a) & gen.reach(b, reverse=True))
+    at = gen.place(gen.add(b, a))
+    _, cycles, layers = run()
+    heads = [e.split(": ", 1)[0] for e in cycles]
+    if heads != [f"vòng phụ thuộc giữa module {', '.join(want)}"]:
+        bad.append(f"oracle 2: SCC {heads}, cần {want}")
+    elif f"{b}->{a} ({at})" not in cycles[0]:
+        bad.append(f"oracle 2: thiếu {b}->{a} ({at}) trong {cycles[0]}")
+    up = f"module `{b}` (tầng {gen.tier[b]}) import `crate::{a}` (tầng {gen.tier[a]})"
+    if len(layers) != 1 or not layers[0].startswith(f"{at}: {up}"):
+        bad.append(f"oracle 2: tầng {layers}, cần đúng một lỗi {at}: {up}")
+    return bad
+
+
+DIAMOND = {"a.rs": "use crate::x::T;\nuse crate::y::T;\nuse crate::z::T;\n", "x.rs": "use crate::b::T;\n",
+           "y.rs": "use crate::b::T;\n", "b.rs": "use crate::a::T;\n", "w.rs": "use crate::b::T;\n", "z.rs": ""}
+
+
+def fixed_discrepancies(checker):
+    """Ca cố định mà mô hình ngẫu nhiên không sinh: hình thoi, hai SCC độc lập, cạnh cùng tầng."""
+    bad = []
+    with tempfile.TemporaryDirectory() as d:
+        heads = [e.split(": ", 1)[0] for e in checker.check_module_cycles(write_tree(d, DIAMOND))]
+        if heads != ["vòng phụ thuộc giữa module a, b, x, y"]:
+            bad.append(f"hình thoi: {heads}")
+    with tempfile.TemporaryDirectory() as d:
+        files = {"a.rs": "use crate::b::X;", "b.rs": "use crate::a::Y;", "c.rs": "use crate::d::X;", "d.rs": "use crate::c::Y;"}
+        if len(checker.check_module_cycles(write_tree(d, files))) != 2:
+            bad.append("hai SCC độc lập")
+    with tempfile.TemporaryDirectory() as d:
+        root = write_tree(d, {"lib.rs": "mod a;\nmod b;\n", "a.rs": "use crate::b::X;", "b.rs": ""})
+        if len(checker.check_module_layers(root, (("a", "b"),))) != 1:
+            bad.append("cạnh cùng tầng")
+    return bad
+
+
+CHECKER_SOURCE = Path(cb.__file__).read_text(encoding="utf-8")
+_EDGES = "    return rs.module_edges(rs.Crate(src), conservative=True)\n"
+_FILTERED = (
+    "    edges = rs.module_edges(rs.Crate(src), conservative=True)\n"
+    "    kept = {{k: [(p, n) for p, n in v if {keep}] for k, v in edges.items()}}\n"
+    "    return {{k: v for k, v in kept.items() if v}}\n"
+)
+CHECKER_MUTANTS = {
+    "bỏ cạnh `pub use`": (_EDGES, _FILTERED.format(keep='"pub use" not in Path(p).read_text(encoding="utf-8").split("\\n")[n - 1]')),
+    "bỏ tệp của module con": (_EDGES, _FILTERED.format(keep="Path(p).parent == Path(src)")),
+    "tính cả mã test": (_EDGES, _EDGES.replace("conservative=True", "conservative=True, include_tests=True")),
+    "cho phép cạnh cùng tầng": ("or tier[b] < tier[a]:", "or tier[b] <= tier[a]:"),
+    "đảo chiều tầng": ("or tier[b] < tier[a]:", "or tier[b] > tier[a]:"),
+    "bỏ SCC cuối": ("    return sorted(out)\n", "    return sorted(out)[:-1]\n"),
+    "chỉ báo SCC đầu": ("    return sorted(out)\n", "    return sorted(out)[:1]\n"),
+    "chỉ báo SCC hai module": ("            if len(comp) > 1:\n", "            if len(comp) == 2:\n"),
+    "không cập nhật low qua cạnh về nút đang mở": ("                low[v] = min(low[v], index[w])\n", "                pass\n"),
+}
+
+
+def checker_mutant(old, new):
+    """`check_boundaries` với đoạn `old` (phải có đúng một lần) thay bằng `new`."""
+    assert CHECKER_SOURCE.count(old) == 1, f"đoạn đột biến không còn khớp đúng một lần: {old!r}"
+    mod = types.ModuleType("check_boundaries_mutant")
+    mod.__file__ = cb.__file__
+    exec(compile(CHECKER_SOURCE.replace(old, new), "check_boundaries_mutant.py", "exec"), mod.__dict__)
+    return mod
+
+
+class GraphModel(unittest.TestCase):
+    """Hai hàm đồ thị khớp mô hình DAG ngẫu nhiên (seed cố định); mỗi đột biến của checker bị bắt."""
+
+    def test_checker_matches_the_random_dag_model(self):
+        forms = set()
+        for seed in SEEDS:
+            gen = GraphGen(seed)
+            self.assertEqual(graph_discrepancies(cb, gen), [], f"seed {seed}")
+            forms |= gen.forms
+        want = {(f, w) for f in FORMS for w in ("root", "inner")} | {(f, "vô hại") for f in HARMLESS}
+        self.assertEqual(want - forms, set())  # bộ sinh thật sự phủ mọi dạng
+
+    def test_fixed_shapes(self):
+        self.assertEqual(fixed_discrepancies(cb), [])
+
+    def test_each_mutant_of_the_checker_is_caught(self):
+        for name, edit in CHECKER_MUTANTS.items():
+            with self.subTest(mutant=name):
+                checker = checker_mutant(*edit)
+                caught = fixed_discrepancies(checker) or any(graph_discrepancies(checker, GraphGen(seed)) for seed in SEEDS)
+                self.assertTrue(caught, f"đột biến không bị bắt: {name}")
 
 
 if __name__ == "__main__":

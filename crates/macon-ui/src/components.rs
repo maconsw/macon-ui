@@ -11,7 +11,7 @@
 use crate::engine::geometry::Size;
 use crate::engine::input::{CursorIcon, Key as InputKey, NamedKey};
 use crate::id::Key;
-use crate::layouts::{Align, Insets, Justify, LayoutProps, Length};
+use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length};
 use crate::themes::ColorRole;
 use crate::widgets::canvas::Canvas;
 use crate::widgets::list::ListEntry;
@@ -20,22 +20,7 @@ use crate::widgets::tabs::TabBar;
 use crate::widgets::text_area::TextArea;
 use crate::widgets::text_input::TextInput;
 
-/// Experimental: Vai trò chữ (chọn kiểu chữ trong `Typography`, xem `Typography::style_for`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
-pub enum TextRole {
-    /// Chú thích.
-    Caption,
-    /// Nội dung (mặc định).
-    #[default]
-    Body,
-    /// Tiêu đề phần.
-    Title,
-    /// Tiêu đề lớn.
-    Headline,
-    /// Chữ đơn cách.
-    Mono,
-}
+pub use crate::themes::roles::TextRole;
 
 /// Experimental: Vai trò màu nền của một phần tử.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

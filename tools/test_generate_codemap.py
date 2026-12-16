@@ -122,6 +122,16 @@ class Render(unittest.TestCase):
         self.assertIn("- Re-export ở lib.rs: `Hidden`", section(out, "core"))
         self.assertIn("- Re-export ở lib.rs: `Error`", section(out, "error"))
 
+    def test_public_items_of_the_crate_root_are_listed(self):
+        lib = BASE[f"{SRC}/lib.rs"] + "pub use other_crate as engine;\npub(crate) use core::Engine;\n#[cfg(test)]\npub mod probe {}\n"
+        with tempfile.TemporaryDirectory() as d:
+            md, js = gc.render_all(make(d, {**BASE, f"{SRC}/lib.rs": lib}))
+        self.assertEqual([(a["kind"], a["name"], a["line"], a["class"]) for a in json.loads(js)["crate_api"]], [
+            ("mod", "api", 3, "production"), ("mod", "error", 7, "production"), ("mod", "probe", 11, "test-only"),
+            ("use", "Error", 6, "production"), ("use", "Hidden", 5, "production"), ("use", "engine", 8, "production"),
+        ])
+        self.assertIn("  - `pub use`: `Error` L6, `Hidden` L5, `engine` L8\n", section(md, "Gốc crate (`lib.rs`)"))
+
     def test_dependencies_follow_crate_paths_and_crate_root_reexports(self):
         out, _ = self.render({})
         # `crate::core::Engine` -> core; `crate::Error` là tên re-export ở lib.rs của module `error` -> error
@@ -805,9 +815,9 @@ class RealTree(unittest.TestCase):
 
     def test_ui_host_seam_lists_its_implementors(self):
         seam = next(s for s in self.model["seams"] if s["name"] == "UiHost")
-        self.assertEqual((seam["module"], seam["path"]), ("app", "src/app.rs"))
+        self.assertEqual((seam["module"], seam["path"]), ("host", "src/host.rs"))
         impls = {(i["type"], i["path"], i["class"]) for i in seam["implementors"]}
-        self.assertLessEqual({("Context", "src/app.rs", "production"), ("FakeHost", "src/testing/host.rs", "production")}, impls)
+        self.assertLessEqual({("Context", "src/host.rs", "production"), ("FakeHost", "src/testing/host.rs", "production")}, impls)
         self.assertTrue(seam["methods"])
 
     def test_every_integration_test_file_is_accounted_for(self):
@@ -1069,7 +1079,7 @@ class UiLayout(unittest.TestCase):
             self.assertNotIn("mục lệch: widgets::canvas", r.stdout)
 
     def test_new_keys_are_required_and_typed(self):
-        for path in (("widgets",), ("seams",), ("examples",), ("widgets", 0, "files", 0, "tests"), ("widgets", 2, "tests", "integration", 0, "match"),
+        for path in (("crate_api",), ("crate_api", 0, "name"), ("widgets",), ("seams",), ("examples",), ("widgets", 0, "files", 0, "tests"), ("widgets", 2, "tests", "integration", 0, "match"),
                      ("seams", 1, "implementors", 0, "class"), ("seams", 1, "methods", 0, "line"), ("examples", 0, "widgets")):
             with self.subTest(path=path):
                 data = json.loads(self.js)
