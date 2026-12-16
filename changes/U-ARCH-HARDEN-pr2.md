@@ -182,6 +182,9 @@ Tải lúc bắt đầu chờ gồm cả phần biên dịch A và B của chín
 `cargo doc` với `-D warnings`, `cargo test --workspace --locked` (1408 qua tới B7, 1409 từ B8; 0 hỏng, 21 `ignored`), ví dụ, `check_boundaries.py`,
 `generate_codemap.py --check`, 273 unittest của `tools`, `rustdoc_surface.py`.
 
+Ở `319566f` (mã của B9f cộng ghi chú này; `uarch2-g2-final`), `REMOTE_EXIT=0`: cùng chuỗi lệnh (1409 qua, 0 hỏng, 21 `ignored`), thêm 13
+unittest của `U-ARCH-HARDEN-pr1` và 5 của `U-ARCH-HARDEN-pr2`. Rustdoc cùng SHA-256 như trên.
+
 ### Chỗ lệch so với thiết kế
 
 - Số dòng trong bảng §5: `UiCx` ở `app.rs:63–90` (bảng: 174–199), `visible` ở `paint.rs:428–432` (bảng: 415–418) và các hàm vẽ sau nó
