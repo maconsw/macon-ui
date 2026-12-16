@@ -1348,7 +1348,7 @@ fn rects_in(list: &DisplayList, out: &mut Vec<RectPrimitive>) {
     for p in list.iter() {
         match p {
             Primitive::Clip(group) => rects_in(group.content(), out),
-            Primitive::Rect(r) => out.push(*r),
+            Primitive::Rect(r) => out.push(r.clone()),
             _ => {}
         }
     }

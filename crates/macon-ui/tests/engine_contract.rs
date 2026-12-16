@@ -175,13 +175,20 @@ fn rect_primitive_builders() {
     assert_eq!(plain.fill, Color::WHITE);
     assert_eq!(plain.corner_radius, 0.0);
     assert!(plain.border.is_none());
+    // Gradient và bóng (WP-GRAD, WP-SHADOW) chỉ có khi gọi `with_*`: `new` để trống. macon-ui không gọi các
+    // `with_*` đó, và `testing::dump_display_list` không in các trường này.
+    assert!(plain.paint.is_none());
+    assert!(plain.shadow.is_none());
+    assert!(plain.inner_shadow.is_none());
 
-    let styled = plain.rounded(6.0).bordered(2.0, Color::BLACK);
+    let styled = plain.clone().rounded(6.0).bordered(2.0, Color::BLACK);
     assert_eq!(styled.corner_radius, 6.0);
     let border = styled.border.expect("có viền");
     assert_eq!(border.width, 2.0);
     assert_eq!(border.color, Color::BLACK);
-    // `RectPrimitive` là `Copy`: giá trị gốc không đổi.
+    assert!(styled.paint.is_none() && styled.shadow.is_none() && styled.inner_shadow.is_none());
+    // `RectPrimitive` là `Clone` (không còn `Copy` từ WP-GRAD): hàm dựng nhận giá trị, bản gốc đã clone
+    // không đổi.
     assert!(plain.border.is_none());
 }
 
@@ -192,21 +199,30 @@ fn rect_primitive_effective_values_are_clamped() {
     assert_eq!(base.effective_corner_radius(), 0.0);
     assert_eq!(base.effective_border_width(), 0.0, "không viền thì 0");
 
-    assert_eq!(base.rounded(3.0).effective_corner_radius(), 3.0);
-    assert_eq!(base.rounded(100.0).effective_corner_radius(), 5.0);
-    assert_eq!(base.rounded(-4.0).effective_corner_radius(), 0.0);
-    assert_eq!(base.rounded(f32::NAN).effective_corner_radius(), 0.0);
+    assert_eq!(base.clone().rounded(3.0).effective_corner_radius(), 3.0);
+    assert_eq!(base.clone().rounded(100.0).effective_corner_radius(), 5.0);
+    assert_eq!(base.clone().rounded(-4.0).effective_corner_radius(), 0.0);
+    assert_eq!(
+        base.clone().rounded(f32::NAN).effective_corner_radius(),
+        0.0
+    );
 
     assert_eq!(
-        base.bordered(2.0, Color::BLACK).effective_border_width(),
+        base.clone()
+            .bordered(2.0, Color::BLACK)
+            .effective_border_width(),
         2.0
     );
     assert_eq!(
-        base.bordered(100.0, Color::BLACK).effective_border_width(),
+        base.clone()
+            .bordered(100.0, Color::BLACK)
+            .effective_border_width(),
         5.0
     );
     assert_eq!(
-        base.bordered(-1.0, Color::BLACK).effective_border_width(),
+        base.clone()
+            .bordered(-1.0, Color::BLACK)
+            .effective_border_width(),
         0.0
     );
 }

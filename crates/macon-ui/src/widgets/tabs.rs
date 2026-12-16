@@ -1115,7 +1115,7 @@ pub(crate) fn paint_icon(painter: &mut Painter<'_>, icon: Icon, rect: Rect, colo
     );
     for primitive in out.iter() {
         match primitive {
-            Primitive::Rect(r) => painter.rect(*r),
+            Primitive::Rect(r) => painter.rect(r.clone()),
             Primitive::Text(t) => painter.text(t.clone()),
             _ => {}
         }
