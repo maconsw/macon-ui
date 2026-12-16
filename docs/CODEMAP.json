@@ -1067,7 +1067,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 327,
+          "line": 329,
           "name": "Element",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1075,7 +1075,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 313,
+          "line": 315,
           "name": "InteractionProps",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1083,7 +1083,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 191,
+          "line": 193,
           "name": "KeyCapture",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1091,7 +1091,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 77,
+          "line": 79,
           "name": "StyleProps",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1099,7 +1099,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 47,
+          "line": 49,
           "name": "BorderRole",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1107,7 +1107,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 105,
+          "line": 107,
           "name": "ElementKind",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1115,7 +1115,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 28,
+          "line": 30,
           "name": "SurfaceRole",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1123,7 +1123,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 60,
+          "line": 62,
           "name": "Tone",
           "path": "src/components.rs",
           "vis": "pub"
@@ -1151,17 +1151,31 @@
           "doc": "Component library: Text, Button, Input, Checkbox, ScrollView... Layout cấp cao dựng trên layout của engine (Split, Dock, Responsive...). Typed style API, design tokens (màu, typography, spacing, radius). Theme Light/Dark. Bộ icon.",
           "path": "src/components.rs",
           "tests": 10
+        },
+        {
+          "class": "production",
+          "declared": true,
+          "doc": "Kiểu mô tả của các widget là dữ liệu của [`ElementKind`](crate::components::ElementKind): struct, builder và phương thức thuần trên mô tả. Đo, vẽ, hit-test và xử lý sự kiện ở `crate::widgets::<tên>`, nơi cũng re-export kiểu mô tả ở đường dẫn công khai của nó.",
+          "path": "src/components/kinds.rs",
+          "tests": 0
+        },
+        {
+          "class": "production",
+          "declared": true,
+          "doc": "[`Placement`]: vị trí nội dung của `Modal`, dữ liệu của `ElementKind::Modal`. Đường dẫn công khai là `macon_ui::widgets::modal::Placement`.",
+          "path": "src/components/kinds/modal.rs",
+          "tests": 0
         }
       ],
       "methods": [
         {
           "class": "production",
           "impl": "inherent",
-          "line": 159,
+          "line": 161,
           "methods": [
             {
               "class": "production",
-              "line": 161,
+              "line": 163,
               "name": "tag",
               "vis": "pub"
             }
@@ -1173,47 +1187,47 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 206,
+          "line": 208,
           "methods": [
             {
               "class": "production",
-              "line": 229,
+              "line": 231,
               "name": "with_tab",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 236,
+              "line": 238,
               "name": "with_escape",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 243,
+              "line": 245,
               "name": "with_arrows",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 250,
+              "line": 252,
               "name": "with_enter",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 257,
+              "line": 259,
               "name": "with_page_keys",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 264,
+              "line": 266,
               "name": "with_home_end",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 271,
+              "line": 273,
               "name": "holds",
               "vis": "pub"
             }
@@ -1225,227 +1239,227 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 338,
+          "line": 340,
           "methods": [
             {
               "class": "production",
-              "line": 340,
+              "line": 342,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 360,
+              "line": 362,
               "name": "label",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 365,
+              "line": 367,
               "name": "button",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 375,
+              "line": 377,
               "name": "panel",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 382,
+              "line": 384,
               "name": "row",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 387,
+              "line": 389,
               "name": "column",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 392,
+              "line": 394,
               "name": "stack",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 408,
+              "line": 410,
               "name": "scroll_view",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 414,
+              "line": 416,
               "name": "with_key",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 421,
+              "line": 423,
               "name": "with_child",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 427,
+              "line": 429,
               "name": "key",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 432,
+              "line": 434,
               "name": "kind",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 437,
+              "line": 439,
               "name": "tag",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 442,
+              "line": 444,
               "name": "children",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 448,
+              "line": 450,
               "name": "width",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 455,
+              "line": 457,
               "name": "height",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 465,
+              "line": 467,
               "name": "fill",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 474,
+              "line": 476,
               "name": "padding",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 482,
+              "line": 484,
               "name": "gap",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 489,
+              "line": 491,
               "name": "align",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 496,
+              "line": 498,
               "name": "justify",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 503,
+              "line": 505,
               "name": "min_size",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 510,
+              "line": 512,
               "name": "max_size",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 523,
+              "line": 525,
               "name": "layout_props",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 538,
+              "line": 540,
               "name": "focusable",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 545,
+              "line": 547,
               "name": "key_capture",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 553,
+              "line": 555,
               "name": "cursor_icon",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 559,
+              "line": 561,
               "name": "interaction_props",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 599,
+              "line": 601,
               "name": "text_role",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 606,
+              "line": 608,
               "name": "color",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 613,
+              "line": 615,
               "name": "surface",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 620,
+              "line": 622,
               "name": "border",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 627,
+              "line": 629,
               "name": "radius",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 634,
+              "line": 636,
               "name": "tone",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 641,
+              "line": 643,
               "name": "wrap",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 649,
+              "line": 651,
               "name": "disabled",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 662,
+              "line": 664,
               "name": "style_props",
               "vis": "pub"
             }
@@ -7448,41 +7462,41 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 111,
+          "line": 98,
           "methods": [
             {
               "class": "production",
-              "line": 113,
+              "line": 100,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 126,
+              "line": 113,
               "name": "on_dismiss",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 133,
+              "line": 120,
               "name": "placement",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 141,
+              "line": 128,
               "name": "width",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 148,
+              "line": 135,
               "name": "scrim",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 161,
+              "line": 148,
               "name": "initial_focus",
               "vis": "pub"
             }
@@ -7494,11 +7508,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 167,
+          "line": 154,
           "methods": [
             {
               "class": "production",
-              "line": 170,
+              "line": 157,
               "name": "modal",
               "vis": "pub"
             }
@@ -9326,15 +9340,15 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 102,
+          "line": 89,
           "name": "Modal",
           "path": "src/widgets/modal.rs",
           "vis": "pub"
         },
         {
           "class": "production",
-          "kind": "enum",
-          "line": 86,
+          "kind": "use",
+          "line": 83,
           "name": "Placement",
           "path": "src/widgets/modal.rs",
           "vis": "pub"
@@ -9354,41 +9368,41 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 111,
+          "line": 98,
           "methods": [
             {
               "class": "production",
-              "line": 113,
+              "line": 100,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 126,
+              "line": 113,
               "name": "on_dismiss",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 133,
+              "line": 120,
               "name": "placement",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 141,
+              "line": 128,
               "name": "width",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 148,
+              "line": 135,
               "name": "scrim",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 161,
+              "line": 148,
               "name": "initial_focus",
               "vis": "pub"
             }
@@ -9400,11 +9414,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 167,
+          "line": 154,
           "methods": [
             {
               "class": "production",
-              "line": 170,
+              "line": 157,
               "name": "modal",
               "vis": "pub"
             }

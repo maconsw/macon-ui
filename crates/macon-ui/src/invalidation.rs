@@ -196,12 +196,12 @@
 //! Cặp **không đổi** của nhãn, nút và vùng chứa đi lối tắt (`unchanged_common`): cùng các phép so, cùng bậc chi phí, nhưng
 //! không dựng dữ kiện loại cho từng bên. Cặp có thay đổi trả thêm phần lối tắt đã so trước khi thấy khác.
 
+use crate::components::kinds::modal::Placement;
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
 use crate::layout_types::LayoutProps;
 use crate::runtime::WidgetState;
 use crate::widgets::canvas::Canvas;
 use crate::widgets::list::{ListEntry, ListHeader, ListItem};
-use crate::widgets::modal::Placement;
 use crate::widgets::tabs::{Tab, TabBar};
 use crate::widgets::text_area::TextArea;
 use crate::widgets::text_input::TextInput;

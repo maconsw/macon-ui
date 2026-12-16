@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 24 module cấp cao, 46 tệp nguồn, 10 widget, 7 seam (trait), 427 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 24 module cấp cao, 48 tệp nguồn, 10 widget, 7 seam (trait), 427 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -218,15 +218,18 @@ Không thiếu `//!` trong các tệp được kiểm.
 
 - Hiển thị: `pub mod`
 - Trách nhiệm: Component library: Text, Button, Input, Checkbox, ScrollView... Layout cấp cao dựng trên layout của engine (Split, Dock, Responsive...). Typed style API, design tokens (màu, typography, spacing, radius). Theme Light/Dark. Bộ icon.
-- Tệp: `src/components.rs`
+- Tệp:
+  - `src/components.rs` [10 test]: (gốc module, mô tả ở trên)
+  - `src/components/kinds.rs`: Kiểu mô tả của các widget là dữ liệu của [`ElementKind`](crate::components::ElementKind): struct, builder và phương thức thuần trên mô tả. Đo, vẽ, hit-test và xử lý sự kiện ở `crate::widgets::<tên>`, nơi cũng re-export kiểu mô tả ở đường dẫn công khai của nó.
+  - `src/components/kinds/modal.rs`: [`Placement`]: vị trí nội dung của `Modal`, dữ liệu của `ElementKind::Modal`. Đường dẫn công khai là `macon_ui::widgets::modal::Placement`.
 - API (mục `pub` cấp tệp gốc `src/components.rs`):
-  - struct: `Element` L327, `InteractionProps` L313, `KeyCapture` L191, `StyleProps` L77
-  - enum: `BorderRole` L47, `ElementKind` L105, `SurfaceRole` L28, `Tone` L60
+  - struct: `Element` L329, `InteractionProps` L315, `KeyCapture` L193, `StyleProps` L79
+  - enum: `BorderRole` L49, `ElementKind` L107, `SurfaceRole` L30, `Tone` L62
   - `pub use`: `TextRole` L23
 - Phương thức (`impl Type`):
-  - `ElementKind` (`src/components.rs:159`): `tag` L161
-  - `KeyCapture` (`src/components.rs:206`): `with_tab` L229, `with_escape` L236, `with_arrows` L243, `with_enter` L250, `with_page_keys` L257, `with_home_end` L264, `holds` L271
-  - `Element` (`src/components.rs:338`): `new` L340, `label` L360, `button` L365, `panel` L375, `row` L382, `column` L387, `stack` L392, `scroll_view` L408, `with_key` L414, `with_child` L421, `key` L427, `kind` L432, `tag` L437, `children` L442, `width` L448, `height` L455, `fill` L465, `padding` L474, `gap` L482, `align` L489, `justify` L496, `min_size` L503, `max_size` L510, `layout_props` L523, `focusable` L538, `key_capture` L545, `cursor_icon` L553, `interaction_props` L559, `text_role` L599, `color` L606, `surface` L613, `border` L620, `radius` L627, `tone` L634, `wrap` L641, `disabled` L649, `style_props` L662
+  - `ElementKind` (`src/components.rs:161`): `tag` L163
+  - `KeyCapture` (`src/components.rs:208`): `with_tab` L231, `with_escape` L238, `with_arrows` L245, `with_enter` L252, `with_page_keys` L259, `with_home_end` L266, `holds` L273
+  - `Element` (`src/components.rs:340`): `new` L342, `label` L362, `button` L367, `panel` L377, `row` L384, `column` L389, `stack` L394, `scroll_view` L410, `with_key` L416, `with_child` L423, `key` L429, `kind` L434, `tag` L439, `children` L444, `width` L450, `height` L457, `fill` L467, `padding` L476, `gap` L484, `align` L491, `justify` L498, `min_size` L505, `max_size` L512, `layout_props` L525, `focusable` L540, `key_capture` L547, `cursor_icon` L555, `interaction_props` L561, `text_role` L601, `color` L608, `surface` L615, `border` L622, `radius` L629, `tone` L636, `wrap` L643, `disabled` L651, `style_props` L664
 - Phụ thuộc: `id`, `layout_types`, `themes`, `widgets`
 - Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `painter`, `runtime`, `widgets`
 - Test đơn vị trong module (`#[test]`): 10
@@ -870,8 +873,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ListView` (`src/widgets/list.rs:255`): `new` L257, `flat` L262, `sections` L267
   - `ListEntry` (`src/widgets/list.rs:302`): `key` L304
   - `Element` (`src/widgets/list.rs:312`): `list` L317
-  - `Modal` (`src/widgets/modal.rs:111`): `new` L113, `on_dismiss` L126, `placement` L133, `width` L141, `scrim` L148, `initial_focus` L161
-  - `Element` (`src/widgets/modal.rs:167`): `modal` L170
+  - `Modal` (`src/widgets/modal.rs:98`): `new` L100, `on_dismiss` L113, `placement` L120, `width` L128, `scrim` L135, `initial_focus` L148
+  - `Element` (`src/widgets/modal.rs:154`): `modal` L157
   - `StatusBadge` (`src/widgets/tabs.rs:114`): `new` L116, `text` L127
   - `Tab` (`src/widgets/tabs.rs:150`): `new` L152, `status` L164, `closable` L171
   - `TabBar` (`src/widgets/tabs.rs:189`): `new` L191, `selected` L204, `tab_width` L215, `tabs` L222, `selected_key` L228, `selected_index` L236, `close_visible` L246, `strip` L254
@@ -1006,11 +1009,11 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Modal`: lớp phủ bẫy focus (hộp xác nhận, bảng lệnh). U-OVERLAY.
 - Tệp: `src/widgets/modal.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/modal.rs`):
-  - struct: `Modal` L102
-  - enum: `Placement` L86
+  - struct: `Modal` L89
+  - `pub use`: `Placement` L83
 - Phương thức (`impl Type`):
-  - `Modal` (`src/widgets/modal.rs:111`): `new` L113, `on_dismiss` L126, `placement` L133, `width` L141, `scrim` L148, `initial_focus` L161
-  - `Element` (`src/widgets/modal.rs:167`): `modal` L170
+  - `Modal` (`src/widgets/modal.rs:98`): `new` L100, `on_dismiss` L113, `placement` L120, `width` L128, `scrim` L135, `initial_focus` L148
+  - `Element` (`src/widgets/modal.rs:154`): `modal` L157
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `modal.rs` (theo tên; 64 test)
