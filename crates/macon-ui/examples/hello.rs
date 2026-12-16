@@ -2,10 +2,9 @@
 //!
 //! Chạy: `cargo run -p macon-ui --example hello`.
 //!
-//! `view()` dưới đây mô tả cây **dự kiến**: một panel có hai nhãn và một nút. U5 chỉ cung cấp vòng đời
-//! (dựng view, tính layout, present khung, hẹn giờ, harness test); việc **vẽ** widget thuộc U4, nên hiện
-//! [`paint`](macon_ui::paint::paint) chỉ vẽ nền theo theme và cửa sổ chưa hiện nhãn hay nút. Nút cũng chưa
-//! bấm được (U6). Ví dụ này kiểm vòng lặp: đổi cỡ cửa sổ không giật, đứng yên không tốn CPU.
+//! `view()` dưới đây dựng một panel có hai nhãn và một nút; [`paint`](macon_ui::paint::paint) vẽ cả ba theo
+//! theme. Bấm nút (chuột, hoặc Enter/Space khi nút có focus) tăng số lần bấm hiện ở nhãn thứ hai. Ví dụ này còn
+//! kiểm vòng lặp: đổi cỡ cửa sổ không giật, đứng yên không tốn CPU.
 
 use macon_ui::app::run;
 use macon_ui::components::Element;
