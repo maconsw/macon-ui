@@ -939,7 +939,8 @@ mod tests {
         clone.retire(&[id()]);
         clone.put(&life(1), key(), DisplayList::new());
         clone.resized(&life(1), Size::new(5.0, 5.0), 1.0);
-        clone.ime_changed(&life(1), rect(1.0, 1.0, 1.0, 1.0));
+        let area = rect(1.0, 1.0, 1.0, 1.0);
+        clone.ime_delivered(&life(1), area);
         assert_eq!(
             store.hit(&life(1), &key()),
             Some(red()),
@@ -949,7 +950,14 @@ mod tests {
             store.resized(&life(1), Size::new(5.0, 5.0), 1.0).is_some(),
             "cỡ báo ở bản clone không thuộc bản gốc"
         );
-        assert!(store.ime_changed(&life(1), rect(1.0, 1.0, 1.0, 1.0)));
+        assert!(
+            !clone.ime_changed(&life(1), area),
+            "bản clone nhớ vùng IME đã giao"
+        );
+        assert!(
+            store.ime_changed(&life(1), area),
+            "vùng IME giao ở bản clone không thuộc bản gốc"
+        );
         assert_eq!(clone.hit(&life(1), &key()), Some(DisplayList::new()));
     }
 
