@@ -204,7 +204,7 @@ use crate::components::kinds::text_area::TextArea;
 use crate::components::kinds::text_input::TextInput;
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
 use crate::layout_types::LayoutProps;
-use crate::runtime::WidgetState;
+use crate::widget_state::WidgetState;
 use core::fmt;
 use core::ops::{BitOr, BitOrAssign};
 

@@ -27,6 +27,7 @@ pub mod styles;
 pub mod testing;
 pub mod text_edit;
 pub mod themes;
+mod widget_state;
 pub mod widgets;
 
 // TODO: thay bằng `prelude` chọn lọc khi có API thật; hiện re-export cả engine để ứng dụng chỉ cần một dependency.

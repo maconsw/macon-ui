@@ -124,7 +124,7 @@
     {
       "class": "production",
       "kind": "mod",
-      "line": 30,
+      "line": 31,
       "name": "widgets",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -132,7 +132,7 @@
     {
       "class": "production",
       "kind": "use",
-      "line": 33,
+      "line": 34,
       "name": "engine",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -3345,6 +3345,7 @@
         "retained",
         "runtime",
         "testing",
+        "widget_state",
         "widgets"
       ],
       "visibility": "pub"
@@ -3371,7 +3372,7 @@
       "depends_on": [
         "components",
         "layout_types",
-        "runtime"
+        "widget_state"
       ],
       "doc": "Hợp đồng Invalidation của retained UI (experimental; ADR 0017 QĐ-1, QĐ-2, QĐ-3 phần quy tắc, QĐ-6).",
       "files": [
@@ -4988,7 +4989,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 318,
+          "line": 283,
           "name": "KeyPress",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -4996,7 +4997,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 404,
+          "line": 369,
           "name": "ReconcileReport",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -5004,7 +5005,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 69,
+          "line": 71,
           "name": "ResolvedWidget",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -5012,23 +5013,15 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 475,
+          "line": 440,
           "name": "UiRuntime",
           "path": "src/runtime.rs",
           "vis": "pub"
         },
         {
           "class": "production",
-          "kind": "struct",
-          "line": 274,
-          "name": "WidgetState",
-          "path": "src/runtime.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
           "kind": "enum",
-          "line": 308,
+          "line": 273,
           "name": "EventFlow",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -5036,7 +5029,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 45,
+          "line": 47,
           "name": "ReconcileError",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -5044,7 +5037,7 @@
         {
           "class": "production",
           "kind": "trait",
-          "line": 347,
+          "line": 312,
           "name": "Ui",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -5052,8 +5045,16 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 83,
+          "line": 85,
           "name": "resolve_ids",
+          "path": "src/runtime.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 37,
+          "name": "WidgetState",
           "path": "src/runtime.rs",
           "vis": "pub"
         }
@@ -5068,6 +5069,7 @@
         "retained",
         "text_edit",
         "themes",
+        "widget_state",
         "widgets"
       ],
       "doc": "Lõi runtime của UI (experimental).",
@@ -5091,11 +5093,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 327,
+          "line": 292,
           "methods": [
             {
               "class": "production",
-              "line": 329,
+              "line": 294,
               "name": "new",
               "vis": "pub"
             }
@@ -5107,77 +5109,77 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 538,
+          "line": 503,
           "methods": [
             {
               "class": "production",
-              "line": 540,
+              "line": 505,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 551,
+              "line": 516,
               "name": "reconcile",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1042,
+              "line": 1007,
               "name": "len",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1047,
+              "line": 1012,
               "name": "is_empty",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1052,
+              "line": 1017,
               "name": "contains",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1057,
+              "line": 1022,
               "name": "state",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1062,
+              "line": 1027,
               "name": "state_mut",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1067,
+              "line": 1032,
               "name": "capture",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1072,
+              "line": 1037,
               "name": "capture_mut",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1102,
+              "line": 1067,
               "name": "focused",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1107,
+              "line": 1072,
               "name": "hovered",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1156,
+              "line": 1121,
               "name": "scroll_offset",
               "vis": "pub"
             }
@@ -5189,11 +5191,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 55,
+          "line": 57,
           "methods": [
             {
               "class": "production",
-              "line": 56,
+              "line": 58,
               "name": "fmt",
               "vis": ""
             }
@@ -5205,7 +5207,7 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 65,
+          "line": 67,
           "methods": [],
           "path": "src/runtime.rs",
           "trait": "std::error::Error",
@@ -5214,11 +5216,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 194,
+          "line": 196,
           "methods": [
             {
               "class": "production",
-              "line": 197,
+              "line": 199,
               "name": "next",
               "vis": ""
             }
@@ -5460,7 +5462,6 @@
       "used_by": [
         "app",
         "dispatch",
-        "invalidation",
         "layouts",
         "paint",
         "testing",
@@ -6941,6 +6942,7 @@
         "components",
         "dispatch",
         "runtime",
+        "widget_state",
         "widgets"
       ],
       "visibility": "pub"
@@ -7441,6 +7443,119 @@
       "api": [
         {
           "class": "production",
+          "kind": "struct",
+          "line": 81,
+          "name": "AreaCaret",
+          "path": "src/widget_state.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "struct",
+          "line": 49,
+          "name": "RevealKey",
+          "path": "src/widget_state.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "struct",
+          "line": 16,
+          "name": "WidgetState",
+          "path": "src/widget_state.rs",
+          "vis": "pub"
+        }
+      ],
+      "depends_on": [
+        "id",
+        "text_edit"
+      ],
+      "doc": "State mà [`UiRuntime`](crate::runtime::UiRuntime) giữ giữa các khung, theo widget hay cho cả cửa sổ: kiểu dữ liệu cùng các luật thuần trên chính dữ liệu đó. `runtime` giữ và ghi qua setter của nó; `widgets` và `dispatch` đọc khi vẽ và xử lý sự kiện. Module này không biết ai dùng nó.",
+      "files": [
+        {
+          "class": "production",
+          "declared": true,
+          "doc": "State mà [`UiRuntime`](crate::runtime::UiRuntime) giữ giữa các khung, theo widget hay cho cả cửa sổ: kiểu dữ liệu cùng các luật thuần trên chính dữ liệu đó. `runtime` giữ và ghi qua setter của nó; `widgets` và `dispatch` đọc khi vẽ và xử lý sự kiện. Module này không biết ai dùng nó.",
+          "path": "src/widget_state.rs",
+          "tests": 0
+        }
+      ],
+      "methods": [
+        {
+          "class": "production",
+          "impl": "inherent",
+          "line": 56,
+          "methods": [
+            {
+              "class": "production",
+              "line": 57,
+              "name": "of",
+              "vis": "pub(crate)"
+            }
+          ],
+          "path": "src/widget_state.rs",
+          "trait": null,
+          "type": "RevealKey"
+        },
+        {
+          "class": "production",
+          "impl": "inherent",
+          "line": 88,
+          "methods": [
+            {
+              "class": "production",
+              "line": 90,
+              "name": "goal",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 95,
+              "name": "upstream",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 100,
+              "name": "with_revealed",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "test-only",
+              "line": 107,
+              "name": "with_goal_for_test",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "test-only",
+              "line": 114,
+              "name": "with_revealed_for_test",
+              "vis": "pub(crate)"
+            }
+          ],
+          "path": "src/widget_state.rs",
+          "trait": null,
+          "type": "AreaCaret"
+        }
+      ],
+      "name": "widget_state",
+      "reexported_at_crate_root": [],
+      "root": "src/widget_state.rs",
+      "tests": {
+        "integration": [],
+        "unit": 0
+      },
+      "used_by": [
+        "invalidation",
+        "runtime",
+        "widgets"
+      ],
+      "visibility": "private"
+    },
+    {
+      "api": [
+        {
+          "class": "production",
           "kind": "mod",
           "line": 57,
           "name": "button",
@@ -7529,7 +7644,8 @@
         "painter",
         "runtime",
         "text_edit",
-        "themes"
+        "themes",
+        "widget_state"
       ],
       "doc": "Các widget cụ thể và \"điểm nối\" để thêm widget mới ít xung đột nhất khi nhiều WP chạy song song.",
       "files": [
@@ -7995,11 +8111,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 93,
+          "line": 95,
           "methods": [
             {
               "class": "production",
-              "line": 97,
+              "line": 99,
               "name": "text_area",
               "vis": "pub"
             }
@@ -8645,30 +8761,30 @@
           "type": "Doc"
         }
       ],
-      "line": 347,
+      "line": 312,
       "methods": [
         {
-          "line": 352,
+          "line": 317,
           "name": "update"
         },
         {
-          "line": 355,
+          "line": 320,
           "name": "view"
         },
         {
-          "line": 358,
+          "line": 323,
           "name": "theme"
         },
         {
-          "line": 363,
+          "line": 328,
           "name": "on_message"
         },
         {
-          "line": 379,
+          "line": 344,
           "name": "on_key"
         },
         {
-          "line": 395,
+          "line": 360,
           "name": "on_platform_event"
         }
       ],
@@ -9777,8 +9893,8 @@
       "api": [
         {
           "class": "production",
-          "kind": "struct",
-          "line": 140,
+          "kind": "use",
+          "line": 89,
           "name": "AreaCaret",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -9786,7 +9902,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 86,
+          "line": 87,
           "name": "DEFAULT_MAX_BYTES",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -9794,7 +9910,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 86,
+          "line": 87,
           "name": "DEFAULT_MAX_ROWS",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -9802,7 +9918,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 86,
+          "line": 87,
           "name": "DEFAULT_MIN_ROWS",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -9810,7 +9926,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 86,
+          "line": 87,
           "name": "TextArea",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -9818,7 +9934,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 86,
+          "line": 87,
           "name": "Wrap",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -9845,11 +9961,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 93,
+          "line": 95,
           "methods": [
             {
               "class": "production",
-              "line": 97,
+              "line": 99,
               "name": "text_area",
               "vis": "pub"
             }

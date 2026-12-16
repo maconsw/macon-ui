@@ -34,6 +34,8 @@ use crate::widgets::scroll::{PendingScroll, ScrollIntent};
 use std::collections::HashSet;
 use std::fmt;
 
+pub use crate::widget_state::WidgetState;
+
 pub(crate) mod cx;
 
 /// Tag của canvas ([`Element::tag`] của `ElementKind::Canvas`): nút có painter đọc focus của cửa sổ (`seal_frame_bits`).
@@ -263,43 +265,6 @@ impl<'e, Msg> OldElements<'e, Msg> {
             Self::Indexed(all) => all.len() == expected,
         }
     }
-}
-
-/// Experimental: State riêng của widget do runtime giữ theo `WidgetId` (không nằm trong `Element`).
-///
-/// Có `scroll_offset`, hover/press/focus (U6), vùng con đang hover (U-TABS), state soạn thảo và độ lệch cuộn ngang của ô
-/// nhập văn bản (U8b).
-#[derive(Debug, Clone, PartialEq, Default)]
-#[non_exhaustive]
-pub struct WidgetState {
-    /// Độ lệch cuộn (dp) của `ScrollView`; với `TabBar` là độ lệch cuộn ngang của dải tab.
-    pub scroll_offset: f32,
-    /// Con trỏ đang ở trên widget.
-    pub hovered: bool,
-    /// Widget đang bị nhấn.
-    pub pressed: bool,
-    /// Widget đang giữ focus bàn phím (cùng giá trị với [`UiRuntime::focused`]).
-    pub focused: bool,
-    /// Vùng con đang được con trỏ trỏ tới, khi widget đang hover: với `TabBar` là chỉ số tab dưới con trỏ (lớp
-    /// hover và nút đóng của tab đó). `None` khi không hover, khi con trỏ ở chỗ không phải tab (nút cuộn) và với
-    /// mọi widget không có vùng con.
-    pub hover_part: Option<usize>,
-    /// State soạn thảo (chuỗi, con trỏ, vùng chọn, preedit) của `TextInput`; `None` với mọi widget khác. Chuỗi được đồng
-    /// bộ với `value` của cây mỗi lần `view` được dựng lại (xem [`crate::widgets::text_input`]).
-    pub edit: Option<crate::text_edit::TextEditState>,
-    /// Độ lệch cuộn ngang (dp) của chữ trong `TextInput` ở lần vẽ cuối (giữ con trỏ trong vùng nhìn); 0 với widget khác.
-    pub text_scroll_x: f32,
-    /// Hàng hoạt động của `list` (khoá của hàng, có thể là tiêu đề nhóm): hàng mà bàn phím đang trỏ tới và vòng focus vẽ
-    /// quanh. Tách khỏi mục **chọn** (`ListItem::selected`, do app giữ). Giá trị đã chốt luôn trỏ vào một hàng đang có
-    /// (`dispatch::settle_active`); `None` với widget không phải danh sách hoặc danh sách rỗng. Chỉ `set_active_item` đổi
-    /// nó (H5).
-    pub active_item: Option<Key>,
-    /// Độ lệch cuộn dọc (dp) của chữ trong `TextArea` ở lần vẽ cuối (giữ con trỏ trong vùng nhìn khi con trỏ đổi, con lăn
-    /// đổi nó); 0 với widget khác. Giá trị không hữu hạn hay âm được coi là 0 khi dựng khung.
-    pub text_scroll_y: f32,
-    /// Trạng thái con trỏ riêng của `TextArea` (cột mong muốn, phía chỗ ngắt mềm, lần đưa con trỏ vào tầm nhìn; xem
-    /// [`crate::widgets::text_area::AreaCaret`]); mặc định với widget khác.
-    pub area_caret: crate::widgets::text_area::AreaCaret,
 }
 
 /// Experimental: Kết quả của [`Ui::on_platform_event`].
@@ -1285,7 +1250,7 @@ impl UiRuntime {
     pub(crate) fn set_area_caret(
         &mut self,
         id: &WidgetId,
-        caret: crate::widgets::text_area::AreaCaret,
+        caret: crate::widget_state::AreaCaret,
     ) -> bool {
         let Some(&node) = self.index.get(id) else {
             return false;

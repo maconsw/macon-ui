@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 24 module cấp cao, 53 tệp nguồn, 10 widget, 7 seam (trait), 427 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 25 module cấp cao, 54 tệp nguồn, 10 widget, 7 seam (trait), 427 `#[test]` trong `src/`, 44 tệp test tích hợp (937 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -70,6 +70,7 @@ Sinh cùng lúc và từ cùng mô hình dữ liệu với tệp này; khoá s�
 - [`testing`](#testing): `pub mod`
 - [`text_edit`](#text_edit): `pub mod`
 - [`themes`](#themes): `pub mod`
+- [`widget_state`](#widget_state): `mod` (nội bộ)
 - [`widgets`](#widgets): `pub mod`
 - [`widgets::button`](#widgetsbutton): widget, `pub mod`
 - [`widgets::canvas`](#widgetscanvas): widget, `pub mod`
@@ -92,8 +93,8 @@ Không thiếu `//!` trong các tệp được kiểm.
 ## Gốc crate (`lib.rs`)
 
 - API (mục `pub` cấp tệp gốc `src/lib.rs`):
-  - mod: `app` L5, `callback` L6, `capture` L7, `components` L8, `icons` L11, `id` L12, `invalidation` L13, `layouts` L18, `paint` L19, `runtime` L24, `shortcuts` L25, `styles` L26, `testing` L27, `text_edit` L28, `themes` L29, `widgets` L30
-  - `pub use`: `engine` L33
+  - mod: `app` L5, `callback` L6, `capture` L7, `components` L8, `icons` L11, `id` L12, `invalidation` L13, `layouts` L18, `paint` L19, `runtime` L24, `shortcuts` L25, `styles` L26, `testing` L27, `text_edit` L28, `themes` L29, `widgets` L31
+  - `pub use`: `engine` L34
 
 ## Seam
 
@@ -112,8 +113,8 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `TextMeasure` (`host`, `src/host.rs:20`, `pub`)
   - `fn`: `measure` L22
   - Cài đặt: `HostMeasure` (`src/app.rs:423`), `Context` (`src/host.rs:133`), `UiHost + '_` (`src/host.rs:141`), `TextSystem` (`src/host.rs:147`), `FixedAdvanceMeasure` (`src/layouts.rs:96`), `FakeHost` (`src/testing/host.rs:218`)
-- `Ui` (`runtime`, `src/runtime.rs:347`, `pub`)
-  - `fn`: `update` L352, `view` L355, `theme` L358, `on_message` L363, `on_key` L379, `on_platform_event` L395
+- `Ui` (`runtime`, `src/runtime.rs:312`, `pub`)
+  - `fn`: `update` L317, `view` L320, `theme` L323, `on_message` L328, `on_key` L344, `on_platform_event` L360
   - Cài đặt: `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:417`) (test-only), `Flaky` (`src/invalidation_model.rs:1854`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2326`) (test-only), `Field` (`src/invalidation_model.rs:2404`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2514`) (test-only), `Note` (`src/invalidation_model.rs:2644`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:363`) (test-only)
 - `UiHost` (`host`, `src/host.rs:45`, `pub`)
   - `fn`: `measure_text` L47, `request_redraw` L49, `request_redraw_after` L51, `set_timer_after` L53, `cancel_timer` L61, `set_redraw_mode` L63, `draw` L65, `set_cursor` L67, `set_ime_cursor_area` L70, `proxy` L72, `exit` L74, `text_generation` L81, `caret_metrics` L89
@@ -370,7 +371,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `From<String> for Key` (`src/id.rs:31`): `from`
   - `fmt::Display for WidgetId` (`src/id.rs:122`): `fmt`
 - Phụ thuộc: (không module nào trong crate)
-- Được dùng bởi: `app`, `capture`, `components`, `dispatch`, `keyboard`, `layouts`, `paint`, `painter`, `retained`, `runtime`, `testing`, `widgets`
+- Được dùng bởi: `app`, `capture`, `components`, `dispatch`, `keyboard`, `layouts`, `paint`, `painter`, `retained`, `runtime`, `testing`, `widget_state`, `widgets`
 - Test đơn vị trong module (`#[test]`): 8
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
@@ -419,7 +420,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `BitOr for Invalidation` (`src/invalidation.rs:256`): `bitor`
   - `BitOrAssign for Invalidation` (`src/invalidation.rs:264`): `bitor_assign`
   - `fmt::Debug for Invalidation` (`src/invalidation.rs:270`): `fmt`
-- Phụ thuộc: `components`, `layout_types`, `runtime`
+- Phụ thuộc: `components`, `layout_types`, `widget_state`
 - Được dùng bởi: `app`, `runtime`
 - Test đơn vị trong module (`#[test]`): 22
 - Test tích hợp (`tests/`):
@@ -617,20 +618,21 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/runtime.rs` [38 test]: (gốc module, mô tả ở trên)
   - `src/runtime/cx.rs`: Định nghĩa [`UiCx`]: ngữ cảnh mà trait [`Ui`](crate::runtime::Ui) nhận trong chữ ký, nên kiểu khai báo ở đây; các phương thức của nó cài ở `crate::app` (chúng gọi `dispatch`). `runtime` không gọi phương thức nào của nó.
 - API (mục `pub` cấp tệp gốc `src/runtime.rs`):
-  - struct: `KeyPress` L318, `ReconcileReport` L404, `ResolvedWidget` L69, `UiRuntime` L475, `WidgetState` L274
-  - enum: `EventFlow` L308, `ReconcileError` L45
-  - trait: `Ui` L347
-  - fn: `resolve_ids` L83
+  - struct: `KeyPress` L283, `ReconcileReport` L369, `ResolvedWidget` L71, `UiRuntime` L440
+  - enum: `EventFlow` L273, `ReconcileError` L47
+  - trait: `Ui` L312
+  - fn: `resolve_ids` L85
+  - `pub use`: `WidgetState` L37
 - Phương thức (`impl Type`):
-  - `KeyPress` (`src/runtime.rs:327`): `new` L329
-  - `UiRuntime` (`src/runtime.rs:538`): `new` L540, `reconcile` L551, `len` L1042, `is_empty` L1047, `contains` L1052, `state` L1057, `state_mut` L1062, `capture` L1067, `capture_mut` L1072, `focused` L1102, `hovered` L1107, `scroll_offset` L1156
+  - `KeyPress` (`src/runtime.rs:292`): `new` L294
+  - `UiRuntime` (`src/runtime.rs:503`): `new` L505, `reconcile` L516, `len` L1007, `is_empty` L1012, `contains` L1017, `state` L1022, `state_mut` L1027, `capture` L1032, `capture_mut` L1037, `focused` L1067, `hovered` L1072, `scroll_offset` L1121
 - `impl Trait for Type`:
-  - `fmt::Display for ReconcileError` (`src/runtime.rs:55`): `fmt`
-  - `std::error::Error for ReconcileError` (`src/runtime.rs:65`): (không có `fn`)
-  - `Iterator for Preorder` (`src/runtime.rs:194`): `next`
+  - `fmt::Display for ReconcileError` (`src/runtime.rs:57`): `fmt`
+  - `std::error::Error for ReconcileError` (`src/runtime.rs:67`): (không có `fn`)
+  - `Iterator for Preorder` (`src/runtime.rs:196`): `next`
   - `fmt::Debug for UiCx` (`src/runtime/cx.rs:35`): `fmt`
-- Phụ thuộc: `capture`, `components`, `host`, `id`, `invalidation`, `keyboard`, `retained`, `text_edit`, `themes`, `widgets`
-- Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `testing`, `widgets`
+- Phụ thuộc: `capture`, `components`, `host`, `id`, `invalidation`, `keyboard`, `retained`, `text_edit`, `themes`, `widget_state`, `widgets`
+- Được dùng bởi: `app`, `dispatch`, `layouts`, `paint`, `testing`, `widgets`
 - Test đơn vị trong module (`#[test]`): 38
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
@@ -803,7 +805,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Preedit` (`src/text_edit.rs:44`): `new` L46
   - `TextEditState` (`src/text_edit.rs:157`): `new` L160, `multiline` L186, `is_multiline` L202, `with_max_bytes` L210, `max_bytes` L218, `with_max_len` L224, `max_len` L232, `text` L237, `caret` L242, `selection` L247, `selected_text` L252, `preedit` L257, `display` L267, `set_text` L292, `apply` L308
 - Phụ thuộc: (không module nào trong crate)
-- Được dùng bởi: `components`, `dispatch`, `runtime`, `widgets`
+- Được dùng bởi: `components`, `dispatch`, `runtime`, `widget_state`, `widgets`
 - Test đơn vị trong module (`#[test]`): 15
 - Test tích hợp (`tests/`):
   - `text_edit.rs` (theo tên; 65 test)
@@ -859,6 +861,21 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
 
+## widget_state
+
+- Hiển thị: `mod` (nội bộ)
+- Trách nhiệm: State mà [`UiRuntime`](crate::runtime::UiRuntime) giữ giữa các khung, theo widget hay cho cả cửa sổ: kiểu dữ liệu cùng các luật thuần trên chính dữ liệu đó. `runtime` giữ và ghi qua setter của nó; `widgets` và `dispatch` đọc khi vẽ và xử lý sự kiện. Module này không biết ai dùng nó.
+- Tệp: `src/widget_state.rs`
+- API (mục `pub` cấp tệp gốc `src/widget_state.rs`):
+  - struct: `AreaCaret` L81, `RevealKey` L49, `WidgetState` L16
+- Phương thức (`impl Type`):
+  - `RevealKey` (`src/widget_state.rs:56`): `of` L57
+  - `AreaCaret` (`src/widget_state.rs:88`): `goal` L90, `upstream` L95, `with_revealed` L100, `with_goal_for_test` L107 (test-only), `with_revealed_for_test` L114 (test-only)
+- Phụ thuộc: `id`, `text_edit`
+- Được dùng bởi: `invalidation`, `runtime`, `widgets`
+- Test đơn vị trong module (`#[test]`): 0
+- Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
+
 ## widgets
 
 - Hiển thị: `pub mod`
@@ -892,7 +909,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/widgets/tabs.rs:120`): `tab_bar` L123
   - `TabBar` (`src/widgets/tabs.rs:181`): `hit_test` L186, `click` L204, `key` L228, `wheel` L254
   - `TabStrip` (`src/widgets/tabs.rs:398`): `compute` L405, `bar` L468, `strip_rect` L473, `tab_width` L478, `scroll` L483, `max_scroll` L488, `overflow` L493, `has_scroll_buttons` L499, `count` L504, `clamp_scroll` L510, `can_scroll_prev` L519, `can_scroll_next` L524, `prev_button` L530, `next_button` L541, `tab_rect` L570, `tab_at` L587, `close_rect` L619, `visible_range` L636, `reveal` L657
-  - `Element` (`src/widgets/text_area.rs:93`): `text_area` L97
+  - `Element` (`src/widgets/text_area.rs:95`): `text_area` L99
   - `Element` (`src/widgets/text_input.rs:98`): `text_input` L104
 - `impl Trait for Type`:
   - `ClickTimers for RetiredTimers` (`src/widgets/canvas.rs:300`): `cancel`, `arm`
@@ -905,7 +922,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:293`): `caret_positions`
   - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:421`): `caret_positions`
   - `Default for CaretBlink` (`src/widgets/text_input.rs:1260`): `default`
-- Phụ thuộc: `components`, `host`, `icons`, `id`, `layouts`, `painter`, `runtime`, `text_edit`, `themes`
+- Phụ thuộc: `components`, `host`, `icons`, `id`, `layouts`, `painter`, `runtime`, `text_edit`, `themes`, `widget_state`
 - Được dùng bởi: `app`, `dispatch`, `paint`, `runtime`, `testing`
 - Test đơn vị trong module (`#[test]`): 103
 - Test tích hợp (`tests/`):
@@ -1084,10 +1101,9 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/text_area.rs`: (gốc module, mô tả ở trên)
   - `src/widgets/text_area/tests.rs` (test-only) [10 test]: (test đơn vị)
 - API (mục `pub` cấp tệp gốc `src/widgets/text_area.rs`):
-  - struct: `AreaCaret` L140
-  - `pub use`: `DEFAULT_MAX_BYTES` L86, `DEFAULT_MAX_ROWS` L86, `DEFAULT_MIN_ROWS` L86, `TextArea` L86, `Wrap` L86
+  - `pub use`: `AreaCaret` L89, `DEFAULT_MAX_BYTES` L87, `DEFAULT_MAX_ROWS` L87, `DEFAULT_MIN_ROWS` L87, `TextArea` L87, `Wrap` L87
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/text_area.rs:93`): `text_area` L97
+  - `Element` (`src/widgets/text_area.rs:95`): `text_area` L99
 - Test đơn vị trong module (`#[test]`): 10
 - Test tích hợp (`tests/`):
   - `text_area.rs` (theo tên; 53 test)
