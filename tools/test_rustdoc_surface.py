@@ -163,9 +163,33 @@ class Strict(Fixture):
                 self.edit(ROLE, lambda html: html.replace(old, new))
                 self.assert_format_error(ROLE)
 
+    def test_one_unread_signature_among_many_is_an_error(self):
+        h3, h4 = 'h3 class="code-header"', 'h4 class="code-header"'
+        for page, tag, after in (
+            (APP, h4, 'id="method.click_count"'), (APP, h4, 'id="method.runtime"'), (APP, h3, 'id="impl-Send-for'),
+            (ROLE, h4, 'id="method.clone_from"'), (ROLE, h3, 'id="variant.Body"'), (ROLE, h3, 'id="impl-Copy-for'),
+        ):
+            with self.subTest(after=after):
+                shutil.copytree(DATA / "base" / "macon_ui", self.root, dirs_exist_ok=True)
+
+                def rename(html):
+                    at = html.index(tag, html.index(after))
+                    return html[:at] + tag.replace("code-header", "code-head") + html[at + len(tag):]
+
+                self.edit(page, rename)
+                self.assert_format_error(after.split('"')[1])
+
+    def test_a_signature_outside_a_known_item_is_an_error(self):
+        self.edit(APP, lambda html: html.replace('<section id="method.runtime" class="method">', '<div id="method.runtime" class="method">')
+                  .replace("UiRuntime</a></h4></section>", "UiRuntime</a></h4></div>"))
+        self.assert_format_error(APP)
+
     def test_a_module_page_whose_item_list_is_not_recognised_is_an_error(self):
-        self.edit("index.html", lambda html: html.replace("item-table", "item-list"))
-        self.assert_format_error("index.html")
+        for count in (-1, 1):  # mọi danh sách; chỉ danh sách đầu ("Re-exports")
+            with self.subTest(count=count):
+                shutil.copytree(DATA / "base" / "macon_ui", self.root, dirs_exist_ok=True)
+                self.edit("index.html", lambda html: html.replace("item-table", "item-list", count))
+                self.assert_format_error("index.html")
 
     def test_an_empty_folder_is_an_error(self):
         shutil.rmtree(self.root)

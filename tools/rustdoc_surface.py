@@ -17,6 +17,9 @@ Giới hạn: so văn bản, nên kiểu hiện bằng tên cuối (hai kiểu t
 `macro_rules!` không export và mục `#[doc(hidden)]`.
 
 Dùng:  python tools/rustdoc_surface.py target/doc/macon_ui
+Mỗi mục của trang (`<section>` của một khối `impl`, biến thể, phương thức, hằng, kiểu liên kết) phải cho đúng một header hay chữ
+ký, và mỗi danh sách của trang module phải đọc được: thiếu hoặc thừa một cái là lỗi, không phải dòng bị bỏ.
+
 In các dòng giữa `API-SURFACE-BEGIN` và `API-SURFACE-END`, rồi `API-SURFACE-SHA256=<băm của các dòng>`. Lưu khối đó và
 `diff` với bản trước. Thoát 0; 2 nếu không thấy trang nào hoặc HTML không có cấu trúc đã biết (rustdoc đổi bản: phải xem
 lại bộ đọc, không được coi là "không lệch").
@@ -54,6 +57,8 @@ class _Page(HTMLParser):
         self.skip = None  # [thẻ, độ sâu] của phần tử đang bỏ
         self.in_table = False
         self.sections = 0  # số tiêu đề mục của rustdoc (`Structs`, `Re-exports`...)
+        self.tables = 0  # số danh sách `item-table`
+        self.items = []  # `<section>` đang mở: [id, số header/chữ ký đã đọc]
 
     def handle_starttag(self, tag, attrs):
         classes = (dict(attrs).get("class") or "").split()
@@ -72,12 +77,23 @@ class _Page(HTMLParser):
             self.sections += "section-header" in classes
         elif tag == "dl":
             self.in_table = "item-table" in classes
+            self.tables += self.in_table
+        elif tag == "section":
+            self.items.append([dict(attrs).get("id") or "", 0])
         elif tag == "pre" and "item-decl" in classes:
             self._start(tag, "decl")
         elif tag in ("h3", "h4") and "code-header" in classes:
+            if not self.items or self._is_frame(self.items[-1][0]):
+                raise FormatError(f"`code-header` ngoài mọi mục ở dòng {self.getpos()[0]}")
+            self.items[-1][1] += 1
             self._start(tag, "header" if tag == "h3" else "member")
         elif (tag == "dt" and self.in_table) or (tag == "li" and self.all_items):
             self._start(tag, "item")
+
+    @staticmethod
+    def _is_frame(section_id):
+        """`<section>` là khung trang (phần chính, thanh bên), không phải một mục."""
+        return section_id == "main-content" or section_id.startswith("rustdoc-")
 
     def _start(self, tag, kind):
         self.capture, self.text = (tag, kind), []
@@ -90,6 +106,10 @@ class _Page(HTMLParser):
                     self.skip = None
             return
         if not self.capture:
+            if tag == "section" and self.items:
+                name, count = self.items.pop()
+                if count != 1 and not self._is_frame(name):
+                    raise FormatError(f"mục `{name}` có {count} `code-header`, cần đúng một (dòng {self.getpos()[0]})")
             return
         if tag != self.capture[0]:
             if tag == "div":
@@ -118,9 +138,12 @@ def page_lines(name, html):
     """Các dòng của trang `name` (đường dẫn tương đối, dùng `/`)."""
     base = name.rsplit("/", 1)[-1]
     page = _Page(all_items=base == "all.html")
-    page.feed(html)
-    page.close()
-    if page.capture or page.skip:
+    try:
+        page.feed(html)
+        page.close()
+    except FormatError as e:
+        raise FormatError(f"{name}: {e}") from None
+    if page.capture or page.skip or page.items:
         raise FormatError(f"{name}: khối chưa đóng")
     decls = sum(line[0] == "decl" for line in page.lines)
     if base not in NOT_ITEM_PAGES and decls != 1:
@@ -131,6 +154,8 @@ def page_lines(name, html):
     items = sum(line[0] == "mục" for line in page.lines)
     if base in NOT_ITEM_PAGES and not items and (page.all_items or page.sections):  # module rỗng không có mục nào
         raise FormatError(f"{name}: không thấy danh sách mục")
+    if base == "index.html" and page.tables != page.sections:
+        raise FormatError(f"{name}: {page.sections} tiêu đề mục nhưng {page.tables} danh sách `item-table`")
     return [name] + [" | ".join((name,) + line) for line in page.lines]
 
 
