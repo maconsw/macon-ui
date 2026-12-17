@@ -222,7 +222,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 758,
+          "line": 762,
           "name": "UiApp",
           "path": "src/app.rs",
           "vis": "pub"
@@ -246,7 +246,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 2048,
+          "line": 2052,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -415,101 +415,101 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 849,
+          "line": 853,
           "methods": [
             {
               "class": "production",
-              "line": 855,
+              "line": 859,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 896,
+              "line": 900,
               "name": "with_draw",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 905,
+              "line": 909,
               "name": "with_focus_escape",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 911,
+              "line": 915,
               "name": "app",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 917,
+              "line": 921,
               "name": "app_mut",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 946,
+              "line": 950,
               "name": "into_app",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 951,
+              "line": 955,
               "name": "runtime",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 956,
+              "line": 960,
               "name": "layout",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 962,
+              "line": 966,
               "name": "click_count",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 970,
+              "line": 974,
               "name": "interactive_ids",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 982,
+              "line": 986,
               "name": "view_count",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 988,
+              "line": 992,
               "name": "frame_stats",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1035,
+              "line": 1039,
               "name": "last_error",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1043,
+              "line": 1047,
               "name": "settle_error",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1049,
+              "line": 1053,
               "name": "handle",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1367,
+              "line": 1371,
               "name": "post",
               "vis": "pub"
             }
@@ -655,11 +655,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 835,
+          "line": 839,
           "methods": [
             {
               "class": "production",
-              "line": 836,
+              "line": 840,
               "name": "fmt",
               "vis": ""
             }
@@ -671,11 +671,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 2036,
+          "line": 2040,
           "methods": [
             {
               "class": "production",
-              "line": 2040,
+              "line": 2044,
               "name": "event",
               "vis": ""
             }

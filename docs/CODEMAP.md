@@ -132,13 +132,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/app.rs` [7 test]: (gốc module, mô tả ở trên)
   - `src/app/timer_model.rs` (test-only) [2 test]: Mô hình ngẫu nhiên của hẹn giờ nội bộ (Codex u8b-r9 #1): đóng lớp lỗi "huỷ hẹn nội bộ không được xác nhận rồi `Timer` của nó lọt tới app" bằng **một** mô hình tham chiếu, thay vì từng ví dụ.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
-  - struct: `UiApp` L758, `UiFrameStats` L311
+  - struct: `UiApp` L762, `UiFrameStats` L311
   - enum: `UiError` L236
-  - fn: `run` L2048
+  - fn: `run` L2052
   - `pub use`: `UiCx` L64, `UiHost` L63
 - Phương thức (`impl Type`):
   - `UiCx` (`src/app.rs:70`): `request_redraw` L73, `request_redraw_after` L80, `set_timer_after` L86, `cancel_timer` L91, `invalidate` L96, `proxy` L101, `exit` L106, `scale_factor` L111, `viewport` L116, `focused` L124, `event_target` L134, `focus` L155, `focus_next` L177, `focus_prev` L182, `scroll_into_view` L206, `blur` L214, `set_ime_cursor_area` L223
-  - `UiApp` (`src/app.rs:849`): `new` L855, `with_draw` L896, `with_focus_escape` L905, `app` L911, `app_mut` L917, `into_app` L946, `runtime` L951, `layout` L956, `click_count` L962, `interactive_ids` L970, `view_count` L982, `frame_stats` L988, `last_error` L1035, `settle_error` L1043, `handle` L1049, `post` L1367
+  - `UiApp` (`src/app.rs:853`): `new` L859, `with_draw` L900, `with_focus_escape` L909, `app` L915, `app_mut` L921, `into_app` L950, `runtime` L955, `layout` L960, `click_count` L966, `interactive_ids` L974, `view_count` L986, `frame_stats` L992, `last_error` L1039, `settle_error` L1047, `handle` L1053, `post` L1371
 - `impl Trait for Type`:
   - `fmt::Display for UiError` (`src/app.rs:254`): `fmt`
   - `std::error::Error for UiError` (`src/app.rs:270`): `source`
@@ -148,8 +148,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `From<VirtualListError> for UiError` (`src/app.rs:300`): `from`
   - `TextMeasure for HostMeasure` (`src/app.rs:458`): `measure`
   - `list::RowHost for HostRows` (`src/app.rs:492`): `caret_stops`, `text_width`
-  - `fmt::Debug for UiApp` (`src/app.rs:835`): `fmt`
-  - `App for UiApp` (`src/app.rs:2036`): `event`
+  - `fmt::Debug for UiApp` (`src/app.rs:839`): `fmt`
+  - `App for UiApp` (`src/app.rs:2040`): `event`
 - Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
 - Test đơn vị trong module (`#[test]`): 9
