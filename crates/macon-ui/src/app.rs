@@ -312,18 +312,24 @@ pub struct UiFrameStats {
     /// Số lần `Ui::view` chạy trong khung (0 hoặc 1).
     pub view_calls: u64,
     /// Số lần dựng lại **thành công** (`view → reconcile → layout` đã chốt) trong khung (0 hoặc 1). Dựng lỗi (trùng
-    /// khoá, viewport hỏng) có `view_calls = 1` nhưng `rebuilds = 0`.
+    /// khoá, viewport hỏng) có `view_calls = 1` nhưng `rebuilds = 0`. Lần áp thứ hai của danh sách ảo lỗi (E3, xem
+    /// [`UiApp::last_error`]) vẫn là 1: khung được chốt trên lần áp đầu.
     pub rebuilds: u64,
-    /// Số widget của cây mới mà `reconcile` đã áp (0 khi không dựng lại hoặc dựng lỗi). Cộng qua các lần áp của khung
-    /// (`applies`), kể cả lần áp mà danh sách ảo cần ở khung chỉ cuộn; ba trường kế cũng vậy.
+    /// Số widget của cây mà `reconcile` đã áp, cộng qua **mọi lần áp** của khung (`applies`): lần áp của dựng lại, và
+    /// lần áp mà danh sách ảo cần để dựng hàng mới, kể cả ở khung chỉ cuộn không gọi `view` (kéo con trượt xa: `applies`
+    /// 1, `view_calls` 0, trường này bằng số widget của cây đã mở rộng). 0 khi khung không áp lần nào: chỉ vẽ lại, chỉ
+    /// layout lại mà hàng đang có còn phủ vùng nhìn, hay lỗi trước khi áp (E1, E2). Ba trường kế cũng đếm theo lần áp như
+    /// vậy.
     pub nodes_reconciled: u64,
-    /// Số nút **cấp mới** trong khung: mỗi widget mới xuất hiện hoặc bị đặt lại (đổi loại, hoặc tổ tiên đổi loại) là
-    /// một. Cây không đổi thì bằng 0 (runtime không bị sao chép, widget còn lại giữ nút của nó).
+    /// Số nút **cấp mới** trong các lần áp của khung: mỗi widget mới xuất hiện hoặc bị đặt lại (đổi loại, hoặc tổ tiên đổi
+    /// loại) là một, kể cả hàng danh sách ảo mới vào dải được dựng. Cây không đổi thì bằng 0 (runtime không bị sao chép,
+    /// widget còn lại giữ nút của nó).
     pub node_allocs: u64,
-    /// Số nút **giữ đời** mà lần dựng lại đã so phần tử cũ với phần tử mới để sinh bit invalidation (ADR 0017 QĐ-2). Nút
-    /// mới hay bị đặt lại không được so (chúng nhận `STRUCTURE | LAYOUT | PAINT`). 0 khi không dựng lại hoặc dựng lỗi.
+    /// Số nút **giữ đời** mà các lần áp của khung đã so phần tử cũ với phần tử mới để sinh bit invalidation (ADR 0017
+    /// QĐ-2). Nút mới hay bị đặt lại không được so (chúng nhận `STRUCTURE | LAYOUT | PAINT`). 0 khi khung không áp lần nào.
     pub nodes_classified: u64,
-    /// Số đời nút kết thúc trong khung: widget bị gỡ, cộng widget bị đặt lại (đời cũ của nó). 0 khi không dựng lại.
+    /// Số đời nút kết thúc trong các lần áp của khung: widget bị gỡ (kể cả hàng danh sách ảo rời dải được dựng khi cuộn),
+    /// cộng widget bị đặt lại (đời cũ của nó). 0 khi khung không áp lần nào.
     pub nodes_removed: u64,
     /// Số nút của cây mang từng bit invalidation trong khung (chốt ngay trước khi vẽ). Nguồn bit: lần dựng lại của khung;
     /// và, so với lần vẽ thành công gần nhất:
@@ -737,7 +743,9 @@ struct Committed {
 ///   dựng từ closure `row` của nó);
 /// - `RedrawRequested` dựng lại (`view`, `reconcile`, `layout`) khi có đánh dấu, luôn `paint` và, khi
 ///   [`with_draw`](Self::with_draw) là `true` (mặc định), `draw` đúng một lần. Nếu dựng lỗi, khung giữ cây, layout và state runtime (kể cả capture) của khung tốt cuối (hoặc rỗng) và lỗi nằm ở
-///   [`UiApp::last_error`]. Lỗi vẽ (`UiError::Paint`) chỉ sống tới khung vẽ thành công kế tiếp;
+///   [`UiApp::last_error`]. Ngoại lệ duy nhất (E3): khi lần áp **thứ hai** mà danh sách ảo cần sau bước cuộn vào tầm nhìn bị
+///   từ chối, khung không giữ khung tốt trước mà được **chốt** trên lần áp đầu của chính nó (xem
+///   [`last_error`](Self::last_error)). Lỗi vẽ (`UiError::Paint`) chỉ sống tới khung vẽ thành công kế tiếp;
 /// - đầu mỗi `handle`, `UiApp` đọc [`UiHost::text_generation`] một lần: giá trị khác lần đọc trước (font hoặc họ generic
 ///   của engine đã đổi) thì đánh dấu dựng lại và xin một khung, rồi đưa thế hệ chữ vào [`PaintInput::text_generation`]
 ///   (hàng K6 của khoá bộ nhớ đệm canvas). Chỉ đọc ở đây nên một lần đổi font được thấy **ở lần `handle` kế tiếp**
@@ -1013,6 +1021,17 @@ where
     /// `Layout`) giữ nguyên tới lần dựng khung thành công kế tiếp (trong lúc đó khung vẽ cây dự phòng): dựng lại `view`,
     /// hoặc chỉ layout lại cây dự phòng khi độ lệch cuộn đổi (U7); khung không dựng gì (chỉ đổi hover) không xoá nó. Lỗi
     /// vẽ (`Paint`) mất ngay khi một khung vẽ thành công, kể cả khung không dựng lại `view` (ví dụ chỉ đổi hover).
+    ///
+    /// Lỗi của danh sách ảo ([`crate::widgets::virtual_list`]: khoá trùng giữa các hàng vừa dựng, `UiError::Reconcile`, hay
+    /// `key_of` lệch `row`, [`UiError::VirtualList`]) là lỗi dựng khung như trên, với ba trường hợp:
+    /// - E1, E2: các hàng bị từ chối khi được kiểm trước lần áp đầu, ở khung dựng lại (E1) hay khung chỉ cuộn (E2): không lần
+    ///   áp nào chạy, khung giữ cây, layout, chỉ mục input và runtime của khung tốt trước, như mọi lỗi dựng.
+    /// - E3: lần áp đầu đã thành công, rồi sau layout và bước cuộn vào tầm nhìn (End, kéo con trượt, `scroll_into_view`) danh
+    ///   sách cần dựng thêm hàng và lần áp **thứ hai** bị từ chối. Khung **được chốt** trên lần áp đầu: cây đã mở rộng của lần
+    ///   đó, layout đầu và chỉ mục của nó; độ lệch cuộn mà bước cuộn vừa ghi được trả về độ lệch của layout đó, và yêu cầu cuộn
+    ///   bị bỏ. Lỗi vẫn nằm ở đây dù khung đã chốt (khung dựng lại gặp E3 vẫn tính vào [`UiFrameStats::rebuilds`]), và hàng
+    ///   thấy được nằm ngoài dải của lần áp đầu để trống. Khung kế tiếp chạy theo đường thường: cần lại dải có lỗi thì lỗi
+    ///   E1/E2, không thì xoá lỗi.
     pub fn last_error(&self) -> Option<&UiError> {
         self.last_error.as_ref()
     }
