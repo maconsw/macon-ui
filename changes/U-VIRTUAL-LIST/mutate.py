@@ -49,8 +49,8 @@ MUTANTS = {
         ("layouts.rs", "first + (i - p - 1)", "first * 0 + (i - p - 1)"),
     ]),
     "V5": ("chiều cao danh sách = số hàng có node × chiều cao", [
-        ("layouts.rs", "Some(grid) => Size::new(0.0, grid.extent()),", "Some(grid) => Size::new(0.0, children[i].len() as f32 * grid.height),"),
-        ("layouts.rs", "            Some(grid) => grid.extent(),\n", "            Some(grid) => children[i].len() as f32 * grid.height,\n"),
+        ("layouts.rs", "Mode::Rows => Size::new(0.0, grid_at(&grids, i).extent()),", "Mode::Rows => Size::new(0.0, children[i].len() as f32 * grid_at(&grids, i).height),"),
+        ("layouts.rs", "            Mode::Rows => grid_at(&grids, i).extent(),\n", "            Mode::Rows => children[i].len() as f32 * grid_at(&grids, i).height,\n"),
         ("layouts.rs", "extent[i] = Size::new(contents[i].size.width, grid.extent());", "extent[i] = Size::new(contents[i].size.width, children[i].len() as f32 * grid.height);"),
     ]),
     "V6": ("hộp của hàng hoạt động không có node = cả danh sách", [

@@ -410,6 +410,8 @@ enum Mode {
     Horizontal,
     /// Chồng lớp (`Stack`; con của nhãn/nút cũng xếp kiểu này).
     Overlay,
+    /// Lưới hàng (`VirtualList`): cỡ và chỗ của các con do lưới quyết, không do chính chúng.
+    Rows,
 }
 
 /// Đặc tính layout của một loại phần tử: nơi duy nhất mà widget mới phải khai báo (quy tắc điểm nối).
@@ -436,8 +438,6 @@ struct KindLayout<'a> {
     scrolls: bool,
     /// Số dòng chữ của lá (`TextArea`): chiều cao tối thiểu = số dòng × chiều cao dòng của kiểu chữ + đệm dọc.
     rows: Option<usize>,
-    /// Lưới hàng của danh sách ảo: cỡ và chỗ của các con do lưới quyết, không do chính chúng.
-    grid: Option<RowGrid>,
 }
 
 /// Đặc tính layout của `kind`.
@@ -455,7 +455,6 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         contains: false,
         scrolls: false,
         rows: None,
-        grid: None,
     };
     match kind {
         ElementKind::Label { text } => KindLayout {
@@ -522,9 +521,8 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             ..base
         },
         // Cao `số hàng × chiều cao hàng`, không phụ thuộc con: các con chỉ là vài hàng quanh vùng nhìn.
-        ElementKind::VirtualList(list) => KindLayout {
-            mode: Mode::Vertical,
-            grid: Some(RowGrid::of(list, theme.controls.min_target)),
+        ElementKind::VirtualList(_) => KindLayout {
+            mode: Mode::Rows,
             ..base
         },
         // Lá cao theo số đoạn của chữ hiển thị kẹp vào `[min_rows, max_rows]` (`TextArea::layout_rows`); chữ không làm ô
@@ -568,8 +566,6 @@ struct Item<'a> {
     clips: bool,
     contains: bool,
     scrolls: bool,
-    /// Lưới hàng (chỉ danh sách ảo).
-    grid: Option<RowGrid>,
 }
 
 fn zero() -> Size {
@@ -617,8 +613,14 @@ fn combine(mode: Mode, kids: impl Iterator<Item = Size>, gap: f32) -> Size {
     match mode {
         Mode::Vertical => Size::new(max_w, sum_h + gaps),
         Mode::Horizontal => Size::new(sum_w + gaps, max_h),
-        Mode::Overlay => Size::new(max_w, max_h),
+        Mode::Overlay | Mode::Rows => Size::new(max_w, max_h),
     }
+}
+
+/// Lưới của danh sách ảo ở nút `at` (`grids`: theo thứ tự nút; mọi nút [`Mode::Rows`] có mặt).
+fn grid_at(grids: &[(usize, RowGrid)], at: usize) -> RowGrid {
+    let found = grids.binary_search_by_key(&at, |&(node, _)| node);
+    grids[found.expect("mọi danh sách ảo có lưới")].1
 }
 
 /// Một con trên trục chính.
@@ -965,9 +967,15 @@ pub(crate) fn layout_resolved<Msg>(
             children[p].push(i);
         }
     }
+    // Lưới hàng để riêng: gần như mọi cây có không hay một danh sách ảo, nên nút thường không mang gì cho nó.
+    let mut grids: Vec<(usize, RowGrid)> = Vec::new();
     let items: Vec<Item<'_>> = flat
         .iter()
-        .map(|&(element, _, _)| {
+        .enumerate()
+        .map(|(i, &(element, _, _))| {
+            if let ElementKind::VirtualList(list) = element.kind() {
+                grids.push((i, RowGrid::of(list, theme.controls.min_target)));
+            }
             let k = kind_layout(element.kind(), theme);
             let props = element.layout_props();
             let text_style = theme.typography.style_for(element.style_props().text);
@@ -988,7 +996,6 @@ pub(crate) fn layout_resolved<Msg>(
                 clips: k.clips,
                 contains: k.contains,
                 scrolls: k.scrolls,
-                grid: k.grid,
             }
         })
         .collect();
@@ -1008,9 +1015,9 @@ pub(crate) fn layout_resolved<Msg>(
             }
             None => zero(),
         };
-        let kids = match it.grid {
-            Some(grid) => Size::new(0.0, grid.extent()),
-            None => combine(it.mode, children[i].iter().map(|&c| nat[c]), gap_of(i)),
+        let kids = match it.mode {
+            Mode::Rows => Size::new(0.0, grid_at(&grids, i).extent()),
+            mode => combine(mode, children[i].iter().map(|&c| nat[c]), gap_of(i)),
         };
         measured[i] = Size::new(
             text.width.max(kids.width) + it.pad.horizontal(),
@@ -1048,7 +1055,7 @@ pub(crate) fn layout_resolved<Msg>(
                     w[c] = size;
                 }
             }
-            Mode::Vertical | Mode::Overlay => {
+            Mode::Vertical | Mode::Overlay | Mode::Rows => {
                 let stretch = it.props.align == Align::Stretch;
                 for &c in &children[i] {
                     let p = items[c].props;
@@ -1081,11 +1088,11 @@ pub(crate) fn layout_resolved<Msg>(
             }
             _ => own[i].height,
         };
-        let kids_h = match it.grid {
-            Some(grid) => grid.extent(),
-            None => {
+        let kids_h = match it.mode {
+            Mode::Rows => grid_at(&grids, i).extent(),
+            mode => {
                 let kids = children[i].iter().map(|&c| Size::new(0.0, hh[c]));
-                combine(it.mode, kids, gap_of(i)).height
+                combine(mode, kids, gap_of(i)).height
             }
         };
         hh[i] = outer_extent(
@@ -1104,10 +1111,6 @@ pub(crate) fn layout_resolved<Msg>(
     h[0] = viewport.height;
     for i in 0..n {
         let it = &items[i];
-        if it.grid.is_some() {
-            // Rect của các hàng tính từ `content` của danh sách ở lượt đặt rect (`virtual_row_rect`).
-            continue;
-        }
         let p = it.props;
         let cx = x[i] + it.pad.left.min(w[i]);
         let cy = y[i] + it.pad.top.min(h[i]);
@@ -1205,6 +1208,8 @@ pub(crate) fn layout_resolved<Msg>(
                     }
                 }
             }
+            // Rect của các hàng tính từ `content` của danh sách ở lượt đặt rect (`virtual_row_rect`).
+            Mode::Rows => {}
         }
     }
 
@@ -1239,19 +1244,17 @@ pub(crate) fn layout_resolved<Msg>(
     // của mình): vì vậy bao hộp được tính trước khi cuộn và là kích thước nội dung "chưa cuộn" của nó.
     let mut extent = vec![zero(); n];
     for (i, &(_, parent, _)) in flat.iter().enumerate() {
-        if let Some(grid) = items[i].grid {
-            extent[i] = Size::new(contents[i].size.width, grid.extent());
-        }
         if let Some(p) = parent {
-            if items[p].grid.is_some() {
-                continue;
-            }
             let origin = contents[p].origin;
             let right = rects[i].origin.x + rects[i].size.width - origin.x;
             let bottom = rects[i].origin.y + rects[i].size.height - origin.y;
             extent[p].width = extent[p].width.max(right);
             extent[p].height = extent[p].height.max(bottom);
         }
+    }
+    // Các hàng chưa có rect ở đây: bao hộp của danh sách ảo là cả lưới.
+    for &(i, grid) in &grids {
+        extent[i] = Size::new(contents[i].size.width, grid.extent());
     }
 
     // `child_shift[i]`: độ dời dọc (<= 0 khi đã cuộn xuống) của các con của `i`, cộng dồn độ lệch của mọi
@@ -1262,13 +1265,18 @@ pub(crate) fn layout_resolved<Msg>(
         let it = &items[i];
         let (_, parent, depth) = flat[i];
         let shift = parent.map_or(0.0, |p| child_shift[p]);
-        let row = parent.and_then(|p| Some((p, items[p].grid?)));
-        let (rect, content) = if let Some((p, grid)) = row {
+        let list = parent.filter(|&p| !grids.is_empty() && items[p].mode == Mode::Rows);
+        let (rect, content) = if let Some(p) = list {
             // Hàng là lá nên con thứ `k` của danh sách nằm ngay sau nó `k + 1` chỗ trong thứ tự duyệt trước.
             let first = runtime
                 .virtual_state(&ids[p].id)
                 .map_or(0, |state| state.rows.start);
-            let row = virtual_row_rect(nodes[p].content, grid, first + (i - p - 1), scale);
+            let row = virtual_row_rect(
+                nodes[p].content,
+                grid_at(&grids, p),
+                first + (i - p - 1),
+                scale,
+            );
             (row, row)
         } else if shift == 0.0 {
             (rects[i], contents[i])

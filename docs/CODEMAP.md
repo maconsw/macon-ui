@@ -498,7 +498,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/layouts.rs`):
   - struct: `FixedAdvanceMeasure` L40, `LayoutInput` L304, `LayoutNode` L214, `LayoutTree` L263, `ScrollInfo` L136
   - enum: `LayoutError` L327
-  - fn: `layout` L900, `snap_to_pixel` L364
+  - fn: `layout` L902, `snap_to_pixel` L364
   - `pub use`: `Align` L20, `Insets` L20, `Justify` L20, `LayoutProps` L20, `Length` L20, `MAX_DIMENSION` L20, `TextMeasure` L19
 - Phương thức (`impl Type`):
   - `FixedAdvanceMeasure` (`src/layouts.rs:44`): `new` L46
