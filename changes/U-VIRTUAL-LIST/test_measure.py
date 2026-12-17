@@ -5,6 +5,10 @@
 
 import contextlib
 import io
+import os
+import shutil
+import signal
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -102,7 +106,20 @@ class Logs(unittest.TestCase):
         self.rejects(round_(0) + round_(1, B2={"skip": ["Keyed paint"]}), "vòng 1", "B2", "thiếu ['Keyed paint']")
 
     def test_a_missing_watched_case_in_the_first_run_is_rejected(self):
-        self.rejects(round_(0, A1={"skip": ["list scroll"]}), "A1", "thiếu ca canh ['list scroll']")
+        self.rejects(round_(0, A1={"skip": ["list scroll"]}), "A1", "thiếu ca bắt buộc ['list scroll']")
+
+    def test_a_case_missing_from_every_run_is_rejected(self):
+        # Codex main: tập ca bắt buộc là của quy tắc, không phải của lần chạy đầu.
+        everywhere = {label: {"skip": ["Flat paint"]} for label in ("A1", "B1", "B2", "A2")}
+        self.rejects(round_(0, **everywhere), "A1", "thiếu ca bắt buộc ['Flat paint']")
+
+    def test_a_budget_case_missing_from_every_run_is_rejected(self):
+        lines = ["== ngân-sách vòng 0\n"]
+        for label in ("B1", "B2"):
+            lines += [f"-- {label} load=0.2 03:00:00\n"]
+            lines += [f"bench {case}: p50 1.0ms p95 1.1ms p99 1.2ms\n" for case in measure.BUDGET if case != "first_frame n=10000 view=800"]
+            lines += [f"-- sau {label} load=0.2 03:01:00\n"]
+        self.rejects(lines, "B1", "thiếu ca bắt buộc ['first_frame n=10000 view=800']")
 
     def test_an_open_without_a_close_is_rejected(self):
         lines = round_(0)
@@ -151,10 +168,46 @@ class Logs(unittest.TestCase):
             self.assertEqual(measure.main([path]), 2)
         self.assertIn("log sai", err.getvalue())
 
+    def test_main_reports_a_log_without_a_full_round(self):
+        path = self.write(round_(0, labels=("A1",)))
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(measure.main([path]), 0)
+        out.seek(0)
+        self.assertIn("## ListView: 0 vòng, sạch 0 (cần 12): chưa đủ dữ liệu", out.read())
+
     def test_the_error_names_the_line(self):
         lines = round_(0, A1={"close": "B2"})
         line = next(i for i, text in enumerate(lines, 2) if text.startswith("-- sau B2"))
         self.rejects(lines, f":{line}:")
+
+
+@unittest.skipUnless(sys.platform == "linux", "measure.sh chạy trên Linux")
+class Script(unittest.TestCase):
+    def test_a_hung_build_stops_the_script(self):
+        # `cargo` giả treo ở `--no-run`; `timeout` giả gọi `timeout` thật với hạn một giây thay cho hạn của measure.sh.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for tree in "AB":
+                tests = root / tree / "crates/macon-ui/tests"
+                tests.mkdir(parents=True)
+                (tests / "bench_list_frames.rs").write_text("const SAMPLES: usize = 400;\n")
+            (root / "bin").mkdir()
+            shims = {"cargo": "sleep 60", "timeout": f'[ "$1" = -k ] && shift 2\nshift\nexec {shutil.which("timeout")} -k 1 1 "$@"'}
+            for name, body in shims.items():
+                (root / "bin" / name).write_text(f"#!/bin/bash\n{body}\n")
+                (root / "bin" / name).chmod(0o755)
+            shutil.copy(Path(__file__).with_name("measure.sh"), root)
+            env = {**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}"}
+            script = subprocess.Popen(["bash", "measure.sh", "2"], cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", start_new_session=True)
+            try:
+                out, _ = script.communicate(timeout=15)
+            except subprocess.TimeoutExpired:
+                os.killpg(script.pid, signal.SIGKILL)
+                script.communicate()
+                self.fail("measure.sh treo theo cargo --no-run")
+            self.assertEqual(script.returncode, 1)
+            self.assertIn("LỖI biên dịch A (mã 124)", out)
 
 
 if __name__ == "__main__":

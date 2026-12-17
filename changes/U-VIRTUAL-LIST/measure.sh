@@ -6,6 +6,8 @@ set -u -o pipefail
 limit=0.30
 # Một lần chạy bench dài nhất đã đo là khoảng một phút; quá 15 phút là treo.
 bench_timeout=900
+# Biên dịch một bản mất khoảng năm phút lúc máy yên; quá 30 phút là treo.
+build_timeout=1800
 load() { cut -d' ' -f1 /proc/loadavg; }
 below() { awk -v l="$(load)" -v m="$1" 'BEGIN { exit !(l < m) }'; }
 # Chờ tải 1 phút < 0,30, tối đa 30 phút (quá thì dừng cả lệnh, theo quy tắc). Trả 1 nếu tới hạn của lượt đo trước khi tải xuống.
@@ -58,8 +60,8 @@ part() {
 sed -i "s/^const SAMPLES: usize = 400;/const SAMPLES: usize = 100;/" {A,B}/crates/macon-ui/tests/bench_list_frames.rs
 grep -H "^const SAMPLES" {A,B}/crates/macon-ui/tests/bench_list_frames.rs
 for tree in A B; do
-    # `pipefail`: mã thoát là của cargo, không phải của tail.
-    (cd $tree && touch . && cargo test --release --locked -p macon-ui --no-run --tests 2>&1 | tail -1) || { echo "LỖI biên dịch $tree"; exit 1; }
+    # `pipefail`: mã thoát là của cargo (124: quá giờ), không phải của tail.
+    (cd $tree && touch . && timeout -k 30 $build_timeout cargo test --release --locked -p macon-ui --no-run --tests 2>&1 | tail -1) || { echo "LỖI biên dịch $tree (mã $?)"; exit 1; }
 done
 echo "tiến trình nặng nhất lúc mở:"; ps -eo pcpu,comm --sort=-pcpu | sed -n 2,6p
 case ${1:?phần 1 hay 2} in

@@ -4,9 +4,9 @@
     python test_measure.py                   # tự kiểm phần đọc log bằng log giả
 
 Log bị kiểm trước khi tính, từng vòng: lần chạy mở (`-- <nhãn> load=`) và đóng (`-- sau <nhãn> load=`) đúng nhãn, theo đúng
-thứ tự của phần (B1 B2, hay A1 B1 B2 A2), không ca đo trùng trong một lần chạy, mỗi lần chạy có cùng tập ca đo, không số đo
-nào nằm ngoài một lần chạy. Sai thì dừng, báo tệp, dòng, phần và vòng. Chỉ vòng cuối của mỗi log được phép dở (lần chạy dừng
-vì hết giờ, chờ tải hay lỗi): nó bị bỏ và được báo.
+thứ tự của phần (B1 B2, hay A1 B1 B2 A2), không ca đo trùng trong một lần chạy, mỗi lần chạy có cùng tập ca đo và đủ các ca
+bắt buộc (REQUIRED), không số đo nào nằm ngoài một lần chạy. Sai thì dừng, báo tệp, dòng, phần và vòng. Chỉ vòng cuối của
+mỗi log được phép dở (lần chạy dừng vì hết giờ, chờ tải hay lỗi): nó bị bỏ và được báo.
 """
 
 import math
@@ -17,6 +17,8 @@ from statistics import median
 UNITS = {"ns": 1e-6, "µs": 1e-3, "ms": 1.0, "s": 1e3}
 BUDGET = {"down n=10000 view=280": 4.0, "down n=10000 view=800": 4.0, "first_frame n=10000 view=280": 5.0, "first_frame n=10000 view=800": 5.0}
 WATCH = {"ngân-sách": ["down n=10000 view=280"], "ListView": ["Flat rebuild_same", "Keyed rebuild_same", "list scroll", "list rebuild_labels"]}
+# Ca mà mỗi lần chạy phải có, theo quy tắc: phần 1 là các ca có ngưỡng, phần 2 là mọi ca của bảng kết luận.
+REQUIRED = {"ngân-sách": set(BUDGET), "ListView": {f"{kind} {case}" for kind in ("Flat", "Keyed") for case in ("paint", "rebuild_same", "rebuild_churn")} | {"list unchanged", "list scroll", "list rebuild_labels"}}
 NEED = {"ngân-sách": 8, "ListView": 12}
 ORDER = {"ngân-sách": ["B1", "B2"], "ListView": ["A1", "B1", "B2", "A2"]}
 
@@ -75,8 +77,8 @@ def read_one(path, parts, cases):
                 if set(run) - {"load"} != cases.setdefault(part, set(run) - {"load"}):
                     want, got = cases[part], set(run) - {"load"}
                     fail(f"{label}: tập ca đo khác lần chạy đầu: thiếu {sorted(want - got)}, thừa {sorted(got - want)}")
-                if not set(WATCH[part]) <= set(run):
-                    fail(f"{label}: thiếu ca canh {sorted(set(WATCH[part]) - set(run))}")
+                if missing := REQUIRED[part] - set(run):
+                    fail(f"{label}: thiếu ca bắt buộc {sorted(missing)}")
                 run["load"].append(float(m[3]))
                 run = label = None
             else:
@@ -143,6 +145,9 @@ def main(paths):
         print(f"log sai: {e}", file=sys.stderr)
         return 2
     for part, rounds in parts.items():
+        if not rounds:
+            print(f"\n## {part}: 0 vòng, sạch 0 (cần {NEED[part]}): chưa đủ dữ liệu\n")
+            continue
         states = [state(part, r) for r in rounds]
         clean = [r for r, s in zip(rounds, states) if s == "sạch"]
         loads = [x for r in rounds for run in r.values() for x in run["load"]]
