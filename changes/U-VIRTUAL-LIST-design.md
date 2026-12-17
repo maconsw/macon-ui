@@ -648,3 +648,9 @@ thứ tự lượt xen kẽ giữ nguyên. Đây vẫn là chẩn đoán: không
 - **Đối chứng**: R và B cùng mã trên đường này, nên bước R→B cho biết riêng việc mã máy dời chỗ (không đổi mã của đường vẽ) gây chênh bao nhiêu. Một bước
   không lớn hơn hẳn R→B thì không được gán cho mã nguồn của commit. Sau khi đo, mã máy (`objdump`) của năm bản được so ở các hàm của đường vẽ.
 - Biên dịch có hạn 30 phút mỗi bản, như `measure.sh`.
+
+**Kết quả bisect** (chi tiết và bảng: `changes/U-VIRTUAL-LIST.md`, "Bisect `Flat paint`"): hai lần chạy, 13:40–16:32 UTC, hết ngân sách. 16 vòng đủ, 8 sạch (cần 12), 8 nhiễm
+chế độ: theo quy tắc, **chưa phân giải**. Cách tính của kế hoạch cũ (33 lượt, không lượt nào bị loại vì tải) chỉ ra một bước: `edaa9a3` → `2c743c3`, +3,94 % [+3,01 … +4,79];
+`578901f` lấy lại một phần (−1,61 % [−3,90 … −1,18]); B so A còn +2,25 % [+1,47 … +2,87]. Mã máy cho thấy cơ chế của bước đó: `KindLayout` to thêm nên `kind_layout` không còn được nhúng
+rút gọn vào `effective_padding`, hàm mà lần vẽ gọi cho từng nút; `578901f` đã sửa đúng chỗ này. Phần +2 % còn lại không gán được cho đoạn mã nào: mã nguồn không thêm
+việc cho một nút, `Keyed paint` đi cùng các hàm lại nhanh hơn. Đối chứng R→B: không hàm nào trên đường vẽ khác nhau, đúng như giả định. Không đo tiếp.

@@ -26,6 +26,10 @@ sai (nhả Home còn để lại một lần dựng `view` cho khung đo kế). 
 **Đo lại phần 2 sau Codex `uvlist-r1`** (quy tắc và ngưỡng không đổi): chỉ giới hạn thời gian đổi theo PM: đo tới khi có ≥ 12 vòng sạch, ngân sách 4 giờ,
 bằng nhiều lần `measure.sh 2 <vòng> <phút>`; `measure.py` nối vòng của các log. Kế hoạch ghi trước khi đo: `changes/U-VIRTUAL-LIST-design.md`, mục 10.2.
 
+**Sửa công cụ sau Codex trên main** (`7cdd0b9`; quy tắc và ngưỡng không đổi): `measure.py` đòi mọi lần chạy có đủ các ca bắt buộc theo quy tắc, không lấy tập ca của lần chạy
+đầu làm chuẩn; log không có vòng đủ nào thì báo "0 vòng ... chưa đủ dữ liệu" thay vì lỗi; `measure.sh` giới hạn mỗi lần biên dịch 30 phút. Bảng tính lại từ `listview.log`, `ngan-sach.log` và
+năm log `listview-r*.log` giống hệt bản cũ.
+
 ## Có gì
 
 `Element::virtual_list(VirtualList::new(total, RowHeight::Fixed(h), key_of, row))`: app đưa số hàng và hai closure theo chỉ số; `UiApp` chỉ dựng các hàng quanh vùng nhìn.
@@ -51,6 +55,7 @@ Danh sách cao `total × h` không phụ thuộc con, nên thanh cuộn, con lă
 | `16929c2` | Pha 6: bench |
 | `578901f` | Layout không mang lưới hàng ở nút thường (xem Kết quả đo) |
 | `3daf27c` … `84ae60e` | Vòng sửa sau Codex `uvlist-r1`: sàn hàng 1 dp, doc bộ đếm và E3, `mutate.py`, `measure.sh`, `measure.py` (thiết kế, mục 10) |
+| `7cdd0b9` | `measure.py`, `measure.sh`: ca bắt buộc, log không có vòng đủ, hạn biên dịch |
 | còn lại | tài liệu, CODEMAP, công cụ đột biến và đo |
 
 Pha 2 và pha 3 là **một** commit, khác kế hoạch: riêng pha 2 có mã chưa ai gọi, `clippy -D warnings` từ chối, và thêm `allow` tạm thì trái quy định không bản tạm.
@@ -252,6 +257,47 @@ nên theo quy tắc **mọi dòng là chưa đủ dữ liệu**; số dưới ch
 2,14 điểm) và `Keyed paint` (2,30 điểm). Ở `Flat paint` cận dưới +1,33 > 0, và trung vị qua mọi vòng (+1,78) cùng hướng với r1 (+2,06) và
 `e78a0e3` (+2,25): có thể có chậm thật khoảng 1–4 %, nhưng không đủ để nói vượt +2 %. Bisect `Flat paint` theo kế hoạch **không chạy**: điều kiện là
 ≥ 12 vòng sạch và còn ngân sách, cả hai không thỏa. Kịch bản đã soạn (năm bản A, `edaa9a3`, `2c743c3`, `578901f`, B) chưa chạy lần nào.
+
+### Bisect `Flat paint` (`uvlist-bisect`): chưa phân giải theo quy tắc; chênh bắt đầu ở `2c743c3`
+
+Chẩn đoán, không phải phép đo của phần 2 và không đổi kết luận nào ở trên. Kế hoạch và quy tắc ghi trước khi đo (`1790856`; thiết kế, cuối mục 10.2).
+2026-12-17, 13:40–16:32 UTC, hai lần chạy, hết ngân sách 3 giờ. Năm bản: A = `c5fa91e`, P = `edaa9a3`, Q = `2c743c3`, R = `578901f`, B = `043bcad` (mã của
+crate như `84ae60e`). Log rút gọn: `bisect-a.log`, `bisect-b.log`; hai lần chạy dùng đúng cùng năm tệp chạy (cùng sha256).
+
+**Vòng** (cặp lượt `A P Q R B` + `B R Q P A`): 16 đủ, **8 sạch (cần 12)**, 0 nhiễm tải, 8 nhiễm chế độ; tải 0,27–0,62 (lượt dở cuối bị bỏ: tới 1,68). Không bước nào đủ điều kiện kết luận.
+Cột phải là cách tính của kế hoạch cũ (từng lượt, chỉ loại theo tải: 33 lượt đủ, giữ cả 33), chỉ để đọc. p50 là trung vị, đơn vị ms; "bước" là chênh so với bản ngay trước.
+
+| Bản | p50 (8 vòng sạch) | so A (%) | bước (%) | p50 (33 lượt) | so A (%) | bước (%) |
+|---|---:|---:|---:|---:|---:|---:|
+| A `c5fa91e` | 3,425 | | | 3,345 | | |
+| P `edaa9a3` | 3,424 | +0,86 [−3,06 … +3,29] | +0,86 [−3,06 … +3,29] | 3,380 | +0,42 [−0,66 … +2,17] | +0,42 [−0,66 … +2,17] |
+| Q `2c743c3` | 3,545 | +4,31 [+1,50 … +6,25] | +3,57 [+0,81 … +7,19] | 3,489 | +4,53 [+4,00 … +4,85] | **+3,94 [+3,01 … +4,79]** |
+| R `578901f` | 3,432 | +0,55 [−1,60 … +7,36] | −3,00 [−6,01 … +2,90] | 3,434 | +2,60 [+1,13 … +3,25] | −1,61 [−3,90 … −1,18] |
+| B `043bcad` | 3,444 | +1,85 [−2,46 … +5,05] | +0,37 [−4,98 … +3,53] | 3,405 | +2,25 [+1,47 … +2,87] | −0,76 [−1,22 … +2,53] |
+
+**Vì sao khoảng rộng** (đọc sau khi thấy số, không có trong kế hoạch): p50 của một tiến trình rơi vào một trong hai chế độ cách nhau khoảng 4–6 %, ở cả năm bản và ở tải
+thấp (A: khoảng hai phần ba số lần chạy ở 3,32–3,36, phần còn lại ở 3,41–3,54). Trong chế độ nhanh số rất chặt; tứ phân vị dưới của 33 lượt: A 3,332, P 3,324, Q 3,482,
+R 3,429, B 3,398, tức so A −0,2, +4,5, +2,9, +2,0 %. Vì sao có hai chế độ: chưa kiểm (có thể do chỗ đặt bộ nhớ, đổi theo từng tiến trình).
+
+**Cơ chế, đọc từ mã và mã máy** (`objdump` của năm tệp chạy, bỏ địa chỉ rồi so từng hàm):
+
+- **`edaa9a3`**: không thấy chậm. Đường vẽ phẳng không đi qua `list_ring`.
+- **`2c743c3`**: khi vẽ, mỗi nút gọi `layouts::effective_padding`, và hàm này gọi `kind_layout` chỉ để lấy `padding`. Commit thêm trường `grid: Option<RowGrid>` vào `KindLayout`
+  và một nhánh tính `RowGrid::of` trong `kind_layout`. Ở A và P, trình biên dịch nhúng bản rút gọn của `kind_layout` (một bảng nhảy rồi đọc vài số) vào `effective_padding`;
+  ở Q nó thôi làm vậy: mỗi nút gọi bản đầy đủ, cất bốn thanh ghi, lấy 56 byte ngăn xếp và ghi cả cấu trúc.
+- **`578901f`** gỡ trường đó (mục trên, vì `Flat rebuild_same`) và `effective_padding` trở lại dạng của A. Q và R chỉ khác 9 hàm; trên đường vẽ chỉ có `paint_frames`,
+  `effective_padding`, `kind_layout`. Phần chậm này **đã được sửa**.
+- **Phần còn lại, khoảng +2 % ở B**: không chỉ ra được đoạn mã nào. Mã nguồn không thêm việc nào cho một nút nhãn hay nút bấm; cỡ của `Element` không đổi (304 byte);
+  `button::paint`, `label::paint`, `paint_surface`, `Painter::*`, `UiRuntime::state` và hàm băm của nó có mã máy giống hệt A. `paint_frames` (754 lệnh, A 759) được phân thanh ghi khác, với
+  nhiều lệnh chạm ngăn xếp hơn (301, A 277). Đó là giải thích có thể, chưa kiểm. `Keyed paint`, đi qua đúng các hàm này, lại **nhanh hơn** A (−3,00 %
+  [−6,78 … −2,59] ở 33 lượt), nên đây không phải một chi phí cộng thêm cho mỗi nút. R và B không khác hàm nào trên đường vẽ mà chế độ nhanh vẫn lệch 0,9 %: riêng chỗ đặt mã đã gây
+  chênh cỡ đó.
+
+**Đề xuất, chưa làm** (PM quyết):
+
+1. Không sửa mã vì phần +2 % còn lại: chưa có nguyên nhân để sửa.
+2. Nếu muốn chặn cơ chế của `2c743c3` tái diễn: tách `kind_padding(kind, theme) -> Insets` khỏi `kind_layout`; `kind_layout` lấy `padding` từ nó và `effective_padding` gọi thẳng nó.
+   Hành vi không đổi, và chi phí vẽ không còn phụ thuộc cỡ của `KindLayout`. Cũng bỏ được một lời gọi thừa: vẽ một `TextArea` hiện chuẩn hoá cả chữ của nó cho `layout_rows` (`normalized_multiline`) rồi bỏ kết quả; `main` cũng vậy. Không hứa lấy lại +2 %.
 
 ### Kiểm lại ngân sách ở mã cuối
 
