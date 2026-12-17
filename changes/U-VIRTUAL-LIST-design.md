@@ -5,9 +5,9 @@ tài liệu này là `changes/U-VIRTUAL-LIST.md`; tệp này là bản thiết k
 (`changes/U-VIRTUAL-LIST.md`) viết khi cài. **Điều kiện bắt đầu mã: U-R2 (PR macon-ui #38) đã vào `main`** (mục 7, mục 8).
 Bản này đã sửa theo Codex `vlist-design-r1` (5 nên sửa + 1 nhỏ) và ghi quyết định của PM cho Q1–Q11 (mục 8).
 
-Quy ước dẫn chứng: `tệp:dòng` không ghi nhánh là `main` @ `123c55d`; `[R2] tệp:dòng` là nhánh chưa merge
-`origin/feat/u-r2-classify-in-rebuild` @ `572eab4` (đọc bằng `git show`). Đường dẫn mã tính từ `crates/macon-ui/src/`. Điều
-chưa đọc ghi **chưa kiểm**. Không có lệnh `cargo` nào chạy cho tài liệu này.
+Quy ước dẫn chứng: mọi `tệp:dòng` của mã là `main` @ `c5fa91e` (sau U-R2 và U-ARCH-HARDEN), đọc lại ngày 2026-12-17; bản đầu dẫn
+`123c55d` và nhánh U-R2 `572eab4`, cách ánh xạ ở mục 9. Đường dẫn mã tính từ `crates/macon-ui/src/` (`tests/…` tính từ
+`crates/macon-ui/`). Điều chưa đọc ghi **chưa kiểm**. Không có lệnh `cargo` nào chạy cho tài liệu này.
 
 ## 1. Vấn đề, số đo gốc, ngân sách
 
@@ -30,20 +30,20 @@ chưa đọc ghi **chưa kiểm**. Không có lệnh `cargo` nào chạy cho tà
 
 ### 2.1 Đường ống hiện có và điểm nối
 
-`redraw` (`app.rs:1309-1365`; [R2] `app.rs:1418-1475`) chạy một trong hai nhánh rồi vẽ:
+`redraw` (`app.rs:1309-1386`) chạy một trong hai nhánh rồi vẽ:
 
 | Nhánh | Khi nào | Bước | Dẫn chứng |
 |---|---|---|---|
-| dựng lại | `dirty` (mọi sự kiện tới app, mọi lần nhấn phím: `app.rs:593-598`, `:619-620`) | `view` → `ResolvedTree::resolve` (kiểm khoá) → `check_layout_input` → `runtime.apply` → `build_frame` → `self.tree = Some(tree)` | `app.rs:1536-1589`; [R2] `app.rs:1694-1749`, `apply(&resolved, self.tree.as_ref())` ở [R2] `:1709` |
-| chỉ layout lại | `needs_relayout` (cuộn: `set_scroll_offset`, `scroll_intent` đặt cờ: `runtime.rs:766-788`) | kiểm → `build_frame` trên **cây cũ**; không `view`, không `apply` | `app.rs:1647-1670`; doc `app.rs:10-12` ("độ lệch cuộn đổi thì khung kế tiếp chỉ layout lại … không gọi `view`") |
+| dựng lại | `dirty` (mọi sự kiện tới app, mọi lần nhấn phím: `app.rs:558-563`, `:584-585`) | `view` → `ResolvedTree::resolve` (kiểm khoá) → `check_layout_input` → `runtime.apply` → `build_frame` → `self.tree = Some(tree)` | `app.rs:1626-1684`, `apply(&resolved, self.tree.as_ref())` ở `:1641` |
+| chỉ layout lại | `needs_relayout` (cuộn: `set_scroll_offset`, `scroll_intent` đặt cờ: `runtime.rs:1129-1151`) | kiểm → `build_frame` trên **cây cũ**; không `view`, không `apply` | `app.rs:1751-1779`; doc `app.rs:10-12` ("độ lệch cuộn đổi thì khung kế tiếp chỉ layout lại … không gọi `view`") |
 
-`build_frame` (`app.rs:534-581`; [R2] `:607`): layout (`:545`) → `scroll::sync_offsets` (`:546`) → `InputIndex::build`
-(`:548`) → `settle_active` (`:550`) → `settle_tabs`/`settle_overlays`/`settle_focus`/`settle_capture` (`:554-560`) →
-`scroll::apply_request` (`:566`); có độ lệch đổi thì **layout và chỉ mục lại đúng một lần** (`:566-572`). Layout là một hàm
-nguyên khối trên cả cây (`layouts.rs:1073-1130…`), đọc `&UiRuntime` (độ lệch cuộn).
+`build_frame` (`app.rs:499-546`): layout (`:510`) → `scroll::sync_offsets` (`:511`) → `InputIndex::build`
+(`:513`) → `settle_active` (`:515`) → `settle_tabs`/`settle_overlays`/`settle_focus`/`settle_capture` (`:519-525`) →
+`scroll::apply_request` (`:531`); có độ lệch đổi thì **layout và chỉ mục lại đúng một lần** (`:531-537`). Layout là một hàm
+nguyên khối trên cả cây (`layouts.rs:901-955…`), đọc `&UiRuntime` (độ lệch cuộn).
 
 Hệ quả: chỗ duy nhất biết kích thước khung nhìn của danh sách là `LayoutTree` (rect, `clip` = "vùng thấy được sau khi cắt
-theo các tổ tiên cuộn/cắt", `layouts.rs:354-355`), có **sau** layout; chỗ cấp node là `apply` (**trước** layout). Mọi phương
+theo các tổ tiên cuộn/cắt", `layouts.rs:222-223`), có **sau** layout; chỗ cấp node là `apply` (**trước** layout). Mọi phương
 án phải đặt `row(i)` vào khoảng giữa hai thứ đó, hoặc bỏ node hàng.
 
 **Mâu thuẫn trong đặc tả (nêu, không đoán):** §4.19 dòng 949 dự kiến dựa trên `Element::lazy` của U-R4 (ADR QĐ-5). Nhưng
@@ -60,38 +60,38 @@ mang mô tả (`total`, `row`, `key_of`, chiều cao, overscan). UiApp tự sinh
 Hàm dùng chung cho dự đoán và sửa: **`visible(L, list, runtime) -> Range<usize>`**, tính dải hàng thấy được *nếu* layout
 `L` được tính lại với độ lệch cuộn **hiện có trong runtime**, không chạy layout. Với `A_1..A_k` là các `ScrollView` tổ tiên của
 node danh sách (từ trong ra ngoài) và `Δ_j = eff(runtime.scroll_offset(A_j)) − L[A_j].scroll.offset`, với `eff` đúng phép
-layout dùng (NaN → 0, kẹp `[0, max_offset]`, `snap_to_pixel`, rồi kẹp lại; `layouts.rs:1403-1406`). Layout dời mọi hậu duệ của
-`A_j` bằng `translate_y` theo độ lệch cộng dồn rồi `snap_rect` (`layouts.rs:1385-1408`); cuộn chỉ theo trục dọc
-(`widgets/scroll.rs:240-262`):
+layout dùng (NaN → 0, kẹp `[0, max_offset]`, `snap_to_pixel`, rồi kẹp lại; `layouts.rs:1228-1231`). Layout dời mọi hậu duệ của
+`A_j` bằng `translate_y` theo độ lệch cộng dồn rồi `snap_rect` (`layouts.rs:1210-1233`); cuộn chỉ theo trục dọc
+(`widgets/scroll.rs:152-174`):
 - đỉnh danh sách sau cuộn: `y0 = L[list].rect.y − Σ_{j=1..k} Δ_j`;
 - dải nhìn tuyệt đối: `B = cửa sổ ∩ ⋂_j dời(L[A_j].rect, −Σ_{i>j} Δ_i)` (vùng nhìn của `A_j` chỉ dời theo các tổ tiên ngoài
-  nó), cùng phép `layouts::intersect` (`layouts.rs:551`);
+  nó), cùng phép `layout_types::intersect` (`layout_types.rs:167`);
 - `B` rỗng thì `V = ∅`; không thì `V = [⌊(B.top − y0 − ε)/h_eff⌋, ⌈(B.bottom − y0 + ε)/h_eff⌉) ∩ [0, total_eff)`, `ε = 1/scale` dp
-  (một pixel vật lý: phủ sai lệch do `snap_rect`, `layouts.rs:532-541`); phép tính f64, kẹp trước khi đổi sang `usize`
+  (một pixel vật lý: phủ sai lệch do `snap_rect`, `layouts.rs:384-393`); phép tính f64, kẹp trước khi đổi sang `usize`
   (mục 3.2).
 
 Hàm này **chính xác** (sai tối đa `ε`, đã được nới) khi giữa `L` và layout mới chỉ khác (a) con của danh sách và (b) độ lệch
 cuộn: (a) không dời node nào ngoài danh sách vì kích thước đo của `VirtualList` **không đọc con** (rộng `Fill(1.0)`, cao
 `total_eff · h_eff`; hợp đồng của `kind_layout`, test `the_list_size_ignores_its_children`); (b) cuộn dời cả cây con của `A_j`
 đi đúng `−Δ_j` theo trục dọc, `max_offset` không đổi vì `content_size` không đổi theo (a), nên `apply_request` (đã kẹp vào
-`[0, max_offset]`, `widgets/scroll.rs:254`) không cần kẹp lại.
+`[0, max_offset]`, `widgets/scroll.rs:166`) không cần kẹp lại.
 
 1. *Dự đoán* (pha P1, trước `apply`, ở cả hai nhánh): `V_pred = visible(layout đã chốt của khung trước, list, runtime)`.
    Chưa có layout (khung đầu, danh sách mới hay bị đặt lại): `V_pred = [0, ⌈cao cửa sổ / h_eff⌉) ∩ [0, total_eff)`. Ở nhánh chỉ
    layout lại `V_pred` chính xác (cùng cây, cùng cỡ cửa sổ: `Resized` luôn dựng lại); ở nhánh dựng lại nó chỉ là dự đoán
    (`view` có thể dời danh sách).
 2. *Vật chất hoá*: `M = T(V_pred)` (`T` ở mục 5.1); gọi `row(i)` cho `i ∈ M`, dựng con bằng đúng hàm `entry`
-   (`widgets/list.rs:353-358`), chép `disabled` của danh sách xuống hàng (hàng không thừa hưởng: `components.rs:661-672`).
+   (`widgets/list.rs:237-242`), chép `disabled` của danh sách xuống hàng (hàng không thừa hưởng: `components.rs:651-661`).
 3. *Kiểm rồi áp*: khoá trong `M` không trùng (HashSet O(|M|)), `key_of(i) == khoá của row(i)` với mọi `i ∈ M` (mục 3.1),
    `resolve` cả cây đã mở rộng, rồi `apply(resolved, old)` với `old` = cây đã mở rộng của lần áp trước.
-4. *Layout 1* rồi phần đầu `build_frame` tới hết `apply_request` (`app.rs:545-566`), không đổi.
+4. *Layout 1* rồi phần đầu `build_frame` tới hết `apply_request` (`app.rs:510-531`), không đổi.
 5. *Sửa* (pha P5): ngay sau `apply_request` và **trước** lượt layout lại, `V_fin = visible(layout 1, list, runtime)`, với
    độ lệch runtime đã gồm phần `apply_request` vừa ghi. `V_fin ⊄ M` thì `M := T(V_fin)`, kiểm như bước 3, `apply` lần hai
-   (`old` = cây lần một). Lượt layout lại ở `app.rs:566-572` chạy khi `apply_request` đổi độ lệch **hoặc** `M` vừa đổi (điều
+   (`old` = cây lần một). Lượt layout lại ở `app.rs:531-537` chạy khi `apply_request` đổi độ lệch **hoặc** `M` vừa đổi (điều
    kiện cũ chỉ có vế đầu); đó là lượt layout **cuối**. Theo đoạn trên, layout 2 có đúng `V(layout 2) ⊆ V_fin ⊆ M` mà không
    cần layout thứ ba: **≤ 2 layout và ≤ 2 `apply` mỗi khung, với mọi khoảng cuộn** (kể cả kéo hay End vượt xa `M`, vì
    `V_fin` không đọc `M`). Không có vòng lặp: P5 chạy đúng một lần, sau đó không còn nguồn đổi độ lệch nào trong khung
-   (yêu cầu cuộn đã bị lấy, `take_scroll_request`, `runtime.rs:792-794`; `sync_offsets` không chạy ở lượt layout lại).
+   (yêu cầu cuộn đã bị lấy, `take_scroll_request`, `runtime.rs:1155-1157`; `sync_offsets` không chạy ở lượt layout lại).
 6. Nhánh chỉ layout lại (cuộn): nếu `V_pred ⊄ M` hiện có thì vật chất hoá lại **không gọi `view`** (sao chép cây đã lưu,
    thay con của danh sách, `apply`); nếu không thì layout lại thuần như hôm nay. P5 vẫn chạy (nhánh này cũng có
    `apply_request`, ví dụ `scroll_into_view` của app).
@@ -101,8 +101,8 @@ hai.
 
 **(B) Hai lượt `view`.** Danh sách phát thông điệp "dải thấy được đổi" (`on_range`), app lưu dải vào model, `view` lần sau
 chỉ dựng các hàng đó; UiApp chạy lại `update` + `view` trong cùng khung nếu dải sai. API Elm thuần, nhưng: (1) cuộn hết là
-"chỉ layout lại" (trái `app.rs:10-12`, `:621-622`): mỗi khung cuộn gọi `view` 1–2 lần, O(cả app); (2) thông điệp phát
-**giữa** dựng khung, trái hợp đồng "chuyển trạng thái do chốt khung được báo sau khi khung được vẽ" (`app.rs:606-610`); (3)
+"chỉ layout lại" (trái `app.rs:10-12`, `:586-587`): mỗi khung cuộn gọi `view` 1–2 lần, O(cả app); (2) thông điệp phát
+**giữa** dựng khung, trái hợp đồng "chuyển trạng thái do chốt khung được báo sau khi khung được vẽ" (`app.rs:571-575`); (3)
 app phải tự giữ dải và tự dựng hàng đúng dải (dễ sai, khó mô hình hoá); (4) `view` lần hai lỗi giữa khung để lại lần áp một
 đã chốt: hai giao dịch trong một khung, `layout_stale` phải định nghĩa lại.
 
@@ -114,15 +114,15 @@ qua `hover_part`), cuộn qua `ScrollIntent`. Không đụng reconcile, rẻ nh�
 
 | | (A) vật chất hoá trong UiApp | (B) hai lượt `view` | (C) lá tự vẽ |
 |---|---|---|---|
-| U-R2: `apply(old)` phải là cây áp lần trước ([R2] `runtime.rs:504-515`) | giữ: `self.tree` là **cây đã mở rộng**; lần hai dùng cây lần một | giữ nhưng hai `view`/khung | không liên quan (không con) |
-| U-R2: bit theo nút (`Node::mark` hợp trong khung, [R2] `runtime.rs:373`) | hàng vào `FRESH`, ra vào `retired_nodes`, `list` nhận `STRUCTURE` (khoá con đổi); hai `apply` trong khung **hợp** bit | như (A) | chỉ `PAINT` trên một node |
-| U-R2: `layout_stale` ([R2] `app.rs:1435`, `:1441`) | lỗi kiểm ở dự đoán = lỗi dựng khung như nay; **`relayout` lần đầu có thể lỗi thật** (khoá trùng khi cuộn): M30 hết tương đương (mục 5.4) | cần định nghĩa lại cho khung hai `view` | không đổi |
-| U-R2: `queued`/`unpainted` ([R2] `runtime.rs:367`, `:725-760`) | không đổi: hàng là `list_entry`, không có setter ghi sau vẽ; đời bị gỡ bỏ qua bằng thế hệ arena | không đổi | không đổi |
+| U-R2: `apply(old)` phải là cây áp lần trước (`runtime.rs:554-563`) | giữ: `self.tree` là **cây đã mở rộng**; lần hai dùng cây lần một | giữ nhưng hai `view`/khung | không liên quan (không con) |
+| U-R2: bit theo nút (`Node::mark` hợp trong khung, `runtime.rs:421`) | hàng vào `FRESH`, ra vào `retired_nodes`, `list` nhận `STRUCTURE` (khoá con đổi); hai `apply` trong khung **hợp** bit | như (A) | chỉ `PAINT` trên một node |
+| U-R2: `layout_stale` (`app.rs:1326`, `:1332`) | lỗi kiểm ở dự đoán = lỗi dựng khung như nay; **`relayout` lần đầu có thể lỗi thật** (khoá trùng khi cuộn): M30 hết tương đương (mục 5.4) | cần định nghĩa lại cho khung hai `view` | không đổi |
+| U-R2: `queued`/`unpainted` (`runtime.rs:409`, `:810-849`) | không đổi: hàng là `list_entry`, không có setter ghi sau vẽ; đời bị gỡ bỏ qua bằng thế hệ arena | không đổi | không đổi |
 | Chi phí ↓ ở 10.000 hàng | `view` O(app) + `apply`/layout/chỉ mục O(app + \|M\|) | như (A) + `view` thứ hai khi dải đổi | O(app) |
 | Chi phí con lăn | `relayout`, + sao chép cây O(app) và `apply` khi dải đổi | `view` mỗi lần dải đổi | `relayout` |
-| Focus / modal / IME / overlay | như `ListView` (hàng là node, `focus_owner` `dispatch.rs:807-819`; modal chặn qua chỉ mục) | như (A) | làm lại từ đầu |
-| API mới (`Experimental:`) | `VirtualList`, `RowHeight`, `Element::virtual_list`, `ElementKind::VirtualList` (enum `#[non_exhaustive]`, `components.rs:119`) | như (A) + `on_range` + quy ước cho app | như (A), không `ElementKind` con |
-| Rủi ro chính | thêm `apply` vào nhánh cuộn (đổi bất biến U-R2 "layout lại không qua `apply`", [R2] `runtime.rs:511-512`) | đổi hợp đồng thứ tự sự kiện | lặp lỗi vùng con |
+| Focus / modal / IME / overlay | như `ListView` (hàng là node, `focus_owner` `dispatch.rs:765-777`; modal chặn qua chỉ mục) | như (A) | làm lại từ đầu |
+| API mới (`Experimental:`) | `VirtualList`, `RowHeight`, `Element::virtual_list`, `ElementKind::VirtualList` (enum `#[non_exhaustive]`, `components.rs:106`) | như (A) + `on_range` + quy ước cho app | như (A), không `ElementKind` con |
+| Rủi ro chính | thêm `apply` vào nhánh cuộn (đổi bất biến U-R2 "layout lại không qua `apply`", `runtime.rs:562-563`) | đổi hợp đồng thứ tự sự kiện | lặp lỗi vùng con |
 
 **Khuyến nghị: (A).** Giữ `Ui::view(&self)` và hợp đồng "cuộn không gọi `view`", dùng lại toàn bộ đường input/vẽ của
 `ListView`, thoả bất biến `old` của U-R2 khi lưu cây đã mở rộng, và không chờ U-R4. Chỗ đổi bất biến (nhánh cuộn có thể
@@ -132,22 +132,22 @@ qua `hover_part`), cuộn qua `ScrollIntent`. Không đụng reconcile, rẻ nh�
 
 | Việc | Ở đâu (mã hiện có) | Thay đổi |
 |---|---|---|
-| Mở rộng trước khi kiểm | `rebuild`: giữa `view` và `resolve` (`app.rs:1542-1546`; [R2] `:1694-1709`) | `virtual_list::expand(&mut tree, plan)`; `tree` của `view` được sở hữu nên sửa tại chỗ |
-| Vật chất hoá khi cuộn | `relayout` trước `resolve` (`app.rs:1653-1654`; [R2] `:1815`) | dải đổi: sao chép `self.tree`, mở rộng, `resolve`, `apply(old = self.tree)`, `gone`/`fresh` không còn luôn rỗng (`FrameDelta`, `app.rs:525-532`, `:1660-1664`) |
-| Sửa trong khung | `build_frame` sau `apply_request` (`app.rs:566-572`; [R2] `:639`) | `build_frame` tách đôi tại `apply_request`: phần đầu trả layout 1 + cờ "độ lệch đổi"; nơi gọi tính `V_fin = visible(layout 1, …)` (mục 2.2 bước 5), nếu cần thì mở rộng, kiểm, `apply` lần hai, rồi gọi phần sau (layout lại + chỉ mục + `settle_focus`/`settle_capture`) khi độ lệch đổi hoặc `M` đổi. Lỗi kiểm ở đây theo hợp đồng E3 (mục 5.1) |
-| Oracle dựng lại cũ | `rebuild_by_clone` (`app.rs:1600-1642`, `cfg(test)`) | gọi cùng `expand`, cùng thứ tự |
-| Layout hàng theo chỉ số | `kind_layout` (`layouts.rs:615-700`), thân `layout_resolved` (`:1073`) | `VirtualList`: chế độ mới, cao `total_eff·h_eff`, kích thước đo **không đọc con** (điều kiện chính xác của `visible`, mục 2.2), con thứ `k` ở `y = content.top + top(start + k)`, cao đúng `h_eff` (không sàn `list_row_height`; `h_eff ≥ min_target`, mục 3.2, Q5) |
-| Hộp hàng hoạt động | `list::active_row` (`widgets/list.rs:595-605`) dùng ở vẽ vòng (`paint.rs:442-443`) và cuộn-vào-khung (`widgets/scroll.rs:227-237`) | đổi thành **một** hàm trả `Rect`: `ListView` lấy rect node hàng; `VirtualList` tính từ bảng chiều cao (snap như layout), **không cần node**. Không sửa thì hàng hoạt động ngoài `M` rơi về `focus_ring_box(cả danh sách)` cao 280.000 dp |
-| Bàn phím | `list_navigate` (`dispatch.rs:2201-2228`) đọc hàng từ chỉ mục (`rows`, `:823-835`) | `VirtualList` điều hướng theo **chỉ số** `0..total`; `list::respond`/`resolve_active` (`widgets/list.rs:433-438`, `:493-565`) tổng quát hoá qua một trait nguồn hàng để hai widget dùng **một** hàm |
-| Chốt hàng hoạt động | `settle_active` (`dispatch.rs:2235-2250`) | `VirtualList`: theo khoá + gợi ý chỉ số (mục 4) |
-| Trạng thái riêng | `WidgetState` (`runtime.rs:177-208`) | **không** thêm bảng/dải vào `WidgetState`: U-R2 so và chép `WidgetState` mỗi nút mỗi khung ([R2] `runtime.rs:700`, `:725-735`). Bảng phụ trong `UiRuntime` theo đời node danh sách (mục 3) |
+| Mở rộng trước khi kiểm | `rebuild`: giữa `view` và `resolve` (`app.rs:1632-1641`) | `virtual_list::expand(&mut tree, plan)`; `tree` của `view` được sở hữu nên sửa tại chỗ |
+| Vật chất hoá khi cuộn | `relayout` trước `resolve` (`app.rs:1757-1758`) | dải đổi: sao chép `self.tree`, mở rộng, `resolve`, `apply(old = self.tree)`, `gone`/`fresh` không còn luôn rỗng (`FrameDelta`, `app.rs:490-497`, `:1765-1769`) |
+| Sửa trong khung | `build_frame` sau `apply_request` (`app.rs:531-537`) | `build_frame` tách đôi tại `apply_request`: phần đầu trả layout 1 + cờ "độ lệch đổi"; nơi gọi tính `V_fin = visible(layout 1, …)` (mục 2.2 bước 5), nếu cần thì mở rộng, kiểm, `apply` lần hai, rồi gọi phần sau (layout lại + chỉ mục + `settle_focus`/`settle_capture`) khi độ lệch đổi hoặc `M` đổi. Lỗi kiểm ở đây theo hợp đồng E3 (mục 5.1) |
+| Oracle dựng lại cũ | `rebuild_by_clone` (`app.rs:1695-1742`, `cfg(test)`) | gọi cùng `expand`, cùng thứ tự |
+| Layout hàng theo chỉ số | `kind_layout` (`layouts.rs:443-528`), thân `layout_resolved` (`:901`) | `VirtualList`: chế độ mới, cao `total_eff·h_eff`, kích thước đo **không đọc con** (điều kiện chính xác của `visible`, mục 2.2), con thứ `k` ở `y = content.top + top(start + k)`, cao đúng `h_eff` (không sàn `list_row_height`; `h_eff ≥ min_target`, mục 3.2, Q5) |
+| Hộp hàng hoạt động | `list::active_row` (`widgets/list.rs:479-489`) dùng ở vẽ vòng (`paint.rs:459-460`) và cuộn-vào-khung (`widgets/scroll.rs:139-149`) | đổi thành **một** hàm trả `Rect`: `ListView` lấy rect node hàng; `VirtualList` tính từ bảng chiều cao (snap như layout), **không cần node**. Không sửa thì hàng hoạt động ngoài `M` rơi về `focus_ring_box(cả danh sách)` cao 280.000 dp |
+| Bàn phím | `list_navigate` (`dispatch.rs:2159-2186`) đọc hàng từ chỉ mục (`rows`, `:781-793`) | `VirtualList` điều hướng theo **chỉ số** `0..total`; `list::respond`/`resolve_active` (`widgets/list.rs:317-322`, `:377-449`) tổng quát hoá qua một trait nguồn hàng để hai widget dùng **một** hàm |
+| Chốt hàng hoạt động | `settle_active` (`dispatch.rs:2193-2208`) | `VirtualList`: theo khoá + gợi ý chỉ số (mục 4) |
+| Trạng thái riêng | `WidgetState` (`widget_state.rs:17-48`) | **không** thêm bảng/dải vào `WidgetState`: U-R2 so và chép `WidgetState` mỗi nút mỗi khung (`runtime.rs:771`, `:810-824`). Bảng phụ trong `UiRuntime` theo đời node danh sách (mục 3) |
 
 ## 3. Mô hình dữ liệu
 
 ### 3.1 API đề xuất (mọi mục `Experimental:`)
 
 ```rust
-// widgets/virtual_list.rs
+// khai báo ở components/kinds/virtual_list.rs, đường dẫn công khai `macon_ui::widgets::virtual_list` (mục 9)
 #[non_exhaustive] pub enum RowHeight { Fixed(f32) /* V2 thêm: Estimated { guess: f32 } */ }
 #[non_exhaustive] pub enum VirtualRow<Msg> {                                        // Q2 (mục 8)
     Header(ListHeader<Msg>),                                                       // như hàng tiêu đề của ListView
@@ -173,7 +173,7 @@ impl<Msg> Element<Msg> { pub fn virtual_list(list: VirtualList<Msg>) -> Self; } 
 - `VirtualRow::Item { header }`: chỉ số hàng tiêu đề của nhóm chứa mục (`None` khi nhóm không có tiêu đề); `←` trên mục dùng
   nó để nhảy lên tiêu đề như `ListView` (`widgets/list.rs:39`) mà không quét ngược.
 - Closure bọc `Callback` (`callback.rs:15-39`: `Clone` = `Arc`, `PartialEq` = cùng địa chỉ) để `Element` giữ `Clone +
-  PartialEq + Debug + Send + Sync` (`components.rs:341`). `row`/`key_of` phải thuần (ADR H8): UiApp gọi chúng **ngoài**
+  PartialEq + Debug + Send + Sync` (`components.rs:328`). `row`/`key_of` phải thuần (ADR H8): UiApp gọi chúng **ngoài**
   `view` (khi cuộn, khi Enter trên hàng hoạt động ngoài `M`). App giữ dữ liệu trong `Arc` để `view` chỉ nhân bản con trỏ.
 - `classify` (H1): `total`, `row_height` → `LAYOUT | PAINT` trên node danh sách; `overscan`, `first_selected`, closure →
   không bit (ảnh hưởng của chúng hiện qua con được vật chất hoá, tự phân loại; như H3 với thông điệp). Mẫu `samples()` của
@@ -182,13 +182,13 @@ impl<Msg> Element<Msg> { pub fn virtual_list(list: VirtualList<Msg>) -> Self; } 
 ### 3.2 Bảng chiều cao và độ phức tạp
 
 - **Miền đầu vào (Codex r1 #4; mọi ca: kẹp, không lỗi, không panic).** Chọn **kẹp** thay vì lỗi có tên, cùng chính sách
-  với layout (`sane`/`clamp_len` kẹp mọi độ dài sai, `layouts.rs:509-529`) và vì `min_target` đổi theo theme: lỗi sẽ làm một
+  với layout (`sane` ở `layout_types.rs:149-157`, `clamp_len` ở `layouts.rs:372-380`: kẹp mọi độ dài sai) và vì `min_target` đổi theo theme: lỗi sẽ làm một
   danh sách hợp lệ ở theme này hỏng khung ở theme khác. Giá trị hiệu lực tính một lần mỗi khung, mọi chỗ khác chỉ đọc chúng:
 
   | Đầu vào | Giá trị hiệu lực |
   |---|---|
-  | `Fixed(h)`: `h` NaN, ±∞, ≤ 0 hoặc `< min_target` | `h_eff = theme.controls.min_target` (24, `themes.rs:676`); Q5 (mục 8) |
-  | `Fixed(h)`: `h > MAX_DIMENSION` | `h_eff = MAX_DIMENSION` (`layouts.rs:507`) |
+  | `Fixed(h)`: `h` NaN, ±∞, ≤ 0 hoặc `< min_target` | `h_eff = theme.controls.min_target` (24, `themes.rs:678`); Q5 (mục 8) |
+  | `Fixed(h)`: `h > MAX_DIMENSION` | `h_eff = MAX_DIMENSION` (`layout_types.rs:147`) |
   | `total` | `total_eff = min(total, ⌊MAX_DIMENSION / h_eff⌋)` (f64); ở `h_eff = 28` là 357.142, ở 24 là 416.666; hàng `≥ total_eff` không tới được (End dừng ở `total_eff − 1`), ghi doc |
   | `total = 0` (hay `total_eff = 0`) | cao 0, `M = ∅`, `active_item = None` (I4), ↑/↓/Home/End/Enter/Space không làm gì (bị nuốt như ListView rỗng), không gọi `row`/`key_of` |
   | `overscan(o)` | `o_eff = o.clamp(1, 64)`: chặn `\|M\|` (I2) dù app truyền `usize::MAX` |
@@ -225,25 +225,25 @@ impl<Msg> Element<Msg> { pub fn virtual_list(list: VirtualList<Msg>) -> Self; } 
 ### 3.3 Trạng thái theo đời node danh sách (bảng phụ trong `UiRuntime`)
 
 `VirtualState { start: usize, len: usize, active_hint: Option<usize>, anchor (V2), heights (V2) }`. Sống đúng bằng đời node
-(đời mới: rỗng; gỡ hay đặt lại: xoá; cùng chỗ U-R2 ghi `retired_nodes`, [R2] `runtime.rs:537`, `:574`). Không thuộc
-`WidgetState` (lý do ở mục 2.3). `active_item: Option<Key>` vẫn ở `WidgetState` (`runtime.rs:197-201`), setter
-`set_active_item` (`:885-893`) giữ nguyên.
+(đời mới: rỗng; gỡ hay đặt lại: xoá; cùng chỗ U-R2 ghi `retired_nodes`, `runtime.rs:586`, `:629`). Không thuộc
+`WidgetState` (lý do ở mục 2.3). `active_item: Option<Key>` vẫn ở `WidgetState` (`widget_state.rs:37-41`), setter
+`set_active_item` (`runtime.rs:1271-1279`) giữ nguyên.
 
 ## 4. Hành vi giữ nguyên so với `ListView`
 
 | Hành vi | `ListView` hôm nay | `VirtualList` (V1) |
 |---|---|---|
-| Mục hoạt động theo **khoá** | `resolve_active`: khoá lưu, rồi mục chọn đầu, rồi hàng đầu (`widgets/list.rs:433-438`) | cùng hàm (qua trait nguồn hàng). Tìm khoá, theo thứ tự: (1) `key_of(active_hint) == khoá` (1 lời gọi); (2) `index_of(&khoá)` nếu có, nhận khi `i < total_eff` và `key_of(i) == khoá`; (3) **quét** `key_of` từ gợi ý ra hai phía (`h, h+1, h−1, h+2, …`, kẹp vào `[0, total_eff)`) tới khi gặp khoá hay hết: O(khoảng trượt), xấu nhất `total_eff` lời gọi `key_of`, **không** gọi `row`; bộ đếm `virtual_key_scans` (+1 mỗi lần quét) và `key_of_calls`. Không thấy thì mục chọn đầu = `first_selected` (Q3), rồi hàng 0 |
+| Mục hoạt động theo **khoá** | `resolve_active`: khoá lưu, rồi mục chọn đầu, rồi hàng đầu (`widgets/list.rs:317-322`) | cùng hàm (qua trait nguồn hàng). Tìm khoá, theo thứ tự: (1) `key_of(active_hint) == khoá` (1 lời gọi); (2) `index_of(&khoá)` nếu có, nhận khi `i < total_eff` và `key_of(i) == khoá`; (3) **quét** `key_of` từ gợi ý ra hai phía (`h, h+1, h−1, h+2, …`, kẹp vào `[0, total_eff)`) tới khi gặp khoá hay hết: O(khoảng trượt), xấu nhất `total_eff` lời gọi `key_of`, **không** gọi `row`; bộ đếm `virtual_key_scans` (+1 mỗi lần quét) và `key_of_calls`. Không thấy thì mục chọn đầu = `first_selected` (Q3), rồi hàng 0 |
 | Khi nào quét | — | chỉ ở khung **dựng lại** (dữ liệu có thể đổi) mà (1) trượt. Nhánh chỉ layout lại không gọi `view` nên closure và dữ liệu không đổi: không bao giờ quét khi cuộn. Chi phí ước (**chưa đo**): `key_of` trả `Key` (một `String` cấp phát mỗi lời gọi, `id.rs:11`), cỡ 50 ns/lời gọi, nên quét hết 10.000 hàng ≈ 0,5 ms, 100.000 hàng ≈ 5 ms, 416.666 hàng ≈ 20 ms. Ngưỡng ghi trong doc người dùng: `total` > 50.000 hay dữ liệu đổi thường xuyên thì cấp `index_of`. Bench đo ca này (mục 5.5) |
 | Hàng hoạt động ngoài khung | hàng vẫn là node | không cần node: điều hướng theo chỉ số, Enter/Space gọi `row(active)` (mục 3.2) |
-| Reveal | `ScrollIntent::KeyboardFocus(list)` (`dispatch.rs:2224-2225`), hộp `active_row` | như cũ, hộp từ bảng chiều cao (mục 2.3) |
-| Thanh cuộn, con lăn, kéo, phím của `ScrollView`, phân xử U7 | theo `content_size` | danh sách cao `total·h` nên `max_offset`, con trượt, phân xử (`widgets/scroll.rs:126-153`) không đổi |
+| Reveal | `ScrollIntent::KeyboardFocus(list)` (`dispatch.rs:2182-2183`), hộp `active_row` | như cũ, hộp từ bảng chiều cao (mục 2.3) |
+| Thanh cuộn, con lăn, kéo, phím của `ScrollView`, phân xử U7 | theo `content_size` | danh sách cao `total·h` nên `max_offset`, con trượt, phân xử (`widget_state/scroll.rs:63-90`) không đổi |
 | Focus, Tab một điểm dừng, modal, bẫy Tab | `focus_owner`, chỉ mục input | không đổi (hàng là node) |
-| Nhấn chọn, nhấp đúp | `press` đặt hàng hoạt động (`dispatch.rs:1787-1793`), chuỗi nhấp U-LIST | không đổi; thêm ghi `active_hint` = `start + vị trí con` |
-| Thu nhóm | `ListSection` thu bỏ mục khỏi cây (`widgets/list.rs:317-349`) | app đổi `total`/`row`; hàng tiêu đề là `VirtualRow::Header` (Q2), cùng phím/chuột với tiêu đề của `ListView` |
-| Vô hiệu | lan xuống hàng có lúc gọi (`components.rs:661-672`) | `expand` chép `disabled` cho mọi hàng sinh ra |
+| Nhấn chọn, nhấp đúp | `press` đặt hàng hoạt động (`dispatch.rs:1745-1751`), chuỗi nhấp U-LIST | không đổi; thêm ghi `active_hint` = `start + vị trí con` |
+| Thu nhóm | `ListSection` thu bỏ mục khỏi cây (`widgets/list.rs:201-233`) | app đổi `total`/`row`; hàng tiêu đề là `VirtualRow::Header` (Q2), cùng phím/chuột với tiêu đề của `ListView` |
+| Vô hiệu | lan xuống hàng có lúc gọi (`components.rs:651-661`) | `expand` chép `disabled` cho mọi hàng sinh ra |
 | PageUp/PageDown | bị nuốt (`widgets/list.rs:44-45`) | giữ nguyên (Q10) |
-| Trợ năng | crate chưa có (`widgets/tabs.rs:97-98`) | không làm; yêu cầu ghi lại cho WP trợ năng: công bố `total` và chỉ số hàng hoạt động, không cần node hàng ngoài khung |
+| Trợ năng | crate chưa có (`components/kinds/tabs.rs:17-18`) | không làm; yêu cầu ghi lại cho WP trợ năng: công bố `total` và chỉ số hàng hoạt động, không cần node hàng ngoài khung |
 
 **Lệch có chủ ý (đưa vào mô hình như ngoại lệ có tên):** D1 khoá trùng chỉ phát hiện trong `M` (ListView: cả danh sách;
 hợp đồng lỗi E1–E3 ở mục 5.1);
@@ -275,8 +275,8 @@ tốt trước, không đụng tới:
 | Cây (`self.tree`), runtime (đời node, `WidgetState`, `VirtualState`) | giữ (không `apply` nào chạy, U-R1) | giữ | **cây đã mở rộng `M` của lần áp một** (hợp lệ, đã áp); runtime như sau `apply` một; `VirtualState` ghi `M` lần một |
 | Layout, chỉ mục input | giữ | giữ | layout 1 và chỉ mục của nó (kèm `settle_active`/`settle_tabs`/`settle_overlays`/`settle_focus`/`settle_capture` đã chạy trên đó) |
 | Độ lệch cuộn trong runtime | giữ giá trị sự kiện đã ghi (có thể khác layout) | giữ giá trị con lăn đã ghi (khác layout) | **khôi phục**: mọi `ScrollView` mà `apply_request` vừa ghi được đặt lại về `ScrollInfo::offset` của layout 1; yêu cầu cuộn đã lấy **bị bỏ** (không đặt lại) |
-| `layout_stale` | bật ([R2] `app.rs:1435`) | bật ([R2] `app.rs:1441`) | **tắt** (layout 1 khớp cây đã áp và độ lệch đã khôi phục); `laid_out` = môi trường của khung này |
-| `needs_relayout` | giữ | giữ (`?` trả trước `build_frame`, như [R2] `app.rs:1821-1823`) | xoá (`clear_relayout` cuối `build_frame`, sau khi khôi phục) |
+| `layout_stale` | bật (`app.rs:1326`) | bật (`app.rs:1332`) | **tắt** (layout 1 khớp cây đã áp và độ lệch đã khôi phục); `laid_out` = môi trường của khung này |
+| `needs_relayout` | giữ | giữ (`?` trả trước `build_frame`, như `app.rs:1757-1759`) | xoá (`clear_relayout` cuối `build_frame`, sau khi khôi phục) |
 | `last_error` | `Some(e)` | `Some(e)` | `Some(e)` (`UiError::Reconcile(..)` hay `KeyMismatch`), dù khung được chốt |
 | `rebuilt`/`gone` (giao `Resized`, `frame_committed`) | không | không (như hôm nay) | như khung dựng thành công, theo báo cáo của `apply` một |
 | I1 | không áp dụng | không áp dụng | **không** bảo đảm: hàng thấy được ngoài `M` lần một để trống, lỗi nằm ở `last_error` |
@@ -291,7 +291,7 @@ trùng; mục hoạt động (đã dời ở sự kiện) có thể nằm ngoài
   `row` chỉ được gọi với `i ∈ M` lúc vật chất hoá (P1/P5) và với hàng hoạt động (hay tiêu đề nhóm của nó) lúc xử lý
   Enter/Space/←/→; **không bao giờ** khi tìm khoá (mục 4); bộ đếm `row_calls` theo chỉ số. I6 cuộn không gọi `view`. I7
   `VirtualState` chết cùng đời node.
-- Bộ đếm mới trong `UiFrameStats` (`Experimental:`, chưa có ở [R2] `app.rs:432-452`): `layout_passes`, `applies`, `row_calls`,
+- Bộ đếm mới trong `UiFrameStats` (`Experimental:`, chưa có ở `app.rs:296-324`): `layout_passes`, `applies`, `row_calls`,
   `key_of_calls`, `virtual_key_scans`. Test và bench đọc chúng qua `Harness::frame_stats`.
 
 ### 5.2 Mô hình tham chiếu ngẫu nhiên so với `ListView`
@@ -351,11 +351,11 @@ Ca thêm theo Codex r1 (mỗi ca nêu điều assert):
   `total_zero_has_no_rows_no_active_item_and_keys_do_nothing` (cả chuyển từ 10.000 về 0 rồi lại 10);
   `a_total_beyond_max_dimension_is_clamped_and_end_reaches_the_last_reachable_row` (`total = usize::MAX`, `Fixed(28)` →
   End tới hàng 357.141, `row`/`key_of` không bao giờ nhận chỉ số ≥ 357.142);
-  `out_of_range_index_of_and_first_selected_are_ignored`; trong crate (`widgets/virtual_list.rs`):
+  `out_of_range_index_of_and_first_selected_are_ignored`; trong crate (`components/kinds/virtual_list.rs`):
   `range_math_saturates_at_zero_and_at_total` (`T` với `V.start = 0`, `V.end = total_eff`, `o_eff = 64`; `row_at` với
   y NaN, âm, ±∞, `≥ total_eff·h`).
 `tests/virtual_list_model.rs`: `random_reference_model_agrees_with_list_view`, `the_random_scenarios_are_deterministic_and_cover_every_cell`.
-Trong crate: `invalidation.rs` `classify_ignores_row_closures_and_marks_total_change_layout`; `invalidation_model` (của [R2])
+Trong crate: `invalidation.rs` `classify_ignores_row_closures_and_marks_total_change_layout`; `invalidation_model` (của U-R2)
 `materialization_bits_new_rows_fresh_list_structure_old_rows_retired`, `a_frame_with_two_applies_ors_bits_and_counts_both`,
 `the_invalidation_oracle_holds_on_virtual_list_scenarios` (oracle `check`/`paint_traced` của U-R2 trên kịch bản cuộn/↓/kéo);
 `runtime.rs` `virtual_state_dies_with_the_list_life`; `tests/bench_virtual_list.rs` `samples_time_exactly_the_frames_they_claim`.
@@ -376,7 +376,7 @@ Trong crate: `invalidation.rs` `classify_ignores_row_closures_and_marks_total_ch
 | V10 | `relayout` không vật chất hoá lại | `wheel_scroll_…`, mô hình |
 | V11 | vật chất hoá khi cuộn gọi `apply(.., None)` | `materialization_bits_…` (`nodes_classified`) |
 | V12 | `VirtualState` không xoá khi đời kết thúc | `virtual_state_dies_…` |
-| V13 | `relayout` lỗi không bật `layout_stale` (= M30 của U-R2, `U-R2.md:302`, nay hết tương đương) | `a_duplicate_key_found_while_scrolling_…` |
+| V13 | `relayout` lỗi không bật `layout_stale` (= M30 của U-R2, `U-R2.md:315`, nay hết tương đương) | `a_duplicate_key_found_while_scrolling_…` |
 | V14 | ↓ không kẹp ở `total − 1` | `home_and_end_…`, mô hình |
 | V15 | `expand` gọi `row` cho mọi `i < total` | `row_is_called_only_…` |
 | V16 | `classify` bỏ `total` | `classify_ignores_row_closures_…` |
@@ -417,7 +417,7 @@ Trong crate: `invalidation.rs` `classify_ignores_row_closures_and_marks_total_ch
 
   Ở 300 hàng (↓ nối tiếp hết sau 290 mẫu): trước mẫu nào mà mục hoạt động là hàng cuối thì đặt lại ngoài khoảng đo bằng
   Home rồi 9 lần ↓ (mục hoạt động về hàng 9, offset 0), nên mẫu kế vẫn đổi offset đúng `h_eff`.
-- In thêm `frame_stats()`: `view_calls`, `nodes_reconciled`, `node_allocs`, `nodes_classified` ([R2]), số `apply`/khung, số
+- In thêm `frame_stats()`: `view_calls`, `nodes_reconciled`, `node_allocs`, `nodes_classified`, số `apply`/khung, số
   hàng sống (I2).
 - Chạy: home1 qua `pm/tools/remote-check.sh`, `--release`, mỗi cây build trong thư mục và `target` riêng (`touch` sau
   `git archive`), `taskset -c 5`, 30 khung khởi động, 400 mẫu mỗi tình huống, ≥ 8 vòng, ghi load average mỗi vòng; báo trung vị
@@ -427,14 +427,14 @@ Trong crate: `invalidation.rs` `classify_ignores_row_closures_and_marks_total_ch
 ## 6. Pha, thứ tự commit, tệp
 
 **V1 (`Fixed`)**, mỗi commit một ý, gate đầy đủ ở commit cuối, `clippy` + test liên quan ở commit trung gian:
-0. (Q9, commit riêng **đầu tiên**, sau khi U-R2 vào `main`) sửa doc/bình luận U-R2 mà WP này sẽ làm sai (ghi rõ "từ U-VIRTUAL-LIST"): bình luận [R2]
-   `runtime.rs:511-512` ("layout lại không qua `apply`"), doc `relayout`, `U-R2.md:143`/`:302` (M30 hết tương đương). Chỉ
+0. (Q9, commit riêng **đầu tiên**, sau khi U-R2 vào `main`) sửa doc/bình luận U-R2 mà WP này sẽ làm sai (ghi rõ "từ U-VIRTUAL-LIST"): bình luận
+   `runtime.rs:562-563` ("layout lại không qua `apply`"), doc `relayout` (`app.rs:1744-1750`), `U-R2.md:154`/`:315` (M30 hết tương đương). Chỉ
    văn bản, không đổi hành vi; số dòng đọc lại trên `main` lúc đó.
 1. `widgets/list.rs`, `paint.rs`, `widgets/scroll.rs`, `dispatch.rs`: trait nguồn hàng cho `respond`/`resolve_active`; hộp hàng
    hoạt động trả `Rect`. Không đổi hành vi (test U-LIST xanh nguyên).
-2. `widgets/virtual_list.rs`, `widgets/mod.rs`, `components.rs` (biến thể, `tag`, `is_focusable`), `invalidation.rs`
+2. `components/kinds/virtual_list.rs` (kiểu mô tả và phép hình học hàng), `widgets/virtual_list.rs` (re-export, hàm dựng), `widgets/mod.rs`, `components.rs` (biến thể, `tag`, `is_focusable`), `invalidation.rs`
    (`classify`, `samples()`), `layouts.rs` (`kind_layout`, xếp theo chỉ số), `paint.rs`: widget và layout, chưa nối UiApp.
-3. `runtime.rs` (`VirtualState`), `app.rs` (`expand` ở `rebuild`/`rebuild_by_clone`, vật chất hoá ở `relayout`, pha sửa),
+3. `widget_state/virtual_list.rs` (`VirtualState`), `runtime.rs` (bảng phụ theo đời node), `app.rs` (`expand` ở `rebuild`/`rebuild_by_clone`, vật chất hoá ở `relayout`, pha sửa),
    `dispatch.rs` (`Behavior::List` mang nguồn hàng; điều hướng theo chỉ số; `press` ghi gợi ý).
 4. `tests/virtual_list.rs`, golden; 5. `tests/virtual_list_model.rs`; 6. `tests/bench_virtual_list.rs`;
 7. (đã chuyển lên commit 0, Q9);
@@ -451,10 +451,10 @@ WP; chỉ mở khi có nguồn chiều cao hàng thay đổi; **chờ chủ dự
 | `invalidation.rs` | n | n | C | C | n |
 | `dispatch.rs` | C | — | — | — | n (match `Behavior`) |
 | `components.rs`, `paint.rs`, `widgets/{list,scroll,mod}.rs` | C/n | — | `paint.rs` C | — | n |
-| `widgets/virtual_list.rs`, `tests/virtual_list*.rs`, `tests/bench_virtual_list.rs`, golden | C | C | — | — | — |
+| `components/kinds/virtual_list.rs`, `widget_state/virtual_list.rs`, `widgets/virtual_list.rs`, `tests/virtual_list*.rs`, `tests/bench_virtual_list.rs`, golden | C | C | — | — | — |
 
 - **U-R2**: cùng hàm `redraw`/`rebuild`/`relayout`/`apply`; mã chỉ bắt đầu sau khi #38 vào `main`, rồi rebase.
-- **U-R3** (chưa mở; điều kiện: đo lại ngân sách U-R2, issue #36, `U-R2.md:465`, `:514-516`): phải biết (a) nhánh cuộn có thể `apply`;
+- **U-R3** (chưa mở; điều kiện: đo lại ngân sách U-R2, issue #36, `U-R2.md:516`, `:1153`): phải biết (a) nhánh cuộn có thể `apply`;
   (b) V2 có đầu vào layout ngoài `Element`/`WidgetState` (bảng chiều cao) cần nguồn bit `LAYOUT` cho node danh sách. Khuyến
   nghị V1 trước U-R3; U-R3 thêm kịch bản danh sách ảo vào fuzz của nó.
 - **TextArea**: không phụ thuộc (quyết định ở `changes/U-MULTILINE-EDITOR.md:91-101`: ảo hoá theo dòng trong một node); chỉ xung
@@ -477,8 +477,8 @@ không có `index_of` (mục 4; đo ở bench).
 - **Q3** Fallback "mục chọn đầu" cần biết mục chọn mà không gọi `row` O(total): app cấp `first_selected(Option<usize>)`
   (khuyến nghị; debug assert khớp các hàng trong `M`) hay chấp nhận quét?
 - **Q4** `index_of` tuỳ chọn + quét `key_of` O(total) khi gợi ý trượt: chấp nhận chi phí đó ở khung dữ liệu đổi?
-- **Q5** `Fixed(h)` khác `list_row_height` (28, `themes.rs:682`): hàng ảo cao đúng `h` (bỏ sàn), bắt buộc `h ≥ min_target` (24,
-  `:676`)? Hay chỉ cho chiều cao theo theme? Giữ sàn thì layout lệch bảng (vỡ I3).
+- **Q5** `Fixed(h)` khác `list_row_height` (28, `themes.rs:684`): hàng ảo cao đúng `h` (bỏ sàn), bắt buộc `h ≥ min_target` (24,
+  `:678`)? Hay chỉ cho chiều cao theo theme? Giữ sàn thì layout lệch bảng (vỡ I3).
 - **Q6** Hàng `ListItem` luôn cao cố định (`changes/U-LIST.md:132`), nên V2 `Estimated` chưa có nguồn chiều cao thay đổi. Hoãn V2
   tới khi có kiểu hàng nhiều dòng và một nơi dùng thật?
 - **Q7** Khoá trùng chỉ thấy ở P5: giữ khung của lần áp một (hợp lệ, đã layout), ghi `last_error = Reconcile`, **không** bật
@@ -490,11 +490,11 @@ không có `index_of` (mục 4; đo ở bench).
 
 **Điều kiện bắt đầu mã:** xem mục 8 (thay bản cũ "PM trả lời Q1, Q2, Q3, Q5").
 
-**Chưa kiểm** (không đọc mã/không chạy): sự kiện nhả phím có xin khung không; thân `dispatch::press` ngoài `dispatch.rs:1780-1795`;
+**Chưa kiểm** (không đọc mã/không chạy): sự kiện nhả phím có xin khung không; thân `dispatch::press` ngoài `dispatch.rs:1738-1753`;
 `settle_capture` khi chủ capture bị gỡ (dựa vào `changes/U-LIST.md:100`); `PaintInput`/`paint.rs` ngoài `:14`, `:328`, `:374`,
 `:442-443`; trạng thái PR #38 trên GitHub (chỉ đọc nhánh); nội dung kế hoạch U-R3/U-R4 ngoài các dòng ADR đã dẫn; mọi con số
 chi phí đề xuất ở 3.2, mục 4 (quét `key_of`) và R2 (chưa đo); `visible` với `ScrollView` lồng nhau (đã đọc phép dời ở
-`layouts.rs:1385-1408`, chưa có test; `two_virtual_lists_in_one_scroll_view_…` và I1 của mô hình bắt nếu sai).
+`layouts.rs:1210-1233`, chưa có test; `two_virtual_lists_in_one_scroll_view_…` và I1 của mô hình bắt nếu sai).
 
 ## 8. Quyết định của PM (2026-12-15)
 
@@ -506,7 +506,7 @@ Trả lời Q1–Q11 (mục 7) và các điểm Codex `vlist-design-r1`. Nội d
 | Q2 | **THÊM `VirtualRow::{Header, Item}`**: V1 có tiêu đề nhóm như `ListView` | mục 3.1, 4 |
 | Q3 | App cấp `first_selected(Option<usize>)`; debug assert khớp `selected` của các hàng trong `M` | mục 3.1, 4 |
 | Q4 | Chấp nhận quét `key_of` O(`total`) **khi dữ liệu đổi** (khung dựng lại mà gợi ý trượt), **không** khi cuộn | mục 4, 3.2, R7 |
-| Q5 | `Fixed(h)` cao đúng `h`, bắt buộc `h ≥ min_target` (24, `themes.rs:676`). Chọn: **kẹp** `h` nhỏ hơn (và NaN/∞/≤ 0) lên `min_target`, không lỗi có tên (lý do ở mục 3.2) | mục 3.2 (miền đầu vào), 2.3 |
+| Q5 | `Fixed(h)` cao đúng `h`, bắt buộc `h ≥ min_target` (24, `themes.rs:678`). Chọn: **kẹp** `h` nhỏ hơn (và NaN/∞/≤ 0) lên `min_target`, không lỗi có tên (lý do ở mục 3.2) | mục 3.2 (miền đầu vào), 2.3 |
 | Q6 | V2 `Estimated` **giữ trong phạm vi** nhưng chỉ mở khi có nguồn chiều cao hàng thay đổi; **chờ chủ dự án xác nhận hoãn V2** (PM không tự thu hẹp phạm vi đã được duyệt). V1 làm trước | mục 6 |
 | Q7 | Chốt hợp đồng E3: khoá trùng ở P5 → giữ cây/chỉ mục input của lần áp **đầu** (hợp lệ, đã layout) và độ lệch của layout đó, `last_error = Reconcile`, **không** bật `layout_stale`; khung kế lỗi theo đường thường. E1/E2 như U-R2. Là điều kiện đã quyết trước khi viết mã | mục 5.1 |
 | Q8 | Chấp nhận D2 (chuỗi nhấp đúp mất khi hàng rời khung rồi quay lại); ghi giới hạn đã biết trong doc người dùng khi làm mã | mục 4 |
@@ -518,3 +518,57 @@ Trả lời Q1–Q11 (mục 7) và các điểm Codex `vlist-design-r1`. Nội d
 1. U-R2 (PR macon-ui #38) vào `main` (chủ dự án chưa quyết nợ đo `rebuild_same` của #38).
 2. Codex đã duyệt tài liệu này (r1, bản đã sửa theo r1) và PM đã trả lời Q1–Q11 (bảng trên; Q7 đã quyết).
 Q6 (hoãn V2) không chặn V1.
+
+## 9. Cập nhật sau U-ARCH-HARDEN (2026-12-17)
+
+Bản thiết kế viết trên `123c55d` và nhánh U-R2 `572eab4`. Từ đó `main` nhận U-R2 (#38, cả opt2) và U-ARCH-HARDEN (ba PR: 23 module,
+14 tầng, `changes/U-ARCH-HARDEN.md`). Mục này liệt kê mọi chỗ lệch. **Không quyết định nào của mục 8 đổi**, và cấu trúc mới không làm quyết
+định nào thành không làm được. Số dòng được ánh xạ theo nội dung dòng (script ngoài repo: lấy dòng ở commit cũ, tìm đúng dòng đó trong cây
+hiện tại), rồi đọc lại từng chỗ dùng để cài.
+
+### 9.1 Thứ đổi tệp
+
+| Thiết kế gốc dẫn | Nay ở | Hệ quả cho WP |
+|---|---|---|
+| `WidgetState` trong `runtime.rs` | `widget_state.rs:17-48` (re-export `runtime::WidgetState`) | không thêm trường (như mục 2.3); `VirtualState` đặt ở `widget_state/virtual_list.rs`, `UiRuntime` giữ bảng phụ |
+| Bộ phân xử cuộn trong `widgets/scroll.rs` | `widget_state/scroll.rs:63-90` | không đổi luật; `widgets/scroll.rs` còn `sync_offsets` (`:92`), `apply_request` (`:126`) |
+| `intersect`, `sane`, `MAX_DIMENSION` trong `layouts.rs` | `layout_types.rs:167`, `:151`, `:147` | `visible` và các phép kẹp dùng bản ở `layout_types` |
+| `ListItem`, `ListHeader`, `ListEntry` trong `widgets/list.rs` | `components/kinds/list.rs` | `VirtualRow` dùng các kiểu này, nên cũng ở `components/kinds` |
+| Doc trợ năng của `widgets/tabs.rs` | `components/kinds/tabs.rs:17-18` | không |
+| `impl TextMeasure for Context` trong `app.rs` | `host.rs:133` | không |
+| `[R2] app.rs`, `[R2] runtime.rs`, `[R2] invalidation.rs` | cùng tệp trên `main` | nhãn `[R2]` được bỏ |
+
+### 9.2 Ràng buộc tầng (`MODULE_LAYERS`, `tools/check_boundaries.py:129-144`)
+
+Bản gốc đặt cả widget trong `widgets/virtual_list.rs`. Nay `components` (tầng 4), `widget_state` (5), `invalidation` (6), `runtime` (7) và `layouts`
+(8) đều **dưới** `widgets` (10) nên không được nhắc tới nó, mà cả năm đều cần một phần của danh sách ảo. Ánh xạ:
+
+| Phần | Nơi đặt | Ai đọc |
+|---|---|---|
+| Kiểu mô tả (`VirtualList`, `VirtualRow`, `RowHeight`) và hình học hàng (`h_eff`, `total_eff`, `top(i)`, `row_at(y)`, `T(V)`: hàm thuần) | `components/kinds/virtual_list.rs` | `components` (biến thể), `invalidation`, `layouts`, `widgets`, `dispatch`, `paint`, `app` |
+| `VirtualState` (dải đã vật chất hoá, gợi ý chỉ số) | `widget_state/virtual_list.rs` | `runtime` (bảng phụ theo đời node) |
+| `Element::virtual_list`, `visible`, `expand`, tìm khoá, hộp hàng hoạt động | `widgets/virtual_list.rs`, kèm `pub use` các kiểu mô tả | `dispatch`, `paint`, `app` |
+
+Không thêm module cấp cao, không sửa `MODULE_LAYERS`. Đường dẫn công khai vẫn là `macon_ui::widgets::virtual_list::*` như mục 3.1.
+
+### 9.3 Điểm mã nay khác giả định của bản gốc
+
+1. `classify` có lối tắt `unchanged_common` (`invalidation.rs:887-913`, opt2). `VirtualList` **không** vào lối tắt: nó rơi vào nhánh `_` và đi đường
+   đầy đủ `classify_fields`, nơi `kind_facts` (`:393-569`) phải có trường mới `virtual_list`.
+2. `UiRuntime::apply` đặt lại bộ đếm `classified` ở mỗi lần gọi (`runtime.rs:566`). Khung có hai `apply` phải **cộng** bộ đếm của cả hai
+   (`a_frame_with_two_applies_ors_bits_and_counts_both`).
+3. `UiApp::list_or_empty` (`app.rs:1592`) giữ `last_error` của lần dựng khung hỏng khi cây dự phòng vẽ tốt, nhưng chỉ nhận ra
+   `UiError::Reconcile | Layout`. `KeyMismatch` là lỗi dựng khung nên phải vào phép so đó; không thì lần vẽ dự phòng xoá mất lỗi (E1, E2).
+4. `redraw` lấy `last_error` và `layout_stale` từ cùng một `Result` (`app.rs:1309-1332`). E3 cần "chốt khung **và** có lỗi", nên `rebuild` và `relayout`
+   trả lỗi của P5 tách khỏi lỗi huỷ khung.
+5. `sync_offsets` ghi độ lệch hiệu lực của mọi `ScrollView` vào runtime ngay sau layout 1, nên "khôi phục" của E3 là ghi lại `ScrollInfo::offset` của
+   layout 1. Không cần `apply_request` trả danh sách những gì nó đã ghi.
+6. U-R2 (#38) và U-ARCH-HARDEN đã ở `main` (số đo gộp của U-ARCH-HARDEN: #54), nên điều kiện bắt đầu mã 1 và 2 của mục 8 đã thoả.
+7. Cách đo hiện hành là của `changes/U-ARCH-HARDEN-measure.md` (`taskset -c 5`, chờ tải < 0,30 tối đa 30 phút, hai lần chạy cùng bản để biết nhiễu).
+   Bench của WP theo cách đó; ngưỡng ở mục 1 giữ nguyên.
+
+### 9.4 Dẫn chứng không ánh xạ
+
+Dẫn chứng tới `changes/*.md`, tới ADR 0017 và tới `UI-TERM-WPS.md` giữ như bản gốc, trừ `U-R2.md`: hai dòng mà commit kế tiếp sửa
+(`:154`, `:315`) và điều kiện mở U-R3 (`:516`, `:1153`).
+Mục 8 chỉ đổi số dòng của `themes.rs` (`:676` thành `:678`).
