@@ -278,7 +278,8 @@ fn wheel(app: App, counts: (usize, usize)) -> Out {
         let info = scroll(h);
         if info.offset + notch > info.max_offset {
             h.key(NamedKey::Home);
-            h.scroll_at(Point::new(100.0, 60.0), f32::MAX);
+            // Nhả Home đánh dấu dựng lại `view` mà không xin khung: vẽ nốt ở đây, ngoài mẫu.
+            h.render();
             assert_eq!(offset(h), 0.0);
         }
         let from = offset(h);
@@ -394,7 +395,9 @@ fn samples_time_exactly_the_frames_they_claim() {
             };
             assert!(out.rows <= most, "{name}: {} hàng có node", out.rows);
         }
-        // Hết danh sách thì ↓ bắt đầu lại từ đầu.
+        // Hết danh sách thì ↓ và con lăn bắt đầu lại từ đầu.
+        let short = (view_h / ROW) as usize + 3;
+        assert_eq!(wheel(app(true, short), counts).times.len(), 8);
         assert_eq!(down(app(true, 40), counts).times.len(), 8);
         let full = down(app(false, 60), counts);
         assert_eq!((full.times.len(), full.rows), (8, 60), "ListView");
