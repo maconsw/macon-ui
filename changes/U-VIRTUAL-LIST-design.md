@@ -654,3 +654,16 @@ chế độ: theo quy tắc, **chưa phân giải**. Cách tính của kế ho�
 `578901f` lấy lại một phần (−1,61 % [−3,90 … −1,18]); B so A còn +2,25 % [+1,47 … +2,87]. Mã máy cho thấy cơ chế của bước đó: `KindLayout` to thêm nên `kind_layout` không còn được nhúng
 rút gọn vào `effective_padding`, hàm mà lần vẽ gọi cho từng nút; `578901f` đã sửa đúng chỗ này. Phần +2 % còn lại không gán được cho đoạn mã nào: mã nguồn không thêm
 việc cho một nút, `Keyed paint` đi cùng các hàm lại nhanh hơn. Đối chứng R→B: không hàm nào trên đường vẽ khác nhau, đúng như giả định. Không đo tiếp.
+
+**Sửa và đo lại `Flat paint` (`uvlist-padfix`), ghi trước khi đo (2026-12-18).** Chẩn đoán trước khi sửa (máy có tải 1,7–8, không phải phép đo theo quy tắc) cho thấy:
+
+- Cây `Flat` của `bench_rebuild` là một `Stack` nhãn và nút, không có `ListView`. Đếm từng lệnh của một khung (`ptrace`): B thêm khoảng 6 lệnh và 12 lần chạm ngăn xếp mỗi nút
+  trong `paint_frames`, và khoảng 87 lệnh mỗi nút **trong libc** (cùng số lần `malloc`, đường đi dài hơn); mọi hàm khác chạy đúng số lệnh như A (`UiRuntime::state` lệch 0,06 %).
+- `apply_tree` (`2c743c3`) chép `ReconcileReport` vào `Lives` rồi giải phóng report trước layout; A giữ nó tới hết `rebuild`. Riêng việc giữ report sống lâu như A (bản thử H, không
+  dùng) đổi `Flat paint` so với A từ +1,42 % [+0,94 … +2,12] thành −1,27 % [−1,63 … −0,95]: phần lớn chênh là bố cục heap mà lần dựng để lại.
+- Sửa (`8fc8847`): `Lives::of` nhận luôn các danh sách của report, không sao chép id. Bản thử cho +0,70 % [+0,34 … +2,06]. Đề xuất `kind_padding` (mục bisect) đã thử và **bị bỏ**: nó
+  chậm hơn B.
+
+Đo: `measure.sh 2`, cả chín ca, A = `c5fa91e`, B = `HEAD` của nhánh (mã của crate như `8fc8847`). Quy tắc vòng sạch, ngưỡng, cách tính, cách kết luận như trên, không đổi. Chỉ gộp các log của
+đợt này (`listview-r3*.log`): mã của B khác các đợt trước. Ngân sách 3 giờ tính từ lần chạy đầu; sau mỗi lần chạy kịch bản thì dừng nếu đã có ≥ 12 vòng sạch hay hết ngân sách. Mọi
+vòng đủ được tính, không chọn vòng. Một đợt duy nhất: không sửa mã rồi đo lại theo số thấy được.
