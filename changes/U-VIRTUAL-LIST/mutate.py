@@ -5,8 +5,15 @@ Chạy ở gốc repo, trên một BẢN SAO bỏ đi (tiến trình bị giết
     python3 changes/U-VIRTUAL-LIST/mutate.py --check     # chỉ kiểm mọi đoạn mã cần thay còn đúng một chỗ, không chạy cargo
     python3 changes/U-VIRTUAL-LIST/mutate.py [tên...]    # chạy tất cả, hay chỉ các đột biến nêu tên
 
-Mỗi đột biến in một dòng: `BỊ BẮT` kèm các test đỏ, `SỐNG`, hay `KHÔNG BIÊN DỊCH` (không tính là bị bắt). Mã thoát 0 khi mọi đột biến bị
-bắt và bản gốc xanh.
+Mỗi lượt có hai bước: biên dịch (`--no-run`), rồi chạy test. Mỗi đột biến in một dòng với một trong bốn kết luận:
+- `BỊ BẮT`: có ít nhất một test đỏ có tên (`test <tên> ... FAILED`); kèm tên các test đỏ.
+- `SỐNG`: biên dịch được, mã thoát 0, cả ba target báo `test result: ok`, không test đỏ.
+- `KHÔNG BIÊN DỊCH`: bước biên dịch trả mã khác 0 (không tính là bị bắt).
+- `LỖI HẠ TẦNG`: quá thời gian, không chạy được lệnh, hay bước test trả mã khác 0 mà không có test đỏ có tên (tiến trình test
+  chết, target thiếu kết quả): không tính là bị bắt, không tính là sống, phải chạy lại.
+Mã thoát 0 khi bản gốc xanh và mọi đột biến `BỊ BẮT`.
+
+    python3 changes/U-VIRTUAL-LIST/test_mutate.py        # tự kiểm phần phân loại bằng dữ liệu giả, không chạy cargo
 """
 
 import re
@@ -19,7 +26,12 @@ TEST = [
     "cargo", "test", "--locked", "-p", "macon-ui", "--no-fail-fast",
     "--lib", "--test", "virtual_list", "--test", "virtual_list_model",
 ]  # fmt: skip
+BUILD = TEST + ["--no-run"]
+# Số target của `TEST`: `--lib` và hai `--test`; mỗi target in đúng một dòng `test result:`.
+TARGETS = 3
 TIMEOUT = 900
+
+CAUGHT, ALIVE, NO_BUILD, INFRA = "BỊ BẮT", "SỐNG", "KHÔNG BIÊN DỊCH", "LỖI HẠ TẦNG"
 
 WIDGET = "widgets/virtual_list.rs"
 KIND = "components/kinds/virtual_list.rs"
@@ -143,19 +155,58 @@ def edited(edits):
     return out
 
 
-def run():
-    """(biên dịch được, các test đỏ)."""
+def call(cmd, timeout=TIMEOUT):
+    """(mã thoát, log) của `cmd`. Mã thoát `None` khi quá thời gian hay không chạy được; khi đó log là lý do."""
     try:
-        done = subprocess.run(TEST, capture_output=True, text=True, encoding="utf-8", timeout=TIMEOUT)
+        done = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
+        )  # fmt: skip
     except subprocess.TimeoutExpired:
-        return True, ["(quá thời gian)"]
-    log = done.stdout + done.stderr
-    if "test result:" not in log:
-        return False, re.findall(r"^error.*", log, re.M)[:3]
-    failed = sorted(set(re.findall(r"^test (\S+) \.\.\. FAILED", log, re.M)))
-    if done.returncode != 0 and not failed:
-        failed = ["(tiến trình test chết)"]
-    return True, failed
+        return None, f"quá {timeout} giây"
+    except OSError as e:
+        return None, f"không chạy được: {e}"
+    return done.returncode, done.stdout + done.stderr
+
+
+def errors(log, limit=3):
+    return re.findall(r"^error.*", log, re.M)[:limit]
+
+
+def judge_build(build):
+    """Kết luận của bước biên dịch: `None` khi biên dịch được, không thì (kết luận, chi tiết)."""
+    code, log = build
+    if code is None:
+        return INFRA, [f"biên dịch: {log}"]
+    if code != 0:
+        return NO_BUILD, errors(log) or [f"biên dịch: mã thoát {code}"]
+    return None
+
+
+def judge_tests(tests):
+    """(kết luận, chi tiết) của bước chạy test, sau khi bước biên dịch đã qua."""
+    code, log = tests
+    if code is None:
+        return INFRA, [f"test: {log}"]
+    failed = sorted(set(re.findall(r"^test (\S+)(?: - should panic)? \.\.\. FAILED", log, re.M)))
+    if failed:
+        return CAUGHT, failed
+    results = re.findall(r"^test result: (\w+)\.", log, re.M)
+    if code == 0 and results == ["ok"] * TARGETS:
+        return ALIVE, []
+    why = f"test: mã thoát {code}, {results.count('ok')}/{TARGETS} target báo ok, không có test đỏ có tên"
+    return INFRA, [why] + errors(log)
+
+
+def run():
+    """(kết luận, chi tiết) của một lượt: biên dịch, rồi chạy test nếu biên dịch được."""
+    return judge_build(call(BUILD)) or judge_tests(call(TEST))
+
+
+def tally(verdicts):
+    """(số không bị bắt, số lỗi hạ tầng, mã thoát) từ các kết luận của mọi đột biến."""
+    alive = sum(v in (ALIVE, NO_BUILD) for v in verdicts)
+    infra = sum(v == INFRA for v in verdicts)
+    return alive, infra, 0 if verdicts and alive == infra == 0 else 1
 
 
 def main(args):
@@ -164,25 +215,25 @@ def main(args):
     print(f"{len(names)} đột biến, mọi đoạn cần thay khớp đúng một chỗ", flush=True)
     if "--check" in args:
         return 0
-    built, failed = run()
-    print(f"bản gốc: {'xanh' if built and not failed else f'ĐỎ {failed}'}", flush=True)
-    if failed or not built:
+    verdict, details = run()
+    print(f"bản gốc: {'xanh' if verdict == ALIVE else f'{verdict} {details}'}", flush=True)
+    if verdict != ALIVE:
         return 1
-    alive = 0
+    verdicts = []
     for name in names:
         before = {path: path.read_text(encoding="utf-8") for path in changes[name]}
         try:
             for path, text in changes[name].items():
                 path.write_text(text, encoding="utf-8", newline="\n")
-            built, failed = run()
+            verdict, details = run()
         finally:
             for path, text in before.items():
                 path.write_text(text, encoding="utf-8", newline="\n")
-        verdict = "KHÔNG BIÊN DỊCH" if not built else "BỊ BẮT" if failed else "SỐNG"
-        alive += verdict != "BỊ BẮT"
-        print(f"{name} | {MUTANTS[name][0]} | {verdict} | {len(failed)} | {', '.join(failed)}", flush=True)
-    print(f"không bị bắt: {alive}", flush=True)
-    return 1 if alive else 0
+        verdicts.append(verdict)
+        print(f"{name} | {MUTANTS[name][0]} | {verdict} | {len(details) if verdict == CAUGHT else ''} | {', '.join(details)}", flush=True)
+    alive, infra, code = tally(verdicts)
+    print(f"không bị bắt: {alive}; lỗi hạ tầng: {infra}", flush=True)
+    return code
 
 
 if __name__ == "__main__":
