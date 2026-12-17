@@ -1,0 +1,210 @@
+-- A load=7.26
+Flat	paint	p50=3.361 ms	p95=4.048 ms
+Flat	rebuild_same	p50=16.604 ms	p95=17.654 ms
+Flat	rebuild_churn	p50=17.136 ms	p95=17.963 ms
+Keyed	paint	p50=2.552 ms	p95=2.657 ms
+Keyed	rebuild_same	p50=23.840 ms	p95=27.073 ms
+Keyed	rebuild_churn	p50=23.970 ms	p95=27.405 ms
+-- B load=6.29
+Flat	paint	p50=3.487 ms	p95=3.731 ms
+Flat	rebuild_same	p50=17.095 ms	p95=17.424 ms
+Flat	rebuild_churn	p50=17.521 ms	p95=18.633 ms
+Keyed	paint	p50=2.431 ms	p95=2.684 ms
+Keyed	rebuild_same	p50=24.126 ms	p95=25.008 ms
+Keyed	rebuild_churn	p50=24.274 ms	p95=28.271 ms
+-- C load=5.48
+Flat	paint	p50=3.571 ms	p95=3.698 ms
+Flat	rebuild_same	p50=16.748 ms	p95=17.954 ms
+Flat	rebuild_churn	p50=17.200 ms	p95=17.782 ms
+Keyed	paint	p50=2.387 ms	p95=2.433 ms
+Keyed	rebuild_same	p50=23.783 ms	p95=24.408 ms
+Keyed	rebuild_churn	p50=24.112 ms	p95=27.040 ms
+-- C load=4.79
+Flat	paint	p50=3.428 ms	p95=3.558 ms
+Flat	rebuild_same	p50=16.726 ms	p95=16.948 ms
+Flat	rebuild_churn	p50=17.197 ms	p95=17.558 ms
+Keyed	paint	p50=2.388 ms	p95=2.971 ms
+Keyed	rebuild_same	p50=23.895 ms	p95=24.504 ms
+Keyed	rebuild_churn	p50=23.967 ms	p95=27.080 ms
+-- B load=4.21
+Flat	paint	p50=3.610 ms	p95=3.748 ms
+Flat	rebuild_same	p50=17.162 ms	p95=17.480 ms
+Flat	rebuild_churn	p50=17.549 ms	p95=20.083 ms
+Keyed	paint	p50=2.581 ms	p95=2.743 ms
+Keyed	rebuild_same	p50=24.157 ms	p95=25.827 ms
+Keyed	rebuild_churn	p50=24.322 ms	p95=25.369 ms
+-- A load=3.71
+Flat	paint	p50=3.347 ms	p95=3.435 ms
+Flat	rebuild_same	p50=16.606 ms	p95=16.970 ms
+Flat	rebuild_churn	p50=17.186 ms	p95=18.055 ms
+Keyed	paint	p50=2.558 ms	p95=2.707 ms
+Keyed	rebuild_same	p50=23.768 ms	p95=24.462 ms
+Keyed	rebuild_churn	p50=23.827 ms	p95=26.804 ms
+-- A load=3.30
+Flat	paint	p50=3.353 ms	p95=3.530 ms
+Flat	rebuild_same	p50=16.640 ms	p95=17.127 ms
+Flat	rebuild_churn	p50=17.363 ms	p95=18.556 ms
+Keyed	paint	p50=2.429 ms	p95=2.515 ms
+Keyed	rebuild_same	p50=23.717 ms	p95=24.795 ms
+Keyed	rebuild_churn	p50=23.979 ms	p95=26.187 ms
+-- B load=2.94
+Flat	paint	p50=3.616 ms	p95=3.724 ms
+Flat	rebuild_same	p50=17.289 ms	p95=18.819 ms
+Flat	rebuild_churn	p50=17.557 ms	p95=19.077 ms
+Keyed	paint	p50=2.549 ms	p95=2.700 ms
+Keyed	rebuild_same	p50=26.445 ms	p95=28.542 ms
+Keyed	rebuild_churn	p50=24.452 ms	p95=29.158 ms
+-- C load=2.51
+Flat	paint	p50=3.430 ms	p95=3.479 ms
+Flat	rebuild_same	p50=16.718 ms	p95=17.077 ms
+Flat	rebuild_churn	p50=17.203 ms	p95=18.154 ms
+Keyed	paint	p50=2.387 ms	p95=2.522 ms
+Keyed	rebuild_same	p50=23.905 ms	p95=26.876 ms
+Keyed	rebuild_churn	p50=24.042 ms	p95=27.159 ms
+-- C load=2.28
+Flat	paint	p50=3.425 ms	p95=3.603 ms
+Flat	rebuild_same	p50=16.742 ms	p95=17.129 ms
+Flat	rebuild_churn	p50=17.318 ms	p95=18.089 ms
+Keyed	paint	p50=2.379 ms	p95=2.384 ms
+Keyed	rebuild_same	p50=27.979 ms	p95=40.331 ms
+Keyed	rebuild_churn	p50=38.395 ms	p95=40.397 ms
+-- B load=2.72
+Flat	paint	p50=6.001 ms	p95=6.601 ms
+Flat	rebuild_same	p50=26.875 ms	p95=28.225 ms
+Flat	rebuild_churn	p50=27.129 ms	p95=28.206 ms
+Keyed	paint	p50=4.251 ms	p95=4.741 ms
+Keyed	rebuild_same	p50=38.549 ms	p95=39.924 ms
+Keyed	rebuild_churn	p50=38.573 ms	p95=40.300 ms
+-- A load=4.11
+Flat	paint	p50=3.634 ms	p95=3.757 ms
+Flat	rebuild_same	p50=19.757 ms	p95=24.510 ms
+Flat	rebuild_churn	p50=18.387 ms	p95=19.458 ms
+Keyed	paint	p50=2.619 ms	p95=2.738 ms
+Keyed	rebuild_same	p50=26.547 ms	p95=34.774 ms
+Keyed	rebuild_churn	p50=25.879 ms	p95=28.219 ms
+-- A load=3.71
+Flat	paint	p50=3.474 ms	p95=4.216 ms
+Flat	rebuild_same	p50=17.744 ms	p95=18.821 ms
+Flat	rebuild_churn	p50=18.646 ms	p95=20.460 ms
+Keyed	paint	p50=2.645 ms	p95=2.846 ms
+Keyed	rebuild_same	p50=25.737 ms	p95=29.573 ms
+Keyed	rebuild_churn	p50=31.069 ms	p95=38.839 ms
+-- B load=3.77
+Flat	paint	p50=3.617 ms	p95=3.932 ms
+Flat	rebuild_same	p50=18.879 ms	p95=21.773 ms
+Flat	rebuild_churn	p50=18.865 ms	p95=20.533 ms
+Keyed	paint	p50=2.506 ms	p95=2.691 ms
+Keyed	rebuild_same	p50=26.586 ms	p95=29.949 ms
+Keyed	rebuild_churn	p50=26.574 ms	p95=28.062 ms
+-- C load=3.50
+Flat	paint	p50=3.646 ms	p95=3.956 ms
+Flat	rebuild_same	p50=22.236 ms	p95=24.401 ms
+Flat	rebuild_churn	p50=18.860 ms	p95=20.729 ms
+Keyed	paint	p50=2.587 ms	p95=2.699 ms
+Keyed	rebuild_same	p50=25.942 ms	p95=27.635 ms
+Keyed	rebuild_churn	p50=26.101 ms	p95=27.343 ms
+-- C load=3.37
+Flat	paint	p50=3.513 ms	p95=3.777 ms
+Flat	rebuild_same	p50=17.872 ms	p95=19.457 ms
+Flat	rebuild_churn	p50=20.292 ms	p95=24.664 ms
+Keyed	paint	p50=3.057 ms	p95=3.812 ms
+Keyed	rebuild_same	p50=26.993 ms	p95=33.284 ms
+Keyed	rebuild_churn	p50=25.883 ms	p95=27.654 ms
+-- B load=3.45
+Flat	paint	p50=3.562 ms	p95=3.780 ms
+Flat	rebuild_same	p50=18.610 ms	p95=21.049 ms
+Flat	rebuild_churn	p50=18.840 ms	p95=19.735 ms
+Keyed	paint	p50=2.495 ms	p95=2.615 ms
+Keyed	rebuild_same	p50=26.683 ms	p95=33.576 ms
+Keyed	rebuild_churn	p50=27.765 ms	p95=36.095 ms
+-- A load=3.39
+Flat	paint	p50=3.525 ms	p95=4.235 ms
+Flat	rebuild_same	p50=17.589 ms	p95=18.450 ms
+Flat	rebuild_churn	p50=18.679 ms	p95=19.638 ms
+Keyed	paint	p50=2.485 ms	p95=2.600 ms
+Keyed	rebuild_same	p50=25.766 ms	p95=27.238 ms
+Keyed	rebuild_churn	p50=25.811 ms	p95=30.008 ms
+-- A load=3.32
+Flat	paint	p50=4.370 ms	p95=5.086 ms
+Flat	rebuild_same	p50=18.884 ms	p95=26.364 ms
+Flat	rebuild_churn	p50=18.912 ms	p95=20.336 ms
+Keyed	paint	p50=2.570 ms	p95=2.711 ms
+Keyed	rebuild_same	p50=25.747 ms	p95=27.751 ms
+Keyed	rebuild_churn	p50=25.918 ms	p95=27.383 ms
+-- B load=3.12
+Flat	paint	p50=3.775 ms	p95=3.971 ms
+Flat	rebuild_same	p50=18.478 ms	p95=19.625 ms
+Flat	rebuild_churn	p50=23.784 ms	p95=26.159 ms
+Keyed	paint	p50=3.312 ms	p95=6.026 ms
+Keyed	rebuild_same	p50=26.594 ms	p95=29.959 ms
+Keyed	rebuild_churn	p50=26.530 ms	p95=27.919 ms
+-- C load=3.17
+Flat	paint	p50=3.489 ms	p95=3.707 ms
+Flat	rebuild_same	p50=17.929 ms	p95=18.856 ms
+Flat	rebuild_churn	p50=18.257 ms	p95=19.614 ms
+Keyed	paint	p50=2.436 ms	p95=2.876 ms
+Keyed	rebuild_same	p50=30.675 ms	p95=35.764 ms
+Keyed	rebuild_churn	p50=26.247 ms	p95=27.742 ms
+-- C load=3.27
+Flat	paint	p50=3.492 ms	p95=3.680 ms
+Flat	rebuild_same	p50=18.658 ms	p95=24.912 ms
+Flat	rebuild_churn	p50=18.140 ms	p95=23.174 ms
+Keyed	paint	p50=2.536 ms	p95=3.182 ms
+Keyed	rebuild_same	p50=25.463 ms	p95=32.096 ms
+Keyed	rebuild_churn	p50=24.296 ms	p95=27.096 ms
+-- B load=2.99
+Flat	paint	p50=3.482 ms	p95=3.602 ms
+Flat	rebuild_same	p50=17.189 ms	p95=20.420 ms
+Flat	rebuild_churn	p50=17.487 ms	p95=17.985 ms
+Keyed	paint	p50=2.441 ms	p95=3.051 ms
+Keyed	rebuild_same	p50=24.141 ms	p95=24.773 ms
+Keyed	rebuild_churn	p50=24.253 ms	p95=25.865 ms
+-- A load=2.68
+Flat	paint	p50=3.530 ms	p95=3.604 ms
+Flat	rebuild_same	p50=16.670 ms	p95=18.949 ms
+Flat	rebuild_churn	p50=17.465 ms	p95=18.407 ms
+Keyed	paint	p50=2.438 ms	p95=2.524 ms
+Keyed	rebuild_same	p50=23.779 ms	p95=24.091 ms
+Keyed	rebuild_churn	p50=23.900 ms	p95=24.836 ms
+-- A load=2.42
+Flat	paint	p50=3.524 ms	p95=3.624 ms
+Flat	rebuild_same	p50=16.653 ms	p95=18.512 ms
+Flat	rebuild_churn	p50=17.165 ms	p95=18.510 ms
+Keyed	paint	p50=2.560 ms	p95=2.680 ms
+Keyed	rebuild_same	p50=23.774 ms	p95=24.191 ms
+Keyed	rebuild_churn	p50=23.827 ms	p95=24.864 ms
+-- B load=2.20
+Flat	paint	p50=3.494 ms	p95=4.228 ms
+Flat	rebuild_same	p50=17.123 ms	p95=17.871 ms
+Flat	rebuild_churn	p50=17.508 ms	p95=20.338 ms
+Keyed	paint	p50=2.558 ms	p95=2.563 ms
+Keyed	rebuild_same	p50=24.041 ms	p95=24.413 ms
+Keyed	rebuild_churn	p50=24.186 ms	p95=25.425 ms
+-- C load=2.02
+Flat	paint	p50=3.496 ms	p95=4.389 ms
+Flat	rebuild_same	p50=16.681 ms	p95=17.037 ms
+Flat	rebuild_churn	p50=17.176 ms	p95=17.816 ms
+Keyed	paint	p50=2.491 ms	p95=2.571 ms
+Keyed	rebuild_same	p50=23.877 ms	p95=24.404 ms
+Keyed	rebuild_churn	p50=23.966 ms	p95=24.705 ms
+-- C load=1.86
+Flat	paint	p50=3.430 ms	p95=4.198 ms
+Flat	rebuild_same	p50=16.728 ms	p95=17.083 ms
+Flat	rebuild_churn	p50=17.197 ms	p95=17.992 ms
+Keyed	paint	p50=2.382 ms	p95=2.465 ms
+Keyed	rebuild_same	p50=23.759 ms	p95=24.182 ms
+Keyed	rebuild_churn	p50=23.974 ms	p95=28.458 ms
+-- B load=1.73
+Flat	paint	p50=3.479 ms	p95=3.664 ms
+Flat	rebuild_same	p50=17.085 ms	p95=17.668 ms
+Flat	rebuild_churn	p50=17.484 ms	p95=18.767 ms
+Keyed	paint	p50=2.427 ms	p95=2.552 ms
+Keyed	rebuild_same	p50=24.070 ms	p95=24.733 ms
+Keyed	rebuild_churn	p50=24.189 ms	p95=28.154 ms
+-- A load=1.62
+Flat	paint	p50=3.526 ms	p95=3.587 ms
+Flat	rebuild_same	p50=17.828 ms	p95=18.211 ms
+Flat	rebuild_churn	p50=17.108 ms	p95=18.455 ms
+Keyed	paint	p50=2.561 ms	p95=2.642 ms
+Keyed	rebuild_same	p50=23.747 ms	p95=24.218 ms
+Keyed	rebuild_churn	p50=23.799 ms	p95=27.887 ms

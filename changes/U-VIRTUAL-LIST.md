@@ -22,3 +22,173 @@ Mục này được commit **trước** lần chạy đầu tiên và không đ�
 **Bổ sung sau lần chạy đầu** (quy tắc và ngưỡng không đổi): lần chạy đầu dừng ở lần đặt lại đầu tiên của "con lăn, 300 hàng", trước mọi số đo 10.000 hàng, vì bench đặt lại trạng thái
 sai (nhả Home còn để lại một lần dựng `view` cho khung đo kế). Bench được sửa, test thường nay đi qua nhánh đó, và cả hai phần chạy lại từ đầu ở commit mới. Hai phần
 được chạy bằng hai lệnh riêng (`measure.sh 1`, `measure.sh 2`) vì một lệnh nền có giới hạn hai giờ.
+
+## Có gì
+
+`Element::virtual_list(VirtualList::new(total, RowHeight::Fixed(h), key_of, row))`: app đưa số hàng và hai closure theo chỉ số; `UiApp` chỉ dựng các hàng quanh vùng nhìn.
+Cách dùng, hợp đồng của closure và giới hạn nằm ở `//!` của `widgets::virtual_list`. Cơ chế theo phương án (A) của thiết kế:
+
+1. Dựng lại: `UiApp` dự đoán dải hàng từ layout đang có và độ lệch cuộn hiện tại, dựng hàng, rồi mới kiểm và áp cây.
+2. Chỉ cuộn: dải đang có còn phủ vùng nhìn thì chỉ layout lại. Thiếu hàng thì dựng trên bản sao của cây và áp trước layout. Không gọi `view`.
+3. Sau layout và bước cuộn vào tầm nhìn, dải được tính lại. Còn thiếu thì áp và layout lần hai. Không có lần thứ ba.
+
+Danh sách cao `total × h` không phụ thuộc con, nên thanh cuộn, con lăn và phân xử cuộn giữ nguyên. Bàn phím, hàng hoạt động và thông điệp dùng chung mã với `ListView`
+(`RowSource`: hàng lấy từ chỉ mục, hoặc từ closure).
+
+### Commit
+
+| Commit | Nội dung |
+|---|---|
+| `8921d88` | Bước A: thiết kế khớp cây mã sau U-ARCH-HARDEN (mục 9 của thiết kế) |
+| `028bf46` | Q9: sửa chú thích và ghi chú U-R2 |
+| `edaa9a3` | Pha 1: `ListView` đọc hàng qua `RowSource`, không đổi hành vi |
+| `2c743c3` | Pha 2, 3 và phần chính của pha 4: widget, layout, nối `UiApp`, 54 test, golden |
+| `1a03875` | Pha 4: test bit invalidation |
+| `95083d7` | Pha 5: mô hình ngẫu nhiên so với `ListView` |
+| `16929c2` | Pha 6: bench |
+| `578901f` | Layout không mang lưới hàng ở nút thường (xem Kết quả đo) |
+| còn lại | tài liệu, CODEMAP, công cụ đột biến và đo |
+
+Pha 2 và pha 3 là **một** commit, khác kế hoạch: riêng pha 2 có mã chưa ai gọi, `clippy -D warnings` từ chối, và thêm `allow` tạm thì trái quy định không bản tạm.
+
+## API công khai thêm
+
+Mọi mục ghi `Experimental:`. Không tên hay chữ ký cũ nào đổi hoặc mất (`rustdoc_surface.py` ở hai bản: mọi dòng của `c5fa91e` còn nguyên, trừ khai báo của
+`ElementKind`, `UiError`, `UiFrameStats` dài thêm; cả ba là `#[non_exhaustive]`; `Element` vẫn `Send`/`Sync` như trước).
+
+| Nơi | Thêm |
+|---|---|
+| `components::Element` | `virtual_list` |
+| `components::ElementKind` | biến thể `VirtualList` |
+| `widgets::virtual_list` | `RowHeight` (`Fixed`), `VirtualRow` (`Header`, `Item`, `key`), `VirtualList` (`new`, `overscan`, `first_selected`, `index_of`), `VirtualListError` (`KeyMismatch`) |
+| `widgets::list::ListHeader` | `new`, `collapsed`, `on_toggle` |
+| `app::UiError` | biến thể `VirtualList`, `From<VirtualListError>` |
+| `app::UiFrameStats` | `layout_passes`, `applies`, `row_calls`, `key_of_calls`, `virtual_key_scans` |
+
+`ListHeader::{new, collapsed, on_toggle}` không có trong bảng API của thiết kế (§3.1). Phải thêm: Q2 cho app trả `VirtualRow::Header(ListHeader)`, mà kiểu đó chưa có hàm dựng công khai.
+
+## Test
+
+- `tests/virtual_list.rs`: 54 test có tên. `tests/virtual_list_model.rs`: 2. `tests/bench_virtual_list.rs`: 1 test thường, 1 bench. Trong crate: 12 test mới.
+- **Đỏ trước**: pha 2: 10 trên 11 test đích đỏ ở assert (hàm rỗng); pha 3: 54 trên 54 test của `tests/virtual_list.rs` đỏ khi `UiApp` chưa dựng hàng. Ba test bit, mô hình ngẫu nhiên và
+  test của bench viết **sau** khi mã đã chạy nên không có lượt đỏ riêng; khả năng bắt lỗi của chúng thấy ở bảng đột biến (V7, V10, V11, V25).
+- **Mô hình ngẫu nhiên**: 160 hạt × 50 thao tác, `ListView` và `VirtualList` cùng dữ liệu (có nhóm thu mở). Sau mỗi thao tác so thông điệp, hàng hoạt động, focus, số nhấp, cuộn,
+  widget với tới được, hộp hàng thấy được và danh sách vẽ. 51 ô phủ bắt buộc. Danh sách vẽ được so **trong cửa sổ**: khi `ScrollView` thò xuống dưới mép cửa sổ, `ListView` còn phát lệnh vẽ cho
+  hàng không ai thấy, danh sách ảo thì không.
+- **Golden mới, chờ PM duyệt**: `tests/golden/virtual_list/top_light.txt`, `top_dark.txt`, `row_9000_light.txt`.
+
+## Đột biến
+
+`changes/U-VIRTUAL-LIST/mutate.py` (29 đột biến: V1–V23 của thiết kế §5.4, V20 tách hai, thêm V24–V28), chạy trên home1 với mọi unit test, `virtual_list` và
+`virtual_list_model`. **29 trên 29 bị bắt**, không cái nào hỏng biên dịch; chạy lại đủ 29 ở `578901f`, cùng kết quả. Danh sách đủ test đỏ: `mutations.txt`. Cột cuối nêu tối đa hai test.
+
+    python3 changes/U-VIRTUAL-LIST/mutate.py
+
+| # | Đột biến | Số test đỏ | Ví dụ |
+|---|---|---:|---|
+| V1 | bỏ overscan: dải = hàng thấy được | 7 | `a_down_press_needs_no_correction_pass`, `a_huge_overscan_is_capped_at_64` |
+| V2 | dự đoán bỏ phần độ lệch cuộn vừa đổi | 19 | `a_duplicate_key_found_while_scrolling_marks_the_layout_stale`, `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply` |
+| V3 | bỏ lần áp thứ hai | 20 | `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply`, `a_list_below_other_content_is_covered_after_the_content_changes` |
+| V4 | con của danh sách xếp từ hàng 0 | 31 | `a_down_press_needs_no_correction_pass`, `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply` |
+| V5 | chiều cao danh sách = số hàng có node × chiều cao | 29 | `a_completed_click_chain_is_lost_when_its_row_leaves_and_returns`, `a_down_press_needs_no_correction_pass` |
+| V6 | hộp của hàng hoạt động không có node = cả danh sách | 16 | `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply`, `a_total_beyond_max_dimension_is_clamped_and_end_reaches_the_last_reachable_row` |
+| V7 | tin chỉ số cũ của hàng hoạt động, không so khoá | 4 | `deleting_or_moving_the_active_row_scans_key_of_but_never_calls_row`, `inserting_rows_above_keeps_the_active_item_by_key` |
+| V8 | bỏ first_selected khi hàng hoạt động mất | 6 | `deleting_or_moving_the_active_row_scans_key_of_but_never_calls_row`, `deleting_the_active_row_falls_back_to_first_selected_then_the_first_row` |
+| V9 | không chép disabled xuống hàng | 1 | `a_disabled_virtual_list_disables_every_materialized_row` |
+| V10 | khung chỉ cuộn không dựng hàng trước layout | 4 | `a_duplicate_key_found_while_scrolling_marks_the_layout_stale`, `dragging_the_thumb_far_beyond_m_needs_no_correction` |
+| V11 | khung chỉ cuộn áp mà không so với cây cũ | 1 | `materialization_bits_new_rows_fresh_list_structure_old_rows_retired` |
+| V12 | trạng thái danh sách ảo sống qua đời node | 1 | `virtual_state_dies_with_the_list_life` |
+| V13 | layout lại lỗi không bật layout_stale | 1 | `a_duplicate_key_found_while_scrolling_marks_the_layout_stale` |
+| V14 | ↓ không dừng ở hàng cuối | 1 | `up_down_clamp_at_the_ends_and_home_end_jump` |
+| V15 | gọi row cho mọi hàng mỗi lần dựng | 5 | `deleting_or_moving_the_active_row_scans_key_of_but_never_calls_row`, `random_reference_model_agrees_with_list_view` |
+| V16 | phân loại bit bỏ qua số hàng | 5 | `classification_is_symmetric`, `classify_ignores_row_closures_and_marks_total_change_layout` |
+| V17 | cuộn gọi view | 8 | `a_duplicate_key_found_while_scrolling_marks_the_layout_stale`, `a_wheel_notch_inside_the_overscan_keeps_the_rows` |
+| V18 | lần áp thứ hai tính dải trước khi cuộn vào tầm nhìn | 16 | `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply`, `a_total_beyond_max_dimension_is_clamped_and_end_reaches_the_last_reachable_row` |
+| V19 | chỉ layout lại khi độ lệch đổi, không khi có hàng mới | 7 | `a_list_below_other_content_is_covered_after_the_content_changes`, `deleting_rows_in_the_middle_keeps_the_active_key_with_and_without_index_of` |
+| V20 | lần áp thứ hai lỗi không trả độ lệch cuộn | 1 | `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply` |
+| V20b | lần áp thứ hai lỗi bật layout_stale | 1 | `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply` |
+| V21 | tìm khoá bằng row thay key_of | 4 | `deleting_or_moving_the_active_row_scans_key_of_but_never_calls_row`, `left_on_an_item_jumps_to_its_header_and_toggles_it` |
+| V22 | bỏ sàn chiều cao hàng | 2 | `heights_are_clamped_to_the_target_size_and_the_layout_limit`, `row_heights_below_min_target_or_not_finite_are_clamped_to_min_target` |
+| V23 | nới dải bằng phép trừ, cộng thường | 59 | `a_click_does_not_scroll`, `a_completed_click_chain_is_lost_when_its_row_leaves_and_returns` |
+| V24 | ScrollView lồng: chỉ tính độ lệch của vùng cuộn trong cùng | 1 | `nested_scroll_views_are_covered` |
+| V25 | nhấn chuột ghi thứ tự con thay chỉ số hàng | 2 | `random_reference_model_agrees_with_list_view`, `the_random_scenarios_are_deterministic_and_cover_every_cell` |
+| V26 | bỏ kiểm key_of khớp row | 1 | `a_key_of_that_disagrees_with_row_is_a_named_error` |
+| V27 | tin index_of, không kiểm lại | 1 | `deleting_rows_in_the_middle_keeps_the_active_key_with_and_without_index_of` |
+| V28 | bỏ kẹp số hàng theo giới hạn layout | 4 | `a_row_height_above_max_dimension_is_clamped`, `a_total_beyond_max_dimension_is_clamped_and_end_reaches_the_last_reachable_row` |
+
+V14 chỉ bị unit test có sẵn của `ListView` bắt: ở danh sách ảo, chỉ số quá cuối không có khoá nên phím bị bỏ qua, kết quả giống hệt.
+
+## Kết quả đo
+
+Hai phần đo ở `e78a0e3`, 2026-12-17, dùng gần hết ba giờ cho phép. Log rút gọn (bỏ dòng của `cargo`): `ngan-sach.log`, `listview.log`; `measure.py <log>` tính lại
+đúng các bảng dưới. Sau đó mã còn đổi một lần: `578901f`, xem cuối mục.
+
+### Phần 1, ngân sách: đạt
+
+10 vòng, 8 sạch (cần 8), 2 vòng loại vì hai lần chạy cùng bản lệch quá 3 %; tải 0,27–0,59. Nhiễu cùng bản của ↓ ở 10.000 hàng: 0,47 % (280 dp), 2,97 % (800 dp). p50 lớn nhất trong
+các vòng sạch là 0,314 ms, ngưỡng 4 ms. Đơn vị ms; mỗi ô là trung vị của các vòng sạch.
+
+| Tình huống | Hàng | 280 dp: p50 (nhỏ nhất … lớn nhất) / p95 / p99 | 800 dp: p50 (nhỏ nhất … lớn nhất) / p95 / p99 | Ngưỡng p50 | Kết luận |
+|---|---:|---:|---:|---:|---|
+| một lần nhấn ↓ | 10.000 | 0,175 (0,173 … 0,184) / 0,189 / 0,212 | 0,310 (0,303 … 0,314) / 0,323 / 0,359 | 4 | **đạt** |
+| một lần nhấn ↓ | 300 | 0,178 (0,173 … 0,185) / 0,188 / 0,209 | 0,307 (0,305 … 0,314) / 0,331 / 0,366 |  |  |
+| một lần nhấn ↓ | 100.000 | 0,176 (0,174 … 0,182) / 0,187 / 0,210 | 0,311 (0,304 … 0,317) / 0,325 / 0,348 |  |  |
+| `ListView`: một lần nhấn ↓ | 300 | 1,736 (1,719 … 1,792) / 1,827 / 1,907 | 1,770 (1,749 … 1,782) / 1,862 / 2,008 |  |  |
+| khung đầu | 10.000 | 0,122 (0,118 … 0,122) / 0,129 / 0,148 | 0,221 (0,211 … 0,223) / 0,228 / 0,255 | 5 | **đạt** |
+| khung đầu | 100.000 | 0,126 (0,122 … 0,129) / 0,131 / 0,151 | 0,225 (0,217 … 0,230) / 0,232 / 0,269 |  |  |
+| End từ đầu danh sách (hai lần áp) | 10.000 | 0,208 (0,207 … 0,213) / 0,223 / 0,251 | 0,420 (0,407 … 0,428) / 0,440 / 0,483 |  |  |
+| con lăn một nấc | 10.000 | 0,093 (0,091 … 0,096) / 0,148 / 0,153 | 0,168 (0,166 … 0,169) / 0,250 / 0,259 |  |  |
+| kéo con trượt tới 9/10 danh sách | 10.000 | 0,160 (0,158 … 0,163) / 0,168 / 0,190 | 0,298 (0,297 … 0,308) / 0,318 / 0,352 |  |  |
+| xoá hàng hoạt động, không `index_of` (quét mọi khoá) | 10.000 | 1,019 (1,017 … 1,208) / 1,059 / 1,143 | 1,109 (1,108 … 1,297) / 1,196 / 1,297 |  |  |
+| xoá hàng hoạt động, không `index_of` (quét mọi khoá) | 100.000 | 9,587 (9,582 … 11,551) / 10,205 / 12,078 | 9,674 (9,667 … 11,623) / 10,190 / 11,664 |  |  |
+
+Thời gian của ↓ không tăng theo số hàng (300, 10.000, 100.000). Số hàng có node: 20 ở 280 dp, 38 ở 800 dp. Quét khoá ở 100.000 hàng tốn 9,6 ms, gần gấp đôi ước lượng ≈ 5 ms của
+thiết kế: app có danh sách lớn mà hay xoá hàng nên đưa `index_of`.
+
+### Phần 2, `ListView` và khung không có danh sách ảo: chưa đủ dữ liệu
+
+8 vòng trong 80 phút, 6 sạch (cần 12), 2 nhiễm tải; tải 0,27–2,38. Không dòng nào được kết luận đạt hay không đạt. Số đo được, A = `c5fa91e`, B = `e78a0e3`:
+
+| Tình huống | A p50 (ms) | B p50 (ms) | B so A (%) | Khoảng ≥ 95 % | Nhiễu cùng bản (%) |
+|---|---:|---:|---:|---:|---:|
+| Flat paint | 3,429 | 3,540 | +2,25 | +1,47 … +9,80 | 3,73 |
+| Flat rebuild_same | 16,651 | 17,143 | +2,97 | +2,72 … +3,87 | 0,21 |
+| Flat rebuild_churn | 17,380 | 17,500 | +0,70 | +0,42 … +1,31 | 0,66 |
+| Keyed paint | 2,494 | 2,514 | +1,71 | −2,66 … +5,13 | 3,18 |
+| Keyed rebuild_same | 23,722 | 24,063 | +1,46 | +1,04 … +1,81 | 0,16 |
+| Keyed rebuild_churn | 23,867 | 24,214 | +1,58 | +1,09 … +2,04 | 0,15 |
+| list unchanged | 3,234 | 3,088 | −4,54 | −5,05 … −3,77 | 0,52 |
+| list scroll | 68,846 | 67,382 | −2,08 | −2,82 … −0,95 | 1,14 |
+| list rebuild_labels | 81,097 | 80,250 | −1,00 | −2,75 … +1,42 | 0,69 |
+
+### Chậm thấy được ở `Flat rebuild_same`, và bản sửa
+
+Dù chưa đủ vòng, `Flat rebuild_same` chậm đều khoảng 3 % với nhiễu 0,2 %, nên được xem là thật. Nghi phạm: `layouts.rs` chép một `Option<RowGrid>` vào **mọi** nút, kể cả cây không có
+danh sách ảo. `578901f` chuyển lưới hàng ra một bảng riêng chỉ có phần tử cho danh sách ảo; hành vi không đổi.
+
+Chẩn đoán sau khi sửa (`chan-doan.log`; năm lượt A B C C B A, **không** phải phép đo theo quy tắc trên vì tải lên tới 1,6–7,3). Số là chênh của p50 **nhỏ nhất** trong mười lần chạy so với A;
+trung vị ở tải này quá nhiễu để đọc:
+
+| Tình huống | B = trước sửa | C = sau sửa |
+|---|---:|---:|
+| Flat paint | +3,9 % | +2,3 % |
+| Flat rebuild_same | +2,9 % | +0,5 % |
+| Flat rebuild_churn | +2,2 % | +0,4 % |
+| Keyed paint | −0,1 % | −2,1 % |
+| Keyed rebuild_same | +1,4 % | +0,2 % |
+| Keyed rebuild_churn | +1,6 % | +0,7 % |
+
+Số này ủng hộ bản sửa nhưng không thay được phần 2: ở mã cuối, kết luận về hồi quy `ListView` và khung thường vẫn là **chưa đủ dữ liệu**.
+
+### Kiểm lại ngân sách ở mã cuối
+
+Phần 1 đo trước bản sửa layout. Hai lần chạy `bench_virtual_list` ở `578901f` (`kiem-lai.log`, cùng cách ghim lõi, tải 1 phút 0,28–0,56; chỉ để kiểm, không đủ vòng để tự nó là phép đo):
+↓ ở 10.000 hàng p50 0,174 và 0,178 ms (280 dp), 0,303 và 0,302 ms (800 dp); khung đầu 0,114–0,115 và 0,211–0,212 ms. Khớp phần 1.
+
+## Điều lệch so với thiết kế, và điều chưa kiểm
+
+- Vùng nhìn chạm đúng mép một hàng thì hàng kế cũng được tính là thấy (dung sai một pixel). Ở vùng nhìn 280 dp, hàng 28 dp, dải đầu là 0–14, không phải 0–13.
+- Khung đầu (chưa có layout) dựng hàng theo chiều cao **cửa sổ**, nên nhiều hơn vùng nhìn cần; khung dựng lại kế tiếp thu về.
+- Nhả phím không xin khung (thiết kế §5.5 để ngỏ): một lần nhấn ↓ là đúng một khung.
+- Chưa kiểm: cửa sổ thật, bộ gõ thật, GPU; phông chữ thật trong bench (đo chữ giả, như `bench_list_rows`); bộ nhớ.
+- V2 (`Estimated`) không làm, chờ chủ dự án (Q6).

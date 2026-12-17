@@ -1,4 +1,6 @@
-# U-VIRTUAL-LIST, bước 0: tài liệu thiết kế (chưa có mã)
+# U-VIRTUAL-LIST, bước 0: tài liệu thiết kế
+
+**V1 đã cài**: kết quả, số đo và chỗ lệch so với tài liệu này ở `changes/U-VIRTUAL-LIST.md`. Phần dưới là thiết kế đã duyệt (dẫn chứng theo cây mã mới: mục 9); V2 chưa có mã.
 
 Đặc tả: `UI-TERM-WPS.md` §4.19 (kế hoạch PM, **ngoài repo**: `pm/macon-engine/plans/UI-TERM-WPS.md` dòng 933–953). §4.19 gọi
 tài liệu này là `changes/U-VIRTUAL-LIST.md`; tệp này là bản thiết kế cho PM và Codex duyệt (`-design`). Change note thật
