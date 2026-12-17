@@ -1742,12 +1742,15 @@ where
     }
 
     /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn đổi
-    /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab.
+    /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab. Từ U-VIRTUAL-LIST:
+    /// khi độ lệch đưa hàng chưa vật chất hoá của một danh sách ảo vào vùng nhìn thì cây được sao chép, thay hàng và
+    /// `apply` lại (vẫn không `view`).
     ///
     /// Đầu vào là viewport, tỉ lệ và bản đo **hiện tại**, không phải của layout đang giữ: sau một lần dựng bị từ chối
     /// (`Resized` hỏng, hay `view` hỏng sau một `Resized` hoặc đổi font) chúng có thể chưa từng được áp. Viewport hay tỉ lệ
     /// không hợp lệ thì trả `UiError::Layout`, giữ nguyên khung trước và yêu cầu layout lại; hợp lệ thì áp đầu vào mới trên
-    /// cây đã dựng. Trùng khoá thì không xảy ra: cây này đã qua kiểm khi dựng.
+    /// cây đã dựng. Cây không đổi thì không trùng khoá: nó đã qua kiểm khi dựng. Từ U-VIRTUAL-LIST: hàng vừa vật chất hoá
+    /// thì có thể trùng khoá, và lỗi đó giữ nguyên khung trước như lỗi viewport.
     fn relayout(&mut self, host: &mut dyn UiHost) -> Result<(), UiError> {
         let Some(tree) = &self.tree else {
             self.runtime.clear_relayout();

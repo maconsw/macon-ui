@@ -559,8 +559,9 @@ impl UiRuntime {
         let mut report = ReconcileReport::default();
         let widgets = tree.widgets();
         let before_len = self.order.len();
-        // Phần tử cũ và mới theo thứ tự duyệt trước, đi song song với lượt (3), chỉ khi có cây cũ để so (đường layout lại
-        // do cuộn không đi qua `apply`; `reconcile` công khai không có cây cũ).
+        // Phần tử cũ và mới theo thứ tự duyệt trước, đi song song với lượt (3), chỉ khi có cây cũ để so
+        // (`reconcile` công khai không có). Đường layout lại do cuộn không đi qua `apply`, trừ (từ U-VIRTUAL-LIST) khung
+        // cuộn phải vật chất hoá hàng mới của danh sách ảo: khung đó `apply` với cây đã áp lần trước làm cây cũ.
         let mut before = old.map(OldElements::new);
         let mut after = old.map(|_| Preorder::new(tree.root()));
         self.classified = 0;
