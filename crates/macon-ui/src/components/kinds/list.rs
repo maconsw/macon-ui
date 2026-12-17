@@ -99,6 +99,33 @@ pub struct ListHeader<Msg> {
     pub on_toggle: Option<Msg>,
 }
 
+impl<Msg> ListHeader<Msg> {
+    /// Experimental: Tiêu đề `title` của nhóm `key`, đang mở và người dùng không thu/mở được. Dùng cho
+    /// [`VirtualRow::Header`](crate::widgets::virtual_list::VirtualRow::Header); `Element::list` tự dựng tiêu đề từ `ListSection`.
+    pub fn new(key: impl Into<Key>, title: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            title: title.into(),
+            collapsed: false,
+            on_toggle: None,
+        }
+    }
+
+    /// Experimental: Đặt nhóm đang thu.
+    #[must_use]
+    pub fn collapsed(mut self, yes: bool) -> Self {
+        self.collapsed = yes;
+        self
+    }
+
+    /// Experimental: Đặt thông điệp thu/mở nhóm (không mang giá trị: app tự đảo `collapsed`).
+    #[must_use]
+    pub fn on_toggle(mut self, msg: Msg) -> Self {
+        self.on_toggle = Some(msg);
+        self
+    }
+}
+
 /// Experimental: Một hàng của node `list` (dựng bằng [`Element::list`](crate::components::Element::list); ngoài danh sách nó vẫn vẽ và nhận nhấp, nhưng
 /// không có mục hoạt động và bàn phím).
 #[derive(Debug, Clone, PartialEq)]

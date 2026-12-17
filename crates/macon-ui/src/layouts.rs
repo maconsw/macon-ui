@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::fmt;
 
+use crate::components::kinds::virtual_list::RowGrid;
 use crate::components::{Element, ElementKind};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::text::{MAX_FONT_DP, TextStyle};
@@ -409,6 +410,8 @@ enum Mode {
     Horizontal,
     /// Chồng lớp (`Stack`; con của nhãn/nút cũng xếp kiểu này).
     Overlay,
+    /// Lưới hàng (`VirtualList`): cỡ và chỗ của các con do lưới quyết, không do chính chúng.
+    Rows,
 }
 
 /// Đặc tính layout của một loại phần tử: nơi duy nhất mà widget mới phải khai báo (quy tắc điểm nối).
@@ -517,6 +520,11 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             min_height: theme.controls.list_row_height,
             ..base
         },
+        // Cao `số hàng × chiều cao hàng`, không phụ thuộc con: các con chỉ là vài hàng quanh vùng nhìn.
+        ElementKind::VirtualList(_) => KindLayout {
+            mode: Mode::Rows,
+            ..base
+        },
         // Lá cao theo số đoạn của chữ hiển thị kẹp vào `[min_rows, max_rows]` (`TextArea::layout_rows`); chữ không làm ô
         // rộng ra (`Fill`) và dòng mềm không làm ô cao thêm: layout không đo chữ. Nội dung cao hơn cuộn trong ô.
         ElementKind::TextArea(area) => KindLayout {
@@ -605,8 +613,14 @@ fn combine(mode: Mode, kids: impl Iterator<Item = Size>, gap: f32) -> Size {
     match mode {
         Mode::Vertical => Size::new(max_w, sum_h + gaps),
         Mode::Horizontal => Size::new(sum_w + gaps, max_h),
-        Mode::Overlay => Size::new(max_w, max_h),
+        Mode::Overlay | Mode::Rows => Size::new(max_w, max_h),
     }
+}
+
+/// Lưới của danh sách ảo ở nút `at` (`grids`: theo thứ tự nút; mọi nút [`Mode::Rows`] có mặt).
+fn grid_at(grids: &[(usize, RowGrid)], at: usize) -> RowGrid {
+    let found = grids.binary_search_by_key(&at, |&(node, _)| node);
+    grids[found.expect("mọi danh sách ảo có lưới")].1
 }
 
 /// Một con trên trục chính.
@@ -742,6 +756,29 @@ fn align_offset(align: Align, free: f32) -> f32 {
     }
 }
 
+/// Độ lệch cuộn mà layout áp cho độ lệch `stored` trong runtime: kẹp vào `[0, max]` (NaN thành 0) và snap vào pixel vật lý.
+pub(crate) fn effective_offset(stored: f32, max: f32, scale: f32) -> f32 {
+    if stored.is_nan() {
+        0.0
+    } else {
+        snap_to_pixel(stored.clamp(0.0, max), scale).clamp(0.0, max)
+    }
+}
+
+/// Rect của hàng `at` trong danh sách ảo có vùng nội dung `content` (đã cuộn và snap) trên lưới `grid`. Định nghĩa duy nhất
+/// cho hàng có node và cho hộp của hàng hoạt động không có node, nên hai nơi luôn trùng. Cộng bằng `f64`: hàng trong vùng
+/// nhìn của một danh sách dài có `content.y` và đỉnh hàng lớn ngược dấu.
+pub(crate) fn virtual_row_rect(content: Rect, grid: RowGrid, at: usize, scale: f32) -> Rect {
+    let edge = |at| (f64::from(content.origin.y) + grid.top(at)) as f32;
+    let (top, bottom) = (edge(at), edge(at + 1));
+    let y1 = snap_to_pixel(top, scale);
+    let y2 = snap_to_pixel(bottom, scale);
+    Rect::new(
+        Point::new(content.origin.x, y1),
+        Size::new(content.size.width, (y2 - y1).max(0.0)),
+    )
+}
+
 /// Tịnh tiến `r` theo trục dọc.
 fn translate_y(r: Rect, dy: f32) -> Rect {
     Rect::new(Point::new(r.origin.x, r.origin.y + dy), r.size)
@@ -839,6 +876,9 @@ fn scroll_info(
 ///   vùng con do `widgets::tabs::TabStrip` tính, không phải nút layout. `scroll_offset` của nó (độ lệch ngang của dải
 ///   tab) layout không đọc: không có `LayoutNode::scroll`, và dời theo một `ScrollView` tổ tiên như mọi hậu duệ (rect và
 ///   clip của nó đã cuộn; vẽ và hit-test của các tab dựng từ chính hai giá trị đó).
+/// - `VirtualList`: cao `số hàng × chiều cao hàng` (cộng padding), không theo con; con thứ `k` là hàng `đầu dải + k` (dải hàng
+///   đang có node nằm trong `runtime`), rộng bằng vùng nội dung và đặt ở `chỉ số × chiều cao hàng`. `gap`, `align` và
+///   `justify` của danh sách không có tác dụng. `content_size` là cỡ của cả danh sách.
 /// - Gốc đặt ở `(0, 0)` và chiếm đúng `viewport` (bỏ qua `Length`/`min`/`max` của gốc); như mọi nút,
 ///   rect của gốc được snap vào pixel vật lý.
 ///
@@ -927,9 +967,15 @@ pub(crate) fn layout_resolved<Msg>(
             children[p].push(i);
         }
     }
+    // Lưới hàng để riêng: gần như mọi cây có không hay một danh sách ảo, nên nút thường không mang gì cho nó.
+    let mut grids: Vec<(usize, RowGrid)> = Vec::new();
     let items: Vec<Item<'_>> = flat
         .iter()
-        .map(|&(element, _, _)| {
+        .enumerate()
+        .map(|(i, &(element, _, _))| {
+            if let ElementKind::VirtualList(list) = element.kind() {
+                grids.push((i, RowGrid::of(list, theme.controls.min_target)));
+            }
             let k = kind_layout(element.kind(), theme);
             let props = element.layout_props();
             let text_style = theme.typography.style_for(element.style_props().text);
@@ -969,7 +1015,10 @@ pub(crate) fn layout_resolved<Msg>(
             }
             None => zero(),
         };
-        let kids = combine(it.mode, children[i].iter().map(|&c| nat[c]), gap_of(i));
+        let kids = match it.mode {
+            Mode::Rows => Size::new(0.0, grid_at(&grids, i).extent()),
+            mode => combine(mode, children[i].iter().map(|&c| nat[c]), gap_of(i)),
+        };
         measured[i] = Size::new(
             text.width.max(kids.width) + it.pad.horizontal(),
             text.height.max(kids.height) + it.pad.vertical(),
@@ -1006,7 +1055,7 @@ pub(crate) fn layout_resolved<Msg>(
                     w[c] = size;
                 }
             }
-            Mode::Vertical | Mode::Overlay => {
+            Mode::Vertical | Mode::Overlay | Mode::Rows => {
                 let stretch = it.props.align == Align::Stretch;
                 for &c in &children[i] {
                     let p = items[c].props;
@@ -1039,12 +1088,13 @@ pub(crate) fn layout_resolved<Msg>(
             }
             _ => own[i].height,
         };
-        let kids_h = combine(
-            it.mode,
-            children[i].iter().map(|&c| Size::new(0.0, hh[c])),
-            gap_of(i),
-        )
-        .height;
+        let kids_h = match it.mode {
+            Mode::Rows => grid_at(&grids, i).extent(),
+            mode => {
+                let kids = children[i].iter().map(|&c| Size::new(0.0, hh[c]));
+                combine(mode, kids, gap_of(i)).height
+            }
+        };
         hh[i] = outer_extent(
             p.height,
             own_h.max(kids_h) + it.pad.vertical(),
@@ -1158,6 +1208,8 @@ pub(crate) fn layout_resolved<Msg>(
                     }
                 }
             }
+            // Rect của các hàng tính từ `content` của danh sách ở lượt đặt rect (`virtual_row_rect`).
+            Mode::Rows => {}
         }
     }
 
@@ -1200,6 +1252,10 @@ pub(crate) fn layout_resolved<Msg>(
             extent[p].height = extent[p].height.max(bottom);
         }
     }
+    // Các hàng chưa có rect ở đây: bao hộp của danh sách ảo là cả lưới.
+    for &(i, grid) in &grids {
+        extent[i] = Size::new(contents[i].size.width, grid.extent());
+    }
 
     // `child_shift[i]`: độ dời dọc (<= 0 khi đã cuộn xuống) của các con của `i`, cộng dồn độ lệch của mọi
     // `ScrollView` tổ tiên và của chính `i`. Duyệt trước nên cha luôn có giá trị trước con.
@@ -1209,7 +1265,20 @@ pub(crate) fn layout_resolved<Msg>(
         let it = &items[i];
         let (_, parent, depth) = flat[i];
         let shift = parent.map_or(0.0, |p| child_shift[p]);
-        let (rect, content) = if shift == 0.0 {
+        let list = parent.filter(|&p| !grids.is_empty() && items[p].mode == Mode::Rows);
+        let (rect, content) = if let Some(p) = list {
+            // Hàng là lá nên con thứ `k` của danh sách nằm ngay sau nó `k + 1` chỗ trong thứ tự duyệt trước.
+            let first = runtime
+                .virtual_state(&ids[p].id)
+                .map_or(0, |state| state.rows.start);
+            let row = virtual_row_rect(
+                nodes[p].content,
+                grid_at(&grids, p),
+                first + (i - p - 1),
+                scale,
+            );
+            (row, row)
+        } else if shift == 0.0 {
             (rects[i], contents[i])
         } else {
             (
@@ -1225,11 +1294,7 @@ pub(crate) fn layout_resolved<Msg>(
             let stored = runtime
                 .state(&ids[i].id)
                 .map_or(0.0, |state| state.scroll_offset);
-            let offset = if stored.is_nan() {
-                0.0
-            } else {
-                snap_to_pixel(stored.clamp(0.0, max), scale).clamp(0.0, max)
-            };
+            let offset = effective_offset(stored, max, scale);
             child_shift[i] = shift - offset;
             Some(scroll_info(
                 rect,
@@ -1293,6 +1358,140 @@ mod tests {
         ];
         for (text, want) in cases {
             assert_eq!(m().measure(text, &st()), want, "{text:?}");
+        }
+    }
+
+    // ---- Danh sách ảo ----
+
+    use crate::components::ElementKind;
+    use crate::components::kinds::list::{ListEntry, ListItem};
+    use crate::components::kinds::virtual_list::{RowGrid, RowHeight, VirtualList, VirtualRow};
+
+    type El = Element<()>;
+
+    /// Cột [nhãn cao 10, `ScrollView` cao 280 chứa danh sách ảo `total` hàng cao `height`, nhãn], danh sách có node cho
+    /// các hàng `rows`, cuộn tới `offset`.
+    fn virtual_layout(
+        total: usize,
+        height: f32,
+        rows: std::ops::Range<usize>,
+        offset: f32,
+        scale: f32,
+    ) -> LayoutTree {
+        let mut list = El::virtual_list(VirtualList::new(
+            total,
+            RowHeight::Fixed(height),
+            |i| crate::id::Key::new(format!("k{i}")),
+            |i| VirtualRow::Item {
+                item: ListItem::new(format!("k{i}"), "x", ()),
+                header: None,
+            },
+        ))
+        .with_key("l");
+        for i in rows.clone() {
+            let entry = ListEntry::Item {
+                item: ListItem::new(format!("k{i}"), "x", ()),
+                grouped: false,
+            };
+            list = list.with_child(
+                El::new(ElementKind::ListEntry(entry))
+                    .with_key(format!("k{i}"))
+                    .width(Length::Fill(1.0)),
+            );
+        }
+        let tree = El::column(vec![
+            El::label("a").height(Length::Fixed(10.0)),
+            El::scroll_view(vec![list])
+                .with_key("sv")
+                .height(Length::Fixed(280.0)),
+            El::label("b"),
+        ]);
+        let theme = Theme::light();
+        let mut runtime = UiRuntime::new();
+        runtime.reconcile(&tree).unwrap();
+        let sv = WidgetId::root().keyed_child("sv".into());
+        runtime.set_scroll_offset(&sv, offset);
+        let grid = RowGrid {
+            height,
+            total: total.min(357_142),
+        };
+        runtime.materialized(&sv.keyed_child("l".into()), rows, grid);
+        let input = LayoutInput::new(Size::new(200.0, 400.0), scale, &theme);
+        layout(&tree, &input, &mut m(), &runtime).unwrap()
+    }
+
+    fn list_node(layout: &LayoutTree) -> &LayoutNode {
+        let id = WidgetId::root()
+            .keyed_child("sv".into())
+            .keyed_child("l".into());
+        layout.get(&id).unwrap()
+    }
+
+    #[test]
+    fn a_virtual_list_is_as_tall_as_total_times_row_height() {
+        for (total, want) in [(0, 0.0), (10, 280.0), (10_000, 280_000.0)] {
+            let tree = virtual_layout(total, 28.0, 0..total.min(14), 0.0, 1.0);
+            assert_eq!(list_node(&tree).rect.size.height, want, "{total} hàng");
+            let sv = tree
+                .get(&WidgetId::root().keyed_child("sv".into()))
+                .unwrap();
+            assert_eq!(sv.content_size.height, want, "{total} hàng");
+        }
+    }
+
+    #[test]
+    fn the_list_size_ignores_its_children() {
+        let outside = |rows| {
+            let tree = virtual_layout(10_000, 28.0, rows, 5_000.0, 1.0);
+            tree.nodes()
+                .iter()
+                .filter(|n| n.tag != "list_entry")
+                .map(|n| (n.id.clone(), n.rect, n.content_size, n.scroll))
+                .collect::<Vec<_>>()
+        };
+        let reference = outside(170..200);
+        assert_eq!(reference.len(), 5);
+        assert_eq!(outside(0..0), reference, "không hàng nào");
+        assert_eq!(outside(0..1), reference, "một hàng ở đầu");
+        assert_eq!(outside(9_990..10_000), reference, "mười hàng cuối");
+    }
+
+    #[test]
+    fn virtual_rows_sit_at_index_times_height_and_keep_the_list_height() {
+        // Cao 40 (khác `list_row_height` 28): hàng cao đúng `height`, không theo sàn của `list_entry`.
+        for (height, scale, offset) in [
+            (28.0, 1.0, 0.0),
+            (40.0, 1.0, 3_000.0),
+            (24.0, 1.5, 1_234.5),
+            (25.3, 1.25, 2_000.0),
+        ] {
+            let tree = virtual_layout(10_000, height, 100..130, offset, scale);
+            let list = list_node(&tree);
+            let rows: Vec<_> = tree
+                .nodes()
+                .iter()
+                .filter(|n| n.tag == "list_entry")
+                .collect();
+            assert_eq!(rows.len(), 30);
+            for (k, row) in rows.iter().enumerate() {
+                let want = f64::from(list.rect.origin.y) + (100 + k) as f64 * f64::from(height);
+                let gap = (f64::from(row.rect.origin.y) - want).abs();
+                assert!(
+                    gap <= 0.51 / f64::from(scale),
+                    "cao {height}, hàng {}: {} cần {want}",
+                    100 + k,
+                    row.rect.origin.y
+                );
+                let tall = (row.rect.size.height - height).abs();
+                assert!(tall <= 1.01 / scale, "hàng cao {}", row.rect.size.height);
+                assert_eq!(row.rect.size.width, list.rect.size.width);
+                assert_eq!(row.clip, list.clip);
+            }
+            // Hai hàng kề nhau không hở, không chồng.
+            for pair in rows.windows(2) {
+                let end = pair[0].rect.origin.y + pair[0].rect.size.height;
+                assert!((end - pair[1].rect.origin.y).abs() < 1.0e-2, "cao {height}");
+            }
         }
     }
 

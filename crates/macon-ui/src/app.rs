@@ -9,7 +9,8 @@
 //! nó. Mỗi khung đi qua đường ống `view → reconcile → layout → paint → draw`:
 //! - `view` chỉ chạy **lười**, ở `RedrawRequested` khi có thay đổi (`dirty`), nhiều nhất một lần mỗi khung;
 //! - độ lệch cuộn đổi (con lăn, thanh cuộn, phím, `UiCx::scroll_into_view`) thì khung kế tiếp chỉ **layout lại** trên
-//!   cây đã dựng (`UiRuntime::needs_relayout`), không gọi `view`;
+//!   cây đã dựng (`UiRuntime::needs_relayout`), không gọi `view`; hàng của danh sách ảo ([`crate::widgets::virtual_list`])
+//!   mà cuộn đưa vào vùng nhìn được dựng từ closure của nó và áp vào cây đó;
 //! - `RedrawRequested` gọi `draw` mỗi khung khi [`UiApp::with_draw`] là `true` (mặc định), kể cả khi danh sách
 //!   vẽ không đổi so với khung trước (chủ dự án chưa cho áp dụng tối ưu bỏ qua `draw`); `with_draw(false)`
 //!   bỏ lời gọi đó (view, layout và paint vẫn chạy);
@@ -41,11 +42,14 @@ use crate::layouts::{
     layout_resolved,
 };
 use crate::paint::{PaintError, PaintInput, paint_frames};
-use crate::runtime::{EventFlow, KeyPress, ReconcileError, ResolvedTree, Ui, UiRuntime};
+use crate::runtime::{
+    EventFlow, KeyPress, ReconcileError, ReconcileReport, ResolvedTree, Ui, UiRuntime,
+};
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
 use crate::widget_state::canvas::{ClickStep, NoTimers};
 use crate::widget_state::scroll::ScrollIntent;
+use crate::widget_state::virtual_list::VirtualCalls;
 use crate::widgets::list::{self, RowTexts};
 use crate::widgets::scroll;
 use crate::widgets::tabs::TabFrames;
@@ -54,6 +58,7 @@ use crate::widgets::text_input::{
     self, CachedMeasureCaret, CaretBlink, CaretMetrics, CaretStops, FrameInput, SegmentWidths,
     TextEvent, TextFrames, single_line,
 };
+use crate::widgets::virtual_list::{self, VirtualListError, Window};
 
 pub use crate::host::UiHost;
 pub use crate::runtime::cx::UiCx;
@@ -242,6 +247,8 @@ pub enum UiError {
         /// Số tầng tối đa (`MAX_SETTLE_DEPTH`).
         limit: usize,
     },
+    /// Danh sách ảo mô tả sai các hàng của nó (xem [`VirtualListError`]).
+    VirtualList(VirtualListError),
 }
 
 impl fmt::Display for UiError {
@@ -255,6 +262,7 @@ impl fmt::Display for UiError {
                 "chuyển trạng thái canvas do on_message gây ra lồng quá {limit} tầng trong một sự kiện \
                  (app đổi focus mãi?)"
             ),
+            Self::VirtualList(e) => write!(f, "danh sách ảo không hợp lệ: {e}"),
         }
     }
 }
@@ -266,6 +274,7 @@ impl std::error::Error for UiError {
             Self::Layout(e) => Some(e),
             Self::Paint(e) => Some(e),
             Self::SettleLimit { .. } => None,
+            Self::VirtualList(e) => Some(e),
         }
     }
 }
@@ -288,6 +297,12 @@ impl From<PaintError> for UiError {
     }
 }
 
+impl From<VirtualListError> for UiError {
+    fn from(e: VirtualListError) -> Self {
+        Self::VirtualList(e)
+    }
+}
+
 /// Experimental: Bộ đếm tất định của **một** khung: lần `RedrawRequested` gần nhất của [`UiApp`] (đọc qua
 /// [`UiApp::frame_stats`]). Mọi trường là số đếm công việc (không phải thời gian), nên hai lần chạy cùng chuỗi sự kiện
 /// cho cùng giá trị; dùng được làm cổng trong test. Trường mới có thể được thêm (`#[non_exhaustive]`).
@@ -297,17 +312,24 @@ pub struct UiFrameStats {
     /// Số lần `Ui::view` chạy trong khung (0 hoặc 1).
     pub view_calls: u64,
     /// Số lần dựng lại **thành công** (`view → reconcile → layout` đã chốt) trong khung (0 hoặc 1). Dựng lỗi (trùng
-    /// khoá, viewport hỏng) có `view_calls = 1` nhưng `rebuilds = 0`.
+    /// khoá, viewport hỏng) có `view_calls = 1` nhưng `rebuilds = 0`. Lần áp thứ hai của danh sách ảo lỗi (E3, xem
+    /// [`UiApp::last_error`]) vẫn là 1: khung được chốt trên lần áp đầu.
     pub rebuilds: u64,
-    /// Số widget của cây mới mà `reconcile` đã áp (0 khi không dựng lại hoặc dựng lỗi).
+    /// Số widget của cây mà `reconcile` đã áp, cộng qua **mọi lần áp** của khung (`applies`): lần áp của dựng lại, và
+    /// lần áp mà danh sách ảo cần để dựng hàng mới, kể cả ở khung chỉ cuộn không gọi `view` (kéo con trượt xa: `applies`
+    /// 1, `view_calls` 0, trường này bằng số widget của cây đã mở rộng). 0 khi khung không áp lần nào: chỉ vẽ lại, chỉ
+    /// layout lại mà hàng đang có còn phủ vùng nhìn, hay lỗi trước khi áp (E1, E2). Ba trường kế cũng đếm theo lần áp như
+    /// vậy.
     pub nodes_reconciled: u64,
-    /// Số nút **cấp mới** trong khung: mỗi widget mới xuất hiện hoặc bị đặt lại (đổi loại, hoặc tổ tiên đổi loại) là
-    /// một. Cây không đổi thì bằng 0 (runtime không bị sao chép, widget còn lại giữ nút của nó).
+    /// Số nút **cấp mới** trong các lần áp của khung: mỗi widget mới xuất hiện hoặc bị đặt lại (đổi loại, hoặc tổ tiên đổi
+    /// loại) là một, kể cả hàng danh sách ảo mới vào dải được dựng. Cây không đổi thì bằng 0 (runtime không bị sao chép,
+    /// widget còn lại giữ nút của nó).
     pub node_allocs: u64,
-    /// Số nút **giữ đời** mà lần dựng lại đã so phần tử cũ với phần tử mới để sinh bit invalidation (ADR 0017 QĐ-2). Nút
-    /// mới hay bị đặt lại không được so (chúng nhận `STRUCTURE | LAYOUT | PAINT`). 0 khi không dựng lại hoặc dựng lỗi.
+    /// Số nút **giữ đời** mà các lần áp của khung đã so phần tử cũ với phần tử mới để sinh bit invalidation (ADR 0017
+    /// QĐ-2). Nút mới hay bị đặt lại không được so (chúng nhận `STRUCTURE | LAYOUT | PAINT`). 0 khi khung không áp lần nào.
     pub nodes_classified: u64,
-    /// Số đời nút kết thúc trong khung: widget bị gỡ, cộng widget bị đặt lại (đời cũ của nó). 0 khi không dựng lại.
+    /// Số đời nút kết thúc trong các lần áp của khung: widget bị gỡ (kể cả hàng danh sách ảo rời dải được dựng khi cuộn),
+    /// cộng widget bị đặt lại (đời cũ của nó). 0 khi khung không áp lần nào.
     pub nodes_removed: u64,
     /// Số nút của cây mang từng bit invalidation trong khung (chốt ngay trước khi vẽ). Nguồn bit: lần dựng lại của khung;
     /// và, so với lần vẽ thành công gần nhất:
@@ -321,6 +343,18 @@ pub struct UiFrameStats {
     /// mọi nút mang đủ bit. **Chưa** dùng để bỏ việc: mỗi `RedrawRequested` vẫn vẽ cả cây, và layout cả cây chạy khi dựng
     /// lại hay khi có yêu cầu layout lại (cuộn), như trước U-R2.
     pub bit_counts: InvalidationCounts,
+    /// Số lượt layout cả cây trong khung: nhiều nhất 2 (lần hai khi một yêu cầu cuộn vào tầm nhìn đổi độ lệch, hay khi danh
+    /// sách ảo phải dựng thêm hàng sau lượt đầu); 0 khi khung chỉ vẽ lại hoặc dựng lỗi.
+    pub layout_passes: u64,
+    /// Số lần áp cây vào runtime (`reconcile`) trong khung: nhiều nhất 2. Không có danh sách ảo thì là 1 khi dựng lại, 0 khi
+    /// không; danh sách ảo thêm một lần khi phải dựng hàng khác (cuộn, hay vùng nhìn khác dự đoán).
+    pub applies: u64,
+    /// Số lời gọi closure `row` của các danh sách ảo kể từ khung trước (gồm lời gọi khi xử lý phím giữa hai khung).
+    pub row_calls: u64,
+    /// Số lời gọi closure `key_of` của các danh sách ảo kể từ khung trước, kể cả lúc quét.
+    pub key_of_calls: u64,
+    /// Số lần quét `key_of` để tìm lại mục hoạt động của một danh sách ảo kể từ khung trước.
+    pub virtual_key_scans: u64,
 }
 
 /// Đầu vào môi trường của layout **đã áp** (`UiApp::layout`): viewport và tỉ lệ của đầu vào đã kiểm
@@ -475,8 +509,10 @@ impl list::RowHost for HostRows<'_> {
 /// modal (focus vào modal vừa mở, trả về khi modal đóng: `dispatch::settle_overlays`) → focus đang chờ, capture → focus
 /// do modal đặt mà còn giữ được thì xin cuộn vào tầm nhìn (`ScrollIntent::ModalFocus`) → thực hiện yêu cầu cuộn vào tầm
 /// nhìn (`scroll_into_view`, focus bằng phím, focus do modal); nếu có độ lệch đổi thì layout và chỉ mục tính lại một lần
-/// với độ lệch mới (rồi focus/capture chốt lại) → quên phím của widget đã mất hay ra ngoài phạm vi focus → hover/con trỏ.
-/// `layout` với bản đo chữ của `host`.
+/// với độ lệch mới (rồi focus/capture chốt lại); danh sách ảo còn thiếu hàng thấy được thì hàng được dựng và cây được áp lần
+/// thứ hai ngay trước lượt tính lại đó → quên phím của widget đã mất hay ra ngoài phạm vi focus → hover/con trỏ.
+///
+/// Riêng hàm này là lượt `layout` với bản đo chữ của `host`; các bước trên nằm ở [`build_frame`].
 fn layout_pass<Msg>(
     tree: &ResolvedTree<'_, Msg>,
     input: &CheckedLayoutInput<'_>,
@@ -490,10 +526,74 @@ fn layout_pass<Msg>(
 struct FrameDelta<'a> {
     /// Khung đã vẽ của các thanh tab ở lần vẽ cuối (`UiApp::frames`): `settle_tabs` và `sync_pointer` đọc nó.
     painted: &'a TabFrames,
-    /// Widget bị gỡ hoặc reset ở lần dựng này (rỗng khi chỉ layout lại): `Keyboard::frame_committed`.
-    gone: &'a [WidgetId],
-    /// Widget mới hoặc bị reset ở lần dựng này (rỗng khi chỉ layout lại): `settle_tabs`.
-    fresh: &'a [WidgetId],
+    /// Widget bị gỡ hoặc reset, và widget mới hoặc bị reset, ở lần áp vừa rồi (rỗng khi chỉ layout lại).
+    lives: Lives,
+}
+
+/// Các đời widget mà những lần áp của một khung kết thúc và bắt đầu.
+#[derive(Debug, Default)]
+struct Lives {
+    /// Bị gỡ hoặc reset: `Keyboard::frame_committed`, `settle_overlays`, `dispatch::frame_committed`.
+    gone: Vec<WidgetId>,
+    /// Mới hoặc bị reset: `settle_tabs`.
+    fresh: Vec<WidgetId>,
+}
+
+impl Lives {
+    fn of(report: &ReconcileReport) -> Self {
+        let added = report.added.iter().chain(&report.reset);
+        let removed = report.removed.iter().chain(&report.reset);
+        Self {
+            gone: removed.cloned().collect(),
+            fresh: added.cloned().collect(),
+        }
+    }
+}
+
+/// Kết quả của một lần dựng khung.
+struct Built<Msg> {
+    layout: LayoutTree,
+    index: InputIndex<Msg>,
+    /// Cây của lần áp thứ hai (danh sách ảo phải dựng thêm hàng); `None`: cây đã đưa vào là cây cuối.
+    tree: Option<Element<Msg>>,
+    /// Widget bị gỡ hoặc reset trong khung.
+    gone: Vec<WidgetId>,
+    /// Lỗi của lần áp thứ hai: khung vẫn được chốt trên lần áp đầu (hợp đồng E3).
+    error: Option<UiError>,
+}
+
+/// Áp `tree` (đã kiểm) vào `runtime` với `old` là cây của lần áp trước, ghi dải hàng `windows` mà nó mang, và cộng bộ đếm.
+fn apply_tree<Msg>(
+    runtime: &mut UiRuntime,
+    tree: &ResolvedTree<'_, Msg>,
+    old: Option<&Element<Msg>>,
+    windows: &[Window],
+    stats: &mut UiFrameStats,
+) -> Lives {
+    let allocs_before = runtime.node_allocs();
+    let report = runtime.apply(tree, old);
+    for window in windows {
+        runtime.materialized(&window.id, window.rows.clone(), window.grid);
+    }
+    stats.applies += 1;
+    stats.node_allocs += runtime.node_allocs() - allocs_before;
+    stats.nodes_reconciled += tree.widgets().len() as u64;
+    stats.nodes_classified += runtime.classified();
+    stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
+    Lives::of(&report)
+}
+
+/// Dựng hàng của `windows` vào `tree` rồi phân giải nó; không đổi gì khác ngoài bộ đếm lời gọi closure.
+fn fill_rows<'t, Msg>(
+    tree: &'t mut Element<Msg>,
+    windows: &[Window],
+    runtime: &mut UiRuntime,
+) -> Result<ResolvedTree<'t, Msg>, UiError> {
+    let mut calls = VirtualCalls::default();
+    let filled = virtual_list::fill(tree, windows, &mut calls);
+    runtime.count_virtual_calls(calls);
+    filled?;
+    Ok(ResolvedTree::resolve(tree)?)
 }
 
 fn build_frame<Msg: Clone>(
@@ -502,12 +602,15 @@ fn build_frame<Msg: Clone>(
     runtime: &mut UiRuntime,
     input: &mut InputState,
     delta: FrameDelta<'_>,
+    stats: &mut UiFrameStats,
     host: &mut dyn UiHost,
-) -> (LayoutTree, InputIndex<Msg>) {
+) -> Built<Msg> {
     let tree = resolved.root();
     let theme = checked.get().theme;
     let scale = checked.get().scale_factor;
+    let Lives { mut gone, fresh } = delta.lives;
     let mut tree_layout = layout_pass(resolved, checked, runtime, host);
+    stats.layout_passes += 1;
     scroll::sync_offsets(runtime, &tree_layout);
     // Chỉ mục input, focus đang chờ và hover được chốt cùng khung.
     let mut index = InputIndex::build(tree, &tree_layout, runtime);
@@ -516,10 +619,10 @@ fn build_frame<Msg: Clone>(
     // Tab chọn nằm trong dải đã vẽ (reset, chèn tab, tab chọn đổi...), trừ độ lệch người dùng đã chọn. Cuộn của
     // `ScrollView` (kể cả lần layout lại do `apply_request` dưới đây) chỉ dời thanh theo chiều dọc, không đổi hình học
     // của dải, nên một lần là đủ.
-    dispatch::settle_tabs(delta.painted, &index, runtime, delta.fresh, theme, scale);
+    dispatch::settle_tabs(delta.painted, &index, runtime, &fresh, theme, scale);
     // Modal mở/đóng đổi focus (vào modal, trả về) trước khi `UiCx::focus` đang chờ và phạm vi focus được áp. Chỉ layout
     // lại (`gone` rỗng, cùng cây) thì ngăn xếp không đổi và focus không đổi.
-    let modal_focus = dispatch::settle_overlays(&index, runtime, delta.gone);
+    let modal_focus = dispatch::settle_overlays(&index, runtime, &gone);
     let wanted = input.keyboard.pending_focus.take();
     dispatch::settle_focus(&index.focus, runtime, wanted);
     dispatch::settle_capture(&index, runtime);
@@ -528,21 +631,73 @@ fn build_frame<Msg: Clone>(
     if let Some(target) = modal_focus.filter(|target| runtime.focused() == Some(target)) {
         runtime.scroll_intent(ScrollIntent::ModalFocus(target));
     }
-    if scroll::apply_request(runtime, &tree_layout, theme, scale) {
-        // Cùng cây và cùng đầu vào đã kiểm với lần layout đầu: layout lại với độ lệch mới.
-        tree_layout = layout_pass(resolved, checked, runtime, host);
-        index = InputIndex::build(tree, &tree_layout, runtime);
-        dispatch::settle_focus(&index.focus, runtime, None);
-        dispatch::settle_capture(&index, runtime);
+    let moved = scroll::apply_request(runtime, &tree_layout, theme, scale);
+    // Danh sách ảo: độ lệch cuộn của khung nay đã cố định, nên dải hàng thấy được tính từ layout đầu là dải của layout cuối
+    // (`virtual_list::visible`). Còn thiếu hàng thì dựng trên bản sao của cây và áp lần hai; không có lần thứ ba.
+    let windows = virtual_list::missing(resolved, &tree_layout, runtime, checked.get());
+    let mut second = None;
+    let mut error = None;
+    if windows.is_empty() {
+        if moved {
+            // Cùng cây và cùng đầu vào đã kiểm với lần layout đầu: layout lại với độ lệch mới.
+            (tree_layout, index) = layout_again(resolved, checked, runtime, stats, host);
+        }
+    } else {
+        let mut next = tree.clone();
+        match fill_rows(&mut next, &windows, runtime) {
+            Ok(filled) => {
+                let lives = apply_tree(runtime, &filled, Some(tree), &windows, stats);
+                gone.extend(lives.gone);
+                (tree_layout, index) = layout_again(&filled, checked, runtime, stats, host);
+                second = Some(next);
+            }
+            // E3: chốt khung trên lần áp đầu. Độ lệch mà `apply_request` vừa ghi được trả về đúng độ lệch của layout đó, và
+            // yêu cầu cuộn (đã lấy ra) bị bỏ.
+            Err(e) => {
+                scroll::restore_offsets(runtime, &tree_layout, scale);
+                error = Some(e);
+            }
+        }
     }
     // Phím đang giữ mà đích bị xoá, đặt lại hoặc ra ngoài phạm vi focus mới (modal vừa mở phía trên nó) bị quên, dù
     // đích đó chuyển tiếp hay là `ScrollView` đang cuộn theo lần lặp.
     input
         .keyboard
-        .frame_committed(delta.gone, |id| dispatch::key_target_in_scope(&index, id));
+        .frame_committed(&gone, |id| dispatch::key_target_in_scope(&index, id));
     dispatch::sync_pointer(&index, runtime, input, host, delta.painted, false);
     runtime.clear_relayout();
+    Built {
+        layout: tree_layout,
+        index,
+        tree: second,
+        gone,
+        error,
+    }
+}
+
+/// Lượt layout thứ hai (và cuối) của một khung, với độ lệch cuộn và cây cuối cùng; focus và capture chốt lại trên nó.
+fn layout_again<Msg: Clone>(
+    resolved: &ResolvedTree<'_, Msg>,
+    checked: &CheckedLayoutInput<'_>,
+    runtime: &mut UiRuntime,
+    stats: &mut UiFrameStats,
+    host: &mut dyn UiHost,
+) -> (LayoutTree, InputIndex<Msg>) {
+    let tree_layout = layout_pass(resolved, checked, runtime, host);
+    stats.layout_passes += 1;
+    let index = InputIndex::build(resolved.root(), &tree_layout, runtime);
+    dispatch::settle_focus(&index.focus, runtime, None);
+    dispatch::settle_capture(&index, runtime);
     (tree_layout, index)
+}
+
+/// Một khung đã chốt (dựng lại hay layout lại).
+#[derive(Debug, Default)]
+struct Committed {
+    /// Widget bị gỡ hoặc reset trong khung.
+    gone: Vec<WidgetId>,
+    /// Lỗi không huỷ khung: lần áp thứ hai bị từ chối, khung chốt trên lần áp đầu.
+    error: Option<UiError>,
 }
 
 /// Experimental: Chạy một [`Ui`] trên vòng lặp của engine: cài `engine::platform::App`.
@@ -584,10 +739,13 @@ fn build_frame<Msg: Clone>(
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
 ///   có thể đã đổi trạng thái);
 /// - cuộn (`PlatformEvent::Scroll`) trên thanh tab hay `ScrollView` còn cuộn được do UI xử lý (xem `dispatch`), không tới
-///   app; độ lệch cuộn đổi chỉ làm khung kế tiếp layout lại, không dựng lại `view`;
+///   app; độ lệch cuộn đổi chỉ làm khung kế tiếp layout lại, không dựng lại `view` (danh sách ảo: hàng mới vào vùng nhìn được
+///   dựng từ closure `row` của nó);
 /// - `RedrawRequested` dựng lại (`view`, `reconcile`, `layout`) khi có đánh dấu, luôn `paint` và, khi
 ///   [`with_draw`](Self::with_draw) là `true` (mặc định), `draw` đúng một lần. Nếu dựng lỗi, khung giữ cây, layout và state runtime (kể cả capture) của khung tốt cuối (hoặc rỗng) và lỗi nằm ở
-///   [`UiApp::last_error`]. Lỗi vẽ (`UiError::Paint`) chỉ sống tới khung vẽ thành công kế tiếp;
+///   [`UiApp::last_error`]. Ngoại lệ duy nhất (E3): khi lần áp **thứ hai** mà danh sách ảo cần sau bước cuộn vào tầm nhìn bị
+///   từ chối, khung không giữ khung tốt trước mà được **chốt** trên lần áp đầu của chính nó (xem
+///   [`last_error`](Self::last_error)). Lỗi vẽ (`UiError::Paint`) chỉ sống tới khung vẽ thành công kế tiếp;
 /// - đầu mỗi `handle`, `UiApp` đọc [`UiHost::text_generation`] một lần: giá trị khác lần đọc trước (font hoặc họ generic
 ///   của engine đã đổi) thì đánh dấu dựng lại và xin một khung, rồi đưa thế hệ chữ vào [`PaintInput::text_generation`]
 ///   (hàng K6 của khoá bộ nhớ đệm canvas). Chỉ đọc ở đây nên một lần đổi font được thấy **ở lần `handle` kế tiếp**
@@ -863,6 +1021,17 @@ where
     /// `Layout`) giữ nguyên tới lần dựng khung thành công kế tiếp (trong lúc đó khung vẽ cây dự phòng): dựng lại `view`,
     /// hoặc chỉ layout lại cây dự phòng khi độ lệch cuộn đổi (U7); khung không dựng gì (chỉ đổi hover) không xoá nó. Lỗi
     /// vẽ (`Paint`) mất ngay khi một khung vẽ thành công, kể cả khung không dựng lại `view` (ví dụ chỉ đổi hover).
+    ///
+    /// Lỗi của danh sách ảo ([`crate::widgets::virtual_list`]: khoá trùng giữa các hàng vừa dựng, `UiError::Reconcile`, hay
+    /// `key_of` lệch `row`, [`UiError::VirtualList`]) là lỗi dựng khung như trên, với ba trường hợp:
+    /// - E1, E2: các hàng bị từ chối khi được kiểm trước lần áp đầu, ở khung dựng lại (E1) hay khung chỉ cuộn (E2): không lần
+    ///   áp nào chạy, khung giữ cây, layout, chỉ mục input và runtime của khung tốt trước, như mọi lỗi dựng.
+    /// - E3: lần áp đầu đã thành công, rồi sau layout và bước cuộn vào tầm nhìn (End, kéo con trượt, `scroll_into_view`) danh
+    ///   sách cần dựng thêm hàng và lần áp **thứ hai** bị từ chối. Khung **được chốt** trên lần áp đầu: cây đã mở rộng của lần
+    ///   đó, layout đầu và chỉ mục của nó; độ lệch cuộn mà bước cuộn vừa ghi được trả về độ lệch của layout đó, và yêu cầu cuộn
+    ///   bị bỏ. Lỗi vẫn nằm ở đây dù khung đã chốt (khung dựng lại gặp E3 vẫn tính vào [`UiFrameStats::rebuilds`]), và hàng
+    ///   thấy được nằm ngoài dải của lần áp đầu để trống. Khung kế tiếp chạy theo đường thường: cần lại dải có lỗi thì lỗi
+    ///   E1/E2, không thì xoá lỗi.
     pub fn last_error(&self) -> Option<&UiError> {
         self.last_error.as_ref()
     }
@@ -1302,7 +1471,7 @@ where
 
     /// Một khung: dựng lại nếu có đánh dấu, không thì layout lại nếu cuộn đã đổi (U7), ghi tab hover của khung
     /// (`dispatch::commit_hover`), vẽ, rồi **chốt** khung: khung đã vẽ của các thanh tab thay khung cũ và lần nhấn đang
-    /// giữ được đối chiếu với nó (`dispatch::frame_committed`; `gone` rỗng khi chỉ layout lại). Sau khi vẽ (`paint` rồi
+    /// giữ được đối chiếu với nó (`dispatch::frame_committed`; khi chỉ layout lại, `gone` chỉ có hàng của danh sách ảo). Sau khi vẽ (`paint` rồi
     /// `draw`), trước khi trả về (tức trước khung kế): `Resized` của khung vừa dựng (chỉ khi dựng lại: layout lại do
     /// cuộn không đổi cỡ canvas nào) rồi chuyển trạng thái do chốt khung (kể cả hover đổi vì cuộn dời canvas dưới con
     /// trỏ), qua cổng giao (settle).
@@ -1317,10 +1486,11 @@ where
         if self.dirty {
             self.dirty = false;
             match self.rebuild(host) {
-                Ok(g) => {
-                    gone = g;
+                // `error`: lỗi của lần áp thứ hai (danh sách ảo); khung vẫn được chốt trên lần áp đầu.
+                Ok(committed) => {
+                    gone = committed.gone;
                     rebuilt = true;
-                    self.last_error = None;
+                    self.last_error = committed.error;
                 }
                 Err(e) => {
                     self.layout_stale = true;
@@ -1328,10 +1498,21 @@ where
                 }
             }
         } else if self.runtime.needs_relayout() {
-            let relaid = self.relayout(host);
-            self.layout_stale |= relaid.is_err();
-            self.last_error = relaid.err();
+            match self.relayout(host) {
+                Ok(committed) => {
+                    gone = committed.gone;
+                    self.last_error = committed.error;
+                }
+                Err(e) => {
+                    self.layout_stale = true;
+                    self.last_error = Some(e);
+                }
+            }
         }
+        let calls = self.runtime.take_virtual_calls();
+        self.stats.row_calls = calls.row;
+        self.stats.key_of_calls = calls.key_of;
+        self.stats.virtual_key_scans = calls.scans;
         dispatch::commit_hover(
             &self.index,
             &mut self.runtime,
@@ -1595,7 +1776,7 @@ where
     ) -> (DisplayList, TabFrames) {
         let building_failed = matches!(
             self.last_error,
-            Some(UiError::Reconcile(_) | UiError::Layout(_))
+            Some(UiError::Reconcile(_) | UiError::Layout(_) | UiError::VirtualList(_))
         );
         match painted {
             Ok(painted) => {
@@ -1620,67 +1801,79 @@ where
     /// sau đó mọi bước (áp `reconcile`, layout, chỉ mục, chốt focus...) đều không có kiểu lỗi trong chữ ký, nên không thể
     /// dừng giữa chừng để lại trạng thái nửa vời. Layout vẫn chạy **sau** khi áp (nó đọc state đã reconcile).
     ///
+    /// Danh sách ảo ([`crate::widgets::virtual_list`]): cây của `view` được dựng hàng (`predict`, `fill`) trước bước kiểm, nên
+    /// khoá trùng trong các hàng đó cũng là lỗi trước khi áp. `build_frame` có thể áp lần thứ hai; lỗi của lần đó không huỷ
+    /// khung (`Committed::error`).
+    ///
     /// Trả các widget bị gỡ hoặc reset (cho `dispatch::frame_committed`). Không gọi bộ nhận canvas nào: `Resized` và
     /// chuyển trạng thái do chốt khung chờ tới khi `redraw` đã vẽ khung (chỉ mục khung trước được giữ ở `retired` cho
     /// thông báo mất trạng thái của các đời vừa kết thúc).
-    fn rebuild(&mut self, host: &mut dyn UiHost) -> Result<Vec<WidgetId>, UiError> {
+    fn rebuild(&mut self, host: &mut dyn UiHost) -> Result<Committed, UiError> {
         #[cfg(test)]
         if self.legacy_rebuild {
             return self.rebuild_by_clone(host);
         }
         let theme = self.app.theme();
-        let tree = self.app.view();
+        let mut tree = self.app.view();
         self.view_count += 1;
         self.stats.view_calls += 1;
-        // Kiểm: không đổi gì.
+        // Kiểm: không đổi gì (trừ bộ đếm lời gọi closure của danh sách ảo).
         let resolved = ResolvedTree::resolve(&tree)?;
         let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &theme))?;
+        let windows = virtual_list::predict(&resolved, &self.layout, &self.runtime, checked.get());
+        let resolved = if windows.is_empty() {
+            resolved
+        } else {
+            drop(resolved);
+            fill_rows(&mut tree, &windows, &mut self.runtime)?
+        };
         let laid_out = LaidOutEnv::of(&checked, self.text_generation);
         // Áp: từ đây không còn đường lỗi. Bit invalidation của mỗi nút giữ đời so với cây đã dựng (và đã vẽ) lần trước.
-        let allocs_before = self.runtime.node_allocs();
-        let report = self.runtime.apply(&resolved, self.tree.as_ref());
-        self.stats.node_allocs += self.runtime.node_allocs() - allocs_before;
-        self.stats.nodes_reconciled += resolved.widgets().len() as u64;
-        self.stats.nodes_classified += self.runtime.classified();
-        self.stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
-        let fresh: Vec<WidgetId> = report.added.iter().chain(&report.reset).cloned().collect();
-        let gone: Vec<WidgetId> = report
-            .removed
-            .iter()
-            .chain(&report.reset)
-            .cloned()
-            .collect();
-        let (tree_layout, index) = build_frame(
+        let lives = apply_tree(
+            &mut self.runtime,
+            &resolved,
+            self.tree.as_ref(),
+            &windows,
+            &mut self.stats,
+        );
+        let built = build_frame(
             &resolved,
             &checked,
             &mut self.runtime,
             &mut self.input,
             FrameDelta {
                 painted: &self.frames,
-                gone: &gone,
-                fresh: &fresh,
+                lives,
             },
+            &mut self.stats,
             host,
         );
         // Ô nhập văn bản: `value` của cây mới vào state soạn thảo (trùng thì không đổi gì, khác thì con trỏ được kẹp).
-        dispatch::sync_text_values(&index, &mut self.runtime);
-        // Đường phím của widget bị gỡ hoặc đặt lại đã bị quên trong `build_frame` (máy trạng thái bàn phím,
-        // `crate::keyboard`). Mọi trạng thái canvas của chúng đã kết thúc ở `reconcile` (`CanvasLife::retire`); hẹn giờ
-        // nhấp đúp của chuỗi bị huỷ ở đó được huỷ ở host ngay khi khung chốt.
-        for timer in self.runtime.canvas_life_mut().take_retired_timers() {
-            self.ui_timers.cancel_click(host, timer);
-        }
+        dispatch::sync_text_values(&built.index, &mut self.runtime);
+        self.cancel_retired_timers(host);
         // Canvas: mất trạng thái của các đời vừa kết thúc tới bộ nhận của khung trước, nên giữ chỉ mục đó tới khi chúng
         // đã giao (`settle`). Một khung mới tới khi thông báo của khung trước nữa còn chờ (chỉ khi lần settle đó chạm giới
         // hạn) thì các thông báo đó không còn bộ nhận: chúng bị bỏ (trạng thái đã xoá).
-        self.retired = Some(std::mem::replace(&mut self.index, index));
+        self.retired = Some(std::mem::replace(&mut self.index, built.index));
         self.laid_out = Some(laid_out);
         self.layout_stale = false;
         self.theme = theme;
-        self.layout = tree_layout;
-        self.tree = Some(tree);
+        self.layout = built.layout;
+        self.tree = Some(built.tree.unwrap_or(tree));
         self.stats.rebuilds += 1;
-        Ok(gone)
+        Ok(Committed {
+            gone: built.gone,
+            error: built.error,
+        })
+    }
+
+    /// Đường phím của widget bị gỡ hoặc đặt lại đã bị quên trong `build_frame` (máy trạng thái bàn phím,
+    /// `crate::keyboard`), và mọi trạng thái canvas của chúng đã kết thúc ở bước áp (`CanvasLife::retire`); hẹn giờ nhấp đúp
+    /// của chuỗi bị huỷ ở đó được huỷ ở host ngay khi khung chốt.
+    fn cancel_retired_timers(&mut self, host: &mut dyn UiHost) {
+        for timer in self.runtime.canvas_life_mut().take_retired_timers() {
+            self.ui_timers.cancel_click(host, timer);
+        }
     }
 
     /// Đường dựng lại **cũ** (trước khi có "kiểm trước rồi áp"), giữ làm oracle cho test: `reconcile` trên bản sao của
@@ -1692,90 +1885,122 @@ where
     /// kiểm riêng với mô hình `Legacy` (bản chép thuật toán cũ, `retained_model`); bố cục được kiểm với kết quả tính tay
     /// trong `tests/rebuild_layout.rs`.
     #[cfg(test)]
-    fn rebuild_by_clone(&mut self, host: &mut dyn UiHost) -> Result<Vec<WidgetId>, UiError> {
+    fn rebuild_by_clone(&mut self, host: &mut dyn UiHost) -> Result<Committed, UiError> {
         let theme = self.app.theme();
-        let tree = self.app.view();
+        let mut tree = self.app.view();
         self.view_count += 1;
         self.stats.view_calls += 1;
+        // Danh sách ảo: cùng bước dự đoán và dựng hàng với đường mới (oracle này không kiểm chúng).
+        let resolved = ResolvedTree::resolve(&tree)?;
+        let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &theme))?;
+        let windows = virtual_list::predict(&resolved, &self.layout, &self.runtime, checked.get());
+        if !windows.is_empty() {
+            fill_rows(&mut tree, &windows, &mut self.runtime)?;
+        }
         let mut runtime = self.runtime.clone();
         let allocs_before = runtime.node_allocs();
         let report = runtime.reconcile_from(&tree, self.tree.as_ref())?;
-        let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &theme))?;
+        for window in &windows {
+            runtime.materialized(&window.id, window.rows.clone(), window.grid);
+        }
         let laid_out = LaidOutEnv::of(&checked, self.text_generation);
         let resolved = ResolvedTree::resolve(&tree).map_err(LayoutError::from)?;
-        let fresh: Vec<WidgetId> = report.added.iter().chain(&report.reset).cloned().collect();
-        let gone: Vec<WidgetId> = report
-            .removed
-            .iter()
-            .chain(&report.reset)
-            .cloned()
-            .collect();
-        let (tree_layout, index) = build_frame(
+        self.stats.applies += 1;
+        self.stats.node_allocs += runtime.node_allocs() - allocs_before;
+        self.stats.nodes_reconciled += resolved.widgets().len() as u64;
+        self.stats.nodes_classified += runtime.classified();
+        self.stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
+        let built = build_frame(
             &resolved,
             &checked,
             &mut runtime,
             &mut self.input,
             FrameDelta {
                 painted: &self.frames,
-                gone: &gone,
-                fresh: &fresh,
+                lives: Lives::of(&report),
             },
+            &mut self.stats,
             host,
         );
-        dispatch::sync_text_values(&index, &mut runtime);
-        for timer in runtime.canvas_life_mut().take_retired_timers() {
-            self.ui_timers.cancel_click(host, timer);
-        }
-        self.retired = Some(std::mem::replace(&mut self.index, index));
-        self.stats.node_allocs += runtime.node_allocs() - allocs_before;
-        self.stats.nodes_reconciled += resolved.widgets().len() as u64;
-        self.stats.nodes_classified += runtime.classified();
-        self.stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
+        dispatch::sync_text_values(&built.index, &mut runtime);
         self.runtime = runtime;
+        self.cancel_retired_timers(host);
+        self.retired = Some(std::mem::replace(&mut self.index, built.index));
         self.laid_out = Some(laid_out);
         self.layout_stale = false;
         self.theme = theme;
-        self.layout = tree_layout;
-        self.tree = Some(tree);
+        self.layout = built.layout;
+        self.tree = Some(built.tree.unwrap_or(tree));
         self.stats.rebuilds += 1;
-        Ok(gone)
+        Ok(Committed {
+            gone: built.gone,
+            error: built.error,
+        })
     }
 
     /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn đổi
-    /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab.
+    /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab. Từ U-VIRTUAL-LIST:
+    /// khi độ lệch đưa hàng chưa vật chất hoá của một danh sách ảo vào vùng nhìn thì cây được sao chép, thay hàng và
+    /// `apply` lại (vẫn không `view`).
     ///
     /// Đầu vào là viewport, tỉ lệ và bản đo **hiện tại**, không phải của layout đang giữ: sau một lần dựng bị từ chối
     /// (`Resized` hỏng, hay `view` hỏng sau một `Resized` hoặc đổi font) chúng có thể chưa từng được áp. Viewport hay tỉ lệ
     /// không hợp lệ thì trả `UiError::Layout`, giữ nguyên khung trước và yêu cầu layout lại; hợp lệ thì áp đầu vào mới trên
-    /// cây đã dựng. Trùng khoá thì không xảy ra: cây này đã qua kiểm khi dựng.
-    fn relayout(&mut self, host: &mut dyn UiHost) -> Result<(), UiError> {
+    /// cây đã dựng. Cây không đổi thì không trùng khoá: nó đã qua kiểm khi dựng. Từ U-VIRTUAL-LIST: hàng vừa vật chất hoá
+    /// thì có thể trùng khoá, và lỗi đó giữ nguyên khung trước như lỗi viewport.
+    fn relayout(&mut self, host: &mut dyn UiHost) -> Result<Committed, UiError> {
         let Some(tree) = &self.tree else {
             self.runtime.clear_relayout();
-            return Ok(());
+            return Ok(Committed::default());
         };
         // Kiểm trước (cùng thứ tự lỗi với `layout`: viewport rồi trùng khoá), rồi áp.
         let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &self.theme))?;
         let laid_out = LaidOutEnv::of(&checked, self.text_generation);
         let resolved = ResolvedTree::resolve(tree).map_err(LayoutError::from)?;
-        let (tree_layout, index) = build_frame(
+        let windows = virtual_list::missing(&resolved, &self.layout, &self.runtime, checked.get());
+        let mut scrolled = None;
+        let (resolved, lives) = if windows.is_empty() {
+            (resolved, Lives::default())
+        } else {
+            let next = scrolled.insert(tree.clone());
+            let filled = fill_rows(next, &windows, &mut self.runtime)?;
+            let lives = apply_tree(
+                &mut self.runtime,
+                &filled,
+                Some(tree),
+                &windows,
+                &mut self.stats,
+            );
+            (filled, lives)
+        };
+        let built = build_frame(
             &resolved,
             &checked,
             &mut self.runtime,
             &mut self.input,
             FrameDelta {
                 painted: &self.frames,
-                gone: &[],
-                fresh: &[],
+                lives,
             },
+            &mut self.stats,
             host,
         );
-        self.index = index;
+        // Chỉ hàng của danh sách ảo có thể vừa hết đời (không canvas nào), nên chỉ mục khung trước không cần giữ cho thông
+        // báo mất trạng thái như ở `rebuild`; chuỗi nhấp của một hàng thì có thể có hẹn giờ phải huỷ.
+        self.cancel_retired_timers(host);
+        self.index = built.index;
         // Layout lại áp đầu vào **hiện tại** (viewport, tỉ lệ, bản đo) trên cây đã dựng: có thể khác layout trước nếu lần
         // dựng lại trước đó bị từ chối (`view` hỏng) sau một `Resized` hay đổi font.
         self.laid_out = Some(laid_out);
         self.layout_stale = false;
-        self.layout = tree_layout;
-        Ok(())
+        self.layout = built.layout;
+        if let Some(tree) = built.tree.or(scrolled) {
+            self.tree = Some(tree);
+        }
+        Ok(Committed {
+            gone: built.gone,
+            error: built.error,
+        })
     }
 
     fn paint_tree(

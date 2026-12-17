@@ -1,0 +1,29 @@
+rect 0.00,0.00 400.00x400.00 fill=#FAFAFAFF r=0.00 border=none
+clip 0.00,0.00 240.00x280.00
+  rect 0.00,0.00 240.00x280.00 fill=#FFFFFFFF r=0.00 border=none
+clip 8.00,0.00 224.00x28.00
+  text 8.00,5.00 "Mục r8991" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,28.00 224.00x28.00
+  text 8.00,33.00 "Mục r8992" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,56.00 224.00x28.00
+  text 8.00,61.00 "Mục r8993" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,84.00 224.00x28.00
+  text 8.00,89.00 "Mục r8994" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,112.00 224.00x28.00
+  text 8.00,117.00 "Mục r8995" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,140.00 224.00x28.00
+  text 8.00,145.00 "Mục r8996" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,168.00 224.00x28.00
+  text 8.00,173.00 "Mục r8997" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,196.00 224.00x28.00
+  text 8.00,201.00 "Mục r8998" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,224.00 224.00x28.00
+  text 8.00,229.00 "Mục r8999" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 0.00,0.00 240.00x280.00
+  rect 0.00,252.00 240.00x28.00 fill=#BBD6FBFF r=0.00 border=none
+  rect 0.00,252.00 2.00x28.00 fill=#1A56DBFF r=0.00 border=none
+clip 8.00,252.00 224.00x28.00
+  text 8.00,257.00 "Mục r9000" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 0.00,0.00 240.00x280.00
+  rect 234.00,230.00 6.00x24.00 fill=#767676FF r=3.00 border=none
+  rect 0.00,252.00 240.00x28.00 fill=#00000000 r=0.00 border=2.00/#1A56DBFF

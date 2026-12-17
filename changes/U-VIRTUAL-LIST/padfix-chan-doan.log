@@ -1,0 +1,861 @@
+# Chẩn đoán uvlist-padfix (2026-12-17/18), không phải phép đo theo quy tắc. A = c5fa91e, B = 9664f3a, K = B + kind_padding, M = 8fc8847, H = B giữ ReconcileReport sống tới hết build_frame.
+# FLAT <vòng> <bản> <std|fix> <p50 ms của Flat paint> <lỗi trang của tiến trình> <tải 1 phút>; fix = MALLOC_MMAP_THRESHOLD_, MALLOC_TRIM_THRESHOLD_, MALLOC_TOP_PAD_ đặt cố định
+## 1. paint() gọi thẳng (paint_and_state_lookup_bench), A B K
+== 0 A load=4.37
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=4.090 ms	p95=4.953 ms
+Keyed	paint_fn	p50=2.466 ms	p95=2.754 ms
+== 0 B load=4.37
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.635 ms	p95=3.808 ms
+Keyed	paint_fn	p50=2.544 ms	p95=2.814 ms
+== 0 K load=4.37
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.786 ms	p95=4.061 ms
+Keyed	paint_fn	p50=2.571 ms	p95=2.663 ms
+== 1 K load=4.18
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.713 ms	p95=3.903 ms
+Keyed	paint_fn	p50=2.557 ms	p95=2.702 ms
+== 1 B load=4.18
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.652 ms	p95=3.876 ms
+Keyed	paint_fn	p50=2.502 ms	p95=2.584 ms
+== 1 A load=4.18
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.646 ms	p95=3.756 ms
+Keyed	paint_fn	p50=2.474 ms	p95=2.591 ms
+== 2 A load=4.18
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.494 ms	p95=4.127 ms
+Keyed	paint_fn	p50=2.321 ms	p95=2.401 ms
+== 2 B load=4.18
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.407 ms	p95=3.529 ms
+Keyed	paint_fn	p50=2.351 ms	p95=2.452 ms
+== 2 K load=4.00
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.550 ms	p95=3.740 ms
+Keyed	paint_fn	p50=2.396 ms	p95=2.513 ms
+== 3 K load=4.00
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.500 ms	p95=3.690 ms
+Keyed	paint_fn	p50=2.390 ms	p95=2.494 ms
+== 3 B load=4.00
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.464 ms	p95=3.677 ms
+Keyed	paint_fn	p50=2.347 ms	p95=2.472 ms
+== 3 A load=4.00
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.389 ms	p95=4.138 ms
+Keyed	paint_fn	p50=2.478 ms	p95=2.736 ms
+== 4 A load=4.00
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.692 ms	p95=4.004 ms
+Keyed	paint_fn	p50=2.532 ms	p95=2.658 ms
+== 4 B load=3.84
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.674 ms	p95=3.832 ms
+Keyed	paint_fn	p50=2.535 ms	p95=2.707 ms
+== 4 K load=3.84
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.758 ms	p95=3.918 ms
+Keyed	paint_fn	p50=2.588 ms	p95=2.694 ms
+== 5 K load=3.84
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.751 ms	p95=3.848 ms
+Keyed	paint_fn	p50=2.579 ms	p95=2.684 ms
+== 5 B load=3.84
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.744 ms	p95=4.225 ms
+Keyed	paint_fn	p50=2.542 ms	p95=2.681 ms
+== 5 A load=3.84
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.644 ms	p95=3.812 ms
+Keyed	paint_fn	p50=2.485 ms	p95=2.622 ms
+== 6 A load=3.69
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.669 ms	p95=3.806 ms
+Keyed	paint_fn	p50=2.499 ms	p95=2.620 ms
+== 6 B load=3.69
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.676 ms	p95=3.806 ms
+Keyed	paint_fn	p50=2.511 ms	p95=2.635 ms
+== 6 K load=3.69
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.726 ms	p95=3.899 ms
+Keyed	paint_fn	p50=2.561 ms	p95=2.666 ms
+== 7 K load=3.69
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.800 ms	p95=4.213 ms
+Keyed	paint_fn	p50=2.571 ms	p95=2.673 ms
+== 7 B load=3.69
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.669 ms	p95=3.806 ms
+Keyed	paint_fn	p50=2.499 ms	p95=2.571 ms
+== 7 A load=3.56
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.649 ms	p95=3.806 ms
+Keyed	paint_fn	p50=2.472 ms	p95=2.547 ms
+== 8 A load=3.56
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.657 ms	p95=3.873 ms
+Keyed	paint_fn	p50=2.455 ms	p95=2.527 ms
+== 8 B load=3.56
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.641 ms	p95=3.788 ms
+Keyed	paint_fn	p50=2.301 ms	p95=2.834 ms
+== 8 K load=3.56
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.372 ms	p95=3.879 ms
+Keyed	paint_fn	p50=2.342 ms	p95=2.841 ms
+== 9 K load=3.56
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.389 ms	p95=4.115 ms
+Keyed	paint_fn	p50=2.345 ms	p95=2.548 ms
+== 9 B load=3.43
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.242 ms	p95=3.446 ms
+Keyed	paint_fn	p50=2.242 ms	p95=2.467 ms
+== 9 A load=3.43
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.221 ms	p95=3.443 ms
+Keyed	paint_fn	p50=2.223 ms	p95=2.335 ms
+== 10 A load=3.43
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.250 ms	p95=3.459 ms
+Keyed	paint_fn	p50=2.207 ms	p95=2.382 ms
+== 10 B load=3.43
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.266 ms	p95=4.048 ms
+Keyed	paint_fn	p50=2.314 ms	p95=2.789 ms
+== 10 K load=3.43
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.310 ms	p95=3.473 ms
+Keyed	paint_fn	p50=2.277 ms	p95=2.447 ms
+== 11 K load=3.32
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.308 ms	p95=3.520 ms
+Keyed	paint_fn	p50=2.282 ms	p95=2.479 ms
+== 11 B load=3.32
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.248 ms	p95=3.449 ms
+Keyed	paint_fn	p50=2.243 ms	p95=2.395 ms
+== 11 A load=3.32
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.229 ms	p95=3.399 ms
+Keyed	paint_fn	p50=2.200 ms	p95=2.349 ms
+== 12 A load=3.32
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.225 ms	p95=3.556 ms
+Keyed	paint_fn	p50=2.263 ms	p95=2.359 ms
+== 12 B load=3.32
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.269 ms	p95=3.454 ms
+Keyed	paint_fn	p50=2.238 ms	p95=2.433 ms
+== 12 K load=3.21
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.369 ms	p95=3.636 ms
+Keyed	paint_fn	p50=2.276 ms	p95=2.408 ms
+== 13 K load=3.21
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.320 ms	p95=3.493 ms
+Keyed	paint_fn	p50=2.283 ms	p95=2.479 ms
+== 13 B load=3.21
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.306 ms	p95=3.633 ms
+Keyed	paint_fn	p50=2.244 ms	p95=2.407 ms
+== 13 A load=3.21
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.220 ms	p95=3.471 ms
+Keyed	paint_fn	p50=2.261 ms	p95=2.692 ms
+== 14 A load=3.21
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.262 ms	p95=4.017 ms
+Keyed	paint_fn	p50=2.210 ms	p95=2.692 ms
+== 14 B load=3.11
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.237 ms	p95=3.495 ms
+Keyed	paint_fn	p50=2.236 ms	p95=2.395 ms
+== 14 K load=3.11
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.311 ms	p95=3.512 ms
+Keyed	paint_fn	p50=2.282 ms	p95=2.452 ms
+== 15 K load=3.11
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.319 ms	p95=3.526 ms
+Keyed	paint_fn	p50=2.287 ms	p95=2.421 ms
+== 15 B load=3.11
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.233 ms	p95=3.398 ms
+Keyed	paint_fn	p50=2.245 ms	p95=2.387 ms
+== 15 A load=3.11
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.309 ms	p95=3.990 ms
+Keyed	paint_fn	p50=2.211 ms	p95=2.355 ms
+== 16 A load=3.11
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.221 ms	p95=3.407 ms
+Keyed	paint_fn	p50=2.841 ms	p95=2.896 ms
+== 16 B load=3.03
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=4.219 ms	p95=4.237 ms
+Keyed	paint_fn	p50=2.882 ms	p95=2.982 ms
+== 16 K load=3.03
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=4.324 ms	p95=4.347 ms
+Keyed	paint_fn	p50=2.913 ms	p95=2.979 ms
+== 17 K load=3.03
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=4.288 ms	p95=4.313 ms
+Keyed	paint_fn	p50=2.920 ms	p95=3.069 ms
+== 17 B load=3.03
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=4.221 ms	p95=4.282 ms
+Keyed	paint_fn	p50=2.870 ms	p95=2.957 ms
+== 17 A load=2.94
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=4.212 ms	p95=4.230 ms
+Keyed	paint_fn	p50=2.852 ms	p95=2.900 ms
+== 18 A load=2.94
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=4.212 ms	p95=4.237 ms
+Keyed	paint_fn	p50=2.850 ms	p95=2.897 ms
+== 18 B load=2.94
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=4.210 ms	p95=4.249 ms
+Keyed	paint_fn	p50=2.875 ms	p95=2.939 ms
+== 18 K load=2.94
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=4.280 ms	p95=4.303 ms
+Keyed	paint_fn	p50=2.923 ms	p95=3.007 ms
+== 19 K load=3.11
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=4.277 ms	p95=4.308 ms
+Keyed	paint_fn	p50=2.318 ms	p95=2.796 ms
+== 19 B load=3.11
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.319 ms	p95=3.975 ms
+Keyed	paint_fn	p50=2.264 ms	p95=2.492 ms
+== 19 A load=3.11
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.436 ms	p95=3.681 ms
+Keyed	paint_fn	p50=2.243 ms	p95=2.758 ms
+== 20 A load=3.11
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.409 ms	p95=3.888 ms
+Keyed	paint_fn	p50=2.218 ms	p95=2.739 ms
+== 20 B load=3.11
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.421 ms	p95=4.043 ms
+Keyed	paint_fn	p50=2.300 ms	p95=2.537 ms
+== 20 K load=3.02
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.419 ms	p95=4.046 ms
+Keyed	paint_fn	p50=2.335 ms	p95=2.902 ms
+== 21 K load=3.02
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.401 ms	p95=4.010 ms
+Keyed	paint_fn	p50=2.300 ms	p95=2.672 ms
+== 21 B load=3.02
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.403 ms	p95=3.874 ms
+Keyed	paint_fn	p50=2.292 ms	p95=2.660 ms
+== 21 A load=3.02
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.648 ms	p95=4.256 ms
+Keyed	paint_fn	p50=2.300 ms	p95=2.767 ms
+== 22 A load=3.02
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.222 ms	p95=3.475 ms
+Keyed	paint_fn	p50=2.241 ms	p95=2.614 ms
+== 22 B load=2.94
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.436 ms	p95=3.798 ms
+Keyed	paint_fn	p50=2.300 ms	p95=2.750 ms
+== 22 K load=2.94
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.317 ms	p95=3.518 ms
+Keyed	paint_fn	p50=2.345 ms	p95=2.795 ms
+== 23 K load=2.94
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.545 ms	p95=4.246 ms
+Keyed	paint_fn	p50=2.917 ms	p95=2.985 ms
+== 23 B load=2.94
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.412 ms	p95=4.124 ms
+Keyed	paint_fn	p50=2.803 ms	p95=2.901 ms
+== 23 A load=2.94
+test paint_and_state_lookup_bench ... Flat	paint_fn	p50=3.431 ms	p95=4.238 ms
+Keyed	paint_fn	p50=2.251 ms	p95=2.748 ms
+## 2. Một khung Flat paint chạy từng lệnh (ptrace): tổng, rồi mỗi hàm <lệnh> <lệnh chạm ngăn xếp> cho A | B | K; cuối là libc theo ký hiệu động gần nhất
+step A
+rep 1801992 minflt 791
+step B
+rep 1816358 minflt 791
+step K
+rep 1816358 minflt 791
+A total 15468598 other 3595192 rep 1801992 minflt 791 trong tệp chạy 11873406 chạm ngăn xếp 1671202
+B total 16398739 other 4465877 rep 1816358 minflt 791 trong tệp chạy 11932862 chạm ngăn xếp 1791074
+K total 16359301 other 4515877 rep 1816358 minflt 791 trong tệp chạy 11843424 chạm ngăn xếp 1801187
+_ZN71_$LT$core..hash..sip..Hasher$LT$S$GT$$u20$as$u20$core..hash..Hasher$GT$5wri |   1679888        0 |   1679888        0 |   1679888        0
+macon_ui::widgets::button::paint                                                 |   1614677   374925 |   1614677   374925 |   1614677   374925
+macon_ui::paint::paint_frames                                                    |   1340194   350082 |   1400191   470092 |   1610188   530076
+core::hash::BuildHasher::hash_one                                                |   1289972   179995 |   1289972   179995 |   1289972   179995
+macon_engine::display_list::DisplayList::push                                    |    929964   209986 |    929964   209986 |    929964   209986
+macon_ui::runtime::UiRuntime::state                                              |    922778   120656 |    922182   120518 |    922745   120647
+_ZN8macon_ui7painter7Painter4push                                                |    914975   104994 |    914975   104994 |    914975   104994
+macon_ui::widgets::label::paint                                                  |    635000   155000 |    635000   155000 |    635000   155000
+macon_ui::runtime::UiRuntime::seal_frame_bits                                    |    500043    80005 |    500042    80004 |    500042    80004
+macon_ui::layouts::sane_insets                                                   |    460000        0 |    460000        0 |    460000        0
+macon_ui::painter::Painter::finish                                               |    390049    45021 |    390049    45021 |    390049    45021
+macon_ui::painter::visible                                                       |    360000        0 |    360000        0 |    360000        0
+macon_ui::layouts::effective_padding                                             |    299998    50000 |    299998    50000 |         0        0
+roundf                                                                           |    199960        0 |    199960        0 |    199960        0
+macon_ui::widgets::panel::paint_surface                                          |    120024        0 |    120024        0 |    120024        0
+__rustc::__rdl_alloc                                                             |     90027        0 |     90027        0 |     90027        0
+macon_ui::dispatch::text_frames                                                  |     50065       24 |     50065       24 |     50065       24
+macon_ui::dispatch::area_frames                                                  |     50065       24 |     50065       24 |     50065       24
+__rustc::__rust_no_alloc_shim_is_unstable_v2                                     |     10003        0 |     10003        0 |     10003        0
+__rustc::__rust_alloc                                                            |     10003        0 |     10003        0 |     10003        0
+_ZN5alloc7raw_vec20RawVecInner$LT$A$GT$11finish_grow                             |      1600        0 |      1600        0 |      1600        0
+alloc::raw_vec::RawVec<T,A>::grow_one                                            |       960       80 |       960       80 |       960       80
+__rustc::__rdl_realloc                                                           |       836        0 |       836        0 |       836        0
+macon_ui::app::UiApp<A>::handle                                                  |       542      282 |        66        5 |        66        5
+_ZN8macon_ui3app14UiApp$LT$A$GT$5route                                           |         0        0 |       516      278 |       516      278
+macon_ui::app::PaintedEnv::diff                                                  |       388        0 |       388        0 |       388        0
+macon_ui::dispatch::next_transition                                              |       279       72 |       279       72 |       279       72
+_ZN8macon_ui3app14UiApp$LT$A$GT$6settle                                          |         0        0 |       135        6 |       135        6
+macon_ui::app::UiApp<A>::settle                                                  |       135        6 |         0        0 |         0        0
+macon_ui::widgets::text_input::CaretBlink::sync                                  |       102        2 |       102        2 |       102        2
+_ZN8macon_ui3app14UiApp$LT$A$GT$10sync_blink                                     |        82       14 |        82       14 |        82       14
+<hashbrown::raw::RawTable<T,A> as core::ops::drop::Drop>::drop                   |        72        0 |        72        0 |        72        0
+macon_ui::dispatch::frame_committed                                              |        52       16 |        52       16 |        52       16
+macon_ui::widget_state::canvas::CanvasLife::next_farewell                        |        51        0 |        51        0 |        51        0
+<macon_ui::themes::ControlTokens as core::cmp::PartialEq>::eq                    |        49        0 |        49        0 |        49        0
+macon_ui::widgets::text_input::TextFrames::iter                                  |        48        0 |        48        0 |        48        0
+macon_ui::dispatch::canvas_ime                                                   |        48        0 |        48        0 |        48        0
+macon_ui::widgets::text_area::AreaFrames::iter                                   |        48        0 |        48        0 |        48        0
+__rustc::__rust_realloc                                                          |        38        0 |        38        0 |        38        0
+<macon_ui::themes::Typography as core::cmp::PartialEq>::eq                       |        36        0 |        36        0 |        36        0
+macon_ui::widget_state::canvas::CanvasLife::retain                               |        34        5 |        34        5 |        34        5
+macon_ui::painter::has_area                                                      |        28        0 |        28        0 |        28        0
+core::ptr::drop_in_place<alloc::vec::into_iter::IntoIter<macon_engine::display_l |        28        0 |        28        0 |        28        0
+core::ptr::drop_in_place<alloc::vec::into_iter::IntoIter<(core::option::Option<m |        27        0 |        27        0 |        27        0
+macon_ui::runtime::UiRuntime::commit_painted                                     |        26        4 |        26        4 |        26        4
+__nss_database_lookup@GLIBC_2.2.5+0x2fd00            1441760   1701908   1701908
+malloc@@GLIBC_2.2.5+0x0                               248966    589748    589748
+__default_morecore@GLIBC_2.2.5+0x1900                 470490    410944    410944
+__default_morecore@GLIBC_2.2.5+0x1800                    458    390044    390044
+__nss_database_lookup@GLIBC_2.2.5+0x2fc00             360504    114970    114970
+malloc@@GLIBC_2.2.5+0x100                             214075    117957    117957
+__default_morecore@GLIBC_2.2.5+0x1e00                     95    209373    209373
+__default_morecore@GLIBC_2.2.5+0x1400                 135621    192287    192287
+__nss_database_lookup@GLIBC_2.2.5+0x2f500             150000    150000    130000
+__default_morecore@GLIBC_2.2.5+0x1500                 149312     76179     76179
+__default_morecore@GLIBC_2.2.5+0x1a00                 133993     90630     90630
+__nss_database_lookup@GLIBC_2.2.5+0x2fa00             130218    130276    130276
+__default_morecore@GLIBC_2.2.5+0x1d00                    147    110007    110007
+__nss_database_lookup@GLIBC_2.2.5+0x2f600                  0         0    110000
+__default_morecore@GLIBC_2.2.5+0x1700                  10536     86679     86679
+__default_morecore@GLIBC_2.2.5+0x1c00                  60782      3693      3693
+__nss_database_lookup@GLIBC_2.2.5+0x2f300              40000     40000         0
+__nss_database_lookup@GLIBC_2.2.5+0x2f200              30000     30000     30000
+__default_morecore@GLIBC_2.2.5+0x1600                   1080      4446      4446
+__default_morecore@GLIBC_2.2.5+0x1b00                   2977       988       988
+realloc@@GLIBC_2.2.5+0x0                                2128      2128      2128
+__default_morecore@GLIBC_2.2.5+0x2500                   2077      2085      2085
+__default_morecore@GLIBC_2.2.5+0x200                    1541      1446      1446
+timer_settime@GLIBC_2.2.5+0xd00                          980      1501      1501
+__default_morecore@GLIBC_2.2.5+0x2000                    404      1319      1319
+## 3. Flat paint mỗi tiến trình, A B K
+FLAT 0 A std 3.412 93023 8.12
+FLAT 0 A fix 2.522 6082 8.12
+FLAT 0 B std 3.483 92846 8.12
+FLAT 0 B fix 2.681 5898 8.12
+FLAT 0 K std 3.573 92848 8.12
+FLAT 0 K fix 2.577 5897 8.12
+FLAT 1 K std 3.577 92851 8.12
+FLAT 1 K fix 2.685 5894 8.12
+FLAT 1 B std 3.563 92853 7.55
+FLAT 1 B fix 2.691 5893 7.55
+FLAT 1 A std 3.342 93027 7.55
+FLAT 1 A fix 2.534 6085 7.55
+FLAT 2 A std 3.351 93021 7.55
+FLAT 2 A fix 2.532 6082 7.55
+FLAT 2 B std 3.541 92847 7.55
+FLAT 2 B fix 2.536 5895 7.55
+FLAT 2 K std 3.578 92849 7.55
+FLAT 2 K fix 2.683 5898 7.55
+FLAT 3 K std 3.584 92846 7.55
+FLAT 3 K fix 2.686 5895 7.55
+FLAT 3 B std 3.394 92850 7.02
+FLAT 3 B fix 2.676 5895 7.02
+FLAT 3 A std 3.360 93025 7.02
+FLAT 3 A fix 2.534 6079 7.02
+FLAT 4 A std 3.522 93024 7.02
+FLAT 4 A fix 2.552 6081 7.02
+FLAT 4 B std 3.526 92849 7.02
+FLAT 4 B fix 2.679 5894 7.02
+FLAT 4 K std 3.586 92849 7.02
+FLAT 4 K fix 2.680 5899 7.02
+FLAT 5 K std 3.596 92846 7.02
+FLAT 5 K fix 2.593 5895 7.02
+FLAT 5 B std 3.559 92851 6.54
+FLAT 5 B fix 2.687 5896 6.54
+FLAT 5 A std 3.466 93025 6.54
+FLAT 5 A fix 2.526 6080 6.54
+FLAT 6 A std 3.508 93021 6.54
+FLAT 6 A fix 2.387 6083 6.54
+FLAT 6 B std 3.564 92848 6.54
+FLAT 6 B fix 2.539 5895 6.54
+FLAT 6 K std 3.461 92847 6.54
+FLAT 6 K fix 2.580 5896 6.54
+FLAT 7 K std 3.578 92848 6.54
+FLAT 7 K fix 2.683 5897 6.54
+FLAT 7 B std 3.399 92849 6.09
+FLAT 7 B fix 2.687 5898 6.09
+FLAT 7 A std 3.335 93023 6.09
+FLAT 7 A fix 2.536 6082 6.09
+FLAT 8 A std 3.503 93023 6.09
+FLAT 8 A fix 2.336 6085 6.09
+FLAT 8 B std 3.557 92851 6.09
+FLAT 8 B fix 2.653 5896 6.09
+FLAT 8 K std 3.575 92849 6.09
+FLAT 8 K fix 2.692 5894 6.09
+FLAT 9 K std 3.461 92848 6.09
+FLAT 9 K fix 2.689 5893 6.09
+FLAT 9 B std 3.402 92847 5.69
+FLAT 9 B fix 2.682 5892 5.69
+FLAT 9 A std 3.494 93026 5.69
+FLAT 9 A fix 2.341 6086 5.69
+FLAT 10 A std 3.533 93028 5.69
+FLAT 10 A fix 2.348 6084 5.69
+FLAT 10 B std 3.559 92848 5.69
+FLAT 10 B fix 2.686 5893 5.69
+FLAT 10 K std 3.464 92849 5.69
+FLAT 10 K fix 2.699 5894 5.69
+FLAT 11 K std 3.586 92848 5.69
+FLAT 11 K fix 2.597 5897 5.69
+FLAT 11 B std 3.409 92849 5.31
+FLAT 11 B fix 2.687 5893 5.31
+FLAT 11 A std 3.481 93023 5.31
+FLAT 11 A fix 2.535 6086 5.31
+FLAT 12 A std 3.546 93026 5.31
+FLAT 12 A fix 2.518 6083 5.31
+FLAT 12 B std 3.578 92846 5.31
+FLAT 12 B fix 2.542 5896 5.31
+FLAT 12 K std 3.581 92849 5.31
+FLAT 12 K fix 2.586 5895 5.31
+FLAT 13 K std 3.461 92851 5.31
+FLAT 13 K fix 2.691 5893 5.31
+FLAT 13 B std 3.398 92848 5.31
+FLAT 13 B fix 2.687 5895 4.97
+FLAT 13 A std 3.533 93023 4.97
+FLAT 13 A fix 2.340 6085 4.97
+FLAT 14 A std 3.530 93027 4.97
+FLAT 14 A fix 2.531 6080 4.97
+FLAT 14 B std 3.565 92849 4.97
+FLAT 14 B fix 2.686 5898 4.97
+FLAT 14 K std 3.513 92848 4.97
+FLAT 14 K fix 2.702 5894 4.97
+FLAT 15 K std 3.466 92848 4.97
+FLAT 15 K fix 2.703 5894 4.97
+FLAT 15 B std 3.561 92849 4.97
+FLAT 15 B fix 2.859 5898 4.65
+FLAT 15 A std 3.337 93024 4.65
+FLAT 15 A fix 2.531 6084 4.65
+FLAT 16 A std 3.533 93023 4.65
+FLAT 16 A fix 2.532 6084 4.65
+FLAT 16 B std 3.561 92848 4.65
+FLAT 16 B fix 2.670 5893 4.65
+FLAT 16 K std 3.580 92852 4.65
+FLAT 16 K fix 2.692 5896 4.65
+FLAT 17 K std 3.572 92850 4.65
+FLAT 17 K fix 2.694 5897 4.65
+FLAT 17 B std 3.394 92847 4.65
+FLAT 17 B fix 2.675 5894 4.35
+FLAT 17 A std 3.539 93026 4.35
+FLAT 17 A fix 2.384 6086 4.35
+FLAT 18 A std 3.531 93027 4.35
+FLAT 18 A fix 2.344 6082 4.35
+FLAT 18 B std 3.529 92854 4.35
+FLAT 18 B fix 2.534 5895 4.35
+FLAT 18 K std 3.590 92848 4.35
+FLAT 18 K fix 2.686 5894 4.35
+FLAT 19 K std 3.577 92847 4.35
+FLAT 19 K fix 2.684 5893 4.35
+FLAT 19 B std 3.562 92846 4.35
+FLAT 19 B fix 2.538 5892 4.09
+FLAT 19 A std 3.350 93023 4.09
+FLAT 19 A fix 2.534 6082 4.09
+FLAT 20 A std 3.521 93024 4.09
+FLAT 20 A fix 2.345 6084 4.09
+FLAT 20 B std 3.405 92846 4.09
+FLAT 20 B fix 2.541 5898 4.09
+FLAT 20 K std 3.575 92849 4.09
+FLAT 20 K fix 2.580 5897 4.09
+FLAT 21 K std 3.459 92850 4.09
+FLAT 21 K fix 2.592 5895 4.09
+FLAT 21 B std 3.404 92847 4.09
+FLAT 21 B fix 2.678 5898 3.84
+FLAT 21 A std 3.494 93024 3.84
+FLAT 21 A fix 2.331 6084 3.84
+FLAT 22 A std 3.327 93023 3.84
+FLAT 22 A fix 2.346 6083 3.84
+FLAT 22 B std 3.398 92849 3.84
+FLAT 22 B fix 2.684 5894 3.84
+FLAT 22 K std 3.575 92849 3.84
+FLAT 22 K fix 2.641 5894 3.84
+FLAT 23 K std 3.457 92847 3.84
+FLAT 23 K fix 2.683 5894 3.84
+FLAT 23 B std 3.394 92848 3.84
+FLAT 23 B fix 2.542 5895 3.84
+FLAT 23 A std 3.336 93024 3.61
+FLAT 23 A fix 2.333 6084 3.61
+FLAT 24 A std 3.451 93024 3.61
+FLAT 24 A fix 2.520 6080 3.61
+FLAT 24 B std 3.567 92846 3.61
+FLAT 24 B fix 2.687 5897 3.61
+FLAT 24 K std 3.507 92851 3.61
+FLAT 24 K fix 2.686 5893 3.61
+FLAT 25 K std 3.463 92847 3.61
+FLAT 25 K fix 2.586 5893 3.61
+FLAT 25 B std 3.564 92848 3.61
+FLAT 25 B fix 2.679 5895 3.61
+FLAT 25 A std 3.338 93023 3.40
+FLAT 25 A fix 2.535 6083 3.40
+FLAT 26 A std 3.469 93028 3.40
+FLAT 26 A fix 2.530 6088 3.40
+FLAT 26 B std 3.400 92847 3.40
+FLAT 26 B fix 2.680 5896 3.40
+FLAT 26 K std 3.580 92847 3.40
+FLAT 26 K fix 2.580 5896 3.40
+FLAT 27 K std 3.458 92851 3.40
+FLAT 27 K fix 2.687 5897 3.40
+FLAT 27 B std 3.405 92849 3.40
+FLAT 27 B fix 2.679 5894 3.40
+FLAT 27 A std 3.348 93024 3.21
+FLAT 27 A fix 2.385 6087 3.21
+FLAT 28 A std 3.327 93025 3.21
+FLAT 28 A fix 2.528 6084 3.21
+FLAT 28 B std 3.390 92848 3.21
+FLAT 28 B fix 2.534 5894 3.21
+FLAT 28 K std 3.538 92853 3.21
+FLAT 28 K fix 2.687 5896 3.21
+FLAT 29 K std 3.582 92844 3.21
+FLAT 29 K fix 2.688 5896 3.21
+FLAT 29 B std 3.394 92848 3.21
+FLAT 29 B fix 2.531 5895 3.21
+FLAT 29 A std 3.524 93024 3.03
+FLAT 29 A fix 2.539 6081 3.03
+FLAT 30 A std 3.518 93023 3.03
+FLAT 30 A fix 2.342 6087 3.03
+FLAT 30 B std 3.390 92849 3.03
+FLAT 30 B fix 2.679 5892 3.03
+FLAT 30 K std 3.466 92847 3.03
+FLAT 30 K fix 2.685 5896 3.03
+FLAT 31 K std 3.524 92848 3.03
+FLAT 31 K fix 2.580 5894 3.03
+FLAT 31 B std 3.398 92849 3.03
+FLAT 31 B fix 2.535 5893 3.03
+FLAT 31 A std 3.518 93026 2.87
+FLAT 31 A fix 2.533 6088 2.87
+FLAT 32 A std 3.519 93028 2.87
+FLAT 32 A fix 2.335 6086 2.87
+FLAT 32 B std 3.560 92848 2.87
+FLAT 32 B fix 2.687 5893 2.87
+FLAT 32 K std 3.572 92850 2.87
+FLAT 32 K fix 2.623 5899 2.87
+FLAT 33 K std 3.537 92848 2.87
+FLAT 33 K fix 2.631 5893 2.87
+FLAT 33 B std 3.560 92849 2.87
+FLAT 33 B fix 2.671 5895 2.87
+FLAT 33 A std 3.527 93025 2.87
+FLAT 33 A fix 2.536 6084 2.72
+FLAT 34 A std 3.332 93023 2.72
+FLAT 34 A fix 2.509 6084 2.72
+FLAT 34 B std 3.400 92848 2.72
+FLAT 34 B fix 2.533 5898 2.72
+FLAT 34 K std 3.739 92850 2.72
+FLAT 34 K fix 2.572 5897 2.72
+FLAT 35 K std 3.466 92850 2.72
+FLAT 35 K fix 2.703 5894 2.72
+FLAT 35 B std 3.394 92847 2.72
+FLAT 35 B fix 2.677 5897 2.72
+FLAT 35 A std 3.527 93023 2.72
+FLAT 35 A fix 2.348 6082 2.58
+FLAT 36 A std 3.535 93022 2.58
+FLAT 36 A fix 2.536 6084 2.58
+FLAT 36 B std 3.573 92847 2.58
+FLAT 36 B fix 2.681 5893 2.58
+FLAT 36 K std 3.462 92850 2.58
+FLAT 36 K fix 2.682 5901 2.58
+FLAT 37 K std 3.590 92851 2.58
+FLAT 37 K fix 2.686 5894 2.58
+FLAT 37 B std 3.559 92846 2.58
+FLAT 37 B fix 2.535 5897 2.58
+FLAT 37 A std 3.354 93023 2.58
+FLAT 37 A fix 2.535 6085 2.45
+FLAT 38 A std 3.529 93021 2.45
+FLAT 38 A fix 2.532 6083 2.45
+FLAT 38 B std 3.573 92848 2.45
+FLAT 38 B fix 2.676 5895 2.45
+FLAT 38 K std 3.571 92847 2.45
+FLAT 38 K fix 2.691 5898 2.45
+FLAT 39 K std 3.577 92850 2.45
+FLAT 39 K fix 2.685 5896 2.45
+FLAT 39 B std 3.415 92849 2.45
+FLAT 39 B fix 2.687 5896 2.45
+FLAT 39 A std 3.323 93027 2.45
+FLAT 39 A fix 2.502 6084 2.34
+## 4. Flat paint mỗi tiến trình, A B M H
+FLAT 0 A std 3.489 93027 7.41
+FLAT 0 A fix 2.531 6082 7.41
+FLAT 0 B std 3.564 92846 7.41
+FLAT 0 B fix 2.684 5896 7.41
+FLAT 0 M std 3.544 92887 7.41
+FLAT 0 M fix 2.566 5949 7.41
+FLAT 0 H std 3.474 93022 7.41
+FLAT 0 H fix 2.683 6085 7.41
+FLAT 1 H std 3.473 93027 7.41
+FLAT 1 H fix 2.705 6081 6.90
+FLAT 1 M std 3.481 92892 6.90
+FLAT 1 M fix 2.477 5951 6.90
+FLAT 1 B std 3.564 92845 6.90
+FLAT 1 B fix 2.679 5895 6.90
+FLAT 1 A std 3.523 93022 6.90
+FLAT 1 A fix 2.387 6082 6.90
+FLAT 2 A std 3.354 93023 6.90
+FLAT 2 A fix 2.537 6084 6.90
+FLAT 2 B std 3.567 92848 6.90
+FLAT 2 B fix 2.683 5895 6.90
+FLAT 2 M std 3.449 92887 6.90
+FLAT 2 M fix 2.458 5954 6.43
+FLAT 2 H std 3.469 93025 6.43
+FLAT 2 H fix 2.673 6085 6.43
+FLAT 3 H std 3.476 93025 6.43
+FLAT 3 H fix 2.485 6085 6.43
+FLAT 3 M std 3.461 92888 6.43
+FLAT 3 M fix 2.579 5948 6.43
+FLAT 3 B std 3.562 92846 6.43
+FLAT 3 B fix 2.537 5895 6.43
+FLAT 3 A std 3.319 93024 6.43
+FLAT 3 A fix 2.545 6087 6.43
+FLAT 4 A std 3.524 93023 6.43
+FLAT 4 A fix 2.529 6087 6.43
+FLAT 4 B std 3.555 92846 5.99
+FLAT 4 B fix 2.677 5895 5.99
+FLAT 4 M std 3.548 92886 5.99
+FLAT 4 M fix 2.566 5948 5.99
+FLAT 4 H std 3.475 93023 5.99
+FLAT 4 H fix 2.675 6086 5.99
+FLAT 5 H std 3.460 93025 5.99
+FLAT 5 H fix 2.691 6085 5.99
+FLAT 5 M std 3.483 92884 5.99
+FLAT 5 M fix 2.566 5954 5.99
+FLAT 5 B std 3.564 92848 5.99
+FLAT 5 B fix 2.540 5897 5.99
+FLAT 5 A std 3.333 93026 5.59
+FLAT 5 A fix 2.394 6085 5.59
+FLAT 6 A std 3.348 93022 5.59
+FLAT 6 A fix 2.532 6083 5.59
+FLAT 6 B std 3.393 92848 5.59
+FLAT 6 B fix 2.679 5894 5.59
+FLAT 6 M std 3.454 92887 5.59
+FLAT 6 M fix 2.578 5950 5.59
+FLAT 6 H std 3.447 93026 5.59
+FLAT 6 H fix 2.681 6087 5.59
+FLAT 7 H std 3.469 93021 5.59
+FLAT 7 H fix 2.690 6082 5.59
+FLAT 7 M std 3.551 92888 5.22
+FLAT 7 M fix 2.491 5952 5.22
+FLAT 7 B std 3.405 92851 5.22
+FLAT 7 B fix 2.691 5891 5.22
+FLAT 7 A std 3.355 93024 5.22
+FLAT 7 A fix 2.521 6081 5.22
+FLAT 8 A std 3.345 93028 5.22
+FLAT 8 A fix 2.524 6085 5.22
+FLAT 8 B std 3.558 92848 5.22
+FLAT 8 B fix 2.544 5893 5.22
+FLAT 8 M std 3.414 92887 5.22
+FLAT 8 M fix 2.468 5951 5.22
+FLAT 8 H std 3.275 93026 4.89
+FLAT 8 H fix 2.688 6080 4.89
+FLAT 9 H std 3.274 93022 4.89
+FLAT 9 H fix 2.686 6083 4.89
+FLAT 9 M std 3.489 92885 4.89
+FLAT 9 M fix 2.580 5950 4.89
+FLAT 9 B std 3.552 92851 4.89
+FLAT 9 B fix 2.676 5897 4.89
+FLAT 9 A std 3.484 93019 4.89
+FLAT 9 A fix 2.368 6086 4.89
+FLAT 10 A std 3.522 93024 4.89
+FLAT 10 A fix 2.370 6085 4.89
+FLAT 10 B std 3.566 92846 4.57
+FLAT 10 B fix 2.672 5895 4.57
+FLAT 10 M std 3.406 92886 4.57
+FLAT 10 M fix 2.565 5950 4.57
+FLAT 10 H std 3.470 93025 4.57
+FLAT 10 H fix 2.471 6080 4.57
+FLAT 11 H std 3.286 93028 4.57
+FLAT 11 H fix 2.466 6083 4.57
+FLAT 11 M std 3.432 92890 4.57
+FLAT 11 M fix 2.560 5949 4.57
+FLAT 11 B std 3.550 92849 4.57
+FLAT 11 B fix 2.679 5894 4.57
+FLAT 11 A std 3.326 93024 4.57
+FLAT 11 A fix 2.533 6083 4.29
+FLAT 12 A std 3.475 93022 4.29
+FLAT 12 A fix 2.525 6082 4.29
+FLAT 12 B std 3.553 92851 4.29
+FLAT 12 B fix 2.656 5898 4.29
+FLAT 12 M std 3.539 92890 4.29
+FLAT 12 M fix 2.564 5955 4.29
+FLAT 12 H std 3.470 93023 4.29
+FLAT 12 H fix 2.535 6083 4.29
+FLAT 13 H std 3.466 93027 4.29
+FLAT 13 H fix 2.680 6087 4.29
+FLAT 13 M std 3.532 92886 4.29
+FLAT 13 M fix 2.570 5948 4.02
+FLAT 13 B std 3.559 92847 4.02
+FLAT 13 B fix 2.540 5895 4.02
+FLAT 13 A std 3.562 93026 4.02
+FLAT 13 A fix 2.534 6086 4.02
+FLAT 14 A std 3.534 93023 4.02
+FLAT 14 A fix 2.421 6086 4.02
+FLAT 14 B std 3.565 92847 4.02
+FLAT 14 B fix 2.681 5896 4.02
+FLAT 14 M std 3.417 92886 4.02
+FLAT 14 M fix 2.572 5952 4.02
+FLAT 14 H std 3.386 93022 4.02
+FLAT 14 H fix 2.466 6092 3.78
+FLAT 15 H std 3.471 93026 3.78
+FLAT 15 H fix 2.681 6080 3.78
+FLAT 15 M std 3.541 92890 3.78
+FLAT 15 M fix 2.464 5950 3.78
+FLAT 15 B std 3.440 92847 3.78
+FLAT 15 B fix 2.685 5895 3.78
+FLAT 15 A std 3.516 93025 3.78
+FLAT 15 A fix 2.528 6085 3.78
+FLAT 16 A std 3.366 93025 3.78
+FLAT 16 A fix 2.530 6085 3.78
+FLAT 16 B std 3.570 92851 3.78
+FLAT 16 B fix 2.679 5897 3.78
+FLAT 16 M std 3.540 92886 3.56
+FLAT 16 M fix 2.572 5951 3.56
+FLAT 16 H std 3.473 93025 3.56
+FLAT 16 H fix 2.682 6085 3.56
+FLAT 17 H std 3.436 93024 3.56
+FLAT 17 H fix 2.677 6084 3.56
+FLAT 17 M std 3.442 92885 3.56
+FLAT 17 M fix 2.565 5952 3.56
+FLAT 17 B std 3.572 92850 3.56
+FLAT 17 B fix 2.690 5891 3.56
+FLAT 17 A std 3.493 93023 3.56
+FLAT 17 A fix 2.536 6086 3.56
+FLAT 18 A std 3.553 93029 3.35
+FLAT 18 A fix 2.542 6082 3.35
+FLAT 18 B std 3.572 92847 3.35
+FLAT 18 B fix 2.673 5895 3.35
+FLAT 18 M std 3.512 92886 3.35
+FLAT 18 M fix 2.571 5948 3.35
+FLAT 18 H std 3.476 93023 3.35
+FLAT 18 H fix 2.557 6087 3.35
+FLAT 19 H std 3.430 93023 3.35
+FLAT 19 H fix 2.694 6084 3.35
+FLAT 19 M std 3.416 92884 3.35
+FLAT 19 M fix 2.564 5952 3.35
+FLAT 19 B std 3.392 92849 3.16
+FLAT 19 B fix 2.537 5894 3.16
+FLAT 19 A std 3.335 93023 3.16
+FLAT 19 A fix 2.528 6082 3.16
+FLAT 20 A std 3.358 93024 3.16
+FLAT 20 A fix 2.383 6087 3.16
+FLAT 20 B std 3.398 92850 3.16
+FLAT 20 B fix 2.677 5897 3.16
+FLAT 20 M std 3.574 92884 3.16
+FLAT 20 M fix 2.580 5949 3.16
+FLAT 20 H std 3.482 93024 3.16
+FLAT 20 H fix 2.477 6085 3.16
+FLAT 21 H std 3.467 93026 2.99
+FLAT 21 H fix 2.682 6085 2.99
+FLAT 21 M std 3.540 92887 2.99
+FLAT 21 M fix 2.575 5952 2.99
+FLAT 21 B std 3.400 92850 2.99
+FLAT 21 B fix 2.646 5896 2.99
+FLAT 21 A std 3.522 93023 2.99
+FLAT 21 A fix 2.533 6082 2.99
+FLAT 22 A std 3.491 93022 2.99
+FLAT 22 A fix 2.404 6082 2.99
+FLAT 22 B std 3.565 92848 2.99
+FLAT 22 B fix 2.683 5894 2.99
+FLAT 22 M std 3.542 92883 2.83
+FLAT 22 M fix 2.570 5950 2.83
+FLAT 22 H std 3.485 93025 2.83
+FLAT 22 H fix 2.677 6081 2.83
+FLAT 23 H std 3.467 93027 2.83
+FLAT 23 H fix 2.689 6082 2.83
+FLAT 23 M std 3.502 92888 2.83
+FLAT 23 M fix 2.452 5952 2.83
+FLAT 23 B std 3.558 92850 2.83
+FLAT 23 B fix 2.540 5896 2.83
+FLAT 23 A std 3.525 93028 2.83
+FLAT 23 A fix 2.392 6082 2.83
+FLAT 24 A std 3.352 93022 2.68
+FLAT 24 A fix 2.530 6079 2.68
+FLAT 24 B std 3.556 92847 2.68
+FLAT 24 B fix 2.681 5895 2.68
+FLAT 24 M std 3.459 92887 2.68
+FLAT 24 M fix 2.563 5954 2.68
+FLAT 24 H std 3.320 93025 2.68
+FLAT 24 H fix 2.679 6084 2.68
+FLAT 25 H std 3.494 93023 2.68
+FLAT 25 H fix 2.623 6089 2.68
+FLAT 25 M std 3.534 92887 2.68
+FLAT 25 M fix 2.570 5950 2.68
+FLAT 25 B std 3.565 92853 2.55
+FLAT 25 B fix 2.690 5894 2.55
+FLAT 25 A std 3.364 93020 2.55
+FLAT 25 A fix 2.532 6082 2.55
+FLAT 26 A std 3.518 93025 2.55
+FLAT 26 A fix 2.523 6084 2.55
+FLAT 26 B std 3.518 92849 2.55
+FLAT 26 B fix 2.552 5892 2.55
+FLAT 26 M std 3.542 92887 2.55
+FLAT 26 M fix 2.467 5952 2.55
+FLAT 26 H std 3.474 93024 2.55
+FLAT 26 H fix 2.677 6088 2.55
+FLAT 27 H std 3.275 93022 2.55
+FLAT 27 H fix 2.678 6083 2.42
+FLAT 27 M std 3.540 92891 2.42
+FLAT 27 M fix 2.566 5952 2.42
+FLAT 27 B std 3.565 92850 2.42
+FLAT 27 B fix 2.680 5894 2.42
+FLAT 27 A std 3.521 93022 2.42
+FLAT 27 A fix 2.559 6086 2.42
+FLAT 28 A std 3.525 93024 2.42
+FLAT 28 A fix 2.523 6085 2.42
+FLAT 28 B std 3.426 92849 2.42
+FLAT 28 B fix 2.685 5895 2.42
+FLAT 28 M std 3.558 92888 2.42
+FLAT 28 M fix 2.565 5949 2.31
+FLAT 28 H std 3.444 93026 2.31
+FLAT 28 H fix 2.680 6087 2.31
+FLAT 29 H std 3.472 93028 2.31
+FLAT 29 H fix 2.678 6084 2.31
+FLAT 29 M std 3.547 92883 2.31
+FLAT 29 M fix 2.466 5953 2.31
+FLAT 29 B std 3.570 92850 2.31
+FLAT 29 B fix 2.673 5894 2.31
+FLAT 29 A std 3.516 93024 2.31
+FLAT 29 A fix 2.526 6086 2.31
+FLAT 30 A std 3.357 93023 2.31
+FLAT 30 A fix 2.529 6081 2.21
+FLAT 30 B std 3.567 92849 2.21
+FLAT 30 B fix 2.673 5896 2.21
+FLAT 30 M std 3.539 92884 2.21
+FLAT 30 M fix 2.458 5951 2.21
+FLAT 30 H std 3.319 93023 2.21
+FLAT 30 H fix 2.495 6079 2.21
+FLAT 31 H std 3.473 93028 2.21
+FLAT 31 H fix 2.685 6082 2.21
+FLAT 31 M std 3.456 92883 2.21
+FLAT 31 M fix 2.572 5953 2.21
+FLAT 31 B std 3.569 92853 2.21
+FLAT 31 B fix 2.671 5896 2.11
+FLAT 31 A std 3.507 93021 2.11
+FLAT 31 A fix 2.336 6084 2.11
+FLAT 32 A std 3.521 93023 2.11
+FLAT 32 A fix 2.534 6081 2.11
+FLAT 32 B std 3.574 92849 2.11
+FLAT 32 B fix 2.597 5895 2.11
+FLAT 32 M std 3.540 92886 2.11
+FLAT 32 M fix 2.570 5952 2.11
+FLAT 32 H std 3.369 93027 2.11
+FLAT 32 H fix 2.678 6085 2.11
+FLAT 33 H std 3.457 93021 2.11
+FLAT 33 H fix 2.480 6085 2.02
+FLAT 33 M std 3.542 92887 2.02
+FLAT 33 M fix 2.570 5947 2.02
+FLAT 33 B std 3.559 92848 2.02
+FLAT 33 B fix 2.579 5897 2.02
+FLAT 33 A std 3.530 93023 2.02
+FLAT 33 A fix 2.532 6082 2.02
+FLAT 34 A std 3.532 93024 2.02
+FLAT 34 A fix 2.533 6084 2.02
+FLAT 34 B std 3.396 92847 2.02
+FLAT 34 B fix 2.535 5893 2.02
+FLAT 34 M std 3.546 92888 2.02
+FLAT 34 M fix 2.570 5953 1.94
+FLAT 34 H std 3.474 93024 1.94
+FLAT 34 H fix 2.465 6082 1.94
+FLAT 35 H std 3.475 93023 1.94
+FLAT 35 H fix 2.694 6085 1.94
+FLAT 35 M std 3.536 92885 1.94
+FLAT 35 M fix 2.567 5950 1.94
+FLAT 35 B std 3.403 92847 1.94
+FLAT 35 B fix 2.534 5893 1.94
+FLAT 35 A std 3.526 93025 1.94
+FLAT 35 A fix 2.521 6085 1.94
+FLAT 36 A std 3.542 93024 1.94
+FLAT 36 A fix 2.538 6085 1.94
+FLAT 36 B std 3.563 92850 1.86
+FLAT 36 B fix 2.817 5897 1.86
+FLAT 36 M std 3.533 92884 1.86
+FLAT 36 M fix 2.574 5947 1.86
+FLAT 36 H std 3.268 93027 1.86
+FLAT 36 H fix 2.684 6084 1.86
+FLAT 37 H std 3.336 93026 1.86
+FLAT 37 H fix 2.675 6085 1.86
+FLAT 37 M std 3.490 92888 1.86
+FLAT 37 M fix 2.578 5950 1.86
+FLAT 37 B std 3.558 92851 1.86
+FLAT 37 B fix 2.674 5894 1.86
+FLAT 37 A std 3.535 93023 1.79
+FLAT 37 A fix 2.443 6085 1.79
+FLAT 38 A std 3.518 93023 1.79
+FLAT 38 A fix 2.525 6085 1.79
+FLAT 38 B std 3.556 92848 1.79
+FLAT 38 B fix 2.679 5897 1.79
+FLAT 38 M std 3.530 92887 1.79
+FLAT 38 M fix 2.581 5949 1.79
+FLAT 38 H std 3.482 93025 1.79
+FLAT 38 H fix 2.683 6087 1.79
+FLAT 39 H std 3.484 93021 1.79
+FLAT 39 H fix 2.472 6083 1.79
+FLAT 39 M std 3.549 92884 1.73
+FLAT 39 M fix 2.569 5948 1.73
+FLAT 39 B std 3.570 92851 1.73
+FLAT 39 B fix 2.678 5896 1.73
+FLAT 39 A std 3.341 93023 1.73
+FLAT 39 A fix 2.539 6087 1.73

@@ -1,0 +1,387 @@
+A/crates/macon-ui/tests/bench_list_frames.rs:const SAMPLES: usize = 100;
+B/crates/macon-ui/tests/bench_list_frames.rs:const SAMPLES: usize = 100;
+== ListView vòng 0
+-- A1 load=0.29 10:07:43
+Flat	paint	p50=3.340 ms	p95=3.512 ms
+Flat	rebuild_same	p50=16.685 ms	p95=18.977 ms
+Flat	rebuild_churn	p50=17.261 ms	p95=18.405 ms
+Keyed	paint	p50=2.452 ms	p95=2.588 ms
+Keyed	rebuild_same	p50=23.779 ms	p95=24.909 ms
+Keyed	rebuild_churn	p50=23.873 ms	p95=25.057 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.237565ms p95 3.419228ms p99 3.945902ms
+bench scroll (6004 nodes, one frame per sample): p50 67.986875ms p95 74.419564ms p99 81.268309ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.606219ms p95 86.265739ms p99 93.612436ms
+-- sau A1 load=0.57 10:08:13
+-- B1 load=0.29 10:08:54
+Flat	paint	p50=3.393 ms	p95=3.877 ms
+Flat	rebuild_same	p50=16.687 ms	p95=16.940 ms
+Flat	rebuild_churn	p50=17.089 ms	p95=17.516 ms
+Keyed	paint	p50=2.484 ms	p95=2.502 ms
+Keyed	rebuild_same	p50=23.821 ms	p95=24.541 ms
+Keyed	rebuild_churn	p50=23.958 ms	p95=27.605 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.150038ms p95 3.317616ms p99 3.943549ms
+bench scroll (6004 nodes, one frame per sample): p50 66.728808ms p95 69.202818ms p99 79.530388ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 79.137683ms p95 89.539237ms p99 93.752457ms
+-- sau B1 load=0.57 10:09:24
+-- B2 load=0.29 10:10:05
+Flat	paint	p50=3.442 ms	p95=4.292 ms
+Flat	rebuild_same	p50=16.664 ms	p95=17.073 ms
+Flat	rebuild_churn	p50=17.172 ms	p95=17.980 ms
+Keyed	paint	p50=2.381 ms	p95=2.507 ms
+Keyed	rebuild_same	p50=23.915 ms	p95=25.834 ms
+Keyed	rebuild_churn	p50=24.002 ms	p95=27.765 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.133487ms p95 3.302857ms p99 3.794909ms
+bench scroll (6004 nodes, one frame per sample): p50 67.805963ms p95 72.356186ms p99 78.534848ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.240156ms p95 88.156144ms p99 93.291303ms
+-- sau B2 load=0.57 10:10:36
+-- A2 load=0.29 10:11:13
+Flat	paint	p50=3.349 ms	p95=3.656 ms
+Flat	rebuild_same	p50=25.550 ms	p95=26.602 ms
+Flat	rebuild_churn	p50=26.561 ms	p95=28.264 ms
+Keyed	paint	p50=4.599 ms	p95=4.959 ms
+Keyed	rebuild_same	p50=37.657 ms	p95=39.209 ms
+Keyed	rebuild_churn	p50=37.207 ms	p95=38.739 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.427608ms p95 4.027562ms p99 4.147313ms
+bench scroll (6004 nodes, one frame per sample): p50 77.558763ms p95 96.428115ms p99 102.631529ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 91.092893ms p95 115.436386ms p99 116.759974ms
+-- sau A2 load=2.84 10:11:53
+== ListView vòng 1
+-- A1 load=0.29 10:31:08
+Flat	paint	p50=3.335 ms	p95=3.414 ms
+Flat	rebuild_same	p50=16.606 ms	p95=17.146 ms
+Flat	rebuild_churn	p50=17.487 ms	p95=18.543 ms
+Keyed	paint	p50=2.434 ms	p95=2.574 ms
+Keyed	rebuild_same	p50=23.747 ms	p95=24.787 ms
+Keyed	rebuild_churn	p50=23.929 ms	p95=27.899 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.229884ms p95 3.398134ms p99 3.55238ms
+bench scroll (6004 nodes, one frame per sample): p50 68.045801ms p95 71.728838ms p99 79.959726ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.188577ms p95 90.951141ms p99 94.724324ms
+-- sau A1 load=0.61 10:31:38
+-- B1 load=0.29 10:32:34
+Flat	paint	p50=3.409 ms	p95=3.590 ms
+Flat	rebuild_same	p50=16.698 ms	p95=17.782 ms
+Flat	rebuild_churn	p50=17.299 ms	p95=20.111 ms
+Keyed	paint	p50=2.375 ms	p95=2.460 ms
+Keyed	rebuild_same	p50=23.842 ms	p95=24.604 ms
+Keyed	rebuild_churn	p50=23.921 ms	p95=24.987 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.13692ms p95 3.319884ms p99 3.476574ms
+bench scroll (6004 nodes, one frame per sample): p50 67.439452ms p95 70.179167ms p99 76.474855ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 79.636737ms p95 83.170496ms p99 94.938764ms
+-- sau B1 load=0.57 10:33:04
+-- B2 load=0.29 10:33:45
+Flat	paint	p50=3.391 ms	p95=3.520 ms
+Flat	rebuild_same	p50=16.710 ms	p95=19.018 ms
+Flat	rebuild_churn	p50=17.106 ms	p95=18.260 ms
+Keyed	paint	p50=2.372 ms	p95=2.416 ms
+Keyed	rebuild_same	p50=23.756 ms	p95=24.557 ms
+Keyed	rebuild_churn	p50=23.996 ms	p95=25.080 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.143183ms p95 3.289449ms p99 3.618482ms
+bench scroll (6004 nodes, one frame per sample): p50 67.617828ms p95 71.308509ms p99 80.933542ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 79.921598ms p95 86.371526ms p99 93.996509ms
+-- sau B2 load=0.57 10:34:16
+-- A2 load=0.29 10:34:58
+Flat	paint	p50=3.345 ms	p95=3.530 ms
+Flat	rebuild_same	p50=16.620 ms	p95=17.490 ms
+Flat	rebuild_churn	p50=17.148 ms	p95=18.001 ms
+Keyed	paint	p50=2.560 ms	p95=2.643 ms
+Keyed	rebuild_same	p50=23.741 ms	p95=24.720 ms
+Keyed	rebuild_churn	p50=23.812 ms	p95=27.218 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.235101ms p95 3.385019ms p99 3.72781ms
+bench scroll (6004 nodes, one frame per sample): p50 69.302135ms p95 72.33707ms p99 83.324243ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 82.057395ms p95 92.93633ms p99 96.121077ms
+-- sau A2 load=0.80 10:35:29
+== ListView vòng 2
+-- A1 load=0.27 10:36:56
+Flat	paint	p50=3.476 ms	p95=4.137 ms
+Flat	rebuild_same	p50=16.613 ms	p95=17.064 ms
+Flat	rebuild_churn	p50=17.219 ms	p95=18.905 ms
+Keyed	paint	p50=2.557 ms	p95=2.604 ms
+Keyed	rebuild_same	p50=23.822 ms	p95=24.709 ms
+Keyed	rebuild_churn	p50=23.849 ms	p95=24.565 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.238346ms p95 3.390885ms p99 3.72824ms
+bench scroll (6004 nodes, one frame per sample): p50 68.430078ms p95 71.849002ms p99 79.18026ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.646457ms p95 88.749758ms p99 95.062356ms
+-- sau A1 load=0.56 10:37:27
+-- B1 load=0.29 10:38:04
+Flat	paint	p50=3.409 ms	p95=3.737 ms
+Flat	rebuild_same	p50=16.674 ms	p95=16.993 ms
+Flat	rebuild_churn	p50=17.173 ms	p95=20.069 ms
+Keyed	paint	p50=2.502 ms	p95=2.581 ms
+Keyed	rebuild_same	p50=23.922 ms	p95=25.282 ms
+Keyed	rebuild_churn	p50=24.047 ms	p95=24.929 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.118573ms p95 3.258782ms p99 3.566744ms
+bench scroll (6004 nodes, one frame per sample): p50 67.302962ms p95 70.250022ms p99 80.747119ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 79.651797ms p95 82.156033ms p99 93.904798ms
+-- sau B1 load=0.57 10:38:34
+-- B2 load=0.29 10:39:15
+Flat	paint	p50=3.393 ms	p95=3.564 ms
+Flat	rebuild_same	p50=16.663 ms	p95=17.396 ms
+Flat	rebuild_churn	p50=17.230 ms	p95=20.382 ms
+Keyed	paint	p50=2.480 ms	p95=2.522 ms
+Keyed	rebuild_same	p50=23.908 ms	p95=25.385 ms
+Keyed	rebuild_churn	p50=24.048 ms	p95=25.145 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.233814ms p95 3.409667ms p99 3.999976ms
+bench scroll (6004 nodes, one frame per sample): p50 69.684508ms p95 76.40692ms p99 80.807852ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 81.218987ms p95 87.925675ms p99 92.448746ms
+-- sau B2 load=0.62 10:39:46
+-- A2 load=0.28 10:41:38
+Flat	paint	p50=3.405 ms	p95=4.036 ms
+Flat	rebuild_same	p50=16.640 ms	p95=17.824 ms
+Flat	rebuild_churn	p50=17.315 ms	p95=19.082 ms
+Keyed	paint	p50=2.570 ms	p95=2.693 ms
+Keyed	rebuild_same	p50=23.814 ms	p95=25.492 ms
+Keyed	rebuild_churn	p50=23.919 ms	p95=24.717 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.226605ms p95 3.358228ms p99 4.06672ms
+bench scroll (6004 nodes, one frame per sample): p50 68.3286ms p95 70.593651ms p99 81.453074ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 81.01319ms p95 86.227184ms p99 94.727747ms
+-- sau A2 load=0.60 10:42:09
+== ListView vòng 3
+-- A1 load=0.28 10:42:56
+Flat	paint	p50=3.326 ms	p95=3.490 ms
+Flat	rebuild_same	p50=16.617 ms	p95=16.932 ms
+Flat	rebuild_churn	p50=17.169 ms	p95=18.012 ms
+Keyed	paint	p50=2.562 ms	p95=2.610 ms
+Keyed	rebuild_same	p50=23.825 ms	p95=25.269 ms
+Keyed	rebuild_churn	p50=23.845 ms	p95=24.905 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.245843ms p95 3.415435ms p99 3.885642ms
+bench scroll (6004 nodes, one frame per sample): p50 68.212597ms p95 73.824033ms p99 82.11281ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.803313ms p95 89.763423ms p99 94.599994ms
+-- sau A1 load=0.70 10:43:26
+-- B1 load=0.28 10:44:22
+Flat	paint	p50=3.388 ms	p95=3.486 ms
+Flat	rebuild_same	p50=16.695 ms	p95=17.310 ms
+Flat	rebuild_churn	p50=17.057 ms	p95=17.746 ms
+Keyed	paint	p50=2.380 ms	p95=2.714 ms
+Keyed	rebuild_same	p50=23.866 ms	p95=24.416 ms
+Keyed	rebuild_churn	p50=23.931 ms	p95=25.094 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.153598ms p95 3.347188ms p99 3.960629ms
+bench scroll (6004 nodes, one frame per sample): p50 67.335417ms p95 73.979851ms p99 80.194895ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 79.847917ms p95 83.252829ms p99 95.293402ms
+-- sau B1 load=0.64 10:44:53
+-- B2 load=0.27 10:45:40
+Flat	paint	p50=3.395 ms	p95=3.570 ms
+Flat	rebuild_same	p50=16.658 ms	p95=17.139 ms
+Flat	rebuild_churn	p50=17.103 ms	p95=19.700 ms
+Keyed	paint	p50=2.483 ms	p95=2.610 ms
+Keyed	rebuild_same	p50=23.823 ms	p95=25.279 ms
+Keyed	rebuild_churn	p50=24.009 ms	p95=25.740 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.147691ms p95 3.365592ms p99 3.55284ms
+bench scroll (6004 nodes, one frame per sample): p50 67.984507ms p95 71.49736ms p99 81.881956ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 79.932994ms p95 83.691829ms p99 94.274145ms
+-- sau B2 load=0.56 10:46:10
+-- A2 load=0.29 10:47:11
+Flat	paint	p50=3.333 ms	p95=3.506 ms
+Flat	rebuild_same	p50=16.611 ms	p95=17.181 ms
+Flat	rebuild_churn	p50=17.304 ms	p95=20.863 ms
+Keyed	paint	p50=2.551 ms	p95=2.680 ms
+Keyed	rebuild_same	p50=23.804 ms	p95=24.867 ms
+Keyed	rebuild_churn	p50=23.875 ms	p95=25.542 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.232085ms p95 3.376176ms p99 3.501909ms
+bench scroll (6004 nodes, one frame per sample): p50 68.859537ms p95 71.098538ms p99 78.033849ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.604857ms p95 88.063332ms p99 96.168268ms
+-- sau A2 load=0.57 10:47:42
+== ListView vòng 4
+-- A1 load=0.29 10:48:19
+Flat	paint	p50=3.349 ms	p95=4.093 ms
+Flat	rebuild_same	p50=16.596 ms	p95=17.378 ms
+Flat	rebuild_churn	p50=17.236 ms	p95=18.196 ms
+Keyed	paint	p50=2.446 ms	p95=2.529 ms
+Keyed	rebuild_same	p50=23.783 ms	p95=25.849 ms
+Keyed	rebuild_churn	p50=23.896 ms	p95=24.437 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.230904ms p95 3.375649ms p99 3.847967ms
+bench scroll (6004 nodes, one frame per sample): p50 68.838271ms p95 72.638681ms p99 80.343298ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.597077ms p95 90.039826ms p99 94.968336ms
+-- sau A1 load=0.57 10:48:50
+-- B1 load=0.29 10:49:32
+Flat	paint	p50=3.580 ms	p95=3.716 ms
+Flat	rebuild_same	p50=16.649 ms	p95=17.273 ms
+Flat	rebuild_churn	p50=17.100 ms	p95=18.840 ms
+Keyed	paint	p50=2.410 ms	p95=2.636 ms
+Keyed	rebuild_same	p50=23.906 ms	p95=24.713 ms
+Keyed	rebuild_churn	p50=24.023 ms	p95=25.053 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.148023ms p95 3.293919ms p99 3.515679ms
+bench scroll (6004 nodes, one frame per sample): p50 67.300499ms p95 70.051629ms p99 78.246825ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 79.905608ms p95 86.376054ms p99 94.129558ms
+-- sau B1 load=0.57 10:50:02
+-- B2 load=0.29 10:50:43
+Flat	paint	p50=3.396 ms	p95=3.600 ms
+Flat	rebuild_same	p50=16.726 ms	p95=17.551 ms
+Flat	rebuild_churn	p50=17.222 ms	p95=20.897 ms
+Keyed	paint	p50=2.357 ms	p95=2.475 ms
+Keyed	rebuild_same	p50=23.905 ms	p95=24.962 ms
+Keyed	rebuild_churn	p50=24.058 ms	p95=25.306 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.143389ms p95 3.360062ms p99 3.50878ms
+bench scroll (6004 nodes, one frame per sample): p50 67.497242ms p95 71.347414ms p99 78.055704ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 79.950475ms p95 86.996123ms p99 93.053479ms
+-- sau B2 load=0.57 10:51:13
+-- A2 load=0.29 10:51:49
+Flat	paint	p50=3.352 ms	p95=3.902 ms
+Flat	rebuild_same	p50=16.602 ms	p95=17.170 ms
+Flat	rebuild_churn	p50=17.417 ms	p95=18.634 ms
+Keyed	paint	p50=2.438 ms	p95=2.582 ms
+Keyed	rebuild_same	p50=23.750 ms	p95=24.579 ms
+Keyed	rebuild_churn	p50=23.931 ms	p95=26.066 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.225871ms p95 3.374014ms p99 3.686543ms
+bench scroll (6004 nodes, one frame per sample): p50 68.155075ms p95 73.199582ms p99 78.618368ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.51294ms p95 92.528761ms p99 98.316696ms
+-- sau A2 load=0.57 10:52:20
+== ListView vòng 5
+-- A1 load=0.29 10:53:02
+Flat	paint	p50=3.325 ms	p95=3.403 ms
+Flat	rebuild_same	p50=16.630 ms	p95=17.359 ms
+Flat	rebuild_churn	p50=17.172 ms	p95=17.975 ms
+Keyed	paint	p50=2.558 ms	p95=2.600 ms
+Keyed	rebuild_same	p50=23.780 ms	p95=25.972 ms
+Keyed	rebuild_churn	p50=23.878 ms	p95=24.440 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.23501ms p95 3.561244ms p99 4.279132ms
+bench scroll (6004 nodes, one frame per sample): p50 68.291033ms p95 77.266194ms p99 81.724856ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.745374ms p95 82.853162ms p99 95.080516ms
+-- sau A1 load=0.57 10:53:33
+-- B1 load=0.27 10:57:15
+Flat	paint	p50=3.394 ms	p95=3.674 ms
+Flat	rebuild_same	p50=16.688 ms	p95=17.630 ms
+Flat	rebuild_churn	p50=17.118 ms	p95=18.224 ms
+Keyed	paint	p50=2.488 ms	p95=2.611 ms
+Keyed	rebuild_same	p50=23.972 ms	p95=28.086 ms
+Keyed	rebuild_churn	p50=23.989 ms	p95=24.790 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.140227ms p95 3.315755ms p99 3.507882ms
+bench scroll (6004 nodes, one frame per sample): p50 71.816215ms p95 78.732091ms p99 81.257678ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 85.38834ms p95 92.618024ms p99 95.195743ms
+-- sau B1 load=0.56 10:57:47
+-- B2 load=0.29 10:58:25
+Flat	paint	p50=3.403 ms	p95=3.753 ms
+Flat	rebuild_same	p50=16.674 ms	p95=17.048 ms
+Flat	rebuild_churn	p50=17.112 ms	p95=17.771 ms
+Keyed	paint	p50=2.365 ms	p95=2.440 ms
+Keyed	rebuild_same	p50=23.849 ms	p95=25.966 ms
+Keyed	rebuild_churn	p50=24.054 ms	p95=25.024 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.158108ms p95 3.319415ms p99 3.882525ms
+bench scroll (6004 nodes, one frame per sample): p50 67.404574ms p95 73.25617ms p99 80.546592ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 79.966994ms p95 86.898473ms p99 91.994082ms
+-- sau B2 load=0.69 10:58:55
+-- A2 load=0.27 10:59:51
+Flat	paint	p50=3.347 ms	p95=3.447 ms
+Flat	rebuild_same	p50=16.680 ms	p95=19.464 ms
+Flat	rebuild_churn	p50=17.504 ms	p95=18.565 ms
+Keyed	paint	p50=2.427 ms	p95=2.473 ms
+Keyed	rebuild_same	p50=30.254 ms	p95=39.139 ms
+Keyed	rebuild_churn	p50=38.103 ms	p95=39.993 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.373001ms p95 3.804023ms p99 3.941812ms
+bench scroll (6004 nodes, one frame per sample): p50 76.08373ms p95 95.712952ms p99 100.062053ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 90.542364ms p95 111.558226ms p99 119.560377ms
+-- sau A2 load=2.26 11:00:28
+== ListView vòng 6
+-- A1 load=0.28 11:05:53
+Flat	paint	p50=3.545 ms	p95=3.690 ms
+Flat	rebuild_same	p50=18.072 ms	p95=18.609 ms
+Flat	rebuild_churn	p50=17.260 ms	p95=18.299 ms
+Keyed	paint	p50=2.608 ms	p95=3.209 ms
+Keyed	rebuild_same	p50=23.784 ms	p95=24.454 ms
+Keyed	rebuild_churn	p50=23.951 ms	p95=25.064 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.192839ms p95 3.412529ms p99 3.986487ms
+bench scroll (6004 nodes, one frame per sample): p50 68.121227ms p95 73.888122ms p99 81.211876ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.440066ms p95 85.00987ms p99 92.231384ms
+-- sau A1 load=0.56 11:06:24
+-- B1 load=0.29 11:07:01
+Flat	paint	p50=3.395 ms	p95=3.519 ms
+Flat	rebuild_same	p50=16.689 ms	p95=17.020 ms
+Flat	rebuild_churn	p50=17.124 ms	p95=17.954 ms
+Keyed	paint	p50=2.356 ms	p95=2.439 ms
+Keyed	rebuild_same	p50=23.968 ms	p95=25.510 ms
+Keyed	rebuild_churn	p50=24.052 ms	p95=24.983 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.136933ms p95 3.327184ms p99 3.825584ms
+bench scroll (6004 nodes, one frame per sample): p50 68.933526ms p95 76.573111ms p99 81.048041ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.602678ms p95 85.282251ms p99 95.472855ms
+-- sau B1 load=0.57 11:07:31
+-- B2 load=0.29 11:08:12
+Flat	paint	p50=3.558 ms	p95=3.605 ms
+Flat	rebuild_same	p50=18.041 ms	p95=19.071 ms
+Flat	rebuild_churn	p50=17.194 ms	p95=18.752 ms
+Keyed	paint	p50=2.586 ms	p95=3.132 ms
+Keyed	rebuild_same	p50=23.911 ms	p95=25.323 ms
+Keyed	rebuild_churn	p50=24.053 ms	p95=24.801 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.760776ms p95 3.980919ms p99 4.073424ms
+bench scroll (6004 nodes, one frame per sample): p50 97.007068ms p95 99.96229ms p99 101.900487ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 117.32989ms p95 120.466001ms p99 121.686642ms
+-- sau B2 load=2.72 11:08:47
+-- A2 load=0.28 11:14:05
+Flat	paint	p50=3.512 ms	p95=3.585 ms
+Flat	rebuild_same	p50=16.593 ms	p95=17.217 ms
+Flat	rebuild_churn	p50=17.169 ms	p95=18.450 ms
+Keyed	paint	p50=2.560 ms	p95=2.657 ms
+Keyed	rebuild_same	p50=23.810 ms	p95=24.762 ms
+Keyed	rebuild_churn	p50=23.887 ms	p95=25.630 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.238832ms p95 3.507987ms p99 4.438126ms
+bench scroll (6004 nodes, one frame per sample): p50 68.458044ms p95 77.150778ms p99 82.099122ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.260576ms p95 85.570752ms p99 89.094089ms
+-- sau A2 load=0.60 11:14:35
+== ListView vòng 7
+-- A1 load=0.28 11:15:21
+Flat	paint	p50=3.322 ms	p95=3.434 ms
+Flat	rebuild_same	p50=16.614 ms	p95=17.436 ms
+Flat	rebuild_churn	p50=17.510 ms	p95=18.488 ms
+Keyed	paint	p50=2.433 ms	p95=2.639 ms
+Keyed	rebuild_same	p50=23.745 ms	p95=24.448 ms
+Keyed	rebuild_churn	p50=23.931 ms	p95=27.615 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.237744ms p95 3.484711ms p99 3.96148ms
+bench scroll (6004 nodes, one frame per sample): p50 68.496855ms p95 73.611599ms p99 75.949114ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.809204ms p95 91.620324ms p99 94.772163ms
+-- sau A1 load=0.63 11:15:52
+-- B1 load=0.29 11:19:14
+Flat	paint	p50=3.552 ms	p95=3.838 ms
+Flat	rebuild_same	p50=16.720 ms	p95=17.842 ms
+Flat	rebuild_churn	p50=17.238 ms	p95=18.423 ms
+Keyed	paint	p50=2.478 ms	p95=2.598 ms
+Keyed	rebuild_same	p50=24.181 ms	p95=25.317 ms
+Keyed	rebuild_churn	p50=28.094 ms	p95=39.937 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.732099ms p95 3.92548ms p99 4.019258ms
+bench scroll (6004 nodes, one frame per sample): p50 95.330599ms p95 97.711747ms p99 98.708172ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 116.031367ms p95 118.941204ms p99 121.13011ms
+-- sau B1 load=3.30 11:19:52
+-- B2 load=0.28 11:32:48
+Flat	paint	p50=3.401 ms	p95=3.749 ms
+Flat	rebuild_same	p50=16.711 ms	p95=17.730 ms
+Flat	rebuild_churn	p50=17.396 ms	p95=19.840 ms
+Keyed	paint	p50=2.358 ms	p95=2.590 ms
+Keyed	rebuild_same	p50=24.105 ms	p95=25.125 ms
+Keyed	rebuild_churn	p50=24.162 ms	p95=25.572 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.139143ms p95 3.388163ms p99 3.761838ms
+bench scroll (6004 nodes, one frame per sample): p50 68.292663ms p95 71.04644ms p99 79.075346ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 81.352331ms p95 85.839976ms p99 96.99978ms
+-- sau B2 load=0.57 11:33:19
+-- A2 load=0.27 11:34:31
+Flat	paint	p50=3.323 ms	p95=3.410 ms
+Flat	rebuild_same	p50=16.668 ms	p95=17.611 ms
+Flat	rebuild_churn	p50=17.188 ms	p95=18.438 ms
+Keyed	paint	p50=2.565 ms	p95=2.571 ms
+Keyed	rebuild_same	p50=23.697 ms	p95=24.423 ms
+Keyed	rebuild_churn	p50=23.944 ms	p95=24.947 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.233541ms p95 3.705493ms p99 3.843101ms
+bench scroll (6004 nodes, one frame per sample): p50 68.314229ms p95 74.467716ms p99 84.784079ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 81.158704ms p95 95.180617ms p99 99.711238ms
+-- sau A2 load=0.56 11:35:02
+== ListView vòng 8
+-- A1 load=0.29 11:35:44
+Flat	paint	p50=3.693 ms	p95=4.046 ms
+Flat	rebuild_same	p50=17.862 ms	p95=21.540 ms
+Flat	rebuild_churn	p50=17.398 ms	p95=18.125 ms
+Keyed	paint	p50=2.422 ms	p95=2.438 ms
+Keyed	rebuild_same	p50=23.754 ms	p95=26.018 ms
+Keyed	rebuild_churn	p50=23.892 ms	p95=26.929 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.278604ms p95 3.821147ms p99 3.945455ms
+bench scroll (6004 nodes, one frame per sample): p50 70.090515ms p95 83.621814ms p99 88.435381ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 83.506706ms p95 99.456978ms p99 107.937605ms
+-- sau A1 load=0.71 11:36:16
+-- B1 load=0.28 11:37:09
+Flat	paint	p50=3.562 ms	p95=3.874 ms
+Flat	rebuild_same	p50=18.418 ms	p95=20.112 ms
+Flat	rebuild_churn	p50=17.191 ms	p95=18.262 ms
+Keyed	paint	p50=2.373 ms	p95=2.515 ms
+Keyed	rebuild_same	p50=24.395 ms	p95=29.519 ms
+Keyed	rebuild_churn	p50=24.089 ms	p95=25.033 ms
+test bench_list_frames ... bench unchanged (6004 nodes, one frame per sample): p50 3.126922ms p95 3.381922ms p99 3.60962ms
+bench scroll (6004 nodes, one frame per sample): p50 67.774653ms p95 71.994886ms p99 80.085532ms
+bench rebuild_labels (6004 nodes, one frame per sample): p50 80.812352ms p95 83.758577ms p99 95.867458ms
+-- sau B1 load=0.56 11:37:40
+-- hết giờ trước B2 của vòng 8
+== ListView hết đo: 8 vòng

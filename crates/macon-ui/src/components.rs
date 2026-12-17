@@ -14,6 +14,7 @@ use crate::components::kinds::modal::Placement;
 use crate::components::kinds::tabs::TabBar;
 use crate::components::kinds::text_area::TextArea;
 use crate::components::kinds::text_input::TextInput;
+use crate::components::kinds::virtual_list::VirtualList;
 use crate::engine::geometry::Size;
 use crate::engine::input::{CursorIcon, Key as InputKey, NamedKey};
 use crate::id::Key;
@@ -156,6 +157,9 @@ pub enum ElementKind<Msg> {
     ListEntry(ListEntry<Msg>),
     /// Ô soạn văn bản nhiều dòng (U-MULTILINE-EDITOR, xem [`crate::widgets::text_area`]): phần tử lá.
     TextArea(TextArea<Msg>),
+    /// Danh sách ảo (U-VIRTUAL-LIST, xem [`crate::widgets::virtual_list`]): vùng chứa mà `UiApp` tự dựng các
+    /// [`ElementKind::ListEntry`] quanh vùng nhìn; dựng bằng [`Element::virtual_list`].
+    VirtualList(VirtualList<Msg>),
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -176,6 +180,7 @@ impl<Msg> ElementKind<Msg> {
             Self::List => crate::components::kinds::list::LIST_TAG,
             Self::ListEntry(_) => crate::components::kinds::list::ENTRY_TAG,
             Self::TextArea(_) => "text_area",
+            Self::VirtualList(_) => crate::components::kinds::virtual_list::VIRTUAL_TAG,
         }
     }
 }
@@ -445,6 +450,11 @@ impl<Msg> Element<Msg> {
         &self.children
     }
 
+    /// Các con, để `UiApp` thay hàng của danh sách ảo (`widgets::virtual_list::fill`).
+    pub(crate) fn children_mut(&mut self) -> &mut Vec<Self> {
+        &mut self.children
+    }
+
     /// Experimental: Đặt chiều rộng.
     #[must_use]
     pub fn width(mut self, w: Length) -> Self {
@@ -582,7 +592,8 @@ impl<Msg> Element<Msg> {
                 | ElementKind::TabBar(_)
                 | ElementKind::List
                 | ElementKind::TextInput(_)
-                | ElementKind::TextArea(_) => true,
+                | ElementKind::TextArea(_)
+                | ElementKind::VirtualList(_) => true,
                 // Mặc định của canvas: `Canvas::focusable`, không đặt thì theo có bộ nhận sự kiện hay không.
                 ElementKind::Canvas { canvas } => canvas.is_focusable(),
                 ElementKind::Label { .. }

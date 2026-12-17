@@ -111,10 +111,11 @@ fn pressing_the_button_counts() {
 The crate is `crates/macon-ui`. Everything below is in the code at the current commit; [`docs/CODEMAP.md`](docs/CODEMAP.md) lists every module, public item and test file.
 
 - **Elements** (`components`): `Element<Msg>` is an immutable description of the tree, built with `Element::label`, `button`, `panel`, `row`, `column`, `stack` and `scroll_view`, plus one constructor per widget below. Each element carries layout properties (`width`, `height`, `fill`, `padding`, `gap`, `align`, `justify`, `min_size`, `max_size`), style properties (text role, colour role, surface, border, radius, button tone, wrapping, disabled) and interaction properties (focusable, key capture, cursor icon). Keys (`with_key`) give widgets a stable identity, so their state survives reordering.
-- **Widgets** (`widgets`), 10 modules:
+- **Widgets** (`widgets`), 11 modules:
   - `button`, `label`, `panel`: painting of buttons, labels and container backgrounds and borders (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`);
   - `scroll`: vertical `ScrollView` with a scrollbar and "scroll into view";
   - `list`: `ListView`, a list with groups and an active row, driven by the arrow keys;
+  - `virtual_list`: `VirtualList`, the same list for thousands of rows of equal height; it builds only the rows around the viewport;
   - `tabs`: `TabBar`, tabs with status badges;
   - `modal`: `Modal`, an overlay that traps focus (confirmation dialog, command palette);
   - `canvas`: `Canvas`, an area the application paints itself; the painter runs only when one of its inputs changes, not every frame;
@@ -138,7 +139,7 @@ Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples): `hello`, `fo
 
 ## Known limits
 
-- `ListView` is not virtualised: every row is a node in the tree, so building a frame costs time in proportion to the number of rows. A virtual list exists only as a design ([`changes/U-VIRTUAL-LIST-design.md`](changes/U-VIRTUAL-LIST-design.md)); there is no code for it yet.
+- `ListView` is not virtualised: every row is a node in the tree, so building a frame costs time in proportion to the number of rows. Use `VirtualList` for long lists; all its rows must have the same height.
 - `ScrollView` scrolls vertically only.
 - There is no checkbox, image element, or split or dock layout yet, even though the `components` and `layouts` module docs name some of them as goals.
 - The icon set is temporary; whether a glyph icon shows depends on the fonts of the machine.

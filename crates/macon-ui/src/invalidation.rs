@@ -76,6 +76,9 @@
 //! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
 //! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |
 //! | `list`: số hàng, khoá hoặc thứ tự hàng đổi (thu/mở nhóm, thêm/xoá mục) | `STRUCTURE` trên node `list` (hàng là node có `WidgetId` theo khoá, H6) |
+//! | `VirtualList.total`, `VirtualList.row_height` | `LAYOUT \| PAINT` (cỡ của danh sách và chỗ của mọi hàng) |
+//! | `VirtualList.key_of`, `row`, `index_of` (closure khác), `overscan`, `first_selected` | không bit nào (nội dung hàng đi qua các hàng được dựng, là con của danh sách và tự phân loại; chỉ số đang chọn đi qua `WidgetState.active_item`) |
+//! | `virtual_list`: dải hàng có node đổi (cuộn, dữ liệu đổi) | `STRUCTURE` trên node `virtual_list`, `STRUCTURE \| LAYOUT \| PAINT` trên hàng mới (như mọi con thêm, bớt) |
 //! | `WidgetState.active_item` | `PAINT` (vòng focus của hàng hoạt động; không đổi hình học, nên không `LAYOUT`) |
 //! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (dời vị trí con **và** là đầu vào vẽ của chính node: dải tab của `TabBar` cuộn ngang theo nó, không đổi `rect` của node nên quy tắc 3 không bắt được) |
 //! | theme | `LAYOUT \| PAINT` toàn cây |
@@ -147,7 +150,9 @@
 //!    `clip` của tổ tiên → con cháu; thế hệ chữ, theme, scale → toàn cây; `rect` của con đầu của `modal` → chính node
 //!    `modal` (nó vẽ khung của nội dung, U-OVERLAY); `rect` của hàng mà `WidgetState::active_item` của một `list` trỏ tới →
 //!    chính node `list` (vòng focus của danh sách là segment riêng của node `list` vẽ **bên trong** hàng hoạt động, U-LIST; đổi
-//!    hàng hoạt động, hay hàng đó dời chỗ vì cuộn hoặc vì hàng phía trên thêm/bớt, thì segment đó phải vẽ lại).
+//!    hàng hoạt động, hay hàng đó dời chỗ vì cuộn hoặc vì hàng phía trên thêm/bớt, thì segment đó phải vẽ lại). Với
+//!    `virtual_list`, hàng đó có thể không có node: hộp của nó tính từ chỉ số (`UiRuntime::virtual_state`) và `content` của
+//!    danh sách.
 //! 5. **`STRUCTURE`** trên cha ⇒ `LAYOUT` trên cha. Node bị xoá để lại vùng hỏng là rect cũ. Node bị reset (đổi
 //!    loại) coi như xoá rồi thêm, và node mới mang `LAYOUT | PAINT`.
 //! 6. **`COMPOSITE`** không lan sang layout hay paint.
@@ -202,6 +207,7 @@ use crate::components::kinds::modal::Placement;
 use crate::components::kinds::tabs::{Tab, TabBar};
 use crate::components::kinds::text_area::TextArea;
 use crate::components::kinds::text_input::TextInput;
+use crate::components::kinds::virtual_list::{RowHeight, VirtualList};
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
 use crate::layout_types::LayoutProps;
 use crate::widget_state::WidgetState;
@@ -388,6 +394,8 @@ struct KindFacts<'a, Msg> {
     area: Option<AreaFacts<'a>>,
     /// Dữ liệu của một hàng danh sách; so bằng [`classify_list_entry`].
     list_entry: Option<&'a ListEntry<Msg>>,
+    /// Số hàng và chiều cao hàng của một danh sách ảo; đổi ⇒ `LAYOUT | PAINT` (cỡ của danh sách và chỗ của mọi hàng).
+    virtual_list: Option<(usize, RowHeight)>,
 }
 
 fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
@@ -402,6 +410,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             tab_bar: None,
             input_text: None,
             list_entry: None,
+            virtual_list: None,
             area: None,
         },
         ElementKind::Button { label, on_press } => KindFacts {
@@ -414,6 +423,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             tab_bar: None,
             input_text: None,
             list_entry: None,
+            virtual_list: None,
             area: None,
         },
         ElementKind::TabBar(bar) => KindFacts {
@@ -426,6 +436,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             tab_bar: Some(bar),
             input_text: None,
             list_entry: None,
+            virtual_list: None,
             area: None,
         },
         ElementKind::ListEntry(entry) => KindFacts {
@@ -438,6 +449,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             tab_bar: None,
             input_text: None,
             list_entry: Some(entry),
+            virtual_list: None,
             area: None,
         },
         ElementKind::Panel
@@ -455,6 +467,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             tab_bar: None,
             input_text: None,
             list_entry: None,
+            virtual_list: None,
             area: None,
         },
         ElementKind::Modal {
@@ -475,6 +488,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             tab_bar: None,
             input_text: None,
             list_entry: None,
+            virtual_list: None,
             area: None,
         },
         ElementKind::Canvas { canvas } => {
@@ -501,6 +515,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 tab_bar: None,
                 input_text: None,
                 list_entry: None,
+                virtual_list: None,
                 area: None,
             }
         }
@@ -528,6 +543,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 tab_bar: None,
                 input_text: Some((input.display_value(), placeholder)),
                 list_entry: None,
+                virtual_list: None,
                 area: None,
             }
         }
@@ -557,12 +573,39 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 tab_bar: None,
                 input_text: None,
                 list_entry: None,
+                virtual_list: None,
                 area: Some(AreaFacts {
                     shown,
                     placeholder,
                     wrap: *wrap,
                     rows,
                 }),
+            }
+        }
+        ElementKind::VirtualList(list) => {
+            // Destructure đủ: thêm trường vào `VirtualList` thì phải quyết nó vào ô nào. Bốn closure và chỉ số chỉ ảnh hưởng qua
+            // các hàng được dựng (con của danh sách, tự phân loại) và mục hoạt động (`WidgetState::active_item`).
+            let VirtualList {
+                total,
+                row_height,
+                key_of: _,
+                row: _,
+                overscan: _,
+                first_selected: _,
+                index_of: _,
+            } = list;
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: Some((*total, *row_height)),
+                area: None,
             }
         }
     }
@@ -602,6 +645,9 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
     }
     if let (Some(old), Some(new)) = (old.list_entry, new.list_entry) {
         bits |= classify_list_entry(old, new);
+    }
+    if old.virtual_list != new.virtual_list {
+        bits |= LAYOUT_PAINT;
     }
     if let (Some(old), Some(new)) = (&old.area, &new.area) {
         if old.shown != new.shown || old.placeholder != new.placeholder || old.wrap != new.wrap {
@@ -1014,6 +1060,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::components::kinds::virtual_list::VirtualRow;
     use crate::components::{BorderRole, KeyCapture, SurfaceRole, TextRole, Tone};
     use crate::engine::display_list::DisplayList;
     use crate::engine::geometry::{Point, Rect, Size};
@@ -1229,7 +1276,29 @@ mod tests {
             Element::list(list_view(false)),
             text_area(|t| t),
             list_entry_el(item_entry("a")),
+            virtual_list(|l| l),
         ]
+    }
+
+    /// Danh sách ảo 10 hàng cao 28 (closure mới mỗi lần gọi), sửa bằng `f`.
+    fn virtual_list(f: impl FnOnce(VirtualList<Msg>) -> VirtualList<Msg>) -> El {
+        virtual_rows(10, 28.0, f)
+    }
+
+    fn virtual_rows(
+        total: usize,
+        height: f32,
+        f: impl FnOnce(VirtualList<Msg>) -> VirtualList<Msg>,
+    ) -> El {
+        Element::virtual_list(f(VirtualList::new(
+            total,
+            RowHeight::Fixed(height),
+            |i| crate::id::Key::new(format!("k{i}")),
+            |i| VirtualRow::Item {
+                item: ListItem::new(format!("k{i}"), "Mục", Msg::A),
+                header: None,
+            },
+        )))
     }
 
     /// Ô nhiều dòng (`value` "v", `on_change` mới mỗi lần gọi), sửa bằng `f`.
@@ -1381,6 +1450,26 @@ mod tests {
             | ElementKind::Stack
             | ElementKind::List
             | ElementKind::ScrollView => &[],
+            ElementKind::VirtualList(list) => {
+                let VirtualList {
+                    total: _,
+                    row_height: _,
+                    key_of: _,
+                    row: _,
+                    overscan: _,
+                    first_selected: _,
+                    index_of: _,
+                } = list;
+                &[
+                    "virtual_list.total",
+                    "virtual_list.row_height",
+                    "virtual_list.key_of",
+                    "virtual_list.row",
+                    "virtual_list.overscan",
+                    "virtual_list.first_selected",
+                    "virtual_list.index_of",
+                ]
+            }
         }
     }
 
@@ -2374,6 +2463,59 @@ mod tests {
         ]
     }
 
+    fn virtual_list_rows() -> Vec<Row> {
+        let base = || virtual_list(|l| l);
+        vec![
+            row(
+                "virtual_list.total",
+                base(),
+                virtual_rows(11, 28.0, |l| l),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "virtual_list.row_height",
+                base(),
+                virtual_rows(10, 32.0, |l| l),
+                LAYOUT | PAINT,
+            ),
+            // `base()` tạo hai closure mới mỗi lần gọi: cặp này khác địa chỉ ở cả `key_of` và `row`.
+            row("virtual_list.key_of", base(), base(), NONE),
+            row("virtual_list.row", base(), base(), NONE),
+            row(
+                "virtual_list.overscan",
+                base(),
+                virtual_list(|l| l.overscan(9)),
+                NONE,
+            ),
+            row(
+                "virtual_list.first_selected",
+                base(),
+                virtual_list(|l| l.first_selected(Some(3))),
+                NONE,
+            ),
+            row(
+                "virtual_list.index_of",
+                base(),
+                virtual_list(|l| l.index_of(|_| Some(0))),
+                NONE,
+            ),
+        ]
+    }
+
+    #[test]
+    fn classify_ignores_row_closures_and_marks_total_change_layout() {
+        let base = || virtual_list(|l| l);
+        assert_ne!(base(), base(), "closure mới: hai phần tử khác nhau");
+        assert_eq!(classify(&base(), &base()), NONE);
+        assert_eq!(
+            classify(&base(), &virtual_rows(9, 28.0, |l| l)),
+            LAYOUT | PAINT
+        );
+        // Hàng dựng thêm hay bớt là con thêm hay bớt: `STRUCTURE` trên danh sách.
+        let filled = base().with_child(list_entry_el(item_entry("k0")).with_key("k0"));
+        assert_eq!(classify(&base(), &filled), STRUCTURE);
+    }
+
     #[test]
     fn a_list_row_never_asks_for_layout() {
         for r in list_rows() {
@@ -2418,6 +2560,7 @@ mod tests {
         rows.extend(kind_rows());
         rows.extend(tab_bar_rows());
         rows.extend(list_rows());
+        rows.extend(virtual_list_rows());
         rows.extend(style_rows());
         rows.extend(layout_rows());
         rows.extend(interaction_rows());
@@ -2534,7 +2677,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 14, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 15, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };
