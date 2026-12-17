@@ -23,6 +23,9 @@ Mục này được commit **trước** lần chạy đầu tiên và không đ�
 sai (nhả Home còn để lại một lần dựng `view` cho khung đo kế). Bench được sửa, test thường nay đi qua nhánh đó, và cả hai phần chạy lại từ đầu ở commit mới. Hai phần
 được chạy bằng hai lệnh riêng (`measure.sh 1`, `measure.sh 2`) vì một lệnh nền có giới hạn hai giờ.
 
+**Đo lại phần 2 sau Codex `uvlist-r1`** (quy tắc và ngưỡng không đổi): chỉ giới hạn thời gian đổi theo PM: đo tới khi có ≥ 12 vòng sạch, ngân sách 4 giờ,
+bằng nhiều lần `measure.sh 2 <vòng> <phút>`; `measure.py` nối vòng của các log. Kế hoạch ghi trước khi đo: `changes/U-VIRTUAL-LIST-design.md`, mục 10.2.
+
 ## Có gì
 
 `Element::virtual_list(VirtualList::new(total, RowHeight::Fixed(h), key_of, row))`: app đưa số hàng và hai closure theo chỉ số; `UiApp` chỉ dựng các hàng quanh vùng nhìn.
@@ -47,6 +50,7 @@ Danh sách cao `total × h` không phụ thuộc con, nên thanh cuộn, con lă
 | `95083d7` | Pha 5: mô hình ngẫu nhiên so với `ListView` |
 | `16929c2` | Pha 6: bench |
 | `578901f` | Layout không mang lưới hàng ở nút thường (xem Kết quả đo) |
+| `3daf27c` … `84ae60e` | Vòng sửa sau Codex `uvlist-r1`: sàn hàng 1 dp, doc bộ đếm và E3, `mutate.py`, `measure.sh`, `measure.py` (thiết kế, mục 10) |
 | còn lại | tài liệu, CODEMAP, công cụ đột biến và đo |
 
 Pha 2 và pha 3 là **một** commit, khác kế hoạch: riêng pha 2 có mã chưa ai gọi, `clippy -D warnings` từ chối, và thêm `allow` tạm thì trái quy định không bản tạm.
@@ -66,21 +70,29 @@ Mọi mục ghi `Experimental:`. Không tên hay chữ ký cũ nào đổi hoặ
 | `app::UiFrameStats` | `layout_passes`, `applies`, `row_calls`, `key_of_calls`, `virtual_key_scans` |
 
 `ListHeader::{new, collapsed, on_toggle}` không có trong bảng API của thiết kế (§3.1). Phải thêm: Q2 cho app trả `VirtualRow::Header(ListHeader)`, mà kiểu đó chưa có hàm dựng công khai.
+PM đã chấp nhận ba hàm này (`Experimental:`, 2026-12-17).
 
 ## Test
 
-- `tests/virtual_list.rs`: 54 test có tên. `tests/virtual_list_model.rs`: 2. `tests/bench_virtual_list.rs`: 1 test thường, 1 bench. Trong crate: 12 test mới.
+- `tests/virtual_list.rs`: 55 test có tên. `tests/virtual_list_model.rs`: 2. `tests/bench_virtual_list.rs`: 1 test thường, 1 bench. Trong crate: 13 test mới.
+  (54 và 12 trước vòng sửa `uvlist-r1`; hai test thêm là ca biên của sàn chiều cao hàng, đỏ trước khi sửa: thiết kế, mục 10.1, #4.)
 - **Đỏ trước**: pha 2: 10 trên 11 test đích đỏ ở assert (hàm rỗng); pha 3: 54 trên 54 test của `tests/virtual_list.rs` đỏ khi `UiApp` chưa dựng hàng. Ba test bit, mô hình ngẫu nhiên và
   test của bench viết **sau** khi mã đã chạy nên không có lượt đỏ riêng; khả năng bắt lỗi của chúng thấy ở bảng đột biến (V7, V10, V11, V25).
 - **Mô hình ngẫu nhiên**: 160 hạt × 50 thao tác, `ListView` và `VirtualList` cùng dữ liệu (có nhóm thu mở). Sau mỗi thao tác so thông điệp, hàng hoạt động, focus, số nhấp, cuộn,
   widget với tới được, hộp hàng thấy được và danh sách vẽ. 51 ô phủ bắt buộc. Danh sách vẽ được so **trong cửa sổ**: khi `ScrollView` thò xuống dưới mép cửa sổ, `ListView` còn phát lệnh vẽ cho
   hàng không ai thấy, danh sách ảo thì không.
-- **Golden mới, chờ PM duyệt**: `tests/golden/virtual_list/top_light.txt`, `top_dark.txt`, `row_9000_light.txt`.
+- **Golden mới, PM đã duyệt** (2026-12-17): `tests/golden/virtual_list/top_light.txt`, `top_dark.txt`, `row_9000_light.txt`.
 
 ## Đột biến
 
 `changes/U-VIRTUAL-LIST/mutate.py` (29 đột biến: V1–V23 của thiết kế §5.4, V20 tách hai, thêm V24–V28), chạy trên home1 với mọi unit test, `virtual_list` và
-`virtual_list_model`. **29 trên 29 bị bắt**, không cái nào hỏng biên dịch; chạy lại đủ 29 ở `578901f`, cùng kết quả. Danh sách đủ test đỏ: `mutations.txt`. Cột cuối nêu tối đa hai test.
+`virtual_list_model`. **29 trên 29 bị bắt**, không cái nào hỏng biên dịch; chạy lại đủ 29 ở `578901f`, cùng kết quả.
+
+Sau Codex `uvlist-r1`, `mutate.py` biên dịch và chạy test thành hai bước và chỉ tính "bị bắt" khi có tên test đỏ; quá thời gian hay tiến trình test chết là
+`LỖI HẠ TẦNG`, không tính (thiết kế, mục 10.1, #1). Chạy lại đủ 29 bằng bản mới ở `84ae60e` (mã cuối): **29 trên 29 bị bắt, 0 sống, 0 không biên dịch,
+0 lỗi hạ tầng**. Không đột biến nào mất test đỏ; bốn đột biến có thêm test đỏ: V4, V5 (+1: test tích hợp mới của sàn 1 dp), V22 (+1: unit test mới), V23
+(+2: test tích hợp mới, và `first_selected_that_disagrees_with_the_rows_panics_in_debug`, test `should_panic` mà bản cũ không nhận tên). Danh sách đủ
+test đỏ của lần chạy này: `mutations.txt`. Bảng dưới theo lần chạy này; cột cuối nêu tối đa hai test.
 
     python3 changes/U-VIRTUAL-LIST/mutate.py
 
@@ -89,8 +101,8 @@ Mọi mục ghi `Experimental:`. Không tên hay chữ ký cũ nào đổi hoặ
 | V1 | bỏ overscan: dải = hàng thấy được | 7 | `a_down_press_needs_no_correction_pass`, `a_huge_overscan_is_capped_at_64` |
 | V2 | dự đoán bỏ phần độ lệch cuộn vừa đổi | 19 | `a_duplicate_key_found_while_scrolling_marks_the_layout_stale`, `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply` |
 | V3 | bỏ lần áp thứ hai | 20 | `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply`, `a_list_below_other_content_is_covered_after_the_content_changes` |
-| V4 | con của danh sách xếp từ hàng 0 | 31 | `a_down_press_needs_no_correction_pass`, `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply` |
-| V5 | chiều cao danh sách = số hàng có node × chiều cao | 29 | `a_completed_click_chain_is_lost_when_its_row_leaves_and_returns`, `a_down_press_needs_no_correction_pass` |
+| V4 | con của danh sách xếp từ hàng 0 | 32 | `a_down_press_needs_no_correction_pass`, `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply` |
+| V5 | chiều cao danh sách = số hàng có node × chiều cao | 30 | `a_completed_click_chain_is_lost_when_its_row_leaves_and_returns`, `a_down_press_needs_no_correction_pass` |
 | V6 | hộp của hàng hoạt động không có node = cả danh sách | 16 | `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply`, `a_total_beyond_max_dimension_is_clamped_and_end_reaches_the_last_reachable_row` |
 | V7 | tin chỉ số cũ của hàng hoạt động, không so khoá | 4 | `deleting_or_moving_the_active_row_scans_key_of_but_never_calls_row`, `inserting_rows_above_keeps_the_active_item_by_key` |
 | V8 | bỏ first_selected khi hàng hoạt động mất | 6 | `deleting_or_moving_the_active_row_scans_key_of_but_never_calls_row`, `deleting_the_active_row_falls_back_to_first_selected_then_the_first_row` |
@@ -108,8 +120,8 @@ Mọi mục ghi `Experimental:`. Không tên hay chữ ký cũ nào đổi hoặ
 | V20 | lần áp thứ hai lỗi không trả độ lệch cuộn | 1 | `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply` |
 | V20b | lần áp thứ hai lỗi bật layout_stale | 1 | `a_duplicate_key_only_in_the_correction_range_keeps_the_first_apply` |
 | V21 | tìm khoá bằng row thay key_of | 4 | `deleting_or_moving_the_active_row_scans_key_of_but_never_calls_row`, `left_on_an_item_jumps_to_its_header_and_toggles_it` |
-| V22 | bỏ sàn chiều cao hàng | 2 | `heights_are_clamped_to_the_target_size_and_the_layout_limit`, `row_heights_below_min_target_or_not_finite_are_clamped_to_min_target` |
-| V23 | nới dải bằng phép trừ, cộng thường | 59 | `a_click_does_not_scroll`, `a_completed_click_chain_is_lost_when_its_row_leaves_and_returns` |
+| V22 | bỏ sàn chiều cao hàng | 3 | `heights_are_clamped_to_the_target_size_and_the_layout_limit`, `row_heights_below_min_target_or_not_finite_are_clamped_to_min_target` |
+| V23 | nới dải bằng phép trừ, cộng thường | 61 | `a_click_does_not_scroll`, `a_completed_click_chain_is_lost_when_its_row_leaves_and_returns` |
 | V24 | ScrollView lồng: chỉ tính độ lệch của vùng cuộn trong cùng | 1 | `nested_scroll_views_are_covered` |
 | V25 | nhấn chuột ghi thứ tự con thay chỉ số hàng | 2 | `random_reference_model_agrees_with_list_view`, `the_random_scenarios_are_deterministic_and_cover_every_cell` |
 | V26 | bỏ kiểm key_of khớp row | 1 | `a_key_of_that_disagrees_with_row_is_a_named_error` |
@@ -187,6 +199,8 @@ Phần 1 đo trước bản sửa layout. Hai lần chạy `bench_virtual_list` 
 
 ## Điều lệch so với thiết kế, và điều chưa kiểm
 
+- Sàn chiều cao hàng là `controls.min_target` của theme nhưng không thấp hơn 1 dp (thêm sau Codex `uvlist-r1`; thiết kế, mục 10.1, #4): theme đặt
+  `min_target` dương cực nhỏ không làm mọi hàng có node. Số hàng có node nhiều nhất `⌈H/sàn⌉ + 3 + 2·overscan`.
 - Vùng nhìn chạm đúng mép một hàng thì hàng kế cũng được tính là thấy (dung sai một pixel). Ở vùng nhìn 280 dp, hàng 28 dp, dải đầu là 0–14, không phải 0–13.
 - Khung đầu (chưa có layout) dựng hàng theo chiều cao **cửa sổ**, nên nhiều hơn vùng nhìn cần; khung dựng lại kế tiếp thu về.
 - Nhả phím không xin khung (thiết kế §5.5 để ngỏ): một lần nhấn ↓ là đúng một khung.

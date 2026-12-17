@@ -189,7 +189,7 @@ impl<Msg> Element<Msg> { pub fn virtual_list(list: VirtualList<Msg>) -> Self; } 
 
   | Đầu vào | Giá trị hiệu lực |
   |---|---|
-  | `Fixed(h)`: `h` NaN, ±∞, ≤ 0 hoặc `< min_target` | `h_eff = theme.controls.min_target` (24, `themes.rs:678`); Q5 (mục 8) |
+  | `Fixed(h)`: `h` NaN, ±∞, ≤ 0 hoặc `< min_target` | `h_eff = theme.controls.min_target` (24, `themes.rs:678`); Q5 (mục 8). Từ mục 10: sàn là `min_target` kẹp vào `[1, MAX_DIMENSION]` (24 khi token không hữu hạn hay ≤ 0) |
   | `Fixed(h)`: `h > MAX_DIMENSION` | `h_eff = MAX_DIMENSION` (`layout_types.rs:147`) |
   | `total` | `total_eff = min(total, ⌊MAX_DIMENSION / h_eff⌋)` (f64); ở `h_eff = 28` là 357.142, ở 24 là 416.666; hàng `≥ total_eff` không tới được (End dừng ở `total_eff − 1`), ghi doc |
   | `total = 0` (hay `total_eff = 0`) | cao 0, `M = ∅`, `active_item = None` (I4), ↑/↓/Home/End/Enter/Space không làm gì (bị nuốt như ListView rỗng), không gọi `row`/`key_of` |
@@ -288,7 +288,8 @@ bật `layout_stale`), không thì thành công và xoá `last_error`. Hệ qu�
 trùng; mục hoạt động (đã dời ở sự kiện) có thể nằm ngoài vùng nhìn tới khi dữ liệu được sửa.
 
 - I1 `V ⊆ M` sau mỗi khung dựng thành công (`last_error = None`). I2 `|M| ≤ ⌈H/h_eff⌉ + 1 + 2·o_eff` (cộng 2 hàng biên do `ε`)
-  với H = chiều cao vùng thấy được lúc vật chất hoá (≤ chiều cao cửa sổ), nên `|M| ≤ ⌈H/24⌉ + 131`. I3 rect hàng `i` trong
+  với H = chiều cao vùng thấy được lúc vật chất hoá (≤ chiều cao cửa sổ), nên `|M| ≤ ⌈H/f⌉ + 131` với sàn `f` (mục 10.1, #4): `⌈H/24⌉ + 131`
+  ở mọi theme có sẵn, `⌈H⌉ + 131` ở sàn thấp nhất 1 dp. I3 rect hàng `i` trong
   layout = hộp từ bảng (cùng snap). I4 `active_item` luôn trỏ một chỉ số `< total_eff` hoặc `None` khi `total_eff = 0`. I5
   `row` chỉ được gọi với `i ∈ M` lúc vật chất hoá (P1/P5) và với hàng hoạt động (hay tiêu đề nhóm của nó) lúc xử lý
   Enter/Space/←/→; **không bao giờ** khi tìm khoá (mục 4); bộ đếm `row_calls` theo chỉ số. I6 cuộn không gọi `view`. I7
@@ -574,3 +575,39 @@ Không thêm module cấp cao, không sửa `MODULE_LAYERS`. Đường dẫn cô
 Dẫn chứng tới `changes/*.md`, tới ADR 0017 và tới `UI-TERM-WPS.md` giữ như bản gốc, trừ `U-R2.md`: hai dòng mà commit kế tiếp sửa
 (`:154`, `:315`) và điều kiện mở U-R3 (`:516`, `:1153`).
 Mục 8 chỉ đổi số dòng của `themes.rs` (`:676` thành `:678`).
+
+## 10. Vòng sửa sau Codex `uvlist-r1` (2026-12-17)
+
+Codex `uvlist-r1` trên PR #55 (`1c4bf71`): không chặn, kết luận "cần sửa trước khi merge"; diff Codex thấy bị cắt ở `dispatch.rs`. PM trả lời các
+câu còn mở: ba golden mới **duyệt**; `ListHeader::{new, collapsed, on_toggle}` **chấp nhận** (`Experimental:`); phần 2 **đo lại** trên mã cuối
+(mục 10.2); V2 vẫn chờ chủ dự án. Mọi phát hiện được kiểm bằng mã trước khi sửa; không cái nào bị bác bỏ.
+
+### 10.1 Phát hiện và cách sửa
+
+| # | Phát hiện | Kiểm bằng mã | Sửa | Commit |
+|---|---|---|---|---|
+| 1 | `mutate.py` tính quá thời gian và tiến trình test chết là "bị bắt" | đúng: `run()` trả `True, ["(quá thời gian)"]` khi `TimeoutExpired` (cả lúc đang biên dịch), và mã thoát ≠ 0 mà không có tên test đỏ thành `"(tiến trình test chết)"`, đều đếm là `BỊ BẮT`. Lượt đã công bố không bị đếm sai: `mutations.txt` có tên test đỏ cho cả 29 | hai bước: biên dịch (`--no-run`) rồi chạy test. Kết luận thứ tư `LỖI HẠ TẦNG` (quá thời gian, không chạy được lệnh, mã thoát ≠ 0 mà không có test đỏ có tên, target thiếu `test result`): không tính bắt, không tính sống. `BỊ BẮT` chỉ khi có ít nhất một tên test đỏ (kể cả `- should panic`). `SỐNG` chỉ khi mã thoát 0 và đủ ba `test result: ok`. Tự kiểm: `test_mutate.py`, 20 ca dữ liệu giả | `fd3337f` |
+| 2 | `measure.sh`: mã thoát của `cargo` bị `tail` nuốt; hạn giờ chỉ kiểm đầu vòng; bench không có giới hạn thời gian | đúng (`set -u` không có `pipefail`; `SECONDS < until` chỉ ở điều kiện vòng `for`) | `set -o pipefail`; trước **từng** lần chạy: còn đủ thời gian cho một lần như lần trước (kể cả nghỉ) mới chạy, chờ tải cũng dừng ở hạn; mỗi bench chạy dưới `timeout -k 30 900`. Hạn tới giữa vòng thì vòng dở, `measure.py` bỏ nó. Quy tắc chờ tải (< 0,30, tối đa 30 phút, quá thì dừng) không đổi | `a36f754` |
+| 3 | `measure.py`: dòng `-- sau <nhãn>` gán cho lần chạy đang mở bất kể nhãn; chỉ vòng cuối được kiểm | đúng | mỗi vòng được kiểm: nhãn mở/đóng khớp, thứ tự `B1 B2` hay `A1 B1 B2 A2`, không ca trùng trong một lần chạy, mọi lần chạy cùng tập ca đo (gồm ca canh), không số đo ngoài lần chạy, số vòng liên tiếp. Sai thì dừng (`LogError`, mã thoát 2) và báo tệp, dòng, phần, vòng. Chỉ vòng cuối của mỗi log được dở. Đọc được nhiều log nối tiếp (mục 10.2). Tự kiểm: `test_measure.py`, 18 ca. Bảng của `ngan-sach.log` và `listview.log` giống hệt bản cũ | `84ae60e` |
+| 4 | `RowGrid::of` nhận mọi `min_target` hữu hạn dương: `Fixed(f32::MIN_POSITIVE)` với `min_target` bằng nó và 100.000 hàng cho `rows_between(0, 280) = 0..100.000`, vượt I2 | đúng, và tới được từ API công khai: `Ui::theme()` do app cài trả `Theme`; `Theme::controls` và `ControlTokens::min_target` là trường `pub` (`themes.rs:451`, `:574`); `check_layout_input` (`layouts.rs:928`) chỉ kiểm viewport; `virtual_list::windows` (`widgets/virtual_list.rs:192`) và layout (`layouts.rs:977`) gọi `RowGrid::of(list, theme.controls.min_target)`. Không chỗ nào kiểm token | giữ Q5 (sàn là `min_target`) và thêm **cận dưới được hỗ trợ 1 dp** ở nơi tạo lưới: `min_target` hữu hạn, dương thì kẹp vào `[1, MAX_DIMENSION]`; không hữu hạn hay ≤ 0 vẫn là 24. Không đổi API. I2 (mục 5.1) viết theo sàn thật: `\|M\| ≤ ⌈H/f⌉ + 131`; theme có sẵn (`min_target` 24, test ở `themes.rs:1023`) giữ `⌈H/24⌉ + 131`, sàn 1 dp cho `⌈H⌉ + 131` (cửa sổ 400 dp, overscan 4: ≤ 411 hàng; vùng nhìn 800 dp: ≤ 811). Ca biên **đỏ trước**: unit `a_theme_floor_below_one_dp_is_raised_to_one_dp` (`min_target` `MIN_POSITIVE`, `1e-30`, 0,5, 0,999 × `Fixed` `MIN_POSITIVE`, 0,25, 0, −1, NaN, ∞; và sàn 1–24 của theme được giữ) và tích hợp `a_theme_min_target_below_one_dp_still_bounds_the_built_rows` (qua `Ui::theme`, 100.000 hàng, khung đầu và sau con lăn, `check` với `h = 1`), cả hai đỏ ở assert trước khi sửa. NaN, ∞, 0, âm của `min_target` đã có ca (`heights_are_clamped_…`), không đổi hành vi | `3daf27c` |
+| 5 | Rustdoc của bộ đếm nói 0 khi không dựng lại, trong khi khung chỉ cuộn có áp (`kiem-lai.log:6`: `applies 1 views 0 reconciled 24 classified 4`); doc `UiApp` hứa giữ khung tốt trước dù E3 chốt lần áp đầu | đúng: `apply_tree` (`app.rs`) cộng bốn bộ đếm ở **mọi** lần áp, kể cả từ `relayout` | `nodes_reconciled`, `node_allocs`, `nodes_classified`, `nodes_removed` mô tả theo lần áp; `rebuilds` ghi E3 vẫn tính; doc `UiApp` nêu ngoại lệ E3; `UiApp::last_error` có hợp đồng E1/E2/E3 (theo mục 5.1) | `f385365` |
+| 6 | Phần 2 chưa đủ dữ liệu trên mã cuối | đúng (6 vòng sạch trên `e78a0e3`, cần 12; `578901f` chỉ có chẩn đoán) | đo lại, mục 10.2 | |
+
+Bộ đột biến chạy lại đủ 29 bằng `mutate.py` mới trên mã cuối (`84ae60e`): 29 bị bắt, 0 lỗi hạ tầng; chi tiết ở `changes/U-VIRTUAL-LIST.md`, mục
+Đột biến. Gate trên home1 ở `84ae60e` xanh: `cargo fmt --check`, `clippy --workspace --all-targets -D warnings`, `cargo doc` với `-D warnings`,
+`cargo test --workspace` (cả test GPU offscreen), `cargo build --examples`, `check_boundaries.py`, `generate_codemap.py --check`, 280 test của
+`tools/`, `test_mutate.py` (20), `test_measure.py` (18).
+
+### 10.2 Đo lại phần 2 trên mã cuối: kế hoạch, ghi trước khi đo
+
+Quy tắc của phần 2 ở `changes/U-VIRTUAL-LIST.md` giữ nguyên: A = `c5fa91e`, B = commit cuối của vòng sửa này (mã của crate như `84ae60e`; commit
+sau đó chỉ đổi tài liệu); cùng hai bench, 100 mẫu, `taskset -c 5`, chờ tải 1 phút < 0,30 trước mỗi lần chạy (tối đa 30 phút), nghỉ 1,2 lần thời gian
+chạy, vòng `A1 B1 B2 A2`; vòng sạch khi không mẫu tải nào ≥ 1,0 và hai lần chạy cùng bản chênh p50 ≤ 3 % ở bốn ca canh; **đạt** khi ≥ 12 vòng sạch,
+trung vị chênh p50 (B so A) ≤ +2 % và khoảng ≥ 95 % của trung vị nằm trong ±2 điểm; thiếu vòng hay không phân giải được là **chưa đủ dữ liệu**.
+Ngưỡng không đổi.
+
+Chỉ giới hạn thời gian đổi, theo PM (2026-12-17): thay "14 vòng hay 80 phút", đo tới khi có **≥ 12 vòng sạch** trong **ngân sách 4 giờ** cho cả
+giai đoạn đo (home1 dùng chung với một agent khác). Một lệnh nền dài nhiều nhất hai giờ, nên đo bằng nhiều lần `measure.sh 2 <vòng> <phút>`, mỗi lần
+biên dịch lại hai bản; `measure.py` đọc mọi log theo thứ tự và nối vòng. Dừng khi số vòng sạch (theo quy tắc trên, chỉ phụ thuộc tải và nhiễu cùng
+bản, không phụ thuộc chênh B so A) đạt 12 sau một lần chạy, hay khi hết ngân sách. Mọi vòng đủ bốn lần chạy được tính, kể cả vòng sau vòng sạch thứ
+12; vòng dở cuối mỗi log bị bỏ như cũ. Không vòng nào bị bỏ sau khi đo, không chạy lại để lấy số đẹp hơn.
