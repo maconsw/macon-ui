@@ -667,3 +667,7 @@ việc cho một nút, `Keyed paint` đi cùng các hàm lại nhanh hơn. Đố
 Đo: `measure.sh 2`, cả chín ca, A = `c5fa91e`, B = `HEAD` của nhánh (mã của crate như `8fc8847`). Quy tắc vòng sạch, ngưỡng, cách tính, cách kết luận như trên, không đổi. Chỉ gộp các log của
 đợt này (`listview-r3*.log`): mã của B khác các đợt trước. Ngân sách 3 giờ tính từ lần chạy đầu; sau mỗi lần chạy kịch bản thì dừng nếu đã có ≥ 12 vòng sạch hay hết ngân sách. Mọi
 vòng đủ được tính, không chọn vòng. Một đợt duy nhất: không sửa mã rồi đo lại theo số thấy được.
+
+**Kết quả đo lại sau bản sửa** (bảng: `changes/U-VIRTUAL-LIST.md`, "Sửa thử và đo lại `Flat paint`"): một lần chạy, 17:41–19:20 UTC, 18 vòng đủ, 15 sạch (cần 12), 3 nhiễm chế độ. `Flat paint` +2,64 %
+[+0,83 … +3,95] và `Keyed paint` +4,39 % [+3,54 … +6,03]: **không đạt**; bảy ca còn lại đạt. `8fc8847` đã hoàn nguyên, nên mã cuối của crate như `9664f3a` và kết luận cho nó vẫn là chưa đủ dữ liệu (đợt r1, r2).
+Nguyên nhân của chênh là bố cục heap mà lần dựng để lại: hai bản có mã máy các hàm vẽ giống hệt nhau vẫn chênh 2,6 % ở `Flat paint`.

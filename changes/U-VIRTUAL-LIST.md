@@ -56,6 +56,7 @@ Danh sách cao `total × h` không phụ thuộc con, nên thanh cuộn, con lă
 | `578901f` | Layout không mang lưới hàng ở nút thường (xem Kết quả đo) |
 | `3daf27c` … `84ae60e` | Vòng sửa sau Codex `uvlist-r1`: sàn hàng 1 dp, doc bộ đếm và E3, `mutate.py`, `measure.sh`, `measure.py` (thiết kế, mục 10) |
 | `7cdd0b9` | `measure.py`, `measure.sh`: ca bắt buộc, log không có vòng đủ, hạn biên dịch |
+| `8fc8847`, rồi hoàn nguyên | `Lives` nhận id của report thay vì sao chép: đo lại không đạt (mục "Sửa thử và đo lại `Flat paint`"); mã cuối của crate như `9664f3a` |
 | còn lại | tài liệu, CODEMAP, công cụ đột biến và đo |
 
 Pha 2 và pha 3 là **một** commit, khác kế hoạch: riêng pha 2 có mã chưa ai gọi, `clippy -D warnings` từ chối, và thêm `allow` tạm thì trái quy định không bản tạm.
@@ -296,8 +297,54 @@ R 3,429, B 3,398, tức so A −0,2, +4,5, +2,9, +2,0 %. Vì sao có hai chế �
 **Đề xuất, chưa làm** (PM quyết):
 
 1. Không sửa mã vì phần +2 % còn lại: chưa có nguyên nhân để sửa.
-2. Nếu muốn chặn cơ chế của `2c743c3` tái diễn: tách `kind_padding(kind, theme) -> Insets` khỏi `kind_layout`; `kind_layout` lấy `padding` từ nó và `effective_padding` gọi thẳng nó.
+2. (Đã thử sau đó và bỏ vì chậm hơn: mục kế.) Nếu muốn chặn cơ chế của `2c743c3` tái diễn: tách `kind_padding(kind, theme) -> Insets` khỏi `kind_layout`; `kind_layout` lấy `padding` từ nó và `effective_padding` gọi thẳng nó.
    Hành vi không đổi, và chi phí vẽ không còn phụ thuộc cỡ của `KindLayout`. Cũng bỏ được một lời gọi thừa: vẽ một `TextArea` hiện chuẩn hoá cả chữ của nó cho `layout_rows` (`normalized_multiline`) rồi bỏ kết quả; `main` cũng vậy. Không hứa lấy lại +2 %.
+
+### Sửa thử và đo lại `Flat paint` (`uvlist-padfix`): không đạt, đã hoàn nguyên
+
+Kế hoạch ghi trước khi đo: thiết kế, cuối mục 10.2. Log: `listview-r3a.log` (phép đo), `padfix-chan-doan.log` (chẩn đoán, home1 có tải 1,7–8). **Không bản sửa nào được giữ**: mã của crate ở
+cuối nhánh giống hệt `9664f3a`, nên phép đo của bản sửa không phải số của mã cuối; với mã cuối, `Flat paint` vẫn là **chưa đủ dữ liệu** (+1,96 % [+1,33 … +4,10], 10 vòng sạch).
+
+**`Flat paint` không vẽ danh sách nào**: cây `Flat` của `bench_rebuild` là một `Stack` 9.999 nhãn và nút. Một khung được chạy từng lệnh bằng `ptrace` (tất định, không phụ thuộc tải). So với A, B thêm:
+
+| Nơi | Thêm ở B | Bằng chứng |
+|---|---|---|
+| `paint_frames`, mỗi nút | +6 lệnh, +12 lệnh chạm ngăn xếp (1.340.194 → 1.400.191; 350.082 → 470.092 mỗi khung) | phân thanh ghi khác; mã nguồn mỗi nút chỉ thêm biến thể `VirtualList` vào các `match` và `list_ring` nhận `runtime` |
+| `malloc`, `realloc`, `memcpy` trong libc, mỗi nút | +87 lệnh (3.595.192 → 4.465.877 mỗi khung) | số lần cấp phát như nhau (10.003); đường đi trong `malloc` dài hơn |
+| mỗi khung | `take_virtual_calls` và ba phép gán bộ đếm | `UiApp::redraw`; tổng phần `handle` và `route` +40 lệnh |
+| `effective_padding`, `button::paint`, `label::paint`, `paint_surface`, `Painter::*`, `hash_one`, `text_frames`, `area_frames` | 0 | cùng số lệnh; `seal_frame_bits` và `UiRuntime::state` lệch dưới 0,1 % |
+
+**Nguyên nhân: bố cục heap mà lần dựng để lại, không phải mã vẽ.**
+
+- `apply_tree` (`2c743c3`) giải phóng `ReconcileReport` trước layout; A giữ nó tới hết `rebuild`. Bản thử H chỉ khác B ở chỗ giữ report sống tới hết `build_frame`. Hai bản khác 4 hàm (`route`, `build_frame`,
+  `apply_tree`, `Lives::of`), không hàm nào vẽ, vậy mà `Flat paint` của H so với B là −2,59 % [−2,75 … −2,25] (40 cặp tiến trình).
+- Mỗi khung chịu khoảng 790 lỗi trang, ở mọi bản. Đặt cố định ngưỡng `mmap` và `trim` của glibc thì lỗi trang gần như hết, p50 từ ~3,5 xuống ~2,5 ms, và thứ tự các bản đổi: B so A +5,87 %, H so A +5,88 %, M so A
+  +1,46 %. Tức gần 30 % của `Flat paint` là chi phí bộ nhớ, và chênh vài phần trăm giữa hai bản đổi theo cách bộ cấp phát được cấu hình.
+- Chưa kiểm: vì sao bố cục này chậm hơn bố cục kia (bộ đệm CPU, TLB hay đường đi trong `malloc`), và phần của riêng `paint_frames`. Gọi thẳng `paint()` thì B ngang A: +0,20 % [−0,55 … +0,65], 24 cặp.
+
+**Hai bản sửa đã thử:**
+
+1. `kind_padding` tách khỏi `kind_layout` (đề xuất ở mục trên): **bỏ, không commit**. `effective_padding` ở B vốn đã chạy đúng số lệnh như A. Tách ra thì nó được nhúng vào `paint_frames`: bớt 9 lệnh mỗi nút nhưng chậm hơn,
+   `Flat paint` so B +1,66 % [+0,51 … +2,24]; gọi thẳng `paint()` so A: Flat +1,84 %, Keyed +3,24 %.
+2. `Lives::of` nhận luôn các danh sách của report (`8fc8847`, bản M): bớt một lần sao chép mỗi id mới. Chẩn đoán cho −0,77 % so B [−1,68 … −0,56], nên được đo chính thức.
+
+**Phép đo** (A = `c5fa91e`, B = `cc410c5`, mã của crate như `8fc8847`; `measure.sh 2 99 103`, 17:41–19:20 UTC, một lần chạy): 18 vòng đủ, **15 sạch (cần 12)**, 0 nhiễm tải, 3 nhiễm chế độ; tải 0,27–0,76;
+một vòng dở cuối bị bỏ.
+
+| Tình huống | A p50 (ms) | B p50 (ms) | B so A (%) | Khoảng ≥ 95 % | Nhiễu cùng bản (%) | Mọi vòng (%) | Kết luận |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Flat paint | 3,341 | 3,458 | +2,64 | +0,83 … +3,95 | 0,88 | +2,75 | **không đạt** |
+| Flat rebuild_same | 16,631 | 16,572 | −0,38 | −0,54 … −0,06 | 0,17 | −0,33 | đạt |
+| Flat rebuild_churn | 17,263 | 17,476 | +0,70 | +0,18 … +1,47 | 0,48 | +0,66 | đạt |
+| Keyed paint | 2,497 | 2,606 | +4,39 | +3,54 … +6,03 | 0,52 | +4,54 | **không đạt** |
+| Keyed rebuild_same | 23,765 | 23,760 | +0,10 | −0,07 … +0,19 | 0,25 | +0,08 | đạt |
+| Keyed rebuild_churn | 23,884 | 23,882 | −0,07 | −0,13 … +0,27 | 0,21 | −0,05 | đạt |
+| list unchanged | 3,233 | 3,112 | −3,86 | −3,97 … −3,69 | 0,21 | −3,87 | đạt |
+| list scroll | 68,388 | 67,711 | −0,84 | −1,41 … −0,56 | 0,51 | −0,97 | đạt |
+| list rebuild_labels | 80,761 | 80,409 | −0,38 | −0,80 … −0,25 | 0,59 | −0,45 | đạt |
+
+Bản sửa không hạ được `Flat paint`, và đẩy `Keyed paint` từ −4,70 % (mã `84ae60e`, 10 vòng sạch) lên +4,39 %, dù mã máy của các hàm vẽ ở B và M giống hệt nhau. Vì vậy nó được hoàn nguyên. Không đo thêm đợt nào: chọn bản
+theo số của hai ca này là chọn một bố cục heap may mắn, không phải sửa mã vẽ.
 
 ### Kiểm lại ngân sách ở mã cuối
 
