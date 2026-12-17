@@ -192,6 +192,34 @@ trung vị ở tải này quá nhiễu để đọc:
 
 Số này ủng hộ bản sửa nhưng không thay được phần 2: ở mã cuối, kết luận về hồi quy `ListView` và khung thường vẫn là **chưa đủ dữ liệu**.
 
+### Phần 2 đo lại trên mã cuối (sau Codex `uvlist-r1`): chưa đủ dữ liệu
+
+A = `c5fa91e`, B = `211e7fc` (mã của crate như `84ae60e`), 2026-12-17, theo kế hoạch ghi trước ở thiết kế, mục 10.2; home1 dùng chung với một agent
+khác. Hai lần `measure.sh 2`: lần một 06:21–08:07 UTC (`measure.sh 2 99 95`, dừng vì hết giờ trước B2 của vòng 8), lần hai 08:08–09:50 UTC
+(`measure.sh 2 99 103`, dừng vì chờ tải quá 30 phút trong vòng 7, đúng quy tắc). Log rút gọn: `listview-r1a.log`, `listview-r1b.log`;
+`measure.py listview-r1a.log listview-r1b.log` tính lại đúng bảng dưới (bỏ hai vòng dở cuối mỗi log).
+
+**15 vòng đủ, 7 sạch (cần 12)**, 2 nhiễm tải (tải tới 2,73 và 3,45), 6 nhiễm chế độ (hai lần chạy cùng bản lệch > 3 % ở một ca canh; xét
+lệch lớn nhất mỗi vòng: ba vòng ở bản A, ba ở bản B; lớn nhất 8,7 % ở `Flat rebuild_same` của A); tải 0,27–3,45. Dừng lúc 09:54, sớm 27 phút so với ngân sách 4 giờ: lần đo kế phải biên dịch
+lại hai bản (~9 phút) và cần thêm 5 vòng sạch (mỗi vòng ≥ 4,5 phút, tỉ lệ sạch tới đó 7/15), nên không thể đạt 12 trong ngân sách. Theo quy tắc,
+**mọi dòng là chưa đủ dữ liệu**; số dưới chỉ để đọc, không kết luận đạt hay không đạt.
+
+| Tình huống | A p50 (ms) | B p50 (ms) | B so A (%) | Khoảng ≥ 95 % | Nhiễu cùng bản (%) | Mọi vòng (%) | Kết luận |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Flat paint | 3,333 | 3,399 | +2,06 | −3,47 … +4,35 | 0,22 | +1,77 | chưa đủ dữ liệu |
+| Flat rebuild_same | 16,624 | 16,712 | +0,45 | +0,17 … +0,79 | 0,16 | +0,45 | chưa đủ dữ liệu |
+| Flat rebuild_churn | 17,200 | 17,133 | −0,39 | −1,97 … +0,26 | 0,42 | −0,69 | chưa đủ dữ liệu |
+| Keyed paint | 2,502 | 2,432 | −4,58 | −5,19 … −1,23 | 4,64 | −4,58 | chưa đủ dữ liệu |
+| Keyed rebuild_same | 23,743 | 23,850 | +0,22 | +0,09 … +0,69 | 0,18 | +0,33 | chưa đủ dữ liệu |
+| Keyed rebuild_churn | 23,838 | 23,997 | +0,65 | +0,32 … +0,81 | 0,28 | +0,64 | chưa đủ dữ liệu |
+| list unchanged | 3,232 | 3,140 | −2,81 | −3,01 … −2,63 | 0,27 | −2,95 | chưa đủ dữ liệu |
+| list scroll | 69,151 | 68,377 | −1,12 | −4,78 … +0,12 | 0,36 | −1,26 | chưa đủ dữ liệu |
+| list rebuild_labels | 81,159 | 81,193 | −0,78 | −3,90 … +1,21 | 0,52 | −0,47 | chưa đủ dữ liệu |
+
+Đọc (không phải kết luận): `Flat rebuild_same`, ca chậm ~3 % ở `e78a0e3`, nay +0,45 % với khoảng +0,17 … +0,79, khớp chẩn đoán của `578901f`.
+`Flat paint` có trung vị +2,06 %, trên ngưỡng +2 %, nhưng khoảng −3,47 … +4,35 không phân giải được; ở `e78a0e3` nó cũng là +2,25 % (khoảng
++1,47 … +9,80). Đây là ca cần xem nếu đo lại trên máy yên; chưa bisect.
+
 ### Kiểm lại ngân sách ở mã cuối
 
 Phần 1 đo trước bản sửa layout. Hai lần chạy `bench_virtual_list` ở `578901f` (`kiem-lai.log`, cùng cách ghim lõi, tải 1 phút 0,28–0,56; chỉ để kiểm, không đủ vòng để tự nó là phép đo):
