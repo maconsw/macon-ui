@@ -55,6 +55,9 @@
 //! `list_entry` là con có khoá. Hàng không focus được nhưng là đích con trỏ, nên hit-test, hover, nhấn, modal đều dùng đúng
 //! một định nghĩa vùng của `InputIndex`. Hàng hoạt động (`WidgetState::active_item`), vòng focus vẽ trong hàng đó, phím mũi tên
 //! và việc cuộn vào khung (qua `ScrollIntent`) nằm ở mục "Danh sách" của `//!` `dispatch`.
+//!
+//! [`virtual_list`] (U-VIRTUAL-LIST) là danh sách mà chỉ các hàng quanh vùng nhìn có node: `view` trả một node không con, và
+//! `UiApp` dựng các hàng `list_entry` (cùng loại với `list.rs`) cho dải hàng suy từ layout.
 
 pub mod button;
 pub mod canvas;
@@ -66,3 +69,4 @@ pub mod scroll;
 pub mod tabs;
 pub mod text_area;
 pub mod text_input;
+pub mod virtual_list;

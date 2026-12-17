@@ -23,6 +23,7 @@
 //! yêu cầu CHƯA áp dụng tối ưu "bỏ qua `draw` nếu `DisplayList` giống khung trước" ở Beta.
 
 use crate::components::Element;
+use crate::components::kinds::virtual_list::RowGrid;
 use crate::engine::input::{Key as InputKey, Modifiers};
 use crate::engine::platform::PlatformEvent;
 use crate::id::{Key, WidgetId};
@@ -31,6 +32,7 @@ use crate::retained::{Arena, NodeId, SegmentRole, widget_hash};
 use crate::runtime::cx::UiCx;
 use crate::themes::Theme;
 use crate::widget_state::scroll::{PendingScroll, ScrollIntent};
+use crate::widget_state::virtual_list::{VirtualCalls, VirtualState};
 use std::collections::HashSet;
 use std::fmt;
 
@@ -94,6 +96,11 @@ pub(crate) fn resolve_elements<Msg>(
     let mut out = Vec::new();
     walk(root, |id, element, _| out.push((id, element)))?;
     Ok(out)
+}
+
+/// Các phần tử của cây `root` theo thứ tự duyệt trước, cùng thứ tự với [`ResolvedTree::widgets`]; không gán id.
+pub(crate) fn elements<Msg>(root: &Element<Msg>) -> impl Iterator<Item = &Element<Msg>> {
+    Preorder::new(root)
 }
 
 /// Duyệt trước cây `root` (ngăn xếp tường minh, không đệ quy), gán id theo quy tắc ở đầu module và gọi `visit(id,
@@ -485,6 +492,10 @@ pub struct UiRuntime {
     scroll_pending: PendingScroll,
     /// Có thay đổi cuộn chưa được layout phản ánh: khung kế tiếp phải layout lại (không dựng lại `view`).
     relayout: bool,
+    /// Phần theo đời của các danh sách ảo đang sống (hàng nào có node, chỉ số hàng hoạt động). Mục chết cùng đời node.
+    virtuals: std::collections::HashMap<WidgetId, VirtualState>,
+    /// Số lời gọi closure của các danh sách ảo chưa được đọc vào bộ đếm của một khung.
+    virtual_calls: VirtualCalls,
 }
 
 /// Một modal đang mở và đích trả focus khi nó đóng. Lưu trong [`UiRuntime`] để sống qua các khung; dựng khung lỗi thì
@@ -676,6 +687,11 @@ impl UiRuntime {
         // Đời của mọi id bị gỡ hoặc đặt lại (kể cả vì tổ tiên đổi loại, khi chính nó giữ id và loại) kết thúc: một
         // lời gọi cho mọi trạng thái canvas (lệnh vẽ, cỡ, IME, đã báo, chuỗi nhấp; `CanvasLife::retire`).
         self.canvas.retire(&gone);
+        if !self.virtuals.is_empty() {
+            for id in &gone {
+                self.virtuals.remove(id);
+            }
+        }
         report.capture_cancelled = self.capture.widgets_removed(&gone);
         if self.hover.as_ref().is_some_and(|h| gone.contains(h)) {
             self.hover = None;
@@ -992,7 +1008,7 @@ impl UiRuntime {
             .collect();
         nodes.sort();
         format!(
-            "nodes={nodes:#?}\ncapture={:?}\nfocus={:?}\nhover={:?}\noverlays={:?}\ngenerations={}\nscroll={:?}\nrelayout={}\ncanvas={}",
+            "nodes={nodes:#?}\ncapture={:?}\nfocus={:?}\nhover={:?}\noverlays={:?}\ngenerations={}\nscroll={:?}\nrelayout={}\ncanvas={}\nvirtuals={:?}",
             self.capture,
             self.focus,
             self.hover,
@@ -1001,6 +1017,10 @@ impl UiRuntime {
             self.scroll_pending,
             self.relayout,
             self.canvas.fingerprint(),
+            self.virtuals
+                .iter()
+                .map(|(id, state)| (id.to_string(), state))
+                .collect::<std::collections::BTreeMap<_, _>>(),
         )
     }
 
@@ -1279,6 +1299,44 @@ impl UiRuntime {
         }
     }
 
+    /// Phần theo đời của danh sách ảo `id`; `None` khi `id` không phải danh sách ảo đã áp.
+    pub(crate) fn virtual_state(&self, id: &WidgetId) -> Option<&VirtualState> {
+        self.virtuals.get(id)
+    }
+
+    /// Ghi các hàng `rows` mà lần áp vừa rồi đã cấp node cho danh sách ảo `id`, trên lưới `grid`. Giữ chỉ số hàng hoạt động.
+    pub(crate) fn materialized(
+        &mut self,
+        id: &WidgetId,
+        rows: std::ops::Range<usize>,
+        grid: RowGrid,
+    ) {
+        debug_assert!(self.index.contains_key(id), "danh sách ảo chưa áp: {id}");
+        let active = self.virtuals.get(id).and_then(|state| state.active);
+        self.virtuals
+            .insert(id.clone(), VirtualState { rows, grid, active });
+    }
+
+    /// Đặt chỉ số của hàng hoạt động của danh sách ảo `id` (đi cùng [`set_active_item`](Self::set_active_item)).
+    pub(crate) fn set_virtual_active(&mut self, id: &WidgetId, active: Option<usize>) {
+        if let Some(state) = self.virtuals.get_mut(id) {
+            state.active = active;
+        }
+    }
+
+    /// Cộng số lời gọi closure của một danh sách ảo.
+    pub(crate) fn count_virtual_calls(&mut self, calls: VirtualCalls) {
+        let VirtualCalls { row, key_of, scans } = calls;
+        self.virtual_calls.row += row;
+        self.virtual_calls.key_of += key_of;
+        self.virtual_calls.scans += scans;
+    }
+
+    /// Lấy ra số lời gọi đã cộng, đặt lại về 0.
+    pub(crate) fn take_virtual_calls(&mut self) -> VirtualCalls {
+        std::mem::take(&mut self.virtual_calls)
+    }
+
     /// Đặt vùng con đang được trỏ (`WidgetState::hover_part`) của widget **đang hover**; `true` nếu có đổi.
     /// Không có widget hover thì không làm gì (`set_hover` đã xoá vùng con của widget cũ).
     pub(crate) fn set_hover_part(&mut self, part: Option<usize>) -> bool {
@@ -1310,6 +1368,48 @@ mod tests {
             .iter()
             .map(|w| w.id.to_string())
             .collect()
+    }
+
+    /// I7: phần theo đời của danh sách ảo chết cùng đời node (gỡ, hay đặt lại cùng id), và giữ qua lần áp giữ đời.
+    #[test]
+    fn virtual_state_dies_with_the_list_life() {
+        use crate::components::kinds::virtual_list::{RowHeight, VirtualList, VirtualRow};
+        use crate::widgets::list::ListHeader;
+
+        let list = || {
+            let rows = VirtualList::new(
+                100,
+                RowHeight::Fixed(28.0),
+                |i| Key::new(format!("k{i}")),
+                |i| VirtualRow::Header(ListHeader::new(format!("k{i}"), "x")),
+            );
+            El::column(vec![El::virtual_list(rows).with_key("l")])
+        };
+        let id = WidgetId::root().keyed_child("l".into());
+        let grid = RowGrid {
+            height: 28.0,
+            total: 100,
+        };
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&list()).unwrap();
+        assert_eq!(rt.virtual_state(&id), None, "chưa vật chất hoá");
+        rt.materialized(&id, 5..20, grid);
+        rt.set_virtual_active(&id, Some(7));
+        rt.reconcile(&list()).unwrap();
+        let state = rt.virtual_state(&id).expect("giữ đời thì giữ");
+        assert_eq!((state.rows.clone(), state.active), (5..20, Some(7)));
+        rt.materialized(&id, 6..21, grid);
+        let state = rt.virtual_state(&id).expect("còn");
+        assert_eq!((state.rows.clone(), state.active), (6..21, Some(7)));
+        // Đặt lại: cùng id, loại khác.
+        rt.reconcile(&El::column(vec![El::label("x").with_key("l")]))
+            .unwrap();
+        assert_eq!(rt.virtual_state(&id), None, "đổi loại");
+        rt.reconcile(&list()).unwrap();
+        assert_eq!(rt.virtual_state(&id), None, "đời mới bắt đầu rỗng");
+        rt.materialized(&id, 5..20, grid);
+        rt.reconcile(&El::column(vec![])).unwrap();
+        assert_eq!(rt.virtual_state(&id), None, "bị gỡ");
     }
 
     #[test]

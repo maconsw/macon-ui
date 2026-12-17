@@ -59,7 +59,7 @@
 //!   Đầu vào vẽ của nó: `LayoutNode::scroll`, `rect`, `clip`, `WidgetState::pressed`, `StyleProps::disabled`.
 
 use crate::engine::display_list::RectPrimitive;
-use crate::layouts::{LayoutNode, LayoutTree};
+use crate::layouts::{LayoutNode, LayoutTree, effective_offset};
 use crate::painter::{Painter, focus_ring_box};
 use crate::runtime::UiRuntime;
 use crate::themes::Theme;
@@ -108,6 +108,19 @@ pub(crate) fn sync_offsets(runtime: &mut UiRuntime, layout: &LayoutTree) {
     }
 }
 
+/// Trả độ lệch trong runtime về độ lệch của `layout` cho mọi `ScrollView` mà layout lại sẽ cho độ lệch khác: khung bỏ các độ
+/// lệch mà [`apply_request`] vừa ghi. Chuyển động nhỏ hơn một pixel vật lý đang cộng dồn (xem [`sync_offsets`]) được giữ.
+pub(crate) fn restore_offsets(runtime: &mut UiRuntime, layout: &LayoutTree, scale: f32) {
+    for node in layout.nodes() {
+        let (Some(scroll), Some(stored)) = (node.scroll, runtime.scroll_offset(&node.id)) else {
+            continue;
+        };
+        if effective_offset(stored, scroll.max_offset, scale) != scroll.offset {
+            runtime.set_scroll_offset(&node.id, scroll.offset);
+        }
+    }
+}
+
 /// Thực hiện yêu cầu "cuộn vào tầm nhìn" đang chờ (nếu có) trên `layout` của khung vừa tính: với mỗi `ScrollView` tổ
 /// tiên của đích, từ trong ra ngoài, cuộn **ít nhất có thể** để hộp của đích nằm trong `rect` của nó (đích cao hơn
 /// vùng nhìn thì căn đỉnh), kẹp vào `[0, max_offset]`; rồi dời hộp theo phần đã cuộn để tính tiếp cho tổ tiên ngoài
@@ -139,7 +152,7 @@ pub(crate) fn apply_request(
     let mut rect = if runtime.focused() == Some(&target) {
         // Danh sách: hộp là hàng hoạt động (cùng hàm với vòng focus đã vẽ, `list::active_row`/`ring_box`), không phải cả
         // danh sách (cao hàng nghìn dp).
-        match list::active_row(layout, node, runtime) {
+        match list::active_row(layout, node, runtime, scale) {
             Some(row) => list::ring_box(row),
             None => focus_ring_box(node.rect, theme, scale),
         }

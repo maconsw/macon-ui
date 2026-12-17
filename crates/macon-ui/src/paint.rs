@@ -330,7 +330,9 @@ fn paint_into<'p, Msg>(
                     text_area::paint(&mut painter, &ctx, spec, frame);
                     None
                 }
-                ElementKind::List => panel::paint_surface(&mut painter, &ctx, 0.0),
+                ElementKind::List | ElementKind::VirtualList(_) => {
+                    panel::paint_surface(&mut painter, &ctx, 0.0)
+                }
                 ElementKind::ListEntry(entry) => {
                     list::paint_entry(&mut painter, &ctx, entry, (input.row_texts, i));
                     None
@@ -349,7 +351,9 @@ fn paint_into<'p, Msg>(
             if input.window_focused && input.focused == Some(&node.id) && !ctx.style.disabled {
                 // Danh sách: vòng focus quanh **hàng hoạt động** (`list::active_row`), không quanh cả danh sách.
                 let found = match element.kind() {
-                    ElementKind::List => list_ring(&painter, layout, node, runtime),
+                    ElementKind::List | ElementKind::VirtualList(_) => {
+                        list_ring(&painter, layout, node, runtime)
+                    }
                     _ => focus_ring(&painter, &ctx, element, parent_clip(nodes, node)),
                 };
                 if let Some(found) = found {
@@ -429,6 +433,7 @@ fn focus_ring<Msg>(
         | ElementKind::Modal { .. }
         | ElementKind::ScrollView
         | ElementKind::List
+        | ElementKind::VirtualList(_)
         | ElementKind::ListEntry(_)
         | ElementKind::TabBar(_) => 0.0,
     };
@@ -451,7 +456,7 @@ fn list_ring(
     runtime: &UiRuntime,
 ) -> Option<FocusRing> {
     let theme = painter.theme;
-    let rect = list::ring_box(list::active_row(layout, list_node, runtime)?);
+    let rect = list::ring_box(list::active_row(layout, list_node, runtime, painter.scale)?);
     let clip = list_node.clip;
     if !has_area(rect) || clip.is_some_and(|clip| !overlaps(rect, clip)) {
         return None;

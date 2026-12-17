@@ -79,7 +79,7 @@
 //!   đoạn; chữ phụ bị cắt trước). Gọi [`crate::paint::paint`] trực tiếp (không có host) thì đo danh nghĩa 0,5 em mỗi ký
 //!   tự.
 //! - Danh sách **không ảo hoá** (mọi hàng là node; chỉ hàng giao với clip được vẽ): chi phí mỗi lần dựng khung là O(số
-//!   hàng); số đo ở `changes/U-LIST.md`.
+//!   hàng); số đo ở `changes/U-LIST.md`. Danh sách dài (từ vài trăm hàng) thì dùng [`crate::widgets::virtual_list`].
 //!
 //! # Vô hiệu
 //!
@@ -91,6 +91,7 @@ use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::components::kinds::list::{ENTRY_TAG, LIST_TAG};
+use crate::components::kinds::virtual_list::VIRTUAL_TAG;
 use crate::components::{Element, ElementKind, TextRole};
 use crate::engine::display_list::{RectPrimitive, TextPrimitive};
 use crate::engine::geometry::{Point, Rect, Size};
@@ -102,6 +103,7 @@ use crate::id::Key;
 use crate::layout_types::intersect;
 use crate::layouts::{
     FixedAdvanceMeasure, LINE_HEIGHT_FACTOR, LayoutNode, LayoutTree, Length, TextMeasure,
+    virtual_row_rect,
 };
 use crate::painter::{NodeCtx, Painter, has_area, scale_alpha, visible};
 use crate::runtime::UiRuntime;
@@ -235,8 +237,9 @@ impl<Msg> Element<Msg> {
     }
 }
 
-/// Phần tử của một hàng: khoá của hàng, rộng bằng danh sách.
-fn entry<Msg>(entry: ListEntry<Msg>) -> Element<Msg> {
+/// Phần tử của một hàng: khoá của hàng, rộng bằng danh sách. Dùng chung với danh sách ảo
+/// ([`crate::widgets::virtual_list`]).
+pub(crate) fn entry<Msg>(entry: ListEntry<Msg>) -> Element<Msg> {
     let key = entry.key().clone();
     Element::new(ElementKind::ListEntry(entry))
         .with_key(key)
@@ -265,8 +268,19 @@ pub(crate) enum FactKind<Msg> {
         selected: bool,
         on_select: Msg,
         on_activate: Option<Msg>,
-        grouped: bool,
+        group: Group,
     },
+}
+
+/// Nhóm của một mục, đủ để tìm hàng tiêu đề của nó.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Group {
+    /// Nhóm không có tiêu đề.
+    None,
+    /// Tiêu đề là hàng tiêu đề gần nhất phía trên (`ListView`: mọi hàng của nhóm đứng ngay sau tiêu đề).
+    Above,
+    /// Tiêu đề ở chỉ số này (danh sách ảo: nguồn hàng không quét ngược).
+    At(usize),
 }
 
 impl<Msg: Clone> From<&ListEntry<Msg>> for EntryFacts<Msg> {
@@ -285,7 +299,7 @@ impl<Msg: Clone> From<&ListEntry<Msg>> for EntryFacts<Msg> {
                     selected: item.selected,
                     on_select: item.on_select.clone(),
                     on_activate: item.on_activate.clone(),
-                    grouped: *grouped,
+                    group: if *grouped { Group::Above } else { Group::None },
                 },
             },
         }
@@ -308,7 +322,9 @@ impl<Msg> EntryFacts<Msg> {
 pub(crate) trait RowSource<Msg: Clone> {
     /// Số hàng.
     fn len(&self) -> usize;
-    /// Hàng `at`; `None` khi `at` ngoài khoảng.
+    /// Khoá của hàng `at`; `None` khi `at` ngoài khoảng. Không dựng hàng.
+    fn key(&self, at: usize) -> Option<Key>;
+    /// Hàng `at`; `None` khi `at` ngoài khoảng. Nguồn có thể phải dựng hàng: chỉ gọi khi cần thông điệp của nó.
     fn facts(&self, at: usize) -> Option<Cow<'_, EntryFacts<Msg>>>;
     /// Chỉ số của hàng có khoá `key`.
     fn position(&self, key: &Key) -> Option<usize>;
@@ -320,6 +336,10 @@ pub(crate) trait RowSource<Msg: Clone> {
 impl<Msg: Clone> RowSource<Msg> for Vec<&EntryFacts<Msg>> {
     fn len(&self) -> usize {
         Vec::len(self)
+    }
+
+    fn key(&self, at: usize) -> Option<Key> {
+        self.get(at).map(|facts| facts.key.clone())
     }
 
     fn facts(&self, at: usize) -> Option<Cow<'_, EntryFacts<Msg>>> {
@@ -438,13 +458,16 @@ pub(crate) fn respond<Msg: Clone>(
                 collapsed: false,
                 on_toggle: Some(msg),
             }) => stay(vec![msg.clone()]),
-            Some(FactKind::Item { grouped: true, .. }) => {
-                // Tiêu đề của nhóm là hàng gần nhất phía trước (mục trong nhóm có tiêu đề luôn đứng ngay sau nó).
-                let header = (0..active)
-                    .rev()
-                    .filter_map(|at| rows.facts(at).map(|row| (at, row)))
-                    .find(|(_, row)| row.is_header());
-                match header.as_ref().map(|(at, row)| (*at, &row.kind)) {
+            Some(FactKind::Item { group, .. }) => {
+                let header = match *group {
+                    Group::None => None,
+                    Group::Above => (0..active)
+                        .rev()
+                        .find(|&at| rows.facts(at).is_some_and(|row| row.is_header())),
+                    Group::At(at) => Some(at),
+                };
+                let facts = header.and_then(|at| Some((at, rows.facts(at)?)));
+                match facts.as_ref().map(|(at, row)| (*at, &row.kind)) {
                     Some((
                         at,
                         FactKind::Header {
@@ -458,7 +481,7 @@ pub(crate) fn respond<Msg: Clone>(
                     _ => stay(Vec::new()),
                 }
             }
-            Some(FactKind::Header { .. } | FactKind::Item { .. }) | None => stay(Vec::new()),
+            Some(FactKind::Header { .. }) | None => stay(Vec::new()),
         },
         ListKey::Right => match rows.facts(active).as_deref().map(|row| &row.kind) {
             Some(FactKind::Header {
@@ -499,11 +522,20 @@ pub(crate) fn click<Msg: Clone>(facts: &EntryFacts<Msg>, count: u32) -> Vec<Msg>
 /// Hộp của hàng hoạt động (`WidgetState::active_item` đã chốt) của danh sách `list`. **Một** định nghĩa cho vòng focus
 /// ([`crate::paint`]) và cuộn-vào-khung ([`crate::widgets::scroll`]): hai bên cùng dùng hộp này. Hàng bị cắt theo đúng
 /// `clip` của `list` (danh sách không cắt con).
+///
+/// `ListView`: `rect` của node hàng. Danh sách ảo: hàng hoạt động có thể không có node, nên hộp tính từ chỉ số của nó bằng
+/// đúng hàm mà layout đặt hàng ([`virtual_row_rect`]).
 pub(crate) fn active_row(
     layout: &LayoutTree,
     list: &LayoutNode,
     runtime: &UiRuntime,
+    scale: f32,
 ) -> Option<Rect> {
+    if list.tag == VIRTUAL_TAG {
+        let state = runtime.virtual_state(&list.id)?;
+        let at = state.active.filter(|&at| at < state.grid.total)?;
+        return Some(virtual_row_rect(list.content, state.grid, at, scale));
+    }
     if list.tag != LIST_TAG {
         return None;
     }
@@ -1842,7 +1874,7 @@ mod tests {
                 selected: false,
                 on_select: Msg::Select(key),
                 on_activate: activate.then_some(Msg::Activate(key)),
-                grouped,
+                group: if grouped { Group::Above } else { Group::None },
             },
         }
     }

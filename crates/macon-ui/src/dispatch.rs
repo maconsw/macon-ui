@@ -280,6 +280,10 @@
 //! - **Chốt khung** ([`settle_active`], ngay sau khi dựng chỉ mục): giá trị `WidgetState::active_item` luôn trỏ vào một hàng
 //!   đang có (khoá cũ nếu còn, không thì mục đang chọn đầu tiên, không thì hàng đầu).
 //!
+//! - **Danh sách ảo** (`Behavior::List(Some(..))`, `crate::widgets::virtual_list`): cùng các hàm trên. Hàng không có node vẫn
+//!   tới được bằng phím: [`with_rows`] đọc hàng qua closure thay cho chỉ mục, và mục hoạt động có thêm chỉ số
+//!   (`UiRuntime::virtual_state`), ghi cùng chỗ với khoá ([`set_active_row`]).
+//!
 //! # Widget có vùng rỗng
 //!
 //! Widget có **vùng thấy được rỗng** là widget mà `rect` giao `clip` giao **viewport** (rect của gốc, tức cửa sổ)
@@ -305,6 +309,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::time::Duration;
 
+use crate::components::kinds::virtual_list::VirtualList;
 use crate::components::{Element, ElementKind, KeyCapture, TextRole};
 use crate::engine::Error;
 use crate::engine::geometry::{Point, Rect, Size};
@@ -331,6 +336,7 @@ use crate::widgets::text_area::{self, AreaFrames, AreaSpec, TextArea};
 use crate::widgets::text_input::{
     CaretMetrics, FrameInput, FrameSpec, TextEvent, TextFrames, TextInput, frame_of,
 };
+use crate::widgets::virtual_list::VirtualRows;
 
 /// Khoảng chờ nhận diện nhấp đúp (đếm bằng hẹn giờ của UI).
 pub(crate) const DOUBLE_CLICK: Duration = Duration::from_millis(500);
@@ -371,8 +377,9 @@ pub(crate) enum Behavior<Msg> {
         role: TextRole,
     },
     /// Danh sách (`list`): phím điều hướng theo `widgets::list::respond`, mục hoạt động ở `WidgetState::active_item`
-    /// (mục "Danh sách" ở `//!`). Các hàng là con của nó trong chỉ mục.
-    List,
+    /// (mục "Danh sách" ở `//!`). Các hàng là con của nó trong chỉ mục. `Some`: danh sách ảo (`virtual_list`), chỉ một phần
+    /// hàng là con và phần còn lại đọc qua closure của nó; mọi hành vi khác giống nhau.
+    List(Option<Box<VirtualList<Msg>>>),
     /// Một hàng của danh sách: nhấp (chọn, kích hoạt khi nhấp đúp, thu/mở nhóm) theo `widgets::list::click`. Chỉ giữ dữ kiện
     /// input (khoá, thông điệp), không giữ chữ hiển thị.
     ListEntry(Box<EntryFacts<Msg>>),
@@ -400,7 +407,8 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, role: TextRole) -> Behavior<
         },
         ElementKind::ScrollView => Behavior::Scroll,
         ElementKind::TabBar(bar) => Behavior::TabBar(Box::new(bar.clone())),
-        ElementKind::List => Behavior::List,
+        ElementKind::List => Behavior::List(None),
+        ElementKind::VirtualList(list) => Behavior::List(Some(Box::new(list.clone()))),
         ElementKind::ListEntry(entry) => Behavior::ListEntry(Box::new(EntryFacts::from(entry))),
         ElementKind::Label { .. }
         | ElementKind::Panel
@@ -642,7 +650,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 Behavior::Canvas(canvas) => canvas.on_event.is_some(),
                 // Nút `modal` là đích con trỏ (scrim, `target` dưới đây) nhưng không phải widget tương tác. Danh sách tự nó
                 // chỉ tương tác khi focus được (các hàng của nó là đích nhấp).
-                Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } | Behavior::List => {
+                Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } | Behavior::List(_) => {
                     false
                 }
             };
@@ -662,7 +670,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 Behavior::TextInput { spec, .. } => (CursorIcon::Text, spec.key_capture(), false),
                 // Ô nhiều dòng: con trỏ chữ; giữ mũi tên, Home/End, PageUp/PageDown, Enter (`TextArea::key_capture`).
                 Behavior::TextArea { spec, .. } => (CursorIcon::Text, spec.key_capture(), false),
-                Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } | Behavior::List => {
+                Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } | Behavior::List(_) => {
                     (CursorIcon::Default, KeyCapture::NONE, false)
                 }
             };
@@ -757,7 +765,7 @@ impl<Msg> InputIndex<Msg> {
     fn list_of(&self, node: &InputNode<Msg>) -> Option<&InputNode<Msg>> {
         node.parent
             .map(|parent| &self.nodes[parent])
-            .filter(|parent| matches!(parent.behavior, Behavior::List))
+            .filter(|parent| matches!(parent.behavior, Behavior::List(_)))
     }
 
     /// Widget nhận focus khi nhấn chuột vào `node`: chính nó nếu focus được; hàng danh sách thì danh sách chứa nó (hàng
@@ -771,7 +779,7 @@ impl<Msg> InputIndex<Msg> {
             | Behavior::Canvas(_)
             | Behavior::Scroll
             | Behavior::TabBar(_)
-            | Behavior::List
+            | Behavior::List(_)
             | Behavior::TextInput { .. }
             | Behavior::TextArea { .. } => Some(node).filter(|node| node.focusable),
         }
@@ -1710,7 +1718,7 @@ fn press<Msg: Clone>(
         | Behavior::Scroll
         | Behavior::TextInput { .. }
         | Behavior::TextArea { .. }
-        | Behavior::List
+        | Behavior::List(_)
         | Behavior::ListEntry(_) => None,
     });
     env.input.presses.cancel(TabButton::Middle);
@@ -1745,9 +1753,16 @@ fn press<Msg: Clone>(
             if let Behavior::ListEntry(facts) = &node.behavior
                 && let Some(list) = index.list_of(node)
             {
-                changed |= env
+                let first = env
                     .runtime
-                    .set_active_item(&list.id, Some(facts.key.clone()));
+                    .virtual_state(&list.id)
+                    .map_or(0, |state| state.rows.start);
+                let slot = index.position(&node.id).map_or(0, |i| index.ordinals[i]);
+                changed |= set_active_row(
+                    env.runtime,
+                    &list.id,
+                    Some((first + slot, facts.key.clone())),
+                );
             }
             // Vừa bỏ capture cũ nên `begin` không thể lỗi; nếu lỗi thì bỏ qua, không có gì để nhấn.
             if env.runtime.capture_mut().begin(node.id.clone()).is_ok() {
@@ -1833,7 +1848,7 @@ fn release<Msg: Clone>(
             | Behavior::Scroll
             | Behavior::TextInput { .. }
             | Behavior::TextArea { .. }
-            | Behavior::List => activation_messages(node),
+            | Behavior::List(_) => activation_messages(node),
         },
     };
     // Luôn vẽ lại: trạng thái nhấn vừa đổi (và độ lệch cuộn nếu vừa bấm nút cuộn của thanh tab).
@@ -1898,7 +1913,7 @@ pub(crate) fn commit_hover<Msg>(
             | Behavior::Scroll
             | Behavior::TextInput { .. }
             | Behavior::TextArea { .. }
-            | Behavior::List
+            | Behavior::List(_)
             | Behavior::ListEntry(_) => None,
         });
     runtime.set_hover_part(part);
@@ -2069,7 +2084,7 @@ fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
         Behavior::TabBar(_)
         | Behavior::Inert
         | Behavior::Canvas(_)
-        | Behavior::List
+        | Behavior::List(_)
         | Behavior::ListEntry(_)
         | Behavior::Scroll
         | Behavior::TextInput { .. }
@@ -2155,52 +2170,98 @@ pub(crate) fn frame_committed<Msg>(
 /// của khung đã chốt (kể cả hàng đã cuộn khỏi khung: bàn phím đi qua cả danh sách), áp `list::respond`, ghi hàng hoạt động
 /// mới qua setter (H5) và báo cho bộ phân xử cuộn **cùng nguồn với Tab**: `ScrollIntent::KeyboardFocus(danh sách)`, nên
 /// `widgets::scroll::apply_request` đưa hàng hoạt động (`list::active_row`) vào khung ở khung kế; danh sách không tự cuộn.
-/// Trả thông điệp phát ra.
+/// Trả thông điệp phát ra. Danh sách ảo đi qua cùng đường với nguồn hàng khác ([`with_rows`]).
 fn list_navigate<Msg: Clone>(
     env: &mut Env<'_, Msg>,
     node: &InputNode<Msg>,
     key: ListKey,
 ) -> Vec<Msg> {
-    let index = env.index;
-    let Some(at) = index.position(&node.id) else {
+    let Some(step) = with_rows(env.index, node, env.runtime, ListStep::Key(key)) else {
         return Vec::new();
     };
-    let rows = index.rows(at);
-    let stored = env
-        .runtime
-        .state(&node.id)
-        .and_then(|state| state.active_item.clone());
-    let Some(active) = list::resolve_active(&rows, stored.as_ref()) else {
-        return Vec::new();
-    };
-    let outcome = list::respond(&rows, active, key);
-    if let Some(row) = rows.facts(outcome.active) {
-        env.runtime.set_active_item(&node.id, Some(row.key.clone()));
-    }
+    set_active_row(env.runtime, &node.id, Some((step.at, step.key)));
     env.runtime
         .scroll_intent(ScrollIntent::KeyboardFocus(node.id.clone()));
     env.host.request_redraw();
-    outcome.messages
+    step.messages
+}
+
+/// Việc hỏi các hàng của một danh sách.
+#[derive(Debug, Clone, Copy)]
+enum ListStep {
+    /// Hàng hoạt động hiện tại.
+    Active,
+    /// Một phím trên hàng hoạt động.
+    Key(ListKey),
+}
+
+/// Hàng hoạt động sau một [`ListStep`], và thông điệp phát ra.
+struct ListOutcome<Msg> {
+    at: usize,
+    key: WidgetKey,
+    messages: Vec<Msg>,
+}
+
+/// Làm `step` trên các hàng của danh sách `node`, bắt đầu từ hàng hoạt động đã lưu (`list::resolve_active`). Chỗ duy nhất
+/// chọn nguồn hàng: các hàng là node của chỉ mục (`ListView`), hay closure của danh sách ảo (kể cả hàng không có node; số lời
+/// gọi được cộng vào runtime). `None` khi danh sách rỗng.
+fn with_rows<Msg: Clone>(
+    index: &InputIndex<Msg>,
+    node: &InputNode<Msg>,
+    runtime: &mut UiRuntime,
+    step: ListStep,
+) -> Option<ListOutcome<Msg>> {
+    fn run<Msg: Clone>(
+        rows: &impl RowSource<Msg>,
+        stored: Option<&WidgetKey>,
+        step: ListStep,
+    ) -> Option<ListOutcome<Msg>> {
+        let active = list::resolve_active(rows, stored)?;
+        let (at, messages) = match step {
+            ListStep::Active => (active, Vec::new()),
+            ListStep::Key(key) => {
+                let outcome = list::respond(rows, active, key);
+                (outcome.active, outcome.messages)
+            }
+        };
+        let key = rows.key(at)?;
+        Some(ListOutcome { at, key, messages })
+    }
+
+    let stored = runtime
+        .state(&node.id)
+        .and_then(|state| state.active_item.as_ref());
+    if let Behavior::List(Some(spec)) = &node.behavior {
+        let rows = VirtualRows::new(spec, runtime.virtual_state(&node.id));
+        let outcome = run(&rows, stored, step);
+        let calls = rows.calls();
+        runtime.count_virtual_calls(calls);
+        return outcome;
+    }
+    run(&index.rows(index.position(&node.id)?), stored, step)
+}
+
+/// Ghi hàng hoạt động (chỉ số, khoá) của danh sách `id`: khoá vào `WidgetState::active_item`, và chỉ số cho danh sách ảo (hàng
+/// hoạt động của nó có thể không có node). `true` nếu khoá đổi.
+fn set_active_row(runtime: &mut UiRuntime, id: &WidgetId, row: Option<(usize, WidgetKey)>) -> bool {
+    let (at, key) = row.unzip();
+    runtime.set_virtual_active(id, at);
+    runtime.set_active_item(id, key)
 }
 
 /// Sau khi dựng chỉ mục của một khung: làm cho `WidgetState::active_item` của mọi danh sách **luôn trỏ vào một hàng đang
 /// có** (`list::resolve_active`: khoá đã lưu nếu còn, không thì mục đang chọn đầu tiên, không thì hàng đầu tiên; rỗng thì
 /// `None`). Đường ghi thứ ba (hai đường kia là thao tác của người dùng ở `press` và `list_navigate`) và là chỗ duy nhất
 /// app thay đổi hàng hoạt động gián tiếp (mục bị xoá, nhóm thu, danh sách mới). Vẽ vòng focus và cuộn-vào-khung chỉ đọc
-/// giá trị này. O(số hàng) mỗi khung.
+/// giá trị này. O(số hàng) mỗi khung; danh sách ảo: một lời gọi `key_of` khi hàng hoạt động không dời chỗ, không thì tìm khoá
+/// (`VirtualRows`).
 pub(crate) fn settle_active<Msg: Clone>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) {
-    for (at, node) in index.nodes.iter().enumerate() {
-        if !matches!(node.behavior, Behavior::List) {
+    for node in &index.nodes {
+        if !matches!(node.behavior, Behavior::List(_)) {
             continue;
         }
-        let rows = index.rows(at);
-        let stored = runtime
-            .state(&node.id)
-            .and_then(|state| state.active_item.as_ref());
-        let resolved = list::resolve_active(&rows, stored)
-            .and_then(|row| rows.facts(row))
-            .map(|row| row.key.clone());
-        runtime.set_active_item(&node.id, resolved);
+        let active = with_rows(index, node, runtime, ListStep::Active);
+        set_active_row(runtime, &node.id, active.map(|row| (row.at, row.key)));
     }
 }
 
@@ -2358,7 +2419,7 @@ pub(crate) fn scroll<Msg: Clone>(
                 Behavior::Inert
                 | Behavior::Button { .. }
                 | Behavior::Modal { .. }
-                | Behavior::List
+                | Behavior::List(_)
                 | Behavior::ListEntry(_)
                 | Behavior::TextInput { .. } => {}
             }
@@ -2580,7 +2641,7 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
             ) && is_plain(modifiers)
         }
         Behavior::TabBar(bar) => !matches!(bar.key(key, &modifiers), TabResponse::Ignored),
-        Behavior::List => list::list_key(key, &modifiers).is_some(),
+        Behavior::List(_) => list::list_key(key, &modifiers).is_some(),
         // Esc của modal là bước 1.6 (sau widget đang focus), không phải hành động riêng của nút `modal`.
         // Canvas không tự xử lý phím: phím tới nó được chuyển tiếp rồi giao cho bộ nhận qua cổng (`take_canvas_input`).
         // Ô nhập cũng vậy: mọi phím tới nó được chuyển tiếp rồi giao qua cổng (mục "Ô nhập văn bản").
@@ -2609,7 +2670,7 @@ fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
         Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
-        | Behavior::List
+        | Behavior::List(_)
         | Behavior::ListEntry(_)
         | Behavior::TabBar(_) => false,
     }
@@ -2635,7 +2696,7 @@ fn key_action<Msg: Clone>(
             scroll_key(env, node, key);
             Vec::new()
         }
-        Behavior::List => list::list_key(key, &modifiers)
+        Behavior::List(_) => list::list_key(key, &modifiers)
             .map(|list_key| list_navigate(env, node, list_key))
             .unwrap_or_default(),
         Behavior::Button { .. }
@@ -2800,7 +2861,7 @@ fn route_key_repeat<Msg: Clone>(
                     }
                     // Giữ ↑/↓/Home/End trên danh sách thì dời mục hoạt động tiếp (cùng hàm với lần nhấn); Enter, Space,
                     // ←/→ không lặp (không kích hoạt hay thu/mở lại).
-                    Behavior::List => {
+                    Behavior::List(_) => {
                         if let Some(list_key) =
                             list::list_key(key, &modifiers).filter(|k| k.moves())
                         {
@@ -2896,7 +2957,7 @@ fn ready_for_keys<Msg>(runtime: &UiRuntime, node: &InputNode<Msg>) -> bool {
         | Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
-        | Behavior::List
+        | Behavior::List(_)
         | Behavior::ListEntry(_)
         | Behavior::TabBar(_)
         | Behavior::TextInput { .. }
@@ -2920,7 +2981,7 @@ fn canvas_of<'a, Msg>(
         | Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
-        | Behavior::List
+        | Behavior::List(_)
         | Behavior::ListEntry(_)
         | Behavior::TabBar(_)
         | Behavior::TextInput { .. }
@@ -3340,7 +3401,7 @@ pub(crate) fn text_input_of<'a, Msg>(
         | Behavior::Canvas(_)
         | Behavior::Scroll
         | Behavior::TabBar(_)
-        | Behavior::List
+        | Behavior::List(_)
         | Behavior::ListEntry(_)
         | Behavior::TextArea { .. } => None,
     }
@@ -3359,7 +3420,7 @@ pub(crate) fn text_area_of<'a, Msg>(
         | Behavior::Canvas(_)
         | Behavior::Scroll
         | Behavior::TabBar(_)
-        | Behavior::List
+        | Behavior::List(_)
         | Behavior::ListEntry(_)
         | Behavior::TextInput { .. } => None,
     }
@@ -3491,7 +3552,7 @@ pub(crate) fn sync_text_values<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRun
             | Behavior::Canvas(_)
             | Behavior::Scroll
             | Behavior::TabBar(_)
-            | Behavior::List
+            | Behavior::List(_)
             | Behavior::ListEntry(_) => {}
         }
     }
