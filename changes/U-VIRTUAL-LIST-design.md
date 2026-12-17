@@ -632,3 +632,19 @@ chênh mà khoảng không chứa 0; không bước nào như vậy thì báo l�
 95 + 42 + 46 phút, tức hết ngân sách 3 giờ (mốc tính từ lần chạy đầu 10:07 UTC, nên cửa sổ đo của lần một bắt đầu sớm hơn vài phút, lúc biên
 dịch xong). 17 vòng đủ mới: 3 sạch, 7 nhiễm tải, 7 nhiễm chế độ. Gộp với r1: 32 vòng đủ, **10 sạch (cần 12)**: mọi dòng **chưa đủ dữ liệu**.
 Bisect `Flat paint` không chạy vì điều kiện (≥ 12 vòng sạch, còn ngân sách) không thỏa.
+
+**Chạy bisect (`uvlist-bisect`), ghi trước khi đo (2026-12-17).** PM yêu cầu chạy bisect trên dù phần 2 còn chưa đủ dữ liệu, vì `Flat paint` chênh
+dương qua cả ba lượt (+2,25, +2,06, +1,96 %); điều kiện "chỉ khi" ở đoạn kế hoạch không còn áp dụng. Năm bản, bench, cách ghim lõi, chờ tải, nghỉ và
+thứ tự lượt xen kẽ giữ nguyên. Đây vẫn là chẩn đoán: không đổi kết luận nào của phần 2. Các chỗ thêm hay đổi, và lý do:
+
+- **Ngân sách**: 3 giờ tính từ lần chạy đầu. Nhiều lần chạy kịch bản thì log nối tiếp; xét dừng chỉ sau mỗi lần chạy kịch bản: đủ 12 vòng sạch hay hết ngân sách.
+- **Vòng** là một cặp lượt liền nhau `A P Q R B` + `B R Q P A` (lượt chẵn rồi lượt lẻ kế nó trong cùng log). Lý do: như vậy mỗi bản chạy hai lần trong một
+  vòng, nên áp được nguyên quy tắc vòng sạch của phần 2 (kế hoạch cũ chỉ loại theo tải, trong khi 13 trên 32 vòng của phần 2 nhiễm chế độ ở tải thấp).
+  Sạch: không mẫu tải nào ≥ 1,0, và hai lần chạy cùng bản chênh p50 ≤ 3 % ở `rebuild_same` Flat và Keyed (hai ca canh mà bench này có), ở **cả năm** bản.
+  Giá trị của một bản trong vòng là trung bình hai lần chạy.
+- **Kết luận**: bước giữa hai bản kề là "chỉ ra được" khi có ≥ 12 vòng sạch, khoảng ≥ 95 % của trung vị chênh không chứa 0 và nằm trong ±2 điểm quanh trung vị.
+  Không đủ: "chưa phân giải". Bước "chiếm hầu hết" khi trung vị của nó ≥ một nửa chênh B so A. Cách tính của kế hoạch cũ (từng lượt, chỉ loại theo
+  tải) vẫn in bên cạnh để đọc.
+- **Đối chứng**: R và B cùng mã trên đường này, nên bước R→B cho biết riêng việc mã máy dời chỗ (không đổi mã của đường vẽ) gây chênh bao nhiêu. Một bước
+  không lớn hơn hẳn R→B thì không được gán cho mã nguồn của commit. Sau khi đo, mã máy (`objdump`) của năm bản được so ở các hàm của đường vẽ.
+- Biên dịch có hạn 30 phút mỗi bản, như `measure.sh`.
