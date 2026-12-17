@@ -1,0 +1,847 @@
+== bisect vòng 0
+-- A load=0.28 13:40:28
+Flat	paint	p50=3.530 ms	p95=3.591 ms
+Flat	rebuild_same	p50=16.661 ms	p95=17.484 ms
+Flat	rebuild_churn	p50=17.287 ms	p95=18.283 ms
+Keyed	paint	p50=2.441 ms	p95=2.487 ms
+Keyed	rebuild_same	p50=23.816 ms	p95=24.772 ms
+Keyed	rebuild_churn	p50=23.900 ms	p95=26.951 ms
+-- sau A load=0.39 13:40:39
+-- P load=0.28 13:41:47
+Flat	paint	p50=3.495 ms	p95=4.089 ms
+Flat	rebuild_same	p50=16.762 ms	p95=17.336 ms
+Flat	rebuild_churn	p50=17.648 ms	p95=18.795 ms
+Keyed	paint	p50=2.451 ms	p95=2.533 ms
+Keyed	rebuild_same	p50=23.870 ms	p95=27.257 ms
+Keyed	rebuild_churn	p50=24.227 ms	p95=28.679 ms
+-- sau P load=0.44 13:41:57
+-- Q load=0.29 13:42:24
+Flat	paint	p50=3.625 ms	p95=3.713 ms
+Flat	rebuild_same	p50=17.177 ms	p95=19.953 ms
+Flat	rebuild_churn	p50=17.529 ms	p95=19.052 ms
+Keyed	paint	p50=2.445 ms	p95=2.490 ms
+Keyed	rebuild_same	p50=24.103 ms	p95=26.988 ms
+Keyed	rebuild_churn	p50=24.197 ms	p95=24.550 ms
+-- sau Q load=0.40 13:42:35
+-- R load=0.29 13:42:53
+Flat	paint	p50=3.570 ms	p95=3.761 ms
+Flat	rebuild_same	p50=18.125 ms	p95=18.520 ms
+Flat	rebuild_churn	p50=17.239 ms	p95=18.276 ms
+Keyed	paint	p50=2.383 ms	p95=2.466 ms
+Keyed	rebuild_same	p50=23.899 ms	p95=24.548 ms
+Keyed	rebuild_churn	p50=24.079 ms	p95=26.506 ms
+-- sau R load=0.40 13:43:03
+-- B load=0.28 13:43:25
+Flat	paint	p50=3.405 ms	p95=3.742 ms
+Flat	rebuild_same	p50=16.730 ms	p95=17.402 ms
+Flat	rebuild_churn	p50=17.125 ms	p95=17.939 ms
+Keyed	paint	p50=2.491 ms	p95=2.505 ms
+Keyed	rebuild_same	p50=23.883 ms	p95=27.229 ms
+Keyed	rebuild_churn	p50=23.989 ms	p95=24.419 ms
+-- sau B load=0.39 13:43:36
+== bisect vòng 1
+-- B load=0.28 13:43:54
+Flat	paint	p50=3.403 ms	p95=3.583 ms
+Flat	rebuild_same	p50=16.653 ms	p95=17.027 ms
+Flat	rebuild_churn	p50=17.165 ms	p95=19.274 ms
+Keyed	paint	p50=2.504 ms	p95=3.161 ms
+Keyed	rebuild_same	p50=23.813 ms	p95=24.916 ms
+Keyed	rebuild_churn	p50=23.899 ms	p95=25.017 ms
+-- sau B load=0.39 13:44:04
+-- R load=0.27 13:44:41
+Flat	paint	p50=3.433 ms	p95=3.666 ms
+Flat	rebuild_same	p50=16.847 ms	p95=18.289 ms
+Flat	rebuild_churn	p50=17.146 ms	p95=17.715 ms
+Keyed	paint	p50=2.499 ms	p95=2.547 ms
+Keyed	rebuild_same	p50=23.906 ms	p95=24.872 ms
+Keyed	rebuild_churn	p50=24.115 ms	p95=26.191 ms
+-- sau R load=0.39 13:44:51
+-- Q load=0.28 13:45:08
+Flat	paint	p50=3.489 ms	p95=4.350 ms
+Flat	rebuild_same	p50=17.162 ms	p95=18.508 ms
+Flat	rebuild_churn	p50=17.497 ms	p95=18.726 ms
+Keyed	paint	p50=2.564 ms	p95=2.669 ms
+Keyed	rebuild_same	p50=24.029 ms	p95=24.990 ms
+Keyed	rebuild_churn	p50=24.238 ms	p95=25.265 ms
+-- sau Q load=0.39 13:45:19
+-- P load=0.28 13:45:42
+Flat	paint	p50=3.363 ms	p95=3.591 ms
+Flat	rebuild_same	p50=17.096 ms	p95=18.290 ms
+Flat	rebuild_churn	p50=17.312 ms	p95=18.179 ms
+Keyed	paint	p50=2.700 ms	p95=2.956 ms
+Keyed	rebuild_same	p50=24.671 ms	p95=29.942 ms
+Keyed	rebuild_churn	p50=23.995 ms	p95=24.797 ms
+-- sau P load=0.51 13:45:53
+-- A load=0.28 13:46:31
+Flat	paint	p50=3.325 ms	p95=3.434 ms
+Flat	rebuild_same	p50=16.640 ms	p95=20.605 ms
+Flat	rebuild_churn	p50=17.745 ms	p95=18.736 ms
+Keyed	paint	p50=2.435 ms	p95=2.551 ms
+Keyed	rebuild_same	p50=23.771 ms	p95=27.664 ms
+Keyed	rebuild_churn	p50=24.108 ms	p95=29.091 ms
+-- sau A load=0.39 13:46:41
+== bisect vòng 2
+-- A load=0.28 13:46:58
+Flat	paint	p50=3.345 ms	p95=3.525 ms
+Flat	rebuild_same	p50=16.644 ms	p95=18.218 ms
+Flat	rebuild_churn	p50=17.294 ms	p95=18.218 ms
+Keyed	paint	p50=2.573 ms	p95=2.692 ms
+Keyed	rebuild_same	p50=23.787 ms	p95=24.409 ms
+Keyed	rebuild_churn	p50=24.347 ms	p95=29.483 ms
+-- sau A load=0.39 13:47:09
+-- P load=0.28 13:47:32
+Flat	paint	p50=3.320 ms	p95=3.451 ms
+Flat	rebuild_same	p50=16.748 ms	p95=17.320 ms
+Flat	rebuild_churn	p50=17.630 ms	p95=18.780 ms
+Keyed	paint	p50=2.451 ms	p95=2.572 ms
+Keyed	rebuild_same	p50=23.844 ms	p95=24.957 ms
+Keyed	rebuild_churn	p50=24.049 ms	p95=27.168 ms
+-- sau P load=0.39 13:47:42
+-- Q load=0.28 13:47:59
+Flat	paint	p50=3.616 ms	p95=3.665 ms
+Flat	rebuild_same	p50=17.154 ms	p95=18.675 ms
+Flat	rebuild_churn	p50=17.488 ms	p95=18.123 ms
+Keyed	paint	p50=2.562 ms	p95=2.611 ms
+Keyed	rebuild_same	p50=24.087 ms	p95=24.779 ms
+Keyed	rebuild_churn	p50=24.207 ms	p95=25.404 ms
+-- sau Q load=0.39 13:48:10
+-- R load=0.28 13:48:28
+Flat	paint	p50=3.429 ms	p95=3.558 ms
+Flat	rebuild_same	p50=16.778 ms	p95=17.478 ms
+Flat	rebuild_churn	p50=17.344 ms	p95=20.051 ms
+Keyed	paint	p50=2.379 ms	p95=2.506 ms
+Keyed	rebuild_same	p50=23.786 ms	p95=24.467 ms
+Keyed	rebuild_churn	p50=23.896 ms	p95=24.348 ms
+-- sau R load=0.39 13:48:38
+-- B load=0.28 13:49:00
+Flat	paint	p50=3.565 ms	p95=4.367 ms
+Flat	rebuild_same	p50=16.679 ms	p95=19.569 ms
+Flat	rebuild_churn	p50=17.104 ms	p95=17.805 ms
+Keyed	paint	p50=2.373 ms	p95=2.531 ms
+Keyed	rebuild_same	p50=23.759 ms	p95=24.899 ms
+Keyed	rebuild_churn	p50=23.894 ms	p95=24.840 ms
+-- sau B load=0.39 13:49:10
+== bisect vòng 3
+-- B load=0.28 13:49:32
+Flat	paint	p50=3.402 ms	p95=3.584 ms
+Flat	rebuild_same	p50=16.732 ms	p95=17.423 ms
+Flat	rebuild_churn	p50=17.183 ms	p95=18.094 ms
+Keyed	paint	p50=2.370 ms	p95=2.435 ms
+Keyed	rebuild_same	p50=23.950 ms	p95=25.630 ms
+Keyed	rebuild_churn	p50=24.288 ms	p95=28.572 ms
+-- sau B load=0.44 13:49:43
+-- R load=0.27 13:50:41
+Flat	paint	p50=3.427 ms	p95=3.575 ms
+Flat	rebuild_same	p50=16.809 ms	p95=19.573 ms
+Flat	rebuild_churn	p50=17.233 ms	p95=18.048 ms
+Keyed	paint	p50=2.389 ms	p95=2.747 ms
+Keyed	rebuild_same	p50=23.808 ms	p95=24.949 ms
+Keyed	rebuild_churn	p50=24.009 ms	p95=24.366 ms
+-- sau R load=0.38 13:50:51
+-- Q load=0.28 13:51:18
+Flat	paint	p50=3.580 ms	p95=3.716 ms
+Flat	rebuild_same	p50=17.209 ms	p95=17.525 ms
+Flat	rebuild_churn	p50=17.595 ms	p95=18.780 ms
+Keyed	paint	p50=2.505 ms	p95=3.050 ms
+Keyed	rebuild_same	p50=24.164 ms	p95=24.576 ms
+Keyed	rebuild_churn	p50=24.239 ms	p95=25.140 ms
+-- sau Q load=0.62 13:51:28
+-- P load=0.29 13:52:16
+Flat	paint	p50=3.393 ms	p95=3.523 ms
+Flat	rebuild_same	p50=16.778 ms	p95=17.434 ms
+Flat	rebuild_churn	p50=17.284 ms	p95=18.017 ms
+Keyed	paint	p50=2.572 ms	p95=2.623 ms
+Keyed	rebuild_same	p50=23.856 ms	p95=24.721 ms
+Keyed	rebuild_churn	p50=23.993 ms	p95=25.649 ms
+-- sau P load=0.40 13:52:26
+-- A load=0.27 13:52:58
+Flat	paint	p50=3.508 ms	p95=4.190 ms
+Flat	rebuild_same	p50=16.667 ms	p95=17.147 ms
+Flat	rebuild_churn	p50=17.511 ms	p95=18.557 ms
+Keyed	paint	p50=2.452 ms	p95=2.542 ms
+Keyed	rebuild_same	p50=23.925 ms	p95=27.426 ms
+Keyed	rebuild_churn	p50=23.952 ms	p95=24.308 ms
+-- sau A load=0.46 13:53:08
+== bisect vòng 4
+-- A load=0.28 13:53:40
+Flat	paint	p50=3.342 ms	p95=4.114 ms
+Flat	rebuild_same	p50=16.614 ms	p95=16.926 ms
+Flat	rebuild_churn	p50=17.738 ms	p95=20.045 ms
+Keyed	paint	p50=2.538 ms	p95=2.661 ms
+Keyed	rebuild_same	p50=23.848 ms	p95=24.156 ms
+Keyed	rebuild_churn	p50=23.962 ms	p95=25.021 ms
+-- sau A load=0.39 13:53:51
+-- P load=0.28 13:54:09
+Flat	paint	p50=3.320 ms	p95=3.402 ms
+Flat	rebuild_same	p50=16.796 ms	p95=18.662 ms
+Flat	rebuild_churn	p50=17.387 ms	p95=18.149 ms
+Keyed	paint	p50=2.444 ms	p95=2.489 ms
+Keyed	rebuild_same	p50=23.825 ms	p95=27.368 ms
+Keyed	rebuild_churn	p50=23.917 ms	p95=24.368 ms
+-- sau P load=0.39 13:54:19
+-- Q load=0.28 13:54:41
+Flat	paint	p50=3.479 ms	p95=3.952 ms
+Flat	rebuild_same	p50=17.451 ms	p95=18.104 ms
+Flat	rebuild_churn	p50=17.558 ms	p95=20.281 ms
+Keyed	paint	p50=2.431 ms	p95=2.475 ms
+Keyed	rebuild_same	p50=23.987 ms	p95=24.433 ms
+Keyed	rebuild_churn	p50=24.256 ms	p95=25.846 ms
+-- sau Q load=0.39 13:54:52
+-- R load=0.28 13:55:10
+Flat	paint	p50=3.450 ms	p95=4.400 ms
+Flat	rebuild_same	p50=16.802 ms	p95=17.450 ms
+Flat	rebuild_churn	p50=17.230 ms	p95=17.955 ms
+Keyed	paint	p50=2.395 ms	p95=2.440 ms
+Keyed	rebuild_same	p50=23.897 ms	p95=26.649 ms
+Keyed	rebuild_churn	p50=23.936 ms	p95=24.356 ms
+-- sau R load=0.39 13:55:20
+-- B load=0.28 13:55:42
+Flat	paint	p50=3.391 ms	p95=3.599 ms
+Flat	rebuild_same	p50=16.700 ms	p95=17.206 ms
+Flat	rebuild_churn	p50=17.185 ms	p95=19.029 ms
+Keyed	paint	p50=2.505 ms	p95=2.555 ms
+Keyed	rebuild_same	p50=23.846 ms	p95=24.380 ms
+Keyed	rebuild_churn	p50=24.051 ms	p95=25.239 ms
+-- sau B load=0.39 13:55:52
+== bisect vòng 5
+-- B load=0.28 13:56:09
+Flat	paint	p50=3.397 ms	p95=3.499 ms
+Flat	rebuild_same	p50=16.764 ms	p95=19.848 ms
+Flat	rebuild_churn	p50=17.119 ms	p95=17.903 ms
+Keyed	paint	p50=2.375 ms	p95=2.439 ms
+Keyed	rebuild_same	p50=23.903 ms	p95=27.299 ms
+Keyed	rebuild_churn	p50=23.945 ms	p95=24.411 ms
+-- sau B load=0.39 13:56:20
+-- R load=0.28 13:56:43
+Flat	paint	p50=3.424 ms	p95=3.610 ms
+Flat	rebuild_same	p50=16.789 ms	p95=17.458 ms
+Flat	rebuild_churn	p50=17.199 ms	p95=19.859 ms
+Keyed	paint	p50=2.498 ms	p95=2.546 ms
+Keyed	rebuild_same	p50=23.947 ms	p95=24.359 ms
+Keyed	rebuild_churn	p50=24.028 ms	p95=25.112 ms
+-- sau R load=0.51 13:56:53
+-- Q load=0.28 13:57:30
+Flat	paint	p50=3.482 ms	p95=3.625 ms
+Flat	rebuild_same	p50=17.141 ms	p95=18.300 ms
+Flat	rebuild_churn	p50=17.978 ms	p95=22.023 ms
+Keyed	paint	p50=2.480 ms	p95=2.779 ms
+Keyed	rebuild_same	p50=25.057 ms	p95=31.317 ms
+Keyed	rebuild_churn	p50=24.265 ms	p95=26.704 ms
+-- sau Q load=0.39 13:57:41
+-- P load=0.28 13:57:59
+Flat	paint	p50=3.340 ms	p95=3.705 ms
+Flat	rebuild_same	p50=16.779 ms	p95=17.637 ms
+Flat	rebuild_churn	p50=17.840 ms	p95=22.321 ms
+Keyed	paint	p50=2.597 ms	p95=2.850 ms
+Keyed	rebuild_same	p50=24.510 ms	p95=30.735 ms
+Keyed	rebuild_churn	p50=24.548 ms	p95=31.952 ms
+-- sau P load=0.39 13:58:09
+-- A load=0.28 13:58:32
+Flat	paint	p50=3.326 ms	p95=3.475 ms
+Flat	rebuild_same	p50=16.690 ms	p95=18.558 ms
+Flat	rebuild_churn	p50=17.227 ms	p95=17.980 ms
+Keyed	paint	p50=2.553 ms	p95=2.626 ms
+Keyed	rebuild_same	p50=23.730 ms	p95=26.717 ms
+Keyed	rebuild_churn	p50=23.884 ms	p95=25.709 ms
+-- sau A load=0.47 13:58:42
+== bisect vòng 6
+-- A load=0.29 13:59:34
+Flat	paint	p50=3.406 ms	p95=3.586 ms
+Flat	rebuild_same	p50=16.746 ms	p95=17.307 ms
+Flat	rebuild_churn	p50=17.344 ms	p95=19.651 ms
+Keyed	paint	p50=2.563 ms	p95=2.693 ms
+Keyed	rebuild_same	p50=23.853 ms	p95=24.847 ms
+Keyed	rebuild_churn	p50=23.902 ms	p95=24.734 ms
+-- sau A load=0.40 13:59:44
+-- P load=0.29 14:00:06
+Flat	paint	p50=3.338 ms	p95=3.463 ms
+Flat	rebuild_same	p50=16.821 ms	p95=19.421 ms
+Flat	rebuild_churn	p50=17.322 ms	p95=18.039 ms
+Keyed	paint	p50=2.564 ms	p95=2.697 ms
+Keyed	rebuild_same	p50=23.973 ms	p95=27.575 ms
+Keyed	rebuild_churn	p50=24.030 ms	p95=24.830 ms
+-- sau P load=0.40 14:00:17
+-- Q load=0.28 14:00:35
+Flat	paint	p50=3.493 ms	p95=3.644 ms
+Flat	rebuild_same	p50=17.094 ms	p95=17.518 ms
+Flat	rebuild_churn	p50=17.543 ms	p95=20.171 ms
+Keyed	paint	p50=2.560 ms	p95=2.610 ms
+Keyed	rebuild_same	p50=24.121 ms	p95=26.405 ms
+Keyed	rebuild_churn	p50=24.267 ms	p95=25.510 ms
+-- sau Q load=0.39 14:00:45
+-- R load=0.28 14:01:07
+Flat	paint	p50=3.431 ms	p95=3.553 ms
+Flat	rebuild_same	p50=16.762 ms	p95=19.204 ms
+Flat	rebuild_churn	p50=17.195 ms	p95=19.642 ms
+Keyed	paint	p50=2.515 ms	p95=2.635 ms
+Keyed	rebuild_same	p50=23.839 ms	p95=24.997 ms
+Keyed	rebuild_churn	p50=23.947 ms	p95=24.587 ms
+-- sau R load=0.39 14:01:18
+-- B load=0.28 14:02:06
+Flat	paint	p50=3.562 ms	p95=3.695 ms
+Flat	rebuild_same	p50=17.851 ms	p95=18.276 ms
+Flat	rebuild_churn	p50=17.183 ms	p95=18.982 ms
+Keyed	paint	p50=2.582 ms	p95=3.169 ms
+Keyed	rebuild_same	p50=23.866 ms	p95=27.598 ms
+Keyed	rebuild_churn	p50=24.063 ms	p95=25.411 ms
+-- sau B load=0.39 14:02:16
+== bisect vòng 7
+-- B load=0.28 14:02:33
+Flat	paint	p50=3.558 ms	p95=4.275 ms
+Flat	rebuild_same	p50=16.663 ms	p95=17.201 ms
+Flat	rebuild_churn	p50=17.094 ms	p95=17.657 ms
+Keyed	paint	p50=2.486 ms	p95=2.533 ms
+Keyed	rebuild_same	p50=23.848 ms	p95=25.060 ms
+Keyed	rebuild_churn	p50=24.079 ms	p95=26.639 ms
+-- sau B load=0.39 14:02:43
+-- R load=0.28 14:03:05
+Flat	paint	p50=3.431 ms	p95=4.207 ms
+Flat	rebuild_same	p50=16.723 ms	p95=17.112 ms
+Flat	rebuild_churn	p50=17.191 ms	p95=18.413 ms
+Keyed	paint	p50=2.392 ms	p95=2.491 ms
+Keyed	rebuild_same	p50=23.894 ms	p95=26.050 ms
+Keyed	rebuild_churn	p50=24.050 ms	p95=24.649 ms
+-- sau R load=0.39 14:03:16
+-- Q load=0.28 14:03:34
+Flat	paint	p50=3.593 ms	p95=3.683 ms
+Flat	rebuild_same	p50=17.251 ms	p95=17.916 ms
+Flat	rebuild_churn	p50=17.607 ms	p95=18.083 ms
+Keyed	paint	p50=2.605 ms	p95=2.610 ms
+Keyed	rebuild_same	p50=24.377 ms	p95=28.354 ms
+Keyed	rebuild_churn	p50=24.462 ms	p95=25.054 ms
+-- sau Q load=0.39 14:03:44
+-- P load=0.28 14:04:06
+Flat	paint	p50=3.380 ms	p95=4.238 ms
+Flat	rebuild_same	p50=16.775 ms	p95=17.326 ms
+Flat	rebuild_churn	p50=17.347 ms	p95=18.904 ms
+Keyed	paint	p50=2.594 ms	p95=3.331 ms
+Keyed	rebuild_same	p50=23.879 ms	p95=25.415 ms
+Keyed	rebuild_churn	p50=23.940 ms	p95=24.703 ms
+-- sau P load=0.39 14:04:17
+-- A load=0.28 14:04:35
+Flat	paint	p50=3.539 ms	p95=3.627 ms
+Flat	rebuild_same	p50=16.641 ms	p95=17.543 ms
+Flat	rebuild_churn	p50=17.200 ms	p95=17.976 ms
+Keyed	paint	p50=2.557 ms	p95=2.645 ms
+Keyed	rebuild_same	p50=23.863 ms	p95=28.902 ms
+Keyed	rebuild_churn	p50=23.941 ms	p95=24.943 ms
+-- sau A load=0.39 14:04:45
+== bisect vòng 8
+-- A load=0.28 14:05:07
+Flat	paint	p50=3.357 ms	p95=4.036 ms
+Flat	rebuild_same	p50=16.616 ms	p95=16.860 ms
+Flat	rebuild_churn	p50=17.435 ms	p95=20.345 ms
+Keyed	paint	p50=2.440 ms	p95=2.489 ms
+Keyed	rebuild_same	p50=23.822 ms	p95=24.642 ms
+Keyed	rebuild_churn	p50=24.743 ms	p95=31.986 ms
+-- sau A load=0.39 14:05:18
+-- P load=0.28 14:06:36
+Flat	paint	p50=3.502 ms	p95=3.596 ms
+Flat	rebuild_same	p50=16.752 ms	p95=17.084 ms
+Flat	rebuild_churn	p50=17.475 ms	p95=18.391 ms
+Keyed	paint	p50=2.447 ms	p95=2.485 ms
+Keyed	rebuild_same	p50=23.883 ms	p95=27.752 ms
+Keyed	rebuild_churn	p50=24.020 ms	p95=25.771 ms
+-- sau P load=0.39 14:06:46
+-- Q load=0.28 14:07:03
+Flat	paint	p50=3.482 ms	p95=3.752 ms
+Flat	rebuild_same	p50=17.181 ms	p95=19.080 ms
+Flat	rebuild_churn	p50=17.502 ms	p95=18.035 ms
+Keyed	paint	p50=2.440 ms	p95=2.547 ms
+Keyed	rebuild_same	p50=24.114 ms	p95=25.047 ms
+Keyed	rebuild_churn	p50=24.333 ms	p95=28.271 ms
+-- sau Q load=0.39 14:07:14
+-- R load=0.28 14:07:37
+Flat	paint	p50=3.601 ms	p95=3.682 ms
+Flat	rebuild_same	p50=16.772 ms	p95=17.117 ms
+Flat	rebuild_churn	p50=17.216 ms	p95=18.087 ms
+Keyed	paint	p50=2.439 ms	p95=2.527 ms
+Keyed	rebuild_same	p50=23.886 ms	p95=26.486 ms
+Keyed	rebuild_churn	p50=23.989 ms	p95=24.791 ms
+-- sau R load=0.39 14:07:47
+-- B load=0.28 14:08:04
+Flat	paint	p50=3.395 ms	p95=3.669 ms
+Flat	rebuild_same	p50=16.655 ms	p95=16.870 ms
+Flat	rebuild_churn	p50=17.088 ms	p95=17.515 ms
+Keyed	paint	p50=2.367 ms	p95=2.404 ms
+Keyed	rebuild_same	p50=23.861 ms	p95=25.508 ms
+Keyed	rebuild_churn	p50=24.111 ms	p95=27.044 ms
+-- sau B load=0.39 14:08:14
+== bisect vòng 9
+-- B load=0.28 14:08:51
+Flat	paint	p50=3.397 ms	p95=3.519 ms
+Flat	rebuild_same	p50=16.724 ms	p95=18.507 ms
+Flat	rebuild_churn	p50=17.175 ms	p95=17.927 ms
+Keyed	paint	p50=2.375 ms	p95=2.498 ms
+Keyed	rebuild_same	p50=23.836 ms	p95=24.486 ms
+Keyed	rebuild_churn	p50=23.914 ms	p95=24.996 ms
+-- sau B load=0.39 14:09:02
+-- R load=0.28 14:09:20
+Flat	paint	p50=3.425 ms	p95=3.539 ms
+Flat	rebuild_same	p50=16.773 ms	p95=17.791 ms
+Flat	rebuild_churn	p50=17.225 ms	p95=19.486 ms
+Keyed	paint	p50=2.389 ms	p95=2.537 ms
+Keyed	rebuild_same	p50=24.031 ms	p95=25.115 ms
+Keyed	rebuild_churn	p50=24.079 ms	p95=24.734 ms
+-- sau R load=0.39 14:09:30
+-- Q load=0.28 14:09:52
+Flat	paint	p50=3.483 ms	p95=3.570 ms
+Flat	rebuild_same	p50=17.214 ms	p95=18.762 ms
+Flat	rebuild_churn	p50=17.553 ms	p95=18.578 ms
+Keyed	paint	p50=2.442 ms	p95=2.572 ms
+Keyed	rebuild_same	p50=24.112 ms	p95=24.623 ms
+Keyed	rebuild_churn	p50=24.331 ms	p95=25.204 ms
+-- sau Q load=0.39 14:10:03
+-- P load=0.28 14:10:21
+Flat	paint	p50=3.330 ms	p95=3.414 ms
+Flat	rebuild_same	p50=16.802 ms	p95=17.531 ms
+Flat	rebuild_churn	p50=17.381 ms	p95=18.653 ms
+Keyed	paint	p50=2.585 ms	p95=2.670 ms
+Keyed	rebuild_same	p50=24.282 ms	p95=25.704 ms
+Keyed	rebuild_churn	p50=23.935 ms	p95=24.606 ms
+-- sau P load=0.39 14:10:31
+-- A load=0.28 14:10:53
+Flat	paint	p50=3.322 ms	p95=3.437 ms
+Flat	rebuild_same	p50=16.648 ms	p95=17.635 ms
+Flat	rebuild_churn	p50=17.350 ms	p95=18.759 ms
+Keyed	paint	p50=2.448 ms	p95=2.494 ms
+Keyed	rebuild_same	p50=23.810 ms	p95=24.107 ms
+Keyed	rebuild_churn	p50=23.857 ms	p95=24.781 ms
+-- sau A load=0.44 14:11:03
+== bisect vòng 10
+-- A load=0.29 14:11:30
+Flat	paint	p50=3.321 ms	p95=3.356 ms
+Flat	rebuild_same	p50=16.619 ms	p95=17.485 ms
+Flat	rebuild_churn	p50=17.652 ms	p95=18.195 ms
+Keyed	paint	p50=2.495 ms	p95=2.845 ms
+Keyed	rebuild_same	p50=23.791 ms	p95=24.770 ms
+Keyed	rebuild_churn	p50=23.901 ms	p95=24.851 ms
+-- sau A load=0.40 14:11:41
+-- P load=0.28 14:11:59
+Flat	paint	p50=3.311 ms	p95=3.412 ms
+Flat	rebuild_same	p50=16.732 ms	p95=17.113 ms
+Flat	rebuild_churn	p50=17.270 ms	p95=18.222 ms
+Keyed	paint	p50=2.571 ms	p95=2.657 ms
+Keyed	rebuild_same	p50=23.830 ms	p95=27.240 ms
+Keyed	rebuild_churn	p50=23.879 ms	p95=24.847 ms
+-- sau P load=0.39 14:12:09
+-- Q load=0.28 14:12:31
+Flat	paint	p50=3.483 ms	p95=3.660 ms
+Flat	rebuild_same	p50=17.143 ms	p95=18.052 ms
+Flat	rebuild_churn	p50=17.540 ms	p95=20.347 ms
+Keyed	paint	p50=2.562 ms	p95=2.610 ms
+Keyed	rebuild_same	p50=25.125 ms	p95=29.784 ms
+Keyed	rebuild_churn	p50=24.107 ms	p95=24.814 ms
+-- sau Q load=0.39 14:12:42
+-- R load=0.29 14:14:35
+Flat	paint	p50=3.561 ms	p95=4.342 ms
+Flat	rebuild_same	p50=16.738 ms	p95=18.223 ms
+Flat	rebuild_churn	p50=17.198 ms	p95=18.010 ms
+Keyed	paint	p50=2.394 ms	p95=2.459 ms
+Keyed	rebuild_same	p50=23.792 ms	p95=24.694 ms
+Keyed	rebuild_churn	p50=23.928 ms	p95=25.327 ms
+-- sau R load=0.40 14:14:45
+-- B load=0.29 14:15:07
+Flat	paint	p50=3.400 ms	p95=3.491 ms
+Flat	rebuild_same	p50=16.631 ms	p95=16.865 ms
+Flat	rebuild_churn	p50=17.090 ms	p95=18.033 ms
+Keyed	paint	p50=2.368 ms	p95=2.415 ms
+Keyed	rebuild_same	p50=23.774 ms	p95=26.077 ms
+Keyed	rebuild_churn	p50=24.031 ms	p95=27.707 ms
+-- sau B load=0.40 14:15:17
+== bisect vòng 11
+-- B load=0.28 14:15:34
+Flat	paint	p50=3.564 ms	p95=3.723 ms
+Flat	rebuild_same	p50=16.758 ms	p95=17.787 ms
+Flat	rebuild_churn	p50=17.291 ms	p95=19.568 ms
+Keyed	paint	p50=2.507 ms	p95=2.553 ms
+Keyed	rebuild_same	p50=23.836 ms	p95=24.800 ms
+Keyed	rebuild_churn	p50=24.164 ms	p95=26.825 ms
+-- sau B load=0.47 14:15:45
+-- R load=0.29 14:16:33
+Flat	paint	p50=3.571 ms	p95=3.756 ms
+Flat	rebuild_same	p50=16.927 ms	p95=18.331 ms
+Flat	rebuild_churn	p50=17.226 ms	p95=18.161 ms
+Keyed	paint	p50=2.376 ms	p95=2.427 ms
+Keyed	rebuild_same	p50=23.881 ms	p95=24.491 ms
+Keyed	rebuild_churn	p50=24.023 ms	p95=26.998 ms
+-- sau R load=0.40 14:16:43
+-- Q load=0.28 14:17:00
+Flat	paint	p50=3.486 ms	p95=3.532 ms
+Flat	rebuild_same	p50=17.171 ms	p95=19.180 ms
+Flat	rebuild_churn	p50=17.517 ms	p95=18.043 ms
+Keyed	paint	p50=2.578 ms	p95=2.669 ms
+Keyed	rebuild_same	p50=24.106 ms	p95=25.117 ms
+Keyed	rebuild_churn	p50=24.289 ms	p95=24.851 ms
+-- sau Q load=0.39 14:17:11
+-- P load=0.28 14:17:29
+Flat	paint	p50=3.531 ms	p95=3.782 ms
+Flat	rebuild_same	p50=16.779 ms	p95=17.148 ms
+Flat	rebuild_churn	p50=17.368 ms	p95=18.231 ms
+Keyed	paint	p50=2.576 ms	p95=2.723 ms
+Keyed	rebuild_same	p50=23.943 ms	p95=24.839 ms
+Keyed	rebuild_churn	p50=24.012 ms	p95=26.617 ms
+-- sau P load=0.47 14:17:39
+-- A load=0.28 14:22:27
+Flat	paint	p50=3.364 ms	p95=3.541 ms
+Flat	rebuild_same	p50=16.619 ms	p95=16.803 ms
+Flat	rebuild_churn	p50=17.364 ms	p95=18.639 ms
+Keyed	paint	p50=2.553 ms	p95=3.052 ms
+Keyed	rebuild_same	p50=23.772 ms	p95=24.337 ms
+Keyed	rebuild_churn	p50=23.898 ms	p95=26.329 ms
+-- sau A load=0.39 14:22:37
+== bisect vòng 12
+-- A load=0.28 14:31:35
+Flat	paint	p50=3.328 ms	p95=3.563 ms
+Flat	rebuild_same	p50=16.725 ms	p95=17.357 ms
+Flat	rebuild_churn	p50=17.393 ms	p95=18.560 ms
+Keyed	paint	p50=2.558 ms	p95=2.724 ms
+Keyed	rebuild_same	p50=23.968 ms	p95=24.594 ms
+Keyed	rebuild_churn	p50=24.063 ms	p95=27.942 ms
+-- sau A load=0.39 14:31:45
+-- P load=0.28 14:32:07
+Flat	paint	p50=3.368 ms	p95=4.065 ms
+Flat	rebuild_same	p50=16.757 ms	p95=17.638 ms
+Flat	rebuild_churn	p50=17.265 ms	p95=17.949 ms
+Keyed	paint	p50=2.566 ms	p95=2.608 ms
+Keyed	rebuild_same	p50=23.806 ms	p95=24.899 ms
+Keyed	rebuild_churn	p50=23.948 ms	p95=27.873 ms
+-- sau P load=0.39 14:32:17
+-- Q load=0.28 14:32:34
+Flat	paint	p50=3.480 ms	p95=3.583 ms
+Flat	rebuild_same	p50=17.137 ms	p95=17.601 ms
+Flat	rebuild_churn	p50=17.543 ms	p95=20.806 ms
+Keyed	paint	p50=2.438 ms	p95=2.564 ms
+Keyed	rebuild_same	p50=24.051 ms	p95=24.473 ms
+Keyed	rebuild_churn	p50=24.255 ms	p95=27.129 ms
+-- sau Q load=0.39 14:32:45
+-- R load=0.28 14:33:08
+Flat	paint	p50=3.582 ms	p95=3.702 ms
+Flat	rebuild_same	p50=16.784 ms	p95=17.722 ms
+Flat	rebuild_churn	p50=17.199 ms	p95=18.192 ms
+Keyed	paint	p50=2.500 ms	p95=2.535 ms
+Keyed	rebuild_same	p50=23.933 ms	p95=27.749 ms
+Keyed	rebuild_churn	p50=24.035 ms	p95=25.206 ms
+-- sau R load=0.39 14:33:18
+-- B load=0.28 14:33:35
+Flat	paint	p50=3.403 ms	p95=3.493 ms
+Flat	rebuild_same	p50=16.712 ms	p95=17.550 ms
+Flat	rebuild_churn	p50=17.130 ms	p95=17.855 ms
+Keyed	paint	p50=2.365 ms	p95=2.487 ms
+Keyed	rebuild_same	p50=23.796 ms	p95=24.415 ms
+Keyed	rebuild_churn	p50=24.008 ms	p95=27.835 ms
+-- sau B load=0.46 14:33:46
+== bisect vòng 13
+-- B load=0.28 14:34:19
+Flat	paint	p50=3.404 ms	p95=3.587 ms
+Flat	rebuild_same	p50=16.691 ms	p95=17.457 ms
+Flat	rebuild_churn	p50=17.081 ms	p95=17.581 ms
+Keyed	paint	p50=2.368 ms	p95=2.454 ms
+Keyed	rebuild_same	p50=23.858 ms	p95=24.412 ms
+Keyed	rebuild_churn	p50=23.990 ms	p95=25.137 ms
+-- sau B load=0.39 14:34:29
+-- R load=0.28 14:34:46
+Flat	paint	p50=3.582 ms	p95=3.695 ms
+Flat	rebuild_same	p50=16.753 ms	p95=17.260 ms
+Flat	rebuild_churn	p50=17.218 ms	p95=18.008 ms
+Keyed	paint	p50=2.385 ms	p95=2.432 ms
+Keyed	rebuild_same	p50=23.892 ms	p95=24.406 ms
+Keyed	rebuild_churn	p50=23.985 ms	p95=25.177 ms
+-- sau R load=0.39 14:34:56
+-- Q load=0.28 14:35:18
+Flat	paint	p50=3.482 ms	p95=4.000 ms
+Flat	rebuild_same	p50=17.117 ms	p95=18.471 ms
+Flat	rebuild_churn	p50=17.470 ms	p95=18.144 ms
+Keyed	paint	p50=2.556 ms	p95=2.599 ms
+Keyed	rebuild_same	p50=24.016 ms	p95=24.855 ms
+Keyed	rebuild_churn	p50=24.129 ms	p95=24.521 ms
+-- sau Q load=0.39 14:35:29
+-- P load=0.28 14:35:47
+Flat	paint	p50=3.520 ms	p95=3.592 ms
+Flat	rebuild_same	p50=16.737 ms	p95=18.570 ms
+Flat	rebuild_churn	p50=17.606 ms	p95=18.430 ms
+Keyed	paint	p50=2.460 ms	p95=2.544 ms
+Keyed	rebuild_same	p50=23.831 ms	p95=24.607 ms
+Keyed	rebuild_churn	p50=24.081 ms	p95=24.958 ms
+-- sau P load=0.39 14:35:57
+-- A load=0.27 14:36:34
+Flat	paint	p50=3.345 ms	p95=3.567 ms
+Flat	rebuild_same	p50=16.594 ms	p95=17.285 ms
+Flat	rebuild_churn	p50=17.165 ms	p95=18.218 ms
+Keyed	paint	p50=2.558 ms	p95=2.680 ms
+Keyed	rebuild_same	p50=23.819 ms	p95=26.284 ms
+Keyed	rebuild_churn	p50=23.800 ms	p95=24.229 ms
+-- sau A load=0.39 14:36:44
+== bisect vòng 14
+-- A load=0.28 14:37:02
+Flat	paint	p50=3.352 ms	p95=4.070 ms
+Flat	rebuild_same	p50=16.584 ms	p95=16.954 ms
+Flat	rebuild_churn	p50=17.219 ms	p95=18.083 ms
+Keyed	paint	p50=2.433 ms	p95=2.476 ms
+Keyed	rebuild_same	p50=23.757 ms	p95=27.690 ms
+Keyed	rebuild_churn	p50=23.792 ms	p95=25.206 ms
+-- sau A load=0.39 14:37:12
+-- P load=0.28 14:37:34
+Flat	paint	p50=3.545 ms	p95=3.672 ms
+Flat	rebuild_same	p50=16.696 ms	p95=17.027 ms
+Flat	rebuild_churn	p50=17.348 ms	p95=20.488 ms
+Keyed	paint	p50=2.564 ms	p95=2.691 ms
+Keyed	rebuild_same	p50=23.828 ms	p95=25.005 ms
+Keyed	rebuild_churn	p50=24.008 ms	p95=24.835 ms
+-- sau P load=0.39 14:37:44
+-- Q load=0.28 14:38:01
+Flat	paint	p50=3.477 ms	p95=3.609 ms
+Flat	rebuild_same	p50=17.133 ms	p95=18.066 ms
+Flat	rebuild_churn	p50=17.483 ms	p95=18.148 ms
+Keyed	paint	p50=2.564 ms	p95=2.645 ms
+Keyed	rebuild_same	p50=24.109 ms	p95=26.368 ms
+Keyed	rebuild_churn	p50=24.212 ms	p95=25.089 ms
+-- sau Q load=0.39 14:38:12
+-- R load=0.28 14:38:30
+Flat	paint	p50=3.432 ms	p95=3.616 ms
+Flat	rebuild_same	p50=16.737 ms	p95=17.765 ms
+Flat	rebuild_churn	p50=17.190 ms	p95=18.067 ms
+Keyed	paint	p50=2.488 ms	p95=2.577 ms
+Keyed	rebuild_same	p50=23.905 ms	p95=24.242 ms
+Keyed	rebuild_churn	p50=24.026 ms	p95=26.827 ms
+-- sau R load=0.39 14:38:40
+-- B load=0.28 14:39:02
+Flat	paint	p50=3.398 ms	p95=3.564 ms
+Flat	rebuild_same	p50=16.705 ms	p95=17.536 ms
+Flat	rebuild_churn	p50=17.086 ms	p95=17.526 ms
+Keyed	paint	p50=2.367 ms	p95=2.478 ms
+Keyed	rebuild_same	p50=23.884 ms	p95=25.934 ms
+Keyed	rebuild_churn	p50=24.091 ms	p95=25.167 ms
+-- sau B load=0.39 14:39:12
+== bisect vòng 15
+-- B load=0.28 14:39:34
+Flat	paint	p50=3.397 ms	p95=3.478 ms
+Flat	rebuild_same	p50=16.687 ms	p95=17.100 ms
+Flat	rebuild_churn	p50=17.145 ms	p95=20.102 ms
+Keyed	paint	p50=2.385 ms	p95=2.504 ms
+Keyed	rebuild_same	p50=23.901 ms	p95=25.218 ms
+Keyed	rebuild_churn	p50=24.109 ms	p95=24.892 ms
+-- sau B load=0.44 14:39:45
+-- R load=0.29 14:40:13
+Flat	paint	p50=3.489 ms	p95=3.751 ms
+Flat	rebuild_same	p50=16.808 ms	p95=17.759 ms
+Flat	rebuild_churn	p50=17.275 ms	p95=19.694 ms
+Keyed	paint	p50=2.392 ms	p95=2.526 ms
+Keyed	rebuild_same	p50=23.820 ms	p95=24.636 ms
+Keyed	rebuild_churn	p50=23.970 ms	p95=24.963 ms
+-- sau R load=0.40 14:40:23
+-- Q load=0.28 14:40:40
+Flat	paint	p50=3.653 ms	p95=3.748 ms
+Flat	rebuild_same	p50=17.138 ms	p95=18.871 ms
+Flat	rebuild_churn	p50=17.558 ms	p95=18.701 ms
+Keyed	paint	p50=2.570 ms	p95=2.701 ms
+Keyed	rebuild_same	p50=24.068 ms	p95=27.116 ms
+Keyed	rebuild_churn	p50=24.201 ms	p95=25.070 ms
+-- sau Q load=0.47 14:40:51
+-- P load=0.29 14:41:24
+Flat	paint	p50=3.528 ms	p95=3.654 ms
+Flat	rebuild_same	p50=16.798 ms	p95=18.126 ms
+Flat	rebuild_churn	p50=17.327 ms	p95=17.952 ms
+Keyed	paint	p50=2.566 ms	p95=2.602 ms
+Keyed	rebuild_same	p50=23.854 ms	p95=24.738 ms
+Keyed	rebuild_churn	p50=23.951 ms	p95=25.068 ms
+-- sau P load=0.40 14:41:34
+-- A load=0.28 14:41:51
+Flat	paint	p50=3.496 ms	p95=3.624 ms
+Flat	rebuild_same	p50=16.643 ms	p95=17.790 ms
+Flat	rebuild_churn	p50=17.339 ms	p95=18.650 ms
+Keyed	paint	p50=2.433 ms	p95=2.525 ms
+Keyed	rebuild_same	p50=23.737 ms	p95=24.457 ms
+Keyed	rebuild_churn	p50=23.848 ms	p95=24.814 ms
+-- sau A load=0.39 14:42:01
+== bisect vòng 16
+-- A load=0.28 14:42:23
+Flat	paint	p50=3.340 ms	p95=3.535 ms
+Flat	rebuild_same	p50=16.596 ms	p95=17.011 ms
+Flat	rebuild_churn	p50=17.270 ms	p95=18.056 ms
+Keyed	paint	p50=2.434 ms	p95=2.540 ms
+Keyed	rebuild_same	p50=23.672 ms	p95=24.119 ms
+Keyed	rebuild_churn	p50=23.839 ms	p95=25.006 ms
+-- sau A load=0.47 14:42:34
+-- P load=0.28 14:43:02
+Flat	paint	p50=3.522 ms	p95=3.572 ms
+Flat	rebuild_same	p50=16.765 ms	p95=18.154 ms
+Flat	rebuild_churn	p50=17.422 ms	p95=18.080 ms
+Keyed	paint	p50=2.484 ms	p95=3.066 ms
+Keyed	rebuild_same	p50=23.736 ms	p95=24.836 ms
+Keyed	rebuild_churn	p50=24.016 ms	p95=25.005 ms
+-- sau P load=0.39 14:43:12
+-- Q load=0.28 14:43:34
+Flat	paint	p50=3.628 ms	p95=3.847 ms
+Flat	rebuild_same	p50=17.133 ms	p95=17.653 ms
+Flat	rebuild_churn	p50=17.479 ms	p95=18.171 ms
+Keyed	paint	p50=2.613 ms	p95=3.235 ms
+Keyed	rebuild_same	p50=24.026 ms	p95=24.647 ms
+Keyed	rebuild_churn	p50=24.231 ms	p95=25.890 ms
+-- sau Q load=0.39 14:43:45
+-- R load=0.28 14:44:03
+Flat	paint	p50=3.427 ms	p95=3.592 ms
+Flat	rebuild_same	p50=16.786 ms	p95=18.356 ms
+Flat	rebuild_churn	p50=17.195 ms	p95=17.944 ms
+Keyed	paint	p50=2.391 ms	p95=2.704 ms
+Keyed	rebuild_same	p50=23.883 ms	p95=24.902 ms
+Keyed	rebuild_churn	p50=23.917 ms	p95=25.213 ms
+-- sau R load=0.39 14:44:13
+-- B load=0.28 14:44:35
+Flat	paint	p50=3.564 ms	p95=3.695 ms
+Flat	rebuild_same	p50=16.653 ms	p95=17.017 ms
+Flat	rebuild_churn	p50=17.112 ms	p95=17.884 ms
+Keyed	paint	p50=2.363 ms	p95=2.461 ms
+Keyed	rebuild_same	p50=23.779 ms	p95=24.509 ms
+Keyed	rebuild_churn	p50=24.071 ms	p95=25.603 ms
+-- sau B load=0.37 14:44:45
+== bisect vòng 17
+-- B load=0.29 14:45:02
+Flat	paint	p50=3.526 ms	p95=4.218 ms
+Flat	rebuild_same	p50=16.686 ms	p95=17.968 ms
+Flat	rebuild_churn	p50=17.089 ms	p95=17.489 ms
+Keyed	paint	p50=2.365 ms	p95=2.493 ms
+Keyed	rebuild_same	p50=23.848 ms	p95=26.408 ms
+Keyed	rebuild_churn	p50=24.028 ms	p95=24.454 ms
+-- sau B load=0.40 14:45:13
+-- R load=0.28 14:45:46
+Flat	paint	p50=3.425 ms	p95=3.543 ms
+Flat	rebuild_same	p50=16.813 ms	p95=17.619 ms
+Flat	rebuild_churn	p50=17.262 ms	p95=19.309 ms
+Keyed	paint	p50=2.515 ms	p95=2.655 ms
+Keyed	rebuild_same	p50=23.880 ms	p95=24.393 ms
+Keyed	rebuild_churn	p50=24.111 ms	p95=26.187 ms
+-- sau R load=0.39 14:45:56
+-- Q load=0.28 14:46:18
+Flat	paint	p50=3.662 ms	p95=4.002 ms
+Flat	rebuild_same	p50=17.129 ms	p95=17.664 ms
+Flat	rebuild_churn	p50=17.506 ms	p95=17.900 ms
+Keyed	paint	p50=2.567 ms	p95=2.638 ms
+Keyed	rebuild_same	p50=24.077 ms	p95=27.606 ms
+Keyed	rebuild_churn	p50=24.234 ms	p95=24.651 ms
+-- sau Q load=0.39 14:46:28
+-- P load=0.28 14:46:45
+Flat	paint	p50=3.380 ms	p95=3.519 ms
+Flat	rebuild_same	p50=16.826 ms	p95=18.751 ms
+Flat	rebuild_churn	p50=17.350 ms	p95=18.360 ms
+Keyed	paint	p50=2.566 ms	p95=2.669 ms
+Keyed	rebuild_same	p50=23.843 ms	p95=24.311 ms
+Keyed	rebuild_churn	p50=24.032 ms	p95=27.528 ms
+-- sau P load=0.39 14:46:56
+-- A load=0.28 14:47:19
+Flat	paint	p50=3.521 ms	p95=3.992 ms
+Flat	rebuild_same	p50=16.621 ms	p95=16.971 ms
+Flat	rebuild_churn	p50=17.267 ms	p95=18.191 ms
+Keyed	paint	p50=2.439 ms	p95=2.530 ms
+Keyed	rebuild_same	p50=23.819 ms	p95=26.412 ms
+Keyed	rebuild_churn	p50=23.892 ms	p95=24.377 ms
+-- sau A load=0.39 14:47:29
+== bisect vòng 18
+-- A load=0.28 14:48:16
+Flat	paint	p50=3.458 ms	p95=4.379 ms
+Flat	rebuild_same	p50=16.606 ms	p95=17.498 ms
+Flat	rebuild_churn	p50=17.165 ms	p95=18.153 ms
+Keyed	paint	p50=2.561 ms	p95=2.648 ms
+Keyed	rebuild_same	p50=23.710 ms	p95=24.302 ms
+Keyed	rebuild_churn	p50=23.804 ms	p95=24.611 ms
+-- sau A load=0.39 14:48:27
+-- P load=0.28 14:48:50
+Flat	paint	p50=3.537 ms	p95=3.667 ms
+Flat	rebuild_same	p50=16.791 ms	p95=18.157 ms
+Flat	rebuild_churn	p50=17.285 ms	p95=18.031 ms
+Keyed	paint	p50=2.586 ms	p95=2.820 ms
+Keyed	rebuild_same	p50=23.935 ms	p95=27.796 ms
+Keyed	rebuild_churn	p50=23.894 ms	p95=24.727 ms
+-- sau P load=0.39 14:49:00
+-- Q load=0.28 14:49:17
+Flat	paint	p50=3.599 ms	p95=4.233 ms
+Flat	rebuild_same	p50=17.104 ms	p95=17.635 ms
+Flat	rebuild_churn	p50=17.513 ms	p95=18.398 ms
+Keyed	paint	p50=2.431 ms	p95=2.478 ms
+Keyed	rebuild_same	p50=24.139 ms	p95=24.945 ms
+Keyed	rebuild_churn	p50=24.298 ms	p95=27.563 ms
+-- sau Q load=0.39 14:49:27
+-- R load=0.28 14:49:49
+Flat	paint	p50=3.434 ms	p95=3.684 ms
+Flat	rebuild_same	p50=16.746 ms	p95=17.646 ms
+Flat	rebuild_churn	p50=17.228 ms	p95=17.921 ms
+Keyed	paint	p50=2.396 ms	p95=2.510 ms
+Keyed	rebuild_same	p50=23.877 ms	p95=24.994 ms
+Keyed	rebuild_churn	p50=24.013 ms	p95=24.945 ms
+-- sau R load=0.39 14:50:00
+-- B load=0.28 14:50:18
+Flat	paint	p50=3.408 ms	p95=3.635 ms
+Flat	rebuild_same	p50=16.661 ms	p95=16.977 ms
+Flat	rebuild_churn	p50=17.169 ms	p95=18.024 ms
+Keyed	paint	p50=2.505 ms	p95=2.580 ms
+Keyed	rebuild_same	p50=23.876 ms	p95=24.751 ms
+Keyed	rebuild_churn	p50=24.058 ms	p95=27.878 ms
+-- sau B load=0.39 14:50:28
+== bisect vòng 19
+-- B load=0.28 14:50:50
+Flat	paint	p50=3.400 ms	p95=3.515 ms
+Flat	rebuild_same	p50=16.655 ms	p95=17.298 ms
+Flat	rebuild_churn	p50=17.056 ms	p95=17.798 ms
+Keyed	paint	p50=2.362 ms	p95=2.411 ms
+Keyed	rebuild_same	p50=23.881 ms	p95=25.052 ms
+Keyed	rebuild_churn	p50=24.004 ms	p95=25.077 ms
+-- sau B load=0.51 14:51:00
+-- R load=0.28 14:51:37
+Flat	paint	p50=3.434 ms	p95=3.566 ms
+Flat	rebuild_same	p50=16.800 ms	p95=19.510 ms
+Flat	rebuild_churn	p50=17.164 ms	p95=17.616 ms
+Keyed	paint	p50=2.375 ms	p95=2.414 ms
+Keyed	rebuild_same	p50=23.878 ms	p95=25.256 ms
+Keyed	rebuild_churn	p50=23.931 ms	p95=27.125 ms
+-- sau R load=0.39 14:51:48
+-- Q load=0.28 14:52:06
+Flat	paint	p50=3.487 ms	p95=3.671 ms
+Flat	rebuild_same	p50=17.109 ms	p95=17.888 ms
+Flat	rebuild_churn	p50=17.620 ms	p95=20.593 ms
+Keyed	paint	p50=2.429 ms	p95=2.492 ms
+Keyed	rebuild_same	p50=24.071 ms	p95=25.389 ms
+Keyed	rebuild_churn	p50=24.243 ms	p95=25.008 ms
+-- sau Q load=0.39 14:52:16
+-- P load=0.28 14:52:38
+Flat	paint	p50=3.327 ms	p95=3.437 ms
+Flat	rebuild_same	p50=16.743 ms	p95=18.769 ms
+Flat	rebuild_churn	p50=17.359 ms	p95=18.048 ms
+Keyed	paint	p50=2.453 ms	p95=2.527 ms
+Keyed	rebuild_same	p50=23.932 ms	p95=25.299 ms
+Keyed	rebuild_churn	p50=23.989 ms	p95=28.121 ms
+-- sau P load=0.39 14:52:49
+-- A load=0.28 14:53:07
+Flat	paint	p50=3.522 ms	p95=3.578 ms
+Flat	rebuild_same	p50=16.620 ms	p95=17.366 ms
+Flat	rebuild_churn	p50=17.479 ms	p95=18.697 ms
+Keyed	paint	p50=2.435 ms	p95=2.504 ms
+Keyed	rebuild_same	p50=23.738 ms	p95=24.978 ms
+Keyed	rebuild_churn	p50=23.896 ms	p95=24.325 ms
+-- sau A load=0.39 14:53:17
+== bisect vòng 20
+-- A load=0.28 14:53:39
+Flat	paint	p50=3.426 ms	p95=4.178 ms
+Flat	rebuild_same	p50=17.651 ms	p95=26.944 ms
+Flat	rebuild_churn	p50=26.911 ms	p95=28.309 ms
+Keyed	paint	p50=4.351 ms	p95=4.744 ms
+Keyed	rebuild_same	p50=38.302 ms	p95=39.602 ms
+Keyed	rebuild_churn	p50=37.050 ms	p95=38.604 ms
+-- sau A load=1.74 14:53:54
+-- P load=0.29 14:57:57
+Flat	paint	p50=3.344 ms	p95=3.417 ms
+Flat	rebuild_same	p50=16.993 ms	p95=17.300 ms
+Flat	rebuild_churn	p50=17.369 ms	p95=17.903 ms
+Keyed	paint	p50=2.871 ms	p95=3.370 ms
+Keyed	rebuild_same	p50=24.161 ms	p95=24.847 ms
+Keyed	rebuild_churn	p50=24.190 ms	p95=25.061 ms
+-- sau P load=0.40 14:58:08
+-- Q load=0.29 15:01:21
+Flat	paint	p50=3.619 ms	p95=3.806 ms
+Flat	rebuild_same	p50=17.122 ms	p95=17.525 ms
+Flat	rebuild_churn	p50=17.597 ms	p95=20.477 ms
+Keyed	paint	p50=2.433 ms	p95=2.503 ms
+Keyed	rebuild_same	p50=24.062 ms	p95=24.652 ms
+Keyed	rebuild_churn	p50=24.348 ms	p95=25.484 ms
+-- sau Q load=0.40 15:01:32
+-- hết giờ trước R của vòng 20
+== bisect hết đo: 20 vòng
