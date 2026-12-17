@@ -50,6 +50,8 @@
 //!   đề của nó). Nó không bao giờ được gọi để tìm một khoá.
 //! - Khoá phải khác nhau trong cả danh sách. Khoá trùng chỉ bị phát hiện giữa các hàng được dựng (`ListView` phát hiện trong
 //!   cả danh sách): khi đó danh sách giữ khung tốt gần nhất, không cuộn vào vùng có khoá trùng, và lỗi nằm ở `last_error`.
+//! - [`VirtualList::first_selected`] phải là hàng đầu tiên mà `row` trả với `selected(true)`. Lệch với các hàng được dựng thì
+//!   bản debug panic; bản release không kiểm, mục hoạt động bắt đầu ở chỉ số đã cho.
 //!
 //! # Mục hoạt động khi dữ liệu đổi
 //!
