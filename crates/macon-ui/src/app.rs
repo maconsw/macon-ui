@@ -540,17 +540,13 @@ struct Lives {
 }
 
 impl Lives {
-    /// Nhận luôn các danh sách của `report`, không sao chép từng id.
-    fn of(report: ReconcileReport) -> Self {
-        let ReconcileReport {
-            added: mut fresh,
-            removed: mut gone,
-            reset,
-            ..
-        } = report;
-        fresh.extend(reset.iter().cloned());
-        gone.extend(reset);
-        Self { gone, fresh }
+    fn of(report: &ReconcileReport) -> Self {
+        let added = report.added.iter().chain(&report.reset);
+        let removed = report.removed.iter().chain(&report.reset);
+        Self {
+            gone: removed.cloned().collect(),
+            fresh: added.cloned().collect(),
+        }
     }
 }
 
@@ -584,7 +580,7 @@ fn apply_tree<Msg>(
     stats.nodes_reconciled += tree.widgets().len() as u64;
     stats.nodes_classified += runtime.classified();
     stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
-    Lives::of(report)
+    Lives::of(&report)
 }
 
 /// Dựng hàng của `windows` vào `tree` rồi phân giải nó; không đổi gì khác ngoài bộ đếm lời gọi closure.
@@ -1921,7 +1917,7 @@ where
             &mut self.input,
             FrameDelta {
                 painted: &self.frames,
-                lives: Lives::of(report),
+                lives: Lives::of(&report),
             },
             &mut self.stats,
             host,
