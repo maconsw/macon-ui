@@ -349,12 +349,7 @@ fn paint_into<'p, Msg>(
             if input.window_focused && input.focused == Some(&node.id) && !ctx.style.disabled {
                 // Danh sách: vòng focus quanh **hàng hoạt động** (`list::active_row`), không quanh cả danh sách.
                 let found = match element.kind() {
-                    ElementKind::List => list_ring(
-                        &painter,
-                        layout,
-                        node,
-                        state.and_then(|s| s.active_item.as_ref()),
-                    ),
+                    ElementKind::List => list_ring(&painter, layout, node, runtime),
                     _ => focus_ring(&painter, &ctx, element, parent_clip(nodes, node)),
                 };
                 if let Some(found) = found {
@@ -446,25 +441,25 @@ fn focus_ring<Msg>(
     })
 }
 
-/// Vòng focus của danh sách: viền `focus_ring_width` màu `focus_ring` **bên trong** hàng hoạt động (`active` là
-/// `WidgetState::active_item` đã chốt; hộp là `list::ring_box`, cũng là hộp mà cuộn-vào-khung đưa vào khung), cắt theo clip
-/// của chính hàng. `None` nếu không có hàng hoạt động hoặc vòng nằm ngoài clip.
+/// Vòng focus của danh sách: viền `focus_ring_width` màu `focus_ring` **bên trong** hàng hoạt động
+/// (`WidgetState::active_item` đã chốt; hộp là `list::ring_box`, cũng là hộp mà cuộn-vào-khung đưa vào khung), cắt theo clip
+/// của danh sách (cũng là clip của hàng). `None` nếu không có hàng hoạt động hoặc vòng nằm ngoài clip.
 fn list_ring(
     painter: &Painter<'_>,
     layout: &LayoutTree,
     list_node: &LayoutNode,
-    active: Option<&crate::id::Key>,
+    runtime: &UiRuntime,
 ) -> Option<FocusRing> {
     let theme = painter.theme;
-    let row = list::active_row(layout, list_node, active)?;
-    let rect = list::ring_box(row.rect);
-    if !has_area(rect) || row.clip.is_some_and(|clip| !overlaps(rect, clip)) {
+    let rect = list::ring_box(list::active_row(layout, list_node, runtime)?);
+    let clip = list_node.clip;
+    if !has_area(rect) || clip.is_some_and(|clip| !overlaps(rect, clip)) {
         return None;
     }
     Some(FocusRing {
         rect: RectPrimitive::new(rect, Color::new(0.0, 0.0, 0.0, 0.0))
             .bordered(focus_ring_width(theme), theme.colors.focus_ring),
-        clip: row.clip,
+        clip,
     })
 }
 

@@ -325,7 +325,7 @@ use crate::themes::Theme;
 use crate::widget_state::canvas::{ClickStep, ClickTimers, CountOn, Life};
 use crate::widget_state::scroll::ScrollIntent;
 use crate::widgets::canvas::{Canvas, CanvasEvent, EventCtx, ime_area_absolute, translate};
-use crate::widgets::list::{self, Candidate, EntryFacts, ListKey};
+use crate::widgets::list::{self, EntryFacts, ListKey, RowSource};
 use crate::widgets::tabs::{TabBar, TabFrame, TabFrames, TabHit, TabResponse, TabTarget};
 use crate::widgets::text_area::{self, AreaFrames, AreaSpec, TextArea};
 use crate::widgets::text_input::{
@@ -778,14 +778,14 @@ impl<Msg> InputIndex<Msg> {
     }
 
     /// Các hàng của danh sách ở chỉ số `list` (con trực tiếp là hàng), theo thứ tự cây.
-    fn rows(&self, list: usize) -> Vec<(&InputNode<Msg>, &EntryFacts<Msg>)> {
+    fn rows(&self, list: usize) -> Vec<&EntryFacts<Msg>> {
         let end = self.nodes[list].end;
         self.nodes[list + 1..end]
             .iter()
             .filter(|node| node.parent == Some(list))
             .filter_map(|node| {
                 if let Behavior::ListEntry(facts) = &node.behavior {
-                    Some((node, &**facts))
+                    Some(&**facts)
                 } else {
                     None
                 }
@@ -2166,17 +2166,15 @@ fn list_navigate<Msg: Clone>(
         return Vec::new();
     };
     let rows = index.rows(at);
-    let facts: Vec<&EntryFacts<Msg>> = rows.iter().map(|(_, facts)| *facts).collect();
-    let candidates: Vec<Candidate<'_>> = facts.iter().map(|facts| facts.candidate()).collect();
     let stored = env
         .runtime
         .state(&node.id)
         .and_then(|state| state.active_item.clone());
-    let Some(active) = list::resolve_active(&candidates, stored.as_ref()) else {
+    let Some(active) = list::resolve_active(&rows, stored.as_ref()) else {
         return Vec::new();
     };
-    let outcome = list::respond(&facts, active, key);
-    if let Some(row) = facts.get(outcome.active) {
+    let outcome = list::respond(&rows, active, key);
+    if let Some(row) = rows.facts(outcome.active) {
         env.runtime.set_active_item(&node.id, Some(row.key.clone()));
     }
     env.runtime
@@ -2190,19 +2188,18 @@ fn list_navigate<Msg: Clone>(
 /// `None`). Đường ghi thứ ba (hai đường kia là thao tác của người dùng ở `press` và `list_navigate`) và là chỗ duy nhất
 /// app thay đổi hàng hoạt động gián tiếp (mục bị xoá, nhóm thu, danh sách mới). Vẽ vòng focus và cuộn-vào-khung chỉ đọc
 /// giá trị này. O(số hàng) mỗi khung.
-pub(crate) fn settle_active<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) {
+pub(crate) fn settle_active<Msg: Clone>(index: &InputIndex<Msg>, runtime: &mut UiRuntime) {
     for (at, node) in index.nodes.iter().enumerate() {
         if !matches!(node.behavior, Behavior::List) {
             continue;
         }
         let rows = index.rows(at);
-        let candidates: Vec<Candidate<'_>> =
-            rows.iter().map(|(_, facts)| facts.candidate()).collect();
         let stored = runtime
             .state(&node.id)
             .and_then(|state| state.active_item.as_ref());
-        let resolved =
-            list::resolve_active(&candidates, stored).map(|row| candidates[row].key.clone());
+        let resolved = list::resolve_active(&rows, stored)
+            .and_then(|row| rows.facts(row))
+            .map(|row| row.key.clone());
         runtime.set_active_item(&node.id, resolved);
     }
 }

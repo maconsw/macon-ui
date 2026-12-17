@@ -139,9 +139,8 @@ pub(crate) fn apply_request(
     let mut rect = if runtime.focused() == Some(&target) {
         // Danh sách: hộp là hàng hoạt động (cùng hàm với vòng focus đã vẽ, `list::active_row`/`ring_box`), không phải cả
         // danh sách (cao hàng nghìn dp).
-        let active = runtime.state(&target).and_then(|s| s.active_item.as_ref());
-        match list::active_row(layout, node, active) {
-            Some(row) => list::ring_box(row.rect),
+        match list::active_row(layout, node, runtime) {
+            Some(row) => list::ring_box(row),
             None => focus_ring_box(node.rect, theme, scale),
         }
     } else {

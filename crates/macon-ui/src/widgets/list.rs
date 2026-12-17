@@ -86,6 +86,7 @@
 //! `Element::disabled(true)` trên node `list` đặt vô hiệu cho **mọi hàng** (xem `Element::disabled`): không focus, không
 //! hover, không nhấn, vẽ mờ.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
@@ -103,6 +104,7 @@ use crate::layouts::{
     FixedAdvanceMeasure, LINE_HEIGHT_FACTOR, LayoutNode, LayoutTree, Length, TextMeasure,
 };
 use crate::painter::{NodeCtx, Painter, has_area, scale_alpha, visible};
+use crate::runtime::UiRuntime;
 use crate::themes::Theme;
 use crate::widgets::tabs::paint_icon;
 use crate::widgets::text_input::{CaretStops, MeasureCaret, grapheme_boundaries, single_line};
@@ -291,12 +293,9 @@ impl<Msg: Clone> From<&ListEntry<Msg>> for EntryFacts<Msg> {
 }
 
 impl<Msg> EntryFacts<Msg> {
-    /// Hàng cho `resolve_active`: khoá và cờ đang chọn (tiêu đề nhóm không bao giờ "đang chọn").
-    pub(crate) fn candidate(&self) -> Candidate<'_> {
-        Candidate {
-            key: &self.key,
-            selected: matches!(self.kind, FactKind::Item { selected: true, .. }),
-        }
+    /// Hàng đang chọn (tiêu đề nhóm không bao giờ "đang chọn").
+    fn is_selected(&self) -> bool {
+        matches!(self.kind, FactKind::Item { selected: true, .. })
     }
 
     fn is_header(&self) -> bool {
@@ -304,21 +303,49 @@ impl<Msg> EntryFacts<Msg> {
     }
 }
 
-/// Một hàng cho `resolve_active`: khoá và cờ "đang chọn".
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Candidate<'a> {
-    pub key: &'a Key,
-    pub selected: bool,
+/// Nguồn hàng của một danh sách cho [`resolve_active`] và [`respond`]: hàng theo chỉ số, và cách tìm hàng mà không buộc
+/// nguồn phải có sẵn mọi hàng.
+pub(crate) trait RowSource<Msg: Clone> {
+    /// Số hàng.
+    fn len(&self) -> usize;
+    /// Hàng `at`; `None` khi `at` ngoài khoảng.
+    fn facts(&self, at: usize) -> Option<Cow<'_, EntryFacts<Msg>>>;
+    /// Chỉ số của hàng có khoá `key`.
+    fn position(&self, key: &Key) -> Option<usize>;
+    /// Chỉ số của mục đang chọn đầu tiên.
+    fn first_selected(&self) -> Option<usize>;
+}
+
+/// Các hàng của `ListView`: mọi hàng đều là node của chỉ mục input.
+impl<Msg: Clone> RowSource<Msg> for Vec<&EntryFacts<Msg>> {
+    fn len(&self) -> usize {
+        Vec::len(self)
+    }
+
+    fn facts(&self, at: usize) -> Option<Cow<'_, EntryFacts<Msg>>> {
+        self.get(at).map(|facts| Cow::Borrowed(*facts))
+    }
+
+    fn position(&self, key: &Key) -> Option<usize> {
+        self.iter().position(|facts| facts.key == *key)
+    }
+
+    fn first_selected(&self) -> Option<usize> {
+        self.iter().position(|facts| facts.is_selected())
+    }
 }
 
 /// **Định nghĩa duy nhất của hàng hoạt động** (xem mục "Trạng thái" ở đầu module): chỉ số của hàng có khoá `stored` nếu
 /// còn; không thì mục đang chọn đầu tiên; không thì hàng đầu tiên; danh sách rỗng thì `None`. Là toàn phần và không
 /// phụ thuộc hình học.
-pub(crate) fn resolve_active(rows: &[Candidate<'_>], stored: Option<&Key>) -> Option<usize> {
+pub(crate) fn resolve_active<Msg: Clone>(
+    rows: &impl RowSource<Msg>,
+    stored: Option<&Key>,
+) -> Option<usize> {
     stored
-        .and_then(|key| rows.iter().position(|row| row.key == key))
-        .or_else(|| rows.iter().position(|row| row.selected))
-        .or((!rows.is_empty()).then_some(0))
+        .and_then(|key| rows.position(key))
+        .or_else(|| rows.first_selected())
+        .or((rows.len() > 0).then_some(0))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -375,54 +402,49 @@ pub(crate) struct Outcome<Msg> {
 
 /// Một phím trên danh sách `rows` đang có hàng hoạt động `active` (chỉ số đã qua `resolve_active`). Hàm thuần.
 pub(crate) fn respond<Msg: Clone>(
-    rows: &[&EntryFacts<Msg>],
+    rows: &impl RowSource<Msg>,
     active: usize,
     key: ListKey,
 ) -> Outcome<Msg> {
     let last = rows.len().saturating_sub(1);
     let active = active.min(last);
     let stay = |messages: Vec<Msg>| Outcome { active, messages };
-    let Some(current) = rows.get(active) else {
-        return stay(Vec::new());
+    // Dời hàng hoạt động không đọc hàng nào: nguồn hàng không phải dựng hàng chỉ để dời.
+    let moved = |active: usize| Outcome {
+        active,
+        messages: Vec::new(),
     };
     match key {
-        ListKey::Up => Outcome {
-            active: active.saturating_sub(1),
-            messages: Vec::new(),
-        },
-        ListKey::Down => Outcome {
-            active: (active + 1).min(last),
-            messages: Vec::new(),
-        },
-        ListKey::Home => Outcome {
-            active: 0,
-            messages: Vec::new(),
-        },
-        ListKey::End => Outcome {
-            active: last,
-            messages: Vec::new(),
-        },
-        ListKey::Enter => match &current.kind {
-            FactKind::Item {
+        ListKey::Up => moved(active.saturating_sub(1)),
+        ListKey::Down => moved((active + 1).min(last)),
+        ListKey::Home => moved(0),
+        ListKey::End => moved(last),
+        ListKey::Enter => match rows.facts(active).as_deref().map(|row| &row.kind) {
+            Some(FactKind::Item {
                 on_select,
                 on_activate,
                 ..
-            } => stay(vec![on_activate.as_ref().unwrap_or(on_select).clone()]),
-            FactKind::Header { on_toggle, .. } => stay(on_toggle.iter().cloned().collect()),
+            }) => stay(vec![on_activate.as_ref().unwrap_or(on_select).clone()]),
+            Some(FactKind::Header { on_toggle, .. }) => stay(on_toggle.iter().cloned().collect()),
+            None => stay(Vec::new()),
         },
-        ListKey::Space => match &current.kind {
-            FactKind::Item { on_select, .. } => stay(vec![on_select.clone()]),
-            FactKind::Header { on_toggle, .. } => stay(on_toggle.iter().cloned().collect()),
+        ListKey::Space => match rows.facts(active).as_deref().map(|row| &row.kind) {
+            Some(FactKind::Item { on_select, .. }) => stay(vec![on_select.clone()]),
+            Some(FactKind::Header { on_toggle, .. }) => stay(on_toggle.iter().cloned().collect()),
+            None => stay(Vec::new()),
         },
-        ListKey::Left => match &current.kind {
-            FactKind::Header {
+        ListKey::Left => match rows.facts(active).as_deref().map(|row| &row.kind) {
+            Some(FactKind::Header {
                 collapsed: false,
                 on_toggle: Some(msg),
-            } => stay(vec![msg.clone()]),
-            FactKind::Item { grouped: true, .. } => {
+            }) => stay(vec![msg.clone()]),
+            Some(FactKind::Item { grouped: true, .. }) => {
                 // Tiêu đề của nhóm là hàng gần nhất phía trước (mục trong nhóm có tiêu đề luôn đứng ngay sau nó).
-                let header = rows[..active].iter().rposition(|row| row.is_header());
-                match header.map(|at| (at, &rows[at].kind)) {
+                let header = (0..active)
+                    .rev()
+                    .filter_map(|at| rows.facts(at).map(|row| (at, row)))
+                    .find(|(_, row)| row.is_header());
+                match header.as_ref().map(|(at, row)| (*at, &row.kind)) {
                     Some((
                         at,
                         FactKind::Header {
@@ -436,14 +458,14 @@ pub(crate) fn respond<Msg: Clone>(
                     _ => stay(Vec::new()),
                 }
             }
-            FactKind::Header { .. } | FactKind::Item { .. } => stay(Vec::new()),
+            Some(FactKind::Header { .. } | FactKind::Item { .. }) | None => stay(Vec::new()),
         },
-        ListKey::Right => match &current.kind {
-            FactKind::Header {
+        ListKey::Right => match rows.facts(active).as_deref().map(|row| &row.kind) {
+            Some(FactKind::Header {
                 collapsed: true,
                 on_toggle: Some(msg),
-            } => stay(vec![msg.clone()]),
-            FactKind::Header { .. } | FactKind::Item { .. } => stay(Vec::new()),
+            }) => stay(vec![msg.clone()]),
+            Some(FactKind::Header { .. } | FactKind::Item { .. }) | None => stay(Vec::new()),
         },
     }
 }
@@ -474,18 +496,20 @@ pub(crate) fn click<Msg: Clone>(facts: &EntryFacts<Msg>, count: u32) -> Vec<Msg>
 // Hộp của hàng hoạt động
 // ---------------------------------------------------------------------------------------------
 
-/// Node layout của hàng hoạt động của `list` (`active` là `WidgetState::active_item` đã chốt). **Một** định nghĩa cho
-/// vòng focus ([`crate::paint`]) và cuộn-vào-khung ([`crate::widgets::scroll`]): hai bên cùng dùng hộp này.
-pub(crate) fn active_row<'a>(
-    layout: &'a LayoutTree,
+/// Hộp của hàng hoạt động (`WidgetState::active_item` đã chốt) của danh sách `list`. **Một** định nghĩa cho vòng focus
+/// ([`crate::paint`]) và cuộn-vào-khung ([`crate::widgets::scroll`]): hai bên cùng dùng hộp này. Hàng bị cắt theo đúng
+/// `clip` của `list` (danh sách không cắt con).
+pub(crate) fn active_row(
+    layout: &LayoutTree,
     list: &LayoutNode,
-    active: Option<&Key>,
-) -> Option<&'a LayoutNode> {
+    runtime: &UiRuntime,
+) -> Option<Rect> {
     if list.tag != LIST_TAG {
         return None;
     }
-    let row = layout.get(&list.id.keyed_child(active?.clone()))?;
-    (row.tag == ENTRY_TAG).then_some(row)
+    let active = runtime.state(&list.id)?.active_item.clone()?;
+    let row = layout.get(&list.id.keyed_child(active))?;
+    (row.tag == ENTRY_TAG).then_some(row.rect)
 }
 
 /// Hộp mà vòng focus của hàng hoạt động chiếm: chính `rect` của hàng (vòng vẽ **bên trong** hàng nên clip của `ScrollView`
@@ -1847,17 +1871,24 @@ mod tests {
 
     #[test]
     fn resolve_prefers_stored_then_selected_then_first() {
-        let (a, b, c) = (Key::new("a"), Key::new("b"), Key::new("c"));
-        fn row(key: &Key, selected: bool) -> Candidate<'_> {
-            Candidate { key, selected }
-        }
-        let list = [row(&a, false), row(&b, true), row(&c, true)];
-        assert_eq!(resolve_active(&list, Some(&c)), Some(2));
-        assert_eq!(resolve_active(&list, Some(&Key::new("zz"))), Some(1));
-        assert_eq!(resolve_active(&list, None), Some(1));
-        let none_selected = [row(&a, false), row(&b, false)];
-        assert_eq!(resolve_active(&none_selected, None), Some(0));
-        assert_eq!(resolve_active(&[], Some(&a)), None);
+        let (a, c) = (Key::new("a"), Key::new("c"));
+        let row = |key: &'static str, yes: bool| {
+            let mut row = item(key, false, false);
+            if let FactKind::Item { selected, .. } = &mut row.kind {
+                *selected = yes;
+            }
+            row
+        };
+        let list = [row("a", false), row("b", true), row("c", true)];
+        assert_eq!(resolve_active(&refs(&list), Some(&c)), Some(2));
+        assert_eq!(resolve_active(&refs(&list), Some(&Key::new("zz"))), Some(1));
+        assert_eq!(resolve_active(&refs(&list), None), Some(1));
+        let none_selected = [row("a", false), row("b", false)];
+        assert_eq!(resolve_active(&refs(&none_selected), None), Some(0));
+        assert_eq!(
+            resolve_active(&Vec::<&EntryFacts<Msg>>::new(), Some(&a)),
+            None
+        );
     }
 
     #[test]
