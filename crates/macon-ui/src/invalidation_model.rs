@@ -69,6 +69,7 @@ use crate::widgets::list::{ListItem, ListView};
 use crate::widgets::tabs::{Tab, TabBar};
 use crate::widgets::text_area::{AreaCaret, TextArea, Wrap};
 use crate::widgets::text_input::{CaretMetrics, TextInput};
+use crate::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
 
 const NONE: Invalidation = Invalidation::NONE;
 const PAINT: Invalidation = Invalidation::PAINT;
@@ -3377,4 +3378,283 @@ fn area_bits_cover_the_minimal_bits_of_random_edits() {
             "nhóm `{label}` chưa sinh bit nào ({n} khung)"
         );
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Danh sách ảo: khung chỉ layout lại có thể áp cây, và một khung có thể áp hai lần
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+enum VirtualMsg {
+    Select(usize),
+    Total(usize),
+}
+
+/// Cột gồm một `ScrollView` cao 112 (bốn hàng 28) chứa danh sách ảo, và một nhãn.
+struct VirtualApp {
+    total: usize,
+    selected: Option<usize>,
+}
+
+impl Ui for VirtualApp {
+    type Msg = VirtualMsg;
+
+    fn update(&mut self, msg: VirtualMsg) {
+        match msg {
+            VirtualMsg::Select(row) => self.selected = Some(row),
+            VirtualMsg::Total(total) => self.total = total,
+        }
+    }
+
+    fn view(&self) -> Element<VirtualMsg> {
+        let selected = self.selected;
+        let list = VirtualList::new(
+            self.total,
+            RowHeight::Fixed(28.0),
+            |i| Key::new(format!("h{i}")),
+            move |i| VirtualRow::Item {
+                item: ListItem::new(format!("h{i}"), format!("hàng {i}"), VirtualMsg::Select(i))
+                    .selected(selected == Some(i)),
+                header: None,
+            },
+        )
+        .overscan(2)
+        .first_selected(selected);
+        Element::column(vec![
+            Element::scroll_view(vec![Element::virtual_list(list)])
+                .width(Length::Fixed(200.0))
+                .height(Length::Fixed(112.0)),
+            Element::label("chân"),
+        ])
+    }
+}
+
+fn virtual_view() -> WidgetId {
+    pos(root(), 0)
+}
+
+fn virtual_rows() -> WidgetId {
+    pos(virtual_view(), 0)
+}
+
+fn virtual_row(i: usize) -> WidgetId {
+    virtual_rows().keyed_child(Key::new(format!("h{i}")))
+}
+
+fn virtual_app(total: usize) -> (UiApp<VirtualApp>, FakeHost) {
+    let mut host = FakeHost::new();
+    let mut app = UiApp::new(VirtualApp {
+        total,
+        selected: None,
+    });
+    app.handle(resized(Size::new(320.0, 240.0), 1.0), &mut host);
+    // Khung đầu dự đoán theo chiều cao cửa sổ; khung dựng lại kế theo vùng nhìn thật của danh sách.
+    app.handle(redraw(), &mut host);
+    app.post([VirtualMsg::Total(total)], &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(app.last_error().is_none(), "{:?}", app.last_error());
+    (app, host)
+}
+
+fn virtual_wheel(y: f32) -> PlatformEvent {
+    PlatformEvent::Scroll {
+        delta: ScrollDelta::Points { x: 0.0, y },
+        position: Point::new(50.0, 50.0),
+    }
+}
+
+/// Các hàng có node, theo thứ tự.
+fn built_rows(app: &UiApp<VirtualApp>) -> Vec<WidgetId> {
+    let nodes = app.layout().nodes();
+    let rows = virtual_rows();
+    nodes
+        .iter()
+        .filter(|n| n.parent.is_some_and(|p| nodes[p].id == rows))
+        .map(|n| n.id.clone())
+        .collect()
+}
+
+/// Khung chỉ layout lại mà con lăn đưa hàng mới vào vùng nhìn: hàng mới mang đúng `FRESH`, node danh sách `STRUCTURE` (danh
+/// sách con đổi), hàng còn lại không có bit nào và được so với cây áp trước (không cấp lại node), hàng ra khỏi dải bị gỡ.
+/// Cuộn trong dải đã có thì không áp gì.
+#[test]
+fn materialization_bits_new_rows_fresh_list_structure_old_rows_retired() {
+    let (mut app, mut host) = virtual_app(1_000);
+    // Vùng nhìn 0..4 (chạm mép hàng 4 nên tính cả nó), cộng hai hàng: dải 0..7.
+    let before: Vec<_> = (0..7).map(virtual_row).collect();
+    assert_eq!(built_rows(&app), before);
+    let kept_life = app.runtime().generation(&virtual_row(3));
+
+    // Năm hàng: vùng nhìn 5..9, chạm mép hàng 4 và 9, dải 2..12.
+    app.handle(virtual_wheel(-140.0), &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(app.last_error().is_none(), "{:?}", app.last_error());
+    let after: Vec<_> = (2..12).map(virtual_row).collect();
+    assert_eq!(built_rows(&app), after);
+    let s = app.frame_stats();
+    assert_eq!(
+        (s.view_calls, s.rebuilds, s.applies, s.layout_passes),
+        (0, 0, 1, 1)
+    );
+    let scroll_bits = app
+        .runtime()
+        .node_id(&virtual_view())
+        .map(|node| app.runtime().invalidation(node))
+        .expect("vùng cuộn có nút");
+    assert!(scroll_bits.contains(LAYOUT), "độ lệch đổi: {scroll_bits:?}");
+    let mut want = vec![(virtual_view(), scroll_bits), (virtual_rows(), STRUCTURE)];
+    // Con trỏ của con lăn (y = 50) nay ở trên hàng 6: hover.
+    want.push((virtual_row(6), PAINT));
+    want.extend((7..12).map(|i| (virtual_row(i), FRESH)));
+    assert_eq!(dirty(&app), want);
+    // Gốc, vùng cuộn, danh sách, hàng 2..7 và nhãn giữ đời: so từng nút; 5 hàng mới cấp, 2 hàng cũ gỡ.
+    assert_eq!(
+        (s.nodes_classified, s.node_allocs, s.nodes_removed),
+        (9, 5, 2)
+    );
+    assert_eq!(app.runtime().generation(&virtual_row(3)), kept_life);
+    for i in 0..2 {
+        assert_eq!(app.runtime().node_id(&virtual_row(i)), None, "hàng {i}");
+    }
+
+    // Một hàng nữa: vùng nhìn 6..10 còn trong dải 2..12, không áp gì.
+    app.handle(virtual_wheel(-28.0), &mut host);
+    app.handle(redraw(), &mut host);
+    let s = app.frame_stats();
+    assert_eq!((s.applies, s.layout_passes, s.nodes_classified), (0, 1, 0));
+    assert_eq!(
+        dirty(&app),
+        [
+            (virtual_view(), scroll_bits),
+            (virtual_row(6), PAINT),
+            (virtual_row(7), PAINT)
+        ],
+        "chỉ độ lệch và hover đổi"
+    );
+}
+
+/// Dựng lại (dữ liệu dài thêm) và End trong cùng một khung: lần áp đầu cho node danh sách `LAYOUT` (số hàng đổi), lần hai
+/// `STRUCTURE` (dải nhảy tới hàng 999, hàng cuối lúc nhấn phím); khung giữ cả hai, và bộ đếm là tổng của hai lần áp.
+#[test]
+fn a_frame_with_two_applies_ors_bits_and_counts_both() {
+    let (mut app, mut host) = virtual_app(1_000);
+    for event in key_events(NamedKey::Tab) {
+        app.handle(event, &mut host);
+    }
+    app.handle(redraw(), &mut host);
+    assert_eq!(app.runtime().focused(), Some(&virtual_rows()));
+    app.handle(redraw(), &mut host);
+    assert_eq!(dirty(&app), []);
+
+    app.post([VirtualMsg::Total(1_200)], &mut host);
+    let [press, _] = key_events(NamedKey::End);
+    app.handle(press, &mut host);
+    app.handle(redraw(), &mut host);
+    assert!(app.last_error().is_none(), "{:?}", app.last_error());
+    let s = app.frame_stats();
+    assert_eq!((s.rebuilds, s.applies, s.layout_passes), (1, 2, 2));
+    let rows: Vec<_> = (993..1_003).map(virtual_row).collect();
+    assert_eq!(built_rows(&app), rows);
+    let bits: HashMap<_, _> = all_bits(&app).into_iter().collect();
+    let list = bits[&virtual_rows()];
+    assert!(
+        list.contains(LAYOUT) && list.contains(STRUCTURE),
+        "bit của cả hai lần áp: {list:?}"
+    );
+    for id in &rows {
+        assert_eq!(bits[id], FRESH, "{id}");
+    }
+    // Lần đầu: gốc, vùng cuộn, danh sách, bảy hàng đầu, nhãn (11 nút, đều giữ đời). Lần hai: bốn nút ngoài hàng giữ đời,
+    // cộng mười hàng mới; bảy hàng đầu bị gỡ.
+    assert_eq!(s.nodes_reconciled, 11 + 14);
+    assert_eq!(
+        (s.nodes_classified, s.node_allocs, s.nodes_removed),
+        (11 + 4, 10, 7)
+    );
+}
+
+/// Oracle của bit trên danh sách ảo: cuộn bằng con lăn (trong và ngoài dải đã có), phím, kéo con trượt, đổi số hàng, đổi cỡ
+/// cửa sổ; sau mỗi nhóm sự kiện một khung chỉ vẽ phải có bit rỗng.
+#[test]
+fn the_invalidation_oracle_holds_on_virtual_list_scenarios() {
+    let mut twice = 0;
+    let mut scrolled = 0;
+    for seed in 0..24u64 {
+        let mut rng = Rng(31_000 + seed);
+        let (mut app, mut host) = virtual_app(400);
+        let mut f0 = capture(&app, &mut host, "mở đầu");
+        for event in key_events(NamedKey::Tab) {
+            app.handle(event, &mut host);
+        }
+        for step in 0..40 {
+            let mut label = "con lăn";
+            match rng.below(8) {
+                0 | 1 => {
+                    let rows = [1.0, -1.0, -3.0, 12.0, -40.0, 0.5][rng.below(6)];
+                    app.handle(virtual_wheel(rows * 28.0), &mut host);
+                }
+                2 | 3 => {
+                    label = "phím";
+                    let key = [
+                        NamedKey::ArrowDown,
+                        NamedKey::ArrowDown,
+                        NamedKey::ArrowUp,
+                        NamedKey::Home,
+                        NamedKey::End,
+                    ][rng.below(5)];
+                    for _ in 0..1 + rng.below(6) {
+                        for event in key_events(key) {
+                            app.handle(event, &mut host);
+                        }
+                    }
+                }
+                4 | 5 => {
+                    label = "kéo con trượt";
+                    let node = app.layout().get(&virtual_view()).expect("vùng cuộn");
+                    if let Some(thumb) = node.scroll.and_then(|s| s.thumb) {
+                        let from = Point::new(
+                            thumb.origin.x + thumb.size.width / 2.0,
+                            thumb.origin.y + thumb.size.height / 2.0,
+                        );
+                        let to = Point::new(from.x, rng.below(112) as f32);
+                        let button = |state, position| PlatformEvent::PointerButton {
+                            button: PointerButton::Primary,
+                            state,
+                            position,
+                        };
+                        app.handle(PlatformEvent::PointerMoved { position: from }, &mut host);
+                        app.handle(button(ButtonState::Pressed, from), &mut host);
+                        app.handle(PlatformEvent::PointerMoved { position: to }, &mut host);
+                        app.handle(button(ButtonState::Released, to), &mut host);
+                    }
+                }
+                6 => {
+                    label = "số hàng";
+                    let total = [0, 3, 200, 400, 401][rng.below(5)];
+                    app.post([VirtualMsg::Total(total)], &mut host);
+                }
+                _ => {
+                    label = "cửa sổ";
+                    let size = [
+                        Size::new(320.0, 240.0),
+                        Size::new(320.0, 60.0),
+                        Size::new(150.0, 400.0),
+                    ][rng.below(3)];
+                    app.handle(resized(size, 1.0), &mut host);
+                }
+            }
+            app.handle(redraw(), &mut host);
+            let ctx = format!("seed {seed} bước {step} ({label})");
+            let f1 = capture(&app, &mut host, &ctx);
+            check(&f0, &f1, &ctx, false);
+            twice += usize::from(f1.stats.applies == 2);
+            scrolled += usize::from(f1.stats.applies == 1 && f1.stats.rebuilds == 0);
+            app.handle(redraw(), &mut host);
+            let f2 = capture(&app, &mut host, &ctx);
+            check(&f1, &f2, &format!("{ctx}, khung kế"), true);
+            f0 = f2;
+        }
+    }
+    assert!(twice > 20, "khung áp hai lần: {twice}");
+    assert!(scrolled > 20, "khung chỉ cuộn có áp: {scrolled}");
 }
