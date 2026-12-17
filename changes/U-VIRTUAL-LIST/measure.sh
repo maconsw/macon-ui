@@ -1,6 +1,6 @@
 #!/bin/bash
 # Phép đo của U-VIRTUAL-LIST (quy tắc: changes/U-VIRTUAL-LIST.md). Chạy trên home1, ở thư mục chứa hai bản sao `git archive`:
-# A/ (c5fa91e) và B/ (nhánh), cùng tệp này. In log cho measure.py đọc.
+# A/ (c5fa91e) và B/ (nhánh), cùng tệp này. Tham số: phần phải chạy (1 hay 2). In log cho measure.py đọc.
 set -u
 limit=0.30
 load() { cut -d' ' -f1 /proc/loadavg; }
@@ -47,5 +47,7 @@ for tree in A B; do
     (cd $tree && touch . && cargo test --release --locked -p macon-ui --no-run --tests 2>&1 | tail -1) || exit 1
 done
 echo "tiến trình nặng nhất lúc mở:"; ps -eo pcpu,comm --sort=-pcpu | sed -n 2,6p
-part ngân-sách 10 40 B1:B B2:B -- bench_virtual_list:bench_virtual_list
-part ListView 14 80 A1:A B1:B B2:B A2:A -- bench_rebuild:rebuild_frame_bench bench_list_frames:bench_list_frames
+case ${1:?phần 1 hay 2} in
+    1) part ngân-sách 10 40 B1:B B2:B -- bench_virtual_list:bench_virtual_list ;;
+    2) part ListView 14 80 A1:A B1:B B2:B A2:A -- bench_rebuild:rebuild_frame_bench bench_list_frames:bench_list_frames ;;
+esac

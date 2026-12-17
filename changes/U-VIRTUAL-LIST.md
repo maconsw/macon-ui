@@ -18,3 +18,7 @@ Mục này được commit **trước** lần chạy đầu tiên và không đ�
 - **Phần 2, `ListView` và khung không có danh sách ảo** (`rebuild_frame_bench`, `bench_list_frames` với 100 mẫu; vòng = A1 B1 B2 A2; 14 vòng hay 80 phút), một lượt: **đạt** khi có
   ≥ 12 vòng sạch, trung vị chênh p50 (B so A) ≤ **+2 %** và khoảng ≥ 95 % của trung vị nằm trong ±2 điểm. Thiếu vòng hay không phân giải được: **chưa đủ dữ liệu**.
 - Mọi vòng đủ lần chạy có trong log kèm theo. Không vòng nào bị bỏ sau khi đo, ngưỡng không nới, không chạy lại để lấy số đẹp hơn.
+
+**Bổ sung sau lần chạy đầu** (quy tắc và ngưỡng không đổi): lần chạy đầu dừng ở lần đặt lại đầu tiên của "con lăn, 300 hàng", trước mọi số đo 10.000 hàng, vì bench đặt lại trạng thái
+sai (nhả Home còn để lại một lần dựng `view` cho khung đo kế). Bench được sửa, test thường nay đi qua nhánh đó, và cả hai phần chạy lại từ đầu ở commit mới. Hai phần
+được chạy bằng hai lệnh riêng (`measure.sh 1`, `measure.sh 2`) vì một lệnh nền có giới hạn hai giờ.
