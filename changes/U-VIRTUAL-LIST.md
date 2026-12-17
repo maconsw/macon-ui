@@ -220,6 +220,39 @@ lại hai bản (~9 phút) và cần thêm 5 vòng sạch (mỗi vòng ≥ 4,5 p
 `Flat paint` có trung vị +2,06 %, trên ngưỡng +2 %, nhưng khoảng −3,47 … +4,35 không phân giải được; ở `e78a0e3` nó cũng là +2,25 % (khoảng
 +1,47 … +9,80). Đây là ca cần xem nếu đo lại trên máy yên; chưa bisect.
 
+### Phần 2 đo thêm (`uvlist-measure2`): chưa đủ dữ liệu
+
+Theo kế hoạch ghi trước (thiết kế, cuối mục 10.2): A = `c5fa91e`, B = `043bcad` (mã của crate như `84ae60e`), 2026-12-17, ngân sách 3 giờ không kể
+biên dịch; home1 dùng chung với một agent khác đang build và chạy cổng. Ba lần `measure.sh 2`, mỗi lần biên dịch lại hai bản:
+
+| Log | Lệnh | Giờ đo (UTC) | Vòng đủ | Sạch | Nhiễm tải | Nhiễm chế độ | Tải (mẫu trước/sau mỗi lần chạy) | Dừng vì |
+|---|---|---|---:|---:|---:|---:|---|---|
+| `listview-r2a.log` | `measure.sh 2 10 95` | 10:07–11:38 | 8 | 3 | 4 | 1 | 0,27–3,30 | hết giờ trước B2 của vòng 8 |
+| `listview-r2b.log` | `measure.sh 2 5 88` | 11:49–12:30 | 5 | 0 | 3 | 2 | 0,27–3,32 | đủ 5 vòng |
+| `listview-r2c.log` | `measure.sh 2 99 46` | 12:39–13:22 | 4 | 0 | 0 | 4 | 0,27–0,69 (vòng dở bị bỏ: tới 2,94) | hết giờ trước B1 của vòng 4 |
+
+`measure.py listview-r1a.log listview-r1b.log listview-r2a.log listview-r2b.log listview-r2c.log` tính lại đúng bảng dưới (bỏ vòng dở cuối của
+`r1a`, `r1b`, `r2a`, `r2c`). **Gộp: 32 vòng đủ, 10 sạch (cần 12)**, 9 nhiễm tải, 13 nhiễm chế độ; tải 0,27–3,45. Ngân sách hết trước vòng sạch thứ 12,
+nên theo quy tắc **mọi dòng là chưa đủ dữ liệu**; số dưới chỉ để đọc. Cả 13 vòng nhiễm chế độ (6 ở r1, 7 mới) có mọi mẫu tải
+< 0,75, lệch 3–11 % ở cả A lẫn B: tải ngắn của agent kia mà trung bình 1 phút không thấy là giải thích có thể, chưa kiểm.
+
+| Tình huống | A p50 (ms) | B p50 (ms) | B so A (%) | Khoảng ≥ 95 % | Nhiễu cùng bản (%) | Mọi vòng (%) | Kết luận |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Flat paint | 3,333 | 3,399 | +1,96 | +1,33 … +4,10 | 0,22 | +1,78 | chưa đủ dữ liệu |
+| Flat rebuild_same | 16,617 | 16,699 | +0,49 | +0,23 … +0,67 | 0,15 | +0,36 | chưa đủ dữ liệu |
+| Flat rebuild_churn | 17,256 | 17,138 | −0,70 | −0,96 … +0,05 | 0,48 | −0,77 | chưa đủ dữ liệu |
+| Keyed paint | 2,499 | 2,426 | −4,70 | −5,17 … −2,40 | 3,26 | −3,81 | chưa đủ dữ liệu |
+| Keyed rebuild_same | 23,751 | 23,849 | +0,23 | +0,13 … +0,58 | 0,13 | +0,37 | chưa đủ dữ liệu |
+| Keyed rebuild_churn | 23,854 | 23,996 | +0,58 | +0,37 … +0,80 | 0,27 | +0,59 | chưa đủ dữ liệu |
+| list unchanged | 3,232 | 3,142 | −2,80 | −2,96 … −2,63 | 0,20 | −2,83 | chưa đủ dữ liệu |
+| list scroll | 68,853 | 67,594 | −1,44 | −2,80 … −0,87 | 0,45 | −1,27 | chưa đủ dữ liệu |
+| list rebuild_labels | 81,105 | 79,909 | −0,89 | −2,41 … +0,35 | 0,34 | −0,48 | chưa đủ dữ liệu |
+
+Đọc (không phải kết luận): ngay cả khi đủ 12 vòng, hai dòng sẽ chưa phân giải nếu khoảng giữ độ rộng này: `Flat paint` (cận trên cách trung vị
+2,14 điểm) và `Keyed paint` (2,30 điểm). Ở `Flat paint` cận dưới +1,33 > 0, và trung vị qua mọi vòng (+1,78) cùng hướng với r1 (+2,06) và
+`e78a0e3` (+2,25): có thể có chậm thật khoảng 1–4 %, nhưng không đủ để nói vượt +2 %. Bisect `Flat paint` theo kế hoạch **không chạy**: điều kiện là
+≥ 12 vòng sạch và còn ngân sách, cả hai không thỏa. Kịch bản đã soạn (năm bản A, `edaa9a3`, `2c743c3`, `578901f`, B) chưa chạy lần nào.
+
 ### Kiểm lại ngân sách ở mã cuối
 
 Phần 1 đo trước bản sửa layout. Hai lần chạy `bench_virtual_list` ở `578901f` (`kiem-lai.log`, cùng cách ghim lõi, tải 1 phút 0,28–0,56; chỉ để kiểm, không đủ vòng để tự nó là phép đo):

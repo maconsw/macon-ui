@@ -627,3 +627,8 @@ chạy `bench_rebuild:rebuild_frame_bench`, cùng `taskset -c 5`, chờ tải 1 
 `A P Q R B`, vòng sau đảo ngược (`B R Q P A`), xen kẽ. Vòng có mẫu tải ≥ 1,0 bị loại. Mỗi bản so với A trong cùng vòng (chênh p50 `Flat paint`);
 báo trung vị và khoảng ≥ 95 % (thống kê thứ tự, như `measure.py`) của từng bản, và bước nhảy giữa hai bản kề nhau. Commit "gây ra" là bước có
 chênh mà khoảng không chứa 0; không bước nào như vậy thì báo là không chỉ ra được.
+
+**Kết quả đo thêm** (chi tiết: `changes/U-VIRTUAL-LIST.md`, "Phần 2 đo thêm"): ba lần `measure.sh 2` (`listview-r2a.log`, `r2b`, `r2c`), cửa sổ đo
+95 + 42 + 46 phút, tức hết ngân sách 3 giờ (mốc tính từ lần chạy đầu 10:07 UTC, nên cửa sổ đo của lần một bắt đầu sớm hơn vài phút, lúc biên
+dịch xong). 17 vòng đủ mới: 3 sạch, 7 nhiễm tải, 7 nhiễm chế độ. Gộp với r1: 32 vòng đủ, **10 sạch (cần 12)**: mọi dòng **chưa đủ dữ liệu**.
+Bisect `Flat paint` không chạy vì điều kiện (≥ 12 vòng sạch, còn ngân sách) không thỏa.
