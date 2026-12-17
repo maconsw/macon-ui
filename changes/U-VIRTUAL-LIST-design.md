@@ -611,3 +611,19 @@ giai đoạn đo (home1 dùng chung với một agent khác). Một lệnh nền
 biên dịch lại hai bản; `measure.py` đọc mọi log theo thứ tự và nối vòng. Dừng khi số vòng sạch (theo quy tắc trên, chỉ phụ thuộc tải và nhiễu cùng
 bản, không phụ thuộc chênh B so A) đạt 12 sau một lần chạy, hay khi hết ngân sách. Mọi vòng đủ bốn lần chạy được tính, kể cả vòng sau vòng sạch thứ
 12; vòng dở cuối mỗi log bị bỏ như cũ. Không vòng nào bị bỏ sau khi đo, không chạy lại để lấy số đẹp hơn.
+
+**Đo thêm sau lượt r1 (`uvlist-measure2`), ghi trước khi đo.** Lượt r1 (`listview-r1a.log`, `listview-r1b.log`) có 15 vòng đủ, 7 sạch. Theo PM:
+đo thêm bằng `measure.sh 2 <vòng> <phút>` đúng như trên (A = `c5fa91e`, B = `HEAD` của nhánh; mã của crate như `84ae60e`, chỉ tài liệu và log
+đổi sau đó), cho tới khi **gộp r1 và các lượt mới** (`measure.py listview-r1a.log listview-r1b.log listview-r2*.log`, theo thứ tự) có ≥ 12 vòng
+sạch, hoặc hết **ngân sách 3 giờ** tính từ lúc bắt đầu đo, không kể biên dịch lại. Quy tắc, ngưỡng và cách tính không đổi; điều kiện dừng như
+đoạn trên. Log rút gọn như r1: `listview-r2a.log`, `listview-r2b.log`, ...
+
+**Chẩn đoán `Flat paint`, chỉ khi** sau ≥ 12 vòng sạch dòng này là **không đạt** hay vẫn **không phân giải**, và còn ngân sách. Không phải phép
+đo theo quy tắc, không đổi kết luận nào ở trên. Đường của `Flat paint` (`RedrawRequested` không dựng lại: `paint` và `draw` trên cây 10.000 nút,
+không có danh sách) chỉ bị bốn commit chạm tới mã: `edaa9a3` (`paint.rs`, `widgets/list.rs`), `2c743c3` (`paint.rs`, `app.rs`, `layouts.rs`,
+`runtime.rs`), `578901f` (`layouts.rs`); `3daf27c` chỉ đổi mã của danh sách ảo, `028bf46` và `f385365` chỉ đổi chú thích. Năm bản `git archive`,
+mỗi bản một target: A = `c5fa91e`, P = `edaa9a3`, Q = `2c743c3`, R = `578901f`, B = `HEAD` (R và B cùng mã trên đường này: cặp đối chứng). Chỉ
+chạy `bench_rebuild:rebuild_frame_bench`, cùng `taskset -c 5`, chờ tải 1 phút < 0,30 trước mỗi lần chạy, nghỉ 1,2 lần thời gian chạy; vòng
+`A P Q R B`, vòng sau đảo ngược (`B R Q P A`), xen kẽ. Vòng có mẫu tải ≥ 1,0 bị loại. Mỗi bản so với A trong cùng vòng (chênh p50 `Flat paint`);
+báo trung vị và khoảng ≥ 95 % (thống kê thứ tự, như `measure.py`) của từng bản, và bước nhảy giữa hai bản kề nhau. Commit "gây ra" là bước có
+chênh mà khoảng không chứa 0; không bước nào như vậy thì báo là không chỉ ra được.
