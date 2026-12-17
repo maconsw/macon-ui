@@ -156,6 +156,8 @@ struct App {
     lead: f32,
     /// Đích của `Msg::Reveal`.
     reveal: Option<WidgetId>,
+    /// Đè `controls.min_target` của theme.
+    min_target: Option<f32>,
     calls: Arc<Mutex<Calls>>,
 }
 
@@ -177,6 +179,7 @@ impl App {
             modal: false,
             lead: 0.0,
             reveal: None,
+            min_target: None,
             calls: Arc::default(),
         }
     }
@@ -276,11 +279,15 @@ impl Ui for App {
     }
 
     fn theme(&self) -> Theme {
-        if self.dark {
+        let mut theme = if self.dark {
             Theme::dark()
         } else {
             Theme::light()
+        };
+        if let Some(target) = self.min_target {
+            theme.controls.min_target = target;
         }
+        theme
     }
 
     fn view(&self) -> Element<Msg> {
@@ -1519,6 +1526,21 @@ fn a_row_height_above_max_dimension_is_clamped() {
     focus_list(&mut h);
     press(&mut h, NamedKey::End);
     assert_eq!(active(&h).as_deref(), Some("r0"));
+}
+
+/// Theme của app đặt `min_target` dương cực nhỏ: sàn chiều cao hàng vẫn là 1 dp, nên số hàng có node bị chặn theo chiều cao
+/// vùng nhìn (I2 với `h_eff = 1`), không phải theo số hàng (Codex uvlist-r1).
+#[test]
+fn a_theme_min_target_below_one_dp_still_bounds_the_built_rows() {
+    let mut app = App::flat(100_000);
+    app.height = RowHeight::Fixed(f32::MIN_POSITIVE);
+    app.min_target = Some(f32::MIN_POSITIVE);
+    let mut h = harness(app);
+    check(&h, 1.0, 4, "khung đầu");
+    assert_eq!(list_node(&h).rect.size.height, 100_000.0);
+    wheel(&mut h, -2_000.0);
+    check(&h, 1.0, 4, "cuộn");
+    assert!(window(&h).start > 0, "con lăn đã cuộn khỏi hàng đầu");
 }
 
 #[test]

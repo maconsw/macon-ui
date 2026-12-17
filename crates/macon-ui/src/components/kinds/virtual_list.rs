@@ -16,13 +16,17 @@ const DEFAULT_OVERSCAN: usize = 4;
 const MAX_OVERSCAN: usize = 64;
 /// Chiều cao hàng tối thiểu khi token `min_target` của theme không hợp lệ (dp, WCAG 2.5.8).
 const FALLBACK_MIN_TARGET: f32 = 24.0;
+/// Sàn chiều cao hàng thấp nhất được hỗ trợ (dp), dù `min_target` của theme nhỏ hơn: chặn số hàng có node theo chiều cao vùng
+/// nhìn (bất biến I2: nhiều nhất `⌈H / h⌉ + 3 + 2 × overscan` hàng, `h ≥ 1`), thay vì theo số hàng của danh sách.
+const MIN_ROW_FLOOR: f32 = 1.0;
 
 /// Experimental: Chiều cao hàng của một [`VirtualList`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum RowHeight {
     /// Mọi hàng cao đúng số dp này, kẹp vào `[controls.min_target, MAX_DIMENSION]` của theme; giá trị không hữu hạn thành
-    /// `controls.min_target`.
+    /// `controls.min_target`. Sàn `controls.min_target` không thấp hơn 1 dp (theme đặt nhỏ hơn thì sàn là 1 dp), và là
+    /// 24 dp khi token đó không hữu hạn hay không dương.
     Fixed(f32),
 }
 
@@ -141,10 +145,10 @@ pub(crate) struct RowGrid {
 }
 
 impl RowGrid {
-    /// Lưới của `list` với sàn chiều cao `min_target` của theme.
+    /// Lưới của `list` với sàn chiều cao `min_target` của theme, kẹp vào `[MIN_ROW_FLOOR, MAX_DIMENSION]`.
     pub(crate) fn of<Msg>(list: &VirtualList<Msg>, min_target: f32) -> Self {
         let floor = if min_target.is_finite() && min_target > 0.0 {
-            min_target.min(MAX_DIMENSION)
+            min_target.clamp(MIN_ROW_FLOOR, MAX_DIMENSION)
         } else {
             FALLBACK_MIN_TARGET
         };
@@ -236,6 +240,23 @@ mod tests {
         for target in [0.0, -1.0, f32::NAN, f32::INFINITY] {
             assert_eq!(RowGrid::of(&list(10, 1.0), target).height, 24.0, "{target}");
         }
+    }
+
+    #[test]
+    fn a_theme_floor_below_one_dp_is_raised_to_one_dp() {
+        for target in [f32::MIN_POSITIVE, 1.0e-30, 0.5, 0.999] {
+            for height in [f32::MIN_POSITIVE, 0.25, 0.0, -1.0, f32::NAN, f32::INFINITY] {
+                let g = RowGrid::of(&list(100_000, height), target);
+                assert_eq!(g.height, 1.0, "min_target {target}, Fixed({height})");
+            }
+        }
+        // Ca của Codex uvlist-r1 #5: trước đây mọi 100.000 hàng giao vùng nhìn 280 dp.
+        let g = RowGrid::of(&list(100_000, f32::MIN_POSITIVE), f32::MIN_POSITIVE);
+        assert_eq!(g.rows_between(0.0, 280.0), 0..280);
+        // Sàn của theme từ 1 dp trở lên được giữ, kể cả dưới 24.
+        assert_eq!(RowGrid::of(&list(10, 0.5), 12.0).height, 12.0);
+        assert_eq!(RowGrid::of(&list(10, 1.5), 1.0).height, 1.5);
+        assert_eq!(RowGrid::of(&list(10, 0.5), 1.0).height, 1.0);
     }
 
     #[test]

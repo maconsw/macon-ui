@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 25 module cấp cao, 59 tệp nguồn, 11 widget, 8 seam (trait), 439 `#[test]` trong `src/`, 47 tệp test tích hợp (995 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 25 module cấp cao, 59 tệp nguồn, 11 widget, 8 seam (trait), 440 `#[test]` trong `src/`, 47 tệp test tích hợp (996 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -113,7 +113,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Measuring` (`src/widgets/list.rs:983`), `Reading` (`src/widgets/list.rs:1007`)
 - `RowSource` (`widgets`, `src/widgets/list.rs:322`, `pub(crate)`)
   - `fn`: `len` L324, `key` L326, `facts` L328, `position` L330, `first_selected` L332
-  - Cài đặt: `Vec` (`src/widgets/list.rs:336`), `VirtualRows` (`src/widgets/virtual_list.rs:373`)
+  - Cài đặt: `Vec` (`src/widgets/list.rs:336`), `VirtualRows` (`src/widgets/virtual_list.rs:375`)
 - `TextMeasure` (`host`, `src/host.rs:20`, `pub`)
   - `fn`: `measure` L22
   - Cài đặt: `HostMeasure` (`src/app.rs:452`), `Context` (`src/host.rs:133`), `UiHost + '_` (`src/host.rs:141`), `TextSystem` (`src/host.rs:147`), `FixedAdvanceMeasure` (`src/layouts.rs:96`), `FakeHost` (`src/testing/host.rs:218`)
@@ -183,7 +183,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 48 test)
   - `text_input_model.rs` (theo import; 2 test)
-  - `virtual_list.rs` (theo import; 54 test)
+  - `virtual_list.rs` (theo import; 55 test)
 
 ## callback
 
@@ -235,7 +235,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/components/kinds/tabs.rs`: [`TabBar`], [`Tab`], [`StatusBadge`]: mô tả của thanh tab, dữ liệu của `ElementKind::TabBar`. Đường dẫn công khai là `macon_ui::widgets::tabs::..`; hình học, hit-test và phím của `TabBar` cài ở đó.
   - `src/components/kinds/text_area.rs`: [`TextArea`] cùng [`Wrap`] và các giá trị mặc định: mô tả của ô soạn nhiều dòng, dữ liệu của `ElementKind::TextArea`. Đường dẫn công khai là `macon_ui::widgets::text_area::..`.
   - `src/components/kinds/text_input.rs`: [`TextInput`]: mô tả của ô nhập một dòng, dữ liệu của `ElementKind::TextInput`. Đường dẫn công khai là `macon_ui::widgets::text_input::TextInput`.
-  - `src/components/kinds/virtual_list.rs` [4 test]: [`VirtualList`], [`VirtualRow`], [`RowHeight`]: mô tả của danh sách ảo (dữ liệu của `ElementKind::VirtualList`), và phép hình học theo chỉ số hàng ([`RowGrid`]). Đường dẫn công khai của ba kiểu đầu là `macon_ui::widgets::virtual_list::..`.
+  - `src/components/kinds/virtual_list.rs` [5 test]: [`VirtualList`], [`VirtualRow`], [`RowHeight`]: mô tả của danh sách ảo (dữ liệu của `ElementKind::VirtualList`), và phép hình học theo chỉ số hàng ([`RowGrid`]). Đường dẫn công khai của ba kiểu đầu là `macon_ui::widgets::virtual_list::..`.
 - API (mục `pub` cấp tệp gốc `src/components.rs`):
   - struct: `Element` L334, `InteractionProps` L320, `KeyCapture` L198, `StyleProps` L80
   - enum: `BorderRole` L50, `ElementKind` L108, `SurfaceRole` L31, `Tone` L63
@@ -253,14 +253,14 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TabBar` (`src/components/kinds/tabs.rs:109`): `new` L111, `selected` L124, `tab_width` L135, `tabs` L142, `selected_key` L148, `selected_index` L156
   - `TextArea` (`src/components/kinds/text_area.rs:49`): `new` L52, `placeholder` L71, `wrap` L82, `rows` L90, `on_submit` L99, `max_bytes` L108, `value` L114
   - `TextInput` (`src/components/kinds/text_input.rs:22`): `new` L26, `placeholder` L46, `on_submit` L58, `on_cancel` L66, `max_len` L74, `value` L80
-  - `VirtualRow` (`src/components/kinds/virtual_list.rs:44`): `key` L46
-  - `VirtualList` (`src/components/kinds/virtual_list.rs:83`): `new` L86, `overscan` L105, `first_selected` L113, `index_of` L122
+  - `VirtualRow` (`src/components/kinds/virtual_list.rs:48`): `key` L50
+  - `VirtualList` (`src/components/kinds/virtual_list.rs:87`): `new` L90, `overscan` L109, `first_selected` L117, `index_of` L126
 - `impl Trait for Type`:
   - `PartialEq for PaintFn` (`src/components/kinds/canvas.rs:122`): `eq`
   - `fmt::Debug for PaintFn` (`src/components/kinds/canvas.rs:128`): `fmt`
 - Phụ thuộc: `callback`, `icons`, `id`, `layout_types`, `text_edit`, `themes`
 - Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `painter`, `runtime`, `widget_state`, `widgets`
-- Test đơn vị trong module (`#[test]`): 14
+- Test đơn vị trong module (`#[test]`): 15
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)
   - `app_headless.rs` (theo import; 2 test)
@@ -304,7 +304,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `virtual_list.rs` (theo import; 54 test)
+  - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
 ## dispatch
@@ -421,7 +421,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input.rs` (theo import; 48 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `virtual_list.rs` (theo import; 54 test)
+  - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
 ## invalidation
@@ -552,7 +552,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `virtual_list.rs` (theo import; 54 test)
+  - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
 ## paint
@@ -697,7 +697,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `virtual_list.rs` (theo import; 54 test)
+  - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
 ## shortcuts
@@ -745,7 +745,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `tabs.rs` (theo import; 57 test)
   - `text_input.rs` (theo import; 48 test)
   - `text_input_paint.rs` (theo import; 17 test)
-  - `virtual_list.rs` (theo import; 54 test)
+  - `virtual_list.rs` (theo import; 55 test)
 
 ## testing
 
@@ -816,7 +816,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `virtual_list.rs` (theo import; 54 test)
+  - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
 ## text_edit
@@ -887,7 +887,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input.rs` (theo import; 48 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
-  - `virtual_list.rs` (theo import; 54 test)
+  - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
 ## widget_state
@@ -953,7 +953,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TabStrip` (`src/widgets/tabs.rs:399`): `compute` L406, `bar` L469, `strip_rect` L474, `tab_width` L479, `scroll` L484, `max_scroll` L489, `overflow` L494, `has_scroll_buttons` L500, `count` L505, `clamp_scroll` L511, `can_scroll_prev` L520, `can_scroll_next` L525, `prev_button` L531, `next_button` L542, `tab_rect` L571, `tab_at` L588, `close_rect` L620, `visible_range` L637, `reveal` L658
   - `Element` (`src/widgets/text_area.rs:96`): `text_area` L100
   - `Element` (`src/widgets/text_input.rs:98`): `text_input` L104
-  - `Element` (`src/widgets/virtual_list.rs:99`): `virtual_list` L104
+  - `Element` (`src/widgets/virtual_list.rs:101`): `virtual_list` L106
 - `impl Trait for Type`:
   - `From<&ListEntry<Msg>> for EntryFacts` (`src/widgets/list.rs:286`): `from`
   - `RowSource<Msg> for Vec` (`src/widgets/list.rs:336`): `len`, `key`, `facts`, `position`, `first_selected`
@@ -963,9 +963,9 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:293`): `caret_positions`
   - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:421`): `caret_positions`
   - `Default for CaretBlink` (`src/widgets/text_input.rs:1260`): `default`
-  - `fmt::Display for VirtualListError` (`src/widgets/virtual_list.rs:120`): `fmt`
-  - `std::error::Error for VirtualListError` (`src/widgets/virtual_list.rs:130`): (không có `fn`)
-  - `RowSource<Msg> for VirtualRows` (`src/widgets/virtual_list.rs:373`): `len`, `key`, `facts`, `position`, `first_selected`
+  - `fmt::Display for VirtualListError` (`src/widgets/virtual_list.rs:122`): `fmt`
+  - `std::error::Error for VirtualListError` (`src/widgets/virtual_list.rs:132`): (không có `fn`)
+  - `RowSource<Msg> for VirtualRows` (`src/widgets/virtual_list.rs:375`): `len`, `key`, `facts`, `position`, `first_selected`
 - Phụ thuộc: `components`, `host`, `icons`, `id`, `layout_types`, `layouts`, `painter`, `runtime`, `text_edit`, `themes`, `widget_state`
 - Được dùng bởi: `app`, `dispatch`, `paint`, `testing`
 - Test đơn vị trong module (`#[test]`): 89
@@ -997,7 +997,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `virtual_list.rs` (theo import; 54 test)
+  - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
 ## widgets::button
@@ -1065,7 +1065,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_virtual_list.rs` (theo import; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 48 test)
-  - `virtual_list.rs` (theo import; 54 test)
+  - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
 ## widgets::modal
@@ -1091,7 +1091,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_area.rs` (theo import; 53 test)
   - `text_input.rs` (theo import; 48 test)
   - `text_input_model.rs` (theo import; 2 test)
-  - `virtual_list.rs` (theo import; 54 test)
+  - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
 ## widgets::panel
@@ -1192,17 +1192,17 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `VirtualList`: danh sách chỉ dựng các hàng quanh vùng nhìn, cho danh sách từ vài trăm tới hàng trăm nghìn hàng (U-VIRTUAL-LIST). Danh sách ngắn thì dùng [`crate::widgets::list`]: cùng hàng, cùng phím, cùng chuột.
 - Tệp: `src/widgets/virtual_list.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/virtual_list.rs`):
-  - enum: `VirtualListError` L112
-  - `pub use`: `RowHeight` L97, `VirtualList` L97, `VirtualRow` L97
+  - enum: `VirtualListError` L114
+  - `pub use`: `RowHeight` L99, `VirtualList` L99, `VirtualRow` L99
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/virtual_list.rs:99`): `virtual_list` L104
+  - `Element` (`src/widgets/virtual_list.rs:101`): `virtual_list` L106
 - `impl Trait for Type`:
-  - `fmt::Display for VirtualListError` (`src/widgets/virtual_list.rs:120`): `fmt`
-  - `std::error::Error for VirtualListError` (`src/widgets/virtual_list.rs:130`): (không có `fn`)
-  - `RowSource<Msg> for VirtualRows` (`src/widgets/virtual_list.rs:373`): `len`, `key`, `facts`, `position`, `first_selected`
+  - `fmt::Display for VirtualListError` (`src/widgets/virtual_list.rs:122`): `fmt`
+  - `std::error::Error for VirtualListError` (`src/widgets/virtual_list.rs:132`): (không có `fn`)
+  - `RowSource<Msg> for VirtualRows` (`src/widgets/virtual_list.rs:375`): `len`, `key`, `facts`, `position`, `first_selected`
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
-  - `virtual_list.rs` (theo tên; 54 test)
+  - `virtual_list.rs` (theo tên; 55 test)
   - `virtual_list_model.rs` (theo tên; 2 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
 

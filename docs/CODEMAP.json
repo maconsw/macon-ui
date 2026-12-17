@@ -838,7 +838,7 @@
           {
             "file": "tests/virtual_list.rs",
             "match": "import",
-            "tests": 54
+            "tests": 55
           }
         ],
         "unit": 9
@@ -1235,7 +1235,7 @@
           "declared": true,
           "doc": "[`VirtualList`], [`VirtualRow`], [`RowHeight`]: mô tả của danh sách ảo (dữ liệu của `ElementKind::VirtualList`), và phép hình học theo chỉ số hàng ([`RowGrid`]). Đường dẫn công khai của ba kiểu đầu là `macon_ui::widgets::virtual_list::..`.",
           "path": "src/components/kinds/virtual_list.rs",
-          "tests": 4
+          "tests": 5
         }
       ],
       "methods": [
@@ -1878,11 +1878,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 44,
+          "line": 48,
           "methods": [
             {
               "class": "production",
-              "line": 46,
+              "line": 50,
               "name": "key",
               "vis": "pub"
             }
@@ -1894,29 +1894,29 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 83,
+          "line": 87,
           "methods": [
             {
               "class": "production",
-              "line": 86,
+              "line": 90,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 105,
+              "line": 109,
               "name": "overscan",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 113,
+              "line": 117,
               "name": "first_selected",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 122,
+              "line": 126,
               "name": "index_of",
               "vis": "pub"
             }
@@ -2176,7 +2176,7 @@
           {
             "file": "tests/virtual_list.rs",
             "match": "import",
-            "tests": 54
+            "tests": 55
           },
           {
             "file": "tests/virtual_list_model.rs",
@@ -2184,7 +2184,7 @@
             "tests": 2
           }
         ],
-        "unit": 14
+        "unit": 15
       },
       "used_by": [
         "app",
@@ -3468,7 +3468,7 @@
           {
             "file": "tests/virtual_list.rs",
             "match": "import",
-            "tests": 54
+            "tests": 55
           },
           {
             "file": "tests/virtual_list_model.rs",
@@ -4504,7 +4504,7 @@
           {
             "file": "tests/virtual_list.rs",
             "match": "import",
-            "tests": 54
+            "tests": 55
           },
           {
             "file": "tests/virtual_list_model.rs",
@@ -5619,7 +5619,7 @@
           {
             "file": "tests/virtual_list.rs",
             "match": "import",
-            "tests": 54
+            "tests": 55
           },
           {
             "file": "tests/virtual_list_model.rs",
@@ -6019,7 +6019,7 @@
           {
             "file": "tests/virtual_list.rs",
             "match": "import",
-            "tests": 54
+            "tests": 55
           }
         ],
         "unit": 57
@@ -6922,7 +6922,7 @@
           {
             "file": "tests/virtual_list.rs",
             "match": "import",
-            "tests": 54
+            "tests": 55
           },
           {
             "file": "tests/virtual_list_model.rs",
@@ -7616,7 +7616,7 @@
           {
             "file": "tests/virtual_list.rs",
             "match": "import",
-            "tests": 54
+            "tests": 55
           },
           {
             "file": "tests/virtual_list_model.rs",
@@ -8631,11 +8631,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 99,
+          "line": 101,
           "methods": [
             {
               "class": "production",
-              "line": 104,
+              "line": 106,
               "name": "virtual_list",
               "vis": "pub"
             }
@@ -8835,11 +8835,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 120,
+          "line": 122,
           "methods": [
             {
               "class": "production",
-              "line": 121,
+              "line": 123,
               "name": "fmt",
               "vis": ""
             }
@@ -8851,7 +8851,7 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 130,
+          "line": 132,
           "methods": [],
           "path": "src/widgets/virtual_list.rs",
           "trait": "std::error::Error",
@@ -8860,35 +8860,35 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 373,
+          "line": 375,
           "methods": [
             {
               "class": "production",
-              "line": 374,
+              "line": 376,
               "name": "len",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 378,
+              "line": 380,
               "name": "key",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 382,
+              "line": 384,
               "name": "facts",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 401,
+              "line": 403,
               "name": "position",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 423,
+              "line": 425,
               "name": "first_selected",
               "vis": ""
             }
@@ -9041,7 +9041,7 @@
           {
             "file": "tests/virtual_list.rs",
             "match": "import",
-            "tests": 54
+            "tests": 55
           },
           {
             "file": "tests/virtual_list_model.rs",
@@ -9219,7 +9219,7 @@
         },
         {
           "class": "production",
-          "line": 373,
+          "line": 375,
           "path": "src/widgets/virtual_list.rs",
           "type": "VirtualRows"
         }
@@ -9489,7 +9489,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 439,
+  "src_tests": 440,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
@@ -9958,7 +9958,7 @@
           {
             "file": "tests/virtual_list.rs",
             "match": "import",
-            "tests": 54
+            "tests": 55
           },
           {
             "file": "tests/virtual_list_model.rs",
@@ -10120,7 +10120,7 @@
           {
             "file": "tests/virtual_list.rs",
             "match": "import",
-            "tests": 54
+            "tests": 55
           },
           {
             "file": "tests/virtual_list_model.rs",
@@ -10781,7 +10781,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 112,
+          "line": 114,
           "name": "VirtualListError",
           "path": "src/widgets/virtual_list.rs",
           "vis": "pub"
@@ -10789,7 +10789,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 97,
+          "line": 99,
           "name": "RowHeight",
           "path": "src/widgets/virtual_list.rs",
           "vis": "pub"
@@ -10797,7 +10797,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 97,
+          "line": 99,
           "name": "VirtualList",
           "path": "src/widgets/virtual_list.rs",
           "vis": "pub"
@@ -10805,7 +10805,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 97,
+          "line": 99,
           "name": "VirtualRow",
           "path": "src/widgets/virtual_list.rs",
           "vis": "pub"
@@ -10825,11 +10825,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 99,
+          "line": 101,
           "methods": [
             {
               "class": "production",
-              "line": 104,
+              "line": 106,
               "name": "virtual_list",
               "vis": "pub"
             }
@@ -10841,11 +10841,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 120,
+          "line": 122,
           "methods": [
             {
               "class": "production",
-              "line": 121,
+              "line": 123,
               "name": "fmt",
               "vis": ""
             }
@@ -10857,7 +10857,7 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 130,
+          "line": 132,
           "methods": [],
           "path": "src/widgets/virtual_list.rs",
           "trait": "std::error::Error",
@@ -10866,35 +10866,35 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 373,
+          "line": 375,
           "methods": [
             {
               "class": "production",
-              "line": 374,
+              "line": 376,
               "name": "len",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 378,
+              "line": 380,
               "name": "key",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 382,
+              "line": 384,
               "name": "facts",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 401,
+              "line": 403,
               "name": "position",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 423,
+              "line": 425,
               "name": "first_selected",
               "vis": ""
             }
@@ -10911,7 +10911,7 @@
           {
             "file": "tests/virtual_list.rs",
             "match": "name",
-            "tests": 54
+            "tests": 55
           },
           {
             "file": "tests/virtual_list_model.rs",

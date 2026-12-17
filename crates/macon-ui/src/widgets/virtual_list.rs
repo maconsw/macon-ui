@@ -63,7 +63,9 @@
 //! # Giới hạn
 //!
 //! - Mọi hàng cao bằng nhau, và cao đúng `h` của [`RowHeight::Fixed`] (không theo `controls.list_row_height`), không thấp hơn
-//!   `controls.min_target` (24 dp).
+//!   `controls.min_target` (24 dp), và không thấp hơn 1 dp dù theme đặt `min_target` nhỏ hơn. Số hàng có node vì thế nhiều
+//!   nhất `⌈H / h⌉ + 3 + 2 × overscan` với `H` là chiều cao vùng nhìn (không quá chiều cao cửa sổ): 21 ở vùng nhìn 280 dp
+//!   với hàng 28 dp và overscan 4, 811 ở vùng nhìn 800 dp nếu theme hạ sàn xuống 1 dp.
 //! - Cả danh sách cao nhiều nhất [`MAX_DIMENSION`](crate::layouts::MAX_DIMENSION): 357.142 hàng cao 28 dp. Hàng sau đó không
 //!   tới được (End dừng ở hàng tới được cuối cùng).
 //! - Hàng rời vùng được dựng rồi quay lại là hàng **mới**: nhấp một hàng, cuộn nó đi xa rồi quay lại và nhấp lần nữa trong 500
