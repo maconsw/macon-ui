@@ -144,7 +144,8 @@ Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples): `hello`, `fo
 - There is no checkbox, image element, or split or dock layout yet, even though the `components` and `layouts` module docs name some of them as goals.
 - The icon set is temporary; whether a glyph icon shows depends on the fonts of the machine.
 - Real windows and real input methods have not been checked by hand (see [Requirements](#requirements)). The clipboard has been tested with `FakeHost` and the engine's headless runtime, not with the clipboard of an operating system.
-- Cut can lose text: the engine does not report a write that the operating system refuses, and drops a write while the window has no focus without an error, so the field deletes the selection although the clipboard does not have it.
+- Cut deletes the selection only after reading the clipboard back in the same event and finding exactly the bytes it wrote, because the engine reports neither a write that the operating system refuses nor a write dropped while the window has no focus. Any other answer turns the cut into a copy: if the operating system rewrites line breaks (for example `\n` to `\r\n`), cutting text with line breaks only copies it, and a host that does not answer clipboard reads never deletes on cut.
+- A custom `UiHost` must implement both clipboard methods and answer each event's reads once, in the order they were made, as the engine does; answers that come late are matched in order (up to 8 waiting events).
 - Open issues track the rest, for example a `ListView` row that draws nothing when the host returns an invalid text measurement for its main text ([#42](https://github.com/maconsw/macon-ui/issues/42)).
 
 ## Documentation
