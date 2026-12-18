@@ -1,18 +1,26 @@
-Ran 20 tests in 0.533s
+Ran 23 tests in 0.537s
 OK
-12 đột biến, mọi đoạn cần thay khớp đúng một chỗ
+20 đột biến, mọi đoạn cần thay khớp đúng một chỗ
 bản gốc: xanh
-C1 | L1 cắt xoá dù ghi bị từ chối | BỊ BẮT | 2 | a_cut_whose_write_is_refused_deletes_nothing, a_host_without_a_clipboard_refuses_writes_and_never_answers
-C2 | L2 dán ghi thẳng state của ô, bỏ max_len và on_change | BỊ BẮT | 8 | a_field_that_lost_the_focus_before_the_answer_gets_nothing, a_refused_read_changes_nothing_and_stays_inside_the_ui, copy_and_paste_go_through_the_real_engine_loop, ctrl_v_and_shift_insert_paste_at_the_caret_and_replace_the_selection, ime_composition_survives_the_clipboard_keys, pasted_text_goes_through_the_single_line_filter_and_max_len, pasting_into_a_text_area_keeps_line_breaks_and_honours_max_bytes, the_answer_reaches_the_app_when_the_app_asked
-C3 | L3 bỏ điều kiện ô vẫn đang focus lúc giao | BỊ BẮT | 1 | a_field_that_lost_the_focus_before_the_answer_gets_nothing
-C4 | L3 bỏ cả cổng lúc giao (focus, vô hiệu, phạm vi) | BỊ BẮT | 2 | a_field_disabled_before_the_answer_gets_nothing, a_field_that_lost_the_focus_before_the_answer_gets_nothing
+C1 | L1 cắt xoá ngay khi gửi lệnh ghi, kể cả khi ghi bị từ chối | BỊ BẮT | 7 | a_cut_confirmed_after_the_field_lost_the_focus_keeps_the_text, a_cut_confirmed_after_the_selection_changed_keeps_the_text, a_cut_read_back_with_other_line_breaks_only_copies, a_cut_whose_write_is_refused_deletes_nothing, a_cut_whose_write_is_silently_dropped_keeps_the_selection, a_host_without_a_clipboard_refuses_writes_and_never_answers, two_late_cut_answers_each_confirm_only_their_own_cut
+C2 | L2 dán ghi thẳng state của ô, bỏ max_len và on_change | BỊ BẮT | 13 | a_field_that_lost_the_focus_before_the_answer_gets_nothing, a_late_answer_after_other_input_still_belongs_to_the_field, a_refused_read_changes_nothing_and_stays_inside_the_ui, a_request_made_while_handling_an_answer_is_not_waited_for, copy_and_paste_go_through_the_real_engine_loop, ctrl_v_and_shift_insert_paste_at_the_caret_and_replace_the_selection, ime_composition_survives_the_clipboard_keys, late_answers_never_paste_into_another_field, late_answers_reach_the_field_that_asked_first, pasted_text_goes_through_the_single_line_filter_and_max_len, pasting_into_a_text_area_keeps_line_breaks_and_honours_max_bytes, the_answer_reaches_the_app_when_the_app_asked, the_wait_queue_keeps_the_newest_eight_requests_in_order
+C3 | L3 bỏ điều kiện ô vẫn đang focus lúc giao | BỊ BẮT | 4 | a_cut_confirmed_after_the_field_lost_the_focus_keeps_the_text, a_field_that_lost_the_focus_before_the_answer_gets_nothing, late_answers_never_paste_into_another_field, late_answers_reach_the_field_that_asked_first
+C4 | L3 bỏ cả cổng lúc giao (focus, vô hiệu, phạm vi) | BỊ BẮT | 5 | a_cut_confirmed_after_the_field_lost_the_focus_keeps_the_text, a_field_disabled_before_the_answer_gets_nothing, a_field_that_lost_the_focus_before_the_answer_gets_nothing, late_answers_never_paste_into_another_field, late_answers_reach_the_field_that_asked_first
 C5 | L4 Debug của FakeHost in nội dung clipboard | BỊ BẮT | 1 | debug_output_never_contains_the_clipboard_text
 C6 | L4 Debug của yêu cầu clipboard in nội dung | BỊ BẮT | 1 | widgets::text_input::tests::clipboard_requests_never_print_their_text
 C7 | IME: phím clipboard chạy cả khi đang có preedit | BỊ BẮT | 1 | ime_composition_survives_the_clipboard_keys
 C8 | Shift+Delete không phải cắt | BỊ BẮT | 2 | ctrl_x_and_shift_delete_cut_the_selection_and_send_on_change, text_edit::tests::clipboard_keys_follow_the_windows_convention
-C9 | câu trả lời của ô vẫn tới app | BỊ BẮT | 3 | a_refused_read_changes_nothing_and_stays_inside_the_ui, copy_and_paste_go_through_the_real_engine_loop, ctrl_v_and_shift_insert_paste_at_the_caret_and_replace_the_selection
-C10 | ô không thôi chờ khi sự kiện input tới trước câu trả lời | BỊ BẮT | 1 | an_input_event_before_the_answer_ends_the_wait_of_the_field
-C11 | ô nhiều dòng bỏ qua phím clipboard | BỊ BẮT | 1 | pasting_into_a_text_area_keeps_line_breaks_and_honours_max_bytes
+C9 | câu trả lời của ô vẫn tới app | BỊ BẮT | 8 | a_cut_whose_write_is_silently_dropped_keeps_the_selection, a_late_answer_after_other_input_still_belongs_to_the_field, a_refused_read_changes_nothing_and_stays_inside_the_ui, a_request_made_while_handling_an_answer_is_not_waited_for, copy_and_paste_go_through_the_real_engine_loop, ctrl_v_and_shift_insert_paste_at_the_caret_and_replace_the_selection, late_answers_never_paste_into_another_field, the_wait_queue_keeps_the_newest_eight_requests_in_order
+C10 | L5 hàng chờ chỉ giữ một mục | BỊ BẮT | 2 | late_answers_reach_the_field_that_asked_first, the_wait_queue_keeps_the_newest_eight_requests_in_order
+C11 | ô nhiều dòng bỏ qua phím clipboard | BỊ BẮT | 2 | a_cut_read_back_with_other_line_breaks_only_copies, pasting_into_a_text_area_keeps_line_breaks_and_honours_max_bytes
 C12 | Context không chuyển yêu cầu đọc cho engine | BỊ BẮT | 1 | copy_and_paste_go_through_the_real_engine_loop
+C13 | L1 cắt xoá ngay khi ghi Ok, không đợi xác nhận | BỊ BẮT | 6 | a_cut_confirmed_after_the_field_lost_the_focus_keeps_the_text, a_cut_confirmed_after_the_selection_changed_keeps_the_text, a_cut_read_back_with_other_line_breaks_only_copies, a_cut_whose_write_is_silently_dropped_keeps_the_selection, a_host_without_a_clipboard_refuses_writes_and_never_answers, two_late_cut_answers_each_confirm_only_their_own_cut
+C14 | L1 bỏ so khớp chuỗi đọc lại với chuỗi đã ghi | BỊ BẮT | 2 | a_cut_read_back_with_other_line_breaks_only_copies, a_cut_whose_write_is_silently_dropped_keeps_the_selection
+C15 | L1 xoá khi lần đọc xác nhận lỗi | BỊ BẮT | 1 | a_cut_whose_write_is_silently_dropped_keeps_the_selection
+C16 | L1 + L3 bỏ cổng ô lúc xác nhận cắt | BỊ BẮT | 1 | a_cut_confirmed_after_the_field_lost_the_focus_keeps_the_text
+C17 | L1 bỏ điều kiện vùng chọn chưa đổi lúc xác nhận cắt | BỊ BẮT | 2 | a_cut_confirmed_after_the_selection_changed_keeps_the_text, two_late_cut_answers_each_confirm_only_their_own_cut
+C18 | L5 hàng đầy: bỏ mục cũ mà không bỏ câu trả lời của nó | BỊ BẮT | 1 | the_wait_queue_keeps_the_newest_eight_requests_in_order
+C19 | L5 mỗi lần xin một mục, không gộp theo sự kiện | BỊ BẮT | 1 | the_answer_reaches_the_app_when_the_app_asked
+C20 | L5 chờ cả lần xin trong lúc xử lý ClipboardText | BỊ BẮT | 1 | a_request_made_while_handling_an_answer_is_not_waited_for
 không bị bắt: 0; lỗi hạ tầng: 0
 REMOTE_EXIT=0

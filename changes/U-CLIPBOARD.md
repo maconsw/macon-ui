@@ -5,7 +5,8 @@ SDK", mục 7). Chủ dự án duyệt "clipboard ở UI" ngày 2026-12-17. U-AR
 nên M1 không đụng mã đang chuyển. Ngoài phạm vi: M2 (`set_title`, Q8: không thêm), M3, M4, M5. Engine giữ nguyên ở
 `b77f1d0`; không đổi `Cargo.toml`, `Cargo.lock`.
 
-Mục 1..4 viết **trước** khi có mã (chữ ký trình duyệt ở PR); mục 5 trở đi ghi kết quả.
+Mục 1..4 viết **trước** khi có mã (chữ ký trình duyệt ở PR); mục 5 trở đi ghi kết quả. Vòng sửa sau Codex uclip-r1
+(mục 7) đổi luật cắt và thêm hàng chờ: các đoạn của mục 3 đã sửa theo đó, ghi "(uclip-fix1)".
 
 ## 1. API của engine được dùng (b77f1d0)
 
@@ -77,14 +78,27 @@ phân biệt hoa thường (`Ctrl+c`, `Ctrl+C`), như `Ctrl+A`. Lần lặp phí
   huỷ preedit (`EditCommand::Insert`); chép, cắt cũng bị bỏ cho một quy tắc duy nhất.
 - Đường đi: phím tới ô qua đúng các bước của phím gõ (`dispatch`, cổng `UiApp::deliver_input`); `respond` của ô trả thêm
   một yêu cầu clipboard (`Copy(chuỗi)`, `Cut(chuỗi)`, `Paste`) mà `UiApp::respond_text` thực hiện trên host.
-- Cắt: `UiApp` gọi `host.set_clipboard_text(vùng chọn)`; **chỉ khi `Ok`** mới đưa ô một lệnh xoá vùng chọn (lại qua
-  `respond`, nên `on_change` phát như phím Delete).
+- Cắt (uclip-fix1): `UiApp` gọi `host.set_clipboard_text(vùng chọn)`; `Err` thì dừng (không đọc, không xoá). `Ok` thì xin
+  đọc lại **ngay trong cùng sự kiện** và xếp `(ô, chuỗi đã ghi, vùng chọn)` vào hàng chờ. Engine áp lệnh ghi trước lệnh
+  đọc, nên đọc thấy chuỗi vừa ghi chỉ khi hệ điều hành ghi được (`Context::set_clipboard_text`, runtime/context.rs:232).
+  Khi câu trả lời tới: chỉ khi nó là `Ok(t)` với `t` **khớp từng byte** chuỗi đã ghi, ô vẫn qua cổng lúc giao (dưới đây),
+  và vùng chọn chưa đổi (cùng khoảng, cùng chuỗi, không preedit) thì mới đưa ô lệnh xoá vùng chọn (`TextEvent::CutAccepted`,
+  qua `respond`, nên `on_change` phát như phím Delete). Mọi trường hợp khác (`Err`, chuỗi khác, ô mất focus hay vô hiệu,
+  vùng chọn đã đổi) không xoá: cắt thành chép. Chuỗi đọc lại chỉ dùng để so, không giữ, không đưa vào ô, không log.
+  Giới hạn: hệ điều hành chuẩn hoá xuống dòng (`\n` thành `\r\n`) thì đọc lại khác, cắt chuỗi có xuống dòng chỉ là chép.
+  Host không trả lời lần đọc (mặc định của `UiHost`) thì cắt không bao giờ xoá.
 - Phím mà `Ui::on_key` đã dùng (`Handled`) không tới ô, như mọi phím khác (SDK: gắn `Ctrl+C` làm phím tắt là lấy mất
   chép).
 
 ### Câu trả lời (M1d)
 
-- Lần dán ghi **ô đã xin** (`WidgetId`) trong `UiApp`, rồi gọi `host.request_clipboard_text()`.
+- Hàng chờ (uclip-fix1, luật L5): mỗi sự kiện (`UiApp::handle`, cùng các `post` trong nó) có xin đọc thêm **một** mục
+  vào cuối hàng; các lần xin cùng sự kiện gộp vào mục đó (engine chỉ trả một câu), việc của ô sau thay việc trước, cờ
+  "app đã xin" cộng dồn. Trong lúc xử lý `ClipboardText` không thêm gì (engine bỏ lần xin đó). Mỗi mục có loại (dán vào ô
+  `WidgetId`, hay xác nhận một lần cắt) và cờ app. Mỗi câu trả lời là của mục **đầu hàng** (engine: câu trả lời tới đúng
+  thứ tự yêu cầu). Hàng giữ tối đa 8 mục; đầy thì bỏ mục cũ nhất và nhớ bỏ luôn câu trả lời của nó khi tới, nên các câu sau
+  vẫn khớp mục của chúng. Câu trả lời tới khi hàng rỗng (không mục nào chờ) thì tới app, như trước.
+- Lần dán xếp **ô đã xin** (`WidgetId`) vào hàng chờ, rồi gọi `host.request_clipboard_text()`.
 - `ClipboardText(Ok(chuỗi))` tới khi có ô đã xin: chuỗi được giao cho ô **như chữ đã chốt**, qua đúng cổng của văn bản
   độc lập (IME chốt chữ): `dispatch::text_input_event` với `focused_only`, rồi `TextEvent::Commit`, rồi
   `EditCommand::Insert`. Vì vậy bộ lọc một dòng hay nhiều dòng, `max_len`, `max_bytes` và `on_change` là của đường gõ, không
@@ -95,23 +109,25 @@ phân biệt hoa thường (`Ctrl+c`, `Ctrl+C`), như `Ctrl+A`. Lần lặp phí
 - Câu trả lời tới `Ui::on_platform_event` khi không có ô nào xin (như hôm nay), hoặc khi app cũng đã xin trong lúc đó qua
   `UiCx::request_clipboard_text` (cả ô và app nhận cùng câu trả lời: engine chỉ gửi một). Có ô xin mà app không xin thì
   câu trả lời là của UI, không tới app.
-- Ô đã xin và cờ "app đã xin" bị quên ở sự kiện input (phím, chữ, IME, con trỏ, focus cửa sổ) hay hẹn giờ kế tiếp: theo
-  hợp đồng của engine câu trả lời luôn tới trước chúng, nên đến đó mà chưa có thì host không trả lời (mặc định của
-  `UiHost`). `RedrawRequested` và các sự kiện khác không xoá, để một host trả lời muộn hơn vẫn đi qua cổng ở trên (ô bị
-  vô hiệu ở khung vừa dựng thì không nhận).
+- (Thay ở uclip-fix1.) Trước đây ô đã xin (một `Option<WidgetId>`) bị quên ở sự kiện input hay hẹn giờ kế tiếp; với host
+  trả lời muộn, chuỗi "A xin dán, B xin dán, câu của A tới" dán dữ liệu của A vào B (Codex uclip-r1). Nay không mục nào bị
+  quên vì sự kiện khác: câu trả lời muộn vẫn là của lần xin cùng thứ tự, rồi qua cổng lúc giao. Host không bao giờ trả lời
+  thì các mục nằm lại trong hàng (tối đa 8), không ảnh hưởng gì vì không có câu trả lời nào tới.
 
 ### Luật M1 (mỗi luật một test và ít nhất một đột biến)
 
 | # | Luật | Cách giữ |
 |---|---|---|
-| L1 | Cắt chỉ xoá vùng chọn khi việc ghi được chấp nhận | Xoá chỉ trong nhánh `Ok` của `set_clipboard_text` |
+| L1 | Cắt chỉ xoá vùng chọn khi đọc lại clipboard thấy đúng từng byte chuỗi đã ghi (uclip-fix1) | Ghi rồi xin đọc trong cùng sự kiện; xoá chỉ ở `UiApp::confirm_cut` khi `Ok` khớp, ô qua cổng, vùng chọn chưa đổi |
 | L2 | Văn bản dán qua cùng bộ lọc và giới hạn như văn bản gõ | Dán là `TextEvent::Commit` qua `respond` của ô, không đường riêng |
 | L3 | Ô mất focus hay bị vô hiệu giữa chừng không nhận gì | Cổng `text_input_event(focused_only)` lúc giao |
-| L4 | Nội dung clipboard không bao giờ được log | Không có lệnh in nào; `Debug` của `FakeHost` và của yêu cầu clipboard chỉ in độ dài |
+| L4 | Nội dung clipboard không bao giờ được log | Không có lệnh in nào; `Debug` của `FakeHost` và của yêu cầu clipboard chỉ in độ dài; hàng chờ không có `Debug` |
+| L5 | Câu trả lời là của lần xin cùng thứ tự (uclip-fix1) | Hàng chờ `ClipboardWaits`: một mục mỗi sự kiện, tối đa 8, bỏ mục cũ cùng câu trả lời của nó |
 
-Mất mát không ngăn được: engine không báo một lần ghi bị hệ điều hành từ chối, và bỏ lệnh ghi khi cửa sổ không focus mà
-vẫn trả `Ok` (runtime/context.rs:226). Cắt trong hai trường hợp đó xoá chữ khỏi ô mà clipboard không có nó. Ghi ở tài liệu
-của `UiHost::set_clipboard_text` và `UiCx::set_clipboard_text`.
+(Thay ở uclip-fix1.) Bản đầu ghi "mất mát không ngăn được": engine không báo một lần ghi bị hệ điều hành từ chối, và bỏ
+lệnh ghi khi cửa sổ không focus mà vẫn trả `Ok` (runtime/context.rs:226), nên cắt xoá chữ mà clipboard không có. Codex
+uclip-r1 chặn điều đó; quyết định PM: dùng chính lần đọc lại trong cùng sự kiện làm xác nhận (L1 ở trên), không chờ engine
+đổi. Cửa sổ không focus: lệnh ghi bị bỏ và lần đọc cùng sự kiện là `Err(NotAllowed)` (cùng cổng focus), nên không xoá.
 
 ### FakeHost và Harness (M1e)
 
@@ -121,7 +137,10 @@ của `UiHost::set_clipboard_text` và `UiCx::set_clipboard_text`.
   `NotAllowed`. Rỗng: `NotText`. Tắt: `Unavailable`. Nhiều lần xin trong một sự kiện: một câu trả lời; xin trong lúc xử lý
   `ClipboardText`: bỏ.
 - `Harness` gọi `begin_event` trước mỗi sự kiện và giao câu trả lời (`take_clipboard_answer`) ngay sau sự kiện đó, trước
-  `RedrawRequested` kế.
+  `RedrawRequested` kế; từ uclip-fix1 cũng ngay sau `Harness::post` (lần xin từ `on_message` của `post`).
+- (uclip-fix1) `FakeHost::set_clipboard_write(FakeClipboardWrite)` (và `Harness::set_clipboard_write`): `Store` (mặc định,
+  đúng từng byte), `Ignore` (hệ điều hành bỏ lệnh ghi mà không báo: vẫn `Ok`, đọc lại thấy nội dung cũ), `CrLf` (mỗi `\n`
+  lưu thành `\r\n`). Không đổi lỗi đồng bộ hay luật focus.
 
 ## 4. Kiểm thử và đột biến dự kiến
 
@@ -263,8 +282,106 @@ headless chạy thật), 280 test của `tools` OK, ranh giới OK, CODEMAP kh�
 | Điều | Trạng thái |
 |---|---|
 | Clipboard của hệ điều hành, cửa sổ thật Windows và Linux | Chưa chạy. Chỉ `FakeHost` và clipboard trong bộ nhớ của `headless` |
-| Lần ghi bị hệ điều hành từ chối, ghi khi cửa sổ không focus | Engine không báo (`Ok`), cắt xoá chữ mà clipboard không có: mất mát không ngăn được, đã ghi ở tài liệu của `UiHost::set_clipboard_text`, `UiCx::set_clipboard_text`, mục "Clipboard" của `widgets::text_input` và README |
+| Lần ghi bị hệ điều hành từ chối, ghi khi cửa sổ không focus | (uclip-fix1) Cắt chỉ xoá khi đọc lại khớp. Đã kiểm bằng `FakeHost` (`Ignore`, `CrLf`, focus) và vòng headless thật (ghi rồi đọc lại cùng sự kiện, khớp, xoá). Chưa kiểm với clipboard thật: hệ điều hành ghi được mà trả lại chuỗi đã đổi (chuẩn hoá xuống dòng, mã hoá) thì cắt chỉ chép; chưa biết hệ nào làm vậy |
+| Hệ điều hành ghi "thành công" một phần, hay một chương trình khác ghi đè clipboard giữa lệnh ghi và lệnh đọc của cùng sự kiện | Engine áp ghi rồi đọc liền nhau trên cùng luồng; khoảng giữa rất ngắn nhưng không bằng 0. Chương trình khác ghi đúng chuỗi đó thì cắt vẫn xoá (clipboard có chuỗi, không mất chữ); ghi chuỗi khác thì không xoá |
 | IME thật (Telex, Unikey, IME tiếng Nhật) với `Ctrl+V` khi đang soạn | Chỉ sự kiện giả lập. Trên Windows IME thường giữ phím trong lúc soạn (`Key::Unidentified`), nên quy tắc "có preedit thì không làm gì" có thể không bao giờ chạy |
 | `Ctrl+V` khi `Key::text` khác `None` trên bố cục bàn phím thật | Engine nói `Ctrl+chữ` không sinh chữ; chưa thử với bàn phím thật |
 | Clipboard rất lớn (gần 16 MiB) trong ô | Không đo thời gian chèn hay vẽ; `FakeHost` chỉ kiểm giới hạn `TooLarge` |
-| Host trả lời muộn hơn engine (sau `RedrawRequested`) | Thiết kế cho phép (không xoá ô đã xin ở `RedrawRequested`), test `a_field_disabled_before_the_answer_gets_nothing` dùng đường đó; chưa có host thật nào như vậy |
+| Host trả lời muộn hơn engine | (uclip-fix1) Hàng chờ theo thứ tự; test dùng `UiApp` + `FakeHost` trực tiếp, giữ câu trả lời lại rồi giao sau các sự kiện khác. Chưa có host thật nào như vậy. Host trả lời một phần hay sai thứ tự vi phạm hợp đồng đã ghi ở `UiHost::request_clipboard_text`: câu trả lời tới nhầm lần xin (vẫn qua cổng lúc giao, nên chỉ ô đang focus nhận được) |
+| `UiApp::post` gọi trong một sự kiện của engine mà `handle` chưa được gọi | Lần xin trong `post` gộp vào mục của lần `handle` trước nếu mục đó còn chờ; theo hợp đồng của engine mục đó đã có câu trả lời trước sự kiện mới, nên chỉ lệch với host trả lời muộn. Chưa test |
+
+## 7. Vòng sửa uclip-fix1 (Codex uclip-r1)
+
+Bản review: `pm/macon-engine/results/codex-review-uclip-r1.md` (CHẶN, ba "nên sửa", một nhỏ). Đã kiểm từng mục trên mã
+trước khi sửa; cả năm đúng.
+
+| Mục | Kiểm trên mã | Sửa |
+|---|---|---|
+| CHẶN: cắt có thể mất chữ | `app.rs:1257` (cũ) xoá ngay khi `set_clipboard_text` trả `Ok`; `Context` trả `Ok` cả khi bỏ lệnh (không focus) và không báo lỗi ghi | L1 mới (mục 3): ghi rồi đọc lại cùng sự kiện, chỉ xoá khi khớp từng byte |
+| Nên sửa: `paste_target` một `WidgetId` | `handle` xoá đích ở sự kiện input, lần xin mới ghi đè; câu trả lời muộn của A dán vào B | L5: hàng chờ `ClipboardWaits` (mục 3), bỏ `ends_clipboard_wait` |
+| Nên sửa: test headless in `SKIPPED` rồi xanh | `tests/clipboard.rs:759` (cũ) `return` khi thiếu font | Engine ghim (`b77f1d0`) không có cách đưa font nhúng cho `HeadlessRunner` (`drive` luôn dùng `TextSystem::new`, font hệ thống), nên thiếu font nay là **đỏ**; test in một dòng `VERIFIED` khi chạy hết, cổng chạy `--nocapture` |
+| Nên sửa: `mutate.py` tính `BỊ BẮT` trước khi đếm tổng kết | `judge_tests` trả `CAUGHT` ngay khi có test đỏ có tên | Đếm tổng kết hợp lệ (đúng `TARGETS`, mỗi cái `ok`/`FAILED`) trước mọi kết luận; thiếu hay thừa thì `LỖI HẠ TẦNG`; `BỊ BẮT` cần thêm mã thoát khác 0 và một tổng kết `FAILED` |
+| Nhỏ: tài liệu `UiCx::request_clipboard_text` | Không nói lần xin trong lúc xử lý `ClipboardText` bị bỏ | Đã ghi ngoại lệ |
+
+### Commit
+
+| Commit | Nội dung |
+|---|---|
+| `5c3e9f2` | `FakeHost::set_clipboard_write(FakeClipboardWrite::{Store, Ignore, CrLf})`, `Harness::set_clipboard_write`; `Harness::post` giao câu trả lời |
+| `971fa99` | Test đỏ (10 test của `tests/clipboard.rs`) và ba fixture đỏ của `test_mutate.py` |
+| `60afa57` | Test canh `a_request_made_while_handling_an_answer_is_not_waited_for` (xanh cả trên mã cũ: mã cũ quên cờ ở phím kế; canh hàng chờ mới, bắt C20) |
+| `345ec14` | `UiApp`: hàng chờ `ClipboardWaits`, `cut`, `confirm_cut`, `answer_gate`; tài liệu `UiHost`, `UiCx`, `text_input`; test headless đỏ khi thiếu font |
+| `b2613d2` | Sửa một liên kết tài liệu của `clipboard_answer` |
+| `4fb0065` | `mutate.py`: đếm tổng kết trước khi kết luận |
+| `3c191a1` | Kit đột biến nhắm luật mới (20 đột biến) |
+| `a623323`, `58ab146` | README, CODEMAP |
+
+Chữ ký công khai: `tools/api_surface.py` (CODEMAP của `fa02d48` với bản mới) chỉ thêm 3 tên: `testing::FakeClipboardWrite`,
+`FakeHost::set_clipboard_write`, `Harness::set_clipboard_write`; không mất tên nào. Chữ ký hai phương thức của `UiHost`
+không đổi, chỉ hợp đồng trong tài liệu (cài cả hai, trả lời đúng thứ tự). Hành vi đổi: `Ctrl+X` không còn xoá với host
+nhận ghi mà không trả lời đọc (`a_host_without_a_clipboard_refuses_writes_and_never_answers` đổi đối chứng theo đó), và câu
+trả lời muộn sau một sự kiện input vẫn là của ô đã xin (test `an_input_event_before_the_answer_ends_the_wait_of_the_field`
+thay bằng `a_late_answer_after_other_input_still_belongs_to_the_field`).
+
+### Đỏ trước, xanh sau
+
+Đỏ: `uclipfix1-red-1218` trên `971fa99` (`cargo test --locked -p macon-ui --test clipboard --no-fail-fast`), REMOTE_EXIT=101,
+10/27 đỏ vì thiếu hành vi (khẳng định sai hay `expect` "lần cắt xin đọc lại để xác nhận"; không lỗi biên dịch).
+`test_mutate.py` chạy cục bộ (Python, không cargo): 3/23 đỏ trước `4fb0065`, 23/23 sau. Xanh: `uclipfix1-green-1218` trên
+`345ec14` (`cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --locked -p macon-ui --lib --test
+clipboard --no-fail-fast -- --nocapture`), REMOTE_EXIT=0: lib 436 qua, `clipboard` 28 qua, dòng
+`VERIFIED: copy_and_paste_go_through_the_real_engine_loop ran 21 engine events`.
+
+| Test | Đỏ: chỗ hỏng | Xanh |
+|---|---|---|
+| `a_cut_whose_write_is_silently_dropped_keeps_the_selection` | cắt xoá `"abc"` dù clipboard rỗng | ok |
+| `a_cut_read_back_with_other_line_breaks_only_copies` | cắt xoá dù clipboard là `ab\r\ncd` | ok |
+| `a_cut_confirmed_after_the_field_lost_the_focus_keeps_the_text` | không có lần đọc xác nhận | ok |
+| `a_cut_confirmed_after_the_selection_changed_keeps_the_text` | không có lần đọc xác nhận | ok |
+| `two_late_cut_answers_each_confirm_only_their_own_cut` | không có lần đọc xác nhận | ok |
+| `late_answers_never_paste_into_another_field` | câu của `a` dán vào `b` | ok |
+| `late_answers_reach_the_field_that_asked_first` | `a` không nhận câu của nó | ok |
+| `the_wait_queue_keeps_the_newest_eight_requests_in_order` | chỉ câu đầu tới ô | ok |
+| `a_late_answer_after_other_input_still_belongs_to_the_field` | câu muộn tới app thay vì ô | ok |
+| `a_host_without_a_clipboard_refuses_writes_and_never_answers` | host không trả lời đọc mà cắt vẫn xoá | ok |
+| `two_cuts_in_a_row_each_delete_their_selection` | (xanh cả trước: hồi quy) | ok |
+| `a_request_made_while_handling_an_answer_is_not_waited_for` | (xanh cả trước: canh hàng chờ) | ok |
+
+### Đột biến
+
+`uclipfix1-mut-1218` trên bản sao `git archive` của `3c191a1` ở `pm/tmp/uclipfix1-mut` (ngoài worktree):
+`python3 changes/U-CLIPBOARD/test_mutate.py && python3 changes/U-CLIPBOARD/mutate.py`, REMOTE_EXIT=0. Tự kiểm 23/23 OK; bản
+gốc xanh; **20/20 bị bắt**, 0 sống, 0 không biên dịch, 0 lỗi hạ tầng (phân loại mới: mỗi lượt đủ hai tổng kết hợp lệ).
+Dòng đầy đủ: `changes/U-CLIPBOARD/mutations.txt` (thay bản 12 đột biến của `29d28bb`).
+
+| # | Luật | Đột biến | Test đỏ (số, ví dụ) |
+|---|---|---|---|
+| C1 | L1 | Cắt xoá ngay khi gửi lệnh ghi, kể cả khi bị từ chối | 7: `a_cut_whose_write_is_refused_deletes_nothing` |
+| C2 | L2 | Dán ghi thẳng state của ô | 13: `pasted_text_goes_through_the_single_line_filter_and_max_len` |
+| C3 | L3 | Bỏ điều kiện "vẫn đang focus" lúc giao | 4: `late_answers_never_paste_into_another_field` |
+| C4 | L3 | Bỏ cả cổng lúc giao | 5: `a_field_disabled_before_the_answer_gets_nothing` |
+| C5 | L4 | `Debug` của `FakeHost` in nội dung | 1: `debug_output_never_contains_the_clipboard_text` |
+| C6 | L4 | `Debug` của `ClipboardRequest` in nội dung | 1: `clipboard_requests_never_print_their_text` |
+| C7 | IME | Phím clipboard chạy cả khi có preedit | 1: `ime_composition_survives_the_clipboard_keys` |
+| C8 | | `Shift+Delete` không phải cắt | 2: `ctrl_x_and_shift_delete_cut_the_selection_and_send_on_change` |
+| C9 | | Câu trả lời của ô vẫn tới app | 8: `ctrl_v_and_shift_insert_paste_at_the_caret_and_replace_the_selection` |
+| C10 | L5 | Hàng chờ chỉ giữ một mục | 2: `late_answers_reach_the_field_that_asked_first` |
+| C11 | | `TextArea` bỏ qua phím clipboard | 2: `pasting_into_a_text_area_keeps_line_breaks_and_honours_max_bytes` |
+| C12 | | `Context` không chuyển yêu cầu đọc | 1: `copy_and_paste_go_through_the_real_engine_loop` (headless, có font) |
+| C13 | L1 | Xoá ngay khi ghi `Ok`, không đợi xác nhận | 6: `a_cut_whose_write_is_silently_dropped_keeps_the_selection` |
+| C14 | L1 | Bỏ so khớp chuỗi đọc lại | 2: `a_cut_read_back_with_other_line_breaks_only_copies` |
+| C15 | L1 | Xoá khi lần đọc xác nhận lỗi | 1: `a_cut_whose_write_is_silently_dropped_keeps_the_selection` |
+| C16 | L1, L3 | Bỏ cổng ô lúc xác nhận cắt | 1: `a_cut_confirmed_after_the_field_lost_the_focus_keeps_the_text` |
+| C17 | L1 | Bỏ điều kiện vùng chọn chưa đổi | 2: `a_cut_confirmed_after_the_selection_changed_keeps_the_text` |
+| C18 | L5 | Hàng đầy: bỏ mục mà không bỏ câu trả lời của nó | 1: `the_wait_queue_keeps_the_newest_eight_requests_in_order` |
+| C19 | L5 | Không gộp các lần xin của một sự kiện | 1: `the_answer_reaches_the_app_when_the_app_asked` |
+| C20 | L5 | Chờ cả lần xin trong lúc xử lý `ClipboardText` | 1: `a_request_made_while_handling_an_answer_is_not_waited_for` |
+
+C12 vẫn chỉ một test bắt, và đó là test headless: nay nó đỏ khi thiếu font nên không còn xanh giả.
+
+### Ngân sách (uclip-fix1)
+
+Mỗi `handle`: một phép cộng và một `matches!` (`ClipboardWaits::begin_event`) thay cho `ends_clipboard_wait`; mỗi lời gọi app
+có `UiCx`: một phép đọc cờ. Hàng chờ chỉ cấp phát khi có lần xin đọc (`VecDeque` lớn tới tối đa 8 mục). Cắt cấp phát thêm một
+bản chép của vùng chọn (một cho host, một để so) và giữ nó tới khi câu trả lời tới.
+
