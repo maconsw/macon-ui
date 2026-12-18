@@ -1337,8 +1337,8 @@ where
         dispatch::text_input_event(&self.index, &self.runtime, &self.input, &input)
     }
 
-    /// `ClipboardText`: câu trả lời của mục đầu hàng chờ. Dán: tới ô đã xin như chữ đã chốt, qua [`answer_gate`]
-    /// (Self::answer_gate), rồi `respond` của ô (`TextEvent::Commit`: bộ lọc và giới hạn của đường gõ, `on_change`); câu
+    /// `ClipboardText`: câu trả lời của mục đầu hàng chờ. Dán: tới ô đã xin như chữ đã chốt, qua
+    /// [`answer_gate`](Self::answer_gate), rồi `respond` của ô (`TextEvent::Commit`: bộ lọc và giới hạn của đường gõ, `on_change`); câu
     /// trả lời lỗi hay ô không còn nhận: bỏ. Cắt: [`confirm_cut`](Self::confirm_cut). Tới `on_platform_event` khi không có
     /// mục nào chờ, hoặc app cũng đã xin trong sự kiện của mục; câu trả lời của mục đã bị đẩy khỏi hàng (hàng đầy) thì bỏ.
     fn clipboard_answer(
