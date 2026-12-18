@@ -143,6 +143,12 @@ impl UiHost for Context<'_> {
     fn text_generation(&self) -> u64 {
         Context::text_generation(self)
     }
+    fn set_clipboard_text(&mut self, text: String) -> Result<(), ClipboardError> {
+        Context::set_clipboard_text(self, text)
+    }
+    fn request_clipboard_text(&mut self) {
+        Context::request_clipboard_text(self);
+    }
 }
 
 impl TextMeasure for Context<'_> {

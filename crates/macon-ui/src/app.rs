@@ -1,6 +1,6 @@
 //! Cầu nối giữa lớp UI và vòng lặp của engine.
 //!
-//! [`UiHost`] gom mọi thứ UI cần từ môi trường chạy (đo chữ, hẹn giờ, vẽ, con trỏ, IME). Lý do tồn tại:
+//! [`UiHost`] gom mọi thứ UI cần từ môi trường chạy (đo chữ, hẹn giờ, vẽ, con trỏ, IME, clipboard). Lý do tồn tại:
 //! `Context` của engine **không dựng được** từ ngoài engine, nên logic UI nhận `&mut dyn UiHost` thay vì
 //! `&mut Context`. Nhờ vậy layout, vẽ, sự kiện và focus đều test được bằng CPU với
 //! [`FakeHost`](crate::testing::FakeHost), không cần font hay GPU.
@@ -19,7 +19,7 @@
 //! Sự kiện input (con trỏ, phím, văn bản, IME) đi vào cây widget trước (hit-test, hover, nhấp, focus, phím
 //! tắt; thứ tự đầy đủ ở `dispatch`); phần widget không nhận mới chuyển tới [`Ui::on_platform_event`]. Canvas
 //! nhận phần của nó qua bộ nhận riêng (`Canvas::on_event`), không qua `on_platform_event`.
-//! Chưa hỗ trợ đổi tiêu đề cửa sổ (chờ `set_title` ở engine).
+//! Tiêu đề cửa sổ chỉ đặt lúc mở ([`run`]): engine có `Context::set_title` nhưng `UiHost`, `UiCx` không nối nó (xem [`run`]).
 
 use std::fmt;
 use std::time::Duration;
@@ -56,8 +56,8 @@ use crate::widgets::scroll;
 use crate::widgets::tabs::TabFrames;
 use crate::widgets::text_area::{self, AreaFrame, AreaFrames};
 use crate::widgets::text_input::{
-    self, CachedMeasureCaret, CaretBlink, CaretMetrics, CaretStops, FrameInput, SegmentWidths,
-    TextEvent, TextFrames, single_line,
+    self, CachedMeasureCaret, CaretBlink, CaretMetrics, CaretStops, ClipboardRequest, FrameInput,
+    SegmentWidths, TextEvent, TextFrames, single_line,
 };
 use crate::widgets::virtual_list::{self, VirtualListError, Window};
 
@@ -225,14 +225,23 @@ impl UiCx<'_> {
         dispatch::report_ime_area(self.ime_area, self.host, area)
     }
 
-    /// Experimental: Ghi `text` vào clipboard (`UiHost::set_clipboard_text`).
+    /// Experimental: Ghi `text` vào clipboard ([`UiHost::set_clipboard_text`]), ví dụ từ nút "Chép" của app. Lỗi của host
+    /// trả nguyên: `TooLarge` khi dài hơn `MAX_CLIPBOARD_TEXT_BYTES` (engine), `Unavailable` khi host không có clipboard
+    /// (mặc định của trait). `Ok` chỉ nghĩa là host nhận lệnh: `Context` của engine áp nó sau sự kiện, bỏ nó khi cửa sổ không
+    /// focus, và không báo lỗi ghi của hệ điều hành. Không log `text`.
     pub fn set_clipboard_text(&mut self, text: impl Into<String>) -> Result<(), ClipboardError> {
-        let _ = text.into();
-        Err(ClipboardError::Unavailable)
+        self.host.set_clipboard_text(text.into())
     }
 
-    /// Experimental: Xin đọc clipboard (`UiHost::request_clipboard_text`).
-    pub fn request_clipboard_text(&mut self) {}
+    /// Experimental: Xin đọc clipboard ([`UiHost::request_clipboard_text`]). Câu trả lời tới [`Ui::on_platform_event`] bằng
+    /// `PlatformEvent::ClipboardText` ngay sau sự kiện hiện tại. Engine chỉ đọc khi yêu cầu được gửi trong lúc xử lý một
+    /// phím hay nút chuột (kể cả `on_message` của một nút vừa được nhấp) và cửa sổ có focus; ngoài đó câu trả lời là
+    /// `Err(NotAllowed)`. Nếu trong cùng sự kiện một ô nhập cũng xin (`Ctrl+V`), cả ô lẫn app nhận cùng câu trả lời (engine
+    /// chỉ gửi một). Host không có clipboard (mặc định của trait) không trả lời.
+    pub fn request_clipboard_text(&mut self) {
+        *self.clipboard_asked = true;
+        self.host.request_clipboard_text();
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -764,7 +773,13 @@ struct Committed {
 ///   đổi SAU `handle` thì app tự gọi `Context::request_redraw` để có khung ngay (`RedrawRequested` cũng đi qua `handle`),
 ///   nếu không thì thấy ở sự kiện kế bất kỳ.
 ///
-/// Chưa hỗ trợ đổi tiêu đề cửa sổ.
+/// - chép, cắt, dán trong ô nhập (`Ctrl+C`/`X`/`V`, `Ctrl+Insert`, `Shift+Insert`, `Shift+Delete`): `UiApp` làm việc mà ô
+///   xin trên host ([`UiHost::set_clipboard_text`], [`UiHost::request_clipboard_text`]) và nhớ ô đã xin dán; câu trả lời
+///   `ClipboardText` tới ô đó như chữ đã chốt (cùng cổng với IME chốt chữ: ô phải vẫn đang focus, không vô hiệu), và chỉ
+///   tới `on_platform_event` khi không ô nào xin hoặc app cũng xin qua [`UiCx::request_clipboard_text`]. Luật đầy đủ ở mục
+///   "Clipboard" của [`crate::widgets::text_input`].
+///
+/// Không đổi tiêu đề cửa sổ sau khi mở (xem [`run`]).
 pub struct UiApp<A: Ui> {
     app: A,
     runtime: UiRuntime,
@@ -808,6 +823,11 @@ pub struct UiApp<A: Ui> {
     blink: CaretBlink,
     /// Một ô nhập vừa đổi chuỗi, con trỏ hay preedit trong sự kiện này: nhấp nháy bắt đầu lại ở pha "hiện".
     caret_reset: bool,
+    /// Ô nhập đã xin đọc clipboard (`Ctrl+V`) mà câu trả lời chưa tới: câu trả lời là của nó (`UiApp::clipboard_answer`).
+    /// Quên ở sự kiện input hay hẹn giờ kế tiếp (`ends_clipboard_wait`).
+    paste_target: Option<WidgetId>,
+    /// App đã xin đọc clipboard qua `UiCx` (cùng vòng đời với `paste_target`): câu trả lời tới cả `on_platform_event`.
+    app_asked_clipboard: bool,
     /// Bộ đếm của lần `RedrawRequested` gần nhất ([`UiApp::frame_stats`]).
     stats: UiFrameStats,
     /// Môi trường của lần vẽ **thành công** gần nhất trên layout **hiện hành** (`layout_stale` tắt): mốc so của bit môi
@@ -890,6 +910,8 @@ where
             row_texts: RowTexts::default(),
             blink: CaretBlink::default(),
             caret_reset: false,
+            paste_target: None,
+            app_asked_clipboard: false,
             stats: UiFrameStats::default(),
             painted_env: None,
             laid_out: None,
@@ -1057,6 +1079,10 @@ where
     /// Experimental: Xử lý một sự kiện nền tảng (quy tắc ở tài liệu của kiểu). `host` là
     /// [`Context`] của engine hoặc [`FakeHost`](crate::testing::FakeHost) trong test.
     pub fn handle(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
+        if ends_clipboard_wait(&event) {
+            self.paste_target = None;
+            self.app_asked_clipboard = false;
+        }
         self.observe_text_generation(host);
         // Máy trạng thái thứ tự (bảng ở `changes/U-CANVAS.md`): một cổng giao duy nhất (`settle`, `deliver_input`).
         // Trạng thái đã báo của canvas khớp runtime TRƯỚC khi sự kiện được định tuyến (chỉ còn lệch nếu lần trước chạm
@@ -1208,7 +1234,65 @@ where
         if response.edited {
             self.caret_reset = true;
         }
+        if let Some(request) = response.clipboard {
+            self.clipboard_request(id, request, host);
+        }
         self.run_messages(response.messages, host);
+    }
+
+    /// Làm việc clipboard mà phím của ô `id` xin (`text_input::clipboard_request`). Chép: lỗi của host bị bỏ qua (không
+    /// có gì để hoàn tác). Cắt: xoá vùng chọn (qua `respond` của ô, nên `on_change` như phím Delete) **chỉ khi** host nhận
+    /// lệnh ghi. Dán: nhớ ô rồi xin đọc; câu trả lời tới ở [`clipboard_answer`](Self::clipboard_answer).
+    fn clipboard_request(
+        &mut self,
+        id: &WidgetId,
+        request: ClipboardRequest,
+        host: &mut dyn UiHost,
+    ) {
+        match request {
+            ClipboardRequest::Copy(text) => {
+                let _ = host.set_clipboard_text(text);
+            }
+            ClipboardRequest::Cut(text) => {
+                if host.set_clipboard_text(text).is_ok() {
+                    self.respond_text(id, TextEvent::CutAccepted, host);
+                }
+            }
+            ClipboardRequest::Paste => {
+                self.paste_target = Some(id.clone());
+                host.request_clipboard_text();
+            }
+        }
+    }
+
+    /// `ClipboardText`: câu trả lời của ô đã xin (nếu có) tới ô như chữ đã chốt, qua cổng của văn bản độc lập
+    /// (`dispatch::text_input_event` với `focused_only`: ô phải vẫn đang focus, không vô hiệu, có vùng, trong phạm vi
+    /// modal) rồi `respond` của ô (`TextEvent::Commit`: bộ lọc và giới hạn của đường gõ, `on_change`). Câu trả lời lỗi hay
+    /// ô không còn nhận: bỏ. Tới `on_platform_event` khi không ô nào xin, hoặc app cũng đã xin.
+    fn clipboard_answer(
+        &mut self,
+        event: &PlatformEvent,
+        answer: &Result<String, ClipboardError>,
+        host: &mut dyn UiHost,
+    ) {
+        let field = self.paste_target.take();
+        let app_asked = std::mem::take(&mut self.app_asked_clipboard);
+        if let (Some(target), Ok(text)) = (&field, answer) {
+            self.settle(host);
+            let input = CanvasInput::Keyboard {
+                event: PlatformEvent::TextInput(text.clone()),
+                target: target.clone(),
+                focused_only: true,
+            };
+            if let Some((id, event)) =
+                dispatch::text_input_event(&self.index, &self.runtime, &self.input, &input)
+            {
+                self.respond_text(&id, event, host);
+            }
+        }
+        if field.is_none() || app_asked {
+            self.forward(event, None, host);
+        }
     }
 
     fn route(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
@@ -1358,6 +1442,7 @@ where
                 let routed = dispatch::ime_to_focused(&mut env!(self, host));
                 self.finish(routed, &event, host);
             }
+            PlatformEvent::ClipboardText(answer) => self.clipboard_answer(&event, answer, host),
             _ => {
                 self.forward(&event, None, host);
             }
@@ -1408,6 +1493,7 @@ where
             focus: &self.index.focus,
             pending_focus: &mut self.input.keyboard.pending_focus,
             target: None,
+            clipboard_asked: &mut self.app_asked_clipboard,
         };
         self.app.on_message(message, &mut cx);
     }
@@ -1431,6 +1517,7 @@ where
             focus: &self.index.focus,
             pending_focus: &mut self.input.keyboard.pending_focus,
             target,
+            clipboard_asked: &mut self.app_asked_clipboard,
         };
         self.app.on_platform_event(event, &mut cx)
     }
@@ -1451,6 +1538,7 @@ where
             focus: &self.index.focus,
             pending_focus: &mut self.input.keyboard.pending_focus,
             target: None,
+            clipboard_asked: &mut self.app_asked_clipboard,
         };
         let flow = self.app.on_key(press, &mut cx);
         let by_app = self.dirty;
@@ -2052,9 +2140,33 @@ where
     }
 }
 
+/// Sự kiện mà engine luôn giao **sau** câu trả lời clipboard của sự kiện trước (input, hẹn giờ:
+/// `Context::request_clipboard_text`): tới mà chưa có câu trả lời thì host không trả lời (mặc định của `UiHost`), nên ô và
+/// app thôi chờ. `RedrawRequested`, `Resized`, `Woken` và các sự kiện khác không xoá: host trả lời muộn hơn engine vẫn
+/// được phục vụ, qua cổng lúc giao.
+fn ends_clipboard_wait(event: &PlatformEvent) -> bool {
+    matches!(
+        event,
+        PlatformEvent::Key { .. }
+            | PlatformEvent::TextInput(_)
+            | PlatformEvent::ImeEnabled
+            | PlatformEvent::ImeDisabled
+            | PlatformEvent::ImePreedit { .. }
+            | PlatformEvent::PointerMoved { .. }
+            | PlatformEvent::PointerButton { .. }
+            | PlatformEvent::PointerLeft
+            | PlatformEvent::Scroll { .. }
+            | PlatformEvent::ModifiersChanged(_)
+            | PlatformEvent::FocusChanged(_)
+            | PlatformEvent::Timer(_)
+    )
+}
+
 /// Experimental: Mở cửa sổ và chạy `app` tới khi thoát. Tương đương `platform::run(config, UiApp::new(app))`.
 ///
-/// Chưa hỗ trợ đổi tiêu đề cửa sổ sau khi mở (chờ `set_title` ở engine).
+/// Tiêu đề cửa sổ là `config.title`, không đổi được qua [`UiCx`] sau khi mở: engine có `Context::set_title`, nhưng
+/// `UiHost` và `UiCx` không nối nó (SDK P2, câu hỏi 8: không thêm). App cần đổi tiêu đề thì tự cài `App` của engine quanh
+/// [`UiApp`] và gọi `Context::set_title` trong `App::event`.
 pub fn run<A: Ui + 'static>(config: WindowConfig, app: A) -> Result<(), Error>
 where
     A::Msg: Clone + 'static,

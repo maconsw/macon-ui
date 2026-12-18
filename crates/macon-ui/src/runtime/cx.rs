@@ -15,7 +15,7 @@ use crate::keyboard::{FocusIndex, PendingFocus};
 use crate::runtime::UiRuntime;
 
 /// Experimental: Ngữ cảnh mà [`Ui`](crate::runtime::Ui) nhận ở `on_message`, `on_key` và `on_platform_event`: hẹn giờ, đánh thức
-/// từ luồng nền, thoát, vùng IME, focus. Chỉ `UiApp` dựng được (trường riêng tư).
+/// từ luồng nền, thoát, vùng IME, focus, clipboard. Chỉ `UiApp` dựng được (trường riêng tư).
 ///
 /// Hẹn giờ tạo qua `UiCx` là hẹn giờ **của app**: đến hạn thì app nhận `PlatformEvent::Timer(id)` ở
 /// `on_platform_event`. Hẹn giờ nội bộ của UI (như nhận diện nhấp đúp ở U6) không bao giờ tới app.
@@ -30,6 +30,9 @@ pub struct UiCx<'a> {
     /// Yêu cầu focus đang chờ: chủ là máy trạng thái bàn phím (`crate::keyboard`), `UiCx` chỉ mượn.
     pub(crate) pending_focus: &'a mut PendingFocus,
     pub(crate) target: Option<&'a WidgetId>,
+    /// App đã xin đọc clipboard (`UiCx::request_clipboard_text`) từ sự kiện input gần nhất: câu trả lời tới cả
+    /// `on_platform_event`, kể cả khi một ô nhập cũng đã xin. Chủ là `UiApp`.
+    pub(crate) clipboard_asked: &'a mut bool,
 }
 
 impl fmt::Debug for UiCx<'_> {

@@ -361,7 +361,8 @@ pub trait Ui {
     /// (chỉ widget "app đóng vai", không phải nút; dùng `UiCx::event_target` để biết đích). Di chuyển con trỏ và
     /// nút chính không còn tới đây: UI xử lý hết. Phần tới một canvas (phím, chữ, IME của canvas đang nhận; nút
     /// phụ và cuộn trên canvas có bộ nhận) đi tới `Canvas::on_event`, không tới đây; phần tới một ô nhập văn bản (`TextInput`:
-    /// phím, chữ, IME, lần nhả phím) do ô xử lý, cũng không tới đây. App tự áp cập nhật vào trạng
+    /// phím, chữ, IME, lần nhả phím) do ô xử lý, cũng không tới đây. `ClipboardText` tới đây khi không ô nhập nào xin
+    /// dán, hoặc app cũng đã xin (`UiCx::request_clipboard_text`). App tự áp cập nhật vào trạng
     /// thái của mình; sau lời gọi này `view` sẽ được dựng lại ở khung kế tiếp, nhưng app phải TỰ hẹn khung
     /// (`cx.request_redraw` hoặc `cx.request_redraw_after` để gộp khung): `Woken` không tự xin khung.
     fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
