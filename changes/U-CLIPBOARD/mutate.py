@@ -100,7 +100,7 @@ ASK_GATE = """        if !self.recording {
         }
         Some(self.awaiting"""
 # `ClipboardWait::begin_event`: lần xin của sự kiện trước hết hạn ở mọi sự kiện khác `ClipboardText` (uclip-redesign).
-HANDLE_EXPIRE = """        } else {
+HANDLE_EXPIRE = """        if !answering {
             self.expire();
         }
 """
@@ -188,7 +188,7 @@ MUTANTS = {
     ]),
     # uclip-redesign (Codex uclip-r3): câu trả lời chỉ dùng khi tới ngay sau sự kiện đã xin.
     "C30": ("không xoá lần xin đang chờ ở sự kiện kế tiếp (handle)", [
-        ("app.rs", HANDLE_EXPIRE, "        }\n"),
+        ("app.rs", HANDLE_EXPIRE, ""),
     ]),
     "C31": ("giao câu trả lời muộn (bỏ số câu muộn còn nợ)", [
         ("app.rs", "        if self.late == 0 {\n", "        if true {\n"),
@@ -208,11 +208,8 @@ MUTANTS = {
     "C36": ("câu trả lời không ai xin vẫn tới app", [
         ("app.rs", "            return self.awaiting.take();\n", "            return Some(self.awaiting.take().unwrap_or(Awaiting { field: None, app: true }));\n"),
     ]),
-    # uclip-fix3 (Codex uclip-r4): ranh giới sự kiện chốt trước mọi callback; `post` không đặt ranh giới.
-    "C37": ("lấy lần xin của câu trả lời sau settle đầu lượt ClipboardText", [
-        ("app.rs", "            self.answer = self.answered();\n", ""),
-        ("app.rs", "self.clipboard.answer.take()", "self.clipboard.answered()"),
-    ]),
+    # uclip-fix3 (Codex uclip-r4): ranh giới sự kiện chốt trước mọi callback; `post` không đặt ranh giới. C37 bỏ ở
+    # uclip-fix4: mã nó nhắm (chốt `answer` ở đầu `handle`) đã bị xoá; C20 nhắm cùng bảo đảm qua `recording`.
     "C38": ("post làm lần xin của sự kiện đang chạy hết hạn", [
         ("app.rs", POST_BOUNDARY, POST_BOUNDARY + "        self.clipboard.expire();\n"),
     ]),
