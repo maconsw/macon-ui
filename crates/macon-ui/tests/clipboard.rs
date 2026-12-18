@@ -1506,6 +1506,62 @@ fn a_host_without_a_clipboard_refuses_writes_and_never_answers() {
     assert_eq!(fake.clipboard(), Some("abc"));
 }
 
+/// Nhỏ của Codex uclip-r6 (uclip-fix5): thứ tự lỗi đọc của `FakeHost` như rustdoc ghi: `NotAllowed` (cổng cử chỉ và focus,
+/// xét lúc xin) trước `Unavailable` (clipboard tắt), rồi `TooLarge`, rồi `NotText`.
+#[test]
+fn fake_host_read_errors_follow_the_documented_precedence() {
+    let key = PlatformEvent::key(
+        Key::Named(NamedKey::Insert),
+        ButtonState::Pressed,
+        false,
+        Modifiers::default(),
+    );
+    let read = |host: &mut FakeHost, event: Option<&PlatformEvent>| {
+        if let Some(event) = event {
+            host.begin_event(event);
+        }
+        host.request_clipboard_text();
+        if let Some(event) = event {
+            host.end_event(event);
+        }
+        host.take_clipboard_answer()
+    };
+    let mut host = FakeHost::new();
+    host.set_clipboard_available(false);
+    // Ngoài cử chỉ, clipboard tắt: `NotAllowed`.
+    assert_eq!(read(&mut host, None), Some(Err(ClipboardError::NotAllowed)));
+    // Cửa sổ mất focus, trong cử chỉ, clipboard tắt: `NotAllowed`.
+    let blur = PlatformEvent::FocusChanged(false);
+    host.begin_event(&blur);
+    host.end_event(&blur);
+    assert_eq!(
+        read(&mut host, Some(&key)),
+        Some(Err(ClipboardError::NotAllowed))
+    );
+    let focus = PlatformEvent::FocusChanged(true);
+    host.begin_event(&focus);
+    host.end_event(&focus);
+    // Trong cử chỉ, clipboard tắt và quá giới hạn: `Unavailable`.
+    host.put_clipboard("x".repeat(MAX_CLIPBOARD_TEXT_BYTES + 1));
+    assert_eq!(
+        read(&mut host, Some(&key)),
+        Some(Err(ClipboardError::Unavailable))
+    );
+    // Bật lại: `TooLarge`, rồi rỗng: `NotText`.
+    host.set_clipboard_available(true);
+    assert_eq!(
+        read(&mut host, Some(&key)),
+        Some(Err(ClipboardError::TooLarge {
+            len: MAX_CLIPBOARD_TEXT_BYTES + 1
+        }))
+    );
+    host.put_clipboard("");
+    assert_eq!(
+        read(&mut host, Some(&key)),
+        Some(Err(ClipboardError::NotText))
+    );
+}
+
 #[test]
 fn fake_host_follows_the_gesture_and_focus_rules_of_the_engine() {
     let key = PlatformEvent::key(

@@ -52,7 +52,9 @@ pub enum FiredTimer {
 ///   [`FakeHost::set_clipboard_write`] mô phỏng hệ điều hành bỏ lệnh ghi mà không báo, hay chuẩn hoá xuống dòng;
 /// - đọc ([`UiHost::request_clipboard_text`]): chỉ được khi yêu cầu gửi trong lúc xử lý `Key` hay `PointerButton` mà
 ///   [`FakeHost::begin_event`] đã báo, và cửa sổ có focus (theo `FocusChanged` cuối mà `begin_event` thấy); không thì
-///   `Err(NotAllowed)`. Rỗng: `Err(NotText)`; tắt: `Err(Unavailable)`. Nhiều lần xin trong một sự kiện: một câu trả lời; xin
+///   `Err(NotAllowed)`. Rỗng: `Err(NotText)`; tắt: `Err(Unavailable)`. Thứ tự ưu tiên khi nhiều lỗi cùng đúng: `NotAllowed`
+///   (xét lúc xin), rồi `Unavailable`, `TooLarge`, `NotText` (xét lúc lấy câu trả lời): lần xin ngoài cử chỉ hay khi cửa sổ
+///   mất focus là `Err(NotAllowed)` cả khi clipboard tắt. Nhiều lần xin trong một sự kiện: một câu trả lời; xin
 ///   trong lúc xử lý `ClipboardText`: bị bỏ. Câu trả lời lấy bằng [`FakeHost::take_clipboard_answer`];
 ///   [`Harness`](crate::testing::Harness) giao nó ngay sau sự kiện đã xin, như engine.
 ///
@@ -256,7 +258,10 @@ impl FakeHost {
     }
 
     /// Experimental: Câu trả lời của lần xin đọc clipboard đang chờ (lấy xong thì xoá), tính từ clipboard **lúc này**;
-    /// `None` nếu không có lần xin nào. Engine giao nó bằng `PlatformEvent::ClipboardText` ngay sau sự kiện đã xin.
+    /// `None` nếu không có lần xin nào. Engine giao nó bằng `PlatformEvent::ClipboardText` ngay sau sự kiện đã xin. Lỗi
+    /// theo thứ tự ưu tiên: `Err(NotAllowed)` nếu lần xin ở ngoài cử chỉ hay khi cửa sổ mất focus (cổng xét lúc xin), rồi
+    /// `Err(Unavailable)` nếu clipboard đang tắt ([`set_clipboard_available`](Self::set_clipboard_available)), rồi
+    /// `Err(TooLarge)` quá `MAX_CLIPBOARD_TEXT_BYTES`, rồi `Err(NotText)` khi rỗng.
     pub fn take_clipboard_answer(&mut self) -> Option<Result<String, ClipboardError>> {
         let clipboard = &mut self.clipboard;
         let allowed = clipboard.read.take()?;
@@ -285,8 +290,9 @@ impl FakeHost {
         self.clipboard.text = Some(text.into());
     }
 
-    /// Experimental: `false`: host như không có clipboard, ghi và đọc đều `Err(Unavailable)` (nội dung giữ nguyên);
-    /// `true` (mặc định): bình thường.
+    /// Experimental: `false`: host như không có clipboard (nội dung giữ nguyên): ghi `Err(Unavailable)`; đọc
+    /// `Err(Unavailable)` khi lần xin qua được cổng cử chỉ và focus, còn lần xin ngoài cử chỉ hay khi cửa sổ mất focus vẫn
+    /// `Err(NotAllowed)` (thứ tự ở [`take_clipboard_answer`](Self::take_clipboard_answer)). `true` (mặc định): bình thường.
     pub fn set_clipboard_available(&mut self, available: bool) {
         self.clipboard.unavailable = !available;
     }

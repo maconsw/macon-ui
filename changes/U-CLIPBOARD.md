@@ -137,8 +137,9 @@ uclip-r1 chặn điều đó; quyết định PM: dùng chính lần đọc lạ
 - Clipboard trong bộ nhớ, bắt đầu rỗng. Ghi: `Unavailable` khi tắt, `TooLarge` khi dài hơn
   `MAX_CLIPBOARD_TEXT_BYTES`; cửa sổ không focus (theo `FocusChanged` cuối mà `begin_event` thấy) thì bỏ mà vẫn `Ok`.
 - Đọc: chỉ khi yêu cầu được gửi trong `Key` hay `PointerButton` mà `begin_event` báo, và cửa sổ có focus; không thì
-  `NotAllowed`. Rỗng: `NotText`. Tắt: `Unavailable`. Nhiều lần xin trong một sự kiện: một câu trả lời; xin trong lúc xử lý
-  `ClipboardText`: bỏ.
+  `NotAllowed`. Rỗng: `NotText`. Tắt: `Unavailable`. Thứ tự ưu tiên (uclip-fix5, Codex uclip-r6): `NotAllowed` (xét lúc
+  xin) trước `Unavailable`, `TooLarge`, `NotText` (xét lúc lấy câu trả lời), nên đọc ngoài cử chỉ khi clipboard tắt vẫn là
+  `NotAllowed`. Nhiều lần xin trong một sự kiện: một câu trả lời; xin trong lúc xử lý `ClipboardText`: bỏ.
 - `Harness` gọi `begin_event` trước mỗi sự kiện và giao câu trả lời (`take_clipboard_answer`) ngay sau sự kiện đó, trước
   `RedrawRequested` kế; từ uclip-fix1 cũng ngay sau `Harness::post` (lần xin từ `on_message` của `post`).
 - (uclip-fix1) `FakeHost::set_clipboard_write(FakeClipboardWrite)` (và `Harness::set_clipboard_write`): `Store` (mặc định,
