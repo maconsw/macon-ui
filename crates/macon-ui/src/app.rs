@@ -50,7 +50,7 @@ use crate::runtime::{
 };
 use crate::shortcuts::KeyChord;
 use crate::themes::Theme;
-use crate::widget_state::canvas::{ClickStep, NoTimers};
+use crate::widget_state::canvas::{ClickStep, Life, NoTimers};
 use crate::widget_state::scroll::ScrollIntent;
 use crate::widget_state::virtual_list::VirtualCalls;
 use crate::widgets::list::{self, RowTexts};
@@ -779,8 +779,10 @@ struct Committed {
 ///   nếu không thì thấy ở sự kiện kế bất kỳ.
 ///
 /// - chép, cắt, dán trong ô nhập (`Ctrl+C`/`X`/`V`, `Ctrl+Insert`, `Shift+Insert`, `Shift+Delete`): `UiApp` làm việc mà ô
-///   xin trên host ([`UiHost::set_clipboard_text`], [`UiHost::request_clipboard_text`]). Mỗi sự kiện có xin đọc thêm một
-///   mục vào hàng chờ (tối đa 8, bỏ mục cũ nhất), và mỗi câu trả lời `ClipboardText` là của mục đầu hàng, theo thứ tự xin.
+///   xin trên host ([`UiHost::set_clipboard_text`], [`UiHost::request_clipboard_text`]). Mỗi sự kiện (mỗi lời gọi `handle`
+///   hay [`post`](Self::post)) có xin đọc thêm một mục vào hàng chờ (tối đa 8, bỏ mục cũ nhất), và mỗi câu trả lời
+///   `ClipboardText` là của mục đầu hàng, theo thứ tự xin. Đích là **đời** của ô lúc xin (id và thế hệ): ô bị gỡ rồi thêm
+///   lại, hay bị đặt lại, cùng id không nhận câu trả lời của ô cũ. Đổi host (chạy lại trên engine mới) xoá hàng chờ.
 ///   Dán: câu trả lời tới ô đã xin như chữ đã chốt (cùng cổng với IME chốt chữ: ô phải vẫn đang focus, không vô hiệu).
 ///   Cắt: ghi rồi xin đọc lại trong cùng sự kiện; vùng chọn chỉ bị xoá khi câu trả lời là `Ok` và khớp từng byte với chuỗi
 ///   đã ghi (ô vẫn qua cổng đó, vùng chọn chưa đổi), không thì cắt chỉ là chép. Câu trả lời chỉ tới `on_platform_event` khi
@@ -964,9 +966,13 @@ where
     /// nó, trong khi `TimerId` đếm lại từ đầu ở engine mới: giữ lại thì id cũ trùng id hẹn giờ của app và UI
     /// nuốt `Timer` của app (hoặc huỷ nhầm hẹn giờ đó khi nhấp). Layout, chỉ mục input, state widget và trạng
     /// thái app được giữ. Trạng thái "đã gửi cho host" (vùng IME, hình con trỏ) về trạng thái của host mới
-    /// (`dispatch::host_replaced`).
+    /// (`dispatch::host_replaced`). Hàng chờ clipboard về rỗng: câu trả lời của host cũ không bao giờ tới, và câu của host
+    /// mới chỉ là của lần xin mới (Codex uclip-r2).
     pub(crate) fn begin_rerun(&mut self) {
         self.ui_timers.clear();
+        // Mục chờ, số câu phải bỏ, cờ "đang trả lời" (bảng trạng thái ở mục 8 của `changes/U-CLIPBOARD.md`).
+        self.clipboard.reset();
+        self.app_asked_clipboard = false;
         // Thế hệ chữ của engine mới không so được với của engine cũ (cùng giá trị chưa chắc cùng bộ font): coi là đã đổi.
         self.host_text_generation = None;
         self.text_generation = self.text_generation.saturating_add(1);
@@ -1087,7 +1093,8 @@ where
     /// Experimental: Xử lý một sự kiện nền tảng (quy tắc ở tài liệu của kiểu). `host` là
     /// [`Context`] của engine hoặc [`FakeHost`](crate::testing::FakeHost) trong test.
     pub fn handle(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
-        self.clipboard.begin_event(&event);
+        self.clipboard
+            .begin_event(matches!(event, PlatformEvent::ClipboardText(_)));
         self.observe_text_generation(host);
         // Máy trạng thái thứ tự (bảng ở `changes/U-CANVAS.md`): một cổng giao duy nhất (`settle`, `deliver_input`).
         // Trạng thái đã báo của canvas khớp runtime TRƯỚC khi sự kiện được định tuyến (chỉ còn lệch nếu lần trước chạm
@@ -1246,7 +1253,7 @@ where
     }
 
     /// Làm việc clipboard mà phím của ô `id` xin (`text_input::clipboard_request`). Chép: lỗi của host bị bỏ qua (không
-    /// có gì để hoàn tác). Cắt: xem [`cut`](Self::cut). Dán: thêm ô vào hàng chờ rồi xin đọc; câu trả lời tới ở
+    /// có gì để hoàn tác). Cắt: xem [`cut`](Self::cut). Dán: thêm đời của ô vào hàng chờ rồi xin đọc; câu trả lời tới ở
     /// [`clipboard_answer`](Self::clipboard_answer).
     fn clipboard_request(
         &mut self,
@@ -1260,8 +1267,11 @@ where
             }
             ClipboardRequest::Cut(text) => self.cut(id, text, host),
             ClipboardRequest::Paste => {
-                self.clipboard.wait_field(FieldWait::Paste(id.clone()));
-                host.request_clipboard_text();
+                // Đích là **đời** của ô lúc xin: ô mới cùng id (gỡ rồi thêm lại, hay đặt lại) là ô khác.
+                if let Some(life) = self.runtime.life(id) {
+                    self.clipboard.wait_field(FieldWait::Paste(life));
+                    host.request_clipboard_text();
+                }
             }
         }
     }
@@ -1278,11 +1288,14 @@ where
         else {
             return;
         };
+        let Some(life) = self.runtime.life(id) else {
+            return;
+        };
         if host.set_clipboard_text(text.clone()).is_err() {
             return;
         }
         self.clipboard.wait_field(FieldWait::Cut(CutWait {
-            id: id.clone(),
+            life,
             written: text,
             selection,
         }));
@@ -1291,7 +1304,8 @@ where
 
     /// Câu trả lời của lần đọc xác nhận một lần cắt: xoá vùng chọn (qua `respond` của ô, nên `on_change` như phím Delete)
     /// **chỉ khi** câu trả lời là `Ok` và khớp từng byte với chuỗi đã ghi, ô vẫn qua cổng lúc giao
-    /// ([`answer_gate`](Self::answer_gate)), và vùng chọn chưa đổi (cùng khoảng, cùng chuỗi, không có preedit). Mọi trường
+    /// ([`answer_gate`](Self::answer_gate): cùng đời, focus, không vô hiệu), và vùng chọn chưa đổi (cùng khoảng, cùng chuỗi,
+    /// không có preedit). Mọi trường
     /// hợp khác: không xoá, cắt chỉ còn là chép. Chuỗi đọc được chỉ dùng để so.
     fn confirm_cut(
         &mut self,
@@ -1300,7 +1314,7 @@ where
         host: &mut dyn UiHost,
     ) {
         let CutWait {
-            id,
+            life,
             written,
             selection,
         } = cut;
@@ -1308,12 +1322,12 @@ where
             Ok(read) => *read == written,
             Err(_) => false,
         };
-        if !confirmed || self.answer_gate(&id, String::new()).is_none() {
+        if !confirmed || self.answer_gate(&life, String::new()).is_none() {
             return;
         }
         let unchanged = self
             .runtime
-            .state(&id)
+            .state(&life.id)
             .and_then(|s| s.edit.as_ref())
             .is_some_and(|edit| {
                 edit.preedit().is_none()
@@ -1321,17 +1335,21 @@ where
                     && edit.selected_text() == written
             });
         if unchanged {
-            self.respond_text(&id, TextEvent::CutAccepted, host);
+            self.respond_text(&life.id, TextEvent::CutAccepted, host);
         }
     }
 
-    /// Cổng lúc giao của câu trả lời clipboard cho ô `target`: cổng của văn bản độc lập (`dispatch::text_input_event` với
-    /// `focused_only`: ô phải vẫn đang focus, không vô hiệu, có vùng, trong phạm vi modal). Trả ô và sự kiện của `text`
-    /// (`TextEvent::Commit`) khi qua.
-    fn answer_gate(&self, target: &WidgetId, text: String) -> Option<(WidgetId, TextEvent)> {
+    /// Cổng lúc giao của câu trả lời clipboard cho đời ô `target` (chung cho dán và xác nhận cắt): đời đó phải **còn sống**
+    /// (cùng id, cùng thế hệ: ô đã bị gỡ rồi thêm lại, hay bị đặt lại, là ô khác dù cùng id), rồi cổng của văn bản độc lập
+    /// (`dispatch::text_input_event` với `focused_only`: ô phải vẫn đang focus, không vô hiệu, có vùng, trong phạm vi modal).
+    /// Trả ô và sự kiện của `text` (`TextEvent::Commit`) khi qua.
+    fn answer_gate(&self, target: &Life, text: String) -> Option<(WidgetId, TextEvent)> {
+        if self.runtime.generation(&target.id) != Some(target.generation) {
+            return None;
+        }
         let input = CanvasInput::Keyboard {
             event: PlatformEvent::TextInput(text),
-            target: target.clone(),
+            target: target.id.clone(),
             focused_only: true,
         };
         dispatch::text_input_event(&self.index, &self.runtime, &self.input, &input)
@@ -1543,7 +1561,16 @@ where
     /// `FocusLost`. Lồng quá `MAX_SETTLE_DEPTH` tầng (app đổi focus qua lại mãi) thì dừng đồng bộ: phần còn lại được báo
     /// ở sự kiện kế, [`settle_error`](Self::settle_error) là [`UiError::SettleLimit`], và trong lúc đó phím, chữ, IME
     /// không tới canvas chưa nhận `FocusGained`.
+    ///
+    /// Clipboard: mỗi lời gọi `post` là **một sự kiện riêng** của hàng chờ (như một [`handle`](Self::handle) không phải
+    /// `ClipboardText`): lần xin đọc của app trong `post` (`UiCx::request_clipboard_text`) chờ câu trả lời riêng của nó, sau
+    /// các lần xin trước. Host phải trả một câu cho mỗi lời gọi `handle`/`post` có xin ([`UiHost::request_clipboard_text`]).
+    /// Engine trả một câu mỗi `App::event`, nên một `App` tự cài quanh `UiApp` **không** được xin đọc cả trong `handle` lẫn
+    /// trong `post` của cùng một `App::event`, hay trong `post` của `App::event` đang là `ClipboardText` (engine bỏ lần xin
+    /// đó): các câu trả lời sau sẽ lệch mục. `impl App for UiApp` chỉ gọi `handle`.
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>, host: &mut dyn UiHost) {
+        // Một sự kiện riêng của hàng chờ clipboard (`post` không bao giờ chạy trong `handle`, và không phải `ClipboardText`).
+        self.clipboard.begin_event(false);
         self.settle_error = None;
         self.run_messages(messages.into_iter().collect(), host);
         self.sync_caret(host);
@@ -2242,7 +2269,7 @@ const MAX_CLIPBOARD_WAITS: usize = 8;
 #[derive(Default)]
 struct ClipboardWaits {
     queue: VecDeque<ClipboardWait>,
-    /// Số của sự kiện đang xử lý (tăng ở mỗi `UiApp::handle`; `post` thuộc sự kiện đang chạy).
+    /// Số của sự kiện đang xử lý: tăng ở **mỗi** lời gọi `UiApp::handle` và `UiApp::post` (mỗi lời gọi là một sự kiện).
     event: u64,
     /// Sự kiện đang xử lý là `ClipboardText`: engine bỏ mọi lần xin đọc, nên không chờ gì.
     answering: bool,
@@ -2259,17 +2286,17 @@ struct ClipboardWait {
     app: bool,
 }
 
-/// Việc của ô nhập đang chờ câu trả lời clipboard.
+/// Việc của ô nhập đang chờ câu trả lời clipboard. Đích là **đời** ô (id và thế hệ) lúc xin, không chỉ id.
 enum FieldWait {
-    /// `Ctrl+V`: dán câu trả lời vào ô này.
-    Paste(WidgetId),
+    /// `Ctrl+V`: dán câu trả lời vào đời ô này.
+    Paste(Life),
     /// `Ctrl+X`: câu trả lời là lần đọc xác nhận của lần cắt này.
     Cut(CutWait),
 }
 
-/// Lần cắt chờ xác nhận (`UiApp::confirm_cut`): ô, chuỗi đã ghi, vùng chọn lúc cắt.
+/// Lần cắt chờ xác nhận (`UiApp::confirm_cut`): đời ô, chuỗi đã ghi, vùng chọn lúc cắt.
 struct CutWait {
-    id: WidgetId,
+    life: Life,
     written: String,
     selection: Range<usize>,
 }
@@ -2285,10 +2312,17 @@ enum Answered {
 }
 
 impl ClipboardWaits {
-    /// Đầu mỗi `UiApp::handle`.
-    fn begin_event(&mut self, event: &PlatformEvent) {
+    /// Đầu mỗi `UiApp::handle` và `UiApp::post`: một sự kiện mới; `answering` khi sự kiện là `ClipboardText`.
+    fn begin_event(&mut self, answering: bool) {
         self.event = self.event.wrapping_add(1);
-        self.answering = matches!(event, PlatformEvent::ClipboardText(_));
+        self.answering = answering;
+    }
+
+    /// Đổi host (`UiApp::begin_rerun`): không mục nào chờ, không câu nào phải bỏ.
+    fn reset(&mut self) {
+        self.queue.clear();
+        self.dropped = 0;
+        self.answering = false;
     }
 
     /// Mục của sự kiện đang xử lý (thêm nếu chưa có); `None` trong lúc xử lý `ClipboardText`.
