@@ -36,39 +36,65 @@ TIMEOUT = 900
 CAUGHT, ALIVE, NO_BUILD, INFRA = "BỊ BẮT", "SỐNG", "KHÔNG BIÊN DỊCH", "LỖI HẠ TẦNG"
 
 INPUT = "widgets/text_input.rs"
-GATE = """            if let Some((id, event)) =
-                dispatch::text_input_event(&self.index, &self.runtime, &self.input, &input)
-            {
-                self.respond_text(&id, event, host);
-            }
+# Dán: câu trả lời qua cổng rồi `respond` của ô (`UiApp::clipboard_answer`).
+GATE = """                    if let Some((id, event)) = self.answer_gate(&target, text.clone()) {
+                        self.respond_text(&id, event, host);
+                    }
 """
 # Dán ghi thẳng state của ô (`TextEditState::new`: không `max_len`, không `on_change`), vẫn qua cổng.
-RAW = """            if let Some((id, _)) =
-                dispatch::text_input_event(&self.index, &self.runtime, &self.input, &input)
-                && let Some(old) = self.runtime.state(&id).and_then(|s| s.edit.clone())
-            {
-                let raw = format!("{}{}", old.text(), text);
-                self.runtime.set_edit(&id, Some(crate::text_edit::TextEditState::new(raw)));
-            }
+RAW = """                    if let Some((id, _)) = self.answer_gate(&target, text.clone())
+                        && let Some(old) = self.runtime.state(&id).and_then(|s| s.edit.clone())
+                    {
+                        let raw = format!("{}{}", old.text(), text);
+                        self.runtime.set_edit(&id, Some(crate::text_edit::TextEditState::new(raw)));
+                    }
 """
-# Bỏ cả cổng lúc giao: giao thẳng cho ô đã xin.
-NO_GATE = """            let _ = &input;
-            self.respond_text(target, TextEvent::Commit(text.clone()), host);
+# Bỏ cả cổng lúc giao (`UiApp::answer_gate`): ô đã xin luôn nhận, dù dán hay xác nhận cắt.
+OPEN_GATE = """        dispatch::text_input_event(&self.index, &self.runtime, &self.input, &input)
+    }
+"""
+NO_GATE = """        let CanvasInput::Keyboard { event: PlatformEvent::TextInput(text), .. } = input else { unreachable!() };
+        Some((target.clone(), TextEvent::Commit(text)))
+    }
+"""
+# Cắt (`UiApp::cut`): ghi bị từ chối thì dừng.
+WRITE = """        if host.set_clipboard_text(text.clone()).is_err() {
+            return;
+        }
+"""
+# Xoá ngay khi gửi lệnh ghi, kể cả khi ghi bị từ chối; không đợi xác nhận.
+DELETE_NOW = """        let _ = host.set_clipboard_text(text.clone());
+        self.respond_text(id, TextEvent::CutAccepted, host);
+        if true {
+            return;
+        }
+"""
+ASK_BACK = """        host.request_clipboard_text();
+    }
+
+    /// Câu trả lời của lần đọc xác nhận"""
+UNCHANGED = """                edit.preedit().is_none()
+                    && edit.selection() == selection
+                    && edit.selected_text() == written
+"""
+NOT_ANSWERING = """        if self.answering {
+            return None;
+        }
 """
 
 # tên: (luật và mô tả, [(tệp, đoạn cũ, đoạn mới)])
 MUTANTS = {
-    "C1": ("L1 cắt xoá dù ghi bị từ chối", [
-        ("app.rs", "if host.set_clipboard_text(text).is_ok() {", "if host.set_clipboard_text(text).is_ok() || true {"),
+    "C1": ("L1 cắt xoá ngay khi gửi lệnh ghi, kể cả khi ghi bị từ chối", [
+        ("app.rs", WRITE, DELETE_NOW),
     ]),
     "C2": ("L2 dán ghi thẳng state của ô, bỏ max_len và on_change", [
         ("app.rs", GATE, RAW),
     ]),
     "C3": ("L3 bỏ điều kiện ô vẫn đang focus lúc giao", [
-        ("app.rs", "                focused_only: true,\n", "                focused_only: false,\n"),
+        ("app.rs", "            focused_only: true,\n", "            focused_only: false,\n"),
     ]),
     "C4": ("L3 bỏ cả cổng lúc giao (focus, vô hiệu, phạm vi)", [
-        ("app.rs", GATE, NO_GATE),
+        ("app.rs", OPEN_GATE, NO_GATE),
     ]),
     "C5": ("L4 Debug của FakeHost in nội dung clipboard", [
         ("testing/host.rs", "&self.clipboard.text.as_ref().map(String::len),", "&self.clipboard.text,"),
@@ -83,16 +109,40 @@ MUTANTS = {
         ("text_edit.rs", "(Key::Named(NamedKey::Delete), false, true) => Some(ClipboardKey::Cut),", "(Key::Named(NamedKey::Delete), false, true) => None,"),
     ]),
     "C9": ("câu trả lời của ô vẫn tới app", [
-        ("app.rs", "if field.is_none() || app_asked {", "if true || app_asked {"),
+        ("app.rs", "if app_asked {", "if true {"),
     ]),
-    "C10": ("ô không thôi chờ khi sự kiện input tới trước câu trả lời", [
-        ("app.rs", "if ends_clipboard_wait(&event) {", "if false && ends_clipboard_wait(&event) {"),
+    "C10": ("L5 hàng chờ chỉ giữ một mục", [
+        ("app.rs", "const MAX_CLIPBOARD_WAITS: usize = 8;", "const MAX_CLIPBOARD_WAITS: usize = 1;"),
     ]),
     "C11": ("ô nhiều dòng bỏ qua phím clipboard", [
         ("widgets/text_area.rs", "if let Some(action) = clipboard_key(&key, modifiers) {", "if let Some(action) = clipboard_key(&key, modifiers).filter(|_| false) {"),
     ]),
     "C12": ("Context không chuyển yêu cầu đọc cho engine", [
         ("host.rs", "        Context::request_clipboard_text(self);\n", ""),
+    ]),
+    "C13": ("L1 cắt xoá ngay khi ghi Ok, không đợi xác nhận", [
+        ("app.rs", ASK_BACK, ASK_BACK.replace("text();\n", "text();\n        self.respond_text(id, TextEvent::CutAccepted, host);\n", 1)),
+    ]),
+    "C14": ("L1 bỏ so khớp chuỗi đọc lại với chuỗi đã ghi", [
+        ("app.rs", "Ok(read) => *read == written,", "Ok(_) => true,"),
+    ]),
+    "C15": ("L1 xoá khi lần đọc xác nhận lỗi", [
+        ("app.rs", "Err(_) => false,", "Err(_) => true,"),
+    ]),
+    "C16": ("L1 + L3 bỏ cổng ô lúc xác nhận cắt", [
+        ("app.rs", "if !confirmed || self.answer_gate(&id, String::new()).is_none() {", "if !confirmed {"),
+    ]),
+    "C17": ("L1 bỏ điều kiện vùng chọn chưa đổi lúc xác nhận cắt", [
+        ("app.rs", UNCHANGED, "                true\n"),
+    ]),
+    "C18": ("L5 hàng đầy: bỏ mục cũ mà không bỏ câu trả lời của nó", [
+        ("app.rs", "                self.dropped += 1;\n", ""),
+    ]),
+    "C19": ("L5 mỗi lần xin một mục, không gộp theo sự kiện", [
+        ("app.rs", ".is_none_or(|wait| wait.event != self.event)", ".is_none_or(|_| true)"),
+    ]),
+    "C20": ("L5 chờ cả lần xin trong lúc xử lý ClipboardText", [
+        ("app.rs", NOT_ANSWERING, ""),
     ]),
 }  # fmt: skip
 
