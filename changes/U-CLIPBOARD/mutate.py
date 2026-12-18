@@ -186,7 +186,7 @@ MUTANTS = {
     ]),
     # uclip-redesign (Codex uclip-r3): câu trả lời chỉ dùng khi tới ngay sau sự kiện đã xin.
     "C30": ("không xoá lần xin đang chờ ở sự kiện kế tiếp (handle)", [
-        ("app.rs", HANDLE_EXPIRE, ""),
+        ("app.rs", HANDLE_EXPIRE, "        }\n"),
     ]),
     "C31": ("giao câu trả lời muộn (bỏ số câu muộn còn nợ)", [
         ("app.rs", "        if self.late == 0 {\n", "        if true {\n"),
