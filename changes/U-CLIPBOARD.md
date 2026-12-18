@@ -574,3 +574,21 @@ Các đột biến cũ vẫn bị bắt, nay thường bởi nhiều test hơn (
 | Mô hình ngẫu nhiên không có: cửa sổ mất focus, modal, IME preedit, host tắt clipboard, `CrLf`, nhiều hơn hai ô, `max_len` | Các luật đó có test ví dụ riêng (mục 5, 7); mô hình chỉ phủ đích của câu trả lời |
 | Host trả lời một phần hay sai thứ tự | Ngoài hợp đồng; mô hình chỉ có host đúng thứ tự (trễ ngẫu nhiên) |
 | Clipboard hệ điều hành, cửa sổ thật | Như mục 6 |
+
+#### Cổng (uclip-fix2)
+
+`uclipfix2-gate-1218` trên `a672dea` (một lượt, ở cuối): `cargo fmt --check && cargo clippy --workspace --all-targets --locked
+-- -D warnings && cargo check --workspace --locked && cargo build --examples --locked && RUSTDOCFLAGS="-D warnings" cargo
+doc --workspace --no-deps --locked && cargo test --workspace --locked -- --skip offscreen_ --nocapture && python3 -m
+unittest discover -s tools -p test_*.py && python3 changes/U-CLIPBOARD/test_mutate.py && python3 tools/check_boundaries.py
+--root . && python3 tools/generate_codemap.py --check`. REMOTE_EXIT=0: 52 target, 1512 test qua, 0 đỏ, 22 `#[ignore]` (đều
+có từ trước; diff từ `42ae699` không thêm cái nào), 0 dòng `SKIPPED`, 0 `Traceback`; 9 dòng `panicked` đều của test kiểm
+panic và báo `ok`; một dòng `error[E0639]` là của doctest `compile_fail` (`themes::SpacingTokens::new`, báo `ok`). 280 test
+của `tools` OK, 25 test của `test_mutate.py` OK, ranh giới OK, CODEMAP khớp. Đầu ra (nhờ `--nocapture`):
+
+```text
+clipboard_answers_follow_the_target_model: 2000 chuỗi x 40 bước, seed 0x5eedc11b0002: Coverage { stale_life_focused: 104, ... }
+VERIFIED: copy_and_paste_go_through_the_real_engine_loop ran 27 engine events
+```
+
+Commit sau đó chỉ sửa tệp này.
