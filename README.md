@@ -119,8 +119,8 @@ The crate is `crates/macon-ui`. Everything below is in the code at the current c
   - `tabs`: `TabBar`, tabs with status badges;
   - `modal`: `Modal`, an overlay that traps focus (confirmation dialog, command palette);
   - `canvas`: `Canvas`, an area the application paints itself; the painter runs only when one of its inputs changes, not every frame;
-  - `text_input`: `TextInput`, a single-line controlled text field with IME preedit;
-  - `text_area`: `TextArea`, a multi-line controlled text field with soft wrapping.
+  - `text_input`: `TextInput`, a single-line controlled text field with IME preedit, and copy, cut and paste (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Insert`, `Shift+Insert`, `Shift+Delete`);
+  - `text_area`: `TextArea`, a multi-line controlled text field with soft wrapping and the same clipboard keys.
 - **Layout** (`layouts`): a one-axis flex layout over `Length`, `Insets`, `Align` and `Justify`, with text measured through the `TextMeasure` trait.
 - **Themes and styles** (`themes`, `styles`): `Theme::light()` and `Theme::dark()`, with tokens for colour, radius, spacing, typography, controls and motion; WCAG contrast computation and an audit of text contrast in a display list.
 - **Interaction** (`dispatch`, `capture`, `shortcuts`, `text_edit`): hit-testing, hover, press, click and double click, pointer capture, focus with Tab and Shift+Tab, widgets that keep every key (with `Ctrl+Shift+F6` as the default way out), application shortcuts parsed from strings such as `"Ctrl+Shift+T"`, and a text editing core (`TextEditState`) that does not depend on layout, fonts or a GPU.
@@ -130,7 +130,7 @@ The crate is `crates/macon-ui`. Everything below is in the code at the current c
 
 The `testing` module is how the crate tests itself, and it is public:
 
-- `FakeHost` stands in for the window and the engine; `Harness` runs a whole application on it with virtual time (`click`, `press`, `type_text`, `scroll_at`, `advance`, ...), measuring text with `FixedAdvanceMeasure`, so no fonts and no GPU are needed.
+- `FakeHost` stands in for the window and the engine, with a clipboard in memory that follows the engine's rule (reading only during a key or mouse button event); `Harness` runs a whole application on it with virtual time (`click`, `press`, `type_text`, `scroll_at`, `advance`, `put_clipboard`, ...), measuring text with `FixedAdvanceMeasure`, so no fonts and no GPU are needed.
 - `dump_display_list` turns a frame into text, and `assert_golden` compares it with a file under `tests/golden/` (rewrite the files with `MACON_UI_UPDATE_GOLDEN=1`).
 - `audit_targets` and `audit_text_sizes` check minimum hit targets and text sizes.
 - `run_scripted` runs an application on the engine's real headless runtime with scripted input; it measures text with system fonts.
@@ -143,7 +143,8 @@ Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples): `hello`, `fo
 - `ScrollView` scrolls vertically only.
 - There is no checkbox, image element, or split or dock layout yet, even though the `components` and `layouts` module docs name some of them as goals.
 - The icon set is temporary; whether a glyph icon shows depends on the fonts of the machine.
-- Real windows and real input methods have not been checked by hand (see [Requirements](#requirements)).
+- Real windows and real input methods have not been checked by hand (see [Requirements](#requirements)). The clipboard has been tested with `FakeHost` and the engine's headless runtime, not with the clipboard of an operating system.
+- Cut can lose text: the engine does not report a write that the operating system refuses, and drops a write while the window has no focus without an error, so the field deletes the selection although the clipboard does not have it.
 - Open issues track the rest, for example a `ListView` row that draws nothing when the host returns an invalid text measurement for its main text ([#42](https://github.com/maconsw/macon-ui/issues/42)).
 
 ## Documentation
