@@ -93,8 +93,8 @@ phân biệt hoa thường (`Ctrl+c`, `Ctrl+C`), như `Ctrl+A`. Lần lặp phí
 ### Câu trả lời (M1d)
 
 - Hợp đồng (uclip-redesign, mục 8 và 9; thay hàng chờ của uclip-fix1 và uclip-fix2): câu trả lời của một lần xin đọc
-  phải tới **ngay sau** sự kiện đã xin (mỗi lời gọi `UiApp::handle` hay `UiApp::post` là một sự kiện), trước mọi sự kiện
-  đầu vào, hẹn giờ, đổi focus hay IME kế tiếp, như engine. Câu tới sau một sự kiện khác là **muộn**: bị bỏ, không tới ô
+  phải tới **ngay sau** sự kiện đã xin (từ uclip-fix3, mục 10: một lời gọi `UiApp::handle` cùng các `UiApp::post` sau nó
+  là một sự kiện, như một `App::event`), trước mọi sự kiện đầu vào, hẹn giờ, đổi focus hay IME kế tiếp, như engine. Câu tới sau một sự kiện khác là **muộn**: bị bỏ, không tới ô
   nào, không tới app (dán không xảy ra, cắt không xoá, nên cắt chỉ là chép). `UiApp` không hỗ trợ host trả lời muộn. Các
   lần xin cùng sự kiện gộp làm một (engine trả một câu): việc của ô sau thay việc trước, cờ "app đã xin" cộng dồn. Trong
   lúc xử lý `ClipboardText` không chờ gì (engine bỏ lần xin đó). Đổi host và `exit` bỏ lần xin đang chờ. Câu trả lời mà
@@ -199,6 +199,10 @@ liệt kê. Không đổi `Cargo.toml`, `Cargo.lock`.
 Tài liệu cũ về tiêu đề (đã sửa, không thêm `set_title`): `app.rs` `//!` và tài liệu của `UiApp`, `run` nói "chờ
 `set_title` ở engine"; engine được ghim đã có `Context::set_title`. Nay ghi: tiêu đề là `config.title`, `UiHost`/`UiCx`
 không nối `Context::set_title` (SDK P2, câu hỏi 8), app cần thì tự cài `App` của engine quanh `UiApp`.
+
+Ghi chú (nhỏ của Codex uclip-r4): việc sửa tài liệu tiêu đề cửa sổ là việc **riêng**, ngoài phạm vi clipboard (§1 ghi M2
+`set_title` ngoài phạm vi; việc này không thêm API nào). Nó đi cùng commit `6e72da8` (`app.rs` `//!` dòng 22, tài liệu của
+`UiApp` và `run`) thay vì một commit riêng. Lịch sử đã push nên không tách lại.
 
 ### Đỏ trước, xanh sau
 
@@ -441,6 +445,9 @@ mã; mã và mô hình tham chiếu ngẫu nhiên (`src/app/clipboard_model.rs`)
   `App` tự cài quanh `UiApp` mà gọi cả `handle` và `post` trong một `App::event`, và **cả hai** có xin đọc, hay xin đọc
   trong `post` của `App::event` đang là `ClipboardText`, thì vi phạm hợp đồng (một câu cho hai mục, hay một mục không có
   câu): câu trả lời sau đó lệch mục. `impl App for UiApp` chỉ gọi `handle`, nên không gặp.
+- **Thay ở uclip-fix3 (mục 10):** chỉ `handle` đặt ranh giới; `post` thuộc sự kiện của `handle` trước nó (một `App::event`),
+  và lần xin trong `post` sau `handle(ClipboardText)` bị bỏ như engine. Giới hạn "`post` đứng trước `handle`" nêu trên vẫn
+  còn (mục 10, "Chưa kiểm").
 
 ### Bảng trạng thái (thay ở uclip-redesign, mục 9)
 
@@ -455,15 +462,17 @@ của chúng, nếu tới, là muộn); `X` = app đã thoát. Đời `L = (Widg
 
 | Biến cố | Hành động |
 |---|---|
-| Đầu `handle(e)` với `e` không phải `ClipboardText`, đầu `post` | `W` có thì `M += 1`; `W := None` (hết hạn) |
+| Đầu `handle(e)` với `e` không phải `ClipboardText` (không ở `post`: uclip-fix3, mục 10) | `W` có thì `M += 1`; `W := None` (hết hạn) |
+| Đầu `post` | không gì: `post` thuộc sự kiện của `handle` trước nó (uclip-fix3) |
 | Ô xin dán (`Ctrl+V`) | `W.ô := Dán(L)`; xin đọc |
 | Ô cắt (`Ctrl+X`): ghi `Err` | không gì (không xin đọc, không xoá) |
 | Ô cắt: ghi `Ok` | `W.ô := XácNhậnCắt(L, w, s)`; xin đọc lại trong cùng sự kiện |
 | App xin (`UiCx::request_clipboard_text`) | `W.app := true`; xin đọc |
+| `ClipboardText`: mọi dòng dưới đây chạy ở **đầu** `handle`, trước mọi callback (`settle`, định tuyến): lần xin được chốt vào `A` (uclip-fix3) | `A := ` kết quả dưới đây; phần giao (dán, cắt, app) chạy sau với `A` |
 | `ClipboardText`, `M > 0` | `M -= 1`; `W` có thì `M += 1`, `W := None`. Bỏ câu trả lời (câu muộn của lần xin đã hết hạn) |
 | `ClipboardText`, `M = 0`, `W = None` | bỏ (không ai xin) |
-| `ClipboardText`, `M = 0`, `W` có | lấy `W`. Dán: `Ok(t)`, `L` còn sống, cổng `answer_gate` (ô focus, không vô hiệu, có vùng, phạm vi modal, cửa sổ có focus) thì `Commit(t)` qua `respond` của ô. Cắt: thêm `Ok(r)` với `r = w` từng byte, vùng chọn `= s`, chữ chọn `= w`, không preedit thì `CutAccepted`; không thì không xoá. Rồi tới app nếu `W.app` |
-| Cuối `handle(ClipboardText)` | `W := None` (lần xin trong lúc xử lý câu trả lời bị engine bỏ, không có câu) |
+| `ClipboardText`, `M = 0`, `W` có | lấy `W` (vào `A`). Dán: `Ok(t)`, `L` còn sống, cổng `answer_gate` (ô focus, không vô hiệu, có vùng, phạm vi modal, cửa sổ có focus) thì `Commit(t)` qua `respond` của ô. Cắt: thêm `Ok(r)` với `r = w` từng byte, vùng chọn `= s`, chữ chọn `= w`, không preedit thì `CutAccepted`; không thì không xoá. Rồi tới app nếu `W.app` |
+| Cuối `handle(ClipboardText)` và cuối mỗi `post` sau nó | `W := None` (lần xin trong lúc xử lý câu trả lời, kể cả của callback canvas đầu lượt và của `post`, bị engine bỏ, không có câu) |
 | Thoát (`UiCx::exit`, `CloseRequested`) | `X := true`; cuối sự kiện `W := None`, `M := 0` (engine không giao gì sau `exit`) |
 | Đổi host (`begin_rerun`) | `W := None`, `M := 0`, `X := false` |
 
@@ -736,3 +745,139 @@ VERIFIED: copy_and_paste_go_through_the_real_engine_loop ran 27 engine events
 | `App` tự cài gọi cả `handle` và `post` trong một `App::event`, cả hai có xin | Đã ghi trong tài liệu: mọi câu sau bị coi là muộn tới khi đổi host. Mất dán, không mất chữ. Chưa test |
 | Host bỏ một câu trả lời (không trả lời) | Như dòng trên. Mô hình có câu bị giữ lâu: mọi câu sau là muộn tới khi giao hết hay đổi host (`host_change_held`). Chưa thử với host thật |
 | Cổng focus cửa sổ trên host thật | Chỉ chạm tới khi host trả lời trong lúc cửa sổ không có focus. Đã test bằng `FakeHost` |
+
+## 10. Vòng sửa uclip-fix3 (Codex uclip-r4): ranh giới sự kiện chốt trước callback, `post` không đặt ranh giới
+
+Chủ dự án chọn sửa tiếp đường "ứng dụng tự xin đọc" (giữ đủ M1b). Bảng trạng thái ở mục 8 đã sửa theo mục này.
+
+### Kiểm từng mục trên mã (3921c90)
+
+| Mục r4 | Kết luận | Cách sửa |
+|---|---|---|
+| Chặn: trong lượt `ClipboardText`, `handle` gọi `settle` trước khi lấy `Awaiting`; callback canvas còn chờ (lần `settle` trước chạm giới hạn) gọi `request_clipboard_text`, `note_app_clipboard` đặt `app = true`, nên câu trả lời tới app dù app chưa xin ở sự kiện trước (`app.rs:1100–1112`, `:1402–1412`, `:1647–1655`) | Đúng. Test `a_request_from_a_pending_canvas_callback_never_takes_the_answer` tái hiện: app nhận `Ok("XY")` không xin | `ClipboardWait::begin_event` ở **đầu** `handle`, trước `settle` và định tuyến: `ClipboardText` chốt lần xin mà nó trả lời vào `answer`; `clipboard_answer` lấy `answer`. Lần xin trong lượt `ClipboardText` (kể cả callback đầu lượt) không được ghi nhận: bị xoá ở `end_event`, như engine bỏ nó |
+| Nên sửa: `post` gọi `expire()` trong khi engine gộp các lần xin theo một `App::event`; `handle` xin rồi `post` thì câu trả lời bị bỏ; cả hai xin thì còn `late > 0` và mọi lần đọc sau bị bỏ (`app.rs:1579–1594`, `host.rs:107–120`). `Rig::post` mở một sự kiện host riêng | Đúng. Test headless qua `App` tự cài (`handle_then_post_in_one_engine_event_share_one_answer`) đỏ: ca (a) mất lần dán thứ hai | Chỉ `handle` đặt ranh giới; `post` không gọi `expire`, lần xin của nó cộng vào lần xin của sự kiện đang chạy (sự kiện của `handle` trước nó). Cờ `answering` giữ tới `handle` kế: lần xin trong `post` sau `handle(ClipboardText)` bị bỏ như engine. Mô hình: `Rig::handle_post` gọi `handle` rồi `post` trong **một** sự kiện host |
+| Nên sửa: `judge_tests` đếm `test result:` trên cả log; hai tổng kết của cùng một target cộng target kia chết vẫn thành `BỊ BẮT` (`mutate.py:261–276`) | Đúng. Fixture mới đỏ trên mã cũ (`BỊ BẮT` thay vì `LỖI HẠ TẦNG`) | Mỗi target một lệnh `cargo test` riêng (`TARGETS = {lib, clipboard}`); `judge_target` đòi đúng một tổng kết khớp mã thoát của chính target đó |
+| Nhỏ: `FakeClipboardWrite::Ignore` khi clipboard vốn chứa đúng vùng chọn: cắt vẫn xoá vì đọc lại khớp (`host.rs:95–100`, `testing/host.rs:412–428`, `README.md:147`) | Đúng, và an toàn: chữ vẫn có trong clipboard. Tài liệu nói sai ("đọc thấy chuỗi vừa ghi chỉ khi ghi thành công") | Tài liệu (`UiHost::set_clipboard_text`, `UiApp::cut`, `FakeClipboardWrite::Ignore`, `text_input`, README) nói: đọc lại xác nhận nội dung clipboard tại lúc đọc. Test `a_dropped_cut_write_over_the_same_text_still_deletes_and_keeps_it_in_the_clipboard` chốt hành vi (xanh cả trên mã cũ: không phải test đỏ) |
+| Nhỏ: commit `6e72da8` gộp định tuyến clipboard với việc sửa tài liệu tiêu đề cửa sổ | Đúng | Không tách lịch sử (đã push); ghi rõ ở mục 5 rằng việc sửa tài liệu tiêu đề là việc riêng, ngoài phạm vi clipboard |
+
+### Ranh giới sự kiện (thay phần "Ranh giới sự kiện" của mục 8)
+
+- Một sự kiện = một lời gọi `UiApp::handle` cùng các `UiApp::post` sau nó, tới `handle` kế tiếp; với `Context` là một
+  `App::event` của `App` tự cài gọi `handle` rồi `post`. `impl App for UiApp` chỉ gọi `handle`.
+- Đầu `handle`, trước mọi callback: `begin_event(answering)`. `answering`: `answer := answered()` (lần xin của sự kiện
+  trước, hay `None` nếu muộn hay không ai xin). Không: `expire()`.
+- Cuối `handle` và cuối mỗi `post`: `end_event` xoá lần xin ghi trong sự kiện `ClipboardText` (engine bỏ nó), quên hết sau `exit`.
+- Mục 8 đã bác phương án "`post` thuộc `handle` trước" vì nó sai khi `post` đứng **trước** `handle` trong cùng `App::event`.
+  Giới hạn đó còn (dưới đây, "Chưa kiểm"). Hướng PM của vòng này: ranh giới chỉ do `handle` đặt ra.
+
+### Commit
+
+| Commit | Nội dung |
+|---|---|
+| `863cab2` | Test đỏ: `a_request_from_a_pending_canvas_callback_never_takes_the_answer`, `handle_then_post_in_one_event_share_one_answer` (FakeHost), `handle_then_post_in_one_engine_event_share_one_answer` (headless, `App` tự cài); viết lại `a_post_between_the_request_and_the_answer_makes_it_late` thành `a_post_after_the_request_in_the_same_event_keeps_the_answer`; `post_ask` và `a_cut_answer_held_past_another_copy_never_deletes` dùng `post` ở một sự kiện sau; mô hình: `Rig::handle_post`, `post` trong cùng sự kiện ở `chord` và ở câu trả lời |
+| `d29ac80` | Fixture đỏ của `test_mutate.py` (hai tổng kết cùng target, target kia chết) |
+| `fa59804` | `UiApp`: `ClipboardWait::{begin_event, answering, answer}`; `post` bỏ `expire`. Tài liệu: `UiHost::request_clipboard_text`, `UiApp::post`, `UiCx::request_clipboard_text`, `text_input`, `Harness::post`, README |
+| `320a71c` | `mutate.py`: mỗi target một lệnh, `judge_target`; `test_mutate.py` theo dạng mới (28 test) |
+| `e43c53c` | Kit đột biến: bỏ C28 (mã của nó đã bị xoá); sửa C20, C30; thêm C37, C38, C39 |
+| `c058b6d` | Mục 4: test `Ignore` trên cùng chuỗi, tài liệu đọc lại |
+| `259d5cc` | CODEMAP |
+| `6ba9beb` | Mô hình: `post` ngẫu nhiên ở `chord` chỉ trong chuỗi ngẫu nhiên (lượt đột biến đầu: C17 sống vì `post` ngẫu nhiên đổi focus trong `the_answer_gate_refuses_a_changed_target`) |
+| `e243f98` | C30: giữ dấu `}` (lượt đột biến đầu: C30 không biên dịch) |
+
+Thay đổi API: không đổi chữ ký. `tools/api_surface.py` (CODEMAP của `3921c90` với bản mới): "giống nhau, 536 dòng"; diff
+từ `3921c90` không đổi dòng `pub` nào. Hành vi đổi: `post` sau `handle` thuộc cùng sự kiện (câu trả lời của sự kiện gộp
+đúng hạn, tới cả ô lẫn app đã xin); lần xin trong `post` sau `handle(ClipboardText)` bị bỏ; lần xin do callback đầu lượt
+`ClipboardText` không nhận câu đang xử lý.
+
+Số dòng (`git diff --numstat 3921c90`): `app.rs` +62/−41, `clipboard_model.rs` +76/−37, `tests/clipboard.rs` +354/−26,
+`mutate.py` +78/−43, `test_mutate.py` +54/−31; cả `crates` +511/−117.
+
+### Đỏ trước, xanh sau
+
+Lượt đỏ `uclip-fix3-red1` trên `863cab2` (`cargo test --locked -p macon-ui --no-fail-fast --lib --test clipboard`):
+REMOTE_EXIT=101; lib 439 qua, 1 đỏ; `clipboard` 38 qua, 4 đỏ. Cả 5 đỏ vì hành vi, không lỗi biên dịch.
+
+| Test | Đỏ: chỗ hỏng | Xanh |
+|---|---|---|
+| `a_request_from_a_pending_canvas_callback_never_takes_the_answer` (r4 chặn) | `asked_before false`: app nhận `[Ok("XY")]`, cần `[]` | ok |
+| `a_post_after_the_request_in_the_same_event_keeps_the_answer` | `"ab"`, cần `"abXY"` | ok |
+| `handle_then_post_in_one_event_share_one_answer` | (a) `"ab"`, cần `"abXY"` | ok |
+| `handle_then_post_in_one_engine_event_share_one_answer` (headless) | (a) `[A("abab")]`, cần `[A("abab"), A("ababab")]` | ok |
+| `app::clipboard_model::clipboard_answers_follow_the_immediate_answer_model` | seed `0x5eedc11b0003` chuỗi 0 bước 11 [giao] sau `+post focus`: UI chờ 1, host giữ 0 | ok |
+
+`test_mutate.py` trên `d29ac80`: 26 test, 1 đỏ (`test_two_summaries_of_one_target_with_the_other_target_dead_is_not_caught`:
+`BỊ BẮT` thay vì `LỖI HẠ TẦNG`).
+
+Lượt xanh `uclip-fix3-green1` trên cây của `fa59804` (`... --lib --test clipboard -- --nocapture`): REMOTE_EXIT=0; lib 440
+qua (6 `ignore` có từ trước), `clipboard` 42 qua.
+
+### Mô hình ngẫu nhiên
+
+2.000 chuỗi × 40 bước, seed `0x5EED_C11B_0003`. Mới: mỗi sự kiện là một `App::event` (`handle`, rồi có khi `post`); Ctrl+V,
+Ctrl+A, Ctrl+X, Tab có 25% kèm `post` (xin đọc, đổi focus hay chép) trong cùng sự kiện; câu trả lời có khi kèm `post` xin
+đọc (`ask_in_answer_post`). Bất biến `late + awaiting.is_some() == số câu host giữ` kiểm sau mỗi thao tác. Không lỗi:
+
+```text
+Coverage { pastes: 1059, cuts_confirmed: 601, cuts_refused: 633, late: 7694, late_target_ready: 1539,
+           late_over_newer_request: 2833, window_refused: 414, host_change_held: 507, merged_timely: 660, answer_posts: 983 }
+```
+
+`merged_timely`: câu đúng hạn của sự kiện mà ô xin ở `handle` và app `post` trong cùng sự kiện. `answer_posts`: `App::event`
+của câu trả lời có `post` xin đọc.
+
+### Đột biến
+
+Lượt đầu `uclip-fix3-mut1` trên bản sao `git archive` của `c058b6d` ở `pm/tmp/uclip-fix3-mut`: REMOTE_EXIT=1, 33/35 bị
+bắt; C17 **sống** (mô hình mới chèn `post` ngẫu nhiên vào `chord` của cả test tất định `the_answer_gate_refuses_a_changed_target`,
+`post` đổi focus nên cổng chặn vì lý do khác), C30 **không biên dịch** (chỗ thay xoá mất `}`). Sửa ở `6ba9beb`, `e243f98`;
+`uclip-fix3-mut2` (chỉ C17, C30) trên bản sao của `e243f98`: cả hai bị bắt.
+
+Lượt đầy đủ `uclip-fix3-mut3` trên bản sao `git archive` của `e243f98` ở `pm/tmp/uclip-fix3-mut2`, ngoài worktree. Lệnh:
+`python3 changes/U-CLIPBOARD/test_mutate.py && python3 changes/U-CLIPBOARD/mutate.py`, REMOTE_EXIT=0:
+- tự kiểm 28/28 OK;
+- bản gốc xanh (mỗi target một lệnh, mỗi target đúng một tổng kết);
+- **35/35 bị bắt**: 0 sống, 0 không biên dịch, 0 lỗi hạ tầng.
+
+Dòng đầy đủ ở `changes/U-CLIPBOARD/mutations.txt`. Đột biến mới hay đổi:
+
+| # | Đột biến | Test đỏ |
+|---|---|---|
+| C37 | **Lấy lần xin của câu trả lời sau `settle` đầu lượt `ClipboardText`** (bỏ `answer := answered()` ở `begin_event`, `clipboard_answer` gọi `answered()`) | 1: `a_request_from_a_pending_canvas_callback_never_takes_the_answer` |
+| C38 | **`post` làm lần xin của sự kiện đang chạy hết hạn** (`expire()` ở đầu `post`) | 4: `a_post_after_the_request_in_the_same_event_keeps_the_answer`, `handle_then_post_in_one_event_share_one_answer`, `handle_then_post_in_one_engine_event_share_one_answer`, mô hình |
+| C39 | Chờ lần xin trong `post` sau `handle(ClipboardText)` (`post` không gọi `end_event`) | 3: hai test `handle_then_post_*` (ca d), mô hình |
+| C30 | Không làm lần xin hết hạn ở `handle` kế (sửa chỗ thay theo `begin_event`) | 8 |
+| C20 | Chờ cả lần xin trong lúc xử lý `ClipboardText` (sửa chỗ thay theo `self.answering`) | 4 |
+
+C28 cũ ("`post` không làm lần xin của sự kiện trước hết hạn") bị bỏ: hành vi đó nay là mã đúng; C38 là đột biến ngược của nó.
+
+### Cổng (uclip-fix3)
+
+`uclip-fix3-gate` chạy một lượt trên cây của `e243f98` (mã cuối; chỉ tệp này và `mutations.txt` đổi sau đó): `cargo fmt
+--all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo check --workspace --locked && cargo
+build --workspace --examples --locked && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked && cargo test
+--workspace --locked -- --skip offscreen_ --nocapture && python3 -m unittest discover -s tools -p "test_*.py" && python3
+changes/U-CLIPBOARD/test_mutate.py && python3 tools/check_boundaries.py --root . && python3 tools/generate_codemap.py
+--check`. Kết quả REMOTE_EXIT=0:
+- 52 dòng `test result`: 1524 qua, 0 đỏ;
+- 22 `ignored`, đều có từ trước: diff từ `3921c90` không thêm `#[ignore]` nào;
+- 0 dòng `SKIPPED`, 0 `FAILED`, 0 `Traceback`;
+- 9 dòng `panicked`, đều của test kiểm panic và đều báo `ok`;
+- một dòng `error[E0639]`, của doctest `compile_fail` `themes::SpacingTokens::new`, báo `ok`;
+- `tools`: 280 test OK; `test_mutate.py`: 28 OK;
+- "Ranh giới kiến trúc: OK", CODEMAP khớp.
+
+```text
+clipboard_answers_follow_the_immediate_answer_model: 2000 chuỗi x 40 bước, seed 0x5eedc11b0003: Coverage { pastes: 1059, ... }
+VERIFIED: copy_and_paste_go_through_the_real_engine_loop ran 27 engine events
+VERIFIED: handle_then_post_in_one_engine_event_share_one_answer ran 4 headless engine loops
+```
+
+### Chưa kiểm (uclip-fix3)
+
+| Điều | Trạng thái |
+|---|---|
+| Clipboard hệ điều hành, cửa sổ thật | Như mục 6. Chỉ có `FakeHost` và vòng headless của engine |
+| `App` tự cài gọi `post` **trước** `handle` trong cùng `App::event`, cả hai xin | `post` thuộc sự kiện trước, `handle` làm lần xin của nó hết hạn (`late += 1`), engine trả một câu: mọi câu sau bị coi là muộn tới khi đổi host. Mất dán, không mất chữ. Chỉ `post` xin: câu đó bị bỏ, rồi trạng thái tự về đúng. Đã ghi ở tài liệu của `post` (phần "chỉ `handle` đặt ranh giới"); chưa test |
+| `App` tự cài gọi `post` ở một `App::event` riêng không có `handle`, ngay sau `handle(ClipboardText)` | Lần xin của `post` không được ghi nhận (cờ `answering` còn), câu engine trả bị bỏ (không ai xin): app mất câu đó, trạng thái không lệch. Cùng cách với `Harness::post` ngay sau một câu trả lời đã giao (đã ghi ở chú thích của `Harness::post`). Chưa test riêng |
+| Host bỏ một câu trả lời (không trả lời) | Như uclip-redesign: mọi câu sau là muộn tới khi đổi host. Chưa thử với host thật |
+| Callback canvas còn chờ ở đầu sự kiện **khác** `ClipboardText` | Không đổi ở vòng này: lần xin của chúng thuộc sự kiện đó (đúng với engine, vì engine gộp theo `App::event`) |
