@@ -80,23 +80,25 @@ UNCHANGED = """                edit.preedit().is_none()
                     && edit.selection() == selection
                     && edit.selected_text() == written
 """
-# Cuối `handle(ClipboardText)` và `post` sau nó (`ClipboardWait::end_event`): lần xin trong lúc xử lý câu trả lời không được
-# chờ.
-NOT_ANSWERING = """        } else if self.answering {
-            self.awaiting = None;
-        }
-"""
+# `ClipboardWait::begin_event`: lần xin trong lúc xử lý câu trả lời (`handle(ClipboardText)`) không được ghi nhận (uclip-fix4).
+NOT_ANSWERING = "        self.recording = !answering;\n"
 # Cổng lúc giao (`UiApp::answer_gate`): đời ô đã xin phải còn sống (uclip-fix2).
 SAME_LIFE = "self.runtime.generation(&target.id) != Some(target.generation)"
 # Xác nhận cắt (`UiApp::confirm_cut`): đầu phép so chuỗi đọc lại.
 COMPARE = "        let confirmed = match answer {\n"
-# `UiApp::post`: cùng sự kiện với `handle` trước đó, không đặt ranh giới (uclip-fix3, Codex uclip-r4).
-POST_BOUNDARY = "        // Clipboard: cùng sự kiện với `handle` trước đó; không đặt ranh giới (`ClipboardWait::begin_event` chỉ ở `handle`).\n"
-# Cuối `UiApp::post`: lần xin trong `post` sau `handle(ClipboardText)` không được chờ (uclip-fix3).
-POST_END = """        self.clipboard.end_event(self.exited);
-    }
-
-    /// Thông điệp của một sự kiện"""
+# `UiApp::post`: cùng sự kiện với `handle` đã trả `scope`, không đặt ranh giới (uclip-fix3, Codex uclip-r4; scope: uclip-fix4).
+POST_BOUNDARY = "        // Clipboard: cùng sự kiện với `handle` đã trả `scope`; ghi nhận lần xin chỉ khi đó là lần `handle` gần nhất.\n"
+# `ClipboardWait::begin_post`: lần xin trong `post` sau `handle(ClipboardText)` không được ghi nhận (uclip-fix3, uclip-fix4).
+POST_ANSWERING = "        self.recording = current && !self.answering;\n"
+# `UiApp::post`: chỉ scope của lần `handle` gần nhất ghi nhận lần xin (uclip-fix4, Codex uclip-r5).
+POST_SCOPE = "self.clipboard.begin_post(scope.event == self.scope);"
+# `UiApp::handle`: mỗi lần một scope mới (uclip-fix4).
+NEW_SCOPE = "        self.scope = self.scope.wrapping_add(1);\n"
+# `ClipboardWait::ask`: lời gọi không ghi nhận (`recording` tắt) thì không có lần xin nào được chờ (uclip-fix4).
+ASK_GATE = """        if !self.recording {
+            return None;
+        }
+        Some(self.awaiting"""
 # `ClipboardWait::begin_event`: lần xin của sự kiện trước hết hạn ở mọi sự kiện khác `ClipboardText` (uclip-redesign).
 HANDLE_EXPIRE = """        } else {
             self.expire();
@@ -159,7 +161,7 @@ MUTANTS = {
         ("app.rs", "self.awaiting.get_or_insert_with(Awaiting::default)", "self.awaiting.insert(Awaiting::default())"),
     ]),
     "C20": ("L5 chờ cả lần xin trong lúc xử lý ClipboardText", [
-        ("app.rs", NOT_ANSWERING, "        }\n"),
+        ("app.rs", NOT_ANSWERING, "        self.recording = true;\n"),
     ]),
     # uclip-fix2 (Codex uclip-r2): thứ tự ghi trước, đọc sau của cắt; đích là đời ô; đổi host; ranh giới của `post`.
     "C21": ("L1 đọc trước khi ghi: cắt xin đọc ở sự kiện phím, ghi khi câu trả lời tới", [
@@ -215,7 +217,17 @@ MUTANTS = {
         ("app.rs", POST_BOUNDARY, POST_BOUNDARY + "        self.clipboard.expire();\n"),
     ]),
     "C39": ("chờ lần xin trong post sau handle(ClipboardText)", [
-        ("app.rs", POST_END, POST_END.replace("        self.clipboard.end_event(self.exited);\n", "        if self.exited {\n            self.clipboard = ClipboardWait::default();\n        }\n", 1)),
+        ("app.rs", POST_ANSWERING, "        self.recording = current;\n"),
+    ]),
+    # uclip-fix4 (Codex uclip-r5): `post` nhận `EventScope` của `handle`.
+    "C40": ("post bỏ kiểm scope hiện tại (nhận scope cũ)", [
+        ("app.rs", POST_SCOPE, "self.clipboard.begin_post(true);"),
+    ]),
+    "C41": ("handle không phát scope mới", [
+        ("app.rs", NEW_SCOPE, ""),
+    ]),
+    "C42": ("lần xin không được ghi nhận vẫn ghi vào lần xin đang chờ (của ô), như trước scope", [
+        ("app.rs", ASK_GATE, "        Some(self.awaiting"),
     ]),
 }  # fmt: skip
 
