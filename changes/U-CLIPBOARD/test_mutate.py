@@ -18,50 +18,59 @@ RED = "test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filter
 BUILT = (0, "    Finished `test` profile [unoptimized] target(s) in 1.00s\n")
 
 
-def verdict(build, tests=None):
-    return mutate.judge_build(build) or mutate.judge_tests(tests)
+DEAD = "error: test failed, to rerun pass `--test clipboard`\n\nCaused by:\n  process didn't exit successfully (signal: 11, SIGSEGV)\n"
+
+
+def verdict(build, lib=None, clipboard=None):
+    """Kết luận của một lượt: bước biên dịch, rồi (mã thoát, log) của từng target (Codex uclip-r4: mỗi target một lệnh)."""
+    return mutate.judge_build(build) or mutate.judge_tests({"lib": lib, "clipboard": clipboard})
 
 
 class Classify(unittest.TestCase):
     def test_every_target_ok_is_alive(self):
-        self.assertEqual(verdict(BUILT, (0, OK * 2)), (ALIVE, []))
+        self.assertEqual(verdict(BUILT, (0, OK), (0, OK)), (ALIVE, []))
 
     def test_a_named_red_test_is_caught(self):
-        log = "test a_down_press ... FAILED\ntest b::c ... ok\n" + RED + OK
-        self.assertEqual(verdict(BUILT, (101, log)), (CAUGHT, ["a_down_press"]))
+        lib = (101, "test a_down_press ... FAILED\ntest b::c ... ok\n" + RED)
+        self.assertEqual(verdict(BUILT, lib, (0, OK)), (CAUGHT, ["a_down_press"]))
 
     def test_a_red_should_panic_test_is_caught_by_name(self):
-        log = "test panics_in_debug - should panic ... FAILED\n" + RED + OK
-        self.assertEqual(verdict(BUILT, (101, log)), (CAUGHT, ["panics_in_debug"]))
+        clipboard = (101, "test panics_in_debug - should panic ... FAILED\n" + RED)
+        self.assertEqual(verdict(BUILT, (0, OK), clipboard), (CAUGHT, ["panics_in_debug"]))
 
     def test_red_names_are_unique_and_sorted(self):
-        log = "test z ... FAILED\ntest a ... FAILED\n" + RED + "test z ... FAILED\n" + RED
-        self.assertEqual(verdict(BUILT, (101, log)), (CAUGHT, ["a", "z"]))
+        lib = (101, "test z ... FAILED\ntest a ... FAILED\n" + RED)
+        clipboard = (101, "test z ... FAILED\n" + RED)
+        self.assertEqual(verdict(BUILT, lib, clipboard), (CAUGHT, ["a", "z"]))
 
     def test_a_named_red_test_with_a_dead_target_is_not_caught(self):
         # Codex uclip-r1: một target đỏ có tên, target kia chết trước khi in tổng kết.
-        log = "test a_down_press ... FAILED\n" + RED + "error: test failed, to rerun pass `--test clipboard`\n\nCaused by:\n  process didn't exit successfully (signal: 11, SIGSEGV)\n"
-        got, details = verdict(BUILT, (101, log))
+        got, details = verdict(BUILT, (101, "test a_down_press ... FAILED\n" + RED), (101, DEAD))
         self.assertEqual(got, INFRA)
-        self.assertIn("1/2", details[0])
-
-    def test_a_named_red_test_with_more_summaries_than_targets_is_not_caught(self):
-        # Codex uclip-r1: ba tổng kết với TARGETS = 2 không phải một lượt hợp lệ.
-        log = OK + "test a_down_press ... FAILED\n" + RED + OK
-        got, details = verdict(BUILT, (101, log))
-        self.assertEqual(got, INFRA)
-        self.assertIn("3/2", details[0])
+        self.assertIn("clipboard: mã thoát 101, 0 tổng kết", details[0])
+        self.assertIn("test đỏ: a_down_press", details)
 
     def test_two_summaries_of_one_target_with_the_other_target_dead_is_not_caught(self):
         # Codex uclip-r4: hai tổng kết đều của `--lib` (một FAILED có tên), `--test clipboard` chết trước khi in tổng kết:
-        # đủ hai dòng `test result:` trên cả log, nhưng một target không có kết quả.
-        lib = "     Running unittests src/lib.rs (target/debug/deps/macon_ui-0)\ntest a_down_press ... FAILED\n" + RED + OK
-        dead = "     Running tests/clipboard.rs (target/debug/deps/clipboard-0)\nerror: test failed, to rerun pass `--test clipboard`\n\nCaused by:\n  process didn't exit successfully (signal: 9, SIGKILL)\n"
-        self.assertEqual(verdict(BUILT, (101, lib + dead))[0], INFRA)
+        # đủ hai dòng `test result:` nếu đếm trên cả log, nhưng một target có hai tổng kết và target kia không có.
+        lib = (101, "test a_down_press ... FAILED\n" + RED + OK)
+        got, details = verdict(BUILT, lib, (101, DEAD))
+        self.assertEqual(got, INFRA)
+        self.assertIn("lib: mã thoát 101, 2 tổng kết (FAILED, ok)", details[0])
+        self.assertIn("clipboard: mã thoát 101, 0 tổng kết", details[1])
+
+    def test_a_target_with_two_summaries_is_not_caught_even_when_the_other_is_ok(self):
+        lib = (101, OK + "test a_down_press ... FAILED\n" + RED)
+        got, details = verdict(BUILT, lib, (0, OK))
+        self.assertEqual(got, INFRA)
+        self.assertIn("lib: mã thoát 101, 2 tổng kết", details[0])
 
     def test_a_named_red_test_with_exit_zero_is_not_caught(self):
-        log = "test a_down_press ... FAILED\n" + RED + OK
-        self.assertEqual(verdict(BUILT, (0, log))[0], INFRA)
+        lib = (0, "test a_down_press ... FAILED\n" + RED)
+        self.assertEqual(verdict(BUILT, lib, (0, OK))[0], INFRA)
+
+    def test_a_red_summary_without_a_named_red_test_is_not_caught(self):
+        self.assertEqual(verdict(BUILT, (101, RED), (0, OK))[0], INFRA)
 
     def test_a_build_timeout_is_an_infrastructure_error_not_caught(self):
         got, details = verdict((None, "quá 900 giây"))
@@ -69,7 +78,9 @@ class Classify(unittest.TestCase):
         self.assertIn("biên dịch", details[0])
 
     def test_a_test_timeout_is_an_infrastructure_error_not_caught(self):
-        self.assertEqual(verdict(BUILT, (None, "quá 900 giây"))[0], INFRA)
+        got, details = verdict(BUILT, (0, OK), (None, "quá 900 giây"))
+        self.assertEqual(got, INFRA)
+        self.assertIn("clipboard: quá 900 giây", details[0])
 
     def test_a_build_error_is_not_built(self):
         log = "error[E0308]: mismatched types\n  --> src/app.rs:1:1\nerror: could not compile `macon-ui`\n"
@@ -79,26 +90,31 @@ class Classify(unittest.TestCase):
         self.assertEqual(verdict((1, "")), (NO_BUILD, ["biên dịch: mã thoát 1"]))
 
     def test_one_target_ok_and_another_not_compiled_is_not_caught(self):
-        # Ca của Codex uvlist-r1: --no-fail-fast, một target in kết quả, target khác lỗi biên dịch, không test đỏ có tên.
-        log = OK + "error[E0425]: cannot find value `x`\nerror: could not compile `macon-ui` (test \"virtual_list\")\n"
-        got, details = verdict(BUILT, (101, log))
+        # Ca của Codex uvlist-r1: một target in kết quả, target khác lỗi biên dịch, không test đỏ có tên.
+        clipboard = (101, "error[E0425]: cannot find value `x`\nerror: could not compile `macon-ui` (test \"clipboard\")\n")
+        got, details = verdict(BUILT, (0, OK), clipboard)
         self.assertEqual(got, INFRA)
-        self.assertIn("1/2", details[0])
+        self.assertIn("clipboard: mã thoát 101, 0 tổng kết", details[0])
         self.assertIn("error[E0425]: cannot find value `x`", details)
 
     def test_a_crashed_test_process_without_a_named_red_test_is_not_caught(self):
-        log = OK + "test big ... \nerror: test failed, to rerun pass `--test clipboard`\n\nCaused by:\n  process didn't exit successfully (signal: 11, SIGSEGV)\n"
-        self.assertEqual(verdict(BUILT, (101, log))[0], INFRA)
+        self.assertEqual(verdict(BUILT, (0, OK), (101, "test big ... \n" + DEAD))[0], INFRA)
 
-    def test_exit_zero_with_a_missing_target_is_not_alive(self):
-        self.assertEqual(verdict(BUILT, (0, OK))[0], INFRA)
+    def test_a_missing_target_run_is_not_alive(self):
+        self.assertEqual(mutate.judge_tests({"lib": (0, OK)})[0], INFRA)
 
-    def test_exit_nonzero_with_every_target_ok_is_not_alive(self):
-        self.assertEqual(verdict(BUILT, (101, OK * 2))[0], INFRA)
+    def test_exit_nonzero_with_an_ok_summary_is_not_alive(self):
+        self.assertEqual(verdict(BUILT, (101, OK), (0, OK))[0], INFRA)
 
     def test_build_failure_wins_over_any_test_output(self):
         # Bước test không chạy khi biên dịch hỏng: kết luận chỉ từ bước biên dịch.
-        self.assertEqual(verdict((101, "error: x\n"), (0, OK * 2)), (NO_BUILD, ["error: x"]))
+        self.assertEqual(verdict((101, "error: x\n"), (0, OK), (0, OK)), (NO_BUILD, ["error: x"]))
+
+    def test_each_target_runs_alone_and_the_build_covers_all(self):
+        self.assertEqual(mutate.TARGETS, {"lib": ["--lib"], "clipboard": ["--test", "clipboard"]})
+        for args in mutate.TARGETS.values():
+            self.assertTrue(set(args) <= set(mutate.BUILD))
+        self.assertEqual(mutate.BUILD[-1], "--no-run")
 
 
 class Call(unittest.TestCase):

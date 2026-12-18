@@ -5,13 +5,16 @@ Chạy ở gốc repo, trên một BẢN SAO bỏ đi (tiến trình bị giết
     python3 changes/U-CLIPBOARD/mutate.py --check     # chỉ kiểm mọi đoạn mã cần thay còn đúng một chỗ, không chạy cargo
     python3 changes/U-CLIPBOARD/mutate.py [tên...]    # chạy tất cả, hay chỉ các đột biến nêu tên
 
-Mỗi lượt có hai bước: biên dịch (`--no-run`), rồi chạy test. Mỗi đột biến in một dòng với một trong bốn kết luận:
-- `BỊ BẮT`: mỗi target in đúng một tổng kết hợp lệ (`test result: ok.` hay `test result: FAILED.`), ít nhất một tổng kết
-  `FAILED`, mã thoát khác 0, và có ít nhất một test đỏ có tên (`test <tên> ... FAILED`); kèm tên các test đỏ.
-- `SỐNG`: biên dịch được, mã thoát 0, cả hai target báo `test result: ok`, không test đỏ.
+Mỗi lượt có hai bước: biên dịch (`--no-run`, mọi target), rồi chạy test, **mỗi target một lệnh `cargo test` riêng** để
+tổng kết, tên test đỏ và mã thoát gắn với đúng target đó (Codex uclip-r4). Mỗi target hợp lệ khi log của nó có **đúng
+một** tổng kết và tổng kết khớp mã thoát: `ok` (`test result: ok.`, mã 0, không test đỏ có tên) hay `đỏ`
+(`test result: FAILED.`, mã khác 0, ít nhất một test đỏ có tên `test <tên> ... FAILED`). Mỗi đột biến in một dòng với một
+trong bốn kết luận:
+- `BỊ BẮT`: mọi target hợp lệ và ít nhất một target `đỏ`; kèm tên các test đỏ.
+- `SỐNG`: biên dịch được, mọi target `ok`.
 - `KHÔNG BIÊN DỊCH`: bước biên dịch trả mã khác 0 (không tính là bị bắt).
-- `LỖI HẠ TẦNG`: quá thời gian, không chạy được lệnh, số tổng kết khác số target (tiến trình test chết, target thiếu kết quả,
-  kể cả khi target khác có test đỏ có tên), hay bước test trả mã khác 0 mà không có test đỏ có tên: không tính là bị bắt,
+- `LỖI HẠ TẦNG`: quá thời gian, không chạy được lệnh, hay một target không hợp lệ (tiến trình test chết, không có hay có
+  nhiều hơn một tổng kết, mã thoát không khớp tổng kết), kể cả khi target khác có test đỏ có tên: không tính là bị bắt,
   không tính là sống, phải chạy lại.
 Mã thoát 0 khi bản gốc xanh và mọi đột biến `BỊ BẮT`.
 
@@ -24,13 +27,13 @@ import sys
 from pathlib import Path
 
 SRC = Path("crates/macon-ui/src")
-TEST = [
-    "cargo", "test", "--locked", "-p", "macon-ui", "--no-fail-fast",
-    "--lib", "--test", "clipboard",
-]  # fmt: skip
-BUILD = TEST + ["--no-run"]
-# Số target của `TEST`: `--lib` và một `--test`; mỗi target in đúng một dòng `test result:`.
-TARGETS = 2
+CARGO_TEST = ["cargo", "test", "--locked", "-p", "macon-ui", "--no-fail-fast"]
+# Các target, mỗi cái một lệnh test riêng; mỗi target in đúng một dòng `test result:`.
+TARGETS = {
+    "lib": ["--lib"],
+    "clipboard": ["--test", "clipboard"],
+}  # fmt: skip
+BUILD = CARGO_TEST + [arg for args in TARGETS.values() for arg in args] + ["--no-run"]
 TIMEOUT = 900
 
 CAUGHT, ALIVE, NO_BUILD, INFRA = "BỊ BẮT", "SỐNG", "KHÔNG BIÊN DỊCH", "LỖI HẠ TẦNG"
@@ -258,29 +261,49 @@ def judge_build(build):
     return None
 
 
-def judge_tests(tests):
-    """(kết luận, chi tiết) của bước chạy test, sau khi bước biên dịch đã qua."""
-    code, log = tests
+def judge_target(name, run):
+    """(trạng thái, tên test đỏ, lý do) của một target từ (mã thoát, log) của riêng nó: trạng thái `"ok"`, `"đỏ"`, hay
+    `None` khi lượt của target không hợp lệ (lý do nói vì sao)."""
+    code, log = run
     if code is None:
-        return INFRA, [f"test: {log}"]
+        return None, [], f"{name}: {log}"
     failed = sorted(set(re.findall(r"^test (\S+)(?: - should panic)? \.\.\. FAILED", log, re.M)))
     results = re.findall(r"^test result: (\w+)\.", log, re.M)
-    # Codex uclip-r1: đủ tổng kết hợp lệ (mỗi target đúng một) TRƯỚC mọi kết luận; target chết hay thiếu tổng kết thì lượt
-    # không hợp lệ, kể cả khi target khác có test đỏ có tên.
-    if len(results) != TARGETS or not set(results) <= {"ok", "FAILED"}:
-        why = f"test: mã thoát {code}, {len(results)}/{TARGETS} target có tổng kết hợp lệ ({', '.join(results) or 'không có'})"
-        return INFRA, [why] + [f"test đỏ: {name}" for name in failed] + errors(log)
-    if failed and code != 0 and "FAILED" in results:
-        return CAUGHT, failed
-    if not failed and code == 0 and results == ["ok"] * TARGETS:
-        return ALIVE, []
-    why = f"test: mã thoát {code}, {results.count('ok')}/{TARGETS} target báo ok, {len(failed)} test đỏ có tên"
-    return INFRA, [why] + errors(log)
+    if results == ["ok"] and code == 0 and not failed:
+        return "ok", [], ""
+    if results == ["FAILED"] and code != 0 and failed:
+        return "đỏ", failed, ""
+    why = f"{name}: mã thoát {code}, {len(results)} tổng kết ({', '.join(results) or 'không có'}), {len(failed)} test đỏ có tên"
+    return None, failed, why
+
+
+def judge_tests(runs):
+    """(kết luận, chi tiết) của bước chạy test, sau khi bước biên dịch đã qua. `runs`: {target: (mã thoát, log)}, mỗi target
+    của `TARGETS` một lần chạy riêng."""
+    if set(runs) != set(TARGETS):
+        return INFRA, [f"test: các target đã chạy {sorted(runs)} khác {sorted(TARGETS)}"]
+    states, failed, why, logs = [], set(), [], []
+    for name in TARGETS:
+        state, names, reason = judge_target(name, runs[name])
+        states.append(state)
+        failed.update(names)
+        if reason:
+            why.append(reason)
+            logs.append(runs[name][1])
+    # Codex uclip-r1, r4: mọi target hợp lệ (đúng một tổng kết, khớp mã thoát của chính nó) TRƯỚC mọi kết luận; một target
+    # chết hay có tổng kết lạ thì lượt không hợp lệ, kể cả khi target khác có test đỏ có tên.
+    if None in states:
+        return INFRA, why + [f"test đỏ: {name}" for name in sorted(failed)] + [e for log in logs for e in errors(log)]
+    if "đỏ" in states:
+        return CAUGHT, sorted(failed)
+    return ALIVE, []
 
 
 def run():
-    """(kết luận, chi tiết) của một lượt: biên dịch, rồi chạy test nếu biên dịch được."""
-    return judge_build(call(BUILD)) or judge_tests(call(TEST))
+    """(kết luận, chi tiết) của một lượt: biên dịch, rồi chạy test của từng target nếu biên dịch được."""
+    return judge_build(call(BUILD)) or judge_tests(
+        {name: call(CARGO_TEST + args) for name, args in TARGETS.items()}
+    )
 
 
 def tally(verdicts):
