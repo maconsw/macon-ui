@@ -20,7 +20,7 @@ Developer Preview (workspace version `0.0.1`). Public items are documented as ex
 
 Platforms checked so far, and how far:
 
-- Linux and Windows: CI builds the workspace, runs clippy and runs the test suite on `ubuntu-latest` and `windows-latest`. Tests that need a GPU adapter or system fonts print `SKIPPED` and pass when none is found, unless `MACON_REQUIRE_GPU=1` is set.
+- Linux and Windows: CI builds the workspace, runs clippy and runs the test suite on `ubuntu-latest` and `windows-latest`. Tests that need a GPU adapter or system fonts print `SKIPPED` and pass when none is found, unless `MACON_REQUIRE_GPU=1` is set. One exception: the clipboard test on the engine's headless loop (`copy_and_paste_go_through_the_real_engine_loop` in `tests/clipboard.rs`) fails when no system font is found, whatever `MACON_REQUIRE_GPU` says, so the suite needs system fonts to pass.
 - Linux with a software GPU: a CI job runs the suite on lavapipe with `MACON_REQUIRE_GPU=1`, including the offscreen rendering tests (`offscreen_*`), and fails if any test is skipped.
 - Real windows: the examples `hello`, `focus_demo`, `form` and `canvas_grid` open a window. CI only compiles them. No manual check on a real window is recorded in this repository, on any platform. Input method editors (Telex, Unikey, Japanese IME) were tested only with simulated events, not with a real IME.
 - macOS: **not** checked.
