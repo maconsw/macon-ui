@@ -243,6 +243,9 @@ struct Rig {
     timely: usize,
     /// `App::event` của câu trả lời cũng `post` một lần xin đọc (engine bỏ nó).
     ask_in_answer_post: bool,
+    /// `chord` có khi `post` thêm một thông điệp trong cùng sự kiện (chỉ chuỗi ngẫu nhiên; các test tất định tắt để thao
+    /// tác của chúng không bị đổi).
+    chord_posts: bool,
     /// Các thao tác đã chạy (in khi lỗi).
     log: Vec<&'static str>,
     cover: Coverage,
@@ -270,6 +273,7 @@ impl Rig {
             answers: Vec::new(),
             timely,
             ask_in_answer_post: false,
+            chord_posts: false,
             log: Vec::new(),
             cover: Coverage::default(),
         };
@@ -523,7 +527,7 @@ impl Rig {
         rng: &mut Rng,
         ctx: &str,
     ) {
-        let post = rng.chance(25).then(|| match rng.below(4) {
+        let post = (self.chord_posts && rng.chance(25)).then(|| match rng.below(4) {
             0 | 1 => Msg::Ask,
             2 => Msg::Focus(rng.below(2)),
             _ => Msg::Copy(rng.pick(&["ab", "q"]).to_owned()),
@@ -742,6 +746,7 @@ fn clipboard_answers_follow_the_immediate_answer_model() {
         let mut rng = Rng(seed);
         let timely = [30, 60, 90][(case % 3) as usize];
         let mut rig = Rig::new(timely);
+        rig.chord_posts = true;
         for step in 0..STEPS {
             let ctx = format!("seed {seed:#x} (chuỗi {case}, đúng hạn {timely}%) bước {step}");
             rig.step(&mut rng, &ctx);
