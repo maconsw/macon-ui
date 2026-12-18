@@ -1018,3 +1018,22 @@ fn the_answer_gate_refuses_a_changed_target() {
     });
     assert_eq!(reselected, untouched(), "cắt: vùng chọn đã đổi");
 }
+
+/// Nên sửa của Codex uclip-r6 (uclip-fix5): ô đã xin bị vô hiệu trước câu trả lời (khung đã dựng lại), câu trả lời như thể
+/// vẫn đúng hạn: cổng lúc giao chặn, dán không vào, cắt không xoá. `a_field_disabled_before_the_answer_gets_nothing` của test
+/// tích hợp chỉ kiểm phần hết hạn: ở đó câu trả lời tới sau `RedrawRequested` nên bị bỏ trước khi tới cổng. Ô vô hiệu mất
+/// focus ở lần dựng lại (đời giữ nguyên), nên trong cổng chính điều kiện "ô còn focus" chặn; điều kiện vô hiệu của cổng
+/// (`dispatch::text_input_event`) trùng với nó ở đây.
+#[test]
+fn the_answer_gate_refuses_a_disabled_field() {
+    let untouched = || ["ab".to_owned(), "cd".to_owned()];
+    for cut in [false, true] {
+        let disabled = answer_across(cut, |rig| {
+            let before = rig.life(0);
+            rig.rebuild(|a| a.disabled[0] = true);
+            assert_eq!(rig.focused_field(), None, "cut {cut}: ô vô hiệu mất focus");
+            assert_eq!(rig.life(0), before, "cut {cut}: ô vô hiệu giữ đời");
+        });
+        assert_eq!(disabled, untouched(), "cut {cut}: ô vô hiệu");
+    }
+}
