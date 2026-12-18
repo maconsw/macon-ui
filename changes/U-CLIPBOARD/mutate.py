@@ -87,11 +87,12 @@ SAME_LIFE = "self.runtime.generation(&target.id) != Some(target.generation)"
 # Xác nhận cắt (`UiApp::confirm_cut`): đầu phép so chuỗi đọc lại.
 COMPARE = "        let confirmed = match answer {\n"
 # `UiApp::post`: cùng sự kiện với `handle` đã trả `scope`, không đặt ranh giới (uclip-fix3, Codex uclip-r4; scope: uclip-fix4).
-POST_BOUNDARY = "        // Clipboard: cùng sự kiện với `handle` đã trả `scope`; ghi nhận lần xin chỉ khi đó là lần `handle` gần nhất.\n"
+POST_BOUNDARY = "        // chính `UiApp` này (định danh lẫn số sự kiện).\n"
 # `ClipboardWait::begin_post`: lần xin trong `post` sau `handle(ClipboardText)` không được ghi nhận (uclip-fix3, uclip-fix4).
 POST_ANSWERING = "        self.recording = current && !self.answering;\n"
-# `UiApp::post`: chỉ scope của lần `handle` gần nhất ghi nhận lần xin (uclip-fix4, Codex uclip-r5).
-POST_SCOPE = "self.clipboard.begin_post(scope.event == self.scope);"
+# `UiApp::post`: chỉ scope của lần `handle` gần nhất của chính `UiApp` đó ghi nhận lần xin (uclip-fix4, Codex uclip-r5;
+# định danh `UiApp`: uclip-fix5, Codex uclip-r6).
+POST_SCOPE = "self.clipboard.begin_post(scope == self.current_scope());"
 # `UiApp::handle`: mỗi lần một scope mới (uclip-fix4).
 NEW_SCOPE = "        self.scope = self.scope.wrapping_add(1);\n"
 # `ClipboardWait::ask`: lời gọi không ghi nhận (`recording` tắt) thì không có lần xin nào được chờ (uclip-fix4).
@@ -218,13 +219,17 @@ MUTANTS = {
     ]),
     # uclip-fix4 (Codex uclip-r5): `post` nhận `EventScope` của `handle`.
     "C40": ("post bỏ kiểm scope hiện tại (nhận scope cũ)", [
-        ("app.rs", POST_SCOPE, "self.clipboard.begin_post(true);"),
+        ("app.rs", POST_SCOPE, "self.clipboard.begin_post(scope.instance == self.instance);"),
     ]),
     "C41": ("handle không phát scope mới", [
         ("app.rs", NEW_SCOPE, ""),
     ]),
     "C42": ("lần xin không được ghi nhận vẫn ghi vào lần xin đang chờ (của ô), như trước scope", [
         ("app.rs", ASK_GATE, "        Some(self.awaiting"),
+    ]),
+    # uclip-fix5 (Codex uclip-r6): scope mang định danh của `UiApp` đã trả nó.
+    "C43": ("post bỏ kiểm định danh UiApp (nhận scope của UiApp khác cùng số sự kiện)", [
+        ("app.rs", POST_SCOPE, "self.clipboard.begin_post(scope.event == self.scope);"),
     ]),
 }  # fmt: skip
 
