@@ -152,3 +152,111 @@ Ngân sách: không thêm việc ở `view`, layout, paint, rebuild. Đường k
 `respond` của ô (không cấp phát), một `matches!` và hai phép gán ở đầu `handle`. Repo không có công cụ đếm cấp phát
 (`tools/measure*`, `allocations` chỉ có ở repo SDK), nên ngân sách được chứng minh bằng đọc mã và các test đếm có sẵn
 (`invalidation_counts`, `click_timer_budget`, `bench_text_input`, `bench_text_area`) vẫn xanh.
+
+## 5. Kết quả
+
+### Commit
+
+| Commit | Nội dung |
+|---|---|
+| `715ba46` | Thiết kế (mục 1..4), trước mã |
+| `6f58396` | Khung API: hai phương thức mặc định của `UiHost`, `UiCx`, `FakeHost`, `Harness`, `ClipboardRequest`, `clipboard_key` với thân rỗng |
+| `3295d40` | Test đỏ: `tests/clipboard.rs` (18), unit test `clipboard_keys_follow_the_windows_convention`, `clipboard_requests_never_print_their_text` |
+| `8e0ac2a` | M1e: clipboard trong bộ nhớ và cổng cử chỉ của `FakeHost`; `Harness` giao câu trả lời |
+| `c0b9976` | M1c: `clipboard_key`, yêu cầu clipboard trong `respond` của `TextInput` và `TextArea`, `TextEvent::CutAccepted` |
+| `6e72da8` | M1a, M1b, M1d: `impl UiHost for Context`, `UiCx`, `UiApp` (ô đã xin, câu trả lời, cổng lúc giao); sửa tài liệu cũ về tiêu đề |
+| `29d28bb` | Kit đột biến |
+| `8af3898`, `474ed64` | README, `//!` của `dispatch`, CODEMAP |
+
+Chữ ký công khai đúng như mục 2. `tools/api_surface.py` (CODEMAP của `2279cd0` với bản mới): thêm đúng 9 phương thức
+(`FakeHost::{begin_event, clipboard, put_clipboard, set_clipboard_available, take_clipboard_answer}`,
+`Harness::{put_clipboard, set_clipboard_available}`, `UiCx::{request_clipboard_text, set_clipboard_text}`), không mất tên
+nào; hai phương thức có thân mặc định của trait `UiHost` (`set_clipboard_text`, `request_clipboard_text`) công cụ không
+liệt kê. Không đổi `Cargo.toml`, `Cargo.lock`.
+
+Tài liệu cũ về tiêu đề (đã sửa, không thêm `set_title`): `app.rs` `//!` và tài liệu của `UiApp`, `run` nói "chờ
+`set_title` ở engine"; engine được ghim đã có `Context::set_title`. Nay ghi: tiêu đề là `config.title`, `UiHost`/`UiCx`
+không nối `Context::set_title` (SDK P2, câu hỏi 8), app cần thì tự cài `App` của engine quanh `UiApp`.
+
+### Đỏ trước, xanh sau
+
+Đỏ: `uclip-red-1218` trên commit `3295d40` (`cargo test -p macon-ui --test clipboard` rồi `--lib -- clipboard`),
+REMOTE_EXIT=101, 20/20 đỏ vì thiếu hành vi (khẳng định sai, không có lỗi biên dịch). Xanh: `uclip-green1-1218` trên mã của
+`6e72da8` (thêm clippy `-D warnings`), REMOTE_EXIT=0, 18/18 và 2/2.
+
+| Test | Đỏ: chỗ hỏng | Xanh |
+|---|---|---|
+| `ctrl_c_and_ctrl_insert_copy_the_selection_and_keep_the_text` | clipboard `None` | ok |
+| `copy_and_cut_without_a_selection_leave_the_clipboard_alone` | clipboard `None` (host chưa giữ gì) | ok |
+| `ctrl_x_and_shift_delete_cut_the_selection_and_send_on_change` | clipboard `None` | ok |
+| `a_cut_whose_write_is_refused_deletes_nothing` (L1) | đối chứng: cắt không xoá `"abc"` | ok |
+| `ctrl_v_and_shift_insert_paste_at_the_caret_and_replace_the_selection` | ô vẫn `"ab"` | ok |
+| `pasted_text_goes_through_the_single_line_filter_and_max_len` (L2) | ô `""` | ok |
+| `pasting_into_a_text_area_keeps_line_breaks_and_honours_max_bytes` (L2) | ô `""` | ok |
+| `a_refused_read_changes_nothing_and_stays_inside_the_ui` | đối chứng: ô vẫn `"ab"` | ok |
+| `a_field_that_lost_the_focus_before_the_answer_gets_nothing` (L3) | không có lần xin đọc | ok |
+| `a_field_disabled_before_the_answer_gets_nothing` (L3) | không có lần xin đọc | ok |
+| `an_input_event_before_the_answer_ends_the_wait_of_the_field` | không có lần xin đọc | ok |
+| `ime_composition_survives_the_clipboard_keys` | clipboard `None` | ok |
+| `the_answer_reaches_the_app_when_the_app_asked` | app không nhận câu trả lời | ok |
+| `the_app_writes_the_clipboard_through_ui_cx` | `Err(Unavailable)` | ok |
+| `a_host_without_a_clipboard_refuses_writes_and_never_answers` | đối chứng `FakeHost`: cắt không xoá | ok |
+| `fake_host_follows_the_gesture_and_focus_rules_of_the_engine` | không có câu trả lời | ok |
+| `debug_output_never_contains_the_clipboard_text` (L4) | clipboard `None` | ok |
+| `copy_and_paste_go_through_the_real_engine_loop` (headless thật, có font: không SKIPPED) | ô `b` không nhận gì | ok |
+| `text_edit::tests::clipboard_keys_follow_the_windows_convention` | `Ctrl+C` cho `None` | ok |
+| `widgets::text_input::tests::clipboard_requests_never_print_their_text` (L4) | `Debug` in `Copy("mật-khẩu-123")` | ok |
+
+Mỗi test của một luật chặn có phần đối chứng, nên không test nào xanh ngay trên khung API.
+
+### Đột biến
+
+`uclip-mut-1218` trên bản sao `git archive` của `29d28bb` ngoài worktree: `python3 changes/U-CLIPBOARD/test_mutate.py`
+(20 test tự kiểm, OK) rồi `python3 changes/U-CLIPBOARD/mutate.py` (mỗi đột biến: `cargo test -p macon-ui --lib --test
+clipboard`, biên dịch rồi chạy), REMOTE_EXIT=0. Bản gốc xanh; **12/12 bị bắt**, 0 sống, 0 không biên dịch, 0 lỗi hạ tầng.
+Dòng đầy đủ: `changes/U-CLIPBOARD/mutations.txt`.
+
+| # | Luật | Đột biến | Test đỏ (số, ví dụ) |
+|---|---|---|---|
+| C1 | L1 | Cắt xoá dù ghi bị từ chối | 2: `a_cut_whose_write_is_refused_deletes_nothing` |
+| C2 | L2 | Dán ghi thẳng state của ô (`TextEditState::new`), bỏ `max_len` và `on_change` | 8: `pasted_text_goes_through_the_single_line_filter_and_max_len` |
+| C3 | L3 | Bỏ điều kiện "vẫn đang focus" lúc giao | 1: `a_field_that_lost_the_focus_before_the_answer_gets_nothing` |
+| C4 | L3 | Bỏ cả cổng lúc giao | 2: `a_field_disabled_before_the_answer_gets_nothing` |
+| C5 | L4 | `Debug` của `FakeHost` in nội dung | 1: `debug_output_never_contains_the_clipboard_text` |
+| C6 | L4 | `Debug` của `ClipboardRequest` in nội dung | 1: `clipboard_requests_never_print_their_text` |
+| C7 | IME | Phím clipboard chạy cả khi có preedit | 1: `ime_composition_survives_the_clipboard_keys` |
+| C8 | | `Shift+Delete` không phải cắt | 2: `ctrl_x_and_shift_delete_cut_the_selection_and_send_on_change` |
+| C9 | | Câu trả lời của ô vẫn tới app | 3: `ctrl_v_and_shift_insert_paste_at_the_caret_and_replace_the_selection` |
+| C10 | | Ô không thôi chờ khi sự kiện input tới trước câu trả lời | 1: `an_input_event_before_the_answer_ends_the_wait_of_the_field` |
+| C11 | | `TextArea` bỏ qua phím clipboard | 1: `pasting_into_a_text_area_keeps_line_breaks_and_honours_max_bytes` |
+| C12 | | `Context` không chuyển yêu cầu đọc cho engine | 1: `copy_and_paste_go_through_the_real_engine_loop` |
+
+C3 chỉ một test bắt: ở luồng của engine không gì chen giữa phím và câu trả lời, nên "mất focus giữa chừng" chỉ dựng được
+bằng `UiApp::post` (test dùng `UiApp` + `FakeHost` trực tiếp và giữ câu trả lời lại).
+
+### Ngân sách
+
+Không có phép đo: repo không có công cụ đếm cấp phát hay bộ đo nào trong `tools/` (`tools/measure*`, `allocations` không
+có; `changes/*/measure*` là công cụ riêng của WP khác, đo thời gian). Chứng minh bằng đọc mã:
+
+- `view`, reconcile, layout, paint, rebuild, `redraw`: không dòng nào đổi.
+- Mỗi sự kiện: `ends_clipboard_wait` (một `matches!`) và, với sự kiện input, hai phép gán (`Option<WidgetId>` về `None`,
+  `bool`); không cấp phát.
+- Mỗi phím tới một ô nhập: `clipboard_key`, chỉ so phím bổ trợ, và so chữ khi có `Ctrl` mà không `Shift`; không cấp phát.
+  `UiCx` thêm một con trỏ.
+- Chỉ phím clipboard mới cấp phát: chép, cắt một `String` của vùng chọn (`Context` nhận nó không chép thêm); dán một bản
+  chép của câu trả lời (`PlatformEvent::TextInput` dựng cho cổng) và một trong `text_event` của cổng, như văn bản độc lập.
+- Các test đếm có sẵn (`invalidation_counts`, `click_timer_budget`, `bench_text_input`, `bench_text_area`, `bench_rebuild`)
+  chạy trong cổng cuối.
+
+## 6. Chưa kiểm
+
+| Điều | Trạng thái |
+|---|---|
+| Clipboard của hệ điều hành, cửa sổ thật Windows và Linux | Chưa chạy. Chỉ `FakeHost` và clipboard trong bộ nhớ của `headless` |
+| Lần ghi bị hệ điều hành từ chối, ghi khi cửa sổ không focus | Engine không báo (`Ok`), cắt xoá chữ mà clipboard không có: mất mát không ngăn được, đã ghi ở tài liệu của `UiHost::set_clipboard_text`, `UiCx::set_clipboard_text`, mục "Clipboard" của `widgets::text_input` và README |
+| IME thật (Telex, Unikey, IME tiếng Nhật) với `Ctrl+V` khi đang soạn | Chỉ sự kiện giả lập. Trên Windows IME thường giữ phím trong lúc soạn (`Key::Unidentified`), nên quy tắc "có preedit thì không làm gì" có thể không bao giờ chạy |
+| `Ctrl+V` khi `Key::text` khác `None` trên bố cục bàn phím thật | Engine nói `Ctrl+chữ` không sinh chữ; chưa thử với bàn phím thật |
+| Clipboard rất lớn (gần 16 MiB) trong ô | Không đo thời gian chèn hay vẽ; `FakeHost` chỉ kiểm giới hạn `TooLarge` |
+| Host trả lời muộn hơn engine (sau `RedrawRequested`) | Thiết kế cho phép (không xoá ô đã xin ở `RedrawRequested`), test `a_field_disabled_before_the_answer_gets_nothing` dùng đường đó; chưa có host thật nào như vậy |
+| `cargo doc` với `-D warnings` | Chạy trong cổng cuối |
