@@ -44,8 +44,9 @@
 //!   chép, không mất chữ. Host không trả lời lần đọc, hay trả lời muộn (dưới đây), thì cắt không xoá. Xoá qua đường của
 //!   phím Delete nên `on_change` phát như thường;
 //! - câu trả lời (`PlatformEvent::ClipboardText`) chỉ được dùng khi tới **ngay sau** sự kiện phím đã xin, như engine; tới
-//!   sau một sự kiện khác (gõ, IME, đổi focus, cửa sổ mất focus, hẹn giờ, `UiApp::post`...) thì bị bỏ: không dán, cắt không
-//!   xoá. `UiApp` không hỗ trợ host trả lời muộn (`UiHost::request_clipboard_text`);
+//!   sau một sự kiện khác (gõ, IME, đổi focus, cửa sổ mất focus, hẹn giờ...) thì bị bỏ: không dán, cắt không xoá. `UiApp::post`
+//!   sau `handle` thuộc cùng sự kiện đó, không phải sự kiện khác. `UiApp` không hỗ trợ host trả lời muộn
+//!   (`UiHost::request_clipboard_text`);
 //! - dán: `UiApp` nhớ **đời** của ô (id và thế hệ); câu trả lời đúng hạn tới ô đã xin **như chữ đã chốt**, chỉ khi đúng
 //!   đời đó còn sống (ô bị gỡ rồi thêm lại, hay bị đặt lại, cùng id là ô khác: không nhận), qua cùng cổng với văn bản độc
 //!   lập (IME chốt chữ), nên bộ lọc một dòng, `max_len` và `on_change` là của đường gõ. Ô phải vẫn đang focus, không vô

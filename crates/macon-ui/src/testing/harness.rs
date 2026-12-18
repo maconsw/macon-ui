@@ -110,7 +110,8 @@ where
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>) -> &mut Self {
         if !self.host.exited() {
             self.app.post(messages, &mut self.host);
-            // `post` cũng có thể xin đọc clipboard (`UiCx`); câu trả lời tới ngay sau, như sau một sự kiện.
+            // `post` cũng có thể xin đọc clipboard (`UiCx`); câu trả lời tới ngay sau. Với `UiApp`, `post` thuộc sự kiện của
+            // `handle` trước đó (mà câu trả lời, nếu có, đã giao): lần xin của `post` ngay sau một `ClipboardText` bị bỏ.
             self.deliver_clipboard_answer();
             self.drain_redraws();
         }
