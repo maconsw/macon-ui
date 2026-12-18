@@ -385,6 +385,17 @@ where
         self.app.measure_list_rows(&mut self.host);
     }
 
+    /// Test: một `App::event` của engine gọi `handle(event)` rồi `post(messages)`.
+    #[cfg(test)]
+    pub(crate) fn send_with_post(
+        &mut self,
+        event: PlatformEvent,
+        messages: impl IntoIterator<Item = A::Msg>,
+    ) -> &mut Self {
+        self.send(event);
+        self.post(messages)
+    }
+
     /// Layout của khung đã dựng gần nhất.
     pub fn layout(&self) -> &LayoutTree {
         self.app.layout()
@@ -515,5 +526,116 @@ where
             .field("view_count", &self.view_count())
             .field("draw_count", &self.draw_count())
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::UiCx;
+    use crate::components::Element;
+    use crate::engine::clipboard::ClipboardError;
+    use crate::runtime::EventFlow;
+    use crate::widgets::text_input::TextInput;
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum Msg {
+        Edit(String),
+        Ask,
+    }
+
+    /// Một ô nhập; `Msg::Ask` xin đọc clipboard qua `UiCx`; ghi lại mọi câu trả lời tới app.
+    #[derive(Default)]
+    struct Asker {
+        text: String,
+        answers: Vec<Result<String, ClipboardError>>,
+    }
+
+    impl Ui for Asker {
+        type Msg = Msg;
+
+        fn update(&mut self, msg: Msg) {
+            if let Msg::Edit(text) = msg {
+                self.text = text;
+            }
+        }
+
+        fn on_message(&mut self, msg: Msg, cx: &mut UiCx<'_>) {
+            match msg {
+                Msg::Ask => cx.request_clipboard_text(),
+                other => self.update(other),
+            }
+        }
+
+        fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
+            if let PlatformEvent::ClipboardText(answer) = event {
+                self.answers.push(answer.clone());
+            }
+            EventFlow::Continue
+        }
+
+        fn view(&self) -> Element<Msg> {
+            Element::text_input(TextInput::new(self.text.clone(), Msg::Edit)).with_key("field")
+        }
+    }
+
+    /// Ô `ab` có focus, clipboard `XY`.
+    fn started() -> Harness<Asker> {
+        let app = Asker {
+            text: "ab".to_owned(),
+            ..Asker::default()
+        };
+        let mut h = Harness::new(app, Size::new(300.0, 200.0));
+        h.put_clipboard("XY");
+        h.key(NamedKey::Tab);
+        assert!(h.focused().is_some(), "ô có focus");
+        h
+    }
+
+    /// Lần nhấn và lần nhả của `key`, kèm Ctrl khi `ctrl`.
+    // Không dựng `Modifiers` bằng literal (struct có thể mở rộng ở engine).
+    #[allow(clippy::field_reassign_with_default)]
+    fn key_events(key: Key, ctrl: bool) -> [PlatformEvent; 2] {
+        let mut m = Modifiers::default();
+        m.ctrl = ctrl;
+        [ButtonState::Pressed, ButtonState::Released]
+            .map(|state| PlatformEvent::key(key.clone(), state, false, m))
+    }
+
+    /// Nên sửa của Codex uclip-r6 (uclip-fix5): `send_with_post` là một `App::event` gọi `handle` rồi `post`: host mở sự
+    /// kiện, `handle`, `post`, host đóng sự kiện, rồi câu trả lời. (a) Ctrl+V và `post([xin đọc])`: lần xin của `post` trong
+    /// cử chỉ được đọc, và **một** câu trả lời tới cả ô (dán) lẫn app. (b) Phím không xin gì (End) và `post([xin đọc])`: app
+    /// nhận câu đọc được.
+    #[test]
+    fn send_with_post_reads_the_clipboard_in_the_same_event() {
+        let cases = [
+            ("a", Key::Character("v".into()), true, "abXY"),
+            ("b", Key::Named(NamedKey::End), false, "ab"),
+        ];
+        for (name, key, ctrl, text) in cases {
+            let mut h = started();
+            let [pressed, released] = key_events(key, ctrl);
+            h.send_with_post(pressed, [Msg::Ask]);
+            h.send(released);
+            assert_eq!(h.app().text, text, "({name}) chữ của ô");
+            assert_eq!(
+                h.app().answers,
+                [Ok("XY".to_owned())],
+                "({name}) câu app nhận"
+            );
+        }
+    }
+
+    /// `Harness::post` gọi riêng chạy **sau** khi sự kiện của host đã đóng: với host nó ở ngoài cử chỉ, nên lần xin đọc của
+    /// nó bị từ chối (`Err(NotAllowed)`) dù ngay sau một phím, và câu của nó tới riêng, sau câu mà phím đã xin.
+    #[test]
+    fn a_standalone_post_reads_outside_the_gesture() {
+        let mut h = started();
+        let [pressed, released] = key_events(Key::Character("v".into()), true);
+        h.send(pressed);
+        h.post([Msg::Ask]);
+        h.send(released);
+        assert_eq!(h.app().text, "abXY");
+        assert_eq!(h.app().answers, [Err(ClipboardError::NotAllowed)]);
     }
 }
