@@ -588,3 +588,151 @@ VERIFIED: copy_and_paste_go_through_the_real_engine_loop ran 27 engine events
 ```
 
 Commit sau đó chỉ sửa tệp này.
+
+## 9. Vòng thiết kế lại uclip-redesign (Codex uclip-r3): câu trả lời phải tới ngay
+
+Codex uclip-r3 chặn lần thứ ba, lần nào cũng vì một câu trả lời muộn. Quyết định PM: bỏ hỗ trợ host trả lời muộn. Câu trả lời
+phải tới ngay sau sự kiện đã xin; tới muộn thì bị bỏ. Bảng trạng thái mới ở mục 8, phần "Bảng trạng thái".
+
+### Kiểm từng mục trên mã (add106b)
+
+| Mục r3 | Kết luận | Cách sửa |
+|---|---|---|
+| Chặn: câu xác nhận cắt tới muộn vẫn xoá dù clipboard đã bị ghi đè (`app.rs:1322`, `:1338`) | Đúng. Host đọc `Ok("abc")` lúc xin, nên so từng byte vẫn khớp khi câu tới | Câu muộn bị bỏ: cắt chỉ chép, không xoá. Test `a_cut_answer_held_past_another_copy_never_deletes` |
+| Nên sửa: `Ctrl+V → ImePreedit → ClipboardText` vẫn dán và huỷ preedit | Đúng. `answer_gate` không xét preedit lúc giao | `ImePreedit` là sự kiện, nên lần xin hết hạn. Test `a_paste_answer_after_an_ime_preedit_is_dropped` |
+| Nên sửa: cổng lúc giao không xét focus cửa sổ | Đúng. `window_focus_lost` giữ focus của widget | `FocusChanged(false)` làm lần xin hết hạn, và `answer_gate` kiểm thêm `window_focused` (lớp thứ hai). Test `answers_after_the_window_lost_the_focus_are_dropped`, `a_paste_while_the_window_is_unfocused_gets_nothing` |
+| Nhỏ: `README.md:23` nói test cần font sẽ in `SKIPPED` | Đúng. Test headless của clipboard `panic!` khi không có font, bất kể `MACON_REQUIRE_GPU` | README nêu ngoại lệ này |
+
+### Commit
+
+| Commit | Nội dung |
+|---|---|
+| `6854701` | Thiết kế: bảng trạng thái và mô hình ở mục 8, viết trước mã |
+| `b6dac73` | Test đỏ: 13 test mới hoặc viết lại trong `tests/clipboard.rs`; mô hình mới `src/app/clipboard_model.rs` |
+| `467cbd8` | `UiApp`: thay `ClipboardWaits` (hàng chờ 8 mục, số câu phải bỏ, `answering`) bằng `ClipboardWait { awaiting, late }`. Thêm cờ `exited`. `answer_gate` kiểm thêm focus cửa sổ |
+| `b8f759a` | Tài liệu hợp đồng: `UiHost`, `UiApp`/`post`, `UiCx`, `Ui::on_platform_event`, `dispatch`, `text_input`, README |
+| `f2b66d8` | README: test headless của clipboard cần font hệ thống |
+| `93be9db` | Kit đột biến: bỏ C10, C18, C29; sửa C19, C20, C25..C28; thêm C30..C36 |
+| `a852237`, `374fbce` | CODEMAP |
+| `cc82d9f` | Tài liệu `post`: hai lần xin trong một `App::event` làm mọi câu sau thành muộn |
+| `1a7c89b` | Mục 3, 5, 6 của tệp này |
+
+Thay đổi API: chỉ đổi hợp đồng, không đổi chữ ký. So CODEMAP của `add106b` với bản mới bằng `tools/api_surface.py` cho kết
+quả "giống nhau, 536 dòng". Hành vi đổi:
+- câu trả lời muộn bị bỏ, kể cả với ô hay app đã xin;
+- câu trả lời không ai xin không còn tới app;
+- sau `exit`, không còn lần xin nào đang chờ.
+
+Số dòng (`git diff --numstat add106b`):
+- `app.rs`: +107/−132. Khối `ClipboardWaits` khoảng 118 dòng được thay bằng khối `ClipboardWait` khoảng 67 dòng.
+- `clipboard_model.rs`: +421/−328. Tệp không ngắn đi (755 → 848 dòng), nhưng luật tham chiếu chỉ còn khoảng 55 dòng; phần còn lại là thao tác và rig.
+- `tests/clipboard.rs`: +234/−80.
+- Cả crate: +791/−561.
+
+### Lệch so với quyết định PM
+
+- **Thêm `M` (số câu muộn còn nợ).** PM chỉ nêu `W`. Thiếu `M` thì lỗi r1 quay lại (lý do ở mục 8). Với host đúng hợp đồng, `M` luôn bằng 0.
+- **Câu muộn không tới app, kể cả khi app đã xin.** Chuyển nó cho app sẽ mở lại r2 #3: app nhận câu trả lời của ô.
+- **Câu trả lời không ai xin (`W = None`) bị bỏ.** Trước đây nó được chuyển cho app.
+
+### Đỏ trước, xanh sau
+
+Lượt đỏ chạy trên `b6dac73`:
+- `uclipre-red1-1218` (lib, lọc `clipboard`): REMOTE_EXIT=101. Mô hình đỏ ở seed `0x5eedc11b0003` (chuỗi 0, đúng hạn 30%), bước 9 [giao]: app nhận 3 câu, mô hình chỉ cho 2 (một câu muộn tới app). Ba test khác của mô hình (đổi host, cổng) xanh cả trước, vì chúng canh lớp thứ hai.
+- `uclipre-red2-1218` (`--test clipboard`): REMOTE_EXIT=101, 26 qua, 13 đỏ. Cả 13 đỏ vì hành vi, không có lỗi biên dịch.
+
+Lượt xanh `uclipre-green1-1218` (`cargo clippy ... -D warnings && cargo test --locked -p macon-ui --lib --test clipboard --
+--nocapture`) cho REMOTE_EXIT=0: lib 440 qua (6 `ignore` có từ trước), `clipboard` 39 qua.
+
+| Test | Đỏ: chỗ hỏng | Xanh |
+|---|---|---|
+| `a_cut_answer_held_past_another_copy_never_deletes` (r3 #1) | xoá thành `""` | ok |
+| `a_paste_answer_after_an_ime_preedit_is_dropped` (r3 #2) | preedit `None`, cần `"ng"` | ok |
+| `answers_after_the_window_lost_the_focus_are_dropped` (r3 #3) | `"abcXY"` | ok |
+| `a_paste_while_the_window_is_unfocused_gets_nothing` | `"abXY"` | ok |
+| `a_paste_answer_after_other_input_is_dropped` | `"abzXY"` | ok |
+| `a_post_between_the_request_and_the_answer_makes_it_late` | `"abXY"` | ok |
+| `late_answers_never_paste_into_another_field` (r1) | b nhận `"ZW"` | ok |
+| `late_answers_reach_no_field_even_the_one_that_asked` | `"abXY"` | ok |
+| `held_answers_of_many_presses_are_all_dropped` | `"12345678"` | ok |
+| `an_app_request_in_a_later_post_never_takes_the_field_answer` (r2) | `"abXY"` | ok |
+| `two_late_cut_answers_delete_nothing` | `"abc"`, cần `"abcdef"` | ok |
+| `nothing_waits_for_an_answer_after_exit` | `"abXY"` | ok |
+| `an_answer_nobody_asked_for_reaches_nobody` | app nhận câu | ok |
+| `app::clipboard_model::clipboard_answers_follow_the_immediate_answer_model` | như trên (`red1`) | ok |
+
+Test của r1 và r2 vẫn giữ: ô mới cùng id không nhận gì, đổi host xoá trạng thái chờ, `post` là một sự kiện.
+
+### Mô hình ngẫu nhiên
+
+`clipboard_answers_follow_the_immediate_answer_model` chạy 2.000 chuỗi × 40 bước, seed `0x5EED_C11B_0003`. Mỗi chuỗi giao
+đúng hạn với tỉ lệ 30, 60 hay 90%, xoay vòng. Có 22 loại thao tác (mục 8). Ngoài so chữ và câu app nhận với mô hình, test
+kiểm bất biến `late + awaiting.is_some() == số câu đang giữ`. Không lỗi. Độ phủ:
+
+```text
+Coverage { pastes: 1162, cuts_confirmed: 443, cuts_refused: 547, late: 6597, late_target_ready: 1730,
+           late_over_newer_request: 2188, window_refused: 616, host_change_held: 318 }
+```
+
+`late_target_ready` đếm câu muộn tới khi ô đã xin vẫn sẵn sàng nhận: nếu cổng là lớp duy nhất, ô đó sẽ nhận câu. Có ba test
+trắng hộp:
+- `a_host_change_forgets_the_wait_of_the_old_host`
+- `a_host_change_forgets_the_late_answers_of_the_old_host`
+- `the_answer_gate_refuses_a_changed_target`: đặt lại `awaiting` sau khi trạng thái đổi, để thử cổng lúc giao, vì cổng không bao giờ được chạm khi host đúng hợp đồng.
+
+### Đột biến
+
+`uclipre-mut-1218` chạy trên bản sao `git archive` của `93be9db` ở `pm/tmp/uclipre-mut`, ngoài worktree. Lệnh:
+`python3 changes/U-CLIPBOARD/test_mutate.py && python3 changes/U-CLIPBOARD/mutate.py`, REMOTE_EXIT=0. Kết quả:
+- tự kiểm 25/25 OK;
+- bản gốc xanh;
+- **33/33 bị bắt**: 0 sống, 0 lỗi hạ tầng.
+
+Dòng đầy đủ ở `changes/U-CLIPBOARD/mutations.txt`.
+
+| # | Đột biến (bốn đột biến PM yêu cầu in đậm) | Test đỏ |
+|---|---|---|
+| C30 | **Không xoá `awaiting` ở sự kiện kế (`handle`)** | 5: `a_paste_answer_after_an_ime_preedit_is_dropped`, `a_paste_answer_after_other_input_is_dropped`, mô hình, … |
+| C28 | **Như trên, ở `post`** | 3: `a_post_between_the_request_and_the_answer_makes_it_late`, `a_cut_answer_held_past_another_copy_never_deletes`, … |
+| C25 | **Bỏ kiểm đời ô ở cổng** | 1: `the_answer_gate_refuses_a_changed_target` |
+| C23, C24 | **Bỏ kiểm đời** riêng cho dán, riêng cho cắt | 1: như C25 |
+| C31 | **Giao câu muộn** (`late == 0` → `true`) | 4: `an_app_request_in_a_later_post_never_takes_the_field_answer`, mô hình, … |
+| C26 | **Đổi host giữ `awaiting`** | 1: `a_host_change_forgets_the_wait_of_the_old_host` |
+| C27 | **Đổi host giữ `late`** | 2: `a_host_change_forgets_the_late_answers_of_the_old_host`, mô hình |
+| C19 | Lần xin sau trong cùng sự kiện thay lần trước (app mất câu khi ô cũng xin) | 2 |
+| C20 | Chờ cả lần xin trong lúc xử lý `ClipboardText` | 2 |
+| C32 | Câu muộn không làm `awaiting` hết hạn | 1: mô hình |
+| C33 | Cổng bỏ kiểm focus cửa sổ | 3: `a_paste_while_the_window_is_unfocused_gets_nothing`, mô hình, cổng |
+| C34, C35 | `UiCx::exit` hay `CloseRequested` không bỏ lần xin | 1: `nothing_waits_for_an_answer_after_exit` |
+| C36 | Câu không ai xin vẫn tới app | 2: `an_answer_nobody_asked_for_reaches_nobody`, … |
+
+Ba đột biến cũ bị bỏ vì mã chúng nhắm đã bị xoá: C10 (hàng chờ một mục), C18 (giới hạn 8 mục) và C29 (`answering` của `post`).
+Có sáu đột biến chỉ test cổng bắt: C3, C4, C17, C23, C24, C25. Điều này đúng thiết kế: khi host đúng hợp đồng, cổng chỉ là
+lớp thứ hai.
+
+### Cổng (uclip-redesign)
+
+`uclipre-gate-1218` chạy một lượt trên `1a7c89b`, cùng lệnh với cổng của uclip-fix2 ở mục 8. Kết quả REMOTE_EXIT=0:
+- 51 dòng `test result`: 1520 qua, 0 đỏ;
+- 22 `ignored`, đều có từ trước: diff từ `add106b` không thêm `#[ignore]` nào;
+- 0 dòng `SKIPPED`, 0 `FAILED`, 0 `Traceback`;
+- 9 dòng `panicked`, đều của test kiểm panic và đều báo `ok`;
+- một dòng `error[E0639]`, của doctest `compile_fail` `themes::SpacingTokens::new`, báo `ok`;
+- `tools`: 280 test OK; `test_mutate.py`: 25 OK;
+- ranh giới OK, CODEMAP khớp.
+
+Đầu ra:
+
+```text
+clipboard_answers_follow_the_immediate_answer_model: 2000 chuỗi x 40 bước, seed 0x5eedc11b0003: Coverage { pastes: 1162, ... }
+VERIFIED: copy_and_paste_go_through_the_real_engine_loop ran 27 engine events
+```
+
+### Chưa kiểm (uclip-redesign)
+
+| Điều | Trạng thái |
+|---|---|
+| Clipboard hệ điều hành, cửa sổ thật | Như mục 6. Chỉ có `FakeHost` và vòng headless của engine |
+| `App` tự cài gọi cả `handle` và `post` trong một `App::event`, cả hai có xin | Đã ghi trong tài liệu: mọi câu sau bị coi là muộn tới khi đổi host. Mất dán, không mất chữ. Chưa test |
+| Host bỏ một câu trả lời (không trả lời) | Như dòng trên. Mô hình có câu bị giữ lâu: mọi câu sau là muộn tới khi giao hết hay đổi host (`host_change_held`). Chưa thử với host thật |
+| Cổng focus cửa sổ trên host thật | Chỉ chạm tới khi host trả lời trong lúc cửa sổ không có focus. Đã test bằng `FakeHost` |
