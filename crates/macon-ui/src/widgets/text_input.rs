@@ -2263,4 +2263,19 @@ mod tests {
     }
 
     impl<T> Pipe for T {}
+
+    /// Luật L4 của U-CLIPBOARD: `Debug` của yêu cầu clipboard (và của `Response` chứa nó) không in nội dung.
+    #[test]
+    fn clipboard_requests_never_print_their_text() {
+        let secret = "mật-khẩu-123";
+        for request in [
+            ClipboardRequest::Copy(secret.to_owned()),
+            ClipboardRequest::Cut(secret.to_owned()),
+        ] {
+            let shown = format!("{request:?}");
+            assert!(!shown.contains(secret), "{shown}");
+            assert!(shown.contains(&secret.len().to_string()), "{shown}");
+        }
+        assert_eq!(format!("{:?}", ClipboardRequest::Paste), "Paste");
+    }
 }

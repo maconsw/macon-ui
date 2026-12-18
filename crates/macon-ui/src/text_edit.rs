@@ -1301,4 +1301,53 @@ mod tests {
         assert_eq!(paragraph_at(t, 99), 4..6);
         assert_eq!(paragraph_at("", 0), 0..0);
     }
+
+    // Không dựng `Modifiers` bằng literal (struct có thể mở rộng ở engine).
+    #[allow(clippy::field_reassign_with_default)]
+    fn mods(ctrl: bool, shift: bool, alt: bool, logo: bool) -> Modifiers {
+        let mut m = Modifiers::default();
+        m.ctrl = ctrl;
+        m.shift = shift;
+        m.alt = alt;
+        m.logo = logo;
+        m
+    }
+
+    /// Sáu hợp phím của clipboard theo quy ước Windows; chữ không phân biệt hoa thường; phím bổ trợ phải đúng.
+    #[test]
+    fn clipboard_keys_follow_the_windows_convention() {
+        let ch = |c: &str| Key::Character(c.into());
+        let named = Key::Named;
+        let ctrl = mods(true, false, false, false);
+        let shift = mods(false, true, false, false);
+        for (key, m, want) in [
+            (ch("c"), ctrl, ClipboardKey::Copy),
+            (ch("C"), ctrl, ClipboardKey::Copy),
+            (named(NamedKey::Insert), ctrl, ClipboardKey::Copy),
+            (ch("x"), ctrl, ClipboardKey::Cut),
+            (ch("X"), ctrl, ClipboardKey::Cut),
+            (named(NamedKey::Delete), shift, ClipboardKey::Cut),
+            (ch("v"), ctrl, ClipboardKey::Paste),
+            (ch("V"), ctrl, ClipboardKey::Paste),
+            (named(NamedKey::Insert), shift, ClipboardKey::Paste),
+        ] {
+            assert_eq!(clipboard_key(&key, m), Some(want), "{key:?} {m:?}");
+            // Lệnh soạn thảo của cùng phím vẫn là `None`: hai bảng không chồng nhau.
+            assert_eq!(command_for_key(&key, m), None, "{key:?} {m:?}");
+        }
+        for (key, m) in [
+            (ch("v"), mods(true, true, false, false)),
+            (ch("c"), mods(true, false, true, false)),
+            (ch("c"), mods(true, false, false, true)),
+            (ch("c"), mods(false, false, false, false)),
+            (ch("a"), ctrl),
+            (named(NamedKey::Insert), mods(false, false, false, false)),
+            (named(NamedKey::Insert), mods(true, true, false, false)),
+            (named(NamedKey::Delete), mods(true, true, false, false)),
+            (named(NamedKey::Delete), mods(false, true, true, false)),
+            (named(NamedKey::Delete), ctrl),
+        ] {
+            assert_eq!(clipboard_key(&key, m), None, "{key:?} {m:?}");
+        }
+    }
 }
