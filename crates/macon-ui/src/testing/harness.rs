@@ -21,7 +21,9 @@ const MAX_CASCADE: usize = 64;
 ///   cầu gộp thành một); `draw` chỉ được present trong `RedrawRequested` (xem
 ///   [`FakeHost::end_event`]);
 /// - hẹn giờ đến hạn trong [`Harness::advance`] được bắn theo thứ tự; các hẹn `request_redraw_after` đến
-///   hạn cùng lúc gộp thành **một** `RedrawRequested`.
+///   hạn cùng lúc gộp thành **một** `RedrawRequested`;
+/// - clipboard trong bộ nhớ của [`FakeHost`]: trước mỗi sự kiện `Harness` gọi [`FakeHost::begin_event`] (cổng cử chỉ), và
+///   sự kiện nào xin đọc clipboard thì `PlatformEvent::ClipboardText` tới ngay sau nó, trước `RedrawRequested` kế.
 ///
 /// `Harness::new` (hoặc [`HarnessBuilder::start`]) gửi `Resized` đầu tiên **một** lần và dựng khung đầu; các bộ đếm ([`Harness::redraw_count`],
 /// [`Harness::view_count`], [`Harness::draw_count`]) tính từ sau khung đó.
@@ -396,6 +398,7 @@ where
             // một); yêu cầu phát sinh trong chính khung này mới tạo khung kế tiếp.
             self.host.take_redraw_request();
         }
+        self.host.begin_event(&event);
         self.app.handle(event.clone(), &mut self.host);
         if is_redraw {
             self.redraws += 1;
@@ -403,6 +406,11 @@ where
         if let Some(list) = self.host.end_event(&event) {
             self.draws += 1;
             self.presented = Some(list);
+        }
+        // Như engine: câu trả lời clipboard tới ngay sau sự kiện đã xin, trước khung kế. Xin trong lúc xử lý chính câu
+        // trả lời thì bị bỏ (`FakeHost`), nên không lặp.
+        if let Some(answer) = self.host.take_clipboard_answer() {
+            self.dispatch(PlatformEvent::ClipboardText(answer));
         }
     }
 

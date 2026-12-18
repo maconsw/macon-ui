@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use crate::app::UiHost;
 use crate::engine::Error;
-use crate::engine::clipboard::ClipboardError;
+use crate::engine::clipboard::{ClipboardError, MAX_CLIPBOARD_TEXT_BYTES};
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Rect, Size};
 use crate::engine::input::CursorIcon;
@@ -29,6 +29,19 @@ pub enum FiredTimer {
 /// [`FixedAdvanceMeasure`]), thời gian ảo chỉ tiến khi gọi [`FakeHost::advance`], ghi lại các lệnh UI đã
 /// gửi (vẽ, con trỏ, vùng IME, yêu cầu vẽ lại, thoát, chế độ vẽ).
 ///
+/// Clipboard trong bộ nhớ (bắt đầu rỗng) theo luật của `Context` được ghim, để test được luật của ô nhập mà không chạm
+/// clipboard của hệ thống:
+/// - ghi ([`UiHost::set_clipboard_text`]): `Err(TooLarge)` quá `MAX_CLIPBOARD_TEXT_BYTES`; cửa sổ không focus thì lệnh bị bỏ
+///   mà vẫn `Ok`, như engine. Khác engine: ghi có hiệu lực ngay (engine áp sau sự kiện; lần ghi cuối thắng ở cả hai), và
+///   [`FakeHost::set_clipboard_available`]`(false)` cho `Err(Unavailable)` (host không có clipboard);
+/// - đọc ([`UiHost::request_clipboard_text`]): chỉ được khi yêu cầu gửi trong lúc xử lý `Key` hay `PointerButton` mà
+///   [`FakeHost::begin_event`] đã báo, và cửa sổ có focus (theo `FocusChanged` cuối mà `begin_event` thấy); không thì
+///   `Err(NotAllowed)`. Rỗng: `Err(NotText)`; tắt: `Err(Unavailable)`. Nhiều lần xin trong một sự kiện: một câu trả lời; xin
+///   trong lúc xử lý `ClipboardText`: bị bỏ. Câu trả lời lấy bằng [`FakeHost::take_clipboard_answer`];
+///   [`Harness`](crate::testing::Harness) giao nó ngay sau sự kiện đã xin, như engine.
+///
+/// `Debug` chỉ in độ dài của clipboard, không in nội dung.
+///
 /// Mọi `TimerId` do cùng một `Scheduler` thật của engine cấp nên duy nhất trong một `FakeHost`. `proxy()`
 /// luôn `None` (engine không cho dựng `Proxy` từ ngoài).
 pub struct FakeHost {
@@ -45,6 +58,23 @@ pub struct FakeHost {
     redraw_requested: bool,
     exited: bool,
     mode: RedrawMode,
+    clipboard: FakeClipboard,
+}
+
+/// Clipboard trong bộ nhớ của [`FakeHost`] và cổng cử chỉ, focus của engine (luật ở tài liệu của `FakeHost`).
+#[derive(Default)]
+struct FakeClipboard {
+    text: Option<String>,
+    /// [`FakeHost::set_clipboard_available`]`(false)`.
+    unavailable: bool,
+    /// Sự kiện đang xử lý là `Key` hay `PointerButton` (đặt ở `begin_event`, xoá ở `end_event`).
+    gesture: bool,
+    /// Sự kiện đang xử lý là `ClipboardText`: lần xin đọc bị bỏ.
+    answering: bool,
+    /// `FocusChanged(false)` là lần đổi focus cuối mà `begin_event` thấy.
+    unfocused: bool,
+    /// Đã xin đọc trong sự kiện này; giá trị: lần xin có được phép không (cử chỉ và cửa sổ có focus).
+    read: Option<bool>,
 }
 
 impl FakeHost {
@@ -68,6 +98,7 @@ impl FakeHost {
             redraw_requested: false,
             exited: false,
             mode: RedrawMode::OnDemand,
+            clipboard: FakeClipboard::default(),
         }
     }
 
@@ -154,6 +185,8 @@ impl FakeHost {
     /// Không có `draw` nào trong sự kiện thì trả `None` (engine giữ khung trước). Fake không mô phỏng
     /// `Context::clear`.
     pub fn end_event(&mut self, event: &PlatformEvent) -> Option<DisplayList> {
+        self.clipboard.gesture = false;
+        self.clipboard.answering = false;
         let list = self.pending_draw.take()?;
         if matches!(event, PlatformEvent::RedrawRequested) {
             Some(list)
@@ -188,29 +221,56 @@ impl FakeHost {
         self.scheduler.len()
     }
 
-    /// Experimental: Mô phỏng đầu một sự kiện của engine (cổng cử chỉ và focus cửa sổ của clipboard).
+    /// Experimental: Mô phỏng đầu một sự kiện của engine: gọi **trước** khi đưa `event` vào UI (cặp với
+    /// [`FakeHost::end_event`]). Chỉ phục vụ clipboard: `Key` và `PointerButton` là cử chỉ (đọc được tới `end_event`),
+    /// `ClipboardText` thì lần xin đọc bị bỏ, `FocusChanged` đặt focus của cửa sổ. Không gọi thì mọi lần đọc là
+    /// `Err(NotAllowed)`, như engine ngoài cử chỉ. [`Harness`](crate::testing::Harness) gọi nó trước mỗi sự kiện.
     pub fn begin_event(&mut self, event: &PlatformEvent) {
-        let _ = event;
+        let clipboard = &mut self.clipboard;
+        clipboard.gesture = matches!(
+            event,
+            PlatformEvent::Key { .. } | PlatformEvent::PointerButton { .. }
+        );
+        clipboard.answering = matches!(event, PlatformEvent::ClipboardText(_));
+        if let PlatformEvent::FocusChanged(focused) = event {
+            clipboard.unfocused = !*focused;
+        }
     }
 
-    /// Experimental: Câu trả lời đang chờ của lần xin đọc clipboard trong sự kiện vừa xong.
+    /// Experimental: Câu trả lời của lần xin đọc clipboard đang chờ (lấy xong thì xoá), tính từ clipboard **lúc này**;
+    /// `None` nếu không có lần xin nào. Engine giao nó bằng `PlatformEvent::ClipboardText` ngay sau sự kiện đã xin.
     pub fn take_clipboard_answer(&mut self) -> Option<Result<String, ClipboardError>> {
-        None
+        let clipboard = &mut self.clipboard;
+        let allowed = clipboard.read.take()?;
+        Some(if !allowed {
+            Err(ClipboardError::NotAllowed)
+        } else if clipboard.unavailable {
+            Err(ClipboardError::Unavailable)
+        } else {
+            match &clipboard.text {
+                Some(text) if text.len() > MAX_CLIPBOARD_TEXT_BYTES => {
+                    Err(ClipboardError::TooLarge { len: text.len() })
+                }
+                Some(text) if !text.is_empty() => Ok(text.clone()),
+                _ => Err(ClipboardError::NotText),
+            }
+        })
     }
 
-    /// Experimental: Nội dung clipboard trong bộ nhớ.
+    /// Experimental: Nội dung clipboard trong bộ nhớ (`None` khi chưa có gì).
     pub fn clipboard(&self) -> Option<&str> {
-        None
+        self.clipboard.text.as_deref()
     }
 
-    /// Experimental: Đặt nội dung clipboard như một chương trình khác vừa chép.
+    /// Experimental: Đặt nội dung clipboard như một chương trình khác vừa chép (không qua cổng nào).
     pub fn put_clipboard(&mut self, text: impl Into<String>) {
-        let _ = text.into();
+        self.clipboard.text = Some(text.into());
     }
 
-    /// Experimental: Bật/tắt clipboard của host.
+    /// Experimental: `false`: host như không có clipboard, ghi và đọc đều `Err(Unavailable)` (nội dung giữ nguyên);
+    /// `true` (mặc định): bình thường.
     pub fn set_clipboard_available(&mut self, available: bool) {
-        let _ = available;
+        self.clipboard.unavailable = !available;
     }
 
     fn after(&mut self, delay: Duration, redraw: bool) -> Result<TimerId, Error> {
@@ -237,6 +297,10 @@ impl std::fmt::Debug for FakeHost {
             .field("redraw_requested", &self.redraw_requested)
             .field("exited", &self.exited)
             .field("mode", &self.mode)
+            .field(
+                "clipboard_bytes",
+                &self.clipboard.text.as_ref().map(String::len),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -319,6 +383,28 @@ impl UiHost for FakeHost {
         match &mut self.caret {
             Some(metrics) => Some(metrics.as_mut() as &mut dyn CaretMetrics),
             None => None,
+        }
+    }
+
+    fn set_clipboard_text(&mut self, text: String) -> Result<(), ClipboardError> {
+        let clipboard = &mut self.clipboard;
+        if clipboard.unavailable {
+            return Err(ClipboardError::Unavailable);
+        }
+        if text.len() > MAX_CLIPBOARD_TEXT_BYTES {
+            return Err(ClipboardError::TooLarge { len: text.len() });
+        }
+        // Engine: lệnh ghi bị bỏ khi cửa sổ không focus, và lời gọi vẫn `Ok`.
+        if !clipboard.unfocused {
+            clipboard.text = Some(text);
+        }
+        Ok(())
+    }
+
+    fn request_clipboard_text(&mut self) {
+        let clipboard = &mut self.clipboard;
+        if !clipboard.answering {
+            clipboard.read = Some(clipboard.gesture && !clipboard.unfocused);
         }
     }
 }
