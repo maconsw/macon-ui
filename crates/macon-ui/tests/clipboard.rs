@@ -54,6 +54,8 @@ struct Form {
     focus_a_on_start: bool,
     /// `on_key` xin đọc clipboard ở mọi lần nhấn rồi trả `Continue`.
     ask_on_key: bool,
+    /// `on_platform_event` xin đọc lại mỗi khi nhận một câu trả lời (engine bỏ yêu cầu đó).
+    ask_on_answer: bool,
     /// `on_change` của các ô, theo thứ tự.
     changes: Vec<Msg>,
     /// Mọi `ClipboardText` tới `on_platform_event`.
@@ -105,7 +107,12 @@ impl Ui for Form {
 
     fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
         match event {
-            PlatformEvent::ClipboardText(answer) => self.answers.push(answer.clone()),
+            PlatformEvent::ClipboardText(answer) => {
+                self.answers.push(answer.clone());
+                if self.ask_on_answer {
+                    cx.request_clipboard_text();
+                }
+            }
             PlatformEvent::Resized { .. } if self.focus_a_on_start => {
                 cx.focus(&a());
             }
@@ -730,6 +737,27 @@ fn the_answer_reaches_the_app_when_the_app_asked() {
     h.press("Ctrl+X");
     assert_eq!(h.app().a, "");
     assert_eq!(h.app().answers.last(), Some(&Ok("abhi".to_owned())));
+}
+
+/// L5: xin đọc trong lúc xử lý `ClipboardText` bị engine bỏ (không có câu trả lời), nên UI không chờ nó: lần dán kế vẫn
+/// nhận đúng câu trả lời của mình, và app không nhận thêm.
+#[test]
+fn a_request_made_while_handling_an_answer_is_not_waited_for() {
+    let mut h = Harness::new(
+        Form {
+            a: "ab".to_owned(),
+            ask_on_answer: true,
+            ..Form::default()
+        },
+        VIEWPORT,
+    );
+    h.put_clipboard("hi");
+    h.click(&ask());
+    assert_eq!(h.app().answers, [Ok("hi".to_owned())]);
+    focus(&mut h, &a());
+    h.press("Ctrl+V");
+    assert_eq!(h.app().a, "abhi");
+    assert_eq!(h.app().answers, [Ok("hi".to_owned())]);
 }
 
 #[test]
