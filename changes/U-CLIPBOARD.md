@@ -877,7 +877,7 @@ VERIFIED: handle_then_post_in_one_engine_event_share_one_answer ran 4 headless e
 | Điều | Trạng thái |
 |---|---|
 | Clipboard hệ điều hành, cửa sổ thật | Như mục 6. Chỉ có `FakeHost` và vòng headless của engine |
-| `App` tự cài gọi `post` **trước** `handle` trong cùng `App::event`, cả hai xin | `post` thuộc sự kiện trước, `handle` làm lần xin của nó hết hạn (`late += 1`), engine trả một câu: mọi câu sau bị coi là muộn tới khi đổi host. Mất dán, không mất chữ. Chỉ `post` xin: câu đó bị bỏ, rồi trạng thái tự về đúng. Đã ghi ở tài liệu của `post` (phần "chỉ `handle` đặt ranh giới"); chưa test |
+| `App` tự cài gọi `post` **trước** `handle` trong cùng `App::event`, cả hai xin | `post` thuộc sự kiện trước, `handle` làm lần xin của nó hết hạn (`late += 1`), engine trả một câu: mọi câu sau bị coi là muộn tới khi đổi host. Mất dán, không mất chữ. Chỉ `post` xin: câu đó bị bỏ, rồi trạng thái tự về đúng. Tài liệu của `post` nêu quy tắc (chỉ `handle` đặt ranh giới) nhưng không nêu riêng ca này; chưa test |
 | `App` tự cài gọi `post` ở một `App::event` riêng không có `handle`, ngay sau `handle(ClipboardText)` | Lần xin của `post` không được ghi nhận (cờ `answering` còn), câu engine trả bị bỏ (không ai xin): app mất câu đó, trạng thái không lệch. Cùng cách với `Harness::post` ngay sau một câu trả lời đã giao (đã ghi ở chú thích của `Harness::post`). Chưa test riêng |
 | Host bỏ một câu trả lời (không trả lời) | Như uclip-redesign: mọi câu sau là muộn tới khi đổi host. Chưa thử với host thật |
 | Callback canvas còn chờ ở đầu sự kiện **khác** `ClipboardText` | Không đổi ở vòng này: lần xin của chúng thuộc sự kiện đó (đúng với engine, vì engine gộp theo `App::event`) |
