@@ -77,19 +77,26 @@ UNCHANGED = """                edit.preedit().is_none()
                     && edit.selection() == selection
                     && edit.selected_text() == written
 """
-NOT_ANSWERING = """        if self.answering {
-            return None;
+# Cuối `handle(ClipboardText)` (`ClipboardWait::end_event`): lần xin trong lúc xử lý câu trả lời không được chờ.
+NOT_ANSWERING = """        } else if answering {
+            self.awaiting = None;
         }
 """
 # Cổng lúc giao (`UiApp::answer_gate`): đời ô đã xin phải còn sống (uclip-fix2).
-SAME_LIFE = """        if self.runtime.generation(&target.id) != Some(target.generation) {
-            return None;
-        }
-"""
+SAME_LIFE = "self.runtime.generation(&target.id) != Some(target.generation)"
 # Xác nhận cắt (`UiApp::confirm_cut`): đầu phép so chuỗi đọc lại.
 COMPARE = "        let confirmed = match answer {\n"
-# `UiApp::post`: mở một sự kiện mới của hàng chờ.
-POST_EVENT = "        self.clipboard.begin_event(false);\n"
+# `UiApp::post`: lần xin của sự kiện trước hết hạn (uclip-redesign).
+POST_EVENT = """`ClipboardText`).
+        self.clipboard.expire();
+"""
+# `UiApp::handle`: lần xin của sự kiện trước hết hạn ở mọi sự kiện khác `ClipboardText` (uclip-redesign).
+HANDLE_EXPIRE = """        if !answering {
+            self.clipboard.expire();
+        }
+"""
+# `UiApp::begin_rerun`: quên lần xin đang chờ và số câu muộn còn nợ.
+RERUN = "        self.clipboard = ClipboardWait::default();\n"
 
 # tên: (luật và mô tả, [(tệp, đoạn cũ, đoạn mới)])
 MUTANTS = {
@@ -120,9 +127,6 @@ MUTANTS = {
     "C9": ("câu trả lời của ô vẫn tới app", [
         ("app.rs", "if app_asked {", "if true {"),
     ]),
-    "C10": ("L5 hàng chờ chỉ giữ một mục", [
-        ("app.rs", "const MAX_CLIPBOARD_WAITS: usize = 8;", "const MAX_CLIPBOARD_WAITS: usize = 1;"),
-    ]),
     "C11": ("ô nhiều dòng bỏ qua phím clipboard", [
         ("widgets/text_area.rs", "if let Some(action) = clipboard_key(&key, modifiers) {", "if let Some(action) = clipboard_key(&key, modifiers).filter(|_| false) {"),
     ]),
@@ -144,14 +148,11 @@ MUTANTS = {
     "C17": ("L1 bỏ điều kiện vùng chọn chưa đổi lúc xác nhận cắt", [
         ("app.rs", UNCHANGED, "                true\n"),
     ]),
-    "C18": ("L5 hàng đầy: bỏ mục cũ mà không bỏ câu trả lời của nó", [
-        ("app.rs", "                self.dropped += 1;\n", ""),
-    ]),
-    "C19": ("L5 mỗi lần xin một mục, không gộp theo sự kiện", [
-        ("app.rs", ".is_none_or(|wait| wait.event != self.event)", ".is_none_or(|_| true)"),
+    "C19": ("L5 lần xin sau thay lần xin trước của cùng sự kiện (app mất câu khi ô cũng xin)", [
+        ("app.rs", "self.awaiting.get_or_insert_with(Awaiting::default)", "self.awaiting.insert(Awaiting::default())"),
     ]),
     "C20": ("L5 chờ cả lần xin trong lúc xử lý ClipboardText", [
-        ("app.rs", NOT_ANSWERING, ""),
+        ("app.rs", NOT_ANSWERING, "        }\n"),
     ]),
     # uclip-fix2 (Codex uclip-r2): thứ tự ghi trước, đọc sau của cắt; đích là đời ô; đổi host; ranh giới của `post`.
     "C21": ("L1 đọc trước khi ghi: cắt xin đọc ở sự kiện phím, ghi khi câu trả lời tới", [
@@ -168,19 +169,38 @@ MUTANTS = {
         ("app.rs", "self.answer_gate(&life, String::new())", "self.answer_gate(&self.runtime.life(&life.id).unwrap_or(life.clone()), String::new())"),
     ]),
     "C25": ("cổng lúc giao bỏ kiểm đời ô (cả dán và cắt)", [
-        ("app.rs", SAME_LIFE, ""),
+        ("app.rs", SAME_LIFE, "false"),
     ]),
-    "C26": ("đổi host giữ các mục chờ của host cũ", [
-        ("app.rs", "        self.queue.clear();\n", ""),
+    "C26": ("đổi host giữ lần xin đang chờ của host cũ", [
+        ("app.rs", RERUN, "        self.clipboard.late = 0;\n"),
     ]),
-    "C27": ("đổi host giữ số câu phải bỏ của host cũ", [
-        ("app.rs", "        self.dropped = 0;\n", ""),
+    "C27": ("đổi host giữ số câu muộn còn nợ của host cũ", [
+        ("app.rs", RERUN, "        self.clipboard.awaiting = None;\n"),
     ]),
-    "C28": ("post thuộc sự kiện của lần handle trước", [
-        ("app.rs", POST_EVENT, ""),
+    "C28": ("post không làm lần xin của sự kiện trước hết hạn", [
+        ("app.rs", POST_EVENT, "`ClipboardText`).\n"),
     ]),
-    "C29": ("post thừa hưởng cờ đang trả lời của lần handle trước", [
-        ("app.rs", POST_EVENT, POST_EVENT.replace("(false)", "(self.clipboard.answering)")),
+    # uclip-redesign (Codex uclip-r3): câu trả lời chỉ dùng khi tới ngay sau sự kiện đã xin.
+    "C30": ("không xoá lần xin đang chờ ở sự kiện kế tiếp (handle)", [
+        ("app.rs", HANDLE_EXPIRE, ""),
+    ]),
+    "C31": ("giao câu trả lời muộn (bỏ số câu muộn còn nợ)", [
+        ("app.rs", "        if self.late == 0 {\n", "        if true {\n"),
+    ]),
+    "C32": ("câu muộn không làm lần xin đang chờ hết hạn", [
+        ("app.rs", "        self.late -= 1;\n        // Câu muộn này", "        self.late -= 1;\n        return None;\n        // Câu muộn này"),
+    ]),
+    "C33": ("cổng lúc giao bỏ kiểm focus cửa sổ", [
+        ("app.rs", "!self.window_focused || ", ""),
+    ]),
+    "C34": ("UiCx::exit không bỏ lần xin của sự kiện", [
+        ("app.rs", "        *self.exited = true;\n", ""),
+    ]),
+    "C35": ("CloseRequested không bỏ lần xin của sự kiện", [
+        ("app.rs", "                    host.exit();\n                    self.exited = true;\n", "                    host.exit();\n"),
+    ]),
+    "C36": ("câu trả lời không ai xin vẫn tới app", [
+        ("app.rs", "            return self.awaiting.take();\n", "            return Some(self.awaiting.take().unwrap_or(Awaiting { field: None, app: true }));\n"),
     ]),
 }  # fmt: skip
 
