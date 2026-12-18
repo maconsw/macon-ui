@@ -41,15 +41,17 @@
 //!   **từng byte** với chuỗi đã ghi, đúng đời ô đã cắt vẫn qua cổng lúc giao (dưới đây) và vùng chọn chưa đổi. Engine không báo lỗi ghi
 //!   của hệ điều hành và bỏ lệnh ghi khi cửa sổ không focus mà vẫn `Ok`; đọc lại là cách xác nhận duy nhất. Mọi trường
 //!   hợp khác (ghi bị từ chối, đọc lỗi, đọc thấy chuỗi khác, kể cả khi hệ điều hành chuẩn hoá xuống dòng) thì cắt chỉ là
-//!   chép, không mất chữ. Host không trả lời lần đọc thì cắt không bao giờ xoá. Xoá qua đường của phím Delete nên
-//!   `on_change` phát như thường;
-//! - dán: `UiApp` xếp **đời** của ô (id và thế hệ) vào hàng chờ; câu trả lời (`PlatformEvent::ClipboardText`) là của lần
-//!   xin cùng thứ tự, và tới ô đã xin **như chữ đã chốt**, chỉ khi đúng đời đó còn sống (ô bị gỡ rồi thêm lại, hay bị đặt
-//!   lại, cùng id là ô khác: không nhận), qua cùng cổng
-//!   với văn bản độc lập (IME chốt chữ), nên bộ lọc một dòng, `max_len` và `on_change` là của đường gõ. Ô phải vẫn đang
-//!   focus, không vô hiệu, có vùng, trong phạm vi modal lúc câu trả lời tới; không thì không nhận gì. Câu trả lời lỗi
+//!   chép, không mất chữ. Host không trả lời lần đọc, hay trả lời muộn (dưới đây), thì cắt không xoá. Xoá qua đường của
+//!   phím Delete nên `on_change` phát như thường;
+//! - câu trả lời (`PlatformEvent::ClipboardText`) chỉ được dùng khi tới **ngay sau** sự kiện phím đã xin, như engine; tới
+//!   sau một sự kiện khác (gõ, IME, đổi focus, cửa sổ mất focus, hẹn giờ, `UiApp::post`...) thì bị bỏ: không dán, cắt không
+//!   xoá. `UiApp` không hỗ trợ host trả lời muộn (`UiHost::request_clipboard_text`);
+//! - dán: `UiApp` nhớ **đời** của ô (id và thế hệ); câu trả lời đúng hạn tới ô đã xin **như chữ đã chốt**, chỉ khi đúng
+//!   đời đó còn sống (ô bị gỡ rồi thêm lại, hay bị đặt lại, cùng id là ô khác: không nhận), qua cùng cổng với văn bản độc
+//!   lập (IME chốt chữ), nên bộ lọc một dòng, `max_len` và `on_change` là của đường gõ. Ô phải vẫn đang focus, không vô
+//!   hiệu, có vùng, trong phạm vi modal, và cửa sổ có focus lúc câu trả lời tới; không thì không nhận gì. Câu trả lời lỗi
 //!   (`NotText`, `NotAllowed`...) không đổi gì. Câu trả lời của ô không tới `Ui::on_platform_event`, trừ khi app cũng đã
-//!   xin (`UiCx::request_clipboard_text`);
+//!   xin trong cùng sự kiện (`UiCx::request_clipboard_text`);
 //! - không nội dung clipboard nào được in hay log.
 //!
 //! # Đo và vẽ

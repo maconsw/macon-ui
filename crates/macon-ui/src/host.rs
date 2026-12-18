@@ -109,11 +109,14 @@ pub trait UiHost {
     /// dán được, và cắt không bao giờ xoá.
     ///
     /// Hợp đồng mà `UiApp` dựa vào (câu trả lời không mang mã yêu cầu), như `Context`: mỗi sự kiện có xin (mỗi lời gọi
-    /// `UiApp::handle` hay `UiApp::post`) nhận **đúng một** câu trả lời dù xin nhiều lần, các câu trả lời tới **đúng thứ tự
-    /// yêu cầu**, và xin trong lúc xử lý `ClipboardText` thì bị bỏ, không trả lời. Với `Context`, một `App::event` là một sự
-    /// kiện: `App` tự cài quanh `UiApp` không được xin đọc ở hai lời gọi trong cùng một `App::event` (xem `UiApp::post`). Host trả lời muộn hơn engine (sau các sự kiện khác) vẫn được: `UiApp` giữ hàng chờ theo thứ
-    /// tự (tối đa 8 sự kiện chưa có câu trả lời; mục cũ hơn bị bỏ cùng câu trả lời của nó). Host trả lời một phần, hay sai
-    /// thứ tự, làm câu trả lời tới nhầm lần xin.
+    /// `UiApp::handle` hay `UiApp::post`) nhận **đúng một** câu trả lời dù xin nhiều lần, và câu đó tới **ngay sau** sự kiện
+    /// đã xin, trước mọi sự kiện đầu vào, hẹn giờ, đổi focus hay IME kế tiếp; xin trong lúc xử lý `ClipboardText` thì bị bỏ,
+    /// không trả lời. Câu trả lời tới **sau** một sự kiện khác là muộn: `UiApp` bỏ nó (không dán, cắt không xoá, không tới
+    /// app); `UiApp` không hỗ trợ host trả lời muộn. Với `Context`, một `App::event` là một sự kiện: `App` tự cài quanh
+    /// `UiApp` mà gọi cả `handle` và `post` trong một `App::event` thì câu trả lời là muộn với `UiApp` (xem `UiApp::post`).
+    /// `UiApp` coi các câu muộn còn nợ (của lần xin đã hết hạn mà chưa có câu) là tới trước, theo thứ tự xin; host **bỏ qua**
+    /// một lần xin (không bao giờ trả lời nó) mà vẫn trả lời các lần sau thì mọi câu sau bị coi là muộn và bị bỏ, tới khi
+    /// đổi host (an toàn: không mất chữ).
     fn request_clipboard_text(&mut self) {}
 }
 

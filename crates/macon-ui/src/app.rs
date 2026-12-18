@@ -236,7 +236,8 @@ impl UiCx<'_> {
     }
 
     /// Experimental: Xin đọc clipboard ([`UiHost::request_clipboard_text`]). Câu trả lời tới [`Ui::on_platform_event`] bằng
-    /// `PlatformEvent::ClipboardText` ngay sau sự kiện hiện tại. Engine chỉ đọc khi yêu cầu được gửi trong lúc xử lý một
+    /// `PlatformEvent::ClipboardText` ngay sau sự kiện hiện tại; host trả lời muộn hơn (sau một sự kiện khác) thì câu trả lời
+    /// bị bỏ, không tới app. Gọi trong sự kiện có `exit` thì không có câu trả lời nào tới app. Engine chỉ đọc khi yêu cầu được gửi trong lúc xử lý một
     /// phím hay nút chuột (kể cả `on_message` của một nút vừa được nhấp) và cửa sổ có focus; ngoài đó câu trả lời là
     /// `Err(NotAllowed)`. Ngoại lệ: gọi trong lúc đang xử lý chính `ClipboardText` (ví dụ ở `on_platform_event` khi nhận câu
     /// trả lời, hay `on_message` mà câu trả lời gây ra) thì yêu cầu bị bỏ, không có câu trả lời nào (engine, và
@@ -779,15 +780,15 @@ struct Committed {
 ///   nếu không thì thấy ở sự kiện kế bất kỳ.
 ///
 /// - chép, cắt, dán trong ô nhập (`Ctrl+C`/`X`/`V`, `Ctrl+Insert`, `Shift+Insert`, `Shift+Delete`): `UiApp` làm việc mà ô
-///   xin trên host ([`UiHost::set_clipboard_text`], [`UiHost::request_clipboard_text`]). Mỗi sự kiện (mỗi lời gọi `handle`
-///   hay [`post`](Self::post)) có xin đọc thêm một mục vào hàng chờ (tối đa 8, bỏ mục cũ nhất), và mỗi câu trả lời
-///   `ClipboardText` là của mục đầu hàng, theo thứ tự xin. Đích là **đời** của ô lúc xin (id và thế hệ): ô bị gỡ rồi thêm
-///   lại, hay bị đặt lại, cùng id không nhận câu trả lời của ô cũ. Đổi host (chạy lại trên engine mới) xoá hàng chờ.
-///   Dán: câu trả lời tới ô đã xin như chữ đã chốt (cùng cổng với IME chốt chữ: ô phải vẫn đang focus, không vô hiệu).
-///   Cắt: ghi rồi xin đọc lại trong cùng sự kiện; vùng chọn chỉ bị xoá khi câu trả lời là `Ok` và khớp từng byte với chuỗi
-///   đã ghi (ô vẫn qua cổng đó, vùng chọn chưa đổi), không thì cắt chỉ là chép. Câu trả lời chỉ tới `on_platform_event` khi
-///   không ô nào xin hoặc app cũng xin qua [`UiCx::request_clipboard_text`]. Luật đầy đủ ở mục "Clipboard" của
-///   [`crate::widgets::text_input`].
+///   xin trên host ([`UiHost::set_clipboard_text`], [`UiHost::request_clipboard_text`]). Câu trả lời `ClipboardText` của
+///   một lần xin đọc phải tới **ngay sau** sự kiện đã xin (mỗi lời gọi `handle` hay [`post`](Self::post) là một sự kiện),
+///   trước mọi sự kiện khác, như engine; tới sau một sự kiện khác (input, hẹn giờ, đổi focus, IME, `post`...) thì nó bị
+///   **bỏ**: không dán, cắt không xoá (cắt chỉ còn là chép), không tới app. `UiApp` không hỗ trợ host trả lời muộn. Đổi host
+///   (chạy lại trên engine mới) và `exit` bỏ lần xin đang chờ. Dán: câu trả lời tới ô đã xin như chữ đã chốt (cùng cổng với
+///   IME chốt chữ: đúng **đời** ô đã xin, ô vẫn đang focus, không vô hiệu, cửa sổ có focus). Cắt: ghi rồi xin đọc lại trong
+///   cùng sự kiện; vùng chọn chỉ bị xoá khi câu trả lời là `Ok` và khớp từng byte với chuỗi đã ghi (ô vẫn qua cổng đó, vùng
+///   chọn chưa đổi), không thì cắt chỉ là chép. Câu trả lời tới `on_platform_event` chỉ khi app đã xin trong sự kiện đó qua
+///   [`UiCx::request_clipboard_text`]. Luật đầy đủ ở mục "Clipboard" của [`crate::widgets::text_input`].
 ///
 /// Không đổi tiêu đề cửa sổ sau khi mở (xem [`run`]).
 pub struct UiApp<A: Ui> {
@@ -1576,12 +1577,12 @@ where
     /// ở sự kiện kế, [`settle_error`](Self::settle_error) là [`UiError::SettleLimit`], và trong lúc đó phím, chữ, IME
     /// không tới canvas chưa nhận `FocusGained`.
     ///
-    /// Clipboard: mỗi lời gọi `post` là **một sự kiện riêng** của hàng chờ (như một [`handle`](Self::handle) không phải
-    /// `ClipboardText`): lần xin đọc của app trong `post` (`UiCx::request_clipboard_text`) chờ câu trả lời riêng của nó, sau
-    /// các lần xin trước. Host phải trả một câu cho mỗi lời gọi `handle`/`post` có xin ([`UiHost::request_clipboard_text`]).
-    /// Engine trả một câu mỗi `App::event`, nên một `App` tự cài quanh `UiApp` **không** được xin đọc cả trong `handle` lẫn
-    /// trong `post` của cùng một `App::event`, hay trong `post` của `App::event` đang là `ClipboardText` (engine bỏ lần xin
-    /// đó): các câu trả lời sau sẽ lệch mục. `impl App for UiApp` chỉ gọi `handle`.
+    /// Clipboard: mỗi lời gọi `post` là **một sự kiện riêng** (như một [`handle`](Self::handle) không phải `ClipboardText`):
+    /// lần xin đọc của sự kiện trước mà chưa có câu trả lời hết hạn (câu của nó, nếu tới sau, bị bỏ), và lần xin đọc của app
+    /// trong `post` (`UiCx::request_clipboard_text`) chờ câu trả lời ngay sau `post`. Engine trả **một** câu mỗi `App::event`,
+    /// ngay sau nó: một `App` tự cài quanh `UiApp` mà gọi `post` sau `handle` trong cùng một `App::event` làm lần xin của
+    /// `handle` hết hạn (câu trả lời bị bỏ, an toàn); nếu cả hai cùng xin, câu trả lời duy nhất cũng bị bỏ và câu đúng hạn kế
+    /// tiếp bị coi là muộn ([`UiHost::request_clipboard_text`]). `impl App for UiApp` chỉ gọi `handle`.
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>, host: &mut dyn UiHost) {
         // Clipboard: một sự kiện riêng (`post` không bao giờ chạy trong `handle`, và không phải `ClipboardText`).
         self.clipboard.expire();
