@@ -80,7 +80,9 @@ phân biệt hoa thường (`Ctrl+c`, `Ctrl+C`), như `Ctrl+A`. Lần lặp phí
   một yêu cầu clipboard (`Copy(chuỗi)`, `Cut(chuỗi)`, `Paste`) mà `UiApp::respond_text` thực hiện trên host.
 - Cắt (uclip-fix1): `UiApp` gọi `host.set_clipboard_text(vùng chọn)`; `Err` thì dừng (không đọc, không xoá). `Ok` thì xin
   đọc lại **ngay trong cùng sự kiện** và xếp `(ô, chuỗi đã ghi, vùng chọn)` vào hàng chờ. Engine áp lệnh ghi trước lệnh
-  đọc, nên đọc thấy chuỗi vừa ghi chỉ khi hệ điều hành ghi được (`Context::set_clipboard_text`, runtime/context.rs:232).
+  đọc (`Context::set_clipboard_text`, runtime/context.rs:232), nên lần đọc lại xác nhận nội dung clipboard tại lúc đọc:
+  lệnh ghi bị bỏ khi clipboard vốn chứa đúng chuỗi đó thì đọc lại vẫn khớp và cắt vẫn xoá, chữ vẫn có trong clipboard
+  (uclip-fix4, Codex uclip-r5; test `a_dropped_cut_write_over_the_same_text_still_deletes_and_keeps_it_in_the_clipboard`).
   Khi câu trả lời tới: chỉ khi nó là `Ok(t)` với `t` **khớp từng byte** chuỗi đã ghi, ô vẫn qua cổng lúc giao (dưới đây),
   và vùng chọn chưa đổi (cùng khoảng, cùng chuỗi, không preedit) thì mới đưa ô lệnh xoá vùng chọn (`TextEvent::CutAccepted`,
   qua `respond`, nên `on_change` phát như phím Delete). Mọi trường hợp khác (`Err`, chuỗi khác, ô mất focus hay vô hiệu,
