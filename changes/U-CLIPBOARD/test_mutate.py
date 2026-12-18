@@ -26,7 +26,7 @@ class Classify(unittest.TestCase):
         self.assertEqual(verdict(BUILT, (0, OK * 2)), (ALIVE, []))
 
     def test_a_named_red_test_is_caught(self):
-        log = OK + "test a_down_press ... FAILED\ntest b::c ... ok\n" + RED + OK
+        log = "test a_down_press ... FAILED\ntest b::c ... ok\n" + RED + OK
         self.assertEqual(verdict(BUILT, (101, log)), (CAUGHT, ["a_down_press"]))
 
     def test_a_red_should_panic_test_is_caught_by_name(self):
@@ -34,8 +34,26 @@ class Classify(unittest.TestCase):
         self.assertEqual(verdict(BUILT, (101, log)), (CAUGHT, ["panics_in_debug"]))
 
     def test_red_names_are_unique_and_sorted(self):
-        log = "test z ... FAILED\ntest a ... FAILED\n" + RED + "test z ... FAILED\n" + RED + OK
+        log = "test z ... FAILED\ntest a ... FAILED\n" + RED + "test z ... FAILED\n" + RED
         self.assertEqual(verdict(BUILT, (101, log)), (CAUGHT, ["a", "z"]))
+
+    def test_a_named_red_test_with_a_dead_target_is_not_caught(self):
+        # Codex uclip-r1: một target đỏ có tên, target kia chết trước khi in tổng kết.
+        log = "test a_down_press ... FAILED\n" + RED + "error: test failed, to rerun pass `--test clipboard`\n\nCaused by:\n  process didn't exit successfully (signal: 11, SIGSEGV)\n"
+        got, details = verdict(BUILT, (101, log))
+        self.assertEqual(got, INFRA)
+        self.assertIn("1/2", details[0])
+
+    def test_a_named_red_test_with_more_summaries_than_targets_is_not_caught(self):
+        # Codex uclip-r1: ba tổng kết với TARGETS = 2 không phải một lượt hợp lệ.
+        log = OK + "test a_down_press ... FAILED\n" + RED + OK
+        got, details = verdict(BUILT, (101, log))
+        self.assertEqual(got, INFRA)
+        self.assertIn("3/2", details[0])
+
+    def test_a_named_red_test_with_exit_zero_is_not_caught(self):
+        log = "test a_down_press ... FAILED\n" + RED + OK
+        self.assertEqual(verdict(BUILT, (0, log))[0], INFRA)
 
     def test_a_build_timeout_is_an_infrastructure_error_not_caught(self):
         got, details = verdict((None, "quá 900 giây"))
