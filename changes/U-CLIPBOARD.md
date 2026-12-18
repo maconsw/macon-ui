@@ -440,56 +440,50 @@ mã; mã và mô hình tham chiếu ngẫu nhiên (`src/app/clipboard_model.rs`)
   trong `post` của `App::event` đang là `ClipboardText`, thì vi phạm hợp đồng (một câu cho hai mục, hay một mục không có
   câu): câu trả lời sau đó lệch mục. `impl App for UiApp` chỉ gọi `handle`, nên không gặp.
 
-### Bảng trạng thái
+### Bảng trạng thái (thay ở uclip-redesign, mục 9)
 
-Trạng thái của `ClipboardWaits`: hàng `Q` (tối đa 8 mục, mỗi mục `{ sự kiện, ô: Không | Dán(đời) | XácNhậnCắt(đời, chuỗi
-đã ghi, vùng chọn), app: bool }`), `D` (số câu trả lời còn phải bỏ của mục đã bị đẩy ra), `n` (số sự kiện), `answering`; và
-`app_asked` (cờ tạm của một lời gọi app, gom vào `Q` ngay sau lời gọi đó).
+Bảng của uclip-fix2 (hàng chờ 8 mục, số câu phải bỏ, cờ `answering`, hỗ trợ host trả lời muộn) nằm ở `c943d39`; Codex
+uclip-r3 chặn nó lần thứ ba vì cùng một quyết định: **hứa hỗ trợ câu trả lời muộn**. Hợp đồng mới: câu trả lời của một lần
+xin đọc phải tới **ngay sau** sự kiện đã xin (như engine, `Context::request_clipboard_text`); tới sau một sự kiện khác thì
+**bị bỏ**, không tới ô nào, không tới app.
 
-| Biến cố | Trạng thái | Hành động | Lý do |
-|---|---|---|---|
-| `handle(e)` bắt đầu | bất kỳ | `n += 1`; `answering = e là ClipboardText` | Một lối vào là một sự kiện; engine bỏ lần xin trong lúc xử lý câu trả lời |
-| `post` bắt đầu | bất kỳ | `n += 1`; `answering = false` | Như trên; `post` không bao giờ là `ClipboardText` |
-| Ô xin dán (Ctrl+V) | `answering` | không thêm gì (không xảy ra: phím không tới trong `ClipboardText`) | Engine bỏ lần xin |
-| Ô xin dán | đuôi `Q` thuộc sự kiện `n` | ô của mục := `Dán(đời ô lúc này)`; xin đọc | Gộp: engine trả một câu cho cả sự kiện; việc của ô sau thay việc trước |
-| Ô xin dán | đuôi `Q` khác `n`, `|Q| < 8` | thêm mục `{n, Dán(đời), app=false}`; xin đọc | Một mục mỗi sự kiện |
-| Ô xin dán | đuôi khác `n`, `|Q| = 8` | bỏ mục đầu, `D += 1`; thêm mục mới; xin đọc | Giữ 8 mục mới nhất; câu trả lời của mục bị bỏ vẫn sẽ tới, phải bỏ đúng nó |
-| Ô cắt (Ctrl+X) | ghi trả `Err` | không thêm gì, không xin đọc, không xoá | L1: không có xác nhận thì không xoá |
-| Ô cắt | ghi trả `Ok` | như "ô xin dán" với `XácNhậnCắt(đời, chuỗi, vùng chọn)`; xin đọc **sau** lệnh ghi trong cùng sự kiện | Engine áp ghi trước đọc; đọc lại khớp chỉ khi hệ điều hành ghi được |
-| App xin (`UiCx`) | `answering` | không thêm gì | Engine bỏ lần xin |
-| App xin | khác | mục của sự kiện `n` (thêm nếu chưa có, như trên) có `app = true` | Cả ô và app nhận cùng câu |
-| Câu trả lời tới | `D > 0` | `D -= 1`; bỏ (không ô, không app) | Câu của mục đã bị đẩy ra |
-| Câu trả lời tới | `D = 0`, `Q` rỗng | tới app | Không ai trong UI xin (app tự gọi host) |
-| Câu trả lời tới | đầu `Q` = `Dán(L)` | lấy mục; settle; `Ok(t)` và `gen(L.id) = L.gen` và cổng (focus, không vô hiệu, có vùng, phạm vi) thì `Commit(t)` qua `respond` của ô; không thì bỏ. Rồi tới app nếu `app` | Chỉ đúng đời còn sống và còn focus |
-| Câu trả lời tới | đầu `Q` = `XácNhậnCắt(L, w, s)` | lấy mục; settle; `Ok(r)`, `r = w` từng byte, `gen(L.id) = L.gen`, cổng, vùng chọn hiện tại `= s`, chữ chọn `= w`, không preedit thì `CutAccepted`; không thì không xoá (cắt thành chép). Rồi tới app nếu `app` | L1; không bao giờ mất chữ khi không xác nhận |
-| Câu trả lời tới | đầu `Q` có ô `Không` | lấy mục; tới app | Mục chỉ của app |
-| Đổi host (`begin_rerun`) | bất kỳ | `Q := ∅`, `D := 0`, `answering := false`, `app_asked := false` | Câu trả lời của host cũ không bao giờ tới; câu của host mới chỉ là của lần xin mới. `answering` và `app_asked` đằng nào cũng được đặt lại ở lời gọi kế (đặt lại cho rõ; đột biến bỏ hai dòng này là tương đương) |
-| Gỡ ô, hay đặt lại ô (đổi loại, tổ tiên đổi loại) | mục của đời cũ còn trong `Q` | không làm gì với `Q` | Câu trả lời vẫn phải được tiêu thụ đúng thứ tự; mục giữ đời cũ nên câu của nó bị bỏ lúc tới (`gen` khác), kể cả khi ô mới cùng id đang focus |
-| Đổi focus | bất kỳ | không làm gì với `Q` | Cổng lúc giao kiểm focus của **đời** đã xin |
-| Ô bị vô hiệu | bất kỳ | không làm gì với `Q` | Cổng lúc giao |
-| Thoát (`exit`) | bất kỳ | không làm gì | Engine không giao sự kiện nào nữa, kể cả câu trả lời đang chờ; `Q` mất cùng `UiApp` |
+Trạng thái (`ClipboardWait` của `UiApp`): `W` = lần xin của sự kiện vừa xử lý, `None` hay `{ ô: Không | Dán(đời L) |
+XácNhậnCắt(đời L, chuỗi đã ghi w, vùng chọn s), app: bool }`; `M` = số lần xin đã hết hạn mà câu trả lời chưa tới (câu
+của chúng, nếu tới, là muộn); `X` = app đã thoát. Đời `L = (WidgetId, generation)` như `runtime.rs`.
 
-### Mô hình tham chiếu ngẫu nhiên (B)
+| Biến cố | Hành động |
+|---|---|
+| Đầu `handle(e)` với `e` không phải `ClipboardText`, đầu `post` | `W` có thì `M += 1`; `W := None` (hết hạn) |
+| Ô xin dán (`Ctrl+V`) | `W.ô := Dán(L)`; xin đọc |
+| Ô cắt (`Ctrl+X`): ghi `Err` | không gì (không xin đọc, không xoá) |
+| Ô cắt: ghi `Ok` | `W.ô := XácNhậnCắt(L, w, s)`; xin đọc lại trong cùng sự kiện |
+| App xin (`UiCx::request_clipboard_text`) | `W.app := true`; xin đọc |
+| `ClipboardText`, `M > 0` | `M -= 1`; `W` có thì `M += 1`, `W := None`. Bỏ câu trả lời (câu muộn của lần xin đã hết hạn) |
+| `ClipboardText`, `M = 0`, `W = None` | bỏ (không ai xin) |
+| `ClipboardText`, `M = 0`, `W` có | lấy `W`. Dán: `Ok(t)`, `L` còn sống, cổng `answer_gate` (ô focus, không vô hiệu, có vùng, phạm vi modal, cửa sổ có focus) thì `Commit(t)` qua `respond` của ô. Cắt: thêm `Ok(r)` với `r = w` từng byte, vùng chọn `= s`, chữ chọn `= w`, không preedit thì `CutAccepted`; không thì không xoá. Rồi tới app nếu `W.app` |
+| Cuối `handle(ClipboardText)` | `W := None` (lần xin trong lúc xử lý câu trả lời bị engine bỏ, không có câu) |
+| Thoát (`UiCx::exit`, `CloseRequested`) | `X := true`; cuối sự kiện `W := None`, `M := 0` (engine không giao gì sau `exit`) |
+| Đổi host (`begin_rerun`) | `W := None`, `M := 0`, `X := false` |
 
-`src/app/clipboard_model.rs` (test trong crate để gọi được `begin_rerun` và đọc `ClipboardWaits`): một app hai ô (`a` có
-thể bị gỡ rồi thêm lại cùng id, hay đổi loại `TextInput`/`TextArea` cùng id: đời mới; `b` luôn có), `UiApp` thật với
-`FakeHost`. Host tính câu trả lời **ngay sau** sự kiện xin (như engine) rồi giữ trong hàng FIFO, giao muộn ngẫu nhiên. Thao
-tác xen kẽ: Ctrl+V (có khi kèm một `post` xin đọc trước lần nhả), Ctrl+A rồi Ctrl+X, giao một câu trả lời, Tab, `post`
-focus/blur, `post` xin đọc ở một sự kiện host mới, gỡ/thêm `a`, đổi loại `a`, vô hiệu một ô, đổi nội dung clipboard, host bỏ
-lệnh ghi (`Ignore`), app xin trong `on_key` hay khi nhận câu trả lời, app đổi chữ của ô, đổi host. Mô hình giữ hàng các mục
-dự kiến (đích là đời chụp lúc xin) và số mục bỏ, độc lập với `ClipboardWaits`, rồi khẳng định sau **mỗi** thao tác:
+`M` không có trong quyết định PM (chỉ `W`): thiếu nó thì "A xin dán, sự kiện khác, B xin dán, câu **muộn** của A tới" dán
+nội dung của A vào B (đúng lỗi r1, test `late_answers_never_paste_into_another_field`), vì câu của A tới ngay sau sự kiện
+của B. Với host đúng hợp đồng, `M` luôn là 0. Giới hạn: host **bỏ** câu trả lời của một lần xin (không trả lời) thì
+`M` không về 0 và mọi câu sau bị coi là muộn (dán không xảy ra, cắt chỉ chép) tới khi đổi host; an toàn, không mất chữ.
 
-1. văn bản dán chỉ vào ô **đúng đời** đã xin, còn focus và không vô hiệu, và đúng bằng câu trả lời thay vùng chọn; ô khác
-   không đổi;
-2. cắt chỉ xoá khi đọc lại khớp chuỗi đã ghi, cùng đời, qua cổng, vùng chọn chưa đổi;
-3. chữ không bao giờ đổi ngoài các trường hợp trên (không mất chữ khi không xác nhận);
-4. sau đổi host, hàng của UI rỗng, `D = 0`, và các câu trả lời sau đó đi đúng mục mới (điều 1, 2, và câu tới app);
-5. hàng của UI không bao giờ quá 8 mục, và luôn bằng hàng của mô hình (số mục, `D`); câu tới app đúng bằng các câu của mục
-   có `app` (hay khi không ai xin).
+Hệ quả: giữa lần xin và câu trả lời đúng hạn không có sự kiện nào, nên ô không thể bị gỡ, đổi focus, vô hiệu, đổi vùng chọn
+hay mất focus cửa sổ giữa chừng. Cổng lúc giao (`answer_gate`, so vùng chọn của cắt) là lớp thứ hai: được test bằng test
+trong crate đặt lại `W` sau khi trạng thái đổi.
 
-Seed cố định, 2.000 chuỗi; lỗi in seed của chuỗi, số bước và nhật ký thao tác gần nhất. Cuối test khẳng định mô hình
-thực sự phủ: câu trả lời đời cũ tới khi ô mới cùng id đang focus, hàng tràn, đổi host khi còn mục chờ (cả `D > 0`), `post`
-xin đọc khi mục của `handle` trước còn chờ, cắt được xác nhận và cắt bị từ chối.
+### Mô hình tham chiếu ngẫu nhiên (thay ở uclip-redesign)
+
+`src/app/clipboard_model.rs`: hai ô (`a` có thể bị gỡ rồi thêm lại, hay đổi loại: đời mới), `UiApp` thật với `FakeHost`.
+Sau mỗi sự kiện có xin, rig quyết định giao câu trả lời **ngay** (đúng hạn) hay giữ lại trong hàng FIFO để giao muộn. Thao
+tác xen kẽ: Ctrl+V, Ctrl+A rồi Ctrl+X, giao câu cũ nhất, Tab, `post` focus/blur/xin đọc/chép từ app, gỡ/thêm và đổi loại
+`a`, vô hiệu ô, IME preedit, cửa sổ mất/nhận focus (cả khi host không biết), đổi clipboard, host bỏ lệnh ghi, app xin ở
+`on_key` hay khi nhận câu trả lời, app đổi chữ, đổi host. Mô hình tham chiếu: mỗi câu giữ lại mang số của sự kiện đã xin;
+câu **đúng hạn** khi và chỉ khi sự kiện cuối `UiApp` xử lý là sự kiện đó. Khẳng định sau mỗi thao tác: dán chỉ vào ô đúng đời,
+còn focus, không vô hiệu, cửa sổ có focus, và chỉ khi đúng hạn; cắt chỉ xoá khi cùng điều kiện và đọc lại khớp; câu muộn
+không đổi chữ và không tới app; chữ không đổi ở thao tác khác; đổi host không để lại gì của host cũ.
 
 ### Kết quả (uclip-fix2)
 
