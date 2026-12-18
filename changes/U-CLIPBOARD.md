@@ -490,3 +490,87 @@ dự kiến (đích là đời chụp lúc xin) và số mục bỏ, độc lậ
 Seed cố định, 2.000 chuỗi; lỗi in seed của chuỗi, số bước và nhật ký thao tác gần nhất. Cuối test khẳng định mô hình
 thực sự phủ: câu trả lời đời cũ tới khi ô mới cùng id đang focus, hàng tràn, đổi host khi còn mục chờ (cả `D > 0`), `post`
 xin đọc khi mục của `handle` trước còn chờ, cắt được xác nhận và cắt bị từ chối.
+
+### Kết quả (uclip-fix2)
+
+| Commit | Nội dung |
+|---|---|
+| `c943d39` | Thiết kế: phần trên của mục này (bảng trạng thái, mô hình), trước mã |
+| `611c29a` | Test đỏ: 4 test của `tests/clipboard.rs`, `src/app/clipboard_model.rs` (mô hình + 2 test đổi host), test headless mạnh hơn, 2 test `WithMutant` của `test_mutate.py` |
+| `ae2847d` | `UiApp`: đích `Life` cho dán và cắt (kiểm ở `answer_gate`), `ClipboardWaits::begin_event(answering)` ở `handle` và `post`, `ClipboardWaits::reset` ở `begin_rerun` |
+| `a4ddbfe` | Tài liệu: `dispatch` (ghi và xin đọc ở sự kiện phím, xoá khi câu trả lời tới), `Ui::on_platform_event` (quy tắc chuyển tiếp cho dán và xác nhận cắt), `UiHost::request_clipboard_text`, `text_input`, README |
+| `0ac4829` | `mutate.py`: `with_mutant` lưu bằng `read_bytes`, trả bằng `write_bytes` |
+| `dc0e9ff` | Kit đột biến: C4, C16 theo mã mới; thêm C21..C29 |
+| `aacc35a` | CODEMAP |
+
+Thay đổi API: không. `tools/api_surface.py` (CODEMAP của `58ab146` với bản mới): "giống nhau, 536 dòng". Chữ ký của `UiHost`,
+`UiApp::post` không đổi; hợp đồng trong tài liệu đổi: mỗi lời gọi `post` là một sự kiện của hàng chờ (trước: thuộc sự kiện
+engine đang chạy). Hành vi đổi: câu trả lời muộn không còn tới ô mới cùng id; đổi host bỏ các mục chờ.
+
+#### Đỏ trước, xanh sau
+
+Đỏ: `uclipfix2-red3-1218` trên `611c29a` (`cargo test --locked -p macon-ui --no-fail-fast --lib --test clipboard -- --nocapture
+--test-threads 4`), REMOTE_EXIT=101: lib 3 đỏ, `clipboard` 3 đỏ, đều vì hành vi (không lỗi biên dịch). Hai lượt trước đó
+(`red`, `red2`) không biên dịch vì lỗi của chính test (biến `field` che hàm `field`), và `red3` cho thấy mô hình lệch ở ID ô
+(cây không bọc `stack` như `Form`); đã sửa trong commit đỏ (amend, chưa push), lượt `red4` (chỉ `clipboard_model`) đỏ đúng
+lý do: hàng của UI `(0, 0)` khác mô hình `(1, 0)` ở bước `post xin` ngay sau một lần giao (cờ `answering` cũ). Xanh:
+`uclipfix2-green-1218` trên mã của `ae2847d` + `a4ddbfe` (`cargo clippy --workspace --all-targets --locked -- -D warnings &&
+cargo test --locked -p macon-ui --no-fail-fast --lib --test clipboard -- --nocapture`), REMOTE_EXIT=0: lib 439 qua,
+`clipboard` 32 qua, `VERIFIED: copy_and_paste_go_through_the_real_engine_loop ran 27 engine events`.
+
+| Test | Đỏ: chỗ hỏng | Xanh |
+|---|---|---|
+| `a_late_paste_answer_never_reaches_a_new_field_with_the_same_id` | ô mới cùng id nhận `"abXY"` | ok |
+| `a_late_cut_answer_never_deletes_in_a_new_field_with_the_same_id` | ô mới cùng id bị xoá thành `""` | ok |
+| `an_app_request_in_a_later_post_waits_for_its_own_answer` | câu trả lời của ô tới app: `[Ok("XY")]` | ok |
+| `app::clipboard_model::a_host_change_forgets_a_wait_of_the_old_host` | còn mục của host cũ | ok |
+| `app::clipboard_model::a_host_change_forgets_the_dropped_answers_of_the_old_host` | còn 1 câu phải bỏ của host cũ | ok |
+| `app::clipboard_model::clipboard_answers_follow_the_target_model` | `seed 0x3c6f5260bfaff82c (chuỗi 2) bước 26 [post xin]` | ok |
+| `a_cut_over_other_clipboard_text_writes_before_it_reads_back` | (xanh cả trước: canh C21, C22) | ok |
+| `copy_and_paste_go_through_the_real_engine_loop` (sửa: gõ `!` để vùng chọn khác clipboard, rồi dán lại sau khi cắt) | (xanh cả trước: canh C21, C22) | ok |
+| `test_mutate.py` `WithMutant` (2) | `AttributeError: with_mutant` (chạy cục bộ, Python) | ok |
+
+#### Mô hình ngẫu nhiên
+
+`clipboard_answers_follow_the_target_model`: 2.000 chuỗi x 40 bước (cộng phần giao hết ở cuối), seed gốc `0x5EED_C11B_0002`,
+trọng số "giao" 2, 5, 10 xoay vòng theo chuỗi; khoảng 8 giây cùng các test lib khác trên home1. Không lỗi. Độ phủ (in bởi test):
+
+```text
+Coverage { stale_life_focused: 104, dropped_answers: 5264, host_change_waiting: 766, host_change_dropped: 185,
+           post_while_waiting: 4361, pastes: 3334, cuts_confirmed: 230, cuts_refused: 623 }
+```
+
+Mô hình là một trong các test đỏ của 21/29 đột biến (lượt dưới đây): C1..C4, C9..C11, C13, C14, C16..C20, C23..C29. Không bắt
+C5..C8, C12, C15, C21, C22 (in `Debug`, IME, phím, `Context`, đọc lỗi, thứ tự ghi/đọc: ngoài phạm vi đích, có test riêng).
+
+#### Đột biến
+
+`uclipfix2-mut-1218` trên bản sao `git archive` của `dc0e9ff` ở `pm/tmp/uclipfix2-mut` (ngoài worktree):
+`python3 changes/U-CLIPBOARD/test_mutate.py && python3 changes/U-CLIPBOARD/mutate.py`, REMOTE_EXIT=0. Tự kiểm 25/25 OK; bản gốc
+xanh; **29/29 bị bắt** (C1..C20 cũ, C21..C29 mới), 0 sống, 0 không biên dịch, 0 lỗi hạ tầng. Dòng đầy đủ:
+`changes/U-CLIPBOARD/mutations.txt`.
+
+| # | Đột biến mới | Test đỏ (số, ví dụ) |
+|---|---|---|
+| C21 | Đọc trước khi ghi: cắt xin đọc ở sự kiện phím, ghi khi câu trả lời tới | 13: `copy_and_paste_go_through_the_real_engine_loop`, `a_cut_over_other_clipboard_text_writes_before_it_reads_back` |
+| C22 | Bỏ riêng lần ghi của cắt (vẫn xin đọc lại) | 13: như C21 |
+| C23 | Đích dán không kiểm đời ô | 2: `a_late_paste_answer_never_reaches_a_new_field_with_the_same_id`, mô hình |
+| C24 | Xác nhận cắt không kiểm đời ô | 2: `a_late_cut_answer_never_deletes_in_a_new_field_with_the_same_id`, mô hình |
+| C25 | `answer_gate` bỏ kiểm đời (cả hai) | 3 |
+| C26 | Đổi host giữ các mục chờ | 3: `a_host_change_forgets_a_wait_of_the_old_host`, mô hình |
+| C27 | Đổi host giữ số câu phải bỏ | 2: `a_host_change_forgets_the_dropped_answers_of_the_old_host`, mô hình |
+| C28 | `post` thuộc sự kiện của `handle` trước | 2: `an_app_request_in_a_later_post_waits_for_its_own_answer`, mô hình |
+| C29 | `post` thừa hưởng cờ `answering` của `handle` trước | 2: như C28 |
+
+Các đột biến cũ vẫn bị bắt, nay thường bởi nhiều test hơn (C1: 9, C2: 19, C9: 13). Đột biến tương đương, không đưa vào kit:
+đảo thứ tự hai lời gọi ghi/xin đọc trong `UiApp::cut` (engine và `FakeHost` áp ghi trước đọc bất kể thứ tự gọi); bỏ
+`answering = false` hay `app_asked_clipboard = false` ở đổi host (lời gọi kế luôn đặt lại).
+
+#### Chưa kiểm (uclip-fix2)
+
+| Điều | Trạng thái |
+|---|---|
+| `App` tự cài quanh `UiApp` gọi cả `handle` và `post` trong một `App::event`, cả hai xin đọc; hay xin đọc trong `post` của `App::event` đang là `ClipboardText` | Vi phạm hợp đồng đã ghi (`UiApp::post`, `UiHost::request_clipboard_text`): engine trả một câu (hay không câu nào) cho hai mục (hay một mục), các câu sau lệch mục. Không phát hiện được từ `UiApp` (không thấy ranh giới `App::event`). `impl App for UiApp` không gặp. Chưa test |
+| Mô hình ngẫu nhiên không có: cửa sổ mất focus, modal, IME preedit, host tắt clipboard, `CrLf`, nhiều hơn hai ô, `max_len` | Các luật đó có test ví dụ riêng (mục 5, 7); mô hình chỉ phủ đích của câu trả lời |
+| Host trả lời một phần hay sai thứ tự | Ngoài hợp đồng; mô hình chỉ có host đúng thứ tự (trễ ngẫu nhiên) |
+| Clipboard hệ điều hành, cửa sổ thật | Như mục 6 |
