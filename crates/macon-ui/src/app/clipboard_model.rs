@@ -205,6 +205,14 @@ fn ctrl() -> Modifiers {
     m
 }
 
+/// `Modifiers` chỉ có Shift.
+#[allow(clippy::field_reassign_with_default)]
+fn shift() -> Modifiers {
+    let mut m = Modifiers::default();
+    m.shift = true;
+    m
+}
+
 fn letter(c: &str) -> Key {
     Key::Character(c.into())
 }
@@ -469,6 +477,16 @@ impl Rig {
             self.app.app().answers,
             self.answers,
             "{ctx}: câu app nhận khác mô hình | {}",
+            self.trail()
+        );
+        // Trạng thái của `UiApp`: mỗi câu host còn giữ là của lần xin đang chờ (sự kiện cuối) hay của một lần đã hết hạn.
+        let wait = &self.app.clipboard;
+        assert_eq!(
+            wait.late + usize::from(wait.awaiting.is_some()),
+            self.held.len(),
+            "{ctx}: số lần xin UI chờ (late {}, đang chờ {}) khác số câu host giữ | {}",
+            wait.late,
+            wait.awaiting.is_some(),
             self.trail()
         );
     }
@@ -752,4 +770,79 @@ fn a_host_change_forgets_the_late_answers_of_the_old_host() {
     rig.timely = 100;
     rig.ctrl_v(&mut rng, "a xin dán ở host mới");
     assert_eq!(rig.app.app().texts, ["abnew".to_owned(), "cd".to_owned()]);
+}
+
+/// Lớp thứ hai (`UiApp::answer_gate`, so vùng chọn của cắt): câu trả lời đúng hạn tới ngay sau sự kiện đã xin, nên không sự
+/// kiện nào đổi được ô giữa chừng. Test trong crate gỡ lần xin đang chờ, đổi trạng thái bằng các sự kiện, rồi đặt lại lần xin
+/// như thể nó chưa hết hạn: cổng vẫn phải chặn. Trả chữ của hai ô sau câu trả lời.
+fn answer_across(cut: bool, change: impl FnOnce(&mut Rig)) -> [String; 2] {
+    let mut rig = Rig::new(0);
+    let mut rng = Rng(1);
+    rig.post_msg(Msg::Focus(0), false, &mut rng, "focus a");
+    let key = if cut {
+        rig.chord(letter("a"), ctrl(), None, &mut rng, "ctrl+a");
+        letter("x")
+    } else {
+        letter("v")
+    };
+    let answer = rig
+        .handle(PlatformEvent::key(key, ButtonState::Pressed, false, ctrl()))
+        .expect("ô đã xin đọc");
+    let waiting = rig.app.clipboard.awaiting.take();
+    assert!(waiting.is_some());
+    change(&mut rig);
+    assert_eq!(rig.app.clipboard.late, 0);
+    rig.app.clipboard.awaiting = waiting;
+    assert!(rig.handle(PlatformEvent::ClipboardText(answer)).is_none());
+    rig.app.app().texts.clone()
+}
+
+#[test]
+fn the_answer_gate_refuses_a_changed_target() {
+    let untouched = || ["ab".to_owned(), "cd".to_owned()];
+    let mut rng = Rng(2);
+    // Đối chứng: không đổi gì thì dán, và cắt xoá.
+    assert_eq!(
+        answer_across(false, |_| {}),
+        ["abxy".to_owned(), "cd".to_owned()]
+    );
+    assert_eq!(
+        answer_across(true, |_| {}),
+        [String::new(), "cd".to_owned()]
+    );
+    for cut in [false, true] {
+        // Ô mới cùng id (gỡ rồi thêm lại), đang focus: đời khác.
+        let replaced = answer_across(cut, |rig| {
+            rig.rebuild(|a| a.a_gone = true);
+            rig.rebuild(|a| a.a_gone = false);
+            rig.post_msg(Msg::Focus(0), false, &mut Rng(3), "focus a mới");
+            if cut {
+                rig.chord(letter("a"), ctrl(), None, &mut Rng(4), "ctrl+a");
+            }
+            assert_eq!(rig.focused_field(), Some(0));
+        });
+        assert_eq!(replaced, untouched(), "cut {cut}: ô mới cùng id");
+        // Ô đã xin mất focus.
+        let moved = answer_across(cut, |rig| {
+            rig.post_msg(Msg::Focus(1), false, &mut Rng(5), "focus b");
+        });
+        assert_eq!(moved, untouched(), "cut {cut}: ô mất focus");
+        // Cửa sổ mất focus (host không biết).
+        let unfocused = answer_across(cut, |rig| {
+            rig.app
+                .handle(PlatformEvent::FocusChanged(false), &mut rig.host);
+        });
+        assert_eq!(unfocused, untouched(), "cut {cut}: cửa sổ mất focus");
+    }
+    // Cắt: vùng chọn đã đổi.
+    let reselected = answer_across(true, |rig| {
+        rig.chord(
+            Key::Named(NamedKey::ArrowLeft),
+            shift(),
+            None,
+            &mut rng,
+            "shift+←",
+        );
+    });
+    assert_eq!(reselected, untouched(), "cắt: vùng chọn đã đổi");
 }

@@ -33,6 +33,8 @@ pub struct UiCx<'a> {
     /// App đã xin đọc clipboard (`UiCx::request_clipboard_text`) từ sự kiện input gần nhất: câu trả lời tới cả
     /// `on_platform_event`, kể cả khi một ô nhập cũng đã xin. Chủ là `UiApp`.
     pub(crate) clipboard_asked: &'a mut bool,
+    /// App đã gọi `UiCx::exit`: `UiApp` không chờ câu trả lời clipboard nào nữa. Chủ là `UiApp`.
+    pub(crate) exited: &'a mut bool,
 }
 
 impl fmt::Debug for UiCx<'_> {
