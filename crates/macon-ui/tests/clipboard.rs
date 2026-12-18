@@ -359,6 +359,22 @@ fn a_cut_whose_write_is_silently_dropped_keeps_the_selection() {
     assert_eq!(h.app().changes, [Msg::A(String::new())]);
 }
 
+/// L1 (nhỏ của Codex uclip-r4): đọc lại xác nhận nội dung clipboard **tại lúc đọc**, không xác nhận lần ghi này thành
+/// công. Hệ điều hành bỏ lệnh ghi (`Ignore`) mà clipboard vốn chứa đúng vùng chọn: đọc lại khớp, nên cắt vẫn xoá, và an
+/// toàn vì chữ vẫn có trong clipboard.
+#[test]
+fn a_dropped_cut_write_over_the_same_text_still_deletes_and_keeps_it_in_the_clipboard() {
+    let mut h = harness(Form::with_a("abc"), &a());
+    h.put_clipboard("abc");
+    h.set_clipboard_write(FakeClipboardWrite::Ignore);
+    h.press("Ctrl+A");
+    h.press("Ctrl+X");
+    assert_eq!(h.app().a, "");
+    assert_eq!(h.app().changes, [Msg::A(String::new())]);
+    assert_eq!(clipboard(&h), Some("abc"));
+    assert!(h.app().answers.is_empty(), "{:?}", h.app().answers);
+}
+
 /// L1: hệ điều hành chuẩn hoá xuống dòng (`\n` thành `\r\n`): đọc lại khác từng byte với chuỗi đã ghi, nên cắt chỉ chép.
 #[test]
 fn a_cut_read_back_with_other_line_breaks_only_copies() {

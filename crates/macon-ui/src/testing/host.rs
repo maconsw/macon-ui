@@ -23,7 +23,8 @@ pub enum FakeClipboardWrite {
     /// Ghi đúng từng byte (mặc định).
     #[default]
     Store,
-    /// Hệ điều hành từ chối mà không báo: nội dung cũ giữ nguyên, đọc lại thấy nội dung cũ.
+    /// Hệ điều hành từ chối mà không báo: nội dung cũ giữ nguyên, đọc lại thấy nội dung cũ. Nội dung cũ đúng bằng chuỗi
+    /// đã ghi thì đọc lại vẫn khớp (cắt vẫn xoá, chữ vẫn có trong clipboard): đọc lại xác nhận nội dung lúc đọc.
     Ignore,
     /// Hệ điều hành chuẩn hoá xuống dòng: mỗi `\n` được lưu thành `\r\n`.
     CrLf,

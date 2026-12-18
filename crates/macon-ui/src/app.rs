@@ -1285,9 +1285,11 @@ where
         }
     }
 
-    /// Cắt (luật L1): ghi vùng chọn, rồi xin đọc lại **trong cùng sự kiện**. Engine áp lệnh ghi trước lệnh đọc, nên câu trả
-    /// lời thấy chuỗi vừa ghi chỉ khi hệ điều hành ghi được (`Context::set_clipboard_text`). Vùng chọn chỉ bị xoá khi câu trả
-    /// lời xác nhận ([`confirm_cut`](Self::confirm_cut)); host từ chối ghi (`Err`) thì không xin đọc, không xoá.
+    /// Cắt (luật L1): ghi vùng chọn, rồi xin đọc lại **trong cùng sự kiện**. Engine áp lệnh ghi trước lệnh đọc
+    /// (`Context::set_clipboard_text`), nên câu trả lời là nội dung clipboard sau lần ghi: chuỗi vừa ghi nếu hệ điều hành ghi
+    /// được, nội dung cũ nếu lệnh ghi bị bỏ (khớp chỉ khi nội dung cũ đúng bằng chuỗi đó: chữ vẫn có trong clipboard). Vùng
+    /// chọn chỉ bị xoá khi câu trả lời xác nhận ([`confirm_cut`](Self::confirm_cut)); host từ chối ghi (`Err`) thì không xin
+    /// đọc, không xoá.
     fn cut(&mut self, id: &WidgetId, text: String, host: &mut dyn UiHost) {
         let Some(selection) = self
             .runtime

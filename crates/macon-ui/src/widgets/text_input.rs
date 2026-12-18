@@ -39,7 +39,8 @@
 //! - chép, cắt khi vùng chọn rỗng, và cả ba phím khi IME đang soạn (có preedit): không làm gì;
 //! - cắt: `UiApp` ghi vùng chọn rồi xin đọc lại trong cùng sự kiện; vùng chọn chỉ bị xoá khi câu trả lời là `Ok` và khớp
 //!   **từng byte** với chuỗi đã ghi, đúng đời ô đã cắt vẫn qua cổng lúc giao (dưới đây) và vùng chọn chưa đổi. Engine không báo lỗi ghi
-//!   của hệ điều hành và bỏ lệnh ghi khi cửa sổ không focus mà vẫn `Ok`; đọc lại là cách xác nhận duy nhất. Mọi trường
+//!   của hệ điều hành và bỏ lệnh ghi khi cửa sổ không focus mà vẫn `Ok`; đọc lại là cách xác nhận duy nhất, và nó xác nhận
+//!   nội dung clipboard tại lúc đọc (lệnh ghi bị bỏ khi clipboard vốn chứa đúng chuỗi đó thì vẫn xoá, không mất chữ). Mọi trường
 //!   hợp khác (ghi bị từ chối, đọc lỗi, đọc thấy chuỗi khác, kể cả khi hệ điều hành chuẩn hoá xuống dòng) thì cắt chỉ là
 //!   chép, không mất chữ. Host không trả lời lần đọc, hay trả lời muộn (dưới đây), thì cắt không xoá. Xoá qua đường của
 //!   phím Delete nên `on_change` phát như thường;

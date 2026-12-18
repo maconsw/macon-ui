@@ -97,8 +97,9 @@ pub trait UiHost {
     /// cửa sổ không focus, và không báo lỗi ghi của hệ điều hành. Vì vậy `Ctrl+X` không xoá vùng chọn khi nhận `Ok`: `UiApp`
     /// xin đọc lại ([`UiHost::request_clipboard_text`]) **trong cùng sự kiện** và chỉ xoá khi câu trả lời khớp từng byte với
     /// chuỗi đã ghi. Host tự cài phải cài **cả hai** phương thức như `Context`: lệnh ghi được áp trước lệnh đọc của cùng sự
-    /// kiện, nên đọc thấy chuỗi vừa ghi chỉ khi ghi thành công. Host ghi được mà không bao giờ trả lời lần đọc thì cắt không
-    /// bao giờ xoá (chỉ là chép). Lỗi đồng bộ duy nhất của `Context`: `TooLarge` (quá `MAX_CLIPBOARD_TEXT_BYTES`). Cài đặt
+    /// kiện. Đọc lại xác nhận nội dung clipboard **tại lúc đọc**, không xác nhận chính lần ghi: khớp nghĩa là clipboard đang
+    /// chứa đúng chuỗi đã ghi (do lần ghi này, hay vì nó vốn đã chứa chuỗi đó khi lần ghi bị bỏ), nên xoá không mất chữ. Host
+    /// ghi được mà không bao giờ trả lời lần đọc thì cắt không bao giờ xoá (chỉ là chép). Lỗi đồng bộ duy nhất của `Context`: `TooLarge` (quá `MAX_CLIPBOARD_TEXT_BYTES`). Cài đặt
     /// không được log `text`.
     fn set_clipboard_text(&mut self, text: String) -> Result<(), ClipboardError> {
         let _ = text;
