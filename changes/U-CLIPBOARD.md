@@ -92,28 +92,28 @@ phân biệt hoa thường (`Ctrl+c`, `Ctrl+C`), như `Ctrl+A`. Lần lặp phí
 
 ### Câu trả lời (M1d)
 
-- Hàng chờ (uclip-fix1, luật L5; ranh giới và đích sửa ở uclip-fix2, mục 8): mỗi sự kiện (mỗi lời gọi `UiApp::handle`
-  hay `UiApp::post`) có xin đọc thêm **một** mục vào cuối hàng; các lần xin cùng sự kiện gộp vào mục đó (engine chỉ trả
-  một câu), việc của ô sau thay việc trước, cờ "app đã xin" cộng dồn. Trong lúc xử lý `ClipboardText` không thêm gì
-  (engine bỏ lần xin đó). Mỗi mục có loại (dán vào **đời** ô `(WidgetId, generation)`, hay xác nhận một lần cắt của một
-  đời ô) và cờ app. Mỗi câu trả lời là của mục **đầu hàng** (engine: câu trả lời tới đúng
-  thứ tự yêu cầu). Hàng giữ tối đa 8 mục; đầy thì bỏ mục cũ nhất và nhớ bỏ luôn câu trả lời của nó khi tới, nên các câu sau
-  vẫn khớp mục của chúng. Câu trả lời tới khi hàng rỗng (không mục nào chờ) thì tới app, như trước.
-- Lần dán xếp **ô đã xin** (`WidgetId`) vào hàng chờ, rồi gọi `host.request_clipboard_text()`.
+- Hợp đồng (uclip-redesign, mục 8 và 9; thay hàng chờ của uclip-fix1 và uclip-fix2): câu trả lời của một lần xin đọc
+  phải tới **ngay sau** sự kiện đã xin (mỗi lời gọi `UiApp::handle` hay `UiApp::post` là một sự kiện), trước mọi sự kiện
+  đầu vào, hẹn giờ, đổi focus hay IME kế tiếp, như engine. Câu tới sau một sự kiện khác là **muộn**: bị bỏ, không tới ô
+  nào, không tới app (dán không xảy ra, cắt không xoá, nên cắt chỉ là chép). `UiApp` không hỗ trợ host trả lời muộn. Các
+  lần xin cùng sự kiện gộp làm một (engine trả một câu): việc của ô sau thay việc trước, cờ "app đã xin" cộng dồn. Trong
+  lúc xử lý `ClipboardText` không chờ gì (engine bỏ lần xin đó). Đổi host và `exit` bỏ lần xin đang chờ. Câu trả lời mà
+  không ai trong UI xin thì bị bỏ.
+- Lần dán nhớ **đời** ô đã xin (`WidgetId`, `generation`) cho sự kiện này, rồi gọi `host.request_clipboard_text()`.
 - `ClipboardText(Ok(chuỗi))` tới khi có ô đã xin: chuỗi được giao cho ô **như chữ đã chốt**, qua đúng cổng của văn bản
   độc lập (IME chốt chữ): `dispatch::text_input_event` với `focused_only`, rồi `TextEvent::Commit`, rồi
   `EditCommand::Insert`. Vì vậy bộ lọc một dòng hay nhiều dòng, `max_len`, `max_bytes` và `on_change` là của đường gõ, không
   có bản thứ hai.
-- Cổng lúc giao: ô phải **vẫn đang focus**, không vô hiệu, có vùng, trong phạm vi modal hiện tại (theo khung đã chốt).
-  Không đạt thì câu trả lời bị bỏ.
+- Cổng lúc giao: đời ô còn sống, ô phải **vẫn đang focus**, không vô hiệu, có vùng, trong phạm vi modal hiện tại (theo
+  khung đã chốt), và cửa sổ có focus (uclip-redesign). Không đạt thì câu trả lời bị bỏ. Với câu đúng hạn không có sự kiện
+  nào giữa lần xin và câu trả lời, nên cổng là lớp thứ hai.
 - `Err(..)` khi có ô đã xin: bỏ, ô không đổi.
-- Câu trả lời tới `Ui::on_platform_event` khi không có ô nào xin (như hôm nay), hoặc khi app cũng đã xin trong lúc đó qua
-  `UiCx::request_clipboard_text` (cả ô và app nhận cùng câu trả lời: engine chỉ gửi một). Có ô xin mà app không xin thì
-  câu trả lời là của UI, không tới app.
-- (Thay ở uclip-fix1.) Trước đây ô đã xin (một `Option<WidgetId>`) bị quên ở sự kiện input hay hẹn giờ kế tiếp; với host
-  trả lời muộn, chuỗi "A xin dán, B xin dán, câu của A tới" dán dữ liệu của A vào B (Codex uclip-r1). Nay không mục nào bị
-  quên vì sự kiện khác: câu trả lời muộn vẫn là của lần xin cùng thứ tự, rồi qua cổng lúc giao. Host không bao giờ trả lời
-  thì các mục nằm lại trong hàng (tối đa 8), không ảnh hưởng gì vì không có câu trả lời nào tới.
+- Câu trả lời đúng hạn tới `Ui::on_platform_event` khi app đã xin trong sự kiện đó qua `UiCx::request_clipboard_text`
+  (cả ô và app nhận cùng câu trả lời: engine chỉ gửi một). Có ô xin mà app không xin thì câu trả lời là của UI, không tới
+  app.
+- (Lịch sử.) Bản đầu nhớ một `Option<WidgetId>` và quên nó ở sự kiện kế; uclip-fix1 thay bằng hàng chờ 8 mục để hỗ trợ
+  host trả lời muộn, uclip-fix2 thêm đời ô, đổi host, ranh giới `post`. Codex chặn ba vòng liền vì cùng một quyết định
+  (hỗ trợ câu trả lời muộn); uclip-redesign bỏ cam kết đó (mục 8, 9).
 
 ### Luật M1 (mỗi luật một test và ít nhất một đột biến)
 
@@ -121,9 +121,9 @@ phân biệt hoa thường (`Ctrl+c`, `Ctrl+C`), như `Ctrl+A`. Lần lặp phí
 |---|---|---|
 | L1 | Cắt chỉ xoá vùng chọn khi đọc lại clipboard thấy đúng từng byte chuỗi đã ghi (uclip-fix1) | Ghi rồi xin đọc trong cùng sự kiện; xoá chỉ ở `UiApp::confirm_cut` khi `Ok` khớp, ô qua cổng, vùng chọn chưa đổi |
 | L2 | Văn bản dán qua cùng bộ lọc và giới hạn như văn bản gõ | Dán là `TextEvent::Commit` qua `respond` của ô, không đường riêng |
-| L3 | Ô mất focus hay bị vô hiệu giữa chừng không nhận gì | Cổng `text_input_event(focused_only)` lúc giao |
-| L4 | Nội dung clipboard không bao giờ được log | Không có lệnh in nào; `Debug` của `FakeHost` và của yêu cầu clipboard chỉ in độ dài; hàng chờ không có `Debug` |
-| L5 | Câu trả lời là của lần xin cùng thứ tự (uclip-fix1) | Hàng chờ `ClipboardWaits`: một mục mỗi sự kiện, tối đa 8, bỏ mục cũ cùng câu trả lời của nó |
+| L3 | Ô mất focus hay bị vô hiệu giữa chừng không nhận gì | Mọi sự kiện giữa chừng làm câu trả lời muộn (bỏ); cổng `answer_gate` (đời, `text_input_event(focused_only)`, focus cửa sổ) lúc giao là lớp thứ hai |
+| L4 | Nội dung clipboard không bao giờ được log | Không có lệnh in nào; `Debug` của `FakeHost` và của yêu cầu clipboard chỉ in độ dài; `ClipboardWait` không có `Debug` |
+| L5 | Câu trả lời chỉ được dùng khi tới ngay sau sự kiện đã xin; câu muộn bị bỏ (uclip-redesign) | `ClipboardWait { awaiting, late }`: lần xin hết hạn ở đầu sự kiện kế; câu muộn còn nợ (`late`) bị bỏ khi tới |
 
 (Thay ở uclip-fix1.) Bản đầu ghi "mất mát không ngăn được": engine không báo một lần ghi bị hệ điều hành từ chối, và bỏ
 lệnh ghi khi cửa sổ không focus mà vẫn trả `Ok` (runtime/context.rs:226), nên cắt xoá chữ mà clipboard không có. Codex
@@ -174,6 +174,8 @@ Ngân sách: không thêm việc ở `view`, layout, paint, rebuild. Đường k
 (`invalidation_counts`, `click_timer_budget`, `bench_text_input`, `bench_text_area`) vẫn xanh.
 
 ## 5. Kết quả
+
+(Kết quả của lượt đầu, giữ làm lịch sử; hợp đồng câu trả lời đổi ở uclip-fix1, uclip-fix2 và uclip-redesign, mục 7 đến 9.)
 
 ### Commit
 
@@ -288,8 +290,8 @@ headless chạy thật), 280 test của `tools` OK, ranh giới OK, CODEMAP kh�
 | IME thật (Telex, Unikey, IME tiếng Nhật) với `Ctrl+V` khi đang soạn | Chỉ sự kiện giả lập. Trên Windows IME thường giữ phím trong lúc soạn (`Key::Unidentified`), nên quy tắc "có preedit thì không làm gì" có thể không bao giờ chạy |
 | `Ctrl+V` khi `Key::text` khác `None` trên bố cục bàn phím thật | Engine nói `Ctrl+chữ` không sinh chữ; chưa thử với bàn phím thật |
 | Clipboard rất lớn (gần 16 MiB) trong ô | Không đo thời gian chèn hay vẽ; `FakeHost` chỉ kiểm giới hạn `TooLarge` |
-| Host trả lời muộn hơn engine | (uclip-fix1) Hàng chờ theo thứ tự; test dùng `UiApp` + `FakeHost` trực tiếp, giữ câu trả lời lại rồi giao sau các sự kiện khác. Chưa có host thật nào như vậy. Host trả lời một phần hay sai thứ tự vi phạm hợp đồng đã ghi ở `UiHost::request_clipboard_text`: câu trả lời tới nhầm lần xin (vẫn qua cổng lúc giao, nên chỉ ô đang focus nhận được) |
-| `UiApp::post` gọi trong một sự kiện của engine mà `handle` chưa được gọi | (Thay ở uclip-fix2, mục 8.) Mỗi `post` là một sự kiện riêng của hàng chờ; có test (`an_app_request_in_a_later_post_waits_for_its_own_answer`) và mô hình ngẫu nhiên |
+| Host trả lời muộn hơn engine | (uclip-redesign) Không hỗ trợ: câu muộn bị bỏ (không dán, cắt không xoá, không tới app). Test dùng `UiApp` + `FakeHost` trực tiếp, giữ câu trả lời lại rồi giao sau các sự kiện khác; mô hình ngẫu nhiên giao đúng hạn hay muộn. Host bỏ qua một lần xin mà trả lời các lần sau: mọi câu sau bị coi là muộn tới khi đổi host (an toàn, chưa có host thật nào như vậy) |
+| `App` tự cài quanh `UiApp` gọi cả `handle` và `post` trong một `App::event` | (uclip-redesign) `post` là một sự kiện: lần xin của `handle` hết hạn, câu trả lời duy nhất của engine bị bỏ; nếu cả hai cùng xin thì engine trả một câu cho hai lần xin, như host bỏ qua một lần xin: mọi câu sau bị coi là muộn (bỏ) tới khi đổi host. An toàn, đã ghi ở `UiApp::post`; `impl App for UiApp` không gặp. Chưa test với `App` tự cài |
 
 ## 7. Vòng sửa uclip-fix1 (Codex uclip-r1)
 
