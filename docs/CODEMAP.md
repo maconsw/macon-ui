@@ -135,11 +135,11 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
   - struct: `UiApp` L794, `UiFrameStats` L336
   - enum: `UiError` L261
-  - fn: `run` L2356
+  - fn: `run` L2357
   - `pub use`: `UiCx` L66, `UiHost` L65
 - Phương thức (`impl Type`):
   - `UiCx` (`src/app.rs:72`): `request_redraw` L75, `request_redraw_after` L82, `set_timer_after` L88, `cancel_timer` L93, `invalidate` L98, `proxy` L103, `exit` L108, `scale_factor` L114, `viewport` L119, `focused` L127, `event_target` L137, `focus` L158, `focus_next` L180, `focus_prev` L185, `scroll_into_view` L209, `blur` L217, `set_ime_cursor_area` L226, `set_clipboard_text` L234, `request_clipboard_text` L247
-  - `UiApp` (`src/app.rs:892`): `new` L898, `with_draw` L942, `with_focus_escape` L951, `app` L957, `app_mut` L963, `into_app` L997, `runtime` L1002, `layout` L1007, `click_count` L1013, `interactive_ids` L1021, `view_count` L1033, `frame_stats` L1039, `last_error` L1086, `settle_error` L1094, `handle` L1100, `post` L1586
+  - `UiApp` (`src/app.rs:892`): `new` L898, `with_draw` L942, `with_focus_escape` L951, `app` L957, `app_mut` L963, `into_app` L997, `runtime` L1002, `layout` L1007, `click_count` L1013, `interactive_ids` L1021, `view_count` L1033, `frame_stats` L1039, `last_error` L1086, `settle_error` L1094, `handle` L1100, `post` L1587
 - `impl Trait for Type`:
   - `fmt::Display for UiError` (`src/app.rs:279`): `fmt`
   - `std::error::Error for UiError` (`src/app.rs:295`): `source`
@@ -150,7 +150,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TextMeasure for HostMeasure` (`src/app.rs:483`): `measure`
   - `list::RowHost for HostRows` (`src/app.rs:517`): `caret_stops`, `text_width`
   - `fmt::Debug for UiApp` (`src/app.rs:878`): `fmt`
-  - `App for UiApp` (`src/app.rs:2268`): `event`
+  - `App for UiApp` (`src/app.rs:2269`): `event`
 - Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
 - Test đơn vị trong module (`#[test]`): 13
