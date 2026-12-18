@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::app::UiApp;
+use crate::app::{EventScope, UiApp};
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton, ScrollDelta};
@@ -11,7 +11,7 @@ use crate::id::WidgetId;
 use crate::layouts::{LayoutTree, TextMeasure};
 use crate::runtime::Ui;
 use crate::shortcuts::{ChordKey, KeyChord};
-use crate::testing::{FakeHost, FiredTimer};
+use crate::testing::{FakeClipboardWrite, FakeHost, FiredTimer};
 
 /// Số khung tối đa phát liên tiếp sau một sự kiện: chặn app tự xin khung mãi trong lúc test.
 const MAX_CASCADE: usize = 64;
@@ -21,7 +21,9 @@ const MAX_CASCADE: usize = 64;
 ///   cầu gộp thành một); `draw` chỉ được present trong `RedrawRequested` (xem
 ///   [`FakeHost::end_event`]);
 /// - hẹn giờ đến hạn trong [`Harness::advance`] được bắn theo thứ tự; các hẹn `request_redraw_after` đến
-///   hạn cùng lúc gộp thành **một** `RedrawRequested`.
+///   hạn cùng lúc gộp thành **một** `RedrawRequested`;
+/// - clipboard trong bộ nhớ của [`FakeHost`]: trước mỗi sự kiện `Harness` gọi [`FakeHost::begin_event`] (cổng cử chỉ), và
+///   sự kiện nào xin đọc clipboard thì `PlatformEvent::ClipboardText` tới ngay sau nó, trước `RedrawRequested` kế.
 ///
 /// `Harness::new` (hoặc [`HarnessBuilder::start`]) gửi `Resized` đầu tiên **một** lần và dựng khung đầu; các bộ đếm ([`Harness::redraw_count`],
 /// [`Harness::view_count`], [`Harness::draw_count`]) tính từ sau khung đó.
@@ -31,6 +33,8 @@ where
 {
     app: UiApp<A>,
     host: FakeHost,
+    /// Scope của lần `handle` gần nhất (`None` trước `Resized` đầu): `Harness::post` thuộc sự kiện đó.
+    scope: Option<EventScope>,
     viewport: Size,
     scale: f32,
     presented: Option<DisplayList>,
@@ -105,9 +109,24 @@ where
 
     /// Experimental: Đưa thông điệp widget vào app như thể widget vừa phát chúng trong **một** sự kiện
     /// (dùng cho tới khi U6 nối input thật).
+    ///
+    /// Clipboard: `post` chạy **sau** khi sự kiện gần nhất đã kết thúc ở host ([`FakeHost::end_event`]), với scope của lần
+    /// `handle` gần nhất. Với host, lần xin đọc của nó (`UiCx::request_clipboard_text`) chịu cổng như một lượt riêng ngoài
+    /// mọi sự kiện: không phải cử chỉ, nên câu trả lời là `Err(NotAllowed)` dù ngay sau một phím hay nút chuột (engine cho
+    /// đọc khi `App::event` của phím đó gọi `handle` rồi `post`), và câu đó tới riêng, không gộp với câu mà sự kiện trước đã
+    /// nhận. Sau một `ClipboardText`, `UiApp` bỏ lần xin của `post` (như engine bỏ lần xin trong `App::event` của câu trả
+    /// lời) nên câu đó không tới ai. Muốn đọc trong cùng sự kiện như engine: dùng [`UiApp`] với [`FakeHost`] trực tiếp
+    /// ([`FakeHost::begin_event`], [`UiApp::handle`], [`UiApp::post`] với scope nó trả, [`FakeHost::end_event`], rồi
+    /// [`FakeHost::take_clipboard_answer`] và `handle(ClipboardText)`).
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>) -> &mut Self {
-        if !self.host.exited() {
-            self.app.post(messages, &mut self.host);
+        if !self.host.exited()
+            && let Some(scope) = self.scope
+        {
+            self.app.post(scope, messages, &mut self.host);
+            // `post` cũng có thể xin đọc clipboard (`UiCx`); câu trả lời tới ngay sau. Host đã đóng sự kiện gần nhất nên lần xin
+            // ở ngoài cử chỉ (`Err(NotAllowed)`); `UiApp` ghi nhận nó vào sự kiện của scope (lần `handle` gần nhất), trừ khi sự
+            // kiện đó là `ClipboardText`.
+            self.deliver_clipboard_answer();
             self.drain_redraws();
         }
         self
@@ -211,6 +230,24 @@ where
             delta: ScrollDelta::Lines { x: 0.0, y: lines },
             position: p,
         })
+    }
+
+    /// Experimental: Đặt nội dung clipboard của host giả ([`FakeHost::put_clipboard`]).
+    pub fn put_clipboard(&mut self, text: &str) -> &mut Self {
+        self.host.put_clipboard(text);
+        self
+    }
+
+    /// Experimental: Bật/tắt clipboard của host giả ([`FakeHost::set_clipboard_available`]).
+    pub fn set_clipboard_available(&mut self, available: bool) -> &mut Self {
+        self.host.set_clipboard_available(available);
+        self
+    }
+
+    /// Experimental: Cách host giả áp lệnh ghi clipboard ([`FakeHost::set_clipboard_write`]).
+    pub fn set_clipboard_write(&mut self, mode: FakeClipboardWrite) -> &mut Self {
+        self.host.set_clipboard_write(mode);
+        self
     }
 
     /// Experimental: Cửa sổ nhận hoặc mất focus.
@@ -358,6 +395,21 @@ where
         self.app.measure_list_rows(&mut self.host);
     }
 
+    /// Test: một `App::event` của engine gọi `handle(event)` rồi `post(messages)` với scope nó trả: host mở sự kiện
+    /// (`FakeHost::begin_event`), `handle`, `post`, host đóng sự kiện (`FakeHost::end_event`), rồi câu trả lời clipboard
+    /// của cả sự kiện (nếu có), rồi các khung như [`send`](Self::send). Khác [`post`](Self::post) gọi riêng: lần xin đọc của
+    /// `post` ở đây nằm trong sự kiện của host (cử chỉ nếu `event` là phím hay nút chuột) và gộp với lần xin của `handle`.
+    #[cfg(test)]
+    pub(crate) fn send_with_post(
+        &mut self,
+        event: PlatformEvent,
+        messages: impl IntoIterator<Item = A::Msg>,
+    ) -> &mut Self {
+        self.dispatch_with(event, Some(messages.into_iter().collect()));
+        self.drain_redraws();
+        self
+    }
+
     /// Layout của khung đã dựng gần nhất.
     pub fn layout(&self) -> &LayoutTree {
         self.app.layout()
@@ -375,6 +427,12 @@ where
 
     /// Đưa đúng một sự kiện vào app rồi mô phỏng ranh giới sự kiện của engine.
     fn dispatch(&mut self, event: PlatformEvent) {
+        self.dispatch_with(event, None);
+    }
+
+    /// Như [`dispatch`](Self::dispatch); `messages` có thì `post` chúng với scope của `handle`, **trước** khi host đóng sự
+    /// kiện (cùng một `App::event`).
+    fn dispatch_with(&mut self, event: PlatformEvent, messages: Option<Vec<A::Msg>>) {
         if self.host.exited() {
             return;
         }
@@ -384,13 +442,27 @@ where
             // một); yêu cầu phát sinh trong chính khung này mới tạo khung kế tiếp.
             self.host.take_redraw_request();
         }
-        self.app.handle(event.clone(), &mut self.host);
+        self.host.begin_event(&event);
+        let scope = self.app.handle(event.clone(), &mut self.host);
+        self.scope = Some(scope);
+        if let Some(messages) = messages {
+            self.app.post(scope, messages, &mut self.host);
+        }
         if is_redraw {
             self.redraws += 1;
         }
         if let Some(list) = self.host.end_event(&event) {
             self.draws += 1;
             self.presented = Some(list);
+        }
+        self.deliver_clipboard_answer();
+    }
+
+    /// Như engine: câu trả lời clipboard tới ngay sau sự kiện đã xin, trước khung kế. Xin trong lúc xử lý chính câu trả
+    /// lời thì bị bỏ (`FakeHost`), nên không lặp.
+    fn deliver_clipboard_answer(&mut self) {
+        if let Some(answer) = self.host.take_clipboard_answer() {
+            self.dispatch(PlatformEvent::ClipboardText(answer));
         }
     }
 
@@ -451,6 +523,7 @@ where
         let mut harness = Harness {
             app: UiApp::new(self.app),
             host: self.host,
+            scope: None,
             viewport: self.viewport,
             scale: self.scale,
             presented: None,
@@ -477,5 +550,116 @@ where
             .field("view_count", &self.view_count())
             .field("draw_count", &self.draw_count())
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::UiCx;
+    use crate::components::Element;
+    use crate::engine::clipboard::ClipboardError;
+    use crate::runtime::EventFlow;
+    use crate::widgets::text_input::TextInput;
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum Msg {
+        Edit(String),
+        Ask,
+    }
+
+    /// Một ô nhập; `Msg::Ask` xin đọc clipboard qua `UiCx`; ghi lại mọi câu trả lời tới app.
+    #[derive(Default)]
+    struct Asker {
+        text: String,
+        answers: Vec<Result<String, ClipboardError>>,
+    }
+
+    impl Ui for Asker {
+        type Msg = Msg;
+
+        fn update(&mut self, msg: Msg) {
+            if let Msg::Edit(text) = msg {
+                self.text = text;
+            }
+        }
+
+        fn on_message(&mut self, msg: Msg, cx: &mut UiCx<'_>) {
+            match msg {
+                Msg::Ask => cx.request_clipboard_text(),
+                other => self.update(other),
+            }
+        }
+
+        fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
+            if let PlatformEvent::ClipboardText(answer) = event {
+                self.answers.push(answer.clone());
+            }
+            EventFlow::Continue
+        }
+
+        fn view(&self) -> Element<Msg> {
+            Element::text_input(TextInput::new(self.text.clone(), Msg::Edit)).with_key("field")
+        }
+    }
+
+    /// Ô `ab` có focus, clipboard `XY`.
+    fn started() -> Harness<Asker> {
+        let app = Asker {
+            text: "ab".to_owned(),
+            ..Asker::default()
+        };
+        let mut h = Harness::new(app, Size::new(300.0, 200.0));
+        h.put_clipboard("XY");
+        h.key(NamedKey::Tab);
+        assert!(h.focused().is_some(), "ô có focus");
+        h
+    }
+
+    /// Lần nhấn và lần nhả của `key`, kèm Ctrl khi `ctrl`.
+    // Không dựng `Modifiers` bằng literal (struct có thể mở rộng ở engine).
+    #[allow(clippy::field_reassign_with_default)]
+    fn key_events(key: Key, ctrl: bool) -> [PlatformEvent; 2] {
+        let mut m = Modifiers::default();
+        m.ctrl = ctrl;
+        [ButtonState::Pressed, ButtonState::Released]
+            .map(|state| PlatformEvent::key(key.clone(), state, false, m))
+    }
+
+    /// Nên sửa của Codex uclip-r6 (uclip-fix5): `send_with_post` là một `App::event` gọi `handle` rồi `post`: host mở sự
+    /// kiện, `handle`, `post`, host đóng sự kiện, rồi câu trả lời. (a) Ctrl+V và `post([xin đọc])`: lần xin của `post` trong
+    /// cử chỉ được đọc, và **một** câu trả lời tới cả ô (dán) lẫn app. (b) Phím không xin gì (End) và `post([xin đọc])`: app
+    /// nhận câu đọc được.
+    #[test]
+    fn send_with_post_reads_the_clipboard_in_the_same_event() {
+        let cases = [
+            ("a", Key::Character("v".into()), true, "abXY"),
+            ("b", Key::Named(NamedKey::End), false, "ab"),
+        ];
+        for (name, key, ctrl, text) in cases {
+            let mut h = started();
+            let [pressed, released] = key_events(key, ctrl);
+            h.send_with_post(pressed, [Msg::Ask]);
+            h.send(released);
+            assert_eq!(h.app().text, text, "({name}) chữ của ô");
+            assert_eq!(
+                h.app().answers,
+                [Ok("XY".to_owned())],
+                "({name}) câu app nhận"
+            );
+        }
+    }
+
+    /// `Harness::post` gọi riêng chạy **sau** khi sự kiện của host đã đóng: với host nó ở ngoài cử chỉ, nên lần xin đọc của
+    /// nó bị từ chối (`Err(NotAllowed)`) dù ngay sau một phím, và câu của nó tới riêng, sau câu mà phím đã xin.
+    #[test]
+    fn a_standalone_post_reads_outside_the_gesture() {
+        let mut h = started();
+        let [pressed, released] = key_events(Key::Character("v".into()), true);
+        h.send(pressed);
+        h.post([Msg::Ask]);
+        h.send(released);
+        assert_eq!(h.app().text, "abXY");
+        assert_eq!(h.app().answers, [Err(ClipboardError::NotAllowed)]);
     }
 }

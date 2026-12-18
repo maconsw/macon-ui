@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use macon_ui::app::{UiApp, UiCx, UiHost};
+use macon_ui::app::{EventScope, UiApp, UiCx, UiHost};
 use macon_ui::components::{Element, ElementKind, KeyCapture};
 use macon_ui::engine::Error;
 use macon_ui::engine::display_list::DisplayList;
@@ -1949,18 +1949,17 @@ fn bare_app(tree: Element<Msg>) -> (UiApp<Demo>, FakeHost) {
     (app, host)
 }
 
-fn bare_click(app: &mut UiApp<Demo>, host: &mut FakeHost, name: &str) {
+/// Nhấp `name`; trả scope của lần nhả (cho `post` ngay sau).
+fn bare_click(app: &mut UiApp<Demo>, host: &mut FakeHost, name: &str) -> EventScope {
     let p = center(app.layout().get(&id(name)).expect("có trong layout").rect);
-    for state in [ButtonState::Pressed, ButtonState::Released] {
-        app.handle(
-            PlatformEvent::PointerButton {
-                button: PointerButton::Primary,
-                state,
-                position: p,
-            },
-            host,
-        );
-    }
+    let [pressed, released] =
+        [ButtonState::Pressed, ButtonState::Released].map(|state| PlatformEvent::PointerButton {
+            button: PointerButton::Primary,
+            state,
+            position: p,
+        });
+    app.handle(pressed, host);
+    app.handle(released, host)
 }
 
 /// r3 #1: `cx.focus(b)` cho widget `b` **có** trong cây mà không focus được (vô hiệu, `focusable(false)`) bị từ
@@ -2006,8 +2005,8 @@ fn a_refused_cx_focus_cancels_an_earlier_pending_request() {
         column(children)
     };
     let (mut app, mut host) = bare_app(tree(false));
-    bare_click(&mut app, &mut host, "go");
-    app.post([Msg::FocusGhost, Msg::FocusB], &mut host);
+    let scope = bare_click(&mut app, &mut host, "go");
+    app.post(scope, [Msg::FocusGhost, Msg::FocusB], &mut host);
     assert_eq!(app.app().focus_results, [false, false]);
     app.app_mut().tree = tree(true);
     app.handle(PlatformEvent::RedrawRequested, &mut host);

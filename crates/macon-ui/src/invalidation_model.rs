@@ -996,13 +996,17 @@ impl Fuzz {
             let label = match rng.below(21) {
                 0..=8 => {
                     let label = spec.mutate(&mut rng);
-                    app.post([Msg::Set(Box::new(spec.clone()))], &mut host);
+                    app.post(
+                        app.last_scope(),
+                        [Msg::Set(Box::new(spec.clone()))],
+                        &mut host,
+                    );
                     batches.push((Vec::new(), false));
                     label
                 }
                 9 => {
                     dark = !dark;
-                    app.post([Msg::Dark(dark)], &mut host);
+                    app.post(app.last_scope(), [Msg::Dark(dark)], &mut host);
                     batches.push((Vec::new(), false));
                     "theme"
                 }
@@ -1076,7 +1080,7 @@ impl Fuzz {
                     "window focus"
                 }
                 18 => {
-                    app.post([Msg::Noop], &mut host);
+                    app.post(app.last_scope(), [Msg::Noop], &mut host);
                     batches.push((Vec::new(), true));
                     "noop"
                 }
@@ -1367,8 +1371,11 @@ struct Hand {
 impl Hand {
     fn set(&mut self, f: impl FnOnce(&mut Spec)) {
         f(&mut self.spec);
-        self.app
-            .post([Msg::Set(Box::new(self.spec.clone()))], &mut self.host);
+        self.app.post(
+            self.app.last_scope(),
+            [Msg::Set(Box::new(self.spec.clone()))],
+            &mut self.host,
+        );
         self.frame();
     }
 
@@ -1447,7 +1454,7 @@ fn hand_computed_bits_match_the_adr_table() {
     assert_eq!(h.app.frame_stats().nodes_classified, 0);
 
     // 3. Dựng lại cây y hệt: 13 nút được so, không bit, không cấp nút.
-    h.app.post([Msg::Noop], &mut h.host);
+    h.app.post(h.app.last_scope(), [Msg::Noop], &mut h.host);
     h.frame();
     h.expect("cây không đổi", &[], counts(0, 0, 0));
     let s = h.app.frame_stats();
@@ -1498,7 +1505,8 @@ fn hand_computed_bits_match_the_adr_table() {
     );
 
     // 9-12. Môi trường: toàn cây.
-    h.app.post([Msg::Dark(true)], &mut h.host);
+    h.app
+        .post(h.app.last_scope(), [Msg::Dark(true)], &mut h.host);
     h.frame();
     h.expect_all("theme", LAYOUT_PAINT);
     h.send(resized(Size::new(320.0, 240.0), 2.0));
@@ -1588,7 +1596,7 @@ fn bits_of_a_frame_without_changes_are_empty_after_a_frame_with_changes() {
     h.expect("chỉ vẽ sau khi đổi", &[], counts(0, 0, 0));
     h.set(|s| s.kids[1].width = Some(50.0));
     assert_eq!(dirty(&h.app).len(), 1);
-    h.app.post([Msg::Noop], &mut h.host);
+    h.app.post(h.app.last_scope(), [Msg::Noop], &mut h.host);
     h.frame();
     h.expect("cây y hệt sau khi đổi", &[], counts(0, 0, 0));
 }
@@ -1931,7 +1939,7 @@ fn the_frame_after_a_failed_paint_is_marked_as_never_painted() {
     let button = pos(root(), 0);
     let over = center_of(&app, &button);
     // Khung lỗi vẽ: canvas hỏng, và nút được hover trong cùng khung (state đổi chỉ có ở khung lỗi).
-    app.post([FlakyMsg::Bad(true)], &mut host);
+    app.post(app.last_scope(), [FlakyMsg::Bad(true)], &mut host);
     app.handle(PlatformEvent::PointerMoved { position: over }, &mut host);
     app.handle(redraw(), &mut host);
     assert!(
@@ -1940,7 +1948,7 @@ fn the_frame_after_a_failed_paint_is_marked_as_never_painted() {
         app.last_error()
     );
     // Khung phục hồi: màn hình đang trống, nên mọi nút mang đủ bit.
-    app.post([FlakyMsg::Bad(false)], &mut host);
+    app.post(app.last_scope(), [FlakyMsg::Bad(false)], &mut host);
     app.handle(redraw(), &mut host);
     assert!(app.last_error().is_none(), "{:?}", app.last_error());
     let all = all_bits(&app);
@@ -1979,7 +1987,7 @@ fn every_frame_after_failed_paints_is_marked_until_one_succeeds() {
         assert!(matches!(app.last_error(), Some(UiError::Paint(_))));
         assert!(all_bits(&app).iter().all(|(_, bits)| *bits == FRESH));
     }
-    app.post([FlakyMsg::Bad(false)], &mut host);
+    app.post(app.last_scope(), [FlakyMsg::Bad(false)], &mut host);
     app.handle(redraw(), &mut host);
     assert!(app.last_error().is_none());
     assert!(all_bits(&app).iter().all(|(_, bits)| *bits == FRESH));
@@ -2015,12 +2023,12 @@ fn the_unpainted_buffer_keeps_its_capacity_across_frames() {
     app.handle(redraw(), &mut host);
     assert_eq!(app.runtime().unpainted_buffer(), (0, cap), "chỉ vẽ");
     // Vẽ lỗi có state đổi: bỏ (không chốt), cùng dung lượng.
-    app.post([FlakyMsg::Bad(true)], &mut host);
+    app.post(app.last_scope(), [FlakyMsg::Bad(true)], &mut host);
     app.handle(PlatformEvent::PointerMoved { position: over }, &mut host);
     app.handle(redraw(), &mut host);
     assert!(matches!(app.last_error(), Some(UiError::Paint(_))));
     assert_eq!(app.runtime().unpainted_buffer(), (0, cap), "vẽ lỗi");
-    app.post([FlakyMsg::Bad(false)], &mut host);
+    app.post(app.last_scope(), [FlakyMsg::Bad(false)], &mut host);
     app.handle(redraw(), &mut host);
     assert!(app.last_error().is_none());
     assert_eq!(app.runtime().unpainted_buffer(), (0, cap), "phục hồi");
@@ -2096,8 +2104,11 @@ impl Hand {
     /// Đổi cây (có thể làm `view` hỏng) mà chưa vẽ.
     fn post_spec(&mut self, f: impl FnOnce(&mut Spec)) {
         f(&mut self.spec);
-        self.app
-            .post([Msg::Set(Box::new(self.spec.clone()))], &mut self.host);
+        self.app.post(
+            self.app.last_scope(),
+            [Msg::Set(Box::new(self.spec.clone()))],
+            &mut self.host,
+        );
     }
 }
 
@@ -2201,7 +2212,8 @@ fn baselines_come_from_the_committed_frame_across_build_errors() {
 
     // E. Theme đổi khi `view` hỏng: theme chỉ chốt cùng lần dựng.
     h.post_spec(broken);
-    h.app.post([Msg::Dark(true)], &mut h.host);
+    h.app
+        .post(h.app.last_scope(), [Msg::Dark(true)], &mut h.host);
     h.frame_with_error("E1 view hỏng, theme mới", "reconcile");
     h.expect("E1 view hỏng, theme mới", &[], counts(0, 0, 0));
     h.post_spec(fixed);
@@ -2469,7 +2481,7 @@ fn text_frame_sources_mark_the_frame_that_paints_them() {
 
     // 3. Ô rộng hơn: chữ và con trỏ giữ nguyên, độ lệch cuộn nhỏ lại: PAINT trên ô ngay khung này (cùng LAYOUT do
     //    bề rộng của phần tử).
-    app.post([FieldMsg::Width(160.0)], &mut host);
+    app.post(app.last_scope(), [FieldMsg::Width(160.0)], &mut host);
     app.handle(redraw(), &mut host);
     let wider = text_scroll(&app, &input);
     assert!(wider < scrolled, "{wider} < {scrolled}");
@@ -2570,7 +2582,7 @@ fn a_failed_paint_drops_the_painted_text_frames() {
     host.take_draw();
 
     // Vẽ lỗi: không còn khung chữ nào (cũng không có khung chờ của lần lỗi).
-    app.post([FieldCanvasMsg::Bad(true)], &mut host);
+    app.post(app.last_scope(), [FieldCanvasMsg::Bad(true)], &mut host);
     app.handle(redraw(), &mut host);
     assert!(
         matches!(app.last_error(), Some(UiError::Paint(_))),
@@ -2585,7 +2597,7 @@ fn a_failed_paint_drops_the_painted_text_frames() {
     );
 
     // Phục hồi: khung chữ có lại, mọi nút FRESH.
-    app.post([FieldCanvasMsg::Bad(false)], &mut host);
+    app.post(app.last_scope(), [FieldCanvasMsg::Bad(false)], &mut host);
     app.handle(redraw(), &mut host);
     assert!(app.last_error().is_none(), "{:?}", app.last_error());
     assert!(
@@ -2802,7 +2814,7 @@ fn area_frame_sources_mark_the_frame_that_paints_them() {
 
     // 4. Ô cao 13 dòng: nội dung vừa vùng nhìn, độ lệch dọc kẹp về 0 ở **khung này**. State của ô không đổi lúc chốt bit
     //    (số dòng chỉ cho `LAYOUT`), nên `PAINT` chỉ đến từ khung vùng, và lần ghi độ lệch sau khi vẽ là mục duy nhất.
-    app.post([NoteMsg::Rows(13)], &mut host);
+    app.post(app.last_scope(), [NoteMsg::Rows(13)], &mut host);
     area_paint_step(&mut app, &mut host, &mut before, "ô cao hơn");
     assert_eq!(area_scroll(&app).1.to_bits(), 0.0f32.to_bits());
 
@@ -2849,7 +2861,7 @@ fn area_horizontal_scroll_marks_the_frame_that_paints_it() {
     assert_eq!(y.to_bits(), 0.0f32.to_bits());
 
     // 2. Ô rộng hơn dòng: độ lệch ngang kẹp về 0 chỉ trong khung vùng của khung này.
-    app.post([NoteMsg::Width(300.0)], &mut host);
+    app.post(app.last_scope(), [NoteMsg::Width(300.0)], &mut host);
     area_paint_step(&mut app, &mut host, &mut before, "ô rộng hơn");
     let (x, y) = area_scroll(&app);
     assert_eq!(
@@ -3087,7 +3099,7 @@ fn a_failed_paint_drops_the_painted_area_frames() {
     host.take_draw();
 
     // Vẽ lỗi, cùng khung con lăn lên: không còn khung vùng nào (cũng không có khung chờ của lần lỗi).
-    app.post([NoteMsg::Bad(true)], &mut host);
+    app.post(app.last_scope(), [NoteMsg::Bad(true)], &mut host);
     app.handle(area_wheel(&app, 1.0), &mut host);
     app.handle(redraw(), &mut host);
     assert!(
@@ -3105,7 +3117,7 @@ fn a_failed_paint_drops_the_painted_area_frames() {
     );
 
     // Phục hồi: khung vùng có lại, mọi nút FRESH.
-    app.post([NoteMsg::Bad(false)], &mut host);
+    app.post(app.last_scope(), [NoteMsg::Bad(false)], &mut host);
     app.handle(redraw(), &mut host);
     assert!(app.last_error().is_none(), "{:?}", app.last_error());
     assert!(
@@ -3252,13 +3264,13 @@ fn area_bits_cover_the_minimal_bits_of_random_edits() {
                 }
                 7 => {
                     rows = other(&[2, 3, 5], rows, &mut rng);
-                    app.post([NoteMsg::Rows(rows)], &mut host);
+                    app.post(app.last_scope(), [NoteMsg::Rows(rows)], &mut host);
                     batches.push((Vec::new(), false));
                     "số dòng"
                 }
                 8 => {
                     width = other(&[120.0, 200.0, 280.0], width, &mut rng);
-                    app.post([NoteMsg::Width(width)], &mut host);
+                    app.post(app.last_scope(), [NoteMsg::Width(width)], &mut host);
                     batches.push((Vec::new(), false));
                     "bề rộng"
                 }
@@ -3315,7 +3327,7 @@ fn area_bits_cover_the_minimal_bits_of_random_edits() {
                     AREA_STALE
                 }
                 13 if rng.chance(50) => {
-                    app.post([NoteMsg::Noop], &mut host);
+                    app.post(app.last_scope(), [NoteMsg::Noop], &mut host);
                     batches.push((Vec::new(), true));
                     "noop"
                 }
@@ -3450,7 +3462,7 @@ fn virtual_app(total: usize) -> (UiApp<VirtualApp>, FakeHost) {
     app.handle(resized(Size::new(320.0, 240.0), 1.0), &mut host);
     // Khung đầu dự đoán theo chiều cao cửa sổ; khung dựng lại kế theo vùng nhìn thật của danh sách.
     app.handle(redraw(), &mut host);
-    app.post([VirtualMsg::Total(total)], &mut host);
+    app.post(app.last_scope(), [VirtualMsg::Total(total)], &mut host);
     app.handle(redraw(), &mut host);
     assert!(app.last_error().is_none(), "{:?}", app.last_error());
     (app, host)
@@ -3546,7 +3558,7 @@ fn a_frame_with_two_applies_ors_bits_and_counts_both() {
     app.handle(redraw(), &mut host);
     assert_eq!(dirty(&app), []);
 
-    app.post([VirtualMsg::Total(1_200)], &mut host);
+    app.post(app.last_scope(), [VirtualMsg::Total(1_200)], &mut host);
     let [press, _] = key_events(NamedKey::End);
     app.handle(press, &mut host);
     app.handle(redraw(), &mut host);
@@ -3631,7 +3643,7 @@ fn the_invalidation_oracle_holds_on_virtual_list_scenarios() {
                 6 => {
                     label = "số hàng";
                     let total = [0, 3, 200, 400, 401][rng.below(5)];
-                    app.post([VirtualMsg::Total(total)], &mut host);
+                    app.post(app.last_scope(), [VirtualMsg::Total(total)], &mut host);
                 }
                 _ => {
                     label = "cửa sổ";

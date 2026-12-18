@@ -35,7 +35,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use macon_ui::app::{UiApp, UiCx, UiError};
+use macon_ui::app::{EventScope, UiApp, UiCx, UiError};
 use macon_ui::components::Element;
 use macon_ui::engine::display_list::RectPrimitive;
 use macon_ui::engine::display_list::{ClipGroup, ClipShape, DisplayList, MAX_CLIP_DEPTH};
@@ -855,6 +855,8 @@ enum Backend {
     Direct {
         app: Box<UiApp<World>>,
         host: Box<FakeHost>,
+        /// Scope của lần `handle` gần nhất: `Run::post` thuộc sự kiện đó.
+        scope: Option<EventScope>,
     },
 }
 
@@ -880,6 +882,7 @@ impl Run {
             Backend::Direct {
                 app: Box::new(UiApp::new(world)),
                 host: Box::new(FakeHost::new()),
+                scope: None,
             }
         } else {
             Backend::Harness(Box::new(Harness::new(world, VIEWPORT)))
@@ -947,11 +950,11 @@ impl Run {
             Backend::Harness(h) => {
                 h.send(event);
             }
-            Backend::Direct { app, host } => {
+            Backend::Direct { app, host, scope } => {
                 if event == PlatformEvent::RedrawRequested {
                     host.take_redraw_request();
                 }
-                app.handle(event.clone(), host.as_mut());
+                *scope = Some(app.handle(event.clone(), host.as_mut()));
                 host.end_event(&event);
                 self.pending = true;
             }
@@ -959,13 +962,13 @@ impl Run {
     }
 
     fn drain(&mut self) {
-        if let Backend::Direct { app, host } = &mut self.backend {
+        if let Backend::Direct { app, host, scope } = &mut self.backend {
             for _ in 0..64 {
                 if !host.take_redraw_request() {
                     self.pending = false;
                     return;
                 }
-                app.handle(PlatformEvent::RedrawRequested, host.as_mut());
+                *scope = Some(app.handle(PlatformEvent::RedrawRequested, host.as_mut()));
                 host.end_event(&PlatformEvent::RedrawRequested);
             }
             panic!("app xin khung mãi");
@@ -986,8 +989,9 @@ impl Run {
             Backend::Harness(h) => {
                 h.post(messages);
             }
-            Backend::Direct { app, host } => {
-                app.post(messages, host.as_mut());
+            Backend::Direct { app, host, scope } => {
+                let scope = scope.expect("`Run::new` đã gửi `Resized`");
+                app.post(scope, messages, host.as_mut());
                 self.pending = true;
             }
         }

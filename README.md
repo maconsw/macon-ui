@@ -20,7 +20,7 @@ Developer Preview (workspace version `0.0.1`). Public items are documented as ex
 
 Platforms checked so far, and how far:
 
-- Linux and Windows: CI builds the workspace, runs clippy and runs the test suite on `ubuntu-latest` and `windows-latest`. Tests that need a GPU adapter or system fonts print `SKIPPED` and pass when none is found, unless `MACON_REQUIRE_GPU=1` is set.
+- Linux and Windows: CI builds the workspace, runs clippy and runs the test suite on `ubuntu-latest` and `windows-latest`. Tests that need a GPU adapter or system fonts print `SKIPPED` and pass when none is found, unless `MACON_REQUIRE_GPU=1` is set. Two exceptions: the clipboard tests on the engine's headless loop in `tests/clipboard.rs`, `copy_and_paste_go_through_the_real_engine_loop` and `handle_then_post_in_one_engine_event_share_one_answer`, fail when no system font is found, whatever `MACON_REQUIRE_GPU` says, so the suite needs system fonts to pass.
 - Linux with a software GPU: a CI job runs the suite on lavapipe with `MACON_REQUIRE_GPU=1`, including the offscreen rendering tests (`offscreen_*`), and fails if any test is skipped.
 - Real windows: the examples `hello`, `focus_demo`, `form` and `canvas_grid` open a window. CI only compiles them. No manual check on a real window is recorded in this repository, on any platform. Input method editors (Telex, Unikey, Japanese IME) were tested only with simulated events, not with a real IME.
 - macOS: **not** checked.
@@ -119,8 +119,8 @@ The crate is `crates/macon-ui`. Everything below is in the code at the current c
   - `tabs`: `TabBar`, tabs with status badges;
   - `modal`: `Modal`, an overlay that traps focus (confirmation dialog, command palette);
   - `canvas`: `Canvas`, an area the application paints itself; the painter runs only when one of its inputs changes, not every frame;
-  - `text_input`: `TextInput`, a single-line controlled text field with IME preedit;
-  - `text_area`: `TextArea`, a multi-line controlled text field with soft wrapping.
+  - `text_input`: `TextInput`, a single-line controlled text field with IME preedit, and copy, cut and paste (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Insert`, `Shift+Insert`, `Shift+Delete`);
+  - `text_area`: `TextArea`, a multi-line controlled text field with soft wrapping and the same clipboard keys.
 - **Layout** (`layouts`): a one-axis flex layout over `Length`, `Insets`, `Align` and `Justify`, with text measured through the `TextMeasure` trait.
 - **Themes and styles** (`themes`, `styles`): `Theme::light()` and `Theme::dark()`, with tokens for colour, radius, spacing, typography, controls and motion; WCAG contrast computation and an audit of text contrast in a display list.
 - **Interaction** (`dispatch`, `capture`, `shortcuts`, `text_edit`): hit-testing, hover, press, click and double click, pointer capture, focus with Tab and Shift+Tab, widgets that keep every key (with `Ctrl+Shift+F6` as the default way out), application shortcuts parsed from strings such as `"Ctrl+Shift+T"`, and a text editing core (`TextEditState`) that does not depend on layout, fonts or a GPU.
@@ -130,7 +130,7 @@ The crate is `crates/macon-ui`. Everything below is in the code at the current c
 
 The `testing` module is how the crate tests itself, and it is public:
 
-- `FakeHost` stands in for the window and the engine; `Harness` runs a whole application on it with virtual time (`click`, `press`, `type_text`, `scroll_at`, `advance`, ...), measuring text with `FixedAdvanceMeasure`, so no fonts and no GPU are needed.
+- `FakeHost` stands in for the window and the engine, with a clipboard in memory that follows the engine's rule (reading only during a key or mouse button event); `Harness` runs a whole application on it with virtual time (`click`, `press`, `type_text`, `scroll_at`, `advance`, `put_clipboard`, ...), measuring text with `FixedAdvanceMeasure`, so no fonts and no GPU are needed.
 - `dump_display_list` turns a frame into text, and `assert_golden` compares it with a file under `tests/golden/` (rewrite the files with `MACON_UI_UPDATE_GOLDEN=1`).
 - `audit_targets` and `audit_text_sizes` check minimum hit targets and text sizes.
 - `run_scripted` runs an application on the engine's real headless runtime with scripted input; it measures text with system fonts.
@@ -143,7 +143,9 @@ Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples): `hello`, `fo
 - `ScrollView` scrolls vertically only.
 - There is no checkbox, image element, or split or dock layout yet, even though the `components` and `layouts` module docs name some of them as goals.
 - The icon set is temporary; whether a glyph icon shows depends on the fonts of the machine.
-- Real windows and real input methods have not been checked by hand (see [Requirements](#requirements)).
+- Real windows and real input methods have not been checked by hand (see [Requirements](#requirements)). The clipboard has been tested with `FakeHost` and the engine's headless runtime, not with the clipboard of an operating system.
+- Cut deletes the selection only after reading the clipboard back in the same event and finding exactly the bytes it wrote, because the engine reports neither a write that the operating system refuses nor a write dropped while the window has no focus. The read-back confirms what the clipboard holds at the time of the read, not that this write succeeded: if the write is dropped while the clipboard already holds exactly the selected text, the cut still deletes, and the text is still in the clipboard. Any other answer turns the cut into a copy: if the operating system rewrites line breaks (for example `\n` to `\r\n`), cutting text with line breaks only copies it, and a host that does not answer clipboard reads never deletes on cut.
+- A custom `UiHost` must implement both clipboard methods and, as the engine does, answer an event's reads once, right after that event and before any other event. One event is one call of `UiApp::handle` together with the `UiApp::post` calls given the `EventScope` that this `handle` returned, as in one `App::event` of the engine; `post` never starts an event, and reads made while handling a `ClipboardText` (in `handle` or in a `post` after it) get no answer. A read made in a `post` whose scope is not the one of the latest `handle` of the same `UiApp` (an older scope, or a scope of another `UiApp`) is not waited for: the messages still run, but the app gets no answer for that read. Reading the clipboard from a `post` in an `App::event` that does not call `handle` is not supported, and keeping a scope for a later `App::event` breaks the contract in a way that `UiApp` cannot detect. In `Harness`, `Harness::post` runs after the host has closed the last event, so a read made there is outside any gesture and gets `Err(NotAllowed)`; to read in the same event as a key or a click, drive `UiApp` with `FakeHost` directly (`begin_event`, `handle`, `post`, `end_event`, then `take_clipboard_answer`). `UiApp` does not support hosts that answer late: an answer that comes after another event (input, timer, focus change, IME) is dropped, so the paste does not happen and the cut only copies. A host that never answers one read but answers later ones makes every later answer count as late, until the host changes. Changing the host (running again on a new engine) and `exit` forget the waiting read.
 - Open issues track the rest, for example a `ListView` row that draws nothing when the host returns an invalid text measurement for its main text ([#42](https://github.com/maconsw/macon-ui/issues/42)).
 
 ## Documentation

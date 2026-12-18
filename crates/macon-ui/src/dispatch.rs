@@ -253,7 +253,12 @@
 //! trỏ (`InputState::text_drag`). Cổng `UiApp::deliver_input` tính lại đích lúc giao bằng
 //! [`text_input_event`]: cùng vị từ phạm vi modal với canvas ([`canvas_in_scope`]), đích độc lập phải còn đang focus, ô không
 //! vô hiệu và có vùng; rồi `widgets::text_input::respond` áp lệnh soạn thảo. Chỉ một đường: không có chỗ nào khác sửa state
-//! soạn thảo theo sự kiện. Lần nhả phím tới ô bị nuốt.
+//! soạn thảo theo sự kiện. Lần nhả phím tới ô bị nuốt. Clipboard (U-CLIPBOARD) không thêm đường: trong sự kiện phím,
+//! `UiApp` ghi (cắt, chép) và xin đọc (dán, đọc xác nhận của cắt) trên host, và nhớ **đời** của ô cho đúng sự kiện đó. Câu
+//! trả lời (`ClipboardText`) phải là sự kiện **ngay sau** sự kiện phím; tới sau một sự kiện khác thì bị bỏ. Câu đúng hạn
+//! qua cổng lúc giao (đời đó còn sống, cửa sổ có focus), rồi qua [`text_input_event`] như văn bản độc lập (ô phải còn đang
+//! focus, không vô hiệu): dán là chữ đã chốt, còn lệnh xoá của lần cắt (khi đọc lại khớp chuỗi đã ghi) tới `respond` của ô
+//! lúc đó, không phải trong sự kiện phím.
 //!
 //! # Danh sách (`list`)
 //!

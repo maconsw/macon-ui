@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use macon_ui::app::{UiApp, UiCx};
+use macon_ui::app::{EventScope, UiApp, UiCx};
 use macon_ui::components::{Element, KeyCapture};
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PhysicalKey, PointerButton};
@@ -561,6 +561,8 @@ impl Model {
 struct Sut {
     ui: UiApp<App>,
     host: FakeHost,
+    /// Scope của lần `handle` gần nhất: `Step::Post` thuộc sự kiện đó.
+    scope: Option<EventScope>,
 }
 
 fn center(r: Rect) -> Point {
@@ -583,6 +585,7 @@ impl Sut {
             })
             .with_draw(false),
             host: FakeHost::new(),
+            scope: None,
         };
         sut.send(PlatformEvent::Resized {
             size: VIEWPORT,
@@ -593,7 +596,7 @@ impl Sut {
     }
 
     fn send(&mut self, event: PlatformEvent) {
-        self.ui.handle(event, &mut self.host);
+        self.scope = Some(self.ui.handle(event, &mut self.host));
     }
 
     fn key(&mut self, k: TestKey, state: ButtonState, repeat: bool, with_text: bool) {
@@ -643,7 +646,10 @@ impl Sut {
                 };
                 self.click_at(p);
             }
-            Step::Post(msg) => self.ui.post([msg], &mut self.host),
+            Step::Post(msg) => {
+                let scope = self.scope.expect("`Sut::new` đã gửi `Resized`");
+                self.ui.post(scope, [msg], &mut self.host);
+            }
             Step::Toggle(name) => {
                 let app = self.ui.app_mut();
                 match name {

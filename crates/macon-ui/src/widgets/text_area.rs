@@ -21,7 +21,8 @@
 //! muốn** (lần ↑/↓ đầu lấy hoành độ hiện tại; qua dòng ngắn rồi dòng dài vẫn về cột cũ; mọi lệnh khác xoá nó); ↑ trên
 //! dòng đầu về đầu chuỗi, ↓ trên dòng cuối về cuối chuỗi. Home/End: đầu/cuối dòng hiển thị; Ctrl+Home/End: đầu/cuối chuỗi;
 //! PageUp/PageDown: dời số dòng của vùng nhìn. Shift giữ điểm neo (chọn xuyên dòng). Phím khác theo
-//! [`command_for_key`]. Esc và Tab không bị giữ. Cắt/chép/dán, hoàn tác, nhấp đúp/ba chưa có.
+//! [`command_for_key`]. Esc và Tab không bị giữ. Chép, cắt, dán như `TextInput` (mục "Clipboard" của
+//! [`crate::widgets::text_input`]); dán giữ ngắt dòng theo quy tắc nhiều dòng và `max_bytes`. Hoàn tác, nhấp đúp/ba chưa có.
 //!
 //! # Khung đã vẽ: nguồn duy nhất
 //!
@@ -76,12 +77,12 @@ use crate::layout_types::intersect;
 use crate::layouts::{LayoutNode, Length, line_height, snap_to_pixel};
 use crate::painter::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
 use crate::runtime::UiRuntime;
-use crate::text_edit::{EditCommand, TextEditState, command_for_key};
+use crate::text_edit::{EditCommand, TextEditState, clipboard_key, command_for_key};
 use crate::widget_state::RevealKey;
 use crate::widgets::text_input::{
-    CaretMetrics, CaretStops, FrameInput, Response, Splice, TextEvent, caret_width, edit_splice,
-    grapheme_boundaries, ime_area_of, ime_bounds, map_through, nearest, nearest_by, push_splice,
-    unmap_through,
+    CaretMetrics, CaretStops, FrameInput, Response, Splice, TextEvent, caret_width,
+    clipboard_request, edit_splice, grapheme_boundaries, ime_area_of, ime_bounds, map_through,
+    nearest, nearest_by, push_splice, unmap_through,
 };
 
 pub use crate::components::kinds::text_area::{
@@ -1218,11 +1219,7 @@ pub(crate) fn respond<Msg: Clone>(
     drag: &mut Option<WidgetId>,
     event: TextEvent,
 ) -> Response<Msg> {
-    let nothing = || Response {
-        messages: Vec::new(),
-        repaint: false,
-        edited: false,
-    };
+    let nothing = Response::nothing;
     let Some(state) = runtime.state(id) else {
         return nothing();
     };
@@ -1290,10 +1287,19 @@ pub(crate) fn respond<Msg: Clone>(
                         None => return nothing(),
                     }
                 }
-                key => (command_for_key(&key, modifiers), Placement::Plain),
+                key => {
+                    if let Some(action) = clipboard_key(&key, modifiers) {
+                        return Response::clipboard(clipboard_request(&edit, action));
+                    }
+                    (command_for_key(&key, modifiers), Placement::Plain)
+                }
             }
         }
         TextEvent::Commit(text) => (Some(EditCommand::Insert(text)), Placement::Plain),
+        TextEvent::CutAccepted => (
+            (!edit.selection().is_empty()).then_some(EditCommand::Delete),
+            Placement::Plain,
+        ),
         TextEvent::Preedit(preedit) => (Some(EditCommand::SetPreedit(preedit)), Placement::Plain),
         TextEvent::ImeEnded => (Some(EditCommand::ClearPreedit), Placement::Plain),
         TextEvent::Press { at, extend } => {
@@ -1362,6 +1368,7 @@ pub(crate) fn respond<Msg: Clone>(
             .collect(),
         repaint,
         edited: outcome.text_changed || outcome.caret_moved || outcome.preedit_changed,
+        clipboard: None,
     }
 }
 

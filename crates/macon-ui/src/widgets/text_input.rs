@@ -30,6 +30,32 @@
 //!   xem `examples/form.rs`, chờ kiểm tay).
 //! - Nhấn nút chính đặt con trỏ tại điểm nhấn (Shift: mở rộng vùng chọn), kéo khi còn giữ nút thì chọn.
 //!
+//! # Clipboard
+//!
+//! `Ctrl+C`/`Ctrl+Insert` chép, `Ctrl+X`/`Shift+Delete` cắt, `Ctrl+V`/`Shift+Insert` dán (đúng các phím bổ trợ đó; Alt
+//! hay phím logo thì không). Phím tới ô theo đúng đường của phím gõ; ô trả yêu cầu, `UiApp` làm nó trên host
+//! (`UiHost::set_clipboard_text`, `UiHost::request_clipboard_text`). Luật (`changes/U-CLIPBOARD.md`):
+//!
+//! - chép, cắt khi vùng chọn rỗng, và cả ba phím khi IME đang soạn (có preedit): không làm gì;
+//! - cắt: `UiApp` ghi vùng chọn rồi xin đọc lại trong cùng sự kiện; vùng chọn chỉ bị xoá khi câu trả lời là `Ok` và khớp
+//!   **từng byte** với chuỗi đã ghi, đúng đời ô đã cắt vẫn qua cổng lúc giao (dưới đây) và vùng chọn chưa đổi. Engine không báo lỗi ghi
+//!   của hệ điều hành và bỏ lệnh ghi khi cửa sổ không focus mà vẫn `Ok`; đọc lại là cách xác nhận duy nhất, và nó xác nhận
+//!   nội dung clipboard tại lúc đọc (lệnh ghi bị bỏ khi clipboard vốn chứa đúng chuỗi đó thì vẫn xoá, không mất chữ). Mọi trường
+//!   hợp khác (ghi bị từ chối, đọc lỗi, đọc thấy chuỗi khác, kể cả khi hệ điều hành chuẩn hoá xuống dòng) thì cắt chỉ là
+//!   chép, không mất chữ. Host không trả lời lần đọc, hay trả lời muộn (dưới đây), thì cắt không xoá. Xoá qua đường của
+//!   phím Delete nên `on_change` phát như thường;
+//! - câu trả lời (`PlatformEvent::ClipboardText`) chỉ được dùng khi tới **ngay sau** sự kiện phím đã xin, như engine; tới
+//!   sau một sự kiện khác (gõ, IME, đổi focus, cửa sổ mất focus, hẹn giờ...) thì bị bỏ: không dán, cắt không xoá. `UiApp::post`
+//!   với scope mà `handle` trả thuộc cùng sự kiện đó, không phải sự kiện khác; `post` với scope cũ không xin được. `UiApp` không hỗ trợ host trả lời muộn
+//!   (`UiHost::request_clipboard_text`);
+//! - dán: `UiApp` nhớ **đời** của ô (id và thế hệ); câu trả lời đúng hạn tới ô đã xin **như chữ đã chốt**, chỉ khi đúng
+//!   đời đó còn sống (ô bị gỡ rồi thêm lại, hay bị đặt lại, cùng id là ô khác: không nhận), qua cùng cổng với văn bản độc
+//!   lập (IME chốt chữ), nên bộ lọc một dòng, `max_len` và `on_change` là của đường gõ. Ô phải vẫn đang focus, không vô
+//!   hiệu, có vùng, trong phạm vi modal, và cửa sổ có focus lúc câu trả lời tới; không thì không nhận gì. Câu trả lời lỗi
+//!   (`NotText`, `NotAllowed`...) không đổi gì. Câu trả lời của ô không tới `Ui::on_platform_event`, trừ khi app cũng đã
+//!   xin trong cùng sự kiện (`UiCx::request_clipboard_text`);
+//! - không nội dung clipboard nào được in hay log.
+//!
 //! # Đo và vẽ
 //!
 //! Vị trí con trỏ trên màn hình là một **bảng** (`CaretStops`): hoành độ tại mọi ranh giới grapheme của chữ đã vẽ,
@@ -85,7 +111,9 @@ use crate::layout_types::intersect;
 use crate::layouts::{LayoutNode, Length, TextMeasure, line_height, snap_to_pixel};
 use crate::painter::{NodeCtx, Painter, corner_radius, has_area, scale_alpha};
 use crate::runtime::UiRuntime;
-use crate::text_edit::{EditCommand, Preedit, TextEditState, command_for_key};
+use crate::text_edit::{
+    ClipboardKey, EditCommand, Preedit, TextEditState, clipboard_key, command_for_key,
+};
 use crate::themes::Theme;
 
 pub use crate::components::kinds::text_input::TextInput;
@@ -1118,6 +1146,51 @@ pub(crate) enum TextEvent {
     Press { at: Point, extend: bool },
     /// Kéo (rê khi ô đang giữ pointer capture).
     Drag { at: Point },
+    /// Lần đọc lại đã xác nhận chuỗi của một lần cắt ([`ClipboardRequest::Cut`]) có trong clipboard: xoá vùng chọn. Chỉ
+    /// `UiApp::confirm_cut` tạo nó, khi câu trả lời khớp và vùng chọn chưa đổi.
+    CutAccepted,
+}
+
+/// Việc clipboard mà một phím của ô xin `UiApp` làm trên host (`UiApp::respond_text`). `Debug` chỉ in độ dài của chuỗi,
+/// không in nội dung (luật L4 của `changes/U-CLIPBOARD.md`).
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum ClipboardRequest {
+    /// Ghi chuỗi (vùng chọn) vào clipboard.
+    Copy(String),
+    /// Ghi chuỗi (vùng chọn) vào clipboard, rồi xoá vùng chọn **chỉ khi** đọc lại thấy đúng chuỗi đó
+    /// ([`TextEvent::CutAccepted`]).
+    Cut(String),
+    /// Xin đọc clipboard cho ô này; câu trả lời tới ô như chữ đã chốt ([`TextEvent::Commit`]).
+    Paste,
+}
+
+impl std::fmt::Debug for ClipboardRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Copy(text) => f.debug_struct("Copy").field("bytes", &text.len()).finish(),
+            Self::Cut(text) => f.debug_struct("Cut").field("bytes", &text.len()).finish(),
+            Self::Paste => f.write_str("Paste"),
+        }
+    }
+}
+
+/// Yêu cầu clipboard của phím `key` trên ô đang ở trạng thái `edit`, theo quy tắc chung của `TextInput` và `TextArea`:
+/// đang có preedit thì không gì (dán là chèn, mà chèn huỷ preedit; chép, cắt bị bỏ cùng quy tắc); chép, cắt khi vùng chọn
+/// rỗng thì không gì. Chỉ cấp phát khi có việc (chuỗi của vùng chọn).
+pub(crate) fn clipboard_request(
+    edit: &TextEditState,
+    key: ClipboardKey,
+) -> Option<ClipboardRequest> {
+    if edit.preedit().is_some() {
+        return None;
+    }
+    let selected = edit.selected_text();
+    match key {
+        ClipboardKey::Paste => Some(ClipboardRequest::Paste),
+        _ if selected.is_empty() => None,
+        ClipboardKey::Copy => Some(ClipboardRequest::Copy(selected.to_owned())),
+        ClipboardKey::Cut => Some(ClipboardRequest::Cut(selected.to_owned())),
+    }
 }
 
 /// Kết quả của [`respond`].
@@ -1129,14 +1202,25 @@ pub(crate) struct Response<Msg> {
     pub(crate) repaint: bool,
     /// Chuỗi, con trỏ hay preedit đã đổi: nhấp nháy bắt đầu lại ở pha "hiện".
     pub(crate) edited: bool,
+    /// Việc clipboard của phím (chép, cắt, dán), `UiApp` làm trên host.
+    pub(crate) clipboard: Option<ClipboardRequest>,
 }
 
 impl<Msg> Response<Msg> {
-    fn nothing() -> Self {
+    pub(crate) fn nothing() -> Self {
         Self {
             messages: Vec::new(),
             repaint: false,
             edited: false,
+            clipboard: None,
+        }
+    }
+
+    /// Chỉ một việc clipboard (không đổi state của ô).
+    pub(crate) fn clipboard(request: Option<ClipboardRequest>) -> Self {
+        Self {
+            clipboard: request,
+            ..Self::nothing()
         }
     }
 
@@ -1197,9 +1281,15 @@ pub(crate) fn respond<Msg: Clone>(
                     Response::message(spec.on_cancel.as_ref())
                 };
             }
-            _ => command_for_key(&key, modifiers),
+            _ => {
+                if let Some(action) = clipboard_key(&key, modifiers) {
+                    return Response::clipboard(clipboard_request(&edit, action));
+                }
+                command_for_key(&key, modifiers)
+            }
         },
         TextEvent::Commit(text) => Some(EditCommand::Insert(text)),
+        TextEvent::CutAccepted => (!edit.selection().is_empty()).then_some(EditCommand::Delete),
         TextEvent::Preedit(preedit) => Some(EditCommand::SetPreedit(preedit)),
         TextEvent::ImeEnded => Some(EditCommand::ClearPreedit),
         TextEvent::Press { at, extend } => {
@@ -1237,6 +1327,7 @@ pub(crate) fn respond<Msg: Clone>(
             .collect(),
         repaint,
         edited: outcome.text_changed || outcome.caret_moved || outcome.preedit_changed,
+        clipboard: None,
     }
 }
 
@@ -2252,4 +2343,19 @@ mod tests {
     }
 
     impl<T> Pipe for T {}
+
+    /// Luật L4 của U-CLIPBOARD: `Debug` của yêu cầu clipboard (và của `Response` chứa nó) không in nội dung.
+    #[test]
+    fn clipboard_requests_never_print_their_text() {
+        let secret = "mật-khẩu-123";
+        for request in [
+            ClipboardRequest::Copy(secret.to_owned()),
+            ClipboardRequest::Cut(secret.to_owned()),
+        ] {
+            let shown = format!("{request:?}");
+            assert!(!shown.contains(secret), "{shown}");
+            assert!(shown.contains(&secret.len().to_string()), "{shown}");
+        }
+        assert_eq!(format!("{:?}", ClipboardRequest::Paste), "Paste");
+    }
 }

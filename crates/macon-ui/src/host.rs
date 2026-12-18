@@ -1,4 +1,4 @@
-//! Cổng ra môi trường chạy: [`UiHost`] (đo chữ, hẹn giờ, vẽ, con trỏ, IME) cùng hai trait đo chữ nó cần
+//! Cổng ra môi trường chạy: [`UiHost`] (đo chữ, hẹn giờ, vẽ, con trỏ, IME, clipboard) cùng hai trait đo chữ nó cần
 //! ([`TextMeasure`], [`CaretMetrics`]), và cài đặt cho `Context`, `TextSystem` của engine. Module lá: chỉ phụ thuộc engine.
 //!
 //! Đường dẫn công khai giữ ở nơi re-export: `macon_ui::app::UiHost`, `macon_ui::layouts::TextMeasure`,
@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use crate::engine::Error;
+use crate::engine::clipboard::ClipboardError;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Rect, Size};
 use crate::engine::input::CursorIcon;
@@ -89,6 +90,37 @@ pub trait UiHost {
     fn caret_metrics(&mut self) -> Option<&mut dyn CaretMetrics> {
         None
     }
+    /// Ghi `text` vào clipboard (`Context::set_clipboard_text` của engine). Mặc định `Err(ClipboardError::Unavailable)`:
+    /// host không có clipboard, nên `Ctrl+X` của ô nhập không xoá gì.
+    ///
+    /// `Ok` chỉ nghĩa là host **nhận** lệnh. `Context` của engine được ghim áp lệnh sau sự kiện, bỏ nó mà vẫn trả `Ok` khi
+    /// cửa sổ không focus, và không báo lỗi ghi của hệ điều hành. Vì vậy `Ctrl+X` không xoá vùng chọn khi nhận `Ok`: `UiApp`
+    /// xin đọc lại ([`UiHost::request_clipboard_text`]) **trong cùng sự kiện** và chỉ xoá khi câu trả lời khớp từng byte với
+    /// chuỗi đã ghi. Host tự cài phải cài **cả hai** phương thức như `Context`: lệnh ghi được áp trước lệnh đọc của cùng sự
+    /// kiện. Đọc lại xác nhận nội dung clipboard **tại lúc đọc**, không xác nhận chính lần ghi: khớp nghĩa là clipboard đang
+    /// chứa đúng chuỗi đã ghi (do lần ghi này, hay vì nó vốn đã chứa chuỗi đó khi lần ghi bị bỏ), nên xoá không mất chữ. Host
+    /// ghi được mà không bao giờ trả lời lần đọc thì cắt không bao giờ xoá (chỉ là chép). Lỗi đồng bộ duy nhất của `Context`: `TooLarge` (quá `MAX_CLIPBOARD_TEXT_BYTES`). Cài đặt
+    /// không được log `text`.
+    fn set_clipboard_text(&mut self, text: String) -> Result<(), ClipboardError> {
+        let _ = text;
+        Err(ClipboardError::Unavailable)
+    }
+    /// Xin đọc clipboard (`Context::request_clipboard_text` của engine): câu trả lời tới bằng
+    /// `PlatformEvent::ClipboardText` ngay sau sự kiện hiện tại. Mặc định không làm gì (không có câu trả lời): ô nhập không
+    /// dán được, và cắt không bao giờ xoá.
+    ///
+    /// Hợp đồng mà `UiApp` dựa vào (câu trả lời không mang mã yêu cầu), như `Context`: mỗi sự kiện có xin nhận **đúng một**
+    /// câu trả lời dù xin nhiều lần, và câu đó tới **ngay sau** sự kiện đã xin, trước mọi sự kiện đầu vào, hẹn giờ, đổi focus
+    /// hay IME kế tiếp; xin trong lúc xử lý `ClipboardText` thì bị bỏ, không trả lời. Một sự kiện là một lời gọi
+    /// `UiApp::handle` cùng các `UiApp::post` với `EventScope` mà `handle` đó trả: với `Context` là một `App::event` (`App`
+    /// tự cài quanh `UiApp` gọi `handle` rồi `post` trong cùng `App::event`; engine gộp các lần xin của nó). Lần xin trong
+    /// `post` với scope cũ vẫn tới host nhưng `UiApp` không chờ câu trả lời của nó. Câu trả lời được tính
+    /// sau mọi lệnh của sự kiện (lệnh ghi của `handle` và của `post` áp trước lệnh đọc). Câu trả lời tới **sau** một sự kiện
+    /// khác là muộn: `UiApp` bỏ nó (không dán, cắt không xoá, không tới app); `UiApp` không hỗ trợ host trả lời muộn.
+    /// `UiApp` coi các câu muộn còn nợ (của lần xin đã hết hạn mà chưa có câu) là tới trước, theo thứ tự xin; host **bỏ qua**
+    /// một lần xin (không bao giờ trả lời nó) mà vẫn trả lời các lần sau thì mọi câu sau bị coi là muộn và bị bỏ, tới khi
+    /// đổi host (an toàn: không mất chữ).
+    fn request_clipboard_text(&mut self) {}
 }
 
 impl UiHost for Context<'_> {
@@ -127,6 +159,12 @@ impl UiHost for Context<'_> {
     }
     fn text_generation(&self) -> u64 {
         Context::text_generation(self)
+    }
+    fn set_clipboard_text(&mut self, text: String) -> Result<(), ClipboardError> {
+        Context::set_clipboard_text(self, text)
+    }
+    fn request_clipboard_text(&mut self) {
+        Context::request_clipboard_text(self);
     }
 }
 

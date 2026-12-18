@@ -341,10 +341,10 @@ impl Ui for ImeApp {
 fn ime_area_is_only_forwarded_when_it_changes() {
     let mut app = UiApp::new(ImeApp);
     let mut host = CountingHost::default();
-    app.handle(PlatformEvent::RedrawRequested, &mut host);
+    let scope = app.handle(PlatformEvent::RedrawRequested, &mut host);
     assert_eq!(host.ime_calls, 0);
     for _ in 0..3 {
-        app.post([()], &mut host);
+        app.post(scope, [()], &mut host);
     }
     assert_eq!(host.ime_calls, 1, "cùng vùng thì không gọi lại");
 }

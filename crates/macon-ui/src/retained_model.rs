@@ -706,8 +706,10 @@ impl Pair {
     }
 
     fn post(&mut self, msg: AppMsg, ctx: &str) {
-        self.new.post([msg.clone()], &mut self.new_host);
-        self.old.post([msg], &mut self.old_host);
+        self.new
+            .post(self.new.last_scope(), [msg.clone()], &mut self.new_host);
+        self.old
+            .post(self.old.last_scope(), [msg], &mut self.old_host);
         self.compare(ctx);
     }
 
@@ -962,7 +964,11 @@ fn assert_untouched(app: &UiApp<SpecApp>, before: &Snapshot) {
 fn duplicate_key_fails_before_anything_changes() {
     let (mut app, mut host) = primed();
     let before = snapshot(&app);
-    app.post([AppMsg::Set(with_duplicate(changed()))], &mut host);
+    app.post(
+        app.last_scope(),
+        [AppMsg::Set(with_duplicate(changed()))],
+        &mut host,
+    );
     app.handle(redraw(), &mut host);
     assert!(
         matches!(app.last_error(), Some(UiError::Reconcile(_))),
@@ -983,7 +989,7 @@ fn invalid_viewport_fails_before_reconcile_is_applied() {
         let (mut app, mut host) = primed();
         let before = snapshot(&app);
         // Cây mới hợp lệ và sẽ gỡ, đặt lại, thêm widget nếu được áp; viewport hỏng thì không được áp gì.
-        app.post([AppMsg::Set(changed())], &mut host);
+        app.post(app.last_scope(), [AppMsg::Set(changed())], &mut host);
         app.handle(resized(size.width, size.height), &mut host);
         app.handle(redraw(), &mut host);
         assert!(
@@ -1002,7 +1008,11 @@ fn invalid_viewport_fails_before_reconcile_is_applied() {
 fn reconcile_error_wins_over_layout_error_and_changes_nothing() {
     let (mut app, mut host) = primed();
     let before = snapshot(&app);
-    app.post([AppMsg::Set(with_duplicate(changed()))], &mut host);
+    app.post(
+        app.last_scope(),
+        [AppMsg::Set(with_duplicate(changed()))],
+        &mut host,
+    );
     app.handle(resized(f32::NAN, 60.0), &mut host);
     app.handle(redraw(), &mut host);
     assert!(
@@ -1076,7 +1086,7 @@ fn frame_stats_count_view_rebuild_and_node_allocations() {
     assert_eq!(app.frame_stats(), UiFrameStats::default());
     // Dựng lại với cây không đổi: không cấp nút nào.
     for _ in 0..3 {
-        app.post([AppMsg::Press], &mut host);
+        app.post(app.last_scope(), [AppMsg::Press], &mut host);
         app.handle(redraw(), &mut host);
         let same = app.frame_stats();
         assert_eq!(
@@ -1091,7 +1101,7 @@ fn frame_stats_count_view_rebuild_and_node_allocations() {
     }
     // Đổi cây: gỡ nút 0 và nút 0 trong ScrollView, đặt lại ScrollView (thành Panel, giữ khoá 2) và con của nó, thêm nút 3:
     // cấp = 2 (đặt lại) + 1 (thêm).
-    app.post([AppMsg::Set(changed())], &mut host);
+    app.post(app.last_scope(), [AppMsg::Set(changed())], &mut host);
     app.handle(redraw(), &mut host);
     let churn = app.frame_stats();
     assert_eq!(

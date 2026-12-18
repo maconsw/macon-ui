@@ -529,7 +529,7 @@ impl TextEditState {
 /// |---|---|
 /// | `Backspace` / `Ctrl+Backspace` | `Backspace` / `DeleteWordBackward` |
 /// | `Delete` / `Ctrl+Delete` | `Delete` / `DeleteWordForward` |
-/// | `Shift+Delete` | `None` (dành cho "cắt" của clipboard) |
+/// | `Shift+Delete` | `None` (cắt của clipboard: `TextInput` và `TextArea` xử lý trước bảng này) |
 /// | `←` `→` | `Move { Left, Right }` |
 /// | `Ctrl+←` `Ctrl+→` | `Move { WordLeft, WordRight }` |
 /// | `Home` `End` (kể cả kèm Ctrl) | `Move { Home, End }` |
@@ -538,7 +538,8 @@ impl TextEditState {
 ///
 /// Chữ gõ thường (không Ctrl) không phải lệnh: nó tới qua sự kiện nhập văn bản và được chèn bằng
 /// [`EditCommand::Insert`]. `Ctrl+Shift+A`, các `Ctrl+chữ` khác, mũi tên lên/xuống, `Enter`, `Tab`, `Escape`, phím chức
-/// năng và [`Key::Unidentified`] đều cho `None`.
+/// năng và [`Key::Unidentified`] đều cho `None`. Chép, cắt, dán (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Insert`,
+/// `Shift+Insert`, `Shift+Delete`) không phải lệnh của lõi (cần host): `TextInput` và `TextArea` xử lý chúng.
 pub fn command_for_key(key: &Key, modifiers: Modifiers) -> Option<EditCommand> {
     if modifiers.alt || modifiers.logo {
         return None;
@@ -578,6 +579,44 @@ pub fn command_for_key(key: &Key, modifiers: Modifiers) -> Option<EditCommand> {
         Key::Character(c) if ctrl && !shift && c.eq_ignore_ascii_case("a") => {
             Some(EditCommand::SelectAll)
         }
+        _ => None,
+    }
+}
+
+/// Việc clipboard của một phím trong ô nhập ([`clipboard_key`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ClipboardKey {
+    /// Chép vùng chọn.
+    Copy,
+    /// Cắt vùng chọn.
+    Cut,
+    /// Dán.
+    Paste,
+}
+
+/// Phím clipboard theo quy ước Windows; `None` nếu `key` không phải phím clipboard. Phím bổ trợ phải đúng như bảng (Alt
+/// hay phím logo thì `None`, như [`command_for_key`]); chữ không phân biệt hoa thường, như `Ctrl+A`.
+///
+/// | Phím | Việc |
+/// |---|---|
+/// | `Ctrl+C`, `Ctrl+Insert` | [`ClipboardKey::Copy`] |
+/// | `Ctrl+X`, `Shift+Delete` | [`ClipboardKey::Cut`] |
+/// | `Ctrl+V`, `Shift+Insert` | [`ClipboardKey::Paste`] |
+///
+/// Không chồng với [`command_for_key`]: cả sáu hợp phím cho `None` ở đó.
+pub(crate) fn clipboard_key(key: &Key, modifiers: Modifiers) -> Option<ClipboardKey> {
+    if modifiers.alt || modifiers.logo {
+        return None;
+    }
+    match (key, modifiers.ctrl, modifiers.shift) {
+        (Key::Character(c), true, false) if c.eq_ignore_ascii_case("c") => Some(ClipboardKey::Copy),
+        (Key::Character(c), true, false) if c.eq_ignore_ascii_case("x") => Some(ClipboardKey::Cut),
+        (Key::Character(c), true, false) if c.eq_ignore_ascii_case("v") => {
+            Some(ClipboardKey::Paste)
+        }
+        (Key::Named(NamedKey::Insert), true, false) => Some(ClipboardKey::Copy),
+        (Key::Named(NamedKey::Delete), false, true) => Some(ClipboardKey::Cut),
+        (Key::Named(NamedKey::Insert), false, true) => Some(ClipboardKey::Paste),
         _ => None,
     }
 }
@@ -1283,5 +1322,54 @@ mod tests {
         assert_eq!(paragraph_at(t, 4), 4..6);
         assert_eq!(paragraph_at(t, 99), 4..6);
         assert_eq!(paragraph_at("", 0), 0..0);
+    }
+
+    // Không dựng `Modifiers` bằng literal (struct có thể mở rộng ở engine).
+    #[allow(clippy::field_reassign_with_default)]
+    fn mods(ctrl: bool, shift: bool, alt: bool, logo: bool) -> Modifiers {
+        let mut m = Modifiers::default();
+        m.ctrl = ctrl;
+        m.shift = shift;
+        m.alt = alt;
+        m.logo = logo;
+        m
+    }
+
+    /// Sáu hợp phím của clipboard theo quy ước Windows; chữ không phân biệt hoa thường; phím bổ trợ phải đúng.
+    #[test]
+    fn clipboard_keys_follow_the_windows_convention() {
+        let ch = |c: &str| Key::Character(c.into());
+        let named = Key::Named;
+        let ctrl = mods(true, false, false, false);
+        let shift = mods(false, true, false, false);
+        for (key, m, want) in [
+            (ch("c"), ctrl, ClipboardKey::Copy),
+            (ch("C"), ctrl, ClipboardKey::Copy),
+            (named(NamedKey::Insert), ctrl, ClipboardKey::Copy),
+            (ch("x"), ctrl, ClipboardKey::Cut),
+            (ch("X"), ctrl, ClipboardKey::Cut),
+            (named(NamedKey::Delete), shift, ClipboardKey::Cut),
+            (ch("v"), ctrl, ClipboardKey::Paste),
+            (ch("V"), ctrl, ClipboardKey::Paste),
+            (named(NamedKey::Insert), shift, ClipboardKey::Paste),
+        ] {
+            assert_eq!(clipboard_key(&key, m), Some(want), "{key:?} {m:?}");
+            // Lệnh soạn thảo của cùng phím vẫn là `None`: hai bảng không chồng nhau.
+            assert_eq!(command_for_key(&key, m), None, "{key:?} {m:?}");
+        }
+        for (key, m) in [
+            (ch("v"), mods(true, true, false, false)),
+            (ch("c"), mods(true, false, true, false)),
+            (ch("c"), mods(true, false, false, true)),
+            (ch("c"), mods(false, false, false, false)),
+            (ch("a"), ctrl),
+            (named(NamedKey::Insert), mods(false, false, false, false)),
+            (named(NamedKey::Insert), mods(true, true, false, false)),
+            (named(NamedKey::Delete), mods(true, true, false, false)),
+            (named(NamedKey::Delete), mods(false, true, true, false)),
+            (named(NamedKey::Delete), ctrl),
+        ] {
+            assert_eq!(clipboard_key(&key, m), None, "{key:?} {m:?}");
+        }
     }
 }
