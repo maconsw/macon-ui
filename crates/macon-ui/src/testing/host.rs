@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use crate::app::UiHost;
 use crate::engine::Error;
+use crate::engine::clipboard::ClipboardError;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Rect, Size};
 use crate::engine::input::CursorIcon;
@@ -185,6 +186,31 @@ impl FakeHost {
     /// Experimental: Số hẹn giờ đang chờ.
     pub fn pending_timers(&self) -> usize {
         self.scheduler.len()
+    }
+
+    /// Experimental: Mô phỏng đầu một sự kiện của engine (cổng cử chỉ và focus cửa sổ của clipboard).
+    pub fn begin_event(&mut self, event: &PlatformEvent) {
+        let _ = event;
+    }
+
+    /// Experimental: Câu trả lời đang chờ của lần xin đọc clipboard trong sự kiện vừa xong.
+    pub fn take_clipboard_answer(&mut self) -> Option<Result<String, ClipboardError>> {
+        None
+    }
+
+    /// Experimental: Nội dung clipboard trong bộ nhớ.
+    pub fn clipboard(&self) -> Option<&str> {
+        None
+    }
+
+    /// Experimental: Đặt nội dung clipboard như một chương trình khác vừa chép.
+    pub fn put_clipboard(&mut self, text: impl Into<String>) {
+        let _ = text.into();
+    }
+
+    /// Experimental: Bật/tắt clipboard của host.
+    pub fn set_clipboard_available(&mut self, available: bool) {
+        let _ = available;
     }
 
     fn after(&mut self, delay: Duration, redraw: bool) -> Result<TimerId, Error> {

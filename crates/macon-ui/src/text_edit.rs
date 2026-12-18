@@ -582,6 +582,23 @@ pub fn command_for_key(key: &Key, modifiers: Modifiers) -> Option<EditCommand> {
     }
 }
 
+/// Việc clipboard của một phím trong ô nhập ([`clipboard_key`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ClipboardKey {
+    /// Chép vùng chọn.
+    Copy,
+    /// Cắt vùng chọn.
+    Cut,
+    /// Dán.
+    Paste,
+}
+
+/// Phím clipboard theo quy ước Windows; `None` nếu `key` không phải phím clipboard.
+pub(crate) fn clipboard_key(key: &Key, modifiers: Modifiers) -> Option<ClipboardKey> {
+    let _ = (key, modifiers);
+    None
+}
+
 #[cfg(test)]
 thread_local! {
     /// Số lượt quét tìm ký tự bị loại ([`has_line_breaks`]) của luồng test này: kiểm chi phí của đường đồng bộ giá trị.

@@ -1,4 +1,4 @@
-//! Cổng ra môi trường chạy: [`UiHost`] (đo chữ, hẹn giờ, vẽ, con trỏ, IME) cùng hai trait đo chữ nó cần
+//! Cổng ra môi trường chạy: [`UiHost`] (đo chữ, hẹn giờ, vẽ, con trỏ, IME, clipboard) cùng hai trait đo chữ nó cần
 //! ([`TextMeasure`], [`CaretMetrics`]), và cài đặt cho `Context`, `TextSystem` của engine. Module lá: chỉ phụ thuộc engine.
 //!
 //! Đường dẫn công khai giữ ở nơi re-export: `macon_ui::app::UiHost`, `macon_ui::layouts::TextMeasure`,
@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use crate::engine::Error;
+use crate::engine::clipboard::ClipboardError;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Rect, Size};
 use crate::engine::input::CursorIcon;
@@ -89,6 +90,20 @@ pub trait UiHost {
     fn caret_metrics(&mut self) -> Option<&mut dyn CaretMetrics> {
         None
     }
+    /// Ghi `text` vào clipboard (`Context::set_clipboard_text` của engine). Mặc định `Err(ClipboardError::Unavailable)`:
+    /// host không có clipboard, nên `Ctrl+X` của ô nhập không xoá gì.
+    ///
+    /// `Ok` chỉ nghĩa là host **nhận** lệnh. `Context` của engine được ghim áp lệnh sau sự kiện, bỏ nó mà vẫn trả `Ok` khi
+    /// cửa sổ không focus, và không báo lỗi ghi của hệ điều hành; cắt trong hai trường hợp đó xoá chữ khỏi ô mà clipboard
+    /// không có nó (mất mát không ngăn được từ phía UI). Lỗi đồng bộ duy nhất của `Context`: `TooLarge` (quá
+    /// `MAX_CLIPBOARD_TEXT_BYTES`). Cài đặt không được log `text`.
+    fn set_clipboard_text(&mut self, text: String) -> Result<(), ClipboardError> {
+        let _ = text;
+        Err(ClipboardError::Unavailable)
+    }
+    /// Xin đọc clipboard (`Context::request_clipboard_text` của engine): câu trả lời tới bằng
+    /// `PlatformEvent::ClipboardText` ngay sau sự kiện hiện tại. Mặc định không làm gì (không có câu trả lời).
+    fn request_clipboard_text(&mut self) {}
 }
 
 impl UiHost for Context<'_> {

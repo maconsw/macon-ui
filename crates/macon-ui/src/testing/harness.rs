@@ -213,6 +213,18 @@ where
         })
     }
 
+    /// Experimental: Đặt nội dung clipboard của host giả ([`FakeHost::put_clipboard`]).
+    pub fn put_clipboard(&mut self, text: &str) -> &mut Self {
+        self.host.put_clipboard(text);
+        self
+    }
+
+    /// Experimental: Bật/tắt clipboard của host giả ([`FakeHost::set_clipboard_available`]).
+    pub fn set_clipboard_available(&mut self, available: bool) -> &mut Self {
+        self.host.set_clipboard_available(available);
+        self
+    }
+
     /// Experimental: Cửa sổ nhận hoặc mất focus.
     pub fn window_focus(&mut self, yes: bool) -> &mut Self {
         self.send(PlatformEvent::FocusChanged(yes))

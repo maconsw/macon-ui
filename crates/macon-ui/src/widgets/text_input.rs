@@ -1120,6 +1120,17 @@ pub(crate) enum TextEvent {
     Drag { at: Point },
 }
 
+/// Việc clipboard mà một phím của ô xin `UiApp` làm trên host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ClipboardRequest {
+    /// Ghi chuỗi (vùng chọn) vào clipboard.
+    Copy(String),
+    /// Ghi chuỗi (vùng chọn) vào clipboard, rồi xoá vùng chọn nếu host nhận lệnh ghi.
+    Cut(String),
+    /// Xin đọc clipboard cho ô này.
+    Paste,
+}
+
 /// Kết quả của [`respond`].
 #[derive(Debug)]
 pub(crate) struct Response<Msg> {

@@ -29,6 +29,7 @@ use crate::dispatch::{
     self, CanvasInput, Env, InputIndex, InputState, PendingSizes, Routed, UiTimers,
 };
 use crate::engine::Error;
+use crate::engine::clipboard::ClipboardError;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::ButtonState;
@@ -223,6 +224,15 @@ impl UiCx<'_> {
     pub fn set_ime_cursor_area(&mut self, area: Rect) -> Result<(), Error> {
         dispatch::report_ime_area(self.ime_area, self.host, area)
     }
+
+    /// Experimental: Ghi `text` vào clipboard (`UiHost::set_clipboard_text`).
+    pub fn set_clipboard_text(&mut self, text: impl Into<String>) -> Result<(), ClipboardError> {
+        let _ = text.into();
+        Err(ClipboardError::Unavailable)
+    }
+
+    /// Experimental: Xin đọc clipboard (`UiHost::request_clipboard_text`).
+    pub fn request_clipboard_text(&mut self) {}
 }
 
 // ---------------------------------------------------------------------------------------------
