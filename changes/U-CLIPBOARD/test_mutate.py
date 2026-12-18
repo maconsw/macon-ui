@@ -52,6 +52,13 @@ class Classify(unittest.TestCase):
         self.assertEqual(got, INFRA)
         self.assertIn("3/2", details[0])
 
+    def test_two_summaries_of_one_target_with_the_other_target_dead_is_not_caught(self):
+        # Codex uclip-r4: hai tổng kết đều của `--lib` (một FAILED có tên), `--test clipboard` chết trước khi in tổng kết:
+        # đủ hai dòng `test result:` trên cả log, nhưng một target không có kết quả.
+        lib = "     Running unittests src/lib.rs (target/debug/deps/macon_ui-0)\ntest a_down_press ... FAILED\n" + RED + OK
+        dead = "     Running tests/clipboard.rs (target/debug/deps/clipboard-0)\nerror: test failed, to rerun pass `--test clipboard`\n\nCaused by:\n  process didn't exit successfully (signal: 9, SIGKILL)\n"
+        self.assertEqual(verdict(BUILT, (101, lib + dead))[0], INFRA)
+
     def test_a_named_red_test_with_exit_zero_is_not_caught(self):
         log = "test a_down_press ... FAILED\n" + RED + OK
         self.assertEqual(verdict(BUILT, (0, log))[0], INFRA)
