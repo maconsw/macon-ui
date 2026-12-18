@@ -23,6 +23,7 @@
 
 use std::fmt;
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::components::Element;
@@ -729,17 +730,25 @@ struct Committed {
 
 /// Experimental: Sự kiện engine mà một lời gọi [`UiApp::handle`] đã xử lý, do chính `handle` đó trả về (mỗi lần `handle`
 /// một giá trị mới). [`UiApp::post`] nhận nó để biết thông điệp thuộc sự kiện nào: lần xin đọc clipboard của app trong
-/// `post` chỉ được ghi nhận khi scope là của lần `handle` **gần nhất** (xem [`UiApp::post`]).
+/// `post` chỉ được ghi nhận khi scope là của lần `handle` **gần nhất** của **chính** `UiApp` đó (xem [`UiApp::post`]):
+/// scope mang định danh của `UiApp` đã trả nó, nên scope của một `UiApp` khác không bao giờ được nhận, dù cùng số sự kiện.
 ///
 /// Không có hàm dựng công khai, nên `post` chỉ gọi được với scope mà một `handle` đã trả:
 ///
 /// ```compile_fail,E0451
-/// let _ = macon_ui::app::EventScope { event: 0 };
+/// let _ = macon_ui::app::EventScope { instance: 0, event: 0 };
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EventScope {
+    /// Định danh của `UiApp` đã trả scope (`NEXT_APP`).
+    instance: u64,
+    /// Số của lần `handle` đã trả scope, trong `UiApp` đó.
     event: u64,
 }
+
+/// Định danh kế tiếp cho một `UiApp` mới ([`UiApp::new`]): mỗi `UiApp` một giá trị, không cấp lại (bộ đếm 64 bit chỉ quay
+/// vòng sau 2^64 lần tạo). `Relaxed` đủ: chỉ cần mỗi lần lấy một giá trị khác, không cần thứ tự với bộ nhớ khác.
+static NEXT_APP: AtomicU64 = AtomicU64::new(0);
 
 /// Experimental: Chạy một [`Ui`] trên vòng lặp của engine: cài `engine::platform::App`.
 ///
@@ -852,6 +861,8 @@ pub struct UiApp<A: Ui> {
     caret_reset: bool,
     /// Lần xin đọc clipboard của sự kiện vừa xử lý, chờ câu trả lời ngay sau nó (`UiApp::clipboard_answer`).
     clipboard: ClipboardWait,
+    /// Định danh của `UiApp` này (`NEXT_APP`), ghi vào mọi [`EventScope`] nó trả: scope của `UiApp` khác không trùng.
+    instance: u64,
     /// Số của lần `handle` gần nhất: [`EventScope`] mà nó trả. Không đặt lại (kể cả khi đổi host), nên scope cũ không bao giờ
     /// trùng scope mới.
     scope: u64,
@@ -943,6 +954,7 @@ where
             blink: CaretBlink::default(),
             caret_reset: false,
             clipboard: ClipboardWait::default(),
+            instance: NEXT_APP.fetch_add(1, Ordering::Relaxed),
             scope: 0,
             app_asked_clipboard: false,
             exited: false,
@@ -1070,7 +1082,15 @@ where
     /// Test: scope của lần `handle` gần nhất, cho test trong crate gọi `post` như trong `App::event` của `handle` đó.
     #[cfg(test)]
     pub(crate) fn last_scope(&self) -> EventScope {
-        EventScope { event: self.scope }
+        self.current_scope()
+    }
+
+    /// Scope của lần `handle` gần nhất của `UiApp` này: định danh của nó và số sự kiện.
+    fn current_scope(&self) -> EventScope {
+        EventScope {
+            instance: self.instance,
+            event: self.scope,
+        }
     }
 
     /// Test: cây của khung đã dựng gần nhất.
@@ -1140,7 +1160,7 @@ where
         self.settle(host);
         self.sync_caret(host);
         self.clipboard.end_event(self.exited);
-        EventScope { event: self.scope }
+        self.current_scope()
     }
 
     /// Cuối mỗi `handle`/`post`: đồng bộ con trỏ nhấp nháy với ô nhập đang focus và focus của cửa sổ
@@ -1620,8 +1640,9 @@ where
     /// một `App::event`, lần xin đọc của app trong `post` (`UiCx::request_clipboard_text`) cộng vào lần xin của sự kiện của
     /// `scope`, và **một** câu trả lời tới ngay sau, cho cả ô đã xin ở `handle` lẫn app. Sau `handle(ClipboardText)`, lần xin
     /// trong `post` bị bỏ như lần xin trong `handle` đó (engine bỏ yêu cầu gửi trong `App::event` của câu trả lời). Lần xin
-    /// chỉ được ghi nhận khi `scope` là của lần `handle` **gần nhất**: scope cũ (của một sự kiện đã qua) thì thông điệp vẫn
-    /// chạy nhưng lần xin bị bỏ (app không nhận câu trả lời nào cho nó) và lần xin đang chờ không đổi. `post` không làm lần
+    /// chỉ được ghi nhận khi `scope` là của lần `handle` **gần nhất** của **chính** `UiApp` này: scope cũ (của một sự kiện đã
+    /// qua) hay của một `UiApp` khác thì thông điệp vẫn chạy nhưng lần xin bị bỏ (app không nhận câu trả lời nào cho nó) và
+    /// lần xin đang chờ không đổi. `post` không làm lần
     /// xin nào hết hạn. Không có scope thì không gọi được `post`, nên `post` trước `handle` của cùng `App::event` không viết
     /// được, trừ khi `App` giữ scope của một `App::event` trước: đó là sai hợp đồng mà `UiApp` không phát hiện được (scope
     /// đó vẫn là của lần `handle` gần nhất, nên lần xin được ghi nhận vào sự kiện trước). Không hỗ trợ việc xin đọc trong
@@ -1632,8 +1653,9 @@ where
         messages: impl IntoIterator<Item = A::Msg>,
         host: &mut dyn UiHost,
     ) {
-        // Clipboard: cùng sự kiện với `handle` đã trả `scope`; ghi nhận lần xin chỉ khi đó là lần `handle` gần nhất.
-        self.clipboard.begin_post(scope.event == self.scope);
+        // Clipboard: cùng sự kiện với `handle` đã trả `scope`; ghi nhận lần xin chỉ khi đó là lần `handle` gần nhất của
+        // chính `UiApp` này (định danh lẫn số sự kiện).
+        self.clipboard.begin_post(scope == self.current_scope());
         self.settle_error = None;
         self.run_messages(messages.into_iter().collect(), host);
         self.sync_caret(host);
@@ -2390,8 +2412,8 @@ impl ClipboardWait {
         }
     }
 
-    /// Đầu mỗi `UiApp::post`. `current`: scope của `post` là của lần `handle` gần nhất. Lần xin trong `post` được ghi nhận
-    /// khi và chỉ khi `current` và sự kiện của lần `handle` đó không phải `ClipboardText`.
+    /// Đầu mỗi `UiApp::post`. `current`: scope của `post` là của lần `handle` gần nhất của chính `UiApp` đó. Lần xin trong
+    /// `post` được ghi nhận khi và chỉ khi `current` và sự kiện của lần `handle` đó không phải `ClipboardText`.
     fn begin_post(&mut self, current: bool) {
         self.recording = current && !self.answering;
     }
