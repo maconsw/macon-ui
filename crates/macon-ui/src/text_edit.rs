@@ -529,7 +529,7 @@ impl TextEditState {
 /// |---|---|
 /// | `Backspace` / `Ctrl+Backspace` | `Backspace` / `DeleteWordBackward` |
 /// | `Delete` / `Ctrl+Delete` | `Delete` / `DeleteWordForward` |
-/// | `Shift+Delete` | `None` (dành cho "cắt" của clipboard) |
+/// | `Shift+Delete` | `None` (cắt của clipboard: `TextInput` và `TextArea` xử lý trước bảng này) |
 /// | `←` `→` | `Move { Left, Right }` |
 /// | `Ctrl+←` `Ctrl+→` | `Move { WordLeft, WordRight }` |
 /// | `Home` `End` (kể cả kèm Ctrl) | `Move { Home, End }` |
@@ -538,7 +538,8 @@ impl TextEditState {
 ///
 /// Chữ gõ thường (không Ctrl) không phải lệnh: nó tới qua sự kiện nhập văn bản và được chèn bằng
 /// [`EditCommand::Insert`]. `Ctrl+Shift+A`, các `Ctrl+chữ` khác, mũi tên lên/xuống, `Enter`, `Tab`, `Escape`, phím chức
-/// năng và [`Key::Unidentified`] đều cho `None`.
+/// năng và [`Key::Unidentified`] đều cho `None`. Chép, cắt, dán (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Insert`,
+/// `Shift+Insert`, `Shift+Delete`) không phải lệnh của lõi (cần host): `TextInput` và `TextArea` xử lý chúng.
 pub fn command_for_key(key: &Key, modifiers: Modifiers) -> Option<EditCommand> {
     if modifiers.alt || modifiers.logo {
         return None;
@@ -593,10 +594,31 @@ pub(crate) enum ClipboardKey {
     Paste,
 }
 
-/// Phím clipboard theo quy ước Windows; `None` nếu `key` không phải phím clipboard.
+/// Phím clipboard theo quy ước Windows; `None` nếu `key` không phải phím clipboard. Phím bổ trợ phải đúng như bảng (Alt
+/// hay phím logo thì `None`, như [`command_for_key`]); chữ không phân biệt hoa thường, như `Ctrl+A`.
+///
+/// | Phím | Việc |
+/// |---|---|
+/// | `Ctrl+C`, `Ctrl+Insert` | [`ClipboardKey::Copy`] |
+/// | `Ctrl+X`, `Shift+Delete` | [`ClipboardKey::Cut`] |
+/// | `Ctrl+V`, `Shift+Insert` | [`ClipboardKey::Paste`] |
+///
+/// Không chồng với [`command_for_key`]: cả sáu hợp phím cho `None` ở đó.
 pub(crate) fn clipboard_key(key: &Key, modifiers: Modifiers) -> Option<ClipboardKey> {
-    let _ = (key, modifiers);
-    None
+    if modifiers.alt || modifiers.logo {
+        return None;
+    }
+    match (key, modifiers.ctrl, modifiers.shift) {
+        (Key::Character(c), true, false) if c.eq_ignore_ascii_case("c") => Some(ClipboardKey::Copy),
+        (Key::Character(c), true, false) if c.eq_ignore_ascii_case("x") => Some(ClipboardKey::Cut),
+        (Key::Character(c), true, false) if c.eq_ignore_ascii_case("v") => {
+            Some(ClipboardKey::Paste)
+        }
+        (Key::Named(NamedKey::Insert), true, false) => Some(ClipboardKey::Copy),
+        (Key::Named(NamedKey::Delete), false, true) => Some(ClipboardKey::Cut),
+        (Key::Named(NamedKey::Insert), false, true) => Some(ClipboardKey::Paste),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
