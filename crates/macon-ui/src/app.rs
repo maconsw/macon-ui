@@ -1401,8 +1401,9 @@ where
         dispatch::text_input_event(&self.index, &self.runtime, &self.input, &input)
     }
 
-    /// `ClipboardText`: câu trả lời của lần xin của sự kiện vừa xử lý, đã chốt ở đầu `handle` trước mọi callback
-    /// ([`ClipboardWait::begin_event`]); câu muộn (tới sau một sự kiện khác) hay không ai xin thì bỏ. Dán: tới ô đã xin như
+    /// `ClipboardText`: câu trả lời của lần xin của sự kiện vừa xử lý ([`ClipboardWait::answered`]); câu muộn (tới sau một
+    /// sự kiện khác) hay không ai xin thì bỏ. Lần xin đó không đổi được từ đầu `handle` tới đây: lượt `ClipboardText` không
+    /// ghi nhận lần xin nào, kể cả của callback canvas chạy đầu lượt ([`ClipboardWait::begin_event`]). Dán: tới ô đã xin như
     /// chữ đã chốt, qua [`answer_gate`](Self::answer_gate), rồi `respond` của ô (`TextEvent::Commit`: bộ lọc và giới hạn của
     /// đường gõ, `on_change`); câu trả lời lỗi hay ô không còn nhận: bỏ. Cắt: [`confirm_cut`](Self::confirm_cut). Tới
     /// `on_platform_event` chỉ khi app đã xin trong sự kiện đó (không tính lần xin trong chính lượt này: engine bỏ nó).
@@ -1415,7 +1416,7 @@ where
         let Some(Awaiting {
             field,
             app: app_asked,
-        }) = self.clipboard.answer.take()
+        }) = self.clipboard.answered()
         else {
             return;
         };
@@ -2343,9 +2344,6 @@ struct ClipboardWait {
     /// Lời gọi đang chạy (`handle`, hay `post`) ghi nhận lần xin: không trong sự kiện `ClipboardText`, và với `post` thì
     /// scope là của lần `handle` gần nhất.
     recording: bool,
-    /// Lần xin mà `ClipboardText` đang xử lý trả lời, chốt ở đầu `handle` trước mọi callback (Codex uclip-r4); lấy bởi
-    /// `UiApp::clipboard_answer`.
-    answer: Option<Awaiting>,
 }
 
 /// Các lần xin đọc của một sự kiện (engine trả **một** câu cho cả sự kiện, dù xin nhiều lần).
@@ -2373,15 +2371,14 @@ struct CutWait {
 }
 
 impl ClipboardWait {
-    /// Đầu mỗi `UiApp::handle`, **trước** mọi callback (`settle`, định tuyến). `ClipboardText` (`answering`): chốt lần xin mà
-    /// nó trả lời ([`answered`](Self::answered)) vào `answer`, nên lần xin do callback của chính lượt này (kể cả callback
-    /// canvas còn chờ từ lần `settle` chạm giới hạn) không thể nhận nó. Sự kiện khác: lần xin của sự kiện trước hết hạn.
+    /// Đầu mỗi `UiApp::handle`, **trước** mọi callback (`settle`, định tuyến). `ClipboardText` (`answering`): lượt này không
+    /// ghi nhận lần xin nào (engine bỏ chúng), nên lần xin do callback của chính lượt này (kể cả callback canvas còn chờ từ
+    /// lần `settle` chạm giới hạn, Codex uclip-r4) không thể nhận câu trả lời ([`answered`](Self::answered), ở
+    /// `UiApp::clipboard_answer`). Sự kiện khác: lần xin của sự kiện trước hết hạn.
     fn begin_event(&mut self, answering: bool) {
         self.answering = answering;
         self.recording = !answering;
-        if answering {
-            self.answer = self.answered();
-        } else {
+        if !answering {
             self.expire();
         }
     }
