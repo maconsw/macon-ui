@@ -147,6 +147,19 @@ MUTANTS = {
 }  # fmt: skip
 
 
+def with_mutant(files, action):
+    """Ghi bản đột biến `files` ({đường dẫn: nội dung}), chạy `action()`, rồi trả mọi tệp về **đúng từng byte** như trước
+    (kể cả CRLF), dù `action` xong hay ném lỗi (Codex uclip-r2)."""
+    before = {path: path.read_bytes() for path in files}
+    try:
+        for path, text in files.items():
+            path.write_text(text, encoding="utf-8", newline="\n")
+        return action()
+    finally:
+        for path, data in before.items():
+            path.write_bytes(data)
+
+
 def edited(edits):
     """Nội dung mới của từng tệp; dừng nếu một đoạn cũ không có đúng một chỗ."""
     out = {}
@@ -231,14 +244,7 @@ def main(args):
         return 1
     verdicts = []
     for name in names:
-        before = {path: path.read_text(encoding="utf-8") for path in changes[name]}
-        try:
-            for path, text in changes[name].items():
-                path.write_text(text, encoding="utf-8", newline="\n")
-            verdict, details = run()
-        finally:
-            for path, text in before.items():
-                path.write_text(text, encoding="utf-8", newline="\n")
+        verdict, details = with_mutant(changes[name], run)
         verdicts.append(verdict)
         print(f"{name} | {MUTANTS[name][0]} | {verdict} | {len(details) if verdict == CAUGHT else ''} | {', '.join(details)}", flush=True)
     alive, infra, code = tally(verdicts)
