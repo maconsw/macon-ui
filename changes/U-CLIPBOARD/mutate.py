@@ -6,11 +6,13 @@ Chạy ở gốc repo, trên một BẢN SAO bỏ đi (tiến trình bị giết
     python3 changes/U-CLIPBOARD/mutate.py [tên...]    # chạy tất cả, hay chỉ các đột biến nêu tên
 
 Mỗi lượt có hai bước: biên dịch (`--no-run`), rồi chạy test. Mỗi đột biến in một dòng với một trong bốn kết luận:
-- `BỊ BẮT`: có ít nhất một test đỏ có tên (`test <tên> ... FAILED`); kèm tên các test đỏ.
+- `BỊ BẮT`: mỗi target in đúng một tổng kết hợp lệ (`test result: ok.` hay `test result: FAILED.`), ít nhất một tổng kết
+  `FAILED`, mã thoát khác 0, và có ít nhất một test đỏ có tên (`test <tên> ... FAILED`); kèm tên các test đỏ.
 - `SỐNG`: biên dịch được, mã thoát 0, cả hai target báo `test result: ok`, không test đỏ.
 - `KHÔNG BIÊN DỊCH`: bước biên dịch trả mã khác 0 (không tính là bị bắt).
-- `LỖI HẠ TẦNG`: quá thời gian, không chạy được lệnh, hay bước test trả mã khác 0 mà không có test đỏ có tên (tiến trình test
-  chết, target thiếu kết quả): không tính là bị bắt, không tính là sống, phải chạy lại.
+- `LỖI HẠ TẦNG`: quá thời gian, không chạy được lệnh, số tổng kết khác số target (tiến trình test chết, target thiếu kết quả,
+  kể cả khi target khác có test đỏ có tên), hay bước test trả mã khác 0 mà không có test đỏ có tên: không tính là bị bắt,
+  không tính là sống, phải chạy lại.
 Mã thoát 0 khi bản gốc xanh và mọi đột biến `BỊ BẮT`.
 
     python3 changes/U-CLIPBOARD/test_mutate.py        # tự kiểm phần phân loại bằng dữ liệu giả, không chạy cargo
@@ -141,12 +143,17 @@ def judge_tests(tests):
     if code is None:
         return INFRA, [f"test: {log}"]
     failed = sorted(set(re.findall(r"^test (\S+)(?: - should panic)? \.\.\. FAILED", log, re.M)))
-    if failed:
-        return CAUGHT, failed
     results = re.findall(r"^test result: (\w+)\.", log, re.M)
-    if code == 0 and results == ["ok"] * TARGETS:
+    # Codex uclip-r1: đủ tổng kết hợp lệ (mỗi target đúng một) TRƯỚC mọi kết luận; target chết hay thiếu tổng kết thì lượt
+    # không hợp lệ, kể cả khi target khác có test đỏ có tên.
+    if len(results) != TARGETS or not set(results) <= {"ok", "FAILED"}:
+        why = f"test: mã thoát {code}, {len(results)}/{TARGETS} target có tổng kết hợp lệ ({', '.join(results) or 'không có'})"
+        return INFRA, [why] + [f"test đỏ: {name}" for name in failed] + errors(log)
+    if failed and code != 0 and "FAILED" in results:
+        return CAUGHT, failed
+    if not failed and code == 0 and results == ["ok"] * TARGETS:
         return ALIVE, []
-    why = f"test: mã thoát {code}, {results.count('ok')}/{TARGETS} target báo ok, không có test đỏ có tên"
+    why = f"test: mã thoát {code}, {results.count('ok')}/{TARGETS} target báo ok, {len(failed)} test đỏ có tên"
     return INFRA, [why] + errors(log)
 
 
