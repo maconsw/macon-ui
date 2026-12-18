@@ -1581,8 +1581,9 @@ where
     /// lần xin đọc của sự kiện trước mà chưa có câu trả lời hết hạn (câu của nó, nếu tới sau, bị bỏ), và lần xin đọc của app
     /// trong `post` (`UiCx::request_clipboard_text`) chờ câu trả lời ngay sau `post`. Engine trả **một** câu mỗi `App::event`,
     /// ngay sau nó: một `App` tự cài quanh `UiApp` mà gọi `post` sau `handle` trong cùng một `App::event` làm lần xin của
-    /// `handle` hết hạn (câu trả lời bị bỏ, an toàn); nếu cả hai cùng xin, câu trả lời duy nhất cũng bị bỏ và câu đúng hạn kế
-    /// tiếp bị coi là muộn ([`UiHost::request_clipboard_text`]). `impl App for UiApp` chỉ gọi `handle`.
+    /// `handle` hết hạn (câu trả lời bị bỏ, an toàn); nếu cả hai cùng xin, engine trả một câu cho hai lần xin: như host bỏ qua
+    /// một lần xin, mọi câu sau bị coi là muộn và bị bỏ tới khi đổi host ([`UiHost::request_clipboard_text`]). `impl App for
+    /// UiApp` chỉ gọi `handle`.
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>, host: &mut dyn UiHost) {
         // Clipboard: một sự kiện riêng (`post` không bao giờ chạy trong `handle`, và không phải `ClipboardText`).
         self.clipboard.expire();
