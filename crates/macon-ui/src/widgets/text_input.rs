@@ -38,13 +38,14 @@
 //!
 //! - chép, cắt khi vùng chọn rỗng, và cả ba phím khi IME đang soạn (có preedit): không làm gì;
 //! - cắt: `UiApp` ghi vùng chọn rồi xin đọc lại trong cùng sự kiện; vùng chọn chỉ bị xoá khi câu trả lời là `Ok` và khớp
-//!   **từng byte** với chuỗi đã ghi, ô vẫn qua cổng lúc giao (dưới đây) và vùng chọn chưa đổi. Engine không báo lỗi ghi
+//!   **từng byte** với chuỗi đã ghi, đúng đời ô đã cắt vẫn qua cổng lúc giao (dưới đây) và vùng chọn chưa đổi. Engine không báo lỗi ghi
 //!   của hệ điều hành và bỏ lệnh ghi khi cửa sổ không focus mà vẫn `Ok`; đọc lại là cách xác nhận duy nhất. Mọi trường
 //!   hợp khác (ghi bị từ chối, đọc lỗi, đọc thấy chuỗi khác, kể cả khi hệ điều hành chuẩn hoá xuống dòng) thì cắt chỉ là
 //!   chép, không mất chữ. Host không trả lời lần đọc thì cắt không bao giờ xoá. Xoá qua đường của phím Delete nên
 //!   `on_change` phát như thường;
-//! - dán: `UiApp` xếp ô vào hàng chờ; câu trả lời (`PlatformEvent::ClipboardText`) là của lần xin cùng thứ tự, và tới ô
-//!   đã xin **như chữ đã chốt**, qua cùng cổng
+//! - dán: `UiApp` xếp **đời** của ô (id và thế hệ) vào hàng chờ; câu trả lời (`PlatformEvent::ClipboardText`) là của lần
+//!   xin cùng thứ tự, và tới ô đã xin **như chữ đã chốt**, chỉ khi đúng đời đó còn sống (ô bị gỡ rồi thêm lại, hay bị đặt
+//!   lại, cùng id là ô khác: không nhận), qua cùng cổng
 //!   với văn bản độc lập (IME chốt chữ), nên bộ lọc một dòng, `max_len` và `on_change` là của đường gõ. Ô phải vẫn đang
 //!   focus, không vô hiệu, có vùng, trong phạm vi modal lúc câu trả lời tới; không thì không nhận gì. Câu trả lời lỗi
 //!   (`NotText`, `NotAllowed`...) không đổi gì. Câu trả lời của ô không tới `Ui::on_platform_event`, trừ khi app cũng đã

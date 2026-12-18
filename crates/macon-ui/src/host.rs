@@ -108,9 +108,10 @@ pub trait UiHost {
     /// `PlatformEvent::ClipboardText` ngay sau sự kiện hiện tại. Mặc định không làm gì (không có câu trả lời): ô nhập không
     /// dán được, và cắt không bao giờ xoá.
     ///
-    /// Hợp đồng mà `UiApp` dựa vào (câu trả lời không mang mã yêu cầu), như `Context`: mỗi sự kiện có xin (một lần `UiApp::handle`,
-    /// cùng các `UiApp::post` gọi trong cùng sự kiện của engine) nhận **đúng một** câu trả lời dù xin nhiều lần, các câu trả lời tới **đúng thứ tự yêu cầu**, và xin trong lúc xử lý `ClipboardText`
-    /// thì bị bỏ, không trả lời. Host trả lời muộn hơn engine (sau các sự kiện khác) vẫn được: `UiApp` giữ hàng chờ theo thứ
+    /// Hợp đồng mà `UiApp` dựa vào (câu trả lời không mang mã yêu cầu), như `Context`: mỗi sự kiện có xin (mỗi lời gọi
+    /// `UiApp::handle` hay `UiApp::post`) nhận **đúng một** câu trả lời dù xin nhiều lần, các câu trả lời tới **đúng thứ tự
+    /// yêu cầu**, và xin trong lúc xử lý `ClipboardText` thì bị bỏ, không trả lời. Với `Context`, một `App::event` là một sự
+    /// kiện: `App` tự cài quanh `UiApp` không được xin đọc ở hai lời gọi trong cùng một `App::event` (xem `UiApp::post`). Host trả lời muộn hơn engine (sau các sự kiện khác) vẫn được: `UiApp` giữ hàng chờ theo thứ
     /// tự (tối đa 8 sự kiện chưa có câu trả lời; mục cũ hơn bị bỏ cùng câu trả lời của nó). Host trả lời một phần, hay sai
     /// thứ tự, làm câu trả lời tới nhầm lần xin.
     fn request_clipboard_text(&mut self) {}
