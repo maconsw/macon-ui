@@ -5,8 +5,9 @@
 //!   trong hàng FIFO để giao muộn; mỗi câu mang số của sự kiện đã xin. Đổi host bỏ mọi câu chưa giao.
 //! - **Sự kiện**: một `App::event` của một `App` tự cài quanh `UiApp` (Codex uclip-r4): `handle`, rồi có khi `post` trong
 //!   cùng sự kiện của host (engine gộp mọi lần xin của một `App::event`, và bỏ lần xin trong `App::event` của câu trả lời).
-//!   `post` nhận scope mà `handle` vừa trả, hay (uclip-fix4, ngẫu nhiên) scope **cũ** của một `handle` trước đó: thông điệp
-//!   vẫn chạy, host vẫn nhận lần xin đọc, nhưng UI không ghi nhận nó.
+//!   `post` nhận scope mà `handle` vừa trả, hay (ngẫu nhiên) scope **cũ** của một `handle` trước đó (uclip-fix4) hoặc scope
+//!   của một `UiApp` **khác** cùng số sự kiện (uclip-fix5): thông điệp vẫn chạy, host vẫn nhận lần xin đọc, nhưng UI không
+//!   ghi nhận nó.
 //! - **Thao tác** (PRNG `SplitMix64`, seed cố định): Ctrl+V, Ctrl+A rồi Ctrl+X (có khi kèm `post` xin đọc, đổi focus hay chép
 //!   trong cùng sự kiện), giao câu cũ nhất (có khi kèm `post` xin đọc), Tab, `post` focus/blur, xin đọc, chép từ app, gỡ/thêm
 //!   và đổi loại ô `a` (cùng id, đời mới), vô hiệu ô, IME preedit/kết thúc, cửa sổ mất/nhận focus (có khi host không biết),
@@ -14,7 +15,7 @@
 //! - **Mô hình** ([`Rig::expected`]): câu **đúng hạn** khi và chỉ khi sự kiện cuối `UiApp` xử lý là sự kiện đã xin nó. Câu
 //!   đúng hạn: dán vào ô đúng đời, còn focus, không vô hiệu, cửa sổ có focus; cắt xoá khi thêm đọc lại khớp chuỗi đã ghi và
 //!   vùng chọn chưa đổi; tới app khi app đã xin trong sự kiện đó (ở `handle`, hay ở `post` với scope của `handle` đó). Câu
-//!   muộn, và câu của lần xin chỉ có ở `post` với scope cũ: không gì. Kiểm sau **mỗi** thao tác: chữ của
+//!   muộn, và câu của lần xin chỉ có ở `post` với scope cũ hay của `UiApp` khác: không gì. Kiểm sau **mỗi** thao tác: chữ của
 //!   hai ô và các câu app đã nhận bằng của mô hình (chữ không đổi ngoài câu đúng hạn và lần app tự đổi chữ).
 
 use std::collections::VecDeque;
@@ -73,6 +74,17 @@ enum Msg {
     Copy(String),
     Focus(usize),
     Blur,
+}
+
+/// Scope mà `post` của rig nhận.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    /// Của `handle` vừa chạy: lần xin được ghi nhận.
+    Current,
+    /// Của `handle` trước đó (uclip-fix4).
+    Stale,
+    /// Của một `UiApp` khác, cùng số sự kiện với scope hiện tại của rig (uclip-fix5, Codex uclip-r6).
+    Foreign,
 }
 
 /// Hai ô: `a` (có thể bị gỡ, hay đổi loại) và `b`.
@@ -171,7 +183,7 @@ struct Held {
     app: bool,
     /// Ô xin ở `handle` và app `post` trong cùng sự kiện (Codex uclip-r4).
     merged: bool,
-    /// Ô xin ở `handle` và app `post` xin với scope cũ trong cùng sự kiện: câu chỉ tới ô (uclip-fix4).
+    /// Ô xin ở `handle` và app `post` xin với scope cũ (hay của `UiApp` khác) trong cùng sự kiện: câu chỉ tới ô.
     stale_merged: bool,
 }
 
@@ -184,7 +196,7 @@ struct Want {
     app: bool,
     /// Ô xin và app `post` (scope hiện tại) trong cùng sự kiện.
     merged: bool,
-    /// App xin ở `post` với scope cũ: host nhận lần xin, UI không ghi nhận nó.
+    /// App xin ở `post` với scope cũ hay của `UiApp` khác: host nhận lần xin, UI không ghi nhận nó.
     stale_ask: bool,
 }
 
@@ -211,8 +223,11 @@ struct Coverage {
     /// `post` với scope cũ (uclip-fix4), và trong đó lần xin đọc.
     stale_posts: usize,
     stale_asks: usize,
-    /// Câu đúng hạn của sự kiện mà ô xin ở `handle` và app xin ở `post` với scope cũ: chỉ ô nhận.
+    /// Câu đúng hạn của sự kiện mà ô xin ở `handle` và app xin ở `post` với scope cũ hay của `UiApp` khác: chỉ ô nhận.
     stale_merged_timely: usize,
+    /// `post` với scope của `UiApp` khác (uclip-fix5), và trong đó lần xin đọc.
+    foreign_posts: usize,
+    foreign_asks: usize,
 }
 
 impl Coverage {
@@ -230,6 +245,8 @@ impl Coverage {
         self.stale_posts += o.stale_posts;
         self.stale_asks += o.stale_asks;
         self.stale_merged_timely += o.stale_merged_timely;
+        self.foreign_posts += o.foreign_posts;
+        self.foreign_asks += o.foreign_asks;
     }
 }
 
@@ -253,9 +270,26 @@ fn letter(c: &str) -> Key {
     Key::Character(c.into())
 }
 
+/// App của rig: hai ô `ab`, `cd`, không vẽ.
+fn model_app(texts: [String; 2]) -> UiApp<App> {
+    UiApp::new(App {
+        texts,
+        a_gone: false,
+        a_area: false,
+        disabled: [false; 2],
+        ask_on_key: false,
+        ask_on_answer: false,
+        answers: Vec::new(),
+    })
+    .with_draw(false)
+}
+
 struct Rig {
     app: UiApp<App>,
     host: FakeHost,
+    /// `UiApp` khác (cùng loại app) và host của nó: nguồn của scope `Scope::Foreign`.
+    foreign: UiApp<App>,
+    foreign_host: FakeHost,
     /// Câu host đã tính mà chưa giao, theo thứ tự xin.
     held: VecDeque<Held>,
     /// Số của sự kiện cuối `UiApp` đã xử lý (một `App::event`: `handle`, cùng `post` sau nó nếu có; mọi loại).
@@ -274,7 +308,7 @@ struct Rig {
     /// `chord` có khi `post` thêm một thông điệp trong cùng sự kiện (chỉ chuỗi ngẫu nhiên; các test tất định tắt để thao
     /// tác của chúng không bị đổi).
     chord_posts: bool,
-    /// `post` có khi dùng scope cũ (chỉ chuỗi ngẫu nhiên, như `chord_posts`).
+    /// `post` có khi dùng scope cũ hay của `UiApp` khác (chỉ chuỗi ngẫu nhiên, như `chord_posts`).
     stale_scopes: bool,
     /// Các thao tác đã chạy (in khi lỗi).
     log: Vec<&'static str>,
@@ -285,17 +319,10 @@ impl Rig {
     fn new(timely: usize) -> Self {
         let texts = ["ab".to_owned(), "cd".to_owned()];
         let mut rig = Self {
-            app: UiApp::new(App {
-                texts: texts.clone(),
-                a_gone: false,
-                a_area: false,
-                disabled: [false; 2],
-                ask_on_key: false,
-                ask_on_answer: false,
-                answers: Vec::new(),
-            })
-            .with_draw(false),
+            app: model_app(texts.clone()),
             host: FakeHost::new(),
+            foreign: model_app(texts.clone()),
+            foreign_host: FakeHost::new(),
             held: VecDeque::new(),
             event: 0,
             scope: None,
@@ -336,12 +363,12 @@ impl Rig {
     }
 
     /// Một `App::event` của `App` tự cài: `handle(event)`, rồi `post([msg])` nếu có, cùng một sự kiện của host (cùng ranh
-    /// giới clipboard), với scope mà `handle` vừa trả hay (`stale`) scope của `handle` trước đó. Trả câu trả lời mà sự kiện
-    /// đã xin, tính sau cả `handle` lẫn `post` (như engine).
+    /// giới clipboard), với scope mà `handle` vừa trả, scope của `handle` trước đó, hay scope của `UiApp` khác ([`Scope`]).
+    /// Trả câu trả lời mà sự kiện đã xin, tính sau cả `handle` lẫn `post` (như engine).
     fn handle_post(
         &mut self,
         event: PlatformEvent,
-        post: Option<(Msg, bool)>,
+        post: Option<(Msg, Scope)>,
     ) -> Option<Result<String, ClipboardError>> {
         self.event += 1;
         if let PlatformEvent::FocusChanged(focused) = event {
@@ -351,16 +378,24 @@ impl Rig {
         let old = self.scope;
         let scope = self.app.handle(event.clone(), &mut self.host);
         self.scope = Some(scope);
-        if let Some((msg, stale)) = post {
-            let scope = if stale {
-                old.expect("rig đã gọi `handle` từ khung đầu")
-            } else {
-                scope
+        if let Some((msg, kind)) = post {
+            let scope = match kind {
+                Scope::Current => scope,
+                Scope::Stale => old.expect("rig đã gọi `handle` từ khung đầu"),
+                Scope::Foreign => self.foreign_scope(),
             };
             self.app.post(scope, [msg], &mut self.host);
         }
         let _ = self.host.end_event(&event);
         self.host.take_clipboard_answer()
+    }
+
+    /// Scope của `UiApp` khác ngay sau một `handle` của nó, cùng số sự kiện với scope hiện tại của rig: hai `UiApp` qua cùng
+    /// số lần `handle`.
+    fn foreign_scope(&mut self) -> EventScope {
+        self.foreign.scope = self.app.scope.wrapping_sub(1);
+        self.foreign
+            .handle(PlatformEvent::Woken, &mut self.foreign_host)
     }
 
     fn pump(&mut self) {
@@ -479,7 +514,7 @@ impl Rig {
     }
 
     /// Ghi nhận câu trả lời của sự kiện vừa chạy (nếu có), kiểm nó có đúng khi ô hay app dự kiến xin (kể cả lần xin chỉ có
-    /// ở host: `post` với scope cũ); rồi giao ngay (`timely`%) hay giữ lại. Câu mà UI không chờ (chỉ lần xin với scope cũ)
+    /// ở host: `post` với scope cũ hay của `UiApp` khác); rồi giao ngay (`timely`%) hay giữ lại. Câu mà UI không chờ (chỉ lần xin với scope cũ)
     /// luôn được giao ngay: host đúng hợp đồng (mục 10).
     fn asked(
         &mut self,
@@ -515,20 +550,28 @@ impl Rig {
         }
     }
 
-    /// `post` dùng scope cũ (của `handle` trước lần gần nhất)? Chỉ khi `stale_scopes`, 30%. Thông điệp xin đọc chỉ dùng scope
-    /// cũ khi host không giữ câu nào: lần xin đó chỉ có ở host (UI không ghi nhận nó), nên câu của nó phải tới ngay sau sự
-    /// kiện; tới muộn, sau một câu khác, thì UI không phân biệt được (giới hạn ở mục 10).
-    fn stale_scope(&mut self, msg: &Msg, rng: &mut Rng) -> bool {
-        let stale =
+    /// Scope mà `post` dùng: chỉ khi `stale_scopes`, 30% là scope không ghi nhận lần xin, chia đều giữa scope cũ (của
+    /// `handle` trước lần gần nhất) và scope của `UiApp` khác. Thông điệp xin đọc chỉ dùng scope đó khi host không giữ câu
+    /// nào: lần xin đó chỉ có ở host (UI không ghi nhận nó), nên câu của nó phải tới ngay sau sự kiện; tới muộn, sau một câu
+    /// khác, thì UI không phân biệt được (giới hạn ở mục 10).
+    fn stale_scope(&mut self, msg: &Msg, rng: &mut Rng) -> Scope {
+        let wrong =
             self.stale_scopes && rng.chance(30) && (*msg != Msg::Ask || self.held.is_empty());
-        if stale {
+        if !wrong {
+            return Scope::Current;
+        }
+        let ask = usize::from(*msg == Msg::Ask);
+        if rng.chance(50) {
+            self.log.push("+scope của UiApp khác");
+            self.cover.foreign_posts += 1;
+            self.cover.foreign_asks += ask;
+            Scope::Foreign
+        } else {
             self.log.push("+scope cũ");
             self.cover.stale_posts += 1;
-            if *msg == Msg::Ask {
-                self.cover.stale_asks += 1;
-            }
+            self.cover.stale_asks += ask;
+            Scope::Stale
         }
-        stale
     }
 
     /// Giao câu cũ nhất mà host đang giữ (FIFO, như engine), theo mô hình.
@@ -537,7 +580,9 @@ impl Rig {
             return;
         };
         let (want, app) = self.expected(&held);
-        let post = self.ask_in_answer_post.then_some((Msg::Ask, false));
+        let post = self
+            .ask_in_answer_post
+            .then_some((Msg::Ask, Scope::Current));
         if post.is_some() {
             self.cover.answer_posts += 1;
         }
@@ -602,10 +647,11 @@ impl Rig {
                 _ => "+post chép",
             });
         }
-        let stale = match &post {
+        let scope = match &post {
             Some(msg) => self.stale_scope(msg, rng),
-            None => false,
+            None => Scope::Current,
         };
+        let stale = scope != Scope::Current;
         let ask = post == Some(Msg::Ask);
         let want = Want {
             app: self.app.app().ask_on_key || (ask && !stale),
@@ -614,7 +660,7 @@ impl Rig {
             field,
         };
         let event = PlatformEvent::key(key.clone(), ButtonState::Pressed, false, m);
-        let answer = self.handle_post(event, post.map(|msg| (msg, stale)));
+        let answer = self.handle_post(event, post.map(|msg| (msg, scope)));
         self.asked(answer, want, rng, ctx);
         self.pump();
         let answer = self.handle(PlatformEvent::key(key, ButtonState::Released, false, m));
@@ -659,14 +705,15 @@ impl Rig {
         } else {
             PlatformEvent::Woken
         };
-        let stale = self.stale_scope(&msg, rng);
+        let scope = self.stale_scope(&msg, rng);
+        let stale = scope != Scope::Current;
         let ask = msg == Msg::Ask;
         let want = Want {
             app: ask && !stale,
             stale_ask: ask && stale,
             ..Want::default()
         };
-        let answer = self.handle_post(event, Some((msg, stale)));
+        let answer = self.handle_post(event, Some((msg, scope)));
         self.asked(answer, want, rng, ctx);
         self.pump();
     }
@@ -855,6 +902,8 @@ fn clipboard_answers_follow_the_immediate_answer_model() {
     assert!(cover.stale_posts > 0, "{cover:?}");
     assert!(cover.stale_asks > 0, "{cover:?}");
     assert!(cover.stale_merged_timely > 0, "{cover:?}");
+    assert!(cover.foreign_posts > 0, "{cover:?}");
+    assert!(cover.foreign_asks > 0, "{cover:?}");
 }
 
 /// Đổi host khi lần dán của host cũ chưa có câu trả lời: câu đầu tới trên host mới (trước mọi sự kiện khác) không dán.

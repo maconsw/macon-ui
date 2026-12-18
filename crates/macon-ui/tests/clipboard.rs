@@ -772,6 +772,43 @@ fn a_post_records_a_clipboard_request_only_in_the_scope_of_the_latest_handle() {
     assert_eq!(app.app().answers.len(), 1, "(c) app nhận đúng một lần");
 }
 
+/// Nên sửa của Codex uclip-r6 (uclip-fix5): [`EventScope`] của một `UiApp` không được nhận ở `UiApp` khác. Hai `UiApp` đi
+/// qua cùng số lần `handle` (scope của hai bên cùng số sự kiện); `B.post(scope của A, [xin đọc])` trong `App::event` mà ô
+/// của B xin dán: lần xin của `post` bị bỏ như scope cũ, ô của B vẫn dán, app của B không nhận. Đối chứng: cùng dãy với
+/// scope của chính B thì app nhận.
+#[test]
+fn a_post_never_records_a_request_with_the_scope_of_another_ui_app() {
+    let ctrl_v = || key_events(Key::Character("v".into()), mods(true, false))[0].clone();
+    for own in [false, true] {
+        let (mut a_app, mut a_host) = started(Form::with_a("ab"));
+        let (mut b_app, mut b_host) = started(Form::with_a("ab"));
+        // Lần `handle` thứ sáu của mỗi bên: `Woken` ở A, lần nhấn Ctrl+V ở B.
+        let a_scope = step(&mut a_app, &mut a_host, PlatformEvent::Woken);
+        b_host.begin_event(&ctrl_v());
+        let b_scope = b_app.handle(ctrl_v(), &mut b_host);
+        let scope = if own { b_scope } else { a_scope };
+        b_app.post(scope, [Msg::AskClipboard], &mut b_host);
+        b_host.end_event(&ctrl_v());
+        let held = b_host.take_clipboard_answer().expect("ô của B đã xin đọc");
+        answer(&mut b_app, &mut b_host, held);
+        assert_eq!(b_app.app().a, "abXY", "(scope của B: {own}) ô của B dán");
+        let want = if own {
+            vec![Ok("XY".to_owned())]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(
+            b_app.app().answers,
+            want,
+            "(scope của B: {own}) câu app của B nhận"
+        );
+        assert!(a_app.app().answers.is_empty(), "app của A không nhận gì");
+        let next = ctrl_v_held(&mut b_app, &mut b_host);
+        answer(&mut b_app, &mut b_host, next);
+        assert_eq!(b_app.app().a, "abXYXY", "(scope của B: {own}) lần dán kế");
+    }
+}
+
 fn tab(app: &mut UiApp<Form>, host: &mut FakeHost, back: bool) {
     press_keys(app, host, Key::Named(NamedKey::Tab), mods(false, back));
     step(app, host, PlatformEvent::RedrawRequested);
