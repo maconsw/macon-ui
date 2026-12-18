@@ -94,15 +94,25 @@ pub trait UiHost {
     /// host không có clipboard, nên `Ctrl+X` của ô nhập không xoá gì.
     ///
     /// `Ok` chỉ nghĩa là host **nhận** lệnh. `Context` của engine được ghim áp lệnh sau sự kiện, bỏ nó mà vẫn trả `Ok` khi
-    /// cửa sổ không focus, và không báo lỗi ghi của hệ điều hành; cắt trong hai trường hợp đó xoá chữ khỏi ô mà clipboard
-    /// không có nó (mất mát không ngăn được từ phía UI). Lỗi đồng bộ duy nhất của `Context`: `TooLarge` (quá
-    /// `MAX_CLIPBOARD_TEXT_BYTES`). Cài đặt không được log `text`.
+    /// cửa sổ không focus, và không báo lỗi ghi của hệ điều hành. Vì vậy `Ctrl+X` không xoá vùng chọn khi nhận `Ok`: `UiApp`
+    /// xin đọc lại ([`UiHost::request_clipboard_text`]) **trong cùng sự kiện** và chỉ xoá khi câu trả lời khớp từng byte với
+    /// chuỗi đã ghi. Host tự cài phải cài **cả hai** phương thức như `Context`: lệnh ghi được áp trước lệnh đọc của cùng sự
+    /// kiện, nên đọc thấy chuỗi vừa ghi chỉ khi ghi thành công. Host ghi được mà không bao giờ trả lời lần đọc thì cắt không
+    /// bao giờ xoá (chỉ là chép). Lỗi đồng bộ duy nhất của `Context`: `TooLarge` (quá `MAX_CLIPBOARD_TEXT_BYTES`). Cài đặt
+    /// không được log `text`.
     fn set_clipboard_text(&mut self, text: String) -> Result<(), ClipboardError> {
         let _ = text;
         Err(ClipboardError::Unavailable)
     }
     /// Xin đọc clipboard (`Context::request_clipboard_text` của engine): câu trả lời tới bằng
-    /// `PlatformEvent::ClipboardText` ngay sau sự kiện hiện tại. Mặc định không làm gì (không có câu trả lời).
+    /// `PlatformEvent::ClipboardText` ngay sau sự kiện hiện tại. Mặc định không làm gì (không có câu trả lời): ô nhập không
+    /// dán được, và cắt không bao giờ xoá.
+    ///
+    /// Hợp đồng mà `UiApp` dựa vào (câu trả lời không mang mã yêu cầu), như `Context`: mỗi sự kiện có xin (một lần `UiApp::handle`,
+    /// cùng các `UiApp::post` gọi trong cùng sự kiện của engine) nhận **đúng một** câu trả lời dù xin nhiều lần, các câu trả lời tới **đúng thứ tự yêu cầu**, và xin trong lúc xử lý `ClipboardText`
+    /// thì bị bỏ, không trả lời. Host trả lời muộn hơn engine (sau các sự kiện khác) vẫn được: `UiApp` giữ hàng chờ theo thứ
+    /// tự (tối đa 8 sự kiện chưa có câu trả lời; mục cũ hơn bị bỏ cùng câu trả lời của nó). Host trả lời một phần, hay sai
+    /// thứ tự, làm câu trả lời tới nhầm lần xin.
     fn request_clipboard_text(&mut self) {}
 }
 
