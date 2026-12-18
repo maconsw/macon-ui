@@ -54,7 +54,7 @@ OPEN_GATE = """        dispatch::text_input_event(&self.index, &self.runtime, &s
     }
 """
 NO_GATE = """        let CanvasInput::Keyboard { event: PlatformEvent::TextInput(text), .. } = input else { unreachable!() };
-        Some((target.clone(), TextEvent::Commit(text)))
+        Some((target.id.clone(), TextEvent::Commit(text)))
     }
 """
 # Cắt (`UiApp::cut`): ghi bị từ chối thì dừng.
@@ -81,6 +81,15 @@ NOT_ANSWERING = """        if self.answering {
             return None;
         }
 """
+# Cổng lúc giao (`UiApp::answer_gate`): đời ô đã xin phải còn sống (uclip-fix2).
+SAME_LIFE = """        if self.runtime.generation(&target.id) != Some(target.generation) {
+            return None;
+        }
+"""
+# Xác nhận cắt (`UiApp::confirm_cut`): đầu phép so chuỗi đọc lại.
+COMPARE = "        let confirmed = match answer {\n"
+# `UiApp::post`: mở một sự kiện mới của hàng chờ.
+POST_EVENT = "        self.clipboard.begin_event(false);\n"
 
 # tên: (luật và mô tả, [(tệp, đoạn cũ, đoạn mới)])
 MUTANTS = {
@@ -130,7 +139,7 @@ MUTANTS = {
         ("app.rs", "Err(_) => false,", "Err(_) => true,"),
     ]),
     "C16": ("L1 + L3 bỏ cổng ô lúc xác nhận cắt", [
-        ("app.rs", "if !confirmed || self.answer_gate(&id, String::new()).is_none() {", "if !confirmed {"),
+        ("app.rs", "if !confirmed || self.answer_gate(&life, String::new()).is_none() {", "if !confirmed {"),
     ]),
     "C17": ("L1 bỏ điều kiện vùng chọn chưa đổi lúc xác nhận cắt", [
         ("app.rs", UNCHANGED, "                true\n"),
@@ -143,6 +152,35 @@ MUTANTS = {
     ]),
     "C20": ("L5 chờ cả lần xin trong lúc xử lý ClipboardText", [
         ("app.rs", NOT_ANSWERING, ""),
+    ]),
+    # uclip-fix2 (Codex uclip-r2): thứ tự ghi trước, đọc sau của cắt; đích là đời ô; đổi host; ranh giới của `post`.
+    "C21": ("L1 đọc trước khi ghi: cắt xin đọc ở sự kiện phím, ghi khi câu trả lời tới", [
+        ("app.rs", WRITE, ""),
+        ("app.rs", COMPARE, "        let _ = host.set_clipboard_text(written.clone());\n" + COMPARE),
+    ]),
+    "C22": ("L1 bỏ riêng lần ghi của cắt (vẫn xin đọc lại)", [
+        ("app.rs", WRITE, ""),
+    ]),
+    "C23": ("đích dán không kiểm đời ô (ô mới cùng id nhận)", [
+        ("app.rs", "self.answer_gate(&target, text.clone())", "self.answer_gate(&self.runtime.life(&target.id).unwrap_or(target.clone()), text.clone())"),
+    ]),
+    "C24": ("L1 xác nhận cắt không kiểm đời ô (ô mới cùng id bị xoá)", [
+        ("app.rs", "self.answer_gate(&life, String::new())", "self.answer_gate(&self.runtime.life(&life.id).unwrap_or(life.clone()), String::new())"),
+    ]),
+    "C25": ("cổng lúc giao bỏ kiểm đời ô (cả dán và cắt)", [
+        ("app.rs", SAME_LIFE, ""),
+    ]),
+    "C26": ("đổi host giữ các mục chờ của host cũ", [
+        ("app.rs", "        self.queue.clear();\n", ""),
+    ]),
+    "C27": ("đổi host giữ số câu phải bỏ của host cũ", [
+        ("app.rs", "        self.dropped = 0;\n", ""),
+    ]),
+    "C28": ("post thuộc sự kiện của lần handle trước", [
+        ("app.rs", POST_EVENT, ""),
+    ]),
+    "C29": ("post thừa hưởng cờ đang trả lời của lần handle trước", [
+        ("app.rs", POST_EVENT, POST_EVENT.replace("(false)", "(self.clipboard.answering)")),
     ]),
 }  # fmt: skip
 
