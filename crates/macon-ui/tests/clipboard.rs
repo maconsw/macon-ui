@@ -2,8 +2,9 @@
 //! hai phương thức mặc định của `UiHost`, clipboard trong bộ nhớ và cổng cử chỉ của `FakeHost`, `Harness` giao câu trả
 //! lời. Năm luật của `changes/U-CLIPBOARD.md`: L1 cắt chỉ xoá khi đọc lại clipboard thấy đúng chuỗi đã ghi, L2 dán qua bộ
 //! lọc và giới hạn của chữ gõ, L3 ô mất focus hay bị vô hiệu trước câu trả lời không nhận gì, L4 không in nội dung, L5 câu
-//! trả lời là của lần xin cùng thứ tự (hàng chờ). Thuần CPU, trừ test cuối chạy trên vòng `headless` thật của engine (cần
-//! font hệ thống; thiếu font thì test đỏ, không bỏ qua).
+//! trả lời chỉ được dùng khi tới **ngay sau** sự kiện đã xin; tới sau một sự kiện khác thì bị bỏ (uclip-redesign, mục 8 của
+//! `changes/U-CLIPBOARD.md`). Thuần CPU, trừ test cuối chạy trên vòng `headless` thật của engine (cần font hệ thống; thiếu
+//! font thì test đỏ, không bỏ qua).
 //!
 //! IME ở đây là sự kiện giả lập; chưa thử trên cửa sổ thật, chưa thử clipboard của hệ điều hành.
 
@@ -61,6 +62,10 @@ struct Form {
     ask_on_key: bool,
     /// `on_platform_event` xin đọc lại mỗi khi nhận một câu trả lời (engine bỏ yêu cầu đó).
     ask_on_answer: bool,
+    /// `on_key` gọi `UiCx::exit` rồi trả `Continue` (phím vẫn tới ô).
+    exit_on_key: bool,
+    /// `on_platform_event` xin đọc khi nhận `CloseRequested` rồi để UI thoát.
+    ask_on_close: bool,
     /// `on_change` của các ô, theo thứ tự.
     changes: Vec<Msg>,
     /// Mọi `ClipboardText` tới `on_platform_event`.
@@ -110,6 +115,9 @@ impl Ui for Form {
         if self.ask_on_key {
             cx.request_clipboard_text();
         }
+        if self.exit_on_key {
+            cx.exit();
+        }
         EventFlow::Continue
     }
 
@@ -121,6 +129,7 @@ impl Ui for Form {
                     cx.request_clipboard_text();
                 }
             }
+            PlatformEvent::CloseRequested if self.ask_on_close => cx.request_clipboard_text(),
             PlatformEvent::Resized { .. } if self.focus_a_on_start => {
                 cx.focus(&a());
             }
@@ -455,7 +464,7 @@ fn a_refused_read_changes_nothing_and_stays_inside_the_ui() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// L3: câu trả lời tới sau khi ô đã đổi (UiApp + FakeHost trực tiếp, giữ câu trả lời lại)
+// L3, L5: câu trả lời tới sau một sự kiện khác (UiApp + FakeHost trực tiếp, giữ câu trả lời lại)
 // ---------------------------------------------------------------------------------------------
 
 /// Một sự kiện qua `FakeHost` như engine, **không** giao câu trả lời clipboard.
@@ -504,47 +513,68 @@ fn ctrl_v_held(app: &mut UiApp<Form>, host: &mut FakeHost) -> Result<String, Cli
         .expect("ô đã xin đọc trong lần nhấn")
 }
 
+fn answer(app: &mut UiApp<Form>, host: &mut FakeHost, answer: Result<String, ClipboardError>) {
+    step(app, host, PlatformEvent::ClipboardText(answer));
+}
+
 #[test]
 fn a_field_that_lost_the_focus_before_the_answer_gets_nothing() {
     let (mut app, mut host) = started(Form::with_a("ab"));
-    let answer = ctrl_v_held(&mut app, &mut host);
-    assert_eq!(answer, Ok("XY".to_owned()));
+    let held = ctrl_v_held(&mut app, &mut host);
+    assert_eq!(held, Ok("XY".to_owned()));
     app.post([Msg::Blur], &mut host);
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(answer));
+    answer(&mut app, &mut host, held);
     assert_eq!(app.app().a, "ab");
     assert!(app.app().changes.is_empty());
-    // Đối chứng: không đổi gì giữa chừng thì ô nhận.
+    // Đối chứng: câu trả lời tới ngay sau lần xin thì ô nhận.
     let (mut app, mut host) = started(Form::with_a("ab"));
-    let answer = ctrl_v_held(&mut app, &mut host);
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(answer));
+    let held = ctrl_v_held(&mut app, &mut host);
+    answer(&mut app, &mut host, held);
     assert_eq!(app.app().a, "abXY");
 }
 
 #[test]
 fn a_field_disabled_before_the_answer_gets_nothing() {
     let (mut app, mut host) = started(Form::with_a("ab"));
-    let answer = ctrl_v_held(&mut app, &mut host);
-    assert_eq!(answer, Ok("XY".to_owned()));
+    let held = ctrl_v_held(&mut app, &mut host);
+    assert_eq!(held, Ok("XY".to_owned()));
     app.post([Msg::DisableA], &mut host);
     step(&mut app, &mut host, PlatformEvent::RedrawRequested);
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(answer));
+    answer(&mut app, &mut host, held);
     assert_eq!(app.app().a, "ab");
     assert!(app.app().changes.is_empty());
 }
 
-/// Host trả lời muộn hơn engine (sau một sự kiện input khác): câu trả lời vẫn là của ô đã xin, qua cổng lúc giao.
+/// Một sự kiện input khác giữa lần xin và câu trả lời: câu trả lời muộn, bị bỏ, dù ô đã xin vẫn đang focus.
 #[test]
-fn a_late_answer_after_other_input_still_belongs_to_the_field() {
+fn a_paste_answer_after_other_input_is_dropped() {
     let (mut app, mut host) = started(Form::with_a("ab"));
-    let answer = ctrl_v_held(&mut app, &mut host);
+    let held = ctrl_v_held(&mut app, &mut host);
     step(
         &mut app,
         &mut host,
         PlatformEvent::TextInput("z".to_owned()),
     );
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(answer));
-    assert_eq!(app.app().a, "abzXY");
+    answer(&mut app, &mut host, held);
+    assert_eq!(app.app().a, "abz");
     assert!(app.app().answers.is_empty(), "{:?}", app.app().answers);
+    // Đối chứng: câu trả lời ngay sau lần xin thì dán.
+    let timely = ctrl_v_held(&mut app, &mut host);
+    answer(&mut app, &mut host, timely);
+    assert_eq!(app.app().a, "abzXY");
+}
+
+/// Codex uclip-r2: mỗi `post` là một sự kiện. Một `post` (không đổi focus, không xin gì) giữa lần xin và câu trả lời làm câu
+/// trả lời muộn.
+#[test]
+fn a_post_between_the_request_and_the_answer_makes_it_late() {
+    let (mut app, mut host) = started(Form::with_a("ab"));
+    let held = ctrl_v_held(&mut app, &mut host);
+    app.post([Msg::FocusA], &mut host);
+    assert_eq!(app.runtime().focused(), Some(&a()));
+    answer(&mut app, &mut host, held);
+    assert_eq!(app.app().a, "ab");
+    assert!(app.app().changes.is_empty());
 }
 
 fn tab(app: &mut UiApp<Form>, host: &mut FakeHost, back: bool) {
@@ -552,7 +582,9 @@ fn tab(app: &mut UiApp<Form>, host: &mut FakeHost, back: bool) {
     step(app, host, PlatformEvent::RedrawRequested);
 }
 
-/// L5: `a` xin dán, rồi `b` xin dán, rồi host mới trả lời cả hai theo thứ tự: câu trả lời của `a` không dán vào `b`.
+/// L5 (Codex uclip-r1): `a` xin dán, Tab, `b` xin dán, rồi host trả lời muộn cả hai theo thứ tự. Câu của `a` tới ngay sau sự
+/// kiện của `b` nhưng là câu muộn, nên không dán vào `b`; câu của `b` tới sau câu của `a`, cũng muộn. Rồi một lần dán đúng hạn
+/// vào `b` vẫn được.
 #[test]
 fn late_answers_never_paste_into_another_field() {
     let (mut app, mut host) = started(Form::with_a("ab"));
@@ -565,17 +597,24 @@ fn late_answers_never_paste_into_another_field() {
         (&first, &second),
         (&Ok("XY".to_owned()), &Ok("ZW".to_owned()))
     );
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(first));
+    answer(&mut app, &mut host, first);
     assert_eq!(app.app().b, "", "câu trả lời của a dán vào b");
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(second));
-    assert_eq!((app.app().a.as_str(), app.app().b.as_str()), ("ab", "ZW"));
-    assert_eq!(app.app().changes, [Msg::B("ZW".to_owned())]);
+    answer(&mut app, &mut host, second);
+    assert_eq!(
+        (app.app().a.as_str(), app.app().b.as_str()),
+        ("ab", ""),
+        "câu trả lời muộn dán vào một ô"
+    );
+    assert!(app.app().changes.is_empty());
     assert!(app.app().answers.is_empty(), "{:?}", app.app().answers);
+    let timely = ctrl_v_held(&mut app, &mut host);
+    answer(&mut app, &mut host, timely);
+    assert_eq!(app.app().b, "ZW");
 }
 
-/// L5: như trên, nhưng focus đã về `a` khi các câu trả lời tới: `a` nhận câu của nó, `b` (mất focus) không nhận gì.
+/// L5: như trên, nhưng focus đã về `a` khi các câu muộn tới: không ô nào nhận, kể cả ô đã xin.
 #[test]
-fn late_answers_reach_the_field_that_asked_first() {
+fn late_answers_reach_no_field_even_the_one_that_asked() {
     let (mut app, mut host) = started(Form::with_a("ab"));
     let first = ctrl_v_held(&mut app, &mut host);
     tab(&mut app, &mut host, false);
@@ -583,27 +622,31 @@ fn late_answers_reach_the_field_that_asked_first() {
     let second = ctrl_v_held(&mut app, &mut host);
     tab(&mut app, &mut host, true);
     assert_eq!(app.runtime().focused(), Some(&a()));
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(first));
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(second));
-    assert_eq!((app.app().a.as_str(), app.app().b.as_str()), ("abXY", ""));
-    assert_eq!(app.app().changes, [Msg::A("abXY".to_owned())]);
+    answer(&mut app, &mut host, first);
+    answer(&mut app, &mut host, second);
+    assert_eq!((app.app().a.as_str(), app.app().b.as_str()), ("ab", ""));
+    assert!(app.app().changes.is_empty());
 }
 
-/// L5: hàng chờ giữ tám lần xin mới nhất; câu trả lời của lần cũ hơn bị bỏ (không tới ô nào, không tới app), và các câu
-/// sau vẫn đúng thứ tự.
+/// L5: câu trả lời của nhiều lần nhấn Ctrl+V liên tiếp mà host giữ lại đều muộn, kể cả câu của lần cuối (nó tới sau các câu
+/// khác): không ô nào đổi. Sau đó lần dán đúng hạn vẫn được: không còn câu nào bị coi là muộn.
 #[test]
-fn the_wait_queue_keeps_the_newest_eight_requests_in_order() {
+fn held_answers_of_many_presses_are_all_dropped() {
     let (mut app, mut host) = started(Form::default());
-    let mut answers = Vec::new();
+    let mut held = Vec::new();
     for i in 0..9 {
         host.put_clipboard(i.to_string());
-        answers.push(ctrl_v_held(&mut app, &mut host));
+        held.push(ctrl_v_held(&mut app, &mut host));
     }
-    for answer in answers {
-        step(&mut app, &mut host, PlatformEvent::ClipboardText(answer));
+    for late in held {
+        answer(&mut app, &mut host, late);
     }
-    assert_eq!(app.app().a, "12345678");
+    assert_eq!(app.app().a, "");
     assert!(app.app().answers.is_empty(), "{:?}", app.app().answers);
+    host.put_clipboard("ok");
+    let timely = ctrl_v_held(&mut app, &mut host);
+    answer(&mut app, &mut host, timely);
+    assert_eq!(app.app().a, "ok");
 }
 
 /// Thay ô `a` bằng một ô mới **cùng id** (đời mới): gỡ rồi thêm lại, hay đổi loại (`TextInput` thành `TextArea`); rồi
@@ -625,15 +668,15 @@ fn replace_a(app: &mut UiApp<Form>, host: &mut FakeHost, reset: bool) {
 }
 
 /// CHẶN của Codex uclip-r2: câu trả lời muộn của lần dán của `a` không tới ô **mới** cùng id `a` (gỡ rồi thêm lại, hay
-/// đổi loại), dù ô mới đang focus: đích là đời widget, không chỉ id.
+/// đổi loại), dù ô mới đang focus.
 #[test]
 fn a_late_paste_answer_never_reaches_a_new_field_with_the_same_id() {
     for reset in [false, true] {
         let (mut app, mut host) = started(Form::with_a("ab"));
-        let answer = ctrl_v_held(&mut app, &mut host);
-        assert_eq!(answer, Ok("XY".to_owned()));
+        let held = ctrl_v_held(&mut app, &mut host);
+        assert_eq!(held, Ok("XY".to_owned()));
         replace_a(&mut app, &mut host, reset);
-        step(&mut app, &mut host, PlatformEvent::ClipboardText(answer));
+        answer(&mut app, &mut host, held);
         assert_eq!(
             app.app().a,
             "ab",
@@ -643,7 +686,7 @@ fn a_late_paste_answer_never_reaches_a_new_field_with_the_same_id() {
         assert!(app.app().answers.is_empty(), "reset {reset}");
         // Đối chứng: ô mới tự xin thì nhận.
         let again = ctrl_v_held(&mut app, &mut host);
-        step(&mut app, &mut host, PlatformEvent::ClipboardText(again));
+        answer(&mut app, &mut host, again);
         assert!(app.app().a.contains("XY"), "reset {reset}: {}", app.app().a);
     }
 }
@@ -655,12 +698,12 @@ fn a_late_cut_answer_never_deletes_in_a_new_field_with_the_same_id() {
     for reset in [false, true] {
         let (mut app, mut host) = started(Form::with_a("abc"));
         select_all(&mut app, &mut host);
-        let answer = ctrl_x_held(&mut app, &mut host);
-        assert_eq!(answer, Ok("abc".to_owned()));
+        let held = ctrl_x_held(&mut app, &mut host);
+        assert_eq!(held, Ok("abc".to_owned()));
         replace_a(&mut app, &mut host, reset);
         select_all(&mut app, &mut host);
         assert_eq!(selected(&app, &a()), "abc", "reset {reset}");
-        step(&mut app, &mut host, PlatformEvent::ClipboardText(answer));
+        answer(&mut app, &mut host, held);
         assert_eq!(
             app.app().a,
             "abc",
@@ -669,7 +712,7 @@ fn a_late_cut_answer_never_deletes_in_a_new_field_with_the_same_id() {
         assert!(app.app().changes.is_empty(), "reset {reset}");
         // Đối chứng: ô mới tự cắt thì xoá.
         let again = ctrl_x_held(&mut app, &mut host);
-        step(&mut app, &mut host, PlatformEvent::ClipboardText(again));
+        answer(&mut app, &mut host, again);
         assert_eq!(app.app().a, "", "reset {reset}");
     }
 }
@@ -688,39 +731,32 @@ fn post_ask(app: &mut UiApp<Form>, host: &mut FakeHost) -> Result<String, Clipbo
         .expect("app đã xin đọc trong post")
 }
 
-/// Nên sửa của Codex uclip-r2: mỗi `post` là một sự kiện riêng của hàng chờ. Ô xin dán (câu trả lời muộn), rồi app xin
-/// trong một `post` ở sự kiện khác: câu đầu là của ô (không tới app), câu sau là của app. Rồi `post` ngay sau một lần xử
-/// lý câu trả lời không thừa hưởng cờ "đang trả lời" của lần đó: lần xin của nó vẫn được chờ.
+/// Codex uclip-r2: mỗi `post` là một sự kiện. Ô xin dán, rồi app xin trong một `post` sau đó: câu của ô tới sau `post` nên
+/// muộn (không tới ô, không tới app), câu của app tới sau câu của ô nên cũng muộn. Rồi câu trả lời tới ngay sau `post` của nó
+/// thì tới app; lần dán đúng hạn ngay sau đó tới ô, không tới app.
 #[test]
-fn an_app_request_in_a_later_post_waits_for_its_own_answer() {
+fn an_app_request_in_a_later_post_never_takes_the_field_answer() {
     let (mut app, mut host) = started(Form::with_a("ab"));
     let first = ctrl_v_held(&mut app, &mut host);
     host.put_clipboard("ZW");
     let second = post_ask(&mut app, &mut host);
     assert_eq!(second, Ok("ZW".to_owned()));
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(first));
-    assert_eq!(app.app().a, "abXY");
+    answer(&mut app, &mut host, first);
+    answer(&mut app, &mut host, second);
+    assert_eq!(app.app().a, "ab", "câu muộn dán vào ô");
     assert!(
         app.app().answers.is_empty(),
-        "câu trả lời của ô tới app: {:?}",
+        "câu muộn tới app: {:?}",
         app.app().answers
     );
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(second));
-    assert_eq!(app.app().answers, [Ok("ZW".to_owned())]);
-    assert_eq!(app.app().a, "abXY");
-    // `post` ngay sau `handle(ClipboardText)`, rồi ô xin dán: hai câu, mỗi câu đúng mục của nó.
     let third = post_ask(&mut app, &mut host);
-    host.put_clipboard("QQ");
+    answer(&mut app, &mut host, third);
+    assert_eq!(app.app().answers, [Ok("ZW".to_owned())]);
+    assert_eq!(app.app().a, "ab");
     let fourth = ctrl_v_held(&mut app, &mut host);
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(third));
-    assert_eq!(app.app().a, "abXY", "câu của app dán vào ô");
-    assert_eq!(
-        app.app().answers,
-        [Ok("ZW".to_owned()), Ok("ZW".to_owned())]
-    );
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(fourth));
-    assert_eq!(app.app().a, "abXYQQ");
-    assert_eq!(app.app().answers.len(), 2);
+    answer(&mut app, &mut host, fourth);
+    assert_eq!(app.app().a, "abZW");
+    assert_eq!(app.app().answers.len(), 1);
 }
 
 /// Nhấn Ctrl+X (chưa nhả) và lấy câu trả lời của lần đọc xác nhận mà host giữ lại.
@@ -740,20 +776,20 @@ fn select_all(app: &mut UiApp<Form>, host: &mut FakeHost) {
 fn a_cut_confirmed_after_the_field_lost_the_focus_keeps_the_text() {
     let (mut app, mut host) = started(Form::with_a("abc"));
     select_all(&mut app, &mut host);
-    let answer = ctrl_x_held(&mut app, &mut host);
-    assert_eq!(answer, Ok("abc".to_owned()));
+    let held = ctrl_x_held(&mut app, &mut host);
+    assert_eq!(held, Ok("abc".to_owned()));
     // Ghi đã có hiệu lực, nhưng vùng chọn chỉ bị xoá khi câu trả lời xác nhận tới.
     assert_eq!(app.app().a, "abc");
     app.post([Msg::Blur], &mut host);
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(answer));
+    answer(&mut app, &mut host, held);
     assert_eq!(app.app().a, "abc");
     assert!(app.app().changes.is_empty());
     assert_eq!(host.clipboard(), Some("abc"));
-    // Đối chứng: không đổi gì giữa chừng thì câu trả lời khớp xoá vùng chọn.
+    // Đối chứng: câu trả lời khớp tới ngay sau lần cắt thì xoá vùng chọn.
     let (mut app, mut host) = started(Form::with_a("abc"));
     select_all(&mut app, &mut host);
-    let answer = ctrl_x_held(&mut app, &mut host);
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(answer));
+    let held = ctrl_x_held(&mut app, &mut host);
+    answer(&mut app, &mut host, held);
     assert_eq!(app.app().a, "");
     assert_eq!(app.app().changes, [Msg::A(String::new())]);
 }
@@ -763,7 +799,7 @@ fn a_cut_confirmed_after_the_field_lost_the_focus_keeps_the_text() {
 fn a_cut_confirmed_after_the_selection_changed_keeps_the_text() {
     let (mut app, mut host) = started(Form::with_a("abc"));
     select_all(&mut app, &mut host);
-    let answer = ctrl_x_held(&mut app, &mut host);
+    let held = ctrl_x_held(&mut app, &mut host);
     press_keys(
         &mut app,
         &mut host,
@@ -772,15 +808,15 @@ fn a_cut_confirmed_after_the_selection_changed_keeps_the_text() {
     );
     let now = selected(&app, &a());
     assert_ne!(now, "abc");
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(answer));
+    answer(&mut app, &mut host, held);
     assert_eq!(app.app().a, "abc");
     assert_eq!(selected(&app, &a()), now);
 }
 
-/// L1 + L5: hai lần cắt liên tiếp mà câu trả lời đều tới muộn: mỗi câu chỉ xác nhận lần cắt của nó. Lần đầu ("ef") không
-/// còn khớp vùng chọn khi câu của nó tới, lần sau ("def") khớp.
+/// L1 + L5: hai lần cắt liên tiếp mà câu trả lời đều tới muộn: không xoá gì, kể cả khi vùng chọn lúc câu sau tới khớp lần
+/// cắt sau ("def").
 #[test]
-fn two_late_cut_answers_each_confirm_only_their_own_cut() {
+fn two_late_cut_answers_delete_nothing() {
     let (mut app, mut host) = started(Form::with_a("abcdef"));
     let shift_left = |app: &mut UiApp<Form>, host: &mut FakeHost| {
         press_keys(
@@ -799,11 +835,129 @@ fn two_late_cut_answers_each_confirm_only_their_own_cut() {
         (&first, &second),
         (&Ok("ef".to_owned()), &Ok("def".to_owned()))
     );
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(first));
+    assert_eq!(selected(&app, &a()), "def");
+    answer(&mut app, &mut host, first);
+    answer(&mut app, &mut host, second);
     assert_eq!(app.app().a, "abcdef");
-    step(&mut app, &mut host, PlatformEvent::ClipboardText(second));
+    assert!(app.app().changes.is_empty());
+}
+
+/// CHẶN của Codex uclip-r3: lần cắt ghi `abc`, câu trả lời đọc lại (`Ok("abc")`) bị host giữ; trong lúc đó một lần chép
+/// khác ghi đè clipboard. Ô vẫn focus và vẫn chọn `abc`, nhưng câu trả lời tới sau sự kiện chép nên muộn: không xoá (xoá lúc
+/// này thì mất `abc`, vì clipboard đã là chuỗi khác).
+#[test]
+fn a_cut_answer_held_past_another_copy_never_deletes() {
+    let (mut app, mut host) = started(Form::with_a("abc"));
+    select_all(&mut app, &mut host);
+    let held = ctrl_x_held(&mut app, &mut host);
+    assert_eq!(held, Ok("abc".to_owned()));
+    app.post([Msg::CopyFromApp("XYZ".to_owned())], &mut host);
+    assert_eq!(host.clipboard(), Some("XYZ"));
+    assert_eq!(app.runtime().focused(), Some(&a()));
+    assert_eq!(selected(&app, &a()), "abc");
+    answer(&mut app, &mut host, held);
+    assert_eq!(app.app().a, "abc", "xoá chữ khi clipboard đã bị ghi đè");
+    assert!(app.app().changes.is_empty());
+    assert_eq!(host.clipboard(), Some("XYZ"));
+}
+
+/// Nên sửa của Codex uclip-r3: `Ctrl+V`, rồi IME bắt đầu soạn (`ImePreedit`), rồi câu trả lời: muộn, bị bỏ; preedit, chữ
+/// và vị trí con trỏ còn nguyên.
+#[test]
+fn a_paste_answer_after_an_ime_preedit_is_dropped() {
+    let (mut app, mut host) = started(Form::with_a("ab"));
+    let held = ctrl_v_held(&mut app, &mut host);
+    step(
+        &mut app,
+        &mut host,
+        PlatformEvent::ImePreedit {
+            text: "ng".to_owned(),
+            cursor: Some((2, 2)),
+        },
+    );
+    answer(&mut app, &mut host, held);
+    let edit = app
+        .runtime()
+        .state(&a())
+        .and_then(|s| s.edit.clone())
+        .expect("ô có state soạn thảo");
+    assert_eq!(edit.preedit().map(|p| p.text.as_str()), Some("ng"));
+    assert_eq!(edit.text(), "ab");
+    assert_eq!(edit.selection(), 2..2);
+    assert!(app.app().changes.is_empty());
+}
+
+/// Nên sửa của Codex uclip-r3: cửa sổ mất focus (`FocusChanged(false)`) giữa lần xin và câu trả lời, cho cả dán và cắt: câu
+/// trả lời muộn, bị bỏ (ô vẫn giữ focus widget khi cửa sổ mất focus).
+#[test]
+fn answers_after_the_window_lost_the_focus_are_dropped() {
+    let (mut app, mut host) = started(Form::with_a("abc"));
+    let paste = ctrl_v_held(&mut app, &mut host);
+    step(&mut app, &mut host, PlatformEvent::FocusChanged(false));
+    assert_eq!(app.runtime().focused(), Some(&a()));
+    answer(&mut app, &mut host, paste);
     assert_eq!(app.app().a, "abc");
-    assert_eq!(app.app().changes, [Msg::A("abc".to_owned())]);
+    step(&mut app, &mut host, PlatformEvent::FocusChanged(true));
+    select_all(&mut app, &mut host);
+    let cut = ctrl_x_held(&mut app, &mut host);
+    assert_eq!(cut, Ok("abc".to_owned()));
+    step(&mut app, &mut host, PlatformEvent::FocusChanged(false));
+    answer(&mut app, &mut host, cut);
+    assert_eq!(app.app().a, "abc");
+    assert!(app.app().changes.is_empty());
+}
+
+/// Cổng lúc giao xét focus của cửa sổ: host (tự cài) không biết cửa sổ đã mất focus và trả lời `Ok` cho lần dán xin trong
+/// lúc đó; câu trả lời tới ngay nhưng ô không nhận. Cửa sổ có focus lại thì dán được.
+#[test]
+fn a_paste_while_the_window_is_unfocused_gets_nothing() {
+    let (mut app, mut host) = started(Form::with_a("ab"));
+    // UI nhận `FocusChanged(false)`, host thì không (không `begin_event`).
+    app.handle(PlatformEvent::FocusChanged(false), &mut host);
+    let held = ctrl_v_held(&mut app, &mut host);
+    assert_eq!(held, Ok("XY".to_owned()));
+    answer(&mut app, &mut host, held);
+    assert_eq!(app.app().a, "ab");
+    assert!(app.app().changes.is_empty());
+    step(&mut app, &mut host, PlatformEvent::FocusChanged(true));
+    let timely = ctrl_v_held(&mut app, &mut host);
+    answer(&mut app, &mut host, timely);
+    assert_eq!(app.app().a, "abXY");
+}
+
+/// Thoát: lần xin của sự kiện có `exit` không được chờ (engine không giao gì sau `exit`), nên câu trả lời mà một host vẫn
+/// gửi không tới ô, không tới app. Cả `UiCx::exit` (ở `on_key`, trước khi phím tới ô) lẫn `CloseRequested`.
+#[test]
+fn nothing_waits_for_an_answer_after_exit() {
+    let (mut app, mut host) = started(Form::with_a("ab"));
+    app.app_mut().exit_on_key = true;
+    app.app_mut().ask_on_key = true;
+    let held = ctrl_v_held(&mut app, &mut host);
+    assert!(host.exited());
+    answer(&mut app, &mut host, held);
+    assert_eq!(app.app().a, "ab");
+    assert!(app.app().answers.is_empty(), "{:?}", app.app().answers);
+
+    let (mut app, mut host) = started(Form {
+        ask_on_close: true,
+        ..Form::with_a("ab")
+    });
+    step(&mut app, &mut host, PlatformEvent::CloseRequested);
+    assert!(host.exited());
+    let held = host
+        .take_clipboard_answer()
+        .expect("app đã xin đọc khi nhận CloseRequested");
+    answer(&mut app, &mut host, held);
+    assert!(app.app().answers.is_empty(), "{:?}", app.app().answers);
+}
+
+/// Câu trả lời mà không ai trong UI xin (host tự gửi, hay app tự gọi host ngoài `UiCx`): không tới ô, không tới app.
+#[test]
+fn an_answer_nobody_asked_for_reaches_nobody() {
+    let (mut app, mut host) = started(Form::with_a("ab"));
+    answer(&mut app, &mut host, Ok("XY".to_owned()));
+    assert_eq!(app.app().a, "ab");
+    assert!(app.app().answers.is_empty(), "{:?}", app.app().answers);
 }
 
 /// Hai lần cắt liên tiếp qua `Harness` (câu trả lời tới ngay, như engine): mỗi lần xoá đúng vùng chọn của nó.

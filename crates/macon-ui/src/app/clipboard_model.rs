@@ -1,23 +1,16 @@
-//! Mô hình tham chiếu ngẫu nhiên của đích câu trả lời clipboard (uclip-fix2, mục 8 của `changes/U-CLIPBOARD.md`): đóng
-//! lớp lỗi "câu trả lời clipboard tới sai đích" (vòng 1: `paste_target` một ô; vòng 2: ô mới cùng `WidgetId`, đổi host,
-//! ranh giới sự kiện của `post`) bằng **một** mô hình, thay vì từng ví dụ.
+//! Mô hình tham chiếu ngẫu nhiên của câu trả lời clipboard (uclip-redesign, mục 8 của `changes/U-CLIPBOARD.md`): câu trả
+//! lời chỉ được dùng khi tới **ngay sau** sự kiện đã xin; tới sau một sự kiện khác thì bị bỏ, không tới ô, không tới app.
 //!
-//! - **Host**: [`FakeHost`] (cổng cử chỉ và focus như engine). Câu trả lời được tính **ngay sau** sự kiện đã xin (engine
-//!   áp lệnh ghi rồi đọc), rồi giữ trong hàng FIFO và giao muộn ngẫu nhiên, đúng thứ tự xin; đổi host bỏ mọi câu chưa giao.
-//! - **Thao tác** (PRNG `SplitMix64`, seed cố định): Ctrl+V (có khi kèm một `post` xin đọc trước lần nhả), Ctrl+A rồi
-//!   Ctrl+X, giao một câu trả lời, Tab, `post` focus/blur, `post` xin đọc ở một sự kiện host mới, gỡ/thêm ô `a` (cùng id,
-//!   đời mới), đổi loại `a` (`TextInput`/`TextArea`: đặt lại, đời mới), vô hiệu một ô, đổi nội dung clipboard, host bỏ lệnh
-//!   ghi (`Ignore`), app xin đọc trong `on_key` hay khi nhận câu trả lời, app đổi chữ của ô, loạt Ctrl+V làm tràn hàng
-//!   (8 mục), đổi host (`UiApp::begin_rerun` và `FakeHost` mới).
-//! - **Mô hình tham chiếu**: hàng các mục dự kiến (đích là **đời** ô chụp lúc xin) và số câu phải bỏ, độc lập với
-//!   `ClipboardWaits`. Kiểm sau **mỗi** thao tác:
-//!   1. văn bản dán chỉ vào ô đúng đời đã xin, còn focus và không vô hiệu, đúng bằng câu trả lời thay vùng chọn; ô khác
-//!      không đổi;
-//!   2. cắt chỉ xoá khi đọc lại khớp chuỗi đã ghi, cùng đời, qua cổng, vùng chọn chưa đổi;
-//!   3. chữ không đổi ngoài các trường hợp trên và lần app tự đổi chữ (không mất chữ khi không xác nhận);
-//!   4. đổi host: hàng của UI rỗng, không còn câu phải bỏ; các câu sau đi đúng mục mới (điều 1, 2, 5);
-//!   5. hàng của UI không quá 8 mục và bằng hàng của mô hình (số mục, số câu phải bỏ); câu tới app đúng bằng câu của mục có
-//!      app xin (hay khi không ai xin).
+//! - **Host**: [`FakeHost`] (cổng cử chỉ, focus như engine). Sau mỗi sự kiện có xin, rig giao câu trả lời ngay hay giữ nó
+//!   trong hàng FIFO để giao muộn; mỗi câu mang số của sự kiện đã xin. Đổi host bỏ mọi câu chưa giao.
+//! - **Thao tác** (PRNG `SplitMix64`, seed cố định): Ctrl+V, Ctrl+A rồi Ctrl+X, giao câu cũ nhất, Tab, `post` focus/blur, xin
+//!   đọc, chép từ app, gỡ/thêm và đổi loại ô `a` (cùng id, đời mới), vô hiệu ô, IME preedit/kết thúc, cửa sổ mất/nhận focus
+//!   (có khi host không biết), đổi clipboard, host bỏ lệnh ghi, app xin ở `on_key` hay khi nhận câu trả lời, app đổi chữ,
+//!   đổi host.
+//! - **Mô hình** ([`Rig::expected`]): câu **đúng hạn** khi và chỉ khi sự kiện cuối `UiApp` xử lý là sự kiện đã xin nó. Câu
+//!   đúng hạn: dán vào ô đúng đời, còn focus, không vô hiệu, cửa sổ có focus; cắt xoá khi thêm đọc lại khớp chuỗi đã ghi và
+//!   vùng chọn chưa đổi; tới app khi app đã xin trong sự kiện đó. Câu muộn: không gì. Kiểm sau **mỗi** thao tác: chữ của
+//!   hai ô và các câu app đã nhận bằng của mô hình (chữ không đổi ngoài câu đúng hạn và lần app tự đổi chữ).
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -41,9 +34,7 @@ use crate::widgets::text_input::TextInput;
 const SEQUENCES: u64 = 2_000;
 const STEPS: usize = 40;
 /// Seed gốc; chuỗi `k` dùng seed `SEED + k * 0x9E37_79B9_7F4A_7C15` (in ra khi lỗi).
-const SEED: u64 = 0x5EED_C11B_0002;
-/// Số mục tối đa của hàng chờ theo bảng trạng thái (mục 8), viết lại ở đây để mô hình không đọc hằng của mã.
-const MAX_WAITS: usize = 8;
+const SEED: u64 = 0x5EED_C11B_0003;
 
 /// PRNG `SplitMix64`: xác định theo seed, không thêm phụ thuộc.
 struct Rng(u64);
@@ -74,6 +65,7 @@ impl Rng {
 enum Msg {
     Edit(usize, String),
     Ask,
+    Copy(String),
     Focus(usize),
     Blur,
 }
@@ -106,6 +98,9 @@ impl Ui for App {
     fn on_message(&mut self, msg: Msg, cx: &mut UiCx<'_>) {
         match msg {
             Msg::Ask => cx.request_clipboard_text(),
+            Msg::Copy(text) => {
+                let _ = cx.set_clipboard_text(text);
+            }
             Msg::Focus(i) => {
                 let _ = cx.focus(&field(i));
             }
@@ -151,7 +146,7 @@ impl Ui for App {
     }
 }
 
-/// Việc của ô mà mô hình dự kiến cho một mục.
+/// Việc của ô mà mô hình dự kiến cho một lần xin.
 #[derive(Clone)]
 enum FieldExpect {
     Paste(Life),
@@ -162,8 +157,11 @@ enum FieldExpect {
     },
 }
 
-/// Một mục dự kiến: các lần xin đọc của một sự kiện.
-struct Expect {
+/// Một câu trả lời host đã tính (ngay sau sự kiện đã xin, như engine) mà rig chưa giao.
+struct Held {
+    /// Số của sự kiện đã xin.
+    event: u64,
+    answer: Result<String, ClipboardError>,
     field: Option<FieldExpect>,
     app: bool,
 }
@@ -171,31 +169,31 @@ struct Expect {
 /// Mô hình đã thực sự đi qua các trường hợp khó bao nhiêu lần (khẳng định ở cuối test).
 #[derive(Debug, Default, Clone, Copy)]
 struct Coverage {
-    /// Câu trả lời của đời cũ của `a` tới khi đời mới của `a` đang focus.
-    stale_life_focused: usize,
-    /// Câu trả lời của mục đã bị đẩy khỏi hàng (bỏ).
-    dropped_answers: usize,
-    /// Đổi host khi còn mục chờ / khi còn câu phải bỏ.
-    host_change_waiting: usize,
-    host_change_dropped: usize,
-    /// `post` xin đọc khi còn mục chờ.
-    post_while_waiting: usize,
-    /// Lần dán vào ô / lần cắt được xác nhận / lần cắt không được xác nhận.
+    /// Câu đúng hạn đã dán / cắt được xác nhận / cắt đúng hạn không được xác nhận.
     pastes: usize,
     cuts_confirmed: usize,
     cuts_refused: usize,
+    /// Câu muộn bị bỏ, và trong đó câu mà ô đã xin vẫn đúng đời, còn focus (cổng lúc giao sẽ cho qua).
+    late: usize,
+    late_target_ready: usize,
+    /// Câu muộn tới khi một lần xin khác đang chờ (lỗi r1: "A xin, B xin, câu của A tới").
+    late_over_newer_request: usize,
+    /// Câu đúng hạn bị cổng chặn vì cửa sổ mất focus (host không biết).
+    window_refused: usize,
+    /// Đổi host khi còn câu chưa giao.
+    host_change_held: usize,
 }
 
 impl Coverage {
     fn add(&mut self, o: &Coverage) {
-        self.stale_life_focused += o.stale_life_focused;
-        self.dropped_answers += o.dropped_answers;
-        self.host_change_waiting += o.host_change_waiting;
-        self.host_change_dropped += o.host_change_dropped;
-        self.post_while_waiting += o.post_while_waiting;
         self.pastes += o.pastes;
         self.cuts_confirmed += o.cuts_confirmed;
         self.cuts_refused += o.cuts_refused;
+        self.late += o.late;
+        self.late_target_ready += o.late_target_ready;
+        self.late_over_newer_request += o.late_over_newer_request;
+        self.window_refused += o.window_refused;
+        self.host_change_held += o.host_change_held;
     }
 }
 
@@ -214,21 +212,28 @@ fn letter(c: &str) -> Key {
 struct Rig {
     app: UiApp<App>,
     host: FakeHost,
-    /// Câu trả lời host đã tính mà chưa giao, theo thứ tự xin.
-    held: VecDeque<Result<String, ClipboardError>>,
-    /// Hàng của mô hình và số câu phải bỏ.
-    waits: VecDeque<Expect>,
-    dropped: usize,
+    /// Câu host đã tính mà chưa giao, theo thứ tự xin.
+    held: VecDeque<Held>,
+    /// Số của sự kiện cuối `UiApp` đã xử lý (`handle` hay `post`, mọi loại).
+    event: u64,
+    /// Cửa sổ có focus theo UI (`FocusChanged` cuối mà `UiApp` thấy).
+    window: bool,
+    /// Chữ của hai ô và các câu app đã nhận, theo mô hình.
+    texts: [String; 2],
+    answers: Vec<Result<String, ClipboardError>>,
+    /// Phần trăm câu được giao ngay sau sự kiện đã xin.
+    timely: usize,
     /// Các thao tác đã chạy (in khi lỗi).
     log: Vec<&'static str>,
     cover: Coverage,
 }
 
 impl Rig {
-    fn new() -> Self {
+    fn new(timely: usize) -> Self {
+        let texts = ["ab".to_owned(), "cd".to_owned()];
         let mut rig = Self {
             app: UiApp::new(App {
-                texts: ["ab".to_owned(), "cd".to_owned()],
+                texts: texts.clone(),
                 a_gone: false,
                 a_area: false,
                 disabled: [false; 2],
@@ -239,8 +244,11 @@ impl Rig {
             .with_draw(false),
             host: FakeHost::new(),
             held: VecDeque::new(),
-            waits: VecDeque::new(),
-            dropped: 0,
+            event: 0,
+            window: true,
+            texts,
+            answers: Vec::new(),
+            timely,
             log: Vec::new(),
             cover: Coverage::default(),
         };
@@ -267,6 +275,10 @@ impl Rig {
 
     /// Một sự kiện qua `FakeHost` như engine; trả câu trả lời mà sự kiện này đã xin (tính ngay, như engine).
     fn handle(&mut self, event: PlatformEvent) -> Option<Result<String, ClipboardError>> {
+        self.event += 1;
+        if let PlatformEvent::FocusChanged(focused) = event {
+            self.window = focused;
+        }
         self.host.begin_event(&event);
         self.app.handle(event.clone(), &mut self.host);
         let _ = self.host.end_event(&event);
@@ -279,6 +291,7 @@ impl Rig {
         msg: Msg,
         host_event: &PlatformEvent,
     ) -> Option<Result<String, ClipboardError>> {
+        self.event += 1;
         self.host.begin_event(host_event);
         self.app.post([msg], &mut self.host);
         let _ = self.host.end_event(host_event);
@@ -314,178 +327,56 @@ impl Rig {
         self.app.runtime().life(&field(i))
     }
 
-    /// Ô `i` có trong cây và không vô hiệu (theo app; mọi thao tác đổi cây đều vẽ lại ngay nên khớp khung đã chốt).
+    /// Ô `i` có trong cây và không vô hiệu (mọi thao tác đổi cây đều vẽ lại ngay nên khớp khung đã chốt).
     fn accepts(&self, i: usize) -> bool {
         let app = self.app.app();
         (i == 1 || !app.a_gone) && !app.disabled[i]
     }
 
-    /// Ô đang focus và nhận phím: chỉ số của nó.
+    /// Ô đang focus, nhận phím và không có preedit: ô sẽ xin việc clipboard cho phím của nó.
     fn typing_field(&self) -> Option<usize> {
-        self.focused_field().filter(|&i| self.accepts(i))
+        self.focused_field()
+            .filter(|&i| self.accepts(i))
+            .filter(|&i| self.edit(i).is_some_and(|e| e.preedit().is_none()))
     }
 
-    /// Ô của đời `life` nếu đời đó còn sống, đang focus và nhận phím (cổng lúc giao của bảng trạng thái).
-    fn live_focused(&self, life: &Life) -> Option<usize> {
+    /// Ô của đời `life` nếu đời đó còn sống, đang focus, nhận phím, và cửa sổ có focus (cổng lúc giao).
+    fn ready(&self, life: &Life) -> Option<usize> {
         let i = (0..2).find(|&i| field(i) == life.id)?;
-        (self.life(i).as_ref() == Some(life) && self.typing_field() == Some(i)).then_some(i)
+        let live = self.life(i).as_ref() == Some(life)
+            && self.focused_field() == Some(i)
+            && self.accepts(i);
+        (live && self.window).then_some(i)
     }
 
-    /// Mô hình: sự kiện vừa chạy có xin đọc khi và chỉ khi ô hay app dự kiến xin; có thì thêm một mục.
-    fn asked(
-        &mut self,
-        answer: Option<Result<String, ClipboardError>>,
-        field: Option<FieldExpect>,
-        app: bool,
-        ctx: &str,
-    ) {
-        assert_eq!(
-            answer.is_some(),
-            field.is_some() || app,
-            "{ctx}: host có lần xin đọc khác mô hình (ô {}, app {app}; focus {:?}) | {}",
-            field.is_some(),
-            self.app.runtime().focused(),
-            self.trail()
-        );
-        if let Some(answer) = answer {
-            self.held.push_back(answer);
-            if self.waits.len() == MAX_WAITS {
-                self.waits.pop_front();
-                self.dropped += 1;
+    /// Mô hình tham chiếu: chữ của hai ô sau câu `held`, và app có nhận nó không.
+    fn expected(&mut self, held: &Held) -> ([String; 2], bool) {
+        let mut want = self.texts.clone();
+        if held.event != self.event {
+            self.cover.late += 1;
+            if let Some(FieldExpect::Paste(life) | FieldExpect::Cut { life, .. }) = &held.field
+                && self.ready(life).is_some()
+            {
+                self.cover.late_target_ready += 1;
             }
-            self.waits.push_back(Expect { field, app });
-        }
-    }
-
-    fn press(&mut self, key: Key, m: Modifiers, field: Option<FieldExpect>, ctx: &str) {
-        let app = self.app.app().ask_on_key;
-        let answer = self.handle(PlatformEvent::key(key, ButtonState::Pressed, false, m));
-        self.asked(answer, field, app, ctx);
-        self.pump();
-    }
-
-    fn release(&mut self, key: Key, m: Modifiers, ctx: &str) {
-        let answer = self.handle(PlatformEvent::key(key, ButtonState::Released, false, m));
-        assert!(
-            answer.is_none(),
-            "{ctx}: lần nhả phím xin đọc | {}",
-            self.trail()
-        );
-        self.pump();
-    }
-
-    fn ctrl_v_press(&mut self, ctx: &str) {
-        let field = self
-            .typing_field()
-            .and_then(|i| self.life(i))
-            .map(FieldExpect::Paste);
-        self.press(letter("v"), ctrl(), field, ctx);
-    }
-
-    fn ctrl_v(&mut self, ctx: &str) {
-        self.ctrl_v_press(ctx);
-        self.release(letter("v"), ctrl(), ctx);
-    }
-
-    fn ctrl_x(&mut self, ctx: &str) {
-        let field = self.typing_field().and_then(|i| {
-            let edit = self.edit(i)?;
-            let selection = edit.selection();
-            (!selection.is_empty() && edit.preedit().is_none()).then_some(())?;
-            Some(FieldExpect::Cut {
-                life: self.life(i)?,
-                written: edit.selected_text().to_owned(),
-                selection,
-            })
-        });
-        self.press(letter("x"), ctrl(), field, ctx);
-        self.release(letter("x"), ctrl(), ctx);
-    }
-
-    fn key(&mut self, key: Key, m: Modifiers, ctx: &str) {
-        self.press(key.clone(), m, None, ctx);
-        self.release(key, m, ctx);
-    }
-
-    /// App xin đọc trong một `post` ở một sự kiện host mới (có cử chỉ hay không).
-    fn post_ask(&mut self, gesture: bool, ctx: &str) {
-        let event = if gesture {
-            PlatformEvent::PointerButton {
-                button: PointerButton::Primary,
-                state: ButtonState::Released,
-                position: Point::new(1.0, 1.0),
+            if self.held.iter().any(|h| h.event == self.event) {
+                self.cover.late_over_newer_request += 1;
             }
-        } else {
-            PlatformEvent::Woken
-        };
-        if !self.waits.is_empty() {
-            self.cover.post_while_waiting += 1;
+            return (want, false);
         }
-        let answer = self.post(Msg::Ask, &event);
-        self.asked(answer, None, true, ctx);
-        self.pump();
-    }
-
-    fn post_quiet(&mut self, msg: Msg, ctx: &str) {
-        let answer = self.post(msg, &PlatformEvent::Woken);
-        assert!(
-            answer.is_none(),
-            "{ctx}: post không xin mà host có lần xin | {}",
-            self.trail()
-        );
-        self.pump();
-    }
-
-    /// Đổi host: engine mới (`begin_rerun`), clipboard của hệ thống giữ nguyên, câu chưa giao của host cũ mất.
-    fn change_host(&mut self) {
-        if !self.waits.is_empty() {
-            self.cover.host_change_waiting += 1;
-        }
-        if self.dropped > 0 {
-            self.cover.host_change_dropped += 1;
-        }
-        let clipboard = self.host.clipboard().map(str::to_owned);
-        self.app.begin_rerun();
-        self.host = FakeHost::new();
-        if let Some(text) = clipboard {
-            self.host.put_clipboard(text);
-        }
-        self.held.clear();
-        self.waits.clear();
-        self.dropped = 0;
-        self.start();
-    }
-
-    /// Giao câu trả lời cũ nhất mà host đang giữ, và kiểm điều 1, 2, 3, 5 với dự kiến của mô hình.
-    fn deliver(&mut self, ctx: &str) {
-        let Some(answer) = self.held.pop_front() else {
-            return;
-        };
-        let (target, app) = if self.dropped > 0 {
-            self.dropped -= 1;
-            self.cover.dropped_answers += 1;
-            (None, false)
-        } else if let Some(wait) = self.waits.pop_front() {
-            (wait.field, wait.app)
-        } else {
-            (None, true)
-        };
-        let mut want = self.app.app().texts.clone();
-        let answers_before = self.app.app().answers.len();
-        if let Some(FieldExpect::Paste(life) | FieldExpect::Cut { life, .. }) = &target
-            && life.id == field(0)
-            && self.life(0).is_some_and(|now| now != *life)
-            && self.focused_field() == Some(0)
-        {
-            self.cover.stale_life_focused += 1;
-        }
-        match &target {
+        match &held.field {
             Some(FieldExpect::Paste(life)) => {
-                if let (Ok(text), Some(i)) = (&answer, self.live_focused(life)) {
-                    let edit = self.edit(i).expect("ô đang focus có state soạn thảo");
-                    let (old, s) = (edit.text(), edit.selection());
-                    want[i] = format!("{}{}{}", &old[..s.start], text, &old[s.end..]);
-                    self.cover.pastes += 1;
+                if let Ok(text) = &held.answer {
+                    match self.ready(life) {
+                        Some(i) => {
+                            let edit = self.edit(i).expect("ô đang focus có state soạn thảo");
+                            let (old, s) = (edit.text(), edit.selection());
+                            want[i] = format!("{}{}{}", &old[..s.start], text, &old[s.end..]);
+                            self.cover.pastes += 1;
+                        }
+                        None if !self.window => self.cover.window_refused += 1,
+                        None => {}
+                    }
                 }
             }
             Some(FieldExpect::Cut {
@@ -493,8 +384,8 @@ impl Rig {
                 written,
                 selection,
             }) => {
-                let confirmed = matches!(&answer, Ok(read) if read == written);
-                let target = self.live_focused(life).filter(|&i| {
+                let confirmed = matches!(&held.answer, Ok(read) if read == written);
+                let target = self.ready(life).filter(|&i| {
                     self.edit(i).is_some_and(|edit| {
                         edit.preedit().is_none()
                             && edit.selection() == *selection
@@ -513,243 +404,352 @@ impl Rig {
             }
             None => {}
         }
-        let again = self.handle(PlatformEvent::ClipboardText(answer.clone()));
+        (want, held.app)
+    }
+
+    /// Ghi nhận câu trả lời của sự kiện vừa chạy (nếu có), kiểm nó có đúng khi ô hay app dự kiến xin; rồi giao ngay
+    /// (`timely`%) hay giữ lại.
+    fn asked(
+        &mut self,
+        answer: Option<Result<String, ClipboardError>>,
+        field: Option<FieldExpect>,
+        app: bool,
+        rng: &mut Rng,
+        ctx: &str,
+    ) {
+        assert_eq!(
+            answer.is_some(),
+            field.is_some() || app,
+            "{ctx}: host có lần xin đọc khác mô hình (ô {}, app {app}; focus {:?}) | {}",
+            field.is_some(),
+            self.app.runtime().focused(),
+            self.trail()
+        );
+        if let Some(answer) = answer {
+            self.held.push_back(Held {
+                event: self.event,
+                answer,
+                field,
+                app,
+            });
+            if rng.chance(self.timely) {
+                self.deliver(ctx);
+            }
+        }
+    }
+
+    /// Giao câu cũ nhất mà host đang giữ (FIFO, như engine), theo mô hình.
+    fn deliver(&mut self, ctx: &str) {
+        let Some(held) = self.held.pop_front() else {
+            return;
+        };
+        let (want, app) = self.expected(&held);
+        let again = self.handle(PlatformEvent::ClipboardText(held.answer.clone()));
         assert!(
             again.is_none(),
             "{ctx}: lần xin trong lúc xử lý câu trả lời có câu trả lời | {}",
             self.trail()
         );
-        self.pump();
-        assert_eq!(
-            self.app.app().texts,
-            want,
-            "{ctx}: chữ của các ô khác mô hình (điều 1, 2, 3) | {}",
-            self.trail()
-        );
-        let got = &self.app.app().answers[answers_before..];
+        self.texts = want;
         if app {
-            assert_eq!(
-                got,
-                [answer],
-                "{ctx}: app không nhận đúng câu của nó | {}",
-                self.trail()
-            );
-        } else {
-            assert!(
-                got.is_empty(),
-                "{ctx}: câu của UI tới app: {got:?} | {}",
-                self.trail()
-            );
+            self.answers.push(held.answer);
         }
+        self.check(ctx);
     }
 
-    /// Điều 4, 5: hàng của UI không quá 8 mục và bằng hàng của mô hình; số câu host giữ bằng số mục cộng số câu phải bỏ.
+    /// Chữ của hai ô và các câu app đã nhận bằng của mô hình.
     fn check(&self, ctx: &str) {
-        let waits = &self.app.clipboard;
-        assert!(
-            waits.queue.len() <= MAX_WAITS,
-            "{ctx}: hàng quá {MAX_WAITS} mục"
-        );
         assert_eq!(
-            (waits.queue.len(), waits.dropped),
-            (self.waits.len(), self.dropped),
-            "{ctx}: hàng của UI (mục, câu phải bỏ) khác mô hình | {}",
+            self.app.app().texts,
+            self.texts,
+            "{ctx}: chữ của các ô khác mô hình | {}",
             self.trail()
         );
         assert_eq!(
-            self.held.len(),
-            self.waits.len() + self.dropped,
-            "{ctx}: mô hình tự lệch"
+            self.app.app().answers,
+            self.answers,
+            "{ctx}: câu app nhận khác mô hình | {}",
+            self.trail()
         );
+    }
+
+    /// Nhấn `key` (ô dự kiến xin `field`), giao hay giữ câu trả lời, rồi nhả.
+    fn chord(
+        &mut self,
+        key: Key,
+        m: Modifiers,
+        field: Option<FieldExpect>,
+        rng: &mut Rng,
+        ctx: &str,
+    ) {
+        let app = self.app.app().ask_on_key;
+        let answer = self.handle(PlatformEvent::key(
+            key.clone(),
+            ButtonState::Pressed,
+            false,
+            m,
+        ));
+        self.asked(answer, field, app, rng, ctx);
+        self.pump();
+        let answer = self.handle(PlatformEvent::key(key, ButtonState::Released, false, m));
+        assert!(
+            answer.is_none(),
+            "{ctx}: lần nhả phím xin đọc | {}",
+            self.trail()
+        );
+        self.pump();
+    }
+
+    fn ctrl_v(&mut self, rng: &mut Rng, ctx: &str) {
+        let field = self
+            .typing_field()
+            .and_then(|i| self.life(i))
+            .map(FieldExpect::Paste);
+        self.chord(letter("v"), ctrl(), field, rng, ctx);
+    }
+
+    fn ctrl_x(&mut self, rng: &mut Rng, ctx: &str) {
+        let field = self.typing_field().and_then(|i| {
+            let edit = self.edit(i)?;
+            let selection = edit.selection();
+            (!selection.is_empty()).then_some(())?;
+            Some(FieldExpect::Cut {
+                life: self.life(i)?,
+                written: edit.selected_text().to_owned(),
+                selection,
+            })
+        });
+        self.chord(letter("x"), ctrl(), field, rng, ctx);
+    }
+
+    /// `post` một thông điệp ở một sự kiện host mới; `ask`: app xin đọc trong đó.
+    fn post_msg(&mut self, msg: Msg, gesture: bool, rng: &mut Rng, ctx: &str) {
+        let event = if gesture {
+            PlatformEvent::PointerButton {
+                button: PointerButton::Primary,
+                state: ButtonState::Released,
+                position: Point::new(1.0, 1.0),
+            }
+        } else {
+            PlatformEvent::Woken
+        };
+        let app = msg == Msg::Ask;
+        let answer = self.post(msg, &event);
+        self.asked(answer, None, app, rng, ctx);
+        self.pump();
+    }
+
+    /// Đổi host: engine mới (`begin_rerun`), clipboard của hệ thống giữ nguyên, câu chưa giao của host cũ mất.
+    fn change_host(&mut self) {
+        if !self.held.is_empty() {
+            self.cover.host_change_held += 1;
+        }
+        let clipboard = self.host.clipboard().map(str::to_owned);
+        self.app.begin_rerun();
+        self.host = FakeHost::new();
+        if let Some(text) = clipboard {
+            self.host.put_clipboard(text);
+        }
+        // Focus của cửa sổ theo UI giữ nguyên qua đổi host (`begin_rerun` không đụng nó).
+        self.held.clear();
+        self.start();
     }
 
     /// Một thao tác ngẫu nhiên, rồi kiểm.
-    fn step(&mut self, rng: &mut Rng, deliver_weight: usize, ctx: &str) {
-        let before = self.app.app().texts.clone();
-        let mut want = Some(before.clone());
-        let op = rng.below(17 + deliver_weight);
+    fn step(&mut self, rng: &mut Rng, ctx: &str) {
+        let op = rng.below(22);
         let name = match op {
-            0 | 1 => "ctrl+v",
-            2 => "ctrl+a ctrl+x",
-            3 => "tab",
-            4 => "focus/blur",
-            5 => "post xin",
-            6 => "gỡ/thêm a",
-            7 => "đổi loại a",
-            8 => "vô hiệu",
-            9 => "clipboard",
-            10 => "ghi Ignore/Store",
-            11 => "đổi host",
-            12 => "app xin ở on_key",
-            13 => "app xin khi nhận",
-            14 => "app đổi chữ",
-            15 => "loạt ctrl+v",
-            16 => "ctrl+v rồi post xin",
+            0..=2 => "ctrl+v",
+            3 | 4 => "ctrl+a ctrl+x",
+            5 => "tab",
+            6 => "focus/blur",
+            7 => "post xin",
+            8 => "chép từ app",
+            9 => "gỡ/thêm a",
+            10 => "đổi loại a",
+            11 => "vô hiệu",
+            12 => "ime",
+            13 => "cửa sổ focus",
+            14 => "clipboard",
+            15 => "ghi Ignore/Store",
+            16 => "đổi host",
+            17 => "app xin ở on_key/khi nhận",
+            18 => "app đổi chữ",
             _ => "giao",
         };
         self.log.push(name);
         let ctx = format!("{ctx} [{name}]");
         match op {
-            0 | 1 => self.ctrl_v(&ctx),
-            2 => {
-                self.key(letter("a"), ctrl(), &ctx);
-                self.ctrl_x(&ctx);
+            0..=2 => self.ctrl_v(rng, &ctx),
+            3 | 4 => {
+                self.chord(letter("a"), ctrl(), None, rng, &ctx);
+                self.ctrl_x(rng, &ctx);
             }
-            3 => self.key(Key::Named(NamedKey::Tab), Modifiers::default(), &ctx),
-            4 => {
+            5 => self.chord(
+                Key::Named(NamedKey::Tab),
+                Modifiers::default(),
+                None,
+                rng,
+                &ctx,
+            ),
+            6 => {
                 let msg = match rng.below(3) {
                     2 => Msg::Blur,
                     i => Msg::Focus(i),
                 };
-                self.post_quiet(msg, &ctx);
+                self.post_msg(msg, false, rng, &ctx);
             }
-            5 => self.post_ask(rng.chance(50), &ctx),
-            6 => self.rebuild(|a| a.a_gone = !a.a_gone),
-            7 => self.rebuild(|a| a.a_area = !a.a_area),
+            7 => {
+                let gesture = rng.chance(70);
+                self.post_msg(Msg::Ask, gesture, rng, &ctx);
+            }
             8 => {
+                let text = rng.pick(&["ab", "q", "zz"]).to_owned();
+                self.post_msg(Msg::Copy(text), false, rng, &ctx);
+            }
+            9 => self.rebuild(|a| a.a_gone = !a.a_gone),
+            10 => self.rebuild(|a| a.a_area = !a.a_area),
+            11 => {
                 let i = rng.below(2);
                 self.rebuild(|a| a.disabled[i] = !a.disabled[i]);
             }
-            9 => {
+            12 => {
+                let event = if rng.chance(60) {
+                    PlatformEvent::ImePreedit {
+                        text: "ng".to_owned(),
+                        cursor: Some((2, 2)),
+                    }
+                } else {
+                    PlatformEvent::ImeDisabled
+                };
+                assert!(self.handle(event).is_none());
+                self.pump();
+            }
+            13 => {
+                let focused = !self.window;
+                if focused || rng.chance(50) {
+                    assert!(self.handle(PlatformEvent::FocusChanged(focused)).is_none());
+                } else {
+                    // Host không biết cửa sổ mất focus: nó vẫn cho đọc, chỉ cổng lúc giao của UI chặn.
+                    self.event += 1;
+                    self.window = false;
+                    self.app
+                        .handle(PlatformEvent::FocusChanged(false), &mut self.host);
+                }
+                self.pump();
+            }
+            14 => {
                 let text = rng.pick(&["xy", "ab", "abc", "cd", "q", "", "TEXT"]);
                 let text = match text {
-                    "TEXT" => before[rng.below(2)].clone(),
+                    "TEXT" => self.texts[rng.below(2)].clone(),
                     other => other.to_owned(),
                 };
                 self.host.put_clipboard(text);
             }
-            10 => self.host.set_clipboard_write(if rng.chance(30) {
+            15 => self.host.set_clipboard_write(if rng.chance(30) {
                 FakeClipboardWrite::Ignore
             } else {
                 FakeClipboardWrite::Store
             }),
-            11 => {
+            16 => {
                 if rng.chance(40) {
                     self.change_host();
                 }
             }
-            12 => {
+            17 => {
                 let on = rng.chance(30);
-                self.app.app_mut().ask_on_key = on;
+                if rng.chance(50) {
+                    self.app.app_mut().ask_on_key = on;
+                } else {
+                    self.app.app_mut().ask_on_answer = on;
+                }
             }
-            13 => {
-                let on = rng.chance(30);
-                self.app.app_mut().ask_on_answer = on;
-            }
-            14 => {
+            18 => {
                 let i = rng.below(2);
                 let text = rng.pick(&["", "ab", "abc", "q", "cdcd"]).to_owned();
-                if let Some(want) = want.as_mut() {
-                    want[i] = text.clone();
-                }
-                self.post_quiet(Msg::Edit(i, text), &ctx);
+                self.texts[i] = text.clone();
+                self.post_msg(Msg::Edit(i, text), false, rng, &ctx);
             }
-            15 => {
-                for _ in 0..rng.below(MAX_WAITS + 3) {
-                    self.ctrl_v_press(&ctx);
-                }
-                self.release(letter("v"), ctrl(), &ctx);
-            }
-            16 => {
-                self.ctrl_v_press(&ctx);
-                self.post_ask(rng.chance(50), &ctx);
-                self.release(letter("v"), ctrl(), &ctx);
-            }
-            _ => {
-                want = None;
-                self.deliver(&ctx);
-            }
+            _ => self.deliver(&ctx),
         }
-        if let Some(want) = want {
-            assert_eq!(
-                self.app.app().texts,
-                want,
-                "{ctx}: chữ đổi ngoài câu trả lời (điều 3) | {}",
-                self.trail()
-            );
-        }
-        // Chữ dài dần vì các lần dán: rút lại cho chuỗi ngắn (thao tác của app, ngoài mô hình đích).
+        // Chữ dài dần vì các lần dán: rút lại cho chuỗi ngắn (thao tác của app).
         for i in 0..2 {
-            if self.app.app().texts[i].len() > 24 {
-                self.post_quiet(Msg::Edit(i, "ab".to_owned()), &ctx);
+            if self.texts[i].len() > 24 {
+                self.texts[i] = "ab".to_owned();
+                self.post_msg(Msg::Edit(i, "ab".to_owned()), false, rng, &ctx);
             }
         }
         self.check(&ctx);
     }
 }
 
-/// 2.000 chuỗi thao tác ngẫu nhiên (seed cố định): đích của mọi câu trả lời theo bảng trạng thái (mục 8).
+/// 2.000 chuỗi thao tác ngẫu nhiên (seed cố định): mọi câu trả lời theo bảng trạng thái (mục 8).
 #[test]
-fn clipboard_answers_follow_the_target_model() {
+fn clipboard_answers_follow_the_immediate_answer_model() {
     let mut cover = Coverage::default();
     for case in 0..SEQUENCES {
         let seed = SEED.wrapping_add(case.wrapping_mul(0x9E37_79B9_7F4A_7C15));
         let mut rng = Rng(seed);
-        let deliver_weight = [2, 5, 10][(case % 3) as usize];
-        let mut rig = Rig::new();
+        let timely = [30, 60, 90][(case % 3) as usize];
+        let mut rig = Rig::new(timely);
         for step in 0..STEPS {
-            let ctx = format!("seed {seed:#x} (chuỗi {case}, giao {deliver_weight}) bước {step}");
-            rig.step(&mut rng, deliver_weight, &ctx);
+            let ctx = format!("seed {seed:#x} (chuỗi {case}, đúng hạn {timely}%) bước {step}");
+            rig.step(&mut rng, &ctx);
         }
         let mut n = 0;
         while !rig.held.is_empty() {
-            let ctx = format!("seed {seed:#x} (chuỗi {case}) giao cuối {n}");
-            rig.deliver(&ctx);
-            rig.check(&ctx);
+            rig.deliver(&format!("seed {seed:#x} (chuỗi {case}) giao cuối {n}"));
             n += 1;
         }
         cover.add(&rig.cover);
     }
     println!(
-        "clipboard_answers_follow_the_target_model: {SEQUENCES} chuỗi x {STEPS} bước, seed {SEED:#x}: {cover:?}"
+        "clipboard_answers_follow_the_immediate_answer_model: {SEQUENCES} chuỗi x {STEPS} bước, seed {SEED:#x}: {cover:?}"
     );
     // Mô hình phải thực sự đi qua từng trường hợp khó của bảng trạng thái.
-    assert!(cover.stale_life_focused > 0, "{cover:?}");
-    assert!(cover.dropped_answers > 0, "{cover:?}");
-    assert!(cover.host_change_waiting > 0, "{cover:?}");
-    assert!(cover.host_change_dropped > 0, "{cover:?}");
-    assert!(cover.post_while_waiting > 0, "{cover:?}");
     assert!(cover.pastes > 0, "{cover:?}");
     assert!(cover.cuts_confirmed > 0, "{cover:?}");
     assert!(cover.cuts_refused > 0, "{cover:?}");
+    assert!(cover.late_target_ready > 0, "{cover:?}");
+    assert!(cover.late_over_newer_request > 0, "{cover:?}");
+    assert!(cover.window_refused > 0, "{cover:?}");
+    assert!(cover.host_change_held > 0, "{cover:?}");
 }
 
-/// Đổi host khi `b` còn chờ câu trả lời của host cũ: câu đầu của host mới là của lần dán mới vào `a`.
+/// Đổi host khi lần dán của host cũ chưa có câu trả lời: câu đầu tới trên host mới (trước mọi sự kiện khác) không dán.
 #[test]
-fn a_host_change_forgets_a_wait_of_the_old_host() {
-    let mut rig = Rig::new();
-    rig.post_quiet(Msg::Focus(1), "focus b");
-    rig.ctrl_v("b xin dán ở host cũ");
-    rig.post_quiet(Msg::Focus(0), "focus a");
-    rig.change_host();
+fn a_host_change_forgets_the_wait_of_the_old_host() {
+    let mut rig = Rig::new(0);
+    let mut rng = Rng(1);
+    rig.post_msg(Msg::Focus(0), false, &mut rng, "focus a");
+    let answer = rig.handle(PlatformEvent::key(
+        letter("v"),
+        ButtonState::Pressed,
+        false,
+        ctrl(),
+    ));
+    assert_eq!(answer, Some(Ok("xy".to_owned())));
+    rig.app.begin_rerun();
+    rig.host = FakeHost::new();
     assert!(
-        rig.app.clipboard.queue.is_empty(),
-        "đổi host còn mục của host cũ"
+        rig.handle(PlatformEvent::ClipboardText(Ok("xy".to_owned())))
+            .is_none()
     );
-    rig.host.put_clipboard("new");
-    rig.ctrl_v("a xin dán ở host mới");
-    rig.deliver("câu đầu của host mới");
-    assert_eq!(rig.app.app().texts, ["abnew".to_owned(), "cd".to_owned()]);
-    rig.check("cuối");
+    assert_eq!(rig.app.app().texts, ["ab".to_owned(), "cd".to_owned()]);
 }
 
-/// Đổi host khi hàng đã tràn (một câu phải bỏ, nhánh `Answered::Dropped`): câu đầu của host mới không bị nuốt.
+/// Đổi host khi một câu muộn của host cũ còn nợ: lần dán đúng hạn đầu tiên trên host mới vẫn dán.
 #[test]
-fn a_host_change_forgets_the_dropped_answers_of_the_old_host() {
-    let mut rig = Rig::new();
-    rig.post_quiet(Msg::Focus(0), "focus a");
-    for _ in 0..=MAX_WAITS {
-        rig.ctrl_v_press("loạt dán ở host cũ");
-    }
-    assert_eq!(rig.app.clipboard.dropped, 1);
+fn a_host_change_forgets_the_late_answers_of_the_old_host() {
+    let mut rig = Rig::new(0);
+    let mut rng = Rng(1);
+    rig.post_msg(Msg::Focus(0), false, &mut rng, "focus a");
+    rig.ctrl_v(&mut rng, "a xin dán ở host cũ, câu bị giữ");
+    assert_eq!(rig.held.len(), 1);
     rig.change_host();
-    assert_eq!(
-        rig.app.clipboard.dropped, 0,
-        "đổi host còn câu phải bỏ của host cũ"
-    );
+    rig.post_msg(Msg::Focus(0), false, &mut rng, "focus a");
     rig.host.put_clipboard("new");
-    rig.ctrl_v("a xin dán ở host mới");
-    rig.deliver("câu đầu của host mới");
+    rig.timely = 100;
+    rig.ctrl_v(&mut rng, "a xin dán ở host mới");
     assert_eq!(rig.app.app().texts, ["abnew".to_owned(), "cd".to_owned()]);
-    rig.check("cuối");
 }
