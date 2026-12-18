@@ -21,7 +21,7 @@ use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::Length;
 use macon_ui::runtime::{EventFlow, KeyPress, Ui};
-use macon_ui::testing::{FakeHost, Harness, run_scripted_app};
+use macon_ui::testing::{FakeClipboardWrite, FakeHost, Harness, run_scripted_app};
 use macon_ui::widgets::text_area::TextArea;
 use macon_ui::widgets::text_input::TextInput;
 
@@ -709,6 +709,17 @@ fn fake_host_follows_the_gesture_and_focus_rules_of_the_engine() {
         Some(Err(ClipboardError::Unavailable))
     );
     assert_eq!(host.clipboard(), Some("w"));
+    // Hệ điều hành bỏ lệnh ghi mà không báo, hay chuẩn hoá xuống dòng: lời gọi vẫn `Ok`.
+    host.set_clipboard_available(true);
+    host.set_clipboard_write(FakeClipboardWrite::Ignore);
+    assert_eq!(host.set_clipboard_text("mới".to_owned()), Ok(()));
+    assert_eq!(host.clipboard(), Some("w"));
+    host.set_clipboard_write(FakeClipboardWrite::CrLf);
+    assert_eq!(host.set_clipboard_text("a\nb".to_owned()), Ok(()));
+    assert_eq!(host.clipboard(), Some("a\r\nb"));
+    host.set_clipboard_write(FakeClipboardWrite::Store);
+    assert_eq!(host.set_clipboard_text("a\nb".to_owned()), Ok(()));
+    assert_eq!(host.clipboard(), Some("a\nb"));
 }
 
 /// L4: `Debug` của host giả, `Harness` và `UiApp` không in nội dung clipboard.

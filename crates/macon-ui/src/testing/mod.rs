@@ -21,7 +21,7 @@ mod targets;
 
 pub use audit::{TextSizeIssue, audit_text_sizes};
 pub use harness::{Harness, HarnessBuilder};
-pub use host::{FakeHost, FiredTimer};
+pub use host::{FakeClipboardWrite, FakeHost, FiredTimer};
 pub use scripted::{ScriptedRun, click_events, run_scripted, run_scripted_app};
 pub use targets::{TargetIssue, audit_targets};
 

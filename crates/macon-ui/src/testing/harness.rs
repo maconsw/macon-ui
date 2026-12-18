@@ -11,7 +11,7 @@ use crate::id::WidgetId;
 use crate::layouts::{LayoutTree, TextMeasure};
 use crate::runtime::Ui;
 use crate::shortcuts::{ChordKey, KeyChord};
-use crate::testing::{FakeHost, FiredTimer};
+use crate::testing::{FakeClipboardWrite, FakeHost, FiredTimer};
 
 /// Số khung tối đa phát liên tiếp sau một sự kiện: chặn app tự xin khung mãi trong lúc test.
 const MAX_CASCADE: usize = 64;
@@ -110,6 +110,8 @@ where
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>) -> &mut Self {
         if !self.host.exited() {
             self.app.post(messages, &mut self.host);
+            // `post` cũng có thể xin đọc clipboard (`UiCx`); câu trả lời tới ngay sau, như sau một sự kiện.
+            self.deliver_clipboard_answer();
             self.drain_redraws();
         }
         self
@@ -224,6 +226,12 @@ where
     /// Experimental: Bật/tắt clipboard của host giả ([`FakeHost::set_clipboard_available`]).
     pub fn set_clipboard_available(&mut self, available: bool) -> &mut Self {
         self.host.set_clipboard_available(available);
+        self
+    }
+
+    /// Experimental: Cách host giả áp lệnh ghi clipboard ([`FakeHost::set_clipboard_write`]).
+    pub fn set_clipboard_write(&mut self, mode: FakeClipboardWrite) -> &mut Self {
+        self.host.set_clipboard_write(mode);
         self
     }
 
@@ -407,8 +415,12 @@ where
             self.draws += 1;
             self.presented = Some(list);
         }
-        // Như engine: câu trả lời clipboard tới ngay sau sự kiện đã xin, trước khung kế. Xin trong lúc xử lý chính câu
-        // trả lời thì bị bỏ (`FakeHost`), nên không lặp.
+        self.deliver_clipboard_answer();
+    }
+
+    /// Như engine: câu trả lời clipboard tới ngay sau sự kiện đã xin, trước khung kế. Xin trong lúc xử lý chính câu trả
+    /// lời thì bị bỏ (`FakeHost`), nên không lặp.
+    fn deliver_clipboard_answer(&mut self) {
         if let Some(answer) = self.host.take_clipboard_answer() {
             self.dispatch(PlatformEvent::ClipboardText(answer));
         }

@@ -15,6 +15,20 @@ use crate::engine::text::TextStyle;
 use crate::layouts::{FixedAdvanceMeasure, TextMeasure};
 use crate::widgets::text_input::CaretMetrics;
 
+/// Experimental: Cách clipboard giả của [`FakeHost`] áp một lệnh ghi đã nhận (`Ok`), để test mô phỏng hệ điều hành
+/// ([`FakeHost::set_clipboard_write`]). Engine không báo lỗi ghi của hệ điều hành, nên cả ba đều trả `Ok`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum FakeClipboardWrite {
+    /// Ghi đúng từng byte (mặc định).
+    #[default]
+    Store,
+    /// Hệ điều hành từ chối mà không báo: nội dung cũ giữ nguyên, đọc lại thấy nội dung cũ.
+    Ignore,
+    /// Hệ điều hành chuẩn hoá xuống dòng: mỗi `\n` được lưu thành `\r\n`.
+    CrLf,
+}
+
 /// Experimental: Một hẹn giờ đã đến hạn khi [`FakeHost::advance`] chạy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -33,7 +47,8 @@ pub enum FiredTimer {
 /// clipboard của hệ thống:
 /// - ghi ([`UiHost::set_clipboard_text`]): `Err(TooLarge)` quá `MAX_CLIPBOARD_TEXT_BYTES`; cửa sổ không focus thì lệnh bị bỏ
 ///   mà vẫn `Ok`, như engine. Khác engine: ghi có hiệu lực ngay (engine áp sau sự kiện; lần ghi cuối thắng ở cả hai), và
-///   [`FakeHost::set_clipboard_available`]`(false)` cho `Err(Unavailable)` (host không có clipboard);
+///   [`FakeHost::set_clipboard_available`]`(false)` cho `Err(Unavailable)` (host không có clipboard).
+///   [`FakeHost::set_clipboard_write`] mô phỏng hệ điều hành bỏ lệnh ghi mà không báo, hay chuẩn hoá xuống dòng;
 /// - đọc ([`UiHost::request_clipboard_text`]): chỉ được khi yêu cầu gửi trong lúc xử lý `Key` hay `PointerButton` mà
 ///   [`FakeHost::begin_event`] đã báo, và cửa sổ có focus (theo `FocusChanged` cuối mà `begin_event` thấy); không thì
 ///   `Err(NotAllowed)`. Rỗng: `Err(NotText)`; tắt: `Err(Unavailable)`. Nhiều lần xin trong một sự kiện: một câu trả lời; xin
@@ -67,6 +82,8 @@ struct FakeClipboard {
     text: Option<String>,
     /// [`FakeHost::set_clipboard_available`]`(false)`.
     unavailable: bool,
+    /// [`FakeHost::set_clipboard_write`].
+    write: FakeClipboardWrite,
     /// Sự kiện đang xử lý là `Key` hay `PointerButton` (đặt ở `begin_event`, xoá ở `end_event`).
     gesture: bool,
     /// Sự kiện đang xử lý là `ClipboardText`: lần xin đọc bị bỏ.
@@ -273,6 +290,12 @@ impl FakeHost {
         self.clipboard.unavailable = !available;
     }
 
+    /// Experimental: Cách áp các lệnh ghi đã nhận từ nay ([`FakeClipboardWrite`]; mặc định `Store`). Không đổi lỗi đồng
+    /// bộ (`Unavailable`, `TooLarge`) hay luật focus của lệnh ghi.
+    pub fn set_clipboard_write(&mut self, mode: FakeClipboardWrite) {
+        self.clipboard.write = mode;
+    }
+
     fn after(&mut self, delay: Duration, redraw: bool) -> Result<TimerId, Error> {
         let id = self.scheduler.after(self.now, delay)?;
         self.kinds.insert(id, redraw);
@@ -396,7 +419,11 @@ impl UiHost for FakeHost {
         }
         // Engine: lệnh ghi bị bỏ khi cửa sổ không focus, và lời gọi vẫn `Ok`.
         if !clipboard.unfocused {
-            clipboard.text = Some(text);
+            match clipboard.write {
+                FakeClipboardWrite::Store => clipboard.text = Some(text),
+                FakeClipboardWrite::Ignore => {}
+                FakeClipboardWrite::CrLf => clipboard.text = Some(text.replace('\n', "\r\n")),
+            }
         }
         Ok(())
     }
