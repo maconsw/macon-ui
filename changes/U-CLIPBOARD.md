@@ -249,6 +249,15 @@ có; `changes/*/measure*` là công cụ riêng của WP khác, đo thời gian)
 - Các test đếm có sẵn (`invalidation_counts`, `click_timer_budget`, `bench_text_input`, `bench_text_area`, `bench_rebuild`)
   chạy trong cổng cuối.
 
+### Cổng
+
+`uclip-gate-1218` trên `0334e86` (một lượt, ở cuối): `cargo fmt --check && cargo clippy --workspace --all-targets --locked
+-- -D warnings && cargo check --workspace --locked && cargo build --examples --locked && RUSTDOCFLAGS="-D warnings" cargo
+doc --workspace --no-deps --locked && cargo test --workspace --locked -- --skip offscreen_ && python3 -m unittest discover
+-s tools -p test_*.py && python3 tools/check_boundaries.py --root . && python3 tools/generate_codemap.py --check`.
+REMOTE_EXIT=0: 1495 test qua, 0 đỏ, 22 `#[ignore]` (đều có từ trước; diff không thêm cái nào), 0 dòng `SKIPPED` (test
+headless chạy thật), 280 test của `tools` OK, ranh giới OK, CODEMAP khớp. Commit sau đó chỉ sửa tệp này.
+
 ## 6. Chưa kiểm
 
 | Điều | Trạng thái |
@@ -259,4 +268,3 @@ có; `changes/*/measure*` là công cụ riêng của WP khác, đo thời gian)
 | `Ctrl+V` khi `Key::text` khác `None` trên bố cục bàn phím thật | Engine nói `Ctrl+chữ` không sinh chữ; chưa thử với bàn phím thật |
 | Clipboard rất lớn (gần 16 MiB) trong ô | Không đo thời gian chèn hay vẽ; `FakeHost` chỉ kiểm giới hạn `TooLarge` |
 | Host trả lời muộn hơn engine (sau `RedrawRequested`) | Thiết kế cho phép (không xoá ô đã xin ở `RedrawRequested`), test `a_field_disabled_before_the_answer_gets_nothing` dùng đường đó; chưa có host thật nào như vậy |
-| `cargo doc` với `-D warnings` | Chạy trong cổng cuối |
