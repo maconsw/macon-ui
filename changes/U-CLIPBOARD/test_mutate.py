@@ -1,9 +1,10 @@
-"""Tự kiểm phần phân loại của mutate.py bằng dữ liệu giả (không chạy cargo, không sửa tệp nào).
+"""Tự kiểm phần phân loại của mutate.py bằng dữ liệu giả (không chạy cargo; chỉ ghi tệp trong thư mục tạm).
 
     python3 changes/U-CLIPBOARD/test_mutate.py
 """
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -121,6 +122,32 @@ class Tally(unittest.TestCase):
 
     def test_no_mutant_is_not_a_pass(self):
         self.assertEqual(mutate.tally([])[2], 1)
+
+
+class WithMutant(unittest.TestCase):
+    """Codex uclip-r2: tệp được trả về đúng từng byte (kể cả CRLF), dù lượt chạy xong hay ném lỗi."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = Path(self.dir.name) / "a.rs"
+        self.original = "fn a() {\r\n    1\r\n}\r\n".encode("utf-8")
+        self.path.write_bytes(self.original)
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_the_mutant_is_written_then_the_crlf_original_comes_back(self):
+        seen = mutate.with_mutant({self.path: "fn a() {\n    2\n}\n"}, lambda: self.path.read_bytes())
+        self.assertEqual(seen, b"fn a() {\n    2\n}\n")
+        self.assertEqual(self.path.read_bytes(), self.original)
+
+    def test_the_original_comes_back_when_the_run_raises(self):
+        def boom():
+            raise RuntimeError("giữa chừng")
+
+        with self.assertRaises(RuntimeError):
+            mutate.with_mutant({self.path: "x\n"}, boom)
+        self.assertEqual(self.path.read_bytes(), self.original)
 
 
 if __name__ == "__main__":

@@ -2353,6 +2353,9 @@ where
 }
 
 #[cfg(test)]
+mod clipboard_model;
+
+#[cfg(test)]
 mod timer_model;
 
 #[cfg(test)]

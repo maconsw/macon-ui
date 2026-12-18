@@ -40,6 +40,7 @@ enum Msg {
     DisableA,
     CopyFromApp(String),
     AskClipboard,
+    FocusA,
 }
 
 #[derive(Default)]
@@ -50,6 +51,10 @@ struct Form {
     a_max: Option<usize>,
     doc_max: Option<usize>,
     a_disabled: bool,
+    /// Ô `a` bị gỡ khỏi cây (thêm lại sau: cùng id, đời mới).
+    a_removed: bool,
+    /// Ô `a` là `TextArea` thay vì `TextInput` (đổi loại cùng id: đặt lại, đời mới).
+    a_area: bool,
     /// Focus ô `a` ở `Resized` đầu (test headless: không biết toạ độ trước).
     focus_a_on_start: bool,
     /// `on_key` xin đọc clipboard ở mọi lần nhấn rồi trả `Continue`.
@@ -82,7 +87,7 @@ impl Ui for Form {
             Msg::B(s) => self.b = s.clone(),
             Msg::Doc(s) => self.doc = s.clone(),
             Msg::DisableA => self.a_disabled = true,
-            Msg::Blur | Msg::CopyFromApp(_) | Msg::AskClipboard => {}
+            Msg::Blur | Msg::CopyFromApp(_) | Msg::AskClipboard | Msg::FocusA => {}
         }
         if matches!(msg, Msg::A(_) | Msg::B(_) | Msg::Doc(_)) {
             self.changes.push(msg);
@@ -94,6 +99,9 @@ impl Ui for Form {
             Msg::Blur => cx.blur(),
             Msg::CopyFromApp(text) => self.app_write = Some(cx.set_clipboard_text(text)),
             Msg::AskClipboard => cx.request_clipboard_text(),
+            Msg::FocusA => {
+                let _ = cx.focus(&a());
+            }
             other => self.update(other),
         }
     }
@@ -130,18 +138,30 @@ impl Ui for Form {
         if let Some(n) = self.doc_max {
             doc = doc.max_bytes(n);
         }
+        let a = if self.a_area {
+            Element::text_area(TextArea::new(self.a.clone(), Msg::A)).width(Length::Fixed(200.0))
+        } else {
+            Element::text_input(a)
+        };
+        let mut fields = Vec::new();
+        if !self.a_removed {
+            fields.push(a.with_key("a").disabled(self.a_disabled));
+        }
         Element::stack(vec![
-            Element::column(vec![
-                Element::text_input(a)
-                    .with_key("a")
-                    .disabled(self.a_disabled),
-                Element::text_input(TextInput::new(self.b.clone(), Msg::B)).with_key("b"),
-                Element::text_area(doc)
-                    .with_key("doc")
-                    .width(Length::Fixed(200.0)),
-                Element::button("Hỏi", Msg::AskClipboard).with_key("ask"),
-                Element::button("Chép", Msg::CopyFromApp("từ app".to_owned())).with_key("copy"),
-            ])
+            Element::column(
+                fields
+                    .into_iter()
+                    .chain([
+                        Element::text_input(TextInput::new(self.b.clone(), Msg::B)).with_key("b"),
+                        Element::text_area(doc)
+                            .with_key("doc")
+                            .width(Length::Fixed(200.0)),
+                        Element::button("Hỏi", Msg::AskClipboard).with_key("ask"),
+                        Element::button("Chép", Msg::CopyFromApp("từ app".to_owned()))
+                            .with_key("copy"),
+                    ])
+                    .collect(),
+            )
             .with_key("main"),
         ])
     }
@@ -586,6 +606,123 @@ fn the_wait_queue_keeps_the_newest_eight_requests_in_order() {
     assert!(app.app().answers.is_empty(), "{:?}", app.app().answers);
 }
 
+/// Thay ô `a` bằng một ô mới **cùng id** (đời mới): gỡ rồi thêm lại, hay đổi loại (`TextInput` thành `TextArea`); rồi
+/// focus ô mới.
+fn replace_a(app: &mut UiApp<Form>, host: &mut FakeHost, reset: bool) {
+    if reset {
+        app.app_mut().a_area = true;
+        step(app, host, PlatformEvent::RedrawRequested);
+    } else {
+        app.app_mut().a_removed = true;
+        step(app, host, PlatformEvent::RedrawRequested);
+        assert_eq!(app.runtime().focused(), None);
+        app.app_mut().a_removed = false;
+        step(app, host, PlatformEvent::RedrawRequested);
+    }
+    app.post([Msg::FocusA], host);
+    step(app, host, PlatformEvent::RedrawRequested);
+    assert_eq!(app.runtime().focused(), Some(&a()), "reset {reset}");
+}
+
+/// CHẶN của Codex uclip-r2: câu trả lời muộn của lần dán của `a` không tới ô **mới** cùng id `a` (gỡ rồi thêm lại, hay
+/// đổi loại), dù ô mới đang focus: đích là đời widget, không chỉ id.
+#[test]
+fn a_late_paste_answer_never_reaches_a_new_field_with_the_same_id() {
+    for reset in [false, true] {
+        let (mut app, mut host) = started(Form::with_a("ab"));
+        let answer = ctrl_v_held(&mut app, &mut host);
+        assert_eq!(answer, Ok("XY".to_owned()));
+        replace_a(&mut app, &mut host, reset);
+        step(&mut app, &mut host, PlatformEvent::ClipboardText(answer));
+        assert_eq!(
+            app.app().a,
+            "ab",
+            "reset {reset}: câu trả lời của ô cũ dán vào ô mới cùng id"
+        );
+        assert!(app.app().changes.is_empty(), "reset {reset}");
+        assert!(app.app().answers.is_empty(), "reset {reset}");
+        // Đối chứng: ô mới tự xin thì nhận.
+        let again = ctrl_v_held(&mut app, &mut host);
+        step(&mut app, &mut host, PlatformEvent::ClipboardText(again));
+        assert!(app.app().a.contains("XY"), "reset {reset}: {}", app.app().a);
+    }
+}
+
+/// CHẶN của Codex uclip-r2: câu trả lời muộn của lần cắt của `a` không xoá chữ của ô **mới** cùng id, dù ô mới có cùng
+/// chuỗi, cùng vùng chọn và đang focus.
+#[test]
+fn a_late_cut_answer_never_deletes_in_a_new_field_with_the_same_id() {
+    for reset in [false, true] {
+        let (mut app, mut host) = started(Form::with_a("abc"));
+        select_all(&mut app, &mut host);
+        let answer = ctrl_x_held(&mut app, &mut host);
+        assert_eq!(answer, Ok("abc".to_owned()));
+        replace_a(&mut app, &mut host, reset);
+        select_all(&mut app, &mut host);
+        assert_eq!(selected(&app, &a()), "abc", "reset {reset}");
+        step(&mut app, &mut host, PlatformEvent::ClipboardText(answer));
+        assert_eq!(
+            app.app().a,
+            "abc",
+            "reset {reset}: lần cắt của ô cũ xoá chữ của ô mới cùng id"
+        );
+        assert!(app.app().changes.is_empty(), "reset {reset}");
+        // Đối chứng: ô mới tự cắt thì xoá.
+        let again = ctrl_x_held(&mut app, &mut host);
+        step(&mut app, &mut host, PlatformEvent::ClipboardText(again));
+        assert_eq!(app.app().a, "", "reset {reset}");
+    }
+}
+
+/// App xin đọc trong `post` ở một sự kiện host khác (không qua `handle`).
+fn post_ask(app: &mut UiApp<Form>, host: &mut FakeHost) -> Result<String, ClipboardError> {
+    let click = PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state: ButtonState::Released,
+        position: Point::new(1.0, 1.0),
+    };
+    host.begin_event(&click);
+    app.post([Msg::AskClipboard], host);
+    host.end_event(&click);
+    host.take_clipboard_answer()
+        .expect("app đã xin đọc trong post")
+}
+
+/// Nên sửa của Codex uclip-r2: mỗi `post` là một sự kiện riêng của hàng chờ. Ô xin dán (câu trả lời muộn), rồi app xin
+/// trong một `post` ở sự kiện khác: câu đầu là của ô (không tới app), câu sau là của app. Rồi `post` ngay sau một lần xử
+/// lý câu trả lời không thừa hưởng cờ "đang trả lời" của lần đó: lần xin của nó vẫn được chờ.
+#[test]
+fn an_app_request_in_a_later_post_waits_for_its_own_answer() {
+    let (mut app, mut host) = started(Form::with_a("ab"));
+    let first = ctrl_v_held(&mut app, &mut host);
+    host.put_clipboard("ZW");
+    let second = post_ask(&mut app, &mut host);
+    assert_eq!(second, Ok("ZW".to_owned()));
+    step(&mut app, &mut host, PlatformEvent::ClipboardText(first));
+    assert_eq!(app.app().a, "abXY");
+    assert!(
+        app.app().answers.is_empty(),
+        "câu trả lời của ô tới app: {:?}",
+        app.app().answers
+    );
+    step(&mut app, &mut host, PlatformEvent::ClipboardText(second));
+    assert_eq!(app.app().answers, [Ok("ZW".to_owned())]);
+    assert_eq!(app.app().a, "abXY");
+    // `post` ngay sau `handle(ClipboardText)`, rồi ô xin dán: hai câu, mỗi câu đúng mục của nó.
+    let third = post_ask(&mut app, &mut host);
+    host.put_clipboard("QQ");
+    let fourth = ctrl_v_held(&mut app, &mut host);
+    step(&mut app, &mut host, PlatformEvent::ClipboardText(third));
+    assert_eq!(app.app().a, "abXY", "câu của app dán vào ô");
+    assert_eq!(
+        app.app().answers,
+        [Ok("ZW".to_owned()), Ok("ZW".to_owned())]
+    );
+    step(&mut app, &mut host, PlatformEvent::ClipboardText(fourth));
+    assert_eq!(app.app().a, "abXYQQ");
+    assert_eq!(app.app().answers.len(), 2);
+}
+
 /// Nhấn Ctrl+X (chưa nhả) và lấy câu trả lời của lần đọc xác nhận mà host giữ lại.
 fn ctrl_x_held(app: &mut UiApp<Form>, host: &mut FakeHost) -> Result<String, ClipboardError> {
     let [pressed, _] = key_events(Key::Character("x".into()), mods(true, false));
@@ -682,6 +819,24 @@ fn two_cuts_in_a_row_each_delete_their_selection() {
     assert_eq!(
         h.app().changes,
         [Msg::A("abcd".to_owned()), Msg::A("ab".to_owned())]
+    );
+}
+
+/// Nên sửa của Codex uclip-r2: clipboard chứa chuỗi **khác** vùng chọn trước lần cắt. Cắt xoá vùng chọn chỉ vì lần ghi của
+/// chính nó có hiệu lực trước lần đọc xác nhận; lần dán kế nhận đúng chuỗi vừa cắt.
+#[test]
+fn a_cut_over_other_clipboard_text_writes_before_it_reads_back() {
+    let mut h = harness(Form::with_a("abc"), &a());
+    h.put_clipboard("cũ");
+    h.press("Ctrl+A");
+    h.press("Ctrl+X");
+    assert_eq!(h.app().a, "");
+    assert_eq!(clipboard(&h), Some("abc"));
+    h.press("Ctrl+V");
+    assert_eq!(h.app().a, "abc");
+    assert_eq!(
+        h.app().changes,
+        [Msg::A(String::new()), Msg::A("abc".to_owned())]
     );
 }
 
@@ -996,20 +1151,34 @@ fn debug_output_never_contains_the_clipboard_text() {
 // Vòng headless thật của engine: `impl UiHost for Context`
 // ---------------------------------------------------------------------------------------------
 
-/// Chép từ ô `a`, dán vào ô `b` qua `Context` (clipboard trong bộ nhớ của headless, cổng cử chỉ thật của engine).
+/// Chép từ ô `a`, dán vào ô `b` qua `Context` (clipboard trong bộ nhớ của headless, cổng cử chỉ thật của engine); gõ thêm
+/// vào `b` để vùng chọn **khác** clipboard (`chép`), rồi cắt `b` và dán lại (Codex uclip-r2: chứng minh ghi trước, đọc sau).
 #[test]
 fn copy_and_paste_go_through_the_real_engine_loop() {
     let ms = Duration::from_millis;
     let ctrl = |c: &str| key_events(Key::Character(c.into()), mods(true, false));
     let tab = key_events(Key::Named(NamedKey::Tab), Modifiers::default());
+    let typed = PlatformEvent::TextInput("!".to_owned());
     let mut script = Vec::new();
-    for (i, pair) in [ctrl("a"), ctrl("c"), tab, ctrl("v"), ctrl("a"), ctrl("x")]
-        .into_iter()
-        .enumerate()
+    for (i, pair) in [
+        ctrl("a"),
+        ctrl("c"),
+        tab,
+        ctrl("v"),
+        [typed.clone(), typed],
+        ctrl("a"),
+        ctrl("x"),
+        ctrl("v"),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let at = ms(10 + 10 * i as u64);
         script.push((at, pair[0].clone()));
-        script.push((at + ms(1), pair[1].clone()));
+        // Cặp `TextInput` chỉ gửi một lần.
+        if !matches!(pair[1], PlatformEvent::TextInput(_)) {
+            script.push((at + ms(1), pair[1].clone()));
+        }
     }
     let mut ui = UiApp::new(Form {
         a: "chép".to_owned(),
@@ -1027,11 +1196,16 @@ fn copy_and_paste_go_through_the_real_engine_loop() {
     };
     assert_eq!(ui.last_error(), None);
     assert_eq!(ui.app().a, "chép");
-    // Ctrl+V dán "chép" vào `b`, rồi Ctrl+A, Ctrl+X cắt nó: engine áp lệnh ghi rồi đọc lại trong cùng sự kiện, câu trả lời
-    // khớp nên xoá.
+    // Ctrl+V dán "chép" vào `b`, gõ "!", rồi Ctrl+A, Ctrl+X cắt "chép!" khi clipboard còn là "chép": engine áp lệnh ghi
+    // rồi đọc lại trong cùng sự kiện, câu trả lời khớp chuỗi vừa ghi nên xoá; Ctrl+V dán lại đúng "chép!".
     assert_eq!(
         ui.app().changes,
-        [Msg::B("chép".to_owned()), Msg::B(String::new())]
+        [
+            Msg::B("chép".to_owned()),
+            Msg::B("chép!".to_owned()),
+            Msg::B(String::new()),
+            Msg::B("chép!".to_owned()),
+        ]
     );
     assert!(ui.app().answers.is_empty(), "{:?}", ui.app().answers);
     assert_eq!(ui.runtime().focused(), Some(&b()));
