@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use macon_ui::app::{UiApp, UiCx, UiError, UiHost};
+use macon_ui::app::{EventScope, UiApp, UiCx, UiError, UiHost};
 use macon_ui::components::Element;
 use macon_ui::engine::Error;
 use macon_ui::engine::clipboard::{ClipboardError, MAX_CLIPBOARD_TEXT_BYTES};
@@ -485,14 +485,15 @@ fn a_refused_read_changes_nothing_and_stays_inside_the_ui() {
 // L3, L5: câu trả lời tới sau một sự kiện khác (UiApp + FakeHost trực tiếp, giữ câu trả lời lại)
 // ---------------------------------------------------------------------------------------------
 
-/// Một sự kiện qua `FakeHost` như engine, **không** giao câu trả lời clipboard.
-fn step<A: Ui>(app: &mut UiApp<A>, host: &mut FakeHost, event: PlatformEvent)
+/// Một sự kiện qua `FakeHost` như engine, **không** giao câu trả lời clipboard. Trả scope của `handle` (cho `post`).
+fn step<A: Ui>(app: &mut UiApp<A>, host: &mut FakeHost, event: PlatformEvent) -> EventScope
 where
     A::Msg: Clone + 'static,
 {
     host.begin_event(&event);
-    app.handle(event.clone(), host);
+    let scope = app.handle(event.clone(), host);
     host.end_event(&event);
+    scope
 }
 
 /// Một `App::event` của một `App` tự cài quanh `UiApp`: `handle(event)` rồi `post(messages)`, cùng một sự kiện của host;
@@ -504,8 +505,8 @@ fn event_with_post(
     messages: Vec<Msg>,
 ) -> Option<Result<String, ClipboardError>> {
     host.begin_event(&event);
-    app.handle(event.clone(), host);
-    app.post(messages, host);
+    let scope = app.handle(event.clone(), host);
+    app.post(scope, messages, host);
     host.end_event(&event);
     host.take_clipboard_answer()
 }
@@ -543,10 +544,20 @@ fn started(form: Form) -> (UiApp<Form>, FakeHost) {
 
 /// Nhấn Ctrl+V (chưa nhả) và lấy câu trả lời mà host giữ lại.
 fn ctrl_v_held(app: &mut UiApp<Form>, host: &mut FakeHost) -> Result<String, ClipboardError> {
+    ctrl_v_scoped(app, host).1
+}
+
+/// Như `ctrl_v_held`, kèm scope của lần nhấn (để `post` trong cùng sự kiện).
+fn ctrl_v_scoped(
+    app: &mut UiApp<Form>,
+    host: &mut FakeHost,
+) -> (EventScope, Result<String, ClipboardError>) {
     let [pressed, _] = key_events(Key::Character("v".into()), mods(true, false));
-    step(app, host, pressed);
-    host.take_clipboard_answer()
-        .expect("ô đã xin đọc trong lần nhấn")
+    let scope = step(app, host, pressed);
+    let held = host
+        .take_clipboard_answer()
+        .expect("ô đã xin đọc trong lần nhấn");
+    (scope, held)
 }
 
 fn answer(app: &mut UiApp<Form>, host: &mut FakeHost, answer: Result<String, ClipboardError>) {
@@ -556,9 +567,9 @@ fn answer(app: &mut UiApp<Form>, host: &mut FakeHost, answer: Result<String, Cli
 #[test]
 fn a_field_that_lost_the_focus_before_the_answer_gets_nothing() {
     let (mut app, mut host) = started(Form::with_a("ab"));
-    let held = ctrl_v_held(&mut app, &mut host);
+    let (scope, held) = ctrl_v_scoped(&mut app, &mut host);
     assert_eq!(held, Ok("XY".to_owned()));
-    app.post([Msg::Blur], &mut host);
+    app.post(scope, [Msg::Blur], &mut host);
     answer(&mut app, &mut host, held);
     assert_eq!(app.app().a, "ab");
     assert!(app.app().changes.is_empty());
@@ -572,9 +583,9 @@ fn a_field_that_lost_the_focus_before_the_answer_gets_nothing() {
 #[test]
 fn a_field_disabled_before_the_answer_gets_nothing() {
     let (mut app, mut host) = started(Form::with_a("ab"));
-    let held = ctrl_v_held(&mut app, &mut host);
+    let (scope, held) = ctrl_v_scoped(&mut app, &mut host);
     assert_eq!(held, Ok("XY".to_owned()));
-    app.post([Msg::DisableA], &mut host);
+    app.post(scope, [Msg::DisableA], &mut host);
     step(&mut app, &mut host, PlatformEvent::RedrawRequested);
     answer(&mut app, &mut host, held);
     assert_eq!(app.app().a, "ab");
@@ -675,6 +686,92 @@ fn handle_then_post_in_one_event_share_one_answer() {
     assert!(app.app().answers.is_empty(), "{:?}", app.app().answers);
 }
 
+/// Chặn của Codex uclip-r5 (uclip-fix4): `post` nhận [`EventScope`] mà `handle` trả về, nên `post` trước `handle` của cùng
+/// `App::event` không còn viết được mà không giữ scope của một sự kiện trước. (a) Dãy hợp lệ của câu trả lời:
+/// `handle(Ctrl+V)`, rồi `handle(ClipboardText)` và `post(scope của nó, [xin đọc])` trong cùng `App::event`: lần xin bị bỏ
+/// (như engine), ô vẫn dán, app không nhận. (b) `post` với scope **cũ** (của một `handle` trước lần gần nhất) xin đọc:
+/// thông điệp vẫn chạy nhưng lần xin không được ghi nhận và không đụng lần xin đang chờ: ô xin ở `handle` gần nhất vẫn
+/// dán, app không nhận; là lần xin duy nhất thì câu trả lời không tới ai, lần dán kế vẫn đúng. (c) `post(scope hiện tại,
+/// [xin đọc])`: app nhận đúng một lần.
+#[test]
+fn a_post_records_a_clipboard_request_only_in_the_scope_of_the_latest_handle() {
+    let ctrl_v = || key_events(Key::Character("v".into()), mods(true, false))[0].clone();
+    // (a)
+    let (mut app, mut host) = started(Form::with_a("ab"));
+    let held = ctrl_v_held(&mut app, &mut host);
+    let again = event_with_post(
+        &mut app,
+        &mut host,
+        PlatformEvent::ClipboardText(held),
+        vec![Msg::AskClipboard],
+    );
+    assert!(
+        again.is_none(),
+        "(a) host trả lời yêu cầu gửi trong lúc xử lý câu trả lời"
+    );
+    assert_eq!(app.app().a, "abXY", "(a) ô dán");
+    assert!(app.app().answers.is_empty(), "(a) {:?}", app.app().answers);
+    let next = ctrl_v_held(&mut app, &mut host);
+    answer(&mut app, &mut host, next);
+    assert_eq!(app.app().a, "abXYXY", "(a) lần dán kế tiếp");
+    assert!(app.app().answers.is_empty(), "(a) {:?}", app.app().answers);
+
+    // (b) Scope cũ trong cùng `App::event` với lần xin của ô.
+    let (mut app, mut host) = started(Form::with_a("ab"));
+    let old = step(&mut app, &mut host, PlatformEvent::Woken);
+    host.begin_event(&ctrl_v());
+    let latest = app.handle(ctrl_v(), &mut host);
+    assert_ne!(old, latest, "(b) mỗi `handle` phát một scope mới");
+    app.post(old, [Msg::AskClipboard], &mut host);
+    host.end_event(&ctrl_v());
+    let held = host.take_clipboard_answer().expect("(b) ô đã xin đọc");
+    answer(&mut app, &mut host, held);
+    assert_eq!(app.app().a, "abXY", "(b) ô dán");
+    assert!(
+        app.app().answers.is_empty(),
+        "(b) `post` với scope cũ nhận câu trả lời: {:?}",
+        app.app().answers
+    );
+    // (b) Scope cũ là lần xin duy nhất của sự kiện (cử chỉ: host đọc được): câu trả lời không tới ai.
+    let old = step(&mut app, &mut host, PlatformEvent::Woken);
+    let click = PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state: ButtonState::Released,
+        position: Point::new(VIEWPORT.width - 5.0, VIEWPORT.height - 5.0),
+    };
+    host.begin_event(&click);
+    let _ = app.handle(click.clone(), &mut host);
+    app.post(old, [Msg::AskClipboard], &mut host);
+    host.end_event(&click);
+    let held = host
+        .take_clipboard_answer()
+        .expect("(b) host nhận lần xin của `post`");
+    assert_eq!(held, Ok("XY".to_owned()));
+    answer(&mut app, &mut host, held);
+    assert!(
+        app.app().answers.is_empty(),
+        "(b) `post` với scope cũ nhận câu trả lời: {:?}",
+        app.app().answers
+    );
+    assert_eq!(app.app().a, "abXY", "(b) câu không ai chờ dán vào ô");
+    let next = ctrl_v_held(&mut app, &mut host);
+    answer(&mut app, &mut host, next);
+    assert_eq!(app.app().a, "abXYXY", "(b) lần dán kế tiếp");
+    assert!(app.app().answers.is_empty(), "(b) {:?}", app.app().answers);
+
+    // (c)
+    let (mut app, mut host) = started(Form::with_a("ab"));
+    let end = key_events(Key::Named(NamedKey::End), Modifiers::default())[0].clone();
+    let held = event_with_post(&mut app, &mut host, end, vec![Msg::AskClipboard])
+        .expect("(c) app đã xin đọc");
+    answer(&mut app, &mut host, held);
+    assert_eq!(app.app().answers, [Ok("XY".to_owned())], "(c)");
+    let next = ctrl_v_held(&mut app, &mut host);
+    answer(&mut app, &mut host, next);
+    assert_eq!(app.app().a, "abXY", "(c) lần dán kế tiếp");
+    assert_eq!(app.app().answers.len(), 1, "(c) app nhận đúng một lần");
+}
+
 fn tab(app: &mut UiApp<Form>, host: &mut FakeHost, back: bool) {
     press_keys(app, host, Key::Named(NamedKey::Tab), mods(false, back));
     step(app, host, PlatformEvent::RedrawRequested);
@@ -750,17 +847,17 @@ fn held_answers_of_many_presses_are_all_dropped() {
 /// Thay ô `a` bằng một ô mới **cùng id** (đời mới): gỡ rồi thêm lại, hay đổi loại (`TextInput` thành `TextArea`); rồi
 /// focus ô mới.
 fn replace_a(app: &mut UiApp<Form>, host: &mut FakeHost, reset: bool) {
-    if reset {
+    let scope = if reset {
         app.app_mut().a_area = true;
-        step(app, host, PlatformEvent::RedrawRequested);
+        step(app, host, PlatformEvent::RedrawRequested)
     } else {
         app.app_mut().a_removed = true;
         step(app, host, PlatformEvent::RedrawRequested);
         assert_eq!(app.runtime().focused(), None);
         app.app_mut().a_removed = false;
-        step(app, host, PlatformEvent::RedrawRequested);
-    }
-    app.post([Msg::FocusA], host);
+        step(app, host, PlatformEvent::RedrawRequested)
+    };
+    app.post(scope, [Msg::FocusA], host);
     step(app, host, PlatformEvent::RedrawRequested);
     assert_eq!(app.runtime().focused(), Some(&a()), "reset {reset}");
 }
@@ -855,10 +952,20 @@ fn an_app_request_in_a_later_post_never_takes_the_field_answer() {
 
 /// Nhấn Ctrl+X (chưa nhả) và lấy câu trả lời của lần đọc xác nhận mà host giữ lại.
 fn ctrl_x_held(app: &mut UiApp<Form>, host: &mut FakeHost) -> Result<String, ClipboardError> {
+    ctrl_x_scoped(app, host).1
+}
+
+/// Như `ctrl_x_held`, kèm scope của lần nhấn (để `post` trong cùng sự kiện).
+fn ctrl_x_scoped(
+    app: &mut UiApp<Form>,
+    host: &mut FakeHost,
+) -> (EventScope, Result<String, ClipboardError>) {
     let [pressed, _] = key_events(Key::Character("x".into()), mods(true, false));
-    step(app, host, pressed);
-    host.take_clipboard_answer()
-        .expect("lần cắt xin đọc lại để xác nhận")
+    let scope = step(app, host, pressed);
+    let held = host
+        .take_clipboard_answer()
+        .expect("lần cắt xin đọc lại để xác nhận");
+    (scope, held)
 }
 
 fn select_all(app: &mut UiApp<Form>, host: &mut FakeHost) {
@@ -870,11 +977,11 @@ fn select_all(app: &mut UiApp<Form>, host: &mut FakeHost) {
 fn a_cut_confirmed_after_the_field_lost_the_focus_keeps_the_text() {
     let (mut app, mut host) = started(Form::with_a("abc"));
     select_all(&mut app, &mut host);
-    let held = ctrl_x_held(&mut app, &mut host);
+    let (scope, held) = ctrl_x_scoped(&mut app, &mut host);
     assert_eq!(held, Ok("abc".to_owned()));
     // Ghi đã có hiệu lực, nhưng vùng chọn chỉ bị xoá khi câu trả lời xác nhận tới.
     assert_eq!(app.app().a, "abc");
-    app.post([Msg::Blur], &mut host);
+    app.post(scope, [Msg::Blur], &mut host);
     answer(&mut app, &mut host, held);
     assert_eq!(app.app().a, "abc");
     assert!(app.app().changes.is_empty());
@@ -1581,9 +1688,9 @@ impl App for Wrapper<'_> {
             PlatformEvent::ClipboardText(_) => self.on_answer.clone(),
             _ => None,
         };
-        self.ui.handle(event, ctx);
+        let scope = self.ui.handle(event, ctx);
         if let Some(message) = post {
-            self.ui.post([message], ctx);
+            self.ui.post(scope, [message], ctx);
         }
     }
 }

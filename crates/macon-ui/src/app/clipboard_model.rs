@@ -5,19 +5,22 @@
 //!   trong hàng FIFO để giao muộn; mỗi câu mang số của sự kiện đã xin. Đổi host bỏ mọi câu chưa giao.
 //! - **Sự kiện**: một `App::event` của một `App` tự cài quanh `UiApp` (Codex uclip-r4): `handle`, rồi có khi `post` trong
 //!   cùng sự kiện của host (engine gộp mọi lần xin của một `App::event`, và bỏ lần xin trong `App::event` của câu trả lời).
+//!   `post` nhận scope mà `handle` vừa trả, hay (uclip-fix4, ngẫu nhiên) scope **cũ** của một `handle` trước đó: thông điệp
+//!   vẫn chạy, host vẫn nhận lần xin đọc, nhưng UI không ghi nhận nó.
 //! - **Thao tác** (PRNG `SplitMix64`, seed cố định): Ctrl+V, Ctrl+A rồi Ctrl+X (có khi kèm `post` xin đọc, đổi focus hay chép
 //!   trong cùng sự kiện), giao câu cũ nhất (có khi kèm `post` xin đọc), Tab, `post` focus/blur, xin đọc, chép từ app, gỡ/thêm
 //!   và đổi loại ô `a` (cùng id, đời mới), vô hiệu ô, IME preedit/kết thúc, cửa sổ mất/nhận focus (có khi host không biết),
 //!   đổi clipboard, host bỏ lệnh ghi, app xin ở `on_key` hay khi nhận câu trả lời, app đổi chữ, đổi host.
 //! - **Mô hình** ([`Rig::expected`]): câu **đúng hạn** khi và chỉ khi sự kiện cuối `UiApp` xử lý là sự kiện đã xin nó. Câu
 //!   đúng hạn: dán vào ô đúng đời, còn focus, không vô hiệu, cửa sổ có focus; cắt xoá khi thêm đọc lại khớp chuỗi đã ghi và
-//!   vùng chọn chưa đổi; tới app khi app đã xin trong sự kiện đó. Câu muộn: không gì. Kiểm sau **mỗi** thao tác: chữ của
+//!   vùng chọn chưa đổi; tới app khi app đã xin trong sự kiện đó (ở `handle`, hay ở `post` với scope của `handle` đó). Câu
+//!   muộn, và câu của lần xin chỉ có ở `post` với scope cũ: không gì. Kiểm sau **mỗi** thao tác: chữ của
 //!   hai ô và các câu app đã nhận bằng của mô hình (chữ không đổi ngoài câu đúng hạn và lần app tự đổi chữ).
 
 use std::collections::VecDeque;
 use std::ops::Range;
 
-use super::{UiApp, UiCx};
+use super::{EventScope, UiApp, UiCx};
 use crate::components::Element;
 use crate::engine::clipboard::ClipboardError;
 use crate::engine::geometry::{Point, Size};
@@ -168,6 +171,21 @@ struct Held {
     app: bool,
     /// Ô xin ở `handle` và app `post` trong cùng sự kiện (Codex uclip-r4).
     merged: bool,
+    /// Ô xin ở `handle` và app `post` xin với scope cũ trong cùng sự kiện: câu chỉ tới ô (uclip-fix4).
+    stale_merged: bool,
+}
+
+/// Lần xin mà mô hình dự kiến cho một sự kiện.
+#[derive(Default)]
+struct Want {
+    /// Việc của ô.
+    field: Option<FieldExpect>,
+    /// App xin (ở `on_key`, hay ở `post` với scope của `handle` vừa rồi): câu trả lời tới app.
+    app: bool,
+    /// Ô xin và app `post` (scope hiện tại) trong cùng sự kiện.
+    merged: bool,
+    /// App xin ở `post` với scope cũ: host nhận lần xin, UI không ghi nhận nó.
+    stale_ask: bool,
 }
 
 /// Mô hình đã thực sự đi qua các trường hợp khó bao nhiêu lần (khẳng định ở cuối test).
@@ -190,6 +208,11 @@ struct Coverage {
     merged_timely: usize,
     /// `App::event` của câu trả lời có `post` xin đọc (engine bỏ yêu cầu đó).
     answer_posts: usize,
+    /// `post` với scope cũ (uclip-fix4), và trong đó lần xin đọc.
+    stale_posts: usize,
+    stale_asks: usize,
+    /// Câu đúng hạn của sự kiện mà ô xin ở `handle` và app xin ở `post` với scope cũ: chỉ ô nhận.
+    stale_merged_timely: usize,
 }
 
 impl Coverage {
@@ -204,6 +227,9 @@ impl Coverage {
         self.host_change_held += o.host_change_held;
         self.merged_timely += o.merged_timely;
         self.answer_posts += o.answer_posts;
+        self.stale_posts += o.stale_posts;
+        self.stale_asks += o.stale_asks;
+        self.stale_merged_timely += o.stale_merged_timely;
     }
 }
 
@@ -234,6 +260,8 @@ struct Rig {
     held: VecDeque<Held>,
     /// Số của sự kiện cuối `UiApp` đã xử lý (một `App::event`: `handle`, cùng `post` sau nó nếu có; mọi loại).
     event: u64,
+    /// Scope mà `handle` của rig trả gần nhất: thành scope cũ ngay khi `handle` kế chạy.
+    scope: Option<EventScope>,
     /// Cửa sổ có focus theo UI (`FocusChanged` cuối mà `UiApp` thấy).
     window: bool,
     /// Chữ của hai ô và các câu app đã nhận, theo mô hình.
@@ -246,6 +274,8 @@ struct Rig {
     /// `chord` có khi `post` thêm một thông điệp trong cùng sự kiện (chỉ chuỗi ngẫu nhiên; các test tất định tắt để thao
     /// tác của chúng không bị đổi).
     chord_posts: bool,
+    /// `post` có khi dùng scope cũ (chỉ chuỗi ngẫu nhiên, như `chord_posts`).
+    stale_scopes: bool,
     /// Các thao tác đã chạy (in khi lỗi).
     log: Vec<&'static str>,
     cover: Coverage,
@@ -268,12 +298,14 @@ impl Rig {
             host: FakeHost::new(),
             held: VecDeque::new(),
             event: 0,
+            scope: None,
             window: true,
             texts,
             answers: Vec::new(),
             timely,
             ask_in_answer_post: false,
             chord_posts: false,
+            stale_scopes: false,
             log: Vec::new(),
             cover: Coverage::default(),
         };
@@ -304,20 +336,28 @@ impl Rig {
     }
 
     /// Một `App::event` của `App` tự cài: `handle(event)`, rồi `post([msg])` nếu có, cùng một sự kiện của host (cùng ranh
-    /// giới clipboard). Trả câu trả lời mà sự kiện đã xin, tính sau cả `handle` lẫn `post` (như engine).
+    /// giới clipboard), với scope mà `handle` vừa trả hay (`stale`) scope của `handle` trước đó. Trả câu trả lời mà sự kiện
+    /// đã xin, tính sau cả `handle` lẫn `post` (như engine).
     fn handle_post(
         &mut self,
         event: PlatformEvent,
-        post: Option<Msg>,
+        post: Option<(Msg, bool)>,
     ) -> Option<Result<String, ClipboardError>> {
         self.event += 1;
         if let PlatformEvent::FocusChanged(focused) = event {
             self.window = focused;
         }
         self.host.begin_event(&event);
-        self.app.handle(event.clone(), &mut self.host);
-        if let Some(msg) = post {
-            self.app.post([msg], &mut self.host);
+        let old = self.scope;
+        let scope = self.app.handle(event.clone(), &mut self.host);
+        self.scope = Some(scope);
+        if let Some((msg, stale)) = post {
+            let scope = if stale {
+                old.expect("rig đã gọi `handle` từ khung đầu")
+            } else {
+                scope
+            };
+            self.app.post(scope, [msg], &mut self.host);
         }
         let _ = self.host.end_event(&event);
         self.host.take_clipboard_answer()
@@ -392,6 +432,9 @@ impl Rig {
         if held.merged {
             self.cover.merged_timely += 1;
         }
+        if held.stale_merged {
+            self.cover.stale_merged_timely += 1;
+        }
         match &held.field {
             Some(FieldExpect::Paste(life)) => {
                 if let Ok(text) = &held.answer {
@@ -435,37 +478,57 @@ impl Rig {
         (want, held.app)
     }
 
-    /// Ghi nhận câu trả lời của sự kiện vừa chạy (nếu có), kiểm nó có đúng khi ô hay app dự kiến xin; rồi giao ngay
-    /// (`timely`%) hay giữ lại.
+    /// Ghi nhận câu trả lời của sự kiện vừa chạy (nếu có), kiểm nó có đúng khi ô hay app dự kiến xin (kể cả lần xin chỉ có
+    /// ở host: `post` với scope cũ); rồi giao ngay (`timely`%) hay giữ lại. Câu mà UI không chờ (chỉ lần xin với scope cũ)
+    /// luôn được giao ngay: host đúng hợp đồng (mục 10).
     fn asked(
         &mut self,
         answer: Option<Result<String, ClipboardError>>,
-        field: Option<FieldExpect>,
-        app: bool,
-        merged: bool,
+        want: Want,
         rng: &mut Rng,
         ctx: &str,
     ) {
+        let waited = want.field.is_some() || want.app;
         assert_eq!(
             answer.is_some(),
-            field.is_some() || app,
-            "{ctx}: host có lần xin đọc khác mô hình (ô {}, app {app}; focus {:?}) | {}",
-            field.is_some(),
+            waited || want.stale_ask,
+            "{ctx}: host có lần xin đọc khác mô hình (ô {}, app {}, scope cũ {}; focus {:?}) | {}",
+            want.field.is_some(),
+            want.app,
+            want.stale_ask,
             self.app.runtime().focused(),
             self.trail()
         );
         if let Some(answer) = answer {
+            let stale_merged = want.field.is_some() && want.stale_ask;
             self.held.push_back(Held {
                 event: self.event,
                 answer,
-                field,
-                app,
-                merged,
+                field: want.field,
+                app: want.app,
+                merged: want.merged,
+                stale_merged,
             });
-            if rng.chance(self.timely) {
+            if !waited || rng.chance(self.timely) {
                 self.deliver(ctx);
             }
         }
+    }
+
+    /// `post` dùng scope cũ (của `handle` trước lần gần nhất)? Chỉ khi `stale_scopes`, 30%. Thông điệp xin đọc chỉ dùng scope
+    /// cũ khi host không giữ câu nào: lần xin đó chỉ có ở host (UI không ghi nhận nó), nên câu của nó phải tới ngay sau sự
+    /// kiện; tới muộn, sau một câu khác, thì UI không phân biệt được (giới hạn ở mục 10).
+    fn stale_scope(&mut self, msg: &Msg, rng: &mut Rng) -> bool {
+        let stale =
+            self.stale_scopes && rng.chance(30) && (*msg != Msg::Ask || self.held.is_empty());
+        if stale {
+            self.log.push("+scope cũ");
+            self.cover.stale_posts += 1;
+            if *msg == Msg::Ask {
+                self.cover.stale_asks += 1;
+            }
+        }
+        stale
     }
 
     /// Giao câu cũ nhất mà host đang giữ (FIFO, như engine), theo mô hình.
@@ -474,7 +537,7 @@ impl Rig {
             return;
         };
         let (want, app) = self.expected(&held);
-        let post = self.ask_in_answer_post.then_some(Msg::Ask);
+        let post = self.ask_in_answer_post.then_some((Msg::Ask, false));
         if post.is_some() {
             self.cover.answer_posts += 1;
         }
@@ -539,11 +602,20 @@ impl Rig {
                 _ => "+post chép",
             });
         }
-        let app = self.app.app().ask_on_key || post == Some(Msg::Ask);
-        let merged = field.is_some() && post.is_some();
+        let stale = match &post {
+            Some(msg) => self.stale_scope(msg, rng),
+            None => false,
+        };
+        let ask = post == Some(Msg::Ask);
+        let want = Want {
+            app: self.app.app().ask_on_key || (ask && !stale),
+            merged: field.is_some() && post.is_some() && !stale,
+            stale_ask: ask && stale,
+            field,
+        };
         let event = PlatformEvent::key(key.clone(), ButtonState::Pressed, false, m);
-        let answer = self.handle_post(event, post);
-        self.asked(answer, field, app, merged, rng, ctx);
+        let answer = self.handle_post(event, post.map(|msg| (msg, stale)));
+        self.asked(answer, want, rng, ctx);
         self.pump();
         let answer = self.handle(PlatformEvent::key(key, ButtonState::Released, false, m));
         assert!(
@@ -587,9 +659,15 @@ impl Rig {
         } else {
             PlatformEvent::Woken
         };
-        let app = msg == Msg::Ask;
-        let answer = self.handle_post(event, Some(msg));
-        self.asked(answer, None, app, false, rng, ctx);
+        let stale = self.stale_scope(&msg, rng);
+        let ask = msg == Msg::Ask;
+        let want = Want {
+            app: ask && !stale,
+            stale_ask: ask && stale,
+            ..Want::default()
+        };
+        let answer = self.handle_post(event, Some((msg, stale)));
+        self.asked(answer, want, rng, ctx);
         self.pump();
     }
 
@@ -687,8 +765,10 @@ impl Rig {
                     // Host không biết cửa sổ mất focus: nó vẫn cho đọc, chỉ cổng lúc giao của UI chặn.
                     self.event += 1;
                     self.window = false;
-                    self.app
+                    let scope = self
+                        .app
                         .handle(PlatformEvent::FocusChanged(false), &mut self.host);
+                    self.scope = Some(scope);
                 }
                 self.pump();
             }
@@ -747,6 +827,7 @@ fn clipboard_answers_follow_the_immediate_answer_model() {
         let timely = [30, 60, 90][(case % 3) as usize];
         let mut rig = Rig::new(timely);
         rig.chord_posts = true;
+        rig.stale_scopes = true;
         for step in 0..STEPS {
             let ctx = format!("seed {seed:#x} (chuỗi {case}, đúng hạn {timely}%) bước {step}");
             rig.step(&mut rng, &ctx);
@@ -771,6 +852,9 @@ fn clipboard_answers_follow_the_immediate_answer_model() {
     assert!(cover.host_change_held > 0, "{cover:?}");
     assert!(cover.merged_timely > 0, "{cover:?}");
     assert!(cover.answer_posts > 0, "{cover:?}");
+    assert!(cover.stale_posts > 0, "{cover:?}");
+    assert!(cover.stale_asks > 0, "{cover:?}");
+    assert!(cover.stale_merged_timely > 0, "{cover:?}");
 }
 
 /// Đổi host khi lần dán của host cũ chưa có câu trả lời: câu đầu tới trên host mới (trước mọi sự kiện khác) không dán.
