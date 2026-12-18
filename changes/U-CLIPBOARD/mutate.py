@@ -80,8 +80,9 @@ UNCHANGED = """                edit.preedit().is_none()
                     && edit.selection() == selection
                     && edit.selected_text() == written
 """
-# Cuối `handle(ClipboardText)` (`ClipboardWait::end_event`): lần xin trong lúc xử lý câu trả lời không được chờ.
-NOT_ANSWERING = """        } else if answering {
+# Cuối `handle(ClipboardText)` và `post` sau nó (`ClipboardWait::end_event`): lần xin trong lúc xử lý câu trả lời không được
+# chờ.
+NOT_ANSWERING = """        } else if self.answering {
             self.awaiting = None;
         }
 """
@@ -89,13 +90,16 @@ NOT_ANSWERING = """        } else if answering {
 SAME_LIFE = "self.runtime.generation(&target.id) != Some(target.generation)"
 # Xác nhận cắt (`UiApp::confirm_cut`): đầu phép so chuỗi đọc lại.
 COMPARE = "        let confirmed = match answer {\n"
-# `UiApp::post`: lần xin của sự kiện trước hết hạn (uclip-redesign).
-POST_EVENT = """`ClipboardText`).
-        self.clipboard.expire();
-"""
-# `UiApp::handle`: lần xin của sự kiện trước hết hạn ở mọi sự kiện khác `ClipboardText` (uclip-redesign).
-HANDLE_EXPIRE = """        if !answering {
-            self.clipboard.expire();
+# `UiApp::post`: cùng sự kiện với `handle` trước đó, không đặt ranh giới (uclip-fix3, Codex uclip-r4).
+POST_BOUNDARY = "        // Clipboard: cùng sự kiện với `handle` trước đó; không đặt ranh giới (`ClipboardWait::begin_event` chỉ ở `handle`).\n"
+# Cuối `UiApp::post`: lần xin trong `post` sau `handle(ClipboardText)` không được chờ (uclip-fix3).
+POST_END = """        self.clipboard.end_event(self.exited);
+    }
+
+    /// Thông điệp của một sự kiện"""
+# `ClipboardWait::begin_event`: lần xin của sự kiện trước hết hạn ở mọi sự kiện khác `ClipboardText` (uclip-redesign).
+HANDLE_EXPIRE = """        } else {
+            self.expire();
         }
 """
 # `UiApp::begin_rerun`: quên lần xin đang chờ và số câu muộn còn nợ.
@@ -180,9 +184,6 @@ MUTANTS = {
     "C27": ("đổi host giữ số câu muộn còn nợ của host cũ", [
         ("app.rs", RERUN, "        self.clipboard.awaiting = None;\n"),
     ]),
-    "C28": ("post không làm lần xin của sự kiện trước hết hạn", [
-        ("app.rs", POST_EVENT, "`ClipboardText`).\n"),
-    ]),
     # uclip-redesign (Codex uclip-r3): câu trả lời chỉ dùng khi tới ngay sau sự kiện đã xin.
     "C30": ("không xoá lần xin đang chờ ở sự kiện kế tiếp (handle)", [
         ("app.rs", HANDLE_EXPIRE, ""),
@@ -204,6 +205,17 @@ MUTANTS = {
     ]),
     "C36": ("câu trả lời không ai xin vẫn tới app", [
         ("app.rs", "            return self.awaiting.take();\n", "            return Some(self.awaiting.take().unwrap_or(Awaiting { field: None, app: true }));\n"),
+    ]),
+    # uclip-fix3 (Codex uclip-r4): ranh giới sự kiện chốt trước mọi callback; `post` không đặt ranh giới.
+    "C37": ("lấy lần xin của câu trả lời sau settle đầu lượt ClipboardText", [
+        ("app.rs", "            self.answer = self.answered();\n", ""),
+        ("app.rs", "self.clipboard.answer.take()", "self.clipboard.answered()"),
+    ]),
+    "C38": ("post làm lần xin của sự kiện đang chạy hết hạn", [
+        ("app.rs", POST_BOUNDARY, POST_BOUNDARY + "        self.clipboard.expire();\n"),
+    ]),
+    "C39": ("chờ lần xin trong post sau handle(ClipboardText)", [
+        ("app.rs", POST_END, POST_END.replace("        self.clipboard.end_event(self.exited);\n", "        if self.exited {\n            self.clipboard = ClipboardWait::default();\n        }\n", 1)),
     ]),
 }  # fmt: skip
 
