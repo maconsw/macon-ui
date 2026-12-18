@@ -109,13 +109,23 @@ where
 
     /// Experimental: Đưa thông điệp widget vào app như thể widget vừa phát chúng trong **một** sự kiện
     /// (dùng cho tới khi U6 nối input thật).
+    ///
+    /// Clipboard: `post` chạy **sau** khi sự kiện gần nhất đã kết thúc ở host ([`FakeHost::end_event`]), với scope của lần
+    /// `handle` gần nhất. Với host, lần xin đọc của nó (`UiCx::request_clipboard_text`) chịu cổng như một lượt riêng ngoài
+    /// mọi sự kiện: không phải cử chỉ, nên câu trả lời là `Err(NotAllowed)` dù ngay sau một phím hay nút chuột (engine cho
+    /// đọc khi `App::event` của phím đó gọi `handle` rồi `post`), và câu đó tới riêng, không gộp với câu mà sự kiện trước đã
+    /// nhận. Sau một `ClipboardText`, `UiApp` bỏ lần xin của `post` (như engine bỏ lần xin trong `App::event` của câu trả
+    /// lời) nên câu đó không tới ai. Muốn đọc trong cùng sự kiện như engine: dùng [`UiApp`] với [`FakeHost`] trực tiếp
+    /// ([`FakeHost::begin_event`], [`UiApp::handle`], [`UiApp::post`] với scope nó trả, [`FakeHost::end_event`], rồi
+    /// [`FakeHost::take_clipboard_answer`] và `handle(ClipboardText)`).
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>) -> &mut Self {
         if !self.host.exited()
             && let Some(scope) = self.scope
         {
             self.app.post(scope, messages, &mut self.host);
-            // `post` cũng có thể xin đọc clipboard (`UiCx`); câu trả lời tới ngay sau. `post` dùng scope của `handle` gần nhất
-            // nên thuộc sự kiện đó (mà câu trả lời, nếu có, đã giao): lần xin của `post` ngay sau một `ClipboardText` bị bỏ.
+            // `post` cũng có thể xin đọc clipboard (`UiCx`); câu trả lời tới ngay sau. Host đã đóng sự kiện gần nhất nên lần xin
+            // ở ngoài cử chỉ (`Err(NotAllowed)`); `UiApp` ghi nhận nó vào sự kiện của scope (lần `handle` gần nhất), trừ khi sự
+            // kiện đó là `ClipboardText`.
             self.deliver_clipboard_answer();
             self.drain_redraws();
         }
@@ -385,15 +395,19 @@ where
         self.app.measure_list_rows(&mut self.host);
     }
 
-    /// Test: một `App::event` của engine gọi `handle(event)` rồi `post(messages)`.
+    /// Test: một `App::event` của engine gọi `handle(event)` rồi `post(messages)` với scope nó trả: host mở sự kiện
+    /// (`FakeHost::begin_event`), `handle`, `post`, host đóng sự kiện (`FakeHost::end_event`), rồi câu trả lời clipboard
+    /// của cả sự kiện (nếu có), rồi các khung như [`send`](Self::send). Khác [`post`](Self::post) gọi riêng: lần xin đọc của
+    /// `post` ở đây nằm trong sự kiện của host (cử chỉ nếu `event` là phím hay nút chuột) và gộp với lần xin của `handle`.
     #[cfg(test)]
     pub(crate) fn send_with_post(
         &mut self,
         event: PlatformEvent,
         messages: impl IntoIterator<Item = A::Msg>,
     ) -> &mut Self {
-        self.send(event);
-        self.post(messages)
+        self.dispatch_with(event, Some(messages.into_iter().collect()));
+        self.drain_redraws();
+        self
     }
 
     /// Layout của khung đã dựng gần nhất.
@@ -413,6 +427,12 @@ where
 
     /// Đưa đúng một sự kiện vào app rồi mô phỏng ranh giới sự kiện của engine.
     fn dispatch(&mut self, event: PlatformEvent) {
+        self.dispatch_with(event, None);
+    }
+
+    /// Như [`dispatch`](Self::dispatch); `messages` có thì `post` chúng với scope của `handle`, **trước** khi host đóng sự
+    /// kiện (cùng một `App::event`).
+    fn dispatch_with(&mut self, event: PlatformEvent, messages: Option<Vec<A::Msg>>) {
         if self.host.exited() {
             return;
         }
@@ -423,7 +443,11 @@ where
             self.host.take_redraw_request();
         }
         self.host.begin_event(&event);
-        self.scope = Some(self.app.handle(event.clone(), &mut self.host));
+        let scope = self.app.handle(event.clone(), &mut self.host);
+        self.scope = Some(scope);
+        if let Some(messages) = messages {
+            self.app.post(scope, messages, &mut self.host);
+        }
         if is_redraw {
             self.redraws += 1;
         }
