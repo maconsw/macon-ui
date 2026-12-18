@@ -1050,3 +1050,121 @@ phần còn lại là chỗ gọi `post`/`handle` trong test.
 | Lần xin chỉ có ở host (`post` với scope cũ) mà host trả lời muộn, sau một câu khác | UI không đếm nó vào `late`, nên câu đó có thể bị coi là câu của lần xin kế. Cần cả hai vi phạm (scope cũ và host trả lời muộn); mô hình tránh ca này |
 | Clipboard hệ điều hành, cửa sổ thật | Như mục 6 |
 | Host bỏ một câu trả lời (không trả lời) | Như uclip-redesign |
+
+## 12. Vòng sửa uclip-fix5 (Codex uclip-r6): định danh `UiApp` trong `EventScope`, `post` trong cùng sự kiện ở `Harness`
+
+Vòng sửa cuối (r6: "CẦN SỬA TRƯỚC KHI MERGE", không còn chặn). Không đổi chữ ký công khai: chỉ trường riêng của
+`EventScope` đổi.
+
+### Kiểm từng mục trên mã (a175751)
+
+| Mục r6 | Kết luận | Cách sửa |
+|---|---|---|
+| Nên sửa: `EventScope` chỉ có `event: u64`, mọi `UiApp` bắt đầu `scope: 0`, nên scope của A bằng scope của B sau cùng số lần `handle` và `B.post(scope của A, ..)` được ghi nhận (`app.rs:739`, `:946`, `:1636`) | Đúng. Test đỏ trên mã cũ: app của B nhận `[Ok("XY")]`; mô hình đỏ ở thao tác "+scope của UiApp khác" | `EventScope { instance, event }`; `instance` lấy từ `static NEXT_APP: AtomicU64` (`fetch_add(1, Relaxed)`) ở `UiApp::new`, không cấp lại (bộ đếm 64 bit chỉ quay vòng sau 2^64 lần tạo). `post` so cả hai (`scope == self.current_scope()`). Không `unsafe` |
+| Nên sửa: `Harness::dispatch` gọi `host.end_event` trước khi trả về, nên `Harness::post` xin đọc sau đó bị `Err(NotAllowed)` và không gộp với câu `dispatch` đã giao (`testing/harness.rs:114`, `:419`, `testing/host.rs:206`, `:435`) | Đúng. Test đỏ (đường gọi `send` rồi `post`): app nhận `[Err(NotAllowed)]` thay vì `[Ok("XY")]` | `Harness::send_with_post` (`#[cfg(test)] pub(crate)`, không thêm API công khai): `begin_event → handle → post → end_event → câu trả lời → khung`, qua `dispatch_with` dùng chung với `dispatch`. Tài liệu của `Harness::post` và README nói ngữ nghĩa khi gọi riêng và cách đọc trong cùng sự kiện bằng `UiApp` với `FakeHost` |
+| Nên sửa: `a_field_disabled_before_the_answer_gets_nothing` giao câu trả lời sau `RedrawRequested`, nên câu đã hết hạn trước cổng và test không cô lập C4 (`mutations.txt:9`) | Đúng: C4 ở uclip-fix4 không có test này trong danh sách đỏ | Giữ test đó (kiểm hết hạn). Thêm `the_answer_gate_refuses_a_disabled_field` dùng `answer_across` (đặt lại lần xin như chưa hết hạn), cho dán và cắt. Test riêng để tên nó hiện trong báo cáo đột biến. Phát hiện khi viết: ô vô hiệu **mất focus** ở lần dựng lại (đời giữ nguyên), nên trong cổng điều kiện "ô còn focus" chặn trước điều kiện vô hiệu; test khẳng định điều đó |
+| Nhỏ: rustdoc `set_clipboard_available(false)` nói đọc là `Err(Unavailable)`, nhưng `take_clipboard_answer` xét `!allowed` trước (`testing/host.rs:260`, `:288`) | Đúng | Rustdoc của `FakeHost`, `take_clipboard_answer`, `set_clipboard_available` và mục 6 ghi thứ tự: `NotAllowed` (xét lúc xin), rồi `Unavailable`, `TooLarge`, `NotText` (xét lúc lấy câu trả lời). Test `fake_host_read_errors_follow_the_documented_precedence` ghim thứ tự đó |
+| Nhỏ: commit `6e72da8` lẫn tài liệu `Context::set_title` | Đã giải thích ở mục 5, đã push | Không làm gì thêm |
+
+### Commit
+
+| Commit | Nội dung |
+|---|---|
+| `f2a4426` | Test đỏ: `a_post_never_records_a_request_with_the_scope_of_another_ui_app`; mô hình: `Scope::{Current, Stale, Foreign}`, `UiApp` thứ hai của rig cấp scope cùng số sự kiện, bộ đếm `foreign_posts`, `foreign_asks` |
+| `d99ae31` | `EventScope { instance, event }`, `NEXT_APP`, `UiApp::instance`, `current_scope()`; `post` so cả định danh lẫn số sự kiện; tài liệu |
+| `bd4d2c6` | Kit đột biến: C40 (chỉ kiểm định danh, nhận scope cũ) và chỗ neo của C38 theo mã mới; thêm C43 (chỉ kiểm số sự kiện, nhận scope của `UiApp` khác) |
+| `7f7488a` | Test đỏ: `send_with_post_reads_the_clipboard_in_the_same_event`, `a_standalone_post_reads_outside_the_gesture` (`testing/harness.rs`), với `send_with_post` tạm là `send` rồi `post` |
+| `55fdd4c` | `send_with_post` thật qua `dispatch_with`; tài liệu `Harness::post` |
+| `f7725a1` | `the_answer_gate_refuses_a_disabled_field` |
+| `5802836` | Thứ tự lỗi đọc của `FakeHost` (rustdoc, mục 6) và test ghim |
+| `2ade368` | CODEMAP |
+| `325ea77` | README: định danh của scope, `Harness::post` đọc ngoài cử chỉ |
+| `eb7bd06` | `mutations.txt` |
+
+### API
+
+- `python tools/api_surface.py` (CODEMAP của `a175751` với bản mới): `API công khai (tên): giống nhau, 537 dòng`.
+- Chữ ký: `cargo doc --no-deps --locked -p macon-ui` rồi `tools/rustdoc_surface.py target/doc/macon_ui` trên bản sao
+  `git archive` của `a175751` (`uclip-fix5-docbase`) và trên cây của `2ade368` (`uclip-fix5-dochead`, cùng mã với HEAD),
+  REMOTE_EXIT=0 cả hai: 7.228 dòng mỗi bản, `diff` **rỗng**. `EventScope` vẫn `pub struct EventScope { /* private fields */ }`
+  với `Clone`, `Copy`, `Debug`, `Eq`, `PartialEq` (cùng các trait tự động như trước).
+
+### Đỏ trước, xanh sau
+
+- `uclip-fix5-red1` trên cây của `f2a4426`: test mới đỏ (`(scope của B: false) câu app của B nhận`, trái `[Ok("XY")]`, phải
+  `[]`); mô hình đỏ ở seed `0x3c6f5260bfaff82d` bước 26, sau "+scope của UiApp khác" (app nhận `Ok("cd")` mà mô hình
+  không dự kiến). (Lệnh nối bằng `;` nên REMOTE_EXIT=0 không có nghĩa; kết quả đọc trong log.)
+- `uclip-fix5-green1` trên cây của `d99ae31`: REMOTE_EXIT=0; `clipboard` 45 qua, mô hình 4 qua, doctest `compile_fail` của
+  `EventScope` qua.
+- `uclip-fix5-red2` trên cây của `7f7488a`: REMOTE_EXIT=101, `send_with_post_reads_the_clipboard_in_the_same_event` đỏ ở (a):
+  `[Err(NotAllowed)]` thay vì `[Ok("XY")]`; `a_standalone_post_reads_outside_the_gesture` qua (ghim ngữ nghĩa cũ của `post`).
+- `uclip-fix5-green2` trên cây của `55fdd4c`: hai test của `Harness` qua, `clipboard` 45 qua (lệnh thứ ba nhắm một target
+  không có, `--test harness`, nên REMOTE_EXIT=101; hai lệnh trước đã xong, xanh).
+- Mục 3: `uclip-fix5-c4` (lần đầu) đỏ ở khẳng định "ô vô hiệu giữ focus" của chính test mới, REMOTE_EXIT=101: giả định sai
+  của tôi, ô vô hiệu mất focus. Sửa khẳng định (mất focus, giữ đời). `uclip-fix5-c4b`: REMOTE_EXIT=0, test mới qua trên mã
+  thật; `mutate.py C4`: bản gốc xanh, C4 bị bắt bởi 5 test, có `the_answer_gate_refuses_a_disabled_field`. Đây là lượt đỏ
+  của mục 3 (test phủ hành vi đã đúng, nên chỉ đỏ dưới đột biến).
+- Mục 4: test mới qua ngay (`uclip-fix5-item4`, REMOTE_EXIT=0): chỉ tài liệu đổi.
+
+### Mô hình ngẫu nhiên
+
+2.000 chuỗi × 40 bước, seed `0x5EED_C11B_0003`. Mới: scope không ghi nhận (30% khi `stale_scopes`) chia đều giữa scope cũ và
+scope của `UiApp` khác (`Scope::Foreign`: `UiApp` thứ hai của rig, `scope` đặt bằng của rig trừ 1 rồi `handle(Woken)`, nên
+cùng số sự kiện với scope hiện tại của rig). Không lỗi:
+
+```text
+Coverage { pastes: 897, cuts_confirmed: 604, cuts_refused: 509, late: 7086, late_target_ready: 1504,
+           late_over_newer_request: 2287, window_refused: 644, host_change_held: 601, merged_timely: 374,
+           answer_posts: 1736, stale_posts: 3077, stale_asks: 988, stale_merged_timely: 85,
+           foreign_posts: 3058, foreign_asks: 803 }
+```
+
+`foreign_posts`, `foreign_asks` được khẳng định > 0, cùng các bộ đếm cũ. `stale_merged_timely` nay tính cả scope của
+`UiApp` khác.
+
+### Đột biến
+
+`uclip-fix5-mut` trên cây của `5802836` (mã cuối; sau đó chỉ CODEMAP, README, `mutations.txt` và tệp này đổi), lệnh
+`python3 changes/U-CLIPBOARD/test_mutate.py && python3 changes/U-CLIPBOARD/mutate.py`, REMOTE_EXIT=0:
+- tự kiểm 28/28 OK;
+- bản gốc xanh;
+- **38/38 bị bắt**: 0 sống, 0 không biên dịch, 0 lỗi hạ tầng.
+
+Dòng đầy đủ ở `changes/U-CLIPBOARD/mutations.txt`. Đột biến mới hay đổi:
+
+| # | Đột biến | Test đỏ |
+|---|---|---|
+| C4 | Bỏ cả cổng lúc giao | 5: thêm **`the_answer_gate_refuses_a_disabled_field`** (mới), cùng `a_cut_confirmed_after_the_field_lost_the_focus_keeps_the_text`, `a_field_that_lost_the_focus_before_the_answer_gets_nothing`, `the_answer_gate_refuses_a_changed_target`, mô hình |
+| C40 | `post` chỉ kiểm định danh (`scope.instance == self.instance`): nhận scope cũ | 2: `a_post_records_a_clipboard_request_only_in_the_scope_of_the_latest_handle`, mô hình |
+| C43 | **`post` chỉ kiểm số sự kiện** (`scope.event == self.scope`): nhận scope của `UiApp` khác | 2: `a_post_never_records_a_request_with_the_scope_of_another_ui_app`, mô hình |
+| C38 | `post` làm lần xin của sự kiện đang chạy hết hạn (chỗ neo theo chú thích mới) | 7 |
+| C42 | Lần xin không được ghi nhận vẫn ghi vào lần xin đang chờ | 7 (thêm test mới của mục 1) |
+
+### Cổng (uclip-fix5)
+
+`uclip-fix5-gate` trên cây của `eb7bd06`: `cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D
+warnings && cargo check --workspace --locked && cargo build --workspace --examples --locked && RUSTDOCFLAGS="-D warnings"
+cargo doc --workspace --no-deps --locked && cargo test --workspace --locked -- --skip offscreen_ --nocapture && python3 -m
+unittest discover -s tools -p "test_*.py" && python3 changes/U-CLIPBOARD/test_mutate.py && python3 tools/check_boundaries.py
+--root . && python3 tools/generate_codemap.py --check`. Kết quả REMOTE_EXIT=0:
+- 52 dòng `test result`: 1531 qua, 0 đỏ (uclip-fix4: 1526; thêm 5 test mới);
+- 22 `ignored`, đều có từ trước: diff từ `a175751` không thêm `#[ignore]` nào;
+- 0 dòng `SKIPPED`, 0 `FAILED`, 0 `Traceback`, 0 `warning`;
+- 9 dòng `panicked`, như uclip-fix4 (test kiểm panic, đều `ok`);
+- `error[E0639]` (doctest `compile_fail` `themes::SpacingTokens::new`) và `error[E0451]` (doctest `compile_fail`
+  `app::EventScope`, nay báo hai trường `instance`, `event`), cả hai `ok`;
+- `tools`: 280 test OK; `test_mutate.py`: 28 OK; "Ranh giới kiến trúc: OK"; CODEMAP khớp.
+
+Số dòng (`git diff --numstat a175751 -- crates`): `app.rs` +32/−10, `clipboard_model.rs` +110/−42, `testing/harness.rs`
++149/−3 (phần lớn là test), `testing/host.rs` +10/−4 (tài liệu), `tests/clipboard.rs` +93/−0.
+
+### Chưa kiểm (uclip-fix5)
+
+| Điều | Trạng thái |
+|---|---|
+| App vô hiệu ô (`post(DisableA)`) trong cùng `App::event` với Ctrl+V, câu trả lời tới trước `RedrawRequested` | Cổng đọc khung đã chốt (chỉ mục input); khung chưa dựng lại thì ô còn bật, còn focus, nên dán vào. Suy từ mã, không có test; giống đường gõ phím tới trước khung (`Harness::send_before_redraw`). Không đổi ở vòng này |
+| Điều kiện vô hiệu của cổng (`node.disabled` trong `dispatch::text_input_event`) đứng riêng | Không có test cô lập: ô vô hiệu mất focus ở lần dựng lại nên điều kiện focus chặn trước. Không có đột biến riêng cho nó |
+| `NEXT_APP` quay vòng sau 2^64 lần tạo `UiApp` | Không kiểm (không đạt được trong thực tế) |
+| `Harness` không có đường công khai cho `handle` rồi `post` trong một sự kiện | Cố ý (không thêm API công khai): `send_with_post` là `#[cfg(test)] pub(crate)`. Test ngoài crate dùng `UiApp` với `FakeHost` trực tiếp, như `tests/clipboard.rs` |
+| Hai mục còn lại của uclip-fix4 (`App` giữ scope sang `App::event` sau; host trả lời muộn câu của lần xin chỉ có ở host) | Như mục 11 |
+| Clipboard hệ điều hành, cửa sổ thật; host bỏ một câu trả lời | Như mục 6 và uclip-redesign |
