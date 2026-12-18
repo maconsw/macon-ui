@@ -3,10 +3,12 @@
 //!
 //! - **Host**: [`FakeHost`] (cổng cử chỉ, focus như engine). Sau mỗi sự kiện có xin, rig giao câu trả lời ngay hay giữ nó
 //!   trong hàng FIFO để giao muộn; mỗi câu mang số của sự kiện đã xin. Đổi host bỏ mọi câu chưa giao.
-//! - **Thao tác** (PRNG `SplitMix64`, seed cố định): Ctrl+V, Ctrl+A rồi Ctrl+X, giao câu cũ nhất, Tab, `post` focus/blur, xin
-//!   đọc, chép từ app, gỡ/thêm và đổi loại ô `a` (cùng id, đời mới), vô hiệu ô, IME preedit/kết thúc, cửa sổ mất/nhận focus
-//!   (có khi host không biết), đổi clipboard, host bỏ lệnh ghi, app xin ở `on_key` hay khi nhận câu trả lời, app đổi chữ,
-//!   đổi host.
+//! - **Sự kiện**: một `App::event` của một `App` tự cài quanh `UiApp` (Codex uclip-r4): `handle`, rồi có khi `post` trong
+//!   cùng sự kiện của host (engine gộp mọi lần xin của một `App::event`, và bỏ lần xin trong `App::event` của câu trả lời).
+//! - **Thao tác** (PRNG `SplitMix64`, seed cố định): Ctrl+V, Ctrl+A rồi Ctrl+X (có khi kèm `post` xin đọc, đổi focus hay chép
+//!   trong cùng sự kiện), giao câu cũ nhất (có khi kèm `post` xin đọc), Tab, `post` focus/blur, xin đọc, chép từ app, gỡ/thêm
+//!   và đổi loại ô `a` (cùng id, đời mới), vô hiệu ô, IME preedit/kết thúc, cửa sổ mất/nhận focus (có khi host không biết),
+//!   đổi clipboard, host bỏ lệnh ghi, app xin ở `on_key` hay khi nhận câu trả lời, app đổi chữ, đổi host.
 //! - **Mô hình** ([`Rig::expected`]): câu **đúng hạn** khi và chỉ khi sự kiện cuối `UiApp` xử lý là sự kiện đã xin nó. Câu
 //!   đúng hạn: dán vào ô đúng đời, còn focus, không vô hiệu, cửa sổ có focus; cắt xoá khi thêm đọc lại khớp chuỗi đã ghi và
 //!   vùng chọn chưa đổi; tới app khi app đã xin trong sự kiện đó. Câu muộn: không gì. Kiểm sau **mỗi** thao tác: chữ của
@@ -164,6 +166,8 @@ struct Held {
     answer: Result<String, ClipboardError>,
     field: Option<FieldExpect>,
     app: bool,
+    /// Ô xin ở `handle` và app `post` trong cùng sự kiện (Codex uclip-r4).
+    merged: bool,
 }
 
 /// Mô hình đã thực sự đi qua các trường hợp khó bao nhiêu lần (khẳng định ở cuối test).
@@ -182,6 +186,10 @@ struct Coverage {
     window_refused: usize,
     /// Đổi host khi còn câu chưa giao.
     host_change_held: usize,
+    /// Câu đúng hạn của một sự kiện mà ô xin ở `handle` và app `post` trong cùng sự kiện (Codex uclip-r4).
+    merged_timely: usize,
+    /// `App::event` của câu trả lời có `post` xin đọc (engine bỏ yêu cầu đó).
+    answer_posts: usize,
 }
 
 impl Coverage {
@@ -194,6 +202,8 @@ impl Coverage {
         self.late_over_newer_request += o.late_over_newer_request;
         self.window_refused += o.window_refused;
         self.host_change_held += o.host_change_held;
+        self.merged_timely += o.merged_timely;
+        self.answer_posts += o.answer_posts;
     }
 }
 
@@ -222,7 +232,7 @@ struct Rig {
     host: FakeHost,
     /// Câu host đã tính mà chưa giao, theo thứ tự xin.
     held: VecDeque<Held>,
-    /// Số của sự kiện cuối `UiApp` đã xử lý (`handle` hay `post`, mọi loại).
+    /// Số của sự kiện cuối `UiApp` đã xử lý (một `App::event`: `handle`, cùng `post` sau nó nếu có; mọi loại).
     event: u64,
     /// Cửa sổ có focus theo UI (`FocusChanged` cuối mà `UiApp` thấy).
     window: bool,
@@ -231,6 +241,8 @@ struct Rig {
     answers: Vec<Result<String, ClipboardError>>,
     /// Phần trăm câu được giao ngay sau sự kiện đã xin.
     timely: usize,
+    /// `App::event` của câu trả lời cũng `post` một lần xin đọc (engine bỏ nó).
+    ask_in_answer_post: bool,
     /// Các thao tác đã chạy (in khi lỗi).
     log: Vec<&'static str>,
     cover: Coverage,
@@ -257,6 +269,7 @@ impl Rig {
             texts,
             answers: Vec::new(),
             timely,
+            ask_in_answer_post: false,
             log: Vec::new(),
             cover: Coverage::default(),
         };
@@ -283,26 +296,26 @@ impl Rig {
 
     /// Một sự kiện qua `FakeHost` như engine; trả câu trả lời mà sự kiện này đã xin (tính ngay, như engine).
     fn handle(&mut self, event: PlatformEvent) -> Option<Result<String, ClipboardError>> {
+        self.handle_post(event, None)
+    }
+
+    /// Một `App::event` của `App` tự cài: `handle(event)`, rồi `post([msg])` nếu có, cùng một sự kiện của host (cùng ranh
+    /// giới clipboard). Trả câu trả lời mà sự kiện đã xin, tính sau cả `handle` lẫn `post` (như engine).
+    fn handle_post(
+        &mut self,
+        event: PlatformEvent,
+        post: Option<Msg>,
+    ) -> Option<Result<String, ClipboardError>> {
         self.event += 1;
         if let PlatformEvent::FocusChanged(focused) = event {
             self.window = focused;
         }
         self.host.begin_event(&event);
         self.app.handle(event.clone(), &mut self.host);
+        if let Some(msg) = post {
+            self.app.post([msg], &mut self.host);
+        }
         let _ = self.host.end_event(&event);
-        self.host.take_clipboard_answer()
-    }
-
-    /// `post` trong một sự kiện host mới `host_event` (không qua `handle`).
-    fn post(
-        &mut self,
-        msg: Msg,
-        host_event: &PlatformEvent,
-    ) -> Option<Result<String, ClipboardError>> {
-        self.event += 1;
-        self.host.begin_event(host_event);
-        self.app.post([msg], &mut self.host);
-        let _ = self.host.end_event(host_event);
         self.host.take_clipboard_answer()
     }
 
@@ -372,6 +385,9 @@ impl Rig {
             }
             return (want, false);
         }
+        if held.merged {
+            self.cover.merged_timely += 1;
+        }
         match &held.field {
             Some(FieldExpect::Paste(life)) => {
                 if let Ok(text) = &held.answer {
@@ -422,6 +438,7 @@ impl Rig {
         answer: Option<Result<String, ClipboardError>>,
         field: Option<FieldExpect>,
         app: bool,
+        merged: bool,
         rng: &mut Rng,
         ctx: &str,
     ) {
@@ -439,6 +456,7 @@ impl Rig {
                 answer,
                 field,
                 app,
+                merged,
             });
             if rng.chance(self.timely) {
                 self.deliver(ctx);
@@ -452,7 +470,11 @@ impl Rig {
             return;
         };
         let (want, app) = self.expected(&held);
-        let again = self.handle(PlatformEvent::ClipboardText(held.answer.clone()));
+        let post = self.ask_in_answer_post.then_some(Msg::Ask);
+        if post.is_some() {
+            self.cover.answer_posts += 1;
+        }
+        let again = self.handle_post(PlatformEvent::ClipboardText(held.answer.clone()), post);
         assert!(
             again.is_none(),
             "{ctx}: lần xin trong lúc xử lý câu trả lời có câu trả lời | {}",
@@ -491,7 +513,8 @@ impl Rig {
         );
     }
 
-    /// Nhấn `key` (ô dự kiến xin `field`), giao hay giữ câu trả lời, rồi nhả.
+    /// Nhấn `key` (ô dự kiến xin `field`; có khi app `post` thêm một thông điệp trong cùng sự kiện), giao hay giữ câu trả
+    /// lời, rồi nhả.
     fn chord(
         &mut self,
         key: Key,
@@ -500,14 +523,23 @@ impl Rig {
         rng: &mut Rng,
         ctx: &str,
     ) {
-        let app = self.app.app().ask_on_key;
-        let answer = self.handle(PlatformEvent::key(
-            key.clone(),
-            ButtonState::Pressed,
-            false,
-            m,
-        ));
-        self.asked(answer, field, app, rng, ctx);
+        let post = rng.chance(25).then(|| match rng.below(4) {
+            0 | 1 => Msg::Ask,
+            2 => Msg::Focus(rng.below(2)),
+            _ => Msg::Copy(rng.pick(&["ab", "q"]).to_owned()),
+        });
+        if let Some(msg) = &post {
+            self.log.push(match msg {
+                Msg::Ask => "+post xin",
+                Msg::Focus(_) => "+post focus",
+                _ => "+post chép",
+            });
+        }
+        let app = self.app.app().ask_on_key || post == Some(Msg::Ask);
+        let merged = field.is_some() && post.is_some();
+        let event = PlatformEvent::key(key.clone(), ButtonState::Pressed, false, m);
+        let answer = self.handle_post(event, post);
+        self.asked(answer, field, app, merged, rng, ctx);
         self.pump();
         let answer = self.handle(PlatformEvent::key(key, ButtonState::Released, false, m));
         assert!(
@@ -540,20 +572,20 @@ impl Rig {
         self.chord(letter("x"), ctrl(), field, rng, ctx);
     }
 
-    /// `post` một thông điệp ở một sự kiện host mới; `ask`: app xin đọc trong đó.
+    /// `post` một thông điệp ở một sự kiện mới (`handle` của lần nhả nút chính ở chỗ trống, hay `Woken`, rồi `post`).
     fn post_msg(&mut self, msg: Msg, gesture: bool, rng: &mut Rng, ctx: &str) {
         let event = if gesture {
             PlatformEvent::PointerButton {
                 button: PointerButton::Primary,
                 state: ButtonState::Released,
-                position: Point::new(1.0, 1.0),
+                position: Point::new(395.0, 295.0),
             }
         } else {
             PlatformEvent::Woken
         };
         let app = msg == Msg::Ask;
-        let answer = self.post(msg, &event);
-        self.asked(answer, None, app, rng, ctx);
+        let answer = self.handle_post(event, Some(msg));
+        self.asked(answer, None, app, false, rng, ctx);
         self.pump();
     }
 
@@ -591,7 +623,7 @@ impl Rig {
             14 => "clipboard",
             15 => "ghi Ignore/Store",
             16 => "đổi host",
-            17 => "app xin ở on_key/khi nhận",
+            17 => "app xin ở on_key/khi nhận/post khi nhận",
             18 => "app đổi chữ",
             _ => "giao",
         };
@@ -676,10 +708,10 @@ impl Rig {
             }
             17 => {
                 let on = rng.chance(30);
-                if rng.chance(50) {
-                    self.app.app_mut().ask_on_key = on;
-                } else {
-                    self.app.app_mut().ask_on_answer = on;
+                match rng.below(3) {
+                    0 => self.app.app_mut().ask_on_key = on,
+                    1 => self.app.app_mut().ask_on_answer = on,
+                    _ => self.ask_in_answer_post = on,
                 }
             }
             18 => {
@@ -732,6 +764,8 @@ fn clipboard_answers_follow_the_immediate_answer_model() {
     assert!(cover.late_over_newer_request > 0, "{cover:?}");
     assert!(cover.window_refused > 0, "{cover:?}");
     assert!(cover.host_change_held > 0, "{cover:?}");
+    assert!(cover.merged_timely > 0, "{cover:?}");
+    assert!(cover.answer_posts > 0, "{cover:?}");
 }
 
 /// Đổi host khi lần dán của host cũ chưa có câu trả lời: câu đầu tới trên host mới (trước mọi sự kiện khác) không dán.

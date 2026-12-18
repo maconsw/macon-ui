@@ -3,27 +3,29 @@
 //! lời. Năm luật của `changes/U-CLIPBOARD.md`: L1 cắt chỉ xoá khi đọc lại clipboard thấy đúng chuỗi đã ghi, L2 dán qua bộ
 //! lọc và giới hạn của chữ gõ, L3 ô mất focus hay bị vô hiệu trước câu trả lời không nhận gì, L4 không in nội dung, L5 câu
 //! trả lời chỉ được dùng khi tới **ngay sau** sự kiện đã xin; tới sau một sự kiện khác thì bị bỏ (uclip-redesign, mục 8 của
-//! `changes/U-CLIPBOARD.md`). Thuần CPU, trừ test cuối chạy trên vòng `headless` thật của engine (cần font hệ thống; thiếu
-//! font thì test đỏ, không bỏ qua).
+//! `changes/U-CLIPBOARD.md`). Thuần CPU, trừ hai test cuối chạy trên vòng `headless` thật của engine (cần font hệ thống;
+//! thiếu font thì test đỏ, không bỏ qua).
 //!
 //! IME ở đây là sự kiện giả lập; chưa thử trên cửa sổ thật, chưa thử clipboard của hệ điều hành.
 
 use std::time::Duration;
 
-use macon_ui::app::{UiApp, UiCx, UiHost};
+use macon_ui::app::{UiApp, UiCx, UiError, UiHost};
 use macon_ui::components::Element;
 use macon_ui::engine::Error;
 use macon_ui::engine::clipboard::{ClipboardError, MAX_CLIPBOARD_TEXT_BYTES};
 use macon_ui::engine::display_list::DisplayList;
 use macon_ui::engine::geometry::{Point, Rect, Size};
+use macon_ui::engine::headless::{HeadlessConfig, HeadlessRunner, InputScript, TimeMode};
 use macon_ui::engine::input::{ButtonState, CursorIcon, Key, Modifiers, NamedKey, PointerButton};
-use macon_ui::engine::platform::{PlatformEvent, RedrawMode};
+use macon_ui::engine::platform::{App, Context, PlatformEvent, RedrawMode};
 use macon_ui::engine::scheduler::{Proxy, TimerId};
 use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::Length;
 use macon_ui::runtime::{EventFlow, KeyPress, Ui};
 use macon_ui::testing::{FakeClipboardWrite, FakeHost, Harness, run_scripted_app};
+use macon_ui::widgets::canvas::{Canvas, CanvasEvent};
 use macon_ui::widgets::text_area::TextArea;
 use macon_ui::widgets::text_input::TextInput;
 
@@ -468,10 +470,28 @@ fn a_refused_read_changes_nothing_and_stays_inside_the_ui() {
 // ---------------------------------------------------------------------------------------------
 
 /// Một sự kiện qua `FakeHost` như engine, **không** giao câu trả lời clipboard.
-fn step(app: &mut UiApp<Form>, host: &mut FakeHost, event: PlatformEvent) {
+fn step<A: Ui>(app: &mut UiApp<A>, host: &mut FakeHost, event: PlatformEvent)
+where
+    A::Msg: Clone + 'static,
+{
     host.begin_event(&event);
     app.handle(event.clone(), host);
     host.end_event(&event);
+}
+
+/// Một `App::event` của một `App` tự cài quanh `UiApp`: `handle(event)` rồi `post(messages)`, cùng một sự kiện của host;
+/// trả câu trả lời mà sự kiện đó đã xin (host giữ lại, chưa giao).
+fn event_with_post(
+    app: &mut UiApp<Form>,
+    host: &mut FakeHost,
+    event: PlatformEvent,
+    messages: Vec<Msg>,
+) -> Option<Result<String, ClipboardError>> {
+    host.begin_event(&event);
+    app.handle(event.clone(), host);
+    app.post(messages, host);
+    host.end_event(&event);
+    host.take_clipboard_answer()
 }
 
 fn press_keys(app: &mut UiApp<Form>, host: &mut FakeHost, key: Key, m: Modifiers) {
@@ -564,17 +584,79 @@ fn a_paste_answer_after_other_input_is_dropped() {
     assert_eq!(app.app().a, "abzXY");
 }
 
-/// Codex uclip-r2: mỗi `post` là một sự kiện. Một `post` (không đổi focus, không xin gì) giữa lần xin và câu trả lời làm câu
-/// trả lời muộn.
+/// Nên sửa của Codex uclip-r4: `post` không đặt ranh giới sự kiện. Một `post` (không đổi focus, không xin gì) ngay sau
+/// `handle` của lần xin thuộc cùng sự kiện, nên câu trả lời tới sau đó vẫn đúng hạn và dán. Đối chứng: `post` ở một sự
+/// kiện sau (`handle(Woken)` rồi `post`) làm câu trả lời muộn.
 #[test]
-fn a_post_between_the_request_and_the_answer_makes_it_late() {
+fn a_post_after_the_request_in_the_same_event_keeps_the_answer() {
     let (mut app, mut host) = started(Form::with_a("ab"));
-    let held = ctrl_v_held(&mut app, &mut host);
-    app.post([Msg::FocusA], &mut host);
+    let [pressed, _] = key_events(Key::Character("v".into()), mods(true, false));
+    let held = event_with_post(&mut app, &mut host, pressed, vec![Msg::FocusA])
+        .expect("ô đã xin đọc trong lần nhấn");
     assert_eq!(app.runtime().focused(), Some(&a()));
     answer(&mut app, &mut host, held);
-    assert_eq!(app.app().a, "ab");
-    assert!(app.app().changes.is_empty());
+    assert_eq!(app.app().a, "abXY");
+    assert_eq!(app.app().changes, [Msg::A("abXY".to_owned())]);
+    let held = ctrl_v_held(&mut app, &mut host);
+    let later = event_with_post(&mut app, &mut host, PlatformEvent::Woken, vec![Msg::FocusA]);
+    assert!(later.is_none());
+    answer(&mut app, &mut host, held);
+    assert_eq!(
+        app.app().a,
+        "abXY",
+        "câu trả lời tới sau một sự kiện khác vẫn dán"
+    );
+}
+
+/// Nên sửa của Codex uclip-r4: một `App::event` gọi `handle` rồi `post`, với host giả. (a) chỉ `handle` xin (ô dán), (b) chỉ
+/// `post` xin (app), (c) cả hai: câu trả lời của sự kiện gộp tới đúng một lần, đúng chỗ, và lần dán kế tiếp vẫn đúng. (d)
+/// `post` xin trong cùng sự kiện với `handle(ClipboardText)`: host bỏ yêu cầu (như engine), UI không chờ nó, lần dán kế tiếp
+/// vẫn đúng.
+#[test]
+fn handle_then_post_in_one_event_share_one_answer() {
+    let ctrl_v = || key_events(Key::Character("v".into()), mods(true, false))[0].clone();
+    let end = || key_events(Key::Named(NamedKey::End), Modifiers::default())[0].clone();
+    // (sự kiện, thông điệp post, chữ của `a` sau câu trả lời, số câu app nhận)
+    let cases = [
+        ("a", ctrl_v(), Msg::FocusA, "abXY", 0),
+        ("b", end(), Msg::AskClipboard, "ab", 1),
+        ("c", ctrl_v(), Msg::AskClipboard, "abXY", 1),
+    ];
+    for (name, event, message, text, answers) in cases {
+        let (mut app, mut host) = started(Form::with_a("ab"));
+        let held = event_with_post(&mut app, &mut host, event, vec![message])
+            .unwrap_or_else(|| panic!("({name}) sự kiện gộp đã xin đọc"));
+        assert_eq!(held, Ok("XY".to_owned()), "({name})");
+        answer(&mut app, &mut host, held);
+        assert_eq!(app.app().a, text, "({name}) chữ sau câu trả lời");
+        assert_eq!(app.app().answers.len(), answers, "({name}) câu app nhận");
+        let next = ctrl_v_held(&mut app, &mut host);
+        answer(&mut app, &mut host, next);
+        assert_eq!(app.app().a, format!("{text}XY"), "({name}) lần dán kế tiếp");
+        assert_eq!(
+            app.app().answers.len(),
+            answers,
+            "({name}) lần dán kế tiếp tới app"
+        );
+    }
+    // (d)
+    let (mut app, mut host) = started(Form::with_a("ab"));
+    let held = ctrl_v_held(&mut app, &mut host);
+    let again = event_with_post(
+        &mut app,
+        &mut host,
+        PlatformEvent::ClipboardText(held),
+        vec![Msg::AskClipboard],
+    );
+    assert!(
+        again.is_none(),
+        "(d) host trả lời yêu cầu gửi trong lúc xử lý câu trả lời"
+    );
+    assert_eq!(app.app().a, "abXY");
+    let next = ctrl_v_held(&mut app, &mut host);
+    answer(&mut app, &mut host, next);
+    assert_eq!(app.app().a, "abXYXY", "(d) lần dán kế tiếp");
+    assert!(app.app().answers.is_empty(), "{:?}", app.app().answers);
 }
 
 fn tab(app: &mut UiApp<Form>, host: &mut FakeHost, back: bool) {
@@ -717,23 +799,19 @@ fn a_late_cut_answer_never_deletes_in_a_new_field_with_the_same_id() {
     }
 }
 
-/// App xin đọc trong `post` ở một sự kiện host khác (không qua `handle`).
+/// App xin đọc trong `post` ở một sự kiện sau: `handle` của lần nhả nút chính ở chỗ trống (cử chỉ), rồi `post`.
 fn post_ask(app: &mut UiApp<Form>, host: &mut FakeHost) -> Result<String, ClipboardError> {
     let click = PlatformEvent::PointerButton {
         button: PointerButton::Primary,
         state: ButtonState::Released,
-        position: Point::new(1.0, 1.0),
+        position: Point::new(VIEWPORT.width - 5.0, VIEWPORT.height - 5.0),
     };
-    host.begin_event(&click);
-    app.post([Msg::AskClipboard], host);
-    host.end_event(&click);
-    host.take_clipboard_answer()
-        .expect("app đã xin đọc trong post")
+    event_with_post(app, host, click, vec![Msg::AskClipboard]).expect("app đã xin đọc trong post")
 }
 
-/// Codex uclip-r2: mỗi `post` là một sự kiện. Ô xin dán, rồi app xin trong một `post` sau đó: câu của ô tới sau `post` nên
-/// muộn (không tới ô, không tới app), câu của app tới sau câu của ô nên cũng muộn. Rồi câu trả lời tới ngay sau `post` của nó
-/// thì tới app; lần dán đúng hạn ngay sau đó tới ô, không tới app.
+/// Codex uclip-r2: ô xin dán, rồi app xin trong `post` ở một sự kiện sau đó: câu của ô tới sau sự kiện đó nên muộn (không
+/// tới ô, không tới app), câu của app tới sau câu của ô nên cũng muộn. Rồi câu trả lời tới ngay sau sự kiện của nó thì tới
+/// app; lần dán đúng hạn ngay sau đó tới ô, không tới app.
 #[test]
 fn an_app_request_in_a_later_post_never_takes_the_field_answer() {
     let (mut app, mut host) = started(Form::with_a("ab"));
@@ -843,15 +921,16 @@ fn two_late_cut_answers_delete_nothing() {
 }
 
 /// CHẶN của Codex uclip-r3: lần cắt ghi `abc`, câu trả lời đọc lại (`Ok("abc")`) bị host giữ; trong lúc đó một lần chép
-/// khác ghi đè clipboard. Ô vẫn focus và vẫn chọn `abc`, nhưng câu trả lời tới sau sự kiện chép nên muộn: không xoá (xoá lúc
-/// này thì mất `abc`, vì clipboard đã là chuỗi khác).
+/// khác (app `post` ở một sự kiện sau) ghi đè clipboard. Ô vẫn focus và vẫn chọn `abc`, nhưng câu trả lời tới sau sự kiện
+/// chép nên muộn: không xoá (xoá lúc này thì mất `abc`, vì clipboard đã là chuỗi khác).
 #[test]
 fn a_cut_answer_held_past_another_copy_never_deletes() {
     let (mut app, mut host) = started(Form::with_a("abc"));
     select_all(&mut app, &mut host);
     let held = ctrl_x_held(&mut app, &mut host);
     assert_eq!(held, Ok("abc".to_owned()));
-    app.post([Msg::CopyFromApp("XYZ".to_owned())], &mut host);
+    let copy = vec![Msg::CopyFromApp("XYZ".to_owned())];
+    assert!(event_with_post(&mut app, &mut host, PlatformEvent::Woken, copy).is_none());
     assert_eq!(host.clipboard(), Some("XYZ"));
     assert_eq!(app.runtime().focused(), Some(&a()));
     assert_eq!(selected(&app, &a()), "abc");
@@ -1067,6 +1146,101 @@ fn a_request_made_while_handling_an_answer_is_not_waited_for() {
     h.press("Ctrl+V");
     assert_eq!(h.app().a, "abhi");
     assert_eq!(h.app().answers, [Ok("hi".to_owned())]);
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum PingMsg {
+    Gained(usize),
+}
+
+/// Hai canvas nhận focus; mỗi `FocusGained` chuyển focus sang canvas kia, mãi mãi: `settle` chạm giới hạn và để lại việc
+/// chưa báo cho đầu sự kiện kế. `ask`: `on_message` của `FocusGained` cũng xin đọc clipboard.
+#[derive(Default)]
+struct PingPong {
+    ask: bool,
+    answers: Vec<Result<String, ClipboardError>>,
+}
+
+const PING: [&str; 2] = ["p0", "p1"];
+
+impl Ui for PingPong {
+    type Msg = PingMsg;
+
+    fn update(&mut self, _msg: PingMsg) {}
+
+    fn on_message(&mut self, msg: PingMsg, cx: &mut UiCx<'_>) {
+        let PingMsg::Gained(slot) = msg;
+        if self.ask {
+            cx.request_clipboard_text();
+        }
+        let _ = cx.focus(&WidgetId::from_keys([PING[1 - slot]]));
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, _cx: &mut UiCx<'_>) -> EventFlow {
+        if let PlatformEvent::ClipboardText(answer) = event {
+            self.answers.push(answer.clone());
+        }
+        EventFlow::Continue
+    }
+
+    fn view(&self) -> Element<PingMsg> {
+        let canvas = |slot: usize| {
+            let canvas = Canvas::new(|_| DisplayList::new())
+                .focusable(true)
+                .on_event(move |event| {
+                    (event == CanvasEvent::FocusGained).then_some(PingMsg::Gained(slot))
+                });
+            Element::canvas(canvas)
+                .with_key(PING[slot])
+                .width(Length::Fixed(50.0))
+                .height(Length::Fixed(20.0))
+        };
+        Element::column(vec![canvas(0), canvas(1)])
+    }
+}
+
+/// CHẶN của Codex uclip-r4: lần `settle` của sự kiện trước chạm giới hạn, nên callback canvas còn chờ chạy ở đầu lượt
+/// `ClipboardText` và xin đọc ở đó. App chưa xin ở sự kiện trước, nên câu trả lời không tới app (yêu cầu trong lượt
+/// `ClipboardText` bị engine bỏ, không phải lần xin mà câu này trả lời). Đối chứng: app đã xin ở sự kiện trước thì nhận
+/// đúng một câu.
+#[test]
+fn a_request_from_a_pending_canvas_callback_never_takes_the_answer() {
+    for asked_before in [false, true] {
+        let mut host = FakeHost::new();
+        host.put_clipboard("XY");
+        let mut app = UiApp::new(PingPong::default());
+        let resized = PlatformEvent::Resized {
+            size: VIEWPORT,
+            scale_factor: 1.0,
+        };
+        step(&mut app, &mut host, resized);
+        step(&mut app, &mut host, PlatformEvent::RedrawRequested);
+        app.app_mut().ask = asked_before;
+        let [tab, _] = key_events(Key::Named(NamedKey::Tab), Modifiers::default());
+        step(&mut app, &mut host, tab);
+        assert_eq!(
+            app.settle_error(),
+            Some(&UiError::SettleLimit { limit: 8 }),
+            "asked_before {asked_before}: còn callback canvas chờ sự kiện kế"
+        );
+        let held = host.take_clipboard_answer();
+        assert_eq!(held.is_some(), asked_before);
+        // Từ đây callback canvas xin đọc, kể cả lượt chạy ở đầu `ClipboardText`.
+        app.app_mut().ask = true;
+        let answer = held.unwrap_or(Ok("XY".to_owned()));
+        step(&mut app, &mut host, PlatformEvent::ClipboardText(answer));
+        let want = if asked_before {
+            vec![Ok("XY".to_owned())]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(
+            app.app().answers,
+            want,
+            "asked_before {asked_before}: câu trả lời tới app"
+        );
+        assert!(host.take_clipboard_answer().is_none());
+    }
 }
 
 #[test]
@@ -1340,7 +1514,7 @@ fn copy_and_paste_go_through_the_real_engine_loop() {
         ..Form::default()
     })
     .with_draw(false);
-    // Không bỏ qua khi thiếu font (Codex uclip-r1): đây là test duy nhất đi qua `impl UiHost for Context`.
+    // Không bỏ qua khi thiếu font (Codex uclip-r1): một trong hai test đi qua `impl UiHost for Context`.
     let run = match run_scripted_app(&mut ui, VIEWPORT, script, ms(200)) {
         Ok(run) => run,
         Err(Error::Font(reason)) => {
@@ -1366,5 +1540,143 @@ fn copy_and_paste_go_through_the_real_engine_loop() {
     println!(
         "VERIFIED: copy_and_paste_go_through_the_real_engine_loop ran {} engine events",
         run.events
+    );
+}
+
+/// `App` tự cài quanh `UiApp`, như ứng dụng thật: mỗi `App::event` gọi `handle`, rồi `post` một thông điệp nếu kịch bản có
+/// cho sự kiện đó (lần nhấn phím thứ `i`, hay mọi câu trả lời clipboard). Engine gộp mọi lần xin đọc của một `App::event`.
+struct Wrapper<'a> {
+    ui: &'a mut UiApp<Form>,
+    on_press: Vec<Option<Msg>>,
+    presses: usize,
+    on_answer: Option<Msg>,
+}
+
+impl App for Wrapper<'_> {
+    fn event(&mut self, event: PlatformEvent, ctx: &mut Context) {
+        let post = match &event {
+            PlatformEvent::Key {
+                state: ButtonState::Pressed,
+                ..
+            } => {
+                self.presses += 1;
+                self.on_press.get(self.presses - 1).cloned().flatten()
+            }
+            PlatformEvent::ClipboardText(_) => self.on_answer.clone(),
+            _ => None,
+        };
+        self.ui.handle(event, ctx);
+        if let Some(message) = post {
+            self.ui.post([message], ctx);
+        }
+    }
+}
+
+/// Chạy `Wrapper` trên vòng `headless` thật: ô `a` ("ab", có focus từ đầu) chép chính nó (Ctrl+A, Ctrl+C), End, rồi các
+/// lần nhấn `presses` (phím, thông điệp `post` cùng sự kiện). Thiếu font thì đỏ, không bỏ qua.
+fn run_wrapped(presses: Vec<(Key, Option<Msg>)>, on_answer: Option<Msg>) -> UiApp<Form> {
+    let ms = Duration::from_millis;
+    let mut keys = vec![
+        (Key::Character("a".into()), mods(true, false), None),
+        (Key::Character("c".into()), mods(true, false), None),
+        (Key::Named(NamedKey::End), Modifiers::default(), None),
+    ];
+    for (key, post) in presses {
+        let m = if matches!(key, Key::Character(_)) {
+            mods(true, false)
+        } else {
+            Modifiers::default()
+        };
+        keys.push((key, m, post));
+    }
+    let mut script = InputScript::new();
+    let mut on_press = Vec::new();
+    for (i, (key, m, post)) in keys.into_iter().enumerate() {
+        let at = ms(10 + 10 * i as u64);
+        let [pressed, released] = key_events(key, m);
+        script.push(at, pressed).expect("sự kiện kịch bản hợp lệ");
+        script
+            .push(at + ms(1), released)
+            .expect("sự kiện kịch bản hợp lệ");
+        on_press.push(post);
+    }
+    let duration = ms(10 + 10 * on_press.len() as u64 + 50);
+    let mut ui = UiApp::new(Form {
+        a: "ab".to_owned(),
+        focus_a_on_start: true,
+        ..Form::default()
+    })
+    .with_draw(false);
+    let config = HeadlessConfig::new(VIEWPORT)
+        .with_time(TimeMode::Virtual)
+        .with_duration(Some(duration));
+    let wrapper = Wrapper {
+        ui: &mut ui,
+        on_press,
+        presses: 0,
+        on_answer,
+    };
+    match HeadlessRunner::new(config)
+        .with_script(script)
+        .run(wrapper, |_| {})
+    {
+        Ok(()) => {}
+        Err(Error::Font(reason)) => {
+            panic!("the headless engine loop needs system fonts and found none: {reason}")
+        }
+        Err(e) => panic!("{e}"),
+    }
+    assert_eq!(ui.last_error(), None);
+    ui
+}
+
+/// Nên sửa của Codex uclip-r4, trên engine thật qua `App` tự cài: một `App::event` gọi `handle` rồi `post`. (a) chỉ `handle`
+/// xin (Ctrl+V của ô), (b) chỉ `post` xin (app, ở lần nhấn End), (c) cả hai: câu trả lời của sự kiện gộp tới đúng một lần,
+/// đúng chỗ, và lần dán kế tiếp vẫn đúng. (d) `post` xin trong cùng `App::event` với câu trả lời: engine bỏ yêu cầu, lần dán
+/// kế tiếp vẫn đúng.
+#[test]
+fn handle_then_post_in_one_engine_event_share_one_answer() {
+    let v = || Key::Character("v".into());
+    let end = || Key::Named(NamedKey::End);
+    let ab = || Ok::<String, ClipboardError>("ab".to_owned());
+    // (tên, các lần nhấn, post ở câu trả lời, các lần `on_change` của `a`, các câu app nhận)
+    let cases = [
+        (
+            "a",
+            vec![(v(), Some(Msg::FocusA)), (v(), None)],
+            None,
+            vec!["abab", "ababab"],
+            vec![],
+        ),
+        (
+            "b",
+            vec![(end(), Some(Msg::AskClipboard)), (v(), None)],
+            None,
+            vec!["abab"],
+            vec![ab()],
+        ),
+        (
+            "c",
+            vec![(v(), Some(Msg::AskClipboard)), (v(), None)],
+            None,
+            vec!["abab", "ababab"],
+            vec![ab()],
+        ),
+        (
+            "d",
+            vec![(v(), None), (v(), None)],
+            Some(Msg::AskClipboard),
+            vec!["abab", "ababab"],
+            vec![],
+        ),
+    ];
+    for (name, presses, on_answer, changes, answers) in cases {
+        let ui = run_wrapped(presses, on_answer);
+        let want: Vec<Msg> = changes.iter().map(|s| Msg::A((*s).to_owned())).collect();
+        assert_eq!(ui.app().changes, want, "({name}) các lần dán");
+        assert_eq!(ui.app().answers, answers, "({name}) câu app nhận");
+    }
+    println!(
+        "VERIFIED: handle_then_post_in_one_engine_event_share_one_answer ran 4 headless engine loops"
     );
 }
