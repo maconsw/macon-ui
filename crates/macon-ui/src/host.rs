@@ -112,8 +112,9 @@ pub trait UiHost {
     /// Hợp đồng mà `UiApp` dựa vào (câu trả lời không mang mã yêu cầu), như `Context`: mỗi sự kiện có xin nhận **đúng một**
     /// câu trả lời dù xin nhiều lần, và câu đó tới **ngay sau** sự kiện đã xin, trước mọi sự kiện đầu vào, hẹn giờ, đổi focus
     /// hay IME kế tiếp; xin trong lúc xử lý `ClipboardText` thì bị bỏ, không trả lời. Một sự kiện là một lời gọi
-    /// `UiApp::handle` cùng các `UiApp::post` sau nó, tới `handle` kế tiếp: với `Context` là một `App::event` (`App` tự cài
-    /// quanh `UiApp` gọi `handle` rồi `post` trong cùng `App::event`; engine gộp các lần xin của nó). Câu trả lời được tính
+    /// `UiApp::handle` cùng các `UiApp::post` với `EventScope` mà `handle` đó trả: với `Context` là một `App::event` (`App`
+    /// tự cài quanh `UiApp` gọi `handle` rồi `post` trong cùng `App::event`; engine gộp các lần xin của nó). Lần xin trong
+    /// `post` với scope cũ vẫn tới host nhưng `UiApp` không chờ câu trả lời của nó. Câu trả lời được tính
     /// sau mọi lệnh của sự kiện (lệnh ghi của `handle` và của `post` áp trước lệnh đọc). Câu trả lời tới **sau** một sự kiện
     /// khác là muộn: `UiApp` bỏ nó (không dán, cắt không xoá, không tới app); `UiApp` không hỗ trợ host trả lời muộn.
     /// `UiApp` coi các câu muộn còn nợ (của lần xin đã hết hạn mà chưa có câu) là tới trước, theo thứ tự xin; host **bỏ qua**

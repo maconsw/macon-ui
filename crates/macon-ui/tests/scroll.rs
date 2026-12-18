@@ -12,7 +12,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use macon_ui::app::{UiApp, UiCx, UiError};
+use macon_ui::app::{EventScope, UiApp, UiCx, UiError};
 use macon_ui::components::{Element, SurfaceRole};
 use macon_ui::engine::display_list::{ClipShape, DisplayList, Primitive, RectPrimitive};
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
@@ -1922,25 +1922,25 @@ fn a_scroll_key_still_rebuilds_when_on_key_invalidates() {
 
 type Ui50 = UiApp<App>;
 
-fn frame(app: &mut Ui50, host: &mut FakeHost) {
-    app.handle(PlatformEvent::RedrawRequested, host);
+fn frame(app: &mut Ui50, host: &mut FakeHost) -> EventScope {
+    app.handle(PlatformEvent::RedrawRequested, host)
 }
 
-fn tab(app: &mut Ui50, host: &mut FakeHost) {
-    for state in [ButtonState::Pressed, ButtonState::Released] {
-        app.handle(
-            PlatformEvent::key(
-                Key::Named(NamedKey::Tab),
-                state,
-                false,
-                Modifiers::default(),
-            ),
-            host,
-        );
-    }
+/// Nhấn rồi nhả Tab; trả scope của lần nhả (cho `post` ngay sau).
+fn tab(app: &mut Ui50, host: &mut FakeHost) -> EventScope {
+    let [pressed, released] = [ButtonState::Pressed, ButtonState::Released].map(|state| {
+        PlatformEvent::key(
+            Key::Named(NamedKey::Tab),
+            state,
+            false,
+            Modifiers::default(),
+        )
+    });
+    app.handle(pressed, host);
+    app.handle(released, host)
 }
 
-fn button(app: &mut Ui50, host: &mut FakeHost, state: ButtonState, position: Point) {
+fn button(app: &mut Ui50, host: &mut FakeHost, state: ButtonState, position: Point) -> EventScope {
     app.handle(
         PlatformEvent::PointerButton {
             button: PointerButton::Primary,
@@ -1948,12 +1948,12 @@ fn button(app: &mut Ui50, host: &mut FakeHost, state: ButtonState, position: Poi
             position,
         },
         host,
-    );
+    )
 }
 
 /// Khởi động `UiApp` thẳng trên `FakeHost` (không `Harness`, vì `Harness::send` xả khung sau từng sự kiện), để nhiều thao
-/// tác dồn vào trước **một** khung.
-fn started(app: App) -> (Ui50, FakeHost) {
+/// tác dồn vào trước **một** khung. Trả kèm scope của khung đầu (cho `post` ngay sau).
+fn started(app: App) -> (Ui50, FakeHost, EventScope) {
     let mut app = UiApp::new(app);
     let mut host = FakeHost::new();
     app.handle(
@@ -1963,24 +1963,24 @@ fn started(app: App) -> (Ui50, FakeHost) {
         },
         &mut host,
     );
-    frame(&mut app, &mut host);
-    (app, host)
+    let scope = frame(&mut app, &mut host);
+    (app, host, scope)
 }
 
 /// Như [`started`] với 50 hàng, rồi Tab tới hàng 1.
-fn at_row_1() -> (Ui50, FakeHost) {
-    let (mut app, mut host) = started(App::new(50));
+fn at_row_1() -> (Ui50, FakeHost, EventScope) {
+    let (mut app, mut host, mut scope) = started(App::new(50));
     for _ in 0..2 {
         tab(&mut app, &mut host);
-        frame(&mut app, &mut host);
+        scope = frame(&mut app, &mut host);
     }
     assert_eq!(app.runtime().focused(), Some(&row(1)));
-    (app, host)
+    (app, host, scope)
 }
 
 #[test]
 fn a_mouse_focus_cancels_the_pending_focus_scroll() {
-    let (mut app, mut host) = at_row_1();
+    let (mut app, mut host, _) = at_row_1();
     tab(&mut app, &mut host); // hàng 2 (80..120): xin cuộn 20 dp, chưa có khung nào
     assert_eq!(app.runtime().focused(), Some(&row(2)));
     // Chuột chọn hàng 0 (0..40) trước khi khung đó được dựng.
@@ -2000,8 +2000,8 @@ fn a_mouse_focus_cancels_the_pending_focus_scroll() {
 
 #[test]
 fn an_explicit_scroll_into_view_survives_a_mouse_focus() {
-    let (mut app, mut host) = at_row_1();
-    app.post([Msg::Reveal(2)], &mut host); // app tự xin: cuộn hàng 2 vào, chưa có khung
+    let (mut app, mut host, scope) = at_row_1();
+    app.post(scope, [Msg::Reveal(2)], &mut host); // app tự xin: cuộn hàng 2 vào, chưa có khung
     let p = pt(50.0, 30.0);
     app.handle(PlatformEvent::PointerMoved { position: p }, &mut host);
     button(&mut app, &mut host, ButtonState::Pressed, p);
@@ -2246,9 +2246,9 @@ fn a_track_with_exactly_one_physical_pixel_of_travel_keeps_its_thumb_at_every_sc
 
 #[test]
 fn blur_cancels_the_focus_scroll_but_not_an_explicit_one() {
-    let (mut app, mut host) = at_row_1();
-    tab(&mut app, &mut host); // hàng 2 (80..120): xin cuộn 20 dp, chưa có khung nào
-    app.post([Msg::Blur], &mut host);
+    let (mut app, mut host, _) = at_row_1();
+    let scope = tab(&mut app, &mut host); // hàng 2 (80..120): xin cuộn 20 dp, chưa có khung nào
+    app.post(scope, [Msg::Blur], &mut host);
     frame(&mut app, &mut host);
     assert_eq!(app.runtime().focused(), None);
     assert_eq!(
@@ -2256,9 +2256,9 @@ fn blur_cancels_the_focus_scroll_but_not_an_explicit_one() {
         Some(0.0),
         "hàng đã mất focus: yêu cầu cuộn do focus bị huỷ"
     );
-    let (mut app, mut host) = at_row_1();
-    app.post([Msg::Reveal(2)], &mut host);
-    app.post([Msg::Blur], &mut host);
+    let (mut app, mut host, scope) = at_row_1();
+    app.post(scope, [Msg::Reveal(2)], &mut host);
+    app.post(scope, [Msg::Blur], &mut host);
     frame(&mut app, &mut host);
     assert_eq!(
         app.runtime().scroll_offset(&sv()),
@@ -2269,7 +2269,7 @@ fn blur_cancels_the_focus_scroll_but_not_an_explicit_one() {
 
 #[test]
 fn a_focus_scroll_dies_with_the_focus_of_its_target() {
-    let (mut app, mut host) = at_row_1();
+    let (mut app, mut host, _) = at_row_1();
     tab(&mut app, &mut host); // hàng 2: xin cuộn 20 dp
     app.app_mut().disabled_row = Some(2); // khung kế tiếp: hàng 2 còn đó nhưng vô hiệu nên mất focus
     frame(&mut app, &mut host);
@@ -2318,9 +2318,10 @@ fn scroll_into_view_called_after_a_pending_focus_wins() {
 
 #[test]
 fn a_pending_focus_called_after_scroll_into_view_wins() {
-    let (mut app, mut host) = started(App::new(2));
-    tab(&mut app, &mut host); // r0: yêu cầu cuộn do focus (không cần cuộn), chưa có khung
+    let (mut app, mut host, _) = started(App::new(2));
+    let scope = tab(&mut app, &mut host); // r0: yêu cầu cuộn do focus (không cần cuộn), chưa có khung
     app.post(
+        scope,
         [Msg::Grow {
             rows: 50,
             focus: 2,
@@ -2348,7 +2349,7 @@ fn moved(app: &mut Ui50, host: &mut FakeHost, position: Point) {
 
 #[test]
 fn pressing_the_thumb_cancels_a_pending_focus_scroll_even_when_the_scroll_view_is_not_focusable() {
-    let (mut app, mut host) = at_row_1(); // `ScrollView` mặc định: không focus được
+    let (mut app, mut host, _) = at_row_1(); // `ScrollView` mặc định: không focus được
     tab(&mut app, &mut host); // hàng 2: xin cuộn 22 dp, chưa có khung
     let grab = pt(197.0, 12.0); // con trượt 0..24 ở độ lệch 0
     moved(&mut app, &mut host, grab);
@@ -2379,8 +2380,8 @@ fn pressing_the_thumb_cancels_a_pending_focus_scroll_even_when_the_scroll_view_i
 #[test]
 fn a_thumb_press_cancels_an_earlier_scroll_into_view_and_a_later_one_wins_without_a_jump() {
     // `scroll_into_view` gọi trước lần nhấn: lần nhấn (ý định sau cùng) huỷ nó.
-    let (mut app, mut host) = started(App::new(50));
-    app.post([Msg::Reveal(40)], &mut host);
+    let (mut app, mut host, scope) = started(App::new(50));
+    app.post(scope, [Msg::Reveal(40)], &mut host);
     let grab = pt(197.0, 12.0);
     moved(&mut app, &mut host, grab);
     button(&mut app, &mut host, ButtonState::Pressed, grab);
@@ -2388,8 +2389,8 @@ fn a_thumb_press_cancels_an_earlier_scroll_into_view_and_a_later_one_wins_withou
     assert_eq!(app.runtime().scroll_offset(&sv()), Some(0.0));
     button(&mut app, &mut host, ButtonState::Released, grab);
     // Gọi sau lần nhấn (lúc đang kéo): nó thắng, rồi lần kéo neo lại tại chỗ con trỏ nên nội dung không nhảy về.
-    button(&mut app, &mut host, ButtonState::Pressed, grab);
-    app.post([Msg::Reveal(40)], &mut host);
+    let scope = button(&mut app, &mut host, ButtonState::Pressed, grab);
+    app.post(scope, [Msg::Reveal(40)], &mut host);
     frame(&mut app, &mut host);
     let revealed = 41.0 * ROW_H - VIEW_H;
     assert_eq!(app.runtime().scroll_offset(&sv()), Some(revealed));

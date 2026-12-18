@@ -18,7 +18,7 @@
 //! Đột biến đã chạy (mỗi cái làm test này đỏ; số liệu ở `changes/U7.md`): bỏ huỷ yêu cầu khi nhấn con trượt; `DragGeometry`
 //! dùng ngưỡng/dung sai riêng; căn theo `rect` thay vì hộp vòng focus; không xoá `last_error` khi layout lại.
 
-use macon_ui::app::{UiApp, UiCx};
+use macon_ui::app::{EventScope, UiApp, UiCx};
 use macon_ui::components::Element;
 use macon_ui::engine::geometry::{Point, Size};
 use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton, ScrollDelta};
@@ -613,6 +613,8 @@ impl Model {
 struct Sim {
     app: UiApp<App>,
     host: FakeHost,
+    /// Scope của lần `handle` gần nhất: `post` thuộc sự kiện đó.
+    scope: Option<EventScope>,
 }
 
 impl Sim {
@@ -620,6 +622,7 @@ impl Sim {
         let mut sim = Self {
             app: UiApp::new(app),
             host: FakeHost::new(),
+            scope: None,
         };
         sim.resize(scale);
         sim.frame();
@@ -627,7 +630,7 @@ impl Sim {
     }
 
     fn handle(&mut self, event: PlatformEvent) {
-        self.app.handle(event, &mut self.host);
+        self.scope = Some(self.app.handle(event, &mut self.host));
     }
 
     fn frame(&mut self) {
@@ -670,7 +673,8 @@ impl Sim {
     }
 
     fn post(&mut self, msg: Msg) {
-        self.app.post([msg], &mut self.host);
+        let scope = self.scope.expect("`Sim::new` đã gửi `Resized`");
+        self.app.post(scope, [msg], &mut self.host);
     }
 
     fn stored(&self) -> f32 {

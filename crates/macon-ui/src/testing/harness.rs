@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::app::UiApp;
+use crate::app::{EventScope, UiApp};
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton, ScrollDelta};
@@ -33,6 +33,8 @@ where
 {
     app: UiApp<A>,
     host: FakeHost,
+    /// Scope của lần `handle` gần nhất (`None` trước `Resized` đầu): `Harness::post` thuộc sự kiện đó.
+    scope: Option<EventScope>,
     viewport: Size,
     scale: f32,
     presented: Option<DisplayList>,
@@ -108,10 +110,12 @@ where
     /// Experimental: Đưa thông điệp widget vào app như thể widget vừa phát chúng trong **một** sự kiện
     /// (dùng cho tới khi U6 nối input thật).
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>) -> &mut Self {
-        if !self.host.exited() {
-            self.app.post(messages, &mut self.host);
-            // `post` cũng có thể xin đọc clipboard (`UiCx`); câu trả lời tới ngay sau. Với `UiApp`, `post` thuộc sự kiện của
-            // `handle` trước đó (mà câu trả lời, nếu có, đã giao): lần xin của `post` ngay sau một `ClipboardText` bị bỏ.
+        if !self.host.exited()
+            && let Some(scope) = self.scope
+        {
+            self.app.post(scope, messages, &mut self.host);
+            // `post` cũng có thể xin đọc clipboard (`UiCx`); câu trả lời tới ngay sau. `post` dùng scope của `handle` gần nhất
+            // nên thuộc sự kiện đó (mà câu trả lời, nếu có, đã giao): lần xin của `post` ngay sau một `ClipboardText` bị bỏ.
             self.deliver_clipboard_answer();
             self.drain_redraws();
         }
@@ -408,7 +412,7 @@ where
             self.host.take_redraw_request();
         }
         self.host.begin_event(&event);
-        self.app.handle(event.clone(), &mut self.host);
+        self.scope = Some(self.app.handle(event.clone(), &mut self.host));
         if is_redraw {
             self.redraws += 1;
         }
@@ -484,6 +488,7 @@ where
         let mut harness = Harness {
             app: UiApp::new(self.app),
             host: self.host,
+            scope: None,
             viewport: self.viewport,
             scale: self.scale,
             presented: None,

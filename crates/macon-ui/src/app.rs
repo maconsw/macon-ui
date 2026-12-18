@@ -241,8 +241,9 @@ impl UiCx<'_> {
     /// phím hay nút chuột (kể cả `on_message` của một nút vừa được nhấp) và cửa sổ có focus; ngoài đó câu trả lời là
     /// `Err(NotAllowed)`. Ngoại lệ: gọi trong lúc đang xử lý chính `ClipboardText` (ví dụ ở `on_platform_event` khi nhận câu
     /// trả lời, ở `on_message` mà câu trả lời gây ra hay của callback canvas chạy đầu lượt đó, hay trong
-    /// [`UiApp::post`] ngay sau `handle` của nó) thì yêu cầu bị bỏ, không có câu trả lời nào (engine, và
-    /// [`FakeHost`](crate::testing::FakeHost) cũng vậy). Nếu trong cùng sự kiện một ô nhập cũng xin (`Ctrl+V`, hay lần đọc xác
+    /// [`UiApp::post`] với scope của `handle` đó) thì yêu cầu bị bỏ, không có câu trả lời nào (engine, và
+    /// [`FakeHost`](crate::testing::FakeHost) cũng vậy). Trong [`UiApp::post`] với scope cũ (không phải của lần `handle`
+    /// gần nhất), yêu cầu vẫn tới host nhưng câu trả lời không tới app. Nếu trong cùng sự kiện một ô nhập cũng xin (`Ctrl+V`, hay lần đọc xác
     /// nhận của `Ctrl+X`), cả ô lẫn app nhận cùng câu trả lời (engine chỉ gửi một). Host không có clipboard (mặc định của
     /// trait) không trả lời.
     pub fn request_clipboard_text(&mut self) {
@@ -726,6 +727,20 @@ struct Committed {
     error: Option<UiError>,
 }
 
+/// Experimental: Sự kiện engine mà một lời gọi [`UiApp::handle`] đã xử lý, do chính `handle` đó trả về (mỗi lần `handle`
+/// một giá trị mới). [`UiApp::post`] nhận nó để biết thông điệp thuộc sự kiện nào: lần xin đọc clipboard của app trong
+/// `post` chỉ được ghi nhận khi scope là của lần `handle` **gần nhất** (xem [`UiApp::post`]).
+///
+/// Không có hàm dựng công khai, nên `post` chỉ gọi được với scope mà một `handle` đã trả:
+///
+/// ```compile_fail,E0451
+/// let _ = macon_ui::app::EventScope { event: 0 };
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EventScope {
+    event: u64,
+}
+
 /// Experimental: Chạy một [`Ui`] trên vòng lặp của engine: cài `engine::platform::App`.
 ///
 /// Lõi là [`UiApp::handle`], nhận `&mut dyn UiHost` nên test được bằng
@@ -782,8 +797,8 @@ struct Committed {
 ///
 /// - chép, cắt, dán trong ô nhập (`Ctrl+C`/`X`/`V`, `Ctrl+Insert`, `Shift+Insert`, `Shift+Delete`): `UiApp` làm việc mà ô
 ///   xin trên host ([`UiHost::set_clipboard_text`], [`UiHost::request_clipboard_text`]). Câu trả lời `ClipboardText` của
-///   một lần xin đọc phải tới **ngay sau** sự kiện đã xin (một lời gọi `handle` cùng các [`post`](Self::post) sau nó là một
-///   sự kiện, như một `App::event`), trước mọi sự kiện khác, như engine; tới sau một sự kiện khác (input, hẹn giờ, đổi
+///   một lần xin đọc phải tới **ngay sau** sự kiện đã xin (một lời gọi `handle` cùng các [`post`](Self::post) với scope nó
+///   trả là một sự kiện, như một `App::event`), trước mọi sự kiện khác, như engine; tới sau một sự kiện khác (input, hẹn giờ, đổi
 ///   focus, IME...) thì nó bị **bỏ**: không dán, cắt không xoá (cắt chỉ còn là chép), không tới app. `UiApp` không hỗ trợ host trả lời muộn. Đổi host
 ///   (chạy lại trên engine mới) và `exit` bỏ lần xin đang chờ. Dán: câu trả lời tới ô đã xin như chữ đã chốt (cùng cổng với
 ///   IME chốt chữ: đúng **đời** ô đã xin, ô vẫn đang focus, không vô hiệu, cửa sổ có focus). Cắt: ghi rồi xin đọc lại trong
@@ -837,6 +852,9 @@ pub struct UiApp<A: Ui> {
     caret_reset: bool,
     /// Lần xin đọc clipboard của sự kiện vừa xử lý, chờ câu trả lời ngay sau nó (`UiApp::clipboard_answer`).
     clipboard: ClipboardWait,
+    /// Số của lần `handle` gần nhất: [`EventScope`] mà nó trả. Không đặt lại (kể cả khi đổi host), nên scope cũ không bao giờ
+    /// trùng scope mới.
+    scope: u64,
     /// App vừa xin đọc clipboard qua `UiCx`: gom vào `clipboard` ngay sau lời gọi app (`UiApp::note_app_clipboard`).
     app_asked_clipboard: bool,
     /// App đã thoát (`UiCx::exit`, hay `CloseRequested` không bị chặn): engine không giao sự kiện nào nữa, nên lần xin
@@ -925,6 +943,7 @@ where
             blink: CaretBlink::default(),
             caret_reset: false,
             clipboard: ClipboardWait::default(),
+            scope: 0,
             app_asked_clipboard: false,
             exited: false,
             stats: UiFrameStats::default(),
@@ -1048,6 +1067,12 @@ where
         self
     }
 
+    /// Test: scope của lần `handle` gần nhất, cho test trong crate gọi `post` như trong `App::event` của `handle` đó.
+    #[cfg(test)]
+    pub(crate) fn last_scope(&self) -> EventScope {
+        EventScope { event: self.scope }
+    }
+
     /// Test: cây của khung đã dựng gần nhất.
     #[cfg(test)]
     pub(crate) fn built_tree(&self) -> Option<&Element<A::Msg>> {
@@ -1097,10 +1122,12 @@ where
     }
 
     /// Experimental: Xử lý một sự kiện nền tảng (quy tắc ở tài liệu của kiểu). `host` là
-    /// [`Context`] của engine hoặc [`FakeHost`](crate::testing::FakeHost) trong test.
-    pub fn handle(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
+    /// [`Context`] của engine hoặc [`FakeHost`](crate::testing::FakeHost) trong test. Trả scope của sự kiện này, cho các
+    /// [`post`](Self::post) trong cùng `App::event`.
+    pub fn handle(&mut self, event: PlatformEvent, host: &mut dyn UiHost) -> EventScope {
         // Clipboard: ranh giới sự kiện, TRƯỚC mọi callback (mục 10 của `U-CLIPBOARD.md`): `ClipboardText` chốt lần xin mà
-        // nó trả lời, mọi sự kiện khác làm lần xin của sự kiện trước hết hạn.
+        // nó trả lời, mọi sự kiện khác làm lần xin của sự kiện trước hết hạn. Scope mới: mọi scope trước đó thành cũ.
+        self.scope = self.scope.wrapping_add(1);
         self.clipboard
             .begin_event(matches!(event, PlatformEvent::ClipboardText(_)));
         self.observe_text_generation(host);
@@ -1113,6 +1140,7 @@ where
         self.settle(host);
         self.sync_caret(host);
         self.clipboard.end_event(self.exited);
+        EventScope { event: self.scope }
     }
 
     /// Cuối mỗi `handle`/`post`: đồng bộ con trỏ nhấp nháy với ô nhập đang focus và focus của cửa sổ
@@ -1278,7 +1306,9 @@ where
             ClipboardRequest::Paste => {
                 // Đích là **đời** của ô lúc xin: ô mới cùng id (gỡ rồi thêm lại, hay đặt lại) là ô khác.
                 if let Some(life) = self.runtime.life(id) {
-                    self.clipboard.ask().field = Some(FieldWait::Paste(life));
+                    if let Some(wait) = self.clipboard.ask() {
+                        wait.field = Some(FieldWait::Paste(life));
+                    }
                     host.request_clipboard_text();
                 }
             }
@@ -1305,11 +1335,13 @@ where
         if host.set_clipboard_text(text.clone()).is_err() {
             return;
         }
-        self.clipboard.ask().field = Some(FieldWait::Cut(CutWait {
-            life,
-            written: text,
-            selection,
-        }));
+        if let Some(wait) = self.clipboard.ask() {
+            wait.field = Some(FieldWait::Cut(CutWait {
+                life,
+                written: text,
+                selection,
+            }));
+        }
         host.request_clipboard_text();
     }
 
@@ -1409,8 +1441,10 @@ where
 
     /// Gom lần xin đọc của app qua `UiCx` (nếu có) vào lần xin của sự kiện này: gọi ngay sau mỗi lời gọi app có `UiCx`.
     fn note_app_clipboard(&mut self) {
-        if std::mem::take(&mut self.app_asked_clipboard) {
-            self.clipboard.ask().app = true;
+        if std::mem::take(&mut self.app_asked_clipboard)
+            && let Some(wait) = self.clipboard.ask()
+        {
+            wait.app = true;
         }
     }
 
@@ -1580,15 +1614,25 @@ where
     /// ở sự kiện kế, [`settle_error`](Self::settle_error) là [`UiError::SettleLimit`], và trong lúc đó phím, chữ, IME
     /// không tới canvas chưa nhận `FocusGained`.
     ///
-    /// Clipboard: `post` **không** mở sự kiện mới. Nó thuộc sự kiện của lần [`handle`](Self::handle) trước nó, như engine
-    /// gộp mọi lần xin của một `App::event` (một `App` tự cài quanh `UiApp` gọi `handle` rồi `post` trong cùng `App::event`):
-    /// lần xin đọc của app trong `post` (`UiCx::request_clipboard_text`) cộng vào lần xin của sự kiện đó, và **một** câu trả
-    /// lời tới ngay sau, cho cả hai (ô đã xin ở `handle` và app). Sau `handle(ClipboardText)`, lần xin trong `post` bị bỏ như
-    /// lần xin trong `handle` đó (engine bỏ yêu cầu gửi trong `App::event` của câu trả lời). Chỉ `handle` đặt ranh giới sự
-    /// kiện: `App` gọi `post` ở một `App::event` riêng mà không gọi `handle` thì `post` vẫn thuộc sự kiện của `handle` trước
-    /// đó ([`UiHost::request_clipboard_text`]). `impl App for UiApp` chỉ gọi `handle`.
-    pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>, host: &mut dyn UiHost) {
-        // Clipboard: cùng sự kiện với `handle` trước đó; không đặt ranh giới (`ClipboardWait::begin_event` chỉ ở `handle`).
+    /// Clipboard: `scope` là [`EventScope`] mà [`handle`](Self::handle) của **chính** `App::event` này trả về (một `App` tự
+    /// cài quanh `UiApp` gọi `handle` rồi `post` với scope đó). `post` không mở sự kiện mới: như engine gộp mọi lần xin của
+    /// một `App::event`, lần xin đọc của app trong `post` (`UiCx::request_clipboard_text`) cộng vào lần xin của sự kiện của
+    /// `scope`, và **một** câu trả lời tới ngay sau, cho cả ô đã xin ở `handle` lẫn app. Sau `handle(ClipboardText)`, lần xin
+    /// trong `post` bị bỏ như lần xin trong `handle` đó (engine bỏ yêu cầu gửi trong `App::event` của câu trả lời). Lần xin
+    /// chỉ được ghi nhận khi `scope` là của lần `handle` **gần nhất**: scope cũ (của một sự kiện đã qua) thì thông điệp vẫn
+    /// chạy nhưng lần xin bị bỏ (app không nhận câu trả lời nào cho nó) và lần xin đang chờ không đổi. `post` không làm lần
+    /// xin nào hết hạn. Không có scope thì không gọi được `post`, nên `post` trước `handle` của cùng `App::event` không viết
+    /// được, trừ khi `App` giữ scope của một `App::event` trước: đó là sai hợp đồng mà `UiApp` không phát hiện được (scope
+    /// đó vẫn là của lần `handle` gần nhất, nên lần xin được ghi nhận vào sự kiện trước). Không hỗ trợ việc xin đọc trong
+    /// `post` ở một `App::event` không gọi `handle` (không có scope của nó). `impl App for UiApp` chỉ gọi `handle`.
+    pub fn post(
+        &mut self,
+        scope: EventScope,
+        messages: impl IntoIterator<Item = A::Msg>,
+        host: &mut dyn UiHost,
+    ) {
+        // Clipboard: cùng sự kiện với `handle` đã trả `scope`; ghi nhận lần xin chỉ khi đó là lần `handle` gần nhất.
+        self.clipboard.begin_post(scope.event == self.scope);
         self.settle_error = None;
         self.run_messages(messages.into_iter().collect(), host);
         self.sync_caret(host);
@@ -2280,20 +2324,25 @@ where
 /// Lần xin đọc clipboard chờ câu trả lời của `UiApp` (bảng trạng thái ở mục 8 và 10 của `changes/U-CLIPBOARD.md`). Hợp
 /// đồng (`UiHost::request_clipboard_text`, như engine): câu trả lời của một sự kiện có xin tới **ngay sau** sự kiện đó, trước
 /// mọi sự kiện khác; câu tới sau một sự kiện khác là **muộn** và bị bỏ (không tới ô, không tới app). Một sự kiện là một lời
-/// gọi `UiApp::handle` cùng các `UiApp::post` sau nó (một `App::event`): chỉ `handle` đặt ranh giới ([`begin_event`]).
+/// gọi `UiApp::handle` cùng các `UiApp::post` với scope nó trả (một `App::event`): chỉ `handle` đặt ranh giới
+/// ([`begin_event`]); `post` với scope cũ không ghi nhận lần xin ([`begin_post`]).
 /// Câu trả lời không mang mã yêu cầu, nên `UiApp` chỉ dựa vào vị trí của nó: lần xin của sự kiện vừa xử lý (`awaiting`)
 /// hết hạn ở đầu sự kiện kế tiếp, và host trả lời đúng thứ tự nên câu của lần xin đã hết hạn (`late`) tới trước mọi câu
 /// sau. Không có `Debug`: lần cắt giữ chuỗi đã ghi.
 ///
 /// [`begin_event`]: ClipboardWait::begin_event
+/// [`begin_post`]: ClipboardWait::begin_post
 #[derive(Default)]
 struct ClipboardWait {
     /// Lần xin của sự kiện vừa xử lý: đặt trong sự kiện đó, chốt bởi `ClipboardText` ngay sau nó.
     awaiting: Option<Awaiting>,
     /// Số lần xin đã hết hạn mà câu trả lời chưa tới: `late` câu kế tiếp là của chúng, muộn. Với host đúng hợp đồng luôn 0.
     late: usize,
-    /// Sự kiện đang chạy (lần `handle` cuối, cùng các `post` sau nó) là `ClipboardText`: lần xin trong đó bị engine bỏ.
+    /// Sự kiện đang chạy (lần `handle` gần nhất) là `ClipboardText`: lần xin trong đó bị engine bỏ.
     answering: bool,
+    /// Lời gọi đang chạy (`handle`, hay `post`) ghi nhận lần xin: không trong sự kiện `ClipboardText`, và với `post` thì
+    /// scope là của lần `handle` gần nhất.
+    recording: bool,
     /// Lần xin mà `ClipboardText` đang xử lý trả lời, chốt ở đầu `handle` trước mọi callback (Codex uclip-r4); lấy bởi
     /// `UiApp::clipboard_answer`.
     answer: Option<Awaiting>,
@@ -2329,6 +2378,7 @@ impl ClipboardWait {
     /// canvas còn chờ từ lần `settle` chạm giới hạn) không thể nhận nó. Sự kiện khác: lần xin của sự kiện trước hết hạn.
     fn begin_event(&mut self, answering: bool) {
         self.answering = answering;
+        self.recording = !answering;
         if answering {
             self.answer = self.answered();
         } else {
@@ -2343,9 +2393,19 @@ impl ClipboardWait {
         }
     }
 
-    /// Lần xin của sự kiện đang xử lý (tạo nếu chưa có): việc của ô sau thay việc trước, cờ app cộng dồn.
-    fn ask(&mut self) -> &mut Awaiting {
-        self.awaiting.get_or_insert_with(Awaiting::default)
+    /// Đầu mỗi `UiApp::post`. `current`: scope của `post` là của lần `handle` gần nhất. Lần xin trong `post` được ghi nhận
+    /// khi và chỉ khi `current` và sự kiện của lần `handle` đó không phải `ClipboardText`.
+    fn begin_post(&mut self, current: bool) {
+        self.recording = current && !self.answering;
+    }
+
+    /// Lần xin của sự kiện đang xử lý (tạo nếu chưa có): việc của ô sau thay việc trước, cờ app cộng dồn. `None` khi lời gọi
+    /// đang chạy không ghi nhận lần xin (`recording`): lần xin đó không được chờ.
+    fn ask(&mut self) -> Option<&mut Awaiting> {
+        if !self.recording {
+            return None;
+        }
+        Some(self.awaiting.get_or_insert_with(Awaiting::default))
     }
 
     /// Một câu trả lời vừa tới: lần xin của nó nếu nó đúng hạn; `None` nếu nó muộn hay không ai xin.
@@ -2359,13 +2419,10 @@ impl ClipboardWait {
         None
     }
 
-    /// Cuối mỗi `UiApp::handle` và `UiApp::post`. Lần xin trong sự kiện `ClipboardText` (`answering`, cả trong `post` sau
-    /// nó) bị engine bỏ, không có câu trả lời: không chờ. Sau `exit` engine không giao gì nữa: quên hết.
+    /// Cuối mỗi `UiApp::handle` và `UiApp::post`: sau `exit` engine không giao gì nữa, quên hết.
     fn end_event(&mut self, exited: bool) {
         if exited {
             *self = Self::default();
-        } else if self.answering {
-            self.awaiting = None;
         }
     }
 }

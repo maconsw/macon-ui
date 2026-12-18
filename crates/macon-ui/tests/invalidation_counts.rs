@@ -2,7 +2,7 @@
 //! cây 10.001 widget, qua API công khai: cây không đổi được so ở mọi nút mà không sinh bit nào và không cấp nút; mỗi
 //! thay đổi sinh đúng số bit tính tay từ bảng QĐ-2 của ADR 0017. Thuần CPU (`FakeHost`), không đo thời gian.
 
-use macon_ui::app::UiApp;
+use macon_ui::app::{EventScope, UiApp};
 use macon_ui::components::Element;
 use macon_ui::engine::geometry::Size;
 use macon_ui::engine::platform::PlatformEvent;
@@ -84,9 +84,10 @@ fn counted(app: &UiApp<Rows>) -> Counted {
     )
 }
 
-fn frame(app: &mut UiApp<Rows>, host: &mut FakeHost, msg: Msg) -> Counted {
-    app.post([msg], host);
-    app.handle(PlatformEvent::RedrawRequested, host);
+/// Một khung sau `post([msg])` trong `App::event` của khung trước (`scope`); `scope` thành scope của khung này.
+fn frame(app: &mut UiApp<Rows>, host: &mut FakeHost, scope: &mut EventScope, msg: Msg) -> Counted {
+    app.post(*scope, [msg], host);
+    *scope = app.handle(PlatformEvent::RedrawRequested, host);
     counted(app)
 }
 
@@ -101,7 +102,7 @@ fn bit_counts_of_a_10k_tree_follow_each_change() {
         },
         &mut host,
     );
-    app.handle(PlatformEvent::RedrawRequested, &mut host);
+    let mut scope = app.handle(PlatformEvent::RedrawRequested, &mut host);
     assert_eq!(
         counted(&app),
         (0, 0, N, (N, 0, N, N)),
@@ -110,33 +111,33 @@ fn bit_counts_of_a_10k_tree_follow_each_change() {
 
     for _ in 0..3 {
         assert_eq!(
-            frame(&mut app, &mut host, Msg::Tick),
+            frame(&mut app, &mut host, &mut scope, Msg::Tick),
             (N, 0, 0, (0, 0, 0, 0)),
             "cây không đổi: mọi nút được so, không bit"
         );
     }
     assert_eq!(
-        frame(&mut app, &mut host, Msg::Color(true)),
+        frame(&mut app, &mut host, &mut scope, Msg::Color(true)),
         (N, 0, 0, (1, 0, 0, 0)),
         "màu một nhãn: PAINT trên nhãn đó"
     );
     assert_eq!(
-        frame(&mut app, &mut host, Msg::Extra(true)),
+        frame(&mut app, &mut host, &mut scope, Msg::Extra(true)),
         (N, 0, 4, (4, 0, 4, 5)),
         "thêm một hàng: STRUCTURE trên cột, 4 đời mới"
     );
     assert_eq!(
-        frame(&mut app, &mut host, Msg::Extra(false)),
+        frame(&mut app, &mut host, &mut scope, Msg::Extra(false)),
         (N, 4, 0, (0, 0, 0, 1)),
         "bỏ hàng: STRUCTURE trên cột, 4 đời kết thúc"
     );
     assert_eq!(
-        frame(&mut app, &mut host, Msg::Panel(true)),
+        frame(&mut app, &mut host, &mut scope, Msg::Panel(true)),
         (N - 4, 4, 4, (4, 0, 4, 4)),
         "đổi loại một hàng: hàng và ba con là đời mới, đời cũ kết thúc; cột giữ dãy khoá con"
     );
     assert_eq!(
-        frame(&mut app, &mut host, Msg::Tick),
+        frame(&mut app, &mut host, &mut scope, Msg::Tick),
         (N, 0, 0, (0, 0, 0, 0))
     );
 

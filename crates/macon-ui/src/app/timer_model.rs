@@ -337,7 +337,7 @@ impl Rig {
     }
 
     fn post(&mut self, msg: Msg) {
-        self.app.post([msg], &mut self.host);
+        self.app.post(self.app.last_scope(), [msg], &mut self.host);
         self.pump();
     }
 

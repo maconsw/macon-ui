@@ -14,7 +14,7 @@
 
 use std::time::{Duration, Instant};
 
-use macon_ui::app::UiApp;
+use macon_ui::app::{EventScope, UiApp};
 use macon_ui::components::Element;
 use macon_ui::engine::geometry::Size;
 use macon_ui::engine::platform::PlatformEvent;
@@ -107,12 +107,19 @@ fn percentile(sorted: &[Duration], p: f64) -> Duration {
     sorted[rank]
 }
 
-fn measure(app: &mut UiApp<Bench>, host: &mut FakeHost, msg: Option<Msg>) -> Duration {
+/// Thời gian của một khung, sau `post([msg])` (nếu có) trong `App::event` của khung trước (`scope`); `scope` thành scope
+/// của khung này.
+fn measure(
+    app: &mut UiApp<Bench>,
+    host: &mut FakeHost,
+    scope: &mut EventScope,
+    msg: Option<Msg>,
+) -> Duration {
     if let Some(msg) = msg {
-        app.post([msg], host);
+        app.post(*scope, [msg], host);
     }
     let start = Instant::now();
-    app.handle(PlatformEvent::RedrawRequested, host);
+    *scope = app.handle(PlatformEvent::RedrawRequested, host);
     let took = start.elapsed();
     host.take_draw();
     took
@@ -132,7 +139,7 @@ fn run(shape: Shape, msg: Option<Msg>) -> (Duration, Duration) {
         },
         &mut host,
     );
-    app.handle(PlatformEvent::RedrawRequested, &mut host);
+    let mut scope = app.handle(PlatformEvent::RedrawRequested, &mut host);
     assert!(app.last_error().is_none(), "{:?}", app.last_error());
     assert!(
         app.runtime().len() >= N,
@@ -140,10 +147,10 @@ fn run(shape: Shape, msg: Option<Msg>) -> (Duration, Duration) {
         app.runtime().len()
     );
     for _ in 0..WARMUP {
-        measure(&mut app, &mut host, msg);
+        measure(&mut app, &mut host, &mut scope, msg);
     }
     let mut samples: Vec<Duration> = (0..SAMPLES)
-        .map(|_| measure(&mut app, &mut host, msg))
+        .map(|_| measure(&mut app, &mut host, &mut scope, msg))
         .collect();
     samples.sort();
     (percentile(&samples, 0.50), percentile(&samples, 0.95))
