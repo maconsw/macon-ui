@@ -385,3 +385,20 @@ Mỗi `handle`: một phép cộng và một `matches!` (`ClipboardWaits::begin_
 có `UiCx`: một phép đọc cờ. Hàng chờ chỉ cấp phát khi có lần xin đọc (`VecDeque` lớn tới tối đa 8 mục). Cắt cấp phát thêm một
 bản chép của vùng chọn (một cho host, một để so) và giữ nó tới khi câu trả lời tới.
 
+### Cổng (uclip-fix1)
+
+`uclipfix1-gate-1218` trên `3ad1cf2` (một lượt, ở cuối): `cargo fmt --check && cargo clippy --workspace --all-targets --locked
+-- -D warnings && cargo check --workspace --locked && cargo build --examples --locked && RUSTDOCFLAGS="-D warnings" cargo
+doc --workspace --no-deps --locked && cargo test --workspace --locked -- --skip offscreen_ --nocapture && python3 -m
+unittest discover -s tools -p test_*.py && python3 changes/U-CLIPBOARD/test_mutate.py && python3 tools/check_boundaries.py
+--root . && python3 tools/generate_codemap.py --check`. REMOTE_EXIT=0: 50 target, 1504 test qua, 0 đỏ, 22 `#[ignore]` (đều
+có từ trước; diff từ `fa02d48` không thêm cái nào), 0 dòng `SKIPPED`, 0 `Traceback`; 9 dòng `panicked` đều của test kiểm
+panic và báo `ok`. 280 test của `tools` OK, 23 test của `test_mutate.py` OK, ranh giới OK, CODEMAP khớp. Đầu ra của test
+headless (nhờ `--nocapture`):
+
+```text
+VERIFIED: copy_and_paste_go_through_the_real_engine_loop ran 21 engine events
+```
+
+Commit sau đó chỉ sửa tệp này.
+
