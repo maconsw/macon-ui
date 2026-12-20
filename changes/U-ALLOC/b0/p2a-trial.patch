@@ -1,0 +1,93 @@
+--- a/crates/macon-ui/src/painter.rs
++++ b/crates/macon-ui/src/painter.rs
+@@ -167,7 +167,9 @@
+     pub(crate) theme: &'a Theme,
+     pub(crate) scale: f32,
+     clip: Option<Rect>,
+-    segments: Vec<(Option<Rect>, Vec<Primitive>)>,
++    out: DisplayList,
++    run: Option<(Option<Rect>, DisplayList)>,
++    deferred: Option<PaintError>,
+     /// Test: nút đang phát lệnh (chỉ số layout) cùng phần của nó.
+     #[cfg(test)]
+     owner: (usize, PaintPart),
+@@ -183,7 +185,9 @@
+             theme,
+             scale,
+             clip: None,
+-            segments: Vec::new(),
++            out: DisplayList::new(),
++            run: None,
++            deferred: None,
+             #[cfg(test)]
+             owner: (0, PaintPart::Body),
+             #[cfg(test)]
+@@ -243,9 +247,33 @@
+             trace.push((self.owner.0, self.owner.1, self.clip, primitive.clone()));
+             TRACED.with(|n| n.set(n.get() + 1));
+         }
+-        match self.segments.last_mut() {
+-            Some((clip, primitives)) if *clip == self.clip => primitives.push(primitive),
+-            _ => self.segments.push((self.clip, vec![primitive])),
++        let same = matches!(&self.run, Some((clip, _)) if *clip == self.clip);
++        if !same {
++            self.close_run();
++            self.run = Some((self.clip, DisplayList::new()));
++        }
++        match &mut self.run {
++            Some((None, _)) => self.out.push(primitive),
++            Some((Some(c), content)) if c.size.width > 0.0 && c.size.height > 0.0 => {
++                content.push(primitive);
++            }
++            _ => {}
++        }
++    }
++
++    fn close_run(&mut self) {
++        if let Some((Some(clip), content)) = self.run.take()
++            && clip.size.width > 0.0
++            && clip.size.height > 0.0
++        {
++            match ClipGroup::new(ClipShape::Rect(clip), content) {
++                Ok(group) => self.out.push_clip(group),
++                Err(e) => {
++                    if self.deferred.is_none() {
++                        self.deferred = Some(PaintError::Clip(e.to_string()));
++                    }
++                }
++            }
+         }
+     }
+ 
+@@ -320,26 +348,11 @@
+         }
+     }
+ 
+-    pub(crate) fn finish(self) -> Result<DisplayList, PaintError> {
+-        let mut out = DisplayList::new();
+-        for (clip, primitives) in self.segments {
+-            let Some(clip) = clip else {
+-                for primitive in primitives {
+-                    out.push(primitive);
+-                }
+-                continue;
+-            };
+-            if !(clip.size.width > 0.0 && clip.size.height > 0.0) {
+-                continue; // vùng clip rỗng: mọi thứ trong đó vô hình
+-            }
+-            let mut content = DisplayList::new();
+-            for primitive in primitives {
+-                content.push(primitive);
+-            }
+-            let group = ClipGroup::new(ClipShape::Rect(clip), content)
+-                .map_err(|e| PaintError::Clip(e.to_string()))?;
+-            out.push_clip(group);
++    pub(crate) fn finish(mut self) -> Result<DisplayList, PaintError> {
++        self.close_run();
++        match self.deferred {
++            Some(e) => Err(e),
++            None => Ok(self.out),
+         }
+-        Ok(out)
+     }
+ }
