@@ -899,8 +899,8 @@ Chỉ kiểm đúng/đột biến; không phải phép đo hiệu năng (b5).
 
 Lệnh mỗi lượt (home1, `remote-check.sh`): `cargo test --locked -p macon-ui --no-fail-fast --lib --test paint --test canvas --test
 scroll --test modal --test list --test tabs -- --skip offscreen_`. Bản gốc xanh ở cả hai lượt. Log nguyên văn:
-`changes/U-ALLOC/b4/tests-m1-m9.txt` (cây `f0437e8`), `changes/U-ALLOC/b4/tests-m10-m18.txt` (cây `c49c5c0`; khác `f0437e8` chỉ ở tệp
-log trên).
+`changes/U-ALLOC/b4/tests-m1-m9.txt` (chạy ở lượt trước, ghi trong commit `c49c5c0`; mã Rust và `mutate.py` như `f0437e8`),
+`changes/U-ALLOC/b4/tests-m10-m18.txt` (cây sạch `c49c5c0`, khác `f0437e8` chỉ ở tệp log M1–M9).
 
 | # | Đột biến | Kết luận | Số test đỏ | Test bắt (tiêu biểu; đủ tên trong log) |
 |---|---|---|---:|---|
