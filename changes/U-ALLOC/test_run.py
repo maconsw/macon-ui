@@ -1,10 +1,13 @@
 """Test của run.py và kitlog.py (kit 3.4 mục 5): tar của `git archive` giải nén an toàn (từ chối symlink, link cứng, thiết bị,
 đường tuyệt đối, `..`), đường ghi chỉ trong cây làm việc và không qua symlink, không ghi đè, không có lệnh xoá đệ quy trong kit,
-và (chỉ Linux có `taskset`) chạy giả end-to-end: `cargo` giả in đúng dòng của tệp dò/bench, log viết ra được probe.py /
-measure.py đọc.
+và (chỉ Linux có `taskset`) chạy giả end-to-end: `cargo` giả in đúng dòng của tệp dò/bench (kể cả dòng `Running` của cargo), log
+viết ra (có @plan, @stop reason) được probe.py / measure.py đọc; dừng sớm thì log bị từ chối; kit hay tệp dò đổi sau `prepare`
+thì `probe` từ chối chạy.
 """
 
+import hashlib
 import io
+import json
 import os
 import re
 import shutil
@@ -162,7 +165,13 @@ args = sys.argv[1:]
 if "--no-run" in args:
     sys.exit(0)
 test = args[args.index("--test") + 1]
-print("   Compiling macon-ui (giả)")
+target = os.environ["CARGO_TARGET_DIR"]
+label = target.rsplit("probe-", 1)[-1]
+if os.environ.get("FAKE_FAIL") == label:
+    sys.exit(101)
+if test in ("alloc_probe_flat", "alloc_probe_scenes"):
+    print("    Finished `release` profile [optimized] target(s) in 0.14s")
+    print(f"     Running tests/{test}.rs ({target}/release/deps/{test}-2d6046fe554cbede)")
 print("running 1 test")
 print(f"test {args[-1]} ... ", end="", flush=True)
 if test in ("alloc_probe_flat", "alloc_probe_scenes"):
@@ -179,9 +188,10 @@ if test in ("alloc_probe_flat", "alloc_probe_scenes"):
             if mode == "dump":
                 print(f"UALLOC dump scene={name} i={i} DisplayList {{ x: {i % 3} }}")
             drop = " dropflt=5" if info[1] else ""
-            alloc = 9999 + int(os.environ["FAKE_CONST"])
+            alloc = 9999 + json.loads(os.environ["FAKE_CONST"])[label]
+            flt, peak = json.loads(os.environ["FAKE_FLT"])[label]
             print(f"UALLOC frame scene={name} i={i} views={info[2]} alloc={alloc} zalloc=0 realloc=38 dealloc=3 bytes=4000000 "
-                  f"peak=3764089 live=1928889 minflt=791{drop} T=9999 L=14999 G=0")
+                  f"peak={peak} live=0 minflt={flt}{drop} T=9999 L=14999 G=0")
         print(f"UALLOC end scene={name}")
 elif test == "bench_rebuild":
     print("bench_rebuild: N=10000, 100 khung/loại sau 10 khung khởi động (thời gian handle(RedrawRequested))")
@@ -210,7 +220,9 @@ class EndToEnd(Tmp):
             os.chmod(path, 0o755)
         self.env = dict(os.environ)
         os.environ["PATH"] = self.bin + os.pathsep + os.environ["PATH"]
-        os.environ["FAKE_SCENES"] = __import__("json").dumps({s: [n, d, v] for s, (_f, n, v, d) in probe.SCENE.items()})
+        os.environ["FAKE_SCENES"] = json.dumps({s: [n, d, v] for s, (_f, n, v, d) in probe.SCENE.items()})
+        os.environ["FAKE_CONST"] = json.dumps({"A": 4, "B": 2})
+        os.environ["FAKE_FLT"] = json.dumps({"A": [791, 3764089], "B": [0, 2191033]})
         self.work = os.path.join(self.dir, "work")
         os.mkdir(self.work)
         self.tar = os.path.join(self.dir, "main.tar")
@@ -229,26 +241,75 @@ class EndToEnd(Tmp):
         os.environ.clear()
         os.environ.update(self.env)
 
-    def test_probe_session_reads_back(self):
+    def prepare(self):
         run.main(["prepare", "--work", self.work, "--kind", "probe", "--tree", f"A={self.tar}", "--tree", f"B={self.tar}+{self.patch}"])
-        trees = run.read_manifest(self.work, "probe")
+        with open(self.patch, "rb") as f:
+            self.reg = ({"A": SHA, "B": SHA}, kitlog.kit_hash(HERE), {"A": 4, "B": 2}, {"A": "-", "B": hashlib.sha256(f.read()).hexdigest()})
+        return run.read_manifest(self.work, "probe")
+
+    def test_probe_session_reads_back(self):
+        trees = self.prepare()
         with open(os.path.join(trees["B"]["path"], "crates/macon-ui/src/painter.rs")) as f:
             self.assertEqual(f.read(), "b\n")
         self.assertTrue(os.path.isfile(os.path.join(trees["A"]["path"], "crates/macon-ui/tests/ualloc_common/mod.rs")))
-        os.environ["FAKE_CONST"] = "4"
         run.main(["probe", "--work", self.work, "--log", "a.log", "--labels", "A", "--scenes", "flat_paint,list_scroll", "--procs", "3"])
-        os.environ["FAKE_CONST"] = "2"
         run.main(["probe", "--work", self.work, "--log", "b.log", "--labels", "B", "--scenes", "flat_paint", "--procs", "3", "--mode", "dump"])
+        sha, kit, const, patch = self.reg
         logs = [probe.parse(os.path.join(self.work, "a.log"))]
-        probe.check(logs, {"A": SHA}, kitlog.kit_hash(HERE), {"A": 4})
+        probe.check(logs, {"A": SHA}, kit, {"A": 4}, {"A": "-"})
         self.assertEqual(len(logs[0].runs), 1 + 6)
+        self.assertEqual((logs[0].plan.labels, logs[0].plan.scenes, logs[0].plan.procs), (["A"], ["flat_paint", "list_scroll"], 3))
+        # Đúng theo kế hoạch của nó, nhưng thiếu cảnh và thiếu B: không kết luận nào.
+        with self.assertRaises(kitlog.LogError):
+            probe.gate(logs, "A", "B")
         dump = probe.parse(os.path.join(self.work, "b.log"))
         self.assertEqual(len(dump.runs[1].hashes), 100)
         # Hai log khác chế độ là hai kết luận khác nhau: gộp thì bị từ chối (cấu hình khác).
         with self.assertRaises(kitlog.LogError):
-            probe.check(logs + [dump], None, None, {"A": 4, "B": 2})
+            probe.check(logs + [dump], sha, kit, const, patch)
         with self.assertRaises(FileExistsError):
             run.main(["probe", "--work", self.work, "--log", "a.log", "--labels", "A", "--scenes", "flat_paint", "--procs", "1"])
+
+    def test_full_probe_session_gives_conclusion(self):
+        self.prepare()
+        run.main(["probe", "--work", self.work, "--log", "all.log", "--procs", "3"])
+        logs = probe.check([probe.parse(os.path.join(self.work, "all.log"))], *self.reg)
+        self.assertEqual(len(logs[0].runs), 2 + 2 * 3 * len(probe.SCENE))
+        self.assertEqual(probe.gate(logs, "A", "B")[0], "TIẾP TỤC")
+        self.assertEqual(probe.verdict(logs, "A", "B")[0], "ĐẠT")
+
+    def test_early_stop_marked_and_rejected(self):
+        self.prepare()
+        calls = []
+        run.wait_quiet = lambda limit, max_wait: calls.append(1) or len(calls) < 4
+        with self.assertRaises(SystemExit) as stop:
+            run.main(["probe", "--work", self.work, "--log", "load.log", "--procs", "3"])
+        self.assertEqual(stop.exception.code, 3)
+        with open(os.path.join(self.work, "load.log"), encoding="utf-8") as f:
+            self.assertTrue(f.read().endswith("@stop runs=3 reason=load\n"))
+        with self.assertRaises(kitlog.LogError):
+            probe.parse(os.path.join(self.work, "load.log"))
+        run.wait_quiet = lambda limit, max_wait: True
+        os.environ["FAKE_FAIL"] = "B"
+        with self.assertRaises(SystemExit):
+            run.main(["probe", "--work", self.work, "--log", "err.log", "--procs", "3"])
+        with open(os.path.join(self.work, "err.log"), encoding="utf-8") as f:
+            self.assertTrue(f.read().endswith("@stop runs=2 reason=error\n"))
+
+    def test_probe_refuses_when_kit_or_probe_file_changed(self):
+        trees = self.prepare()
+        saved = run.kitlog.kit_hash
+        run.kitlog.kit_hash = lambda root: "0" * 64
+        try:
+            with self.assertRaises(SystemExit):
+                run.main(["probe", "--work", self.work, "--log", "k.log", "--procs", "1"])
+        finally:
+            run.kitlog.kit_hash = saved
+        with open(os.path.join(trees["B"]["path"], "crates/macon-ui/tests/alloc_probe_flat.rs"), "ab") as f:
+            f.write("// sửa sau prepare\n".encode())
+        with self.assertRaises(SystemExit):
+            run.main(["probe", "--work", self.work, "--log", "f.log", "--procs", "1"])
+        self.assertFalse(os.path.exists(os.path.join(self.work, "f.log")))
 
     def test_timing_pass_reads_back(self):
         run.main(["prepare", "--work", self.work, "--kind", "timing", "--tree", f"A={self.tar}", "--tree", f"B={self.tar}"])

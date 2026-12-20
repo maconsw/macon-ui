@@ -1,0 +1,187 @@
+# Kit d49c2ce (băm 46457e7b...) trên log b0, chạy ngày 2026-12-20 bằng git archive d49c2ce changes/U-ALLOC vào thư mục mới
+## probe.py table work/b0-count.log
+size_of (A): Primitive 112, TextPrimitive 112, RectPrimitive 88, TextStyle 40, ClipGroup 32, DisplayList 40, Step 16
+size_of (B): Primitive 112, TextPrimitive 112, RectPrimitive 88, TextStyle 40, ClipGroup 32, DisplayList 40, Step 16
+size_of (C): Primitive 112, TextPrimitive 112, RectPrimitive 88, TextStyle 40, ClipGroup 32, DisplayList 40, Step 16
+
+| Nhãn | Cảnh | Tiến trình | alloc | realloc | dealloc | byte xin | peak | sống cuối | minflt | minflt huỷ | T | L |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| A | flat_paint | 3 | 10003 | 38 | 3 | 7957561 | 3764089 | 1928889 | 791 | 0 | 9999 | 14999 |
+| A | flat_rebuild_same | 3 | 75032 | 114 | 65032 | 27095359 | 11185030 | 1928889 | 0 (0…1395) | 0 | 9999 | 14999 |
+| A | flat_rebuild_churn | 3 | 75073 (75055…75091) | 114.5 (114…115) | 65071 (65059…65083) | 30138123 (27096351…33179895) | 12706416 (11185222…14227610) | 1928899 (-1113099…4970897) | 0 (0…234) | 0 | 10001 (9999…10003) | 15001 (14999…15003) |
+| A | flat1k_paint | 3 | 1003 | 28 | 3 | 958014 | 467326 | 237758 | 53 | 0 | 999 | 1499 |
+| A | keyed_paint | 3 | 7504 | 36 | 3 | 7531854 | 3731598 | 1896398 | 519 | 0 | 7500 | 10001 |
+| A | keyed_rebuild_same | 3 | 135115 | 2594 | 127614 | 26445511 | 11976605 | 1896398 | 78.5 (0…1532) | 0 | 7500 | 10001 |
+| A | keyed_rebuild_churn | 3 | 135170.5 (135136…135205) | 2597.5 (2596…2599) | 127668 (127648…127688) | 27349497.5 (26586399…28112596) | 12358974 (11976449…12741499) | 1896418.5 (1132216…2660621) | 137.5 (0…1102) | 0 | 7501.5 (7500…7503) | 10003 (10001…10005) |
+| A | list_unchanged | 3 | 5179 | 47 | 5179 | 4010560 | 1903285 | 0 | 0 | – | 5031 | 5033 |
+| A | list_scroll | 3 | 257159 (257153…257159) | 9126 | 257159 (257156…257159) | 48392849 (48391791…48392868) | 5644818 | 0 (-492…492) | 0 (0…610) | – | 5032 (5031…5032) | 5035 (5034…5035) |
+| A | list_rebuild_labels | 3 | 297989 | 16996 | 297989 | 57393375 | 7539518 | 0 | 0 (0…948) | – | 5012 | 5014 |
+| A | virtual_wheel | 3 | 596 (587…596) | 35 | 596 (589…596) | 56328 (55630…56334) | 23876 | 0 (-496…496) | 0 (0…2) | – | 12 (11…12) | 16 (15…16) |
+| B | flat_paint | 3 | 10001 | 25 | 1 | 4287689 | 2191033 | 1928889 | 0 | 0 | 9999 | 14999 |
+| B | flat_rebuild_same | 3 | 75030 | 101 | 65030 | 23425487 | 11185030 | 1928889 | 0 (0…297) | 0 | 9999 | 14999 |
+| B | flat_rebuild_churn | 3 | 75071 (75053…75089) | 101.5 (101…102) | 65069 (65057…65081) | 26468251 (23426479…29510023) | 12706416 (11185222…14227610) | 1928899 (-1113099…4970897) | 0 (0…204) | 0 | 10001 (9999…10003) | 15001 (14999…15003) |
+| B | flat1k_paint | 3 | 1001 | 18 | 1 | 499406 | 254142 | 237758 | 0 | 0 | 999 | 1499 |
+| B | keyed_paint | 3 | 7502 | 23 | 1 | 3861982 | 1961934 | 1896398 | 0 | 0 | 7500 | 10001 |
+| B | keyed_rebuild_same | 3 | 135113 | 2581 | 127612 | 22775639 | 11976605 | 1896398 | 0 (0…1492) | 0 | 7500 | 10001 |
+| B | keyed_rebuild_churn | 3 | 135168.5 (135134…135203) | 2584.5 (2583…2586) | 127666 (127646…127686) | 23679625.5 (22916527…24442724) | 12358974 (11976449…12741499) | 1896418.5 (1132216…2660621) | 0 (0…1493) | 0 | 7501.5 (7500…7503) | 10003 (10001…10005) |
+| B | list_unchanged | 3 | 5144 | 31 | 5144 | 2166240 | 1113781 | 0 | 0 | – | 5031 | 5033 |
+| B | list_scroll | 3 | 257122 (257117…257122) | 9110 | 257122 (257119…257122) | 46548305 (46547359…46548324) | 5644818 | 0 (-492…492) | 0 (0…578) | – | 5032 (5031…5032) | 5035 (5034…5035) |
+| B | list_rebuild_labels | 3 | 297985 | 16981 | 297985 | 55555151 | 7539518 | 0 | 0 (0…949) | – | 5012 | 5014 |
+| B | virtual_wheel | 3 | 580 (572…580) | 32 | 580 (573…580) | 52856 (52270…52862) | 23876 | 0 (-496…496) | 0 (0…2) | – | 12 (11…12) | 16 (15…16) |
+| C | flat_paint | 3 | 10003 | 38 | 3 | 7957561 | 3764089 | 1928889 | 791 | 0 | 9999 | 14999 |
+| C | flat_rebuild_same | 3 | 75032 | 114 | 65032 | 27095359 | 11185030 | 1928889 | 0 (0…1395) | 0 | 9999 | 14999 |
+| C | flat_rebuild_churn | 3 | 75073 (75055…75091) | 114.5 (114…115) | 65071 (65059…65083) | 30138123 (27096351…33179895) | 12706752 (11185558…14227946) | 1928899 (-1113099…4970897) | 0 (0…1728) | 0 | 10001 (9999…10003) | 15001 (14999…15003) |
+| C | flat1k_paint | 3 | 1003 | 28 | 3 | 958014 | 467326 | 237758 | 53 | 0 | 999 | 1499 |
+exit=0
+## probe.py gate work/b0-count.log
+minflt: A ['791', '791', '791'] trung vị 791; B ['0', '0', '0'] trung vị 0; B/A = 0 <= 0,6
+peak: A ['3764089', '3764089', '3764089'] trung vị 3764089; B ['2191033', '2191033', '2191033'] trung vị 2191033; B/A = 0.582 <= 0,6
+cổng b0: TIẾP TỤC
+exit=0
+## probe.py verdict work/b0-count.log
+flat1k_paint: ngưỡng 21/20×; A ['53', '53', '53']; B ['0', '0', '0']
+flat_paint: ngưỡng 3/5×; A ['791', '791', '791']; B ['0', '0', '0']
+flat_rebuild_churn: ngưỡng 21/20×; A ['0', '0', '0']; B ['0', '0', '0']
+flat_rebuild_same: ngưỡng 21/20×; A ['0', '0', '0']; B ['0', '0', '0']
+keyed_paint: ngưỡng 21/20×; A ['519', '519', '519']; B ['0', '0', '0']
+keyed_rebuild_churn: ngưỡng 21/20×; A ['137.5', '137.5', '137.5']; B ['0', '0', '0']
+keyed_rebuild_same: ngưỡng 21/20×; A ['275', '0', '78.5']; B ['0', '0', '0']
+list_rebuild_labels: ngưỡng 21/20×; A ['0', '0', '0']; B ['0', '0', '0']
+list_scroll: ngưỡng 21/20×; A ['0', '0', '0']; B ['0', '0', '0']
+list_unchanged: ngưỡng 21/20×; A ['0', '0', '0']; B ['0', '0', '0']
+virtual_wheel: ngưỡng 21/20×; A ['0', '0', '0']; B ['0', '0', '0']
+quy tắc 3.2: ĐẠT
+exit=0
+## probe.py budget --stage b2 work/b0-count.log
+alloc flat_paint: đạt (alloc <= T + 2 ở mọi khung)
+realloc flat_paint: đạt (realloc(main) - (⌈log2 L⌉ - 1))
+peak flat_paint: đạt (2191033 <= 0,6 × 3764089)
+alloc flat1k_paint: đạt (1001 <= 1003)
+peak flat1k_paint: đạt (254142 <= 467326)
+alloc flat_rebuild_churn: đạt (75071 <= 75073)
+peak flat_rebuild_churn: đạt (12706416 <= 12706416)
+alloc flat_rebuild_same: đạt (75030 <= 75032)
+peak flat_rebuild_same: đạt (11185030 <= 11185030)
+alloc keyed_paint: đạt (7502 <= 7504)
+peak keyed_paint: đạt (1961934 <= 3731598)
+alloc keyed_rebuild_churn: đạt (270337/2 <= 270341/2)
+peak keyed_rebuild_churn: đạt (12358974 <= 12358974)
+alloc keyed_rebuild_same: đạt (135113 <= 135115)
+peak keyed_rebuild_same: đạt (11976605 <= 11976605)
+alloc list_rebuild_labels: đạt (297985 <= 297989)
+peak list_rebuild_labels: đạt (7539518 <= 7539518)
+alloc list_scroll: đạt (257122 <= 257159)
+peak list_scroll: đạt (5644818 <= 5644818)
+alloc list_unchanged: đạt (5144 <= 5179)
+peak list_unchanged: đạt (1113781 <= 1903285)
+alloc virtual_wheel: đạt (580 <= 596)
+peak virtual_wheel: đạt (23876 <= 23876)
+exit=0
+## probe.py budget --stage b3 work/b0-count.log
+alloc flat_paint: đạt (alloc <= T + 2 ở mọi khung)
+realloc flat_paint: KHÔNG ĐẠT (realloc 25 > 16)
+peak flat_paint: đạt (2191033 <= 0,6 × 3764089)
+alloc flat1k_paint: đạt (1001 <= 1003)
+peak flat1k_paint: đạt (254142 <= 467326)
+alloc flat_rebuild_churn: đạt (75071 <= 75073)
+peak flat_rebuild_churn: đạt (12706416 <= 12706416)
+alloc flat_rebuild_same: đạt (75030 <= 75032)
+peak flat_rebuild_same: đạt (11185030 <= 11185030)
+alloc keyed_paint: đạt (7502 <= 7504)
+peak keyed_paint: đạt (1961934 <= 3731598)
+alloc keyed_rebuild_churn: đạt (270337/2 <= 270341/2)
+peak keyed_rebuild_churn: đạt (12358974 <= 12358974)
+alloc keyed_rebuild_same: đạt (135113 <= 135115)
+peak keyed_rebuild_same: đạt (11976605 <= 11976605)
+alloc list_rebuild_labels: đạt (297985 <= 297989)
+peak list_rebuild_labels: đạt (7539518 <= 7539518)
+alloc list_scroll: đạt (257122 <= 257159)
+peak list_scroll: đạt (5644818 <= 5644818)
+alloc list_unchanged: đạt (5144 <= 5179)
+peak list_unchanged: đạt (1113781 <= 1903285)
+alloc virtual_wheel: đạt (580 <= 596)
+peak virtual_wheel: đạt (23876 <= 23876)
+exit=0
+## probe.py o4 work/b0-dump.log
+flat1k_paint: 100 khung, lệch 0
+flat_paint: 100 khung, lệch 0
+flat_rebuild_churn: 100 khung, lệch 0
+flat_rebuild_same: 100 khung, lệch 0
+keyed_paint: 100 khung, lệch 0
+keyed_rebuild_churn: 100 khung, lệch 0
+keyed_rebuild_same: 100 khung, lệch 0
+list_rebuild_labels: 100 khung, lệch 0
+list_scroll: 100 khung, lệch 0
+list_unchanged: 100 khung, lệch 0
+virtual_wheel: 100 khung, lệch 0
+exit=0
+## probe.py o4 --b C work/b0-dump.log
+flat1k_paint: 100 khung, lệch 0
+flat_paint: 100 khung, lệch 0
+flat_rebuild_churn: 100 khung, lệch 0
+flat_rebuild_same: 100 khung, lệch 0
+exit=0
+## probe.py gate work/b0-env-all.log
+minflt: A ['0', '0', '0'] trung vị 0; B ['0', '0', '0'] trung vị 0; B/A = 0 <= 0,6
+peak: A ['3764089', '3764089', '3764089'] trung vị 3764089; B ['2191033', '2191033', '2191033'] trung vị 2191033; B/A = 0.582 <= 0,6
+cổng b0: TIẾP TỤC
+exit=0
+## probe.py verdict work/b0-env-all.log
+flat_paint: ngưỡng 3/5×; A ['0', '0', '0']; B ['0', '0', '0']
+quy tắc 3.2: ĐẠT
+exit=0
+## probe.py gate work/b0-env-mmap128k.log
+minflt: A ['822', '822', '822'] trung vị 822; B ['411', '411', '411'] trung vị 411; B/A = 0.500 <= 0,6
+peak: A ['3764089', '3764089', '3764089'] trung vị 3764089; B ['2191033', '2191033', '2191033'] trung vị 2191033; B/A = 0.582 <= 0,6
+cổng b0: TIẾP TỤC
+exit=0
+## probe.py verdict work/b0-env-mmap128k.log
+flat_paint: ngưỡng 3/5×; A ['822', '822', '822']; B ['411', '411', '411']
+quy tắc 3.2: ĐẠT
+exit=0
+## probe.py gate work/b0-env-mmap32m.log
+minflt: A ['790', '790', '790'] trung vị 790; B ['379', '379', '379'] trung vị 379; B/A = 0.480 <= 0,6
+peak: A ['3764089', '3764089', '3764089'] trung vị 3764089; B ['2191033', '2191033', '2191033'] trung vị 2191033; B/A = 0.582 <= 0,6
+cổng b0: TIẾP TỤC
+exit=0
+## probe.py verdict work/b0-env-mmap32m.log
+flat_paint: ngưỡng 3/5×; A ['790', '790', '790']; B ['379', '379', '379']
+quy tắc 3.2: ĐẠT
+exit=0
+## probe.py gate work/b0-env-toppad.log
+minflt: A ['0', '0', '0'] trung vị 0; B ['0', '0', '0'] trung vị 0; B/A = 0 <= 0,6
+peak: A ['3764089', '3764089', '3764089'] trung vị 3764089; B ['2191033', '2191033', '2191033'] trung vị 2191033; B/A = 0.582 <= 0,6
+cổng b0: TIẾP TỤC
+exit=0
+## probe.py verdict work/b0-env-toppad.log
+flat_paint: ngưỡng 3/5×; A ['0', '0', '0']; B ['0', '0', '0']
+quy tắc 3.2: ĐẠT
+exit=0
+## probe.py gate work/b0-env-trim.log
+minflt: A ['822', '822', '822'] trung vị 822; B ['411', '411', '411'] trung vị 411; B/A = 0.500 <= 0,6
+peak: A ['3764089', '3764089', '3764089'] trung vị 3764089; B ['2191033', '2191033', '2191033'] trung vị 2191033; B/A = 0.582 <= 0,6
+cổng b0: TIẾP TỤC
+exit=0
+## probe.py verdict work/b0-env-trim.log
+flat_paint: ngưỡng 3/5×; A ['822', '822', '822']; B ['411', '411', '411']
+quy tắc 3.2: ĐẠT
+exit=0
+## probe.py gate work/b0-mark.log
+log sai: A flat_paint: 1 tiến trình, quy tắc cần đúng 3
+exit=2
+## probe.py verdict work/b0-mark.log
+log sai: A flat_paint: 1 tiến trình, quy tắc cần đúng 3
+exit=2
+## probe.py strace (flat_paint)
+
+## work/strace/b0-mark.log-3-A-flat_paint.txt: 100 khung có lời gọi bộ nhớ trong khoảng đo
+
+| Khoảng | Lời gọi | Số lần | Mỗi khung | Byte mỗi khung |
+|---|---|---:|---:|---:|
+| drop | madvise | 100 | 1.00 | 4456448 |
+
+## work/strace/b0-mark.log-4-B-flat_paint.txt: 0 khung có lời gọi bộ nhớ trong khoảng đo
+
+| Khoảng | Lời gọi | Số lần | Mỗi khung | Byte mỗi khung |
+|---|---|---:|---:|---:|
+exit=0

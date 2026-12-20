@@ -6,7 +6,7 @@ Log do `run.py` viết (qua `measure.sh` hay `probe.sh`), một tệp mỗi lư�
     @kit sha256=<64 hex>                   băm của kit (kit_hash) lúc chạy
     @config k=v ...                        cấu hình máy và cách chạy (kind quyết định tập khoá)
     @reg label=<nhãn> sha=<40 hex> patch=<64 hex | ->   một dòng mỗi bản đo
-    ...                                    dòng riêng của kind
+    ...                                    dòng riêng của kind (probe: @plan, kế hoạch lần chạy; xem probe.py)
     @run k=v ...                           mở một lần chạy (một tiến trình)
     <dòng in ra của tiến trình>
     @end k=v ... sha256=<64 hex>           đóng lần chạy; sha256 = băm các dòng giữa @run và @end
@@ -29,7 +29,8 @@ INTEGER = re.compile(r"0|[1-9][0-9]*")
 SIGNED = re.compile(r"-?(0|[1-9][0-9]*)")
 TOKEN = re.compile(r"[A-Za-z0-9_.:/+=,-]+")
 
-# Tệp tạo nên kit: băm của chúng ghi ở đầu mọi log. Log (*.log) và tài liệu không thuộc kit.
+# Tệp tạo nên kit: băm của chúng ghi ở đầu mọi log. Log (*.log), tài liệu và bằng chứng trong b0/ (.tar.gz, .patch, .txt)
+# không thuộc kit. Băm kit (và băm từng lần chạy ở @end) chỉ chống sửa nhầm hay dùng nhầm kit: ai sửa cũng tính lại được.
 KIT_SUFFIXES = (".py", ".sh", ".rs")
 
 

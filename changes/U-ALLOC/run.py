@@ -2,6 +2,7 @@
 
     python3 run.py prepare --work W --kind probe|timing --tree A=main.tar --tree B=main.tar+trial.patch --tree C=c5fa91e.tar
     python3 run.py probe   --work W --log b0-count.log --scenes all --procs 3 [--mode count|dump|mark] [--env K=V]...
+                           (log ghi @plan trước lần chạy đầu và `@stop runs=.. reason=done|load|error`; dừng sớm: mã thoát 3)
     python3 run.py timing  --work W --log pass1.log --pass 1 --cmp main [--hours 4] [--rounds 60]
     python3 run.py calib                              tải_ngoài lúc rảnh, thêm một, thêm hai tiến trình bận (mục 3.3)
     python3 run.py kit-hash                           băm của kit (ghi ở đầu mọi log)
@@ -9,7 +10,9 @@
 `prepare` giải nén mỗi tar của `git archive` (SHA đọc từ pax header `comment` mà `git archive` ghi) vào một thư mục MỚI tạo
 bằng `mkdtemp` dưới `W/trees/`, từ chối symlink, link cứng, thiết bị, đường tuyệt đối và `..`; áp patch (nếu có) bằng
 `patch -p1`, rồi kiểm lại không có symlink; chép tệp dò (probe) hay đặt `SAMPLES = 100` cho `bench_list_frames` (timing);
-biên dịch trước; ghi `W/trees.json`. Mỗi bản một thư mục target `W/target/<kind>-<nhãn>`.
+biên dịch trước; ghi `W/trees-<kind>.json` kèm băm kit lúc `prepare` và sha256 từng tệp dò đã chép. `probe`/`timing` từ chối
+khi băm kit hiện tại khác băm lúc `prepare`, hay tệp dò trong bản sao khác tệp của kit. Mỗi bản một thư mục target
+`W/target/<kind>-<nhãn>`.
 
 Mọi đường ghi nằm trong `W` (thư mục thật, không symlink), kiểm bằng `kitlog.inside`; tệp ghi mới mở bằng `O_EXCL |
 O_NOFOLLOW` (không ghi đè). Không có lệnh xoá nào: thư mục cũ do người chạy dọn.
@@ -106,6 +109,13 @@ def tests_for(kind, label):
     return ["bench_rebuild"] if label in probe.FLAT_ONLY else ["bench_rebuild", "bench_list_frames"]
 
 
+def probe_files(label):
+    """Tệp dò chép vào bản sao của `label`: {đường trong bản sao: đường trong kit}."""
+    out = {f"crates/macon-ui/tests/{PROBE_FILES[t]}": os.path.join(HERE, "probe", PROBE_FILES[t]) for t in tests_for("probe", label)}
+    out["crates/macon-ui/tests/" + "/".join(COMMON)] = os.path.join(HERE, "probe", *COMMON)
+    return out
+
+
 def prepare(args):
     work = real_dir(args.work)
     for sub in ("trees", "target"):
@@ -113,7 +123,7 @@ def prepare(args):
         if not os.path.exists(path):
             os.mkdir(path)
         real_dir(path)
-    manifest = {"kind": args.kind, "trees": {}}
+    manifest = {"kind": args.kind, "kit": kitlog.kit_hash(HERE), "trees": {}}
     for item in args.tree:
         label, _, spec = item.partition("=")
         if not re.fullmatch(r"[A-Z]", label) or label in manifest["trees"]:
@@ -151,19 +161,33 @@ def prepare(args):
         log(f"biên dịch {label} ({sha[:7]}{' + patch' if patch else ''}): {' '.join(cmd)}")
         subprocess.run(cmd, cwd=dest, env=cargo_env(work, args.kind, label), check=True, timeout=BUILD_TIMEOUT)
         manifest["trees"][label] = {"path": dest, "sha": sha, "patch": patch_sha}
+        if args.kind == "probe":
+            manifest["trees"][label]["probe_files"] = {rel: sha256_file(inside(dest, rel)) for rel in probe_files(label)}
     with create_new(work, f"trees-{args.kind}.json") as f:
         json.dump(manifest, f, indent=1)
     log(f"đã ghi {inside(work, f'trees-{args.kind}.json')}")
 
 
 def read_manifest(work, kind):
+    """Manifest của `prepare`; từ chối khi kit đổi sau `prepare` hay tệp dò trong bản sao khác tệp của kit hiện tại."""
     with open(inside(work, f"trees-{kind}.json"), encoding="utf-8") as f:
         manifest = json.load(f)
+    now = kitlog.kit_hash(HERE)
+    if manifest.get("kit") != now:
+        raise SystemExit(f"manifest: băm kit lúc prepare {manifest.get('kit')} khác kit hiện tại {now}: chạy lại prepare")
     for label, tree in manifest["trees"].items():
         if not kitlog.HEX40.fullmatch(tree["sha"]):
             raise SystemExit(f"manifest: SHA của {label} sai")
         inside(work, tree["path"])
         no_links(tree["path"])
+        if kind == "probe":
+            files = probe_files(label)
+            if sorted(tree.get("probe_files", {})) != sorted(files):
+                raise SystemExit(f"manifest: danh sách tệp dò của {label} khác kit")
+            for rel, src in files.items():
+                got, want = sha256_file(inside(tree["path"], rel)), sha256_file(src)
+                if got != tree["probe_files"][rel] or got != want:
+                    raise SystemExit(f"{label}: {rel} trong bản sao khác tệp của kit (bản sao hay kit đổi sau prepare)")
     return manifest["trees"]
 
 
@@ -252,16 +276,8 @@ def run_process(cmd, cwd, env, timeout, on_line):
 # --- probe ----------------------------------------------------------------------------------------------------------
 
 
-def probe_order(labels, scenes, procs):
-    """Thứ tự lần chạy: `sizes` mỗi nhãn một lần, rồi mỗi cảnh `procs` vòng, vòng chẵn đảo thứ tự nhãn (A B, B A, A B)."""
-    order = [(label, f"{probe.FLAT}:sizes") for label in labels]
-    for scene in scenes:
-        file = probe.SCENE[scene][0]
-        usable = [label for label in labels if file == probe.FLAT or label not in probe.FLAT_ONLY]
-        for r in range(procs):
-            for label in (usable if r % 2 == 0 else usable[::-1]):
-                order.append((label, f"{file}:{scene}"))
-    return order
+# Thứ tự lần chạy: một nguồn ở probe.py (parser ép đúng thứ tự này theo @plan).
+probe_order = probe.probe_order
 
 
 def dump_line(line):
@@ -278,9 +294,13 @@ def run_probe(args):
     trees = read_manifest(work, "probe")
     labels = sorted(trees) if not args.labels else args.labels.split(",")
     scenes = list(probe.SCENE) if args.scenes == "all" else args.scenes.split(",")
-    for s in scenes:
-        if s not in probe.SCENE:
-            raise SystemExit(f"cảnh lạ {s!r}")
+    if len(set(labels)) != len(labels) or any(label not in trees for label in labels):
+        raise SystemExit(f"nhãn {labels}: lặp hay không có trong manifest")
+    if len(set(scenes)) != len(scenes) or any(s not in probe.SCENE for s in scenes):
+        raise SystemExit(f"cảnh {scenes}: lặp hay lạ")
+    if args.procs < 1:
+        raise SystemExit("--procs phải >= 1")
+    order = probe.probe_order(labels, scenes, args.procs)
     extra = {}
     for item in args.env or []:
         k, sep, v = item.partition("=")
@@ -294,17 +314,19 @@ def run_probe(args):
     out.line("@config " + " ".join(f"{k}={config[k]}" for k in probe.CONFIG))
     for label in labels:
         out.line(f"@reg label={label} sha={trees[label]['sha']} patch={trees[label]['patch']}")
+    out.line(f"@plan labels={','.join(labels)} scenes={','.join(scenes)} procs={args.procs} probe_order={probe.ORDER}")
     out.line(f"@session id={uuid.uuid4().hex}")
     if args.strace:
         strace_dir = inside(work, "strace")
         if not os.path.exists(strace_dir):
             os.mkdir(strace_dir)
         real_dir(strace_dir)
-    procs, seq = {}, 0
-    for label, test in probe_order(labels, scenes, args.procs):
+    procs, seq, reason = {}, 0, "done"
+    for label, test in order:
         file, name = test.split(":")
         if not wait_quiet(Fraction(1), 1800):
             log("tải không xuống dưới 1,0 sau 30 phút: dừng")
+            reason = "load"
             break
         seq += 1
         procs[(label, test)] = procs.get((label, test), 0) + 1
@@ -329,9 +351,12 @@ def run_probe(args):
         log(f"{seq}: {label} {test} thoát {code}")
         if code != 0:
             log("lần chạy lỗi: dừng (log sẽ bị kit từ chối)")
+            reason = "error"
             break
-    out.line(f"@stop runs={seq}")
+    out.line(f"@stop runs={seq} reason={reason}")
     out.close()
+    if reason != "done":
+        raise SystemExit(3)
 
 
 # --- timing ---------------------------------------------------------------------------------------------------------
