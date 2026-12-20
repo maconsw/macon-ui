@@ -674,13 +674,10 @@ fn style_map<'a>(styles: &'a mut Vec<(TextStyle, TextMap)>, style: &TextStyle) -
 /// Bề rộng liền chuỗi của **một** chuỗi sau bước kiểm hợp lệ **duy nhất** ([`Measured::of`]): số host trả chỉ đi vào
 /// hình học qua đây (cả nguồn có host lẫn nguồn chỉ đọc), nên không nhánh nào đọc số đo thô.
 ///
-/// Bất biến (Codex list-measure-r5 #1, r6 #1, r7 #1), theo **cấu trúc**: mỗi đoạn chữ (huy hiệu, chữ chính, chữ phụ, chữ
-/// cuối hàng, tiêu đề nhóm) có **một** số đo của chính nó ([`fit_run`], [`main_keep`]); `Bad` thì đoạn bị bỏ: bề rộng đã
-/// giữ 0, không chiếm chỗ, không khoảng hở, không góp vào chuỗi nào được đo hay cắt; mọi mép của đoạn sau chỉ đọc bề rộng
-/// đã giữ (luôn `Good`, hữu hạn) của các đoạn đứng trước theo thứ tự quyết định `chữ cuối hàng → huy hiệu → chữ chính →
-/// chữ phụ` (số đo của chính chữ phụ được xét trước chữ chính, vì nó quyết định chữ chính có đầu hay không). Hệ quả: display
-/// list của hàng có đoạn `Bad` đúng bằng display list của hàng không có đoạn đó. Bảng trạng thái:
-/// `changes/U-LIST-MEASURE.md`, mục "Bảng trạng thái".
+/// Các đoạn được xét qua số đo của chính chúng trong phạm vi các số đo đã lấy. `Bad` đã thấy thì đoạn bị bỏ,
+/// không chiếm chỗ hay khoảng hở; các mép sau dùng bề rộng đã giữ hữu hạn. Ngoại lệ PM xác nhận: đầu `Good`
+/// và chữ phụ còn vừa thì không đo chữ chính riêng, nên không phát hiện chữ chính riêng `Bad`; vẫn giữ cả đầu.
+/// Bảng trạng thái và giới hạn: `changes/U-LIST-MEASURE.md`, mục "Bảng trạng thái".
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Measured {
     /// Số hữu hạn, không âm (`-0.0` hợp lệ).
@@ -1448,7 +1445,8 @@ fn span_style(body: &TextStyle, caption: &TextStyle) -> TextStyle {
 /// rộng **liền chuỗi** của từng đoạn của **chính phần vẽ**: đầu và tiền tố chữ phụ đã giữ.
 ///
 /// Bảng trạng thái (`changes/U-LIST-MEASURE.md`). Bất biến (Codex list-measure-r7 #1): phần vẽ của hàng có một đoạn
-/// `Bad` bằng phần vẽ của hàng không có đoạn đó trong phạm vi các số đo đã lấy; giới hạn ở bảng trạng thái:
+/// `Bad` bằng phần vẽ của hàng không có đoạn đó trong phạm vi các số đo đã lấy. Đầu `Good` và chữ phụ còn vừa
+/// không đo chữ chính riêng, nên có thể giữ chữ chính riêng `Bad` và khoảng hở (ngoại lệ PM); xem bảng trạng thái:
 ///
 /// - khi chữ phụ bị bỏ và chữ chính đo một mình `Bad`: bỏ chữ chính, xếp lại chữ phụ như khi không có chữ chính;
 /// - chữ phụ (không rỗng) có số đo của chính nó (cả chuỗi, quyết định **trước** chữ chính); `Bad`: như không có chữ phụ;
@@ -1495,10 +1493,12 @@ fn main_keep(
             Measured::Bad => None,
         }
     };
+    let mut secondary_alone = None;
     match head_width {
         // Đoạn chữ chính rỗng hay `Bad`: bề rộng đã giữ 0, không khoảng hở; chữ phụ đứng một mình.
         None => {
             let k = fit_good(m, (secondary, span), whole, avail).keep;
+            secondary_alone = Some(k);
             if k > 0 {
                 return (start, start + k);
             }
@@ -1516,7 +1516,8 @@ fn main_keep(
     match fit_run(m, primary, body, |_| avail) {
         Some(run) => (0, run.keep),
         None => {
-            let k = fit_good(m, (secondary, span), whole, avail).keep;
+            let k = secondary_alone
+                .unwrap_or_else(|| fit_good(m, (secondary, span), whole, avail).keep);
             (start, start + k)
         }
     }
@@ -3960,6 +3961,44 @@ mod tests {
         );
     }
 
+    /// Hai số đo chính Bad và chữ phụ quá rộng chỉ xếp chữ phụ một lần.
+    #[test]
+    fn bad_head_and_primary_cut_secondary_once() {
+        struct Counting {
+            cuts: usize,
+        }
+        impl RowMeasure for Counting {
+            fn with_stops<R>(
+                &mut self,
+                text: &str,
+                style: &TextStyle,
+                f: impl FnOnce(&CaretStops) -> R,
+            ) -> R {
+                self.cuts += 1;
+                Reading(None).with_stops(text, style, f)
+            }
+            fn run_width(&mut self, text: &str, style: &TextStyle) -> Measured {
+                if text == "a" {
+                    Measured::Bad
+                } else {
+                    Measured::Good(nominal_width(text, style))
+                }
+            }
+            fn head_width(&mut self, _: &str, _: &TextStyle) -> Measured {
+                Measured::Bad
+            }
+        }
+        let theme = Theme::light();
+        let (body, caption) = styles(&theme);
+        let mut m = Counting { cuts: 0 };
+        let start = 1 + SECONDARY_GAP.len();
+        assert_eq!(
+            main_keep(&mut m, "a", Some("xyz"), (&body, &caption), 0.0),
+            (start, start)
+        );
+        assert_eq!(m.cuts, 1, "chữ phụ chỉ được xếp và cắt một lần");
+    }
+
     /// Chữ phụ bị bỏ sau đầu Good: chữ chính đo một mình Bad thì xếp lại chữ phụ một mình.
     #[test]
     fn a_good_head_with_a_bad_primary_draws_like_no_primary() {
@@ -3979,7 +4018,9 @@ mod tests {
         assert!(!faults.is_bad(secondary));
         let with = entry(None, primary, Some(secondary), None, false);
         let alone = without(&with, Part::Primary);
-        // Không thử mức chỗ cho phép giữ chữ phụ sau đầu: nhánh ấy không đo chữ chính một mình.
+        // Bất biến chỉ áp dụng ở các mức chỗ khiến chữ phụ bị bỏ sau khi xét đầu.
+        // PM xác nhận room = head + secondary là ngoại lệ có chủ ý: đầu Good và chữ phụ
+        // còn vừa thì không đo chữ chính riêng, để giữ ngân sách đo; không so sánh trường hợp đó.
         let rooms = [head_width.ceil(), secondary_width.ceil()];
         assert!(rooms[0] >= head_width && rooms[0] - head_width < secondary_width);
         assert!(rooms[1] < head_width && rooms[1] >= secondary_width);
@@ -4166,7 +4207,7 @@ mod tests {
                         faults.alphas.push(FAULT_PRIMARY);
                         count("chữ chính Bad", true);
                     }
-                    2 => {
+                    2 | 3 => {
                         faults.whole.push(head);
                         count("chỉ đầu chữ chính Bad", true);
                     }

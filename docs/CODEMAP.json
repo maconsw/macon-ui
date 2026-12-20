@@ -8299,7 +8299,7 @@
           "declared": true,
           "doc": "`ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.",
           "path": "src/widgets/list.rs",
-          "tests": 38
+          "tests": 39
         },
         {
           "class": "production",
@@ -8874,23 +8874,23 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 983,
+          "line": 980,
           "methods": [
             {
               "class": "production",
-              "line": 984,
+              "line": 981,
               "name": "with_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 993,
+              "line": 990,
               "name": "run_width",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 997,
+              "line": 994,
               "name": "head_width",
               "vis": ""
             }
@@ -8902,23 +8902,23 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1007,
+          "line": 1004,
           "methods": [
             {
               "class": "production",
-              "line": 1008,
+              "line": 1005,
               "name": "with_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1024,
+              "line": 1021,
               "name": "run_width",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1030,
+              "line": 1027,
               "name": "head_width",
               "vis": ""
             }
@@ -9213,7 +9213,7 @@
             "tests": 2
           }
         ],
-        "unit": 91
+        "unit": 92
       },
       "used_by": [
         "app",
@@ -9341,29 +9341,29 @@
       "implementors": [
         {
           "class": "production",
-          "line": 983,
+          "line": 980,
           "path": "src/widgets/list.rs",
           "type": "Measuring"
         },
         {
           "class": "production",
-          "line": 1007,
+          "line": 1004,
           "path": "src/widgets/list.rs",
           "type": "Reading"
         }
       ],
-      "line": 958,
+      "line": 955,
       "methods": [
         {
-          "line": 960,
+          "line": 957,
           "name": "with_stops"
         },
         {
-          "line": 969,
+          "line": 966,
           "name": "run_width"
         },
         {
-          "line": 973,
+          "line": 970,
           "name": "head_width"
         }
       ],
@@ -9667,7 +9667,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 450,
+  "src_tests": 451,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
@@ -9881,7 +9881,7 @@
           "declared": true,
           "doc": "`ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.",
           "path": "src/widgets/list.rs",
-          "tests": 38
+          "tests": 39
         }
       ],
       "methods": [
@@ -10050,23 +10050,23 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 983,
+          "line": 980,
           "methods": [
             {
               "class": "production",
-              "line": 984,
+              "line": 981,
               "name": "with_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 993,
+              "line": 990,
               "name": "run_width",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 997,
+              "line": 994,
               "name": "head_width",
               "vis": ""
             }
@@ -10078,23 +10078,23 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1007,
+          "line": 1004,
           "methods": [
             {
               "class": "production",
-              "line": 1008,
+              "line": 1005,
               "name": "with_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1024,
+              "line": 1021,
               "name": "run_width",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1030,
+              "line": 1027,
               "name": "head_width",
               "vis": ""
             }
@@ -10149,7 +10149,7 @@
             "tests": 2
           }
         ],
-        "unit": 38
+        "unit": 39
       },
       "visibility": "pub"
     },

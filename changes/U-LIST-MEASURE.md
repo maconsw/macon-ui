@@ -129,7 +129,7 @@ list-measure-r7"). Phạm vi thực hiện có giới hạn ở mục "Chưa ki�
 |---|---|---|---|---|---|
 | Chữ cuối hàng | cả chuỗi (`caption`) | giữ; vùng `[xuống(right − w), right]` | cắt trong `min(w, 0,4 × hàng, right − content_start)`; vùng co theo phần vẽ; không tiền tố nào vừa: bỏ | bỏ | giữ: `content_right` = xuống(mép trái − gap); bỏ: `content_right` = `right` |
 | Chữ huy hiệu | cả chuỗi (`caption`) | giữ; vùng `[content_start, min(main_left, content_right)]` | cắt trong `[content_start, min(lên(content_start + w + gap), content_right)]`; không tiền tố nào vừa: bỏ | bỏ (vùng rộng 0) | giữ ≥ 1 grapheme: `main_left` = lên(`content_start` + w + gap); bỏ: `main_left` = `content_start` |
-| Chữ chính (không rỗng), có chữ phụ không rỗng và `Good` | đầu `chính + "  "` (`body`) | giữ chữ chính và khoảng hở; chữ phụ xếp trong `avail − w` | chữ phụ và khoảng hở bị bỏ; chữ chính đứng một mình (dòng không chữ phụ) | chữ chính **và khoảng hở** bị bỏ | chữ phụ: ngay sau đầu (`Good` vừa); **từ `main_left`**, đứng một mình trong cả `avail` (`Bad`); không có (`Good` quá rộng) |
+| Chữ chính (không rỗng), có chữ phụ không rỗng và `Good` | đầu `chính + "  "` (`body`) | giữ chữ chính và khoảng hở; chữ phụ xếp trong `avail − w` | chữ phụ và khoảng hở bị bỏ; chữ chính đứng một mình (dòng không chữ phụ) | chữ chính **và khoảng hở** bị bỏ | chữ phụ: ngay sau đầu (`Good` vừa); **từ `main_left`**, đứng một mình trong cả `avail` (`Bad`); không có (`Good` quá rộng và chữ chính riêng `Good`); xếp lại từ `main_left` nếu chữ chính riêng `Bad` |
 | Chữ chính, chữ phụ bị bỏ sau khi xét đầu | cả chữ chính (`body`), đo một mình | giữ | cắt | bỏ | nếu chữ phụ `Good`, xếp lại một mình trong cả `avail`; không giữ được grapheme nào thì không vẽ |
 | Chữ chính, không chữ phụ (hay chữ phụ `Bad`) | cả chữ chính (`body`) | giữ | cắt ở ranh giới của chính chữ chính | bỏ | — |
 | Chữ phụ | cả chữ phụ (`body` cỡ `caption`), xét **trước** đầu chữ chính | giữ | cắt; không grapheme nào vừa: bỏ | bỏ: như hàng không có chữ phụ | bỏ (hay không giữ gì): chữ chính đứng một mình, không khoảng hở, đo và cắt trên chính chuỗi chữ chính (r7; r8: cả khi đầu `Bad`) |
@@ -1115,7 +1115,7 @@ Phiên `lm-r8-bench1` (HEAD `0d5c628`, 4 lượt liền, không ghim lõi; load 
 
 ## Chưa kiểm / không chắc
 
-- **Giới hạn đã biết — đầu `Good`, chữ chính một mình `Bad`, chữ phụ được giữ sau đầu**: chưa xử lý bất biến PM ở nhánh này. Phát hiện cần thêm một lần đo mỗi hàng thường, vượt ngân sách số đo; mô hình tiêm lỗi ngẫu nhiên không sinh trường hợp này vì chữ chính `Bad` luôn kèm đầu `Bad`. Nhánh chữ phụ bị bỏ đã xử lý nhờ số đo chữ chính một mình vốn cần thiết.
+- **Giới hạn đã biết — đầu `Good`, chữ chính một mình `Bad`, chữ phụ được giữ sau đầu**: PM đã xác nhận ngày 2026-12-20 thu hẹp bất biến và giữ ngoại lệ này vì phát hiện cần thêm một lần đo mỗi hàng có chữ phụ, vượt ngân sách `2*shown+1`. Chỉ phát hiện chữ chính riêng `Bad` khi nhánh đã đo nó; `room = head + secondary` là ngoại lệ có chủ ý. Các mức chỗ trong test `a_good_head_with_a_bad_primary_draws_like_no_primary` thuộc bất biến vì chữ phụ bị bỏ sau khi xét đầu; mô hình tiêm lỗi ngẫu nhiên không sinh trường hợp này vì chữ chính `Bad` luôn kèm đầu `Bad`. Nhánh chữ phụ bị bỏ đã xử lý nhờ số đo chữ chính một mình vốn cần thiết.
 
 - **Chưa nhìn ảnh thật**: không chạy GPU/cửa sổ; ảnh gallery do PM chụp lại. Bằng chứng là display list và số đo của
   `TextSystem` (cùng phông với gallery).
