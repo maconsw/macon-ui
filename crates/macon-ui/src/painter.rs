@@ -239,12 +239,18 @@ pub(crate) struct PaintEnv<'a> {
     pub(crate) text_generation: u64,
 }
 
-/// Bộ gom lệnh vẽ, chia thành đoạn theo vùng clip (xem phần "Clip phẳng" ở đầu module `paint`).
+/// Bộ gom lệnh vẽ, ghi thẳng vào danh sách đích: lệnh liên tiếp cùng vùng clip thành một nhóm (xem phần "Clip phẳng" ở
+/// đầu module `paint`).
 pub(crate) struct Painter<'a> {
     pub(crate) theme: &'a Theme,
     pub(crate) scale: f32,
     clip: Option<Rect>,
-    segments: Vec<(Option<Rect>, Vec<Primitive>)>,
+    /// Danh sách đích (cấp trên cùng).
+    out: DisplayList,
+    /// Nhóm đang mở: vùng clip (`Some`, có diện tích) của lệnh đầu và nội dung.
+    run: Option<(Rect, DisplayList)>,
+    /// Lỗi dựng nhóm clip đầu tiên, trả ở `finish`.
+    deferred: Option<PaintError>,
     /// Test: nút đang phát lệnh (chỉ số layout) cùng phần của nó.
     #[cfg(test)]
     owner: (usize, PaintPart),
@@ -265,7 +271,9 @@ impl<'a> Painter<'a> {
             theme,
             scale,
             clip: None,
-            segments: Vec::new(),
+            out: DisplayList::new(),
+            run: None,
+            deferred: None,
             #[cfg(test)]
             owner: (0, PaintPart::Body),
             #[cfg(test)]
@@ -334,17 +342,43 @@ impl<'a> Painter<'a> {
         {
             self.pushed.extend(counts::text_addr(&primitive));
         }
-        #[cfg(test)]
-        let before = self.segments.len();
-        match self.segments.last_mut() {
-            Some((clip, primitives)) if *clip == self.clip => primitives.push(primitive),
-            _ => self.segments.push((self.clip, vec![primitive])),
+        if self
+            .run
+            .as_ref()
+            .is_some_and(|(clip, _)| Some(*clip) != self.clip)
+        {
+            self.close_run();
         }
+        let target = match self.clip {
+            None => &mut self.out,
+            Some(clip) if clip.size.width > 0.0 && clip.size.height > 0.0 => {
+                &mut self
+                    .run
+                    .get_or_insert_with(|| {
+                        #[cfg(test)]
+                        counts::bump(|c| c.buffers += 1);
+                        (clip, DisplayList::new())
+                    })
+                    .1
+            }
+            Some(_) => return, // vùng clip rỗng: mọi thứ trong đó vô hình
+        };
+        target.push(primitive);
         #[cfg(test)]
-        counts::bump(|c| {
-            c.moved += 1;
-            c.buffers += self.segments.len() - before;
-        });
+        counts::bump(|c| c.moved += 1);
+    }
+
+    /// Đóng nhóm đang mở: dựng nhóm clip vào danh sách đích; lỗi đầu tiên được giữ tới `finish`.
+    fn close_run(&mut self) {
+        let Some((clip, content)) = self.run.take() else {
+            return;
+        };
+        match ClipGroup::new(ClipShape::Rect(clip), content) {
+            Ok(group) => self.out.push_clip(group),
+            Err(e) => {
+                self.deferred.get_or_insert(PaintError::Clip(e.to_string()));
+            }
+        }
     }
 
     /// Màu của một vai trò nền; `None` với `SurfaceRole::None`.
@@ -418,37 +452,14 @@ impl<'a> Painter<'a> {
         }
     }
 
-    pub(crate) fn finish(self) -> Result<DisplayList, PaintError> {
-        let mut out = DisplayList::new();
-        #[cfg(test)]
-        counts::bump(|c| c.buffers += 1);
-        for (clip, primitives) in self.segments {
-            let Some(clip) = clip else {
-                for primitive in primitives {
-                    out.push(primitive);
-                    #[cfg(test)]
-                    counts::bump(|c| c.moved += 1);
-                }
-                continue;
-            };
-            if !(clip.size.width > 0.0 && clip.size.height > 0.0) {
-                continue; // vùng clip rỗng: mọi thứ trong đó vô hình
-            }
-            let mut content = DisplayList::new();
-            #[cfg(test)]
-            counts::bump(|c| c.buffers += 1);
-            for primitive in primitives {
-                content.push(primitive);
-                #[cfg(test)]
-                counts::bump(|c| c.moved += 1);
-            }
-            let group = ClipGroup::new(ClipShape::Rect(clip), content)
-                .map_err(|e| PaintError::Clip(e.to_string()))?;
-            out.push_clip(group);
+    pub(crate) fn finish(mut self) -> Result<DisplayList, PaintError> {
+        self.close_run();
+        if let Some(error) = self.deferred {
+            return Err(error);
         }
         #[cfg(test)]
-        counts::check_clones(&self.pushed, &out);
-        Ok(out)
+        counts::check_clones(&self.pushed, &self.out);
+        Ok(self.out)
     }
 }
 
