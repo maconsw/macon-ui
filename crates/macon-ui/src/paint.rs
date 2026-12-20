@@ -236,6 +236,10 @@ fn paint_into<'p, Msg>(
     // Duyệt trước bằng ngăn xếp tường minh, mang theo nền gần nhất có vẽ. Thanh cuộn của một `ScrollView` là
     // bước riêng đẩy vào ngăn xếp TRƯỚC các con của nó, nên được lấy ra sau mọi hậu duệ (vẽ đè lên nội dung).
     let mut stack: Vec<Step<'_, Msg>> = vec![Step::Node(root, SurfaceRole::Background)];
+    #[cfg(test)]
+    let mut cap = 0;
+    #[cfg(test)]
+    crate::painter::counts::stack(&stack, &mut cap);
     let mut index = 0usize;
     while let Some(step) = stack.pop() {
         let (element, backdrop) = match step {
@@ -362,8 +366,12 @@ fn paint_into<'p, Msg>(
             }
         }
         stack.extend(scrollbar);
+        #[cfg(test)]
+        crate::painter::counts::stack(&stack, &mut cap);
         for child in element.children().iter().rev() {
             stack.push(Step::Node(child, child_backdrop));
+            #[cfg(test)]
+            crate::painter::counts::stack(&stack, &mut cap);
         }
     }
 

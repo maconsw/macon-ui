@@ -8,6 +8,7 @@
 //!   không diện tích. Không bắt tách hay gộp nhóm cùng clip, không bắt clip ±0: chỉ O1 bắt.
 //! - Mô hình ngẫu nhiên (cây tới 200 nút, tiêm clip, tag lệch, canvas chưa reconcile) so O1 và O2, kèm bảng ô phủ: mỗi luật
 //!   của 2.1 (a), (b) phải được ít nhất một hạt chạm.
+//! - Bộ đếm `cfg(test)` (3.1 (1)) ở cây `Flat` N = 1.000.
 
 use std::sync::{Arc, Mutex};
 
@@ -17,6 +18,7 @@ use crate::engine::display_list::{ClipGroup, ClipShape, MAX_CLIP_DEPTH, Primitiv
 use crate::engine::geometry::{Point, Size};
 use crate::id::Key;
 use crate::layouts::{FixedAdvanceMeasure, LayoutInput, Length, layout};
+use crate::painter::counts::{self, PaintCounts};
 use crate::runtime::{elements, resolve_ids};
 use crate::widgets::canvas::Canvas;
 use crate::widgets::list::{ListItem, ListView};
@@ -812,4 +814,103 @@ fn a_deferred_error_still_retains_canvas_lives() {
         runtime.canvas_life().fingerprint().starts_with("slots=[]"),
         "retain bỏ mục canvas"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bộ đếm (3.1 (1)) ở cây `Flat` N = 1.000 (`tests/bench_rebuild.rs`: `Stack` 999 lá, chẵn nhãn, lẻ nút)
+// ---------------------------------------------------------------------------------------------
+
+/// Số đếm của một lần `paint_frames` trên cây `Flat`, cùng số lệnh lá và số nhóm do painter dựng (O2) và chiều cao cây.
+fn flat_counts() -> (PaintCounts, usize, usize, usize) {
+    let leaves = (0..999)
+        .map(|i| {
+            if i % 2 == 0 {
+                Element::label(format!("mục {i}"))
+            } else {
+                Element::button(format!("Nút {i}"), M::Tap)
+            }
+        })
+        .collect();
+    let root = Element::stack(leaves);
+    let theme = Theme::light();
+    let mut runtime = UiRuntime::new();
+    runtime.reconcile(&root).expect("reconcile");
+    let tree = layout(
+        &root,
+        &LayoutInput::new(Size::new(1280.0, 800.0), 1.0, &theme),
+        &mut FixedAdvanceMeasure::new(0.5),
+        &runtime,
+    )
+    .expect("layout");
+    let input = PaintInput::new(&theme, 1.0);
+    counts::take();
+    let (list, _) = paint_frames(&root, &tree, &runtime, &input).expect("vẽ");
+    let counted = counts::take();
+    let (_, trace) = paint_traced(&root, &tree, &runtime, &input).expect("vẽ");
+    let (leaves, groups) = flatten(&list, &trace).expect("O2");
+    assert_eq!(leaves, 1 + 500 + 2 * 499, "lệnh của cây Flat");
+    let height = 1 + tree
+        .nodes()
+        .iter()
+        .map(|n| usize::from(n.depth))
+        .max()
+        .unwrap_or(0);
+    (counted, leaves, groups, height)
+}
+
+fn ceil_log2(n: usize) -> usize {
+    n.next_power_of_two().trailing_zeros() as usize
+}
+
+#[test]
+fn flat_paint_moves_each_command_once() {
+    let (counted, leaves, _, _) = flat_counts();
+    assert_eq!(counted.moved, leaves, "{counted:?}");
+}
+
+#[test]
+fn flat_paint_builds_one_buffer_per_painter_group() {
+    let (counted, _, groups, _) = flat_counts();
+    assert_eq!(counted.buffers, 1 + groups, "{counted:?}");
+}
+
+#[test]
+fn flat_paint_copies_no_text() {
+    let (counted, ..) = flat_counts();
+    assert_eq!(counted.cloned, 0, "{counted:?}");
+}
+
+#[test]
+fn flat_paint_stack_stays_within_tree_depth() {
+    let (counted, _, _, height) = flat_counts();
+    assert!(
+        counted.stack_max <= height + 1,
+        "{counted:?}, chiều cao {height}"
+    );
+    assert!(
+        counted.stack_growths <= ceil_log2(height + 1) + 1,
+        "{counted:?}, chiều cao {height}"
+    );
+}
+
+/// Bộ đếm `cloned` thấy một chuỗi bị chép (đột biến M18 không lọt qua vì chuỗi chép có địa chỉ khác).
+#[test]
+fn the_clone_counter_sees_a_copied_text() {
+    let style = Theme::light().typography.style_for(Default::default());
+    let text = Primitive::Text(crate::engine::display_list::TextPrimitive::new(
+        Point::new(0.0, 0.0),
+        "chuỗi",
+        Color::new(0.0, 0.0, 0.0, 1.0),
+        style,
+    ));
+    let pushed: Vec<usize> = counts::text_addr(&text).into_iter().collect();
+    let mut moved = DisplayList::new();
+    moved.push(text.clone());
+    counts::take();
+    counts::check_clones(&pushed, &moved);
+    assert_eq!(counts::take().cloned, 1, "bản chép");
+    let mut kept = DisplayList::new();
+    kept.push(text);
+    counts::check_clones(&pushed, &kept);
+    assert_eq!(counts::take().cloned, 0, "bản gốc");
 }
