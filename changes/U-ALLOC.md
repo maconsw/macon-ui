@@ -25,11 +25,15 @@ Không đổi `Cargo.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `.
   và duyệt cây bằng ngăn xếp **theo độ sâu** (mỗi tầng một iterator con) thay cho ngăn xếp theo bề rộng. Không `pub` mới, không trạng
   thái giữ qua khung, không đổi engine. Số lần `malloc` gần như không đổi (10.003 → 10.001: chuỗi chữ là của engine), nhưng bỏ một
   bộ đệm 1,6–2,1 MB, ngăn xếp 0,4–0,5 MB, khoảng 24 lần `realloc` và một lượt chép 15.000 lệnh.
-- **Ngân sách** (mục 3): đếm cấp phát tất định (bộ cấp phát đếm trong một tệp test tích hợp, sản phẩm không đổi) làm cổng; lỗi trang
-  mỗi khung ≤ 0,6 lần `main`; ms theo quy tắc vòng sạch + ABBA đăng ký trước, "chưa đủ dữ liệu" không phải đạt.
-- **Bất biến** (mục 4): danh sách vẽ giống hệt từng phần tử (oracle là bản chép nguyên `Painter` hai pha và lượt duyệt cũ, chỉ có
-  khi `cfg(test)`), 37 golden không đổi, A/B với `main` trên mọi cảnh bench.
-- Bước: b0 dò/đo + kit, b1 test đỏ + oracle, b2 `Painter`, b3 duyệt, b4 đột biến, b5 đo; b6 (engine) chỉ khi chủ dự án duyệt.
+- **Ngân sách** (mục 3): cổng CI là bộ đếm `cfg(test)` tất định **bên trong** `Painter`/`paint_into` (lệnh đã chuyển, lần chép lệnh,
+  bộ chứa lệnh đã tạo, độ dài và số lần mọc của ngăn xếp duyệt) cùng bất biến danh sách vẽ giống hệt; không cần `unsafe`. Workspace đặt
+  `unsafe_code = "forbid"` cho mọi target, nên **không** có bộ cấp phát đếm trong CI. Số cấp phát thật (`alloc`, `realloc`, đỉnh byte)
+  và lỗi trang mỗi khung (≤ 0,6 lần `main`) là **tiêu chí nghiệm thu** của b0 và b5, đo trên home1 bằng tệp dò ngoài workspace. ms theo
+  quy tắc vòng sạch + ABBA đăng ký trước; "chưa đủ dữ liệu" không phải đạt.
+- **Bất biến** (mục 4): danh sách vẽ giống hệt từng phần tử. Oracle O1 là bản chép `paint_into` cũ chạy trên cùng kiểu `Painter` (vết
+  `Painter::traced`) rồi áp bản chép `finish` cũ, chỉ có khi `cfg(test)`. 37 golden không đổi; A/B với `main` trên mọi cảnh.
+- Bước: b0 dò/đo + kit; b1–b3 **một PR** (b1 bộ đếm + oracle, b2 `Painter`, b3 duyệt); b4 đột biến; b5 đo. b6 (engine) chỉ khi chủ dự
+  án duyệt.
 
 ## 1. Hiện trạng thật
 
@@ -97,7 +101,7 @@ sổ thật, bộ vẽ của engine còn cấp phát riêng (dàn chữ, cache g
 
 ### 1.4 Đường dựng lại (`rebuild_same`, `rebuild_churn`)
 
-Kiểm kê bằng đọc mã (suy ra từ mã, chưa đếm; b0 đếm bằng `bench_alloc`), cây `Flat`, khung `rebuild_same` ở trạng thái ổn định, **không
+Kiểm kê bằng đọc mã (suy ra từ mã, chưa đếm; b0 đếm bằng tệp dò 3.1 (2)), cây `Flat`, khung `rebuild_same` ở trạng thái ổn định, **không
 kể** phần vẽ (1.2) và phần `view` của app (9.999 `format!` và `Vec` con là mã của app, không phải macon-ui). N = 10.000 widget.
 
 **`WidgetId` cấp phát mỗi lần chép.** `WidgetId { path: Vec<Segment> }` dẫn xuất `Clone` (`id.rs:51-54`); id con luôn cấp phát `Vec` mới
@@ -184,34 +188,70 @@ không hồi quy.
 
 ## 3. Ngân sách đo được
 
-### 3.1 Đếm cấp phát (tất định, không đổi sản phẩm)
+### 3.1 Đếm việc (cổng CI) và đếm cấp phát thật (nghiệm thu trên home1)
 
-Bộ cấp phát đếm đặt trong **một tệp test tích hợp** (mỗi tệp `tests/*.rs` là một crate riêng, nên `#[global_allocator]` của nó không
-chạm thư viện hay tệp test khác):
+Bộ cấp phát đếm (`#[global_allocator]`) **không** đặt được trong repo: `unsafe_code = "forbid"` (`Cargo.toml:16`) áp cho mọi target
+qua `[lints] workspace = true` (`crates/macon-ui/Cargo.toml:10-11`), kể cả `tests/*.rs`; `GlobalAlloc` là trait `unsafe`, và `forbid`
+không gỡ được bằng `#[allow]`. Repo đã ghi giới hạn này (`tests/bench_tree.rs:27-29`); QC chạy thử thì tệp dò hỏng biên dịch với 9 lỗi
+`unsafe_code` (`pm/macon-engine/results/qc-ualloc-r1.md`, F1). Quyết định của PM (không đổi `Cargo.toml` hay lint) chia làm hai tầng:
 
-- `struct Counting;` bọc `std::alloc::System`, đếm `alloc`, `alloc_zeroed`, `realloc`, `dealloc`, tổng byte xin, byte đang sống và
-  đỉnh byte sống. Bộ đếm là `thread_local!` khởi tạo `const` kiểu `Cell<u64>` (không cấp phát khi truy cập), chỉ đếm khi cờ của luồng bật
-  (guard `count(|| app.handle(...))`), nên luồng khác của bộ chạy test không làm lệch số.
-- Tệp `tests/alloc_budget.rs` (b1): test **thường** (không `ignore`, chạy cả CI Ubuntu và Windows), cây `Flat` nhỏ (N = 1.000), assert
-  theo công thức của N, không theo số tuyệt đối; tệp `tests/bench_alloc.rs` (b0): bench `ignore`, in số của mọi cảnh ở N = 10.000, chỉ
-  dùng API công khai nên chạy được trên `main` và `c5fa91e` (A/B).
-- Lỗi trang: `minflt` (trường 10) của `/proc/thread-self/stat` trước và sau mỗi khung, chỉ Linux (nơi khác in "không hỗ trợ"); không
-  thêm phụ thuộc (`libc` không phải phụ thuộc trực tiếp của crate).
+**(1) Cổng CI: bộ đếm `cfg(test)` trong `Painter`/`paint_into`.** Cùng khuôn với `TRACED` (`painter.rs:64-68`): một `thread_local!`
+khởi tạo `const` kiểu `Cell` (tên dự kiến `PAINT_COUNTS`), chỉ có khi `cfg(test)`, tăng ngay tại chỗ làm việc, không cấp phát; test đọc
+hiệu trước/sau một lần `paint_frames` như test của `TRACED` (`paint.rs:520-524`). Đếm theo luồng, nên test chạy song song không làm lệch.
+Mọi dòng thêm vào `painter.rs`/`paint.rs` nằm dưới `#[cfg(test)]`.
 
-Ngân sách tất định (cổng merge của b2–b3, chốt bằng test; T = số `TextPrimitive` trong danh sách vẽ của khung, đếm từ chính danh sách):
-
-| Khoá | Cảnh | `main` (suy ra) | Ngân sách |
+| Khoá | Đếm gì | `main` (suy ra từ mã), `Flat` N = 1.000 | Xanh từ |
 |---|---|---|---|
-| `alloc` | `Flat paint`, một khung | T + 4 | ≤ T + 2 |
-| `realloc` | `Flat paint`, một khung | ≈ 3 × ⌈log₂ lệnh⌉ | ≤ ⌈log₂(số lệnh)⌉ + 2 |
-| `peak` | `Flat paint`, đỉnh byte sống trong khung trừ lúc bắt đầu | chưa đo: cần home1 | ≤ 0,6 × `main` (số tuyệt đối chốt ở b0 trước khi viết mã b2) |
-| `alloc`, `peak` | mọi cảnh khác của `bench_alloc` | chưa đo: cần home1 | không lớn hơn `main` |
+| `moved` | lần một `Primitive` được chuyển vào một `Vec`/`DisplayList` bên trong `Painter` (`push` vào đoạn; `out.push`, `content.push` ở `finish`) | ≈ 2 × 1.499 | b2: bằng đúng số lệnh lá sau làm phẳng một tầng (hàm của O2) |
+| `cloned` | lần `Primitive::clone` trong `Painter` ngoài nhánh vết | 0 | b1 (chốt chống hồi quy) |
+| `buffers` | bộ chứa lệnh do `Painter` tạo (`segments`, `Vec` của mỗi đoạn, `out`, `content` của mỗi nhóm) | 3 (1 + 1 + 1) | b2: bằng 1 + số nhóm clip do painter dựng trong danh sách |
+| `stack_max` | độ dài lớn nhất của ngăn xếp duyệt | 999 | b3: ≤ độ sâu cây + 1 |
+| `stack_growths` | lần `capacity()` của ngăn xếp duyệt đổi (so trước/sau mỗi lần đẩy) | ≈ 9 | b3: ≤ ⌈log₂(độ sâu + 1)⌉ + 1 |
+
+Assert theo công thức đếm từ chính danh sách vẽ và cây, không theo số tuyệt đối; chạy ở cây `Flat` N = 1.000 và ở mọi hạt của mô hình
+ngẫu nhiên (mục 5). Giới hạn: bộ đếm chỉ thấy chỗ đã gắn. Một thay đổi dựng thêm bộ đệm mà không gắn đếm thì chỉ phép đo (2) thấy; vì
+vậy đột biến M15–M17 chạy cả tệp dò (mục 5). Dung lượng của `out` (`DisplayList`, A4) không đọc được: engine không có `capacity()`
+(`display_list.rs:715-934` chỉ có `len`, `is_empty`), nên phần mọc của A4 chỉ đo ở (2).
+
+**(2) Đếm cấp phát thật: tiêu chí nghiệm thu, chỉ trên home1, không phải cổng CI.**
+
+- Tệp dò nằm **ngoài** `crates/`: `changes/U-ALLOC/probe/alloc_probe_flat.rs` (cảnh `Flat`, chỉ API công khai có từ `c5fa91e`) và
+  `alloc_probe_scenes.rs` (`Keyed`, `list`, danh sách ảo; chỉ chạy cho A = `main` và B, vì `c5fa91e` không có `VirtualList`:
+  `git grep VirtualList c5fa91e -- crates/macon-ui/src` rỗng). Workspace (`members = ["crates/*"]`), CI, clippy và CODEMAP không biên
+  dịch hay đếm chúng.
+- `changes/U-ALLOC/probe.sh`: `git archive` bản cần đo vào thư mục mới (`mktemp -d`), chép tệp dò vào `crates/macon-ui/tests/` của bản
+  sao, rồi `RUSTFLAGS="--cap-lints=warn" taskset -c 5 cargo test --release --locked -p macon-ui --test <tệp> -- --ignored --nocapture
+  --test-threads=1`. `--cap-lints=warn` chỉ hạ `forbid` thành cảnh báo trong bản sao đó, không đổi mã máy. Cách này QC đã chạy được trên
+  home1 (`qc-ualloc-r1.md`, "Lệnh đã chạy" mục 2: release và debug cùng số, ba vòng giống hệt). A, B, C dùng cùng cờ; bench ms (3.3) biên
+  dịch không có cờ này. Nếu cờ không dùng được ở toolchain sau: gói dò riêng có `[workspace]` rỗng trong `changes/U-ALLOC/probe/`
+  (không thuộc workspace), hay `ltrace`/`ptrace` như uvlist-padfix.
+- Bộ cấp phát đếm: `struct Counting;` bọc `std::alloc::System`, đếm `alloc`, `alloc_zeroed`, `realloc`, `dealloc`, tổng byte xin, byte
+  đang sống và đỉnh byte sống. Bộ đếm là `thread_local!` khởi tạo `const` kiểu `Cell<u64>` (không cấp phát khi truy cập), chỉ đếm khi cờ
+  của luồng bật (guard `count(|| app.handle(...))`).
+- Lỗi trang: `minflt` (trường 10) của `/proc/thread-self/stat` trước và sau mỗi khung; không thêm phụ thuộc.
+- Băm O4: tệp dò ghi `Debug` của danh sách vẽ mỗi khung ra tệp; kit băm SHA-256 bằng `hashlib` của Python (không thêm crate).
+
+Ngân sách nghiệm thu (đo bằng tệp dò ở commit b2, b3 của PR và ở b5; T = số `TextPrimitive` trong danh sách vẽ của khung, L = số lệnh,
+cả hai đếm từ chính danh sách):
+
+| Khoá | Cảnh | `main` `48725cb` (QC đã đo) | b2 (`Painter` ghi thẳng) | b3 = cây cuối |
+|---|---|---|---|---|
+| `alloc` | `Flat paint`, một khung | T + 4 (1.003 ở N = 1.000; 10.003 ở N = 10.000) | ≤ T + 2 | ≤ T + 2 |
+| `realloc` | `Flat paint`, một khung | 28 (N = 1.000); 38 (N = 10.000) | ≤ `realloc(main)` − (⌈log₂ L⌉ − 1) | ≤ ⌈log₂ L⌉ + 2 |
+| `peak` | `Flat paint` N = 10.000, đỉnh byte sống trong khung trừ lúc bắt đầu | 3.764.089 B | ≤ 0,6 × `main` | ≤ 0,6 × `main` |
+| `alloc`, `peak` | mọi cảnh khác của tệp dò | đo ở b0 | không lớn hơn `main` | không lớn hơn `main` |
+
+⌈log₂ L⌉ − 1 là số lần mọc của A2 ở `main` (dung lượng 1 → 4 → 8 → … → 2^⌈log₂ L⌉): 10 ở L = 1.499, 13 ở L = 14.999, khớp phần
+`realloc` mà bản thử (a) của QC bỏ được (28 → 18, 38 → 25). Ngăn xếp A5 còn tới b3 nên `realloc` ≤ ⌈log₂ L⌉ + 2 chỉ đòi ở b3: bản
+thử (a) có 18 > 13 ở N = 1.000; trừ 9 lần mọc của ngăn xếp còn khoảng 9 (N = 1.000) và khoảng 12 (N = 10.000), dưới 13 và 16 (ước, chưa
+đo).
 
 ### 3.2 Lỗi trang
 
-`bench_alloc`, N = 10.000, release, `taskset -c 5`, ba tiến trình mỗi bản, 100 khung đo sau 10 khung khởi động; đại lượng là trung vị
-`minflt` mỗi khung của tiến trình. **Đạt** khi cả ba tiến trình của B ≤ 0,6 × trung vị ba tiến trình của A (`main`) ở `Flat paint`, và ở
-mọi cảnh khác B ≤ 1,05 × A. **Không đạt** khi trung vị ba tiến trình của B > 0,6 × A ở `Flat paint`. Còn lại: chưa đủ dữ liệu.
+Tệp dò (3.1 (2)), N = 10.000, release, `taskset -c 5`, ba tiến trình mỗi bản, 100 khung đo sau 10 khung khởi động; đại lượng là trung
+vị `minflt` mỗi khung của tiến trình. **Đạt** khi cả ba tiến trình của B ≤ 0,6 × trung vị ba tiến trình của A (`main`) ở `Flat paint`,
+và ở mọi cảnh khác cả ba tiến trình của B ≤ 1,05 × trung vị của A. **Không đạt** khi trung vị ba tiến trình của B > 0,6 × A ở `Flat
+paint`, **hoặc** trung vị ba tiến trình của B > 1,05 × A ở bất kỳ cảnh nào khác. Còn lại: chưa đủ dữ liệu.
 
 ### 3.3 Thời gian khung: quy tắc kết luận, đăng ký trước khi đo
 
@@ -263,7 +303,8 @@ WP-PATH b9 cần bốn vòng Codex vì parser nhận log thiếu dữ liệu và
    có đơn vị; khoá thiếu, thừa, trùng, không phải số, NaN, âm: log bị từ chối (mã thoát 2), không bao giờ thành kết luận.
 2. **Ràng buộc chéo**: p50 ≤ p95 ≤ p99; số mẫu = 100, N = 10.000 như bench in; SHA của mỗi nhãn giống nhau qua mọi log của lượt và khớp SHA
    đăng ký; băm của kit ghi ở đầu log và giống nhau; thứ tự ABBA/BAAB đảo đúng theo số vòng; mỗi lần chạy có tải trước/sau và
-   `tải_ngoài`; ở `bench_alloc`: `alloc` = T + hằng số của bản (A: 4, B: 2) ở `Flat paint`, `minflt` là số nguyên không âm.
+   `tải_ngoài`; ở log của tệp dò: `alloc` = T + hằng số của bản (A: 4, B: 2) ở `Flat paint`, `minflt` là số nguyên không âm, và
+   dòng cảnh danh sách ảo không có trong log của C (`c5fa91e` chỉ chạy `alloc_probe_flat`).
 3. **Mô hình tham chiếu ngẫu nhiên**: một cài đặt độc lập, ngắn của quy tắc 3.3 tính kết luận từ dữ liệu sinh ngẫu nhiên (≥ 300 bộ log
    mỗi nhánh kết luận); parser phải cho cùng kết luận ở mọi bộ.
 4. **Đột biến hoá trường**: ≥ 2.000 biến đổi tự động của log hợp lệ (xoá dòng, nhân đôi, đổi nhãn, đổi đơn vị, đổi SHA, chèn NaN, đảo thứ
@@ -282,8 +323,9 @@ Kết quả vẽ không đổi **từng phần tử**. Oracle:
 - **O2, oracle độc lập**: làm phẳng danh sách vẽ thành dãy `(clip, lệnh lá)` (`iter_flat` của engine) và so với dãy `(clip, lệnh)` của vết
   vẽ đã bỏ lệnh có clip không diện tích; oracle này không chép thuật toán gom nhóm nào.
 - **O3, golden**: 37 tệp `tests/golden/**` không đổi (0 tệp dự kiến đổi; một tệp đổi là lỗi, không phải golden mới).
-- **O4, A/B với `main`**: `bench_alloc` in băm SHA-256 của `Debug` của danh sách vẽ mỗi khung ở mọi cảnh (`Flat`, `Keyed` × ba loại khung,
-  `list` × ba, danh sách ảo); băm của A và B phải giống hệt. Danh sách vẽ giống hệt thì đầu vào của bộ vẽ engine giống hệt, nên không cần
+- **O4, A/B với `main`**: tệp dò (3.1 (2)) ghi `Debug` của danh sách vẽ mỗi khung ở mọi cảnh (`alloc_probe_flat`: `Flat` × ba loại
+  khung; `alloc_probe_scenes`: `Keyed` × ba, `list` × ba, danh sách ảo), kit băm SHA-256; băm của A và B phải giống hệt. C (`c5fa91e`)
+  chỉ chạy `alloc_probe_flat`. Danh sách vẽ giống hệt thì đầu vào của bộ vẽ engine giống hệt, nên không cần
   so ảnh GPU (test `offscreen_` vẫn chạy ở CI như cũ).
 
 `pub` mới: **không có**. Mọi thay đổi là `pub(crate)` hay riêng (`Painter` đã là `pub(crate)`, `painter.rs:166`). `paint::paint`,
@@ -292,9 +334,12 @@ Kết quả vẽ không đổi **từng phần tử**. Oracle:
 
 ## 5. Kế hoạch kiểm thử
 
-**Đỏ trước** (b1, trước mọi mã sản phẩm): `tests/alloc_budget.rs` đỏ trên `main` ở assert `alloc ≤ T + 2` (thực tế T + 4) và
-`realloc ≤ ⌈log₂ lệnh⌉ + 2`. Unit test luật nhóm của 2.1 viết theo hợp đồng mới cũng đỏ khi chưa có mã (hàm chưa tồn tại thì không biên
-dịch: viết với `todo!()` trong thân mới để đỏ ở assert, như pha 2 của U-VIRTUAL-LIST).
+**Đỏ trước** (commit b1, đầu PR b1–b3, chưa đổi mã sản phẩm ngoài `cfg(test)`): test bộ đếm (3.1 (1)) đỏ trên mã hiện hành ở assert
+`moved` (≈ 2 × số lệnh thay vì 1 ×), `buffers` (3 thay vì 1 ở `Flat`) và `stack_max` (999 thay vì ≤ 3 ở `Flat` N = 1.000); ghi tên test
+và giá trị đỏ vào mô tả PR. Đỏ chỉ trên nhánh: b1–b3 là **một PR** (mục 6), PR chỉ merge khi mọi test xanh, nên `main` và CI của nó
+không bao giờ đỏ; không thêm `#[ignore]`. Unit test luật nhóm (dưới) kiểm hợp đồng **không đổi** của `Painter` qua API hiện có
+(`set_clip`, `rect`, `text`, `clip_group`, `finish`), nên xanh ngay trên mã hiện hành (test đặc tả) và phải giữ xanh qua b2; không cần
+hàm `todo!()` nào.
 
 **Unit test luật nhóm** (b2): clip `None` liền nhau; `Some(a)` → `Some(b)` → `Some(a)` thành ba nhóm; clip NaN mỗi lệnh một nhóm; clip
 không diện tích bỏ lệnh; nhóm canvas giữa nhóm đang mở; nhóm cuối được đóng ở `finish`; hai nhóm lỗi thì lỗi đầu thắng; lỗi duyệt
@@ -306,7 +351,9 @@ lồng có độ lệch, `Label`, `Button` các sắc thái, `TextInput`, `TextA
 diện tích, xen kẽ hai clip). So bằng O1 và O2. Bảng ô phủ bắt buộc (như 51 ô của `virtual_list_model`): mỗi luật của 2.1 (a) và (b) có ít
 nhất một hạt chạm, test đỏ nếu một ô không được chạm.
 
-**Ngân sách cấp phát**: `tests/alloc_budget.rs` (3.1) xanh từ b3; b2 chỉ yêu cầu `realloc` đạt.
+**Ngân sách**: bộ đếm (3.1 (1)) `moved`, `buffers`, `cloned` xanh từ b2; `stack_max`, `stack_growths` xanh từ b3. Số cấp phát thật
+(3.1 (2)) đo bằng tệp dò trên home1 ở commit b2 và b3, ghi vào mô tả PR: b2 đòi `alloc ≤ T + 2` và `realloc ≤ realloc(main) −
+(⌈log₂ L⌉ − 1)`; b3 đòi cả hai khoá của cột b3.
 
 **Đột biến** (b4; `changes/U-ALLOC/mutate.py` từ `changes/U-VIRTUAL-LIST/mutate.py`: biên dịch rồi chạy, bốn kết luận, `LỖI HẠ TẦNG`
 không tính). Dự kiến 17, cần ≥ 10 và mọi đột biến bị bắt:
@@ -333,21 +380,27 @@ không tính). Dự kiến 17, cần ≥ 10 và mọi đột biến bị bắt:
 
 Cổng mỗi bước (home1, `remote-check.sh`): `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`,
 `cargo doc` với `-D warnings`, `cargo test --workspace --locked -- --skip offscreen_`, `python3 tools/check_boundaries.py`,
-`python tools/generate_codemap.py --check`, `python -m unittest discover -s tools -p "test_*.py"`, test của kit.
+`python tools/generate_codemap.py --check`, `python -m unittest discover -s tools -p "test_*.py"`, test của kit. **Mọi commit thêm,
+bớt hay đổi tên test** (đổi số `#[test]` theo tệp và module của CODEMAP): chạy `python tools/generate_codemap.py` rồi `--check` và commit
+cả `docs/CODEMAP.md` lẫn `docs/CODEMAP.json` trong chính commit đó, không dồn tới b4.
 
-## 6. Các bước (mỗi bước một PR)
+## 6. Các bước (b1–b3 một PR; mỗi bước khác một PR)
+
+b1, b2, b3 là ba commit (hay nhóm commit) trên **một nhánh và một PR**, như các pha của U-VIRTUAL-LIST: test đỏ của b1 chỉ đỏ trên nhánh,
+PR merge khi cả ba bước xong và mọi test xanh. Cổng của từng bước được kiểm và ghi ở commit của bước đó.
 
 | Bước | Nội dung | Xong khi | Diff (ước) | Ai |
 |---|---|---|---|---|
-| **b0** dò/đo + kit | (1) Kit `changes/U-ALLOC/` theo 3.4 và test của nó, commit **trước** lần đo đầu. (2) `tests/bench_alloc.rs` (3.1, 4/O4), chỉ API công khai. (3) Dò trên home1, một mình: `size_of::<Primitive>()`, `size_of::<Step>()`; `alloc`/`realloc`/byte/`peak`/`minflt` mọi cảnh trên `main` và `c5fa91e`; đếm `mmap`/`munmap`/`mremap`/`brk` mỗi khung (`strace -c` trên 100 khung); phân lỗi trang theo pha bằng bản vá thử **không commit** (như chẩn đoán uvlist-padfix); biến môi trường glibc (`MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`, `MALLOC_TOP_PAD_`) để phân xử H1/H2/H3. (4) Ghi số tuyệt đối cho ngân sách `peak` (3.1) theo công thức đã đăng ký | kit có test xanh (gồm ≥ 300 log mô hình, ≥ 2.000 đột biến trường); bảng b0 trong tệp này. **Cổng**: H1 + H3 giải thích ≥ 50 % lỗi trang của `Flat paint`; không thì dừng, báo PM, không làm b1 | kit ~800 dòng Python, bench ~200 dòng; sản phẩm 0 | Claude |
-| **b1** test đỏ + oracle | `tests/alloc_budget.rs` (đỏ trên `main`, ghi lượt đỏ); module chép `cfg(test)` (O1) và test so sánh, O2, mô hình ngẫu nhiên và ô phủ; unit test luật nhóm với thân `todo!()` | gate xanh trừ các test đỏ đã liệt kê (ghi tên); O1/O2/mô hình xanh trên mã hiện hành | ≤ 700 dòng (≈ 300 là bản chép), sản phẩm 0 dòng ngoài `cfg(test)` | Codex |
-| **b2** `Painter` ghi thẳng | 2.1 (a) trong `painter.rs` | O1, O2, golden, unit luật nhóm xanh; `alloc_budget`: `realloc` đạt | ≤ 150 dòng `painter.rs` | Codex |
-| **b3** duyệt theo độ sâu | 2.1 (b) trong `paint.rs` | như b2, và `alloc_budget` xanh đủ | ≤ 100 dòng `paint.rs` | Codex |
-| **b4** đột biến + tài liệu | `changes/U-ALLOC/mutate.py` (≥ 10, dự kiến 17), chạy trên home1; `//!` của `paint.rs`/`painter.rs` nói bộ gom ghi thẳng; `generate_codemap.py` rồi `--check` | mọi đột biến `BỊ BẮT`, 0 `LỖI HẠ TẦNG` sau chạy lại; CODEMAP khớp | ≤ 350 dòng | Codex soạn, Claude chạy và đọc |
-| **b5** đo | 3.1–3.3 trên home1 một mình: `bench_alloc` (A/B/C, băm O4), hai lượt ABBA | bảng kết quả và kết luận theo đúng quy tắc vào tệp này; không đổi ngưỡng | tài liệu + log rút gọn | Claude |
+| **b0** dò/đo + kit | (1) Kit `changes/U-ALLOC/` theo 3.4 và test của nó, commit **trước** lần đo đầu. (2) Tệp dò `changes/U-ALLOC/probe/` và `probe.sh` (3.1 (2), 4/O4), chỉ API công khai, ngoài `crates/`: CODEMAP không đổi. (3) Dò trên home1, một mình: `size_of::<Primitive>()`, `size_of::<Step>()`; `alloc`/`realloc`/byte/`peak`/`minflt` mọi cảnh trên `main` và `c5fa91e`; đếm `mmap`/`munmap`/`mremap`/`brk` mỗi khung (`strace -c` trên 100 khung); phân lỗi trang theo pha bằng bản vá thử **không commit** (như chẩn đoán uvlist-padfix); biến môi trường glibc (`MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`, `MALLOC_TOP_PAD_`) để phân xử H1/H2/H3. (4) Ghi số tuyệt đối cho ngân sách `peak` (3.1) theo công thức đã đăng ký | kit có test xanh (gồm ≥ 300 log mô hình, ≥ 2.000 đột biến trường); bảng b0 trong tệp này. **Cổng**: H1 + H3 giải thích ≥ 50 % lỗi trang của `Flat paint`; không thì dừng, báo PM, không làm b1 | kit ~800 dòng Python, bench ~200 dòng; sản phẩm 0 | Claude |
+| **b1** bộ đếm + oracle (PR b1–b3) | bộ đếm `cfg(test)` (3.1 (1)) gắn vào mã hiện hành và test của chúng (đỏ, ghi tên); module chép `cfg(test)` (O1) và test so sánh, O2, mô hình ngẫu nhiên và ô phủ; unit test luật nhóm (đặc tả, xanh); `generate_codemap.py` rồi `--check` | gate xanh trừ các test bộ đếm đỏ đã liệt kê (ghi tên và giá trị); O1/O2/mô hình/unit luật nhóm xanh trên mã hiện hành; CODEMAP khớp | ≤ 700 dòng (≈ 300 là bản chép), sản phẩm 0 dòng ngoài `cfg(test)` | Codex `main` nếu còn credit, không thì Claude (Phước) |
+| **b2** `Painter` ghi thẳng | 2.1 (a) trong `painter.rs` | O1, O2, golden, unit luật nhóm xanh; bộ đếm `moved`, `buffers`, `cloned` xanh; tệp dò trên home1: `alloc ≤ T + 2` và `realloc ≤ realloc(main) − (⌈log₂ L⌉ − 1)` | ≤ 150 dòng `painter.rs` | như b1 |
+| **b3** duyệt theo độ sâu | 2.1 (b) trong `paint.rs` | như b2, và mọi test xanh (PR merge được); tệp dò: `alloc ≤ T + 2`, `realloc ≤ ⌈log₂ L⌉ + 2`, `peak ≤ 0,6 × main` | ≤ 100 dòng `paint.rs` | như b1 |
+| **b4** đột biến + tài liệu | `changes/U-ALLOC/mutate.py` (≥ 10, dự kiến 17), chạy trên home1, M15–M17 chạy cả tệp dò; `//!` của `paint.rs`/`painter.rs` nói bộ gom ghi thẳng; `generate_codemap.py` rồi `--check` | mọi đột biến `BỊ BẮT`, 0 `LỖI HẠ TẦNG` sau chạy lại; CODEMAP khớp | ≤ 350 dòng | soạn: như b1; Claude chạy và đọc |
+| **b5** đo | 3.1–3.3 trên home1 một mình: tệp dò (A/B với cả hai tệp, C chỉ `alloc_probe_flat`; băm O4), hai lượt ABBA | bảng kết quả và kết luận theo đúng quy tắc vào tệp này; không đổi ngưỡng | tài liệu + log rút gọn | Claude |
 | **b6** (điều kiện) | P6: PR engine `DisplayList::with_capacity` và bump rev ở macon-ui | chỉ mở khi chủ dự án duyệt Q2 **và** b5 cho thấy phần mọc của A4 còn ≥ 10 % thời gian `Flat paint` (theo chẩn đoán b0) | PR riêng hai repo | hỏi trước |
 
-b1–b4 merge theo bằng chứng tất định (O1–O4, ngân sách 3.1); thời gian chỉ đo ở b5 trên cây cuối, như WP-MSAA 7.3.
+PR b1–b3 và b4 merge theo bằng chứng tất định (bộ đếm 3.1 (1), O1–O3 ở CI) và số đo tệp dò trên home1 (3.1 (2), O4); thời gian chỉ đo
+ở b5 trên cây cuối, như WP-MSAA 7.3.
 
 ## 7. Rủi ro, câu hỏi cho chủ dự án, điều không làm
 
@@ -357,10 +410,11 @@ b1–b4 merge theo bằng chứng tất định (O1–O4, ngân sách 3.1); th�
 |---|---|---|
 | R1 | Lỗi trang chủ yếu đến từ chuỗi (H2), P2 không đạt 3.2 | cổng của b0: dừng trước khi viết mã |
 | R2 | Sai lệch tinh vi khi gộp nhóm (NaN, clip rỗng, thứ tự lỗi) | luật chép từng biểu thức (2.1), O1 + O2 + ô phủ, M1–M14 |
-| R3 | ms dời theo bố cục heap dù việc giảm (như uvlist-padfix: cùng mã máy, chênh 2,6 %) | cổng chính là số đếm tất định; ms theo quy tắc đăng ký, không chọn bản |
+| R3 | ms dời theo bố cục heap dù việc giảm (như uvlist-padfix: cùng mã máy, chênh 2,6 %) | cổng CI là bộ đếm `cfg(test)` tất định trong `Painter`/`paint_into` cùng danh sách vẽ giống hệt (3.1 (1), mục 4); số cấp phát thật và lỗi trang là nghiệm thu đo trên home1 bằng tệp dò (3.1 (2), 3.2); ms theo quy tắc đăng ký, không chọn bản |
 | R4 | Xung đột với U-R3/U-P1 (`paint.rs`, `painter.rs` là tệp nóng, `changes/U-ARCH-HARDEN-design.md:198`) | U-R3 chưa có mã; P2 giữ nguyên giao diện `Painter` với `widgets` (`rect`, `text`, `clip_group`, `set_clip`) |
-| R5 | Bộ cấp phát đếm bị luồng khác làm lệch | đếm theo luồng, chỉ trong guard; test assert theo công thức của N |
-| R6 | Đếm khác nhau giữa Ubuntu và Windows (CI) | chỉ assert số cấp phát của mã macon-ui (công thức theo T và số lệnh), không assert byte tuyệt đối ở CI; `peak` tuyệt đối chỉ ở `bench_alloc` trên home1 |
+| R5 | Bộ đếm bị luồng khác làm lệch | bộ đếm `cfg(test)` là `thread_local!` như `TRACED`; tệp dò đếm theo luồng, chỉ trong guard, `--test-threads=1` |
+| R6 | Đếm khác nhau giữa Ubuntu và Windows (CI) | CI chỉ assert bộ đếm `cfg(test)`: đếm thao tác của mã macon-ui, không phụ thuộc bộ cấp phát hay hệ điều hành; số cấp phát thật, byte và `peak` chỉ đo bằng tệp dò trên home1 (Linux) |
+| R7 | Bộ đếm `cfg(test)` chỉ thấy chỗ đã gắn: bộ đệm mới không gắn đếm thì CI không thấy | tệp dò ở commit b2, b3 và b5 là nghiệm thu; M15–M17 chạy cả tệp dò (mục 5); câu hỏi Q5 |
 
 ### 7.2 Câu hỏi (kèm khuyến nghị)
 
@@ -373,8 +427,10 @@ b1–b4 merge theo bằng chứng tất định (O1–O4, ngân sách 3.1); th�
 - **Q3** Mục tiêu thời gian của WP: cổng là "không hồi quy 9 ca (≤ +2 %) + ngân sách tất định", còn cải thiện `Flat paint` và mục tiêu
   #56 (so `c5fa91e`) chỉ báo theo quy tắc 3.3? **Khuyến nghị: có**; đặt cải thiện làm cổng thì dễ dẫn tới chọn bản theo bố cục heap.
 - **Q4** Giữ bản chép `cfg(test)` (O1) lâu dài như `rebuild_by_clone`? **Khuyến nghị: giữ tới khi U-R3/U-P1 thay `Painter`**, rồi bỏ cùng PR đó.
-- **Q5** `tests/alloc_budget.rs` chạy ở CI (test thường, N = 1.000, cả Windows)? **Khuyến nghị: có**: tất định, nhanh, và là chốt
-  chống hồi quy cấp phát duy nhất không cần home1.
+- **Q5** (ưu tiên thấp) Có đổi lint workspace `unsafe_code` từ `forbid` sang `deny` (`Cargo.toml:16`) và đặt
+  `#![allow(unsafe_code)]` chỉ ở một tệp test đếm cấp phát, để có cổng đếm cấp phát thật trong CI (Ubuntu và Windows)? Đổi `Cargo.toml`,
+  ngoài phạm vi WP này. **Khuyến nghị: không** (mặc định): bộ đếm `cfg(test)` (3.1 (1)) cùng tệp dò trên home1 đã đủ cho WP; chỉ xét lại
+  nếu sau này hồi quy cấp phát lọt qua bộ đếm mà chỉ home1 thấy (R7).
 - **Q6** Cửa sổ home1 một mình: b0 khoảng 2 giờ, b5 tới 2 × 4 giờ đo + biên dịch. **Khuyến nghị**: xếp b5 vào đêm không có phép đo khác.
 - **Q7** Đường dựng lại (mục 1.4): làm ở giai đoạn sau của WP này hay WP riêng? **Khuyến nghị**: WP này chỉ cam kết đường vẽ; mục 1.4
   là kiểm kê để lập kế hoạch giai đoạn 2 sau b5.
@@ -384,21 +440,26 @@ b1–b4 merge theo bằng chứng tất định (O1–O4, ngân sách 3.1); th�
 - Không đổi engine, rev, `Cargo.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `.github`, ADR; không thêm crate.
 - Không thêm `pub`; không đổi chữ ký `paint`, `PaintInput`, `UiHost`, `UiApp`, `Element`.
 - Không cache lệnh vẽ qua khung, không segment (U-P1), không dùng bit invalidation để bỏ việc (U-R3).
-- Không đặt `#[global_allocator]` hay gọi `mallopt` trong thư viện; bộ cấp phát đếm chỉ ở tệp test.
+- Không đặt `#[global_allocator]` hay gọi `mallopt` trong thư viện; bộ cấp phát đếm chỉ ở tệp dò ngoài `crates/`
+  (`changes/U-ALLOC/probe/`), biên dịch trong bản sao tạm; không thêm `unsafe` vào workspace.
 - Không sửa `tests/bench_rebuild.rs`, `bench_list_frames.rs` (để A/B với `main` và `c5fa91e` đo đúng cùng bench); không sửa golden.
 - Không nới ngưỡng, không bỏ vòng, không chạy lại để lấy số đẹp, không chọn bản theo ms.
 - Không sửa đường dựng lại trong b1–b5 (mục 1.4 chỉ kiểm kê).
 
 ## 8. Giao việc
 
-- **Codex** (nhỏ, rõ, có oracle sẵn): b1 (test đỏ theo đặc tả 3.1 và 5, bản chép nguyên, mô hình ngẫu nhiên theo danh sách ô), b2, b3
-  (mã theo luật 2.1 từng dòng), soạn `mutate.py` của b4 từ danh sách M1–M17.
+- **Codex `main` nếu còn credit, không thì Claude (Phước)** (Codex `ta` đang hết credit; nhỏ, rõ, có oracle sẵn): PR b1–b3 (bộ đếm và
+  test đỏ theo đặc tả 3.1 và 5, bản chép, mô hình ngẫu nhiên theo danh sách ô; mã theo luật 2.1 từng dòng), soạn `mutate.py` của b4 từ
+  danh sách M1–M17. Nếu Claude làm PR b1–b3 thì review chéo do một phiên Claude khác hay Codex khi có credit.
 - **Claude** (đo nhiều vòng, phán đoán): b0 (kit có kiểm dữ liệu, dò lỗi trang, phân xử H1–H3, cổng dừng), chạy và đọc đột biến b4, b5
-  (hai lượt ABBA một mình, kết luận theo quy tắc), review chéo mỗi PR của Codex.
+  (hai lượt ABBA một mình, kết luận theo quy tắc), chạy tệp dò ở commit b2, b3; review chéo mỗi PR của Codex.
 
 ## 9. Điều chưa kiểm ở bước 0
 
-- Mọi số "chưa đo": `size_of::<Primitive>()`, số `realloc`, byte, đỉnh byte sống, phân bổ lỗi trang theo pha, số lời gọi `mmap`/`brk`.
+- Mọi số "chưa đo": phân bổ lỗi trang theo pha, số lời gọi `mmap`/`brk`, số của các cảnh khác `Flat paint` (các số của `Flat paint`
+  ở `48725cb` nay là số đo của QC, mục 1.2).
+- `--cap-lints=warn` của tệp dò mới chạy trên home1 (Linux); không chạy ở CI nên không cần trên Windows.
+- Bộ đếm `cfg(test)` (3.1 (1)) mới là thiết kế: giá trị `main` trong bảng là suy ra từ mã, b1 đo và ghi.
 - Hai `realloc` của bộ chứa nhỏ có thể khác ước lượng theo chính sách mọc của `Vec` ở toolchain 1.96.
 - Đường dựng lại chỉ được kiểm kê bằng đọc mã (mục 1.4), chưa đếm.
 - Cửa sổ thật (bộ vẽ engine, cosmic-text, GPU): ngoài phạm vi, không đo.
