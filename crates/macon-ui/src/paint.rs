@@ -469,6 +469,9 @@ fn list_ring(
 }
 
 #[cfg(test)]
+mod alloc_oracle;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::engine::geometry::Size;

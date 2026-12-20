@@ -4627,6 +4627,13 @@
           "doc": "Vẽ cây phần tử đã có layout thành [`DisplayList`] của engine (U4: Panel, Label, Button).",
           "path": "src/paint.rs",
           "tests": 2
+        },
+        {
+          "class": "test-only",
+          "declared": true,
+          "doc": "Oracle của U-ALLOC (`changes/U-ALLOC.md` mục 4, 5); chỉ biên dịch khi test.",
+          "path": "src/paint/alloc_oracle.rs",
+          "tests": 3
         }
       ],
       "methods": [
@@ -4711,7 +4718,7 @@
             "tests": 17
           }
         ],
-        "unit": 2
+        "unit": 5
       },
       "used_by": [
         "app"
@@ -9667,7 +9674,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 457,
+  "src_tests": 460,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
