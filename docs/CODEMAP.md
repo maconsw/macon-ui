@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 25 module cấp cao, 60 tệp nguồn, 11 widget, 8 seam (trait), 457 `#[test]` trong `src/`, 48 tệp test tích hợp (1042 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 25 module cấp cao, 61 tệp nguồn, 11 widget, 8 seam (trait), 460 `#[test]` trong `src/`, 48 tệp test tích hợp (1042 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -564,7 +564,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 
 - Hiển thị: `pub mod`
 - Trách nhiệm: Vẽ cây phần tử đã có layout thành [`DisplayList`] của engine (U4: Panel, Label, Button).
-- Tệp: `src/paint.rs`
+- Tệp:
+  - `src/paint.rs` [2 test]: (gốc module, mô tả ở trên)
+  - `src/paint/alloc_oracle.rs` (test-only) [3 test]: Oracle của U-ALLOC (`changes/U-ALLOC.md` mục 4, 5); chỉ biên dịch khi test.
 - API (mục `pub` cấp tệp gốc `src/paint.rs`):
   - struct: `PaintInput` L60
   - fn: `paint` L174
@@ -573,7 +575,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `PaintInput` (`src/paint.rs:87`): `new` L89, `with_focused` L136, `with_window_focused` L143, `with_text_generation` L150
 - Phụ thuộc: `components`, `id`, `layouts`, `painter`, `runtime`, `themes`, `widgets`
 - Được dùng bởi: `app`
-- Test đơn vị trong module (`#[test]`): 2
+- Test đơn vị trong module (`#[test]`): 5
 - Test tích hợp (`tests/`):
   - `paint.rs` (theo tên; 48 test)
   - `bench_rebuild.rs` (theo import; 2 test)
