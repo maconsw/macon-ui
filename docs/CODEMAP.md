@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 25 module cấp cao, 60 tệp nguồn, 11 widget, 8 seam (trait), 449 `#[test]` trong `src/`, 48 tệp test tích hợp (1042 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 25 module cấp cao, 60 tệp nguồn, 11 widget, 8 seam (trait), 451 `#[test]` trong `src/`, 48 tệp test tích hợp (1042 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -108,9 +108,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `RowHost` (`widgets`, `src/widgets/list.rs:570`, `pub(crate)`)
   - `fn`: `caret_stops` L572, `text_width` L574
   - Cài đặt: `HostRows` (`src/app.rs:520`)
-- `RowMeasure` (`widgets`, `src/widgets/list.rs:958`, `pub(crate)`)
-  - `fn`: `with_stops` L960, `run_width` L969, `head_width` L973
-  - Cài đặt: `Measuring` (`src/widgets/list.rs:983`), `Reading` (`src/widgets/list.rs:1007`)
+- `RowMeasure` (`widgets`, `src/widgets/list.rs:955`, `pub(crate)`)
+  - `fn`: `with_stops` L957, `run_width` L966, `head_width` L970
+  - Cài đặt: `Measuring` (`src/widgets/list.rs:980`), `Reading` (`src/widgets/list.rs:1004`)
 - `RowSource` (`widgets`, `src/widgets/list.rs:322`, `pub(crate)`)
   - `fn`: `len` L324, `key` L326, `facts` L328, `position` L330, `first_selected` L332
   - Cài đặt: `Vec` (`src/widgets/list.rs:336`), `VirtualRows` (`src/widgets/virtual_list.rs:375`)
@@ -932,7 +932,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/button.rs`: Vẽ `Button`: nền theo sắc thái, lớp trạng thái hover/pressed, chữ căn giữa.
   - `src/widgets/canvas.rs` [7 test]: `Canvas`: widget để app tự vẽ (chỗ cắm của `term_view` ở macon-term).
   - `src/widgets/label.rs`: Vẽ `Label`: một đoạn chữ đặt tại góc vùng nội dung.
-  - `src/widgets/list.rs` [37 test]: `ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.
+  - `src/widgets/list.rs` [39 test]: `ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.
   - `src/widgets/mod.rs`: (gốc module, mô tả ở trên)
   - `src/widgets/modal.rs`: `Modal`: lớp phủ bẫy focus (hộp xác nhận, bảng lệnh). U-OVERLAY.
   - `src/widgets/panel.rs`: Vẽ nền và viền của vùng chứa (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`) và của `Label` có nền.
@@ -965,8 +965,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `From<&ListEntry<Msg>> for EntryFacts` (`src/widgets/list.rs:286`): `from`
   - `RowSource<Msg> for Vec` (`src/widgets/list.rs:336`): `len`, `key`, `facts`, `position`, `first_selected`
   - `Hasher for TextHasher` (`src/widgets/list.rs:637`): `write`, `write_u8`, `finish`
-  - `RowMeasure for Measuring` (`src/widgets/list.rs:983`): `with_stops`, `run_width`, `head_width`
-  - `RowMeasure for Reading` (`src/widgets/list.rs:1007`): `with_stops`, `run_width`, `head_width`
+  - `RowMeasure for Measuring` (`src/widgets/list.rs:980`): `with_stops`, `run_width`, `head_width`
+  - `RowMeasure for Reading` (`src/widgets/list.rs:1004`): `with_stops`, `run_width`, `head_width`
   - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:321`): `caret_positions`
   - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:449`): `caret_positions`
   - `std::fmt::Debug for ClipboardRequest` (`src/widgets/text_input.rs:1167`): `fmt`
@@ -976,7 +976,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `RowSource<Msg> for VirtualRows` (`src/widgets/virtual_list.rs:375`): `len`, `key`, `facts`, `position`, `first_selected`
 - Phụ thuộc: `components`, `host`, `icons`, `id`, `layout_types`, `layouts`, `painter`, `runtime`, `text_edit`, `themes`, `widget_state`
 - Được dùng bởi: `app`, `dispatch`, `paint`, `testing`
-- Test đơn vị trong module (`#[test]`): 90
+- Test đơn vị trong module (`#[test]`): 92
 - Test tích hợp (`tests/`):
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_text_area.rs` (theo import; 2 test)
@@ -1065,9 +1065,9 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `From<&ListEntry<Msg>> for EntryFacts` (`src/widgets/list.rs:286`): `from`
   - `RowSource<Msg> for Vec` (`src/widgets/list.rs:336`): `len`, `key`, `facts`, `position`, `first_selected`
   - `Hasher for TextHasher` (`src/widgets/list.rs:637`): `write`, `write_u8`, `finish`
-  - `RowMeasure for Measuring` (`src/widgets/list.rs:983`): `with_stops`, `run_width`, `head_width`
-  - `RowMeasure for Reading` (`src/widgets/list.rs:1007`): `with_stops`, `run_width`, `head_width`
-- Test đơn vị trong module (`#[test]`): 37
+  - `RowMeasure for Measuring` (`src/widgets/list.rs:980`): `with_stops`, `run_width`, `head_width`
+  - `RowMeasure for Reading` (`src/widgets/list.rs:1004`): `with_stops`, `run_width`, `head_width`
+- Test đơn vị trong module (`#[test]`): 39
 - Test tích hợp (`tests/`):
   - `list.rs` (theo tên; 53 test)
   - `list_text_clip.rs` (theo tên; 16 test)

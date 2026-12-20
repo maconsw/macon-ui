@@ -106,41 +106,36 @@ không thêm phụ thuộc. Không làm ảnh gallery (PM cập nhật sau).
 ## Bảng trạng thái (số đo của từng đoạn; Codex list-measure-r6 #1, r7 #1)
 
 Bất biến PM: số đo hỏng (NaN, ±vô cực, âm) của **một** đoạn chữ chỉ làm đoạn đó bị bỏ, không ảnh hưởng đoạn khác. Từ r7 phát
-biểu chính xác: **với mọi hàng, display list (nội dung, vị trí, clip) của hàng có đoạn X `Bad` đúng bằng display list của
+biểu mục tiêu: **với mọi hàng, display list (nội dung, vị trí, clip) của hàng có đoạn X `Bad` đúng bằng display list của
 hàng không có đoạn X** (X ∈ {chữ chính, chữ phụ, huy hiệu, chữ cuối hàng, tiêu đề nhóm}; "không có" = chữ chính / tiêu đề
 rỗng, chữ huy hiệu / chữ phụ / chữ cuối hàng `None`), và là thuộc tính của mô hình tiêm lỗi (mục "Sửa theo Codex
-list-measure-r7"). Từ r6 bất biến này đúng **bằng cấu trúc**, không theo từng nhánh:
+list-measure-r7"). Phạm vi thực hiện có giới hạn ở mục "Chưa kiểm / không chắc":
 
 - **một bước kiểm hợp lệ**: số host trả chỉ đi vào hình học qua `Measured::of` (hữu hạn và `≥ 0` → `Good(w)`; NaN, ±vô cực,
   âm kể cả `-1e-7` → `Bad`; `-0.0` là `Good`), ở hai chỗ sinh số đo (`RowTexts::width` của nguồn có host, `Reading::run_width`
   của nguồn chỉ đọc), cả hai gọi đúng hàm đó. `RowMeasure::run_width` trả `Measured`; `cut`/`cut_bisect` chỉ hỏi
   `Measured::within(avail)` (`Bad` không bao giờ vừa); không nhánh nào đọc số đo thô (không còn `+∞` "hợp lệ nhưng không vừa");
-- **một số đo của mỗi đoạn**: số đo liền chuỗi của **cả chuỗi** của đoạn (cột 2). `fit_run` xếp một đoạn một kiểu chữ:
+- **số đo của mỗi đoạn**: số đo liền chuỗi của **cả chuỗi** của đoạn (cột 2); chữ chính được đo một mình khi chữ phụ bị bỏ. `fit_run` xếp một đoạn một kiểu chữ:
   `Bad` → `None` (đoạn bị bỏ; hàm tính chỗ không được gọi); `Good` vừa → giữ cả chuỗi; `Good` quá rộng → `cut` (tiền tố đo
   `Bad` là "không vừa");
 - **thứ tự quyết định** `chữ cuối hàng → huy hiệu → chữ chính → chữ phụ`: đoạn sau chỉ đọc bề rộng **đã giữ** (luôn `Good`,
   hữu hạn) của các đoạn trước; đoạn `Bad` có bề rộng đã giữ 0 và **không** cộng khoảng hở. Riêng số đo của **chính** chữ phụ
-  (cả chuỗi, không phụ thuộc đoạn nào) được xét trước chữ chính (r7), vì nó quyết định chữ chính có đầu `chính + "  "` hay
-  đứng một mình;
-- **đoạn bị bỏ không góp vào chuỗi nào được đo hay cắt** (r7): mọi nhánh bỏ một đoạn đi vào **đúng** nhánh của hàng không có
-  đoạn đó; chữ chính đứng một mình luôn đo và cắt trên chính chuỗi chữ chính (`fit_plain`), không trên chuỗi ghép.
+  (cả chuỗi, không phụ thuộc đoạn nào) được xét trước đầu chữ chính (r7), vì nó quyết định có xét đầu `chính + "  "` hay
+  chữ chính đứng một mình; khi đó mới biết số đo của chính chữ chính;
+- **đoạn bị bỏ không góp vào chuỗi nào được đo hay cắt** (r7): các nhánh đã xét số đo hỏng xếp các đoạn còn lại như hàng không có
+  đoạn bị bỏ; chữ chính đứng một mình luôn đo và cắt trên chính chuỗi chữ chính (`fit_plain`), không trên chuỗi ghép.
 
 | Đoạn | Số đo của đoạn | `Good` vừa | `Good` quá rộng | `Bad` | Chỗ của các đoạn sau |
 |---|---|---|---|---|---|
 | Chữ cuối hàng | cả chuỗi (`caption`) | giữ; vùng `[xuống(right − w), right]` | cắt trong `min(w, 0,4 × hàng, right − content_start)`; vùng co theo phần vẽ; không tiền tố nào vừa: bỏ | bỏ | giữ: `content_right` = xuống(mép trái − gap); bỏ: `content_right` = `right` |
 | Chữ huy hiệu | cả chuỗi (`caption`) | giữ; vùng `[content_start, min(main_left, content_right)]` | cắt trong `[content_start, min(lên(content_start + w + gap), content_right)]`; không tiền tố nào vừa: bỏ | bỏ (vùng rộng 0) | giữ ≥ 1 grapheme: `main_left` = lên(`content_start` + w + gap); bỏ: `main_left` = `content_start` |
-| Chữ chính (không rỗng), có chữ phụ không rỗng và `Good` | đầu `chính + "  "` (`body`) | giữ chữ chính và khoảng hở; chữ phụ xếp trong `avail − w` | chữ phụ và khoảng hở bị bỏ; chữ chính đứng một mình (dòng dưới) | chữ chính **và khoảng hở** bị bỏ | chữ phụ: ngay sau đầu (`Good` vừa); **từ `main_left`**, đứng một mình trong cả `avail` (`Bad`); không có (`Good` quá rộng) |
+| Chữ chính (không rỗng), có chữ phụ không rỗng và `Good` | đầu `chính + "  "` (`body`) | giữ chữ chính và khoảng hở; chữ phụ xếp trong `avail − w` | chữ phụ và khoảng hở bị bỏ; chữ chính đứng một mình (dòng không chữ phụ) | chữ chính **và khoảng hở** bị bỏ | chữ phụ: ngay sau đầu (`Good` vừa); **từ `main_left`**, đứng một mình trong cả `avail` (`Bad`); không có (`Good` quá rộng và chữ chính riêng `Good`); xếp lại từ `main_left` nếu chữ chính riêng `Bad` |
+| Chữ chính, chữ phụ bị bỏ sau khi xét đầu | cả chữ chính (`body`), đo một mình | giữ | cắt | bỏ | nếu chữ phụ `Good`, xếp lại một mình trong cả `avail`; không giữ được grapheme nào thì không vẽ |
 | Chữ chính, không chữ phụ (hay chữ phụ `Bad`) | cả chữ chính (`body`) | giữ | cắt ở ranh giới của chính chữ chính | bỏ | — |
-| Chữ phụ | cả chữ phụ (`body` cỡ `caption`), xét **trước** chữ chính | giữ | cắt; không grapheme nào vừa: bỏ | bỏ: như hàng không có chữ phụ | bỏ (hay không giữ gì): chữ chính đứng một mình, không khoảng hở, đo và cắt trên chính chuỗi chữ chính (r7; r8: cả khi đầu `Bad`) |
+| Chữ phụ | cả chữ phụ (`body` cỡ `caption`), xét **trước** đầu chữ chính | giữ | cắt; không grapheme nào vừa: bỏ | bỏ: như hàng không có chữ phụ | bỏ (hay không giữ gì): chữ chính đứng một mình, không khoảng hở, đo và cắt trên chính chuỗi chữ chính (r7; r8: cả khi đầu `Bad`) |
 | Tiêu đề nhóm | cả chuỗi (`caption`) | giữ | cắt | bỏ | — |
 
-**Thứ tự ưu tiên** (Codex list-measure-r8 #1): dòng "Chữ phụ" thắng dòng "Chữ chính, có chữ phụ". Chữ phụ bị bỏ vì **bất
-kỳ** lý do nào (`Bad`; không giữ được grapheme nào, sau đầu `Good` vừa **hay** đứng một mình vì đầu `Bad`; đầu `Good` không
-vừa) thì chữ chính được đo lại **một mình** (số đo của đoạn chữ chính lúc đó là cả chữ chính, không phải đầu) và hàng đúng
-bằng hàng không có chữ phụ. Đầu `Bad` chỉ bỏ chữ chính khi chữ phụ đứng một mình giữ được ≥ 1 grapheme. Ví dụ (ca của
-Codex): còn 7 dp, `"a"` 6 dp, đầu `"a  "` NaN, chữ phụ `"b"` 10 dp: vẽ `"a"` như hàng không có chữ phụ (trước r8: không vẽ
-gì). Còn lại (chưa xử lý, mô hình không sinh): đầu `Good` mà cả chữ chính `Bad`, chữ phụ bị bỏ (không giữ gì sau đầu, hay đầu
-không vừa): không vẽ gì, trong khi hàng không có chữ chính có thể vẽ chữ phụ đứng một mình (mục "Chưa kiểm / không chắc").
+**Thứ tự ưu tiên** (r8 #1; vòng 3 fix-listview-bad-head): xét chữ phụ trước đầu. Nếu chữ phụ bị bỏ vì `Bad`, không giữ được grapheme nào hoặc đầu không vừa, đo chữ chính một mình. Nếu số đo đó `Bad`, bất biến PM ưu tiên: bỏ chữ chính và xếp lại chữ phụ `Good` một mình trong cả `avail`. Nếu chữ chính `Good`, vẽ nó một mình như hàng không có chữ phụ. Đầu `Bad` và chữ phụ đứng một mình giữ được ≥ 1 grapheme thì bỏ đầu. Ví dụ còn 7 dp, `"a"` 6 dp, đầu `"a  "` NaN, chữ phụ `"b"` 10 dp: vẽ `"a"`. Trường hợp chữ phụ được giữ sau đầu `Good` không đo chữ chính riêng; xem giới hạn bên dưới.
 
 Sau đó mỗi đoạn còn giữ được chốt theo clip **hiệu lực** của tổ tiên (r5 #2; vị trí không đổi). Chữ chính rỗng với chữ phụ
 không rỗng (r7, đổi hành vi): **không có** chữ chính, như dòng `Bad` của chữ chính: chữ phụ từ `main_left`, không khoảng hở
@@ -1120,6 +1115,8 @@ Phiên `lm-r8-bench1` (HEAD `0d5c628`, 4 lượt liền, không ghim lõi; load 
 
 ## Chưa kiểm / không chắc
 
+- **Giới hạn đã biết — đầu `Good`, chữ chính một mình `Bad`, chữ phụ được giữ sau đầu**: PM đã xác nhận ngày 2026-12-20 thu hẹp bất biến và giữ ngoại lệ này vì phát hiện cần thêm một lần đo mỗi hàng có chữ phụ, vượt ngân sách `2*shown+1`. Chỉ phát hiện chữ chính riêng `Bad` khi nhánh đã đo nó; `room = head + secondary` là ngoại lệ có chủ ý. Các mức chỗ trong test `a_good_head_with_a_bad_primary_draws_like_no_primary` thuộc bất biến vì chữ phụ bị bỏ sau khi xét đầu; mô hình tiêm lỗi ngẫu nhiên không sinh trường hợp này vì chữ chính `Bad` luôn kèm đầu `Bad`. Nhánh chữ phụ bị bỏ đã xử lý nhờ số đo chữ chính một mình vốn cần thiết.
+
 - **Chưa nhìn ảnh thật**: không chạy GPU/cửa sổ; ảnh gallery do PM chụp lại. Bằng chứng là display list và số đo của
   `TextSystem` (cùng phông với gallery).
 - **Cộng số đo theo đoạn** (đã sửa ở r3): bề rộng quyết định là số đo liền chuỗi của chính chuỗi sẽ vẽ; bảng theo đoạn chỉ
@@ -1171,11 +1168,7 @@ Phiên `lm-r8-bench1` (HEAD `0d5c628`, 4 lượt liền, không ghim lõi; load 
   của đoạn là số đo của đầu), dù `chính` đứng riêng vừa. Từ r7, khi chữ phụ `Bad` thì không có đầu: chữ chính đo một mình
   và được vẽ (như hàng không có chữ phụ). Vì vậy quyết định của chữ chính phụ thuộc số đo **của chính** chữ phụ (cả chuỗi,
   không phụ thuộc vị trí), điều r6 đã tránh; bất biến "hàng có đoạn Bad = hàng không có đoạn đó" đòi đúng điều này. Từ r8,
-  đầu `Bad` mà chữ phụ đứng một mình không giữ gì thì chữ chính cũng đo một mình (thứ tự ưu tiên, mục "Bảng trạng thái").
-- **Đầu `Good` nhưng cả chữ chính `Bad`** (r8, chưa xử lý): khi chữ phụ bị bỏ (không giữ gì sau đầu, hay đầu không vừa),
-  chữ chính đo lại một mình, `Bad`, nên không vẽ gì; hàng không có chữ chính lại có thể vẽ chữ phụ đứng một mình. Bất biến
-  "hàng có đoạn Bad = hàng không có đoạn đó" không được bảo đảm ở ca này. Mô hình tiêm lỗi không sinh nó (chữ chính `Bad`
-  luôn kèm đầu `Bad`); không có test.
+  đầu `Bad` mà chữ phụ đứng một mình không giữ gì thì chữ chính `Good` cũng đo một mình (thứ tự ưu tiên, mục "Bảng trạng thái").
 - **Bench khung (r7)**: đạt ≤ +10 % theo thống kê tổng hợp **của phiên** `lm-r7-bench3`; phiên `lm-r7-bench2` (load
   average 11) **vượt** (p50 từng vòng nhảy giữa hai mức ở cả hai cây; mục "Số đo", lượt r7). Nguyên nhân chênh lệch giữa
   hai phiên **chưa được xác lập** (Codex list-measure-r8 #2); nợ đo lại theo cặp trên máy có tải ổn định (issue macon-ui do
