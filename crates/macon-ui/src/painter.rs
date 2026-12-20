@@ -343,3 +343,135 @@ impl<'a> Painter<'a> {
         Ok(out)
     }
 }
+
+#[cfg(test)]
+mod allocation_group_tests {
+    use super::*;
+
+    fn rect(x: f32, width: f32) -> Rect {
+        Rect::new(Point::new(x, 0.0), Size::new(width, 10.0))
+    }
+
+    fn command() -> RectPrimitive {
+        RectPrimitive::new(rect(0.0, 1.0), Color::new(1.0, 0.0, 0.0, 1.0))
+    }
+
+    #[test]
+    fn clip_runs_preserve_order_and_close_at_finish() {
+        let theme = Theme::light();
+        let mut painter = Painter::new(&theme, 1.0);
+        let a = rect(0.0, 10.0);
+        let b = rect(1.0, 10.0);
+        for clip in [Some(a), Some(b), Some(a)] {
+            painter.set_clip(clip);
+            painter.rect(command());
+        }
+        let actual = painter.finish().expect("nhóm clip hợp lệ");
+        let mut expected = DisplayList::new();
+        for clip in [a, b, a] {
+            let mut content = DisplayList::new();
+            content.push(Primitive::Rect(command()));
+            expected.push_clip(ClipGroup::new(ClipShape::Rect(clip), content).unwrap());
+        }
+        assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+    }
+
+    #[test]
+    fn equal_signed_zero_clips_share_first_group() {
+        let theme = Theme::light();
+        let mut painter = Painter::new(&theme, 1.0);
+        let first = rect(0.0, 10.0);
+        painter.set_clip(Some(first));
+        painter.rect(command());
+        painter.set_clip(Some(rect(-0.0, 10.0)));
+        painter.rect(command());
+        let actual = painter.finish().expect("nhóm clip hợp lệ");
+        let mut content = DisplayList::new();
+        content.push(Primitive::Rect(command()));
+        content.push(Primitive::Rect(command()));
+        let mut expected = DisplayList::new();
+        expected.push_clip(ClipGroup::new(ClipShape::Rect(first), content).unwrap());
+        assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+    }
+
+    fn group(clip: Rect, commands: usize) -> Primitive {
+        let mut content = DisplayList::new();
+        for _ in 0..commands {
+            content.push(Primitive::Rect(command()));
+        }
+        Primitive::Clip(ClipGroup::new(ClipShape::Rect(clip), content).unwrap())
+    }
+
+    fn painted(clips: &[Option<Rect>]) -> Result<DisplayList, PaintError> {
+        let theme = Theme::light();
+        let mut painter = Painter::new(&theme, 1.0);
+        for &clip in clips {
+            painter.set_clip(clip);
+            painter.rect(command());
+        }
+        painter.finish()
+    }
+
+    #[test]
+    fn commands_without_clip_stay_at_the_top_level() {
+        let a = rect(0.0, 10.0);
+        let actual = painted(&[None, None, Some(a), None]).unwrap();
+        let expected: Vec<Primitive> = vec![
+            Primitive::Rect(command()),
+            Primitive::Rect(command()),
+            group(a, 1),
+            Primitive::Rect(command()),
+        ];
+        assert_eq!(actual.iter().cloned().collect::<Vec<_>>(), expected);
+    }
+
+    /// Clip không diện tích (rộng 0, âm, kích thước NaN) bỏ lệnh của nó; gốc NaN hay vô hạn có diện tích nên dựng nhóm
+    /// và lỗi.
+    #[test]
+    fn clips_without_area_drop_and_non_finite_origins_fail() {
+        let a = rect(0.0, 10.0);
+        for width in [0.0, -1.0, f32::NAN] {
+            let actual = painted(&[Some(a), Some(rect(0.0, width)), Some(a)]).unwrap();
+            // Lệnh bị bỏ vẫn đóng nhóm đang mở (clip khác): hai nhóm `a`.
+            let expected = [group(a, 1), group(a, 1)];
+            assert_eq!(actual.iter().cloned().collect::<Vec<_>>(), expected);
+        }
+        for x in [f32::NAN, f32::INFINITY] {
+            let err = painted(&[Some(a), Some(rect(x, 10.0))]).unwrap_err();
+            assert!(matches!(err, PaintError::Clip(_)), "{err:?}");
+        }
+    }
+
+    #[test]
+    fn a_canvas_group_closes_the_open_run() {
+        let theme = Theme::light();
+        let mut painter = Painter::new(&theme, 1.0);
+        let a = rect(0.0, 10.0);
+        let canvas = group(rect(2.0, 3.0), 1);
+        painter.set_clip(Some(a));
+        painter.rect(command());
+        let Primitive::Clip(inner) = canvas.clone() else {
+            unreachable!()
+        };
+        painter.clip_group(inner);
+        painter.set_clip(Some(a));
+        painter.rect(command());
+        let actual = painter.finish().unwrap();
+        let expected = [group(a, 1), canvas, group(a, 1)];
+        assert_eq!(actual.iter().cloned().collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn the_first_failing_group_wins() {
+        let a = rect(0.0, 10.0);
+        let first = painted(&[Some(rect(f32::NAN, 10.0))]).unwrap_err();
+        let second = painted(&[Some(rect(f32::INFINITY, 10.0))]).unwrap_err();
+        assert_ne!(first, second, "hai lỗi phân biệt được");
+        let both = [
+            Some(rect(f32::NAN, 10.0)),
+            Some(a),
+            Some(rect(f32::INFINITY, 10.0)),
+        ];
+        assert_eq!(painted(&both).unwrap_err(), first);
+    }
+}

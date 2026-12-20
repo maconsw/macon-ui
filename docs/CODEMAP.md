@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 25 module cấp cao, 60 tệp nguồn, 11 widget, 8 seam (trait), 451 `#[test]` trong `src/`, 48 tệp test tích hợp (1042 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 25 module cấp cao, 60 tệp nguồn, 11 widget, 8 seam (trait), 457 `#[test]` trong `src/`, 48 tệp test tích hợp (1042 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -601,7 +601,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `std::error::Error for PaintError` (`src/painter.rs:45`): (không có `fn`)
 - Phụ thuộc: `components`, `id`, `layout_types`, `layouts`, `themes`
 - Được dùng bởi: `dispatch`, `paint`, `widgets`
-- Test đơn vị trong module (`#[test]`): 0
+- Test đơn vị trong module (`#[test]`): 6
 - Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
 
 ## retained

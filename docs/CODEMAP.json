@@ -4847,7 +4847,7 @@
           "declared": true,
           "doc": "Primitive vẽ dùng chung: bộ gom lệnh [`Painter`], ngữ cảnh của một nút [`NodeCtx`], lỗi [`PaintError`] và các hàm tiện ích (điều kiện thấy được, hộp vòng focus, bo góc, alpha). Mọi hàm vẽ của `widgets` nhận `Painter`; thứ tự vẽ, clip phẳng và lượt duyệt cây ở [`paint`](crate::paint).",
           "path": "src/painter.rs",
-          "tests": 0
+          "tests": 6
         }
       ],
       "methods": [
@@ -4994,7 +4994,7 @@
       "root": "src/painter.rs",
       "tests": {
         "integration": [],
-        "unit": 0
+        "unit": 6
       },
       "used_by": [
         "dispatch",
@@ -9667,7 +9667,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 451,
+  "src_tests": 457,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
