@@ -1,7 +1,9 @@
 # U-ALLOC: giảm cấp phát mỗi khung khi vẽ lại cây lớn (kế hoạch, bước 0)
 
 Issue macon-ui #56 (nợ để lại của PR #55, U-VIRTUAL-LIST V1). Tài liệu này là **kế hoạch cài đặt**: bước 0 không có mã sản phẩm,
-không chạy phép đo nào. Gốc: `origin/main` = `48725cb`. Engine ghim `b77f1d0` (`Cargo.toml:13`), **không đổi** trong WP.
+tác giả không chạy phép đo nào. Số đo trích ở đây là của QC độc lập r1 trên home1 (`pm/macon-engine/results/qc-ualloc-r1.md`, bảng
+"Số đo của QC"; bản sao `git archive` của `48725cb` cộng tệp dò, ngoài repo). Gốc: `origin/main` = `48725cb`. Engine ghim `b77f1d0`
+(`Cargo.toml:12`), **không đổi** trong WP.
 
 Không đổi `Cargo.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `.github`, ADR; không thêm phụ thuộc; không thêm mục `pub`
 (mọi `pub` mới là câu hỏi cho chủ dự án, mục 7). Quy ước số: "suy ra từ mã" kèm tệp:dòng là số đếm từ mã nguồn, chưa ai chạy;
@@ -12,19 +14,24 @@ Không đổi `Cargo.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `.
 - **`Flat paint` không đi qua đường dựng lại.** Cảnh này là `RedrawRequested` không đánh dấu dựng lại (`tests/bench_rebuild.rs:9`,
   `:121-123`): `redraw` không gọi `view`, `reconcile` hay layout (`app.rs:1788-1813`), chỉ vẽ và `draw`. "Bố cục heap mà lần dựng để
   lại" (#56) là **bối cảnh**; cấp phát mỗi khung của chính cảnh này đều nằm trên **đường vẽ**.
-- Một khung `Flat paint` cấp phát **10.003 lần** (suy ra từ mã, mục 1.2), khớp đúng số `ptrace` đã đo ở uvlist-padfix
-  (`changes/U-VIRTUAL-LIST.md:313`): 9.999 chuỗi chữ (một `String` cho mỗi `TextPrimitive`) và 4 bộ chứa. Ngoài ra khoảng 36 lần
-  `realloc` (suy ra) vì ba `Vec` lớn mọc từ rỗng mỗi khung: bộ gom của `Painter`, `DisplayList` đích, ngăn xếp duyệt.
-- **Giả thuyết cho ~790 lỗi trang mỗi khung** (chưa đo: cần home1): hai bộ đệm lệnh vẽ mới mỗi khung, mỗi cái
-  16.384 × `size_of::<Primitive>()` ≈ 1,6–2,1 MB, cộng lại 800–1.050 trang 4 KiB. Bản đã đo: đặt cố định ngưỡng `mmap`/`trim` của glibc
-  thì lỗi trang gần như hết và p50 từ ~3,5 xuống ~2,5 ms (`changes/U-VIRTUAL-LIST.md:321-322`).
+- Một khung `Flat paint` cấp phát **10.003 lần**: suy ra từ mã (mục 1.2) và nay **đã đo ở `48725cb`** (QC r1, N = 10.000; 1.003 ở
+  N = 1.000, tức T + 4), cùng số với `ptrace` của uvlist-padfix ở SHA cũ (A = `c5fa91e`, B = `cc410c5`,
+  `changes/U-VIRTUAL-LIST.md:313`): 9.999 chuỗi chữ (một `String` cho mỗi `TextPrimitive`) và 4 bộ chứa. Ngoài ra **38** lần `realloc`
+  (QC đo; 28 ở N = 1.000) vì ba `Vec` lớn mọc từ rỗng mỗi khung: bộ gom của `Painter`, `DisplayList` đích, ngăn xếp duyệt.
+- **~790 lỗi trang mỗi khung** (QC đo: 791 ở N = 10.000, release): giả thuyết chính là hai bộ đệm lệnh vẽ mới mỗi khung, mỗi cái
+  16.384 × `size_of::<Primitive>()` = 16.384 × 112 B = 1,75 MiB ≈ 448 trang 4 KiB. Bằng chứng sơ bộ: bản thử `Painter` ghi thẳng
+  (2.1 (a)) của QC, không commit, hạ lỗi trang 791 → **0** và đỉnh byte sống còn **0,58 ×**, toàn bộ test macon-ui xanh (một tiến
+  trình, không ABBA, có thể một phần do may về bố cục heap). Đặt cố định ngưỡng `mmap`/`trim` của glibc thì lỗi trang gần như hết và p50
+  từ ~3,5 xuống ~2,5 ms (`changes/U-VIRTUAL-LIST.md:321-322`), nhưng phép đo đó khớp với **mọi** giả thuyết "đỉnh heap bị trim" (H1, H2,
+  H3, mục 1.3) nên không phân biệt chúng.
 - **Phần của engine**: chuỗi chữ là `pub text: String` của `TextPrimitive` (engine); `DisplayList` không có `with_capacity`;
   `UiHost::draw` nhận danh sách theo giá trị (`host.rs:66`). cosmic-text **không chạy** trong bench này (`FakeHost`, đường vẽ không
   dàn chữ). macon-ui không đổi engine; phần nào cần engine là điều kiện, PR riêng, hỏi chủ dự án.
 - **Thiết kế chọn** (mục 2): `Painter` ghi **thẳng** vào `DisplayList` đích (bỏ bộ gom trung gian và lượt chép lại ở `finish`),
-  và duyệt cây bằng ngăn xếp **theo độ sâu** (mỗi tầng một iterator con) thay cho ngăn xếp theo bề rộng. Không `pub` mới, không trạng
-  thái giữ qua khung, không đổi engine. Số lần `malloc` gần như không đổi (10.003 → 10.001: chuỗi chữ là của engine), nhưng bỏ một
-  bộ đệm 1,6–2,1 MB, ngăn xếp 0,4–0,5 MB, khoảng 24 lần `realloc` và một lượt chép 15.000 lệnh.
+  và duyệt cây bằng **ngăn xếp tầng** (mỗi tầng một iterator con, dài bằng độ sâu cây) thay cho ngăn xếp hiện nay, vốn cũng duyệt trước
+  theo độ sâu nhưng giữ **mọi anh em chờ** (9.999 phần tử ở `Flat`). Không `pub` mới, không trạng thái giữ qua khung, không đổi engine.
+  Số lần `malloc` gần như không đổi (10.003 → 10.001: chuỗi chữ là của engine), nhưng bỏ một bộ đệm 1,75 MiB, ngăn xếp 256 KiB, khoảng
+  26 lần `realloc` (38 → ~12, ước) và một lượt chép 15.000 lệnh.
 - **Ngân sách** (mục 3): cổng CI là bộ đếm `cfg(test)` tất định **bên trong** `Painter`/`paint_into` (lệnh đã chuyển, lần chép lệnh,
   bộ chứa lệnh đã tạo, độ dài và số lần mọc của ngăn xếp duyệt) cùng bất biến danh sách vẽ giống hệt; không cần `unsafe`. Workspace đặt
   `unsafe_code = "forbid"` cho mọi target, nên **không** có bộ cấp phát đếm trong CI. Số cấp phát thật (`alloc`, `realloc`, đỉnh byte)
@@ -52,27 +59,30 @@ Không đổi `Cargo.toml`, `Cargo.lock`, `deny.toml`, `rust-toolchain.toml`, `.
   nhập); `seal_invalidation`; `paint_tree` → `paint_frames` (`paint.rs:185-194`); `list_or_empty`; `commit_text_frames`;
   `frame_committed`; `host.draw(list)` (`app.rs:1860`, theo giá trị); `settle`.
 
-### 1.2 Cấp phát của một khung `Flat paint` (suy ra từ mã)
+### 1.2 Cấp phát của một khung `Flat paint` (suy ra từ mã, đối chiếu số đo của QC)
 
 Số lệnh vẽ: nền gốc 1 (`paint.rs:227-232`) + mỗi nhãn 1 chữ (`label.rs:18`; nhãn không có nền nên `paint_surface` không phát gì) + mỗi
 nút 1 hình (`Secondary`: nền và viền `Outline`, `button.rs:58-63`) và 1 chữ (`button.rs:100-105`) = 1 + 5.000 + 2 × 4.999 = **14.999**.
 
 | # | Nơi | Cái gì | Số lần mỗi khung | Cỡ | Của ai |
 |---|---|---|---:|---|---|
-| A1 | `label.rs:18`, `button.rs:100-105` → `TextPrimitive::new(origin, text: impl Into<String>, …)` (engine `display_list.rs:305-308`, trường `pub text: String` `:292`, rev `b77f1d0`) | một `String` chép từ `&str` của phần tử | **9.999** `malloc` | 8–11 byte chữ, khối nhỏ nhất của bộ cấp phát | macon-ui gọi; kiểu là của engine |
-| A2 | `painter.rs:248` `vec![primitive]` | `Vec<Primitive>` của đoạn clip duy nhất (cả cây cùng clip `None`) | 1 `malloc` + ~12 `realloc` (dung lượng 1 → 4 → … → 16.384) | 16.384 × P | macon-ui |
+| A1 | `label.rs:18`, `button.rs:100-105` → `TextPrimitive::new(origin, text: impl Into<String>, …)` (engine `display_list.rs:305-308`, trường `pub text: String` `:292`, rev `b77f1d0`) | một `String` chép từ `&str` của phần tử | **9.999** `malloc` | 6–10 byte chữ (QC đo), khối nhỏ nhất của bộ cấp phát | macon-ui gọi; kiểu là của engine |
+| A2 | `painter.rs:248` `vec![primitive]` | `Vec<Primitive>` của đoạn clip duy nhất (cả cây cùng clip `None`) | 1 `malloc` + 13 `realloc` (dung lượng 1 → 4 → … → 16.384) | 16.384 × P | macon-ui |
 | A3 | `painter.rs:170`, `:186`, `:248` | `Vec` các đoạn `(Option<Rect>, Vec<Primitive>)` | 1 `malloc` | nhỏ | macon-ui |
-| A4 | `painter.rs:323-330` (`finish`) | `DisplayList::new()` rồi 14.999 lần `push`: `Vec` bên trong `DisplayList` (engine `display_list.rs:632-640`, `:726-737`); mỗi lệnh bị **chuyển lần hai**; A2 được giải phóng cuối `finish` | 1 `malloc` + ~12 `realloc` | 16.384 × P | macon-ui gọi; engine không có `with_capacity`/`reserve` (`display_list.rs:715-934`) |
-| A5 | `paint.rs:238` `vec![Step::Node(root, …)]`, `:365-367` | ngăn xếp duyệt theo bề rộng: gốc đẩy cả 9.999 con một lúc | 1 `malloc` + ~12 `realloc` | 16.384 × `size_of::<Step>()` (ước 24–32 byte: 0,4–0,5 MB) | macon-ui |
+| A4 | `painter.rs:323-330` (`finish`) | `DisplayList::new()` rồi 14.999 lần `push`: `Vec` bên trong `DisplayList` (engine `display_list.rs:632-640`, `:726-737`); mỗi lệnh bị **chuyển lần hai**; A2 được giải phóng cuối `finish` | 1 `malloc` + 12 `realloc` (4 → … → 16.384) | 16.384 × P | macon-ui gọi; engine không có `with_capacity`/`reserve` (`display_list.rs:715-934`) |
+| A5 | `paint.rs:238` `vec![Step::Node(root, …)]`, `:365-367` | ngăn xếp duyệt trước theo độ sâu giữ mọi anh em chờ: gốc đẩy cả 9.999 con một lúc | 1 `malloc` + 13 `realloc` | 16.384 × `size_of::<Step>()` = 16.384 × 16 B = 256 KiB ≈ 64 trang (QC đo `Step` 16 B) | macon-ui |
 | — | `paint.rs:221` `TabFrames::default()` (`Vec` rỗng, `tabs.rs:929-941`), `PaintInput`, `NodeCtx`, `style_for` (`TextStyle` gồm số và `FontFamily: Copy`, engine `text/font.rs:44-55`), `RectPrimitive` (trường `Arc` là `None`), `spans: Vec::new()` | không cấp phát | 0 | | |
 
-Tổng: **10.003 `malloc`** (A1 + A2 + A3 + A4 + A5). Con số này bằng đúng số `ptrace` của uvlist-padfix ("số lần cấp phát như nhau
-(10.003)", `changes/U-VIRTUAL-LIST.md:313`), nên phần còn lại của `redraw` (bit, hover, khung chữ, `settle`) không cấp phát ở cảnh này.
-`realloc`: khoảng 36 (suy ra theo luật mọc gấp đôi của `Vec`; chưa đo: cần home1).
+Tổng: **10.003 `malloc`** (A1 + A2 + A3 + A4 + A5), nay **đã đo ở `48725cb`** (QC r1: `alloc` = 10.003 ở N = 10.000, 1.003 ở
+N = 1.000; `dealloc` trong khung = 3, khớp A2, A3, A5). Con số này cũng bằng số `ptrace` của uvlist-padfix ở SHA cũ ("số lần cấp phát
+như nhau (10.003)", `changes/U-VIRTUAL-LIST.md:313`), nên phần còn lại của `redraw` (bit, hover, khung chữ, `settle`) không cấp phát ở
+cảnh này. `realloc`: 13 + 12 + 13 = **38** (QC đo 38; ở N = 1.000: 10 + 9 + 9 = 28, đo 28).
 
-P = `size_of::<Primitive>()` (chưa đo: cần home1, b0 in ra). Ước từ trường: `TextPrimitive` = `Point` 8 + `String` 24 + `Color` 16 +
-`TextStyle` (~16–24) + `Vec<Span>` 24 ≈ 90–100 byte; `RectPrimitive` (`display_list.rs:137-160`) ≈ 80–90 byte; cộng thẻ: P ≈ 100–130 byte.
-Mỗi bộ đệm A2, A4 ≈ 1,6–2,1 MB; hai cái ≈ 3,3–4,3 MB.
+P = `size_of::<Primitive>()` = **112** B (QC đo; `TextPrimitive` 112 = `Point` 8 + `String` 24 + `Color` 16 + `TextStyle` **40** +
+`Vec<Span>` 24; `RectPrimitive` 88). Mỗi bộ đệm A2, A4 = 16.384 × 112 B = 1,75 MiB ≈ 448 trang; hai cái 3,5 MiB.
+
+Byte (QC đo, N = 10.000, theo byte xin): đỉnh byte sống trong khung **3.764.089 B**, nằm ở `finish`, khi A2 (chưa giải phóng) và A4
+(đầy) cùng sống với 9.999 chuỗi; A5 đã giải phóng trước `finish` (`paint_into` trả về). Byte sống cuối khung 1.928.889 B (A4 + chuỗi).
 
 Thời gian: uvlist-padfix đếm từng lệnh một khung (`ptrace`): phần `malloc`, `realloc`, `memcpy` của libc là 3,6–4,5 triệu lệnh mỗi khung
 (`changes/U-VIRTUAL-LIST.md:313`), khoảng 360–450 lệnh mỗi lá. Phần A1 (9.999 lần `malloc` + chép chuỗi) và phần mọc/chép của A2, A4,
@@ -80,20 +90,30 @@ A5 đều nằm trong đó; tỉ lệ giữa chúng chưa đo (b0).
 
 ### 1.3 Nguồn của khoảng 790 lỗi trang mỗi khung
 
-Đã đo (uvlist-padfix, `changes/U-VIRTUAL-LIST.md:319-323`): khoảng 790 lỗi trang mỗi khung ở **mọi** bản; đặt cố định ngưỡng `mmap` và
-`trim` của glibc thì lỗi trang gần như hết, p50 từ ~3,5 xuống ~2,5 ms (gần 30 % khung là chi phí bộ nhớ); chưa kiểm vì sao bố cục này
-chậm hơn bố cục kia, và phần của riêng `paint_frames`.
+Đã đo: uvlist-padfix (`changes/U-VIRTUAL-LIST.md:319-323`) thấy khoảng 790 lỗi trang mỗi khung ở **mọi** bản; đặt cố định ngưỡng `mmap`
+và `trim` của glibc thì lỗi trang gần như hết, p50 từ ~3,5 xuống ~2,5 ms (gần 30 % khung là chi phí bộ nhớ). QC r1 đo lại ở `48725cb`:
+**791** mỗi khung ở N = 10.000 (53 ở N = 1.000), release. Phép đặt ngưỡng của uvlist-padfix khớp với **mọi** giả thuyết "đỉnh heap bị
+`trim` rồi mọc lại" dưới đây, nên **không** phân biệt H1, H2, H3 và không phải bằng chứng riêng cho H1.
 
-Giả thuyết (chưa đo: cần home1; phân xử ở b0):
+Giả thuyết (cỡ theo số đo `size_of` của QC; phân xử ở b0):
 
 | | Giả thuyết | Ước lượng | Của ai |
 |---|---|---|---|
-| H1 | A2 và A4 là khối lớn hơn ngưỡng `mmap` (mặc định 128 KiB, glibc nâng động) hay nằm ở đỉnh heap bị `trim` khi giải phóng, nên mỗi khung chạm trang mới | 3,3–4,3 MB ≈ 800–1.050 trang | macon-ui (A2 là bộ gom trung gian); A4 thì engine giữ quyền sở hữu sau `draw` |
-| H2 | 9.999 chuỗi nhỏ (khoảng 0,3 MB) nằm ở đỉnh heap; `take_draw` giải phóng cả loạt, đỉnh heap bị `trim`, khung sau mọc lại | ≈ 80 trang | kiểu chuỗi của engine |
-| H3 | ngăn xếp A5 | 0,4–0,5 MB ≈ 100–120 trang | macon-ui |
+| H1 | A2 và A4 là khối lớn hơn ngưỡng `mmap` (mặc định 128 KiB, glibc nâng động) hay nằm ở đỉnh heap bị `trim` khi giải phóng, nên mỗi khung chạm trang mới | 2 × 1,75 MiB ≈ 896 trang | macon-ui (A2 là bộ gom trung gian); A4 thì engine giữ quyền sở hữu sau `draw` |
+| H2 | 9.999 chuỗi nhỏ (khối 32 B: khoảng 0,3 MiB) nằm ở đỉnh heap; `take_draw` giải phóng cả loạt, đỉnh heap bị `trim`, khung sau mọc lại | ≈ 78 trang | kiểu chuỗi của engine |
+| H3 | ngăn xếp A5 | 256 KiB ≈ 64 trang | macon-ui |
 
-H1 + H3 cho cùng cỡ với con số quan sát; nếu b0 cho thấy H2 chiếm phần lớn thì thiết kế mục 2 không đạt ngân sách lỗi trang, và kế
-hoạch dừng ở b0 để báo PM (mục 6, cổng của b0).
+Cộng lại H1 + H2 + H3 ≈ 1.040 trang, nhưng đo được 791: khoảng **250 trang** mỗi khung trong dự đoán không bị chạm lại. Kế hoạch
+**chưa giải thích** phần này (có thể một phần chuỗi mọc của A2, A4, A5 tái dùng khối vừa giải phóng, hay đỉnh heap chỉ bị `trim` một
+phần); b0 dò bằng `strace -c` (`mmap`/`munmap`/`mremap`/`brk` mỗi khung) và ghi kết quả, không đoán thêm.
+
+Bằng chứng trực tiếp nhất là bản thử của QC: `Painter` ghi thẳng theo 2.1 (a), không commit, chỉ trong bản sao tạm (`qc-ualloc-r1.md`,
+bảng số đo, cột "P2(a) thử"): lỗi trang **791 → 0**, đỉnh byte sống 3.764.089 → 2.191.033 B (**0,58 ×**), `alloc` T + 2, `realloc` 38 →
+25, toàn bộ test macon-ui xanh (`cargo test --locked -p macon-ui -- --skip offscreen_`). Bỏ A2 mà mất **toàn bộ** 791 trang (nhiều hơn
+448 trang của riêng A2) cho thấy bố cục heap của các khối còn lại cũng đổi theo; QC ghi rõ: một tiến trình, không ABBA, không ghim lõi,
+`minflt = 0` có thể một phần là may về bố cục heap (bài học uvlist-padfix). Đây là bằng chứng sơ bộ cho b0, không phải phép đo chính thức:
+cổng b0 (mục 6) đo lại theo 3.2. Nếu b0 cho thấy H2 chiếm phần lớn (bản ghi thẳng không hạ lỗi trang) thì thiết kế mục 2 không đạt ngân
+sách lỗi trang, và kế hoạch dừng ở b0 để báo PM.
 
 Phần của engine và cosmic-text trong bench này: chỉ là **kiểu** (`String` trong `TextPrimitive`, `Vec` trong `DisplayList`), mã chạy là
 `push` và hàm dựng (inline). `FakeHost::draw` chỉ cất danh sách (`testing/host.rs:373-376`); không có dàn chữ, không cosmic-text. Ở cửa
@@ -171,7 +191,8 @@ Thứ tự lỗi giữ nguyên: lỗi trong lúc duyệt (`canvas::paint` trả 
 Hệ quả tất định: cùng các lệnh, cùng thứ tự, được `push` vào cùng các `DisplayList` (đích hay nội dung nhóm) như hiện nay, nên `depth` và
 `too_deep` (trường riêng của `DisplayList`, `display_list.rs:632-640`) cũng giống. Mỗi lệnh được chuyển một lần thay vì hai.
 
-**(b) Duyệt theo độ sâu.** Thay `Vec<Step>` theo bề rộng (`paint.rs:238`, `:365-367`) bằng ngăn xếp tầng
+**(b) Ngăn xếp tầng.** Luồng hiện nay đã là duyệt trước theo độ sâu, nhưng ngăn xếp `Vec<Step>` (`paint.rs:238`, `:365-367`) giữ
+**mọi anh em chờ** (đẩy cả các con của một nút một lúc). Thay nó bằng ngăn xếp tầng
 `Vec<Level { children: std::slice::Iter<'e, Element<Msg>>, backdrop: SurfaceRole, scrollbar: Option<ScrollbarStep> }>`. Gốc là tầng
 `slice::from_ref(root)`. Vòng lặp: lấy con kế của tầng trên cùng, vẽ nó như hiện nay (`index` tăng một), rồi đẩy tầng các con của nó
 (nền `child_backdrop`, thanh cuộn của nó nếu có); tầng hết con thì bỏ ra và vẽ thanh cuộn của nó. Thứ tự phát giống hệt: hiện nay thanh
@@ -181,9 +202,10 @@ nền của cha và không có thanh cuộn (`:258-259`, `:364-367`). Ngăn xế
 **(c) Không làm.** Không giữ bộ đệm qua khung, không thêm trường vào `UiApp`, không đổi chữ ký `paint`/`PaintInput`/`UiHost`, không đổi
 widget nào (`label.rs`, `button.rs` không đổi).
 
-**Kỳ vọng** (suy ra từ mã; ngân sách đo ở mục 3): `malloc` 10.003 → 10.001 (A1 + `Vec` của `out` + ngăn xếp tầng); `realloc` ~36 → ~12;
-byte sống lớn nhất trong khung giảm một bộ đệm 16.384 × P và ngăn xếp 16.384 × `size_of::<Step>()`; lỗi trang giảm khoảng một nửa nếu H1
-đúng. Thời gian: không hứa con số; tối đa lấy lại phần lỗi trang và lượt chép của A2 (≤ 30 % khung theo uvlist-padfix), tối thiểu là
+**Kỳ vọng** (suy ra từ mã, đối chiếu bản thử (a) của QC; ngân sách ở mục 3): `malloc` 10.003 → 10.001 (A1 + `Vec` của `out` + ngăn
+xếp tầng; bản thử (a) đã đo T + 2); `realloc` 38 → 25 sau (a) (đo) → khoảng 12 sau (b) (ước); đỉnh byte sống trong khung chỉ giảm nhờ bỏ
+A2: đỉnh của `main` nằm ở `finish` khi A5 đã giải phóng, nên bỏ A5 không hạ đỉnh đó. Sau (a) đỉnh chuyển vào lúc duyệt (`out` + A5 +
+chuỗi = 2.191.033 B, 0,58 ×, đo); sau (b) còn khoảng `out` + chuỗi ≈ 0,51 × (ước). Lỗi trang: bản thử (a) cho 791 → 0 (mục 1.3, sơ bộ). Thời gian: không hứa con số; tối đa lấy lại phần lỗi trang và lượt chép của A2 (≤ 30 % khung theo uvlist-padfix), tối thiểu là
 không hồi quy.
 
 ## 3. Ngân sách đo được
@@ -391,7 +413,7 @@ PR merge khi cả ba bước xong và mọi test xanh. Cổng của từng bư�
 
 | Bước | Nội dung | Xong khi | Diff (ước) | Ai |
 |---|---|---|---|---|
-| **b0** dò/đo + kit | (1) Kit `changes/U-ALLOC/` theo 3.4 và test của nó, commit **trước** lần đo đầu. (2) Tệp dò `changes/U-ALLOC/probe/` và `probe.sh` (3.1 (2), 4/O4), chỉ API công khai, ngoài `crates/`: CODEMAP không đổi. (3) Dò trên home1, một mình: `size_of::<Primitive>()`, `size_of::<Step>()`; `alloc`/`realloc`/byte/`peak`/`minflt` mọi cảnh trên `main` và `c5fa91e`; đếm `mmap`/`munmap`/`mremap`/`brk` mỗi khung (`strace -c` trên 100 khung); phân lỗi trang theo pha bằng bản vá thử **không commit** (như chẩn đoán uvlist-padfix); biến môi trường glibc (`MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`, `MALLOC_TOP_PAD_`) để phân xử H1/H2/H3. (4) Ghi số tuyệt đối cho ngân sách `peak` (3.1) theo công thức đã đăng ký | kit có test xanh (gồm ≥ 300 log mô hình, ≥ 2.000 đột biến trường); bảng b0 trong tệp này. **Cổng**: H1 + H3 giải thích ≥ 50 % lỗi trang của `Flat paint`; không thì dừng, báo PM, không làm b1 | kit ~800 dòng Python, bench ~200 dòng; sản phẩm 0 | Claude |
+| **b0** dò/đo + kit | (1) Kit `changes/U-ALLOC/` theo 3.4 và test của nó, commit **trước** lần đo đầu. (2) Tệp dò `changes/U-ALLOC/probe/` và `probe.sh` (3.1 (2), 4/O4), chỉ API công khai, ngoài `crates/`: CODEMAP không đổi. (3) Dò trên home1, một mình: xác nhận `size_of` QC đã đo (`Primitive` 112, `Step` 16, `TextStyle` 40); `alloc`/`realloc`/byte/`peak`/`minflt` mọi cảnh trên `main` (và `Flat` trên `c5fa91e`); bản thử ghi thẳng của cổng (dưới); chẩn đoán, không phải cổng: đếm `mmap`/`munmap`/`mremap`/`brk` mỗi khung (`strace -c` trên 100 khung) để tìm ~250 trang chưa giải thích (1.3), và biến môi trường glibc (`MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`, `MALLOC_TOP_PAD_`). (4) Ghi số tuyệt đối cho ngân sách `peak` (3.1) theo công thức đã đăng ký | kit có test xanh (gồm ≥ 300 log mô hình, ≥ 2.000 đột biến trường); bảng b0 trong tệp này. **Cổng** (thay cho "H1 + H3 giải thích ≥ 50 %", vốn không có cách tính vì chuỗi được cấp phát xen giữa lúc A2 mọc): bản thử `Painter` ghi thẳng 2.1 (a) **không commit** (như bản thử của QC), đo bằng tệp dò theo 3.2 (ba tiến trình mỗi bản, `taskset -c 5`, N = 10.000): `minflt` và `peak` của bản thử B so `main` A. **Dừng** nếu trung vị `minflt` B/A > 0,6 hay `peak` B/A > 0,6: báo PM, không làm b1. Bằng chứng sơ bộ đã có (QC, một tiến trình): 791 → 0, đỉnh 0,58 ×, test xanh | kit ~800 dòng Python, tệp dò ~250 dòng; sản phẩm 0 | Claude |
 | **b1** bộ đếm + oracle (PR b1–b3) | bộ đếm `cfg(test)` (3.1 (1)) gắn vào mã hiện hành và test của chúng (đỏ, ghi tên); module chép `cfg(test)` (O1) và test so sánh, O2, mô hình ngẫu nhiên và ô phủ; unit test luật nhóm (đặc tả, xanh); `generate_codemap.py` rồi `--check` | gate xanh trừ các test bộ đếm đỏ đã liệt kê (ghi tên và giá trị); O1/O2/mô hình/unit luật nhóm xanh trên mã hiện hành; CODEMAP khớp | ≤ 700 dòng (≈ 300 là bản chép), sản phẩm 0 dòng ngoài `cfg(test)` | Codex `main` nếu còn credit, không thì Claude (Phước) |
 | **b2** `Painter` ghi thẳng | 2.1 (a) trong `painter.rs` | O1, O2, golden, unit luật nhóm xanh; bộ đếm `moved`, `buffers`, `cloned` xanh; tệp dò trên home1: `alloc ≤ T + 2` và `realloc ≤ realloc(main) − (⌈log₂ L⌉ − 1)` | ≤ 150 dòng `painter.rs` | như b1 |
 | **b3** duyệt theo độ sâu | 2.1 (b) trong `paint.rs` | như b2, và mọi test xanh (PR merge được); tệp dò: `alloc ≤ T + 2`, `realloc ≤ ⌈log₂ L⌉ + 2`, `peak ≤ 0,6 × main` | ≤ 100 dòng `paint.rs` | như b1 |
@@ -408,7 +430,7 @@ PR b1–b3 và b4 merge theo bằng chứng tất định (bộ đếm 3.1 (1), 
 
 | | Rủi ro | Giảm |
 |---|---|---|
-| R1 | Lỗi trang chủ yếu đến từ chuỗi (H2), P2 không đạt 3.2 | cổng của b0: dừng trước khi viết mã |
+| R1 | Lỗi trang chủ yếu đến từ chuỗi (H2), P2 không đạt 3.2; hay 791 → 0 của bản thử QC chỉ là may về bố cục heap | cổng của b0: bản thử ghi thẳng đo theo 3.2 (ba tiến trình), dừng trước khi viết mã |
 | R2 | Sai lệch tinh vi khi gộp nhóm (NaN, clip rỗng, thứ tự lỗi) | luật chép từng biểu thức (2.1), O1 + O2 + ô phủ, M1–M14 |
 | R3 | ms dời theo bố cục heap dù việc giảm (như uvlist-padfix: cùng mã máy, chênh 2,6 %) | cổng CI là bộ đếm `cfg(test)` tất định trong `Painter`/`paint_into` cùng danh sách vẽ giống hệt (3.1 (1), mục 4); số cấp phát thật và lỗi trang là nghiệm thu đo trên home1 bằng tệp dò (3.1 (2), 3.2); ms theo quy tắc đăng ký, không chọn bản |
 | R4 | Xung đột với U-R3/U-P1 (`paint.rs`, `painter.rs` là tệp nóng, `changes/U-ARCH-HARDEN-design.md:198`) | U-R3 chưa có mã; P2 giữ nguyên giao diện `Painter` với `widgets` (`rect`, `text`, `clip_group`, `set_clip`) |
