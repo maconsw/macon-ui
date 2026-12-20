@@ -886,3 +886,48 @@ test đọc `/proc/<pid>/stat` đúng lúc tiến trình biến mất và `read`
 Chưa kiểm ở lượt sửa này: `run.py` mới chưa chạy với cargo thật (chỉ tiến trình Python giả trong `ProcessGroup` và cargo giả của
 `EndToEnd`); `ProbeIsolation` chỉ đọc văn bản `Cargo.toml`/workflow (không gọi `cargo metadata`), nên một target trỏ tới `changes/`
 qua cách viết không có chữ `changes` (ví dụ biến môi trường hay symlink) thì test không thấy.
+
+## 14. Kết quả b4 (đột biến)
+
+Công cụ `changes/U-ALLOC/mutate.py` (commit `f0437e8`, tự kiểm `test_mutate.py`: 34 test, OK trên home1; Windows bỏ qua 3) áp từng
+đột biến M1–M18 của mục 5 lên **bản sao** của cây (repo không bị sửa), biên dịch (`--no-run`) rồi chạy bộ test; M15–M18 chạy thêm tệp
+dò 3.1 (2) qua `run.py prepare/probe` trên bản sao tạm của `git archive` (ngoại lệ `unsafe` của tệp dò chỉ ở đó). Bốn kết luận như
+`changes/U-VIRTUAL-LIST/mutate.py`: `BỊ BẮT` (có test đỏ có tên), `SỐNG`, `KHÔNG BIÊN DỊCH`, `LỖI HẠ TẦNG` (không tính, phải chạy lại).
+Chỉ kiểm đúng/đột biến; không phải phép đo hiệu năng (b5).
+
+### 14.1 Bộ test (CI)
+
+Lệnh mỗi lượt (home1, `remote-check.sh`): `cargo test --locked -p macon-ui --no-fail-fast --lib --test paint --test canvas --test
+scroll --test modal --test list --test tabs -- --skip offscreen_`. Bản gốc xanh ở cả hai lượt. Log nguyên văn:
+`changes/U-ALLOC/b4/tests-m1-m9.txt` (cây `f0437e8`), `changes/U-ALLOC/b4/tests-m10-m18.txt` (cây `c49c5c0`; khác `f0437e8` chỉ ở tệp
+log trên).
+
+| # | Đột biến | Kết luận | Số test đỏ | Test bắt (tiêu biểu; đủ tên trong log) |
+|---|---|---|---:|---|
+| M1 | clip đổi mà không mở nhóm mới | BỊ BẮT | 17 | O1 `random_trees_paint_like_the_legacy_copy`, unit `clip_runs_preserve_order_and_close_at_finish`, golden tab/sidebar |
+| M2 | so clip theo bit thay `==` | BỊ BẮT | 2 | unit ±0 `equal_signed_zero_clips_share_first_group`, O1 |
+| M3 | lệnh của clip không diện tích đẩy ra cấp trên | BỊ BẮT | 2 | unit `clips_without_area_drop_and_non_finite_origins_fail`, O1 |
+| M4 | diện tích `>= 0` thay `> 0` | BỊ BẮT | 2 | unit `clips_without_area_drop_and_non_finite_origins_fail`, O1 |
+| M5 | nhóm lỗi bị bỏ, không ghi `deferred` | BỊ BẮT | 5 | unit `the_first_failing_group_wins`, `a_traversal_error_beats_a_deferred_group_error`, `a_deferred_error_still_retains_canvas_lives`, O1 |
+| M6 | giữ lỗi hoãn cuối thay lỗi đầu | BỊ BẮT | 1 | unit `the_first_failing_group_wins` |
+| M7 | `finish` không đóng nhóm đang mở | BỊ BẮT | 34 | O1, golden (scroll, sidebar, tab), unit luật nhóm |
+| M8 | `clip_group` không đóng nhóm đang mở | BỊ BẮT | 3 | unit `a_canvas_group_closes_the_open_run`, O1, `invalidation_model::a_failed_paint_drops_the_painted_text_frames` |
+| M9 | thanh cuộn phát ngay khi thăm nút | BỊ BẮT | 9 | O1, golden `golden_clip_flat_nested_scroll`, `golden_scroll_top_mid_end_and_dragging` |
+| M10 | duyệt con theo thứ tự ngược | BỊ BẮT | 47 | O1, 17 golden, `alternating_clips_keep_paint_order_in_flat_groups` |
+| M11 | nền của tầng không khôi phục khi bỏ tầng | BỊ BẮT | 4 | O1, golden `golden_panel_label_{light,dark}`, `invalidation_model::generated_bits_cover_the_minimal_bits_of_random_mutations` |
+| M12 | nút lệch tag vẫn có thanh cuộn | BỊ BẮT | 1 | O1 (tiêm lệch tag) |
+| M13 | `index` tăng ở bước thanh cuộn | BỊ BẮT | 4 | O1, golden `golden_clip_flat_nested_scroll` |
+| M14 | có lỗi hoãn thì bỏ `retain` đời canvas | BỊ BẮT | 2 | unit `a_deferred_error_still_retains_canvas_lives`, O1 |
+| M15 | `label::paint` chép chuỗi thêm một lần | SỐNG ở CI (đúng kế hoạch: chỉ tệp dò bắt) | 0 | tệp dò, 14.2 |
+| M16 | `finish` chuyển lại mọi lệnh cấp trên cùng (lượt chép thứ hai) | BỊ BẮT | 2 | bộ đếm `flat_paint_moves_each_command_once`, O1 |
+| M17 | ngăn xếp đẩy cả anh em (như `main`) | BỊ BẮT | 2 | bộ đếm `flat_paint_stack_stays_within_tree_depth`, O1 |
+| M18 | `push` đẩy `primitive.clone()` | BỊ BẮT | 2 | bộ đếm `flat_paint_copies_no_text`, O1 |
+
+CI bắt 17/18 (đúng dự kiến của mục 5); không đột biến nào `KHÔNG BIÊN DỊCH`, 0 `LỖI HẠ TẦNG`, không lượt chạy lại.
+
+Ghi chú về cách viết đột biến (kiểm bằng mã thật ở cây của b4):
+
+- M16: `DisplayList` của engine (rev `b77f1d0`) có `Drop` và không cho lấy lệnh ra theo giá trị, nên "dựng `DisplayList` mới rồi chuyển lại
+  mọi lệnh của `out` cũ" được viết như `main`: lệnh cấp trên cùng gom vào một `Vec` trung gian, chuyển vào `out` ở `finish`, mỗi lần chuyển
+  đếm `moved` như mọi lần chuyển khác.
+- M14: cần một hàm `pub(crate)` thêm trong bản sao (`mutant_has_deferred`) để `paint_into` biết có lỗi hoãn; chỉ có trong bản sao đột biến.
