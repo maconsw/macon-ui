@@ -135,6 +135,12 @@ class KitSource(unittest.TestCase):
             self.assertIn(need, files)
         self.assertRegex(kitlog.kit_hash(HERE), r"^[0-9a-f]{64}$")
 
+    def test_ext_load_never_writes_negative_zero(self):
+        # tải_ngoài âm rất nhỏ (Δbusy làm tròn theo jiffies) từng ra `-0.000`, dạng measure.py từ chối: cả lượt ms bị bỏ.
+        for x, text in ((-0.0004, "0.000"), (-0.0, "0.000"), (0.0004, "0.000"), (-0.0006, "-0.001"), (1.0494, "1.049")):
+            self.assertEqual(run.fmt_load(x), text)
+            measure.signed_decimal(run.fmt_load(x), "ext")
+
     def test_dump_line_hashed(self):
         line = "UALLOC dump scene=flat_paint i=3 DisplayList { primitives: [] }"
         out = run.dump_line(line)

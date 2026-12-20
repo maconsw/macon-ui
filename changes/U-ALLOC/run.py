@@ -337,11 +337,17 @@ def run_probe(args):
 # --- timing ---------------------------------------------------------------------------------------------------------
 
 
+def fmt_load(x):
+    """Số thực -> chuỗi 3 chữ số lẻ mà measure.py đọc được: số âm làm tròn về 0 in `0.000`, không in `-0.000`."""
+    text = f"{x:.3f}"
+    return "0.000" if text == "-0.000" else text
+
+
 def ext_load(before, after):
     """tải_ngoài = (Δbusy của /proc/stat - ΔCPU của cây tiến trình đo) / Δt (WP-MSAA 7.3), làm tròn 3 chữ số."""
     (t0, b0, c0), (t1, b1, c1) = before, after
     hz = os.sysconf("SC_CLK_TCK")
-    return f"{((b1 - b0) / hz - (c1 - c0)) / max(t1 - t0, 1e-9):.3f}"
+    return fmt_load(((b1 - b0) / hz - (c1 - c0)) / max(t1 - t0, 1e-9))
 
 
 def sample():
