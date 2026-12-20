@@ -1,0 +1,917 @@
+== máy lúc mở: 0.04 0.32 0.93; nproc 28; THP always [madvise] never
+%CPU     ELAPSED COMMAND
+ 2.0       00:01 sshd
+ 0.8 23-01:05:59 tailscaled
+ 0.3 23-01:05:58 dockerd
+ 0.3  7-13:57:51 containerd
+ 0.2 23-01:05:59 cloudflared
+== kit 46457e7b16dec06614be5d7cd46b32c2b337df015e30b8e50909814464a393e4
+biên dịch A (4b490f3): cargo test --release --locked -p macon-ui --no-run --test alloc_probe_flat --test alloc_probe_scenes
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling cfg-if v1.0.5
+   Compiling bitflags v2.13.2
+   Compiling once_cell v1.21.4
+   Compiling log v0.4.35
+   Compiling libm v0.2.16
+   Compiling libloading v0.8.9
+   Compiling pkg-config v0.3.34
+   Compiling libc v0.2.191
+   Compiling smallvec v1.16.6
+   Compiling cfg_aliases v0.2.2
+   Compiling rustix v1.1.6
+   Compiling dlib v0.5.3
+   Compiling linux-raw-sys v0.12.1
+   Compiling autocfg v1.5.1
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.17
+   Compiling foldhash v0.2.0
+   Compiling wayland-sys v0.31.11
+   Compiling cc v1.13.0
+   Compiling num-traits v0.2.19
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling equivalent v1.0.3
+   Compiling zerocopy v0.8.66
+   Compiling downcast-rs v1.2.1
+   Compiling memchr v2.8.4
+   Compiling scoped-tls v1.0.1
+   Compiling hashbrown v0.17.2
+   Compiling quick-xml v0.41.0
+   Compiling version_check v0.9.5
+   Compiling thiserror v2.0.21
+   Compiling wayland-client v0.31.15
+   Compiling wayland-backend v0.3.17
+   Compiling parking_lot_core v0.9.12
+   Compiling arrayvec v0.7.9
+   Compiling indexmap v2.14.2
+   Compiling rustc-hash v1.1.0
+   Compiling scopeguard v1.2.0
+   Compiling lock_api v0.4.14
+   Compiling naga v31.0.1
+   Compiling wayland-scanner v0.31.11
+   Compiling macro_rules_attribute-proc_macro v0.2.3
+   Compiling bit-vec v0.10.2
+   Compiling ash v0.38.0+1.3.281
+   Compiling raw-window-handle v0.6.2
+   Compiling pastey v0.2.3
+   Compiling unicode-width v0.2.3
+   Compiling bit-set v0.11.1
+   Compiling codespan-reporting v0.13.1
+   Compiling bytemuck_derive v1.12.1
+   Compiling thiserror-impl v2.0.21
+   Compiling macro_rules_attribute v0.2.3
+   Compiling parking_lot v0.12.5
+   Compiling core_maths v0.1.1
+   Compiling spirv v0.4.0+sdk-1.4.341.0
+   Compiling static_assertions v1.1.0
+   Compiling thiserror v1.0.69
+   Compiling bytemuck v1.25.2
+   Compiling khronos-egl v6.0.0
+   Compiling rustix v0.38.44
+   Compiling allocator-api2 v0.2.22
+   Compiling wgpu-hal v31.0.1
+   Compiling naga-types v31.0.1
+   Compiling simd-adler32 v0.3.10
+   Compiling zerocopy-derive v0.8.66
+   Compiling thiserror-impl v1.0.69
+   Compiling wgpu-types v31.0.1
+   Compiling hashbrown v0.16.1
+   Compiling linux-raw-sys v0.4.15
+   Compiling presser v0.3.1
+   Compiling font-types v0.12.7
+   Compiling font-types v0.11.3
+   Compiling polling v3.12.0
+   Compiling wgpu-sync v31.0.1
+   Compiling slotmap v1.1.1
+   Compiling ordered-float v5.5.1
+   Compiling memmap2 v0.9.12
+   Compiling profiling v1.0.18
+   Compiling crossbeam-utils v0.8.23
+   Compiling getrandom v0.4.4
+   Compiling glow v0.18.0
+   Compiling wayland-protocols v0.32.13
+   Compiling slab v0.4.12
+   Compiling crc32fast v1.5.6
+   Compiling renderdoc-sys v1.1.0
+   Compiling adler2 v2.0.1
+   Compiling roxmltree v0.21.2
+   Compiling calloop v0.13.0
+   Compiling half v2.7.1
+   Compiling read-fonts v0.37.0
+   Compiling gethostname v1.1.0
+   Compiling read-fonts v0.41.0
+   Compiling ahash v0.8.16
+   Compiling euclid v0.22.14
+   Compiling x11-dl v2.21.0
+   Compiling wgpu-core v31.0.1
+   Compiling cursor-icon v1.2.0
+   Compiling litrs v1.1.0
+   Compiling as-raw-xcb-connection v1.0.1
+   Compiling xkeysym v0.2.1
+   Compiling xcursor v0.3.12
+   Compiling x11rb-protocol v0.13.2
+   Compiling smithay-client-toolkit v0.19.2
+   Compiling document-features v0.2.12
+   Compiling wayland-cursor v0.31.14
+   Compiling wayland-protocols-wlr v0.3.12
+   Compiling wayland-csd-frame v0.3.0
+   Compiling lyon_geom v1.0.20
+   Compiling gpu-allocator v0.28.0
+   Compiling calloop-wayland-source v0.3.0
+   Compiling fontconfig-parser v0.5.9
+   Compiling skrifa v0.44.0
+   Compiling wgpu-naga-bridge v31.0.1
+   Compiling miniz_oxide v0.9.1
+   Compiling ttf-parser v0.25.1
+   Compiling wgpu-core-deps-linux-android-bsd v31.0.1
+   Compiling x11rb v0.13.2
+   Compiling wgpu v31.0.1
+   Compiling winit v0.30.13
+   Compiling percent-encoding v2.3.2
+   Compiling zeno v0.3.3
+   Compiling yazi v0.2.2
+   Compiling tracing-core v0.1.36
+   Compiling tinyvec v1.13.3
+   Compiling pin-project-lite v0.2.19
+   Compiling tracing v0.1.44
+   Compiling fontdb v0.23.0
+   Compiling swash v0.2.10
+   Compiling flate2 v1.1.11
+   Compiling concurrent-queue v2.5.0
+   Compiling harfrust v0.5.2
+   Compiling skrifa v0.40.0
+   Compiling lyon_path v1.0.19
+   Compiling wayland-protocols-plasma v0.3.12
+   Compiling xkbcommon-dl v0.4.2
+   Compiling miniz_oxide v0.8.9
+   Compiling fdeflate v0.3.7
+   Compiling self_cell v1.3.0
+   Compiling sys-locale v0.3.2
+   Compiling unicode-bidi v0.3.18
+   Compiling unicode-segmentation v1.14.0
+   Compiling dpi v0.1.2
+   Compiling unicode-linebreak v0.1.5
+   Compiling float_next_after v1.0.0
+   Compiling smol_str v0.2.2
+   Compiling smol_str v0.3.7
+   Compiling unicode-script v0.5.9
+   Compiling rangemap v1.9.0
+   Compiling linebender_resource_handle v0.1.1
+   Compiling rustc-hash v2.1.4
+   Compiling lyon_tessellation v1.0.23
+   Compiling cosmic-text v0.19.0
+   Compiling png v0.18.1
+   Compiling arboard v3.7.0
+   Compiling pollster v1.0.3
+   Compiling macon-engine v0.1.0-alpha.1 (https://github.com/maconsw/macon-engine?rev=b77f1d0e69329029afcd4a032f868d235b50ba9b#b77f1d0e)
+   Compiling macon-ui v0.0.1 (/home/USER/macon-build/ualloc-b0-run/work/trees/probe-A-5u17kaz4/crates/macon-ui)
+warning: implementation of an `unsafe` trait
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:59:1
+   |
+59 | / unsafe impl GlobalAlloc for Counting {
+60 | |     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+61 | |         if on() {
+62 | |             bump(&ALLOC, 1);
+...  |
+95 | | }
+   | |_^
+   |
+   = note: requested on the command line with `-F unsafe-code`
+
+warning: implementation of an `unsafe` method
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:60:5
+   |
+60 | /     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+61 | |         if on() {
+62 | |             bump(&ALLOC, 1);
+63 | |             bump(&BYTES, layout.size() as u64);
+...  |
+66 | |         unsafe { System.alloc(layout) }
+67 | |     }
+   | |_____^
+
+warning: usage of an `unsafe` block
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:66:9
+   |
+66 |         unsafe { System.alloc(layout) }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: implementation of an `unsafe` method
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:69:5
+   |
+69 | /     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+70 | |         if on() {
+71 | |             bump(&ALLOC, 1);
+72 | |             bump(&ZALLOC, 1);
+...  |
+76 | |         unsafe { System.alloc_zeroed(layout) }
+77 | |     }
+   | |_____^
+
+warning: usage of an `unsafe` block
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:76:9
+   |
+76 |         unsafe { System.alloc_zeroed(layout) }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: implementation of an `unsafe` method
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:79:5
+   |
+79 | /     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+80 | |         if on() {
+81 | |             bump(&DEALLOC, 1);
+82 | |             live(-(layout.size() as i64));
+83 | |         }
+84 | |         unsafe { System.dealloc(ptr, layout) }
+85 | |     }
+   | |_____^
+
+warning: usage of an `unsafe` block
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:84:9
+   |
+84 |         unsafe { System.dealloc(ptr, layout) }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: implementation of an `unsafe` method
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:87:5
+   |
+87 | /     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+88 | |         if on() {
+89 | |             bump(&REALLOC, 1);
+90 | |             bump(&BYTES, new_size as u64);
+...  |
+93 | |         unsafe { System.realloc(ptr, layout, new_size) }
+94 | |     }
+   | |_____^
+
+warning: usage of an `unsafe` block
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:93:9
+   |
+93 |         unsafe { System.realloc(ptr, layout, new_size) }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `macon-ui` (test "alloc_probe_flat") generated 9 warnings
+warning: `macon-ui` (test "alloc_probe_scenes") generated 9 warnings (9 duplicates)
+    Finished `release` profile [optimized] target(s) in 1m 18s
+  Executable tests/alloc_probe_flat.rs (/home/USER/macon-build/ualloc-b0-run/work/target/probe-A/release/deps/alloc_probe_flat-2d6046fe554cbede)
+  Executable tests/alloc_probe_scenes.rs (/home/USER/macon-build/ualloc-b0-run/work/target/probe-A/release/deps/alloc_probe_scenes-3581b27612a4f866)
+patching file crates/macon-ui/src/painter.rs
+biên dịch B (4b490f3 + patch): cargo test --release --locked -p macon-ui --no-run --test alloc_probe_flat --test alloc_probe_scenes
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling cfg-if v1.0.5
+   Compiling bitflags v2.13.2
+   Compiling once_cell v1.21.4
+   Compiling log v0.4.35
+   Compiling libm v0.2.16
+   Compiling libloading v0.8.9
+   Compiling smallvec v1.16.6
+   Compiling libc v0.2.191
+   Compiling pkg-config v0.3.34
+   Compiling rustix v1.1.6
+   Compiling cfg_aliases v0.2.2
+   Compiling dlib v0.5.3
+   Compiling linux-raw-sys v0.12.1
+   Compiling autocfg v1.5.1
+   Compiling find-msvc-tools v0.1.17
+   Compiling shlex v2.0.1
+   Compiling cc v1.13.0
+   Compiling foldhash v0.2.0
+   Compiling num-traits v0.2.19
+   Compiling wayland-sys v0.31.11
+   Compiling zerocopy v0.8.66
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling equivalent v1.0.3
+   Compiling memchr v2.8.4
+   Compiling downcast-rs v1.2.1
+   Compiling scoped-tls v1.0.1
+   Compiling quick-xml v0.41.0
+   Compiling hashbrown v0.17.2
+   Compiling wayland-client v0.31.15
+   Compiling version_check v0.9.5
+   Compiling wayland-backend v0.3.17
+   Compiling arrayvec v0.7.9
+   Compiling parking_lot_core v0.9.12
+   Compiling thiserror v2.0.21
+   Compiling indexmap v2.14.2
+   Compiling wayland-scanner v0.31.11
+   Compiling scopeguard v1.2.0
+   Compiling rustc-hash v1.1.0
+   Compiling lock_api v0.4.14
+   Compiling naga v31.0.1
+   Compiling unicode-width v0.2.3
+   Compiling ash v0.38.0+1.3.281
+   Compiling macro_rules_attribute-proc_macro v0.2.3
+   Compiling bit-vec v0.10.2
+   Compiling raw-window-handle v0.6.2
+   Compiling pastey v0.2.3
+   Compiling bit-set v0.11.1
+   Compiling codespan-reporting v0.13.1
+   Compiling bytemuck_derive v1.12.1
+   Compiling thiserror-impl v2.0.21
+   Compiling parking_lot v0.12.5
+   Compiling macro_rules_attribute v0.2.3
+   Compiling core_maths v0.1.1
+   Compiling spirv v0.4.0+sdk-1.4.341.0
+   Compiling thiserror v1.0.69
+   Compiling khronos-egl v6.0.0
+   Compiling static_assertions v1.1.0
+   Compiling allocator-api2 v0.2.22
+   Compiling bytemuck v1.25.2
+   Compiling rustix v0.38.44
+   Compiling wgpu-hal v31.0.1
+   Compiling naga-types v31.0.1
+   Compiling presser v0.3.1
+   Compiling hashbrown v0.16.1
+   Compiling zerocopy-derive v0.8.66
+   Compiling thiserror-impl v1.0.69
+   Compiling wgpu-types v31.0.1
+   Compiling simd-adler32 v0.3.10
+   Compiling linux-raw-sys v0.4.15
+   Compiling font-types v0.11.3
+   Compiling font-types v0.12.7
+   Compiling polling v3.12.0
+   Compiling wgpu-sync v31.0.1
+   Compiling slotmap v1.1.1
+   Compiling ordered-float v5.5.1
+   Compiling memmap2 v0.9.12
+   Compiling crc32fast v1.5.6
+   Compiling crossbeam-utils v0.8.23
+   Compiling renderdoc-sys v1.1.0
+   Compiling profiling v1.0.18
+   Compiling glow v0.18.0
+   Compiling wayland-protocols v0.32.13
+   Compiling slab v0.4.12
+   Compiling getrandom v0.4.4
+   Compiling adler2 v2.0.1
+   Compiling calloop v0.13.0
+   Compiling roxmltree v0.21.2
+   Compiling half v2.7.1
+   Compiling read-fonts v0.41.0
+   Compiling gethostname v1.1.0
+   Compiling read-fonts v0.37.0
+   Compiling ahash v0.8.16
+   Compiling euclid v0.22.14
+   Compiling x11-dl v2.21.0
+   Compiling wgpu-core v31.0.1
+   Compiling cursor-icon v1.2.0
+   Compiling xkeysym v0.2.1
+   Compiling xcursor v0.3.12
+   Compiling smithay-client-toolkit v0.19.2
+   Compiling litrs v1.1.0
+   Compiling as-raw-xcb-connection v1.0.1
+   Compiling x11rb-protocol v0.13.2
+   Compiling document-features v0.2.12
+   Compiling wayland-cursor v0.31.14
+   Compiling lyon_geom v1.0.20
+   Compiling wayland-csd-frame v0.3.0
+   Compiling wayland-protocols-wlr v0.3.12
+   Compiling gpu-allocator v0.28.0
+   Compiling fontconfig-parser v0.5.9
+   Compiling skrifa v0.44.0
+   Compiling wgpu-naga-bridge v31.0.1
+   Compiling calloop-wayland-source v0.3.0
+   Compiling miniz_oxide v0.9.1
+   Compiling ttf-parser v0.25.1
+   Compiling x11rb v0.13.2
+   Compiling wgpu-core-deps-linux-android-bsd v31.0.1
+   Compiling winit v0.30.13
+   Compiling wgpu v31.0.1
+   Compiling yazi v0.2.2
+   Compiling zeno v0.3.3
+   Compiling tracing-core v0.1.36
+   Compiling percent-encoding v2.3.2
+   Compiling tinyvec v1.13.3
+   Compiling pin-project-lite v0.2.19
+   Compiling tracing v0.1.44
+   Compiling swash v0.2.10
+   Compiling fontdb v0.23.0
+   Compiling flate2 v1.1.11
+   Compiling harfrust v0.5.2
+   Compiling skrifa v0.40.0
+   Compiling concurrent-queue v2.5.0
+   Compiling lyon_path v1.0.19
+   Compiling wayland-protocols-plasma v0.3.12
+   Compiling xkbcommon-dl v0.4.2
+   Compiling miniz_oxide v0.8.9
+   Compiling fdeflate v0.3.7
+   Compiling sys-locale v0.3.2
+   Compiling smol_str v0.2.2
+   Compiling self_cell v1.3.0
+   Compiling dpi v0.1.2
+   Compiling rustc-hash v2.1.4
+   Compiling unicode-script v0.5.9
+   Compiling unicode-linebreak v0.1.5
+   Compiling float_next_after v1.0.0
+   Compiling smol_str v0.3.7
+   Compiling rangemap v1.9.0
+   Compiling linebender_resource_handle v0.1.1
+   Compiling unicode-bidi v0.3.18
+   Compiling unicode-segmentation v1.14.0
+   Compiling lyon_tessellation v1.0.23
+   Compiling cosmic-text v0.19.0
+   Compiling png v0.18.1
+   Compiling arboard v3.7.0
+   Compiling pollster v1.0.3
+   Compiling macon-engine v0.1.0-alpha.1 (https://github.com/maconsw/macon-engine?rev=b77f1d0e69329029afcd4a032f868d235b50ba9b#b77f1d0e)
+   Compiling macon-ui v0.0.1 (/home/USER/macon-build/ualloc-b0-run/work/trees/probe-B-8tm3b8hx/crates/macon-ui)
+warning: implementation of an `unsafe` trait
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:59:1
+   |
+59 | / unsafe impl GlobalAlloc for Counting {
+60 | |     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+61 | |         if on() {
+62 | |             bump(&ALLOC, 1);
+...  |
+95 | | }
+   | |_^
+   |
+   = note: requested on the command line with `-F unsafe-code`
+
+warning: implementation of an `unsafe` method
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:60:5
+   |
+60 | /     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+61 | |         if on() {
+62 | |             bump(&ALLOC, 1);
+63 | |             bump(&BYTES, layout.size() as u64);
+...  |
+66 | |         unsafe { System.alloc(layout) }
+67 | |     }
+   | |_____^
+
+warning: usage of an `unsafe` block
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:66:9
+   |
+66 |         unsafe { System.alloc(layout) }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: implementation of an `unsafe` method
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:69:5
+   |
+69 | /     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+70 | |         if on() {
+71 | |             bump(&ALLOC, 1);
+72 | |             bump(&ZALLOC, 1);
+...  |
+76 | |         unsafe { System.alloc_zeroed(layout) }
+77 | |     }
+   | |_____^
+
+warning: usage of an `unsafe` block
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:76:9
+   |
+76 |         unsafe { System.alloc_zeroed(layout) }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: implementation of an `unsafe` method
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:79:5
+   |
+79 | /     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+80 | |         if on() {
+81 | |             bump(&DEALLOC, 1);
+82 | |             live(-(layout.size() as i64));
+83 | |         }
+84 | |         unsafe { System.dealloc(ptr, layout) }
+85 | |     }
+   | |_____^
+
+warning: usage of an `unsafe` block
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:84:9
+   |
+84 |         unsafe { System.dealloc(ptr, layout) }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: implementation of an `unsafe` method
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:87:5
+   |
+87 | /     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+88 | |         if on() {
+89 | |             bump(&REALLOC, 1);
+90 | |             bump(&BYTES, new_size as u64);
+...  |
+93 | |         unsafe { System.realloc(ptr, layout, new_size) }
+94 | |     }
+   | |_____^
+
+warning: usage of an `unsafe` block
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:93:9
+   |
+93 |         unsafe { System.realloc(ptr, layout, new_size) }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `macon-ui` (test "alloc_probe_flat") generated 9 warnings
+warning: `macon-ui` (test "alloc_probe_scenes") generated 9 warnings (9 duplicates)
+    Finished `release` profile [optimized] target(s) in 1m 18s
+  Executable tests/alloc_probe_flat.rs (/home/USER/macon-build/ualloc-b0-run/work/target/probe-B/release/deps/alloc_probe_flat-2d6046fe554cbede)
+  Executable tests/alloc_probe_scenes.rs (/home/USER/macon-build/ualloc-b0-run/work/target/probe-B/release/deps/alloc_probe_scenes-3581b27612a4f866)
+biên dịch C (c5fa91e): cargo test --release --locked -p macon-ui --no-run --test alloc_probe_flat
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling cfg-if v1.0.5
+   Compiling bitflags v2.13.2
+   Compiling once_cell v1.21.4
+   Compiling log v0.4.35
+   Compiling libm v0.2.16
+   Compiling libloading v0.8.9
+   Compiling pkg-config v0.3.34
+   Compiling libc v0.2.191
+   Compiling smallvec v1.16.6
+   Compiling rustix v1.1.6
+   Compiling cfg_aliases v0.2.2
+   Compiling dlib v0.5.3
+   Compiling linux-raw-sys v0.12.1
+   Compiling autocfg v1.5.1
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.17
+   Compiling foldhash v0.2.0
+   Compiling wayland-sys v0.31.11
+   Compiling cc v1.13.0
+   Compiling num-traits v0.2.19
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling zerocopy v0.8.66
+   Compiling equivalent v1.0.3
+   Compiling downcast-rs v1.2.1
+   Compiling memchr v2.8.4
+   Compiling scoped-tls v1.0.1
+   Compiling hashbrown v0.17.2
+   Compiling quick-xml v0.41.0
+   Compiling parking_lot_core v0.9.12
+   Compiling version_check v0.9.5
+   Compiling arrayvec v0.7.9
+   Compiling thiserror v2.0.21
+   Compiling wayland-backend v0.3.17
+   Compiling wayland-client v0.31.15
+   Compiling indexmap v2.14.2
+   Compiling scopeguard v1.2.0
+   Compiling rustc-hash v1.1.0
+   Compiling lock_api v0.4.14
+   Compiling naga v31.0.1
+   Compiling wayland-scanner v0.31.11
+   Compiling pastey v0.2.3
+   Compiling unicode-width v0.2.3
+   Compiling raw-window-handle v0.6.2
+   Compiling macro_rules_attribute-proc_macro v0.2.3
+   Compiling ash v0.38.0+1.3.281
+   Compiling bit-vec v0.10.2
+   Compiling codespan-reporting v0.13.1
+   Compiling macro_rules_attribute v0.2.3
+   Compiling bytemuck_derive v1.12.1
+   Compiling thiserror-impl v2.0.21
+   Compiling bit-set v0.11.1
+   Compiling parking_lot v0.12.5
+   Compiling core_maths v0.1.1
+   Compiling spirv v0.4.0+sdk-1.4.341.0
+   Compiling allocator-api2 v0.2.22
+   Compiling static_assertions v1.1.0
+   Compiling khronos-egl v6.0.0
+   Compiling bytemuck v1.25.2
+   Compiling rustix v0.38.44
+   Compiling thiserror v1.0.69
+   Compiling naga-types v31.0.1
+   Compiling wgpu-hal v31.0.1
+   Compiling linux-raw-sys v0.4.15
+   Compiling hashbrown v0.16.1
+   Compiling wgpu-types v31.0.1
+   Compiling zerocopy-derive v0.8.66
+   Compiling thiserror-impl v1.0.69
+   Compiling simd-adler32 v0.3.10
+   Compiling presser v0.3.1
+   Compiling font-types v0.11.3
+   Compiling font-types v0.12.7
+   Compiling polling v3.12.0
+   Compiling wgpu-sync v31.0.1
+   Compiling slotmap v1.1.1
+   Compiling ordered-float v5.5.1
+   Compiling memmap2 v0.9.12
+   Compiling getrandom v0.4.4
+   Compiling glow v0.18.0
+   Compiling crossbeam-utils v0.8.23
+   Compiling profiling v1.0.18
+   Compiling crc32fast v1.5.6
+   Compiling slab v0.4.12
+   Compiling renderdoc-sys v1.1.0
+   Compiling wayland-protocols v0.32.13
+   Compiling adler2 v2.0.1
+   Compiling calloop v0.13.0
+   Compiling roxmltree v0.21.2
+   Compiling read-fonts v0.41.0
+   Compiling half v2.7.1
+   Compiling gethostname v1.1.0
+   Compiling read-fonts v0.37.0
+   Compiling ahash v0.8.16
+   Compiling euclid v0.22.14
+   Compiling x11-dl v2.21.0
+   Compiling wgpu-core v31.0.1
+   Compiling x11rb-protocol v0.13.2
+   Compiling cursor-icon v1.2.0
+   Compiling xkeysym v0.2.1
+   Compiling xcursor v0.3.12
+   Compiling as-raw-xcb-connection v1.0.1
+   Compiling smithay-client-toolkit v0.19.2
+   Compiling litrs v1.1.0
+   Compiling wayland-cursor v0.31.14
+   Compiling document-features v0.2.12
+   Compiling wayland-protocols-wlr v0.3.12
+   Compiling wayland-csd-frame v0.3.0
+   Compiling lyon_geom v1.0.20
+   Compiling gpu-allocator v0.28.0
+   Compiling skrifa v0.44.0
+   Compiling fontconfig-parser v0.5.9
+   Compiling wgpu-naga-bridge v31.0.1
+   Compiling calloop-wayland-source v0.3.0
+   Compiling miniz_oxide v0.9.1
+   Compiling x11rb v0.13.2
+   Compiling wgpu-core-deps-linux-android-bsd v31.0.1
+   Compiling ttf-parser v0.25.1
+   Compiling winit v0.30.13
+   Compiling wgpu v31.0.1
+   Compiling pin-project-lite v0.2.19
+   Compiling zeno v0.3.3
+   Compiling tracing-core v0.1.36
+   Compiling yazi v0.2.2
+   Compiling percent-encoding v2.3.2
+   Compiling tinyvec v1.13.3
+   Compiling tracing v0.1.44
+   Compiling swash v0.2.10
+   Compiling fontdb v0.23.0
+   Compiling flate2 v1.1.11
+   Compiling concurrent-queue v2.5.0
+   Compiling skrifa v0.40.0
+   Compiling harfrust v0.5.2
+   Compiling lyon_path v1.0.19
+   Compiling wayland-protocols-plasma v0.3.12
+   Compiling xkbcommon-dl v0.4.2
+   Compiling miniz_oxide v0.8.9
+   Compiling fdeflate v0.3.7
+   Compiling rustc-hash v2.1.4
+   Compiling self_cell v1.3.0
+   Compiling float_next_after v1.0.0
+   Compiling sys-locale v0.3.2
+   Compiling dpi v0.1.2
+   Compiling unicode-bidi v0.3.18
+   Compiling smol_str v0.3.7
+   Compiling smol_str v0.2.2
+   Compiling unicode-linebreak v0.1.5
+   Compiling rangemap v1.9.0
+   Compiling unicode-segmentation v1.14.0
+   Compiling linebender_resource_handle v0.1.1
+   Compiling unicode-script v0.5.9
+   Compiling cosmic-text v0.19.0
+   Compiling lyon_tessellation v1.0.23
+   Compiling png v0.18.1
+   Compiling arboard v3.7.0
+   Compiling pollster v1.0.3
+   Compiling macon-engine v0.1.0-alpha.1 (https://github.com/maconsw/macon-engine?rev=b77f1d0e69329029afcd4a032f868d235b50ba9b#b77f1d0e)
+   Compiling macon-ui v0.0.1 (/home/USER/macon-build/ualloc-b0-run/work/trees/probe-C-cjvhl8uy/crates/macon-ui)
+warning: implementation of an `unsafe` trait
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:59:1
+   |
+59 | / unsafe impl GlobalAlloc for Counting {
+60 | |     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+61 | |         if on() {
+62 | |             bump(&ALLOC, 1);
+...  |
+95 | | }
+   | |_^
+   |
+   = note: requested on the command line with `-F unsafe-code`
+
+warning: implementation of an `unsafe` method
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:60:5
+   |
+60 | /     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+61 | |         if on() {
+62 | |             bump(&ALLOC, 1);
+63 | |             bump(&BYTES, layout.size() as u64);
+...  |
+66 | |         unsafe { System.alloc(layout) }
+67 | |     }
+   | |_____^
+
+warning: usage of an `unsafe` block
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:66:9
+   |
+66 |         unsafe { System.alloc(layout) }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: implementation of an `unsafe` method
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:69:5
+   |
+69 | /     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+70 | |         if on() {
+71 | |             bump(&ALLOC, 1);
+72 | |             bump(&ZALLOC, 1);
+...  |
+76 | |         unsafe { System.alloc_zeroed(layout) }
+77 | |     }
+   | |_____^
+
+warning: usage of an `unsafe` block
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:76:9
+   |
+76 |         unsafe { System.alloc_zeroed(layout) }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: implementation of an `unsafe` method
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:79:5
+   |
+79 | /     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+80 | |         if on() {
+81 | |             bump(&DEALLOC, 1);
+82 | |             live(-(layout.size() as i64));
+83 | |         }
+84 | |         unsafe { System.dealloc(ptr, layout) }
+85 | |     }
+   | |_____^
+
+warning: usage of an `unsafe` block
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:84:9
+   |
+84 |         unsafe { System.dealloc(ptr, layout) }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: implementation of an `unsafe` method
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:87:5
+   |
+87 | /     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+88 | |         if on() {
+89 | |             bump(&REALLOC, 1);
+90 | |             bump(&BYTES, new_size as u64);
+...  |
+93 | |         unsafe { System.realloc(ptr, layout, new_size) }
+94 | |     }
+   | |_____^
+
+warning: usage of an `unsafe` block
+  --> crates/macon-ui/tests/ualloc_common/mod.rs:93:9
+   |
+93 |         unsafe { System.realloc(ptr, layout, new_size) }
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: `macon-ui` (test "alloc_probe_flat") generated 9 warnings
+    Finished `release` profile [optimized] target(s) in 1m 16s
+  Executable tests/alloc_probe_flat.rs (/home/USER/macon-build/ualloc-b0-run/work/target/probe-C/release/deps/alloc_probe_flat-2d6046fe554cbede)
+đã ghi /home/USER/macon-build/ualloc-b0-run/work/trees-probe.json
+1: A alloc_probe_flat:sizes thoát 0
+2: B alloc_probe_flat:sizes thoát 0
+3: C alloc_probe_flat:sizes thoát 0
+4: A alloc_probe_flat:flat_paint thoát 0
+5: B alloc_probe_flat:flat_paint thoát 0
+6: C alloc_probe_flat:flat_paint thoát 0
+7: C alloc_probe_flat:flat_paint thoát 0
+8: B alloc_probe_flat:flat_paint thoát 0
+9: A alloc_probe_flat:flat_paint thoát 0
+10: A alloc_probe_flat:flat_paint thoát 0
+11: B alloc_probe_flat:flat_paint thoát 0
+12: C alloc_probe_flat:flat_paint thoát 0
+13: A alloc_probe_flat:flat_rebuild_same thoát 0
+14: B alloc_probe_flat:flat_rebuild_same thoát 0
+15: C alloc_probe_flat:flat_rebuild_same thoát 0
+16: C alloc_probe_flat:flat_rebuild_same thoát 0
+17: B alloc_probe_flat:flat_rebuild_same thoát 0
+18: A alloc_probe_flat:flat_rebuild_same thoát 0
+19: A alloc_probe_flat:flat_rebuild_same thoát 0
+20: B alloc_probe_flat:flat_rebuild_same thoát 0
+21: C alloc_probe_flat:flat_rebuild_same thoát 0
+22: A alloc_probe_flat:flat_rebuild_churn thoát 0
+23: B alloc_probe_flat:flat_rebuild_churn thoát 0
+24: C alloc_probe_flat:flat_rebuild_churn thoát 0
+25: C alloc_probe_flat:flat_rebuild_churn thoát 0
+26: B alloc_probe_flat:flat_rebuild_churn thoát 0
+27: A alloc_probe_flat:flat_rebuild_churn thoát 0
+28: A alloc_probe_flat:flat_rebuild_churn thoát 0
+29: B alloc_probe_flat:flat_rebuild_churn thoát 0
+30: C alloc_probe_flat:flat_rebuild_churn thoát 0
+31: A alloc_probe_flat:flat1k_paint thoát 0
+32: B alloc_probe_flat:flat1k_paint thoát 0
+33: C alloc_probe_flat:flat1k_paint thoát 0
+34: C alloc_probe_flat:flat1k_paint thoát 0
+35: B alloc_probe_flat:flat1k_paint thoát 0
+36: A alloc_probe_flat:flat1k_paint thoát 0
+37: A alloc_probe_flat:flat1k_paint thoát 0
+38: B alloc_probe_flat:flat1k_paint thoát 0
+39: C alloc_probe_flat:flat1k_paint thoát 0
+40: A alloc_probe_scenes:keyed_paint thoát 0
+41: B alloc_probe_scenes:keyed_paint thoát 0
+42: B alloc_probe_scenes:keyed_paint thoát 0
+43: A alloc_probe_scenes:keyed_paint thoát 0
+44: A alloc_probe_scenes:keyed_paint thoát 0
+45: B alloc_probe_scenes:keyed_paint thoát 0
+46: A alloc_probe_scenes:keyed_rebuild_same thoát 0
+47: B alloc_probe_scenes:keyed_rebuild_same thoát 0
+48: B alloc_probe_scenes:keyed_rebuild_same thoát 0
+49: A alloc_probe_scenes:keyed_rebuild_same thoát 0
+50: A alloc_probe_scenes:keyed_rebuild_same thoát 0
+51: B alloc_probe_scenes:keyed_rebuild_same thoát 0
+52: A alloc_probe_scenes:keyed_rebuild_churn thoát 0
+53: B alloc_probe_scenes:keyed_rebuild_churn thoát 0
+54: B alloc_probe_scenes:keyed_rebuild_churn thoát 0
+55: A alloc_probe_scenes:keyed_rebuild_churn thoát 0
+56: A alloc_probe_scenes:keyed_rebuild_churn thoát 0
+57: B alloc_probe_scenes:keyed_rebuild_churn thoát 0
+58: A alloc_probe_scenes:list_unchanged thoát 0
+59: B alloc_probe_scenes:list_unchanged thoát 0
+60: B alloc_probe_scenes:list_unchanged thoát 0
+61: A alloc_probe_scenes:list_unchanged thoát 0
+62: A alloc_probe_scenes:list_unchanged thoát 0
+63: B alloc_probe_scenes:list_unchanged thoát 0
+64: A alloc_probe_scenes:list_scroll thoát 0
+65: B alloc_probe_scenes:list_scroll thoát 0
+66: B alloc_probe_scenes:list_scroll thoát 0
+67: A alloc_probe_scenes:list_scroll thoát 0
+68: A alloc_probe_scenes:list_scroll thoát 0
+69: B alloc_probe_scenes:list_scroll thoát 0
+70: A alloc_probe_scenes:list_rebuild_labels thoát 0
+71: B alloc_probe_scenes:list_rebuild_labels thoát 0
+72: B alloc_probe_scenes:list_rebuild_labels thoát 0
+73: A alloc_probe_scenes:list_rebuild_labels thoát 0
+74: A alloc_probe_scenes:list_rebuild_labels thoát 0
+75: B alloc_probe_scenes:list_rebuild_labels thoát 0
+76: A alloc_probe_scenes:virtual_wheel thoát 0
+77: B alloc_probe_scenes:virtual_wheel thoát 0
+78: B alloc_probe_scenes:virtual_wheel thoát 0
+79: A alloc_probe_scenes:virtual_wheel thoát 0
+80: A alloc_probe_scenes:virtual_wheel thoát 0
+81: B alloc_probe_scenes:virtual_wheel thoát 0
+1: A alloc_probe_flat:sizes thoát 0
+2: B alloc_probe_flat:sizes thoát 0
+3: C alloc_probe_flat:sizes thoát 0
+4: A alloc_probe_flat:flat_paint thoát 0
+5: B alloc_probe_flat:flat_paint thoát 0
+6: C alloc_probe_flat:flat_paint thoát 0
+7: A alloc_probe_flat:flat_rebuild_same thoát 0
+8: B alloc_probe_flat:flat_rebuild_same thoát 0
+9: C alloc_probe_flat:flat_rebuild_same thoát 0
+10: A alloc_probe_flat:flat_rebuild_churn thoát 0
+11: B alloc_probe_flat:flat_rebuild_churn thoát 0
+12: C alloc_probe_flat:flat_rebuild_churn thoát 0
+13: A alloc_probe_flat:flat1k_paint thoát 0
+14: B alloc_probe_flat:flat1k_paint thoát 0
+15: C alloc_probe_flat:flat1k_paint thoát 0
+16: A alloc_probe_scenes:keyed_paint thoát 0
+17: B alloc_probe_scenes:keyed_paint thoát 0
+18: A alloc_probe_scenes:keyed_rebuild_same thoát 0
+19: B alloc_probe_scenes:keyed_rebuild_same thoát 0
+20: A alloc_probe_scenes:keyed_rebuild_churn thoát 0
+21: B alloc_probe_scenes:keyed_rebuild_churn thoát 0
+22: A alloc_probe_scenes:list_unchanged thoát 0
+23: B alloc_probe_scenes:list_unchanged thoát 0
+24: A alloc_probe_scenes:list_scroll thoát 0
+25: B alloc_probe_scenes:list_scroll thoát 0
+26: A alloc_probe_scenes:list_rebuild_labels thoát 0
+27: B alloc_probe_scenes:list_rebuild_labels thoát 0
+28: A alloc_probe_scenes:virtual_wheel thoát 0
+29: B alloc_probe_scenes:virtual_wheel thoát 0
+1: A alloc_probe_flat:sizes thoát 0
+2: B alloc_probe_flat:sizes thoát 0
+3: A alloc_probe_flat:flat_paint thoát 0
+4: B alloc_probe_flat:flat_paint thoát 0
+1: A alloc_probe_flat:sizes thoát 0
+2: B alloc_probe_flat:sizes thoát 0
+3: A alloc_probe_flat:flat_paint thoát 0
+4: B alloc_probe_flat:flat_paint thoát 0
+5: B alloc_probe_flat:flat_paint thoát 0
+6: A alloc_probe_flat:flat_paint thoát 0
+7: A alloc_probe_flat:flat_paint thoát 0
+8: B alloc_probe_flat:flat_paint thoát 0
+1: A alloc_probe_flat:sizes thoát 0
+2: B alloc_probe_flat:sizes thoát 0
+3: A alloc_probe_flat:flat_paint thoát 0
+4: B alloc_probe_flat:flat_paint thoát 0
+5: B alloc_probe_flat:flat_paint thoát 0
+6: A alloc_probe_flat:flat_paint thoát 0
+7: A alloc_probe_flat:flat_paint thoát 0
+8: B alloc_probe_flat:flat_paint thoát 0
+1: A alloc_probe_flat:sizes thoát 0
+2: B alloc_probe_flat:sizes thoát 0
+3: A alloc_probe_flat:flat_paint thoát 0
+4: B alloc_probe_flat:flat_paint thoát 0
+5: B alloc_probe_flat:flat_paint thoát 0
+6: A alloc_probe_flat:flat_paint thoát 0
+7: A alloc_probe_flat:flat_paint thoát 0
+8: B alloc_probe_flat:flat_paint thoát 0
+1: A alloc_probe_flat:sizes thoát 0
+2: B alloc_probe_flat:sizes thoát 0
+3: A alloc_probe_flat:flat_paint thoát 0
+4: B alloc_probe_flat:flat_paint thoát 0
+5: B alloc_probe_flat:flat_paint thoát 0
+6: A alloc_probe_flat:flat_paint thoát 0
+7: A alloc_probe_flat:flat_paint thoát 0
+8: B alloc_probe_flat:flat_paint thoát 0
+1: A alloc_probe_flat:sizes thoát 0
+2: B alloc_probe_flat:sizes thoát 0
+3: A alloc_probe_flat:flat_paint thoát 0
+4: B alloc_probe_flat:flat_paint thoát 0
+5: B alloc_probe_flat:flat_paint thoát 0
+6: A alloc_probe_flat:flat_paint thoát 0
+7: A alloc_probe_flat:flat_paint thoát 0
+8: B alloc_probe_flat:flat_paint thoát 0
+idle=0.051 one=1.049 two=2.052
+== máy lúc đóng: 1.16 1.31 1.62

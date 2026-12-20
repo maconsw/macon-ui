@@ -256,6 +256,17 @@ vậy đột biến M15–M18 chạy cả tệp dò (mục 5). Dung lượng c�
 - Lỗi trang: `minflt` (trường 10) của `/proc/thread-self/stat` trước và sau mỗi khung; không thêm phụ thuộc.
 - Băm O4: tệp dò ghi `Debug` của danh sách vẽ mỗi khung ra tệp; kit băm SHA-256 bằng `hashlib` của Python (không thêm crate).
 
+**Ngoại lệ `unsafe` của tệp dò.** Chính sách, không phải lỗ hổng của lint (PM xin chủ dự án xác nhận, Codex ualloc-b0 r1 CHẶN 1).
+Phạm vi: **chỉ** `changes/U-ALLOC/probe/*.rs` (và `probe/ualloc_common/mod.rs`), **chỉ** qua `run.py prepare/probe`, **chỉ** trong
+bản sao `git archive` giải nén vào thư mục mới `W/trees/probe-<nhãn>-*` ngoài workspace, với target riêng `W/target/probe-<nhãn>`.
+`RUSTFLAGS=--cap-lints=warn` chỉ đặt ở lần dựng đó (`run.py cargo_env`, `kind == "probe"`); lượt ms (`kind == "timing"`) bỏ
+`RUSTFLAGS`. Không target cargo nào của workspace biên dịch tệp dò: `members = ["crates/*"]`, không `Cargo.toml`, `[[test]]`,
+`[[example]]`, `[[bench]]`, `[[bin]]`, `build.rs` hay `path =` nào trỏ tới `changes/`; CI không chạy kit hay tệp dò; `cargo build`,
+`clippy`, `test`, `doc` của repo vẫn chịu `forbid(unsafe_code)` đầy đủ. Cách kiểm: `test_run.ProbeIsolation` (mọi `Cargo.toml` của
+repo không nhắc `changes/` hay `cap-lints`, `members` đúng `["crates/*"]`, `unsafe_code = "forbid"` còn nguyên, không
+`.cargo/config` hay workflow `.github/` nào đặt `cap-lints` hay nhắc `changes/U-ALLOC`, `cargo_env` chỉ hạ lint cho `probe`, không
+có `Cargo.toml` trong `probe/`). Mở rộng ngoại lệ (tệp khác, target của workspace, CI) cần quyết định mới; Q5 (7.2) là đường thay thế.
+
 Ngân sách nghiệm thu (đo bằng tệp dò ở commit b2, b3 của PR và ở b5; T = số `TextPrimitive` trong danh sách vẽ của khung, L = số lệnh,
 cả hai đếm từ chính danh sách):
 
@@ -339,6 +350,15 @@ WP-PATH b9 cần bốn vòng Codex vì parser nhận log thiếu dữ liệu và
 4. **Đột biến hoá trường**: ≥ 2.000 biến đổi tự động của log hợp lệ (xoá dòng, nhân đôi, đổi nhãn, đổi đơn vị, đổi SHA, chèn NaN, đảo thứ
    tự, cắt cụt). Định luật: parser **từ chối** hoặc kết luận **không bao giờ tốt lên** so với log gốc.
 5. Script không có lệnh xoá đệ quy; bản sao `git archive` vào thư mục mới tạo bằng `mktemp -d`; từ chối symlink trong archive.
+6. **Kế hoạch và đủ tập đã đăng ký** (thêm ở ualloc-b0-fix1, mục 12; không đổi ngưỡng nào): log tệp dò ghi `@plan labels=..
+   scenes=.. procs=.. probe_order=v1` trước lần chạy đầu và `@stop runs=.. reason=done|load|error`; parser ép từng lần chạy đúng thứ
+   tự của kế hoạch và chỉ đọc log `reason=done` đủ lần chạy. Lệnh kết luận (`gate`, `verdict`, `budget`, `o4`) đòi cấu hình đăng ký
+   (`mode=count`, riêng `o4` `mode=dump`; `env=-`, `rustflags=--cap-lints=warn`, `cpu=5`), đủ mọi cảnh của A và B (C chỉ cảnh Flat),
+   mỗi cảnh đúng 3 tiến trình (`o4`: 1) cùng một phiên, `sizes` của mỗi nhãn và bằng nhau; `--kit`, `--sha`, `--patch` của mọi nhãn
+   bắt buộc (`measure.py`: `--kit`, `--patch`). Thiếu thì từ chối (CHƯA ĐỦ DỮ LIỆU), không bao giờ ĐẠT hay TIẾP TỤC; cổng b0 với
+   trung vị A = 0 và B = 0 là CHƯA ĐỦ DỮ LIỆU. `prepare` ghi băm kit và sha256 từng tệp dò đã chép; `probe` từ chối khi chúng đổi; lần
+   chạy có dòng `Compiling` hay dòng `Running` không trỏ `target/probe-<nhãn>/` bị từ chối. Đột biến gồm cả mức khối (≥ 2.000). Băm
+   kit và băm từng lần chạy chỉ chống sửa nhầm hay dùng nhầm kit, không phải chữ ký: ai sửa log cũng tính lại được.
 
 ## 4. Tính bất biến
 
@@ -536,3 +556,333 @@ thêm crate); trích dẫn quy tắc U-VIRTUAL-LIST sửa thành `:18-19`.
 
 Chưa kiểm ở lượt sửa này: bộ đếm `cfg(test)` mới là thiết kế (số `main` trong bảng 3.1 (1) suy ra từ mã); `realloc` ~12 và đỉnh 0,51 ×
 sau (b) là ước; `--cap-lints=warn` chỉ QC chạy, chưa chạy với hai tệp dò tách; đột biến mới chỉ phân tích trên giấy.
+
+## 11. Kết quả b0
+
+**Cổng b0: TIẾP TỤC** (không dừng). Bản thử ghi thẳng B so `main` A ở `Flat paint`, N = 10.000, ba tiến trình mỗi bản: trung vị
+`minflt` B/A = 0/791 = **0**, `peak` B/A = 2.191.033/3.764.089 = **0,582** (≤ 0,6). Ngưỡng đã đăng ký không đổi.
+
+### 11.1 Lượt đo
+
+- home1 một mình, 2026-12-20 05:21–05:36 UTC; `taskset -c 5`, `nice -n 10` (của `remote-check.sh`), release,
+  `RUSTFLAGS=--cap-lints=warn`; rustc 1.96.0 (`ac68faa20`), glibc 2.35, THP `madvise`. Lúc mở: loadavg 0,04, `ps` không có tiến trình
+  bận (stdout và stderr của `b0.sh`: `changes/U-ALLOC/b0/b0-console.txt`). Trước mỗi lần chạy tệp dò kit chờ loadavg 1 phút < 1,0; số thấy được 0,90–0,99, phần lớn là trung bình trượt của chính lần chạy
+  một lõi liền trước (3.3 đặt 0,30 cho bench ms, không cho tệp dò). Trung vị theo tiến trình giống hệt nhau giữa ba tiến trình (trừ một ô
+  `minflt`, 11.2), nên không thấy ảnh hưởng của tải.
+- Kit: commit `d49c2ce`, băm kit `46457e7b16dec06614be5d7cd46b32c2b337df015e30b8e50909814464a393e4` (ghi trong mọi log). Bản: A =
+  `main` `4b490f3` (mã giống `48725cb`, chỉ thêm tệp này); B = A + bản thử `Painter` ghi thẳng 2.1 (a) của QC, **không commit
+  vào mã** (diff lưu làm bằng chứng ở `changes/U-ALLOC/b0/p2a-trial.patch`, chỉ sửa `crates/macon-ui/src/painter.rs`; sha256
+  `87a94d96a8997176e0007e6d78baf1350f8c8f5c0c2f8ebd02421083dbe51195`, kit ghi vào `@reg`); C = `c5fa91e` (chỉ
+  `alloc_probe_flat`).
+- Phiên `b0.sh`: `b0-count.log` (mọi cảnh, ba tiến trình mỗi bản, 81 lần chạy), `b0-dump.log` (O4, 29), `b0-mark.log` (`strace`, A
+  và B `Flat paint`), năm log biến môi trường glibc (A và B `Flat paint`, ba tiến trình), `calib.txt`. Mọi lần chạy thoát 0; kit nhận
+  mọi log (kiểm băm từng lần chạy, SHA đăng ký, băm kit, `alloc` = T + hằng số của bản ở `Flat paint`).
+- Log: `changes/U-ALLOC/b0/b0-logs.tar.gz` (sha256 `44498a89e2ba8ca2acd29289e52eecaa41822bf23a633cd78c8a4583dacc6f9e`, bản đã
+  ẩn danh hoá đường dẫn thư mục nhà ở ualloc-b0-fix2; bản gốc `a28792cc…`, số đo không đổi: mục 13). Log b0 là
+  **định dạng v0** (không có `@plan`, `@stop` không có `reason`), đo bằng kit `d49c2ce`. Kiểm lại bằng **kit ghim ở `d49c2ce`**: `git
+  archive d49c2ce changes/U-ALLOC | tar -x -C <thư mục mới>`, giải nén log vào một thư mục mới khác, rồi `python <thư mục
+  mới>/changes/U-ALLOC/probe.py gate work/b0-count.log --sha A=4b490f398041926e8af92a50a54af5f5a4c3c01f --sha
+  B=4b490f398041926e8af92a50a54af5f5a4c3c01f --sha C=c5fa91e7866ef1eb2d1b653bc70e329c4138bfda --kit 46457e7b… --const A=4 --const B=2
+  --const C=4` (đổi `gate` thành `table`, `verdict`, `o4`, `budget`; `strace` chỉ với hai tệp `…-flat_paint.txt`). Đầu ra đầy đủ:
+  `changes/U-ALLOC/b0/check-d49c2ce.txt`. Kit sau ualloc-b0-fix1 (mục 12) từ chối log v0 ở chỗ thiếu `@plan`; cờ `--v0-log` đọc
+  đúng tám log b0 này (khớp sha256 từng tệp) với kế hoạch lấy theo `b0.sh`, cần thêm `--patch A=- --patch B=87a94d96… --patch C=-`,
+  và cho cùng kết quả (`b0/check-v0.txt`, test `test_probe.V0Logs`).
+- Bỏ đi, không tính: các lần chạy khói `UALLOC_FRAMES=3` khi viết kit (kit từ chối: số khung ≠ 100); lần mở phiên đầu dừng ở dòng
+  `set -o pipefail` vì bản chép kit cục bộ có CRLF (blob trong commit là LF), chưa lần chạy nào bắt đầu.
+
+### 11.2 Số đo
+
+`size_of` (cả A, B, C): `Primitive` 112, `TextPrimitive` 112, `RectPrimitive` 88, `TextStyle` 40, `ClipGroup` 32, `DisplayList` 40,
+`Step` 16 (bản sao hình dạng của `paint::Step` riêng tư, như QC). Khớp QC.
+
+Mỗi ô là trung vị của ba trung vị theo tiến trình (mỗi tiến trình: trung vị qua 100 khung), trong ngoặc là nhỏ nhất…lớn nhất qua
+mọi khung của mọi tiến trình khi khác nhau (`probe.py table`; ví dụ 78,5 = trung vị(275; 0; 78,5) ở A `keyed_rebuild_same`).
+"byte" là tổng byte xin trong khung; `peak` là đỉnh byte sống trong khung trừ lúc bắt đầu; "huỷ" là `minflt` của lượt `take_draw` và
+huỷ danh sách (chỉ cảnh `UiApp` + `FakeHost`). T, L là số `TextPrimitive` và số lệnh của danh sách vẽ.
+
+| Bản | Cảnh | alloc | realloc | dealloc | byte | peak | sống cuối | minflt | huỷ | T | L |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| A | flat_paint | 10003 | 38 | 3 | 7957561 | 3764089 | 1928889 | 791 | 0 | 9999 | 14999 |
+| A | flat_rebuild_same | 75032 | 114 | 65032 | 27095359 | 11185030 | 1928889 | 0 (0…1395) | 0 | 9999 | 14999 |
+| A | flat_rebuild_churn | 75073 (75055…75091) | 114.5 (114…115) | 65071 (65059…65083) | 30138123 (27096351…33179895) | 12706416 (11185222…14227610) | 1928899 (-1113099…4970897) | 0 (0…234) | 0 | 10001 (9999…10003) | 15001 (14999…15003) |
+| A | flat1k_paint | 1003 | 28 | 3 | 958014 | 467326 | 237758 | 53 | 0 | 999 | 1499 |
+| A | keyed_paint | 7504 | 36 | 3 | 7531854 | 3731598 | 1896398 | 519 | 0 | 7500 | 10001 |
+| A | keyed_rebuild_same | 135115 | 2594 | 127614 | 26445511 | 11976605 | 1896398 | 78.5 (0…1532) | 0 | 7500 | 10001 |
+| A | keyed_rebuild_churn | 135170.5 (135136…135205) | 2597.5 (2596…2599) | 127668 (127648…127688) | 27349497.5 (26586399…28112596) | 12358974 (11976449…12741499) | 1896418.5 (1132216…2660621) | 137.5 (0…1102) | 0 | 7501.5 (7500…7503) | 10003 (10001…10005) |
+| A | list_unchanged | 5179 | 47 | 5179 | 4010560 | 1903285 | 0 | 0 | – | 5031 | 5033 |
+| A | list_scroll | 257159 (257153…257159) | 9126 | 257159 (257156…257159) | 48392849 (48391791…48392868) | 5644818 | 0 (-492…492) | 0 (0…610) | – | 5032 (5031…5032) | 5035 (5034…5035) |
+| A | list_rebuild_labels | 297989 | 16996 | 297989 | 57393375 | 7539518 | 0 | 0 (0…948) | – | 5012 | 5014 |
+| A | virtual_wheel | 596 (587…596) | 35 | 596 (589…596) | 56328 (55630…56334) | 23876 | 0 (-496…496) | 0 (0…2) | – | 12 (11…12) | 16 (15…16) |
+| B | flat_paint | 10001 | 25 | 1 | 4287689 | 2191033 | 1928889 | 0 | 0 | 9999 | 14999 |
+| B | flat_rebuild_same | 75030 | 101 | 65030 | 23425487 | 11185030 | 1928889 | 0 (0…297) | 0 | 9999 | 14999 |
+| B | flat_rebuild_churn | 75071 (75053…75089) | 101.5 (101…102) | 65069 (65057…65081) | 26468251 (23426479…29510023) | 12706416 (11185222…14227610) | 1928899 (-1113099…4970897) | 0 (0…204) | 0 | 10001 (9999…10003) | 15001 (14999…15003) |
+| B | flat1k_paint | 1001 | 18 | 1 | 499406 | 254142 | 237758 | 0 | 0 | 999 | 1499 |
+| B | keyed_paint | 7502 | 23 | 1 | 3861982 | 1961934 | 1896398 | 0 | 0 | 7500 | 10001 |
+| B | keyed_rebuild_same | 135113 | 2581 | 127612 | 22775639 | 11976605 | 1896398 | 0 (0…1492) | 0 | 7500 | 10001 |
+| B | keyed_rebuild_churn | 135168.5 (135134…135203) | 2584.5 (2583…2586) | 127666 (127646…127686) | 23679625.5 (22916527…24442724) | 12358974 (11976449…12741499) | 1896418.5 (1132216…2660621) | 0 (0…1493) | 0 | 7501.5 (7500…7503) | 10003 (10001…10005) |
+| B | list_unchanged | 5144 | 31 | 5144 | 2166240 | 1113781 | 0 | 0 | – | 5031 | 5033 |
+| B | list_scroll | 257122 (257117…257122) | 9110 | 257122 (257119…257122) | 46548305 (46547359…46548324) | 5644818 | 0 (-492…492) | 0 (0…578) | – | 5032 (5031…5032) | 5035 (5034…5035) |
+| B | list_rebuild_labels | 297985 | 16981 | 297985 | 55555151 | 7539518 | 0 | 0 (0…949) | – | 5012 | 5014 |
+| B | virtual_wheel | 580 (572…580) | 32 | 580 (573…580) | 52856 (52270…52862) | 23876 | 0 (-496…496) | 0 (0…2) | – | 12 (11…12) | 16 (15…16) |
+| C | flat_paint | 10003 | 38 | 3 | 7957561 | 3764089 | 1928889 | 791 | 0 | 9999 | 14999 |
+| C | flat_rebuild_same | 75032 | 114 | 65032 | 27095359 | 11185030 | 1928889 | 0 (0…1395) | 0 | 9999 | 14999 |
+| C | flat_rebuild_churn | 75073 (75055…75091) | 114.5 (114…115) | 65071 (65059…65083) | 30138123 (27096351…33179895) | 12706752 (11185558…14227946) | 1928899 (-1113099…4970897) | 0 (0…1728) | 0 | 10001 (9999…10003) | 15001 (14999…15003) |
+| C | flat1k_paint | 1003 | 28 | 3 | 958014 | 467326 | 237758 | 53 | 0 | 999 | 1499 |
+
+Trung vị theo tiến trình của sáu đại lượng (`alloc`, `realloc`, `dealloc`, byte, `peak`, `minflt`; `minflt` là đầu vào của 3.2) giống
+hệt nhau qua ba tiến trình ở mọi bản và mọi cảnh, trừ đúng một chỗ: `minflt` của A `keyed_rebuild_same` 275 / 0 / 78,5 (B 0 / 0 / 0).
+
+O4: A và B cùng băm ở cả 11 cảnh × 100 khung (lệch 0); A và C cùng băm ở 4 cảnh `Flat` × 100 khung; băm của mỗi bản giống nhau giữa
+các tiến trình. C giống A ở mọi số đếm của `Flat paint`: chênh `Flat paint` giữa `c5fa91e` và `main` (#56) không nằm ở số cấp phát
+hay lỗi trang của khung vẽ.
+
+Tham khảo, không phải kết luận của b5 (B ở đây là bản thử, không phải cây cuối): quy tắc 3.2 áp lên bản thử ra **ĐẠT**; `probe.py
+budget --stage b2` đạt mọi dòng (`alloc ≤ T + 2`, `realloc` 25 ≤ 38 − 13, `peak`, mọi cảnh khác `alloc` và `peak` không lớn hơn A);
+`--stage b3` không đạt đúng một dòng như đã biết (`realloc` 25 > ⌈log₂ 14.999⌉ + 2 = 16: ngăn xếp A5 còn tới b3).
+
+### 11.3 So với QC r1
+
+Mọi số của QC (`qc-ualloc-r1.md`, bảng "Số đo của QC") lặp lại đúng từng đơn vị, nay với ba tiến trình ghim lõi thay vì một: `main`
+`alloc` 10.003 / 1.003, `realloc` 38 / 28, `dealloc` 3, `peak` 3.764.089 / 467.326 B, sống cuối 1.928.889 / 237.758 B, `minflt` 791 /
+53; bản thử `alloc` 10.001 / 1.001, `realloc` 25 / 18, `dealloc` 1, `peak` 2.191.033 / 254.142 B, `minflt` 0 / 0; `size_of` như trên.
+Mới so với QC: các cảnh `Keyed`, `list`, danh sách ảo và hai đường dựng lại (bảng 11.2), `strace` và biến môi trường (11.5).
+
+### 11.4 Ngân sách `peak` tuyệt đối (3.1)
+
+`peak` của `main` ở `Flat paint` N = 10.000 = 3.764.089 B, nên ở b3 và b5: `peak` ≤ 0,6 × 3.764.089 = 11.292.267/5 = 2.258.453,4 B,
+tức **≤ 2.258.453 B** (kit so phân số đúng). Các khoá khác theo công thức đã đăng ký, với số của `main` ở bảng 11.2: `realloc` b2 ≤ 38 −
+13 = 25, b3 ≤ 14 + 2 = 16 (N = 10.000); mọi cảnh khác `alloc`, `peak` không lớn hơn cột A.
+
+### 11.5 Chẩn đoán lỗi trang (~250 trang của 1.3), không phải cổng
+
+`strace` (`b0-mark.log`): dấu `statx("/UALLOC-MARK/…")` quanh khoảng khung (`handle(RedrawRequested)`) và khoảng huỷ (`take_draw` +
+huỷ danh sách), 100 khung đo, chỉ đếm lời gọi của luồng đặt dấu:
+
+| Bản | Khoảng khung | Khoảng huỷ |
+|---|---|---|
+| A `Flat paint` | 0 lời gọi bộ nhớ (`brk`, `mmap`, `munmap`, `mremap`, `madvise`, `mprotect`) | đúng 1 `madvise(…, 4.456.448, MADV_DONTNEED)` mỗi khung (100/100) = **1.088 trang**; `minflt` 0 |
+| B `Flat paint` | 0 | 0 |
+
+(`brk`/`mmap` khác của tiến trình nằm ngoài hai khoảng: khởi động, dựng cây, khung khởi động.) Luồng test cấp phát ở arena phụ của
+glibc (không phải `brk`), nên trả bộ nhớ là `madvise` lên đỉnh heap của arena.
+
+Biến môi trường glibc, `Flat paint`, `minflt` mỗi khung (trung vị; giống hệt nhau qua 100 khung × 3 tiến trình):
+
+| Biến | A | B | B/A |
+|---|---:|---:|---:|
+| (không đặt) | 791 | 0 | 0 |
+| `MALLOC_TRIM_THRESHOLD_=1073741824` | 822 | 411 | 0,50 |
+| `MALLOC_MMAP_THRESHOLD_=131072` | 822 | 411 | 0,50 |
+| `MALLOC_MMAP_THRESHOLD_=33554432` | 790 | 379 | 0,48 |
+| `MALLOC_TOP_PAD_=67108864` | 0 | 0 | – |
+| cả ba (`TRIM` 1 GiB, `TOP_PAD` 64 MiB, `MMAP` 32 MiB) | 0 | 0 | – |
+
+Đọc từ số đo:
+
+1. H1 dạng "khối lớn hơn ngưỡng `mmap`" bị loại cho cấu hình mặc định: không có `mmap`/`munmap`/`mremap` nào mỗi khung. Cơ chế đo được
+   là **một lần trim đỉnh arena ở lượt huỷ** (1.088 trang), rồi khung sau chạm lại **791** trang trong vùng đó.
+2. H1 + H2 + H3 ≈ 1.040 trang không cộng được: A5 (H3, 64 trang) được giải phóng trước khi A4 đầy (1.2), nên A4 dùng lại vùng của nó;
+   đỉnh khung là 3.764.089 B byte xin = A2 + A4 (2 × 16.384 × 112 = 3.670.016 B) + 94.073 B chữ, ≈ 919 trang (chưa kể đầu khối của
+   `malloc`, các khối chữ 32 B thì ≈ 974). Phần còn lại giữa ~919–974 và 791 là phần đỉnh khung nằm dưới điểm trim (không bị trả về);
+   b0 **không** tách thêm (cần `malloc_info` hay gdb).
+3. B không trả trang nào ở lượt huỷ, nên khung sau không lỗi trang: bỏ A2 làm mất trim, không phải chỉ bớt 448 trang. Suy luận, chưa
+   kiểm: `mallopt(3)` nói glibc nâng ngưỡng `mmap` lên cỡ khối `mmap` lớn nhất đã giải phóng và đặt ngưỡng trim = 2 × ngưỡng đó; vùng
+   trống ở đỉnh sau lượt huỷ của B (A4 + chữ ≈ 1,9 MB) dưới ngưỡng, của A (4,46 MB) trên ngưỡng. Bảng biến môi trường khớp: đặt bất kỳ
+   biến ngưỡng nào thì tắt ngưỡng động, B lên 379–411 lỗi trang (≈ 0,5 × A); chỉ `TOP_PAD` 64 MiB (heap luôn dư đỉnh, không trim) cho 0
+   ở cả hai.
+4. Hệ quả cho R1: 0 của B **tất định** ở N = 10.000 với glibc 2.35 mặc định (3 tiến trình × 100 khung, cả `flat1k` và `keyed_paint`), không
+   phải may bố cục ngẫu nhiên; nhưng là hiệu ứng ngưỡng. Ở N lớn hơn, hay khi ứng dụng đặt `MALLOC_*`, B vẫn có thể lỗi trang; với ngưỡng
+   cố định B/A đo được 0,48–0,50, vẫn ≤ 0,6. "Đặt cố định ngưỡng `mmap` và `trim` thì lỗi trang gần như hết" của uvlist-padfix (1.3)
+   chỉ lặp lại khi có `TOP_PAD`; `TRIM` hay `MMAP` riêng lẻ làm A **tăng** (822). Không biết chính xác biến uvlist-padfix đã đặt.
+
+### 11.6 Kit (3.4)
+
+Test của kit (`python3 -m unittest -v test_measure test_probe test_run` trong `changes/U-ALLOC/`): home1 (Python 3.10.12) **39 test OK**
+trong 465 s, gồm hai test đầu-cuối `EndToEnd` (cargo, rustc giả; chỉ chạy trên Linux); Windows: OK, bỏ qua đúng hai test đó.
+
+| Phần | Số |
+|---|---|
+| Mô hình tham chiếu, thời gian (3.3) | 900 cặp log: ĐẠT 300, KHÔNG ĐẠT 300, CHƯA ĐỦ DỮ LIỆU 300; vế hai của KHÔNG ĐẠT chạm 112 lần; trung vị đúng +2 % chạm 600 lần |
+| Mô hình tham chiếu, tệp dò (cổng b0, 3.2) | 2.749 bộ log: cổng DỪNG 1.547, TIẾP TỤC 1.202; 3.2 ĐẠT 339, KHÔNG ĐẠT 2.110, CHƯA ĐỦ 300; biên 0,6 đúng 627 lần |
+| Đột biến, thời gian, kiểm băm | 2.100: từ chối 2.091, không tốt lên 9 (đổi chỗ hai dòng giống hệt), miễn 0 |
+| Đột biến, thời gian, không kiểm băm | 2.100: từ chối 1.374, không tốt lên 725, miễn 1 (đổi chỗ số đo cùng ca giữa hai lần chạy, danh sách miễn có lý do) |
+| Đột biến, tệp dò, kiểm băm | 2.100: từ chối 2.087, không tốt lên 13 (chỉ đổi mã phiên, định danh vô nghĩa), miễn 0 |
+| Đột biến, tệp dò, không kiểm băm | 2.100: từ chối 1.739, không tốt lên 361, miễn 0 |
+
+Mười loại đột biến mỗi nhóm (xoá dòng, nhân đôi, đổi nhãn, đổi khoá, đổi đơn vị hay số khung, đổi SHA, chèn NaN, đảo thứ tự, cắt cụt,
+đổi chỗ số đo), mỗi loại 184–243 lần. Không đột biến nào **trong mười toán tử mức trường này** làm kết luận tốt lên. Tập toán
+tử đó không có toán tử mức khối (xoá, nhân đôi, đảo cả khối lần chạy, bỏ cảnh, cắt ở ranh giới kèm `@stop` hợp lệ, đổi cấu hình), và
+mô hình tham chiếu cùng giả định "đủ cảnh" với parser, nên không bắt được CE1–CE3 của QC ualloc-b0 r1 (F5). Bảng trên là số của kit
+`d49c2ce`; số của kit sau sửa ở mục 12.
+
+Chi tiết cách chạy thêm ở b0 (không đổi ngưỡng nào của 3.2, 3.3):
+
+- Thước đo `tải_ngoài` (3.3) tự kiểm với dung sai: rảnh < 0,3, một tiến trình bận |x − 1| ≤ 0,3, hai |x − 2| ≤ 0,3. Đo ở b0: rảnh
+  0,051, một 1,049, hai 2,052: **dùng được** cho b5.
+- Lượt ms dừng ở 12 vòng sạch (`@stop reason=rounds`), hết 4 giờ (`deadline`) hay tải (`load`); kit đọc lại log của chính lượt để đếm
+  vòng sạch.
+- Tệp dò chờ loadavg < 1,0 trước mỗi lần chạy (số đếm tất định; 0,30 của 3.3 chỉ cho bench ms).
+- `flat_rebuild_churn` đổi trạng thái qua `app_mut()` thay vì `post` (chữ ký `post` của `c5fa91e` khác `main`).
+- Tệp dò in một dòng trống trước dòng `UALLOC` đầu (libtest in `test <tên> ... ` không xuống dòng); parser bench ms bỏ tiền tố đó.
+- Mỗi lần chạy ghi băm SHA-256 của chính nó ở `@end`; mã phiên 32 hex cùng thời điểm bắt đầu tính bằng ns chống nộp lại cùng một lượt.
+
+### 11.7 Chưa kiểm ở b0
+
+- Cơ chế "ngưỡng trim động" ở 11.5 (3) là suy luận từ `mallopt(3)` và bảng biến môi trường, chưa kiểm bằng `malloc_info`/gdb; phần
+  ~128–183 trang giữa đỉnh khung và 791 chưa tách.
+- `strace` chỉ chạy cho `Flat paint` A và B ở cấu hình mặc định; biến môi trường chỉ ở `Flat paint`. Cảnh khác và N khác 1.000, 10.000
+  chưa dò.
+- Bản thử B là diff của QC (chỉ 2.1 (a)), không phải mã b2: b2, b3 đo lại bằng tệp dò theo 3.1.
+- Ba tệp `.rs` của tệp dò không theo `rustfmt` mặc định (vài dòng > 100 cột; `rustfmt --check --edition 2024` báo khác). Chúng nằm
+  ngoài workspace nên `cargo fmt --check` không xét; định dạng lại thì đổi băm kit mà mọi log b0 đã ghi, nên để tới lần sửa kit sau.
+- Không đo ms (b5).
+
+## 12. Nhật ký sửa ualloc-b0-fix1
+
+Theo QC độc lập ualloc-b0 r1 (`pm/macon-engine/results/qc-ualloc-b0-r1.md`, CẦN SỬA, không CHẶN). QC xác nhận số đo b0 và cổng
+TIẾP TỤC đúng: **không đo lại, kết quả b0 (mục 11) không đổi**. Lỗi nằm ở kit sẽ kết luận ở b2, b3, b5. F1 và F2 là hai lớp lỗi đã gặp ở
+WP-PATH b9 (r1 Chặn #1, r5 Chặn #2), nên sửa bằng thiết kế (kế hoạch ghi trong log, đòi đủ tập đã đăng ký; 3.4 mục 6), không vá từng ca.
+Mỗi mục được kiểm bằng mã thật ở kit `d49c2ce` trước khi sửa (cột "Kiểm"); không mục nào bị bác.
+
+| # | Kiểm (kit `d49c2ce`) | Sửa |
+|---|---|---|
+| F1 | Đúng. CE2 chạy lại: `b0-count.log` cắt trước lần chạy `alloc_probe_scenes` đầu, `@stop runs=39` ⇒ `TIẾP TỤC`, `ĐẠT`. CE3 (log tổng hợp): đủ cảnh ⇒ 3.2 `KHÔNG ĐẠT`; bỏ `keyed_paint` của cả A và B ⇒ `ĐẠT`; bỏ riêng của B ⇒ `ĐẠT`; `budget` không có dòng `keyed_paint` khi thiếu | `run.py` ghi `@plan labels= scenes= procs= probe_order=v1` sau `@reg`, `@stop runs= reason=done\|load\|error`, thoát mã 3 khi dừng sớm. `probe.parse` ép mỗi lần chạy đúng phần tử của `probe_order` (một nguồn, chuyển từ `run.py` sang `probe.py`) và chỉ đọc log `reason=done` đủ lần chạy. `require()` (gọi trong `gate`, `verdict`, `budget`, `o4`) đòi mọi cảnh của `scenes_for(nhãn)` cho A và B (C chỉ cảnh Flat), đúng 3 tiến trình (`o4`: 1). Test: `Regression.test_ce2_truncated_at_run_boundary`, `test_ce3_missing_scene_never_passes`, `Format.test_plan_and_stop`, `V0Logs.test_v0_only_for_committed_logs` (CE2 trên log thật) |
+| F2 | Đúng. CE1 chạy lại: `gate`/`verdict` trên `b0-env-toppad.log` ⇒ `TIẾP TỤC`, `ĐẠT` (A = 0, B = 0); `b0-env-trim`, `-mmap32m`, `-mmap128k`, `-all` cũng ra `TIẾP TỤC`/`ĐẠT` (`b0/check-d49c2ce.txt`); log tổng hợp `mode=dump` ba tiến trình ⇒ 3.2 `ĐẠT` | `require()` đòi `mode=count` (`o4`: `dump`) và `REGISTERED` = `env=-`, `rustflags=--cap-lints=warn`, `cpu=5`. Cổng: trung vị A = 0 và B = 0 (minflt hay peak) ⇒ `CHƯA ĐỦ DỮ LIỆU` (A = 0 mà B > 0 vẫn là `DỪNG`). Test: `Regression.test_ce1_misconfigured_log`, `Format.test_registered_config`, `test_gate_zero_denominator`, `V0Logs.test_v0_env_and_mark_logs_give_no_conclusion` (CE1 trên log thật) |
+| F3 | Đúng. CE5 chạy lại: `check` không `--sha`/`--kit` ⇒ `TIẾP TỤC`, `ĐẠT`; không có `--patch` | `--kit`, `--sha`, `--patch NHÃN=<64 hex>\|-` bắt buộc cho **mọi** nhãn có `@reg` (thiếu hay thừa nhãn: từ chối); `measure.py` bắt buộc `--kit` và thêm `--patch` A, B. Test: `Format.test_sha_patch_kit_mandatory_for_every_label`, `test_cli_requires_registration`, `test_measure.Format.test_registered_sha_and_kit_must_match`, `test_cli_requires_kit` |
+| F4 | Đúng: manifest không có băm kit hay băm tệp dò; thân lần chạy có `Compiling` và `Running … target/probe-B/` dưới nhãn A vẫn được nhận | `prepare` ghi `kit` và `probe_files` (sha256 từng tệp dò đã chép) vào `trees-probe.json`; `read_manifest` (mọi `probe`/`timing`) từ chối khi băm kit hiện tại khác, hay tệp trong bản sao khác tệp kit. Parser từ chối dòng `Compiling` và đòi đúng một dòng `Running tests/<tệp>.rs (…/target/probe-<nhãn>/…)`. Log b0: 0 `Compiling`, mọi lần chạy (81 + 29 + 4 + 5 × 8) đúng một `Running` đúng nhãn. Test: `Format.test_cargo_lines_checked`, `test_run.EndToEnd.test_probe_refuses_when_kit_or_probe_file_changed` |
+| F5 | Đúng: `gen` chỉ hai cảnh luôn đủ, toán tử chỉ mức dòng | Mô hình sinh log **đủ 11 cảnh** có `@plan` (30 % là hai log, mỗi nhãn một log), nhánh "TỪ CHỐI" (thiếu cảnh trong kế hoạch, dừng sớm, B thiếu cảnh, sai cấu hình, hai tiến trình, `size_of` khác, tiến trình từ hai phiên, kế hoạch thiếu B, chế độ dump/mark). Đột biến mức khối (10 toán tử: xoá, nhân đôi, đảo khối; đảo thân cùng nhãn và cảnh; bỏ một cảnh; bỏ cảnh khỏi kế hoạch; cắt ở ranh giới kèm `@stop` hợp lệ; đổi `env`/`cpu`/`rustflags`/`mode`; đổi `procs` của kế hoạch; bỏ nhãn khỏi kế hoạch), log viết lại đúng định dạng với `seq` và băm tính lại. Sửa câu 11.6 |
+| F6 | Đúng: `o4` luôn thoát 0, cảnh thiếu bị bỏ qua | `o4` in `O4: GIỐNG HỆT \| LỆCH \| CHƯA ĐỦ DỮ LIỆU`, mã thoát 0 / 1 / 2; đòi đủ cảnh, đủ 100 băm mỗi bên. Test: `Format.test_o4` |
+| F7 | Đúng: thứ tự lần chạy không bị kiểm; `sizes` tuỳ chọn; tiến trình gộp từ nhiều phiên | Thứ tự ép theo `@plan` (F1); `require()` đòi `sizes` của mỗi nhãn và `size_of` bằng nhau, ba tiến trình của một (nhãn, cảnh) cùng một phiên. Test: `Format.test_plan_and_stop`, `test_processes_from_two_sessions_rejected`, `test_sizes_required_and_equal` |
+| F8 | Đúng: T, L đổi giữa các khung của `keyed_paint` được nhận | Thêm: T, L hằng qua các khung ở `flat_paint`, `flat1k_paint`, `keyed_paint`; `alloc ≥ 1 ⇒ bytes ≥ 1`. Ghi rõ (`probe.py`, `kitlog.py`, 3.4 mục 6) băm chỉ chống sửa nhầm. Test: `Format.test_cheap_invariants` |
+| F9 | Đúng: tệp strace không có dấu nào ⇒ `({}, 0)`, không báo lỗi | `strace_summary` ghép cặp dấu mở/đóng theo luồng, đòi mỗi khoảng `frame` (và `drop` khi cảnh có lượt huỷ) của khung 0..99 có đúng một cặp, không thì từ chối; cảnh lấy từ tên tệp của `run.py` (tệp `sizes` bị từ chối). Hai tệp b0: dấu đủ 100/100 cả hai khoảng, số đếm như 11.5. Test: `Strace` |
+| F10 | Đúng: patch chỉ ở thư mục tạm của người viết | `changes/U-ALLOC/b0/p2a-trial.patch` (sha256 blob trong commit `87a94d96…`, khớp `@reg` B) và `b0/b0-console.txt` (stdout + stderr của `b0.sh`, 917 dòng). Không thuộc `KIT_SUFFIXES` |
+| F11 | Đúng | 11.2: "trung vị của ba trung vị theo tiến trình"; 11.1: lệnh kiểm lại ghim kit `d49c2ce`, log b0 là định dạng v0 |
+| F12 | Đúng, không phải lỗi kit (kit làm đúng quy tắc đăng ký 3.2) | **Không sửa kit, không đổi ngưỡng.** Câu hỏi cho PM, phải quyết **trước b5** (trước khi thấy số b5): ở 7/11 cảnh trung vị `minflt` của A là 0, nên 1,05 × 0 = 0 và chỉ một tiến trình B có trung vị 1 trang là ra CHƯA ĐỦ DỮ LIỆU, trung vị B ≥ 1 là KHÔNG ĐẠT. Giữ nguyên hay đăng ký lại (ví dụ thêm sàn tuyệt đối) |
+
+**Log b0 (định dạng v0).** Kit đổi nên băm kit đổi (`46457e7b…` ở `d49c2ce`, `1fcf2d20…` sau lượt sửa này). Log b0 giữ
+nguyên, đã đo với kit `d49c2ce` và được kiểm bằng kit đó (11.1). Kit mới từ chối chúng ở đúng chỗ thiếu: `dòng 7: thiếu @plan`. Cờ
+`--v0-log` là đường đọc tương thích **chỉ** cho tám log b0 đã commit (`V0_LOGS`: sha256 từng tệp, kế hoạch lấy theo lệnh của `b0.sh`;
+log sửa hay cắt thì không khớp, bị từ chối). So với kit `d49c2ce` (`b0/check-d49c2ce.txt` và `b0/check-v0.txt`, `diff` hai tệp):
+`table`, `gate`, `verdict`, `budget --stage b2/b3` trên `b0-count.log` và `o4` A/B, A/C trên `b0-dump.log` **giống từng dòng**
+(`TIẾP TỤC`, `ĐẠT`, b2 đạt mọi dòng, b3 không đạt đúng `realloc 25 > 16`, O4 lệch 0 ở 11 + 4 cảnh), chỉ thêm dòng `O4: GIỐNG HỆT`; test
+`V0Logs.test_v0_results_equal_kit_d49c2ce` so từng dòng. Khác có chủ ý: `gate`/`verdict` trên năm log biến môi trường và `b0-mark.log`
+nay bị từ chối (cấu hình khác đăng ký), trước đó ra `TIẾP TỤC`/`ĐẠT` (CE1); `strace` in thêm số dấu đủ.
+
+**Test đỏ trên kit cũ.** Test hồi quy viết theo định dạng mới (`@plan`, `check(…, patch)`) nên không chạy nguyên văn trên `d49c2ce`;
+bằng chứng đỏ là cùng các phản ví dụ chạy trên kit `d49c2ce` (cột "Kiểm"): CE1, CE2, CE5 ⇒ `TIẾP TỤC`/`ĐẠT`; CE3 ⇒ `ĐẠT`; dump ba
+tiến trình ⇒ `ĐẠT`; `Compiling`/`Running` sai nhãn, T đổi ở `keyed_paint` ⇒ nhận; strace không dấu ⇒ `({}, 0)`. Trên kit mới: từ chối
+hay `CHƯA ĐỦ DỮ LIỆU`.
+
+**Ngoài QC.** `run.py ext_load` in `f"{x:.3f}"`, nên `tải_ngoài` âm rất nhỏ ra `-0.000`, dạng mà `measure.py` (`signed_decimal`)
+từ chối: ở b5 một lần chạy như vậy làm hỏng cả lượt ms. Lỗi có từ `d49c2ce`, lộ ra khi `test_run.EndToEnd.test_timing_pass_reads_back`
+lỗi ở một lượt chạy trên home1 (`ext: '-0.000' không phải số thập phân`). Sửa: `fmt_load` in `0.000`; test
+`KitSource.test_ext_load_never_writes_negative_zero`.
+
+**Test của kit sau sửa** (`cd changes/U-ALLOC && python3 -m unittest -v test_measure test_probe test_run`, home1, Python 3.10.12, băm
+kit `1fcf2d20f66c509b13ae2133cd88b756615ac8b19f72a1465e6f3b5f3bcc2459`): **62 test OK**
+trong 642 s, không bỏ qua test nào (gồm năm test `EndToEnd`: cargo, rustc giả). Hai lượt trước trên home1 mỗi lượt lỗi một test: lượt
+một lỗi ở chính test mô hình (nhánh "thiếu cảnh trong kế hoạch" gọi `rng.choice` trong list comprehension nên có lúc không bỏ cảnh nào,
+log đủ cảnh hợp lệ; đã sửa test), lượt hai là lỗi `-0.000` ở trên.
+
+| Phần | Số |
+|---|---|
+| Mô hình tham chiếu, tệp dò (đủ 11 cảnh, có `@plan`) | 1.200 bộ log (274 bộ là hai log): cổng DỪNG 300, CHƯA ĐỦ DỮ LIỆU 300, TIẾP TỤC 300; 3.2 KHÔNG ĐẠT 300, CHƯA ĐỦ DỮ LIỆU 300, ĐẠT 300; TỪ CHỐI 300 (thiếu cảnh trong kế hoạch 42, `size_of` khác 44, kế hoạch thiếu B 37, B thiếu cảnh 33, hai tiến trình 31, dừng sớm 30, sai cấu hình 28, tiến trình từ hai phiên 28, chế độ dump/mark 27); biên 0,6 đúng 158 lần |
+| Đột biến mức khối, tệp dò, kiểm băm | 2.100: từ chối 1.890, không tốt lên 210 (đúng 210 lần "đảo thân cùng nhãn và cảnh", kết luận không đổi), miễn 0; mỗi loại 182–240 lần |
+| Đột biến mức trường, tệp dò, kiểm băm | 2.100: từ chối 2.098, không tốt lên 2, miễn 0 |
+| Đột biến mức trường, tệp dò, không kiểm băm | 2.100: từ chối 1.681, không tốt lên 419, miễn 0 |
+| Thời gian (3.3) | không đổi so với 11.6 (900 cặp log; đột biến 2.100 + 2.100) |
+
+Không đột biến nào trong **hai mươi** toán tử (mười mức trường, mười mức khối) làm kết luận tốt lên. Toán tử chưa có: ghép khối lần
+chạy lấy từ log khác (cùng nhãn, cảnh, tiến trình) rồi tính lại băm. Kit không chống được việc đó (băm không phải chữ ký); đó là giả
+mạo, nằm ngoài những gì định dạng log chặn được.
+
+Chưa kiểm ở lượt sửa này: chưa chạy `run.py` thật với cargo (chỉ cargo giả của `EndToEnd`; lượt đo sau sẽ là lần đầu `@plan` do
+`run.py` thật ghi); `measure.py` chỉ thêm `--kit`/`--patch` bắt buộc, không thêm kế hoạch cho log thời gian (tập ca cố định, `enough`
+đòi ≥ 12 vòng sạch: QC không thấy lỗi cùng lớp F1); `REGISTERED["cpu"] = "5"` cố định theo 3.2, đổi lõi thì phải đăng ký lại; CPU
+trong `@config` vẫn chưa kiểm có trong `sched_getaffinity(0)` và mức `nice` chưa ghi (QC lớp (f), chỉ ghi nhận).
+
+## 13. Nhật ký sửa ualloc-b0-fix2
+
+Theo Codex main review ualloc-b0 r1 (`pm/macon-engine/results/codex-review-ualloc-b0-r1.md`: CHẶN, hai nên sửa, một nhỏ). Mỗi mục
+kiểm bằng mã thật trước khi sửa; không mục nào bị bác. **Không đo lại; số đo và kết luận b0 (mục 11) không đổi** (chứng minh ở dưới).
+
+| # | Kiểm | Xử lý |
+|---|---|---|
+| CHẶN: `--cap-lints=warn` hạ `forbid(unsafe_code)` khi dựng tệp dò | Đúng về cơ chế (`run.py cargo_env`), nhưng là thiết kế đã merge (3.1 (2)), QC đã kiểm, chỉ ở bản sao tạm | **Chính sách, không sửa mã.** Đoạn "Ngoại lệ `unsafe` của tệp dò" (3.1) nêu phạm vi và cách kiểm; test `test_run.ProbeIsolation` (3 test). PM xin chủ dự án xác nhận |
+| Nên sửa: quá giờ chỉ `proc.kill()` tiến trình trực tiếp | Đúng: cargo chạy tệp test như tiến trình con; giết cargo thì con giữ đầu ghi pipe, vòng đọc tới EOF treo, tiến trình đo còn chạy | `run_process` chạy lệnh trong nhóm tiến trình riêng (`start_new_session=True`); quá giờ hay `on_line` lỗi: `os.killpg(SIGKILL)` cả nhóm, đọc nốt tối đa `grace` (5 s) rồi đóng pipe dù còn tiến trình (đã tự `setsid`) giữ nó. Đọc bằng `selectors` và thu hồi chỉ ở luồng gọi (bỏ `threading.Timer`), nên `killpg` không bao giờ nhắm số nhóm đã thu hồi. Test `test_run.ProcessGroup` (4 test, chỉ Linux) |
+| Nên sửa (riêng tư): đường dẫn thư mục nhà trong bằng chứng | Đúng: 8.329 dòng trong `b0-logs.tar.gz` (giải nén vào thư mục mới ngoài repo), 9 dòng trong `b0-console.txt`; tệp khác của nhánh: 0 (`git grep`) | Công cụ `anonymize.py` (+ `test_anonymize.py`), tar và console mới, `V0_LOGS` mới; chi tiết ở dưới |
+| Nhỏ: `git diff --check` báo khoảng trắng cuối dòng ở `b0/p2a-trial.patch:61,65` | Đúng; đó là dòng trống có khoảng trắng của diff gốc (`+ `), patch có sha256 đăng ký trong `@reg` B | **Không sửa** (chính sách ở dưới) |
+
+**Test đỏ trên `run.py` cũ** (home1, `python3 -m unittest -v test_run.ProcessGroup`, trước khi sửa): 3/4 hỏng.
+`test_timeout_kills_whole_group`: "run_process chưa trả sau 30 s dù quá giờ 2 s"; `test_on_line_error_kills_whole_group`: hai tiến
+trình mồ côi còn chạy; `test_pipe_reclaimed_when_holder_left_group`: `run_process` cũ không có `grace`. `test_normal_exit_keeps_lines_and_code`
+xanh cả trước lẫn sau (giữ cách tách dòng và `\r` -> `\\r`).
+
+**Ẩn danh hoá.** Thay thế duy nhất: `/home/<tên>` -> `/home/USER` (tên không bắt đầu bằng `.`: `"/home/.cargo/config.toml"` trong
+`strace`, chỗ cargo dò thư mục cha, không phải thư mục nhà, giữ nguyên). Băm bị ảnh hưởng:
+
+- Băm `@end` của từng lần chạy phủ dòng `Running tests/<tệp>.rs (/home/<tên>/macon-build/…/target/probe-<nhãn>/…)` của cargo (mỗi lần
+  chạy đúng một dòng; không có `Compiling`, `Finished` không có đường dẫn), nên **phụ thuộc đường dẫn**. `anonymize.py` kiểm băm cũ khớp
+  các dòng gốc, đòi trong thân lần chạy chỉ dòng `Running` đổi và ngoài thân không dòng nào đổi, rồi tính lại băm `@end` trên dòng mới.
+- Băm `UALLOC hash` (O4) là băm `Debug` của danh sách vẽ: không đổi (công cụ từ chối nếu đổi).
+- sha256 cả tệp của tám log (`V0_LOGS` của `--v0-log`) và của tar: tính lại, bảng dưới.
+- Băm kit `46457e7b…` ghi trong log không đổi (dòng `@kit` không có đường dẫn).
+
+Kiểm độc lập (không qua `anonymize.py`): giải nén tar mới vào thư mục mới, đổi ngược `/home/USER` rồi `diff` với log gốc: khác **chỉ**
+ở trường `sha256=` của `@end` (81 + 29 + 4 + 5 × 8 dòng), mọi tệp khác giống hệt. Tar mới giữ thứ tự, tên, chế độ, mtime, uid/gid và
+định dạng GNU; gzip mtime 0: chạy lại `anonymize.py` từ blob của commit trước cho đúng từng byte.
+
+| Tệp (trong tar `work/`) | sha256 gốc | sha256 ẩn danh | dòng đổi | `@end` tính lại |
+|---|---|---|---:|---:|
+| `b0-count.log` | `9fa8b947cc584757ec1589bd300b9e2f53e1ae05a6ccc83c2a06a9ccdf15e81b` | `a56f4d33cdb01acd21a6ac664c12ba83c86aa6a37966f370aab8c55a070e69f3` | 81 | 81 |
+| `b0-dump.log` | `46eba9aac5827e24acd05fee47d668edde3c74fdcefd5831e04ac8fe03941238` | `8207783b0fa32b9ea167ddcac23af0b97659b193485de013a40f2f962ae71d5a` | 29 | 29 |
+| `b0-mark.log` | `7ab13558514fffe4237f200012a859320826c8ba82e779c3545eebccbe0123ef` | `76e0d98fc7d399236d6da515070b297ced63837cf8d114763c4f8d7c5e0bafba` | 4 | 4 |
+| `b0-env-trim.log` | `fd3501af4d3bafc44c59a3d48c6241155074927cd93555a16a35cc228842bcae` | `164b20ff5caecf1d50d6eea2cfff8019cdc2d9b15632e3c2cd5075bde0b986b3` | 8 | 8 |
+| `b0-env-toppad.log` | `ed91dde64751ab3722cca36db4a8aa24b03e9d39eac98136cfa153c7c25e38a6` | `7e586eccca830102146f2495d1c012b658894a7c13f5dcf817c849fa49d75904` | 8 | 8 |
+| `b0-env-mmap32m.log` | `48be6904b598694f35977fcaa9b8f100697066564ba27377159e2fc317d34b91` | `0ec7d6abdb5c86c479fa77c1cb1df437fd039aa9862916f5311870742bd1d2e0` | 8 | 8 |
+| `b0-env-mmap128k.log` | `eeac3056eadadc9de3f3470853a9d1a945da15955749028d71123fd04b99747a` | `9fdcda20985dda18b3580de358431779a7e766aed1cf897dbd60fb264811a8b7` | 8 | 8 |
+| `b0-env-all.log` | `435671fba835c4ae7cb2ae67bdb8013dcd2ada10eca5f2e318eb77f4ab101a5f` | `1f047fe91d9013f1972417b4b26470ba8d514ea6ef5513d1595853df6e5fb637` | 8 | 8 |
+| `calib.txt` | `10081158c47e6f111364f5df9e262a6f3b88f5acad262fd7ab52615fdcf5e202` | (không đổi) | 0 | – |
+| `trees-probe.json` | `00804265c044cb34a4e27016b65d97369a5d75b7b5ae2fe5718d87673d3d427f` | `c87eb504e5fb7a94e5805ed9c865f27c062d66e26764e6bac19cfc07e921da90` | 3 | – |
+| `strace/b0-mark.log-1-A-sizes.txt` | `3a9411b38482ac2e528848c54891adfdb6389ccd9383c3a0df04823cf11779a7` | `ea5e081a419d51a87f23e238a74511140ea255686f8e4c2b6863b19bb6c7fbcd` | 2043 | – |
+| `strace/b0-mark.log-2-B-sizes.txt` | `edeea9138b8f4c8dd7e741f5bc9ed9a6cb5382a0c83ffc7bdab64b8376f0f79f` | `50f4955c0c611a467cb94800230a411cc407e75fb818bf18eb7fef88c84b5e9c` | 2043 | – |
+| `strace/b0-mark.log-3-A-flat_paint.txt` | `49b98ba80fe0df88f460e9cc235552359d67f9b47bc23a68d90af381839991e3` | `7a7a45e771af17f99d1f9310c309ce0daaa8a75b15afae9d113198e1d784d162` | 2043 | – |
+| `strace/b0-mark.log-4-B-flat_paint.txt` | `089e3c1f74d816998cd51cb715c9b937bea13b1cb2a8a4ece3683fcbfcff481b` | `3212a9ad85c4f26b5a428c5ae5984731fe058390813a85973db3ba8b6e925d91` | 2043 | – |
+| tar `b0/b0-logs.tar.gz` | `a28792cc06fee4581974bb733f33388468b18531ecf9d26298ac58a90f09bc07` | `44498a89e2ba8ca2acd29289e52eecaa41822bf23a633cd78c8a4583dacc6f9e` | 8.329 | 154 |
+| `b0/b0-console.txt` | `713df623f056f5118d6c3fa8adc434122db6d4e551a1eca82290843aa6d4848c` | `646a94ff62b7b146d67d21732de215e77262ec9163949e8567f8978405b04d78` | 9 | – |
+
+Lệnh: `python3 changes/U-ALLOC/anonymize.py <thư mục MỚI> b0-logs.tar.gz b0-console.txt` (đầu vào là blob của commit trước), rồi chép
+hai tệp ra vào `b0/`. `V0_LOGS` (`probe.py`) nay chỉ nhận tám băm ẩn danh; log gốc (còn trong lịch sử git) bị `--v0-log` từ chối.
+
+**Kết quả b0 sau ẩn danh hoá: không đổi.** Cùng các lệnh của `check-*.txt` (`table`, `gate`, `verdict`, `budget --stage b2/b3` trên
+`b0-count.log`; `o4`, `o4 --b C` trên `b0-dump.log`; `gate`, `verdict` trên năm log biến môi trường và `b0-mark.log`; `strace` hai tệp
+`…-flat_paint.txt`; với kit mới thêm `gate` không `--v0-log`), chạy trên log ẩn danh giải nén vào thư mục mới:
+
+- Kit ghim `d49c2ce` (`git archive d49c2ce changes/U-ALLOC`, kiểm băm `@end` mỗi lần chạy): **giống từng byte** `b0/check-d49c2ce.txt`
+  (bỏ dòng tiêu đề), và giống từng byte chính kit đó trên log gốc. Ngoại lệ đã biết, có sẵn từ trước: hai dòng `log sai: A flat_paint: 1
+  tiến trình…` của `b0-mark.log` trong `check-d49c2ce.txt` đã commit có thêm một `\r` cuối dòng.
+- Kit hiện tại với `--v0-log`: **giống từng byte** `b0/check-v0.txt` (bỏ dòng tiêu đề). So với `check-d49c2ce.txt` chỉ khác ở các dòng
+  đã biết của mục 12 (thêm `O4: GIỐNG HỆT`; năm log biến môi trường và `b0-mark.log` bị từ chối vì cấu hình khác đăng ký; `strace` in
+  thêm số dấu đủ; mục "không --v0-log" từ chối ở `thiếu @plan`). Test `V0Logs.test_v0_results_equal_kit_d49c2ce` so từng dòng trên tar mới.
+- Test `test_anonymize.CommittedEvidence`: tar và console đã commit không còn `/home/<tên>` nào khác `USER`; tám log `.log` trong tar đúng
+  là tám băm của `V0_LOGS`.
+
+**Chính sách khoảng trắng của bằng chứng.** Tệp `.patch` bằng chứng dưới `changes/*/b0/` (hiện chỉ `b0/p2a-trial.patch`, sha256 đăng
+ký trong `@reg`) được **miễn** kiểm khoảng trắng (`git diff --check`): nội dung là diff gốc như đã áp khi đo, sửa thì đổi băm đã đăng ký và
+không còn là bằng chứng của lượt đo. `git diff --check` của nhánh báo đúng hai dòng đó (61, 65); không tệp nào khác.
+
+**Lịch sử git.** Commit trước ualloc-b0-fix2 của nhánh (đã đẩy lên PR #60) vẫn chứa đường dẫn gốc; lượt sửa này không viết lại lịch sử
+(không push). Gỡ hẳn khỏi lịch sử (squash và đẩy đè nhánh, hay để GitHub giữ ref của PR) là quyết định của PM.
+
+**Kit sau sửa** (băm kit `a28c2aef4306545e38f137a2466d9c14baa250795cfc8ff8b23187f1b25553c9`, thêm `anonymize.py`,
+`test_anonymize.py`): `cd changes/U-ALLOC && python3 -m unittest -v test_anonymize test_measure test_probe test_run`, home1
+(Python 3.10.12): **76 test OK** trong 639 s, không bỏ qua test nào; Windows: 76 test, OK, bỏ qua 9 (năm `EndToEnd`, bốn
+`ProcessGroup`: chỉ Linux). Lượt đầy đủ trước đó trên home1 lỗi một lần ở `test_on_line_error_kills_whole_group`: helper `alive` của
+test đọc `/proc/<pid>/stat` đúng lúc tiến trình biến mất và `read` ném ESRCH (tiến trình đã chết, đúng điều test muốn); đã sửa helper
+(coi ESRCH là đã chết), sau đó 10/10 lượt `ProcessGroup` OK. Cùng cây (mã Rust không đổi trong lượt sửa này): `cargo fmt --check`,
+`clippy -D warnings`, `cargo doc` (`-D warnings`), `cargo test --workspace -- --skip offscreen_` (mọi `test result: ok`),
+`tools/check_boundaries.py` OK, `tools/generate_codemap.py --check` khớp.
+
+Chưa kiểm ở lượt sửa này: `run.py` mới chưa chạy với cargo thật (chỉ tiến trình Python giả trong `ProcessGroup` và cargo giả của
+`EndToEnd`); `ProbeIsolation` chỉ đọc văn bản `Cargo.toml`/workflow (không gọi `cargo metadata`), nên một target trỏ tới `changes/`
+qua cách viết không có chữ `changes` (ví dụ biến môi trường hay symlink) thì test không thấy.
