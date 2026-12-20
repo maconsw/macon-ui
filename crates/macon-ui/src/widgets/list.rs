@@ -1448,9 +1448,9 @@ fn span_style(body: &TextStyle, caption: &TextStyle) -> TextStyle {
 /// rộng **liền chuỗi** của từng đoạn của **chính phần vẽ**: đầu và tiền tố chữ phụ đã giữ.
 ///
 /// Bảng trạng thái (`changes/U-LIST-MEASURE.md`). Bất biến (Codex list-measure-r7 #1): phần vẽ của hàng có một đoạn
-/// `Bad` **đúng bằng** phần vẽ của hàng không có đoạn đó; theo cấu trúc, mọi nhánh bỏ một đoạn đi vào **đúng** nhánh của
-/// hàng không có đoạn đó:
+/// `Bad` bằng phần vẽ của hàng không có đoạn đó trong phạm vi các số đo đã lấy; giới hạn ở bảng trạng thái:
 ///
+/// - khi chữ phụ bị bỏ và chữ chính đo một mình `Bad`: bỏ chữ chính, xếp lại chữ phụ như khi không có chữ chính;
 /// - chữ phụ (không rỗng) có số đo của chính nó (cả chuỗi, quyết định **trước** chữ chính); `Bad`: như không có chữ phụ;
 /// - không có chữ phụ (hay chữ phụ `Bad`): chữ chính là đoạn một mình ([`fit_plain`] trên **chính chuỗi chữ chính**);
 /// - có chữ phụ `Good`: số đo của đoạn chữ chính là của đầu; chữ chính rỗng hay đầu `Bad` (Codex list-measure-r6 #1):
@@ -1458,7 +1458,7 @@ fn span_style(body: &TextStyle, caption: &TextStyle) -> TextStyle {
 ///   ([`fit_plain`] trên chính nó trong cả `avail`);
 /// - đầu `Good` vừa: chữ phụ bị cắt trước: giữ tiền tố của chữ phụ vừa phần còn lại (bảo đảm của [`cut`]; [`fit_plain`]
 ///   trên chính chuỗi chữ phụ);
-/// - **thứ tự ưu tiên** (Codex list-measure-r8 #1): chữ phụ bị bỏ vì **bất kỳ** lý do nào (`Bad`, không giữ được
+/// - **thứ tự ưu tiên** (Codex list-measure-r8 #1, khi số đo chữ chính một mình `Good`): chữ phụ bị bỏ vì **bất kỳ** lý do nào (`Bad`, không giữ được
 ///   grapheme nào, kể cả khi đứng một mình vì đầu `Bad`, hay đầu không vừa) thì chữ phụ và khoảng hở bị bỏ và chữ chính
 ///   được đo lại **một mình** (số đo của đoạn chữ chính lúc đó là cả chữ chính, không phải đầu): đúng như hàng không có
 ///   chữ phụ.
@@ -1513,7 +1513,13 @@ fn main_keep(
     }
     // Chữ phụ bị bỏ (không giữ được grapheme nào, hay đầu không vừa), **dù** đầu `Bad` (Codex list-measure-r8 #1): chữ
     // chính được đo lại một mình, như hàng không có chữ phụ.
-    (0, fit_plain(m, primary, body, avail).0)
+    match fit_run(m, primary, body, |_| avail) {
+        Some(run) => (0, run.keep),
+        None => {
+            let k = fit_good(m, (secondary, span), whole, avail).keep;
+            (start, start + k)
+        }
+    }
 }
 
 impl RowGeometry {
@@ -1545,7 +1551,7 @@ impl RowGeometry {
     /// thì đoạn bị bỏ (bề rộng đã giữ 0, không khoảng hở, không góp vào chuỗi được đo hay cắt), và các mép trên chỉ đọc bề
     /// rộng đã giữ của các đoạn đứng trước theo thứ tự `chữ cuối hàng → huy hiệu → chữ chính → chữ phụ`, nên các đoạn khác
     /// đặt và cắt đúng như khi không có đoạn đó: hình học (và display list) của hàng bằng hình học của hàng bỏ hẳn đoạn đó
-    /// (bảng trạng thái ở `changes/U-LIST-MEASURE.md`).
+    /// trong phạm vi bảng trạng thái ở `changes/U-LIST-MEASURE.md`.
     ///
     /// Các vùng cắt chữ **không giao nhau** và nằm trong hàng, từ trái sang phải: `icon | chữ huy hiệu | chữ chính | chữ
     /// cuối hàng`. Hàng hẹp: chữ cuối hàng giữ độ rộng của nó (tối đa [`TRAILING_SHARE`] hàng và không đè lên icon), phần
@@ -3682,7 +3688,10 @@ mod tests {
                             None => alone(),
                             Some(secondary) => {
                                 let head = format!("{primary}{SECONDARY_GAP}");
-                                if primary.is_empty() || self.faults.is_bad(&head) {
+                                if self.faults.is_bad(primary) && !primary.is_empty() {
+                                    let k = self.fit(secondary, self.caption, avail);
+                                    secondary[..k].to_owned()
+                                } else if primary.is_empty() || self.faults.is_bad(&head) {
                                     // Chữ chính rỗng hay Bad: bỏ nó và khoảng hở; chữ phụ đứng một mình từ mép trái.
                                     // Chữ phụ không giữ gì: bị bỏ, chữ chính đứng một mình (thứ tự ưu tiên, r8 #1).
                                     let k = self.fit(secondary, self.caption, avail);
@@ -3782,7 +3791,7 @@ mod tests {
     /// chữ phụ, chữ cuối hàng: cả chuỗi; chữ chính (không rỗng): đầu `chính + khoảng hở` khi chữ phụ không rỗng, Good và
     /// được vẽ, cả chữ chính khi không (r8 #1: chữ phụ bị bỏ thì chữ chính được đo lại một mình). Đầu Bad thì chữ phụ
     /// được vẽ đúng khi nó đứng một mình giữ được grapheme nào đó: `secondary_alone()` (hàng bỏ chữ chính, theo
-    /// [`Oracle`], có vẽ chữ phụ). Mô hình không sinh hàng có đầu Good mà cả chữ chính Bad.
+    /// [`Oracle`], có vẽ chữ phụ). Trong mô hình này chữ chính Bad luôn kèm đầu Bad.
     fn bad_parts(
         entry: &ListEntry<Msg>,
         faults: &Faults,
@@ -3793,14 +3802,15 @@ mod tests {
             ListEntry::Header(header) => [(Part::Title, bad(Some(&header.title)))].to_vec(),
             ListEntry::Item { item, .. } => {
                 let secondary = item.secondary.as_deref().filter(|s| !s.is_empty());
-                let primary = match secondary {
-                    Some(s) if !faults.is_bad(s) => {
-                        !item.primary.is_empty()
-                            && faults.is_bad(&format!("{}{SECONDARY_GAP}", item.primary))
-                            && (faults.is_bad(&item.primary) || secondary_alone())
-                    }
-                    _ => bad(Some(&item.primary)),
-                };
+                let primary = bad(Some(&item.primary))
+                    || match secondary {
+                        Some(s) if !faults.is_bad(s) => {
+                            !item.primary.is_empty()
+                                && faults.is_bad(&format!("{}{SECONDARY_GAP}", item.primary))
+                                && (faults.is_bad(&item.primary) || secondary_alone())
+                        }
+                        _ => bad(Some(&item.primary)),
+                    };
                 [
                     (
                         Part::Badge,
@@ -3950,6 +3960,71 @@ mod tests {
         );
     }
 
+    /// Chữ phụ bị bỏ sau đầu Good: chữ chính đo một mình Bad thì xếp lại chữ phụ một mình.
+    #[test]
+    fn a_good_head_with_a_bad_primary_draws_like_no_primary() {
+        let theme = Theme::light();
+        let (body, caption) = styles(&theme);
+        let primary = "a";
+        let secondary = "p";
+        let head = format!("{primary}{SECONDARY_GAP}");
+        let faults = Faults {
+            whole: vec![primary.to_owned()],
+            value: f32::NAN,
+            ..Faults::default()
+        };
+        let head_width = fault_width(&head, body.size);
+        let secondary_width = fault_width(secondary, caption.size);
+        assert!(faults.is_bad(primary) && !faults.is_bad(&head));
+        assert!(!faults.is_bad(secondary));
+        let with = entry(None, primary, Some(secondary), None, false);
+        let alone = without(&with, Part::Primary);
+        // Không thử mức chỗ cho phép giữ chữ phụ sau đầu: nhánh ấy không đo chữ chính một mình.
+        let rooms = [head_width.ceil(), secondary_width.ceil()];
+        assert!(rooms[0] >= head_width && rooms[0] - head_width < secondary_width);
+        assert!(rooms[1] < head_width && rooms[1] >= secondary_width);
+        let oracle = Oracle {
+            scale: 1.0,
+            pad: theme.spacing.sm,
+            gap: theme.spacing.xs,
+            icon: theme.controls.icon_size,
+            body: body.size,
+            caption: caption.size,
+            faults: &faults,
+        };
+        for (i, room) in rooms.into_iter().enumerate() {
+            let row = Rect::new(Point::new(0.0, 0.0), Size::new(36.0 + room, 28.0));
+            let geometry =
+                Meter::with_host(FaultHost(faults.clone())).geometry(row, &with, &theme, 1.0);
+            assert_eq!(geometry.main.expect("vùng chữ chính").avail(), room);
+            let want = paint_row(
+                &mut FaultHost(faults.clone()),
+                (row, None),
+                &alone,
+                &theme,
+                1.0,
+            );
+            assert!(
+                texts_with_clips(&want)
+                    .iter()
+                    .any(|(_, t)| t.text == secondary),
+                "tiền đề chữ phụ đứng một mình, ca {i}"
+            );
+            assert_eq!(drawn_runs(&geometry, &with), oracle.row(row, None, &with).1);
+            assert_eq!(
+                paint_row(
+                    &mut FaultHost(faults.clone()),
+                    (row, None),
+                    &with,
+                    &theme,
+                    1.0
+                ),
+                want,
+                "cả chữ chính Bad, đầu Good, ca {i}"
+            );
+        }
+    }
+
     /// Codex list-measure-r6 #1, r7 #1, bất biến PM **bằng mô hình**: host giả trả số đo hỏng (NaN, ±vô cực, âm) cho một
     /// tập con ngẫu nhiên các chuỗi (theo chuỗi): mỗi đoạn (huy hiệu, chữ chính, chữ phụ, chữ cuối hàng, tiêu đề nhóm) có
     /// thể Bad (chuỗi cả đoạn và một tập con ngẫu nhiên các tiền tố của nó), và riêng chữ chính có ca **chỉ** đầu `chính +
@@ -3958,7 +4033,7 @@ mod tests {
     /// lẻ) và chữ chính có thể rỗng. Hai bất biến, ở **mọi** hàng (6.000 hàng, hạt cố định):
     ///
     /// - mọi đoạn **vẽ ra** (vùng, gốc, chuỗi) đúng bằng [`Oracle`] (viết lại từ bảng trạng thái; r8: chữ phụ bị bỏ vì
-    ///   bất kỳ lý do nào, kể cả không giữ gì khi đứng một mình sau đầu Bad, thì chữ chính được đo lại một mình);
+    ///   bất kỳ lý do nào, kể cả không giữ gì khi đứng một mình sau đầu Bad, thì chữ chính Good được đo lại một mình);
     /// - (r7) display list của hàng (qua [`paint_entry`]: nội dung, vị trí, clip, span) đúng bằng display list của cùng hàng
     ///   **bỏ hẳn** từng đoạn Bad ([`without`]), và của hàng bỏ mọi đoạn Bad.
     #[test]
@@ -4091,7 +4166,7 @@ mod tests {
                         faults.alphas.push(FAULT_PRIMARY);
                         count("chữ chính Bad", true);
                     }
-                    2 | 3 => {
+                    2 => {
                         faults.whole.push(head);
                         count("chỉ đầu chữ chính Bad", true);
                     }

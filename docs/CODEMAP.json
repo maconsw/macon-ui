@@ -8299,7 +8299,7 @@
           "declared": true,
           "doc": "`ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.",
           "path": "src/widgets/list.rs",
-          "tests": 37
+          "tests": 38
         },
         {
           "class": "production",
@@ -9213,7 +9213,7 @@
             "tests": 2
           }
         ],
-        "unit": 90
+        "unit": 91
       },
       "used_by": [
         "app",
@@ -9667,7 +9667,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 449,
+  "src_tests": 450,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
@@ -9881,7 +9881,7 @@
           "declared": true,
           "doc": "`ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.",
           "path": "src/widgets/list.rs",
-          "tests": 37
+          "tests": 38
         }
       ],
       "methods": [
@@ -10149,7 +10149,7 @@
             "tests": 2
           }
         ],
-        "unit": 37
+        "unit": 38
       },
       "visibility": "pub"
     },
