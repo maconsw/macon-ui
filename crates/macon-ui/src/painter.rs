@@ -67,6 +67,83 @@ thread_local! {
     pub(crate) static TRACED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Test: bộ đếm việc của đường vẽ (`changes/U-ALLOC.md` 3.1 (1)) trên luồng này, tăng ngay tại chỗ làm việc và không
+/// cấp phát. Test đọc bằng [`counts::take`] (đọc rồi đặt lại) ngay trước và sau một lần vẽ.
+#[cfg(test)]
+pub(crate) mod counts {
+    use std::cell::Cell;
+
+    use super::{DisplayList, Primitive};
+
+    /// Số đếm của các lần vẽ kể từ lần `take` trước.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    pub(crate) struct PaintCounts {
+        /// Lần một lệnh được chuyển vào một bộ chứa bên trong `Painter`.
+        pub(crate) moved: usize,
+        /// Lệnh chữ đã vào `push` (và không bị bỏ) mà chuỗi của nó không có trong danh sách `finish` trả: bị chép.
+        pub(crate) cloned: usize,
+        /// Bộ chứa lệnh do `Painter` tạo.
+        pub(crate) buffers: usize,
+        /// Độ dài lớn nhất của ngăn xếp duyệt của `paint_into`.
+        pub(crate) stack_max: usize,
+        /// Lần dung lượng của ngăn xếp duyệt đổi sau một lần đẩy.
+        pub(crate) stack_growths: usize,
+    }
+
+    thread_local! {
+        static PAINT_COUNTS: Cell<PaintCounts> = const {
+            Cell::new(PaintCounts { moved: 0, cloned: 0, buffers: 0, stack_max: 0, stack_growths: 0 })
+        };
+    }
+
+    pub(crate) fn bump(f: impl FnOnce(&mut PaintCounts)) {
+        PAINT_COUNTS.with(|cell| {
+            let mut counts = cell.get();
+            f(&mut counts);
+            cell.set(counts);
+        });
+    }
+
+    /// Số đếm kể từ lần gọi trước, rồi đặt lại về 0.
+    pub(crate) fn take() -> PaintCounts {
+        PAINT_COUNTS.with(Cell::take)
+    }
+
+    /// Ghi độ dài và dung lượng của ngăn xếp duyệt ngay sau một lần đẩy (`cap`: dung lượng thấy lần trước).
+    pub(crate) fn stack<T>(stack: &Vec<T>, cap: &mut usize) {
+        bump(|c| {
+            c.stack_max = c.stack_max.max(stack.len());
+            c.stack_growths += usize::from(stack.capacity() != *cap);
+        });
+        *cap = stack.capacity();
+    }
+
+    /// Địa chỉ chuỗi của một lệnh chữ có chuỗi trên heap (chuyển giữ địa chỉ, chép thì đổi).
+    pub(crate) fn text_addr(primitive: &Primitive) -> Option<usize> {
+        match primitive {
+            Primitive::Text(t) if t.text.capacity() > 0 => Some(t.text.as_ptr().addr()),
+            _ => None,
+        }
+    }
+
+    /// Cộng vào `cloned` số chuỗi trong `pushed` không có trong `out` (cấp trên cùng và nội dung các nhóm clip).
+    pub(crate) fn check_clones(pushed: &[usize], out: &DisplayList) {
+        let mut seen: Vec<usize> = Vec::new();
+        for primitive in out.iter() {
+            match primitive {
+                Primitive::Clip(group) => seen.extend(group.content().iter().filter_map(text_addr)),
+                other => seen.extend(text_addr(other)),
+            }
+        }
+        seen.sort_unstable();
+        let missing = pushed
+            .iter()
+            .filter(|a| seen.binary_search(a).is_err())
+            .count();
+        bump(|c| c.cloned += missing);
+    }
+}
+
 /// Widget này có thể phát primitive: rect có diện tích và không bị clip hết (cũng là điều kiện để `UiApp` đo chữ của một
 /// hàng danh sách trước khi vẽ, `list::measure_rows`).
 pub(crate) fn visible(node: &LayoutNode) -> bool {
@@ -175,10 +252,15 @@ pub(crate) struct Painter<'a> {
     /// `None` ở mọi painter khác (`paint_frames`, kể cả trong test): không ghi, không clone lệnh nào.
     #[cfg(test)]
     pub(crate) trace: Option<Vec<TracedCommand>>,
+    /// Test: địa chỉ chuỗi của các lệnh chữ đã vào `push` mà không bị bỏ (bộ đếm `cloned`).
+    #[cfg(test)]
+    pushed: Vec<usize>,
 }
 
 impl<'a> Painter<'a> {
     pub(crate) fn new(theme: &'a Theme, scale: f32) -> Self {
+        #[cfg(test)]
+        counts::bump(|c| c.buffers += 1);
         Self {
             theme,
             scale,
@@ -188,6 +270,8 @@ impl<'a> Painter<'a> {
             owner: (0, PaintPart::Body),
             #[cfg(test)]
             trace: None,
+            #[cfg(test)]
+            pushed: Vec::new(),
         }
     }
 
@@ -243,10 +327,24 @@ impl<'a> Painter<'a> {
             trace.push((self.owner.0, self.owner.1, self.clip, primitive.clone()));
             TRACED.with(|n| n.set(n.get() + 1));
         }
+        #[cfg(test)]
+        if self
+            .clip
+            .is_none_or(|c| c.size.width > 0.0 && c.size.height > 0.0)
+        {
+            self.pushed.extend(counts::text_addr(&primitive));
+        }
+        #[cfg(test)]
+        let before = self.segments.len();
         match self.segments.last_mut() {
             Some((clip, primitives)) if *clip == self.clip => primitives.push(primitive),
             _ => self.segments.push((self.clip, vec![primitive])),
         }
+        #[cfg(test)]
+        counts::bump(|c| {
+            c.moved += 1;
+            c.buffers += self.segments.len() - before;
+        });
     }
 
     /// Màu của một vai trò nền; `None` với `SurfaceRole::None`.
@@ -322,10 +420,14 @@ impl<'a> Painter<'a> {
 
     pub(crate) fn finish(self) -> Result<DisplayList, PaintError> {
         let mut out = DisplayList::new();
+        #[cfg(test)]
+        counts::bump(|c| c.buffers += 1);
         for (clip, primitives) in self.segments {
             let Some(clip) = clip else {
                 for primitive in primitives {
                     out.push(primitive);
+                    #[cfg(test)]
+                    counts::bump(|c| c.moved += 1);
                 }
                 continue;
             };
@@ -333,13 +435,19 @@ impl<'a> Painter<'a> {
                 continue; // vùng clip rỗng: mọi thứ trong đó vô hình
             }
             let mut content = DisplayList::new();
+            #[cfg(test)]
+            counts::bump(|c| c.buffers += 1);
             for primitive in primitives {
                 content.push(primitive);
+                #[cfg(test)]
+                counts::bump(|c| c.moved += 1);
             }
             let group = ClipGroup::new(ClipShape::Rect(clip), content)
                 .map_err(|e| PaintError::Clip(e.to_string()))?;
             out.push_clip(group);
         }
+        #[cfg(test)]
+        counts::check_clones(&self.pushed, &out);
         Ok(out)
     }
 }

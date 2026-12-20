@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 25 module cấp cao, 61 tệp nguồn, 11 widget, 8 seam (trait), 460 `#[test]` trong `src/`, 48 tệp test tích hợp (1042 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 25 module cấp cao, 61 tệp nguồn, 11 widget, 8 seam (trait), 465 `#[test]` trong `src/`, 48 tệp test tích hợp (1042 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -566,7 +566,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Vẽ cây phần tử đã có layout thành [`DisplayList`] của engine (U4: Panel, Label, Button).
 - Tệp:
   - `src/paint.rs` [2 test]: (gốc module, mô tả ở trên)
-  - `src/paint/alloc_oracle.rs` (test-only) [3 test]: Oracle của U-ALLOC (`changes/U-ALLOC.md` mục 4, 5); chỉ biên dịch khi test.
+  - `src/paint/alloc_oracle.rs` (test-only) [8 test]: Oracle của U-ALLOC (`changes/U-ALLOC.md` mục 4, 5); chỉ biên dịch khi test.
 - API (mục `pub` cấp tệp gốc `src/paint.rs`):
   - struct: `PaintInput` L60
   - fn: `paint` L174
@@ -575,7 +575,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `PaintInput` (`src/paint.rs:87`): `new` L89, `with_focused` L136, `with_window_focused` L143, `with_text_generation` L150
 - Phụ thuộc: `components`, `id`, `layouts`, `painter`, `runtime`, `themes`, `widgets`
 - Được dùng bởi: `app`
-- Test đơn vị trong module (`#[test]`): 5
+- Test đơn vị trong module (`#[test]`): 10
 - Test tích hợp (`tests/`):
   - `paint.rs` (theo tên; 48 test)
   - `bench_rebuild.rs` (theo import; 2 test)
@@ -592,12 +592,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Primitive vẽ dùng chung: bộ gom lệnh [`Painter`], ngữ cảnh của một nút [`NodeCtx`], lỗi [`PaintError`] và các hàm tiện ích (điều kiện thấy được, hộp vòng focus, bo góc, alpha). Mọi hàm vẽ của `widgets` nhận `Painter`; thứ tự vẽ, clip phẳng và lượt duyệt cây ở [`paint`](crate::paint).
 - Tệp: `src/painter.rs`
 - API (mục `pub` cấp tệp gốc `src/painter.rs`):
-  - struct: `NodeCtx` L144, `PaintEnv` L157, `Painter` L166
+  - struct: `NodeCtx` L221, `PaintEnv` L234, `Painter` L243
   - enum: `PaintError` L22, `PaintPart` L51
   - type: `TracedCommand` L62 (test-only)
-  - fn: `corner_radius` L126, `focus_ring_box` L87, `focus_ring_width` L77, `has_area` L100, `non_negative` L121, `overlaps` L113, `scale_alpha` L134, `visible` L72
+  - fn: `corner_radius` L203, `focus_ring_box` L164, `focus_ring_width` L154, `has_area` L177, `non_negative` L198, `overlaps` L190, `scale_alpha` L211, `visible` L149
+  - mod: `counts` L73 (test-only)
 - Phương thức (`impl Type`):
-  - `Painter` (`src/painter.rs:180`): `new` L181, `traced` L196 (test-only), `set_owner` L206 (test-only), `set_owner` L211, `set_clip` L214, `snap` L219, `rect` L224, `text` L229, `clip_group` L235, `surface_color` L253, `border_of` L271, `text_color` L281, `backdrop_over` L287, `text_color_over` L293, `on_color_over` L303, `fade` L315, `finish` L323
+  - `Painter` (`src/painter.rs:260`): `new` L261, `traced` L280 (test-only), `set_owner` L290 (test-only), `set_owner` L295, `set_clip` L298, `snap` L303, `rect` L308, `text` L313, `clip_group` L319, `surface_color` L351, `border_of` L369, `text_color` L379, `backdrop_over` L385, `text_color_over` L391, `on_color_over` L401, `fade` L413, `finish` L421
 - `impl Trait for Type`:
   - `fmt::Display for PaintError` (`src/painter.rs:31`): `fmt`
   - `std::error::Error for PaintError` (`src/painter.rs:45`): (không có `fn`)
