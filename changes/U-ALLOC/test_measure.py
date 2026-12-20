@@ -19,6 +19,7 @@ sys.stdout.reconfigure(encoding="utf-8")
 SHA_A, SHA_B = "a" * 40, "b" * 40
 SHA = {"A": SHA_A, "B": SHA_B}
 KIT = hashlib.sha256(b"kit").hexdigest()
+PATCH = {"A": "-", "B": "-"}
 REBUILD = measure.REBUILD_CASES
 LISTS = measure.LIST_CASES
 ALL = REBUILD + LISTS
@@ -210,7 +211,7 @@ def ref_overall(d1, d2):
 def kit_verdicts(text1, text2, verify=True):
     p1 = measure.parse("l1", text1, verify_digest=verify)
     p2 = measure.parse("l2", text2, verify_digest=verify)
-    out, overall = measure.conclude(measure.check([p1, p2], SHA, KIT))
+    out, overall = measure.conclude(measure.check([p1, p2], SHA, KIT, PATCH))
     return {c: v[0] for c, v in out.items()}, overall
 
 
@@ -424,12 +425,16 @@ class Format(unittest.TestCase):
 
     def test_registered_sha_and_kit_must_match(self):
         p = [measure.parse("x", self.t1), measure.parse("y", self.t2)]
-        with self.assertRaises(LogError):
-            measure.check(p, {"A": "c" * 40, "B": SHA_B}, KIT)
-        with self.assertRaises(LogError):
-            measure.check(p, SHA, "0" * 64)
-        with self.assertRaises(LogError):
-            measure.check(p, {"A": SHA_A}, KIT)
+        measure.check(p, SHA, KIT, PATCH)
+        for sha, kit, patch in (({"A": "c" * 40, "B": SHA_B}, KIT, PATCH), (SHA, "0" * 64, PATCH), ({"A": SHA_A}, KIT, PATCH),
+                                (SHA, None, PATCH), (SHA, KIT, None), (SHA, KIT, {"A": "-"}), (SHA, KIT, {"A": "-", "B": "f" * 64})):
+            with self.assertRaises(LogError, msg=(sha, kit, patch)):
+                measure.check(p, sha, kit, patch)
+
+    def test_cli_requires_kit(self):
+        # --kit bắt buộc (QC ualloc-b0 r1 F3): thiếu thì mã thoát 2 trước khi đọc log.
+        self.assertEqual(measure.main(["a.log", "b.log", "--sha", f"A={SHA_A}", "--sha", f"B={SHA_B}", "--patch", "A=-",
+                                       "--patch", "B=-"]), 2)
 
     def test_nan_and_negative_rejected(self):
         self.reject(self.t1.replace("load=0.", "load=-0.", 1), verify=False)
@@ -441,10 +446,10 @@ class Format(unittest.TestCase):
 
     def test_three_logs_rejected(self):
         with self.assertRaises(LogError):
-            measure.load(["a", "b", "c"], SHA)
+            measure.load(["a", "b", "c"], SHA, KIT, PATCH)
         p = measure.parse("x", self.t1)
         with self.assertRaises(LogError):
-            measure.check([p], SHA, KIT)
+            measure.check([p], SHA, KIT, PATCH)
 
 
 if __name__ == "__main__":

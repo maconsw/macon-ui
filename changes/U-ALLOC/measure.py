@@ -1,6 +1,6 @@
 """Đọc log thời gian (ABBA) của U-ALLOC và tính kết luận theo quy tắc đăng ký ở `changes/U-ALLOC.md` mục 3.3.
 
-    python measure.py --sha A=<40 hex> --sha B=<40 hex> [--kit <64 hex>] LƯỢT1.log LƯỢT2.log
+    python measure.py --kit <64 hex> --sha A=<40 hex> --sha B=<40 hex> --patch A=<64 hex>|- --patch B=<64 hex>|- LƯỢT1.log LƯỢT2.log
 
 Đúng hai log, mỗi log một lượt (`run.py timing`, qua `measure.sh`). Log sai hay không nhất quán: in lý do, mã thoát 2, không
 kết luận nào. Phần riêng của log thời gian (sau phần đầu chung của `kitlog.py`):
@@ -240,26 +240,32 @@ def put(run, case, values, what):
     run[case] = values
 
 
-def load(paths, sha, kit=None, verify_digest=True):
+def load(paths, sha, kit, patch, verify_digest=True):
     if len(paths) != 2:
         raise LogError(f"quy tắc 3.3 cần đúng hai lượt (hai log), có {len(paths)}")
-    return check([parse(p, verify_digest=verify_digest) for p in paths], sha, kit)
+    return check([parse(p, verify_digest=verify_digest) for p in paths], sha, kit, patch)
 
 
-def check(passes, sha, kit=None):
-    """Kiểm chéo hai lượt của cùng kết luận: kit, cấu hình, bản đăng ký, SHA đăng ký, hai lượt khác nhau thật."""
+def check(passes, sha, kit, patch):
+    """Kiểm chéo hai lượt của cùng kết luận: kit, cấu hình, bản đăng ký, SHA và patch đăng ký (bắt buộc), hai lượt khác nhau thật."""
     if len(passes) != 2:
         raise LogError(f"quy tắc 3.3 cần đúng hai lượt, có {len(passes)}")
+    if kit is None or sha is None or patch is None:
+        raise LogError("cần đủ --kit, --sha và --patch đã đăng ký")
     same_across(passes, "băm kit", lambda g: g.kit)
     same_across(passes, "cấu hình", lambda g: tuple(sorted(g.config.items())))
     same_across(passes, "bản đăng ký", lambda g: tuple(sorted(g.regs.items())))
-    if kit is not None and passes[0].kit != kit:
+    if passes[0].kit != kit:
         raise LogError("băm kit khác băm đăng ký")
     for label in ("A", "B"):
         if label not in sha:
             raise LogError(f"thiếu SHA đăng ký của {label} (--sha)")
         if passes[0].regs[label][0] != sha[label]:
             raise LogError(f"SHA của {label} trong log khác SHA đăng ký")
+        if label not in patch:
+            raise LogError(f"thiếu patch đăng ký của {label} (--patch)")
+        if passes[0].regs[label][1] != patch[label]:
+            raise LogError(f"patch của {label} trong log khác patch đăng ký")
     a, b = passes
     if a.number == b.number:
         raise LogError(f"hai log cùng lượt số {a.number}")
@@ -349,16 +355,24 @@ def main(argv):
     ap = argparse.ArgumentParser(prog="measure.py")
     ap.add_argument("logs", nargs="+")
     ap.add_argument("--sha", action="append", default=[])
+    ap.add_argument("--patch", action="append", default=[])
     ap.add_argument("--kit")
     args = ap.parse_args(argv)
     try:
-        sha = {}
+        if args.kit is None or not HEX64.fullmatch(args.kit):
+            raise LogError("--kit <64 hex> bắt buộc")
+        sha, patch = {}, {}
         for item in args.sha:
             k, _, v = item.partition("=")
-            if k not in ("A", "B") or not HEX40.fullmatch(v):
-                raise LogError(f"--sha {item!r}: cần A=<40 hex> hay B=<40 hex>")
+            if k not in ("A", "B") or not HEX40.fullmatch(v) or k in sha:
+                raise LogError(f"--sha {item!r}: cần A=<40 hex> hay B=<40 hex>, mỗi nhãn một lần")
             sha[k] = v
-        passes = load(args.logs, sha, args.kit)
+        for item in args.patch:
+            k, _, v = item.partition("=")
+            if k not in ("A", "B") or not (v == "-" or HEX64.fullmatch(v)) or k in patch:
+                raise LogError(f"--patch {item!r}: cần A=<64 hex>|- hay B=<64 hex>|-, mỗi nhãn một lần")
+            patch[k] = v
+        passes = load(args.logs, sha, args.kit, patch)
     except LogError as e:
         print(f"log sai: {e}", file=sys.stderr)
         return 2

@@ -248,7 +248,8 @@ class EndToEnd(Tmp):
         run.main(["prepare", "--work", self.work, "--kind", "timing", "--tree", f"A={self.tar}", "--tree", f"B={self.tar}"])
         for p in (1, 2):
             run.main(["timing", "--work", self.work, "--log", f"p{p}.log", "--pass", str(p), "--rounds", "3"])
-        passes = measure.load([os.path.join(self.work, f"p{p}.log") for p in (1, 2)], {"A": SHA, "B": SHA}, kitlog.kit_hash(HERE))
+        passes = measure.load([os.path.join(self.work, f"p{p}.log") for p in (1, 2)], {"A": SHA, "B": SHA}, kitlog.kit_hash(HERE),
+                              {"A": "-", "B": "-"})
         self.assertEqual([len(p.rounds) for p in passes], [3, 3])
         out, overall = measure.conclude(passes)
         self.assertEqual(overall, "CHƯA ĐỦ DỮ LIỆU")  # 3 vòng < 12
