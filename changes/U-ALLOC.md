@@ -536,3 +536,172 @@ thêm crate); trích dẫn quy tắc U-VIRTUAL-LIST sửa thành `:18-19`.
 
 Chưa kiểm ở lượt sửa này: bộ đếm `cfg(test)` mới là thiết kế (số `main` trong bảng 3.1 (1) suy ra từ mã); `realloc` ~12 và đỉnh 0,51 ×
 sau (b) là ước; `--cap-lints=warn` chỉ QC chạy, chưa chạy với hai tệp dò tách; đột biến mới chỉ phân tích trên giấy.
+
+## 11. Kết quả b0
+
+**Cổng b0: TIẾP TỤC** (không dừng). Bản thử ghi thẳng B so `main` A ở `Flat paint`, N = 10.000, ba tiến trình mỗi bản: trung vị
+`minflt` B/A = 0/791 = **0**, `peak` B/A = 2.191.033/3.764.089 = **0,582** (≤ 0,6). Ngưỡng đã đăng ký không đổi.
+
+### 11.1 Lượt đo
+
+- home1 một mình, 2026-12-20 05:21–05:36 UTC; `taskset -c 5`, `nice -n 10` (của `remote-check.sh`), release,
+  `RUSTFLAGS=--cap-lints=warn`; rustc 1.96.0 (`ac68faa20`), glibc 2.35, THP `madvise`. Lúc mở: loadavg 0,04, `ps` không có tiến trình
+  bận. Trước mỗi lần chạy tệp dò kit chờ loadavg 1 phút < 1,0; số thấy được 0,90–0,99, phần lớn là trung bình trượt của chính lần chạy
+  một lõi liền trước (3.3 đặt 0,30 cho bench ms, không cho tệp dò). Trung vị theo tiến trình giống hệt nhau giữa ba tiến trình (trừ một ô
+  `minflt`, 11.2), nên không thấy ảnh hưởng của tải.
+- Kit: commit `d49c2ce`, băm kit `46457e7b16dec06614be5d7cd46b32c2b337df015e30b8e50909814464a393e4` (ghi trong mọi log). Bản: A =
+  `main` `4b490f3` (mã giống `48725cb`, chỉ thêm tệp này); B = A + bản thử `Painter` ghi thẳng 2.1 (a) của QC, **không commit**
+  (sha256 của diff `87a94d96a8997176e0007e6d78baf1350f8c8f5c0c2f8ebd02421083dbe51195`, kit ghi vào `@reg`); C = `c5fa91e` (chỉ
+  `alloc_probe_flat`).
+- Phiên `b0.sh`: `b0-count.log` (mọi cảnh, ba tiến trình mỗi bản, 81 lần chạy), `b0-dump.log` (O4, 29), `b0-mark.log` (`strace`, A
+  và B `Flat paint`), năm log biến môi trường glibc (A và B `Flat paint`, ba tiến trình), `calib.txt`. Mọi lần chạy thoát 0; kit nhận
+  mọi log (kiểm băm từng lần chạy, SHA đăng ký, băm kit, `alloc` = T + hằng số của bản ở `Flat paint`).
+- Log: `changes/U-ALLOC/b0/b0-logs.tar.gz` (sha256 `a28792cc06fee4581974bb733f33388468b18531ecf9d26298ac58a90f09bc07`). Kiểm lại:
+  giải nén vào thư mục mới rồi `python changes/U-ALLOC/probe.py gate work/b0-count.log --sha A=4b490f398041926e8af92a50a54af5f5a4c3c01f
+  --sha B=4b490f398041926e8af92a50a54af5f5a4c3c01f --sha C=c5fa91e7866ef1eb2d1b653bc70e329c4138bfda --kit 46457e7b… --const A=4
+  --const B=2 --const C=4` (đổi `gate` thành `table`, `verdict`, `o4`, `budget`; `strace work/strace/*.txt`).
+- Bỏ đi, không tính: các lần chạy khói `UALLOC_FRAMES=3` khi viết kit (kit từ chối: số khung ≠ 100); lần mở phiên đầu dừng ở dòng
+  `set -o pipefail` vì bản chép kit cục bộ có CRLF (blob trong commit là LF), chưa lần chạy nào bắt đầu.
+
+### 11.2 Số đo
+
+`size_of` (cả A, B, C): `Primitive` 112, `TextPrimitive` 112, `RectPrimitive` 88, `TextStyle` 40, `ClipGroup` 32, `DisplayList` 40,
+`Step` 16 (bản sao hình dạng của `paint::Step` riêng tư, như QC). Khớp QC.
+
+Mỗi ô là trung vị qua 100 khung × 3 tiến trình, trong ngoặc là nhỏ nhất…lớn nhất khi khác nhau (`probe.py table`). "byte" là tổng
+byte xin trong khung; `peak` là đỉnh byte sống trong khung trừ lúc bắt đầu; "huỷ" là `minflt` của lượt `take_draw` và huỷ danh sách
+(chỉ cảnh `UiApp` + `FakeHost`). T, L là số `TextPrimitive` và số lệnh của danh sách vẽ.
+
+| Bản | Cảnh | alloc | realloc | dealloc | byte | peak | sống cuối | minflt | huỷ | T | L |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| A | flat_paint | 10003 | 38 | 3 | 7957561 | 3764089 | 1928889 | 791 | 0 | 9999 | 14999 |
+| A | flat_rebuild_same | 75032 | 114 | 65032 | 27095359 | 11185030 | 1928889 | 0 (0…1395) | 0 | 9999 | 14999 |
+| A | flat_rebuild_churn | 75073 (75055…75091) | 114.5 (114…115) | 65071 (65059…65083) | 30138123 (27096351…33179895) | 12706416 (11185222…14227610) | 1928899 (-1113099…4970897) | 0 (0…234) | 0 | 10001 (9999…10003) | 15001 (14999…15003) |
+| A | flat1k_paint | 1003 | 28 | 3 | 958014 | 467326 | 237758 | 53 | 0 | 999 | 1499 |
+| A | keyed_paint | 7504 | 36 | 3 | 7531854 | 3731598 | 1896398 | 519 | 0 | 7500 | 10001 |
+| A | keyed_rebuild_same | 135115 | 2594 | 127614 | 26445511 | 11976605 | 1896398 | 78.5 (0…1532) | 0 | 7500 | 10001 |
+| A | keyed_rebuild_churn | 135170.5 (135136…135205) | 2597.5 (2596…2599) | 127668 (127648…127688) | 27349497.5 (26586399…28112596) | 12358974 (11976449…12741499) | 1896418.5 (1132216…2660621) | 137.5 (0…1102) | 0 | 7501.5 (7500…7503) | 10003 (10001…10005) |
+| A | list_unchanged | 5179 | 47 | 5179 | 4010560 | 1903285 | 0 | 0 | – | 5031 | 5033 |
+| A | list_scroll | 257159 (257153…257159) | 9126 | 257159 (257156…257159) | 48392849 (48391791…48392868) | 5644818 | 0 (-492…492) | 0 (0…610) | – | 5032 (5031…5032) | 5035 (5034…5035) |
+| A | list_rebuild_labels | 297989 | 16996 | 297989 | 57393375 | 7539518 | 0 | 0 (0…948) | – | 5012 | 5014 |
+| A | virtual_wheel | 596 (587…596) | 35 | 596 (589…596) | 56328 (55630…56334) | 23876 | 0 (-496…496) | 0 (0…2) | – | 12 (11…12) | 16 (15…16) |
+| B | flat_paint | 10001 | 25 | 1 | 4287689 | 2191033 | 1928889 | 0 | 0 | 9999 | 14999 |
+| B | flat_rebuild_same | 75030 | 101 | 65030 | 23425487 | 11185030 | 1928889 | 0 (0…297) | 0 | 9999 | 14999 |
+| B | flat_rebuild_churn | 75071 (75053…75089) | 101.5 (101…102) | 65069 (65057…65081) | 26468251 (23426479…29510023) | 12706416 (11185222…14227610) | 1928899 (-1113099…4970897) | 0 (0…204) | 0 | 10001 (9999…10003) | 15001 (14999…15003) |
+| B | flat1k_paint | 1001 | 18 | 1 | 499406 | 254142 | 237758 | 0 | 0 | 999 | 1499 |
+| B | keyed_paint | 7502 | 23 | 1 | 3861982 | 1961934 | 1896398 | 0 | 0 | 7500 | 10001 |
+| B | keyed_rebuild_same | 135113 | 2581 | 127612 | 22775639 | 11976605 | 1896398 | 0 (0…1492) | 0 | 7500 | 10001 |
+| B | keyed_rebuild_churn | 135168.5 (135134…135203) | 2584.5 (2583…2586) | 127666 (127646…127686) | 23679625.5 (22916527…24442724) | 12358974 (11976449…12741499) | 1896418.5 (1132216…2660621) | 0 (0…1493) | 0 | 7501.5 (7500…7503) | 10003 (10001…10005) |
+| B | list_unchanged | 5144 | 31 | 5144 | 2166240 | 1113781 | 0 | 0 | – | 5031 | 5033 |
+| B | list_scroll | 257122 (257117…257122) | 9110 | 257122 (257119…257122) | 46548305 (46547359…46548324) | 5644818 | 0 (-492…492) | 0 (0…578) | – | 5032 (5031…5032) | 5035 (5034…5035) |
+| B | list_rebuild_labels | 297985 | 16981 | 297985 | 55555151 | 7539518 | 0 | 0 (0…949) | – | 5012 | 5014 |
+| B | virtual_wheel | 580 (572…580) | 32 | 580 (573…580) | 52856 (52270…52862) | 23876 | 0 (-496…496) | 0 (0…2) | – | 12 (11…12) | 16 (15…16) |
+| C | flat_paint | 10003 | 38 | 3 | 7957561 | 3764089 | 1928889 | 791 | 0 | 9999 | 14999 |
+| C | flat_rebuild_same | 75032 | 114 | 65032 | 27095359 | 11185030 | 1928889 | 0 (0…1395) | 0 | 9999 | 14999 |
+| C | flat_rebuild_churn | 75073 (75055…75091) | 114.5 (114…115) | 65071 (65059…65083) | 30138123 (27096351…33179895) | 12706752 (11185558…14227946) | 1928899 (-1113099…4970897) | 0 (0…1728) | 0 | 10001 (9999…10003) | 15001 (14999…15003) |
+| C | flat1k_paint | 1003 | 28 | 3 | 958014 | 467326 | 237758 | 53 | 0 | 999 | 1499 |
+
+Trung vị theo tiến trình của sáu đại lượng (`alloc`, `realloc`, `dealloc`, byte, `peak`, `minflt`; `minflt` là đầu vào của 3.2) giống
+hệt nhau qua ba tiến trình ở mọi bản và mọi cảnh, trừ đúng một chỗ: `minflt` của A `keyed_rebuild_same` 275 / 0 / 78,5 (B 0 / 0 / 0).
+
+O4: A và B cùng băm ở cả 11 cảnh × 100 khung (lệch 0); A và C cùng băm ở 4 cảnh `Flat` × 100 khung; băm của mỗi bản giống nhau giữa
+các tiến trình. C giống A ở mọi số đếm của `Flat paint`: chênh `Flat paint` giữa `c5fa91e` và `main` (#56) không nằm ở số cấp phát
+hay lỗi trang của khung vẽ.
+
+Tham khảo, không phải kết luận của b5 (B ở đây là bản thử, không phải cây cuối): quy tắc 3.2 áp lên bản thử ra **ĐẠT**; `probe.py
+budget --stage b2` đạt mọi dòng (`alloc ≤ T + 2`, `realloc` 25 ≤ 38 − 13, `peak`, mọi cảnh khác `alloc` và `peak` không lớn hơn A);
+`--stage b3` không đạt đúng một dòng như đã biết (`realloc` 25 > ⌈log₂ 14.999⌉ + 2 = 16: ngăn xếp A5 còn tới b3).
+
+### 11.3 So với QC r1
+
+Mọi số của QC (`qc-ualloc-r1.md`, bảng "Số đo của QC") lặp lại đúng từng đơn vị, nay với ba tiến trình ghim lõi thay vì một: `main`
+`alloc` 10.003 / 1.003, `realloc` 38 / 28, `dealloc` 3, `peak` 3.764.089 / 467.326 B, sống cuối 1.928.889 / 237.758 B, `minflt` 791 /
+53; bản thử `alloc` 10.001 / 1.001, `realloc` 25 / 18, `dealloc` 1, `peak` 2.191.033 / 254.142 B, `minflt` 0 / 0; `size_of` như trên.
+Mới so với QC: các cảnh `Keyed`, `list`, danh sách ảo và hai đường dựng lại (bảng 11.2), `strace` và biến môi trường (11.5).
+
+### 11.4 Ngân sách `peak` tuyệt đối (3.1)
+
+`peak` của `main` ở `Flat paint` N = 10.000 = 3.764.089 B, nên ở b3 và b5: `peak` ≤ 0,6 × 3.764.089 = 11.292.267/5 = 2.258.453,4 B,
+tức **≤ 2.258.453 B** (kit so phân số đúng). Các khoá khác theo công thức đã đăng ký, với số của `main` ở bảng 11.2: `realloc` b2 ≤ 38 −
+13 = 25, b3 ≤ 14 + 2 = 16 (N = 10.000); mọi cảnh khác `alloc`, `peak` không lớn hơn cột A.
+
+### 11.5 Chẩn đoán lỗi trang (~250 trang của 1.3), không phải cổng
+
+`strace` (`b0-mark.log`): dấu `statx("/UALLOC-MARK/…")` quanh khoảng khung (`handle(RedrawRequested)`) và khoảng huỷ (`take_draw` +
+huỷ danh sách), 100 khung đo, chỉ đếm lời gọi của luồng đặt dấu:
+
+| Bản | Khoảng khung | Khoảng huỷ |
+|---|---|---|
+| A `Flat paint` | 0 lời gọi bộ nhớ (`brk`, `mmap`, `munmap`, `mremap`, `madvise`, `mprotect`) | đúng 1 `madvise(…, 4.456.448, MADV_DONTNEED)` mỗi khung (100/100) = **1.088 trang**; `minflt` 0 |
+| B `Flat paint` | 0 | 0 |
+
+(`brk`/`mmap` khác của tiến trình nằm ngoài hai khoảng: khởi động, dựng cây, khung khởi động.) Luồng test cấp phát ở arena phụ của
+glibc (không phải `brk`), nên trả bộ nhớ là `madvise` lên đỉnh heap của arena.
+
+Biến môi trường glibc, `Flat paint`, `minflt` mỗi khung (trung vị; giống hệt nhau qua 100 khung × 3 tiến trình):
+
+| Biến | A | B | B/A |
+|---|---:|---:|---:|
+| (không đặt) | 791 | 0 | 0 |
+| `MALLOC_TRIM_THRESHOLD_=1073741824` | 822 | 411 | 0,50 |
+| `MALLOC_MMAP_THRESHOLD_=131072` | 822 | 411 | 0,50 |
+| `MALLOC_MMAP_THRESHOLD_=33554432` | 790 | 379 | 0,48 |
+| `MALLOC_TOP_PAD_=67108864` | 0 | 0 | – |
+| cả ba (`TRIM` 1 GiB, `TOP_PAD` 64 MiB, `MMAP` 32 MiB) | 0 | 0 | – |
+
+Đọc từ số đo:
+
+1. H1 dạng "khối lớn hơn ngưỡng `mmap`" bị loại cho cấu hình mặc định: không có `mmap`/`munmap`/`mremap` nào mỗi khung. Cơ chế đo được
+   là **một lần trim đỉnh arena ở lượt huỷ** (1.088 trang), rồi khung sau chạm lại **791** trang trong vùng đó.
+2. H1 + H2 + H3 ≈ 1.040 trang không cộng được: A5 (H3, 64 trang) được giải phóng trước khi A4 đầy (1.2), nên A4 dùng lại vùng của nó;
+   đỉnh khung là 3.764.089 B byte xin = A2 + A4 (2 × 16.384 × 112 = 3.670.016 B) + 94.073 B chữ, ≈ 919 trang (chưa kể đầu khối của
+   `malloc`, các khối chữ 32 B thì ≈ 974). Phần còn lại giữa ~919–974 và 791 là phần đỉnh khung nằm dưới điểm trim (không bị trả về);
+   b0 **không** tách thêm (cần `malloc_info` hay gdb).
+3. B không trả trang nào ở lượt huỷ, nên khung sau không lỗi trang: bỏ A2 làm mất trim, không phải chỉ bớt 448 trang. Suy luận, chưa
+   kiểm: `mallopt(3)` nói glibc nâng ngưỡng `mmap` lên cỡ khối `mmap` lớn nhất đã giải phóng và đặt ngưỡng trim = 2 × ngưỡng đó; vùng
+   trống ở đỉnh sau lượt huỷ của B (A4 + chữ ≈ 1,9 MB) dưới ngưỡng, của A (4,46 MB) trên ngưỡng. Bảng biến môi trường khớp: đặt bất kỳ
+   biến ngưỡng nào thì tắt ngưỡng động, B lên 379–411 lỗi trang (≈ 0,5 × A); chỉ `TOP_PAD` 64 MiB (heap luôn dư đỉnh, không trim) cho 0
+   ở cả hai.
+4. Hệ quả cho R1: 0 của B **tất định** ở N = 10.000 với glibc 2.35 mặc định (3 tiến trình × 100 khung, cả `flat1k` và `keyed_paint`), không
+   phải may bố cục ngẫu nhiên; nhưng là hiệu ứng ngưỡng. Ở N lớn hơn, hay khi ứng dụng đặt `MALLOC_*`, B vẫn có thể lỗi trang; với ngưỡng
+   cố định B/A đo được 0,48–0,50, vẫn ≤ 0,6. "Đặt cố định ngưỡng `mmap` và `trim` thì lỗi trang gần như hết" của uvlist-padfix (1.3)
+   chỉ lặp lại khi có `TOP_PAD`; `TRIM` hay `MMAP` riêng lẻ làm A **tăng** (822). Không biết chính xác biến uvlist-padfix đã đặt.
+
+### 11.6 Kit (3.4)
+
+Test của kit (`python3 -m unittest -v test_measure test_probe test_run` trong `changes/U-ALLOC/`): home1 (Python 3.10.12) **39 test OK**
+trong 465 s, gồm hai test đầu-cuối `EndToEnd` (cargo, rustc giả; chỉ chạy trên Linux); Windows: OK, bỏ qua đúng hai test đó.
+
+| Phần | Số |
+|---|---|
+| Mô hình tham chiếu, thời gian (3.3) | 900 cặp log: ĐẠT 300, KHÔNG ĐẠT 300, CHƯA ĐỦ DỮ LIỆU 300; vế hai của KHÔNG ĐẠT chạm 112 lần; trung vị đúng +2 % chạm 600 lần |
+| Mô hình tham chiếu, tệp dò (cổng b0, 3.2) | 2.749 bộ log: cổng DỪNG 1.547, TIẾP TỤC 1.202; 3.2 ĐẠT 339, KHÔNG ĐẠT 2.110, CHƯA ĐỦ 300; biên 0,6 đúng 627 lần |
+| Đột biến, thời gian, kiểm băm | 2.100: từ chối 2.091, không tốt lên 9 (đổi chỗ hai dòng giống hệt), miễn 0 |
+| Đột biến, thời gian, không kiểm băm | 2.100: từ chối 1.374, không tốt lên 725, miễn 1 (đổi chỗ số đo cùng ca giữa hai lần chạy, danh sách miễn có lý do) |
+| Đột biến, tệp dò, kiểm băm | 2.100: từ chối 2.087, không tốt lên 13 (chỉ đổi mã phiên, định danh vô nghĩa), miễn 0 |
+| Đột biến, tệp dò, không kiểm băm | 2.100: từ chối 1.739, không tốt lên 361, miễn 0 |
+
+Mười loại đột biến mỗi nhóm (xoá dòng, nhân đôi, đổi nhãn, đổi khoá, đổi đơn vị hay số khung, đổi SHA, chèn NaN, đảo thứ tự, cắt cụt,
+đổi chỗ số đo), mỗi loại 184–243 lần. Không đột biến nào làm kết luận tốt lên.
+
+Chi tiết cách chạy thêm ở b0 (không đổi ngưỡng nào của 3.2, 3.3):
+
+- Thước đo `tải_ngoài` (3.3) tự kiểm với dung sai: rảnh < 0,3, một tiến trình bận |x − 1| ≤ 0,3, hai |x − 2| ≤ 0,3. Đo ở b0: rảnh
+  0,051, một 1,049, hai 2,052: **dùng được** cho b5.
+- Lượt ms dừng ở 12 vòng sạch (`@stop reason=rounds`), hết 4 giờ (`deadline`) hay tải (`load`); kit đọc lại log của chính lượt để đếm
+  vòng sạch.
+- Tệp dò chờ loadavg < 1,0 trước mỗi lần chạy (số đếm tất định; 0,30 của 3.3 chỉ cho bench ms).
+- `flat_rebuild_churn` đổi trạng thái qua `app_mut()` thay vì `post` (chữ ký `post` của `c5fa91e` khác `main`).
+- Tệp dò in một dòng trống trước dòng `UALLOC` đầu (libtest in `test <tên> ... ` không xuống dòng); parser bench ms bỏ tiền tố đó.
+- Mỗi lần chạy ghi băm SHA-256 của chính nó ở `@end`; mã phiên 32 hex cùng thời điểm bắt đầu tính bằng ns chống nộp lại cùng một lượt.
+
+### 11.7 Chưa kiểm ở b0
+
+- Cơ chế "ngưỡng trim động" ở 11.5 (3) là suy luận từ `mallopt(3)` và bảng biến môi trường, chưa kiểm bằng `malloc_info`/gdb; phần
+  ~128–183 trang giữa đỉnh khung và 791 chưa tách.
+- `strace` chỉ chạy cho `Flat paint` A và B ở cấu hình mặc định; biến môi trường chỉ ở `Flat paint`. Cảnh khác và N khác 1.000, 10.000
+  chưa dò.
+- Bản thử B là diff của QC (chỉ 2.1 (a)), không phải mã b2: b2, b3 đo lại bằng tệp dò theo 3.1.
+- Ba tệp `.rs` của tệp dò không theo `rustfmt` mặc định (vài dòng > 100 cột; `rustfmt --check --edition 2024` báo khác). Chúng nằm
+  ngoài workspace nên `cargo fmt --check` không xét; định dạng lại thì đổi băm kit mà mọi log b0 đã ghi, nên để tới lần sửa kit sau.
+- Không đo ms (b5).
