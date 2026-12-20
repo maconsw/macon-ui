@@ -931,3 +931,32 @@ Ghi chú về cách viết đột biến (kiểm bằng mã thật ở cây củ
   mọi lệnh của `out` cũ" được viết như `main`: lệnh cấp trên cùng gom vào một `Vec` trung gian, chuyển vào `out` ở `finish`, mỗi lần chuyển
   đếm `moved` như mọi lần chuyển khác.
 - M14: cần một hàm `pub(crate)` thêm trong bản sao (`mutant_has_deferred`) để `paint_into` biết có lỗi hoãn; chỉ có trong bản sao đột biến.
+
+### 14.2 Tệp dò (M15–M18)
+
+Lệnh (home1, `remote-check.sh`, thư mục tạm `mktemp -d` ngoài repo, xoá sau lượt): `python3 changes/U-ALLOC/mutate.py probe --dest <tạm>
+--tar <git archive fe1e928> M15 M16 M17 M18`. Nhãn B = cây `fe1e928` không đột biến, P/Q/R/S = B + patch của M15/M16/M17/M18 (sha256
+patch trong `@reg`); `run.py probe --scenes flat_paint --procs 1`, chế độ đếm, N = 10.000, 100 khung mỗi nhãn. Băm kit
+`667f1f500c84698747f3d844832f171c7eea6046ce8f36dc3e2a8acc8dac834d`. Log rút gọn: `changes/U-ALLOC/b4/probe-m15-m18.txt`. Khoá là cột
+b3 của 3.1: `alloc ≤ T + 2 = 10.001`, `realloc ≤ ⌈log₂ L⌉ + 2 = 16` ở mọi khung, `peak` trung vị `≤ 0,6 × 3.764.089 = 2.258.453`.
+
+| Nhãn | `alloc` | `realloc` | `peak` (trung vị) | Khoá vượt (số khung) | Kết luận | Dự kiến ở mục 5 |
+|---|---:|---:|---:|---|---|---|
+| B (gốc) | 10.001 | 12 | 1.929.050 | không | đạt b3 (điều kiện để lượt có nghĩa) | – |
+| M15 | 15.001 | 12 | 1.929.060 | `alloc` (100/100) | BỊ BẮT | `alloc` = T + 2 + số nhãn: đúng (+5.000) |
+| M16 | 10.002 | 24 | 3.763.897 | `alloc`, `realloc`, `peak` (100/100) | BỊ BẮT | `alloc` +1, `realloc` +12: đúng |
+| M17 | 10.001 | 25 | 2.322.105 | `realloc`, `peak` (100/100) | BỊ BẮT | `realloc` +13: đúng; xem dưới về `peak` |
+| M18 | 20.000 | 12 | 1.929.060 | `alloc` (100/100) | BỊ BẮT | `alloc` +T: đúng (+9.999) |
+
+(`peak` ghi theo bản in `%g` của công cụ, 6 chữ số có nghĩa, trừ M16/M17 in đủ.)
+
+Cả bốn đột biến bị bắt, 0 `LỖI HẠ TẦNG`, không chạy lại. Khác dự kiến một chỗ: mục 5 ghi "`peak` **không** bắt" M17 (ước ≈ 0,58 ×);
+đo được 2.322.105 = 0,617 × `main`, vượt khoá 0,6 ×. Kết luận không đổi (M17 đã bị `realloc` và bộ đếm CI bắt); không dùng điều này để
+nới hay siết khoá. Cảnh báo `struct Level is never constructed` khi dựng R là của chính đột biến M17 (thay `Level` bằng ngăn xếp cũ), chỉ
+trong bản sao; các cảnh báo `unsafe` là của tệp dò dưới `--cap-lints=warn` (ngoại lệ 3.1 (2)).
+
+### 14.3 Tổng và điều chưa làm ở b4
+
+- 18/18 đột biến bị bắt: 17 bởi bộ test CI (14.1), M15 bởi tệp dò (14.2); M16–M18 bị bắt bởi cả hai. Không test nào bị sửa hay nới.
+- Chưa làm (ngoài phạm vi lượt này, việc của PM): sửa `//!` của `paint.rs`/`painter.rs` cho nói bộ gom ghi thẳng (mục 6 dòng b4; đổi tệp
+  sản phẩm và CODEMAP); probe b3 chính thức/O4 và đo b5.
