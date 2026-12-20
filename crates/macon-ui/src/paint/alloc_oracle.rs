@@ -8,7 +8,7 @@
 //!   không diện tích. Không bắt tách hay gộp nhóm cùng clip, không bắt clip ±0: chỉ O1 bắt.
 //! - Mô hình ngẫu nhiên (cây tới 200 nút, tiêm clip, tag lệch, canvas chưa reconcile) so O1 và O2, kèm bảng ô phủ: mỗi luật
 //!   của 2.1 (a), (b) phải được ít nhất một hạt chạm.
-//! - Bộ đếm `cfg(test)` (3.1 (1)) ở cây `Flat` N = 1.000.
+//! - Bộ đếm `cfg(test)` (3.1 (1)) ở cây `Flat` N = 1.000 và ở mọi hạt của mô hình.
 
 use std::sync::{Arc, Mutex};
 
@@ -241,6 +241,8 @@ struct Side {
     trace: Option<Vec<TracedCommand>>,
     calls: Vec<String>,
     lives: String,
+    /// Bộ đếm của lần vẽ thật (bên mới; bên oracle: 0).
+    counted: PaintCounts,
 }
 
 type Calls = Arc<Mutex<Vec<String>>>;
@@ -258,7 +260,9 @@ fn current<Msg>(
     input: &PaintInput<'_>,
     calls: &Calls,
 ) -> Side {
+    counts::take();
     let result = paint_frames(root, tree, rt, input);
+    let counted = counts::take();
     let painter = Painter::traced(input.theme, input.scale_factor);
     let trace = paint_into(root, tree, rt, input, painter)
         .ok()
@@ -278,6 +282,7 @@ fn current<Msg>(
         trace,
         calls,
         lives: rt.canvas_life().fingerprint(),
+        counted,
     }
 }
 
@@ -301,6 +306,7 @@ fn legacy<Msg>(
             trace: Some(trace),
             calls,
             lives: rt.canvas_life().fingerprint(),
+            counted: PaintCounts::default(),
         },
         ok,
     )
@@ -674,14 +680,34 @@ fn pass(
     let new = current(roots.0, tree, runtimes.0, input, calls.0);
     let (old, walked) = legacy(roots.1, tree, runtimes.1, input, calls.1);
     compare(ctx, &new, &old, walked);
+    let height = 1 + tree
+        .nodes()
+        .iter()
+        .map(|n| usize::from(n.depth))
+        .max()
+        .unwrap_or(0);
+    let c = new.counted;
+    assert!(
+        c.stack_max <= height + 1,
+        "{ctx}: {c:?}, chiều cao {height}"
+    );
+    assert!(
+        c.stack_growths <= ceil_log2(height + 1) + 1,
+        "{ctx}: {c:?}, chiều cao {height}"
+    );
     if let (Ok((list, _)), Some(trace)) = (&new.result, &new.trace) {
-        flatten(list, trace).unwrap_or_else(|e| panic!("{ctx}: O2: {e}"));
+        let (leaves, groups) = flatten(list, trace).unwrap_or_else(|e| panic!("{ctx}: O2: {e}"));
+        assert_eq!(
+            (c.moved, c.buffers, c.cloned),
+            (leaves, 1 + groups, 0),
+            "{ctx}: {c:?}"
+        );
     }
     touched(roots.1, tree, &old, walked, &before, hit);
     old
 }
 
-/// Một hạt: hai lượt (layout thật, rồi layout tiêm lỗi), mỗi lượt so O1 và O2.
+/// Một hạt: hai lượt (layout thật, rồi layout tiêm lỗi), mỗi lượt so O1, O2 và bộ đếm.
 fn run_seed(seed: u64, hit: &mut [bool]) {
     let calls = (Calls::default(), Calls::default());
     let roots = (tree_of(seed, &calls.0), tree_of(seed, &calls.1));
