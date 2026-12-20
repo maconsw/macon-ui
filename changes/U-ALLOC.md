@@ -300,7 +300,11 @@ của U-VIRTUAL-LIST (`changes/U-VIRTUAL-LIST.md:9-20`) và WP-MSAA 7.3 (`macon-
   qua các vòng sạch: thống kê thứ tự như `measure.py` (`interval`).
 - **Hai lượt độc lập**, mỗi lượt đo tới khi có ≥ 12 vòng sạch hay hết **4 giờ** (không kể biên dịch); số lượt định trước là hai. Chỉ lượt
   hỏng dữ liệu (kit từ chối log) được chạy lại; mọi lượt đều báo.
-- Một lượt **đủ phân giải** cho một ca khi có ≥ 12 vòng sạch và khoảng ≥ 95 % của trung vị nằm trong ±2 điểm quanh trung vị.
+- Một lượt **đủ phân giải** cho một ca khi có ≥ 12 vòng sạch và khoảng ≥ 95 % của trung vị nằm trong ±2 điểm quanh trung vị. Đây là
+  quy tắc phần 2 của U-VIRTUAL-LIST (`changes/U-VIRTUAL-LIST.md:18-19`), **chọn rõ** thay cho quy tắc của WP-MSAA 7.3 (độ rộng IQR của
+  nhánh A/A', ≥ 8 vòng): vòng ABBA ở đây không có nhánh A'.
+- **Chênh cùng bản lớn nhất** của một ca trong một lượt: `max` qua mọi vòng sạch của lượt của `max(|A1/A2 − 1|, |B1/B2 − 1|)`, với A1,
+  A2, B1, B2 là p50 của bốn lần chạy trong vòng (thứ tự chạy không đổi tên: A1 luôn là lần chạy A đầu tiên của vòng).
 
 Kết luận cho từng ca, xét từ trên xuống:
 
@@ -502,3 +506,33 @@ PR b1–b3 và b4 merge theo bằng chứng tất định (bộ đếm 3.1 (1), 
 - Hai `realloc` của bộ chứa nhỏ có thể khác ước lượng theo chính sách mọc của `Vec` ở toolchain 1.96.
 - Đường dựng lại chỉ được kiểm kê bằng đọc mã (mục 1.4), chưa đếm.
 - Cửa sổ thật (bộ vẽ engine, cosmic-text, GPU): ngoài phạm vi, không đo.
+
+## 10. Nhật ký sửa ualloc-plan-fix1
+
+Theo QC độc lập r1 (`pm/macon-engine/results/qc-ualloc-r1.md`, CHẶN) và quyết định của PM. Mỗi mục được kiểm lại bằng mã ở `48725cb`
+(engine `b77f1d0`) trước khi sửa; số đo là của QC trên home1. Không mục nào bị bác.
+
+| # | Kiểm | Sửa |
+|---|---|---|
+| F1 | Đúng: `Cargo.toml:16` `forbid`, `crates/macon-ui/Cargo.toml:10-11`, `tests/bench_tree.rs:27-29` | Theo quyết định PM: cổng CI là bộ đếm `cfg(test)` trong `Painter`/`paint_into` + danh sách vẽ giống hệt (3.1 (1)); đếm cấp phát thật và lỗi trang là nghiệm thu trên home1 bằng tệp dò ngoài `crates/` (3.1 (2)); bỏ `tests/alloc_budget.rs`, `tests/bench_alloc.rs`; sửa tóm tắt, 3.2, kit 3.4.2, mục 5, b0–b4, R3, R5, R6, thêm R7, 7.3, Q5 thành câu hỏi đổi lint (khuyến nghị: không) |
+| F2 | Đúng: bản thử (a) `realloc` 18 > 13 ở N = 1.000 vì ngăn xếp còn tới b3 | b2: `alloc ≤ T + 2`, `realloc ≤ realloc(main) − (⌈log₂ L⌉ − 1)` (số mọc của A2, khớp 28 → 18 và 38 → 25); b3: `realloc ≤ ⌈log₂ L⌉ + 2` (3.1, mục 5, mục 6) |
+| F3 | Đúng: chuỗi cấp phát xen giữa lúc A2 mọc nên "giải thích ≥ 50 %" không tính được; phép đặt ngưỡng của uvlist-padfix khớp mọi H | Cổng b0 = bản thử ghi thẳng không commit, dừng nếu `minflt` hay `peak` B/A > 0,6; ghi bản thử QC (791 → 0, 0,58 ×, test xanh, một tiến trình) làm bằng chứng sơ bộ; `Step` 16 B, A5 256 KiB/64 trang, `TextStyle` 40 B; đỉnh `main` ở `finish` = 3.764.089 B; nêu ~250 trang chưa giải thích (1.3); bỏ chỗ dẫn uvlist-padfix như bằng chứng riêng của H1 |
+| F4 | Đúng: M15 (`String` → `String` là đồng nhất), M2 (NaN không thấy được: `painter.rs:332`, engine `display_list.rs:400-404`) tương đương; M16/M17 không do `peak` bắt; M5 cần định nghĩa | M15 = `to_owned().clone()`; M2 = so theo bit, thấy được qua clip ±0 (`Rect: PartialEq` dẫn xuất); M5 = bỏ nhóm lỗi không ghi `deferred`; M16 định nghĩa qua `push` đã gắn đếm, cột bắt sửa; thêm M18 (`clone` trong `push`, cho bộ đếm `cloned`). Số đột biến: 18 (CI bắt 17, M15 chỉ tệp dò) |
+| F5 | Đúng: widget nhận `&mut Painter<'_>`; cache canvas trong runtime (`canvas.rs:170-184`) | O1 = bản chép `paint_into` cũ trên cùng kiểu `Painter` (`Painter::traced`) + bản chép `finish` cũ áp lên vết; hai bên trên app/runtime riêng từ cùng hạt |
+| F6 | Đúng: `iter_flat` không đi vào `Clip`/`Viewport` (engine `display_list.rs:845-851`) | O2 = hàm làm phẳng một tầng đi song song với vết; nói rõ O2 không bắt tách/gộp nhóm cùng clip và ±0 |
+| F7 | Đúng: b1 đỏ sẽ làm CI của `main` đỏ; `todo!()` trái "0 dòng ngoài `cfg(test)`" | b1–b3 một PR (không `#[ignore]`); unit test luật nhóm là test đặc tả xanh trên mã hiện hành, bỏ `todo!()` |
+| F8 | Đúng | 3.2 thêm vế KHÔNG ĐẠT: trung vị B > 1,05 × A ở bất kỳ cảnh nào khác |
+| F9 | Đúng: `git grep VirtualList c5fa91e -- crates/macon-ui/src` rỗng | Tách tệp dò: `alloc_probe_flat` (chạy trên C) và `alloc_probe_scenes` (chỉ A/B); kit kiểm log của C không có cảnh danh sách ảo |
+| F10 | Đúng | `Step` 16, `TextStyle` 40, P 112, `realloc` `main` 38 (28 ở N = 1.000, khớp 13 + 12 + 13 và 10 + 9 + 9), chuỗi 6–10 B |
+| F11 | Đúng | Kỳ vọng 2.1: đỉnh chỉ giảm nhờ bỏ A2 (0,58 × đo sau (a), ≈ 0,51 × ước sau (b)) |
+| F12 | Đúng: `paint.rs:365-367` đẩy cả con, lấy ra theo thứ tự trước | Gọi đúng: duyệt trước theo độ sâu, ngăn xếp giữ mọi anh em chờ; (b) đổi tên thành "ngăn xếp tầng" |
+| F13 | Đúng | 10.003 ghi là số đo của QC ở `48725cb`; số `ptrace` cũ ghi kèm SHA cũ |
+| F14 | Đúng | Định nghĩa chênh cùng bản lớn nhất; chọn rõ quy tắc U-VIRTUAL-LIST phần 2 thay WP-MSAA 7.3 (không có A') |
+| F15 | Đúng | Mọi commit thêm/bớt test chạy `generate_codemap.py` rồi `--check`, commit cả hai tệp (mục 5); b0 không thêm tệp nào trong `crates/` |
+| F16 | Đúng | Người làm PR b1–b3 và soạn b4: Codex `main` nếu còn credit, không thì Claude (Phước) (mục 6, 8) |
+
+Ngoài QC: `Cargo.toml:13` → `:12` (dòng ghim engine); `rebuild_by_clone` trỏ `app.rs:2190`; băm O4 do kit tính bằng `hashlib` (không
+thêm crate); trích dẫn quy tắc U-VIRTUAL-LIST sửa thành `:18-19`.
+
+Chưa kiểm ở lượt sửa này: bộ đếm `cfg(test)` mới là thiết kế (số `main` trong bảng 3.1 (1) suy ra từ mã); `realloc` ~12 và đỉnh 0,51 ×
+sau (b) là ước; `--cap-lints=warn` chỉ QC chạy, chưa chạy với hai tệp dò tách; đột biến mới chỉ phân tích trên giấy.
