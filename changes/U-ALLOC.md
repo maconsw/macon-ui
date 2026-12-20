@@ -174,8 +174,11 @@ theo quy tắc đăng ký trước, không để chọn bản.
 
 Luật, chép đúng luật hiện hành của `push` + `finish` (`painter.rs:240-250`, `:323-344`):
 
-1. `push(p)`: nếu có nhóm mở và `run.clip == self.clip` (**cùng** phép `==` trên `Option<Rect>` như `:247`, nên clip có NaN luôn mở
-   nhóm mới như hiện nay) thì thêm vào nhóm; không thì đóng nhóm đang mở (bước 3) rồi mở nhóm mới với `self.clip`.
+1. `push(p)`: nếu có nhóm mở và `run.clip == self.clip` (**cùng** phép `==` trên `Option<Rect>` như `:247`; `Rect` dẫn xuất
+   `PartialEq`, engine `geometry.rs:22`) thì thêm vào nhóm; không thì đóng nhóm đang mở (bước 3) rồi mở nhóm mới với `self.clip`. Hệ
+   quả của `==` thấy được ở đầu ra: hai clip chỉ khác dấu số không (`0.0`/`-0.0`) được gộp một nhóm, mang clip của lệnh đầu. Clip có NaN
+   luôn mở nhóm mới như hiện nay, nhưng gộp hay không đều **không** thấy được: NaN ở kích thước thì lệnh bị bỏ (`> 0.0`, `:332`), NaN ở
+   gốc thì `ClipGroup::new` lỗi với cùng thông điệp (engine `display_list.rs:400-404`).
 2. Đích của một lệnh: clip `None` → `out.push(p)` ngay; clip `Some(c)` có diện tích (`c.size.width > 0.0 && c.size.height > 0.0`, đúng
    biểu thức `:332`) → `run.content.push(p)`; clip `Some` không diện tích → bỏ lệnh (như `continue` ở `:333`).
 3. Đóng nhóm `Some(c)` có diện tích: `ClipGroup::new(ClipShape::Rect(c), content)`; được thì `out.push_clip(group)`; lỗi thì ghi vào
@@ -232,7 +235,7 @@ Mọi dòng thêm vào `painter.rs`/`paint.rs` nằm dưới `#[cfg(test)]`.
 
 Assert theo công thức đếm từ chính danh sách vẽ và cây, không theo số tuyệt đối; chạy ở cây `Flat` N = 1.000 và ở mọi hạt của mô hình
 ngẫu nhiên (mục 5). Giới hạn: bộ đếm chỉ thấy chỗ đã gắn. Một thay đổi dựng thêm bộ đệm mà không gắn đếm thì chỉ phép đo (2) thấy; vì
-vậy đột biến M15–M17 chạy cả tệp dò (mục 5). Dung lượng của `out` (`DisplayList`, A4) không đọc được: engine không có `capacity()`
+vậy đột biến M15–M18 chạy cả tệp dò (mục 5). Dung lượng của `out` (`DisplayList`, A4) không đọc được: engine không có `capacity()`
 (`display_list.rs:715-934` chỉ có `len`, `is_empty`), nên phần mọc của A4 chỉ đo ở (2).
 
 **(2) Đếm cấp phát thật: tiêu chí nghiệm thu, chỉ trên home1, không phải cổng CI.**
@@ -337,13 +340,24 @@ WP-PATH b9 cần bốn vòng Codex vì parser nhận log thiếu dữ liệu và
 
 Kết quả vẽ không đổi **từng phần tử**. Oracle:
 
-- **O1, bản chép cũ** (b1): `Painter` hai pha và `paint_into` theo bề rộng của `main` chép nguyên vào một module con `#[cfg(test)]` của
-  `painter.rs`/`paint.rs` (không module cấp cao mới, `check_boundaries.py` không đổi; như `rebuild_by_clone` làm oracle của `rebuild`,
-  `app.rs:2181-2241`). So bản mới với bản chép: `DisplayList` bằng `==` **và** `format!("{:?}")` bằng nhau (`Debug` dẫn xuất in cả
-  `depth`, `too_deep`, trường riêng mà `==` bỏ qua), `TabFrames` bằng nhau, lỗi bằng nhau (`PaintError: PartialEq`), nhật ký lời gọi
-  painter của canvas bằng nhau, tập đời canvas còn giữ sau `retain` bằng nhau, vết `paint_traced` bằng nhau.
-- **O2, oracle độc lập**: làm phẳng danh sách vẽ thành dãy `(clip, lệnh lá)` (`iter_flat` của engine) và so với dãy `(clip, lệnh)` của vết
-  vẽ đã bỏ lệnh có clip không diện tích; oracle này không chép thuật toán gom nhóm nào.
+- **O1, bản chép cũ** (b1): chép nguyên `paint_into` của `main` (ngăn xếp giữ mọi anh em chờ) và `finish` của `main` (gom đoạn liền
+  nhau cùng clip rồi dựng nhóm) vào module con `#[cfg(test)]` của `paint.rs`/`painter.rs` (không module cấp cao mới,
+  `check_boundaries.py` không đổi; như `rebuild_by_clone` làm oracle của `rebuild`, `app.rs:2190`). Widget nhận `&mut Painter<'_>`
+  (`label.rs:8`, `button.rs:25`, `canvas.rs:143`, ...), nên bản chép `paint_into` chạy trên **cùng** kiểu `Painter` của mã đang xét,
+  dựng bằng `Painter::traced`; không có kiểu "`Painter` hai pha" thứ hai. Vết ghi `(chủ, phần, clip, lệnh)` theo thứ tự phát, trước khi
+  định tuyến (2.1), nên không phụ thuộc cách `Painter` gom. Bản chép `finish` cũ áp lên dãy `(clip, lệnh)` của vết cho danh sách vẽ cũ;
+  đầu ra của chính painter bên oracle bị bỏ. Lỗi bên oracle: lỗi duyệt của bản chép `paint_into` (khi đó không áp `finish`), không thì lỗi
+  của bản chép `finish`. Cache canvas nằm trong runtime (`canvas.rs:170-184`, `store.hit`/`store.put`) và `retain` đổi runtime, nên hai
+  bên chạy trên hai app/runtime **riêng** dựng từ cùng hạt (cùng cây, cùng chuỗi sự kiện); chạy hai bên trên cùng runtime thì lần hai
+  trúng cache. So bản mới với oracle: `DisplayList` bằng `==` **và** `format!("{:?}")` bằng nhau (`Debug` dẫn xuất in cả `depth`,
+  `too_deep`, trường riêng mà `==` bỏ qua), `TabFrames` bằng nhau, lỗi bằng nhau (`PaintError: PartialEq`), nhật ký lời gọi painter của
+  canvas bằng nhau, tập đời canvas còn giữ sau `retain` bằng nhau, vết bằng nhau.
+- **O2, oracle độc lập**: `iter_flat` của engine trả `Clip`/`Viewport` nguyên khối, không đi vào trong (engine `display_list.rs:845-851`),
+  nên không dùng được. Tự viết hàm làm phẳng **một tầng**, đi song song với vết đã bỏ lệnh có clip không diện tích: phần tử cấp trên
+  cùng ứng với lệnh vết ghi clip `None` (gồm nhóm của canvas, vết `(None, Clip)`, giữ nguyên khối) so trực tiếp với lệnh đó; `Clip` cấp
+  trên cùng do painter dựng thì mở ra thành `(Some(hình chữ nhật của nhóm), lệnh)` và so lần lượt với các lệnh vết có clip `Some`. Oracle
+  này không chép thuật toán gom nhóm, nhưng vì thế **không** bắt lỗi tách hay gộp nhóm cùng clip (dãy phẳng như nhau) và không bắt clip
+  ±0 (M2): chỉ O1 bắt các lỗi đó. Hàm này cũng cho số lệnh lá mà bộ đếm `moved` so (3.1 (1)).
 - **O3, golden**: 37 tệp `tests/golden/**` không đổi (0 tệp dự kiến đổi; một tệp đổi là lỗi, không phải golden mới).
 - **O4, A/B với `main`**: tệp dò (3.1 (2)) ghi `Debug` của danh sách vẽ mỗi khung ở mọi cảnh (`alloc_probe_flat`: `Flat` × ba loại
   khung; `alloc_probe_scenes`: `Keyed` × ba, `list` × ba, danh sách ảo), kit băm SHA-256; băm của A và B phải giống hệt. C (`c5fa91e`)
@@ -363,14 +377,15 @@ không bao giờ đỏ; không thêm `#[ignore]`. Unit test luật nhóm (dướ
 (`set_clip`, `rect`, `text`, `clip_group`, `finish`), nên xanh ngay trên mã hiện hành (test đặc tả) và phải giữ xanh qua b2; không cần
 hàm `todo!()` nào.
 
-**Unit test luật nhóm** (b2): clip `None` liền nhau; `Some(a)` → `Some(b)` → `Some(a)` thành ba nhóm; clip NaN mỗi lệnh một nhóm; clip
+**Unit test luật nhóm** (viết ở b1, giữ xanh qua b2): clip `None` liền nhau; `Some(a)` → `Some(b)` → `Some(a)` thành ba nhóm; hai clip
+chỉ khác dấu số không gộp một nhóm mang clip của lệnh đầu; clip có kích thước NaN bỏ lệnh, clip có gốc NaN cho `Err(Clip(..))`; clip
 không diện tích bỏ lệnh; nhóm canvas giữa nhóm đang mở; nhóm cuối được đóng ở `finish`; hai nhóm lỗi thì lỗi đầu thắng; lỗi duyệt
 (`NotReconciled`) sau một nhóm lỗi thì lỗi duyệt thắng; có lỗi hoãn thì `retain` đời canvas vẫn chạy.
 
 **Mô hình ngẫu nhiên** (b1, chạy mọi bước sau): ≥ 500 hạt, cây ngẫu nhiên tới 200 nút (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`
 lồng có độ lệch, `Label`, `Button` các sắc thái, `TextInput`, `TextArea`, `List`, `VirtualList`, `Canvas` trả `ClipGroup` lồng tới và quá
 `MAX_CLIP_DEPTH`, `Modal`, `TabBar`, focus, hover, vô hiệu, nút cỡ 0), và trong test trong crate tiêm clip của `LayoutNode` (NaN, ∞, không
-diện tích, xen kẽ hai clip). So bằng O1 và O2. Bảng ô phủ bắt buộc (như 51 ô của `virtual_list_model`): mỗi luật của 2.1 (a) và (b) có ít
+diện tích, xen kẽ hai clip, hai clip chỉ khác dấu số không). So bằng O1 và O2; từ b3, mỗi hạt cũng kiểm bộ đếm 3.1 (1). Bảng ô phủ bắt buộc (như 51 ô của `virtual_list_model`): mỗi luật của 2.1 (a) và (b) có ít
 nhất một hạt chạm, test đỏ nếu một ô không được chạm.
 
 **Ngân sách**: bộ đếm (3.1 (1)) `moved`, `buffers`, `cloned` xanh từ b2; `stack_max`, `stack_growths` xanh từ b3. Số cấp phát thật
@@ -378,15 +393,16 @@ nhất một hạt chạm, test đỏ nếu một ô không được chạm.
 (⌈log₂ L⌉ − 1)`; b3 đòi cả hai khoá của cột b3.
 
 **Đột biến** (b4; `changes/U-ALLOC/mutate.py` từ `changes/U-VIRTUAL-LIST/mutate.py`: biên dịch rồi chạy, bốn kết luận, `LỖI HẠ TẦNG`
-không tính). Dự kiến 17, cần ≥ 10 và mọi đột biến bị bắt:
+không tính). Dự kiến **18**, cần ≥ 10 và mọi đột biến bị bắt. M15–M18 chạy cả tệp dò 3.1 (2) trên home1 (cột "tệp dò"); M15 chỉ tệp
+dò bắt (chuỗi chữ do widget tạo, bộ đếm của `Painter` không thấy), nên CI bắt 17/18:
 
 | # | Đột biến | Test dự kiến bắt |
 |---|---|---|
 | M1 | clip đổi mà không mở nhóm mới | O1, unit A→B→A |
-| M2 | so clip theo bit (NaN bằng NaN, gộp nhóm NaN) | unit NaN, O1 |
+| M2 | so clip theo bit (`to_bits` từng trường) thay `==`: hai clip chỉ khác dấu số không bị tách thành hai nhóm (phần NaN của đột biến này không thấy được, 2.1 luật 1) | unit ±0, O1 (tiêm ±0) |
 | M3 | lệnh của clip không diện tích đẩy ra cấp trên | unit, O1, O2 |
 | M4 | điều kiện diện tích `>= 0` thay `> 0` | unit, O1 |
-| M5 | lỗi nhóm trả ngay, không hoãn | unit thứ tự lỗi, O1 (lỗi khác) |
+| M5 | dựng nhóm lỗi thì bỏ nhóm và đi tiếp, không ghi `deferred` (`finish` trả `Ok` thiếu nhóm) | unit nhóm lỗi, unit hai nhóm lỗi, O1 (`Ok` thay `Err`) |
 | M6 | giữ lỗi hoãn cuối thay lỗi đầu | unit hai nhóm lỗi |
 | M7 | `finish` không đóng nhóm đang mở | O1, golden |
 | M8 | `clip_group` không đóng nhóm đang mở | O1, test canvas |
@@ -396,9 +412,10 @@ không tính). Dự kiến 17, cần ≥ 10 và mọi đột biến bị bắt:
 | M12 | nút lệch tag vẫn có thanh cuộn | O1 (tiêm lệch tag) |
 | M13 | `index` tăng ở bước thanh cuộn | O1, golden |
 | M14 | có lỗi hoãn thì bỏ `retain` đời canvas | unit `retain` |
-| M15 | `label::paint` chép chuỗi hai lần (`to_owned` rồi `into`) | `alloc_budget` |
-| M16 | `Painter` vẫn gom vào bộ đệm trung gian rồi chép | `alloc_budget` (`realloc`, `peak`) |
-| M17 | ngăn xếp duyệt đẩy cả anh em (bề rộng) | `alloc_budget` (`peak`) |
+| M15 | `label::paint` chép chuỗi thật thêm một lần: `TextPrimitive::new(content.origin, text.to_owned().clone(), …)` | tệp dò: `alloc` = T + 2 + số nhãn > T + 2 (mỗi nhãn thêm một `malloc`; CI không bắt) |
+| M16 | `finish` dựng `DisplayList` mới và chuyển lại mọi lệnh của `out` cũ qua `push` đã gắn đếm (lượt chép thứ hai như `main`) | bộ đếm `moved` (CI); tệp dò: `alloc` (+1), `realloc` (+12 ở N = 10.000) |
+| M17 | ngăn xếp tầng thay bằng ngăn xếp đẩy cả anh em một lúc (như `main`) | bộ đếm `stack_max`, `stack_growths` (CI); tệp dò: `realloc` (+13 ở N = 10.000). `peak` **không** bắt: ngăn xếp 256 KiB cộng `out` vẫn ≈ 0,58 × |
+| M18 | `push` đẩy `primitive.clone()` thay bản gốc (ngoài vết) | bộ đếm `cloned` (CI); tệp dò: `alloc` (+T) |
 
 Cổng mỗi bước (home1, `remote-check.sh`): `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`,
 `cargo doc` với `-D warnings`, `cargo test --workspace --locked -- --skip offscreen_`, `python3 tools/check_boundaries.py`,
@@ -417,7 +434,7 @@ PR merge khi cả ba bước xong và mọi test xanh. Cổng của từng bư�
 | **b1** bộ đếm + oracle (PR b1–b3) | bộ đếm `cfg(test)` (3.1 (1)) gắn vào mã hiện hành và test của chúng (đỏ, ghi tên); module chép `cfg(test)` (O1) và test so sánh, O2, mô hình ngẫu nhiên và ô phủ; unit test luật nhóm (đặc tả, xanh); `generate_codemap.py` rồi `--check` | gate xanh trừ các test bộ đếm đỏ đã liệt kê (ghi tên và giá trị); O1/O2/mô hình/unit luật nhóm xanh trên mã hiện hành; CODEMAP khớp | ≤ 700 dòng (≈ 300 là bản chép), sản phẩm 0 dòng ngoài `cfg(test)` | Codex `main` nếu còn credit, không thì Claude (Phước) |
 | **b2** `Painter` ghi thẳng | 2.1 (a) trong `painter.rs` | O1, O2, golden, unit luật nhóm xanh; bộ đếm `moved`, `buffers`, `cloned` xanh; tệp dò trên home1: `alloc ≤ T + 2` và `realloc ≤ realloc(main) − (⌈log₂ L⌉ − 1)` | ≤ 150 dòng `painter.rs` | như b1 |
 | **b3** duyệt theo độ sâu | 2.1 (b) trong `paint.rs` | như b2, và mọi test xanh (PR merge được); tệp dò: `alloc ≤ T + 2`, `realloc ≤ ⌈log₂ L⌉ + 2`, `peak ≤ 0,6 × main` | ≤ 100 dòng `paint.rs` | như b1 |
-| **b4** đột biến + tài liệu | `changes/U-ALLOC/mutate.py` (≥ 10, dự kiến 17), chạy trên home1, M15–M17 chạy cả tệp dò; `//!` của `paint.rs`/`painter.rs` nói bộ gom ghi thẳng; `generate_codemap.py` rồi `--check` | mọi đột biến `BỊ BẮT`, 0 `LỖI HẠ TẦNG` sau chạy lại; CODEMAP khớp | ≤ 350 dòng | soạn: như b1; Claude chạy và đọc |
+| **b4** đột biến + tài liệu | `changes/U-ALLOC/mutate.py` (≥ 10, dự kiến 18), chạy trên home1, M15–M18 chạy cả tệp dò; `//!` của `paint.rs`/`painter.rs` nói bộ gom ghi thẳng; `generate_codemap.py` rồi `--check` | mọi đột biến `BỊ BẮT`, 0 `LỖI HẠ TẦNG` sau chạy lại; CODEMAP khớp | ≤ 350 dòng | soạn: như b1; Claude chạy và đọc |
 | **b5** đo | 3.1–3.3 trên home1 một mình: tệp dò (A/B với cả hai tệp, C chỉ `alloc_probe_flat`; băm O4), hai lượt ABBA | bảng kết quả và kết luận theo đúng quy tắc vào tệp này; không đổi ngưỡng | tài liệu + log rút gọn | Claude |
 | **b6** (điều kiện) | P6: PR engine `DisplayList::with_capacity` và bump rev ở macon-ui | chỉ mở khi chủ dự án duyệt Q2 **và** b5 cho thấy phần mọc của A4 còn ≥ 10 % thời gian `Flat paint` (theo chẩn đoán b0) | PR riêng hai repo | hỏi trước |
 
@@ -431,12 +448,12 @@ PR b1–b3 và b4 merge theo bằng chứng tất định (bộ đếm 3.1 (1), 
 | | Rủi ro | Giảm |
 |---|---|---|
 | R1 | Lỗi trang chủ yếu đến từ chuỗi (H2), P2 không đạt 3.2; hay 791 → 0 của bản thử QC chỉ là may về bố cục heap | cổng của b0: bản thử ghi thẳng đo theo 3.2 (ba tiến trình), dừng trước khi viết mã |
-| R2 | Sai lệch tinh vi khi gộp nhóm (NaN, clip rỗng, thứ tự lỗi) | luật chép từng biểu thức (2.1), O1 + O2 + ô phủ, M1–M14 |
+| R2 | Sai lệch tinh vi khi gộp nhóm (±0, NaN, clip rỗng, thứ tự lỗi) | luật chép từng biểu thức (2.1), O1 + O2 + ô phủ, M1–M14 |
 | R3 | ms dời theo bố cục heap dù việc giảm (như uvlist-padfix: cùng mã máy, chênh 2,6 %) | cổng CI là bộ đếm `cfg(test)` tất định trong `Painter`/`paint_into` cùng danh sách vẽ giống hệt (3.1 (1), mục 4); số cấp phát thật và lỗi trang là nghiệm thu đo trên home1 bằng tệp dò (3.1 (2), 3.2); ms theo quy tắc đăng ký, không chọn bản |
 | R4 | Xung đột với U-R3/U-P1 (`paint.rs`, `painter.rs` là tệp nóng, `changes/U-ARCH-HARDEN-design.md:198`) | U-R3 chưa có mã; P2 giữ nguyên giao diện `Painter` với `widgets` (`rect`, `text`, `clip_group`, `set_clip`) |
 | R5 | Bộ đếm bị luồng khác làm lệch | bộ đếm `cfg(test)` là `thread_local!` như `TRACED`; tệp dò đếm theo luồng, chỉ trong guard, `--test-threads=1` |
 | R6 | Đếm khác nhau giữa Ubuntu và Windows (CI) | CI chỉ assert bộ đếm `cfg(test)`: đếm thao tác của mã macon-ui, không phụ thuộc bộ cấp phát hay hệ điều hành; số cấp phát thật, byte và `peak` chỉ đo bằng tệp dò trên home1 (Linux) |
-| R7 | Bộ đếm `cfg(test)` chỉ thấy chỗ đã gắn: bộ đệm mới không gắn đếm thì CI không thấy | tệp dò ở commit b2, b3 và b5 là nghiệm thu; M15–M17 chạy cả tệp dò (mục 5); câu hỏi Q5 |
+| R7 | Bộ đếm `cfg(test)` chỉ thấy chỗ đã gắn: bộ đệm mới không gắn đếm thì CI không thấy | tệp dò ở commit b2, b3 và b5 là nghiệm thu; M15–M18 chạy cả tệp dò (mục 5); câu hỏi Q5 |
 
 ### 7.2 Câu hỏi (kèm khuyến nghị)
 
@@ -472,7 +489,7 @@ PR b1–b3 và b4 merge theo bằng chứng tất định (bộ đếm 3.1 (1), 
 
 - **Codex `main` nếu còn credit, không thì Claude (Phước)** (Codex `ta` đang hết credit; nhỏ, rõ, có oracle sẵn): PR b1–b3 (bộ đếm và
   test đỏ theo đặc tả 3.1 và 5, bản chép, mô hình ngẫu nhiên theo danh sách ô; mã theo luật 2.1 từng dòng), soạn `mutate.py` của b4 từ
-  danh sách M1–M17. Nếu Claude làm PR b1–b3 thì review chéo do một phiên Claude khác hay Codex khi có credit.
+  danh sách M1–M18. Nếu Claude làm PR b1–b3 thì review chéo do một phiên Claude khác hay Codex khi có credit.
 - **Claude** (đo nhiều vòng, phán đoán): b0 (kit có kiểm dữ liệu, dò lỗi trang, phân xử H1–H3, cổng dừng), chạy và đọc đột biến b4, b5
   (hai lượt ABBA một mình, kết luận theo quy tắc), chạy tệp dò ở commit b2, b3; review chéo mỗi PR của Codex.
 
