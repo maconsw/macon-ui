@@ -889,6 +889,8 @@ qua cách viết không có chữ `changes` (ví dụ biến môi trường hay 
 
 ## 14. Kết quả b4 (đột biến)
 
+(Số của mục này đo trên cây trước PR #63. Kết quả trên mã hiện tại: mục 17.)
+
 Công cụ `changes/U-ALLOC/mutate.py` (commit `f0437e8`, tự kiểm `test_mutate.py`: 34 test, OK trên home1; Windows bỏ qua 3) áp từng
 đột biến M1–M18 của mục 5 lên **bản sao** của cây (repo không bị sửa), biên dịch (`--no-run`) rồi chạy bộ test; M15–M18 chạy thêm tệp
 dò 3.1 (2) qua `run.py prepare/probe` trên bản sao tạm của `git archive` (ngoại lệ `unsafe` của tệp dò chỉ ở đó). Bốn kết luận như
@@ -1066,3 +1068,45 @@ từ mã, chưa đo lại.
 | C4, C5 | sinh con, hay sinh lá, không xét ngân sách | – | BẮT |
 | C6 | giữ lỗi hoãn cuối (M6) | – | BẮT |
 | C7 | trạng thái đếm giữ một `Vec` | – | không biên dịch (E0204) |
+
+## 17. Chạy lại đột biến sau PR #63 (nhánh b4)
+
+PR #63 đổi `painter.rs`, `paint.rs`, `paint/alloc_oracle.rs` sau lượt của mục 14, nên M1–M18 được chạy lại trên cây đã gộp `main`
+(`93e1995`). Cây đo: commit `26f2a08`, engine `2518887`. Không đo ms (b5 vẫn chưa làm).
+
+**Sửa kit (chỉ `mutate.py`).** Ba đoạn cần thay không còn khớp: M5 và M6 (`get_or_insert` nay là `get_or_insert_with`), M16
+(nhánh `Ok(group)` của `close_run` nay là một khối). Đoạn cũ được viết lại theo mã mới, ý của đột biến giữ nguyên. 15 đột biến còn
+lại không đổi. `mutate.py --check`: 18/18 đoạn khớp đúng một chỗ. Băm kit nay là
+`6e192faf50af916cf79166891e7bd2bc8842e2fdd2217b06fc4756fa3a3150dd`.
+
+**Lệnh** (home1, `remote-check.sh`, thư mục tạm ngoài repo; bản sao là `git archive 26f2a08`, `head.tar` tạo bằng
+`probe.sh archive`): `python3 -m unittest discover -s changes/U-ALLOC -p "test_*.py"` (110 test, OK), rồi `mutate.py tests` và
+`mutate.py probe` như mục 14. Log: `changes/U-ALLOC/b4/tests-m1-m18-after-63.txt`, `probe-m15-m18-after-63.txt` (rút gọn).
+
+**Bộ test (CI).** Bản gốc xanh; 17/18 `BỊ BẮT`, M15 `SỐNG` đúng kế hoạch; 0 `KHÔNG BIÊN DỊCH`, 0 `LỖI HẠ TẦNG`. Mười hai đột biến
+có đúng tập test đỏ như mục 14; sáu đột biến khác ở tập test:
+
+| # | Số test đỏ: mục 14 → nay | Khác |
+|---|---|---|
+| M5 | 5 → 6 | thêm `only_a_lost_canvas_counts_as_retired` |
+| M7 | 34 → 33 | bớt `a_deferred_error_still_retains_canvas_lives` |
+| M10 | 47 → 48 | thêm `only_a_lost_canvas_counts_as_retired` |
+| M14 | 2 → 3 | thêm `only_a_lost_canvas_counts_as_retired` |
+| M16 | 2 → 3 | thêm `flat_paint_keeps_every_text_in_place` |
+| M18 | 2 → 2 | `flat_paint_copies_no_text` nay là `flat_paint_keeps_every_text_in_place` |
+
+M7 bớt một test: suy từ mục 16 (hai test lỗi có thêm nhãn đóng nhóm lỗi trước canvas, nên test đó không còn dựa vào `finish` để đóng
+nhóm), chưa kiểm riêng. M7 vẫn bị 33 test khác bắt.
+
+**Tệp dò (M15–M18).** Lượt đầu chạy nối sau bộ test dừng ở `tải không xuống dưới 1,0 sau 30 phút` trước khi đo: `LỖI HẠ TẦNG`,
+không tính. Lượt chạy lại riêng tệp dò, cùng cây, thoát 0:
+
+| Nhãn | `alloc` | `realloc` | `peak` (trung vị) | Khoá vượt (số khung) | Kết luận |
+|---|---:|---:|---:|---|---|
+| B (gốc) | 10.001 | 12 | 1.929.050 | không | đạt b3 |
+| M15 | 15.001 | 12 | 1.929.060 | `alloc` (100/100) | BỊ BẮT |
+| M16 | 10.002 | 24 | 3.763.897 | `alloc`, `realloc`, `peak` (100/100) | BỊ BẮT |
+| M17 | 10.001 | 25 | 2.322.105 | `realloc`, `peak` (100/100) | BỊ BẮT |
+| M18 | 20.000 | 12 | 1.929.060 | `alloc` (100/100) | BỊ BẮT |
+
+Các số bằng bảng 14.2. Tổng: 18/18 đột biến bị bắt trên mã hiện tại.
