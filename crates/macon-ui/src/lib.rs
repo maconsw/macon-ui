@@ -23,6 +23,8 @@ mod retained;
 mod retained_model;
 pub mod runtime;
 pub mod shortcuts;
+#[cfg(test)]
+mod split_model;
 pub mod styles;
 pub mod testing;
 pub mod text_edit;

@@ -1,0 +1,19 @@
+rect 0.00,0.00 560.00x160.00 fill=#121212FF r=0.00 border=none
+clip 0.00,0.00 160.00x160.00
+  rect 0.00,0.00 160.00x160.00 fill=#2A2A2AFF r=0.00 border=none
+  text 8.00,8.00 "Thư mục" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+  rect 8.00,26.00 38.00x32.00 fill=#2A2A2AFF r=4.00 border=1.00/#7A7A7AFF
+  text 20.00,33.00 "Mở" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 164.00,0.00 1.00x160.00 fill=#7A7A7AFF r=0.00 border=none
+clip 168.00,0.00 244.00x160.00
+  rect 168.00,0.00 244.00x160.00 fill=#1E1E1EFF r=0.00 border=none
+  text 176.00,8.00 "Tệp" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+  rect 176.00,26.00 38.00x32.00 fill=#2A2A2AFF r=4.00 border=1.00/#7A7A7AFF
+  text 188.00,33.00 "Mở" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 412.00,0.00 8.00x160.00 fill=#E8E8E80A r=0.00 border=none
+rect 415.00,0.00 2.00x160.00 fill=#8AB4F8FF r=0.00 border=none
+clip 420.00,0.00 140.00x160.00
+  rect 420.00,0.00 140.00x160.00 fill=#2A2A2AFF r=0.00 border=none
+  text 428.00,8.00 "Chi tiết" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+  rect 428.00,26.00 38.00x32.00 fill=#2A2A2AFF r=4.00 border=1.00/#7A7A7AFF
+  text 440.00,33.00 "Mở" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
