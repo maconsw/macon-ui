@@ -1,12 +1,16 @@
 //! [`audit_targets`]: kiểm vùng bấm tối thiểu (WCAG 2.5.8) của các widget nhận click hoặc focus.
 
 use crate::app::UiApp;
+use crate::components::kinds::split::SplitAxis;
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::id::WidgetId;
 use crate::runtime::Ui;
 
 /// Sai số khi so kích thước (layout snap vào pixel vật lý nên 24 dp có thể lệch cỡ 1e-5).
 const EPSILON: f32 = 1e-3;
+
+/// Bề dày tối thiểu của vạch `split_pane`, dp (ngoại lệ ghi ở [`audit_targets`]).
+const SPLITTER_THICKNESS: f32 = 8.0;
 
 /// Experimental: Một widget có vùng bấm nhỏ hơn mức tối thiểu.
 #[derive(Debug, Clone, PartialEq)]
@@ -33,6 +37,11 @@ pub struct TargetIssue {
 /// 4 x 40. Hệ quả: kết quả phụ thuộc vị trí cuộn lúc kiểm, nên kiểm ở đúng vị trí cuộn muốn bảo đảm. Không xét phạm vi
 /// modal hay widget khác che lên (như [`TargetIssue::region`]); lọc theo phạm vi là việc của `interactive_ids`.
 ///
+/// **Ngoại lệ của dự án cho vạch của `split_pane`** ([`crate::widgets::split`]): dọc bề dày của vạch chỉ đòi 8 dp (hằng số, không
+/// theo token `splitter_size`; `min` nhỏ hơn 8 thì đòi `min`), dọc chiều dài vẫn đòi `min`. Vạch mặc định vì vậy qua phép kiểm
+/// này nhưng **không** đạt 2.5.8; muốn đạt thì app nâng `Theme::controls.splitter_size` lên 24. Thay cho kéo có phím, nhưng thao
+/// tác chuột không cần kéo (2.5.7) là việc của app.
+///
 /// Trả các widget vi phạm theo thứ tự đầu vào; id không có trong khung bị báo với kích thước `0 x 0`, widget có vùng
 /// rỗng với một chiều bằng 0 (`Harness::interactive_ids` đã bỏ widget có vùng rỗng vì chúng không bấm được). Lấy danh
 /// sách `interactive` bằng `Harness::interactive_ids`, `app` bằng `Harness::ui_app`.
@@ -40,12 +49,19 @@ pub fn audit_targets<A: Ui>(app: &UiApp<A>, interactive: &[WidgetId], min: f32) 
 where
     A::Msg: Clone + 'static,
 {
-    audit(|id| app.effective_hit_rect(id), interactive, min)
+    audit(
+        |id| app.effective_hit_rect(id),
+        |id| app.splitter_axis(id),
+        interactive,
+        min,
+    )
 }
 
-/// Phần thuần của [`audit_targets`]: `region` trả vùng hit-test của một id (`None`: không có trong khung).
+/// Phần thuần của [`audit_targets`]: `region` trả vùng hit-test của một id (`None`: không có trong khung), `splitter` trả trục nếu
+/// id là vạch của `split_pane`.
 fn audit(
     region: impl Fn(&WidgetId) -> Option<Rect>,
+    splitter: impl Fn(&WidgetId) -> Option<SplitAxis>,
     interactive: &[WidgetId],
     min: f32,
 ) -> Vec<TargetIssue> {
@@ -55,11 +71,17 @@ fn audit(
             let region =
                 region(id).unwrap_or_else(|| Rect::new(Point::new(0.0, 0.0), Size::new(0.0, 0.0)));
             let size = region.size;
+            let thin = min.min(SPLITTER_THICKNESS);
+            let (width, height) = match splitter(id) {
+                Some(SplitAxis::Row) => (thin, min),
+                Some(SplitAxis::Column) => (min, thin),
+                None => (min, min),
+            };
             // Kích thước không hữu hạn (NaN làm mọi phép so sánh `false`) cũng là vi phạm.
             let big_enough = size.width.is_finite()
                 && size.height.is_finite()
-                && size.width + EPSILON >= min
-                && size.height + EPSILON >= min;
+                && size.width + EPSILON >= width
+                && size.height + EPSILON >= height;
             let too_small = !big_enough;
             too_small.then(|| TargetIssue {
                 id: id.clone(),
@@ -93,7 +115,7 @@ mod tests {
                 .find(|(i, _)| *i == id)
                 .map(|(_, &(_, w, h))| Rect::new(Point::new(0.0, 0.0), Size::new(w, h)))
         };
-        let bad: Vec<_> = audit(region, &ids, 24.0)
+        let bad: Vec<_> = audit(region, |_| None, &ids, 24.0)
             .into_iter()
             .map(|issue| issue.id)
             .collect();
@@ -103,7 +125,7 @@ mod tests {
     #[test]
     fn an_unknown_id_is_reported_as_zero_by_zero_at_the_origin() {
         let ghost = WidgetId::from_keys(["ghost"]);
-        let issues = audit(|_| None, std::slice::from_ref(&ghost), 24.0);
+        let issues = audit(|_| None, |_| None, std::slice::from_ref(&ghost), 24.0);
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].id, ghost);
         assert_eq!(

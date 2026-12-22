@@ -1290,6 +1290,23 @@ impl UiRuntime {
         }
     }
 
+    /// Đặt cỡ tạm của các ô (`WidgetState::split_sizes`) của `split_pane` `id`: setter duy nhất của nó (H5); `true` nếu có
+    /// đổi, và khi đó khung kế tiếp phải layout lại. Id không có trong runtime: không làm gì.
+    pub(crate) fn set_split_sizes(
+        &mut self,
+        id: &WidgetId,
+        sizes: Option<std::sync::Arc<[f32]>>,
+    ) -> bool {
+        match self.node_mut(id) {
+            Some(entry) if entry.state.split_sizes != sizes => {
+                entry.state.split_sizes = sizes;
+                self.relayout = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Đặt hàng hoạt động (`WidgetState::active_item`) của danh sách `id`; `true` nếu có đổi (cho bit `PAINT`: vòng focus
     /// của hàng). Không cần layout lại: hình học không phụ thuộc nó. Chỉ có hiệu lực với widget có trong runtime.
     pub(crate) fn set_active_item(&mut self, id: &WidgetId, active: Option<Key>) -> bool {
@@ -1852,7 +1869,7 @@ mod runtime_tests {
         use crate::text_edit::TextEditState;
         use crate::widgets::text_area::AreaCaret;
         type Write = fn(&mut UiRuntime, &WidgetId);
-        let writes: [(&str, Write); 10] = [
+        let writes: [(&str, Write); 11] = [
             ("state_mut", |rt, id| {
                 rt.state_mut(id).expect("có state").pressed = true;
             }),
@@ -1882,6 +1899,9 @@ mod runtime_tests {
             }),
             ("set_area_caret", |rt, id| {
                 assert!(rt.set_area_caret(id, AreaCaret::default().with_revealed_for_test()));
+            }),
+            ("set_split_sizes", |rt, id| {
+                assert!(rt.set_split_sizes(id, Some([1.0, 2.0].into())));
             }),
         ];
         let id = pos(0);
