@@ -389,7 +389,7 @@ impl<Msg: Clone> RowSource<Msg> for VirtualRows<'_, Msg> {
         let row = self.list.row.call(at);
         let header = match &row {
             VirtualRow::Item { header, .. } => *header,
-            VirtualRow::Header(_) => None,
+            VirtualRow::Header(_) | VirtualRow::Cells(_) => None,
         };
         let entry: ListEntry<Msg> = row.into_entry();
         let mut facts = EntryFacts::from(&entry);

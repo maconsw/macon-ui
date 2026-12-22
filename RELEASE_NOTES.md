@@ -16,6 +16,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
   - A `Modal` that covers the window also covers the title bar.
 - `UiHost::window_command`, with a default that does nothing: existing hosts still compile.
 - The example `custom_header`: `cargo run -p macon-ui --example custom_header`.
+- **Multi-cell rows** (`widgets::table::{TableCell, TableRow}`, experimental): a `VirtualList` row closure can return `VirtualRow::Cells`. There is no `Table` widget yet, so only the first cell of such a row is drawn.
 
 ### Changed
 
