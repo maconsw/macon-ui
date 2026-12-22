@@ -1004,6 +1004,7 @@ fn platform_event_variants_clone_and_compare() {
         },
         PlatformEvent::ModifiersChanged(Modifiers::default()),
         PlatformEvent::FocusChanged(true),
+        PlatformEvent::MaximizedChanged(true),
         PlatformEvent::Woken,
         PlatformEvent::Frame(FrameOutcome::Success { presented: true }),
     ];

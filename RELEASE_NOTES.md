@@ -15,3 +15,10 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 
 - `testing::audit_targets` accepts a splitter that is 8 dp thick, whatever `min` is; along its length it still requires `min`. This is an exception of this project, not a claim of WCAG 2.5.8 conformance.
 - A canvas gets `CanvasEvent::Resized` after every new layout, not only after `view` ran again, and no longer gets it when its size in physical pixels and the scale factor are unchanged.
+- macon-engine is now at `fa40e3e`. What an application can see (from the engine's notes; none of it was checked on a real window here):
+  - The window stays hidden until the first frame, so it no longer opens white. The first `RedrawRequested` comes before the first `FocusChanged`.
+  - While the window is minimized or covered, redraw requests are held and become one `RedrawRequested` when it shows again. Use `Timer` or `Woken` for background work.
+  - On Windows, timers keep running while the user drags or resizes the window. They still stop while a system menu opened by `WindowCommand::show_menu` is open.
+  - Windows larger than 8192 pixels are drawn, up to the limit of the GPU and the resource budget.
+  - Rectangles with an empty side draw nothing; they used to leave a faint line at fractional scales.
+  - `engine::display_list::ClipShape` is no longer `Copy`: add `.clone()` where it was copied.
