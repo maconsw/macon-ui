@@ -376,7 +376,8 @@ impl<'a> Painter<'a> {
         match ClipGroup::new(ClipShape::Rect(clip), content) {
             Ok(group) => self.out.push_clip(group),
             Err(e) => {
-                self.deferred.get_or_insert(PaintError::Clip(e.to_string()));
+                self.deferred
+                    .get_or_insert_with(|| PaintError::Clip(e.to_string()));
             }
         }
     }

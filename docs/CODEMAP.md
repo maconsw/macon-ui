@@ -598,7 +598,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - fn: `corner_radius` L203, `focus_ring_box` L164, `focus_ring_width` L154, `has_area` L177, `non_negative` L198, `overlaps` L190, `scale_alpha` L211, `visible` L149
   - mod: `counts` L73 (test-only)
 - Phương thức (`impl Type`):
-  - `Painter` (`src/painter.rs:266`): `new` L267, `traced` L288 (test-only), `set_owner` L298 (test-only), `set_owner` L303, `set_clip` L306, `snap` L311, `rect` L316, `text` L321, `clip_group` L327, `surface_color` L385, `border_of` L403, `text_color` L413, `backdrop_over` L419, `text_color_over` L425, `on_color_over` L435, `fade` L447, `finish` L455
+  - `Painter` (`src/painter.rs:266`): `new` L267, `traced` L288 (test-only), `set_owner` L298 (test-only), `set_owner` L303, `set_clip` L306, `snap` L311, `rect` L316, `text` L321, `clip_group` L327, `surface_color` L386, `border_of` L404, `text_color` L414, `backdrop_over` L420, `text_color_over` L426, `on_color_over` L436, `fade` L448, `finish` L456
 - `impl Trait for Type`:
   - `fmt::Display for PaintError` (`src/painter.rs:31`): `fmt`
   - `std::error::Error for PaintError` (`src/painter.rs:45`): (không có `fn`)
