@@ -1376,6 +1376,73 @@ fn offscreen_renders_text_with_a_text_system() {
     assert!(lit > 0, "chữ trắng phải làm sáng ít nhất một pixel");
 }
 
+/// Bảo vệ (GPU, font thật): nhãn `wrap` rộng vừa chữ (`Hug`) vẽ ra đúng ảnh của nhãn không xuống dòng ở scale
+/// lẻ. `max_width` lúc này bằng đúng số `measure` trả về, nên engine không được làm rớt từ cuối (engine#234,
+/// macon-ui#68).
+#[test]
+fn offscreen_wrap_label_that_hugs_its_text_stays_on_one_line() {
+    use macon_ui::components::Element;
+    use macon_ui::layouts::{LayoutInput, layout};
+    use macon_ui::paint::{PaintInput, paint};
+    use macon_ui::runtime::UiRuntime;
+    use macon_ui::themes::Theme;
+
+    let Some(mut text) = system_text_or_skip() else {
+        return;
+    };
+    let Some(mut renderer) = renderer_or_skip() else {
+        return;
+    };
+    let viewport = Size::new(640.0, 80.0);
+    let mut wrapped_lines = Vec::new();
+    for words in [
+        "Lưu thay đổi",
+        "Save changes",
+        "Huỷ bỏ",
+        "Mở tệp gần đây",
+        "Cài đặt nâng cao",
+        "Open recent file",
+        "Đăng nhập bằng tài khoản khác",
+        "The quick brown fox jumps over the lazy dog",
+    ] {
+        // Cỡ lẻ: font 2048 đơn vị/em ở cỡ nguyên cộng dồn gần như không sai số `f32`, không lộ lỗi.
+        for size in [11.3, 12.0, 12.7, 13.3, 14.0, 14.9, 16.1, 18.7] {
+            let mut theme = Theme::light();
+            theme.typography.body = size;
+            for scale in [1.25, 1.5, 1.75] {
+                let mut image_of = |wrap: bool| {
+                    let root: Element<()> = Element::column(vec![Element::label(words).wrap(wrap)]);
+                    let mut runtime = UiRuntime::new();
+                    runtime.reconcile(&root).expect("reconcile");
+                    let tree = layout(
+                        &root,
+                        &LayoutInput::new(viewport, scale, &theme),
+                        &mut text,
+                        &runtime,
+                    )
+                    .expect("layout");
+                    let list = paint(&root, &tree, &runtime, &PaintInput::new(&theme, scale))
+                        .expect("paint");
+                    renderer
+                        .render(&list, viewport, scale, Color::WHITE, Some(&mut text))
+                        .expect("vẽ được chữ")
+                };
+                let single = image_of(false);
+                // Ảnh trắng trơn thì phép so bên dưới không nói gì.
+                assert!(single.rgba.iter().any(|&c| c != 255), "không vẽ được chữ");
+                if image_of(true) != single {
+                    wrapped_lines.push((words, size, scale));
+                }
+            }
+        }
+    }
+    assert!(
+        wrapped_lines.is_empty(),
+        "{} ca: {wrapped_lines:?}",
+        wrapped_lines.len()
+    );
+}
+
 /// Bảo vệ (GPU): các đường lỗi của `render` là `Error` có kiểu, không panic: có chữ mà không có
 /// `TextSystem` (`Font`), kích thước 0/NaN/quá lớn (`InvalidSize`), vượt ngân sách (`Budget`); sau
 /// khi đặt lại ngân sách thì vẽ lại được.
