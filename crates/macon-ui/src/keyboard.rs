@@ -263,6 +263,11 @@ impl Keyboard {
         route.dest
     }
 
+    /// `TextInput` kế tiếp là chữ của lần nhấn vừa rồi (không phải văn bản độc lập).
+    pub fn has_text(&self) -> bool {
+        self.text.is_some()
+    }
+
     /// `TextInput`: lấy ô văn bản ra. `Some(đích)` nếu đó là chữ của lần nhấn vừa rồi; `None` nếu là văn bản
     /// độc lập (theo focus).
     pub fn take_text(&mut self) -> Option<KeyDest> {

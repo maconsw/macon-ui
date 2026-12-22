@@ -497,6 +497,8 @@ pub struct UiRuntime {
     relayout: bool,
     /// Phần theo đời của các danh sách ảo đang sống (hàng nào có node, chỉ số hàng hoạt động). Mục chết cùng đời node.
     virtuals: std::collections::HashMap<WidgetId, VirtualState>,
+    /// Chữ mà IME đang soạn dở lúc ô mất focus hay bị gỡ, theo thứ tự, chờ `UiApp` chốt ([`Self::take_interrupted`]).
+    interrupted: Vec<(crate::widget_state::canvas::Life, String)>,
     /// Số lời gọi closure của các danh sách ảo chưa được đọc vào bộ đếm của một khung.
     virtual_calls: VirtualCalls,
 }
@@ -573,6 +575,8 @@ impl UiRuntime {
         let mut report = ReconcileReport::default();
         let widgets = tree.widgets();
         let before_len = self.order.len();
+        // Chỉ ô đang focus có thể đang soạn; đọc trước khi nút bị gỡ hay đặt lại.
+        let composing = self.focus.as_ref().and_then(|id| self.composition_of(id));
         // Phần tử cũ và mới theo thứ tự duyệt trước, đi song song với lượt (3), chỉ khi có cây cũ để so
         // (`reconcile` công khai không có). Đường layout lại do cuộn không đi qua `apply`, trừ (từ U-VIRTUAL-LIST) khung
         // cuộn phải vật chất hoá hàng mới của danh sách ảo: khung đó `apply` với cây đã áp lần trước làm cây cũ.
@@ -701,6 +705,7 @@ impl UiRuntime {
         }
         if self.focus.as_ref().is_some_and(|f| gone.contains(f)) {
             report.focus_cleared = self.focus.take();
+            self.interrupted.extend(composing);
         }
         report
     }
@@ -1062,6 +1067,24 @@ impl UiRuntime {
         &mut self.capture
     }
 
+    /// Chữ IME đang soạn ở ô nhập `id`, nếu có.
+    pub(crate) fn composing_text(&self, id: &WidgetId) -> Option<String> {
+        let edit = self.state(id)?.edit.as_ref()?;
+        edit.preedit().map(|p| p.text.clone())
+    }
+
+    /// Đời của ô `id` cùng chữ IME đang soạn ở nó.
+    fn composition_of(&self, id: &WidgetId) -> Option<(crate::widget_state::canvas::Life, String)> {
+        self.life(id).zip(self.composing_text(id))
+    }
+
+    /// Lấy phiên soạn bị ngắt sớm nhất chưa xử lý: ô (theo đời) và chữ dở của nó.
+    pub(crate) fn take_interrupted(
+        &mut self,
+    ) -> Option<(crate::widget_state::canvas::Life, String)> {
+        (!self.interrupted.is_empty()).then(|| self.interrupted.remove(0))
+    }
+
     /// Đời hiện tại của widget `id` (id và thế hệ), nếu runtime đang theo dõi nó.
     pub(crate) fn life(&self, id: &WidgetId) -> Option<crate::widget_state::canvas::Life> {
         self.generation(id)
@@ -1105,28 +1128,27 @@ impl UiRuntime {
     /// Đặt widget focus (cập nhật `WidgetState::focused`); `true` nếu có đổi. Id không có trong runtime bị
     /// coi như `None`.
     ///
-    /// Setter **duy nhất** của focus, nên cũng là chỗ duy nhất huỷ preedit của ô nhập văn bản vừa mất focus (U8b r4):
-    /// huỷ **ngay lúc** focus rời ô, không đợi cuối lô thông điệp, nên rời ô rồi quay lại cùng ô trong một lô (hai
-    /// `on_message` gọi `UiCx::blur` rồi `UiCx::focus`) vẫn huỷ preedit.
+    /// Setter **duy nhất** của focus, nên cũng là chỗ duy nhất gỡ preedit của ô nhập văn bản vừa mất focus (U8b r4):
+    /// gỡ **ngay lúc** focus rời ô, không đợi cuối lô thông điệp, nên rời ô rồi quay lại cùng ô trong một lô (hai
+    /// `on_message` gọi `UiCx::blur` rồi `UiCx::focus`) cũng vậy. Chữ dở không mất: nó chờ ở
+    /// [`Self::take_interrupted`] để `UiApp` chốt vào đúng ô đó (ui#66).
     pub(crate) fn set_focus(&mut self, id: Option<WidgetId>) -> bool {
         let id = id.filter(|i| self.index.contains_key(i));
         if self.focus == id {
             return false;
         }
-        if let Some(old) = self.focus.take()
-            && let Some(entry) = self.node_mut(&old)
-        {
-            entry.state.focused = false;
-            let composing = entry
-                .state
-                .edit
-                .as_ref()
-                .and_then(|e| e.preedit())
-                .is_some();
-            if composing && let Some(mut edit) = entry.state.edit.clone() {
-                edit.apply(crate::text_edit::EditCommand::ClearPreedit);
-                self.set_edit(&old, Some(edit));
+        if let Some(old) = self.focus.take() {
+            let composing = self.composition_of(&old);
+            if let Some(entry) = self.node_mut(&old) {
+                entry.state.focused = false;
+                if composing.is_some()
+                    && let Some(mut edit) = entry.state.edit.clone()
+                {
+                    edit.apply(crate::text_edit::EditCommand::ClearPreedit);
+                    self.set_edit(&old, Some(edit));
+                }
             }
+            self.interrupted.extend(composing);
         }
         if let Some(new) = &id
             && let Some(entry) = self.node_mut(new)

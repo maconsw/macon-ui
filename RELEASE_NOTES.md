@@ -10,6 +10,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - A splitter is a Tab stop: the arrow keys move it by 16 dp, Home and End move it to the ends. `splitter_key` gives the key to focus it with `UiCx::focus`.
 - `Theme::controls.splitter_size` (8 dp).
 - The example `split`: `cargo run -p macon-ui --example split`.
+- `UiHost::set_ime_allowed`, with a default that does nothing. `UiApp` uses it to end an interrupted IME composition.
 - **Title bar drawn by the application** (experimental): open the window with `WindowConfig::with_frame(WindowFrame::Custom)` and call `UiCx::window_command(WindowCommand)` to drag, minimize, maximize or restore the window, or to open the system menu. The command runs after the current event, and the last call in one event wins. `PlatformEvent::MaximizedChanged(bool)` reaches `Ui::on_platform_event`. There is no ready-made title bar widget yet. Not checked on a real window.
   - `UiCx::exit` does not send `CloseRequested`. A close button that calls it directly skips the application's "unsaved changes" question: let the button and `CloseRequested` call the same function.
   - On Windows and Linux the engine keeps a 4 dp strip along the window edges for resizing. Leave a margin of at least 4 dp beside a `ScrollView` at the right edge, or its scroll bar is partly covered.
@@ -25,6 +26,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 
 - `testing::audit_targets` accepts a splitter that is 8 dp thick, whatever `min` is; along its length it still requires `min`. This is an exception of this project, not a claim of WCAG 2.5.8 conformance.
 - A canvas gets `CanvasEvent::Resized` after every new layout, not only after `view` ran again, and no longer gets it when its size in physical pixels and the scale factor are unchanged.
+- A text field that loses focus while an IME is composing commits the unfinished text to itself instead of cancelling it, and so does pressing inside the composing field. If application code ran since the last `view`, the text waits for the rebuild and is inserted into the new value. Only simulated events were tested, not a real IME.
 - macon-engine is now at `fa40e3e`. What an application can see (from the engine's notes; none of it was checked on a real window here):
   - The window stays hidden until the first frame, so it no longer opens white. The first `RedrawRequested` comes before the first `FocusChanged`.
   - While the window is minimized or covered, redraw requests are held and become one `RedrawRequested` when it shows again. Use `Timer` or `Woken` for background work.
@@ -32,3 +34,8 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
   - Windows larger than 8192 pixels are drawn, up to the limit of the GPU and the resource budget.
   - Rectangles with an empty side draw nothing; they used to leave a faint line at fractional scales.
   - `engine::display_list::ClipShape` is no longer `Copy`: add `.clone()` where it was copied.
+
+### Fixed
+
+- `TextArea` keeps the tabs of its value and shows them.
+- `TextArea` no longer cuts a value from the application that is longer than `max_bytes`; the limit only stops typing, pasting and IME commits from making the text longer.

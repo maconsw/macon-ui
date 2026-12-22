@@ -232,6 +232,13 @@ impl Model {
         }
     }
 
+    /// Ô mất focus: chữ đang soạn được chốt vào nó.
+    fn interrupt(&mut self) {
+        if let Some((gs, _)) = self.preedit.take() {
+            self.insert(&gs);
+        }
+    }
+
     fn delete(&mut self, forward: bool) {
         self.preedit = None;
         let (s, e) = self.sel();
@@ -340,6 +347,7 @@ fn step(rng: &mut SplitMix64, h: &mut Harness<App>, m: &mut Model) -> String {
         }
         2 if room => {
             let gs = [rng.token(), rng.token()];
+            h.send(PlatformEvent::ImeEnabled);
             h.type_text(&gs.concat());
             if m.live() {
                 m.insert(&gs);
@@ -352,6 +360,8 @@ fn step(rng: &mut SplitMix64, h: &mut Harness<App>, m: &mut Model) -> String {
             let cursor = (rng.below(2) == 0).then(|| rng.below(n + 1));
             let text = gs.concat();
             let byte = cursor.map(|c| gs[..c].concat().len());
+            // Phiên soạn mới luôn mở bằng `ImeEnabled` (winit trên Windows).
+            h.send(PlatformEvent::ImeEnabled);
             h.ime_preedit(&text, byte.map(|b| (b, b)));
             if m.live() {
                 m.preedit = Some((gs.clone(), cursor));
@@ -427,7 +437,7 @@ fn step(rng: &mut SplitMix64, h: &mut Harness<App>, m: &mut Model) -> String {
             let now = h.focused() == Some(name());
             assert_ne!(now, m.focused, "Tab/Shift+Tab đổi focus giữa ô và nút");
             if !now {
-                m.preedit = None;
+                m.interrupt();
             }
             m.focused = now;
             format!("focus -> {now}")
@@ -437,7 +447,7 @@ fn step(rng: &mut SplitMix64, h: &mut Harness<App>, m: &mut Model) -> String {
             m.modal = true;
             let still = h.focused() == Some(name());
             if m.focused && !still {
-                m.preedit = None;
+                m.interrupt();
             }
             m.focused = still;
             "open modal".to_owned()
@@ -448,7 +458,7 @@ fn step(rng: &mut SplitMix64, h: &mut Harness<App>, m: &mut Model) -> String {
             m.modal = false;
             let now = h.focused() == Some(name());
             if m.focused && !now {
-                m.preedit = None;
+                m.interrupt();
             }
             m.focused = now;
             "close modal".to_owned()
