@@ -16,7 +16,7 @@ use macon_ui::engine::platform::{PlatformEvent, RedrawMode};
 use macon_ui::engine::scheduler::{Proxy, TimerId};
 use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
-use macon_ui::layouts::{FixedAdvanceMeasure, TextMeasure};
+use macon_ui::layouts::{FixedAdvanceMeasure, Length, TextMeasure};
 use macon_ui::runtime::{EventFlow, Ui};
 use macon_ui::testing::{FakeHost, Harness};
 use macon_ui::themes::Theme;
@@ -543,6 +543,56 @@ fn zero_and_invalid_viewports_do_not_panic() {
     });
     assert!(h.ui_app().last_error().is_none());
     assert_eq!(h.draw_count(), draws + 2);
+}
+
+/// Issue #65: khi cửa sổ thu nhỏ, app vẫn thấy `Resized` 0x0 và `UiCx::viewport` 0x0 (hợp đồng cũ), nhưng layout của khung
+/// giữ vùng nhìn khác rỗng gần nhất: hình học và vị trí cuộn còn nguyên khi mở lại.
+#[test]
+fn a_minimized_window_keeps_the_last_layout_while_the_app_sees_the_real_size() {
+    #[derive(Default)]
+    struct Rows {
+        viewports: Vec<(Size, Size)>,
+    }
+    impl Ui for Rows {
+        type Msg = ();
+        fn update(&mut self, _: ()) {}
+        fn view(&self) -> Element<()> {
+            let rows = (0..40).map(|i| {
+                Element::label(format!("dòng {i}"))
+                    .with_key(format!("r{i}"))
+                    .height(Length::Fixed(30.0))
+            });
+            Element::scroll_view(rows.collect::<Vec<_>>())
+                .with_key("sv")
+                .width(Length::Fill(1.0))
+                .height(Length::Fill(1.0))
+        }
+        fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+            if let PlatformEvent::Resized { size, .. } = event {
+                self.viewports.push((*size, cx.viewport()));
+            }
+            EventFlow::Continue
+        }
+    }
+    let zero = Size::new(0.0, 0.0);
+    let mut h = Harness::new(Rows::default(), VIEWPORT);
+    let top = h.layout().clone();
+    h.scroll_at(Point::new(5.0, 5.0), -2.0);
+    let scrolled = h.layout().clone();
+    assert_ne!(scrolled, top, "đã cuộn");
+    for size in [zero, VIEWPORT] {
+        let draws = h.draw_count();
+        h.send(PlatformEvent::Resized {
+            size,
+            scale_factor: 1.0,
+        });
+        assert_eq!(h.draw_count(), draws + 1, "vẫn đúng một khung");
+        assert_eq!(h.layout(), &scrolled, "{size:?}");
+    }
+    assert_eq!(
+        h.app().viewports,
+        [(VIEWPORT, VIEWPORT), (zero, zero), (VIEWPORT, VIEWPORT)]
+    );
 }
 
 #[test]
