@@ -17,6 +17,9 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - `UiHost::window_command`, with a default that does nothing: existing hosts still compile.
 - The example `custom_header`: `cargo run -p macon-ui --example custom_header`.
 - **Multi-cell rows** (`widgets::table::{TableCell, TableRow}`, experimental): a `VirtualList` row closure can return `VirtualRow::Cells`. There is no `Table` widget yet, so only the first cell of such a row is drawn.
+- **Multi-cell rows** (`widgets::table::{TableCell, TableRow}`, experimental): a `VirtualList` row closure can return `VirtualRow::Cells`. Outside a table only the first cell of such a row is drawn.
+- **`Table`** (`widgets::table::{Table, TableColumn, table_rows_id}`, experimental): a fixed header over a virtualised list of multi-cell rows, with columns resized by dragging the splitters of the header or with the arrow keys. Build it with `Element::table(Table::new(columns, rows, on_resize))`. The application keeps the column widths and gets all of them in one message on release; while dragging, header and rows move together and `view` does not run. `table_rows_id` gives the id to focus the rows. Not included yet: sorting, horizontal scrolling, right-aligned cells and widgets inside cells.
+- The example `table`: `cargo run -p macon-ui --example table`.
 
 ### Changed
 

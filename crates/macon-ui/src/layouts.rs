@@ -496,7 +496,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             mode: Mode::Horizontal,
             ..base
         },
-        ElementKind::Column => KindLayout {
+        ElementKind::Column | ElementKind::Table => KindLayout {
             mode: Mode::Vertical,
             ..base
         },
@@ -908,6 +908,7 @@ fn scroll_info(
 /// - `VirtualList`: cao `số hàng × chiều cao hàng` (cộng padding), không theo con; con thứ `k` là hàng `đầu dải + k` (dải hàng
 ///   đang có node nằm trong `runtime`), rộng bằng vùng nội dung và đặt ở `chỉ số × chiều cao hàng`. `gap`, `align` và
 ///   `justify` của danh sách không có tác dụng. `content_size` là cỡ của cả danh sách.
+/// - `Table`: xếp con như `Column`. Các hàng của danh sách ảo trong nó nhận mép cột từ các ô của tiêu đề.
 /// - `SplitPane`: ô và vạch xen kẽ dọc trục của nó; vạch dày `controls.splitter_size`, các ô chia phần còn lại theo cỡ khai
 ///   trong `Pane` (hợp đồng ở [`widgets::split`](crate::widgets::split)). Trên trục kia mọi con đầy vùng nội dung. Mỗi ô cắt
 ///   (`clip`) nội dung theo rect của nó. `width`, `height`, `min`, `max` của nội dung ô, và `gap`, `align`, `justify` của
@@ -967,6 +968,38 @@ pub(crate) fn check_layout_input(
         return Err(LayoutError::InvalidViewport(viewport));
     }
     Ok(CheckedLayoutInput(input))
+}
+
+/// Mép các cột cho hàng của danh sách ảo `list`: vùng nội dung của từng ô trong tiêu đề (con đầu, `split_pane` hàng ngang) của
+/// `table` tổ tiên gần nhất. Tiêu đề đứng trước thân trong thứ tự duyệt trước nên `nodes` đã có nó. `None` khi danh sách ngoài
+/// bảng, hoặc bảng dựng tay không đúng dạng đó.
+fn table_columns<Msg>(
+    flat: &[(&Element<Msg>, Option<usize>, u16)],
+    children: &[Vec<usize>],
+    nodes: &[LayoutNode],
+    list: usize,
+) -> Option<Arc<[ColumnSpan]>> {
+    let mut ancestors = std::iter::successors(flat[list].1, |&at| flat[at].1);
+    let table = ancestors.find(|&at| matches!(flat[at].0.kind(), ElementKind::Table))?;
+    let header = *children[table].first()?;
+    let ElementKind::SplitPane(spec) = flat[header].0.kind() else {
+        return None;
+    };
+    if spec.axis != SplitAxis::Row {
+        return None;
+    }
+    let cells = children[header].iter().step_by(2).take(spec.panes.len());
+    cells
+        .map(|&cell| {
+            // Chưa có node: danh sách nằm trong chính tiêu đề.
+            let content = nodes.get(cell)?.content;
+            let left = content.origin.x;
+            Some(ColumnSpan {
+                left,
+                right: left + content.size.width,
+            })
+        })
+        .collect()
 }
 
 /// Thân của [`layout`] trên cây đã gán id (dùng lại id của `tree`, không phân giải lại) và đầu vào đã kiểm: không có
@@ -1360,6 +1393,8 @@ pub(crate) fn layout_resolved<Msg>(
     // `ScrollView` tổ tiên và của chính `i`. Duyệt trước nên cha luôn có giá trị trước con.
     let mut child_shift = vec![0.0f32; n];
     let mut nodes: Vec<LayoutNode> = Vec::with_capacity(n);
+    // Mép cột của danh sách ảo vừa gặp: tính một lần, các hàng của nó dùng chung.
+    let mut columns: Option<(usize, Option<Arc<[ColumnSpan]>>)> = None;
     for i in 0..n {
         let it = &items[i];
         let (_, parent, depth) = flat[i];
@@ -1412,6 +1447,12 @@ pub(crate) fn layout_resolved<Msg>(
         } else {
             inherited
         };
+        let row_columns = list.and_then(|p| {
+            if columns.as_ref().is_none_or(|&(at, _)| at != p) {
+                columns = Some((p, table_columns(&flat, &children, &nodes, p)));
+            }
+            columns.as_ref().and_then(|(_, spans)| spans.clone())
+        });
         nodes.push(LayoutNode {
             id: ids[i].id.clone(),
             tag: ids[i].tag,
@@ -1428,7 +1469,7 @@ pub(crate) fn layout_resolved<Msg>(
                 .flatten(),
             parent,
             depth,
-            columns: None,
+            columns: row_columns,
         });
     }
     LayoutTree::from_nodes(nodes)
