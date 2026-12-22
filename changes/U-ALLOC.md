@@ -1072,36 +1072,41 @@ từ mã, chưa đo lại.
 ## 17. Chạy lại đột biến sau PR #63 (nhánh b4)
 
 PR #63 đổi `painter.rs`, `paint.rs`, `paint/alloc_oracle.rs` sau lượt của mục 14, nên M1–M18 được chạy lại trên cây đã gộp `main`
-(`93e1995`, rồi `b894ba1` khi `main` có thêm PR #69 và #70). Cây đo: commit `5272861`, engine `867aa8c`. Không đo ms (b5 vẫn chưa làm).
-Một lượt trước đó ở `26f2a08` (trước PR #69 và #70, engine `2518887`) cho cùng kết luận, cùng tập test đỏ và cùng số của tệp dò.
+(lần gộp cuối: `be14811`, tới PR #79, gồm split pane và bảng). Cây đo: commit `2db184d`, engine `53c18f1`. Không đo ms (b5 vẫn
+chưa làm). Hai lượt trước đó, ở `26f2a08` (engine `2518887`) và `5272861` (engine `867aa8c`), cho cùng kết luận và cùng số của
+tệp dò. PR #80 (engine `fa40e3e`, không đụng `paint.rs`, `painter.rs`, `label.rs`, oracle) vào `main` sau lượt đo, chưa gộp.
 
 **Sửa kit (chỉ `mutate.py`).** Ba đoạn cần thay không còn khớp: M5 và M6 (`get_or_insert` nay là `get_or_insert_with`), M16
 (nhánh `Ok(group)` của `close_run` nay là một khối). Đoạn cũ được viết lại theo mã mới, ý của đột biến giữ nguyên. 15 đột biến còn
 lại không đổi. `mutate.py --check`: 18/18 đoạn khớp đúng một chỗ. Băm kit nay là
 `6e192faf50af916cf79166891e7bd2bc8842e2fdd2217b06fc4756fa3a3150dd`.
 
-**Lệnh** (home1, `remote-check.sh`, thư mục tạm ngoài repo; bản sao là `git archive 5272861`, `head.tar` tạo bằng
+**Lệnh** (home1, `remote-check.sh`, thư mục tạm ngoài repo; bản sao là `git archive 2db184d`, `head.tar` tạo bằng
 `probe.sh archive`): `mutate.py tests` và `mutate.py probe` như mục 14. Log: `changes/U-ALLOC/b4/tests-m1-m18-after-63.txt`,
 `probe-m15-m18-after-63.txt` (rút gọn). Tự kiểm kit (`python3 -m unittest discover -s changes/U-ALLOC -p "test_*.py"`, 110 test,
 OK) chạy ở `26f2a08`; kit không đổi sau đó.
 
-**Bộ test (CI).** Bản gốc xanh; 17/18 `BỊ BẮT`, M15 `SỐNG` đúng kế hoạch; 0 `KHÔNG BIÊN DỊCH`, 0 `LỖI HẠ TẦNG`. Mười hai đột biến
-có đúng tập test đỏ như mục 14; sáu đột biến khác ở tập test:
+**Bộ test (CI).** Bản gốc xanh; 17/18 `BỊ BẮT`, M15 `SỐNG` đúng kế hoạch; 0 `KHÔNG BIÊN DỊCH`, 0 `LỖI HẠ TẦNG`. Mười đột biến
+có đúng tập test đỏ như mục 14; tám đột biến khác ở tập test (viết tắt: `table` =
+`the_invalidation_oracle_holds_on_a_table`, `cell` = `paint_draws_each_cell_inside_its_column`, `retired` =
+`only_a_lost_canvas_counts_as_retired`):
 
 | # | Số test đỏ: mục 14 → nay | Khác |
 |---|---|---|
-| M5 | 5 → 6 | thêm `only_a_lost_canvas_counts_as_retired` |
-| M7 | 34 → 33 | bớt `a_deferred_error_still_retains_canvas_lives` |
-| M10 | 47 → 48 | thêm `only_a_lost_canvas_counts_as_retired` |
-| M14 | 2 → 3 | thêm `only_a_lost_canvas_counts_as_retired` |
+| M1 | 17 → 19 | thêm `table`, `cell` |
+| M5 | 5 → 6 | thêm `retired` |
+| M7 | 34 → 35 | thêm `table`, `cell`; bớt `a_deferred_error_still_retains_canvas_lives` |
+| M9 | 9 → 10 | thêm `table` |
+| M10 | 47 → 49 | thêm `table`, `retired` |
+| M14 | 2 → 3 | thêm `retired` |
 | M16 | 2 → 3 | thêm `flat_paint_keeps_every_text_in_place` |
 | M18 | 2 → 2 | `flat_paint_copies_no_text` nay là `flat_paint_keeps_every_text_in_place` |
 
 M7 bớt một test: suy từ mục 16 (hai test lỗi có thêm nhãn đóng nhóm lỗi trước canvas, nên test đó không còn dựa vào `finish` để đóng
-nhóm), chưa kiểm riêng. M7 vẫn bị 33 test khác bắt.
+nhóm), chưa kiểm riêng.
 
-**Tệp dò (M15–M18).** Lượt chạy nối sau bộ test dừng ở `tải không xuống dưới 1,0 sau 30 phút` trước khi đo (cả ở `26f2a08`
-lẫn `5272861`): `LỖI HẠ TẦNG`, không tính. Lượt chạy lại riêng tệp dò, cùng cây, thoát 0:
+**Tệp dò (M15–M18).** Ở `26f2a08` và `5272861`, lượt tệp dò chạy nối sau bộ test dừng ở `tải không xuống dưới 1,0 sau 30 phút`
+trước khi đo (`LỖI HẠ TẦNG`, không tính) và phải chạy lại riêng. Ở `2db184d` chạy nối một lần là xong, thoát 0:
 
 | Nhãn | `alloc` | `realloc` | `peak` (trung vị) | Khoá vượt (số khung) | Kết luận |
 |---|---:|---:|---:|---|---|

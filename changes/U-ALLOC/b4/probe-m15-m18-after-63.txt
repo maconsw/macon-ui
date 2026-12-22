@@ -1,4 +1,8 @@
-tar 52728619b21034ec5d148865a88db141e4f1bcaf; nhãn: B = bản gốc, P = M15, Q = M16, R = M17, S = M18
+M15 | label::paint chép chuỗi thật thêm một lần (to_owned().clone()) | SỐNG (chỉ tệp dò bắt theo kế hoạch) |  | 
+M16 | finish chuyển lại mọi lệnh cấp trên cùng qua bộ gom trung gian (lượt chép thứ hai như main) | BỊ BẮT | 3 | paint::alloc_oracle::flat_paint_keeps_every_text_in_place, paint::alloc_oracle::flat_paint_moves_each_command_once, paint::alloc_oracle::random_trees_paint_like_the_legacy_copy
+M17 | ngăn xếp tầng thay bằng ngăn xếp đẩy cả anh em một lúc (như main) | BỊ BẮT | 2 | paint::alloc_oracle::flat_paint_stack_stays_within_tree_depth, paint::alloc_oracle::random_trees_paint_like_the_legacy_copy
+M18 | push đẩy primitive.clone() thay bản gốc (ngoài vết) | BỊ BẮT | 2 | paint::alloc_oracle::flat_paint_keeps_every_text_in_place, paint::alloc_oracle::random_trees_paint_like_the_legacy_copy
+tar 2db184d7d68d93680bd909db06015cfac257d71c; nhãn: B = bản gốc, P = M15, Q = M16, R = M17, S = M18
 1: B alloc_probe_flat:sizes thoát 0
 2: P alloc_probe_flat:sizes thoát 0
 3: Q alloc_probe_flat:sizes thoát 0
