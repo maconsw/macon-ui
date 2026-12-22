@@ -136,11 +136,11 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
   - struct: `EventScope` L742, `UiApp` L823, `UiFrameStats` L339
   - enum: `UiError` L264
-  - fn: `run` L2557
+  - fn: `run` L2558
   - `pub use`: `UiCx` L67, `UiHost` L66
 - Phương thức (`impl Type`):
   - `UiCx` (`src/app.rs:73`): `request_redraw` L76, `request_redraw_after` L83, `set_timer_after` L89, `cancel_timer` L94, `invalidate` L99, `proxy` L104, `exit` L109, `scale_factor` L115, `viewport` L120, `focused` L128, `event_target` L138, `focus` L159, `focus_next` L181, `focus_prev` L186, `scroll_into_view` L210, `blur` L218, `set_ime_cursor_area` L227, `set_clipboard_text` L235, `request_clipboard_text` L250
-  - `UiApp` (`src/app.rs:933`): `new` L939, `with_draw` L988, `with_focus_escape` L997, `app` L1003, `app_mut` L1009, `into_app` L1047, `runtime` L1052, `layout` L1057, `click_count` L1063, `interactive_ids` L1071, `view_count` L1083, `frame_stats` L1089, `last_error` L1150, `settle_error` L1158, `handle` L1165, `post` L1723
+  - `UiApp` (`src/app.rs:933`): `new` L939, `with_draw` L988, `with_focus_escape` L997, `app` L1003, `app_mut` L1009, `into_app` L1047, `runtime` L1052, `layout` L1057, `click_count` L1063, `interactive_ids` L1071, `view_count` L1083, `frame_stats` L1089, `last_error` L1150, `settle_error` L1158, `handle` L1165, `post` L1724
 - `impl Trait for Type`:
   - `fmt::Display for UiError` (`src/app.rs:282`): `fmt`
   - `std::error::Error for UiError` (`src/app.rs:298`): `source`
@@ -151,7 +151,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TextMeasure for HostMeasure` (`src/app.rs:486`): `measure`
   - `list::RowHost for HostRows` (`src/app.rs:520`): `caret_stops`, `text_width`
   - `fmt::Debug for UiApp` (`src/app.rs:919`): `fmt`
-  - `App for UiApp` (`src/app.rs:2441`): `event`
+  - `App for UiApp` (`src/app.rs:2442`): `event`
 - Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
 - Test đơn vị trong module (`#[test]`): 14

@@ -1184,7 +1184,8 @@ where
 
     /// Cuối mỗi `handle`/`post`: đồng bộ con trỏ nhấp nháy với ô nhập đang focus và focus của cửa sổ
     /// (`CaretBlink::sync`): hẹn cũ bị huỷ ở host **trước** khi hẹn mới được tạo, nên không bao giờ có quá một hẹn nhấp
-    /// nháy; chu kỳ đọc từ theme của khung đã dựng, và hẹn đang chờ theo chu kỳ khác được hẹn lại (Codex u8b-r5 #3). (Preedit của ô mất focus bị huỷ ngay lúc focus đổi, ở `UiRuntime::set_focus`, không ở đây.)
+    /// nháy; chu kỳ đọc từ theme của khung đã dựng, và hẹn đang chờ theo chu kỳ khác được hẹn lại (Codex u8b-r5 #3). (Preedit của ô mất focus rời ô ngay lúc focus đổi, ở `UiRuntime::set_focus`, và được chốt ở
+    /// [`commit_interrupted`](Self::commit_interrupted), không ở đây.)
     /// Pha đổi thì xin một khung.
     fn sync_caret(&mut self, host: &mut dyn UiHost) {
         if self.sync_blink(host) {

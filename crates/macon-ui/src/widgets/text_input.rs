@@ -1492,7 +1492,7 @@ impl CaretBlink {
     ) -> BlinkSync {
         let mut out = BlinkSync::default();
         let mut reset = reset;
-        // Đổi chủ: con trỏ hiện lại ngay. Preedit của ô vừa mất focus đã bị huỷ ngay lúc focus đổi (`UiRuntime::set_focus`).
+        // Đổi chủ: con trỏ hiện lại ngay. Preedit của ô vừa mất focus đã rời ô ngay lúc focus đổi (`UiRuntime::set_focus`).
         if self.owner != focused {
             self.owner = focused;
             reset = true;

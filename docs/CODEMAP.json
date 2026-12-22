@@ -254,7 +254,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 2557,
+          "line": 2558,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -543,7 +543,7 @@
             },
             {
               "class": "production",
-              "line": 1723,
+              "line": 1724,
               "name": "post",
               "vis": "pub"
             }
@@ -705,11 +705,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 2441,
+          "line": 2442,
           "methods": [
             {
               "class": "production",
-              "line": 2445,
+              "line": 2446,
               "name": "event",
               "vis": ""
             }

@@ -221,9 +221,9 @@ Test tự kiểm độ phủ: > 1/4 trường hợp có preedit, > 1/50 có biê
 2. `UiHost::caret_metrics` trả `Option<&mut dyn CaretMetrics>` (đặc tả: `&mut dyn CaretMetrics`) và có mặc định `None`:
    không phá host ngoài crate đang cài `UiHost`, và cho `UiApp` một chỗ duy nhất chọn bản đo (`with_caret_metrics`).
 3. Kiểu chữ theo `Element::text_role` như mọi widget có chữ, không có trường `role` riêng trong `TextInput`.
-4. `set_ime_allowed` (E-TXT5, có ở `d27c7bf`) **không** được bật/tắt: widget "app đóng vai" (terminal) nhận IME qua
-   chuyển tiếp và UI không biết nó có cần IME không; tắt IME khi focus rời ô nhập sẽ phá nó. Đề xuất: thêm cờ khi có
-   chính sách rõ.
+4. `set_ime_allowed` (E-TXT5): UI không tắt IME chỉ vì focus rời ô nhập, vì widget "app đóng vai" (terminal) nhận IME
+   qua chuyển tiếp và UI không biết nó có cần IME không. **Từ ui#66** có một ngoại lệ: một phiên soạn của ô nhập bị ngắt
+   thì `UiApp` tắt ở sự kiện đó và bật lại ở sự kiện kế (mục "Phiên soạn bị ngắt").
 5. Vùng IME báo ở **cuối khung vẽ** (sau khi khung đã vẽ được tính), không ngay trong sự kiện sửa chữ: mỗi sửa chữ xin một
    khung, nên host nhận vùng mới trong cùng lượt sự kiện → khung.
 6. r4 (thay "chỉ ô đang focus được đo mỗi khung" của r1–r3): mỗi ô có bảng vị trí con trỏ, đo **một lần mỗi lần chữ đã
