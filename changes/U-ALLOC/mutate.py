@@ -108,11 +108,12 @@ MUTANTS = {
          "Some(clip) if clip.size.width >= 0.0 && clip.size.height >= 0.0 =>"),
     ]),
     "M5": ("dựng nhóm lỗi thì bỏ nhóm, không ghi deferred", [
-        (PAINTER, "            Err(e) => {\n                self.deferred.get_or_insert(PaintError::Clip(e.to_string()));\n            }\n",
+        (PAINTER, "            Err(e) => {\n                self.deferred\n"
+         "                    .get_or_insert_with(|| PaintError::Clip(e.to_string()));\n            }\n",
          "            Err(_) => {}\n"),
     ]),
     "M6": ("giữ lỗi hoãn cuối thay lỗi đầu", [
-        (PAINTER, "self.deferred.get_or_insert(PaintError::Clip(e.to_string()));",
+        (PAINTER, "self.deferred\n                    .get_or_insert_with(|| PaintError::Clip(e.to_string()));",
          "self.deferred = Some(PaintError::Clip(e.to_string()));"),
     ]),
     "M7": ("finish không đóng nhóm đang mở", [
@@ -197,8 +198,8 @@ MUTANTS = {
          "                counts::bump(|c| c.moved += 1);\n"
          "                return;\n"
          "            }\n"),
-        (PAINTER, "            Ok(group) => self.out.push_clip(group),\n",
-         "            Ok(group) => self.stage.push(Primitive::Clip(group)),\n"),
+        (PAINTER, "                self.out.push_clip(group);\n",
+         "                self.stage.push(Primitive::Clip(group));\n"),
         (PAINTER, "        self.close_run();\n        if let Some(error) = self.deferred {\n",
          "        self.close_run();\n"
          "        for primitive in std::mem::take(&mut self.stage) {\n"
