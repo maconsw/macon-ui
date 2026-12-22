@@ -592,13 +592,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Primitive vẽ dùng chung: bộ gom lệnh [`Painter`], ngữ cảnh của một nút [`NodeCtx`], lỗi [`PaintError`] và các hàm tiện ích (điều kiện thấy được, hộp vòng focus, bo góc, alpha). Mọi hàm vẽ của `widgets` nhận `Painter`; thứ tự vẽ, clip phẳng và lượt duyệt cây ở [`paint`](crate::paint).
 - Tệp: `src/painter.rs`
 - API (mục `pub` cấp tệp gốc `src/painter.rs`):
-  - struct: `NodeCtx` L221, `PaintEnv` L234, `Painter` L244
+  - struct: `NodeCtx` L257, `PaintEnv` L270, `Painter` L280
   - enum: `PaintError` L22, `PaintPart` L51
   - type: `TracedCommand` L62 (test-only)
-  - fn: `corner_radius` L203, `focus_ring_box` L164, `focus_ring_width` L154, `has_area` L177, `non_negative` L198, `overlaps` L190, `scale_alpha` L211, `visible` L149
-  - mod: `counts` L73 (test-only)
+  - fn: `corner_radius` L239, `focus_ring_box` L200, `focus_ring_width` L190, `has_area` L213, `non_negative` L234, `overlaps` L226, `scale_alpha` L247, `visible` L185
+  - mod: `counts` L74 (test-only)
 - Phương thức (`impl Type`):
-  - `Painter` (`src/painter.rs:266`): `new` L267, `traced` L288 (test-only), `set_owner` L298 (test-only), `set_owner` L303, `set_clip` L306, `snap` L311, `rect` L316, `text` L321, `clip_group` L327, `surface_color` L386, `border_of` L404, `text_color` L414, `backdrop_over` L420, `text_color_over` L426, `on_color_over` L436, `fade` L448, `finish` L456
+  - `Painter` (`src/painter.rs:302`): `new` L303, `traced` L324 (test-only), `set_owner` L334 (test-only), `set_owner` L339, `set_clip` L342, `snap` L347, `rect` L352, `text` L357, `clip_group` L363, `surface_color` L421, `border_of` L439, `text_color` L449, `backdrop_over` L455, `text_color_over` L461, `on_color_over` L471, `fade` L483, `finish` L491
 - `impl Trait for Type`:
   - `fmt::Display for PaintError` (`src/painter.rs:31`): `fmt`
   - `std::error::Error for PaintError` (`src/painter.rs:45`): (không có `fn`)

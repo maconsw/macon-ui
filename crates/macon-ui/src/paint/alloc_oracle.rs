@@ -14,11 +14,11 @@ use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::components::Tone;
-use crate::engine::display_list::{ClipGroup, ClipShape, MAX_CLIP_DEPTH, Primitive};
+use crate::engine::display_list::{ClipGroup, ClipShape, MAX_CLIP_DEPTH, Primitive, TextPrimitive};
 use crate::engine::geometry::{Point, Size};
 use crate::id::Key;
 use crate::layouts::{FixedAdvanceMeasure, LayoutInput, Length, layout};
-use crate::painter::counts::{self, PaintCounts};
+use crate::painter::counts::{self, HeapMark, PaintCounts};
 use crate::runtime::{elements, resolve_ids};
 use crate::widgets::canvas::Canvas;
 use crate::widgets::list::{ListItem, ListView};
@@ -401,10 +401,21 @@ const SURFACES: [SurfaceRole; 4] = [
 const TONES: [Tone; 4] = [Tone::Secondary, Tone::Primary, Tone::Danger, Tone::Ghost];
 const VIEW: Size = Size::new(300.0, 240.0);
 
-/// Danh sách `depth` nhóm clip lồng quanh một hình chữ nhật (canvas bọc thêm một tầng).
+fn text_command(text: &str) -> TextPrimitive {
+    let style = Theme::light().typography.style_for(Default::default());
+    TextPrimitive::new(
+        Point::new(0.0, 0.0),
+        text,
+        Color::new(0.0, 0.0, 0.0, 1.0),
+        style,
+    )
+}
+
+/// Danh sách `depth` nhóm clip lồng quanh một hình chữ nhật và một đoạn chữ (canvas bọc thêm một tầng).
 fn nested(depth: usize, area: Rect) -> DisplayList {
     let mut list = DisplayList::new();
     list.push_rect(RectPrimitive::new(area, Color::new(0.0, 0.0, 0.0, 1.0)));
+    list.push_text(text_command("canvas"));
     for _ in 0..depth {
         let group = ClipGroup::new(ClipShape::Rect(area), list).expect("clip");
         list = DisplayList::new();
@@ -698,7 +709,7 @@ fn pass(
     if let (Ok((list, _)), Some(trace)) = (&new.result, &new.trace) {
         let (leaves, groups) = flatten(list, trace).unwrap_or_else(|e| panic!("{ctx}: O2: {e}"));
         assert_eq!(
-            (c.moved, c.buffers, c.cloned),
+            (c.moved, c.buffers, c.heap_changed),
             (leaves, 1 + groups, 0),
             "{ctx}: {c:?}"
         );
@@ -901,9 +912,9 @@ fn flat_paint_builds_one_buffer_per_painter_group() {
 }
 
 #[test]
-fn flat_paint_copies_no_text() {
+fn flat_paint_keeps_every_text_in_place() {
     let (counted, ..) = flat_counts();
-    assert_eq!(counted.cloned, 0, "{counted:?}");
+    assert_eq!(counted.heap_changed, 0, "{counted:?}");
 }
 
 #[test]
@@ -919,24 +930,32 @@ fn flat_paint_stack_stays_within_tree_depth() {
     );
 }
 
-/// Bộ đếm `cloned` thấy một chuỗi bị chép (đột biến M18 không lọt qua vì chuỗi chép có địa chỉ khác).
+/// Bộ đếm `heap_changed` thấy một chuỗi hay nội dung nhóm bị chép (đột biến M18 không lọt), kể cả nhóm không có chữ; không
+/// thấy bản chép của hình chữ nhật (giới hạn đã ghi ở `HeapMark`: không có vùng nhớ riêng).
 #[test]
-fn the_clone_counter_sees_a_copied_text() {
-    let style = Theme::light().typography.style_for(Default::default());
-    let text = Primitive::Text(crate::engine::display_list::TextPrimitive::new(
-        Point::new(0.0, 0.0),
-        "chuỗi",
-        Color::new(0.0, 0.0, 0.0, 1.0),
-        style,
-    ));
-    let pushed: Vec<usize> = counts::text_addr(&text).into_iter().collect();
-    let mut moved = DisplayList::new();
-    moved.push(text.clone());
-    counts::take();
-    counts::check_clones(&pushed, &moved);
-    assert_eq!(counts::take().cloned, 1, "bản chép");
-    let mut kept = DisplayList::new();
-    kept.push(text);
-    counts::check_clones(&pushed, &kept);
-    assert_eq!(counts::take().cloned, 0, "bản gốc");
+fn the_heap_mark_sees_copied_texts_and_groups_but_not_rects() {
+    let area = Rect::new(Point::new(0.0, 0.0), VIEW);
+    let rect = Primitive::Rect(RectPrimitive::new(area, Color::new(0.0, 0.0, 0.0, 1.0)));
+    let mut content = DisplayList::new();
+    content.push(rect.clone());
+    let group = ClipGroup::new(ClipShape::Rect(area), content).expect("clip");
+    let cases = [
+        (Primitive::Text(text_command("chuỗi")), 1),
+        (Primitive::Clip(group), 1),
+        (Primitive::Text(text_command("")), 0),
+        (rect, 0),
+    ];
+    for (primitive, copied) in cases {
+        let mut received = HeapMark::default();
+        received.add(&primitive);
+        let mut copy = DisplayList::new();
+        copy.push(primitive.clone());
+        counts::take();
+        counts::check_heap(received, &copy);
+        assert_eq!(counts::take().heap_changed, copied, "chép {primitive:?}");
+        let mut kept = DisplayList::new();
+        kept.push(primitive);
+        counts::check_heap(received, &kept);
+        assert_eq!(counts::take().heap_changed, 0, "chuyển {kept:?}");
+    }
 }

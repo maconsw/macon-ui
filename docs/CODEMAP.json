@@ -4730,7 +4730,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 221,
+          "line": 257,
           "name": "NodeCtx",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4738,7 +4738,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 234,
+          "line": 270,
           "name": "PaintEnv",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4746,7 +4746,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 244,
+          "line": 280,
           "name": "Painter",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4778,7 +4778,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 203,
+          "line": 239,
           "name": "corner_radius",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4786,7 +4786,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 164,
+          "line": 200,
           "name": "focus_ring_box",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4794,7 +4794,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 154,
+          "line": 190,
           "name": "focus_ring_width",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4802,7 +4802,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 177,
+          "line": 213,
           "name": "has_area",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4810,7 +4810,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 198,
+          "line": 234,
           "name": "non_negative",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4818,7 +4818,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 190,
+          "line": 226,
           "name": "overlaps",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4826,7 +4826,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 211,
+          "line": 247,
           "name": "scale_alpha",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4834,7 +4834,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 149,
+          "line": 185,
           "name": "visible",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4842,7 +4842,7 @@
         {
           "class": "test-only",
           "kind": "mod",
-          "line": 73,
+          "line": 74,
           "name": "counts",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4869,107 +4869,107 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 266,
+          "line": 302,
           "methods": [
             {
               "class": "production",
-              "line": 267,
+              "line": 303,
               "name": "new",
               "vis": "pub(crate)"
             },
             {
               "class": "test-only",
-              "line": 288,
+              "line": 324,
               "name": "traced",
               "vis": "pub(crate)"
             },
             {
               "class": "test-only",
-              "line": 298,
+              "line": 334,
               "name": "set_owner",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 303,
+              "line": 339,
               "name": "set_owner",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 306,
+              "line": 342,
               "name": "set_clip",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 311,
+              "line": 347,
               "name": "snap",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 316,
+              "line": 352,
               "name": "rect",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 321,
+              "line": 357,
               "name": "text",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 327,
+              "line": 363,
               "name": "clip_group",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 386,
+              "line": 421,
               "name": "surface_color",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 404,
+              "line": 439,
               "name": "border_of",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 414,
+              "line": 449,
               "name": "text_color",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 420,
+              "line": 455,
               "name": "backdrop_over",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 426,
+              "line": 461,
               "name": "text_color_over",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 436,
+              "line": 471,
               "name": "on_color_over",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 448,
+              "line": 483,
               "name": "fade",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 456,
+              "line": 491,
               "name": "finish",
               "vis": "pub(crate)"
             }
