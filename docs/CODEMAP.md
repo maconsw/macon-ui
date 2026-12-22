@@ -253,9 +253,9 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `KeyCapture` (`src/components.rs:226`): `with_tab` L249, `with_escape` L256, `with_arrows` L263, `with_enter` L270, `with_page_keys` L277, `with_home_end` L284, `holds` L291
   - `Element` (`src/components.rs:358`): `new` L360, `label` L380, `button` L385, `panel` L395, `row` L402, `column` L407, `stack` L412, `scroll_view` L428, `with_key` L434, `with_child` L441, `key` L447, `kind` L452, `tag` L457, `children` L462, `width` L473, `height` L480, `fill` L490, `padding` L499, `gap` L507, `align` L514, `justify` L521, `min_size` L528, `max_size` L535, `layout_props` L548, `focusable` L563, `key_capture` L570, `cursor_icon` L578, `interaction_props` L584, `text_role` L628, `color` L635, `surface` L642, `border` L649, `radius` L656, `tone` L663, `wrap` L670, `disabled` L679, `style_props` L694
   - `Canvas` (`src/components/kinds/canvas.rs:155`): `new` L158, `on_event` L173, `focusable` L184, `key_capture` L193, `ime_cursor_area` L201, `cursor` L209, `paint_key` L218
-  - `ImageSource` (`src/components/kinds/image.rs:22`): `new` L24, `placeholder` L32, `density` L43
-  - `Image` (`src/components/kinds/image.rs:95`): `new` L97, `fit` L107, `opacity` L113, `label` L119
-  - `Element` (`src/components/kinds/image.rs:125`): `image` L127
+  - `ImageSource` (`src/components/kinds/image.rs:22`): `new` L24, `placeholder` L32, `density` L44
+  - `Image` (`src/components/kinds/image.rs:96`): `new` L98, `fit` L109, `opacity` L116, `label` L123
+  - `Element` (`src/components/kinds/image.rs:129`): `image` L131
   - `ListItem` (`src/components/kinds/list.rs:37`): `new` L39, `secondary` L54, `leading` L61, `trailing` L68, `selected` L75, `on_activate` L82
   - `ListHeader` (`src/components/kinds/list.rs:102`): `new` L105, `collapsed` L116, `on_toggle` L123
   - `ListEntry` (`src/components/kinds/list.rs:145`): `key` L147

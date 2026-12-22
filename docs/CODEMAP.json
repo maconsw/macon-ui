@@ -1676,7 +1676,7 @@
             },
             {
               "class": "production",
-              "line": 43,
+              "line": 44,
               "name": "density",
               "vis": "pub"
             }
@@ -1688,29 +1688,29 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 95,
+          "line": 96,
           "methods": [
             {
               "class": "production",
-              "line": 97,
+              "line": 98,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 107,
+              "line": 109,
               "name": "fit",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 113,
+              "line": 116,
               "name": "opacity",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 119,
+              "line": 123,
               "name": "label",
               "vis": "pub"
             }
@@ -1722,11 +1722,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 125,
+          "line": 129,
           "methods": [
             {
               "class": "production",
-              "line": 127,
+              "line": 131,
               "name": "image",
               "vis": "pub"
             }

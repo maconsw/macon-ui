@@ -40,6 +40,7 @@ impl ImageSource {
 
     /// Experimental: Số pixel ảnh trên mỗi dp (ảnh `@2x`: `2.0`; mặc định `1.0`). Giá trị không hữu hạn hay ≤ 0 làm
     /// cỡ tự nhiên bằng 0.
+    #[must_use]
     pub fn density(mut self, px_per_dp: f32) -> Self {
         self.density = px_per_dp;
         self
@@ -104,18 +105,21 @@ impl Image {
     }
 
     /// Experimental: Cách đặt ảnh vào vùng nội dung.
+    #[must_use]
     pub fn fit(mut self, fit: ImageFit) -> Self {
         self.fit = fit;
         self
     }
 
     /// Experimental: Độ đục của ảnh.
+    #[must_use]
     pub fn opacity(mut self, opacity: f32) -> Self {
         self.opacity = opacity;
         self
     }
 
     /// Experimental: Tên của ảnh cho test và lớp trợ năng sau này; không được vẽ.
+    #[must_use]
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self
