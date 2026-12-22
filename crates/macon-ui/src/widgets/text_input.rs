@@ -304,6 +304,9 @@ pub(crate) fn grapheme_boundaries(text: &str) -> Vec<usize> {
 /// phí là O(số grapheme × độ dài đoạn) chứ không O(n²) như đo tiền tố của cả chuỗi. Tiền tố kết thúc bằng khoảng trắng
 /// được đo kèm một chữ mốc rồi trừ bề rộng mốc, để dấu cách cuối vẫn đẩy con trỏ đi dù bản đo bỏ khoảng trắng cuối dòng.
 ///
+/// Tab là một đoạn riêng: nó nhảy tới mốc kế tiếp tính từ **đầu chuỗi**, khoảng cách mốc là bề rộng đo được của một tab đứng
+/// một mình (như engine: mỗi mốc 8 dấu cách).
+///
 /// Giới hạn: kerning giữa hai đoạn (sau khoảng trắng, hay giữa hai khúc 32 grapheme của một chuỗi liền không có khoảng
 /// trắng) và giữa hai phía của con trỏ không được tính; chữ hai chiều chưa hỗ trợ. `UiApp` dùng cùng cách chia và nhớ
 /// bề rộng của đoạn đã đo (theo kiểu chữ và thế hệ chữ), nên sửa chữ chỉ đo lại đoạn mới.
@@ -369,10 +372,17 @@ fn segmented_positions(
         while j + 1 < stops.len()
             && j - i < SEGMENT_GRAPHEMES
             && !text[stops[j - 1]..stops[j]].contains(char::is_whitespace)
+            && text.as_bytes()[stops[j]] != b'\t'
         {
             j += 1;
         }
         let segment = &text[start..stops[j]];
+        if segment == "\t" {
+            base = next_tab_stop(base, &text[..stops[j]], &mut widths);
+            xs.push(base);
+            i = j;
+            continue;
+        }
         ends.clear();
         ends.extend(stops[i + 1..=j].iter().map(|&b| b - start));
         measured.clear();
@@ -387,6 +397,48 @@ fn segmented_positions(
         i = j;
     }
     xs
+}
+
+/// Khoảng quanh một mốc tab (phần của khoảng cách mốc) mà hoành độ cộng từ các đoạn chưa đủ chắc để chọn mốc.
+const TAB_DOUBT: f32 = 1.0 / 16.0;
+
+/// Tiền tố dài nhất (byte) được đo liền để phân xử một tab trong khoảng [`TAB_DOUBT`]; dài hơn thì coi như đã tới mốc.
+const TAB_PROBE_BYTES: usize = 1024;
+
+/// Hoành độ sau một tab bắt đầu ở `x`: mốc kế tiếp. `prefix` là chữ từ đầu chuỗi tới hết tab đó, `widths` như ở
+/// [`segmented_positions`].
+///
+/// Khi `x` sát một mốc (cột thẳng hàng 8 ký tự là ca thường gặp), sai số cộng dồn quyết định engine coi chữ đã tới mốc đó
+/// hay chưa, và chọn sai thì con trỏ lệch cả một mốc. Khi đó đo liền `prefix` rồi lấy mốc gần số đo thật nhất.
+fn next_tab_stop(
+    x: f32,
+    prefix: &str,
+    widths: &mut impl FnMut(&str, &[usize], &mut Vec<f32>),
+) -> f32 {
+    let mut width = |s: &str| {
+        let mut out = Vec::with_capacity(1);
+        widths(s, &[s.len()], &mut out);
+        out.first()
+            .copied()
+            .filter(|w| w.is_finite())
+            .unwrap_or(0.0)
+    };
+    let stop = width("\t");
+    if stop <= 0.0 {
+        return x;
+    }
+    let at = x / stop;
+    let near = at.round();
+    let next = if x == 0.0 {
+        1.0
+    } else if (at - near).abs() >= TAB_DOUBT {
+        at.floor() + 1.0
+    } else if prefix.len() <= TAB_PROBE_BYTES && width(prefix) < (near + 0.5) * stop {
+        near
+    } else {
+        near + 1.0
+    };
+    (next * stop).max(x)
 }
 
 /// Bề rộng của `segment[..e]` cho mỗi `e` của `ends`, đẩy vào `out`.
@@ -2035,6 +2087,66 @@ mod tests {
         // "e" + dấu là một grapheme (2 ký tự = 14 dp): 6 dp gần 0, 8 dp gần 14 (byte 3).
         assert_eq!(t.hit_test(6.0), 0);
         assert_eq!(t.hit_test(8.0), 3);
+    }
+
+    /// Bản đo có mốc tab, cộng dồn như engine (cosmic-text): mỗi ký tự `self.0` dp, tab nhảy tới mốc kế tiếp (8 dấu cách)
+    /// tính từ đầu chuỗi được đo.
+    struct TabStops(f32);
+
+    impl TextMeasure for TabStops {
+        fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+            let stop = 8.0 * self.0;
+            let width = text.chars().fold(0.0_f32, |x, c| match c {
+                '\t' => x + (((x / stop).floor() + 1.0) * stop - x),
+                _ => x + self.0,
+            });
+            Size::new(width, style.size)
+        }
+    }
+
+    /// ui#67: bản đo theo đoạn đặt tab theo mốc tính từ đầu **chuỗi**, không từ đầu đoạn đo; gồm cột đúng bằng một mốc, nơi
+    /// sai số cộng dồn của engine quyết định tab nhảy tới mốc nào.
+    #[test]
+    fn segmented_measure_caret_places_tabs_from_the_start_of_the_text() {
+        let style = TextStyle::new(14.0);
+        let aligned = "abcdefgh\tx\t".repeat(30);
+        for advance in [7.0_f32, 7.3, 6.1, 8.7] {
+            for text in [
+                "\t",
+                "\t\t",
+                "a\tb",
+                "ab cd\te f\tg",
+                "abcdefgh\tz",
+                "        \tz",
+                "abcdefg\tz",
+                "ệ\t\tviệt nam\tx",
+                aligned.as_str(),
+            ] {
+                let expected: Vec<f32> = grapheme_boundaries(text)
+                    .iter()
+                    .map(|&b| TabStops(advance).measure(&text[..b], &style).width)
+                    .collect();
+                let mut cache = SegmentWidths::default();
+                let mut cached = CachedMeasureCaret {
+                    measure: TabStops(advance),
+                    cache: &mut cache,
+                    generation: 0,
+                };
+                for t in [
+                    CaretStops::measure(&mut MeasureCaret(TabStops(advance)), text, &style),
+                    CaretStops::measure(&mut cached, text, &style),
+                    CaretStops::measure(&mut cached, text, &style),
+                ] {
+                    assert_eq!(t.xs.len(), expected.len());
+                    for (got, want) in t.xs.iter().zip(&expected) {
+                        assert!(
+                            (got - want).abs() < 0.1,
+                            "{advance} {text:?}: {got} khác {want}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// Đếm lần đo của một `TextMeasure`.

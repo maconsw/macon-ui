@@ -17,7 +17,7 @@ Không làm (WP con, không làm bản tạm):
 - **U-TEXT-CLICKS**: nhấp đúp chọn từ, nhấp ba chọn dòng (U8b cũng chưa có; cần chuỗi nhấp có hẹn giờ như `list`).
 - **U-TEXT-HSCROLL**: cuộn ngang chữ `Wrap::None` bằng con lăn/trackpad (nay con lăn ngang đi tiếp lên tổ tiên; chữ
   chỉ cuộn ngang theo con trỏ, mục 6).
-- Hai chiều (RTL), tab hiển thị (ký tự tab bị loại như ở U8a).
+- Hai chiều (RTL). (Tab: ban đầu bị loại như ở U8a; từ ui#67 được giữ và hiển thị, xem ghi chú ở mục Thiết kế 1.)
 
 ## Điều kiện thật của engine (đã kiểm bằng mã)
 
@@ -42,6 +42,10 @@ Không làm (WP con, không làm bản tạm):
   Preedit vẫn theo quy tắc một dòng (preedit không chứa ngắt đoạn; nó vẫn có thể trải nhiều **dòng hiển thị**).
 - `with_max_bytes(n)` (mới): trần **byte** của chuỗi (TextArea mặc định 1 MiB = 1.048.576 byte); chèn bị cắt ở ranh
   giới grapheme của phần chèn, giá trị dài hơn của app bị cắt ở ranh giới grapheme.
+- **Đổi ở ui#67 (2026-12-23), thay hai điểm trên:** tab được **giữ** (preedit và ô một dòng vẫn loại; phím Tab vẫn chuyển
+  focus), và giá trị của app **không bao giờ bị cắt**: trần byte chỉ chặn gõ, dán, IME làm chuỗi dài thêm, xoá và thay ngắn
+  hơn vẫn chạy. Mốc tab tính từ đầu **dòng đã vẽ**, nên đoạn có tab bị ngắt mềm giữ hoành độ đo riêng từng dòng
+  (`tabbed_lines`); đoạn không có tab đi đường một bảng như cũ.
 - **Cục bộ theo đoạn.** `\n` luôn là một grapheme riêng và là ranh giới từ (UAX #29 GB4/GB5, WB3a/WB3b), nên mọi phép
   grapheme/từ (bước trái/phải, kẹp về ranh giới, Ctrl+←/→, Ctrl+Backspace) chỉ cần **đoạn** chứa vị trí. Ở chế độ nhiều
   dòng các phép đó cắt đúng đoạn (tìm `\n` hai phía) thay vì quét cả chuỗi (`text_index::check_grapheme_boundary` là

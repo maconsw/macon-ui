@@ -850,7 +850,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 53
+            "tests": 57
           },
           {
             "file": "tests/text_generation_observe.rs",
@@ -1812,47 +1812,47 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 49,
+          "line": 50,
           "methods": [
             {
               "class": "production",
-              "line": 52,
+              "line": 53,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 71,
+              "line": 72,
               "name": "placeholder",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 82,
+              "line": 83,
               "name": "wrap",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 90,
+              "line": 91,
               "name": "rows",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 99,
+              "line": 100,
               "name": "on_submit",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 108,
+              "line": 111,
               "name": "max_bytes",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 114,
+              "line": 117,
               "name": "value",
               "vis": "pub"
             }
@@ -2178,7 +2178,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 53
+            "tests": 57
           },
           {
             "file": "tests/text_area_model.rs",
@@ -3497,7 +3497,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 53
+            "tests": 57
           },
           {
             "file": "tests/text_area_model.rs",
@@ -4528,7 +4528,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 53
+            "tests": 57
           },
           {
             "file": "tests/text_area_model.rs",
@@ -5671,7 +5671,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 53
+            "tests": 57
           },
           {
             "file": "tests/text_area_model.rs",
@@ -7053,7 +7053,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 53
+            "tests": 57
           },
           {
             "file": "tests/text_area_model.rs",
@@ -7146,7 +7146,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 543,
+          "line": 539,
           "name": "command_for_key",
           "path": "src/text_edit.rs",
           "vis": "pub"
@@ -7160,7 +7160,7 @@
           "declared": true,
           "doc": "Lõi soạn văn bản thuần (U8a): trạng thái, lệnh và phép biến đổi, không phụ thuộc layout, font hay GPU.",
           "path": "src/text_edit.rs",
-          "tests": 16
+          "tests": 17
         }
       ],
       "methods": [
@@ -7205,73 +7205,73 @@
             },
             {
               "class": "production",
-              "line": 210,
+              "line": 213,
               "name": "with_max_bytes",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 218,
+              "line": 219,
               "name": "max_bytes",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 224,
+              "line": 225,
               "name": "with_max_len",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 232,
+              "line": 233,
               "name": "max_len",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 237,
+              "line": 238,
               "name": "text",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 242,
+              "line": 243,
               "name": "caret",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 247,
+              "line": 248,
               "name": "selection",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 252,
+              "line": 253,
               "name": "selected_text",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 257,
+              "line": 258,
               "name": "preedit",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 267,
+              "line": 268,
               "name": "display",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 292,
+              "line": 293,
               "name": "set_text",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 308,
+              "line": 309,
               "name": "apply",
               "vis": "pub"
             }
@@ -7292,7 +7292,7 @@
             "tests": 65
           }
         ],
-        "unit": 16
+        "unit": 17
       },
       "used_by": [
         "components",
@@ -7762,7 +7762,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 53
+            "tests": 57
           },
           {
             "file": "tests/text_input.rs",
@@ -8391,14 +8391,14 @@
           "declared": true,
           "doc": "Test đơn vị của `TextArea`: quy tắc ngắt dòng mềm so với một mô hình tham chiếu viết lại độc lập (ngẫu nhiên, seed cố định), biên của bề rộng (NaN, 0, âm, vô hạn), bảng dòng của một đoạn, tập đích preedit, hiệu lực của cột mong muốn, và số đoạn được đo / ngắt lại khi gõ (bộ đếm xác định của luồng test, không đo thời gian).",
           "path": "src/widgets/text_area/tests.rs",
-          "tests": 10
+          "tests": 11
         },
         {
           "class": "production",
           "declared": true,
           "doc": "`TextInput` (U8b): ô nhập văn bản **một dòng**, có điều khiển (controlled), dựng trên lõi soạn thảo [`TextEditState`] của U8a.",
           "path": "src/widgets/text_input.rs",
-          "tests": 24
+          "tests": 25
         },
         {
           "class": "test-only",
@@ -8771,11 +8771,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 97,
+          "line": 101,
           "methods": [
             {
               "class": "production",
-              "line": 101,
+              "line": 105,
               "name": "text_area",
               "vis": "pub"
             }
@@ -8959,11 +8959,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 321,
+          "line": 324,
           "methods": [
             {
               "class": "production",
-              "line": 322,
+              "line": 325,
               "name": "caret_positions",
               "vis": ""
             }
@@ -8975,11 +8975,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 449,
+          "line": 501,
           "methods": [
             {
               "class": "production",
-              "line": 450,
+              "line": 502,
               "name": "caret_positions",
               "vis": ""
             }
@@ -8991,11 +8991,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1167,
+          "line": 1219,
           "methods": [
             {
               "class": "production",
-              "line": 1168,
+              "line": 1220,
               "name": "fmt",
               "vis": ""
             }
@@ -9007,11 +9007,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1351,
+          "line": 1403,
           "methods": [
             {
               "class": "production",
-              "line": 1352,
+              "line": 1404,
               "name": "default",
               "vis": ""
             }
@@ -9199,7 +9199,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 53
+            "tests": 57
           },
           {
             "file": "tests/text_area_model.rs",
@@ -9242,7 +9242,7 @@
             "tests": 2
           }
         ],
-        "unit": 92
+        "unit": 94
       },
       "used_by": [
         "app",
@@ -9260,25 +9260,25 @@
       "implementors": [
         {
           "class": "test-only",
-          "line": 53,
+          "line": 56,
           "path": "src/widgets/text_area/tests.rs",
           "type": "Widths"
         },
         {
           "class": "test-only",
-          "line": 445,
+          "line": 497,
           "path": "src/widgets/text_area/tests.rs",
           "type": "Shifting"
         },
         {
           "class": "production",
-          "line": 321,
+          "line": 324,
           "path": "src/widgets/text_input.rs",
           "type": "MeasureCaret"
         },
         {
           "class": "production",
-          "line": 449,
+          "line": 501,
           "path": "src/widgets/text_input.rs",
           "type": "CachedMeasureCaret"
         },
@@ -9568,7 +9568,7 @@
         },
         {
           "class": "test-only",
-          "line": 363,
+          "line": 415,
           "path": "src/widgets/text_area/tests.rs",
           "type": "Doc"
         }
@@ -9696,7 +9696,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 467,
+  "src_tests": 470,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
@@ -10317,7 +10317,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 53
+            "tests": 57
           },
           {
             "file": "tests/text_input.rs",
@@ -10724,7 +10724,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 91,
+          "line": 95,
           "name": "AreaCaret",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -10732,7 +10732,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 89,
+          "line": 93,
           "name": "DEFAULT_MAX_BYTES",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -10740,7 +10740,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 89,
+          "line": 93,
           "name": "DEFAULT_MAX_ROWS",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -10748,7 +10748,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 89,
+          "line": 93,
           "name": "DEFAULT_MIN_ROWS",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -10756,7 +10756,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 89,
+          "line": 93,
           "name": "TextArea",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -10764,7 +10764,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 89,
+          "line": 93,
           "name": "Wrap",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -10784,18 +10784,18 @@
           "declared": true,
           "doc": "Test đơn vị của `TextArea`: quy tắc ngắt dòng mềm so với một mô hình tham chiếu viết lại độc lập (ngẫu nhiên, seed cố định), biên của bề rộng (NaN, 0, âm, vô hạn), bảng dòng của một đoạn, tập đích preedit, hiệu lực của cột mong muốn, và số đoạn được đo / ngắt lại khi gõ (bộ đếm xác định của luồng test, không đo thời gian).",
           "path": "src/widgets/text_area/tests.rs",
-          "tests": 10
+          "tests": 11
         }
       ],
       "methods": [
         {
           "class": "production",
           "impl": "inherent",
-          "line": 97,
+          "line": 101,
           "methods": [
             {
               "class": "production",
-              "line": 101,
+              "line": 105,
               "name": "text_area",
               "vis": "pub"
             }
@@ -10812,7 +10812,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "name",
-            "tests": 53
+            "tests": 57
           },
           {
             "file": "tests/text_area_model.rs",
@@ -10830,7 +10830,7 @@
             "tests": 46
           }
         ],
-        "unit": 10
+        "unit": 11
       },
       "visibility": "pub"
     },
@@ -10839,7 +10839,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 319,
+          "line": 322,
           "name": "MeasureCaret",
           "path": "src/widgets/text_input.rs",
           "vis": "pub"
@@ -10868,7 +10868,7 @@
           "declared": true,
           "doc": "`TextInput` (U8b): ô nhập văn bản **một dòng**, có điều khiển (controlled), dựng trên lõi soạn thảo [`TextEditState`] của U8a.",
           "path": "src/widgets/text_input.rs",
-          "tests": 24
+          "tests": 25
         },
         {
           "class": "test-only",
@@ -10898,11 +10898,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 321,
+          "line": 324,
           "methods": [
             {
               "class": "production",
-              "line": 322,
+              "line": 325,
               "name": "caret_positions",
               "vis": ""
             }
@@ -10914,11 +10914,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 449,
+          "line": 501,
           "methods": [
             {
               "class": "production",
-              "line": 450,
+              "line": 502,
               "name": "caret_positions",
               "vis": ""
             }
@@ -10930,11 +10930,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1167,
+          "line": 1219,
           "methods": [
             {
               "class": "production",
-              "line": 1168,
+              "line": 1220,
               "name": "fmt",
               "vis": ""
             }
@@ -10946,11 +10946,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1351,
+          "line": 1403,
           "methods": [
             {
               "class": "production",
-              "line": 1352,
+              "line": 1404,
               "name": "default",
               "vis": ""
             }
@@ -11007,10 +11007,10 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 53
+            "tests": 57
           }
         ],
-        "unit": 29
+        "unit": 30
       },
       "visibility": "pub"
     },

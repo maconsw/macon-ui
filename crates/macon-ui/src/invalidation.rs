@@ -69,9 +69,9 @@
 //! | `TextInput.value`, `max_len` mà chữ hiển thị không đổi (`max_len` 2 → `None` với `value = "ab"`) | không bit nào (cả hai đường vẽ chỉ đọc chữ hiển thị) |
 //! | `TextInput.on_change` (closure khác), `on_submit`, `on_cancel` (`Some` ↔ `None` hay giá trị khác) | không bit nào (chỉ dispatch đọc) |
 //! | `WidgetState.edit`, `WidgetState.text_scroll_x` | `PAINT` (chữ, con trỏ, vùng chọn, preedit, cuộn ngang trong ô; layout không đọc) |
-//! | `TextArea.value`, `max_bytes` khi chữ **hiển thị** (`display_value`: quy tắc nhiều dòng, cắt theo trần byte) đổi; `placeholder`, `wrap` | `PAINT` |
-//! | `TextArea.value`, `max_bytes`, `min_rows`, `max_rows` khi số dòng của ô (`rows_for` chữ hiển thị: số đoạn kẹp vào `[min, max]`) đổi | `LAYOUT` (thêm `PAINT` nếu chữ hiển thị cũng đổi) |
-//! | `TextArea.on_change` (closure khác), `on_submit` | không bit nào (chỉ dispatch đọc) |
+//! | `TextArea.value` khi chữ **hiển thị** (`display_value`: quy tắc nhiều dòng) đổi; `placeholder`, `wrap` | `PAINT` |
+//! | `TextArea.value`, `min_rows`, `max_rows` khi số dòng của ô (`rows_for` chữ hiển thị: số đoạn kẹp vào `[min, max]`) đổi | `LAYOUT` (thêm `PAINT` nếu chữ hiển thị cũng đổi) |
+//! | `TextArea.on_change` (closure khác), `on_submit`, `max_bytes` (chỉ chặn thao tác của người dùng, không cắt `value`) | không bit nào (chỉ dispatch đọc) |
 //! | `WidgetState.text_scroll_y`, `WidgetState.area_caret` | `PAINT` (cuộn dọc, cột mong muốn, phía chỗ ngắt mềm, lần đưa con trỏ vào tầm nhìn của `TextArea`; layout không đọc) |
 //! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
 //! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |
@@ -548,9 +548,9 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             }
         }
         ElementKind::TextArea(area) => {
-            // Destructure đủ: thêm trường vào `TextArea` thì phải quyết nó vào ô nào. `on_change` (closure) và `on_submit`
-            // chỉ dispatch đọc. `value`, `max_bytes` vào bit qua chữ hiển thị; `value`, `max_bytes`, `min_rows`, `max_rows`
-            // vào `LAYOUT` qua số dòng của ô.
+            // Destructure đủ: thêm trường vào `TextArea` thì phải quyết nó vào ô nào. `on_change` (closure), `on_submit` và
+            // `max_bytes` chỉ dispatch đọc. `value` vào bit qua chữ hiển thị; `value`, `min_rows`, `max_rows` vào `LAYOUT`
+            // qua số dòng của ô.
             let TextArea {
                 value: _,
                 on_change: _,
@@ -1885,7 +1885,7 @@ mod tests {
                 "kind.text_area.max_bytes",
                 text_area(|t| t),
                 text_area(|t| t.max_bytes(0)),
-                PAINT,
+                NONE,
             ),
             // Ô nhập văn bản: chữ vẽ đổi là `PAINT` (bề rộng ô không theo chữ); closure, phím giữ, giới hạn thì không bit.
             row(

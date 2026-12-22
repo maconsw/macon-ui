@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 25 module cấp cao, 61 tệp nguồn, 11 widget, 8 seam (trait), 467 `#[test]` trong `src/`, 48 tệp test tích hợp (1046 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 25 module cấp cao, 61 tệp nguồn, 11 widget, 8 seam (trait), 470 `#[test]` trong `src/`, 48 tệp test tích hợp (1050 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -101,7 +101,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 
 - `CaretMetrics` (`host`, `src/host.rs:32`, `pub`)
   - `fn`: `caret_positions` L38
-  - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:53`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:445`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:321`), `CachedMeasureCaret` (`src/widgets/text_input.rs:449`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
+  - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:56`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:497`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:324`), `CachedMeasureCaret` (`src/widgets/text_input.rs:501`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
 - `ClickTimers` (`widget_state`, `src/widget_state/canvas.rs:166`, `pub(crate)`)
   - `fn`: `cancel` L168, `arm` L170
   - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1664`), `RetiredTimers` (`src/widget_state/canvas.rs:176`), `NoTimers` (`src/widget_state/canvas.rs:189`)
@@ -119,7 +119,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `HostMeasure` (`src/app.rs:486`), `Context` (`src/host.rs:171`), `UiHost + '_` (`src/host.rs:179`), `TextSystem` (`src/host.rs:185`), `FixedAdvanceMeasure` (`src/layouts.rs:96`), `FakeHost` (`src/testing/host.rs:338`)
 - `Ui` (`runtime`, `src/runtime.rs:319`, `pub`)
   - `fn`: `update` L324, `view` L327, `theme` L330, `on_message` L335, `on_key` L351, `on_platform_event` L370
-  - Cài đặt: `App` (`src/app/clipboard_model.rs:106`) (test-only), `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:418`) (test-only), `Flaky` (`src/invalidation_model.rs:1863`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2339`) (test-only), `Field` (`src/invalidation_model.rs:2417`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2527`) (test-only), `Note` (`src/invalidation_model.rs:2657`) (test-only), `VirtualApp` (`src/invalidation_model.rs:3411`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:363`) (test-only)
+  - Cài đặt: `App` (`src/app/clipboard_model.rs:106`) (test-only), `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:418`) (test-only), `Flaky` (`src/invalidation_model.rs:1863`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2339`) (test-only), `Field` (`src/invalidation_model.rs:2417`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2527`) (test-only), `Note` (`src/invalidation_model.rs:2657`) (test-only), `VirtualApp` (`src/invalidation_model.rs:3411`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:415`) (test-only)
 - `UiHost` (`host`, `src/host.rs:46`, `pub`)
   - `fn`: `measure_text` L48, `request_redraw` L50, `request_redraw_after` L52, `set_timer_after` L54, `cancel_timer` L62, `set_redraw_mode` L64, `draw` L66, `set_cursor` L68, `set_ime_cursor_area` L71, `proxy` L73, `exit` L75, `text_generation` L82, `caret_metrics` L90, `set_clipboard_text` L104, `request_clipboard_text` L123
   - Cài đặt: `RaceHost` (`src/app/timer_model.rs:241`) (test-only), `Context` (`src/host.rs:126`), `FakeHost` (`src/testing/host.rs:344`)
@@ -181,7 +181,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 53 test)
+  - `text_area.rs` (theo import; 57 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
@@ -253,7 +253,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `StatusBadge` (`src/components/kinds/tabs.rs:34`): `new` L36, `text` L47
   - `Tab` (`src/components/kinds/tabs.rs:70`): `new` L72, `status` L84, `closable` L91
   - `TabBar` (`src/components/kinds/tabs.rs:109`): `new` L111, `selected` L124, `tab_width` L135, `tabs` L142, `selected_key` L148, `selected_index` L156
-  - `TextArea` (`src/components/kinds/text_area.rs:49`): `new` L52, `placeholder` L71, `wrap` L82, `rows` L90, `on_submit` L99, `max_bytes` L108, `value` L114
+  - `TextArea` (`src/components/kinds/text_area.rs:50`): `new` L53, `placeholder` L72, `wrap` L83, `rows` L91, `on_submit` L100, `max_bytes` L111, `value` L117
   - `TextInput` (`src/components/kinds/text_input.rs:22`): `new` L26, `placeholder` L46, `on_submit` L58, `on_cancel` L66, `max_len` L74, `value` L80
   - `VirtualRow` (`src/components/kinds/virtual_list.rs:48`): `key` L50
   - `VirtualList` (`src/components/kinds/virtual_list.rs:87`): `new` L90, `overscan` L109, `first_selected` L117, `index_of` L126
@@ -300,7 +300,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 53 test)
+  - `text_area.rs` (theo import; 57 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 50 test)
@@ -420,7 +420,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 53 test)
+  - `text_area.rs` (theo import; 57 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
@@ -550,7 +550,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 53 test)
+  - `text_area.rs` (theo import; 57 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 50 test)
@@ -699,7 +699,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 53 test)
+  - `text_area.rs` (theo import; 57 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 50 test)
@@ -819,7 +819,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 53 test)
+  - `text_area.rs` (theo import; 57 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 50 test)
@@ -837,13 +837,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/text_edit.rs`):
   - struct: `EditOutcome` L131, `Preedit` L37, `TextEditState` L142
   - enum: `EditCommand` L88, `Motion` L70
-  - fn: `command_for_key` L543
+  - fn: `command_for_key` L539
 - Phương thức (`impl Type`):
   - `Preedit` (`src/text_edit.rs:44`): `new` L46
-  - `TextEditState` (`src/text_edit.rs:157`): `new` L160, `multiline` L186, `is_multiline` L202, `with_max_bytes` L210, `max_bytes` L218, `with_max_len` L224, `max_len` L232, `text` L237, `caret` L242, `selection` L247, `selected_text` L252, `preedit` L257, `display` L267, `set_text` L292, `apply` L308
+  - `TextEditState` (`src/text_edit.rs:157`): `new` L160, `multiline` L186, `is_multiline` L202, `with_max_bytes` L213, `max_bytes` L219, `with_max_len` L225, `max_len` L233, `text` L238, `caret` L243, `selection` L248, `selected_text` L253, `preedit` L258, `display` L268, `set_text` L293, `apply` L309
 - Phụ thuộc: (không module nào trong crate)
 - Được dùng bởi: `components`, `dispatch`, `runtime`, `widget_state`, `widgets`
-- Test đơn vị trong module (`#[test]`): 16
+- Test đơn vị trong module (`#[test]`): 17
 - Test tích hợp (`tests/`):
   - `text_edit.rs` (theo tên; 65 test)
 
@@ -893,7 +893,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 53 test)
+  - `text_area.rs` (theo import; 57 test)
   - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
@@ -944,8 +944,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/tabs/frame_tests.rs` (test-only) [2 test]: Test thuộc tính ngẫu nhiên của các vùng bấm trong `TabFrame` (Codex tabs-r4, `changes/U-TABS.md` mục "Codex tabs-r4").
   - `src/widgets/tabs/model_tests.rs` (test-only) [1 test]: Test mô hình tham chiếu ngẫu nhiên của thanh tab (Codex tabs-r3, `changes/U-TABS.md` mục "Bảng trạng thái nhấn").
   - `src/widgets/text_area.rs`: `TextArea`: ô soạn văn bản **nhiều dòng**, có điều khiển (controlled), dựng trên lõi soạn thảo [`TextEditState`] ở chế độ nhiều dòng ([`TextEditState::multiline`]) và trên cùng nền với [`TextInput`](crate::widgets::text_input::TextInput).
-  - `src/widgets/text_area/tests.rs` (test-only) [10 test]: (test đơn vị)
-  - `src/widgets/text_input.rs` [24 test]: `TextInput` (U8b): ô nhập văn bản **một dòng**, có điều khiển (controlled), dựng trên lõi soạn thảo [`TextEditState`] của U8a.
+  - `src/widgets/text_area/tests.rs` (test-only) [11 test]: (test đơn vị)
+  - `src/widgets/text_input.rs` [25 test]: `TextInput` (U8b): ô nhập văn bản **một dòng**, có điều khiển (controlled), dựng trên lõi soạn thảo [`TextEditState`] của U8a.
   - `src/widgets/text_input/props.rs` (test-only) [5 test]: Kiểm tra theo thuộc tính của khung đã vẽ (Codex u8b-r6): vòng 7 của cùng khu vực (`TextFrame`, ánh xạ preedit/con trỏ, bảng `CaretStops`) đều là lỗi "trường hợp biên Unicode/preedit", nên lớp lỗi được đóng bằng **một mô hình tham chiếu** chạy trên đầu vào ngẫu nhiên thay vì thêm từng ví dụ.
   - `src/widgets/virtual_list.rs`: `VirtualList`: danh sách chỉ dựng các hàng quanh vùng nhìn, cho danh sách từ vài trăm tới hàng trăm nghìn hàng (U-VIRTUAL-LIST). Danh sách ngắn thì dùng [`crate::widgets::list`]: cùng hàng, cùng phím, cùng chuột.
 - API (mục `pub` cấp tệp gốc `src/widgets/mod.rs`):
@@ -961,7 +961,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/widgets/tabs.rs:121`): `tab_bar` L124
   - `TabBar` (`src/widgets/tabs.rs:182`): `hit_test` L187, `click` L205, `key` L229, `wheel` L255
   - `TabStrip` (`src/widgets/tabs.rs:399`): `compute` L406, `bar` L469, `strip_rect` L474, `tab_width` L479, `scroll` L484, `max_scroll` L489, `overflow` L494, `has_scroll_buttons` L500, `count` L505, `clamp_scroll` L511, `can_scroll_prev` L520, `can_scroll_next` L525, `prev_button` L531, `next_button` L542, `tab_rect` L571, `tab_at` L588, `close_rect` L620, `visible_range` L637, `reveal` L658
-  - `Element` (`src/widgets/text_area.rs:97`): `text_area` L101
+  - `Element` (`src/widgets/text_area.rs:101`): `text_area` L105
   - `Element` (`src/widgets/text_input.rs:126`): `text_input` L132
   - `Element` (`src/widgets/virtual_list.rs:101`): `virtual_list` L106
 - `impl Trait for Type`:
@@ -970,16 +970,16 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Hasher for TextHasher` (`src/widgets/list.rs:637`): `write`, `write_u8`, `finish`
   - `RowMeasure for Measuring` (`src/widgets/list.rs:980`): `with_stops`, `run_width`, `head_width`
   - `RowMeasure for Reading` (`src/widgets/list.rs:1004`): `with_stops`, `run_width`, `head_width`
-  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:321`): `caret_positions`
-  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:449`): `caret_positions`
-  - `std::fmt::Debug for ClipboardRequest` (`src/widgets/text_input.rs:1167`): `fmt`
-  - `Default for CaretBlink` (`src/widgets/text_input.rs:1351`): `default`
+  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:324`): `caret_positions`
+  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:501`): `caret_positions`
+  - `std::fmt::Debug for ClipboardRequest` (`src/widgets/text_input.rs:1219`): `fmt`
+  - `Default for CaretBlink` (`src/widgets/text_input.rs:1403`): `default`
   - `fmt::Display for VirtualListError` (`src/widgets/virtual_list.rs:122`): `fmt`
   - `std::error::Error for VirtualListError` (`src/widgets/virtual_list.rs:132`): (không có `fn`)
   - `RowSource<Msg> for VirtualRows` (`src/widgets/virtual_list.rs:375`): `len`, `key`, `facts`, `position`, `first_selected`
 - Phụ thuộc: `components`, `host`, `icons`, `id`, `layout_types`, `layouts`, `painter`, `runtime`, `text_edit`, `themes`, `widget_state`
 - Được dùng bởi: `app`, `dispatch`, `paint`, `testing`
-- Test đơn vị trong module (`#[test]`): 92
+- Test đơn vị trong module (`#[test]`): 94
 - Test tích hợp (`tests/`):
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_text_area.rs` (theo import; 2 test)
@@ -1002,7 +1002,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_scroll.rs` (theo import; 7 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 53 test)
+  - `text_area.rs` (theo import; 57 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 50 test)
@@ -1101,7 +1101,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `hit_audit_model.rs` (theo import; 1 test)
   - `list.rs` (theo import; 53 test)
-  - `text_area.rs` (theo import; 53 test)
+  - `text_area.rs` (theo import; 57 test)
   - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `virtual_list.rs` (theo import; 55 test)
@@ -1161,14 +1161,14 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `TextArea`: ô soạn văn bản **nhiều dòng**, có điều khiển (controlled), dựng trên lõi soạn thảo [`TextEditState`] ở chế độ nhiều dòng ([`TextEditState::multiline`]) và trên cùng nền với [`TextInput`](crate::widgets::text_input::TextInput).
 - Tệp:
   - `src/widgets/text_area.rs`: (gốc module, mô tả ở trên)
-  - `src/widgets/text_area/tests.rs` (test-only) [10 test]: (test đơn vị)
+  - `src/widgets/text_area/tests.rs` (test-only) [11 test]: (test đơn vị)
 - API (mục `pub` cấp tệp gốc `src/widgets/text_area.rs`):
-  - `pub use`: `AreaCaret` L91, `DEFAULT_MAX_BYTES` L89, `DEFAULT_MAX_ROWS` L89, `DEFAULT_MIN_ROWS` L89, `TextArea` L89, `Wrap` L89
+  - `pub use`: `AreaCaret` L95, `DEFAULT_MAX_BYTES` L93, `DEFAULT_MAX_ROWS` L93, `DEFAULT_MIN_ROWS` L93, `TextArea` L93, `Wrap` L93
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/text_area.rs:97`): `text_area` L101
-- Test đơn vị trong module (`#[test]`): 10
+  - `Element` (`src/widgets/text_area.rs:101`): `text_area` L105
+- Test đơn vị trong module (`#[test]`): 11
 - Test tích hợp (`tests/`):
-  - `text_area.rs` (theo tên; 53 test)
+  - `text_area.rs` (theo tên; 57 test)
   - `text_area_model.rs` (theo tên; 1 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `clipboard.rs` (theo import; 46 test)
@@ -1178,19 +1178,19 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Hiển thị: `pub mod`
 - Trách nhiệm: `TextInput` (U8b): ô nhập văn bản **một dòng**, có điều khiển (controlled), dựng trên lõi soạn thảo [`TextEditState`] của U8a.
 - Tệp:
-  - `src/widgets/text_input.rs` [24 test]: (gốc module, mô tả ở trên)
+  - `src/widgets/text_input.rs` [25 test]: (gốc module, mô tả ở trên)
   - `src/widgets/text_input/props.rs` (test-only) [5 test]: Kiểm tra theo thuộc tính của khung đã vẽ (Codex u8b-r6): vòng 7 của cùng khu vực (`TextFrame`, ánh xạ preedit/con trỏ, bảng `CaretStops`) đều là lỗi "trường hợp biên Unicode/preedit", nên lớp lỗi được đóng bằng **một mô hình tham chiếu** chạy trên đầu vào ngẫu nhiên thay vì thêm từng ví dụ.
 - API (mục `pub` cấp tệp gốc `src/widgets/text_input.rs`):
-  - struct: `MeasureCaret` L319
+  - struct: `MeasureCaret` L322
   - `pub use`: `CaretMetrics` L120, `TextInput` L119
 - Phương thức (`impl Type`):
   - `Element` (`src/widgets/text_input.rs:126`): `text_input` L132
 - `impl Trait for Type`:
-  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:321`): `caret_positions`
-  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:449`): `caret_positions`
-  - `std::fmt::Debug for ClipboardRequest` (`src/widgets/text_input.rs:1167`): `fmt`
-  - `Default for CaretBlink` (`src/widgets/text_input.rs:1351`): `default`
-- Test đơn vị trong module (`#[test]`): 29
+  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:324`): `caret_positions`
+  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:501`): `caret_positions`
+  - `std::fmt::Debug for ClipboardRequest` (`src/widgets/text_input.rs:1219`): `fmt`
+  - `Default for CaretBlink` (`src/widgets/text_input.rs:1403`): `default`
+- Test đơn vị trong module (`#[test]`): 30
 - Test tích hợp (`tests/`):
   - `text_input.rs` (theo tên; 50 test)
   - `text_input_model.rs` (theo tên; 2 test)
@@ -1200,7 +1200,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_text_input.rs` (theo import; 7 test)
   - `clipboard.rs` (theo import; 46 test)
   - `list_text_clip.rs` (theo import; 16 test)
-  - `text_area.rs` (theo import; 53 test)
+  - `text_area.rs` (theo import; 57 test)
 
 ## widgets::virtual_list
 
