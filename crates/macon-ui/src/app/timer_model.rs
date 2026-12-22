@@ -19,7 +19,7 @@
 //!   4. host không bao giờ có quá một hẹn nhấp nháy hay một hẹn nhấp đúp đang chờ.
 
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::{UiApp, UiCx, UiHost};
 use crate::components::Element;
@@ -31,6 +31,7 @@ use crate::engine::input::{ButtonState, CursorIcon, Key, Modifiers, NamedKey, Po
 use crate::engine::platform::{PlatformEvent, RedrawMode};
 use crate::engine::scheduler::{Proxy, Scheduler, TimerId};
 use crate::engine::text::TextStyle;
+use crate::engine::time::Instant;
 use crate::id::WidgetId;
 use crate::layouts::Length;
 use crate::runtime::{EventFlow, Ui};

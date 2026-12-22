@@ -1,7 +1,7 @@
 //! [`FakeHost`]: môi trường giả cho [`UiHost`], dùng thời gian ảo.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::app::UiHost;
 use crate::engine::Error;
@@ -12,6 +12,7 @@ use crate::engine::input::CursorIcon;
 use crate::engine::platform::{PlatformEvent, RedrawMode};
 use crate::engine::scheduler::{Proxy, Scheduler, TimerId};
 use crate::engine::text::TextStyle;
+use crate::engine::time::Instant;
 use crate::layouts::{FixedAdvanceMeasure, TextMeasure};
 use crate::widgets::text_input::CaretMetrics;
 
