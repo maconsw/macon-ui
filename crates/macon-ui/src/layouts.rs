@@ -1329,7 +1329,8 @@ pub(crate) fn layout_resolved<Msg>(
             tag: ids[i].tag,
             rect,
             content,
-            wrap_width: wrap_width[i],
+            // Rect của hàng là cả bề rộng danh sách, không phải `w[i]` của lượt 2: paint lấy bề rộng `content`.
+            wrap_width: if list.is_some() { None } else { wrap_width[i] },
             clip,
             measured: measured[i],
             content_size: extent[i],

@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 25 module cấp cao, 61 tệp nguồn, 11 widget, 8 seam (trait), 467 `#[test]` trong `src/`, 48 tệp test tích hợp (1047 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 25 module cấp cao, 61 tệp nguồn, 11 widget, 8 seam (trait), 467 `#[test]` trong `src/`, 48 tệp test tích hợp (1048 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -292,7 +292,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 7 test)
-  - `paint.rs` (theo import; 49 test)
+  - `paint.rs` (theo import; 50 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 72 test)
@@ -413,7 +413,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 7 test)
-  - `paint.rs` (theo import; 49 test)
+  - `paint.rs` (theo import; 50 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `scroll.rs` (theo import; 72 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
@@ -543,7 +543,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 7 test)
-  - `paint.rs` (theo import; 49 test)
+  - `paint.rs` (theo import; 50 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `scroll.rs` (theo import; 72 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
@@ -577,7 +577,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Được dùng bởi: `app`
 - Test đơn vị trong module (`#[test]`): 12
 - Test tích hợp (`tests/`):
-  - `paint.rs` (theo tên; 49 test)
+  - `paint.rs` (theo tên; 50 test)
   - `bench_rebuild.rs` (theo import; 2 test)
   - `canvas.rs` (theo import; 54 test)
   - `scroll.rs` (theo import; 72 test)
@@ -691,7 +691,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 7 test)
-  - `paint.rs` (theo import; 49 test)
+  - `paint.rs` (theo import; 50 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 72 test)
@@ -750,7 +750,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `icons.rs` (theo import; 30 test)
   - `list.rs` (theo import; 53 test)
   - `modal.rs` (theo import; 64 test)
-  - `paint.rs` (theo import; 49 test)
+  - `paint.rs` (theo import; 50 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_input.rs` (theo import; 50 test)
   - `text_input_paint.rs` (theo import; 17 test)
@@ -811,7 +811,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 7 test)
-  - `paint.rs` (theo import; 49 test)
+  - `paint.rs` (theo import; 50 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 72 test)
@@ -887,7 +887,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `list_text_clip.rs` (theo import; 16 test)
   - `modal.rs` (theo import; 64 test)
   - `modal_scroll.rs` (theo import; 7 test)
-  - `paint.rs` (theo import; 49 test)
+  - `paint.rs` (theo import; 50 test)
   - `scroll.rs` (theo import; 72 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_tabs.rs` (theo import; 4 test)
@@ -1000,6 +1000,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 7 test)
+  - `paint.rs` (theo import; 50 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 53 test)
@@ -1077,6 +1078,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
+  - `paint.rs` (theo import; 50 test)
   - `text_input.rs` (theo import; 50 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -1221,6 +1223,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `virtual_list.rs` (theo tên; 55 test)
   - `virtual_list_model.rs` (theo tên; 2 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
+  - `paint.rs` (theo import; 50 test)
 
 ## Ví dụ (`examples/`)
 

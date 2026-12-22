@@ -2138,7 +2138,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 49
+            "tests": 50
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -3462,7 +3462,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 49
+            "tests": 50
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -4493,7 +4493,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 49
+            "tests": 50
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -4680,7 +4680,7 @@
           {
             "file": "tests/paint.rs",
             "match": "name",
-            "tests": 49
+            "tests": 50
           },
           {
             "file": "tests/bench_rebuild.rs",
@@ -5631,7 +5631,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 49
+            "tests": 50
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -6086,7 +6086,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 49
+            "tests": 50
           },
           {
             "file": "tests/tabs.rs",
@@ -7013,7 +7013,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 49
+            "tests": 50
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -7732,7 +7732,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 49
+            "tests": 50
           },
           {
             "file": "tests/scroll.rs",
@@ -9187,6 +9187,11 @@
             "tests": 7
           },
           {
+            "file": "tests/paint.rs",
+            "match": "import",
+            "tests": 50
+          },
+          {
             "file": "tests/scroll_tabs.rs",
             "match": "import",
             "tests": 4
@@ -10161,6 +10166,11 @@
             "file": "tests/click_timer_budget.rs",
             "match": "import",
             "tests": 4
+          },
+          {
+            "file": "tests/paint.rs",
+            "match": "import",
+            "tests": 50
           },
           {
             "file": "tests/text_input.rs",
@@ -11160,6 +11170,11 @@
             "file": "tests/bench_virtual_list.rs",
             "match": "import",
             "tests": 2
+          },
+          {
+            "file": "tests/paint.rs",
+            "match": "import",
+            "tests": 50
           }
         ],
         "unit": 0
