@@ -128,7 +128,7 @@ def check_workspace_os_api(metadata):
 # tầng THẤP HƠN HẲN; cùng tầng không được phụ thuộc nhau. Nguồn duy nhất của bảng tầng (tài liệu chỉ trỏ tới đây).
 MODULE_LAYERS = (
     ("callback", "host", "id", "layout_types", "shortcuts", "text_edit"),
-    ("capture", "keyboard", "retained", "styles"),
+    ("capture", "dock_model", "keyboard", "retained", "styles"),
     ("themes",),
     ("icons",),
     ("components",),

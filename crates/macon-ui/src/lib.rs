@@ -7,6 +7,7 @@ pub mod callback;
 pub mod capture;
 pub mod components;
 mod dispatch;
+mod dock_model;
 mod host;
 pub mod icons;
 pub mod id;

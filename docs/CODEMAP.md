@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 25 module cấp cao, 61 tệp nguồn, 11 widget, 8 seam (trait), 467 `#[test]` trong `src/`, 48 tệp test tích hợp (1042 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 26 module cấp cao, 64 tệp nguồn, 11 widget, 8 seam (trait), 487 `#[test]` trong `src/`, 48 tệp test tích hợp (1042 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -52,6 +52,7 @@ Sinh cùng lúc và từ cùng mô hình dữ liệu với tệp này; khoá s�
 - [`capture`](#capture): `pub mod`
 - [`components`](#components): `pub mod`
 - [`dispatch`](#dispatch): `mod` (nội bộ)
+- [`dock_model`](#dock_model): `mod` (nội bộ)
 - [`host`](#host): `mod` (nội bộ)
 - [`icons`](#icons): `pub mod`
 - [`id`](#id): `pub mod`
@@ -94,8 +95,8 @@ Không thiếu `//!` trong các tệp được kiểm.
 ## Gốc crate (`lib.rs`)
 
 - API (mục `pub` cấp tệp gốc `src/lib.rs`):
-  - mod: `app` L5, `callback` L6, `capture` L7, `components` L8, `icons` L11, `id` L12, `invalidation` L13, `layouts` L18, `paint` L19, `runtime` L24, `shortcuts` L25, `styles` L26, `testing` L27, `text_edit` L28, `themes` L29, `widgets` L31
-  - `pub use`: `engine` L34
+  - mod: `app` L5, `callback` L6, `capture` L7, `components` L8, `icons` L12, `id` L13, `invalidation` L14, `layouts` L19, `paint` L20, `runtime` L25, `shortcuts` L26, `styles` L27, `testing` L28, `text_edit` L29, `themes` L30, `widgets` L32
+  - `pub use`: `engine` L35
 
 ## Seam
 
@@ -336,6 +337,25 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test tích hợp (`tests/`):
   - `dispatch.rs` (theo tên; 99 test)
 
+## dock_model
+
+- Hiển thị: `mod` (nội bộ)
+- Trách nhiệm: Mô hình thuần của dock (U-DOCK bước D0): cây khung chia mà mỗi lá là một nhóm tab, sửa bằng lệnh.
+- Tệp:
+  - `src/dock_model.rs`: (gốc module, mô tả ở trên)
+  - `src/dock_model/random_tests.rs` (test-only) [1 test]: Chuỗi thao tác ngẫu nhiên (seed cố định) so với một mô hình tham chiếu viết riêng: cây đệ quy `Ref`, không dùng chung mã sửa cây với `DockTree`. Mỗi nút tham chiếu mang một nhãn; `Ids` kiểm nhãn ↔ id thật không đổi và id mới không trùng id từng có.
+  - `src/dock_model/tests.rs` (test-only) [19 test]: (test đơn vị)
+- API (mục `pub` cấp tệp gốc `src/dock_model.rs`):
+  - struct: `DockGroup` L109, `DockSplit` L115, `DockTree` L124, `GroupId` L26, `SplitId` L29
+  - enum: `DockAction` L57, `DockAxis` L33, `DockError` L72, `DockNode` L103, `DockSide` L39, `DockSpec` L88, `DockTarget` L47
+  - const: `MAX_DEPTH` L19, `MAX_RATIO` L21, `MIN_RATIO` L20
+- Phương thức (`impl Type`):
+  - `DockTree` (`src/dock_model.rs:132`): `new` L134, `root` L152, `group` L156, `split` L160, `group_of` L164, `insert` L172, `apply` L183, `to_spec` L214, `from_spec` L253
+- Phụ thuộc: `id`
+- Được dùng bởi: (không module nào trong crate)
+- Test đơn vị trong module (`#[test]`): 20
+- Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
+
 ## host
 
 - Hiển thị: `mod` (nội bộ)
@@ -388,7 +408,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `From<String> for Key` (`src/id.rs:31`): `from`
   - `fmt::Display for WidgetId` (`src/id.rs:122`): `fmt`
 - Phụ thuộc: (không module nào trong crate)
-- Được dùng bởi: `app`, `capture`, `components`, `dispatch`, `keyboard`, `layouts`, `paint`, `painter`, `retained`, `runtime`, `testing`, `widget_state`, `widgets`
+- Được dùng bởi: `app`, `capture`, `components`, `dispatch`, `dock_model`, `keyboard`, `layouts`, `paint`, `painter`, `retained`, `runtime`, `testing`, `widget_state`, `widgets`
 - Test đơn vị trong module (`#[test]`): 8
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 31 test)

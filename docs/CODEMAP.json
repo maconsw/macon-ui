@@ -36,7 +36,7 @@
     {
       "class": "production",
       "kind": "mod",
-      "line": 11,
+      "line": 12,
       "name": "icons",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -44,7 +44,7 @@
     {
       "class": "production",
       "kind": "mod",
-      "line": 12,
+      "line": 13,
       "name": "id",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -52,7 +52,7 @@
     {
       "class": "production",
       "kind": "mod",
-      "line": 13,
+      "line": 14,
       "name": "invalidation",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -60,7 +60,7 @@
     {
       "class": "production",
       "kind": "mod",
-      "line": 18,
+      "line": 19,
       "name": "layouts",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -68,7 +68,7 @@
     {
       "class": "production",
       "kind": "mod",
-      "line": 19,
+      "line": 20,
       "name": "paint",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -76,7 +76,7 @@
     {
       "class": "production",
       "kind": "mod",
-      "line": 24,
+      "line": 25,
       "name": "runtime",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -84,7 +84,7 @@
     {
       "class": "production",
       "kind": "mod",
-      "line": 25,
+      "line": 26,
       "name": "shortcuts",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -92,7 +92,7 @@
     {
       "class": "production",
       "kind": "mod",
-      "line": 26,
+      "line": 27,
       "name": "styles",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -100,7 +100,7 @@
     {
       "class": "production",
       "kind": "mod",
-      "line": 27,
+      "line": 28,
       "name": "testing",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -108,7 +108,7 @@
     {
       "class": "production",
       "kind": "mod",
-      "line": 28,
+      "line": 29,
       "name": "text_edit",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -116,7 +116,7 @@
     {
       "class": "production",
       "kind": "mod",
-      "line": 29,
+      "line": 30,
       "name": "themes",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -124,7 +124,7 @@
     {
       "class": "production",
       "kind": "mod",
-      "line": 31,
+      "line": 32,
       "name": "widgets",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -132,7 +132,7 @@
     {
       "class": "production",
       "kind": "use",
-      "line": 34,
+      "line": 35,
       "name": "engine",
       "path": "src/lib.rs",
       "vis": "pub"
@@ -2878,6 +2878,232 @@
       "api": [
         {
           "class": "production",
+          "kind": "struct",
+          "line": 109,
+          "name": "DockGroup",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "struct",
+          "line": 115,
+          "name": "DockSplit",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "struct",
+          "line": 124,
+          "name": "DockTree",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "struct",
+          "line": 26,
+          "name": "GroupId",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "struct",
+          "line": 29,
+          "name": "SplitId",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "enum",
+          "line": 57,
+          "name": "DockAction",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "enum",
+          "line": 33,
+          "name": "DockAxis",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "enum",
+          "line": 72,
+          "name": "DockError",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "enum",
+          "line": 103,
+          "name": "DockNode",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "enum",
+          "line": 39,
+          "name": "DockSide",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "enum",
+          "line": 88,
+          "name": "DockSpec",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "enum",
+          "line": 47,
+          "name": "DockTarget",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "const",
+          "line": 19,
+          "name": "MAX_DEPTH",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "const",
+          "line": 21,
+          "name": "MAX_RATIO",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "production",
+          "kind": "const",
+          "line": 20,
+          "name": "MIN_RATIO",
+          "path": "src/dock_model.rs",
+          "vis": "pub(crate)"
+        }
+      ],
+      "depends_on": [
+        "id"
+      ],
+      "doc": "Mô hình thuần của dock (U-DOCK bước D0): cây khung chia mà mỗi lá là một nhóm tab, sửa bằng lệnh.",
+      "files": [
+        {
+          "class": "production",
+          "declared": true,
+          "doc": "Mô hình thuần của dock (U-DOCK bước D0): cây khung chia mà mỗi lá là một nhóm tab, sửa bằng lệnh.",
+          "path": "src/dock_model.rs",
+          "tests": 0
+        },
+        {
+          "class": "test-only",
+          "declared": true,
+          "doc": "Chuỗi thao tác ngẫu nhiên (seed cố định) so với một mô hình tham chiếu viết riêng: cây đệ quy `Ref`, không dùng chung mã sửa cây với `DockTree`. Mỗi nút tham chiếu mang một nhãn; `Ids` kiểm nhãn ↔ id thật không đổi và id mới không trùng id từng có.",
+          "path": "src/dock_model/random_tests.rs",
+          "tests": 1
+        },
+        {
+          "class": "test-only",
+          "declared": true,
+          "doc": "",
+          "path": "src/dock_model/tests.rs",
+          "tests": 19
+        }
+      ],
+      "methods": [
+        {
+          "class": "production",
+          "impl": "inherent",
+          "line": 132,
+          "methods": [
+            {
+              "class": "production",
+              "line": 134,
+              "name": "new",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 152,
+              "name": "root",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 156,
+              "name": "group",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 160,
+              "name": "split",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 164,
+              "name": "group_of",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 172,
+              "name": "insert",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 183,
+              "name": "apply",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 214,
+              "name": "to_spec",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 253,
+              "name": "from_spec",
+              "vis": "pub(crate)"
+            }
+          ],
+          "path": "src/dock_model.rs",
+          "trait": null,
+          "type": "DockTree"
+        }
+      ],
+      "name": "dock_model",
+      "reexported_at_crate_root": [],
+      "root": "src/dock_model.rs",
+      "tests": {
+        "integration": [],
+        "unit": 20
+      },
+      "used_by": [],
+      "visibility": "private"
+    },
+    {
+      "api": [
+        {
+          "class": "production",
           "kind": "trait",
           "line": 32,
           "name": "CaretMetrics",
@@ -3537,6 +3763,7 @@
         "capture",
         "components",
         "dispatch",
+        "dock_model",
         "keyboard",
         "layouts",
         "paint",
@@ -9696,7 +9923,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 467,
+  "src_tests": 487,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
