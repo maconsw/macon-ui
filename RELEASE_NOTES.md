@@ -10,6 +10,12 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - A splitter is a Tab stop: the arrow keys move it by 16 dp, Home and End move it to the ends. `splitter_key` gives the key to focus it with `UiCx::focus`.
 - `Theme::controls.splitter_size` (8 dp).
 - The example `split`: `cargo run -p macon-ui --example split`.
+- **Title bar drawn by the application** (experimental): open the window with `WindowConfig::with_frame(WindowFrame::Custom)` and call `UiCx::window_command(WindowCommand)` to drag, minimize, maximize or restore the window, or to open the system menu. The command runs after the current event, and the last call in one event wins. `PlatformEvent::MaximizedChanged(bool)` reaches `Ui::on_platform_event`. There is no ready-made title bar widget yet. Not checked on a real window.
+  - `UiCx::exit` does not send `CloseRequested`. A close button that calls it directly skips the application's "unsaved changes" question: let the button and `CloseRequested` call the same function.
+  - On Windows and Linux the engine keeps a 4 dp strip along the window edges for resizing. Leave a margin of at least 4 dp beside a `ScrollView` at the right edge, or its scroll bar is partly covered.
+  - A `Modal` that covers the window also covers the title bar.
+- `UiHost::window_command`, with a default that does nothing: existing hosts still compile.
+- The example `custom_header`: `cargo run -p macon-ui --example custom_header`.
 
 ### Changed
 
