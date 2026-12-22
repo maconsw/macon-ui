@@ -228,6 +228,22 @@
       "widgets": [
         "split"
       ]
+    },
+    {
+      "doc": "`Table`: bảng 10.000 tệp với ba cột kéo đổi cỡ được, chọn dòng và một nút trả cột về cỡ mặc định.",
+      "file": "examples/table.rs",
+      "modules": [
+        "app",
+        "components",
+        "id",
+        "layouts",
+        "runtime",
+        "widgets"
+      ],
+      "widgets": [
+        "table",
+        "virtual_list"
+      ]
     }
   ],
   "missing_docs": [],
@@ -9066,11 +9082,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 85,
+          "line": 86,
           "methods": [
             {
               "class": "production",
-              "line": 88,
+              "line": 89,
               "name": "table",
               "vis": "pub"
             }
@@ -11066,7 +11082,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 79,
+          "line": 80,
           "name": "table_rows_id",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -11074,7 +11090,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 65,
+          "line": 66,
           "name": "Table",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -11082,7 +11098,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 65,
+          "line": 66,
           "name": "TableCell",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -11090,7 +11106,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 65,
+          "line": 66,
           "name": "TableColumn",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -11098,7 +11114,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 65,
+          "line": 66,
           "name": "TableRow",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -11118,11 +11134,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 85,
+          "line": 86,
           "methods": [
             {
               "class": "production",
-              "line": 88,
+              "line": 89,
               "name": "table",
               "vis": "pub"
             }

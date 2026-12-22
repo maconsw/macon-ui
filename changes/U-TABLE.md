@@ -19,6 +19,7 @@ Kế hoạch: `plans/U-TABLE.md` (kho PM), kèm sáu điều chỉnh T1-T6 của
   từng khung mà `view` không chạy. Bảng dựng tay không đúng dạng thì hàng vẽ như ngoài bảng.
 - `columns` vào quy tắc lan truyền 3 và hình học của oracle (T4). Thiếu nó thì oracle báo thiếu bit khi rê vạch (đã thấy đỏ).
 - `disabled(true)` trên bảng vô hiệu tiêu đề, vạch và mọi hàng; thân vẫn cuộn được.
+- Ví dụ `examples/table.rs`: 10.000 hàng, ba cột, nút trả cỡ mặc định (T5).
 - Test: `tests/table_columns.rs` và `invalidation_model::the_invalidation_oracle_holds_on_a_table`.
 
 ## Chưa làm, còn phải nghiệm thu

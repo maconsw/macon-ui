@@ -1,7 +1,8 @@
 //! `Table` (experimental, U-TABLE): bảng nhiều cột, kéo vạch ở tiêu đề để đổi cỡ cột, hàng ảo hoá.
 //!
 //! [`Element::table`] nhận một [`Table`]: các [`TableColumn`], các hàng (một [`VirtualList`](crate::widgets::virtual_list::VirtualList)
-//! trả [`VirtualRow::Cells`](crate::widgets::virtual_list::VirtualRow::Cells)) và thông điệp `on_resize`.
+//! trả [`VirtualRow::Cells`](crate::widgets::virtual_list::VirtualRow::Cells)) và thông điệp `on_resize`. Ví dụ chạy được:
+//! `examples/table.rs`.
 //!
 //! ```
 //! use macon_ui::components::Element;

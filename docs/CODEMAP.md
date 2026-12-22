@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 26 module cấp cao, 68 tệp nguồn, 13 widget, 8 seam (trait), 484 `#[test]` trong `src/`, 53 tệp test tích hợp (1112 `#[test]`, 1 không ghép được), 6 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 26 module cấp cao, 68 tệp nguồn, 13 widget, 8 seam (trait), 484 `#[test]` trong `src/`, 53 tệp test tích hợp (1112 `#[test]`, 1 không ghép được), 7 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -1020,7 +1020,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Modal` (`src/widgets/modal.rs:98`): `new` L100, `on_dismiss` L113, `placement` L120, `width` L128, `scrim` L135, `initial_focus` L148
   - `Element` (`src/widgets/modal.rs:154`): `modal` L157
   - `Element` (`src/widgets/split.rs:171`): `split_pane` L175
-  - `Element` (`src/widgets/table.rs:85`): `table` L88
+  - `Element` (`src/widgets/table.rs:86`): `table` L89
   - `TabBar` (`src/widgets/tabs.rs:93`): `close_visible` L100, `strip` L108
   - `Element` (`src/widgets/tabs.rs:121`): `tab_bar` L124
   - `TabBar` (`src/widgets/tabs.rs:182`): `hit_test` L187, `click` L205, `key` L229, `wheel` L255
@@ -1222,10 +1222,10 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Table` (experimental, U-TABLE): bảng nhiều cột, kéo vạch ở tiêu đề để đổi cỡ cột, hàng ảo hoá.
 - Tệp: `src/widgets/table.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/table.rs`):
-  - fn: `table_rows_id` L79
-  - `pub use`: `Table` L65, `TableCell` L65, `TableColumn` L65, `TableRow` L65
+  - fn: `table_rows_id` L80
+  - `pub use`: `Table` L66, `TableCell` L66, `TableColumn` L66, `TableRow` L66
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/table.rs:85`): `table` L88
+  - `Element` (`src/widgets/table.rs:86`): `table` L89
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `table.rs` (theo tên; 4 test)
@@ -1337,6 +1337,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `gallery_render/main.rs`: Render real macon-ui widgets offscreen to PNG for the gallery's "Preview" frames, plus a `manifest.json`. Dùng: `components`, `icons`, `id`, `layouts`, `runtime`, `testing`, `themes`, `widgets`, `widgets::list`, `widgets::modal`, `widgets::split`, `widgets::tabs`
 - `hello.rs`: Ví dụ tối thiểu cho vòng đời của U5: `view` → layout → present, hẹn giờ và `Harness`, trên cửa sổ thật. Dùng: `app`, `components`, `layouts`, `runtime`, `themes`
 - `split.rs`: `SplitPane`: ba cột kéo được, cột giữa chia tiếp thành hai hàng, và một bảng tự dựng có cột kéo được. Dùng: `app`, `components`, `layouts`, `runtime`, `widgets`, `widgets::split`
+- `table.rs`: `Table`: bảng 10.000 tệp với ba cột kéo đổi cỡ được, chọn dòng và một nút trả cột về cỡ mặc định. Dùng: `app`, `components`, `id`, `layouts`, `runtime`, `widgets`, `widgets::table`, `widgets::virtual_list`
 
 ## Test tích hợp không ghép được với module hay widget nào
 
