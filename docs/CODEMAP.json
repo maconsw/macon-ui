@@ -2319,6 +2319,11 @@
             "tests": 99
           },
           {
+            "file": "tests/engine_contract.rs",
+            "match": "import",
+            "tests": 50
+          },
+          {
             "file": "tests/headless_scripted.rs",
             "match": "import",
             "tests": 13
@@ -2376,7 +2381,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 48
+            "tests": 50
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -3763,7 +3768,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 48
+            "tests": 50
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -4396,7 +4401,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 315,
+          "line": 320,
           "name": "LayoutInput",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -4412,7 +4417,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 274,
+          "line": 279,
           "name": "LayoutTree",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -4428,7 +4433,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 338,
+          "line": 343,
           "name": "LayoutError",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -4436,7 +4441,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 931,
+          "line": 936,
           "name": "layout",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -4444,7 +4449,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 375,
+          "line": 380,
           "name": "snap_to_pixel",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -4551,11 +4556,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 249,
+          "line": 253,
           "methods": [
             {
               "class": "production",
-              "line": 253,
+              "line": 257,
               "name": "new",
               "vis": "pub"
             }
@@ -4567,35 +4572,35 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 279,
+          "line": 284,
           "methods": [
             {
               "class": "production",
-              "line": 282,
+              "line": 287,
               "name": "from_nodes",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 292,
+              "line": 297,
               "name": "nodes",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 297,
+              "line": 302,
               "name": "get",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 302,
+              "line": 307,
               "name": "len",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 307,
+              "line": 312,
               "name": "is_empty",
               "vis": "pub"
             }
@@ -4607,11 +4612,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 324,
+          "line": 329,
           "methods": [
             {
               "class": "production",
-              "line": 326,
+              "line": 331,
               "name": "new",
               "vis": "pub"
             }
@@ -4655,11 +4660,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 345,
+          "line": 350,
           "methods": [
             {
               "class": "production",
-              "line": 346,
+              "line": 351,
               "name": "fmt",
               "vis": ""
             }
@@ -4671,11 +4676,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 358,
+          "line": 363,
           "methods": [
             {
               "class": "production",
-              "line": 359,
+              "line": 364,
               "name": "source",
               "vis": ""
             }
@@ -4687,11 +4692,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 367,
+          "line": 372,
           "methods": [
             {
               "class": "production",
-              "line": 368,
+              "line": 373,
               "name": "from",
               "vis": ""
             }
@@ -4777,6 +4782,11 @@
             "tests": 99
           },
           {
+            "file": "tests/engine_contract.rs",
+            "match": "import",
+            "tests": 50
+          },
+          {
             "file": "tests/hit_audit_model.rs",
             "match": "import",
             "tests": 1
@@ -4829,7 +4839,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 48
+            "tests": 50
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -5036,7 +5046,7 @@
           {
             "file": "tests/paint.rs",
             "match": "name",
-            "tests": 48
+            "tests": 50
           },
           {
             "file": "tests/bench_rebuild.rs",
@@ -5047,6 +5057,11 @@
             "file": "tests/canvas.rs",
             "match": "import",
             "tests": 54
+          },
+          {
+            "file": "tests/engine_contract.rs",
+            "match": "import",
+            "tests": 50
           },
           {
             "file": "tests/scroll.rs",
@@ -5935,6 +5950,11 @@
             "tests": 99
           },
           {
+            "file": "tests/engine_contract.rs",
+            "match": "import",
+            "tests": 50
+          },
+          {
             "file": "tests/headless_scripted.rs",
             "match": "import",
             "tests": 13
@@ -5992,7 +6012,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 48
+            "tests": 50
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -6496,7 +6516,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 48
+            "tests": 50
           },
           {
             "file": "tests/split.rs",
@@ -7434,7 +7454,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 48
+            "tests": 50
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -8141,6 +8161,11 @@
             "tests": 2
           },
           {
+            "file": "tests/engine_contract.rs",
+            "match": "import",
+            "tests": 50
+          },
+          {
             "file": "tests/icons.rs",
             "match": "import",
             "tests": 30
@@ -8178,7 +8203,7 @@
           {
             "file": "tests/paint.rs",
             "match": "import",
-            "tests": 48
+            "tests": 50
           },
           {
             "file": "tests/scroll.rs",
@@ -9710,6 +9735,11 @@
             "tests": 7
           },
           {
+            "file": "tests/paint.rs",
+            "match": "import",
+            "tests": 50
+          },
+          {
             "file": "tests/scroll_tabs.rs",
             "match": "import",
             "tests": 4
@@ -10257,12 +10287,7 @@
     }
   ],
   "src_tests": 484,
-  "unmatched_integration_tests": [
-    {
-      "file": "tests/engine_contract.rs",
-      "tests": 49
-    }
-  ],
+  "unmatched_integration_tests": [],
   "widgets": [
     {
       "api": [],
@@ -10726,6 +10751,11 @@
             "file": "tests/click_timer_budget.rs",
             "match": "import",
             "tests": 4
+          },
+          {
+            "file": "tests/paint.rs",
+            "match": "import",
+            "tests": 50
           },
           {
             "file": "tests/split_input.rs",
@@ -11930,6 +11960,11 @@
             "file": "tests/bench_virtual_list.rs",
             "match": "import",
             "tests": 2
+          },
+          {
+            "file": "tests/paint.rs",
+            "match": "import",
+            "tests": 50
           },
           {
             "file": "tests/split_input.rs",
