@@ -209,7 +209,8 @@ pub(crate) fn paint_traced<Msg>(
     painter.finish().map(|list| (list, trace))
 }
 
-/// Thân của [`paint_frames`]: phát lệnh vẽ của cả cây vào `painter` (chưa gom clip) và trả lại nó.
+/// Thân của [`paint_frames`]: phát lệnh vẽ của cả cây vào `painter` và trả lại nó (nhóm clip cuối có
+/// thể còn mở: [`Painter::finish`] đóng).
 fn paint_into<'p, Msg>(
     root: &Element<Msg>,
     layout: &LayoutTree,
