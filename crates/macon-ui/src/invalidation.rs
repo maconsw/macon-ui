@@ -75,6 +75,8 @@
 //! | `WidgetState.text_scroll_y`, `WidgetState.area_caret` | `PAINT` (cuộn dọc, cột mong muốn, phía chỗ ngắt mềm, lần đưa con trỏ vào tầm nhìn của `TextArea`; layout không đọc) |
 //! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
 //! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |
+//! | `ListEntry`: `Cells.cells`, `Cells.selected` (U-TABLE); đổi giữa `Cells` và loại hàng khác | `PAINT` |
+//! | `ListEntry`: `Cells.on_select`, `Cells.on_activate` | không bit nào |
 //! | `list`: số hàng, khoá hoặc thứ tự hàng đổi (thu/mở nhóm, thêm/xoá mục) | `STRUCTURE` trên node `list` (hàng là node có `WidgetId` theo khoá, H6) |
 //! | `VirtualList.total`, `VirtualList.row_height` | `LAYOUT \| PAINT` (cỡ của danh sách và chỗ của mọi hàng) |
 //! | `VirtualList.key_of`, `row`, `index_of` (closure khác), `overscan`, `first_selected` | không bit nào (nội dung hàng đi qua các hàng được dựng, là con của danh sách và tự phân loại; chỉ số đang chọn đi qua `WidgetState.active_item`) |
@@ -210,6 +212,7 @@ use crate::components::kinds::canvas::Canvas;
 use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::split::{PaneFact, SplitAxis, SplitSpec};
+use crate::components::kinds::table::TableRow;
 use crate::components::kinds::tabs::{Tab, TabBar};
 use crate::components::kinds::text_area::TextArea;
 use crate::components::kinds::text_input::TextInput;
@@ -805,8 +808,32 @@ fn classify_list_entry<Msg>(old: &ListEntry<Msg>, new: &ListEntry<Msg>) -> Inval
                 Invalidation::NONE
             }
         }
-        (ListEntry::Header(_), ListEntry::Item { .. })
-        | (ListEntry::Item { .. }, ListEntry::Header(_)) => Invalidation::PAINT,
+        (ListEntry::Cells(old), ListEntry::Cells(new)) => {
+            let TableRow {
+                key: _,
+                cells: old_cells,
+                selected: old_selected,
+                on_select: _,
+                on_activate: _,
+            } = old;
+            let TableRow {
+                key: _,
+                cells: new_cells,
+                selected: new_selected,
+                on_select: _,
+                on_activate: _,
+            } = new;
+            if old_cells != new_cells || old_selected != new_selected {
+                Invalidation::PAINT
+            } else {
+                Invalidation::NONE
+            }
+        }
+        (ListEntry::Header(_), ListEntry::Item { .. } | ListEntry::Cells(_))
+        | (ListEntry::Item { .. }, ListEntry::Header(_) | ListEntry::Cells(_))
+        | (ListEntry::Cells(_), ListEntry::Header(_) | ListEntry::Item { .. }) => {
+            Invalidation::PAINT
+        }
     }
 }
 
@@ -1524,6 +1551,21 @@ mod tests {
                         "list.item.on_select",
                         "list.item.on_activate",
                         "list.item.grouped",
+                    ]
+                }
+                ListEntry::Cells(row) => {
+                    let TableRow {
+                        key: _,
+                        cells: _,
+                        selected: _,
+                        on_select: _,
+                        on_activate: _,
+                    } = row;
+                    &[
+                        "list.cells.cells",
+                        "list.cells.selected",
+                        "list.cells.on_select",
+                        "list.cells.on_activate",
                     ]
                 }
             },
@@ -2429,6 +2471,10 @@ mod tests {
         Element::new(ElementKind::ListEntry(entry))
     }
 
+    fn cells_entry(f: impl FnOnce(TableRow<Msg>) -> TableRow<Msg>) -> ListEntry<Msg> {
+        ListEntry::Cells(f(TableRow::new("a", ["x", "y"], Msg::A)))
+    }
+
     fn list_view(collapsed: bool) -> crate::widgets::list::ListView<Msg> {
         use crate::widgets::list::{ListSection, ListView};
         ListView::new(vec![
@@ -2457,7 +2503,7 @@ mod tests {
         let header = |f: fn(ListHeader<Msg>) -> ListHeader<Msg>| {
             list_entry_el(ListEntry::Header(f(match header_entry() {
                 ListEntry::Header(h) => h,
-                ListEntry::Item { .. } => unreachable!(),
+                ListEntry::Item { .. } | ListEntry::Cells(_) => unreachable!(),
             })))
         };
         vec![
@@ -2558,6 +2604,37 @@ mod tests {
                     item: ListItem::new("a", "Mục", Msg::A),
                     grouped: true,
                 }),
+                PAINT,
+            ),
+            row(
+                "list.cells.cells",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(ListEntry::Cells(TableRow::new("a", ["x", "z"], Msg::A))),
+                PAINT,
+            ),
+            row(
+                "list.cells.selected",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(cells_entry(|r| r.selected(true))),
+                PAINT,
+            ),
+            row(
+                "list.cells.on_select",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(ListEntry::Cells(TableRow::new("a", ["x", "y"], Msg::B))),
+                NONE,
+            ),
+            row(
+                "list.cells.on_activate",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(cells_entry(|r| r.on_activate(Msg::B))),
+                NONE,
+            ),
+            // Đổi loại hàng cùng khoá.
+            row(
+                "list.cells.cells",
+                list_entry_el(item_entry("a")),
+                list_entry_el(cells_entry(|r| r)),
                 PAINT,
             ),
         ]
@@ -3157,6 +3234,11 @@ mod tests {
         // Tiêu đề nhóm cùng tag `list_entry` với mục nên không nằm trong `samples()`.
         expected.extend(
             kind_fields(list_entry_el(header_entry()).kind())
+                .iter()
+                .copied(),
+        );
+        expected.extend(
+            kind_fields(list_entry_el(cells_entry(|r| r)).kind())
                 .iter()
                 .copied(),
         );

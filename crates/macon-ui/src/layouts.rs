@@ -15,7 +15,7 @@ use crate::components::{Element, ElementKind};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::text::{MAX_FONT_DP, TextStyle};
 use crate::id::WidgetId;
-use crate::layout_types::{intersect, sane};
+use crate::layout_types::{ColumnSpan, intersect, sane};
 use crate::runtime::{ReconcileError, ResolvedTree, UiRuntime};
 use crate::themes::Theme;
 
@@ -246,6 +246,8 @@ pub struct LayoutNode {
     pub parent: Option<usize>,
     /// Độ sâu (gốc = 0).
     pub depth: u16,
+    /// Mép các cột của hàng nhiều ô trong bảng; `None` với mọi node khác (hiện luôn `None`: U-TABLE bước 2 đặt).
+    pub(crate) columns: Option<Arc<[ColumnSpan]>>,
 }
 
 impl LayoutNode {
@@ -266,6 +268,7 @@ impl LayoutNode {
             split: None,
             parent: None,
             depth: 0,
+            columns: None,
         }
     }
 }
@@ -1425,6 +1428,7 @@ pub(crate) fn layout_resolved<Msg>(
                 .flatten(),
             parent,
             depth,
+            columns: None,
         });
     }
     LayoutTree::from_nodes(nodes)
