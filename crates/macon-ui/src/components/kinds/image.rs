@@ -1,0 +1,162 @@
+//! Kiểu mô tả của phần tử ảnh (`Image`); layout và chỗ giữ sẵn (U-IMAGE lát 1a). Phần vẽ ảnh chưa có: phần tử chỉ
+//! vẽ nền `surface` của nó.
+//!
+//! Widget không sở hữu texture: ứng dụng tạo, giữ và huỷ; UI không bao giờ tự huỷ, kể cả khi phần tử rời cây.
+
+use crate::components::{Element, ElementKind};
+use crate::engine::geometry::Size;
+use crate::engine::graphics::texture::TextureHandle;
+use crate::layout_types::MAX_DIMENSION;
+
+/// Experimental: Texture và cỡ của nó. Rẻ để chép; không sở hữu texture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct ImageSource {
+    /// `None`: chỗ giữ sẵn (ảnh đang giải mã).
+    pub(crate) texture: Option<TextureHandle>,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) density: f32,
+}
+
+impl ImageSource {
+    /// Experimental: Ảnh từ `texture` cỡ `width × height` pixel.
+    pub fn new(texture: TextureHandle, width: u32, height: u32) -> Self {
+        Self {
+            texture: Some(texture),
+            ..Self::placeholder(width, height)
+        }
+    }
+
+    /// Experimental: Giữ chỗ cho ảnh `width × height` pixel chưa có texture: có cỡ, không vẽ ảnh.
+    pub fn placeholder(width: u32, height: u32) -> Self {
+        Self {
+            texture: None,
+            width,
+            height,
+            density: 1.0,
+        }
+    }
+
+    /// Experimental: Số pixel ảnh trên mỗi dp (ảnh `@2x`: `2.0`; mặc định `1.0`). Giá trị không hữu hạn hay ≤ 0 làm
+    /// cỡ tự nhiên bằng 0.
+    pub fn density(mut self, px_per_dp: f32) -> Self {
+        self.density = px_per_dp;
+        self
+    }
+
+    /// Cỡ tự nhiên (dp): `pixel / density`, thu nhỏ giữ tỉ lệ nếu vượt [`MAX_DIMENSION`]. Cỡ pixel 0, `density` hoặc
+    /// kết quả không hợp lệ thì `0 × 0`.
+    pub(crate) fn natural_size(&self) -> Size {
+        let zero = Size::new(0.0, 0.0);
+        if self.width == 0 || self.height == 0 || !(self.density.is_finite() && self.density > 0.0)
+        {
+            return zero;
+        }
+        let width = self.width as f32 / self.density;
+        let height = self.height as f32 / self.density;
+        if !(width.is_finite() && height.is_finite()) {
+            return zero;
+        }
+        let shrink = (MAX_DIMENSION / width.max(height)).min(1.0);
+        Size::new(width * shrink, height * shrink)
+    }
+}
+
+/// Experimental: Cách đặt ảnh vào vùng nội dung khi tỉ lệ hoặc cỡ của hai bên khác nhau.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum ImageFit {
+    /// Giữ tỉ lệ, vừa trong vùng, căn giữa.
+    #[default]
+    Contain,
+    /// Giữ tỉ lệ, phủ kín vùng, căn giữa; phần thừa bị cắt.
+    Cover,
+    /// Lấp đầy vùng, chấp nhận méo.
+    Fill,
+    /// Đúng cỡ tự nhiên, căn giữa.
+    None,
+}
+
+/// Experimental: Mô tả một phần tử ảnh; dựng phần tử bằng [`Element::image`].
+///
+/// Cỡ tự nhiên (dp) là `pixel / density`. Một trục đã định (`Fixed`, hay `Fill` theo chiều ngang) và trục kia `Hug`
+/// thì trục kia theo tỉ lệ ảnh; `Fill` chiều dọc với rộng `Hug` thì rộng giữ cỡ tự nhiên. `min`/`max` thắng tỉ lệ.
+/// `Align::Stretch` không giãn ảnh `Hug`. Ảnh không nhận focus và không xử lý input.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Image {
+    pub(crate) source: ImageSource,
+    pub(crate) fit: ImageFit,
+    pub(crate) opacity: f32,
+    pub(crate) label: Option<String>,
+}
+
+impl Image {
+    /// Experimental: Ảnh từ `source`, `Contain`, độ đục 1, không nhãn.
+    pub fn new(source: ImageSource) -> Self {
+        Self {
+            source,
+            fit: ImageFit::default(),
+            opacity: 1.0,
+            label: None,
+        }
+    }
+
+    /// Experimental: Cách đặt ảnh vào vùng nội dung.
+    pub fn fit(mut self, fit: ImageFit) -> Self {
+        self.fit = fit;
+        self
+    }
+
+    /// Experimental: Độ đục của ảnh.
+    pub fn opacity(mut self, opacity: f32) -> Self {
+        self.opacity = opacity;
+        self
+    }
+
+    /// Experimental: Tên của ảnh cho test và lớp trợ năng sau này; không được vẽ.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+}
+
+impl<Msg> Element<Msg> {
+    /// Experimental: Phần tử ảnh (lá), mặc định `Hug × Hug`. Xem [`Image`].
+    pub fn image(image: Image) -> Self {
+        Self::new(ElementKind::Image(image))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn natural_size_is_pixels_over_density_and_zero_when_invalid() {
+        let source = ImageSource::placeholder(200, 100);
+        assert_eq!(source.natural_size(), Size::new(200.0, 100.0));
+        assert_eq!(source.density(2.0).natural_size(), Size::new(100.0, 50.0));
+        for bad in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::MIN_POSITIVE / 1e6] {
+            assert_eq!(
+                source.density(bad).natural_size(),
+                Size::new(0.0, 0.0),
+                "density {bad}"
+            );
+        }
+        for empty in [(0, 100), (200, 0)] {
+            let size = ImageSource::placeholder(empty.0, empty.1).natural_size();
+            assert_eq!(size, Size::new(0.0, 0.0));
+        }
+    }
+
+    #[test]
+    fn a_huge_natural_size_is_shrunk_with_its_aspect_ratio() {
+        let size = ImageSource::placeholder(400, 100)
+            .density(1e-6)
+            .natural_size();
+        assert_eq!(size.width, MAX_DIMENSION);
+        assert!((size.height - MAX_DIMENSION / 4.0).abs() <= 1.0, "{size:?}");
+    }
+}

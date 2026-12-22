@@ -202,6 +202,7 @@
 //! không dựng dữ kiện loại cho từng bên. Cặp có thay đổi trả thêm phần lối tắt đã so trước khi thấy khác.
 
 use crate::components::kinds::canvas::Canvas;
+use crate::components::kinds::image::{Image, ImageFit, ImageSource};
 use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::tabs::{Tab, TabBar};
@@ -209,6 +210,7 @@ use crate::components::kinds::text_area::TextArea;
 use crate::components::kinds::text_input::TextInput;
 use crate::components::kinds::virtual_list::{RowHeight, VirtualList};
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
+use crate::engine::graphics::texture::TextureHandle;
 use crate::layout_types::LayoutProps;
 use crate::widget_state::WidgetState;
 use core::fmt;
@@ -396,6 +398,8 @@ struct KindFacts<'a, Msg> {
     list_entry: Option<&'a ListEntry<Msg>>,
     /// Số hàng và chiều cao hàng của một danh sách ảo; đổi ⇒ `LAYOUT | PAINT` (cỡ của danh sách và chỗ của mọi hàng).
     virtual_list: Option<(usize, RowHeight)>,
+    /// Ảnh: cỡ pixel và `density` (đổi ⇒ `LAYOUT | PAINT`); tay cầm texture, `fit`, `opacity` (đổi ⇒ `PAINT`).
+    image: Option<ImageFacts>,
 }
 
 fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
@@ -412,6 +416,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             list_entry: None,
             virtual_list: None,
             area: None,
+            image: None,
         },
         ElementKind::Button { label, on_press } => KindFacts {
             text: Some(label),
@@ -425,6 +430,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             list_entry: None,
             virtual_list: None,
             area: None,
+            image: None,
         },
         ElementKind::TabBar(bar) => KindFacts {
             text: None,
@@ -438,6 +444,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             list_entry: None,
             virtual_list: None,
             area: None,
+            image: None,
         },
         ElementKind::ListEntry(entry) => KindFacts {
             text: None,
@@ -451,6 +458,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             list_entry: Some(entry),
             virtual_list: None,
             area: None,
+            image: None,
         },
         ElementKind::Panel
         | ElementKind::Row
@@ -469,6 +477,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             list_entry: None,
             virtual_list: None,
             area: None,
+            image: None,
         },
         ElementKind::Modal {
             // Chỉ dùng khi nhấp scrim hoặc Esc (chỉ mục input dựng lại mỗi khung, không so giá trị `Msg`); layout và
@@ -490,6 +499,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             list_entry: None,
             virtual_list: None,
             area: None,
+            image: None,
         },
         ElementKind::Canvas { canvas } => {
             // Destructure đủ: thêm trường vào `Canvas` thì phải quyết nó vào ô nào. `painter` và `on_event` là
@@ -517,6 +527,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 list_entry: None,
                 virtual_list: None,
                 area: None,
+                image: None,
             }
         }
         ElementKind::TextInput(input) => {
@@ -545,6 +556,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 list_entry: None,
                 virtual_list: None,
                 area: None,
+                image: None,
             }
         }
         ElementKind::TextArea(area) => {
@@ -580,6 +592,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                     wrap: *wrap,
                     rows,
                 }),
+                image: None,
             }
         }
         ElementKind::VirtualList(list) => {
@@ -606,9 +619,55 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 list_entry: None,
                 virtual_list: Some((*total, *row_height)),
                 area: None,
+                image: None,
+            }
+        }
+        ElementKind::Image(image) => {
+            // Destructure đủ: thêm trường vào `Image` hay `ImageSource` thì phải quyết nó vào ô nào. `label` không vẽ
+            // và không đổi layout.
+            let Image {
+                source,
+                fit,
+                opacity,
+                label: _,
+            } = image;
+            let ImageSource {
+                texture,
+                width,
+                height,
+                density,
+            } = *source;
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                area: None,
+                image: Some(ImageFacts {
+                    texture,
+                    size: (width, height),
+                    density,
+                    fit: *fit,
+                    opacity: *opacity,
+                }),
             }
         }
     }
+}
+
+/// Phần của một ảnh mà layout và vẽ đọc.
+struct ImageFacts {
+    texture: Option<TextureHandle>,
+    size: (u32, u32),
+    density: f32,
+    fit: ImageFit,
+    opacity: f32,
 }
 
 /// Dữ kiện phân loại của một `TextArea` ([`KindFacts::area`]).
@@ -655,6 +714,14 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
         }
         if old.rows != new.rows {
             bits |= Invalidation::LAYOUT;
+        }
+    }
+    if let (Some(old), Some(new)) = (&old.image, &new.image) {
+        if old.size != new.size || old.density != new.density {
+            bits |= LAYOUT_PAINT;
+        }
+        if old.texture != new.texture || old.fit != new.fit || old.opacity != new.opacity {
+            bits |= Invalidation::PAINT;
         }
     }
     bits
@@ -1277,7 +1344,17 @@ mod tests {
             text_area(|t| t),
             list_entry_el(item_entry("a")),
             virtual_list(|l| l),
+            image(|i| i),
         ]
+    }
+
+    /// Ảnh giữ chỗ 40×20, sửa bằng `f`.
+    fn image(f: impl FnOnce(Image) -> Image) -> El {
+        image_of(ImageSource::placeholder(40, 20), f)
+    }
+
+    fn image_of(source: ImageSource, f: impl FnOnce(Image) -> Image) -> El {
+        Element::image(f(Image::new(source)))
     }
 
     /// Danh sách ảo 10 hàng cao 28 (closure mới mỗi lần gọi), sửa bằng `f`.
@@ -1450,6 +1527,15 @@ mod tests {
             | ElementKind::Stack
             | ElementKind::List
             | ElementKind::ScrollView => &[],
+            ElementKind::Image(image) => {
+                let Image {
+                    source: _,
+                    fit: _,
+                    opacity: _,
+                    label: _,
+                } = image;
+                &["image.source", "image.fit", "image.opacity", "image.label"]
+            }
             ElementKind::VirtualList(list) => {
                 let VirtualList {
                     total: _,
@@ -2555,12 +2641,34 @@ mod tests {
         assert_eq!(classify(&open.children()[0], &shut.children()[0]), PAINT);
     }
 
+    // Tay cầm texture không dựng được ngoài engine: đổi tay cầm được kiểm bằng test GPU ở U-IMAGE 1b.
+    fn image_rows() -> Vec<Row> {
+        let sized = |w, h| image_of(ImageSource::placeholder(w, h), |i| i);
+        let dense = |d| image_of(ImageSource::placeholder(40, 20).density(d), |i| i);
+        let base = || image(|i| i);
+        vec![
+            row("image.source", base(), sized(41, 20), LAYOUT | PAINT),
+            row("image.source", base(), sized(40, 21), LAYOUT | PAINT),
+            row("image.source", base(), dense(2.0), LAYOUT | PAINT),
+            row("image.source", base(), base(), NONE),
+            row(
+                "image.fit",
+                base(),
+                image(|i| i.fit(ImageFit::Cover)),
+                PAINT,
+            ),
+            row("image.opacity", base(), image(|i| i.opacity(0.5)), PAINT),
+            row("image.label", base(), image(|i| i.label("ảnh")), NONE),
+        ]
+    }
+
     fn all_rows() -> Vec<Row> {
         let mut rows = element_rows();
         rows.extend(kind_rows());
         rows.extend(tab_bar_rows());
         rows.extend(list_rows());
         rows.extend(virtual_list_rows());
+        rows.extend(image_rows());
         rows.extend(style_rows());
         rows.extend(layout_rows());
         rows.extend(interaction_rows());
@@ -2677,7 +2785,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 15, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 16, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };

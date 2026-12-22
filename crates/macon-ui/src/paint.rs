@@ -304,7 +304,9 @@ fn paint_into<'p, Msg>(
                 ElementKind::Row
                 | ElementKind::Column
                 | ElementKind::Stack
-                | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
+                | ElementKind::ScrollView
+                // Ảnh: mới có nền (chỗ giữ sẵn); vẽ ảnh ở U-IMAGE 1b.
+                | ElementKind::Image(_) => panel::paint_surface(&mut painter, &ctx, 0.0),
                 ElementKind::Modal { scrim, .. } => {
                     // Nội dung là con đầu (ngay sau nút trong thứ tự duyệt trước).
                     let content = nodes.get(i + 1).filter(|c| c.parent == Some(i));
@@ -454,7 +456,8 @@ fn focus_ring<Msg>(
         | ElementKind::List
         | ElementKind::VirtualList(_)
         | ElementKind::ListEntry(_)
-        | ElementKind::TabBar(_) => 0.0,
+        | ElementKind::TabBar(_)
+        | ElementKind::Image(_) => 0.0,
     };
     let radius = corner_radius(ctx.style, default_radius) + width;
     Some(FocusRing {

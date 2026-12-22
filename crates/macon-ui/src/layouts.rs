@@ -438,6 +438,8 @@ struct KindLayout<'a> {
     scrolls: bool,
     /// Số dòng chữ của lá (`TextArea`): chiều cao tối thiểu = số dòng × chiều cao dòng của kiểu chữ + đệm dọc.
     rows: Option<usize>,
+    /// Ảnh: cỡ tự nhiên (dp). Trục `Hug` theo tỉ lệ của nó khi trục kia đã định.
+    image: Option<Size>,
 }
 
 /// Đặc tính layout của `kind`.
@@ -455,6 +457,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         contains: false,
         scrolls: false,
         rows: None,
+        image: None,
     };
     match kind {
         ElementKind::Label { text } => KindLayout {
@@ -532,6 +535,10 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             rows: Some(area.layout_rows()),
             ..base
         },
+        ElementKind::Image(image) => KindLayout {
+            image: Some(image.source.natural_size()),
+            ..base
+        },
     }
 }
 
@@ -566,6 +573,8 @@ struct Item<'a> {
     clips: bool,
     contains: bool,
     scrolls: bool,
+    /// Xem [`KindLayout::image`].
+    image: Option<Size>,
 }
 
 fn zero() -> Size {
@@ -596,6 +605,16 @@ fn cross_extent(len: Length, floor: f32, min: f32, max: f32, hug: f32, avail: f3
         Length::Hug => hug.max(floor),
     };
     clamp_len(base, min, max)
+}
+
+/// Cạnh còn lại của ảnh cỡ tự nhiên `natural` khi một cạnh nội dung là `known`: `of` là cạnh tự nhiên cùng trục với
+/// `known`, `other` là cạnh cần tìm. Ảnh rỗng thì 0.
+fn by_ratio(known: f32, of: f32, other: f32) -> f32 {
+    if of > 0.0 {
+        sane(known * other / of)
+    } else {
+        0.0
+    }
 }
 
 /// Kích thước chung của các con theo cách xếp `mode` (chưa tính padding của cha).
@@ -996,6 +1015,7 @@ pub(crate) fn layout_resolved<Msg>(
                 clips: k.clips,
                 contains: k.contains,
                 scrolls: k.scrolls,
+                image: k.image,
             }
         })
         .collect();
@@ -1019,15 +1039,48 @@ pub(crate) fn layout_resolved<Msg>(
             Mode::Rows => Size::new(0.0, grid_at(&grids, i).extent()),
             mode => combine(mode, children[i].iter().map(|&c| nat[c]), gap_of(i)),
         };
+        let picture = it.image.unwrap_or_else(zero);
         measured[i] = Size::new(
-            text.width.max(kids.width) + it.pad.horizontal(),
-            text.height.max(kids.height) + it.pad.vertical(),
+            text.width.max(picture.width).max(kids.width) + it.pad.horizontal(),
+            text.height.max(picture.height).max(kids.height) + it.pad.vertical(),
         );
+        let mut width = outer_extent(p.width, measured[i].width, 0.0, p.min.width, p.max.width);
+        let mut content_height = measured[i].height;
+        if let Some(image) = it.image {
+            match (p.width, p.height) {
+                // Chỉ cao đã định: rộng theo tỉ lệ từ chiều cao đã kẹp.
+                (Length::Hug, Length::Fixed(_)) => {
+                    let height = outer_extent(
+                        p.height,
+                        measured[i].height,
+                        it.floor,
+                        p.min.height,
+                        p.max.height,
+                    );
+                    let inner = (height - it.pad.vertical()).max(0.0);
+                    let inner = by_ratio(inner, image.height, image.width).max(kids.width);
+                    width = outer_extent(
+                        p.width,
+                        inner + it.pad.horizontal(),
+                        0.0,
+                        p.min.width,
+                        p.max.width,
+                    );
+                }
+                // Cao `Hug` theo bề rộng (đã định, hoặc đã kẹp theo `min`/`max`).
+                (_, Length::Hug) => {
+                    let inner = (width - it.pad.horizontal()).max(0.0);
+                    let inner = by_ratio(inner, image.width, image.height).max(kids.height);
+                    content_height = inner + it.pad.vertical();
+                }
+                _ => {}
+            }
+        }
         nat[i] = Size::new(
-            outer_extent(p.width, measured[i].width, 0.0, p.min.width, p.max.width),
+            width,
             outer_extent(
                 p.height,
-                measured[i].height,
+                content_height,
                 it.floor,
                 p.min.height,
                 p.max.height,
@@ -1059,11 +1112,13 @@ pub(crate) fn layout_resolved<Msg>(
                 let stretch = it.props.align == Align::Stretch;
                 for &c in &children[i] {
                     let p = items[c].props;
-                    // Chỉ nhãn (chữ xuống dòng được) và vùng chứa có con mới co lại cho vừa; nút (kể cả nút
+                    // Chỉ nhãn (chữ xuống dòng được), ảnh và vùng chứa có con mới co lại cho vừa; nút (kể cả nút
                     // có con) giữ bề rộng chữ.
-                    let can_shrink =
-                        items[c].shrinkable && (items[c].wrap || !children[c].is_empty());
-                    let hug = if stretch {
+                    let picture = items[c].image.is_some();
+                    let can_shrink = items[c].shrinkable
+                        && (items[c].wrap || picture || !children[c].is_empty());
+                    // `Stretch` không giãn ảnh `Hug`: ảnh nhỏ không được phóng theo cha.
+                    let hug = if stretch && !picture {
                         cw
                     } else if can_shrink {
                         nat[c].width.min(cw)
@@ -1087,6 +1142,12 @@ pub(crate) fn layout_resolved<Msg>(
                 sane(measure.measure(t, &it.text_style.with_max_width(cw)).height)
             }
             _ => own[i].height,
+        };
+        // Ảnh: cao `Hug` theo bề rộng đã định; cao khác thì góp cỡ tự nhiên.
+        let own_h = match it.image {
+            Some(image) if p.height == Length::Hug => by_ratio(cw, image.width, image.height),
+            Some(image) => image.height,
+            None => own_h,
         };
         let kids_h = match it.mode {
             Mode::Rows => grid_at(&grids, i).extent(),
@@ -1163,7 +1224,11 @@ pub(crate) fn layout_resolved<Msg>(
                     x[c] = cursor;
                     cursor += w[c];
                     cursor += gap + extra;
-                    let hug = if stretch { ch } else { hh[c] };
+                    let hug = if stretch && items[c].image.is_none() {
+                        ch
+                    } else {
+                        hh[c]
+                    };
                     h[c] = cross_extent(
                         q.height,
                         items[c].floor,

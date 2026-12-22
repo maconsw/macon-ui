@@ -9,6 +9,7 @@
 //! ở cấp phần tử ([`InteractionProps`]).
 
 use crate::components::kinds::canvas::Canvas;
+use crate::components::kinds::image::Image;
 use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::tabs::TabBar;
@@ -160,6 +161,8 @@ pub enum ElementKind<Msg> {
     /// Danh sách ảo (U-VIRTUAL-LIST, xem [`crate::widgets::virtual_list`]): vùng chứa mà `UiApp` tự dựng các
     /// [`ElementKind::ListEntry`] quanh vùng nhìn; dựng bằng [`Element::virtual_list`].
     VirtualList(VirtualList<Msg>),
+    /// Ảnh (U-IMAGE, xem [`crate::widgets::image`]): phần tử lá, không focus; dựng bằng [`Element::image`].
+    Image(Image),
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -181,6 +184,7 @@ impl<Msg> ElementKind<Msg> {
             Self::ListEntry(_) => crate::components::kinds::list::ENTRY_TAG,
             Self::TextArea(_) => "text_area",
             Self::VirtualList(_) => crate::components::kinds::virtual_list::VIRTUAL_TAG,
+            Self::Image(_) => "image",
         }
     }
 }
@@ -603,6 +607,7 @@ impl<Msg> Element<Msg> {
                 | ElementKind::Stack
                 | ElementKind::ScrollView
                 | ElementKind::ListEntry(_)
+                | ElementKind::Image(_)
                 | ElementKind::Modal { .. } => false,
             })
     }

@@ -419,7 +419,8 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, role: TextRole) -> Behavior<
         | ElementKind::Panel
         | ElementKind::Row
         | ElementKind::Column
-        | ElementKind::Stack => Behavior::Inert,
+        | ElementKind::Stack
+        | ElementKind::Image(_) => Behavior::Inert,
         ElementKind::Canvas { canvas } => Behavior::Canvas(canvas.clone()),
         ElementKind::TextInput(spec) => Behavior::TextInput {
             spec: Box::new(spec.clone()),
