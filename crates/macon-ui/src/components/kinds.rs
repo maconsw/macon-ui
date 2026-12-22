@@ -8,6 +8,7 @@
 pub(crate) mod canvas;
 pub(crate) mod list;
 pub(crate) mod modal;
+pub(crate) mod table;
 pub(crate) mod tabs;
 pub(crate) mod text_area;
 pub(crate) mod text_input;
