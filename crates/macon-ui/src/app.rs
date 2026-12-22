@@ -757,7 +757,9 @@ static NEXT_APP: AtomicU64 = AtomicU64::new(0);
 /// [`FakeHost`](crate::testing::FakeHost) mà không cần cửa sổ, font hay GPU. Quy tắc:
 /// - `Resized` lưu kích thước và hệ số tỉ lệ (tỉ lệ không hữu hạn hoặc không dương bị bỏ, giữ tỉ lệ cũ), đánh
 ///   dấu dựng lại, xin **một** khung (rồi chuyển cho
-///   [`Ui::on_platform_event`] để app biết thời điểm bắt đầu, ví dụ để lấy `Proxy`);
+///   [`Ui::on_platform_event`] để app biết thời điểm bắt đầu, ví dụ để lấy `Proxy`). Kích thước có chiều bằng 0 (cửa sổ
+///   thu nhỏ) tới app nguyên vẹn, nhưng layout giữ vùng nhìn khác rỗng gần nhất: focus, chữ đang soạn, vị trí cuộn còn
+///   nguyên và canvas không nhận `Resized` cỡ 0 vì việc thu nhỏ;
 /// - thông điệp widget qua [`Ui::on_message`]: cả loạt trong một sự kiện chỉ ra **một** khung;
 /// - input (con trỏ, phím, văn bản, IME) đi vào cây widget trước, theo thứ tự ở `dispatch`; thông điệp
 ///   widget phát ra qua `on_message`; phím tắt cấp app qua [`Ui::on_key`]; phần widget không nhận mới tới
@@ -1948,7 +1950,7 @@ where
         let input = FrameInput {
             theme: &self.theme,
             scale: self.scale,
-            window: Rect::new(Point::new(0.0, 0.0), self.size),
+            window: Rect::new(Point::new(0.0, 0.0), self.layout_viewport()),
             caret_on,
             generation: self.text_generation,
         };
@@ -2107,6 +2109,25 @@ where
         }
     }
 
+    /// Vùng nhìn của layout: `size`, trừ khi nó có chiều bằng 0 (cửa sổ thu nhỏ: winit trên Windows gửi `Resized` 0x0 và vẫn
+    /// có thể giao một khung) mà đã có layout trên vùng nhìn khác rỗng: khi đó là vùng nhìn của layout ấy. Layout ở cỡ 0 làm
+    /// mọi widget rỗng, nên khung đó bỏ focus và huỷ preedit, không gì trả lại khi cửa sổ mở (issue #65). Cỡ hỏng (NaN, âm,
+    /// quá lớn) không được che: nó vẫn là lỗi của `check_layout_input`.
+    fn layout_viewport(&self) -> Size {
+        let empty = |size: Size| size.width == 0.0 || size.height == 0.0;
+        match self.laid_out {
+            Some(last)
+                if empty(self.size)
+                    && !empty(last.viewport)
+                    && check_layout_input(LayoutInput::new(self.size, self.scale, &self.theme))
+                        .is_ok() =>
+            {
+                last.viewport
+            }
+            _ => self.size,
+        }
+    }
+
     /// `view → reconcile → layout`. Giao dịch: lỗi giữ nguyên cây, layout, chỉ mục input, theme VÀ runtime
     /// (state widget, pointer capture, focus) của khung trước. **Kiểm trước rồi áp**, không sao chép runtime: mọi điều kiện
     /// lỗi của lần dựng được kiểm trước khi đổi bất cứ gì (trùng khoá: `ResolvedTree::resolve`; viewport hỏng:
@@ -2132,7 +2153,8 @@ where
         self.stats.view_calls += 1;
         // Kiểm: không đổi gì (trừ bộ đếm lời gọi closure của danh sách ảo).
         let resolved = ResolvedTree::resolve(&tree)?;
-        let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &theme))?;
+        let checked =
+            check_layout_input(LayoutInput::new(self.layout_viewport(), self.scale, &theme))?;
         let windows = virtual_list::predict(&resolved, &self.layout, &self.runtime, checked.get());
         let resolved = if windows.is_empty() {
             resolved
@@ -2206,7 +2228,8 @@ where
         self.stats.view_calls += 1;
         // Danh sách ảo: cùng bước dự đoán và dựng hàng với đường mới (oracle này không kiểm chúng).
         let resolved = ResolvedTree::resolve(&tree)?;
-        let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &theme))?;
+        let checked =
+            check_layout_input(LayoutInput::new(self.layout_viewport(), self.scale, &theme))?;
         let windows = virtual_list::predict(&resolved, &self.layout, &self.runtime, checked.get());
         if !windows.is_empty() {
             fill_rows(&mut tree, &windows, &mut self.runtime)?;
@@ -2270,7 +2293,11 @@ where
             return Ok(Committed::default());
         };
         // Kiểm trước (cùng thứ tự lỗi với `layout`: viewport rồi trùng khoá), rồi áp.
-        let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &self.theme))?;
+        let checked = check_layout_input(LayoutInput::new(
+            self.layout_viewport(),
+            self.scale,
+            &self.theme,
+        ))?;
         let laid_out = LaidOutEnv::of(&checked, self.text_generation);
         let resolved = ResolvedTree::resolve(tree).map_err(LayoutError::from)?;
         let windows = virtual_list::missing(&resolved, &self.layout, &self.runtime, checked.get());

@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 26 module cấp cao, 66 tệp nguồn, 12 widget, 8 seam (trait), 474 `#[test]` trong `src/`, 51 tệp test tích hợp (1089 `#[test]`, 1 không ghép được), 6 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 26 module cấp cao, 66 tệp nguồn, 12 widget, 8 seam (trait), 474 `#[test]` trong `src/`, 51 tệp test tích hợp (1093 `#[test]`, 1 không ghép được), 6 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -135,13 +135,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/app/clipboard_model.rs` (test-only) [5 test]: Mô hình tham chiếu ngẫu nhiên của câu trả lời clipboard (uclip-redesign, mục 8 của `changes/U-CLIPBOARD.md`): câu trả lời chỉ được dùng khi tới **ngay sau** sự kiện đã xin; tới sau một sự kiện khác thì bị bỏ, không tới ô, không tới app.
   - `src/app/timer_model.rs` (test-only) [2 test]: Mô hình ngẫu nhiên của hẹn giờ nội bộ (Codex u8b-r9 #1): đóng lớp lỗi "huỷ hẹn nội bộ không được xác nhận rồi `Timer` của nó lọt tới app" bằng **một** mô hình tham chiếu, thay vì từng ví dụ.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
-  - struct: `EventScope` L743, `UiApp` L820, `UiFrameStats` L340
+  - struct: `EventScope` L743, `UiApp` L822, `UiFrameStats` L340
   - enum: `UiError` L265
-  - fn: `run` L2468
+  - fn: `run` L2495
   - `pub use`: `UiCx` L68, `UiHost` L67
 - Phương thức (`impl Type`):
   - `UiCx` (`src/app.rs:74`): `request_redraw` L77, `request_redraw_after` L84, `set_timer_after` L90, `cancel_timer` L95, `invalidate` L100, `proxy` L105, `exit` L110, `scale_factor` L116, `viewport` L121, `focused` L129, `event_target` L139, `focus` L160, `focus_next` L182, `focus_prev` L187, `scroll_into_view` L211, `blur` L219, `set_ime_cursor_area` L228, `set_clipboard_text` L236, `request_clipboard_text` L251
-  - `UiApp` (`src/app.rs:923`): `new` L929, `with_draw` L975, `with_focus_escape` L984, `app` L990, `app_mut` L996, `into_app` L1030, `runtime` L1035, `layout` L1040, `click_count` L1046, `interactive_ids` L1054, `view_count` L1071, `frame_stats` L1077, `last_error` L1138, `settle_error` L1146, `handle` L1153, `post` L1656
+  - `UiApp` (`src/app.rs:925`): `new` L931, `with_draw` L977, `with_focus_escape` L986, `app` L992, `app_mut` L998, `into_app` L1032, `runtime` L1037, `layout` L1042, `click_count` L1048, `interactive_ids` L1056, `view_count` L1073, `frame_stats` L1079, `last_error` L1140, `settle_error` L1148, `handle` L1155, `post` L1658
 - `impl Trait for Type`:
   - `fmt::Display for UiError` (`src/app.rs:283`): `fmt`
   - `std::error::Error for UiError` (`src/app.rs:299`): `source`
@@ -151,17 +151,17 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `From<VirtualListError> for UiError` (`src/app.rs:329`): `from`
   - `TextMeasure for HostMeasure` (`src/app.rs:487`): `measure`
   - `list::RowHost for HostRows` (`src/app.rs:521`): `caret_stops`, `text_width`
-  - `fmt::Debug for UiApp` (`src/app.rs:909`): `fmt`
-  - `App for UiApp` (`src/app.rs:2352`): `event`
+  - `fmt::Debug for UiApp` (`src/app.rs:911`): `fmt`
+  - `App for UiApp` (`src/app.rs:2379`): `event`
 - Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
 - Test đơn vị trong module (`#[test]`): 14
 - Test tích hợp (`tests/`):
-  - `app.rs` (theo tên; 31 test)
+  - `app.rs` (theo tên; 32 test)
   - `app_headless.rs` (theo tên; 2 test)
   - `bench_rebuild.rs` (theo import; 2 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
-  - `canvas.rs` (theo import; 53 test)
+  - `canvas.rs` (theo import; 54 test)
   - `canvas_gate.rs` (theo import; 3 test)
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
@@ -186,7 +186,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 53 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 48 test)
+  - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `virtual_list.rs` (theo import; 55 test)
 
@@ -270,7 +270,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `painter`, `runtime`, `testing`, `widget_state`, `widgets`
 - Test đơn vị trong module (`#[test]`): 15
 - Test tích hợp (`tests/`):
-  - `app.rs` (theo import; 31 test)
+  - `app.rs` (theo import; 32 test)
   - `app_headless.rs` (theo import; 2 test)
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_rebuild.rs` (theo import; 2 test)
@@ -278,7 +278,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_tree.rs` (theo import; 6 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
-  - `canvas.rs` (theo import; 53 test)
+  - `canvas.rs` (theo import; 54 test)
   - `canvas_gate.rs` (theo import; 3 test)
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
@@ -312,7 +312,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_area.rs` (theo import; 53 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 48 test)
+  - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
@@ -404,12 +404,12 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Được dùng bởi: `app`, `capture`, `components`, `dispatch`, `keyboard`, `layouts`, `paint`, `painter`, `retained`, `runtime`, `testing`, `widget_state`, `widgets`
 - Test đơn vị trong module (`#[test]`): 8
 - Test tích hợp (`tests/`):
-  - `app.rs` (theo import; 31 test)
+  - `app.rs` (theo import; 32 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_tree.rs` (theo import; 6 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
-  - `canvas.rs` (theo import; 53 test)
+  - `canvas.rs` (theo import; 54 test)
   - `canvas_gate.rs` (theo import; 3 test)
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
@@ -437,7 +437,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 53 test)
   - `text_area_model.rs` (theo import; 1 test)
-  - `text_input.rs` (theo import; 48 test)
+  - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
   - `virtual_list.rs` (theo import; 55 test)
@@ -536,13 +536,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Được dùng bởi: `app`, `dispatch`, `paint`, `painter`, `testing`, `widgets`
 - Test đơn vị trong module (`#[test]`): 28
 - Test tích hợp (`tests/`):
-  - `app.rs` (theo import; 31 test)
+  - `app.rs` (theo import; 32 test)
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_tree.rs` (theo import; 6 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
-  - `canvas.rs` (theo import; 53 test)
+  - `canvas.rs` (theo import; 54 test)
   - `canvas_gate.rs` (theo import; 3 test)
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
@@ -573,7 +573,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_area.rs` (theo import; 53 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 48 test)
+  - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
@@ -599,7 +599,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test tích hợp (`tests/`):
   - `paint.rs` (theo tên; 48 test)
   - `bench_rebuild.rs` (theo import; 2 test)
-  - `canvas.rs` (theo import; 53 test)
+  - `canvas.rs` (theo import; 54 test)
   - `scroll.rs` (theo import; 72 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
@@ -684,7 +684,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Được dùng bởi: `app`, `dispatch`, `layouts`, `paint`, `testing`, `widgets`
 - Test đơn vị trong module (`#[test]`): 39
 - Test tích hợp (`tests/`):
-  - `app.rs` (theo import; 31 test)
+  - `app.rs` (theo import; 32 test)
   - `app_headless.rs` (theo import; 2 test)
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_rebuild.rs` (theo import; 2 test)
@@ -692,7 +692,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_tree.rs` (theo import; 6 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
-  - `canvas.rs` (theo import; 53 test)
+  - `canvas.rs` (theo import; 54 test)
   - `canvas_gate.rs` (theo import; 3 test)
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
@@ -726,7 +726,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_area.rs` (theo import; 53 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 48 test)
+  - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
@@ -788,7 +788,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo import; 48 test)
   - `split.rs` (theo import; 17 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_input.rs` (theo import; 48 test)
+  - `text_input.rs` (theo import; 50 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `virtual_list.rs` (theo import; 55 test)
 
@@ -822,13 +822,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Được dùng bởi: (không module nào trong crate)
 - Test đơn vị trong module (`#[test]`): 10
 - Test tích hợp (`tests/`):
-  - `app.rs` (theo import; 31 test)
+  - `app.rs` (theo import; 32 test)
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_rebuild.rs` (theo import; 2 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
-  - `canvas.rs` (theo import; 53 test)
+  - `canvas.rs` (theo import; 54 test)
   - `canvas_gate.rs` (theo import; 3 test)
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
@@ -861,7 +861,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_area.rs` (theo import; 53 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 48 test)
+  - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
@@ -912,12 +912,12 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Được dùng bởi: `app`, `components`, `dispatch`, `icons`, `layouts`, `paint`, `painter`, `runtime`, `widget_state`, `widgets`
 - Test đơn vị trong module (`#[test]`): 22
 - Test tích hợp (`tests/`):
-  - `app.rs` (theo import; 31 test)
+  - `app.rs` (theo import; 32 test)
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_rebuild.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_tree.rs` (theo import; 6 test)
-  - `canvas.rs` (theo import; 53 test)
+  - `canvas.rs` (theo import; 54 test)
   - `canvas_scroll.rs` (theo import; 2 test)
   - `icons.rs` (theo import; 30 test)
   - `invalidation_counts.rs` (theo import; 1 test)
@@ -935,7 +935,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split_input.rs` (theo import; 29 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 53 test)
-  - `text_input.rs` (theo import; 48 test)
+  - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `virtual_list.rs` (theo import; 55 test)
@@ -1028,7 +1028,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
-  - `canvas.rs` (theo import; 53 test)
+  - `canvas.rs` (theo import; 54 test)
   - `canvas_gate.rs` (theo import; 3 test)
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
@@ -1051,7 +1051,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_area.rs` (theo import; 53 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 48 test)
+  - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
@@ -1078,7 +1078,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/widgets/canvas.rs:115`): `canvas` L117
 - Test đơn vị trong module (`#[test]`): 7
 - Test tích hợp (`tests/`):
-  - `canvas.rs` (theo tên; 53 test)
+  - `canvas.rs` (theo tên; 54 test)
   - `canvas_gate.rs` (theo tên; 3 test)
   - `canvas_modal.rs` (theo tên; 4 test)
   - `canvas_model.rs` (theo tên; 10 test)
@@ -1088,7 +1088,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `clipboard.rs` (theo import; 46 test)
   - `split_input.rs` (theo import; 29 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 48 test)
+  - `text_input.rs` (theo import; 50 test)
 
 ## widgets::label
 
@@ -1125,7 +1125,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_virtual_list.rs` (theo import; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `split_input.rs` (theo import; 29 test)
-  - `text_input.rs` (theo import; 48 test)
+  - `text_input.rs` (theo import; 50 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -1151,7 +1151,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `list.rs` (theo import; 53 test)
   - `split_input.rs` (theo import; 29 test)
   - `text_area.rs` (theo import; 53 test)
-  - `text_input.rs` (theo import; 48 test)
+  - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -1256,7 +1256,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Default for CaretBlink` (`src/widgets/text_input.rs:1351`): `default`
 - Test đơn vị trong module (`#[test]`): 29
 - Test tích hợp (`tests/`):
-  - `text_input.rs` (theo tên; 48 test)
+  - `text_input.rs` (theo tên; 50 test)
   - `text_input_model.rs` (theo tên; 2 test)
   - `text_input_paint.rs` (theo tên; 17 test)
   - `text_input_stale_frame.rs` (theo tên; 3 test)
