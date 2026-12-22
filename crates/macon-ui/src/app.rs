@@ -27,6 +27,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::components::Element;
+use crate::components::kinds::split::SplitAxis;
 use crate::dispatch::{
     self, CanvasInput, Env, InputIndex, InputState, PendingSizes, Routed, UiTimers,
 };
@@ -1079,6 +1080,11 @@ where
         self.index.effective_hit_rect(id)
     }
 
+    /// Trục của vạch `id` của một `split_pane`; `None` với widget khác (cho `testing::audit_targets`).
+    pub(crate) fn splitter_axis(&self, id: &WidgetId) -> Option<SplitAxis> {
+        self.index.splitter_axis(id)
+    }
+
     /// Experimental: Số lần `Ui::view` đã được gọi.
     pub fn view_count(&self) -> usize {
         self.view_count
@@ -1848,17 +1854,17 @@ where
         }
     }
 
-    /// Một khung: dựng lại nếu có đánh dấu, không thì layout lại nếu cuộn đã đổi (U7), ghi tab hover của khung
+    /// Một khung: dựng lại nếu có đánh dấu, không thì layout lại nếu cuộn (U7) hay cỡ tạm của `split_pane` đã đổi, ghi tab hover của khung
     /// (`dispatch::commit_hover`), vẽ, rồi **chốt** khung: khung đã vẽ của các thanh tab thay khung cũ và lần nhấn đang
     /// giữ được đối chiếu với nó (`dispatch::frame_committed`; khi chỉ layout lại, `gone` chỉ có hàng của danh sách ảo). Sau khi vẽ (`paint` rồi
-    /// `draw`), trước khi trả về (tức trước khung kế): `Resized` của khung vừa dựng (chỉ khi dựng lại: layout lại do
-    /// cuộn không đổi cỡ canvas nào) rồi chuyển trạng thái do chốt khung (kể cả hover đổi vì cuộn dời canvas dưới con
+    /// `draw`), trước khi trả về (tức trước khung kế): `Resized` của khung vừa dựng hay vừa layout lại (kéo vạch của
+    /// `split_pane` đổi cỡ canvas; cuộn thì không, và khi đó không có gì để giao) rồi chuyển trạng thái do chốt khung (kể cả hover đổi vì cuộn dời canvas dưới con
     /// trỏ), qua cổng giao (settle).
     fn redraw(&mut self, host: &mut dyn UiHost) {
         // Mỗi lần dựng khung (dựng lại hay chỉ layout lại) ghi kết quả của nó vào `last_error`: thành công thì xoá lỗi của
         // lần trước (Codex u7-r4 #4: sau một lần dựng lại lỗi, cây tốt cuối vẫn cuộn và layout lại được).
         let mut gone = Vec::new();
-        let mut rebuilt = false;
+        let mut laid_out = false;
         self.stats = UiFrameStats::default();
         // Khung bit mới: bit của khung trước không còn (ADR 0017 QĐ-2; chốt ở `seal_invalidation` ngay trước khi vẽ).
         self.runtime.begin_frame_bits();
@@ -1869,7 +1875,7 @@ where
                 // `error`: lỗi của lần áp thứ hai (danh sách ảo); khung vẫn được chốt trên lần áp đầu.
                 Ok(committed) => {
                     gone = committed.gone;
-                    rebuilt = true;
+                    laid_out = true;
                     self.view_stale = false;
                     self.last_error = committed.error;
                 }
@@ -1882,6 +1888,7 @@ where
             match self.relayout(host) {
                 Ok(committed) => {
                     gone = committed.gone;
+                    laid_out = true;
                     self.last_error = committed.error;
                 }
                 Err(e) => {
@@ -1935,13 +1942,17 @@ where
             &mut self.input,
             &gone,
         );
+        // Vạch đang kéo vừa mất capture ở khung này: cỡ cũ hiện lại ở khung kế.
+        if dispatch::split::abandon(&mut self.runtime, &mut self.input) {
+            host.request_redraw();
+        }
         if self.present {
             host.draw(list);
         }
         self.report_text_ime(host);
         // Chỉ từ đây (khung đã vẽ) `Resized` của khung vừa dựng mới được giao; chuyển trạng thái do chốt khung (focus đang
         // chờ được áp, đời kết thúc...) đã chờ sẵn từ `rebuild`. Thông điệp của chúng xin một khung mới.
-        if rebuilt {
+        if laid_out {
             self.input.sizes = Some(PendingSizes::new(self.scale));
         }
         self.settle(host);
@@ -2237,6 +2248,7 @@ where
             &windows,
             &mut self.stats,
         );
+        dispatch::split::settle(&resolved, &lives.gone, &mut self.runtime, &mut self.input);
         let built = build_frame(
             &resolved,
             &checked,
@@ -2312,6 +2324,8 @@ where
         self.stats.nodes_reconciled += resolved.widgets().len() as u64;
         self.stats.nodes_classified += runtime.classified();
         self.stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
+        let lives = Lives::of(&report);
+        dispatch::split::settle(&resolved, &lives.gone, &mut runtime, &mut self.input);
         let built = build_frame(
             &resolved,
             &checked,
@@ -2319,7 +2333,7 @@ where
             &mut self.input,
             FrameDelta {
                 painted: &self.frames,
-                lives: Lives::of(&report),
+                lives,
             },
             &mut self.stats,
             host,
@@ -2340,7 +2354,7 @@ where
         })
     }
 
-    /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn đổi
+    /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn hay cỡ tạm của `split_pane` đổi
     /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab. Từ U-VIRTUAL-LIST:
     /// khi độ lệch đưa hàng chưa vật chất hoá của một danh sách ảo vào vùng nhìn thì cây được sao chép, thay hàng và
     /// `apply` lại (vẫn không `view`).

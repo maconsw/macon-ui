@@ -46,6 +46,9 @@ pub struct WidgetState {
     /// Trạng thái con trỏ riêng của `TextArea` (cột mong muốn, phía chỗ ngắt mềm, lần đưa con trỏ vào tầm nhìn; xem
     /// [`AreaCaret`]); mặc định với widget khác.
     pub area_caret: AreaCaret,
+    /// Cỡ mọi ô (dp) của `split_pane` khi đang kéo, hoặc vừa phát mà app chưa dựng lại; `None`: theo cỡ của app. Chỉ
+    /// `UiRuntime::set_split_sizes` đổi nó (H5).
+    pub(crate) split_sizes: Option<std::sync::Arc<[f32]>>,
 }
 
 /// Khoá của lần đưa con trỏ vào tầm nhìn: con trỏ, điểm neo, độ dài chuỗi đã chốt, vị trí con trỏ trong preedit.

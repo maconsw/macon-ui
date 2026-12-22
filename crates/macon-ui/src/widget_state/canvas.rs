@@ -493,7 +493,7 @@ impl CanvasLife {
         scale_factor: f32,
     ) -> Option<CanvasEvent> {
         let last = self.read(life, |slot| slot.last_size).flatten();
-        if last.is_some_and(|last| same_bits(last, (size, scale_factor))) {
+        if last.is_some_and(|last| same_size(last, (size, scale_factor))) {
             return None;
         }
         Some(CanvasEvent::Resized { size, scale_factor })
@@ -552,6 +552,14 @@ impl CanvasLife {
             slot.last_ime = None;
         }
     }
+}
+
+/// Hai cỡ mà canvas không phân biệt được: giống hệt từng bit, hay cùng scale và cùng số pixel vật lý. Cuộn ở scale lẻ tính lại
+/// `rect` từ hai mép đã snap, nên cỡ dp lệch ở bit cuối dù số pixel không đổi: không phải `Resized`.
+fn same_size(a: (Size, f32), b: (Size, f32)) -> bool {
+    let pixels =
+        |(size, scale): (Size, f32)| [size.width, size.height].map(|side| (side * scale).round());
+    same_bits(a, b) || (a.1.to_bits() == b.1.to_bits() && pixels(a) == pixels(b))
 }
 
 /// Hai cỡ kèm scale giống hệt từng bit. So bit chứ không dùng `==`: `NaN != NaN` làm một giá trị không hữu hạn
