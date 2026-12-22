@@ -2,7 +2,7 @@
 //!
 //! [`Element::split_pane`] nhận một [`SplitPane`]: các [`Pane`] theo thứ tự và thông điệp `on_resize`. Mỗi ô có cỡ khai
 //! (`Pane::fixed`: dp; `Pane::fill`: trọng số chia phần còn lại) và cỡ tối thiểu. Lồng `SplitPane` trong một ô để có cột trong
-//! hàng. Danh sách ảo không có cột: cột kéo được trong `VirtualList` nằm ngoài module này.
+//! hàng. Bảng nhiều hàng có cột kéo được: [`crate::widgets::table`].
 //!
 //! ```
 //! use macon_ui::components::Element;
@@ -62,6 +62,8 @@
 //! một `padding` ít nhất bằng `Theme::controls.focus_ring_width`.
 //!
 //! # Bảng có cột kéo được
+//!
+//! Bảng chỉ có chữ thì dùng [`crate::widgets::table`]. Cách tự dựng dưới đây dành cho bảng nhỏ có widget trong ô.
 //!
 //! Tiêu đề là `split_pane`, mỗi hàng là `Element::row` dùng lại các cỡ của tiêu đề (đủ mã ở `examples/split.rs`):
 //!
