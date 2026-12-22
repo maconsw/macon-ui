@@ -91,9 +91,9 @@ fn min_and_max_win_over_the_ratio() {
     // Rộng bị kẹp trước: cao theo bề rộng đã kẹp.
     let narrow = image(200, 100).max_size(Size::new(50.0, f32::INFINITY));
     assert_eq!(in_column(narrow), (50.0, 25.0));
-    // Cao bị kẹp: rộng đã định ở lượt trước nên giữ nguyên, `fit` xử lý phần lệch.
+    // Cao bị `max` kẹp: rộng `Hug` co theo.
     let short = image(200, 100).max_size(Size::new(f32::INFINITY, 40.0));
-    assert_eq!(in_column(short), (200.0, 40.0));
+    assert_eq!(in_column(short), (80.0, 40.0));
     let high = image(200, 100).min_size(Size::new(0.0, 150.0));
     assert_eq!(in_column(high), (200.0, 150.0));
     // Cao cố định bị kẹp: rộng theo chiều cao đã kẹp.
@@ -101,6 +101,27 @@ fn min_and_max_win_over_the_ratio() {
         .height(Length::Fixed(80.0))
         .max_size(Size::new(f32::INFINITY, 40.0));
     assert_eq!(in_column(both), (80.0, 40.0));
+}
+
+#[test]
+fn a_max_height_shrinks_the_hug_width_with_the_ratio() {
+    let bounded = || image(1000, 2000).max_size(Size::new(300.0, 300.0));
+    assert_eq!(in_column(bounded()), (150.0, 300.0));
+    let tree = lay(&El::row(vec![bounded()]), 400.0, 600.0);
+    assert_eq!(size_of(&tree, 1), (150.0, 300.0));
+    // `min.width` vẫn thắng tỉ lệ.
+    let floored = bounded().min_size(Size::new(200.0, 0.0));
+    assert_eq!(in_column(floored), (200.0, 300.0));
+    // Padding nằm ngoài tỉ lệ.
+    let padded = image(200, 100)
+        .padding(Insets::all(10.0))
+        .max_size(Size::new(f32::INFINITY, 60.0));
+    assert_eq!(in_column(padded), (100.0, 60.0));
+    // Rộng đã định thì giữ nguyên, `fit` xử lý phần lệch.
+    let fixed = image(200, 100)
+        .width(Length::Fixed(200.0))
+        .max_size(Size::new(f32::INFINITY, 40.0));
+    assert_eq!(in_column(fixed), (200.0, 40.0));
 }
 
 #[test]

@@ -1114,8 +1114,20 @@ pub(crate) fn layout_resolved<Msg>(
                 // Cao `Hug` theo bề rộng (đã định, hoặc đã kẹp theo `min`/`max`).
                 (_, Length::Hug) => {
                     let inner = (width - it.pad.horizontal()).max(0.0);
-                    let inner = by_ratio(inner, image.width, image.height).max(kids.height);
-                    content_height = inner + it.pad.vertical();
+                    let tall = by_ratio(inner, image.width, image.height);
+                    content_height = tall.max(kids.height) + it.pad.vertical();
+                    // Rộng cũng `Hug` mà `max.height` kẹp cao: co rộng theo cao đã kẹp (`min.width` vẫn thắng).
+                    let limit = (p.max.height - it.pad.vertical()).max(0.0);
+                    if p.width == Length::Hug && tall > limit {
+                        let inner = by_ratio(limit, image.height, image.width).max(kids.width);
+                        width = outer_extent(
+                            p.width,
+                            inner + it.pad.horizontal(),
+                            0.0,
+                            p.min.width,
+                            p.max.width,
+                        );
+                    }
                 }
                 _ => {}
             }

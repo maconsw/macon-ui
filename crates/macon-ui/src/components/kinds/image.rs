@@ -82,8 +82,10 @@ pub enum ImageFit {
 /// Experimental: Mô tả một phần tử ảnh; dựng phần tử bằng [`Element::image`].
 ///
 /// Cỡ tự nhiên (dp) là `pixel / density`. Một trục đã định (`Fixed`, hay `Fill` theo chiều ngang) và trục kia `Hug`
-/// thì trục kia theo tỉ lệ ảnh; `Fill` chiều dọc với rộng `Hug` thì rộng giữ cỡ tự nhiên. `min`/`max` thắng tỉ lệ.
-/// `Align::Stretch` không giãn ảnh `Hug`. Ảnh không nhận focus và không xử lý input.
+/// thì trục kia theo tỉ lệ ảnh; `Fill` chiều dọc với rộng `Hug` thì rộng giữ cỡ tự nhiên. `min`/`max` thắng tỉ lệ;
+/// khi cả hai trục `Hug`, cao bị `max` kẹp thì rộng co theo. `Align::Stretch` không giãn ảnh `Hug`. Ô của `split_pane`
+/// luôn đầy trục phụ, nên ảnh đặt thẳng làm ô bị giãn khung (ảnh vẫn đúng tỉ lệ nhờ `fit`). Ảnh không nhận focus và
+/// không xử lý input.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct Image {

@@ -16,7 +16,8 @@ Hành vi:
 - Cỡ tự nhiên (dp) = pixel / `density`; cỡ 0 hay `density` không hợp lệ cho `0 × 0`.
 - Trục `Hug` theo tỉ lệ khi trục kia là `Fixed`, hoặc rộng là `Fill`/bị co hay kẹp. Cao `Fill` thì rộng giữ cỡ tự nhiên.
 - Cha hẹp hơn (cột, lớp chồng) thì ảnh co giữ tỉ lệ. `Align::Stretch` không giãn ảnh `Hug`.
-- `min`/`max` thắng tỉ lệ. Chiều cao bị `max` kẹp không làm bề rộng `Hug` co theo (bề rộng tính trước).
+- `min`/`max` thắng tỉ lệ. Khi cả hai trục `Hug`, chiều cao bị `max` kẹp thì bề rộng co theo (không dưới `min.width`):
+  ảnh 1000×2000 với `max_size(300, 300)` cho 150×300. Rộng `Fixed`/`Fill` thì giữ nguyên. `min.height` không phóng ảnh.
 - Không focus, không input. Đổi cỡ hoặc `density`: `LAYOUT | PAINT`; tay cầm, `fit`, `opacity`: `PAINT`; `label`: không bit.
 - `paint` chỉ vẽ nền `surface` của phần tử.
 

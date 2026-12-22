@@ -1688,29 +1688,29 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 96,
+          "line": 98,
           "methods": [
             {
               "class": "production",
-              "line": 98,
+              "line": 100,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 109,
+              "line": 111,
               "name": "fit",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 116,
+              "line": 118,
               "name": "opacity",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 123,
+              "line": 125,
               "name": "label",
               "vis": "pub"
             }
@@ -1722,11 +1722,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 129,
+          "line": 131,
           "methods": [
             {
               "class": "production",
-              "line": 131,
+              "line": 133,
               "name": "image",
               "vis": "pub"
             }
@@ -2261,7 +2261,7 @@
           {
             "file": "tests/image.rs",
             "match": "import",
-            "tests": 11
+            "tests": 12
           },
           {
             "file": "tests/invalidation_counts.rs",
@@ -4696,7 +4696,7 @@
           {
             "file": "tests/image.rs",
             "match": "import",
-            "tests": 11
+            "tests": 12
           },
           {
             "file": "tests/key_routing_model.rs",
@@ -4958,7 +4958,7 @@
           {
             "file": "tests/image.rs",
             "match": "import",
-            "tests": 11
+            "tests": 12
           },
           {
             "file": "tests/scroll.rs",
@@ -5859,7 +5859,7 @@
           {
             "file": "tests/image.rs",
             "match": "import",
-            "tests": 11
+            "tests": 12
           },
           {
             "file": "tests/invalidation_counts.rs",
@@ -8040,7 +8040,7 @@
           {
             "file": "tests/image.rs",
             "match": "import",
-            "tests": 11
+            "tests": 12
           },
           {
             "file": "tests/invalidation_counts.rs",
@@ -9558,7 +9558,7 @@
           {
             "file": "tests/image.rs",
             "match": "import",
-            "tests": 11
+            "tests": 12
           },
           {
             "file": "tests/list.rs",
@@ -10314,7 +10314,7 @@
           {
             "file": "tests/image.rs",
             "match": "name",
-            "tests": 11
+            "tests": 12
           }
         ],
         "unit": 5

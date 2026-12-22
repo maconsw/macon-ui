@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 26 module cấp cao, 68 tệp nguồn, 13 widget, 8 seam (trait), 481 `#[test]` trong `src/`, 52 tệp test tích hợp (1104 `#[test]`, 1 không ghép được), 6 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 26 module cấp cao, 68 tệp nguồn, 13 widget, 8 seam (trait), 481 `#[test]` trong `src/`, 52 tệp test tích hợp (1105 `#[test]`, 1 không ghép được), 6 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -254,8 +254,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/components.rs:358`): `new` L360, `label` L380, `button` L385, `panel` L395, `row` L402, `column` L407, `stack` L412, `scroll_view` L428, `with_key` L434, `with_child` L441, `key` L447, `kind` L452, `tag` L457, `children` L462, `width` L473, `height` L480, `fill` L490, `padding` L499, `gap` L507, `align` L514, `justify` L521, `min_size` L528, `max_size` L535, `layout_props` L548, `focusable` L563, `key_capture` L570, `cursor_icon` L578, `interaction_props` L584, `text_role` L628, `color` L635, `surface` L642, `border` L649, `radius` L656, `tone` L663, `wrap` L670, `disabled` L679, `style_props` L694
   - `Canvas` (`src/components/kinds/canvas.rs:155`): `new` L158, `on_event` L173, `focusable` L184, `key_capture` L193, `ime_cursor_area` L201, `cursor` L209, `paint_key` L218
   - `ImageSource` (`src/components/kinds/image.rs:22`): `new` L24, `placeholder` L32, `density` L44
-  - `Image` (`src/components/kinds/image.rs:96`): `new` L98, `fit` L109, `opacity` L116, `label` L123
-  - `Element` (`src/components/kinds/image.rs:129`): `image` L131
+  - `Image` (`src/components/kinds/image.rs:98`): `new` L100, `fit` L111, `opacity` L118, `label` L125
+  - `Element` (`src/components/kinds/image.rs:131`): `image` L133
   - `ListItem` (`src/components/kinds/list.rs:37`): `new` L39, `secondary` L54, `leading` L61, `trailing` L68, `selected` L75, `on_activate` L82
   - `ListHeader` (`src/components/kinds/list.rs:102`): `new` L105, `collapsed` L116, `on_toggle` L123
   - `ListEntry` (`src/components/kinds/list.rs:145`): `key` L147
@@ -294,7 +294,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 1 test)
-  - `image.rs` (theo import; 11 test)
+  - `image.rs` (theo import; 12 test)
   - `invalidation_counts.rs` (theo import; 1 test)
   - `key_routing_model.rs` (theo import; 2 test)
   - `layout.rs` (theo import; 22 test)
@@ -558,7 +558,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `hit_audit_model.rs` (theo import; 1 test)
   - `icons.rs` (theo import; 30 test)
-  - `image.rs` (theo import; 11 test)
+  - `image.rs` (theo import; 12 test)
   - `key_routing_model.rs` (theo import; 2 test)
   - `layout.rs` (theo import; 22 test)
   - `list.rs` (theo import; 53 test)
@@ -607,7 +607,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo tên; 48 test)
   - `bench_rebuild.rs` (theo import; 2 test)
   - `canvas.rs` (theo import; 54 test)
-  - `image.rs` (theo import; 11 test)
+  - `image.rs` (theo import; 12 test)
   - `scroll.rs` (theo import; 72 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
@@ -711,7 +711,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 1 test)
-  - `image.rs` (theo import; 11 test)
+  - `image.rs` (theo import; 12 test)
   - `invalidation_counts.rs` (theo import; 1 test)
   - `key_routing_model.rs` (theo import; 2 test)
   - `layout.rs` (theo import; 22 test)
@@ -929,7 +929,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas.rs` (theo import; 54 test)
   - `canvas_scroll.rs` (theo import; 2 test)
   - `icons.rs` (theo import; 30 test)
-  - `image.rs` (theo import; 11 test)
+  - `image.rs` (theo import; 12 test)
   - `invalidation_counts.rs` (theo import; 1 test)
   - `layout.rs` (theo import; 22 test)
   - `list.rs` (theo import; 53 test)
@@ -1048,7 +1048,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
   - `hit_audit_model.rs` (theo import; 1 test)
-  - `image.rs` (theo import; 11 test)
+  - `image.rs` (theo import; 12 test)
   - `list.rs` (theo import; 53 test)
   - `list_text_clip.rs` (theo import; 16 test)
   - `modal.rs` (theo import; 64 test)
@@ -1111,7 +1111,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `pub use`: `Image` L3, `ImageFit` L3, `ImageSource` L3
 - Test đơn vị trong module (`#[test]`): 5
 - Test tích hợp (`tests/`):
-  - `image.rs` (theo tên; 11 test)
+  - `image.rs` (theo tên; 12 test)
 
 ## widgets::label
 
