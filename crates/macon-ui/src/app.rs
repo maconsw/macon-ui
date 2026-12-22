@@ -36,7 +36,7 @@ use crate::engine::clipboard::ClipboardError;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::ButtonState;
-use crate::engine::platform::{self, App, Context, PlatformEvent, WindowConfig};
+use crate::engine::platform::{self, App, Context, PlatformEvent, WindowCommand, WindowConfig};
 use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::TextStyle;
 use crate::id::WidgetId;
@@ -106,10 +106,19 @@ impl UiCx<'_> {
         self.host.proxy()
     }
 
-    /// Experimental: Thoát vòng lặp.
+    /// Experimental: Thoát vòng lặp ngay, **không** phát `PlatformEvent::CloseRequested`. Nút đóng tự vẽ của app có hỏi
+    /// "chưa lưu" phải gọi cùng hàm với `CloseRequested` rồi mới gọi `exit`, nếu không câu hỏi bị bỏ qua (ví dụ:
+    /// `examples/custom_header.rs`).
     pub fn exit(&mut self) {
         self.host.exit();
         *self.exited = true;
+    }
+
+    /// Experimental: Gửi một lệnh cửa sổ (kéo, thu nhỏ, phóng to, mở menu) cho app tự vẽ thanh tiêu đề
+    /// (`WindowConfig::with_frame(WindowFrame::Custom)`). Áp sau sự kiện hiện tại; lần gọi cuối trong một sự kiện thắng.
+    /// `Drag` chỉ có tác dụng khi nút trái đang giữ. Ví dụ đầy đủ: `examples/custom_header.rs`.
+    pub fn window_command(&mut self, command: WindowCommand) {
+        self.host.window_command(command);
     }
 
     /// Experimental: Hệ số tỉ lệ hiện tại (pixel vật lý trên dp); 1.0 cho tới khi có `Resized`.

@@ -10,6 +10,13 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - A splitter is a Tab stop: the arrow keys move it by 16 dp, Home and End move it to the ends. `splitter_key` gives the key to focus it with `UiCx::focus`.
 - `Theme::controls.splitter_size` (8 dp).
 - The example `split`: `cargo run -p macon-ui --example split`.
+- **Title bar drawn by the application** (experimental): open the window with `WindowConfig::with_frame(WindowFrame::Custom)` and call `UiCx::window_command(WindowCommand)` to drag, minimize, maximize or restore the window, or to open the system menu. The command runs after the current event, and the last call in one event wins. `PlatformEvent::MaximizedChanged(bool)` reaches `Ui::on_platform_event`. There is no ready-made title bar widget yet. Not checked on a real window.
+  - `UiCx::exit` does not send `CloseRequested`. A close button that calls it directly skips the application's "unsaved changes" question: let the button and `CloseRequested` call the same function.
+  - On Windows and Linux the engine keeps a 4 dp strip along the window edges for resizing. Leave a margin of at least 4 dp beside a `ScrollView` at the right edge, or its scroll bar is partly covered.
+  - A `Modal` that covers the window also covers the title bar.
+- `UiHost::window_command`, with a default that does nothing: existing hosts still compile.
+- The example `custom_header`: `cargo run -p macon-ui --example custom_header`.
+- **Multi-cell rows** (`widgets::table::{TableCell, TableRow}`, experimental): a `VirtualList` row closure can return `VirtualRow::Cells`. There is no `Table` widget yet, so only the first cell of such a row is drawn.
 - **Multi-cell rows** (`widgets::table::{TableCell, TableRow}`, experimental): a `VirtualList` row closure can return `VirtualRow::Cells`. Outside a table only the first cell of such a row is drawn.
 - **`Table`** (`widgets::table::{Table, TableColumn, table_rows_id}`, experimental): a fixed header over a virtualised list of multi-cell rows, with columns resized by dragging the splitters of the header or with the arrow keys. Build it with `Element::table(Table::new(columns, rows, on_resize))`. The application keeps the column widths and gets all of them in one message on release; while dragging, header and rows move together and `view` does not run. `table_rows_id` gives the id to focus the rows. Not included yet: sorting, horizontal scrolling, right-aligned cells and widgets inside cells.
 - The example `table`: `cargo run -p macon-ui --example table`.
@@ -18,3 +25,10 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 
 - `testing::audit_targets` accepts a splitter that is 8 dp thick, whatever `min` is; along its length it still requires `min`. This is an exception of this project, not a claim of WCAG 2.5.8 conformance.
 - A canvas gets `CanvasEvent::Resized` after every new layout, not only after `view` ran again, and no longer gets it when its size in physical pixels and the scale factor are unchanged.
+- macon-engine is now at `fa40e3e`. What an application can see (from the engine's notes; none of it was checked on a real window here):
+  - The window stays hidden until the first frame, so it no longer opens white. The first `RedrawRequested` comes before the first `FocusChanged`.
+  - While the window is minimized or covered, redraw requests are held and become one `RedrawRequested` when it shows again. Use `Timer` or `Woken` for background work.
+  - On Windows, timers keep running while the user drags or resizes the window. They still stop while a system menu opened by `WindowCommand::show_menu` is open.
+  - Windows larger than 8192 pixels are drawn, up to the limit of the GPU and the resource budget.
+  - Rectangles with an empty side draw nothing; they used to leave a faint line at fractional scales.
+  - `engine::display_list::ClipShape` is no longer `Copy`: add `.clone()` where it was copied.
