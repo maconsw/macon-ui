@@ -58,6 +58,9 @@
 //!
 //! [`virtual_list`] (U-VIRTUAL-LIST) là danh sách mà chỉ các hàng quanh vùng nhìn có node: `view` trả một node không con, và
 //! `UiApp` dựng các hàng `list_entry` (cùng loại với `list.rs`) cho dải hàng suy từ layout.
+//!
+//! [`split`] (U-SPLIT) là các ô ngăn bằng vạch kéo được: node `split_pane` có con lần lượt là ô, vạch, ô... Vạch là node
+//! riêng (`splitter`) nên hit-test, capture, focus và modal dùng đúng `InputIndex` như hàng danh sách.
 
 pub mod button;
 pub mod canvas;
@@ -67,6 +70,7 @@ pub mod list;
 pub mod modal;
 pub mod panel;
 pub mod scroll;
+pub mod split;
 pub mod tabs;
 pub mod text_area;
 pub mod text_input;
