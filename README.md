@@ -111,13 +111,14 @@ fn pressing_the_button_counts() {
 The crate is `crates/macon-ui`. Everything below is in the code at the current commit; [`docs/CODEMAP.md`](docs/CODEMAP.md) lists every module, public item and test file.
 
 - **Elements** (`components`): `Element<Msg>` is an immutable description of the tree, built with `Element::label`, `button`, `panel`, `row`, `column`, `stack` and `scroll_view`, plus one constructor per widget below. Each element carries layout properties (`width`, `height`, `fill`, `padding`, `gap`, `align`, `justify`, `min_size`, `max_size`), style properties (text role, colour role, surface, border, radius, button tone, wrapping, disabled) and interaction properties (focusable, key capture, cursor icon). Keys (`with_key`) give widgets a stable identity, so their state survives reordering.
-- **Widgets** (`widgets`), 12 modules:
+- **Widgets** (`widgets`), 13 modules:
   - `button`, `label`, `panel`: painting of buttons, labels and container backgrounds and borders (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`);
   - `scroll`: vertical `ScrollView` with a scrollbar and "scroll into view";
   - `list`: `ListView`, a list with groups and an active row, driven by the arrow keys;
   - `virtual_list`: `VirtualList`, the same list for thousands of rows of equal height; it builds only the rows around the viewport;
   - `tabs`: `TabBar`, tabs with status badges;
   - `split`: `SplitPane`, columns or rows separated by splitters the user drags or moves with the arrow keys; the application keeps the sizes;
+  - `table`: `Table`, a header with resizable columns over a virtualised list of rows with one line of text per cell;
   - `modal`: `Modal`, an overlay that traps focus (confirmation dialog, command palette);
   - `canvas`: `Canvas`, an area the application paints itself; the painter runs only when one of its inputs changes, not every frame;
   - `text_input`: `TextInput`, a single-line controlled text field with IME preedit, and copy, cut and paste (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Insert`, `Shift+Insert`, `Shift+Delete`);
@@ -143,7 +144,8 @@ Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples): `hello`, `fo
 - `ListView` is not virtualised: every row is a node in the tree, so building a frame costs time in proportion to the number of rows. Use `VirtualList` for long lists; all its rows must have the same height.
 - `ScrollView` scrolls vertically only.
 - There is no checkbox, image element or dock layout yet, even though the `components` and `layouts` module docs name some of them as goals.
-- `SplitPane`: a splitter is 8 dp thick by default, less than the 24 dp of WCAG 2.5.8; `audit_targets` accepts that as an exception of this project, and an application that needs 2.5.8 raises `Theme::controls.splitter_size` to 24. Splitters show the hand cursor until the engine has column and row resize cursors. The columns of a `VirtualList` cannot be resized.
+- `SplitPane`: a splitter is 8 dp thick by default, less than the 24 dp of WCAG 2.5.8; `audit_targets` accepts that as an exception of this project, and an application that needs 2.5.8 raises `Theme::controls.splitter_size` to 24. Splitters show the hand cursor until the engine has column and row resize cursors.
+- `Table` has no sorting, horizontal scrolling, right-aligned cells or widgets inside cells. Its header splitters follow the limits of `SplitPane` above; for a way to resize without dragging (WCAG 2.5.7), the application provides a control such as a "default widths" button.
 - The icon set is temporary; whether a glyph icon shows depends on the fonts of the machine.
 - Real windows and real input methods have not been checked by hand (see [Requirements](#requirements)). The clipboard has been tested with `FakeHost` and the engine's headless runtime, not with the clipboard of an operating system.
 - Cut deletes the selection only after reading the clipboard back in the same event and finding exactly the bytes it wrote, because the engine reports neither a write that the operating system refuses nor a write dropped while the window has no focus. The read-back confirms what the clipboard holds at the time of the read, not that this write succeeded: if the write is dropped while the clipboard already holds exactly the selected text, the cut still deletes, and the text is still in the clipboard. Any other answer turns the cut into a copy: if the operating system rewrites line breaks (for example `\n` to `\r\n`), cutting text with line breaks only copies it, and a host that does not answer clipboard reads never deletes on cut.

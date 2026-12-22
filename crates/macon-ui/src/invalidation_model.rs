@@ -8,7 +8,7 @@
 //! trong `Frame`) phải khớp danh sách đã gửi đó từng lệnh, theo thứ tự, kể cả clip (`trace_mismatch`): một lệnh có trên
 //! màn hình mà vết bỏ sót không lọt qua các phép so ở dưới. Mỗi lệnh vẽ được gán cho nút phát ra nó và phần của
 //! nút (`PaintPart`; nền gốc: thân của nút gốc; thanh cuộn: `ScrollView` của nó; vòng focus: nút đang focus). Từ đó, với
-//! mỗi nút (ghép theo `WidgetId` và đời): hình học (`rect`, `content`, `clip`, `measured`, `content_size`, `scroll`),
+//! mỗi nút (ghép theo `WidgetId` và đời): hình học (`rect`, `content`, `clip`, `measured`, `content_size`, `scroll`, `columns`),
 //! danh sách id con, lệnh vẽ của từng phần; và cả danh sách lệnh của khung theo thứ tự phát toàn cục.
 //!
 //! **Giới hạn** (ghi theo bài học U-R1): oracle dùng chung layout và paint với đường thật. Thứ được kiểm ở đây là
@@ -66,6 +66,7 @@ use crate::testing::{FakeHost, FiredTimer};
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::canvas::Canvas;
 use crate::widgets::list::{ListItem, ListView};
+use crate::widgets::table::{Table, TableColumn, TableRow};
 use crate::widgets::tabs::{Tab, TabBar};
 use crate::widgets::text_area::{AreaCaret, TextArea, Wrap};
 use crate::widgets::text_input::{CaretMetrics, TextInput};
@@ -462,7 +463,7 @@ struct NodeFacts {
     life: u64,
     parent: Option<usize>,
     children: Vec<WidgetId>,
-    /// `rect`, `content`, `clip`, `measured`, `content_size`, `scroll` (dạng `Debug`: so theo bit cả `-0.0`, `NaN`).
+    /// `rect`, `content`, `clip`, `measured`, `content_size`, `scroll`, `columns` (dạng `Debug`: so theo bit cả `-0.0`, `NaN`).
     geometry: String,
     /// Lệnh vẽ của nút (kèm clip) theo từng phần (`PaintPart`: thân, thanh cuộn, vòng focus), theo thứ tự phát.
     parts: [Vec<Cmd>; 3],
@@ -617,7 +618,8 @@ where
                     n.clip,
                     n.measured,
                     n.content_size,
-                    n.scroll
+                    n.scroll,
+                    &n.columns
                 )
             ),
             parts: std::mem::take(&mut parts[i]),
@@ -3669,4 +3671,119 @@ fn the_invalidation_oracle_holds_on_virtual_list_scenarios() {
     }
     assert!(twice > 20, "khung áp hai lần: {twice}");
     assert!(scrolled > 20, "khung chỉ cuộn có áp: {scrolled}");
+}
+
+/// Bảng ba cột trên một nhãn.
+struct TableApp {
+    cols: Vec<f32>,
+    selected: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum TableMsg {
+    Cols(Vec<f32>),
+    Select(usize),
+}
+
+impl Ui for TableApp {
+    type Msg = TableMsg;
+
+    fn update(&mut self, msg: TableMsg) {
+        match msg {
+            TableMsg::Cols(cols) => self.cols = cols,
+            TableMsg::Select(row) => self.selected = Some(row),
+        }
+    }
+
+    fn view(&self) -> Element<TableMsg> {
+        let selected = self.selected;
+        let rows = VirtualList::new(
+            200,
+            RowHeight::Fixed(28.0),
+            |i| Key::new(format!("h{i}")),
+            move |i| {
+                let cells = ["tên dài của hàng", "cỡ của hàng", "ngày sửa"];
+                let row = TableRow::new(format!("h{i}"), cells, TableMsg::Select(i));
+                VirtualRow::Cells(row.selected(selected == Some(i)))
+            },
+        );
+        let columns = vec![
+            TableColumn::fill("Tên", self.cols[0]),
+            TableColumn::fixed("Cỡ", self.cols[1]),
+            TableColumn::fixed("Sửa", self.cols[2]),
+        ];
+        let table = Table::new(columns, rows.first_selected(selected), TableMsg::Cols);
+        Element::column(vec![Element::table(table), Element::label("chân")])
+    }
+}
+
+/// Oracle của bit trên bảng: rê vạch tiêu đề, nhả, cuộn, nhấp hàng, phím. Rê vạch không đổi `rect` của hàng nào, chỉ đổi
+/// mép các cột (`LayoutNode::columns`).
+#[test]
+fn the_invalidation_oracle_holds_on_a_table() {
+    let button = |state, position| PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state,
+        position,
+    };
+    let mut dragged = 0;
+    for seed in 0..12u64 {
+        let mut rng = Rng(47_000 + seed);
+        let mut host = FakeHost::new();
+        let mut app = UiApp::new(TableApp {
+            cols: vec![1.0, 80.0, 90.0],
+            selected: None,
+        });
+        app.handle(resized(Size::new(360.0, 240.0), 1.0), &mut host);
+        app.handle(redraw(), &mut host);
+        app.handle(redraw(), &mut host);
+        let mut f0 = capture(&app, &mut host, "mở đầu");
+        let mut held: Option<Point> = None;
+        for step in 0..40 {
+            let label = match rng.below(6) {
+                0..=2 => {
+                    let from = held.unwrap_or_else(|| {
+                        let nodes = app.layout().nodes().iter();
+                        let bars: Vec<_> = nodes.filter(|n| n.tag == "splitter").collect();
+                        let bar = bars[rng.below(bars.len())].rect;
+                        Point::new(bar.origin.x + 4.0, bar.origin.y + 8.0)
+                    });
+                    if held.is_none() {
+                        app.handle(PlatformEvent::PointerMoved { position: from }, &mut host);
+                        app.handle(button(ButtonState::Pressed, from), &mut host);
+                    }
+                    let to = Point::new(from.x + rng.below(61) as f32 - 30.0, from.y);
+                    app.handle(PlatformEvent::PointerMoved { position: to }, &mut host);
+                    held = Some(to);
+                    "rê vạch"
+                }
+                3 => {
+                    let at = held.take().unwrap_or(Point::new(40.0, 60.0));
+                    app.handle(button(ButtonState::Pressed, at), &mut host);
+                    app.handle(button(ButtonState::Released, at), &mut host);
+                    "nhả hay nhấp"
+                }
+                4 => {
+                    app.handle(virtual_wheel([28.0, -56.0, -7.0][rng.below(3)]), &mut host);
+                    "con lăn"
+                }
+                _ => {
+                    for event in key_events([NamedKey::Tab, NamedKey::ArrowDown][rng.below(2)]) {
+                        app.handle(event, &mut host);
+                    }
+                    "phím"
+                }
+            };
+            app.handle(redraw(), &mut host);
+            let ctx = format!("seed {seed} bước {step} ({label})");
+            let f1 = capture(&app, &mut host, &ctx);
+            check(&f0, &f1, &ctx, false);
+            dragged += usize::from(held.is_some() && f1.stats.rebuilds == 0);
+            app.handle(redraw(), &mut host);
+            let f2 = capture(&app, &mut host, &ctx);
+            check(&f1, &f2, &format!("{ctx}, khung kế"), true);
+            f0 = f2;
+        }
+    }
+    assert!(dragged > 50, "khung chỉ kéo: {dragged}");
 }
