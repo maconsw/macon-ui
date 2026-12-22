@@ -14,13 +14,17 @@ use macon_ui::engine::display_list::{
 };
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
 use macon_ui::engine::text::{FontFamily, Span, TextStyle};
-use macon_ui::id::WidgetId;
-use macon_ui::layouts::{FixedAdvanceMeasure, Insets, LayoutInput, LayoutTree, Length, layout};
+use macon_ui::id::{Key, WidgetId};
+use macon_ui::layouts::{
+    FixedAdvanceMeasure, Insets, LayoutInput, LayoutTree, Length, TextMeasure, layout,
+};
 use macon_ui::paint::{PaintInput, paint};
 use macon_ui::runtime::{UiRuntime, resolve_ids};
 use macon_ui::styles::audit_text_contrast;
 use macon_ui::testing::{assert_golden, audit_text_sizes, dump_display_list};
 use macon_ui::themes::{ColorRole, Theme};
+use macon_ui::widgets::list::ListHeader;
+use macon_ui::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
 
 type El = Element<()>;
 
@@ -347,6 +351,79 @@ fn golden_wrap_label() {
     assert_eq!(t[0].style.max_width, Some(160.0));
     assert_eq!(t[1].style.max_width, None);
     assert_golden(golden_path("wrap_label"), &dump_display_list(&list));
+}
+
+/// macon-ui#68: số dòng mà `max_width` của chữ đã vẽ tạo ra phải đúng bằng số dòng layout đã chừa chỗ, dù
+/// cạnh vùng nội dung bị snap vào pixel làm bề rộng hẹp đi hay rộng ra.
+#[test]
+fn wrap_label_paints_the_lines_layout_reserved_after_pixel_snap() {
+    let measure = |text: &str, style: &TextStyle| {
+        TextMeasure::measure(&mut FixedAdvanceMeasure::new(0.5), text, style)
+    };
+    let text = "aaaa bbbb";
+    let style = Theme::light().typography.style_for(TextRole::default());
+    let natural = measure(text, &style).width;
+    let mut narrowed = 0;
+    let mut widened = 0;
+    // Vừa khít (một dòng) và hẹp hơn một chút (hai dòng), ở nhiều scale và vị trí lẻ.
+    for width in [natural, natural - 0.2] {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for step in 0..40 {
+                let left = step as f32 * 0.1;
+                let root = El::column(vec![El::label(text).wrap(true).width(Length::Fixed(width))])
+                    .padding(Insets::symmetric(left, 0.0));
+                let scene = Scene::new(root, (200.0, 200.0), scale, Theme::light());
+                let content = scene.tree.nodes()[1].content;
+                narrowed += usize::from(content.size.width < width - 1.0e-3);
+                widened += usize::from(content.size.width > width + 1.0e-3);
+                let painted = texts(&scene.paint());
+                let lines = measure(text, &painted[0].style).height;
+                let max_width = if width < natural { Some(width) } else { None };
+                let mut reserved = style;
+                reserved.max_width = max_width;
+                assert_eq!(
+                    lines,
+                    measure(text, &reserved).height,
+                    "width {width}, scale {scale}, left {left}: max_width {:?}, content {}",
+                    painted[0].style.max_width,
+                    content.size.width
+                );
+            }
+        }
+    }
+    assert!(narrowed > 0 && widened > 0, "{narrowed} {widened}");
+}
+
+/// Rect của hàng danh sách ảo là cả bề rộng danh sách, không theo bề rộng lượt 2 của con. Nhãn `wrap` làm hàng
+/// (dựng tay rồi gọi `layout`) phải dàn chữ theo bề rộng hàng: hẹp hơn thì chữ RTL mất căn phải (engine neo theo
+/// mép phải của `max_width`), còn `padding`/`width` của hàng làm chữ ngắt thêm dòng trong hàng cao cố định.
+#[test]
+fn wrap_label_row_of_a_virtual_list_wraps_at_the_row_width() {
+    let rows = [
+        El::label("aaaa bbbb"),
+        El::label("שלום עולם"),
+        El::label("aaaa bbbb").padding(Insets::symmetric(70.0, 0.0)),
+        El::label("aaaa bbbb").width(Length::Fixed(30.0)),
+        El::label("aaaa bbbb").max_size(Size::new(30.0, 100.0)),
+    ];
+    let count = rows.len();
+    let list = VirtualList::new(
+        count,
+        RowHeight::Fixed(28.0),
+        |i| Key::new(format!("{i}")),
+        |i| VirtualRow::Header(ListHeader::new(format!("{i}"), "x")),
+    );
+    let list = rows.into_iter().fold(El::virtual_list(list), |list, row| {
+        list.with_child(row.wrap(true))
+    });
+    let root = El::column(vec![list]).padding(Insets::symmetric(8.0, 0.0));
+    let scene = Scene::light(root, (200.0, 300.0));
+    let painted = texts(&scene.paint());
+    assert_eq!(painted.len(), count);
+    let list_width = scene.tree.nodes()[1].content.size.width;
+    for (i, text) in painted.iter().enumerate() {
+        assert_eq!(text.style.max_width, Some(list_width), "row {i}");
+    }
 }
 
 fn nested_scroll_tree() -> El {
