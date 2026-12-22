@@ -134,9 +134,9 @@ fn an_empty_or_invalid_source_takes_no_space() {
         source(200, 100).density(f32::NAN),
         source(200, 100).density(0.0),
     ] {
-        let child = El::image(Image::new(bad));
+        let child = El::image(Image::new(bad.clone()));
         assert_eq!(in_column(child), (0.0, 0.0), "{bad:?}");
-        let fixed = El::image(Image::new(bad)).width(Length::Fixed(30.0));
+        let fixed = El::image(Image::new(bad.clone())).width(Length::Fixed(30.0));
         assert_eq!(in_column(fixed), (30.0, 0.0), "{bad:?}");
     }
 }

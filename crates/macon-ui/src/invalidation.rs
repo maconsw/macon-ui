@@ -707,7 +707,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 width,
                 height,
                 density,
-            } = *source;
+            } = source;
             KindFacts {
                 text: None,
                 pressable: None,
@@ -723,9 +723,9 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 splitter: None,
                 area: None,
                 image: Some(ImageFacts {
-                    texture,
-                    size: (width, height),
-                    density,
+                    texture: *texture,
+                    size: (*width, *height),
+                    density: *density,
                     fit: *fit,
                     opacity: *opacity,
                 }),

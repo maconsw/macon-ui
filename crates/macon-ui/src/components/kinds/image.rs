@@ -8,8 +8,8 @@ use crate::engine::geometry::Size;
 use crate::engine::graphics::texture::TextureHandle;
 use crate::layout_types::MAX_DIMENSION;
 
-/// Experimental: Texture và cỡ của nó. Rẻ để chép; không sở hữu texture.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Experimental: Texture và cỡ của nó. Không sở hữu texture.
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ImageSource {
     /// `None`: chỗ giữ sẵn (ảnh đang giải mã).
@@ -137,10 +137,13 @@ mod tests {
     fn natural_size_is_pixels_over_density_and_zero_when_invalid() {
         let source = ImageSource::placeholder(200, 100);
         assert_eq!(source.natural_size(), Size::new(200.0, 100.0));
-        assert_eq!(source.density(2.0).natural_size(), Size::new(100.0, 50.0));
+        assert_eq!(
+            source.clone().density(2.0).natural_size(),
+            Size::new(100.0, 50.0)
+        );
         for bad in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::MIN_POSITIVE / 1e6] {
             assert_eq!(
-                source.density(bad).natural_size(),
+                source.clone().density(bad).natural_size(),
                 Size::new(0.0, 0.0),
                 "density {bad}"
             );
