@@ -439,20 +439,16 @@ fn ime_disabled_and_empty_preedit_clear_the_preedit_without_on_change() {
 }
 
 #[test]
-fn blur_cancels_the_preedit_and_emits_nothing() {
+fn blur_commits_the_preedit_once() {
     let mut h = focused(Form::with_value("a"));
     h.ime_preedit("bc", Some((2, 2)));
     h.key(NamedKey::Tab);
     assert_eq!(h.focused(), Some(ok_button()));
-    assert!(
-        !dump(&h).contains("\"abc\""),
-        "preedit bị huỷ khi mất focus"
-    );
+    assert_eq!(value(&h), "abc");
     h.press("Shift+Tab");
     assert_eq!(h.focused(), Some(name()));
-    assert!(!dump(&h).contains("\"abc\""));
-    assert_eq!(value(&h), "a");
-    assert!(h.app().changes.is_empty());
+    assert_eq!(value(&h), "abc");
+    assert_eq!(h.app().changes, ["abc"]);
 }
 
 /// Cửa sổ thu nhỏ (`Resized` có chiều bằng 0, như winit trên Windows) rồi mở lại ở cỡ cũ.
@@ -494,29 +490,25 @@ fn minimizing_the_window_keeps_the_focus_inside_a_modal() {
     assert_eq!(h.focused(), Some(dlg()));
 }
 
-/// Codex u8b-r4 #4: một lô `post` rời ô (`UiCx::blur`) rồi focus lại **cùng** ô. Preedit phải bị huỷ ngay lúc focus rời
+/// Codex u8b-r4 #4: một lô `post` rời ô (`UiCx::blur`) rồi focus lại **cùng** ô. Preedit phải được chốt ngay lúc focus rời
 /// ô, không đợi cuối lô (cuối lô chủ của con trỏ vẫn là ô đó nên `CaretBlink::sync` không thấy lần mất focus).
 #[test]
-fn blurring_and_refocusing_the_same_input_in_one_batch_cancels_the_preedit() {
+fn blurring_and_refocusing_the_same_input_in_one_batch_commits_the_preedit() {
     let mut h = focused(Form::with_value("a"));
     h.ime_preedit("bc", Some((2, 2)));
     assert!(dump(&h).contains("\"abc\""));
     h.post([Msg::Blur, Msg::FocusName]);
     assert_eq!(h.focused(), Some(name()), "cuối lô ô vẫn focus");
-    assert!(
-        !dump(&h).contains("\"abc\""),
-        "preedit bị huỷ lúc focus rời ô: {}",
-        dump(&h)
-    );
-    // IME chốt sau đó chỉ chèn chữ chốt (không còn preedit cũ che chỗ nào).
+    assert_eq!(h.app().changes, ["abc"], "chốt lúc focus rời ô");
+    // Phiên cũ kết thúc; chữ chốt sau đó chỉ được chèn (không còn preedit cũ che chỗ nào).
+    h.send(PlatformEvent::ImeDisabled);
     h.type_text("x");
-    assert_eq!(value(&h), "ax");
-    assert_eq!(h.app().changes, ["ax"]);
-    // Đổi focus qua lại nhiều lần trong một lô: cũng vậy.
+    assert_eq!(h.app().changes, ["abc", "abcx"]);
+    // Đổi focus qua lại nhiều lần trong một lô: vẫn chốt đúng một lần.
     h.ime_preedit("yz", None);
     h.post([Msg::Blur, Msg::FocusName, Msg::Blur, Msg::FocusName]);
-    assert!(!dump(&h).contains("\"axyz\""));
-    assert!(dump(&h).contains("\"ax\""));
+    assert_eq!(h.app().changes, ["abc", "abcx", "abcxyz"]);
+    assert!(dump(&h).contains("\"abcxyz\""));
 }
 
 #[test]

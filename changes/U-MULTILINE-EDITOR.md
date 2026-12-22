@@ -139,7 +139,7 @@ bị bỏ tới khung kế (không đoán), giống U8b. Giá trị do app đổ
 - Vùng IME theo hộp con trỏ (con trỏ trong preedit theo `cursor` của IME) của dòng hiện hành, cắt vào vùng thấy được và
   cửa sổ như U8b (`ime_bounds`).
 - `on_change` chỉ khi chuỗi **đã chốt** đổi (gõ, IME chốt, xoá, Enter); preedit, di chuyển, chọn, cuộn, app đổi giá trị
-  không phát. Ô mất focus thì preedit bị huỷ (`UiRuntime::set_focus`, như U8b).
+  không phát. Ô mất focus khi đang soạn thì chữ dở được chốt vào nó (ui#66, như U8b).
 
 ### 6. Cuộn
 
@@ -241,7 +241,7 @@ Số test của WP: 53 (`tests/text_area.rs`; 52 lúc đầu, thêm 1 khi sửa 
 | Chọn qua nhiều dòng rồi gõ thay; Ctrl+A | `shift_arrows_select_across_lines_…`, `ctrl_a_selects_every_paragraph`, `press_and_drag_select_across_lines`, mô hình |
 | Nhấn/kéo qua bảng của khung, không đo tiền tố | `pressing_and_dragging_never_measure_text`, `a_press_past_a_line_end_…`, test đếm của bench, mô hình |
 | Khung khác state (sự kiện trước khung vẽ; app đổi giá trị giữa chừng) | `a_press_before_the_redraw_maps_through_an_unpainted_line_break`, `arrow_keys_before_the_redraw_read_the_painted_frame_…`, `an_app_rewriting_the_value_reaches_state_and_frame_together`, mô hình (gõ rồi nhấn trước khung; app đổi giá trị) |
-| Preedit nhiều dòng (gạch chân qua chỗ ngắt mềm, vùng IME theo `cursor`), preedit trên vùng chọn nhiều đoạn, preedit có ngắt dòng vẫn một dòng, rời focus huỷ preedit | `preedit_is_painted_in_its_line_…`, `a_preedit_crossing_a_soft_break_…`, `a_preedit_over_a_selection_across_lines_…`, `a_preedit_with_line_breaks_stays_on_one_line`, `moving_focus_away_cancels_the_preedit_…`, `preedit_targets_keep_bytes_monotonic_…` (1.500 ca), mô hình, golden `preedit_soft_break` |
+| Preedit nhiều dòng (gạch chân qua chỗ ngắt mềm, vùng IME theo `cursor`), preedit trên vùng chọn nhiều đoạn, preedit có ngắt dòng vẫn một dòng, rời focus chốt preedit | `preedit_is_painted_in_its_line_…`, `a_preedit_crossing_a_soft_break_…`, `a_preedit_over_a_selection_across_lines_…`, `a_preedit_with_line_breaks_stays_on_one_line`, `moving_focus_away_commits_the_preedit_once`, `preedit_targets_keep_bytes_monotonic_…` (1.500 ca), mô hình, golden `preedit_soft_break` |
 | `on_change` chỉ khi chuỗi đã chốt đổi | `navigation_selection_and_presses_never_emit_on_change`, `preedit_is_painted_…`, `max_bytes_cuts_typing_…`, `an_app_rejecting_a_change_…`, mô hình (đếm mỗi bước) |
 | Vùng IME theo dòng của con trỏ | `the_ime_area_follows_the_caret_line`, mô hình (mỗi bước) |
 | Cuộn giữ con trỏ; con lăn dọc; chạm đầu; con lăn ngang không bị ô nhận (kể cả chữ tràn ngang) | `typing_past_the_last_row_scrolls_…`, `the_wheel_scrolls_the_text_and_the_next_edit_reveals_…`, `wrap_none_keeps_one_line_and_scrolls_horizontally_…`, `a_horizontal_wheel_passes_the_box_even_when_its_text_overflows_sideways` |

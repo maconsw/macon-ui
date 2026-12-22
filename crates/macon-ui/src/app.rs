@@ -786,7 +786,8 @@ static NEXT_APP: AtomicU64 = AtomicU64::new(0);
 ///   tới `on_platform_event`); `on_change` chỉ phát khi chuỗi đã chốt đổi. Trước mỗi lần vẽ `UiApp` dựng khung đã vẽ của
 ///   các ô (một lần đo bằng `UiHost::caret_metrics`); sau khi vẽ, hộp con trỏ của ô đang focus (cắt vào vùng thấy được) được
 ///   báo làm vùng IME khi nó đổi. Cuối mỗi `handle`/`post`, con trỏ nhấp nháy được đồng bộ: **một** hẹn giờ nội bộ khi và
-///   chỉ khi có ô đang focus và cửa sổ có focus (hẹn cũ bị huỷ trước khi hẹn mới được tạo); ô mất focus thì preedit bị huỷ;
+///   chỉ khi có ô đang focus và cửa sổ có focus (hẹn cũ bị huỷ trước khi hẹn mới được tạo); ô mất focus khi IME đang soạn thì chữ dở
+///   được chốt vào chính nó và phiên IME bị kết thúc ([`UiHost::set_ime_allowed`]);
 /// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
 ///   có thể đã đổi trạng thái);
@@ -861,6 +862,8 @@ pub struct UiApp<A: Ui> {
     blink: CaretBlink,
     /// Một ô nhập vừa đổi chuỗi, con trỏ hay preedit trong sự kiện này: nhấp nháy bắt đầu lại ở pha "hiện".
     caret_reset: bool,
+    /// Phiên soạn của IME bị ngắt giữa chừng, chờ hệ điều hành kết thúc nó.
+    composition: composition::Composition,
     /// Lần xin đọc clipboard của sự kiện vừa xử lý, chờ câu trả lời ngay sau nó (`UiApp::clipboard_answer`).
     clipboard: ClipboardWait,
     /// Định danh của `UiApp` này (`NEXT_APP`), ghi vào mọi [`EventScope`] nó trả: scope của `UiApp` khác không trùng.
@@ -955,6 +958,7 @@ where
             row_texts: RowTexts::default(),
             blink: CaretBlink::default(),
             caret_reset: false,
+            composition: composition::Composition::default(),
             clipboard: ClipboardWait::default(),
             instance: NEXT_APP.fetch_add(1, Ordering::Relaxed),
             scope: 0,
@@ -1008,6 +1012,8 @@ where
     /// mới chỉ là của lần xin mới; Codex uclip-r2), và chưa thoát.
     pub(crate) fn begin_rerun(&mut self) {
         self.ui_timers.clear();
+        // Phiên IME thuộc cửa sổ cũ; engine mới bắt đầu với IME bật.
+        self.composition = composition::Composition::default();
         // Lần xin đang chờ, số câu muộn còn nợ (bảng trạng thái ở mục 8 của `changes/U-CLIPBOARD.md`).
         self.clipboard = ClipboardWait::default();
         self.app_asked_clipboard = false;
@@ -1152,6 +1158,7 @@ where
         self.scope = self.scope.wrapping_add(1);
         self.clipboard
             .begin_event(matches!(event, PlatformEvent::ClipboardText(_)));
+        self.composition.begin_event(&event, host);
         self.observe_text_generation(host);
         // Máy trạng thái thứ tự (bảng ở `changes/U-CANVAS.md`): một cổng giao duy nhất (`settle`, `deliver_input`).
         // Trạng thái đã báo của canvas khớp runtime TRƯỚC khi sự kiện được định tuyến (chỉ còn lệch nếu lần trước chạm
@@ -1225,15 +1232,23 @@ where
     /// capture, hover, focus; mỗi lần đổi đúng một lần, `dispatch::next_transition`), và sau mỗi việc chạy **ngay**
     /// `on_message` của thông điệp bộ nhận trả về, rồi mới tính việc kế từ trạng thái lúc đó; tới khi không còn việc
     /// (hoặc chạm giới hạn tầng, `MAX_SETTLE_DEPTH`).
+    ///
+    /// Trước mỗi việc, chữ mà IME đang soạn dở ở ô vừa mất focus được chốt vào ô đó
+    /// ([`commit_interrupted`](Self::commit_interrupted)): `on_change` của ô cũ chạy trước mọi thông báo và sự kiện của
+    /// đích mới.
     fn settle(&mut self, host: &mut dyn UiHost) {
         let mut depth = 1;
-        while let Some(delivered) = dispatch::next_transition(
-            &self.index,
-            self.retired.as_ref(),
-            &mut self.runtime,
-            &mut self.input,
-            host,
-        ) {
+        loop {
+            self.commit_interrupted(host);
+            let Some(delivered) = dispatch::next_transition(
+                &self.index,
+                self.retired.as_ref(),
+                &mut self.runtime,
+                &mut self.input,
+                host,
+            ) else {
+                break;
+            };
             let Some(message) = delivered else {
                 continue;
             };
@@ -1274,10 +1289,40 @@ where
         self.run_messages(message.into_iter().collect(), host);
     }
 
+    /// Chốt chữ dở của các phiên soạn vừa bị ngắt ([`UiRuntime::take_interrupted`]) vào đúng **đời** ô đang soạn, như
+    /// IME chốt (`max_len`, `max_bytes`, `on_change`), và kết thúc phiên của hệ điều hành. Ô đã bị gỡ, đặt lại hay vô
+    /// hiệu thì chữ bị bỏ (không còn chỗ nhận), phiên vẫn kết thúc.
+    fn commit_interrupted(&mut self, host: &mut dyn UiHost) {
+        while let Some((life, text)) = self.runtime.take_interrupted() {
+            self.composition.interrupt(host);
+            let alive = self.runtime.generation(&life.id) == Some(life.generation)
+                && self.index.node(&life.id).is_some_and(|n| !n.disabled);
+            if alive {
+                self.respond_text(&life.id, TextEvent::Commit(text), host);
+            }
+        }
+    }
+
     /// Bước (c) của cổng giao cho ô nhập `id`: áp sự kiện (`widgets::text_input::respond`: hit-test chuột tra khung đã
     /// chốt của ô, không đo chữ; lần sửa chuỗi được ghi vào khung đó), xin khung nếu state đổi, rồi chạy `on_message` của
     /// thông điệp ô phát (`on_change`, `on_submit`, `on_cancel`), mỗi cái rồi settle.
+    ///
+    /// Nhấn (hay kéo chọn) chuột trong ô đang soạn: chữ dở được chốt trước (như khi nhấp chỗ khác), rồi chuột mới đặt con
+    /// trỏ.
     fn respond_text(&mut self, id: &WidgetId, event: TextEvent, host: &mut dyn UiHost) {
+        let places_caret = match event {
+            TextEvent::Press { .. } => true,
+            TextEvent::Drag { .. } => self.input.text_drag.as_ref() == Some(id),
+            _ => false,
+        };
+        if places_caret && let Some(text) = self.runtime.composing_text(id) {
+            self.composition.interrupt(host);
+            self.respond_text(id, TextEvent::Commit(text), host);
+            // `on_change` có thể đã chuyển focus: chuột không còn đích.
+            if self.runtime.focused() != Some(id) {
+                return;
+            }
+        }
         let response = if let Some(spec) = dispatch::text_input_of(&self.index, id) {
             text_input::respond(
                 spec,
@@ -1474,6 +1519,12 @@ where
     fn route(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
         dispatch::event_started(&mut self.input, &event);
         dispatch::sync_pointer_position(&mut env!(self, host), &event);
+        if self
+            .composition
+            .swallows(&event, self.input.keyboard.has_text())
+        {
+            return;
+        }
         match &event {
             PlatformEvent::RedrawRequested => self.redraw(host),
             PlatformEvent::Resized { size, scale_factor } => {
@@ -2484,6 +2535,8 @@ where
 {
     platform::run(config, UiApp::new(app))
 }
+
+mod composition;
 
 #[cfg(test)]
 mod clipboard_model;

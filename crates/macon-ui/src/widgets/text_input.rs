@@ -25,7 +25,9 @@
 //! - Phím nhấn và lặp được đổi sang lệnh bằng [`command_for_key`] (U8a). Enter phát `on_submit`, Esc phát `on_cancel`;
 //!   ô chỉ giữ hai phím đó khi có thông điệp tương ứng, nên Esc trong một modal mà ô không có `on_cancel` vẫn đóng modal
 //!   (`on_dismiss`). Mũi tên, Home/End luôn là của ô khi nó đang focus; Tab vẫn chuyển focus.
-//! - `ImePreedit` đặt preedit (rỗng là huỷ), `ImeDisabled` huỷ preedit. Ô mất focus thì preedit bị huỷ.
+//! - `ImePreedit` đặt preedit (rỗng là huỷ), `ImeDisabled` huỷ preedit. Ô mất focus hay bị nhấp chuột khi IME đang soạn
+//!   thì chữ dở được **chốt vào chính ô đó** (một `on_change`, qua `max_len`), và `UiApp` yêu cầu hệ điều hành bỏ phiên soạn
+//!   (`UiHost::set_ime_allowed`); chữ muộn của phiên đó bị bỏ, không vào ô mới. Ô bị gỡ hay vô hiệu thì chữ dở mất cùng ô.
 //!   Đường IME **đã kiểm bằng giả lập sự kiện; chưa kiểm bằng IME thật** (Telex, Unikey, IME tiếng Nhật trên cửa sổ thật:
 //!   xem `examples/form.rs`, chờ kiểm tay).
 //! - Nhấn nút chính đặt con trỏ tại điểm nhấn (Shift: mở rộng vùng chọn), kéo khi còn giữ nút thì chọn.
@@ -82,7 +84,8 @@
 //! chân, cuối vùng bị che tại cuối gạch chân; tập này được dùng lại giữa các khung khi bảng, cấu trúc preedit và phần bị
 //! che không đổi. Sự kiện chuột có thể tới trước `RedrawRequested` khi chuỗi đã chốt đã đổi (chữ vừa gõ chưa vẽ):
 //! mỗi lần sửa sau khung được ghi thành một `Splice` neo tại chỗ sửa (không đoán bằng tiền tố chung), và vị trí được đưa
-//! qua từng lần sửa (trước chỗ sửa: giữ; trong phần bị thay: về đầu nó; sau: dịch). Kết quả luôn là ranh giới grapheme của
+//! qua từng lần sửa (trước chỗ sửa: giữ; trong phần bị thay: về đầu nó; sau: dịch; cuối gạch chân của preedit vừa được chốt nguyên
+//! văn: sau chữ đó). Kết quả luôn là ranh giới grapheme của
 //! chuỗi hiện tại và không bao giờ nằm sau chữ chưa vẽ ở chỗ sửa.
 //!
 //! # Nhấp nháy
@@ -588,6 +591,8 @@ struct PreeditSpan {
 pub(crate) struct HitTargets {
     xs: Vec<f32>,
     bytes: Vec<usize>,
+    /// Chỉ số của điểm đại diện cho **cuối** gạch chân ([`committed_preedit_end`]).
+    end: usize,
     /// Khoá dùng lại ([`preedit_targets`]): cấu trúc preedit mà tập được dựng cho.
     span: PreeditSpan,
     /// Khoá dùng lại: phần của chuỗi đã chốt mà preedit che (`đã chốt[span.replaced]`).
@@ -654,6 +659,7 @@ fn hit_targets(stops: &CaretStops, committed: &str, preedit: &PreeditSpan) -> Hi
     let mut targets = HitTargets {
         xs: Vec::with_capacity(boundaries.len() + 2),
         bytes: Vec::with_capacity(boundaries.len() + 2),
+        end: 0,
         span: preedit.clone(),
         replaced_text: committed
             .get(replaced.clone())
@@ -663,6 +669,7 @@ fn hit_targets(stops: &CaretStops, committed: &str, preedit: &PreeditSpan) -> Hi
     let mut push = |x: f32, c: usize| {
         targets.xs.push(x);
         targets.bytes.push(c);
+        targets.bytes.len() - 1
     };
     for &c in boundaries.iter().filter(|&&c| c <= replaced.start) {
         let x = stops.x_at(c);
@@ -671,13 +678,14 @@ fn hit_targets(stops: &CaretStops, committed: &str, preedit: &PreeditSpan) -> Hi
         }
     }
     push(x0, replaced.start);
-    push(x1, replaced.end);
+    let end = push(x1, replaced.end);
     for &c in boundaries.iter().filter(|&&c| c >= replaced.end) {
         let x = stops.x_at(c - replaced.end + shown.end);
         if x > x1 {
             push(x, c);
         }
     }
+    targets.end = end;
     targets
 }
 
@@ -827,6 +835,27 @@ pub(crate) fn map_through(
         Some(s) if snapped > s.start && snapped < s.end_after => floor(s.start),
         _ => snapped,
     })
+}
+
+/// Vị trí ngay sau chữ `preedit` vừa được **chốt nguyên văn** tại chỗ nó đã được vẽ (vùng bị che `replaced`), khi đó là lần
+/// sửa duy nhất từ sau lần vẽ: nhấn ở cuối gạch chân nghĩa là "sau chữ đang thấy", nên con trỏ đứng sau chữ đó thay vì
+/// trước chỗ sửa như quy tắc của chữ chưa vẽ ([`Splice::map`]). Quy tắc chung của ô một dòng và ô nhiều dòng. `None`:
+/// không phải trường hợp này.
+pub(crate) fn committed_preedit_end(
+    edits: Option<&Option<Vec<Splice>>>,
+    frame_len: usize,
+    replaced: &Range<usize>,
+    preedit: &str,
+    current: &str,
+) -> Option<usize> {
+    let [splice] = edits?.as_deref()? else {
+        return None;
+    };
+    let confirmed = splice.start == replaced.start
+        && splice.end_before == replaced.end
+        && splice.map_len(frame_len) == current.len()
+        && current.get(splice.start..splice.end_after) == Some(preedit);
+    confirmed.then(|| grapheme_around(current, splice.end_after).0)
 }
 
 /// Ngược của [`map_through`]: byte `byte` của chuỗi hiện tại `current` đưa ngược qua các lần sửa (cuối trước) về chuỗi đã
@@ -1010,8 +1039,18 @@ impl TextFrames {
     pub(crate) fn hit(&self, id: &WidgetId, current: &str, at: Point) -> Option<usize> {
         let frame = self.frames.get(id)?;
         let (xs, bytes) = frame.targets();
-        let byte = bytes[nearest(xs, at.x - frame.origin.x)];
-        map_through(self.edits.get(id), frame.committed_len, byte, current)
+        let hit = nearest(xs, at.x - frame.origin.x);
+        let edits = self.edits.get(id);
+        if let Some(targets) = &frame.targets
+            && hit == targets.end
+            && let PreeditSpan { shown, replaced } = &targets.span
+            && let Some(preedit) = frame.shown.get(shown.clone())
+            && let Some(byte) =
+                committed_preedit_end(edits, frame.committed_len, replaced, preedit, current)
+        {
+            return Some(byte);
+        }
+        map_through(edits, frame.committed_len, bytes[hit], current)
     }
 }
 

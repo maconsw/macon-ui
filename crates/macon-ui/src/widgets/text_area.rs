@@ -85,8 +85,8 @@ use crate::text_edit::{EditCommand, TextEditState, clipboard_key, command_for_ke
 use crate::widget_state::RevealKey;
 use crate::widgets::text_input::{
     CaretMetrics, CaretStops, FrameInput, Response, Splice, TextEvent, caret_width,
-    clipboard_request, edit_splice, grapheme_boundaries, ime_area_of, ime_bounds, map_through,
-    nearest, nearest_by, push_splice, unmap_through,
+    clipboard_request, committed_preedit_end, edit_splice, grapheme_boundaries, ime_area_of,
+    ime_bounds, map_through, nearest, nearest_by, push_splice, unmap_through,
 };
 
 pub use crate::components::kinds::text_area::{
@@ -709,29 +709,50 @@ impl AreaFrame {
         ))
     }
 
+    /// Đích gần `x` nhất trên dòng `line` của đoạn có preedit: chỉ số trong [`PreeditTargets::targets`] và cờ upstream.
+    /// Dòng nằm trọn dưới gạch chân: đầu gần hơn theo số dòng. `None`: đoạn không có preedit.
+    fn preedit_target(&self, line: usize, x: f32) -> Option<(usize, bool)> {
+        let p = self.para_of_line(line);
+        let k = line - self.first_line[p];
+        let ((_, pp), t) = self.preedit.as_ref().zip(self.targets.as_ref())?;
+        if *pp != p {
+            return None;
+        }
+        let lo = t.targets.partition_point(|e| e.line < k);
+        let hi = t.targets.partition_point(|e| e.line <= k);
+        if lo < hi {
+            // Tìm thẳng trên lát đích của dòng (không dựng dãy hoành độ theo số đích).
+            let index = lo + nearest_by(&t.targets[lo..hi], |e| e.x, x);
+            return Some((index, t.targets[index].upstream));
+        }
+        let (start, end) = t.ends;
+        let (s, e) = (t.targets[start], t.targets[end]);
+        Some(if k.abs_diff(s.line) <= k.abs_diff(e.line) {
+            (start, false)
+        } else {
+            (end, e.upstream)
+        })
+    }
+
+    /// `at` trúng **cuối** gạch chân của preedit đã vẽ: vùng chuỗi mà preedit che và chữ của nó.
+    fn hit_preedit_end(&self, at: Point) -> Option<(&Range<usize>, &str)> {
+        let (index, _) = self.preedit_target(self.line_at(at.y)?, at.x - self.left)?;
+        let (span, _) = self.preedit.as_ref()?;
+        let end = self.targets.as_ref()?.ends.1;
+        (index == end).then_some((&span.replaced, self.shown.get(span.shown.clone())?))
+    }
+
     /// Đích gần hoành độ `x` (từ đầu dòng) nhất trên dòng toàn cục `line`: byte của chuỗi đã chốt lúc vẽ và cờ upstream.
     /// Đoạn chưa đo: đầu đoạn.
     fn target_on_line(&self, line: usize, x: f32) -> (usize, bool) {
+        if let Some((index, upstream)) = self.preedit_target(line, x)
+            && let Some(t) = &self.targets
+        {
+            return (t.targets[index].byte, upstream);
+        }
         let p = self.para_of_line(line);
         let para = &self.paras[p];
         let k = line - self.first_line[p];
-        if let (Some((span, pp)), Some(t)) = (&self.preedit, &self.targets)
-            && *pp == p
-        {
-            let lo = t.targets.partition_point(|e| e.line < k);
-            let hi = t.targets.partition_point(|e| e.line <= k);
-            if lo < hi {
-                // Tìm thẳng trên lát đích của dòng (không dựng dãy hoành độ theo số đích).
-                let e = t.targets[lo + nearest_by(&t.targets[lo..hi], |e| e.x, x)];
-                return (e.byte, e.upstream);
-            }
-            let (s, e) = (t.targets[t.ends.0], t.targets[t.ends.1]);
-            return if k.abs_diff(s.line) <= k.abs_diff(e.line) {
-                (span.replaced.start, false)
-            } else {
-                (span.replaced.end, e.upstream)
-            };
-        }
         let Some(layout) = &para.layout else {
             return (self.committed_of(para.start, false), false);
         };
@@ -1232,7 +1253,19 @@ impl AreaFrames {
     /// Hit-test của ô `id` tại `at` trên chuỗi hiện tại: byte và cờ upstream. `None`: chưa có khung đã chốt, quá nhiều lần
     /// sửa, hay độ dài không khớp (sự kiện bị bỏ, không đoán).
     pub(crate) fn hit(&self, id: &WidgetId, current: &str, at: Point) -> Option<(usize, bool)> {
-        let (byte, upstream) = self.frames.get(id)?.hit(at)?;
+        let frame = self.frames.get(id)?;
+        let (byte, upstream) = frame.hit(at)?;
+        if let Some((replaced, preedit)) = frame.hit_preedit_end(at)
+            && let Some(byte) = committed_preedit_end(
+                self.edits.get(id),
+                frame.committed_len,
+                replaced,
+                preedit,
+                current,
+            )
+        {
+            return Some((byte, upstream));
+        }
         Some((self.to_current(id, byte, current)?, upstream))
     }
 }

@@ -121,6 +121,13 @@ pub trait UiHost {
     /// một lần xin (không bao giờ trả lời nó) mà vẫn trả lời các lần sau thì mọi câu sau bị coi là muộn và bị bỏ, tới khi
     /// đổi host (an toàn: không mất chữ).
     fn request_clipboard_text(&mut self) {}
+    /// Bật hay tắt IME cho cửa sổ (`Context::set_ime_allowed` của engine). `UiApp` tắt nó khi một phiên soạn của ô nhập bị
+    /// ngắt (đổi focus, nhấp chuột, ô bị gỡ) để hệ điều hành bỏ phiên đó, rồi bật lại ở sự kiện **kế tiếp**: engine gộp
+    /// các lệnh của một sự kiện (lần gọi cuối thắng), nên tắt rồi bật trong cùng sự kiện không có tác dụng. Mặc định không
+    /// làm gì: phiên soạn của hệ điều hành có thể sống tiếp ở ô mới.
+    fn set_ime_allowed(&mut self, allowed: bool) {
+        let _ = allowed;
+    }
 }
 
 impl UiHost for Context<'_> {
@@ -165,6 +172,9 @@ impl UiHost for Context<'_> {
     }
     fn request_clipboard_text(&mut self) {
         Context::request_clipboard_text(self);
+    }
+    fn set_ime_allowed(&mut self, allowed: bool) {
+        Context::set_ime_allowed(self, allowed);
     }
 }
 

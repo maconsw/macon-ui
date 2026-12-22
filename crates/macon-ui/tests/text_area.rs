@@ -1039,15 +1039,15 @@ fn a_preedit_with_line_breaks_stays_on_one_line() {
 }
 
 #[test]
-fn moving_focus_away_cancels_the_preedit_without_on_change() {
+fn moving_focus_away_commits_the_preedit_once() {
     let mut h = focused(Doc::with("ab\ncd"));
     h.ime_preedit("xy", None);
     assert_eq!(painted(&h), ["ab", "cdxy"]);
     h.key(NamedKey::Tab);
     assert_eq!(h.focused(), Some(ok_button()));
-    assert_eq!(painted(&h), ["ab", "cd"]);
-    assert_eq!(value(&h), "ab\ncd");
-    assert!(h.app().changes.is_empty());
+    assert_eq!(painted(&h), ["ab", "cdxy"]);
+    assert_eq!(value(&h), "ab\ncdxy");
+    assert_eq!(h.app().changes, ["ab\ncdxy"]);
 }
 
 #[test]

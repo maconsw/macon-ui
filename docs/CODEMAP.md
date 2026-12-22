@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 25 module cấp cao, 61 tệp nguồn, 11 widget, 8 seam (trait), 470 `#[test]` trong `src/`, 48 tệp test tích hợp (1050 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 25 module cấp cao, 62 tệp nguồn, 11 widget, 8 seam (trait), 470 `#[test]` trong `src/`, 49 tệp test tích hợp (1060 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -101,7 +101,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 
 - `CaretMetrics` (`host`, `src/host.rs:32`, `pub`)
   - `fn`: `caret_positions` L38
-  - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:56`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:497`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:324`), `CachedMeasureCaret` (`src/widgets/text_input.rs:501`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
+  - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:56`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:497`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:327`), `CachedMeasureCaret` (`src/widgets/text_input.rs:504`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
 - `ClickTimers` (`widget_state`, `src/widget_state/canvas.rs:166`, `pub(crate)`)
   - `fn`: `cancel` L168, `arm` L170
   - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1664`), `RetiredTimers` (`src/widget_state/canvas.rs:176`), `NoTimers` (`src/widget_state/canvas.rs:189`)
@@ -116,13 +116,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Vec` (`src/widgets/list.rs:336`), `VirtualRows` (`src/widgets/virtual_list.rs:375`)
 - `TextMeasure` (`host`, `src/host.rs:21`, `pub`)
   - `fn`: `measure` L23
-  - Cài đặt: `HostMeasure` (`src/app.rs:486`), `Context` (`src/host.rs:171`), `UiHost + '_` (`src/host.rs:179`), `TextSystem` (`src/host.rs:185`), `FixedAdvanceMeasure` (`src/layouts.rs:96`), `FakeHost` (`src/testing/host.rs:338`)
+  - Cài đặt: `HostMeasure` (`src/app.rs:486`), `Context` (`src/host.rs:181`), `UiHost + '_` (`src/host.rs:189`), `TextSystem` (`src/host.rs:195`), `FixedAdvanceMeasure` (`src/layouts.rs:96`), `FakeHost` (`src/testing/host.rs:347`)
 - `Ui` (`runtime`, `src/runtime.rs:319`, `pub`)
   - `fn`: `update` L324, `view` L327, `theme` L330, `on_message` L335, `on_key` L351, `on_platform_event` L370
   - Cài đặt: `App` (`src/app/clipboard_model.rs:106`) (test-only), `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:418`) (test-only), `Flaky` (`src/invalidation_model.rs:1863`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2339`) (test-only), `Field` (`src/invalidation_model.rs:2417`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2527`) (test-only), `Note` (`src/invalidation_model.rs:2657`) (test-only), `VirtualApp` (`src/invalidation_model.rs:3411`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:415`) (test-only)
 - `UiHost` (`host`, `src/host.rs:46`, `pub`)
-  - `fn`: `measure_text` L48, `request_redraw` L50, `request_redraw_after` L52, `set_timer_after` L54, `cancel_timer` L62, `set_redraw_mode` L64, `draw` L66, `set_cursor` L68, `set_ime_cursor_area` L71, `proxy` L73, `exit` L75, `text_generation` L82, `caret_metrics` L90, `set_clipboard_text` L104, `request_clipboard_text` L123
-  - Cài đặt: `RaceHost` (`src/app/timer_model.rs:241`) (test-only), `Context` (`src/host.rs:126`), `FakeHost` (`src/testing/host.rs:344`)
+  - `fn`: `measure_text` L48, `request_redraw` L50, `request_redraw_after` L52, `set_timer_after` L54, `cancel_timer` L62, `set_redraw_mode` L64, `draw` L66, `set_cursor` L68, `set_ime_cursor_area` L71, `proxy` L73, `exit` L75, `text_generation` L82, `caret_metrics` L90, `set_clipboard_text` L104, `request_clipboard_text` L123, `set_ime_allowed` L128
+  - Cài đặt: `RaceHost` (`src/app/timer_model.rs:241`) (test-only), `Context` (`src/host.rs:133`), `FakeHost` (`src/testing/host.rs:353`)
 
 ## app
 
@@ -131,15 +131,16 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Tệp:
   - `src/app.rs` [7 test]: (gốc module, mô tả ở trên)
   - `src/app/clipboard_model.rs` (test-only) [5 test]: Mô hình tham chiếu ngẫu nhiên của câu trả lời clipboard (uclip-redesign, mục 8 của `changes/U-CLIPBOARD.md`): câu trả lời chỉ được dùng khi tới **ngay sau** sự kiện đã xin; tới sau một sự kiện khác thì bị bỏ, không tới ô, không tới app.
+  - `src/app/composition.rs`: Kết thúc phiên soạn của IME khi ô nhập đang soạn bị ngắt giữa chừng (đổi focus, nhấp chuột, ô bị gỡ; ui#66).
   - `src/app/timer_model.rs` (test-only) [2 test]: Mô hình ngẫu nhiên của hẹn giờ nội bộ (Codex u8b-r9 #1): đóng lớp lỗi "huỷ hẹn nội bộ không được xác nhận rồi `Timer` của nó lọt tới app" bằng **một** mô hình tham chiếu, thay vì từng ví dụ.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
-  - struct: `EventScope` L742, `UiApp` L821, `UiFrameStats` L339
+  - struct: `EventScope` L742, `UiApp` L822, `UiFrameStats` L339
   - enum: `UiError` L264
-  - fn: `run` L2481
+  - fn: `run` L2532
   - `pub use`: `UiCx` L67, `UiHost` L66
 - Phương thức (`impl Type`):
   - `UiCx` (`src/app.rs:73`): `request_redraw` L76, `request_redraw_after` L83, `set_timer_after` L89, `cancel_timer` L94, `invalidate` L99, `proxy` L104, `exit` L109, `scale_factor` L115, `viewport` L120, `focused` L128, `event_target` L138, `focus` L159, `focus_next` L181, `focus_prev` L186, `scroll_into_view` L210, `blur` L218, `set_ime_cursor_area` L227, `set_clipboard_text` L235, `request_clipboard_text` L250
-  - `UiApp` (`src/app.rs:924`): `new` L930, `with_draw` L976, `with_focus_escape` L985, `app` L991, `app_mut` L997, `into_app` L1031, `runtime` L1036, `layout` L1041, `click_count` L1047, `interactive_ids` L1055, `view_count` L1067, `frame_stats` L1073, `last_error` L1134, `settle_error` L1142, `handle` L1149, `post` L1652
+  - `UiApp` (`src/app.rs:927`): `new` L933, `with_draw` L980, `with_focus_escape` L989, `app` L995, `app_mut` L1001, `into_app` L1037, `runtime` L1042, `layout` L1047, `click_count` L1053, `interactive_ids` L1061, `view_count` L1073, `frame_stats` L1079, `last_error` L1140, `settle_error` L1148, `handle` L1155, `post` L1703
 - `impl Trait for Type`:
   - `fmt::Display for UiError` (`src/app.rs:282`): `fmt`
   - `std::error::Error for UiError` (`src/app.rs:298`): `source`
@@ -149,8 +150,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `From<VirtualListError> for UiError` (`src/app.rs:328`): `from`
   - `TextMeasure for HostMeasure` (`src/app.rs:486`): `measure`
   - `list::RowHost for HostRows` (`src/app.rs:520`): `caret_stops`, `text_width`
-  - `fmt::Debug for UiApp` (`src/app.rs:910`): `fmt`
-  - `App for UiApp` (`src/app.rs:2365`): `event`
+  - `fmt::Debug for UiApp` (`src/app.rs:913`): `fmt`
+  - `App for UiApp` (`src/app.rs:2416`): `event`
 - Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
 - Test đơn vị trong module (`#[test]`): 14
@@ -169,6 +170,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `clipboard.rs` (theo import; 46 test)
   - `dispatch.rs` (theo import; 99 test)
   - `headless_scripted.rs` (theo import; 13 test)
+  - `ime_focus.rs` (theo import; 10 test)
   - `invalidation_counts.rs` (theo import; 1 test)
   - `key_routing_model.rs` (theo import; 2 test)
   - `modal.rs` (theo import; 64 test)
@@ -283,6 +285,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 1 test)
+  - `ime_focus.rs` (theo import; 10 test)
   - `invalidation_counts.rs` (theo import; 1 test)
   - `key_routing_model.rs` (theo import; 2 test)
   - `layout.rs` (theo import; 22 test)
@@ -344,10 +347,10 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/host.rs`):
   - trait: `CaretMetrics` L32, `TextMeasure` L21, `UiHost` L46
 - `impl Trait for Type`:
-  - `UiHost for Context` (`src/host.rs:126`): `measure_text`, `request_redraw`, `request_redraw_after`, `set_timer_after`, `cancel_timer`, `set_redraw_mode`, `draw`, `set_cursor`, `set_ime_cursor_area`, `proxy`, `exit`, `text_generation`, `set_clipboard_text`, `request_clipboard_text`
-  - `TextMeasure for Context` (`src/host.rs:171`): `measure`
-  - `TextMeasure for UiHost + '_` (`src/host.rs:179`): `measure`
-  - `TextMeasure for TextSystem` (`src/host.rs:185`): `measure`
+  - `UiHost for Context` (`src/host.rs:133`): `measure_text`, `request_redraw`, `request_redraw_after`, `set_timer_after`, `cancel_timer`, `set_redraw_mode`, `draw`, `set_cursor`, `set_ime_cursor_area`, `proxy`, `exit`, `text_generation`, `set_clipboard_text`, `request_clipboard_text`, `set_ime_allowed`
+  - `TextMeasure for Context` (`src/host.rs:181`): `measure`
+  - `TextMeasure for UiHost + '_` (`src/host.rs:189`): `measure`
+  - `TextMeasure for TextSystem` (`src/host.rs:195`): `measure`
 - Phụ thuộc: (không module nào trong crate)
 - Được dùng bởi: `app`, `dispatch`, `icons`, `layouts`, `runtime`, `widgets`
 - Test đơn vị trong module (`#[test]`): 0
@@ -406,6 +409,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 1 test)
+  - `ime_focus.rs` (theo import; 10 test)
   - `key_routing_model.rs` (theo import; 2 test)
   - `layout.rs` (theo import; 22 test)
   - `list.rs` (theo import; 53 test)
@@ -464,12 +468,12 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Máy trạng thái bàn phím của lớp UI: phím đang giữ đi đâu, `TextInput` kế tiếp thuộc lần nhấn nào, và yêu cầu focus đang chờ.
 - Tệp: `src/keyboard.rs`
 - API (mục `pub` cấp tệp gốc `src/keyboard.rs`):
-  - struct: `FocusIndex` L332, `Keyboard` L176, `PendingFocus` L153
+  - struct: `FocusIndex` L337, `Keyboard` L176, `PendingFocus` L153
   - enum: `KeyDest` L95
 - Phương thức (`impl Type`):
   - `PendingFocus` (`src/keyboard.rs:157`): `request` L159, `cancel` L164, `take` L169
-  - `Keyboard` (`src/keyboard.rs:185`): `pressed` L201, `route_of` L228, `repeated` L235, `released` L251, `take_text` L268, `expire_text` L273, `frame_committed` L283, `window_focus_lost` L300
-  - `FocusIndex` (`src/keyboard.rs:336`): `new` L338, `order` L343 (test-only), `contains` L347, `step` L353, `skip_subtree` L369
+  - `Keyboard` (`src/keyboard.rs:185`): `pressed` L201, `route_of` L228, `repeated` L235, `released` L251, `has_text` L267, `take_text` L273, `expire_text` L278, `frame_committed` L288, `window_focus_lost` L305
+  - `FocusIndex` (`src/keyboard.rs:341`): `new` L343, `order` L348 (test-only), `contains` L352, `step` L358, `skip_subtree` L374
 - Phụ thuộc: `id`
 - Được dùng bởi: `dispatch`, `runtime`
 - Test đơn vị trong module (`#[test]`): 16
@@ -535,6 +539,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `hit_audit_model.rs` (theo import; 1 test)
   - `icons.rs` (theo import; 30 test)
+  - `ime_focus.rs` (theo import; 10 test)
   - `key_routing_model.rs` (theo import; 2 test)
   - `layout.rs` (theo import; 22 test)
   - `list.rs` (theo import; 53 test)
@@ -653,7 +658,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `pub use`: `WidgetState` L39
 - Phương thức (`impl Type`):
   - `KeyPress` (`src/runtime.rs:299`): `new` L301
-  - `UiRuntime` (`src/runtime.rs:517`): `new` L519, `reconcile` L530, `len` L1031, `is_empty` L1036, `contains` L1041, `state` L1046, `state_mut` L1051, `capture` L1056, `capture_mut` L1061, `focused` L1091, `hovered` L1096, `scroll_offset` L1145
+  - `UiRuntime` (`src/runtime.rs:519`): `new` L521, `reconcile` L532, `len` L1036, `is_empty` L1041, `contains` L1046, `state` L1051, `state_mut` L1056, `capture` L1061, `capture_mut` L1066, `focused` L1114, `hovered` L1119, `scroll_offset` L1167
 - `impl Trait for Type`:
   - `fmt::Display for ReconcileError` (`src/runtime.rs:59`): `fmt`
   - `std::error::Error for ReconcileError` (`src/runtime.rs:69`): (không có `fn`)
@@ -682,6 +687,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 1 test)
+  - `ime_focus.rs` (theo import; 10 test)
   - `invalidation_counts.rs` (theo import; 1 test)
   - `key_routing_model.rs` (theo import; 2 test)
   - `layout.rs` (theo import; 22 test)
@@ -774,13 +780,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TextSizeIssue` (`src/testing/audit.rs:20`): `new` L22
   - `Harness` (`src/testing/harness.rs:48`): `new` L54, `builder` L60, `with_focus_escape` L87, `send` L96, `send_before_redraw` L105, `post` L121, `click` L143, `click_at` L159, `press` L179, `key` L196, `type_text` L209, `ime_preedit` L214, `hover` L222, `scroll_at` L228, `put_clipboard` L236, `set_clipboard_available` L242, `set_clipboard_write` L248, `window_focus` L254, `focused` L259, `click_count` L264, `interactive_ids` L271, `advance` L286, `render` L337, `presented` L351, `exited` L356, `redraw_count` L361, `view_count` L366, `draw_count` L371, `app` L376, `app_mut` L382, `ui_app` L387, `layout` L414, `rect_of` L419, `host` L424
   - `HarnessBuilder` (`src/testing/harness.rs:493`): `scale` L499, `measure` L506, `caret_metrics` L513, `start` L522
-  - `FakeHost` (`src/testing/host.rs:100`): `new` L102, `with_measure` L107, `set_caret_metrics` L136, `now` L147, `advance` L153, `next_deadline` L159, `advance_to` L166, `take_redraw_request` L182, `pending_draw` L190, `take_draw` L197, `end_event` L207, `ime_area` L220, `cursor` L225, `exited` L230, `redraw_mode` L235, `pending_timers` L240, `begin_event` L248, `take_clipboard_answer` L265, `clipboard` L284, `put_clipboard` L289, `set_clipboard_available` L296, `set_clipboard_write` L302
+  - `FakeHost` (`src/testing/host.rs:102`): `new` L104, `with_measure` L109, `set_caret_metrics` L139, `now` L150, `advance` L156, `next_deadline` L162, `advance_to` L169, `take_redraw_request` L185, `pending_draw` L193, `take_draw` L200, `end_event` L210, `ime_allowed_calls` L224, `ime_area` L229, `cursor` L234, `exited` L239, `redraw_mode` L244, `pending_timers` L249, `begin_event` L257, `take_clipboard_answer` L274, `clipboard` L293, `put_clipboard` L298, `set_clipboard_available` L305, `set_clipboard_write` L311
 - `impl Trait for Type`:
   - `std::fmt::Debug for Harness` (`src/testing/harness.rs:541`): `fmt`
-  - `Default for FakeHost` (`src/testing/host.rs:313`): `default`
-  - `std::fmt::Debug for FakeHost` (`src/testing/host.rs:319`): `fmt`
-  - `TextMeasure for FakeHost` (`src/testing/host.rs:338`): `measure`
-  - `UiHost for FakeHost` (`src/testing/host.rs:344`): `measure_text`, `request_redraw`, `request_redraw_after`, `set_timer_after`, `cancel_timer`, `set_redraw_mode`, `draw`, `set_cursor`, `set_ime_cursor_area`, `proxy`, `exit`, `text_generation`, `caret_metrics`, `set_clipboard_text`, `request_clipboard_text`
+  - `Default for FakeHost` (`src/testing/host.rs:322`): `default`
+  - `std::fmt::Debug for FakeHost` (`src/testing/host.rs:328`): `fmt`
+  - `TextMeasure for FakeHost` (`src/testing/host.rs:347`): `measure`
+  - `UiHost for FakeHost` (`src/testing/host.rs:353`): `measure_text`, `request_redraw`, `request_redraw_after`, `set_timer_after`, `cancel_timer`, `set_redraw_mode`, `draw`, `set_cursor`, `set_ime_allowed`, `set_ime_cursor_area`, `proxy`, `exit`, `text_generation`, `caret_metrics`, `set_clipboard_text`, `request_clipboard_text`
   - `App for Counting` (`src/testing/scripted.rs:47`): `event`
 - Phụ thuộc: `app`, `id`, `layouts`, `runtime`, `shortcuts`, `widgets`
 - Được dùng bởi: (không module nào trong crate)
@@ -803,6 +809,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 1 test)
   - `icons.rs` (theo import; 30 test)
+  - `ime_focus.rs` (theo import; 10 test)
   - `invalidation_counts.rs` (theo import; 1 test)
   - `key_routing_model.rs` (theo import; 2 test)
   - `list.rs` (theo import; 53 test)
@@ -962,7 +969,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TabBar` (`src/widgets/tabs.rs:182`): `hit_test` L187, `click` L205, `key` L229, `wheel` L255
   - `TabStrip` (`src/widgets/tabs.rs:399`): `compute` L406, `bar` L469, `strip_rect` L474, `tab_width` L479, `scroll` L484, `max_scroll` L489, `overflow` L494, `has_scroll_buttons` L500, `count` L505, `clamp_scroll` L511, `can_scroll_prev` L520, `can_scroll_next` L525, `prev_button` L531, `next_button` L542, `tab_rect` L571, `tab_at` L588, `close_rect` L620, `visible_range` L637, `reveal` L658
   - `Element` (`src/widgets/text_area.rs:101`): `text_area` L105
-  - `Element` (`src/widgets/text_input.rs:126`): `text_input` L132
+  - `Element` (`src/widgets/text_input.rs:129`): `text_input` L135
   - `Element` (`src/widgets/virtual_list.rs:101`): `virtual_list` L106
 - `impl Trait for Type`:
   - `From<&ListEntry<Msg>> for EntryFacts` (`src/widgets/list.rs:286`): `from`
@@ -970,10 +977,10 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Hasher for TextHasher` (`src/widgets/list.rs:637`): `write`, `write_u8`, `finish`
   - `RowMeasure for Measuring` (`src/widgets/list.rs:980`): `with_stops`, `run_width`, `head_width`
   - `RowMeasure for Reading` (`src/widgets/list.rs:1004`): `with_stops`, `run_width`, `head_width`
-  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:324`): `caret_positions`
-  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:501`): `caret_positions`
-  - `std::fmt::Debug for ClipboardRequest` (`src/widgets/text_input.rs:1219`): `fmt`
-  - `Default for CaretBlink` (`src/widgets/text_input.rs:1403`): `default`
+  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:327`): `caret_positions`
+  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:504`): `caret_positions`
+  - `std::fmt::Debug for ClipboardRequest` (`src/widgets/text_input.rs:1258`): `fmt`
+  - `Default for CaretBlink` (`src/widgets/text_input.rs:1442`): `default`
   - `fmt::Display for VirtualListError` (`src/widgets/virtual_list.rs:122`): `fmt`
   - `std::error::Error for VirtualListError` (`src/widgets/virtual_list.rs:132`): (không có `fn`)
   - `RowSource<Msg> for VirtualRows` (`src/widgets/virtual_list.rs:375`): `len`, `key`, `facts`, `position`, `first_selected`
@@ -994,6 +1001,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
   - `hit_audit_model.rs` (theo import; 1 test)
+  - `ime_focus.rs` (theo import; 10 test)
   - `list.rs` (theo import; 53 test)
   - `list_text_clip.rs` (theo import; 16 test)
   - `modal.rs` (theo import; 64 test)
@@ -1100,6 +1108,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_scroll.rs` (theo tên; 7 test)
   - `canvas_modal.rs` (theo import; 4 test)
   - `hit_audit_model.rs` (theo import; 1 test)
+  - `ime_focus.rs` (theo import; 10 test)
   - `list.rs` (theo import; 53 test)
   - `text_area.rs` (theo import; 57 test)
   - `text_input.rs` (theo import; 50 test)
@@ -1172,6 +1181,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_area_model.rs` (theo tên; 1 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `clipboard.rs` (theo import; 46 test)
+  - `ime_focus.rs` (theo import; 10 test)
 
 ## widgets::text_input
 
@@ -1181,15 +1191,15 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/text_input.rs` [25 test]: (gốc module, mô tả ở trên)
   - `src/widgets/text_input/props.rs` (test-only) [5 test]: Kiểm tra theo thuộc tính của khung đã vẽ (Codex u8b-r6): vòng 7 của cùng khu vực (`TextFrame`, ánh xạ preedit/con trỏ, bảng `CaretStops`) đều là lỗi "trường hợp biên Unicode/preedit", nên lớp lỗi được đóng bằng **một mô hình tham chiếu** chạy trên đầu vào ngẫu nhiên thay vì thêm từng ví dụ.
 - API (mục `pub` cấp tệp gốc `src/widgets/text_input.rs`):
-  - struct: `MeasureCaret` L322
-  - `pub use`: `CaretMetrics` L120, `TextInput` L119
+  - struct: `MeasureCaret` L325
+  - `pub use`: `CaretMetrics` L123, `TextInput` L122
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/text_input.rs:126`): `text_input` L132
+  - `Element` (`src/widgets/text_input.rs:129`): `text_input` L135
 - `impl Trait for Type`:
-  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:324`): `caret_positions`
-  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:501`): `caret_positions`
-  - `std::fmt::Debug for ClipboardRequest` (`src/widgets/text_input.rs:1219`): `fmt`
-  - `Default for CaretBlink` (`src/widgets/text_input.rs:1403`): `default`
+  - `CaretMetrics for MeasureCaret` (`src/widgets/text_input.rs:327`): `caret_positions`
+  - `CaretMetrics for CachedMeasureCaret` (`src/widgets/text_input.rs:504`): `caret_positions`
+  - `std::fmt::Debug for ClipboardRequest` (`src/widgets/text_input.rs:1258`): `fmt`
+  - `Default for CaretBlink` (`src/widgets/text_input.rs:1442`): `default`
 - Test đơn vị trong module (`#[test]`): 30
 - Test tích hợp (`tests/`):
   - `text_input.rs` (theo tên; 50 test)
@@ -1199,6 +1209,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
   - `clipboard.rs` (theo import; 46 test)
+  - `ime_focus.rs` (theo import; 10 test)
   - `list_text_clip.rs` (theo import; 16 test)
   - `text_area.rs` (theo import; 57 test)
 

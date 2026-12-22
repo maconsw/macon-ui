@@ -374,6 +374,7 @@ impl Rig {
         if let PlatformEvent::FocusChanged(focused) = event {
             self.window = focused;
         }
+        let composing = self.composing();
         self.host.begin_event(&event);
         let old = self.scope;
         let scope = self.app.handle(event.clone(), &mut self.host);
@@ -387,7 +388,24 @@ impl Rig {
             self.app.post(scope, [msg], &mut self.host);
         }
         let _ = self.host.end_event(&event);
+        if let Some((i, life, text)) = composing
+            && self.focused_field() != Some(i)
+            && self.life(i) == Some(life)
+            && !self.app.app().disabled[i]
+        {
+            self.texts[i] = text;
+        }
         self.host.take_clipboard_answer()
+    }
+
+    /// Ô đang soạn, đời của nó, và chuỗi của nó nếu chữ dở được chốt: ô còn sống mất focus thì nhận chuỗi này (ui#66).
+    fn composing(&self) -> Option<(usize, Life, String)> {
+        let i = self.focused_field()?;
+        let edit = self.edit(i)?;
+        let (text, sel) = (edit.text(), edit.selection());
+        let preedit = &edit.preedit()?.text;
+        let committed = format!("{}{preedit}{}", &text[..sel.start], &text[sel.end..]);
+        Some((i, self.life(i)?, committed))
     }
 
     /// Scope của `UiApp` khác ngay sau một `handle` của nó, cùng số sự kiện với scope hiện tại của rig: hai `UiApp` qua cùng
@@ -794,6 +812,7 @@ impl Rig {
             }
             12 => {
                 let event = if rng.chance(60) {
+                    assert!(self.handle(PlatformEvent::ImeEnabled).is_none());
                     PlatformEvent::ImePreedit {
                         text: "ng".to_owned(),
                         cursor: Some((2, 2)),
