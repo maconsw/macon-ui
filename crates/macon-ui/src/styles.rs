@@ -399,7 +399,7 @@ fn text_extent_bound(shown: &str, style: &TextStyle, spans: &[Span]) -> Size {
 fn is_line_break(c: char) -> bool {
     matches!(
         c,
-        '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{1c}'..='\u{1e}' | '\u{85}' | '\u{2028}' | '\u{2029}'
     )
 }
 
@@ -1570,6 +1570,11 @@ mod tests {
         assert_eq!(big, Size::new(2.0 * MAX_FONT_DP * 4.0, MAX_FONT_DP * 2.0));
         // Xuống dòng cứng tăng chiều cao; có max_width thì tối đa một ký tự mỗi dòng.
         assert_eq!(text_extent_bound("a\nb", &style, &[]).height, 40.0);
+        // Engine cũng ngắt dòng ở các dấu tách U+001C..U+001E.
+        for separator in ['\u{1c}', '\u{1d}', '\u{1e}'] {
+            let shown = format!("a{separator}b");
+            assert_eq!(text_extent_bound(&shown, &style, &[]).height, 40.0);
+        }
         assert_eq!(
             text_extent_bound("abc", &style.with_max_width(10.0), &[]).height,
             60.0
