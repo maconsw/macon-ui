@@ -615,7 +615,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/retained.rs`):
   - struct: `Arena` L53, `NodeId` L26
   - enum: `SegmentRole` L187
-  - fn: `segment_key` L230, `widget_hash` L208
+  - fn: `segment_key` L232, `widget_hash` L208
 - Phương thức (`impl Type`):
   - `NodeId` (`src/retained.rs:31`): `index` L34 (test-only), `generation` L40 (test-only)
   - `Arena` (`src/retained.rs:69`): `insert` L74, `remove` L99, `get` L114, `get_mut` L122, `len` L131 (test-only), `slot_count` L137 (test-only), `force_generation` L143 (test-only), `check` L151 (test-only)

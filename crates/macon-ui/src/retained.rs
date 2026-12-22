@@ -182,7 +182,7 @@ impl<T> Arena<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(
     dead_code,
-    reason = "khoá segment chưa có nơi dùng: engine ghim của macon-ui chưa có Primitive::Segment"
+    reason = "khoá segment chưa có nơi dùng: macon-ui chưa phát Primitive::Segment vào DisplayList"
 )]
 pub(crate) enum SegmentRole {
     /// Lệnh vẽ của chính nút.
@@ -220,12 +220,14 @@ pub(crate) fn widget_hash(id: &WidgetId) -> u64 {
 ///   cặp; không loại trừ được. Băm được trộn **trước** khi gặp vai trò, nên không có đồng nhất thức đại số đơn giản nào
 ///   trên băm (kiểu `h₂ = h₁ + C` hay `h₂ = h₁ ^ C` của phép trộn một bước) cho ra cặp trùng.
 ///
-/// Engine phải coi hai segment trùng khoá trong một danh sách là lỗi cấu trúc và rơi về vẽ toàn khung (ADR 0017 QĐ-4,
-/// QĐ-7). Chưa dùng: engine mà macon-ui đang ghim chưa có segment trong `DisplayList`; việc xử lý khoá trùng làm cùng lúc
-/// nối khoá này vào engine (đổi giá trị này sang kiểu khoá của engine khi nâng bản engine).
+/// Engine chỉ đòi khoá duy nhất trong cùng một mức (các segment con của cùng một segment, hoặc của gốc list, kể cả
+/// segment nằm trong nhóm clip của mức đó). Còn khoá trùng trong một mức thì mọi khung vẽ list đó bị tính là damage
+/// toàn khung và được đếm ở `FrameStats::duplicate_segment_keys` (ADR 0017 QĐ-4, QĐ-8). Chưa dùng: engine đang ghim
+/// đã có `Primitive::Segment` và `SegmentKey`, nhưng macon-ui chưa phát segment vào `DisplayList`; việc xử lý khoá trùng
+/// làm cùng lúc nối khoá này vào engine (bọc giá trị này trong `SegmentKey`).
 #[allow(
     dead_code,
-    reason = "khoá segment chưa có nơi dùng: engine ghim của macon-ui chưa có Primitive::Segment"
+    reason = "khoá segment chưa có nơi dùng: macon-ui chưa phát Primitive::Segment vào DisplayList"
 )]
 pub(crate) fn segment_key(widget_hash: u64, role: SegmentRole) -> u64 {
     mix64(mix64(widget_hash) ^ role.tag().wrapping_mul(0x9E37_79B9_7F4A_7C15))
