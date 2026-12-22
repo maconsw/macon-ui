@@ -787,7 +787,8 @@ static NEXT_APP: AtomicU64 = AtomicU64::new(0);
 ///   các ô (một lần đo bằng `UiHost::caret_metrics`); sau khi vẽ, hộp con trỏ của ô đang focus (cắt vào vùng thấy được) được
 ///   báo làm vùng IME khi nó đổi. Cuối mỗi `handle`/`post`, con trỏ nhấp nháy được đồng bộ: **một** hẹn giờ nội bộ khi và
 ///   chỉ khi có ô đang focus và cửa sổ có focus (hẹn cũ bị huỷ trước khi hẹn mới được tạo); ô mất focus khi IME đang soạn thì chữ dở
-///   được chốt vào chính nó và phiên IME bị kết thúc ([`UiHost::set_ime_allowed`]);
+///   được chốt vào chính nó và phiên IME bị kết thúc ([`UiHost::set_ime_allowed`]); nếu code app đã chạy sau lần `view` được
+///   dựng gần nhất thì chữ được chốt sau lần dựng lại (chèn vào giá trị mới), không đè giá trị app vừa đặt;
 /// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
 ///   có thể đã đổi trạng thái);
@@ -864,6 +865,11 @@ pub struct UiApp<A: Ui> {
     caret_reset: bool,
     /// Phiên soạn của IME bị ngắt giữa chừng, chờ hệ điều hành kết thúc nó.
     composition: composition::Composition,
+    /// Chữ dở của các phiên bị ngắt chưa chốt được (ô theo đời), theo thứ tự ([`UiApp::commit_interrupted`]).
+    interrupted: Vec<(Life, String)>,
+    /// Code app đã chạy (`on_message`, `on_key`, `on_platform_event`, [`UiApp::app_mut`]) sau lần `view` được dựng gần
+    /// nhất: chuỗi trong state có thể cũ hơn giá trị của app.
+    view_stale: bool,
     /// Lần xin đọc clipboard của sự kiện vừa xử lý, chờ câu trả lời ngay sau nó (`UiApp::clipboard_answer`).
     clipboard: ClipboardWait,
     /// Định danh của `UiApp` này (`NEXT_APP`), ghi vào mọi [`EventScope`] nó trả: scope của `UiApp` khác không trùng.
@@ -959,6 +965,8 @@ where
             blink: CaretBlink::default(),
             caret_reset: false,
             composition: composition::Composition::default(),
+            interrupted: Vec::new(),
+            view_stale: false,
             clipboard: ClipboardWait::default(),
             instance: NEXT_APP.fetch_add(1, Ordering::Relaxed),
             scope: 0,
@@ -1000,6 +1008,7 @@ where
     /// khung kế tiếp (chưa tự xin khung).
     pub fn app_mut(&mut self) -> &mut A {
         self.dirty = true;
+        self.view_stale = true;
         &mut self.app
     }
 
@@ -1014,6 +1023,7 @@ where
         self.ui_timers.clear();
         // Phiên IME thuộc cửa sổ cũ; engine mới bắt đầu với IME bật.
         self.composition = composition::Composition::default();
+        self.interrupted.clear();
         // Lần xin đang chờ, số câu muộn còn nợ (bảng trạng thái ở mục 8 của `changes/U-CLIPBOARD.md`).
         self.clipboard = ClipboardWait::default();
         self.app_asked_clipboard = false;
@@ -1235,7 +1245,7 @@ where
     ///
     /// Trước mỗi việc, chữ mà IME đang soạn dở ở ô vừa mất focus được chốt vào ô đó
     /// ([`commit_interrupted`](Self::commit_interrupted)): `on_change` của ô cũ chạy trước mọi thông báo và sự kiện của
-    /// đích mới.
+    /// đích mới. Ngoại lệ: chữ phải đợi `view` dựng lại (xem hàm đó) thì tới sau.
     fn settle(&mut self, host: &mut dyn UiHost) {
         let mut depth = 1;
         loop {
@@ -1292,9 +1302,19 @@ where
     /// Chốt chữ dở của các phiên soạn vừa bị ngắt ([`UiRuntime::take_interrupted`]) vào đúng **đời** ô đang soạn, như
     /// IME chốt (`max_len`, `max_bytes`, `on_change`), và kết thúc phiên của hệ điều hành. Ô đã bị gỡ, đặt lại hay vô
     /// hiệu thì chữ bị bỏ (không còn chỗ nhận), phiên vẫn kết thúc.
+    ///
+    /// Phiên của hệ điều hành kết thúc ngay. Chữ thì chỉ được chốt khi state khớp giá trị của app: nếu code app đã chạy
+    /// sau lần `view` được dựng gần nhất (`view_stale`, ví dụ `on_message` vừa đặt lại giá trị của ô rồi chuyển focus),
+    /// chốt ngay sẽ phát `on_change` với chuỗi cũ và đè giá trị mới. Khi đó chữ chờ tới sau lần dựng lại, rồi chèn vào
+    /// chuỗi mới.
     fn commit_interrupted(&mut self, host: &mut dyn UiHost) {
-        while let Some((life, text)) = self.runtime.take_interrupted() {
+        while let Some(interrupted) = self.runtime.take_interrupted() {
             self.composition.interrupt(host);
+            self.interrupted.push(interrupted);
+        }
+        // Xét lại mỗi vòng: `on_change` của lần chốt trước cũng là code app.
+        while !self.view_stale && !self.interrupted.is_empty() {
+            let (life, text) = self.interrupted.remove(0);
             let alive = self.runtime.generation(&life.id) == Some(life.generation)
                 && self.index.node(&life.id).is_some_and(|n| !n.disabled);
             if alive {
@@ -1733,6 +1753,7 @@ where
 
     /// Một `on_message`.
     fn on_message(&mut self, message: A::Msg, host: &mut dyn UiHost) {
+        self.view_stale = true;
         let mut cx = UiCx {
             host,
             dirty: &mut self.dirty,
@@ -1759,6 +1780,7 @@ where
         host: &mut dyn UiHost,
     ) -> EventFlow {
         self.dirty = true;
+        self.view_stale = true;
         let mut cx = UiCx {
             host,
             dirty: &mut self.dirty,
@@ -1783,6 +1805,7 @@ where
     /// `request_redraw*`); việc đánh dấu mặc định của lời gọi này thì không tính.
     fn run_on_key(&mut self, press: &KeyPress, host: &mut dyn UiHost) -> (EventFlow, bool) {
         let before = std::mem::replace(&mut self.dirty, false);
+        self.view_stale = true;
         let mut cx = UiCx {
             host,
             dirty: &mut self.dirty,
@@ -1838,13 +1861,15 @@ where
         self.stats = UiFrameStats::default();
         // Khung bit mới: bit của khung trước không còn (ADR 0017 QĐ-2; chốt ở `seal_invalidation` ngay trước khi vẽ).
         self.runtime.begin_frame_bits();
-        if self.dirty {
+        // Chữ dở đang chờ cần một lần dựng lại, kể cả khi phím vừa rồi chỉ cuộn (`dirty` tắt).
+        if self.dirty || !self.interrupted.is_empty() {
             self.dirty = false;
             match self.rebuild(host) {
                 // `error`: lỗi của lần áp thứ hai (danh sách ảo); khung vẫn được chốt trên lần áp đầu.
                 Ok(committed) => {
                     gone = committed.gone;
                     rebuilt = true;
+                    self.view_stale = false;
                     self.last_error = committed.error;
                 }
                 Err(e) => {

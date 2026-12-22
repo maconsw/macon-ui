@@ -6,11 +6,11 @@
 use macon_ui::app::UiCx;
 use macon_ui::components::Element;
 use macon_ui::engine::geometry::{Point, Size};
-use macon_ui::engine::input::{ButtonState, NamedKey, PointerButton};
+use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::Length;
-use macon_ui::runtime::Ui;
+use macon_ui::runtime::{EventFlow, KeyPress, Ui};
 use macon_ui::testing::Harness;
 use macon_ui::widgets::modal::Modal;
 use macon_ui::widgets::text_area::TextArea;
@@ -32,6 +32,8 @@ enum Msg {
     Open,
     RemoveA,
     DisableA,
+    /// Code app đặt lại giá trị ô `a` rồi chuyển focus sang `b` trong cùng lời gọi.
+    ResetAndLeave,
 }
 
 /// Hai ô `a`, `b` (một dòng hay nhiều dòng) và một nút.
@@ -60,11 +62,33 @@ impl Ui for Two {
             Msg::Open => self.modal = true,
             Msg::RemoveA => self.no_a = true,
             Msg::DisableA => self.a_disabled = true,
+            Msg::ResetAndLeave => self.a.clear(),
         }
     }
 
-    fn on_message(&mut self, msg: Msg, _cx: &mut UiCx<'_>) {
+    fn on_message(&mut self, msg: Msg, cx: &mut UiCx<'_>) {
+        let leave = msg == Msg::ResetAndLeave;
         self.update(msg);
+        if leave {
+            assert!(cx.focus(&id("b")));
+        }
+    }
+
+    fn on_key(&mut self, key: &KeyPress, cx: &mut UiCx<'_>) -> EventFlow {
+        if key.key != Key::Named(NamedKey::F2) {
+            return EventFlow::Continue;
+        }
+        self.a.clear();
+        assert!(cx.focus(&id("b")));
+        EventFlow::Handled
+    }
+
+    fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
+        if matches!(event, PlatformEvent::ModifiersChanged(_)) {
+            self.a.clear();
+            assert!(cx.focus(&id("b")));
+        }
+        EventFlow::Continue
     }
 
     fn view(&self) -> Element<Msg> {
@@ -342,4 +366,51 @@ fn clicking_inside_the_composing_field_commits_then_places_the_caret() {
             assert_eq!(h.host().ime_allowed_calls(), [false, true], "{what}");
         }
     }
+}
+
+/// Ba đường code app: `on_message`, `on_key`, `on_platform_event`.
+fn reset_and_leave(h: &mut Harness<Two>, path: usize) {
+    match path {
+        0 => h.post([Msg::ResetAndLeave]),
+        1 => h.key(NamedKey::F2),
+        _ => h.send(PlatformEvent::ModifiersChanged(Modifiers::default())),
+    };
+}
+
+#[test]
+fn a_value_the_app_just_set_is_not_overwritten_when_it_also_moves_focus() {
+    for area in [false, true] {
+        for path in 0..3 {
+            let what = format!("area {area}, đường {path}");
+            let mut h = composing(area, "xin ", "viê");
+            reset_and_leave(&mut h, path);
+            assert_eq!(h.focused(), Some(id("b")), "{what}");
+            // Chữ dở chèn vào giá trị MỚI của app, không khôi phục "xin ".
+            assert_eq!(h.app().a, "viê", "{what}");
+            let commits = |h: &Harness<Two>| {
+                let log = &h.app().log;
+                log.iter()
+                    .filter(|m| matches!(m, Msg::A(_) | Msg::B(_)))
+                    .cloned()
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(commits(&h), [a("viê")], "{what}");
+            assert_eq!(h.host().ime_allowed_calls(), [false, true], "{what}");
+            late_end(&mut h, "viê");
+            assert_eq!(commits(&h), [a("viê")], "{what}: không chốt lần hai");
+            assert_eq!(h.app().b, "", "{what}");
+        }
+    }
+}
+
+#[test]
+fn a_value_set_through_app_mut_survives_leaving_the_field_before_the_rebuild() {
+    let mut h = composing(false, "xin ", "viê");
+    h.app_mut().a.clear();
+    let r = h.rect_of(&id("b")).expect("ô b");
+    // Nhấn tới trước mọi khung: `view` chưa được dựng lại với giá trị mới.
+    press_at(&mut h, Point::new(r.origin.x + 20.0, r.origin.y + 10.0));
+    assert_eq!(h.focused(), Some(id("b")));
+    h.render();
+    assert_eq!(h.app().log, [a("viê")]);
 }

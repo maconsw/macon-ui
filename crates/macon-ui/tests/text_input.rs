@@ -490,8 +490,9 @@ fn minimizing_the_window_keeps_the_focus_inside_a_modal() {
     assert_eq!(h.focused(), Some(dlg()));
 }
 
-/// Codex u8b-r4 #4: một lô `post` rời ô (`UiCx::blur`) rồi focus lại **cùng** ô. Preedit phải được chốt ngay lúc focus rời
-/// ô, không đợi cuối lô (cuối lô chủ của con trỏ vẫn là ô đó nên `CaretBlink::sync` không thấy lần mất focus).
+/// Codex u8b-r4 #4: một lô `post` rời ô (`UiCx::blur`) rồi focus lại **cùng** ô. Preedit phải rời ô ngay lúc focus rời ô,
+/// không đợi cuối lô (cuối lô chủ của con trỏ vẫn là ô đó nên `CaretBlink::sync` không thấy lần mất focus). Chữ dở được
+/// chốt ở khung dựng lại ngay sau lô (`on_message` đã chạy).
 #[test]
 fn blurring_and_refocusing_the_same_input_in_one_batch_commits_the_preedit() {
     let mut h = focused(Form::with_value("a"));
@@ -499,7 +500,7 @@ fn blurring_and_refocusing_the_same_input_in_one_batch_commits_the_preedit() {
     assert!(dump(&h).contains("\"abc\""));
     h.post([Msg::Blur, Msg::FocusName]);
     assert_eq!(h.focused(), Some(name()), "cuối lô ô vẫn focus");
-    assert_eq!(h.app().changes, ["abc"], "chốt lúc focus rời ô");
+    assert_eq!(h.app().changes, ["abc"], "đã chốt dù ô lấy lại focus");
     // Phiên cũ kết thúc; chữ chốt sau đó chỉ được chèn (không còn preedit cũ che chỗ nào).
     h.send(PlatformEvent::ImeDisabled);
     h.type_text("x");

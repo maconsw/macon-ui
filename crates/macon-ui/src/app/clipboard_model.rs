@@ -301,6 +301,8 @@ struct Rig {
     /// Chữ của hai ô và các câu app đã nhận, theo mô hình.
     texts: [String; 2],
     answers: Vec<Result<String, ClipboardError>>,
+    /// Chữ dở đã rời ô mà `UiApp` còn hoãn chốt (code app đã chạy, chờ khung dựng lại): như [`Rig::composing`].
+    pending: Vec<(usize, Life, String)>,
     /// Phần trăm câu được giao ngay sau sự kiện đã xin.
     timely: usize,
     /// `App::event` của câu trả lời cũng `post` một lần xin đọc (engine bỏ nó).
@@ -329,6 +331,7 @@ impl Rig {
             window: true,
             texts,
             answers: Vec::new(),
+            pending: Vec::new(),
             timely,
             ask_in_answer_post: false,
             chord_posts: false,
@@ -388,12 +391,24 @@ impl Rig {
             self.app.post(scope, [msg], &mut self.host);
         }
         let _ = self.host.end_event(&event);
-        if let Some((i, life, text)) = composing
-            && self.focused_field() != Some(i)
-            && self.life(i) == Some(life)
-            && !self.app.app().disabled[i]
+        if let Some(lost) = composing
+            && self.focused_field() != Some(lost.0)
         {
-            self.texts[i] = text;
+            self.pending.push(lost);
+        }
+        // Chỉ được hoãn khi state có thể cũ hơn app, và khung kế phải chốt xong.
+        if self.app.interrupted.is_empty() {
+            for (i, life, text) in std::mem::take(&mut self.pending) {
+                if self.life(i) == Some(life) && !self.app.app().disabled[i] {
+                    self.texts[i] = text;
+                }
+            }
+        } else {
+            assert!(self.app.view_stale, "hoãn chốt khi `view` còn mới");
+            assert!(
+                !matches!(event, PlatformEvent::RedrawRequested),
+                "khung dựng lại không chốt chữ đang chờ"
+            );
         }
         self.host.take_clipboard_answer()
     }
@@ -749,6 +764,8 @@ impl Rig {
         }
         // Focus của cửa sổ theo UI giữ nguyên qua đổi host (`begin_rerun` không đụng nó).
         self.held.clear();
+        // Chữ còn hoãn bị bỏ cùng phiên IME của host cũ.
+        self.pending.clear();
         self.start();
     }
 

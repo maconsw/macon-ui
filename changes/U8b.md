@@ -83,12 +83,16 @@ Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
   nhấp (hay kéo chọn) trong chính ô đó:
   - chữ dở được chốt vào ô đang soạn đúng một lần (`TextEvent::Commit`: `max_len`/`max_bytes`, một `on_change`), trước lần
     nhấn hay thông điệp của đích mới. Ô bị gỡ, đặt lại hay vô hiệu: chữ mất cùng ô;
+  - ngoại lệ về thời điểm: code app (`on_message`, `on_key`, `on_platform_event`, `app_mut`) đã chạy sau lần `view` được
+    dựng gần nhất thì chuỗi trong state có thể đã cũ, nên chữ dở chờ tới sau lần dựng lại rồi chèn vào giá trị mới;
+    `on_change` không bao giờ khôi phục giá trị app vừa đổi khi ô mất focus. Phiên IME vẫn bị tắt ngay;
   - `UiApp` gọi `UiHost::set_ime_allowed(false)` ở sự kiện đó và `true` ở sự kiện kế, để hệ điều hành bỏ phiên cũ;
   - tới khi phiên kết thúc (`ImeDisabled`), phiên mới mở (`ImeEnabled`) hay có lần nhấn phím, `ImePreedit` và **một**
     `TextInput` độc lập tới muộn bị bỏ;
   - nhấp ở cuối gạch chân đặt con trỏ **sau** chữ vừa chốt.
-  - Giới hạn: `on_message` vừa đổi giá trị của ô vừa bỏ focus nó trong cùng thông điệp thì `on_change` của chữ dở tới sau,
-    với chuỗi cũ cộng chữ dở. Canvas tự giữ preedit của nó: ngoài phạm vi.
+  - Giới hạn: khi chữ phải chờ, `on_change` của nó tới ở khung kế, tức có thể sau thông điệp hay sự kiện của đích mới tới
+    trước khung đó. Nhấp **trong** ô đang soạn (không mất focus) vẫn chốt ngay: app đổi giá trị mà chưa dựng lại thì
+    `on_change` mang chuỗi cũ, như mọi phím gõ trong khoảng đó. Canvas tự giữ preedit của nó: ngoài phạm vi.
   - **Chưa kiểm bằng IME thật** (test chỉ giả lập sự kiện, `tests/ime_focus.rs`). Kiểm tay trên Windows 11 với bàn phím
     Telex của Windows (không phải Unikey), `TextInput` lẫn `TextArea`: gõ dở "viê" ở ô A rồi (1) nhấp ô B, (2) nhấp một nút,
     (3) nhấp giữa và cuối chữ trong chính ô A, (4) mở modal. Đạt khi A có "viê" đúng một lần, B rỗng, gõ tiếp ở B có dấu
@@ -114,7 +118,7 @@ Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
 | Rê khi giữ nút | `PointerTo::Hover` | chủ capture là ô **và** lần nhấn đang giữ đã đặt con trỏ (`text_drag`) → như trên → `SetCaret { select }`; không thì bỏ | `click_places_the_caret_and_drag_selects`, `drag_on_a_stale_frame_selects_between_mapped_positions`, `a_press_that_placed_no_caret_does_not_drag_select_after_the_paint_recovers` |
 | Nhả nút chính | — | không tới ô (`text_event` → `None`) | hai test trên (nhả không đổi state), mô hình `random_typing_preedit_and_clicking_on_stale_frames_follow_the_painted_structure` |
 | Bất kỳ, khi modal mở | phạm vi modal ở định tuyến; cổng kiểm lại `canvas_in_scope` | bị bỏ | `a_modal_blocks_keys_ime_and_clicks_to_the_background_input` |
-| Mất focus (mọi đường) | `UiRuntime::set_focus` | preedit rời ô ngay lúc đổi focus (`set_edit`), chữ dở được chốt ở lần `settle` kế (`commit_interrupted`) | `blur_commits_the_preedit_once`, `blurring_and_refocusing_the_same_input_in_one_batch_commits_the_preedit`, `tests/ime_focus.rs` |
+| Mất focus (mọi đường) | `UiRuntime::set_focus` | preedit rời ô ngay lúc đổi focus (`set_edit`), chữ dở được chốt ở lần `settle` kế, hay sau lần dựng lại nếu code app đã chạy (`commit_interrupted`) | `blur_commits_the_preedit_once`, `blurring_and_refocusing_the_same_input_in_one_batch_commits_the_preedit`, `tests/ime_focus.rs` |
 
 ## Hàng trong bảng `classify` (ADR 0017, bài học 3)
 
