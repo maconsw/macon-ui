@@ -1640,6 +1640,9 @@ impl RowGeometry {
         };
         match entry {
             ListEntry::Cells(row) => {
+                // Số ô sẽ đẩy vào đã biết trước: cấp phát đúng một lần.
+                let shown = columns.map_or(1, <[_]>::len);
+                geometry.cells = Vec::with_capacity(row.cells.len().min(shown));
                 let mut cell = |text: &str, left: f32, right: f32| {
                     let mut slot = slot(left, right, &body);
                     let avail = slot.avail_within(clip);
