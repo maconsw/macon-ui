@@ -1085,6 +1085,8 @@ struct Pad {
     ime_request: Option<Rect>,
     /// `Ui::on_key` chuyển focus sang canvas bằng `UiCx::focus` rồi trả `Continue`.
     on_key_focuses_canvas: bool,
+    /// Canvas lấp phần còn lại của cửa sổ thay cho `width × 50`.
+    fill: bool,
 }
 
 impl Pad {
@@ -1099,6 +1101,7 @@ impl Pad {
             button_focuses_canvas: false,
             ime_request: None,
             on_key_focuses_canvas: false,
+            fill: false,
         }
     }
 }
@@ -1122,11 +1125,16 @@ impl Ui for Pad {
         }
         let mut children = vec![Element::button("b", PadMsg::Button).with_key("b")];
         if self.show {
+            let (width, height) = if self.fill {
+                (Length::Fill(1.0), Length::Fill(1.0))
+            } else {
+                (Length::Fixed(self.width), Length::Fixed(50.0))
+            };
             children.push(
                 Element::canvas(canvas)
                     .with_key("c")
-                    .width(Length::Fixed(self.width))
-                    .height(Length::Fixed(50.0)),
+                    .width(width)
+                    .height(height),
             );
         }
         Element::column(children)
@@ -1594,6 +1602,44 @@ fn resized_is_sent_at_the_first_frame_and_once_per_change() {
         [CanvasEvent::Resized {
             size: Size::new(120.0, 50.0),
             scale_factor: 2.0,
+        }]
+    );
+}
+
+/// Issue #65: canvas lấp cửa sổ (terminal) từng nhận `Resized` 0x0 rồi `FocusLost` khi cửa sổ thu nhỏ.
+#[test]
+fn minimizing_the_window_tells_a_focused_canvas_nothing() {
+    let mut h = pad(Pad {
+        fill: true,
+        ..Pad::new()
+    });
+    let p = at(&h, 5.0, 5.0);
+    h.click_at(p);
+    assert_eq!(h.focused(), Some(cid()));
+    drain(&mut h);
+    for size in [Size::new(0.0, 0.0), Size::new(300.0, 200.0)] {
+        h.send(PlatformEvent::Resized {
+            size,
+            scale_factor: 1.0,
+        });
+        assert_eq!(drain(&mut h), [], "{size:?}");
+        assert_eq!(h.focused(), Some(cid()), "{size:?}");
+    }
+    // Mở lại ở cỡ khác: canvas nhận đúng một `Resized` của cỡ mới.
+    h.send(PlatformEvent::Resized {
+        size: Size::new(0.0, 0.0),
+        scale_factor: 1.0,
+    });
+    h.send(PlatformEvent::Resized {
+        size: Size::new(400.0, 300.0),
+        scale_factor: 1.0,
+    });
+    let size = h.rect_of(&cid()).expect("có trong layout").size;
+    assert_eq!(
+        drain(&mut h),
+        [CanvasEvent::Resized {
+            size,
+            scale_factor: 1.0,
         }]
     );
 }

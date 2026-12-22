@@ -455,6 +455,45 @@ fn blur_cancels_the_preedit_and_emits_nothing() {
     assert!(h.app().changes.is_empty());
 }
 
+/// Cửa sổ thu nhỏ (`Resized` có chiều bằng 0, như winit trên Windows) rồi mở lại ở cỡ cũ.
+fn minimize_and_restore(h: &mut Harness<Form>, minimized: Size) {
+    for size in [minimized, VIEWPORT] {
+        h.send(PlatformEvent::Resized {
+            size,
+            scale_factor: 1.0,
+        });
+    }
+}
+
+/// Issue #65: vùng nhìn 0 từng làm mọi widget rỗng, nên khung lúc thu nhỏ bỏ focus và huỷ preedit.
+#[test]
+fn minimizing_the_window_keeps_the_focus_and_the_preedit() {
+    for minimized in [
+        Size::new(0.0, 0.0),
+        Size::new(VIEWPORT.width, 0.0),
+        Size::new(0.0, VIEWPORT.height),
+    ] {
+        let mut h = focused(Form::with_value("a"));
+        h.ime_preedit("bc", Some((2, 2)));
+        let before = dump(&h);
+        assert!(before.contains("\"abc\""));
+        minimize_and_restore(&mut h, minimized);
+        assert_eq!(h.focused(), Some(name()), "{minimized:?}");
+        assert_eq!(dump(&h), before, "{minimized:?}");
+        h.ime_preedit("", None);
+        h.type_text("d");
+        assert_eq!(value(&h), "ad", "{minimized:?}");
+    }
+}
+
+#[test]
+fn minimizing_the_window_keeps_the_focus_inside_a_modal() {
+    let mut h = with_modal(false);
+    assert_eq!(h.focused(), Some(dlg()));
+    minimize_and_restore(&mut h, Size::new(0.0, 0.0));
+    assert_eq!(h.focused(), Some(dlg()));
+}
+
 /// Codex u8b-r4 #4: một lô `post` rời ô (`UiCx::blur`) rồi focus lại **cùng** ô. Preedit phải bị huỷ ngay lúc focus rời
 /// ô, không đợi cuối lô (cuối lô chủ của con trỏ vẫn là ô đó nên `CaretBlink::sync` không thấy lần mất focus).
 #[test]

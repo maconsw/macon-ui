@@ -27,6 +27,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::components::Element;
+use crate::components::kinds::split::SplitAxis;
 use crate::dispatch::{
     self, CanvasInput, Env, InputIndex, InputState, PendingSizes, Routed, UiTimers,
 };
@@ -756,7 +757,9 @@ static NEXT_APP: AtomicU64 = AtomicU64::new(0);
 /// [`FakeHost`](crate::testing::FakeHost) mà không cần cửa sổ, font hay GPU. Quy tắc:
 /// - `Resized` lưu kích thước và hệ số tỉ lệ (tỉ lệ không hữu hạn hoặc không dương bị bỏ, giữ tỉ lệ cũ), đánh
 ///   dấu dựng lại, xin **một** khung (rồi chuyển cho
-///   [`Ui::on_platform_event`] để app biết thời điểm bắt đầu, ví dụ để lấy `Proxy`);
+///   [`Ui::on_platform_event`] để app biết thời điểm bắt đầu, ví dụ để lấy `Proxy`). Kích thước có chiều bằng 0 (cửa sổ
+///   thu nhỏ) tới app nguyên vẹn, nhưng layout giữ vùng nhìn khác rỗng gần nhất: focus, chữ đang soạn, vị trí cuộn còn
+///   nguyên và canvas không nhận `Resized` cỡ 0 vì việc thu nhỏ;
 /// - thông điệp widget qua [`Ui::on_message`]: cả loạt trong một sự kiện chỉ ra **một** khung;
 /// - input (con trỏ, phím, văn bản, IME) đi vào cây widget trước, theo thứ tự ở `dispatch`; thông điệp
 ///   widget phát ra qua `on_message`; phím tắt cấp app qua [`Ui::on_key`]; phần widget không nhận mới tới
@@ -1059,6 +1062,11 @@ where
     /// modal không có vùng với tới được). `None` nếu `id` không có trong chỉ mục. Có thể rỗng (rộng hoặc cao 0).
     pub(crate) fn effective_hit_rect(&self, id: &WidgetId) -> Option<Rect> {
         self.index.effective_hit_rect(id)
+    }
+
+    /// Trục của vạch `id` của một `split_pane`; `None` với widget khác (cho `testing::audit_targets`).
+    pub(crate) fn splitter_axis(&self, id: &WidgetId) -> Option<SplitAxis> {
+        self.index.splitter_axis(id)
     }
 
     /// Experimental: Số lần `Ui::view` đã được gọi.
@@ -1771,17 +1779,17 @@ where
         }
     }
 
-    /// Một khung: dựng lại nếu có đánh dấu, không thì layout lại nếu cuộn đã đổi (U7), ghi tab hover của khung
+    /// Một khung: dựng lại nếu có đánh dấu, không thì layout lại nếu cuộn (U7) hay cỡ tạm của `split_pane` đã đổi, ghi tab hover của khung
     /// (`dispatch::commit_hover`), vẽ, rồi **chốt** khung: khung đã vẽ của các thanh tab thay khung cũ và lần nhấn đang
     /// giữ được đối chiếu với nó (`dispatch::frame_committed`; khi chỉ layout lại, `gone` chỉ có hàng của danh sách ảo). Sau khi vẽ (`paint` rồi
-    /// `draw`), trước khi trả về (tức trước khung kế): `Resized` của khung vừa dựng (chỉ khi dựng lại: layout lại do
-    /// cuộn không đổi cỡ canvas nào) rồi chuyển trạng thái do chốt khung (kể cả hover đổi vì cuộn dời canvas dưới con
+    /// `draw`), trước khi trả về (tức trước khung kế): `Resized` của khung vừa dựng hay vừa layout lại (kéo vạch của
+    /// `split_pane` đổi cỡ canvas; cuộn thì không, và khi đó không có gì để giao) rồi chuyển trạng thái do chốt khung (kể cả hover đổi vì cuộn dời canvas dưới con
     /// trỏ), qua cổng giao (settle).
     fn redraw(&mut self, host: &mut dyn UiHost) {
         // Mỗi lần dựng khung (dựng lại hay chỉ layout lại) ghi kết quả của nó vào `last_error`: thành công thì xoá lỗi của
         // lần trước (Codex u7-r4 #4: sau một lần dựng lại lỗi, cây tốt cuối vẫn cuộn và layout lại được).
         let mut gone = Vec::new();
-        let mut rebuilt = false;
+        let mut laid_out = false;
         self.stats = UiFrameStats::default();
         // Khung bit mới: bit của khung trước không còn (ADR 0017 QĐ-2; chốt ở `seal_invalidation` ngay trước khi vẽ).
         self.runtime.begin_frame_bits();
@@ -1791,7 +1799,7 @@ where
                 // `error`: lỗi của lần áp thứ hai (danh sách ảo); khung vẫn được chốt trên lần áp đầu.
                 Ok(committed) => {
                     gone = committed.gone;
-                    rebuilt = true;
+                    laid_out = true;
                     self.last_error = committed.error;
                 }
                 Err(e) => {
@@ -1803,6 +1811,7 @@ where
             match self.relayout(host) {
                 Ok(committed) => {
                     gone = committed.gone;
+                    laid_out = true;
                     self.last_error = committed.error;
                 }
                 Err(e) => {
@@ -1856,13 +1865,17 @@ where
             &mut self.input,
             &gone,
         );
+        // Vạch đang kéo vừa mất capture ở khung này: cỡ cũ hiện lại ở khung kế.
+        if dispatch::split::abandon(&mut self.runtime, &mut self.input) {
+            host.request_redraw();
+        }
         if self.present {
             host.draw(list);
         }
         self.report_text_ime(host);
         // Chỉ từ đây (khung đã vẽ) `Resized` của khung vừa dựng mới được giao; chuyển trạng thái do chốt khung (focus đang
         // chờ được áp, đời kết thúc...) đã chờ sẵn từ `rebuild`. Thông điệp của chúng xin một khung mới.
-        if rebuilt {
+        if laid_out {
             self.input.sizes = Some(PendingSizes::new(self.scale));
         }
         self.settle(host);
@@ -1937,7 +1950,7 @@ where
         let input = FrameInput {
             theme: &self.theme,
             scale: self.scale,
-            window: Rect::new(Point::new(0.0, 0.0), self.size),
+            window: Rect::new(Point::new(0.0, 0.0), self.layout_viewport()),
             caret_on,
             generation: self.text_generation,
         };
@@ -2096,6 +2109,25 @@ where
         }
     }
 
+    /// Vùng nhìn của layout: `size`, trừ khi nó có chiều bằng 0 (cửa sổ thu nhỏ: winit trên Windows gửi `Resized` 0x0 và vẫn
+    /// có thể giao một khung) mà đã có layout trên vùng nhìn khác rỗng: khi đó là vùng nhìn của layout ấy. Layout ở cỡ 0 làm
+    /// mọi widget rỗng, nên khung đó bỏ focus và huỷ preedit, không gì trả lại khi cửa sổ mở (issue #65). Cỡ hỏng (NaN, âm,
+    /// quá lớn) không được che: nó vẫn là lỗi của `check_layout_input`.
+    fn layout_viewport(&self) -> Size {
+        let empty = |size: Size| size.width == 0.0 || size.height == 0.0;
+        match self.laid_out {
+            Some(last)
+                if empty(self.size)
+                    && !empty(last.viewport)
+                    && check_layout_input(LayoutInput::new(self.size, self.scale, &self.theme))
+                        .is_ok() =>
+            {
+                last.viewport
+            }
+            _ => self.size,
+        }
+    }
+
     /// `view → reconcile → layout`. Giao dịch: lỗi giữ nguyên cây, layout, chỉ mục input, theme VÀ runtime
     /// (state widget, pointer capture, focus) của khung trước. **Kiểm trước rồi áp**, không sao chép runtime: mọi điều kiện
     /// lỗi của lần dựng được kiểm trước khi đổi bất cứ gì (trùng khoá: `ResolvedTree::resolve`; viewport hỏng:
@@ -2121,7 +2153,8 @@ where
         self.stats.view_calls += 1;
         // Kiểm: không đổi gì (trừ bộ đếm lời gọi closure của danh sách ảo).
         let resolved = ResolvedTree::resolve(&tree)?;
-        let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &theme))?;
+        let checked =
+            check_layout_input(LayoutInput::new(self.layout_viewport(), self.scale, &theme))?;
         let windows = virtual_list::predict(&resolved, &self.layout, &self.runtime, checked.get());
         let resolved = if windows.is_empty() {
             resolved
@@ -2138,6 +2171,7 @@ where
             &windows,
             &mut self.stats,
         );
+        dispatch::split::settle(&resolved, &lives.gone, &mut self.runtime, &mut self.input);
         let built = build_frame(
             &resolved,
             &checked,
@@ -2194,7 +2228,8 @@ where
         self.stats.view_calls += 1;
         // Danh sách ảo: cùng bước dự đoán và dựng hàng với đường mới (oracle này không kiểm chúng).
         let resolved = ResolvedTree::resolve(&tree)?;
-        let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &theme))?;
+        let checked =
+            check_layout_input(LayoutInput::new(self.layout_viewport(), self.scale, &theme))?;
         let windows = virtual_list::predict(&resolved, &self.layout, &self.runtime, checked.get());
         if !windows.is_empty() {
             fill_rows(&mut tree, &windows, &mut self.runtime)?;
@@ -2212,6 +2247,8 @@ where
         self.stats.nodes_reconciled += resolved.widgets().len() as u64;
         self.stats.nodes_classified += runtime.classified();
         self.stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
+        let lives = Lives::of(&report);
+        dispatch::split::settle(&resolved, &lives.gone, &mut runtime, &mut self.input);
         let built = build_frame(
             &resolved,
             &checked,
@@ -2219,7 +2256,7 @@ where
             &mut self.input,
             FrameDelta {
                 painted: &self.frames,
-                lives: Lives::of(&report),
+                lives,
             },
             &mut self.stats,
             host,
@@ -2240,7 +2277,7 @@ where
         })
     }
 
-    /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn đổi
+    /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn hay cỡ tạm của `split_pane` đổi
     /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab. Từ U-VIRTUAL-LIST:
     /// khi độ lệch đưa hàng chưa vật chất hoá của một danh sách ảo vào vùng nhìn thì cây được sao chép, thay hàng và
     /// `apply` lại (vẫn không `view`).
@@ -2256,7 +2293,11 @@ where
             return Ok(Committed::default());
         };
         // Kiểm trước (cùng thứ tự lỗi với `layout`: viewport rồi trùng khoá), rồi áp.
-        let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &self.theme))?;
+        let checked = check_layout_input(LayoutInput::new(
+            self.layout_viewport(),
+            self.scale,
+            &self.theme,
+        ))?;
         let laid_out = LaidOutEnv::of(&checked, self.text_generation);
         let resolved = ResolvedTree::resolve(tree).map_err(LayoutError::from)?;
         let windows = virtual_list::missing(&resolved, &self.layout, &self.runtime, checked.get());

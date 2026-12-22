@@ -50,7 +50,7 @@ use crate::themes::Theme;
 use crate::widgets::tabs::{TabFrame, TabFrames};
 use crate::widgets::text_area::{self, AreaFrames};
 use crate::widgets::text_input::{self, TextFrames};
-use crate::widgets::{button, canvas, label, list, modal, panel, scroll, tabs};
+use crate::widgets::{button, canvas, label, list, modal, panel, scroll, split, tabs};
 
 pub use crate::painter::PaintError;
 
@@ -341,8 +341,12 @@ fn paint_into<'p, Msg>(
                     text_area::paint(&mut painter, &ctx, spec, frame);
                     None
                 }
-                ElementKind::List | ElementKind::VirtualList(_) => {
+                ElementKind::List | ElementKind::VirtualList(_) | ElementKind::SplitPane(_) => {
                     panel::paint_surface(&mut painter, &ctx, 0.0)
+                }
+                ElementKind::Splitter(axis) => {
+                    split::paint_splitter(&mut painter, &ctx, *axis);
+                    None
                 }
                 ElementKind::ListEntry(entry) => {
                     list::paint_entry(&mut painter, &ctx, entry, (input.row_texts, i));
@@ -454,6 +458,8 @@ fn focus_ring<Msg>(
         | ElementKind::List
         | ElementKind::VirtualList(_)
         | ElementKind::ListEntry(_)
+        | ElementKind::SplitPane(_)
+        | ElementKind::Splitter(_)
         | ElementKind::TabBar(_) => 0.0,
     };
     let radius = corner_radius(ctx.style, default_radius) + width;
