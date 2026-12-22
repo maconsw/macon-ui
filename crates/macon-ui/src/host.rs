@@ -11,7 +11,7 @@ use crate::engine::clipboard::ClipboardError;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Rect, Size};
 use crate::engine::input::CursorIcon;
-use crate::engine::platform::{Context, RedrawMode};
+use crate::engine::platform::{Context, RedrawMode, WindowCommand};
 use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::{TextStyle, TextSystem};
 
@@ -121,6 +121,11 @@ pub trait UiHost {
     /// một lần xin (không bao giờ trả lời nó) mà vẫn trả lời các lần sau thì mọi câu sau bị coi là muộn và bị bỏ, tới khi
     /// đổi host (an toàn: không mất chữ).
     fn request_clipboard_text(&mut self) {}
+    /// Experimental: Gửi một lệnh cửa sổ (kéo, thu nhỏ, phóng to, mở menu) như `Context::window_command` của engine: áp
+    /// sau sự kiện hiện tại, lần gọi cuối trong một sự kiện thắng. Mặc định không làm gì (host không có cửa sổ).
+    fn window_command(&mut self, command: WindowCommand) {
+        let _ = command;
+    }
 }
 
 impl UiHost for Context<'_> {
@@ -165,6 +170,9 @@ impl UiHost for Context<'_> {
     }
     fn request_clipboard_text(&mut self) {
         Context::request_clipboard_text(self);
+    }
+    fn window_command(&mut self, command: WindowCommand) {
+        Context::window_command(self, command);
     }
 }
 
