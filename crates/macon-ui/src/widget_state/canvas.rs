@@ -463,6 +463,12 @@ impl CanvasLife {
         self.slots().retain(|id, _| keep(id));
     }
 
+    /// Id của các canvas đang có mục (test; không theo thứ tự nào).
+    #[cfg(test)]
+    pub(crate) fn ids(&self) -> Vec<WidgetId> {
+        self.slots().keys().cloned().collect()
+    }
+
     /// Số canvas đang có mục.
     #[cfg(test)]
     fn len(&self) -> usize {

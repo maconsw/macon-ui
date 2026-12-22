@@ -203,10 +203,9 @@ pub(crate) fn paint_traced<Msg>(
     runtime: &UiRuntime,
     input: &PaintInput<'_>,
 ) -> Result<(DisplayList, Vec<TracedCommand>), PaintError> {
-    let painter = Painter::traced(input.theme, input.scale_factor);
-    let (mut painter, _) = paint_into(root, layout, runtime, input, painter)?;
-    let trace = painter.trace.take().unwrap_or_default();
-    painter.finish().map(|list| (list, trace))
+    let (painter, trace) = Painter::traced(input.theme, input.scale_factor);
+    let (painter, _) = paint_into(root, layout, runtime, input, painter)?;
+    painter.finish().map(|list| (list, trace.take()))
 }
 
 /// Thân của [`paint_frames`]: phát lệnh vẽ của cả cây vào `painter` và trả lại nó (nhóm clip cuối có

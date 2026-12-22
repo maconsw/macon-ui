@@ -61,6 +61,11 @@ pub(crate) enum PaintPart {
 #[cfg(test)]
 pub(crate) type TracedCommand = (usize, PaintPart, Option<Rect>, Primitive);
 
+/// Vết vẽ của một painter dựng bằng [`Painter::traced`]. Người gọi giữ một bản nên đọc được cả khi duyệt lỗi giữa chừng
+/// (painter đã mất theo lỗi).
+#[cfg(test)]
+pub(crate) type Trace = std::rc::Rc<std::cell::RefCell<Vec<TracedCommand>>>;
+
 #[cfg(test)]
 thread_local! {
     /// Test: số lệnh đã ghi vào vết vẽ trên luồng này (chỉ painter của `paint::paint_traced` ghi).
@@ -293,7 +298,7 @@ pub(crate) struct Painter<'a> {
     /// Test: mọi lệnh đã phát kèm chủ và clip, chỉ khi painter dựng bằng [`Painter::traced`] (`paint::paint_traced`).
     /// `None` ở mọi painter khác (`paint_frames`, kể cả trong test): không ghi, không clone lệnh nào.
     #[cfg(test)]
-    pub(crate) trace: Option<Vec<TracedCommand>>,
+    trace: Option<Trace>,
     /// Test: dấu heap của các lệnh đã nhận mà không bị bỏ, cùng nội dung các nhóm đã dựng (bộ đếm `heap_changed`).
     #[cfg(test)]
     heap: counts::HeapMark,
@@ -319,13 +324,15 @@ impl<'a> Painter<'a> {
         }
     }
 
-    /// Test: như [`Painter::new`], kèm ghi vết vẽ (`paint::paint_traced`).
+    /// Test: như [`Painter::new`], kèm ghi vết vẽ (`paint::paint_traced`) vào [`Trace`] trả cùng painter.
     #[cfg(test)]
-    pub(crate) fn traced(theme: &'a Theme, scale: f32) -> Self {
-        Self {
-            trace: Some(Vec::new()),
+    pub(crate) fn traced(theme: &'a Theme, scale: f32) -> (Self, Trace) {
+        let trace = Trace::default();
+        let painter = Self {
+            trace: Some(Trace::clone(&trace)),
             ..Self::new(theme, scale)
-        }
+        };
+        (painter, trace)
     }
 
     /// Nút (chỉ số layout) và phần của nó sở hữu các lệnh phát sau đây: chỉ test ghi lại (`paint_traced`); ngoài test
@@ -367,8 +374,9 @@ impl<'a> Painter<'a> {
 
     fn push(&mut self, primitive: Primitive) {
         #[cfg(test)]
-        if let Some(trace) = &mut self.trace {
-            trace.push((self.owner.0, self.owner.1, self.clip, primitive.clone()));
+        if let Some(trace) = &self.trace {
+            let command = (self.owner.0, self.owner.1, self.clip, primitive.clone());
+            trace.borrow_mut().push(command);
             TRACED.with(|n| n.set(n.get() + 1));
         }
         if self
