@@ -11,6 +11,7 @@
 use crate::components::kinds::canvas::Canvas;
 use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::modal::Placement;
+use crate::components::kinds::split::{SplitAxis, SplitSpec};
 use crate::components::kinds::tabs::TabBar;
 use crate::components::kinds::text_area::TextArea;
 use crate::components::kinds::text_input::TextInput;
@@ -160,6 +161,12 @@ pub enum ElementKind<Msg> {
     /// Danh sách ảo (U-VIRTUAL-LIST, xem [`crate::widgets::virtual_list`]): vùng chứa mà `UiApp` tự dựng các
     /// [`ElementKind::ListEntry`] quanh vùng nhìn; dựng bằng [`Element::virtual_list`].
     VirtualList(VirtualList<Msg>),
+    /// Experimental: Các ô ngăn bằng vạch kéo được (U-SPLIT, xem [`crate::widgets::split`]): con lần lượt là ô, vạch, ô...;
+    /// dựng bằng [`Element::split_pane`].
+    SplitPane(SplitSpec<Msg>),
+    /// Experimental: Một vạch của [`ElementKind::SplitPane`], dựng bởi [`Element::split_pane`]. Focus được bằng bàn phím; đặt
+    /// ngoài `split_pane` thì không làm gì.
+    Splitter(SplitAxis),
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -181,6 +188,8 @@ impl<Msg> ElementKind<Msg> {
             Self::ListEntry(_) => crate::components::kinds::list::ENTRY_TAG,
             Self::TextArea(_) => "text_area",
             Self::VirtualList(_) => crate::components::kinds::virtual_list::VIRTUAL_TAG,
+            Self::SplitPane(_) => crate::components::kinds::split::SPLIT_TAG,
+            Self::Splitter(_) => crate::components::kinds::split::SPLITTER_TAG,
         }
     }
 }
@@ -593,7 +602,8 @@ impl<Msg> Element<Msg> {
                 | ElementKind::List
                 | ElementKind::TextInput(_)
                 | ElementKind::TextArea(_)
-                | ElementKind::VirtualList(_) => true,
+                | ElementKind::VirtualList(_)
+                | ElementKind::Splitter(_) => true,
                 // Mặc định của canvas: `Canvas::focusable`, không đặt thì theo có bộ nhận sự kiện hay không.
                 ElementKind::Canvas { canvas } => canvas.is_focusable(),
                 ElementKind::Label { .. }
@@ -603,6 +613,7 @@ impl<Msg> Element<Msg> {
                 | ElementKind::Stack
                 | ElementKind::ScrollView
                 | ElementKind::ListEntry(_)
+                | ElementKind::SplitPane(_)
                 | ElementKind::Modal { .. } => false,
             })
     }
@@ -658,14 +669,17 @@ impl<Msg> Element<Msg> {
 
     /// Experimental: Bật/tắt vô hiệu. Trên một node `list` (xem [`Element::list`]) nó đặt vô hiệu cho cả các hàng **đang có** của
     /// danh sách (hàng là widget riêng, không thừa hưởng vô hiệu từ cha); hàng thêm sau bằng `with_child` không được đặt.
+    /// Trên một node `split_pane` ([`Element::split_pane`]) nó vô hiệu mọi vạch theo cùng cách, không vô hiệu nội dung các ô.
     #[must_use]
     pub fn disabled(mut self, yes: bool) -> Self {
         self.style.disabled = yes;
-        if matches!(self.kind, ElementKind::List) {
-            for child in &mut self.children {
-                if matches!(child.kind, ElementKind::ListEntry(_)) {
-                    child.style.disabled = yes;
-                }
+        for child in &mut self.children {
+            if matches!(
+                (&self.kind, &child.kind),
+                (ElementKind::List, ElementKind::ListEntry(_))
+                    | (ElementKind::SplitPane(_), ElementKind::Splitter(_))
+            ) {
+                child.style.disabled = yes;
             }
         }
         self
