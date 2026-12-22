@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 25 module cấp cao, 61 tệp nguồn, 11 widget, 8 seam (trait), 467 `#[test]` trong `src/`, 48 tệp test tích hợp (1042 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 25 module cấp cao, 61 tệp nguồn, 11 widget, 8 seam (trait), 467 `#[test]` trong `src/`, 48 tệp test tích hợp (1043 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -292,7 +292,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 7 test)
-  - `paint.rs` (theo import; 48 test)
+  - `paint.rs` (theo import; 49 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 72 test)
@@ -413,7 +413,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 7 test)
-  - `paint.rs` (theo import; 48 test)
+  - `paint.rs` (theo import; 49 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `scroll.rs` (theo import; 72 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
@@ -500,21 +500,21 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Layout cấp cao dựng trên layout của engine (Split, Dock, Responsive...).
 - Tệp: `src/layouts.rs`
 - API (mục `pub` cấp tệp gốc `src/layouts.rs`):
-  - struct: `FixedAdvanceMeasure` L40, `LayoutInput` L304, `LayoutNode` L214, `LayoutTree` L263, `ScrollInfo` L136
-  - enum: `LayoutError` L327
-  - fn: `layout` L902, `snap_to_pixel` L364
+  - struct: `FixedAdvanceMeasure` L40, `LayoutInput` L309, `LayoutNode` L214, `LayoutTree` L268, `ScrollInfo` L136
+  - enum: `LayoutError` L332
+  - fn: `layout` L907, `snap_to_pixel` L369
   - `pub use`: `Align` L20, `Insets` L20, `Justify` L20, `LayoutProps` L20, `Length` L20, `MAX_DIMENSION` L20, `TextMeasure` L19
 - Phương thức (`impl Type`):
   - `FixedAdvanceMeasure` (`src/layouts.rs:44`): `new` L46
-  - `LayoutNode` (`src/layouts.rs:240`): `new` L244
-  - `LayoutTree` (`src/layouts.rs:268`): `from_nodes` L271, `nodes` L281, `get` L286, `len` L291, `is_empty` L296
-  - `LayoutInput` (`src/layouts.rs:313`): `new` L315
+  - `LayoutNode` (`src/layouts.rs:244`): `new` L248
+  - `LayoutTree` (`src/layouts.rs:273`): `from_nodes` L276, `nodes` L286, `get` L291, `len` L296, `is_empty` L301
+  - `LayoutInput` (`src/layouts.rs:318`): `new` L320
 - `impl Trait for Type`:
   - `Default for FixedAdvanceMeasure` (`src/layouts.rs:51`): `default`
   - `TextMeasure for FixedAdvanceMeasure` (`src/layouts.rs:96`): `measure`
-  - `fmt::Display for LayoutError` (`src/layouts.rs:334`): `fmt`
-  - `std::error::Error for LayoutError` (`src/layouts.rs:347`): `source`
-  - `From<ReconcileError> for LayoutError` (`src/layouts.rs:356`): `from`
+  - `fmt::Display for LayoutError` (`src/layouts.rs:339`): `fmt`
+  - `std::error::Error for LayoutError` (`src/layouts.rs:352`): `source`
+  - `From<ReconcileError> for LayoutError` (`src/layouts.rs:361`): `from`
 - Phụ thuộc: `components`, `host`, `id`, `layout_types`, `runtime`, `themes`
 - Được dùng bởi: `app`, `dispatch`, `paint`, `painter`, `testing`, `widgets`
 - Test đơn vị trong module (`#[test]`): 22
@@ -543,7 +543,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 7 test)
-  - `paint.rs` (theo import; 48 test)
+  - `paint.rs` (theo import; 49 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `scroll.rs` (theo import; 72 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
@@ -577,7 +577,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Được dùng bởi: `app`
 - Test đơn vị trong module (`#[test]`): 12
 - Test tích hợp (`tests/`):
-  - `paint.rs` (theo tên; 48 test)
+  - `paint.rs` (theo tên; 49 test)
   - `bench_rebuild.rs` (theo import; 2 test)
   - `canvas.rs` (theo import; 53 test)
   - `scroll.rs` (theo import; 72 test)
@@ -691,7 +691,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 7 test)
-  - `paint.rs` (theo import; 48 test)
+  - `paint.rs` (theo import; 49 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 72 test)
@@ -750,7 +750,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `icons.rs` (theo import; 30 test)
   - `list.rs` (theo import; 53 test)
   - `modal.rs` (theo import; 64 test)
-  - `paint.rs` (theo import; 48 test)
+  - `paint.rs` (theo import; 49 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_input.rs` (theo import; 48 test)
   - `text_input_paint.rs` (theo import; 17 test)
@@ -811,7 +811,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 7 test)
-  - `paint.rs` (theo import; 48 test)
+  - `paint.rs` (theo import; 49 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 72 test)
@@ -887,7 +887,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `list_text_clip.rs` (theo import; 16 test)
   - `modal.rs` (theo import; 64 test)
   - `modal_scroll.rs` (theo import; 7 test)
-  - `paint.rs` (theo import; 48 test)
+  - `paint.rs` (theo import; 49 test)
   - `scroll.rs` (theo import; 72 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_tabs.rs` (theo import; 4 test)

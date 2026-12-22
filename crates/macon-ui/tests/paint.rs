@@ -15,7 +15,9 @@ use macon_ui::engine::display_list::{
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
 use macon_ui::engine::text::{FontFamily, Span, TextStyle};
 use macon_ui::id::WidgetId;
-use macon_ui::layouts::{FixedAdvanceMeasure, Insets, LayoutInput, LayoutTree, Length, layout};
+use macon_ui::layouts::{
+    FixedAdvanceMeasure, Insets, LayoutInput, LayoutTree, Length, TextMeasure, layout,
+};
 use macon_ui::paint::{PaintInput, paint};
 use macon_ui::runtime::{UiRuntime, resolve_ids};
 use macon_ui::styles::audit_text_contrast;
@@ -347,6 +349,47 @@ fn golden_wrap_label() {
     assert_eq!(t[0].style.max_width, Some(160.0));
     assert_eq!(t[1].style.max_width, None);
     assert_golden(golden_path("wrap_label"), &dump_display_list(&list));
+}
+
+/// macon-ui#68: số dòng mà `max_width` của chữ đã vẽ tạo ra phải đúng bằng số dòng layout đã chừa chỗ, dù
+/// cạnh vùng nội dung bị snap vào pixel làm bề rộng hẹp đi hay rộng ra.
+#[test]
+fn wrap_label_paints_the_lines_layout_reserved_after_pixel_snap() {
+    let measure = |text: &str, style: &TextStyle| {
+        TextMeasure::measure(&mut FixedAdvanceMeasure::new(0.5), text, style)
+    };
+    let text = "aaaa bbbb";
+    let style = Theme::light().typography.style_for(TextRole::default());
+    let natural = measure(text, &style).width;
+    let mut narrowed = 0;
+    let mut widened = 0;
+    // Vừa khít (một dòng) và hẹp hơn một chút (hai dòng), ở nhiều scale và vị trí lẻ.
+    for width in [natural, natural - 0.2] {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for step in 0..40 {
+                let left = step as f32 * 0.1;
+                let root = El::column(vec![El::label(text).wrap(true).width(Length::Fixed(width))])
+                    .padding(Insets::symmetric(left, 0.0));
+                let scene = Scene::new(root, (200.0, 200.0), scale, Theme::light());
+                let content = scene.tree.nodes()[1].content;
+                narrowed += usize::from(content.size.width < width - 1.0e-3);
+                widened += usize::from(content.size.width > width + 1.0e-3);
+                let painted = texts(&scene.paint());
+                let lines = measure(text, &painted[0].style).height;
+                let max_width = if width < natural { Some(width) } else { None };
+                let mut reserved = style;
+                reserved.max_width = max_width;
+                assert_eq!(
+                    lines,
+                    measure(text, &reserved).height,
+                    "width {width}, scale {scale}, left {left}: max_width {:?}, content {}",
+                    painted[0].style.max_width,
+                    content.size.width
+                );
+            }
+        }
+    }
+    assert!(narrowed > 0 && widened > 0, "{narrowed} {widened}");
 }
 
 fn nested_scroll_tree() -> El {

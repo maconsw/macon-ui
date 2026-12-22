@@ -220,6 +220,10 @@ pub struct LayoutNode {
     pub rect: Rect,
     /// `rect` trừ padding (nơi đặt con).
     pub content: Rect,
+    /// `max_width` để paint dàn chữ của nhãn `wrap`, theo bề rộng **chưa snap** mà layout đã dùng để tính chiều
+    /// cao (bề rộng `content` đã snap có thể lệch một pixel, đủ làm đổi số dòng). `None`: nút dựng tay hay không
+    /// phải nhãn `wrap`.
+    pub(crate) wrap_width: Option<f32>,
     /// Vùng thấy được sau khi cắt theo các tổ tiên cuộn/cắt; `None` là không bị cắt.
     pub clip: Option<Rect>,
     /// Kích thước nội tại cộng padding hiệu lực, trước khi áp `Length`/`min`/`max`: hộp chữ (chưa xuống
@@ -247,6 +251,7 @@ impl LayoutNode {
             tag,
             rect,
             content: rect,
+            wrap_width: None,
             clip: None,
             measured: rect.size,
             content_size: Size::new(0.0, 0.0),
@@ -1078,12 +1083,18 @@ pub(crate) fn layout_resolved<Msg>(
 
     // Lượt 3 (dưới lên): chiều cao theo bề rộng đã định (nhãn xuống dòng).
     let mut hh = vec![0.0f32; n];
+    let mut wrap_width = vec![None; n];
     for i in (0..n).rev() {
         let it = &items[i];
         let p = it.props;
         let cw = (w[i] - it.pad.horizontal()).max(0.0);
+        let narrower = cw + WRAP_EPS < own[i].width;
+        if it.wrap {
+            // Không xuống dòng thì `max_width` không được nhỏ hơn chữ (kể cả trong khoảng `WRAP_EPS`).
+            wrap_width[i] = Some(if narrower { cw } else { cw.max(own[i].width) });
+        }
         let own_h = match it.text {
-            Some(t) if it.wrap && cw + WRAP_EPS < own[i].width => {
+            Some(t) if it.wrap && narrower => {
                 sane(measure.measure(t, &it.text_style.with_max_width(cw)).height)
             }
             _ => own[i].height,
@@ -1318,6 +1329,7 @@ pub(crate) fn layout_resolved<Msg>(
             tag: ids[i].tag,
             rect,
             content,
+            wrap_width: wrap_width[i],
             clip,
             measured: measured[i],
             content_size: extent[i],
