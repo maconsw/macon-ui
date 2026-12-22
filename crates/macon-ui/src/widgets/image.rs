@@ -17,6 +17,7 @@ pub(crate) struct Placed {
 
 /// Đặt ảnh cỡ tự nhiên `natural` (dp) vào `content` (dp) theo `fit`, ở tỉ lệ `scale`. Tính bằng pixel nguyên: gốc làm
 /// tròn, ảnh căn giữa (`Cover`/`None` có thể lớn hơn `content`: người gọi cắt theo `clip`), mỗi cạnh ít nhất 1 pixel.
+/// `Contain` lấy trọn vùng khi vùng chỉ lệch tỉ lệ ảnh dưới 1 pixel.
 /// `None` khi không có gì để vẽ: `scale` không hợp lệ, hoặc ảnh hay vùng rỗng.
 #[cfg_attr(not(test), expect(dead_code, reason = "painter của U-IMAGE 1b dùng"))]
 pub(crate) fn place(content: Rect, natural: Size, fit: ImageFit, scale: f32) -> Option<Placed> {
@@ -37,7 +38,11 @@ pub(crate) fn place(content: Rect, natural: Size, fit: ImageFit, scale: f32) -> 
     let wide = width * nat_h <= height * nat_w;
     let by_width = || (width, (width * nat_h / nat_w).round());
     let by_height = || ((height * nat_w / nat_h).round(), height);
+    // Vùng làm tròn theo cạnh có thể lệch tỉ lệ dưới 1 pixel; co trục kia theo nó sẽ để hở nhiều pixel.
+    let near = (width * nat_h / nat_w - height).abs() < 1.0
+        || (height * nat_w / nat_h - width).abs() < 1.0;
     let (w, h) = match fit {
+        ImageFit::Contain if near => (width, height),
         ImageFit::Contain if wide => by_width(),
         ImageFit::Contain => by_height(),
         ImageFit::Cover if wide => by_height(),
@@ -66,6 +71,10 @@ pub(crate) fn place(content: Rect, natural: Size, fit: ImageFit, scale: f32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::components::Element;
+    use crate::layouts::{FixedAdvanceMeasure, LayoutInput, layout};
+    use crate::runtime::UiRuntime;
+    use crate::themes::Theme;
 
     const SCALES: [f32; 5] = [1.0, 1.25, 1.5, 1.75, 2.0];
     const FITS: [ImageFit; 4] = [
@@ -144,12 +153,41 @@ mod tests {
                 let x = (n % 97) as f32 / scale;
                 let content = rect(x, x, side, side);
                 let natural = Size::new(side, side);
-                let placed = place(content, natural, ImageFit::None, scale).expect("placed");
-                let (_, _, w, h) = pixels(placed.dest, scale);
-                assert_eq!((w, h), (i64::from(n), i64::from(n)), "n {n} @{scale}");
-                let (_, _, w, h) = pixels(placed.clip, scale);
-                assert_eq!((w, h), (i64::from(n), i64::from(n)), "clip {n} @{scale}");
+                for fit in [ImageFit::None, ImageFit::Contain] {
+                    let placed = place(content, natural, fit, scale).expect("placed");
+                    let (_, _, w, h) = pixels(placed.dest, scale);
+                    assert_eq!((w, h), (i64::from(n), i64::from(n)), "{fit:?} {n} @{scale}");
+                    let (_, _, w, h) = pixels(placed.clip, scale);
+                    assert_eq!((w, h), (i64::from(n), i64::from(n)), "clip {n} @{scale}");
+                }
             }
+        }
+    }
+
+    #[test]
+    fn contain_fills_a_hug_frame_rounded_off_the_aspect_ratio() {
+        let theme = Theme::dark();
+        // (pixel ảnh, bề rộng tự nhiên theo dp, tỉ lệ): làm tròn theo cạnh đẩy khung `Hug` lệch tỉ lệ dưới 1 pixel.
+        for ((pw, ph), width, scale) in [
+            ((1600, 100), 1000.0, 1.25),
+            ((1600, 100), 1000.0, 1.75),
+            ((1600, 100), 101.0, 1.5),
+            ((100, 1600), 62.5, 1.25),
+            ((100, 1600), 62.5, 1.75),
+            ((1600, 900), 1000.0, 1.75),
+            ((900, 1600), 101.0, 1.5),
+            ((300, 200), 1000.0, 1.25),
+        ] {
+            let source = ImageSource::placeholder(pw, ph).density(pw as f32 / width);
+            let root: Element<()> =
+                Element::column(vec![Element::image(Image::new(source.clone()))]);
+            let input = LayoutInput::new(Size::new(4000.0, 4000.0), scale, &theme);
+            let mut measure = FixedAdvanceMeasure::default();
+            let tree = layout(&root, &input, &mut measure, &UiRuntime::new()).expect("layout");
+            let frame = tree.nodes()[1].rect;
+            let placed =
+                place(frame, source.natural_size(), ImageFit::Contain, scale).expect("placed");
+            assert_eq!(placed.dest, placed.clip, "{pw}x{ph} {width} @{scale}");
         }
     }
 

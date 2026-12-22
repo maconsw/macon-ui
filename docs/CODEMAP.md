@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 26 module cấp cao, 68 tệp nguồn, 13 widget, 8 seam (trait), 480 `#[test]` trong `src/`, 52 tệp test tích hợp (1104 `#[test]`, 1 không ghép được), 6 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 26 module cấp cao, 68 tệp nguồn, 13 widget, 8 seam (trait), 481 `#[test]` trong `src/`, 52 tệp test tích hợp (1104 `#[test]`, 1 không ghép được), 6 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -985,7 +985,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Tệp:
   - `src/widgets/button.rs`: Vẽ `Button`: nền theo sắc thái, lớp trạng thái hover/pressed, chữ căn giữa.
   - `src/widgets/canvas.rs` [7 test]: `Canvas`: widget để app tự vẽ (chỗ cắm của `term_view` ở macon-term).
-  - `src/widgets/image.rs` [4 test]: Phần tử ảnh (U-IMAGE): kiểu mô tả ở `components/kinds/image.rs`, và phép đặt ảnh vào vùng nội dung theo lưới pixel.
+  - `src/widgets/image.rs` [5 test]: Phần tử ảnh (U-IMAGE): kiểu mô tả ở `components/kinds/image.rs`, và phép đặt ảnh vào vùng nội dung theo lưới pixel.
   - `src/widgets/label.rs`: Vẽ `Label`: một đoạn chữ đặt tại góc vùng nội dung.
   - `src/widgets/list.rs` [39 test]: `ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.
   - `src/widgets/mod.rs`: (gốc module, mô tả ở trên)
@@ -1033,7 +1033,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `RowSource<Msg> for VirtualRows` (`src/widgets/virtual_list.rs:375`): `len`, `key`, `facts`, `position`, `first_selected`
 - Phụ thuộc: `components`, `host`, `icons`, `id`, `layout_types`, `layouts`, `painter`, `runtime`, `text_edit`, `themes`, `widget_state`
 - Được dùng bởi: `app`, `dispatch`, `paint`, `testing`
-- Test đơn vị trong module (`#[test]`): 96
+- Test đơn vị trong module (`#[test]`): 97
 - Test tích hợp (`tests/`):
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_text_area.rs` (theo import; 2 test)
@@ -1109,7 +1109,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Tệp: `src/widgets/image.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/image.rs`):
   - `pub use`: `Image` L3, `ImageFit` L3, `ImageSource` L3
-- Test đơn vị trong module (`#[test]`): 4
+- Test đơn vị trong module (`#[test]`): 5
 - Test tích hợp (`tests/`):
   - `image.rs` (theo tên; 11 test)
 

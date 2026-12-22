@@ -8690,7 +8690,7 @@
           "declared": true,
           "doc": "Phần tử ảnh (U-IMAGE): kiểu mô tả ở `components/kinds/image.rs`, và phép đặt ảnh vào vùng nội dung theo lưới pixel.",
           "path": "src/widgets/image.rs",
-          "tests": 4
+          "tests": 5
         },
         {
           "class": "production",
@@ -9661,7 +9661,7 @@
             "tests": 2
           }
         ],
-        "unit": 96
+        "unit": 97
       },
       "used_by": [
         "app",
@@ -10121,7 +10121,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 480,
+  "src_tests": 481,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",
@@ -10303,7 +10303,7 @@
           "declared": true,
           "doc": "Phần tử ảnh (U-IMAGE): kiểu mô tả ở `components/kinds/image.rs`, và phép đặt ảnh vào vùng nội dung theo lưới pixel.",
           "path": "src/widgets/image.rs",
-          "tests": 4
+          "tests": 5
         }
       ],
       "methods": [],
@@ -10317,7 +10317,7 @@
             "tests": 11
           }
         ],
-        "unit": 4
+        "unit": 5
       },
       "visibility": "pub"
     },
