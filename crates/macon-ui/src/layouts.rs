@@ -6,18 +6,23 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::Arc;
 
+use self::split::{Split, SplitFrame};
+use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::virtual_list::RowGrid;
 use crate::components::{Element, ElementKind};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::text::{MAX_FONT_DP, TextStyle};
 use crate::id::WidgetId;
-use crate::layout_types::{intersect, sane};
+use crate::layout_types::{ColumnSpan, intersect, sane};
 use crate::runtime::{ReconcileError, ResolvedTree, UiRuntime};
 use crate::themes::Theme;
 
 pub use crate::host::TextMeasure;
 pub use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length, MAX_DIMENSION};
+
+pub(crate) mod split;
 
 /// Hệ số chiều cao dòng so với cỡ chữ; khớp hằng nội bộ của engine (`text/style.rs`).
 pub(crate) const LINE_HEIGHT_FACTOR: f32 = 1.25;
@@ -220,6 +225,10 @@ pub struct LayoutNode {
     pub rect: Rect,
     /// `rect` trừ padding (nơi đặt con).
     pub content: Rect,
+    /// `max_width` để paint dàn chữ của nhãn `wrap`, theo bề rộng **chưa snap** mà layout đã dùng để tính chiều
+    /// cao (bề rộng `content` đã snap có thể lệch một pixel, đủ làm đổi số dòng). `None`: nút dựng tay hay không
+    /// phải nhãn `wrap`.
+    pub(crate) wrap_width: Option<f32>,
     /// Vùng thấy được sau khi cắt theo các tổ tiên cuộn/cắt; `None` là không bị cắt.
     pub clip: Option<Rect>,
     /// Kích thước nội tại cộng padding hiệu lực, trước khi áp `Length`/`min`/`max`: hộp chữ (chưa xuống
@@ -231,10 +240,14 @@ pub struct LayoutNode {
     pub content_size: Size,
     /// Trạng thái cuộn đã áp và hình thanh cuộn của `ScrollView`; `None` với mọi widget khác.
     pub scroll: Option<ScrollInfo>,
+    /// Phép chia đã áp của `split_pane`; `None` với mọi widget khác.
+    pub(crate) split: Option<Arc<SplitFrame>>,
     /// Chỉ số của cha trong [`LayoutTree::nodes`]; `None` với gốc.
     pub parent: Option<usize>,
     /// Độ sâu (gốc = 0).
     pub depth: u16,
+    /// Mép các cột của hàng nhiều ô trong bảng; `None` với mọi node khác (hiện luôn `None`: U-TABLE bước 2 đặt).
+    pub(crate) columns: Option<Arc<[ColumnSpan]>>,
 }
 
 impl LayoutNode {
@@ -247,12 +260,15 @@ impl LayoutNode {
             tag,
             rect,
             content: rect,
+            wrap_width: None,
             clip: None,
             measured: rect.size,
             content_size: Size::new(0.0, 0.0),
             scroll: None,
+            split: None,
             parent: None,
             depth: 0,
+            columns: None,
         }
     }
 }
@@ -412,6 +428,8 @@ enum Mode {
     Overlay,
     /// Lưới hàng (`VirtualList`): cỡ và chỗ của các con do lưới quyết, không do chính chúng.
     Rows,
+    /// Ô và vạch xen kẽ (`SplitPane`): cỡ dọc trục do [`split::Split`] chia, trục kia đầy vùng nội dung.
+    Split(SplitAxis),
 }
 
 /// Đặc tính layout của một loại phần tử: nơi duy nhất mà widget mới phải khai báo (quy tắc điểm nối).
@@ -478,7 +496,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             mode: Mode::Horizontal,
             ..base
         },
-        ElementKind::Column => KindLayout {
+        ElementKind::Column | ElementKind::Table => KindLayout {
             mode: Mode::Vertical,
             ..base
         },
@@ -525,6 +543,11 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             mode: Mode::Rows,
             ..base
         },
+        ElementKind::SplitPane(spec) => KindLayout {
+            mode: Mode::Split(spec.axis),
+            ..base
+        },
+        ElementKind::Splitter(_) => base,
         // Lá cao theo số đoạn của chữ hiển thị kẹp vào `[min_rows, max_rows]` (`TextArea::layout_rows`); chữ không làm ô
         // rộng ra (`Fill`) và dòng mềm không làm ô cao thêm: layout không đo chữ. Nội dung cao hơn cuộn trong ô.
         ElementKind::TextArea(area) => KindLayout {
@@ -613,7 +636,7 @@ fn combine(mode: Mode, kids: impl Iterator<Item = Size>, gap: f32) -> Size {
     match mode {
         Mode::Vertical => Size::new(max_w, sum_h + gaps),
         Mode::Horizontal => Size::new(sum_w + gaps, max_h),
-        Mode::Overlay | Mode::Rows => Size::new(max_w, max_h),
+        Mode::Overlay | Mode::Rows | Mode::Split(_) => Size::new(max_w, max_h),
     }
 }
 
@@ -621,6 +644,12 @@ fn combine(mode: Mode, kids: impl Iterator<Item = Size>, gap: f32) -> Size {
 fn grid_at(grids: &[(usize, RowGrid)], at: usize) -> RowGrid {
     let found = grids.binary_search_by_key(&at, |&(node, _)| node);
     grids[found.expect("mọi danh sách ảo có lưới")].1
+}
+
+/// Vị trí trong `splits` (theo thứ tự nút) của `split_pane` ở nút `at`; mọi nút [`Mode::Split`] có mặt.
+fn split_at(splits: &[Split<'_>], at: usize) -> usize {
+    let found = splits.binary_search_by_key(&at, |split| split.node);
+    found.expect("mọi split_pane có phép chia")
 }
 
 /// Một con trên trục chính.
@@ -879,6 +908,11 @@ fn scroll_info(
 /// - `VirtualList`: cao `số hàng × chiều cao hàng` (cộng padding), không theo con; con thứ `k` là hàng `đầu dải + k` (dải hàng
 ///   đang có node nằm trong `runtime`), rộng bằng vùng nội dung và đặt ở `chỉ số × chiều cao hàng`. `gap`, `align` và
 ///   `justify` của danh sách không có tác dụng. `content_size` là cỡ của cả danh sách.
+/// - `Table`: xếp con như `Column`. Các hàng của danh sách ảo trong nó nhận mép cột từ các ô của tiêu đề.
+/// - `SplitPane`: ô và vạch xen kẽ dọc trục của nó; vạch dày `controls.splitter_size`, các ô chia phần còn lại theo cỡ khai
+///   trong `Pane` (hợp đồng ở [`widgets::split`](crate::widgets::split)). Trên trục kia mọi con đầy vùng nội dung. Mỗi ô cắt
+///   (`clip`) nội dung theo rect của nó. `width`, `height`, `min`, `max` của nội dung ô, và `gap`, `align`, `justify` của
+///   `SplitPane` không có tác dụng. Cỡ tự nhiên dọc trục là tổng cỡ khai (ô `fill` góp `min`) cộng các vạch.
 /// - Gốc đặt ở `(0, 0)` và chiếm đúng `viewport` (bỏ qua `Length`/`min`/`max` của gốc); như mọi nút,
 ///   rect của gốc được snap vào pixel vật lý.
 ///
@@ -936,6 +970,38 @@ pub(crate) fn check_layout_input(
     Ok(CheckedLayoutInput(input))
 }
 
+/// Mép các cột cho hàng của danh sách ảo `list`: vùng nội dung của từng ô trong tiêu đề (con đầu, `split_pane` hàng ngang) của
+/// `table` tổ tiên gần nhất. Tiêu đề đứng trước thân trong thứ tự duyệt trước nên `nodes` đã có nó. `None` khi danh sách ngoài
+/// bảng, hoặc bảng dựng tay không đúng dạng đó.
+fn table_columns<Msg>(
+    flat: &[(&Element<Msg>, Option<usize>, u16)],
+    children: &[Vec<usize>],
+    nodes: &[LayoutNode],
+    list: usize,
+) -> Option<Arc<[ColumnSpan]>> {
+    let mut ancestors = std::iter::successors(flat[list].1, |&at| flat[at].1);
+    let table = ancestors.find(|&at| matches!(flat[at].0.kind(), ElementKind::Table))?;
+    let header = *children[table].first()?;
+    let ElementKind::SplitPane(spec) = flat[header].0.kind() else {
+        return None;
+    };
+    if spec.axis != SplitAxis::Row {
+        return None;
+    }
+    let cells = children[header].iter().step_by(2).take(spec.panes.len());
+    cells
+        .map(|&cell| {
+            // Chưa có node: danh sách nằm trong chính tiêu đề.
+            let content = nodes.get(cell)?.content;
+            let left = content.origin.x;
+            Some(ColumnSpan {
+                left,
+                right: left + content.size.width,
+            })
+        })
+        .collect()
+}
+
 /// Thân của [`layout`] trên cây đã gán id (dùng lại id của `tree`, không phân giải lại) và đầu vào đã kiểm: không có
 /// đường lỗi.
 pub(crate) fn layout_resolved<Msg>(
@@ -969,12 +1035,19 @@ pub(crate) fn layout_resolved<Msg>(
     }
     // Lưới hàng để riêng: gần như mọi cây có không hay một danh sách ảo, nên nút thường không mang gì cho nó.
     let mut grids: Vec<(usize, RowGrid)> = Vec::new();
-    let items: Vec<Item<'_>> = flat
+    let mut splits: Vec<Split<'_>> = Vec::new();
+    let mut items: Vec<Item<'_>> = flat
         .iter()
         .enumerate()
         .map(|(i, &(element, _, _))| {
             if let ElementKind::VirtualList(list) = element.kind() {
                 grids.push((i, RowGrid::of(list, theme.controls.min_target)));
+            }
+            if let ElementKind::SplitPane(spec) = element.kind() {
+                let held = runtime
+                    .state(&ids[i].id)
+                    .and_then(|s| s.split_sizes.as_deref());
+                splits.push(Split::new(i, spec, held, theme.controls.splitter_size));
             }
             let k = kind_layout(element.kind(), theme);
             let props = element.layout_props();
@@ -999,6 +1072,13 @@ pub(crate) fn layout_resolved<Msg>(
             }
         })
         .collect();
+    // Nội dung tràn khỏi ô không vẽ và không bấm được sang ô bên cạnh.
+    for split in &splits {
+        for (slot, &c) in children[split.node].iter().enumerate() {
+            items[c].clips |= split.is_pane(slot) || slot >= split.slots();
+        }
+    }
+    let items = items;
     let gap_of = |i: usize| sane(items[i].props.gap);
 
     // Lượt 1 (dưới lên): kích thước tự nhiên.
@@ -1017,6 +1097,11 @@ pub(crate) fn layout_resolved<Msg>(
         };
         let kids = match it.mode {
             Mode::Rows => Size::new(0.0, grid_at(&grids, i).extent()),
+            mode @ Mode::Split(_) => {
+                let split = &splits[split_at(&splits, i)];
+                let panes = children[i].iter().take(split.slots()).step_by(2);
+                split.natural(combine(mode, panes.map(|&c| nat[c]), 0.0))
+            }
             mode => combine(mode, children[i].iter().map(|&c| nat[c]), gap_of(i)),
         };
         measured[i] = Size::new(
@@ -1055,6 +1140,20 @@ pub(crate) fn layout_resolved<Msg>(
                     w[c] = size;
                 }
             }
+            Mode::Split(axis) => {
+                let at = split_at(&splits, i);
+                if axis == SplitAxis::Row {
+                    splits[at].divide(cw);
+                }
+                let split = &splits[at];
+                for (slot, &c) in children[i].iter().enumerate() {
+                    w[c] = match axis {
+                        SplitAxis::Row => split.extent(slot),
+                        SplitAxis::Column if slot < split.slots() => cw,
+                        SplitAxis::Column => 0.0,
+                    };
+                }
+            }
             Mode::Vertical | Mode::Overlay | Mode::Rows => {
                 let stretch = it.props.align == Align::Stretch;
                 for &c in &children[i] {
@@ -1078,18 +1177,30 @@ pub(crate) fn layout_resolved<Msg>(
 
     // Lượt 3 (dưới lên): chiều cao theo bề rộng đã định (nhãn xuống dòng).
     let mut hh = vec![0.0f32; n];
+    let mut wrap_width = vec![None; n];
     for i in (0..n).rev() {
         let it = &items[i];
         let p = it.props;
         let cw = (w[i] - it.pad.horizontal()).max(0.0);
+        let narrower = cw + WRAP_EPS < own[i].width;
+        if it.wrap {
+            // Không xuống dòng thì `max_width` không được nhỏ hơn chữ (kể cả trong khoảng `WRAP_EPS`).
+            wrap_width[i] = Some(if narrower { cw } else { cw.max(own[i].width) });
+        }
         let own_h = match it.text {
-            Some(t) if it.wrap && cw + WRAP_EPS < own[i].width => {
+            Some(t) if it.wrap && narrower => {
                 sane(measure.measure(t, &it.text_style.with_max_width(cw)).height)
             }
             _ => own[i].height,
         };
         let kids_h = match it.mode {
             Mode::Rows => grid_at(&grids, i).extent(),
+            mode @ Mode::Split(_) => {
+                let split = &splits[split_at(&splits, i)];
+                let panes = children[i].iter().take(split.slots()).step_by(2);
+                let cross = combine(mode, panes.map(|&c| Size::new(0.0, hh[c])), 0.0);
+                split.natural(cross).height
+            }
             mode => {
                 let kids = children[i].iter().map(|&c| Size::new(0.0, hh[c]));
                 combine(mode, kids, gap_of(i)).height
@@ -1208,6 +1319,27 @@ pub(crate) fn layout_resolved<Msg>(
                     }
                 }
             }
+            Mode::Split(axis) => {
+                let at = split_at(&splits, i);
+                if axis == SplitAxis::Column {
+                    splits[at].divide(ch);
+                }
+                let split = &splits[at];
+                let (mut next_x, mut next_y) = (cx, cy);
+                for (slot, &c) in kids.iter().enumerate() {
+                    (x[c], y[c]) = (next_x, next_y);
+                    match axis {
+                        SplitAxis::Row => {
+                            h[c] = if slot < split.slots() { ch } else { 0.0 };
+                            next_x += w[c];
+                        }
+                        SplitAxis::Column => {
+                            h[c] = split.extent(slot);
+                            next_y += h[c];
+                        }
+                    }
+                }
+            }
             // Rect của các hàng tính từ `content` của danh sách ở lượt đặt rect (`virtual_row_rect`).
             Mode::Rows => {}
         }
@@ -1261,6 +1393,8 @@ pub(crate) fn layout_resolved<Msg>(
     // `ScrollView` tổ tiên và của chính `i`. Duyệt trước nên cha luôn có giá trị trước con.
     let mut child_shift = vec![0.0f32; n];
     let mut nodes: Vec<LayoutNode> = Vec::with_capacity(n);
+    // Mép cột của danh sách ảo vừa gặp: tính một lần, các hàng của nó dùng chung.
+    let mut columns: Option<(usize, Option<Arc<[ColumnSpan]>>)> = None;
     for i in 0..n {
         let it = &items[i];
         let (_, parent, depth) = flat[i];
@@ -1313,17 +1447,29 @@ pub(crate) fn layout_resolved<Msg>(
         } else {
             inherited
         };
+        let row_columns = list.and_then(|p| {
+            if columns.as_ref().is_none_or(|&(at, _)| at != p) {
+                columns = Some((p, table_columns(&flat, &children, &nodes, p)));
+            }
+            columns.as_ref().and_then(|(_, spans)| spans.clone())
+        });
         nodes.push(LayoutNode {
             id: ids[i].id.clone(),
             tag: ids[i].tag,
             rect,
             content,
+            // Rect của hàng là cả bề rộng danh sách, không phải `w[i]` của lượt 2: paint lấy bề rộng `content`.
+            wrap_width: if list.is_some() { None } else { wrap_width[i] },
             clip,
             measured: measured[i],
             content_size: extent[i],
             scroll,
+            split: matches!(it.mode, Mode::Split(_))
+                .then(|| splits[split_at(&splits, i)].frame.clone())
+                .flatten(),
             parent,
             depth,
+            columns: row_columns,
         });
     }
     LayoutTree::from_nodes(nodes)

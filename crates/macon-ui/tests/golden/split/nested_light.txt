@@ -1,0 +1,19 @@
+rect 0.00,0.00 420.00x220.00 fill=#FAFAFAFF r=0.00 border=none
+clip 0.00,0.00 160.00x220.00
+  rect 0.00,0.00 160.00x220.00 fill=#F0F0F0FF r=0.00 border=none
+  text 8.00,8.00 "Thư mục" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  rect 8.00,26.00 38.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+  text 20.00,33.00 "Mở" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 164.00,0.00 1.00x220.00 fill=#767676FF r=0.00 border=none
+clip 168.00,0.00 252.00x132.00
+  rect 168.00,0.00 252.00x132.00 fill=#FFFFFFFF r=0.00 border=none
+  text 176.00,8.00 "Tệp" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  rect 176.00,26.00 38.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+  text 188.00,33.00 "Mở" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 168.00,0.00 252.00x220.00
+  rect 168.00,136.00 252.00x1.00 fill=#767676FF r=0.00 border=none
+clip 168.00,140.00 252.00x80.00
+  rect 168.00,140.00 252.00x80.00 fill=#F0F0F0FF r=0.00 border=none
+  text 176.00,148.00 "Nhật ký" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  rect 176.00,166.00 38.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+  text 188.00,173.00 "Mở" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0

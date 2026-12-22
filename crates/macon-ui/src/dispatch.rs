@@ -197,7 +197,7 @@
 //!   giao. Lần nhấn phím, văn bản độc lập và `Ime*` chỉ giao cho canvas mà đời hiện tại đã nhận `FocusGained`
 //!   ([`ready_for_keys`]). Bảng thứ tự đầy đủ ở `changes/U-CANVAS.md`.
 //! - `FocusChanged`: `CaptureLost` cho canvas vừa mất capture (bước settle của cổng), rồi `WindowFocus` cho canvas đang
-//!   focus ([`CanvasInput::WindowFocus`]). Sau mỗi khung dựng lại đã được vẽ: `Resized` khi cỡ do layout cấp đổi so với
+//!   focus ([`CanvasInput::WindowFocus`]). Sau mỗi khung dựng lại hay layout lại đã được vẽ: `Resized` khi cỡ do layout cấp đổi so với
 //!   cỡ đã giao cho bộ nhận của đời đó ([`PendingSizes`], trong [`next_transition`]), rồi chuyển trạng thái do chốt khung.
 //!
 //! # Thanh tab (`TabBar`)
@@ -289,6 +289,14 @@
 //!   tới được bằng phím: [`with_rows`] đọc hàng qua closure thay cho chỉ mục, và mục hoạt động có thêm chỉ số
 //!   (`UiRuntime::virtual_state`), ghi cùng chỗ với khoá ([`set_active_row`]).
 //!
+//! # Vạch chia (`split_pane`, U-SPLIT)
+//!
+//! Vạch là đích con trỏ và một điểm dừng của Tab, nhưng nhấn chuột lên nó không đổi focus ([`InputIndex::focus_owner`]). Nhấn bắt
+//! đầu kéo bằng pointer capture như thanh cuộn; lần kéo, cỡ tạm và lúc phát `on_resize` ở [`split`]. Khi vạch đang focus: ←/→
+//! (cột) hay ↑/↓ (hàng) dời nó 16 dp, Home/End tới hai mép, không kèm Ctrl/Alt/Logo, lần lặp dời tiếp ([`split::key`]); phím khác, chữ
+//! và IME bị nuốt như ở nút. `split_pane` tự nó xử lý như
+//! vùng chứa thường.
+//!
 //! # Widget có vùng rỗng
 //!
 //! Widget có **vùng thấy được rỗng** là widget mà `rect` giao `clip` giao **viewport** (rect của gốc, tức cửa sổ)
@@ -312,8 +320,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::Duration;
 
+use crate::components::kinds::split::{SplitAxis, SplitSpec};
 use crate::components::kinds::virtual_list::VirtualList;
 use crate::components::{Element, ElementKind, KeyCapture, TextRole};
 use crate::engine::Error;
@@ -327,6 +337,7 @@ use crate::host::UiHost;
 use crate::id::{Key as WidgetKey, Segment, WidgetId};
 use crate::keyboard::{FocusIndex, KeyDest, Keyboard};
 use crate::layout_types::intersect;
+use crate::layouts::split::SplitFrame;
 use crate::layouts::{LayoutTree, ScrollInfo};
 use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
 use crate::shortcuts::KeyChord;
@@ -342,6 +353,8 @@ use crate::widgets::text_input::{
     CaretMetrics, FrameInput, FrameSpec, TextEvent, TextFrames, TextInput, frame_of,
 };
 use crate::widgets::virtual_list::VirtualRows;
+
+pub(crate) mod split;
 
 /// Khoảng chờ nhận diện nhấp đúp (đếm bằng hẹn giờ của UI).
 pub(crate) const DOUBLE_CLICK: Duration = Duration::from_millis(500);
@@ -393,6 +406,10 @@ pub(crate) enum Behavior<Msg> {
         spec: Box<TextArea<Msg>>,
         role: TextRole,
     },
+    /// Vùng chứa của các ô và vạch (`split_pane`): tự nó không phản ứng; vạch đọc cỡ và thông điệp ở đây ([`split`]).
+    SplitPane(Box<SplitSpec<Msg>>),
+    /// Vạch giữa hai ô: kéo để đổi cỡ ([`split`]).
+    Splitter(SplitAxis),
 }
 
 /// Không có nhánh `_`: thêm biến thể mới ở `ElementKind` phải thêm nhánh ở đây (quy tắc điểm nối). `role`: vai trò chữ
@@ -419,7 +436,10 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, role: TextRole) -> Behavior<
         | ElementKind::Panel
         | ElementKind::Row
         | ElementKind::Column
-        | ElementKind::Stack => Behavior::Inert,
+        | ElementKind::Stack
+        | ElementKind::Table => Behavior::Inert,
+        ElementKind::SplitPane(spec) => Behavior::SplitPane(Box::new(spec.clone())),
+        ElementKind::Splitter(axis) => Behavior::Splitter(*axis),
         ElementKind::Canvas { canvas } => Behavior::Canvas(canvas.clone()),
         ElementKind::TextInput(spec) => Behavior::TextInput {
             spec: Box::new(spec.clone()),
@@ -469,6 +489,8 @@ pub(crate) struct InputNode<Msg> {
     empty: bool,
     /// Trạng thái cuộn và hình thanh cuộn của `ScrollView` (từ layout của cùng khung); `None` với widget khác.
     scroll: Option<ScrollInfo>,
+    /// Phép chia đã áp của `split_pane` (từ layout của cùng khung); `None` với widget khác.
+    split: Option<Arc<SplitFrame>>,
 }
 
 /// **Định nghĩa duy nhất của vùng hit-test** của một widget (review overlay-r6, overlay-r8): `rect` giao `clip` của chỉ
@@ -609,10 +631,10 @@ impl<Msg: Clone> InputIndex<Msg> {
                 })
             });
             voids.push(void);
-            let (rect, clip, empty, scroll, painted) =
+            let (rect, clip, empty, scroll, divided, painted) =
                 layout
                     .get(&id)
-                    .map_or((Rect::default(), None, false, None, false), |node| {
+                    .map_or((Rect::default(), None, false, None, None, false), |node| {
                         // Vùng nhìn của MỌI widget bị cắt theo viewport (rect của gốc): widget nằm hoàn toàn ngoài
                         // cửa sổ có vùng rỗng, trong modal hay không (mục "Widget có vùng rỗng" ở `//!`); hậu duệ của
                         // modal không có vùng với tới được bị cắt hết (`voids`).
@@ -633,6 +655,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                             clip,
                             empty,
                             node.scroll,
+                            node.split.clone(),
                             crate::painter::visible(node),
                         )
                     });
@@ -651,13 +674,16 @@ impl<Msg: Clone> InputIndex<Msg> {
                 | Behavior::TabBar(_)
                 | Behavior::TextInput { .. }
                 | Behavior::TextArea { .. }
-                | Behavior::ListEntry(_) => true,
+                | Behavior::ListEntry(_)
+                | Behavior::Splitter(_) => true,
                 Behavior::Canvas(canvas) => canvas.on_event.is_some(),
                 // Nút `modal` là đích con trỏ (scrim, `target` dưới đây) nhưng không phải widget tương tác. Danh sách tự nó
                 // chỉ tương tác khi focus được (các hàng của nó là đích nhấp).
-                Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } | Behavior::List(_) => {
-                    false
-                }
+                Behavior::Inert
+                | Behavior::Scroll
+                | Behavior::Modal { .. }
+                | Behavior::List(_)
+                | Behavior::SplitPane(_) => false,
             };
             let interactive = clickable || focusable;
             // Mặc định của loại widget: nút và thanh tab là bàn tay; canvas theo `Canvas::cursor`, giữ thêm phím của
@@ -666,6 +692,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 Behavior::Button { .. } | Behavior::TabBar(_) | Behavior::ListEntry(_) => {
                     (CursorIcon::Pointer, KeyCapture::NONE, false)
                 }
+                Behavior::Splitter(axis) => (split::cursor_for(*axis), KeyCapture::NONE, false),
                 Behavior::Canvas(canvas) => (
                     canvas.cursor,
                     canvas.key_capture,
@@ -675,9 +702,11 @@ impl<Msg: Clone> InputIndex<Msg> {
                 Behavior::TextInput { spec, .. } => (CursorIcon::Text, spec.key_capture(), false),
                 // Ô nhiều dòng: con trỏ chữ; giữ mũi tên, Home/End, PageUp/PageDown, Enter (`TextArea::key_capture`).
                 Behavior::TextArea { spec, .. } => (CursorIcon::Text, spec.key_capture(), false),
-                Behavior::Inert | Behavior::Scroll | Behavior::Modal { .. } | Behavior::List(_) => {
-                    (CursorIcon::Default, KeyCapture::NONE, false)
-                }
+                Behavior::Inert
+                | Behavior::Scroll
+                | Behavior::Modal { .. }
+                | Behavior::List(_)
+                | Behavior::SplitPane(_) => (CursorIcon::Default, KeyCapture::NONE, false),
             };
             nodes.push(InputNode {
                 generation: runtime.generation(&id).unwrap_or(0),
@@ -698,6 +727,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 interactive,
                 empty,
                 scroll,
+                split: divided,
             });
         }
         let len = nodes.len();
@@ -778,7 +808,10 @@ impl<Msg> InputIndex<Msg> {
     fn focus_owner<'a>(&'a self, node: &'a InputNode<Msg>) -> Option<&'a InputNode<Msg>> {
         match node.behavior {
             Behavior::ListEntry(_) => self.list_of(node).filter(|list| list.focusable),
+            // Kéo vạch không lấy focus của ô đang gõ (Tab vẫn tới vạch).
+            Behavior::Splitter(_) => None,
             Behavior::Inert
+            | Behavior::SplitPane(_)
             | Behavior::Button { .. }
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
@@ -852,6 +885,12 @@ impl<Msg> InputIndex<Msg> {
     /// `audit_targets`.
     pub fn effective_hit_rect(&self, id: &WidgetId) -> Option<Rect> {
         self.node(id).map(InputNode::effective_hit_rect)
+    }
+
+    /// Trục của vạch `id`; `None` nếu `id` không phải vạch của `split_pane`.
+    pub fn splitter_axis(&self, id: &WidgetId) -> Option<SplitAxis> {
+        self.node(id)
+            .and_then(|node| split::axis_of(&node.behavior))
     }
 
     /// Modal trên cùng (phạm vi focus và hit-test hiện tại), nếu có.
@@ -952,6 +991,8 @@ pub(crate) struct InputState {
     pub scrolled_by_key: bool,
     /// Lần nhấn nút chính và nút giữa đang giữ trên thanh tab (máy trạng thái ở [`TabPresses`]).
     presses: TabPresses,
+    /// Lần kéo vạch của `split_pane` và các cỡ tạm chờ dựng lại ([`split`]).
+    split: split::SplitState,
     /// `Resized` của khung vừa vẽ còn chờ giao ([`next_transition`]); `UiApp` đặt sau `draw`.
     pub sizes: Option<PendingSizes>,
 }
@@ -1063,6 +1104,7 @@ impl Default for InputState {
             text_drag: None,
             scrolled_by_key: false,
             presses: TabPresses::default(),
+            split: split::SplitState::default(),
             sizes: None,
         }
     }
@@ -1477,10 +1519,12 @@ pub(crate) fn sync_pointer<Msg>(
         .and_then(|owner| index.node(owner));
     if let Some(owner) = owner.filter(|_| with_pressed) {
         // Đang kéo thanh cuộn thì ScrollView luôn "bị nhấn" (con trỏ có thể ở ngoài nó, hay trên con của nó).
+        // Vạch đang kéo cũng vậy: ô ở `min` thì con trỏ rời vạch mà lần kéo vẫn còn.
         let dragging = input
             .scroll_drag
             .as_ref()
-            .is_some_and(|drag| drag.owner == owner.id);
+            .is_some_and(|drag| drag.owner == owner.id)
+            || input.split.holds(&owner.id);
         let inside = dragging || under_id == Some(&owner.id);
         changed |= set_pressed(runtime, &owner.id, inside);
     }
@@ -1518,8 +1562,9 @@ pub(crate) fn pointer_moved<Msg: Clone>(
     position: Point,
 ) -> Routed<Msg> {
     drag_scrollbar_to(env, position.y);
+    let messages = split::drag_to(env, position);
     sync_and_redraw(env);
-    Routed::consumed().with_canvas(CanvasInput::Pointer {
+    Routed::messages(messages).with_canvas(CanvasInput::Pointer {
         event: event.clone(),
         to: PointerTo::Hover,
     })
@@ -1692,9 +1737,9 @@ fn press<Msg: Clone>(
     position: Point,
 ) -> Routed<Msg> {
     let index = env.index;
-    let mut changed = false;
     env.input.scroll_drag = None;
     env.input.text_drag = None;
+    let mut changed = split::cancel(env.runtime, env.input);
     // Lần nhả trước bị mất (nhả ngoài cửa sổ): bỏ capture cũ trước khi bắt đầu cái mới.
     let stale = env.runtime.capture_mut().press_while_captured();
     if let Some(stale) = &stale {
@@ -1721,6 +1766,8 @@ fn press<Msg: Clone>(
         | Behavior::Modal { .. }
         | Behavior::Canvas(_)
         | Behavior::Scroll
+        | Behavior::SplitPane(_)
+        | Behavior::Splitter(_)
         | Behavior::TextInput { .. }
         | Behavior::TextArea { .. }
         | Behavior::List(_)
@@ -1772,6 +1819,7 @@ fn press<Msg: Clone>(
             // Vừa bỏ capture cũ nên `begin` không thể lỗi; nếu lỗi thì bỏ qua, không có gì để nhấn.
             if env.runtime.capture_mut().begin(node.id.clone()).is_ok() {
                 changed |= set_pressed(env.runtime, &node.id, true);
+                split::press(env, node, position);
             }
         }
     }
@@ -1805,6 +1853,7 @@ fn release<Msg: Clone>(
     let index = env.index;
     env.input.scroll_drag = None;
     env.input.text_drag = None;
+    let mut messages = split::release(env, position);
     let tab_press = env.input.presses.release(TabButton::Primary);
     let Some(owner) = env.runtime.capture().owner().cloned() else {
         // Lần nhả không còn chủ: không phải cú nhấp và không đụng chuỗi. Lần nhấn đang giữ không bao giờ mất chủ mà chuỗi
@@ -1851,6 +1900,8 @@ fn release<Msg: Clone>(
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
             | Behavior::Scroll
+            | Behavior::SplitPane(_)
+            | Behavior::Splitter(_)
             | Behavior::TextInput { .. }
             | Behavior::TextArea { .. }
             | Behavior::List(_) => activation_messages(node),
@@ -1861,7 +1912,8 @@ fn release<Msg: Clone>(
     env.host.request_redraw();
     // Cổng: chuyển trạng thái, rồi thông điệp kích hoạt (nút, thanh tab), rồi lần nhả cho canvas vừa nhả capture, kể cả
     // khi con trỏ đã ra ngoài nó.
-    let routed = Routed::messages(activated);
+    messages.extend(activated);
+    let routed = Routed::messages(messages);
     match released {
         Some(life) => routed.with_canvas(CanvasInput::Pointer {
             event: event.clone(),
@@ -1916,6 +1968,8 @@ pub(crate) fn commit_hover<Msg>(
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
             | Behavior::Scroll
+            | Behavior::SplitPane(_)
+            | Behavior::Splitter(_)
             | Behavior::TextInput { .. }
             | Behavior::TextArea { .. }
             | Behavior::List(_)
@@ -2092,6 +2146,8 @@ fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
         | Behavior::List(_)
         | Behavior::ListEntry(_)
         | Behavior::Scroll
+        | Behavior::SplitPane(_)
+        | Behavior::Splitter(_)
         | Behavior::TextInput { .. }
         | Behavior::TextArea { .. } => Vec::new(),
     }
@@ -2102,6 +2158,7 @@ fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
 pub(crate) fn window_focus_lost<Msg>(env: &mut Env<'_, Msg>) {
     env.input.scroll_drag = None;
     env.input.text_drag = None;
+    split::cancel(env.runtime, env.input);
     if let Some(owner) = env.runtime.capture_mut().window_focus_lost() {
         set_pressed(env.runtime, &owner, false);
     }
@@ -2422,6 +2479,8 @@ pub(crate) fn scroll<Msg: Clone>(
                 // Nút `modal` (scrim) không cuộn; nó là gốc của phạm vi nên lần leo dừng ở đó (U-OVERLAY).
                 // Ô nhập không cuộn theo con lăn (chữ cuộn ngang theo con trỏ): đường leo đi tiếp lên `ScrollView`.
                 Behavior::Inert
+                | Behavior::SplitPane(_)
+                | Behavior::Splitter(_)
                 | Behavior::Button { .. }
                 | Behavior::Modal { .. }
                 | Behavior::List(_)
@@ -2646,6 +2705,7 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
             ) && is_plain(modifiers)
         }
         Behavior::TabBar(bar) => !matches!(bar.key(key, &modifiers), TabResponse::Ignored),
+        Behavior::Splitter(axis) => split::key_step(*axis, key).is_some() && is_plain(modifiers),
         Behavior::List(_) => list::list_key(key, &modifiers).is_some(),
         // Esc của modal là bước 1.6 (sau widget đang focus), không phải hành động riêng của nút `modal`.
         // Canvas không tự xử lý phím: phím tới nó được chuyển tiếp rồi giao cho bộ nhận qua cổng (`take_canvas_input`).
@@ -2654,6 +2714,7 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
         | Behavior::Inert
         | Behavior::Canvas(_)
         | Behavior::ListEntry(_)
+        | Behavior::SplitPane(_)
         | Behavior::TextInput { .. }
         | Behavior::TextArea { .. } => false,
     }
@@ -2668,6 +2729,7 @@ fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
         // Canvas: "chuyển tiếp" tới chính nó, `take_canvas_input` đổi thành sự kiện chờ giao cho canvas.
         // Ô nhập: như canvas, "chuyển tiếp" tới chính nó rồi được giao qua cổng.
         Behavior::Inert
+        | Behavior::SplitPane(_)
         | Behavior::Canvas(_)
         | Behavior::TextInput { .. }
         | Behavior::TextArea { .. } => true,
@@ -2675,6 +2737,7 @@ fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
         Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
+        | Behavior::Splitter(_)
         | Behavior::List(_)
         | Behavior::ListEntry(_)
         | Behavior::TabBar(_) => false,
@@ -2701,6 +2764,7 @@ fn key_action<Msg: Clone>(
             scroll_key(env, node, key);
             Vec::new()
         }
+        Behavior::Splitter(_) => split::key(env, node, key),
         Behavior::List(_) => list::list_key(key, &modifiers)
             .map(|list_key| list_navigate(env, node, list_key))
             .unwrap_or_default(),
@@ -2708,6 +2772,7 @@ fn key_action<Msg: Clone>(
         | Behavior::Modal { .. }
         | Behavior::Inert
         | Behavior::ListEntry(_)
+        | Behavior::SplitPane(_)
         | Behavior::Canvas(_)
         | Behavior::TextInput { .. }
         | Behavior::TextArea { .. } => activation_messages(node),
@@ -2864,6 +2929,10 @@ fn route_key_repeat<Msg: Clone>(
                     Behavior::Scroll if handles_key(node, key, modifiers) => {
                         scroll_key(env, node, key)
                     }
+                    // Giữ mũi tên trên vạch của `split_pane` thì dời tiếp; tới mép thì thôi phát.
+                    Behavior::Splitter(_) if handles_key(node, key, modifiers) => {
+                        return Routed::messages(split::key(env, node, key));
+                    }
                     // Giữ ↑/↓/Home/End trên danh sách thì dời mục hoạt động tiếp (cùng hàm với lần nhấn); Enter, Space,
                     // ←/→ không lặp (không kích hoạt hay thu/mở lại).
                     Behavior::List(_) => {
@@ -2875,6 +2944,8 @@ fn route_key_repeat<Msg: Clone>(
                     }
                     Behavior::Scroll
                     | Behavior::Inert
+                    | Behavior::SplitPane(_)
+                    | Behavior::Splitter(_)
                     | Behavior::Button { .. }
                     | Behavior::Modal { .. }
                     | Behavior::Canvas(_)
@@ -2962,6 +3033,8 @@ fn ready_for_keys<Msg>(runtime: &UiRuntime, node: &InputNode<Msg>) -> bool {
         | Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
+        | Behavior::SplitPane(_)
+        | Behavior::Splitter(_)
         | Behavior::List(_)
         | Behavior::ListEntry(_)
         | Behavior::TabBar(_)
@@ -2986,6 +3059,8 @@ fn canvas_of<'a, Msg>(
         | Behavior::Button { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
+        | Behavior::SplitPane(_)
+        | Behavior::Splitter(_)
         | Behavior::List(_)
         | Behavior::ListEntry(_)
         | Behavior::TabBar(_)
@@ -3105,7 +3180,7 @@ fn deliver<Msg>(index: &InputIndex<Msg>, life: &Life, event: CanvasEvent) -> Opt
 }
 
 /// `Resized` của khung vừa vẽ còn chờ giao: `scale` là `scale_factor` của khung đó, `next` là chỉ số (thứ tự cây) của
-/// nút đầu tiên chưa xét. `UiApp` đặt giá trị này **sau khi** khung dựng lại đã được vẽ (`draw`), nên `Resized` không
+/// nút đầu tiên chưa xét. `UiApp` đặt giá trị này **sau khi** khung dựng lại hay layout lại đã được vẽ (`draw`), nên `Resized` không
 /// bao giờ tới trước hình của cỡ đó; cổng giao từng cái theo thứ tự cây.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PendingSizes {
@@ -3405,6 +3480,8 @@ pub(crate) fn text_input_of<'a, Msg>(
         | Behavior::Modal { .. }
         | Behavior::Canvas(_)
         | Behavior::Scroll
+        | Behavior::SplitPane(_)
+        | Behavior::Splitter(_)
         | Behavior::TabBar(_)
         | Behavior::List(_)
         | Behavior::ListEntry(_)
@@ -3424,6 +3501,8 @@ pub(crate) fn text_area_of<'a, Msg>(
         | Behavior::Modal { .. }
         | Behavior::Canvas(_)
         | Behavior::Scroll
+        | Behavior::SplitPane(_)
+        | Behavior::Splitter(_)
         | Behavior::TabBar(_)
         | Behavior::List(_)
         | Behavior::ListEntry(_)
@@ -3556,6 +3635,8 @@ pub(crate) fn sync_text_values<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRun
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
             | Behavior::Scroll
+            | Behavior::SplitPane(_)
+            | Behavior::Splitter(_)
             | Behavior::TabBar(_)
             | Behavior::List(_)
             | Behavior::ListEntry(_) => {}
@@ -3670,6 +3751,7 @@ mod tests {
             interactive: focusable,
             empty: false,
             scroll: None,
+            split: None,
         }
     }
 

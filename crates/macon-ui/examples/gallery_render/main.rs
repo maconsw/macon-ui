@@ -47,7 +47,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
-use macon_ui::components::{Element, TextRole, Tone};
+use macon_ui::components::{Element, SurfaceRole, TextRole, Tone};
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, PointerButton};
 use macon_ui::engine::offscreen::{OffscreenConfig, OffscreenRenderer};
@@ -61,6 +61,7 @@ use macon_ui::testing::Harness;
 use macon_ui::themes::{ColorRole, Theme};
 use macon_ui::widgets::list::{ListItem, ListSection, ListView};
 use macon_ui::widgets::modal::Modal;
+use macon_ui::widgets::split::{Pane, SplitPane};
 use macon_ui::widgets::tabs::{StatusBadge, Tab, TabBar};
 
 /// Logical size of every preview (dp).
@@ -189,6 +190,18 @@ const SCENES: &[Scene] = &[
             s.wheel("scroll", -4.0)?;
             s.drag_thumb("scroll", -10.0)
         },
+    },
+    Scene {
+        widget: "split",
+        state: "default",
+        build: split,
+        stage: |_| Ok(()),
+    },
+    Scene {
+        widget: "split",
+        state: "dragging",
+        build: split,
+        stage: |s| s.press("macon.splitter.0"),
     },
     Scene {
         widget: "modal",
@@ -348,6 +361,21 @@ fn scroll() -> El {
         .width(Length::Fixed(240.0))
         .height(Length::Fill(1.0)),
     )
+}
+
+fn split() -> El {
+    let pane = |text: &str, surface| {
+        Element::panel(vec![Element::label(text)])
+            .surface(surface)
+            .radius(0.0)
+            .padding(Insets::all(8.0))
+            .fill()
+    };
+    let panes = vec![
+        Pane::fixed(pane("Folders", SurfaceRole::SurfaceVariant), 90.0),
+        Pane::fill(pane("Files", SurfaceRole::Surface), 1.0),
+    ];
+    frame(Element::split_pane(SplitPane::row(panes, |_| ())).width(Length::Fixed(240.0)))
 }
 
 fn modal() -> El {
