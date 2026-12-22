@@ -886,3 +886,63 @@ test đọc `/proc/<pid>/stat` đúng lúc tiến trình biến mất và `read`
 Chưa kiểm ở lượt sửa này: `run.py` mới chưa chạy với cargo thật (chỉ tiến trình Python giả trong `ProcessGroup` và cargo giả của
 `EndToEnd`); `ProbeIsolation` chỉ đọc văn bản `Cargo.toml`/workflow (không gọi `cargo metadata`), nên một target trỏ tới `changes/`
 qua cách viết không có chữ `changes` (ví dụ biến môi trường hay symlink) thì test không thấy.
+
+## 15. Số đo tệp dò của PR b1–b3
+
+(Mục 14 dành cho kết quả b4 trên nhánh `feat/u-alloc-b4`.) Đây là phép đo mà mục 5 và mục 6 đòi ở commit b2 và ở cây cuối của PR, trả lời
+mục CHẶN của Codex ualloc-b123 r1. **Kết luận: b2 và b3 đạt mọi ngân sách 3.1; quy tắc 3.2 ĐẠT; O4 GIỐNG HỆT.** Không đổi ngưỡng, không bỏ
+lượt nào. Không đo ms (b5).
+
+| Nhãn | SHA | Là gì |
+|---|---|---|
+| A | `12ae7163335d63170faa72bc1e1107f6754a6a28` | `main` khi đo (engine `2518887`) |
+| B | `31770b09a407480ed68885af91dbe51b7ff107ad` | cây cuối của PR: b1–b3 đã gộp A |
+| D | `430116aa67f173e2beec91f00dd13480398d011c` | gốc của PR, trước khi gộp `main` (engine `b77f1d0`) |
+| E | `bbcd59201c67530ac0a8457558521f67036ccb8c` | commit b2 (`Painter` ghi thẳng, còn ngăn xếp cũ) |
+
+So B với A cho b3, E với D cho b2: mỗi cặp dùng cùng một engine. Mọi nhãn không có patch.
+
+**Cách chạy.** home1 qua `remote-check.sh` với khoá độc quyền, 2026-12-22 từ 09:01 UTC. Kit không đổi so với `main`, băm
+`a28c2aef4306545e38f137a2466d9c14baa250795cfc8ff8b23187f1b25553c9`. Cấu hình đăng ký: `taskset -c 5`, `--cap-lints=warn`, không biến môi
+trường glibc. Log đếm: 11 cảnh, ba tiến trình mỗi bản, đủ 136/136 lần chạy. Log O4 (`mode=dump`): đủ 48/48. Mọi lần chạy thoát 0, cả hai
+log `reason=done`. Tệp dò chỉ được chép vào bản sao tạm (ngoại lệ `unsafe` ở 3.1).
+
+`Flat paint`, N = 10.000; ba tiến trình cho cùng trung vị ở mọi ô:
+
+| Khoá | A | B (b3) | Ngưỡng b3 | D | E (b2) | Ngưỡng b2 |
+|---|---:|---:|---|---:|---:|---|
+| `alloc` | 10.003 | 10.001 | ≤ T + 2 = 10.001 | 10.003 | 10.001 | ≤ T + 2 = 10.001 |
+| `realloc` | 38 | 12 | ≤ ⌈log₂ L⌉ + 2 = 16 | 38 | 25 | ≤ 38 − 13 = 25 |
+| `peak` (B) | 3.764.089 | 1.929.049 (0,512 ×) | ≤ 0,6 × A | 3.764.089 | 2.191.033 (0,582 ×) | ≤ 0,6 × D |
+| `minflt` | 791 | 0 | ≤ 0,6 × A | 791 | 0 | ≤ 0,6 × D |
+
+- Mười cảnh còn lại: `alloc` và `peak` không lớn hơn bản gốc ở cả hai cặp. `minflt` đạt ngưỡng 1,05 × ở mọi cảnh, cả hai cặp.
+- O4: B so A và E so D đều lệch 0 khung ở 11 cảnh × 100 khung.
+- `size_of::<DisplayList>()` là 56 B ở A, B và 40 B ở D, E, do engine mới. Các kiểu khác không đổi.
+- `minflt` = 0 vẫn là hiệu ứng ngưỡng trim của glibc (11.5): đúng cho N và cấu hình đã đo, không phải cam kết cho mọi ứng dụng.
+
+**Bằng chứng** (`changes/U-ALLOC/b3/`, đường dẫn thư mục nhà đã ẩn bằng `anonymize.py`):
+
+| Tệp | Nội dung | sha256 |
+|---|---|---|
+| `b3-logs.tar.gz` | `work/b3-count.log`, `work/b3-dump.log`, `work/trees-probe.json` | `610d77d6fcb7ba2254ac3642e44098d81b054305d19908622f80bc78a2951787` |
+| `b3-console.txt` | stdout và stderr của phiên | `0228092fec7c77e04e4f3dd4cc27b18215a7e5d568d3e2e6599a978094ae3cec` |
+| `check.txt` | đầu ra đầy đủ của `table`, `budget`, `verdict`, `gate`, `o4` | – |
+| `session.txt` | script của phiên (đuôi `.txt` để không đổi băm kit) | – |
+
+Kiểm lại: giải nén tar vào thư mục mới rồi chạy, với `REG` là
+`--kit a28c2aef… --sha A=… --sha B=… --sha D=… --sha E=… --patch A=- --patch B=- --patch D=- --patch E=- --const A=4 --const B=2 --const D=4 --const E=2`
+(SHA đầy đủ ở bảng trên):
+
+```
+probe.py budget  work/b3-count.log --a A --b B --stage b3 REG
+probe.py verdict work/b3-count.log --a A --b B REG
+probe.py o4      work/b3-dump.log  --a A --b B REG
+probe.py budget  work/b3-count.log --a D --b E --stage b2 REG
+probe.py verdict work/b3-count.log --a D --b E REG
+probe.py o4      work/b3-dump.log  --a D --b E REG
+```
+
+Sau khi b4 thêm `mutate.py` vào kit thì băm kit đổi; khi đó kiểm bằng kit lấy từ `git archive 31770b0 changes/U-ALLOC`.
+
+Chưa làm trong PR này: `mutate.py` và kết quả M1–M18 (b4, PR riêng theo mục 6), đo ms (b5).

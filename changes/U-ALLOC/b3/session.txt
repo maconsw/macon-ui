@@ -1,0 +1,18 @@
+#!/bin/bash
+# A = main, B = cay cuoi cua PR #63, D = goc cua PR, E = commit b2.
+set -euo pipefail
+run=$(pwd -P); kit=$run/kit; work=$run/work
+mkdir "$work"
+finish() {
+    code=$?
+    echo "== dong: $(cut -d' ' -f1-3 /proc/loadavg) ma $code"
+    rm -rf "$work/target"
+    echo "@@TAR"; tar -C "$run" -czf - --exclude=work/trees --exclude=work/target work | base64 -w 120; echo "@@TAREND"
+}
+trap finish EXIT
+echo "== mo: $(date -u +%FT%TZ) tai $(cut -d' ' -f1-3 /proc/loadavg); nproc $(nproc)"
+ps -eo pcpu,etime,comm --sort=-pcpu | sed -n 1,6p
+echo "== kit $(python3 "$kit/run.py" kit-hash)"
+bash "$kit/probe.sh" prepare "$work" --tree A="$run/trees/main.tar" --tree B="$run/trees/head.tar" --tree D="$run/trees/base.tar" --tree E="$run/trees/b2.tar"
+bash "$kit/probe.sh" run "$work" b3-count.log --procs 3
+bash "$kit/probe.sh" run "$work" b3-dump.log --procs 1 --mode dump
