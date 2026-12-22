@@ -4627,6 +4627,13 @@
           "doc": "Vẽ cây phần tử đã có layout thành [`DisplayList`] của engine (U4: Panel, Label, Button).",
           "path": "src/paint.rs",
           "tests": 2
+        },
+        {
+          "class": "test-only",
+          "declared": true,
+          "doc": "Oracle của U-ALLOC (`changes/U-ALLOC.md` mục 4, 5); chỉ biên dịch khi test.",
+          "path": "src/paint/alloc_oracle.rs",
+          "tests": 10
         }
       ],
       "methods": [
@@ -4711,7 +4718,7 @@
             "tests": 17
           }
         ],
-        "unit": 2
+        "unit": 12
       },
       "used_by": [
         "app"
@@ -4723,7 +4730,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 144,
+          "line": 262,
           "name": "NodeCtx",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4731,7 +4738,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 157,
+          "line": 275,
           "name": "PaintEnv",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4739,7 +4746,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 166,
+          "line": 285,
           "name": "Painter",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4763,6 +4770,14 @@
         {
           "class": "test-only",
           "kind": "type",
+          "line": 67,
+          "name": "Trace",
+          "path": "src/painter.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "test-only",
+          "kind": "type",
           "line": 62,
           "name": "TracedCommand",
           "path": "src/painter.rs",
@@ -4771,7 +4786,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 126,
+          "line": 244,
           "name": "corner_radius",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4779,7 +4794,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 87,
+          "line": 205,
           "name": "focus_ring_box",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4787,7 +4802,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 77,
+          "line": 195,
           "name": "focus_ring_width",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4795,7 +4810,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 100,
+          "line": 218,
           "name": "has_area",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4803,7 +4818,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 121,
+          "line": 239,
           "name": "non_negative",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4811,7 +4826,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 113,
+          "line": 231,
           "name": "overlaps",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4819,7 +4834,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 134,
+          "line": 252,
           "name": "scale_alpha",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
@@ -4827,8 +4842,16 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 72,
+          "line": 190,
           "name": "visible",
+          "path": "src/painter.rs",
+          "vis": "pub(crate)"
+        },
+        {
+          "class": "test-only",
+          "kind": "mod",
+          "line": 79,
+          "name": "counts",
           "path": "src/painter.rs",
           "vis": "pub(crate)"
         }
@@ -4847,114 +4870,114 @@
           "declared": true,
           "doc": "Primitive vẽ dùng chung: bộ gom lệnh [`Painter`], ngữ cảnh của một nút [`NodeCtx`], lỗi [`PaintError`] và các hàm tiện ích (điều kiện thấy được, hộp vòng focus, bo góc, alpha). Mọi hàm vẽ của `widgets` nhận `Painter`; thứ tự vẽ, clip phẳng và lượt duyệt cây ở [`paint`](crate::paint).",
           "path": "src/painter.rs",
-          "tests": 0
+          "tests": 6
         }
       ],
       "methods": [
         {
           "class": "production",
           "impl": "inherent",
-          "line": 180,
+          "line": 307,
           "methods": [
             {
               "class": "production",
-              "line": 181,
+              "line": 308,
               "name": "new",
               "vis": "pub(crate)"
             },
             {
               "class": "test-only",
-              "line": 196,
+              "line": 329,
               "name": "traced",
               "vis": "pub(crate)"
             },
             {
               "class": "test-only",
-              "line": 206,
+              "line": 341,
               "name": "set_owner",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 211,
+              "line": 346,
               "name": "set_owner",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 214,
+              "line": 349,
               "name": "set_clip",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 219,
+              "line": 354,
               "name": "snap",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 224,
+              "line": 359,
               "name": "rect",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 229,
+              "line": 364,
               "name": "text",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 235,
+              "line": 370,
               "name": "clip_group",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 253,
+              "line": 429,
               "name": "surface_color",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 271,
+              "line": 447,
               "name": "border_of",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 281,
+              "line": 457,
               "name": "text_color",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 287,
+              "line": 463,
               "name": "backdrop_over",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 293,
+              "line": 469,
               "name": "text_color_over",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 303,
+              "line": 479,
               "name": "on_color_over",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 315,
+              "line": 491,
               "name": "fade",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 323,
+              "line": 499,
               "name": "finish",
               "vis": "pub(crate)"
             }
@@ -4994,7 +5017,7 @@
       "root": "src/painter.rs",
       "tests": {
         "integration": [],
-        "unit": 0
+        "unit": 6
       },
       "used_by": [
         "dispatch",
@@ -8006,44 +8029,50 @@
               "vis": "pub(crate)"
             },
             {
+              "class": "test-only",
+              "line": 468,
+              "name": "ids",
+              "vis": "pub(crate)"
+            },
+            {
               "class": "production",
-              "line": 483,
+              "line": 489,
               "name": "size_event",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 497,
+              "line": 503,
               "name": "size_delivered",
               "vis": "pub(crate)"
             },
             {
               "class": "test-only",
-              "line": 511,
+              "line": 517,
               "name": "ime_reported",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 523,
+              "line": 529,
               "name": "ime_changed",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 528,
+              "line": 534,
               "name": "ime_delivered",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 534,
+              "line": 540,
               "name": "forget_host_ime",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 542,
+              "line": 548,
               "name": "ime_forget",
               "vis": "pub(crate)"
             }
@@ -9667,7 +9696,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 451,
+  "src_tests": 467,
   "unmatched_integration_tests": [
     {
       "file": "tests/engine_contract.rs",

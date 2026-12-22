@@ -203,13 +203,13 @@ pub(crate) fn paint_traced<Msg>(
     runtime: &UiRuntime,
     input: &PaintInput<'_>,
 ) -> Result<(DisplayList, Vec<TracedCommand>), PaintError> {
-    let painter = Painter::traced(input.theme, input.scale_factor);
-    let (mut painter, _) = paint_into(root, layout, runtime, input, painter)?;
-    let trace = painter.trace.take().unwrap_or_default();
-    painter.finish().map(|list| (list, trace))
+    let (painter, trace) = Painter::traced(input.theme, input.scale_factor);
+    let (painter, _) = paint_into(root, layout, runtime, input, painter)?;
+    painter.finish().map(|list| (list, trace.take()))
 }
 
-/// Thân của [`paint_frames`]: phát lệnh vẽ của cả cây vào `painter` (chưa gom clip) và trả lại nó.
+/// Thân của [`paint_frames`]: phát lệnh vẽ của cả cây vào `painter` và trả lại nó (nhóm clip cuối có
+/// thể còn mở: [`Painter::finish`] đóng).
 fn paint_into<'p, Msg>(
     root: &Element<Msg>,
     layout: &LayoutTree,
@@ -233,30 +233,41 @@ fn paint_into<'p, Msg>(
 
     // Vòng focus và nút sở hữu nó (chủ của lệnh vẽ, chỉ test đọc).
     let mut ring: Option<(usize, FocusRing)> = None;
-    // Duyệt trước bằng ngăn xếp tường minh, mang theo nền gần nhất có vẽ. Thanh cuộn của một `ScrollView` là
-    // bước riêng đẩy vào ngăn xếp TRƯỚC các con của nó, nên được lấy ra sau mọi hậu duệ (vẽ đè lên nội dung).
-    let mut stack: Vec<Step<'_, Msg>> = vec![Step::Node(root, SurfaceRole::Background)];
+    // Duyệt trước theo độ sâu bằng ngăn xếp tầng (dài bằng độ sâu cây): mỗi tầng giữ các con còn chờ của một nút, nền gần
+    // nhất có vẽ của chúng và thanh cuộn của nút đó. Thanh cuộn của một `ScrollView` vẽ khi tầng của nó hết con, tức sau
+    // mọi hậu duệ (vẽ đè lên nội dung).
+    let mut stack: Vec<Level<'_, Msg>> = Vec::new();
+    stack.push(Level {
+        children: std::slice::from_ref(root).iter(),
+        backdrop: SurfaceRole::Background,
+        scrollbar: None,
+    });
+    #[cfg(test)]
+    let mut cap = 0;
+    #[cfg(test)]
+    crate::painter::counts::stack(&stack, &mut cap);
     let mut index = 0usize;
-    while let Some(step) = stack.pop() {
-        let (element, backdrop) = match step {
-            Step::Node(element, backdrop) => (element, backdrop),
-            Step::Scrollbar {
+    while let Some(level) = stack.last_mut() {
+        let backdrop = level.backdrop;
+        let Some(element) = level.children.next() else {
+            if let Some(Scrollbar {
                 node,
                 pressed,
                 disabled,
-            } => {
+            }) = stack.pop().and_then(|level| level.scrollbar)
+            {
                 painter.set_owner(node, PaintPart::Scrollbar);
                 if let Some(node) = nodes.get(node) {
                     painter.set_clip(node.clip);
                     scroll::paint_scrollbar(&mut painter, node, pressed, disabled);
                 }
-                continue;
             }
+            continue;
         };
         let i = index;
         index += 1;
         let mut child_backdrop = backdrop;
-        let mut scrollbar: Option<Step<'_, Msg>> = None;
+        let mut scrollbar: Option<Scrollbar> = None;
         if let Some(node) = nodes.get(i)
             && node.tag == element.tag()
             && visible(node)
@@ -342,7 +353,7 @@ fn paint_into<'p, Msg>(
                 child_backdrop = surface;
             }
             if node.scroll.is_some_and(|scroll| scroll.thumb.is_some()) {
-                scrollbar = Some(Step::Scrollbar {
+                scrollbar = Some(Scrollbar {
                     node: i,
                     pressed: ctx.pressed,
                     disabled: ctx.style.disabled,
@@ -361,9 +372,14 @@ fn paint_into<'p, Msg>(
                 }
             }
         }
-        stack.extend(scrollbar);
-        for child in element.children().iter().rev() {
-            stack.push(Step::Node(child, child_backdrop));
+        if !element.children().is_empty() || scrollbar.is_some() {
+            stack.push(Level {
+                children: element.children().iter(),
+                backdrop: child_backdrop,
+                scrollbar,
+            });
+            #[cfg(test)]
+            crate::painter::counts::stack(&stack, &mut cap);
         }
     }
 
@@ -379,16 +395,19 @@ fn paint_into<'p, Msg>(
     Ok((painter, frames))
 }
 
-/// Một bước của duyệt trước trong [`paint`].
-enum Step<'e, Msg> {
-    /// Vẽ một phần tử (và đẩy con của nó) trên nền gần nhất `SurfaceRole`.
-    Node(&'e Element<Msg>, SurfaceRole),
-    /// Vẽ thanh cuộn của nút layout `node`, sau mọi hậu duệ của nó.
-    Scrollbar {
-        node: usize,
-        pressed: bool,
-        disabled: bool,
-    },
+/// Một tầng của duyệt trong [`paint`]: các con còn chờ của một nút, vẽ trên nền gần nhất `backdrop`, rồi thanh cuộn của nút
+/// đó (nếu có) khi tầng hết con.
+struct Level<'e, Msg> {
+    children: std::slice::Iter<'e, Element<Msg>>,
+    backdrop: SurfaceRole,
+    scrollbar: Option<Scrollbar>,
+}
+
+/// Thanh cuộn của nút layout `node`, vẽ sau mọi hậu duệ của nó.
+struct Scrollbar {
+    node: usize,
+    pressed: bool,
+    disabled: bool,
 }
 
 /// Vòng focus đã dựng, chờ vẽ sau cùng.
@@ -467,6 +486,9 @@ fn list_ring(
         clip,
     })
 }
+
+#[cfg(test)]
+mod alloc_oracle;
 
 #[cfg(test)]
 mod tests {

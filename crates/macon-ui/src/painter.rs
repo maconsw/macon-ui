@@ -61,10 +61,128 @@ pub(crate) enum PaintPart {
 #[cfg(test)]
 pub(crate) type TracedCommand = (usize, PaintPart, Option<Rect>, Primitive);
 
+/// Vết vẽ của một painter dựng bằng [`Painter::traced`]. Người gọi giữ một bản nên đọc được cả khi duyệt lỗi giữa chừng
+/// (painter đã mất theo lỗi).
+#[cfg(test)]
+pub(crate) type Trace = std::rc::Rc<std::cell::RefCell<Vec<TracedCommand>>>;
+
 #[cfg(test)]
 thread_local! {
     /// Test: số lệnh đã ghi vào vết vẽ trên luồng này (chỉ painter của `paint::paint_traced` ghi).
     pub(crate) static TRACED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Test: bộ đếm việc của đường vẽ (`changes/U-ALLOC.md` 3.1 (1)) trên luồng này, tăng ngay tại chỗ làm việc và không
+/// cấp phát: mọi trạng thái đếm ([`counts::PaintCounts`], [`counts::HeapMark`]) là `Copy`, nên không giữ được `Vec` hay
+/// `String` (thêm một trường như thế thì không biên dịch được). Test đọc bằng [`counts::take`] (đọc rồi đặt lại) ngay trước và sau một lần vẽ.
+#[cfg(test)]
+pub(crate) mod counts {
+    use std::cell::Cell;
+
+    use super::{DisplayList, Primitive};
+
+    /// Số đếm của các lần vẽ kể từ lần `take` trước.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    pub(crate) struct PaintCounts {
+        /// Lần một lệnh được chuyển vào một bộ chứa bên trong `Painter`.
+        pub(crate) moved: usize,
+        /// Lần `finish` trả danh sách có [`HeapMark`] khác dấu của các lệnh đã nhận: một chuỗi chữ hay nội dung nhóm bị
+        /// chép, mất hoặc thừa. KHÔNG phải số lần `Primitive::clone` (xem giới hạn ở [`HeapMark`]).
+        pub(crate) heap_changed: usize,
+        /// Bộ chứa lệnh do `Painter` tạo.
+        pub(crate) buffers: usize,
+        /// Độ dài lớn nhất của ngăn xếp duyệt của `paint_into`.
+        pub(crate) stack_max: usize,
+        /// Lần dung lượng của ngăn xếp duyệt đổi sau một lần đẩy.
+        pub(crate) stack_growths: usize,
+    }
+
+    thread_local! {
+        static PAINT_COUNTS: Cell<PaintCounts> = const {
+            Cell::new(PaintCounts { moved: 0, heap_changed: 0, buffers: 0, stack_max: 0, stack_growths: 0 })
+        };
+    }
+
+    pub(crate) fn bump(f: impl FnOnce(&mut PaintCounts)) {
+        PAINT_COUNTS.with(|cell| {
+            let mut counts = cell.get();
+            f(&mut counts);
+            cell.set(counts);
+        });
+    }
+
+    /// Số đếm kể từ lần gọi trước, rồi đặt lại về 0.
+    pub(crate) fn take() -> PaintCounts {
+        PAINT_COUNTS.with(Cell::take)
+    }
+
+    /// Ghi độ dài và dung lượng của ngăn xếp duyệt ngay sau một lần đẩy (`cap`: dung lượng thấy lần trước).
+    pub(crate) fn stack<T>(stack: &Vec<T>, cap: &mut usize) {
+        bump(|c| {
+            c.stack_max = c.stack_max.max(stack.len());
+            c.stack_growths += usize::from(stack.capacity() != *cap);
+        });
+        *cap = stack.capacity();
+    }
+
+    /// Dấu của tập địa chỉ heap mà các lệnh sở hữu riêng: chuỗi chữ khác rỗng, nội dung nhóm clip và viewport (đệ quy).
+    /// Chuyển một lệnh giữ nguyên địa chỉ, chép thì cấp phát địa chỉ khác. Dấu là số địa chỉ cùng tổng của chúng đã trộn
+    /// bit, không phụ thuộc thứ tự.
+    ///
+    /// Không thấy: bản chép của lệnh không sở hữu vùng nhớ nào kể trên (`Rect`, chữ rỗng, phần nằm sau `Arc`), và bản
+    /// chép tạm bị bỏ trong khi bản gốc vẫn được chuyển. Trường hợp sau chỉ tệp dò cấp phát thấy (3.1 (2)).
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    pub(crate) struct HeapMark {
+        blocks: usize,
+        sum: u64,
+    }
+
+    impl HeapMark {
+        /// Cộng mọi địa chỉ mà `primitive` sở hữu.
+        pub(crate) fn add(&mut self, primitive: &Primitive) {
+            match primitive {
+                Primitive::Text(t) if t.text.capacity() > 0 => {
+                    self.block(t.text.as_ptr().addr());
+                }
+                Primitive::Clip(group) => {
+                    self.content(group.content());
+                    self.list(group.content());
+                }
+                Primitive::Viewport(viewport) => {
+                    self.content(&viewport.content);
+                    self.list(&viewport.content);
+                }
+                _ => {}
+            }
+        }
+
+        /// Cộng địa chỉ (trong `Box`) của nội dung một nhóm, không cộng các lệnh bên trong.
+        pub(crate) fn content(&mut self, content: &DisplayList) {
+            self.block(std::ptr::from_ref(content).addr());
+        }
+
+        fn list(&mut self, list: &DisplayList) {
+            for primitive in list.iter() {
+                self.add(primitive);
+            }
+        }
+
+        fn block(&mut self, addr: usize) {
+            // Trộn bit (SplitMix64) để hai tập địa chỉ khác nhau khó có cùng tổng.
+            let mut z = (addr as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            self.blocks += 1;
+            self.sum = self.sum.wrapping_add(z ^ (z >> 31));
+        }
+    }
+
+    /// Cộng 1 vào `heap_changed` nếu `out` không mang đúng dấu `received`.
+    pub(crate) fn check_heap(received: HeapMark, out: &DisplayList) {
+        let mut returned = HeapMark::default();
+        returned.list(out);
+        bump(|c| c.heap_changed += usize::from(returned != received));
+    }
 }
 
 /// Widget này có thể phát primitive: rect có diện tích và không bị clip hết (cũng là điều kiện để `UiApp` đo chữ của một
@@ -162,42 +280,59 @@ pub(crate) struct PaintEnv<'a> {
     pub(crate) text_generation: u64,
 }
 
-/// Bộ gom lệnh vẽ, chia thành đoạn theo vùng clip (xem phần "Clip phẳng" ở đầu module `paint`).
+/// Bộ gom lệnh vẽ, ghi thẳng vào danh sách đích: lệnh liên tiếp cùng vùng clip thành một nhóm (xem phần "Clip phẳng" ở
+/// đầu module `paint`).
 pub(crate) struct Painter<'a> {
     pub(crate) theme: &'a Theme,
     pub(crate) scale: f32,
     clip: Option<Rect>,
-    segments: Vec<(Option<Rect>, Vec<Primitive>)>,
+    /// Danh sách đích (cấp trên cùng).
+    out: DisplayList,
+    /// Nhóm đang mở: vùng clip (`Some`, có diện tích) của lệnh đầu và nội dung.
+    run: Option<(Rect, DisplayList)>,
+    /// Lỗi dựng nhóm clip đầu tiên, trả ở `finish`.
+    deferred: Option<PaintError>,
     /// Test: nút đang phát lệnh (chỉ số layout) cùng phần của nó.
     #[cfg(test)]
     owner: (usize, PaintPart),
     /// Test: mọi lệnh đã phát kèm chủ và clip, chỉ khi painter dựng bằng [`Painter::traced`] (`paint::paint_traced`).
     /// `None` ở mọi painter khác (`paint_frames`, kể cả trong test): không ghi, không clone lệnh nào.
     #[cfg(test)]
-    pub(crate) trace: Option<Vec<TracedCommand>>,
+    trace: Option<Trace>,
+    /// Test: dấu heap của các lệnh đã nhận mà không bị bỏ, cùng nội dung các nhóm đã dựng (bộ đếm `heap_changed`).
+    #[cfg(test)]
+    heap: counts::HeapMark,
 }
 
 impl<'a> Painter<'a> {
     pub(crate) fn new(theme: &'a Theme, scale: f32) -> Self {
+        #[cfg(test)]
+        counts::bump(|c| c.buffers += 1);
         Self {
             theme,
             scale,
             clip: None,
-            segments: Vec::new(),
+            out: DisplayList::new(),
+            run: None,
+            deferred: None,
             #[cfg(test)]
             owner: (0, PaintPart::Body),
             #[cfg(test)]
             trace: None,
+            #[cfg(test)]
+            heap: counts::HeapMark::default(),
         }
     }
 
-    /// Test: như [`Painter::new`], kèm ghi vết vẽ (`paint::paint_traced`).
+    /// Test: như [`Painter::new`], kèm ghi vết vẽ (`paint::paint_traced`) vào [`Trace`] trả cùng painter.
     #[cfg(test)]
-    pub(crate) fn traced(theme: &'a Theme, scale: f32) -> Self {
-        Self {
-            trace: Some(Vec::new()),
+    pub(crate) fn traced(theme: &'a Theme, scale: f32) -> (Self, Trace) {
+        let trace = Trace::default();
+        let painter = Self {
+            trace: Some(Trace::clone(&trace)),
             ..Self::new(theme, scale)
-        }
+        };
+        (painter, trace)
     }
 
     /// Nút (chỉ số layout) và phần của nó sở hữu các lệnh phát sau đây: chỉ test ghi lại (`paint_traced`); ngoài test
@@ -239,13 +374,54 @@ impl<'a> Painter<'a> {
 
     fn push(&mut self, primitive: Primitive) {
         #[cfg(test)]
-        if let Some(trace) = &mut self.trace {
-            trace.push((self.owner.0, self.owner.1, self.clip, primitive.clone()));
+        if let Some(trace) = &self.trace {
+            let command = (self.owner.0, self.owner.1, self.clip, primitive.clone());
+            trace.borrow_mut().push(command);
             TRACED.with(|n| n.set(n.get() + 1));
         }
-        match self.segments.last_mut() {
-            Some((clip, primitives)) if *clip == self.clip => primitives.push(primitive),
-            _ => self.segments.push((self.clip, vec![primitive])),
+        if self
+            .run
+            .as_ref()
+            .is_some_and(|(clip, _)| Some(*clip) != self.clip)
+        {
+            self.close_run();
+        }
+        let target = match self.clip {
+            None => &mut self.out,
+            Some(clip) if clip.size.width > 0.0 && clip.size.height > 0.0 => {
+                &mut self
+                    .run
+                    .get_or_insert_with(|| {
+                        #[cfg(test)]
+                        counts::bump(|c| c.buffers += 1);
+                        (clip, DisplayList::new())
+                    })
+                    .1
+            }
+            Some(_) => return, // vùng clip rỗng: mọi thứ trong đó vô hình
+        };
+        #[cfg(test)]
+        self.heap.add(&primitive);
+        target.push(primitive);
+        #[cfg(test)]
+        counts::bump(|c| c.moved += 1);
+    }
+
+    /// Đóng nhóm đang mở: dựng nhóm clip vào danh sách đích; lỗi đầu tiên được giữ tới `finish`.
+    fn close_run(&mut self) {
+        let Some((clip, content)) = self.run.take() else {
+            return;
+        };
+        match ClipGroup::new(ClipShape::Rect(clip), content) {
+            Ok(group) => {
+                #[cfg(test)]
+                self.heap.content(group.content());
+                self.out.push_clip(group);
+            }
+            Err(e) => {
+                self.deferred
+                    .get_or_insert_with(|| PaintError::Clip(e.to_string()));
+            }
         }
     }
 
@@ -320,26 +496,145 @@ impl<'a> Painter<'a> {
         }
     }
 
-    pub(crate) fn finish(self) -> Result<DisplayList, PaintError> {
-        let mut out = DisplayList::new();
-        for (clip, primitives) in self.segments {
-            let Some(clip) = clip else {
-                for primitive in primitives {
-                    out.push(primitive);
-                }
-                continue;
-            };
-            if !(clip.size.width > 0.0 && clip.size.height > 0.0) {
-                continue; // vùng clip rỗng: mọi thứ trong đó vô hình
-            }
-            let mut content = DisplayList::new();
-            for primitive in primitives {
-                content.push(primitive);
-            }
-            let group = ClipGroup::new(ClipShape::Rect(clip), content)
-                .map_err(|e| PaintError::Clip(e.to_string()))?;
-            out.push_clip(group);
+    pub(crate) fn finish(mut self) -> Result<DisplayList, PaintError> {
+        self.close_run();
+        if let Some(error) = self.deferred {
+            return Err(error);
         }
-        Ok(out)
+        #[cfg(test)]
+        counts::check_heap(self.heap, &self.out);
+        Ok(self.out)
+    }
+}
+
+#[cfg(test)]
+mod allocation_group_tests {
+    use super::*;
+
+    fn rect(x: f32, width: f32) -> Rect {
+        Rect::new(Point::new(x, 0.0), Size::new(width, 10.0))
+    }
+
+    fn command() -> RectPrimitive {
+        RectPrimitive::new(rect(0.0, 1.0), Color::new(1.0, 0.0, 0.0, 1.0))
+    }
+
+    #[test]
+    fn clip_runs_preserve_order_and_close_at_finish() {
+        let theme = Theme::light();
+        let mut painter = Painter::new(&theme, 1.0);
+        let a = rect(0.0, 10.0);
+        let b = rect(1.0, 10.0);
+        for clip in [Some(a), Some(b), Some(a)] {
+            painter.set_clip(clip);
+            painter.rect(command());
+        }
+        let actual = painter.finish().expect("nhóm clip hợp lệ");
+        let mut expected = DisplayList::new();
+        for clip in [a, b, a] {
+            let mut content = DisplayList::new();
+            content.push(Primitive::Rect(command()));
+            expected.push_clip(ClipGroup::new(ClipShape::Rect(clip), content).unwrap());
+        }
+        assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+    }
+
+    #[test]
+    fn equal_signed_zero_clips_share_first_group() {
+        let theme = Theme::light();
+        let mut painter = Painter::new(&theme, 1.0);
+        let first = rect(0.0, 10.0);
+        painter.set_clip(Some(first));
+        painter.rect(command());
+        painter.set_clip(Some(rect(-0.0, 10.0)));
+        painter.rect(command());
+        let actual = painter.finish().expect("nhóm clip hợp lệ");
+        let mut content = DisplayList::new();
+        content.push(Primitive::Rect(command()));
+        content.push(Primitive::Rect(command()));
+        let mut expected = DisplayList::new();
+        expected.push_clip(ClipGroup::new(ClipShape::Rect(first), content).unwrap());
+        assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+    }
+
+    fn group(clip: Rect, commands: usize) -> Primitive {
+        let mut content = DisplayList::new();
+        for _ in 0..commands {
+            content.push(Primitive::Rect(command()));
+        }
+        Primitive::Clip(ClipGroup::new(ClipShape::Rect(clip), content).unwrap())
+    }
+
+    fn painted(clips: &[Option<Rect>]) -> Result<DisplayList, PaintError> {
+        let theme = Theme::light();
+        let mut painter = Painter::new(&theme, 1.0);
+        for &clip in clips {
+            painter.set_clip(clip);
+            painter.rect(command());
+        }
+        painter.finish()
+    }
+
+    #[test]
+    fn commands_without_clip_stay_at_the_top_level() {
+        let a = rect(0.0, 10.0);
+        let actual = painted(&[None, None, Some(a), None]).unwrap();
+        let expected: Vec<Primitive> = vec![
+            Primitive::Rect(command()),
+            Primitive::Rect(command()),
+            group(a, 1),
+            Primitive::Rect(command()),
+        ];
+        assert_eq!(actual.iter().cloned().collect::<Vec<_>>(), expected);
+    }
+
+    /// Clip không diện tích (rộng 0, âm, kích thước NaN) bỏ lệnh của nó; gốc NaN hay vô hạn có diện tích nên dựng nhóm
+    /// và lỗi.
+    #[test]
+    fn clips_without_area_drop_and_non_finite_origins_fail() {
+        let a = rect(0.0, 10.0);
+        for width in [0.0, -1.0, f32::NAN] {
+            let actual = painted(&[Some(a), Some(rect(0.0, width)), Some(a)]).unwrap();
+            // Lệnh bị bỏ vẫn đóng nhóm đang mở (clip khác): hai nhóm `a`.
+            let expected = [group(a, 1), group(a, 1)];
+            assert_eq!(actual.iter().cloned().collect::<Vec<_>>(), expected);
+        }
+        for x in [f32::NAN, f32::INFINITY] {
+            let err = painted(&[Some(a), Some(rect(x, 10.0))]).unwrap_err();
+            assert!(matches!(err, PaintError::Clip(_)), "{err:?}");
+        }
+    }
+
+    #[test]
+    fn a_canvas_group_closes_the_open_run() {
+        let theme = Theme::light();
+        let mut painter = Painter::new(&theme, 1.0);
+        let a = rect(0.0, 10.0);
+        let canvas = group(rect(2.0, 3.0), 1);
+        painter.set_clip(Some(a));
+        painter.rect(command());
+        let Primitive::Clip(inner) = canvas.clone() else {
+            unreachable!()
+        };
+        painter.clip_group(inner);
+        painter.set_clip(Some(a));
+        painter.rect(command());
+        let actual = painter.finish().unwrap();
+        let expected = [group(a, 1), canvas, group(a, 1)];
+        assert_eq!(actual.iter().cloned().collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn the_first_failing_group_wins() {
+        let a = rect(0.0, 10.0);
+        let first = painted(&[Some(rect(f32::NAN, 10.0))]).unwrap_err();
+        let second = painted(&[Some(rect(f32::INFINITY, 10.0))]).unwrap_err();
+        assert_ne!(first, second, "hai lỗi phân biệt được");
+        let both = [
+            Some(rect(f32::NAN, 10.0)),
+            Some(a),
+            Some(rect(f32::INFINITY, 10.0)),
+        ];
+        assert_eq!(painted(&both).unwrap_err(), first);
     }
 }

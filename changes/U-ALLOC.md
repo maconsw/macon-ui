@@ -228,7 +228,7 @@ Mọi dòng thêm vào `painter.rs`/`paint.rs` nằm dưới `#[cfg(test)]`.
 | Khoá | Đếm gì | `main` (suy ra từ mã), `Flat` N = 1.000 | Xanh từ |
 |---|---|---|---|
 | `moved` | lần một `Primitive` được chuyển vào một `Vec`/`DisplayList` bên trong `Painter` (`push` vào đoạn; `out.push`, `content.push` ở `finish`) | ≈ 2 × 1.499 | b2: bằng đúng số lệnh lá sau làm phẳng một tầng (hàm của O2) |
-| `cloned` | lần `Primitive::clone` trong `Painter` ngoài nhánh vết | 0 | b1 (chốt chống hồi quy) |
+| `heap_changed` (tới ui63-fix1: `cloned`) | lần `finish` trả danh sách có dấu địa chỉ heap (chuỗi chữ khác rỗng, nội dung nhóm clip và viewport) khác dấu của các lệnh đã nhận. **Không** phải số lần `Primitive::clone`: giới hạn ở mục 16 | 0 | b1 (chốt chống hồi quy) |
 | `buffers` | bộ chứa lệnh do `Painter` tạo (`segments`, `Vec` của mỗi đoạn, `out`, `content` của mỗi nhóm) | 3 (1 + 1 + 1) | b2: bằng 1 + số nhóm clip do painter dựng trong danh sách |
 | `stack_max` | độ dài lớn nhất của ngăn xếp duyệt | 999 | b3: ≤ độ sâu cây + 1 |
 | `stack_growths` | lần `capacity()` của ngăn xếp duyệt đổi (so trước/sau mỗi lần đẩy) | ≈ 9 | b3: ≤ ⌈log₂(độ sâu + 1)⌉ + 1 |
@@ -349,7 +349,7 @@ WP-PATH b9 cần bốn vòng Codex vì parser nhận log thiếu dữ liệu và
    mỗi nhánh kết luận); parser phải cho cùng kết luận ở mọi bộ.
 4. **Đột biến hoá trường**: ≥ 2.000 biến đổi tự động của log hợp lệ (xoá dòng, nhân đôi, đổi nhãn, đổi đơn vị, đổi SHA, chèn NaN, đảo thứ
    tự, cắt cụt). Định luật: parser **từ chối** hoặc kết luận **không bao giờ tốt lên** so với log gốc.
-5. Script không có lệnh xoá đệ quy; bản sao `git archive` vào thư mục mới tạo bằng `mktemp -d`; từ chối symlink trong archive.
+5. Script không có lệnh xoá đệ quy (sai khác đã xảy ra ở phiên b3: mục 16); bản sao `git archive` vào thư mục mới tạo bằng `mktemp -d`; từ chối symlink trong archive.
 6. **Kế hoạch và đủ tập đã đăng ký** (thêm ở ualloc-b0-fix1, mục 12; không đổi ngưỡng nào): log tệp dò ghi `@plan labels=..
    scenes=.. procs=.. probe_order=v1` trước lần chạy đầu và `@stop runs=.. reason=done|load|error`; parser ép từng lần chạy đúng thứ
    tự của kế hoạch và chỉ đọc log `reason=done` đủ lần chạy. Lệnh kết luận (`gate`, `verdict`, `budget`, `o4`) đòi cấu hình đăng ký
@@ -371,9 +371,9 @@ Kết quả vẽ không đổi **từng phần tử**. Oracle:
   dựng bằng `Painter::traced`; không có kiểu "`Painter` hai pha" thứ hai. Vết ghi `(chủ, phần, clip, lệnh)` theo thứ tự phát, trước khi
   định tuyến (2.1), nên không phụ thuộc cách `Painter` gom. Bản chép `finish` cũ áp lên dãy `(clip, lệnh)` của vết cho danh sách vẽ cũ;
   đầu ra của chính painter bên oracle bị bỏ. Lỗi bên oracle: lỗi duyệt của bản chép `paint_into` (khi đó không áp `finish`), không thì lỗi
-  của bản chép `finish`. Cache canvas nằm trong runtime (`canvas.rs:170-184`, `store.hit`/`store.put`) và `retain` đổi runtime, nên hai
-  bên chạy trên hai app/runtime **riêng** dựng từ cùng hạt (cùng cây, cùng chuỗi sự kiện); chạy hai bên trên cùng runtime thì lần hai
-  trúng cache. So bản mới với oracle: `DisplayList` bằng `==` **và** `format!("{:?}")` bằng nhau (`Debug` dẫn xuất in cả `depth`,
+  của bản chép `finish`. Cache canvas nằm trong runtime (`canvas.rs:170-184`, `store.hit`/`store.put`) và `retain` đổi runtime, nên các
+  lượt chạy trên app/runtime **riêng** dựng từ cùng hạt (cùng cây, cùng chuỗi sự kiện); chạy hai lượt trên cùng runtime thì lần hai
+  trúng cache. Từ ui63-fix1 có ba lượt: lần vẽ thật (`paint_frames`), đường mới có vết, oracle (mục 16). So bản mới với oracle: `DisplayList` bằng `==` **và** `format!("{:?}")` bằng nhau (`Debug` dẫn xuất in cả `depth`,
   `too_deep`, trường riêng mà `==` bỏ qua), `TabFrames` bằng nhau, lỗi bằng nhau (`PaintError: PartialEq`), nhật ký lời gọi painter của
   canvas bằng nhau, tập đời canvas còn giữ sau `retain` bằng nhau, vết bằng nhau.
 - **O2, oracle độc lập**: `iter_flat` của engine trả `Clip`/`Viewport` nguyên khối, không đi vào trong (engine `display_list.rs:845-851`),
@@ -412,7 +412,7 @@ lồng có độ lệch, `Label`, `Button` các sắc thái, `TextInput`, `TextA
 diện tích, xen kẽ hai clip, hai clip chỉ khác dấu số không). So bằng O1 và O2; từ b3, mỗi hạt cũng kiểm bộ đếm 3.1 (1). Bảng ô phủ bắt buộc (như 51 ô của `virtual_list_model`): mỗi luật của 2.1 (a) và (b) có ít
 nhất một hạt chạm, test đỏ nếu một ô không được chạm.
 
-**Ngân sách**: bộ đếm (3.1 (1)) `moved`, `buffers`, `cloned` xanh từ b2; `stack_max`, `stack_growths` xanh từ b3. Số cấp phát thật
+**Ngân sách**: bộ đếm (3.1 (1)) `moved`, `buffers`, `heap_changed` xanh từ b2; `stack_max`, `stack_growths` xanh từ b3. Số cấp phát thật
 (3.1 (2)) đo bằng tệp dò trên home1 ở commit b2 và b3, ghi vào mô tả PR: b2 đòi `alloc ≤ T + 2` và `realloc ≤ realloc(main) −
 (⌈log₂ L⌉ − 1)`; b3 đòi cả hai khoá của cột b3.
 
@@ -439,7 +439,7 @@ dò bắt (chuỗi chữ do widget tạo, bộ đếm của `Painter` không th�
 | M15 | `label::paint` chép chuỗi thật thêm một lần: `TextPrimitive::new(content.origin, text.to_owned().clone(), …)` | tệp dò: `alloc` = T + 2 + số nhãn > T + 2 (mỗi nhãn thêm một `malloc`; CI không bắt) |
 | M16 | `finish` dựng `DisplayList` mới và chuyển lại mọi lệnh của `out` cũ qua `push` đã gắn đếm (lượt chép thứ hai như `main`) | bộ đếm `moved` (CI); tệp dò: `alloc` (+1), `realloc` (+12 ở N = 10.000) |
 | M17 | ngăn xếp tầng thay bằng ngăn xếp đẩy cả anh em một lúc (như `main`) | bộ đếm `stack_max`, `stack_growths` (CI); tệp dò: `realloc` (+13 ở N = 10.000). `peak` **không** bắt: ngăn xếp 256 KiB cộng `out` vẫn ≈ 0,58 × |
-| M18 | `push` đẩy `primitive.clone()` thay bản gốc (ngoài vết) | bộ đếm `cloned` (CI); tệp dò: `alloc` (+T) |
+| M18 | `push` đẩy `primitive.clone()` thay bản gốc (ngoài vết) | bộ đếm `heap_changed` (CI); tệp dò: `alloc` (+T) |
 
 Cổng mỗi bước (home1, `remote-check.sh`): `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`,
 `cargo doc` với `-D warnings`, `cargo test --workspace --locked -- --skip offscreen_`, `python3 tools/check_boundaries.py`,
@@ -456,7 +456,7 @@ PR merge khi cả ba bước xong và mọi test xanh. Cổng của từng bư�
 |---|---|---|---|---|
 | **b0** dò/đo + kit | (1) Kit `changes/U-ALLOC/` theo 3.4 và test của nó, commit **trước** lần đo đầu. (2) Tệp dò `changes/U-ALLOC/probe/` và `probe.sh` (3.1 (2), 4/O4), chỉ API công khai, ngoài `crates/`: CODEMAP không đổi. (3) Dò trên home1, một mình: xác nhận `size_of` QC đã đo (`Primitive` 112, `Step` 16, `TextStyle` 40); `alloc`/`realloc`/byte/`peak`/`minflt` mọi cảnh trên `main` (và `Flat` trên `c5fa91e`); bản thử ghi thẳng của cổng (dưới); chẩn đoán, không phải cổng: đếm `mmap`/`munmap`/`mremap`/`brk` mỗi khung (`strace -c` trên 100 khung) để tìm ~250 trang chưa giải thích (1.3), và biến môi trường glibc (`MALLOC_MMAP_THRESHOLD_`, `MALLOC_TRIM_THRESHOLD_`, `MALLOC_TOP_PAD_`). (4) Ghi số tuyệt đối cho ngân sách `peak` (3.1) theo công thức đã đăng ký | kit có test xanh (gồm ≥ 300 log mô hình, ≥ 2.000 đột biến trường); bảng b0 trong tệp này. **Cổng** (thay cho "H1 + H3 giải thích ≥ 50 %", vốn không có cách tính vì chuỗi được cấp phát xen giữa lúc A2 mọc): bản thử `Painter` ghi thẳng 2.1 (a) **không commit** (như bản thử của QC), đo bằng tệp dò theo 3.2 (ba tiến trình mỗi bản, `taskset -c 5`, N = 10.000): `minflt` và `peak` của bản thử B so `main` A. **Dừng** nếu trung vị `minflt` B/A > 0,6 hay `peak` B/A > 0,6: báo PM, không làm b1. Bằng chứng sơ bộ đã có (QC, một tiến trình): 791 → 0, đỉnh 0,58 ×, test xanh | kit ~800 dòng Python, tệp dò ~250 dòng; sản phẩm 0 | Claude |
 | **b1** bộ đếm + oracle (PR b1–b3) | bộ đếm `cfg(test)` (3.1 (1)) gắn vào mã hiện hành và test của chúng (đỏ, ghi tên); module chép `cfg(test)` (O1) và test so sánh, O2, mô hình ngẫu nhiên và ô phủ; unit test luật nhóm (đặc tả, xanh); `generate_codemap.py` rồi `--check` | gate xanh trừ các test bộ đếm đỏ đã liệt kê (ghi tên và giá trị); O1/O2/mô hình/unit luật nhóm xanh trên mã hiện hành; CODEMAP khớp | ≤ 700 dòng (≈ 300 là bản chép), sản phẩm 0 dòng ngoài `cfg(test)` | Codex `main` nếu còn credit, không thì Claude (Phước) |
-| **b2** `Painter` ghi thẳng | 2.1 (a) trong `painter.rs` | O1, O2, golden, unit luật nhóm xanh; bộ đếm `moved`, `buffers`, `cloned` xanh; tệp dò trên home1: `alloc ≤ T + 2` và `realloc ≤ realloc(main) − (⌈log₂ L⌉ − 1)` | ≤ 150 dòng `painter.rs` | như b1 |
+| **b2** `Painter` ghi thẳng | 2.1 (a) trong `painter.rs` | O1, O2, golden, unit luật nhóm xanh; bộ đếm `moved`, `buffers`, `heap_changed` xanh; tệp dò trên home1: `alloc ≤ T + 2` và `realloc ≤ realloc(main) − (⌈log₂ L⌉ − 1)` | ≤ 150 dòng `painter.rs` | như b1 |
 | **b3** duyệt theo độ sâu | 2.1 (b) trong `paint.rs` | như b2, và mọi test xanh (PR merge được); tệp dò: `alloc ≤ T + 2`, `realloc ≤ ⌈log₂ L⌉ + 2`, `peak ≤ 0,6 × main` | ≤ 100 dòng `paint.rs` | như b1 |
 | **b4** đột biến + tài liệu | `changes/U-ALLOC/mutate.py` (≥ 10, dự kiến 18), chạy trên home1, M15–M18 chạy cả tệp dò; `//!` của `paint.rs`/`painter.rs` nói bộ gom ghi thẳng; `generate_codemap.py` rồi `--check` | mọi đột biến `BỊ BẮT`, 0 `LỖI HẠ TẦNG` sau chạy lại; CODEMAP khớp | ≤ 350 dòng | soạn: như b1; Claude chạy và đọc |
 | **b5** đo | 3.1–3.3 trên home1 một mình: tệp dò (A/B với cả hai tệp, C chỉ `alloc_probe_flat`; băm O4), hai lượt ABBA | bảng kết quả và kết luận theo đúng quy tắc vào tệp này; không đổi ngưỡng | tài liệu + log rút gọn | Claude |
@@ -886,3 +886,109 @@ test đọc `/proc/<pid>/stat` đúng lúc tiến trình biến mất và `read`
 Chưa kiểm ở lượt sửa này: `run.py` mới chưa chạy với cargo thật (chỉ tiến trình Python giả trong `ProcessGroup` và cargo giả của
 `EndToEnd`); `ProbeIsolation` chỉ đọc văn bản `Cargo.toml`/workflow (không gọi `cargo metadata`), nên một target trỏ tới `changes/`
 qua cách viết không có chữ `changes` (ví dụ biến môi trường hay symlink) thì test không thấy.
+
+## 15. Số đo tệp dò của PR b1–b3
+
+(Mục 14 dành cho kết quả b4 trên nhánh `feat/u-alloc-b4`.) Đây là phép đo mà mục 5 và mục 6 đòi ở commit b2 và ở cây cuối của PR, trả lời
+mục CHẶN của Codex ualloc-b123 r1. **Kết luận: b2 và b3 đạt mọi ngân sách 3.1; quy tắc 3.2 ĐẠT; O4 GIỐNG HỆT.** Không đổi ngưỡng, không bỏ
+lượt nào. Không đo ms (b5).
+
+| Nhãn | SHA | Là gì |
+|---|---|---|
+| A | `12ae7163335d63170faa72bc1e1107f6754a6a28` | `main` khi đo (engine `2518887`) |
+| B | `31770b09a407480ed68885af91dbe51b7ff107ad` | cây cuối của PR: b1–b3 đã gộp A |
+| D | `430116aa67f173e2beec91f00dd13480398d011c` | gốc của PR, trước khi gộp `main` (engine `b77f1d0`) |
+| E | `bbcd59201c67530ac0a8457558521f67036ccb8c` | commit b2 (`Painter` ghi thẳng, còn ngăn xếp cũ) |
+
+So B với A cho b3, E với D cho b2: mỗi cặp dùng cùng một engine. Mọi nhãn không có patch.
+
+**Cách chạy.** home1 qua `remote-check.sh` với khoá độc quyền, 2026-12-22 từ 09:01 UTC. Kit không đổi so với `main`, băm
+`a28c2aef4306545e38f137a2466d9c14baa250795cfc8ff8b23187f1b25553c9`. Cấu hình đăng ký: `taskset -c 5`, `--cap-lints=warn`, không biến môi
+trường glibc. Log đếm: 11 cảnh, ba tiến trình mỗi bản, đủ 136/136 lần chạy. Log O4 (`mode=dump`): đủ 48/48. Mọi lần chạy thoát 0, cả hai
+log `reason=done`. Tệp dò chỉ được chép vào bản sao tạm (ngoại lệ `unsafe` ở 3.1).
+
+`Flat paint`, N = 10.000; ba tiến trình cho cùng trung vị ở mọi ô:
+
+| Khoá | A | B (b3) | Ngưỡng b3 | D | E (b2) | Ngưỡng b2 |
+|---|---:|---:|---|---:|---:|---|
+| `alloc` | 10.003 | 10.001 | ≤ T + 2 = 10.001 | 10.003 | 10.001 | ≤ T + 2 = 10.001 |
+| `realloc` | 38 | 12 | ≤ ⌈log₂ L⌉ + 2 = 16 | 38 | 25 | ≤ 38 − 13 = 25 |
+| `peak` (B) | 3.764.089 | 1.929.049 (0,512 ×) | ≤ 0,6 × A | 3.764.089 | 2.191.033 (0,582 ×) | ≤ 0,6 × D |
+| `minflt` | 791 | 0 | ≤ 0,6 × A | 791 | 0 | ≤ 0,6 × D |
+
+- Mười cảnh còn lại: `alloc` và `peak` không lớn hơn bản gốc ở cả hai cặp. `minflt` đạt ngưỡng 1,05 × ở mọi cảnh, cả hai cặp.
+- O4: B so A và E so D đều lệch 0 khung ở 11 cảnh × 100 khung.
+- `size_of::<DisplayList>()` là 56 B ở A, B và 40 B ở D, E, do engine mới. Các kiểu khác không đổi.
+- `minflt` = 0 vẫn là hiệu ứng ngưỡng trim của glibc (11.5): đúng cho N và cấu hình đã đo, không phải cam kết cho mọi ứng dụng.
+
+**Bằng chứng** (`changes/U-ALLOC/b3/`, đường dẫn thư mục nhà đã ẩn bằng `anonymize.py`):
+
+| Tệp | Nội dung | sha256 |
+|---|---|---|
+| `b3-logs.tar.gz` | `work/b3-count.log`, `work/b3-dump.log`, `work/trees-probe.json` | `610d77d6fcb7ba2254ac3642e44098d81b054305d19908622f80bc78a2951787` |
+| `b3-console.txt` | stdout và stderr của phiên | `0228092fec7c77e04e4f3dd4cc27b18215a7e5d568d3e2e6599a978094ae3cec` |
+| `check.txt` | đầu ra đầy đủ của `table`, `budget`, `verdict`, `gate`, `o4` | – |
+| `session.txt` | script của phiên (đuôi `.txt` để không đổi băm kit); có `rm -rf "$work/target"`, trái 3.4 (5), xem mục 16 | – |
+
+Kiểm lại: giải nén tar vào thư mục mới rồi chạy, với `REG` là
+`--kit a28c2aef… --sha A=… --sha B=… --sha D=… --sha E=… --patch A=- --patch B=- --patch D=- --patch E=- --const A=4 --const B=2 --const D=4 --const E=2`
+(SHA đầy đủ ở bảng trên):
+
+```
+probe.py budget  work/b3-count.log --a A --b B --stage b3 REG
+probe.py verdict work/b3-count.log --a A --b B REG
+probe.py o4      work/b3-dump.log  --a A --b B REG
+probe.py budget  work/b3-count.log --a D --b E --stage b2 REG
+probe.py verdict work/b3-count.log --a D --b E REG
+probe.py o4      work/b3-dump.log  --a D --b E REG
+```
+
+Sau khi b4 thêm `mutate.py` vào kit thì băm kit đổi; khi đó kiểm bằng kit lấy từ `git archive 31770b0 changes/U-ALLOC`.
+
+Chưa làm trong PR này: `mutate.py` và kết quả M1–M18 (b4, PR riêng theo mục 6), đo ms (b5).
+
+## 16. Nhật ký sửa ui63-fix1
+
+Trả lời lượt Codex cuối của PR #63 (không mục CHẶN). Mỗi mục đã kiểm lại bằng mã trước khi sửa.
+
+| Phát hiện | Kiểm | Sửa |
+|---|---|---|
+| Bộ đếm `cloned` cấp phát (`pushed`, `seen` là `Vec`) | Đúng | Thay bằng `HeapMark`: số địa chỉ và tổng đã trộn bit, `Copy`, không `Vec`. Thêm trường `Vec` vào trạng thái đếm thì không biên dịch được (đột biến C7) |
+| `cloned` không phải số lần `Primitive::clone` | Đúng, và còn đếm thiếu: khi `push` chép mọi lệnh, cây `Flat` 999 chuỗi chỉ cho `cloned` = 12, vì bộ cấp phát dùng lại địa chỉ vừa trả | Đổi tên thành `heap_changed` và đặc tả đúng đại lượng; thêm nội dung nhóm clip, viewport vào dấu |
+| O1 vẽ hai lần trên một runtime, xoá lỗi duyệt của lượt có vết | Đúng | Ba lượt trên ba runtime cùng hạt, mỗi lượt vẽ một lần; kết quả (`Ok` và `Err`), lời gọi canvas, đời canvas chụp ngay sau từng lượt. Vết đọc được cả khi duyệt lỗi, và được so tới chỗ dừng |
+| Ô "lỗi duyệt sau lỗi hoãn" và "retain" xanh quá dễ | Đúng. Test `a_traversal_error_beats_a_deferred_group_error` cũng có lỗ này: nhóm lỗi còn mở khi canvas lỗi | Ô đầu đòi nhóm lỗi đã đóng trước lỗi duyệt; ô sau đòi một id canvas mất mục. Hai test lỗi có thêm nhãn đóng nhóm lỗi trước canvas |
+| `session.txt` có `rm -rf` | Đúng | Xem "Đính chính phiên b3" |
+| Cây sinh ra không bảo đảm ≤ 200 nút | Đúng về mã; 600 hạt cũ không có cây nào vượt 200 | Ngân sách tính cả gốc, cột trong hộp thoại và hàng danh sách, xét trước mỗi lần sinh con; mỗi hạt assert số nút ≤ giới hạn của hạt (3 tới 200). Cây lớn nhất trong 600 hạt: 109 nút |
+| Chú thích `paint_into` "chưa gom clip" | Đúng | Nhóm clip cuối có thể còn mở |
+| Lỗi hoãn dựng chuỗi cả khi đã có lỗi đầu | Đúng | `get_or_insert_with` |
+
+**Giới hạn của `heap_changed`.** Không thấy bản chép của lệnh không sở hữu vùng nhớ kể trên (`Rect`, chữ rỗng, phần sau `Arc`), và không thấy
+bản chép tạm bị bỏ trong khi bản gốc vẫn được chuyển. `heap_changed == 0` vì thế không chứng minh "không lệnh nào bị chép". Bản chép
+tạm có cấp phát chỉ tệp dò thấy (3.1 (2)).
+
+**Đính chính phiên b3.** Script đã chạy (`b3/session.txt`, giữ nguyên vì là bằng chứng) có `rm -rf "$work/target"` khi thoát, trái 3.4 (5).
+Lệnh chỉ nhắm thư mục target do chính phiên tạo trong `$work`, sau khi các lần đo đã xong; `kit` (`probe.sh`, `run.py`) không có lệnh
+xoá, và số đo không phụ thuộc bước đó. Đây là sai khác, không phải ngoại lệ được duyệt trước. Script của phiên sau bỏ dòng này: lệnh `tar`
+đã có `--exclude=work/target` nên không cần xoá.
+
+**Số đo mục 15 còn dùng được.** So với cây đã đo (`31770b0`), mã sản phẩm chỉ đổi một chỗ: `get_or_insert_with` ở nhánh dựng nhóm clip lỗi.
+Mọi khung của tệp dò vẽ thành công nên không vào nhánh đó; phần còn lại nằm dưới `cfg(test)`, không có trong bản dựng của tệp dò. Suy ra
+từ mã, chưa đo lại.
+
+**Đột biến** (home1, `cargo test -p macon-ui --lib --locked -- paint`; "cũ" là `c0a45cb`). BẮT: có test đỏ; LỌT: mọi test xanh.
+
+| # | Đột biến | Cũ | Mới |
+|---|---|---|---|
+| N1 | `push` chép mọi lệnh (M18) | BẮT | BẮT |
+| N2 | `push` chỉ chép nhóm canvas | LỌT | BẮT |
+| N3 | lần vẽ thật bỏ `retain`, lượt có vết thì không | BẮT, chỉ nhờ unit test; O1 LỌT | BẮT, có O1 |
+| N4 | phát thêm một lệnh ngay trước khi trả lỗi duyệt | LỌT | BẮT |
+| N5 | đường có vết trả lỗi duyệt khác | LỌT | BẮT |
+| N6 | lỗi hoãn thắng lỗi duyệt | BẮT, chỉ nhờ O1; unit test LỌT | BẮT, cả hai |
+| N7 | có lỗi hoãn thì bỏ `retain` (M14) | BẮT, chỉ nhờ O1; unit test LỌT | BẮT, cả hai |
+| C1 | ô "lỗi duyệt sau lỗi hoãn" tính cả nhóm còn mở | – | BẮT |
+| C2 | ô "retain" chỉ đòi số canvas có mục đổi | – | BẮT |
+| C3 | dấu heap bỏ địa chỉ nội dung nhóm | – | BẮT |
+| C4, C5 | sinh con, hay sinh lá, không xét ngân sách | – | BẮT |
+| C6 | giữ lỗi hoãn cuối (M6) | – | BẮT |
+| C7 | trạng thái đếm giữ một `Vec` | – | không biên dịch (E0204) |
