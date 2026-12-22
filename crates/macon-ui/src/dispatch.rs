@@ -436,7 +436,8 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, role: TextRole) -> Behavior<
         | ElementKind::Panel
         | ElementKind::Row
         | ElementKind::Column
-        | ElementKind::Stack => Behavior::Inert,
+        | ElementKind::Stack
+        | ElementKind::Table => Behavior::Inert,
         ElementKind::SplitPane(spec) => Behavior::SplitPane(Box::new(spec.clone())),
         ElementKind::Splitter(axis) => Behavior::Splitter(*axis),
         ElementKind::Canvas { canvas } => Behavior::Canvas(canvas.clone()),

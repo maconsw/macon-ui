@@ -304,6 +304,7 @@ fn paint_into<'p, Msg>(
                 ElementKind::Row
                 | ElementKind::Column
                 | ElementKind::Stack
+                | ElementKind::Table
                 | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
                 ElementKind::Modal { scrim, .. } => {
                     // Nội dung là con đầu (ngay sau nút trong thứ tự duyệt trước).
@@ -460,6 +461,7 @@ fn focus_ring<Msg>(
         | ElementKind::ListEntry(_)
         | ElementKind::SplitPane(_)
         | ElementKind::Splitter(_)
+        | ElementKind::Table
         | ElementKind::TabBar(_) => 0.0,
     };
     let radius = corner_radius(ctx.style, default_radius) + width;

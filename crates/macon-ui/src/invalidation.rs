@@ -86,6 +86,7 @@
 //! | `SplitPane`: `on_resize` (closure khác), `live` | không bit nào (chỉ dispatch đọc) |
 //! | `split_pane`: thêm hay bớt ô | `STRUCTURE` trên node `split_pane` (danh sách con đổi), kèm `LAYOUT` |
 //! | `Splitter`: trục | `PAINT` (hướng của đường giữa vạch) |
+//! | `Table` | không bit nào (không có dữ liệu); thêm, bớt cột là `STRUCTURE` trên `split_pane` của tiêu đề |
 //! | `WidgetState.split_sizes` | `LAYOUT` (cỡ tạm của các ô khi đang kéo) |
 //! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (dời vị trí con **và** là đầu vào vẽ của chính node: dải tab của `TabBar` cuộn ngang theo nó, không đổi `rect` của node nên quy tắc 3 không bắt được) |
 //! | theme | `LAYOUT \| PAINT` toàn cây |
@@ -149,8 +150,9 @@
 //!    ràng buộc không đổi, cha **không** bị đánh dấu; ngược lại cha nhận `LAYOUT`. Cha `Fixed` hấp thụ.
 //! 2. **Xuống (theo ràng buộc):** cha layout lại thì giao ràng buộc mới cho con; con có cùng ràng buộc và thuộc
 //!    tính thì giữ kết quả. Nếu chỉ vị trí dời, cả cây con được dời toạ độ (không đo lại) và nhận `PAINT`.
-//! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content`, `clip`, `content_size` hoặc `scroll` khác khung trước
-//!    nhận `PAINT`. Hai trường sau bắt thay đổi của thanh cuộn khi `rect` giữ nguyên: nội dung dài ra hay ngắn đi, độ
+//! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content`, `clip`, `content_size`, `scroll` hoặc `columns` khác khung
+//!    trước nhận `PAINT`. `columns` là mép các cột của một hàng trong bảng (U-TABLE): kéo vạch tiêu đề đổi nó mà `rect` của
+//!    hàng giữ nguyên. `content_size` và `scroll` bắt thay đổi của thanh cuộn khi `rect` giữ nguyên: nội dung dài ra hay ngắn đi, độ
 //!    lệch đã áp hay con trượt (`ScrollInfo::thumb`) đổi thì `ScrollView` phải vẽ lại dù hộp của nó không đổi.
 //! 4. **Phụ thuộc vẽ khai báo** (danh sách đóng; thêm phụ thuộc phải sửa ADR hoặc module này): `surface` của tổ
 //!    tiên → màu chữ của con cháu tới node có `surface` riêng; focus → node cũ, node mới và segment vòng focus;
@@ -478,6 +480,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
         | ElementKind::Column
         | ElementKind::Stack
         | ElementKind::List
+        | ElementKind::Table
         | ElementKind::ScrollView => KindFacts {
             text: None,
             pressable: None,
@@ -1387,6 +1390,7 @@ mod tests {
             virtual_list(|l| l),
             split(SplitAxis::Row, 100.0, 48.0, false),
             Element::new(ElementKind::Splitter(SplitAxis::Row)),
+            Element::new(ElementKind::Table),
         ]
     }
 
@@ -1574,6 +1578,7 @@ mod tests {
             | ElementKind::Column
             | ElementKind::Stack
             | ElementKind::List
+            | ElementKind::Table
             | ElementKind::ScrollView => &[],
             ElementKind::VirtualList(list) => {
                 let VirtualList {
@@ -2908,7 +2913,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 17, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 18, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };
