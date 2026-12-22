@@ -10,6 +10,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - A splitter is a Tab stop: the arrow keys move it by 16 dp, Home and End move it to the ends. `splitter_key` gives the key to focus it with `UiCx::focus`.
 - `Theme::controls.splitter_size` (8 dp).
 - The example `split`: `cargo run -p macon-ui --example split`.
+- **Multi-cell rows** (`widgets::table::{TableCell, TableRow}`, experimental): a `VirtualList` row closure can return `VirtualRow::Cells`. There is no `Table` widget yet, so only the first cell of such a row is drawn.
 
 ### Changed
 
