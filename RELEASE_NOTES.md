@@ -11,6 +11,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - `Theme::controls.splitter_size` (8 dp).
 - The example `split`: `cargo run -p macon-ui --example split`.
 - `UiHost::set_ime_allowed`, with a default that does nothing. `UiApp` uses it to end an interrupted IME composition.
+- **Multi-cell rows** (`widgets::table::{TableCell, TableRow}`, experimental): a `VirtualList` row closure can return `VirtualRow::Cells`. There is no `Table` widget yet, so only the first cell of such a row is drawn.
 
 ### Changed
 
