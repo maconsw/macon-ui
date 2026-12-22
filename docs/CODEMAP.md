@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 25 module cấp cao, 61 tệp nguồn, 11 widget, 8 seam (trait), 465 `#[test]` trong `src/`, 48 tệp test tích hợp (1042 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 25 module cấp cao, 61 tệp nguồn, 11 widget, 8 seam (trait), 467 `#[test]` trong `src/`, 48 tệp test tích hợp (1042 `#[test]`, 1 không ghép được), 5 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -566,7 +566,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Vẽ cây phần tử đã có layout thành [`DisplayList`] của engine (U4: Panel, Label, Button).
 - Tệp:
   - `src/paint.rs` [2 test]: (gốc module, mô tả ở trên)
-  - `src/paint/alloc_oracle.rs` (test-only) [8 test]: Oracle của U-ALLOC (`changes/U-ALLOC.md` mục 4, 5); chỉ biên dịch khi test.
+  - `src/paint/alloc_oracle.rs` (test-only) [10 test]: Oracle của U-ALLOC (`changes/U-ALLOC.md` mục 4, 5); chỉ biên dịch khi test.
 - API (mục `pub` cấp tệp gốc `src/paint.rs`):
   - struct: `PaintInput` L60
   - fn: `paint` L174
@@ -575,7 +575,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `PaintInput` (`src/paint.rs:87`): `new` L89, `with_focused` L136, `with_window_focused` L143, `with_text_generation` L150
 - Phụ thuộc: `components`, `id`, `layouts`, `painter`, `runtime`, `themes`, `widgets`
 - Được dùng bởi: `app`
-- Test đơn vị trong module (`#[test]`): 10
+- Test đơn vị trong module (`#[test]`): 12
 - Test tích hợp (`tests/`):
   - `paint.rs` (theo tên; 48 test)
   - `bench_rebuild.rs` (theo import; 2 test)
@@ -592,13 +592,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Primitive vẽ dùng chung: bộ gom lệnh [`Painter`], ngữ cảnh của một nút [`NodeCtx`], lỗi [`PaintError`] và các hàm tiện ích (điều kiện thấy được, hộp vòng focus, bo góc, alpha). Mọi hàm vẽ của `widgets` nhận `Painter`; thứ tự vẽ, clip phẳng và lượt duyệt cây ở [`paint`](crate::paint).
 - Tệp: `src/painter.rs`
 - API (mục `pub` cấp tệp gốc `src/painter.rs`):
-  - struct: `NodeCtx` L221, `PaintEnv` L234, `Painter` L244
+  - struct: `NodeCtx` L262, `PaintEnv` L275, `Painter` L285
   - enum: `PaintError` L22, `PaintPart` L51
-  - type: `TracedCommand` L62 (test-only)
-  - fn: `corner_radius` L203, `focus_ring_box` L164, `focus_ring_width` L154, `has_area` L177, `non_negative` L198, `overlaps` L190, `scale_alpha` L211, `visible` L149
-  - mod: `counts` L73 (test-only)
+  - type: `Trace` L67 (test-only), `TracedCommand` L62 (test-only)
+  - fn: `corner_radius` L244, `focus_ring_box` L205, `focus_ring_width` L195, `has_area` L218, `non_negative` L239, `overlaps` L231, `scale_alpha` L252, `visible` L190
+  - mod: `counts` L79 (test-only)
 - Phương thức (`impl Type`):
-  - `Painter` (`src/painter.rs:266`): `new` L267, `traced` L288 (test-only), `set_owner` L298 (test-only), `set_owner` L303, `set_clip` L306, `snap` L311, `rect` L316, `text` L321, `clip_group` L327, `surface_color` L385, `border_of` L403, `text_color` L413, `backdrop_over` L419, `text_color_over` L425, `on_color_over` L435, `fade` L447, `finish` L455
+  - `Painter` (`src/painter.rs:307`): `new` L308, `traced` L329 (test-only), `set_owner` L341 (test-only), `set_owner` L346, `set_clip` L349, `snap` L354, `rect` L359, `text` L364, `clip_group` L370, `surface_color` L429, `border_of` L447, `text_color` L457, `backdrop_over` L463, `text_color_over` L469, `on_color_over` L479, `fade` L491, `finish` L499
 - `impl Trait for Type`:
   - `fmt::Display for PaintError` (`src/painter.rs:31`): `fmt`
   - `std::error::Error for PaintError` (`src/painter.rs:45`): (không có `fn`)
@@ -915,7 +915,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Phương thức (`impl Type`):
   - `RevealKey` (`src/widget_state.rs:60`): `of` L61
   - `AreaCaret` (`src/widget_state.rs:92`): `goal` L94, `upstream` L99, `with_revealed` L104, `with_goal_for_test` L111 (test-only), `with_revealed_for_test` L118 (test-only)
-  - `CanvasLife` (`src/widget_state/canvas.rs:244`): `fingerprint` L252 (test-only), `retire` L272, `click_lost` L299, `next_farewell` L313, `farewell` L319, `has_farewells` L324, `take_retired_timers` L329, `click_step` L337, `click_count` L441, `hit` L446, `put` L457, `retain` L462, `size_event` L483, `size_delivered` L497, `ime_reported` L511 (test-only), `ime_changed` L523, `ime_delivered` L528, `forget_host_ime` L534, `ime_forget` L542
+  - `CanvasLife` (`src/widget_state/canvas.rs:244`): `fingerprint` L252 (test-only), `retire` L272, `click_lost` L299, `next_farewell` L313, `farewell` L319, `has_farewells` L324, `take_retired_timers` L329, `click_step` L337, `click_count` L441, `hit` L446, `put` L457, `retain` L462, `ids` L468 (test-only), `size_event` L489, `size_delivered` L503, `ime_reported` L517 (test-only), `ime_changed` L529, `ime_delivered` L534, `forget_host_ime` L540, `ime_forget` L548
   - `PendingScroll` (`src/widget_state/scroll.rs:18`): `take_for_frame` L21, `is_some` L30
   - `ScrollIntent` (`src/widget_state/scroll.rs:60`): `arbitrate` L63
 - `impl Trait for Type`:

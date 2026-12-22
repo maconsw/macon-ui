@@ -61,6 +61,11 @@ pub(crate) enum PaintPart {
 #[cfg(test)]
 pub(crate) type TracedCommand = (usize, PaintPart, Option<Rect>, Primitive);
 
+/// Vết vẽ của một painter dựng bằng [`Painter::traced`]. Người gọi giữ một bản nên đọc được cả khi duyệt lỗi giữa chừng
+/// (painter đã mất theo lỗi).
+#[cfg(test)]
+pub(crate) type Trace = std::rc::Rc<std::cell::RefCell<Vec<TracedCommand>>>;
+
 #[cfg(test)]
 thread_local! {
     /// Test: số lệnh đã ghi vào vết vẽ trên luồng này (chỉ painter của `paint::paint_traced` ghi).
@@ -68,7 +73,8 @@ thread_local! {
 }
 
 /// Test: bộ đếm việc của đường vẽ (`changes/U-ALLOC.md` 3.1 (1)) trên luồng này, tăng ngay tại chỗ làm việc và không
-/// cấp phát. Test đọc bằng [`counts::take`] (đọc rồi đặt lại) ngay trước và sau một lần vẽ.
+/// cấp phát: mọi trạng thái đếm ([`counts::PaintCounts`], [`counts::HeapMark`]) là `Copy`, nên không giữ được `Vec` hay
+/// `String` (thêm một trường như thế thì không biên dịch được). Test đọc bằng [`counts::take`] (đọc rồi đặt lại) ngay trước và sau một lần vẽ.
 #[cfg(test)]
 pub(crate) mod counts {
     use std::cell::Cell;
@@ -80,8 +86,9 @@ pub(crate) mod counts {
     pub(crate) struct PaintCounts {
         /// Lần một lệnh được chuyển vào một bộ chứa bên trong `Painter`.
         pub(crate) moved: usize,
-        /// Lệnh chữ đã vào `push` (và không bị bỏ) mà chuỗi của nó không có trong danh sách `finish` trả: bị chép.
-        pub(crate) cloned: usize,
+        /// Lần `finish` trả danh sách có [`HeapMark`] khác dấu của các lệnh đã nhận: một chuỗi chữ hay nội dung nhóm bị
+        /// chép, mất hoặc thừa. KHÔNG phải số lần `Primitive::clone` (xem giới hạn ở [`HeapMark`]).
+        pub(crate) heap_changed: usize,
         /// Bộ chứa lệnh do `Painter` tạo.
         pub(crate) buffers: usize,
         /// Độ dài lớn nhất của ngăn xếp duyệt của `paint_into`.
@@ -92,7 +99,7 @@ pub(crate) mod counts {
 
     thread_local! {
         static PAINT_COUNTS: Cell<PaintCounts> = const {
-            Cell::new(PaintCounts { moved: 0, cloned: 0, buffers: 0, stack_max: 0, stack_growths: 0 })
+            Cell::new(PaintCounts { moved: 0, heap_changed: 0, buffers: 0, stack_max: 0, stack_growths: 0 })
         };
     }
 
@@ -118,29 +125,63 @@ pub(crate) mod counts {
         *cap = stack.capacity();
     }
 
-    /// Địa chỉ chuỗi của một lệnh chữ có chuỗi trên heap (chuyển giữ địa chỉ, chép thì đổi).
-    pub(crate) fn text_addr(primitive: &Primitive) -> Option<usize> {
-        match primitive {
-            Primitive::Text(t) if t.text.capacity() > 0 => Some(t.text.as_ptr().addr()),
-            _ => None,
+    /// Dấu của tập địa chỉ heap mà các lệnh sở hữu riêng: chuỗi chữ khác rỗng, nội dung nhóm clip và viewport (đệ quy).
+    /// Chuyển một lệnh giữ nguyên địa chỉ, chép thì cấp phát địa chỉ khác. Dấu là số địa chỉ cùng tổng của chúng đã trộn
+    /// bit, không phụ thuộc thứ tự.
+    ///
+    /// Không thấy: bản chép của lệnh không sở hữu vùng nhớ nào kể trên (`Rect`, chữ rỗng, phần nằm sau `Arc`), và bản
+    /// chép tạm bị bỏ trong khi bản gốc vẫn được chuyển. Trường hợp sau chỉ tệp dò cấp phát thấy (3.1 (2)).
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    pub(crate) struct HeapMark {
+        blocks: usize,
+        sum: u64,
+    }
+
+    impl HeapMark {
+        /// Cộng mọi địa chỉ mà `primitive` sở hữu.
+        pub(crate) fn add(&mut self, primitive: &Primitive) {
+            match primitive {
+                Primitive::Text(t) if t.text.capacity() > 0 => {
+                    self.block(t.text.as_ptr().addr());
+                }
+                Primitive::Clip(group) => {
+                    self.content(group.content());
+                    self.list(group.content());
+                }
+                Primitive::Viewport(viewport) => {
+                    self.content(&viewport.content);
+                    self.list(&viewport.content);
+                }
+                _ => {}
+            }
+        }
+
+        /// Cộng địa chỉ (trong `Box`) của nội dung một nhóm, không cộng các lệnh bên trong.
+        pub(crate) fn content(&mut self, content: &DisplayList) {
+            self.block(std::ptr::from_ref(content).addr());
+        }
+
+        fn list(&mut self, list: &DisplayList) {
+            for primitive in list.iter() {
+                self.add(primitive);
+            }
+        }
+
+        fn block(&mut self, addr: usize) {
+            // Trộn bit (SplitMix64) để hai tập địa chỉ khác nhau khó có cùng tổng.
+            let mut z = (addr as u64).wrapping_add(0x9E37_79B9_7F4A_7C15);
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            self.blocks += 1;
+            self.sum = self.sum.wrapping_add(z ^ (z >> 31));
         }
     }
 
-    /// Cộng vào `cloned` số chuỗi trong `pushed` không có trong `out` (cấp trên cùng và nội dung các nhóm clip).
-    pub(crate) fn check_clones(pushed: &[usize], out: &DisplayList) {
-        let mut seen: Vec<usize> = Vec::new();
-        for primitive in out.iter() {
-            match primitive {
-                Primitive::Clip(group) => seen.extend(group.content().iter().filter_map(text_addr)),
-                other => seen.extend(text_addr(other)),
-            }
-        }
-        seen.sort_unstable();
-        let missing = pushed
-            .iter()
-            .filter(|a| seen.binary_search(a).is_err())
-            .count();
-        bump(|c| c.cloned += missing);
+    /// Cộng 1 vào `heap_changed` nếu `out` không mang đúng dấu `received`.
+    pub(crate) fn check_heap(received: HeapMark, out: &DisplayList) {
+        let mut returned = HeapMark::default();
+        returned.list(out);
+        bump(|c| c.heap_changed += usize::from(returned != received));
     }
 }
 
@@ -257,10 +298,10 @@ pub(crate) struct Painter<'a> {
     /// Test: mọi lệnh đã phát kèm chủ và clip, chỉ khi painter dựng bằng [`Painter::traced`] (`paint::paint_traced`).
     /// `None` ở mọi painter khác (`paint_frames`, kể cả trong test): không ghi, không clone lệnh nào.
     #[cfg(test)]
-    pub(crate) trace: Option<Vec<TracedCommand>>,
-    /// Test: địa chỉ chuỗi của các lệnh chữ đã vào `push` mà không bị bỏ (bộ đếm `cloned`).
+    trace: Option<Trace>,
+    /// Test: dấu heap của các lệnh đã nhận mà không bị bỏ, cùng nội dung các nhóm đã dựng (bộ đếm `heap_changed`).
     #[cfg(test)]
-    pushed: Vec<usize>,
+    heap: counts::HeapMark,
 }
 
 impl<'a> Painter<'a> {
@@ -279,17 +320,19 @@ impl<'a> Painter<'a> {
             #[cfg(test)]
             trace: None,
             #[cfg(test)]
-            pushed: Vec::new(),
+            heap: counts::HeapMark::default(),
         }
     }
 
-    /// Test: như [`Painter::new`], kèm ghi vết vẽ (`paint::paint_traced`).
+    /// Test: như [`Painter::new`], kèm ghi vết vẽ (`paint::paint_traced`) vào [`Trace`] trả cùng painter.
     #[cfg(test)]
-    pub(crate) fn traced(theme: &'a Theme, scale: f32) -> Self {
-        Self {
-            trace: Some(Vec::new()),
+    pub(crate) fn traced(theme: &'a Theme, scale: f32) -> (Self, Trace) {
+        let trace = Trace::default();
+        let painter = Self {
+            trace: Some(Trace::clone(&trace)),
             ..Self::new(theme, scale)
-        }
+        };
+        (painter, trace)
     }
 
     /// Nút (chỉ số layout) và phần của nó sở hữu các lệnh phát sau đây: chỉ test ghi lại (`paint_traced`); ngoài test
@@ -331,16 +374,10 @@ impl<'a> Painter<'a> {
 
     fn push(&mut self, primitive: Primitive) {
         #[cfg(test)]
-        if let Some(trace) = &mut self.trace {
-            trace.push((self.owner.0, self.owner.1, self.clip, primitive.clone()));
+        if let Some(trace) = &self.trace {
+            let command = (self.owner.0, self.owner.1, self.clip, primitive.clone());
+            trace.borrow_mut().push(command);
             TRACED.with(|n| n.set(n.get() + 1));
-        }
-        #[cfg(test)]
-        if self
-            .clip
-            .is_none_or(|c| c.size.width > 0.0 && c.size.height > 0.0)
-        {
-            self.pushed.extend(counts::text_addr(&primitive));
         }
         if self
             .run
@@ -363,6 +400,8 @@ impl<'a> Painter<'a> {
             }
             Some(_) => return, // vùng clip rỗng: mọi thứ trong đó vô hình
         };
+        #[cfg(test)]
+        self.heap.add(&primitive);
         target.push(primitive);
         #[cfg(test)]
         counts::bump(|c| c.moved += 1);
@@ -374,9 +413,14 @@ impl<'a> Painter<'a> {
             return;
         };
         match ClipGroup::new(ClipShape::Rect(clip), content) {
-            Ok(group) => self.out.push_clip(group),
+            Ok(group) => {
+                #[cfg(test)]
+                self.heap.content(group.content());
+                self.out.push_clip(group);
+            }
             Err(e) => {
-                self.deferred.get_or_insert(PaintError::Clip(e.to_string()));
+                self.deferred
+                    .get_or_insert_with(|| PaintError::Clip(e.to_string()));
             }
         }
     }
@@ -458,7 +502,7 @@ impl<'a> Painter<'a> {
             return Err(error);
         }
         #[cfg(test)]
-        counts::check_clones(&self.pushed, &self.out);
+        counts::check_heap(self.heap, &self.out);
         Ok(self.out)
     }
 }
