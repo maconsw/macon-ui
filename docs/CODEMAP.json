@@ -2081,6 +2081,11 @@
             "tests": 99
           },
           {
+            "file": "tests/engine_contract.rs",
+            "match": "import",
+            "tests": 50
+          },
+          {
             "file": "tests/headless_scripted.rs",
             "match": "import",
             "tests": 13
@@ -4441,6 +4446,11 @@
             "tests": 99
           },
           {
+            "file": "tests/engine_contract.rs",
+            "match": "import",
+            "tests": 50
+          },
+          {
             "file": "tests/hit_audit_model.rs",
             "match": "import",
             "tests": 1
@@ -4691,6 +4701,11 @@
             "file": "tests/canvas.rs",
             "match": "import",
             "tests": 54
+          },
+          {
+            "file": "tests/engine_contract.rs",
+            "match": "import",
+            "tests": 50
           },
           {
             "file": "tests/scroll.rs",
@@ -5572,6 +5587,11 @@
             "file": "tests/dispatch.rs",
             "match": "import",
             "tests": 99
+          },
+          {
+            "file": "tests/engine_contract.rs",
+            "match": "import",
+            "tests": 50
           },
           {
             "file": "tests/headless_scripted.rs",
@@ -7695,6 +7715,11 @@
             "tests": 2
           },
           {
+            "file": "tests/engine_contract.rs",
+            "match": "import",
+            "tests": 50
+          },
+          {
             "file": "tests/icons.rs",
             "match": "import",
             "tests": 30
@@ -9702,12 +9727,7 @@
     }
   ],
   "src_tests": 467,
-  "unmatched_integration_tests": [
-    {
-      "file": "tests/engine_contract.rs",
-      "tests": 49
-    }
-  ],
+  "unmatched_integration_tests": [],
   "widgets": [
     {
       "api": [],
