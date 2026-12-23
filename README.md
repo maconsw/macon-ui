@@ -117,6 +117,7 @@ The crate is `crates/macon-ui`. Everything below is in the code at the current c
   - `list`: `ListView`, a list with groups and an active row, driven by the arrow keys;
   - `virtual_list`: `VirtualList`, the same list for thousands of rows of equal height; it builds only the rows around the viewport;
   - `tabs`: `TabBar`, tabs with status badges;
+  - `dock`: `Dock`, nested splits whose cells are groups of tabs; the application keeps the layout (`DockTree`) and applies the actions it receives;
   - `split`: `SplitPane`, columns or rows separated by splitters the user drags or moves with the arrow keys; the application keeps the sizes;
   - `table`: `Table`, a header with resizable columns over a virtualised list of rows with one line of text per cell;
   - `modal`: `Modal`, an overlay that traps focus (confirmation dialog, command palette);
@@ -137,14 +138,15 @@ The `testing` module is how the crate tests itself, and it is public:
 - `audit_targets` and `audit_text_sizes` check minimum hit targets and text sizes.
 - `run_scripted` runs an application on the engine's real headless runtime with scripted input; it measures text with system fonts.
 
-Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples): `hello`, `focus_demo` (focus and shortcuts), `form` (text fields and a dialog), `split` (resizable columns and rows, and a table with resizable columns), `table` (a `Table` of 10,000 rows with resizable columns and a button that restores the default widths), `custom_header` (a title bar drawn by the application), `canvas_grid` (a monospace character grid on a `Canvas`) and `gallery_render` (renders widget scenes offscreen to PNG files with a software adapter and the fonts bundled next to it).
+Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples): `hello`, `focus_demo` (focus and shortcuts), `form` (text fields and a dialog), `split` (resizable columns and rows, and a table with resizable columns), `dock` (a workspace of tab groups that can be split, moved and closed), `table` (a `Table` of 10,000 rows with resizable columns and a button that restores the default widths), `custom_header` (a title bar drawn by the application), `canvas_grid` (a monospace character grid on a `Canvas`) and `gallery_render` (renders widget scenes offscreen to PNG files with a software adapter and the fonts bundled next to it).
 
 ## Known limits
 
 - `ListView` is not virtualised: every row is a node in the tree, so building a frame costs time in proportion to the number of rows. Use `VirtualList` for long lists; all its rows must have the same height.
 - `ScrollView` scrolls vertically only.
-- There is no checkbox, image element or dock layout yet, even though the `components` and `layouts` module docs name some of them as goals.
+- There is no checkbox or image element yet, even though the `components` and `layouts` module docs name some of them as goals.
 - `SplitPane`: a splitter is 8 dp thick by default, less than the 24 dp of WCAG 2.5.8; `audit_targets` accepts that as an exception of this project, and an application that needs 2.5.8 raises `Theme::controls.splitter_size` to 24. Splitters show the hand cursor until the engine has column and row resize cursors.
+- `Dock`: tabs cannot be dragged yet. The application moves a panel by applying `DockAction::Move`, for example from a shortcut or a button. A panel in a tab that is not selected is not in the tree, so it loses its scroll position and other widget state. Its splitters follow the limits of `SplitPane` above.
 - `Table` has no sorting, horizontal scrolling, right-aligned cells or widgets inside cells. Its header splitters follow the limits of `SplitPane` above; for a way to resize without dragging (WCAG 2.5.7), the application provides a control such as a "default widths" button, as the example `table` does.
 - The icon set is temporary; whether a glyph icon shows depends on the fonts of the machine.
 - Real windows and real input methods have not been checked by hand (see [Requirements](#requirements)). The clipboard has been tested with `FakeHost` and the engine's headless runtime, not with the clipboard of an operating system.
