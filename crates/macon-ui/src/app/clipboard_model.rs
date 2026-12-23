@@ -301,6 +301,8 @@ struct Rig {
     /// Chữ của hai ô và các câu app đã nhận, theo mô hình.
     texts: [String; 2],
     answers: Vec<Result<String, ClipboardError>>,
+    /// Chữ dở đã rời ô mà `UiApp` còn hoãn chốt (code app đã chạy, chờ khung dựng lại): như [`Rig::composing`].
+    pending: Vec<(usize, Life, String)>,
     /// Phần trăm câu được giao ngay sau sự kiện đã xin.
     timely: usize,
     /// `App::event` của câu trả lời cũng `post` một lần xin đọc (engine bỏ nó).
@@ -329,6 +331,7 @@ impl Rig {
             window: true,
             texts,
             answers: Vec::new(),
+            pending: Vec::new(),
             timely,
             ask_in_answer_post: false,
             chord_posts: false,
@@ -374,6 +377,7 @@ impl Rig {
         if let PlatformEvent::FocusChanged(focused) = event {
             self.window = focused;
         }
+        let composing = self.composing();
         self.host.begin_event(&event);
         let old = self.scope;
         let scope = self.app.handle(event.clone(), &mut self.host);
@@ -387,7 +391,36 @@ impl Rig {
             self.app.post(scope, [msg], &mut self.host);
         }
         let _ = self.host.end_event(&event);
+        if let Some(lost) = composing
+            && self.focused_field() != Some(lost.0)
+        {
+            self.pending.push(lost);
+        }
+        // Chỉ được hoãn khi state có thể cũ hơn app, và khung kế phải chốt xong.
+        if self.app.interrupted.is_empty() {
+            for (i, life, text) in std::mem::take(&mut self.pending) {
+                if self.life(i) == Some(life) && !self.app.app().disabled[i] {
+                    self.texts[i] = text;
+                }
+            }
+        } else {
+            assert!(self.app.view_stale, "hoãn chốt khi `view` còn mới");
+            assert!(
+                !matches!(event, PlatformEvent::RedrawRequested),
+                "khung dựng lại không chốt chữ đang chờ"
+            );
+        }
         self.host.take_clipboard_answer()
+    }
+
+    /// Ô đang soạn, đời của nó, và chuỗi của nó nếu chữ dở được chốt: ô còn sống mất focus thì nhận chuỗi này (ui#66).
+    fn composing(&self) -> Option<(usize, Life, String)> {
+        let i = self.focused_field()?;
+        let edit = self.edit(i)?;
+        let (text, sel) = (edit.text(), edit.selection());
+        let preedit = &edit.preedit()?.text;
+        let committed = format!("{}{preedit}{}", &text[..sel.start], &text[sel.end..]);
+        Some((i, self.life(i)?, committed))
     }
 
     /// Scope của `UiApp` khác ngay sau một `handle` của nó, cùng số sự kiện với scope hiện tại của rig: hai `UiApp` qua cùng
@@ -731,6 +764,8 @@ impl Rig {
         }
         // Focus của cửa sổ theo UI giữ nguyên qua đổi host (`begin_rerun` không đụng nó).
         self.held.clear();
+        // Chữ còn hoãn bị bỏ cùng phiên IME của host cũ.
+        self.pending.clear();
         self.start();
     }
 
@@ -794,6 +829,7 @@ impl Rig {
             }
             12 => {
                 let event = if rng.chance(60) {
+                    assert!(self.handle(PlatformEvent::ImeEnabled).is_none());
                     PlatformEvent::ImePreedit {
                         text: "ng".to_owned(),
                         cursor: Some((2, 2)),

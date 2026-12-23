@@ -304,6 +304,7 @@ fn paint_into<'p, Msg>(
                 ElementKind::Row
                 | ElementKind::Column
                 | ElementKind::Stack
+                | ElementKind::Table
                 | ElementKind::ScrollView
                 // Ảnh: mới có nền (chỗ giữ sẵn); vẽ ảnh ở U-IMAGE 1b.
                 | ElementKind::Image(_) => panel::paint_surface(&mut painter, &ctx, 0.0),
@@ -462,6 +463,7 @@ fn focus_ring<Msg>(
         | ElementKind::ListEntry(_)
         | ElementKind::SplitPane(_)
         | ElementKind::Splitter(_)
+        | ElementKind::Table
         | ElementKind::TabBar(_)
         | ElementKind::Image(_) => 0.0,
     };

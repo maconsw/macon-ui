@@ -197,6 +197,8 @@ struct Row {
     current: &'static str,
     /// Chuỗi của state (và chữ đã vẽ) sau khung kế tiếp.
     redrawn: &'static str,
+    /// Chuỗi sau lần nhấn: `current`, cộng preedit (được chốt trước khi đặt con trỏ).
+    pressed: &'static str,
     /// (ký tự trên chữ đã vẽ, byte mong đợi trên chuỗi hiện tại).
     hits: &'static [(f32, usize)],
 }
@@ -214,6 +216,7 @@ fn rows() -> Vec<Row> {
             painted: "abcd",
             current: "abcd",
             redrawn: "abcd",
+            pressed: "abcd",
             hits: &[(0.0, 0), (1.0, 1), (2.0, 2), (3.0, 3), (4.0, 4), (40.0, 4)],
         },
         Row {
@@ -226,6 +229,7 @@ fn rows() -> Vec<Row> {
             painted: "abcd",
             current: "abcdxy",
             redrawn: "abcdxy",
+            pressed: "abcdxy",
             hits: &[(0.0, 0), (2.0, 2), (4.0, 4), (40.0, 4)],
         },
         Row {
@@ -240,6 +244,7 @@ fn rows() -> Vec<Row> {
             painted: "abcd",
             current: "xyabcd",
             redrawn: "xyabcd",
+            pressed: "xyabcd",
             // Tiền tố chung rỗng: đầu chuỗi giữ 0; còn lại bám hậu tố chung "abcd".
             hits: &[(0.0, 0), (1.0, 3), (3.0, 5), (4.0, 6), (40.0, 6)],
         },
@@ -255,6 +260,7 @@ fn rows() -> Vec<Row> {
             painted: "abcd",
             current: "ab",
             redrawn: "ab",
+            pressed: "ab",
             hits: &[(0.0, 0), (1.0, 1), (2.0, 2), (3.0, 2), (4.0, 2), (40.0, 2)],
         },
         Row {
@@ -272,6 +278,7 @@ fn rows() -> Vec<Row> {
             painted: "abcd",
             current: "aXYZd",
             redrawn: "aXYZd",
+            pressed: "aXYZd",
             // p = 1 ("a"), s = 1 ("d"): "b|c" đã mất về p; trước/sau "d" bám "d".
             hits: &[(0.0, 0), (1.0, 1), (2.0, 1), (3.0, 4), (4.0, 5), (40.0, 5)],
         },
@@ -286,6 +293,7 @@ fn rows() -> Vec<Row> {
             painted: "abcd",
             current: "abcdx",
             redrawn: "ABCDX",
+            pressed: "abcdx",
             hits: &[(0.0, 0), (2.0, 2), (4.0, 4), (40.0, 4)],
         },
         Row {
@@ -301,16 +309,17 @@ fn rows() -> Vec<Row> {
             after: nothing,
             painted: "abxycd",
             current: "abcd",
-            redrawn: "abcd",
-            // Trên preedit: về chỗ chèn (2); "c|d" của chữ đã vẽ là byte 3 của chuỗi đã chốt.
+            redrawn: "abxycd",
+            pressed: "abxycd",
+            // Preedit được chốt nguyên văn: hai đầu gạch chân là hai đầu chữ đó, chỗ khác trên đó về đầu gần hơn.
             hits: &[
                 (0.0, 0),
                 (2.0, 2),
-                (3.0, 2),
-                (4.0, 2),
-                (5.0, 3),
-                (6.0, 4),
-                (40.0, 4),
+                (3.0, 4),
+                (4.0, 4),
+                (5.0, 5),
+                (6.0, 6),
+                (40.0, 6),
             ],
         },
         Row {
@@ -321,7 +330,8 @@ fn rows() -> Vec<Row> {
             after: |h| preedit_now(h, "xy"),
             painted: "abcd",
             current: "abcd",
-            redrawn: "abcd",
+            redrawn: "abcdxy",
+            pressed: "abcdxy",
             hits: &[(0.0, 0), (2.0, 2), (4.0, 4), (40.0, 4)],
         },
     ]
@@ -341,11 +351,11 @@ fn staged(row: &Row) -> Harness<Form> {
 
 fn assert_valid(row: &Row, byte: usize, what: &str) {
     assert_eq!(
-        text_index::is_grapheme_boundary(row.current, byte),
+        text_index::is_grapheme_boundary(row.pressed, byte),
         Ok(true),
         "{} / {what}: {byte} không phải ranh giới grapheme của {:?}",
         row.name,
-        row.current
+        row.pressed
     );
 }
 
@@ -358,7 +368,7 @@ fn press_on_a_stale_frame_maps_the_painted_position_to_the_current_text() {
             move_now(&mut h, p);
             button_now(&mut h, p, ButtonState::Pressed);
             let (text, caret, anchor) = state(&h);
-            assert_eq!(text, row.current, "{}: nhấn không đổi chuỗi", row.name);
+            assert_eq!(text, row.pressed, "{}: chuỗi sau lần nhấn", row.name);
             assert_valid(&row, caret, "nhấn");
             assert_eq!(
                 (caret, anchor),
@@ -370,7 +380,7 @@ fn press_on_a_stale_frame_maps_the_painted_position_to_the_current_text() {
             );
             // Nhả: không đổi gì.
             button_now(&mut h, p, ButtonState::Released);
-            assert_eq!(state(&h), (row.current.to_owned(), expected, expected));
+            assert_eq!(state(&h), (row.pressed.to_owned(), expected, expected));
             // Vẽ lại: khung mới là chuỗi của state, con trỏ vẫn trên ranh giới grapheme.
             h.render();
             assert_eq!(painted(&h), row.redrawn, "{}: sau khi vẽ lại", row.name);
@@ -398,7 +408,7 @@ fn drag_on_a_stale_frame_selects_between_mapped_positions() {
             button_now(&mut h, from, ButtonState::Pressed);
             move_now(&mut h, to);
             let (text, caret, anchor) = state(&h);
-            assert_eq!(text, row.current);
+            assert_eq!(text, row.pressed);
             assert_valid(&row, caret, "kéo");
             assert_eq!(
                 (caret, anchor),
@@ -409,7 +419,7 @@ fn drag_on_a_stale_frame_selects_between_mapped_positions() {
             button_now(&mut h, to, ButtonState::Released);
             assert_eq!(
                 state(&h),
-                (row.current.to_owned(), expected, anchor_expected),
+                (row.pressed.to_owned(), expected, anchor_expected),
                 "{}: nhả giữ vùng chọn",
                 row.name
             );
@@ -490,6 +500,8 @@ struct Model {
     painted: String,
     preedit: Option<(usize, usize, usize, usize)>,
     edits: Vec<(usize, usize, usize)>,
+    /// Chuỗi hiện tại sau lần sửa cuối.
+    current: String,
 }
 
 /// State soạn thảo của ô: (chuỗi đã chốt, vùng chọn, preedit).
@@ -504,6 +516,12 @@ fn edit_state(h: &Harness<Form>) -> (String, std::ops::Range<usize>, Option<Stri
     (edit.text().to_owned(), edit.selection(), preedit)
 }
 
+/// Hoành độ của ranh giới `b` trong `text`.
+fn x_of(text: &str, b: usize) -> f32 {
+    let found = stops(text).into_iter().find(|&(k, _)| k == b);
+    found.expect("đầu preedit là ranh giới").1
+}
+
 impl Model {
     /// Khung vừa vẽ: chụp lại từ state (preedit che vùng chọn), kiểm đúng là chữ đã present.
     fn painted_now(h: &Harness<Form>) -> Self {
@@ -513,13 +531,14 @@ impl Model {
                 format!("{}{p}{}", &text[..sel.start], &text[sel.end..]),
                 Some((sel.start, sel.start + p.len(), sel.start, sel.end)),
             ),
-            None => (text, None),
+            None => (text.clone(), None),
         };
         assert_eq!(painted(h), shown, "khung đã vẽ");
         Self {
             painted: shown,
             preedit,
             edits: Vec::new(),
+            current: text,
         }
     }
 
@@ -529,6 +548,7 @@ impl Model {
             let end_after = after.len() - (before.len() - range.end);
             self.edits.push((range.start, range.end, end_after));
         }
+        after.clone_into(&mut self.current);
     }
 
     /// Byte của chuỗi hiện tại dưới hoành độ `x` của chữ đã vẽ: **một** bước trên tập đích (bảng chữ này không có
@@ -561,6 +581,17 @@ impl Model {
             if (x - bx).abs() < (x - best.1).abs() {
                 best = (b, bx);
             }
+        }
+        // Nhấn ở cuối gạch chân khi chính chữ đang thấy vừa được chốt tại chỗ (lần sửa duy nhất): sau chữ đó.
+        if let (Some((s0, s1, r0, r1)), [(start, end_before, end_after)]) =
+            (self.preedit, self.edits.as_slice())
+            && best.1 > x_of(&self.painted, s0)
+            && best.0 == r1
+            && best.1 == x_of(&self.painted, s1)
+            && (*start, *end_before) == (r0, r1)
+            && self.current[*start..*end_after] == self.painted[s0..s1]
+        {
+            return *end_after;
         }
         let mut p = best.0;
         for &(start, end_before, end_after) in &self.edits {
@@ -621,7 +652,7 @@ fn random_typing_preedit_and_clicking_on_stale_frames_follow_the_painted_structu
         let mut held = false;
         for step in 0..STEPS {
             let ctx = || format!("kịch bản {scenario} bước {step}");
-            let (current, sel, _) = edit_state(&h);
+            let (mut current, sel, composing) = edit_state(&h);
             let (_, caret, _) = state(&h);
             match rng.below(10) {
                 0 | 1 if current.chars().count() < MAX_CHARS - 4 => {
@@ -684,6 +715,16 @@ fn random_typing_preedit_and_clicking_on_stale_frames_follow_the_painted_structu
                             );
                             continue;
                         }
+                    }
+                    // Nhấn hay kéo trong ô đang soạn: chữ dở được chốt trước khi chuột đặt con trỏ.
+                    let mut anchor_before = anchor_before;
+                    if let Some(p) = composing {
+                        let after = format!("{}{p}{}", &current[..sel.start], &current[sel.end..]);
+                        anchor_before = sel.start + p.len();
+                        model.edited(&current, &after, sel);
+                        current = after;
+                        // Phiên cũ kết thúc: preedit kế thuộc phiên mới.
+                        h.send_before_redraw(PlatformEvent::ImeDisabled);
                     }
                     let (text, caret, anchor) = state(&h);
                     assert_eq!(text, current, "{}: chuột không đổi chuỗi", ctx());

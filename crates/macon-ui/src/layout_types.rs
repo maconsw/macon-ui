@@ -179,3 +179,10 @@ pub(crate) fn intersect(a: Rect, b: Rect) -> Rect {
     let (y, h) = axis(a.origin.y, a.size.height, b.origin.y, b.size.height);
     Rect::new(Point::new(x, y), Size::new(w, h))
 }
+
+/// Mép ngang của một cột bảng (U-TABLE): dp tuyệt đối, đã snap.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ColumnSpan {
+    pub left: f32,
+    pub right: f32,
+}

@@ -69,12 +69,14 @@
 //! | `TextInput.value`, `max_len` mà chữ hiển thị không đổi (`max_len` 2 → `None` với `value = "ab"`) | không bit nào (cả hai đường vẽ chỉ đọc chữ hiển thị) |
 //! | `TextInput.on_change` (closure khác), `on_submit`, `on_cancel` (`Some` ↔ `None` hay giá trị khác) | không bit nào (chỉ dispatch đọc) |
 //! | `WidgetState.edit`, `WidgetState.text_scroll_x` | `PAINT` (chữ, con trỏ, vùng chọn, preedit, cuộn ngang trong ô; layout không đọc) |
-//! | `TextArea.value`, `max_bytes` khi chữ **hiển thị** (`display_value`: quy tắc nhiều dòng, cắt theo trần byte) đổi; `placeholder`, `wrap` | `PAINT` |
-//! | `TextArea.value`, `max_bytes`, `min_rows`, `max_rows` khi số dòng của ô (`rows_for` chữ hiển thị: số đoạn kẹp vào `[min, max]`) đổi | `LAYOUT` (thêm `PAINT` nếu chữ hiển thị cũng đổi) |
-//! | `TextArea.on_change` (closure khác), `on_submit` | không bit nào (chỉ dispatch đọc) |
+//! | `TextArea.value` khi chữ **hiển thị** (`display_value`: quy tắc nhiều dòng) đổi; `placeholder`, `wrap` | `PAINT` |
+//! | `TextArea.value`, `min_rows`, `max_rows` khi số dòng của ô (`rows_for` chữ hiển thị: số đoạn kẹp vào `[min, max]`) đổi | `LAYOUT` (thêm `PAINT` nếu chữ hiển thị cũng đổi) |
+//! | `TextArea.on_change` (closure khác), `on_submit`, `max_bytes` (chỉ chặn thao tác của người dùng, không cắt `value`) | không bit nào (chỉ dispatch đọc) |
 //! | `WidgetState.text_scroll_y`, `WidgetState.area_caret` | `PAINT` (cuộn dọc, cột mong muốn, phía chỗ ngắt mềm, lần đưa con trỏ vào tầm nhìn của `TextArea`; layout không đọc) |
 //! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
 //! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |
+//! | `ListEntry`: `Cells.cells`, `Cells.selected` (U-TABLE); đổi giữa `Cells` và loại hàng khác | `PAINT` |
+//! | `ListEntry`: `Cells.on_select`, `Cells.on_activate` | không bit nào |
 //! | `list`: số hàng, khoá hoặc thứ tự hàng đổi (thu/mở nhóm, thêm/xoá mục) | `STRUCTURE` trên node `list` (hàng là node có `WidgetId` theo khoá, H6) |
 //! | `VirtualList.total`, `VirtualList.row_height` | `LAYOUT \| PAINT` (cỡ của danh sách và chỗ của mọi hàng) |
 //! | `VirtualList.key_of`, `row`, `index_of` (closure khác), `overscan`, `first_selected` | không bit nào (nội dung hàng đi qua các hàng được dựng, là con của danh sách và tự phân loại; chỉ số đang chọn đi qua `WidgetState.active_item`) |
@@ -84,6 +86,7 @@
 //! | `SplitPane`: `on_resize` (closure khác), `live` | không bit nào (chỉ dispatch đọc) |
 //! | `split_pane`: thêm hay bớt ô | `STRUCTURE` trên node `split_pane` (danh sách con đổi), kèm `LAYOUT` |
 //! | `Splitter`: trục | `PAINT` (hướng của đường giữa vạch) |
+//! | `Table` | không bit nào (không có dữ liệu); thêm, bớt cột là `STRUCTURE` trên `split_pane` của tiêu đề |
 //! | `WidgetState.split_sizes` | `LAYOUT` (cỡ tạm của các ô khi đang kéo) |
 //! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (dời vị trí con **và** là đầu vào vẽ của chính node: dải tab của `TabBar` cuộn ngang theo nó, không đổi `rect` của node nên quy tắc 3 không bắt được) |
 //! | theme | `LAYOUT \| PAINT` toàn cây |
@@ -147,8 +150,9 @@
 //!    ràng buộc không đổi, cha **không** bị đánh dấu; ngược lại cha nhận `LAYOUT`. Cha `Fixed` hấp thụ.
 //! 2. **Xuống (theo ràng buộc):** cha layout lại thì giao ràng buộc mới cho con; con có cùng ràng buộc và thuộc
 //!    tính thì giữ kết quả. Nếu chỉ vị trí dời, cả cây con được dời toạ độ (không đo lại) và nhận `PAINT`.
-//! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content`, `clip`, `content_size` hoặc `scroll` khác khung trước
-//!    nhận `PAINT`. Hai trường sau bắt thay đổi của thanh cuộn khi `rect` giữ nguyên: nội dung dài ra hay ngắn đi, độ
+//! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content`, `clip`, `content_size`, `scroll` hoặc `columns` khác khung
+//!    trước nhận `PAINT`. `columns` là mép các cột của một hàng trong bảng (U-TABLE): kéo vạch tiêu đề đổi nó mà `rect` của
+//!    hàng giữ nguyên. `content_size` và `scroll` bắt thay đổi của thanh cuộn khi `rect` giữ nguyên: nội dung dài ra hay ngắn đi, độ
 //!    lệch đã áp hay con trượt (`ScrollInfo::thumb`) đổi thì `ScrollView` phải vẽ lại dù hộp của nó không đổi.
 //! 4. **Phụ thuộc vẽ khai báo** (danh sách đóng; thêm phụ thuộc phải sửa ADR hoặc module này): `surface` của tổ
 //!    tiên → màu chữ của con cháu tới node có `surface` riêng; focus → node cũ, node mới và segment vòng focus;
@@ -211,6 +215,7 @@ use crate::components::kinds::image::{Image, ImageFit, ImageSource};
 use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::split::{PaneFact, SplitAxis, SplitSpec};
+use crate::components::kinds::table::TableRow;
 use crate::components::kinds::tabs::{Tab, TabBar};
 use crate::components::kinds::text_area::TextArea;
 use crate::components::kinds::text_input::TextInput;
@@ -483,6 +488,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
         | ElementKind::Column
         | ElementKind::Stack
         | ElementKind::List
+        | ElementKind::Table
         | ElementKind::ScrollView => KindFacts {
             text: None,
             pressable: None,
@@ -586,9 +592,9 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             }
         }
         ElementKind::TextArea(area) => {
-            // Destructure đủ: thêm trường vào `TextArea` thì phải quyết nó vào ô nào. `on_change` (closure) và `on_submit`
-            // chỉ dispatch đọc. `value`, `max_bytes` vào bit qua chữ hiển thị; `value`, `max_bytes`, `min_rows`, `max_rows`
-            // vào `LAYOUT` qua số dòng của ô.
+            // Destructure đủ: thêm trường vào `TextArea` thì phải quyết nó vào ô nào. `on_change` (closure), `on_submit` và
+            // `max_bytes` chỉ dispatch đọc. `value` vào bit qua chữ hiển thị; `value`, `min_rows`, `max_rows` vào `LAYOUT`
+            // qua số dòng của ô.
             let TextArea {
                 value: _,
                 on_change: _,
@@ -876,8 +882,32 @@ fn classify_list_entry<Msg>(old: &ListEntry<Msg>, new: &ListEntry<Msg>) -> Inval
                 Invalidation::NONE
             }
         }
-        (ListEntry::Header(_), ListEntry::Item { .. })
-        | (ListEntry::Item { .. }, ListEntry::Header(_)) => Invalidation::PAINT,
+        (ListEntry::Cells(old), ListEntry::Cells(new)) => {
+            let TableRow {
+                key: _,
+                cells: old_cells,
+                selected: old_selected,
+                on_select: _,
+                on_activate: _,
+            } = old;
+            let TableRow {
+                key: _,
+                cells: new_cells,
+                selected: new_selected,
+                on_select: _,
+                on_activate: _,
+            } = new;
+            if old_cells != new_cells || old_selected != new_selected {
+                Invalidation::PAINT
+            } else {
+                Invalidation::NONE
+            }
+        }
+        (ListEntry::Header(_), ListEntry::Item { .. } | ListEntry::Cells(_))
+        | (ListEntry::Item { .. }, ListEntry::Header(_) | ListEntry::Cells(_))
+        | (ListEntry::Cells(_), ListEntry::Header(_) | ListEntry::Item { .. }) => {
+            Invalidation::PAINT
+        }
     }
 }
 
@@ -1432,6 +1462,7 @@ mod tests {
             split(SplitAxis::Row, 100.0, 48.0, false),
             Element::new(ElementKind::Splitter(SplitAxis::Row)),
             image(|i| i),
+            Element::new(ElementKind::Table),
         ]
     }
 
@@ -1607,12 +1638,28 @@ mod tests {
                         "list.item.grouped",
                     ]
                 }
+                ListEntry::Cells(row) => {
+                    let TableRow {
+                        key: _,
+                        cells: _,
+                        selected: _,
+                        on_select: _,
+                        on_activate: _,
+                    } = row;
+                    &[
+                        "list.cells.cells",
+                        "list.cells.selected",
+                        "list.cells.on_select",
+                        "list.cells.on_activate",
+                    ]
+                }
             },
             ElementKind::Panel
             | ElementKind::Row
             | ElementKind::Column
             | ElementKind::Stack
             | ElementKind::List
+            | ElementKind::Table
             | ElementKind::ScrollView => &[],
             ElementKind::Image(image) => {
                 let Image {
@@ -2075,7 +2122,7 @@ mod tests {
                 "kind.text_area.max_bytes",
                 text_area(|t| t),
                 text_area(|t| t.max_bytes(0)),
-                PAINT,
+                NONE,
             ),
             // Ô nhập văn bản: chữ vẽ đổi là `PAINT` (bề rộng ô không theo chữ); closure, phím giữ, giới hạn thì không bit.
             row(
@@ -2519,6 +2566,10 @@ mod tests {
         Element::new(ElementKind::ListEntry(entry))
     }
 
+    fn cells_entry(f: impl FnOnce(TableRow<Msg>) -> TableRow<Msg>) -> ListEntry<Msg> {
+        ListEntry::Cells(f(TableRow::new("a", ["x", "y"], Msg::A)))
+    }
+
     fn list_view(collapsed: bool) -> crate::widgets::list::ListView<Msg> {
         use crate::widgets::list::{ListSection, ListView};
         ListView::new(vec![
@@ -2547,7 +2598,7 @@ mod tests {
         let header = |f: fn(ListHeader<Msg>) -> ListHeader<Msg>| {
             list_entry_el(ListEntry::Header(f(match header_entry() {
                 ListEntry::Header(h) => h,
-                ListEntry::Item { .. } => unreachable!(),
+                ListEntry::Item { .. } | ListEntry::Cells(_) => unreachable!(),
             })))
         };
         vec![
@@ -2648,6 +2699,37 @@ mod tests {
                     item: ListItem::new("a", "Mục", Msg::A),
                     grouped: true,
                 }),
+                PAINT,
+            ),
+            row(
+                "list.cells.cells",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(ListEntry::Cells(TableRow::new("a", ["x", "z"], Msg::A))),
+                PAINT,
+            ),
+            row(
+                "list.cells.selected",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(cells_entry(|r| r.selected(true))),
+                PAINT,
+            ),
+            row(
+                "list.cells.on_select",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(ListEntry::Cells(TableRow::new("a", ["x", "y"], Msg::B))),
+                NONE,
+            ),
+            row(
+                "list.cells.on_activate",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(cells_entry(|r| r.on_activate(Msg::B))),
+                NONE,
+            ),
+            // Đổi loại hàng cùng khoá.
+            row(
+                "list.cells.cells",
+                list_entry_el(item_entry("a")),
+                list_entry_el(cells_entry(|r| r)),
                 PAINT,
             ),
         ]
@@ -3269,6 +3351,11 @@ mod tests {
         // Tiêu đề nhóm cùng tag `list_entry` với mục nên không nằm trong `samples()`.
         expected.extend(
             kind_fields(list_entry_el(header_entry()).kind())
+                .iter()
+                .copied(),
+        );
+        expected.extend(
+            kind_fields(list_entry_el(cells_entry(|r| r)).kind())
                 .iter()
                 .copied(),
         );

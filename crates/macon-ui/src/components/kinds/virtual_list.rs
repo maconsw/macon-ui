@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use crate::callback::Callback;
 use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
+use crate::components::kinds::table::TableRow;
 use crate::id::Key;
 use crate::layout_types::MAX_DIMENSION;
 
@@ -43,6 +44,8 @@ pub enum VirtualRow<Msg> {
         /// Chỉ số hàng tiêu đề của nhóm chứa mục (thụt vào; ← nhảy tới đó rồi thu nhóm); `None` khi nhóm không có tiêu đề.
         header: Option<usize>,
     },
+    /// Hàng nhiều ô (U-TABLE), không thuộc nhóm.
+    Cells(TableRow<Msg>),
 }
 
 impl<Msg> VirtualRow<Msg> {
@@ -51,12 +54,17 @@ impl<Msg> VirtualRow<Msg> {
         match self {
             Self::Header(header) => &header.key,
             Self::Item { item, .. } => &item.key,
+            Self::Cells(row) => &row.key,
         }
     }
 
     /// Mục đang chọn (tiêu đề nhóm không bao giờ "đang chọn").
     pub(crate) fn is_selected(&self) -> bool {
-        matches!(self, Self::Item { item, .. } if item.selected)
+        match self {
+            Self::Header(_) => false,
+            Self::Item { item, .. } => item.selected,
+            Self::Cells(row) => row.selected,
+        }
     }
 
     /// Hàng `list_entry` mà nó được dựng thành.
@@ -67,6 +75,7 @@ impl<Msg> VirtualRow<Msg> {
                 item,
                 grouped: header.is_some(),
             },
+            Self::Cells(row) => ListEntry::Cells(row),
         }
     }
 }

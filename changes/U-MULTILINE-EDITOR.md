@@ -17,7 +17,7 @@ Không làm (WP con, không làm bản tạm):
 - **U-TEXT-CLICKS**: nhấp đúp chọn từ, nhấp ba chọn dòng (U8b cũng chưa có; cần chuỗi nhấp có hẹn giờ như `list`).
 - **U-TEXT-HSCROLL**: cuộn ngang chữ `Wrap::None` bằng con lăn/trackpad (nay con lăn ngang đi tiếp lên tổ tiên; chữ
   chỉ cuộn ngang theo con trỏ, mục 6).
-- Hai chiều (RTL), tab hiển thị (ký tự tab bị loại như ở U8a).
+- Hai chiều (RTL). (Tab: ban đầu bị loại như ở U8a; từ ui#67 được giữ và hiển thị, xem ghi chú ở mục Thiết kế 1.)
 
 ## Điều kiện thật của engine (đã kiểm bằng mã)
 
@@ -42,6 +42,10 @@ Không làm (WP con, không làm bản tạm):
   Preedit vẫn theo quy tắc một dòng (preedit không chứa ngắt đoạn; nó vẫn có thể trải nhiều **dòng hiển thị**).
 - `with_max_bytes(n)` (mới): trần **byte** của chuỗi (TextArea mặc định 1 MiB = 1.048.576 byte); chèn bị cắt ở ranh
   giới grapheme của phần chèn, giá trị dài hơn của app bị cắt ở ranh giới grapheme.
+- **Đổi ở ui#67 (2026-12-23), thay hai điểm trên:** tab được **giữ** (preedit và ô một dòng vẫn loại; phím Tab vẫn chuyển
+  focus), và giá trị của app **không bao giờ bị cắt**: trần byte chỉ chặn gõ, dán, IME làm chuỗi dài thêm, xoá và thay ngắn
+  hơn vẫn chạy. Mốc tab tính từ đầu **dòng đã vẽ**, nên đoạn có tab bị ngắt mềm giữ hoành độ đo riêng từng dòng
+  (`tabbed_lines`); đoạn không có tab đi đường một bảng như cũ.
 - **Cục bộ theo đoạn.** `\n` luôn là một grapheme riêng và là ranh giới từ (UAX #29 GB4/GB5, WB3a/WB3b), nên mọi phép
   grapheme/từ (bước trái/phải, kẹp về ranh giới, Ctrl+←/→, Ctrl+Backspace) chỉ cần **đoạn** chứa vị trí. Ở chế độ nhiều
   dòng các phép đó cắt đúng đoạn (tìm `\n` hai phía) thay vì quét cả chuỗi (`text_index::check_grapheme_boundary` là
@@ -135,7 +139,7 @@ bị bỏ tới khung kế (không đoán), giống U8b. Giá trị do app đổ
 - Vùng IME theo hộp con trỏ (con trỏ trong preedit theo `cursor` của IME) của dòng hiện hành, cắt vào vùng thấy được và
   cửa sổ như U8b (`ime_bounds`).
 - `on_change` chỉ khi chuỗi **đã chốt** đổi (gõ, IME chốt, xoá, Enter); preedit, di chuyển, chọn, cuộn, app đổi giá trị
-  không phát. Ô mất focus thì preedit bị huỷ (`UiRuntime::set_focus`, như U8b).
+  không phát. Ô mất focus khi đang soạn thì chữ dở được chốt vào nó (ui#66, như U8b).
 
 ### 6. Cuộn
 
@@ -237,7 +241,7 @@ Số test của WP: 53 (`tests/text_area.rs`; 52 lúc đầu, thêm 1 khi sửa 
 | Chọn qua nhiều dòng rồi gõ thay; Ctrl+A | `shift_arrows_select_across_lines_…`, `ctrl_a_selects_every_paragraph`, `press_and_drag_select_across_lines`, mô hình |
 | Nhấn/kéo qua bảng của khung, không đo tiền tố | `pressing_and_dragging_never_measure_text`, `a_press_past_a_line_end_…`, test đếm của bench, mô hình |
 | Khung khác state (sự kiện trước khung vẽ; app đổi giá trị giữa chừng) | `a_press_before_the_redraw_maps_through_an_unpainted_line_break`, `arrow_keys_before_the_redraw_read_the_painted_frame_…`, `an_app_rewriting_the_value_reaches_state_and_frame_together`, mô hình (gõ rồi nhấn trước khung; app đổi giá trị) |
-| Preedit nhiều dòng (gạch chân qua chỗ ngắt mềm, vùng IME theo `cursor`), preedit trên vùng chọn nhiều đoạn, preedit có ngắt dòng vẫn một dòng, rời focus huỷ preedit | `preedit_is_painted_in_its_line_…`, `a_preedit_crossing_a_soft_break_…`, `a_preedit_over_a_selection_across_lines_…`, `a_preedit_with_line_breaks_stays_on_one_line`, `moving_focus_away_cancels_the_preedit_…`, `preedit_targets_keep_bytes_monotonic_…` (1.500 ca), mô hình, golden `preedit_soft_break` |
+| Preedit nhiều dòng (gạch chân qua chỗ ngắt mềm, vùng IME theo `cursor`), preedit trên vùng chọn nhiều đoạn, preedit có ngắt dòng vẫn một dòng, rời focus chốt preedit | `preedit_is_painted_in_its_line_…`, `a_preedit_crossing_a_soft_break_…`, `a_preedit_over_a_selection_across_lines_…`, `a_preedit_with_line_breaks_stays_on_one_line`, `moving_focus_away_commits_the_preedit_once`, `preedit_targets_keep_bytes_monotonic_…` (1.500 ca), mô hình, golden `preedit_soft_break` |
 | `on_change` chỉ khi chuỗi đã chốt đổi | `navigation_selection_and_presses_never_emit_on_change`, `preedit_is_painted_…`, `max_bytes_cuts_typing_…`, `an_app_rejecting_a_change_…`, mô hình (đếm mỗi bước) |
 | Vùng IME theo dòng của con trỏ | `the_ime_area_follows_the_caret_line`, mô hình (mỗi bước) |
 | Cuộn giữ con trỏ; con lăn dọc; chạm đầu; con lăn ngang không bị ô nhận (kể cả chữ tràn ngang) | `typing_past_the_last_row_scrolls_…`, `the_wheel_scrolls_the_text_and_the_next_edit_reveals_…`, `wrap_none_keeps_one_line_and_scrolls_horizontally_…`, `a_horizontal_wheel_passes_the_box_even_when_its_text_overflows_sideways` |

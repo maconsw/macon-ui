@@ -10,7 +10,7 @@ pub(crate) const SPLIT_TAG: &str = "split_pane";
 /// Tên loại của vạch (`ElementKind::tag`).
 pub(crate) const SPLITTER_TAG: &str = "splitter";
 /// Cỡ tối thiểu mặc định của một ô (dp).
-const DEFAULT_MIN: f32 = 48.0;
+pub(crate) const DEFAULT_MIN: f32 = 48.0;
 
 /// Experimental: Trục mà các ô của [`SplitPane`] xếp theo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

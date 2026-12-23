@@ -437,6 +437,7 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, role: TextRole) -> Behavior<
         | ElementKind::Row
         | ElementKind::Column
         | ElementKind::Stack
+        | ElementKind::Table
         | ElementKind::Image(_) => Behavior::Inert,
         ElementKind::SplitPane(spec) => Behavior::SplitPane(Box::new(spec.clone())),
         ElementKind::Splitter(axis) => Behavior::Splitter(*axis),
@@ -2440,7 +2441,12 @@ pub(crate) fn scroll<Msg: Clone>(
                         if can_scroll {
                             env.runtime.scroll_intent(ScrollIntent::Wheel);
                             scroll_by(env, node, change);
-                            return Routed::consumed();
+                            // Nội dung vừa dời dưới con trỏ: vạch đang kéo đi theo con trỏ.
+                            let messages = split::drag_to(env, position);
+                            return Routed {
+                                messages,
+                                ..Routed::consumed()
+                            };
                         }
                     }
                 }

@@ -5,9 +5,10 @@ use std::borrow::Cow;
 
 use crate::callback::Callback;
 use crate::components::KeyCapture;
-use crate::text_edit::{TextEditState, multiline_text, normalized_multiline};
+use crate::text_edit::{TextEditState, multiline_text};
 
-/// Experimental: Trần mặc định của chuỗi trong [`TextArea`]: 1 MiB (1.048.576 byte UTF-8).
+/// Experimental: Trần mặc định của chuỗi trong [`TextArea`] khi người dùng gõ hay dán: 1 MiB (1.048.576 byte UTF-8). Giá
+/// trị do app đưa vào không bị cắt (xem [`TextArea::max_bytes`]).
 pub const DEFAULT_MAX_BYTES: usize = 1 << 20;
 
 /// Experimental: Số dòng thấp nhất mặc định của [`TextArea`].
@@ -101,9 +102,11 @@ impl<Msg> TextArea<Msg> {
         self
     }
 
-    /// Experimental: Trần số **byte** UTF-8 của chuỗi (mặc định [`DEFAULT_MAX_BYTES`]). Gõ hay chèn vượt quá bị cắt ở
-    /// ranh giới grapheme; `value` dài hơn của app bị cắt khi hiển thị (và lần sửa kế tiếp phát `on_change` với chuỗi đã
-    /// cắt).
+    /// Experimental: Trần số **byte** UTF-8 mà gõ, dán hay IME làm chuỗi dài tới được (mặc định [`DEFAULT_MAX_BYTES`]);
+    /// phần vượt quá bị cắt ở ranh giới grapheme.
+    ///
+    /// `value` của app **không bao giờ bị cắt**, kể cả khi dài hơn trần: nó hiện trọn và `on_change` nhận trọn chuỗi. Khi đó
+    /// người dùng xoá được, thay vùng chọn bằng chữ không dài hơn được, nhưng không làm chuỗi dài thêm được.
     #[must_use]
     pub fn max_bytes(mut self, bytes: usize) -> Self {
         self.max_bytes = bytes;
@@ -115,10 +118,10 @@ impl<Msg> TextArea<Msg> {
         &self.value
     }
 
-    /// Chữ chính thật sự hiển thị: `value` qua quy tắc nhiều dòng và cắt theo trần byte (`text_edit::normalized_multiline`,
-    /// cùng quy tắc với state), nguồn duy nhất của chữ khi không có state soạn thảo.
+    /// Chữ chính thật sự hiển thị: `value` qua quy tắc nhiều dòng (`text_edit::multiline_text`, cùng quy tắc với state),
+    /// nguồn duy nhất của chữ khi không có state soạn thảo.
     pub(crate) fn display_value(&self) -> Cow<'_, str> {
-        normalized_multiline(&self.value, Some(self.max_bytes))
+        multiline_text(&self.value)
     }
 
     /// Số dòng của ô theo chữ hiển thị `shown`: số đoạn kẹp vào `[min_rows, max_rows]`.

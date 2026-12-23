@@ -177,15 +177,15 @@ impl TextEditState {
     /// Khác chế độ một dòng của [`TextEditState::new`] ở ba điểm (mọi điểm khác giữ nguyên):
     /// - chữ theo quy tắc nhiều dòng (một hàm duy nhất, ở mọi đường vào: chữ ban đầu, [`TextEditState::set_text`],
     ///   [`EditCommand::Insert`]): `\r\n` và `\r` đơn thành `\n`; các ngắt bắt buộc khác của UAX #14 (U+000B, U+000C,
-    ///   U+0085, U+2028, U+2029) thành `\n`; mọi ký tự điều khiển khác (gồm tab) bị loại. Preedit vẫn theo quy tắc một
-    ///   dòng (không chứa ngắt đoạn);
+    ///   U+0085, U+2028, U+2029) thành `\n`; tab **được giữ**; mọi ký tự điều khiển khác bị loại. Preedit vẫn theo quy
+    ///   tắc một dòng (không chứa ngắt đoạn hay tab);
     /// - phép grapheme và từ (bước trái/phải, kẹp vị trí, Ctrl+←/→, Ctrl+Backspace/Delete) chỉ duyệt **đoạn** chứa vị trí
     ///   (`\n` luôn là một grapheme riêng và là ranh giới từ theo UAX #29), cho cùng kết quả với phép trên cả chuỗi;
     /// - [`Motion::Home`]/[`Motion::End`] là đầu/cuối **chuỗi** (Ctrl+Home/End); đầu/cuối dòng và lên/xuống dòng cần bố
     ///   cục nên do widget đổi thành [`EditCommand::SetCaret`].
     pub fn multiline(text: impl Into<String>) -> Self {
         let text = text.into();
-        let text = normalized_multiline(&text, None).into_owned();
+        let text = multiline_text(&text).into_owned();
         let end = text.len();
         Self {
             text,
@@ -203,14 +203,15 @@ impl TextEditState {
         self.multiline
     }
 
-    /// Experimental: đặt giới hạn số **byte** (UTF-8) của chuỗi chính; chữ hiện có dài hơn bị cắt ở ranh giới grapheme
-    /// cuối cùng không vượt giới hạn. Chèn vượt giới hạn bị cắt ở ranh giới grapheme của phần chèn (không chèn nửa
-    /// grapheme); giá trị của app dài hơn bị cắt như trên.
+    /// Experimental: đặt giới hạn số **byte** (UTF-8) mà thao tác của người dùng làm chuỗi chính dài tới được. Chèn vượt
+    /// giới hạn bị cắt ở ranh giới grapheme của phần chèn (không chèn nửa grapheme).
+    ///
+    /// Chuỗi đã có và giá trị của app ([`TextEditState::set_text`]) **không bao giờ bị cắt**: chuỗi đang dài hơn giới hạn
+    /// còn nguyên, chèn không làm nó dài thêm được (thay vùng chọn: phần chèn tối đa bằng số byte bị thay), còn xoá thì
+    /// như thường.
     #[must_use]
     pub fn with_max_bytes(mut self, bytes: usize) -> Self {
         self.max_bytes = Some(bytes);
-        self.truncate_to_max();
-        self.clamp_selection();
         self
     }
 
@@ -283,16 +284,16 @@ impl TextEditState {
     /// - Giá trị trước hết được làm sạch theo quy tắc chữ của state:
     ///   - **một dòng** (mặc định): ký tự điều khiển và ngắt dòng bị loại;
     ///   - **nhiều dòng** ([`TextEditState::multiline`]): `\r\n` và `\r` đơn thành `\n`, các ngắt bắt buộc khác (U+000B,
-    ///     U+000C, U+0085, U+2028, U+2029) thành `\n`, ký tự điều khiển khác (gồm tab) bị loại.
+    ///     U+000C, U+0085, U+2028, U+2029) thành `\n`, tab được giữ, ký tự điều khiển khác bị loại.
     /// - Giá trị đã làm sạch trùng chuỗi hiện có thì **không làm gì** (giữ nguyên con trỏ, vùng chọn và preedit), để app
     ///   phản chiếu lại `on_change` mà không phá phiên IME.
-    /// - Giá trị khác thì thay chuỗi rồi cắt theo cả hai giới hạn có đặt: [`max_len`](Self::max_len) (số grapheme) và
-    ///   [`max_bytes`](Self::max_bytes) (số byte UTF-8), luôn ở ranh giới grapheme; con trỏ và điểm neo được kẹp về
-    ///   ranh giới grapheme trong chuỗi mới. Preedit được giữ nguyên.
+    /// - Giá trị khác thì thay chuỗi rồi cắt theo [`max_len`](Self::max_len) nếu có đặt (số grapheme, ở ranh giới
+    ///   grapheme); [`max_bytes`](Self::max_bytes) không cắt giá trị của app. Con trỏ và điểm neo được kẹp về ranh giới
+    ///   grapheme trong chuỗi mới. Preedit được giữ nguyên.
     pub fn set_text(&mut self, text: impl Into<String>) {
         let text = text.into();
         let text = if self.multiline {
-            normalized_multiline(&text, None)
+            multiline_text(&text)
         } else {
             normalized(&text, None)
         };
@@ -396,10 +397,11 @@ impl TextEditState {
         }
         let sel = self.selection();
         let kept = self.text.len() - sel.len();
-        // Trần byte: phần chèn cắt ở ranh giới grapheme của chính nó (số byte không đổi khi ghép với hai phía).
+        // Trần byte: phần chèn cắt ở ranh giới grapheme của chính nó (số byte không đổi khi ghép với hai phía). Chuỗi đang
+        // dài hơn trần (giá trị của app không bị cắt) thì trần là chính độ dài đó: chèn không làm nó dài thêm.
         let s = match self.max_bytes {
             Some(max) => {
-                let room = max.saturating_sub(kept);
+                let room = max.max(self.text.len()) - kept;
                 let piece = &s[..floor_grapheme_in(&s, room.min(s.len()), self.multiline)];
                 if piece.is_empty() {
                     return;
@@ -505,12 +507,6 @@ impl TextEditState {
     fn truncate_to_max(&mut self) {
         if let Some(max) = self.max_len {
             let keep = first_graphemes(&self.text, max).len();
-            self.text.truncate(keep);
-        }
-        if let Some(max) = self.max_bytes
-            && self.text.len() > max
-        {
-            let keep = floor_grapheme_in(&self.text, max, self.multiline);
             self.text.truncate(keep);
         }
     }
@@ -832,7 +828,7 @@ fn word_step(text: &str, at: usize, dir: Direction, multiline: bool) -> usize {
     p.start + text_index::word_boundary(&text[p], local, dir).unwrap_or(local)
 }
 
-/// Có ký tự mà quy tắc nhiều dòng ([`multiline_text`]) phải đổi hay loại: mọi ký tự điều khiển trừ `\n` (gồm `\r`), và
+/// Có ký tự mà quy tắc nhiều dòng ([`multiline_text`]) phải đổi hay loại: mọi ký tự điều khiển trừ `\n` và tab, và
 /// U+2028, U+2029. Quét theo byte (một lượt) theo khối 64 byte: mỗi khối được lọc thô bằng một phép gộp **không** dừng
 /// sớm (trình biên dịch vector hoá được; chuỗi của ô nhiều dòng có thể dài cả MiB và được quét ở mỗi lần sửa), chỉ khối
 /// có byte đáng ngờ (điều khiển C0, DEL, byte đầu `0xC2` của C1, byte đầu `0xE2` của U+2028/U+2029) mới được kiểm kỹ.
@@ -841,14 +837,16 @@ fn needs_multiline_clean(s: &str) -> bool {
     let b = s.as_bytes();
     let exact = |i: usize| {
         let x = b[i];
-        (x < 0x20 && x != b'\n')
+        (x < 0x20 && !matches!(x, b'\n' | b'\t'))
             || x == 0x7f
             || (x == 0xc2 && matches!(b.get(i + 1), Some(0x80..=0x9f)))
             || (x == 0xe2
                 && b.get(i + 1) == Some(&0x80)
                 && matches!(b.get(i + 2), Some(0xa8 | 0xa9)))
     };
-    let suspect = |x: u8| ((x < 0x20) & (x != b'\n')) | (x == 0x7f) | (x == 0xc2) | (x == 0xe2);
+    let suspect = |x: u8| {
+        ((x < 0x20) & (x != b'\n') & (x != b'\t')) | (x == 0x7f) | (x == 0xc2) | (x == 0xe2)
+    };
     let mut start = 0;
     for chunk in b.chunks(CHUNK) {
         if chunk.iter().fold(false, |acc, &x| acc | suspect(x))
@@ -862,8 +860,9 @@ fn needs_multiline_clean(s: &str) -> bool {
 }
 
 /// Chữ **nhiều dòng** của `s` (quy tắc duy nhất của ô nhiều dòng, xem [`TextEditState::multiline`]): `\r\n` và `\r`
-/// đơn thành `\n`; U+000B, U+000C, U+0085, U+2028, U+2029 thành `\n`; ký tự điều khiển khác bị loại. Không có gì để
-/// đổi thì mượn `s`, không cấp phát.
+/// đơn thành `\n`; U+000B, U+000C, U+0085, U+2028, U+2029 thành `\n`; tab được giữ; ký tự điều khiển khác bị loại. Không
+/// có gì để đổi thì mượn `s`, không cấp phát. Cũng là quy tắc DUY NHẤT của chữ hiển thị của ô nhiều dòng (state và đường
+/// vẽ không qua `UiApp`): trần byte không cắt giá trị của app.
 pub(crate) fn multiline_text(s: &str) -> Cow<'_, str> {
     if !needs_multiline_clean(s) {
         return Cow::Borrowed(s);
@@ -879,29 +878,12 @@ pub(crate) fn multiline_text(s: &str) -> Cow<'_, str> {
                 out.push('\n');
             }
             '\n' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}' => out.push('\n'),
+            '\t' => out.push(c),
             c if c.is_control() => {}
             c => out.push(c),
         }
     }
     Cow::Owned(out)
-}
-
-/// Chữ chính nhiều dòng của một giá trị do app đưa vào: [`multiline_text`] rồi cắt theo `max_bytes` ở ranh giới grapheme
-/// lớn nhất không vượt giới hạn. Quy tắc DUY NHẤT của chữ hiển thị của ô nhiều dòng (state và đường vẽ không qua
-/// `UiApp`). Không có gì để đổi hay cắt thì mượn `s`.
-pub(crate) fn normalized_multiline(s: &str, max_bytes: Option<usize>) -> Cow<'_, str> {
-    let clean = multiline_text(s);
-    let Some(max) = max_bytes.filter(|&m| m < clean.len()) else {
-        return clean;
-    };
-    let keep = floor_grapheme_in(&clean, max, true);
-    match clean {
-        Cow::Borrowed(b) => Cow::Borrowed(&b[..keep]),
-        Cow::Owned(mut o) => {
-            o.truncate(keep);
-            Cow::Owned(o)
-        }
-    }
 }
 
 fn is_blank(segment: &str) -> bool {
@@ -1181,7 +1163,9 @@ mod tests {
             multiline_text("1\u{b}2\u{c}3\u{85}4\u{2028}5\u{2029}6"),
             "1\n2\n3\n4\n5\n6"
         );
-        assert_eq!(multiline_text("t\ta\u{0}b\u{7f}c\u{9f}d"), "tabcd");
+        assert_eq!(multiline_text("t\ta\u{0}b\u{7f}c\u{9f}d"), "t\tabcd");
+        // Chỉ có tab thì không có gì để đổi: mượn, không cấp phát.
+        assert!(matches!(multiline_text("a\tb"), Cow::Borrowed("a\tb")));
         assert_eq!(multiline_text("\r\r\n\n"), "\n\n\n");
         let kept = "a\nb ệ\u{1F468}\u{200D}\u{1F469} \u{a0}\u{200b}";
         assert!(matches!(multiline_text(kept), Cow::Borrowed(k) if k == kept));
@@ -1193,20 +1177,22 @@ mod tests {
         s.apply(EditCommand::Insert("1\r\n2".to_owned()));
         assert_eq!(s.text(), "p\nq1\n2");
         // Preedit vẫn một dòng.
-        s.apply(EditCommand::SetPreedit(Preedit::new("m\nn", None)));
+        s.apply(EditCommand::SetPreedit(Preedit::new("m\n\tn", None)));
         assert_eq!(s.preedit().expect("preedit").text, "mn");
-        // Chế độ một dòng không đổi: ngắt dòng bị loại.
-        let mut one = TextEditState::new("ab");
-        one.apply(EditCommand::Insert("\n".to_owned()));
+        // Chế độ một dòng không đổi: ngắt dòng và tab bị loại.
+        let mut one = TextEditState::new("a\tb");
+        one.apply(EditCommand::Insert("\n\t".to_owned()));
         assert_eq!(one.text(), "ab");
     }
 
     #[test]
     fn multiline_clean_check_matches_a_char_level_definition_at_every_chunk_offset() {
-        // Định nghĩa tham chiếu theo ký tự: điều khiển trừ `\n`, hay U+2028/U+2029.
+        // Định nghĩa tham chiếu theo ký tự: điều khiển trừ `\n` và tab, hay U+2028/U+2029.
         let reference = |s: &str| {
-            s.chars()
-                .any(|c| (c.is_control() && c != '\n') || matches!(c, '\u{2028}' | '\u{2029}'))
+            s.chars().any(|c| {
+                (c.is_control() && !matches!(c, '\n' | '\t'))
+                    || matches!(c, '\u{2028}' | '\u{2029}')
+            })
         };
         let pieces = [
             "a",
@@ -1295,22 +1281,49 @@ mod tests {
         assert_eq!(s.text(), "abe\u{301}");
         let out = s.apply(EditCommand::Insert("y".to_owned()));
         assert!(!out.text_changed && s.text() == "abe\u{301}");
-        s.set_text("123e\u{301}");
-        assert_eq!(s.text(), "123", "giá trị của app cắt ở ranh giới grapheme");
-        assert_eq!(s.caret(), 3);
-        let s = TextEditState::multiline("abcdef").with_max_bytes(0);
-        assert_eq!((s.text(), s.caret()), ("", 0));
-        assert_eq!(normalized_multiline("a\r\nbc", Some(3)), "a\nb");
-        assert_eq!(normalized_multiline("a\r\nbc", Some(usize::MAX)), "a\nbc");
-        assert!(matches!(
-            normalized_multiline("ab", Some(2)),
-            Cow::Borrowed("ab")
-        ));
         // Chọn rồi chèn: chỗ trống tính cả vùng bị thay.
         let mut s = TextEditState::multiline("abcd").with_max_bytes(4);
         s.apply(EditCommand::SelectAll);
         s.apply(EditCommand::Insert("wxyz!".to_owned()));
         assert_eq!(s.text(), "wxyz");
+    }
+
+    /// Trần byte chỉ chặn thao tác của người dùng làm chuỗi dài thêm: giá trị của app vượt trần còn nguyên ở mọi đường
+    /// vào, xoá và thay bằng chữ không dài hơn vẫn chạy (ui#67).
+    #[test]
+    fn max_bytes_never_cuts_the_app_value_and_only_blocks_growth() {
+        let mut s = TextEditState::multiline("abcdefgh").with_max_bytes(4);
+        assert_eq!((s.text(), s.caret()), ("abcdefgh", 8));
+        s.set_text("12345678\t9");
+        assert_eq!(s.text(), "12345678\t9");
+        let out = s.apply(EditCommand::Insert("x".to_owned()));
+        assert_eq!((out, s.text()), (EditOutcome::default(), "12345678\t9"));
+        // Thay vùng chọn: tối đa bằng đúng số byte bị thay.
+        s.apply(EditCommand::SetCaret {
+            byte: 0,
+            select: false,
+        });
+        s.apply(EditCommand::SetCaret {
+            byte: 3,
+            select: true,
+        });
+        s.apply(EditCommand::Insert("wxyz".to_owned()));
+        assert_eq!(s.text(), "wxy45678\t9");
+        // Chữ không vừa chỗ của vùng chọn: không chèn, vùng chọn không mất.
+        s.apply(EditCommand::SetCaret {
+            byte: 2,
+            select: true,
+        });
+        let out = s.apply(EditCommand::Insert("ệ".to_owned()));
+        assert!(!out.text_changed);
+        assert_eq!(s.selected_text(), "y");
+        s.apply(EditCommand::Backspace);
+        assert_eq!(s.text(), "wx45678\t9");
+        // Dưới trần thì trần có hiệu lực như thường.
+        s.apply(EditCommand::SelectAll);
+        s.apply(EditCommand::Insert("a".to_owned()));
+        s.apply(EditCommand::Insert("bcdefgh".to_owned()));
+        assert_eq!(s.text(), "abcd");
     }
 
     #[test]
