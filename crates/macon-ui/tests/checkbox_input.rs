@@ -9,7 +9,7 @@ use macon_ui::engine::input::{
 };
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::WidgetId;
-use macon_ui::layouts::{Align, Insets};
+use macon_ui::layouts::{Align, Insets, Length};
 use macon_ui::runtime::{EventFlow, Ui};
 use macon_ui::testing::{Harness, audit_targets};
 use macon_ui::widgets::checkbox::Checkbox;
@@ -21,6 +21,7 @@ enum Msg {
     Other,
     Disable,
     OpenModal,
+    Stretch,
 }
 
 #[derive(Default)]
@@ -29,6 +30,7 @@ struct App {
     checked: bool,
     disabled: bool,
     modal: bool,
+    stretched: bool,
     toggles: usize,
     /// Số `TextInput` lọt tới app.
     leaked: usize,
@@ -46,17 +48,24 @@ impl Ui for App {
             Msg::Other => {}
             Msg::Disable => self.disabled = true,
             Msg::OpenModal => self.modal = true,
+            Msg::Stretch => self.stretched = true,
         }
     }
 
     fn view(&self) -> Element<Msg> {
-        let checkbox = Element::checkbox(Checkbox::new(self.label, self.checked, Msg::Toggle));
+        let mut checkbox = Element::checkbox(Checkbox::new(self.label, self.checked, Msg::Toggle));
+        let mut width = Length::Hug;
+        if self.stretched {
+            width = Length::Fill(1.0);
+            checkbox = checkbox.width(width);
+        }
         let form = Element::column(vec![
             Element::button("Trước", Msg::Other).with_key("before"),
             checkbox.with_key("box").disabled(self.disabled),
             Element::button("Sau", Msg::Other).with_key("after"),
         ])
         .align(Align::Start)
+        .width(width)
         .gap(8.0)
         .padding(Insets::all(8.0))
         .with_key("form");
@@ -122,6 +131,20 @@ fn clicking_the_box_or_the_label_toggles_once() {
     assert_eq!((h.app().toggles, h.app().checked), (1, true));
     h.click_at(label);
     assert_eq!((h.app().toggles, h.app().checked), (2, false));
+}
+
+/// Vùng bấm là cả node: ô bị kéo giãn thì phần trống bên phải nhãn cũng bật/tắt.
+#[test]
+fn clicking_the_blank_part_of_a_stretched_checkbox_toggles() {
+    let mut h = start();
+    h.post([Msg::Stretch]);
+    let area = area(&h);
+    assert_eq!(area.size.width, 184.0, "đầy cột");
+    h.click_at(Point::new(
+        area.origin.x + area.size.width - 2.0,
+        area.origin.y + 16.0,
+    ));
+    assert_eq!((h.app().toggles, h.app().checked), (1, true));
 }
 
 #[test]

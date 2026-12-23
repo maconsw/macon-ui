@@ -18,6 +18,9 @@
 //!
 //! Nhãn một dòng, không xuống dòng; bề rộng `Fixed` hẹp hơn nhãn thì nhãn tràn ra phải, như nút.
 //!
+//! Vùng bấm là **cả node**, không chỉ ô và nhãn: ô bị kéo giãn (`Align::Stretch`, `.width(Length::Fill(1.0))`) thì nhấp vào phần
+//! trống bên phải nhãn cũng bật/tắt. Muốn vùng bấm ôm sát nhãn thì để bề rộng `Hug` trong cha căn `Align::Start`.
+//!
 //! # Vẽ
 //!
 //! Ô vuông `controls.icon_size` ở mép trái của vùng nội dung, giữa theo chiều dọc; đệm ngang mặc định `spacing.xs` giữ vòng

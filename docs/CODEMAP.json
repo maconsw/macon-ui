@@ -910,7 +910,7 @@
           {
             "file": "tests/checkbox_input.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/click_timer_budget.rs",
@@ -2658,7 +2658,7 @@
           {
             "file": "tests/checkbox_input.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/click_timer_budget.rs",
@@ -4421,7 +4421,7 @@
           {
             "file": "tests/checkbox_input.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/click_timer_budget.rs",
@@ -5526,7 +5526,7 @@
           {
             "file": "tests/checkbox_input.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/click_timer_budget.rs",
@@ -6756,7 +6756,7 @@
           {
             "file": "tests/checkbox_input.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/click_timer_budget.rs",
@@ -8255,7 +8255,7 @@
           {
             "file": "tests/checkbox_input.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/click_timer_budget.rs",
@@ -9918,11 +9918,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 51,
+          "line": 54,
           "methods": [
             {
               "class": "production",
-              "line": 54,
+              "line": 57,
               "name": "checkbox",
               "vis": "pub"
             }
@@ -10696,7 +10696,7 @@
           {
             "file": "tests/checkbox_input.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/click_timer_budget.rs",
@@ -11491,7 +11491,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 49,
+          "line": 52,
           "name": "CheckState",
           "path": "src/widgets/checkbox.rs",
           "vis": "pub"
@@ -11499,7 +11499,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 49,
+          "line": 52,
           "name": "Checkbox",
           "path": "src/widgets/checkbox.rs",
           "vis": "pub"
@@ -11519,11 +11519,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 51,
+          "line": 54,
           "methods": [
             {
               "class": "production",
-              "line": 54,
+              "line": 57,
               "name": "checkbox",
               "vis": "pub"
             }
@@ -11545,7 +11545,7 @@
           {
             "file": "tests/checkbox_input.rs",
             "match": "name",
-            "tests": 14
+            "tests": 15
           }
         ],
         "unit": 0
@@ -12244,7 +12244,7 @@
           {
             "file": "tests/checkbox_input.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/hit_audit_model.rs",
