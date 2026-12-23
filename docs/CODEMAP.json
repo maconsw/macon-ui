@@ -2416,7 +2416,7 @@
           {
             "file": "tests/checkbox.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/checkbox_input.rs",
@@ -3845,7 +3845,7 @@
           {
             "file": "tests/checkbox.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/checkbox_input.rs",
@@ -4604,7 +4604,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 953,
+          "line": 955,
           "name": "layout",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -4932,7 +4932,7 @@
           {
             "file": "tests/checkbox.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/checkbox_input.rs",
@@ -5239,7 +5239,7 @@
           {
             "file": "tests/checkbox.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/engine_contract.rs",
@@ -5483,60 +5483,66 @@
             {
               "class": "production",
               "line": 364,
+              "name": "path",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 368,
               "name": "text",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 370,
+              "line": 374,
               "name": "clip_group",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 429,
+              "line": 433,
               "name": "surface_color",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 447,
+              "line": 451,
               "name": "border_of",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 457,
+              "line": 461,
               "name": "text_color",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 463,
+              "line": 467,
               "name": "backdrop_over",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 469,
+              "line": 473,
               "name": "text_color_over",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 479,
+              "line": 483,
               "name": "on_color_over",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 491,
+              "line": 495,
               "name": "fade",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 499,
+              "line": 503,
               "name": "finish",
               "vis": "pub(crate)"
             }
@@ -6120,7 +6126,7 @@
           {
             "file": "tests/checkbox.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/checkbox_input.rs",
@@ -6699,7 +6705,7 @@
           {
             "file": "tests/checkbox.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/icons.rs",
@@ -6764,7 +6770,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 160,
+          "line": 177,
           "name": "assert_golden",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6772,7 +6778,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 147,
+          "line": 164,
           "name": "dump_display_list",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6780,7 +6786,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 24,
+          "line": 25,
           "name": "FakeClipboardWrite",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6788,7 +6794,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 24,
+          "line": 25,
           "name": "FakeHost",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6796,7 +6802,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 24,
+          "line": 25,
           "name": "FiredTimer",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6804,7 +6810,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 23,
+          "line": 24,
           "name": "Harness",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6812,7 +6818,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 23,
+          "line": 24,
           "name": "HarnessBuilder",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6820,7 +6826,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 25,
+          "line": 26,
           "name": "ScriptedRun",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6828,7 +6834,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 26,
+          "line": 27,
           "name": "TargetIssue",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6836,7 +6842,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 22,
+          "line": 23,
           "name": "TextSizeIssue",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6844,7 +6850,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 26,
+          "line": 27,
           "name": "audit_targets",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6852,7 +6858,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 22,
+          "line": 23,
           "name": "audit_text_sizes",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6860,7 +6866,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 25,
+          "line": 26,
           "name": "click_events",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6868,7 +6874,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 25,
+          "line": 26,
           "name": "run_scripted",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6876,7 +6882,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 25,
+          "line": 26,
           "name": "run_scripted_app",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -6919,7 +6925,7 @@
           "declared": true,
           "doc": "Công cụ test cho lớp UI (experimental): kết xuất `DisplayList` thành văn bản để so golden, so golden an toàn, [`FakeHost`] là môi trường giả cho [`UiHost`](crate::app::UiHost), và [`Harness`] chạy cả một [`UiApp`](crate::app::UiApp) trên `FakeHost` với thời gian ảo (có sẵn hàm bơm input: `click`, `press`, `type_text`...) và [`audit_targets`] kiểm vùng bấm tối thiểu.",
           "path": "src/testing/mod.rs",
-          "tests": 6
+          "tests": 7
         },
         {
           "class": "production",
@@ -7599,7 +7605,7 @@
           {
             "file": "tests/checkbox.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/checkbox_input.rs",
@@ -7797,7 +7803,7 @@
             "tests": 2
           }
         ],
-        "unit": 10
+        "unit": 11
       },
       "used_by": [],
       "visibility": "pub"
@@ -8398,7 +8404,7 @@
           {
             "file": "tests/checkbox.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/engine_contract.rs",
@@ -9206,11 +9212,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 46,
+          "line": 51,
           "methods": [
             {
               "class": "production",
-              "line": 49,
+              "line": 54,
               "name": "checkbox",
               "vis": "pub"
             }
@@ -9963,7 +9969,7 @@
           {
             "file": "tests/checkbox.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/checkbox_input.rs",
@@ -10580,7 +10586,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 488,
+  "src_tests": 489,
   "unmatched_integration_tests": [],
   "widgets": [
     {
@@ -10728,7 +10734,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 44,
+          "line": 49,
           "name": "CheckState",
           "path": "src/widgets/checkbox.rs",
           "vis": "pub"
@@ -10736,7 +10742,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 44,
+          "line": 49,
           "name": "Checkbox",
           "path": "src/widgets/checkbox.rs",
           "vis": "pub"
@@ -10756,11 +10762,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 46,
+          "line": 51,
           "methods": [
             {
               "class": "production",
-              "line": 49,
+              "line": 54,
               "name": "checkbox",
               "vis": "pub"
             }
@@ -10777,7 +10783,7 @@
           {
             "file": "tests/checkbox.rs",
             "match": "name",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/checkbox_input.rs",

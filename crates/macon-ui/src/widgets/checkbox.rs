@@ -20,8 +20,12 @@
 //!
 //! # Vẽ
 //!
-//! Ô vuông `controls.icon_size` ở mép trái, giữa theo chiều dọc. Dấu là `Icon::StatusDone` (`Checked`) hoặc một gạch ngang
-//! (`Mixed`), nên ba trạng thái khác nhau về hình, không chỉ về màu.
+//! Ô vuông `controls.icon_size` ở mép trái của vùng nội dung, giữa theo chiều dọc; đệm ngang mặc định `spacing.xs` giữ vòng
+//! focus cách ô và nhãn. Dấu là một nét `✓` ([`PathPrimitive`]; `Checked`) hoặc một gạch ngang (`Mixed`), nên ba trạng thái
+//! khác nhau về hình, không chỉ về màu. Cạnh của path chỉ mịn khi cửa sổ bật MSAA (`WindowConfig::with_msaa`; mặc định
+//! tắt).
+//!
+//! [`PathPrimitive`]: crate::engine::display_list::PathPrimitive
 //!
 //! | Phần | Nền thường | Nền `Primary` | Nền `Selection` |
 //! |---|---|---|---|
@@ -33,13 +37,14 @@
 //! vô hiệu thì mọi màu mờ đi và không có lớp đó. `Element::color` đổi màu nhãn, `Element::radius` đổi góc của ô;
 //! `surface`, `border` và `tone` không có tác dụng.
 
+use std::cell::RefCell;
+
 use crate::components::kinds::checkbox::box_slot;
 use crate::components::{Element, ElementKind, SurfaceRole};
-use crate::engine::display_list::{RectPrimitive, TextPrimitive};
+use crate::engine::display_list::{PathPrimitive, RectPrimitive, TextPrimitive};
 use crate::engine::geometry::{Color, Point, Rect, Size};
-use crate::icons::Icon;
+use crate::engine::graphics::path::{LineCap, LineJoin, Path, PathBuilder, StrokeStyle};
 use crate::painter::{NodeCtx, Painter, corner_radius, has_area, non_negative, scale_alpha};
-use crate::widgets::tabs;
 
 pub use crate::components::kinds::checkbox::{CheckState, Checkbox};
 
@@ -51,7 +56,20 @@ impl<Msg> Element<Msg> {
     }
 }
 
-/// Cỡ (dp) của gạch ngang ở trạng thái `Mixed`.
+/// Cạnh ô (dp) mà số đo của hai dấu dưới đây tính theo; ô cỡ khác thì dấu co theo.
+const DESIGN: f32 = 16.0;
+
+/// Ba đỉnh của `✓` trong ô cạnh [`DESIGN`]: hai nhánh 45°, hộp bao đối xứng quanh tâm ô.
+const CHECK: [Point; 3] = [
+    Point { x: 3.5, y: 8.0 },
+    Point { x: 6.5, y: 11.0 },
+    Point { x: 12.5, y: 5.0 },
+];
+
+/// Độ rộng (dp) nét của `✓` trong ô cạnh [`DESIGN`].
+const CHECK_WIDTH: f32 = 2.0;
+
+/// Cỡ (dp) của gạch ngang ở trạng thái `Mixed` trong ô cạnh [`DESIGN`].
 const BAR: Size = Size {
     width: 8.0,
     height: 2.0,
@@ -89,7 +107,7 @@ pub(crate) fn paint<Msg>(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, checkbox:
     let mark = painter.fade(mark, disabled);
     match checkbox.state {
         CheckState::Unchecked => {}
-        CheckState::Checked => tabs::paint_icon(painter, Icon::StatusDone, square, mark),
+        CheckState::Checked => paint_check(painter, square, mark),
         CheckState::Mixed => {
             let bar = bar(painter, square);
             painter.rect(RectPrimitive::new(bar, mark));
@@ -137,13 +155,60 @@ fn square(painter: &Painter<'_>, content: Rect) -> Rect {
     Rect::new(Point::new(left, top), size)
 }
 
-/// Gạch ngang giữa ô, trên lưới pixel, cao ít nhất một pixel vật lý.
+/// Dấu `✓` giữa ô. Path dựng quanh gốc `(0, 0)` và đặt bằng `offset`, để mọi ô cùng cỡ dùng chung một `Path`.
+fn paint_check(painter: &mut Painter<'_>, square: Rect, color: Color) {
+    let side = painter.theme.controls.icon_size;
+    let Ok(mut stroke) = StrokeStyle::new(CHECK_WIDTH * side / DESIGN) else {
+        return;
+    };
+    stroke.join = LineJoin::Round;
+    stroke.cap = LineCap::Round;
+    let Some(path) = check_path(side) else {
+        return;
+    };
+    let offset = Point::new(
+        square.origin.x + (square.size.width - side) / 2.0,
+        square.origin.y + (square.size.height - side) / 2.0,
+    );
+    painter.path(PathPrimitive::stroke(path, stroke, color).with_offset(offset));
+}
+
+/// `Path` của `✓` cho ô cạnh `side`. Giữ lại bản gần nhất: engine giữ lưới theo số nhận dạng của `Path`, dựng mới mỗi
+/// khung là tessellate lại mỗi khung. `None` nếu engine từ chối (`side` bằng 0 hay không hữu hạn).
+fn check_path(side: f32) -> Option<Path> {
+    thread_local! {
+        static LAST: RefCell<Option<(u32, Path)>> = const { RefCell::new(None) };
+    }
+    LAST.with_borrow_mut(|last| match last {
+        Some((bits, path)) if *bits == side.to_bits() => Some(path.clone()),
+        _ => {
+            let [a, b, c] = CHECK.map(|p| Point::new(p.x * side / DESIGN, p.y * side / DESIGN));
+            let path = PathBuilder::new()
+                .move_to(a)
+                .line_to(b)
+                .line_to(c)
+                .finish()
+                .ok()?;
+            *last = Some((side.to_bits(), path.clone()));
+            Some(path)
+        }
+    })
+}
+
+/// Gạch ngang giữa ô. Tính bằng pixel vật lý: mỗi cạnh của gạch chẵn lẻ như cạnh của ô, nên hai lề bằng nhau.
 fn bar(painter: &Painter<'_>, square: Rect) -> Rect {
-    let left = square.origin.x + (square.size.width - BAR.width) / 2.0;
-    let top = square.origin.y + (square.size.height - BAR.height) / 2.0;
-    let (x, y) = (painter.snap(left), painter.snap(top));
-    let height = painter.snap(BAR.height).max(1.0 / painter.scale);
-    let width = painter.snap(left + BAR.width) - x;
+    let scale = painter.scale;
+    let factor = painter.theme.controls.icon_size / DESIGN;
+    let axis = |origin: f32, outer: f32, length: f32| {
+        let outer = (outer * scale).round();
+        let parity = outer.rem_euclid(2.0);
+        let least = if parity == 0.0 { 2.0 } else { 1.0 };
+        let inner = (((length * factor * scale - parity) / 2.0).round() * 2.0 + parity).max(least);
+        let start = (origin * scale).round() + (outer - inner) / 2.0;
+        (start / scale, inner / scale)
+    };
+    let (x, width) = axis(square.origin.x, square.size.width, BAR.width);
+    let (y, height) = axis(square.origin.y, square.size.height, BAR.height);
     Rect::new(Point::new(x, y), Size::new(width, height))
 }
 

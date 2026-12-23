@@ -240,7 +240,7 @@ fn audit_targets_passes_with_an_empty_label() {
     let h = Harness::new(App::default(), Size::new(200.0, 160.0));
     let ids = h.interactive_ids();
     assert!(ids.contains(&id("box")));
-    assert_eq!(area(&h).size, Size::new(24.0, 32.0));
+    assert_eq!(area(&h).size, Size::new(32.0, 32.0));
     let issues = audit_targets(h.ui_app(), &ids, 24.0);
     assert!(issues.is_empty(), "{issues:#?}");
 }

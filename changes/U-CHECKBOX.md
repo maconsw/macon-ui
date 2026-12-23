@@ -25,7 +25,10 @@ bảng màu ở `//!` của `widgets::checkbox`.
 - Nhãn một dòng; bề rộng `Fixed` hẹp hơn nhãn thì nhãn tràn, như nút.
 - Trên nền `Primary`, ô `Checked`/`Mixed` tô `on_primary` và lớp trạng thái cũng `on_primary`, nên hover và nhấn **không thấy được** ở đó.
 - Theme tối, đang nhấn: viền của ô `Unchecked` so với phần **trong** ô chỉ 2,84:1; với nền ngoài vẫn ≥ 3:1.
-- Dấu `✓` là glyph, tuỳ phông của máy (như mọi icon chữ). Chưa thử trên cửa sổ thật.
+- Dấu `✓` là nét path (không tuỳ phông). Engine mặc định tắt MSAA nên cạnh chéo có răng cưa; app bật
+  `WindowConfig::with_msaa` thì mịn. Chưa thử trên cửa sổ thật.
+- Đệm ngang mặc định `spacing.xs` nên ô thụt 4 dp so với mép node; `Element::padding` của app thay đệm này (đệm ngang 0 thì
+  vòng focus lại sát ô).
 - Chưa công bố cho trình đọc màn hình (macon-ui chưa có trợ năng).
 
 ## Kiểm

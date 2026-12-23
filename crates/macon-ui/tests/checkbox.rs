@@ -3,8 +3,11 @@
 use std::path::PathBuf;
 
 use macon_ui::components::{Element, ElementKind, SurfaceRole};
-use macon_ui::engine::display_list::{DisplayList, Primitive, RectPrimitive, TextPrimitive};
+use macon_ui::engine::display_list::{
+    DisplayList, PathPrimitive, Primitive, RectPrimitive, TextPrimitive,
+};
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
+use macon_ui::engine::graphics::path::{LineCap, LineJoin, PathBuilder, PathStyle, StrokeStyle};
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{
     Align, FixedAdvanceMeasure, Insets, LayoutInput, LayoutNode, LayoutTree, layout,
@@ -50,17 +53,17 @@ fn the_description_reads_back() {
     assert_eq!(inside, c);
 }
 
-/// 10 ký tự, chữ 14, mỗi ký tự 0,5 em: 70 dp, sau chỗ của ô (16 + 8).
+/// 10 ký tự, chữ 14, mỗi ký tự 0,5 em: 70 dp, sau chỗ của ô (16 + 8), đệm ngang `spacing.xs` (4) mỗi bên.
 #[test]
 fn layout_reserves_the_box_before_the_label() {
     let node = lay(checkbox("0123456789", CheckState::Unchecked));
-    assert_eq!(node.rect.size, Size::new(94.0, 32.0));
+    assert_eq!(node.rect.size, Size::new(102.0, 32.0));
 }
 
 #[test]
-fn an_empty_label_is_still_24_wide() {
+fn an_empty_label_is_still_32_wide() {
     let node = lay(checkbox("", CheckState::Checked));
-    assert_eq!(node.rect.size, Size::new(24.0, 32.0));
+    assert_eq!(node.rect.size, Size::new(32.0, 32.0));
 }
 
 #[test]
@@ -191,6 +194,19 @@ fn golden_scale_1_25() {
     on_surface(SurfaceRole::Surface, 1.25, Theme::light()).golden("scale_1_25", Some(2));
 }
 
+/// Các path vẽ ra, kể cả trong nhóm clip.
+fn paths(list: &DisplayList) -> Vec<PathPrimitive> {
+    let mut found = Vec::new();
+    for primitive in list.iter() {
+        match primitive {
+            Primitive::Clip(group) => found.extend(paths(group.content())),
+            Primitive::Path(p) => found.push(p.clone()),
+            _ => {}
+        }
+    }
+    found
+}
+
 /// Các rect và chữ vẽ ra, kể cả trong nhóm clip.
 fn drawn(list: &DisplayList) -> (Vec<RectPrimitive>, Vec<TextPrimitive>) {
     let (mut rects, mut texts) = (Vec::new(), Vec::new());
@@ -214,16 +230,24 @@ fn alone(state: CheckState, surface: SurfaceRole, theme: Theme, pointer: usize) 
     let root = El::column(vec![checkbox("", state)]).surface(surface);
     let mut scene = Scene::new(root, (100.0, 40.0), 1.0, theme);
     scene.pointer(0, pointer);
-    let (mut rects, texts) = drawn(&scene.paint(None));
+    let list = scene.paint(None);
+    let (mut rects, texts) = drawn(&list);
     let own = rects.split_off(if surface == SurfaceRole::None { 1 } else { 2 });
     let under = rects.last().expect("nền").fill;
-    Drawn { under, own, texts }
+    let marks = paths(&list);
+    Drawn {
+        under,
+        own,
+        texts,
+        marks,
+    }
 }
 
 struct Drawn {
     under: Color,
     own: Vec<RectPrimitive>,
     texts: Vec<TextPrimitive>,
+    marks: Vec<PathPrimitive>,
 }
 
 /// Khác nhau về hình, không chỉ về màu (WCAG 1.4.1).
@@ -232,17 +256,139 @@ fn checked_and_mixed_differ_without_colour() {
     let shape = |state| {
         let drawn = alone(state, SurfaceRole::Surface, Theme::light(), 0);
         let rects: Vec<_> = drawn.own.iter().map(|r| r.rect).collect();
-        let texts: Vec<_> = drawn.texts.iter().map(|t| t.text.clone()).collect();
-        (rects, texts)
+        assert!(drawn.texts.is_empty(), "dấu không phải chữ");
+        (rects, drawn.marks.len())
     };
-    let square = Rect::new(Point::new(0.0, 8.0), Size::new(16.0, 16.0));
-    let bar = Rect::new(Point::new(4.0, 15.0), Size::new(8.0, 2.0));
-    assert_eq!(shape(CheckState::Unchecked), (vec![square], vec![]));
+    let square = Rect::new(Point::new(4.0, 8.0), Size::new(16.0, 16.0));
+    let bar = Rect::new(Point::new(8.0, 15.0), Size::new(8.0, 2.0));
+    assert_eq!(shape(CheckState::Unchecked), (vec![square], 0));
+    assert_eq!(shape(CheckState::Checked), (vec![square], 1));
+    assert_eq!(shape(CheckState::Mixed), (vec![square, bar], 0));
+}
+
+const SCALES: [f32; 7] = [1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 3.0];
+
+/// Ô (rect thứ ba: sau nền gốc và nền cột) và phần còn lại của một checkbox không nhãn ở tỉ lệ `scale`.
+fn at_scale(state: CheckState, scale: f32) -> (Rect, Vec<RectPrimitive>, Vec<PathPrimitive>) {
+    let root = El::column(vec![checkbox("", state)])
+        .surface(SurfaceRole::Surface)
+        .padding(Insets::all(7.0));
+    let list = Scene::new(root, (100.0, 60.0), scale, Theme::light()).paint(None);
+    let (mut rects, _) = drawn(&list);
+    let mut own = rects.split_off(2);
+    let square = own.remove(0).rect;
+    (square, own, paths(&list))
+}
+
+/// Dấu `✓` là một nét 2 dp đầu tròn: hai nhánh 45°, hộp bao `3,5..12,5 × 5..11` đối xứng quanh tâm ô 16.
+#[test]
+fn the_check_mark_is_a_stroke_centred_in_the_box() {
+    let mut builder = PathBuilder::new();
+    builder
+        .move_to(Point::new(3.5, 8.0))
+        .line_to(Point::new(6.5, 11.0))
+        .line_to(Point::new(12.5, 5.0));
+    let expected = builder.finish().expect("path");
+    let mut stroke = StrokeStyle::new(2.0).expect("nét");
+    stroke.join = LineJoin::Round;
+    stroke.cap = LineCap::Round;
+    for scale in SCALES {
+        let (square, rects, marks) = at_scale(CheckState::Checked, scale);
+        assert!(rects.is_empty(), "tỉ lệ {scale}");
+        let [mark] = marks.as_slice() else {
+            panic!("tỉ lệ {scale}: {marks:?}");
+        };
+        assert_eq!(mark.path, expected, "tỉ lệ {scale}");
+        assert_eq!(mark.style, PathStyle::Stroke(stroke), "tỉ lệ {scale}");
+        assert_eq!(mark.color, Theme::light().colors.on_primary);
+        let centre = |start: f32, len: f32| start + len / 2.0;
+        let dx = mark.offset.x + 8.0 - centre(square.origin.x, square.size.width);
+        let dy = mark.offset.y + 8.0 - centre(square.origin.y, square.size.height);
+        assert!(
+            dx.abs() < 1e-4 && dy.abs() < 1e-4,
+            "tỉ lệ {scale}: {dx} {dy}"
+        );
+    }
+}
+
+/// Mesh của engine được giữ theo số nhận dạng của `Path`: dựng path mới mỗi khung là tessellate lại mỗi khung.
+#[test]
+fn the_check_mark_path_is_built_once() {
+    let first = at_scale(CheckState::Checked, 1.0).2.remove(0).path;
+    let second = at_scale(CheckState::Checked, 2.0).2.remove(0).path;
     assert_eq!(
-        shape(CheckState::Checked),
-        (vec![square], vec!["\u{2713}".to_owned()])
+        format!("{first:?}"),
+        format!("{second:?}"),
+        "cùng số nhận dạng"
     );
-    assert_eq!(shape(CheckState::Mixed), (vec![square, bar], vec![]));
+}
+
+/// Lề trái bằng lề phải và lề trên bằng lề dưới, tính theo pixel vật lý.
+#[test]
+fn the_mixed_bar_is_centred_on_the_pixel_grid() {
+    for scale in SCALES {
+        let (square, rects, marks) = at_scale(CheckState::Mixed, scale);
+        assert!(marks.is_empty(), "tỉ lệ {scale}");
+        let [bar] = rects.as_slice() else {
+            panic!("tỉ lệ {scale}: {rects:?}");
+        };
+        let bar = bar.rect;
+        let px = |v: f32| (v * scale).round();
+        for (axis, outer, outer_len, inner, inner_len) in [
+            (
+                "x",
+                square.origin.x,
+                square.size.width,
+                bar.origin.x,
+                bar.size.width,
+            ),
+            (
+                "y",
+                square.origin.y,
+                square.size.height,
+                bar.origin.y,
+                bar.size.height,
+            ),
+        ] {
+            let before = px(inner) - px(outer);
+            let after = px(outer + outer_len) - px(inner + inner_len);
+            assert_eq!(
+                before, after,
+                "tỉ lệ {scale}, trục {axis}: {bar:?} trong {square:?}"
+            );
+            for edge in [inner, inner + inner_len] {
+                let at = edge * scale;
+                assert!((at - at.round()).abs() < 1e-3, "tỉ lệ {scale}: {bar:?}");
+            }
+            assert!(inner_len * scale >= 0.999, "tỉ lệ {scale}: {bar:?}");
+        }
+    }
+}
+
+/// Vòng focus cách ô và nhãn đúng `spacing.xs`, và nhận focus không đổi gì ngoài việc thêm vòng.
+#[test]
+fn the_focus_ring_keeps_clear_of_the_box_and_the_label() {
+    let theme = Theme::light();
+    let gap = theme.spacing.xs;
+    let width = theme.controls.focus_ring_width;
+    for scale in [1.0, 2.0] {
+        let root = El::column(vec![checkbox("0123456789", CheckState::Checked)])
+            .align(Align::Start)
+            .padding(Insets::all(8.0));
+        let scene = Scene::new(root, (200.0, 60.0), scale, theme);
+        let idle = scene.paint(None);
+        let focused = scene.paint(Some(0));
+        let body: Vec<_> = focused.iter().take(idle.len()).collect();
+        assert_eq!(body, idle.iter().collect::<Vec<_>>(), "không xê dịch");
+        assert_eq!(focused.len(), idle.len() + 1);
+        let (rects, texts) = drawn(&focused);
+        let ring = rects.last().expect("vòng").rect;
+        let square = rects[1].rect;
+        assert_eq!(square.origin.x - (ring.origin.x + width), gap);
+        // Chữ 14, mỗi ký tự 0,5 em (đúng phép đo của `Scene`).
+        let label_end = texts[0].origin.x + 70.0;
+        assert_eq!(ring.origin.x + ring.size.width - width - label_end, gap);
+    }
 }
 
 #[test]
@@ -282,7 +428,9 @@ fn box_contrast_is_at_least_3_on_every_surface() {
             for state in STATES {
                 for pointer in 0..3 {
                     let what = format!("{:?} {surface:?} {state:?} {pointer}", theme.mode);
-                    let Drawn { under, own, texts } = alone(state, surface, theme, pointer);
+                    let Drawn {
+                        under, own, marks, ..
+                    } = alone(state, surface, theme, pointer);
                     let mut own = own.into_iter();
                     let square = own.next().expect("ô");
                     let layer = (pointer > 0).then(|| own.next().expect("lớp trạng thái").fill);
@@ -302,7 +450,7 @@ fn box_contrast_is_at_least_3_on_every_surface() {
                     } else {
                         check(inside, under, "ô với nền");
                         let bar = own.next().map(|bar| bar.fill);
-                        let mark = bar.or(texts.first().map(|t| t.color)).expect("dấu");
+                        let mark = bar.or(marks.first().map(|m| m.color)).expect("dấu");
                         check(mark, inside, "dấu với ô");
                     }
                 }
@@ -323,6 +471,7 @@ fn a_disabled_checkbox_has_no_state_layer() {
         assert!(rects.len() > 1 && !texts.is_empty(), "{state:?}");
         assert!(rects[1..].iter().all(|r| r.fill.a < 1.0), "{state:?}");
         assert!(texts.iter().all(|t| t.color.a < 1.0), "{state:?}");
+        assert!(paths(&idle).iter().all(|p| p.color.a < 1.0), "{state:?}");
     }
 }
 
@@ -340,6 +489,6 @@ fn the_label_follows_the_box_and_the_app_colour() {
     let scene = Scene::new(root, (100.0, 60.0), 1.0, Theme::light());
     let (_, texts) = drawn(&scene.paint(None));
     assert_eq!(texts.len(), 1);
-    assert_eq!(texts[0].origin.x, 28.0);
+    assert_eq!(texts[0].origin.x, 28.0); // đệm của app (4) + chỗ của ô (24)
     assert_eq!(texts[0].color, scene.theme.colors.error);
 }

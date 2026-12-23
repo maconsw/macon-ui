@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 26 module cấp cao, 71 tệp nguồn, 14 widget, 8 seam (trait), 488 `#[test]` trong `src/`, 57 tệp test tích hợp (1175 `#[test]`, 0 không ghép được), 9 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 26 module cấp cao, 71 tệp nguồn, 14 widget, 8 seam (trait), 489 `#[test]` trong `src/`, 57 tệp test tích hợp (1179 `#[test]`, 0 không ghép được), 9 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -300,7 +300,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
   - `canvas_textgen.rs` (theo import; 2 test)
-  - `checkbox.rs` (theo import; 15 test)
+  - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 14 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
@@ -436,7 +436,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
-  - `checkbox.rs` (theo import; 15 test)
+  - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 14 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
@@ -547,7 +547,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/layouts.rs`):
   - struct: `FixedAdvanceMeasure` L46, `LayoutInput` L321, `LayoutNode` L220, `LayoutTree` L280, `ScrollInfo` L142
   - enum: `LayoutError` L344
-  - fn: `layout` L953, `snap_to_pixel` L381
+  - fn: `layout` L955, `snap_to_pixel` L381
   - `pub use`: `Align` L24, `Insets` L24, `Justify` L24, `LayoutProps` L24, `Length` L24, `MAX_DIMENSION` L24, `TextMeasure` L23
 - Phương thức (`impl Type`):
   - `FixedAdvanceMeasure` (`src/layouts.rs:50`): `new` L52
@@ -575,7 +575,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
-  - `checkbox.rs` (theo import; 15 test)
+  - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 14 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
@@ -633,7 +633,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo tên; 50 test)
   - `bench_rebuild.rs` (theo import; 2 test)
   - `canvas.rs` (theo import; 54 test)
-  - `checkbox.rs` (theo import; 15 test)
+  - `checkbox.rs` (theo import; 19 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `scroll.rs` (theo import; 72 test)
   - `skel.rs` (theo import; 37 test)
@@ -654,7 +654,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - fn: `corner_radius` L244, `focus_ring_box` L205, `focus_ring_width` L195, `has_area` L218, `non_negative` L239, `overlaps` L231, `scale_alpha` L252, `visible` L190
   - mod: `counts` L79 (test-only)
 - Phương thức (`impl Type`):
-  - `Painter` (`src/painter.rs:307`): `new` L308, `traced` L329 (test-only), `set_owner` L341 (test-only), `set_owner` L346, `set_clip` L349, `snap` L354, `rect` L359, `text` L364, `clip_group` L370, `surface_color` L429, `border_of` L447, `text_color` L457, `backdrop_over` L463, `text_color_over` L469, `on_color_over` L479, `fade` L491, `finish` L499
+  - `Painter` (`src/painter.rs:307`): `new` L308, `traced` L329 (test-only), `set_owner` L341 (test-only), `set_owner` L346, `set_clip` L349, `snap` L354, `rect` L359, `path` L364, `text` L368, `clip_group` L374, `surface_color` L433, `border_of` L451, `text_color` L461, `backdrop_over` L467, `text_color_over` L473, `on_color_over` L483, `fade` L495, `finish` L503
 - `impl Trait for Type`:
   - `fmt::Display for PaintError` (`src/painter.rs:31`): `fmt`
   - `std::error::Error for PaintError` (`src/painter.rs:45`): (không có `fn`)
@@ -733,7 +733,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
   - `canvas_textgen.rs` (theo import; 2 test)
-  - `checkbox.rs` (theo import; 15 test)
+  - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 14 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
@@ -823,7 +823,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Được dùng bởi: `themes`
 - Test đơn vị trong module (`#[test]`): 57
 - Test tích hợp (`tests/`):
-  - `checkbox.rs` (theo import; 15 test)
+  - `checkbox.rs` (theo import; 19 test)
   - `icons.rs` (theo import; 30 test)
   - `list.rs` (theo import; 53 test)
   - `modal.rs` (theo import; 64 test)
@@ -843,12 +843,12 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/testing/audit.rs`: Kiểm tra cỡ chữ trên `DisplayList` (WCAG: chữ giao diện không nhỏ hơn mức tối thiểu).
   - `src/testing/harness.rs` [2 test]: [`Harness`]: chạy một [`UiApp`] trên [`FakeHost`] với thời gian ảo, thuần CPU (không font, không GPU).
   - `src/testing/host.rs`: [`FakeHost`]: môi trường giả cho [`UiHost`], dùng thời gian ảo.
-  - `src/testing/mod.rs` [6 test]: (gốc module, mô tả ở trên)
+  - `src/testing/mod.rs` [7 test]: (gốc module, mô tả ở trên)
   - `src/testing/scripted.rs`: Chạy một [`UiApp`] trên `headless` THẬT của engine với kịch bản input theo thời gian ảo: cùng vòng lặp, `Context`, hẹn giờ và `Proxy` như đường cửa sổ, nhưng không cửa sổ và (với [`UiApp::with_draw`]`(false)`) không GPU. Đo chữ bằng `Context::measure_text` thật nên cần font hệ thống; thiếu font thì chạy trả `Error::Font` (test in `SKIPPED`, trừ khi đặt `MACON_REQUIRE_GPU`).
   - `src/testing/targets.rs` [2 test]: [`audit_targets`]: kiểm vùng bấm tối thiểu (WCAG 2.5.8) của các widget nhận click hoặc focus.
 - API (mục `pub` cấp tệp gốc `src/testing/mod.rs`):
-  - fn: `assert_golden` L160, `dump_display_list` L147
-  - `pub use`: `FakeClipboardWrite` L24, `FakeHost` L24, `FiredTimer` L24, `Harness` L23, `HarnessBuilder` L23, `ScriptedRun` L25, `TargetIssue` L26, `TextSizeIssue` L22, `audit_targets` L26, `audit_text_sizes` L22, `click_events` L25, `run_scripted` L25, `run_scripted_app` L25
+  - fn: `assert_golden` L177, `dump_display_list` L164
+  - `pub use`: `FakeClipboardWrite` L25, `FakeHost` L25, `FiredTimer` L25, `Harness` L24, `HarnessBuilder` L24, `ScriptedRun` L26, `TargetIssue` L27, `TextSizeIssue` L23, `audit_targets` L27, `audit_text_sizes` L23, `click_events` L26, `run_scripted` L26, `run_scripted_app` L26
 - Phương thức (`impl Type`):
   - `TextSizeIssue` (`src/testing/audit.rs:20`): `new` L22
   - `Harness` (`src/testing/harness.rs:48`): `new` L54, `builder` L60, `with_focus_escape` L87, `send` L96, `send_before_redraw` L105, `post` L121, `click` L143, `click_at` L159, `press` L179, `key` L196, `type_text` L209, `ime_preedit` L214, `hover` L222, `scroll_at` L228, `put_clipboard` L236, `set_clipboard_available` L242, `set_clipboard_write` L248, `window_focus` L254, `focused` L259, `click_count` L264, `interactive_ids` L271, `advance` L286, `render` L337, `presented` L351, `exited` L356, `redraw_count` L361, `view_count` L366, `draw_count` L371, `app` L376, `app_mut` L382, `ui_app` L387, `layout` L414, `rect_of` L419, `host` L424
@@ -863,7 +863,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `App for Counting` (`src/testing/scripted.rs:47`): `event`
 - Phụ thuộc: `app`, `components`, `id`, `layouts`, `runtime`, `shortcuts`, `widgets`
 - Được dùng bởi: (không module nào trong crate)
-- Test đơn vị trong module (`#[test]`): 10
+- Test đơn vị trong module (`#[test]`): 11
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 32 test)
   - `bench_list_frames.rs` (theo import; 2 test)
@@ -876,7 +876,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
-  - `checkbox.rs` (theo import; 15 test)
+  - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 14 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
@@ -968,7 +968,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_tree.rs` (theo import; 6 test)
   - `canvas.rs` (theo import; 54 test)
   - `canvas_scroll.rs` (theo import; 2 test)
-  - `checkbox.rs` (theo import; 15 test)
+  - `checkbox.rs` (theo import; 19 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `icons.rs` (theo import; 30 test)
   - `invalidation_counts.rs` (theo import; 1 test)
@@ -1048,7 +1048,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - mod: `button` L68, `canvas` L69, `checkbox` L70, `label` L71, `list` L72, `modal` L73, `panel` L74, `scroll` L75, `split` L76, `table` L77, `tabs` L78, `text_area` L79, `text_input` L80, `virtual_list` L81
 - Phương thức (`impl Type`):
   - `Element` (`src/widgets/canvas.rs:115`): `canvas` L117
-  - `Element` (`src/widgets/checkbox.rs:46`): `checkbox` L49
+  - `Element` (`src/widgets/checkbox.rs:51`): `checkbox` L54
   - `ListSection` (`src/widgets/list.rs:144`): `new` L146, `title` L158, `collapsed` L165, `on_toggle` L172
   - `ListView` (`src/widgets/list.rs:184`): `new` L186, `flat` L191, `sections` L196
   - `Element` (`src/widgets/list.rs:201`): `list` L206
@@ -1090,7 +1090,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
   - `canvas_textgen.rs` (theo import; 2 test)
-  - `checkbox.rs` (theo import; 15 test)
+  - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 14 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
@@ -1158,12 +1158,12 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Checkbox` (experimental, U-CHECKBOX): ô đánh dấu có nhãn.
 - Tệp: `src/widgets/checkbox.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/checkbox.rs`):
-  - `pub use`: `CheckState` L44, `Checkbox` L44
+  - `pub use`: `CheckState` L49, `Checkbox` L49
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/checkbox.rs:46`): `checkbox` L49
+  - `Element` (`src/widgets/checkbox.rs:51`): `checkbox` L54
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
-  - `checkbox.rs` (theo tên; 15 test)
+  - `checkbox.rs` (theo tên; 19 test)
   - `checkbox_input.rs` (theo tên; 14 test)
 
 ## widgets::label

@@ -560,10 +560,12 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             rows: Some(area.layout_rows()),
             ..base
         },
-        // Lá cao `control_height`: ô vuông trong `lead`, rồi nhãn một dòng.
+        // Lá cao `control_height`: ô vuông trong `lead`, rồi nhãn một dòng. Đệm ngang giữ vòng focus (ngoài rect) cách ô
+        // và nhãn.
         ElementKind::Checkbox(checkbox) => KindLayout {
             text: Some(&checkbox.label),
             shrinkable: false,
+            padding: Insets::symmetric(theme.spacing.xs, 0.0),
             min_height: theme.controls.control_height,
             lead: box_slot(theme),
             ..base
@@ -572,7 +574,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
 }
 
 /// Padding hiệu lực của `element`: padding đã đặt bằng `Element::padding` nếu có, ngược lại padding mặc
-/// định của loại widget (`Panel`, `Button`); đã kẹp vào `[0, MAX_DIMENSION]`.
+/// định của loại widget (`kind_layout`); đã kẹp vào `[0, MAX_DIMENSION]`.
 ///
 /// Nguồn sự thật duy nhất: layout dùng nó để tính `measured`/`content`, paint dùng nó để suy ra hộp chữ của
 /// nút (`measured` trừ padding), nên hai bên không bao giờ lệch nhau.
@@ -924,7 +926,7 @@ fn scroll_info(
 ///   đang có node nằm trong `runtime`), rộng bằng vùng nội dung và đặt ở `chỉ số × chiều cao hàng`. `gap`, `align` và
 ///   `justify` của danh sách không có tác dụng. `content_size` là cỡ của cả danh sách.
 /// - `Checkbox`: ô vuông `controls.icon_size` và khoảng `spacing.sm` trước nhãn một dòng, cao ít nhất `controls.control_height`
-///   (sàn như nút), không padding mặc định. Nhãn không xuống dòng.
+///   (sàn như nút), đệm ngang mặc định `spacing.xs` (chỗ cho vòng focus). Nhãn không xuống dòng.
 /// - `Table`: xếp con như `Column`. Các hàng của danh sách ảo trong nó nhận mép cột từ các ô của tiêu đề.
 /// - `SplitPane`: ô và vạch xen kẽ dọc trục của nó; vạch dày `controls.splitter_size`, các ô chia phần còn lại theo cỡ khai
 ///   trong `Pane` (hợp đồng ở [`widgets::split`](crate::widgets::split)). Trên trục kia mọi con đầy vùng nội dung. Mỗi ô cắt
