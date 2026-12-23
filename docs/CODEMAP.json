@@ -7230,7 +7230,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 663,
+          "line": 664,
           "name": "audit_text_contrast",
           "path": "src/styles.rs",
           "vis": "pub"
