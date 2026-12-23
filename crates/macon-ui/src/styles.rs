@@ -311,9 +311,10 @@ fn drawn_spans(text: &str, spans: &[Span]) -> Vec<Span> {
     let mut kept: Vec<Span> = spans
         .iter()
         .filter(|s| s.range.start < len)
-        .map(|s| Span {
-            range: s.range.start..s.range.end.min(len),
-            ..s.clone()
+        .cloned()
+        .map(|mut s| {
+            s.range.end = s.range.end.min(len);
+            s
         })
         .collect();
     let valid = kept.iter().all(|s| {
