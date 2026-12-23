@@ -933,6 +933,48 @@ fn scrolling_a_composing_input_out_of_view_keeps_the_composition() {
     assert_eq!(h.app().value, "xinchào");
 }
 
+/// ui#95: gõ chữ, soạn IME hay dời con trỏ trong ô đã cuộn khuất thì ô được cuộn về; phím không đổi gì thì không.
+#[test]
+fn typing_into_a_scrolled_out_input_scrolls_it_back_into_view() {
+    type Act = fn(&mut Harness<Scrolled>);
+    let acts: [(&str, bool, Act); 4] = [
+        ("chữ", true, |h| {
+            h.type_text("!");
+        }),
+        ("preedit", true, |h| {
+            h.ime_preedit("ch", Some((2, 2)));
+        }),
+        ("mũi tên", true, |h| {
+            h.key(NamedKey::ArrowLeft);
+        }),
+        ("con trỏ đã ở cuối", false, |h| {
+            h.key(NamedKey::End);
+        }),
+    ];
+    for (name, returns, act) in acts {
+        let mut h = Harness::new(
+            Scrolled {
+                value: "xin".to_owned(),
+            },
+            VIEWPORT,
+        );
+        let field = WidgetId::from_keys(["sv", "field"]);
+        h.key(NamedKey::Tab);
+        h.key(NamedKey::End);
+        h.scroll_at(Point::new(20.0, 20.0), -20.0);
+        let viewport = h.rect_of(&WidgetId::from_keys(["sv"])).unwrap();
+        let bottom = |h: &Harness<Scrolled>| {
+            let rect = h.rect_of(&field).unwrap();
+            rect.origin.y + rect.size.height
+        };
+        assert!(bottom(&h) <= viewport.origin.y, "{name}: tiền đề: ô khuất");
+        act(&mut h);
+        assert_eq!(h.focused(), Some(field.clone()), "{name}");
+        let back = inside(h.rect_of(&field).unwrap(), viewport);
+        assert_eq!(back, returns, "{name}");
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Nhấp nháy
 // ---------------------------------------------------------------------------------------------

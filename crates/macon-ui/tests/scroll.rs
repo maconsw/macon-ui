@@ -1188,6 +1188,92 @@ fn tab_brings_back_the_only_focusable_widget_after_it_scrolled_out() {
     assert_eq!(at(&h), 0.0);
 }
 
+/// Một nút trong `ScrollView`; thông điệp duy nhất gọi `act`.
+struct Steer {
+    act: fn(&mut UiCx<'_>),
+}
+
+fn only_button() -> WidgetId {
+    WidgetId::from_keys(["sv", "a"])
+}
+
+impl Ui for Steer {
+    type Msg = ();
+    fn update(&mut self, _msg: ()) {}
+    fn view(&self) -> El {
+        El::column(vec![
+            El::scroll_view(vec![
+                El::button("a", ())
+                    .with_key("a")
+                    .height(Length::Fixed(ROW_H)),
+                filler(600.0).with_key("tail"),
+            ])
+            .with_key("sv")
+            .width(Length::Fixed(200.0))
+            .height(Length::Fixed(VIEW_H)),
+        ])
+    }
+    fn on_message(&mut self, _msg: (), cx: &mut UiCx<'_>) {
+        (self.act)(cx);
+    }
+}
+
+/// ui#95: focus không đổi nhưng widget đã cuộn khuất: `UiCx::focus*` cuộn nó về, như Tab.
+#[test]
+fn cx_focus_calls_bring_back_a_focused_widget_that_scrolled_out() {
+    type Act = fn(&mut UiCx<'_>);
+    let acts: [(&str, Act); 3] = [
+        ("focus", |cx| assert!(cx.focus(&only_button()))),
+        ("focus_next", |cx| cx.focus_next()),
+        ("focus_prev", |cx| cx.focus_prev()),
+    ];
+    for (name, act) in acts {
+        let mut h = Harness::new(Steer { act }, VIEWPORT);
+        let at = |h: &Harness<Steer>| h.ui_app().runtime().scroll_offset(&sv()).unwrap();
+        h.press("Tab");
+        h.scroll_at(INSIDE, -20.0);
+        assert!(at(&h) > ROW_H, "{name}: tiền đề: nút bị cắt hết");
+        assert_eq!(h.focused(), Some(only_button()));
+        h.post([()]);
+        assert_eq!(h.focused(), Some(only_button()), "{name}");
+        assert_eq!(at(&h), 0.0, "{name}");
+    }
+}
+
+/// Focus lại widget đang focus mà vẫn thấy được không phải ý định cuộn: `scroll_into_view` gọi trước đó còn hiệu lực.
+#[test]
+fn refocusing_a_visible_widget_keeps_an_earlier_scroll_into_view() {
+    let mut h = harness(App::new(50));
+    h.press("Tab");
+    h.post([Msg::Grow {
+        rows: 50,
+        focus: 0,
+        reveal: 40,
+        focus_first: false,
+    }]);
+    assert_eq!(h.focused(), Some(row(0)));
+    assert_eq!(offset(&h), 41.0 * ROW_H - VIEW_H);
+}
+
+/// ui#95: `ScrollView` (cao 500) thò ra dưới cửa sổ (cao 300): Tab đưa hàng vào phần nằm trong cửa sổ. Hàng 15 trở đi ở dưới
+/// đáy cửa sổ kể cả khi đã cuộn hết (độ lệch tối đa 300), nên vẫn không focus được.
+#[test]
+fn tab_scrolls_into_the_part_of_a_scroll_view_that_is_inside_the_window() {
+    let mut app = App::new(20);
+    app.view_h = 500.0;
+    let mut h = harness(app);
+    let window = Rect::new(pt(0.0, 0.0), VIEWPORT);
+    for i in 0..15 {
+        h.press("Tab");
+        assert_eq!(h.focused(), Some(row(i)));
+        let r = h.rect_of(&row(i)).unwrap();
+        assert!(within(r, window), "hàng {i}: {r:?}");
+    }
+    assert_eq!(offset(&h), 300.0);
+    h.press("Tab");
+    assert_eq!((h.focused(), offset(&h)), (Some(row(0)), 0.0));
+}
+
 /// Nút trong hai `ScrollView` lồng nhau: vùng cuộn trong cũng nằm dưới nếp gấp của vùng ngoài.
 #[test]
 fn tab_scrolls_every_ancestor_to_reach_a_widget_nested_below_two_folds() {

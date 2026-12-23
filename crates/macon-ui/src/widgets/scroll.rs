@@ -25,7 +25,8 @@
 //!    thắng. Con lăn hay phím không `ScrollView` nào nhận không phải thao tác cuộn.
 //! 2. **Focus đổi bằng bàn phím/app** (Tab, Shift+Tab, hợp phím thoát, `UiCx::focus*`, kể cả `focus` cho widget chưa có)
 //!    thay yêu cầu đang chờ bằng `Focus(đích)`; **`scroll_into_view`** thay nó bằng `Explicit(đích)`: giữa các yêu cầu
-//!    tự động, lời gọi sau cùng thắng theo thứ tự gọi.
+//!    tự động, lời gọi sau cùng thắng theo thứ tự gọi. Focus lại widget **đang** giữ focus (Tab, `UiCx::focus*`) và gõ vào
+//!    ô nhập đang focus chỉ báo `Focus(đích)` khi đích đã cuộn khuất ở khung hiện tại (ui#95).
 //! 3. **Focus đổi bằng chuột** và **`blur`** chỉ huỷ `Focus(_)`; `Explicit` giữ nguyên (không phải thao tác cuộn).
 //!
 //!    **(3b) Focus do modal đặt** (U-OVERLAY: widget ban đầu khi modal mở, đích trả về khi modal đóng; báo lúc chốt
@@ -138,21 +139,41 @@ fn revealing_offset(scroll: ScrollInfo, view: Rect, target: Rect) -> f32 {
     (scroll.offset + need).clamp(0.0, scroll.max_offset)
 }
 
+/// Vùng nhìn của `ScrollView` thứ `at` dùng để cuộn một đích vào: `rect` của nó, và khi nó là `ScrollView` **ngoài cùng** (không
+/// tổ tiên nào cuộn được để dời nó) thì chỉ phần không bị tổ tiên cắt và nằm trong cửa sổ `viewport` (ui#95). `ScrollView`
+/// nằm hẳn ngoài phần đó thì vẫn là `rect`: cuộn cách nào cũng không thấy.
+fn reveal_view(nodes: &[LayoutNode], at: usize, viewport: Rect) -> Rect {
+    let node = &nodes[at];
+    let up = |&i: &usize| nodes[i].parent;
+    let nested = std::iter::successors(node.parent, up).any(|i| nodes[i].scroll.is_some());
+    if nested {
+        return node.rect;
+    }
+    let shown = intersect(node.rect, viewport);
+    let shown = node.clip.map_or(shown, |clip| intersect(shown, clip));
+    if has_area(shown) { shown } else { node.rect }
+}
+
+fn has_area(r: Rect) -> bool {
+    r.size.width > 0.0 && r.size.height > 0.0
+}
+
 /// Cuộn các `ScrollView` tổ tiên thì nút `index` có hiện ra (một phần) trong cửa sổ `viewport` không (ui#86): thử đúng các
 /// bước của [`apply_request`] trên `rect` của nút, cắt theo mọi tổ tiên cắt con. `false` khi nút không có diện tích, không
 /// có tổ tiên cuộn được, hoặc bị cắt vì lý do mà cuộn dọc không chữa được. Không đổi gì.
 pub(crate) fn can_reveal(nodes: &[LayoutNode], index: usize, viewport: Rect) -> bool {
-    let has_area = |r: Rect| r.size.width > 0.0 && r.size.height > 0.0;
     let mut target = nodes[index].rect;
     // Phần của `target` còn lại sau các phép cắt đã qua; dời cùng nó.
     let mut shown = target;
     let mut current = nodes[index].parent;
-    while let Some(ancestor) = current.map(|i| &nodes[i]) {
+    while let Some(at) = current {
+        let ancestor = &nodes[at];
         if !has_area(shown) {
             return false;
         }
         if let Some(scroll) = ancestor.scroll {
-            let by = revealing_offset(scroll, ancestor.rect, target) - scroll.offset;
+            let view = reveal_view(nodes, at, viewport);
+            let by = revealing_offset(scroll, view, target) - scroll.offset;
             target.origin.y -= by;
             shown.origin.y -= by;
         }
@@ -165,8 +186,8 @@ pub(crate) fn can_reveal(nodes: &[LayoutNode], index: usize, viewport: Rect) -> 
 }
 
 /// Thực hiện yêu cầu "cuộn vào tầm nhìn" đang chờ (nếu có) trên `layout` của khung vừa tính: với mỗi `ScrollView` tổ
-/// tiên của đích, từ trong ra ngoài, cuộn **ít nhất có thể** để hộp của đích nằm trong `rect` của nó (đích cao hơn
-/// vùng nhìn thì căn đỉnh), kẹp vào `[0, max_offset]`; rồi dời hộp theo phần đã cuộn để tính tiếp cho tổ tiên ngoài
+/// tiên của đích, từ trong ra ngoài, cuộn **ít nhất có thể** để hộp của đích nằm trong vùng nhìn của nó
+/// ([`reveal_view`]; đích cao hơn vùng nhìn thì căn đỉnh), kẹp vào `[0, max_offset]`; rồi dời hộp theo phần đã cuộn để tính tiếp cho tổ tiên ngoài
 /// hơn. Trả `true` nếu có độ lệch nào đổi (layout phải tính lại). Đích không có trong `layout` thì yêu cầu bị bỏ; yêu
 /// cầu do focus sinh ra mà đích đã mất focus cũng bị bỏ (`UiRuntime::take_scroll_request`).
 ///
@@ -192,6 +213,8 @@ pub(crate) fn apply_request(
         return false;
     };
     let nodes = layout.nodes();
+    // Cửa sổ là `rect` của gốc, như ở chỉ mục input.
+    let viewport = nodes[0].rect;
     let mut rect = if runtime.focused() == Some(&target) {
         // Danh sách: hộp là hàng hoạt động (cùng hàm với vòng focus đã vẽ, `list::active_row`/`ring_box`), không phải cả
         // danh sách (cao hàng nghìn dp).
@@ -207,7 +230,8 @@ pub(crate) fn apply_request(
     while let Some(index) = current {
         let ancestor = &nodes[index];
         if let Some(scroll) = ancestor.scroll {
-            let target_offset = revealing_offset(scroll, ancestor.rect, rect);
+            let view = reveal_view(nodes, index, viewport);
+            let target_offset = revealing_offset(scroll, view, rect);
             let applied = target_offset - scroll.offset;
             if applied != 0.0 {
                 runtime.set_scroll_offset(&ancestor.id, target_offset);
