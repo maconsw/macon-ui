@@ -9,10 +9,10 @@ use macon_ui::id::{Key, WidgetId};
 use macon_ui::layouts::{FixedAdvanceMeasure, Insets, LayoutNode, Length, TextMeasure};
 use macon_ui::runtime::Ui;
 use macon_ui::styles::audit_text_contrast;
-use macon_ui::testing::Harness;
+use macon_ui::testing::{Harness, audit_targets};
 use macon_ui::themes::Theme;
 use macon_ui::widgets::split::{Pane, SplitPane};
-use macon_ui::widgets::table::{Table, TableColumn, TableRow, table_rows_id};
+use macon_ui::widgets::table::{SortOrder, Table, TableColumn, TableRow, table_rows_id};
 use macon_ui::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -516,4 +516,187 @@ fn hand_made_tables_do_not_panic() {
         assert_eq!(drawn("b"), 0, "dạng {shape}");
         assert_eq!(drawn("a"), if shape == 0 { 0 } else { 3 }, "dạng {shape}");
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// ui#87: cột căn phải, sắp xếp theo tiêu đề
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+enum SortMsg {
+    Cols(Vec<f32>),
+    Sort(usize),
+    Select,
+}
+
+/// Bảng [tên, cỡ (căn phải), ghi chú (không sắp được)]; app tự sắp theo thông điệp.
+struct Sorted {
+    cols: [f32; 3],
+    files: Vec<(&'static str, u32)>,
+    by: Option<(usize, SortOrder)>,
+    end: bool,
+}
+
+impl Sorted {
+    fn new() -> Self {
+        Self {
+            cols: [150.0, 90.0, 120.0],
+            files: vec![("b", 7), ("a", 1200), ("c", 35)],
+            by: None,
+            end: true,
+        }
+    }
+}
+
+impl Ui for Sorted {
+    type Msg = SortMsg;
+
+    fn update(&mut self, msg: SortMsg) {
+        match msg {
+            SortMsg::Cols(cols) => self.cols.copy_from_slice(&cols),
+            SortMsg::Sort(column) => {
+                let order = match self.by {
+                    Some((at, SortOrder::Ascending)) if at == column => SortOrder::Descending,
+                    _ => SortOrder::Ascending,
+                };
+                self.by = Some((column, order));
+                match column {
+                    0 => self.files.sort_by_key(|f| f.0),
+                    _ => self.files.sort_by_key(|f| f.1),
+                }
+                if order == SortOrder::Descending {
+                    self.files.reverse();
+                }
+            }
+            SortMsg::Select => {}
+        }
+    }
+
+    fn view(&self) -> Element<SortMsg> {
+        let order = |c: usize| self.by.filter(|by| by.0 == c).map(|by| by.1);
+        let mut size = TableColumn::fixed("Size", self.cols[1]).sort(order(1));
+        if self.end {
+            size = size.align_end();
+        }
+        let columns = vec![
+            TableColumn::fixed("Name", self.cols[0]).sort(order(0)),
+            size,
+            TableColumn::fixed("Note", self.cols[2]),
+        ];
+        let (keys, files) = (self.files.clone(), self.files.clone());
+        let rows = VirtualList::new(
+            files.len(),
+            RowHeight::Fixed(28.0),
+            move |i| Key::new(keys[i].0),
+            move |i| {
+                let (name, size) = files[i];
+                let cells = [name.to_owned(), format!("{size}"), "-".to_owned()];
+                VirtualRow::Cells(TableRow::new(name, cells, SortMsg::Select))
+            },
+        );
+        Element::table(Table::new(columns, rows, SortMsg::Cols).on_sort(SortMsg::Sort))
+    }
+}
+
+/// Mọi đoạn chữ đang vẽ: chữ, mép trái, mép phải.
+fn drawn(h: &mut Harness<Sorted>) -> Vec<(String, f32, f32)> {
+    let mut texts = Vec::new();
+    collect(h.render(), &mut texts);
+    let mut measure = FixedAdvanceMeasure::default();
+    let texts = texts.into_iter().map(|t| {
+        let width = measure.measure(&t.text, &t.style).width;
+        (t.text.to_string(), t.origin.x, t.origin.x + width)
+    });
+    texts.collect()
+}
+
+fn find(texts: &[(String, f32, f32)], text: &str) -> (f32, f32) {
+    let found = texts.iter().find(|t| t.0 == text);
+    let found = found.unwrap_or_else(|| panic!("không vẽ {text:?}: {texts:?}"));
+    (found.1, found.2)
+}
+
+/// Nút sắp xếp trong tiêu đề, theo thứ tự cột.
+fn sort_buttons(h: &Harness<Sorted>) -> Vec<WidgetId> {
+    let nodes = h.layout().nodes().iter();
+    nodes
+        .filter(|n| n.tag == "button")
+        .map(|n| n.id.clone())
+        .collect()
+}
+
+#[test]
+fn an_end_aligned_column_lines_its_cells_and_title_up_at_the_right_edge() {
+    let mut h = Harness::new(Sorted::new(), WINDOW);
+    let texts = drawn(&mut h);
+    let (_, edge) = find(&texts, "1200");
+    for text in ["7", "35", "Size"] {
+        let (_, end) = find(&texts, text);
+        // Gốc chữ snap xuống lưới pixel, nên mép phải lệch dưới một pixel.
+        assert!((end - edge).abs() < 1.0, "{text}: {end}, mép {edge}");
+    }
+    assert!(find(&texts, "7").0 > find(&texts, "1200").0);
+    assert_eq!(
+        find(&texts, "a").0,
+        find(&texts, "b").0,
+        "cột khác căn trái"
+    );
+    assert_eq!(find(&texts, "Name").0, find(&texts, "a").0);
+    // Bỏ căn phải: hàng vẽ lại dù không node nào của nó đổi.
+    h.app_mut().end = false;
+    h.render();
+    let texts = drawn(&mut h);
+    assert_eq!(find(&texts, "7").0, find(&texts, "1200").0);
+    assert_eq!(find(&texts, "Size").0, find(&texts, "7").0);
+}
+
+#[test]
+fn a_header_title_sorts_by_pointer_and_by_keyboard_and_shows_the_order() {
+    let mut h = Harness::new(Sorted::new(), WINDOW);
+    let order = |h: &mut Harness<Sorted>| {
+        let texts = drawn(h).into_iter().map(|t| t.0);
+        let names = texts.filter(|t| ["a", "b", "c"].contains(&t.as_str()));
+        names.collect::<Vec<_>>().concat()
+    };
+    assert_eq!(order(&mut h), "bac");
+    let buttons = sort_buttons(&h);
+    assert_eq!(buttons.len(), 2, "cột không gọi `sort` không bấm được");
+    h.click(&buttons[0]);
+    assert_eq!(order(&mut h), "abc");
+    find(&drawn(&mut h), "Name \u{25B4}");
+    h.click(&buttons[0]);
+    assert_eq!(order(&mut h), "cba");
+    find(&drawn(&mut h), "Name \u{25BE}");
+    // Nút của cột cỡ: đi bằng Tab, kích hoạt bằng Enter; dấu ở cột cũ mất.
+    while h.focused().as_ref() != Some(&buttons[1]) {
+        h.press("Tab");
+    }
+    h.key(NamedKey::Enter);
+    assert_eq!(order(&mut h), "bca", "theo cỡ tăng: 7, 35, 1200");
+    let texts = drawn(&mut h);
+    find(&texts, "Size \u{25B4}");
+    find(&texts, "Name");
+}
+
+#[test]
+fn sort_buttons_are_large_enough_to_press() {
+    let h = Harness::new(Sorted::new(), WINDOW);
+    let buttons = sort_buttons(&h);
+    assert_eq!(buttons.len(), 2);
+    let issues = audit_targets(h.ui_app(), &buttons, 24.0);
+    assert!(issues.is_empty(), "{issues:?}");
+}
+
+#[test]
+fn a_column_with_sort_but_no_on_sort_is_a_plain_title() {
+    let rows = VirtualList::new(
+        0,
+        RowHeight::Fixed(28.0),
+        |_| Key::new("k"),
+        |_| VirtualRow::Cells(TableRow::new("k", ["a"], ())),
+    );
+    let column = TableColumn::fill("A", 1.0).sort(Some(SortOrder::Ascending));
+    let table = Element::table(Table::new(vec![column], rows, |_| ()));
+    let cell = &table.children()[0].children()[0];
+    assert_eq!(cell.children()[0].tag(), "label");
 }

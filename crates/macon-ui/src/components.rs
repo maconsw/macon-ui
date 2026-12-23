@@ -435,9 +435,9 @@ impl<Msg> Element<Msg> {
     /// bằng nội dung và không có gì để cuộn.
     ///
     /// Cuộn bằng con lăn/touchpad (đến `ScrollView` trong cùng dưới con trỏ còn cuộn được), kéo thanh cuộn, và khi nó
-    /// đang focus bằng PageUp/PageDown/Home/End/mũi tên. `ScrollView` **không focus được mặc định**: đặt
-    /// [`Element::focusable`]`(true)` để người dùng bàn phím cuộn tới nội dung bị cắt hoàn toàn (widget bị cắt
-    /// hoàn toàn không vào vòng Tab). `UiCx::scroll_into_view` cuộn tới một widget theo yêu cầu của app.
+    /// đang focus bằng PageUp/PageDown/Home/End/mũi tên. Tab tới được mọi widget trong nó, kể cả
+    /// widget đang ngoài vùng nhìn, và cuộn widget đó vào. `ScrollView` **không focus được mặc định**: đặt
+    /// [`Element::focusable`]`(true)` khi nội dung không có widget focus được (chỉ có chữ) để cuộn được bằng bàn phím. `UiCx::scroll_into_view` cuộn tới một widget theo yêu cầu của app.
     pub fn scroll_view(children: Vec<Self>) -> Self {
         Self::container(ElementKind::ScrollView, children)
     }

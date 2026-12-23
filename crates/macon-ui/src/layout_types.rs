@@ -197,4 +197,6 @@ pub(crate) fn intersect(a: Rect, b: Rect) -> Rect {
 pub(crate) struct ColumnSpan {
     pub left: f32,
     pub right: f32,
+    /// Chữ của ô căn mép phải.
+    pub end: bool,
 }

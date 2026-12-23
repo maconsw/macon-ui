@@ -59,7 +59,9 @@
 //!   Đầu vào vẽ của nó: `LayoutNode::scroll`, `rect`, `clip`, `WidgetState::pressed`, `StyleProps::disabled`.
 
 use crate::engine::display_list::RectPrimitive;
-use crate::layouts::{LayoutNode, LayoutTree, effective_offset};
+use crate::engine::geometry::Rect;
+use crate::layout_types::intersect;
+use crate::layouts::{LayoutNode, LayoutTree, ScrollInfo, effective_offset};
 use crate::painter::{Painter, focus_ring_box};
 use crate::runtime::UiRuntime;
 use crate::themes::Theme;
@@ -121,6 +123,47 @@ pub(crate) fn restore_offsets(runtime: &mut UiRuntime, layout: &LayoutTree, scal
     }
 }
 
+/// Độ lệch của `ScrollView` có vùng nhìn `view` sau khi cuộn **ít nhất có thể** để `target` nằm trong `view` (cao hơn vùng
+/// nhìn thì căn đỉnh), kẹp vào `[0, max_offset]`. Phép tính chung của [`apply_request`] và [`can_reveal`].
+fn revealing_offset(scroll: ScrollInfo, view: Rect, target: Rect) -> f32 {
+    let top_gap = target.origin.y - view.origin.y;
+    let bottom_gap = (target.origin.y + target.size.height) - (view.origin.y + view.size.height);
+    let need = if top_gap < 0.0 || target.size.height > view.size.height {
+        top_gap
+    } else if bottom_gap > 0.0 {
+        bottom_gap
+    } else {
+        0.0
+    };
+    (scroll.offset + need).clamp(0.0, scroll.max_offset)
+}
+
+/// Cuộn các `ScrollView` tổ tiên thì nút `index` có hiện ra (một phần) trong cửa sổ `viewport` không (ui#86): thử đúng các
+/// bước của [`apply_request`] trên `rect` của nút, cắt theo mọi tổ tiên cắt con. `false` khi nút không có diện tích, không
+/// có tổ tiên cuộn được, hoặc bị cắt vì lý do mà cuộn dọc không chữa được. Không đổi gì.
+pub(crate) fn can_reveal(nodes: &[LayoutNode], index: usize, viewport: Rect) -> bool {
+    let has_area = |r: Rect| r.size.width > 0.0 && r.size.height > 0.0;
+    let mut target = nodes[index].rect;
+    // Phần của `target` còn lại sau các phép cắt đã qua; dời cùng nó.
+    let mut shown = target;
+    let mut current = nodes[index].parent;
+    while let Some(ancestor) = current.map(|i| &nodes[i]) {
+        if !has_area(shown) {
+            return false;
+        }
+        if let Some(scroll) = ancestor.scroll {
+            let by = revealing_offset(scroll, ancestor.rect, target) - scroll.offset;
+            target.origin.y -= by;
+            shown.origin.y -= by;
+        }
+        if ancestor.clips {
+            shown = intersect(shown, ancestor.rect);
+        }
+        current = ancestor.parent;
+    }
+    has_area(shown) && has_area(intersect(shown, viewport))
+}
+
 /// Thực hiện yêu cầu "cuộn vào tầm nhìn" đang chờ (nếu có) trên `layout` của khung vừa tính: với mỗi `ScrollView` tổ
 /// tiên của đích, từ trong ra ngoài, cuộn **ít nhất có thể** để hộp của đích nằm trong `rect` của nó (đích cao hơn
 /// vùng nhìn thì căn đỉnh), kẹp vào `[0, max_offset]`; rồi dời hộp theo phần đã cuộn để tính tiếp cho tổ tiên ngoài
@@ -164,18 +207,7 @@ pub(crate) fn apply_request(
     while let Some(index) = current {
         let ancestor = &nodes[index];
         if let Some(scroll) = ancestor.scroll {
-            let view = ancestor.rect;
-            let top_gap = rect.origin.y - view.origin.y;
-            let bottom_gap =
-                (rect.origin.y + rect.size.height) - (view.origin.y + view.size.height);
-            let need = if top_gap < 0.0 || rect.size.height > view.size.height {
-                top_gap
-            } else if bottom_gap > 0.0 {
-                bottom_gap
-            } else {
-                0.0
-            };
-            let target_offset = (scroll.offset + need).clamp(0.0, scroll.max_offset);
+            let target_offset = revealing_offset(scroll, ancestor.rect, rect);
             let applied = target_offset - scroll.offset;
             if applied != 0.0 {
                 runtime.set_scroll_offset(&ancestor.id, target_offset);

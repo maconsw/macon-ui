@@ -27,3 +27,4 @@ Kế hoạch: `plans/U-TABLE.md` (kho PM), kèm sáu điều chỉnh T1-T6 của
 - Golden `tests/golden/table/`, `audit_targets` cho bảng, End ở 100.000 hàng, cảnh trong `gallery_render`.
 - Bước 5: đo khung kéo (ngưỡng p95 4 ms), mô hình ngẫu nhiên của `virtual_list_model.rs` với bảng. **Chưa có số đo nào** của khung kéo.
 - Chưa thử trên cửa sổ thật.
+- Căn phải và sắp xếp: `changes/U-TABLE-SORT.md` (kèm phần còn lại của ui#87).
