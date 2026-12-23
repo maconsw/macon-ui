@@ -186,10 +186,17 @@ fn windows<Msg>(
     }
     let mut out = Vec::new();
     let mut nth = 0;
+    // Danh sách ảo trong hàng của một danh sách ảo (widget trong ô) không có hàng nào: `fill` không đi vào các hàng nó dựng, nên
+    // cũng không đếm ở đây.
+    let mut outer: Option<&WidgetId> = None;
     for (widget, element) in widgets.iter().zip(elements(tree.root())) {
         let ElementKind::VirtualList(list) = element.kind() else {
             continue;
         };
+        if outer.is_some_and(|outer| widget.id.is_descendant_of(outer)) {
+            continue;
+        }
+        outer = Some(&widget.id);
         let grid = RowGrid::of(list, input.theme.controls.min_target);
         let seen = visible(layout, &widget.id, grid, runtime, input);
         if wanted(runtime.virtual_state(&widget.id), &seen) {
@@ -259,6 +266,13 @@ fn visible(
 // Dựng hàng
 // ---------------------------------------------------------------------------------------------
 
+/// `element` với chính nó và mọi hậu duệ bị vô hiệu (hàng và widget trong ô của nó).
+fn disabled_tree<Msg>(mut element: Element<Msg>) -> Element<Msg> {
+    let children = std::mem::take(element.children_mut());
+    *element.children_mut() = children.into_iter().map(disabled_tree).collect();
+    element.disabled(true)
+}
+
 /// Thay con của các danh sách ảo trong `windows` (theo thứ tự cây) bằng các hàng của dải; danh sách khác giữ con. Vô hiệu của
 /// danh sách được chép xuống hàng (hàng không thừa hưởng, xem `Element::disabled`). Lỗi thì `tree` dở dang: nơi gọi bỏ nó.
 pub(crate) fn fill<Msg>(
@@ -306,7 +320,8 @@ fn build_rows<Msg>(
         if row.is_selected() {
             selected = selected.or(Some(index));
         }
-        rows.push(list::entry(row.into_entry()).disabled(disabled));
+        let row = list::entry(row.into_entry());
+        rows.push(if disabled { disabled_tree(row) } else { row });
     }
     debug_assert!(
         first_selected_fits(list, window, selected),

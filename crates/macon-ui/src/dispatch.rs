@@ -278,6 +278,8 @@
 //! - **Nhả** ([`release`]): cú nhấp khi nhả trên đúng hàng đã nhấn (chủ capture): `widgets::list::click` theo số lần nhấp
 //!   (lẻ chọn / thu-mở nhóm, chẵn kích hoạt). Hàng bị gỡ, vô hiệu, bị che bởi modal hay cuộn khỏi khung giữa lúc nhấn và nhả
 //!   mất capture ở [`settle_capture`] nên lần nhả không còn chủ và không phát gì; mất focus cửa sổ huỷ chuỗi. Nhấn hàng A rồi nhả ra ngoài hàng thì chuỗi về `Idle`: lần nhấp A kế tiếp trong 500 ms là lần 1 (chọn), không phải lần 2.
+//! - **Widget trong ô** (`TableRow::widget`) là con của hàng, nhận con trỏ và focus như mọi widget; nhấn nó cũng làm hàng thành mục
+//!   hoạt động. Tab chỉ dừng ở widget của hàng hoạt động ([`is_active_row`]).
 //! - **Phím** khi danh sách có focus: ↑/↓/Home/End/Enter/Space/←/→ (không kèm Ctrl/Alt/Logo) là hành động mặc định của widget
 //!   (bước 1.5, hoặc 1.3 nếu app đặt `KeyCapture`), qua **một** hàm [`list_navigate`] cho cả lần nhấn và lần lặp. Lần lặp
 //!   của ↑/↓/Home/End dời tiếp (đích `KeyDest::Widget(danh sách)`, còn trong phạm vi focus, không vô hiệu, không vùng rỗng:
@@ -793,11 +795,47 @@ fn focus_order<Msg>(nodes: &[InputNode<Msg>], scope: Option<&Range<usize>>) -> V
         .collect()
 }
 
+/// Các widget của [`focus_order`] nằm trong hàng của một danh sách (widget trong ô): (thứ tự trong đó, danh sách, khoá của hàng).
+fn focus_rows<Msg>(
+    nodes: &[InputNode<Msg>],
+    scope: Option<&Range<usize>>,
+) -> Vec<(usize, WidgetId, WidgetKey)> {
+    let range = scope.cloned().unwrap_or(0..nodes.len());
+    let focusable = range.filter(|&i| nodes[i].focusable);
+    focusable
+        .enumerate()
+        .filter_map(|(at, i)| {
+            let (row, facts) = row_around(nodes, i)?;
+            Some((at, nodes[row.parent?].id.clone(), facts.key.clone()))
+        })
+        .collect()
+}
+
+/// Hàng danh sách gần nhất chứa nút `i` (kể cả chính nó).
+fn row_around<Msg>(
+    nodes: &[InputNode<Msg>],
+    i: usize,
+) -> Option<(&InputNode<Msg>, &EntryFacts<Msg>)> {
+    std::iter::successors(Some(i), |&at| nodes[at].parent).find_map(|at| {
+        match &nodes[at].behavior {
+            Behavior::ListEntry(facts) => Some((&nodes[at], &**facts)),
+            _ => None,
+        }
+    })
+}
+
+/// Hàng `row` có là hàng hoạt động của danh sách `list` không: điều kiện để Tab dừng ở widget trong ô của nó.
+pub(crate) fn is_active_row(runtime: &UiRuntime, list: &WidgetId, row: &WidgetKey) -> bool {
+    let state = runtime.state(list);
+    state.and_then(|state| state.active_item.as_ref()) == Some(row)
+}
+
 impl<Msg> InputIndex<Msg> {
     /// Chỉ mục từ các nút đã dựng và phạm vi focus (`None`: cả cây). `build` truyền phạm vi của
     /// [`focus_scope_root`]; test truyền phạm vi tuỳ ý.
     fn with_scope(nodes: Vec<InputNode<Msg>>, scope: Option<Range<usize>>) -> Self {
         let order = focus_order(&nodes, scope.as_ref());
+        let rows = focus_rows(&nodes, scope.as_ref());
         let by_id = nodes
             .iter()
             .enumerate()
@@ -806,7 +844,7 @@ impl<Msg> InputIndex<Msg> {
         Self {
             nodes,
             by_id,
-            focus: FocusIndex::new(order),
+            focus: FocusIndex::new(order).with_rows(rows),
             scope,
             list_rows: Vec::new(),
             ordinals: Vec::new(),
@@ -1490,9 +1528,11 @@ fn user_focus_visible<Msg>(env: &mut Env<'_, Msg>, id: Option<WidgetId>) {
 /// Hợp phím thoát focus: sang widget focus được kế tiếp ngoài cây con của widget hiện tại, hoặc bỏ focus.
 fn escape_focus<Msg>(env: &mut Env<'_, Msg>) {
     let focus = &env.index.focus;
-    let target = match env.runtime.focused() {
-        None => focus.step(None, false),
-        Some(current) => focus.skip_subtree(current),
+    let runtime = &*env.runtime;
+    let active = |list: &WidgetId, row: &WidgetKey| is_active_row(runtime, list, row);
+    let target = match runtime.focused() {
+        None => focus.step(None, false, active),
+        Some(current) => focus.skip_subtree(current, active),
     }
     .cloned();
     user_focus_visible(env, target);
@@ -1501,11 +1541,10 @@ fn escape_focus<Msg>(env: &mut Env<'_, Msg>) {
 /// Tab / Shift+Tab: widget kế tiếp (hoặc trước đó) trong phạm vi focus. Không có widget focus được thì focus
 /// giữ nguyên, nhưng yêu cầu đang chờ vẫn bị huỷ (người dùng đã điều hướng).
 fn tab_focus<Msg>(env: &mut Env<'_, Msg>, backwards: bool) {
-    let next = env
-        .index
-        .focus
-        .step(env.runtime.focused(), backwards)
-        .cloned();
+    let runtime = &*env.runtime;
+    let active = |list: &WidgetId, row: &WidgetKey| is_active_row(runtime, list, row);
+    let focus = &env.index.focus;
+    let next = focus.step(runtime.focused(), backwards, active).cloned();
     match next {
         Some(next) => {
             // Widget focus được duy nhất đã cuộn khuất: focus không đổi nên phải xin cuộn nó về ở đây.
@@ -1853,16 +1892,17 @@ fn press<Msg: Clone>(
             if let Some(owner) = index.focus_owner(node) {
                 user_focus(env, Some(owner.id.clone()));
             }
-            // Hàng thành mục hoạt động ngay lúc nhấn (như focus). Không cuộn: cuộn giữa lúc nhấn và nhả làm hàng dời
-            // khỏi dưới con trỏ (`user_focus` đã huỷ yêu cầu cuộn do focus).
-            if let Behavior::ListEntry(facts) = &node.behavior
-                && let Some(list) = index.list_of(node)
+            // Hàng, kể cả khi nhấn widget trong ô của nó, thành mục hoạt động ngay lúc nhấn (như focus). Không cuộn: cuộn giữa lúc
+            // nhấn và nhả làm hàng dời khỏi dưới con trỏ (`user_focus` đã huỷ yêu cầu cuộn do focus).
+            let at = index.position(&node.id);
+            if let Some((row, facts)) = at.and_then(|at| row_around(&index.nodes, at))
+                && let Some(list) = index.list_of(row)
             {
                 let first = env
                     .runtime
                     .virtual_state(&list.id)
                     .map_or(0, |state| state.rows.start);
-                let slot = index.position(&node.id).map_or(0, |i| index.ordinals[i]);
+                let slot = index.position(&row.id).map_or(0, |i| index.ordinals[i]);
                 changed |= set_active_row(
                     env.runtime,
                     &list.id,
@@ -3911,17 +3951,25 @@ mod tests {
     #[test]
     fn step_cycles_forward_and_backward() {
         let f = focus_of(&[1, 2, 3]);
-        assert_eq!(f.step(None, false), Some(&id(1)));
-        assert_eq!(f.step(None, true), Some(&id(3)));
-        assert_eq!(f.step(Some(&id(3)), false), Some(&id(1)), "quay vòng");
-        assert_eq!(f.step(Some(&id(1)), true), Some(&id(3)), "quay vòng lùi");
-        assert_eq!(f.step(Some(&id(2)), false), Some(&id(3)));
+        assert_eq!(f.step(None, false, |_, _| true), Some(&id(1)));
+        assert_eq!(f.step(None, true, |_, _| true), Some(&id(3)));
         assert_eq!(
-            f.step(Some(&id(9)), false),
+            f.step(Some(&id(3)), false, |_, _| true),
+            Some(&id(1)),
+            "quay vòng"
+        );
+        assert_eq!(
+            f.step(Some(&id(1)), true, |_, _| true),
+            Some(&id(3)),
+            "quay vòng lùi"
+        );
+        assert_eq!(f.step(Some(&id(2)), false, |_, _| true), Some(&id(3)));
+        assert_eq!(
+            f.step(Some(&id(9)), false, |_, _| true),
             Some(&id(1)),
             "ngoài phạm vi: về đầu"
         );
-        assert_eq!(focus_of(&[]).step(None, false), None);
+        assert_eq!(focus_of(&[]).step(None, false, |_, _| true), None);
     }
 
     #[test]
@@ -3929,12 +3977,16 @@ mod tests {
         let parent = id(1);
         let child = parent.positional_child(0);
         let f = FocusIndex::new(vec![parent.clone(), child.clone(), id(2)]);
-        assert_eq!(f.skip_subtree(&parent), Some(&id(2)));
-        assert_eq!(f.skip_subtree(&id(2)), Some(&parent), "quay vòng");
-        let lone = focus_of(&[1]);
-        assert_eq!(lone.skip_subtree(&id(1)), None);
+        assert_eq!(f.skip_subtree(&parent, |_, _| true), Some(&id(2)));
         assert_eq!(
-            f.skip_subtree(&id(7)),
+            f.skip_subtree(&id(2), |_, _| true),
+            Some(&parent),
+            "quay vòng"
+        );
+        let lone = focus_of(&[1]);
+        assert_eq!(lone.skip_subtree(&id(1), |_, _| true), None);
+        assert_eq!(
+            f.skip_subtree(&id(7), |_, _| true),
             Some(&parent),
             "không thuộc phạm vi: như Tab"
         );
@@ -4082,15 +4134,15 @@ mod tests {
             index.nodes[5].id.clone(),
         );
         assert_eq!(index.focus.order(), [b.clone(), c.clone()]);
-        assert_eq!(index.focus.step(None, false), Some(&b));
+        assert_eq!(index.focus.step(None, false, |_, _| true), Some(&b));
         assert_eq!(
-            index.focus.step(Some(&c), false),
+            index.focus.step(Some(&c), false, |_, _| true),
             Some(&b),
             "quay vòng trong modal"
         );
-        assert_eq!(index.focus.step(Some(&b), true), Some(&c));
+        assert_eq!(index.focus.step(Some(&b), true, |_, _| true), Some(&c));
         assert_eq!(
-            index.focus.step(Some(&a), false),
+            index.focus.step(Some(&a), false, |_, _| true),
             Some(&b),
             "focus đang ở ngoài modal: Tab vào trong"
         );

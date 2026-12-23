@@ -24,16 +24,15 @@
 - Mỗi cột sắp được thêm một điểm dừng của Tab. Trình đọc màn hình chưa biết chiều sắp (macon-ui chưa có trợ năng).
 - Chưa thử trên cửa sổ thật; chưa có golden cho bảng.
 
-## Phần còn lại của ui#87, đề nghị tách thành issue riêng
+## Phần còn lại của ui#87
 
-Chưa làm vì mỗi mục đổi một hợp đồng chung, không gọn trong nhánh này.
+Theo dõi ở ui#96. Đã xong: `ScrollView`/bảng cuộn ngang ([U-SCROLL-ROW](U-SCROLL-ROW.md)), widget trong ô
+([U-TABLE-WIDGET](U-TABLE-WIDGET.md)). `SplitAxis` thay `DockAxis` đã xong từ #89 ([U-DOCK](U-DOCK.md)): không còn `DockAxis` trong mã,
+`SplitAxis` ở `layout_types` (tầng thấp nhất), nên `dock_model` không phụ thuộc `components` hay `layouts`.
 
 | Việc | Vì sao lớn | Điều kiện đạt |
 |---|---|---|
-| `ScrollView` cuộn ngang | `ScrollInfo`, `WidgetState::scroll_offset`, bộ phân xử, lần kéo thanh cuộn, `apply_request`/`can_reveal` và danh sách ảo đều một trục; `x` của con lăn đang chuyển cho app | độ lệch hai trục, thanh cuộn ngang kéo được, Shift+lăn và touchpad, Tab cuộn vào theo cả hai trục, mô hình tham chiếu cuộn mở rộng, ví dụ |
-| Bảng cuộn ngang | cần mục trên; tiêu đề phải đi cùng thân mà không cuộn dọc | bảng hẹp hơn tổng `min` cuộn được thay vì co cột; tiêu đề và ô thẳng nhau ở mọi độ lệch, kể cả khi đang kéo vạch |
-| Widget trong ô | hàng của danh sách ảo là lá, một điểm dừng Tab, không có con trong layout | ô chứa nút hay ô đánh dấu bấm được và tới được bằng bàn phím; hàng ngoài khung không dựng; End ở 100.000 hàng không chậm đi |
 | Kéo thả tab của dock | cần vùng thả, hình xem trước, huỷ bằng Esc | kéo tab giữa hai nhóm và ra mép để chia, kèm đường bàn phím |
-| `SplitAxis` thay `DockAxis`, ghi phụ thuộc layout của vạch | đổi API đã merge (#89) | một kiểu trục; bảng tầng và CODEMAP ghi phụ thuộc |
 | Đo khung của dock, A/B với cây không dock | cần máy đo và cửa sổ yên | bảng p50/p95 hai bên |
-| Thử dock và bảng trên cửa sổ thật | cần người | ghi máy, hệ điều hành, kết quả |
+| Golden của bảng | sinh golden mới cần người duyệt hình | golden sáng, tối, đang kéo cột |
+| Thử IME, dock và bảng trên cửa sổ thật | cần người | ghi máy, hệ điều hành, kết quả |

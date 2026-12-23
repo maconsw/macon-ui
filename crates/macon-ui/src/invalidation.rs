@@ -76,7 +76,8 @@
 //! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
 //! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |
 //! | `ListEntry`: `Cells.cells`, `Cells.selected` (U-TABLE); đổi giữa `Cells` và loại hàng khác | `PAINT` |
-//! | `ListEntry`: `Cells.on_select`, `Cells.on_activate` | không bit nào |
+//! | `ListEntry`: cột của các widget trong ô (`Cells.slots`) | `PAINT` (hàng cao cố định; con của hàng khoá theo cột nên con mới tự mang bit của nút mới) |
+//! | `ListEntry`: `Cells.widgets` (rỗng khi hàng đã vào cây: widget là con của hàng), `Cells.on_select`, `Cells.on_activate` | không bit nào |
 //! | `list`: số hàng, khoá hoặc thứ tự hàng đổi (thu/mở nhóm, thêm/xoá mục) | `STRUCTURE` trên node `list` (hàng là node có `WidgetId` theo khoá, H6) |
 //! | `VirtualList.total`, `VirtualList.row_height` | `LAYOUT \| PAINT` (cỡ của danh sách và chỗ của mọi hàng) |
 //! | `VirtualList.key_of`, `row`, `index_of` (closure khác), `overscan`, `first_selected` | không bit nào (nội dung hàng đi qua các hàng được dựng, là con của danh sách và tự phân loại; chỉ số đang chọn đi qua `WidgetState.active_item`) |
@@ -999,6 +1000,8 @@ fn classify_list_entry<Msg>(old: &ListEntry<Msg>, new: &ListEntry<Msg>) -> Inval
                 selected: old_selected,
                 on_select: _,
                 on_activate: _,
+                slots: old_slots,
+                widgets: _,
             } = old;
             let TableRow {
                 key: _,
@@ -1006,8 +1009,10 @@ fn classify_list_entry<Msg>(old: &ListEntry<Msg>, new: &ListEntry<Msg>) -> Inval
                 selected: new_selected,
                 on_select: _,
                 on_activate: _,
+                slots: new_slots,
+                widgets: _,
             } = new;
-            if old_cells != new_cells || old_selected != new_selected {
+            if old_slots != new_slots || old_cells != new_cells || old_selected != new_selected {
                 Invalidation::PAINT
             } else {
                 Invalidation::NONE
@@ -1760,8 +1765,12 @@ mod tests {
                         selected: _,
                         on_select: _,
                         on_activate: _,
+                        slots: _,
+                        widgets: _,
                     } = row;
                     &[
+                        "list.cells.slots",
+                        "list.cells.widgets",
                         "list.cells.cells",
                         "list.cells.selected",
                         "list.cells.on_select",
@@ -2868,6 +2877,19 @@ mod tests {
                 "list.cells.on_activate",
                 list_entry_el(cells_entry(|r| r)),
                 list_entry_el(cells_entry(|r| r.on_activate(Msg::B))),
+                NONE,
+            ),
+            row(
+                "list.cells.slots",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(cells_entry(|r| r.widget(1, Element::label("w")))),
+                PAINT,
+            ),
+            // Chỉ còn khác rỗng ở hàng chưa qua `widgets::list::entry`: widget trong cây là con của hàng, tự phân loại.
+            row(
+                "list.cells.widgets",
+                list_entry_el(cells_entry(|r| r.widget(1, Element::label("v")))),
+                list_entry_el(cells_entry(|r| r.widget(1, Element::label("w")))),
                 NONE,
             ),
             // Đổi loại hàng cùng khoá.

@@ -100,7 +100,7 @@ use crate::engine::text::{MAX_FONT_DP, Span, TextStyle};
 use crate::engine::text_index;
 use crate::icons::Icon;
 use crate::id::Key;
-use crate::layout_types::{ColumnSpan, intersect};
+use crate::layout_types::{Align, ColumnSpan, intersect};
 use crate::layouts::{
     FixedAdvanceMeasure, LINE_HEIGHT_FACTOR, LayoutNode, LayoutTree, Length, TextMeasure,
     virtual_row_rect,
@@ -240,11 +240,22 @@ impl<Msg> Element<Msg> {
 
 /// Phần tử của một hàng: khoá của hàng, rộng bằng danh sách. Dùng chung với danh sách ảo
 /// ([`crate::widgets::virtual_list`]).
-pub(crate) fn entry<Msg>(entry: ListEntry<Msg>) -> Element<Msg> {
+///
+/// Mỗi widget trong ô (`TableRow::widget`) thành con của hàng, trong một `row` khoá theo cột: layout cho `row` đó hộp của ô.
+pub(crate) fn entry<Msg>(mut entry: ListEntry<Msg>) -> Element<Msg> {
     let key = entry.key().clone();
-    Element::new(ElementKind::ListEntry(entry))
-        .with_key(key)
-        .width(Length::Fill(1.0))
+    let mut cells = Vec::new();
+    if let ListEntry::Cells(row) = &mut entry {
+        let widgets = std::mem::take(&mut row.widgets);
+        cells.extend(row.slots.iter().zip(widgets).map(|(column, widget)| {
+            Element::row(vec![widget])
+                .align(Align::Center)
+                .with_key(column.to_string())
+        }));
+    }
+    let mut element = Element::new(ElementKind::ListEntry(entry));
+    *element.children_mut() = cells;
+    element.with_key(key).width(Length::Fill(1.0))
 }
 
 // ---------------------------------------------------------------------------------------------

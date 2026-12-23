@@ -3677,6 +3677,8 @@ fn the_invalidation_oracle_holds_on_virtual_list_scenarios() {
 struct TableApp {
     /// Trong một `scroll_row`, hẹp hơn các cột.
     sideways: bool,
+    /// Cột thứ ba chứa một nút, bật tắt được theo hàng đang chọn.
+    widgets: bool,
     cols: Vec<f32>,
     selected: Option<usize>,
 }
@@ -3698,14 +3700,19 @@ impl Ui for TableApp {
     }
 
     fn view(&self) -> Element<TableMsg> {
-        let selected = self.selected;
+        let (selected, widgets) = (self.selected, self.widgets);
         let rows = VirtualList::new(
             200,
             RowHeight::Fixed(28.0),
             |i| Key::new(format!("h{i}")),
             move |i| {
                 let cells = ["tên dài của hàng", "cỡ của hàng", "ngày sửa"];
-                let row = TableRow::new(format!("h{i}"), cells, TableMsg::Select(i));
+                let mut row = TableRow::new(format!("h{i}"), cells, TableMsg::Select(i));
+                if widgets && i % 3 != 1 {
+                    // Hàng đang chọn có nút ở cột khác: cột của widget đổi khi chọn.
+                    let column = if selected == Some(i) { 1 } else { 2 };
+                    row = row.widget(column, Element::button("Mở", TableMsg::Select(i + 1)));
+                }
                 VirtualRow::Cells(row.selected(selected == Some(i)))
             },
         );
@@ -3742,6 +3749,7 @@ fn the_invalidation_oracle_holds_on_a_table() {
         let mut host = FakeHost::new();
         let mut app = UiApp::new(TableApp {
             sideways,
+            widgets: seed % 2 == 1,
             cols: vec![1.0, 80.0, 90.0],
             selected: None,
         });
