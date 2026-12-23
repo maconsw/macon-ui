@@ -6,6 +6,7 @@
 //! Đường đi của một ảnh: luồng nền giải mã rồi gửi [`DecodedImage`] qua kênh và gọi `Proxy::wake`; `Woken` tới luồng UI,
 //! nơi app tạo texture bằng `cx.create_texture` và xin khung. Kết quả của GPU tới sau bằng `PlatformEvent::TextureStatus`.
 //! App sở hữu texture nên app huỷ nó khi thay ảnh. Khung ảnh giữ nguyên cỡ ở cả ba trạng thái, nên giao diện không nhảy.
+//! GPU mất rồi có lại (`PlatformEvent::GpuRestored`) thì texture cũ đã chết: app nạp lại ảnh.
 //!
 //! Thử ở màn hình 125 % hoặc 150 %: đường lưới 1 pixel của ảnh tự dựng phải nét khi chọn cách đặt `None`.
 
@@ -263,6 +264,8 @@ impl Ui for ImageApp {
                 self.load(false, cx);
             }
             PlatformEvent::Woken => self.take_decoded(cx),
+            // GPU mới: texture cũ đã chết, nạp lại.
+            PlatformEvent::GpuRestored => self.load(false, cx),
             PlatformEvent::TextureStatus { texture, status } => {
                 let Picture::Shown {
                     texture: shown,
