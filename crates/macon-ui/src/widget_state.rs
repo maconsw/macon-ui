@@ -49,6 +49,9 @@ pub struct WidgetState {
     /// Cỡ mọi ô (dp) của `split_pane` khi đang kéo, hoặc vừa phát mà app chưa dựng lại; `None`: theo cỡ của app. Chỉ
     /// `UiRuntime::set_split_sizes` đổi nó (H5).
     pub(crate) split_sizes: Option<std::sync::Arc<[f32]>>,
+    /// Chỗ mà tab đang kéo sẽ rơi vào (dp của cửa sổ), trên node `dock`; `None` khi không kéo hoặc không có đích. Chỉ
+    /// `UiRuntime::set_drop_preview` đổi nó (H5).
+    pub(crate) drop_preview: Option<crate::engine::geometry::Rect>,
 }
 
 /// Khoá của lần đưa con trỏ vào tầm nhìn: con trỏ, điểm neo, độ dài chuỗi đã chốt, vị trí con trỏ trong preedit.

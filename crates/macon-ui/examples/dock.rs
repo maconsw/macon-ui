@@ -2,7 +2,8 @@
 //!
 //! Chạy: `cargo run -p macon-ui --example dock` (cần cửa sổ thật; CI chỉ biên dịch).
 //!
-//! App giữ `DockTree` và áp từng `DockAction`. Chưa kéo thả được tab nên việc chuyển bảng đi qua nút, cũng bằng `DockAction`.
+//! App giữ `DockTree` và áp từng `DockAction`. Kéo tab sang nhóm khác hay ra mép để chuyển bảng (Esc để bỏ); nút trong bảng làm cùng
+//! việc đó không cần kéo.
 
 use macon_ui::components::{Element, SurfaceRole};
 use macon_ui::engine::geometry::Size;

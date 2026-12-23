@@ -97,6 +97,7 @@
 //! | `Image.source`: cỡ pixel, `region`, `density` | `LAYOUT \| PAINT` |
 //! | `Image`: tay cầm texture, `fit`, `sampling`, `opacity` | `PAINT` |
 //! | Nội dung texture đổi mà tay cầm giữ nguyên | không bit nào (app tự xin khung sau `update_texture`) |
+//! | `WidgetState.drop_preview` | `PAINT` (hình xem trước của lần kéo tab, vẽ trên node `dock` sau mọi hậu duệ của nó) |
 //! | `WidgetState.split_sizes` | `LAYOUT` (cỡ tạm của các ô khi đang kéo). Trên vạch của `dock` (tỉ lệ tạm): thêm `LAYOUT` trên node `dock` (quy tắc 1) |
 //! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (dời vị trí con **và** là đầu vào vẽ của chính node: dải tab của `TabBar` cuộn ngang theo nó, không đổi `rect` của node nên quy tắc 3 không bắt được) |
 //! | theme | `LAYOUT \| PAINT` toàn cây |
@@ -1320,6 +1321,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         text_scroll_y: old_scroll_y,
         area_caret: old_area_caret,
         split_sizes: old_split,
+        drop_preview: old_preview,
     } = old;
     let WidgetState {
         scroll_offset: new_scroll,
@@ -1333,6 +1335,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         text_scroll_y: new_scroll_y,
         area_caret: new_area_caret,
         split_sizes: new_split,
+        drop_preview: new_preview,
     } = new;
     let mut bits = Invalidation::NONE;
     if old_scroll != new_scroll {
@@ -1350,6 +1353,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         || old_active != new_active
         || old_scroll_y != new_scroll_y
         || old_area_caret != new_area_caret
+        || old_preview != new_preview
     {
         bits |= Invalidation::PAINT;
     }
@@ -1921,7 +1925,7 @@ mod tests {
         ]
     }
 
-    fn state_fields(state: &WidgetState) -> [&'static str; 11] {
+    fn state_fields(state: &WidgetState) -> [&'static str; 12] {
         let WidgetState {
             scroll_offset: _,
             hovered: _,
@@ -1934,6 +1938,7 @@ mod tests {
             text_scroll_y: _,
             area_caret: _,
             split_sizes: _,
+            drop_preview: _,
         } = state;
         [
             "state.scroll_offset",
@@ -1947,6 +1952,7 @@ mod tests {
             "state.text_scroll_y",
             "state.area_caret",
             "state.split_sizes",
+            "state.drop_preview",
         ]
     }
 
@@ -3371,6 +3377,7 @@ mod tests {
             text_scroll_y: 0.0,
             area_caret: crate::widgets::text_area::AreaCaret::default(),
             split_sizes: None,
+            drop_preview: None,
         }
     }
 
@@ -3530,6 +3537,15 @@ mod tests {
                 on_split([1.0, 2.0]),
                 on_split([2.0, 1.0]),
                 LAYOUT,
+            ),
+            (
+                "state.drop_preview",
+                base(),
+                WidgetState {
+                    drop_preview: Some(crate::engine::geometry::Rect::default()),
+                    ..base()
+                },
+                PAINT,
             ),
         ]
     }

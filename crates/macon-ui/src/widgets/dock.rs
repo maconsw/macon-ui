@@ -27,8 +27,17 @@
 //!
 //! # Sắp xếp
 //!
-//! **Chưa kéo thả được tab.** App tự cho cách chuyển bảng (phím tắt, nút, lệnh) và gọi `apply` với [`DockAction::Move`]:
-//! [`DockTarget::Group`] vào một nhóm, [`DockTarget::Beside`] chia đôi một nhóm, [`DockTarget::Edge`] thêm ô ở mép ngoài.
+//! Kéo một tab quá 6 dp rồi thả phát một [`DockAction::Move`]. Trong lúc kéo, dock tô chỗ tab sẽ rơi vào và không gọi `view`:
+//!
+//! - trên một thanh tab: [`DockTarget::Group`], chèn vào chỗ con trỏ (cả trong thanh của chính nó);
+//! - giữa nội dung của một nhóm: vào cuối nhóm đó; gần một cạnh của nội dung (một phần tư): [`DockTarget::Beside`], chia đôi nhóm;
+//! - sát mép ngoài của dock: [`DockTarget::Edge`], thêm ô ở mép đó.
+//!
+//! Esc, nhấn nút chuột khác, hay cửa sổ mất focus thì bỏ lần kéo. Thả ở chỗ cũ hoặc ngoài dock thì không phát gì.
+//!
+//! Bàn phím, khi thanh tab đang focus, cho tab đang chọn: Ctrl+Shift+←/→ dời nó một chỗ, quá đầu mút thì sang nhóm trước hay sau và
+//! focus đi theo; Alt+Shift+mũi tên tách nó về phía đó. `Ui::on_key` thấy các phím này trước, nên app đổi được. App cũng tự gọi
+//! `apply` với [`DockAction::Move`] được (nút, lệnh). WCAG 2.5.7 đòi cách chuyển bằng con trỏ mà không phải kéo: app cấp nó.
 //! [`DockTree::to_spec`] cho dữ liệu trần để app lưu, [`DockTree::from_spec`] dựng lại.
 //!
 //! # State của bảng
@@ -55,12 +64,33 @@
 
 use crate::components::kinds::dock::{DockPart, dock_splitter_key};
 use crate::components::{Element, ElementKind};
+use crate::engine::display_list::RectPrimitive;
+use crate::engine::geometry::Rect;
+use crate::painter::{Painter, scale_alpha};
 
 pub use crate::components::kinds::dock::{Dock, DockParts, DockTab, dock_panel_key, dock_tabs_key};
 pub use crate::dock_model::{
     DockAction, DockError, DockSide, DockSpec, DockTarget, DockTree, GroupId, SplitId,
 };
 pub use crate::layout_types::SplitAxis;
+
+/// Độ đậm của nền hình xem trước.
+const PREVIEW_ALPHA: f32 = 0.18;
+/// Bề dày (dp) của viền hình xem trước.
+const PREVIEW_BORDER: f32 = 2.0;
+
+/// Vẽ chỗ tab đang kéo sẽ rơi vào (`WidgetState::drop_preview`): nền `primary` trong suốt với viền `primary`. Vùng hẹp hơn hai lần
+/// viền (vạch chỉ chỗ chèn) thì đặc.
+pub(crate) fn paint_preview(painter: &mut Painter<'_>, rect: Rect) {
+    let primary = painter.theme.colors.primary;
+    let narrow = rect.size.width.min(rect.size.height) <= 2.0 * PREVIEW_BORDER;
+    painter.rect(if narrow {
+        RectPrimitive::new(rect, primary)
+    } else {
+        let fill = scale_alpha(primary, PREVIEW_ALPHA);
+        RectPrimitive::new(rect, fill).bordered(PREVIEW_BORDER, primary)
+    });
+}
 
 impl<Msg> Element<Msg> {
     /// Experimental: Khung bảng ghép được (xem [`crate::widgets::dock`]). Mặc định `Fill` cả hai trục. Con của node theo thứ tự

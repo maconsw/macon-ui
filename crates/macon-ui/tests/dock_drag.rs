@@ -1,0 +1,458 @@
+//! Test kéo thả tab của `Element::dock` (ui#96) và đường bàn phím tương ứng, qua API công khai.
+
+use macon_ui::components::Element;
+use macon_ui::engine::display_list::{DisplayList, Primitive};
+use macon_ui::engine::geometry::{Point, Rect, Size};
+use macon_ui::engine::input::{ButtonState, Key as InputKey, NamedKey, PointerButton};
+use macon_ui::engine::platform::PlatformEvent;
+use macon_ui::id::{Key, WidgetId};
+use macon_ui::runtime::{EventFlow, KeyPress, Ui};
+use macon_ui::testing::Harness;
+use macon_ui::widgets::dock::{
+    Dock, DockAction, DockSide, DockSpec, DockTab, DockTarget, DockTree, GroupId, SplitAxis,
+    dock_panel_key, dock_tabs_key,
+};
+
+#[derive(Debug, Clone, PartialEq)]
+enum Msg {
+    Dock(DockAction),
+    Disable,
+    Nothing,
+}
+
+struct App {
+    tree: DockTree,
+    sent: Vec<DockAction>,
+    ignore: bool,
+    disabled: bool,
+    escapes: usize,
+}
+
+impl Ui for App {
+    type Msg = Msg;
+
+    fn update(&mut self, msg: Msg) {
+        match msg {
+            Msg::Dock(action) => {
+                self.sent.push(action.clone());
+                if !self.ignore {
+                    self.tree.apply(action).expect("lệnh hợp lệ");
+                }
+            }
+            Msg::Disable => self.disabled = true,
+            Msg::Nothing => {}
+        }
+    }
+
+    fn view(&self) -> Element<Msg> {
+        let tab = |key: &Key| DockTab::new(key.as_str()).closable(true);
+        let content =
+            |key: &Key| Element::column(vec![Element::button(key.as_str(), Msg::Nothing)]);
+        Element::dock(Dock::new(&self.tree, tab, content, Msg::Dock)).disabled(self.disabled)
+    }
+
+    fn on_key(&mut self, press: &KeyPress, _cx: &mut macon_ui::app::UiCx<'_>) -> EventFlow {
+        self.escapes += usize::from(press.key == InputKey::Named(NamedKey::Escape));
+        EventFlow::Continue
+    }
+}
+
+fn tabs(panels: &[&str]) -> DockSpec {
+    DockSpec::Tabs {
+        panels: panels.iter().map(|name| Key::new(*name)).collect(),
+        active: 0,
+    }
+}
+
+fn split(axis: SplitAxis, ratio: f32, first: DockSpec, second: DockSpec) -> DockSpec {
+    DockSpec::Split {
+        axis,
+        ratio,
+        first: Box::new(first),
+        second: Box::new(second),
+    }
+}
+
+/// `a, b, e` bên trái; bên phải `c` trên `d`. Dock chiếm cả cửa sổ 1008 × 608.
+fn start() -> Harness<App> {
+    let right = split(SplitAxis::Column, 0.5, tabs(&["c"]), tabs(&["d"]));
+    with(split(SplitAxis::Row, 0.5, tabs(&["a", "b", "e"]), right))
+}
+
+fn with(spec: DockSpec) -> Harness<App> {
+    let app = App {
+        tree: DockTree::from_spec(spec).expect("bố cục hợp lệ"),
+        sent: Vec::new(),
+        ignore: false,
+        disabled: false,
+        escapes: 0,
+    };
+    Harness::new(app, Size::new(1008.0, 608.0))
+}
+
+fn button(h: &mut Harness<App>, button: PointerButton, state: ButtonState, at: Point) {
+    h.send(PlatformEvent::PointerButton {
+        button,
+        state,
+        position: at,
+    });
+}
+
+fn press(h: &mut Harness<App>, at: Point) {
+    h.hover(at);
+    button(h, PointerButton::Primary, ButtonState::Pressed, at);
+}
+
+fn release(h: &mut Harness<App>, at: Point) {
+    button(h, PointerButton::Primary, ButtonState::Released, at);
+}
+
+/// Kéo từ `from` tới `to` rồi nhả.
+fn drag(h: &mut Harness<App>, from: Point, to: Point) {
+    press(h, from);
+    h.hover(Point::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0));
+    h.hover(to);
+    release(h, to);
+}
+
+fn group(h: &Harness<App>, panel: &str) -> GroupId {
+    h.app().tree.group_of(&Key::new(panel)).expect("nhóm")
+}
+
+fn bar_id(h: &Harness<App>, panel: &str) -> WidgetId {
+    WidgetId::root().keyed_child(dock_tabs_key(group(h, panel)))
+}
+
+fn bar(h: &Harness<App>, panel: &str) -> Rect {
+    h.rect_of(&bar_id(h, panel)).expect("thanh tab")
+}
+
+fn content(h: &Harness<App>, panel: &str) -> Rect {
+    let id = WidgetId::root().keyed_child(dock_panel_key(&Key::new(panel)));
+    h.rect_of(&id).expect("nội dung")
+}
+
+/// Thứ tự các bảng, theo nhóm.
+fn layout(h: &Harness<App>) -> String {
+    fn walk(spec: &DockSpec, out: &mut String) {
+        match spec {
+            DockSpec::Empty => out.push('-'),
+            DockSpec::Tabs { panels, .. } => {
+                out.push('[');
+                panels.iter().for_each(|p| out.push_str(p.as_str()));
+                out.push(']');
+            }
+            DockSpec::Split {
+                axis,
+                first,
+                second,
+                ..
+            } => {
+                out.push(if *axis == SplitAxis::Row { 'R' } else { 'C' });
+                walk(first, out);
+                walk(second, out);
+            }
+        }
+    }
+    let mut out = String::new();
+    walk(&h.app().tree.to_spec(), &mut out);
+    out
+}
+
+/// Điểm trên thân tab của `panel`: ngay trên nhãn đã vẽ của nó.
+fn tab_point(h: &mut Harness<App>, panel: &str) -> Point {
+    let bar = bar(h, panel);
+    let mut texts = Vec::new();
+    fn collect(list: &DisplayList, out: &mut Vec<(String, Point)>) {
+        for p in list.iter() {
+            match p {
+                Primitive::Text(t) => out.push((t.text.to_string(), t.origin)),
+                Primitive::Clip(group) => collect(group.content(), out),
+                _ => {}
+            }
+        }
+    }
+    collect(h.render(), &mut texts);
+    let found = texts.iter().find(|(text, at)| {
+        text == panel
+            && at.y < bar.origin.y + bar.size.height
+            && at.x >= bar.origin.x
+            && at.x < bar.origin.x + bar.size.width
+            && at.y >= bar.origin.y
+    });
+    let (_, at) = found.expect("nhãn tab");
+    Point::new(at.x + 3.0, bar.origin.y + bar.size.height / 2.0)
+}
+
+fn rects(h: &mut Harness<App>) -> Vec<Rect> {
+    fn collect(list: &DisplayList, out: &mut Vec<Rect>) {
+        for p in list.iter() {
+            match p {
+                Primitive::Rect(r) => out.push(r.rect),
+                Primitive::Clip(group) => collect(group.content(), out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    collect(h.render(), &mut out);
+    out
+}
+
+fn at(rect: Rect, x: f32, y: f32) -> Point {
+    Point::new(
+        rect.origin.x + rect.size.width * x,
+        rect.origin.y + rect.size.height * y,
+    )
+}
+
+fn moved(panel: &str, to: DockTarget) -> DockAction {
+    DockAction::Move {
+        panel: Key::new(panel),
+        to,
+    }
+}
+
+#[test]
+fn a_tab_dropped_on_another_bar_joins_that_group_at_the_pointer() {
+    let mut h = start();
+    let (from, c) = (tab_point(&mut h, "b"), tab_point(&mut h, "c"));
+    let target = group(&h, "c");
+    let start_of_c = Point::new(bar(&h, "c").origin.x + 2.0, c.y);
+    drag(&mut h, from, start_of_c);
+    let first = moved(
+        "b",
+        DockTarget::Group {
+            group: target,
+            index: 0,
+        },
+    );
+    assert_eq!(h.app().sent, [first]);
+    assert_eq!(layout(&h), "R[ae]C[bc][d]");
+    let from = tab_point(&mut h, "e");
+    let end = at(bar(&h, "c"), 0.95, 0.5);
+    drag(&mut h, from, end);
+    assert_eq!(layout(&h), "R[a]C[bce][d]");
+}
+
+#[test]
+fn a_tab_moves_inside_its_own_bar_and_dropping_it_in_place_sends_nothing() {
+    let mut h = start();
+    let (a, b, e) = (
+        tab_point(&mut h, "a"),
+        tab_point(&mut h, "b"),
+        tab_point(&mut h, "e"),
+    );
+    drag(&mut h, a, Point::new(a.x + 12.0, a.y));
+    assert_eq!(h.app().sent, []);
+    // Quá nửa tab `e`: đứng sau nó.
+    drag(&mut h, a, Point::new(e.x + (e.x - b.x) * 0.8, e.y));
+    assert_eq!(layout(&h), "R[bea]C[c][d]");
+    let last = tab_point(&mut h, "a");
+    drag(&mut h, last, Point::new(2.0, last.y));
+    assert_eq!(layout(&h), "R[abe]C[c][d]");
+}
+
+#[test]
+fn dropping_on_a_side_of_a_group_splits_it_and_on_its_middle_joins_it() {
+    let sides = [
+        (DockSide::Left, 0.1, 0.5, "R[ae]CR[b][c][d]"),
+        (DockSide::Right, 0.85, 0.5, "R[ae]CR[c][b][d]"),
+        (DockSide::Top, 0.5, 0.1, "R[ae]CC[b][c][d]"),
+        (DockSide::Bottom, 0.5, 0.9, "R[ae]CC[c][b][d]"),
+    ];
+    for (side, x, y, want) in sides {
+        let mut h = start();
+        let (from, target) = (tab_point(&mut h, "b"), group(&h, "c"));
+        let to = at(content(&h, "c"), x, y);
+        drag(&mut h, from, to);
+        let want_action = moved(
+            "b",
+            DockTarget::Beside {
+                group: target,
+                side,
+            },
+        );
+        assert_eq!(h.app().sent, [want_action]);
+        assert_eq!(layout(&h), want);
+    }
+    let mut h = start();
+    let from = tab_point(&mut h, "b");
+    let to = at(content(&h, "d"), 0.5, 0.5);
+    drag(&mut h, from, to);
+    assert_eq!(layout(&h), "R[ae]C[c][db]");
+}
+
+#[test]
+fn dropping_at_the_outer_edge_makes_a_new_cell_there() {
+    let edges = [
+        (DockSide::Left, 3.0, 300.0),
+        (DockSide::Right, 1004.0, 200.0),
+        (DockSide::Bottom, 700.0, 604.0),
+        (DockSide::Top, 700.0, 2.0),
+        // Kéo quá mép cửa sổ một chút vẫn là mép đó.
+        (DockSide::Top, 700.0, -9.0),
+    ];
+    for (side, x, y) in edges {
+        let mut h = start();
+        let from = tab_point(&mut h, "b");
+        drag(&mut h, from, Point::new(x, y));
+        assert_eq!(h.app().sent, [moved("b", DockTarget::Edge(side))]);
+    }
+    let mut h = start();
+    let from = tab_point(&mut h, "b");
+    drag(&mut h, from, Point::new(700.0, -200.0));
+    assert_eq!(h.app().sent, [], "xa ngoài dock");
+}
+
+#[test]
+fn a_small_move_is_still_a_click() {
+    let mut h = start();
+    let from = tab_point(&mut h, "b");
+    drag(&mut h, from, Point::new(from.x + 3.0, from.y + 2.0));
+    assert_eq!(h.app().sent, [DockAction::Activate(Key::new("b"))]);
+}
+
+#[test]
+fn a_preview_follows_the_drag_without_view_and_goes_away() {
+    let mut h = start();
+    let from = tab_point(&mut h, "b");
+    let before = rects(&mut h);
+    let c = content(&h, "c");
+    press(&mut h, from);
+    let views = h.view_count();
+    h.hover(at(c, 0.5, 0.5));
+    let shown = rects(&mut h);
+    assert!(shown.contains(&c) && !before.contains(&c), "{shown:?}");
+    // Nửa phải của cả nhóm (thanh tab và nội dung).
+    h.hover(at(c, 0.9, 0.5));
+    let half = rects(&mut h);
+    assert!(!half.contains(&c));
+    let top = bar(&h, "c").origin.y;
+    let is_half = |r: &Rect| {
+        (r.origin.x - at(c, 0.5, 0.0).x).abs() <= 1.0
+            && r.origin.y == top
+            && (r.size.width - c.size.width / 2.0).abs() <= 1.0
+    };
+    assert!(half.iter().any(is_half), "{half:?}");
+    assert_eq!(h.view_count(), views, "kéo không gọi view");
+    h.key(NamedKey::Escape);
+    let after = rects(&mut h);
+    assert!(!after.contains(&c) && !after.iter().any(is_half));
+}
+
+#[test]
+fn escape_cancels_the_drag_and_reaches_nobody_else() {
+    let mut h = start();
+    let from = tab_point(&mut h, "b");
+    let to = at(content(&h, "c"), 0.5, 0.5);
+    press(&mut h, from);
+    h.hover(to);
+    h.key(NamedKey::Escape);
+    assert_eq!(h.app().escapes, 0);
+    h.hover(Point::new(to.x + 20.0, to.y));
+    release(&mut h, to);
+    assert_eq!(h.app().sent, []);
+    h.key(NamedKey::Escape);
+    assert_eq!(h.app().escapes, 1, "hết kéo thì Esc lại của app");
+    drag(&mut h, from, to);
+    assert_eq!(h.app().sent.len(), 1, "lần kéo sau chạy bình thường");
+}
+
+#[test]
+fn a_drag_cut_short_sends_nothing() {
+    type Cut = fn(&mut Harness<App>);
+    let cuts: [(&str, Cut); 4] = [
+        ("cửa sổ mất focus", |h| {
+            h.window_focus(false);
+        }),
+        ("nhấn nút khác", |h| {
+            let at = Point::new(700.0, 200.0);
+            button(h, PointerButton::Secondary, ButtonState::Pressed, at);
+        }),
+        ("dock bị vô hiệu", |h| {
+            h.post([Msg::Disable]);
+        }),
+        ("bảng bị đóng", |h| {
+            h.post([Msg::Dock(DockAction::Close(Key::new("b")))]);
+        }),
+    ];
+    for (what, cut) in cuts {
+        let mut h = start();
+        let from = tab_point(&mut h, "b");
+        let to = at(content(&h, "c"), 0.5, 0.5);
+        press(&mut h, from);
+        h.hover(to);
+        cut(&mut h);
+        let c = content(&h, "c");
+        assert!(
+            !rects(&mut h).contains(&c),
+            "{what}: hình xem trước còn lại"
+        );
+        h.hover(Point::new(to.x + 9.0, to.y));
+        release(&mut h, to);
+        let moves = h.app().sent.iter();
+        let moves = moves
+            .filter(|a| matches!(a, DockAction::Move { .. }))
+            .count();
+        assert_eq!(moves, 0, "{what}");
+    }
+}
+
+#[test]
+fn a_lone_panel_has_nowhere_to_go_and_the_close_button_does_not_drag() {
+    let mut h = with(tabs(&["a"]));
+    let from = tab_point(&mut h, "a");
+    for to in [
+        Point::new(500.0, 300.0),
+        Point::new(3.0, 300.0),
+        Point::new(900.0, 300.0),
+    ] {
+        drag(&mut h, from, to);
+    }
+    assert_eq!(h.app().sent, []);
+}
+
+#[test]
+fn an_app_that_refuses_the_move_keeps_its_layout() {
+    let mut h = start();
+    h.app_mut().ignore = true;
+    let from = tab_point(&mut h, "b");
+    let to = at(content(&h, "c"), 0.5, 0.5);
+    drag(&mut h, from, to);
+    assert_eq!(h.app().sent.len(), 1);
+    assert_eq!(layout(&h), "R[abe]C[c][d]");
+}
+
+#[test]
+fn the_keyboard_moves_the_selected_tab_between_groups_and_splits() {
+    let mut h = start();
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(bar_id(&h, "a")));
+    h.press("Ctrl+Shift+ArrowRight");
+    assert_eq!(layout(&h), "R[bae]C[c][d]");
+    h.press("Ctrl+Shift+ArrowRight");
+    h.press("Ctrl+Shift+ArrowRight");
+    assert_eq!(
+        layout(&h),
+        "R[be]C[ac][d]",
+        "hết thanh thì sang đầu nhóm kế"
+    );
+    assert_eq!(h.focused(), Some(bar_id(&h, "a")), "focus đi theo tab");
+    h.press("Ctrl+Shift+ArrowLeft");
+    assert_eq!(layout(&h), "R[bea]C[c][d]");
+    h.press("Alt+Shift+ArrowDown");
+    assert_eq!(layout(&h), "RC[be][a]C[c][d]");
+    // `a` nay ở nhóm riêng, focus ở lại nhóm cũ; nhóm đó đứng đầu nên không còn chỗ nào phía trước.
+    assert_eq!(h.focused(), Some(bar_id(&h, "b")));
+    h.press("Ctrl+Shift+ArrowLeft");
+    let sent = h.app().sent.len();
+    h.press("Ctrl+Shift+ArrowLeft");
+    assert_eq!(h.app().sent.len(), sent);
+    // Nhóm một tab không chia được chính nó.
+    let mut h = with(tabs(&["a"]));
+    h.press("Tab");
+    h.press("Alt+Shift+ArrowDown");
+    h.press("Ctrl+Shift+ArrowRight");
+    assert_eq!(h.app().sent, []);
+}

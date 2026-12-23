@@ -16,7 +16,7 @@
 //! 1. **Lần nhấn** (không lặp) đi qua các bước sau, **dừng ở bước đầu tiên xử lý nó**; bước dừng cho ra đích
 //!    ([`KeyDest`]) được ghi vào bảng đường phím, kể cả khi lần nhấn bị nuốt hay không ai nhận:
 //!    1. [`Ui::on_key`](crate::runtime::Ui::on_key): phím tắt cấp app (ví dụ `Ctrl+Shift+P`). Chạy
-//!       TRƯỚC widget đang focus, kể cả khi widget giữ mọi phím. Trả `Handled` thì dừng (đích: app).
+//!       TRƯỚC widget đang focus, kể cả khi widget giữ mọi phím (trừ Esc bỏ lần kéo tab của `dock`: [`dock::escape`]). Trả `Handled` thì dừng (đích: app).
 //!    2. Hợp phím thoát focus (mặc định `Ctrl+Shift+F6`, đổi bằng `UiApp::with_focus_escape`): chuyển
 //!       focus sang widget focus được kế tiếp nằm ngoài cây con của widget hiện tại (không còn thì bỏ
 //!       focus). Đây là lối thoát theo WCAG 2.1.2 khi một widget giữ Tab. Dừng (đích: điều hướng).
@@ -365,6 +365,7 @@ use crate::widgets::text_input::{
 };
 use crate::widgets::virtual_list::VirtualRows;
 
+pub(crate) mod dock;
 pub(crate) mod split;
 
 /// Khoảng chờ nhận diện nhấp đúp (đếm bằng hẹn giờ của UI).
@@ -1071,6 +1072,8 @@ pub(crate) struct InputState {
     presses: TabPresses,
     /// Lần kéo vạch của `split_pane` và các cỡ tạm chờ dựng lại ([`split`]).
     split: split::SplitState,
+    /// Tab của `dock` đang nhấn hoặc đang kéo.
+    tab_drag: Option<dock::TabDrag>,
     /// `Resized` của khung vừa vẽ còn chờ giao ([`next_transition`]); `UiApp` đặt sau `draw`.
     pub sizes: Option<PendingSizes>,
 }
@@ -1183,6 +1186,7 @@ impl Default for InputState {
             scrolled_by_key: false,
             presses: TabPresses::default(),
             split: split::SplitState::default(),
+            tab_drag: None,
             sizes: None,
         }
     }
@@ -1653,6 +1657,7 @@ pub(crate) fn pointer_moved<Msg: Clone>(
 ) -> Routed<Msg> {
     drag_scrollbar_to(env, position);
     let messages = split::drag_to(env, position);
+    dock::drag_to(env, position);
     sync_and_redraw(env);
     Routed::messages(messages).with_canvas(CanvasInput::Pointer {
         event: event.clone(),
@@ -1679,6 +1684,7 @@ pub(crate) fn pointer_button<Msg: Clone>(
 ) -> Routed<Msg> {
     if button == PointerButton::Middle {
         let routed = middle_button(env, state, position);
+        settle_tab_drag(env);
         return if untaken(&routed) {
             secondary_to_canvas(env, event, position)
         } else {
@@ -1688,12 +1694,20 @@ pub(crate) fn pointer_button<Msg: Clone>(
     if button != PointerButton::Primary {
         if state == ButtonState::Pressed {
             env.input.presses.cancel_all();
+            settle_tab_drag(env);
         }
         return secondary_to_canvas(env, event, position);
     }
     match state {
         ButtonState::Pressed => press(env, event, position),
         ButtonState::Released => release(env, event, position),
+    }
+}
+
+/// Bỏ lần kéo tab mà lần nhấn của nó vừa bị huỷ, và xin khung để hình xem trước biến mất.
+fn settle_tab_drag<Msg>(env: &mut Env<'_, Msg>) {
+    if dock::settle(env.runtime, env.input) {
+        env.host.request_redraw();
     }
 }
 
@@ -1830,6 +1844,7 @@ fn press<Msg: Clone>(
     env.input.scroll_drag = None;
     env.input.text_drag = None;
     let mut changed = split::cancel(env.runtime, env.input);
+    changed |= dock::cancel(env.runtime, env.input);
     // Lần nhả trước bị mất (nhả ngoài cửa sổ): bỏ capture cũ trước khi bắt đầu cái mới.
     let stale = env.runtime.capture_mut().press_while_captured();
     if let Some(stale) = &stale {
@@ -1913,6 +1928,7 @@ fn press<Msg: Clone>(
             if env.runtime.capture_mut().begin(node.id.clone()).is_ok() {
                 changed |= set_pressed(env.runtime, &node.id, true);
                 split::press(env, node, position);
+                dock::press(env, node, position);
             }
         }
     }
@@ -1947,7 +1963,13 @@ fn release<Msg: Clone>(
     env.input.scroll_drag = None;
     env.input.text_drag = None;
     let mut messages = split::release(env, position);
-    let tab_press = env.input.presses.release(TabButton::Primary);
+    let dropped = dock::release(env, position);
+    let mut tab_press = env.input.presses.release(TabButton::Primary);
+    if let Some(dropped) = dropped {
+        // Lần thả tab không phải cú nhấp.
+        tab_press = PressSlot::Idle;
+        messages.extend(dropped);
+    }
     let Some(owner) = env.runtime.capture().owner().cloned() else {
         // Lần nhả không còn chủ: không phải cú nhấp và không đụng chuỗi. Lần nhấn đang giữ không bao giờ mất chủ mà chuỗi
         // còn `Pressed` (mọi đường mất capture đều huỷ chuỗi: `settle_capture`, `window_focus_lost`, `retire`, lần nhấn mới).
@@ -2263,6 +2285,7 @@ pub(crate) fn window_focus_lost<Msg>(env: &mut Env<'_, Msg>) {
     }
     click_step(env, ClickStep::Cut);
     env.input.presses.cancel_all();
+    settle_tab_drag(env);
     // Lần nhả của các phím đang giữ có thể không bao giờ tới; yêu cầu focus đang chờ cũng bị huỷ.
     env.input.keyboard.window_focus_lost();
 }
@@ -3019,6 +3042,12 @@ fn route_key_press<Msg: Clone>(
     if is_tab(key, modifiers) {
         tab_focus(env, modifiers.shift);
         return (KeyDest::Navigation, Routed::consumed());
+    }
+    // 1.5, thanh tab của `dock`: dời tab đang chọn.
+    if let Some(node) = focused
+        && let Some(messages) = dock::key(env, node, key, modifiers)
+    {
+        return (KeyDest::Widget(node.id.clone()), Routed::messages(messages));
     }
     // 1.5: hành động mặc định của widget đang focus (nút: Enter).
     if let Some(node) = focused

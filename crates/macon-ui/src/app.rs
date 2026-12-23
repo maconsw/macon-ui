@@ -1714,6 +1714,17 @@ where
                 // Nhấn, lặp và nhả của cùng một phím được ghép bằng `physical` (`crate::keyboard`).
                 let routed = match state {
                     ButtonState::Pressed => {
+                        // Esc giữa lần kéo tab chỉ bỏ lần kéo: phím tắt của app không thấy nó.
+                        if dispatch::dock::escape(&mut env!(self, host), key) {
+                            dispatch::key_handled_by_app(
+                                &mut env!(self, host),
+                                key,
+                                *physical,
+                                *modifiers,
+                                *repeat,
+                            );
+                            return;
+                        }
                         let press = KeyPress::new(key.clone(), *modifiers, *repeat);
                         let (flow, rebuild_unless_scrolled) = self.run_on_key(&press, host);
                         if flow == EventFlow::Handled {
@@ -2015,6 +2026,10 @@ where
         );
         // Vạch đang kéo vừa mất capture ở khung này: cỡ cũ hiện lại ở khung kế.
         if dispatch::split::abandon(&mut self.runtime, &mut self.input) {
+            host.request_redraw();
+        }
+        // Tab đang kéo cũng vậy: thanh của nó hay chính nó vừa biến mất.
+        if dispatch::dock::settle(&mut self.runtime, &mut self.input) {
             host.request_redraw();
         }
         if self.present {

@@ -68,9 +68,25 @@ không cấp lại).
 Test "chuyển nhóm giữ state" kiểm focus, vị trí con trỏ chữ và độ lệch cuộn; chưa kiểm đời canvas. Kế hoạch nhắc "hoàn tác của ô
 nhập", nhưng macon-ui chưa có hoàn tác (xem U-MULTILINE-EDITOR).
 
+## D2: kéo thả tab (ui#96)
+
+Không có mục công khai mới: dock phát `DockAction::Move`, lệnh đã có từ D0. **App đang nhận `DockAction` sẽ nhận thêm `Move` từ
+người dùng**; app nào chỉ xử lý một phần các lệnh thì kiểm lại nhánh còn lại.
+
+1. Lần kéo nối tiếp lần nhấn sẵn có của thanh tab (`TabPresses`), nên mọi lý do huỷ lần nhấn cũng huỷ lần kéo. Dưới 6 dp vẫn là cú nhấp.
+2. Vùng thả và thứ tự ưu tiên ở bảng đầu `dispatch/dock.rs`. Mép ngoài phía trên chỉ dày 6 dp vì thanh tab nằm ở đó.
+3. Hình xem trước là `WidgetState::drop_preview` của node `dock`: chỉ bit `PAINT`, vẽ sau mọi hậu duệ của dock, không gọi `view`.
+4. Esc khi đang kéo được xét **trước** `Ui::on_key`, ngoại lệ duy nhất của quy tắc "app thấy phím trước".
+5. Bàn phím: Ctrl+Shift+←/→ và Alt+Shift+mũi tên trên thanh tab đang focus. Đề nghị của tôi, chờ duyệt; app chặn được ở `on_key`.
+
+Giới hạn: kéo tới mép thanh tab đang tràn không tự cuộn (con lăn thì được); app dựng lại giữa lần kéo thì hình cũ đứng tới lần rê kế tiếp;
+không có phím cho `Edge`; app từ chối `Move` do phím sang nhóm khác thì focus vẫn đã sang đó; thả bảng cuối của nhóm đang focus thì
+focus về rỗng. Chưa có golden, chưa thử trên cửa sổ thật.
+
+Test: `tests/dock_drag.rs`; hàng `state.drop_preview` ở bảng của `invalidation.rs`.
+
 ## Còn phải làm và nghiệm thu
 
-- **D2 (kéo tab) chưa làm.** Nó cần trạng thái "đang kéo" trong `TabPresses`, năm vùng thả và lớp xem trước trong `paint`.
 - Chưa đo hiệu năng (mục 6 của kế hoạch: 16 nhóm × 10 tab, so với `Row`/`Column`, ngưỡng p50 ≤ +10 %).
 - Bảng ở tab không được chọn mất state của widget (kế hoạch Q4). Bảng bị đóng khi đang giữ focus thì focus về rỗng.
 - Hình con trỏ đổi cỡ: chờ engine, như `SplitPane`.

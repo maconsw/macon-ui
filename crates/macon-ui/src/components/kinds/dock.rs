@@ -51,7 +51,7 @@ impl DockTab {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum DockCell {
     /// Thanh tab ở `child`, nội dung ở `child + 1`.
-    Group { child: usize },
+    Group { id: GroupId, child: usize },
     /// Vạch ở `child`; `first`, `second` là chỗ của hai ô trong danh sách ô.
     Split {
         id: SplitId,
@@ -159,6 +159,7 @@ impl<Msg> Dock<Msg> {
                         continue;
                     };
                     cells.push(DockCell::Group {
+                        id,
                         child: children.len(),
                     });
                     let tabs = group.panels.iter().map(|key| {

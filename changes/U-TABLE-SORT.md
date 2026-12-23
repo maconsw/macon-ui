@@ -27,12 +27,12 @@
 ## Phần còn lại của ui#87
 
 Theo dõi ở ui#96. Đã xong: `ScrollView`/bảng cuộn ngang ([U-SCROLL-ROW](U-SCROLL-ROW.md)), widget trong ô
-([U-TABLE-WIDGET](U-TABLE-WIDGET.md)). `SplitAxis` thay `DockAxis` đã xong từ #89 ([U-DOCK](U-DOCK.md)): không còn `DockAxis` trong mã,
+([U-TABLE-WIDGET](U-TABLE-WIDGET.md)), kéo thả tab của dock
+([U-DOCK](U-DOCK.md), D2). `SplitAxis` thay `DockAxis` đã xong từ #89 ([U-DOCK](U-DOCK.md)): không còn `DockAxis` trong mã,
 `SplitAxis` ở `layout_types` (tầng thấp nhất), nên `dock_model` không phụ thuộc `components` hay `layouts`.
 
 | Việc | Vì sao lớn | Điều kiện đạt |
 |---|---|---|
-| Kéo thả tab của dock | cần vùng thả, hình xem trước, huỷ bằng Esc | kéo tab giữa hai nhóm và ra mép để chia, kèm đường bàn phím |
 | Đo khung của dock, A/B với cây không dock | cần máy đo và cửa sổ yên | bảng p50/p95 hai bên |
 | Golden của bảng | sinh golden mới cần người duyệt hình | golden sáng, tối, đang kéo cột |
 | Thử IME, dock và bảng trên cửa sổ thật | cần người | ghi máy, hệ điều hành, kết quả |
