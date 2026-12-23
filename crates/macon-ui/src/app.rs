@@ -131,6 +131,9 @@ impl UiCx<'_> {
     /// `Failed` cũng không tự xin khung: nhận nó thì app đổi trạng thái (ví dụ về `ImageSource::placeholder` hay một
     /// thông báo lỗi) **và** gọi [`UiCx::request_redraw`].
     ///
+    /// Cửa sổ mất GPU rồi có lại thì phát `PlatformEvent::GpuRestored`: mọi tay cầm tạo trước đó chết
+    /// (`Error::InvalidHandle`), app tạo lại texture ngay ở đó (engine tự xin khung).
+    ///
     /// Lời gọi nhân alpha trên luồng UI: hãy giải mã ở luồng nền rồi gọi [`Proxy::wake`]. Lỗi trả nguyên của host:
     /// `InvalidSize` khi cạnh vượt [`UiCx::max_texture_dimension`], `Budget` khi thiếu ngân sách, `DeviceLost` khi mất
     /// thiết bị, `NoAdapter` khi máy không có adapter (headless), `Device` khi host không có bộ vẽ.

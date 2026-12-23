@@ -8,6 +8,7 @@ use macon_ui::engine::display_list::Primitive;
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::engine::graphics::image::DecodedImage;
 use macon_ui::engine::graphics::texture::PixelRegion;
+use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::WidgetId;
 use macon_ui::layouts::{
     Align, FixedAdvanceMeasure, Insets, LayoutInput, LayoutTree, Length, layout,
@@ -275,4 +276,7 @@ fn the_example_shows_errors_and_keeps_the_frame() {
     ui.click(&WidgetId::from_keys(["buttons", "broken"]));
     assert!(!failed(&ui).contains("no GPU renderer"), "{}", failed(&ui));
     assert_eq!(ui.rect_of(&picture), Some(frame));
+    // `GpuRestored` tới `on_platform_event` và ví dụ nạp lại ảnh: lại gặp lỗi của `FakeHost`.
+    ui.send(PlatformEvent::GpuRestored);
+    assert!(failed(&ui).contains("no GPU renderer"), "{}", failed(&ui));
 }
