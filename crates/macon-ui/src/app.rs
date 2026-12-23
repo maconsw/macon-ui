@@ -1394,8 +1394,9 @@ where
     /// Nhấn (hay kéo chọn) chuột trong ô đang soạn: chữ dở được chốt trước (như khi nhấp chỗ khác), rồi chuột mới đặt con
     /// trỏ.
     ///
-    /// Chữ, preedit hay phím vừa đổi state của ô đang focus mà ô đã cuộn khuất thì ô được cuộn về (ui#95), như focus bằng
-    /// phím. Xin trước khi chạy thông điệp: `scroll_into_view` của app trong `on_change` tới sau nên thắng.
+    /// Chữ, preedit hay phím vừa đổi state của ô đang focus thì dòng con trỏ được giữ trong tầm nhìn (ui#95, ui#100;
+    /// [`reveal_caret`](Self::reveal_caret)). Xin trước khi chạy thông điệp: `scroll_into_view` của app trong `on_change` tới
+    /// sau nên thắng.
     fn respond_text(&mut self, id: &WidgetId, event: TextEvent, host: &mut dyn UiHost) {
         let typed = match event {
             TextEvent::Key { .. }
@@ -1441,9 +1442,8 @@ where
         if response.repaint {
             host.request_redraw();
             // Chữ chốt vào ô vừa mất focus (`commit_interrupted`) không kéo ô đó về.
-            if typed && self.runtime.focused() == Some(id) && self.index.focus.is_hidden(id) {
-                self.runtime
-                    .scroll_intent(ScrollIntent::KeyboardFocus(id.clone()));
+            if typed && self.runtime.focused() == Some(id) {
+                self.runtime.scroll_intent(ScrollIntent::Typed(id.clone()));
             }
         }
         if response.edited {
@@ -1969,6 +1969,7 @@ where
                 }
             }
         }
+        let revealed = self.reveal_caret(host, &mut gone, &mut laid_out);
         let calls = self.runtime.take_virtual_calls();
         self.stats.row_calls = calls.row;
         self.stats.key_of_calls = calls.key_of;
@@ -1983,7 +1984,8 @@ where
         // Khung đã vẽ của ô nhập được dựng cho lần vẽ này và chỉ được chốt cùng kết quả của nó: vẽ lỗi (danh sách rỗng
         // gửi xuống host) thì không còn khung nào, nên không có click hay vùng IME theo chữ vắng mặt trên màn hình.
         self.measure_list_rows(host);
-        let (pending, pending_areas) = self.compute_text_frames(host);
+        // Khung chữ đã đo ở `reveal_caret` thì chỉ vị trí của ô có thể đã đổi: không đo lại chữ nào.
+        let (pending, pending_areas) = self.compute_text_frames(host, revealed.as_ref());
         let env = self.seal_invalidation(&pending, &pending_areas);
         let painted = self.paint_tree(&pending, &pending_areas);
         let ok = painted.is_ok();
@@ -2090,11 +2092,64 @@ where
         now
     }
 
+    /// Sau khi khung đã dựng (chữ của `view` đã vào ô, độ lệch cuộn đã áp), trước khi vẽ: ô vừa gõ mà dòng con trỏ bị cắt thì
+    /// các `ScrollView` chứa nó cuộn và khung được layout lại (quy tắc 2b của `widgets::scroll`, ui#100). Trả các khung chữ
+    /// đã đo cho việc đó (để lần vẽ không đo lại), `None` khi không có gì phải xét. Layout đang giữ đã cũ (dựng khung lỗi) thì
+    /// yêu cầu chờ khung sau.
+    fn reveal_caret(
+        &mut self,
+        host: &mut dyn UiHost,
+        gone: &mut Vec<WidgetId>,
+        laid_out: &mut bool,
+    ) -> Option<(TextFrames, AreaFrames)> {
+        if self.layout_stale {
+            return None;
+        }
+        let (target, refocus) = self.runtime.take_caret_request()?;
+        if !scroll::has_scroller(&self.layout, &target) {
+            return None;
+        }
+        let frames = self.compute_text_frames(host, None);
+        let caret = match frames.0.get(&target) {
+            Some(frame) => frame.caret(),
+            None => frames.1.get(&target).and_then(AreaFrame::caret),
+        };
+        let moved = scroll::reveal_caret(
+            &mut self.runtime,
+            &self.layout,
+            (&self.theme, self.scale),
+            (&target, caret),
+            refocus,
+        );
+        if moved {
+            match self.relayout(host) {
+                Ok(committed) => {
+                    gone.extend(committed.gone);
+                    *laid_out = true;
+                    if committed.error.is_some() {
+                        self.last_error = committed.error;
+                    }
+                }
+                // Hàng mới của danh sách ảo trùng khoá: chưa áp gì, nên khung giữ layout và độ lệch vừa dựng.
+                Err(e) => {
+                    scroll::restore_offsets(&mut self.runtime, &self.layout, self.scale);
+                    self.runtime.clear_relayout();
+                    self.last_error = Some(e);
+                }
+            }
+        }
+        Some(frames)
+    }
+
     /// Ngay trước khi vẽ: khung đã vẽ (chưa chốt) của mọi ô nhập văn bản, kể cả độ lệch cuộn ngang giữ con trỏ trong
     /// vùng nhìn. Chỉ ô có chữ đã vẽ đổi mới được đo (một lời gọi `CaretMetrics::caret_positions` mỗi ô); ô khác dùng lại
-    /// bảng của khung đã chốt. Không đổi runtime. Pha con trỏ lấy từ [`caret_phase`](Self::caret_phase) (nhấp nháy đồng
-    /// bộ với ô đang focus của chính khung này).
-    fn compute_text_frames(&mut self, host: &mut dyn UiHost) -> (TextFrames, AreaFrames) {
+    /// bảng của `measured` (khung vừa đo ở `reveal_caret`), không có thì của khung đã chốt. Không đổi runtime. Pha con trỏ lấy
+    /// từ [`caret_phase`](Self::caret_phase) (nhấp nháy đồng bộ với ô đang focus của chính khung này).
+    fn compute_text_frames(
+        &mut self,
+        host: &mut dyn UiHost,
+        measured: Option<&(TextFrames, AreaFrames)>,
+    ) -> (TextFrames, AreaFrames) {
         let caret_on = self.caret_phase(host);
         let input = FrameInput {
             theme: &self.theme,
@@ -2103,13 +2158,11 @@ where
             caret_on,
             generation: self.text_generation,
         };
-        let (index, layout, runtime, previous, previous_areas) = (
-            &self.index,
-            &self.layout,
-            &self.runtime,
-            &self.text_frames,
-            &self.area_frames,
-        );
+        let (index, layout, runtime) = (&self.index, &self.layout, &self.runtime);
+        let (previous, previous_areas) = match measured {
+            Some((texts, areas)) => (texts, areas),
+            None => (&self.text_frames, &self.area_frames),
+        };
         with_caret_metrics(
             host,
             &mut self.segment_widths,

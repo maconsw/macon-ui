@@ -947,6 +947,11 @@ impl TextFrame {
         }
     }
 
+    /// Hộp con trỏ (cao bằng dòng, chưa cắt); `None` khi ô không focus.
+    pub(crate) fn caret(&self) -> Option<Rect> {
+        self.caret
+    }
+
     /// Vùng IME báo cho host: hộp con trỏ cắt vào vùng thấy được của chữ và vào `bounds` (luôn hữu hạn, nằm trong cửa
     /// sổ). Con trỏ không thấy được (ô bị cuộn khuất một phần hay toàn bộ, theo bất kỳ hướng nào) thì là hộp rỗng tại
     /// điểm gần con trỏ nhất trong `bounds`.

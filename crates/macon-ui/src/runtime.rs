@@ -1203,10 +1203,11 @@ impl UiRuntime {
 
     /// Báo một nguồn thay đổi cuộn cho bộ phân xử ([`ScrollIntent::arbitrate`], bảng ở `crate::widgets::scroll`): mọi
     /// nguồn (con lăn, phím, nhấn/kéo thanh cuộn, focus đổi, `blur`, `scroll_into_view`) gọi hàm này **trước** khi đổi độ
-    /// lệch. Còn yêu cầu đang chờ thì khung kế tiếp phải layout lại để thực hiện nó.
+    /// lệch. Còn yêu cầu đang chờ cần layout ([`PendingScroll::needs_layout`]) thì khung kế tiếp phải layout lại để thực
+    /// hiện nó.
     pub(crate) fn scroll_intent(&mut self, intent: ScrollIntent) {
         self.scroll_pending = intent.arbitrate(std::mem::take(&mut self.scroll_pending));
-        if self.scroll_pending.is_some() {
+        if self.scroll_pending.needs_layout() {
             self.relayout = true;
         }
     }
@@ -1215,6 +1216,11 @@ impl UiRuntime {
     /// focus mà đích không còn giữ focus ([`PendingScroll::take_for_frame`]).
     pub(crate) fn take_scroll_request(&mut self) -> Option<WidgetId> {
         self.scroll_pending.take_for_frame(self.focus.as_ref())
+    }
+
+    /// Lấy (và xoá) yêu cầu giữ con trỏ của ô vừa gõ trong tầm nhìn, sau khi khung đã dựng ([`PendingScroll::take_caret`]).
+    pub(crate) fn take_caret_request(&mut self) -> Option<(WidgetId, bool)> {
+        self.scroll_pending.take_caret(self.focus.as_ref())
     }
 
     /// Có đổi cuộn chưa được layout phản ánh không.
