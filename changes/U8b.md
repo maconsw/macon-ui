@@ -76,8 +76,28 @@ Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
   điều khiển (Cc, gồm LF, CR, tab, VT, FF, NEL) và mọi ngắt bắt buộc của UAX #14 (lớp BK, CR, LF, NL: thêm U+2028,
   U+2029). Loại, không thay bằng khoảng trắng (như "strip newlines" của `<input type=text>` trong HTML).
 - Ô mất focus (Tab, modal mở, bị cuộn khuất hoàn toàn theo chính sách vùng rỗng của U7, bị vô hiệu, `cx.blur()`) thì
-  preedit bị huỷ **ngay lúc focus đổi**, ở setter duy nhất của focus (`UiRuntime::set_focus`, qua `set_edit`), không
-  chờ cuối lượt: rời ô rồi focus lại chính ô đó trong cùng một lô thông điệp cũng huỷ preedit (r4).
+  preedit rời ô **ngay lúc focus đổi**, ở setter duy nhất của focus (`UiRuntime::set_focus`, qua `set_edit`), không
+  chờ cuối lượt: rời ô rồi focus lại chính ô đó trong cùng một lô thông điệp cũng vậy (r4). **Từ ui#66** chữ dở không bị
+  huỷ mà được chốt vào chính ô đó (mục dưới).
+- **Phiên soạn bị ngắt (ui#66; đổi hợp đồng "mất focus thì huỷ preedit").** Đang có preedit mà ô mất focus, hay người dùng
+  nhấp (hay kéo chọn) trong chính ô đó:
+  - chữ dở được chốt vào ô đang soạn đúng một lần (`TextEvent::Commit`: `max_len`/`max_bytes`, một `on_change`), trước lần
+    nhấn hay thông điệp của đích mới. Ô bị gỡ, đặt lại hay vô hiệu: chữ mất cùng ô;
+  - ngoại lệ về thời điểm: code app (`on_message`, `on_key`, `on_platform_event`, `app_mut`) đã chạy sau lần `view` được
+    dựng gần nhất thì chuỗi trong state có thể đã cũ, nên chữ dở chờ tới sau lần dựng lại rồi chèn vào giá trị mới;
+    `on_change` không bao giờ khôi phục giá trị app vừa đổi khi ô mất focus. Phiên IME vẫn bị tắt ngay;
+  - `UiApp` gọi `UiHost::set_ime_allowed(false)` ở sự kiện đó và `true` ở sự kiện kế, để hệ điều hành bỏ phiên cũ;
+  - tới khi phiên kết thúc (`ImeDisabled`), phiên mới mở (`ImeEnabled`) hay có lần nhấn phím, `ImePreedit` và **một**
+    `TextInput` độc lập tới muộn bị bỏ;
+  - nhấp ở cuối gạch chân đặt con trỏ **sau** chữ vừa chốt.
+  - Giới hạn: khi chữ phải chờ, `on_change` của nó tới ở khung kế, tức có thể sau thông điệp hay sự kiện của đích mới tới
+    trước khung đó. Nhấp **trong** ô đang soạn (không mất focus) vẫn chốt ngay: app đổi giá trị mà chưa dựng lại thì
+    `on_change` mang chuỗi cũ, như mọi phím gõ trong khoảng đó. Canvas tự giữ preedit của nó: ngoài phạm vi.
+  - **Chưa kiểm bằng IME thật** (test chỉ giả lập sự kiện, `tests/ime_focus.rs`). Kiểm tay trên Windows 11 với bàn phím
+    Telex của Windows (không phải Unikey), `TextInput` lẫn `TextArea`: gõ dở "viê" ở ô A rồi (1) nhấp ô B, (2) nhấp một nút,
+    (3) nhấp giữa và cuối chữ trong chính ô A, (4) mở modal. Đạt khi A có "viê" đúng một lần, B rỗng, gõ tiếp ở B có dấu
+    Telex bình thường. Lặp lại với một IME tiếng Nhật hoặc tiếng Hàn. Engine ghi rõ hành vi tắt IME giữa lúc soạn là chưa
+    kiểm.
 - Vẽ: nền `surface`, viền `outline` 1 dp (≥ 3:1 trên `surface`, test cả hai theme), bo `radius.small`; focus: vòng
   `focus_ring` `controls.focus_ring_width` (2 dp) như mọi widget; vùng chọn `colors.selection`; chữ gợi ý
   `text_secondary`; vô hiệu thì mờ (`Painter::fade`), không focus, không con trỏ.
@@ -98,7 +118,7 @@ Không đổi `Cargo.toml`/`Cargo.lock`/`deny.toml`/`.github`.
 | Rê khi giữ nút | `PointerTo::Hover` | chủ capture là ô **và** lần nhấn đang giữ đã đặt con trỏ (`text_drag`) → như trên → `SetCaret { select }`; không thì bỏ | `click_places_the_caret_and_drag_selects`, `drag_on_a_stale_frame_selects_between_mapped_positions`, `a_press_that_placed_no_caret_does_not_drag_select_after_the_paint_recovers` |
 | Nhả nút chính | — | không tới ô (`text_event` → `None`) | hai test trên (nhả không đổi state), mô hình `random_typing_preedit_and_clicking_on_stale_frames_follow_the_painted_structure` |
 | Bất kỳ, khi modal mở | phạm vi modal ở định tuyến; cổng kiểm lại `canvas_in_scope` | bị bỏ | `a_modal_blocks_keys_ime_and_clicks_to_the_background_input` |
-| Mất focus (mọi đường) | `UiRuntime::set_focus` | preedit bị huỷ ngay lúc đổi focus (`set_edit`) | `blur_cancels_the_preedit_and_emits_nothing`, `blurring_and_refocusing_the_same_input_in_one_batch_cancels_the_preedit` |
+| Mất focus (mọi đường) | `UiRuntime::set_focus` | preedit rời ô ngay lúc đổi focus (`set_edit`), chữ dở được chốt ở lần `settle` kế, hay sau lần dựng lại nếu code app đã chạy (`commit_interrupted`) | `blur_commits_the_preedit_once`, `blurring_and_refocusing_the_same_input_in_one_batch_commits_the_preedit`, `tests/ime_focus.rs` |
 
 ## Hàng trong bảng `classify` (ADR 0017, bài học 3)
 
@@ -201,9 +221,9 @@ Test tự kiểm độ phủ: > 1/4 trường hợp có preedit, > 1/50 có biê
 2. `UiHost::caret_metrics` trả `Option<&mut dyn CaretMetrics>` (đặc tả: `&mut dyn CaretMetrics`) và có mặc định `None`:
    không phá host ngoài crate đang cài `UiHost`, và cho `UiApp` một chỗ duy nhất chọn bản đo (`with_caret_metrics`).
 3. Kiểu chữ theo `Element::text_role` như mọi widget có chữ, không có trường `role` riêng trong `TextInput`.
-4. `set_ime_allowed` (E-TXT5, có ở `d27c7bf`) **không** được bật/tắt: widget "app đóng vai" (terminal) nhận IME qua
-   chuyển tiếp và UI không biết nó có cần IME không; tắt IME khi focus rời ô nhập sẽ phá nó. Đề xuất: thêm cờ khi có
-   chính sách rõ.
+4. `set_ime_allowed` (E-TXT5): UI không tắt IME chỉ vì focus rời ô nhập, vì widget "app đóng vai" (terminal) nhận IME
+   qua chuyển tiếp và UI không biết nó có cần IME không. **Từ ui#66** có một ngoại lệ: một phiên soạn của ô nhập bị ngắt
+   thì `UiApp` tắt ở sự kiện đó và bật lại ở sự kiện kế (mục "Phiên soạn bị ngắt").
 5. Vùng IME báo ở **cuối khung vẽ** (sau khi khung đã vẽ được tính), không ngay trong sự kiện sửa chữ: mỗi sửa chữ xin một
    khung, nên host nhận vùng mới trong cùng lượt sự kiện → khung.
 6. r4 (thay "chỉ ô đang focus được đo mỗi khung" của r1–r3): mỗi ô có bảng vị trí con trỏ, đo **một lần mỗi lần chữ đã

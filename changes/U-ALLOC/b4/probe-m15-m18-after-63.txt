@@ -1,0 +1,22 @@
+M15 | label::paint chép chuỗi thật thêm một lần (to_owned().clone()) | SỐNG (chỉ tệp dò bắt theo kế hoạch) |  | 
+M16 | finish chuyển lại mọi lệnh cấp trên cùng qua bộ gom trung gian (lượt chép thứ hai như main) | BỊ BẮT | 3 | paint::alloc_oracle::flat_paint_keeps_every_text_in_place, paint::alloc_oracle::flat_paint_moves_each_command_once, paint::alloc_oracle::random_trees_paint_like_the_legacy_copy
+M17 | ngăn xếp tầng thay bằng ngăn xếp đẩy cả anh em một lúc (như main) | BỊ BẮT | 2 | paint::alloc_oracle::flat_paint_stack_stays_within_tree_depth, paint::alloc_oracle::random_trees_paint_like_the_legacy_copy
+M18 | push đẩy primitive.clone() thay bản gốc (ngoài vết) | BỊ BẮT | 2 | paint::alloc_oracle::flat_paint_keeps_every_text_in_place, paint::alloc_oracle::random_trees_paint_like_the_legacy_copy
+tar 2db184d7d68d93680bd909db06015cfac257d71c; nhãn: B = bản gốc, P = M15, Q = M16, R = M17, S = M18
+1: B alloc_probe_flat:sizes thoát 0
+2: P alloc_probe_flat:sizes thoát 0
+3: Q alloc_probe_flat:sizes thoát 0
+4: R alloc_probe_flat:sizes thoát 0
+5: S alloc_probe_flat:sizes thoát 0
+6: B alloc_probe_flat:flat_paint thoát 0
+7: P alloc_probe_flat:flat_paint thoát 0
+8: Q alloc_probe_flat:flat_paint thoát 0
+9: R alloc_probe_flat:flat_paint thoát 0
+10: S alloc_probe_flat:flat_paint thoát 0
+bản gốc | B | cây không đột biến (phải đạt ngân sách b3) | tệp dò SỐNG | alloc=10001 realloc=12 peak=1.92905e+06 T=9999 L=14999
+M15 | P | label::paint chép chuỗi thật thêm một lần (to_owned().clone()) | tệp dò BỊ BẮT | alloc=15001 realloc=12 peak=1.92906e+06 T=9999 L=14999; alloc 15001 > T + 2 = 10001 (100/100 khung)
+M16 | Q | finish chuyển lại mọi lệnh cấp trên cùng qua bộ gom trung gian (lượt chép thứ hai như main) | tệp dò BỊ BẮT | alloc=10002 realloc=24 peak=3.7639e+06 T=9999 L=14999; alloc 10002 > T + 2 = 10001 (100/100 khung); realloc 24 > ⌈log2 L⌉ + 2 = 16 (100/100 khung); peak 3763897.0 > 0,6 × 3764089
+M17 | R | ngăn xếp tầng thay bằng ngăn xếp đẩy cả anh em một lúc (như main) | tệp dò BỊ BẮT | alloc=10001 realloc=25 peak=2.3221e+06 T=9999 L=14999; realloc 25 > ⌈log2 L⌉ + 2 = 16 (100/100 khung); peak 2322105.0 > 0,6 × 3764089
+M18 | S | push đẩy primitive.clone() thay bản gốc (ngoài vết) | tệp dò BỊ BẮT | alloc=20000 realloc=12 peak=1.92906e+06 T=9999 L=14999; alloc 20000 > T + 2 = 10001 (100/100 khung)
+tệp dò: mọi đột biến bị bắt
+REMOTE_EXIT=0

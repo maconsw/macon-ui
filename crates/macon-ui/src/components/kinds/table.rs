@@ -1,0 +1,165 @@
+//! [`Table`], [`TableColumn`], [`TableRow`], [`TableCell`]: mô tả của bảng (U-TABLE). Cây của bảng dựng ở `crate::widgets::table`,
+//! hàng vẽ ở `crate::widgets::list`.
+
+use crate::callback::Callback;
+use crate::components::kinds::split::{DEFAULT_MIN, PaneFact, PaneSize};
+use crate::components::kinds::virtual_list::VirtualList;
+use crate::id::Key;
+
+/// Tên loại của `ElementKind::Table`.
+pub(crate) const TABLE_TAG: &str = "table";
+/// Chiều cao mặc định của tiêu đề, dp.
+const HEADER_HEIGHT: f32 = 32.0;
+
+/// Experimental: Một cột của [`Table`]: tiêu đề, cỡ và cỡ tối thiểu. Cỡ có nghĩa như ở
+/// [`Pane`](crate::widgets::split::Pane) và tính cả đệm của ô.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableColumn {
+    pub(crate) title: String,
+    pub(crate) fact: PaneFact,
+}
+
+impl TableColumn {
+    /// Experimental: Cột rộng `dp`, giữ cỡ khi cửa sổ đổi.
+    #[must_use]
+    pub fn fixed(title: impl Into<String>, dp: f32) -> Self {
+        Self::sized(title.into(), PaneSize::Fixed(dp))
+    }
+
+    /// Experimental: Cột chia phần còn lại theo trọng số `weight`.
+    #[must_use]
+    pub fn fill(title: impl Into<String>, weight: f32) -> Self {
+        Self::sized(title.into(), PaneSize::Fill(weight))
+    }
+
+    fn sized(title: String, size: PaneSize) -> Self {
+        let min = DEFAULT_MIN;
+        Self {
+            title,
+            fact: PaneFact { size, min },
+        }
+    }
+
+    /// Experimental: Bề rộng tối thiểu (dp), mặc định 48. Chỉ khi bảng không đủ chỗ cho mọi `min` thì cột mới hẹp hơn.
+    #[must_use]
+    pub fn min(mut self, dp: f32) -> Self {
+        self.fact.min = dp;
+        self
+    }
+}
+
+/// Experimental: Mô tả của một bảng, dựng bằng [`Element::table`](crate::components::Element::table) (xem
+/// [`crate::widgets::table`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Table<Msg> {
+    pub(crate) columns: Vec<TableColumn>,
+    pub(crate) rows: VirtualList<Msg>,
+    pub(crate) on_resize: Callback<Vec<f32>, Msg>,
+    pub(crate) header_height: f32,
+}
+
+impl<Msg> Table<Msg> {
+    /// Experimental: Bảng có các cột `columns` và các hàng `rows`, thường là
+    /// [`VirtualRow::Cells`](crate::widgets::virtual_list::VirtualRow::Cells). `on_resize` nhận bề rộng dp của **mọi** cột khi
+    /// người dùng nhả vạch hoặc dời vạch bằng phím; app lưu lại và đưa thẳng vào [`TableColumn::fixed`] và
+    /// [`TableColumn::fill`].
+    #[must_use]
+    pub fn new(
+        columns: Vec<TableColumn>,
+        rows: VirtualList<Msg>,
+        on_resize: impl Fn(Vec<f32>) -> Msg + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            columns,
+            rows,
+            on_resize: Callback::new(on_resize),
+            header_height: HEADER_HEIGHT,
+        }
+    }
+
+    /// Experimental: Chiều cao của tiêu đề (dp), mặc định 32.
+    #[must_use]
+    pub fn header_height(mut self, dp: f32) -> Self {
+        self.header_height = dp;
+        self
+    }
+}
+
+/// Experimental: Nội dung một ô của [`TableRow`]. V1: một dòng chữ.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableCell {
+    pub(crate) text: String,
+}
+
+impl TableCell {
+    /// Experimental: Ô chữ.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self { text: text.into() }
+    }
+
+    /// Experimental: Chữ của ô.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+impl From<String> for TableCell {
+    fn from(text: String) -> Self {
+        Self::new(text)
+    }
+}
+
+impl From<&str> for TableCell {
+    fn from(text: &str) -> Self {
+        Self::new(text)
+    }
+}
+
+/// Experimental: Một hàng nhiều ô, dữ liệu của `VirtualRow::Cells` và `ListEntry::Cells`.
+///
+/// Ô thứ `i` nằm trong cột thứ `i`: thiếu ô thì cột đó trống, thừa ô thì bỏ. Ngoài bảng, ô đầu chiếm cả hàng.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct TableRow<Msg> {
+    /// Khoá của hàng.
+    pub key: Key,
+    /// Các ô, theo thứ tự cột.
+    pub cells: Vec<TableCell>,
+    /// Hàng đang chọn.
+    pub selected: bool,
+    /// Thông điệp khi chọn hàng.
+    pub on_select: Msg,
+    /// Thông điệp khi kích hoạt hàng; `None` thì kích hoạt phát `on_select`.
+    pub on_activate: Option<Msg>,
+}
+
+impl<Msg> TableRow<Msg> {
+    /// Experimental: Hàng chưa chọn, không có `on_activate`.
+    pub fn new<C: Into<TableCell>>(
+        key: impl Into<Key>,
+        cells: impl IntoIterator<Item = C>,
+        on_select: Msg,
+    ) -> Self {
+        Self {
+            key: key.into(),
+            cells: cells.into_iter().map(Into::into).collect(),
+            selected: false,
+            on_select,
+            on_activate: None,
+        }
+    }
+
+    /// Experimental: Đặt trạng thái chọn.
+    #[must_use]
+    pub fn selected(mut self, yes: bool) -> Self {
+        self.selected = yes;
+        self
+    }
+
+    /// Experimental: Thông điệp khi kích hoạt (nhấp đúp, Enter).
+    #[must_use]
+    pub fn on_activate(mut self, msg: Msg) -> Self {
+        self.on_activate = Some(msg);
+        self
+    }
+}

@@ -10,9 +10,9 @@
 //! thao tác của người dùng đổi chuỗi **đã chốt** (gõ, Enter, IME chốt, xoá); preedit, di chuyển, chọn, cuộn hay app tự đổi
 //! `value` không phát gì.
 //!
-//! Chữ theo quy tắc nhiều dòng của lõi: `\r\n` và `\r` thành `\n`, các ngắt bắt buộc khác thành `\n`, ký tự điều khiển
-//! khác (gồm tab) bị loại; chuỗi không vượt [`TextArea::max_bytes`] (mặc định [`DEFAULT_MAX_BYTES`] = 1 MiB), cắt ở ranh
-//! giới grapheme.
+//! Chữ theo quy tắc nhiều dòng của lõi: `\r\n` và `\r` thành `\n`, các ngắt bắt buộc khác thành `\n`, tab được giữ, ký tự
+//! điều khiển khác bị loại. Gõ, dán và IME không làm chuỗi vượt [`TextArea::max_bytes`] (mặc định [`DEFAULT_MAX_BYTES`] =
+//! 1 MiB; phần thừa cắt ở ranh giới grapheme); `value` của app dài hơn trần **không bị cắt**, chỉ không dài thêm được.
 //!
 //! # Phím
 //!
@@ -21,7 +21,7 @@
 //! muốn** (lần ↑/↓ đầu lấy hoành độ hiện tại; qua dòng ngắn rồi dòng dài vẫn về cột cũ; mọi lệnh khác xoá nó); ↑ trên
 //! dòng đầu về đầu chuỗi, ↓ trên dòng cuối về cuối chuỗi. Home/End: đầu/cuối dòng hiển thị; Ctrl+Home/End: đầu/cuối chuỗi;
 //! PageUp/PageDown: dời số dòng của vùng nhìn. Shift giữ điểm neo (chọn xuyên dòng). Phím khác theo
-//! [`command_for_key`]. Esc và Tab không bị giữ. Chép, cắt, dán như `TextInput` (mục "Clipboard" của
+//! [`command_for_key`]. Esc và Tab không bị giữ (phím Tab chuyển focus; ký tự tab vào ô bằng dán hay từ `value`). Chép, cắt, dán như `TextInput` (mục "Clipboard" của
 //! [`crate::widgets::text_input`]); dán giữ ngắt dòng theo quy tắc nhiều dòng và `max_bytes`. Hoàn tác, nhấp đúp/ba chưa có.
 //!
 //! # Khung đã vẽ: nguồn duy nhất
@@ -41,6 +41,10 @@
 //! bị sửa được đo và ngắt lại. Chỉ đoạn giao vùng nhìn ± 3 dòng đệm và đoạn của con trỏ ± 1 được đo; đoạn chưa đo tính
 //! là **một** dòng (nhất quán trong một khung; một đoạn dài có thể cao thêm khi được đo lần đầu lúc cuộn tới). Chỉ dòng
 //! trong vùng nhìn ± đệm được vẽ (mỗi dòng một `TextPrimitive` một dòng: đúng chữ đã đo).
+//!
+//! **Tab** nhảy tới mốc kế tiếp (mỗi mốc 8 dấu cách) tính từ đầu **dòng** được vẽ, nên bảng của cả đoạn không đúng cho dòng
+//! mềm thứ hai trở đi. Đoạn có tab bị ngắt mềm giữ thêm hoành độ đo riêng từ đầu mỗi dòng, và chỗ ngắt tính bằng chính số đo
+//! đó (`tabbed_lines`); ô đổi bề rộng thì đoạn này được đo lại. Đoạn không có tab đi đường một bảng như trên.
 //!
 //! Một ranh giới tại chỗ ngắt mềm vừa là cuối dòng trên vừa là đầu dòng dưới: con trỏ mặc định vẽ ở đầu dòng dưới; End,
 //! ↑/↓ và nhấn chuột rơi vào cuối dòng trên đặt cờ "upstream" (lưu kèm byte con trỏ) để vẽ ở cuối dòng trên.
@@ -81,8 +85,8 @@ use crate::text_edit::{EditCommand, TextEditState, clipboard_key, command_for_ke
 use crate::widget_state::RevealKey;
 use crate::widgets::text_input::{
     CaretMetrics, CaretStops, FrameInput, Response, Splice, TextEvent, caret_width,
-    clipboard_request, edit_splice, grapheme_boundaries, ime_area_of, ime_bounds, map_through,
-    nearest, nearest_by, push_splice, unmap_through,
+    clipboard_request, committed_preedit_end, edit_splice, grapheme_boundaries, ime_area_of,
+    ime_bounds, map_through, nearest, nearest_by, push_splice, unmap_through,
 };
 
 pub use crate::components::kinds::text_area::{
@@ -129,49 +133,94 @@ pub(crate) fn wrap_lines(
     let Some(w) = width.filter(|w| w.is_finite() && *w > 0.0) else {
         return starts;
     };
-    let (bytes, xs) = (stops.bytes(), stops.xs());
-    let last = bytes.len() - 1;
     let mut s = 0;
-    while s < last {
-        let base = xs[s];
-        if xs[last] - base <= w {
-            break;
-        }
-        let brk = match wrap {
-            Wrap::None => break,
-            Wrap::Anywhere => anywhere_break(xs, s, base, w),
-            Wrap::Word => {
-                // Duyệt từ đầu dòng: `opportunity` là cơ hội ngắt cuối cùng đã gặp; grapheme không trắng đầu tiên làm phần
-                // chữ (không tính khoảng trắng treo) tràn thì ngắt ở đó (không có thì cắt ở grapheme).
-                let mut opportunity = None;
-                let mut chosen = None;
-                for j in s + 1..=last {
-                    let g = &text[bytes[j - 1]..bytes[j]];
-                    if breaks_after(g) {
-                        opportunity = Some(j);
-                    } else if xs[j] - base > w {
-                        chosen = Some(match opportunity {
-                            Some(o) if o > s => o,
-                            _ => anywhere_break(xs, s, base, w),
-                        });
-                        break;
-                    }
-                }
-                match chosen {
-                    Some(b) => b,
-                    // Phần còn lại chỉ thêm khoảng trắng treo: không ngắt nữa.
-                    None => break,
-                }
-            }
-        };
-        // Ngắt ngay sau grapheme cuối (một grapheme quá rộng ở cuối đoạn): không có dòng rỗng sau nó.
-        if brk >= last {
-            break;
-        }
-        starts.push(bytes[brk]);
+    while let Some(brk) = next_break(text, stops, s, wrap, w) {
+        starts.push(stops.bytes()[brk]);
         s = brk;
     }
     starts
+}
+
+/// Chỗ ngắt mềm (chỉ số ranh giới của bảng, `> s`) của dòng bắt đầu ở ranh giới thứ `s` của `text`; `None`: phần còn lại nằm
+/// trọn trên dòng này. `w` hữu hạn, dương.
+fn next_break(text: &str, stops: &CaretStops, s: usize, wrap: Wrap, w: f32) -> Option<usize> {
+    let (bytes, xs) = (stops.bytes(), stops.xs());
+    let last = bytes.len() - 1;
+    let base = xs[s];
+    if xs[last] - base <= w {
+        return None;
+    }
+    let brk = match wrap {
+        Wrap::None => return None,
+        Wrap::Anywhere => anywhere_break(xs, s, base, w),
+        Wrap::Word => {
+            // Duyệt từ đầu dòng: `opportunity` là cơ hội ngắt cuối cùng đã gặp; grapheme không trắng đầu tiên làm phần
+            // chữ (không tính khoảng trắng treo) tràn thì ngắt ở đó (không có thì cắt ở grapheme).
+            let mut opportunity = None;
+            let mut chosen = None;
+            for j in s + 1..=last {
+                let g = &text[bytes[j - 1]..bytes[j]];
+                if breaks_after(g) {
+                    opportunity = Some(j);
+                } else if xs[j] - base > w {
+                    chosen = Some(match opportunity {
+                        Some(o) if o > s => o,
+                        _ => anywhere_break(xs, s, base, w),
+                    });
+                    break;
+                }
+            }
+            // Không có: phần còn lại chỉ thêm khoảng trắng treo, không ngắt nữa.
+            chosen?
+        }
+    };
+    // Ngắt ngay sau grapheme cuối (một grapheme quá rộng ở cuối đoạn): không có dòng rỗng sau nó.
+    (brk < last).then_some(brk)
+}
+
+/// Số grapheme của khúc đo đầu tiên của một dòng mềm có tab; chưa đủ để tìm chỗ ngắt thì gấp đôi.
+const TAB_LINE_GRAPHEMES: usize = 64;
+
+/// Đầu các dòng mềm của đoạn **có tab** `text` và hoành độ tại mọi ranh giới của mỗi dòng (hai đầu dòng kể cả), đo từ đầu
+/// chính dòng đó: mốc tab của một dòng đã vẽ tính từ đầu dòng, không từ đầu đoạn. Chỗ ngắt theo [`next_break`] trên cùng số
+/// đo. `stops` là bảng của cả đoạn (đúng cho dòng đầu). Mỗi dòng chỉ đo một khúc cỡ độ dài của nó, không đo tới cuối đoạn.
+/// `None`: đoạn nằm trọn trên một dòng.
+fn tabbed_lines(
+    metrics: &mut dyn CaretMetrics,
+    text: &str,
+    stops: &CaretStops,
+    key: &LayoutKey,
+) -> Option<(Vec<usize>, Vec<Vec<f32>>)> {
+    let w = key.width().filter(|w| w.is_finite() && *w > 0.0)?;
+    let bytes = stops.bytes();
+    let last = bytes.len() - 1;
+    let mut s = next_break(text, stops, 0, key.wrap, w)?;
+    let mut starts = vec![0, bytes[s]];
+    let mut lines = vec![stops.xs()[..=s].to_vec()];
+    loop {
+        let mut n = TAB_LINE_GRAPHEMES;
+        let (table, brk) = loop {
+            let end = s.saturating_add(n).min(last);
+            let piece = &text[bytes[s]..bytes[end]];
+            let table = CaretStops::measure(metrics, piece, &key.style);
+            let brk = next_break(piece, &table, 0, key.wrap, w);
+            if brk.is_some() || end == last {
+                break (table, brk);
+            }
+            n = n.saturating_mul(2);
+        };
+        match brk {
+            Some(b) => {
+                lines.push(table.xs()[..=b].to_vec());
+                s += b;
+                starts.push(bytes[s]);
+            }
+            None => {
+                lines.push(table.xs().to_vec());
+                return Some((starts, lines));
+            }
+        }
+    }
 }
 
 /// Ranh giới xa nhất `j > s` mà `xs[j] - base ≤ w`, ít nhất `s + 1`.
@@ -180,11 +229,13 @@ fn anywhere_break(xs: &[f32], s: usize, base: f32, w: f32) -> usize {
     s + fit.max(1)
 }
 
-/// Bố cục của một đoạn: bảng vị trí con trỏ (cục bộ) và đầu các dòng mềm.
+/// Bố cục của một đoạn: bảng vị trí con trỏ (cục bộ) và đầu các dòng mềm. `tab_lines`: hoành độ của mỗi dòng đo từ đầu chính
+/// nó ([`tabbed_lines`]), chỉ có khi đoạn chứa tab và bị ngắt mềm; khi đó hoành độ của `stops` chỉ đúng cho dòng đầu.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ParaLayout {
     stops: CaretStops,
     starts: Vec<usize>,
+    tab_lines: Option<Vec<Vec<f32>>>,
 }
 
 #[cfg(test)]
@@ -195,18 +246,49 @@ thread_local! {
 }
 
 impl ParaLayout {
+    /// Bố cục trên bảng `stops` có sẵn, không đo. Chỉ cho đoạn không có tab (đoạn có tab: [`ParaLayout::measure`]).
     fn new(stops: CaretStops, text: &str, wrap: Wrap, width: Option<f32>) -> Self {
         #[cfg(test)]
         PARA_WRAPS.with(|n| n.set(n.get() + 1));
         let starts = wrap_lines(text, &stops, wrap, width);
-        Self { stops, starts }
+        Self {
+            stops,
+            starts,
+            tab_lines: None,
+        }
     }
 
     fn measure(metrics: &mut dyn CaretMetrics, text: &str, key: &LayoutKey) -> Self {
         #[cfg(test)]
         PARA_MEASURES.with(|n| n.set(n.get() + 1));
         let stops = CaretStops::measure(metrics, text, &key.style);
+        if text.contains('\t')
+            && let Some((starts, lines)) = tabbed_lines(metrics, text, &stops, key)
+        {
+            #[cfg(test)]
+            PARA_WRAPS.with(|n| n.set(n.get() + 1));
+            return Self {
+                stops,
+                starts,
+                tab_lines: Some(lines),
+            };
+        }
         Self::new(stops, text, key.wrap, key.width())
+    }
+
+    /// Ranh giới (byte cục bộ) của dòng `k`, hai đầu dòng kể cả, hoành độ tương ứng, và hoành độ của đầu dòng trong dãy đó.
+    fn line_stops(&self, k: usize) -> (&[usize], &[f32], f32) {
+        let r = self.line_range(k);
+        let bytes = self.stops.bytes();
+        let i0 = bytes.partition_point(|&b| b < r.start);
+        let i1 = bytes.partition_point(|&b| b <= r.end);
+        match &self.tab_lines {
+            Some(lines) => (&bytes[i0..i1], &lines[k], 0.0),
+            None => {
+                let xs = &self.stops.xs()[i0..i1];
+                (&bytes[i0..i1], xs, xs[0])
+            }
+        }
     }
 
     fn lines(&self) -> usize {
@@ -238,7 +320,11 @@ impl ParaLayout {
 
     /// Hoành độ của byte cục bộ `local` trên dòng `k` (tính từ đầu dòng).
     fn x_on(&self, k: usize, local: usize) -> f32 {
-        self.stops.x_at(local) - self.stops.x_at(self.starts[k])
+        if self.tab_lines.is_none() {
+            return self.stops.x_at(local) - self.stops.x_at(self.starts[k]);
+        }
+        let (bytes, xs, _) = self.line_stops(k);
+        xs[bytes.partition_point(|&b| b <= local).saturating_sub(1)]
     }
 
     /// Ranh giới lớn nhất `≤ local` và nhỏ nhất `≥ local`.
@@ -313,7 +399,7 @@ fn split_paras(text: &str) -> Vec<(usize, usize)> {
 
 /// Đoạn của chữ hiển thị `shown` dưới khoá `key`, dùng lại bố cục của khung trước `previous` cho các đoạn khớp tiền tố và
 /// hậu tố (cùng chữ; cùng kiểu chữ và thế hệ chữ): cùng chế độ và bề rộng ngắt thì dùng chung `Arc`, khác thì ngắt lại trên
-/// bảng cũ (không đo). Đoạn ở giữa chưa đo.
+/// bảng cũ (không đo), trừ đoạn có tab (chỗ ngắt mới cần số đo mới): coi như chưa đo. Đoạn ở giữa chưa đo.
 fn reuse_paras(previous: Option<&AreaFrame>, shown: &str, key: &LayoutKey) -> Vec<Para> {
     let spans = split_paras(shown);
     let mut paras: Vec<Para> = spans
@@ -333,6 +419,8 @@ fn reuse_paras(previous: Option<&AreaFrame>, shown: &str, key: &LayoutKey) -> Ve
         let layout = old_para.layout.as_ref()?;
         if prev.key == *key {
             Some(Arc::clone(layout))
+        } else if text.contains('\t') {
+            None
         } else {
             Some(Arc::new(ParaLayout::new(
                 layout.stops.clone(),
@@ -621,39 +709,56 @@ impl AreaFrame {
         ))
     }
 
+    /// Đích gần `x` nhất trên dòng `line` của đoạn có preedit: chỉ số trong [`PreeditTargets::targets`] và cờ upstream.
+    /// Dòng nằm trọn dưới gạch chân: đầu gần hơn theo số dòng. `None`: đoạn không có preedit.
+    fn preedit_target(&self, line: usize, x: f32) -> Option<(usize, bool)> {
+        let p = self.para_of_line(line);
+        let k = line - self.first_line[p];
+        let ((_, pp), t) = self.preedit.as_ref().zip(self.targets.as_ref())?;
+        if *pp != p {
+            return None;
+        }
+        let lo = t.targets.partition_point(|e| e.line < k);
+        let hi = t.targets.partition_point(|e| e.line <= k);
+        if lo < hi {
+            // Tìm thẳng trên lát đích của dòng (không dựng dãy hoành độ theo số đích).
+            let index = lo + nearest_by(&t.targets[lo..hi], |e| e.x, x);
+            return Some((index, t.targets[index].upstream));
+        }
+        let (start, end) = t.ends;
+        let (s, e) = (t.targets[start], t.targets[end]);
+        Some(if k.abs_diff(s.line) <= k.abs_diff(e.line) {
+            (start, false)
+        } else {
+            (end, e.upstream)
+        })
+    }
+
+    /// `at` trúng **cuối** gạch chân của preedit đã vẽ: vùng chuỗi mà preedit che và chữ của nó.
+    fn hit_preedit_end(&self, at: Point) -> Option<(&Range<usize>, &str)> {
+        let (index, _) = self.preedit_target(self.line_at(at.y)?, at.x - self.left)?;
+        let (span, _) = self.preedit.as_ref()?;
+        let end = self.targets.as_ref()?.ends.1;
+        (index == end).then_some((&span.replaced, self.shown.get(span.shown.clone())?))
+    }
+
     /// Đích gần hoành độ `x` (từ đầu dòng) nhất trên dòng toàn cục `line`: byte của chuỗi đã chốt lúc vẽ và cờ upstream.
     /// Đoạn chưa đo: đầu đoạn.
     fn target_on_line(&self, line: usize, x: f32) -> (usize, bool) {
+        if let Some((index, upstream)) = self.preedit_target(line, x)
+            && let Some(t) = &self.targets
+        {
+            return (t.targets[index].byte, upstream);
+        }
         let p = self.para_of_line(line);
         let para = &self.paras[p];
         let k = line - self.first_line[p];
-        if let (Some((span, pp)), Some(t)) = (&self.preedit, &self.targets)
-            && *pp == p
-        {
-            let lo = t.targets.partition_point(|e| e.line < k);
-            let hi = t.targets.partition_point(|e| e.line <= k);
-            if lo < hi {
-                // Tìm thẳng trên lát đích của dòng (không dựng dãy hoành độ theo số đích).
-                let e = t.targets[lo + nearest_by(&t.targets[lo..hi], |e| e.x, x)];
-                return (e.byte, e.upstream);
-            }
-            let (s, e) = (t.targets[t.ends.0], t.targets[t.ends.1]);
-            return if k.abs_diff(s.line) <= k.abs_diff(e.line) {
-                (span.replaced.start, false)
-            } else {
-                (span.replaced.end, e.upstream)
-            };
-        }
         let Some(layout) = &para.layout else {
             return (self.committed_of(para.start, false), false);
         };
-        let r = layout.line_range(k);
-        let (bytes, xs) = (layout.stops.bytes(), layout.stops.xs());
-        let i0 = bytes.partition_point(|&b| b < r.start);
-        let i1 = bytes.partition_point(|&b| b <= r.end);
-        let base = xs[i0];
-        let local = bytes[i0 + nearest(&xs[i0..i1], x + base)];
-        let upstream = local == r.end && k + 1 < layout.lines();
+        let (bytes, xs, base) = layout.line_stops(k);
+        let local = bytes[nearest(xs, x + base)];
+        let upstream = local == layout.line_range(k).end && k + 1 < layout.lines();
         (self.committed_of(para.start + local, false), upstream)
     }
 
@@ -1148,7 +1253,19 @@ impl AreaFrames {
     /// Hit-test của ô `id` tại `at` trên chuỗi hiện tại: byte và cờ upstream. `None`: chưa có khung đã chốt, quá nhiều lần
     /// sửa, hay độ dài không khớp (sự kiện bị bỏ, không đoán).
     pub(crate) fn hit(&self, id: &WidgetId, current: &str, at: Point) -> Option<(usize, bool)> {
-        let (byte, upstream) = self.frames.get(id)?.hit(at)?;
+        let frame = self.frames.get(id)?;
+        let (byte, upstream) = frame.hit(at)?;
+        if let Some((replaced, preedit)) = frame.hit_preedit_end(at)
+            && let Some(byte) = committed_preedit_end(
+                self.edits.get(id),
+                frame.committed_len,
+                replaced,
+                preedit,
+                current,
+            )
+        {
+            return Some((byte, upstream));
+        }
         Some((self.to_current(id, byte, current)?, upstream))
     }
 }

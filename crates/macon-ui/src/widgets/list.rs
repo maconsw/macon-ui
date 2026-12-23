@@ -100,7 +100,7 @@ use crate::engine::text::{MAX_FONT_DP, Span, TextStyle};
 use crate::engine::text_index;
 use crate::icons::Icon;
 use crate::id::Key;
-use crate::layout_types::intersect;
+use crate::layout_types::{ColumnSpan, intersect};
 use crate::layouts::{
     FixedAdvanceMeasure, LINE_HEIGHT_FACTOR, LayoutNode, LayoutTree, Length, TextMeasure,
     virtual_row_rect,
@@ -110,6 +110,7 @@ use crate::runtime::UiRuntime;
 use crate::themes::Theme;
 use crate::widgets::tabs::paint_icon;
 use crate::widgets::text_input::{CaretStops, MeasureCaret, grapheme_boundaries, single_line};
+use std::sync::Arc;
 
 pub use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
 
@@ -291,6 +292,15 @@ impl<Msg: Clone> From<&ListEntry<Msg>> for EntryFacts<Msg> {
                 kind: FactKind::Header {
                     collapsed: header.collapsed,
                     on_toggle: header.on_toggle.clone(),
+                },
+            },
+            ListEntry::Cells(row) => Self {
+                key: row.key.clone(),
+                kind: FactKind::Item {
+                    selected: row.selected,
+                    on_select: row.on_select.clone(),
+                    on_activate: row.on_activate.clone(),
+                    group: Group::None,
                 },
             },
             ListEntry::Item { item, grouped } => Self {
@@ -574,6 +584,9 @@ pub(crate) trait RowHost {
     fn text_width(&mut self, text: &str, style: &TextStyle) -> f32;
 }
 
+/// Chỗ mà hình học của một hàng đã được tính cho: `rect`, clip của tổ tiên, và các cột của bảng (kéo cột không đổi `rect`).
+type RowPlace = (Rect, Option<Rect>, Option<Arc<[ColumnSpan]>>);
+
 /// Số đo chữ **thật** và hình học của các hàng danh sách thấy được.
 ///
 /// Số đo (nguồn [`RowHost`]): bề rộng liền chuỗi của mỗi chuỗi mà hình học hỏi, và bảng vị trí con trỏ ([`CaretStops`])
@@ -597,7 +610,7 @@ pub(crate) struct RowTexts {
     styles: Vec<(TextStyle, TextMap)>,
     /// Hình học của các hàng của lần chuẩn bị hiện tại: (chỉ số node trong layout, `rect` và clip của tổ tiên của hàng,
     /// hình học), chỉ số tăng dần (thứ tự duyệt trước của cây, như `paint`).
-    rows: Vec<(usize, (Rect, Option<Rect>), RowGeometry)>,
+    rows: Vec<(usize, RowPlace, RowGeometry)>,
     /// Số bảng vị trí con trỏ đã phải dựng (không có sẵn) từ lúc tạo: đếm tất định.
     tables: u64,
     /// Số bề rộng liền chuỗi đã phải đo (không có sẵn) từ lúc tạo: đếm tất định.
@@ -810,7 +823,7 @@ impl RowTexts {
     /// đo mọi chuỗi nó cần bằng `host`.
     pub(crate) fn prepare_row<Msg>(
         &mut self,
-        (index, rect, clip): (usize, Rect, Option<Rect>),
+        (index, rect, clip, columns): (usize, Rect, Option<Rect>, Option<&Arc<[ColumnSpan]>>),
         entry: &ListEntry<Msg>,
         (theme, scale): (&Theme, f32),
         host: &mut dyn RowHost,
@@ -818,20 +831,29 @@ impl RowTexts {
         let geometry = RowGeometry::compute(
             rect,
             clip,
+            columns.map(|c| &**c),
             entry,
             theme,
             scale,
             &mut Measuring { texts: self, host },
         );
         debug_assert!(self.rows.last().is_none_or(|r| r.0 < index));
-        self.rows.push((index, (rect, clip), geometry));
+        self.rows
+            .push((index, (rect, clip, columns.cloned()), geometry));
     }
 
-    /// Hình học đã tính ở lần chuẩn bị này cho node thứ `index` của layout, nếu hàng đó vẫn ở `rect` dưới clip `clip`.
-    pub(crate) fn row(&self, index: usize, rect: Rect, clip: Option<Rect>) -> Option<&RowGeometry> {
+    /// Hình học đã tính ở lần chuẩn bị này cho node thứ `index` của layout, nếu hàng đó vẫn ở `rect` dưới clip `clip` với
+    /// các cột `columns`.
+    pub(crate) fn row(
+        &self,
+        index: usize,
+        rect: Rect,
+        clip: Option<Rect>,
+        columns: Option<&Arc<[ColumnSpan]>>,
+    ) -> Option<&RowGeometry> {
         let i = self.rows.binary_search_by_key(&index, |r| r.0).ok()?;
         let (_, at, geometry) = &self.rows[i];
-        (*at == (rect, clip)).then_some(geometry)
+        (at.0 == rect && at.1 == clip && at.2.as_ref() == columns).then_some(geometry)
     }
 
     /// Kết thúc lần chuẩn bị: quá [`ROW_TEXT_CACHE_MAX`] **chuỗi** (số mục, không phải số byte) thì chỉ giữ chuỗi của
@@ -942,7 +964,12 @@ pub(crate) fn measure_rows<Msg>(
             && node.tag == ENTRY_TAG
             && visible(node)
         {
-            texts.prepare_row((i, node.rect, node.clip), entry, (theme, scale), host);
+            texts.prepare_row(
+                (i, node.rect, node.clip, node.columns.as_ref()),
+                entry,
+                (theme, scale),
+                host,
+            );
         }
     }
 }
@@ -1376,7 +1403,7 @@ impl Grid {
 }
 
 /// Hình học của một hàng (dp, đã snap): các ô, tính từ `rect` của hàng.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RowGeometry {
     /// Ô icon (huy hiệu của mục, chevron của tiêu đề).
     pub icon: Option<Rect>,
@@ -1387,6 +1414,8 @@ pub(crate) struct RowGeometry {
     pub main: Option<TextSlot>,
     /// Chữ cuối hàng.
     pub trailing: Option<TextSlot>,
+    /// Ô của hàng nhiều ô, theo chỉ số ô; ô không vẽ gì có `keep = 0`. Rỗng với mọi hàng khác.
+    pub cells: Vec<TextSlot>,
     /// Vạch trái 2 dp.
     pub bar: Rect,
 }
@@ -1554,6 +1583,10 @@ impl RowGeometry {
     /// đặt và cắt đúng như khi không có đoạn đó: hình học (và display list) của hàng bằng hình học của hàng bỏ hẳn đoạn đó
     /// trong phạm vi bảng trạng thái ở `changes/U-LIST-MEASURE.md`.
     ///
+    /// **Hàng nhiều ô** (U-TABLE): ô thứ `i` có vùng là cột `columns[i]` (đã snap), chữ `Body`, cắt như mọi đoạn khác; thiếu
+    /// ô thì cột trống, thừa ô thì bỏ; `columns` `None` (ngoài bảng): ô đầu chiếm cả hàng. `columns` không dùng cho hàng
+    /// khác.
+    ///
     /// Các vùng cắt chữ **không giao nhau** và nằm trong hàng, từ trái sang phải: `icon | chữ huy hiệu | chữ chính | chữ
     /// cuối hàng`. Hàng hẹp: chữ cuối hàng giữ độ rộng của nó (tối đa [`TRAILING_SHARE`] hàng và không đè lên icon), phần
     /// còn lại cắt chữ chính trước, rồi mới chữ huy hiệu.
@@ -1574,6 +1607,7 @@ impl RowGeometry {
     pub(crate) fn compute<Msg>(
         rect: Rect,
         clip: Option<Rect>,
+        columns: Option<&[ColumnSpan]>,
         entry: &ListEntry<Msg>,
         theme: &Theme,
         scale: f32,
@@ -1601,9 +1635,36 @@ impl RowGeometry {
             badge_text: None,
             main: None,
             trailing: None,
+            cells: Vec::new(),
             bar,
         };
         match entry {
+            ListEntry::Cells(row) => {
+                // Số ô sẽ đẩy vào đã biết trước: cấp phát đúng một lần.
+                let shown = columns.map_or(1, <[_]>::len);
+                geometry.cells = Vec::with_capacity(row.cells.len().min(shown));
+                let mut cell = |text: &str, left: f32, right: f32| {
+                    let mut slot = slot(left, right, &body);
+                    let avail = slot.avail_within(clip);
+                    // `NaN` (cột rộng 0, bị clip hết): không giữ gì, không đo.
+                    if !text.is_empty() && avail > 0.0 {
+                        slot.keep = fit_plain(m, text, &body, avail).0;
+                    }
+                    geometry.cells.push(slot);
+                };
+                match columns {
+                    Some(columns) => {
+                        for (text, column) in row.cells.iter().zip(columns) {
+                            cell(&text.text, column.left, column.right);
+                        }
+                    }
+                    None => {
+                        if let Some(first) = row.cells.first() {
+                            cell(&first.text, grid.up(rect.origin.x + pad), right);
+                        }
+                    }
+                }
+            }
             ListEntry::Header(header) => {
                 let x = rect.origin.x + pad;
                 geometry.icon = Some(icon_rect(x));
@@ -1707,18 +1768,28 @@ pub(crate) fn paint_entry<Msg>(
     let theme = painter.theme;
     let colors = &theme.colors;
     let disabled = ctx.style.disabled;
-    let selected = matches!(entry, ListEntry::Item { item, .. } if item.selected);
+    let selected = match entry {
+        ListEntry::Header(_) => false,
+        ListEntry::Item { item, .. } => item.selected,
+        ListEntry::Cells(row) => row.selected,
+    };
     let node_clip = ctx.node.clip;
-    let geometry = match texts.and_then(|t| t.row(index, rect, node_clip)) {
-        Some(geometry) => *geometry,
-        None => RowGeometry::compute(
-            rect,
-            node_clip,
-            entry,
-            theme,
-            painter.scale,
-            &mut Reading(texts),
-        ),
+    let columns = ctx.node.columns.as_ref();
+    let computed;
+    let geometry = match texts.and_then(|t| t.row(index, rect, node_clip, columns)) {
+        Some(geometry) => geometry,
+        None => {
+            computed = RowGeometry::compute(
+                rect,
+                node_clip,
+                columns.map(|c| &**c),
+                entry,
+                theme,
+                painter.scale,
+                &mut Reading(texts),
+            );
+            &computed
+        }
     };
     painter.set_clip(node_clip);
 
@@ -1751,6 +1822,20 @@ pub(crate) fn paint_entry<Msg>(
         colors.text_secondary
     };
     match entry {
+        ListEntry::Cells(row) => {
+            let color = painter.fade(colors.on_surface, disabled);
+            for (cell, &slot) in row.cells.iter().zip(&geometry.cells) {
+                if let Some(text) = kept(&cell.text, slot) {
+                    text_run(
+                        painter,
+                        node_clip,
+                        rect,
+                        slot.zone,
+                        TextPrimitive::new(slot.origin(), text, color, body),
+                    );
+                }
+            }
+        }
         ListEntry::Header(header) => {
             let color = painter.fade(colors.text_secondary, disabled);
             if let Some(icon_rect) = geometry.icon {
@@ -1862,6 +1947,7 @@ fn text_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::components::kinds::table::TableRow;
     use crate::engine::text::TextSystem;
     use crate::layouts::TextMeasure;
     use crate::widgets::tabs::StatusBadge;
@@ -2213,6 +2299,7 @@ mod tests {
             let geometry = RowGeometry::compute(
                 row,
                 clip,
+                None,
                 entry,
                 theme,
                 scale,
@@ -2224,6 +2311,236 @@ mod tests {
             self.texts.finish();
             geometry
         }
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Hàng nhiều ô (U-TABLE bước 1): cột cho sẵn
+    // -----------------------------------------------------------------------------------------
+
+    fn span(left: f32, right: f32) -> ColumnSpan {
+        ColumnSpan { left, right }
+    }
+
+    fn three_columns() -> [ColumnSpan; 3] {
+        [span(8.0, 60.0), span(68.0, 120.0), span(128.0, 192.0)]
+    }
+
+    fn cells(texts: &[&str]) -> ListEntry<Msg> {
+        ListEntry::Cells(TableRow::new("k", texts.iter().copied(), Msg::Select("k")))
+    }
+
+    fn table_row() -> Rect {
+        Rect::new(Point::new(0.0, 28.0), Size::new(200.0, 28.0))
+    }
+
+    fn cells_geometry(
+        meter: &mut Meter<impl RowHost>,
+        columns: Option<&[ColumnSpan]>,
+        clip: Option<Rect>,
+        texts: &[&str],
+    ) -> RowGeometry {
+        meter.texts.begin(0, 1.0);
+        let geometry = RowGeometry::compute(
+            table_row(),
+            clip,
+            columns,
+            &cells(texts),
+            &Theme::light(),
+            1.0,
+            &mut Measuring {
+                texts: &mut meter.texts,
+                host: &mut meter.host,
+            },
+        );
+        meter.texts.finish();
+        geometry
+    }
+
+    fn nominal_meter() -> Meter<MeasureHost<FixedAdvanceMeasure>> {
+        Meter::new(FixedAdvanceMeasure::default())
+    }
+
+    fn zone_x(slot: TextSlot) -> (f32, f32) {
+        (
+            slot.zone.origin.x,
+            slot.zone.origin.x + slot.zone.size.width,
+        )
+    }
+
+    #[test]
+    fn cells_sit_inside_their_columns_and_do_not_overlap() {
+        let columns = three_columns();
+        let g = cells_geometry(
+            &mut nominal_meter(),
+            Some(&columns),
+            None,
+            &["ab", "cd", "ef"],
+        );
+        assert_eq!(g.cells.len(), 3);
+        for (slot, column) in g.cells.iter().zip(&columns) {
+            assert_eq!(zone_x(*slot), (column.left, column.right));
+            assert_eq!(slot.zone.origin.y, table_row().origin.y);
+            assert_eq!(slot.zone.size.height, table_row().size.height);
+            assert_eq!(slot.keep, 2);
+        }
+        assert!(g.icon.is_none() && g.main.is_none() && g.trailing.is_none());
+    }
+
+    #[test]
+    fn a_cell_is_cut_at_a_grapheme_boundary_inside_its_column() {
+        // "é" tách rời: `e` + U+0301, 3 byte mỗi grapheme.
+        let long = "e\u{301}".repeat(20);
+        let columns = [span(8.0, 52.0), span(60.0, 192.0)];
+        let g = cells_geometry(&mut nominal_meter(), Some(&columns), None, &[&long, "x"]);
+        let slot = g.cells[0];
+        assert!(slot.keep > 0 && slot.keep < long.len(), "{slot:?}");
+        assert_eq!(slot.keep % 3, 0, "{slot:?}");
+        let body = Theme::light().typography.style_for(TextRole::Body);
+        assert!(nominal_width(&long[..slot.keep], &body) <= slot.zone.size.width);
+        assert!(nominal_width(&long[..slot.keep + 3], &body) > slot.zone.size.width);
+        assert_eq!(g.cells[1].keep, 1);
+    }
+
+    #[test]
+    fn missing_cells_leave_columns_empty_and_extra_cells_are_dropped() {
+        let columns = three_columns();
+        let g = cells_geometry(&mut nominal_meter(), Some(&columns), None, &["a"]);
+        assert_eq!(g.cells.len(), 1);
+        let texts = ["a", "b", "c", "d", "e"];
+        let g = cells_geometry(&mut nominal_meter(), Some(&columns), None, &texts);
+        assert_eq!(g.cells.len(), 3);
+        let g = cells_geometry(&mut nominal_meter(), Some(&[]), None, &texts);
+        assert!(g.cells.is_empty());
+    }
+
+    #[test]
+    fn empty_cells_and_empty_columns_are_not_measured() {
+        let columns = three_columns();
+        let mut meter = nominal_meter();
+        let g = cells_geometry(&mut meter, Some(&columns), None, &["", "", ""]);
+        assert_eq!(g.cells.len(), 3);
+        assert!(g.cells.iter().all(|s| s.keep == 0));
+        assert_eq!(meter.texts.measured(), 0);
+        let narrow = [span(8.0, 8.0), span(16.0, 16.0)];
+        let g = cells_geometry(&mut meter, Some(&narrow), None, &["abc", "def"]);
+        assert_eq!(g.cells.len(), 2);
+        assert!(g.cells.iter().all(|s| s.keep == 0), "{g:?}");
+    }
+
+    #[test]
+    fn a_bad_measurement_drops_only_that_cell() {
+        struct NanFor(&'static str);
+        impl RowHost for NanFor {
+            fn caret_stops(&mut self, text: &str, style: &TextStyle) -> CaretStops {
+                CaretStops::measure(
+                    &mut MeasureCaret(FixedAdvanceMeasure::default()),
+                    text,
+                    style,
+                )
+            }
+
+            fn text_width(&mut self, text: &str, style: &TextStyle) -> f32 {
+                if text == self.0 {
+                    f32::NAN
+                } else {
+                    nominal_width(text, style)
+                }
+            }
+        }
+        let columns = three_columns();
+        let texts = ["ab", "cd", "ef"];
+        let good = cells_geometry(&mut nominal_meter(), Some(&columns), None, &texts);
+        let mut meter = Meter::with_host(NanFor("cd"));
+        let g = cells_geometry(&mut meter, Some(&columns), None, &texts);
+        assert_eq!(g.cells[0], good.cells[0]);
+        assert_eq!(g.cells[1].keep, 0);
+        assert_eq!(g.cells[2], good.cells[2]);
+    }
+
+    #[test]
+    fn an_ancestor_clip_limits_what_each_cell_keeps() {
+        let columns = three_columns();
+        let clip = Rect::new(Point::new(0.0, 0.0), Size::new(30.0, 200.0));
+        let long = "x".repeat(20);
+        let texts = [long.as_str(), long.as_str(), long.as_str()];
+        let g = cells_geometry(&mut nominal_meter(), Some(&columns), Some(clip), &texts);
+        let body = Theme::light().typography.style_for(TextRole::Body);
+        assert!(g.cells[0].keep > 0);
+        assert!(8.0 + nominal_width(&long[..g.cells[0].keep], &body) <= 30.0);
+        assert_eq!(g.cells[1].keep, 0);
+        assert_eq!(g.cells[2].keep, 0);
+    }
+
+    #[test]
+    fn without_columns_the_first_cell_spans_the_row() {
+        let pad = Theme::light().spacing.sm;
+        let g = cells_geometry(&mut nominal_meter(), None, None, &["ab", "cd"]);
+        assert_eq!(g.cells.len(), 1);
+        assert_eq!(zone_x(g.cells[0]), (pad, 200.0 - pad));
+        assert_eq!(g.cells[0].keep, 2);
+        let g = cells_geometry(&mut nominal_meter(), None, None, &[]);
+        assert!(g.cells.is_empty());
+    }
+
+    /// Kéo cột không đổi `rect` của hàng: khoá của hình học đã tính phải gồm các cột.
+    #[test]
+    fn row_geometry_is_keyed_on_the_columns() {
+        let narrow: Arc<[ColumnSpan]> = Arc::from([span(8.0, 60.0)]);
+        let wide: Arc<[ColumnSpan]> = Arc::from([span(8.0, 120.0)]);
+        let mut texts = RowTexts::default();
+        let mut meter = nominal_meter();
+        texts.begin(0, 1.0);
+        texts.prepare_row(
+            (0, table_row(), None, Some(&narrow)),
+            &cells(&["ab"]),
+            (&Theme::light(), 1.0),
+            &mut meter.host,
+        );
+        texts.finish();
+        let found = |columns: Option<&Arc<[ColumnSpan]>>| {
+            texts.row(0, table_row(), None, columns).is_some()
+        };
+        let same: Arc<[ColumnSpan]> = Arc::from([span(8.0, 60.0)]);
+        assert!(found(Some(&narrow)));
+        assert!(found(Some(&same)));
+        assert!(!found(Some(&wide)));
+        assert!(!found(None));
+    }
+
+    /// Vẽ qua `paint` với layout đã gắn cột: mỗi ô một đoạn chữ, clip trong cột của nó.
+    #[test]
+    fn paint_draws_each_cell_inside_its_column() {
+        let columns: Arc<[ColumnSpan]> = Arc::from(three_columns());
+        let tree = super::entry(ListEntry::Cells(
+            TableRow::new("k", ["ab", "cd", "ef"], Msg::Select("k")).selected(true),
+        ));
+        let mut node =
+            crate::layouts::LayoutNode::new(crate::id::WidgetId::root(), ENTRY_TAG, table_row());
+        node.columns = Some(Arc::clone(&columns));
+        let layout = LayoutTree::from_nodes(vec![node]);
+        let theme = Theme::light();
+        let list = crate::paint::paint(
+            &tree,
+            &layout,
+            &crate::runtime::UiRuntime::default(),
+            &crate::paint::PaintInput::new(&theme, 1.0),
+        )
+        .expect("display list hợp lệ");
+        let drawn = texts_with_clips(&list);
+        assert_eq!(drawn.len(), 3);
+        for ((clip, text), (column, want)) in
+            drawn.iter().zip(columns.iter().zip(["ab", "cd", "ef"]))
+        {
+            assert_eq!(text.text, want);
+            assert_eq!(text.origin.x, column.left);
+            assert_eq!(clip.origin.x, column.left);
+            assert_eq!(clip.origin.x + clip.size.width, column.right);
+        }
+        let primitives = format!("{list:?}");
+        assert!(
+            primitives.contains(&format!("{:?}", theme.colors.selection)),
+            "hàng đang chọn có nền chọn: {primitives}"
+        );
     }
 
     /// Hình học của `entry` trong `row` với số đo danh nghĩa (0,5 em mỗi ký tự) qua đường của `UiApp`.
@@ -2978,7 +3295,7 @@ mod tests {
             // Ô icon có cỡ cố định và luôn đặt ở đầu hàng (từ U-LIST; vẽ cắt theo hàng), nên chỉ kiểm nó nằm trong hàng khi
             // hàng đủ rộng như test danh nghĩa (≥ 64 dp); vùng chữ được kiểm ở mọi bề rộng. Không giao nhau (cả ô icon,
             // theo pixel đã snap): mọi bề rộng.
-            let mut zones = g;
+            let mut zones = g.clone();
             if row.size.width < 64.0 {
                 zones.icon = None;
             }
@@ -3579,6 +3896,7 @@ mod tests {
                 |x: f32| self.up((self.round(x) + self.icon).max(x + self.icon) + self.gap);
             let right = self.down(row.origin.x + row.size.width - self.pad);
             match entry {
+                ListEntry::Cells(_) => unreachable!("mô hình chỉ sinh hàng danh sách"),
                 ListEntry::Header(header) => {
                     let x = row.origin.x + self.pad;
                     let left = after_icon(x);
@@ -3743,6 +4061,7 @@ mod tests {
             })
         };
         match entry {
+            ListEntry::Cells(_) => unreachable!("mô hình chỉ sinh hàng danh sách"),
             ListEntry::Header(header) => [None, run(g.main, &header.title), None],
             ListEntry::Item { item, .. } => {
                 let (full, _) = main_text(&item.primary, item.secondary.as_deref());
@@ -3800,6 +4119,7 @@ mod tests {
     ) -> Vec<Part> {
         let bad = |t: Option<&str>| t.is_some_and(|t| !t.is_empty() && faults.is_bad(t));
         match entry {
+            ListEntry::Cells(_) => unreachable!("mô hình chỉ sinh hàng danh sách"),
             ListEntry::Header(header) => [(Part::Title, bad(Some(&header.title)))].to_vec(),
             ListEntry::Item { item, .. } => {
                 let secondary = item.secondary.as_deref().filter(|s| !s.is_empty());
@@ -3840,7 +4160,7 @@ mod tests {
     ) -> crate::engine::display_list::DisplayList {
         let mut texts = RowTexts::default();
         texts.begin(0, scale);
-        texts.prepare_row((0, row, clip), entry, (theme, scale), host);
+        texts.prepare_row((0, row, clip, None), entry, (theme, scale), host);
         texts.finish();
         let mut node = crate::layouts::LayoutNode::new(crate::id::WidgetId::root(), ENTRY_TAG, row);
         node.clip = clip;
@@ -4668,7 +4988,7 @@ mod tests {
             for (i, n) in h.layout().nodes().iter().enumerate() {
                 if n.tag == ENTRY_TAG {
                     assert_eq!(
-                        texts.row(i, n.rect, n.clip).is_some(),
+                        texts.row(i, n.rect, n.clip, None).is_some(),
                         visible(n),
                         "lần {step}: hàng {i} {:?} (clip {:?})",
                         n.rect,
@@ -4770,8 +5090,15 @@ mod tests {
                 };
                 let mut meter = Meter::new(WideMeasure);
                 let want = meter.geometry_in((n.rect, n.clip), &entry, &theme, 1.0);
-                let nominal =
-                    RowGeometry::compute(n.rect, n.clip, &entry, &theme, 1.0, &mut Reading(None));
+                let nominal = RowGeometry::compute(
+                    n.rect,
+                    n.clip,
+                    None,
+                    &entry,
+                    &theme,
+                    1.0,
+                    &mut Reading(None),
+                );
                 let ListEntry::Item { item, .. } = &entry else {
                     unreachable!()
                 };
@@ -5216,7 +5543,7 @@ mod tests {
         let prepare = |texts: &mut RowTexts, host: &mut dyn RowHost| {
             texts.begin(0, 1.0);
             for (i, (rect, entry)) in rows.iter().enumerate() {
-                texts.prepare_row((i, *rect, None), entry, (&theme, 1.0), host);
+                texts.prepare_row((i, *rect, None, None), entry, (&theme, 1.0), host);
             }
             texts.finish();
         };
@@ -5232,7 +5559,7 @@ mod tests {
             prepare(&mut texts, &mut host);
             let p = t.elapsed();
             for (i, (rect, _)) in rows.iter().enumerate() {
-                std::hint::black_box(texts.row(i, *rect, None).copied());
+                std::hint::black_box(texts.row(i, *rect, None, None).cloned());
             }
             let all = t.elapsed();
             total.push(all);
@@ -5242,6 +5569,7 @@ mod tests {
             for (rect, entry) in &rows {
                 std::hint::black_box(RowGeometry::compute(
                     *rect,
+                    None,
                     None,
                     entry,
                     &theme,

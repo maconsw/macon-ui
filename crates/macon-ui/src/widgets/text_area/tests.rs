@@ -42,9 +42,12 @@ fn char_w(c: char) -> f32 {
     }
 }
 
-/// Hoành độ của byte `b`: tổng bề rộng các ký tự trước nó.
+/// Hoành độ của byte `b`: tổng bề rộng các ký tự trước nó; tab nhảy tới mốc kế tiếp (mỗi mốc 8 dấu cách) tính từ đầu `text`.
 fn model_x(text: &str, b: usize) -> f32 {
-    text[..b].chars().map(char_w).sum()
+    text[..b].chars().fold(0.0, |x, c| match c {
+        '\t' => ((x / 32.0).floor() + 1.0) * 32.0,
+        c => x + char_w(c),
+    })
 }
 
 /// Bản đo con trỏ theo [`model_x`].
@@ -86,7 +89,8 @@ fn random_para(rng: &mut Rng, max: usize) -> String {
 
 /// Mô hình tham chiếu của cơ hội ngắt dòng: grapheme chỉ gồm khoảng trắng ngắt được của bảng chữ thử, hoặc chứa U+200B.
 fn model_breaks(g: &str) -> bool {
-    g.contains('\u{200b}') || (!g.is_empty() && g.chars().all(|c| matches!(c, ' ' | '\u{3000}')))
+    g.contains('\u{200b}')
+        || (!g.is_empty() && g.chars().all(|c| matches!(c, ' ' | '\u{3000}' | '\t')))
 }
 
 /// Mô hình tham chiếu của [`wrap_lines`], viết lại bằng tìm kiếm vét cạn (O(n²)): mỗi dòng mềm lấy điểm ngắt **xa nhất**
@@ -96,7 +100,8 @@ fn model_wrap(text: &str, bounds: &[usize], wrap: Wrap, width: Option<f32>) -> V
     let Some(w) = width.filter(|w| w.is_finite() && *w > 0.0) else {
         return starts;
     };
-    let x = |i: usize| model_x(text, bounds[i]);
+    // Bề rộng của s..e khi vẽ thành một dòng riêng (mốc tab tính từ s).
+    let x = |s: usize, e: usize| model_x(&text[bounds[s]..], bounds[e] - bounds[s]);
     let g = |i: usize| &text[bounds[i - 1]..bounds[i]];
     let last = bounds.len() - 1;
     // Bề rộng của s..e không tính khoảng trắng treo ở cuối.
@@ -105,11 +110,11 @@ fn model_wrap(text: &str, bounds: &[usize], wrap: Wrap, width: Option<f32>) -> V
         while k > s && model_breaks(g(k)) {
             k -= 1;
         }
-        x(k) - x(s)
+        x(s, k)
     };
     let anywhere = |s: usize| {
         (s + 1..=last)
-            .filter(|&e| x(e) - x(s) <= w)
+            .filter(|&e| x(s, e) <= w)
             .max()
             .unwrap_or(s + 1)
     };
@@ -117,7 +122,7 @@ fn model_wrap(text: &str, bounds: &[usize], wrap: Wrap, width: Option<f32>) -> V
     loop {
         let next = match wrap {
             Wrap::None => None,
-            Wrap::Anywhere => (x(last) - x(s) > w).then(|| anywhere(s)),
+            Wrap::Anywhere => (x(s, last) > w).then(|| anywhere(s)),
             Wrap::Word => (trimmed(s, last) > w).then(|| {
                 (s + 1..=last)
                     .filter(|&e| model_breaks(g(e)) && trimmed(s, e) <= w)
@@ -181,6 +186,53 @@ fn wrap_lines_start_on_grapheme_boundaries_and_fit_unless_one_grapheme_overflows
                     model_x(&text, e) - model_x(&text, *s)
                 };
                 assert!(measured <= w || one, "{text:?} {wrap:?} {w}: {line:?}");
+            }
+        }
+    }
+}
+
+/// ui#67: đoạn có tab: chỗ ngắt và hoành độ trên mỗi dòng mềm bằng số đo của **chính dòng đó** vẽ riêng (mốc tab tính từ
+/// đầu dòng), so với mô hình vét cạn; gồm đoạn dài hơn khúc đo đầu tiên của một dòng.
+#[test]
+fn tabbed_paragraphs_wrap_and_place_the_caret_by_each_line_alone() {
+    let units = [
+        "a",
+        "W",
+        " ",
+        "\t",
+        "\t",
+        "e\u{301}",
+        "👩\u{200d}💻",
+        "\u{a0}",
+    ];
+    let mut rng = Rng(0x7AB);
+    for case in 0..1500 {
+        let n = rng.below(if case % 10 == 0 { 300 } else { 30 });
+        let text: String = (0..n).map(|_| rng.pick(&units)).collect();
+        let wrap = rng.pick(&[Wrap::None, Wrap::Word, Wrap::Anywhere]);
+        let width = rng.pick(WIDTHS);
+        let key = LayoutKey {
+            style: style(),
+            generation: 0,
+            wrap,
+            width: Some(width.to_bits()),
+        };
+        let layout = ParaLayout::measure(&mut Widths, &text, &key);
+        let bounds = grapheme_boundaries(&text);
+        let ctx = format!("case {case}: {text:?} {wrap:?} {width}");
+        assert_eq!(
+            layout.starts,
+            model_wrap(&text, &bounds, wrap, Some(width)),
+            "{ctx}"
+        );
+        for k in 0..layout.lines() {
+            let r = layout.line_range(k);
+            for &b in bounds.iter().filter(|b| r.start <= **b && **b <= r.end) {
+                assert_eq!(
+                    layout.x_on(k, b),
+                    model_x(&text[r.clone()], b - r.start),
+                    "{ctx}: dòng {k} byte {b}"
+                );
             }
         }
     }

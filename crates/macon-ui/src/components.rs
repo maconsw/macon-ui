@@ -167,6 +167,9 @@ pub enum ElementKind<Msg> {
     /// Experimental: Một vạch của [`ElementKind::SplitPane`], dựng bởi [`Element::split_pane`]. Focus được bằng bàn phím; đặt
     /// ngoài `split_pane` thì không làm gì.
     Splitter(SplitAxis),
+    /// Experimental: Bảng (U-TABLE, xem [`crate::widgets::table`]): con đầu là tiêu đề (`split_pane`), con sau là vùng cuộn chứa
+    /// danh sách hàng; dựng bằng [`Element::table`].
+    Table,
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -190,6 +193,7 @@ impl<Msg> ElementKind<Msg> {
             Self::VirtualList(_) => crate::components::kinds::virtual_list::VIRTUAL_TAG,
             Self::SplitPane(_) => crate::components::kinds::split::SPLIT_TAG,
             Self::Splitter(_) => crate::components::kinds::split::SPLITTER_TAG,
+            Self::Table => crate::components::kinds::table::TABLE_TAG,
         }
     }
 }
@@ -614,6 +618,7 @@ impl<Msg> Element<Msg> {
                 | ElementKind::ScrollView
                 | ElementKind::ListEntry(_)
                 | ElementKind::SplitPane(_)
+                | ElementKind::Table
                 | ElementKind::Modal { .. } => false,
             })
     }
@@ -670,16 +675,33 @@ impl<Msg> Element<Msg> {
     /// Experimental: Bật/tắt vô hiệu. Trên một node `list` (xem [`Element::list`]) nó đặt vô hiệu cho cả các hàng **đang có** của
     /// danh sách (hàng là widget riêng, không thừa hưởng vô hiệu từ cha); hàng thêm sau bằng `with_child` không được đặt.
     /// Trên một node `split_pane` ([`Element::split_pane`]) nó vô hiệu mọi vạch theo cùng cách, không vô hiệu nội dung các ô.
+    /// Trên một node `table` ([`Element::table`]) nó vô hiệu tiêu đề, các vạch và mọi hàng; thân vẫn cuộn được.
     #[must_use]
     pub fn disabled(mut self, yes: bool) -> Self {
         self.style.disabled = yes;
         for child in &mut self.children {
-            if matches!(
-                (&self.kind, &child.kind),
+            match (&self.kind, &child.kind) {
                 (ElementKind::List, ElementKind::ListEntry(_))
-                    | (ElementKind::SplitPane(_), ElementKind::Splitter(_))
-            ) {
-                child.style.disabled = yes;
+                | (ElementKind::SplitPane(_), ElementKind::Splitter(_)) => {
+                    child.style.disabled = yes;
+                }
+                // Tiêu đề: các ô cùng nhãn của chúng, và các vạch.
+                (ElementKind::Table, ElementKind::SplitPane(_)) => {
+                    child.style.disabled = yes;
+                    for part in &mut child.children {
+                        part.style.disabled = yes;
+                        for label in &mut part.children {
+                            label.style.disabled = yes;
+                        }
+                    }
+                }
+                // Danh sách hàng tự chép vô hiệu xuống các hàng nó dựng; vùng cuộn thì không, để còn cuộn được.
+                (ElementKind::Table, ElementKind::ScrollView) => {
+                    for rows in &mut child.children {
+                        rows.style.disabled = yes;
+                    }
+                }
+                _ => {}
             }
         }
         self

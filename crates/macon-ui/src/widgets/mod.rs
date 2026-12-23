@@ -70,6 +70,7 @@ pub mod modal;
 pub mod panel;
 pub mod scroll;
 pub mod split;
+pub mod table;
 pub mod tabs;
 pub mod text_area;
 pub mod text_input;

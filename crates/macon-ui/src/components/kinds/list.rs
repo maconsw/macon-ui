@@ -1,6 +1,7 @@
 //! [`ListEntry`], [`ListItem`], [`ListHeader`]: hàng của danh sách, dữ liệu của `ElementKind::ListEntry`, cùng tên loại của
 //! node `list` và của hàng. Đường dẫn công khai là `macon_ui::widgets::list::..`; nhóm (`ListSection`, `ListView`) ở đó.
 
+use crate::components::kinds::table::TableRow;
 use crate::components::kinds::tabs::StatusBadge;
 use crate::id::Key;
 
@@ -140,6 +141,8 @@ pub enum ListEntry<Msg> {
         /// Mục thuộc nhóm có tiêu đề (thụt vào; ← thu nhóm của nó).
         grouped: bool,
     },
+    /// Hàng nhiều ô (U-TABLE).
+    Cells(TableRow<Msg>),
 }
 
 impl<Msg> ListEntry<Msg> {
@@ -148,6 +151,7 @@ impl<Msg> ListEntry<Msg> {
         match self {
             Self::Header(header) => &header.key,
             Self::Item { item, .. } => &item.key,
+            Self::Cells(row) => &row.key,
         }
     }
 }
