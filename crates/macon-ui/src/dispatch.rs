@@ -444,7 +444,8 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, role: TextRole) -> Behavior<
         | ElementKind::Row
         | ElementKind::Column
         | ElementKind::Stack
-        | ElementKind::Table => Behavior::Inert,
+        | ElementKind::Table
+        | ElementKind::Image(_) => Behavior::Inert,
         ElementKind::Checkbox(checkbox) => Behavior::Checkbox {
             on_toggle: checkbox.on_toggle.clone(),
         },

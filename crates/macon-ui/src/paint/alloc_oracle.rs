@@ -116,6 +116,7 @@ fn legacy_paint_into<Msg>(
                 | ElementKind::Stack
                 | ElementKind::Table
                 | ElementKind::ScrollView => panel::paint_surface(painter, &ctx, 0.0),
+                ElementKind::Image(spec) => image::paint(painter, &ctx, spec),
                 ElementKind::Modal { scrim, .. } => {
                     let content = nodes.get(i + 1).filter(|c| c.parent == Some(i));
                     modal::paint(painter, &ctx, *scrim, content)

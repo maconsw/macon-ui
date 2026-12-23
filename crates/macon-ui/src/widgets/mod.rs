@@ -72,6 +72,7 @@ pub mod button;
 pub mod canvas;
 pub mod checkbox;
 pub mod dock;
+pub mod image;
 pub mod label;
 pub mod list;
 pub mod modal;

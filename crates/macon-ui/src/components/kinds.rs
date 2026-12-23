@@ -8,6 +8,7 @@
 pub(crate) mod canvas;
 pub(crate) mod checkbox;
 pub(crate) mod dock;
+pub(crate) mod image;
 pub(crate) mod list;
 pub(crate) mod modal;
 pub(crate) mod split;

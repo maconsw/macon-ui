@@ -11,6 +11,7 @@
 use crate::components::kinds::canvas::Canvas;
 use crate::components::kinds::checkbox::Checkbox;
 use crate::components::kinds::dock::DockParts;
+use crate::components::kinds::image::Image;
 use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::split::{SplitAxis, SplitSpec};
@@ -169,6 +170,8 @@ pub enum ElementKind<Msg> {
     /// Experimental: Một vạch của [`ElementKind::SplitPane`], dựng bởi [`Element::split_pane`]. Focus được bằng bàn phím; đặt
     /// ngoài `split_pane` thì không làm gì.
     Splitter(SplitAxis),
+    /// Ảnh (U-IMAGE, xem [`crate::widgets::image`]): phần tử lá, không focus; dựng bằng [`Element::image`].
+    Image(Image),
     /// Experimental: Bảng (U-TABLE, xem [`crate::widgets::table`]): con đầu là tiêu đề (`split_pane`), con sau là vùng cuộn chứa
     /// danh sách hàng; dựng bằng [`Element::table`].
     Table,
@@ -200,6 +203,7 @@ impl<Msg> ElementKind<Msg> {
             Self::VirtualList(_) => crate::components::kinds::virtual_list::VIRTUAL_TAG,
             Self::SplitPane(_) => crate::components::kinds::split::SPLIT_TAG,
             Self::Splitter(_) => crate::components::kinds::split::SPLITTER_TAG,
+            Self::Image(_) => "image",
             Self::Table => crate::components::kinds::table::TABLE_TAG,
             Self::Checkbox(_) => "checkbox",
             Self::Dock(_) => crate::components::kinds::dock::DOCK_TAG,
@@ -628,6 +632,7 @@ impl<Msg> Element<Msg> {
                 | ElementKind::ScrollView
                 | ElementKind::ListEntry(_)
                 | ElementKind::SplitPane(_)
+                | ElementKind::Image(_)
                 | ElementKind::Dock(_)
                 | ElementKind::Table
                 | ElementKind::Modal { .. } => false,
