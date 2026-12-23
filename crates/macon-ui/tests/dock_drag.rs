@@ -359,6 +359,44 @@ fn escape_cancels_the_drag_and_reaches_nobody_else() {
     assert_eq!(h.app().sent.len(), 1, "lần kéo sau chạy bình thường");
 }
 
+fn escape_key(h: &mut Harness<App>, state: ButtonState, repeat: bool) {
+    let key = InputKey::Named(NamedKey::Escape);
+    h.send(PlatformEvent::key(key, state, repeat, Default::default()));
+}
+
+#[test]
+fn the_repeats_of_the_cancelling_escape_reach_nobody_until_it_is_released() {
+    let mut h = start();
+    let from = tab_point(&mut h, "b");
+    let to = at(content(&h, "c"), 0.5, 0.5);
+    press(&mut h, from);
+    h.hover(to);
+    escape_key(&mut h, ButtonState::Pressed, false);
+    escape_key(&mut h, ButtonState::Pressed, true);
+    release(&mut h, to);
+    escape_key(&mut h, ButtonState::Pressed, true);
+    assert_eq!(h.app().escapes, 0);
+    escape_key(&mut h, ButtonState::Released, false);
+    escape_key(&mut h, ButtonState::Pressed, false);
+    escape_key(&mut h, ButtonState::Pressed, true);
+    assert_eq!(h.app().escapes, 2, "lần nhấn mới lại là của app");
+}
+
+#[test]
+fn an_escape_held_since_before_the_drag_is_swallowed_once_it_cancels() {
+    let mut h = start();
+    let from = tab_point(&mut h, "b");
+    let to = at(content(&h, "c"), 0.5, 0.5);
+    escape_key(&mut h, ButtonState::Pressed, false);
+    press(&mut h, from);
+    h.hover(to);
+    escape_key(&mut h, ButtonState::Pressed, true);
+    escape_key(&mut h, ButtonState::Pressed, true);
+    release(&mut h, to);
+    assert_eq!(h.app().sent, []);
+    assert_eq!(h.app().escapes, 1, "chỉ lần nhấn trước khi kéo");
+}
+
 #[test]
 fn a_drag_cut_short_sends_nothing() {
     type Cut = fn(&mut Harness<App>);

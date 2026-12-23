@@ -67,6 +67,7 @@
 //! |---|---|---|---|
 //! | nhấn `k` (không lặp), xử lý xong với đích `d` ([`Keyboard::pressed`]) | `khóa(k) → (d, thế hệ mới)`, ghi đè mục cũ cùng khóa (lần nhả trước bị mất) | `(d, thế hệ)` nếu `k` có thể sinh chữ, không thì rỗng | Tab, Shift+Tab, hợp phím thoát: huỷ |
 //! | lặp `k` ([`Keyboard::route_of`] rồi [`Keyboard::repeated`]) | không đổi; đích của lần lặp là đích của mục cùng khóa (không có mục: [`KeyDest::Nobody`]), trừ khi `on_key` dùng lần lặp ([`KeyDest::App`]) | đích của lần lặp nếu `k` có thể sinh chữ, không thì rỗng | mục là [`KeyDest::Navigation`]: điều hướng lại, huỷ |
+//! | [`Keyboard::mute`] (Esc bỏ lần kéo tab) | mục cùng khóa nuốt mọi lần lặp tới khi nhả hay nhấn mới; đích không đổi | không đổi | không đổi |
 //! | nhả `k` ([`Keyboard::released`]) | xoá mục cùng khóa; chuyển tiếp chỉ khi đích là [`KeyDest::Forward`] | chữ của lần nhấn đó: rỗng | không đổi |
 //! | `TextInput` ([`Keyboard::take_text`]) | không đổi | lấy ra: có thì theo đích (chỉ `Forward(W)` tới W), rỗng thì theo focus | không đổi |
 //! | `RedrawRequested` chốt khung; `G` = widget bị xoá hoặc đặt lại, `P` = phạm vi focus mới ([`Keyboard::frame_committed`]) | `Forward(W)` hoặc `Widget(W)`, W thuộc `G` hoặc W ngoài `P` (modal mở phía trên W) → [`KeyDest::Nobody`], không hồi lại | như bảng đường phím | lấy ra và giải quyết: widget có trong cây và focus được thì nhận focus, không thì bỏ |
@@ -134,6 +135,8 @@ struct KeyRoute {
     dest: KeyDest,
     /// Thế hệ của lần nhấn đã ghi mục.
     generation: u64,
+    /// Lần lặp bị nuốt tới khi nhả, kể cả với `Ui::on_key` ([`Keyboard::mute`]); lần nhả vẫn theo `dest`.
+    muted: bool,
 }
 
 /// Ô văn bản: đích của `TextInput` kế tiếp và thế hệ của lần nhấn sinh ra nó.
@@ -213,11 +216,13 @@ impl Keyboard {
                 let route = &mut self.routes[pos];
                 route.dest = dest;
                 route.generation = generation;
+                route.muted = false;
             }
             None => self.routes.push(KeyRoute {
                 key: held,
                 dest,
                 generation,
+                muted: false,
             }),
         }
     }
@@ -228,6 +233,20 @@ impl Keyboard {
     pub fn route_of(&self, physical: PhysicalKey, key: &Key) -> KeyDest {
         self.find(&HeldKey::of(physical, key))
             .map_or(KeyDest::Nobody, |pos| self.routes[pos].dest.clone())
+    }
+
+    /// Phím đang giữ đã bị lớp UI lấy hẳn (Esc bỏ lần kéo tab): mọi lần lặp tới khi nhả bị nuốt. Không có mục thì không làm
+    /// gì.
+    pub fn mute(&mut self, physical: PhysicalKey, key: &Key) {
+        if let Some(pos) = self.find(&HeldKey::of(physical, key)) {
+            self.routes[pos].muted = true;
+        }
+    }
+
+    /// Lần lặp `key` ở phím vật lý `physical` có bị [`Keyboard::mute`] nuốt không.
+    pub fn is_muted(&self, physical: PhysicalKey, key: &Key) -> bool {
+        self.find(&HeldKey::of(physical, key))
+            .is_some_and(|pos| self.routes[pos].muted)
     }
 
     /// Lần lặp `key` ở phím vật lý `physical` vừa được xử lý với đích `dest` (đích của mục, hoặc

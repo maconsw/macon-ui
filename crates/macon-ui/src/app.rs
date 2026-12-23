@@ -1731,14 +1731,13 @@ where
                 let routed = match state {
                     ButtonState::Pressed => {
                         // Esc giữa lần kéo tab chỉ bỏ lần kéo: phím tắt của app không thấy nó.
-                        if dispatch::dock::escape(&mut env!(self, host), key) {
-                            dispatch::key_handled_by_app(
-                                &mut env!(self, host),
-                                key,
-                                *physical,
-                                *modifiers,
-                                *repeat,
-                            );
+                        if dispatch::dock::escape(
+                            &mut env!(self, host),
+                            key,
+                            *physical,
+                            *modifiers,
+                            *repeat,
+                        ) {
                             return;
                         }
                         let press = KeyPress::new(key.clone(), *modifiers, *repeat);

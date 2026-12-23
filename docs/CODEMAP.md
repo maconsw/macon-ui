@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 529 `#[test]` trong `src/`, 63 tệp test tích hợp (1304 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 529 `#[test]` trong `src/`, 63 tệp test tích hợp (1306 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -143,11 +143,11 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
   - struct: `EventScope` L815, `UiApp` L896, `UiFrameStats` L402
   - enum: `UiError` L327
-  - fn: `run` L2727
+  - fn: `run` L2726
   - `pub use`: `UiCx` L72, `UiHost` L71
 - Phương thức (`impl Type`):
   - `UiCx` (`src/app.rs:78`): `request_redraw` L81, `request_redraw_after` L88, `set_timer_after` L94, `cancel_timer` L99, `invalidate` L104, `proxy` L109, `exit` L116, `window_command` L124, `create_texture` L142, `update_texture` L148, `destroy_texture` L162, `max_texture_dimension` L167, `scale_factor` L172, `viewport` L177, `focused` L185, `event_target` L195, `focus` L219, `focus_next` L241, `focus_prev` L246, `scroll_into_view` L273, `blur` L281, `set_ime_cursor_area` L290, `set_clipboard_text` L298, `request_clipboard_text` L313
-  - `UiApp` (`src/app.rs:1006`): `new` L1012, `with_draw` L1061, `with_focus_escape` L1070, `app` L1076, `app_mut` L1082, `into_app` L1120, `runtime` L1125, `layout` L1130, `click_count` L1136, `interactive_ids` L1144, `view_count` L1161, `frame_stats` L1167, `last_error` L1228, `settle_error` L1236, `handle` L1243, `post` L1828
+  - `UiApp` (`src/app.rs:1006`): `new` L1012, `with_draw` L1061, `with_focus_escape` L1070, `app` L1076, `app_mut` L1082, `into_app` L1120, `runtime` L1125, `layout` L1130, `click_count` L1136, `interactive_ids` L1144, `view_count` L1161, `frame_stats` L1167, `last_error` L1228, `settle_error` L1236, `handle` L1243, `post` L1827
 - `impl Trait for Type`:
   - `fmt::Display for UiError` (`src/app.rs:345`): `fmt`
   - `std::error::Error for UiError` (`src/app.rs:361`): `source`
@@ -158,7 +158,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TextMeasure for HostMeasure` (`src/app.rs:549`): `measure`
   - `list::RowHost for HostRows` (`src/app.rs:583`): `caret_stops`, `text_width`
   - `fmt::Debug for UiApp` (`src/app.rs:992`): `fmt`
-  - `App for UiApp` (`src/app.rs:2611`): `event`
+  - `App for UiApp` (`src/app.rs:2610`): `event`
 - Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
 - Test đơn vị trong module (`#[test]`): 14
@@ -178,7 +178,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `clipboard.rs` (theo import; 46 test)
   - `custom_header.rs` (theo import; 8 test)
   - `dispatch.rs` (theo import; 99 test)
-  - `dock_drag.rs` (theo import; 11 test)
+  - `dock_drag.rs` (theo import; 13 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
@@ -321,7 +321,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `clipboard.rs` (theo import; 46 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
-  - `dock_drag.rs` (theo import; 11 test)
+  - `dock_drag.rs` (theo import; 13 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
@@ -489,7 +489,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `custom_header.rs` (theo import; 8 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
-  - `dock_drag.rs` (theo import; 11 test)
+  - `dock_drag.rs` (theo import; 13 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
@@ -558,12 +558,12 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Máy trạng thái bàn phím của lớp UI: phím đang giữ đi đâu, `TextInput` kế tiếp thuộc lần nhấn nào, và yêu cầu focus đang chờ.
 - Tệp: `src/keyboard.rs`
 - API (mục `pub` cấp tệp gốc `src/keyboard.rs`):
-  - struct: `FocusIndex` L338, `Keyboard` L176, `PendingFocus` L153
-  - enum: `KeyDest` L95
+  - struct: `FocusIndex` L357, `Keyboard` L179, `PendingFocus` L156
+  - enum: `KeyDest` L96
 - Phương thức (`impl Type`):
-  - `PendingFocus` (`src/keyboard.rs:157`): `request` L159, `cancel` L164, `take` L169
-  - `Keyboard` (`src/keyboard.rs:185`): `pressed` L201, `route_of` L228, `repeated` L235, `released` L251, `has_text` L267, `take_text` L273, `expire_text` L278, `frame_committed` L288, `window_focus_lost` L305
-  - `FocusIndex` (`src/keyboard.rs:347`): `new` L349, `with_rows` L360, `with_hidden` L372, `is_hidden` L378, `order` L386 (test-only), `contains` L390, `step` L396, `skip_subtree` L417
+  - `PendingFocus` (`src/keyboard.rs:160`): `request` L162, `cancel` L167, `take` L172
+  - `Keyboard` (`src/keyboard.rs:188`): `pressed` L204, `route_of` L233, `mute` L240, `is_muted` L247, `repeated` L254, `released` L270, `has_text` L286, `take_text` L292, `expire_text` L297, `frame_committed` L307, `window_focus_lost` L324
+  - `FocusIndex` (`src/keyboard.rs:366`): `new` L368, `with_rows` L379, `with_hidden` L391, `is_hidden` L397, `order` L405 (test-only), `contains` L409, `step` L415, `skip_subtree` L436
 - Phụ thuộc: `id`
 - Được dùng bởi: `dispatch`, `runtime`
 - Test đơn vị trong module (`#[test]`): 16
@@ -800,7 +800,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `clipboard.rs` (theo import; 46 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
-  - `dock_drag.rs` (theo import; 11 test)
+  - `dock_drag.rs` (theo import; 13 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
@@ -951,7 +951,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `custom_header.rs` (theo import; 8 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
-  - `dock_drag.rs` (theo import; 11 test)
+  - `dock_drag.rs` (theo import; 13 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `icons.rs` (theo import; 30 test)
@@ -1175,7 +1175,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
   - `dock.rs` (theo import; 31 test)
-  - `dock_drag.rs` (theo import; 11 test)
+  - `dock_drag.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
   - `image_gpu.rs` (theo import; 9 test)
@@ -1265,7 +1265,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `dock.rs` (theo tên; 31 test)
-  - `dock_drag.rs` (theo tên; 11 test)
+  - `dock_drag.rs` (theo tên; 13 test)
 
 ## widgets::image
 

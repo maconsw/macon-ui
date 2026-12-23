@@ -21,8 +21,9 @@ use crate::components::kinds::dock::{DockCell, DockParts};
 use crate::components::kinds::tabs::TabBar;
 use crate::dock_model::{DockAction, DockSide, DockTarget, GroupId};
 use crate::engine::geometry::{Point, Rect, Size};
-use crate::engine::input::{Key, Modifiers, NamedKey};
+use crate::engine::input::{Key, Modifiers, NamedKey, PhysicalKey};
 use crate::id::{Key as PanelKey, WidgetId};
+use crate::keyboard::KeyDest;
 use crate::runtime::UiRuntime;
 use crate::widgets::tabs::{TabFrames, TabTarget};
 
@@ -308,8 +309,18 @@ pub(crate) fn settle(runtime: &mut UiRuntime, input: &mut InputState) -> bool {
     drag.is_some_and(|drag| !alive(runtime, input, drag)) && cancel(runtime, input)
 }
 
-/// Esc khi đang kéo tab: bỏ lần kéo, và lần nhả sau đó không phải cú nhấp. `true` thì không ai khác nhận phím này, kể cả app.
-pub(crate) fn escape<Msg>(env: &mut Env<'_, Msg>, key: &Key) -> bool {
+/// Esc khi đang kéo tab: bỏ lần kéo, và lần nhả sau đó không phải cú nhấp. `true` thì không ai khác nhận lần nhấn hay lần lặp này,
+/// kể cả app; các lần lặp sau đó của phím cũng vậy, tới khi nhả.
+pub(crate) fn escape<Msg>(
+    env: &mut Env<'_, Msg>,
+    key: &Key,
+    physical: PhysicalKey,
+    modifiers: Modifiers,
+    repeat: bool,
+) -> bool {
+    if repeat && env.input.keyboard.is_muted(physical, key) {
+        return true;
+    }
     let moving = env.input.tab_drag.as_ref().is_some_and(|drag| drag.moving);
     if !moving || *key != Key::Named(NamedKey::Escape) {
         return false;
@@ -321,6 +332,13 @@ pub(crate) fn escape<Msg>(env: &mut Env<'_, Msg>, key: &Key) -> bool {
     ));
     cancel(env.runtime, env.input);
     env.host.request_redraw();
+    // Phím giữ từ trước lần kéo giữ đích cũ cho lần nhả.
+    if !repeat {
+        env.input
+            .keyboard
+            .pressed(physical, key, modifiers, KeyDest::App);
+    }
+    env.input.keyboard.mute(physical, key);
     true
 }
 
