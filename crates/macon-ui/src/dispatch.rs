@@ -316,8 +316,9 @@
 //! - **Đã cuộn khỏi vùng nhìn** (cuộn các `ScrollView` tổ tiên thì nó hiện ra, `scroll::can_reveal`: đúng phép cuộn mà focus sẽ
 //!   làm): vẫn trong thứ tự focus (Tab/Shift+Tab, `UiCx::focus`, `focus_next`/`focus_prev`, thoát focus, `initial_focus` của
 //!   modal), được cuộn vào khi nhận focus, và **giữ focus** khi bị cuộn khuất. Đang khuất nó vẫn nhận phím (Enter kích hoạt
-//!   nút), chữ và IME; phiên soạn không bị ngắt. Gõ phím không tự cuộn nó về; Tab thì có, kể cả khi nó là widget focus được duy
-//!   nhất. Con trỏ của ô nhập đang khuất không nhấp nháy.
+//!   nút), chữ và IME; phiên soạn không bị ngắt. Focus lại nó (Tab khi nó là widget focus được duy nhất, `UiCx::focus*`) cuộn nó
+//!   về, và gõ hay dời con trỏ trong ô nhập đang khuất cũng vậy; Enter/Space trên nút đang khuất thì không. Con trỏ của ô nhập
+//!   đang khuất không nhấp nháy.
 //! - **Mọi lý do khác** (kích thước 0, ngoài cửa sổ, lệch ngang, bị một ô chia cắt, trong modal không có vùng): **không vào thứ
 //!   tự focus** nên không nhận Enter/Space; đang focus thì **mất focus** (như khi bị vô hiệu: `settle_focus`), vùng hiện lại thì
 //!   focus được lại nhưng không tự lấy lại focus.
@@ -787,13 +788,14 @@ impl<Msg: Clone> InputIndex<Msg> {
 /// Thứ tự focus: widget focus được (duyệt trước) trong phạm vi `scope` (`None`: cả cây). `build` truyền cây con
 /// của [`focus_scope_root`] (nút `modal` đứng sau cùng theo thứ tự cây, `None` khi không có modal); là hàm thuần nên
 /// test cũng truyền được phạm vi tuỳ ý qua [`InputIndex::with_scope`].
-fn focus_order<Msg>(nodes: &[InputNode<Msg>], scope: Option<&Range<usize>>) -> Vec<WidgetId> {
+fn focus_order<Msg>(nodes: &[InputNode<Msg>], scope: Option<&Range<usize>>) -> FocusIndex {
     let range = scope.cloned().unwrap_or(0..nodes.len());
-    nodes[range]
+    let (order, hidden) = nodes[range]
         .iter()
         .filter(|node| node.focusable)
-        .map(|node| node.id.clone())
-        .collect()
+        .map(|node| (node.id.clone(), node.empty))
+        .unzip();
+    FocusIndex::new(order).with_hidden(hidden)
 }
 
 /// Các widget của [`focus_order`] nằm trong hàng của một danh sách (widget trong ô): (thứ tự trong đó, danh sách, khoá của hàng).
@@ -835,7 +837,7 @@ impl<Msg> InputIndex<Msg> {
     /// Chỉ mục từ các nút đã dựng và phạm vi focus (`None`: cả cây). `build` truyền phạm vi của
     /// [`focus_scope_root`]; test truyền phạm vi tuỳ ý.
     fn with_scope(nodes: Vec<InputNode<Msg>>, scope: Option<Range<usize>>) -> Self {
-        let order = focus_order(&nodes, scope.as_ref());
+        let focus = focus_order(&nodes, scope.as_ref());
         let rows = focus_rows(&nodes, scope.as_ref());
         let by_id = nodes
             .iter()
@@ -845,7 +847,7 @@ impl<Msg> InputIndex<Msg> {
         Self {
             nodes,
             by_id,
-            focus: FocusIndex::new(order).with_rows(rows),
+            focus: focus.with_rows(rows),
             scope,
             list_rows: Vec::new(),
             ordinals: Vec::new(),
@@ -1362,15 +1364,22 @@ pub(crate) fn apply_focus(
 /// Như [`apply_focus`] nhưng cho focus do bàn phím hay app đổi (Tab, thoát focus, `UiCx::focus*`): widget vừa nhận
 /// focus còn được xin cuộn vào tầm nhìn trong các `ScrollView` chứa nó (WCAG 2.4.11: vòng focus không bị che). Nhấp
 /// chuột không dùng hàm này: cuộn giữa lúc nhấn và nhả làm dời nút khỏi dưới con trỏ và mất cú nhấp.
+///
+/// Focus không đổi mà widget đã cuộn khuất ở khung hiện tại (`focus`) thì cũng xin cuộn (ui#95). Còn thấy được thì không: lời
+/// gọi đó không đổi gì, nên không thay `scroll_into_view` đang chờ của app.
 pub(crate) fn apply_focus_visible(
+    focus: &FocusIndex,
     runtime: &mut UiRuntime,
     host: &mut dyn UiHost,
     id: Option<WidgetId>,
 ) -> bool {
     let target = id.clone();
     let changed = apply_focus(runtime, host, id);
-    if changed && let Some(target) = target {
+    if let Some(target) = target
+        && (changed || focus.is_hidden(&target))
+    {
         runtime.scroll_intent(ScrollIntent::KeyboardFocus(target));
+        host.request_redraw();
     }
     changed
 }
@@ -1526,7 +1535,7 @@ fn user_focus<Msg>(env: &mut Env<'_, Msg>, id: Option<WidgetId>) {
 /// Như `user_focus` nhưng cho đường bàn phím (Tab, thoát focus): xin cuộn widget mới focus vào tầm nhìn.
 fn user_focus_visible<Msg>(env: &mut Env<'_, Msg>, id: Option<WidgetId>) {
     env.input.keyboard.pending_focus.cancel();
-    apply_focus_visible(env.runtime, env.host, id);
+    apply_focus_visible(&env.index.focus, env.runtime, env.host, id);
 }
 
 /// Hợp phím thoát focus: sang widget focus được kế tiếp ngoài cây con của widget hiện tại, hoặc bỏ focus.
@@ -1550,16 +1559,7 @@ fn tab_focus<Msg>(env: &mut Env<'_, Msg>, backwards: bool) {
     let focus = &env.index.focus;
     let next = focus.step(runtime.focused(), backwards, active).cloned();
     match next {
-        Some(next) => {
-            // Widget focus được duy nhất đã cuộn khuất: focus không đổi nên phải xin cuộn nó về ở đây.
-            let hidden = env.runtime.focused() == Some(&next)
-                && env.index.node(&next).is_some_and(|node| node.empty);
-            user_focus_visible(env, Some(next.clone()));
-            if hidden {
-                env.runtime.scroll_intent(ScrollIntent::KeyboardFocus(next));
-                env.host.request_redraw();
-            }
-        }
+        Some(next) => user_focus_visible(env, Some(next)),
         None => env.input.keyboard.pending_focus.cancel(),
     }
 }

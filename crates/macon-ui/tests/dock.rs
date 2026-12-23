@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use macon_ui::components::{Element, ElementKind, SurfaceRole};
 use macon_ui::engine::display_list::DisplayList;
 use macon_ui::engine::geometry::{Point, Rect, Size};
-use macon_ui::engine::input::{ButtonState, NamedKey, PointerButton};
+use macon_ui::engine::input::{ButtonState, CursorIcon, NamedKey, PointerButton};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::{Key, WidgetId};
 use macon_ui::layouts::{
@@ -559,6 +559,19 @@ fn a_drag_survives_changes_elsewhere_and_ends_with_its_split() {
     drag(&mut h, 500.0, 300.0);
     release(&mut h, 500.0, 300.0);
     assert!(h.app().sent.is_empty());
+}
+
+#[test]
+fn each_dock_splitter_shows_the_resize_cursor_of_its_axis() {
+    let mut h = start(three_groups());
+    let splitters = all(&h, "splitter");
+    let icons = [CursorIcon::ColResize, CursorIcon::RowResize];
+    for ((_, bar), icon) in splitters.into_iter().zip(icons) {
+        let x = bar.origin.x + bar.size.width / 2.0;
+        let y = bar.origin.y + bar.size.height / 2.0;
+        drag(&mut h, x, y);
+        assert_eq!(h.host().cursor(), icon);
+    }
 }
 
 #[test]

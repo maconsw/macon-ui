@@ -8,7 +8,8 @@
 //! trong `Frame`) phải khớp danh sách đã gửi đó từng lệnh, theo thứ tự, kể cả clip (`trace_mismatch`): một lệnh có trên
 //! màn hình mà vết bỏ sót không lọt qua các phép so ở dưới. Mỗi lệnh vẽ được gán cho nút phát ra nó và phần của
 //! nút (`PaintPart`; nền gốc: thân của nút gốc; thanh cuộn: `ScrollView` của nó; vòng focus: nút đang focus). Từ đó, với
-//! mỗi nút (ghép theo `WidgetId` và đời): hình học (`rect`, `content`, `clip`, `measured`, `content_size`, `scroll`, `columns`),
+//! mỗi nút (ghép theo `WidgetId` và đời): hình học (`rect`, `content`, `wrap_width`, `clip`, `measured`, `content_size`, `scroll`,
+//! `columns`),
 //! danh sách id con, lệnh vẽ của từng phần; và cả danh sách lệnh của khung theo thứ tự phát toàn cục.
 //!
 //! **Giới hạn** (ghi theo bài học U-R1): oracle dùng chung layout và paint với đường thật. Thứ được kiểm ở đây là
@@ -66,6 +67,7 @@ use crate::testing::{FakeHost, FiredTimer};
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::canvas::Canvas;
 use crate::widgets::list::{ListItem, ListView};
+use crate::widgets::split::{Pane, SplitPane};
 use crate::widgets::table::{Table, TableColumn, TableRow};
 use crate::widgets::tabs::{Tab, TabBar};
 use crate::widgets::text_area::{AreaCaret, TextArea, Wrap};
@@ -463,7 +465,7 @@ struct NodeFacts {
     life: u64,
     parent: Option<usize>,
     children: Vec<WidgetId>,
-    /// `rect`, `content`, `clip`, `measured`, `content_size`, `scroll`, `columns` (dạng `Debug`: so theo bit cả `-0.0`, `NaN`).
+    /// `rect`, `content`, `wrap_width`, `clip`, `measured`, `content_size`, `scroll`, `columns` (dạng `Debug`: so theo bit cả `-0.0`, `NaN`).
     geometry: String,
     /// Lệnh vẽ của nút (kèm clip) theo từng phần (`PaintPart`: thân, thanh cuộn, vòng focus), theo thứ tự phát.
     parts: [Vec<Cmd>; 3],
@@ -615,6 +617,7 @@ where
                 (
                     n.rect,
                     n.content,
+                    n.wrap_width,
                     n.clip,
                     n.measured,
                     n.content_size,
@@ -3820,4 +3823,57 @@ fn the_invalidation_oracle_holds_on_a_table() {
     }
     assert!(dragged > 50, "khung chỉ kéo: {dragged}");
     assert!(slid > 50, "khung đã cuộn ngang: {slid}");
+}
+
+/// Nhãn `wrap` trong ô đầu của một `split_pane`.
+struct WrapSplit;
+
+impl Ui for WrapSplit {
+    type Msg = ();
+
+    fn update(&mut self, _msg: ()) {}
+
+    fn view(&self) -> Element<()> {
+        let text = Element::label("một nhãn dài phải xuống dòng trong ô hẹp").wrap(true);
+        let panes = vec![
+            Pane::fixed(text, 100.1),
+            Pane::fill(Element::stack(vec![]), 1.0),
+        ];
+        Element::split_pane(SplitPane::row(panes, |_| ()))
+    }
+}
+
+/// ui#74: kéo vạch chưa tới một pixel: mọi hộp đã snap giữ nguyên, chỉ bề rộng xuống dòng (`LayoutNode::wrap_width`) và lệnh
+/// vẽ chữ của nhãn đổi. Quy tắc 3 phải tính cả bề rộng đó.
+#[test]
+fn a_wrap_width_change_without_a_moved_box_is_a_geometry_change() {
+    let mut host = FakeHost::new();
+    let mut app = UiApp::new(WrapSplit);
+    app.handle(resized(Size::new(308.0, 200.0), 1.0), &mut host);
+    app.handle(redraw(), &mut host);
+    let bar = app.layout().nodes().iter().find(|n| n.tag == "splitter");
+    let bar = bar.expect("có vạch").rect.origin;
+    let from = Point::new(bar.x + 4.0, bar.y + 8.0);
+    app.handle(PlatformEvent::PointerMoved { position: from }, &mut host);
+    let press = PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state: ButtonState::Pressed,
+        position: from,
+    };
+    app.handle(press, &mut host);
+    app.handle(redraw(), &mut host);
+    let f0 = capture(&app, &mut host, "đã nhấn");
+    let label = |app: &UiApp<WrapSplit>| {
+        let node = app.layout().nodes().iter().find(|n| n.tag == "label");
+        node.expect("có nhãn").clone()
+    };
+    let before = label(&app);
+    let to = Point::new(from.x + 0.25, from.y);
+    app.handle(PlatformEvent::PointerMoved { position: to }, &mut host);
+    app.handle(redraw(), &mut host);
+    let f1 = capture(&app, &mut host, "đã rê");
+    let after = label(&app);
+    assert_eq!((before.rect, before.content), (after.rect, after.content));
+    assert_ne!(before.wrap_width, after.wrap_width, "tiền đề");
+    check(&f0, &f1, "đã rê", false);
 }

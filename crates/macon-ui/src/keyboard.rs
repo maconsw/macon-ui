@@ -340,13 +340,20 @@ pub(crate) struct FocusIndex {
     /// Widget nằm trong hàng của một danh sách (widget trong ô của bảng): (chỉ số trong `order`, danh sách, khoá của hàng), tăng dần.
     /// Chúng focus được như mọi widget, nhưng Tab chỉ dừng ở các widget của hàng hoạt động.
     rows: Vec<(usize, WidgetId, WidgetKey)>,
+    /// Cùng thứ tự với `order`: widget không có vùng thấy được ở khung đó (đã cuộn khuất).
+    hidden: Vec<bool>,
 }
 
 impl FocusIndex {
     /// `order`: widget focus được của khung, theo thứ tự cây (`dispatch` tính).
     pub fn new(order: Vec<WidgetId>) -> Self {
         let rows = Vec::new();
-        Self { order, rows }
+        let hidden = vec![false; order.len()];
+        Self {
+            order,
+            rows,
+            hidden,
+        }
     }
 
     /// Ghi các widget nằm trong hàng của danh sách (xem `rows`; theo thứ tự `order`).
@@ -358,6 +365,21 @@ impl FocusIndex {
     fn stops_at(&self, at: usize, active: impl Fn(&WidgetId, &WidgetKey) -> bool) -> bool {
         let found = self.rows.binary_search_by_key(&at, |row| row.0);
         found.map_or(true, |i| active(&self.rows[i].1, &self.rows[i].2))
+    }
+
+    /// Đánh dấu widget thứ `i` đã cuộn khuất khi `hidden[i]` (cùng độ dài với thứ tự focus).
+    #[must_use]
+    pub fn with_hidden(self, hidden: Vec<bool>) -> Self {
+        debug_assert_eq!(hidden.len(), self.order.len());
+        Self { hidden, ..self }
+    }
+
+    /// `id` focus được nhưng đã cuộn khuất: phải cuộn thì mới thấy (ui#95).
+    pub fn is_hidden(&self, id: &WidgetId) -> bool {
+        self.order
+            .iter()
+            .zip(&self.hidden)
+            .any(|(other, &hidden)| hidden && other == id)
     }
 
     #[cfg(test)]

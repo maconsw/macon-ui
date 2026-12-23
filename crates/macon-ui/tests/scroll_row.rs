@@ -362,3 +362,34 @@ fn a_fill_child_is_never_narrower_than_its_content() {
     assert_eq!(tagged(&h, "column").rect.size.width, 450.0);
     assert_eq!(info(&h, "scroll_row").thumb, None);
 }
+
+/// `ScrollView` (cao 200) trong `scroll_row`, thò ra dưới cửa sổ (cao 120): hàng ngoài không dời được nó theo chiều dọc, nên nó vẫn
+/// là vùng cuộn dọc ngoài cùng và Tab đưa nút vào phần nằm trong cửa sổ (ui#95).
+#[test]
+fn tab_scrolls_a_scroll_view_in_a_row_into_the_part_inside_the_window() {
+    fn tall() -> Element<Msg> {
+        let buttons = (0..20).map(|i| {
+            Element::button(format!("{i}"), Msg::Hit(i))
+                .height(Length::Fixed(28.0))
+                .with_key(Key::new(format!("b{i}")))
+        });
+        let inner = Element::scroll_view(buttons.collect())
+            .width(Length::Fixed(200.0))
+            .height(Length::Fixed(200.0));
+        Element::scroll_row(vec![inner]).fill()
+    }
+    let mut h = start(tall);
+    let mut seen = Vec::new();
+    for i in 0..10 {
+        h.press("Tab");
+        let id = h.focused().expect("focus");
+        assert!(!seen.contains(&id), "Tab {i} quay vòng: {id:?}");
+        let r = h.rect_of(&id).unwrap();
+        let bottom = r.origin.y + r.size.height;
+        assert!(
+            r.origin.y >= 0.0 && bottom <= WINDOW.height,
+            "Tab {i}: {r:?}"
+        );
+        seen.push(id);
+    }
+}
