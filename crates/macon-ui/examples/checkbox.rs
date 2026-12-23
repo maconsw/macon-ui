@@ -57,7 +57,7 @@ impl Ui for Settings {
             Element::checkbox(all).with_key("all"),
             Element::column(options.collect())
                 .align(Align::Start)
-                .padding(Insets::new(24.0, 0.0, 0.0, 0.0)),
+                .padding(Insets::new(0.0, 0.0, 0.0, 24.0)),
             Element::checkbox(Checkbox::new("Không đổi được", true, Msg::ToggleAll))
                 .with_key("locked")
                 .disabled(true),
