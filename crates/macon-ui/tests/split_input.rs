@@ -743,13 +743,29 @@ fn pressing_a_splitter_keeps_the_focus() {
 fn a_splitter_shows_its_cursor_and_stays_pressed_away_from_the_pointer() {
     let mut h = start(App::three());
     drag(&mut h, 204.0, 50.0);
-    assert_eq!(h.host().cursor(), CursorIcon::Pointer);
+    assert_eq!(h.host().cursor(), CursorIcon::ColResize);
     press(&mut h, 204.0, 50.0);
     drag(&mut h, 2.0, 50.0);
     let (splitter, _) = find(&h, "splitter");
     let state = h.ui_app().runtime().state(&splitter).expect("vạch");
     assert!(state.pressed, "ô ở min nhưng lần kéo vẫn còn");
-    assert_eq!(h.host().cursor(), CursorIcon::Pointer);
+    assert_eq!(h.host().cursor(), CursorIcon::ColResize);
+}
+
+#[test]
+fn a_row_splitter_shows_the_row_resize_cursor() {
+    let app = App {
+        axis: SplitAxis::Column,
+        ..App::three()
+    };
+    let mut h = Harness::new(app, Size::new(100.0, 616.0));
+    drag(&mut h, 50.0, 204.0);
+    assert_eq!(h.host().cursor(), CursorIcon::RowResize);
+    press(&mut h, 50.0, 204.0);
+    drag(&mut h, 2.0, 500.0);
+    assert_eq!(h.host().cursor(), CursorIcon::RowResize);
+    release(&mut h, 2.0, 500.0);
+    assert_eq!(h.host().cursor(), CursorIcon::Default);
 }
 
 /// S1: cuộn không đổi cỡ canvas, kể cả khi hai mép snap ở scale lẻ làm cỡ dp lệch ở bit cuối.
