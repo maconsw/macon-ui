@@ -10,7 +10,7 @@ publish = false # Chưa kiểm tra tên crate trên crates.io và nhãn hiệu; 
 
 [workspace.dependencies]
 # Ghim theo commit trong giai đoạn phát triển; chuyển sang crates.io khi engine phát hành (ADR 0009).
-macon-engine = { git = "https://github.com/maconsw/macon-engine", rev = "ba7ef8d45d7333370d1147d413e9c951c4a50f02" }
+macon-engine = { git = "https://github.com/maconsw/macon-engine", rev = "fe26f9dabd60f438a0e67c2ca42c7cf6f1278281" }
 macon-ui = { path = "crates/macon-ui" }
 
 [workspace.lints.rust]

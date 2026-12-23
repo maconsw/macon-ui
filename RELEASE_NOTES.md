@@ -43,7 +43,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - `testing::audit_targets` accepts a splitter that is 8 dp thick, whatever `min` is; along its length it still requires `min`. This is an exception of this project, not a claim of WCAG 2.5.8 conformance.
 - A canvas gets `CanvasEvent::Resized` after every new layout, not only after `view` ran again, and no longer gets it when its size in physical pixels and the scale factor are unchanged.
 - A text field that loses focus while an IME is composing commits the unfinished text to itself instead of cancelling it, and so does pressing inside the composing field. If application code ran since the last `view`, the text waits for the rebuild and is inserted into the new value. Only simulated events were tested, not a real IME.
-- macon-engine is now at `ba7ef8d`. What an application can see (from the engine's notes; none of it was checked on a real window here):
+- macon-engine is now at `fe26f9d`. What an application can see (from the engine's notes; none of it was checked on a real window here):
   - **Breaking:** `engine::display_list::Span` and the engine's text style `TextStyle` are `#[non_exhaustive]`: replace struct literals with `new(..)` and the `with_*` methods, and add `..` to patterns. Both get `weight` and `style` for bold and italic text (experimental; a font family without the face is drawn regular).
   - **Breaking:** `engine::text::{GlyphReport, TextStats}` are `#[non_exhaustive]`.
   - New experimental `ClipShape::rounded_rect` for rounded clips in a canvas. `testing::audit_text_contrast` follows the rounded shape of such a clip: what lies in a cut corner is not measured as visible. It does not model the anti-aliased edge.
@@ -54,7 +54,11 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
   - `FrameStats` damage numbers now include pictures whose texture content changed, failed or was destroyed (new field `resource_damage_rects`).
   - The window stays hidden until the first frame, so it no longer opens white. The first `RedrawRequested` comes before the first `FocusChanged`.
   - While the window is minimized or covered, redraw requests are held and become one `RedrawRequested` when it shows again. Use `Timer` or `Woken` for background work.
-  - On Windows, timers keep running while the user drags or resizes the window. They still stop while a system menu opened by `WindowCommand::show_menu` is open.
+  - On Windows, timers keep running while the user drags or resizes the window, and also while a system menu opened by `WindowCommand::show_menu` is open. The menu opens right after the current event has been handled, and a new request for it while it is open is dropped. From the engine's known limits (read from its code, not tried on a real window): `exit` called from a timer while that menu is open only takes effect when the user closes it, and a menu requested while the Alt+Space menu is open or the window is being dragged appears later.
+  - Pixel sizes of clips, pictures, viewports and offscreen targets no longer get an extra pixel from `f32` rounding (25 dp at scale 1.2 is now 30 px, not 31).
+  - A viewport that lies entirely outside its clip or the target no longer takes a texture or part of the GPU budget.
+  - A frame that only waits for the GPU to return the bytes of destroyed textures is retried less and less often (up to every 128 ms), and `PlatformEvent::Frame` reports it once instead of at every retry.
+  - Experimental: `engine::resource::ResourceStats` also counts the application's textures (`textures`, `texture_bytes`, `pending_release_bytes`).
   - Windows larger than 8192 pixels are drawn, up to the limit of the GPU and the resource budget.
   - Rectangles with an empty side draw nothing; they used to leave a faint line at fractional scales.
   - `engine::display_list::ClipShape` is no longer `Copy`: add `.clone()` where it was copied.
