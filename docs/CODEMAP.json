@@ -1770,19 +1770,19 @@
           "methods": [
             {
               "class": "production",
-              "line": 115,
+              "line": 118,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 216,
+              "line": 219,
               "name": "min_group",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 223,
+              "line": 226,
               "name": "empty",
               "vis": "pub"
             }
@@ -3541,7 +3541,7 @@
             },
             {
               "class": "production",
-              "line": 332,
+              "line": 335,
               "name": "from_spec",
               "vis": "pub"
             }

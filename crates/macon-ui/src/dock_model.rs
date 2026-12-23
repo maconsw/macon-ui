@@ -329,6 +329,9 @@ impl DockTree {
 
     /// Experimental: Dựng lại cây từ dữ liệu đã lưu, với id mới. Kiểm hết mọi bất biến; spec sâu tuỳ ý không làm tràn
     /// ngăn xếp.
+    ///
+    /// Id của nhóm và chia bắt đầu lại từ 0 ở mỗi cây mới, mà widget `Dock` lấy khoá từ id. App thay cả cây (nạp bố
+    /// cục, đặt lại) đúng lúc người dùng đang kéo vạch thì lần kéo có thể chuyển sang một chia khác cùng trục.
     pub fn from_spec(spec: DockSpec) -> Result<Self, DockError> {
         if spec == DockSpec::Empty {
             return Ok(Self::empty());

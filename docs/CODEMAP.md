@@ -260,7 +260,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/components.rs:363`): `new` L365, `label` L385, `button` L390, `panel` L400, `row` L407, `column` L412, `stack` L417, `scroll_view` L433, `with_key` L439, `with_child` L446, `key` L452, `kind` L457, `tag` L462, `children` L467, `width` L478, `height` L485, `fill` L495, `padding` L504, `gap` L512, `align` L519, `justify` L526, `min_size` L533, `max_size` L540, `layout_props` L553, `focusable` L568, `key_capture` L575, `cursor_icon` L583, `interaction_props` L589, `text_role` L634, `color` L641, `surface` L648, `border` L655, `radius` L662, `tone` L669, `wrap` L676, `disabled` L687, `style_props` L719
   - `Canvas` (`src/components/kinds/canvas.rs:155`): `new` L158, `on_event` L173, `focusable` L184, `key_capture` L193, `ime_cursor_area` L201, `cursor` L209, `paint_key` L218
   - `DockTab` (`src/components/kinds/dock.rs:24`): `new` L27, `status` L37, `closable` L44
-  - `Dock` (`src/components/kinds/dock.rs:111`): `new` L115, `min_group` L216, `empty` L223
+  - `Dock` (`src/components/kinds/dock.rs:111`): `new` L118, `min_group` L219, `empty` L226
   - `ListItem` (`src/components/kinds/list.rs:38`): `new` L40, `secondary` L55, `leading` L62, `trailing` L69, `selected` L76, `on_activate` L83
   - `ListHeader` (`src/components/kinds/list.rs:103`): `new` L106, `collapsed` L117, `on_toggle` L124
   - `ListEntry` (`src/components/kinds/list.rs:148`): `key` L150
@@ -385,7 +385,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Phương thức (`impl Type`):
   - `GroupId` (`src/dock_model.rs:28`): `number` L30
   - `SplitId` (`src/dock_model.rs:39`): `number` L41
-  - `DockTree` (`src/dock_model.rs:205`): `new` L208, `root` L226, `group` L230, `split` L234, `group_of` L240, `insert` L248, `apply` L259, `to_spec` L292, `from_spec` L332
+  - `DockTree` (`src/dock_model.rs:205`): `new` L208, `root` L226, `group` L230, `split` L234, `group_of` L240, `insert` L248, `apply` L259, `to_spec` L292, `from_spec` L335
 - `impl Trait for Type`:
   - `fmt::Display for DockError` (`src/dock_model.rs:129`): `fmt`
   - `std::error::Error for DockError` (`src/dock_model.rs:145`): (không có `fn`)

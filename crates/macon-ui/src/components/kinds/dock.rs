@@ -112,6 +112,9 @@ impl<Msg> Dock<Msg> {
     /// Experimental: Dock theo bố cục `tree`. `tab` được gọi cho **mọi** bảng, `content` chỉ cho bảng **đang chọn** của mỗi
     /// nhóm; cả hai chạy ngay ở đây, theo thứ tự cây. `on_action` biến lệnh của người dùng thành thông điệp: app gọi
     /// [`DockTree::apply`] với lệnh đó, hoặc bỏ qua để từ chối.
+    ///
+    /// `on_action` cũng được gọi **lúc dựng**, cho mỗi tab một lần (`Activate`), thêm một lần (`Close`) nếu tab đóng được,
+    /// để tạo sẵn thông điệp; nên nó phải là hàm thuần.
     pub fn new(
         tree: &DockTree,
         mut tab: impl FnMut(&Key) -> DockTab,
