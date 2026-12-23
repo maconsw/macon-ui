@@ -198,7 +198,8 @@ impl UiCx<'_> {
     /// có trong cây của khung hiện tại, focus được và nằm trong phạm vi focus; khi đó `WidgetState::focused`
     /// và [`UiRuntime::focused`] đổi ngay.
     ///
-    /// Widget đã cuộn khỏi vùng nhìn của `ScrollView` vẫn focus được và được cuộn vào tầm nhìn.
+    /// Widget đã cuộn khỏi vùng nhìn của `ScrollView` vẫn focus được và được cuộn vào tầm nhìn, kể cả khi nó đang giữ focus
+    /// sẵn (`focus_next` và `focus_prev` cũng vậy).
     ///
     /// Nếu `id` **có** trong cây hiện tại nhưng không focus được (vô hiệu, `focusable(false)`, không có vùng thấy
     /// được mà cuộn cũng không hiện ra, hay nằm ngoài phạm vi focus) thì lời gọi bị **từ chối ngay**: trả `false`, focus không đổi, KHÔNG
@@ -216,7 +217,7 @@ impl UiCx<'_> {
     pub fn focus(&mut self, id: &WidgetId) -> bool {
         if self.focus.contains(id) {
             self.pending_focus.cancel();
-            dispatch::apply_focus_visible(self.runtime, self.host, Some(id.clone()));
+            dispatch::apply_focus_visible(self.focus, self.runtime, self.host, Some(id.clone()));
             true
         } else if self.runtime.contains(id) {
             // Runtime và chỉ mục focus được chốt cùng một khung: có trong runtime mà không có trong chỉ mục
@@ -248,7 +249,7 @@ impl UiCx<'_> {
         self.pending_focus.cancel();
         let next = self.focus.step(self.runtime.focused(), backwards).cloned();
         if next.is_some() {
-            dispatch::apply_focus_visible(self.runtime, self.host, next);
+            dispatch::apply_focus_visible(self.focus, self.runtime, self.host, next);
         }
     }
 
@@ -1392,7 +1393,17 @@ where
     ///
     /// Nhấn (hay kéo chọn) chuột trong ô đang soạn: chữ dở được chốt trước (như khi nhấp chỗ khác), rồi chuột mới đặt con
     /// trỏ.
+    ///
+    /// Chữ, preedit hay phím vừa đổi state của ô đang focus mà ô đã cuộn khuất thì ô được cuộn về (ui#95), như focus bằng
+    /// phím. Xin trước khi chạy thông điệp: `scroll_into_view` của app trong `on_change` tới sau nên thắng.
     fn respond_text(&mut self, id: &WidgetId, event: TextEvent, host: &mut dyn UiHost) {
+        let typed = match event {
+            TextEvent::Key { .. }
+            | TextEvent::Commit(_)
+            | TextEvent::Preedit(_)
+            | TextEvent::CutAccepted => true,
+            TextEvent::ImeEnded | TextEvent::Press { .. } | TextEvent::Drag { .. } => false,
+        };
         let places_caret = match event {
             TextEvent::Press { .. } => true,
             TextEvent::Drag { .. } => self.input.text_drag.as_ref() == Some(id),
@@ -1429,6 +1440,11 @@ where
         };
         if response.repaint {
             host.request_redraw();
+            // Chữ chốt vào ô vừa mất focus (`commit_interrupted`) không kéo ô đó về.
+            if typed && self.runtime.focused() == Some(id) && self.index.focus.is_hidden(id) {
+                self.runtime
+                    .scroll_intent(ScrollIntent::KeyboardFocus(id.clone()));
+            }
         }
         if response.edited {
             self.caret_reset = true;
