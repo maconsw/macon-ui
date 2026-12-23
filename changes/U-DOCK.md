@@ -31,16 +31,17 @@ không cấp lại).
 
 ## D1: widget `Dock` (vẽ, layout, kéo vạch, bàn phím)
 
-### API (chờ chủ dự án duyệt)
+### API (Experimental; đã quyết khi review #89, thay chủ dự án theo lời dặn ngày 2026-12-23)
 
 | Nơi | Thêm |
 |---|---|
 | `widgets::dock` | `Dock` (`new`, `min_group`, `empty`), `DockTab` (`new`, `status`, `closable`), `DockParts` (đục), `dock_tabs_key`, `dock_panel_key` |
-| `widgets::dock`, từ D0 | `DockTree` (`new`, `insert`, `apply`, `group_of`, `to_spec`, `from_spec`), `DockAction`, `DockTarget`, `DockSide`, `DockAxis`, `DockSpec`, `DockError` (`Display`, `Error`), `GroupId`, `SplitId` |
+| `widgets::dock`, từ D0 | `DockTree` (`new`, `insert`, `apply`, `group_of`, `to_spec`, `from_spec`), `DockAction`, `DockTarget`, `DockSide`, `SplitAxis` (của `widgets::split`, re-export), `DockSpec`, `DockError` (`Display`, `Error`), `GroupId`, `SplitId` |
 | `components::Element` | `dock` |
 | `components::ElementKind` | biến thể `Dock` (tag `dock`) |
 
-`DockAction`, `DockTarget` và `DockError` là `#[non_exhaustive]`.
+`DockAction`, `DockTarget` và `DockError` là `#[non_exhaustive]`. `DockSpec::Split::axis` là `SplitAxis`: định nghĩa ở
+`layout_types` (module lá), đường dẫn công khai `widgets::split::SplitAxis` giữ nguyên.
 
 ### Khác với kế hoạch
 
@@ -75,6 +76,4 @@ nhập", nhưng macon-ui chưa có hoàn tác (xem U-MULTILINE-EDITOR).
 - Hình con trỏ đổi cỡ: chờ engine, như `SplitPane`.
 - `DockSpec` đệ quy (`Box`): `clone`, `==`, `Debug`, `drop` sinh tự động đệ quy theo độ sâu; chỉ `from_spec` chịu được
   spec sâu tuỳ ý. Nay đã công khai mà chưa viết tay các phần này; cây hợp lệ sâu tối đa 32 tầng nên `to_spec` không chạm tới.
-- `DockAxis { Horizontal, Vertical }` và `SplitAxis { Row, Column }` là hai tên cho cùng một điều (`Horizontal` = `Row`): cần
-  chốt trước khi API ổn định.
 - Chưa chạy ví dụ `dock` trên cửa sổ thật. Bộ test chỉ chạy trên home1 (Linux); CI (các OS khác) chưa chạy.

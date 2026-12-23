@@ -4,7 +4,7 @@ use crate::callback::Callback;
 use crate::components::Element;
 use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::tabs::{StatusBadge, Tab, TabBar};
-use crate::dock_model::{DockAction, DockAxis, DockNode, DockTree, GroupId, SplitId};
+use crate::dock_model::{DockAction, DockNode, DockTree, GroupId, SplitId};
 use crate::engine::geometry::Size;
 use crate::id::Key;
 
@@ -112,6 +112,9 @@ impl<Msg> Dock<Msg> {
     /// Experimental: Dock theo bố cục `tree`. `tab` được gọi cho **mọi** bảng, `content` chỉ cho bảng **đang chọn** của mỗi
     /// nhóm; cả hai chạy ngay ở đây, theo thứ tự cây. `on_action` biến lệnh của người dùng thành thông điệp: app gọi
     /// [`DockTree::apply`] với lệnh đó, hoặc bỏ qua để từ chối.
+    ///
+    /// `on_action` cũng được gọi **lúc dựng**, cho mỗi tab một lần (`Activate`), thêm một lần (`Close`) nếu tab đóng được,
+    /// để tạo sẵn thông điệp; nên nó phải là hàm thuần.
     pub fn new(
         tree: &DockTree,
         mut tab: impl FnMut(&Key) -> DockTab,
@@ -185,10 +188,7 @@ impl<Msg> Dock<Msg> {
                     // `first`, `second`, `child` được điền khi các bước dưới đây chạy.
                     cells.push(DockCell::Split {
                         id,
-                        axis: match split.axis {
-                            DockAxis::Horizontal => SplitAxis::Row,
-                            DockAxis::Vertical => SplitAxis::Column,
-                        },
+                        axis: split.axis,
                         ratio: split.ratio,
                         first: cell,
                         second: cell,

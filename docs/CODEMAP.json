@@ -1825,7 +1825,7 @@
           "methods": [
             {
               "class": "production",
-              "line": 115,
+              "line": 118,
               "name": "new",
               "vis": "pub"
             },
@@ -2023,23 +2023,23 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 61,
+          "line": 52,
           "methods": [
             {
               "class": "production",
-              "line": 64,
+              "line": 55,
               "name": "fixed",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 70,
+              "line": 61,
               "name": "fill",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 86,
+              "line": 77,
               "name": "min",
               "vis": "pub"
             }
@@ -2051,23 +2051,23 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 101,
+          "line": 92,
           "methods": [
             {
               "class": "production",
-              "line": 104,
+              "line": 95,
               "name": "row",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 113,
+              "line": 104,
               "name": "column",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 132,
+              "line": 123,
               "name": "live",
               "vis": "pub"
             }
@@ -3464,7 +3464,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 188,
+          "line": 180,
           "name": "DockGroup",
           "path": "src/dock_model.rs",
           "vis": "pub(crate)"
@@ -3472,7 +3472,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 194,
+          "line": 186,
           "name": "DockSplit",
           "path": "src/dock_model.rs",
           "vis": "pub(crate)"
@@ -3480,7 +3480,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 205,
+          "line": 197,
           "name": "DockTree",
           "path": "src/dock_model.rs",
           "vis": "pub"
@@ -3488,7 +3488,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 25,
+          "line": 26,
           "name": "GroupId",
           "path": "src/dock_model.rs",
           "vis": "pub"
@@ -3496,7 +3496,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 36,
+          "line": 37,
           "name": "SplitId",
           "path": "src/dock_model.rs",
           "vis": "pub"
@@ -3504,7 +3504,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 92,
+          "line": 84,
           "name": "DockAction",
           "path": "src/dock_model.rs",
           "vis": "pub"
@@ -3512,15 +3512,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 47,
-          "name": "DockAxis",
-          "path": "src/dock_model.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
-          "kind": "enum",
-          "line": 116,
+          "line": 108,
           "name": "DockError",
           "path": "src/dock_model.rs",
           "vis": "pub"
@@ -3528,7 +3520,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 182,
+          "line": 174,
           "name": "DockNode",
           "path": "src/dock_model.rs",
           "vis": "pub(crate)"
@@ -3536,7 +3528,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 56,
+          "line": 48,
           "name": "DockSide",
           "path": "src/dock_model.rs",
           "vis": "pub"
@@ -3544,7 +3536,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 158,
+          "line": 150,
           "name": "DockSpec",
           "path": "src/dock_model.rs",
           "vis": "pub"
@@ -3552,7 +3544,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 70,
+          "line": 62,
           "name": "DockTarget",
           "path": "src/dock_model.rs",
           "vis": "pub"
@@ -3560,7 +3552,7 @@
         {
           "class": "production",
           "kind": "const",
-          "line": 17,
+          "line": 18,
           "name": "MAX_DEPTH",
           "path": "src/dock_model.rs",
           "vis": "pub(crate)"
@@ -3568,7 +3560,7 @@
         {
           "class": "production",
           "kind": "const",
-          "line": 19,
+          "line": 20,
           "name": "MAX_RATIO",
           "path": "src/dock_model.rs",
           "vis": "pub(crate)"
@@ -3576,14 +3568,15 @@
         {
           "class": "production",
           "kind": "const",
-          "line": 18,
+          "line": 19,
           "name": "MIN_RATIO",
           "path": "src/dock_model.rs",
           "vis": "pub(crate)"
         }
       ],
       "depends_on": [
-        "id"
+        "id",
+        "layout_types"
       ],
       "doc": "Mô hình thuần của dock (U-DOCK bước D0): cây khung chia mà mỗi lá là một nhóm tab, sửa bằng lệnh.",
       "files": [
@@ -3613,11 +3606,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 27,
+          "line": 28,
           "methods": [
             {
               "class": "production",
-              "line": 29,
+              "line": 30,
               "name": "number",
               "vis": "pub(crate)"
             }
@@ -3629,11 +3622,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 38,
+          "line": 39,
           "methods": [
             {
               "class": "production",
-              "line": 40,
+              "line": 41,
               "name": "number",
               "vis": "pub(crate)"
             }
@@ -3645,59 +3638,59 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 213,
+          "line": 205,
           "methods": [
             {
               "class": "production",
-              "line": 216,
+              "line": 208,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 234,
+              "line": 226,
               "name": "root",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 238,
+              "line": 230,
               "name": "group",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 242,
+              "line": 234,
               "name": "split",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 248,
+              "line": 240,
               "name": "group_of",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 256,
+              "line": 248,
               "name": "insert",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 267,
+              "line": 259,
               "name": "apply",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 300,
+              "line": 292,
               "name": "to_spec",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 340,
+              "line": 335,
               "name": "from_spec",
               "vis": "pub"
             }
@@ -3709,11 +3702,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 137,
+          "line": 129,
           "methods": [
             {
               "class": "production",
-              "line": 138,
+              "line": 130,
               "name": "fmt",
               "vis": ""
             }
@@ -3725,7 +3718,7 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 153,
+          "line": 145,
           "methods": [],
           "path": "src/dock_model.rs",
           "trait": "std::error::Error",
@@ -4503,7 +4496,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 244,
+          "line": 246,
           "name": "Invalidation",
           "path": "src/invalidation.rs",
           "vis": "pub"
@@ -4511,7 +4504,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 335,
+          "line": 337,
           "name": "InvalidationCounts",
           "path": "src/invalidation.rs",
           "vis": "pub"
@@ -4536,29 +4529,29 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 246,
+          "line": 248,
           "methods": [
             {
               "class": "production",
-              "line": 261,
+              "line": 263,
               "name": "union",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 267,
+              "line": 269,
               "name": "contains",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 273,
+              "line": 275,
               "name": "intersects",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 279,
+              "line": 281,
               "name": "is_empty",
               "vis": "pub"
             }
@@ -4570,11 +4563,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 284,
+          "line": 286,
           "methods": [
             {
               "class": "production",
-              "line": 287,
+              "line": 289,
               "name": "bitor",
               "vis": ""
             }
@@ -4586,11 +4579,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 292,
+          "line": 294,
           "methods": [
             {
               "class": "production",
-              "line": 293,
+              "line": 295,
               "name": "bitor_assign",
               "vis": ""
             }
@@ -4602,11 +4595,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 298,
+          "line": 300,
           "methods": [
             {
               "class": "production",
-              "line": 300,
+              "line": 302,
               "name": "fmt",
               "vis": ""
             }
@@ -4859,7 +4852,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 185,
+          "line": 197,
           "name": "ColumnSpan",
           "path": "src/layout_types.rs",
           "vis": "pub(crate)"
@@ -4867,7 +4860,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 28,
+          "line": 40,
           "name": "Insets",
           "path": "src/layout_types.rs",
           "vis": "pub"
@@ -4875,7 +4868,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 109,
+          "line": 121,
           "name": "LayoutProps",
           "path": "src/layout_types.rs",
           "vis": "pub"
@@ -4883,7 +4876,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 77,
+          "line": 89,
           "name": "Align",
           "path": "src/layout_types.rs",
           "vis": "pub"
@@ -4891,7 +4884,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 92,
+          "line": 104,
           "name": "Justify",
           "path": "src/layout_types.rs",
           "vis": "pub"
@@ -4899,15 +4892,23 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 16,
+          "line": 17,
           "name": "Length",
           "path": "src/layout_types.rs",
           "vis": "pub"
         },
         {
           "class": "production",
+          "kind": "enum",
+          "line": 30,
+          "name": "SplitAxis",
+          "path": "src/layout_types.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
           "kind": "fn",
-          "line": 167,
+          "line": 179,
           "name": "intersect",
           "path": "src/layout_types.rs",
           "vis": "pub(crate)"
@@ -4915,7 +4916,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 151,
+          "line": 163,
           "name": "sane",
           "path": "src/layout_types.rs",
           "vis": "pub(crate)"
@@ -4923,19 +4924,19 @@
         {
           "class": "production",
           "kind": "const",
-          "line": 147,
+          "line": 159,
           "name": "MAX_DIMENSION",
           "path": "src/layout_types.rs",
           "vis": "pub"
         }
       ],
       "depends_on": [],
-      "doc": "Kiểu thuộc tính layout ([`Length`], [`Insets`], [`Align`], [`Justify`], [`LayoutProps`]), trần kích thước [`MAX_DIMENSION`] và phép giao hình chữ nhật [`intersect`]: module lá, mọi tầng dùng được.",
+      "doc": "Kiểu thuộc tính layout ([`Length`], [`Insets`], [`Align`], [`Justify`], [`LayoutProps`]), trần kích thước [`MAX_DIMENSION`], trục chia [`SplitAxis`] và phép giao hình chữ nhật [`intersect`]: module lá, mọi tầng dùng được.",
       "files": [
         {
           "class": "production",
           "declared": true,
-          "doc": "Kiểu thuộc tính layout ([`Length`], [`Insets`], [`Align`], [`Justify`], [`LayoutProps`]), trần kích thước [`MAX_DIMENSION`] và phép giao hình chữ nhật [`intersect`]: module lá, mọi tầng dùng được.",
+          "doc": "Kiểu thuộc tính layout ([`Length`], [`Insets`], [`Align`], [`Justify`], [`LayoutProps`]), trần kích thước [`MAX_DIMENSION`], trục chia [`SplitAxis`] và phép giao hình chữ nhật [`intersect`]: module lá, mọi tầng dùng được.",
           "path": "src/layout_types.rs",
           "tests": 0
         }
@@ -4944,35 +4945,35 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 39,
+          "line": 51,
           "methods": [
             {
               "class": "production",
-              "line": 44,
+              "line": 56,
               "name": "all",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 49,
+              "line": 61,
               "name": "symmetric",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 54,
+              "line": 66,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 64,
+              "line": 76,
               "name": "horizontal",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 69,
+              "line": 81,
               "name": "vertical",
               "vis": "pub(crate)"
             }
@@ -4984,11 +4985,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 128,
+          "line": 140,
           "methods": [
             {
               "class": "production",
-              "line": 129,
+              "line": 141,
               "name": "default",
               "vis": ""
             }
@@ -5008,6 +5009,7 @@
       "used_by": [
         "components",
         "dispatch",
+        "dock_model",
         "icons",
         "invalidation",
         "layouts",
@@ -6280,7 +6282,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 290,
+          "line": 291,
           "name": "KeyPress",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -6288,7 +6290,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 379,
+          "line": 380,
           "name": "ReconcileReport",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -6296,7 +6298,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 73,
+          "line": 74,
           "name": "ResolvedWidget",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -6304,7 +6306,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 450,
+          "line": 451,
           "name": "UiRuntime",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -6312,7 +6314,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 280,
+          "line": 281,
           "name": "EventFlow",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -6320,7 +6322,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 49,
+          "line": 50,
           "name": "ReconcileError",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -6328,7 +6330,7 @@
         {
           "class": "production",
           "kind": "trait",
-          "line": 319,
+          "line": 320,
           "name": "Ui",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -6336,7 +6338,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 87,
+          "line": 88,
           "name": "resolve_ids",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -6344,7 +6346,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 39,
+          "line": 40,
           "name": "WidgetState",
           "path": "src/runtime.rs",
           "vis": "pub"
@@ -6369,7 +6371,7 @@
           "declared": true,
           "doc": "Lõi runtime của UI (experimental).",
           "path": "src/runtime.rs",
-          "tests": 39
+          "tests": 40
         },
         {
           "class": "production",
@@ -6383,11 +6385,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 299,
+          "line": 300,
           "methods": [
             {
               "class": "production",
-              "line": 301,
+              "line": 302,
               "name": "new",
               "vis": "pub"
             }
@@ -6399,77 +6401,77 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 519,
+          "line": 520,
           "methods": [
             {
               "class": "production",
-              "line": 521,
+              "line": 522,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 532,
+              "line": 533,
               "name": "reconcile",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1036,
+              "line": 1051,
               "name": "len",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1041,
+              "line": 1056,
               "name": "is_empty",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1046,
+              "line": 1061,
               "name": "contains",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1051,
+              "line": 1066,
               "name": "state",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1056,
+              "line": 1071,
               "name": "state_mut",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1061,
+              "line": 1076,
               "name": "capture",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1066,
+              "line": 1081,
               "name": "capture_mut",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1114,
+              "line": 1129,
               "name": "focused",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1119,
+              "line": 1134,
               "name": "hovered",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1167,
+              "line": 1182,
               "name": "scroll_offset",
               "vis": "pub"
             }
@@ -6481,11 +6483,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 59,
+          "line": 60,
           "methods": [
             {
               "class": "production",
-              "line": 60,
+              "line": 61,
               "name": "fmt",
               "vis": ""
             }
@@ -6497,7 +6499,7 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 69,
+          "line": 70,
           "methods": [],
           "path": "src/runtime.rs",
           "trait": "std::error::Error",
@@ -6506,11 +6508,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 203,
+          "line": 204,
           "methods": [
             {
               "class": "production",
-              "line": 206,
+              "line": 207,
               "name": "next",
               "vis": ""
             }
@@ -6817,7 +6819,7 @@
             "tests": 2
           }
         ],
-        "unit": 39
+        "unit": 40
       },
       "used_by": [
         "app",
@@ -9736,11 +9738,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 64,
+          "line": 65,
           "methods": [
             {
               "class": "production",
-              "line": 68,
+              "line": 69,
               "name": "dock",
               "vis": "pub"
             }
@@ -10984,30 +10986,30 @@
           "type": "Doc"
         }
       ],
-      "line": 319,
+      "line": 320,
       "methods": [
         {
-          "line": 324,
+          "line": 325,
           "name": "update"
         },
         {
-          "line": 327,
+          "line": 328,
           "name": "view"
         },
         {
-          "line": 330,
+          "line": 331,
           "name": "theme"
         },
         {
-          "line": 335,
+          "line": 336,
           "name": "on_message"
         },
         {
-          "line": 351,
+          "line": 352,
           "name": "on_key"
         },
         {
-          "line": 370,
+          "line": 371,
           "name": "on_platform_event"
         }
       ],
@@ -11131,7 +11133,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 517,
+  "src_tests": 518,
   "unmatched_integration_tests": [],
   "widgets": [
     {
@@ -11296,14 +11298,6 @@
           "class": "production",
           "kind": "use",
           "line": 61,
-          "name": "DockAxis",
-          "path": "src/widgets/dock.rs",
-          "vis": "pub"
-        },
-        {
-          "class": "production",
-          "kind": "use",
-          "line": 61,
           "name": "DockError",
           "path": "src/widgets/dock.rs",
           "vis": "pub"
@@ -11367,6 +11361,14 @@
         {
           "class": "production",
           "kind": "use",
+          "line": 63,
+          "name": "SplitAxis",
+          "path": "src/widgets/dock.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
           "line": 61,
           "name": "SplitId",
           "path": "src/widgets/dock.rs",
@@ -11403,11 +11405,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 64,
+          "line": 65,
           "methods": [
             {
               "class": "production",
-              "line": 68,
+              "line": 69,
               "name": "dock",
               "vis": "pub"
             }

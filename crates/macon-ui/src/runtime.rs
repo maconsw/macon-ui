@@ -23,6 +23,7 @@
 //! yêu cầu CHƯA áp dụng tối ưu "bỏ qua `draw` nếu `DisplayList` giống khung trước" ở Beta.
 
 use crate::components::Element;
+use crate::components::kinds::split::SPLITTER_TAG;
 use crate::components::kinds::virtual_list::RowGrid;
 use crate::engine::input::{Key as InputKey, Modifiers};
 use crate::engine::platform::PlatformEvent;
@@ -793,6 +794,8 @@ impl UiRuntime {
                 continue;
             };
             let mut bits = env;
+            // Vạch của `dock` đổi tỉ lệ giữ tạm (chỉ vạch của `dock` giữ nó; `split_pane` giữ ở chính nó).
+            let mut held_ratio = false;
             let painted = n.painted.as_deref().unwrap_or(&self.blank);
             debug_assert!(
                 n.touched || n.state == *painted,
@@ -802,6 +805,8 @@ impl UiRuntime {
             if n.touched {
                 if n.state != *painted {
                     bits |= classify_state(painted, &n.state);
+                    held_ratio =
+                        n.tag == SPLITTER_TAG && n.state.split_sizes != painted.split_sizes;
                     if !n.queued {
                         n.queued = true;
                         self.unpainted.push(node);
@@ -817,6 +822,16 @@ impl UiRuntime {
             }
             n.mark(frame, bits);
             counts.add(n.bits);
+            // Chỗ của các ô do node `dock` tính. Cha đứng trước con trong `order` nên đã được đánh dấu và đếm.
+            if held_ratio
+                && let Some(parent) = n.id.parent()
+                && let Some(&parent) = self.index.get(&parent)
+                && let Some(p) = self.nodes.get_mut(parent)
+                && !p.bits.contains(Invalidation::LAYOUT)
+            {
+                p.mark(frame, Invalidation::LAYOUT);
+                counts.layout += 1;
+            }
         }
         counts
     }
@@ -1949,6 +1964,53 @@ mod runtime_tests {
             assert_ne!(seal(&mut rt), Invalidation::NONE, "{name}: ghi");
             assert_eq!(seal(&mut rt), Invalidation::NONE, "{name}: mốc đã chép");
         }
+    }
+
+    /// Tỉ lệ tạm của dock nằm ở state của vạch, còn chỗ của các ô do node `dock` tính: ghi hay bỏ tỉ lệ đó đánh dấu
+    /// `LAYOUT` cho cả `dock` (quy tắc 4 của `invalidation`), và bộ đếm tính mỗi nút một lần.
+    #[test]
+    fn a_held_dock_ratio_marks_layout_on_the_dock() {
+        use crate::widgets::dock::{Dock, DockSide, DockTab, DockTarget, DockTree};
+        const LAYOUT: Invalidation = Invalidation::LAYOUT;
+        let mut tree = DockTree::new([Key::new("a")]).expect("cây");
+        let group = tree.group_of(&Key::new("a")).expect("nhóm");
+        tree.insert(
+            Key::new("b"),
+            DockTarget::Beside {
+                group,
+                side: DockSide::Right,
+            },
+        )
+        .expect("chia");
+        let dock = Dock::new(&tree, |_| DockTab::new("x"), |_| El::label("x"), |_| ());
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&El::dock(dock)).unwrap();
+        let root = WidgetId::root();
+        // Thứ tự cây: thanh tab, nội dung, vạch, thanh tab, nội dung.
+        let splitter = rt
+            .order
+            .iter()
+            .filter_map(|&n| rt.nodes.get(n))
+            .find(|n| n.tag == SPLITTER_TAG)
+            .map(|n| n.id.clone())
+            .expect("vạch");
+        rt.seal_frame_bits(FRESH, true);
+        rt.commit_painted();
+        for sizes in [Some([0.25].into()), Some([0.75].into()), None] {
+            assert!(rt.set_split_sizes(&splitter, sizes));
+            rt.begin_frame_bits();
+            let counts = rt.seal_frame_bits(Invalidation::NONE, false);
+            assert_eq!(bits_of(&rt, &splitter), LAYOUT);
+            assert_eq!(bits_of(&rt, &root), LAYOUT);
+            assert_eq!(counts.layout, 2);
+            rt.commit_painted();
+        }
+        rt.begin_frame_bits();
+        let counts = rt.seal_frame_bits(Invalidation::NONE, false);
+        assert_eq!(
+            (bits_of(&rt, &root), counts.layout),
+            (Invalidation::NONE, 0)
+        );
     }
 
     /// Quy tắc `NaN` của `invalidation` ("`NaN` không bằng chính nó nên luôn cho bit") đúng ở mọi khung, không chỉ ở khung

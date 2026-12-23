@@ -4,6 +4,7 @@
 use crate::callback::Callback;
 use crate::components::Element;
 use crate::id::Key;
+pub use crate::layout_types::SplitAxis;
 
 /// Tên loại của vùng chứa (`ElementKind::tag`).
 pub(crate) const SPLIT_TAG: &str = "split_pane";
@@ -11,16 +12,6 @@ pub(crate) const SPLIT_TAG: &str = "split_pane";
 pub(crate) const SPLITTER_TAG: &str = "splitter";
 /// Cỡ tối thiểu mặc định của một ô (dp).
 pub(crate) const DEFAULT_MIN: f32 = 48.0;
-
-/// Experimental: Trục mà các ô của [`SplitPane`] xếp theo.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum SplitAxis {
-    /// Experimental: Ô xếp ngang (các cột); vạch dọc, kéo trái phải.
-    Row,
-    /// Experimental: Ô xếp dọc (các hàng); vạch ngang, kéo lên xuống.
-    Column,
-}
 
 /// Cỡ khai của một ô dọc trục.
 #[derive(Debug, Clone, Copy, PartialEq)]
