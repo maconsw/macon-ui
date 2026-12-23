@@ -1013,7 +1013,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 58
+            "tests": 59
           },
           {
             "file": "tests/text_generation_observe.rs",
@@ -2828,7 +2828,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 58
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -4561,7 +4561,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 58
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -5697,7 +5697,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 58
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -6942,7 +6942,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 58
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -8441,7 +8441,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 58
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -9190,7 +9190,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 58
+            "tests": 59
           },
           {
             "file": "tests/text_input.rs",
@@ -10833,7 +10833,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 58
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -12298,7 +12298,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 58
+            "tests": 59
           },
           {
             "file": "tests/text_input.rs",
@@ -12991,7 +12991,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "name",
-            "tests": 58
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -13206,7 +13206,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 58
+            "tests": 59
           }
         ],
         "unit": 30

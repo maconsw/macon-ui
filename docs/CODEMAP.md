@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 79 tệp nguồn, 16 widget, 8 seam (trait), 524 `#[test]` trong `src/`, 60 tệp test tích hợp (1259 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 79 tệp nguồn, 16 widget, 8 seam (trait), 524 `#[test]` trong `src/`, 60 tệp test tích hợp (1260 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -196,7 +196,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `skel.rs` (theo import; 37 test)
   - `split_input.rs` (theo import; 37 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 58 test)
+  - `text_area.rs` (theo import; 59 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 54 test)
   - `text_input_model.rs` (theo import; 2 test)
@@ -347,7 +347,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 20 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 58 test)
+  - `text_area.rs` (theo import; 59 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 54 test)
@@ -505,7 +505,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 20 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 58 test)
+  - `text_area.rs` (theo import; 59 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_input.rs` (theo import; 54 test)
   - `text_input_model.rs` (theo import; 2 test)
@@ -649,7 +649,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split_table.rs` (theo import; 1 test)
   - `table_columns.rs` (theo import; 20 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 58 test)
+  - `text_area.rs` (theo import; 59 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 54 test)
@@ -816,7 +816,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 20 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 58 test)
+  - `text_area.rs` (theo import; 59 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 54 test)
@@ -963,7 +963,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 20 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 58 test)
+  - `text_area.rs` (theo import; 59 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 54 test)
@@ -1045,7 +1045,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split_input.rs` (theo import; 37 test)
   - `table_columns.rs` (theo import; 20 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 58 test)
+  - `text_area.rs` (theo import; 59 test)
   - `text_input.rs` (theo import; 54 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
@@ -1175,7 +1175,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 20 test)
   - `tabs.rs` (theo import; 57 test)
-  - `text_area.rs` (theo import; 58 test)
+  - `text_area.rs` (theo import; 59 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 54 test)
@@ -1319,7 +1319,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ime_focus.rs` (theo import; 12 test)
   - `list.rs` (theo import; 53 test)
   - `split_input.rs` (theo import; 37 test)
-  - `text_area.rs` (theo import; 58 test)
+  - `text_area.rs` (theo import; 59 test)
   - `text_input.rs` (theo import; 54 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `virtual_list.rs` (theo import; 55 test)
@@ -1417,7 +1417,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/widgets/text_area.rs:101`): `text_area` L105
 - Test đơn vị trong module (`#[test]`): 11
 - Test tích hợp (`tests/`):
-  - `text_area.rs` (theo tên; 58 test)
+  - `text_area.rs` (theo tên; 59 test)
   - `text_area_model.rs` (theo tên; 1 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `clipboard.rs` (theo import; 46 test)
@@ -1453,7 +1453,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ime_focus.rs` (theo import; 12 test)
   - `list_text_clip.rs` (theo import; 16 test)
   - `split_input.rs` (theo import; 37 test)
-  - `text_area.rs` (theo import; 58 test)
+  - `text_area.rs` (theo import; 59 test)
 
 ## widgets::virtual_list
 
