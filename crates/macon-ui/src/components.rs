@@ -132,6 +132,8 @@ pub enum ElementKind<Msg> {
     Stack,
     /// Vùng cuộn dọc chứa con.
     ScrollView,
+    /// Experimental: Vùng cuộn ngang chứa con (ui#96); dựng bằng [`Element::scroll_row`].
+    ScrollRow,
     /// Lớp phủ bẫy focus (hộp thoại, bảng lệnh); dựng bằng [`Element::modal`], có đúng một con là nội dung.
     Modal {
         /// Thông điệp phát ra khi người dùng bấm lên scrim hoặc nhấn Esc (`None`: không có gì để phát, nhưng
@@ -193,6 +195,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Column => "column",
             Self::Stack => "stack",
             Self::ScrollView => "scroll_view",
+            Self::ScrollRow => "scroll_row",
             Self::Modal { .. } => "modal",
             Self::Canvas { .. } => "canvas",
             Self::TabBar(_) => "tab_bar",
@@ -442,6 +445,30 @@ impl<Msg> Element<Msg> {
         Self::container(ElementKind::ScrollView, children)
     }
 
+    /// Experimental: Vùng cuộn ngang (ui#96): xếp con như [`Element::row`], cắt chúng theo rect của nó và dời chúng sang trái theo
+    /// độ lệch cuộn. Mọi điều nói ở [`Element::scroll_view`] đúng cho nó theo trục ngang: thanh cuộn nằm sát mép dưới, **bề rộng**
+    /// phải bị ràng buộc, và nó không focus được mặc định. Con `Fill` đầy vùng nhìn nhưng không hẹp hơn bề rộng tự nhiên của nó,
+    /// nên một [`Element::table`] đặt trong đây cuộn ngang thay vì co cột khi thiếu chỗ.
+    ///
+    /// Cuộn bằng con lăn ngang, touchpad, hay Shift cùng con lăn dọc; khi focus thì ←/→, PageUp/PageDown, Home/End.
+    ///
+    /// **Hai trục:** đặt một `scroll_view` có bề rộng riêng làm con. Một sự kiện touchpad chéo cuộn cả hai, và thanh cuộn dọc của
+    /// `scroll_view` luôn đứng trong vùng nhìn của `scroll_row`.
+    ///
+    /// ```
+    /// use macon_ui::components::Element;
+    /// use macon_ui::layouts::Length;
+    /// let sheet: Element<()> = Element::label("...").width(Length::Fixed(2000.0));
+    /// let body = Element::scroll_view(vec![sheet])
+    ///     .width(Length::Fixed(2000.0))
+    ///     .height(Length::Fill(1.0));
+    /// let both = Element::scroll_row(vec![body]).fill();
+    /// assert_eq!(both.tag(), "scroll_row");
+    /// ```
+    pub fn scroll_row(children: Vec<Self>) -> Self {
+        Self::container(ElementKind::ScrollRow, children)
+    }
+
     /// Experimental: Đặt khóa tường minh (xem quy tắc ở `crate::runtime`).
     #[must_use]
     pub fn with_key(mut self, key: impl Into<Key>) -> Self {
@@ -630,6 +657,7 @@ impl<Msg> Element<Msg> {
                 | ElementKind::Column
                 | ElementKind::Stack
                 | ElementKind::ScrollView
+                | ElementKind::ScrollRow
                 | ElementKind::ListEntry(_)
                 | ElementKind::SplitPane(_)
                 | ElementKind::Image(_)
@@ -766,6 +794,7 @@ mod tests {
         assert_eq!(Element::<Msg>::column(vec![]).tag(), "column");
         assert_eq!(Element::<Msg>::stack(vec![]).tag(), "stack");
         assert_eq!(Element::<Msg>::scroll_view(vec![]).tag(), "scroll_view");
+        assert_eq!(Element::<Msg>::scroll_row(vec![]).tag(), "scroll_row");
         assert_eq!(
             Element::<Msg>::modal(crate::widgets::modal::Modal::new(Element::label("x"))).tag(),
             "modal"

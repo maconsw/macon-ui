@@ -2,6 +2,7 @@
 //! hàng vẽ ở `crate::widgets::list`.
 
 use crate::callback::Callback;
+use crate::components::Element;
 use crate::components::kinds::split::{DEFAULT_MIN, PaneFact, PaneSize};
 use crate::components::kinds::virtual_list::VirtualList;
 use crate::id::Key;
@@ -126,7 +127,7 @@ impl<Msg> Table<Msg> {
     }
 }
 
-/// Experimental: Nội dung một ô của [`TableRow`]. V1: một dòng chữ.
+/// Experimental: Nội dung một ô của [`TableRow`]: một dòng chữ. Nút, ô đánh dấu... thì dùng [`TableRow::widget`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableCell {
     pub(crate) text: String,
@@ -172,6 +173,10 @@ pub struct TableRow<Msg> {
     pub on_select: Msg,
     /// Thông điệp khi kích hoạt hàng; `None` thì kích hoạt phát `on_select`.
     pub on_activate: Option<Msg>,
+    /// Cột của từng widget ([`Self::widget`]), cũng là cột của từng con của hàng khi đã vào cây.
+    pub(crate) slots: Vec<usize>,
+    /// Các widget, song song với `slots`; rỗng khi hàng đã vào cây (`widgets::list::entry` chuyển chúng thành con của hàng).
+    pub(crate) widgets: Vec<Element<Msg>>,
 }
 
 impl<Msg> TableRow<Msg> {
@@ -187,7 +192,24 @@ impl<Msg> TableRow<Msg> {
             selected: false,
             on_select,
             on_activate: None,
+            slots: Vec::new(),
+            widgets: Vec::new(),
         }
+    }
+
+    /// Experimental: Đặt `widget` (nút, ô đánh dấu...) vào cột `column`, thay widget đã đặt ở cột đó. Widget nằm giữa hàng theo chiều
+    /// dọc, ở mép cột như chữ của ô ([`TableColumn::align_end`]), và bị cắt theo ô. Chữ của ô cùng cột vẫn vẽ bên dưới: để nó
+    /// rỗng. Cột ngoài bảng thì widget không hiện. Xem mục "Widget trong ô" của [`crate::widgets::table`].
+    #[must_use]
+    pub fn widget(mut self, column: usize, widget: Element<Msg>) -> Self {
+        match self.slots.iter().position(|&slot| slot == column) {
+            Some(at) => self.widgets[at] = widget,
+            None => {
+                self.slots.push(column);
+                self.widgets.push(widget);
+            }
+        }
+        self
     }
 
     /// Experimental: Đặt trạng thái chọn.

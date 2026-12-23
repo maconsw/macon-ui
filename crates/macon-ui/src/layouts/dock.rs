@@ -137,7 +137,7 @@ impl<'a> Docked<'a> {
         for (i, cell) in self.cells.iter().enumerate() {
             let (at, len) = places[i];
             match *cell {
-                DockCell::Group { child } => {
+                DockCell::Group { child, .. } => {
                     let tabs = match axis {
                         SplitAxis::Row => None,
                         SplitAxis::Column => Some(self.tabs.min(len)),

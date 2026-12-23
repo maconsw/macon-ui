@@ -115,6 +115,7 @@ fn legacy_paint_into<Msg>(
                 | ElementKind::Column
                 | ElementKind::Stack
                 | ElementKind::Table
+                | ElementKind::ScrollRow
                 | ElementKind::ScrollView => panel::paint_surface(painter, &ctx, 0.0),
                 ElementKind::Image(spec) => image::paint(painter, &ctx, spec),
                 ElementKind::Modal { scrim, .. } => {

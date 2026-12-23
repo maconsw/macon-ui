@@ -52,7 +52,7 @@ impl std::error::Error for PaintError {}
 pub(crate) enum PaintPart {
     /// Lệnh của chính nút, phát khi nút được thăm (nền gốc thuộc thân của nút 0).
     Body,
-    /// Thanh cuộn của `ScrollView`, phát sau mọi hậu duệ.
+    /// Thanh cuộn của `ScrollView`, hoặc hình xem trước của `dock`, phát sau mọi hậu duệ.
     Scrollbar,
     /// Vòng focus của nút đang focus, phát sau cùng.
     Ring,

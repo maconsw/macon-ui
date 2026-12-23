@@ -110,18 +110,18 @@ fn pressing_the_button_counts() {
 
 The crate is `crates/macon-ui`. Everything below is in the code at the current commit; [`docs/CODEMAP.md`](docs/CODEMAP.md) lists every module, public item and test file.
 
-- **Elements** (`components`): `Element<Msg>` is an immutable description of the tree, built with `Element::label`, `button`, `panel`, `row`, `column`, `stack` and `scroll_view`, plus one constructor per widget below. Each element carries layout properties (`width`, `height`, `fill`, `padding`, `gap`, `align`, `justify`, `min_size`, `max_size`), style properties (text role, colour role, surface, border, radius, button tone, wrapping, disabled) and interaction properties (focusable, key capture, cursor icon). Keys (`with_key`) give widgets a stable identity, so their state survives reordering.
+- **Elements** (`components`): `Element<Msg>` is an immutable description of the tree, built with `Element::label`, `button`, `panel`, `row`, `column`, `stack`, `scroll_view` and `scroll_row`, plus one constructor per widget below. Each element carries layout properties (`width`, `height`, `fill`, `padding`, `gap`, `align`, `justify`, `min_size`, `max_size`), style properties (text role, colour role, surface, border, radius, button tone, wrapping, disabled) and interaction properties (focusable, key capture, cursor icon). Keys (`with_key`) give widgets a stable identity, so their state survives reordering.
 - **Widgets** (`widgets`), 16 modules:
   - `button`, `label`, `panel`: painting of buttons, labels and container backgrounds and borders (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`);
   - `checkbox`: `Checkbox`, a box with a one-line label that is unchecked, checked or mixed, toggled by a click or Space; the application keeps the state;
   - `image`: `Image`, a texture the application created, fitted into a box, with a source region, sampling and opacity;
-  - `scroll`: vertical `ScrollView` with a scrollbar and "scroll into view";
+  - `scroll`: vertical `ScrollView` and horizontal `ScrollRow` with a scrollbar and "scroll into view";
   - `list`: `ListView`, a list with groups and an active row, driven by the arrow keys;
   - `virtual_list`: `VirtualList`, the same list for thousands of rows of equal height; it builds only the rows around the viewport;
   - `tabs`: `TabBar`, tabs with status badges;
   - `dock`: `Dock`, nested splits whose cells are groups of tabs; the application keeps the layout (`DockTree`) and applies the actions it receives;
   - `split`: `SplitPane`, columns or rows separated by splitters the user drags or moves with the arrow keys; the application keeps the sizes;
-  - `table`: `Table`, a header with resizable columns over a virtualised list of rows with one line of text per cell;
+  - `table`: `Table`, a header with resizable columns over a virtualised list of rows; a cell holds one line of text or a widget;
   - `modal`: `Modal`, an overlay that traps focus (confirmation dialog, command palette);
   - `canvas`: `Canvas`, an area the application paints itself; the painter runs only when one of its inputs changes, not every frame;
   - `text_input`: `TextInput`, a single-line controlled text field with IME preedit, and copy, cut and paste (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Insert`, `Shift+Insert`, `Shift+Delete`);
@@ -145,10 +145,10 @@ Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples): `hello`, `fo
 ## Known limits
 
 - `ListView` is not virtualised: every row is a node in the tree, so building a frame costs time in proportion to the number of rows. Use `VirtualList` for long lists; all its rows must have the same height.
-- `ScrollView` scrolls vertically only.
+- A scroll area has one axis: `ScrollView` scrolls vertically and `Element::scroll_row` horizontally; nest them for both.
 - `SplitPane`: a splitter is 8 dp thick by default, less than the 24 dp of WCAG 2.5.8; `audit_targets` accepts that as an exception of this project, and an application that needs 2.5.8 raises `Theme::controls.splitter_size` to 24. Splitters show the column or row resize cursor of the engine (experimental), not yet checked in a real window.
-- `Dock`: tabs cannot be dragged yet. The application moves a panel by applying `DockAction::Move`, for example from a shortcut or a button. A panel in a tab that is not selected is not in the tree, so it loses its scroll position and other widget state. Its splitters follow the limits of `SplitPane` above.
-- `Table` has no sorting, horizontal scrolling, right-aligned cells or widgets inside cells. Its header splitters follow the limits of `SplitPane` above; for a way to resize without dragging (WCAG 2.5.7), the application provides a control such as a "default widths" button, as the example `table` does.
+- `Dock`: the user moves tabs by dragging them or with Ctrl+Shift+Left/Right and Alt+Shift+arrow on a focused tab bar, and the application receives `DockAction::Move`. Dragging to the end of an overflowing tab bar does not scroll it, and no key moves a tab to an outer edge of the dock. A panel in a tab that is not selected is not in the tree, so it loses its scroll position and other widget state. Its splitters follow the limits of `SplitPane` above.
+- `Table` does not sort its rows (the application does) and scrolls sideways only inside `Element::scroll_row`. Tab reaches only the cell widgets of the active row. Its header splitters follow the limits of `SplitPane` above; for a way to resize without dragging (WCAG 2.5.7), the application provides a control such as a "default widths" button, as the example `table` does.
 - `Image` draws textures that the application creates and destroys; it does not load files, cache, animate or round corners. An image shown at less than half its size is aliased, because the engine has no mipmaps.
 - The icon set is temporary; whether a glyph icon shows depends on the fonts of the machine.
 - Real windows and real input methods have not been checked by hand (see [Requirements](#requirements)). The clipboard has been tested with `FakeHost` and the engine's headless runtime, not with the clipboard of an operating system.

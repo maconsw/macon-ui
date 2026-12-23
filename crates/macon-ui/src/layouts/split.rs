@@ -68,19 +68,32 @@ impl<'a> Split<'a> {
     /// Cỡ tự nhiên: dọc trục là tổng cỡ khai (không dưới `min`; ô `Fill` góp `min`) cộng các vạch; trục kia là `cross` (lớn
     /// nhất của các ô).
     pub(super) fn natural(&self, cross: Size) -> Size {
-        let panes: f32 = self
-            .panes
+        let along = self.natural_of(self.panes);
+        match self.axis {
+            SplitAxis::Row => Size::new(along, cross.height),
+            SplitAxis::Column => Size::new(cross.width, along),
+        }
+    }
+
+    fn natural_of(&self, panes: &[PaneFact]) -> f32 {
+        let sizes: f32 = panes
             .iter()
             .map(|pane| match pane.size {
                 PaneSize::Fixed(v) => sane(v).max(sane(pane.min)),
                 PaneSize::Fill(_) => sane(pane.min),
             })
             .sum();
-        let along = sane(panes + self.panes.len().saturating_sub(1) as f32 * self.splitter);
-        match self.axis {
-            SplitAxis::Row => Size::new(along, cross.height),
-            SplitAxis::Column => Size::new(cross.width, along),
-        }
+        sane(sizes + panes.len().saturating_sub(1) as f32 * self.splitter)
+    }
+
+    /// Bề rộng tự nhiên tính theo cỡ đang giữ tạm (lúc kéo vạch) thay cho cỡ khai. Dùng trong `scroll_row`, nơi bề rộng tự nhiên là
+    /// sàn của bề rộng đã áp: khung lúc kéo và khung sau khi app trả các cỡ đó về phải ra cùng một bề rộng.
+    pub(super) fn held_width(&self) -> Option<f32> {
+        let held = self
+            .held
+            .as_deref()
+            .filter(|_| self.axis == SplitAxis::Row)?;
+        Some(self.natural_of(held))
     }
 
     /// Chia vùng nội dung dài `len` dọc trục.

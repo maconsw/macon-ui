@@ -16,7 +16,7 @@
 //! Cỡ theo con trỏ tính từ **điểm neo** (cỡ và toạ độ lúc nhấn), không cộng dồn từng lần rê: kéo quá `min` rồi quay lại thì
 //! vạch chỉ rời mép khi con trỏ về tới nó. Điểm neo thuộc **nội dung**: `ScrollView` tổ tiên cuộn khi đang kéo thì đoạn cuộn
 //! được cộng vào ([`scrolled`]), nên vạch vẫn ở dưới con trỏ. Con lăn gọi [`drag_to`] ngay; nguồn cuộn khác (phím, code app)
-//! có hiệu lực ở lần rê hay lần nhả kế.
+//! có hiệu lực ở lần rê hay lần nhả kế. Vạch ra khỏi vùng nhìn của vùng cuộn thì lần kéo vẫn còn (`settle_capture`).
 //!
 //! Vạch của `dock` đi cùng bảng trên, với ba khác biệt ([`Owner::Dock`]): cỡ tạm là **một tỉ lệ** (đúng số sẽ báo cho app, nên
 //! layout lúc kéo và sau khi dựng lại là cùng một phép tính), nằm ở state của **chính vạch** (một `dock` có nhiều chia độc lập),
@@ -227,28 +227,18 @@ pub(super) fn cursor_for(axis: SplitAxis) -> CursorIcon {
     }
 }
 
-fn along(axis: SplitAxis, p: Point) -> f32 {
-    match axis {
-        SplitAxis::Row => p.x,
-        SplitAxis::Column => p.y,
-    }
-}
-
-/// Tổng độ lệch cuộn dọc `axis` của các `ScrollView` chứa `node`. `ScrollView` chỉ cuộn dọc nên trục ngang luôn là 0.
+/// Tổng độ lệch cuộn dọc `axis` của các vùng cuộn chứa `node`.
 fn scrolled<Msg>(
     index: &InputIndex<Msg>,
     runtime: &UiRuntime,
     node: &InputNode<Msg>,
     axis: SplitAxis,
 ) -> f32 {
-    if axis == SplitAxis::Row {
-        return 0.0;
-    }
     let parent = |node: &&InputNode<Msg>| node.parent.map(|at| &index.nodes[at]);
     std::iter::successors(Some(node), parent)
         .filter_map(|node| {
-            let max = node.scroll?.max_offset;
-            Some(stored_offset(runtime, &node.id).clamp(0.0, max))
+            let scroll = node.scroll.filter(|scroll| scroll.axis == axis)?;
+            Some(stored_offset(runtime, &node.id).clamp(0.0, scroll.max_offset))
         })
         .sum()
 }
@@ -258,7 +248,7 @@ pub(super) fn press<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, position
     let Some(axis) = axis_of(&node.behavior) else {
         return;
     };
-    let anchor = along(axis, position);
+    let anchor = axis.along(position);
     let Some(handle) = handle_of(env.index, node).filter(|_| anchor.is_finite()) else {
         return;
     };
@@ -288,7 +278,7 @@ pub(super) fn drag_to<Msg>(env: &mut Env<'_, Msg>, position: Point) -> Vec<Msg> 
         }
         return Vec::new();
     }
-    let at = along(drag.axis, position);
+    let at = drag.axis.along(position);
     let Some(node) = index.node(&drag.handle) else {
         return Vec::new();
     };

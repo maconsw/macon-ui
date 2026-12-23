@@ -54,16 +54,38 @@
 //! hoặc căn phải theo [`TableColumn::align_end`], cắt ở mép cột (luôn giữ phần đầu chữ). Thiếu ô thì cột
 //! trống, thừa ô thì bỏ. `VirtualRow::Item` và `VirtualRow::Header` trong bảng chiếm trọn bề ngang.
 //!
+//! # Widget trong ô
+//!
+//! [`TableRow::widget`] đặt một phần tử bất kỳ (nút, ô đánh dấu...) vào một cột: `row.widget(2, Element::button("Mở", Msg::Open(i)))`.
+//! Nó chỉ được dựng cùng hàng của nó, tức quanh vùng nhìn; nằm giữa hàng theo chiều dọc và bị cắt theo ô. Chiều cao hàng vẫn do
+//! `RowHeight` quyết: nút và ô đánh dấu cần khoảng 36 dp.
+//!
+//! - **Chuột:** widget nhận cú nhấp của nó (hàng không được chọn), và hàng đó thành hàng hoạt động.
+//! - **Bàn phím:** danh sách vẫn là một điểm dừng của Tab. Tab kế tiếp vào các widget của **hàng hoạt động**, rồi ra khỏi bảng;
+//!   Shift+Tab đi ngược lại. Muốn tới widget của hàng khác thì về danh sách, dời bằng ↑/↓ rồi Tab. Hàng hoạt động đã bị con lăn đưa ra khỏi dải
+//!   dựng thì Tab bỏ qua nó.
+//! - **State:** widget đang focus mà hàng của nó cuộn ra khỏi dải dựng thì danh sách nhận focus. Chữ đang gõ và độ lệch cuộn trong widget
+//!   mất cùng hàng: giá trị cần giữ thì app giữ.
+//! - `disabled` của bảng vô hiệu cả widget trong ô. Danh sách ảo hay bảng đặt trong ô không có hàng nào.
+//! - Ngoài bảng (hàng nhiều ô trong `VirtualList` trần) chỉ widget của cột 0 hiện, trên cả hàng.
+//!
 //! # Sắp xếp
 //!
 //! Cột có [`TableColumn::sort`] trong bảng có [`Table::on_sort`] thì tiêu đề là một nút (nhấp, Enter, Space; một điểm dừng của Tab):
 //! nó phát chỉ số cột, app sắp dữ liệu của mình, chọn chiều kế tiếp và đưa chiều đang sắp lại qua `sort`. Bảng không sắp và không
 //! nhớ gì. Khoá của hàng đi theo dữ liệu nên hàng hoạt động vẫn là hàng cũ sau khi sắp. Cột hẹp hơn tiêu đề thì dấu ▴/▾ bị cắt.
 //!
+//! # Cuộn ngang
+//!
+//! Đặt bảng trong [`Element::scroll_row`]: `Element::scroll_row(vec![Element::table(..)]).fill()`. Cửa sổ rộng thì bảng đầy nó như
+//! thường. Hẹp hơn tổng các cột (cỡ của cột `fixed`, `min` của cột `fill`, và các vạch) thì cột giữ cỡ và cả bảng cuộn ngang: tiêu đề
+//! đi cùng các ô, không cuộn dọc, và thanh cuộn dọc của thân đứng ở mép vùng nhìn. Không có `scroll_row` thì các cột co lại từ cột
+//! cuối. Khi thiếu chỗ, cột `fill` ở `min`: kéo vạch của nó chỉ đổi cột kề nó và bề rộng của bảng; muốn kéo tự do thì mọi cột là
+//! `fixed`.
+//!
 //! # Giới hạn
 //!
-//! Bảng phải có chiều cao bị ràng buộc, như `ScrollView`: mặc định nó đầy cha ở cả hai trục. Chưa có cuộn ngang: cửa sổ hẹp hơn tổng
-//! `min` thì các cột co lại từ cột cuối.
+//! Bảng phải có chiều cao bị ràng buộc, như `ScrollView`: mặc định nó đầy cha ở cả hai trục.
 
 use crate::components::kinds::split::{Pane, SplitAxis, SplitPane};
 use crate::components::{Element, ElementKind, SurfaceRole, TextRole, Tone};

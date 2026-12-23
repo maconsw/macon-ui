@@ -27,7 +27,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::components::Element;
+use crate::components::kinds::list::LIST_TAG;
 use crate::components::kinds::split::SplitAxis;
+use crate::components::kinds::virtual_list::VIRTUAL_TAG;
 use crate::dispatch::{
     self, CanvasInput, Env, InputIndex, InputState, PendingSizes, Routed, UiTimers,
 };
@@ -41,7 +43,7 @@ use crate::engine::input::ButtonState;
 use crate::engine::platform::{self, App, Context, PlatformEvent, WindowCommand, WindowConfig};
 use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::TextStyle;
-use crate::id::WidgetId;
+use crate::id::{Key as WidgetKey, WidgetId};
 use crate::invalidation::{EnvChange, FRESH, Invalidation, InvalidationCounts, classify_env};
 use crate::layouts::{
     CheckedLayoutInput, LayoutError, LayoutInput, LayoutTree, TextMeasure, check_layout_input,
@@ -247,7 +249,10 @@ impl UiCx<'_> {
 
     fn step_focus(&mut self, backwards: bool) {
         self.pending_focus.cancel();
-        let next = self.focus.step(self.runtime.focused(), backwards).cloned();
+        let runtime = &*self.runtime;
+        let active = |list: &WidgetId, row: &WidgetKey| dispatch::is_active_row(runtime, list, row);
+        let next = self.focus.step(runtime.focused(), backwards, active);
+        let next = next.cloned();
         if next.is_some() {
             dispatch::apply_focus_visible(self.focus, self.runtime, self.host, next);
         }
@@ -658,6 +663,16 @@ fn apply_tree<Msg>(
 ) -> Lives {
     let allocs_before = runtime.node_allocs();
     let report = runtime.apply(tree, old);
+    // Widget trong ô mất cùng hàng của nó (hàng cuộn ra khỏi dải dựng, hay bị xoá): danh sách nhận focus, không để rơi mất.
+    if let Some(lost) = &report.focus_cleared {
+        let mut lists = tree
+            .widgets()
+            .iter()
+            .filter(|widget| widget.tag == LIST_TAG || widget.tag == VIRTUAL_TAG);
+        if let Some(list) = lists.find(|widget| lost.is_descendant_of(&widget.id)) {
+            runtime.set_focus(Some(list.id.clone()));
+        }
+    }
     for window in windows {
         runtime.materialized(&window.id, window.rows.clone(), window.grid);
     }
@@ -1715,6 +1730,16 @@ where
                 // Nhấn, lặp và nhả của cùng một phím được ghép bằng `physical` (`crate::keyboard`).
                 let routed = match state {
                     ButtonState::Pressed => {
+                        // Esc giữa lần kéo tab chỉ bỏ lần kéo: phím tắt của app không thấy nó.
+                        if dispatch::dock::escape(
+                            &mut env!(self, host),
+                            key,
+                            *physical,
+                            *modifiers,
+                            *repeat,
+                        ) {
+                            return;
+                        }
                         let press = KeyPress::new(key.clone(), *modifiers, *repeat);
                         let (flow, rebuild_unless_scrolled) = self.run_on_key(&press, host);
                         if flow == EventFlow::Handled {
@@ -2018,6 +2043,10 @@ where
         );
         // Vạch đang kéo vừa mất capture ở khung này: cỡ cũ hiện lại ở khung kế.
         if dispatch::split::abandon(&mut self.runtime, &mut self.input) {
+            host.request_redraw();
+        }
+        // Tab đang kéo cũng vậy: thanh của nó hay chính nó vừa biến mất.
+        if dispatch::dock::settle(&mut self.runtime, &mut self.input) {
             host.request_redraw();
         }
         if self.present {

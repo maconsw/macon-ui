@@ -1,9 +1,12 @@
-//! `Table`: bảng 10.000 tệp với ba cột kéo đổi cỡ và sắp xếp được, chọn dòng và một nút trả cột về cỡ mặc định.
+//! `Table`: bảng 10.000 tệp với ba cột kéo đổi cỡ và sắp xếp được, chọn dòng, nút mở trong từng hàng
+//! và một nút trả cột về cỡ mặc định.
 //!
 //! Chạy: `cargo run -p macon-ui --example table` (cần cửa sổ thật; CI chỉ biên dịch).
 //!
 //! Bấm một tiêu đề để sắp theo cột đó, bấm lại để đảo chiều. Kéo vạch ở tiêu đề để đổi cỡ cột, hoặc Tab tới vạch rồi dùng ←/→, Home, End. Nhấp một hàng để chọn; ↑/↓ dời hàng hoạt động,
-//! Space chọn nó, Enter hay nhấp đúp mở nó.
+//! Space chọn nó, Enter hay nhấp đúp mở nó; Tab vào nút "Mở" của nó.
+//!
+//! Thu cửa sổ hẹp lại thì bảng cuộn ngang (touchpad, Shift cùng con lăn, hay thanh cuộn ở mép dưới).
 //!
 //! Để chép sang app của bạn: giữ `columns` trong state, nhận `Msg::Columns` và lưu nguyên giá trị, đưa lại vào `TableColumn`.
 
@@ -50,8 +53,8 @@ struct Files {
     status: String,
 }
 
-/// Cột tên là `fill` (trọng số 1), hai cột sau là dp.
-const DEFAULT_COLUMNS: [f32; 3] = [1.0, 90.0, 140.0];
+/// Cột tên là `fill` (trọng số 1), các cột sau là dp.
+const DEFAULT_COLUMNS: [f32; 4] = [1.0, 90.0, 140.0, 80.0];
 
 impl Files {
     fn new() -> Self {
@@ -101,6 +104,7 @@ impl Files {
                 .align_end()
                 .sort(order(1)),
             TableColumn::fixed("Sửa lúc", self.columns[2]).sort(order(2)),
+            TableColumn::fixed("", self.columns[3]),
         ];
         let (keys, files) = (Arc::clone(&self.files), Arc::clone(&self.files));
         let selected = self
@@ -109,7 +113,7 @@ impl Files {
             .and_then(|name| files.iter().position(|file| &file.name == name));
         let rows = VirtualList::new(
             files.len(),
-            RowHeight::Fixed(28.0),
+            RowHeight::Fixed(36.0),
             move |i| Key::new(keys[i].name.as_str()),
             move |i| {
                 let file = &files[i];
@@ -120,7 +124,8 @@ impl Files {
                 ];
                 let row = TableRow::new(file.name.as_str(), cells, Msg::Select(i))
                     .selected(selected == Some(i))
-                    .on_activate(Msg::Open(i));
+                    .on_activate(Msg::Open(i))
+                    .widget(3, Element::button("Mở", Msg::Open(i)));
                 VirtualRow::Cells(row)
             },
         )
@@ -158,8 +163,9 @@ impl Ui for Files {
         .align(Align::Center)
         .padding(Insets::all(8.0))
         .width(Length::Fill(1.0));
-        // Bảng mặc định đầy phần còn lại của cột: nó cần một chiều cao bị ràng buộc để cuộn.
-        Element::column(vec![toolbar, self.table()]).fill()
+        // Bảng đầy phần còn lại của cột: nó cần một chiều cao bị ràng buộc để cuộn. `scroll_row` cho nó cuộn ngang khi thiếu chỗ.
+        let table = Element::scroll_row(vec![self.table()]).fill();
+        Element::column(vec![toolbar, table]).fill()
     }
 }
 

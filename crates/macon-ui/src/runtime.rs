@@ -1350,6 +1350,22 @@ impl UiRuntime {
         }
     }
 
+    /// Đặt hình xem trước của lần kéo tab (`WidgetState::drop_preview`) trên `dock` `id`: setter duy nhất của nó (H5); `true` nếu có
+    /// đổi (bit `PAINT`; layout không đọc nó).
+    pub(crate) fn set_drop_preview(
+        &mut self,
+        id: &WidgetId,
+        preview: Option<crate::engine::geometry::Rect>,
+    ) -> bool {
+        match self.node_mut(id) {
+            Some(entry) if entry.state.drop_preview != preview => {
+                entry.state.drop_preview = preview;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Đặt hàng hoạt động (`WidgetState::active_item`) của danh sách `id`; `true` nếu có đổi (cho bit `PAINT`: vòng focus
     /// của hàng). Không cần layout lại: hình học không phụ thuộc nó. Chỉ có hiệu lực với widget có trong runtime.
     pub(crate) fn set_active_item(&mut self, id: &WidgetId, active: Option<Key>) -> bool {

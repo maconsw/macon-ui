@@ -1,7 +1,10 @@
-//! `ScrollView` dọc (U7): vẽ thanh cuộn, và hai bước chốt khung của cuộn (ghi độ lệch đã kẹp về runtime, thực hiện
+//! `ScrollView` dọc (U7) và `ScrollRow` ngang (ui#96): vẽ thanh cuộn, và hai bước chốt khung của cuộn (ghi độ lệch đã kẹp về runtime, thực hiện
 //! yêu cầu "cuộn vào tầm nhìn").
 //!
 //! # Mô hình
+//!
+//! Mỗi vùng cuộn có **một** trục ([`ScrollInfo::axis`]) và một độ lệch; cuộn hai trục là hai vùng lồng nhau. Phần dưới viết cho
+//! `ScrollView`; `ScrollRow` theo đúng các quy tắc đó trên trục ngang.
 //!
 //! - **Trạng thái:** `WidgetState::scroll_offset` (dp, độ lệch của nội dung so với đỉnh vùng nhìn) nằm trong
 //!   [`UiRuntime`]; chỉ setter `set_scroll_offset` đổi nó. `layout` đọc nó, kẹp vào `[0, max_offset]`, snap vào
@@ -67,6 +70,7 @@
 //!   giao diện 3:1), `text_secondary` khi đang nhấn (kéo).
 //!   Đầu vào vẽ của nó: `LayoutNode::scroll`, `rect`, `clip`, `WidgetState::pressed`, `StyleProps::disabled`.
 
+use crate::components::kinds::split::SplitAxis;
 use crate::engine::display_list::RectPrimitive;
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::id::WidgetId;
@@ -95,7 +99,8 @@ pub(crate) fn paint_scrollbar(
         colors.outline
     };
     let color = painter.fade(base, disabled);
-    painter.rect(RectPrimitive::new(thumb, color).rounded(thumb.size.width / 2.0));
+    let thickness = thumb.size.width.min(thumb.size.height);
+    painter.rect(RectPrimitive::new(thumb, color).rounded(thickness / 2.0));
 }
 
 /// Ghi độ lệch đã kẹp của layout về runtime: `scroll_offset` lỗi thời (nội dung co lại, đổi cỡ) hoặc không hợp lệ
@@ -137,9 +142,16 @@ fn has_area(r: Rect) -> bool {
     r.size.width > 0.0 && r.size.height > 0.0
 }
 
-fn shifted(mut r: Rect, dy: f32) -> Rect {
-    r.origin.y += dy;
+/// `r` dời đi `by`.
+fn shifted(mut r: Rect, by: Point) -> Rect {
+    r.origin.x += by.x;
+    r.origin.y += by.y;
     r
+}
+
+/// Dời `moved` thêm `-by` theo trục `axis`: nội dung cuộn thêm `by` thì đích lùi lại chừng đó.
+fn scrolled(moved: &mut Point, axis: SplitAxis, by: f32) {
+    *moved = axis.shifted(*moved, -by);
 }
 
 /// Thứ phải đưa vào tầm nhìn.
@@ -165,19 +177,22 @@ impl Goal {
         }
     }
 
-    /// Phải cuộn thêm bao nhiêu (dp, **ít nhất có thể**) một `ScrollView` đang ở độ lệch `offset` để đích, đã dời `dy` so với
-    /// layout, nằm trong `view`. Đích cao hơn `view`: theo dòng con trỏ, không có con trỏ thì căn đỉnh. Kết quả giữ độ lệch
-    /// trong `[0, max]`.
-    fn step(&self, (offset, max): (f32, f32), view: Rect, dy: f32) -> f32 {
+    /// Phải cuộn thêm bao nhiêu (dp, **ít nhất có thể**) một vùng cuộn đang cuộn `scroll` để đích, đã dời `moved` so với
+    /// layout, nằm trong `view`, xét theo trục của vùng. Đích dài hơn `view`: theo con trỏ nếu có; không có con trỏ thì theo
+    /// chiều dọc căn đỉnh, theo chiều ngang chỉ cuộn tới khi nó phủ kín `view` (dời hàng hoạt động của một bảng rộng không
+    /// kéo bảng về cột đầu). Kết quả giữ độ lệch trong `[0, max_offset]`.
+    fn step(&self, scroll: ScrollInfo, view: Rect, moved: Point) -> f32 {
+        let axis = scroll.axis;
+        let view_len = axis.extent(view.size);
         let gaps = |r: Rect| {
-            let top = r.origin.y + dy - view.origin.y;
-            (top, top + r.size.height - view.size.height)
+            let start = axis.along(r.origin) + axis.along(moved) - axis.along(view.origin);
+            (start, start + axis.extent(r.size) - view_len)
         };
-        let fits = self.whole.size.height <= view.size.height;
+        let fits = axis.extent(self.whole.size) <= view_len;
         let mut target = self.whole;
         if let Some(caret) = self.caret {
-            let (top, bottom) = gaps(caret);
-            let shown = top >= -self.slack && bottom <= self.slack;
+            let (start, end) = gaps(caret);
+            let shown = start >= -self.slack && end <= self.slack;
             if shown && !(self.refocus && fits) {
                 return 0.0;
             }
@@ -185,15 +200,18 @@ impl Goal {
                 target = caret;
             }
         }
-        let (top, bottom) = gaps(target);
-        let need = if top < 0.0 || target.size.height > view.size.height {
-            top
-        } else if bottom > 0.0 {
-            bottom
+        let (start, end) = gaps(target);
+        let longer = axis.extent(target.size) > view_len;
+        let need = if axis == SplitAxis::Row && longer {
+            start.max(0.0) + end.min(0.0)
+        } else if start < 0.0 || longer {
+            start
+        } else if end > 0.0 {
+            end
         } else {
             0.0
         };
-        (offset + need).clamp(0.0, max) - offset
+        (scroll.offset + need).clamp(0.0, scroll.max_offset) - scroll.offset
     }
 }
 
@@ -217,18 +235,18 @@ fn solve(
     goal: &Goal,
 ) -> Vec<(usize, f32)> {
     let mut steps = Vec::new();
-    let mut dy = 0.0;
+    let mut moved = Point::new(0.0, 0.0);
     for at in ancestors(nodes, parent) {
         if let Some(scroll) = nodes[at].scroll {
-            let by = goal.step((scroll.offset, scroll.max_offset), nodes[at].rect, dy);
-            dy -= by;
+            let by = goal.step(scroll, nodes[at].rect, moved);
+            scrolled(&mut moved, scroll.axis, by);
             steps.push((at, by));
         }
     }
     let chain: Vec<usize> = ancestors(nodes, parent).collect();
     let mut view = viewport;
     // Phần dời của tổ tiên đang xét, do các `ScrollView` ngoài nó.
-    let mut outer = 0.0;
+    let mut outer = Point::new(0.0, 0.0);
     let mut left = steps.len();
     for &at in chain.iter().rev() {
         let rect = shifted(nodes[at].rect, outer);
@@ -239,10 +257,14 @@ fn solve(
             }
             left -= 1;
             let by = steps[left].1;
-            let more = goal.step((scroll.offset + by, scroll.max_offset), part, dy);
+            let first = ScrollInfo {
+                offset: scroll.offset + by,
+                ..scroll
+            };
+            let more = goal.step(first, part, moved);
             steps[left].1 += more;
-            dy -= more;
-            outer -= by + more;
+            scrolled(&mut moved, scroll.axis, more);
+            scrolled(&mut outer, scroll.axis, by + more);
         }
         if nodes[at].clips {
             view = part;
@@ -257,15 +279,15 @@ fn shown_after(
     nodes: &[LayoutNode],
     index: usize,
     viewport: Rect,
-    mut by: impl FnMut(usize, ScrollInfo, f32) -> f32,
+    mut by: impl FnMut(usize, ScrollInfo, Point) -> f32,
 ) -> Rect {
     let mut shown = nodes[index].rect;
-    let mut dy = 0.0;
+    let mut moved = Point::new(0.0, 0.0);
     for at in ancestors(nodes, nodes[index].parent) {
         if let Some(scroll) = nodes[at].scroll {
-            let step = by(at, scroll, dy);
-            dy -= step;
-            shown = shifted(shown, -step);
+            let step = by(at, scroll, moved);
+            scrolled(&mut moved, scroll.axis, step);
+            shown.origin = scroll.axis.shifted(shown.origin, -step);
         }
         if nodes[at].clips {
             shown = intersect(shown, nodes[at].rect);
@@ -276,7 +298,7 @@ fn shown_after(
 
 /// Cuộn các `ScrollView` tổ tiên thì nút `index` có hiện ra (một phần) trong cửa sổ `viewport` không (ui#86): thử đúng phép
 /// tính của [`apply_request`] ([`solve`]) trên `rect` của nút, cắt theo mọi tổ tiên cắt con. `false` khi nút không có diện
-/// tích, không có tổ tiên cuộn được, hoặc bị cắt vì lý do mà cuộn dọc không chữa được. Không đổi gì.
+/// tích, không có tổ tiên cuộn được, hoặc bị cắt vì lý do mà cuộn không chữa được. Không đổi gì.
 pub(crate) fn can_reveal(nodes: &[LayoutNode], index: usize, viewport: Rect) -> bool {
     let rect = nodes[index].rect;
     if !has_area(rect) {
@@ -284,8 +306,8 @@ pub(crate) fn can_reveal(nodes: &[LayoutNode], index: usize, viewport: Rect) -> 
     }
     let goal = Goal::of(rect);
     // Đường thường gặp, không cấp phát: lượt 1 của `solve` đã đưa trọn nút vào thì lượt 2 không đổi gì.
-    let first = shown_after(nodes, index, viewport, |at, scroll, dy| {
-        goal.step((scroll.offset, scroll.max_offset), nodes[at].rect, dy)
+    let first = shown_after(nodes, index, viewport, |at, scroll, moved| {
+        goal.step(scroll, nodes[at].rect, moved)
     });
     if first.size == rect.size {
         return true;
@@ -341,19 +363,22 @@ pub(crate) fn reveal_caret(
     let Some(node) = layout.get(target) else {
         return false;
     };
-    // Chỉ cắt theo chiều dọc: cuộn chỉ xét trục đó, mà con trỏ sau khoảng trắng treo cuối dòng nằm ngoài vùng nội dung
-    // theo chiều ngang.
-    let column = |caret: Rect| {
-        Rect::new(
-            Point::new(caret.origin.x, node.content.origin.y),
-            Size::new(caret.size.width, node.content.size.height),
-        )
+    // Dọc thì cắt theo vùng nội dung; ngang thì kẹp vào đó: con trỏ sau khoảng trắng treo cuối dòng nằm ngoài vùng nội dung
+    // theo chiều ngang mà ô vẫn phải theo được trong `ScrollRow`.
+    let inside = |caret: Rect| {
+        let content = node.content;
+        let last = content.origin.x + (content.size.width - caret.size.width).max(0.0);
+        let column = Rect::new(
+            Point::new(caret.origin.x, content.origin.y),
+            Size::new(caret.size.width, content.size.height),
+        );
+        let mut shown = intersect(column, caret);
+        shown.origin.x = shown.origin.x.max(content.origin.x).min(last);
+        shown
     };
     let goal = Goal {
         whole: focus_ring_box(node.rect, theme, scale),
-        caret: caret
-            .map(|caret| intersect(column(caret), caret))
-            .filter(|&caret| has_area(caret)),
+        caret: caret.map(inside).filter(|&caret| has_area(caret)),
         refocus,
         slack: 0.5 / scale,
     };

@@ -3,7 +3,7 @@
 use macon_ui::components::{Element, ElementKind};
 use macon_ui::engine::display_list::{DisplayList, Primitive, TextPrimitive};
 use macon_ui::engine::geometry::{Point, Rect, Size};
-use macon_ui::engine::input::{ButtonState, CursorIcon, NamedKey, PointerButton};
+use macon_ui::engine::input::{ButtonState, CursorIcon, NamedKey, PointerButton, ScrollDelta};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::{Key, WidgetId};
 use macon_ui::layouts::{FixedAdvanceMeasure, Insets, LayoutNode, Length, TextMeasure};
@@ -30,6 +30,8 @@ enum Place {
     Two,
     /// Trong ô thứ hai của một `SplitPane`.
     InPane,
+    /// Trong một `scroll_row`: thiếu chỗ thì cuộn ngang.
+    Sideways,
 }
 
 struct App {
@@ -128,6 +130,7 @@ impl Ui for App {
                 ],
                 Msg::Cols,
             )),
+            Place::Sideways => Element::scroll_row(vec![table]).fill(),
         }
     }
 
@@ -529,6 +532,146 @@ fn hand_made_tables_do_not_panic() {
         assert_eq!(drawn("b"), 0, "dạng {shape}");
         assert_eq!(drawn("a"), if shape == 0 { 0 } else { 3 }, "dạng {shape}");
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// ui#96: bảng cuộn ngang
+// ---------------------------------------------------------------------------------------------
+
+/// Mười cột cần 60 + 9 × 90 + 9 vạch × 8 = 942 dp trong cửa sổ 616 dp.
+fn wide() -> Harness<App> {
+    let mut app = App::new(10);
+    app.place = Place::Sideways;
+    start(app)
+}
+
+fn sideways(h: &mut Harness<App>, dp: f32) {
+    h.send(PlatformEvent::Scroll {
+        delta: ScrollDelta::Points { x: -dp, y: 0.0 },
+        position: Point::new(300.0, 100.0),
+    });
+}
+
+/// Mọi ô đang vẽ bắt đầu đúng mép trái cột tiêu đề của nó, và mọi cột có phần nội dung lộ ra đều có ô được vẽ.
+fn assert_wide_lined_up(h: &mut Harness<App>, what: &str) {
+    let table = tables(h).remove(0);
+    let columns = header_parts(h, &table, true);
+    let mut texts = Vec::new();
+    collect(h.render(), &mut texts);
+    let mut seen = vec![false; columns.len()];
+    for t in texts {
+        if let Some((column, _)) = t.text.split_once(':') {
+            let column: usize = column.parse().expect("ô ghi số cột");
+            assert_eq!(t.origin.x, left(columns[column]), "{what}: {:?}", t.text);
+            seen[column] = true;
+        }
+    }
+    for (column, rect) in columns.iter().enumerate() {
+        // Một chữ rộng 7 dp ở cỡ `Body`: cột lộ ra hẹp hơn thế có thể không vẽ gì.
+        let shown = right(*rect).min(WINDOW.width) - left(*rect).max(0.0);
+        assert!(shown < 20.0 || seen[column], "{what}: cột {column} trống");
+    }
+}
+
+fn row_offset(h: &Harness<App>) -> f32 {
+    let mut nodes = h.layout().nodes().iter();
+    let row = nodes.find(|n| n.tag == "scroll_row").expect("vùng cuộn");
+    row.scroll.expect("trạng thái cuộn").offset
+}
+
+#[test]
+fn a_narrow_window_scrolls_the_columns_instead_of_shrinking_them() {
+    let mut h = wide();
+    let table = tables(&h).remove(0);
+    assert_eq!(h.rect_of(&table).unwrap().size.width, 942.0);
+    let top = header(&h, &table).rect.origin.y;
+    for step in 0..12 {
+        assert_wide_lined_up(&mut h, &format!("bước {step}"));
+        sideways(&mut h, 37.0);
+        h.scroll_at(Point::new(300.0, 100.0), -1.0);
+        assert_eq!(
+            header(&h, &table).rect.origin.y,
+            top,
+            "tiêu đề không cuộn dọc"
+        );
+    }
+    assert_eq!(row_offset(&h), 326.0);
+}
+
+#[test]
+fn a_wide_window_fills_the_table_without_scrolling() {
+    let mut app = App::new(3);
+    app.place = Place::Sideways;
+    let mut h = start(app);
+    let widths = assert_lined_up(&mut h, "đủ chỗ");
+    let mut alone = start(App::new(3));
+    assert_eq!(widths, assert_lined_up(&mut alone, "không cuộn"));
+}
+
+#[test]
+fn a_divider_drags_in_a_table_scrolled_sideways() {
+    let mut h = wide();
+    sideways(&mut h, 200.0);
+    let from = grab(&mut h, 4);
+    let to = Point::new(from.x + 25.0, from.y);
+    h.send(PlatformEvent::PointerMoved { position: to });
+    assert_wide_lined_up(&mut h, "đang kéo");
+    // Cuộn ngang khi đang kéo: vạch vẫn ở dưới con trỏ.
+    h.send(PlatformEvent::Scroll {
+        delta: ScrollDelta::Points { x: -10.0, y: 0.0 },
+        position: to,
+    });
+    assert_wide_lined_up(&mut h, "cuộn khi đang kéo");
+    let table = tables(&h).remove(0);
+    let bar = header_parts(&h, &table, false)[4];
+    assert_eq!(left(bar) + bar.size.width / 2.0, to.x);
+    let before = header_parts(&h, &table, true);
+    pointer(&mut h, ButtonState::Released, to);
+    assert_eq!(header_parts(&h, &table, true), before, "nhả không xê dịch");
+    let sent = &h.app().sent[0];
+    assert_eq!((sent[4], sent[5]), (125.0, 55.0));
+}
+
+/// Kéo cột rộng ra quá mép vùng nhìn: vạch khuất đi cùng cột nhưng lần kéo vẫn còn.
+#[test]
+fn a_divider_dragged_out_of_sight_keeps_its_drag() {
+    let mut app = App::new(3);
+    app.cols = vec![1.0, 300.0, 400.0];
+    app.place = Place::Sideways;
+    let mut h = start(app);
+    let table = tables(&h).remove(0);
+    let from = grab(&mut h, 1);
+    for by in [100.0, 260.0, 300.0] {
+        let position = Point::new(from.x + by, from.y);
+        h.send(PlatformEvent::PointerMoved { position });
+    }
+    assert!(left(header_parts(&h, &table, false)[1]) > WINDOW.width);
+    pointer(
+        &mut h,
+        ButtonState::Released,
+        Point::new(from.x + 300.0, from.y),
+    );
+    assert_eq!(h.app().sent, [[60.0, 600.0, 100.0]]);
+}
+
+/// Cột `fill` đang ở `min` nhường chỗ cho cột cố định: khung lúc kéo và khung sau khi nhả vẫn là một.
+#[test]
+fn dragging_the_fill_column_does_not_jump_on_release() {
+    let mut h = wide();
+    let from = grab(&mut h, 0);
+    for by in [10.0, 25.0, -5.0, 30.0] {
+        let position = Point::new(from.x + by, from.y);
+        h.send(PlatformEvent::PointerMoved { position });
+        assert_wide_lined_up(&mut h, "kéo cột đầu");
+    }
+    let table = tables(&h).remove(0);
+    let before = header_parts(&h, &table, true);
+    pointer(
+        &mut h,
+        ButtonState::Released,
+        Point::new(from.x + 30.0, from.y),
+    );
+    assert_eq!(header_parts(&h, &table, true), before);
 }
 
 // ---------------------------------------------------------------------------------------------

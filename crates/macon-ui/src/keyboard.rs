@@ -67,6 +67,7 @@
 //! |---|---|---|---|
 //! | nhấn `k` (không lặp), xử lý xong với đích `d` ([`Keyboard::pressed`]) | `khóa(k) → (d, thế hệ mới)`, ghi đè mục cũ cùng khóa (lần nhả trước bị mất) | `(d, thế hệ)` nếu `k` có thể sinh chữ, không thì rỗng | Tab, Shift+Tab, hợp phím thoát: huỷ |
 //! | lặp `k` ([`Keyboard::route_of`] rồi [`Keyboard::repeated`]) | không đổi; đích của lần lặp là đích của mục cùng khóa (không có mục: [`KeyDest::Nobody`]), trừ khi `on_key` dùng lần lặp ([`KeyDest::App`]) | đích của lần lặp nếu `k` có thể sinh chữ, không thì rỗng | mục là [`KeyDest::Navigation`]: điều hướng lại, huỷ |
+//! | [`Keyboard::mute`] (Esc bỏ lần kéo tab) | mục cùng khóa nuốt mọi lần lặp tới khi nhả hay nhấn mới; đích không đổi | không đổi | không đổi |
 //! | nhả `k` ([`Keyboard::released`]) | xoá mục cùng khóa; chuyển tiếp chỉ khi đích là [`KeyDest::Forward`] | chữ của lần nhấn đó: rỗng | không đổi |
 //! | `TextInput` ([`Keyboard::take_text`]) | không đổi | lấy ra: có thì theo đích (chỉ `Forward(W)` tới W), rỗng thì theo focus | không đổi |
 //! | `RedrawRequested` chốt khung; `G` = widget bị xoá hoặc đặt lại, `P` = phạm vi focus mới ([`Keyboard::frame_committed`]) | `Forward(W)` hoặc `Widget(W)`, W thuộc `G` hoặc W ngoài `P` (modal mở phía trên W) → [`KeyDest::Nobody`], không hồi lại | như bảng đường phím | lấy ra và giải quyết: widget có trong cây và focus được thì nhận focus, không thì bỏ |
@@ -88,7 +89,7 @@
 //! phím logic dùng chung một mục. Mất focus cửa sổ luôn dọn sạch bảng (hệ điều hành có thể không gửi lần nhả).
 
 use crate::engine::input::{Key, Modifiers, NamedKey, PhysicalKey};
-use crate::id::WidgetId;
+use crate::id::{Key as WidgetKey, WidgetId};
 
 /// Đích của một lần nhấn phím: nơi lần lặp, lần nhả và chữ đi kèm của nó tới.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,6 +135,8 @@ struct KeyRoute {
     dest: KeyDest,
     /// Thế hệ của lần nhấn đã ghi mục.
     generation: u64,
+    /// Lần lặp bị nuốt tới khi nhả, kể cả với `Ui::on_key` ([`Keyboard::mute`]); lần nhả vẫn theo `dest`.
+    muted: bool,
 }
 
 /// Ô văn bản: đích của `TextInput` kế tiếp và thế hệ của lần nhấn sinh ra nó.
@@ -213,11 +216,13 @@ impl Keyboard {
                 let route = &mut self.routes[pos];
                 route.dest = dest;
                 route.generation = generation;
+                route.muted = false;
             }
             None => self.routes.push(KeyRoute {
                 key: held,
                 dest,
                 generation,
+                muted: false,
             }),
         }
     }
@@ -228,6 +233,20 @@ impl Keyboard {
     pub fn route_of(&self, physical: PhysicalKey, key: &Key) -> KeyDest {
         self.find(&HeldKey::of(physical, key))
             .map_or(KeyDest::Nobody, |pos| self.routes[pos].dest.clone())
+    }
+
+    /// Phím đang giữ đã bị lớp UI lấy hẳn (Esc bỏ lần kéo tab): mọi lần lặp tới khi nhả bị nuốt. Không có mục thì không làm
+    /// gì.
+    pub fn mute(&mut self, physical: PhysicalKey, key: &Key) {
+        if let Some(pos) = self.find(&HeldKey::of(physical, key)) {
+            self.routes[pos].muted = true;
+        }
+    }
+
+    /// Lần lặp `key` ở phím vật lý `physical` có bị [`Keyboard::mute`] nuốt không.
+    pub fn is_muted(&self, physical: PhysicalKey, key: &Key) -> bool {
+        self.find(&HeldKey::of(physical, key))
+            .is_some_and(|pos| self.routes[pos].muted)
     }
 
     /// Lần lặp `key` ở phím vật lý `physical` vừa được xử lý với đích `dest` (đích của mục, hoặc
@@ -337,6 +356,9 @@ fn may_produce_text(key: &Key, modifiers: Modifiers) -> bool {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FocusIndex {
     order: Vec<WidgetId>,
+    /// Widget nằm trong hàng của một danh sách (widget trong ô của bảng): (chỉ số trong `order`, danh sách, khoá của hàng), tăng dần.
+    /// Chúng focus được như mọi widget, nhưng Tab chỉ dừng ở các widget của hàng hoạt động.
+    rows: Vec<(usize, WidgetId, WidgetKey)>,
     /// Cùng thứ tự với `order`: widget không có vùng thấy được ở khung đó (đã cuộn khuất).
     hidden: Vec<bool>,
 }
@@ -344,8 +366,24 @@ pub(crate) struct FocusIndex {
 impl FocusIndex {
     /// `order`: widget focus được của khung, theo thứ tự cây (`dispatch` tính).
     pub fn new(order: Vec<WidgetId>) -> Self {
+        let rows = Vec::new();
         let hidden = vec![false; order.len()];
-        Self { order, hidden }
+        Self {
+            order,
+            rows,
+            hidden,
+        }
+    }
+
+    /// Ghi các widget nằm trong hàng của danh sách (xem `rows`; theo thứ tự `order`).
+    pub fn with_rows(self, rows: Vec<(usize, WidgetId, WidgetKey)>) -> Self {
+        Self { rows, ..self }
+    }
+
+    /// Tab dừng được ở `order[at]`: nó không nằm trong hàng nào, hay `active(danh sách, khoá hàng)`.
+    fn stops_at(&self, at: usize, active: impl Fn(&WidgetId, &WidgetKey) -> bool) -> bool {
+        let found = self.rows.binary_search_by_key(&at, |row| row.0);
+        found.map_or(true, |i| active(&self.rows[i].1, &self.rows[i].2))
     }
 
     /// Đánh dấu widget thứ `i` đã cuộn khuất khi `hidden[i]` (cùng độ dài với thứ tự focus).
@@ -372,32 +410,42 @@ impl FocusIndex {
         self.order.contains(id)
     }
 
-    /// Widget kế tiếp (hoặc trước đó) theo thứ tự cây, quay vòng. Không có `current` (hoặc nằm ngoài phạm vi):
-    /// tiến thì lấy đầu, lùi thì lấy cuối.
-    pub fn step(&self, current: Option<&WidgetId>, backwards: bool) -> Option<&WidgetId> {
+    /// Widget kế tiếp (hoặc trước đó) theo thứ tự cây, quay vòng, bỏ qua widget của hàng không hoạt động (`active(danh sách, khoá
+    /// hàng)`). Không có `current` (hoặc nằm ngoài phạm vi): tiến thì lấy đầu, lùi thì lấy cuối. Chỉ có `current` thì là chính nó.
+    pub fn step(
+        &self,
+        current: Option<&WidgetId>,
+        backwards: bool,
+        active: impl Fn(&WidgetId, &WidgetKey) -> bool,
+    ) -> Option<&WidgetId> {
         let n = self.order.len();
-        if n == 0 {
-            return None;
-        }
         let pos = current.and_then(|c| self.order.iter().position(|id| id == c));
-        let next = match (pos, backwards) {
-            (Some(p), false) => (p + 1) % n,
-            (Some(p), true) => (p + n - 1) % n,
-            (None, false) => 0,
-            (None, true) => n - 1,
-        };
-        self.order.get(next)
+        let next = (0..n)
+            .map(|k| match (pos, backwards) {
+                (Some(p), false) => (p + 1 + k) % n,
+                (Some(p), true) => (p + n - 1 + n - k) % n,
+                (None, false) => k,
+                (None, true) => n - 1 - k,
+            })
+            .find(|&at| Some(at) == pos || self.stops_at(at, &active));
+        next.map(|at| &self.order[at])
     }
 
-    /// Widget focus được kế tiếp nằm ngoài cây con của `current` (quay vòng); `None` nếu không còn ai khác.
-    pub fn skip_subtree(&self, current: &WidgetId) -> Option<&WidgetId> {
+    /// Widget focus được kế tiếp nằm ngoài cây con của `current` (quay vòng, bỏ qua như [`Self::step`]); `None` nếu không còn ai
+    /// khác.
+    pub fn skip_subtree(
+        &self,
+        current: &WidgetId,
+        active: impl Fn(&WidgetId, &WidgetKey) -> bool,
+    ) -> Option<&WidgetId> {
         let n = self.order.len();
         let Some(pos) = self.order.iter().position(|id| id == current) else {
-            return self.step(Some(current), false);
+            return self.step(Some(current), false, active);
         };
         (1..n)
-            .map(|k| &self.order[(pos + k) % n])
-            .find(|candidate| !candidate.is_descendant_of(current))
+            .map(|k| (pos + k) % n)
+            .find(|&at| !self.order[at].is_descendant_of(current) && self.stops_at(at, &active))
+            .map(|at| &self.order[at])
     }
 }
 

@@ -51,7 +51,7 @@ use crate::widgets::tabs::{TabFrame, TabFrames};
 use crate::widgets::text_area::{self, AreaFrames};
 use crate::widgets::text_input::{self, TextFrames};
 use crate::widgets::{
-    button, canvas, checkbox, image, label, list, modal, panel, scroll, split, tabs,
+    button, canvas, checkbox, dock, image, label, list, modal, panel, scroll, split, tabs,
 };
 
 pub use crate::painter::PaintError;
@@ -243,6 +243,7 @@ fn paint_into<'p, Msg>(
         children: std::slice::from_ref(root).iter(),
         backdrop: SurfaceRole::Background,
         scrollbar: None,
+        preview: None,
     });
     #[cfg(test)]
     let mut cap = 0;
@@ -252,11 +253,17 @@ fn paint_into<'p, Msg>(
     while let Some(level) = stack.last_mut() {
         let backdrop = level.backdrop;
         let Some(element) = level.children.next() else {
+            let done = stack.pop();
+            if let Some((node, preview)) = done.as_ref().and_then(|level| level.preview) {
+                painter.set_owner(node, PaintPart::Scrollbar);
+                painter.set_clip(nodes.get(node).and_then(|node| node.clip));
+                dock::paint_preview(&mut painter, preview);
+            }
             if let Some(Scrollbar {
                 node,
                 pressed,
                 disabled,
-            }) = stack.pop().and_then(|level| level.scrollbar)
+            }) = done.and_then(|level| level.scrollbar)
             {
                 painter.set_owner(node, PaintPart::Scrollbar);
                 if let Some(node) = nodes.get(node) {
@@ -270,6 +277,7 @@ fn paint_into<'p, Msg>(
         index += 1;
         let mut child_backdrop = backdrop;
         let mut scrollbar: Option<Scrollbar> = None;
+        let mut preview: Option<(usize, Rect)> = None;
         if let Some(node) = nodes.get(i)
             && node.tag == element.tag()
             && visible(node)
@@ -307,7 +315,8 @@ fn paint_into<'p, Msg>(
                 | ElementKind::Column
                 | ElementKind::Stack
                 | ElementKind::Table
-                | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
+                | ElementKind::ScrollView
+                | ElementKind::ScrollRow => panel::paint_surface(&mut painter, &ctx, 0.0),
                 ElementKind::Image(spec) => image::paint(&mut painter, &ctx, spec),
                 ElementKind::Modal { scrim, .. } => {
                     // Nội dung là con đầu (ngay sau nút trong thứ tự duyệt trước).
@@ -365,6 +374,7 @@ fn paint_into<'p, Msg>(
             if let Some(surface) = painted {
                 child_backdrop = surface;
             }
+            preview = state.and_then(|s| s.drop_preview).map(|rect| (i, rect));
             if node.scroll.is_some_and(|scroll| scroll.thumb.is_some()) {
                 scrollbar = Some(Scrollbar {
                     node: i,
@@ -390,6 +400,7 @@ fn paint_into<'p, Msg>(
                 children: element.children().iter(),
                 backdrop: child_backdrop,
                 scrollbar,
+                preview,
             });
             #[cfg(test)]
             crate::painter::counts::stack(&stack, &mut cap);
@@ -414,6 +425,8 @@ struct Level<'e, Msg> {
     children: std::slice::Iter<'e, Element<Msg>>,
     backdrop: SurfaceRole,
     scrollbar: Option<Scrollbar>,
+    /// Hình xem trước của lần kéo tab, khi nút là `dock` (chỉ số nút, vùng): cũng vẽ khi tầng hết con.
+    preview: Option<(usize, Rect)>,
 }
 
 /// Thanh cuộn của nút layout `node`, vẽ sau mọi hậu duệ của nó.
@@ -465,6 +478,7 @@ fn focus_ring<Msg>(
         | ElementKind::Stack
         | ElementKind::Modal { .. }
         | ElementKind::ScrollView
+        | ElementKind::ScrollRow
         | ElementKind::List
         | ElementKind::VirtualList(_)
         | ElementKind::ListEntry(_)
