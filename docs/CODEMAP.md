@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 79 tệp nguồn, 16 widget, 8 seam (trait), 519 `#[test]` trong `src/`, 60 tệp test tích hợp (1235 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 79 tệp nguồn, 16 widget, 8 seam (trait), 520 `#[test]` trong `src/`, 60 tệp test tích hợp (1235 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -124,8 +124,8 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `TextMeasure` (`host`, `src/host.rs:23`, `pub`)
   - `fn`: `measure` L25
   - Cài đặt: `HostMeasure` (`src/app.rs:538`), `Context` (`src/host.rs:239`), `UiHost + '_` (`src/host.rs:247`), `TextSystem` (`src/host.rs:253`), `FixedAdvanceMeasure` (`src/layouts.rs:104`), `FakeHost` (`src/testing/host.rs:347`)
-- `Ui` (`runtime`, `src/runtime.rs:319`, `pub`)
-  - `fn`: `update` L324, `view` L327, `theme` L330, `on_message` L335, `on_key` L351, `on_platform_event` L370
+- `Ui` (`runtime`, `src/runtime.rs:320`, `pub`)
+  - `fn`: `update` L325, `view` L328, `theme` L331, `on_message` L336, `on_key` L352, `on_platform_event` L371
   - Cài đặt: `App` (`src/app/clipboard_model.rs:106`) (test-only), `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:419`) (test-only), `Flaky` (`src/invalidation_model.rs:1865`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2341`) (test-only), `Field` (`src/invalidation_model.rs:2419`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2529`) (test-only), `Note` (`src/invalidation_model.rs:2659`) (test-only), `VirtualApp` (`src/invalidation_model.rs:3413`) (test-only), `TableApp` (`src/invalidation_model.rs:3688`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `App` (`src/split_model.rs:78`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:415`) (test-only)
 - `UiHost` (`host`, `src/host.rs:48`, `pub`)
   - `fn`: `measure_text` L50, `request_redraw` L52, `request_redraw_after` L54, `set_timer_after` L56, `cancel_timer` L64, `set_redraw_mode` L66, `draw` L68, `set_cursor` L70, `set_ime_cursor_area` L73, `proxy` L75, `exit` L77, `text_generation` L84, `caret_metrics` L92, `set_clipboard_text` L106, `request_clipboard_text` L125, `set_ime_allowed` L130, `window_command` L135, `create_texture` L140, `update_texture` L146, `destroy_texture` L156, `max_texture_dimension` L161
@@ -268,15 +268,15 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Canvas` (`src/components/kinds/canvas.rs:155`): `new` L158, `on_event` L173, `focusable` L184, `key_capture` L193, `ime_cursor_area` L201, `cursor` L209, `paint_key` L218
   - `Checkbox` (`src/components/kinds/checkbox.rs:39`): `new` L43, `label` L53, `state` L59
   - `DockTab` (`src/components/kinds/dock.rs:24`): `new` L27, `status` L37, `closable` L44
-  - `Dock` (`src/components/kinds/dock.rs:111`): `new` L115, `min_group` L219, `empty` L226
+  - `Dock` (`src/components/kinds/dock.rs:111`): `new` L118, `min_group` L219, `empty` L226
   - `ImageSource` (`src/components/kinds/image.rs:25`): `new` L27, `placeholder` L35, `region` L48, `density` L56
   - `Image` (`src/components/kinds/image.rs:116`): `new` L118, `fit` L129, `sampling` L136, `opacity` L143
   - `Element` (`src/components/kinds/image.rs:149`): `image` L151
   - `ListItem` (`src/components/kinds/list.rs:38`): `new` L40, `secondary` L55, `leading` L62, `trailing` L69, `selected` L76, `on_activate` L83
   - `ListHeader` (`src/components/kinds/list.rs:103`): `new` L106, `collapsed` L117, `on_toggle` L124
   - `ListEntry` (`src/components/kinds/list.rs:148`): `key` L150
-  - `Pane` (`src/components/kinds/split.rs:61`): `fixed` L64, `fill` L70, `min` L86
-  - `SplitPane` (`src/components/kinds/split.rs:101`): `row` L104, `column` L113, `live` L132
+  - `Pane` (`src/components/kinds/split.rs:52`): `fixed` L55, `fill` L61, `min` L77
+  - `SplitPane` (`src/components/kinds/split.rs:92`): `row` L95, `column` L104, `live` L123
   - `TableColumn` (`src/components/kinds/table.rs:22`): `fixed` L25, `fill` L31, `min` L45
   - `Table` (`src/components/kinds/table.rs:61`): `new` L67, `header_height` L82
   - `TableCell` (`src/components/kinds/table.rs:94`): `new` L96, `text` L101
@@ -395,17 +395,17 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/dock_model/random_tests.rs` (test-only) [1 test]: Chuỗi thao tác ngẫu nhiên (seed cố định) so với một mô hình tham chiếu viết riêng: cây đệ quy `Ref`, không dùng chung mã sửa cây với `DockTree`. Mỗi nút tham chiếu mang một nhãn; `Ids` kiểm nhãn ↔ id thật không đổi và id mới không trùng id từng có.
   - `src/dock_model/tests.rs` (test-only) [19 test]: (test đơn vị)
 - API (mục `pub` cấp tệp gốc `src/dock_model.rs`):
-  - struct: `DockGroup` L188, `DockSplit` L194, `DockTree` L205, `GroupId` L25, `SplitId` L36
-  - enum: `DockAction` L92, `DockAxis` L47, `DockError` L116, `DockNode` L182, `DockSide` L56, `DockSpec` L158, `DockTarget` L70
-  - const: `MAX_DEPTH` L17, `MAX_RATIO` L19, `MIN_RATIO` L18
+  - struct: `DockGroup` L180, `DockSplit` L186, `DockTree` L197, `GroupId` L26, `SplitId` L37
+  - enum: `DockAction` L84, `DockError` L108, `DockNode` L174, `DockSide` L48, `DockSpec` L150, `DockTarget` L62
+  - const: `MAX_DEPTH` L18, `MAX_RATIO` L20, `MIN_RATIO` L19
 - Phương thức (`impl Type`):
-  - `GroupId` (`src/dock_model.rs:27`): `number` L29
-  - `SplitId` (`src/dock_model.rs:38`): `number` L40
-  - `DockTree` (`src/dock_model.rs:213`): `new` L216, `root` L234, `group` L238, `split` L242, `group_of` L248, `insert` L256, `apply` L267, `to_spec` L300, `from_spec` L340
+  - `GroupId` (`src/dock_model.rs:28`): `number` L30
+  - `SplitId` (`src/dock_model.rs:39`): `number` L41
+  - `DockTree` (`src/dock_model.rs:205`): `new` L208, `root` L226, `group` L230, `split` L234, `group_of` L240, `insert` L248, `apply` L259, `to_spec` L292, `from_spec` L335
 - `impl Trait for Type`:
-  - `fmt::Display for DockError` (`src/dock_model.rs:137`): `fmt`
-  - `std::error::Error for DockError` (`src/dock_model.rs:153`): (không có `fn`)
-- Phụ thuộc: `id`
+  - `fmt::Display for DockError` (`src/dock_model.rs:129`): `fmt`
+  - `std::error::Error for DockError` (`src/dock_model.rs:145`): (không có `fn`)
+- Phụ thuộc: `id`, `layout_types`
 - Được dùng bởi: `components`, `dispatch`, `widgets`
 - Test đơn vị trong module (`#[test]`): 20
 - Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
@@ -518,13 +518,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Hợp đồng Invalidation của retained UI (experimental; ADR 0017 QĐ-1, QĐ-2, QĐ-3 phần quy tắc, QĐ-6).
 - Tệp: `src/invalidation.rs`
 - API (mục `pub` cấp tệp gốc `src/invalidation.rs`):
-  - struct: `Invalidation` L248, `InvalidationCounts` L339
+  - struct: `Invalidation` L250, `InvalidationCounts` L341
 - Phương thức (`impl Type`):
-  - `Invalidation` (`src/invalidation.rs:250`): `union` L265, `contains` L271, `intersects` L277, `is_empty` L283
+  - `Invalidation` (`src/invalidation.rs:252`): `union` L267, `contains` L273, `intersects` L279, `is_empty` L285
 - `impl Trait for Type`:
-  - `BitOr for Invalidation` (`src/invalidation.rs:288`): `bitor`
-  - `BitOrAssign for Invalidation` (`src/invalidation.rs:296`): `bitor_assign`
-  - `fmt::Debug for Invalidation` (`src/invalidation.rs:302`): `fmt`
+  - `BitOr for Invalidation` (`src/invalidation.rs:290`): `bitor`
+  - `BitOrAssign for Invalidation` (`src/invalidation.rs:298`): `bitor_assign`
+  - `fmt::Debug for Invalidation` (`src/invalidation.rs:304`): `fmt`
 - Phụ thuộc: `components`, `layout_types`, `widget_state`
 - Được dùng bởi: `app`, `runtime`
 - Test đơn vị trong module (`#[test]`): 24
@@ -562,19 +562,19 @@ Không thiếu `//!` trong các tệp được kiểm.
 ## layout_types
 
 - Hiển thị: `mod` (nội bộ)
-- Trách nhiệm: Kiểu thuộc tính layout ([`Length`], [`Insets`], [`Align`], [`Justify`], [`LayoutProps`]), trần kích thước [`MAX_DIMENSION`] và phép giao hình chữ nhật [`intersect`]: module lá, mọi tầng dùng được.
+- Trách nhiệm: Kiểu thuộc tính layout ([`Length`], [`Insets`], [`Align`], [`Justify`], [`LayoutProps`]), trần kích thước [`MAX_DIMENSION`], trục chia [`SplitAxis`] và phép giao hình chữ nhật [`intersect`]: module lá, mọi tầng dùng được.
 - Tệp: `src/layout_types.rs`
 - API (mục `pub` cấp tệp gốc `src/layout_types.rs`):
-  - struct: `ColumnSpan` L185, `Insets` L28, `LayoutProps` L109
-  - enum: `Align` L77, `Justify` L92, `Length` L16
-  - fn: `intersect` L167, `sane` L151
-  - const: `MAX_DIMENSION` L147
+  - struct: `ColumnSpan` L197, `Insets` L40, `LayoutProps` L121
+  - enum: `Align` L89, `Justify` L104, `Length` L17, `SplitAxis` L30
+  - fn: `intersect` L179, `sane` L163
+  - const: `MAX_DIMENSION` L159
 - Phương thức (`impl Type`):
-  - `Insets` (`src/layout_types.rs:39`): `all` L44, `symmetric` L49, `new` L54, `horizontal` L64, `vertical` L69
+  - `Insets` (`src/layout_types.rs:51`): `all` L56, `symmetric` L61, `new` L66, `horizontal` L76, `vertical` L81
 - `impl Trait for Type`:
-  - `Default for LayoutProps` (`src/layout_types.rs:128`): `default`
+  - `Default for LayoutProps` (`src/layout_types.rs:140`): `default`
 - Phụ thuộc: (không module nào trong crate)
-- Được dùng bởi: `components`, `dispatch`, `icons`, `invalidation`, `layouts`, `painter`, `styles`, `widgets`
+- Được dùng bởi: `components`, `dispatch`, `dock_model`, `icons`, `invalidation`, `layouts`, `painter`, `styles`, `widgets`
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
 
@@ -747,25 +747,25 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Hiển thị: `pub mod`
 - Trách nhiệm: Lõi runtime của UI (experimental).
 - Tệp:
-  - `src/runtime.rs` [39 test]: (gốc module, mô tả ở trên)
+  - `src/runtime.rs` [40 test]: (gốc module, mô tả ở trên)
   - `src/runtime/cx.rs`: Định nghĩa [`UiCx`]: ngữ cảnh mà trait [`Ui`](crate::runtime::Ui) nhận trong chữ ký, nên kiểu khai báo ở đây; các phương thức của nó cài ở `crate::app` (chúng gọi `dispatch`). `runtime` không gọi phương thức nào của nó.
 - API (mục `pub` cấp tệp gốc `src/runtime.rs`):
-  - struct: `KeyPress` L290, `ReconcileReport` L379, `ResolvedWidget` L73, `UiRuntime` L450
-  - enum: `EventFlow` L280, `ReconcileError` L49
-  - trait: `Ui` L319
-  - fn: `resolve_ids` L87
-  - `pub use`: `WidgetState` L39
+  - struct: `KeyPress` L291, `ReconcileReport` L380, `ResolvedWidget` L74, `UiRuntime` L451
+  - enum: `EventFlow` L281, `ReconcileError` L50
+  - trait: `Ui` L320
+  - fn: `resolve_ids` L88
+  - `pub use`: `WidgetState` L40
 - Phương thức (`impl Type`):
-  - `KeyPress` (`src/runtime.rs:299`): `new` L301
-  - `UiRuntime` (`src/runtime.rs:519`): `new` L521, `reconcile` L532, `len` L1036, `is_empty` L1041, `contains` L1046, `state` L1051, `state_mut` L1056, `capture` L1061, `capture_mut` L1066, `focused` L1114, `hovered` L1119, `scroll_offset` L1167
+  - `KeyPress` (`src/runtime.rs:300`): `new` L302
+  - `UiRuntime` (`src/runtime.rs:520`): `new` L522, `reconcile` L533, `len` L1051, `is_empty` L1056, `contains` L1061, `state` L1066, `state_mut` L1071, `capture` L1076, `capture_mut` L1081, `focused` L1129, `hovered` L1134, `scroll_offset` L1182
 - `impl Trait for Type`:
-  - `fmt::Display for ReconcileError` (`src/runtime.rs:59`): `fmt`
-  - `std::error::Error for ReconcileError` (`src/runtime.rs:69`): (không có `fn`)
-  - `Iterator for Preorder` (`src/runtime.rs:203`): `next`
+  - `fmt::Display for ReconcileError` (`src/runtime.rs:60`): `fmt`
+  - `std::error::Error for ReconcileError` (`src/runtime.rs:70`): (không có `fn`)
+  - `Iterator for Preorder` (`src/runtime.rs:204`): `next`
   - `fmt::Debug for UiCx` (`src/runtime/cx.rs:40`): `fmt`
 - Phụ thuộc: `capture`, `components`, `host`, `id`, `invalidation`, `keyboard`, `retained`, `text_edit`, `themes`, `widget_state`
 - Được dùng bởi: `app`, `dispatch`, `layouts`, `paint`, `testing`, `widgets`
-- Test đơn vị trong module (`#[test]`): 39
+- Test đơn vị trong module (`#[test]`): 40
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 32 test)
   - `app_headless.rs` (theo import; 2 test)
@@ -1109,7 +1109,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Phương thức (`impl Type`):
   - `Element` (`src/widgets/canvas.rs:115`): `canvas` L117
   - `Element` (`src/widgets/checkbox.rs:54`): `checkbox` L57
-  - `Element` (`src/widgets/dock.rs:64`): `dock` L68
+  - `Element` (`src/widgets/dock.rs:65`): `dock` L69
   - `ListSection` (`src/widgets/list.rs:144`): `new` L146, `title` L158, `collapsed` L165, `on_toggle` L172
   - `ListView` (`src/widgets/list.rs:184`): `new` L186, `flat` L191, `sections` L196
   - `Element` (`src/widgets/list.rs:201`): `list` L206
@@ -1236,9 +1236,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Dock` (experimental, U-DOCK): khung bảng ghép được. Vùng chứa chia lồng nhau, mỗi ô là một nhóm tab.
 - Tệp: `src/widgets/dock.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/dock.rs`):
-  - `pub use`: `Dock` L59, `DockAction` L61, `DockAxis` L61, `DockError` L61, `DockParts` L59, `DockSide` L61, `DockSpec` L61, `DockTab` L59, `DockTarget` L61, `DockTree` L61, `GroupId` L61, `SplitId` L61, `dock_panel_key` L59, `dock_tabs_key` L59
+  - `pub use`: `Dock` L59, `DockAction` L61, `DockError` L61, `DockParts` L59, `DockSide` L61, `DockSpec` L61, `DockTab` L59, `DockTarget` L61, `DockTree` L61, `GroupId` L61, `SplitAxis` L63, `SplitId` L61, `dock_panel_key` L59, `dock_tabs_key` L59
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/dock.rs:64`): `dock` L68
+  - `Element` (`src/widgets/dock.rs:65`): `dock` L69
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `dock.rs` (theo tên; 30 test)

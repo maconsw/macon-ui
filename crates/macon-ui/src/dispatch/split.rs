@@ -430,7 +430,7 @@ pub(crate) fn settle<Msg>(
             ElementKind::SplitPane(spec) => {
                 spec.axis == drag.axis && spec.panes.len() == drag.base.len()
             }
-            // Vạch của `dock` tự giữ tỉ lệ; khoá của nó là id của chia nên còn vạch là còn đúng chia đó.
+            // Vạch của `dock` tự giữ tỉ lệ; khoá của nó là id của chia nên trong cùng một cây, còn vạch là còn đúng chia đó (cây mới: xem `DockTree::from_spec`).
             ElementKind::Splitter(axis) => *axis == drag.axis,
             _ => false,
         };

@@ -58,8 +58,9 @@ use crate::components::{Element, ElementKind};
 
 pub use crate::components::kinds::dock::{Dock, DockParts, DockTab, dock_panel_key, dock_tabs_key};
 pub use crate::dock_model::{
-    DockAction, DockAxis, DockError, DockSide, DockSpec, DockTarget, DockTree, GroupId, SplitId,
+    DockAction, DockError, DockSide, DockSpec, DockTarget, DockTree, GroupId, SplitId,
 };
+pub use crate::layout_types::SplitAxis;
 
 impl<Msg> Element<Msg> {
     /// Experimental: Khung bảng ghép được (xem [`crate::widgets::dock`]). Mặc định `Fill` cả hai trục. Con của node theo thứ tự
