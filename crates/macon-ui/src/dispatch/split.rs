@@ -14,11 +14,13 @@
 //! | dựng lại ([`settle`]) | giữ của lần đang kéo, bỏ mọi cỡ chờ khác | không |
 //!
 //! Cỡ theo con trỏ tính từ **điểm neo** (cỡ và toạ độ lúc nhấn), không cộng dồn từng lần rê: kéo quá `min` rồi quay lại thì
-//! vạch chỉ rời mép khi con trỏ về tới nó.
+//! vạch chỉ rời mép khi con trỏ về tới nó. Điểm neo thuộc **nội dung**: `ScrollView` tổ tiên cuộn khi đang kéo thì đoạn cuộn
+//! được cộng vào ([`scrolled`]), nên vạch vẫn ở dưới con trỏ. Con lăn gọi [`drag_to`] ngay; nguồn cuộn khác (phím, code app)
+//! có hiệu lực ở lần rê hay lần nhả kế.
 
 use std::sync::Arc;
 
-use super::{Behavior, Env, InputIndex, InputNode, InputState, set_pressed};
+use super::{Behavior, Env, InputIndex, InputNode, InputState, set_pressed, stored_offset};
 use crate::components::ElementKind;
 use crate::components::kinds::split::{SplitAxis, SplitSpec};
 use crate::engine::geometry::Point;
@@ -51,6 +53,8 @@ struct SplitDrag {
     axis: SplitAxis,
     /// Toạ độ con trỏ dọc trục lúc nhấn.
     anchor: f32,
+    /// [`scrolled`] lúc nhấn.
+    scrolled: f32,
     /// Cỡ mọi ô lúc nhấn.
     base: Arc<[f32]>,
     /// Cỡ app đã biết: cỡ lúc nhấn, rồi cỡ của lần phát sau cùng.
@@ -128,6 +132,25 @@ fn along(axis: SplitAxis, p: Point) -> f32 {
     }
 }
 
+/// Tổng độ lệch cuộn dọc `axis` của các `ScrollView` chứa `node`. `ScrollView` chỉ cuộn dọc nên trục ngang luôn là 0.
+fn scrolled<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &UiRuntime,
+    node: &InputNode<Msg>,
+    axis: SplitAxis,
+) -> f32 {
+    if axis == SplitAxis::Row {
+        return 0.0;
+    }
+    let parent = |node: &&InputNode<Msg>| node.parent.map(|at| &index.nodes[at]);
+    std::iter::successors(Some(node), parent)
+        .filter_map(|node| {
+            let max = node.scroll?.max_offset;
+            Some(stored_offset(runtime, &node.id).clamp(0.0, max))
+        })
+        .sum()
+}
+
 /// Nhấn nút chính lên `node`, sau khi nó đã nhận capture: vạch thì bắt đầu kéo.
 pub(super) fn press<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, position: Point) {
     let Some(axis) = axis_of(&node.behavior) else {
@@ -144,6 +167,7 @@ pub(super) fn press<Msg>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, position
         divider: handle.divider,
         axis,
         anchor,
+        scrolled: scrolled(env.index, env.runtime, node, axis),
         sent: Arc::clone(&base),
         base,
     });
@@ -163,14 +187,16 @@ pub(super) fn drag_to<Msg>(env: &mut Env<'_, Msg>, position: Point) -> Vec<Msg> 
         return Vec::new();
     }
     let at = along(drag.axis, position);
-    let handle = index
-        .node(&drag.handle)
-        .and_then(|node| handle_of(index, node))
-        .filter(|handle| handle.divider == drag.divider && at.is_finite());
+    let Some(node) = index.node(&drag.handle) else {
+        return Vec::new();
+    };
+    let handle =
+        handle_of(index, node).filter(|handle| handle.divider == drag.divider && at.is_finite());
     let Some((handle, &start)) = handle.zip(drag.base.get(drag.divider)) else {
         return Vec::new();
     };
-    let Some(sizes) = handle.moved(&drag.base, start + (at - drag.anchor)) else {
+    let content = scrolled(index, env.runtime, node, drag.axis) - drag.scrolled;
+    let Some(sizes) = handle.moved(&drag.base, start + (at - drag.anchor) + content) else {
         return Vec::new();
     };
     if env

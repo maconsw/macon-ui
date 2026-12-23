@@ -6,7 +6,7 @@ use macon_ui::components::Element;
 use macon_ui::engine::display_list::DisplayList;
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::engine::input::{
-    ButtonState, CursorIcon, Key as InputKey, Modifiers, NamedKey, PointerButton,
+    ButtonState, CursorIcon, Key as InputKey, Modifiers, NamedKey, PointerButton, ScrollDelta,
 };
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::{Key, WidgetId};
@@ -620,6 +620,68 @@ fn a_click_between_two_keys_before_a_frame_keeps_the_first_step() {
     let want = [[216.0, 184.0, 200.0], [232.0, 168.0, 200.0]];
     assert_eq!(h.app().sent, want);
     assert_eq!(widths(&h), want[1]);
+}
+
+/// Cuộn nội dung lên `y` dp (dương: xem xuống cuối) bằng con lăn tại `position`.
+fn wheel(h: &mut Harness<App>, position: Point, y: f32) {
+    h.send(PlatformEvent::Scroll {
+        delta: ScrollDelta::Points { x: 0.0, y: -y },
+        position,
+    });
+}
+
+/// Ba hàng trong một `ScrollView` cuộn được 96 dp; vạch 0 ở 220..228.
+fn scrollable_rows(live: bool) -> Harness<App> {
+    let app = App {
+        axis: SplitAxis::Column,
+        hug: true,
+        live,
+        ..App::new(&[(true, 220.0, 48.0), (true, 100.0, 48.0), (true, 60.0, 48.0)])
+    };
+    Harness::new(app, Size::new(300.0, 300.0))
+}
+
+/// ui#74: cuộn khi đang kéo dời nội dung dưới con trỏ đứng yên; vạch vẫn ở dưới con trỏ.
+#[test]
+fn the_splitter_stays_under_the_pointer_when_the_wheel_scrolls() {
+    let mut h = scrollable_rows(false);
+    press(&mut h, 100.0, 224.0);
+    drag(&mut h, 100.0, 234.0);
+    assert_eq!(kids(&h)[1].origin.y, 230.0);
+    wheel(&mut h, Point::new(100.0, 234.0), 30.0);
+    assert_eq!(kids(&h)[0].origin.y, -30.0, "đã cuộn");
+    assert_eq!(kids(&h)[1].origin.y, 230.0, "vạch theo con trỏ");
+    drag(&mut h, 100.0, 224.0);
+    assert_eq!(kids(&h)[1].origin.y, 220.0);
+    wheel(&mut h, Point::new(100.0, 224.0), -30.0);
+    assert_eq!(kids(&h)[0].origin.y, 0.0, "đã cuộn về");
+    assert_eq!(kids(&h)[1].origin.y, 220.0);
+    wheel(&mut h, Point::new(100.0, 224.0), 20.0);
+    release(&mut h, 100.0, 224.0);
+    assert_eq!(h.app().sent, [[240.0, 80.0, 60.0]]);
+}
+
+#[test]
+fn a_live_drag_sends_the_sizes_changed_by_the_wheel() {
+    let mut h = scrollable_rows(true);
+    press(&mut h, 100.0, 224.0);
+    wheel(&mut h, Point::new(100.0, 224.0), 30.0);
+    release(&mut h, 100.0, 224.0);
+    assert_eq!(h.app().sent, [[250.0, 70.0, 60.0]]);
+}
+
+#[test]
+fn a_vertical_wheel_does_not_move_a_splitter_between_columns() {
+    let app = App {
+        hug: true,
+        ..App::holding(Content::Input)
+    };
+    let mut h = Harness::new(app, Size::new(616.0, 20.0));
+    press(&mut h, 204.0, 10.0);
+    drag(&mut h, 214.0, 10.0);
+    wheel(&mut h, Point::new(214.0, 10.0), 5.0);
+    assert_eq!(kids(&h)[0].origin.y, -5.0, "đã cuộn");
+    assert_eq!(widths(&h), [210.0, 190.0, 200.0]);
 }
 
 #[test]

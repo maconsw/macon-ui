@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 26 module cấp cao, 69 tệp nguồn, 13 widget, 8 seam (trait), 487 `#[test]` trong `src/`, 55 tệp test tích hợp (1143 `#[test]`, 0 không ghép được), 8 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 26 module cấp cao, 69 tệp nguồn, 13 widget, 8 seam (trait), 487 `#[test]` trong `src/`, 55 tệp test tích hợp (1146 `#[test]`, 0 không ghép được), 8 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -186,7 +186,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `split_input.rs` (theo import; 33 test)
+  - `split_input.rs` (theo import; 36 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 57 test)
   - `text_generation_observe.rs` (theo import; 4 test)
@@ -319,7 +319,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 33 test)
+  - `split_input.rs` (theo import; 36 test)
   - `split_table.rs` (theo import; 1 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 15 test)
@@ -342,9 +342,9 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/dispatch.rs` [8 test]: (gốc module, mô tả ở trên)
   - `src/dispatch/split.rs`: Kéo vạch của `split_pane` (U-SPLIT): lần kéo đang giữ, cỡ tạm của các ô, và lúc nào thì báo cho app.
 - API (mục `pub` cấp tệp gốc `src/dispatch.rs`):
-  - struct: `Env` L1153, `InputIndex` L555, `InputNode` L457, `InputState` L971, `PendingSizes` L3186, `Routed` L1170, `UiTimers` L1648
+  - struct: `Env` L1153, `InputIndex` L555, `InputNode` L457, `InputState` L971, `PendingSizes` L3191, `Routed` L1170, `UiTimers` L1648
   - enum: `Behavior` L372, `CanvasInput` L1237, `PointerTo` L1252
-  - fn: `apply_focus` L1268, `apply_focus_visible` L1283, `area_frames` L3689, `canvas_ime` L3301, `commit_hover` L1947, `deliver_input` L3402, `event_started` L1122, `focused_text_input` L3530, `frame_committed` L2202, `host_replaced` L1088, `ime_to_focused` L3010, `key_handled_by_app` L2791, `key_pressed` L2809, `key_released` L2983, `key_target_in_scope` L2884, `next_transition` L3241, `pointer_button` L1583, `pointer_left` L1574, `pointer_moved` L1559, `report_ime_area` L3353, `scroll` L2386, `settle_active` L2320, `settle_capture` L2176, `settle_focus` L1301, `settle_overlays` L1367, `settle_tabs` L2099, `sync_pointer` L1493, `sync_pointer_position` L1139, `sync_text_values` L3622, `take_canvas_input` L3369, `text_area_of` L3493, `text_frames` L3650, `text_input` L2998, `text_input_event` L3548, `text_input_of` L3472, `transitions_pending` L3333, `window_focus_lost` L2158
+  - fn: `apply_focus` L1268, `apply_focus_visible` L1283, `area_frames` L3694, `canvas_ime` L3306, `commit_hover` L1947, `deliver_input` L3407, `event_started` L1122, `focused_text_input` L3535, `frame_committed` L2202, `host_replaced` L1088, `ime_to_focused` L3015, `key_handled_by_app` L2796, `key_pressed` L2814, `key_released` L2988, `key_target_in_scope` L2889, `next_transition` L3246, `pointer_button` L1583, `pointer_left` L1574, `pointer_moved` L1559, `report_ime_area` L3358, `scroll` L2386, `settle_active` L2320, `settle_capture` L2176, `settle_focus` L1301, `settle_overlays` L1367, `settle_tabs` L2099, `sync_pointer` L1493, `sync_pointer_position` L1139, `sync_text_values` L3627, `take_canvas_input` L3374, `text_area_of` L3498, `text_frames` L3655, `text_input` L3003, `text_input_event` L3553, `text_input_of` L3477, `transitions_pending` L3338, `window_focus_lost` L2158
   - const: `DOUBLE_CLICK` L360
   - mod: `split` L357
 - Phương thức (`impl Type`):
@@ -352,8 +352,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `InputIndex` (`src/dispatch.rs:758`): `list_rows` L780, `parent_slot` L785, `node` L790, `hit` L854, `interactive_ids` L874, `effective_hit_rect` L886, `splitter_axis` L891
   - `InputState` (`src/dispatch.rs:1113`): `modifiers_changed` L1115
   - `UiTimers` (`src/dispatch.rs:1653`): `cancel` L1656, `cancel_click` L1663, `arm_click` L1670, `take_cancelled` L1675, `take_click` L1680, `clear` L1685, `click_len` L1692 (test-only), `cancelled` L1698 (test-only)
-  - `PendingSizes` (`src/dispatch.rs:3191`): `new` L3192
-  - `SplitState` (`src/dispatch/split.rs:38`): `holds` L40
+  - `PendingSizes` (`src/dispatch.rs:3196`): `new` L3197
+  - `SplitState` (`src/dispatch/split.rs:40`): `holds` L42
 - `impl Trait for Type`:
   - `Default for InputIndex` (`src/dispatch.rs:570`): `default`
   - `Default for InputState` (`src/dispatch.rs:1094`): `default`
@@ -450,7 +450,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 33 test)
+  - `split_input.rs` (theo import; 36 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 15 test)
   - `tabs.rs` (theo import; 57 test)
@@ -588,7 +588,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 33 test)
+  - `split_input.rs` (theo import; 36 test)
   - `split_table.rs` (theo import; 1 test)
   - `table_columns.rs` (theo import; 15 test)
   - `tabs.rs` (theo import; 57 test)
@@ -745,7 +745,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 33 test)
+  - `split_input.rs` (theo import; 36 test)
   - `split_table.rs` (theo import; 1 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 15 test)
@@ -885,7 +885,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 33 test)
+  - `split_input.rs` (theo import; 36 test)
   - `split_table.rs` (theo import; 1 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 15 test)
@@ -965,7 +965,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 33 test)
+  - `split_input.rs` (theo import; 36 test)
   - `table_columns.rs` (theo import; 15 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 57 test)
@@ -1034,7 +1034,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/widgets/list.rs:201`): `list` L206
   - `Modal` (`src/widgets/modal.rs:98`): `new` L100, `on_dismiss` L113, `placement` L120, `width` L128, `scrim` L135, `initial_focus` L148
   - `Element` (`src/widgets/modal.rs:154`): `modal` L157
-  - `Element` (`src/widgets/split.rs:171`): `split_pane` L175
+  - `Element` (`src/widgets/split.rs:172`): `split_pane` L176
   - `Element` (`src/widgets/table.rs:86`): `table` L89
   - `TabBar` (`src/widgets/tabs.rs:93`): `close_visible` L100, `strip` L108
   - `Element` (`src/widgets/tabs.rs:121`): `tab_bar` L124
@@ -1083,7 +1083,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo import; 50 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 33 test)
+  - `split_input.rs` (theo import; 36 test)
   - `split_table.rs` (theo import; 1 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 15 test)
@@ -1126,7 +1126,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_textgen.rs` (theo tên; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `split_input.rs` (theo import; 33 test)
+  - `split_input.rs` (theo import; 36 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 50 test)
 
@@ -1165,7 +1165,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_virtual_list.rs` (theo import; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `paint.rs` (theo import; 50 test)
-  - `split_input.rs` (theo import; 33 test)
+  - `split_input.rs` (theo import; 36 test)
   - `text_input.rs` (theo import; 50 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -1191,7 +1191,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `hit_audit_model.rs` (theo import; 1 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `list.rs` (theo import; 53 test)
-  - `split_input.rs` (theo import; 33 test)
+  - `split_input.rs` (theo import; 36 test)
   - `text_area.rs` (theo import; 57 test)
   - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
@@ -1225,13 +1225,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `SplitPane` (experimental, U-SPLIT): nhiều cột hay hàng, giữa hai ô kề nhau có một vạch kéo để đổi cỡ.
 - Tệp: `src/widgets/split.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/split.rs`):
-  - `pub use`: `Pane` L106, `SplitAxis` L106, `SplitPane` L106, `SplitSpec` L106, `splitter_key` L106
+  - `pub use`: `Pane` L107, `SplitAxis` L107, `SplitPane` L107, `SplitSpec` L107, `splitter_key` L107
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/split.rs:171`): `split_pane` L175
+  - `Element` (`src/widgets/split.rs:172`): `split_pane` L176
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `split.rs` (theo tên; 17 test)
-  - `split_input.rs` (theo tên; 33 test)
+  - `split_input.rs` (theo tên; 36 test)
   - `split_table.rs` (theo tên; 1 test)
   - `table_columns.rs` (theo import; 15 test)
 
@@ -1324,7 +1324,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `clipboard.rs` (theo import; 46 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `list_text_clip.rs` (theo import; 16 test)
-  - `split_input.rs` (theo import; 33 test)
+  - `split_input.rs` (theo import; 36 test)
   - `text_area.rs` (theo import; 57 test)
 
 ## widgets::virtual_list
@@ -1347,7 +1347,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `virtual_list_model.rs` (theo tên; 2 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
   - `paint.rs` (theo import; 50 test)
-  - `split_input.rs` (theo import; 33 test)
+  - `split_input.rs` (theo import; 36 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 15 test)
 

@@ -914,7 +914,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/tabs.rs",
@@ -2464,7 +2464,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/split_table.rs",
@@ -2585,7 +2585,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 3186,
+          "line": 3191,
           "name": "PendingSizes",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2649,7 +2649,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3689,
+          "line": 3694,
           "name": "area_frames",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2657,7 +2657,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3301,
+          "line": 3306,
           "name": "canvas_ime",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2673,7 +2673,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3402,
+          "line": 3407,
           "name": "deliver_input",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2689,7 +2689,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3530,
+          "line": 3535,
           "name": "focused_text_input",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2713,7 +2713,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3010,
+          "line": 3015,
           "name": "ime_to_focused",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2721,7 +2721,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 2791,
+          "line": 2796,
           "name": "key_handled_by_app",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2729,7 +2729,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 2809,
+          "line": 2814,
           "name": "key_pressed",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2737,7 +2737,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 2983,
+          "line": 2988,
           "name": "key_released",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2745,7 +2745,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 2884,
+          "line": 2889,
           "name": "key_target_in_scope",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2753,7 +2753,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3241,
+          "line": 3246,
           "name": "next_transition",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2785,7 +2785,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3353,
+          "line": 3358,
           "name": "report_ime_area",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2857,7 +2857,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3622,
+          "line": 3627,
           "name": "sync_text_values",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2865,7 +2865,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3369,
+          "line": 3374,
           "name": "take_canvas_input",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2873,7 +2873,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3493,
+          "line": 3498,
           "name": "text_area_of",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2881,7 +2881,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3650,
+          "line": 3655,
           "name": "text_frames",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2889,7 +2889,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 2998,
+          "line": 3003,
           "name": "text_input",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2897,7 +2897,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3548,
+          "line": 3553,
           "name": "text_input_event",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2905,7 +2905,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3472,
+          "line": 3477,
           "name": "text_input_of",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -2913,7 +2913,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 3333,
+          "line": 3338,
           "name": "transitions_pending",
           "path": "src/dispatch.rs",
           "vis": "pub(crate)"
@@ -3121,11 +3121,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 3191,
+          "line": 3196,
           "methods": [
             {
               "class": "production",
-              "line": 3192,
+              "line": 3197,
               "name": "new",
               "vis": "pub(crate)"
             }
@@ -3137,11 +3137,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 38,
+          "line": 40,
           "methods": [
             {
               "class": "production",
-              "line": 40,
+              "line": 42,
               "name": "holds",
               "vis": "pub(super)"
             }
@@ -3868,7 +3868,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/table.rs",
@@ -4950,7 +4950,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/split_table.rs",
@@ -6133,7 +6133,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/split_table.rs",
@@ -7597,7 +7597,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/split_table.rs",
@@ -8336,7 +8336,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/table_columns.rs",
@@ -9194,11 +9194,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 171,
+          "line": 172,
           "methods": [
             {
               "class": "production",
-              "line": 175,
+              "line": 176,
               "name": "split_pane",
               "vis": "pub"
             }
@@ -9860,7 +9860,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/split_table.rs",
@@ -10528,7 +10528,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/text_generation_observe.rs",
@@ -10876,7 +10876,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/text_input.rs",
@@ -11038,7 +11038,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/text_area.rs",
@@ -11133,7 +11133,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 106,
+          "line": 107,
           "name": "Pane",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -11141,7 +11141,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 106,
+          "line": 107,
           "name": "SplitAxis",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -11149,7 +11149,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 106,
+          "line": 107,
           "name": "SplitPane",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -11157,7 +11157,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 106,
+          "line": 107,
           "name": "SplitSpec",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -11165,7 +11165,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 106,
+          "line": 107,
           "name": "splitter_key",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -11185,11 +11185,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 171,
+          "line": 172,
           "methods": [
             {
               "class": "production",
-              "line": 175,
+              "line": 176,
               "name": "split_pane",
               "vis": "pub"
             }
@@ -11211,7 +11211,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "name",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/split_table.rs",
@@ -11933,7 +11933,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/text_area.rs",
@@ -12100,7 +12100,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 33
+            "tests": 36
           },
           {
             "file": "tests/table.rs",

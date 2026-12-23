@@ -44,7 +44,8 @@
 //! Kéo vạch chỉ đổi hai ô kề nó, không ô nào xuống dưới `min`. Khi đang kéo, UI giữ cỡ tạm và chỉ layout lại: `view` không chạy.
 //! `on_resize` phát một lần lúc nhả nếu cỡ có đổi; với [`SplitPane::live`] thì phát ở mỗi lần cỡ đổi. App bỏ qua thông điệp
 //! thì cỡ cũ hiện lại. Lần kéo bị bỏ, không phát gì, khi cửa sổ mất focus, modal mở, vùng chứa bị vô hiệu, hay số ô đổi. Nhấn
-//! vạch không lấy focus của ô đang gõ.
+//! vạch không lấy focus của ô đang gõ. Lăn chuột cuộn `ScrollView` chứa vạch ngang khi đang kéo thì vạch vẫn theo con trỏ, tức cỡ
+//! đổi thêm đúng đoạn vừa cuộn.
 //!
 //! # Bàn phím
 //!
