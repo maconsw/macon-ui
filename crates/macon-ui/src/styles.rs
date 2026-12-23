@@ -160,8 +160,39 @@ impl ContrastIssue {
 /// Một thứ đã vẽ lên lớp, kèm vùng clip hiệu lực (toạ độ tuyệt đối).
 struct Painted {
     rect: Rect,
-    clip: Option<Rect>,
+    clip: Clip,
     paint: Paint,
+}
+
+/// Vùng clip hiệu lực (toạ độ tuyệt đối): giao các hình bao, và từng clip bo góc còn cắt góc.
+#[derive(Clone, Default)]
+struct Clip {
+    bounds: Option<Rect>,
+    /// (hình, bán kính dp > 0) của mỗi clip bo góc đang bọc.
+    rounded: Vec<(Rect, f32)>,
+}
+
+impl Clip {
+    /// `p` có nằm ngoài mọi góc bị cắt không (không xét [`Clip::bounds`]).
+    fn keeps_corner(&self, p: Point) -> bool {
+        self.rounded
+            .iter()
+            .all(|&(r, radius)| in_rounded(r, radius, p))
+    }
+
+    fn contains(&self, p: Point) -> bool {
+        self.bounds.is_none_or(|b| b.contains(p)) && self.keeps_corner(p)
+    }
+
+    /// Clip này giao thêm hình chữ nhật `shape` bo góc `radius` (0 là góc vuông).
+    fn narrowed(&self, shape: Rect, radius: f32) -> Clip {
+        let mut out = self.clone();
+        out.bounds = narrow(self.bounds, shape);
+        if radius > 0.0 {
+            out.rounded.push((shape, radius));
+        }
+        out
+    }
 }
 
 enum Paint {
@@ -211,7 +242,7 @@ fn inside(r: &Painted, p: Point) -> bool {
         Paint::Fill { radius, .. } => radius,
         Paint::Layer { .. } => 0.0,
     };
-    in_rounded(r.rect, radius, p) && r.clip.is_none_or(|c| c.contains(p))
+    in_rounded(r.rect, radius, p) && r.clip.contains(p)
 }
 
 /// Điểm thăm dò của chữ có gốc `origin` dưới `clip`: `origin + (1, 1)` nếu nó nằm trong clip và trong hộp chữ;
@@ -245,6 +276,63 @@ fn probe_point(origin: Point, extent: Size, margin: f32, clip: Option<Rect>) -> 
 
 fn narrow(clip: Option<Rect>, to: Rect) -> Option<Rect> {
     Some(clip.map_or(to, |c| intersect(c, to)))
+}
+
+/// Dời `first` (từ [`probe_point`]) ra khỏi góc bị clip bo góc cắt, tới chỗ còn hiện gần nó trên đoạn thẳng nối
+/// với điểm sâu nhất của hộp chữ. Thử hộp chữ từ `origin` trước, rồi hộp mở rộng thêm `margin` như
+/// [`probe_point`]. `None` nếu không tìm được điểm nào còn hiện: chữ bị cắt hết.
+fn uncut_probe(
+    first: Point,
+    origin: Point,
+    extent: Size,
+    margin: f32,
+    clip: &Clip,
+) -> Option<Point> {
+    if clip.keeps_corner(first) {
+        return Some(first);
+    }
+    // Có clip bo góc thì luôn có hình bao.
+    let bounds = clip.bounds?;
+    for pad in [0.0, margin] {
+        let range = |origin: f32, extent: f32, lo: f32, size: f32| {
+            let start = (origin - pad).max(lo);
+            let end = (origin + extent + pad).min(lo + size);
+            // Mép phải/dưới của hình bao là mở.
+            (start < end).then(|| (start, (end - 0.01).max(start)))
+        };
+        let x = range(origin.x, extent.width, bounds.origin.x, bounds.size.width);
+        let y = range(origin.y, extent.height, bounds.origin.y, bounds.size.height);
+        let (Some((left, right)), Some((top, bottom))) = (x, y) else {
+            continue;
+        };
+        // Điểm của hộp gần phần giữa (không bị bo) của các hình nhất.
+        let mut seen = first;
+        for &(r, radius) in &clip.rounded {
+            seen.x = seen
+                .x
+                .max(r.origin.x + radius)
+                .min(r.origin.x + r.size.width - radius);
+            seen.y = seen
+                .y
+                .max(r.origin.y + radius)
+                .min(r.origin.y + r.size.height - radius);
+        }
+        seen = Point::new(seen.x.max(left).min(right), seen.y.max(top).min(bottom));
+        if !clip.contains(seen) {
+            continue;
+        }
+        let mut hidden = first;
+        for _ in 0..24 {
+            let mid = Point::new((hidden.x + seen.x) / 2.0, (hidden.y + seen.y) / 2.0);
+            if clip.contains(mid) {
+                seen = mid;
+            } else {
+                hidden = mid;
+            }
+        }
+        return Some(seen);
+    }
+    None
 }
 
 /// Màu (có alpha) tại `p` của một lớp: bắt đầu từ `base`, chồng lần lượt những gì đã vẽ chứa `p`.
@@ -467,7 +555,7 @@ fn audit_walk(
     list: &DisplayList,
     scope: &mut Scope<'_>,
     offset: Point,
-    clip: Option<Rect>,
+    clip: &Clip,
     max_chars: usize,
     issues: &mut Vec<ContrastIssue>,
 ) {
@@ -481,7 +569,7 @@ fn audit_walk(
         match primitive {
             Primitive::Rect(r) => scope.painted.push(Painted {
                 rect: shift(r.rect),
-                clip,
+                clip: clip.clone(),
                 paint: Paint::Fill {
                     color: r.fill,
                     radius: r.effective_corner_radius(),
@@ -500,7 +588,9 @@ fn audit_walk(
                 let origin = Point::new(t.origin.x + offset.x, t.origin.y + offset.y);
                 let extent = text_extent_bound(drawn_text(&t.text, max_chars), &t.style, &spans);
                 let margin = ink_margin(&t.style, &spans);
-                let Some(first) = probe_point(origin, extent, margin, clip) else {
+                let Some(first) = probe_point(origin, extent, margin, clip.bounds)
+                    .and_then(|p| uncut_probe(p, origin, extent, margin, clip))
+                else {
                     continue;
                 };
                 let width = first_line_min_width(drawn_text(&t.text, max_chars), &t.style, &spans);
@@ -508,14 +598,16 @@ fn audit_walk(
                 // trước, rồi texture mới ghép xuống). Ngoài viewport hai cách đo trùng `contrast_ratio`.
                 // Màu từng lớp tại mỗi điểm thăm dò tính MỘT lần, dùng chung cho mọi màu hiệu lực của đoạn.
                 // Chữ đã vẽ trước đó cố ý không được ghi vào lớp (xem giới hạn của `audit_text_contrast`).
-                let backdrops: Vec<(Vec<Color>, Color)> = probe_points(first, origin, width, clip)
-                    .into_iter()
-                    .map(|p| {
-                        let layers = layer_colors(scope, p);
-                        let c = resolve(&layers, None);
-                        (layers, Color::rgb(c.r, c.g, c.b))
-                    })
-                    .collect();
+                let backdrops: Vec<(Vec<Color>, Color)> =
+                    probe_points(first, origin, width, clip.bounds)
+                        .into_iter()
+                        .filter(|&p| clip.keeps_corner(p))
+                        .map(|p| {
+                            let layers = layer_colors(scope, p);
+                            let c = resolve(&layers, None);
+                            (layers, Color::rgb(c.r, c.g, c.b))
+                        })
+                        .collect();
                 for (color, piece) in colors {
                     // Tương phản xấu nhất qua các điểm; hoà thì giữ điểm đầu.
                     let mut worst: Option<(f32, Color)> = None;
@@ -561,7 +653,7 @@ fn audit_walk(
                         &v.content,
                         &mut layer,
                         rect.origin,
-                        narrow(clip, rect),
+                        &clip.narrowed(rect, 0.0),
                         max_chars,
                         issues,
                     );
@@ -569,7 +661,7 @@ fn audit_walk(
                 };
                 scope.painted.push(Painted {
                     rect,
-                    clip,
+                    clip: clip.clone(),
                     paint: Paint::Layer {
                         background: v.background,
                         inner,
@@ -578,13 +670,16 @@ fn audit_walk(
             }
             Primitive::Clip(g) => {
                 let inner = match g.shape() {
-                    ClipShape::Rect(shape) => narrow(clip, shift(*shape)),
-                    // Clip bo góc: dùng hình chữ nhật bao, bỏ qua phần bị cắt ở bốn góc.
-                    ClipShape::RoundedRect { rect: shape, .. } => narrow(clip, shift(*shape)),
+                    ClipShape::Rect(shape) => clip.narrowed(shift(*shape), 0.0),
+                    ClipShape::RoundedRect {
+                        rect: shape,
+                        radius,
+                        ..
+                    } => clip.narrowed(shift(*shape), *radius),
                     // Hình clip tương lai: chưa biết giao thế nào, giữ nguyên clip hiện tại.
-                    _ => clip,
+                    _ => clip.clone(),
                 };
-                audit_walk(g.content(), scope, offset, inner, max_chars, issues);
+                audit_walk(g.content(), scope, offset, &inner, max_chars, issues);
             }
             // Biến thể tương lai của engine: chưa biết cách tính nền, bỏ qua.
             _ => {}
@@ -663,6 +758,13 @@ fn audit_walk(
 ///   không nhận màu rect đó. Chỉ xét màu nền của rect (viền không được tính; cạnh bo khử răng cưa không
 ///   mô hình hoá, điểm thăm dò được coi là trong hoặc ngoài hẳn). Biến thể `Primitive` mới của engine bị bỏ qua; nội dung
 ///   canvas là việc của app tự kiểm.
+/// - Clip bo góc ([`ClipShape::RoundedRect`](crate::engine::display_list::ClipShape)) cũng được xét đúng hình
+///   bo, cho cả rect, viewport và chữ: điểm thăm dò ở góc bị cắt không được dùng. Chữ có điểm đầu rơi vào góc đó
+///   được thăm dò tại chỗ còn hiện gần đó trong hộp chữ ước lượng (có thể xa hơn glyph thật, nên có thể báo
+///   thừa hoặc đọc nền mà glyph không tới); hai điểm còn lại của dòng đầu bị bỏ nếu rơi vào góc cắt. Giới hạn:
+///   cạnh khử răng cưa không mô hình hoá; hình vượt 32768 pixel vật lý engine chỉ cắt theo hộp bao, audit (tính
+///   bằng dp, không biết `scale`) vẫn bo góc; nhiều clip bo góc lồng nhau có phần giao rất lệch có thể bị coi là
+///   cắt hết chữ (bỏ sót).
 pub fn audit_text_contrast(list: &DisplayList, clear: Color) -> Vec<ContrastIssue> {
     audit_with_char_limit(list, clear, DEFAULT_MAX_DRAWN_CHARS)
 }
@@ -679,7 +781,7 @@ fn audit_with_char_limit(list: &DisplayList, clear: Color, max_chars: usize) -> 
         list,
         &mut root,
         Point::default(),
-        None,
+        &Clip::default(),
         max_chars,
         &mut issues,
     );
@@ -1257,6 +1359,98 @@ mod tests {
         l.push_clip(ClipGroup::new(shape, inner).unwrap());
         text(&mut l, 100.0, 100.0, "out", Color::WHITE);
         let issues = audit_text_contrast(&l, hex(0x000000));
+        assert!(issues.is_empty(), "{issues:?}");
+    }
+
+    /// `content` trong clip bo góc `area`, bán kính `radius`.
+    fn rounded_clip(area: Rect, radius: f32, content: DisplayList) -> DisplayList {
+        let mut l = DisplayList::new();
+        let shape = ClipShape::rounded_rect(area, radius);
+        l.push_clip(ClipGroup::new(shape, content).unwrap());
+        l
+    }
+
+    #[test]
+    fn audit_sees_below_a_card_in_the_cut_corner_of_a_rounded_clip() {
+        // Thẻ trắng bị clip bo góc: góc đã cắt lộ nền đen, kể cả khi clip bo góc còn bọc thêm một clip vuông.
+        let area = rect(0.0, 0.0, 80.0, 80.0);
+        let mut card = DisplayList::new();
+        fill(&mut card, area, Color::WHITE);
+        let mut square = DisplayList::new();
+        square.push_clip(ClipGroup::new(ClipShape::Rect(area), card.clone()).unwrap());
+        for content in [card, square] {
+            let mut l = rounded_clip(area, 40.0, content);
+            text(&mut l, 2.0, 2.0, "a", Color::BLACK);
+            let issues = audit_text_contrast(&l, Color::BLACK);
+            assert_eq!(issues.len(), 1, "{issues:?}");
+            assert_eq!(issues[0].bg, Color::BLACK);
+        }
+    }
+
+    #[test]
+    fn audit_cuts_a_viewport_at_the_corners_of_a_rounded_clip() {
+        let area = rect(0.0, 0.0, 80.0, 80.0);
+        let mut view = DisplayList::new();
+        view.push_viewport(ViewportPrimitive::new(
+            area,
+            Color::WHITE,
+            DisplayList::new(),
+        ));
+        let mut l = rounded_clip(area, 40.0, view);
+        text(&mut l, 2.0, 2.0, "a", Color::BLACK);
+        let issues = audit_text_contrast(&l, Color::BLACK);
+        assert_eq!(issues.len(), 1, "{issues:?}");
+        assert_eq!(issues[0].bg, Color::BLACK);
+    }
+
+    #[test]
+    fn audit_moves_the_probe_of_text_in_a_cut_corner_into_the_visible_part() {
+        // Ô đen nằm trọn trong góc đã cắt nên không hiện: chữ trắng bắt đầu ở góc đó thật ra nằm trên thẻ trắng.
+        // Thử cả bốn góc; ở góc phải, gốc nằm sát mép cong nên chữ chạy ra khỏi phần hiện.
+        let area = rect(0.0, 0.0, 80.0, 80.0);
+        for (corner, origin) in [
+            (rect(0.0, 0.0, 6.0, 6.0), (0.0, 0.0)),
+            (rect(0.0, 74.0, 6.0, 6.0), (0.0, 72.0)),
+            (rect(74.0, 0.0, 6.0, 6.0), (73.0, 2.0)),
+            (rect(74.0, 74.0, 6.0, 6.0), (73.0, 72.0)),
+        ] {
+            let mut inner = DisplayList::new();
+            fill(&mut inner, area, Color::WHITE);
+            fill(&mut inner, corner, Color::BLACK);
+            text(&mut inner, origin.0, origin.1, "abcdefgh", Color::WHITE);
+            let l = rounded_clip(area, 40.0, inner);
+            let issues = audit_text_contrast(&l, Color::BLACK);
+            assert_eq!(issues.len(), 1, "{origin:?}: {issues:?}");
+            assert_eq!(issues[0].bg, Color::WHITE, "{origin:?}");
+        }
+    }
+
+    #[test]
+    fn audit_skips_text_that_a_rounded_clip_cuts_away_entirely() {
+        let area = rect(0.0, 0.0, 100.0, 100.0);
+        let mut inner = DisplayList::new();
+        fill(&mut inner, area, Color::WHITE);
+        inner.push_text(TextPrimitive::new(
+            Point::new(0.0, 0.0),
+            "a",
+            Color::WHITE,
+            TextStyle::new(2.0),
+        ));
+        let l = rounded_clip(area, 50.0, inner);
+        let issues = audit_text_contrast(&l, Color::BLACK);
+        assert!(issues.is_empty(), "{issues:?}");
+    }
+
+    #[test]
+    fn audit_drops_first_line_probes_that_fall_in_a_cut_corner() {
+        // Phần cuối dòng chữ bị góc bo cắt: ô đen chỉ nằm trong góc đó không được tính là nền của chữ.
+        let area = rect(0.0, 0.0, 80.0, 80.0);
+        let mut inner = DisplayList::new();
+        fill(&mut inner, area, Color::WHITE);
+        fill(&mut inner, rect(60.0, 0.0, 20.0, 10.0), Color::BLACK);
+        text(&mut inner, 50.0, 2.0, "abcdefgh", Color::BLACK);
+        let l = rounded_clip(area, 40.0, inner);
+        let issues = audit_text_contrast(&l, Color::BLACK);
         assert!(issues.is_empty(), "{issues:?}");
     }
 

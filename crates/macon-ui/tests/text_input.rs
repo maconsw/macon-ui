@@ -20,7 +20,7 @@ use macon_ui::engine::display_list::{
     ClipGroup, ClipShape, DisplayList, MAX_CLIP_DEPTH, Primitive, RectPrimitive,
 };
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
-use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton};
+use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton, ScrollDelta};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::engine::scheduler::TimerId;
 use macon_ui::engine::text::TextStyle;
@@ -973,6 +973,71 @@ fn typing_into_a_scrolled_out_input_scrolls_it_back_into_view() {
         let back = inside(h.rect_of(&field).unwrap(), viewport);
         assert_eq!(back, returns, "{name}");
     }
+}
+
+/// `Scrolled` đang focus ô nhập (Tab), rồi con lăn đưa độ lệch của `ScrollView` tới `offset`; `redraw`: có vẽ khung đó không.
+fn scrolled_to(offset: f32, redraw: bool) -> Harness<Scrolled> {
+    let mut h = Harness::new(
+        Scrolled {
+            value: "xin".to_owned(),
+        },
+        VIEWPORT,
+    );
+    h.key(NamedKey::Tab);
+    let wheel = PlatformEvent::Scroll {
+        delta: ScrollDelta::Points {
+            x: 0.0,
+            y: sv_offset(&h) - offset,
+        },
+        position: Point::new(20.0, 20.0),
+    };
+    if redraw {
+        h.send(wheel);
+    } else {
+        h.send_before_redraw(wheel);
+    }
+    assert_eq!(sv_offset(&h), offset, "tiền đề");
+    h
+}
+
+fn sv_offset(h: &Harness<Scrolled>) -> f32 {
+    let sv = WidgetId::from_keys(["sv"]);
+    h.ui_app().runtime().scroll_offset(&sv).unwrap()
+}
+
+/// ui#100: ô (90..122 trong nội dung, dòng chữ từ 97) còn thấy một phần nhưng dòng con trỏ bị cắt: gõ thì cả ô được cuộn vào.
+/// Dòng con trỏ còn thấy trọn thì không cuộn.
+#[test]
+fn typing_into_a_partly_visible_input_scrolls_only_when_the_caret_is_cut() {
+    for (offset, scrolls) in [(110.0, true), (93.0, false)] {
+        let mut h = scrolled_to(offset, true);
+        h.type_text("!");
+        assert_eq!(h.app().value, "xin!");
+        let rect = h.rect_of(&WidgetId::from_keys(["sv", "field"])).unwrap();
+        let viewport = h.rect_of(&WidgetId::from_keys(["sv"])).unwrap();
+        assert_eq!(inside(rect, viewport), scrolls, "{offset}: {rect:?}");
+        assert_eq!(sv_offset(&h) != offset, scrolls, "{offset}");
+    }
+}
+
+/// ui#100: con lăn rồi phím trong cùng một khung (khung đã chốt còn thấy ô): thao tác sau thắng, ô được cuộn về. Phím rồi con
+/// lăn thì con lăn thắng.
+#[test]
+fn a_key_after_a_wheel_in_the_same_frame_scrolls_the_input_back() {
+    let field = WidgetId::from_keys(["sv", "field"]);
+    let viewport = |h: &Harness<Scrolled>| h.rect_of(&WidgetId::from_keys(["sv"])).unwrap();
+    let mut h = scrolled_to(182.0, false);
+    h.type_text("!");
+    assert!(inside(h.rect_of(&field).unwrap(), viewport(&h)));
+
+    let mut h = scrolled_to(40.0, true);
+    h.send_before_redraw(PlatformEvent::TextInput("!".to_owned()));
+    h.send(PlatformEvent::Scroll {
+        delta: ScrollDelta::Points { x: 0.0, y: -142.0 },
+        position: Point::new(20.0, 20.0),
+    });
+    assert_eq!(h.app().value, "xin!");
+    assert_eq!(sv_offset(&h), 182.0, "con lăn đến sau thắng");
 }
 
 // ---------------------------------------------------------------------------------------------

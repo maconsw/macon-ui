@@ -10,6 +10,7 @@ use macon_ui::layouts::{LayoutNode, Length, ScrollInfo};
 use macon_ui::runtime::{EventFlow, Ui};
 use macon_ui::testing::Harness;
 use macon_ui::widgets::list::ListItem;
+use macon_ui::widgets::text_input::TextInput;
 use macon_ui::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
 
 const WINDOW: Size = Size {
@@ -392,4 +393,22 @@ fn tab_scrolls_a_scroll_view_in_a_row_into_the_part_inside_the_window() {
         );
         seen.push(id);
     }
+}
+
+/// ui#95, ui#100 theo chiều ngang: gõ vào ô nhập đang focus mà `scroll_row` đã cuộn khuất thì ô được cuộn về.
+#[test]
+fn typing_brings_a_field_scrolled_out_of_a_row_back() {
+    fn form() -> Element<Msg> {
+        let field = Element::text_input(TextInput::new(String::new(), |_| Msg::Pick))
+            .width(Length::Fixed(100.0))
+            .with_key("field");
+        let rest = Element::label("x").width(Length::Fixed(500.0));
+        Element::scroll_row(vec![field, rest]).fill()
+    }
+    let mut h = start(form);
+    h.press("Tab");
+    wheel(&mut h, -300.0, 0.0);
+    assert_eq!(offset(&h, "scroll_row"), 300.0);
+    h.type_text("a");
+    assert_eq!(offset(&h, "scroll_row"), 0.0);
 }

@@ -345,7 +345,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 2674,
+          "line": 2727,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -826,11 +826,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 2558,
+          "line": 2611,
           "methods": [
             {
               "class": "production",
-              "line": 2562,
+              "line": 2615,
               "name": "event",
               "vis": ""
             }
@@ -988,7 +988,7 @@
           {
             "file": "tests/scroll.rs",
             "match": "import",
-            "tests": 80
+            "tests": 81
           },
           {
             "file": "tests/scroll_intent_model.rs",
@@ -998,7 +998,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -1023,7 +1023,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 57
+            "tests": 59
           },
           {
             "file": "tests/text_generation_observe.rs",
@@ -1033,7 +1033,7 @@
           {
             "file": "tests/text_input.rs",
             "match": "import",
-            "tests": 52
+            "tests": 54
           },
           {
             "file": "tests/text_input_model.rs",
@@ -2805,7 +2805,7 @@
           {
             "file": "tests/scroll.rs",
             "match": "import",
-            "tests": 80
+            "tests": 81
           },
           {
             "file": "tests/scroll_intent_model.rs",
@@ -2815,7 +2815,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -2865,7 +2865,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 57
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -2880,7 +2880,7 @@
           {
             "file": "tests/text_input.rs",
             "match": "import",
-            "tests": 52
+            "tests": 54
           },
           {
             "file": "tests/text_input_model.rs",
@@ -4581,7 +4581,7 @@
           {
             "file": "tests/scroll.rs",
             "match": "import",
-            "tests": 80
+            "tests": 81
           },
           {
             "file": "tests/scroll_intent_model.rs",
@@ -4591,7 +4591,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -4636,7 +4636,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 57
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -4646,7 +4646,7 @@
           {
             "file": "tests/text_input.rs",
             "match": "import",
-            "tests": 52
+            "tests": 54
           },
           {
             "file": "tests/text_input_model.rs",
@@ -5761,7 +5761,7 @@
           {
             "file": "tests/scroll.rs",
             "match": "import",
-            "tests": 80
+            "tests": 81
           },
           {
             "file": "tests/scroll_intent_model.rs",
@@ -5771,7 +5771,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -5816,7 +5816,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 57
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -5831,7 +5831,7 @@
           {
             "file": "tests/text_input.rs",
             "match": "import",
-            "tests": 52
+            "tests": 54
           },
           {
             "file": "tests/text_input_model.rs",
@@ -6008,7 +6008,7 @@
           {
             "file": "tests/scroll.rs",
             "match": "import",
-            "tests": 80
+            "tests": 81
           },
           {
             "file": "tests/skel.rs",
@@ -7016,7 +7016,7 @@
           {
             "file": "tests/scroll.rs",
             "match": "import",
-            "tests": 80
+            "tests": 81
           },
           {
             "file": "tests/scroll_intent_model.rs",
@@ -7026,7 +7026,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -7076,7 +7076,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 57
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -7091,7 +7091,7 @@
           {
             "file": "tests/text_input.rs",
             "match": "import",
-            "tests": 52
+            "tests": 54
           },
           {
             "file": "tests/text_input_model.rs",
@@ -7407,7 +7407,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 666,
+          "line": 768,
           "name": "audit_text_contrast",
           "path": "src/styles.rs",
           "vis": "pub"
@@ -7471,7 +7471,7 @@
           "declared": true,
           "doc": "Typed style API, design tokens (màu, typography, spacing, radius).",
           "path": "src/styles.rs",
-          "tests": 58
+          "tests": 63
         }
       ],
       "methods": [
@@ -7545,7 +7545,7 @@
           {
             "file": "tests/text_input.rs",
             "match": "import",
-            "tests": 52
+            "tests": 54
           },
           {
             "file": "tests/text_input_paint.rs",
@@ -7558,7 +7558,7 @@
             "tests": 55
           }
         ],
-        "unit": 58
+        "unit": 63
       },
       "used_by": [
         "themes"
@@ -8530,7 +8530,7 @@
           {
             "file": "tests/scroll.rs",
             "match": "import",
-            "tests": 80
+            "tests": 81
           },
           {
             "file": "tests/scroll_intent_model.rs",
@@ -8540,7 +8540,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -8590,7 +8590,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 57
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -8605,7 +8605,7 @@
           {
             "file": "tests/text_input.rs",
             "match": "import",
-            "tests": 52
+            "tests": 54
           },
           {
             "file": "tests/text_input_model.rs",
@@ -9299,7 +9299,7 @@
           {
             "file": "tests/scroll.rs",
             "match": "import",
-            "tests": 80
+            "tests": 81
           },
           {
             "file": "tests/scroll_intent_model.rs",
@@ -9339,12 +9339,12 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 57
+            "tests": 59
           },
           {
             "file": "tests/text_input.rs",
             "match": "import",
-            "tests": 52
+            "tests": 54
           },
           {
             "file": "tests/text_input_model.rs",
@@ -9461,7 +9461,7 @@
           "declared": true,
           "doc": "Yêu cầu cuộn vào tầm nhìn đang chờ ([`PendingScroll`]) và bộ phân xử các nguồn cuộn ([`ScrollIntent::arbitrate`]). Quy tắc và bảng ở mục \"Phân xử\" của tài liệu [`widgets::scroll`](crate::widgets::scroll), nơi cũng thực hiện yêu cầu.",
           "path": "src/widget_state/scroll.rs",
-          "tests": 1
+          "tests": 2
         },
         {
           "class": "production",
@@ -9661,18 +9661,24 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 18,
+          "line": 22,
           "methods": [
             {
               "class": "production",
-              "line": 21,
+              "line": 26,
               "name": "take_for_frame",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 30,
-              "name": "is_some",
+              "line": 39,
+              "name": "take_caret",
+              "vis": "pub(crate)"
+            },
+            {
+              "class": "production",
+              "line": 53,
+              "name": "needs_layout",
               "vis": "pub(crate)"
             }
           ],
@@ -9683,11 +9689,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 60,
+          "line": 85,
           "methods": [
             {
               "class": "production",
-              "line": 63,
+              "line": 88,
               "name": "arbitrate",
               "vis": "pub(crate)"
             }
@@ -9762,7 +9768,7 @@
       "root": "src/widget_state.rs",
       "tests": {
         "integration": [],
-        "unit": 14
+        "unit": 15
       },
       "used_by": [
         "app",
@@ -10708,11 +10714,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1258,
+          "line": 1263,
           "methods": [
             {
               "class": "production",
-              "line": 1259,
+              "line": 1264,
               "name": "fmt",
               "vis": ""
             }
@@ -10724,11 +10730,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1442,
+          "line": 1447,
           "methods": [
             {
               "class": "production",
-              "line": 1443,
+              "line": 1448,
               "name": "default",
               "vis": ""
             }
@@ -10946,7 +10952,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -10991,7 +10997,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 57
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -11006,7 +11012,7 @@
           {
             "file": "tests/text_input.rs",
             "match": "import",
-            "tests": 52
+            "tests": 54
           },
           {
             "file": "tests/text_input_model.rs",
@@ -11530,7 +11536,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 523,
+  "src_tests": 529,
   "unmatched_integration_tests": [],
   "widgets": [
     {
@@ -11666,7 +11672,7 @@
           {
             "file": "tests/text_input.rs",
             "match": "import",
-            "tests": 52
+            "tests": 54
           }
         ],
         "unit": 7
@@ -12294,7 +12300,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/split_input.rs",
@@ -12304,7 +12310,7 @@
           {
             "file": "tests/text_input.rs",
             "match": "import",
-            "tests": 52
+            "tests": 54
           },
           {
             "file": "tests/virtual_list.rs",
@@ -12471,12 +12477,12 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 57
+            "tests": 59
           },
           {
             "file": "tests/text_input.rs",
             "match": "import",
-            "tests": 52
+            "tests": 54
           },
           {
             "file": "tests/text_input_model.rs",
@@ -12539,7 +12545,7 @@
           {
             "file": "tests/scroll.rs",
             "match": "name",
-            "tests": 80
+            "tests": 81
           },
           {
             "file": "tests/scroll_intent_model.rs",
@@ -12549,7 +12555,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "name",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -13174,7 +13180,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "name",
-            "tests": 57
+            "tests": 59
           },
           {
             "file": "tests/text_area_model.rs",
@@ -13297,11 +13303,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1258,
+          "line": 1263,
           "methods": [
             {
               "class": "production",
-              "line": 1259,
+              "line": 1264,
               "name": "fmt",
               "vis": ""
             }
@@ -13313,11 +13319,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1442,
+          "line": 1447,
           "methods": [
             {
               "class": "production",
-              "line": 1443,
+              "line": 1448,
               "name": "default",
               "vis": ""
             }
@@ -13334,7 +13340,7 @@
           {
             "file": "tests/text_input.rs",
             "match": "name",
-            "tests": 52
+            "tests": 54
           },
           {
             "file": "tests/text_input_model.rs",
@@ -13382,6 +13388,11 @@
             "tests": 16
           },
           {
+            "file": "tests/scroll_row.rs",
+            "match": "import",
+            "tests": 15
+          },
+          {
             "file": "tests/split_input.rs",
             "match": "import",
             "tests": 37
@@ -13389,7 +13400,7 @@
           {
             "file": "tests/text_area.rs",
             "match": "import",
-            "tests": 57
+            "tests": 59
           }
         ],
         "unit": 30
@@ -13551,7 +13562,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 14
+            "tests": 15
           },
           {
             "file": "tests/split_input.rs",
