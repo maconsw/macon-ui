@@ -785,6 +785,11 @@ impl AreaFrame {
         snap_to_pixel(self.top + line as f32 * self.line_h, self.scale)
     }
 
+    /// Hộp con trỏ (cao bằng dòng, chưa cắt); `None` khi ô không focus.
+    pub(crate) fn caret(&self) -> Option<Rect> {
+        self.caret
+    }
+
     /// Vùng IME (như `TextInput`): hộp con trỏ cắt vào vùng thấy được và cửa sổ.
     pub(crate) fn ime_area(&self) -> Option<Rect> {
         ime_area_of(self.caret?, self.clip, self.bounds)

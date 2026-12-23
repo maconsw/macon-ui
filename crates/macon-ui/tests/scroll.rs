@@ -1274,6 +1274,45 @@ fn tab_scrolls_into_the_part_of_a_scroll_view_that_is_inside_the_window() {
     assert_eq!((h.focused(), offset(&h)), (Some(row(0)), 0.0));
 }
 
+/// ui#100: `ScrollView` trong (cao 480) nằm trong `ScrollView` ngoài (cao 500, chỉ cuộn được 20) thò ra dưới cửa sổ (cao 300).
+/// Vùng ngoài không đưa được đáy vùng trong vào cửa sổ, nên vùng trong phải cuộn hàng vào phần còn thấy của nó. Hàng 16 trở
+/// đi ở dưới đáy cửa sổ kể cả khi cả hai đã cuộn hết.
+#[test]
+fn tab_scrolls_a_nested_scroll_view_into_its_part_inside_the_window() {
+    let rows = (0..20)
+        .map(|i| {
+            El::button(format!("b{i}"), ())
+                .with_key(format!("b{i}"))
+                .height(Length::Fixed(ROW_H))
+        })
+        .collect();
+    let tree = El::column(vec![
+        El::scroll_view(vec![
+            El::scroll_view(rows)
+                .with_key("inner")
+                .width(Length::Fixed(150.0))
+                .height(Length::Fixed(480.0)),
+            filler(40.0).with_key("tail"),
+        ])
+        .with_key("outer")
+        .width(Length::Fixed(200.0))
+        .height(Length::Fixed(500.0)),
+    ]);
+    let id =
+        |i: usize| WidgetId::from_keys(["outer".to_owned(), "inner".to_owned(), format!("b{i}")]);
+    let mut h = Harness::new(Tree(tree), VIEWPORT);
+    let window = Rect::new(pt(0.0, 0.0), VIEWPORT);
+    for i in 0..16 {
+        h.press("Tab");
+        assert_eq!(h.focused(), Some(id(i)));
+        let r = h.rect_of(&id(i)).unwrap();
+        assert!(within(r, window), "hàng {i}: {r:?}");
+    }
+    h.press("Tab");
+    assert_eq!(h.focused(), Some(id(0)));
+    assert!(within(h.rect_of(&id(0)).unwrap(), window));
+}
+
 /// Nút trong hai `ScrollView` lồng nhau: vùng cuộn trong cũng nằm dưới nếp gấp của vùng ngoài.
 #[test]
 fn tab_scrolls_every_ancestor_to_reach_a_widget_nested_below_two_folds() {
