@@ -50,7 +50,7 @@ use crate::themes::Theme;
 use crate::widgets::tabs::{TabFrame, TabFrames};
 use crate::widgets::text_area::{self, AreaFrames};
 use crate::widgets::text_input::{self, TextFrames};
-use crate::widgets::{button, canvas, label, list, modal, panel, scroll, split, tabs};
+use crate::widgets::{button, canvas, checkbox, label, list, modal, panel, scroll, split, tabs};
 
 pub use crate::painter::PaintError;
 
@@ -353,7 +353,10 @@ fn paint_into<'p, Msg>(
                     list::paint_entry(&mut painter, &ctx, entry, (input.row_texts, i));
                     None
                 }
-                ElementKind::Checkbox(_) => None,
+                ElementKind::Checkbox(spec) => {
+                    checkbox::paint(&mut painter, &ctx, spec);
+                    None
+                }
             };
             if let Some(surface) = painted {
                 child_backdrop = surface;
