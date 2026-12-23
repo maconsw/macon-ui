@@ -2440,7 +2440,12 @@ pub(crate) fn scroll<Msg: Clone>(
                         if can_scroll {
                             env.runtime.scroll_intent(ScrollIntent::Wheel);
                             scroll_by(env, node, change);
-                            return Routed::consumed();
+                            // Nội dung vừa dời dưới con trỏ: vạch đang kéo đi theo con trỏ.
+                            let messages = split::drag_to(env, position);
+                            return Routed {
+                                messages,
+                                ..Routed::consumed()
+                            };
                         }
                     }
                 }
