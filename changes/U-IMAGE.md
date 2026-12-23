@@ -8,14 +8,14 @@ Issue #84. Gồm ba bước của kế hoạch: layout (1a), vẽ (1b), texture 
 
 - `ImageSource::{new, placeholder, region, density}`
 - `ImageFit::{Contain, Cover, Fill, None}` (`#[non_exhaustive]`, mặc định `Contain`)
-- `Image::{new, fit, sampling, opacity, label}`
+- `Image::{new, fit, sampling, opacity}`
 - `Element::image(Image)`; biến thể `ElementKind::Image(Image)`, tag `"image"`
 
 Texture:
 
-- `UiHost::{create_texture, update_texture, destroy_texture, texture_info, max_texture_dimension}`: mặc định trả
-  `Err(Error::Device(..))` hoặc `None`, nên host có sẵn vẫn biên dịch. `Context` của engine uỷ quyền cả năm.
-- `UiCx`: năm hàm cùng tên và `create_image(&DecodedImage) -> Result<ImageSource, Error>`.
+- `UiHost::{create_texture, update_texture, destroy_texture, max_texture_dimension}`: mặc định trả
+  `Err(Error::Device(..))` hoặc `None`, nên host có sẵn vẫn biên dịch. `Context` của engine uỷ quyền cả bốn.
+- `UiCx`: bốn hàm cùng tên.
 
 `testing::dump_display_list` in thêm dòng `image <đích> src=.. sampling=.. opacity=..` (trước đây là `other`).
 
@@ -31,18 +31,20 @@ Texture:
 - Đích và clip của ảnh phát ra hụt 0,25 pixel để engine (`ceil`) ra đúng số pixel nguyên: ảnh 1:1 không nhoè ở 125/150/175 %.
   Ảnh nằm trọn trong vùng thấy được thì dùng clip chung của nút; ảnh bị cắt có nhóm clip riêng, đúng pixel. Clip chung của
   `ScrollView` với các phần tử khác vẫn có thể dư 1 pixel (có từ trước, Q5 của kế hoạch).
-- Không focus, không input. Đổi cỡ, `region` hoặc `density`: `LAYOUT | PAINT`; tay cầm, `fit`, `sampling`, `opacity`: `PAINT`;
-  `label`: không bit.
+- Không focus, không input. Đổi cỡ, `region` hoặc `density`: `LAYOUT | PAINT`; tay cầm, `fit`, `sampling`, `opacity`: `PAINT`.
 
 Trạng thái tải và lỗi do app giữ: đang tải thì dùng `placeholder`; kết quả GPU tới `Ui::on_platform_event` bằng
 `PlatformEvent::TextureStatus`. Texture đã huỷ hay `Failed` chỉ thấy nền, khung vẫn `Ok`. UI không tự huỷ texture, không tự xin
-khung sau `update_texture`, và không tự phục hồi khi mất thiết bị GPU.
+khung sau `update_texture`, `destroy_texture` hay `Failed`, và không tự phục hồi khi mất thiết bị GPU. Sau `destroy_texture`,
+cửa sổ cần ít nhất hai khung nữa mới trả lại bộ nhớ (tài liệu engine).
 
 ## Khác kế hoạch
 
 - `ImageSource` không `Copy` (chỉ `Clone`), để sau này nó giữ được tài nguyên.
-- `ImageSource` không cho đọc lại tay cầm (kế hoạch không có hàm đó), nên ảnh tạo bằng `create_image` không cập nhật hay huỷ
-  trực tiếp được. App cần hai việc đó thì dùng `create_texture` rồi `ImageSource::new`, như ví dụ.
+- `ImageSource` không cho đọc lại tay cầm (kế hoạch không có hàm đó): app giữ tay cầm từ `create_texture` rồi dựng
+  `ImageSource::new`, như ví dụ.
+- Sau review #76, `UiCx::create_image` (texture tạo ra không huỷ được), `texture_info` (`UiCx` và `UiHost`) và `Image::label`
+  (không mã nào đọc) đã bị bỏ. `label` sẽ thêm lại cùng lớp trợ năng (macon-engine#293).
 
 ## Kiểm
 

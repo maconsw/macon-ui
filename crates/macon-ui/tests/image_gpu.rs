@@ -292,7 +292,7 @@ fn offscreen_golden_of_every_fit() {
 // Vòng đời texture qua `UiCx`, trên vòng headless thật
 // ---------------------------------------------------------------------------------------------
 
-/// Ảnh trái cập nhật rồi huỷ qua tay cầm; ảnh phải tạo bằng `create_image`.
+/// Ảnh trái cập nhật rồi huỷ qua tay cầm; ảnh phải giữ nguyên.
 struct Lifecycle {
     left: Option<TextureHandle>,
     right: Option<ImageSource>,
@@ -342,9 +342,8 @@ impl Ui for Lifecycle {
                     }
                 };
                 self.left = Some(texture);
-                self.right = Some(cx.create_image(&solid(8, 8, BLUE)).expect("create_image"));
-                let info = cx.texture_info(texture).expect("info");
-                self.note(format!("info {}x{}", info.width, info.height));
+                let other = cx.create_texture(&solid(8, 8, BLUE)).expect("create");
+                self.right = Some(ImageSource::new(other, 8, 8));
                 assert!(cx.max_texture_dimension().is_some_and(|max| max >= 8));
                 self.next(cx);
             }
@@ -368,7 +367,7 @@ impl Ui for Lifecycle {
                     }
                     2 => {
                         cx.destroy_texture(texture).expect("destroy");
-                        let gone = cx.texture_info(texture);
+                        let gone = cx.update_texture(texture, (0, 0), &solid(8, 8, GREEN));
                         assert!(matches!(gone, Err(Error::InvalidHandle(_))), "{gone:?}");
                         self.next(cx);
                     }
@@ -415,7 +414,7 @@ fn offscreen_textures_live_and_die_through_the_ui_context() {
     // Thứ tự giữa hai texture trong một lượt không phải hợp đồng của engine.
     let mut log = log;
     log.sort();
-    assert_eq!(log, ["info 8x8", "ready phải", "ready trái", "ready trái"]);
+    assert_eq!(log, ["ready phải", "ready trái", "ready trái"]);
 }
 
 /// Chạy ví dụ tới khi ảnh đã được GPU xác nhận và có một khung sau đó.
