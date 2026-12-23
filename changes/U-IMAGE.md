@@ -1,30 +1,53 @@
 # U-IMAGE: phần tử ảnh
 
-## Lát 1a: layout và chỗ giữ sẵn (chưa vẽ ảnh)
+Issue #84. Gồm ba bước của kế hoạch: layout (1a), vẽ (1b), texture qua host và ví dụ (2). Bo góc (bước 3) chờ engine WP-CLIP c2.
 
-Lát này không merge riêng: chờ 1b (vẽ) để không công khai một widget chưa vẽ được. Chữ ký dưới đây chờ duyệt.
+## API mới (`Experimental:`)
 
-API mới (`Experimental:`), ở `widgets::image`:
+`widgets::image`:
 
-- `ImageSource::{new, placeholder, density}`
+- `ImageSource::{new, placeholder, region, density}`
 - `ImageFit::{Contain, Cover, Fill, None}` (`#[non_exhaustive]`, mặc định `Contain`)
-- `Image::{new, fit, opacity, label}`
+- `Image::{new, fit, sampling, opacity, label}`
 - `Element::image(Image)`; biến thể `ElementKind::Image(Image)`, tag `"image"`
 
-Hành vi:
+Texture:
 
-- Cỡ tự nhiên (dp) = pixel / `density`; cỡ 0 hay `density` không hợp lệ cho `0 × 0`.
+- `UiHost::{create_texture, update_texture, destroy_texture, texture_info, max_texture_dimension}`: mặc định trả
+  `Err(Error::Device(..))` hoặc `None`, nên host có sẵn vẫn biên dịch. `Context` của engine uỷ quyền cả năm.
+- `UiCx`: năm hàm cùng tên và `create_image(&DecodedImage) -> Result<ImageSource, Error>`.
+
+`testing::dump_display_list` in thêm dòng `image <đích> src=.. sampling=.. opacity=..` (trước đây là `other`).
+
+## Hành vi
+
+- Cỡ tự nhiên (dp) = pixel / `density`, theo `region` nếu có (phần ngoài ảnh bị cắt bỏ); cỡ 0 hay `density` không hợp lệ cho
+  `0 × 0`.
 - Trục `Hug` theo tỉ lệ khi trục kia là `Fixed`, hoặc rộng là `Fill`/bị co hay kẹp. Cao `Fill` thì rộng giữ cỡ tự nhiên.
 - Cha hẹp hơn (cột, lớp chồng) thì ảnh co giữ tỉ lệ. `Align::Stretch` không giãn ảnh `Hug`.
 - `min`/`max` thắng tỉ lệ. Khi cả hai trục `Hug`, chiều cao bị `max` kẹp thì bề rộng co theo (không dưới `min.width`):
   ảnh 1000×2000 với `max_size(300, 300)` cho 150×300. Rộng `Fixed`/`Fill` thì giữ nguyên. `min.height` không phóng ảnh.
-- Không focus, không input. Đổi cỡ hoặc `density`: `LAYOUT | PAINT`; tay cầm, `fit`, `opacity`: `PAINT`; `label`: không bit.
-- `paint` chỉ vẽ nền `surface` của phần tử.
+- Vẽ nền `surface` trước, rồi ảnh trong vùng nội dung. `disabled` nhân độ đục với `state_layers.disabled`.
+- Đích và clip của ảnh phát ra hụt 0,25 pixel để engine (`ceil`) ra đúng số pixel nguyên: ảnh 1:1 không nhoè ở 125/150/175 %.
+  Ảnh nằm trọn trong vùng thấy được thì dùng clip chung của nút; ảnh bị cắt có nhóm clip riêng, đúng pixel. Clip chung của
+  `ScrollView` với các phần tử khác vẫn có thể dư 1 pixel (có từ trước, Q5 của kế hoạch).
+- Không focus, không input. Đổi cỡ, `region` hoặc `density`: `LAYOUT | PAINT`; tay cầm, `fit`, `sampling`, `opacity`: `PAINT`;
+  `label`: không bit.
 
-Hàm `widgets::image::place` (nội bộ) tính chỗ vẽ theo pixel nguyên, sẵn cho 1b.
+Trạng thái tải và lỗi do app giữ: đang tải thì dùng `placeholder`; kết quả GPU tới `Ui::on_platform_event` bằng
+`PlatformEvent::TextureStatus`. Texture đã huỷ hay `Failed` chỉ thấy nền, khung vẫn `Ok`. UI không tự huỷ texture, không tự xin
+khung sau `update_texture`, và không tự phục hồi khi mất thiết bị GPU.
 
-## Còn lại (1b, sau engine WP-IMG i2 và nâng rev)
+## Khác kế hoạch
 
-- `ImageSource::region(PixelRegion)` và `Image::sampling(ImageSampling)`: hai kiểu engine chưa công khai ở rev đang ghim.
-- Vẽ ảnh, `opacity`/`disabled`, dòng `image` trong `dump_display_list`, golden, test pixel.
-- Test đổi tay cầm cho `PAINT` (cần GPU).
+- `ImageSource` không `Copy` (chỉ `Clone`), để sau này nó giữ được tài nguyên.
+- `ImageSource` không cho đọc lại tay cầm (kế hoạch không có hàm đó), nên ảnh tạo bằng `create_image` không cập nhật hay huỷ
+  trực tiếp được. App cần hai việc đó thì dùng `create_texture` rồi `ImageSource::new`, như ví dụ.
+
+## Kiểm
+
+- CPU: `tests/image.rs`, test đơn vị của `widgets/image.rs`, `components/kinds/image.rs`, `invalidation.rs`.
+- GPU phần mềm (`offscreen_*`): `tests/image_gpu.rs` và một test ở `invalidation.rs`; gồm vòng đời texture và ví dụ `image` trên
+  vòng headless thật.
+- Golden mới: `tests/golden/image/placeholder.txt`, `tests/golden/image/fits.txt`. Không golden cũ nào đổi.
+- Chưa kiểm: cửa sổ thật, `TextureStatus::Failed` thật và mất thiết bị (không tiêm lỗi được từ ngoài engine).

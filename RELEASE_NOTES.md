@@ -21,6 +21,10 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - **Multi-cell rows** (`widgets::table::{TableCell, TableRow}`, experimental): a `VirtualList` row closure can return `VirtualRow::Cells`. Outside a table only the first cell of such a row is drawn.
 - **`Table`** (`widgets::table::{Table, TableColumn, table_rows_id}`, experimental): a fixed header over a virtualised list of multi-cell rows, with columns resized by dragging the splitters of the header or with the arrow keys. Build it with `Element::table(Table::new(columns, rows, on_resize))`. The application keeps the column widths and gets all of them in one message on release; while dragging, header and rows move together and `view` does not run. `table_rows_id` gives the id to focus the rows. Not included yet: sorting, horizontal scrolling, right-aligned cells and widgets inside cells.
 - The example `table`: `cargo run -p macon-ui --example table`.
+- **`Image`** (`widgets::image::{Image, ImageSource, ImageFit}`, experimental): draws a texture in the element tree. Build it with `Element::image(Image::new(ImageSource::new(texture, width, height)))`; `fit` is `Contain` (default), `Cover`, `Fill` or `None`, and `region`, `density`, `sampling`, `opacity` and `label` are optional. A `Hug` axis follows the aspect ratio. `ImageSource::placeholder(width, height)` keeps the space while the image loads. A placeholder, a destroyed texture and a failed texture show only the element's `surface`.
+- Textures from the UI: `UiCx::{create_image, create_texture, update_texture, destroy_texture, texture_info, max_texture_dimension}`. The application owns the texture; the UI never destroys it. The GPU result arrives in `Ui::on_platform_event` as `PlatformEvent::TextureStatus`. After `update_texture`, call `request_redraw` to see the new content.
+- `UiHost` has the same five texture methods with defaults that return `Error::Device` (or `None`): existing hosts still compile.
+- The example `image`: `cargo run -p macon-ui --example image`. Not checked on a real window.
 
 ### Changed
 
