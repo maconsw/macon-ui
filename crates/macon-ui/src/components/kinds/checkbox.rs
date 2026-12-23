@@ -13,7 +13,7 @@ pub enum CheckState {
     /// Experimental: Đã chọn.
     Checked,
     /// Experimental: Chọn một phần (ví dụ "chọn tất cả" khi chỉ vài mục được chọn). Chỉ là cách hiện: nhấp vẫn phát
-    /// `on_toggle` và app quyết trạng thái kế.
+    /// `on_toggle` và app quyết trạng thái kế; gợi ý: từ `Mixed` chuyển sang [`Checked`](Self::Checked) (chọn tất cả).
     Mixed,
 }
 
