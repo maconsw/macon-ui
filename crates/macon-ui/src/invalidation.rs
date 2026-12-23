@@ -92,7 +92,7 @@
 //! | `Table` | không bit nào (không có dữ liệu); thêm, bớt cột là `STRUCTURE` trên `split_pane` của tiêu đề |
 //! | `Image.source`: cỡ pixel, `region`, `density` | `LAYOUT \| PAINT` |
 //! | `Image`: tay cầm texture, `fit`, `sampling`, `opacity` | `PAINT` |
-//! | `Image.label`; nội dung texture đổi mà tay cầm giữ nguyên | không bit nào (nhãn không vẽ; app tự xin khung sau `update_texture`) |
+//! | Nội dung texture đổi mà tay cầm giữ nguyên | không bit nào (app tự xin khung sau `update_texture`) |
 //! | `WidgetState.split_sizes` | `LAYOUT` (cỡ tạm của các ô khi đang kéo) |
 //! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (dời vị trí con **và** là đầu vào vẽ của chính node: dải tab của `TabBar` cuộn ngang theo nó, không đổi `rect` của node nên quy tắc 3 không bắt được) |
 //! | theme | `LAYOUT \| PAINT` toàn cây |
@@ -749,14 +749,12 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             }
         }
         ElementKind::Image(image) => {
-            // Destructure đủ: thêm trường vào `Image` hay `ImageSource` thì phải quyết nó vào ô nào. `label` không vẽ
-            // và không đổi layout.
+            // Destructure đủ: thêm trường vào `Image` hay `ImageSource` thì phải quyết nó vào ô nào.
             let Image {
                 source,
                 fit,
                 sampling,
                 opacity,
-                label: _,
             } = image;
             let ImageSource {
                 texture,
@@ -1731,14 +1729,12 @@ mod tests {
                     fit: _,
                     sampling: _,
                     opacity: _,
-                    label: _,
                 } = image;
                 &[
                     "image.source",
                     "image.fit",
                     "image.sampling",
                     "image.opacity",
-                    "image.label",
                 ]
             }
             ElementKind::VirtualList(list) => {
@@ -3035,7 +3031,6 @@ mod tests {
                 PAINT,
             ),
             row("image.opacity", base(), image(|i| i.opacity(0.5)), PAINT),
-            row("image.label", base(), image(|i| i.label("ảnh")), NONE),
         ]
     }
 

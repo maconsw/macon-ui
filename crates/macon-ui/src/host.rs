@@ -11,7 +11,7 @@ use crate::engine::clipboard::ClipboardError;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Rect, Size};
 use crate::engine::graphics::image::DecodedImage;
-use crate::engine::graphics::texture::{TextureHandle, TextureInfo};
+use crate::engine::graphics::texture::TextureHandle;
 use crate::engine::input::CursorIcon;
 use crate::engine::platform::{Context, RedrawMode, WindowCommand};
 use crate::engine::scheduler::{Proxy, TimerId};
@@ -157,12 +157,6 @@ pub trait UiHost {
         let _ = texture;
         Err(no_textures())
     }
-    /// Experimental: Cỡ, byte và trạng thái của `texture` (`Context::texture_info` của engine). Mặc định
-    /// `Err(Error::Device(..))`.
-    fn texture_info(&self, texture: TextureHandle) -> Result<TextureInfo, Error> {
-        let _ = texture;
-        Err(no_textures())
-    }
     /// Experimental: Cạnh lớn nhất (pixel) của một texture; `None` khi chưa có bộ vẽ (mặc định).
     fn max_texture_dimension(&self) -> Option<u32> {
         None
@@ -236,9 +230,6 @@ impl UiHost for Context<'_> {
     }
     fn destroy_texture(&mut self, texture: TextureHandle) -> Result<(), Error> {
         Context::destroy_texture(self, texture)
-    }
-    fn texture_info(&self, texture: TextureHandle) -> Result<TextureInfo, Error> {
-        Context::texture_info(self, texture)
     }
     fn max_texture_dimension(&self) -> Option<u32> {
         Context::max_texture_dimension(self)

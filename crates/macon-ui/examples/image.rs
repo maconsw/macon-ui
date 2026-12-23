@@ -232,7 +232,7 @@ impl Ui for ImageApp {
             // Không có texture: phần tử vẫn giữ chỗ và chỉ vẽ nền.
             _ => ImageSource::placeholder(PIXELS.0, PIXELS.1),
         };
-        let picture = Element::image(Image::new(source).fit(self.fit).label("Ảnh ví dụ"))
+        let picture = Element::image(Image::new(source).fit(self.fit))
             .with_key("picture")
             .width(Length::Fixed(400.0))
             .height(Length::Fixed(300.0))
