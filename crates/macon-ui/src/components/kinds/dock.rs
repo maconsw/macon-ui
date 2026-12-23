@@ -4,7 +4,7 @@ use crate::callback::Callback;
 use crate::components::Element;
 use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::tabs::{StatusBadge, Tab, TabBar};
-use crate::dock_model::{DockAction, DockAxis, DockNode, DockTree, GroupId, SplitId};
+use crate::dock_model::{DockAction, DockNode, DockTree, GroupId, SplitId};
 use crate::engine::geometry::Size;
 use crate::id::Key;
 
@@ -185,10 +185,7 @@ impl<Msg> Dock<Msg> {
                     // `first`, `second`, `child` được điền khi các bước dưới đây chạy.
                     cells.push(DockCell::Split {
                         id,
-                        axis: match split.axis {
-                            DockAxis::Horizontal => SplitAxis::Row,
-                            DockAxis::Vertical => SplitAxis::Column,
-                        },
+                        axis: split.axis,
                         ratio: split.ratio,
                         first: cell,
                         second: cell,

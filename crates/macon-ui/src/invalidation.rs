@@ -2762,7 +2762,7 @@ mod tests {
 
     /// Hai nhóm cạnh nhau, ô đầu chiếm `ratio`, nhóm rộng ít nhất `min`.
     fn dock(ratio: f32, min: f32) -> El {
-        use crate::widgets::dock::{Dock, DockAxis, DockSpec, DockTab, DockTree};
+        use crate::widgets::dock::{Dock, DockSpec, DockTab, DockTree, SplitAxis};
         let group = |key: &str| {
             Box::new(DockSpec::Tabs {
                 panels: vec![key.into()],
@@ -2770,7 +2770,7 @@ mod tests {
             })
         };
         let spec = DockSpec::Split {
-            axis: DockAxis::Horizontal,
+            axis: SplitAxis::Row,
             ratio,
             first: group("a"),
             second: group("b"),

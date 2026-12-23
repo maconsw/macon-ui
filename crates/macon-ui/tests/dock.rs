@@ -18,7 +18,7 @@ use macon_ui::styles::audit_text_contrast;
 use macon_ui::testing::{Harness, assert_golden, audit_targets, dump_display_list};
 use macon_ui::themes::Theme;
 use macon_ui::widgets::dock::{
-    Dock, DockAction, DockAxis, DockSide, DockSpec, DockTab, DockTarget, DockTree, dock_panel_key,
+    Dock, DockAction, DockSide, DockSpec, DockTab, DockTarget, DockTree, SplitAxis, dock_panel_key,
     dock_tabs_key,
 };
 use macon_ui::widgets::text_input::TextInput;
@@ -38,7 +38,7 @@ fn tabs(panels: &[&str], active: usize) -> DockSpec {
     DockSpec::Tabs { panels, active }
 }
 
-fn split(axis: DockAxis, ratio: f32, first: DockSpec, second: DockSpec) -> DockSpec {
+fn split(axis: SplitAxis, ratio: f32, first: DockSpec, second: DockSpec) -> DockSpec {
     DockSpec::Split {
         axis,
         ratio,
@@ -49,8 +49,8 @@ fn split(axis: DockAxis, ratio: f32, first: DockSpec, second: DockSpec) -> DockS
 
 /// `a, b` bên trái; bên phải `c` trên `d`.
 fn three_groups() -> DockSpec {
-    let right = split(DockAxis::Vertical, 0.5, tabs(&["c"], 0), tabs(&["d"], 0));
-    split(DockAxis::Horizontal, 0.25, tabs(&["a", "b"], 0), right)
+    let right = split(SplitAxis::Column, 0.5, tabs(&["c"], 0), tabs(&["d"], 0));
+    split(SplitAxis::Row, 0.25, tabs(&["a", "b"], 0), right)
 }
 
 fn tree(spec: DockSpec) -> DockTree {
@@ -119,7 +119,7 @@ fn content_is_built_only_for_the_active_panel_of_each_group() {
         list.borrow_mut().push(key.as_str().to_owned());
     };
     let spec = split(
-        DockAxis::Vertical,
+        SplitAxis::Column,
         0.5,
         tabs(&["a", "b"], 1),
         tabs(&["c"], 0),
@@ -178,7 +178,7 @@ fn random_spec(rng: &mut Rng, depth: usize, next: &mut usize) -> DockSpec {
         *next += 1;
         return tabs(&[&format!("p{next}")], 0);
     }
-    let axis = [DockAxis::Horizontal, DockAxis::Vertical][rng.below(2)];
+    let axis = [SplitAxis::Row, SplitAxis::Column][rng.below(2)];
     let ratio = 0.05 + 0.9 * rng.below(1000) as f32 / 1000.0;
     let first = random_spec(rng, depth - 1, next);
     let second = random_spec(rng, depth - 1, next);
@@ -228,12 +228,7 @@ fn cells_tile_the_dock_at_every_scale() {
 #[test]
 fn a_group_never_shrinks_below_its_minimum_while_there_is_room() {
     let width = |ratio: f32, window: f32| {
-        let spec = split(
-            DockAxis::Horizontal,
-            ratio,
-            tabs(&["a"], 0),
-            tabs(&["b"], 0),
-        );
+        let spec = split(SplitAxis::Row, ratio, tabs(&["a"], 0), tabs(&["b"], 0));
         let el = Element::dock(plain(spec).min_group(Size::new(100.0, 80.0)));
         let rects = rects(&lay(&el, (window, 300.0), 1.0));
         (rects[0].size.width, rects[3].size.width)
@@ -248,8 +243,8 @@ fn a_group_never_shrinks_below_its_minimum_while_there_is_room() {
 /// Cỡ nhỏ nhất của một ô chia là tổng của các nhóm bên trong nó.
 #[test]
 fn the_minimum_of_a_nested_split_counts_all_its_groups() {
-    let left = split(DockAxis::Horizontal, 0.5, tabs(&["a"], 0), tabs(&["b"], 0));
-    let spec = split(DockAxis::Horizontal, 0.05, left, tabs(&["c"], 0));
+    let left = split(SplitAxis::Row, 0.5, tabs(&["a"], 0), tabs(&["b"], 0));
+    let spec = split(SplitAxis::Row, 0.05, left, tabs(&["c"], 0));
     let el = Element::dock(plain(spec));
     let got = rects(&lay(&el, (808.0, 300.0), 1.0));
     // 120 + 8 + 120, rồi vạch ngoài.
@@ -259,7 +254,7 @@ fn the_minimum_of_a_nested_split_counts_all_its_groups() {
 #[test]
 fn a_group_is_at_least_as_tall_as_its_tabs_and_one_target() {
     let theme = Theme::light();
-    let spec = split(DockAxis::Vertical, 0.05, tabs(&["a"], 0), tabs(&["b"], 0));
+    let spec = split(SplitAxis::Column, 0.05, tabs(&["a"], 0), tabs(&["b"], 0));
     let el = Element::dock(plain(spec).min_group(Size::new(0.0, 0.0)));
     let got = rects(&lay(&el, (200.0, 608.0), 1.0));
     assert_eq!(got[1].size.height, theme.controls.min_target);

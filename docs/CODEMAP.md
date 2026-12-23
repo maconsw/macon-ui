@@ -260,12 +260,12 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/components.rs:363`): `new` L365, `label` L385, `button` L390, `panel` L400, `row` L407, `column` L412, `stack` L417, `scroll_view` L433, `with_key` L439, `with_child` L446, `key` L452, `kind` L457, `tag` L462, `children` L467, `width` L478, `height` L485, `fill` L495, `padding` L504, `gap` L512, `align` L519, `justify` L526, `min_size` L533, `max_size` L540, `layout_props` L553, `focusable` L568, `key_capture` L575, `cursor_icon` L583, `interaction_props` L589, `text_role` L634, `color` L641, `surface` L648, `border` L655, `radius` L662, `tone` L669, `wrap` L676, `disabled` L687, `style_props` L719
   - `Canvas` (`src/components/kinds/canvas.rs:155`): `new` L158, `on_event` L173, `focusable` L184, `key_capture` L193, `ime_cursor_area` L201, `cursor` L209, `paint_key` L218
   - `DockTab` (`src/components/kinds/dock.rs:24`): `new` L27, `status` L37, `closable` L44
-  - `Dock` (`src/components/kinds/dock.rs:111`): `new` L115, `min_group` L219, `empty` L226
+  - `Dock` (`src/components/kinds/dock.rs:111`): `new` L115, `min_group` L216, `empty` L223
   - `ListItem` (`src/components/kinds/list.rs:38`): `new` L40, `secondary` L55, `leading` L62, `trailing` L69, `selected` L76, `on_activate` L83
   - `ListHeader` (`src/components/kinds/list.rs:103`): `new` L106, `collapsed` L117, `on_toggle` L124
   - `ListEntry` (`src/components/kinds/list.rs:148`): `key` L150
-  - `Pane` (`src/components/kinds/split.rs:61`): `fixed` L64, `fill` L70, `min` L86
-  - `SplitPane` (`src/components/kinds/split.rs:101`): `row` L104, `column` L113, `live` L132
+  - `Pane` (`src/components/kinds/split.rs:52`): `fixed` L55, `fill` L61, `min` L77
+  - `SplitPane` (`src/components/kinds/split.rs:92`): `row` L95, `column` L104, `live` L123
   - `TableColumn` (`src/components/kinds/table.rs:22`): `fixed` L25, `fill` L31, `min` L45
   - `Table` (`src/components/kinds/table.rs:61`): `new` L67, `header_height` L82
   - `TableCell` (`src/components/kinds/table.rs:94`): `new` L96, `text` L101
@@ -379,17 +379,17 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/dock_model/random_tests.rs` (test-only) [1 test]: Chuỗi thao tác ngẫu nhiên (seed cố định) so với một mô hình tham chiếu viết riêng: cây đệ quy `Ref`, không dùng chung mã sửa cây với `DockTree`. Mỗi nút tham chiếu mang một nhãn; `Ids` kiểm nhãn ↔ id thật không đổi và id mới không trùng id từng có.
   - `src/dock_model/tests.rs` (test-only) [19 test]: (test đơn vị)
 - API (mục `pub` cấp tệp gốc `src/dock_model.rs`):
-  - struct: `DockGroup` L188, `DockSplit` L194, `DockTree` L205, `GroupId` L25, `SplitId` L36
-  - enum: `DockAction` L92, `DockAxis` L47, `DockError` L116, `DockNode` L182, `DockSide` L56, `DockSpec` L158, `DockTarget` L70
-  - const: `MAX_DEPTH` L17, `MAX_RATIO` L19, `MIN_RATIO` L18
+  - struct: `DockGroup` L180, `DockSplit` L186, `DockTree` L197, `GroupId` L26, `SplitId` L37
+  - enum: `DockAction` L84, `DockError` L108, `DockNode` L174, `DockSide` L48, `DockSpec` L150, `DockTarget` L62
+  - const: `MAX_DEPTH` L18, `MAX_RATIO` L20, `MIN_RATIO` L19
 - Phương thức (`impl Type`):
-  - `GroupId` (`src/dock_model.rs:27`): `number` L29
-  - `SplitId` (`src/dock_model.rs:38`): `number` L40
-  - `DockTree` (`src/dock_model.rs:213`): `new` L216, `root` L234, `group` L238, `split` L242, `group_of` L248, `insert` L256, `apply` L267, `to_spec` L300, `from_spec` L340
+  - `GroupId` (`src/dock_model.rs:28`): `number` L30
+  - `SplitId` (`src/dock_model.rs:39`): `number` L41
+  - `DockTree` (`src/dock_model.rs:205`): `new` L208, `root` L226, `group` L230, `split` L234, `group_of` L240, `insert` L248, `apply` L259, `to_spec` L292, `from_spec` L332
 - `impl Trait for Type`:
-  - `fmt::Display for DockError` (`src/dock_model.rs:137`): `fmt`
-  - `std::error::Error for DockError` (`src/dock_model.rs:153`): (không có `fn`)
-- Phụ thuộc: `id`
+  - `fmt::Display for DockError` (`src/dock_model.rs:129`): `fmt`
+  - `std::error::Error for DockError` (`src/dock_model.rs:145`): (không có `fn`)
+- Phụ thuộc: `id`, `layout_types`
 - Được dùng bởi: `components`, `dispatch`, `widgets`
 - Test đơn vị trong module (`#[test]`): 20
 - Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
@@ -543,19 +543,19 @@ Không thiếu `//!` trong các tệp được kiểm.
 ## layout_types
 
 - Hiển thị: `mod` (nội bộ)
-- Trách nhiệm: Kiểu thuộc tính layout ([`Length`], [`Insets`], [`Align`], [`Justify`], [`LayoutProps`]), trần kích thước [`MAX_DIMENSION`] và phép giao hình chữ nhật [`intersect`]: module lá, mọi tầng dùng được.
+- Trách nhiệm: Kiểu thuộc tính layout ([`Length`], [`Insets`], [`Align`], [`Justify`], [`LayoutProps`]), trần kích thước [`MAX_DIMENSION`], trục chia [`SplitAxis`] và phép giao hình chữ nhật [`intersect`]: module lá, mọi tầng dùng được.
 - Tệp: `src/layout_types.rs`
 - API (mục `pub` cấp tệp gốc `src/layout_types.rs`):
-  - struct: `ColumnSpan` L185, `Insets` L28, `LayoutProps` L109
-  - enum: `Align` L77, `Justify` L92, `Length` L16
-  - fn: `intersect` L167, `sane` L151
-  - const: `MAX_DIMENSION` L147
+  - struct: `ColumnSpan` L197, `Insets` L40, `LayoutProps` L121
+  - enum: `Align` L89, `Justify` L104, `Length` L17, `SplitAxis` L30
+  - fn: `intersect` L179, `sane` L163
+  - const: `MAX_DIMENSION` L159
 - Phương thức (`impl Type`):
-  - `Insets` (`src/layout_types.rs:39`): `all` L44, `symmetric` L49, `new` L54, `horizontal` L64, `vertical` L69
+  - `Insets` (`src/layout_types.rs:51`): `all` L56, `symmetric` L61, `new` L66, `horizontal` L76, `vertical` L81
 - `impl Trait for Type`:
-  - `Default for LayoutProps` (`src/layout_types.rs:128`): `default`
+  - `Default for LayoutProps` (`src/layout_types.rs:140`): `default`
 - Phụ thuộc: (không module nào trong crate)
-- Được dùng bởi: `components`, `dispatch`, `icons`, `invalidation`, `layouts`, `painter`, `styles`, `widgets`
+- Được dùng bởi: `components`, `dispatch`, `dock_model`, `icons`, `invalidation`, `layouts`, `painter`, `styles`, `widgets`
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
 
@@ -1068,7 +1068,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - mod: `button` L68, `canvas` L69, `dock` L70, `label` L71, `list` L72, `modal` L73, `panel` L74, `scroll` L75, `split` L76, `table` L77, `tabs` L78, `text_area` L79, `text_input` L80, `virtual_list` L81
 - Phương thức (`impl Type`):
   - `Element` (`src/widgets/canvas.rs:115`): `canvas` L117
-  - `Element` (`src/widgets/dock.rs:64`): `dock` L68
+  - `Element` (`src/widgets/dock.rs:65`): `dock` L69
   - `ListSection` (`src/widgets/list.rs:144`): `new` L146, `title` L158, `collapsed` L165, `on_toggle` L172
   - `ListView` (`src/widgets/list.rs:184`): `new` L186, `flat` L191, `sections` L196
   - `Element` (`src/widgets/list.rs:201`): `list` L206
@@ -1177,9 +1177,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Dock` (experimental, U-DOCK): khung bảng ghép được. Vùng chứa chia lồng nhau, mỗi ô là một nhóm tab.
 - Tệp: `src/widgets/dock.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/dock.rs`):
-  - `pub use`: `Dock` L59, `DockAction` L61, `DockAxis` L61, `DockError` L61, `DockParts` L59, `DockSide` L61, `DockSpec` L61, `DockTab` L59, `DockTarget` L61, `DockTree` L61, `GroupId` L61, `SplitId` L61, `dock_panel_key` L59, `dock_tabs_key` L59
+  - `pub use`: `Dock` L59, `DockAction` L61, `DockError` L61, `DockParts` L59, `DockSide` L61, `DockSpec` L61, `DockTab` L59, `DockTarget` L61, `DockTree` L61, `GroupId` L61, `SplitAxis` L63, `SplitId` L61, `dock_panel_key` L59, `dock_tabs_key` L59
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/dock.rs:64`): `dock` L68
+  - `Element` (`src/widgets/dock.rs:65`): `dock` L69
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `dock.rs` (theo tên; 30 test)

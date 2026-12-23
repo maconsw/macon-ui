@@ -1,7 +1,7 @@
 //! Mô hình thuần của dock (U-DOCK bước D0): cây khung chia mà mỗi lá là một nhóm tab, sửa bằng lệnh.
 //!
 //! Cây lưu PHẲNG: nhóm và chia nằm trong hai bảng, trỏ nhau bằng `GroupId`/`SplitId`, nên mọi phép duyệt là vòng lặp,
-//! không đệ quy theo dữ liệu nạp vào. Không phụ thuộc widget, `Msg` hay engine; chỉ dùng [`Key`]. App dùng các kiểu này qua
+//! không đệ quy theo dữ liệu nạp vào. Không phụ thuộc widget, `Msg` hay engine; chỉ dùng [`Key`] và [`SplitAxis`]. App dùng các kiểu này qua
 //! [`crate::widgets::dock`].
 //!
 //! Bất biến sau mọi thao tác: mỗi khoá đúng một lần; không nhóm rỗng (cây rỗng là không có nút nào); tỉ lệ hữu hạn trong
@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::id::Key;
+use crate::layout_types::SplitAxis;
 
 /// Số tầng tối đa, tính số nút từ gốc tới lá (cây một nhóm là 1 tầng).
 pub(crate) const MAX_DEPTH: usize = 32;
@@ -40,15 +41,6 @@ impl SplitId {
     pub(crate) fn number(self) -> u64 {
         self.0
     }
-}
-
-/// Experimental: Hướng xếp hai ô của một chia.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DockAxis {
-    /// Trái | phải.
-    Horizontal,
-    /// Trên / dưới.
-    Vertical,
 }
 
 /// Experimental: Một phía của nhóm hay của cả dock.
@@ -168,7 +160,7 @@ pub enum DockSpec {
     /// Hai ô cạnh nhau.
     Split {
         /// Hướng xếp.
-        axis: DockAxis,
+        axis: SplitAxis,
         /// Phần của ô đầu, trong `[0.05, 0.95]`.
         ratio: f32,
         /// Ô trái hay trên.
@@ -192,7 +184,7 @@ pub(crate) struct DockGroup {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct DockSplit {
-    pub(crate) axis: DockAxis,
+    pub(crate) axis: SplitAxis,
     pub(crate) ratio: f32,
     pub(crate) first: DockNode,
     pub(crate) second: DockNode,
@@ -656,12 +648,12 @@ impl DockTree {
 
 impl DockSide {
     /// Trục của chia, và phía này có phải ô đầu không.
-    fn placement(self) -> (DockAxis, bool) {
+    fn placement(self) -> (SplitAxis, bool) {
         match self {
-            DockSide::Left => (DockAxis::Horizontal, true),
-            DockSide::Right => (DockAxis::Horizontal, false),
-            DockSide::Top => (DockAxis::Vertical, true),
-            DockSide::Bottom => (DockAxis::Vertical, false),
+            DockSide::Left => (SplitAxis::Row, true),
+            DockSide::Right => (SplitAxis::Row, false),
+            DockSide::Top => (SplitAxis::Column, true),
+            DockSide::Bottom => (SplitAxis::Column, false),
         }
     }
 }

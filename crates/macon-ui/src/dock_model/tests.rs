@@ -17,7 +17,7 @@ fn tabs(names: &[&str], active: usize) -> DockSpec {
     }
 }
 
-pub(super) fn split(axis: DockAxis, ratio: f32, first: DockSpec, second: DockSpec) -> DockSpec {
+pub(super) fn split(axis: SplitAxis, ratio: f32, first: DockSpec, second: DockSpec) -> DockSpec {
     DockSpec::Split {
         axis,
         ratio,
@@ -149,12 +149,12 @@ fn insert_on_an_empty_tree_needs_an_edge() {
 
 #[test]
 fn beside_splits_in_half_on_each_side() {
-    use DockAxis::{Horizontal, Vertical};
+    use SplitAxis::{Column, Row};
     let cases = [
-        (DockSide::Left, Horizontal, true),
-        (DockSide::Right, Horizontal, false),
-        (DockSide::Top, Vertical, true),
-        (DockSide::Bottom, Vertical, false),
+        (DockSide::Left, Row, true),
+        (DockSide::Right, Row, false),
+        (DockSide::Top, Column, true),
+        (DockSide::Bottom, Column, false),
     ];
     for (side, axis, new_first) in cases {
         let mut t = DockTree::new(keys(&["a"])).unwrap();
@@ -171,15 +171,15 @@ fn beside_splits_in_half_on_each_side() {
 
 #[test]
 fn an_edge_drop_gives_the_new_pane_a_quarter() {
-    use DockAxis::{Horizontal, Vertical};
+    use SplitAxis::{Column, Row};
     let cases = [
-        (DockSide::Left, Horizontal, 0.25, true),
-        (DockSide::Right, Horizontal, 0.75, false),
-        (DockSide::Top, Vertical, 0.25, true),
-        (DockSide::Bottom, Vertical, 0.75, false),
+        (DockSide::Left, Row, 0.25, true),
+        (DockSide::Right, Row, 0.75, false),
+        (DockSide::Top, Column, 0.25, true),
+        (DockSide::Bottom, Column, 0.75, false),
     ];
     for (side, axis, ratio, new_first) in cases {
-        let old = split(Horizontal, 0.4, tabs(&["a"], 0), tabs(&["b"], 0));
+        let old = split(Row, 0.4, tabs(&["a"], 0), tabs(&["b"], 0));
         let mut t = tree(old.clone());
         t.insert(key("c"), DockTarget::Edge(side)).unwrap();
         check_invariants(&t);
@@ -237,13 +237,8 @@ fn closing_keeps_or_moves_the_selection() {
 
 #[test]
 fn closing_the_last_panel_of_a_group_gives_its_place_to_the_sibling() {
-    let inner = split(DockAxis::Vertical, 0.3, tabs(&["b"], 0), tabs(&["c"], 0));
-    let mut t = tree(split(
-        DockAxis::Horizontal,
-        0.6,
-        tabs(&["a"], 0),
-        inner.clone(),
-    ));
+    let inner = split(SplitAxis::Column, 0.3, tabs(&["b"], 0), tabs(&["c"], 0));
+    let mut t = tree(split(SplitAxis::Row, 0.6, tabs(&["a"], 0), inner.clone()));
     let (b, c) = (group_of(&t, "b"), group_of(&t, "c"));
     assert_eq!(t.apply(DockAction::Close(key("a"))), Ok(true));
     check_invariants(&t);
@@ -262,12 +257,7 @@ fn closing_the_last_panel_of_a_group_gives_its_place_to_the_sibling() {
 
 #[test]
 fn resize_clamps_finite_ratios_and_rejects_the_rest() {
-    let mut t = tree(split(
-        DockAxis::Horizontal,
-        0.5,
-        tabs(&["a"], 0),
-        tabs(&["b"], 0),
-    ));
+    let mut t = tree(split(SplitAxis::Row, 0.5, tabs(&["a"], 0), tabs(&["b"], 0)));
     let s = root_split(&t);
     let resize = |ratio| DockAction::Resize { split: s, ratio };
     for (asked, stored) in [(0.3, 0.3), (-4.0, MIN_RATIO), (7.0, MAX_RATIO)] {
@@ -306,7 +296,7 @@ fn move_within_a_group_uses_the_final_index() {
 #[test]
 fn move_to_another_group_selects_it_there_and_keeps_the_source_selection() {
     let mut t = tree(split(
-        DockAxis::Horizontal,
+        SplitAxis::Row,
         0.5,
         tabs(&["a", "b", "c"], 2),
         tabs(&["d"], 0),
@@ -326,7 +316,7 @@ fn move_to_another_group_selects_it_there_and_keeps_the_source_selection() {
     assert_eq!(
         t.to_spec(),
         split(
-            DockAxis::Horizontal,
+            SplitAxis::Row,
             0.5,
             tabs(&["b", "c"], 1),
             tabs(&["d", "a"], 1)
@@ -366,7 +356,7 @@ fn move_to_another_group_selects_it_there_and_keeps_the_source_selection() {
 #[test]
 fn a_move_that_recreates_the_same_layout_changes_nothing() {
     let mut t = tree(split(
-        DockAxis::Horizontal,
+        SplitAxis::Row,
         0.7,
         tabs(&["a"], 0),
         tabs(&["b", "c"], 0),
@@ -414,12 +404,7 @@ fn a_move_that_recreates_the_same_layout_changes_nothing() {
     );
     assert_eq!(
         t.to_spec(),
-        split(
-            DockAxis::Horizontal,
-            0.5,
-            tabs(&["b", "c"], 0),
-            tabs(&["a"], 0)
-        )
+        split(SplitAxis::Row, 0.5, tabs(&["b", "c"], 0), tabs(&["a"], 0))
     );
 }
 
@@ -440,7 +425,7 @@ fn a_panel_can_split_off_its_own_group() {
     check_invariants(&t);
     assert_eq!(
         t.to_spec(),
-        split(DockAxis::Vertical, 0.5, tabs(&["a"], 0), tabs(&["b"], 0))
+        split(SplitAxis::Column, 0.5, tabs(&["a"], 0), tabs(&["b"], 0))
     );
     assert_eq!(group_of(&t, "a"), g);
     assert_ne!(group_of(&t, "b"), g);
@@ -506,14 +491,9 @@ fn depth_is_limited_to_max_depth() {
 #[test]
 fn a_spec_round_trip_keeps_the_layout() {
     let spec = split(
-        DockAxis::Vertical,
+        SplitAxis::Column,
         0.8,
-        split(
-            DockAxis::Horizontal,
-            0.2,
-            tabs(&["a", "b"], 1),
-            tabs(&["c"], 0),
-        ),
+        split(SplitAxis::Row, 0.2, tabs(&["a", "b"], 1), tabs(&["c"], 0)),
         tabs(&["d", "e", "f"], 2),
     );
     assert_eq!(tree(spec.clone()).to_spec(), spec);
@@ -524,7 +504,7 @@ fn a_spec_round_trip_keeps_the_layout() {
 fn broken_specs_are_rejected() {
     let ok = || tabs(&["a"], 0);
     let other = || tabs(&["b"], 0);
-    let h = DockAxis::Horizontal;
+    let h = SplitAxis::Row;
     let dup = || DockError::DuplicatePanel(key("a"));
     let cases = [
         (tabs(&[], 0), DockError::EmptyGroup),
@@ -553,7 +533,7 @@ fn a_very_deep_spec_is_rejected_without_overflowing_the_stack() {
         for i in 0..200_000 {
             let side = tabs(&[&format!("p{i}")], 0);
             let (first, second) = if left { (spec, side) } else { (side, spec) };
-            spec = split(DockAxis::Horizontal, 0.5, first, second);
+            spec = split(SplitAxis::Row, 0.5, first, second);
         }
         assert_eq!(DockTree::from_spec(spec), Err(DockError::TooDeep));
     }

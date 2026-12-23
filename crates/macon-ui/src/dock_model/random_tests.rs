@@ -16,7 +16,7 @@ enum Ref {
     },
     Split {
         label: u32,
-        axis: DockAxis,
+        axis: SplitAxis,
         ratio: f32,
         a: Box<Ref>,
         b: Box<Ref>,
@@ -316,10 +316,10 @@ impl Model {
 
 fn beside(label: u32, old: Ref, added: Ref, side: DockSide, share: f32) -> Ref {
     let (axis, new_first) = match side {
-        DockSide::Left => (DockAxis::Horizontal, true),
-        DockSide::Right => (DockAxis::Horizontal, false),
-        DockSide::Top => (DockAxis::Vertical, true),
-        DockSide::Bottom => (DockAxis::Vertical, false),
+        DockSide::Left => (SplitAxis::Row, true),
+        DockSide::Right => (SplitAxis::Row, false),
+        DockSide::Top => (SplitAxis::Column, true),
+        DockSide::Bottom => (SplitAxis::Column, false),
     };
     let (ratio, a, b) = if new_first {
         (share, added, old)
