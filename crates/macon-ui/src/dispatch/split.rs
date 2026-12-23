@@ -219,10 +219,11 @@ fn moved_ratio(frame: DockFrame, ratio: f32, first: f32) -> f32 {
     (first / avail).clamp(MIN_RATIO, MAX_RATIO)
 }
 
-/// Hình con trỏ trên vạch. Engine chưa có hình đổi cỡ cột và hàng, nên tạm dùng bàn tay cho cả hai trục.
+/// Hình con trỏ trên vạch. `axis` là trục xếp ô: `Row` (các cột, vạch dọc) đổi cỡ cột, `Column` đổi cỡ hàng.
 pub(super) fn cursor_for(axis: SplitAxis) -> CursorIcon {
     match axis {
-        SplitAxis::Row | SplitAxis::Column => CursorIcon::Pointer,
+        SplitAxis::Row => CursorIcon::ColResize,
+        SplitAxis::Column => CursorIcon::RowResize,
     }
 }
 

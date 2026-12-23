@@ -1003,7 +1003,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/tabs.rs",
@@ -2683,7 +2683,7 @@
           {
             "file": "tests/dock.rs",
             "match": "import",
-            "tests": 30
+            "tests": 31
           },
           {
             "file": "tests/engine_contract.rs",
@@ -2803,7 +2803,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/split_table.rs",
@@ -2818,7 +2818,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 19
+            "tests": 20
           },
           {
             "file": "tests/tabs.rs",
@@ -4446,7 +4446,7 @@
           {
             "file": "tests/dock.rs",
             "match": "import",
-            "tests": 30
+            "tests": 31
           },
           {
             "file": "tests/headless_scripted.rs",
@@ -4541,7 +4541,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/table.rs",
@@ -4551,7 +4551,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 19
+            "tests": 20
           },
           {
             "file": "tests/tabs.rs",
@@ -5567,7 +5567,7 @@
           {
             "file": "tests/dock.rs",
             "match": "import",
-            "tests": 30
+            "tests": 31
           },
           {
             "file": "tests/engine_contract.rs",
@@ -5677,7 +5677,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/split_table.rs",
@@ -5687,7 +5687,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 19
+            "tests": 20
           },
           {
             "file": "tests/tabs.rs",
@@ -5869,7 +5869,7 @@
           {
             "file": "tests/dock.rs",
             "match": "import",
-            "tests": 30
+            "tests": 31
           },
           {
             "file": "tests/engine_contract.rs",
@@ -6797,7 +6797,7 @@
           {
             "file": "tests/dock.rs",
             "match": "import",
-            "tests": 30
+            "tests": 31
           },
           {
             "file": "tests/engine_contract.rs",
@@ -6917,7 +6917,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/split_table.rs",
@@ -6932,7 +6932,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 19
+            "tests": 20
           },
           {
             "file": "tests/tabs.rs",
@@ -7273,7 +7273,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 664,
+          "line": 666,
           "name": "audit_text_contrast",
           "path": "src/styles.rs",
           "vis": "pub"
@@ -7337,7 +7337,7 @@
           "declared": true,
           "doc": "Typed style API, design tokens (màu, typography, spacing, radius).",
           "path": "src/styles.rs",
-          "tests": 57
+          "tests": 58
         }
       ],
       "methods": [
@@ -7371,7 +7371,7 @@
           {
             "file": "tests/dock.rs",
             "match": "import",
-            "tests": 30
+            "tests": 31
           },
           {
             "file": "tests/icons.rs",
@@ -7401,7 +7401,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 19
+            "tests": 20
           },
           {
             "file": "tests/tabs.rs",
@@ -7424,7 +7424,7 @@
             "tests": 55
           }
         ],
-        "unit": 57
+        "unit": 58
       },
       "used_by": [
         "themes"
@@ -8301,7 +8301,7 @@
           {
             "file": "tests/dock.rs",
             "match": "import",
-            "tests": 30
+            "tests": 31
           },
           {
             "file": "tests/headless_scripted.rs",
@@ -8416,7 +8416,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/split_table.rs",
@@ -8431,7 +8431,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 19
+            "tests": 20
           },
           {
             "file": "tests/tabs.rs",
@@ -9090,7 +9090,7 @@
           {
             "file": "tests/dock.rs",
             "match": "import",
-            "tests": 30
+            "tests": 31
           },
           {
             "file": "tests/engine_contract.rs",
@@ -9175,12 +9175,12 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 19
+            "tests": 20
           },
           {
             "file": "tests/tabs.rs",
@@ -10738,7 +10738,7 @@
           {
             "file": "tests/dock.rs",
             "match": "import",
-            "tests": 30
+            "tests": 31
           },
           {
             "file": "tests/hit_audit_model.rs",
@@ -10808,7 +10808,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/split_table.rs",
@@ -10823,7 +10823,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 19
+            "tests": 20
           },
           {
             "file": "tests/tabs.rs",
@@ -11372,7 +11372,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 523,
+  "src_tests": 524,
   "unmatched_integration_tests": [],
   "widgets": [
     {
@@ -11498,7 +11498,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/text_generation_observe.rs",
@@ -11731,7 +11731,7 @@
           {
             "file": "tests/dock.rs",
             "match": "name",
-            "tests": 30
+            "tests": 31
           }
         ],
         "unit": 0
@@ -12126,7 +12126,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/text_input.rs",
@@ -12293,7 +12293,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/text_area.rs",
@@ -12466,7 +12466,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "name",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/split_table.rs",
@@ -12476,7 +12476,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 19
+            "tests": 20
           }
         ],
         "unit": 0
@@ -12574,7 +12574,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "name",
-            "tests": 19
+            "tests": 20
           }
         ],
         "unit": 0
@@ -13186,7 +13186,7 @@
           {
             "file": "tests/dock.rs",
             "match": "import",
-            "tests": 30
+            "tests": 31
           },
           {
             "file": "tests/ime_focus.rs",
@@ -13201,7 +13201,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/text_area.rs",
@@ -13368,7 +13368,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/table.rs",
@@ -13378,7 +13378,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 19
+            "tests": 20
           }
         ],
         "unit": 0

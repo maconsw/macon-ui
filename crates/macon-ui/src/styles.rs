@@ -579,6 +579,8 @@ fn audit_walk(
             Primitive::Clip(g) => {
                 let inner = match g.shape() {
                     ClipShape::Rect(shape) => narrow(clip, shift(*shape)),
+                    // Clip bo góc: dùng hình chữ nhật bao, bỏ qua phần bị cắt ở bốn góc.
+                    ClipShape::RoundedRect { rect: shape, .. } => narrow(clip, shift(*shape)),
                     // Hình clip tương lai: chưa biết giao thế nào, giữ nguyên clip hiện tại.
                     _ => clip,
                 };
@@ -1243,6 +1245,19 @@ mod tests {
         // Xa hơn lề nhô của glyph (1 em + làm tròn = 15 dp ở cỡ 14): không hiện gì.
         assert!(clipped(70.0, 5.0).is_empty());
         assert!(clipped(5.0, 70.0).is_empty());
+    }
+
+    #[test]
+    fn audit_narrows_a_rounded_clip_to_its_bounds() {
+        // Rect trắng bị clip bo góc cắt còn 20×20: chữ trắng ở xa nằm trên nền đen, không phải trên rect.
+        let mut inner = DisplayList::new();
+        fill(&mut inner, rect(0.0, 0.0, 200.0, 200.0), Color::WHITE);
+        let mut l = DisplayList::new();
+        let shape = ClipShape::rounded_rect(rect(0.0, 0.0, 20.0, 20.0), 4.0);
+        l.push_clip(ClipGroup::new(shape, inner).unwrap());
+        text(&mut l, 100.0, 100.0, "out", Color::WHITE);
+        let issues = audit_text_contrast(&l, hex(0x000000));
+        assert!(issues.is_empty(), "{issues:?}");
     }
 
     #[test]

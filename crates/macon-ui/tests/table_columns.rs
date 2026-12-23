@@ -3,7 +3,7 @@
 use macon_ui::components::{Element, ElementKind};
 use macon_ui::engine::display_list::{DisplayList, Primitive, TextPrimitive};
 use macon_ui::engine::geometry::{Point, Rect, Size};
-use macon_ui::engine::input::{ButtonState, NamedKey, PointerButton};
+use macon_ui::engine::input::{ButtonState, CursorIcon, NamedKey, PointerButton};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::{Key, WidgetId};
 use macon_ui::layouts::{FixedAdvanceMeasure, Insets, LayoutNode, Length, TextMeasure};
@@ -356,6 +356,19 @@ fn dragging_a_column_moves_header_and_cells_without_view() {
     }
     assert_eq!(h.view_count(), views);
     assert!(h.app().sent.is_empty());
+}
+
+#[test]
+fn a_header_divider_shows_the_column_resize_cursor() {
+    let mut h = start(App::new(3));
+    let from = grab(&mut h, 0);
+    assert_eq!(h.host().cursor(), CursorIcon::ColResize);
+    let position = row_point(&h, 2);
+    h.send(PlatformEvent::PointerMoved { position });
+    assert_eq!(h.host().cursor(), CursorIcon::ColResize, "đang kéo");
+    pointer(&mut h, ButtonState::Released, from);
+    h.hover(position);
+    assert_eq!(h.host().cursor(), CursorIcon::Pointer, "hàng chọn được");
 }
 
 #[test]
