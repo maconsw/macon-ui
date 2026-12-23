@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 75 tệp nguồn, 14 widget, 8 seam (trait), 509 `#[test]` trong `src/`, 56 tệp test tích hợp (1176 `#[test]`, 0 không ghép được), 9 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 75 tệp nguồn, 14 widget, 8 seam (trait), 510 `#[test]` trong `src/`, 56 tệp test tích hợp (1176 `#[test]`, 0 không ghép được), 9 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -122,8 +122,8 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `TextMeasure` (`host`, `src/host.rs:21`, `pub`)
   - `fn`: `measure` L23
   - Cài đặt: `HostMeasure` (`src/app.rs:496`), `Context` (`src/host.rs:189`), `UiHost + '_` (`src/host.rs:197`), `TextSystem` (`src/host.rs:203`), `FixedAdvanceMeasure` (`src/layouts.rs:103`), `FakeHost` (`src/testing/host.rs:347`)
-- `Ui` (`runtime`, `src/runtime.rs:319`, `pub`)
-  - `fn`: `update` L324, `view` L327, `theme` L330, `on_message` L335, `on_key` L351, `on_platform_event` L370
+- `Ui` (`runtime`, `src/runtime.rs:320`, `pub`)
+  - `fn`: `update` L325, `view` L328, `theme` L331, `on_message` L336, `on_key` L352, `on_platform_event` L371
   - Cài đặt: `App` (`src/app/clipboard_model.rs:106`) (test-only), `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:419`) (test-only), `Flaky` (`src/invalidation_model.rs:1865`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2341`) (test-only), `Field` (`src/invalidation_model.rs:2419`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2529`) (test-only), `Note` (`src/invalidation_model.rs:2659`) (test-only), `VirtualApp` (`src/invalidation_model.rs:3413`) (test-only), `TableApp` (`src/invalidation_model.rs:3688`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `App` (`src/split_model.rs:78`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:415`) (test-only)
 - `UiHost` (`host`, `src/host.rs:46`, `pub`)
   - `fn`: `measure_text` L48, `request_redraw` L50, `request_redraw_after` L52, `set_timer_after` L54, `cancel_timer` L62, `set_redraw_mode` L64, `draw` L66, `set_cursor` L68, `set_ime_cursor_area` L71, `proxy` L73, `exit` L75, `text_generation` L82, `caret_metrics` L90, `set_clipboard_text` L104, `request_clipboard_text` L123, `set_ime_allowed` L128, `window_command` L133
@@ -499,13 +499,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Hợp đồng Invalidation của retained UI (experimental; ADR 0017 QĐ-1, QĐ-2, QĐ-3 phần quy tắc, QĐ-6).
 - Tệp: `src/invalidation.rs`
 - API (mục `pub` cấp tệp gốc `src/invalidation.rs`):
-  - struct: `Invalidation` L238, `InvalidationCounts` L329
+  - struct: `Invalidation` L240, `InvalidationCounts` L331
 - Phương thức (`impl Type`):
-  - `Invalidation` (`src/invalidation.rs:240`): `union` L255, `contains` L261, `intersects` L267, `is_empty` L273
+  - `Invalidation` (`src/invalidation.rs:242`): `union` L257, `contains` L263, `intersects` L269, `is_empty` L275
 - `impl Trait for Type`:
-  - `BitOr for Invalidation` (`src/invalidation.rs:278`): `bitor`
-  - `BitOrAssign for Invalidation` (`src/invalidation.rs:286`): `bitor_assign`
-  - `fmt::Debug for Invalidation` (`src/invalidation.rs:292`): `fmt`
+  - `BitOr for Invalidation` (`src/invalidation.rs:280`): `bitor`
+  - `BitOrAssign for Invalidation` (`src/invalidation.rs:288`): `bitor_assign`
+  - `fmt::Debug for Invalidation` (`src/invalidation.rs:294`): `fmt`
 - Phụ thuộc: `components`, `layout_types`, `widget_state`
 - Được dùng bởi: `app`, `runtime`
 - Test đơn vị trong module (`#[test]`): 23
@@ -721,25 +721,25 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Hiển thị: `pub mod`
 - Trách nhiệm: Lõi runtime của UI (experimental).
 - Tệp:
-  - `src/runtime.rs` [39 test]: (gốc module, mô tả ở trên)
+  - `src/runtime.rs` [40 test]: (gốc module, mô tả ở trên)
   - `src/runtime/cx.rs`: Định nghĩa [`UiCx`]: ngữ cảnh mà trait [`Ui`](crate::runtime::Ui) nhận trong chữ ký, nên kiểu khai báo ở đây; các phương thức của nó cài ở `crate::app` (chúng gọi `dispatch`). `runtime` không gọi phương thức nào của nó.
 - API (mục `pub` cấp tệp gốc `src/runtime.rs`):
-  - struct: `KeyPress` L290, `ReconcileReport` L379, `ResolvedWidget` L73, `UiRuntime` L450
-  - enum: `EventFlow` L280, `ReconcileError` L49
-  - trait: `Ui` L319
-  - fn: `resolve_ids` L87
-  - `pub use`: `WidgetState` L39
+  - struct: `KeyPress` L291, `ReconcileReport` L380, `ResolvedWidget` L74, `UiRuntime` L451
+  - enum: `EventFlow` L281, `ReconcileError` L50
+  - trait: `Ui` L320
+  - fn: `resolve_ids` L88
+  - `pub use`: `WidgetState` L40
 - Phương thức (`impl Type`):
-  - `KeyPress` (`src/runtime.rs:299`): `new` L301
-  - `UiRuntime` (`src/runtime.rs:519`): `new` L521, `reconcile` L532, `len` L1036, `is_empty` L1041, `contains` L1046, `state` L1051, `state_mut` L1056, `capture` L1061, `capture_mut` L1066, `focused` L1114, `hovered` L1119, `scroll_offset` L1167
+  - `KeyPress` (`src/runtime.rs:300`): `new` L302
+  - `UiRuntime` (`src/runtime.rs:520`): `new` L522, `reconcile` L533, `len` L1051, `is_empty` L1056, `contains` L1061, `state` L1066, `state_mut` L1071, `capture` L1076, `capture_mut` L1081, `focused` L1129, `hovered` L1134, `scroll_offset` L1182
 - `impl Trait for Type`:
-  - `fmt::Display for ReconcileError` (`src/runtime.rs:59`): `fmt`
-  - `std::error::Error for ReconcileError` (`src/runtime.rs:69`): (không có `fn`)
-  - `Iterator for Preorder` (`src/runtime.rs:203`): `next`
+  - `fmt::Display for ReconcileError` (`src/runtime.rs:60`): `fmt`
+  - `std::error::Error for ReconcileError` (`src/runtime.rs:70`): (không có `fn`)
+  - `Iterator for Preorder` (`src/runtime.rs:204`): `next`
   - `fmt::Debug for UiCx` (`src/runtime/cx.rs:40`): `fmt`
 - Phụ thuộc: `capture`, `components`, `host`, `id`, `invalidation`, `keyboard`, `retained`, `text_edit`, `themes`, `widget_state`
 - Được dùng bởi: `app`, `dispatch`, `layouts`, `paint`, `testing`, `widgets`
-- Test đơn vị trong module (`#[test]`): 39
+- Test đơn vị trong module (`#[test]`): 40
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 32 test)
   - `app_headless.rs` (theo import; 2 test)

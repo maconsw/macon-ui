@@ -90,7 +90,7 @@
 //! | `dock`: thêm, bớt nhóm hay chia, đổi bảng đang chọn | `STRUCTURE` trên node `dock` (danh sách con đổi) |
 //! | `Splitter`: trục | `PAINT` (hướng của đường giữa vạch) |
 //! | `Table` | không bit nào (không có dữ liệu); thêm, bớt cột là `STRUCTURE` trên `split_pane` của tiêu đề |
-//! | `WidgetState.split_sizes` | `LAYOUT` (cỡ tạm của các ô khi đang kéo) |
+//! | `WidgetState.split_sizes` | `LAYOUT` (cỡ tạm của các ô khi đang kéo). Trên vạch của `dock` (tỉ lệ tạm): thêm `LAYOUT` trên node `dock` (quy tắc 1) |
 //! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (dời vị trí con **và** là đầu vào vẽ của chính node: dải tab của `TabBar` cuộn ngang theo nó, không đổi `rect` của node nên quy tắc 3 không bắt được) |
 //! | theme | `LAYOUT \| PAINT` toàn cây |
 //! | viewport | `LAYOUT` toàn cây |
@@ -151,6 +151,8 @@
 //!
 //! 1. **Lên (cắt sớm):** node có `LAYOUT` được đo lại. Nếu kích thước tự nhiên và kích thước cuối dưới **cùng**
 //!    ràng buộc không đổi, cha **không** bị đánh dấu; ngược lại cha nhận `LAYOUT`. Cha `Fixed` hấp thụ.
+//!    **Phụ thuộc layout khai báo** (không bị cắt sớm): `split_sizes` của vạch trong `dock` ⇒ `LAYOUT` trên node `dock`
+//!    (cỡ tự nhiên của vạch không đổi nhưng chỗ các ô đổi, và `dock` tính chỗ đó); `UiRuntime::seal_frame_bits` đặt bit.
 //! 2. **Xuống (theo ràng buộc):** cha layout lại thì giao ràng buộc mới cho con; con có cùng ràng buộc và thuộc
 //!    tính thì giữ kết quả. Nếu chỉ vị trí dời, cả cây con được dời toạ độ (không đo lại) và nhận `PAINT`.
 //! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content`, `clip`, `content_size`, `scroll` hoặc `columns` khác khung
@@ -1164,7 +1166,8 @@ fn classify_interaction(old: &InteractionProps, new: &InteractionProps) -> Inval
 /// trước khi vẽ: phép so này cho bit ở khung kế) và `UiApp::commit_text_frames` (**sau** khi vẽ: độ lệch và khoá đưa con
 /// trỏ vào tầm nhìn mà khung vùng đã vẽ; lần ghi đó vào thẳng mốc, nên bit của nó đến từ khung vùng của chính lần vẽ,
 /// `AreaFrame::differs_outside_state`).
-/// `split_sizes` (U-SPLIT) cho `LAYOUT`: các ô và vạch dời chỗ, còn `split_pane` tự nó không vẽ khác.
+/// `split_sizes` (U-SPLIT) cho `LAYOUT`: các ô và vạch dời chỗ, còn `split_pane` tự nó không vẽ khác. Ở vạch của `dock`,
+/// người gọi đánh dấu thêm `LAYOUT` cho node `dock` (hàm này chỉ thấy một node).
 pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidation {
     let WidgetState {
         scroll_offset: old_scroll,
