@@ -1,8 +1,8 @@
-//! `Table`: bảng 10.000 tệp với ba cột kéo đổi cỡ được, chọn dòng và một nút trả cột về cỡ mặc định.
+//! `Table`: bảng 10.000 tệp với ba cột kéo đổi cỡ và sắp xếp được, chọn dòng và một nút trả cột về cỡ mặc định.
 //!
 //! Chạy: `cargo run -p macon-ui --example table` (cần cửa sổ thật; CI chỉ biên dịch).
 //!
-//! Kéo vạch ở tiêu đề để đổi cỡ cột, hoặc Tab tới vạch rồi dùng ←/→, Home, End. Nhấp một hàng để chọn; ↑/↓ dời hàng hoạt động,
+//! Bấm một tiêu đề để sắp theo cột đó, bấm lại để đảo chiều. Kéo vạch ở tiêu đề để đổi cỡ cột, hoặc Tab tới vạch rồi dùng ←/→, Home, End. Nhấp một hàng để chọn; ↑/↓ dời hàng hoạt động,
 //! Space chọn nó, Enter hay nhấp đúp mở nó.
 //!
 //! Để chép sang app của bạn: giữ `columns` trong state, nhận `Msg::Columns` và lưu nguyên giá trị, đưa lại vào `TableColumn`.
@@ -15,7 +15,7 @@ use macon_ui::engine::platform::WindowConfig;
 use macon_ui::id::Key;
 use macon_ui::layouts::{Align, Insets, Length};
 use macon_ui::runtime::Ui;
-use macon_ui::widgets::table::{Table, TableColumn, TableRow};
+use macon_ui::widgets::table::{SortOrder, Table, TableColumn, TableRow};
 use macon_ui::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -24,21 +24,29 @@ enum Msg {
     Columns(Vec<f32>),
     /// Nút "Cỡ mặc định": cách đổi cỡ không cần kéo.
     ResetColumns,
+    /// Bấm tiêu đề của cột này.
+    Sort(usize),
     Select(usize),
     Open(usize),
 }
 
+#[derive(Clone)]
 struct File {
     name: String,
-    size: String,
-    modified: String,
+    /// KB.
+    size: u32,
+    /// Tháng, ngày.
+    modified: (usize, usize),
 }
 
 struct Files {
     /// `Arc`: closure của các hàng giữ một bản nhân, không chép dữ liệu ở mỗi `view`.
     files: Arc<[File]>,
     columns: Vec<f32>,
-    selected: Option<usize>,
+    /// Tên tệp đang chọn: sống qua lần sắp xếp, chỉ số thì không.
+    selected: Option<String>,
+    /// Cột đang sắp và chiều của nó.
+    sorted: (usize, SortOrder),
     status: String,
 }
 
@@ -49,25 +57,56 @@ impl Files {
     fn new() -> Self {
         let file = |i: usize| File {
             name: format!("tai-lieu-{i:05}.txt"),
-            size: format!("{} KB", 1 + i * 37 % 900),
-            modified: format!("{:02}/{:02}/2026", 1 + i % 28, 1 + i % 12),
+            size: 1 + (i as u32) * 37 % 900,
+            modified: (1 + i % 12, 1 + i % 28),
         };
         Self {
             files: (0..10_000).map(file).collect(),
             columns: DEFAULT_COLUMNS.to_vec(),
             selected: None,
+            sorted: (0, SortOrder::Ascending),
             status: "Chưa chọn tệp nào".to_owned(),
         }
     }
 
+    /// Bấm lại cột đang sắp thì đảo chiều, cột khác thì bắt đầu từ tăng dần.
+    fn sort(&mut self, column: usize) {
+        let order = match self.sorted {
+            (at, SortOrder::Ascending) if at == column => SortOrder::Descending,
+            _ => SortOrder::Ascending,
+        };
+        self.sorted = (column, order);
+        let mut files = self.files.to_vec();
+        files.sort_by(|a, b| {
+            let by = match column {
+                0 => a.name.cmp(&b.name),
+                1 => a.size.cmp(&b.size),
+                _ => a.modified.cmp(&b.modified),
+            };
+            match order {
+                SortOrder::Ascending => by,
+                SortOrder::Descending => by.reverse(),
+            }
+        });
+        self.files = files.into();
+    }
+
     fn table(&self) -> Element<Msg> {
+        let order = |column: usize| (self.sorted.0 == column).then_some(self.sorted.1);
         let columns = vec![
-            TableColumn::fill("Tên", self.columns[0]).min(120.0),
-            TableColumn::fixed("Cỡ", self.columns[1]),
-            TableColumn::fixed("Sửa lúc", self.columns[2]),
+            TableColumn::fill("Tên", self.columns[0])
+                .min(120.0)
+                .sort(order(0)),
+            TableColumn::fixed("Cỡ", self.columns[1])
+                .align_end()
+                .sort(order(1)),
+            TableColumn::fixed("Sửa lúc", self.columns[2]).sort(order(2)),
         ];
         let (keys, files) = (Arc::clone(&self.files), Arc::clone(&self.files));
-        let selected = self.selected;
+        let selected = self
+            .selected
+            .as_ref()
+            .and_then(|name| files.iter().position(|file| &file.name == name));
         let rows = VirtualList::new(
             files.len(),
             RowHeight::Fixed(28.0),
@@ -75,9 +114,9 @@ impl Files {
             move |i| {
                 let file = &files[i];
                 let cells = [
-                    file.name.as_str(),
-                    file.size.as_str(),
-                    file.modified.as_str(),
+                    file.name.clone(),
+                    format!("{} KB", file.size),
+                    format!("{:02}/{:02}/2026", file.modified.1, file.modified.0),
                 ];
                 let row = TableRow::new(file.name.as_str(), cells, Msg::Select(i))
                     .selected(selected == Some(i))
@@ -86,7 +125,8 @@ impl Files {
             },
         )
         .first_selected(selected);
-        Element::table(Table::new(columns, rows, Msg::Columns)).with_key("files")
+        let table = Table::new(columns, rows, Msg::Columns).on_sort(Msg::Sort);
+        Element::table(table).with_key("files")
     }
 }
 
@@ -97,12 +137,13 @@ impl Ui for Files {
         match msg {
             Msg::Columns(columns) => self.columns = columns,
             Msg::ResetColumns => self.columns = DEFAULT_COLUMNS.to_vec(),
+            Msg::Sort(column) => self.sort(column),
             Msg::Select(i) => {
-                self.selected = Some(i);
+                self.selected = Some(self.files[i].name.clone());
                 self.status = format!("Đã chọn {}", self.files[i].name);
             }
             Msg::Open(i) => {
-                self.selected = Some(i);
+                self.selected = Some(self.files[i].name.clone());
                 self.status = format!("Đã mở {}", self.files[i].name);
             }
         }

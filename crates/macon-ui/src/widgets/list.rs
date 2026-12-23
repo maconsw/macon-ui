@@ -1214,6 +1214,33 @@ fn fit_plain(m: &mut impl RowMeasure, text: &str, style: &TextStyle, avail: f32)
     fit_run(m, text, style, |_| avail).map_or((0, 0.0), |run| (run.keep, run.drawn))
 }
 
+/// `slot` thu về sát mép phải của nó, vừa phần vẽ của `text`: mép trái làm tròn **xuống** (vùng không hẹp hơn phần vẽ), không
+/// ra ngoài `slot`. `None` khi không vẽ được gì (chữ rỗng, số đo `Bad`, vùng rộng 0).
+fn flush_right(
+    m: &mut impl RowMeasure,
+    grid: Grid,
+    (text, style): (&str, &TextStyle),
+    mut slot: TextSlot,
+) -> Option<TextSlot> {
+    let avail = slot.avail();
+    // `NaN` (cột rộng 0): không đo.
+    if text.is_empty() || avail.is_nan() {
+        return None;
+    }
+    let run = fit_run(m, text, style, |full| full.min(avail))?;
+    let left = slot.zone.origin.x;
+    let right = left + slot.zone.size.width;
+    let start = grid.down(right - run.drawn).max(left);
+    slot.zone.origin.x = start;
+    slot.zone.size.width = (right - start).max(0.0);
+    slot.keep = if run.drawn <= slot.avail() {
+        run.keep
+    } else {
+        fit_plain(m, &text[..run.keep], style, slot.avail()).0
+    };
+    (slot.keep > 0).then_some(slot)
+}
+
 /// Một đoạn chữ một kiểu chữ đã xếp ([`fit_run`]).
 #[derive(Debug, Clone, Copy)]
 struct Run {
@@ -1643,8 +1670,14 @@ impl RowGeometry {
                 // Số ô sẽ đẩy vào đã biết trước: cấp phát đúng một lần.
                 let shown = columns.map_or(1, <[_]>::len);
                 geometry.cells = Vec::with_capacity(row.cells.len().min(shown));
-                let mut cell = |text: &str, left: f32, right: f32| {
+                let mut cell = |text: &str, left: f32, right: f32, end: bool| {
                     let mut slot = slot(left, right, &body);
+                    if end && let Some(flush) = flush_right(m, grid, (text, &body), slot) {
+                        slot = flush;
+                        slot.keep_within(m, (text, &body), clip);
+                        geometry.cells.push(slot);
+                        return;
+                    }
                     let avail = slot.avail_within(clip);
                     // `NaN` (cột rộng 0, bị clip hết): không giữ gì, không đo.
                     if !text.is_empty() && avail > 0.0 {
@@ -1655,12 +1688,12 @@ impl RowGeometry {
                 match columns {
                     Some(columns) => {
                         for (text, column) in row.cells.iter().zip(columns) {
-                            cell(&text.text, column.left, column.right);
+                            cell(&text.text, column.left, column.right, column.end);
                         }
                     }
                     None => {
                         if let Some(first) = row.cells.first() {
-                            cell(&first.text, grid.up(rect.origin.x + pad), right);
+                            cell(&first.text, grid.up(rect.origin.x + pad), right, false);
                         }
                     }
                 }
@@ -2318,7 +2351,11 @@ mod tests {
     // -----------------------------------------------------------------------------------------
 
     fn span(left: f32, right: f32) -> ColumnSpan {
-        ColumnSpan { left, right }
+        ColumnSpan {
+            left,
+            right,
+            end: false,
+        }
     }
 
     fn three_columns() -> [ColumnSpan; 3] {
@@ -2384,6 +2421,30 @@ mod tests {
             assert_eq!(slot.keep, 2);
         }
         assert!(g.icon.is_none() && g.main.is_none() && g.trailing.is_none());
+    }
+
+    #[test]
+    fn an_end_aligned_cell_ends_at_its_column_edge_whether_it_fits_or_is_cut() {
+        let columns = [ColumnSpan {
+            end: true,
+            ..span(8.0, 61.0)
+        }];
+        let body = Theme::light().typography.style_for(TextRole::Body);
+        for (text, whole) in [("12", true), (&"e\u{301}".repeat(20)[..], false)] {
+            let g = cells_geometry(&mut nominal_meter(), Some(&columns), None, &[text]);
+            let slot = g.cells[0];
+            assert_eq!(slot.keep == text.len(), whole, "{slot:?}");
+            assert!(slot.keep > 0);
+            assert!(text.is_char_boundary(slot.keep));
+            let drawn = nominal_width(&text[..slot.keep], &body);
+            let (left, right) = zone_x(slot);
+            assert_eq!(right, 61.0);
+            assert!(left >= 8.0 && left + drawn <= right && right - (left + drawn) < 1.0);
+        }
+        // Clip của tổ tiên bắt đầu sau gốc chữ: không vẽ, như ô căn trái.
+        let clip = Rect::new(Point::new(58.0, 0.0), Size::new(100.0, 100.0));
+        let g = cells_geometry(&mut nominal_meter(), Some(&columns), Some(clip), &["12"]);
+        assert_eq!(g.cells[0].keep, 0);
     }
 
     #[test]

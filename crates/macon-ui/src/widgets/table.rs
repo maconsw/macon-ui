@@ -41,7 +41,7 @@
 //! App giữ cỡ, đúng hợp đồng của [`SplitPane`](crate::widgets::split): kéo một vạch chỉ đổi hai cột kề nó, tổng giữ nguyên;
 //! `on_resize` phát một lần lúc nhả (hoặc ở mỗi lần dời bằng phím) và đưa bề rộng dp của **mọi** cột. Khi đang kéo, hàng đi theo
 //! tiêu đề ở từng khung mà `view` không chạy. App bỏ qua thông điệp thì cỡ cũ hiện lại. Cỡ tính cả đệm của ô: 8 dp bên trái,
-//! riêng cột cuối thêm 8 dp bên phải.
+//! riêng cột cuối và cột căn phải thêm 8 dp bên phải.
 //!
 //! Mỗi vạch là một điểm dừng của Tab, đứng trước thân bảng; ←/→, Home, End dời nó. Để đưa focus thẳng vào các hàng, app gọi
 //! `UiCx::focus` với [`table_rows_id`]. Bàn phím đáp ứng WCAG 2.1.1; 2.5.7 đòi thêm cách đổi cỡ bằng con trỏ mà không phải kéo:
@@ -50,8 +50,15 @@
 //! # Hàng
 //!
 //! Hợp đồng của `VirtualList` giữ nguyên: `key_of` khớp `row`, `first_selected` khớp hàng đang chọn. Nhấp hay Space chọn hàng,
-//! nhấp đúp hay Enter kích hoạt, ↑/↓ chỉ dời hàng hoạt động. Mỗi ô là một dòng chữ căn trái, cắt ở mép cột. Thiếu ô thì cột
+//! nhấp đúp hay Enter kích hoạt, ↑/↓ chỉ dời hàng hoạt động. Mỗi ô là một dòng chữ, căn trái
+//! hoặc căn phải theo [`TableColumn::align_end`], cắt ở mép cột (luôn giữ phần đầu chữ). Thiếu ô thì cột
 //! trống, thừa ô thì bỏ. `VirtualRow::Item` và `VirtualRow::Header` trong bảng chiếm trọn bề ngang.
+//!
+//! # Sắp xếp
+//!
+//! Cột có [`TableColumn::sort`] trong bảng có [`Table::on_sort`] thì tiêu đề là một nút (nhấp, Enter, Space; một điểm dừng của Tab):
+//! nó phát chỉ số cột, app sắp dữ liệu của mình, chọn chiều kế tiếp và đưa chiều đang sắp lại qua `sort`. Bảng không sắp và không
+//! nhớ gì. Khoá của hàng đi theo dữ liệu nên hàng hoạt động vẫn là hàng cũ sau khi sắp. Cột hẹp hơn tiêu đề thì dấu ▴/▾ bị cắt.
 //!
 //! # Giới hạn
 //!
@@ -59,11 +66,12 @@
 //! `min` thì các cột co lại từ cột cuối.
 
 use crate::components::kinds::split::{Pane, SplitAxis, SplitPane};
-use crate::components::{Element, ElementKind, SurfaceRole, TextRole};
+use crate::components::{Element, ElementKind, SurfaceRole, TextRole, Tone};
 use crate::id::{Key, WidgetId};
-use crate::layout_types::{Align, Insets, Length};
+use crate::layout_types::{Align, Insets, Justify, Length};
+use crate::themes::ColorRole;
 
-pub use crate::components::kinds::table::{Table, TableCell, TableColumn, TableRow};
+pub use crate::components::kinds::table::{SortOrder, Table, TableCell, TableColumn, TableRow};
 
 /// Khoá của tiêu đề trong node `table`.
 const HEADER_KEY: &str = "macon.table.header";
@@ -73,6 +81,8 @@ const BODY_KEY: &str = "macon.table.body";
 const ROWS_KEY: &str = "macon.table.rows";
 /// Đệm trái của mọi ô tiêu đề và đệm phải của ô cuối, dp. Các hàng lấy mép cột từ ô tiêu đề nên không lặp lại số này.
 const CELL_PADDING: f32 = 8.0;
+/// Đệm của nút sắp xếp ở phía không căn chữ, dp.
+const SORT_PADDING: f32 = 24.0;
 
 /// Experimental: Id của danh sách hàng trong bảng `table`, để app đưa focus thẳng vào thân bằng
 /// [`UiCx::focus`](crate::app::UiCx::focus).
@@ -81,6 +91,24 @@ pub fn table_rows_id(table: &WidgetId) -> WidgetId {
     table
         .keyed_child(Key::new(BODY_KEY))
         .keyed_child(Key::new(ROWS_KEY))
+}
+
+/// Tiêu đề bấm được: chữ sát đúng mép mà ô của cột căn theo; phần đệm nằm ở phía kia để vùng bấm rộng ít nhất 24 dp.
+fn sort_button<Msg>(title: String, order: Option<SortOrder>, end: bool, msg: Msg) -> Element<Msg> {
+    let title = match order {
+        Some(SortOrder::Ascending) => format!("{title} \u{25B4}"),
+        Some(SortOrder::Descending) => format!("{title} \u{25BE}"),
+        None => title,
+    };
+    let (left, right) = if end {
+        (SORT_PADDING, 0.0)
+    } else {
+        (0.0, SORT_PADDING)
+    };
+    Element::button(title, msg)
+        .tone(Tone::Ghost)
+        .color(ColorRole::OnSurface)
+        .padding(Insets::new(0.0, right, 0.0, left))
 }
 
 impl<Msg> Element<Msg> {
@@ -92,14 +120,24 @@ impl<Msg> Element<Msg> {
             rows,
             on_resize,
             header_height,
+            on_sort,
         } = table;
         let last = columns.len().saturating_sub(1);
         let panes = columns.into_iter().enumerate().map(|(i, column)| {
-            let title = Self::label(column.title).text_role(TextRole::Caption);
-            let right = if i == last { CELL_PADDING } else { 0.0 };
+            let end = column.end;
+            let title = match (column.sort, &on_sort) {
+                (Some(order), Some(on_sort)) => {
+                    sort_button(column.title, order, end, on_sort.call(i))
+                }
+                _ => Self::label(column.title),
+            };
+            let title = title.text_role(TextRole::Caption);
+            let right = if i == last || end { CELL_PADDING } else { 0.0 };
             Pane {
                 content: Self::row(vec![title])
                     .align(Align::Center)
+                    // `layouts` đọc `justify` của ô này để căn các ô cùng cột trong hàng (`ColumnSpan::end`).
+                    .justify(if end { Justify::End } else { Justify::Start })
                     .padding(Insets::new(0.0, right, 0.0, CELL_PADDING)),
                 fact: column.fact,
             }

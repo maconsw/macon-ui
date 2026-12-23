@@ -290,7 +290,7 @@
       ]
     },
     {
-      "doc": "`Table`: bảng 10.000 tệp với ba cột kéo đổi cỡ được, chọn dòng và một nút trả cột về cỡ mặc định.",
+      "doc": "`Table`: bảng 10.000 tệp với ba cột kéo đổi cỡ và sắp xếp được, chọn dòng và một nút trả cột về cỡ mặc định.",
       "file": "examples/table.rs",
       "modules": [
         "app",
@@ -2140,24 +2140,36 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 22,
+          "line": 35,
           "methods": [
             {
               "class": "production",
-              "line": 25,
+              "line": 38,
               "name": "fixed",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 31,
+              "line": 44,
               "name": "fill",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 45,
+              "line": 60,
               "name": "min",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 67,
+              "name": "align_end",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 76,
+              "name": "sort",
               "vis": "pub"
             }
           ],
@@ -2168,18 +2180,24 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 61,
+          "line": 93,
           "methods": [
             {
               "class": "production",
-              "line": 67,
+              "line": 99,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 82,
+              "line": 115,
               "name": "header_height",
+              "vis": "pub"
+            },
+            {
+              "class": "production",
+              "line": 123,
+              "name": "on_sort",
               "vis": "pub"
             }
           ],
@@ -2190,17 +2208,17 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 94,
+          "line": 135,
           "methods": [
             {
               "class": "production",
-              "line": 96,
+              "line": 137,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 101,
+              "line": 142,
               "name": "text",
               "vis": "pub"
             }
@@ -2212,23 +2230,23 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 136,
+          "line": 177,
           "methods": [
             {
               "class": "production",
-              "line": 138,
+              "line": 179,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 154,
+              "line": 195,
               "name": "selected",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 161,
+              "line": 202,
               "name": "on_activate",
               "vis": "pub"
             }
@@ -2532,11 +2550,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 106,
+          "line": 147,
           "methods": [
             {
               "class": "production",
-              "line": 107,
+              "line": 148,
               "name": "from",
               "vis": ""
             }
@@ -2548,11 +2566,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 112,
+          "line": 153,
           "methods": [
             {
               "class": "production",
-              "line": 113,
+              "line": 154,
               "name": "from",
               "vis": ""
             }
@@ -2800,7 +2818,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/tabs.rs",
@@ -4533,7 +4551,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/tabs.rs",
@@ -5657,7 +5675,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/tabs.rs",
@@ -6902,7 +6920,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/tabs.rs",
@@ -7371,7 +7389,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/tabs.rs",
@@ -8401,7 +8419,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/tabs.rs",
@@ -9150,7 +9168,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/tabs.rs",
@@ -9788,7 +9806,7 @@
           "declared": true,
           "doc": "`ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.",
           "path": "src/widgets/list.rs",
-          "tests": 48
+          "tests": 49
         },
         {
           "class": "production",
@@ -10097,11 +10115,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 86,
+          "line": 114,
           "methods": [
             {
               "class": "production",
-              "line": 89,
+              "line": 117,
               "name": "table",
               "vis": "pub"
             }
@@ -10787,7 +10805,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           },
           {
             "file": "tests/tabs.rs",
@@ -10840,7 +10858,7 @@
             "tests": 2
           }
         ],
-        "unit": 108
+        "unit": 109
       },
       "used_by": [
         "app",
@@ -11330,7 +11348,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 520,
+  "src_tests": 521,
   "unmatched_integration_tests": [],
   "widgets": [
     {
@@ -11824,7 +11842,7 @@
           "declared": true,
           "doc": "`ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.",
           "path": "src/widgets/list.rs",
-          "tests": 48
+          "tests": 49
         }
       ],
       "methods": [
@@ -12102,7 +12120,7 @@
             "tests": 2
           }
         ],
-        "unit": 48
+        "unit": 49
       },
       "visibility": "pub"
     },
@@ -12434,7 +12452,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           }
         ],
         "unit": 0
@@ -12446,7 +12464,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 80,
+          "line": 90,
           "name": "table_rows_id",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -12454,7 +12472,15 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 66,
+          "line": 74,
+          "name": "SortOrder",
+          "path": "src/widgets/table.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 74,
           "name": "Table",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -12462,7 +12488,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 66,
+          "line": 74,
           "name": "TableCell",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -12470,7 +12496,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 66,
+          "line": 74,
           "name": "TableColumn",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -12478,7 +12504,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 66,
+          "line": 74,
           "name": "TableRow",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -12498,11 +12524,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 86,
+          "line": 114,
           "methods": [
             {
               "class": "production",
-              "line": 89,
+              "line": 117,
               "name": "table",
               "vis": "pub"
             }
@@ -12524,7 +12550,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "name",
-            "tests": 15
+            "tests": 19
           }
         ],
         "unit": 0
@@ -13328,7 +13354,7 @@
           {
             "file": "tests/table_columns.rs",
             "match": "import",
-            "tests": 15
+            "tests": 19
           }
         ],
         "unit": 0

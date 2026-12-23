@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 79 tệp nguồn, 16 widget, 8 seam (trait), 520 `#[test]` trong `src/`, 60 tệp test tích hợp (1244 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 79 tệp nguồn, 16 widget, 8 seam (trait), 521 `#[test]` trong `src/`, 60 tệp test tích hợp (1248 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -278,10 +278,10 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ListEntry` (`src/components/kinds/list.rs:148`): `key` L150
   - `Pane` (`src/components/kinds/split.rs:52`): `fixed` L55, `fill` L61, `min` L77
   - `SplitPane` (`src/components/kinds/split.rs:92`): `row` L95, `column` L104, `live` L123
-  - `TableColumn` (`src/components/kinds/table.rs:22`): `fixed` L25, `fill` L31, `min` L45
-  - `Table` (`src/components/kinds/table.rs:61`): `new` L67, `header_height` L82
-  - `TableCell` (`src/components/kinds/table.rs:94`): `new` L96, `text` L101
-  - `TableRow` (`src/components/kinds/table.rs:136`): `new` L138, `selected` L154, `on_activate` L161
+  - `TableColumn` (`src/components/kinds/table.rs:35`): `fixed` L38, `fill` L44, `min` L60, `align_end` L67, `sort` L76
+  - `Table` (`src/components/kinds/table.rs:93`): `new` L99, `header_height` L115, `on_sort` L123
+  - `TableCell` (`src/components/kinds/table.rs:135`): `new` L137, `text` L142
+  - `TableRow` (`src/components/kinds/table.rs:177`): `new` L179, `selected` L195, `on_activate` L202
   - `StatusBadge` (`src/components/kinds/tabs.rs:34`): `new` L36, `text` L47
   - `Tab` (`src/components/kinds/tabs.rs:70`): `new` L72, `status` L84, `closable` L91
   - `TabBar` (`src/components/kinds/tabs.rs:109`): `new` L111, `selected` L124, `tab_width` L135, `tabs` L142, `selected_key` L148, `selected_index` L156
@@ -293,8 +293,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `PartialEq for PaintFn` (`src/components/kinds/canvas.rs:122`): `eq`
   - `fmt::Debug for PaintFn` (`src/components/kinds/canvas.rs:128`): `fmt`
   - `From<bool> for CheckState` (`src/components/kinds/checkbox.rs:21`): `from`
-  - `From<String> for TableCell` (`src/components/kinds/table.rs:106`): `from`
-  - `From<&str> for TableCell` (`src/components/kinds/table.rs:112`): `from`
+  - `From<String> for TableCell` (`src/components/kinds/table.rs:147`): `from`
+  - `From<&str> for TableCell` (`src/components/kinds/table.rs:153`): `from`
 - Phụ thuộc: `callback`, `dock_model`, `icons`, `id`, `layout_types`, `text_edit`, `themes`
 - Được dùng bởi: `app`, `dispatch`, `invalidation`, `layouts`, `paint`, `painter`, `runtime`, `testing`, `widget_state`, `widgets`
 - Test đơn vị trong module (`#[test]`): 18
@@ -345,7 +345,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split_input.rs` (theo import; 36 test)
   - `split_table.rs` (theo import; 1 test)
   - `table.rs` (theo import; 4 test)
-  - `table_columns.rs` (theo import; 15 test)
+  - `table_columns.rs` (theo import; 19 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 57 test)
   - `text_area_model.rs` (theo import; 1 test)
@@ -503,7 +503,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 36 test)
   - `table.rs` (theo import; 4 test)
-  - `table_columns.rs` (theo import; 15 test)
+  - `table_columns.rs` (theo import; 19 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 57 test)
   - `text_area_model.rs` (theo import; 1 test)
@@ -647,7 +647,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 36 test)
   - `split_table.rs` (theo import; 1 test)
-  - `table_columns.rs` (theo import; 15 test)
+  - `table_columns.rs` (theo import; 19 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 57 test)
   - `text_area_model.rs` (theo import; 1 test)
@@ -814,7 +814,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split_input.rs` (theo import; 36 test)
   - `split_table.rs` (theo import; 1 test)
   - `table.rs` (theo import; 4 test)
-  - `table_columns.rs` (theo import; 15 test)
+  - `table_columns.rs` (theo import; 19 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 57 test)
   - `text_area_model.rs` (theo import; 1 test)
@@ -882,7 +882,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal.rs` (theo import; 64 test)
   - `paint.rs` (theo import; 50 test)
   - `split.rs` (theo import; 17 test)
-  - `table_columns.rs` (theo import; 15 test)
+  - `table_columns.rs` (theo import; 19 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_input.rs` (theo import; 51 test)
   - `text_input_paint.rs` (theo import; 17 test)
@@ -961,7 +961,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split_input.rs` (theo import; 36 test)
   - `split_table.rs` (theo import; 1 test)
   - `table.rs` (theo import; 4 test)
-  - `table_columns.rs` (theo import; 15 test)
+  - `table_columns.rs` (theo import; 19 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 57 test)
   - `text_area_model.rs` (theo import; 1 test)
@@ -1043,7 +1043,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 36 test)
-  - `table_columns.rs` (theo import; 15 test)
+  - `table_columns.rs` (theo import; 19 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 57 test)
   - `text_input.rs` (theo import; 51 test)
@@ -1090,7 +1090,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/dock.rs`: `Dock` (experimental, U-DOCK): khung bảng ghép được. Vùng chứa chia lồng nhau, mỗi ô là một nhóm tab.
   - `src/widgets/image.rs` [5 test]: Phần tử ảnh (U-IMAGE): đặt một texture của ứng dụng vào vùng nội dung theo lưới pixel và vẽ nó trên nền `surface`.
   - `src/widgets/label.rs`: Vẽ `Label`: một đoạn chữ đặt tại góc vùng nội dung.
-  - `src/widgets/list.rs` [48 test]: `ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.
+  - `src/widgets/list.rs` [49 test]: `ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.
   - `src/widgets/mod.rs`: (gốc module, mô tả ở trên)
   - `src/widgets/modal.rs`: `Modal`: lớp phủ bẫy focus (hộp xác nhận, bảng lệnh). U-OVERLAY.
   - `src/widgets/panel.rs`: Vẽ nền và viền của vùng chứa (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`) và của `Label` có nền.
@@ -1117,7 +1117,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Modal` (`src/widgets/modal.rs:98`): `new` L100, `on_dismiss` L113, `placement` L120, `width` L128, `scrim` L135, `initial_focus` L148
   - `Element` (`src/widgets/modal.rs:154`): `modal` L157
   - `Element` (`src/widgets/split.rs:172`): `split_pane` L176
-  - `Element` (`src/widgets/table.rs:86`): `table` L89
+  - `Element` (`src/widgets/table.rs:114`): `table` L117
   - `TabBar` (`src/widgets/tabs.rs:93`): `close_visible` L100, `strip` L108
   - `Element` (`src/widgets/tabs.rs:121`): `tab_bar` L124
   - `TabBar` (`src/widgets/tabs.rs:182`): `hit_test` L187, `click` L205, `key` L229, `wheel` L255
@@ -1140,7 +1140,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `RowSource<Msg> for VirtualRows` (`src/widgets/virtual_list.rs:375`): `len`, `key`, `facts`, `position`, `first_selected`
 - Phụ thuộc: `components`, `dock_model`, `host`, `icons`, `id`, `layout_types`, `layouts`, `painter`, `runtime`, `text_edit`, `themes`, `widget_state`
 - Được dùng bởi: `app`, `dispatch`, `paint`, `testing`
-- Test đơn vị trong module (`#[test]`): 108
+- Test đơn vị trong module (`#[test]`): 109
 - Test tích hợp (`tests/`):
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_text_area.rs` (theo import; 2 test)
@@ -1173,7 +1173,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split_input.rs` (theo import; 36 test)
   - `split_table.rs` (theo import; 1 test)
   - `table.rs` (theo import; 4 test)
-  - `table_columns.rs` (theo import; 15 test)
+  - `table_columns.rs` (theo import; 19 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 57 test)
   - `text_area_model.rs` (theo import; 1 test)
@@ -1283,7 +1283,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Hasher for TextHasher` (`src/widgets/list.rs:650`): `write`, `write_u8`, `finish`
   - `RowMeasure for Measuring` (`src/widgets/list.rs:1007`): `with_stops`, `run_width`, `head_width`
   - `RowMeasure for Reading` (`src/widgets/list.rs:1031`): `with_stops`, `run_width`, `head_width`
-- Test đơn vị trong module (`#[test]`): 48
+- Test đơn vị trong module (`#[test]`): 49
 - Test tích hợp (`tests/`):
   - `list.rs` (theo tên; 53 test)
   - `list_text_clip.rs` (theo tên; 16 test)
@@ -1360,7 +1360,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split.rs` (theo tên; 17 test)
   - `split_input.rs` (theo tên; 36 test)
   - `split_table.rs` (theo tên; 1 test)
-  - `table_columns.rs` (theo import; 15 test)
+  - `table_columns.rs` (theo import; 19 test)
 
 ## widgets::table
 
@@ -1368,14 +1368,14 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Table` (experimental, U-TABLE): bảng nhiều cột, kéo vạch ở tiêu đề để đổi cỡ cột, hàng ảo hoá.
 - Tệp: `src/widgets/table.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/table.rs`):
-  - fn: `table_rows_id` L80
-  - `pub use`: `Table` L66, `TableCell` L66, `TableColumn` L66, `TableRow` L66
+  - fn: `table_rows_id` L90
+  - `pub use`: `SortOrder` L74, `Table` L74, `TableCell` L74, `TableColumn` L74, `TableRow` L74
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/table.rs:86`): `table` L89
+  - `Element` (`src/widgets/table.rs:114`): `table` L117
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `table.rs` (theo tên; 4 test)
-  - `table_columns.rs` (theo tên; 15 test)
+  - `table_columns.rs` (theo tên; 19 test)
 
 ## widgets::tabs
 
@@ -1477,7 +1477,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo import; 50 test)
   - `split_input.rs` (theo import; 36 test)
   - `table.rs` (theo import; 4 test)
-  - `table_columns.rs` (theo import; 15 test)
+  - `table_columns.rs` (theo import; 19 test)
 
 ## Ví dụ (`examples/`)
 
@@ -1491,7 +1491,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `hello.rs`: Ví dụ tối thiểu cho vòng đời của U5: `view` → layout → present, hẹn giờ và `Harness`, trên cửa sổ thật. Dùng: `app`, `components`, `layouts`, `runtime`, `themes`
 - `image.rs`: Ví dụ phần tử ảnh: giải mã ở luồng nền, chỗ giữ sẵn khi đang tải, thông báo khi lỗi, cập nhật và huỷ texture. Dùng: `app`, `components`, `layouts`, `runtime`, `widgets`, `widgets::image`
 - `split.rs`: `SplitPane`: ba cột kéo được, cột giữa chia tiếp thành hai hàng, và một bảng tự dựng có cột kéo được. Dùng: `app`, `components`, `layouts`, `runtime`, `widgets`, `widgets::split`
-- `table.rs`: `Table`: bảng 10.000 tệp với ba cột kéo đổi cỡ được, chọn dòng và một nút trả cột về cỡ mặc định. Dùng: `app`, `components`, `id`, `layouts`, `runtime`, `widgets`, `widgets::table`, `widgets::virtual_list`
+- `table.rs`: `Table`: bảng 10.000 tệp với ba cột kéo đổi cỡ và sắp xếp được, chọn dòng và một nút trả cột về cỡ mặc định. Dùng: `app`, `components`, `id`, `layouts`, `runtime`, `widgets`, `widgets::table`, `widgets::virtual_list`
 
 ## Test tích hợp không ghép được với module hay widget nào
 

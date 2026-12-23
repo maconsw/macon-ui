@@ -3709,7 +3709,7 @@ impl Ui for TableApp {
         );
         let columns = vec![
             TableColumn::fill("Tên", self.cols[0]),
-            TableColumn::fixed("Cỡ", self.cols[1]),
+            TableColumn::fixed("Cỡ", self.cols[1]).align_end(),
             TableColumn::fixed("Sửa", self.cols[2]),
         ];
         let table = Table::new(columns, rows.first_selected(selected), TableMsg::Cols);

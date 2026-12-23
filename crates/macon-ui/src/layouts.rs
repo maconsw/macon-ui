@@ -1059,6 +1059,7 @@ fn table_columns<Msg>(
             Some(ColumnSpan {
                 left,
                 right: left + content.size.width,
+                end: flat[cell].0.layout_props().justify == Justify::End,
             })
         })
         .collect()

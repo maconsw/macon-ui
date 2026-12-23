@@ -11,12 +11,25 @@ pub(crate) const TABLE_TAG: &str = "table";
 /// Chiều cao mặc định của tiêu đề, dp.
 const HEADER_HEIGHT: f32 = 32.0;
 
+/// Experimental: Chiều sắp xếp hiện ở tiêu đề của một cột ([`TableColumn::sort`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortOrder {
+    /// Tăng dần.
+    Ascending,
+    /// Giảm dần.
+    Descending,
+}
+
 /// Experimental: Một cột của [`Table`]: tiêu đề, cỡ và cỡ tối thiểu. Cỡ có nghĩa như ở
 /// [`Pane`](crate::widgets::split::Pane) và tính cả đệm của ô.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TableColumn {
     pub(crate) title: String,
     pub(crate) fact: PaneFact,
+    /// Tiêu đề và ô căn mép cuối (phải).
+    pub(crate) end: bool,
+    /// `Some`: tiêu đề bấm được để sắp xếp, kèm chiều đang sắp.
+    pub(crate) sort: Option<Option<SortOrder>>,
 }
 
 impl TableColumn {
@@ -37,6 +50,8 @@ impl TableColumn {
         Self {
             title,
             fact: PaneFact { size, min },
+            end: false,
+            sort: None,
         }
     }
 
@@ -44,6 +59,22 @@ impl TableColumn {
     #[must_use]
     pub fn min(mut self, dp: f32) -> Self {
         self.fact.min = dp;
+        self
+    }
+
+    /// Experimental: Căn phải tiêu đề và mọi ô của cột (cột số). Mặc định căn trái.
+    #[must_use]
+    pub fn align_end(mut self) -> Self {
+        self.end = true;
+        self
+    }
+
+    /// Experimental: Cột sắp xếp được: tiêu đề thành nút phát [`Table::on_sort`]. `order` là chiều mà các hàng **đang** được sắp
+    /// theo cột này (hiện thành ▴ hay ▾ sau tiêu đề), `None` khi đang sắp theo cột khác. Không có `on_sort` thì không có tác
+    /// dụng.
+    #[must_use]
+    pub fn sort(mut self, order: Option<SortOrder>) -> Self {
+        self.sort = Some(order);
         self
     }
 }
@@ -56,6 +87,7 @@ pub struct Table<Msg> {
     pub(crate) rows: VirtualList<Msg>,
     pub(crate) on_resize: Callback<Vec<f32>, Msg>,
     pub(crate) header_height: f32,
+    pub(crate) on_sort: Option<Callback<usize, Msg>>,
 }
 
 impl<Msg> Table<Msg> {
@@ -74,6 +106,7 @@ impl<Msg> Table<Msg> {
             rows,
             on_resize: Callback::new(on_resize),
             header_height: HEADER_HEIGHT,
+            on_sort: None,
         }
     }
 
@@ -81,6 +114,14 @@ impl<Msg> Table<Msg> {
     #[must_use]
     pub fn header_height(mut self, dp: f32) -> Self {
         self.header_height = dp;
+        self
+    }
+
+    /// Experimental: Thông điệp khi người dùng bấm tiêu đề của một cột có [`TableColumn::sort`]; đối số là chỉ số cột. Bảng không
+    /// sắp gì: app sắp dữ liệu của nó (và chọn chiều kế tiếp) rồi `view` lại.
+    #[must_use]
+    pub fn on_sort(mut self, on_sort: impl Fn(usize) -> Msg + Send + Sync + 'static) -> Self {
+        self.on_sort = Some(Callback::new(on_sort));
         self
     }
 }
