@@ -336,6 +336,61 @@ fn lines(n: usize, f: impl Fn(usize) -> String) -> String {
     (0..n).map(f).collect::<Vec<_>>().join("\n")
 }
 
+/// Ô 20 dòng (cao hơn vùng nhìn 150) trong `ScrollView`, chữ đủ 20 dòng.
+struct Tall(String);
+
+impl Ui for Tall {
+    type Msg = String;
+
+    fn update(&mut self, value: String) {
+        self.0 = value;
+    }
+
+    fn view(&self) -> Element<String> {
+        let gap = |key: &'static str| {
+            Element::column(vec![])
+                .with_key(key)
+                .height(Length::Fixed(60.0))
+        };
+        Element::column(vec![
+            Element::scroll_view(vec![
+                gap("head"),
+                Element::text_area(TextArea::new(self.0.clone(), |s| s).rows(20, 20))
+                    .with_key("doc")
+                    .width(Length::Fixed(WIDTH)),
+                gap("tail"),
+            ])
+            .with_key("sv")
+            .width(Length::Fixed(260.0))
+            .height(Length::Fixed(150.0)),
+        ])
+    }
+}
+
+/// ui#100: gõ hay dời con trỏ trong ô cao hơn vùng nhìn thì `ScrollView` cuộn theo **dòng con trỏ**, không căn đỉnh ô.
+#[test]
+fn typing_in_a_box_taller_than_the_viewport_keeps_the_caret_line_in_view() {
+    let mut h = Harness::new(Tall(lines(20, |i| format!("d{i}"))), VIEWPORT);
+    let sv = WidgetId::from_keys(["sv"]);
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(WidgetId::from_keys(["sv", "doc"])));
+    let caret_in_view = |h: &Harness<Tall>, what: &str| {
+        let caret = h.host().ime_area().expect("đã báo vùng IME");
+        assert!(inside(caret, h.rect_of(&sv).unwrap()), "{what}: {caret:?}");
+        assert!(caret.size.height >= LINE - 1.0, "{what}: bị cắt {caret:?}");
+    };
+    h.type_text("!");
+    assert!(h.app().0.ends_with("d19!"));
+    caret_in_view(&h, "gõ ở dòng cuối");
+    for i in 0..19 {
+        h.key(NamedKey::ArrowUp);
+        caret_in_view(&h, &format!("lên {i}"));
+    }
+    h.scroll_at(Point::new(20.0, 20.0), -20.0);
+    h.ime_preedit("ch", Some((2, 2)));
+    caret_in_view(&h, "soạn IME ở dòng đầu");
+}
+
 // ---------------------------------------------------------------------------------------------
 // Enter, nối đoạn
 // ---------------------------------------------------------------------------------------------

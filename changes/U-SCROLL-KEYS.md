@@ -37,9 +37,34 @@ nút mà `UiCx::scroll_into_view` thật sự làm hiện ra. Chỉ sự kiện 
 
 Giới hạn:
 
-- Ô nhập còn thấy một phần thì gõ không cuộn nó. `TextArea` cao hơn vùng nhìn: cuộn về căn đỉnh ô, không theo dòng con trỏ.
 - Cuối nội dung của một `ScrollView` thò ra ngoài cửa sổ vẫn nằm ngoài cửa sổ khi đã cuộn hết: widget ở đó không focus được.
-- Chỉ `ScrollView` ngoài cùng tính theo phần thấy được; `ScrollView` lồng bên trong căn theo cả hộp của nó rồi vùng ngoài cuộn tiếp.
 - Chỉ sự kiện giả lập; chưa thử trên cửa sổ thật.
 
 Test: `tests/scroll.rs` (mục ui#95), `tests/text_input.rs`, `tests/scroll_intent_model.rs`.
+
+## ui#100: gõ thì giữ dòng con trỏ trong tầm nhìn
+
+| Việc | Trước | Nay |
+|---|---|---|
+| gõ khi ô còn thấy một phần nhưng dòng con trỏ bị cắt | không cuộn | cuộn cả ô vào |
+| gõ trong ô cao hơn vùng nhìn | không cuộn, hoặc căn đỉnh ô | cuộn vừa đủ cho dòng con trỏ |
+| gõ khi dòng con trỏ đang thấy trọn | không cuộn | không cuộn, không tốn lượt layout nào |
+| con lăn rồi phím trong cùng một khung | không cuộn | cuộn ô về; phím rồi con lăn thì con lăn vẫn thắng |
+| `ScrollView` lồng nhau, vùng ngoài đã cuộn hết mà vùng trong còn thò ra ngoài cửa sổ | widget rơi ra ngoài thì Tab bỏ qua | vùng trong cuộn nó vào phần còn thấy |
+
+- **Gõ** báo ý định riêng (`ScrollIntent::Typed`, yêu cầu `PendingScroll::Caret`), không đọc khung cũ. Yêu cầu được thực hiện sau
+  khi khung có chữ mới, theo hình học con trỏ của chính chữ đó; phải cuộn thì layout lại một lượt. Chữ không bị đo hai lần.
+- **`ScrollView` lồng nhau**: `scroll::solve` tính hai lượt, từ trong ra ngoài rồi từ ngoài vào trong theo phần còn thấy. Thứ tự Tab
+  (`can_reveal`), focus, `scroll_into_view` và gõ dùng chung nó.
+- Không có API công khai mới.
+
+Quyết định cần người duyệt xem: `scroll_into_view` của app đang chờ thì gõ phím không thay nó (trước đây gõ vào ô khuất thay nó).
+
+Giới hạn:
+
+- Focus bằng Tab vào ô cao hơn vùng nhìn vẫn căn đỉnh ô; phím đầu tiên mới đưa dòng con trỏ vào.
+- Tab về chính widget đang focus, đến sau con lăn trong cùng khung, vẫn xét "khuất" theo khung đã chốt.
+- Phần nội dung nằm ngoài cửa sổ kể cả khi mọi `ScrollView` đã cuộn hết thì vẫn không tới được.
+- Chỉ sự kiện giả lập; chưa thử IME thật hay cửa sổ thật.
+
+Test: `tests/text_input.rs`, `tests/text_area.rs`, `tests/scroll.rs` (mục ui#100), `widget_state/scroll.rs` (bảng phân xử).
