@@ -21,6 +21,10 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - **Multi-cell rows** (`widgets::table::{TableCell, TableRow}`, experimental): a `VirtualList` row closure can return `VirtualRow::Cells`. Outside a table only the first cell of such a row is drawn.
 - **`Table`** (`widgets::table::{Table, TableColumn, table_rows_id}`, experimental): a fixed header over a virtualised list of multi-cell rows, with columns resized by dragging the splitters of the header or with the arrow keys. Build it with `Element::table(Table::new(columns, rows, on_resize))`. The application keeps the column widths and gets all of them in one message on release; while dragging, header and rows move together and `view` does not run. `table_rows_id` gives the id to focus the rows. Not included yet: sorting, horizontal scrolling, right-aligned cells and widgets inside cells.
 - The example `table`: `cargo run -p macon-ui --example table`.
+- **`Dock`** (`widgets::dock`, experimental): nested splits whose cells are groups of tabs. Build it with `Element::dock(Dock::new(&tree, tab, content, on_action))`. The application keeps a `DockTree` and passes each `DockAction` it receives to `DockTree::apply`, or ignores it to refuse. Splitting a group or moving a panel keeps the widget state of every panel that stays visible. `DockTree::to_spec` and `from_spec` convert the layout to and from plain data for saving.
+  - Tabs cannot be dragged yet: move a panel by applying `DockAction::Move`.
+  - A splitter sends one `DockAction::Resize` when it is released, and one for every key press. `dock_tabs_key` and `dock_panel_key` give the keys for `UiCx::focus`.
+- The example `dock`: `cargo run -p macon-ui --example dock`.
 
 ### Changed
 

@@ -1,0 +1,37 @@
+rect 0.00,0.00 560.00x320.00 fill=#121212FF r=0.00 border=none
+clip 0.00,0.00 138.00x36.00
+  rect 0.00,0.00 138.00x36.00 fill=#2A2A2AFF r=0.00 border=none
+clip 24.00,0.00 90.00x36.00
+  rect 24.00,0.00 96.00x36.00 fill=#1E1E1EFF r=0.00 border=none
+  rect 24.00,34.00 96.00x2.00 fill=#8AB4F8FF r=0.00 border=none
+clip 32.00,0.00 52.00x36.00
+  text 32.00,9.00 "Bảng a" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+clip 0.00,0.00 138.00x36.00
+  text 123.00,11.00 "▸" size=12.00 family=SansSerif max_w=- color=#A8A8A8FF spans=0
+clip 0.00,36.00 138.00x284.00
+  rect 0.00,36.00 138.00x284.00 fill=#1E1E1EFF r=0.00 border=none
+  text 8.00,44.00 "Nội dung a" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+clip 138.00,0.00 8.00x320.00
+  rect 142.00,0.00 1.00x320.00 fill=#7A7A7AFF r=0.00 border=none
+clip 146.00,0.00 414.00x36.00
+  rect 146.00,0.00 414.00x36.00 fill=#2A2A2AFF r=0.00 border=none
+  rect 146.00,0.00 220.00x36.00 fill=#1E1E1EFF r=0.00 border=none
+  rect 146.00,34.00 220.00x2.00 fill=#8AB4F8FF r=0.00 border=none
+  text 345.00,10.50 "×" size=12.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+clip 154.00,0.00 176.00x36.00
+  text 154.00,9.00 "Bảng c" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+clip 146.00,36.00 414.00x120.00
+  rect 146.00,36.00 414.00x120.00 fill=#1E1E1EFF r=0.00 border=none
+  text 154.00,44.00 "Nội dung c" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+clip 146.00,156.00 414.00x8.00
+  rect 146.00,160.00 414.00x1.00 fill=#7A7A7AFF r=0.00 border=none
+clip 146.00,164.00 414.00x36.00
+  rect 146.00,164.00 414.00x36.00 fill=#2A2A2AFF r=0.00 border=none
+  rect 146.00,164.00 220.00x36.00 fill=#1E1E1EFF r=0.00 border=none
+  rect 146.00,198.00 220.00x2.00 fill=#8AB4F8FF r=0.00 border=none
+  text 345.00,174.50 "×" size=12.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+clip 154.00,164.00 176.00x36.00
+  text 154.00,173.00 "Bảng d" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+clip 146.00,200.00 414.00x120.00
+  rect 146.00,200.00 414.00x120.00 fill=#1E1E1EFF r=0.00 border=none
+  text 154.00,208.00 "Nội dung d" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0

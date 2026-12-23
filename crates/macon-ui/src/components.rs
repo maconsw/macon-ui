@@ -10,6 +10,7 @@
 
 use crate::components::kinds::canvas::Canvas;
 use crate::components::kinds::checkbox::Checkbox;
+use crate::components::kinds::dock::DockParts;
 use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::split::{SplitAxis, SplitSpec};
@@ -173,6 +174,9 @@ pub enum ElementKind<Msg> {
     Table,
     /// Experimental: Ô đánh dấu có nhãn (U-CHECKBOX, xem [`crate::widgets::checkbox`]); dựng bằng [`Element::checkbox`].
     Checkbox(Checkbox<Msg>),
+    /// Experimental: Khung bảng ghép được (U-DOCK, xem [`crate::widgets::dock`]): con là thanh tab, nội dung và vạch của mọi ô,
+    /// xếp phẳng theo thứ tự cây; dựng bằng [`Element::dock`].
+    Dock(DockParts<Msg>),
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -198,6 +202,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Splitter(_) => crate::components::kinds::split::SPLITTER_TAG,
             Self::Table => crate::components::kinds::table::TABLE_TAG,
             Self::Checkbox(_) => "checkbox",
+            Self::Dock(_) => crate::components::kinds::dock::DOCK_TAG,
         }
     }
 }
@@ -623,6 +628,7 @@ impl<Msg> Element<Msg> {
                 | ElementKind::ScrollView
                 | ElementKind::ListEntry(_)
                 | ElementKind::SplitPane(_)
+                | ElementKind::Dock(_)
                 | ElementKind::Table
                 | ElementKind::Modal { .. } => false,
             })
@@ -680,6 +686,7 @@ impl<Msg> Element<Msg> {
     /// Experimental: Bật/tắt vô hiệu. Trên một node `list` (xem [`Element::list`]) nó đặt vô hiệu cho cả các hàng **đang có** của
     /// danh sách (hàng là widget riêng, không thừa hưởng vô hiệu từ cha); hàng thêm sau bằng `with_child` không được đặt.
     /// Trên một node `split_pane` ([`Element::split_pane`]) nó vô hiệu mọi vạch theo cùng cách, không vô hiệu nội dung các ô.
+    /// Trên một node `dock` ([`Element::dock`]) nó vô hiệu mọi thanh tab và vạch, không vô hiệu nội dung các bảng.
     /// Trên một node `table` ([`Element::table`]) nó vô hiệu tiêu đề, các vạch và mọi hàng; thân vẫn cuộn được.
     #[must_use]
     pub fn disabled(mut self, yes: bool) -> Self {
@@ -687,7 +694,8 @@ impl<Msg> Element<Msg> {
         for child in &mut self.children {
             match (&self.kind, &child.kind) {
                 (ElementKind::List, ElementKind::ListEntry(_))
-                | (ElementKind::SplitPane(_), ElementKind::Splitter(_)) => {
+                | (ElementKind::SplitPane(_), ElementKind::Splitter(_))
+                | (ElementKind::Dock(_), ElementKind::Splitter(_) | ElementKind::TabBar(_)) => {
                     child.style.disabled = yes;
                 }
                 // Tiêu đề: các ô cùng nhãn của chúng, và các vạch.

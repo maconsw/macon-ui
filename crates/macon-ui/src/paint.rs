@@ -342,9 +342,10 @@ fn paint_into<'p, Msg>(
                     text_area::paint(&mut painter, &ctx, spec, frame);
                     None
                 }
-                ElementKind::List | ElementKind::VirtualList(_) | ElementKind::SplitPane(_) => {
-                    panel::paint_surface(&mut painter, &ctx, 0.0)
-                }
+                ElementKind::List
+                | ElementKind::VirtualList(_)
+                | ElementKind::SplitPane(_)
+                | ElementKind::Dock(_) => panel::paint_surface(&mut painter, &ctx, 0.0),
                 ElementKind::Splitter(axis) => {
                     split::paint_splitter(&mut painter, &ctx, *axis);
                     None
@@ -465,6 +466,7 @@ fn focus_ring<Msg>(
         | ElementKind::VirtualList(_)
         | ElementKind::ListEntry(_)
         | ElementKind::SplitPane(_)
+        | ElementKind::Dock(_)
         | ElementKind::Splitter(_)
         | ElementKind::Table
         | ElementKind::TabBar(_) => 0.0,

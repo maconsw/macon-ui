@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
+use self::dock::{DockFrame, Docked};
 use self::split::{Split, SplitFrame};
 use crate::components::kinds::checkbox::box_slot;
 use crate::components::kinds::split::SplitAxis;
@@ -23,6 +24,7 @@ use crate::themes::Theme;
 pub use crate::host::TextMeasure;
 pub use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length, MAX_DIMENSION};
 
+pub(crate) mod dock;
 pub(crate) mod split;
 
 /// Hệ số chiều cao dòng so với cỡ chữ; khớp hằng nội bộ của engine (`text/style.rs`).
@@ -243,6 +245,8 @@ pub struct LayoutNode {
     pub scroll: Option<ScrollInfo>,
     /// Phép chia đã áp của `split_pane`; `None` với mọi widget khác.
     pub(crate) split: Option<Arc<SplitFrame>>,
+    /// Phép chia đã áp của một vạch trong `dock`; `None` với mọi widget khác.
+    pub(crate) dock: Option<DockFrame>,
     /// Chỉ số của cha trong [`LayoutTree::nodes`]; `None` với gốc.
     pub parent: Option<usize>,
     /// Độ sâu (gốc = 0).
@@ -267,6 +271,7 @@ impl LayoutNode {
             content_size: Size::new(0.0, 0.0),
             scroll: None,
             split: None,
+            dock: None,
             parent: None,
             depth: 0,
             columns: None,
@@ -431,6 +436,8 @@ enum Mode {
     Rows,
     /// Ô và vạch xen kẽ (`SplitPane`): cỡ dọc trục do [`split::Split`] chia, trục kia đầy vùng nội dung.
     Split(SplitAxis),
+    /// Thanh tab, nội dung và vạch của mọi ô (`Dock`): chỗ của từng con do [`dock::Docked`] tính.
+    Dock,
 }
 
 /// Đặc tính layout của một loại phần tử: nơi duy nhất mà widget mới phải khai báo (quy tắc điểm nối).
@@ -553,6 +560,10 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             ..base
         },
         ElementKind::Splitter(_) => base,
+        ElementKind::Dock(_) => KindLayout {
+            mode: Mode::Dock,
+            ..base
+        },
         // Lá cao theo số đoạn của chữ hiển thị kẹp vào `[min_rows, max_rows]` (`TextArea::layout_rows`); chữ không làm ô
         // rộng ra (`Fill`) và dòng mềm không làm ô cao thêm: layout không đo chữ. Nội dung cao hơn cuộn trong ô.
         ElementKind::TextArea(area) => KindLayout {
@@ -653,7 +664,7 @@ fn combine(mode: Mode, kids: impl Iterator<Item = Size>, gap: f32) -> Size {
     match mode {
         Mode::Vertical => Size::new(max_w, sum_h + gaps),
         Mode::Horizontal => Size::new(sum_w + gaps, max_h),
-        Mode::Overlay | Mode::Rows | Mode::Split(_) => Size::new(max_w, max_h),
+        Mode::Overlay | Mode::Rows | Mode::Split(_) | Mode::Dock => Size::new(max_w, max_h),
     }
 }
 
@@ -667,6 +678,12 @@ fn grid_at(grids: &[(usize, RowGrid)], at: usize) -> RowGrid {
 fn split_at(splits: &[Split<'_>], at: usize) -> usize {
     let found = splits.binary_search_by_key(&at, |split| split.node);
     found.expect("mọi split_pane có phép chia")
+}
+
+/// Vị trí trong `docks` (theo thứ tự nút) của `dock` ở nút `at`; mọi nút [`Mode::Dock`] có mặt.
+fn dock_at(docks: &[Docked<'_>], at: usize) -> usize {
+    let found = docks.binary_search_by_key(&at, |dock| dock.node);
+    found.expect("mọi dock có phép chia")
 }
 
 /// Một con trên trục chính.
@@ -932,6 +949,9 @@ fn scroll_info(
 ///   trong `Pane` (hợp đồng ở [`widgets::split`](crate::widgets::split)). Trên trục kia mọi con đầy vùng nội dung. Mỗi ô cắt
 ///   (`clip`) nội dung theo rect của nó. `width`, `height`, `min`, `max` của nội dung ô, và `gap`, `align`, `justify` của
 ///   `SplitPane` không có tác dụng. Cỡ tự nhiên dọc trục là tổng cỡ khai (ô `fill` góp `min`) cộng các vạch.
+/// - `Dock`: thanh tab, nội dung và vạch của mọi ô là con trực tiếp, đặt theo cây chia và tỉ lệ (hợp đồng ở
+///   [`widgets::dock`](crate::widgets::dock)). Mỗi con cắt theo rect của nó; thuộc tính layout của các con, và `gap`, `align`,
+///   `justify` của `Dock` không có tác dụng. Cỡ tự nhiên là cỡ nhỏ nhất của cả cây.
 /// - Gốc đặt ở `(0, 0)` và chiếm đúng `viewport` (bỏ qua `Length`/`min`/`max` của gốc); như mọi nút,
 ///   rect của gốc được snap vào pixel vật lý.
 ///
@@ -1055,6 +1075,7 @@ pub(crate) fn layout_resolved<Msg>(
     // Lưới hàng để riêng: gần như mọi cây có không hay một danh sách ảo, nên nút thường không mang gì cho nó.
     let mut grids: Vec<(usize, RowGrid)> = Vec::new();
     let mut splits: Vec<Split<'_>> = Vec::new();
+    let mut docks: Vec<Docked<'_>> = Vec::new();
     let mut items: Vec<Item<'_>> = flat
         .iter()
         .enumerate()
@@ -1067,6 +1088,15 @@ pub(crate) fn layout_resolved<Msg>(
                     .state(&ids[i].id)
                     .and_then(|s| s.split_sizes.as_deref());
                 splits.push(Split::new(i, spec, held, theme.controls.splitter_size));
+            }
+            if let ElementKind::Dock(parts) = element.kind() {
+                // Tỉ lệ giữ tạm nằm ở state của chính vạch.
+                let held = |child: usize| {
+                    let splitter = *children[i].get(child)?;
+                    let state = runtime.state(&ids[splitter].id)?;
+                    state.split_sizes.as_deref()?.first().copied()
+                };
+                docks.push(Docked::new(i, parts, &theme.controls, held));
             }
             let k = kind_layout(element.kind(), theme);
             let props = element.layout_props();
@@ -1098,6 +1128,11 @@ pub(crate) fn layout_resolved<Msg>(
             items[c].clips |= split.is_pane(slot) || slot >= split.slots();
         }
     }
+    for dock in &docks {
+        for &c in &children[dock.node] {
+            items[c].clips = true;
+        }
+    }
     let items = items;
     let gap_of = |i: usize| sane(items[i].props.gap);
 
@@ -1122,6 +1157,7 @@ pub(crate) fn layout_resolved<Msg>(
                 let panes = children[i].iter().take(split.slots()).step_by(2);
                 split.natural(combine(mode, panes.map(|&c| nat[c]), 0.0))
             }
+            Mode::Dock => docks[dock_at(&docks, i)].natural(),
             mode => combine(mode, children[i].iter().map(|&c| nat[c]), gap_of(i)),
         };
         measured[i] = Size::new(
@@ -1174,6 +1210,13 @@ pub(crate) fn layout_resolved<Msg>(
                     };
                 }
             }
+            Mode::Dock => {
+                let at = dock_at(&docks, i);
+                docks[at].divide(SplitAxis::Row, cw);
+                for (slot, &c) in children[i].iter().enumerate() {
+                    w[c] = docks[at].span(SplitAxis::Row, slot).1;
+                }
+            }
             Mode::Vertical | Mode::Overlay | Mode::Rows => {
                 let stretch = it.props.align == Align::Stretch;
                 for &c in &children[i] {
@@ -1221,6 +1264,7 @@ pub(crate) fn layout_resolved<Msg>(
                 let cross = combine(mode, panes.map(|&c| Size::new(0.0, hh[c])), 0.0);
                 split.natural(cross).height
             }
+            Mode::Dock => docks[dock_at(&docks, i)].natural().height,
             mode => {
                 let kids = children[i].iter().map(|&c| Size::new(0.0, hh[c]));
                 combine(mode, kids, gap_of(i)).height
@@ -1360,6 +1404,15 @@ pub(crate) fn layout_resolved<Msg>(
                     }
                 }
             }
+            Mode::Dock => {
+                let at = dock_at(&docks, i);
+                docks[at].divide(SplitAxis::Column, ch);
+                for (slot, &c) in kids.iter().enumerate() {
+                    let (top, height) = docks[at].span(SplitAxis::Column, slot);
+                    x[c] = cx + docks[at].span(SplitAxis::Row, slot).0;
+                    (y[c], h[c]) = (cy + top, height);
+                }
+            }
             // Rect của các hàng tính từ `content` của danh sách ở lượt đặt rect (`virtual_row_rect`).
             Mode::Rows => {}
         }
@@ -1487,6 +1540,12 @@ pub(crate) fn layout_resolved<Msg>(
             split: matches!(it.mode, Mode::Split(_))
                 .then(|| splits[split_at(&splits, i)].frame.clone())
                 .flatten(),
+            dock: parent
+                .filter(|&p| items[p].mode == Mode::Dock)
+                .and_then(|p| {
+                    let slot = children[p].binary_search(&i).ok()?;
+                    docks[dock_at(&docks, p)].frame(slot)
+                }),
             parent,
             depth,
             columns: row_columns,
