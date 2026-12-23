@@ -155,6 +155,7 @@ fn legacy_paint_into<Msg>(
                     split::paint_splitter(painter, &ctx, *axis);
                     None
                 }
+                ElementKind::Checkbox(_) => None,
                 ElementKind::ListEntry(entry) => {
                     list::paint_entry(painter, &ctx, entry, (input.row_texts, i));
                     None

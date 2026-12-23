@@ -353,6 +353,7 @@ fn paint_into<'p, Msg>(
                     list::paint_entry(&mut painter, &ctx, entry, (input.row_texts, i));
                     None
                 }
+                ElementKind::Checkbox(_) => None,
             };
             if let Some(surface) = painted {
                 child_backdrop = surface;
@@ -446,9 +447,10 @@ fn focus_ring<Msg>(
     }
     let default_radius = match element.kind() {
         ElementKind::Panel => theme.radius.medium,
-        ElementKind::Button { .. } | ElementKind::TextInput(_) | ElementKind::TextArea(_) => {
-            theme.radius.small
-        }
+        ElementKind::Button { .. }
+        | ElementKind::TextInput(_)
+        | ElementKind::TextArea(_)
+        | ElementKind::Checkbox(_) => theme.radius.small,
         ElementKind::Label { .. }
         | ElementKind::Canvas { .. }
         | ElementKind::Row

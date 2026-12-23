@@ -9,6 +9,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use self::split::{Split, SplitFrame};
+use crate::components::kinds::checkbox::box_slot;
 use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::virtual_list::RowGrid;
 use crate::components::{Element, ElementKind};
@@ -456,6 +457,9 @@ struct KindLayout<'a> {
     scrolls: bool,
     /// Số dòng chữ của lá (`TextArea`): chiều cao tối thiểu = số dòng × chiều cao dòng của kiểu chữ + đệm dọc.
     rows: Option<usize>,
+    /// Chỗ dành trước chữ, trong vùng nội dung (ô vuông của `Checkbox`). Không phải padding: `Element::padding` thay padding
+    /// mặc định và sẽ xoá mất nó.
+    lead: f32,
 }
 
 /// Đặc tính layout của `kind`.
@@ -473,6 +477,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         contains: false,
         scrolls: false,
         rows: None,
+        lead: 0.0,
     };
     match kind {
         ElementKind::Label { text } => KindLayout {
@@ -555,6 +560,14 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             rows: Some(area.layout_rows()),
             ..base
         },
+        // Lá cao `control_height`: ô vuông trong `lead`, rồi nhãn một dòng.
+        ElementKind::Checkbox(checkbox) => KindLayout {
+            text: Some(&checkbox.label),
+            shrinkable: false,
+            min_height: theme.controls.control_height,
+            lead: box_slot(theme),
+            ..base
+        },
     }
 }
 
@@ -589,6 +602,8 @@ struct Item<'a> {
     clips: bool,
     contains: bool,
     scrolls: bool,
+    /// Chỗ dành trước chữ (`KindLayout::lead`).
+    lead: f32,
 }
 
 fn zero() -> Size {
@@ -908,6 +923,8 @@ fn scroll_info(
 /// - `VirtualList`: cao `số hàng × chiều cao hàng` (cộng padding), không theo con; con thứ `k` là hàng `đầu dải + k` (dải hàng
 ///   đang có node nằm trong `runtime`), rộng bằng vùng nội dung và đặt ở `chỉ số × chiều cao hàng`. `gap`, `align` và
 ///   `justify` của danh sách không có tác dụng. `content_size` là cỡ của cả danh sách.
+/// - `Checkbox`: ô vuông `controls.icon_size` và khoảng `spacing.sm` trước nhãn một dòng, cao ít nhất `controls.control_height`
+///   (sàn như nút), không padding mặc định. Nhãn không xuống dòng.
 /// - `Table`: xếp con như `Column`. Các hàng của danh sách ảo trong nó nhận mép cột từ các ô của tiêu đề.
 /// - `SplitPane`: ô và vạch xen kẽ dọc trục của nó; vạch dày `controls.splitter_size`, các ô chia phần còn lại theo cỡ khai
 ///   trong `Pane` (hợp đồng ở [`widgets::split`](crate::widgets::split)). Trên trục kia mọi con đầy vùng nội dung. Mỗi ô cắt
@@ -1069,6 +1086,7 @@ pub(crate) fn layout_resolved<Msg>(
                 clips: k.clips,
                 contains: k.contains,
                 scrolls: k.scrolls,
+                lead: sane(k.lead),
             }
         })
         .collect();
@@ -1105,7 +1123,7 @@ pub(crate) fn layout_resolved<Msg>(
             mode => combine(mode, children[i].iter().map(|&c| nat[c]), gap_of(i)),
         };
         measured[i] = Size::new(
-            text.width.max(kids.width) + it.pad.horizontal(),
+            (text.width + it.lead).max(kids.width) + it.pad.horizontal(),
             text.height.max(kids.height) + it.pad.vertical(),
         );
         nat[i] = Size::new(

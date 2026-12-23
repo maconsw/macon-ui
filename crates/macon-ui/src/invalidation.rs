@@ -87,6 +87,9 @@
 //! | `split_pane`: thêm hay bớt ô | `STRUCTURE` trên node `split_pane` (danh sách con đổi), kèm `LAYOUT` |
 //! | `Splitter`: trục | `PAINT` (hướng của đường giữa vạch) |
 //! | `Table` | không bit nào (không có dữ liệu); thêm, bớt cột là `STRUCTURE` trên `split_pane` của tiêu đề |
+//! | `Checkbox.label` | `LAYOUT \| PAINT` |
+//! | `Checkbox.state` | `PAINT` |
+//! | `Checkbox.on_toggle`: giá trị `Msg` khác | không bit nào (chỉ dispatch đọc) |
 //! | `WidgetState.split_sizes` | `LAYOUT` (cỡ tạm của các ô khi đang kéo) |
 //! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (dời vị trí con **và** là đầu vào vẽ của chính node: dải tab của `TabBar` cuộn ngang theo nó, không đổi `rect` của node nên quy tắc 3 không bắt được) |
 //! | theme | `LAYOUT \| PAINT` toàn cây |
@@ -211,6 +214,7 @@
 //! không dựng dữ kiện loại cho từng bên. Cặp có thay đổi trả thêm phần lối tắt đã so trước khi thấy khác.
 
 use crate::components::kinds::canvas::Canvas;
+use crate::components::kinds::checkbox::{CheckState, Checkbox};
 use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::split::{PaneFact, SplitAxis, SplitSpec};
@@ -411,6 +415,8 @@ struct KindFacts<'a, Msg> {
     split: Option<(SplitAxis, &'a [PaneFact])>,
     /// Trục của một vạch; đổi ⇒ `PAINT`.
     splitter: Option<SplitAxis>,
+    /// Trạng thái của ô đánh dấu; đổi ⇒ `PAINT`.
+    check: Option<CheckState>,
 }
 
 fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
@@ -428,6 +434,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             virtual_list: None,
             split: None,
             splitter: None,
+            check: None,
             area: None,
         },
         ElementKind::Button { label, on_press } => KindFacts {
@@ -443,6 +450,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             virtual_list: None,
             split: None,
             splitter: None,
+            check: None,
             area: None,
         },
         ElementKind::TabBar(bar) => KindFacts {
@@ -458,6 +466,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             virtual_list: None,
             split: None,
             splitter: None,
+            check: None,
             area: None,
         },
         ElementKind::ListEntry(entry) => KindFacts {
@@ -473,6 +482,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             virtual_list: None,
             split: None,
             splitter: None,
+            check: None,
             area: None,
         },
         ElementKind::Panel
@@ -494,6 +504,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             virtual_list: None,
             split: None,
             splitter: None,
+            check: None,
             area: None,
         },
         ElementKind::Modal {
@@ -517,6 +528,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             virtual_list: None,
             split: None,
             splitter: None,
+            check: None,
             area: None,
         },
         ElementKind::Canvas { canvas } => {
@@ -546,6 +558,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 virtual_list: None,
                 split: None,
                 splitter: None,
+                check: None,
                 area: None,
             }
         }
@@ -576,6 +589,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 virtual_list: None,
                 split: None,
                 splitter: None,
+                check: None,
                 area: None,
             }
         }
@@ -608,6 +622,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 virtual_list: None,
                 split: None,
                 splitter: None,
+                check: None,
                 area: Some(AreaFacts {
                     shown,
                     placeholder,
@@ -637,6 +652,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 virtual_list: None,
                 split: Some((*axis, panes)),
                 splitter: None,
+                check: None,
                 area: None,
             }
         }
@@ -653,8 +669,33 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             virtual_list: None,
             split: None,
             splitter: Some(*axis),
+            check: None,
             area: None,
         },
+        ElementKind::Checkbox(checkbox) => {
+            // Destructure đủ: thêm trường vào `Checkbox` thì phải quyết nó vào ô nào. `on_toggle` chỉ dispatch đọc.
+            let Checkbox {
+                label,
+                state,
+                on_toggle: _,
+            } = checkbox;
+            KindFacts {
+                text: Some(label),
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                splitter: None,
+                check: Some(*state),
+                area: None,
+            }
+        }
         ElementKind::VirtualList(list) => {
             // Destructure đủ: thêm trường vào `VirtualList` thì phải quyết nó vào ô nào. Bốn closure và chỉ số chỉ ảnh hưởng qua
             // các hàng được dựng (con của danh sách, tự phân loại) và mục hoạt động (`WidgetState::active_item`).
@@ -680,6 +721,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 virtual_list: Some((*total, *row_height)),
                 split: None,
                 splitter: None,
+                check: None,
                 area: None,
             }
         }
@@ -727,7 +769,7 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
     if old.split != new.split {
         bits |= Invalidation::LAYOUT;
     }
-    if old.splitter != new.splitter {
+    if old.splitter != new.splitter || old.check != new.check {
         bits |= Invalidation::PAINT;
     }
     if let (Some(old), Some(new)) = (&old.area, &new.area) {
@@ -1391,6 +1433,7 @@ mod tests {
             split(SplitAxis::Row, 100.0, 48.0, false),
             Element::new(ElementKind::Splitter(SplitAxis::Row)),
             Element::new(ElementKind::Table),
+            checkbox("a", CheckState::Unchecked, Msg::A),
         ]
     }
 
@@ -1615,6 +1658,18 @@ mod tests {
                 ]
             }
             ElementKind::Splitter(_) => &["kind.splitter.axis"],
+            ElementKind::Checkbox(checkbox) => {
+                let Checkbox {
+                    label: _,
+                    state: _,
+                    on_toggle: _,
+                } = checkbox;
+                &[
+                    "kind.checkbox.label",
+                    "kind.checkbox.state",
+                    "kind.checkbox.on_toggle",
+                ]
+            }
         }
     }
 
@@ -2790,6 +2845,44 @@ mod tests {
         assert_eq!(classify(&open.children()[0], &shut.children()[0]), PAINT);
     }
 
+    fn checkbox(label: &str, state: CheckState, on_toggle: Msg) -> El {
+        Element::checkbox(Checkbox::new(label, state, on_toggle))
+    }
+
+    fn checkbox_rows() -> Vec<Row> {
+        let states = [
+            CheckState::Unchecked,
+            CheckState::Checked,
+            CheckState::Mixed,
+        ];
+        let mut rows = vec![
+            row(
+                "kind.checkbox.label",
+                checkbox("a", CheckState::Checked, Msg::A),
+                checkbox("b", CheckState::Checked, Msg::A),
+                LAYOUT | PAINT,
+            ),
+            // Giá trị `Msg` khác: không bit nào.
+            row(
+                "kind.checkbox.on_toggle",
+                checkbox("a", CheckState::Checked, Msg::A),
+                checkbox("a", CheckState::Checked, Msg::B),
+                NONE,
+            ),
+        ];
+        for old in states {
+            for new in states {
+                rows.push(row(
+                    "kind.checkbox.state",
+                    checkbox("a", old, Msg::A),
+                    checkbox("a", new, Msg::A),
+                    if old == new { NONE } else { PAINT },
+                ));
+            }
+        }
+        rows
+    }
+
     fn all_rows() -> Vec<Row> {
         let mut rows = element_rows();
         rows.extend(kind_rows());
@@ -2797,6 +2890,7 @@ mod tests {
         rows.extend(list_rows());
         rows.extend(virtual_list_rows());
         rows.extend(split_rows());
+        rows.extend(checkbox_rows());
         rows.extend(style_rows());
         rows.extend(layout_rows());
         rows.extend(interaction_rows());
@@ -2913,7 +3007,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 18, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 19, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };

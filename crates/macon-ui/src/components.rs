@@ -9,6 +9,7 @@
 //! ở cấp phần tử ([`InteractionProps`]).
 
 use crate::components::kinds::canvas::Canvas;
+use crate::components::kinds::checkbox::Checkbox;
 use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::split::{SplitAxis, SplitSpec};
@@ -170,6 +171,8 @@ pub enum ElementKind<Msg> {
     /// Experimental: Bảng (U-TABLE, xem [`crate::widgets::table`]): con đầu là tiêu đề (`split_pane`), con sau là vùng cuộn chứa
     /// danh sách hàng; dựng bằng [`Element::table`].
     Table,
+    /// Experimental: Ô đánh dấu có nhãn (U-CHECKBOX, xem [`crate::widgets::checkbox`]); dựng bằng [`Element::checkbox`].
+    Checkbox(Checkbox<Msg>),
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -194,6 +197,7 @@ impl<Msg> ElementKind<Msg> {
             Self::SplitPane(_) => crate::components::kinds::split::SPLIT_TAG,
             Self::Splitter(_) => crate::components::kinds::split::SPLITTER_TAG,
             Self::Table => crate::components::kinds::table::TABLE_TAG,
+            Self::Checkbox(_) => "checkbox",
         }
     }
 }
@@ -607,7 +611,8 @@ impl<Msg> Element<Msg> {
                 | ElementKind::TextInput(_)
                 | ElementKind::TextArea(_)
                 | ElementKind::VirtualList(_)
-                | ElementKind::Splitter(_) => true,
+                | ElementKind::Splitter(_)
+                | ElementKind::Checkbox(_) => true,
                 // Mặc định của canvas: `Canvas::focusable`, không đặt thì theo có bộ nhận sự kiện hay không.
                 ElementKind::Canvas { canvas } => canvas.is_focusable(),
                 ElementKind::Label { .. }
@@ -763,6 +768,15 @@ mod tests {
             !input.disabled(true).is_focusable(),
             "ô vô hiệu không focus"
         );
+        let checkbox = Element::checkbox(Checkbox::new("x", true, Msg::Ok));
+        assert_eq!(checkbox.tag(), "checkbox");
+    }
+
+    #[test]
+    fn a_checkbox_is_focusable_unless_disabled() {
+        let checkbox = Element::checkbox(Checkbox::new("x", false, Msg::Ok));
+        assert!(checkbox.is_focusable());
+        assert!(!checkbox.disabled(true).is_focusable());
     }
 
     #[test]
