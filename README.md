@@ -111,7 +111,7 @@ fn pressing_the_button_counts() {
 The crate is `crates/macon-ui`. Everything below is in the code at the current commit; [`docs/CODEMAP.md`](docs/CODEMAP.md) lists every module, public item and test file.
 
 - **Elements** (`components`): `Element<Msg>` is an immutable description of the tree, built with `Element::label`, `button`, `panel`, `row`, `column`, `stack` and `scroll_view`, plus one constructor per widget below. Each element carries layout properties (`width`, `height`, `fill`, `padding`, `gap`, `align`, `justify`, `min_size`, `max_size`), style properties (text role, colour role, surface, border, radius, button tone, wrapping, disabled) and interaction properties (focusable, key capture, cursor icon). Keys (`with_key`) give widgets a stable identity, so their state survives reordering.
-- **Widgets** (`widgets`), 13 modules:
+- **Widgets** (`widgets`), 14 modules:
   - `button`, `label`, `panel`: painting of buttons, labels and container backgrounds and borders (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`);
   - `scroll`: vertical `ScrollView` with a scrollbar and "scroll into view";
   - `list`: `ListView`, a list with groups and an active row, driven by the arrow keys;
