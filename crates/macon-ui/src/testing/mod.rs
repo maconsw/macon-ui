@@ -100,6 +100,19 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
                     );
                 }
             }
+            Primitive::Image(i) => {
+                let source = i.source.map_or_else(
+                    || "all".to_owned(),
+                    |s| format!("{},{} {}x{}", s.x, s.y, s.width, s.height),
+                );
+                let _ = writeln!(
+                    out,
+                    "{pad}image {} src={source} sampling={:?} opacity={}",
+                    rect(i.rect),
+                    i.sampling,
+                    num(i.opacity)
+                );
+            }
             Primitive::Viewport(v) => {
                 let _ = writeln!(
                     out,
@@ -143,7 +156,8 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
 ///   rect ...
 /// ```
 ///
-/// Viền in `border=<độ dày>/<màu>`; viewport in `viewport <hình> bg=<màu>`.
+/// Viền in `border=<độ dày>/<màu>`; viewport in `viewport <hình> bg=<màu>`; ảnh in `image <đích> src=<vùng pixel hoặc all>
+/// sampling=<cách lấy mẫu> opacity=<độ đục>` trên một dòng, không có tay cầm texture (nó không xác định giữa các lần chạy).
 pub fn dump_display_list(list: &DisplayList) -> String {
     let mut out = String::new();
     dump_into(list, 0, &mut out);
