@@ -307,17 +307,20 @@
 //! overlay-r3). Thêm một trường hợp (overlay-r7): mọi hậu duệ của một modal **không có vùng với tới được** (rect rỗng sau
 //! layout, ngoài cửa sổ, bị clip hết) có vùng rỗng, kể cả nội dung tràn ra ngoài rect của modal (layout không cắt con của
 //! modal; chỉ mục input cắt chúng). Vùng rỗng không có chỗ để
-//! trỏ vào, nên mọi trường hợp cùng một chính sách: không bấm được (hit-test; `Rect::contains` đã loại
-//! `rect` kích thước 0), **không vào thứ tự focus** (Tab/Shift+Tab, `UiCx::focus`, `focus_next`/`focus_prev`,
-//! thoát focus) nên không nhận Enter/Space, và không có trong `interactive_ids`.
-//! Widget đang focus mà có vùng rỗng ở khung mới thì **mất focus** (như khi bị vô hiệu: `settle_focus`);
-//! vùng hiện lại thì focus được lại nhưng không tự lấy lại focus. Tương tự, widget đang giữ pointer capture (nút
+//! trỏ vào, nên mọi trường hợp đều không bấm được (hit-test; `Rect::contains` đã loại `rect` kích thước 0) và không có trong
+//! `interactive_ids`. Với **bàn phím** thì tuỳ lý do rỗng ([`InputNode::reachable`], ui#86):
+//! - **Đã cuộn khỏi vùng nhìn** (cuộn các `ScrollView` tổ tiên thì nó hiện ra, `scroll::can_reveal`: đúng phép cuộn mà focus sẽ
+//!   làm): vẫn trong thứ tự focus (Tab/Shift+Tab, `UiCx::focus`, `focus_next`/`focus_prev`, thoát focus, `initial_focus` của
+//!   modal), được cuộn vào khi nhận focus, và **giữ focus** khi bị cuộn khuất. Đang khuất nó vẫn nhận phím (Enter kích hoạt
+//!   nút), chữ và IME; phiên soạn không bị ngắt. Gõ phím không tự cuộn nó về; Tab thì có, kể cả khi nó là widget focus được duy
+//!   nhất. Con trỏ của ô nhập đang khuất không nhấp nháy.
+//! - **Mọi lý do khác** (kích thước 0, ngoài cửa sổ, lệch ngang, bị một ô chia cắt, trong modal không có vùng): **không vào thứ
+//!   tự focus** nên không nhận Enter/Space; đang focus thì **mất focus** (như khi bị vô hiệu: `settle_focus`), vùng hiện lại thì
+//!   focus được lại nhưng không tự lấy lại focus.
+//!
+//! Khi modal mở mà không có `initial_focus`, widget đang thấy được được chọn trước widget đã cuộn khuất. Widget đang giữ pointer capture (nút
 //! đang được nhấn chuột) mà có vùng rỗng ở một khung thì **mất capture** và trạng thái nhấn (`settle_capture`):
 //! hiện lại trước lúc nhả cũng không phát click. Widget cắt một phần (còn vùng thấy được) vẫn đủ điều kiện.
-//!
-//! Sau U7 chính sách này **giữ nguyên** (xem lý do ở `changes/U7.md`): widget cắt một phần được Tab tới và được cuộn
-//! vào tầm nhìn; widget bị cắt hoàn toàn vẫn không vào vòng Tab, nên muốn tới nó bằng bàn phím thì app đặt
-//! `.focusable(true)` cho `ScrollView` rồi cuộn bằng phím, hoặc gọi `UiCx::scroll_into_view`.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -350,6 +353,7 @@ use crate::widget_state::canvas::{ClickStep, ClickTimers, CountOn, Life};
 use crate::widget_state::scroll::ScrollIntent;
 use crate::widgets::canvas::{Canvas, CanvasEvent, EventCtx, ime_area_absolute, translate};
 use crate::widgets::list::{self, EntryFacts, ListKey, RowSource};
+use crate::widgets::scroll;
 use crate::widgets::tabs::{TabBar, TabFrame, TabFrames, TabHit, TabResponse, TabTarget};
 use crate::widgets::text_area::{self, AreaFrames, AreaSpec, TextArea};
 use crate::widgets::text_input::{
@@ -496,9 +500,11 @@ pub(crate) struct InputNode<Msg> {
     /// nhưng không `interactive`.
     interactive: bool,
     /// Vùng hit-test rỗng ([`InputNode::effective_hit_rect`] rộng hoặc cao 0, hoặc không hữu hạn): do `rect` có một
-    /// chiều bằng 0, hoặc `rect` bị cắt hoàn toàn. Không bấm được, không vào thứ tự focus, không nhận
-    /// Enter/Space (xem `//!`).
+    /// chiều bằng 0, hoặc `rect` bị cắt hoàn toàn. Không bấm được; bàn phím xét `reachable` (xem `//!`).
     empty: bool,
+    /// Bàn phím với tới được: vùng hit-test không rỗng, hoặc rỗng chỉ vì đã cuộn khỏi vùng nhìn của `ScrollView` tổ tiên
+    /// (`scroll::can_reveal`). Điều kiện của thứ tự focus và của phím, chữ, IME giao cho widget; con trỏ chỉ xét `empty`.
+    reachable: bool,
     /// Trạng thái cuộn và hình thanh cuộn của `ScrollView` (từ layout của cùng khung); `None` với widget khác.
     scroll: Option<ScrollInfo>,
     /// Phép chia đã áp của `split_pane` (từ layout của cùng khung); `None` với widget khác.
@@ -609,7 +615,9 @@ impl<Msg: Clone> InputIndex<Msg> {
         // chỉ mục input), nên có vùng rỗng: không focus được, không trúng hit-test (review overlay-r7). Layout của modal không
         // cắt con (`clips: false`), nên không có bước này thì nội dung `Fixed` vẫn có thể tràn vào cửa sổ dù modal không có
         // vùng nào. Modal vẫn là phạm vi input và vẫn chặn nền (overlay-r6).
-        let mut voids: Vec<Option<Rect>> = Vec::with_capacity(nodes.capacity());
+        // Kèm `true` nếu modal đó rỗng chỉ vì đã cuộn khỏi vùng nhìn của `ScrollView` chứa nó: bàn phím vẫn vào được nội dung
+        // của nó và cuộn nó ra (ui#86).
+        let mut voids: Vec<Option<(Rect, bool)>> = Vec::with_capacity(nodes.capacity());
         let mut list_rows = Vec::new();
         // `kids[p]`: số con của nút `p` đã gặp (thứ tự của con kế tiếp).
         let mut kids: Vec<usize> = Vec::with_capacity(nodes.capacity());
@@ -640,7 +648,9 @@ impl<Msg: Clone> InputIndex<Msg> {
                         } else {
                             Point::new(0.0, 0.0)
                         };
-                        Rect::new(at, Size::new(0.0, 0.0))
+                        let scrolled_out = viewport
+                            .is_some_and(|view| scroll::can_reveal(layout.nodes(), p, view));
+                        (Rect::new(at, Size::new(0.0, 0.0)), scrolled_out)
                     })
                 })
             });
@@ -652,7 +662,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                     // cửa sổ có vùng rỗng, trong modal hay không (mục "Widget có vùng rỗng" ở `//!`); hậu duệ của
                     // modal không có vùng với tới được bị cắt hết (`voids`).
                     let clip = match (viewport, void) {
-                        (_, Some(cut)) => Some(cut),
+                        (_, Some((cut, _))) => Some(cut),
                         (Some(view), None) => Some(node.clip.map_or(view, |c| intersect(c, view))),
                         (None, None) => node.clip,
                     };
@@ -675,7 +685,14 @@ impl<Msg: Clone> InputIndex<Msg> {
             if painted && matches!(behavior, Behavior::ListEntry(_)) {
                 list_rows.push(i);
             }
-            let focusable = element.is_focusable() && !empty;
+            // Hậu duệ của modal không có vùng (`void`) chỉ cuộn ra được khi chính modal cuộn ra được. `layout` cùng thứ tự
+            // duyệt trước với cây.
+            let reachable = !empty
+                || (void.is_none_or(|(_, scrolled_out)| scrolled_out)
+                    && element.is_focusable()
+                    && layout.nodes().get(i).is_some_and(|node| node.id == id)
+                    && viewport.is_some_and(|view| scroll::can_reveal(layout.nodes(), i, view)));
+            let focusable = element.is_focusable() && reachable;
             let props = element.interaction_props();
             let is_modal = matches!(behavior, Behavior::Modal { .. });
             let block = parent.is_some_and(|p| matches!(nodes[p].behavior, Behavior::Modal { .. }));
@@ -742,6 +759,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 target: interactive || props.cursor.is_some() || kind_target || is_modal,
                 interactive,
                 empty,
+                reachable,
                 scroll,
                 split: divided,
                 dock,
@@ -1352,6 +1370,8 @@ fn initial_focus_target<Msg>(
             // `min_by_key` trả phần tử đầu tiên khi nhiều phần tử cùng độ sâu nhỏ nhất.
             .min_by_key(|node| node.depth)
     })
+    // Mặc định: widget đang thấy được trước, để modal không mở ra ở cuối một nội dung dài.
+    .or_else(|| subtree.iter().find(|node| node.focusable && !node.empty))
     .or_else(|| subtree.iter().find(|node| node.focusable))
     .map(|node| node.id.clone())
 }
@@ -1484,7 +1504,16 @@ fn tab_focus<Msg>(env: &mut Env<'_, Msg>, backwards: bool) {
         .step(env.runtime.focused(), backwards)
         .cloned();
     match next {
-        Some(next) => user_focus_visible(env, Some(next)),
+        Some(next) => {
+            // Widget focus được duy nhất đã cuộn khuất: focus không đổi nên phải xin cuộn nó về ở đây.
+            let hidden = env.runtime.focused() == Some(&next)
+                && env.index.node(&next).is_some_and(|node| node.empty);
+            user_focus_visible(env, Some(next.clone()));
+            if hidden {
+                env.runtime.scroll_intent(ScrollIntent::KeyboardFocus(next));
+                env.host.request_redraw();
+            }
+        }
         None => env.input.keyboard.pending_focus.cancel(),
     }
 }
@@ -2965,7 +2994,7 @@ fn route_key_repeat<Msg: Clone>(
             if key_target_in_scope(index, target)
                 && let Some(node) = index.node(target)
                 && !node.disabled
-                && !node.empty
+                && node.reachable
             {
                 match &node.behavior {
                     Behavior::Scroll if handles_key(node, key, modifiers) => {
@@ -3578,7 +3607,15 @@ fn receives_input<Msg>(index: &InputIndex<Msg>, id: &WidgetId) -> bool {
             .is_some_and(|node| is_text_editor(&node.behavior))
 }
 
-/// Ô nhập đang focus (không vô hiệu), nếu có: chủ của con trỏ nhấp nháy và của vùng IME.
+/// Ô nhập có con trỏ nhấp nháy: [`focused_text_input`] còn vùng thấy được (ô đã cuộn khuất thì không hẹn giờ, không xin khung).
+pub(crate) fn blinking_text_input<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &UiRuntime,
+) -> Option<WidgetId> {
+    focused_text_input(index, runtime).filter(|id| index.node(id).is_some_and(|node| !node.empty))
+}
+
+/// Ô nhập đang focus (không vô hiệu), nếu có: chủ của vùng IME.
 pub(crate) fn focused_text_input<Msg>(
     index: &InputIndex<Msg>,
     runtime: &UiRuntime,
@@ -3628,7 +3665,10 @@ pub(crate) fn text_input_event<Msg>(
         | CanvasInput::WindowFocus(_) => return None,
     };
     let node = index.node(id)?;
-    if !is_text_editor(&node.behavior) || node.disabled || node.empty || !canvas_in_scope(index, id)
+    if !is_text_editor(&node.behavior)
+        || node.disabled
+        || !node.reachable
+        || !canvas_in_scope(index, id)
     {
         return None;
     }
@@ -3804,6 +3844,7 @@ mod tests {
             target: focusable,
             interactive: focusable,
             empty: false,
+            reachable: true,
             scroll: None,
             split: None,
             dock: None,

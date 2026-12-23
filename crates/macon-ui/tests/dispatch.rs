@@ -2098,8 +2098,9 @@ fn inner(name: &str) -> WidgetId {
     WidgetId::from_keys(["sv", name])
 }
 
+/// ui#86: `ScrollView` cắt hết một nút thì nút đó vẫn vào vòng Tab (và được cuộn vào), nhưng không là đích con trỏ.
 #[test]
-fn tab_skips_a_widget_that_is_clipped_out_entirely_but_not_one_that_is_partly_visible() {
+fn tab_reaches_a_widget_that_a_scroll_view_clips_out_entirely() {
     // a: 0..40 (thấy hết), b: 40..80 (thấy 20), c: 80..120 (cắt hoàn toàn).
     let mut h = harness(scrolled(60.0, 40.0));
     assert!(h.layout().get(&inner("c")).unwrap().clip.is_some());
@@ -2107,20 +2108,13 @@ fn tab_skips_a_widget_that_is_clipped_out_entirely_but_not_one_that_is_partly_vi
     h.press("Tab");
     assert_eq!(h.focused(), Some(inner("a")));
     h.press("Shift+Tab");
-    assert_eq!(
-        h.focused(),
-        Some(inner("b")),
-        "lùi từ `a` quay vòng: bỏ qua `c` (cắt hoàn toàn), tới `b` (cắt một phần vẫn vào vòng focus)"
-    );
-    // U7 r4 #3: `b` được cuộn vào kèm vòng focus 2 dp (độ lệch 22, không phải 20), nên `c` lộ 2 dp (58..60): giờ nó cắt
-    // một phần và vào vòng focus.
-    h.press("Tab");
-    assert_eq!(h.focused(), Some(inner("c")), "vừa lộ ra một phần");
+    assert_eq!(h.focused(), Some(inner("c")), "lùi từ `a` quay vòng");
+    assert_eq!(h.interactive_ids(), [inner("b"), inner("c")]);
     assert!(h.app().msgs.is_empty());
 }
 
 #[test]
-fn a_focused_widget_that_becomes_clipped_out_loses_the_focus_and_enter_does_nothing() {
+fn a_focused_widget_that_a_scroll_view_clips_out_keeps_the_focus_and_its_keys() {
     let mut h = harness(scrolled(200.0, 40.0));
     h.click(&inner("c"));
     assert_eq!(h.focused(), Some(inner("c")));
@@ -2128,19 +2122,10 @@ fn a_focused_widget_that_becomes_clipped_out_loses_the_focus_and_enter_does_noth
     // Vùng nhìn thu nhỏ: `c` bị cắt hoàn toàn.
     h.app_mut().tree = scrolled(60.0, 40.0);
     h.render();
-    assert_eq!(h.focused(), None, "mất focus khi bị cắt hoàn toàn");
+    assert_eq!(h.focused(), Some(inner("c")));
+    assert_eq!(h.interactive_ids(), [inner("a"), inner("b")]);
     h.press("Enter");
-    h.key(NamedKey::Space);
-    assert_eq!(
-        h.app().msgs,
-        [Msg::Press("c")],
-        "Enter/Space không kích hoạt `c`"
-    );
-    // Vùng nhìn rộng lại: `c` focus được lại (nhưng không tự lấy lại focus).
-    h.app_mut().tree = scrolled(200.0, 40.0);
-    h.render();
-    assert_eq!(h.focused(), None);
-    assert_eq!(h.interactive_ids().len(), 3);
+    assert_eq!(h.app().msgs, [Msg::Press("c"), Msg::Press("c")]);
 }
 
 /// Codex u6-r4 (nên sửa): nút đang được nhấn chuột mà bị cắt hoàn toàn ở một khung thì mất capture và trạng thái

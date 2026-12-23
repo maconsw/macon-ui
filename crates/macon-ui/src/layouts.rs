@@ -234,6 +234,9 @@ pub struct LayoutNode {
     pub(crate) wrap_width: Option<f32>,
     /// Vùng thấy được sau khi cắt theo các tổ tiên cuộn/cắt; `None` là không bị cắt.
     pub clip: Option<Rect>,
+    /// Chính nút này cắt con theo `rect` của nó (`ScrollView`, ô của `split_pane` và `dock`, thanh tab): `clip` không nói được
+    /// tổ tiên nào đã cắt.
+    pub(crate) clips: bool,
     /// Kích thước nội tại cộng padding hiệu lực, trước khi áp `Length`/`min`/`max`: hộp chữ (chưa xuống
     /// dòng) của nhãn/nút, hoặc kích thước vừa khít của các con.
     pub measured: Size,
@@ -267,6 +270,7 @@ impl LayoutNode {
             content: rect,
             wrap_width: None,
             clip: None,
+            clips: false,
             measured: rect.size,
             content_size: Size::new(0.0, 0.0),
             scroll: None,
@@ -1611,6 +1615,7 @@ pub(crate) fn layout_resolved<Msg>(
             // Rect của hàng là cả bề rộng danh sách, không phải `w[i]` của lượt 2: paint lấy bề rộng `content`.
             wrap_width: if list.is_some() { None } else { wrap_width[i] },
             clip,
+            clips: it.clips,
             measured: measured[i],
             content_size: extent[i],
             scroll,

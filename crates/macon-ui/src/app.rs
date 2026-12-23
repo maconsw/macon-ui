@@ -198,8 +198,10 @@ impl UiCx<'_> {
     /// có trong cây của khung hiện tại, focus được và nằm trong phạm vi focus; khi đó `WidgetState::focused`
     /// và [`UiRuntime::focused`] đổi ngay.
     ///
-    /// Nếu `id` **có** trong cây hiện tại nhưng không focus được (vô hiệu, `focusable(false)`, bị cắt hoàn
-    /// toàn, hay nằm ngoài phạm vi focus) thì lời gọi bị **từ chối ngay**: trả `false`, focus không đổi, KHÔNG
+    /// Widget đã cuộn khỏi vùng nhìn của `ScrollView` vẫn focus được và được cuộn vào tầm nhìn.
+    ///
+    /// Nếu `id` **có** trong cây hiện tại nhưng không focus được (vô hiệu, `focusable(false)`, không có vùng thấy
+    /// được mà cuộn cũng không hiện ra, hay nằm ngoài phạm vi focus) thì lời gọi bị **từ chối ngay**: trả `false`, focus không đổi, KHÔNG
     /// nhớ gì (khung sau widget có đủ điều kiện thì cũng không tự nhận focus), và yêu cầu đang chờ của một lời
     /// gọi trước (nếu có) bị huỷ: lời gọi sau cùng quyết định. Muốn focus một widget vừa được bật trong cùng
     /// thông điệp thì gọi `focus` ở một sự kiện sau khung đó.
@@ -1266,7 +1268,7 @@ where
     /// Đồng bộ nhấp nháy với ô đang focus, focus của cửa sổ và chu kỳ của theme (`CaretBlink::sync`), huỷ và xin hẹn ở
     /// host. `true` nếu pha đổi (cần vẽ lại).
     fn sync_blink(&mut self, host: &mut dyn UiHost) -> bool {
-        let focused = dispatch::focused_text_input(&self.index, &self.runtime);
+        let focused = dispatch::blinking_text_input(&self.index, &self.runtime);
         let reset = std::mem::take(&mut self.caret_reset);
         let period = self.theme.motion.caret_blink;
         let sync = self.blink.sync(focused, self.window_focused, period, reset);

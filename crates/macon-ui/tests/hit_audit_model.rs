@@ -15,6 +15,7 @@
 //! tràn ra ngoài), kích thước 0, kích thước tràn cửa sổ và padding đẩy widget ra ngoài cửa sổ. Điểm nằm trên dải thanh
 //! cuộn (thanh cuộn thắng widget bên dưới) bị bỏ qua. Thuần CPU: `Harness` (`FakeHost`), không font, không GPU.
 
+use macon_ui::app::UiCx;
 use macon_ui::components::Element;
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::id::WidgetId;
@@ -383,4 +384,83 @@ fn the_audited_region_of_every_node_is_the_region_the_hit_test_uses() {
     assert!(stats.cut_away > 200, "{stats:?}");
     assert!(stats.void_overflow > 20, "{stats:?}");
     assert!(stats.empty_buttons > 100, "{stats:?}");
+}
+
+/// Cây cố định và widget mà thông điệp kế tiếp xin cuộn tới.
+struct Reveal {
+    tree: El,
+    target: Option<WidgetId>,
+}
+
+impl Ui for Reveal {
+    type Msg = ();
+    fn update(&mut self, _: ()) {}
+    fn view(&self) -> El {
+        self.tree.clone()
+    }
+    fn on_message(&mut self, _: (), cx: &mut UiCx<'_>) {
+        if let Some(target) = &self.target {
+            cx.scroll_into_view(target);
+        }
+    }
+}
+
+/// ui#86: vòng Tab gồm **đúng** các nút trong phạm vi mà người dùng thấy được, hoặc thấy được sau khi cuộn tới. Đáp án lấy
+/// từ hành vi thật (`UiCx::scroll_into_view` rồi đo vùng bấm), không từ phép tính của chỉ mục.
+#[test]
+fn the_tab_order_is_exactly_the_buttons_that_scrolling_can_show() {
+    let mut rng = Rng(SEED ^ 86);
+    let (mut below_the_fold, mut unreachable) = (0, 0);
+    for case in 0..TREES {
+        let element = tree(&mut rng);
+        let fresh = |target: Option<WidgetId>| {
+            let app = Reveal {
+                tree: element.clone(),
+                target,
+            };
+            Harness::new(app, VIEWPORT)
+        };
+        let shown = |h: &Harness<Reveal>, id: &WidgetId| {
+            has_area(audit_targets(h.ui_app(), std::slice::from_ref(id), f32::INFINITY)[0].region)
+        };
+        let mut h = fresh(None);
+        let nodes: Vec<LayoutNode> = h.layout().nodes().to_vec();
+        let mut expected = Vec::new();
+        for node in &nodes[scope(&nodes)] {
+            if node.tag != "button" {
+                continue;
+            }
+            let before = shown(&h, &node.id);
+            let mut scrolled = fresh(Some(node.id.clone()));
+            scrolled.post([()]);
+            if shown(&scrolled, &node.id) {
+                below_the_fold += usize::from(!before);
+                expected.push(node.id.clone());
+            } else {
+                unreachable += 1;
+            }
+        }
+        // Từ không focus gì, đi đủ một vòng; mỗi bước nút đang focus phải thấy được. Modal có thể đã đặt focus lúc mở, nên
+        // so theo thứ tự cây chứ không theo điểm bắt đầu.
+        let mut visited = Vec::new();
+        for _ in 0..expected.len() {
+            h.press("Tab");
+            let at = h.focused().unwrap_or_else(|| {
+                panic!("cây {case}: mất focus sau {visited:?}, đợi {expected:?}")
+            });
+            assert!(shown(&h, &at), "cây {case}: {at} đang focus mà không thấy");
+            visited.push(at);
+        }
+        if expected.is_empty() {
+            h.press("Tab");
+            assert_eq!(h.focused(), None, "cây {case}");
+        }
+        let place = |id: &WidgetId| nodes.iter().position(|n| &n.id == id);
+        visited.sort_by_key(place);
+        assert_eq!(visited, expected, "cây {case}");
+    }
+    assert!(
+        below_the_fold > 50 && unreachable > 50,
+        "đủ cả hai loại: {below_the_fold}, {unreachable}"
+    );
 }

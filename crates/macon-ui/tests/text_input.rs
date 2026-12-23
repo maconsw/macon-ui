@@ -859,7 +859,7 @@ fn inside_a_scroll_view_focus_scrolls_the_input_into_view_and_the_ime_area_follo
         !inside(h.rect_of(&field).unwrap(), viewport),
         "ô thò ra ngoài vùng nhìn"
     );
-    // Tab chỉ tới widget còn thấy được (cùng định nghĩa vùng với hit-test); focus bàn phím cuộn nó vào tầm nhìn.
+    // Focus bàn phím cuộn ô vào tầm nhìn.
     h.key(NamedKey::Tab);
     assert_eq!(h.focused(), Some(field.clone()));
     let rect = h.rect_of(&field).unwrap();
@@ -891,9 +891,46 @@ fn inside_a_scroll_view_focus_scrolls_the_input_into_view_and_the_ime_area_follo
         !inside(h.rect_of(&field).unwrap(), viewport),
         "đã cuộn ô ra khỏi vùng nhìn"
     );
-    // Ô bị cuộn khuất hoàn toàn mất focus (chính sách vùng rỗng của U7): hết nhấp nháy, không còn chủ vùng IME.
-    assert_eq!(h.focused(), None);
+    // Ô bị cuộn khuất hoàn toàn vẫn giữ focus (ui#86), nhưng con trỏ không thấy được thì không hẹn nhấp nháy.
+    assert_eq!(h.focused(), Some(field));
     assert_eq!(h.host().pending_timers(), 0);
+    for _ in 0..8 {
+        h.scroll_at(inside_view, 1.0);
+    }
+    assert_eq!(h.host().pending_timers(), 1, "hiện lại: nhấp nháy tiếp");
+}
+
+/// ui#86: cuộn ô đang soạn ra khỏi vùng nhìn không ngắt phiên soạn, và chữ chốt lúc đó vẫn vào ô.
+#[test]
+fn scrolling_a_composing_input_out_of_view_keeps_the_composition() {
+    let mut h = Harness::new(
+        Scrolled {
+            value: "xin".to_owned(),
+        },
+        VIEWPORT,
+    );
+    let field = WidgetId::from_keys(["sv", "field"]);
+    let preedit = |h: &Harness<Scrolled>| {
+        let edit = h.ui_app().runtime().state(&field).unwrap().edit.clone();
+        edit.and_then(|edit| edit.preedit().map(|p| p.text.clone()))
+    };
+    h.key(NamedKey::Tab);
+    h.ime_preedit("ch", Some((2, 2)));
+    assert_eq!(preedit(&h).as_deref(), Some("ch"));
+    h.scroll_at(Point::new(20.0, 20.0), -20.0);
+    let viewport = h.rect_of(&WidgetId::from_keys(["sv"])).unwrap();
+    let rect = h.rect_of(&field).unwrap();
+    assert!(
+        rect.origin.y + rect.size.height <= viewport.origin.y,
+        "tiền đề: ô bị cắt hết"
+    );
+    assert_eq!(h.focused(), Some(field.clone()));
+    assert_eq!(preedit(&h).as_deref(), Some("ch"));
+    assert_eq!(h.app().value, "xin", "chưa chốt gì");
+    h.ime_preedit("chà", Some((4, 4)));
+    assert_eq!(preedit(&h).as_deref(), Some("chà"));
+    h.ime_preedit("", None).type_text("chào");
+    assert_eq!(h.app().value, "xinchào");
 }
 
 // ---------------------------------------------------------------------------------------------
