@@ -1,16 +1,26 @@
-//! Test CPU của phần tử ảnh (U-IMAGE 1a): layout theo tỉ lệ và chỗ giữ sẵn. Không cần GPU: `placeholder` có cỡ mà
-//! không có texture.
+//! Test CPU của phần tử ảnh (U-IMAGE): layout theo tỉ lệ, chỗ giữ sẵn, host không có bộ vẽ và ví dụ `image`. Không cần
+//! GPU: `placeholder` có cỡ mà không có texture. Phần vẽ thật ở `tests/image_gpu.rs`.
 
+use macon_ui::app::UiHost;
 use macon_ui::components::{Element, SurfaceRole};
+use macon_ui::engine::Error;
 use macon_ui::engine::display_list::Primitive;
 use macon_ui::engine::geometry::{Point, Rect, Size};
+use macon_ui::engine::graphics::image::DecodedImage;
+use macon_ui::engine::graphics::texture::PixelRegion;
+use macon_ui::id::WidgetId;
 use macon_ui::layouts::{
     Align, FixedAdvanceMeasure, Insets, LayoutInput, LayoutTree, Length, layout,
 };
 use macon_ui::paint::{PaintInput, paint};
 use macon_ui::runtime::UiRuntime;
+use macon_ui::testing::{FakeHost, Harness, assert_golden, dump_display_list};
 use macon_ui::themes::Theme;
 use macon_ui::widgets::image::{Image, ImageSource};
+
+#[allow(dead_code)]
+#[path = "../examples/image.rs"]
+mod example;
 
 type El = Element<()>;
 
@@ -190,4 +200,79 @@ fn a_placeholder_paints_only_its_surface() {
     let at_origin = |w, h| Rect::new(Point::new(0.0, 0.0), Size::new(w, h));
     // `paint` luôn vẽ nền cả cửa sổ trước; sau đó chỉ có nền của ảnh.
     assert_eq!(rects, vec![at_origin(400.0, 300.0), at_origin(40.0, 20.0)]);
+}
+
+#[test]
+fn a_region_sets_the_natural_size_and_is_cut_to_the_image() {
+    let of = |x, y, width, height| {
+        let region = PixelRegion {
+            x,
+            y,
+            width,
+            height,
+        };
+        in_column(El::image(Image::new(source(200, 100).region(region))))
+    };
+    assert_eq!(of(10, 10, 50, 20), (50.0, 20.0));
+    // Phần ngoài ảnh không có pixel nào để vẽ.
+    assert_eq!(of(180, 90, 50, 20), (20.0, 10.0));
+    assert_eq!(of(0, 0, u32::MAX, u32::MAX), (200.0, 100.0));
+    assert_eq!(of(200, 0, 50, 20), (0.0, 0.0));
+    assert_eq!(of(u32::MAX, u32::MAX, u32::MAX, 1), (0.0, 0.0));
+    assert_eq!(of(0, 0, 0, 20), (0.0, 0.0));
+}
+
+#[test]
+fn golden_of_placeholders() {
+    let theme = Theme::dark();
+    let root = El::column(vec![
+        image(40, 20).surface(SurfaceRole::SurfaceVariant),
+        image(40, 20),
+        image(40, 20)
+            .width(Length::Fixed(60.0))
+            .surface(SurfaceRole::Primary)
+            .disabled(true),
+    ])
+    .gap(4.0);
+    let tree = lay(&root, 100.0, 90.0);
+    let list = paint(
+        &root,
+        &tree,
+        &UiRuntime::new(),
+        &PaintInput::new(&theme, 1.0),
+    )
+    .expect("paint");
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/golden/image/placeholder.txt"
+    );
+    assert_golden(path, &dump_display_list(&list));
+}
+
+/// Host không cài các hàm texture (mặc định của trait) trả lỗi, không panic.
+#[test]
+fn a_host_without_a_renderer_refuses_textures() {
+    let mut host = FakeHost::new();
+    let pixels = DecodedImage::from_rgba8(1, 1, vec![255; 4]).expect("image");
+    let created = host.create_texture(&pixels);
+    assert!(matches!(created, Err(Error::Device(_))), "{created:?}");
+    assert_eq!(host.max_texture_dimension(), None);
+}
+
+/// Ví dụ `image` khi không tạo được texture hay không giải mã được: báo lỗi, khung ảnh giữ nguyên chỗ.
+#[test]
+fn the_example_shows_errors_and_keeps_the_frame() {
+    let mut ui = Harness::new(example::ImageApp::new(None), Size::new(640.0, 420.0));
+    let picture = WidgetId::from_keys(["picture"]);
+    let failed = |ui: &Harness<example::ImageApp>| match ui.app().picture() {
+        example::Picture::Failed(why) => why.clone(),
+        other => panic!("chờ lỗi, có {other:?}"),
+    };
+    // `FakeHost` không có bộ vẽ.
+    assert!(failed(&ui).contains("no GPU renderer"), "{}", failed(&ui));
+    let frame = ui.rect_of(&picture).expect("khung ảnh");
+    assert_eq!(frame.size, Size::new(400.0, 300.0));
+    ui.click(&WidgetId::from_keys(["buttons", "broken"]));
+    assert!(!failed(&ui).contains("no GPU renderer"), "{}", failed(&ui));
+    assert_eq!(ui.rect_of(&picture), Some(frame));
 }
