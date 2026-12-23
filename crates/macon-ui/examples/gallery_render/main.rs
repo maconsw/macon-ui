@@ -59,6 +59,7 @@ use macon_ui::layouts::{Align, Insets, Justify, Length};
 use macon_ui::runtime::{Ui, WidgetState, resolve_ids};
 use macon_ui::testing::Harness;
 use macon_ui::themes::{ColorRole, Theme};
+use macon_ui::widgets::checkbox::{CheckState, Checkbox};
 use macon_ui::widgets::list::{ListItem, ListSection, ListView};
 use macon_ui::widgets::modal::Modal;
 use macon_ui::widgets::split::{Pane, SplitPane};
@@ -135,6 +136,12 @@ const SCENES: &[Scene] = &[
         state: "tones",
         build: button_tones,
         stage: |_| Ok(()),
+    },
+    Scene {
+        widget: "checkbox",
+        state: "states",
+        build: checkboxes,
+        stage: |s| s.focus("Mixed"),
     },
     Scene {
         widget: "label",
@@ -254,6 +261,21 @@ fn button_tones() -> El {
         ])
         .gap(8.0)
         .align(Align::Center),
+    )
+}
+
+/// The three states, then a disabled box.
+fn checkboxes() -> El {
+    let row =
+        |key: &'static str, state| Element::checkbox(Checkbox::new(key, state, ())).with_key(key);
+    frame(
+        Element::column(vec![
+            row("Unchecked", CheckState::Unchecked),
+            row("Checked", CheckState::Checked),
+            row("Mixed", CheckState::Mixed),
+            row("Disabled", CheckState::Checked).disabled(true),
+        ])
+        .gap(4.0),
     )
 }
 
