@@ -1,17 +1,15 @@
 //! Mô hình thuần của dock (U-DOCK bước D0): cây khung chia mà mỗi lá là một nhóm tab, sửa bằng lệnh.
 //!
 //! Cây lưu PHẲNG: nhóm và chia nằm trong hai bảng, trỏ nhau bằng `GroupId`/`SplitId`, nên mọi phép duyệt là vòng lặp,
-//! không đệ quy theo dữ liệu nạp vào. Không phụ thuộc widget, `Msg` hay engine; chỉ dùng [`Key`]. Chưa công khai: bước
-//! D1 (widget `Dock`) mới mở API.
+//! không đệ quy theo dữ liệu nạp vào. Không phụ thuộc widget, `Msg` hay engine; chỉ dùng [`Key`]. App dùng các kiểu này qua
+//! [`crate::widgets::dock`].
 //!
 //! Bất biến sau mọi thao tác: mỗi khoá đúng một lần; không nhóm rỗng (cây rỗng là không có nút nào); tỉ lệ hữu hạn trong
 //! `[MIN_RATIO, MAX_RATIO]`; tab chọn hợp lệ; sâu không quá [`MAX_DEPTH`]. Thao tác trả `Err` không đổi cây. Id của nhóm
 //! và chia không bị thao tác đụng tới thì giữ nguyên, và không bao giờ được cấp lại trong một cây.
 
-// Chưa có nơi dùng ngoài test cho tới D1; bỏ dòng này khi widget `Dock` nối vào.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use crate::id::Key;
 
@@ -22,79 +20,160 @@ pub(crate) const MAX_RATIO: f32 = 0.95;
 /// Phần của ô mới khi thả vào mép ngoài của dock.
 const EDGE_SHARE: f32 = 0.25;
 
+/// Experimental: Id của một nhóm tab trong một [`DockTree`]; không bao giờ được cấp lại trong cây đó.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) struct GroupId(u64);
+pub struct GroupId(u64);
 
+impl GroupId {
+    /// Số của id, để làm khoá widget.
+    pub(crate) fn number(self) -> u64 {
+        self.0
+    }
+}
+
+/// Experimental: Id của một chia trong một [`DockTree`]; không bao giờ được cấp lại trong cây đó.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) struct SplitId(u64);
+pub struct SplitId(u64);
 
-/// Hướng xếp hai ô của một chia: `Horizontal` là trái | phải, `Vertical` là trên / dưới.
+impl SplitId {
+    /// Số của id, để làm khoá widget.
+    pub(crate) fn number(self) -> u64 {
+        self.0
+    }
+}
+
+/// Experimental: Hướng xếp hai ô của một chia.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DockAxis {
+pub enum DockAxis {
+    /// Trái | phải.
     Horizontal,
+    /// Trên / dưới.
     Vertical,
 }
 
+/// Experimental: Một phía của nhóm hay của cả dock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DockSide {
+pub enum DockSide {
+    /// Bên trái.
     Left,
+    /// Bên phải.
     Right,
+    /// Phía trên.
     Top,
+    /// Phía dưới.
     Bottom,
 }
 
+/// Experimental: Chỗ đặt một bảng.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DockTarget {
+#[non_exhaustive]
+pub enum DockTarget {
     /// Vào nhóm `group`; `index` là vị trí của bảng trong nhóm SAU thao tác.
-    Group { group: GroupId, index: usize },
+    Group {
+        /// Nhóm đích.
+        group: GroupId,
+        /// Vị trí trong nhóm sau thao tác.
+        index: usize,
+    },
     /// Chia đôi nhóm `group`, bảng nằm ở phía `side`.
-    Beside { group: GroupId, side: DockSide },
+    Beside {
+        /// Nhóm bị chia.
+        group: GroupId,
+        /// Phía của bảng.
+        side: DockSide,
+    },
     /// Mép ngoài của cả dock. Trên cây rỗng: tạo nhóm đầu tiên.
     Edge(DockSide),
 }
 
+/// Experimental: Một lệnh sửa cây. Widget phát nó; app gọi [`DockTree::apply`], hay bỏ qua để từ chối.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum DockAction {
+#[non_exhaustive]
+pub enum DockAction {
+    /// Chọn bảng trong nhóm của nó.
     Activate(Key),
+    /// Đóng bảng. Nhóm hết bảng thì bị gỡ và ô bên cạnh chiếm chỗ.
     Close(Key),
-    /// `ratio` là phần của ô đầu; số hữu hạn ngoài khoảng cho phép thì kẹp lại.
+    /// Đổi tỉ lệ của một chia.
     Resize {
+        /// Chia được đổi.
         split: SplitId,
+        /// Phần của ô đầu; số hữu hạn ngoài `[0.05, 0.95]` thì kẹp lại.
         ratio: f32,
     },
+    /// Chuyển bảng tới chỗ khác và chọn nó.
     Move {
+        /// Bảng được chuyển.
         panel: Key,
+        /// Chỗ mới.
         to: DockTarget,
     },
 }
 
+/// Experimental: Vì sao một thao tác hay một [`DockSpec`] bị từ chối. Cây không đổi khi có lỗi.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum DockError {
+#[non_exhaustive]
+pub enum DockError {
+    /// Khoá đã có trong cây, hoặc lặp lại trong dữ liệu nạp vào.
     DuplicatePanel(Key),
+    /// Không có bảng này.
     UnknownPanel(Key),
+    /// Không có nhóm này.
     UnknownGroup(GroupId),
+    /// Không có chia này.
     UnknownSplit(SplitId),
+    /// Vị trí ngoài nhóm đích.
     IndexOutOfRange,
+    /// Tỉ lệ không hữu hạn, hoặc (trong spec) ngoài `[0.05, 0.95]`.
     InvalidRatio,
     /// Spec có nhóm không bảng nào, hoặc `Empty` làm con của một chia.
     EmptyGroup,
+    /// Spec chọn một tab không có.
     InvalidActive,
+    /// Cây sâu quá 32 tầng.
     TooDeep,
 }
 
-/// Dữ liệu trần để app tự lưu bố cục. `clone`, `==`, `Debug` và `drop` của kiểu này đệ quy theo độ sâu (mã sinh tự
+impl fmt::Display for DockError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DuplicatePanel(key) => write!(f, "bảng {:?} đã có trong dock", key.as_str()),
+            Self::UnknownPanel(key) => write!(f, "dock không có bảng {:?}", key.as_str()),
+            Self::UnknownGroup(id) => write!(f, "dock không có nhóm {}", id.0),
+            Self::UnknownSplit(id) => write!(f, "dock không có chia {}", id.0),
+            Self::IndexOutOfRange => f.write_str("vị trí nằm ngoài nhóm đích"),
+            Self::InvalidRatio => f.write_str("tỉ lệ của chia không hợp lệ"),
+            Self::EmptyGroup => f.write_str("bố cục có nhóm không bảng nào"),
+            Self::InvalidActive => f.write_str("bố cục chọn một tab không có"),
+            Self::TooDeep => write!(f, "dock sâu quá {MAX_DEPTH} tầng"),
+        }
+    }
+}
+
+impl std::error::Error for DockError {}
+
+/// Experimental: Dữ liệu trần để app tự lưu bố cục. `clone`, `==`, `Debug` và `drop` của kiểu này đệ quy theo độ sâu (mã sinh tự
 /// động); chỉ [`DockTree::from_spec`] bảo đảm chịu được spec sâu tuỳ ý.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum DockSpec {
+pub enum DockSpec {
+    /// Không có bảng nào; chỉ hợp lệ ở gốc.
     Empty,
+    /// Một nhóm tab.
     Tabs {
+        /// Các bảng theo thứ tự tab.
         panels: Vec<Key>,
+        /// Vị trí của tab đang chọn.
         active: usize,
     },
+    /// Hai ô cạnh nhau.
     Split {
+        /// Hướng xếp.
         axis: DockAxis,
+        /// Phần của ô đầu, trong `[0.05, 0.95]`.
         ratio: f32,
+        /// Ô trái hay trên.
         first: Box<DockSpec>,
+        /// Ô phải hay dưới.
         second: Box<DockSpec>,
     },
 }
@@ -119,9 +198,11 @@ pub(crate) struct DockSplit {
     pub(crate) second: DockNode,
 }
 
+/// Experimental: Bố cục của một dock, do app giữ: khung chia lồng nhau, mỗi ô là một nhóm tab.
+///
 /// `==` so cả id và bộ đếm id; so bố cục thì so `to_spec()`.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct DockTree {
+pub struct DockTree {
     root: Option<DockNode>,
     groups: BTreeMap<GroupId, DockGroup>,
     splits: BTreeMap<SplitId, DockSplit>,
@@ -130,8 +211,9 @@ pub(crate) struct DockTree {
 }
 
 impl DockTree {
-    /// Một nhóm chứa `panels` theo thứ tự, chọn bảng đầu; không có bảng nào thì cây rỗng.
-    pub(crate) fn new(panels: impl IntoIterator<Item = Key>) -> Result<Self, DockError> {
+    /// Experimental: Một nhóm chứa `panels` theo thứ tự, chọn bảng đầu; không có bảng nào thì cây rỗng. Khoá lặp lại trả
+    /// [`DockError::DuplicatePanel`].
+    pub fn new(panels: impl IntoIterator<Item = Key>) -> Result<Self, DockError> {
         let panels: Vec<Key> = panels.into_iter().collect();
         if panels.is_empty() {
             return Ok(Self::empty());
@@ -161,15 +243,17 @@ impl DockTree {
         self.splits.get(&id)
     }
 
-    pub(crate) fn group_of(&self, panel: &Key) -> Option<GroupId> {
+    /// Experimental: Nhóm đang chứa `panel`.
+    #[must_use]
+    pub fn group_of(&self, panel: &Key) -> Option<GroupId> {
         self.groups
             .iter()
             .find(|(_, group)| group.panels.contains(panel))
             .map(|(id, _)| *id)
     }
 
-    /// Thêm bảng mới và chọn nó.
-    pub(crate) fn insert(&mut self, panel: Key, to: DockTarget) -> Result<(), DockError> {
+    /// Experimental: Thêm bảng mới tại `to` và chọn nó.
+    pub fn insert(&mut self, panel: Key, to: DockTarget) -> Result<(), DockError> {
         if self.group_of(&panel).is_some() {
             return Err(DockError::DuplicatePanel(panel));
         }
@@ -179,8 +263,8 @@ impl DockTree {
         Ok(())
     }
 
-    /// `Ok(true)`: cây có đổi.
-    pub(crate) fn apply(&mut self, action: DockAction) -> Result<bool, DockError> {
+    /// Experimental: Thực hiện một lệnh. `Ok(true)`: cây có đổi.
+    pub fn apply(&mut self, action: DockAction) -> Result<bool, DockError> {
         match action {
             DockAction::Activate(panel) => {
                 let (id, at) = self.locate(&panel)?;
@@ -211,7 +295,9 @@ impl DockTree {
         }
     }
 
-    pub(crate) fn to_spec(&self) -> DockSpec {
+    /// Experimental: Bố cục dưới dạng dữ liệu trần để lưu (không có id).
+    #[must_use]
+    pub fn to_spec(&self) -> DockSpec {
         enum Step {
             Enter(DockNode),
             Join(DockSplit),
@@ -249,8 +335,9 @@ impl DockTree {
         built.pop().unwrap_or(DockSpec::Empty)
     }
 
-    /// Kiểm hết mọi bất biến; spec sâu tuỳ ý không làm tràn ngăn xếp.
-    pub(crate) fn from_spec(spec: DockSpec) -> Result<Self, DockError> {
+    /// Experimental: Dựng lại cây từ dữ liệu đã lưu, với id mới. Kiểm hết mọi bất biến; spec sâu tuỳ ý không làm tràn
+    /// ngăn xếp.
+    pub fn from_spec(spec: DockSpec) -> Result<Self, DockError> {
         if spec == DockSpec::Empty {
             return Ok(Self::empty());
         }
