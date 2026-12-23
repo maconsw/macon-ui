@@ -88,6 +88,7 @@ use std::cell::Cell;
 use std::fmt;
 use std::ops::Range;
 
+use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::virtual_list::{RowGrid, VIRTUAL_TAG};
 use crate::components::{Element, ElementKind};
 use crate::id::{Key, WidgetId};
@@ -229,7 +230,12 @@ fn visible(
         if let Some(scroll) = node.scroll {
             let stored = runtime.scroll_offset(&node.id).unwrap_or(0.0);
             let next = effective_offset(stored, scroll.max_offset, scale);
-            views.push((node, f64::from(next) - f64::from(scroll.offset)));
+            // Vùng cuộn ngang vẫn cắt các hàng theo chiều cao của nó, nhưng không dời chúng theo chiều dọc.
+            let delta = match scroll.axis {
+                SplitAxis::Row => 0.0,
+                SplitAxis::Column => f64::from(next) - f64::from(scroll.offset),
+            };
+            views.push((node, delta));
         }
         up = node.parent;
     }

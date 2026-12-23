@@ -3675,6 +3675,8 @@ fn the_invalidation_oracle_holds_on_virtual_list_scenarios() {
 
 /// Bảng ba cột trên một nhãn.
 struct TableApp {
+    /// Trong một `scroll_row`, hẹp hơn các cột.
+    sideways: bool,
     cols: Vec<f32>,
     selected: Option<usize>,
 }
@@ -3713,12 +3715,18 @@ impl Ui for TableApp {
             TableColumn::fixed("Sửa", self.cols[2]),
         ];
         let table = Table::new(columns, rows.first_selected(selected), TableMsg::Cols);
-        Element::column(vec![Element::table(table), Element::label("chân")])
+        let table = Element::table(table);
+        let table = if self.sideways {
+            Element::scroll_row(vec![table]).fill()
+        } else {
+            table
+        };
+        Element::column(vec![table, Element::label("chân")])
     }
 }
 
 /// Oracle của bit trên bảng: rê vạch tiêu đề, nhả, cuộn, nhấp hàng, phím. Rê vạch không đổi `rect` của hàng nào, chỉ đổi
-/// mép các cột (`LayoutNode::columns`).
+/// mép các cột (`LayoutNode::columns`). Nửa số seed đặt bảng trong một `scroll_row` hẹp và cuộn cả hai trục.
 #[test]
 fn the_invalidation_oracle_holds_on_a_table() {
     let button = |state, position| PlatformEvent::PointerButton {
@@ -3727,14 +3735,18 @@ fn the_invalidation_oracle_holds_on_a_table() {
         position,
     };
     let mut dragged = 0;
-    for seed in 0..12u64 {
+    let mut slid = 0;
+    for seed in 0..24u64 {
+        let sideways = seed >= 12;
         let mut rng = Rng(47_000 + seed);
         let mut host = FakeHost::new();
         let mut app = UiApp::new(TableApp {
+            sideways,
             cols: vec![1.0, 80.0, 90.0],
             selected: None,
         });
-        app.handle(resized(Size::new(360.0, 240.0), 1.0), &mut host);
+        let width = if sideways { 150.0 } else { 360.0 };
+        app.handle(resized(Size::new(width, 240.0), 1.0), &mut host);
         app.handle(redraw(), &mut host);
         app.handle(redraw(), &mut host);
         let mut f0 = capture(&app, &mut host, "mở đầu");
@@ -3764,7 +3776,17 @@ fn the_invalidation_oracle_holds_on_a_table() {
                     "nhả hay nhấp"
                 }
                 4 => {
-                    app.handle(virtual_wheel([28.0, -56.0, -7.0][rng.below(3)]), &mut host);
+                    let y = [28.0, -56.0, -7.0][rng.below(3)];
+                    if sideways {
+                        let x = [-40.0, -9.0, 25.0][rng.below(3)];
+                        let wheel = PlatformEvent::Scroll {
+                            delta: ScrollDelta::Points { x, y },
+                            position: Point::new(40.0, 60.0),
+                        };
+                        app.handle(wheel, &mut host);
+                    } else {
+                        app.handle(virtual_wheel(y), &mut host);
+                    }
                     "con lăn"
                 }
                 _ => {
@@ -3779,6 +3801,9 @@ fn the_invalidation_oracle_holds_on_a_table() {
             let f1 = capture(&app, &mut host, &ctx);
             check(&f0, &f1, &ctx, false);
             dragged += usize::from(held.is_some() && f1.stats.rebuilds == 0);
+            let row = app.layout().nodes().iter().find(|n| n.tag == "scroll_row");
+            let offset = row.and_then(|n| n.scroll).map_or(0.0, |s| s.offset);
+            slid += usize::from(offset > 0.0);
             app.handle(redraw(), &mut host);
             let f2 = capture(&app, &mut host, &ctx);
             check(&f1, &f2, &format!("{ctx}, khung kế"), true);
@@ -3786,4 +3811,5 @@ fn the_invalidation_oracle_holds_on_a_table() {
         }
     }
     assert!(dragged > 50, "khung chỉ kéo: {dragged}");
+    assert!(slid > 50, "khung đã cuộn ngang: {slid}");
 }

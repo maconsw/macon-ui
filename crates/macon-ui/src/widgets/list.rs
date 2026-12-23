@@ -965,7 +965,7 @@ pub(crate) fn measure_rows<Msg>(
             && visible(node)
         {
             texts.prepare_row(
-                (i, node.rect, node.clip, node.columns.as_ref()),
+                (i, node.rect, node.text_clip(), node.columns.as_ref()),
                 entry,
                 (theme, scale),
                 host,
@@ -1630,7 +1630,8 @@ impl RowGeometry {
     /// clip **hiệu lực** (hàng ∩ vùng ∩ clip ngang của tổ tiên, [`TextSlot::avail_within`]), nên clip của tổ tiên không bao
     /// giờ cắt giữa một grapheme đã giữ; clip hiệu lực rỗng, hẹp hơn mọi tiền tố, hay bắt đầu sau gốc chữ (grapheme đầu sẽ
     /// bị cắt) thì đoạn đó không được vẽ. Chiều dọc: clip của tổ tiên vẫn cắt glyph theo chiều dọc (hàng cuộn dở ra khỏi
-    /// `ScrollView`), như mọi widget.
+    /// `ScrollView`), như mọi widget. Hàng trong một `ScrollRow` nhận `clip` đã bỏ giới hạn trái
+    /// ([`LayoutNode::text_clip`](crate::layouts::LayoutNode::text_clip)).
     pub(crate) fn compute<Msg>(
         rect: Rect,
         clip: Option<Rect>,
@@ -1807,14 +1808,15 @@ pub(crate) fn paint_entry<Msg>(
         ListEntry::Cells(row) => row.selected,
     };
     let node_clip = ctx.node.clip;
+    let text_clip = ctx.node.text_clip();
     let columns = ctx.node.columns.as_ref();
     let computed;
-    let geometry = match texts.and_then(|t| t.row(index, rect, node_clip, columns)) {
+    let geometry = match texts.and_then(|t| t.row(index, rect, text_clip, columns)) {
         Some(geometry) => geometry,
         None => {
             computed = RowGeometry::compute(
                 rect,
-                node_clip,
+                text_clip,
                 columns.map(|c| &**c),
                 entry,
                 theme,

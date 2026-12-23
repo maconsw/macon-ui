@@ -60,10 +60,17 @@
 //! nó phát chỉ số cột, app sắp dữ liệu của mình, chọn chiều kế tiếp và đưa chiều đang sắp lại qua `sort`. Bảng không sắp và không
 //! nhớ gì. Khoá của hàng đi theo dữ liệu nên hàng hoạt động vẫn là hàng cũ sau khi sắp. Cột hẹp hơn tiêu đề thì dấu ▴/▾ bị cắt.
 //!
+//! # Cuộn ngang
+//!
+//! Đặt bảng trong [`Element::scroll_row`]: `Element::scroll_row(vec![Element::table(..)]).fill()`. Cửa sổ rộng thì bảng đầy nó như
+//! thường. Hẹp hơn tổng các cột (cỡ của cột `fixed`, `min` của cột `fill`, và các vạch) thì cột giữ cỡ và cả bảng cuộn ngang: tiêu đề
+//! đi cùng các ô, không cuộn dọc, và thanh cuộn dọc của thân đứng ở mép vùng nhìn. Không có `scroll_row` thì các cột co lại từ cột
+//! cuối. Khi thiếu chỗ, cột `fill` ở `min`: kéo vạch của nó chỉ đổi cột kề nó và bề rộng của bảng; muốn kéo tự do thì mọi cột là
+//! `fixed`.
+//!
 //! # Giới hạn
 //!
-//! Bảng phải có chiều cao bị ràng buộc, như `ScrollView`: mặc định nó đầy cha ở cả hai trục. Chưa có cuộn ngang: cửa sổ hẹp hơn tổng
-//! `min` thì các cột co lại từ cột cuối.
+//! Bảng phải có chiều cao bị ràng buộc, như `ScrollView`: mặc định nó đầy cha ở cả hai trục.
 
 use crate::components::kinds::split::{Pane, SplitAxis, SplitPane};
 use crate::components::{Element, ElementKind, SurfaceRole, TextRole, Tone};

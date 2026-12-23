@@ -5,6 +5,8 @@
 //! Bấm một tiêu đề để sắp theo cột đó, bấm lại để đảo chiều. Kéo vạch ở tiêu đề để đổi cỡ cột, hoặc Tab tới vạch rồi dùng ←/→, Home, End. Nhấp một hàng để chọn; ↑/↓ dời hàng hoạt động,
 //! Space chọn nó, Enter hay nhấp đúp mở nó.
 //!
+//! Thu cửa sổ hẹp lại thì bảng cuộn ngang (touchpad, Shift cùng con lăn, hay thanh cuộn ở mép dưới).
+//!
 //! Để chép sang app của bạn: giữ `columns` trong state, nhận `Msg::Columns` và lưu nguyên giá trị, đưa lại vào `TableColumn`.
 
 use std::sync::Arc;
@@ -158,8 +160,9 @@ impl Ui for Files {
         .align(Align::Center)
         .padding(Insets::all(8.0))
         .width(Length::Fill(1.0));
-        // Bảng mặc định đầy phần còn lại của cột: nó cần một chiều cao bị ràng buộc để cuộn.
-        Element::column(vec![toolbar, self.table()]).fill()
+        // Bảng đầy phần còn lại của cột: nó cần một chiều cao bị ràng buộc để cuộn. `scroll_row` cho nó cuộn ngang khi thiếu chỗ.
+        let table = Element::scroll_row(vec![self.table()]).fill();
+        Element::column(vec![toolbar, table]).fill()
     }
 }
 

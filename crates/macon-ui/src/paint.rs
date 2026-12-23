@@ -307,7 +307,8 @@ fn paint_into<'p, Msg>(
                 | ElementKind::Column
                 | ElementKind::Stack
                 | ElementKind::Table
-                | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
+                | ElementKind::ScrollView
+                | ElementKind::ScrollRow => panel::paint_surface(&mut painter, &ctx, 0.0),
                 ElementKind::Image(spec) => image::paint(&mut painter, &ctx, spec),
                 ElementKind::Modal { scrim, .. } => {
                     // Nội dung là con đầu (ngay sau nút trong thứ tự duyệt trước).
@@ -465,6 +466,7 @@ fn focus_ring<Msg>(
         | ElementKind::Stack
         | ElementKind::Modal { .. }
         | ElementKind::ScrollView
+        | ElementKind::ScrollRow
         | ElementKind::List
         | ElementKind::VirtualList(_)
         | ElementKind::ListEntry(_)

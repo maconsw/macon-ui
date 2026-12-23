@@ -34,6 +34,32 @@ pub enum SplitAxis {
     Column,
 }
 
+impl SplitAxis {
+    /// Toạ độ của `p` dọc trục này.
+    pub(crate) fn along(self, p: Point) -> f32 {
+        match self {
+            Self::Row => p.x,
+            Self::Column => p.y,
+        }
+    }
+
+    /// Cỡ của `s` dọc trục này.
+    pub(crate) fn extent(self, s: Size) -> f32 {
+        match self {
+            Self::Row => s.width,
+            Self::Column => s.height,
+        }
+    }
+
+    /// `p` dời `by` dọc trục này.
+    pub(crate) fn shifted(self, p: Point, by: f32) -> Point {
+        match self {
+            Self::Row => Point::new(p.x + by, p.y),
+            Self::Column => Point::new(p.x, p.y + by),
+        }
+    }
+}
+
 /// Experimental: Khoảng đệm bốn cạnh (dp).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 #[non_exhaustive]

@@ -1,7 +1,10 @@
-//! `ScrollView` dọc (U7): vẽ thanh cuộn, và hai bước chốt khung của cuộn (ghi độ lệch đã kẹp về runtime, thực hiện
+//! `ScrollView` dọc (U7) và `ScrollRow` ngang (ui#96): vẽ thanh cuộn, và hai bước chốt khung của cuộn (ghi độ lệch đã kẹp về runtime, thực hiện
 //! yêu cầu "cuộn vào tầm nhìn").
 //!
 //! # Mô hình
+//!
+//! Mỗi vùng cuộn có **một** trục ([`ScrollInfo::axis`]) và một độ lệch; cuộn hai trục là hai vùng lồng nhau. Phần dưới viết cho
+//! `ScrollView`; `ScrollRow` theo đúng các quy tắc đó trên trục ngang.
 //!
 //! - **Trạng thái:** `WidgetState::scroll_offset` (dp, độ lệch của nội dung so với đỉnh vùng nhìn) nằm trong
 //!   [`UiRuntime`]; chỉ setter `set_scroll_offset` đổi nó. `layout` đọc nó, kẹp vào `[0, max_offset]`, snap vào
@@ -58,6 +61,7 @@
 //!   giao diện 3:1), `text_secondary` khi đang nhấn (kéo).
 //!   Đầu vào vẽ của nó: `LayoutNode::scroll`, `rect`, `clip`, `WidgetState::pressed`, `StyleProps::disabled`.
 
+use crate::components::kinds::split::SplitAxis;
 use crate::engine::display_list::RectPrimitive;
 use crate::engine::geometry::Rect;
 use crate::layout_types::intersect;
@@ -85,7 +89,8 @@ pub(crate) fn paint_scrollbar(
         colors.outline
     };
     let color = painter.fade(base, disabled);
-    painter.rect(RectPrimitive::new(thumb, color).rounded(thumb.size.width / 2.0));
+    let thickness = thumb.size.width.min(thumb.size.height);
+    painter.rect(RectPrimitive::new(thumb, color).rounded(thickness / 2.0));
 }
 
 /// Ghi độ lệch đã kẹp của layout về runtime: `scroll_offset` lỗi thời (nội dung co lại, đổi cỡ) hoặc không hợp lệ
@@ -123,12 +128,20 @@ pub(crate) fn restore_offsets(runtime: &mut UiRuntime, layout: &LayoutTree, scal
     }
 }
 
-/// Độ lệch của `ScrollView` có vùng nhìn `view` sau khi cuộn **ít nhất có thể** để `target` nằm trong `view` (cao hơn vùng
-/// nhìn thì căn đỉnh), kẹp vào `[0, max_offset]`. Phép tính chung của [`apply_request`] và [`can_reveal`].
+/// Độ lệch của vùng cuộn có vùng nhìn `view` sau khi cuộn **ít nhất có thể** để `target` nằm trong `view`, kẹp vào
+/// `[0, max_offset]`. Phép tính chung của [`apply_request`] và [`can_reveal`].
+///
+/// `target` dài hơn vùng nhìn: theo chiều dọc thì căn đỉnh; theo chiều ngang thì chỉ cuộn tới khi nó phủ kín vùng nhìn, nên dời hàng
+/// hoạt động của một bảng rộng không kéo bảng về cột đầu.
 fn revealing_offset(scroll: ScrollInfo, view: Rect, target: Rect) -> f32 {
-    let top_gap = target.origin.y - view.origin.y;
-    let bottom_gap = (target.origin.y + target.size.height) - (view.origin.y + view.size.height);
-    let need = if top_gap < 0.0 || target.size.height > view.size.height {
+    let axis = scroll.axis;
+    let (view_len, target_len) = (axis.extent(view.size), axis.extent(target.size));
+    let top_gap = axis.along(target.origin) - axis.along(view.origin);
+    let bottom_gap =
+        (axis.along(target.origin) + target_len) - (axis.along(view.origin) + view_len);
+    let need = if axis == SplitAxis::Row && target_len > view_len {
+        top_gap.max(0.0) + bottom_gap.min(0.0)
+    } else if top_gap < 0.0 || target_len > view_len {
         top_gap
     } else if bottom_gap > 0.0 {
         bottom_gap
@@ -140,7 +153,7 @@ fn revealing_offset(scroll: ScrollInfo, view: Rect, target: Rect) -> f32 {
 
 /// Cuộn các `ScrollView` tổ tiên thì nút `index` có hiện ra (một phần) trong cửa sổ `viewport` không (ui#86): thử đúng các
 /// bước của [`apply_request`] trên `rect` của nút, cắt theo mọi tổ tiên cắt con. `false` khi nút không có diện tích, không
-/// có tổ tiên cuộn được, hoặc bị cắt vì lý do mà cuộn dọc không chữa được. Không đổi gì.
+/// có tổ tiên cuộn được, hoặc bị cắt vì lý do mà cuộn không chữa được. Không đổi gì.
 pub(crate) fn can_reveal(nodes: &[LayoutNode], index: usize, viewport: Rect) -> bool {
     let has_area = |r: Rect| r.size.width > 0.0 && r.size.height > 0.0;
     let mut target = nodes[index].rect;
@@ -153,8 +166,8 @@ pub(crate) fn can_reveal(nodes: &[LayoutNode], index: usize, viewport: Rect) -> 
         }
         if let Some(scroll) = ancestor.scroll {
             let by = revealing_offset(scroll, ancestor.rect, target) - scroll.offset;
-            target.origin.y -= by;
-            shown.origin.y -= by;
+            target.origin = scroll.axis.shifted(target.origin, -by);
+            shown.origin = scroll.axis.shifted(shown.origin, -by);
         }
         if ancestor.clips {
             shown = intersect(shown, ancestor.rect);
@@ -211,7 +224,7 @@ pub(crate) fn apply_request(
             let applied = target_offset - scroll.offset;
             if applied != 0.0 {
                 runtime.set_scroll_offset(&ancestor.id, target_offset);
-                rect.origin.y -= applied;
+                rect.origin = scroll.axis.shifted(rect.origin, -applied);
                 moved = true;
             }
         }

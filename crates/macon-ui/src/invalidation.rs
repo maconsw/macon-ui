@@ -517,7 +517,8 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
         | ElementKind::Stack
         | ElementKind::List
         | ElementKind::Table
-        | ElementKind::ScrollView => KindFacts {
+        | ElementKind::ScrollView
+        | ElementKind::ScrollRow => KindFacts {
             text: None,
             pressable: None,
             placement: None,
@@ -1201,7 +1202,7 @@ pub(crate) fn classify<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> Invalidat
 }
 
 /// Lối tắt của [`classify`] cho cặp **không đổi** thuộc các loại hay gặp nhất: nhãn, nút và vùng chứa không có dữ kiện
-/// riêng (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`, `List`).
+/// riêng (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`, `ScrollRow`, `List`).
 ///
 /// **Bất biến:** `true` ⇒ `classify_fields(old, new) == NONE`. Lối tắt so **đúng** các giá trị mà `classify_fields`
 /// so cho hai loại đó, bằng cùng phép `==`: cùng biến thể (nên cùng `tag`); chữ của nhãn, hay nhãn và `on_press`
@@ -1233,6 +1234,7 @@ fn unchanged_common<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> bool {
         | (ElementKind::Column, ElementKind::Column)
         | (ElementKind::Stack, ElementKind::Stack)
         | (ElementKind::ScrollView, ElementKind::ScrollView)
+        | (ElementKind::ScrollRow, ElementKind::ScrollRow)
         | (ElementKind::List, ElementKind::List) => true,
         _ => false,
     };
@@ -1561,6 +1563,7 @@ mod tests {
             Element::column(vec![]),
             Element::stack(vec![]),
             Element::scroll_view(vec![]),
+            Element::scroll_row(vec![]),
             modal(Placement::Center, true),
             Element::canvas(canvas()),
             Element::tab_bar(tab_bar(&["a", "b"])),
@@ -1772,7 +1775,8 @@ mod tests {
             | ElementKind::Stack
             | ElementKind::List
             | ElementKind::Table
-            | ElementKind::ScrollView => &[],
+            | ElementKind::ScrollView
+            | ElementKind::ScrollRow => &[],
             ElementKind::Image(image) => {
                 let Image {
                     source: _,
@@ -3253,7 +3257,7 @@ mod tests {
             taken += usize::from(unchanged_common(old, new));
         }
         assert!(taken > 0, "lối tắt không được dùng lần nào");
-        // Lối tắt được dùng cho cặp không đổi của đúng tám loại nó nhận (nếu không, `classify` đúng nhưng mất lợi).
+        // Lối tắt được dùng cho cặp không đổi của đúng chín loại nó nhận (nếu không, `classify` đúng nhưng mất lợi).
         let common = [
             "label",
             "button",
@@ -3262,6 +3266,7 @@ mod tests {
             "column",
             "stack",
             "scroll_view",
+            "scroll_row",
             "list",
         ];
         for s in samples() {
@@ -3285,7 +3290,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 21, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 22, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };
