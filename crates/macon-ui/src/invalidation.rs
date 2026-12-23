@@ -161,8 +161,9 @@
 //!    (cỡ tự nhiên của vạch không đổi nhưng chỗ các ô đổi, và `dock` tính chỗ đó); `UiRuntime::seal_frame_bits` đặt bit.
 //! 2. **Xuống (theo ràng buộc):** cha layout lại thì giao ràng buộc mới cho con; con có cùng ràng buộc và thuộc
 //!    tính thì giữ kết quả. Nếu chỉ vị trí dời, cả cây con được dời toạ độ (không đo lại) và nhận `PAINT`.
-//! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content`, `clip`, `content_size`, `scroll` hoặc `columns` khác khung
-//!    trước nhận `PAINT`. `columns` là mép các cột của một hàng trong bảng (U-TABLE): kéo vạch tiêu đề đổi nó mà `rect` của
+//! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content`, `wrap_width`, `clip`, `content_size`, `scroll` hoặc `columns`
+//!    khác khung trước nhận `PAINT`. `wrap_width` là bề rộng xuống dòng **chưa snap** của nhãn `wrap`: nó đổi được (kéo vạch
+//!    chưa tới một pixel) khi mọi hộp đã snap giữ nguyên. `columns` là mép các cột của một hàng trong bảng (U-TABLE): kéo vạch tiêu đề đổi nó mà `rect` của
 //!    hàng giữ nguyên. `content_size` và `scroll` bắt thay đổi của thanh cuộn khi `rect` giữ nguyên: nội dung dài ra hay ngắn đi, độ
 //!    lệch đã áp hay con trượt (`ScrollInfo::thumb`) đổi thì `ScrollView` phải vẽ lại dù hộp của nó không đổi.
 //! 4. **Phụ thuộc vẽ khai báo** (danh sách đóng; thêm phụ thuộc phải sửa ADR hoặc module này): `surface` của tổ
