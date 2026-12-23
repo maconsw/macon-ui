@@ -321,7 +321,8 @@ fn normalized(key: &Key) -> Key {
 /// Lần nhấn này có thể kèm `TextInput` không. Bảo thủ theo bộ lọc `key_text` của engine: phím ký tự, Space và
 /// phím chưa nhận diện (có thể là phím chết hay phím lạ có chữ) có thể sinh chữ, trừ khi kèm Ctrl mà không Alt
 /// (phím tắt; Ctrl+Alt là AltGr nên vẫn có chữ) hoặc Logo. Phím có tên khác chỉ sinh ký tự điều khiển, bị
-/// engine bỏ. Đoán thừa (nạp ô mà không có chữ tới) vô hại: ô hết hạn ở sự kiện kế tiếp.
+/// engine bỏ. Đoán thừa (nạp ô mà không có chữ tới) vô hại: ô hết hạn ở sự kiện kế tiếp. Alt không kèm Ctrl là
+/// một trường hợp đoán thừa như vậy: ngoài macOS engine không phát chữ cho nó.
 fn may_produce_text(key: &Key, modifiers: Modifiers) -> bool {
     let shortcut = (modifiers.ctrl && !modifiers.alt) || modifiers.logo;
     let texty = matches!(

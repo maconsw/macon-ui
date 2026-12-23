@@ -4106,7 +4106,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 337,
+          "line": 338,
           "name": "FocusIndex",
           "path": "src/keyboard.rs",
           "vis": "pub(crate)"
@@ -4245,35 +4245,35 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 341,
+          "line": 342,
           "methods": [
             {
               "class": "production",
-              "line": 343,
+              "line": 344,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "test-only",
-              "line": 348,
+              "line": 349,
               "name": "order",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 352,
+              "line": 353,
               "name": "contains",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 358,
+              "line": 359,
               "name": "step",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 374,
+              "line": 375,
               "name": "skip_subtree",
               "vis": "pub"
             }

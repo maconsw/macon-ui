@@ -498,12 +498,12 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Máy trạng thái bàn phím của lớp UI: phím đang giữ đi đâu, `TextInput` kế tiếp thuộc lần nhấn nào, và yêu cầu focus đang chờ.
 - Tệp: `src/keyboard.rs`
 - API (mục `pub` cấp tệp gốc `src/keyboard.rs`):
-  - struct: `FocusIndex` L337, `Keyboard` L176, `PendingFocus` L153
+  - struct: `FocusIndex` L338, `Keyboard` L176, `PendingFocus` L153
   - enum: `KeyDest` L95
 - Phương thức (`impl Type`):
   - `PendingFocus` (`src/keyboard.rs:157`): `request` L159, `cancel` L164, `take` L169
   - `Keyboard` (`src/keyboard.rs:185`): `pressed` L201, `route_of` L228, `repeated` L235, `released` L251, `has_text` L267, `take_text` L273, `expire_text` L278, `frame_committed` L288, `window_focus_lost` L305
-  - `FocusIndex` (`src/keyboard.rs:341`): `new` L343, `order` L348 (test-only), `contains` L352, `step` L358, `skip_subtree` L374
+  - `FocusIndex` (`src/keyboard.rs:342`): `new` L344, `order` L349 (test-only), `contains` L353, `step` L359, `skip_subtree` L375
 - Phụ thuộc: `id`
 - Được dùng bởi: `dispatch`, `runtime`
 - Test đơn vị trong module (`#[test]`): 16
