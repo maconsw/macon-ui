@@ -149,9 +149,10 @@ fn legacy_paint_into<Msg>(
                     text_area::paint(painter, &ctx, spec, frame);
                     None
                 }
-                ElementKind::List | ElementKind::VirtualList(_) | ElementKind::SplitPane(_) => {
-                    panel::paint_surface(painter, &ctx, 0.0)
-                }
+                ElementKind::List
+                | ElementKind::VirtualList(_)
+                | ElementKind::SplitPane(_)
+                | ElementKind::Dock(_) => panel::paint_surface(painter, &ctx, 0.0),
                 ElementKind::Splitter(axis) => {
                     split::paint_splitter(painter, &ctx, *axis);
                     None

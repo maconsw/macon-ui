@@ -25,6 +25,10 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - Textures from the UI: `UiCx::{create_image, create_texture, update_texture, destroy_texture, texture_info, max_texture_dimension}`. The application owns the texture; the UI never destroys it. The GPU result arrives in `Ui::on_platform_event` as `PlatformEvent::TextureStatus`. After `update_texture`, call `request_redraw` to see the new content.
 - `UiHost` has the same five texture methods with defaults that return `Error::Device` (or `None`): existing hosts still compile.
 - The example `image`: `cargo run -p macon-ui --example image`. Not checked on a real window.
+- **`Dock`** (`widgets::dock`, experimental): nested splits whose cells are groups of tabs. Build it with `Element::dock(Dock::new(&tree, tab, content, on_action))`. The application keeps a `DockTree` and passes each `DockAction` it receives to `DockTree::apply`, or ignores it to refuse. Splitting a group or moving a panel keeps the widget state of every panel that stays visible. `DockTree::to_spec` and `from_spec` convert the layout to and from plain data for saving.
+  - Tabs cannot be dragged yet: move a panel by applying `DockAction::Move`.
+  - A splitter sends one `DockAction::Resize` when it is released, and one for every key press. `dock_tabs_key` and `dock_panel_key` give the keys for `UiCx::focus`.
+- The example `dock`: `cargo run -p macon-ui --example dock`.
 
 ### Changed
 

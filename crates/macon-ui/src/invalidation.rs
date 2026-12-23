@@ -85,6 +85,9 @@
 //! | `SplitPane`: trục, cỡ hay `min` của ô | `LAYOUT` (chính node không vẽ khác; các ô và vạch dời chỗ nhận `PAINT` theo quy tắc 3) |
 //! | `SplitPane`: `on_resize` (closure khác), `live` | không bit nào (chỉ dispatch đọc) |
 //! | `split_pane`: thêm hay bớt ô | `STRUCTURE` trên node `split_pane` (danh sách con đổi), kèm `LAYOUT` |
+//! | `Dock`: cây (chia, tỉ lệ) hay cỡ nhỏ nhất của nhóm | `LAYOUT` (như `SplitPane`) |
+//! | `Dock`: `on_action` (closure khác) | không bit nào (chỉ dispatch đọc) |
+//! | `dock`: thêm, bớt nhóm hay chia, đổi bảng đang chọn | `STRUCTURE` trên node `dock` (danh sách con đổi) |
 //! | `Splitter`: trục | `PAINT` (hướng của đường giữa vạch) |
 //! | `Table` | không bit nào (không có dữ liệu); thêm, bớt cột là `STRUCTURE` trên `split_pane` của tiêu đề |
 //! | `Image.source`: cỡ pixel, `region`, `density` | `LAYOUT \| PAINT` |
@@ -214,6 +217,7 @@
 //! không dựng dữ kiện loại cho từng bên. Cặp có thay đổi trả thêm phần lối tắt đã so trước khi thấy khác.
 
 use crate::components::kinds::canvas::Canvas;
+use crate::components::kinds::dock::{DockCell, DockParts};
 use crate::components::kinds::image::{Image, ImageFit, ImageSource};
 use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
 use crate::components::kinds::modal::Placement;
@@ -225,6 +229,7 @@ use crate::components::kinds::text_input::TextInput;
 use crate::components::kinds::virtual_list::{RowHeight, VirtualList};
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
 use crate::engine::display_list::ImageSampling;
+use crate::engine::geometry::Size;
 use crate::engine::graphics::texture::{PixelRegion, TextureHandle};
 use crate::layout_types::LayoutProps;
 use crate::widget_state::WidgetState;
@@ -415,6 +420,8 @@ struct KindFacts<'a, Msg> {
     virtual_list: Option<(usize, RowHeight)>,
     /// Trục và các ô của `split_pane`; đổi ⇒ `LAYOUT`.
     split: Option<(SplitAxis, &'a [PaneFact])>,
+    /// Các ô và cỡ nhỏ nhất của `dock`; đổi ⇒ `LAYOUT`.
+    dock: Option<(&'a [DockCell], Size)>,
     /// Trục của một vạch; đổi ⇒ `PAINT`.
     splitter: Option<SplitAxis>,
     /// Ảnh: cỡ pixel, `region` và `density` (đổi ⇒ `LAYOUT | PAINT`); tay cầm texture, `fit`, `sampling`, `opacity` (đổi ⇒
@@ -436,6 +443,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             list_entry: None,
             virtual_list: None,
             split: None,
+            dock: None,
             splitter: None,
             area: None,
             image: None,
@@ -452,6 +460,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             list_entry: None,
             virtual_list: None,
             split: None,
+            dock: None,
             splitter: None,
             area: None,
             image: None,
@@ -468,6 +477,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             list_entry: None,
             virtual_list: None,
             split: None,
+            dock: None,
             splitter: None,
             area: None,
             image: None,
@@ -484,6 +494,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             list_entry: Some(entry),
             virtual_list: None,
             split: None,
+            dock: None,
             splitter: None,
             area: None,
             image: None,
@@ -506,6 +517,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             list_entry: None,
             virtual_list: None,
             split: None,
+            dock: None,
             splitter: None,
             area: None,
             image: None,
@@ -530,6 +542,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             list_entry: None,
             virtual_list: None,
             split: None,
+            dock: None,
             splitter: None,
             area: None,
             image: None,
@@ -560,6 +573,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 list_entry: None,
                 virtual_list: None,
                 split: None,
+                dock: None,
                 splitter: None,
                 area: None,
                 image: None,
@@ -591,6 +605,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 list_entry: None,
                 virtual_list: None,
                 split: None,
+                dock: None,
                 splitter: None,
                 area: None,
                 image: None,
@@ -624,6 +639,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 list_entry: None,
                 virtual_list: None,
                 split: None,
+                dock: None,
                 splitter: None,
                 area: Some(AreaFacts {
                     shown,
@@ -654,6 +670,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 list_entry: None,
                 virtual_list: None,
                 split: Some((*axis, panes)),
+                dock: None,
                 splitter: None,
                 area: None,
                 image: None,
@@ -671,10 +688,36 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             list_entry: None,
             virtual_list: None,
             split: None,
+            dock: None,
             splitter: Some(*axis),
             area: None,
             image: None,
         },
+        ElementKind::Dock(parts) => {
+            // Destructure đủ: thêm trường vào `DockParts` thì phải quyết nó vào ô nào. `on_action` chỉ dispatch đọc.
+            let DockParts {
+                cells,
+                min_group,
+                on_action: _,
+            } = parts;
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: Some((cells, *min_group)),
+                splitter: None,
+                area: None,
+                image: None,
+            }
+        }
         ElementKind::VirtualList(list) => {
             // Destructure đủ: thêm trường vào `VirtualList` thì phải quyết nó vào ô nào. Bốn closure và chỉ số chỉ ảnh hưởng qua
             // các hàng được dựng (con của danh sách, tự phân loại) và mục hoạt động (`WidgetState::active_item`).
@@ -699,6 +742,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 list_entry: None,
                 virtual_list: Some((*total, *row_height)),
                 split: None,
+                dock: None,
                 splitter: None,
                 area: None,
                 image: None,
@@ -733,6 +777,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 list_entry: None,
                 virtual_list: None,
                 split: None,
+                dock: None,
                 splitter: None,
                 area: None,
                 image: Some(ImageFacts {
@@ -799,6 +844,9 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
         bits |= LAYOUT_PAINT;
     }
     if old.split != new.split {
+        bits |= Invalidation::LAYOUT;
+    }
+    if old.dock != new.dock {
         bits |= Invalidation::LAYOUT;
     }
     if old.splitter != new.splitter {
@@ -1478,6 +1526,7 @@ mod tests {
             Element::new(ElementKind::Splitter(SplitAxis::Row)),
             image(|i| i),
             Element::new(ElementKind::Table),
+            dock(0.5, 120.0),
         ]
     }
 
@@ -1727,6 +1776,18 @@ mod tests {
                 ]
             }
             ElementKind::Splitter(_) => &["kind.splitter.axis"],
+            ElementKind::Dock(parts) => {
+                let DockParts {
+                    cells: _,
+                    min_group: _,
+                    on_action: _,
+                } = parts;
+                &[
+                    "kind.dock.cells",
+                    "kind.dock.min_group",
+                    "kind.dock.on_action",
+                ]
+            }
         }
     }
 
@@ -2810,6 +2871,37 @@ mod tests {
         ]
     }
 
+    /// Hai nhóm cạnh nhau, ô đầu chiếm `ratio`, nhóm rộng ít nhất `min`.
+    fn dock(ratio: f32, min: f32) -> El {
+        use crate::widgets::dock::{Dock, DockAxis, DockSpec, DockTab, DockTree};
+        let group = |key: &str| {
+            Box::new(DockSpec::Tabs {
+                panels: vec![key.into()],
+                active: 0,
+            })
+        };
+        let spec = DockSpec::Split {
+            axis: DockAxis::Horizontal,
+            ratio,
+            first: group("a"),
+            second: group("b"),
+        };
+        let tree = DockTree::from_spec(spec).expect("bố cục");
+        let tab = |_: &crate::id::Key| DockTab::new("x");
+        let dock = Dock::new(&tree, tab, |_| Element::label("x"), |_| Msg::A);
+        Element::dock(dock.min_group(Size::new(min, 100.0)))
+    }
+
+    fn dock_rows() -> Vec<Row> {
+        let base = || dock(0.5, 120.0);
+        vec![
+            row("kind.dock.cells", base(), dock(0.6, 120.0), LAYOUT),
+            row("kind.dock.min_group", base(), dock(0.5, 130.0), LAYOUT),
+            // `base()` tạo closure mới mỗi lần gọi.
+            row("kind.dock.on_action", base(), base(), NONE),
+        ]
+    }
+
     fn virtual_list_rows() -> Vec<Row> {
         let base = || virtual_list(|l| l);
         vec![
@@ -2980,6 +3072,7 @@ mod tests {
         rows.extend(virtual_list_rows());
         rows.extend(split_rows());
         rows.extend(image_rows());
+        rows.extend(dock_rows());
         rows.extend(style_rows());
         rows.extend(layout_rows());
         rows.extend(interaction_rows());
@@ -3096,7 +3189,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 19, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 20, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };

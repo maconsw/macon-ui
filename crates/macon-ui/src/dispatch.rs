@@ -323,6 +323,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::components::kinds::dock::DockParts;
 use crate::components::kinds::split::{SplitAxis, SplitSpec};
 use crate::components::kinds::virtual_list::VirtualList;
 use crate::components::{Element, ElementKind, KeyCapture, TextRole};
@@ -337,6 +338,7 @@ use crate::host::UiHost;
 use crate::id::{Key as WidgetKey, Segment, WidgetId};
 use crate::keyboard::{FocusIndex, KeyDest, Keyboard};
 use crate::layout_types::intersect;
+use crate::layouts::dock::DockFrame;
 use crate::layouts::split::SplitFrame;
 use crate::layouts::{LayoutTree, ScrollInfo};
 use crate::runtime::{OverlayEntry, UiRuntime, resolve_elements};
@@ -410,6 +412,8 @@ pub(crate) enum Behavior<Msg> {
     SplitPane(Box<SplitSpec<Msg>>),
     /// Vạch giữa hai ô: kéo để đổi cỡ ([`split`]).
     Splitter(SplitAxis),
+    /// Vùng chứa của một `dock`: như `SplitPane`, vạch đọc tỉ lệ và thông điệp ở đây ([`split`]).
+    Dock(Box<DockParts<Msg>>),
 }
 
 /// Không có nhánh `_`: thêm biến thể mới ở `ElementKind` phải thêm nhánh ở đây (quy tắc điểm nối). `role`: vai trò chữ
@@ -441,6 +445,7 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, role: TextRole) -> Behavior<
         | ElementKind::Image(_) => Behavior::Inert,
         ElementKind::SplitPane(spec) => Behavior::SplitPane(Box::new(spec.clone())),
         ElementKind::Splitter(axis) => Behavior::Splitter(*axis),
+        ElementKind::Dock(parts) => Behavior::Dock(Box::new(parts.clone())),
         ElementKind::Canvas { canvas } => Behavior::Canvas(canvas.clone()),
         ElementKind::TextInput(spec) => Behavior::TextInput {
             spec: Box::new(spec.clone()),
@@ -492,6 +497,8 @@ pub(crate) struct InputNode<Msg> {
     scroll: Option<ScrollInfo>,
     /// Phép chia đã áp của `split_pane` (từ layout của cùng khung); `None` với widget khác.
     split: Option<Arc<SplitFrame>>,
+    /// Phép chia đã áp của một vạch trong `dock` (từ layout của cùng khung); `None` với widget khác.
+    dock: Option<DockFrame>,
 }
 
 /// **Định nghĩa duy nhất của vùng hit-test** của một widget (review overlay-r6, overlay-r8): `rect` giao `clip` của chỉ
@@ -632,34 +639,32 @@ impl<Msg: Clone> InputIndex<Msg> {
                 })
             });
             voids.push(void);
-            let (rect, clip, empty, scroll, divided, painted) =
-                layout
-                    .get(&id)
-                    .map_or((Rect::default(), None, false, None, None, false), |node| {
-                        // Vùng nhìn của MỌI widget bị cắt theo viewport (rect của gốc): widget nằm hoàn toàn ngoài
-                        // cửa sổ có vùng rỗng, trong modal hay không (mục "Widget có vùng rỗng" ở `//!`); hậu duệ của
-                        // modal không có vùng với tới được bị cắt hết (`voids`).
-                        let clip = match (viewport, void) {
-                            (_, Some(cut)) => Some(cut),
-                            (Some(view), None) => {
-                                Some(node.clip.map_or(view, |c| intersect(c, view)))
-                            }
-                            (None, None) => node.clip,
-                        };
-                        // Định nghĩa duy nhất (`hit_rect`), trên đúng `rect` và `clip` mà nút này sẽ lưu.
-                        let visible = hit_rect(node.rect, clip).size;
-                        // `!(rộng > 0 && cao > 0)` chứ không phải `rộng <= 0 || cao <= 0`: NaN cũng là rỗng.
-                        // `rect` kích thước 0 mà không bị cắt cũng là vùng rỗng.
-                        let empty = !(visible.width > 0.0 && visible.height > 0.0);
-                        (
-                            node.rect,
-                            clip,
-                            empty,
-                            node.scroll,
-                            node.split.clone(),
-                            crate::painter::visible(node),
-                        )
-                    });
+            let (rect, clip, empty, scroll, (divided, dock), painted) = layout.get(&id).map_or(
+                (Rect::default(), None, false, None, (None, None), false),
+                |node| {
+                    // Vùng nhìn của MỌI widget bị cắt theo viewport (rect của gốc): widget nằm hoàn toàn ngoài
+                    // cửa sổ có vùng rỗng, trong modal hay không (mục "Widget có vùng rỗng" ở `//!`); hậu duệ của
+                    // modal không có vùng với tới được bị cắt hết (`voids`).
+                    let clip = match (viewport, void) {
+                        (_, Some(cut)) => Some(cut),
+                        (Some(view), None) => Some(node.clip.map_or(view, |c| intersect(c, view))),
+                        (None, None) => node.clip,
+                    };
+                    // Định nghĩa duy nhất (`hit_rect`), trên đúng `rect` và `clip` mà nút này sẽ lưu.
+                    let visible = hit_rect(node.rect, clip).size;
+                    // `!(rộng > 0 && cao > 0)` chứ không phải `rộng <= 0 || cao <= 0`: NaN cũng là rỗng.
+                    // `rect` kích thước 0 mà không bị cắt cũng là vùng rỗng.
+                    let empty = !(visible.width > 0.0 && visible.height > 0.0);
+                    (
+                        node.rect,
+                        clip,
+                        empty,
+                        node.scroll,
+                        (node.split.clone(), node.dock),
+                        crate::painter::visible(node),
+                    )
+                },
+            );
             let behavior = behavior_of(element.kind(), element.style_props().text);
             if painted && matches!(behavior, Behavior::ListEntry(_)) {
                 list_rows.push(i);
@@ -684,7 +689,8 @@ impl<Msg: Clone> InputIndex<Msg> {
                 | Behavior::Scroll
                 | Behavior::Modal { .. }
                 | Behavior::List(_)
-                | Behavior::SplitPane(_) => false,
+                | Behavior::SplitPane(_)
+                | Behavior::Dock(_) => false,
             };
             let interactive = clickable || focusable;
             // Mặc định của loại widget: nút và thanh tab là bàn tay; canvas theo `Canvas::cursor`, giữ thêm phím của
@@ -707,7 +713,8 @@ impl<Msg: Clone> InputIndex<Msg> {
                 | Behavior::Scroll
                 | Behavior::Modal { .. }
                 | Behavior::List(_)
-                | Behavior::SplitPane(_) => (CursorIcon::Default, KeyCapture::NONE, false),
+                | Behavior::SplitPane(_)
+                | Behavior::Dock(_) => (CursorIcon::Default, KeyCapture::NONE, false),
             };
             nodes.push(InputNode {
                 generation: runtime.generation(&id).unwrap_or(0),
@@ -729,6 +736,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 empty,
                 scroll,
                 split: divided,
+                dock,
             });
         }
         let len = nodes.len();
@@ -813,6 +821,7 @@ impl<Msg> InputIndex<Msg> {
             Behavior::Splitter(_) => None,
             Behavior::Inert
             | Behavior::SplitPane(_)
+            | Behavior::Dock(_)
             | Behavior::Button { .. }
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
@@ -888,7 +897,7 @@ impl<Msg> InputIndex<Msg> {
         self.node(id).map(InputNode::effective_hit_rect)
     }
 
-    /// Trục của vạch `id`; `None` nếu `id` không phải vạch của `split_pane`.
+    /// Trục của vạch `id`; `None` nếu `id` không phải vạch của `split_pane` hay `dock`.
     pub fn splitter_axis(&self, id: &WidgetId) -> Option<SplitAxis> {
         self.node(id)
             .and_then(|node| split::axis_of(&node.behavior))
@@ -1768,6 +1777,7 @@ fn press<Msg: Clone>(
         | Behavior::Canvas(_)
         | Behavior::Scroll
         | Behavior::SplitPane(_)
+        | Behavior::Dock(_)
         | Behavior::Splitter(_)
         | Behavior::TextInput { .. }
         | Behavior::TextArea { .. }
@@ -1902,6 +1912,7 @@ fn release<Msg: Clone>(
             | Behavior::Canvas(_)
             | Behavior::Scroll
             | Behavior::SplitPane(_)
+            | Behavior::Dock(_)
             | Behavior::Splitter(_)
             | Behavior::TextInput { .. }
             | Behavior::TextArea { .. }
@@ -1970,6 +1981,7 @@ pub(crate) fn commit_hover<Msg>(
             | Behavior::Canvas(_)
             | Behavior::Scroll
             | Behavior::SplitPane(_)
+            | Behavior::Dock(_)
             | Behavior::Splitter(_)
             | Behavior::TextInput { .. }
             | Behavior::TextArea { .. }
@@ -2148,6 +2160,7 @@ fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
         | Behavior::ListEntry(_)
         | Behavior::Scroll
         | Behavior::SplitPane(_)
+        | Behavior::Dock(_)
         | Behavior::Splitter(_)
         | Behavior::TextInput { .. }
         | Behavior::TextArea { .. } => Vec::new(),
@@ -2486,6 +2499,7 @@ pub(crate) fn scroll<Msg: Clone>(
                 // Ô nhập không cuộn theo con lăn (chữ cuộn ngang theo con trỏ): đường leo đi tiếp lên `ScrollView`.
                 Behavior::Inert
                 | Behavior::SplitPane(_)
+                | Behavior::Dock(_)
                 | Behavior::Splitter(_)
                 | Behavior::Button { .. }
                 | Behavior::Modal { .. }
@@ -2721,6 +2735,7 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
         | Behavior::Canvas(_)
         | Behavior::ListEntry(_)
         | Behavior::SplitPane(_)
+        | Behavior::Dock(_)
         | Behavior::TextInput { .. }
         | Behavior::TextArea { .. } => false,
     }
@@ -2736,6 +2751,7 @@ fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
         // Ô nhập: như canvas, "chuyển tiếp" tới chính nó rồi được giao qua cổng.
         Behavior::Inert
         | Behavior::SplitPane(_)
+        | Behavior::Dock(_)
         | Behavior::Canvas(_)
         | Behavior::TextInput { .. }
         | Behavior::TextArea { .. } => true,
@@ -2779,6 +2795,7 @@ fn key_action<Msg: Clone>(
         | Behavior::Inert
         | Behavior::ListEntry(_)
         | Behavior::SplitPane(_)
+        | Behavior::Dock(_)
         | Behavior::Canvas(_)
         | Behavior::TextInput { .. }
         | Behavior::TextArea { .. } => activation_messages(node),
@@ -2951,6 +2968,7 @@ fn route_key_repeat<Msg: Clone>(
                     Behavior::Scroll
                     | Behavior::Inert
                     | Behavior::SplitPane(_)
+                    | Behavior::Dock(_)
                     | Behavior::Splitter(_)
                     | Behavior::Button { .. }
                     | Behavior::Modal { .. }
@@ -3040,6 +3058,7 @@ fn ready_for_keys<Msg>(runtime: &UiRuntime, node: &InputNode<Msg>) -> bool {
         | Behavior::Modal { .. }
         | Behavior::Scroll
         | Behavior::SplitPane(_)
+        | Behavior::Dock(_)
         | Behavior::Splitter(_)
         | Behavior::List(_)
         | Behavior::ListEntry(_)
@@ -3066,6 +3085,7 @@ fn canvas_of<'a, Msg>(
         | Behavior::Modal { .. }
         | Behavior::Scroll
         | Behavior::SplitPane(_)
+        | Behavior::Dock(_)
         | Behavior::Splitter(_)
         | Behavior::List(_)
         | Behavior::ListEntry(_)
@@ -3487,6 +3507,7 @@ pub(crate) fn text_input_of<'a, Msg>(
         | Behavior::Canvas(_)
         | Behavior::Scroll
         | Behavior::SplitPane(_)
+        | Behavior::Dock(_)
         | Behavior::Splitter(_)
         | Behavior::TabBar(_)
         | Behavior::List(_)
@@ -3508,6 +3529,7 @@ pub(crate) fn text_area_of<'a, Msg>(
         | Behavior::Canvas(_)
         | Behavior::Scroll
         | Behavior::SplitPane(_)
+        | Behavior::Dock(_)
         | Behavior::Splitter(_)
         | Behavior::TabBar(_)
         | Behavior::List(_)
@@ -3642,6 +3664,7 @@ pub(crate) fn sync_text_values<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRun
             | Behavior::Canvas(_)
             | Behavior::Scroll
             | Behavior::SplitPane(_)
+            | Behavior::Dock(_)
             | Behavior::Splitter(_)
             | Behavior::TabBar(_)
             | Behavior::List(_)
@@ -3758,6 +3781,7 @@ mod tests {
             empty: false,
             scroll: None,
             split: None,
+            dock: None,
         }
     }
 
