@@ -76,8 +76,9 @@ người dùng**; app nào chỉ xử lý một phần các lệnh thì kiểm l
 1. Lần kéo nối tiếp lần nhấn sẵn có của thanh tab (`TabPresses`), nên mọi lý do huỷ lần nhấn cũng huỷ lần kéo. Dưới 6 dp vẫn là cú nhấp.
 2. Vùng thả và thứ tự ưu tiên ở bảng đầu `dispatch/dock.rs`. Mép ngoài phía trên chỉ dày 6 dp vì thanh tab nằm ở đó.
 3. Hình xem trước là `WidgetState::drop_preview` của node `dock`: chỉ bit `PAINT`, vẽ sau mọi hậu duệ của dock, không gọi `view`.
-4. Esc khi đang kéo được xét **trước** `Ui::on_key`, ngoại lệ duy nhất của quy tắc "app thấy phím trước".
-5. Bàn phím: Ctrl+Shift+←/→ và Alt+Shift+mũi tên trên thanh tab đang focus. Đề nghị của tôi, chờ duyệt; app chặn được ở `on_key`.
+4. Esc khi đang kéo được xét **trước** `Ui::on_key`, ngoại lệ duy nhất của quy tắc "app thấy phím trước". Các lần lặp của phím đó cũng bị
+   nuốt tới khi nhả (`Keyboard::mute`).
+5. Bàn phím: Ctrl+Shift+←/→ và Alt+Shift+mũi tên trên thanh tab đang focus. Đã duyệt theo ủy quyền ngày 2026-12-24; app chặn được ở `on_key`.
 
 Giới hạn: kéo tới mép thanh tab đang tràn không tự cuộn (con lăn thì được); app dựng lại giữa lần kéo thì hình cũ đứng tới lần rê kế tiếp;
 không có phím cho `Edge`; app từ chối `Move` do phím sang nhóm khác thì focus vẫn đã sang đó; thả bảng cuối của nhóm đang focus thì
