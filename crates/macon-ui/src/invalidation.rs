@@ -87,6 +87,9 @@
 //! | `split_pane`: thêm hay bớt ô | `STRUCTURE` trên node `split_pane` (danh sách con đổi), kèm `LAYOUT` |
 //! | `Splitter`: trục | `PAINT` (hướng của đường giữa vạch) |
 //! | `Table` | không bit nào (không có dữ liệu); thêm, bớt cột là `STRUCTURE` trên `split_pane` của tiêu đề |
+//! | `Image.source`: cỡ pixel, `region`, `density` | `LAYOUT \| PAINT` |
+//! | `Image`: tay cầm texture, `fit`, `sampling`, `opacity` | `PAINT` |
+//! | `Image.label`; nội dung texture đổi mà tay cầm giữ nguyên | không bit nào (nhãn không vẽ; app tự xin khung sau `update_texture`) |
 //! | `WidgetState.split_sizes` | `LAYOUT` (cỡ tạm của các ô khi đang kéo) |
 //! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (dời vị trí con **và** là đầu vào vẽ của chính node: dải tab của `TabBar` cuộn ngang theo nó, không đổi `rect` của node nên quy tắc 3 không bắt được) |
 //! | theme | `LAYOUT \| PAINT` toàn cây |
@@ -221,7 +224,8 @@ use crate::components::kinds::text_area::TextArea;
 use crate::components::kinds::text_input::TextInput;
 use crate::components::kinds::virtual_list::{RowHeight, VirtualList};
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
-use crate::engine::graphics::texture::TextureHandle;
+use crate::engine::display_list::ImageSampling;
+use crate::engine::graphics::texture::{PixelRegion, TextureHandle};
 use crate::layout_types::LayoutProps;
 use crate::widget_state::WidgetState;
 use core::fmt;
@@ -413,7 +417,8 @@ struct KindFacts<'a, Msg> {
     split: Option<(SplitAxis, &'a [PaneFact])>,
     /// Trục của một vạch; đổi ⇒ `PAINT`.
     splitter: Option<SplitAxis>,
-    /// Ảnh: cỡ pixel và `density` (đổi ⇒ `LAYOUT | PAINT`); tay cầm texture, `fit`, `opacity` (đổi ⇒ `PAINT`).
+    /// Ảnh: cỡ pixel, `region` và `density` (đổi ⇒ `LAYOUT | PAINT`); tay cầm texture, `fit`, `sampling`, `opacity` (đổi ⇒
+    /// `PAINT`).
     image: Option<ImageFacts>,
 }
 
@@ -705,6 +710,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             let Image {
                 source,
                 fit,
+                sampling,
                 opacity,
                 label: _,
             } = image;
@@ -712,6 +718,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 texture,
                 width,
                 height,
+                region,
                 density,
             } = source;
             KindFacts {
@@ -731,8 +738,10 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 image: Some(ImageFacts {
                     texture: *texture,
                     size: (*width, *height),
+                    region: *region,
                     density: *density,
                     fit: *fit,
+                    sampling: *sampling,
                     opacity: *opacity,
                 }),
             }
@@ -744,8 +753,10 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
 struct ImageFacts {
     texture: Option<TextureHandle>,
     size: (u32, u32),
+    region: Option<PixelRegion>,
     density: f32,
     fit: ImageFit,
+    sampling: ImageSampling,
     opacity: f32,
 }
 
@@ -802,10 +813,14 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
         }
     }
     if let (Some(old), Some(new)) = (&old.image, &new.image) {
-        if old.size != new.size || old.density != new.density {
+        if old.size != new.size || old.region != new.region || old.density != new.density {
             bits |= LAYOUT_PAINT;
         }
-        if old.texture != new.texture || old.fit != new.fit || old.opacity != new.opacity {
+        if old.texture != new.texture
+            || old.fit != new.fit
+            || old.sampling != new.sampling
+            || old.opacity != new.opacity
+        {
             bits |= Invalidation::PAINT;
         }
     }
@@ -1665,10 +1680,17 @@ mod tests {
                 let Image {
                     source: _,
                     fit: _,
+                    sampling: _,
                     opacity: _,
                     label: _,
                 } = image;
-                &["image.source", "image.fit", "image.opacity", "image.label"]
+                &[
+                    "image.source",
+                    "image.fit",
+                    "image.sampling",
+                    "image.opacity",
+                    "image.label",
+                ]
             }
             ElementKind::VirtualList(list) => {
                 let VirtualList {
@@ -2880,16 +2902,40 @@ mod tests {
         assert_eq!(classify(&open.children()[0], &shut.children()[0]), PAINT);
     }
 
-    // Tay cầm texture không dựng được ngoài engine: đổi tay cầm được kiểm bằng test GPU ở U-IMAGE 1b.
+    // Tay cầm texture không dựng được ngoài engine: đổi tay cầm ở `offscreen_changing_the_texture_handle_is_paint`.
     fn image_rows() -> Vec<Row> {
         let sized = |w, h| image_of(ImageSource::placeholder(w, h), |i| i);
         let dense = |d| image_of(ImageSource::placeholder(40, 20).density(d), |i| i);
         let base = || image(|i| i);
+        let corner = |x| PixelRegion {
+            x,
+            y: 0,
+            width: 8,
+            height: 8,
+        };
         vec![
             row("image.source", base(), sized(41, 20), LAYOUT | PAINT),
             row("image.source", base(), sized(40, 21), LAYOUT | PAINT),
             row("image.source", base(), dense(2.0), LAYOUT | PAINT),
+            row(
+                "image.source",
+                base(),
+                image_of(ImageSource::placeholder(40, 20).region(corner(0)), |i| i),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "image.source",
+                image_of(ImageSource::placeholder(40, 20).region(corner(0)), |i| i),
+                image_of(ImageSource::placeholder(40, 20).region(corner(8)), |i| i),
+                LAYOUT | PAINT,
+            ),
             row("image.source", base(), base(), NONE),
+            row(
+                "image.sampling",
+                base(),
+                image(|i| i.sampling(ImageSampling::Nearest)),
+                PAINT,
+            ),
             row(
                 "image.fit",
                 base(),
@@ -2899,6 +2945,31 @@ mod tests {
             row("image.opacity", base(), image(|i| i.opacity(0.5)), PAINT),
             row("image.label", base(), image(|i| i.label("ảnh")), NONE),
         ]
+    }
+
+    /// Đổi tay cầm texture chỉ cho `PAINT`; cùng tay cầm thì không bit nào.
+    #[test]
+    fn offscreen_changing_the_texture_handle_is_paint() {
+        use crate::engine::graphics::image::DecodedImage;
+        use crate::engine::offscreen::{OffscreenConfig, OffscreenRenderer};
+        let config = OffscreenConfig::new().with_prefer_software(true);
+        let mut renderer = match OffscreenRenderer::new(config) {
+            Ok(renderer) => renderer,
+            Err(crate::engine::Error::NoAdapter(why))
+                if std::env::var_os("MACON_REQUIRE_GPU").is_none() =>
+            {
+                eprintln!("SKIPPED: không có adapter GPU ({why})");
+                return;
+            }
+            Err(e) => panic!("{e}"),
+        };
+        let pixels = DecodedImage::from_rgba8(1, 1, vec![255; 4]).expect("pixels");
+        let mut create = || renderer.create_texture(&pixels).expect("texture");
+        let (first, second) = (create(), create());
+        let of = |texture| image_of(ImageSource::new(texture, 40, 20), |i| i);
+        assert_eq!(classify(&of(first), &of(second)), PAINT);
+        assert_eq!(classify(&of(first), &of(first)), NONE);
+        assert_eq!(classify(&image(|i| i), &of(first)), PAINT);
     }
 
     fn all_rows() -> Vec<Row> {
@@ -3025,7 +3096,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 18, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 19, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };

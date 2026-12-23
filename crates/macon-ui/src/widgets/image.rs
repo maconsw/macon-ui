@@ -1,8 +1,18 @@
-//! Phần tử ảnh (U-IMAGE): kiểu mô tả ở `components/kinds/image.rs`, và phép đặt ảnh vào vùng nội dung theo lưới pixel.
+//! Phần tử ảnh (U-IMAGE): đặt một texture của ứng dụng vào vùng nội dung theo lưới pixel và vẽ nó trên nền `surface`.
+//!
+//! Kiểu mô tả ở `components/kinds/image.rs`. Ứng dụng tạo texture bằng [`UiCx::create_texture`](crate::app::UiCx::create_texture)
+//! hoặc [`UiCx::create_image`](crate::app::UiCx::create_image), giữ và tự huỷ nó. Chỗ giữ sẵn
+//! ([`ImageSource::placeholder`]), texture đã huỷ hay hỏng (`TextureStatus::Failed`) chỉ thấy nền `surface`; khung không
+//! lỗi và phần tử giữ nguyên chỗ. Ví dụ đầy đủ (đang tải, lỗi, cập nhật, huỷ): `examples/image.rs`.
 
 pub use crate::components::kinds::image::{Image, ImageFit, ImageSource};
 
+use crate::components::SurfaceRole;
+use crate::engine::display_list::ImagePrimitive;
 use crate::engine::geometry::{Point, Rect, Size};
+use crate::layout_types::intersect;
+use crate::painter::{NodeCtx, Painter};
+use crate::widgets::panel;
 
 /// Phần hụt (pixel) của cỡ phát ra. Engine lấy cỡ đích bằng `ceil(dp × scale)`, nên cỡ đúng `n / scale` có thể thành
 /// `n + 1` pixel vì sai số `f32`, làm nhoè cả ảnh 1:1.
@@ -15,19 +25,82 @@ pub(crate) struct Placed {
     pub(crate) clip: Rect,
 }
 
+/// Hình chữ nhật (dp) mà engine đổi thành đúng `w × h` pixel từ gốc pixel (`x`, `y`): xem [`PIXEL_SLACK`].
+fn pixel_rect([x, y, w, h]: [f64; 4], scale: f32) -> Rect {
+    Rect::new(
+        Point::new(x as f32 / scale, y as f32 / scale),
+        Size::new(
+            (w as f32 - PIXEL_SLACK) / scale,
+            (h as f32 - PIXEL_SLACK) / scale,
+        ),
+    )
+}
+
+/// Gốc và cỡ của `rect` theo pixel nguyên: từng cạnh làm tròn.
+fn to_pixels(rect: Rect, scale: f32) -> [f64; 4] {
+    let px = |v: f32| f64::from((v * scale).round());
+    let (left, top) = (px(rect.origin.x), px(rect.origin.y));
+    [
+        left,
+        top,
+        px(rect.origin.x + rect.size.width) - left,
+        px(rect.origin.y + rect.size.height) - top,
+    ]
+}
+
+/// Vẽ nền `surface` của phần tử rồi ảnh trong vùng nội dung. Trả vai trò nền đã vẽ, như [`panel::paint_surface`].
+pub(crate) fn paint(
+    painter: &mut Painter<'_>,
+    ctx: &NodeCtx<'_>,
+    image: &Image,
+) -> Option<SurfaceRole> {
+    let surface = panel::paint_surface(painter, ctx, 0.0);
+    let source = &image.source;
+    let placed = place(
+        ctx.node.content,
+        source.natural_size(),
+        image.fit,
+        painter.scale,
+    );
+    let (Some(texture), Some(placed)) = (source.texture, placed) else {
+        return surface;
+    };
+    let clip = ctx
+        .node
+        .clip
+        .map_or(placed.clip, |outer| intersect(outer, placed.clip));
+    let [cx, cy, cw, ch] = to_pixels(clip, painter.scale);
+    if !(cw >= 1.0 && ch >= 1.0) {
+        return surface;
+    }
+    let [x, y, w, h] = to_pixels(placed.dest, painter.scale);
+    // Ảnh nằm trọn thì giữ clip của nút (cùng nhóm với anh em). Bị cắt thì cắt đúng pixel: clip của tổ tiên có thể ra dư 1.
+    if x < cx || y < cy || x + w > cx + cw || y + h > cy + ch {
+        painter.set_clip(Some(pixel_rect([cx, cy, cw, ch], painter.scale)));
+    }
+    let mut primitive = ImagePrimitive::new(texture, placed.dest)
+        .with_sampling(image.sampling)
+        .with_opacity(image.opacity);
+    if ctx.style.disabled {
+        let faded = primitive.opacity * painter.theme.colors.state_layers.disabled;
+        primitive = primitive.with_opacity(faded);
+    }
+    if let Some(region) = source.region {
+        primitive = primitive.with_source(region);
+    }
+    painter.image(primitive);
+    surface
+}
+
 /// Đặt ảnh cỡ tự nhiên `natural` (dp) vào `content` (dp) theo `fit`, ở tỉ lệ `scale`. Tính bằng pixel nguyên: gốc làm
 /// tròn, ảnh căn giữa (`Cover`/`None` có thể lớn hơn `content`: người gọi cắt theo `clip`), mỗi cạnh ít nhất 1 pixel.
 /// `Contain` lấy trọn vùng khi vùng chỉ lệch tỉ lệ ảnh dưới 1 pixel.
 /// `None` khi không có gì để vẽ: `scale` không hợp lệ, hoặc ảnh hay vùng rỗng.
-#[cfg_attr(not(test), expect(dead_code, reason = "painter của U-IMAGE 1b dùng"))]
 pub(crate) fn place(content: Rect, natural: Size, fit: ImageFit, scale: f32) -> Option<Placed> {
     if !(scale.is_finite() && scale > 0.0) {
         return None;
     }
-    let px = |v: f32| f64::from((v * scale).round());
-    let (left, top) = (px(content.origin.x), px(content.origin.y));
-    let width = px(content.origin.x + content.size.width) - left;
-    let height = px(content.origin.y + content.size.height) - top;
+    let [left, top, width, height] = to_pixels(content, scale);
     let nat_w = f64::from(natural.width) * f64::from(scale);
     let nat_h = f64::from(natural.height) * f64::from(scale);
     let positive = |v: f64| v.is_finite() && v > 0.0;
@@ -51,20 +124,11 @@ pub(crate) fn place(content: Rect, natural: Size, fit: ImageFit, scale: f32) -> 
         ImageFit::None => (nat_w.round(), nat_h.round()),
     };
     let (w, h) = (w.max(1.0), h.max(1.0));
-    let rect = |x: f64, y: f64, w: f64, h: f64| {
-        Rect::new(
-            Point::new(x as f32 / scale, y as f32 / scale),
-            Size::new(
-                (w as f32 - PIXEL_SLACK) / scale,
-                (h as f32 - PIXEL_SLACK) / scale,
-            ),
-        )
-    };
     let x = left + ((width - w) / 2.0).floor();
     let y = top + ((height - h) / 2.0).floor();
     Some(Placed {
-        dest: rect(x, y, w, h),
-        clip: rect(left, top, width, height),
+        dest: pixel_rect([x, y, w, h], scale),
+        clip: pixel_rect([left, top, width, height], scale),
     })
 }
 
