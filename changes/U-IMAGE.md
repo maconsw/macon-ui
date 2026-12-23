@@ -35,7 +35,8 @@ Texture:
 
 Trạng thái tải và lỗi do app giữ: đang tải thì dùng `placeholder`; kết quả GPU tới `Ui::on_platform_event` bằng
 `PlatformEvent::TextureStatus`. Texture đã huỷ hay `Failed` chỉ thấy nền, khung vẫn `Ok`. UI không tự huỷ texture, không tự xin
-khung sau `update_texture`, và không tự phục hồi khi mất thiết bị GPU.
+khung sau `update_texture`, `destroy_texture` hay `Failed`, và không tự phục hồi khi mất thiết bị GPU. Sau `destroy_texture`,
+cửa sổ cần ít nhất hai khung nữa mới trả lại bộ nhớ (tài liệu engine).
 
 ## Khác kế hoạch
 

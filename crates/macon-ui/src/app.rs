@@ -128,6 +128,9 @@ impl UiCx<'_> {
     /// `PlatformEvent::TextureStatus`. Không tự xin khung. Để hiện nó, dựng
     /// [`ImageSource::new`](crate::widgets::image::ImageSource::new) từ tay cầm và cỡ của `image`.
     ///
+    /// `Failed` cũng không tự xin khung: nhận nó thì app đổi trạng thái (ví dụ về `ImageSource::placeholder` hay một
+    /// thông báo lỗi) **và** gọi [`UiCx::request_redraw`].
+    ///
     /// Lời gọi nhân alpha trên luồng UI: hãy giải mã ở luồng nền rồi gọi [`Proxy::wake`]. Lỗi trả nguyên của host:
     /// `InvalidSize` khi cạnh vượt [`UiCx::max_texture_dimension`], `Budget` khi thiếu ngân sách, `DeviceLost` khi mất
     /// thiết bị, `NoAdapter` khi máy không có adapter (headless), `Device` khi host không có bộ vẽ.
@@ -147,6 +150,10 @@ impl UiCx<'_> {
     }
 
     /// Experimental: Huỷ `texture`; tay cầm chết ngay. Phần tử ảnh còn dùng nó chỉ vẽ nền `surface`, khung không lỗi.
+    ///
+    /// Phần tử đang hiện chỉ đổi ở khung sau, và lời gọi này **không** tự xin khung. Theo tài liệu engine, byte của
+    /// texture chỉ được trả lại khi GPU xong và engine biết điều đó: ở cửa sổ cần ít nhất hai khung nữa sau lần huỷ
+    /// (cửa sổ đứng yên giữ byte tới khi có thêm khung hoặc tới khi một lần tạo thiếu chỗ).
     pub fn destroy_texture(&mut self, texture: TextureHandle) -> Result<(), Error> {
         self.host.destroy_texture(texture)
     }

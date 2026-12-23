@@ -113,7 +113,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1719`), `RetiredTimers` (`src/widget_state/canvas.rs:176`), `NoTimers` (`src/widget_state/canvas.rs:189`)
 - `RowHost` (`widgets`, `src/widgets/list.rs:580`, `pub(crate)`)
   - `fn`: `caret_stops` L582, `text_width` L584
-  - Cài đặt: `HostRows` (`src/app.rs:565`)
+  - Cài đặt: `HostRows` (`src/app.rs:572`)
 - `RowMeasure` (`widgets`, `src/widgets/list.rs:982`, `pub(crate)`)
   - `fn`: `with_stops` L984, `run_width` L993, `head_width` L997
   - Cài đặt: `Measuring` (`src/widgets/list.rs:1007`), `Reading` (`src/widgets/list.rs:1031`)
@@ -122,7 +122,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Vec` (`src/widgets/list.rs:346`), `VirtualRows` (`src/widgets/virtual_list.rs:375`)
 - `TextMeasure` (`host`, `src/host.rs:23`, `pub`)
   - `fn`: `measure` L25
-  - Cài đặt: `HostMeasure` (`src/app.rs:531`), `Context` (`src/host.rs:239`), `UiHost + '_` (`src/host.rs:247`), `TextSystem` (`src/host.rs:253`), `FixedAdvanceMeasure` (`src/layouts.rs:103`), `FakeHost` (`src/testing/host.rs:347`)
+  - Cài đặt: `HostMeasure` (`src/app.rs:538`), `Context` (`src/host.rs:239`), `UiHost + '_` (`src/host.rs:247`), `TextSystem` (`src/host.rs:253`), `FixedAdvanceMeasure` (`src/layouts.rs:103`), `FakeHost` (`src/testing/host.rs:347`)
 - `Ui` (`runtime`, `src/runtime.rs:319`, `pub`)
   - `fn`: `update` L324, `view` L327, `theme` L330, `on_message` L335, `on_key` L351, `on_platform_event` L370
   - Cài đặt: `App` (`src/app/clipboard_model.rs:106`) (test-only), `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:419`) (test-only), `Flaky` (`src/invalidation_model.rs:1865`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2341`) (test-only), `Field` (`src/invalidation_model.rs:2419`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2529`) (test-only), `Note` (`src/invalidation_model.rs:2659`) (test-only), `VirtualApp` (`src/invalidation_model.rs:3413`) (test-only), `TableApp` (`src/invalidation_model.rs:3688`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `App` (`src/split_model.rs:78`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:415`) (test-only)
@@ -140,24 +140,24 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/app/composition.rs`: Kết thúc phiên soạn của IME khi ô nhập đang soạn bị ngắt giữa chừng (đổi focus, nhấp chuột, ô bị gỡ; ui#66).
   - `src/app/timer_model.rs` (test-only) [2 test]: Mô hình ngẫu nhiên của hẹn giờ nội bộ (Codex u8b-r9 #1): đóng lớp lỗi "huỷ hẹn nội bộ không được xác nhận rồi `Timer` của nó lọt tới app" bằng **một** mô hình tham chiếu, thay vì từng ví dụ.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
-  - struct: `EventScope` L787, `UiApp` L868, `UiFrameStats` L384
-  - enum: `UiError` L309
-  - fn: `run` L2616
+  - struct: `EventScope` L794, `UiApp` L875, `UiFrameStats` L391
+  - enum: `UiError` L316
+  - fn: `run` L2623
   - `pub use`: `UiCx` L70, `UiHost` L69
 - Phương thức (`impl Type`):
-  - `UiCx` (`src/app.rs:76`): `request_redraw` L79, `request_redraw_after` L86, `set_timer_after` L92, `cancel_timer` L97, `invalidate` L102, `proxy` L107, `exit` L114, `window_command` L122, `create_texture` L134, `update_texture` L140, `destroy_texture` L150, `max_texture_dimension` L155, `scale_factor` L160, `viewport` L165, `focused` L173, `event_target` L183, `focus` L204, `focus_next` L226, `focus_prev` L231, `scroll_into_view` L255, `blur` L263, `set_ime_cursor_area` L272, `set_clipboard_text` L280, `request_clipboard_text` L295
-  - `UiApp` (`src/app.rs:978`): `new` L984, `with_draw` L1033, `with_focus_escape` L1042, `app` L1048, `app_mut` L1054, `into_app` L1092, `runtime` L1097, `layout` L1102, `click_count` L1108, `interactive_ids` L1116, `view_count` L1133, `frame_stats` L1139, `last_error` L1200, `settle_error` L1208, `handle` L1215, `post` L1774
+  - `UiCx` (`src/app.rs:76`): `request_redraw` L79, `request_redraw_after` L86, `set_timer_after` L92, `cancel_timer` L97, `invalidate` L102, `proxy` L107, `exit` L114, `window_command` L122, `create_texture` L137, `update_texture` L143, `destroy_texture` L157, `max_texture_dimension` L162, `scale_factor` L167, `viewport` L172, `focused` L180, `event_target` L190, `focus` L211, `focus_next` L233, `focus_prev` L238, `scroll_into_view` L262, `blur` L270, `set_ime_cursor_area` L279, `set_clipboard_text` L287, `request_clipboard_text` L302
+  - `UiApp` (`src/app.rs:985`): `new` L991, `with_draw` L1040, `with_focus_escape` L1049, `app` L1055, `app_mut` L1061, `into_app` L1099, `runtime` L1104, `layout` L1109, `click_count` L1115, `interactive_ids` L1123, `view_count` L1140, `frame_stats` L1146, `last_error` L1207, `settle_error` L1215, `handle` L1222, `post` L1781
 - `impl Trait for Type`:
-  - `fmt::Display for UiError` (`src/app.rs:327`): `fmt`
-  - `std::error::Error for UiError` (`src/app.rs:343`): `source`
-  - `From<ReconcileError> for UiError` (`src/app.rs:355`): `from`
-  - `From<LayoutError> for UiError` (`src/app.rs:361`): `from`
-  - `From<PaintError> for UiError` (`src/app.rs:367`): `from`
-  - `From<VirtualListError> for UiError` (`src/app.rs:373`): `from`
-  - `TextMeasure for HostMeasure` (`src/app.rs:531`): `measure`
-  - `list::RowHost for HostRows` (`src/app.rs:565`): `caret_stops`, `text_width`
-  - `fmt::Debug for UiApp` (`src/app.rs:964`): `fmt`
-  - `App for UiApp` (`src/app.rs:2500`): `event`
+  - `fmt::Display for UiError` (`src/app.rs:334`): `fmt`
+  - `std::error::Error for UiError` (`src/app.rs:350`): `source`
+  - `From<ReconcileError> for UiError` (`src/app.rs:362`): `from`
+  - `From<LayoutError> for UiError` (`src/app.rs:368`): `from`
+  - `From<PaintError> for UiError` (`src/app.rs:374`): `from`
+  - `From<VirtualListError> for UiError` (`src/app.rs:380`): `from`
+  - `TextMeasure for HostMeasure` (`src/app.rs:538`): `measure`
+  - `list::RowHost for HostRows` (`src/app.rs:572`): `caret_stops`, `text_width`
+  - `fmt::Debug for UiApp` (`src/app.rs:971`): `fmt`
+  - `App for UiApp` (`src/app.rs:2507`): `event`
 - Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
 - Test đơn vị trong module (`#[test]`): 14
