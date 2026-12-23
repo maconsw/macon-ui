@@ -998,7 +998,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 15
+            "tests": 16
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -2815,7 +2815,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 15
+            "tests": 16
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -4591,7 +4591,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 15
+            "tests": 16
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -5783,7 +5783,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 15
+            "tests": 16
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -7038,7 +7038,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 15
+            "tests": 16
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -8552,7 +8552,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 15
+            "tests": 16
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -10964,7 +10964,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 15
+            "tests": 16
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -12312,7 +12312,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 15
+            "tests": 16
           },
           {
             "file": "tests/split_input.rs",
@@ -12567,7 +12567,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "name",
-            "tests": 15
+            "tests": 16
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -13213,6 +13213,11 @@
             "file": "tests/ime_focus.rs",
             "match": "import",
             "tests": 12
+          },
+          {
+            "file": "tests/scroll_row.rs",
+            "match": "import",
+            "tests": 16
           }
         ],
         "unit": 11
@@ -13402,7 +13407,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 15
+            "tests": 16
           },
           {
             "file": "tests/split_input.rs",
@@ -13574,7 +13579,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 15
+            "tests": 16
           },
           {
             "file": "tests/split_input.rs",

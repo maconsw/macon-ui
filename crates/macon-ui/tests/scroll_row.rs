@@ -10,6 +10,7 @@ use macon_ui::layouts::{LayoutNode, Length, ScrollInfo};
 use macon_ui::runtime::{EventFlow, Ui};
 use macon_ui::testing::Harness;
 use macon_ui::widgets::list::ListItem;
+use macon_ui::widgets::text_area::TextArea;
 use macon_ui::widgets::text_input::TextInput;
 use macon_ui::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
 
@@ -411,4 +412,43 @@ fn typing_brings_a_field_scrolled_out_of_a_row_back() {
     assert_eq!(offset(&h, "scroll_row"), 300.0);
     h.type_text("a");
     assert_eq!(offset(&h, "scroll_row"), 0.0);
+}
+
+/// Ô nhiều dòng rộng hơn vùng nhìn, app giữ chữ đã gõ.
+struct Note(String);
+
+impl Ui for Note {
+    type Msg = String;
+
+    fn update(&mut self, text: String) {
+        self.0 = text;
+    }
+
+    fn view(&self) -> Element<String> {
+        let note = Element::text_area(TextArea::new(self.0.clone(), |text| text))
+            .width(Length::Fixed(300.0));
+        let rest = Element::label("").width(Length::Fixed(500.0));
+        Element::scroll_row(vec![note, rest]).fill()
+    }
+}
+
+/// Khoảng trắng cuối dòng treo ngoài bề rộng ngắt: con trỏ sau chúng được kẹp vào mép phải vùng nội dung của ô, `scroll_row`
+/// không cuộn theo chúng ra ngoài ô.
+#[test]
+fn spaces_hanging_past_the_line_edge_scroll_no_further_than_the_field() {
+    let mut h = Harness::new(Note(String::new()), WINDOW);
+    let right_of_text = |h: &Harness<Note>| {
+        let mut nodes = h.layout().nodes().iter();
+        let area = nodes.find(|n| n.tag == "text_area").expect("ô nhập");
+        area.content.origin.x + area.content.size.width
+    };
+    h.press("Tab");
+    h.type_text("a");
+    h.type_text(&" ".repeat(80));
+    assert!(h.app().0.ends_with(' '));
+    assert!(
+        (right_of_text(&h) - WINDOW.width).abs() <= 1.0,
+        "{}",
+        right_of_text(&h)
+    );
 }
