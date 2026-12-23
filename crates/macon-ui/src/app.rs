@@ -27,6 +27,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::components::Element;
+use crate::components::kinds::image::ImageSource;
 use crate::components::kinds::split::SplitAxis;
 use crate::dispatch::{
     self, CanvasInput, Env, InputIndex, InputState, PendingSizes, Routed, UiTimers,
@@ -35,6 +36,8 @@ use crate::engine::Error;
 use crate::engine::clipboard::ClipboardError;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Point, Rect, Size};
+use crate::engine::graphics::image::DecodedImage;
+use crate::engine::graphics::texture::{TextureHandle, TextureInfo};
 use crate::engine::input::ButtonState;
 use crate::engine::platform::{self, App, Context, PlatformEvent, WindowCommand, WindowConfig};
 use crate::engine::scheduler::{Proxy, TimerId};
@@ -119,6 +122,53 @@ impl UiCx<'_> {
     /// `Drag` chỉ có tác dụng khi nút trái đang giữ. Ví dụ đầy đủ: `examples/custom_header.rs`.
     pub fn window_command(&mut self, command: WindowCommand) {
         self.host.window_command(command);
+    }
+
+    /// Experimental: Tạo texture từ `image` và trả nguồn ảnh cùng cỡ cho [`Image`](crate::widgets::image::Image). Lỗi như
+    /// [`UiCx::create_texture`].
+    ///
+    /// [`ImageSource`] không cho lấy lại tay cầm: ảnh cần cập nhật hay huỷ sau này thì gọi [`UiCx::create_texture`], giữ tay
+    /// cầm rồi dựng [`ImageSource::new`].
+    pub fn create_image(&mut self, image: &DecodedImage) -> Result<ImageSource, Error> {
+        let texture = self.create_texture(image)?;
+        Ok(ImageSource::new(texture, image.width(), image.height()))
+    }
+
+    /// Experimental: Tạo texture từ `image`; app giữ tay cầm và tự huỷ bằng [`UiCx::destroy_texture`] (UI không bao giờ tự
+    /// huỷ). Có hiệu lực ngay và vẽ được ngay; kết quả GPU (`Ready`, `Failed`) tới [`Ui::on_platform_event`] bằng
+    /// `PlatformEvent::TextureStatus`. Không tự xin khung.
+    ///
+    /// Lời gọi nhân alpha trên luồng UI: hãy giải mã ở luồng nền rồi gọi [`Proxy::wake`]. Lỗi trả nguyên của host:
+    /// `InvalidSize` khi cạnh vượt [`UiCx::max_texture_dimension`], `Budget` khi thiếu ngân sách, `DeviceLost` khi mất
+    /// thiết bị, `NoAdapter` khi máy không có adapter (headless), `Device` khi host không có bộ vẽ.
+    pub fn create_texture(&mut self, image: &DecodedImage) -> Result<TextureHandle, Error> {
+        self.host.create_texture(image)
+    }
+
+    /// Experimental: Thay vùng cỡ `image` tại `origin` (pixel) của `texture`. **Không** tự xin khung: gọi
+    /// [`UiCx::request_redraw`] để thấy nội dung mới; `view` không cần đổi vì tay cầm giữ nguyên.
+    pub fn update_texture(
+        &mut self,
+        texture: TextureHandle,
+        origin: (u32, u32),
+        image: &DecodedImage,
+    ) -> Result<(), Error> {
+        self.host.update_texture(texture, origin, image)
+    }
+
+    /// Experimental: Huỷ `texture`; tay cầm chết ngay. Phần tử ảnh còn dùng nó chỉ vẽ nền `surface`, khung không lỗi.
+    pub fn destroy_texture(&mut self, texture: TextureHandle) -> Result<(), Error> {
+        self.host.destroy_texture(texture)
+    }
+
+    /// Experimental: Cỡ, byte và trạng thái của `texture`. Lỗi `InvalidHandle` khi nó đã bị huỷ, `DeviceLost` khi mất thiết bị.
+    pub fn texture_info(&self, texture: TextureHandle) -> Result<TextureInfo, Error> {
+        self.host.texture_info(texture)
+    }
+
+    /// Experimental: Cạnh lớn nhất (pixel) của một texture; `None` khi chưa có bộ vẽ.
+    pub fn max_texture_dimension(&self) -> Option<u32> {
+        self.host.max_texture_dimension()
     }
 
     /// Experimental: Hệ số tỉ lệ hiện tại (pixel vật lý trên dp); 1.0 cho tới khi có `Resized`.
