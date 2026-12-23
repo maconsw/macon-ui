@@ -68,7 +68,7 @@
 //!   Đầu vào vẽ của nó: `LayoutNode::scroll`, `rect`, `clip`, `WidgetState::pressed`, `StyleProps::disabled`.
 
 use crate::engine::display_list::RectPrimitive;
-use crate::engine::geometry::Rect;
+use crate::engine::geometry::{Point, Rect, Size};
 use crate::id::WidgetId;
 use crate::layout_types::intersect;
 use crate::layouts::{LayoutNode, LayoutTree, ScrollInfo, effective_offset};
@@ -341,10 +341,18 @@ pub(crate) fn reveal_caret(
     let Some(node) = layout.get(target) else {
         return false;
     };
+    // Chỉ cắt theo chiều dọc: cuộn chỉ xét trục đó, mà con trỏ sau khoảng trắng treo cuối dòng nằm ngoài vùng nội dung
+    // theo chiều ngang.
+    let column = |caret: Rect| {
+        Rect::new(
+            Point::new(caret.origin.x, node.content.origin.y),
+            Size::new(caret.size.width, node.content.size.height),
+        )
+    };
     let goal = Goal {
         whole: focus_ring_box(node.rect, theme, scale),
         caret: caret
-            .map(|caret| intersect(node.content, caret))
+            .map(|caret| intersect(column(caret), caret))
             .filter(|&caret| has_area(caret)),
         refocus,
         slack: 0.5 / scale,

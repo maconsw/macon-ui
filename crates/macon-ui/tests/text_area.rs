@@ -391,6 +391,28 @@ fn typing_in_a_box_taller_than_the_viewport_keeps_the_caret_line_in_view() {
     caret_in_view(&h, "soạn IME ở dòng đầu");
 }
 
+/// ui#100: khoảng trắng cuối dòng treo ngoài bề rộng ngắt, con trỏ sau nó nằm ngoài vùng nội dung theo chiều ngang: dòng
+/// con trỏ vẫn được giữ trong tầm nhìn, `ScrollView` không nhảy về đỉnh ô.
+#[test]
+fn a_space_hanging_past_the_line_edge_keeps_the_caret_line_in_view() {
+    // 25 ký tự, gõ thêm `x` là vừa đầy dòng 26 ký tự; dấu cách sau đó treo.
+    let text = lines(20, |i| {
+        if i == 19 {
+            "x".repeat(25)
+        } else {
+            format!("d{i}")
+        }
+    });
+    let mut h = Harness::new(Tall(text), VIEWPORT);
+    let doc = WidgetId::from_keys(["sv", "doc"]);
+    h.key(NamedKey::Tab);
+    h.type_text("x");
+    let before = h.rect_of(&doc).unwrap();
+    h.type_text(" ");
+    assert!(h.app().0.ends_with("x "));
+    assert_eq!(h.rect_of(&doc).unwrap(), before);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Enter, nối đoạn
 // ---------------------------------------------------------------------------------------------
