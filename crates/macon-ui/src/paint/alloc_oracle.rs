@@ -23,6 +23,7 @@ use crate::layouts::{FixedAdvanceMeasure, LayoutInput, Length, layout};
 use crate::painter::counts::{self, HeapMark, PaintCounts};
 use crate::runtime::{elements, resolve_ids};
 use crate::widgets::canvas::Canvas;
+use crate::widgets::checkbox::{CheckState, Checkbox};
 use crate::widgets::list::{ListItem, ListView};
 use crate::widgets::modal::Modal;
 use crate::widgets::split::{Pane, SplitPane};
@@ -155,6 +156,10 @@ fn legacy_paint_into<Msg>(
                 | ElementKind::Dock(_) => panel::paint_surface(painter, &ctx, 0.0),
                 ElementKind::Splitter(axis) => {
                     split::paint_splitter(painter, &ctx, *axis);
+                    None
+                }
+                ElementKind::Checkbox(spec) => {
+                    checkbox::paint(painter, &ctx, spec);
                     None
                 }
                 ElementKind::ListEntry(entry) => {
@@ -504,7 +509,7 @@ impl Gen {
                 .map(|i| ListItem::new(format!("{p}{i}"), text, M::Tap))
                 .collect()
         };
-        match self.rng.below(10) {
+        match self.rng.below(11) {
             0 | 1 => Element::label(text),
             2 => Element::button(text, M::Tap).tone(TONES[self.rng.below(TONES.len())]),
             3 => Element::text_input(TextInput::new(text, |_| M::Tap)),
@@ -528,6 +533,14 @@ impl Gen {
                     nested(depth, p.rect)
                 });
                 Element::canvas(canvas.paint_key(key)).height(Length::Fixed(30.0))
+            }
+            9 => {
+                let state = [
+                    CheckState::Unchecked,
+                    CheckState::Checked,
+                    CheckState::Mixed,
+                ][self.rng.below(3)];
+                Element::checkbox(Checkbox::new(text, state, M::Tap))
             }
             _ => Element::tab_bar(
                 TabBar::new(

@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use self::dock::{DockFrame, Docked};
 use self::split::{Split, SplitFrame};
+use crate::components::kinds::checkbox::box_slot;
 use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::virtual_list::RowGrid;
 use crate::components::{Element, ElementKind};
@@ -463,6 +464,9 @@ struct KindLayout<'a> {
     scrolls: bool,
     /// Số dòng chữ của lá (`TextArea`): chiều cao tối thiểu = số dòng × chiều cao dòng của kiểu chữ + đệm dọc.
     rows: Option<usize>,
+    /// Chỗ dành trước chữ, trong vùng nội dung (ô vuông của `Checkbox`). Không phải padding: `Element::padding` thay padding
+    /// mặc định và sẽ xoá mất nó.
+    lead: f32,
     /// Ảnh: cỡ tự nhiên (dp). Trục `Hug` theo tỉ lệ của nó khi trục kia đã định.
     image: Option<Size>,
 }
@@ -482,6 +486,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         contains: false,
         scrolls: false,
         rows: None,
+        lead: 0.0,
         image: None,
     };
     match kind {
@@ -569,6 +574,16 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             rows: Some(area.layout_rows()),
             ..base
         },
+        // Lá cao `control_height`: ô vuông trong `lead`, rồi nhãn một dòng. Đệm ngang giữ vòng focus (ngoài rect) cách ô
+        // và nhãn.
+        ElementKind::Checkbox(checkbox) => KindLayout {
+            text: Some(&checkbox.label),
+            shrinkable: false,
+            padding: Insets::symmetric(theme.spacing.xs, 0.0),
+            min_height: theme.controls.control_height,
+            lead: box_slot(theme),
+            ..base
+        },
         ElementKind::Image(image) => KindLayout {
             image: Some(image.source.natural_size()),
             ..base
@@ -577,7 +592,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
 }
 
 /// Padding hiệu lực của `element`: padding đã đặt bằng `Element::padding` nếu có, ngược lại padding mặc
-/// định của loại widget (`Panel`, `Button`); đã kẹp vào `[0, MAX_DIMENSION]`.
+/// định của loại widget (`kind_layout`); đã kẹp vào `[0, MAX_DIMENSION]`.
 ///
 /// Nguồn sự thật duy nhất: layout dùng nó để tính `measured`/`content`, paint dùng nó để suy ra hộp chữ của
 /// nút (`measured` trừ padding), nên hai bên không bao giờ lệch nhau.
@@ -607,6 +622,8 @@ struct Item<'a> {
     clips: bool,
     contains: bool,
     scrolls: bool,
+    /// Chỗ dành trước chữ (`KindLayout::lead`).
+    lead: f32,
     /// Xem [`KindLayout::image`].
     image: Option<Size>,
 }
@@ -944,6 +961,8 @@ fn scroll_info(
 /// - `VirtualList`: cao `số hàng × chiều cao hàng` (cộng padding), không theo con; con thứ `k` là hàng `đầu dải + k` (dải hàng
 ///   đang có node nằm trong `runtime`), rộng bằng vùng nội dung và đặt ở `chỉ số × chiều cao hàng`. `gap`, `align` và
 ///   `justify` của danh sách không có tác dụng. `content_size` là cỡ của cả danh sách.
+/// - `Checkbox`: ô vuông `controls.icon_size` và khoảng `spacing.sm` trước nhãn một dòng, cao ít nhất `controls.control_height`
+///   (sàn như nút), đệm ngang mặc định `spacing.xs` (chỗ cho vòng focus). Nhãn không xuống dòng.
 /// - `Table`: xếp con như `Column`. Các hàng của danh sách ảo trong nó nhận mép cột từ các ô của tiêu đề.
 /// - `SplitPane`: ô và vạch xen kẽ dọc trục của nó; vạch dày `controls.splitter_size`, các ô chia phần còn lại theo cỡ khai
 ///   trong `Pane` (hợp đồng ở [`widgets::split`](crate::widgets::split)). Trên trục kia mọi con đầy vùng nội dung. Mỗi ô cắt
@@ -1118,6 +1137,7 @@ pub(crate) fn layout_resolved<Msg>(
                 clips: k.clips,
                 contains: k.contains,
                 scrolls: k.scrolls,
+                lead: sane(k.lead),
                 image: k.image,
             }
         })
@@ -1162,7 +1182,7 @@ pub(crate) fn layout_resolved<Msg>(
         };
         let picture = it.image.unwrap_or_else(zero);
         measured[i] = Size::new(
-            text.width.max(picture.width).max(kids.width) + it.pad.horizontal(),
+            (text.width + it.lead).max(picture.width).max(kids.width) + it.pad.horizontal(),
             text.height.max(picture.height).max(kids.height) + it.pad.vertical(),
         );
         let mut width = outer_extent(p.width, measured[i].width, 0.0, p.min.width, p.max.width);

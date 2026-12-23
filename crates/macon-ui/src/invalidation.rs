@@ -90,6 +90,9 @@
 //! | `dock`: thêm, bớt nhóm hay chia, đổi bảng đang chọn | `STRUCTURE` trên node `dock` (danh sách con đổi) |
 //! | `Splitter`: trục | `PAINT` (hướng của đường giữa vạch) |
 //! | `Table` | không bit nào (không có dữ liệu); thêm, bớt cột là `STRUCTURE` trên `split_pane` của tiêu đề |
+//! | `Checkbox.label` | `LAYOUT \| PAINT` |
+//! | `Checkbox.state` | `PAINT` |
+//! | `Checkbox.on_toggle`: giá trị `Msg` khác | không bit nào (chỉ dispatch đọc) |
 //! | `Image.source`: cỡ pixel, `region`, `density` | `LAYOUT \| PAINT` |
 //! | `Image`: tay cầm texture, `fit`, `sampling`, `opacity` | `PAINT` |
 //! | Nội dung texture đổi mà tay cầm giữ nguyên | không bit nào (app tự xin khung sau `update_texture`) |
@@ -219,6 +222,7 @@
 //! không dựng dữ kiện loại cho từng bên. Cặp có thay đổi trả thêm phần lối tắt đã so trước khi thấy khác.
 
 use crate::components::kinds::canvas::Canvas;
+use crate::components::kinds::checkbox::{CheckState, Checkbox};
 use crate::components::kinds::dock::{DockCell, DockParts};
 use crate::components::kinds::image::{Image, ImageFit, ImageSource};
 use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
@@ -426,6 +430,8 @@ struct KindFacts<'a, Msg> {
     dock: Option<(&'a [DockCell], Size)>,
     /// Trục của một vạch; đổi ⇒ `PAINT`.
     splitter: Option<SplitAxis>,
+    /// Trạng thái của ô đánh dấu; đổi ⇒ `PAINT`.
+    check: Option<CheckState>,
     /// Ảnh: cỡ pixel, `region` và `density` (đổi ⇒ `LAYOUT | PAINT`); tay cầm texture, `fit`, `sampling`, `opacity` (đổi ⇒
     /// `PAINT`).
     image: Option<ImageFacts>,
@@ -447,6 +453,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: None,
+            check: None,
             area: None,
             image: None,
         },
@@ -464,6 +471,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: None,
+            check: None,
             area: None,
             image: None,
         },
@@ -481,6 +489,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: None,
+            check: None,
             area: None,
             image: None,
         },
@@ -498,6 +507,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: None,
+            check: None,
             area: None,
             image: None,
         },
@@ -521,6 +531,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: None,
+            check: None,
             area: None,
             image: None,
         },
@@ -546,6 +557,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: None,
+            check: None,
             area: None,
             image: None,
         },
@@ -577,6 +589,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: None,
                 dock: None,
                 splitter: None,
+                check: None,
                 area: None,
                 image: None,
             }
@@ -609,6 +622,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: None,
                 dock: None,
                 splitter: None,
+                check: None,
                 area: None,
                 image: None,
             }
@@ -643,6 +657,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: None,
                 dock: None,
                 splitter: None,
+                check: None,
                 area: Some(AreaFacts {
                     shown,
                     placeholder,
@@ -674,6 +689,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: Some((*axis, panes)),
                 dock: None,
                 splitter: None,
+                check: None,
                 area: None,
                 image: None,
             }
@@ -692,9 +708,36 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: Some(*axis),
+            check: None,
             area: None,
             image: None,
         },
+        ElementKind::Checkbox(checkbox) => {
+            // Destructure đủ: thêm trường vào `Checkbox` thì phải quyết nó vào ô nào. `on_toggle` chỉ dispatch đọc.
+            let Checkbox {
+                label,
+                state,
+                on_toggle: _,
+            } = checkbox;
+            KindFacts {
+                text: Some(label),
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                check: Some(*state),
+                area: None,
+                image: None,
+            }
+        }
         ElementKind::Dock(parts) => {
             // Destructure đủ: thêm trường vào `DockParts` thì phải quyết nó vào ô nào. `on_action` chỉ dispatch đọc.
             let DockParts {
@@ -716,6 +759,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: None,
                 dock: Some((cells, *min_group)),
                 splitter: None,
+                check: None,
                 area: None,
                 image: None,
             }
@@ -746,6 +790,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: None,
                 dock: None,
                 splitter: None,
+                check: None,
                 area: None,
                 image: None,
             }
@@ -779,6 +824,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: None,
                 dock: None,
                 splitter: None,
+                check: None,
                 area: None,
                 image: Some(ImageFacts {
                     texture: *texture,
@@ -849,7 +895,7 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
     if old.dock != new.dock {
         bits |= Invalidation::LAYOUT;
     }
-    if old.splitter != new.splitter {
+    if old.splitter != new.splitter || old.check != new.check {
         bits |= Invalidation::PAINT;
     }
     if let (Some(old), Some(new)) = (&old.area, &new.area) {
@@ -1527,6 +1573,7 @@ mod tests {
             Element::new(ElementKind::Splitter(SplitAxis::Row)),
             image(|i| i),
             Element::new(ElementKind::Table),
+            checkbox("a", CheckState::Unchecked, Msg::A),
             dock(0.5, 120.0),
         ]
     }
@@ -1775,6 +1822,18 @@ mod tests {
                 ]
             }
             ElementKind::Splitter(_) => &["kind.splitter.axis"],
+            ElementKind::Checkbox(checkbox) => {
+                let Checkbox {
+                    label: _,
+                    state: _,
+                    on_toggle: _,
+                } = checkbox;
+                &[
+                    "kind.checkbox.label",
+                    "kind.checkbox.state",
+                    "kind.checkbox.on_toggle",
+                ]
+            }
             ElementKind::Dock(parts) => {
                 let DockParts {
                     cells: _,
@@ -2993,6 +3052,44 @@ mod tests {
         assert_eq!(classify(&open.children()[0], &shut.children()[0]), PAINT);
     }
 
+    fn checkbox(label: &str, state: CheckState, on_toggle: Msg) -> El {
+        Element::checkbox(Checkbox::new(label, state, on_toggle))
+    }
+
+    fn checkbox_rows() -> Vec<Row> {
+        let states = [
+            CheckState::Unchecked,
+            CheckState::Checked,
+            CheckState::Mixed,
+        ];
+        let mut rows = vec![
+            row(
+                "kind.checkbox.label",
+                checkbox("a", CheckState::Checked, Msg::A),
+                checkbox("b", CheckState::Checked, Msg::A),
+                LAYOUT | PAINT,
+            ),
+            // Giá trị `Msg` khác: không bit nào.
+            row(
+                "kind.checkbox.on_toggle",
+                checkbox("a", CheckState::Checked, Msg::A),
+                checkbox("a", CheckState::Checked, Msg::B),
+                NONE,
+            ),
+        ];
+        for old in states {
+            for new in states {
+                rows.push(row(
+                    "kind.checkbox.state",
+                    checkbox("a", old, Msg::A),
+                    checkbox("a", new, Msg::A),
+                    if old == new { NONE } else { PAINT },
+                ));
+            }
+        }
+        rows
+    }
+
     // Tay cầm texture không dựng được ngoài engine: đổi tay cầm ở `offscreen_changing_the_texture_handle_is_paint`.
     fn image_rows() -> Vec<Row> {
         let sized = |w, h| image_of(ImageSource::placeholder(w, h), |i| i);
@@ -3069,6 +3166,7 @@ mod tests {
         rows.extend(list_rows());
         rows.extend(virtual_list_rows());
         rows.extend(split_rows());
+        rows.extend(checkbox_rows());
         rows.extend(image_rows());
         rows.extend(dock_rows());
         rows.extend(style_rows());
@@ -3187,7 +3285,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 20, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 21, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };

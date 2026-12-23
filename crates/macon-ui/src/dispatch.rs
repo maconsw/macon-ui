@@ -30,7 +30,8 @@
 //!       quay vòng, bỏ qua widget vô hiệu. Phạm vi là cả cây, hoặc cây con của modal trên cùng (hook
 //!       [`focus_scope_root`]: nút `modal` đứng sau cùng theo thứ tự duyệt trước, xem `crate::widgets::modal`). Dừng
 //!       (đích: điều hướng).
-//!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt.
+//!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt. Ô đánh dấu
+//!       (`Checkbox`) chỉ dùng Space (bước 3), nên Enter đi tiếp và không tới ai.
 //!    6. Esc không ai dùng (widget đang focus không giữ Esc, `Ui::on_key` không nhận) khi có modal: phát `on_dismiss` của
 //!       modal trên cùng (nuốt kể cả khi modal không có `on_dismiss` hoặc bị vô hiệu, khi đó không phát gì, như nhấp
 //!       lên scrim của modal vô hiệu; đích: modal).
@@ -412,6 +413,8 @@ pub(crate) enum Behavior<Msg> {
     SplitPane(Box<SplitSpec<Msg>>),
     /// Vạch giữa hai ô: kéo để đổi cỡ ([`split`]).
     Splitter(SplitAxis),
+    /// Ô đánh dấu: nhấp hoặc Space phát `on_toggle`. Khác nút: Enter không làm gì.
+    Checkbox { on_toggle: Msg },
     /// Vùng chứa của một `dock`: như `SplitPane`, vạch đọc tỉ lệ và thông điệp ở đây ([`split`]).
     Dock(Box<DockParts<Msg>>),
 }
@@ -443,6 +446,9 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, role: TextRole) -> Behavior<
         | ElementKind::Stack
         | ElementKind::Table
         | ElementKind::Image(_) => Behavior::Inert,
+        ElementKind::Checkbox(checkbox) => Behavior::Checkbox {
+            on_toggle: checkbox.on_toggle.clone(),
+        },
         ElementKind::SplitPane(spec) => Behavior::SplitPane(Box::new(spec.clone())),
         ElementKind::Splitter(axis) => Behavior::Splitter(*axis),
         ElementKind::Dock(parts) => Behavior::Dock(Box::new(parts.clone())),
@@ -677,6 +683,7 @@ impl<Msg: Clone> InputIndex<Msg> {
             // Canvas chỉ có hình con trỏ thì không, như nhãn chỉ có `cursor_icon`.
             let clickable = match &behavior {
                 Behavior::Button { .. }
+                | Behavior::Checkbox { .. }
                 | Behavior::TabBar(_)
                 | Behavior::TextInput { .. }
                 | Behavior::TextArea { .. }
@@ -696,9 +703,10 @@ impl<Msg: Clone> InputIndex<Msg> {
             // Mặc định của loại widget: nút và thanh tab là bàn tay; canvas theo `Canvas::cursor`, giữ thêm phím của
             // `Canvas::key_capture`, và là đích con trỏ khi có bộ nhận hoặc hình con trỏ riêng.
             let (default_cursor, kind_capture, kind_target) = match &behavior {
-                Behavior::Button { .. } | Behavior::TabBar(_) | Behavior::ListEntry(_) => {
-                    (CursorIcon::Pointer, KeyCapture::NONE, false)
-                }
+                Behavior::Button { .. }
+                | Behavior::Checkbox { .. }
+                | Behavior::TabBar(_)
+                | Behavior::ListEntry(_) => (CursorIcon::Pointer, KeyCapture::NONE, false),
                 Behavior::Splitter(axis) => (split::cursor_for(*axis), KeyCapture::NONE, false),
                 Behavior::Canvas(canvas) => (
                     canvas.cursor,
@@ -823,6 +831,7 @@ impl<Msg> InputIndex<Msg> {
             | Behavior::SplitPane(_)
             | Behavior::Dock(_)
             | Behavior::Button { .. }
+            | Behavior::Checkbox { .. }
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
             | Behavior::Scroll
@@ -1773,6 +1782,7 @@ fn press<Msg: Clone>(
             .map(|target| (node.id.clone(), target)),
         Behavior::Inert
         | Behavior::Button { .. }
+        | Behavior::Checkbox { .. }
         | Behavior::Modal { .. }
         | Behavior::Canvas(_)
         | Behavior::Scroll
@@ -1908,6 +1918,7 @@ fn release<Msg: Clone>(
             },
             Behavior::Inert
             | Behavior::Button { .. }
+            | Behavior::Checkbox { .. }
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
             | Behavior::Scroll
@@ -1977,6 +1988,7 @@ pub(crate) fn commit_hover<Msg>(
             }
             Behavior::Inert
             | Behavior::Button { .. }
+            | Behavior::Checkbox { .. }
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
             | Behavior::Scroll
@@ -2149,6 +2161,7 @@ fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
     match &node.behavior {
         Behavior::Button { on_press } => on_press.iter().cloned().collect(),
         Behavior::Modal { on_dismiss, .. } => on_dismiss.iter().cloned().collect(),
+        Behavior::Checkbox { on_toggle } => vec![on_toggle.clone()],
         // Nhấp vào thanh tab phụ thuộc vị trí (`tab_click`); phím đi qua `key_action`. `ScrollView` và canvas không
         // phát gì (canvas nhận lần nhấn qua bộ nhận của nó).
         // Ô nhập phát thông điệp qua `respond` (cổng giao), không qua kích hoạt. Danh sách: phím qua `list_key`, nhấp qua
@@ -2502,6 +2515,7 @@ pub(crate) fn scroll<Msg: Clone>(
                 | Behavior::Dock(_)
                 | Behavior::Splitter(_)
                 | Behavior::Button { .. }
+                | Behavior::Checkbox { .. }
                 | Behavior::Modal { .. }
                 | Behavior::List(_)
                 | Behavior::ListEntry(_)
@@ -2711,6 +2725,9 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
         Behavior::Button { .. } => {
             matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) && is_plain(modifiers)
         }
+        Behavior::Checkbox { .. } => {
+            matches!(key, Key::Named(NamedKey::Space)) && is_plain(modifiers)
+        }
         Behavior::Scroll => {
             matches!(
                 key,
@@ -2757,6 +2774,7 @@ fn forwards_unhandled<Msg>(node: &InputNode<Msg>) -> bool {
         | Behavior::TextArea { .. } => true,
         // Nút `modal` không focus được nên không bao giờ là đích của phím; chọn `false` cho đủ nhánh.
         Behavior::Button { .. }
+        | Behavior::Checkbox { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
         | Behavior::Splitter(_)
@@ -2791,6 +2809,7 @@ fn key_action<Msg: Clone>(
             .map(|list_key| list_navigate(env, node, list_key))
             .unwrap_or_default(),
         Behavior::Button { .. }
+        | Behavior::Checkbox { .. }
         | Behavior::Modal { .. }
         | Behavior::Inert
         | Behavior::ListEntry(_)
@@ -2971,6 +2990,7 @@ fn route_key_repeat<Msg: Clone>(
                     | Behavior::Dock(_)
                     | Behavior::Splitter(_)
                     | Behavior::Button { .. }
+                    | Behavior::Checkbox { .. }
                     | Behavior::Modal { .. }
                     | Behavior::Canvas(_)
                     | Behavior::ListEntry(_)
@@ -3055,6 +3075,7 @@ fn ready_for_keys<Msg>(runtime: &UiRuntime, node: &InputNode<Msg>) -> bool {
             .is_some_and(|life| life.id == node.id && life.generation == node.generation),
         Behavior::Inert
         | Behavior::Button { .. }
+        | Behavior::Checkbox { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
         | Behavior::SplitPane(_)
@@ -3082,6 +3103,7 @@ fn canvas_of<'a, Msg>(
         Behavior::Canvas(canvas) => Some((node, canvas)),
         Behavior::Inert
         | Behavior::Button { .. }
+        | Behavior::Checkbox { .. }
         | Behavior::Modal { .. }
         | Behavior::Scroll
         | Behavior::SplitPane(_)
@@ -3503,6 +3525,7 @@ pub(crate) fn text_input_of<'a, Msg>(
         Behavior::TextInput { spec, .. } => Some(spec),
         Behavior::Inert
         | Behavior::Button { .. }
+        | Behavior::Checkbox { .. }
         | Behavior::Modal { .. }
         | Behavior::Canvas(_)
         | Behavior::Scroll
@@ -3525,6 +3548,7 @@ pub(crate) fn text_area_of<'a, Msg>(
         Behavior::TextArea { spec, .. } => Some(spec),
         Behavior::Inert
         | Behavior::Button { .. }
+        | Behavior::Checkbox { .. }
         | Behavior::Modal { .. }
         | Behavior::Canvas(_)
         | Behavior::Scroll
@@ -3660,6 +3684,7 @@ pub(crate) fn sync_text_values<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRun
             }
             Behavior::Inert
             | Behavior::Button { .. }
+            | Behavior::Checkbox { .. }
             | Behavior::Modal { .. }
             | Behavior::Canvas(_)
             | Behavior::Scroll

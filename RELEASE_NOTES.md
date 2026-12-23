@@ -29,6 +29,8 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
   - Tabs cannot be dragged yet: move a panel by applying `DockAction::Move`.
   - A splitter sends one `DockAction::Resize` when it is released, and one for every key press. `dock_tabs_key` and `dock_panel_key` give the keys for `UiCx::focus`.
 - The example `dock`: `cargo run -p macon-ui --example dock`.
+- **`Checkbox`** (`widgets::checkbox::{Checkbox, CheckState}`, experimental): a box with a one-line label that is unchecked, checked or mixed. Build it with `Element::checkbox(Checkbox::new(label, state, on_toggle))`; `state` is a `CheckState` or a `bool`. A click or Space sends `on_toggle`, Enter does nothing, and the application keeps the state; from `Mixed`, the suggested next state is `Checked`. The whole element is the click target, so a stretched checkbox also toggles on the empty space after its label.
+- The example `checkbox`: `cargo run -p macon-ui --example checkbox`. Not checked on a real window.
 
 ### Changed
 

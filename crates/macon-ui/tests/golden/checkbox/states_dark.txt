@@ -1,0 +1,39 @@
+rect 0.00,0.00 340.00x176.00 fill=#121212FF r=0.00 border=none
+rect 12.00,16.00 16.00x16.00 fill=#1E1E1EFF r=4.00 border=1.00/#7A7A7AFF
+text 36.00,15.00 "Thường" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 12.00,56.00 16.00x16.00 fill=#1E1E1EFF r=4.00 border=1.00/#7A7A7AFF
+rect 12.00,56.00 16.00x16.00 fill=#E8E8E808 r=4.00 border=none
+text 36.00,55.00 "Di chuột" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 12.00,96.00 16.00x16.00 fill=#1E1E1EFF r=4.00 border=1.00/#7A7A7AFF
+rect 12.00,96.00 16.00x16.00 fill=#E8E8E80A r=4.00 border=none
+text 36.00,95.00 "Nhấn" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 12.00,136.00 16.00x16.00 fill=#1E1E1E61 r=4.00 border=1.00/#7A7A7A61
+text 36.00,135.00 "Vô hiệu" size=14.00 family=SansSerif max_w=- color=#E8E8E861 spans=0
+rect 116.00,16.00 16.00x16.00 fill=#8AB4F8FF r=4.00 border=none
+path 116.00,16.00 segments=3 stroke=2.00 color=#0B1F3FFF
+text 140.00,15.00 "Thường" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 116.00,56.00 16.00x16.00 fill=#8AB4F8FF r=4.00 border=none
+rect 116.00,56.00 16.00x16.00 fill=#E8E8E808 r=4.00 border=none
+path 116.00,56.00 segments=3 stroke=2.00 color=#0B1F3FFF
+text 140.00,55.00 "Di chuột" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 116.00,96.00 16.00x16.00 fill=#8AB4F8FF r=4.00 border=none
+rect 116.00,96.00 16.00x16.00 fill=#E8E8E80A r=4.00 border=none
+path 116.00,96.00 segments=3 stroke=2.00 color=#0B1F3FFF
+text 140.00,95.00 "Nhấn" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 116.00,136.00 16.00x16.00 fill=#8AB4F861 r=4.00 border=none
+path 116.00,136.00 segments=3 stroke=2.00 color=#0B1F3F61
+text 140.00,135.00 "Vô hiệu" size=14.00 family=SansSerif max_w=- color=#E8E8E861 spans=0
+rect 220.00,16.00 16.00x16.00 fill=#8AB4F8FF r=4.00 border=none
+rect 224.00,23.00 8.00x2.00 fill=#0B1F3FFF r=0.00 border=none
+text 244.00,15.00 "Thường" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 220.00,56.00 16.00x16.00 fill=#8AB4F8FF r=4.00 border=none
+rect 220.00,56.00 16.00x16.00 fill=#E8E8E808 r=4.00 border=none
+rect 224.00,63.00 8.00x2.00 fill=#0B1F3FFF r=0.00 border=none
+text 244.00,55.00 "Di chuột" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 220.00,96.00 16.00x16.00 fill=#8AB4F8FF r=4.00 border=none
+rect 220.00,96.00 16.00x16.00 fill=#E8E8E80A r=4.00 border=none
+rect 224.00,103.00 8.00x2.00 fill=#0B1F3FFF r=0.00 border=none
+text 244.00,95.00 "Nhấn" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 220.00,136.00 16.00x16.00 fill=#8AB4F861 r=4.00 border=none
+rect 224.00,143.00 8.00x2.00 fill=#0B1F3F61 r=0.00 border=none
+text 244.00,135.00 "Vô hiệu" size=14.00 family=SansSerif max_w=- color=#E8E8E861 spans=0

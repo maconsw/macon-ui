@@ -8,7 +8,8 @@ use std::fmt;
 
 use crate::components::{BorderRole, StyleProps, SurfaceRole};
 use crate::engine::display_list::{
-    ClipGroup, ClipShape, DisplayList, ImagePrimitive, Primitive, RectPrimitive, TextPrimitive,
+    ClipGroup, ClipShape, DisplayList, ImagePrimitive, PathPrimitive, Primitive, RectPrimitive,
+    TextPrimitive,
 };
 use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::id::WidgetId;
@@ -358,6 +359,11 @@ impl<'a> Painter<'a> {
     /// Thêm hình chữ nhật.
     pub(crate) fn rect(&mut self, rect: RectPrimitive) {
         self.push(Primitive::Rect(rect));
+    }
+
+    /// Thêm path.
+    pub(crate) fn path(&mut self, path: PathPrimitive) {
+        self.push(Primitive::Path(path));
     }
 
     /// Thêm đoạn chữ.
