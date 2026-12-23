@@ -567,7 +567,10 @@ impl Model {
         let w = W::Row(i);
         if self.frame.order.contains(&w) {
             self.pending_focus = None;
-            if self.focus != Some(w) {
+            // Hàng đang focus mà khung đã chốt cắt hết nó (ui#95): cũng xin cuộn.
+            let (y1, h) = Self::row_rect(i, self.frame.applied, self.frame.scale);
+            let hidden = (y1 + h).min(self.frame.view) <= y1.max(0.0);
+            if self.focus != Some(w) || hidden {
                 self.focus = Some(w);
                 self.pending = Pending::Focus(w);
             }

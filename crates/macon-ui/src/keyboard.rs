@@ -337,12 +337,30 @@ fn may_produce_text(key: &Key, modifiers: Modifiers) -> bool {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FocusIndex {
     order: Vec<WidgetId>,
+    /// Cùng thứ tự với `order`: widget không có vùng thấy được ở khung đó (đã cuộn khuất).
+    hidden: Vec<bool>,
 }
 
 impl FocusIndex {
     /// `order`: widget focus được của khung, theo thứ tự cây (`dispatch` tính).
     pub fn new(order: Vec<WidgetId>) -> Self {
-        Self { order }
+        let hidden = vec![false; order.len()];
+        Self { order, hidden }
+    }
+
+    /// Đánh dấu widget thứ `i` đã cuộn khuất khi `hidden[i]` (cùng độ dài với thứ tự focus).
+    #[must_use]
+    pub fn with_hidden(self, hidden: Vec<bool>) -> Self {
+        debug_assert_eq!(hidden.len(), self.order.len());
+        Self { hidden, ..self }
+    }
+
+    /// `id` focus được nhưng đã cuộn khuất: phải cuộn thì mới thấy (ui#95).
+    pub fn is_hidden(&self, id: &WidgetId) -> bool {
+        self.order
+            .iter()
+            .zip(&self.hidden)
+            .any(|(other, &hidden)| hidden && other == id)
     }
 
     #[cfg(test)]

@@ -44,7 +44,7 @@ pub(crate) enum ScrollIntent {
     /// Phím cuộn (nhấn hay lặp) mà một `ScrollView` dùng.
     Key,
     /// Focus vừa đổi sang widget này bằng bàn phím hay app (Tab, Shift+Tab, hợp phím thoát, `UiCx::focus*`, kể cả
-    /// focus đang chờ cho widget chưa có).
+    /// focus đang chờ cho widget chưa có), hoặc widget đang focus mà đã cuộn khuất vừa được focus lại hay gõ vào (ui#95).
     KeyboardFocus(WidgetId),
     /// Focus vừa đổi bằng chuột (nhấn widget focus được).
     PointerFocus,
