@@ -170,7 +170,7 @@ pub enum ElementKind<Msg> {
     /// Experimental: Một vạch của [`ElementKind::SplitPane`], dựng bởi [`Element::split_pane`]. Focus được bằng bàn phím; đặt
     /// ngoài `split_pane` thì không làm gì.
     Splitter(SplitAxis),
-    /// Ảnh (U-IMAGE, xem [`crate::widgets::image`]): phần tử lá, không focus; dựng bằng [`Element::image`].
+    /// Experimental: Ảnh (U-IMAGE, xem [`crate::widgets::image`]): phần tử lá, không focus; dựng bằng [`Element::image`].
     Image(Image),
     /// Experimental: Bảng (U-TABLE, xem [`crate::widgets::table`]): con đầu là tiêu đề (`split_pane`), con sau là vùng cuộn chứa
     /// danh sách hàng; dựng bằng [`Element::table`].

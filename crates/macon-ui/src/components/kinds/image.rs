@@ -111,18 +111,16 @@ pub struct Image {
     pub(crate) fit: ImageFit,
     pub(crate) sampling: ImageSampling,
     pub(crate) opacity: f32,
-    pub(crate) label: Option<String>,
 }
 
 impl Image {
-    /// Experimental: Ảnh từ `source`, `Contain`, độ đục 1, không nhãn.
+    /// Experimental: Ảnh từ `source`, `Contain`, độ đục 1.
     pub fn new(source: ImageSource) -> Self {
         Self {
             source,
             fit: ImageFit::default(),
             sampling: ImageSampling::default(),
             opacity: 1.0,
-            label: None,
         }
     }
 
@@ -144,13 +142,6 @@ impl Image {
     #[must_use]
     pub fn opacity(mut self, opacity: f32) -> Self {
         self.opacity = opacity;
-        self
-    }
-
-    /// Experimental: Tên của ảnh cho test và lớp trợ năng sau này; không được vẽ.
-    #[must_use]
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
         self
     }
 }

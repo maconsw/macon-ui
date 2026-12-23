@@ -1,9 +1,9 @@
 //! Phần tử ảnh (U-IMAGE): đặt một texture của ứng dụng vào vùng nội dung theo lưới pixel và vẽ nó trên nền `surface`.
 //!
-//! Kiểu mô tả ở `components/kinds/image.rs`. Ứng dụng tạo texture bằng [`UiCx::create_texture`](crate::app::UiCx::create_texture)
-//! hoặc [`UiCx::create_image`](crate::app::UiCx::create_image), giữ và tự huỷ nó. Chỗ giữ sẵn
-//! ([`ImageSource::placeholder`]), texture đã huỷ hay hỏng (`TextureStatus::Failed`) chỉ thấy nền `surface`; khung không
-//! lỗi và phần tử giữ nguyên chỗ. Ví dụ đầy đủ (đang tải, lỗi, cập nhật, huỷ): `examples/image.rs`.
+//! Kiểu mô tả ở `components/kinds/image.rs`. Ứng dụng tạo texture bằng [`UiCx::create_texture`](crate::app::UiCx::create_texture),
+//! giữ và tự huỷ nó. Chỗ giữ sẵn ([`ImageSource::placeholder`]), texture đã huỷ hay hỏng (`TextureStatus::Failed`) chỉ
+//! thấy nền `surface`; khung không lỗi và phần tử giữ nguyên chỗ. Ví dụ đầy đủ (đang tải, lỗi, cập nhật, huỷ):
+//! `examples/image.rs`.
 
 pub use crate::components::kinds::image::{Image, ImageFit, ImageSource};
 
