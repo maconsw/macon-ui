@@ -6,6 +6,7 @@
 //! thời điểm gọi là việc của `crate::dispatch` (`call_receiver`, chỗ gọi duy nhất ngoài test).
 
 pub(crate) mod canvas;
+pub(crate) mod dock;
 pub(crate) mod list;
 pub(crate) mod modal;
 pub(crate) mod split;
