@@ -31,7 +31,7 @@
 //! `surface`): chữ, con trỏ và gạch chân cũng nhận `StyleProps::color`.
 //!
 //! # Vô hiệu
-//! `disabled` nhân alpha `state_layers.disabled` của **mọi** màu phần tử đó phát ra: nền, viền và chữ (cả
+//! `disabled` nhân alpha `state_layers.disabled` của **mọi** màu phần tử đó phát ra: nền, viền, chữ và ảnh (cả
 //! panel/vùng chứa/nhãn lẫn nút); nút còn bỏ lớp hover/pressed và vòng focus.
 
 use crate::components::{Element, ElementKind, SurfaceRole};
@@ -50,7 +50,7 @@ use crate::themes::Theme;
 use crate::widgets::tabs::{TabFrame, TabFrames};
 use crate::widgets::text_area::{self, AreaFrames};
 use crate::widgets::text_input::{self, TextFrames};
-use crate::widgets::{button, canvas, label, list, modal, panel, scroll, split, tabs};
+use crate::widgets::{button, canvas, image, label, list, modal, panel, scroll, split, tabs};
 
 pub use crate::painter::PaintError;
 
@@ -306,6 +306,7 @@ fn paint_into<'p, Msg>(
                 | ElementKind::Stack
                 | ElementKind::Table
                 | ElementKind::ScrollView => panel::paint_surface(&mut painter, &ctx, 0.0),
+                ElementKind::Image(spec) => image::paint(&mut painter, &ctx, spec),
                 ElementKind::Modal { scrim, .. } => {
                     // Nội dung là con đầu (ngay sau nút trong thứ tự duyệt trước).
                     let content = nodes.get(i + 1).filter(|c| c.parent == Some(i));
@@ -464,7 +465,8 @@ fn focus_ring<Msg>(
         | ElementKind::Dock(_)
         | ElementKind::Splitter(_)
         | ElementKind::Table
-        | ElementKind::TabBar(_) => 0.0,
+        | ElementKind::TabBar(_)
+        | ElementKind::Image(_) => 0.0,
     };
     let radius = corner_radius(ctx.style, default_radius) + width;
     Some(FocusRing {

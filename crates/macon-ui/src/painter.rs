@@ -8,7 +8,7 @@ use std::fmt;
 
 use crate::components::{BorderRole, StyleProps, SurfaceRole};
 use crate::engine::display_list::{
-    ClipGroup, ClipShape, DisplayList, Primitive, RectPrimitive, TextPrimitive,
+    ClipGroup, ClipShape, DisplayList, ImagePrimitive, Primitive, RectPrimitive, TextPrimitive,
 };
 use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::id::WidgetId;
@@ -363,6 +363,11 @@ impl<'a> Painter<'a> {
     /// Thêm đoạn chữ.
     pub(crate) fn text(&mut self, text: TextPrimitive) {
         self.push(Primitive::Text(text));
+    }
+
+    /// Thêm ảnh.
+    pub(crate) fn image(&mut self, image: ImagePrimitive) {
+        self.push(Primitive::Image(image));
     }
 
     /// Thêm một nhóm clip dựng sẵn (canvas): nhóm đã mang vùng clip của riêng nó nên được đặt ở cấp trên

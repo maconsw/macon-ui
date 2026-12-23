@@ -10,6 +10,8 @@ use crate::engine::Error;
 use crate::engine::clipboard::ClipboardError;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Rect, Size};
+use crate::engine::graphics::image::DecodedImage;
+use crate::engine::graphics::texture::{TextureHandle, TextureInfo};
 use crate::engine::input::CursorIcon;
 use crate::engine::platform::{Context, RedrawMode, WindowCommand};
 use crate::engine::scheduler::{Proxy, TimerId};
@@ -133,6 +135,43 @@ pub trait UiHost {
     fn window_command(&mut self, command: WindowCommand) {
         let _ = command;
     }
+    /// Experimental: Tạo texture từ `image` như `Context::create_texture` của engine: có hiệu lực ngay, kết quả GPU tới sau
+    /// bằng `PlatformEvent::TextureStatus`. Mặc định `Err(Error::Device(..))`: host không có bộ vẽ.
+    fn create_texture(&mut self, image: &DecodedImage) -> Result<TextureHandle, Error> {
+        let _ = image;
+        Err(no_textures())
+    }
+    /// Experimental: Thay vùng cỡ `image` tại `origin` (pixel) của `texture` (`Context::update_texture` của engine). Mặc định
+    /// `Err(Error::Device(..))`.
+    fn update_texture(
+        &mut self,
+        texture: TextureHandle,
+        origin: (u32, u32),
+        image: &DecodedImage,
+    ) -> Result<(), Error> {
+        let _ = (texture, origin, image);
+        Err(no_textures())
+    }
+    /// Experimental: Huỷ `texture` (`Context::destroy_texture` của engine). Mặc định `Err(Error::Device(..))`.
+    fn destroy_texture(&mut self, texture: TextureHandle) -> Result<(), Error> {
+        let _ = texture;
+        Err(no_textures())
+    }
+    /// Experimental: Cỡ, byte và trạng thái của `texture` (`Context::texture_info` của engine). Mặc định
+    /// `Err(Error::Device(..))`.
+    fn texture_info(&self, texture: TextureHandle) -> Result<TextureInfo, Error> {
+        let _ = texture;
+        Err(no_textures())
+    }
+    /// Experimental: Cạnh lớn nhất (pixel) của một texture; `None` khi chưa có bộ vẽ (mặc định).
+    fn max_texture_dimension(&self) -> Option<u32> {
+        None
+    }
+}
+
+/// Lỗi của các hàm texture mặc định của [`UiHost`].
+fn no_textures() -> Error {
+    Error::Device("this UI host has no GPU renderer".into())
 }
 
 impl UiHost for Context<'_> {
@@ -183,6 +222,26 @@ impl UiHost for Context<'_> {
     }
     fn window_command(&mut self, command: WindowCommand) {
         Context::window_command(self, command);
+    }
+    fn create_texture(&mut self, image: &DecodedImage) -> Result<TextureHandle, Error> {
+        Context::create_texture(self, image)
+    }
+    fn update_texture(
+        &mut self,
+        texture: TextureHandle,
+        origin: (u32, u32),
+        image: &DecodedImage,
+    ) -> Result<(), Error> {
+        Context::update_texture(self, texture, origin, image)
+    }
+    fn destroy_texture(&mut self, texture: TextureHandle) -> Result<(), Error> {
+        Context::destroy_texture(self, texture)
+    }
+    fn texture_info(&self, texture: TextureHandle) -> Result<TextureInfo, Error> {
+        Context::texture_info(self, texture)
+    }
+    fn max_texture_dimension(&self) -> Option<u32> {
+        Context::max_texture_dimension(self)
     }
 }
 
