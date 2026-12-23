@@ -256,9 +256,13 @@ fn release(h: &mut Harness<App>, x: f32, y: f32) {
     h.send(button(ButtonState::Released, Point::new(x, y)));
 }
 
-fn drag(h: &mut Harness<App>, x: f32, y: f32) {
+fn moved(x: f32, y: f32) -> PlatformEvent {
     let position = Point::new(x, y);
-    h.send(PlatformEvent::PointerMoved { position });
+    PlatformEvent::PointerMoved { position }
+}
+
+fn drag(h: &mut Harness<App>, x: f32, y: f32) {
+    h.send(moved(x, y));
 }
 
 fn split_index(h: &Harness<App>) -> usize {
@@ -550,6 +554,72 @@ fn a_drag_right_after_a_cancelled_one_starts_from_the_app_sizes() {
     h.send_before_redraw(button(ButtonState::Pressed, Point::new(244.0, 50.0)));
     release(&mut h, 254.0, 50.0);
     assert_eq!(h.app().sent, [[210.0, 190.0, 200.0]]);
+}
+
+/// ui#74: cỡ đã phát mà app chưa kịp dựng lại không được mất khi thao tác kế tới trước khung.
+#[test]
+fn a_live_step_released_before_a_frame_is_the_base_of_the_next_key() {
+    let mut h = focused(App {
+        live: true,
+        ..App::three()
+    });
+    press(&mut h, 204.0, 50.0);
+    drag(&mut h, 214.0, 50.0);
+    h.send_before_redraw(moved(224.0, 50.0));
+    h.send_before_redraw(button(ButtonState::Released, Point::new(224.0, 50.0)));
+    h.send(key_down(NamedKey::ArrowRight, false));
+    let want = [
+        [210.0, 190.0, 200.0],
+        [220.0, 180.0, 200.0],
+        [236.0, 164.0, 200.0],
+    ];
+    assert_eq!(h.app().sent, want);
+    assert_eq!(widths(&h), want[2]);
+}
+
+#[test]
+fn a_live_step_released_before_a_frame_is_the_base_of_the_next_drag() {
+    let mut h = start(App {
+        live: true,
+        ..App::three()
+    });
+    press(&mut h, 204.0, 50.0);
+    h.send_before_redraw(moved(205.0, 50.0));
+    h.send_before_redraw(button(ButtonState::Released, Point::new(205.0, 50.0)));
+    h.send_before_redraw(button(ButtonState::Pressed, Point::new(205.0, 50.0)));
+    release(&mut h, 215.0, 50.0);
+    let want = [[201.0, 199.0, 200.0], [211.0, 189.0, 200.0]];
+    assert_eq!(h.app().sent, want);
+    assert_eq!(widths(&h), want[1]);
+}
+
+#[test]
+fn a_live_drag_cancelled_before_a_frame_keeps_the_sent_sizes() {
+    let mut h = start(App {
+        live: true,
+        ..App::three()
+    });
+    press(&mut h, 204.0, 50.0);
+    h.send_before_redraw(moved(205.0, 50.0));
+    h.send_before_redraw(PlatformEvent::FocusChanged(false));
+    h.send_before_redraw(PlatformEvent::FocusChanged(true));
+    h.send_before_redraw(button(ButtonState::Pressed, Point::new(205.0, 50.0)));
+    release(&mut h, 215.0, 50.0);
+    let want = [[201.0, 199.0, 200.0], [211.0, 189.0, 200.0]];
+    assert_eq!(h.app().sent, want);
+    assert_eq!(widths(&h), want[1]);
+}
+
+#[test]
+fn a_click_between_two_keys_before_a_frame_keeps_the_first_step() {
+    let mut h = focused(App::three());
+    h.send_before_redraw(key_down(NamedKey::ArrowRight, false));
+    h.send_before_redraw(button(ButtonState::Pressed, Point::new(204.0, 50.0)));
+    h.send_before_redraw(button(ButtonState::Released, Point::new(204.0, 50.0)));
+    h.send(key_down(NamedKey::ArrowRight, false));
+    let want = [[216.0, 184.0, 200.0], [232.0, 168.0, 200.0]];
+    assert_eq!(h.app().sent, want);
+    assert_eq!(widths(&h), want[1]);
 }
 
 #[test]

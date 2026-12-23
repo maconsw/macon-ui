@@ -914,7 +914,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/tabs.rs",
@@ -2464,7 +2464,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/split_table.rs",
@@ -3868,7 +3868,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/table.rs",
@@ -4950,7 +4950,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/split_table.rs",
@@ -6133,7 +6133,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/split_table.rs",
@@ -7597,7 +7597,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/split_table.rs",
@@ -8336,7 +8336,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/table_columns.rs",
@@ -9860,7 +9860,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/split_table.rs",
@@ -10528,7 +10528,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/text_generation_observe.rs",
@@ -10876,7 +10876,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/text_input.rs",
@@ -11038,7 +11038,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/text_area.rs",
@@ -11211,7 +11211,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "name",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/split_table.rs",
@@ -11933,7 +11933,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/text_area.rs",
@@ -12100,7 +12100,7 @@
           {
             "file": "tests/split_input.rs",
             "match": "import",
-            "tests": 29
+            "tests": 33
           },
           {
             "file": "tests/table.rs",

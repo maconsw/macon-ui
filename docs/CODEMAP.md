@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 26 module cấp cao, 69 tệp nguồn, 13 widget, 8 seam (trait), 487 `#[test]` trong `src/`, 55 tệp test tích hợp (1139 `#[test]`, 0 không ghép được), 8 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 26 module cấp cao, 69 tệp nguồn, 13 widget, 8 seam (trait), 487 `#[test]` trong `src/`, 55 tệp test tích hợp (1143 `#[test]`, 0 không ghép được), 8 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -186,7 +186,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `split_input.rs` (theo import; 29 test)
+  - `split_input.rs` (theo import; 33 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 57 test)
   - `text_generation_observe.rs` (theo import; 4 test)
@@ -319,7 +319,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 29 test)
+  - `split_input.rs` (theo import; 33 test)
   - `split_table.rs` (theo import; 1 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 15 test)
@@ -450,7 +450,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 29 test)
+  - `split_input.rs` (theo import; 33 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 15 test)
   - `tabs.rs` (theo import; 57 test)
@@ -588,7 +588,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 29 test)
+  - `split_input.rs` (theo import; 33 test)
   - `split_table.rs` (theo import; 1 test)
   - `table_columns.rs` (theo import; 15 test)
   - `tabs.rs` (theo import; 57 test)
@@ -745,7 +745,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 29 test)
+  - `split_input.rs` (theo import; 33 test)
   - `split_table.rs` (theo import; 1 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 15 test)
@@ -885,7 +885,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 29 test)
+  - `split_input.rs` (theo import; 33 test)
   - `split_table.rs` (theo import; 1 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 15 test)
@@ -965,7 +965,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 29 test)
+  - `split_input.rs` (theo import; 33 test)
   - `table_columns.rs` (theo import; 15 test)
   - `tabs.rs` (theo import; 57 test)
   - `text_area.rs` (theo import; 57 test)
@@ -1083,7 +1083,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo import; 50 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `split.rs` (theo import; 17 test)
-  - `split_input.rs` (theo import; 29 test)
+  - `split_input.rs` (theo import; 33 test)
   - `split_table.rs` (theo import; 1 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 15 test)
@@ -1126,7 +1126,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_textgen.rs` (theo tên; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `split_input.rs` (theo import; 29 test)
+  - `split_input.rs` (theo import; 33 test)
   - `text_generation_observe.rs` (theo import; 4 test)
   - `text_input.rs` (theo import; 50 test)
 
@@ -1165,7 +1165,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_virtual_list.rs` (theo import; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `paint.rs` (theo import; 50 test)
-  - `split_input.rs` (theo import; 29 test)
+  - `split_input.rs` (theo import; 33 test)
   - `text_input.rs` (theo import; 50 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -1191,7 +1191,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `hit_audit_model.rs` (theo import; 1 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `list.rs` (theo import; 53 test)
-  - `split_input.rs` (theo import; 29 test)
+  - `split_input.rs` (theo import; 33 test)
   - `text_area.rs` (theo import; 57 test)
   - `text_input.rs` (theo import; 50 test)
   - `text_input_model.rs` (theo import; 2 test)
@@ -1231,7 +1231,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `split.rs` (theo tên; 17 test)
-  - `split_input.rs` (theo tên; 29 test)
+  - `split_input.rs` (theo tên; 33 test)
   - `split_table.rs` (theo tên; 1 test)
   - `table_columns.rs` (theo import; 15 test)
 
@@ -1324,7 +1324,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `clipboard.rs` (theo import; 46 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `list_text_clip.rs` (theo import; 16 test)
-  - `split_input.rs` (theo import; 29 test)
+  - `split_input.rs` (theo import; 33 test)
   - `text_area.rs` (theo import; 57 test)
 
 ## widgets::virtual_list
@@ -1347,7 +1347,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `virtual_list_model.rs` (theo tên; 2 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
   - `paint.rs` (theo import; 50 test)
-  - `split_input.rs` (theo import; 29 test)
+  - `split_input.rs` (theo import; 33 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 15 test)
 

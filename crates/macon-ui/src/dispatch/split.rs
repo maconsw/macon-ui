@@ -8,9 +8,9 @@
 //! |---|---|---|
 //! | nhấn vạch ([`press`]) | giữ nguyên | không |
 //! | rê ([`drag_to`]) | cỡ theo con trỏ | chỉ khi `live` và cỡ khác lần phát trước |
-//! | nhả ([`release`]) | giữ tới lần dựng lại nếu vừa phát, không thì bỏ ngay | một lần nếu cỡ khác lần phát trước |
+//! | nhả ([`release`]) | giữ tới lần dựng lại nếu lần phát sau cùng còn chờ nó, không thì bỏ ngay | một lần nếu cỡ khác lần phát trước |
 //! | phím trên vạch ([`key`]) | giữ tới lần dựng lại | ngay, nếu cỡ đổi |
-//! | mất focus cửa sổ, nhấn mới, mất capture ([`cancel`], [`abandon`]) | bỏ | không |
+//! | mất focus cửa sổ, nhấn mới, mất capture ([`cancel`], [`abandon`]) | về cỡ đã phát nếu còn chờ dựng lại, không thì bỏ | không |
 //! | dựng lại ([`settle`]) | giữ của lần đang kéo, bỏ mọi cỡ chờ khác | không |
 //!
 //! Cỡ theo con trỏ tính từ **điểm neo** (cỡ và toạ độ lúc nhấn), không cộng dồn từng lần rê: kéo quá `min` rồi quay lại thì
@@ -181,6 +181,8 @@ pub(super) fn drag_to<Msg>(env: &mut Env<'_, Msg>, position: Point) -> Vec<Msg> 
     }
     if handle.spec.live && sizes != drag.sent {
         drag.sent = Arc::clone(&sizes);
+        let pane = drag.pane.clone();
+        hold(env.input, pane);
         return vec![handle.spec.on_resize.call(sizes.to_vec())];
     }
     Vec::new()
@@ -203,10 +205,10 @@ pub(super) fn release<Msg>(env: &mut Env<'_, Msg>, position: Point) -> Vec<Msg> 
     {
         messages.push(spec.on_resize.call(sizes.to_vec()));
     }
-    if messages.is_empty() {
-        env.runtime.set_split_sizes(&drag.pane, None);
-    } else {
+    if !messages.is_empty() {
         hold(env.input, drag.pane);
+    } else if !env.input.split.pending.contains(&drag.pane) {
+        env.runtime.set_split_sizes(&drag.pane, None);
     }
     messages
 }
@@ -265,13 +267,14 @@ fn hold(input: &mut InputState, pane: WidgetId) {
     }
 }
 
-/// Bỏ lần kéo đang giữ, không phát gì; `true` nếu cỡ tạm vừa bị bỏ (cần một khung).
+/// Bỏ lần kéo đang giữ, không phát gì: cỡ tạm về cỡ đã phát nếu lần phát đó còn chờ dựng lại, không thì bị bỏ. `true` nếu
+/// cỡ tạm vừa đổi (cần một khung).
 pub(super) fn cancel(runtime: &mut UiRuntime, input: &mut InputState) -> bool {
-    input
-        .split
-        .drag
-        .take()
-        .is_some_and(|drag| runtime.set_split_sizes(&drag.pane, None))
+    let Some(drag) = input.split.drag.take() else {
+        return false;
+    };
+    let waiting = input.split.pending.contains(&drag.pane);
+    runtime.set_split_sizes(&drag.pane, waiting.then_some(drag.sent))
 }
 
 /// Sau khi chốt một khung: lần kéo mà vạch vừa mất capture (bị vô hiệu, modal mở, bị cắt hết) thì bị bỏ. `true` nếu cần một
