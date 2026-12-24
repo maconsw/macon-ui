@@ -13,7 +13,7 @@ use macon_ui::runtime::Ui;
 use macon_ui::widgets::split::{Pane, SplitPane};
 
 #[derive(Debug, Clone, PartialEq)]
-enum Msg {
+pub(crate) enum Msg {
     /// Ba cột của cửa sổ.
     Columns(Vec<f32>),
     /// Bảng và nhật ký trong cột giữa.
@@ -22,7 +22,7 @@ enum Msg {
     Table(Vec<f32>),
 }
 
-struct Panes {
+pub(crate) struct Panes {
     columns: Vec<f32>,
     rows: Vec<f32>,
     table: Vec<f32>,
@@ -79,7 +79,8 @@ impl Panes {
                 } else {
                     Length::Fixed(size)
                 };
-                Element::label(*text)
+                // `Element::row` không cắt con: vùng cuộn quanh nhãn một dòng cắt chữ ở mép ô.
+                Element::scroll_view(vec![Element::label(*text).wrap(false)])
                     .width(width)
                     .min_size(Size::new(CELL_MIN, 0.0))
             });
@@ -130,13 +131,18 @@ impl Ui for Panes {
     }
 }
 
+/// State lúc mở cửa sổ; test `examples_narrow` cũng dựng từ đây.
+pub(crate) fn demo() -> Panes {
+    Panes {
+        columns: vec![200.0, 1.0, 200.0],
+        rows: vec![1.0, 140.0],
+        table: vec![1.0, 120.0, 90.0],
+    }
+}
+
 fn main() -> Result<(), macon_ui::engine::Error> {
     macon_ui::app::run(
         WindowConfig::new("Macon UI: split", Size::new(960.0, 540.0)),
-        Panes {
-            columns: vec![200.0, 1.0, 200.0],
-            rows: vec![1.0, 140.0],
-            table: vec![1.0, 120.0, 90.0],
-        },
+        demo(),
     )
 }

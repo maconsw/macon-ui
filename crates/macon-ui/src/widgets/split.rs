@@ -84,7 +84,10 @@
 //!     |cols| cols,
 //! );
 //! let header: Element<Vec<f32>> = Element::split_pane(header.live(true)).height(Length::Hug);
-//! let cell = |text, width| Element::label(text).width(width).min_size(Size::new(min, 0.0));
+//! let cell = |text, width| {
+//!     let text = Element::label(text).wrap(false);
+//!     Element::scroll_view(vec![text]).width(width).min_size(Size::new(min, 0.0))
+//! };
 //! let row = Element::row(vec![
 //!     cell("ban-ke.txt", Length::Fill(cols[0])),
 //!     cell("12 KB", Length::Fixed(cols[1])),
@@ -94,6 +97,9 @@
 //! let table = Element::column(vec![header, row]).width(Length::Fill(1.0));
 //! assert_eq!(table.children().len(), 2);
 //! ```
+//!
+//! `Element::row` không cắt con: nhãn trong ô cỡ cố định dài hơn ô thì vẽ tràn sang ô bên (ô của `split_pane` và của `Table` thì
+//! cắt). Vì thế mỗi ô ở trên là một `scroll_view` quanh nhãn một dòng: nó cắt chữ ở mép ô, và không có gì để cuộn dọc.
 //!
 //! Để hàng thẳng với tiêu đề: `Pane::fixed` đi với `Length::Fixed`, `Pane::fill` với `Length::Fill`, cùng `min`; khe của hàng bằng
 //! bề dày vạch; có ít nhất một cột `fill`; tiêu đề `Hug` theo chiều cao và `live(true)` để hàng theo kịp khi đang kéo. Giới hạn:

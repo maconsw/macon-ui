@@ -80,7 +80,8 @@
 //! Đặt bảng trong [`Element::scroll_row`]: `Element::scroll_row(vec![Element::table(..)]).fill()`. Cửa sổ rộng thì bảng đầy nó như
 //! thường. Hẹp hơn tổng các cột (cỡ của cột `fixed`, `min` của cột `fill`, và các vạch) thì cột giữ cỡ và cả bảng cuộn ngang: tiêu đề
 //! đi cùng các ô, không cuộn dọc, và thanh cuộn dọc của thân đứng ở mép vùng nhìn. Không có `scroll_row` thì các cột co lại từ cột
-//! cuối. Khi thiếu chỗ, cột `fill` ở `min`: kéo vạch của nó chỉ đổi cột kề nó và bề rộng của bảng; muốn kéo tự do thì mọi cột là
+//! cuối. `scroll_row` thấp tới mức thanh cuộn ngang đè lên tiêu đề (thấp hơn tiêu đề cộng bề dày thanh) thì không có con trượt;
+//! con lăn và phím vẫn cuộn (bảng phải là con trực tiếp của `scroll_row`). Khi thiếu chỗ, cột `fill` ở `min`: kéo vạch của nó chỉ đổi cột kề nó và bề rộng của bảng; muốn kéo tự do thì mọi cột là
 //! `fixed`.
 //!
 //! # Giới hạn

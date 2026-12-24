@@ -10,6 +10,7 @@ use macon_ui::layouts::{LayoutNode, Length, ScrollInfo};
 use macon_ui::runtime::{EventFlow, Ui};
 use macon_ui::testing::Harness;
 use macon_ui::widgets::list::ListItem;
+use macon_ui::widgets::table::{Table, TableColumn, TableRow};
 use macon_ui::widgets::text_area::TextArea;
 use macon_ui::widgets::text_input::TextInput;
 use macon_ui::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
@@ -451,4 +452,41 @@ fn spaces_hanging_past_the_line_edge_scroll_no_further_than_the_field() {
         "{}",
         right_of_text(&h)
     );
+}
+
+#[test]
+fn a_row_too_low_for_its_table_header_shows_no_thumb() {
+    // Tiêu đề 32 dp, thanh 6 dp: từ 38 dp thì thanh đứng dưới tiêu đề.
+    fn table() -> Element<Msg> {
+        let rows = VirtualList::new(
+            50,
+            RowHeight::Fixed(28.0),
+            |i| Key::new(format!("r{i}")),
+            |i| VirtualRow::Cells(TableRow::new(format!("r{i}"), ["a"], Msg::Pick)),
+        );
+        let columns = vec![TableColumn::fixed("Tên", 500.0)];
+        Element::table(Table::new(columns, rows, |_| Msg::Pick))
+    }
+    fn tall(height: f32) -> Element<Msg> {
+        // Nút gốc luôn lấy cỡ cửa sổ: chiều cao thử đặt ở con.
+        let row = Element::scroll_row(vec![table()])
+            .width(Length::Fill(1.0))
+            .height(Length::Fixed(height));
+        Element::column(vec![row]).fill()
+    }
+    fn low() -> Element<Msg> {
+        tall(37.0)
+    }
+    fn enough() -> Element<Msg> {
+        tall(38.0)
+    }
+    assert!(info(&start(enough), "scroll_row").thumb.is_some());
+    let mut h = start(low);
+    assert_eq!(info(&h, "scroll_row").thumb, None);
+    // `wheel` đặt con trỏ ở y = 40, dưới vùng này.
+    h.send(PlatformEvent::Scroll {
+        delta: ScrollDelta::Points { x: -40.0, y: 0.0 },
+        position: Point::new(50.0, 10.0),
+    });
+    assert_eq!(offset(&h, "scroll_row"), 40.0, "con lăn vẫn cuộn");
 }
