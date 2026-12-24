@@ -8,7 +8,8 @@
 //! trong `Frame`) phải khớp danh sách đã gửi đó từng lệnh, theo thứ tự, kể cả clip (`trace_mismatch`): một lệnh có trên
 //! màn hình mà vết bỏ sót không lọt qua các phép so ở dưới. Mỗi lệnh vẽ được gán cho nút phát ra nó và phần của
 //! nút (`PaintPart`; nền gốc: thân của nút gốc; thanh cuộn: `ScrollView` của nó; vòng focus: nút đang focus). Từ đó, với
-//! mỗi nút (ghép theo `WidgetId` và đời): hình học (`rect`, `content`, `clip`, `measured`, `content_size`, `scroll`),
+//! mỗi nút (ghép theo `WidgetId` và đời): hình học (`rect`, `content`, `wrap_width`, `clip`, `measured`, `content_size`, `scroll`,
+//! `columns`),
 //! danh sách id con, lệnh vẽ của từng phần; và cả danh sách lệnh của khung theo thứ tự phát toàn cục.
 //!
 //! **Giới hạn** (ghi theo bài học U-R1): oracle dùng chung layout và paint với đường thật. Thứ được kiểm ở đây là
@@ -66,6 +67,8 @@ use crate::testing::{FakeHost, FiredTimer};
 use crate::themes::{ColorRole, Theme};
 use crate::widgets::canvas::Canvas;
 use crate::widgets::list::{ListItem, ListView};
+use crate::widgets::split::{Pane, SplitPane};
+use crate::widgets::table::{Table, TableColumn, TableRow};
 use crate::widgets::tabs::{Tab, TabBar};
 use crate::widgets::text_area::{AreaCaret, TextArea, Wrap};
 use crate::widgets::text_input::{CaretMetrics, TextInput};
@@ -462,7 +465,7 @@ struct NodeFacts {
     life: u64,
     parent: Option<usize>,
     children: Vec<WidgetId>,
-    /// `rect`, `content`, `clip`, `measured`, `content_size`, `scroll` (dạng `Debug`: so theo bit cả `-0.0`, `NaN`).
+    /// `rect`, `content`, `wrap_width`, `clip`, `measured`, `content_size`, `scroll`, `columns` (dạng `Debug`: so theo bit cả `-0.0`, `NaN`).
     geometry: String,
     /// Lệnh vẽ của nút (kèm clip) theo từng phần (`PaintPart`: thân, thanh cuộn, vòng focus), theo thứ tự phát.
     parts: [Vec<Cmd>; 3],
@@ -614,10 +617,12 @@ where
                 (
                     n.rect,
                     n.content,
+                    n.wrap_width,
                     n.clip,
                     n.measured,
                     n.content_size,
-                    n.scroll
+                    n.scroll,
+                    &n.columns
                 )
             ),
             parts: std::mem::take(&mut parts[i]),
@@ -3669,4 +3674,206 @@ fn the_invalidation_oracle_holds_on_virtual_list_scenarios() {
     }
     assert!(twice > 20, "khung áp hai lần: {twice}");
     assert!(scrolled > 20, "khung chỉ cuộn có áp: {scrolled}");
+}
+
+/// Bảng ba cột trên một nhãn.
+struct TableApp {
+    /// Trong một `scroll_row`, hẹp hơn các cột.
+    sideways: bool,
+    /// Cột thứ ba chứa một nút, bật tắt được theo hàng đang chọn.
+    widgets: bool,
+    cols: Vec<f32>,
+    selected: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum TableMsg {
+    Cols(Vec<f32>),
+    Select(usize),
+}
+
+impl Ui for TableApp {
+    type Msg = TableMsg;
+
+    fn update(&mut self, msg: TableMsg) {
+        match msg {
+            TableMsg::Cols(cols) => self.cols = cols,
+            TableMsg::Select(row) => self.selected = Some(row),
+        }
+    }
+
+    fn view(&self) -> Element<TableMsg> {
+        let (selected, widgets) = (self.selected, self.widgets);
+        let rows = VirtualList::new(
+            200,
+            RowHeight::Fixed(28.0),
+            |i| Key::new(format!("h{i}")),
+            move |i| {
+                let cells = ["tên dài của hàng", "cỡ của hàng", "ngày sửa"];
+                let mut row = TableRow::new(format!("h{i}"), cells, TableMsg::Select(i));
+                if widgets && i % 3 != 1 {
+                    // Hàng đang chọn có nút ở cột khác: cột của widget đổi khi chọn.
+                    let column = if selected == Some(i) { 1 } else { 2 };
+                    row = row.widget(column, Element::button("Mở", TableMsg::Select(i + 1)));
+                }
+                VirtualRow::Cells(row.selected(selected == Some(i)))
+            },
+        );
+        let columns = vec![
+            TableColumn::fill("Tên", self.cols[0]),
+            TableColumn::fixed("Cỡ", self.cols[1]).align_end(),
+            TableColumn::fixed("Sửa", self.cols[2]),
+        ];
+        let table = Table::new(columns, rows.first_selected(selected), TableMsg::Cols);
+        let table = Element::table(table);
+        let table = if self.sideways {
+            Element::scroll_row(vec![table]).fill()
+        } else {
+            table
+        };
+        Element::column(vec![table, Element::label("chân")])
+    }
+}
+
+/// Oracle của bit trên bảng: rê vạch tiêu đề, nhả, cuộn, nhấp hàng, phím. Rê vạch không đổi `rect` của hàng nào, chỉ đổi
+/// mép các cột (`LayoutNode::columns`). Nửa số seed đặt bảng trong một `scroll_row` hẹp và cuộn cả hai trục.
+#[test]
+fn the_invalidation_oracle_holds_on_a_table() {
+    let button = |state, position| PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state,
+        position,
+    };
+    let mut dragged = 0;
+    let mut slid = 0;
+    for seed in 0..24u64 {
+        let sideways = seed >= 12;
+        let mut rng = Rng(47_000 + seed);
+        let mut host = FakeHost::new();
+        let mut app = UiApp::new(TableApp {
+            sideways,
+            widgets: seed % 2 == 1,
+            cols: vec![1.0, 80.0, 90.0],
+            selected: None,
+        });
+        let width = if sideways { 150.0 } else { 360.0 };
+        app.handle(resized(Size::new(width, 240.0), 1.0), &mut host);
+        app.handle(redraw(), &mut host);
+        app.handle(redraw(), &mut host);
+        let mut f0 = capture(&app, &mut host, "mở đầu");
+        let mut held: Option<Point> = None;
+        for step in 0..40 {
+            let label = match rng.below(6) {
+                0..=2 => {
+                    let from = held.unwrap_or_else(|| {
+                        let nodes = app.layout().nodes().iter();
+                        let bars: Vec<_> = nodes.filter(|n| n.tag == "splitter").collect();
+                        let bar = bars[rng.below(bars.len())].rect;
+                        Point::new(bar.origin.x + 4.0, bar.origin.y + 8.0)
+                    });
+                    if held.is_none() {
+                        app.handle(PlatformEvent::PointerMoved { position: from }, &mut host);
+                        app.handle(button(ButtonState::Pressed, from), &mut host);
+                    }
+                    let to = Point::new(from.x + rng.below(61) as f32 - 30.0, from.y);
+                    app.handle(PlatformEvent::PointerMoved { position: to }, &mut host);
+                    held = Some(to);
+                    "rê vạch"
+                }
+                3 => {
+                    let at = held.take().unwrap_or(Point::new(40.0, 60.0));
+                    app.handle(button(ButtonState::Pressed, at), &mut host);
+                    app.handle(button(ButtonState::Released, at), &mut host);
+                    "nhả hay nhấp"
+                }
+                4 => {
+                    let y = [28.0, -56.0, -7.0][rng.below(3)];
+                    if sideways {
+                        let x = [-40.0, -9.0, 25.0][rng.below(3)];
+                        let wheel = PlatformEvent::Scroll {
+                            delta: ScrollDelta::Points { x, y },
+                            position: Point::new(40.0, 60.0),
+                        };
+                        app.handle(wheel, &mut host);
+                    } else {
+                        app.handle(virtual_wheel(y), &mut host);
+                    }
+                    "con lăn"
+                }
+                _ => {
+                    for event in key_events([NamedKey::Tab, NamedKey::ArrowDown][rng.below(2)]) {
+                        app.handle(event, &mut host);
+                    }
+                    "phím"
+                }
+            };
+            app.handle(redraw(), &mut host);
+            let ctx = format!("seed {seed} bước {step} ({label})");
+            let f1 = capture(&app, &mut host, &ctx);
+            check(&f0, &f1, &ctx, false);
+            dragged += usize::from(held.is_some() && f1.stats.rebuilds == 0);
+            let row = app.layout().nodes().iter().find(|n| n.tag == "scroll_row");
+            let offset = row.and_then(|n| n.scroll).map_or(0.0, |s| s.offset);
+            slid += usize::from(offset > 0.0);
+            app.handle(redraw(), &mut host);
+            let f2 = capture(&app, &mut host, &ctx);
+            check(&f1, &f2, &format!("{ctx}, khung kế"), true);
+            f0 = f2;
+        }
+    }
+    assert!(dragged > 50, "khung chỉ kéo: {dragged}");
+    assert!(slid > 50, "khung đã cuộn ngang: {slid}");
+}
+
+/// Nhãn `wrap` trong ô đầu của một `split_pane`.
+struct WrapSplit;
+
+impl Ui for WrapSplit {
+    type Msg = ();
+
+    fn update(&mut self, _msg: ()) {}
+
+    fn view(&self) -> Element<()> {
+        let text = Element::label("một nhãn dài phải xuống dòng trong ô hẹp").wrap(true);
+        let panes = vec![
+            Pane::fixed(text, 100.1),
+            Pane::fill(Element::stack(vec![]), 1.0),
+        ];
+        Element::split_pane(SplitPane::row(panes, |_| ()))
+    }
+}
+
+/// ui#74: kéo vạch chưa tới một pixel: mọi hộp đã snap giữ nguyên, chỉ bề rộng xuống dòng (`LayoutNode::wrap_width`) và lệnh
+/// vẽ chữ của nhãn đổi. Quy tắc 3 phải tính cả bề rộng đó.
+#[test]
+fn a_wrap_width_change_without_a_moved_box_is_a_geometry_change() {
+    let mut host = FakeHost::new();
+    let mut app = UiApp::new(WrapSplit);
+    app.handle(resized(Size::new(308.0, 200.0), 1.0), &mut host);
+    app.handle(redraw(), &mut host);
+    let bar = app.layout().nodes().iter().find(|n| n.tag == "splitter");
+    let bar = bar.expect("có vạch").rect.origin;
+    let from = Point::new(bar.x + 4.0, bar.y + 8.0);
+    app.handle(PlatformEvent::PointerMoved { position: from }, &mut host);
+    let press = PlatformEvent::PointerButton {
+        button: PointerButton::Primary,
+        state: ButtonState::Pressed,
+        position: from,
+    };
+    app.handle(press, &mut host);
+    app.handle(redraw(), &mut host);
+    let f0 = capture(&app, &mut host, "đã nhấn");
+    let label = |app: &UiApp<WrapSplit>| {
+        let node = app.layout().nodes().iter().find(|n| n.tag == "label");
+        node.expect("có nhãn").clone()
+    };
+    let before = label(&app);
+    let to = Point::new(from.x + 0.25, from.y);
+    app.handle(PlatformEvent::PointerMoved { position: to }, &mut host);
+    app.handle(redraw(), &mut host);
+    let f1 = capture(&app, &mut host, "đã rê");
+    let after = label(&app);
+    assert_eq!((before.rect, before.content), (after.rect, after.content));
+    assert_ne!(before.wrap_width, after.wrap_width, "tiền đề");
+    check(&f0, &f1, "đã rê", false);
 }

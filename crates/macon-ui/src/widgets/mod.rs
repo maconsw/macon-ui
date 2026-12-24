@@ -58,14 +58,28 @@
 //!
 //! [`virtual_list`] (U-VIRTUAL-LIST) là danh sách mà chỉ các hàng quanh vùng nhìn có node: `view` trả một node không con, và
 //! `UiApp` dựng các hàng `list_entry` (cùng loại với `list.rs`) cho dải hàng suy từ layout.
+//!
+//! [`split`] (U-SPLIT) là các ô ngăn bằng vạch kéo được: node `split_pane` có con lần lượt là ô, vạch, ô... Vạch là node
+//! riêng (`splitter`) nên hit-test, capture, focus và modal dùng đúng `InputIndex` như hàng danh sách.
+//!
+//! [`checkbox`] (U-CHECKBOX) là ô đánh dấu có nhãn ([`Checkbox`](checkbox::Checkbox)); app giữ trạng thái, widget không có
+//! state riêng.
+//!
+//! [`dock`] (U-DOCK) là khung bảng ghép được: node `dock` có con là thanh tab, nội dung và vạch của **mọi** ô, xếp phẳng, nên
+//! chia hay chuyển một nhóm không đổi id của bảng nào. Vạch là cùng loại node với `split`.
 
 pub mod button;
 pub mod canvas;
+pub mod checkbox;
+pub mod dock;
+pub mod image;
 pub mod label;
 pub mod list;
 pub mod modal;
 pub mod panel;
 pub mod scroll;
+pub mod split;
+pub mod table;
 pub mod tabs;
 pub mod text_area;
 pub mod text_input;

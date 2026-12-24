@@ -23,6 +23,7 @@
 //! yêu cầu CHƯA áp dụng tối ưu "bỏ qua `draw` nếu `DisplayList` giống khung trước" ở Beta.
 
 use crate::components::Element;
+use crate::components::kinds::split::SPLITTER_TAG;
 use crate::components::kinds::virtual_list::RowGrid;
 use crate::engine::input::{Key as InputKey, Modifiers};
 use crate::engine::platform::PlatformEvent;
@@ -497,6 +498,8 @@ pub struct UiRuntime {
     relayout: bool,
     /// Phần theo đời của các danh sách ảo đang sống (hàng nào có node, chỉ số hàng hoạt động). Mục chết cùng đời node.
     virtuals: std::collections::HashMap<WidgetId, VirtualState>,
+    /// Chữ mà IME đang soạn dở lúc ô mất focus hay bị gỡ, theo thứ tự, chờ `UiApp` chốt ([`Self::take_interrupted`]).
+    interrupted: Vec<(crate::widget_state::canvas::Life, String)>,
     /// Số lời gọi closure của các danh sách ảo chưa được đọc vào bộ đếm của một khung.
     virtual_calls: VirtualCalls,
 }
@@ -573,6 +576,8 @@ impl UiRuntime {
         let mut report = ReconcileReport::default();
         let widgets = tree.widgets();
         let before_len = self.order.len();
+        // Chỉ ô đang focus có thể đang soạn; đọc trước khi nút bị gỡ hay đặt lại.
+        let composing = self.focus.as_ref().and_then(|id| self.composition_of(id));
         // Phần tử cũ và mới theo thứ tự duyệt trước, đi song song với lượt (3), chỉ khi có cây cũ để so
         // (`reconcile` công khai không có). Đường layout lại do cuộn không đi qua `apply`, trừ (từ U-VIRTUAL-LIST) khung
         // cuộn phải vật chất hoá hàng mới của danh sách ảo: khung đó `apply` với cây đã áp lần trước làm cây cũ.
@@ -701,6 +706,7 @@ impl UiRuntime {
         }
         if self.focus.as_ref().is_some_and(|f| gone.contains(f)) {
             report.focus_cleared = self.focus.take();
+            self.interrupted.extend(composing);
         }
         report
     }
@@ -788,6 +794,8 @@ impl UiRuntime {
                 continue;
             };
             let mut bits = env;
+            // Vạch của `dock` đổi tỉ lệ giữ tạm (chỉ vạch của `dock` giữ nó; `split_pane` giữ ở chính nó).
+            let mut held_ratio = false;
             let painted = n.painted.as_deref().unwrap_or(&self.blank);
             debug_assert!(
                 n.touched || n.state == *painted,
@@ -797,6 +805,8 @@ impl UiRuntime {
             if n.touched {
                 if n.state != *painted {
                     bits |= classify_state(painted, &n.state);
+                    held_ratio =
+                        n.tag == SPLITTER_TAG && n.state.split_sizes != painted.split_sizes;
                     if !n.queued {
                         n.queued = true;
                         self.unpainted.push(node);
@@ -812,6 +822,16 @@ impl UiRuntime {
             }
             n.mark(frame, bits);
             counts.add(n.bits);
+            // Chỗ của các ô do node `dock` tính. Cha đứng trước con trong `order` nên đã được đánh dấu và đếm.
+            if held_ratio
+                && let Some(parent) = n.id.parent()
+                && let Some(&parent) = self.index.get(&parent)
+                && let Some(p) = self.nodes.get_mut(parent)
+                && !p.bits.contains(Invalidation::LAYOUT)
+            {
+                p.mark(frame, Invalidation::LAYOUT);
+                counts.layout += 1;
+            }
         }
         counts
     }
@@ -1062,6 +1082,24 @@ impl UiRuntime {
         &mut self.capture
     }
 
+    /// Chữ IME đang soạn ở ô nhập `id`, nếu có.
+    pub(crate) fn composing_text(&self, id: &WidgetId) -> Option<String> {
+        let edit = self.state(id)?.edit.as_ref()?;
+        edit.preedit().map(|p| p.text.clone())
+    }
+
+    /// Đời của ô `id` cùng chữ IME đang soạn ở nó.
+    fn composition_of(&self, id: &WidgetId) -> Option<(crate::widget_state::canvas::Life, String)> {
+        self.life(id).zip(self.composing_text(id))
+    }
+
+    /// Lấy phiên soạn bị ngắt sớm nhất chưa xử lý: ô (theo đời) và chữ dở của nó.
+    pub(crate) fn take_interrupted(
+        &mut self,
+    ) -> Option<(crate::widget_state::canvas::Life, String)> {
+        (!self.interrupted.is_empty()).then(|| self.interrupted.remove(0))
+    }
+
     /// Đời hiện tại của widget `id` (id và thế hệ), nếu runtime đang theo dõi nó.
     pub(crate) fn life(&self, id: &WidgetId) -> Option<crate::widget_state::canvas::Life> {
         self.generation(id)
@@ -1105,28 +1143,27 @@ impl UiRuntime {
     /// Đặt widget focus (cập nhật `WidgetState::focused`); `true` nếu có đổi. Id không có trong runtime bị
     /// coi như `None`.
     ///
-    /// Setter **duy nhất** của focus, nên cũng là chỗ duy nhất huỷ preedit của ô nhập văn bản vừa mất focus (U8b r4):
-    /// huỷ **ngay lúc** focus rời ô, không đợi cuối lô thông điệp, nên rời ô rồi quay lại cùng ô trong một lô (hai
-    /// `on_message` gọi `UiCx::blur` rồi `UiCx::focus`) vẫn huỷ preedit.
+    /// Setter **duy nhất** của focus, nên cũng là chỗ duy nhất gỡ preedit của ô nhập văn bản vừa mất focus (U8b r4):
+    /// gỡ **ngay lúc** focus rời ô, không đợi cuối lô thông điệp, nên rời ô rồi quay lại cùng ô trong một lô (hai
+    /// `on_message` gọi `UiCx::blur` rồi `UiCx::focus`) cũng vậy. Chữ dở không mất: nó chờ ở
+    /// [`Self::take_interrupted`] để `UiApp` chốt vào đúng ô đó (ui#66).
     pub(crate) fn set_focus(&mut self, id: Option<WidgetId>) -> bool {
         let id = id.filter(|i| self.index.contains_key(i));
         if self.focus == id {
             return false;
         }
-        if let Some(old) = self.focus.take()
-            && let Some(entry) = self.node_mut(&old)
-        {
-            entry.state.focused = false;
-            let composing = entry
-                .state
-                .edit
-                .as_ref()
-                .and_then(|e| e.preedit())
-                .is_some();
-            if composing && let Some(mut edit) = entry.state.edit.clone() {
-                edit.apply(crate::text_edit::EditCommand::ClearPreedit);
-                self.set_edit(&old, Some(edit));
+        if let Some(old) = self.focus.take() {
+            let composing = self.composition_of(&old);
+            if let Some(entry) = self.node_mut(&old) {
+                entry.state.focused = false;
+                if composing.is_some()
+                    && let Some(mut edit) = entry.state.edit.clone()
+                {
+                    edit.apply(crate::text_edit::EditCommand::ClearPreedit);
+                    self.set_edit(&old, Some(edit));
+                }
             }
+            self.interrupted.extend(composing);
         }
         if let Some(new) = &id
             && let Some(entry) = self.node_mut(new)
@@ -1166,10 +1203,11 @@ impl UiRuntime {
 
     /// Báo một nguồn thay đổi cuộn cho bộ phân xử ([`ScrollIntent::arbitrate`], bảng ở `crate::widgets::scroll`): mọi
     /// nguồn (con lăn, phím, nhấn/kéo thanh cuộn, focus đổi, `blur`, `scroll_into_view`) gọi hàm này **trước** khi đổi độ
-    /// lệch. Còn yêu cầu đang chờ thì khung kế tiếp phải layout lại để thực hiện nó.
+    /// lệch. Còn yêu cầu đang chờ cần layout ([`PendingScroll::needs_layout`]) thì khung kế tiếp phải layout lại để thực
+    /// hiện nó.
     pub(crate) fn scroll_intent(&mut self, intent: ScrollIntent) {
         self.scroll_pending = intent.arbitrate(std::mem::take(&mut self.scroll_pending));
-        if self.scroll_pending.is_some() {
+        if self.scroll_pending.needs_layout() {
             self.relayout = true;
         }
     }
@@ -1178,6 +1216,11 @@ impl UiRuntime {
     /// focus mà đích không còn giữ focus ([`PendingScroll::take_for_frame`]).
     pub(crate) fn take_scroll_request(&mut self) -> Option<WidgetId> {
         self.scroll_pending.take_for_frame(self.focus.as_ref())
+    }
+
+    /// Lấy (và xoá) yêu cầu giữ con trỏ của ô vừa gõ trong tầm nhìn, sau khi khung đã dựng ([`PendingScroll::take_caret`]).
+    pub(crate) fn take_caret_request(&mut self) -> Option<(WidgetId, bool)> {
+        self.scroll_pending.take_caret(self.focus.as_ref())
     }
 
     /// Có đổi cuộn chưa được layout phản ánh không.
@@ -1284,6 +1327,39 @@ impl UiRuntime {
                 entry.state.area_caret = caret;
                 entry.touched = true;
                 self.queue_painted(node);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Đặt cỡ tạm của các ô (`WidgetState::split_sizes`) của `split_pane` `id`: setter duy nhất của nó (H5); `true` nếu có
+    /// đổi, và khi đó khung kế tiếp phải layout lại. Id không có trong runtime: không làm gì.
+    pub(crate) fn set_split_sizes(
+        &mut self,
+        id: &WidgetId,
+        sizes: Option<std::sync::Arc<[f32]>>,
+    ) -> bool {
+        match self.node_mut(id) {
+            Some(entry) if entry.state.split_sizes != sizes => {
+                entry.state.split_sizes = sizes;
+                self.relayout = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Đặt hình xem trước của lần kéo tab (`WidgetState::drop_preview`) trên `dock` `id`: setter duy nhất của nó (H5); `true` nếu có
+    /// đổi (bit `PAINT`; layout không đọc nó).
+    pub(crate) fn set_drop_preview(
+        &mut self,
+        id: &WidgetId,
+        preview: Option<crate::engine::geometry::Rect>,
+    ) -> bool {
+        match self.node_mut(id) {
+            Some(entry) if entry.state.drop_preview != preview => {
+                entry.state.drop_preview = preview;
                 true
             }
             _ => false,
@@ -1852,7 +1928,7 @@ mod runtime_tests {
         use crate::text_edit::TextEditState;
         use crate::widgets::text_area::AreaCaret;
         type Write = fn(&mut UiRuntime, &WidgetId);
-        let writes: [(&str, Write); 10] = [
+        let writes: [(&str, Write); 11] = [
             ("state_mut", |rt, id| {
                 rt.state_mut(id).expect("có state").pressed = true;
             }),
@@ -1883,6 +1959,9 @@ mod runtime_tests {
             ("set_area_caret", |rt, id| {
                 assert!(rt.set_area_caret(id, AreaCaret::default().with_revealed_for_test()));
             }),
+            ("set_split_sizes", |rt, id| {
+                assert!(rt.set_split_sizes(id, Some([1.0, 2.0].into())));
+            }),
         ];
         let id = pos(0);
         let seal = |rt: &mut UiRuntime| {
@@ -1907,6 +1986,53 @@ mod runtime_tests {
             assert_ne!(seal(&mut rt), Invalidation::NONE, "{name}: ghi");
             assert_eq!(seal(&mut rt), Invalidation::NONE, "{name}: mốc đã chép");
         }
+    }
+
+    /// Tỉ lệ tạm của dock nằm ở state của vạch, còn chỗ của các ô do node `dock` tính: ghi hay bỏ tỉ lệ đó đánh dấu
+    /// `LAYOUT` cho cả `dock` (quy tắc 4 của `invalidation`), và bộ đếm tính mỗi nút một lần.
+    #[test]
+    fn a_held_dock_ratio_marks_layout_on_the_dock() {
+        use crate::widgets::dock::{Dock, DockSide, DockTab, DockTarget, DockTree};
+        const LAYOUT: Invalidation = Invalidation::LAYOUT;
+        let mut tree = DockTree::new([Key::new("a")]).expect("cây");
+        let group = tree.group_of(&Key::new("a")).expect("nhóm");
+        tree.insert(
+            Key::new("b"),
+            DockTarget::Beside {
+                group,
+                side: DockSide::Right,
+            },
+        )
+        .expect("chia");
+        let dock = Dock::new(&tree, |_| DockTab::new("x"), |_| El::label("x"), |_| ());
+        let mut rt = UiRuntime::new();
+        rt.reconcile(&El::dock(dock)).unwrap();
+        let root = WidgetId::root();
+        // Thứ tự cây: thanh tab, nội dung, vạch, thanh tab, nội dung.
+        let splitter = rt
+            .order
+            .iter()
+            .filter_map(|&n| rt.nodes.get(n))
+            .find(|n| n.tag == SPLITTER_TAG)
+            .map(|n| n.id.clone())
+            .expect("vạch");
+        rt.seal_frame_bits(FRESH, true);
+        rt.commit_painted();
+        for sizes in [Some([0.25].into()), Some([0.75].into()), None] {
+            assert!(rt.set_split_sizes(&splitter, sizes));
+            rt.begin_frame_bits();
+            let counts = rt.seal_frame_bits(Invalidation::NONE, false);
+            assert_eq!(bits_of(&rt, &splitter), LAYOUT);
+            assert_eq!(bits_of(&rt, &root), LAYOUT);
+            assert_eq!(counts.layout, 2);
+            rt.commit_painted();
+        }
+        rt.begin_frame_bits();
+        let counts = rt.seal_frame_bits(Invalidation::NONE, false);
+        assert_eq!(
+            (bits_of(&rt, &root), counts.layout),
+            (Invalidation::NONE, 0)
+        );
     }
 
     /// Quy tắc `NaN` của `invalidation` ("`NaN` không bằng chính nó nên luôn cho bit") đúng ở mọi khung, không chỉ ở khung

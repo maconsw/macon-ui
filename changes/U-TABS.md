@@ -61,7 +61,7 @@ của `widgets::tabs`, cùng tệp widget theo quy tắc điểm nối; cần tr
   tablist của WAI-ARIA; đặc tả không nói rõ, chọn vòng tròn), Home/End, Delete đóng tab đang chọn nếu đóng được, Enter/Space chọn.
   Tổ hợp có Ctrl/Alt/Logo bị bỏ qua (dành cho phím tắt của app, ví dụ `Ctrl+Tab`).
 - Chuột: nút chính chọn / đóng (nút ×) / cuộn một tab (nút ◂ ▸); nút giữa đóng tab dưới con trỏ nếu đóng được; con lăn cuộn ngang
-  (`y < 0` sang phải, 48 dp mỗi dòng). Lần nhấn chốt đích (loại vùng, **khoá** tab) theo khung đã vẽ; lần nhả là cú nhấp khi khung
+  (`y < 0` hoặc `x < 0` sang phải, 48 dp mỗi dòng). Lần nhấn chốt đích (loại vùng, **khoá** tab) theo khung đã vẽ; lần nhả là cú nhấp khi khung
   đã vẽ lúc nhả còn vùng đó tại điểm nhả; lần nhấn mất hiệu lực (vùng biến mất ở một khung, mất focus cửa sổ, nhấn nút khác...) bị
   huỷ và lần nhả của nó không tới app (mục "Codex tabs-r3").
 - Đưa tab chọn vào khung (`TabStrip::reveal`): thấy trọn khi dải tab rộng ít nhất một tab (thanh tràn rộng ≥ `min_width + 2 × min_target`,
@@ -528,6 +528,11 @@ Tóm tắt phần chạm tới thanh tab, không đổi bảng nào ở trên:
   bị che: mỗi cái > 20).
 - Test giao nhau ở `tests/scroll_tabs.rs`.
 
+## Hành vi đổi
+
+- Con lăn ngang và touchpad (`x`) cuộn dải tab cùng chiều với `scroll_row`: `x > 0` về đầu (trước đây sang phải). Trục dọc `y` giữ
+  nguyên. Quyết định: ui#96 (`U-TABLES-DOCK-MANUAL.md`). Chưa thử trên touchpad thật.
+
 ## Chưa kiểm / không chắc
 
 - Chưa chạy trên cửa sổ thật; chưa so GPU. Vị trí dọc của chữ và độ rộng chữ của huy hiệu dựa trên số đo danh nghĩa
@@ -536,7 +541,7 @@ Tóm tắt phần chạm tới thanh tab, không đổi bảng nào ở trên:
   đặc tả cố định 96 và nút × ≥ 24, nên nhãn ngắn thì vừa, nhãn dài (ví dụ "Phiên 12") có thể bị cắt ở tab thu nhỏ hết cỡ; app muốn nhiều chỗ
   hơn thì tăng `tab_width(min, ..)`.
 - Chiều rộng `Hug` của thanh là 0 (lá không có kích thước tự nhiên theo chiều ngang); dùng `Fill` (mặc định) hoặc `Fixed`.
-- Dấu của `ScrollDelta` ngang (`x > 0` sang phải) theo suy luận từ winit, chưa thử trên thiết bị; dọc theo tài liệu của engine
+- Dấu của `ScrollDelta` ngang (`x > 0` về đầu) theo suy luận từ winit, chưa thử trên thiết bị; dọc theo tài liệu của engine
   (`y > 0` là nội dung cuộn lên).
   Tài liệu của `testing::Harness::scroll_at` (U6) viết "dương là cuộn xuống theo quy ước winit", dễ đọc ngược với câu của engine;
   test ghép U6 của thanh tab chỉ dựa vào dấu của `ScrollDelta` (âm là sang phải), không dựa vào câu đó. Không sửa mã U6 ở PR này.

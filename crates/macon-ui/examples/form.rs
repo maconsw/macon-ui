@@ -22,6 +22,7 @@ use macon_ui::engine::geometry::Size;
 use macon_ui::engine::platform::WindowConfig;
 use macon_ui::layouts::{Insets, Length};
 use macon_ui::runtime::Ui;
+use macon_ui::widgets::checkbox::Checkbox;
 use macon_ui::widgets::modal::Modal;
 use macon_ui::widgets::text_input::TextInput;
 
@@ -32,6 +33,8 @@ enum Msg {
     Name(String),
     /// Ô "Ghi chú" đổi chữ đã chốt.
     Note(String),
+    /// Bật/tắt "Gửi cả ghi chú".
+    ToggleNote,
     /// Enter ở ô "Tên".
     Submit,
     /// Mở hộp thoại.
@@ -49,6 +52,7 @@ enum Msg {
 struct Form {
     name: String,
     note: String,
+    with_note: bool,
     dialog: Option<String>,
 }
 
@@ -62,7 +66,9 @@ impl Ui for Form {
             // Giới hạn do app: không nhận chữ số (app từ chối thì ô trở về giá trị cũ).
             Msg::Note(s) if s.chars().any(|c| c.is_ascii_digit()) => println!("từ chối: có chữ số"),
             Msg::Note(s) => self.note = s,
-            Msg::Submit => println!("gửi: {:?} / {:?}", self.name, self.note),
+            Msg::ToggleNote => self.with_note = !self.with_note,
+            Msg::Submit if self.with_note => println!("gửi: {:?} / {:?}", self.name, self.note),
+            Msg::Submit => println!("gửi: {:?}", self.name),
             Msg::Open => self.dialog = Some(String::new()),
             Msg::Dialog(s) => self.dialog = Some(s),
             Msg::Cancel => println!("huỷ"),
@@ -86,6 +92,12 @@ impl Ui for Form {
                     .max_len(40),
             )
             .with_key("note"),
+            Element::checkbox(Checkbox::new(
+                "Gửi cả ghi chú",
+                self.with_note,
+                Msg::ToggleNote,
+            ))
+            .with_key("with_note"),
             Element::button("Mở hộp thoại", Msg::Open).with_key("open"),
         ])
         .padding(Insets::all(16.0))

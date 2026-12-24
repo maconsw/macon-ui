@@ -382,7 +382,7 @@ impl SpacingTokens {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Typography {
-    /// Họ font mặc định. Engine chưa có độ đậm (bold), nên token chưa có weight.
+    /// Họ font mặc định. Token chưa có độ đậm: xem `changes/U-TEXT-WEIGHT.md`.
     pub family: FontFamily,
     /// Chú thích.
     pub caption: f32,
@@ -472,12 +472,15 @@ pub struct ControlTokens {
     /// Bề dày thanh cuộn: 6. Thanh cuộn không phải vùng bấm riêng: kéo/cuộn bằng bánh xe và bàn phím, nên
     /// không chịu ràng buộc `min_target`.
     pub scrollbar_width: f32,
+    /// Experimental: Bề dày vạch kéo của `split_pane`: 8 (xem [`crate::widgets::split`] về cỡ này so với `min_target`).
+    pub splitter_size: f32,
 }
 
 impl ControlTokens {
     /// Experimental: Dựng từ mười hai kích thước (dp), theo thứ tự trường: `min_target`, `control_height`,
     /// `compact_height`, `tab_bar_height`, `status_bar_height`, `sidebar_width`, `list_row_height`,
-    /// `tab_close_size`, `icon_size`, `focus_ring_width`, `outline_width`, `scrollbar_width`.
+    /// `tab_close_size`, `icon_size`, `focus_ring_width`, `outline_width`, `scrollbar_width`. `splitter_size` là 8; gán
+    /// trường đó để đổi.
     #[allow(clippy::too_many_arguments)]
     pub const fn new(
         min_target: f32,
@@ -506,6 +509,7 @@ impl ControlTokens {
             focus_ring_width,
             outline_width,
             scrollbar_width,
+            splitter_size: 8.0,
         }
     }
 
@@ -687,6 +691,7 @@ impl Theme {
                 focus_ring_width: 2.0,
                 outline_width: 1.0,
                 scrollbar_width: 6.0,
+                splitter_size: 8.0,
             },
         }
     }

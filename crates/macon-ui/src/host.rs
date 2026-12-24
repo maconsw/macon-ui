@@ -10,8 +10,10 @@ use crate::engine::Error;
 use crate::engine::clipboard::ClipboardError;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Rect, Size};
+use crate::engine::graphics::image::DecodedImage;
+use crate::engine::graphics::texture::TextureHandle;
 use crate::engine::input::CursorIcon;
-use crate::engine::platform::{Context, RedrawMode};
+use crate::engine::platform::{Context, RedrawMode, WindowCommand};
 use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::{TextStyle, TextSystem};
 
@@ -121,6 +123,49 @@ pub trait UiHost {
     /// một lần xin (không bao giờ trả lời nó) mà vẫn trả lời các lần sau thì mọi câu sau bị coi là muộn và bị bỏ, tới khi
     /// đổi host (an toàn: không mất chữ).
     fn request_clipboard_text(&mut self) {}
+    /// Bật hay tắt IME cho cửa sổ (`Context::set_ime_allowed` của engine). `UiApp` tắt nó khi một phiên soạn của ô nhập bị
+    /// ngắt (đổi focus, nhấp chuột, ô bị gỡ) để hệ điều hành bỏ phiên đó, rồi bật lại ở sự kiện **kế tiếp**: engine gộp
+    /// các lệnh của một sự kiện (lần gọi cuối thắng), nên tắt rồi bật trong cùng sự kiện không có tác dụng. Mặc định không
+    /// làm gì: phiên soạn của hệ điều hành có thể sống tiếp ở ô mới.
+    fn set_ime_allowed(&mut self, allowed: bool) {
+        let _ = allowed;
+    }
+    /// Experimental: Gửi một lệnh cửa sổ (kéo, thu nhỏ, phóng to, mở menu) như `Context::window_command` của engine: áp
+    /// sau sự kiện hiện tại, lần gọi cuối trong một sự kiện thắng. Mặc định không làm gì (host không có cửa sổ).
+    fn window_command(&mut self, command: WindowCommand) {
+        let _ = command;
+    }
+    /// Experimental: Tạo texture từ `image` như `Context::create_texture` của engine: có hiệu lực ngay, kết quả GPU tới sau
+    /// bằng `PlatformEvent::TextureStatus`. Mặc định `Err(Error::Device(..))`: host không có bộ vẽ.
+    fn create_texture(&mut self, image: &DecodedImage) -> Result<TextureHandle, Error> {
+        let _ = image;
+        Err(no_textures())
+    }
+    /// Experimental: Thay vùng cỡ `image` tại `origin` (pixel) của `texture` (`Context::update_texture` của engine). Mặc định
+    /// `Err(Error::Device(..))`.
+    fn update_texture(
+        &mut self,
+        texture: TextureHandle,
+        origin: (u32, u32),
+        image: &DecodedImage,
+    ) -> Result<(), Error> {
+        let _ = (texture, origin, image);
+        Err(no_textures())
+    }
+    /// Experimental: Huỷ `texture` (`Context::destroy_texture` của engine). Mặc định `Err(Error::Device(..))`.
+    fn destroy_texture(&mut self, texture: TextureHandle) -> Result<(), Error> {
+        let _ = texture;
+        Err(no_textures())
+    }
+    /// Experimental: Cạnh lớn nhất (pixel) của một texture; `None` khi chưa có bộ vẽ (mặc định).
+    fn max_texture_dimension(&self) -> Option<u32> {
+        None
+    }
+}
+
+/// Lỗi của các hàm texture mặc định của [`UiHost`].
+fn no_textures() -> Error {
+    Error::Device("this UI host has no GPU renderer".into())
 }
 
 impl UiHost for Context<'_> {
@@ -165,6 +210,29 @@ impl UiHost for Context<'_> {
     }
     fn request_clipboard_text(&mut self) {
         Context::request_clipboard_text(self);
+    }
+    fn set_ime_allowed(&mut self, allowed: bool) {
+        Context::set_ime_allowed(self, allowed);
+    }
+    fn window_command(&mut self, command: WindowCommand) {
+        Context::window_command(self, command);
+    }
+    fn create_texture(&mut self, image: &DecodedImage) -> Result<TextureHandle, Error> {
+        Context::create_texture(self, image)
+    }
+    fn update_texture(
+        &mut self,
+        texture: TextureHandle,
+        origin: (u32, u32),
+        image: &DecodedImage,
+    ) -> Result<(), Error> {
+        Context::update_texture(self, texture, origin, image)
+    }
+    fn destroy_texture(&mut self, texture: TextureHandle) -> Result<(), Error> {
+        Context::destroy_texture(self, texture)
+    }
+    fn max_texture_dimension(&self) -> Option<u32> {
+        Context::max_texture_dimension(self)
     }
 }
 

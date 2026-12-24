@@ -1,0 +1,13 @@
+rect 0.00,0.00 160.00x151.20 fill=#FAFAFAFF r=0.00 border=none
+rect 0.00,0.00 160.00x151.20 fill=#FFFFFFFF r=0.00 border=none
+rect 11.20,15.20 16.00x16.00 fill=#FFFFFFFF r=4.00 border=1.00/#767676FF
+text 35.20,14.40 "Chưa chọn" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 11.20,50.40 16.00x16.00 fill=#1A56DBFF r=4.00 border=none
+path 11.20,50.40 segments=3 stroke=2.00 color=#FFFFFFFF
+text 35.20,49.60 "Đã chọn" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 11.20,84.80 16.00x16.00 fill=#1A56DBFF r=4.00 border=none
+rect 15.20,92.00 8.00x1.60 fill=#FFFFFFFF r=0.00 border=none
+text 35.20,84.00 "Một phần" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 11.20,120.00 16.00x16.00 fill=#1A56DBFF r=4.00 border=none
+path 11.20,120.00 segments=3 stroke=2.00 color=#FFFFFFFF
+rect 5.60,75.20 92.00x36.00 fill=#00000000 r=6.00 border=2.00/#1A56DBFF

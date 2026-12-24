@@ -25,7 +25,9 @@
 //! - Phím nhấn và lặp được đổi sang lệnh bằng [`command_for_key`] (U8a). Enter phát `on_submit`, Esc phát `on_cancel`;
 //!   ô chỉ giữ hai phím đó khi có thông điệp tương ứng, nên Esc trong một modal mà ô không có `on_cancel` vẫn đóng modal
 //!   (`on_dismiss`). Mũi tên, Home/End luôn là của ô khi nó đang focus; Tab vẫn chuyển focus.
-//! - `ImePreedit` đặt preedit (rỗng là huỷ), `ImeDisabled` huỷ preedit. Ô mất focus thì preedit bị huỷ.
+//! - `ImePreedit` đặt preedit (rỗng là huỷ), `ImeDisabled` huỷ preedit. Ô mất focus hay bị nhấp chuột khi IME đang soạn
+//!   thì chữ dở được **chốt vào chính ô đó** (một `on_change`, qua `max_len`), và `UiApp` yêu cầu hệ điều hành bỏ phiên soạn
+//!   (`UiHost::set_ime_allowed`); chữ muộn của phiên đó bị bỏ, không vào ô mới. Ô bị gỡ hay vô hiệu thì chữ dở mất cùng ô.
 //!   Đường IME **đã kiểm bằng giả lập sự kiện; chưa kiểm bằng IME thật** (Telex, Unikey, IME tiếng Nhật trên cửa sổ thật:
 //!   xem `examples/form.rs`, chờ kiểm tay).
 //! - Nhấn nút chính đặt con trỏ tại điểm nhấn (Shift: mở rộng vùng chọn), kéo khi còn giữ nút thì chọn.
@@ -82,7 +84,8 @@
 //! chân, cuối vùng bị che tại cuối gạch chân; tập này được dùng lại giữa các khung khi bảng, cấu trúc preedit và phần bị
 //! che không đổi. Sự kiện chuột có thể tới trước `RedrawRequested` khi chuỗi đã chốt đã đổi (chữ vừa gõ chưa vẽ):
 //! mỗi lần sửa sau khung được ghi thành một `Splice` neo tại chỗ sửa (không đoán bằng tiền tố chung), và vị trí được đưa
-//! qua từng lần sửa (trước chỗ sửa: giữ; trong phần bị thay: về đầu nó; sau: dịch). Kết quả luôn là ranh giới grapheme của
+//! qua từng lần sửa (trước chỗ sửa: giữ; trong phần bị thay: về đầu nó; sau: dịch; cuối gạch chân của preedit vừa được chốt nguyên
+//! văn: sau chữ đó). Kết quả luôn là ranh giới grapheme của
 //! chuỗi hiện tại và không bao giờ nằm sau chữ chưa vẽ ở chỗ sửa.
 //!
 //! # Nhấp nháy
@@ -304,6 +307,9 @@ pub(crate) fn grapheme_boundaries(text: &str) -> Vec<usize> {
 /// phí là O(số grapheme × độ dài đoạn) chứ không O(n²) như đo tiền tố của cả chuỗi. Tiền tố kết thúc bằng khoảng trắng
 /// được đo kèm một chữ mốc rồi trừ bề rộng mốc, để dấu cách cuối vẫn đẩy con trỏ đi dù bản đo bỏ khoảng trắng cuối dòng.
 ///
+/// Tab là một đoạn riêng: nó nhảy tới mốc kế tiếp tính từ **đầu chuỗi**, khoảng cách mốc là bề rộng đo được của một tab đứng
+/// một mình (như engine: mỗi mốc 8 dấu cách).
+///
 /// Giới hạn: kerning giữa hai đoạn (sau khoảng trắng, hay giữa hai khúc 32 grapheme của một chuỗi liền không có khoảng
 /// trắng) và giữa hai phía của con trỏ không được tính; chữ hai chiều chưa hỗ trợ. `UiApp` dùng cùng cách chia và nhớ
 /// bề rộng của đoạn đã đo (theo kiểu chữ và thế hệ chữ), nên sửa chữ chỉ đo lại đoạn mới.
@@ -369,10 +375,17 @@ fn segmented_positions(
         while j + 1 < stops.len()
             && j - i < SEGMENT_GRAPHEMES
             && !text[stops[j - 1]..stops[j]].contains(char::is_whitespace)
+            && text.as_bytes()[stops[j]] != b'\t'
         {
             j += 1;
         }
         let segment = &text[start..stops[j]];
+        if segment == "\t" {
+            base = next_tab_stop(base, &text[..stops[j]], &mut widths);
+            xs.push(base);
+            i = j;
+            continue;
+        }
         ends.clear();
         ends.extend(stops[i + 1..=j].iter().map(|&b| b - start));
         measured.clear();
@@ -387,6 +400,48 @@ fn segmented_positions(
         i = j;
     }
     xs
+}
+
+/// Khoảng quanh một mốc tab (phần của khoảng cách mốc) mà hoành độ cộng từ các đoạn chưa đủ chắc để chọn mốc.
+const TAB_DOUBT: f32 = 1.0 / 16.0;
+
+/// Tiền tố dài nhất (byte) được đo liền để phân xử một tab trong khoảng [`TAB_DOUBT`]; dài hơn thì coi như đã tới mốc.
+const TAB_PROBE_BYTES: usize = 1024;
+
+/// Hoành độ sau một tab bắt đầu ở `x`: mốc kế tiếp. `prefix` là chữ từ đầu chuỗi tới hết tab đó, `widths` như ở
+/// [`segmented_positions`].
+///
+/// Khi `x` sát một mốc (cột thẳng hàng 8 ký tự là ca thường gặp), sai số cộng dồn quyết định engine coi chữ đã tới mốc đó
+/// hay chưa, và chọn sai thì con trỏ lệch cả một mốc. Khi đó đo liền `prefix` rồi lấy mốc gần số đo thật nhất.
+fn next_tab_stop(
+    x: f32,
+    prefix: &str,
+    widths: &mut impl FnMut(&str, &[usize], &mut Vec<f32>),
+) -> f32 {
+    let mut width = |s: &str| {
+        let mut out = Vec::with_capacity(1);
+        widths(s, &[s.len()], &mut out);
+        out.first()
+            .copied()
+            .filter(|w| w.is_finite())
+            .unwrap_or(0.0)
+    };
+    let stop = width("\t");
+    if stop <= 0.0 {
+        return x;
+    }
+    let at = x / stop;
+    let near = at.round();
+    let next = if x == 0.0 {
+        1.0
+    } else if (at - near).abs() >= TAB_DOUBT {
+        at.floor() + 1.0
+    } else if prefix.len() <= TAB_PROBE_BYTES && width(prefix) < (near + 0.5) * stop {
+        near
+    } else {
+        near + 1.0
+    };
+    (next * stop).max(x)
 }
 
 /// Bề rộng của `segment[..e]` cho mỗi `e` của `ends`, đẩy vào `out`.
@@ -536,6 +591,8 @@ struct PreeditSpan {
 pub(crate) struct HitTargets {
     xs: Vec<f32>,
     bytes: Vec<usize>,
+    /// Chỉ số của điểm đại diện cho **cuối** gạch chân ([`committed_preedit_end`]).
+    end: usize,
     /// Khoá dùng lại ([`preedit_targets`]): cấu trúc preedit mà tập được dựng cho.
     span: PreeditSpan,
     /// Khoá dùng lại: phần của chuỗi đã chốt mà preedit che (`đã chốt[span.replaced]`).
@@ -602,6 +659,7 @@ fn hit_targets(stops: &CaretStops, committed: &str, preedit: &PreeditSpan) -> Hi
     let mut targets = HitTargets {
         xs: Vec::with_capacity(boundaries.len() + 2),
         bytes: Vec::with_capacity(boundaries.len() + 2),
+        end: 0,
         span: preedit.clone(),
         replaced_text: committed
             .get(replaced.clone())
@@ -611,6 +669,7 @@ fn hit_targets(stops: &CaretStops, committed: &str, preedit: &PreeditSpan) -> Hi
     let mut push = |x: f32, c: usize| {
         targets.xs.push(x);
         targets.bytes.push(c);
+        targets.bytes.len() - 1
     };
     for &c in boundaries.iter().filter(|&&c| c <= replaced.start) {
         let x = stops.x_at(c);
@@ -619,13 +678,14 @@ fn hit_targets(stops: &CaretStops, committed: &str, preedit: &PreeditSpan) -> Hi
         }
     }
     push(x0, replaced.start);
-    push(x1, replaced.end);
+    let end = push(x1, replaced.end);
     for &c in boundaries.iter().filter(|&&c| c >= replaced.end) {
         let x = stops.x_at(c - replaced.end + shown.end);
         if x > x1 {
             push(x, c);
         }
     }
+    targets.end = end;
     targets
 }
 
@@ -777,6 +837,27 @@ pub(crate) fn map_through(
     })
 }
 
+/// Vị trí ngay sau chữ `preedit` vừa được **chốt nguyên văn** tại chỗ nó đã được vẽ (vùng bị che `replaced`), khi đó là lần
+/// sửa duy nhất từ sau lần vẽ: nhấn ở cuối gạch chân nghĩa là "sau chữ đang thấy", nên con trỏ đứng sau chữ đó thay vì
+/// trước chỗ sửa như quy tắc của chữ chưa vẽ ([`Splice::map`]). Quy tắc chung của ô một dòng và ô nhiều dòng. `None`:
+/// không phải trường hợp này.
+pub(crate) fn committed_preedit_end(
+    edits: Option<&Option<Vec<Splice>>>,
+    frame_len: usize,
+    replaced: &Range<usize>,
+    preedit: &str,
+    current: &str,
+) -> Option<usize> {
+    let [splice] = edits?.as_deref()? else {
+        return None;
+    };
+    let confirmed = splice.start == replaced.start
+        && splice.end_before == replaced.end
+        && splice.map_len(frame_len) == current.len()
+        && current.get(splice.start..splice.end_after) == Some(preedit);
+    confirmed.then(|| grapheme_around(current, splice.end_after).0)
+}
+
 /// Ngược của [`map_through`]: byte `byte` của chuỗi hiện tại `current` đưa ngược qua các lần sửa (cuối trước) về chuỗi đã
 /// chốt lúc vẽ ([`Splice::unmap`]). `None` như [`map_through`] (cùng kiểm độ dài).
 pub(crate) fn unmap_through(
@@ -864,6 +945,11 @@ impl TextFrame {
             Some(t) => (&t.xs, &t.bytes),
             None => (&self.stops.xs, &self.stops.bytes),
         }
+    }
+
+    /// Hộp con trỏ (cao bằng dòng, chưa cắt); `None` khi ô không focus.
+    pub(crate) fn caret(&self) -> Option<Rect> {
+        self.caret
     }
 
     /// Vùng IME báo cho host: hộp con trỏ cắt vào vùng thấy được của chữ và vào `bounds` (luôn hữu hạn, nằm trong cửa
@@ -958,8 +1044,18 @@ impl TextFrames {
     pub(crate) fn hit(&self, id: &WidgetId, current: &str, at: Point) -> Option<usize> {
         let frame = self.frames.get(id)?;
         let (xs, bytes) = frame.targets();
-        let byte = bytes[nearest(xs, at.x - frame.origin.x)];
-        map_through(self.edits.get(id), frame.committed_len, byte, current)
+        let hit = nearest(xs, at.x - frame.origin.x);
+        let edits = self.edits.get(id);
+        if let Some(targets) = &frame.targets
+            && hit == targets.end
+            && let PreeditSpan { shown, replaced } = &targets.span
+            && let Some(preedit) = frame.shown.get(shown.clone())
+            && let Some(byte) =
+                committed_preedit_end(edits, frame.committed_len, replaced, preedit, current)
+        {
+            return Some(byte);
+        }
+        map_through(edits, frame.committed_len, bytes[hit], current)
     }
 }
 
@@ -1401,7 +1497,7 @@ impl CaretBlink {
     ) -> BlinkSync {
         let mut out = BlinkSync::default();
         let mut reset = reset;
-        // Đổi chủ: con trỏ hiện lại ngay. Preedit của ô vừa mất focus đã bị huỷ ngay lúc focus đổi (`UiRuntime::set_focus`).
+        // Đổi chủ: con trỏ hiện lại ngay. Preedit của ô vừa mất focus đã rời ô ngay lúc focus đổi (`UiRuntime::set_focus`).
         if self.owner != focused {
             self.owner = focused;
             reset = true;
@@ -2035,6 +2131,66 @@ mod tests {
         // "e" + dấu là một grapheme (2 ký tự = 14 dp): 6 dp gần 0, 8 dp gần 14 (byte 3).
         assert_eq!(t.hit_test(6.0), 0);
         assert_eq!(t.hit_test(8.0), 3);
+    }
+
+    /// Bản đo có mốc tab, cộng dồn như engine (cosmic-text): mỗi ký tự `self.0` dp, tab nhảy tới mốc kế tiếp (8 dấu cách)
+    /// tính từ đầu chuỗi được đo.
+    struct TabStops(f32);
+
+    impl TextMeasure for TabStops {
+        fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+            let stop = 8.0 * self.0;
+            let width = text.chars().fold(0.0_f32, |x, c| match c {
+                '\t' => x + (((x / stop).floor() + 1.0) * stop - x),
+                _ => x + self.0,
+            });
+            Size::new(width, style.size)
+        }
+    }
+
+    /// ui#67: bản đo theo đoạn đặt tab theo mốc tính từ đầu **chuỗi**, không từ đầu đoạn đo; gồm cột đúng bằng một mốc, nơi
+    /// sai số cộng dồn của engine quyết định tab nhảy tới mốc nào.
+    #[test]
+    fn segmented_measure_caret_places_tabs_from_the_start_of_the_text() {
+        let style = TextStyle::new(14.0);
+        let aligned = "abcdefgh\tx\t".repeat(30);
+        for advance in [7.0_f32, 7.3, 6.1, 8.7] {
+            for text in [
+                "\t",
+                "\t\t",
+                "a\tb",
+                "ab cd\te f\tg",
+                "abcdefgh\tz",
+                "        \tz",
+                "abcdefg\tz",
+                "ệ\t\tviệt nam\tx",
+                aligned.as_str(),
+            ] {
+                let expected: Vec<f32> = grapheme_boundaries(text)
+                    .iter()
+                    .map(|&b| TabStops(advance).measure(&text[..b], &style).width)
+                    .collect();
+                let mut cache = SegmentWidths::default();
+                let mut cached = CachedMeasureCaret {
+                    measure: TabStops(advance),
+                    cache: &mut cache,
+                    generation: 0,
+                };
+                for t in [
+                    CaretStops::measure(&mut MeasureCaret(TabStops(advance)), text, &style),
+                    CaretStops::measure(&mut cached, text, &style),
+                    CaretStops::measure(&mut cached, text, &style),
+                ] {
+                    assert_eq!(t.xs.len(), expected.len());
+                    for (got, want) in t.xs.iter().zip(&expected) {
+                        assert!(
+                            (got - want).abs() < 0.1,
+                            "{advance} {text:?}: {got} khác {want}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// Đếm lần đo của một `TextMeasure`.

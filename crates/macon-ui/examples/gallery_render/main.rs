@@ -47,7 +47,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
 
-use macon_ui::components::{Element, TextRole, Tone};
+use macon_ui::components::{Element, SurfaceRole, TextRole, Tone};
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, PointerButton};
 use macon_ui::engine::offscreen::{OffscreenConfig, OffscreenRenderer};
@@ -59,8 +59,10 @@ use macon_ui::layouts::{Align, Insets, Justify, Length};
 use macon_ui::runtime::{Ui, WidgetState, resolve_ids};
 use macon_ui::testing::Harness;
 use macon_ui::themes::{ColorRole, Theme};
+use macon_ui::widgets::checkbox::{CheckState, Checkbox};
 use macon_ui::widgets::list::{ListItem, ListSection, ListView};
 use macon_ui::widgets::modal::Modal;
+use macon_ui::widgets::split::{Pane, SplitPane};
 use macon_ui::widgets::tabs::{StatusBadge, Tab, TabBar};
 
 /// Logical size of every preview (dp).
@@ -136,6 +138,12 @@ const SCENES: &[Scene] = &[
         stage: |_| Ok(()),
     },
     Scene {
+        widget: "checkbox",
+        state: "states",
+        build: checkboxes,
+        stage: |s| s.focus("Mixed"),
+    },
+    Scene {
         widget: "label",
         state: "roles",
         build: label_roles,
@@ -191,6 +199,18 @@ const SCENES: &[Scene] = &[
         },
     },
     Scene {
+        widget: "split",
+        state: "default",
+        build: split,
+        stage: |_| Ok(()),
+    },
+    Scene {
+        widget: "split",
+        state: "dragging",
+        build: split,
+        stage: |s| s.press("macon.splitter.0"),
+    },
+    Scene {
         widget: "modal",
         state: "confirm",
         build: modal,
@@ -241,6 +261,21 @@ fn button_tones() -> El {
         ])
         .gap(8.0)
         .align(Align::Center),
+    )
+}
+
+/// The three states, then a disabled box.
+fn checkboxes() -> El {
+    let row =
+        |key: &'static str, state| Element::checkbox(Checkbox::new(key, state, ())).with_key(key);
+    frame(
+        Element::column(vec![
+            row("Unchecked", CheckState::Unchecked),
+            row("Checked", CheckState::Checked),
+            row("Mixed", CheckState::Mixed),
+            row("Disabled", CheckState::Checked).disabled(true),
+        ])
+        .gap(4.0),
     )
 }
 
@@ -348,6 +383,21 @@ fn scroll() -> El {
         .width(Length::Fixed(240.0))
         .height(Length::Fill(1.0)),
     )
+}
+
+fn split() -> El {
+    let pane = |text: &str, surface| {
+        Element::panel(vec![Element::label(text)])
+            .surface(surface)
+            .radius(0.0)
+            .padding(Insets::all(8.0))
+            .fill()
+    };
+    let panes = vec![
+        Pane::fixed(pane("Folders", SurfaceRole::SurfaceVariant), 90.0),
+        Pane::fill(pane("Files", SurfaceRole::Surface), 1.0),
+    ];
+    frame(Element::split_pane(SplitPane::row(panes, |_| ())).width(Length::Fixed(240.0)))
 }
 
 fn modal() -> El {

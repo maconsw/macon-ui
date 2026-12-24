@@ -284,23 +284,13 @@ impl Model {
         (y1, (y2 - y1).max(0.0))
     }
 
-    fn visible(i: usize, applied: f32, view: f32, scale: f32) -> bool {
-        let (y1, h) = Self::row_rect(i, applied, scale);
-        let top = y1.max(0.0);
-        let bottom = (y1 + h).min(view);
-        bottom - top > 0.0
-    }
-
-    fn order(rows: usize, applied: f32, view: f32, scale: f32, focusable: bool) -> Vec<W> {
+    /// Mọi hàng đều cuộn tới được, nên thứ tự focus không phụ thuộc độ lệch (ui#86).
+    fn order(rows: usize, focusable: bool) -> Vec<W> {
         let mut order = Vec::new();
         if focusable {
             order.push(W::Sv);
         }
-        order.extend(
-            (0..rows)
-                .filter(|&i| Self::visible(i, applied, view, scale))
-                .map(W::Row),
-        );
+        order.extend((0..rows).map(W::Row));
         order.push(W::After);
         order
     }
@@ -348,7 +338,7 @@ impl Model {
         if self.stored != clamped {
             self.stored = clamped;
         }
-        let mut order = Self::order(rows, applied, view, scale, focusable);
+        let order = Self::order(rows, focusable);
         if let Some(i) = self.pending_focus.take()
             && order.contains(&W::Row(i))
         {
@@ -386,10 +376,6 @@ impl Model {
             if wanted - applied != 0.0 {
                 self.stored = wanted;
                 applied = Self::applied_for(self.stored, max, scale);
-                order = Self::order(rows, applied, view, scale, focusable);
-                if self.focus.is_some_and(|f| !order.contains(&f)) {
-                    self.focus = None;
-                }
             }
         }
         self.frame = Frame {
@@ -581,7 +567,10 @@ impl Model {
         let w = W::Row(i);
         if self.frame.order.contains(&w) {
             self.pending_focus = None;
-            if self.focus != Some(w) {
+            // Hàng đang focus mà khung đã chốt cắt hết nó (ui#95): cũng xin cuộn.
+            let (y1, h) = Self::row_rect(i, self.frame.applied, self.frame.scale);
+            let hidden = (y1 + h).min(self.frame.view) <= y1.max(0.0);
+            if self.focus != Some(w) || hidden {
                 self.focus = Some(w);
                 self.pending = Pending::Focus(w);
             }

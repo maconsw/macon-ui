@@ -1,7 +1,8 @@
 //! Kiểu thuộc tính layout ([`Length`], [`Insets`], [`Align`], [`Justify`], [`LayoutProps`]), trần kích thước
-//! [`MAX_DIMENSION`] và phép giao hình chữ nhật [`intersect`]: module lá, mọi tầng dùng được.
+//! [`MAX_DIMENSION`], trục chia [`SplitAxis`] và phép giao hình chữ nhật [`intersect`]: module lá, mọi tầng dùng được.
 //!
-//! Đường dẫn công khai của các kiểu là `macon_ui::layouts::..` (`layouts` re-export); thuật toán layout ở
+//! Đường dẫn công khai của các kiểu là `macon_ui::layouts::..` (`layouts` re-export; riêng [`SplitAxis`] ở
+//! `widgets::split` và `widgets::dock`); thuật toán layout ở
 //! [`layouts`](crate::layouts).
 
 use crate::engine::geometry::{Point, Rect, Size};
@@ -20,6 +21,43 @@ pub enum Length {
     Fixed(f32),
     /// Chiếm phần còn lại của cha, theo trọng số (≥ 0; trọng số không hợp lệ được U3 coi là 0).
     Fill(f32),
+}
+
+/// Experimental: Trục mà các ô của [`SplitPane`](crate::widgets::split::SplitPane) và hai ô của một chia trong
+/// [`DockSpec`](crate::widgets::dock::DockSpec) xếp theo. Đường dẫn công khai: `widgets::split` và `widgets::dock`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SplitAxis {
+    /// Experimental: Ô xếp ngang (các cột); vạch dọc, kéo trái phải.
+    Row,
+    /// Experimental: Ô xếp dọc (các hàng); vạch ngang, kéo lên xuống.
+    Column,
+}
+
+impl SplitAxis {
+    /// Toạ độ của `p` dọc trục này.
+    pub(crate) fn along(self, p: Point) -> f32 {
+        match self {
+            Self::Row => p.x,
+            Self::Column => p.y,
+        }
+    }
+
+    /// Cỡ của `s` dọc trục này.
+    pub(crate) fn extent(self, s: Size) -> f32 {
+        match self {
+            Self::Row => s.width,
+            Self::Column => s.height,
+        }
+    }
+
+    /// `p` dời `by` dọc trục này.
+    pub(crate) fn shifted(self, p: Point, by: f32) -> Point {
+        match self {
+            Self::Row => Point::new(p.x + by, p.y),
+            Self::Column => Point::new(p.x, p.y + by),
+        }
+    }
 }
 
 /// Experimental: Khoảng đệm bốn cạnh (dp).
@@ -178,4 +216,13 @@ pub(crate) fn intersect(a: Rect, b: Rect) -> Rect {
     let (x, w) = axis(a.origin.x, a.size.width, b.origin.x, b.size.width);
     let (y, h) = axis(a.origin.y, a.size.height, b.origin.y, b.size.height);
     Rect::new(Point::new(x, y), Size::new(w, h))
+}
+
+/// Mép ngang của một cột bảng (U-TABLE): dp tuyệt đối, đã snap.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ColumnSpan {
+    pub left: f32,
+    pub right: f32,
+    /// Chữ của ô căn mép phải.
+    pub end: bool,
 }

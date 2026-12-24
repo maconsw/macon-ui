@@ -88,6 +88,7 @@ use std::cell::Cell;
 use std::fmt;
 use std::ops::Range;
 
+use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::virtual_list::{RowGrid, VIRTUAL_TAG};
 use crate::components::{Element, ElementKind};
 use crate::id::{Key, WidgetId};
@@ -185,10 +186,17 @@ fn windows<Msg>(
     }
     let mut out = Vec::new();
     let mut nth = 0;
+    // Danh sách ảo trong hàng của một danh sách ảo (widget trong ô) không có hàng nào: `fill` không đi vào các hàng nó dựng, nên
+    // cũng không đếm ở đây.
+    let mut outer: Option<&WidgetId> = None;
     for (widget, element) in widgets.iter().zip(elements(tree.root())) {
         let ElementKind::VirtualList(list) = element.kind() else {
             continue;
         };
+        if outer.is_some_and(|outer| widget.id.is_descendant_of(outer)) {
+            continue;
+        }
+        outer = Some(&widget.id);
         let grid = RowGrid::of(list, input.theme.controls.min_target);
         let seen = visible(layout, &widget.id, grid, runtime, input);
         if wanted(runtime.virtual_state(&widget.id), &seen) {
@@ -229,7 +237,12 @@ fn visible(
         if let Some(scroll) = node.scroll {
             let stored = runtime.scroll_offset(&node.id).unwrap_or(0.0);
             let next = effective_offset(stored, scroll.max_offset, scale);
-            views.push((node, f64::from(next) - f64::from(scroll.offset)));
+            // Vùng cuộn ngang vẫn cắt các hàng theo chiều cao của nó, nhưng không dời chúng theo chiều dọc.
+            let delta = match scroll.axis {
+                SplitAxis::Row => 0.0,
+                SplitAxis::Column => f64::from(next) - f64::from(scroll.offset),
+            };
+            views.push((node, delta));
         }
         up = node.parent;
     }
@@ -252,6 +265,13 @@ fn visible(
 // ---------------------------------------------------------------------------------------------
 // Dựng hàng
 // ---------------------------------------------------------------------------------------------
+
+/// `element` với chính nó và mọi hậu duệ bị vô hiệu (hàng và widget trong ô của nó).
+fn disabled_tree<Msg>(mut element: Element<Msg>) -> Element<Msg> {
+    let children = std::mem::take(element.children_mut());
+    *element.children_mut() = children.into_iter().map(disabled_tree).collect();
+    element.disabled(true)
+}
 
 /// Thay con của các danh sách ảo trong `windows` (theo thứ tự cây) bằng các hàng của dải; danh sách khác giữ con. Vô hiệu của
 /// danh sách được chép xuống hàng (hàng không thừa hưởng, xem `Element::disabled`). Lỗi thì `tree` dở dang: nơi gọi bỏ nó.
@@ -300,7 +320,8 @@ fn build_rows<Msg>(
         if row.is_selected() {
             selected = selected.or(Some(index));
         }
-        rows.push(list::entry(row.into_entry()).disabled(disabled));
+        let row = list::entry(row.into_entry());
+        rows.push(if disabled { disabled_tree(row) } else { row });
     }
     debug_assert!(
         first_selected_fits(list, window, selected),
@@ -389,7 +410,7 @@ impl<Msg: Clone> RowSource<Msg> for VirtualRows<'_, Msg> {
         let row = self.list.row.call(at);
         let header = match &row {
             VirtualRow::Item { header, .. } => *header,
-            VirtualRow::Header(_) => None,
+            VirtualRow::Header(_) | VirtualRow::Cells(_) => None,
         };
         let entry: ListEntry<Msg> = row.into_entry();
         let mut facts = EntryFacts::from(&entry);

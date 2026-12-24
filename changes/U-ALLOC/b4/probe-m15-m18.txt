@@ -1,0 +1,93 @@
+# Lượt tệp dò M15-M18 (home1, remote-check.sh). Đã bỏ dòng tiến trình của cargo (Compiling/Finished/Running/...) và khối cảnh báo của trình biên dịch; giữ dòng đầu của mỗi cảnh báo.
+tar fe1e928932662daf3cb8fce4d8ba8b0cecf495c5; nhãn: B = bản gốc, P = M15, Q = M16, R = M17, S = M18
+biên dịch B (fe1e928): cargo test --release --locked -p macon-ui --no-run --test alloc_probe_flat --test alloc_probe_scenes
+warning: implementation of an `unsafe` trait
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: `macon-ui` (test "alloc_probe_flat") generated 9 warnings
+warning: `macon-ui` (test "alloc_probe_scenes") generated 9 warnings (9 duplicates)
+patching file crates/macon-ui/src/widgets/label.rs
+biên dịch P (fe1e928 + patch): cargo test --release --locked -p macon-ui --no-run --test alloc_probe_flat --test alloc_probe_scenes
+warning: implementation of an `unsafe` trait
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: `macon-ui` (test "alloc_probe_flat") generated 9 warnings
+warning: `macon-ui` (test "alloc_probe_scenes") generated 9 warnings (9 duplicates)
+patching file crates/macon-ui/src/painter.rs
+biên dịch Q (fe1e928 + patch): cargo test --release --locked -p macon-ui --no-run --test alloc_probe_flat --test alloc_probe_scenes
+warning: implementation of an `unsafe` trait
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: `macon-ui` (test "alloc_probe_flat") generated 9 warnings
+warning: `macon-ui` (test "alloc_probe_scenes") generated 9 warnings (9 duplicates)
+patching file crates/macon-ui/src/paint.rs
+biên dịch R (fe1e928 + patch): cargo test --release --locked -p macon-ui --no-run --test alloc_probe_flat --test alloc_probe_scenes
+warning: struct `Level` is never constructed
+warning: `macon-ui` (lib) generated 1 warning
+warning: implementation of an `unsafe` trait
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: `macon-ui` (test "alloc_probe_flat") generated 9 warnings
+warning: `macon-ui` (test "alloc_probe_scenes") generated 9 warnings (9 duplicates)
+patching file crates/macon-ui/src/painter.rs
+biên dịch S (fe1e928 + patch): cargo test --release --locked -p macon-ui --no-run --test alloc_probe_flat --test alloc_probe_scenes
+warning: implementation of an `unsafe` trait
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: implementation of an `unsafe` method
+warning: usage of an `unsafe` block
+warning: `macon-ui` (test "alloc_probe_flat") generated 9 warnings
+warning: `macon-ui` (test "alloc_probe_scenes") generated 9 warnings (9 duplicates)
+đã ghi /tmp/tmp.qGdrg744nZ/ualloc-mut-probe-t09m50j3/trees-probe.json
+1: B alloc_probe_flat:sizes thoát 0
+2: P alloc_probe_flat:sizes thoát 0
+3: Q alloc_probe_flat:sizes thoát 0
+4: R alloc_probe_flat:sizes thoát 0
+5: S alloc_probe_flat:sizes thoát 0
+6: B alloc_probe_flat:flat_paint thoát 0
+7: P alloc_probe_flat:flat_paint thoát 0
+8: Q alloc_probe_flat:flat_paint thoát 0
+9: R alloc_probe_flat:flat_paint thoát 0
+10: S alloc_probe_flat:flat_paint thoát 0
+bản gốc | B | cây không đột biến (phải đạt ngân sách b3) | tệp dò SỐNG | alloc=10001 realloc=12 peak=1.92905e+06 T=9999 L=14999
+M15 | P | label::paint chép chuỗi thật thêm một lần (to_owned().clone()) | tệp dò BỊ BẮT | alloc=15001 realloc=12 peak=1.92906e+06 T=9999 L=14999; alloc 15001 > T + 2 = 10001 (100/100 khung)
+M16 | Q | finish chuyển lại mọi lệnh cấp trên cùng qua bộ gom trung gian (lượt chép thứ hai như main) | tệp dò BỊ BẮT | alloc=10002 realloc=24 peak=3.7639e+06 T=9999 L=14999; alloc 10002 > T + 2 = 10001 (100/100 khung); realloc 24 > ⌈log2 L⌉ + 2 = 16 (100/100 khung); peak 3763897.0 > 0,6 × 3764089
+M17 | R | ngăn xếp tầng thay bằng ngăn xếp đẩy cả anh em một lúc (như main) | tệp dò BỊ BẮT | alloc=10001 realloc=25 peak=2.3221e+06 T=9999 L=14999; realloc 25 > ⌈log2 L⌉ + 2 = 16 (100/100 khung); peak 2322105.0 > 0,6 × 3764089
+M18 | S | push đẩy primitive.clone() thay bản gốc (ngoài vết) | tệp dò BỊ BẮT | alloc=20000 realloc=12 peak=1.92906e+06 T=9999 L=14999; alloc 20000 > T + 2 = 10001 (100/100 khung)
+tệp dò: mọi đột biến bị bắt
+@kit sha256=667f1f500c84698747f3d844832f171c7eea6046ce8f36dc3e2a8acc8dac834d
+@reg label=B sha=fe1e928932662daf3cb8fce4d8ba8b0cecf495c5 patch=-
+@reg label=P sha=fe1e928932662daf3cb8fce4d8ba8b0cecf495c5 patch=cb0a871f61727a5df0922dfbd46d9e64b1754e3c53176fee85ec69d8c6b630f1
+@reg label=Q sha=fe1e928932662daf3cb8fce4d8ba8b0cecf495c5 patch=1657f77d48899580fd991dfde973617a01b95f5b167ea491d0f6414d7b7f3421
+@reg label=R sha=fe1e928932662daf3cb8fce4d8ba8b0cecf495c5 patch=4c81b585ab6e757f21208aa948db3f37ba8cb3c3f84f82d5a1ec999d40c1f5d7
+@reg label=S sha=fe1e928932662daf3cb8fce4d8ba8b0cecf495c5 patch=059f195475e4f31520219d30bd5dc07c6a1bcd14e45f6057febaf18822259d88
+@plan labels=B,P,Q,R,S scenes=flat_paint procs=1 probe_order=v1
+REMOTE_EXIT=0

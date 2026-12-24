@@ -20,7 +20,7 @@ use macon_ui::engine::display_list::{
     ClipGroup, ClipShape, DisplayList, MAX_CLIP_DEPTH, Primitive, RectPrimitive,
 };
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
-use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton};
+use macon_ui::engine::input::{ButtonState, Key, Modifiers, NamedKey, PointerButton, ScrollDelta};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::engine::scheduler::TimerId;
 use macon_ui::engine::text::TextStyle;
@@ -439,45 +439,77 @@ fn ime_disabled_and_empty_preedit_clear_the_preedit_without_on_change() {
 }
 
 #[test]
-fn blur_cancels_the_preedit_and_emits_nothing() {
+fn blur_commits_the_preedit_once() {
     let mut h = focused(Form::with_value("a"));
     h.ime_preedit("bc", Some((2, 2)));
     h.key(NamedKey::Tab);
     assert_eq!(h.focused(), Some(ok_button()));
-    assert!(
-        !dump(&h).contains("\"abc\""),
-        "preedit bị huỷ khi mất focus"
-    );
+    assert_eq!(value(&h), "abc");
     h.press("Shift+Tab");
     assert_eq!(h.focused(), Some(name()));
-    assert!(!dump(&h).contains("\"abc\""));
-    assert_eq!(value(&h), "a");
-    assert!(h.app().changes.is_empty());
+    assert_eq!(value(&h), "abc");
+    assert_eq!(h.app().changes, ["abc"]);
 }
 
-/// Codex u8b-r4 #4: một lô `post` rời ô (`UiCx::blur`) rồi focus lại **cùng** ô. Preedit phải bị huỷ ngay lúc focus rời
-/// ô, không đợi cuối lô (cuối lô chủ của con trỏ vẫn là ô đó nên `CaretBlink::sync` không thấy lần mất focus).
+/// Cửa sổ thu nhỏ (`Resized` có chiều bằng 0, như winit trên Windows) rồi mở lại ở cỡ cũ.
+fn minimize_and_restore(h: &mut Harness<Form>, minimized: Size) {
+    for size in [minimized, VIEWPORT] {
+        h.send(PlatformEvent::Resized {
+            size,
+            scale_factor: 1.0,
+        });
+    }
+}
+
+/// Issue #65: vùng nhìn 0 từng làm mọi widget rỗng, nên khung lúc thu nhỏ bỏ focus và huỷ preedit.
 #[test]
-fn blurring_and_refocusing_the_same_input_in_one_batch_cancels_the_preedit() {
+fn minimizing_the_window_keeps_the_focus_and_the_preedit() {
+    for minimized in [
+        Size::new(0.0, 0.0),
+        Size::new(VIEWPORT.width, 0.0),
+        Size::new(0.0, VIEWPORT.height),
+    ] {
+        let mut h = focused(Form::with_value("a"));
+        h.ime_preedit("bc", Some((2, 2)));
+        let before = dump(&h);
+        assert!(before.contains("\"abc\""));
+        minimize_and_restore(&mut h, minimized);
+        assert_eq!(h.focused(), Some(name()), "{minimized:?}");
+        assert_eq!(dump(&h), before, "{minimized:?}");
+        h.ime_preedit("", None);
+        h.type_text("d");
+        assert_eq!(value(&h), "ad", "{minimized:?}");
+    }
+}
+
+#[test]
+fn minimizing_the_window_keeps_the_focus_inside_a_modal() {
+    let mut h = with_modal(false);
+    assert_eq!(h.focused(), Some(dlg()));
+    minimize_and_restore(&mut h, Size::new(0.0, 0.0));
+    assert_eq!(h.focused(), Some(dlg()));
+}
+
+/// Codex u8b-r4 #4: một lô `post` rời ô (`UiCx::blur`) rồi focus lại **cùng** ô. Preedit phải rời ô ngay lúc focus rời ô,
+/// không đợi cuối lô (cuối lô chủ của con trỏ vẫn là ô đó nên `CaretBlink::sync` không thấy lần mất focus). Chữ dở được
+/// chốt ở khung dựng lại ngay sau lô (`on_message` đã chạy).
+#[test]
+fn blurring_and_refocusing_the_same_input_in_one_batch_commits_the_preedit() {
     let mut h = focused(Form::with_value("a"));
     h.ime_preedit("bc", Some((2, 2)));
     assert!(dump(&h).contains("\"abc\""));
     h.post([Msg::Blur, Msg::FocusName]);
     assert_eq!(h.focused(), Some(name()), "cuối lô ô vẫn focus");
-    assert!(
-        !dump(&h).contains("\"abc\""),
-        "preedit bị huỷ lúc focus rời ô: {}",
-        dump(&h)
-    );
-    // IME chốt sau đó chỉ chèn chữ chốt (không còn preedit cũ che chỗ nào).
+    assert_eq!(h.app().changes, ["abc"], "đã chốt dù ô lấy lại focus");
+    // Phiên cũ kết thúc; chữ chốt sau đó chỉ được chèn (không còn preedit cũ che chỗ nào).
+    h.send(PlatformEvent::ImeDisabled);
     h.type_text("x");
-    assert_eq!(value(&h), "ax");
-    assert_eq!(h.app().changes, ["ax"]);
-    // Đổi focus qua lại nhiều lần trong một lô: cũng vậy.
+    assert_eq!(h.app().changes, ["abc", "abcx"]);
+    // Đổi focus qua lại nhiều lần trong một lô: vẫn chốt đúng một lần.
     h.ime_preedit("yz", None);
     h.post([Msg::Blur, Msg::FocusName, Msg::Blur, Msg::FocusName]);
-    assert!(!dump(&h).contains("\"axyz\""));
-    assert!(dump(&h).contains("\"ax\""));
+    assert_eq!(h.app().changes, ["abc", "abcx", "abcxyz"]);
+    assert!(dump(&h).contains("\"abcxyz\""));
 }
 
 #[test]
@@ -827,7 +859,7 @@ fn inside_a_scroll_view_focus_scrolls_the_input_into_view_and_the_ime_area_follo
         !inside(h.rect_of(&field).unwrap(), viewport),
         "ô thò ra ngoài vùng nhìn"
     );
-    // Tab chỉ tới widget còn thấy được (cùng định nghĩa vùng với hit-test); focus bàn phím cuộn nó vào tầm nhìn.
+    // Focus bàn phím cuộn ô vào tầm nhìn.
     h.key(NamedKey::Tab);
     assert_eq!(h.focused(), Some(field.clone()));
     let rect = h.rect_of(&field).unwrap();
@@ -859,9 +891,153 @@ fn inside_a_scroll_view_focus_scrolls_the_input_into_view_and_the_ime_area_follo
         !inside(h.rect_of(&field).unwrap(), viewport),
         "đã cuộn ô ra khỏi vùng nhìn"
     );
-    // Ô bị cuộn khuất hoàn toàn mất focus (chính sách vùng rỗng của U7): hết nhấp nháy, không còn chủ vùng IME.
-    assert_eq!(h.focused(), None);
+    // Ô bị cuộn khuất hoàn toàn vẫn giữ focus (ui#86), nhưng con trỏ không thấy được thì không hẹn nhấp nháy.
+    assert_eq!(h.focused(), Some(field));
     assert_eq!(h.host().pending_timers(), 0);
+    for _ in 0..8 {
+        h.scroll_at(inside_view, 1.0);
+    }
+    assert_eq!(h.host().pending_timers(), 1, "hiện lại: nhấp nháy tiếp");
+}
+
+/// ui#86: cuộn ô đang soạn ra khỏi vùng nhìn không ngắt phiên soạn, và chữ chốt lúc đó vẫn vào ô.
+#[test]
+fn scrolling_a_composing_input_out_of_view_keeps_the_composition() {
+    let mut h = Harness::new(
+        Scrolled {
+            value: "xin".to_owned(),
+        },
+        VIEWPORT,
+    );
+    let field = WidgetId::from_keys(["sv", "field"]);
+    let preedit = |h: &Harness<Scrolled>| {
+        let edit = h.ui_app().runtime().state(&field).unwrap().edit.clone();
+        edit.and_then(|edit| edit.preedit().map(|p| p.text.clone()))
+    };
+    h.key(NamedKey::Tab);
+    h.ime_preedit("ch", Some((2, 2)));
+    assert_eq!(preedit(&h).as_deref(), Some("ch"));
+    h.scroll_at(Point::new(20.0, 20.0), -20.0);
+    let viewport = h.rect_of(&WidgetId::from_keys(["sv"])).unwrap();
+    let rect = h.rect_of(&field).unwrap();
+    assert!(
+        rect.origin.y + rect.size.height <= viewport.origin.y,
+        "tiền đề: ô bị cắt hết"
+    );
+    assert_eq!(h.focused(), Some(field.clone()));
+    assert_eq!(preedit(&h).as_deref(), Some("ch"));
+    assert_eq!(h.app().value, "xin", "chưa chốt gì");
+    h.ime_preedit("chà", Some((4, 4)));
+    assert_eq!(preedit(&h).as_deref(), Some("chà"));
+    h.ime_preedit("", None).type_text("chào");
+    assert_eq!(h.app().value, "xinchào");
+}
+
+/// ui#95: gõ chữ, soạn IME hay dời con trỏ trong ô đã cuộn khuất thì ô được cuộn về; phím không đổi gì thì không.
+#[test]
+fn typing_into_a_scrolled_out_input_scrolls_it_back_into_view() {
+    type Act = fn(&mut Harness<Scrolled>);
+    let acts: [(&str, bool, Act); 4] = [
+        ("chữ", true, |h| {
+            h.type_text("!");
+        }),
+        ("preedit", true, |h| {
+            h.ime_preedit("ch", Some((2, 2)));
+        }),
+        ("mũi tên", true, |h| {
+            h.key(NamedKey::ArrowLeft);
+        }),
+        ("con trỏ đã ở cuối", false, |h| {
+            h.key(NamedKey::End);
+        }),
+    ];
+    for (name, returns, act) in acts {
+        let mut h = Harness::new(
+            Scrolled {
+                value: "xin".to_owned(),
+            },
+            VIEWPORT,
+        );
+        let field = WidgetId::from_keys(["sv", "field"]);
+        h.key(NamedKey::Tab);
+        h.key(NamedKey::End);
+        h.scroll_at(Point::new(20.0, 20.0), -20.0);
+        let viewport = h.rect_of(&WidgetId::from_keys(["sv"])).unwrap();
+        let bottom = |h: &Harness<Scrolled>| {
+            let rect = h.rect_of(&field).unwrap();
+            rect.origin.y + rect.size.height
+        };
+        assert!(bottom(&h) <= viewport.origin.y, "{name}: tiền đề: ô khuất");
+        act(&mut h);
+        assert_eq!(h.focused(), Some(field.clone()), "{name}");
+        let back = inside(h.rect_of(&field).unwrap(), viewport);
+        assert_eq!(back, returns, "{name}");
+    }
+}
+
+/// `Scrolled` đang focus ô nhập (Tab), rồi con lăn đưa độ lệch của `ScrollView` tới `offset`; `redraw`: có vẽ khung đó không.
+fn scrolled_to(offset: f32, redraw: bool) -> Harness<Scrolled> {
+    let mut h = Harness::new(
+        Scrolled {
+            value: "xin".to_owned(),
+        },
+        VIEWPORT,
+    );
+    h.key(NamedKey::Tab);
+    let wheel = PlatformEvent::Scroll {
+        delta: ScrollDelta::Points {
+            x: 0.0,
+            y: sv_offset(&h) - offset,
+        },
+        position: Point::new(20.0, 20.0),
+    };
+    if redraw {
+        h.send(wheel);
+    } else {
+        h.send_before_redraw(wheel);
+    }
+    assert_eq!(sv_offset(&h), offset, "tiền đề");
+    h
+}
+
+fn sv_offset(h: &Harness<Scrolled>) -> f32 {
+    let sv = WidgetId::from_keys(["sv"]);
+    h.ui_app().runtime().scroll_offset(&sv).unwrap()
+}
+
+/// ui#100: ô (90..122 trong nội dung, dòng chữ từ 97) còn thấy một phần nhưng dòng con trỏ bị cắt: gõ thì cả ô được cuộn vào.
+/// Dòng con trỏ còn thấy trọn thì không cuộn.
+#[test]
+fn typing_into_a_partly_visible_input_scrolls_only_when_the_caret_is_cut() {
+    for (offset, scrolls) in [(110.0, true), (93.0, false)] {
+        let mut h = scrolled_to(offset, true);
+        h.type_text("!");
+        assert_eq!(h.app().value, "xin!");
+        let rect = h.rect_of(&WidgetId::from_keys(["sv", "field"])).unwrap();
+        let viewport = h.rect_of(&WidgetId::from_keys(["sv"])).unwrap();
+        assert_eq!(inside(rect, viewport), scrolls, "{offset}: {rect:?}");
+        assert_eq!(sv_offset(&h) != offset, scrolls, "{offset}");
+    }
+}
+
+/// ui#100: con lăn rồi phím trong cùng một khung (khung đã chốt còn thấy ô): thao tác sau thắng, ô được cuộn về. Phím rồi con
+/// lăn thì con lăn thắng.
+#[test]
+fn a_key_after_a_wheel_in_the_same_frame_scrolls_the_input_back() {
+    let field = WidgetId::from_keys(["sv", "field"]);
+    let viewport = |h: &Harness<Scrolled>| h.rect_of(&WidgetId::from_keys(["sv"])).unwrap();
+    let mut h = scrolled_to(182.0, false);
+    h.type_text("!");
+    assert!(inside(h.rect_of(&field).unwrap(), viewport(&h)));
+
+    let mut h = scrolled_to(40.0, true);
+    h.send_before_redraw(PlatformEvent::TextInput("!".to_owned()));
+    h.send(PlatformEvent::Scroll {
+        delta: ScrollDelta::Points { x: 0.0, y: -142.0 },
+        position: Point::new(20.0, 20.0),
+    });
+    assert_eq!(h.app().value, "xin!");
+    assert_eq!(sv_offset(&h), 182.0, "con lăn đến sau thắng");
 }
 
 // ---------------------------------------------------------------------------------------------

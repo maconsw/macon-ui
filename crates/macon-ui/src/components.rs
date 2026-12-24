@@ -9,8 +9,12 @@
 //! ở cấp phần tử ([`InteractionProps`]).
 
 use crate::components::kinds::canvas::Canvas;
+use crate::components::kinds::checkbox::Checkbox;
+use crate::components::kinds::dock::DockParts;
+use crate::components::kinds::image::Image;
 use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::modal::Placement;
+use crate::components::kinds::split::{SplitAxis, SplitSpec};
 use crate::components::kinds::tabs::TabBar;
 use crate::components::kinds::text_area::TextArea;
 use crate::components::kinds::text_input::TextInput;
@@ -128,6 +132,8 @@ pub enum ElementKind<Msg> {
     Stack,
     /// Vùng cuộn dọc chứa con.
     ScrollView,
+    /// Experimental: Vùng cuộn ngang chứa con (ui#96); dựng bằng [`Element::scroll_row`].
+    ScrollRow,
     /// Lớp phủ bẫy focus (hộp thoại, bảng lệnh); dựng bằng [`Element::modal`], có đúng một con là nội dung.
     Modal {
         /// Thông điệp phát ra khi người dùng bấm lên scrim hoặc nhấn Esc (`None`: không có gì để phát, nhưng
@@ -160,6 +166,22 @@ pub enum ElementKind<Msg> {
     /// Danh sách ảo (U-VIRTUAL-LIST, xem [`crate::widgets::virtual_list`]): vùng chứa mà `UiApp` tự dựng các
     /// [`ElementKind::ListEntry`] quanh vùng nhìn; dựng bằng [`Element::virtual_list`].
     VirtualList(VirtualList<Msg>),
+    /// Experimental: Các ô ngăn bằng vạch kéo được (U-SPLIT, xem [`crate::widgets::split`]): con lần lượt là ô, vạch, ô...;
+    /// dựng bằng [`Element::split_pane`].
+    SplitPane(SplitSpec<Msg>),
+    /// Experimental: Một vạch của [`ElementKind::SplitPane`], dựng bởi [`Element::split_pane`]. Focus được bằng bàn phím; đặt
+    /// ngoài `split_pane` thì không làm gì.
+    Splitter(SplitAxis),
+    /// Experimental: Ảnh (U-IMAGE, xem [`crate::widgets::image`]): phần tử lá, không focus; dựng bằng [`Element::image`].
+    Image(Image),
+    /// Experimental: Bảng (U-TABLE, xem [`crate::widgets::table`]): con đầu là tiêu đề (`split_pane`), con sau là vùng cuộn chứa
+    /// danh sách hàng; dựng bằng [`Element::table`].
+    Table,
+    /// Experimental: Ô đánh dấu có nhãn (U-CHECKBOX, xem [`crate::widgets::checkbox`]); dựng bằng [`Element::checkbox`].
+    Checkbox(Checkbox<Msg>),
+    /// Experimental: Khung bảng ghép được (U-DOCK, xem [`crate::widgets::dock`]): con là thanh tab, nội dung và vạch của mọi ô,
+    /// xếp phẳng theo thứ tự cây; dựng bằng [`Element::dock`].
+    Dock(DockParts<Msg>),
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -173,6 +195,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Column => "column",
             Self::Stack => "stack",
             Self::ScrollView => "scroll_view",
+            Self::ScrollRow => "scroll_row",
             Self::Modal { .. } => "modal",
             Self::Canvas { .. } => "canvas",
             Self::TabBar(_) => "tab_bar",
@@ -181,6 +204,12 @@ impl<Msg> ElementKind<Msg> {
             Self::ListEntry(_) => crate::components::kinds::list::ENTRY_TAG,
             Self::TextArea(_) => "text_area",
             Self::VirtualList(_) => crate::components::kinds::virtual_list::VIRTUAL_TAG,
+            Self::SplitPane(_) => crate::components::kinds::split::SPLIT_TAG,
+            Self::Splitter(_) => crate::components::kinds::split::SPLITTER_TAG,
+            Self::Image(_) => "image",
+            Self::Table => crate::components::kinds::table::TABLE_TAG,
+            Self::Checkbox(_) => "checkbox",
+            Self::Dock(_) => crate::components::kinds::dock::DOCK_TAG,
         }
     }
 }
@@ -409,11 +438,35 @@ impl<Msg> Element<Msg> {
     /// bằng nội dung và không có gì để cuộn.
     ///
     /// Cuộn bằng con lăn/touchpad (đến `ScrollView` trong cùng dưới con trỏ còn cuộn được), kéo thanh cuộn, và khi nó
-    /// đang focus bằng PageUp/PageDown/Home/End/mũi tên. `ScrollView` **không focus được mặc định**: đặt
-    /// [`Element::focusable`]`(true)` để người dùng bàn phím cuộn tới nội dung bị cắt hoàn toàn (widget bị cắt
-    /// hoàn toàn không vào vòng Tab). `UiCx::scroll_into_view` cuộn tới một widget theo yêu cầu của app.
+    /// đang focus bằng PageUp/PageDown/Home/End/mũi tên. Tab tới được mọi widget trong nó, kể cả
+    /// widget đang ngoài vùng nhìn, và cuộn widget đó vào. `ScrollView` **không focus được mặc định**: đặt
+    /// [`Element::focusable`]`(true)` khi nội dung không có widget focus được (chỉ có chữ) để cuộn được bằng bàn phím. `UiCx::scroll_into_view` cuộn tới một widget theo yêu cầu của app.
     pub fn scroll_view(children: Vec<Self>) -> Self {
         Self::container(ElementKind::ScrollView, children)
+    }
+
+    /// Experimental: Vùng cuộn ngang (ui#96): xếp con như [`Element::row`], cắt chúng theo rect của nó và dời chúng sang trái theo
+    /// độ lệch cuộn. Mọi điều nói ở [`Element::scroll_view`] đúng cho nó theo trục ngang: thanh cuộn nằm sát mép dưới, **bề rộng**
+    /// phải bị ràng buộc, và nó không focus được mặc định. Con `Fill` đầy vùng nhìn nhưng không hẹp hơn bề rộng tự nhiên của nó,
+    /// nên một [`Element::table`] đặt trong đây cuộn ngang thay vì co cột khi thiếu chỗ.
+    ///
+    /// Cuộn bằng con lăn ngang, touchpad, hay Shift cùng con lăn dọc; khi focus thì ←/→, PageUp/PageDown, Home/End.
+    ///
+    /// **Hai trục:** đặt một `scroll_view` có bề rộng riêng làm con. Một sự kiện touchpad chéo cuộn cả hai, và thanh cuộn dọc của
+    /// `scroll_view` luôn đứng trong vùng nhìn của `scroll_row`.
+    ///
+    /// ```
+    /// use macon_ui::components::Element;
+    /// use macon_ui::layouts::Length;
+    /// let sheet: Element<()> = Element::label("...").width(Length::Fixed(2000.0));
+    /// let body = Element::scroll_view(vec![sheet])
+    ///     .width(Length::Fixed(2000.0))
+    ///     .height(Length::Fill(1.0));
+    /// let both = Element::scroll_row(vec![body]).fill();
+    /// assert_eq!(both.tag(), "scroll_row");
+    /// ```
+    pub fn scroll_row(children: Vec<Self>) -> Self {
+        Self::container(ElementKind::ScrollRow, children)
     }
 
     /// Experimental: Đặt khóa tường minh (xem quy tắc ở `crate::runtime`).
@@ -593,7 +646,9 @@ impl<Msg> Element<Msg> {
                 | ElementKind::List
                 | ElementKind::TextInput(_)
                 | ElementKind::TextArea(_)
-                | ElementKind::VirtualList(_) => true,
+                | ElementKind::VirtualList(_)
+                | ElementKind::Splitter(_)
+                | ElementKind::Checkbox(_) => true,
                 // Mặc định của canvas: `Canvas::focusable`, không đặt thì theo có bộ nhận sự kiện hay không.
                 ElementKind::Canvas { canvas } => canvas.is_focusable(),
                 ElementKind::Label { .. }
@@ -602,7 +657,12 @@ impl<Msg> Element<Msg> {
                 | ElementKind::Column
                 | ElementKind::Stack
                 | ElementKind::ScrollView
+                | ElementKind::ScrollRow
                 | ElementKind::ListEntry(_)
+                | ElementKind::SplitPane(_)
+                | ElementKind::Image(_)
+                | ElementKind::Dock(_)
+                | ElementKind::Table
                 | ElementKind::Modal { .. } => false,
             })
     }
@@ -658,14 +718,36 @@ impl<Msg> Element<Msg> {
 
     /// Experimental: Bật/tắt vô hiệu. Trên một node `list` (xem [`Element::list`]) nó đặt vô hiệu cho cả các hàng **đang có** của
     /// danh sách (hàng là widget riêng, không thừa hưởng vô hiệu từ cha); hàng thêm sau bằng `with_child` không được đặt.
+    /// Trên một node `split_pane` ([`Element::split_pane`]) nó vô hiệu mọi vạch theo cùng cách, không vô hiệu nội dung các ô.
+    /// Trên một node `dock` ([`Element::dock`]) nó vô hiệu mọi thanh tab và vạch, không vô hiệu nội dung các bảng.
+    /// Trên một node `table` ([`Element::table`]) nó vô hiệu tiêu đề, các vạch và mọi hàng; thân vẫn cuộn được.
     #[must_use]
     pub fn disabled(mut self, yes: bool) -> Self {
         self.style.disabled = yes;
-        if matches!(self.kind, ElementKind::List) {
-            for child in &mut self.children {
-                if matches!(child.kind, ElementKind::ListEntry(_)) {
+        for child in &mut self.children {
+            match (&self.kind, &child.kind) {
+                (ElementKind::List, ElementKind::ListEntry(_))
+                | (ElementKind::SplitPane(_), ElementKind::Splitter(_))
+                | (ElementKind::Dock(_), ElementKind::Splitter(_) | ElementKind::TabBar(_)) => {
                     child.style.disabled = yes;
                 }
+                // Tiêu đề: các ô cùng nhãn của chúng, và các vạch.
+                (ElementKind::Table, ElementKind::SplitPane(_)) => {
+                    child.style.disabled = yes;
+                    for part in &mut child.children {
+                        part.style.disabled = yes;
+                        for label in &mut part.children {
+                            label.style.disabled = yes;
+                        }
+                    }
+                }
+                // Danh sách hàng tự chép vô hiệu xuống các hàng nó dựng; vùng cuộn thì không, để còn cuộn được.
+                (ElementKind::Table, ElementKind::ScrollView) => {
+                    for rows in &mut child.children {
+                        rows.style.disabled = yes;
+                    }
+                }
+                _ => {}
             }
         }
         self
@@ -712,6 +794,7 @@ mod tests {
         assert_eq!(Element::<Msg>::column(vec![]).tag(), "column");
         assert_eq!(Element::<Msg>::stack(vec![]).tag(), "stack");
         assert_eq!(Element::<Msg>::scroll_view(vec![]).tag(), "scroll_view");
+        assert_eq!(Element::<Msg>::scroll_row(vec![]).tag(), "scroll_row");
         assert_eq!(
             Element::<Msg>::modal(crate::widgets::modal::Modal::new(Element::label("x"))).tag(),
             "modal"
@@ -727,6 +810,15 @@ mod tests {
             !input.disabled(true).is_focusable(),
             "ô vô hiệu không focus"
         );
+        let checkbox = Element::checkbox(Checkbox::new("x", true, Msg::Ok));
+        assert_eq!(checkbox.tag(), "checkbox");
+    }
+
+    #[test]
+    fn a_checkbox_is_focusable_unless_disabled() {
+        let checkbox = Element::checkbox(Checkbox::new("x", false, Msg::Ok));
+        assert!(checkbox.is_focusable());
+        assert!(!checkbox.disabled(true).is_focusable());
     }
 
     #[test]

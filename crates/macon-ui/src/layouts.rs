@@ -6,18 +6,27 @@
 
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::Arc;
 
+use self::dock::{DockFrame, Docked};
+use self::split::{Split, SplitFrame};
+use crate::components::kinds::checkbox::box_slot;
+use crate::components::kinds::list::ListEntry;
+use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::virtual_list::RowGrid;
 use crate::components::{Element, ElementKind};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::text::{MAX_FONT_DP, TextStyle};
 use crate::id::WidgetId;
-use crate::layout_types::{intersect, sane};
+use crate::layout_types::{ColumnSpan, intersect, sane};
 use crate::runtime::{ReconcileError, ResolvedTree, UiRuntime};
 use crate::themes::Theme;
 
 pub use crate::host::TextMeasure;
 pub use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length, MAX_DIMENSION};
+
+pub(crate) mod dock;
+pub(crate) mod split;
 
 /// Hệ số chiều cao dòng so với cỡ chữ; khớp hằng nội bộ của engine (`text/style.rs`).
 pub(crate) const LINE_HEIGHT_FACTOR: f32 = 1.25;
@@ -127,20 +136,24 @@ impl TextMeasure for FixedAdvanceMeasure {
     }
 }
 
-/// Experimental: Trạng thái cuộn dọc của một `ScrollView` sau layout, và hình thanh cuộn của nó.
+/// Experimental: Trạng thái cuộn của một `ScrollView` (dọc) hay `ScrollRow` (ngang) sau layout, và hình thanh cuộn của nó. Các
+/// trường mô tả theo `ScrollView`; với `ScrollRow` thì trục dọc và ngang đổi chỗ cho nhau.
 ///
 /// Mọi toạ độ là dp tuyệt đối trong cửa sổ, đã snap vào pixel vật lý, và đã tính độ lệch cuộn của các
 /// `ScrollView` tổ tiên (nếu có).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct ScrollInfo {
+    /// Experimental: Trục cuộn: `Column` với `ScrollView`, `Row` với `ScrollRow`.
+    pub axis: SplitAxis,
     /// Độ lệch cuộn đã áp (dp): đã kẹp vào `[0, max_offset]` và snap vào pixel vật lý. Con của `ScrollView`
     /// được dời lên đúng bằng giá trị này.
     pub offset: f32,
     /// Độ lệch cuộn tối đa: `max(0, content_size.height - content.size.height)`. 0 là không cuộn được.
     pub max_offset: f32,
     /// Dải dọc của thanh cuộn: sát mép phải của `rect`, rộng `controls.scrollbar_width` (không quá `rect`),
-    /// cao bằng `rect`. Luôn có, kể cả khi không cuộn được.
+    /// cao bằng `rect`. Luôn có, kể cả khi không cuộn được. Trong một vùng cuộn theo trục kia thì nó sát mép vùng nhìn của vùng đó
+    /// khi mép của `rect` ở ngoài, nên luôn thấy được.
     pub track: Rect,
     /// Con trượt trong `track`; `None` khi không cuộn được (`max_offset == 0`), `track` rỗng, hoặc con trượt
     /// không còn ít nhất một pixel vật lý hành trình trong `track` (ví dụ `track` không dài hơn
@@ -163,6 +176,7 @@ pub struct ScrollInfo {
 struct ThumbMetrics {
     /// Dp trên một pixel vật lý (`1 / scale`).
     unit: f32,
+    axis: SplitAxis,
     /// Toạ độ đỉnh dải, theo pixel (số nguyên).
     track_top_px: f32,
     thumb_px: f32,
@@ -172,14 +186,21 @@ struct ThumbMetrics {
 impl ThumbMetrics {
     /// `track` đã snap, `view` (chiều cao vùng nội dung) và `max` (độ lệch tối đa) của khung; `None` nếu không có
     /// con trượt kéo được.
-    fn of(track: Rect, view: f32, max: f32, min_target: f32, scale: f32) -> Option<Self> {
+    fn of(
+        axis: SplitAxis,
+        track: Rect,
+        view: f32,
+        max: f32,
+        min_target: f32,
+        scale: f32,
+    ) -> Option<Self> {
         let scale = if scale.is_finite() && scale > 0.0 {
             scale
         } else {
             1.0
         };
-        let len = track.size.height;
-        if !(max > 0.0 && track.size.width > 0.0 && len > 0.0) {
+        let len = axis.extent(track.size);
+        if !(max > 0.0 && track.size.width > 0.0 && track.size.height > 0.0) {
             return None;
         }
         let min_len = sane(min_target).min(len);
@@ -189,7 +210,8 @@ impl ThumbMetrics {
         let travel_px = track_px - thumb_px;
         (travel_px >= 1.0).then_some(Self {
             unit: 1.0 / scale,
-            track_top_px: (track.origin.y * scale).round(),
+            axis,
+            track_top_px: (axis.along(track.origin) * scale).round(),
             thumb_px,
             travel_px,
         })
@@ -201,10 +223,18 @@ impl ThumbMetrics {
             .round()
             .clamp(0.0, self.travel_px);
         // Chiều cao `thumb_px × unit` (không phải hiệu hai cạnh): cùng một số `f32` ở mọi độ lệch.
-        Rect::new(
-            Point::new(track.origin.x, (self.track_top_px + top_px) * self.unit),
-            Size::new(track.size.width, self.thumb_px * self.unit),
-        )
+        let top = (self.track_top_px + top_px) * self.unit;
+        let len = self.thumb_px * self.unit;
+        match self.axis {
+            SplitAxis::Row => Rect::new(
+                Point::new(top, track.origin.y),
+                Size::new(len, track.size.height),
+            ),
+            SplitAxis::Column => Rect::new(
+                Point::new(track.origin.x, top),
+                Size::new(track.size.width, len),
+            ),
+        }
     }
 }
 
@@ -220,8 +250,15 @@ pub struct LayoutNode {
     pub rect: Rect,
     /// `rect` trừ padding (nơi đặt con).
     pub content: Rect,
+    /// `max_width` để paint dàn chữ của nhãn `wrap`, theo bề rộng **chưa snap** mà layout đã dùng để tính chiều
+    /// cao (bề rộng `content` đã snap có thể lệch một pixel, đủ làm đổi số dòng). `None`: nút dựng tay hay không
+    /// phải nhãn `wrap`.
+    pub(crate) wrap_width: Option<f32>,
     /// Vùng thấy được sau khi cắt theo các tổ tiên cuộn/cắt; `None` là không bị cắt.
     pub clip: Option<Rect>,
+    /// Chính nút này cắt con theo `rect` của nó (`ScrollView`, ô của `split_pane` và `dock`, thanh tab): `clip` không nói được
+    /// tổ tiên nào đã cắt.
+    pub(crate) clips: bool,
     /// Kích thước nội tại cộng padding hiệu lực, trước khi áp `Length`/`min`/`max`: hộp chữ (chưa xuống
     /// dòng) của nhãn/nút, hoặc kích thước vừa khít của các con.
     pub measured: Size,
@@ -231,10 +268,18 @@ pub struct LayoutNode {
     pub content_size: Size,
     /// Trạng thái cuộn đã áp và hình thanh cuộn của `ScrollView`; `None` với mọi widget khác.
     pub scroll: Option<ScrollInfo>,
+    /// Phép chia đã áp của `split_pane`; `None` với mọi widget khác.
+    pub(crate) split: Option<Arc<SplitFrame>>,
+    /// Phép chia đã áp của một vạch trong `dock`; `None` với mọi widget khác.
+    pub(crate) dock: Option<DockFrame>,
     /// Chỉ số của cha trong [`LayoutTree::nodes`]; `None` với gốc.
     pub parent: Option<usize>,
     /// Độ sâu (gốc = 0).
     pub depth: u16,
+    /// Mép các cột của hàng nhiều ô trong bảng; `None` với mọi node khác (hiện luôn `None`: U-TABLE bước 2 đặt).
+    pub(crate) columns: Option<Arc<[ColumnSpan]>>,
+    /// Có tổ tiên cuộn ngang (`ScrollRow`): mép trái của `clip` có thể nằm giữa nội dung của nút.
+    pub(crate) slides: bool,
 }
 
 impl LayoutNode {
@@ -247,13 +292,34 @@ impl LayoutNode {
             tag,
             rect,
             content: rect,
+            wrap_width: None,
             clip: None,
+            clips: false,
             measured: rect.size,
             content_size: Size::new(0.0, 0.0),
             scroll: None,
+            split: None,
+            dock: None,
             parent: None,
             depth: 0,
+            columns: None,
+            slides: false,
         }
+    }
+
+    /// `clip` mà chữ của một hàng danh sách phải vừa. Trong vùng cuộn ngang nó không giới hạn bên trái: hàng cuộn sang trái thì chữ
+    /// bị cắt ở mép vùng nhìn (lúc vẽ, theo `clip`) như mọi nội dung cuộn, chứ không bị bỏ vì chữ cái đầu đã khuất.
+    pub(crate) fn text_clip(&self) -> Option<Rect> {
+        let clip = self.clip?;
+        let left = self.rect.origin.x.min(clip.origin.x);
+        if !self.slides {
+            return Some(clip);
+        }
+        let width = clip.origin.x + clip.size.width - left;
+        Some(Rect::new(
+            Point::new(left, clip.origin.y),
+            Size::new(width, clip.size.height),
+        ))
     }
 }
 
@@ -412,6 +478,12 @@ enum Mode {
     Overlay,
     /// Lưới hàng (`VirtualList`): cỡ và chỗ của các con do lưới quyết, không do chính chúng.
     Rows,
+    /// Ô và vạch xen kẽ (`SplitPane`): cỡ dọc trục do [`split::Split`] chia, trục kia đầy vùng nội dung.
+    Split(SplitAxis),
+    /// Widget trong các ô của một hàng (`ListEntry::Cells`): mỗi con có hộp của ô tiêu đề cùng cột ([`cell_boxes`]).
+    Cells,
+    /// Thanh tab, nội dung và vạch của mọi ô (`Dock`): chỗ của từng con do [`dock::Docked`] tính.
+    Dock,
 }
 
 /// Đặc tính layout của một loại phần tử: nơi duy nhất mà widget mới phải khai báo (quy tắc điểm nối).
@@ -434,10 +506,15 @@ struct KindLayout<'a> {
     /// Giữ con trong rect của chính nó (lớp phủ): con nhỏ hơn rect không bao giờ ra ngoài, con lớn hơn bám mép
     /// trên/trái; padding không ép con cao `Fill` thấp hơn chiều cao tự nhiên của nó. Chỉ áp cho cách xếp `Overlay`.
     contains: bool,
-    /// Cuộn dọc con theo `WidgetState::scroll_offset` (có thanh cuộn).
-    scrolls: bool,
+    /// Trục cuộn con theo `WidgetState::scroll_offset` (có thanh cuộn).
+    scrolls: Option<SplitAxis>,
     /// Số dòng chữ của lá (`TextArea`): chiều cao tối thiểu = số dòng × chiều cao dòng của kiểu chữ + đệm dọc.
     rows: Option<usize>,
+    /// Chỗ dành trước chữ, trong vùng nội dung (ô vuông của `Checkbox`). Không phải padding: `Element::padding` thay padding
+    /// mặc định và sẽ xoá mất nó.
+    lead: f32,
+    /// Ảnh: cỡ tự nhiên (dp). Trục `Hug` theo tỉ lệ của nó khi trục kia đã định.
+    image: Option<Size>,
 }
 
 /// Đặc tính layout của `kind`.
@@ -453,8 +530,10 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         min_height: 0.0,
         clips: false,
         contains: false,
-        scrolls: false,
+        scrolls: None,
         rows: None,
+        lead: 0.0,
+        image: None,
     };
     match kind {
         ElementKind::Label { text } => KindLayout {
@@ -478,7 +557,7 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             mode: Mode::Horizontal,
             ..base
         },
-        ElementKind::Column => KindLayout {
+        ElementKind::Column | ElementKind::Table => KindLayout {
             mode: Mode::Vertical,
             ..base
         },
@@ -486,7 +565,13 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         ElementKind::ScrollView => KindLayout {
             mode: Mode::Vertical,
             clips: true,
-            scrolls: true,
+            scrolls: Some(SplitAxis::Column),
+            ..base
+        },
+        ElementKind::ScrollRow => KindLayout {
+            mode: Mode::Horizontal,
+            clips: true,
+            scrolls: Some(SplitAxis::Row),
             ..base
         },
         // Lớp phủ: xếp con kiểu `Stack`; đầy vùng và căn nội dung nhờ thuộc tính layout do `Element::modal` đặt.
@@ -516,13 +601,26 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             mode: Mode::Vertical,
             ..base
         },
-        ElementKind::ListEntry(_) => KindLayout {
+        ElementKind::ListEntry(entry) => KindLayout {
+            mode: match entry {
+                ListEntry::Cells(row) if !row.slots.is_empty() => Mode::Cells,
+                ListEntry::Cells(_) | ListEntry::Header(_) | ListEntry::Item { .. } => base.mode,
+            },
             min_height: theme.controls.list_row_height,
             ..base
         },
         // Cao `số hàng × chiều cao hàng`, không phụ thuộc con: các con chỉ là vài hàng quanh vùng nhìn.
         ElementKind::VirtualList(_) => KindLayout {
             mode: Mode::Rows,
+            ..base
+        },
+        ElementKind::SplitPane(spec) => KindLayout {
+            mode: Mode::Split(spec.axis),
+            ..base
+        },
+        ElementKind::Splitter(_) => base,
+        ElementKind::Dock(_) => KindLayout {
+            mode: Mode::Dock,
             ..base
         },
         // Lá cao theo số đoạn của chữ hiển thị kẹp vào `[min_rows, max_rows]` (`TextArea::layout_rows`); chữ không làm ô
@@ -532,11 +630,25 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             rows: Some(area.layout_rows()),
             ..base
         },
+        // Lá cao `control_height`: ô vuông trong `lead`, rồi nhãn một dòng. Đệm ngang giữ vòng focus (ngoài rect) cách ô
+        // và nhãn.
+        ElementKind::Checkbox(checkbox) => KindLayout {
+            text: Some(&checkbox.label),
+            shrinkable: false,
+            padding: Insets::symmetric(theme.spacing.xs, 0.0),
+            min_height: theme.controls.control_height,
+            lead: box_slot(theme),
+            ..base
+        },
+        ElementKind::Image(image) => KindLayout {
+            image: Some(image.source.natural_size()),
+            ..base
+        },
     }
 }
 
 /// Padding hiệu lực của `element`: padding đã đặt bằng `Element::padding` nếu có, ngược lại padding mặc
-/// định của loại widget (`Panel`, `Button`); đã kẹp vào `[0, MAX_DIMENSION]`.
+/// định của loại widget (`kind_layout`); đã kẹp vào `[0, MAX_DIMENSION]`.
 ///
 /// Nguồn sự thật duy nhất: layout dùng nó để tính `measured`/`content`, paint dùng nó để suy ra hộp chữ của
 /// nút (`measured` trừ padding), nên hai bên không bao giờ lệch nhau.
@@ -551,6 +663,8 @@ pub(crate) fn effective_padding<Msg>(element: &Element<Msg>, theme: &Theme) -> I
 
 /// Mọi thứ layout cần biết về một phần tử, đã làm sạch.
 struct Item<'a> {
+    /// Xếp con về cuối trục ngang bất kể `props.justify`: ô của một cột căn phải.
+    end: bool,
     props: &'a LayoutProps,
     mode: Mode,
     text: Option<&'a str>,
@@ -565,7 +679,11 @@ struct Item<'a> {
     floor: f32,
     clips: bool,
     contains: bool,
-    scrolls: bool,
+    scrolls: Option<SplitAxis>,
+    /// Chỗ dành trước chữ (`KindLayout::lead`).
+    lead: f32,
+    /// Xem [`KindLayout::image`].
+    image: Option<Size>,
 }
 
 fn zero() -> Size {
@@ -598,6 +716,16 @@ fn cross_extent(len: Length, floor: f32, min: f32, max: f32, hug: f32, avail: f3
     clamp_len(base, min, max)
 }
 
+/// Cạnh còn lại của ảnh cỡ tự nhiên `natural` khi một cạnh nội dung là `known`: `of` là cạnh tự nhiên cùng trục với
+/// `known`, `other` là cạnh cần tìm. Ảnh rỗng thì 0.
+fn by_ratio(known: f32, of: f32, other: f32) -> f32 {
+    if of > 0.0 {
+        sane(known * other / of)
+    } else {
+        0.0
+    }
+}
+
 /// Kích thước chung của các con theo cách xếp `mode` (chưa tính padding của cha).
 fn combine(mode: Mode, kids: impl Iterator<Item = Size>, gap: f32) -> Size {
     let (mut sum_w, mut sum_h, mut max_w, mut max_h, mut count) =
@@ -613,7 +741,9 @@ fn combine(mode: Mode, kids: impl Iterator<Item = Size>, gap: f32) -> Size {
     match mode {
         Mode::Vertical => Size::new(max_w, sum_h + gaps),
         Mode::Horizontal => Size::new(sum_w + gaps, max_h),
-        Mode::Overlay | Mode::Rows => Size::new(max_w, max_h),
+        Mode::Overlay | Mode::Rows | Mode::Split(_) | Mode::Dock => Size::new(max_w, max_h),
+        // Hàng cao và rộng cố định, không theo widget trong ô.
+        Mode::Cells => zero(),
     }
 }
 
@@ -621,6 +751,18 @@ fn combine(mode: Mode, kids: impl Iterator<Item = Size>, gap: f32) -> Size {
 fn grid_at(grids: &[(usize, RowGrid)], at: usize) -> RowGrid {
     let found = grids.binary_search_by_key(&at, |&(node, _)| node);
     grids[found.expect("mọi danh sách ảo có lưới")].1
+}
+
+/// Vị trí trong `splits` (theo thứ tự nút) của `split_pane` ở nút `at`; mọi nút [`Mode::Split`] có mặt.
+fn split_at(splits: &[Split<'_>], at: usize) -> usize {
+    let found = splits.binary_search_by_key(&at, |split| split.node);
+    found.expect("mọi split_pane có phép chia")
+}
+
+/// Vị trí trong `docks` (theo thứ tự nút) của `dock` ở nút `at`; mọi nút [`Mode::Dock`] có mặt.
+fn dock_at(docks: &[Docked<'_>], at: usize) -> usize {
+    let found = docks.binary_search_by_key(&at, |dock| dock.node);
+    found.expect("mọi dock có phép chia")
 }
 
 /// Một con trên trục chính.
@@ -779,15 +921,24 @@ pub(crate) fn virtual_row_rect(content: Rect, grid: RowGrid, at: usize, scale: f
     )
 }
 
-/// Tịnh tiến `r` theo trục dọc.
-fn translate_y(r: Rect, dy: f32) -> Rect {
-    Rect::new(Point::new(r.origin.x, r.origin.y + dy), r.size)
+/// Tịnh tiến `r`.
+fn translate(r: Rect, by: Point) -> Rect {
+    Rect::new(Point::new(r.origin.x + by.x, r.origin.y + by.y), r.size)
+}
+
+/// Hai rect có chung một phần diện tích (chạm cạnh không tính).
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.origin.x < b.origin.x + b.size.width
+        && b.origin.x < a.origin.x + a.size.width
+        && a.origin.y < b.origin.y + b.size.height
+        && b.origin.y < a.origin.y + a.size.height
 }
 
 /// Hình thanh cuộn của `ScrollView` có `rect` (đã dời theo tổ tiên cuộn), độ lệch `offset` trong `[0, max]`, vùng
 /// nhìn (`content`) cao `view`. Con trượt dài `track * view / (view + max)`, không ngắn hơn `controls.min_target`, và chỉ
 /// có khi còn ít nhất một pixel vật lý hành trình (định nghĩa duy nhất ở [`ThumbMetrics`]).
 fn scroll_info(
+    axis: SplitAxis,
     rect: Rect,
     offset: f32,
     max: f32,
@@ -795,18 +946,29 @@ fn scroll_info(
     theme: &Theme,
     scale: f32,
 ) -> ScrollInfo {
-    let width = sane(theme.controls.scrollbar_width).min(rect.size.width);
-    let track = snap_rect(
-        Rect::new(
-            Point::new(rect.origin.x + rect.size.width - width, rect.origin.y),
-            Size::new(width, rect.size.height),
-        ),
-        scale,
+    let thick = sane(theme.controls.scrollbar_width);
+    let (x, y, w, h) = (
+        rect.origin.x,
+        rect.origin.y,
+        rect.size.width,
+        rect.size.height,
     );
+    let track = match axis {
+        SplitAxis::Row => {
+            let thick = thick.min(h);
+            Rect::new(Point::new(x, y + h - thick), Size::new(w, thick))
+        }
+        SplitAxis::Column => {
+            let thick = thick.min(w);
+            Rect::new(Point::new(x + w - thick, y), Size::new(thick, h))
+        }
+    };
+    let track = snap_rect(track, scale);
     // Không có con trượt (không tràn, dải rỗng, hay dải ≤ `min_target` nên không còn một pixel hành trình): không vẽ,
     // không nhận nhấn, không capture; con lăn và phím vẫn cuộn.
-    let metrics = ThumbMetrics::of(track, view, max, theme.controls.min_target, scale);
+    let metrics = ThumbMetrics::of(axis, track, view, max, theme.controls.min_target, scale);
     ScrollInfo {
+        axis,
         offset,
         max_offset: max,
         track,
@@ -833,7 +995,7 @@ fn scroll_info(
 ///
 /// # Quy ước theo loại
 ///
-/// - `Column`, `Panel`, `ScrollView`: trục chính dọc. `Row`: trục chính ngang. `Stack`: chồng lớp.
+/// - `Column`, `Panel`, `ScrollView`: trục chính dọc. `Row`, `ScrollRow`: trục chính ngang. `Stack`: chồng lớp.
 ///   `Label` và `Button` cũng xếp con (nếu có) kiểu `Stack`, trong vùng nội dung.
 /// - Trục chính: con `Fixed` lấy cỡ đó, con `Hug` lấy cỡ tự nhiên (không co lại khi thiếu chỗ), phần còn
 ///   lại (sau `gap`) chia cho con `Fill(w)` theo trọng số `w`; con vi phạm `min`/`max` bị đóng băng rồi
@@ -871,6 +1033,7 @@ fn scroll_info(
 ///   [`LayoutNode::scroll`]. Độ lệch 0 cho đúng kết quả như khi chưa có cuộn. Cuộn lồng nhau cộng dồn. Chiều cao
 ///   của `ScrollView` phải bị ràng buộc (`Fixed`, `Fill` trong cha có chiều cao, hoặc `max`): `Hug` thì nó cao
 ///   bằng nội dung và không có gì để cuộn.
+/// - `ScrollRow`: như `ScrollView` theo trục ngang, xếp con như `Row`. Khác `Row`: con `Fill` không hẹp hơn bề rộng tự nhiên của nó.
 /// - `TabBar`: lá cao `controls.tab_bar_height` khi chiều cao `Hug`/`Fill` (sàn chiều cao như nút), cắt theo rect
 ///   của nó; không có kích thước tự nhiên theo chiều rộng (`Element::tab_bar` đặt sẵn `Fill(1.0)`). Các tab là
 ///   vùng con do `widgets::tabs::TabStrip` tính, không phải nút layout. `scroll_offset` của nó (độ lệch ngang của dải
@@ -879,6 +1042,16 @@ fn scroll_info(
 /// - `VirtualList`: cao `số hàng × chiều cao hàng` (cộng padding), không theo con; con thứ `k` là hàng `đầu dải + k` (dải hàng
 ///   đang có node nằm trong `runtime`), rộng bằng vùng nội dung và đặt ở `chỉ số × chiều cao hàng`. `gap`, `align` và
 ///   `justify` của danh sách không có tác dụng. `content_size` là cỡ của cả danh sách.
+/// - `Checkbox`: ô vuông `controls.icon_size` và khoảng `spacing.sm` trước nhãn một dòng, cao ít nhất `controls.control_height`
+///   (sàn như nút), đệm ngang mặc định `spacing.xs` (chỗ cho vòng focus). Nhãn không xuống dòng.
+/// - `Table`: xếp con như `Column`. Các hàng của danh sách ảo trong nó nhận mép cột từ các ô của tiêu đề.
+/// - `SplitPane`: ô và vạch xen kẽ dọc trục của nó; vạch dày `controls.splitter_size`, các ô chia phần còn lại theo cỡ khai
+///   trong `Pane` (hợp đồng ở [`widgets::split`](crate::widgets::split)). Trên trục kia mọi con đầy vùng nội dung. Mỗi ô cắt
+///   (`clip`) nội dung theo rect của nó. `width`, `height`, `min`, `max` của nội dung ô, và `gap`, `align`, `justify` của
+///   `SplitPane` không có tác dụng. Cỡ tự nhiên dọc trục là tổng cỡ khai (ô `fill` góp `min`) cộng các vạch.
+/// - `Dock`: thanh tab, nội dung và vạch của mọi ô là con trực tiếp, đặt theo cây chia và tỉ lệ (hợp đồng ở
+///   [`widgets::dock`](crate::widgets::dock)). Mỗi con cắt theo rect của nó; thuộc tính layout của các con, và `gap`, `align`,
+///   `justify` của `Dock` không có tác dụng. Cỡ tự nhiên là cỡ nhỏ nhất của cả cây.
 /// - Gốc đặt ở `(0, 0)` và chiếm đúng `viewport` (bỏ qua `Length`/`min`/`max` của gốc); như mọi nút,
 ///   rect của gốc được snap vào pixel vật lý.
 ///
@@ -936,6 +1109,85 @@ pub(crate) fn check_layout_input(
     Ok(CheckedLayoutInput(input))
 }
 
+/// Mép các cột cho hàng của danh sách ảo `list`: vùng nội dung của từng ô trong tiêu đề (con đầu, `split_pane` hàng ngang) của
+/// `table` tổ tiên gần nhất. Tiêu đề đứng trước thân trong thứ tự duyệt trước nên `nodes` đã có nó. `None` khi danh sách ngoài
+/// bảng, hoặc bảng dựng tay không đúng dạng đó.
+fn table_columns<Msg>(
+    flat: &[(&Element<Msg>, Option<usize>, u16)],
+    children: &[Vec<usize>],
+    nodes: &[LayoutNode],
+    list: usize,
+) -> Option<Arc<[ColumnSpan]>> {
+    header_cells(flat, children, list)?
+        .map(|cell| {
+            // Chưa có node: danh sách nằm trong chính tiêu đề.
+            let content = nodes.get(cell)?.content;
+            let left = content.origin.x;
+            Some(ColumnSpan {
+                left,
+                right: left + content.size.width,
+                end: flat[cell].0.layout_props().justify == Justify::End,
+            })
+        })
+        .collect()
+}
+
+/// Các ô tiêu đề (nút, theo thứ tự cột) của bảng chứa danh sách `list`; `None` như ở [`table_columns`].
+fn header_cells<'a, Msg>(
+    flat: &[(&Element<Msg>, Option<usize>, u16)],
+    children: &'a [Vec<usize>],
+    list: usize,
+) -> Option<impl Iterator<Item = usize> + 'a> {
+    let mut ancestors = std::iter::successors(flat[list].1, |&at| flat[at].1);
+    let table = ancestors.find(|&at| matches!(flat[at].0.kind(), ElementKind::Table))?;
+    let header = *children[table].first()?;
+    let ElementKind::SplitPane(spec) = flat[header].0.kind() else {
+        return None;
+    };
+    let cells = children[header].iter().step_by(2).take(spec.panes.len());
+    (spec.axis == SplitAxis::Row).then(|| cells.copied())
+}
+
+/// Hộp của các widget trong ô: (con của hàng, nút mà nó lấy bề ngang), theo thứ tự nút. Trong bảng đó là ô tiêu đề cùng cột; ngoài
+/// bảng ô đầu là cả hàng. Con không có mặt ở đây (cột không có, hay hàng dựng tay có con thừa) thì có cỡ 0.
+fn cell_boxes<Msg>(
+    flat: &[(&Element<Msg>, Option<usize>, u16)],
+    children: &[Vec<usize>],
+    items: &[Item<'_>],
+) -> Vec<(usize, usize)> {
+    let mut boxes = Vec::new();
+    // Các hàng của một danh sách dùng chung ô tiêu đề.
+    let mut shared: Option<(usize, Option<Vec<usize>>)> = None;
+    for (row, &(element, parent, _)) in flat.iter().enumerate() {
+        let (Mode::Cells, ElementKind::ListEntry(ListEntry::Cells(spec))) =
+            (items[row].mode, element.kind())
+        else {
+            continue;
+        };
+        let header = parent.and_then(|list| {
+            if shared.as_ref().is_none_or(|&(at, _)| at != list) {
+                let cells = header_cells(flat, children, list);
+                shared = Some((list, cells.map(Iterator::collect)));
+            }
+            shared.as_ref().and_then(|(_, cells)| cells.as_ref())
+        });
+        for (&child, &column) in children[row].iter().zip(&spec.slots) {
+            let source = match header {
+                Some(cells) => cells.get(column).copied(),
+                None => (column == 0).then_some(row),
+            };
+            boxes.extend(source.map(|source| (child, source)));
+        }
+    }
+    boxes
+}
+
+/// Nút mà con `child` của một hàng lấy bề ngang (`boxes`: [`cell_boxes`]).
+fn cell_box(boxes: &[(usize, usize)], child: usize) -> Option<usize> {
+    let found = boxes.binary_search_by_key(&child, |&(node, _)| node);
+    found.ok().map(|at| boxes[at].1)
+}
+
 /// Thân của [`layout`] trên cây đã gán id (dùng lại id của `tree`, không phân giải lại) và đầu vào đã kiểm: không có
 /// đường lỗi.
 pub(crate) fn layout_resolved<Msg>(
@@ -969,12 +1221,29 @@ pub(crate) fn layout_resolved<Msg>(
     }
     // Lưới hàng để riêng: gần như mọi cây có không hay một danh sách ảo, nên nút thường không mang gì cho nó.
     let mut grids: Vec<(usize, RowGrid)> = Vec::new();
-    let items: Vec<Item<'_>> = flat
+    let mut splits: Vec<Split<'_>> = Vec::new();
+    let mut docks: Vec<Docked<'_>> = Vec::new();
+    let mut items: Vec<Item<'_>> = flat
         .iter()
         .enumerate()
         .map(|(i, &(element, _, _))| {
             if let ElementKind::VirtualList(list) = element.kind() {
                 grids.push((i, RowGrid::of(list, theme.controls.min_target)));
+            }
+            if let ElementKind::SplitPane(spec) = element.kind() {
+                let held = runtime
+                    .state(&ids[i].id)
+                    .and_then(|s| s.split_sizes.as_deref());
+                splits.push(Split::new(i, spec, held, theme.controls.splitter_size));
+            }
+            if let ElementKind::Dock(parts) = element.kind() {
+                // Tỉ lệ giữ tạm nằm ở state của chính vạch.
+                let held = |child: usize| {
+                    let splitter = *children[i].get(child)?;
+                    let state = runtime.state(&ids[splitter].id)?;
+                    state.split_sizes.as_deref()?.first().copied()
+                };
+                docks.push(Docked::new(i, parts, &theme.controls, held));
             }
             let k = kind_layout(element.kind(), theme);
             let props = element.layout_props();
@@ -996,9 +1265,46 @@ pub(crate) fn layout_resolved<Msg>(
                 clips: k.clips,
                 contains: k.contains,
                 scrolls: k.scrolls,
+                lead: sane(k.lead),
+                image: k.image,
+                end: false,
             }
         })
         .collect();
+    // Các vạch đang kéo trong một `scroll_row` (`Split::held_width`).
+    let in_row = |i: usize| {
+        std::iter::successors(flat[i].1, |&at| flat[at].1)
+            .any(|at| matches!(flat[at].0.kind(), ElementKind::ScrollRow))
+    };
+    // Nội dung tràn khỏi ô không vẽ và không bấm được sang ô bên cạnh.
+    for split in &splits {
+        for (slot, &c) in children[split.node].iter().enumerate() {
+            items[c].clips |= split.is_pane(slot) || slot >= split.slots();
+        }
+    }
+    for dock in &docks {
+        for &c in &children[dock.node] {
+            items[c].clips = true;
+        }
+    }
+    // Ô chứa widget có đệm ngang và chiều căn của ô tiêu đề cùng cột, và cắt widget tràn.
+    let cell_boxes = cell_boxes(&flat, &children, &items);
+    for cell in 0..n {
+        let row = flat[cell].1.filter(|&p| items[p].mode == Mode::Cells);
+        items[cell].clips |= row.is_some();
+    }
+    for &(cell, source) in &cell_boxes {
+        if flat[cell].1 != Some(source) {
+            let Insets { left, right, .. } = items[source].pad;
+            items[cell].pad = Insets {
+                left,
+                right,
+                ..Insets::ZERO
+            };
+            items[cell].end = flat[source].0.layout_props().justify == Justify::End;
+        }
+    }
+    let items = items;
     let gap_of = |i: usize| sane(items[i].props.gap);
 
     // Lượt 1 (dưới lên): kích thước tự nhiên.
@@ -1017,17 +1323,72 @@ pub(crate) fn layout_resolved<Msg>(
         };
         let kids = match it.mode {
             Mode::Rows => Size::new(0.0, grid_at(&grids, i).extent()),
+            mode @ Mode::Split(_) => {
+                let split = &splits[split_at(&splits, i)];
+                let panes = children[i].iter().take(split.slots()).step_by(2);
+                let natural = split.natural(combine(mode, panes.map(|&c| nat[c]), 0.0));
+                match split.held_width() {
+                    Some(width) if in_row(i) => Size::new(width, natural.height),
+                    _ => natural,
+                }
+            }
+            Mode::Dock => docks[dock_at(&docks, i)].natural(),
             mode => combine(mode, children[i].iter().map(|&c| nat[c]), gap_of(i)),
         };
+        let picture = it.image.unwrap_or_else(zero);
         measured[i] = Size::new(
-            text.width.max(kids.width) + it.pad.horizontal(),
-            text.height.max(kids.height) + it.pad.vertical(),
+            (text.width + it.lead).max(picture.width).max(kids.width) + it.pad.horizontal(),
+            text.height.max(picture.height).max(kids.height) + it.pad.vertical(),
         );
+        let mut width = outer_extent(p.width, measured[i].width, 0.0, p.min.width, p.max.width);
+        let mut content_height = measured[i].height;
+        if let Some(image) = it.image {
+            match (p.width, p.height) {
+                // Chỉ cao đã định: rộng theo tỉ lệ từ chiều cao đã kẹp.
+                (Length::Hug, Length::Fixed(_)) => {
+                    let height = outer_extent(
+                        p.height,
+                        measured[i].height,
+                        it.floor,
+                        p.min.height,
+                        p.max.height,
+                    );
+                    let inner = (height - it.pad.vertical()).max(0.0);
+                    let inner = by_ratio(inner, image.height, image.width).max(kids.width);
+                    width = outer_extent(
+                        p.width,
+                        inner + it.pad.horizontal(),
+                        0.0,
+                        p.min.width,
+                        p.max.width,
+                    );
+                }
+                // Cao `Hug` theo bề rộng (đã định, hoặc đã kẹp theo `min`/`max`).
+                (_, Length::Hug) => {
+                    let inner = (width - it.pad.horizontal()).max(0.0);
+                    let tall = by_ratio(inner, image.width, image.height);
+                    content_height = tall.max(kids.height) + it.pad.vertical();
+                    // Rộng cũng `Hug` mà `max.height` kẹp cao: co rộng theo cao đã kẹp (`min.width` vẫn thắng).
+                    let limit = (p.max.height - it.pad.vertical()).max(0.0);
+                    if p.width == Length::Hug && tall > limit {
+                        let inner = by_ratio(limit, image.height, image.width).max(kids.width);
+                        width = outer_extent(
+                            p.width,
+                            inner + it.pad.horizontal(),
+                            0.0,
+                            p.min.width,
+                            p.max.width,
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
         nat[i] = Size::new(
-            outer_extent(p.width, measured[i].width, 0.0, p.min.width, p.max.width),
+            width,
             outer_extent(
                 p.height,
-                measured[i].height,
+                content_height,
                 it.floor,
                 p.min.height,
                 p.max.height,
@@ -1048,22 +1409,56 @@ pub(crate) fn layout_resolved<Msg>(
                     .iter()
                     .map(|&c| {
                         let p = items[c].props;
-                        flex_of(p.width, nat[c].width, 0.0, p.min.width, p.max.width)
+                        // Trong vùng cuộn ngang, thiếu chỗ thì cuộn chứ không ép con `Fill`.
+                        let floor = if it.scrolls.is_some() {
+                            nat[c].width
+                        } else {
+                            0.0
+                        };
+                        flex_of(p.width, nat[c].width, floor, p.min.width, p.max.width)
                     })
                     .collect();
                 for (&c, size) in children[i].iter().zip(distribute(&flex, cw, gap_of(i))) {
                     w[c] = size;
                 }
             }
+            Mode::Split(axis) => {
+                let at = split_at(&splits, i);
+                if axis == SplitAxis::Row {
+                    splits[at].divide(cw);
+                }
+                let split = &splits[at];
+                for (slot, &c) in children[i].iter().enumerate() {
+                    w[c] = match axis {
+                        SplitAxis::Row => split.extent(slot),
+                        SplitAxis::Column if slot < split.slots() => cw,
+                        SplitAxis::Column => 0.0,
+                    };
+                }
+            }
+            Mode::Dock => {
+                let at = dock_at(&docks, i);
+                docks[at].divide(SplitAxis::Row, cw);
+                for (slot, &c) in children[i].iter().enumerate() {
+                    w[c] = docks[at].span(SplitAxis::Row, slot).1;
+                }
+            }
+            Mode::Cells => {
+                for &c in &children[i] {
+                    w[c] = cell_box(&cell_boxes, c).map_or(0.0, |source| w[source]);
+                }
+            }
             Mode::Vertical | Mode::Overlay | Mode::Rows => {
                 let stretch = it.props.align == Align::Stretch;
                 for &c in &children[i] {
                     let p = items[c].props;
-                    // Chỉ nhãn (chữ xuống dòng được) và vùng chứa có con mới co lại cho vừa; nút (kể cả nút
+                    // Chỉ nhãn (chữ xuống dòng được), ảnh và vùng chứa có con mới co lại cho vừa; nút (kể cả nút
                     // có con) giữ bề rộng chữ.
-                    let can_shrink =
-                        items[c].shrinkable && (items[c].wrap || !children[c].is_empty());
-                    let hug = if stretch {
+                    let picture = items[c].image.is_some();
+                    let can_shrink = items[c].shrinkable
+                        && (items[c].wrap || picture || !children[c].is_empty());
+                    // `Stretch` không giãn ảnh `Hug`: ảnh nhỏ không được phóng theo cha.
+                    let hug = if stretch && !picture {
                         cw
                     } else if can_shrink {
                         nat[c].width.min(cw)
@@ -1078,18 +1473,37 @@ pub(crate) fn layout_resolved<Msg>(
 
     // Lượt 3 (dưới lên): chiều cao theo bề rộng đã định (nhãn xuống dòng).
     let mut hh = vec![0.0f32; n];
+    let mut wrap_width = vec![None; n];
     for i in (0..n).rev() {
         let it = &items[i];
         let p = it.props;
         let cw = (w[i] - it.pad.horizontal()).max(0.0);
+        let narrower = cw + WRAP_EPS < own[i].width;
+        if it.wrap {
+            // Không xuống dòng thì `max_width` không được nhỏ hơn chữ (kể cả trong khoảng `WRAP_EPS`).
+            wrap_width[i] = Some(if narrower { cw } else { cw.max(own[i].width) });
+        }
         let own_h = match it.text {
-            Some(t) if it.wrap && cw + WRAP_EPS < own[i].width => {
+            Some(t) if it.wrap && narrower => {
                 sane(measure.measure(t, &it.text_style.with_max_width(cw)).height)
             }
             _ => own[i].height,
         };
+        // Ảnh: cao `Hug` theo bề rộng đã định; cao khác thì góp cỡ tự nhiên.
+        let own_h = match it.image {
+            Some(image) if p.height == Length::Hug => by_ratio(cw, image.width, image.height),
+            Some(image) => image.height,
+            None => own_h,
+        };
         let kids_h = match it.mode {
             Mode::Rows => grid_at(&grids, i).extent(),
+            mode @ Mode::Split(_) => {
+                let split = &splits[split_at(&splits, i)];
+                let panes = children[i].iter().take(split.slots()).step_by(2);
+                let cross = combine(mode, panes.map(|&c| Size::new(0.0, hh[c])), 0.0);
+                split.natural(cross).height
+            }
+            Mode::Dock => docks[dock_at(&docks, i)].natural().height,
             mode => {
                 let kids = children[i].iter().map(|&c| Size::new(0.0, hh[c]));
                 combine(mode, kids, gap_of(i)).height
@@ -1154,7 +1568,8 @@ pub(crate) fn layout_resolved<Msg>(
                 let (lead, extra) = if has_fill {
                     (0.0, 0.0)
                 } else {
-                    justify_offsets(p.justify, cw - used, k)
+                    let justify = if it.end { Justify::End } else { p.justify };
+                    justify_offsets(justify, cw - used, k)
                 };
                 let stretch = p.align == Align::Stretch;
                 let mut cursor = cx + lead;
@@ -1163,7 +1578,11 @@ pub(crate) fn layout_resolved<Msg>(
                     x[c] = cursor;
                     cursor += w[c];
                     cursor += gap + extra;
-                    let hug = if stretch { ch } else { hh[c] };
+                    let hug = if stretch && items[c].image.is_none() {
+                        ch
+                    } else {
+                        hh[c]
+                    };
                     h[c] = cross_extent(
                         q.height,
                         items[c].floor,
@@ -1208,8 +1627,51 @@ pub(crate) fn layout_resolved<Msg>(
                     }
                 }
             }
-            // Rect của các hàng tính từ `content` của danh sách ở lượt đặt rect (`virtual_row_rect`).
-            Mode::Rows => {}
+            Mode::Split(axis) => {
+                let at = split_at(&splits, i);
+                if axis == SplitAxis::Column {
+                    splits[at].divide(ch);
+                }
+                let split = &splits[at];
+                let (mut next_x, mut next_y) = (cx, cy);
+                for (slot, &c) in kids.iter().enumerate() {
+                    (x[c], y[c]) = (next_x, next_y);
+                    match axis {
+                        SplitAxis::Row => {
+                            h[c] = if slot < split.slots() { ch } else { 0.0 };
+                            next_x += w[c];
+                        }
+                        SplitAxis::Column => {
+                            h[c] = split.extent(slot);
+                            next_y += h[c];
+                        }
+                    }
+                }
+            }
+            Mode::Dock => {
+                let at = dock_at(&docks, i);
+                docks[at].divide(SplitAxis::Column, ch);
+                for (slot, &c) in kids.iter().enumerate() {
+                    let (top, height) = docks[at].span(SplitAxis::Column, slot);
+                    x[c] = cx + docks[at].span(SplitAxis::Row, slot).0;
+                    (y[c], h[c]) = (cy + top, height);
+                }
+            }
+            // Rect của các hàng tính từ `content` của danh sách ở lượt đặt rect (`virtual_row_rect`); ở đây hàng nằm ở y = 0, để
+            // widget trong ô của nó có toạ độ dọc tính từ đỉnh hàng (f32 của cả danh sách dài không đủ chính xác).
+            Mode::Rows => {
+                let height = grid_at(&grids, i).top(1) as f32;
+                for &c in kids {
+                    (x[c], h[c]) = (cx, height);
+                }
+            }
+            Mode::Cells => {
+                for &c in kids {
+                    if let Some(source) = cell_box(&cell_boxes, c) {
+                        (x[c], y[c], h[c]) = (x[source], cy, ch);
+                    }
+                }
+            }
         }
     }
 
@@ -1257,53 +1719,91 @@ pub(crate) fn layout_resolved<Msg>(
         extent[i] = Size::new(contents[i].size.width, grid.extent());
     }
 
-    // `child_shift[i]`: độ dời dọc (<= 0 khi đã cuộn xuống) của các con của `i`, cộng dồn độ lệch của mọi
+    // `child_shift[i]`: độ dời (<= 0 theo trục đã cuộn) của các con của `i`, cộng dồn độ lệch của mọi
     // `ScrollView` tổ tiên và của chính `i`. Duyệt trước nên cha luôn có giá trị trước con.
-    let mut child_shift = vec![0.0f32; n];
+    let still = Point::new(0.0, 0.0);
+    let mut child_shift = vec![still; n];
     let mut nodes: Vec<LayoutNode> = Vec::with_capacity(n);
+    // Mép cột của danh sách ảo vừa gặp: tính một lần, các hàng của nó dùng chung.
+    let mut columns: Option<(usize, Option<Arc<[ColumnSpan]>>)> = None;
     for i in 0..n {
         let it = &items[i];
         let (_, parent, depth) = flat[i];
-        let shift = parent.map_or(0.0, |p| child_shift[p]);
+        let shift = parent.map_or(still, |p| child_shift[p]);
         let list = parent.filter(|&p| !grids.is_empty() && items[p].mode == Mode::Rows);
         let (rect, content) = if let Some(p) = list {
-            // Hàng là lá nên con thứ `k` của danh sách nằm ngay sau nó `k + 1` chỗ trong thứ tự duyệt trước.
             let first = runtime
                 .virtual_state(&ids[p].id)
                 .map_or(0, |state| state.rows.start);
             let row = virtual_row_rect(
                 nodes[p].content,
                 grid_at(&grids, p),
-                first + (i - p - 1),
+                first + children[p].binary_search(&i).unwrap_or(0),
                 scale,
             );
             (row, row)
-        } else if shift == 0.0 {
+        } else if shift == still {
             (rects[i], contents[i])
         } else {
             (
-                snap_rect(translate_y(rects[i], shift), scale),
-                snap_rect(translate_y(contents[i], shift), scale),
+                snap_rect(translate(rects[i], shift), scale),
+                snap_rect(translate(contents[i], shift), scale),
             )
         };
-        child_shift[i] = shift;
-        let scroll = if it.scrolls {
-            let max = (extent[i].height - contents[i].size.height).max(0.0);
+        child_shift[i] = match list {
+            Some(_) => Point::new(shift.x, rect.origin.y),
+            None => shift,
+        };
+        let scroll = if let Some(axis) = it.scrolls {
+            let view = axis.extent(contents[i].size);
+            let max = (axis.extent(extent[i]) - view).max(0.0);
             // Độ lệch lưu trong runtime có thể lỗi thời (đổi cỡ, nội dung co lại) hoặc không hợp lệ: kẹp ở
             // đây nên layout luôn hợp lệ; `UiApp` ghi giá trị đã kẹp về runtime sau layout.
             let stored = runtime
                 .state(&ids[i].id)
                 .map_or(0.0, |state| state.scroll_offset);
             let offset = effective_offset(stored, max, scale);
-            child_shift[i] = shift - offset;
-            Some(scroll_info(
-                rect,
-                offset,
-                max,
-                contents[i].size.height,
-                theme,
-                scale,
-            ))
+            child_shift[i] = axis.shifted(shift, -offset);
+            // Thanh cuộn đứng trong vùng nhìn của vùng cuộn theo trục kia gần nhất.
+            let mut frame = rect;
+            let mut outer = std::iter::successors(parent, |&at| flat[at].1);
+            if let Some(at) = outer.find(|&at| items[at].scrolls.is_some_and(|a| a != axis)) {
+                let seen = nodes[at].rect;
+                let (end, seen_end) = (
+                    Point::new(
+                        rect.origin.x + rect.size.width,
+                        rect.origin.y + rect.size.height,
+                    ),
+                    Point::new(
+                        seen.origin.x + seen.size.width,
+                        seen.origin.y + seen.size.height,
+                    ),
+                );
+                match axis {
+                    SplitAxis::Column if seen_end.x < end.x => {
+                        frame.size.width = (seen_end.x - rect.origin.x).max(0.0);
+                    }
+                    SplitAxis::Row if seen_end.y < end.y => {
+                        frame.size.height = (seen_end.y - rect.origin.y).max(0.0);
+                    }
+                    SplitAxis::Row | SplitAxis::Column => {}
+                }
+            }
+            let mut info = scroll_info(axis, frame, offset, max, view, theme, scale);
+            // Vùng cuộn ngang thấp tới mức thanh đè lên tiêu đề của bảng con: bỏ con trượt như khi dải quá ngắn
+            // (con lăn và phím vẫn cuộn).
+            let covers_header = axis == SplitAxis::Row
+                && children[i].iter().any(|&table| {
+                    matches!(flat[table].0.kind(), ElementKind::Table)
+                        && children[table].first().is_some_and(|&header| {
+                            let header = snap_rect(translate(rects[header], shift), scale);
+                            overlaps(info.track, header)
+                        })
+                });
+            if covers_header {
+                (info.thumb, info.travel) = (None, 0.0);
+            }
+            Some(info)
         } else {
             None
         };
@@ -1313,17 +1813,38 @@ pub(crate) fn layout_resolved<Msg>(
         } else {
             inherited
         };
+        let row_columns = list.and_then(|p| {
+            if columns.as_ref().is_none_or(|&(at, _)| at != p) {
+                columns = Some((p, table_columns(&flat, &children, &nodes, p)));
+            }
+            columns.as_ref().and_then(|(_, spans)| spans.clone())
+        });
         nodes.push(LayoutNode {
             id: ids[i].id.clone(),
             tag: ids[i].tag,
             rect,
             content,
+            // Rect của hàng là cả bề rộng danh sách, không phải `w[i]` của lượt 2: paint lấy bề rộng `content`.
+            wrap_width: if list.is_some() { None } else { wrap_width[i] },
             clip,
+            clips: it.clips,
             measured: measured[i],
             content_size: extent[i],
             scroll,
+            split: matches!(it.mode, Mode::Split(_))
+                .then(|| splits[split_at(&splits, i)].frame.clone())
+                .flatten(),
+            dock: parent
+                .filter(|&p| items[p].mode == Mode::Dock)
+                .and_then(|p| {
+                    let slot = children[p].binary_search(&i).ok()?;
+                    docks[dock_at(&docks, p)].frame(slot)
+                }),
             parent,
             depth,
+            columns: row_columns,
+            slides: parent
+                .is_some_and(|p| nodes[p].slides || items[p].scrolls == Some(SplitAxis::Row)),
         });
     }
     LayoutTree::from_nodes(nodes)
@@ -1680,7 +2201,7 @@ mod tests {
             let rect = snap_rect(rect, scale);
             let view = rect.size.height;
             for offset in [0.0, max / 4.0, max / 2.0, max * 0.75, max] {
-                let info = scroll_info(rect, offset, max, view, &theme, scale);
+                let info = scroll_info(SplitAxis::Column, rect, offset, max, view, &theme, scale);
                 let Some(thumb) = info.thumb else {
                     assert_eq!(info.travel, 0.0, "không con trượt thì không hành trình");
                     continue;
@@ -1698,7 +2219,7 @@ mod tests {
                     (info.travel * scale - travel_px).abs() < 1e-4,
                     "hành trình của lần kéo là hành trình đã vẽ"
                 );
-                let first = scroll_info(rect, 0.0, max, view, &theme, scale)
+                let first = scroll_info(SplitAxis::Column, rect, 0.0, max, view, &theme, scale)
                     .thumb
                     .unwrap();
                 assert_eq!(
@@ -1710,13 +2231,13 @@ mod tests {
         // Con trượt tỉ lệ 30,4 px trong dải 31 px (scale 1): trước làm tròn chỉ còn 0,6 px hành trình (quy tắc cũ: không có
         // con trượt), sau làm tròn là 30 px nên đúng 1 px. Quyết định theo số liệu **sau** làm tròn: có con trượt.
         let max = 31.0_f32 * 31.0 / 30.4 - 31.0;
-        let info = scroll_info(rect, max / 2.0, max, 31.0, &theme, 1.0);
+        let info = scroll_info(SplitAxis::Column, rect, max / 2.0, max, 31.0, &theme, 1.0);
         assert_eq!(info.thumb.map(|t| t.size.height), Some(30.0));
         assert_eq!(info.travel, 1.0);
         // Dải đúng bằng con trượt sàn (`min_target`): không có con trượt, ở mọi scale.
         for scale in [1.0_f32, 1.25, 1.5, 2.0] {
             let rect = Rect::new(Point::new(0.0, 0.0), Size::new(200.0, 24.0));
-            let info = scroll_info(rect, 0.0, 500.0, 24.0, &theme, scale);
+            let info = scroll_info(SplitAxis::Column, rect, 0.0, 500.0, 24.0, &theme, scale);
             assert_eq!(info.thumb, None);
             assert_eq!(info.travel, 0.0);
         }

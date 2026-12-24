@@ -27,6 +27,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::components::Element;
+use crate::components::kinds::list::LIST_TAG;
+use crate::components::kinds::split::SplitAxis;
+use crate::components::kinds::virtual_list::VIRTUAL_TAG;
 use crate::dispatch::{
     self, CanvasInput, Env, InputIndex, InputState, PendingSizes, Routed, UiTimers,
 };
@@ -34,11 +37,13 @@ use crate::engine::Error;
 use crate::engine::clipboard::ClipboardError;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Point, Rect, Size};
+use crate::engine::graphics::image::DecodedImage;
+use crate::engine::graphics::texture::TextureHandle;
 use crate::engine::input::ButtonState;
-use crate::engine::platform::{self, App, Context, PlatformEvent, WindowConfig};
+use crate::engine::platform::{self, App, Context, PlatformEvent, WindowCommand, WindowConfig};
 use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::TextStyle;
-use crate::id::WidgetId;
+use crate::id::{Key as WidgetKey, WidgetId};
 use crate::invalidation::{EnvChange, FRESH, Invalidation, InvalidationCounts, classify_env};
 use crate::layouts::{
     CheckedLayoutInput, LayoutError, LayoutInput, LayoutTree, TextMeasure, check_layout_input,
@@ -105,10 +110,62 @@ impl UiCx<'_> {
         self.host.proxy()
     }
 
-    /// Experimental: Thoát vòng lặp.
+    /// Experimental: Thoát vòng lặp ngay, **không** phát `PlatformEvent::CloseRequested`. Nút đóng tự vẽ của app có hỏi
+    /// "chưa lưu" phải gọi cùng hàm với `CloseRequested` rồi mới gọi `exit`, nếu không câu hỏi bị bỏ qua (ví dụ:
+    /// `examples/custom_header.rs`).
     pub fn exit(&mut self) {
         self.host.exit();
         *self.exited = true;
+    }
+
+    /// Experimental: Gửi một lệnh cửa sổ (kéo, thu nhỏ, phóng to, mở menu) cho app tự vẽ thanh tiêu đề
+    /// (`WindowConfig::with_frame(WindowFrame::Custom)`). Áp sau sự kiện hiện tại; lần gọi cuối trong một sự kiện thắng.
+    /// `Drag` chỉ có tác dụng khi nút trái đang giữ. Ví dụ đầy đủ: `examples/custom_header.rs`.
+    pub fn window_command(&mut self, command: WindowCommand) {
+        self.host.window_command(command);
+    }
+
+    /// Experimental: Tạo texture từ `image`; app giữ tay cầm và tự huỷ bằng [`UiCx::destroy_texture`] (UI không bao giờ tự
+    /// huỷ). Có hiệu lực ngay và vẽ được ngay; kết quả GPU (`Ready`, `Failed`) tới [`Ui::on_platform_event`] bằng
+    /// `PlatformEvent::TextureStatus`. Không tự xin khung. Để hiện nó, dựng
+    /// [`ImageSource::new`](crate::widgets::image::ImageSource::new) từ tay cầm và cỡ của `image`.
+    ///
+    /// `Failed` cũng không tự xin khung: nhận nó thì app đổi trạng thái (ví dụ về `ImageSource::placeholder` hay một
+    /// thông báo lỗi) **và** gọi [`UiCx::request_redraw`].
+    ///
+    /// Cửa sổ mất GPU rồi có lại thì phát `PlatformEvent::GpuRestored`: mọi tay cầm tạo trước đó chết
+    /// (`Error::InvalidHandle`), app tạo lại texture ngay ở đó (engine tự xin khung).
+    ///
+    /// Lời gọi nhân alpha trên luồng UI: hãy giải mã ở luồng nền rồi gọi [`Proxy::wake`]. Lỗi trả nguyên của host:
+    /// `InvalidSize` khi cạnh vượt [`UiCx::max_texture_dimension`], `Budget` khi thiếu ngân sách, `DeviceLost` khi mất
+    /// thiết bị, `NoAdapter` khi máy không có adapter (headless), `Device` khi host không có bộ vẽ.
+    pub fn create_texture(&mut self, image: &DecodedImage) -> Result<TextureHandle, Error> {
+        self.host.create_texture(image)
+    }
+
+    /// Experimental: Thay vùng cỡ `image` tại `origin` (pixel) của `texture`. **Không** tự xin khung: gọi
+    /// [`UiCx::request_redraw`] để thấy nội dung mới; `view` không cần đổi vì tay cầm giữ nguyên.
+    pub fn update_texture(
+        &mut self,
+        texture: TextureHandle,
+        origin: (u32, u32),
+        image: &DecodedImage,
+    ) -> Result<(), Error> {
+        self.host.update_texture(texture, origin, image)
+    }
+
+    /// Experimental: Huỷ `texture`; tay cầm chết ngay. Phần tử ảnh còn dùng nó chỉ vẽ nền `surface`, khung không lỗi.
+    ///
+    /// Phần tử đang hiện chỉ đổi ở khung sau, và lời gọi này **không** tự xin khung. Theo tài liệu engine, byte của
+    /// texture chỉ được trả lại khi GPU xong và engine biết điều đó: ở cửa sổ cần ít nhất hai khung nữa sau lần huỷ
+    /// (cửa sổ đứng yên giữ byte tới khi có thêm khung hoặc tới khi một lần tạo thiếu chỗ).
+    pub fn destroy_texture(&mut self, texture: TextureHandle) -> Result<(), Error> {
+        self.host.destroy_texture(texture)
+    }
+
+    /// Experimental: Cạnh lớn nhất (pixel) của một texture; `None` khi chưa có bộ vẽ.
+    pub fn max_texture_dimension(&self) -> Option<u32> {
+        self.host.max_texture_dimension()
     }
 
     /// Experimental: Hệ số tỉ lệ hiện tại (pixel vật lý trên dp); 1.0 cho tới khi có `Resized`.
@@ -143,8 +200,11 @@ impl UiCx<'_> {
     /// có trong cây của khung hiện tại, focus được và nằm trong phạm vi focus; khi đó `WidgetState::focused`
     /// và [`UiRuntime::focused`] đổi ngay.
     ///
-    /// Nếu `id` **có** trong cây hiện tại nhưng không focus được (vô hiệu, `focusable(false)`, bị cắt hoàn
-    /// toàn, hay nằm ngoài phạm vi focus) thì lời gọi bị **từ chối ngay**: trả `false`, focus không đổi, KHÔNG
+    /// Widget đã cuộn khỏi vùng nhìn của `ScrollView` vẫn focus được và được cuộn vào tầm nhìn, kể cả khi nó đang giữ focus
+    /// sẵn (`focus_next` và `focus_prev` cũng vậy).
+    ///
+    /// Nếu `id` **có** trong cây hiện tại nhưng không focus được (vô hiệu, `focusable(false)`, không có vùng thấy
+    /// được mà cuộn cũng không hiện ra, hay nằm ngoài phạm vi focus) thì lời gọi bị **từ chối ngay**: trả `false`, focus không đổi, KHÔNG
     /// nhớ gì (khung sau widget có đủ điều kiện thì cũng không tự nhận focus), và yêu cầu đang chờ của một lời
     /// gọi trước (nếu có) bị huỷ: lời gọi sau cùng quyết định. Muốn focus một widget vừa được bật trong cùng
     /// thông điệp thì gọi `focus` ở một sự kiện sau khung đó.
@@ -159,7 +219,7 @@ impl UiCx<'_> {
     pub fn focus(&mut self, id: &WidgetId) -> bool {
         if self.focus.contains(id) {
             self.pending_focus.cancel();
-            dispatch::apply_focus_visible(self.runtime, self.host, Some(id.clone()));
+            dispatch::apply_focus_visible(self.focus, self.runtime, self.host, Some(id.clone()));
             true
         } else if self.runtime.contains(id) {
             // Runtime và chỉ mục focus được chốt cùng một khung: có trong runtime mà không có trong chỉ mục
@@ -189,9 +249,12 @@ impl UiCx<'_> {
 
     fn step_focus(&mut self, backwards: bool) {
         self.pending_focus.cancel();
-        let next = self.focus.step(self.runtime.focused(), backwards).cloned();
+        let runtime = &*self.runtime;
+        let active = |list: &WidgetId, row: &WidgetKey| dispatch::is_active_row(runtime, list, row);
+        let next = self.focus.step(runtime.focused(), backwards, active);
+        let next = next.cloned();
         if next.is_some() {
-            dispatch::apply_focus_visible(self.runtime, self.host, next);
+            dispatch::apply_focus_visible(self.focus, self.runtime, self.host, next);
         }
     }
 
@@ -600,6 +663,16 @@ fn apply_tree<Msg>(
 ) -> Lives {
     let allocs_before = runtime.node_allocs();
     let report = runtime.apply(tree, old);
+    // Widget trong ô mất cùng hàng của nó (hàng cuộn ra khỏi dải dựng, hay bị xoá): danh sách nhận focus, không để rơi mất.
+    if let Some(lost) = &report.focus_cleared {
+        let mut lists = tree
+            .widgets()
+            .iter()
+            .filter(|widget| widget.tag == LIST_TAG || widget.tag == VIRTUAL_TAG);
+        if let Some(list) = lists.find(|widget| lost.is_descendant_of(&widget.id)) {
+            runtime.set_focus(Some(list.id.clone()));
+        }
+    }
     for window in windows {
         runtime.materialized(&window.id, window.rows.clone(), window.grid);
     }
@@ -756,7 +829,9 @@ static NEXT_APP: AtomicU64 = AtomicU64::new(0);
 /// [`FakeHost`](crate::testing::FakeHost) mà không cần cửa sổ, font hay GPU. Quy tắc:
 /// - `Resized` lưu kích thước và hệ số tỉ lệ (tỉ lệ không hữu hạn hoặc không dương bị bỏ, giữ tỉ lệ cũ), đánh
 ///   dấu dựng lại, xin **một** khung (rồi chuyển cho
-///   [`Ui::on_platform_event`] để app biết thời điểm bắt đầu, ví dụ để lấy `Proxy`);
+///   [`Ui::on_platform_event`] để app biết thời điểm bắt đầu, ví dụ để lấy `Proxy`). Kích thước có chiều bằng 0 (cửa sổ
+///   thu nhỏ) tới app nguyên vẹn, nhưng layout giữ vùng nhìn khác rỗng gần nhất: focus, chữ đang soạn, vị trí cuộn còn
+///   nguyên và canvas không nhận `Resized` cỡ 0 vì việc thu nhỏ;
 /// - thông điệp widget qua [`Ui::on_message`]: cả loạt trong một sự kiện chỉ ra **một** khung;
 /// - input (con trỏ, phím, văn bản, IME) đi vào cây widget trước, theo thứ tự ở `dispatch`; thông điệp
 ///   widget phát ra qua `on_message`; phím tắt cấp app qua [`Ui::on_key`]; phần widget không nhận mới tới
@@ -784,7 +859,9 @@ static NEXT_APP: AtomicU64 = AtomicU64::new(0);
 ///   tới `on_platform_event`); `on_change` chỉ phát khi chuỗi đã chốt đổi. Trước mỗi lần vẽ `UiApp` dựng khung đã vẽ của
 ///   các ô (một lần đo bằng `UiHost::caret_metrics`); sau khi vẽ, hộp con trỏ của ô đang focus (cắt vào vùng thấy được) được
 ///   báo làm vùng IME khi nó đổi. Cuối mỗi `handle`/`post`, con trỏ nhấp nháy được đồng bộ: **một** hẹn giờ nội bộ khi và
-///   chỉ khi có ô đang focus và cửa sổ có focus (hẹn cũ bị huỷ trước khi hẹn mới được tạo); ô mất focus thì preedit bị huỷ;
+///   chỉ khi có ô đang focus và cửa sổ có focus (hẹn cũ bị huỷ trước khi hẹn mới được tạo); ô mất focus khi IME đang soạn thì chữ dở
+///   được chốt vào chính nó và phiên IME bị kết thúc ([`UiHost::set_ime_allowed`]); nếu code app đã chạy sau lần `view` được
+///   dựng gần nhất thì chữ được chốt sau lần dựng lại (chèn vào giá trị mới), không đè giá trị app vừa đặt;
 /// - `CloseRequested` thoát trừ khi `on_platform_event` trả [`EventFlow::Handled`];
 /// - mọi sự kiện đã chuyển cho app đều đánh dấu dựng lại `view` ở khung kế tiếp (app có `&mut self` nên
 ///   có thể đã đổi trạng thái);
@@ -859,6 +936,13 @@ pub struct UiApp<A: Ui> {
     blink: CaretBlink,
     /// Một ô nhập vừa đổi chuỗi, con trỏ hay preedit trong sự kiện này: nhấp nháy bắt đầu lại ở pha "hiện".
     caret_reset: bool,
+    /// Phiên soạn của IME bị ngắt giữa chừng, chờ hệ điều hành kết thúc nó.
+    composition: composition::Composition,
+    /// Chữ dở của các phiên bị ngắt chưa chốt được (ô theo đời), theo thứ tự ([`UiApp::commit_interrupted`]).
+    interrupted: Vec<(Life, String)>,
+    /// Code app đã chạy (`on_message`, `on_key`, `on_platform_event`, [`UiApp::app_mut`]) sau lần `view` được dựng gần
+    /// nhất: chuỗi trong state có thể cũ hơn giá trị của app.
+    view_stale: bool,
     /// Lần xin đọc clipboard của sự kiện vừa xử lý, chờ câu trả lời ngay sau nó (`UiApp::clipboard_answer`).
     clipboard: ClipboardWait,
     /// Định danh của `UiApp` này (`NEXT_APP`), ghi vào mọi [`EventScope`] nó trả: scope của `UiApp` khác không trùng.
@@ -953,6 +1037,9 @@ where
             row_texts: RowTexts::default(),
             blink: CaretBlink::default(),
             caret_reset: false,
+            composition: composition::Composition::default(),
+            interrupted: Vec::new(),
+            view_stale: false,
             clipboard: ClipboardWait::default(),
             instance: NEXT_APP.fetch_add(1, Ordering::Relaxed),
             scope: 0,
@@ -994,6 +1081,7 @@ where
     /// khung kế tiếp (chưa tự xin khung).
     pub fn app_mut(&mut self) -> &mut A {
         self.dirty = true;
+        self.view_stale = true;
         &mut self.app
     }
 
@@ -1006,6 +1094,9 @@ where
     /// mới chỉ là của lần xin mới; Codex uclip-r2), và chưa thoát.
     pub(crate) fn begin_rerun(&mut self) {
         self.ui_timers.clear();
+        // Phiên IME thuộc cửa sổ cũ; engine mới bắt đầu với IME bật.
+        self.composition = composition::Composition::default();
+        self.interrupted.clear();
         // Lần xin đang chờ, số câu muộn còn nợ (bảng trạng thái ở mục 8 của `changes/U-CLIPBOARD.md`).
         self.clipboard = ClipboardWait::default();
         self.app_asked_clipboard = false;
@@ -1059,6 +1150,11 @@ where
     /// modal không có vùng với tới được). `None` nếu `id` không có trong chỉ mục. Có thể rỗng (rộng hoặc cao 0).
     pub(crate) fn effective_hit_rect(&self, id: &WidgetId) -> Option<Rect> {
         self.index.effective_hit_rect(id)
+    }
+
+    /// Trục của vạch `id` của một `split_pane`; `None` với widget khác (cho `testing::audit_targets`).
+    pub(crate) fn splitter_axis(&self, id: &WidgetId) -> Option<SplitAxis> {
+        self.index.splitter_axis(id)
     }
 
     /// Experimental: Số lần `Ui::view` đã được gọi.
@@ -1150,6 +1246,7 @@ where
         self.scope = self.scope.wrapping_add(1);
         self.clipboard
             .begin_event(matches!(event, PlatformEvent::ClipboardText(_)));
+        self.composition.begin_event(&event, host);
         self.observe_text_generation(host);
         // Máy trạng thái thứ tự (bảng ở `changes/U-CANVAS.md`): một cổng giao duy nhất (`settle`, `deliver_input`).
         // Trạng thái đã báo của canvas khớp runtime TRƯỚC khi sự kiện được định tuyến (chỉ còn lệch nếu lần trước chạm
@@ -1165,7 +1262,8 @@ where
 
     /// Cuối mỗi `handle`/`post`: đồng bộ con trỏ nhấp nháy với ô nhập đang focus và focus của cửa sổ
     /// (`CaretBlink::sync`): hẹn cũ bị huỷ ở host **trước** khi hẹn mới được tạo, nên không bao giờ có quá một hẹn nhấp
-    /// nháy; chu kỳ đọc từ theme của khung đã dựng, và hẹn đang chờ theo chu kỳ khác được hẹn lại (Codex u8b-r5 #3). (Preedit của ô mất focus bị huỷ ngay lúc focus đổi, ở `UiRuntime::set_focus`, không ở đây.)
+    /// nháy; chu kỳ đọc từ theme của khung đã dựng, và hẹn đang chờ theo chu kỳ khác được hẹn lại (Codex u8b-r5 #3). (Preedit của ô mất focus rời ô ngay lúc focus đổi, ở `UiRuntime::set_focus`, và được chốt ở
+    /// [`commit_interrupted`](Self::commit_interrupted), không ở đây.)
     /// Pha đổi thì xin một khung.
     fn sync_caret(&mut self, host: &mut dyn UiHost) {
         if self.sync_blink(host) {
@@ -1186,7 +1284,7 @@ where
     /// Đồng bộ nhấp nháy với ô đang focus, focus của cửa sổ và chu kỳ của theme (`CaretBlink::sync`), huỷ và xin hẹn ở
     /// host. `true` nếu pha đổi (cần vẽ lại).
     fn sync_blink(&mut self, host: &mut dyn UiHost) -> bool {
-        let focused = dispatch::focused_text_input(&self.index, &self.runtime);
+        let focused = dispatch::blinking_text_input(&self.index, &self.runtime);
         let reset = std::mem::take(&mut self.caret_reset);
         let period = self.theme.motion.caret_blink;
         let sync = self.blink.sync(focused, self.window_focused, period, reset);
@@ -1223,15 +1321,23 @@ where
     /// capture, hover, focus; mỗi lần đổi đúng một lần, `dispatch::next_transition`), và sau mỗi việc chạy **ngay**
     /// `on_message` của thông điệp bộ nhận trả về, rồi mới tính việc kế từ trạng thái lúc đó; tới khi không còn việc
     /// (hoặc chạm giới hạn tầng, `MAX_SETTLE_DEPTH`).
+    ///
+    /// Trước mỗi việc, chữ mà IME đang soạn dở ở ô vừa mất focus được chốt vào ô đó
+    /// ([`commit_interrupted`](Self::commit_interrupted)): `on_change` của ô cũ chạy trước mọi thông báo và sự kiện của
+    /// đích mới. Ngoại lệ: chữ phải đợi `view` dựng lại (xem hàm đó) thì tới sau.
     fn settle(&mut self, host: &mut dyn UiHost) {
         let mut depth = 1;
-        while let Some(delivered) = dispatch::next_transition(
-            &self.index,
-            self.retired.as_ref(),
-            &mut self.runtime,
-            &mut self.input,
-            host,
-        ) {
+        loop {
+            self.commit_interrupted(host);
+            let Some(delivered) = dispatch::next_transition(
+                &self.index,
+                self.retired.as_ref(),
+                &mut self.runtime,
+                &mut self.input,
+                host,
+            ) else {
+                break;
+            };
             let Some(message) = delivered else {
                 continue;
             };
@@ -1265,17 +1371,69 @@ where
         if let Some((id, event)) =
             dispatch::text_input_event(&self.index, &self.runtime, &self.input, &input)
         {
-            self.respond_text(&id, event, host);
+            self.respond_text(id, event, host);
             return;
         }
         let message = dispatch::deliver_input(&self.index, &self.runtime, &self.input, &input);
         self.run_messages(message.into_iter().collect(), host);
     }
 
+    /// Chốt chữ dở của các phiên soạn vừa bị ngắt ([`UiRuntime::take_interrupted`]) vào đúng **đời** ô đang soạn, như
+    /// IME chốt (`max_len`, `max_bytes`, `on_change`), và kết thúc phiên của hệ điều hành. Ô đã bị gỡ, đặt lại hay vô
+    /// hiệu thì chữ bị bỏ (không còn chỗ nhận), phiên vẫn kết thúc.
+    ///
+    /// Phiên của hệ điều hành kết thúc ngay. Chữ thì chỉ được chốt khi state khớp giá trị của app: nếu code app đã chạy
+    /// sau lần `view` được dựng gần nhất (`view_stale`, ví dụ `on_message` vừa đặt lại giá trị của ô rồi chuyển focus),
+    /// chốt ngay sẽ phát `on_change` với chuỗi cũ và đè giá trị mới. Khi đó chữ chờ tới sau lần dựng lại, rồi chèn vào
+    /// chuỗi mới.
+    fn commit_interrupted(&mut self, host: &mut dyn UiHost) {
+        while let Some(interrupted) = self.runtime.take_interrupted() {
+            self.composition.interrupt(host);
+            self.interrupted.push(interrupted);
+        }
+        // Xét lại mỗi vòng: `on_change` của lần chốt trước cũng là code app.
+        while !self.view_stale && !self.interrupted.is_empty() {
+            let (life, text) = self.interrupted.remove(0);
+            let alive = self.runtime.generation(&life.id) == Some(life.generation)
+                && self.index.node(&life.id).is_some_and(|n| !n.disabled);
+            if alive {
+                self.respond_text(life.id, TextEvent::Commit(text), host);
+            }
+        }
+    }
+
     /// Bước (c) của cổng giao cho ô nhập `id`: áp sự kiện (`widgets::text_input::respond`: hit-test chuột tra khung đã
     /// chốt của ô, không đo chữ; lần sửa chuỗi được ghi vào khung đó), xin khung nếu state đổi, rồi chạy `on_message` của
     /// thông điệp ô phát (`on_change`, `on_submit`, `on_cancel`), mỗi cái rồi settle.
-    fn respond_text(&mut self, id: &WidgetId, event: TextEvent, host: &mut dyn UiHost) {
+    ///
+    /// Nhấn (hay kéo chọn) chuột trong ô đang soạn: chữ dở được chốt trước (như khi nhấp chỗ khác), rồi chuột mới đặt con
+    /// trỏ.
+    ///
+    /// Chữ, preedit hay phím vừa đổi state của ô đang focus thì dòng con trỏ được giữ trong tầm nhìn (ui#95, ui#100;
+    /// [`reveal_caret`](Self::reveal_caret)). Xin trước khi chạy thông điệp: `scroll_into_view` của app trong `on_change` tới
+    /// sau nên thắng.
+    fn respond_text(&mut self, owned: WidgetId, event: TextEvent, host: &mut dyn UiHost) {
+        let typed = match event {
+            TextEvent::Key { .. }
+            | TextEvent::Commit(_)
+            | TextEvent::Preedit(_)
+            | TextEvent::CutAccepted => true,
+            TextEvent::ImeEnded | TextEvent::Press { .. } | TextEvent::Drag { .. } => false,
+        };
+        let id = &owned;
+        let places_caret = match event {
+            TextEvent::Press { .. } => true,
+            TextEvent::Drag { .. } => self.input.text_drag.as_ref() == Some(id),
+            _ => false,
+        };
+        if places_caret && let Some(text) = self.runtime.composing_text(id) {
+            self.composition.interrupt(host);
+            self.respond_text(id.clone(), TextEvent::Commit(text), host);
+            // `on_change` có thể đã chuyển focus: chuột không còn đích.
+            if self.runtime.focused() != Some(id) {
+                return;
+            }
+        }
         let response = if let Some(spec) = dispatch::text_input_of(&self.index, id) {
             text_input::respond(
                 spec,
@@ -1305,6 +1463,11 @@ where
         }
         if let Some(request) = response.clipboard {
             self.clipboard_request(id, request, host);
+        }
+        // Chữ chốt vào ô vừa mất focus (`commit_interrupted`) không kéo ô đó về. Yêu cầu giữ luôn id của sự kiện: sao
+        // chép đường dẫn tốn một cấp phát cho mỗi khoá (ui#108).
+        if response.repaint && typed && self.runtime.focused() == Some(id) {
+            self.runtime.scroll_intent(ScrollIntent::Typed(owned));
         }
         self.run_messages(response.messages, host);
     }
@@ -1399,7 +1562,7 @@ where
                     && edit.selected_text() == written
             });
         if unchanged {
-            self.respond_text(&life.id, TextEvent::CutAccepted, host);
+            self.respond_text(life.id, TextEvent::CutAccepted, host);
         }
     }
 
@@ -1445,7 +1608,7 @@ where
                 if let Ok(text) = answer {
                     self.settle(host);
                     if let Some((id, event)) = self.answer_gate(&target, text.clone()) {
-                        self.respond_text(&id, event, host);
+                        self.respond_text(id, event, host);
                     }
                 }
             }
@@ -1472,6 +1635,12 @@ where
     fn route(&mut self, event: PlatformEvent, host: &mut dyn UiHost) {
         dispatch::event_started(&mut self.input, &event);
         dispatch::sync_pointer_position(&mut env!(self, host), &event);
+        if self
+            .composition
+            .swallows(&event, self.input.keyboard.has_text())
+        {
+            return;
+        }
         match &event {
             PlatformEvent::RedrawRequested => self.redraw(host),
             PlatformEvent::Resized { size, scale_factor } => {
@@ -1563,6 +1732,16 @@ where
                 // Nhấn, lặp và nhả của cùng một phím được ghép bằng `physical` (`crate::keyboard`).
                 let routed = match state {
                     ButtonState::Pressed => {
+                        // Esc giữa lần kéo tab chỉ bỏ lần kéo: phím tắt của app không thấy nó.
+                        if dispatch::dock::escape(
+                            &mut env!(self, host),
+                            key,
+                            *physical,
+                            *modifiers,
+                            *repeat,
+                        ) {
+                            return;
+                        }
                         let press = KeyPress::new(key.clone(), *modifiers, *repeat);
                         let (flow, rebuild_unless_scrolled) = self.run_on_key(&press, host);
                         if flow == EventFlow::Handled {
@@ -1680,6 +1859,7 @@ where
 
     /// Một `on_message`.
     fn on_message(&mut self, message: A::Msg, host: &mut dyn UiHost) {
+        self.view_stale = true;
         let mut cx = UiCx {
             host,
             dirty: &mut self.dirty,
@@ -1706,6 +1886,7 @@ where
         host: &mut dyn UiHost,
     ) -> EventFlow {
         self.dirty = true;
+        self.view_stale = true;
         let mut cx = UiCx {
             host,
             dirty: &mut self.dirty,
@@ -1730,6 +1911,7 @@ where
     /// `request_redraw*`); việc đánh dấu mặc định của lời gọi này thì không tính.
     fn run_on_key(&mut self, press: &KeyPress, host: &mut dyn UiHost) -> (EventFlow, bool) {
         let before = std::mem::replace(&mut self.dirty, false);
+        self.view_stale = true;
         let mut cx = UiCx {
             host,
             dirty: &mut self.dirty,
@@ -1771,27 +1953,29 @@ where
         }
     }
 
-    /// Một khung: dựng lại nếu có đánh dấu, không thì layout lại nếu cuộn đã đổi (U7), ghi tab hover của khung
+    /// Một khung: dựng lại nếu có đánh dấu, không thì layout lại nếu cuộn (U7) hay cỡ tạm của `split_pane` đã đổi, ghi tab hover của khung
     /// (`dispatch::commit_hover`), vẽ, rồi **chốt** khung: khung đã vẽ của các thanh tab thay khung cũ và lần nhấn đang
     /// giữ được đối chiếu với nó (`dispatch::frame_committed`; khi chỉ layout lại, `gone` chỉ có hàng của danh sách ảo). Sau khi vẽ (`paint` rồi
-    /// `draw`), trước khi trả về (tức trước khung kế): `Resized` của khung vừa dựng (chỉ khi dựng lại: layout lại do
-    /// cuộn không đổi cỡ canvas nào) rồi chuyển trạng thái do chốt khung (kể cả hover đổi vì cuộn dời canvas dưới con
+    /// `draw`), trước khi trả về (tức trước khung kế): `Resized` của khung vừa dựng hay vừa layout lại (kéo vạch của
+    /// `split_pane` đổi cỡ canvas; cuộn thì không, và khi đó không có gì để giao) rồi chuyển trạng thái do chốt khung (kể cả hover đổi vì cuộn dời canvas dưới con
     /// trỏ), qua cổng giao (settle).
     fn redraw(&mut self, host: &mut dyn UiHost) {
         // Mỗi lần dựng khung (dựng lại hay chỉ layout lại) ghi kết quả của nó vào `last_error`: thành công thì xoá lỗi của
         // lần trước (Codex u7-r4 #4: sau một lần dựng lại lỗi, cây tốt cuối vẫn cuộn và layout lại được).
         let mut gone = Vec::new();
-        let mut rebuilt = false;
+        let mut laid_out = false;
         self.stats = UiFrameStats::default();
         // Khung bit mới: bit của khung trước không còn (ADR 0017 QĐ-2; chốt ở `seal_invalidation` ngay trước khi vẽ).
         self.runtime.begin_frame_bits();
-        if self.dirty {
+        // Chữ dở đang chờ cần một lần dựng lại, kể cả khi phím vừa rồi chỉ cuộn (`dirty` tắt).
+        if self.dirty || !self.interrupted.is_empty() {
             self.dirty = false;
             match self.rebuild(host) {
                 // `error`: lỗi của lần áp thứ hai (danh sách ảo); khung vẫn được chốt trên lần áp đầu.
                 Ok(committed) => {
                     gone = committed.gone;
-                    rebuilt = true;
+                    laid_out = true;
+                    self.view_stale = false;
                     self.last_error = committed.error;
                 }
                 Err(e) => {
@@ -1803,6 +1987,7 @@ where
             match self.relayout(host) {
                 Ok(committed) => {
                     gone = committed.gone;
+                    laid_out = true;
                     self.last_error = committed.error;
                 }
                 Err(e) => {
@@ -1811,6 +1996,7 @@ where
                 }
             }
         }
+        let revealed = self.reveal_caret(host, &mut gone, &mut laid_out);
         let calls = self.runtime.take_virtual_calls();
         self.stats.row_calls = calls.row;
         self.stats.key_of_calls = calls.key_of;
@@ -1825,7 +2011,8 @@ where
         // Khung đã vẽ của ô nhập được dựng cho lần vẽ này và chỉ được chốt cùng kết quả của nó: vẽ lỗi (danh sách rỗng
         // gửi xuống host) thì không còn khung nào, nên không có click hay vùng IME theo chữ vắng mặt trên màn hình.
         self.measure_list_rows(host);
-        let (pending, pending_areas) = self.compute_text_frames(host);
+        // Khung chữ đã đo ở `reveal_caret` thì chỉ vị trí của ô có thể đã đổi: không đo lại chữ nào.
+        let (pending, pending_areas) = self.compute_text_frames(host, revealed.as_ref());
         let env = self.seal_invalidation(&pending, &pending_areas);
         let painted = self.paint_tree(&pending, &pending_areas);
         let ok = painted.is_ok();
@@ -1856,13 +2043,21 @@ where
             &mut self.input,
             &gone,
         );
+        // Vạch đang kéo vừa mất capture ở khung này: cỡ cũ hiện lại ở khung kế.
+        if dispatch::split::abandon(&mut self.runtime, &mut self.input) {
+            host.request_redraw();
+        }
+        // Tab đang kéo cũng vậy: thanh của nó hay chính nó vừa biến mất.
+        if dispatch::dock::settle(&mut self.runtime, &mut self.input) {
+            host.request_redraw();
+        }
         if self.present {
             host.draw(list);
         }
         self.report_text_ime(host);
         // Chỉ từ đây (khung đã vẽ) `Resized` của khung vừa dựng mới được giao; chuyển trạng thái do chốt khung (focus đang
         // chờ được áp, đời kết thúc...) đã chờ sẵn từ `rebuild`. Thông điệp của chúng xin một khung mới.
-        if rebuilt {
+        if laid_out {
             self.input.sizes = Some(PendingSizes::new(self.scale));
         }
         self.settle(host);
@@ -1928,26 +2123,77 @@ where
         now
     }
 
+    /// Sau khi khung đã dựng (chữ của `view` đã vào ô, độ lệch cuộn đã áp), trước khi vẽ: ô vừa gõ mà dòng con trỏ bị cắt thì
+    /// các `ScrollView` chứa nó cuộn và khung được layout lại (quy tắc 2b của `widgets::scroll`, ui#100). Trả các khung chữ
+    /// đã đo cho việc đó (để lần vẽ không đo lại), `None` khi không có gì phải xét. Layout đang giữ đã cũ (dựng khung lỗi) thì
+    /// yêu cầu chờ khung sau.
+    fn reveal_caret(
+        &mut self,
+        host: &mut dyn UiHost,
+        gone: &mut Vec<WidgetId>,
+        laid_out: &mut bool,
+    ) -> Option<(TextFrames, AreaFrames)> {
+        if self.layout_stale {
+            return None;
+        }
+        let (target, refocus) = self.runtime.take_caret_request()?;
+        if !scroll::has_scroller(&self.layout, &target) {
+            return None;
+        }
+        let frames = self.compute_text_frames(host, None);
+        let caret = match frames.0.get(&target) {
+            Some(frame) => frame.caret(),
+            None => frames.1.get(&target).and_then(AreaFrame::caret),
+        };
+        let moved = scroll::reveal_caret(
+            &mut self.runtime,
+            &self.layout,
+            (&self.theme, self.scale),
+            (&target, caret),
+            refocus,
+        );
+        if moved {
+            match self.relayout(host) {
+                Ok(committed) => {
+                    gone.extend(committed.gone);
+                    *laid_out = true;
+                    if committed.error.is_some() {
+                        self.last_error = committed.error;
+                    }
+                }
+                // Hàng mới của danh sách ảo trùng khoá: chưa áp gì, nên khung giữ layout và độ lệch vừa dựng.
+                Err(e) => {
+                    scroll::restore_offsets(&mut self.runtime, &self.layout, self.scale);
+                    self.runtime.clear_relayout();
+                    self.last_error = Some(e);
+                }
+            }
+        }
+        Some(frames)
+    }
+
     /// Ngay trước khi vẽ: khung đã vẽ (chưa chốt) của mọi ô nhập văn bản, kể cả độ lệch cuộn ngang giữ con trỏ trong
     /// vùng nhìn. Chỉ ô có chữ đã vẽ đổi mới được đo (một lời gọi `CaretMetrics::caret_positions` mỗi ô); ô khác dùng lại
-    /// bảng của khung đã chốt. Không đổi runtime. Pha con trỏ lấy từ [`caret_phase`](Self::caret_phase) (nhấp nháy đồng
-    /// bộ với ô đang focus của chính khung này).
-    fn compute_text_frames(&mut self, host: &mut dyn UiHost) -> (TextFrames, AreaFrames) {
+    /// bảng của `measured` (khung vừa đo ở `reveal_caret`), không có thì của khung đã chốt. Không đổi runtime. Pha con trỏ lấy
+    /// từ [`caret_phase`](Self::caret_phase) (nhấp nháy đồng bộ với ô đang focus của chính khung này).
+    fn compute_text_frames(
+        &mut self,
+        host: &mut dyn UiHost,
+        measured: Option<&(TextFrames, AreaFrames)>,
+    ) -> (TextFrames, AreaFrames) {
         let caret_on = self.caret_phase(host);
         let input = FrameInput {
             theme: &self.theme,
             scale: self.scale,
-            window: Rect::new(Point::new(0.0, 0.0), self.size),
+            window: Rect::new(Point::new(0.0, 0.0), self.layout_viewport()),
             caret_on,
             generation: self.text_generation,
         };
-        let (index, layout, runtime, previous, previous_areas) = (
-            &self.index,
-            &self.layout,
-            &self.runtime,
-            &self.text_frames,
-            &self.area_frames,
-        );
+        let (index, layout, runtime) = (&self.index, &self.layout, &self.runtime);
+        let (previous, previous_areas) = match measured {
+            Some((texts, areas)) => (texts, areas),
+            None => (&self.text_frames, &self.area_frames),
+        };
         with_caret_metrics(
             host,
             &mut self.segment_widths,
@@ -2096,6 +2342,25 @@ where
         }
     }
 
+    /// Vùng nhìn của layout: `size`, trừ khi nó có chiều bằng 0 (cửa sổ thu nhỏ: winit trên Windows gửi `Resized` 0x0 và vẫn
+    /// có thể giao một khung) mà đã có layout trên vùng nhìn khác rỗng: khi đó là vùng nhìn của layout ấy. Layout ở cỡ 0 làm
+    /// mọi widget rỗng, nên khung đó bỏ focus và huỷ preedit, không gì trả lại khi cửa sổ mở (issue #65). Cỡ hỏng (NaN, âm,
+    /// quá lớn) không được che: nó vẫn là lỗi của `check_layout_input`.
+    fn layout_viewport(&self) -> Size {
+        let empty = |size: Size| size.width == 0.0 || size.height == 0.0;
+        match self.laid_out {
+            Some(last)
+                if empty(self.size)
+                    && !empty(last.viewport)
+                    && check_layout_input(LayoutInput::new(self.size, self.scale, &self.theme))
+                        .is_ok() =>
+            {
+                last.viewport
+            }
+            _ => self.size,
+        }
+    }
+
     /// `view → reconcile → layout`. Giao dịch: lỗi giữ nguyên cây, layout, chỉ mục input, theme VÀ runtime
     /// (state widget, pointer capture, focus) của khung trước. **Kiểm trước rồi áp**, không sao chép runtime: mọi điều kiện
     /// lỗi của lần dựng được kiểm trước khi đổi bất cứ gì (trùng khoá: `ResolvedTree::resolve`; viewport hỏng:
@@ -2121,7 +2386,8 @@ where
         self.stats.view_calls += 1;
         // Kiểm: không đổi gì (trừ bộ đếm lời gọi closure của danh sách ảo).
         let resolved = ResolvedTree::resolve(&tree)?;
-        let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &theme))?;
+        let checked =
+            check_layout_input(LayoutInput::new(self.layout_viewport(), self.scale, &theme))?;
         let windows = virtual_list::predict(&resolved, &self.layout, &self.runtime, checked.get());
         let resolved = if windows.is_empty() {
             resolved
@@ -2138,6 +2404,7 @@ where
             &windows,
             &mut self.stats,
         );
+        dispatch::split::settle(&resolved, &lives.gone, &mut self.runtime, &mut self.input);
         let built = build_frame(
             &resolved,
             &checked,
@@ -2194,7 +2461,8 @@ where
         self.stats.view_calls += 1;
         // Danh sách ảo: cùng bước dự đoán và dựng hàng với đường mới (oracle này không kiểm chúng).
         let resolved = ResolvedTree::resolve(&tree)?;
-        let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &theme))?;
+        let checked =
+            check_layout_input(LayoutInput::new(self.layout_viewport(), self.scale, &theme))?;
         let windows = virtual_list::predict(&resolved, &self.layout, &self.runtime, checked.get());
         if !windows.is_empty() {
             fill_rows(&mut tree, &windows, &mut self.runtime)?;
@@ -2212,6 +2480,8 @@ where
         self.stats.nodes_reconciled += resolved.widgets().len() as u64;
         self.stats.nodes_classified += runtime.classified();
         self.stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
+        let lives = Lives::of(&report);
+        dispatch::split::settle(&resolved, &lives.gone, &mut runtime, &mut self.input);
         let built = build_frame(
             &resolved,
             &checked,
@@ -2219,7 +2489,7 @@ where
             &mut self.input,
             FrameDelta {
                 painted: &self.frames,
-                lives: Lives::of(&report),
+                lives,
             },
             &mut self.stats,
             host,
@@ -2240,7 +2510,7 @@ where
         })
     }
 
-    /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn đổi
+    /// Chỉ layout lại (không `view`, không `reconcile`) trên cây của khung đã dựng, khi chỉ có độ lệch cuộn hay cỡ tạm của `split_pane` đổi
     /// (`UiRuntime::needs_relayout`): con lăn, thanh cuộn, phím cuộn, `scroll_into_view`, cuộn dải tab. Từ U-VIRTUAL-LIST:
     /// khi độ lệch đưa hàng chưa vật chất hoá của một danh sách ảo vào vùng nhìn thì cây được sao chép, thay hàng và
     /// `apply` lại (vẫn không `view`).
@@ -2256,7 +2526,11 @@ where
             return Ok(Committed::default());
         };
         // Kiểm trước (cùng thứ tự lỗi với `layout`: viewport rồi trùng khoá), rồi áp.
-        let checked = check_layout_input(LayoutInput::new(self.size, self.scale, &self.theme))?;
+        let checked = check_layout_input(LayoutInput::new(
+            self.layout_viewport(),
+            self.scale,
+            &self.theme,
+        ))?;
         let laid_out = LaidOutEnv::of(&checked, self.text_generation);
         let resolved = ResolvedTree::resolve(tree).map_err(LayoutError::from)?;
         let windows = virtual_list::missing(&resolved, &self.layout, &self.runtime, checked.get());
@@ -2458,6 +2732,8 @@ where
     platform::run(config, UiApp::new(app))
 }
 
+mod composition;
+
 #[cfg(test)]
 mod clipboard_model;
 
@@ -2523,6 +2799,59 @@ mod tests {
         );
         app.list_or_empty(Err(PaintError::Clip("hỏng".into())));
         assert_eq!(app.last_error(), Some(&layout_error), "cây dự phòng vẽ lỗi");
+    }
+
+    /// Một ô nhập có khoá.
+    struct OneField;
+
+    impl Ui for OneField {
+        type Msg = ();
+        fn update(&mut self, _: ()) {}
+        fn view(&self) -> Element<()> {
+            let input = crate::widgets::text_input::TextInput::new(String::new(), |_| ());
+            Element::column(vec![Element::text_input(input).with_key("name")])
+        }
+    }
+
+    fn one_field() -> (UiApp<OneField>, FakeHost) {
+        let mut app = UiApp::new(OneField);
+        let mut host = FakeHost::new();
+        let size = Size::new(200.0, 100.0);
+        app.handle(
+            PlatformEvent::Resized {
+                size,
+                scale_factor: 1.0,
+            },
+            &mut host,
+        );
+        app.handle(PlatformEvent::RedrawRequested, &mut host);
+        (app, host)
+    }
+
+    /// ui#108: không widget nào khuất thì chỉ mục focus không cấp phát gì cho việc đánh dấu khuất.
+    #[test]
+    fn a_frame_without_hidden_widgets_allocates_no_hidden_marks() {
+        let (app, _) = one_field();
+        assert_eq!(app.index.focus.order().len(), 1);
+        assert_eq!(app.index.focus.hidden_capacity(), 0);
+    }
+
+    /// ui#108: yêu cầu giữ con trỏ sau khi gõ dùng chính id của sự kiện, không sao chép đường dẫn.
+    #[test]
+    fn typing_moves_the_id_into_the_caret_request() {
+        let (mut app, mut host) = one_field();
+        let id = WidgetId::from_keys(["name"]);
+        assert!(app.index.focus.contains(&id));
+        dispatch::apply_focus(&mut app.runtime, &mut host, Some(id.clone()));
+        app.handle(PlatformEvent::RedrawRequested, &mut host);
+
+        let path = id.path().as_ptr();
+        app.respond_text(id, TextEvent::Commit("a".into()), &mut host);
+        let (target, _) = app
+            .runtime
+            .take_caret_request()
+            .expect("gõ xin giữ con trỏ");
+        assert_eq!(target.path().as_ptr(), path);
     }
 
     /// `view` có hoặc không có nhãn thứ hai.

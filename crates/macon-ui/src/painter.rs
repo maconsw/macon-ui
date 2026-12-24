@@ -8,7 +8,8 @@ use std::fmt;
 
 use crate::components::{BorderRole, StyleProps, SurfaceRole};
 use crate::engine::display_list::{
-    ClipGroup, ClipShape, DisplayList, Primitive, RectPrimitive, TextPrimitive,
+    ClipGroup, ClipShape, DisplayList, ImagePrimitive, PathPrimitive, Primitive, RectPrimitive,
+    TextPrimitive,
 };
 use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::id::WidgetId;
@@ -51,7 +52,7 @@ impl std::error::Error for PaintError {}
 pub(crate) enum PaintPart {
     /// Lệnh của chính nút, phát khi nút được thăm (nền gốc thuộc thân của nút 0).
     Body,
-    /// Thanh cuộn của `ScrollView`, phát sau mọi hậu duệ.
+    /// Thanh cuộn của `ScrollView`, hoặc hình xem trước của `dock`, phát sau mọi hậu duệ.
     Scrollbar,
     /// Vòng focus của nút đang focus, phát sau cùng.
     Ring,
@@ -360,9 +361,19 @@ impl<'a> Painter<'a> {
         self.push(Primitive::Rect(rect));
     }
 
+    /// Thêm path.
+    pub(crate) fn path(&mut self, path: PathPrimitive) {
+        self.push(Primitive::Path(path));
+    }
+
     /// Thêm đoạn chữ.
     pub(crate) fn text(&mut self, text: TextPrimitive) {
         self.push(Primitive::Text(text));
+    }
+
+    /// Thêm ảnh.
+    pub(crate) fn image(&mut self, image: ImagePrimitive) {
+        self.push(Primitive::Image(image));
     }
 
     /// Thêm một nhóm clip dựng sẵn (canvas): nhóm đã mang vùng clip của riêng nó nên được đặt ở cấp trên

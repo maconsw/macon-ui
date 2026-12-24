@@ -23,8 +23,10 @@ use crate::layouts::{FixedAdvanceMeasure, LayoutInput, Length, layout};
 use crate::painter::counts::{self, HeapMark, PaintCounts};
 use crate::runtime::{elements, resolve_ids};
 use crate::widgets::canvas::Canvas;
+use crate::widgets::checkbox::{CheckState, Checkbox};
 use crate::widgets::list::{ListItem, ListView};
 use crate::widgets::modal::Modal;
+use crate::widgets::split::{Pane, SplitPane};
 use crate::widgets::tabs::{Tab, TabBar};
 use crate::widgets::text_area::TextArea;
 use crate::widgets::text_input::TextInput;
@@ -112,7 +114,10 @@ fn legacy_paint_into<Msg>(
                 ElementKind::Row
                 | ElementKind::Column
                 | ElementKind::Stack
+                | ElementKind::Table
+                | ElementKind::ScrollRow
                 | ElementKind::ScrollView => panel::paint_surface(painter, &ctx, 0.0),
+                ElementKind::Image(spec) => image::paint(painter, &ctx, spec),
                 ElementKind::Modal { scrim, .. } => {
                     let content = nodes.get(i + 1).filter(|c| c.parent == Some(i));
                     modal::paint(painter, &ctx, *scrim, content)
@@ -146,8 +151,17 @@ fn legacy_paint_into<Msg>(
                     text_area::paint(painter, &ctx, spec, frame);
                     None
                 }
-                ElementKind::List | ElementKind::VirtualList(_) => {
-                    panel::paint_surface(painter, &ctx, 0.0)
+                ElementKind::List
+                | ElementKind::VirtualList(_)
+                | ElementKind::SplitPane(_)
+                | ElementKind::Dock(_) => panel::paint_surface(painter, &ctx, 0.0),
+                ElementKind::Splitter(axis) => {
+                    split::paint_splitter(painter, &ctx, *axis);
+                    None
+                }
+                ElementKind::Checkbox(spec) => {
+                    checkbox::paint(painter, &ctx, spec);
+                    None
                 }
                 ElementKind::ListEntry(entry) => {
                     list::paint_entry(painter, &ctx, entry, (input.row_texts, i));
@@ -445,12 +459,15 @@ impl Gen {
     fn element(&mut self, depth: usize) -> Element<M> {
         let text = TEXTS[self.rng.below(TEXTS.len())];
         let mut e = if depth < 6 && self.budget > 1 && self.rng.chance(55) {
-            let kind = self.rng.below(6);
+            let kind = self.rng.below(7);
             // Hộp thoại bọc các con trong một cột: hai nút.
             self.budget -= if kind == 5 { 2 } else { 1 };
             let n = self.rng.below(5);
             let mut kids: Vec<Element<M>> = Vec::new();
-            while kids.len() < n && self.budget > 0 {
+            // Mỗi ô của `SplitPane` sau ô đầu kéo theo một vạch.
+            let divider = |kids: &[Element<M>]| usize::from(kind == 6 && !kids.is_empty());
+            while kids.len() < n && self.budget > divider(&kids) {
+                self.budget -= divider(&kids);
                 kids.push(self.element(depth + 1));
             }
             match kind {
@@ -459,7 +476,12 @@ impl Gen {
                 2 => Element::column(kids),
                 3 => Element::stack(kids),
                 4 => Element::scroll_view(kids).height(Length::Fixed(40.0)),
-                _ => Element::modal(Modal::new(Element::column(kids)).scrim(self.rng.chance(50))),
+                5 => Element::modal(Modal::new(Element::column(kids)).scrim(self.rng.chance(50))),
+                _ => {
+                    let panes = kids.into_iter().map(|kid| Pane::fill(kid, 1.0).min(0.0));
+                    let split = SplitPane::row(panes.collect(), |_| M::Tap);
+                    Element::split_pane(split).height(Length::Fixed(40.0))
+                }
             }
         } else {
             let mut leaf = self.leaf(text);
@@ -488,7 +510,7 @@ impl Gen {
                 .map(|i| ListItem::new(format!("{p}{i}"), text, M::Tap))
                 .collect()
         };
-        match self.rng.below(10) {
+        match self.rng.below(11) {
             0 | 1 => Element::label(text),
             2 => Element::button(text, M::Tap).tone(TONES[self.rng.below(TONES.len())]),
             3 => Element::text_input(TextInput::new(text, |_| M::Tap)),
@@ -512,6 +534,14 @@ impl Gen {
                     nested(depth, p.rect)
                 });
                 Element::canvas(canvas.paint_key(key)).height(Length::Fixed(30.0))
+            }
+            9 => {
+                let state = [
+                    CheckState::Unchecked,
+                    CheckState::Checked,
+                    CheckState::Mixed,
+                ][self.rng.below(3)];
+                Element::checkbox(Checkbox::new(text, state, M::Tap))
             }
             _ => Element::tab_bar(
                 TabBar::new(

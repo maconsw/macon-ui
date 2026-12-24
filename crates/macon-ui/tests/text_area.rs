@@ -24,7 +24,7 @@ use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::engine::scheduler::TimerId;
 use macon_ui::engine::text::TextStyle;
 use macon_ui::id::WidgetId;
-use macon_ui::layouts::Length;
+use macon_ui::layouts::{FixedAdvanceMeasure, Length, TextMeasure};
 use macon_ui::runtime::{EventFlow, KeyPress, Ui};
 use macon_ui::testing::{
     Harness, assert_golden, audit_targets, audit_text_sizes, dump_display_list,
@@ -336,6 +336,83 @@ fn lines(n: usize, f: impl Fn(usize) -> String) -> String {
     (0..n).map(f).collect::<Vec<_>>().join("\n")
 }
 
+/// Ô 20 dòng (cao hơn vùng nhìn 150) trong `ScrollView`, chữ đủ 20 dòng.
+struct Tall(String);
+
+impl Ui for Tall {
+    type Msg = String;
+
+    fn update(&mut self, value: String) {
+        self.0 = value;
+    }
+
+    fn view(&self) -> Element<String> {
+        let gap = |key: &'static str| {
+            Element::column(vec![])
+                .with_key(key)
+                .height(Length::Fixed(60.0))
+        };
+        Element::column(vec![
+            Element::scroll_view(vec![
+                gap("head"),
+                Element::text_area(TextArea::new(self.0.clone(), |s| s).rows(20, 20))
+                    .with_key("doc")
+                    .width(Length::Fixed(WIDTH)),
+                gap("tail"),
+            ])
+            .with_key("sv")
+            .width(Length::Fixed(260.0))
+            .height(Length::Fixed(150.0)),
+        ])
+    }
+}
+
+/// ui#100: gõ hay dời con trỏ trong ô cao hơn vùng nhìn thì `ScrollView` cuộn theo **dòng con trỏ**, không căn đỉnh ô.
+#[test]
+fn typing_in_a_box_taller_than_the_viewport_keeps_the_caret_line_in_view() {
+    let mut h = Harness::new(Tall(lines(20, |i| format!("d{i}"))), VIEWPORT);
+    let sv = WidgetId::from_keys(["sv"]);
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(WidgetId::from_keys(["sv", "doc"])));
+    let caret_in_view = |h: &Harness<Tall>, what: &str| {
+        let caret = h.host().ime_area().expect("đã báo vùng IME");
+        assert!(inside(caret, h.rect_of(&sv).unwrap()), "{what}: {caret:?}");
+        assert!(caret.size.height >= LINE - 1.0, "{what}: bị cắt {caret:?}");
+    };
+    h.type_text("!");
+    assert!(h.app().0.ends_with("d19!"));
+    caret_in_view(&h, "gõ ở dòng cuối");
+    for i in 0..19 {
+        h.key(NamedKey::ArrowUp);
+        caret_in_view(&h, &format!("lên {i}"));
+    }
+    h.scroll_at(Point::new(20.0, 20.0), -20.0);
+    h.ime_preedit("ch", Some((2, 2)));
+    caret_in_view(&h, "soạn IME ở dòng đầu");
+}
+
+/// ui#100: khoảng trắng cuối dòng treo ngoài bề rộng ngắt, con trỏ sau nó nằm ngoài vùng nội dung theo chiều ngang: dòng
+/// con trỏ vẫn được giữ trong tầm nhìn, `ScrollView` không nhảy về đỉnh ô.
+#[test]
+fn a_space_hanging_past_the_line_edge_keeps_the_caret_line_in_view() {
+    // 25 ký tự, gõ thêm `x` là vừa đầy dòng 26 ký tự; dấu cách sau đó treo.
+    let text = lines(20, |i| {
+        if i == 19 {
+            "x".repeat(25)
+        } else {
+            format!("d{i}")
+        }
+    });
+    let mut h = Harness::new(Tall(text), VIEWPORT);
+    let doc = WidgetId::from_keys(["sv", "doc"]);
+    h.key(NamedKey::Tab);
+    h.type_text("x");
+    let before = h.rect_of(&doc).unwrap();
+    h.type_text(" ");
+    assert!(h.app().0.ends_with("x "));
+    assert_eq!(h.rect_of(&doc).unwrap(), before);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Enter, nối đoạn
 // ---------------------------------------------------------------------------------------------
@@ -415,8 +492,107 @@ fn backspace_removes_whole_graphemes_and_then_the_line_feed() {
 fn commits_normalize_line_breaks_and_drop_other_controls() {
     let mut h = focused(Doc::default());
     h.type_text("a\r\nb\tc\u{2028}d\re");
-    assert_eq!(value(&h), "a\nbc\nd\ne");
-    assert_eq!(painted(&h), ["a", "bc", "d", "e"]);
+    assert_eq!(value(&h), "a\nb\tc\nd\ne");
+    assert_eq!(painted(&h), ["a", "b\tc", "d", "e"]);
+    h.type_text("\u{0}\u{7f}f");
+    assert_eq!(value(&h), "a\nb\tc\nd\nef");
+}
+
+/// Bản đo có mốc tab như engine: 7 dp mỗi ký tự, tab nhảy tới mốc kế tiếp (mỗi mốc 8 dấu cách) tính từ đầu chuỗi được đo.
+struct TabMeasure;
+
+fn tab_x(line: &str) -> f32 {
+    line.chars().fold(0.0, |x, c| match c {
+        '\t' => ((x / (8.0 * ADV)).floor() + 1.0) * 8.0 * ADV,
+        _ => x + ADV,
+    })
+}
+
+impl TextMeasure for TabMeasure {
+    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+        let height = FixedAdvanceMeasure::default().measure(text, style).height;
+        Size::new(tab_x(text), height)
+    }
+}
+
+fn tabbed(app: Doc) -> Harness<Doc> {
+    let mut h = Harness::builder(app, VIEWPORT).measure(TabMeasure).start();
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(doc()));
+    h
+}
+
+/// ui#67: sửa một chữ không làm mất tab của phần còn lại, dán TSV giữ nguyên cột.
+#[test]
+fn editing_and_pasting_keep_every_tab() {
+    let mut h = tabbed(Doc::with("fn a() {\n\tb\tc\n}"));
+    h.type_text("x");
+    assert_eq!(h.app().changes, ["fn a() {\n\tb\tc\n}x"]);
+    h.press("Ctrl+A");
+    h.put_clipboard("id\ttên\r\n1\tệ\r\n");
+    h.press("Ctrl+V");
+    assert_eq!(value(&h), "id\ttên\n1\tệ\n");
+    assert_eq!(painted(&h), ["id\ttên", "1\tệ"]);
+    // Phím Tab vẫn chuyển focus, không chèn.
+    h.key(NamedKey::Tab);
+    assert_eq!(h.focused(), Some(ok_button()));
+    assert_eq!(value(&h), "id\ttên\n1\tệ\n");
+}
+
+/// Mốc tab tính từ đầu **dòng** đã vẽ: ở dòng mềm thứ hai, con trỏ và hit-test theo số đo của chính dòng đó.
+#[test]
+fn a_tab_after_a_soft_break_is_measured_from_its_own_line() {
+    let text = "ab\tcd\tef\tgh ij\tk";
+    let mut h = tabbed(Doc::with(text));
+    assert_eq!(painted(&h), ["ab\tcd\tef\tgh ", "ij\tk"]);
+    let (x0, _) = origin(&h);
+    assert_eq!(ime(&h).origin.x, snap(x0 + tab_x("ij\tk")));
+    named(&mut h, NamedKey::ArrowLeft, false, false);
+    assert_eq!(ime(&h).origin.x, snap(x0 + tab_x("ij\t")));
+    named(&mut h, NamedKey::ArrowLeft, false, false);
+    assert_eq!(ime(&h).origin.x, snap(x0 + tab_x("ij")));
+    // Nhấn ngay trước chữ "k" đã vẽ (57 dp từ đầu dòng), và gần mốc tab đầu của dòng trên.
+    let (x, y) = origin(&h);
+    press(&mut h, Point::new(x + tab_x("ij\t") + 1.0, y + 1.5 * LINE));
+    assert_eq!(caret(&h), text.len() - 1);
+    press(&mut h, Point::new(x + tab_x("ab\t") + 1.0, y + 0.5 * LINE));
+    assert_eq!(caret(&h), 3);
+}
+
+/// Ô đổi bề rộng: đoạn có tab ngắt lại bằng số đo từ đầu mỗi dòng mới.
+#[test]
+fn a_resized_box_remeasures_tabs_on_the_new_lines() {
+    let mut h = tabbed(Doc::with("ab\tcd\tef\tgh ij\tk"));
+    h.app_mut().width = 100.0;
+    h.render();
+    // Bề rộng ngắt 83: "ab\tcd\t" có tab cuối treo; "ef\tgh " 77 dp; "ij\tk" 63 dp.
+    assert_eq!(painted(&h), ["ab\tcd\t", "ef\tgh ", "ij\tk"]);
+    let (x0, _) = origin(&h);
+    assert_eq!(ime(&h).origin.x, snap(x0 + tab_x("ij\tk")));
+}
+
+/// ui#67: giá trị của app dài hơn trần hiện trọn; gõ thêm không đổi gì, xoá và thay ngắn hơn vẫn chạy và `on_change` nhận
+/// chuỗi chỉ khác ở chỗ người dùng sửa.
+#[test]
+fn an_app_value_over_max_bytes_is_never_cut() {
+    let mut h = focused(Doc {
+        max_bytes: Some(5),
+        ..Doc::with("abcdefgh")
+    });
+    assert_eq!(painted(&h), ["abcdefgh"]);
+    h.type_text("x");
+    h.put_clipboard("dán");
+    h.press("Ctrl+V");
+    named(&mut h, NamedKey::Enter, false, false);
+    h.ime_preedit("viê", None);
+    h.type_text("viê");
+    assert!(h.app().changes.is_empty(), "{:?}", h.app().changes);
+    assert_eq!(painted(&h), ["abcdefgh"]);
+    named(&mut h, NamedKey::Backspace, false, false);
+    assert_eq!(value(&h), "abcdefg");
+    h.press("Ctrl+A");
+    h.type_text("xyz");
+    assert_eq!(value(&h), "xyz");
 }
 
 #[test]
@@ -940,15 +1116,15 @@ fn a_preedit_with_line_breaks_stays_on_one_line() {
 }
 
 #[test]
-fn moving_focus_away_cancels_the_preedit_without_on_change() {
+fn moving_focus_away_commits_the_preedit_once() {
     let mut h = focused(Doc::with("ab\ncd"));
     h.ime_preedit("xy", None);
     assert_eq!(painted(&h), ["ab", "cdxy"]);
     h.key(NamedKey::Tab);
     assert_eq!(h.focused(), Some(ok_button()));
-    assert_eq!(painted(&h), ["ab", "cd"]);
-    assert_eq!(value(&h), "ab\ncd");
-    assert!(h.app().changes.is_empty());
+    assert_eq!(painted(&h), ["ab", "cdxy"]);
+    assert_eq!(value(&h), "ab\ncdxy");
+    assert_eq!(h.app().changes, ["ab\ncdxy"]);
 }
 
 #[test]

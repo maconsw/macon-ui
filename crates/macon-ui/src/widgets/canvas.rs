@@ -84,8 +84,8 @@
 //!   không do người dùng nhả: mất focus cửa sổ, canvas bị gỡ hoặc đặt lại, vô hiệu hoặc bị cắt hoàn toàn, lần nhấn mới
 //!   khi lần nhả trước bị mất.
 //! - **`WindowFocus`** tới canvas đang có focus khi cửa sổ đổi focus (sau `CaptureLost` nếu cùng lúc mất capture).
-//! - **`Resized`** sau mỗi lần dựng khung (báo **sau** khi khung đó đã được vẽ, trước khung kế) mà cỡ do layout cấp
-//!   (hoặc `scale_factor`) khác lần đã báo, kể cả lần
+//! - **`Resized`** sau mỗi lần dựng khung hay layout lại (báo **sau** khi khung đó đã được vẽ, trước khung kế) mà cỡ do layout cấp
+//!   (hoặc `scale_factor`) khác lần đã báo (cùng số pixel vật lý và cùng `scale_factor` thì không tính là khác), kể cả lần
 //!   đầu và kể cả khi canvas vừa bị đặt lại (đổi loại, hoặc có tổ tiên đổi loại: canvas coi như mới). `scale_factor`
 //!   không hữu hạn hoặc không dương từ host bị `UiApp` bỏ (giữ tỉ lệ cũ) nên không bao giờ tới đây.
 //! - **Gắn bộ nhận giữa chừng.** Chỉ điều đã tới bộ nhận mới được coi là "đã báo". Canvas `focusable(true)` chưa có

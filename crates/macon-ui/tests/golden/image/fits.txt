@@ -1,0 +1,15 @@
+rect 0.00,0.00 220.00x40.00 fill=#121212FF r=0.00 border=none
+rect 4.80,4.80 30.40x30.40 fill=#2A2A2AFF r=0.00 border=none
+image 4.80,12.00 30.20x15.00 src=all sampling=Linear opacity=1.00
+rect 38.40,4.80 29.60x30.40 fill=#2A2A2AFF r=0.00 border=none
+clip 38.40,4.80 29.40x30.20
+  image 22.40,4.80 60.60x30.20 src=all sampling=Linear opacity=1.00
+rect 71.20,4.80 29.60x30.40 fill=#2A2A2AFF r=0.00 border=none
+image 71.20,4.80 29.40x30.20 src=all sampling=Linear opacity=1.00
+rect 104.00,4.80 30.40x30.40 fill=#2A2A2AFF r=0.00 border=none
+clip 104.00,4.80 30.20x30.20
+  image 99.20,9.60 39.80x19.80 src=all sampling=Linear opacity=1.00
+rect 136.80,4.80 30.40x30.40 fill=#2A2A2AFF r=0.00 border=none
+image 144.00,4.80 15.00x30.20 src=10,0 10x20 sampling=Nearest opacity=1.00
+rect 170.40,4.80 29.60x30.40 fill=#2A2A2A61 r=0.00 border=none
+image 170.40,12.00 29.40x15.00 src=all sampling=Linear opacity=0.19

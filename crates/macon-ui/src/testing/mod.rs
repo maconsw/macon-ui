@@ -12,6 +12,7 @@ use std::path::Path;
 
 use crate::engine::display_list::{ClipShape, DisplayList, Primitive};
 use crate::engine::geometry::{Color, Rect};
+use crate::engine::graphics::path::PathStyle;
 
 mod audit;
 mod harness;
@@ -100,6 +101,19 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
                     );
                 }
             }
+            Primitive::Image(i) => {
+                let source = i.source.map_or_else(
+                    || "all".to_owned(),
+                    |s| format!("{},{} {}x{}", s.x, s.y, s.width, s.height),
+                );
+                let _ = writeln!(
+                    out,
+                    "{pad}image {} src={source} sampling={:?} opacity={}",
+                    rect(i.rect),
+                    i.sampling,
+                    num(i.opacity)
+                );
+            }
             Primitive::Viewport(v) => {
                 let _ = writeln!(
                     out,
@@ -119,6 +133,21 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
                     }
                 }
                 dump_into(group.content(), depth + 1, out);
+            }
+            Primitive::Path(p) => {
+                let style = match p.style {
+                    PathStyle::Fill(rule) => format!("fill={rule:?}"),
+                    PathStyle::Stroke(stroke) => format!("stroke={}", num(stroke.width)),
+                    other => format!("style={other:?}"),
+                };
+                let _ = writeln!(
+                    out,
+                    "{pad}path {},{} segments={} {style} color={}",
+                    num(p.offset.x),
+                    num(p.offset.y),
+                    p.path.segment_count(),
+                    color(p.color)
+                );
             }
             _ => {
                 let _ = writeln!(out, "{pad}other");
@@ -143,7 +172,10 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
 ///   rect ...
 /// ```
 ///
-/// Viền in `border=<độ dày>/<màu>`; viewport in `viewport <hình> bg=<màu>`.
+/// Viền in `border=<độ dày>/<màu>`; viewport in `viewport <hình> bg=<màu>`; ảnh in `image <đích> src=<vùng pixel hoặc all>
+/// sampling=<cách lấy mẫu> opacity=<độ đục>` trên một dòng, không có tay cầm texture (nó không xác định giữa các lần chạy);
+/// path in `path <dịch> segments=<số đoạn> fill=<luật>|stroke=<độ rộng> color=<màu>` (hình của path không in: so `Path`
+/// bằng `==`).
 pub fn dump_display_list(list: &DisplayList) -> String {
     let mut out = String::new();
     dump_into(list, 0, &mut out);
@@ -219,8 +251,11 @@ fn line_diff(expected: &str, actual: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::display_list::{ClipGroup, RectPrimitive, TextPrimitive, ViewportPrimitive};
+    use crate::engine::display_list::{
+        ClipGroup, PathPrimitive, RectPrimitive, TextPrimitive, ViewportPrimitive,
+    };
     use crate::engine::geometry::{Point, Size};
+    use crate::engine::graphics::path::{FillRule, PathBuilder, StrokeStyle};
     use crate::engine::text::TextStyle;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -302,6 +337,25 @@ mod tests {
         let want = "clip 0.00,0.00 5.00x5.00\n  \
                     text 1.00,2.00 \"a\\\"b\" size=14.00 family=SansSerif max_w=50.00 color=#000000FF spans=0\n\
                     viewport 0.00,0.00 4.00x4.00 bg=#FFFFFFFF\n";
+        assert_eq!(dump_display_list(&list), want);
+    }
+
+    #[test]
+    fn dump_prints_path_offset_style_and_colour() {
+        let mut builder = PathBuilder::new();
+        builder
+            .move_to(Point::new(0.0, 0.0))
+            .line_to(Point::new(4.0, 4.0));
+        let path = builder.finish().expect("path hợp lệ");
+        let stroke = StrokeStyle::new(2.0).expect("nét");
+        let mut list = DisplayList::new();
+        list.push_path(
+            PathPrimitive::stroke(path.clone(), stroke, Color::BLACK)
+                .with_offset(Point::new(1.0, 2.0)),
+        );
+        list.push_path(PathPrimitive::fill(path, FillRule::NonZero, Color::WHITE));
+        let want = "path 1.00,2.00 segments=2 stroke=2.00 color=#000000FF\n\
+                    path 0.00,0.00 segments=2 fill=NonZero color=#FFFFFFFF\n";
         assert_eq!(dump_display_list(&list), want);
     }
 

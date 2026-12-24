@@ -7,6 +7,7 @@ pub mod callback;
 pub mod capture;
 pub mod components;
 mod dispatch;
+mod dock_model;
 mod host;
 pub mod icons;
 pub mod id;
@@ -23,6 +24,8 @@ mod retained;
 mod retained_model;
 pub mod runtime;
 pub mod shortcuts;
+#[cfg(test)]
+mod split_model;
 pub mod styles;
 pub mod testing;
 pub mod text_edit;

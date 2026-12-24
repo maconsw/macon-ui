@@ -350,8 +350,7 @@ fn a_click_on_the_covered_background_bar_is_a_click_on_the_scrim() {
 }
 
 /// `initial_focus` trong `ScrollView` của modal, bị cắt một phần: modal mở thì widget đó được cuộn vào tầm nhìn (cả
-/// vòng focus). (Widget bị cắt **hết** không focus được, mục "Widget có vùng rỗng" ở `dispatch`, nên không thể là
-/// widget ban đầu.)
+/// vòng focus).
 #[test]
 fn the_initial_focus_inside_a_scroll_view_is_scrolled_into_view() {
     let mut app = App::new();
@@ -367,6 +366,53 @@ fn the_initial_focus_inside_a_scroll_view_is_scrolled_into_view() {
         r.origin.y >= view.origin.y
             && r.origin.y + r.size.height <= view.origin.y + view.size.height,
         "hàng 2 nằm trong vùng nhìn: {r:?} trong {view:?}"
+    );
+}
+
+/// ui#86: `initial_focus` nằm dưới nếp gấp cũng được focus và cuộn vào.
+#[test]
+fn the_initial_focus_below_the_fold_is_focused_and_scrolled_into_view() {
+    let mut app = App::new();
+    app.initial = Some("r20");
+    let mut h = harness(app);
+    h.post([Msg::Open]);
+    assert_eq!(h.focused(), Some(inner_row(20)));
+    assert_eq!(offset(&h, &inner()), 21.0 * ROW_H + RING - VIEW_H);
+}
+
+/// Modal không chỉ định `initial_focus`: nút đang thấy được thắng nút nằm trước nó trong cây nhưng ở cuối nội dung dài.
+#[test]
+fn the_default_initial_focus_prefers_a_visible_widget_over_one_below_the_fold() {
+    struct Terms;
+    impl Ui for Terms {
+        type Msg = ();
+        fn update(&mut self, _msg: ()) {}
+        fn view(&self) -> Element<()> {
+            let text = Element::column(vec![])
+                .with_key("text")
+                .width(Length::Fixed(100.0))
+                .height(Length::Fixed(500.0));
+            let body = Element::column(vec![
+                Element::scroll_view(vec![text, Element::button("more", ()).with_key("more")])
+                    .with_key("terms")
+                    .width(Length::Fixed(160.0))
+                    .height(Length::Fixed(VIEW_H)),
+                Element::button("close", ()).with_key("close"),
+            ])
+            .with_key("body");
+            Element::stack(vec![Element::modal(Modal::new(body)).with_key("dialog")])
+        }
+    }
+    let mut h = Harness::new(Terms, VIEWPORT);
+    assert_eq!(
+        h.focused(),
+        Some(WidgetId::from_keys(["dialog", "body", "close"]))
+    );
+    h.press("Tab");
+    assert_eq!(
+        h.focused(),
+        Some(WidgetId::from_keys(["dialog", "body", "terms", "more"])),
+        "nút dưới nếp gấp vẫn tới được bằng Tab"
     );
 }
 

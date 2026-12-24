@@ -69,17 +69,36 @@
 //! | `TextInput.value`, `max_len` mà chữ hiển thị không đổi (`max_len` 2 → `None` với `value = "ab"`) | không bit nào (cả hai đường vẽ chỉ đọc chữ hiển thị) |
 //! | `TextInput.on_change` (closure khác), `on_submit`, `on_cancel` (`Some` ↔ `None` hay giá trị khác) | không bit nào (chỉ dispatch đọc) |
 //! | `WidgetState.edit`, `WidgetState.text_scroll_x` | `PAINT` (chữ, con trỏ, vùng chọn, preedit, cuộn ngang trong ô; layout không đọc) |
-//! | `TextArea.value`, `max_bytes` khi chữ **hiển thị** (`display_value`: quy tắc nhiều dòng, cắt theo trần byte) đổi; `placeholder`, `wrap` | `PAINT` |
-//! | `TextArea.value`, `max_bytes`, `min_rows`, `max_rows` khi số dòng của ô (`rows_for` chữ hiển thị: số đoạn kẹp vào `[min, max]`) đổi | `LAYOUT` (thêm `PAINT` nếu chữ hiển thị cũng đổi) |
-//! | `TextArea.on_change` (closure khác), `on_submit` | không bit nào (chỉ dispatch đọc) |
+//! | `TextArea.value` khi chữ **hiển thị** (`display_value`: quy tắc nhiều dòng) đổi; `placeholder`, `wrap` | `PAINT` |
+//! | `TextArea.value`, `min_rows`, `max_rows` khi số dòng của ô (`rows_for` chữ hiển thị: số đoạn kẹp vào `[min, max]`) đổi | `LAYOUT` (thêm `PAINT` nếu chữ hiển thị cũng đổi) |
+//! | `TextArea.on_change` (closure khác), `on_submit`, `max_bytes` (chỉ chặn thao tác của người dùng, không cắt `value`) | không bit nào (chỉ dispatch đọc) |
 //! | `WidgetState.text_scroll_y`, `WidgetState.area_caret` | `PAINT` (cuộn dọc, cột mong muốn, phía chỗ ngắt mềm, lần đưa con trỏ vào tầm nhìn của `TextArea`; layout không đọc) |
 //! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
 //! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |
+//! | `ListEntry`: `Cells.cells`, `Cells.selected` (U-TABLE); đổi giữa `Cells` và loại hàng khác | `PAINT` |
+//! | `ListEntry`: cột của các widget trong ô (`Cells.slots`) | `PAINT` (hàng cao cố định; con của hàng khoá theo cột nên con mới tự mang bit của nút mới) |
+//! | `ListEntry`: `Cells.widgets` (rỗng khi hàng đã vào cây: widget là con của hàng), `Cells.on_select`, `Cells.on_activate` | không bit nào |
 //! | `list`: số hàng, khoá hoặc thứ tự hàng đổi (thu/mở nhóm, thêm/xoá mục) | `STRUCTURE` trên node `list` (hàng là node có `WidgetId` theo khoá, H6) |
 //! | `VirtualList.total`, `VirtualList.row_height` | `LAYOUT \| PAINT` (cỡ của danh sách và chỗ của mọi hàng) |
 //! | `VirtualList.key_of`, `row`, `index_of` (closure khác), `overscan`, `first_selected` | không bit nào (nội dung hàng đi qua các hàng được dựng, là con của danh sách và tự phân loại; chỉ số đang chọn đi qua `WidgetState.active_item`) |
 //! | `virtual_list`: dải hàng có node đổi (cuộn, dữ liệu đổi) | `STRUCTURE` trên node `virtual_list`, `STRUCTURE \| LAYOUT \| PAINT` trên hàng mới (như mọi con thêm, bớt) |
 //! | `WidgetState.active_item` | `PAINT` (vòng focus của hàng hoạt động; không đổi hình học, nên không `LAYOUT`) |
+//! | `SplitPane`: trục, cỡ hay `min` của ô | `LAYOUT` (chính node không vẽ khác; các ô và vạch dời chỗ nhận `PAINT` theo quy tắc 3) |
+//! | `SplitPane`: `on_resize` (closure khác), `live` | không bit nào (chỉ dispatch đọc) |
+//! | `split_pane`: thêm hay bớt ô | `STRUCTURE` trên node `split_pane` (danh sách con đổi), kèm `LAYOUT` |
+//! | `Dock`: cây (chia, tỉ lệ) hay cỡ nhỏ nhất của nhóm | `LAYOUT` (như `SplitPane`) |
+//! | `Dock`: `on_action` (closure khác) | không bit nào (chỉ dispatch đọc) |
+//! | `dock`: thêm, bớt nhóm hay chia, đổi bảng đang chọn | `STRUCTURE` trên node `dock` (danh sách con đổi) |
+//! | `Splitter`: trục | `PAINT` (hướng của đường giữa vạch) |
+//! | `Table` | không bit nào (không có dữ liệu); thêm, bớt cột là `STRUCTURE` trên `split_pane` của tiêu đề |
+//! | `Checkbox.label` | `LAYOUT \| PAINT` |
+//! | `Checkbox.state` | `PAINT` |
+//! | `Checkbox.on_toggle`: giá trị `Msg` khác | không bit nào (chỉ dispatch đọc) |
+//! | `Image.source`: cỡ pixel, `region`, `density` | `LAYOUT \| PAINT` |
+//! | `Image`: tay cầm texture, `fit`, `sampling`, `opacity` | `PAINT` |
+//! | Nội dung texture đổi mà tay cầm giữ nguyên | không bit nào (app tự xin khung sau `update_texture`) |
+//! | `WidgetState.drop_preview` | `PAINT` (hình xem trước của lần kéo tab, vẽ trên node `dock` sau mọi hậu duệ của nó) |
+//! | `WidgetState.split_sizes` | `LAYOUT` (cỡ tạm của các ô khi đang kéo). Trên vạch của `dock` (tỉ lệ tạm): thêm `LAYOUT` trên node `dock` (quy tắc 1) |
 //! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (dời vị trí con **và** là đầu vào vẽ của chính node: dải tab của `TabBar` cuộn ngang theo nó, không đổi `rect` của node nên quy tắc 3 không bắt được) |
 //! | theme | `LAYOUT \| PAINT` toàn cây |
 //! | viewport | `LAYOUT` toàn cây |
@@ -140,10 +159,14 @@
 //!
 //! 1. **Lên (cắt sớm):** node có `LAYOUT` được đo lại. Nếu kích thước tự nhiên và kích thước cuối dưới **cùng**
 //!    ràng buộc không đổi, cha **không** bị đánh dấu; ngược lại cha nhận `LAYOUT`. Cha `Fixed` hấp thụ.
+//!    **Phụ thuộc layout khai báo** (không bị cắt sớm): `split_sizes` của vạch trong `dock` ⇒ `LAYOUT` trên node `dock`
+//!    (cỡ tự nhiên của vạch không đổi nhưng chỗ các ô đổi, và `dock` tính chỗ đó); `UiRuntime::seal_frame_bits` đặt bit.
 //! 2. **Xuống (theo ràng buộc):** cha layout lại thì giao ràng buộc mới cho con; con có cùng ràng buộc và thuộc
 //!    tính thì giữ kết quả. Nếu chỉ vị trí dời, cả cây con được dời toạ độ (không đo lại) và nhận `PAINT`.
-//! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content`, `clip`, `content_size` hoặc `scroll` khác khung trước
-//!    nhận `PAINT`. Hai trường sau bắt thay đổi của thanh cuộn khi `rect` giữ nguyên: nội dung dài ra hay ngắn đi, độ
+//! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content`, `wrap_width`, `clip`, `content_size`, `scroll` hoặc `columns`
+//!    khác khung trước nhận `PAINT`. `wrap_width` là bề rộng xuống dòng **chưa snap** của nhãn `wrap`: nó đổi được (kéo vạch
+//!    chưa tới một pixel) khi mọi hộp đã snap giữ nguyên. `columns` là mép các cột của một hàng trong bảng (U-TABLE): kéo vạch tiêu đề đổi nó mà `rect` của
+//!    hàng giữ nguyên. `content_size` và `scroll` bắt thay đổi của thanh cuộn khi `rect` giữ nguyên: nội dung dài ra hay ngắn đi, độ
 //!    lệch đã áp hay con trượt (`ScrollInfo::thumb`) đổi thì `ScrollView` phải vẽ lại dù hộp của nó không đổi.
 //! 4. **Phụ thuộc vẽ khai báo** (danh sách đóng; thêm phụ thuộc phải sửa ADR hoặc module này): `surface` của tổ
 //!    tiên → màu chữ của con cháu tới node có `surface` riêng; focus → node cũ, node mới và segment vòng focus;
@@ -202,13 +225,21 @@
 //! không dựng dữ kiện loại cho từng bên. Cặp có thay đổi trả thêm phần lối tắt đã so trước khi thấy khác.
 
 use crate::components::kinds::canvas::Canvas;
+use crate::components::kinds::checkbox::{CheckState, Checkbox};
+use crate::components::kinds::dock::{DockCell, DockParts};
+use crate::components::kinds::image::{Image, ImageFit, ImageSource};
 use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
 use crate::components::kinds::modal::Placement;
+use crate::components::kinds::split::{PaneFact, SplitAxis, SplitSpec};
+use crate::components::kinds::table::TableRow;
 use crate::components::kinds::tabs::{Tab, TabBar};
 use crate::components::kinds::text_area::TextArea;
 use crate::components::kinds::text_input::TextInput;
 use crate::components::kinds::virtual_list::{RowHeight, VirtualList};
 use crate::components::{Element, ElementKind, InteractionProps, StyleProps};
+use crate::engine::display_list::ImageSampling;
+use crate::engine::geometry::Size;
+use crate::engine::graphics::texture::{PixelRegion, TextureHandle};
 use crate::layout_types::LayoutProps;
 use crate::widget_state::WidgetState;
 use core::fmt;
@@ -396,6 +427,17 @@ struct KindFacts<'a, Msg> {
     list_entry: Option<&'a ListEntry<Msg>>,
     /// Số hàng và chiều cao hàng của một danh sách ảo; đổi ⇒ `LAYOUT | PAINT` (cỡ của danh sách và chỗ của mọi hàng).
     virtual_list: Option<(usize, RowHeight)>,
+    /// Trục và các ô của `split_pane`; đổi ⇒ `LAYOUT`.
+    split: Option<(SplitAxis, &'a [PaneFact])>,
+    /// Các ô và cỡ nhỏ nhất của `dock`; đổi ⇒ `LAYOUT`.
+    dock: Option<(&'a [DockCell], Size)>,
+    /// Trục của một vạch; đổi ⇒ `PAINT`.
+    splitter: Option<SplitAxis>,
+    /// Trạng thái của ô đánh dấu; đổi ⇒ `PAINT`.
+    check: Option<CheckState>,
+    /// Ảnh: cỡ pixel, `region` và `density` (đổi ⇒ `LAYOUT | PAINT`); tay cầm texture, `fit`, `sampling`, `opacity` (đổi ⇒
+    /// `PAINT`).
+    image: Option<ImageFacts>,
 }
 
 fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
@@ -411,7 +453,12 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             input_text: None,
             list_entry: None,
             virtual_list: None,
+            split: None,
+            dock: None,
+            splitter: None,
+            check: None,
             area: None,
+            image: None,
         },
         ElementKind::Button { label, on_press } => KindFacts {
             text: Some(label),
@@ -424,7 +471,12 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             input_text: None,
             list_entry: None,
             virtual_list: None,
+            split: None,
+            dock: None,
+            splitter: None,
+            check: None,
             area: None,
+            image: None,
         },
         ElementKind::TabBar(bar) => KindFacts {
             text: None,
@@ -437,7 +489,12 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             input_text: None,
             list_entry: None,
             virtual_list: None,
+            split: None,
+            dock: None,
+            splitter: None,
+            check: None,
             area: None,
+            image: None,
         },
         ElementKind::ListEntry(entry) => KindFacts {
             text: None,
@@ -450,14 +507,21 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             input_text: None,
             list_entry: Some(entry),
             virtual_list: None,
+            split: None,
+            dock: None,
+            splitter: None,
+            check: None,
             area: None,
+            image: None,
         },
         ElementKind::Panel
         | ElementKind::Row
         | ElementKind::Column
         | ElementKind::Stack
         | ElementKind::List
-        | ElementKind::ScrollView => KindFacts {
+        | ElementKind::Table
+        | ElementKind::ScrollView
+        | ElementKind::ScrollRow => KindFacts {
             text: None,
             pressable: None,
             placement: None,
@@ -468,7 +532,12 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             input_text: None,
             list_entry: None,
             virtual_list: None,
+            split: None,
+            dock: None,
+            splitter: None,
+            check: None,
             area: None,
+            image: None,
         },
         ElementKind::Modal {
             // Chỉ dùng khi nhấp scrim hoặc Esc (chỉ mục input dựng lại mỗi khung, không so giá trị `Msg`); layout và
@@ -489,7 +558,12 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             input_text: None,
             list_entry: None,
             virtual_list: None,
+            split: None,
+            dock: None,
+            splitter: None,
+            check: None,
             area: None,
+            image: None,
         },
         ElementKind::Canvas { canvas } => {
             // Destructure đủ: thêm trường vào `Canvas` thì phải quyết nó vào ô nào. `painter` và `on_event` là
@@ -516,7 +590,12 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 input_text: None,
                 list_entry: None,
                 virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                check: None,
                 area: None,
+                image: None,
             }
         }
         ElementKind::TextInput(input) => {
@@ -544,13 +623,18 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 input_text: Some((input.display_value(), placeholder)),
                 list_entry: None,
                 virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                check: None,
                 area: None,
+                image: None,
             }
         }
         ElementKind::TextArea(area) => {
-            // Destructure đủ: thêm trường vào `TextArea` thì phải quyết nó vào ô nào. `on_change` (closure) và `on_submit`
-            // chỉ dispatch đọc. `value`, `max_bytes` vào bit qua chữ hiển thị; `value`, `max_bytes`, `min_rows`, `max_rows`
-            // vào `LAYOUT` qua số dòng của ô.
+            // Destructure đủ: thêm trường vào `TextArea` thì phải quyết nó vào ô nào. `on_change` (closure), `on_submit` và
+            // `max_bytes` chỉ dispatch đọc. `value` vào bit qua chữ hiển thị; `value`, `min_rows`, `max_rows` vào `LAYOUT`
+            // qua số dòng của ô.
             let TextArea {
                 value: _,
                 on_change: _,
@@ -574,12 +658,114 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 input_text: None,
                 list_entry: None,
                 virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                check: None,
                 area: Some(AreaFacts {
                     shown,
                     placeholder,
                     wrap: *wrap,
                     rows,
                 }),
+                image: None,
+            }
+        }
+        ElementKind::SplitPane(spec) => {
+            // Destructure đủ: thêm trường vào `SplitSpec` thì phải quyết nó vào ô nào. `on_resize` và `live` chỉ dispatch đọc.
+            let SplitSpec {
+                axis,
+                panes,
+                on_resize: _,
+                live: _,
+            } = spec;
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: Some((*axis, panes)),
+                dock: None,
+                splitter: None,
+                check: None,
+                area: None,
+                image: None,
+            }
+        }
+        ElementKind::Splitter(axis) => KindFacts {
+            text: None,
+            pressable: None,
+            placement: None,
+            scrim: None,
+            paint_key: None,
+            focusable: None,
+            tab_bar: None,
+            input_text: None,
+            list_entry: None,
+            virtual_list: None,
+            split: None,
+            dock: None,
+            splitter: Some(*axis),
+            check: None,
+            area: None,
+            image: None,
+        },
+        ElementKind::Checkbox(checkbox) => {
+            // Destructure đủ: thêm trường vào `Checkbox` thì phải quyết nó vào ô nào. `on_toggle` chỉ dispatch đọc.
+            let Checkbox {
+                label,
+                state,
+                on_toggle: _,
+            } = checkbox;
+            KindFacts {
+                text: Some(label),
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                check: Some(*state),
+                area: None,
+                image: None,
+            }
+        }
+        ElementKind::Dock(parts) => {
+            // Destructure đủ: thêm trường vào `DockParts` thì phải quyết nó vào ô nào. `on_action` chỉ dispatch đọc.
+            let DockParts {
+                cells,
+                min_group,
+                on_action: _,
+            } = parts;
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: Some((cells, *min_group)),
+                splitter: None,
+                check: None,
+                area: None,
+                image: None,
             }
         }
         ElementKind::VirtualList(list) => {
@@ -605,10 +791,68 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 input_text: None,
                 list_entry: None,
                 virtual_list: Some((*total, *row_height)),
+                split: None,
+                dock: None,
+                splitter: None,
+                check: None,
                 area: None,
+                image: None,
+            }
+        }
+        ElementKind::Image(image) => {
+            // Destructure đủ: thêm trường vào `Image` hay `ImageSource` thì phải quyết nó vào ô nào.
+            let Image {
+                source,
+                fit,
+                sampling,
+                opacity,
+            } = image;
+            let ImageSource {
+                texture,
+                width,
+                height,
+                region,
+                density,
+            } = source;
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                check: None,
+                area: None,
+                image: Some(ImageFacts {
+                    texture: *texture,
+                    size: (*width, *height),
+                    region: *region,
+                    density: *density,
+                    fit: *fit,
+                    sampling: *sampling,
+                    opacity: *opacity,
+                }),
             }
         }
     }
+}
+
+/// Phần của một ảnh mà layout và vẽ đọc.
+struct ImageFacts {
+    texture: Option<TextureHandle>,
+    size: (u32, u32),
+    region: Option<PixelRegion>,
+    density: f32,
+    fit: ImageFit,
+    sampling: ImageSampling,
+    opacity: f32,
 }
 
 /// Dữ kiện phân loại của một `TextArea` ([`KindFacts::area`]).
@@ -649,12 +893,33 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
     if old.virtual_list != new.virtual_list {
         bits |= LAYOUT_PAINT;
     }
+    if old.split != new.split {
+        bits |= Invalidation::LAYOUT;
+    }
+    if old.dock != new.dock {
+        bits |= Invalidation::LAYOUT;
+    }
+    if old.splitter != new.splitter || old.check != new.check {
+        bits |= Invalidation::PAINT;
+    }
     if let (Some(old), Some(new)) = (&old.area, &new.area) {
         if old.shown != new.shown || old.placeholder != new.placeholder || old.wrap != new.wrap {
             bits |= Invalidation::PAINT;
         }
         if old.rows != new.rows {
             bits |= Invalidation::LAYOUT;
+        }
+    }
+    if let (Some(old), Some(new)) = (&old.image, &new.image) {
+        if old.size != new.size || old.region != new.region || old.density != new.density {
+            bits |= LAYOUT_PAINT;
+        }
+        if old.texture != new.texture
+            || old.fit != new.fit
+            || old.sampling != new.sampling
+            || old.opacity != new.opacity
+        {
+            bits |= Invalidation::PAINT;
         }
     }
     bits
@@ -730,8 +995,36 @@ fn classify_list_entry<Msg>(old: &ListEntry<Msg>, new: &ListEntry<Msg>) -> Inval
                 Invalidation::NONE
             }
         }
-        (ListEntry::Header(_), ListEntry::Item { .. })
-        | (ListEntry::Item { .. }, ListEntry::Header(_)) => Invalidation::PAINT,
+        (ListEntry::Cells(old), ListEntry::Cells(new)) => {
+            let TableRow {
+                key: _,
+                cells: old_cells,
+                selected: old_selected,
+                on_select: _,
+                on_activate: _,
+                slots: old_slots,
+                widgets: _,
+            } = old;
+            let TableRow {
+                key: _,
+                cells: new_cells,
+                selected: new_selected,
+                on_select: _,
+                on_activate: _,
+                slots: new_slots,
+                widgets: _,
+            } = new;
+            if old_slots != new_slots || old_cells != new_cells || old_selected != new_selected {
+                Invalidation::PAINT
+            } else {
+                Invalidation::NONE
+            }
+        }
+        (ListEntry::Header(_), ListEntry::Item { .. } | ListEntry::Cells(_))
+        | (ListEntry::Item { .. }, ListEntry::Header(_) | ListEntry::Cells(_))
+        | (ListEntry::Cells(_), ListEntry::Header(_) | ListEntry::Item { .. }) => {
+            Invalidation::PAINT
+        }
     }
 }
 
@@ -916,7 +1209,7 @@ pub(crate) fn classify<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> Invalidat
 }
 
 /// Lối tắt của [`classify`] cho cặp **không đổi** thuộc các loại hay gặp nhất: nhãn, nút và vùng chứa không có dữ kiện
-/// riêng (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`, `List`).
+/// riêng (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`, `ScrollRow`, `List`).
 ///
 /// **Bất biến:** `true` ⇒ `classify_fields(old, new) == NONE`. Lối tắt so **đúng** các giá trị mà `classify_fields`
 /// so cho hai loại đó, bằng cùng phép `==`: cùng biến thể (nên cùng `tag`); chữ của nhãn, hay nhãn và `on_press`
@@ -948,6 +1241,7 @@ fn unchanged_common<Msg>(old: &Element<Msg>, new: &Element<Msg>) -> bool {
         | (ElementKind::Column, ElementKind::Column)
         | (ElementKind::Stack, ElementKind::Stack)
         | (ElementKind::ScrollView, ElementKind::ScrollView)
+        | (ElementKind::ScrollRow, ElementKind::ScrollRow)
         | (ElementKind::List, ElementKind::List) => true,
         _ => false,
     };
@@ -1013,6 +1307,8 @@ fn classify_interaction(old: &InteractionProps, new: &InteractionProps) -> Inval
 /// trước khi vẽ: phép so này cho bit ở khung kế) và `UiApp::commit_text_frames` (**sau** khi vẽ: độ lệch và khoá đưa con
 /// trỏ vào tầm nhìn mà khung vùng đã vẽ; lần ghi đó vào thẳng mốc, nên bit của nó đến từ khung vùng của chính lần vẽ,
 /// `AreaFrame::differs_outside_state`).
+/// `split_sizes` (U-SPLIT) cho `LAYOUT`: các ô và vạch dời chỗ, còn `split_pane` tự nó không vẽ khác. Ở vạch của `dock`,
+/// người gọi đánh dấu thêm `LAYOUT` cho node `dock` (hàm này chỉ thấy một node).
 pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidation {
     let WidgetState {
         scroll_offset: old_scroll,
@@ -1025,6 +1321,8 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         active_item: old_active,
         text_scroll_y: old_scroll_y,
         area_caret: old_area_caret,
+        split_sizes: old_split,
+        drop_preview: old_preview,
     } = old;
     let WidgetState {
         scroll_offset: new_scroll,
@@ -1037,10 +1335,15 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         active_item: new_active,
         text_scroll_y: new_scroll_y,
         area_caret: new_area_caret,
+        split_sizes: new_split,
+        drop_preview: new_preview,
     } = new;
     let mut bits = Invalidation::NONE;
     if old_scroll != new_scroll {
         bits |= LAYOUT_PAINT;
+    }
+    if old_split != new_split {
+        bits |= Invalidation::LAYOUT;
     }
     if old_hovered != new_hovered
         || old_pressed != new_pressed
@@ -1051,6 +1354,7 @@ pub(crate) fn classify_state(old: &WidgetState, new: &WidgetState) -> Invalidati
         || old_active != new_active
         || old_scroll_y != new_scroll_y
         || old_area_caret != new_area_caret
+        || old_preview != new_preview
     {
         bits |= Invalidation::PAINT;
     }
@@ -1269,6 +1573,7 @@ mod tests {
             Element::column(vec![]),
             Element::stack(vec![]),
             Element::scroll_view(vec![]),
+            Element::scroll_row(vec![]),
             modal(Placement::Center, true),
             Element::canvas(canvas()),
             Element::tab_bar(tab_bar(&["a", "b"])),
@@ -1277,7 +1582,22 @@ mod tests {
             text_area(|t| t),
             list_entry_el(item_entry("a")),
             virtual_list(|l| l),
+            split(SplitAxis::Row, 100.0, 48.0, false),
+            Element::new(ElementKind::Splitter(SplitAxis::Row)),
+            image(|i| i),
+            Element::new(ElementKind::Table),
+            checkbox("a", CheckState::Unchecked, Msg::A),
+            dock(0.5, 120.0),
         ]
+    }
+
+    /// Ảnh giữ chỗ 40×20, sửa bằng `f`.
+    fn image(f: impl FnOnce(Image) -> Image) -> El {
+        image_of(ImageSource::placeholder(40, 20), f)
+    }
+
+    fn image_of(source: ImageSource, f: impl FnOnce(Image) -> Image) -> El {
+        Element::image(f(Image::new(source)))
     }
 
     /// Danh sách ảo 10 hàng cao 28 (closure mới mỗi lần gọi), sửa bằng `f`.
@@ -1443,13 +1763,48 @@ mod tests {
                         "list.item.grouped",
                     ]
                 }
+                ListEntry::Cells(row) => {
+                    let TableRow {
+                        key: _,
+                        cells: _,
+                        selected: _,
+                        on_select: _,
+                        on_activate: _,
+                        slots: _,
+                        widgets: _,
+                    } = row;
+                    &[
+                        "list.cells.slots",
+                        "list.cells.widgets",
+                        "list.cells.cells",
+                        "list.cells.selected",
+                        "list.cells.on_select",
+                        "list.cells.on_activate",
+                    ]
+                }
             },
             ElementKind::Panel
             | ElementKind::Row
             | ElementKind::Column
             | ElementKind::Stack
             | ElementKind::List
-            | ElementKind::ScrollView => &[],
+            | ElementKind::Table
+            | ElementKind::ScrollView
+            | ElementKind::ScrollRow => &[],
+            ElementKind::Image(image) => {
+                let Image {
+                    source: _,
+                    fit: _,
+                    sampling: _,
+                    opacity: _,
+                } = image;
+                &[
+                    "image.source",
+                    "image.fit",
+                    "image.sampling",
+                    "image.opacity",
+                ]
+            }
             ElementKind::VirtualList(list) => {
                 let VirtualList {
                     total: _,
@@ -1468,6 +1823,45 @@ mod tests {
                     "virtual_list.overscan",
                     "virtual_list.first_selected",
                     "virtual_list.index_of",
+                ]
+            }
+            ElementKind::SplitPane(spec) => {
+                let SplitSpec {
+                    axis: _,
+                    panes: _,
+                    on_resize: _,
+                    live: _,
+                } = spec;
+                &[
+                    "kind.split_pane.axis",
+                    "kind.split_pane.panes",
+                    "kind.split_pane.on_resize",
+                    "kind.split_pane.live",
+                ]
+            }
+            ElementKind::Splitter(_) => &["kind.splitter.axis"],
+            ElementKind::Checkbox(checkbox) => {
+                let Checkbox {
+                    label: _,
+                    state: _,
+                    on_toggle: _,
+                } = checkbox;
+                &[
+                    "kind.checkbox.label",
+                    "kind.checkbox.state",
+                    "kind.checkbox.on_toggle",
+                ]
+            }
+            ElementKind::Dock(parts) => {
+                let DockParts {
+                    cells: _,
+                    min_group: _,
+                    on_action: _,
+                } = parts;
+                &[
+                    "kind.dock.cells",
+                    "kind.dock.min_group",
+                    "kind.dock.on_action",
                 ]
             }
         }
@@ -1532,7 +1926,7 @@ mod tests {
         ]
     }
 
-    fn state_fields(state: &WidgetState) -> [&'static str; 10] {
+    fn state_fields(state: &WidgetState) -> [&'static str; 12] {
         let WidgetState {
             scroll_offset: _,
             hovered: _,
@@ -1544,6 +1938,8 @@ mod tests {
             active_item: _,
             text_scroll_y: _,
             area_caret: _,
+            split_sizes: _,
+            drop_preview: _,
         } = state;
         [
             "state.scroll_offset",
@@ -1556,6 +1952,8 @@ mod tests {
             "state.active_item",
             "state.text_scroll_y",
             "state.area_caret",
+            "state.split_sizes",
+            "state.drop_preview",
         ]
     }
 
@@ -1885,7 +2283,7 @@ mod tests {
                 "kind.text_area.max_bytes",
                 text_area(|t| t),
                 text_area(|t| t.max_bytes(0)),
-                PAINT,
+                NONE,
             ),
             // Ô nhập văn bản: chữ vẽ đổi là `PAINT` (bề rộng ô không theo chữ); closure, phím giữ, giới hạn thì không bit.
             row(
@@ -2329,6 +2727,10 @@ mod tests {
         Element::new(ElementKind::ListEntry(entry))
     }
 
+    fn cells_entry(f: impl FnOnce(TableRow<Msg>) -> TableRow<Msg>) -> ListEntry<Msg> {
+        ListEntry::Cells(f(TableRow::new("a", ["x", "y"], Msg::A)))
+    }
+
     fn list_view(collapsed: bool) -> crate::widgets::list::ListView<Msg> {
         use crate::widgets::list::{ListSection, ListView};
         ListView::new(vec![
@@ -2357,7 +2759,7 @@ mod tests {
         let header = |f: fn(ListHeader<Msg>) -> ListHeader<Msg>| {
             list_entry_el(ListEntry::Header(f(match header_entry() {
                 ListEntry::Header(h) => h,
-                ListEntry::Item { .. } => unreachable!(),
+                ListEntry::Item { .. } | ListEntry::Cells(_) => unreachable!(),
             })))
         };
         vec![
@@ -2460,6 +2862,134 @@ mod tests {
                 }),
                 PAINT,
             ),
+            row(
+                "list.cells.cells",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(ListEntry::Cells(TableRow::new("a", ["x", "z"], Msg::A))),
+                PAINT,
+            ),
+            row(
+                "list.cells.selected",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(cells_entry(|r| r.selected(true))),
+                PAINT,
+            ),
+            row(
+                "list.cells.on_select",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(ListEntry::Cells(TableRow::new("a", ["x", "y"], Msg::B))),
+                NONE,
+            ),
+            row(
+                "list.cells.on_activate",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(cells_entry(|r| r.on_activate(Msg::B))),
+                NONE,
+            ),
+            row(
+                "list.cells.slots",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(cells_entry(|r| r.widget(1, Element::label("w")))),
+                PAINT,
+            ),
+            // Chỉ còn khác rỗng ở hàng chưa qua `widgets::list::entry`: widget trong cây là con của hàng, tự phân loại.
+            row(
+                "list.cells.widgets",
+                list_entry_el(cells_entry(|r| r.widget(1, Element::label("v")))),
+                list_entry_el(cells_entry(|r| r.widget(1, Element::label("w")))),
+                NONE,
+            ),
+            // Đổi loại hàng cùng khoá.
+            row(
+                "list.cells.cells",
+                list_entry_el(item_entry("a")),
+                list_entry_el(cells_entry(|r| r)),
+                PAINT,
+            ),
+        ]
+    }
+
+    /// Hai ô: ô đầu `size` dp với `min`, ô sau chia phần còn lại.
+    fn split(axis: SplitAxis, size: f32, min: f32, live: bool) -> El {
+        use crate::widgets::split::{Pane, SplitPane};
+        let panes = vec![
+            Pane::fixed(Element::label("a"), size).min(min),
+            Pane::fill(Element::label("b"), 1.0),
+        ];
+        let split = match axis {
+            SplitAxis::Row => SplitPane::row(panes, |_| Msg::A),
+            SplitAxis::Column => SplitPane::column(panes, |_| Msg::A),
+        };
+        Element::split_pane(split.live(live))
+    }
+
+    fn split_rows() -> Vec<Row> {
+        let base = || split(SplitAxis::Row, 100.0, 48.0, false);
+        let bar = |axis| Element::new(ElementKind::Splitter(axis));
+        vec![
+            row(
+                "kind.split_pane.axis",
+                base(),
+                split(SplitAxis::Column, 100.0, 48.0, false),
+                LAYOUT,
+            ),
+            row(
+                "kind.split_pane.panes",
+                base(),
+                split(SplitAxis::Row, 120.0, 48.0, false),
+                LAYOUT,
+            ),
+            row(
+                "kind.split_pane.panes",
+                base(),
+                split(SplitAxis::Row, 100.0, 60.0, false),
+                LAYOUT,
+            ),
+            // `base()` tạo closure mới mỗi lần gọi.
+            row("kind.split_pane.on_resize", base(), base(), NONE),
+            row(
+                "kind.split_pane.live",
+                base(),
+                split(SplitAxis::Row, 100.0, 48.0, true),
+                NONE,
+            ),
+            row(
+                "kind.splitter.axis",
+                bar(SplitAxis::Row),
+                bar(SplitAxis::Column),
+                PAINT,
+            ),
+        ]
+    }
+
+    /// Hai nhóm cạnh nhau, ô đầu chiếm `ratio`, nhóm rộng ít nhất `min`.
+    fn dock(ratio: f32, min: f32) -> El {
+        use crate::widgets::dock::{Dock, DockSpec, DockTab, DockTree, SplitAxis};
+        let group = |key: &str| {
+            Box::new(DockSpec::Tabs {
+                panels: vec![key.into()],
+                active: 0,
+            })
+        };
+        let spec = DockSpec::Split {
+            axis: SplitAxis::Row,
+            ratio,
+            first: group("a"),
+            second: group("b"),
+        };
+        let tree = DockTree::from_spec(spec).expect("bố cục");
+        let tab = |_: &crate::id::Key| DockTab::new("x");
+        let dock = Dock::new(&tree, tab, |_| Element::label("x"), |_| Msg::A);
+        Element::dock(dock.min_group(Size::new(min, 100.0)))
+    }
+
+    fn dock_rows() -> Vec<Row> {
+        let base = || dock(0.5, 120.0);
+        vec![
+            row("kind.dock.cells", base(), dock(0.6, 120.0), LAYOUT),
+            row("kind.dock.min_group", base(), dock(0.5, 130.0), LAYOUT),
+            // `base()` tạo closure mới mỗi lần gọi.
+            row("kind.dock.on_action", base(), base(), NONE),
         ]
     }
 
@@ -2555,12 +3085,123 @@ mod tests {
         assert_eq!(classify(&open.children()[0], &shut.children()[0]), PAINT);
     }
 
+    fn checkbox(label: &str, state: CheckState, on_toggle: Msg) -> El {
+        Element::checkbox(Checkbox::new(label, state, on_toggle))
+    }
+
+    fn checkbox_rows() -> Vec<Row> {
+        let states = [
+            CheckState::Unchecked,
+            CheckState::Checked,
+            CheckState::Mixed,
+        ];
+        let mut rows = vec![
+            row(
+                "kind.checkbox.label",
+                checkbox("a", CheckState::Checked, Msg::A),
+                checkbox("b", CheckState::Checked, Msg::A),
+                LAYOUT | PAINT,
+            ),
+            // Giá trị `Msg` khác: không bit nào.
+            row(
+                "kind.checkbox.on_toggle",
+                checkbox("a", CheckState::Checked, Msg::A),
+                checkbox("a", CheckState::Checked, Msg::B),
+                NONE,
+            ),
+        ];
+        for old in states {
+            for new in states {
+                rows.push(row(
+                    "kind.checkbox.state",
+                    checkbox("a", old, Msg::A),
+                    checkbox("a", new, Msg::A),
+                    if old == new { NONE } else { PAINT },
+                ));
+            }
+        }
+        rows
+    }
+
+    // Tay cầm texture không dựng được ngoài engine: đổi tay cầm ở `offscreen_changing_the_texture_handle_is_paint`.
+    fn image_rows() -> Vec<Row> {
+        let sized = |w, h| image_of(ImageSource::placeholder(w, h), |i| i);
+        let dense = |d| image_of(ImageSource::placeholder(40, 20).density(d), |i| i);
+        let base = || image(|i| i);
+        let corner = |x| PixelRegion {
+            x,
+            y: 0,
+            width: 8,
+            height: 8,
+        };
+        vec![
+            row("image.source", base(), sized(41, 20), LAYOUT | PAINT),
+            row("image.source", base(), sized(40, 21), LAYOUT | PAINT),
+            row("image.source", base(), dense(2.0), LAYOUT | PAINT),
+            row(
+                "image.source",
+                base(),
+                image_of(ImageSource::placeholder(40, 20).region(corner(0)), |i| i),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "image.source",
+                image_of(ImageSource::placeholder(40, 20).region(corner(0)), |i| i),
+                image_of(ImageSource::placeholder(40, 20).region(corner(8)), |i| i),
+                LAYOUT | PAINT,
+            ),
+            row("image.source", base(), base(), NONE),
+            row(
+                "image.sampling",
+                base(),
+                image(|i| i.sampling(ImageSampling::Nearest)),
+                PAINT,
+            ),
+            row(
+                "image.fit",
+                base(),
+                image(|i| i.fit(ImageFit::Cover)),
+                PAINT,
+            ),
+            row("image.opacity", base(), image(|i| i.opacity(0.5)), PAINT),
+        ]
+    }
+
+    /// Đổi tay cầm texture chỉ cho `PAINT`; cùng tay cầm thì không bit nào.
+    #[test]
+    fn offscreen_changing_the_texture_handle_is_paint() {
+        use crate::engine::graphics::image::DecodedImage;
+        use crate::engine::offscreen::{OffscreenConfig, OffscreenRenderer};
+        let config = OffscreenConfig::new().with_prefer_software(true);
+        let mut renderer = match OffscreenRenderer::new(config) {
+            Ok(renderer) => renderer,
+            Err(crate::engine::Error::NoAdapter(why))
+                if std::env::var_os("MACON_REQUIRE_GPU").is_none() =>
+            {
+                eprintln!("SKIPPED: không có adapter GPU ({why})");
+                return;
+            }
+            Err(e) => panic!("{e}"),
+        };
+        let pixels = DecodedImage::from_rgba8(1, 1, vec![255; 4]).expect("pixels");
+        let mut create = || renderer.create_texture(&pixels).expect("texture");
+        let (first, second) = (create(), create());
+        let of = |texture| image_of(ImageSource::new(texture, 40, 20), |i| i);
+        assert_eq!(classify(&of(first), &of(second)), PAINT);
+        assert_eq!(classify(&of(first), &of(first)), NONE);
+        assert_eq!(classify(&image(|i| i), &of(first)), PAINT);
+    }
+
     fn all_rows() -> Vec<Row> {
         let mut rows = element_rows();
         rows.extend(kind_rows());
         rows.extend(tab_bar_rows());
         rows.extend(list_rows());
         rows.extend(virtual_list_rows());
+        rows.extend(split_rows());
+        rows.extend(checkbox_rows());
+        rows.extend(image_rows());
+        rows.extend(dock_rows());
         rows.extend(style_rows());
         rows.extend(layout_rows());
         rows.extend(interaction_rows());
@@ -2645,7 +3286,7 @@ mod tests {
             taken += usize::from(unchanged_common(old, new));
         }
         assert!(taken > 0, "lối tắt không được dùng lần nào");
-        // Lối tắt được dùng cho cặp không đổi của đúng tám loại nó nhận (nếu không, `classify` đúng nhưng mất lợi).
+        // Lối tắt được dùng cho cặp không đổi của đúng chín loại nó nhận (nếu không, `classify` đúng nhưng mất lợi).
         let common = [
             "label",
             "button",
@@ -2654,6 +3295,7 @@ mod tests {
             "column",
             "stack",
             "scroll_view",
+            "scroll_row",
             "list",
         ];
         for s in samples() {
@@ -2677,7 +3319,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 15, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 22, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };
@@ -2735,6 +3377,16 @@ mod tests {
             active_item: None,
             text_scroll_y: 0.0,
             area_caret: crate::widgets::text_area::AreaCaret::default(),
+            split_sizes: None,
+            drop_preview: None,
+        }
+    }
+
+    /// `split_pane` đang giữ cỡ tạm.
+    fn on_split(sizes: [f32; 2]) -> WidgetState {
+        WidgetState {
+            split_sizes: Some(sizes.into()),
+            ..st(0.0, false, false, false)
         }
     }
 
@@ -2880,6 +3532,22 @@ mod tests {
                 },
                 PAINT,
             ),
+            ("state.split_sizes", base(), on_split([1.0, 2.0]), LAYOUT),
+            (
+                "state.split_sizes",
+                on_split([1.0, 2.0]),
+                on_split([2.0, 1.0]),
+                LAYOUT,
+            ),
+            (
+                "state.drop_preview",
+                base(),
+                WidgetState {
+                    drop_preview: Some(crate::engine::geometry::Rect::default()),
+                    ..base()
+                },
+                PAINT,
+            ),
         ]
     }
 
@@ -2987,6 +3655,11 @@ mod tests {
         // Tiêu đề nhóm cùng tag `list_entry` với mục nên không nằm trong `samples()`.
         expected.extend(
             kind_fields(list_entry_el(header_entry()).kind())
+                .iter()
+                .copied(),
+        );
+        expected.extend(
+            kind_fields(list_entry_el(cells_entry(|r| r)).kind())
                 .iter()
                 .copied(),
         );

@@ -73,6 +73,8 @@ pub struct FakeHost {
     pending_draw: Option<DisplayList>,
     cursor: CursorIcon,
     ime_area: Option<Rect>,
+    /// Mọi lần gọi `set_ime_allowed`, theo thứ tự.
+    ime_allowed: Vec<bool>,
     redraw_requested: bool,
     exited: bool,
     mode: RedrawMode,
@@ -115,6 +117,7 @@ impl FakeHost {
             pending_draw: None,
             cursor: CursorIcon::Default,
             ime_area: None,
+            ime_allowed: Vec::new(),
             redraw_requested: false,
             exited: false,
             mode: RedrawMode::OnDemand,
@@ -214,6 +217,12 @@ impl FakeHost {
             self.redraw_requested = true;
             None
         }
+    }
+
+    /// Experimental: Mọi lần gọi [`UiHost::set_ime_allowed`], theo thứ tự. Host giả chỉ ghi lại: nó không tự phát sự kiện
+    /// IME nào khi IME bị tắt.
+    pub fn ime_allowed_calls(&self) -> &[bool] {
+        &self.ime_allowed
     }
 
     /// Experimental: Vùng IME đặt gần nhất.
@@ -377,6 +386,10 @@ impl UiHost for FakeHost {
 
     fn set_cursor(&mut self, icon: CursorIcon) {
         self.cursor = icon;
+    }
+
+    fn set_ime_allowed(&mut self, allowed: bool) {
+        self.ime_allowed.push(allowed);
     }
 
     fn set_ime_cursor_area(&mut self, area: Rect) -> Result<(), Error> {
