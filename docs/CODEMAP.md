@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 65 tệp test tích hợp (1332 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 534 `#[test]` trong `src/`, 65 tệp test tích hợp (1332 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -916,12 +916,12 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/testing/audit.rs`: Kiểm tra cỡ chữ trên `DisplayList` (WCAG: chữ giao diện không nhỏ hơn mức tối thiểu).
   - `src/testing/harness.rs` [2 test]: [`Harness`]: chạy một [`UiApp`] trên [`FakeHost`] với thời gian ảo, thuần CPU (không font, không GPU).
   - `src/testing/host.rs`: [`FakeHost`]: môi trường giả cho [`UiHost`], dùng thời gian ảo.
-  - `src/testing/mod.rs` [7 test]: (gốc module, mô tả ở trên)
+  - `src/testing/mod.rs` [8 test]: (gốc module, mô tả ở trên)
   - `src/testing/scripted.rs`: Chạy một [`UiApp`] trên `headless` THẬT của engine với kịch bản input theo thời gian ảo: cùng vòng lặp, `Context`, hẹn giờ và `Proxy` như đường cửa sổ, nhưng không cửa sổ và (với [`UiApp::with_draw`]`(false)`) không GPU. Đo chữ bằng `Context::measure_text` thật nên cần font hệ thống; thiếu font thì chạy trả `Error::Font` (test in `SKIPPED`, trừ khi đặt `MACON_REQUIRE_GPU`).
   - `src/testing/targets.rs` [2 test]: [`audit_targets`]: kiểm vùng bấm tối thiểu (WCAG 2.5.8) của các widget nhận click hoặc focus.
 - API (mục `pub` cấp tệp gốc `src/testing/mod.rs`):
-  - fn: `assert_golden` L192, `dump_display_list` L179
-  - `pub use`: `FakeClipboardWrite` L25, `FakeHost` L25, `FiredTimer` L25, `Harness` L24, `HarnessBuilder` L24, `ScriptedRun` L26, `TargetIssue` L27, `TextSizeIssue` L23, `audit_targets` L27, `audit_text_sizes` L23, `click_events` L26, `run_scripted` L26, `run_scripted_app` L26
+  - fn: `assert_golden` L215, `dump_display_list` L202
+  - `pub use`: `FakeClipboardWrite` L26, `FakeHost` L26, `FiredTimer` L26, `Harness` L25, `HarnessBuilder` L25, `ScriptedRun` L27, `TargetIssue` L28, `TextSizeIssue` L24, `audit_targets` L28, `audit_text_sizes` L24, `click_events` L27, `run_scripted` L27, `run_scripted_app` L27
 - Phương thức (`impl Type`):
   - `TextSizeIssue` (`src/testing/audit.rs:20`): `new` L22
   - `Harness` (`src/testing/harness.rs:48`): `new` L54, `builder` L60, `with_focus_escape` L87, `send` L96, `send_before_redraw` L105, `post` L121, `click` L143, `click_at` L159, `press` L179, `key` L196, `type_text` L209, `ime_preedit` L214, `hover` L222, `scroll_at` L228, `put_clipboard` L236, `set_clipboard_available` L242, `set_clipboard_write` L248, `window_focus` L254, `focused` L259, `click_count` L264, `interactive_ids` L271, `advance` L286, `render` L337, `presented` L351, `exited` L356, `redraw_count` L361, `view_count` L366, `draw_count` L371, `app` L376, `app_mut` L382, `ui_app` L387, `layout` L414, `rect_of` L419, `host` L424
@@ -936,7 +936,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `App for Counting` (`src/testing/scripted.rs:47`): `event`
 - Phụ thuộc: `app`, `components`, `id`, `layouts`, `runtime`, `shortcuts`, `widgets`
 - Được dùng bởi: (không module nào trong crate)
-- Test đơn vị trong module (`#[test]`): 11
+- Test đơn vị trong module (`#[test]`): 12
 - Test tích hợp (`tests/`):
   - `app.rs` (theo import; 32 test)
   - `bench_list_frames.rs` (theo import; 2 test)
