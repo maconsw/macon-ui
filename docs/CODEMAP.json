@@ -7424,7 +7424,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 768,
+          "line": 833,
           "name": "audit_text_contrast",
           "path": "src/styles.rs",
           "vis": "pub"
@@ -7488,7 +7488,7 @@
           "declared": true,
           "doc": "Typed style API, design tokens (màu, typography, spacing, radius).",
           "path": "src/styles.rs",
-          "tests": 63
+          "tests": 65
         }
       ],
       "methods": [
@@ -7575,7 +7575,7 @@
             "tests": 55
           }
         ],
-        "unit": 63
+        "unit": 65
       },
       "used_by": [
         "themes"
@@ -11558,7 +11558,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 529,
+  "src_tests": 531,
   "unmatched_integration_tests": [],
   "widgets": [
     {

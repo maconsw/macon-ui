@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 529 `#[test]` trong `src/`, 64 tệp test tích hợp (1310 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 531 `#[test]` trong `src/`, 64 tệp test tích hợp (1310 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -883,13 +883,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Tệp: `src/styles.rs`
 - API (mục `pub` cấp tệp gốc `src/styles.rs`):
   - struct: `ContrastIssue` L122
-  - fn: `audit_text_contrast` L768, `blend_over` L92, `contrast_ratio` L105, `hex` L24, `relative_luminance` L98
+  - fn: `audit_text_contrast` L833, `blend_over` L92, `contrast_ratio` L105, `hex` L24, `relative_luminance` L98
   - const: `WCAG_AA_NON_TEXT` L21, `WCAG_AA_NORMAL_TEXT` L17
 - Phương thức (`impl Type`):
   - `ContrastIssue` (`src/styles.rs:139`): `new` L141
 - Phụ thuộc: `layout_types`
 - Được dùng bởi: `themes`
-- Test đơn vị trong module (`#[test]`): 63
+- Test đơn vị trong module (`#[test]`): 65
 - Test tích hợp (`tests/`):
   - `checkbox.rs` (theo import; 19 test)
   - `dock.rs` (theo import; 31 test)
