@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 529 `#[test]` trong `src/`, 63 tệp test tích hợp (1307 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 530 `#[test]` trong `src/`, 63 tệp test tích hợp (1307 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -111,7 +111,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:56`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:497`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:327`), `CachedMeasureCaret` (`src/widgets/text_input.rs:504`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
 - `ClickTimers` (`widget_state`, `src/widget_state/canvas.rs:166`, `pub(crate)`)
   - `fn`: `cancel` L168, `arm` L170
-  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1813`), `RetiredTimers` (`src/widget_state/canvas.rs:176`), `NoTimers` (`src/widget_state/canvas.rs:189`)
+  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1815`), `RetiredTimers` (`src/widget_state/canvas.rs:176`), `NoTimers` (`src/widget_state/canvas.rs:189`)
 - `RowHost` (`widgets`, `src/widgets/list.rs:591`, `pub(crate)`)
   - `fn`: `caret_stops` L593, `text_width` L595
   - Cài đặt: `HostRows` (`src/app.rs:583`)
@@ -136,7 +136,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Hiển thị: `pub mod`
 - Trách nhiệm: Cầu nối giữa lớp UI và vòng lặp của engine.
 - Tệp:
-  - `src/app.rs` [7 test]: (gốc module, mô tả ở trên)
+  - `src/app.rs` [8 test]: (gốc module, mô tả ở trên)
   - `src/app/clipboard_model.rs` (test-only) [5 test]: Mô hình tham chiếu ngẫu nhiên của câu trả lời clipboard (uclip-redesign, mục 8 của `changes/U-CLIPBOARD.md`): câu trả lời chỉ được dùng khi tới **ngay sau** sự kiện đã xin; tới sau một sự kiện khác thì bị bỏ, không tới ô, không tới app.
   - `src/app/composition.rs`: Kết thúc phiên soạn của IME khi ô nhập đang soạn bị ngắt giữa chừng (đổi focus, nhấp chuột, ô bị gỡ; ui#66).
   - `src/app/timer_model.rs` (test-only) [2 test]: Mô hình ngẫu nhiên của hẹn giờ nội bộ (Codex u8b-r9 #1): đóng lớp lỗi "huỷ hẹn nội bộ không được xác nhận rồi `Timer` của nó lọt tới app" bằng **một** mô hình tham chiếu, thay vì từng ví dụ.
@@ -161,7 +161,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `App for UiApp` (`src/app.rs:2610`): `event`
 - Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
-- Test đơn vị trong module (`#[test]`): 14
+- Test đơn vị trong module (`#[test]`): 15
 - Test tích hợp (`tests/`):
   - `app.rs` (theo tên; 32 test)
   - `app_headless.rs` (theo tên; 2 test)
@@ -371,22 +371,22 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/dispatch/dock.rs`: Kéo thả tab của `dock` (ui#96), và phím tương ứng khi thanh tab đang focus.
   - `src/dispatch/split.rs`: Kéo vạch của `split_pane` (U-SPLIT) và của `dock` (U-DOCK): lần kéo đang giữ, cỡ tạm của các ô, và lúc nào thì báo cho app.
 - API (mục `pub` cấp tệp gốc `src/dispatch.rs`):
-  - struct: `Env` L1237, `InputIndex` L582, `InputNode` L480, `InputState` L1052, `PendingSizes` L3385, `Routed` L1254, `UiTimers` L1752
-  - enum: `Behavior` L385, `CanvasInput` L1321, `PointerTo` L1336
-  - fn: `apply_focus` L1352, `apply_focus_visible` L1370, `area_frames` L3905, `blinking_text_input` L3733, `canvas_ime` L3500, `commit_hover` L2064, `deliver_input` L3601, `event_started` L1206, `focused_text_input` L3741, `frame_committed` L2329, `host_replaced` L1171, `ime_to_focused` L3205, `is_active_row` L831, `key_handled_by_app` L2978, `key_pressed` L2996, `key_released` L3178, `key_target_in_scope` L3077, `next_transition` L3440, `pointer_button` L1678, `pointer_left` L1669, `pointer_moved` L1653, `report_ime_area` L3552, `scroll` L2514, `settle_active` L2447, `settle_capture` L2299, `settle_focus` L1392, `settle_overlays` L1460, `settle_tabs` L2218, `sync_pointer` L1587, `sync_pointer_position` L1223, `sync_text_values` L3836, `take_canvas_input` L3568, `text_area_of` L3694, `text_frames` L3866, `text_input` L3193, `text_input_event` L3759, `text_input_of` L3671, `transitions_pending` L3532, `window_focus_lost` L2279
+  - struct: `Env` L1239, `InputIndex` L582, `InputNode` L480, `InputState` L1054, `PendingSizes` L3387, `Routed` L1256, `UiTimers` L1754
+  - enum: `Behavior` L385, `CanvasInput` L1323, `PointerTo` L1338
+  - fn: `apply_focus` L1354, `apply_focus_visible` L1372, `area_frames` L3907, `blinking_text_input` L3735, `canvas_ime` L3502, `commit_hover` L2066, `deliver_input` L3603, `event_started` L1208, `focused_text_input` L3743, `frame_committed` L2331, `host_replaced` L1173, `ime_to_focused` L3207, `is_active_row` L833, `key_handled_by_app` L2980, `key_pressed` L2998, `key_released` L3180, `key_target_in_scope` L3079, `next_transition` L3442, `pointer_button` L1680, `pointer_left` L1671, `pointer_moved` L1655, `report_ime_area` L3554, `scroll` L2516, `settle_active` L2449, `settle_capture` L2301, `settle_focus` L1394, `settle_overlays` L1462, `settle_tabs` L2220, `sync_pointer` L1589, `sync_pointer_position` L1225, `sync_text_values` L3838, `take_canvas_input` L3570, `text_area_of` L3696, `text_frames` L3868, `text_input` L3195, `text_input_event` L3761, `text_input_of` L3673, `transitions_pending` L3534, `window_focus_lost` L2281
   - const: `DOUBLE_CLICK` L373
   - mod: `dock` L369, `split` L370
 - Phương thức (`impl Type`):
   - `InputIndex` (`src/dispatch.rs:610`): `build` L613
-  - `InputIndex` (`src/dispatch.rs:836`): `list_rows` L859, `parent_slot` L864, `node` L869, `hit` L935, `interactive_ids` L955, `effective_hit_rect` L967, `splitter_axis` L972
-  - `InputState` (`src/dispatch.rs:1197`): `modifiers_changed` L1199
-  - `UiTimers` (`src/dispatch.rs:1757`): `cancel` L1760, `cancel_click` L1767, `arm_click` L1774, `take_cancelled` L1779, `take_click` L1784, `clear` L1789, `click_len` L1796 (test-only), `cancelled` L1802 (test-only)
-  - `PendingSizes` (`src/dispatch.rs:3390`): `new` L3391
+  - `InputIndex` (`src/dispatch.rs:838`): `list_rows` L861, `parent_slot` L866, `node` L871, `hit` L937, `interactive_ids` L957, `effective_hit_rect` L969, `splitter_axis` L974
+  - `InputState` (`src/dispatch.rs:1199`): `modifiers_changed` L1201
+  - `UiTimers` (`src/dispatch.rs:1759`): `cancel` L1762, `cancel_click` L1769, `arm_click` L1776, `take_cancelled` L1781, `take_click` L1786, `clear` L1791, `click_len` L1798 (test-only), `cancelled` L1804 (test-only)
+  - `PendingSizes` (`src/dispatch.rs:3392`): `new` L3393
   - `SplitState` (`src/dispatch/split.rs:48`): `holds` L50
 - `impl Trait for Type`:
   - `Default for InputIndex` (`src/dispatch.rs:597`): `default`
-  - `Default for InputState` (`src/dispatch.rs:1177`): `default`
-  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:1813`): `cancel`, `arm`
+  - `Default for InputState` (`src/dispatch.rs:1179`): `default`
+  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:1815`): `cancel`, `arm`
 - Phụ thuộc: `callback`, `components`, `dock_model`, `host`, `id`, `keyboard`, `layout_types`, `layouts`, `painter`, `runtime`, `shortcuts`, `text_edit`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `app`
 - Test đơn vị trong module (`#[test]`): 8
@@ -563,7 +563,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Phương thức (`impl Type`):
   - `PendingFocus` (`src/keyboard.rs:160`): `request` L162, `cancel` L167, `take` L172
   - `Keyboard` (`src/keyboard.rs:188`): `pressed` L204, `route_of` L233, `mute` L240, `is_muted` L247, `repeated` L254, `released` L270, `has_text` L286, `take_text` L292, `expire_text` L297, `frame_committed` L307, `window_focus_lost` L324
-  - `FocusIndex` (`src/keyboard.rs:366`): `new` L368, `with_rows` L379, `with_hidden` L391, `is_hidden` L397, `order` L405 (test-only), `contains` L409, `step` L415, `skip_subtree` L436
+  - `FocusIndex` (`src/keyboard.rs:367`): `new` L369, `with_rows` L380, `with_hidden` L392, `is_hidden` L398, `hidden_capacity` L406 (test-only), `order` L411 (test-only), `contains` L415, `step` L421, `skip_subtree` L442
 - Phụ thuộc: `id`
 - Được dùng bởi: `dispatch`, `runtime`
 - Test đơn vị trong module (`#[test]`): 16

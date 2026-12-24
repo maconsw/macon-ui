@@ -2799,6 +2799,41 @@ mod tests {
         assert_eq!(app.last_error(), Some(&layout_error), "cây dự phòng vẽ lỗi");
     }
 
+    /// Một ô nhập có khoá.
+    struct OneField;
+
+    impl Ui for OneField {
+        type Msg = ();
+        fn update(&mut self, _: ()) {}
+        fn view(&self) -> Element<()> {
+            let input = crate::widgets::text_input::TextInput::new(String::new(), |_| ());
+            Element::column(vec![Element::text_input(input).with_key("name")])
+        }
+    }
+
+    fn one_field() -> (UiApp<OneField>, FakeHost) {
+        let mut app = UiApp::new(OneField);
+        let mut host = FakeHost::new();
+        let size = Size::new(200.0, 100.0);
+        app.handle(
+            PlatformEvent::Resized {
+                size,
+                scale_factor: 1.0,
+            },
+            &mut host,
+        );
+        app.handle(PlatformEvent::RedrawRequested, &mut host);
+        (app, host)
+    }
+
+    /// ui#108: không widget nào khuất thì chỉ mục focus không cấp phát gì cho việc đánh dấu khuất.
+    #[test]
+    fn a_frame_without_hidden_widgets_allocates_no_hidden_marks() {
+        let (app, _) = one_field();
+        assert_eq!(app.index.focus.order().len(), 1);
+        assert_eq!(app.index.focus.hidden_capacity(), 0);
+    }
+
     /// `view` có hoặc không có nhãn thứ hai.
     struct Toggle {
         two: bool,
