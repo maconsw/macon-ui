@@ -1,11 +1,55 @@
-//! Cửa sổ hẹp (ui#109), chạy trên chính state của ví dụ `table`: thanh cuộn ngang không đè hàng tiêu đề.
+//! Cửa sổ hẹp (ui#109), chạy trên chính state của hai ví dụ `split` và `table`: chữ trong ô không tràn sang ô bên, thanh cuộn
+//! ngang không đè hàng tiêu đề.
 
 use macon_ui::engine::geometry::Size;
+use macon_ui::layouts::LayoutNode;
 use macon_ui::testing::Harness;
 
 #[allow(dead_code)]
+#[path = "../examples/split.rs"]
+mod split;
+#[allow(dead_code)]
 #[path = "../examples/table.rs"]
 mod table;
+
+fn right(node: &LayoutNode) -> f32 {
+    node.rect.origin.x + node.rect.size.width
+}
+
+#[test]
+fn split_example_cell_text_stays_in_its_column() {
+    for width in [420.0, 280.0, 960.0] {
+        let h = Harness::new(split::demo(), Size::new(width, 300.0));
+        let nodes = h.layout().nodes();
+        let children =
+            |parent: usize| (0..nodes.len()).filter(move |&i| nodes[i].parent == Some(parent));
+        let rows: Vec<_> = (0..nodes.len())
+            .filter(|&i| nodes[i].tag == "row")
+            .collect();
+        assert_eq!(rows.len(), 4, "bốn tệp");
+        for row in rows {
+            let cells: Vec<usize> = children(row).collect();
+            for pair in cells.windows(2) {
+                let label = if nodes[pair[0]].tag == "label" {
+                    pair[0]
+                } else {
+                    children(pair[0]).next().expect("nhãn trong ô")
+                };
+                let label = &nodes[label];
+                let text_end = label.rect.origin.x + label.measured.width;
+                let seen = label
+                    .clip
+                    .map_or(text_end, |c| text_end.min(c.origin.x + c.size.width));
+                let next = nodes[pair[1]].rect.origin.x;
+                assert!(
+                    seen <= next,
+                    "cửa sổ {width}: chữ tới {seen}, ô kế ở {next}"
+                );
+                assert!(right(&nodes[pair[0]]) <= next, "cửa sổ {width}: ô chồng ô");
+            }
+        }
+    }
+}
 
 #[test]
 fn table_example_scrollbar_never_covers_the_header() {

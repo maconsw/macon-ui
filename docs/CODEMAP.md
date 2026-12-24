@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 529 `#[test]` trong `src/`, 64 tệp test tích hợp (1309 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 529 `#[test]` trong `src/`, 64 tệp test tích hợp (1310 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -635,6 +635,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `engine_contract.rs` (theo import; 50 test)
+  - `examples_narrow.rs` (theo import; 2 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `icons.rs` (theo import; 30 test)
   - `image.rs` (theo import; 16 test)
@@ -952,7 +953,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 13 test)
-  - `examples_narrow.rs` (theo import; 1 test)
+  - `examples_narrow.rs` (theo import; 2 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `icons.rs` (theo import; 30 test)
@@ -1135,7 +1136,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/widgets/list.rs:201`): `list` L206
   - `Modal` (`src/widgets/modal.rs:98`): `new` L100, `on_dismiss` L113, `placement` L120, `width` L128, `scrim` L135, `initial_focus` L148
   - `Element` (`src/widgets/modal.rs:154`): `modal` L157
-  - `Element` (`src/widgets/split.rs:172`): `split_pane` L176
+  - `Element` (`src/widgets/split.rs:178`): `split_pane` L182
   - `Element` (`src/widgets/table.rs:137`): `table` L140
   - `TabBar` (`src/widgets/tabs.rs:93`): `close_visible` L100, `strip` L108
   - `Element` (`src/widgets/tabs.rs:121`): `tab_bar` L124
@@ -1378,9 +1379,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `SplitPane` (experimental, U-SPLIT): nhiều cột hay hàng, giữa hai ô kề nhau có một vạch kéo để đổi cỡ.
 - Tệp: `src/widgets/split.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/split.rs`):
-  - `pub use`: `Pane` L107, `SplitAxis` L107, `SplitPane` L107, `SplitSpec` L107, `splitter_key` L107
+  - `pub use`: `Pane` L113, `SplitAxis` L113, `SplitPane` L113, `SplitSpec` L113, `splitter_key` L113
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/split.rs:172`): `split_pane` L176
+  - `Element` (`src/widgets/split.rs:178`): `split_pane` L182
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `split.rs` (theo tên; 17 test)

@@ -5696,6 +5696,11 @@
             "tests": 50
           },
           {
+            "file": "tests/examples_narrow.rs",
+            "match": "import",
+            "tests": 2
+          },
+          {
             "file": "tests/hit_audit_model.rs",
             "match": "import",
             "tests": 2
@@ -8457,7 +8462,7 @@
           {
             "file": "tests/examples_narrow.rs",
             "match": "import",
-            "tests": 1
+            "tests": 2
           },
           {
             "file": "tests/headless_scripted.rs",
@@ -10283,11 +10288,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 172,
+          "line": 178,
           "methods": [
             {
               "class": "production",
-              "line": 176,
+              "line": 182,
               "name": "split_pane",
               "vis": "pub"
             }
@@ -12589,7 +12594,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 107,
+          "line": 113,
           "name": "Pane",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -12597,7 +12602,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 107,
+          "line": 113,
           "name": "SplitAxis",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -12605,7 +12610,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 107,
+          "line": 113,
           "name": "SplitPane",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -12613,7 +12618,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 107,
+          "line": 113,
           "name": "SplitSpec",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -12621,7 +12626,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 107,
+          "line": 113,
           "name": "splitter_key",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -12641,11 +12646,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 172,
+          "line": 178,
           "methods": [
             {
               "class": "production",
-              "line": 176,
+              "line": 182,
               "name": "split_pane",
               "vis": "pub"
             }
