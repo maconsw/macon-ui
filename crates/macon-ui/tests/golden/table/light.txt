@@ -1,0 +1,31 @@
+rect 0.00,0.00 400.00x140.00 fill=#FAFAFAFF r=0.00 border=none
+rect 0.00,0.00 400.00x32.00 fill=#F0F0F0FF r=0.00 border=none
+clip 0.00,0.00 204.00x32.00
+  text 8.00,9.00 "Tên" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 208.00,0.00 1.00x32.00 fill=#767676FF r=0.00 border=none
+clip 212.00,0.00 80.00x32.00
+  text 272.00,9.00 "Cỡ" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 296.00,0.00 1.00x32.00 fill=#767676FF r=0.00 border=none
+clip 300.00,0.00 100.00x32.00
+  text 308.00,9.00 "Ghi chú" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,32.00 196.00x28.00
+  text 8.00,37.00 "kế-hoạch.md" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 256.00,32.00 28.00x28.00
+  text 256.00,37.00 "1200" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 308.00,32.00 84.00x28.00
+  text 308.00,37.00 "một ghi chú " size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 0.00,32.00 400.00x108.00
+  rect 0.00,60.00 400.00x28.00 fill=#BBD6FBFF r=0.00 border=none
+  rect 0.00,60.00 2.00x28.00 fill=#1A56DBFF r=0.00 border=none
+clip 8.00,60.00 196.00x28.00
+  text 8.00,65.00 "ảnh.png" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 270.00,60.00 14.00x28.00
+  text 270.00,65.00 "35" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 308.00,60.00 84.00x28.00
+  text 308.00,65.00 "-" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,88.00 196.00x28.00
+  text 8.00,93.00 "a.txt" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 277.00,88.00 7.00x28.00
+  text 277.00,93.00 "7" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 308.00,88.00 84.00x28.00
+  text 308.00,93.00 "xong" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0

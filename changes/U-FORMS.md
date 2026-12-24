@@ -15,7 +15,7 @@ màu ở `//!` của từng module trong `widgets`.
 | `components::Element` | `switch`, `progress_bar`, `radio_group`, `slider` |
 | `components::ElementKind` | biến thể `Switch` (tag `switch`), `ProgressBar` (tag `progress_bar`), `RadioGroup` (tag `radio_group`), `Radio` (tag `radio`), `Slider` (tag `slider`) |
 
-`ElementKind` không `#[non_exhaustive]`, nên app nào `match` đủ nhánh trên nó phải thêm nhánh, như mọi widget trước.
+`ElementKind` là `#[non_exhaustive]`, nên thêm biến thể không phá `match` của app.
 
 ## Quyết định
 

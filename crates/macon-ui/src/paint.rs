@@ -322,7 +322,23 @@ fn paint_into<'p, Msg>(
                 ElementKind::Modal { scrim, .. } => {
                     // Nội dung là con đầu (ngay sau nút trong thứ tự duyệt trước).
                     let content = nodes.get(i + 1).filter(|c| c.parent == Some(i));
-                    modal::paint(&mut painter, &ctx, *scrim, content)
+                    modal::paint(
+                        &mut painter,
+                        &ctx,
+                        *scrim,
+                        input.theme.radius.large,
+                        content,
+                    )
+                }
+                ElementKind::Popup { .. } => {
+                    let content = nodes.get(i + 1).filter(|c| c.parent == Some(i));
+                    modal::paint(
+                        &mut painter,
+                        &ctx,
+                        false,
+                        input.theme.radius.medium,
+                        content,
+                    )
                 }
                 ElementKind::Canvas { canvas: spec } => {
                     canvas::paint(&mut painter, &ctx, spec, &env, runtime)?;
@@ -502,6 +518,7 @@ fn focus_ring<Msg>(
         | ElementKind::Column
         | ElementKind::Stack
         | ElementKind::Modal { .. }
+        | ElementKind::Popup { .. }
         | ElementKind::ScrollView
         | ElementKind::ScrollRow
         | ElementKind::List

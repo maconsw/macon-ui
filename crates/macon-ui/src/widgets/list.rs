@@ -108,6 +108,7 @@ use crate::layouts::{
 use crate::painter::{NodeCtx, Painter, has_area, scale_alpha, visible};
 use crate::runtime::UiRuntime;
 use crate::themes::Theme;
+use crate::widgets::menu;
 use crate::widgets::tabs::paint_icon;
 use crate::widgets::text_input::{CaretStops, MeasureCaret, grapheme_boundaries, single_line};
 use std::sync::Arc;
@@ -312,6 +313,23 @@ impl<Msg: Clone> From<&ListEntry<Msg>> for EntryFacts<Msg> {
                     on_select: row.on_select.clone(),
                     on_activate: row.on_activate.clone(),
                     group: Group::None,
+                },
+            },
+            ListEntry::Menu(item) => Self {
+                key: item.key.clone(),
+                kind: FactKind::Item {
+                    selected: item.selected,
+                    on_select: item.on_select.clone(),
+                    on_activate: None,
+                    group: Group::None,
+                },
+            },
+            // Luôn vô hiệu, nên không bao giờ là hàng hoạt động hay đích nhấp.
+            ListEntry::Separator(key) => Self {
+                key: key.clone(),
+                kind: FactKind::Header {
+                    collapsed: false,
+                    on_toggle: None,
                 },
             },
             ListEntry::Item { item, grouped } => Self {
@@ -971,6 +989,7 @@ pub(crate) fn measure_rows<Msg>(
             continue;
         };
         if let ElementKind::ListEntry(entry) = element.kind()
+            && !matches!(entry, ListEntry::Menu(_) | ListEntry::Separator(_))
             && let Some(node) = nodes.get(i)
             && node.tag == ENTRY_TAG
             && visible(node)
@@ -1659,10 +1678,7 @@ impl RowGeometry {
         let (body, caption) = styles(theme);
         let top = |height: f32| grid.round(rect.origin.y + (rect.size.height - height) / 2.0);
         let right = grid.down(rect.origin.x + rect.size.width - pad);
-        let bar = Rect::new(
-            rect.origin,
-            Size::new(BAR_DP.min(rect.size.width), rect.size.height),
-        );
+        let bar = bar_rect(rect);
         let icon_rect =
             |x: f32| Rect::new(Point::new(grid.round(x), top(icon)), Size::new(icon, icon));
         let after_icon = |x: f32| grid.up((grid.round(x) + icon).max(x + icon) + gap);
@@ -1678,6 +1694,8 @@ impl RowGeometry {
             bar,
         };
         match entry {
+            // Vẽ theo rect của node (`widgets::menu`), không theo hình học này.
+            ListEntry::Menu(_) | ListEntry::Separator(_) => {}
             ListEntry::Cells(row) => {
                 // Số ô sẽ đẩy vào đã biết trước: cấp phát đúng một lần.
                 let shown = columns.map_or(1, <[_]>::len);
@@ -1797,6 +1815,44 @@ fn clip_to(node_clip: Option<Rect>, region: Rect) -> Rect {
     node_clip.map_or(region, |c| intersect(c, region))
 }
 
+/// Nền của một hàng: màu chọn và vạch trái `bar` (`Some`: hàng đang chọn), rồi lớp hover/pressed. Dùng chung với mục của
+/// menu.
+pub(crate) fn paint_row_surface(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, bar: Option<Rect>) {
+    let theme = painter.theme;
+    let colors = &theme.colors;
+    let rect = ctx.node.rect;
+    let disabled = ctx.style.disabled;
+    if let Some(bar) = bar {
+        let fill = painter.fade(colors.selection, disabled);
+        painter.rect(RectPrimitive::new(rect, fill));
+        let color = painter.fade(colors.primary, disabled);
+        painter.rect(RectPrimitive::new(bar, color));
+    }
+    if !disabled {
+        let alpha = if ctx.pressed {
+            colors.state_layers.pressed
+        } else if ctx.hovered {
+            colors.state_layers.hover
+        } else {
+            0.0
+        };
+        if alpha > 0.0 {
+            painter.rect(RectPrimitive::new(
+                rect,
+                scale_alpha(colors.on_surface, alpha),
+            ));
+        }
+    }
+}
+
+/// Vạch trái của hàng được chọn.
+pub(crate) fn bar_rect(row: Rect) -> Rect {
+    Rect::new(
+        row.origin,
+        Size::new(BAR_DP.min(row.size.width), row.size.height),
+    )
+}
+
 /// Vẽ một hàng của danh sách (node thứ `index` của layout): nền, vạch, icon, chữ, theo hình học `UiApp` đã tính cho
 /// nó lúc chuẩn bị khung (`texts`, [`RowTexts::row`]). Không có (gọi `paint` trực tiếp): tính ở đây với nguồn chỉ đọc
 /// ([`Reading`]).
@@ -1814,6 +1870,8 @@ pub(crate) fn paint_entry<Msg>(
     let colors = &theme.colors;
     let disabled = ctx.style.disabled;
     let selected = match entry {
+        ListEntry::Menu(item) => return menu::paint_item(painter, ctx, item),
+        ListEntry::Separator(_) => return menu::paint_separator(painter, ctx),
         ListEntry::Header(_) => false,
         ListEntry::Item { item, .. } => item.selected,
         ListEntry::Cells(row) => row.selected,
@@ -1838,28 +1896,7 @@ pub(crate) fn paint_entry<Msg>(
         }
     };
     painter.set_clip(node_clip);
-
-    if selected {
-        let fill = painter.fade(colors.selection, disabled);
-        painter.rect(RectPrimitive::new(rect, fill));
-        let bar = painter.fade(colors.primary, disabled);
-        painter.rect(RectPrimitive::new(geometry.bar, bar));
-    }
-    if !disabled {
-        let alpha = if ctx.pressed {
-            colors.state_layers.pressed
-        } else if ctx.hovered {
-            colors.state_layers.hover
-        } else {
-            0.0
-        };
-        if alpha > 0.0 {
-            painter.rect(RectPrimitive::new(
-                rect,
-                scale_alpha(colors.on_surface, alpha),
-            ));
-        }
-    }
+    paint_row_surface(painter, ctx, selected.then_some(geometry.bar));
 
     let (body, caption) = styles(theme);
     let secondary_color = if selected {
@@ -1868,6 +1905,7 @@ pub(crate) fn paint_entry<Msg>(
         colors.text_secondary
     };
     match entry {
+        ListEntry::Menu(_) | ListEntry::Separator(_) => {}
         ListEntry::Cells(row) => {
             let color = painter.fade(colors.on_surface, disabled);
             for (cell, &slot) in row.cells.iter().zip(&geometry.cells) {
@@ -1976,7 +2014,7 @@ fn kept(text: &str, slot: TextSlot) -> Option<&str> {
 
 /// Một đoạn chữ cắt theo `zone` ∩ hàng ∩ clip của tổ tiên (clip hiệu lực; phần giữ đã chọn để vừa nó:
 /// [`TextSlot::avail_within`]); vùng rỗng thì không vẽ.
-fn text_run(
+pub(crate) fn text_run(
     painter: &mut Painter<'_>,
     node_clip: Option<Rect>,
     row: Rect,
@@ -3970,7 +4008,9 @@ mod tests {
                 |x: f32| self.up((self.round(x) + self.icon).max(x + self.icon) + self.gap);
             let right = self.down(row.origin.x + row.size.width - self.pad);
             match entry {
-                ListEntry::Cells(_) => unreachable!("mô hình chỉ sinh hàng danh sách"),
+                ListEntry::Cells(_) | ListEntry::Menu(_) | ListEntry::Separator(_) => {
+                    unreachable!("mô hình chỉ sinh hàng danh sách")
+                }
                 ListEntry::Header(header) => {
                     let x = row.origin.x + self.pad;
                     let left = after_icon(x);
@@ -4135,7 +4175,9 @@ mod tests {
             })
         };
         match entry {
-            ListEntry::Cells(_) => unreachable!("mô hình chỉ sinh hàng danh sách"),
+            ListEntry::Cells(_) | ListEntry::Menu(_) | ListEntry::Separator(_) => {
+                unreachable!("mô hình chỉ sinh hàng danh sách")
+            }
             ListEntry::Header(header) => [None, run(g.main, &header.title), None],
             ListEntry::Item { item, .. } => {
                 let (full, _) = main_text(&item.primary, item.secondary.as_deref());
@@ -4193,7 +4235,9 @@ mod tests {
     ) -> Vec<Part> {
         let bad = |t: Option<&str>| t.is_some_and(|t| !t.is_empty() && faults.is_bad(t));
         match entry {
-            ListEntry::Cells(_) => unreachable!("mô hình chỉ sinh hàng danh sách"),
+            ListEntry::Cells(_) | ListEntry::Menu(_) | ListEntry::Separator(_) => {
+                unreachable!("mô hình chỉ sinh hàng danh sách")
+            }
             ListEntry::Header(header) => [(Part::Title, bad(Some(&header.title)))].to_vec(),
             ListEntry::Item { item, .. } => {
                 let secondary = item.secondary.as_deref().filter(|s| !s.is_empty());

@@ -22,7 +22,8 @@
 //! dòng đầu về đầu chuỗi, ↓ trên dòng cuối về cuối chuỗi. Home/End: đầu/cuối dòng hiển thị; Ctrl+Home/End: đầu/cuối chuỗi;
 //! PageUp/PageDown: dời số dòng của vùng nhìn. Shift giữ điểm neo (chọn xuyên dòng). Phím khác theo
 //! [`command_for_key`]. Esc và Tab không bị giữ (phím Tab chuyển focus; ký tự tab vào ô bằng dán hay từ `value`). Chép, cắt, dán như `TextInput` (mục "Clipboard" của
-//! [`crate::widgets::text_input`]); dán giữ ngắt dòng theo quy tắc nhiều dòng và `max_bytes`. Hoàn tác, nhấp đúp/ba chưa có.
+//! [`crate::widgets::text_input`]); dán giữ ngắt dòng theo quy tắc nhiều dòng và `max_bytes`. Hoàn tác và làm lại như
+//! `TextInput` (mục "Hoàn tác" của cùng module). Nhấp đúp/ba chưa có.
 //!
 //! # Khung đã vẽ: nguồn duy nhất
 //!
@@ -1418,6 +1419,7 @@ pub(crate) fn respond<Msg: Clone>(
             }
         }
         TextEvent::Commit(text) => (Some(EditCommand::Insert(text)), Placement::Plain),
+        TextEvent::Paste(text) => (Some(EditCommand::Paste(text)), Placement::Plain),
         TextEvent::CutAccepted => (
             (!edit.selection().is_empty()).then_some(EditCommand::Delete),
             Placement::Plain,
@@ -1556,7 +1558,7 @@ pub(crate) fn paint<Msg>(
         scale_alpha(on_color, colors.state_layers.pressed)
     };
     let Some(frame) = frame else {
-        let mut style = theme.typography.style_for(ctx.style.text);
+        let mut style = ctx.style.text_style(&theme.typography);
         style.max_width = None;
         let line_h = line_height(&style);
         let value = spec.display_value();

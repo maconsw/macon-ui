@@ -724,7 +724,9 @@ fn build_frame<Msg: Clone>(
     // Modal mở/đóng đổi focus (vào modal, trả về) trước khi `UiCx::focus` đang chờ và phạm vi focus được áp. Chỉ layout
     // lại (`gone` rỗng, cùng cây) thì ngăn xếp không đổi và focus không đổi.
     let modal_focus = dispatch::settle_overlays(&index, runtime, &gone);
-    let wanted = input.keyboard.pending_focus.take();
+    // Thanh tab đang focus mất cùng bảng cuối của nó: focus theo bảng, trừ khi app đã xin chỗ khác.
+    let follow = dispatch::dock::follow_focus(&index, runtime, input);
+    let wanted = input.keyboard.pending_focus.take().or(follow);
     dispatch::settle_focus(&index.focus, runtime, wanted);
     dispatch::settle_capture(&index, runtime);
     // Widget ban đầu của modal (hay đích trả về) nằm trong `ScrollView` phải hiện ra như focus bằng phím. Báo SAU
@@ -1255,9 +1257,32 @@ where
         self.settle(host);
         self.route(event, host);
         self.settle(host);
+        self.interrupt_masked(host);
+        dispatch::dock::follow(&mut env!(self, host));
         self.sync_caret(host);
         self.clipboard.end_event(self.exited);
         self.current_scope()
+    }
+
+    /// Ô đang focus là ô che chữ (theo cây đã dựng gần nhất).
+    fn focus_is_masked(&self) -> bool {
+        self.runtime
+            .focused()
+            .and_then(|id| dispatch::text_input_of(&self.index, id))
+            .is_some_and(|spec| spec.masked)
+    }
+
+    /// Ô đang focus vừa chuyển sang che (khung vừa dựng lại) mà IME đang soạn: IME sắp bị tắt (`sync_caret`), nên phiên bị
+    /// ngắt như khi ô mất focus và chữ dở được chốt vào ô ([`commit_interrupted`](Self::commit_interrupted)). Không đợi
+    /// engine phát `ImeDisabled`: nó chỉ huỷ preedit. Preedit tới sau khi ô đã che thì không bị ngắt.
+    fn interrupt_masked(&mut self, host: &mut dyn UiHost) {
+        if self.composition.is_masked() || !self.focus_is_masked() {
+            return;
+        }
+        if let Some(id) = self.runtime.focused().cloned() {
+            self.runtime.interrupt_composition(&id);
+            self.settle(host);
+        }
     }
 
     /// Cuối mỗi `handle`/`post`: đồng bộ con trỏ nhấp nháy với ô nhập đang focus và focus của cửa sổ
@@ -1265,7 +1290,11 @@ where
     /// nháy; chu kỳ đọc từ theme của khung đã dựng, và hẹn đang chờ theo chu kỳ khác được hẹn lại (Codex u8b-r5 #3). (Preedit của ô mất focus rời ô ngay lúc focus đổi, ở `UiRuntime::set_focus`, và được chốt ở
     /// [`commit_interrupted`](Self::commit_interrupted), không ở đây.)
     /// Pha đổi thì xin một khung.
+    ///
+    /// Cũng là chỗ tắt IME của cửa sổ khi ô đang focus che chữ (`Composition::sync_masked`).
     fn sync_caret(&mut self, host: &mut dyn UiHost) {
+        let masked = self.focus_is_masked();
+        self.composition.sync_masked(masked, host);
         if self.sync_blink(host) {
             host.request_redraw();
         }
@@ -1416,6 +1445,7 @@ where
         let typed = match event {
             TextEvent::Key { .. }
             | TextEvent::Commit(_)
+            | TextEvent::Paste(_)
             | TextEvent::Preedit(_)
             | TextEvent::CutAccepted => true,
             TextEvent::ImeEnded | TextEvent::Press { .. } | TextEvent::Drag { .. } => false,
@@ -1549,7 +1579,7 @@ where
             Ok(read) => *read == written,
             Err(_) => false,
         };
-        if !confirmed || self.answer_gate(&life, String::new()).is_none() {
+        if !confirmed || self.answer_gate(&life).is_none() {
             return;
         }
         let unchanged = self
@@ -1569,25 +1599,26 @@ where
     /// Cổng lúc giao của câu trả lời clipboard cho đời ô `target` (chung cho dán và xác nhận cắt): đời đó phải **còn sống**
     /// (cùng id, cùng thế hệ: ô đã bị gỡ rồi thêm lại, hay bị đặt lại, là ô khác dù cùng id), rồi cổng của văn bản độc lập
     /// (`dispatch::text_input_event` với `focused_only`: ô phải vẫn đang focus, không vô hiệu, có vùng, trong phạm vi modal), và
-    /// cửa sổ phải có focus (Codex uclip-r3). Trả ô và sự kiện của `text` (`TextEvent::Commit`) khi qua. Câu trả lời đúng hạn
+    /// cửa sổ phải có focus (Codex uclip-r3). Trả ô khi qua. Câu trả lời đúng hạn
     /// tới ngay sau sự kiện đã xin, nên không điều kiện nào đổi được giữa chừng; cổng là lớp thứ hai, sau luật hết hạn của
     /// [`ClipboardWait`].
-    fn answer_gate(&self, target: &Life, text: String) -> Option<(WidgetId, TextEvent)> {
+    fn answer_gate(&self, target: &Life) -> Option<WidgetId> {
         if !self.window_focused || self.runtime.generation(&target.id) != Some(target.generation) {
             return None;
         }
         let input = CanvasInput::Keyboard {
-            event: PlatformEvent::TextInput(text),
+            event: PlatformEvent::TextInput(String::new()),
             target: target.id.clone(),
             focused_only: true,
         };
         dispatch::text_input_event(&self.index, &self.runtime, &self.input, &input)
+            .map(|(id, _)| id)
     }
 
     /// `ClipboardText`: câu trả lời của lần xin của sự kiện vừa xử lý ([`ClipboardWait::answered`]); câu muộn (tới sau một
     /// sự kiện khác) hay không ai xin thì bỏ. Lần xin đó không đổi được từ đầu `handle` tới đây: lượt `ClipboardText` không
     /// ghi nhận lần xin nào, kể cả của callback canvas chạy đầu lượt ([`ClipboardWait::begin_event`]). Dán: tới ô đã xin như
-    /// chữ đã chốt, qua [`answer_gate`](Self::answer_gate), rồi `respond` của ô (`TextEvent::Commit`: bộ lọc và giới hạn của
+    /// chữ đã chốt, qua [`answer_gate`](Self::answer_gate), rồi `respond` của ô (`TextEvent::Paste`: bộ lọc và giới hạn của
     /// đường gõ, `on_change`); câu trả lời lỗi hay ô không còn nhận: bỏ. Cắt: [`confirm_cut`](Self::confirm_cut). Tới
     /// `on_platform_event` chỉ khi app đã xin trong sự kiện đó (không tính lần xin trong chính lượt này: engine bỏ nó).
     fn clipboard_answer(
@@ -1607,8 +1638,8 @@ where
             Some(FieldWait::Paste(target)) => {
                 if let Ok(text) = answer {
                     self.settle(host);
-                    if let Some((id, event)) = self.answer_gate(&target, text.clone()) {
-                        self.respond_text(id, event, host);
+                    if let Some(id) = self.answer_gate(&target) {
+                        self.respond_text(id, TextEvent::Paste(text.clone()), host);
                     }
                 }
             }
@@ -1667,6 +1698,9 @@ where
                     self.runtime
                         .canvas_life_mut()
                         .click_step(ClickStep::Expire(*id), &mut NoTimers);
+                } else if self.ui_timers.take_tab_scroll(*id) {
+                    // Tab đang kéo ở đầu một thanh tràn: cuộn một bước; hẹn kế ở `dock::follow`.
+                    dispatch::dock::scroll_tick(&mut env!(self, host));
                 } else {
                     self.forward(&event, None, host);
                 }

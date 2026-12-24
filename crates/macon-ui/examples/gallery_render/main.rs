@@ -13,10 +13,10 @@
 //!   press, focus, the list's active row and scroll offsets itself. Pointer targets come from the laid-out geometry (the
 //!   tab bar's own `TabStrip`), not from constants. After the frame is built, the run checks that the state the scene
 //!   asked for is the state the runtime holds (hovered widget and tab, pressed widget and pointer capture, focus, the
-//!   list's active row, the applied scroll offset) and fails otherwise; the facts it checked go into the manifest as
-//!   `verified_state`. That frame is then drawn by `OffscreenRenderer`, once with [`Theme::light`] and once with
-//!   [`Theme::dark`], at [`LOGICAL`] dp and [`SCALE`]x, so every PNG is 640x360 px. TextInput is not rendered: no scene
-//!   shows the `text_input` widget yet; the manifest lists it under `skipped` (see [`SKIPPED`]).
+//!   list's active row, the applied scroll offset, the selected text) and fails otherwise; the facts it checked go into
+//!   the manifest as `verified_state`. That frame is then drawn by `OffscreenRenderer`, once with [`Theme::light`] and once with
+//!   [`Theme::dark`], at [`LOGICAL`] dp and [`SCALE`]x, so every PNG is 640x360 px. The picture of the `image` scene
+//!   is computed by [`picture`], not read from a file. Widgets left out on purpose are listed in [`SKIPPED`].
 //! - **Fonts.** Text uses only the fonts in `fonts/` (Be Vietnam Pro for text, the synthetic Macon Gallery Symbols as the
 //!   fallback for icon glyphs Be Vietnam Pro lacks), never system fonts, so shaping does not depend on the machine.
 //!   A scene that draws a glyph no bundled font has fails the run.
@@ -49,6 +49,7 @@ use std::time::Instant;
 
 use macon_ui::components::{Element, SurfaceRole, TextRole, Tone};
 use macon_ui::engine::geometry::{Point, Rect, Size};
+use macon_ui::engine::graphics::image::DecodedImage;
 use macon_ui::engine::input::{ButtonState, PointerButton};
 use macon_ui::engine::offscreen::{OffscreenConfig, OffscreenRenderer};
 use macon_ui::engine::platform::PlatformEvent;
@@ -60,6 +61,8 @@ use macon_ui::runtime::{Ui, WidgetState, resolve_ids};
 use macon_ui::testing::Harness;
 use macon_ui::themes::{ColorRole, Theme};
 use macon_ui::widgets::checkbox::{CheckState, Checkbox};
+use macon_ui::widgets::dock::{Dock, DockSpec, DockTab, DockTree, SplitAxis};
+use macon_ui::widgets::image::{Image, ImageFit, ImageSource};
 use macon_ui::widgets::list::{ListItem, ListSection, ListView};
 use macon_ui::widgets::modal::Modal;
 use macon_ui::widgets::progress::ProgressBar;
@@ -67,7 +70,11 @@ use macon_ui::widgets::radio::RadioGroup;
 use macon_ui::widgets::slider::Slider;
 use macon_ui::widgets::split::{Pane, SplitPane};
 use macon_ui::widgets::switch::Switch;
+use macon_ui::widgets::table::{SortOrder, Table, TableColumn, TableRow};
 use macon_ui::widgets::tabs::{StatusBadge, Tab, TabBar};
+use macon_ui::widgets::text_area::TextArea;
+use macon_ui::widgets::text_input::TextInput;
+use macon_ui::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
 
 /// Logical size of every preview (dp).
 const LOGICAL: Size = Size::new(320.0, 180.0);
@@ -95,7 +102,8 @@ type El = Element<()>;
 struct Scene {
     widget: &'static str,
     state: &'static str,
-    build: fn() -> El,
+    /// The tree; the argument is the picture of [`picture`], for scenes that show an image.
+    build: fn(&ImageSource) -> El,
     /// Sends the input that puts the tree into `state` and declares the state it must reach (see [`Stage`]).
     stage: fn(&mut Stage<'_>) -> Result<(), String>,
 }
@@ -104,25 +112,25 @@ const SCENES: &[Scene] = &[
     Scene {
         widget: "button",
         state: "default",
-        build: button,
+        build: |_| button(),
         stage: |_| Ok(()),
     },
     Scene {
         widget: "button",
         state: "focus",
-        build: button,
+        build: |_| button(),
         stage: |s| s.focus("button"),
     },
     Scene {
         widget: "button",
         state: "hover",
-        build: button,
+        build: |_| button(),
         stage: |s| s.hover("button"),
     },
     Scene {
         widget: "button",
         state: "pressed",
-        build: button,
+        build: |_| button(),
         // Pressing a focusable widget also focuses it (`dispatch`), so the image shows the focus ring too.
         stage: |s| {
             s.press("button")?;
@@ -132,61 +140,61 @@ const SCENES: &[Scene] = &[
     Scene {
         widget: "button",
         state: "disabled",
-        build: || button_with(|b| b.disabled(true)),
+        build: |_| button_with(|b| b.disabled(true)),
         stage: |_| Ok(()),
     },
     Scene {
         widget: "button",
         state: "tones",
-        build: button_tones,
+        build: |_| button_tones(),
         stage: |_| Ok(()),
     },
     Scene {
         widget: "checkbox",
         state: "states",
-        build: checkboxes,
+        build: |_| checkboxes(),
         stage: |s| s.focus("Mixed"),
     },
     Scene {
         widget: "switch",
         state: "states",
-        build: switches,
+        build: |_| switches(),
         stage: |s| s.focus("On"),
     },
     Scene {
         widget: "progress",
         state: "values",
-        build: progress_bars,
+        build: |_| progress_bars(),
         stage: |_| Ok(()),
     },
     Scene {
         widget: "radio",
         state: "states",
-        build: radio_groups,
+        build: |_| radio_groups(),
         stage: |s| s.focus("size"),
     },
     Scene {
         widget: "slider",
         state: "states",
-        build: sliders,
+        build: |_| sliders(),
         stage: |s| s.focus("volume"),
     },
     Scene {
         widget: "label",
         state: "roles",
-        build: label_roles,
+        build: |_| label_roles(),
         stage: |_| Ok(()),
     },
     Scene {
         widget: "tabs",
         state: "selected",
-        build: tabs,
+        build: |_| tabs(),
         stage: |_| Ok(()),
     },
     Scene {
         widget: "tabs",
         state: "hover",
-        build: tabs,
+        build: |_| tabs(),
         // The pointer over the first tab, which is not the selected one.
         stage: |s| {
             if tab_bar().selected_index() == Some(0) {
@@ -198,13 +206,13 @@ const SCENES: &[Scene] = &[
     Scene {
         widget: "list",
         state: "selected",
-        build: list,
+        build: |_| list(),
         stage: |s| s.expect_active("list", "build"),
     },
     Scene {
         widget: "list",
         state: "focused",
-        build: list,
+        build: |_| list(),
         stage: |s| {
             s.focus("list")?;
             s.expect_active("list", "build")
@@ -213,13 +221,13 @@ const SCENES: &[Scene] = &[
     Scene {
         widget: "scroll",
         state: "scrolled",
-        build: scroll,
+        build: |_| scroll(),
         stage: |s| s.wheel("scroll", -4.0),
     },
     Scene {
         widget: "scroll",
         state: "dragging",
-        build: scroll,
+        build: |_| scroll(),
         // The thumb is dragged up and back while held, so the image shows it held where it was pressed.
         stage: |s| {
             s.wheel("scroll", -4.0)?;
@@ -229,30 +237,63 @@ const SCENES: &[Scene] = &[
     Scene {
         widget: "split",
         state: "default",
-        build: split,
+        build: |_| split(),
         stage: |_| Ok(()),
     },
     Scene {
         widget: "split",
         state: "dragging",
-        build: split,
+        build: |_| split(),
         stage: |s| s.press("macon.splitter.0"),
     },
     Scene {
         widget: "modal",
         state: "confirm",
-        build: modal,
+        build: |_| modal(),
         // An open modal moves focus to its first focusable widget (Cancel) by itself.
         stage: |s| s.expect_focus("cancel"),
     },
+    Scene {
+        widget: "text_input",
+        state: "states",
+        build: |_| text_inputs(),
+        stage: |s| s.select_all("selected"),
+    },
+    Scene {
+        widget: "text_area",
+        state: "wrapped",
+        build: |_| text_area(),
+        // The focused field shows its caret.
+        stage: |s| s.focus("notes"),
+    },
+    Scene {
+        widget: "table",
+        state: "sorted",
+        build: |_| table(),
+        stage: |_| Ok(()),
+    },
+    Scene {
+        widget: "image",
+        state: "fits",
+        build: image_fits,
+        stage: |_| Ok(()),
+    },
+    Scene {
+        widget: "dock",
+        state: "groups",
+        build: |_| dock(),
+        stage: |_| Ok(()),
+    },
 ];
 
-/// Widgets a gallery page would show but that no scene renders yet: `(widget, reason)`. The `text_input` reason
-/// predates the `TextInput` widget; it is kept as is because it is written into `manifest.json`.
-const SKIPPED: &[(&str, &str)] = &[(
-    "text_input",
-    "macon-ui has no text input widget yet (only the text_edit model)",
-)];
+/// Widgets a gallery page would show but that no scene renders yet: `(widget, reason)`, written into `manifest.json`.
+const SKIPPED: &[(&str, &str)] = &[
+    (
+        "canvas",
+        "the application paints it; it has no look of its own",
+    ),
+    ("virtual_list", "its rows look like those of `list`"),
+];
 
 /// Centres `content` on the theme background, `FRAME_PADDING` from the edges.
 fn frame(content: El) -> El {
@@ -512,13 +553,182 @@ fn modal() -> El {
     ])
 }
 
+/// An empty field with a hint, a filled one, one whose text is selected (by the scene's stage) and a disabled one.
+fn text_inputs() -> El {
+    let field = |key: &'static str, value: &str| {
+        Element::text_input(TextInput::new(value, |_| ()).placeholder("Search files")).with_key(key)
+    };
+    // Four 32 dp fields and three gaps: 146 of the 148 dp inside the frame.
+    frame(
+        Element::column(vec![
+            field("empty", ""),
+            field("filled", "report.pdf"),
+            field("selected", "summary.txt"),
+            field("disabled", "Read only").disabled(true),
+        ])
+        .gap(6.0)
+        .width(Length::Fixed(240.0)),
+    )
+}
+
+/// Three paragraphs, one of them wrapped at spaces.
+fn text_area() -> El {
+    let value = "Release notes\nLong lines wrap at the last space that fits in the field.\nThanks!";
+    frame(
+        Element::column(vec![
+            Element::text_area(TextArea::new(value, |_| ()).rows(4, 4)).with_key("notes"),
+        ])
+        .width(Length::Fixed(240.0)),
+    )
+}
+
+/// Files sorted by size, largest first: a right-aligned sorted column, a selected row and a button in every row.
+fn table() -> El {
+    const FILES: [(&str, &str); 3] = [
+        ("photo.png", "842 KB"),
+        ("report.pdf", "96 KB"),
+        ("notes.md", "12 KB"),
+    ];
+    const SELECTED: usize = 1;
+    let columns = vec![
+        TableColumn::fill("Name", 1.0).sort(None),
+        // Descending: the bundled fonts have its mark (U+25BE) but not the ascending one (U+25B4).
+        TableColumn::fixed("Size", 84.0)
+            .align_end()
+            .sort(Some(SortOrder::Descending)),
+        TableColumn::fixed("Action", 84.0),
+    ];
+    let rows = VirtualList::new(
+        FILES.len(),
+        RowHeight::Fixed(36.0),
+        |i| Key::new(FILES[i].0),
+        |i| {
+            let (name, size) = FILES[i];
+            VirtualRow::Cells(
+                TableRow::new(name, [name, size, ""], ())
+                    .selected(i == SELECTED)
+                    .widget(2, Element::button("Open", ())),
+            )
+        },
+    )
+    .first_selected(Some(SELECTED));
+    let table = Table::new(columns, rows, |_| ()).on_sort(|_| ());
+    // The 32 dp header and three 36 dp rows.
+    frame(Element::table(table).height(Length::Fixed(140.0)))
+}
+
+/// The same picture in four equal frames, one per [`ImageFit`]; the frame's surface shows where the picture does not
+/// reach.
+fn image_fits(picture: &ImageSource) -> El {
+    let fits = [
+        ("Contain", ImageFit::Contain),
+        ("Cover", ImageFit::Cover),
+        ("Fill", ImageFit::Fill),
+        ("None", ImageFit::None),
+    ];
+    let cell = |(name, fit): (&str, ImageFit)| {
+        Element::column(vec![
+            Element::image(Image::new(picture.clone()).fit(fit))
+                .width(Length::Fixed(66.0))
+                .height(Length::Fixed(100.0))
+                .surface(SurfaceRole::SurfaceVariant),
+            Element::label(name).text_role(TextRole::Caption),
+        ])
+        .gap(4.0)
+        .align(Align::Center)
+    };
+    frame(Element::row(fits.into_iter().map(cell).collect()).gap(8.0))
+}
+
+/// Three groups of tabs, one above and two side by side below, with the splitters between them. Two tabs need the full
+/// width: in a narrower group they overflow and the bar cuts the second one.
+fn dock() -> El {
+    let tabs = |panels: &[&str]| DockSpec::Tabs {
+        panels: panels.iter().copied().map(Key::new).collect(),
+        active: 0,
+    };
+    let split = |axis, ratio, first, second| DockSpec::Split {
+        axis,
+        ratio,
+        first: Box::new(first),
+        second: Box::new(second),
+    };
+    let below = split(SplitAxis::Row, 0.4, tabs(&["Files"]), tabs(&["Output"]));
+    let above = tabs(&["main.rs", "lib.rs"]);
+    let tree = DockTree::from_spec(split(SplitAxis::Column, 0.5, above, below))
+        .expect("the fixed layout is valid");
+    let panel = |key: &Key| {
+        let text = match key.as_str() {
+            "Files" => "src",
+            "Output" => "Build finished",
+            _ => "fn main() {}",
+        };
+        Element::column(vec![Element::label(text)])
+            .surface(SurfaceRole::Surface)
+            .padding(Insets::symmetric(8.0, 6.0))
+    };
+    let dock = Dock::new(&tree, |key| DockTab::new(key.as_str()), panel, |_| ());
+    // Smaller than the default minimum, which three groups in this preview could not have.
+    frame(Element::dock(dock.min_group(Size::new(80.0, 60.0))))
+}
+
+/// Pixel size of [`picture`].
+const PICTURE: (u32, u32) = (192, 128);
+/// Pixels of [`picture`] per dp: its natural size is 48x32 dp, smaller than the frames of [`image_fits`].
+const PICTURE_DENSITY: f32 = 4.0;
+
+/// The picture of the `image` scene, computed here so that the repository holds no image file: a sun over two hills.
+/// The round sun shows whether a fit keeps the aspect ratio.
+fn picture() -> Result<DecodedImage, String> {
+    /// Samples per pixel along each axis, for smooth edges.
+    const GRID: u32 = 4;
+    let (width, height) = PICTURE;
+    let at = |pixel: u32, sample: u32| {
+        (pixel as f32 + (sample as f32 + 0.5) / GRID as f32) / height as f32
+    };
+    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        for x in 0..width {
+            let mut sum = [0.0f32; 3];
+            for sample in 0..GRID * GRID {
+                let color = landscape(at(x, sample % GRID), at(y, sample / GRID));
+                for (total, channel) in sum.iter_mut().zip(color) {
+                    *total += channel;
+                }
+            }
+            rgba.extend(sum.map(|total| (total / (GRID * GRID) as f32).round() as u8));
+            rgba.push(255);
+        }
+    }
+    DecodedImage::from_rgba8(width, height, rgba).map_err(|e| format!("picture: {e}"))
+}
+
+/// Colour (0 to 255) of the landscape at `(x, y)`, in picture heights from the top left. Only basic arithmetic, so every
+/// machine computes the same picture.
+fn landscape(x: f32, y: f32) -> [f32; 3] {
+    let inside = |cx: f32, cy: f32, r: f32| {
+        let (dx, dy) = (x - cx, y - cy);
+        dx * dx + dy * dy <= r * r
+    };
+    if inside(0.3, 1.55, 0.85) {
+        [46.0, 125.0, 80.0]
+    } else if inside(1.15, 1.35, 0.75) {
+        [88.0, 166.0, 110.0]
+    } else if inside(0.95, 0.32, 0.18) {
+        [255.0, 200.0, 60.0]
+    } else {
+        // The sky gets lighter towards the horizon.
+        [70.0 + 130.0 * y, 140.0 + 80.0 * y, 220.0 + 25.0 * y]
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Staging interaction state
 // ---------------------------------------------------------------------------------------------
 
 /// The `Ui` of one preview: a fixed tree in a fixed theme. Messages are ignored, so nothing changes the tree.
 struct Preview {
-    build: fn() -> El,
+    build: Box<dyn Fn() -> El>,
     theme: Theme,
 }
 
@@ -569,6 +779,8 @@ enum Expect {
     /// Moving the pointer `.1` dp with the thumb held scrolled the view to `.2` dp. Checked by [`Stage::drag_thumb`]
     /// while staging (the drawn frame is back at the press point), and listed with the facts of the frame.
     Dragged(String, f32, f32),
+    /// The text field has this text selected (`WidgetState::edit`).
+    Selected(String, String),
 }
 
 impl Stage<'_> {
@@ -761,6 +973,19 @@ impl Stage<'_> {
         Err(format!("Tab never reaches {key:?}"))
     }
 
+    /// Focuses the text field `key` and selects all of its text with Ctrl+A; an empty field is an error.
+    fn select_all(&mut self, key: &str) -> Result<(), String> {
+        self.focus(key)?;
+        self.harness.press("Ctrl+A");
+        let edit = self.state(key)?.edit.as_ref();
+        let text = edit.map_or("", |edit| edit.text()).to_owned();
+        if text.is_empty() {
+            return Err(format!("{key:?} has no text to select"));
+        }
+        self.expect.push(Expect::Selected(key.to_owned(), text));
+        Ok(())
+    }
+
     /// Declares that `key` has keyboard focus without sending input (a modal's initial focus, focus by a press).
     fn expect_focus(&mut self, key: &str) -> Result<(), String> {
         self.id(key)?;
@@ -876,6 +1101,16 @@ impl Stage<'_> {
                 Expect::Dragged(key, dy, reached) => {
                     format!("dragged={key}[{dy} dp to {reached} dp]")
                 }
+                Expect::Selected(key, want) => {
+                    let edit = self.state(key)?.edit.as_ref();
+                    let selected = edit.map(|edit| edit.selected_text());
+                    if selected != Some(want.as_str()) {
+                        return Err(format!(
+                            "{key:?} should have {want:?} selected, has {selected:?}"
+                        ));
+                    }
+                    format!("selected_text={key}[{want}]")
+                }
             };
             facts.push(fact);
         }
@@ -930,7 +1165,7 @@ fn themes() -> [(&'static str, Theme); 2] {
 /// Runs the tree of `build` in `theme`, stages it with `drive`, builds one frame and verifies the state of that frame.
 /// Returns the harness (whose presented list is the verified frame) and the verified facts.
 fn staged(
-    build: fn() -> El,
+    build: impl Fn() -> El + 'static,
     theme: Theme,
     drive: impl FnOnce(&mut Stage<'_>) -> Result<(), String>,
 ) -> Result<(Harness<Preview>, String), String> {
@@ -939,7 +1174,10 @@ fn staged(
         .into_iter()
         .map(|w| w.id)
         .collect();
-    let preview = Preview { build, theme };
+    let preview = Preview {
+        build: Box::new(build),
+        theme,
+    };
     let mut harness = Harness::builder(preview, LOGICAL)
         .scale(SCALE)
         .measure(text_system()?)
@@ -959,13 +1197,18 @@ fn staged(
 /// Renders every scene in both themes into `dir`, returning the images in manifest order.
 fn render_all(renderer: &mut OffscreenRenderer, dir: &Path) -> Result<Vec<Rendered>, String> {
     let mut text = text_system()?;
+    let texture = renderer
+        .create_texture_blocking(&picture()?)
+        .map_err(|e| format!("picture: {e}"))?;
+    let source = ImageSource::new(texture, PICTURE.0, PICTURE.1).density(PICTURE_DENSITY);
     let mut out = Vec::new();
     for scene in SCENES {
         for (theme_name, theme) in themes() {
             let name = format!("{}-{}", scene.widget, scene.state);
             let file = format!("{name}-{theme_name}@{SCALE}x.png");
-            let (harness, verified_state) =
-                staged(scene.build, theme, scene.stage).map_err(|e| format!("{file}: {e}"))?;
+            let (build, picture) = (scene.build, source.clone());
+            let (harness, verified_state) = staged(move || build(&picture), theme, scene.stage)
+                .map_err(|e| format!("{file}: {e}"))?;
             let list = harness
                 .presented()
                 .ok_or_else(|| format!("{file}: no frame presented"))?;
@@ -1574,7 +1817,12 @@ mod tests {
         let mut seen = Vec::new();
         for scene in SCENES {
             for (theme_name, theme) in themes() {
-                let (_, verified) = staged(scene.build, theme, scene.stage).unwrap_or_else(|e| {
+                // No renderer, so no texture: a placeholder of the same size lays out the same.
+                let build = || {
+                    let source = ImageSource::placeholder(PICTURE.0, PICTURE.1);
+                    (scene.build)(&source.density(PICTURE_DENSITY))
+                };
+                let (_, verified) = staged(build, theme, scene.stage).unwrap_or_else(|e| {
                     panic!("{}-{} ({theme_name}): {e}", scene.widget, scene.state)
                 });
                 seen.push((scene.widget, scene.state, verified));
@@ -1599,6 +1847,11 @@ mod tests {
             ["focused=list, active_item=list[build]"; 2]
         );
         assert_eq!(verified("modal", "confirm"), ["focused=cancel"; 2]);
+        assert_eq!(
+            verified("text_input", "states"),
+            ["focused=selected, selected_text=selected[summary.txt]"; 2]
+        );
+        assert_eq!(verified("text_area", "wrapped"), ["focused=notes"; 2]);
         let scrolled = verified("scroll", "scrolled");
         assert!(
             scrolled[0].starts_with("scroll_offset=scroll["),
@@ -1617,6 +1870,19 @@ mod tests {
             .unwrap();
         assert_eq!(scrolled[0], "scroll_offset=scroll[80 dp]");
         assert!((0.0..80.0).contains(&reached), "{dragging:?}");
+    }
+
+    #[test]
+    fn the_picture_is_opaque_and_shows_the_sun_and_both_hills() {
+        let picture = picture().unwrap();
+        assert_eq!((picture.width(), picture.height()), PICTURE);
+        let texel = |x: u32, y: u32| {
+            let at = ((y * PICTURE.0 + x) * 4) as usize;
+            &picture.rgba()[at..at + 4]
+        };
+        assert_eq!(texel(121, 41), [255, 200, 60, 255]);
+        assert_eq!(texel(38, 120), [46, 125, 80, 255]);
+        assert_eq!(texel(150, 120), [88, 166, 110, 255]);
     }
 
     #[test]
@@ -1693,6 +1959,19 @@ mod tests {
             },
             "holds the pointer capture the scene did not declare",
         );
+        // A selection lost before the frame is drawn, and a widget without text.
+        let err = staged(text_inputs, light, |s| {
+            s.select_all("selected")?;
+            s.harness.press("End");
+            Ok(())
+        })
+        .map(|(_, v)| v)
+        .expect_err("lost selection");
+        assert!(
+            err.contains("should have \"summary.txt\" selected"),
+            "{err}"
+        );
+        fails(|s| s.select_all("button"), "has no text to select");
         // A key the scene does not have.
         fails(|s| s.hover("nope"), "0 widgets keyed \"nope\"");
     }

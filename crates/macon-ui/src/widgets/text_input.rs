@@ -32,6 +32,29 @@
 //!   xem `examples/form.rs`, chờ kiểm tay).
 //! - Nhấn nút chính đặt con trỏ tại điểm nhấn (Shift: mở rộng vùng chọn), kéo khi còn giữ nút thì chọn.
 //!
+//! # Hoàn tác
+//!
+//! `Ctrl+Z` hoàn tác, `Ctrl+Y` và `Ctrl+Shift+Z` làm lại; mỗi lần đổi chuỗi phát `on_change` như gõ. Luật gộp bước và hai
+//! trần ở [`crate::text_edit`]. Lịch sử thuộc về state của ô (mất khi ô bị gỡ hay đặt lại) và bị **xoá** khi app đặt
+//! `value` khác chuỗi của ô, kể cả khi app sửa hay từ chối chuỗi vừa nhận ở `on_change`; app trả lại đúng chuỗi đó thì lịch
+//! sử còn. IME đang soạn (có preedit) thì các phím này không làm gì. Ô luôn nhận ba hợp phím này, kể cả khi không còn bước
+//! nào; app muốn dùng chúng thì xử lý ở `Ui::on_key`, vốn chạy trước ô.
+//!
+//! # Che chữ (mật khẩu)
+//!
+//! [`TextInput::masked`] vẽ một `•` cho mỗi grapheme. Khung đã vẽ, bảng vị trí con trỏ, hit-test và các lần sửa đều dựng
+//! trên một bản **đã che** của state (`TextEditState::shown`); vị trí nhấn được đưa về chuỗi thật theo số grapheme. Vì vậy
+//! chữ thật không có trong khung, display list hay bản dump của `testing`, và `Debug` của ô cùng state của nó không in nó.
+//! Chữ thật vẫn ở `on_change`, `value` và `WidgetState::edit` (`TextEditState::text`) cho app.
+//!
+//! - Chép và cắt không làm gì (cắt cũng không xoá); dán như thường.
+//! - Ctrl+←/→ và Ctrl+Backspace/Delete coi cả chuỗi là một từ. Nhấp đúp chỉ đặt con trỏ, như ô thường.
+//! - Không có hoàn tác: lịch sử sẽ giữ chữ đã xoá.
+//! - IME: `UiApp` **tắt** IME của cửa sổ khi ô che có focus (`UiHost::set_ime_allowed`), vì cửa sổ ứng viên của hệ điều
+//!   hành hiện chữ thật; rời ô hay hiện chữ thì bật lại. Ô đang soạn mà chuyển sang che
+//!   thì chữ dở được chốt vào ô, như khi mất focus. Host vẫn gửi preedit thì preedit cũng được che theo grapheme.
+//! - Số grapheme vẫn thấy được, và chữ thật nằm trong bộ nhớ như chuỗi thường (không xoá trắng khi bỏ).
+//!
 //! # Clipboard
 //!
 //! `Ctrl+C`/`Ctrl+Insert` chép, `Ctrl+X`/`Shift+Delete` cắt, `Ctrl+V`/`Shift+Insert` dán (đúng các phím bổ trợ đó; Alt
@@ -705,7 +728,7 @@ pub(crate) struct Splice {
 /// ngay trước con trỏ, xoá tới bỏ phần ngay sau con trỏ (độ dài phần bị bỏ là chênh lệch độ dài).
 fn replaced_range(command: &EditCommand, before: &TextEditState, after_len: usize) -> Range<usize> {
     let selection = before.selection();
-    if !selection.is_empty() || matches!(command, EditCommand::Insert(_)) {
+    if !selection.is_empty() || matches!(command, EditCommand::Insert(_) | EditCommand::Paste(_)) {
         return selection;
     }
     let caret = before.caret();
@@ -720,24 +743,24 @@ fn replaced_range(command: &EditCommand, before: &TextEditState, after_len: usiz
 
 /// Lần sửa mà lệnh `command` vừa làm (chuỗi đã chốt `before` → `after`), cho ô một dòng và ô nhiều dòng: chỉ lệnh sửa
 /// chữ (chèn, xoá) có vùng bị thay ([`replaced_range`], kiểm lại bằng [`Splice::replacing`]); lệnh khác hay vùng không
-/// khớp: `None` (nơi ghi bỏ nhấn/kéo tới khung kế, không đoán).
+/// khớp: `None` (nơi ghi bỏ nhấn/kéo tới khung kế, không đoán). Hoàn tác và làm lại: vùng của chính bước đó
+/// (`TextEditState::travel_range`).
 pub(crate) fn edit_splice(
     command: &EditCommand,
     before: &TextEditState,
     after: &TextEditState,
 ) -> Option<Splice> {
-    let edits = matches!(
-        command,
+    let range = match command {
         EditCommand::Insert(_)
-            | EditCommand::Backspace
-            | EditCommand::Delete
-            | EditCommand::DeleteWordBackward
-            | EditCommand::DeleteWordForward
-    );
-    if !edits {
-        return None;
-    }
-    let range = replaced_range(command, before, after.text().len());
+        | EditCommand::Paste(_)
+        | EditCommand::Backspace
+        | EditCommand::Delete
+        | EditCommand::DeleteWordBackward
+        | EditCommand::DeleteWordForward => replaced_range(command, before, after.text().len()),
+        EditCommand::Undo => before.travel_range(true)?,
+        EditCommand::Redo => before.travel_range(false)?,
+        _ => return None,
+    };
     Splice::replacing(before.text(), after.text(), range)
 }
 
@@ -1070,7 +1093,7 @@ pub(crate) fn caret_width(scale: f32) -> f32 {
 
 /// Dữ kiện của chính ô mà [`frame_of`] cần (từ mô tả và phần tử).
 pub(crate) struct FrameSpec<'a> {
-    /// Kiểu chữ (`Element::text_role`).
+    /// Kiểu chữ (`StyleProps::text_style`).
     pub(crate) style: TextStyle,
     /// Chữ gợi ý.
     pub(crate) placeholder: &'a str,
@@ -1112,7 +1135,12 @@ pub(crate) fn frame_of(
     let snap = |v: f32| snap_to_pixel(v, input.scale);
     let line_h = line_height(&style);
     let focused = runtime.focused() == Some(id) && !spec.disabled;
-    let edit = runtime.state(id).and_then(|s| s.edit.as_ref());
+    // Ô che: mọi thứ dưới đây chỉ thấy bản đã che (`TextEditState::shown`).
+    let edit = runtime
+        .state(id)
+        .and_then(|s| s.edit.as_ref())
+        .map(TextEditState::shown);
+    let edit = edit.as_deref();
     let (text, preedit_range) = edit.map_or_else(|| (String::new(), None), TextEditState::display);
     let is_placeholder = text.is_empty();
     let preedit = match (&preedit_range, edit) {
@@ -1234,6 +1262,8 @@ pub(crate) enum TextEvent {
     },
     /// `TextInput`: gõ phím hoặc IME chốt chữ.
     Commit(String),
+    /// Chữ dán từ clipboard: như [`TextEvent::Commit`], nhưng là một bước hoàn tác riêng.
+    Paste(String),
     /// `ImePreedit`.
     Preedit(Preedit),
     /// `ImeDisabled`: IME kết thúc, huỷ preedit.
@@ -1256,7 +1286,7 @@ pub(crate) enum ClipboardRequest {
     /// Ghi chuỗi (vùng chọn) vào clipboard, rồi xoá vùng chọn **chỉ khi** đọc lại thấy đúng chuỗi đó
     /// ([`TextEvent::CutAccepted`]).
     Cut(String),
-    /// Xin đọc clipboard cho ô này; câu trả lời tới ô như chữ đã chốt ([`TextEvent::Commit`]).
+    /// Xin đọc clipboard cho ô này; câu trả lời tới ô như chữ đã chốt ([`TextEvent::Paste`]).
     Paste,
 }
 
@@ -1272,12 +1302,12 @@ impl std::fmt::Debug for ClipboardRequest {
 
 /// Yêu cầu clipboard của phím `key` trên ô đang ở trạng thái `edit`, theo quy tắc chung của `TextInput` và `TextArea`:
 /// đang có preedit thì không gì (dán là chèn, mà chèn huỷ preedit; chép, cắt bị bỏ cùng quy tắc); chép, cắt khi vùng chọn
-/// rỗng thì không gì. Chỉ cấp phát khi có việc (chuỗi của vùng chọn).
+/// rỗng, hay ô che chữ, thì không gì. Chỉ cấp phát khi có việc (chuỗi của vùng chọn).
 pub(crate) fn clipboard_request(
     edit: &TextEditState,
     key: ClipboardKey,
 ) -> Option<ClipboardRequest> {
-    if edit.preedit().is_some() {
+    if edit.preedit().is_some() || (edit.is_masked() && key != ClipboardKey::Paste) {
         return None;
     }
     let selected = edit.selected_text();
@@ -1357,6 +1387,11 @@ pub(crate) fn respond<Msg: Clone>(
     let Some(mut edit) = runtime.state(id).and_then(|s| s.edit.clone()) else {
         return Response::nothing();
     };
+    // Khung và `Splice` ở toạ độ của chữ đã vẽ (ô che: chuỗi che); lệnh ở toạ độ của chuỗi thật.
+    let hit = |frames: &TextFrames, edit: &TextEditState, at: Point| {
+        let byte = frames.hit(id, edit.shown().text(), at)?;
+        Some(edit.real_byte(byte))
+    };
     let command = match event {
         TextEvent::Key {
             key,
@@ -1385,11 +1420,12 @@ pub(crate) fn respond<Msg: Clone>(
             }
         },
         TextEvent::Commit(text) => Some(EditCommand::Insert(text)),
+        TextEvent::Paste(text) => Some(EditCommand::Paste(text)),
         TextEvent::CutAccepted => (!edit.selection().is_empty()).then_some(EditCommand::Delete),
         TextEvent::Preedit(preedit) => Some(EditCommand::SetPreedit(preedit)),
         TextEvent::ImeEnded => Some(EditCommand::ClearPreedit),
         TextEvent::Press { at, extend } => {
-            let hit = frames.hit(id, edit.text(), at);
+            let hit = hit(frames, &edit, at);
             *drag = hit.map(|_| id.clone());
             hit.map(|byte| EditCommand::SetCaret {
                 byte,
@@ -1397,9 +1433,9 @@ pub(crate) fn respond<Msg: Clone>(
             })
         }
         TextEvent::Drag { at } => match drag {
-            Some(armed) if armed == id => frames
-                .hit(id, edit.text(), at)
-                .map(|byte| EditCommand::SetCaret { byte, select: true }),
+            Some(armed) if armed == id => {
+                hit(frames, &edit, at).map(|byte| EditCommand::SetCaret { byte, select: true })
+            }
             _ => None,
         },
     };
@@ -1413,7 +1449,7 @@ pub(crate) fn respond<Msg: Clone>(
         && let Some(before) = runtime.state(id).and_then(|s| s.edit.as_ref())
     {
         // Chỉ lệnh sửa chữ đổi được chuỗi đã chốt; vùng bị thay lấy từ lệnh và được kiểm lại trên hai chuỗi.
-        frames.record(id, edit_splice(&applied, before, &edit));
+        frames.record(id, edit_splice(&applied, &before.shown(), &edit.shown()));
     }
     let repaint = runtime.set_edit(id, Some(edit));
     Response {
@@ -1607,7 +1643,7 @@ pub(crate) fn paint<Msg>(
         scale_alpha(on_color, colors.state_layers.pressed)
     };
     let Some(frame) = frame else {
-        let style = theme.typography.style_for(ctx.style.text);
+        let style = ctx.style.text_style(&theme.typography);
         let value = spec.display_value();
         let (shown, color) = if value.is_empty() {
             (spec.placeholder.as_str(), placeholder_color)

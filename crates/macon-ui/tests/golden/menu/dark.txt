@@ -1,0 +1,19 @@
+rect 0.00,0.00 400.00x300.00 fill=#121212FF r=0.00 border=none
+rect 8.00,8.00 52.00x32.00 fill=#2A2A2AFF r=4.00 border=1.00/#7A7A7AFF
+text 20.00,15.00 "File" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 8.00,44.00 60.00x101.00 fill=#1E1E1EFF r=8.00 border=1.00/#7A7A7AFF
+clip 8.00,44.00 60.00x101.00
+  rect 12.00,48.00 52.00x28.00 fill=#E8E8E808 r=0.00 border=none
+clip 12.00,48.00 52.00x28.00
+  text 24.00,53.00 "Mở" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+clip 8.00,44.00 60.00x101.00
+  rect 12.00,76.00 52.00x28.00 fill=#264F78FF r=0.00 border=none
+  rect 12.00,76.00 2.00x28.00 fill=#8AB4F8FF r=0.00 border=none
+clip 12.00,76.00 52.00x28.00
+  text 24.00,81.00 "Lưới" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+clip 8.00,44.00 60.00x101.00
+  rect 12.00,108.00 52.00x1.00 fill=#444444FF r=0.00 border=none
+clip 12.00,113.00 52.00x28.00
+  text 24.00,118.00 "Dán" size=14.00 family=SansSerif max_w=- color=#E8E8E861 spans=0
+clip 8.00,44.00 60.00x101.00
+  rect 12.00,76.00 52.00x28.00 fill=#00000000 r=0.00 border=2.00/#8AB4F8FF
