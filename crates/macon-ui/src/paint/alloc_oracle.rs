@@ -120,7 +120,11 @@ fn legacy_paint_into<Msg>(
                 ElementKind::Image(spec) => image::paint(painter, &ctx, spec),
                 ElementKind::Modal { scrim, .. } => {
                     let content = nodes.get(i + 1).filter(|c| c.parent == Some(i));
-                    modal::paint(painter, &ctx, *scrim, content)
+                    modal::paint(painter, &ctx, *scrim, input.theme.radius.large, content)
+                }
+                ElementKind::Popup { .. } => {
+                    let content = nodes.get(i + 1).filter(|c| c.parent == Some(i));
+                    modal::paint(painter, &ctx, false, input.theme.radius.medium, content)
                 }
                 ElementKind::Canvas { canvas: spec } => {
                     canvas::paint(painter, &ctx, spec, &env, runtime)?;

@@ -74,8 +74,9 @@ SHA-256 nào dùng được mà không thêm phụ thuộc).
 - Kích thước logic 320×180 dp, tỉ lệ 2 → mọi ảnh 640×360 px. Chủ đề `Theme::light()` và `Theme::dark()`; nền khung là
   `colors.background` của chủ đề.
 - Cảnh (widget-trạng thái): `button` default/focus/hover/pressed/disabled/tones, `label` roles, `tabs` selected/hover,
-  `list` selected/focused, `scroll` scrolled/dragging, `modal` confirm; 14 cảnh × 2 chủ đề = 28 ảnh.
-- TextInput **bỏ qua**: `main` chưa có widget nhập chữ (chỉ có mô hình `text_edit`); manifest ghi ở `skipped`.
+  `list` selected/focused, `scroll` scrolled/dragging, `modal` confirm (14 cảnh đầu); thêm sau: `checkbox` states,
+  `split` default/dragging, và năm cảnh ở mục "Cảnh ô chữ, bảng, ảnh và dock". Tổng 22 cảnh × 2 chủ đề = 44 ảnh.
+- `skipped` của manifest: mục `text_input` cũ (lúc chưa có widget nhập chữ) đã bỏ vì ô nhập có cảnh; nay ghi `canvas` và `virtual_list`.
 
 ## Tất định và phông
 
@@ -155,6 +156,33 @@ commit `916608a` (cây sạch, `--ui-rev 916608a1e716d48ea877d9fcc921ec96afb4ab4
   24 PNG còn lại giống byte bộ trước (so sha256 từng tệp), nên `sha256` của chúng trong manifest không đổi.
 - Manifest đổi `ui_rev`, `sha256` của 4 ảnh trên, và `verified_state` của `scroll-dragging` (bộ trước ở `ce7af22`, chưa có
   phần `dragged=...` của r2; xem mục trên).
+
+### Cảnh ô chữ, bảng, ảnh và dock
+
+Năm cảnh mới, xếp sau các cảnh cũ:
+
+- `text_input-states`: ô rỗng có gợi ý, ô có chữ, ô đang focus với toàn bộ chữ được chọn, ô vô hiệu. Vùng chọn do Tab rồi
+  `Ctrl+A` thật tạo ra; chương trình đọc lại `WidgetState::edit` và lỗi nếu chữ được chọn khác (`selected_text=...`).
+- `text_area-wrapped`: ba đoạn, đoạn giữa xuống dòng mềm ở khoảng trắng; ô đang focus nên thấy con trỏ.
+- `table-sorted`: tiêu đề, cột `Size` căn phải và đang sắp giảm dần, một hàng đang chọn, một nút trong mỗi hàng. Sắp **giảm**
+  vì phông đi kèm có `▾` (U+25BE) mà không có `▴` (U+25B4).
+- `image-fits`: cùng một ảnh với `Contain`, `Cover`, `Fill`, `None`. Ảnh 192×128 px tính bằng mã trong ví dụ (`picture`), không
+  thêm tệp ảnh; texture tạo bằng `OffscreenRenderer::create_texture_blocking`. Test của ví dụ không có bộ vẽ nên dùng
+  `ImageSource::placeholder` cùng cỡ: chỉ lần chạy có bộ vẽ mới kiểm texture.
+- `dock-groups`: ba nhóm tab, một vạch dọc và một vạch ngang.
+
+Hàm dựng của mỗi cảnh nay nhận `&ImageSource` (chỉ `image-fits` dùng).
+
+Mã sinh ảnh ở commit `73167e8`, home1, adapter `llvmpipe (LLVM 20.1.2, 256 bits)` (các lượt ghi ở trên dùng LLVM 15.0.7):
+
+- `--check`: 44/44 ảnh giống byte và cùng `verified_state`; tổng 555 712 byte PNG.
+- **34/34 ảnh của các cảnh cũ giống byte** (so sha256 và `verified_state`) với bộ vẽ cùng ngày, cùng adapter từ `8e580d9`, tức
+  trước thay đổi này.
+- Đã mở xem cả 10 ảnh mới: đủ widget, không chữ nào bị cắt. Bản thử đầu của `dock-groups` đặt nhóm hai tab ở cột phải nên
+  tab thứ hai bị cắt; nay nhóm đó chiếm cả hàng trên.
+- Giới hạn: `table-sorted`, `image-fits` và `dock-groups` không có sự kiện nào để kiểm nên `verified_state` của chúng là `idle`, và
+  `text_area-wrapped` chỉ kiểm focus. Mất hàng đang chọn, dấu sắp hay xuống dòng thì phải xem ảnh mới biết.
+- `Canvas` và `VirtualList` không có cảnh riêng; `SKIPPED` ghi lý do.
 
 ## Phát hiện (chưa sửa, ngoài phạm vi WP)
 
