@@ -256,6 +256,56 @@ fn an_empty_menu_does_not_panic() {
     assert_eq!(h.app().msgs, [Msg::Close]);
 }
 
+/// Gõ từng chữ rồi Enter; các mục đã chọn.
+fn typed(h: &mut Harness<Demo>, keys: &[&str]) -> Vec<Msg> {
+    h.app_mut().msgs.clear();
+    for key in keys {
+        h.press(key);
+    }
+    h.key(NamedKey::Enter);
+    h.app().msgs.clone()
+}
+
+#[test]
+fn typing_a_letter_goes_to_the_next_enabled_item_that_starts_with_it() {
+    let lines = [
+        On("Cắt"),
+        On("Dán"),
+        Off("Lùi"),
+        Rule,
+        On("Lưu"),
+        On("lưu thành"),
+        On("Đóng"),
+    ];
+    let mut h = start(&lines);
+    assert_eq!(typed(&mut h, &["l"]), [Msg::Pick(4)], "bỏ qua mục vô hiệu");
+    assert_eq!(
+        typed(&mut h, &["l"]),
+        [Msg::Pick(5)],
+        "không phân biệt hoa thường"
+    );
+    assert_eq!(typed(&mut h, &["l"]), [Msg::Pick(4)], "quay vòng");
+    assert_eq!(typed(&mut h, &["Shift+L"]), [Msg::Pick(5)]);
+    assert_eq!(typed(&mut h, &["d"]), [Msg::Pick(1)], "Đ không phải D");
+    assert_eq!(typed(&mut h, &["d"]), [Msg::Pick(1)], "chỉ một mục khớp");
+    assert_eq!(typed(&mut h, &["x"]), [Msg::Pick(1)], "không mục nào khớp");
+    assert_eq!(
+        typed(&mut h, &["Ctrl+C"]),
+        [Msg::Pick(1)],
+        "phím tắt không phải chữ"
+    );
+}
+
+#[test]
+fn typing_scrolls_a_long_menu_to_the_match() {
+    let mut lines = long(40, None);
+    lines[35] = On("Xoá");
+    let mut h = start(&lines);
+    assert_eq!(typed(&mut h, &["x"]), [Msg::Pick(35)]);
+    let r = rect_of(&h, &row("35"));
+    assert!(r.origin.y >= 0.0 && r.origin.y + r.size.height <= VIEWPORT.height);
+}
+
 // ---- Chuột ----
 
 #[test]
@@ -404,12 +454,35 @@ fn choosing_an_option_with_the_keyboard_starts_at_the_current_one() {
 }
 
 #[test]
+fn the_down_arrow_opens_the_select_and_does_not_move_in_the_list() {
+    let mut h = picker(Some(1), false);
+    h.press("Tab");
+    h.press("Ctrl+ArrowDown");
+    assert!(!h.app().open);
+    h.key(NamedKey::ArrowDown);
+    assert!(h.app().open);
+    h.key(NamedKey::Enter);
+    assert_eq!(h.app().value, Some(1), "vẫn ở giá trị hiện tại");
+}
+
+#[test]
+fn the_down_arrow_does_not_press_an_ordinary_button() {
+    let mut demo = Demo::new(&MIXED);
+    demo.open = false;
+    let mut h = Harness::new(demo, VIEWPORT);
+    h.press("Tab");
+    h.key(NamedKey::ArrowDown);
+    assert!(h.app().msgs.is_empty());
+}
+
+#[test]
 fn a_disabled_select_does_not_open() {
     let mut h = picker(Some(0), true);
     let at = centre(rect_of(&h, &button()));
     h.click_at(at);
     h.press("Tab");
     h.key(NamedKey::Enter);
+    h.key(NamedKey::ArrowDown);
     assert!(!h.app().open);
 }
 

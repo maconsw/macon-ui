@@ -18,7 +18,20 @@ và lựa chọn đã bỏ ở `changes/U-POPUP.md`; hợp đồng cho app ở `
   mục của app, và popup neo theo khoá của app không bám nhầm vào ruột menu.
 - Đường ngăn không vẽ mờ dù hàng của nó mang cờ vô hiệu: nó là trang trí.
 
+## Gõ chữ và ↓ (bổ sung)
+
+- Gõ một chữ khi menu mở: mục hoạt động sang mục chọn được **kế tiếp** có nhãn bắt đầu bằng chữ đó, quay vòng, không phân biệt hoa
+  thường (mẫu menu của WAI-ARIA). Bỏ qua mục vô hiệu và đường ngăn như ↑/↓. Kèm Ctrl/Alt/Logo thì không phải chữ gõ. Giữ phím không
+  nhảy tiếp.
+- `EntryFacts` chỉ giữ **chữ đầu đã đưa về chữ thường** của mục menu, không giữ nhãn: chỉ mục input dựng lại mỗi khung. Hàng của
+  `ListView`, `VirtualList` và `Table` không có chữ đầu, nên hành vi của chúng không đổi.
+- ↓ trên nút của `Select` phát `on_open` như Enter. Là cờ riêng trong crate do `Select::button` đặt trên `Element`; nút thường không có.
+  Lần nhấn ↓ mở danh sách không dời mục trong đó.
+
 ## Giới hạn đã biết
+
+- Gõ liền nhiều chữ không ghép thành từ: mỗi chữ là một lần nhảy. Không bỏ dấu tiếng Việt: `d` không tới "Đóng", và nhãn hay phím ở
+  dạng tổ hợp rời (NFD) chỉ so ký tự gốc.
 
 - Rê chuột không dời mục hoạt động: hàng dưới con trỏ có lớp hover, vòng focus ở lại mục của bàn phím (như `ListView`).
 - Dấu ▾ của nút `Select` là ký tự nên tuỳ phông của máy, và nằm ngay sau nhãn chứ không ở mép phải nút.
@@ -31,7 +44,7 @@ và lựa chọn đã bỏ ở `changes/U-POPUP.md`; hợp đồng cho app ở `
 ## Kiểm
 
 - `tests/popup.rs`: chỗ đặt, lật, kẹp, neo mất, cuộn, đổi cỡ, scale lẻ, đóng, focus, trong modal, lồng nhau, vẽ.
-- `tests/menu.rs`: cỡ, phím, chuột, menu dài, `Select`, golden `tests/golden/menu/` (sáng, tối), audit tương phản, cỡ chữ, vùng bấm.
+- `tests/menu.rs`: cỡ, phím, gõ chữ, ↓ trên nút `Select`, chuột, menu dài, `Select`, golden `tests/golden/menu/` (sáng, tối), audit tương phản, cỡ chữ, vùng bấm.
 - Hàng `kind.popup.*` và `list.menu.*` trong bảng của `invalidation`.
 - Ví dụ `examples/menu.rs`.
 

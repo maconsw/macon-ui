@@ -32,7 +32,7 @@
 //!       quay vòng, bỏ qua widget vô hiệu. Phạm vi là cả cây, hoặc cây con của modal trên cùng (hook
 //!       [`focus_scope_root`]: nút `modal` đứng sau cùng theo thứ tự duyệt trước, xem `crate::widgets::modal`). Dừng
 //!       (đích: điều hướng).
-//!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt. Ô đánh dấu
+//!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt (nút của `Select`: cả ↓). Ô đánh dấu
 //!       (`Checkbox`) chỉ dùng Space (bước 3), nên Enter đi tiếp và không tới ai.
 //!    6. Esc không ai dùng (widget đang focus không giữ Esc, `Ui::on_key` không nhận) khi có modal: phát `on_dismiss` của
 //!       modal trên cùng (nuốt kể cả khi modal không có `on_dismiss` hoặc bị vô hiệu, khi đó không phát gì, như nhấp
@@ -288,7 +288,8 @@
 //!   (bước 1.5, hoặc 1.3 nếu app đặt `KeyCapture`), qua **một** hàm [`list_navigate`] cho cả lần nhấn và lần lặp. Lần lặp
 //!   của ↑/↓/Home/End dời tiếp (đích `KeyDest::Widget(danh sách)`, còn trong phạm vi focus, không vô hiệu, không vùng rỗng:
 //!   cùng điều kiện với `ScrollView`); Enter, Space, ←, → không lặp (không kích hoạt hay thu/mở lại). Phím khác (PageUp/Down,
-//!   Ctrl+…, chữ) và `TextInput`/`Ime*` bị nuốt như ở nút (`forwards_unhandled` là `false`).
+//!   Ctrl+…, chữ) và `TextInput`/`Ime*` bị nuốt như ở nút (`forwards_unhandled` là `false`); riêng ở `Menu`, lần nhấn một chữ dời
+//!   mục hoạt động tới mục kế tiếp bắt đầu bằng chữ đó ([`list_jump`]), lần lặp thì không.
 //! - **Cuộn**: dời mục hoạt động báo `ScrollIntent::KeyboardFocus(danh sách)` (cùng nguồn với Tab), nên bộ phân xử U7 quyết
 //!   định và `widgets::scroll::apply_request` đưa hàng hoạt động ([`crate::widgets::list`]`::active_row`) vào khung ở khung kế.
 //! - **Chốt khung** ([`settle_active`], ngay sau khi dựng chỉ mục): giá trị `WidgetState::active_item` luôn trỏ vào một hàng
@@ -536,6 +537,8 @@ pub(crate) struct InputNode<Msg> {
     split: Option<Arc<SplitFrame>>,
     /// Phép chia đã áp của một vạch trong `dock` (từ layout của cùng khung); `None` với widget khác.
     dock: Option<DockFrame>,
+    /// ↓ kích hoạt nút như Enter (nút của `Select`).
+    down_activates: bool,
     /// Đăng ký menu ngữ cảnh ([`context_menu`]).
     on_context_menu: Option<Callback<Point, Msg>>,
 }
@@ -790,6 +793,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 scroll,
                 split: divided,
                 dock,
+                down_activates: element.down_activates(),
                 on_context_menu: element.context_menu().cloned(),
             });
         }
@@ -2433,6 +2437,30 @@ fn list_navigate<Msg: Clone>(
     step.messages
 }
 
+/// Gõ `letter` khi danh sách `node` đang focus: mục hoạt động sang mục kế tiếp có nhãn bắt đầu bằng nó
+/// ([`list::next_with_initial`]) và được cuộn vào khung như ở [`list_navigate`]. Chỉ mục của `Menu` có chữ đầu, nên ở danh sách
+/// khác không có gì xảy ra.
+fn list_jump<Msg: Clone>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, letter: char) {
+    let index = env.index;
+    let Some(at) = index.position(&node.id) else {
+        return;
+    };
+    let rows = index.rows(at);
+    let stored = env
+        .runtime
+        .state(&node.id)
+        .and_then(|state| state.active_item.as_ref());
+    let Some(next) = list::resolve_active(&rows, stored)
+        .and_then(|active| list::next_with_initial(&rows, active, letter))
+    else {
+        return;
+    };
+    set_active_row(env.runtime, &node.id, Some((next, rows[next].key.clone())));
+    env.runtime
+        .scroll_intent(ScrollIntent::KeyboardFocus(node.id.clone()));
+    env.host.request_redraw();
+}
+
 /// Việc hỏi các hàng của một danh sách.
 #[derive(Debug, Clone, Copy)]
 enum ListStep {
@@ -2928,7 +2956,12 @@ fn is_plain(modifiers: Modifiers) -> bool {
 fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifiers) -> bool {
     match &node.behavior {
         Behavior::Button { .. } => {
-            matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) && is_plain(modifiers)
+            is_plain(modifiers)
+                && match key {
+                    Key::Named(NamedKey::Enter | NamedKey::Space) => true,
+                    Key::Named(NamedKey::ArrowDown) => node.down_activates,
+                    _ => false,
+                }
         }
         Behavior::Checkbox { .. } => {
             matches!(key, Key::Named(NamedKey::Space)) && is_plain(modifiers)
@@ -2995,6 +3028,12 @@ fn key_action<Msg: Clone>(
     key: &Key,
     modifiers: Modifiers,
 ) -> Option<Vec<Msg>> {
+    if matches!(node.behavior, Behavior::List(None))
+        && let Some(letter) = list::typed_letter(key, &modifiers)
+    {
+        list_jump(env, node, letter);
+        return Some(Vec::new());
+    }
     if !handles_key(node, key, modifiers) {
         return None;
     }
@@ -4038,6 +4077,7 @@ mod tests {
             scroll: None,
             split: None,
             dock: None,
+            down_activates: false,
             on_context_menu: None,
         }
     }

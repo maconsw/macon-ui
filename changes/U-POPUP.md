@@ -87,4 +87,5 @@ stack [ form (có nút "file"), menu neo vào "file" khi app đang mở nó ]
 
 ## Phần còn lại của #121
 
-Chuột phải cho phần tử thường đã có: `changes/U-CONTEXT-MENU.md`. Còn lại: tooltip, menu con; gõ chữ để nhảy tới mục; ↓ trên nút Select để mở; phím tắt hiện ở mép phải mục.
+Chuột phải cho phần tử thường đã có: `changes/U-CONTEXT-MENU.md`. Gõ chữ để nhảy tới mục và ↓ trên nút Select: `changes/U-MENU.md`.
+Còn lại: tooltip, menu con, phím tắt hiện ở mép phải mục.

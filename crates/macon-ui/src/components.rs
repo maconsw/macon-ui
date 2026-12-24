@@ -409,6 +409,8 @@ pub struct Element<Msg> {
     interaction: InteractionProps,
     /// Ngoài `InteractionProps` vì kiểu đó không generic theo `Msg` (và là `Copy`).
     on_context_menu: Option<Callback<Point, Msg>>,
+    /// Nút: ↓ kích hoạt như Enter (`Select::button`).
+    down_activates: bool,
 }
 
 impl<Msg> Element<Msg> {
@@ -423,6 +425,7 @@ impl<Msg> Element<Msg> {
             padding_set: false,
             interaction: InteractionProps::default(),
             on_context_menu: None,
+            down_activates: false,
         }
     }
 
@@ -694,6 +697,17 @@ impl<Msg> Element<Msg> {
         self.on_context_menu.as_ref()
     }
 
+    /// Nút: ↓ (không kèm Ctrl/Alt/Logo) cũng kích hoạt nó.
+    pub(crate) fn activate_on_down(mut self) -> Self {
+        self.down_activates = true;
+        self
+    }
+
+    /// Xem [`Element::activate_on_down`].
+    pub(crate) fn down_activates(&self) -> bool {
+        self.down_activates
+    }
+
     /// Experimental: Thuộc tính tương tác hiện có.
     pub fn interaction_props(&self) -> &InteractionProps {
         &self.interaction
@@ -884,6 +898,7 @@ mod tests {
             padding_set: _,
             interaction: _,
             on_context_menu: _,
+            down_activates: _,
         } = Element::<Msg>::label("x");
     }
 
