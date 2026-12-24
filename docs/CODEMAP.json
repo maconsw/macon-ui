@@ -345,7 +345,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 2728,
+          "line": 2730,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -664,7 +664,7 @@
             },
             {
               "class": "production",
-              "line": 1829,
+              "line": 1831,
               "name": "post",
               "vis": "pub"
             }
@@ -826,11 +826,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 2612,
+          "line": 2614,
           "methods": [
             {
               "class": "production",
-              "line": 2616,
+              "line": 2618,
               "name": "event",
               "vis": ""
             }
@@ -2898,6 +2898,11 @@
             "tests": 3
           },
           {
+            "file": "tests/text_undo.rs",
+            "match": "import",
+            "tests": 20
+          },
+          {
             "file": "tests/virtual_list.rs",
             "match": "import",
             "tests": 55
@@ -4659,6 +4664,11 @@
             "tests": 3
           },
           {
+            "file": "tests/text_undo.rs",
+            "match": "import",
+            "tests": 20
+          },
+          {
             "file": "tests/virtual_list.rs",
             "match": "import",
             "tests": 55
@@ -5870,6 +5880,11 @@
             "file": "tests/text_input_stale_frame.rs",
             "match": "import",
             "tests": 3
+          },
+          {
+            "file": "tests/text_undo.rs",
+            "match": "import",
+            "tests": 20
           },
           {
             "file": "tests/virtual_list.rs",
@@ -7130,6 +7145,11 @@
             "file": "tests/text_input_stale_frame.rs",
             "match": "import",
             "tests": 3
+          },
+          {
+            "file": "tests/text_undo.rs",
+            "match": "import",
+            "tests": 20
           },
           {
             "file": "tests/virtual_list.rs",
@@ -8651,6 +8671,11 @@
             "tests": 3
           },
           {
+            "file": "tests/text_undo.rs",
+            "match": "import",
+            "tests": 20
+          },
+          {
             "file": "tests/virtual_list.rs",
             "match": "import",
             "tests": 55
@@ -8671,7 +8696,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 131,
+          "line": 150,
           "name": "EditOutcome",
           "path": "src/text_edit.rs",
           "vis": "pub"
@@ -8679,7 +8704,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 37,
+          "line": 48,
           "name": "Preedit",
           "path": "src/text_edit.rs",
           "vis": "pub"
@@ -8687,7 +8712,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 142,
+          "line": 163,
           "name": "TextEditState",
           "path": "src/text_edit.rs",
           "vis": "pub"
@@ -8695,7 +8720,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 88,
+          "line": 99,
           "name": "EditCommand",
           "path": "src/text_edit.rs",
           "vis": "pub"
@@ -8703,7 +8728,7 @@
         {
           "class": "production",
           "kind": "enum",
-          "line": 70,
+          "line": 81,
           "name": "Motion",
           "path": "src/text_edit.rs",
           "vis": "pub"
@@ -8711,8 +8736,32 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 539,
+          "line": 693,
           "name": "command_for_key",
+          "path": "src/text_edit.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 40,
+          "name": "UNDO_GROUP_BYTES",
+          "path": "src/text_edit.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 40,
+          "name": "UNDO_MAX_BYTES",
+          "path": "src/text_edit.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 40,
+          "name": "UNDO_MAX_STEPS",
           "path": "src/text_edit.rs",
           "vis": "pub"
         }
@@ -8726,17 +8775,24 @@
           "doc": "Lõi soạn văn bản thuần (U8a): trạng thái, lệnh và phép biến đổi, không phụ thuộc layout, font hay GPU.",
           "path": "src/text_edit.rs",
           "tests": 17
+        },
+        {
+          "class": "production",
+          "declared": true,
+          "doc": "Lịch sử hoàn tác của [`TextEditState`](super::TextEditState): các bước sửa dạng \"thay `removed` tại `start` bằng `inserted`\", có trần số bước và số byte (U-TEXT-UNDO).",
+          "path": "src/text_edit/history.rs",
+          "tests": 0
         }
       ],
       "methods": [
         {
           "class": "production",
           "impl": "inherent",
-          "line": 44,
+          "line": 55,
           "methods": [
             {
               "class": "production",
-              "line": 46,
+              "line": 57,
               "name": "new",
               "vis": "pub"
             }
@@ -8748,95 +8804,95 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 157,
+          "line": 212,
           "methods": [
             {
               "class": "production",
-              "line": 160,
+              "line": 215,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 186,
+              "line": 238,
               "name": "multiline",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 202,
+              "line": 252,
               "name": "is_multiline",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 213,
+              "line": 264,
               "name": "with_max_bytes",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 219,
+              "line": 273,
               "name": "max_bytes",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 225,
+              "line": 280,
               "name": "with_max_len",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 233,
+              "line": 297,
               "name": "max_len",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 238,
+              "line": 302,
               "name": "text",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 243,
+              "line": 307,
               "name": "caret",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 248,
+              "line": 312,
               "name": "selection",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 253,
+              "line": 317,
               "name": "selected_text",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 258,
+              "line": 322,
               "name": "preedit",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 268,
+              "line": 332,
               "name": "display",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 293,
+              "line": 357,
               "name": "set_text",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 309,
+              "line": 374,
               "name": "apply",
               "vis": "pub"
             }
@@ -8844,6 +8900,47 @@
           "path": "src/text_edit.rs",
           "trait": null,
           "type": "TextEditState"
+        },
+        {
+          "class": "production",
+          "impl": "trait",
+          "line": 186,
+          "methods": [
+            {
+              "class": "production",
+              "line": 187,
+              "name": "eq",
+              "vis": ""
+            }
+          ],
+          "path": "src/text_edit.rs",
+          "trait": "PartialEq",
+          "type": "TextEditState"
+        },
+        {
+          "class": "production",
+          "impl": "trait",
+          "line": 210,
+          "methods": [],
+          "path": "src/text_edit.rs",
+          "trait": "Eq",
+          "type": "TextEditState"
+        },
+        {
+          "class": "production",
+          "impl": "trait",
+          "line": 96,
+          "methods": [
+            {
+              "class": "production",
+              "line": 97,
+              "name": "fmt",
+              "vis": ""
+            }
+          ],
+          "path": "src/text_edit/history.rs",
+          "trait": "std::fmt::Debug",
+          "type": "History"
         }
       ],
       "name": "text_edit",
@@ -8855,6 +8952,11 @@
             "file": "tests/text_edit.rs",
             "match": "name",
             "tests": 65
+          },
+          {
+            "file": "tests/text_undo.rs",
+            "match": "import",
+            "tests": 20
           }
         ],
         "unit": 17
@@ -10522,11 +10624,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 101,
+          "line": 102,
           "methods": [
             {
               "class": "production",
-              "line": 105,
+              "line": 106,
               "name": "text_area",
               "vis": "pub"
             }
@@ -10538,11 +10640,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 129,
+          "line": 137,
           "methods": [
             {
               "class": "production",
-              "line": 135,
+              "line": 143,
               "name": "text_input",
               "vis": "pub"
             }
@@ -10710,11 +10812,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 327,
+          "line": 335,
           "methods": [
             {
               "class": "production",
-              "line": 328,
+              "line": 336,
               "name": "caret_positions",
               "vis": ""
             }
@@ -10726,11 +10828,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 504,
+          "line": 512,
           "methods": [
             {
               "class": "production",
-              "line": 505,
+              "line": 513,
               "name": "caret_positions",
               "vis": ""
             }
@@ -10742,11 +10844,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1263,
+          "line": 1273,
           "methods": [
             {
               "class": "production",
-              "line": 1264,
+              "line": 1274,
               "name": "fmt",
               "vis": ""
             }
@@ -10758,11 +10860,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1447,
+          "line": 1458,
           "methods": [
             {
               "class": "production",
-              "line": 1448,
+              "line": 1459,
               "name": "default",
               "vis": ""
             }
@@ -11058,6 +11160,11 @@
             "tests": 3
           },
           {
+            "file": "tests/text_undo.rs",
+            "match": "import",
+            "tests": 20
+          },
+          {
             "file": "tests/virtual_list.rs",
             "match": "import",
             "tests": 55
@@ -11098,13 +11205,13 @@
         },
         {
           "class": "production",
-          "line": 327,
+          "line": 335,
           "path": "src/widgets/text_input.rs",
           "type": "MeasureCaret"
         },
         {
           "class": "production",
-          "line": 504,
+          "line": 512,
           "path": "src/widgets/text_input.rs",
           "type": "CachedMeasureCaret"
         },
@@ -13125,7 +13232,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 95,
+          "line": 96,
           "name": "AreaCaret",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -13133,7 +13240,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 93,
+          "line": 94,
           "name": "DEFAULT_MAX_BYTES",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -13141,7 +13248,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 93,
+          "line": 94,
           "name": "DEFAULT_MAX_ROWS",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -13149,7 +13256,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 93,
+          "line": 94,
           "name": "DEFAULT_MIN_ROWS",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -13157,7 +13264,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 93,
+          "line": 94,
           "name": "TextArea",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -13165,7 +13272,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 93,
+          "line": 94,
           "name": "Wrap",
           "path": "src/widgets/text_area.rs",
           "vis": "pub"
@@ -13192,11 +13299,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 101,
+          "line": 102,
           "methods": [
             {
               "class": "production",
-              "line": 105,
+              "line": 106,
               "name": "text_area",
               "vis": "pub"
             }
@@ -13239,6 +13346,11 @@
             "file": "tests/scroll_row.rs",
             "match": "import",
             "tests": 17
+          },
+          {
+            "file": "tests/text_undo.rs",
+            "match": "import",
+            "tests": 20
           }
         ],
         "unit": 11
@@ -13250,7 +13362,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 325,
+          "line": 333,
           "name": "MeasureCaret",
           "path": "src/widgets/text_input.rs",
           "vis": "pub"
@@ -13258,7 +13370,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 123,
+          "line": 131,
           "name": "CaretMetrics",
           "path": "src/widgets/text_input.rs",
           "vis": "pub"
@@ -13266,7 +13378,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 122,
+          "line": 130,
           "name": "TextInput",
           "path": "src/widgets/text_input.rs",
           "vis": "pub"
@@ -13293,11 +13405,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 129,
+          "line": 137,
           "methods": [
             {
               "class": "production",
-              "line": 135,
+              "line": 143,
               "name": "text_input",
               "vis": "pub"
             }
@@ -13309,11 +13421,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 327,
+          "line": 335,
           "methods": [
             {
               "class": "production",
-              "line": 328,
+              "line": 336,
               "name": "caret_positions",
               "vis": ""
             }
@@ -13325,11 +13437,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 504,
+          "line": 512,
           "methods": [
             {
               "class": "production",
-              "line": 505,
+              "line": 513,
               "name": "caret_positions",
               "vis": ""
             }
@@ -13341,11 +13453,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1263,
+          "line": 1273,
           "methods": [
             {
               "class": "production",
-              "line": 1264,
+              "line": 1274,
               "name": "fmt",
               "vis": ""
             }
@@ -13357,11 +13469,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1447,
+          "line": 1458,
           "methods": [
             {
               "class": "production",
-              "line": 1448,
+              "line": 1459,
               "name": "default",
               "vis": ""
             }
@@ -13439,6 +13551,11 @@
             "file": "tests/text_area.rs",
             "match": "import",
             "tests": 59
+          },
+          {
+            "file": "tests/text_undo.rs",
+            "match": "import",
+            "tests": 20
           }
         ],
         "unit": 30

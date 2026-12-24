@@ -32,6 +32,14 @@
 //!   xem `examples/form.rs`, chờ kiểm tay).
 //! - Nhấn nút chính đặt con trỏ tại điểm nhấn (Shift: mở rộng vùng chọn), kéo khi còn giữ nút thì chọn.
 //!
+//! # Hoàn tác
+//!
+//! `Ctrl+Z` hoàn tác, `Ctrl+Y` và `Ctrl+Shift+Z` làm lại; mỗi lần đổi chuỗi phát `on_change` như gõ. Luật gộp bước và hai
+//! trần ở [`crate::text_edit`]. Lịch sử thuộc về state của ô (mất khi ô bị gỡ hay đặt lại) và bị **xoá** khi app đặt
+//! `value` khác chuỗi của ô, kể cả khi app sửa hay từ chối chuỗi vừa nhận ở `on_change`; app trả lại đúng chuỗi đó thì lịch
+//! sử còn. IME đang soạn (có preedit) thì các phím này không làm gì. Ô luôn nhận ba hợp phím này, kể cả khi không còn bước
+//! nào; app muốn dùng chúng thì xử lý ở `Ui::on_key`, vốn chạy trước ô.
+//!
 //! # Clipboard
 //!
 //! `Ctrl+C`/`Ctrl+Insert` chép, `Ctrl+X`/`Shift+Delete` cắt, `Ctrl+V`/`Shift+Insert` dán (đúng các phím bổ trợ đó; Alt
@@ -705,7 +713,7 @@ pub(crate) struct Splice {
 /// ngay trước con trỏ, xoá tới bỏ phần ngay sau con trỏ (độ dài phần bị bỏ là chênh lệch độ dài).
 fn replaced_range(command: &EditCommand, before: &TextEditState, after_len: usize) -> Range<usize> {
     let selection = before.selection();
-    if !selection.is_empty() || matches!(command, EditCommand::Insert(_)) {
+    if !selection.is_empty() || matches!(command, EditCommand::Insert(_) | EditCommand::Paste(_)) {
         return selection;
     }
     let caret = before.caret();
@@ -720,24 +728,24 @@ fn replaced_range(command: &EditCommand, before: &TextEditState, after_len: usiz
 
 /// Lần sửa mà lệnh `command` vừa làm (chuỗi đã chốt `before` → `after`), cho ô một dòng và ô nhiều dòng: chỉ lệnh sửa
 /// chữ (chèn, xoá) có vùng bị thay ([`replaced_range`], kiểm lại bằng [`Splice::replacing`]); lệnh khác hay vùng không
-/// khớp: `None` (nơi ghi bỏ nhấn/kéo tới khung kế, không đoán).
+/// khớp: `None` (nơi ghi bỏ nhấn/kéo tới khung kế, không đoán). Hoàn tác và làm lại: vùng của chính bước đó
+/// (`TextEditState::travel_range`).
 pub(crate) fn edit_splice(
     command: &EditCommand,
     before: &TextEditState,
     after: &TextEditState,
 ) -> Option<Splice> {
-    let edits = matches!(
-        command,
+    let range = match command {
         EditCommand::Insert(_)
-            | EditCommand::Backspace
-            | EditCommand::Delete
-            | EditCommand::DeleteWordBackward
-            | EditCommand::DeleteWordForward
-    );
-    if !edits {
-        return None;
-    }
-    let range = replaced_range(command, before, after.text().len());
+        | EditCommand::Paste(_)
+        | EditCommand::Backspace
+        | EditCommand::Delete
+        | EditCommand::DeleteWordBackward
+        | EditCommand::DeleteWordForward => replaced_range(command, before, after.text().len()),
+        EditCommand::Undo => before.travel_range(true)?,
+        EditCommand::Redo => before.travel_range(false)?,
+        _ => return None,
+    };
     Splice::replacing(before.text(), after.text(), range)
 }
 
@@ -1234,6 +1242,8 @@ pub(crate) enum TextEvent {
     },
     /// `TextInput`: gõ phím hoặc IME chốt chữ.
     Commit(String),
+    /// Chữ dán từ clipboard: như [`TextEvent::Commit`], nhưng là một bước hoàn tác riêng.
+    Paste(String),
     /// `ImePreedit`.
     Preedit(Preedit),
     /// `ImeDisabled`: IME kết thúc, huỷ preedit.
@@ -1256,7 +1266,7 @@ pub(crate) enum ClipboardRequest {
     /// Ghi chuỗi (vùng chọn) vào clipboard, rồi xoá vùng chọn **chỉ khi** đọc lại thấy đúng chuỗi đó
     /// ([`TextEvent::CutAccepted`]).
     Cut(String),
-    /// Xin đọc clipboard cho ô này; câu trả lời tới ô như chữ đã chốt ([`TextEvent::Commit`]).
+    /// Xin đọc clipboard cho ô này; câu trả lời tới ô như chữ đã chốt ([`TextEvent::Paste`]).
     Paste,
 }
 
@@ -1385,6 +1395,7 @@ pub(crate) fn respond<Msg: Clone>(
             }
         },
         TextEvent::Commit(text) => Some(EditCommand::Insert(text)),
+        TextEvent::Paste(text) => Some(EditCommand::Paste(text)),
         TextEvent::CutAccepted => (!edit.selection().is_empty()).then_some(EditCommand::Delete),
         TextEvent::Preedit(preedit) => Some(EditCommand::SetPreedit(preedit)),
         TextEvent::ImeEnded => Some(EditCommand::ClearPreedit),

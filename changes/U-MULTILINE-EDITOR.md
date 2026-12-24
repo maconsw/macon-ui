@@ -11,7 +11,7 @@ chữ (cùng quyết định 3 của U8b), nên không có trường `role` riê
 
 Không làm (WP con, không làm bản tạm):
 
-- **U-EDIT-UNDO**: undo/redo nhiều bước. Đã kiểm `text_edit.rs`: U8a **không** có undo/redo (không lệnh, không lịch sử).
+- **U-EDIT-UNDO**: undo/redo nhiều bước. **Đã làm sau** ở [U-TEXT-UNDO](U-TEXT-UNDO.md) (lúc viết mục này U8a chưa có).
 - **U-TEXT-CLIPBOARD**: cắt/chép/dán qua `UiHost` (engine có API clipboard; nối qua `UiHost` là WP riêng).
 - **U-TEXT-SYNTAX**: tô màu cú pháp. **U-TEXT-GUTTER**: hiển thị số dòng.
 - **U-TEXT-CLICKS**: nhấp đúp chọn từ, nhấp ba chọn dòng (U8b cũng chưa có; cần chuỗi nhấp có hẹn giờ như `list`).

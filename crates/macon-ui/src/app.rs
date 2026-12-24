@@ -1416,6 +1416,7 @@ where
         let typed = match event {
             TextEvent::Key { .. }
             | TextEvent::Commit(_)
+            | TextEvent::Paste(_)
             | TextEvent::Preedit(_)
             | TextEvent::CutAccepted => true,
             TextEvent::ImeEnded | TextEvent::Press { .. } | TextEvent::Drag { .. } => false,
@@ -1549,7 +1550,7 @@ where
             Ok(read) => *read == written,
             Err(_) => false,
         };
-        if !confirmed || self.answer_gate(&life, String::new()).is_none() {
+        if !confirmed || self.answer_gate(&life).is_none() {
             return;
         }
         let unchanged = self
@@ -1569,25 +1570,26 @@ where
     /// Cổng lúc giao của câu trả lời clipboard cho đời ô `target` (chung cho dán và xác nhận cắt): đời đó phải **còn sống**
     /// (cùng id, cùng thế hệ: ô đã bị gỡ rồi thêm lại, hay bị đặt lại, là ô khác dù cùng id), rồi cổng của văn bản độc lập
     /// (`dispatch::text_input_event` với `focused_only`: ô phải vẫn đang focus, không vô hiệu, có vùng, trong phạm vi modal), và
-    /// cửa sổ phải có focus (Codex uclip-r3). Trả ô và sự kiện của `text` (`TextEvent::Commit`) khi qua. Câu trả lời đúng hạn
+    /// cửa sổ phải có focus (Codex uclip-r3). Trả ô khi qua. Câu trả lời đúng hạn
     /// tới ngay sau sự kiện đã xin, nên không điều kiện nào đổi được giữa chừng; cổng là lớp thứ hai, sau luật hết hạn của
     /// [`ClipboardWait`].
-    fn answer_gate(&self, target: &Life, text: String) -> Option<(WidgetId, TextEvent)> {
+    fn answer_gate(&self, target: &Life) -> Option<WidgetId> {
         if !self.window_focused || self.runtime.generation(&target.id) != Some(target.generation) {
             return None;
         }
         let input = CanvasInput::Keyboard {
-            event: PlatformEvent::TextInput(text),
+            event: PlatformEvent::TextInput(String::new()),
             target: target.id.clone(),
             focused_only: true,
         };
         dispatch::text_input_event(&self.index, &self.runtime, &self.input, &input)
+            .map(|(id, _)| id)
     }
 
     /// `ClipboardText`: câu trả lời của lần xin của sự kiện vừa xử lý ([`ClipboardWait::answered`]); câu muộn (tới sau một
     /// sự kiện khác) hay không ai xin thì bỏ. Lần xin đó không đổi được từ đầu `handle` tới đây: lượt `ClipboardText` không
     /// ghi nhận lần xin nào, kể cả của callback canvas chạy đầu lượt ([`ClipboardWait::begin_event`]). Dán: tới ô đã xin như
-    /// chữ đã chốt, qua [`answer_gate`](Self::answer_gate), rồi `respond` của ô (`TextEvent::Commit`: bộ lọc và giới hạn của
+    /// chữ đã chốt, qua [`answer_gate`](Self::answer_gate), rồi `respond` của ô (`TextEvent::Paste`: bộ lọc và giới hạn của
     /// đường gõ, `on_change`); câu trả lời lỗi hay ô không còn nhận: bỏ. Cắt: [`confirm_cut`](Self::confirm_cut). Tới
     /// `on_platform_event` chỉ khi app đã xin trong sự kiện đó (không tính lần xin trong chính lượt này: engine bỏ nó).
     fn clipboard_answer(
@@ -1607,8 +1609,8 @@ where
             Some(FieldWait::Paste(target)) => {
                 if let Ok(text) = answer {
                     self.settle(host);
-                    if let Some((id, event)) = self.answer_gate(&target, text.clone()) {
-                        self.respond_text(id, event, host);
+                    if let Some(id) = self.answer_gate(&target) {
+                        self.respond_text(id, TextEvent::Paste(text.clone()), host);
                     }
                 }
             }

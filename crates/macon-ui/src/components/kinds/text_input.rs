@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 use crate::callback::Callback;
 use crate::components::KeyCapture;
-use crate::text_edit::{EditCommand, TextEditState, normalized, single_line_text};
+use crate::text_edit::{TextEditState, normalized, single_line_text};
 
 /// Experimental: Mô tả một ô nhập văn bản một dòng (xem [`crate::widgets::text_input`]). Dựng bằng [`TextInput::new`] rồi đặt vào cây
 /// bằng [`Element::text_input`](crate::components::Element::text_input). Kiểu chữ theo [`Element::text_role`](crate::components::Element::text_role) như mọi widget có chữ.
@@ -98,7 +98,8 @@ impl<Msg> TextInput<Msg> {
             .with_escape(self.on_cancel.is_some())
     }
 
-    /// State soạn thảo khớp mô tả này (`value`, `max_len`), giữ con trỏ, vùng chọn và preedit của `current` khi có.
+    /// State soạn thảo khớp mô tả này (`value`, `max_len`), giữ con trỏ, vùng chọn, preedit và lịch sử hoàn tác
+    /// của `current` khi có (`value` khác chuỗi đang có thì lịch sử bị xoá, `TextEditState::set_text`).
     pub(crate) fn synced(&self, current: Option<TextEditState>) -> TextEditState {
         let limited = |state: TextEditState| match self.max_len {
             Some(n) => state.with_max_len(n),
@@ -110,29 +111,7 @@ impl<Msg> TextInput<Msg> {
         if state.max_len() != self.max_len {
             state = match self.max_len {
                 Some(n) => state.with_max_len(n),
-                // Lõi U8a không có cách bỏ giới hạn: dựng lại state không giới hạn, giữ vùng chọn và preedit.
-                None => {
-                    let selection = state.selection();
-                    let caret = state.caret();
-                    let anchor = if caret == selection.start {
-                        selection.end
-                    } else {
-                        selection.start
-                    };
-                    let mut fresh = TextEditState::new(state.text());
-                    fresh.apply(EditCommand::SetCaret {
-                        byte: anchor,
-                        select: false,
-                    });
-                    fresh.apply(EditCommand::SetCaret {
-                        byte: caret,
-                        select: true,
-                    });
-                    if let Some(preedit) = state.preedit() {
-                        fresh.apply(EditCommand::SetPreedit(preedit.clone()));
-                    }
-                    fresh
-                }
+                None => state.without_max_len(),
             };
         }
         state.set_text(self.value.clone());
