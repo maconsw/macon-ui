@@ -52,7 +52,7 @@ use crate::widgets::text_area::{self, AreaFrames};
 use crate::widgets::text_input::{self, TextFrames};
 use crate::widgets::{
     button, canvas, checkbox, dock, image, label, list, modal, panel, progress, radio, scroll,
-    split, switch, tabs,
+    slider, split, switch, tabs,
 };
 
 pub use crate::painter::PaintError;
@@ -380,6 +380,10 @@ fn paint_into<'p, Msg>(
                     radio::paint(&mut painter, &ctx, spec);
                     None
                 }
+                ElementKind::Slider(spec) => {
+                    slider::paint(&mut painter, &ctx, spec);
+                    None
+                }
                 ElementKind::Checkbox(spec) => {
                     checkbox::paint(&mut painter, &ctx, spec);
                     None
@@ -490,7 +494,8 @@ fn focus_ring<Msg>(
         | ElementKind::Checkbox(_)
         | ElementKind::Switch(_)
         | ElementKind::RadioGroup(_)
-        | ElementKind::Radio(_) => theme.radius.small,
+        | ElementKind::Radio(_)
+        | ElementKind::Slider(_) => theme.radius.small,
         ElementKind::Label { .. }
         | ElementKind::Canvas { .. }
         | ElementKind::Row

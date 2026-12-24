@@ -1,4 +1,4 @@
-# U-FORMS: các widget biểu mẫu (`Switch`, `ProgressBar`, `RadioGroup`)
+# U-FORMS: các widget biểu mẫu (`Switch`, `ProgressBar`, `RadioGroup`, `Slider`)
 
 Issue #122. Chỉ **cộng thêm** API công khai (mọi mục `Experimental:`), không đổi chữ ký có sẵn, không token theme mới. Mọi widget
 theo mẫu `Checkbox` (`U-CHECKBOX.md`): app giữ giá trị, widget không có trường nào trong `WidgetState`. Hợp đồng cho app và bảng
@@ -11,8 +11,9 @@ màu ở `//!` của từng module trong `widgets`.
 | `widgets::switch` | `Switch` (`new`, `label`, `is_on`) |
 | `widgets::progress` | `ProgressBar` (`new`, `value`) |
 | `widgets::radio` | `RadioGroup` (`new`, `options`, `selected`) |
-| `components::Element` | `switch`, `progress_bar`, `radio_group` |
-| `components::ElementKind` | biến thể `Switch` (tag `switch`), `ProgressBar` (tag `progress_bar`), `RadioGroup` (tag `radio_group`), `Radio` (tag `radio`) |
+| `widgets::slider` | `Slider` (`new`, `range`, `step`, `value`, `min`, `max`) |
+| `components::Element` | `switch`, `progress_bar`, `radio_group`, `slider` |
+| `components::ElementKind` | biến thể `Switch` (tag `switch`), `ProgressBar` (tag `progress_bar`), `RadioGroup` (tag `radio_group`), `Radio` (tag `radio`), `Slider` (tag `slider`) |
 
 `ElementKind` không `#[non_exhaustive]`, nên app nào `match` đủ nhánh trên nó phải thêm nhánh, như mọi widget trước.
 
@@ -47,21 +48,39 @@ màu ở `//!` của từng module trong `widgets`.
 5. Mũi tên trong vùng cuộn xin cuộn tới đúng mục vừa chọn (`ScrollIntent::ScrollIntoView`), chỉ khi nhóm thật sự nằm trong vùng cuộn, để
    nơi khác không phải layout lại.
 
+### `Slider`
+
+1. **`on_change` phát trong lúc kéo**, mỗi giá trị mới một lần; lần nhả chỉ phát nếu chính vị trí nhả đổi giá trị. App giữ giá trị và núm
+   vẽ theo giá trị của app, nên phát lúc nhả sẽ cần một giá trị tạm trong `WidgetState` (như cỡ tạm của `split_pane`), và app không hiện
+   được con số đang kéo. Cái giá: việc nặng thì app phải tự hoãn.
+2. **Nhấn trên núm không đổi giá trị**, kể cả khi nhấn lệch tâm hay giá trị của app lệch bước; nhấn trên rãnh thì núm nhảy tới con trỏ
+   và phát ngay.
+3. **Runtime chỉ giữ lần kéo** (`dispatch/slider.rs`), không giữ giá trị nào để vẽ. Mất focus cửa sổ, bị vô hiệu hay bị modal che thì thôi
+   kéo và **giữ** giá trị đã phát sau cùng, không trả về giá trị cũ.
+4. **`max` luôn chọn được**, kể cả khi khoảng không chia hết cho bước. Bước tính từ `min`. Giá trị app đưa vào không bị làm tròn; phím từ một
+   giá trị lệch bước đi tới nấc kề.
+5. PageUp/PageDown đi 10 % khoảng (làm tròn theo bước, ít nhất một bước); không có bước thì mũi tên đi 1 %.
+6. Khoảng không hữu hạn thì `range` không có tác dụng; `min > max` thì đổi chỗ; `NaN` là `min`. Không panic.
+7. `InputNode` có thêm `content` (vùng nội dung của layout) để vẽ và input dùng chung một phép tính vị trí núm (`widgets::slider::travel`).
+
 ## Giới hạn đã biết
 
 - `Switch`: nhãn một dòng; bề rộng `Fixed` hẹp hơn nhãn thì nhãn tràn.
 - `RadioGroup`: chỉ xếp dọc; chưa vô hiệu được riêng một mục; `color` và `text_role` đặt trên nhóm không tới các mục. Tab vào một nhóm
   cao hơn vùng cuộn đưa **đầu nhóm** vào tầm nhìn, không phải mục đang chọn.
 - `RadioGroup`: hai lần nhấn mũi tên trước khi `view` chạy lại cho cùng một mục, vì cả hai tính từ cùng `selected`.
+- `Slider`: chỉ nằm ngang, một núm, không vạch chia, không nhãn giá trị. Trên nền `Primary`, phần đã tô cùng màu với rãnh: chỉ núm cho
+  biết giá trị.
+- `Slider`: con lăn và phím bổ trợ không đổi giá trị; hai lần nhấn phím trước khi `view` chạy lại cho cùng một giá trị, như `RadioGroup`.
 - Trên nền `Primary`, lớp trạng thái cùng màu với rãnh đang bật nên hover và nhấn không thấy được ở đó, như `Checkbox`.
 - Chưa công bố cho trình đọc màn hình (macon-ui chưa có trợ năng).
 - Chưa thử trên cửa sổ thật.
 
 ## Kiểm
 
-- `tests/switch.rs`, `tests/progress.rs`, `tests/radio.rs` (phần dùng chung ở `tests/controls/mod.rs`), golden `tests/golden/{switch,progress,radio}/`,
-  hàng `kind.{switch,progress_bar,radio_group,radio}.*` trong bảng của `invalidation`, và mỗi widget trong cây ngẫu nhiên của
+- `tests/switch.rs`, `tests/progress.rs`, `tests/radio.rs`, `tests/slider.rs` (phần dùng chung ở `tests/controls/mod.rs`), golden `tests/golden/{switch,progress,radio,slider}/`,
+  hàng `kind.{switch,progress_bar,radio_group,radio,slider}.*` trong bảng của `invalidation`, và mỗi widget trong cây ngẫu nhiên của
   `paint/alloc_oracle.rs`.
 - Mỗi widget: test chạy trước trên một khung rỗng (đúng API, chưa có layout, vẽ, input) để thấy đỏ vì thiếu hành vi, rồi mới viết
   phần thật.
-- Ví dụ `examples/form.rs`, cảnh `switch-states`, `progress-values` và `radio-states` của `gallery_render`.
+- Ví dụ `examples/form.rs`, cảnh `switch-states`, `progress-values`, `radio-states` và `slider-states` của `gallery_render`.

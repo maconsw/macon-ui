@@ -16,6 +16,7 @@ use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::progress::ProgressBar;
 use crate::components::kinds::radio::{Radio, RadioSpec};
+use crate::components::kinds::slider::Slider;
 use crate::components::kinds::split::{SplitAxis, SplitSpec};
 use crate::components::kinds::switch::Switch;
 use crate::components::kinds::tabs::TabBar;
@@ -193,6 +194,9 @@ pub enum ElementKind<Msg> {
     /// Experimental: Một mục của [`ElementKind::RadioGroup`], dựng bởi [`Element::radio_group`]. Không focus được; đặt ngoài nhóm
     /// thì không làm gì.
     Radio(Radio),
+    /// Experimental: Thanh trượt chọn một số (U-FORMS, xem [`crate::widgets::slider`]): phần tử lá, focus được; dựng bằng
+    /// [`Element::slider`].
+    Slider(Slider<Msg>),
     /// Experimental: Khung bảng ghép được (U-DOCK, xem [`crate::widgets::dock`]): con là thanh tab, nội dung và vạch của mọi ô,
     /// xếp phẳng theo thứ tự cây; dựng bằng [`Element::dock`].
     Dock(DockParts<Msg>),
@@ -227,6 +231,7 @@ impl<Msg> ElementKind<Msg> {
             Self::ProgressBar(_) => "progress_bar",
             Self::RadioGroup(_) => crate::components::kinds::radio::GROUP_TAG,
             Self::Radio(_) => crate::components::kinds::radio::RADIO_TAG,
+            Self::Slider(_) => "slider",
             Self::Dock(_) => crate::components::kinds::dock::DOCK_TAG,
         }
     }
@@ -667,7 +672,8 @@ impl<Msg> Element<Msg> {
                 | ElementKind::VirtualList(_)
                 | ElementKind::Splitter(_)
                 | ElementKind::Checkbox(_)
-                | ElementKind::Switch(_) => true,
+                | ElementKind::Switch(_)
+                | ElementKind::Slider(_) => true,
                 // Mặc định của canvas: `Canvas::focusable`, không đặt thì theo có bộ nhận sự kiện hay không.
                 ElementKind::Canvas { canvas } => canvas.is_focusable(),
                 // Nhóm rỗng không có gì để focus.

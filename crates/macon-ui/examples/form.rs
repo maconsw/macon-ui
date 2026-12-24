@@ -27,6 +27,7 @@ use macon_ui::widgets::checkbox::Checkbox;
 use macon_ui::widgets::modal::Modal;
 use macon_ui::widgets::progress::ProgressBar;
 use macon_ui::widgets::radio::RadioGroup;
+use macon_ui::widgets::slider::Slider;
 use macon_ui::widgets::switch::Switch;
 use macon_ui::widgets::text_input::TextInput;
 
@@ -43,6 +44,8 @@ enum Msg {
     ToggleNotify,
     /// Chọn mức ưu tiên (chỉ số trong [`PRIORITIES`]).
     Priority(usize),
+    /// Kéo thanh "Nhắc trước" (số ngày); phát ngay trong lúc kéo.
+    Remind(f64),
     /// Enter ở ô "Tên".
     Submit,
     /// Mở hộp thoại.
@@ -69,6 +72,7 @@ struct Form {
     with_note: bool,
     notify: bool,
     priority: Option<usize>,
+    remind: f64,
     dialog: Option<String>,
 }
 
@@ -84,6 +88,7 @@ impl Ui for Form {
             Msg::Note(s) => self.note = s,
             Msg::ToggleNote => self.with_note = !self.with_note,
             Msg::Priority(i) => self.priority = Some(i),
+            Msg::Remind(days) => self.remind = days,
             Msg::ToggleNotify => self.notify = !self.notify,
             Msg::Submit if self.with_note => println!("gửi: {:?} / {:?}", self.name, self.note),
             Msg::Submit => println!("gửi: {:?}", self.name),
@@ -125,6 +130,14 @@ impl Ui for Form {
             Element::label("Mức ưu tiên"),
             Element::radio_group(RadioGroup::new(PRIORITIES, self.priority, Msg::Priority))
                 .with_key("priority"),
+            Element::label(format!("Nhắc trước {} ngày", self.remind)),
+            Element::slider(
+                Slider::new(self.remind, Msg::Remind)
+                    .range(0.0, 14.0)
+                    .step(1.0),
+            )
+            .width(Length::Fill(1.0))
+            .with_key("remind"),
             Element::label("Ghi chú đã dùng"),
             Element::progress_bar(ProgressBar::new(
                 self.note.chars().count() as f32 / NOTE_MAX as f32,

@@ -28,6 +28,7 @@ use crate::widgets::list::{ListItem, ListView};
 use crate::widgets::modal::Modal;
 use crate::widgets::progress::ProgressBar;
 use crate::widgets::radio::RadioGroup;
+use crate::widgets::slider::Slider;
 use crate::widgets::split::{Pane, SplitPane};
 use crate::widgets::switch::Switch;
 use crate::widgets::tabs::{Tab, TabBar};
@@ -173,6 +174,10 @@ fn legacy_paint_into<Msg>(
                 }
                 ElementKind::Radio(spec) => {
                     radio::paint(painter, &ctx, spec);
+                    None
+                }
+                ElementKind::Slider(spec) => {
+                    slider::paint(painter, &ctx, spec);
                     None
                 }
                 ElementKind::Checkbox(spec) => {
@@ -529,7 +534,7 @@ impl Gen {
                 .map(|i| ListItem::new(format!("{p}{i}"), text, M::Tap))
                 .collect()
         };
-        match self.rng.below(14) {
+        match self.rng.below(15) {
             0 | 1 => Element::label(text),
             2 => Element::button(text, M::Tap).tone(TONES[self.rng.below(TONES.len())]),
             3 => Element::text_input(TextInput::new(text, |_| M::Tap)),
@@ -567,6 +572,10 @@ impl Gen {
             12 => {
                 let selected = [None, Some(0), Some(2)][self.rng.below(3)];
                 Element::radio_group(RadioGroup::new([text; 3], selected, |_| M::Tap))
+            }
+            13 => {
+                let value = self.rng.below(5) as f64 / 4.0;
+                Element::slider(Slider::new(value, |_| M::Tap))
             }
             _ => Element::tab_bar(
                 TabBar::new(

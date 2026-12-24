@@ -103,6 +103,8 @@
 //! | `RadioGroup.on_select`: closure khác | không bit nào (chỉ dispatch đọc) |
 //! | `Radio.label` | `LAYOUT \| PAINT` |
 //! | `Radio.selected` | `PAINT` |
+//! | `Slider`: giá trị (đã kẹp, không bao giờ `NaN`), `min`, `max` | `PAINT` |
+//! | `Slider.step`, `Slider.on_change`: closure khác | không bit nào (chỉ dispatch đọc) |
 //! | `Image.source`: cỡ pixel, `region`, `density` | `LAYOUT \| PAINT` |
 //! | `Image`: tay cầm texture, `fit`, `sampling`, `opacity` | `PAINT` |
 //! | Nội dung texture đổi mà tay cầm giữ nguyên | không bit nào (app tự xin khung sau `update_texture`) |
@@ -241,6 +243,7 @@ use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::progress::ProgressBar;
 use crate::components::kinds::radio::{Radio, RadioSpec};
+use crate::components::kinds::slider::Slider;
 use crate::components::kinds::split::{PaneFact, SplitAxis, SplitSpec};
 use crate::components::kinds::switch::Switch;
 use crate::components::kinds::table::TableRow;
@@ -848,6 +851,34 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 image: None,
             }
         }
+        ElementKind::Slider(slider) => {
+            // Vẽ đọc giá trị **đã kẹp** (nên không bao giờ `NaN`) và khoảng; `step` và `on_change` chỉ dispatch đọc.
+            let Slider {
+                value: _,
+                min,
+                max,
+                step: _,
+                on_change: _,
+            } = slider;
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                control: Some(ControlFact::Slider([slider.value(), *min, *max])),
+                area: None,
+                image: None,
+            }
+        }
         ElementKind::Dock(parts) => {
             // Destructure đủ: thêm trường vào `DockParts` thì phải quyết nó vào ô nào. `on_action` chỉ dispatch đọc.
             let DockParts {
@@ -970,6 +1001,8 @@ enum ControlFact {
     /// Mục đang chọn của nhóm: vòng focus vẽ quanh nó.
     RadioGroup(Option<usize>),
     Radio(bool),
+    /// Giá trị đã kẹp, `min`, `max`.
+    Slider([f64; 3]),
 }
 
 /// Dữ kiện phân loại của một `TextArea` ([`KindFacts::area`]).
@@ -1709,6 +1742,7 @@ mod tests {
             progress(0.5),
             radio_group(&["a", "b"], Some(0)),
             radio("a", false),
+            slider(0.5, |s| s),
             dock(0.5, 120.0),
         ]
     }
@@ -1995,6 +2029,22 @@ mod tests {
                     selected: _,
                 } = radio;
                 &["kind.radio.label", "kind.radio.selected"]
+            }
+            ElementKind::Slider(slider) => {
+                let Slider {
+                    value: _,
+                    min: _,
+                    max: _,
+                    step: _,
+                    on_change: _,
+                } = slider;
+                &[
+                    "kind.slider.value",
+                    "kind.slider.min",
+                    "kind.slider.max",
+                    "kind.slider.step",
+                    "kind.slider.on_change",
+                ]
             }
             ElementKind::Splitter(_) => &["kind.splitter.axis"],
             ElementKind::Checkbox(checkbox) => {
@@ -3371,6 +3421,44 @@ mod tests {
         ]
     }
 
+    fn slider(value: f64, with: impl Fn(Slider<Msg>) -> Slider<Msg>) -> El {
+        Element::slider(with(Slider::new(value, |_| Msg::A)))
+    }
+
+    fn slider_rows() -> Vec<Row> {
+        let base = || slider(0.5, |s| s);
+        vec![
+            row("kind.slider.value", base(), slider(0.6, |s| s), PAINT),
+            // Cùng một giá trị sau khi kẹp: không bit nào.
+            row(
+                "kind.slider.value",
+                slider(2.0, |s| s),
+                slider(3.0, |s| s),
+                NONE,
+            ),
+            row(
+                "kind.slider.min",
+                base(),
+                slider(0.5, |s| s.range(-1.0, 1.0)),
+                PAINT,
+            ),
+            row(
+                "kind.slider.max",
+                base(),
+                slider(0.5, |s| s.range(0.0, 2.0)),
+                PAINT,
+            ),
+            row(
+                "kind.slider.step",
+                base(),
+                slider(0.5, |s| s.step(0.1)),
+                NONE,
+            ),
+            // Closure mới ở mỗi lần `view`: không bit nào.
+            row("kind.slider.on_change", base(), base(), NONE),
+        ]
+    }
+
     // Tay cầm texture không dựng được ngoài engine: đổi tay cầm ở `offscreen_changing_the_texture_handle_is_paint`.
     fn image_rows() -> Vec<Row> {
         let sized = |w, h| image_of(ImageSource::placeholder(w, h), |i| i);
@@ -3451,6 +3539,7 @@ mod tests {
         rows.extend(switch_rows());
         rows.extend(progress_rows());
         rows.extend(radio_rows());
+        rows.extend(slider_rows());
         rows.extend(image_rows());
         rows.extend(dock_rows());
         rows.extend(style_rows());
@@ -3570,7 +3659,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 26, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 27, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };

@@ -72,6 +72,8 @@
 //! [`radio`] (U-FORMS) là nhóm chọn đúng một mục ([`RadioGroup`](radio::RadioGroup)): node `radio_group` focus được, mỗi mục là một
 //! con `radio` không focus được, nên hover, nhấn và vùng bấm của từng mục dùng đúng đường của mọi widget.
 //!
+//! [`slider`] (U-FORMS) là thanh trượt chọn một số trong một khoảng ([`Slider`](slider::Slider)): kéo bằng chuột hoặc dùng phím.
+//!
 //! [`dock`] (U-DOCK) là khung bảng ghép được: node `dock` có con là thanh tab, nội dung và vạch của **mọi** ô, xếp phẳng, nên
 //! chia hay chuyển một nhóm không đổi id của bảng nào. Vạch là cùng loại node với `split`.
 
@@ -87,6 +89,7 @@ pub mod panel;
 pub mod progress;
 pub mod radio;
 pub mod scroll;
+pub mod slider;
 pub mod split;
 pub mod switch;
 pub mod table;

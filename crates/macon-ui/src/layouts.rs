@@ -12,10 +12,10 @@ use self::dock::{DockFrame, Docked};
 use self::split::{Split, SplitFrame};
 use crate::components::kinds::checkbox::box_slot;
 use crate::components::kinds::list::ListEntry;
-use crate::components::kinds::progress;
 use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::switch::track_slot;
 use crate::components::kinds::virtual_list::RowGrid;
+use crate::components::kinds::{progress, slider};
 use crate::components::{Element, ElementKind};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::text::{MAX_FONT_DP, TextStyle};
@@ -661,6 +661,12 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             mode: Mode::Vertical,
             ..base
         },
+        ElementKind::Slider(_) => KindLayout {
+            padding: Insets::symmetric(theme.spacing.xs, 0.0),
+            min_height: theme.controls.control_height,
+            lead: slider::NATURAL_WIDTH,
+            ..base
+        },
         // Như `Checkbox`.
         ElementKind::Radio(radio) => KindLayout {
             text: Some(&radio.label),
@@ -1076,6 +1082,7 @@ fn scroll_info(
 ///   (sàn như nút), đệm ngang mặc định `spacing.xs` (chỗ cho vòng focus). Nhãn không xuống dòng.
 /// - `Switch`: như `Checkbox`, chỗ trước nhãn là rãnh rộng `2 × controls.icon_size` và khoảng `spacing.sm`.
 /// - `ProgressBar`: rộng 160 dp và cao 8 dp khi app không đặt cỡ.
+/// - `Slider`: rộng 160 dp cộng đệm ngang `spacing.xs` và cao `controls.control_height` khi app không đặt cỡ.
 /// - `RadioGroup`: xếp các mục như `Column`; mỗi mục (`Radio`) như `Checkbox`.
 /// - `Table`: xếp con như `Column`. Các hàng của danh sách ảo trong nó nhận mép cột từ các ô của tiêu đề.
 /// - `SplitPane`: ô và vạch xen kẽ dọc trục của nó; vạch dày `controls.splitter_size`, các ô chia phần còn lại theo cỡ khai

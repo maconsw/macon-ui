@@ -64,6 +64,7 @@ use macon_ui::widgets::list::{ListItem, ListSection, ListView};
 use macon_ui::widgets::modal::Modal;
 use macon_ui::widgets::progress::ProgressBar;
 use macon_ui::widgets::radio::RadioGroup;
+use macon_ui::widgets::slider::Slider;
 use macon_ui::widgets::split::{Pane, SplitPane};
 use macon_ui::widgets::switch::Switch;
 use macon_ui::widgets::tabs::{StatusBadge, Tab, TabBar};
@@ -163,6 +164,12 @@ const SCENES: &[Scene] = &[
         state: "states",
         build: radio_groups,
         stage: |s| s.focus("size"),
+    },
+    Scene {
+        widget: "slider",
+        state: "states",
+        build: sliders,
+        stage: |s| s.focus("volume"),
     },
     Scene {
         widget: "label",
@@ -339,6 +346,20 @@ fn radio_groups() -> El {
             group(["Red", "Green", "Blue"], 0).disabled(true),
         ])
         .gap(12.0),
+    )
+}
+
+/// Sliders at both ends and in between, then a disabled one.
+fn sliders() -> El {
+    let slider = |value| Element::slider(Slider::new(value, |_| ()));
+    frame(
+        Element::column(vec![
+            slider(0.0),
+            slider(0.4).with_key("volume"),
+            slider(1.0),
+            slider(0.6).disabled(true),
+        ])
+        .gap(8.0),
     )
 }
 

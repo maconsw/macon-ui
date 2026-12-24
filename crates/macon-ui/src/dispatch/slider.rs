@@ -1,0 +1,135 @@
+//! Kéo và phím của `Slider` (U-FORMS).
+//!
+//! App giữ giá trị; ở đây chỉ có lần kéo đang giữ ([`SliderDrag`]), không có giá trị tạm nào để vẽ. Giá trị theo con trỏ tính từ hình của
+//! khung hiện tại, không cộng dồn từng lần rê, nên kéo quá một đầu rồi quay lại thì núm chỉ rời đầu đó khi con trỏ về tới nó.
+//!
+//! | Sự kiện | `on_change` |
+//! |---|---|
+//! | nhấn trên núm ([`press`]) | không |
+//! | nhấn trên rãnh ([`press`]) | ngay, nếu giá trị đổi |
+//! | rê ([`drag_to`]), nhả ([`release`]) | nếu khác giá trị đã phát sau cùng của lần kéo |
+//! | phím ([`key`]) | ngay, nếu giá trị đổi; không khi đang kéo |
+//! | mất focus cửa sổ, nhấn mới, mất capture | không; lần kéo bị bỏ |
+
+use super::{Behavior, Env, InputNode};
+use crate::components::kinds::slider::Slider;
+use crate::engine::geometry::Point;
+use crate::engine::input::Key;
+use crate::id::WidgetId;
+use crate::widgets::slider::{on_thumb, travel};
+
+/// Lần kéo núm đang giữ. Hoành độ tính từ mép trái của vùng nội dung.
+#[derive(Debug, Clone)]
+pub(super) struct SliderDrag {
+    id: WidgetId,
+    /// Con trỏ lúc nhấn, và giá trị lúc đó: con trỏ về đúng chỗ này thì giá trị về đúng số này, kể cả khi nó lệch bước.
+    anchor: f32,
+    base: f64,
+    /// Con trỏ cách tâm núm bao nhiêu lúc nhấn.
+    grab: f32,
+    /// Giá trị app được biết sau cùng: đã phát, hoặc của app lúc nhấn.
+    sent: f64,
+}
+
+impl SliderDrag {
+    /// Đang kéo núm của widget `id`.
+    pub(super) fn holds(&self, id: &WidgetId) -> bool {
+        self.id == *id
+    }
+}
+
+/// Giá trị khi tâm núm ở `centre` trong vùng nội dung rộng `width`.
+fn value_at<Msg>(spec: &Slider<Msg>, width: f32, centre: f32) -> f64 {
+    let (start, length) = travel(width);
+    if length > 0.0 {
+        spec.at(f64::from(centre - start) / f64::from(length))
+    } else {
+        spec.value()
+    }
+}
+
+/// Nhấn nút chính tại `position` trên `node` (đã giữ capture): bắt đầu kéo nếu nó là thanh trượt.
+pub(super) fn press<Msg>(
+    env: &mut Env<'_, Msg>,
+    node: &InputNode<Msg>,
+    position: Point,
+) -> Vec<Msg> {
+    let Behavior::Slider(spec) = &node.behavior else {
+        return Vec::new();
+    };
+    let anchor = position.x - node.content.origin.x;
+    if !anchor.is_finite() {
+        return Vec::new();
+    }
+    let width = node.content.size.width;
+    let (start, length) = travel(width);
+    let centre = start + length * spec.fraction();
+    let value = spec.value();
+    let (base, grab) = if on_thumb(anchor, centre) {
+        (value, anchor - centre)
+    } else {
+        (value_at(spec, width, anchor), 0.0)
+    };
+    env.input.slider = Some(SliderDrag {
+        id: node.id.clone(),
+        anchor,
+        base,
+        grab,
+        sent: base,
+    });
+    if base == value {
+        return Vec::new();
+    }
+    vec![spec.on_change.call(base)]
+}
+
+/// Con trỏ tới `position` khi đang kéo: thông điệp nếu giá trị đổi. Capture không còn thuộc thanh trượt thì bỏ lần kéo.
+pub(super) fn drag_to<Msg>(env: &mut Env<'_, Msg>, position: Point) -> Vec<Msg> {
+    let index = env.index;
+    let Some(drag) = &mut env.input.slider else {
+        return Vec::new();
+    };
+    if env.runtime.capture().owner() != Some(&drag.id) {
+        env.input.slider = None;
+        return Vec::new();
+    }
+    let Some(node) = index.node(&drag.id) else {
+        return Vec::new();
+    };
+    let Behavior::Slider(spec) = &node.behavior else {
+        return Vec::new();
+    };
+    let x = position.x - node.content.origin.x;
+    if !x.is_finite() {
+        return Vec::new();
+    }
+    let value = if x == drag.anchor {
+        drag.base
+    } else {
+        value_at(spec, node.content.size.width, x - drag.grab)
+    };
+    if value == drag.sent {
+        return Vec::new();
+    }
+    drag.sent = value;
+    vec![spec.on_change.call(value)]
+}
+
+/// Nhả nút chính tại `position`: một lần rê cuối, rồi thôi kéo.
+pub(super) fn release<Msg>(env: &mut Env<'_, Msg>, position: Point) -> Vec<Msg> {
+    let messages = drag_to(env, position);
+    env.input.slider = None;
+    messages
+}
+
+/// Phím `key` trên thanh trượt `spec` đang focus.
+pub(super) fn key<Msg>(env: &Env<'_, Msg>, spec: &Slider<Msg>, key: &Key) -> Vec<Msg> {
+    if env.input.slider.is_some() {
+        return Vec::new();
+    }
+    spec.after(key)
+        .filter(|&value| value != spec.value())
+        .map(|value| spec.on_change.call(value))
+        .into_iter()
+        .collect()
+}
