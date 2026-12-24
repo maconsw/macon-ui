@@ -4,10 +4,6 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 
 ## Unreleased
 
-### Known issues
-
-- On Windows, a cancelled touch (focus lost, Alt+Space, the window menu) can still click the pressed button or drop a dragged tab (#136).
-
 ### Added
 
 - **`SplitPane`** (`widgets::split`, experimental): columns or rows separated by splitters. Build it with `Element::split_pane(SplitPane::row(panes, on_resize))`, or `SplitPane::column` for rows; each `Pane` is `fixed` (dp) or `fill` (weight) and has a minimum size. The application keeps the sizes and gets the current size of every pane in one message: when the splitter is released, or on every change with `.live(true)`. Dragging does not call `view` unless `.live(true)` is set.
@@ -56,6 +52,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 
 ### Changed
 
+- A touch that Windows cancels (focus lost, Alt+Space, the window menu) no longer clicks the pressed widget or drops a dragged tab (#136): a release of the primary button after `PointerLeft`, with no `PointerMoved` in between, cancels the press. A canvas that holds the pointer gets `CanvasEvent::CaptureLost` instead of the release. A slider or splitter keeps the last value it sent. Dragging the mouse out of the window works as before. New `PointerCapture::released_outside`. Tested with simulated events only.
 - A `TabBar` scrolls its strip for a horizontal wheel or touchpad in the same direction as `scroll_row`: a positive `x` goes towards the first tab (before, towards the last). The vertical wheel is unchanged. Not checked with a real touchpad.
 - A splitter of `SplitPane` or of a `Table` header that is dragged or scrolled out of view keeps the drag. In a `scroll_row`, the text of a list row is clipped mid-letter at the left edge instead of being dropped.
 - The splitters of `SplitPane`, `Table` headers and `Dock` show the column or row resize cursor instead of the hand cursor, on hover and while dragged. Tested with a fake host only, not in a real window.

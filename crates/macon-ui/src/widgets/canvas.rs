@@ -87,7 +87,8 @@
 //!   `CaptureLost`/`PointerLeft`/`FocusLost` qua bộ nhận **của chính nó** (khung trước); canvas mới cùng id bắt đầu
 //!   như canvas mới (không kế thừa focus, capture, chuỗi nhấp, cỡ đã báo hay lệnh vẽ). `CaptureLost` là mất capture
 //!   không do người dùng nhả: mất focus cửa sổ, canvas bị gỡ hoặc đặt lại, vô hiệu hoặc bị cắt hoàn toàn, lần nhấn mới
-//!   khi lần nhả trước bị mất.
+//!   khi lần nhả trước bị mất, lần chạm bị hệ thống huỷ (nhả nút chính sau `PointerLeft` mà không có `PointerMoved` ở
+//!   giữa: canvas nhận `CaptureLost` **thay cho** lần nhả, nên bỏ thao tác dở ở đó).
 //! - **`WindowFocus`** tới canvas đang có focus khi cửa sổ đổi focus (sau `CaptureLost` nếu cùng lúc mất capture).
 //! - **`Resized`** sau mỗi lần dựng khung hay layout lại (báo **sau** khi khung đó đã được vẽ, trước khung kế) mà cỡ do layout cấp
 //!   (hoặc `scale_factor`) khác lần đã báo (cùng số pixel vật lý và cùng `scale_factor` thì không tính là khác), kể cả lần

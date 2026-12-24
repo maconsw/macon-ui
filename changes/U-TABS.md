@@ -190,7 +190,7 @@ không sự kiện nút nào tới app. Test: `press_rebuild_release_table` (`te
 | P7 | chính | thân `t1` (3 tab) | gỡ thanh, rồi thêm lại | cùng chỗ | không gì |
 | P8 | chính | × `t1` đang hiện (3 tab) | con trỏ rời cửa sổ (mất hover, × của `t1` không còn vẽ) | cùng chỗ, không `PointerMoved` | không gì |
 | P9 | chính | × `t1` đang hiện (3 tab) | mất hover rồi trỏ lại cùng chỗ (× vẽ lại) | cùng chỗ | không gì (từ Codex tabs-r3: × thôi vẽ ở một khung ⇒ huỷ; trước đó `on_close(t1)`) |
-| P10 | chính | thân `t1` (3 tab) | mất hover | cùng chỗ | `on_select(t1)` |
+| P10 | chính | thân `t1` (3 tab) | mất hover | cùng chỗ | không gì (ui#136, `U-TOUCH-CANCEL.md`; trước đó `on_select(t1)`) |
 | P11 | chính | thân `t1` (3 tab) | thu hẹp thanh còn 300 dp | cùng chỗ (nay là `t2`) | không gì |
 | P12 | chính | × `t1` đang hiện (3 tab) | thu hẹp thanh còn 300 dp | cùng chỗ (nay ngoài thanh) | không gì |
 | P13 | chính | thân `t1` (3 tab) | thanh rộng 0 (vùng rỗng), rồi rộng lại | cùng chỗ | không gì |

@@ -101,6 +101,10 @@
 //!   vùng nhìn rồi bật lại/hiện lại cùng id vẫn phát thông điệp khi nhả nút chuột đã nhấn từ trước).
 //! - Mất focus cửa sổ: huỷ capture, bỏ trạng thái nhấn và chuỗi nhấp. `PointerLeft` không huỷ capture; huỷ
 //!   khi có lần nhấn mới mà capture còn (xem [`crate::capture`]).
+//! - **Lần chạm bị huỷ** (ui#136): lần nhả nút chính sau `PointerLeft` mà chưa có `PointerMoved` huỷ thao tác đang giữ thay vì
+//!   hoàn tất nó ([`cancel_release`], trước mọi widget): không cú nhấp, không thả tab, không áp vị trí nhả, chuỗi nhấp bị
+//!   cắt. Slider và vạch chia giữ giá trị đã phát; cỡ chưa phát của vạch bị bỏ. Có `PointerMoved` sau `PointerLeft` thì lần
+//!   nhả là lần nhả thường.
 //! - Nút phụ (giữa, phải...): thanh tab là đích `pointer_target` nhận nút giữa trước (mục "Thanh tab"); thanh không
 //!   nhận thì tới canvas có bộ nhận đang giữ capture hoặc là đích `pointer_target` (mục "Canvas"); không có canvas như
 //!   thế thì chuyển tiếp cho app. Cuộn: xem mục "Cuộn", "Thanh tab" và "Canvas" dưới đây. `ModifiersChanged` luôn
@@ -169,6 +173,7 @@
 //!   (phần đã cuộn khỏi vùng nhìn không trúng) và toạ độ cục bộ tính từ `rect` của khung đã vẽ, tức đã trừ độ lệch
 //!   cuộn. Lần nhả của lần nhấn canvas vẫn tới nó dù nhả trên dải thanh cuộn (nó vẫn giữ capture), nhưng không phải
 //!   click.
+//! - Lần chạm bị huỷ (mục "Con trỏ"): canvas đang giữ capture nhận `CaptureLost`, **không** nhận lần nhả.
 //! - Phím, `TextInput` và `Ime*` mà các bước ở trên **chuyển tiếp** tới một canvas được giao cho bộ nhận của nó
 //!   thay vì cho app ([`take_canvas_input`]). Canvas không có bộ nhận nuốt chúng.
 //! - **Một cổng giao.** Các bước ở đây chỉ chọn đích và đổi trạng thái; chúng **không bao giờ** gọi bộ nhận. Sự kiện
@@ -1118,6 +1123,10 @@ impl DragGeometry {
 #[derive(Debug, Clone)]
 pub(crate) struct InputState {
     pointer: Option<Point>,
+    /// Con trỏ đang ở ngoài cửa sổ: đã `PointerLeft`, chưa có `PointerMoved` hay lần nhấn nút chính nào sau đó. Lần nhả
+    /// nút chính tới lúc này là lần chạm bị huỷ ([`cancel_release`]). Khác `pointer.is_none()`: chưa có sự kiện con trỏ
+    /// nào thì không phải ở ngoài, và nút phụ hay con lăn ghi `pointer` mà không đưa con trỏ trở lại.
+    outside: bool,
     cursor: CursorIcon,
     pub focus_escape: Option<KeyChord>,
     /// Đích của phím đang giữ, chữ chờ và focus đang chờ (xem `crate::keyboard`).
@@ -1184,7 +1193,7 @@ enum PressSlot {
 ///   nhả; `Cancelled` bị nuốt; `Idle` (nút giữa) đi tiếp cho app.
 /// - **huỷ** ([`TabPresses::cancel`], chỗ **duy nhất** đặt `Cancelled`): khung mới được vẽ mà không còn vùng của đích,
 ///   thanh bị gỡ/reset/vô hiệu/vùng rỗng, nút chính mất capture ([`frame_committed`]); mất focus cửa sổ
-///   ([`window_focus_lost`]); nhấn nút khác.
+///   ([`window_focus_lost`]); lần chạm bị huỷ ([`cancel_release`], ô về `Idle` ngay vì lần nhả đã tới); nhấn nút khác.
 #[derive(Debug, Clone, Default)]
 struct TabPresses {
     primary: PressSlot,
@@ -1253,6 +1262,7 @@ impl Default for InputState {
     fn default() -> Self {
         Self {
             pointer: None,
+            outside: false,
             cursor: CursorIcon::Default,
             focus_escape: KeyChord::parse(DEFAULT_FOCUS_ESCAPE).ok(),
             keyboard: Keyboard::default(),
@@ -1300,12 +1310,27 @@ pub(crate) fn event_started(input: &mut InputState, event: &PlatformEvent) {
 /// Vị trí con trỏ đã lưu (`InputState::pointer`, nguồn của `sync_pointer` sau mỗi lần layout lại) theo **mọi** sự kiện
 /// mang toạ độ: `PointerMoved`, `PointerButton` (mọi nút) và `Scroll`. Ghi ở một chỗ, trước khi định tuyến (gọi từ
 /// `UiApp::handle`), nên không đường xử lý nào, kể cả đường trả về sớm, quên cập nhật. `PointerLeft` xoá nó ở
-/// `pointer_left`.
+/// `pointer_left`. Ngoại lệ: lần nhả nút chính khi con trỏ đang ở ngoài cửa sổ (`InputState::outside`, cũng được xoá ở
+/// đây) không dời vị trí: con trỏ vẫn ở ngoài.
 ///
 /// `PointerMoved` tự đồng bộ hover ở `pointer_moved`. Nút và con lăn mang toạ độ **khác** vị trí đã lưu thì đồng bộ ngay
 /// như một lần rê tới đó (hover, hình con trỏ, và xin khung để `commit_hover` ghi tab hover): nếu không, thanh tab chỉ
 /// nhận hover sau một khung, vì nó chỉ được ghi khi runtime đã coi thanh là đang hover.
 pub(crate) fn sync_pointer_position<Msg>(env: &mut Env<'_, Msg>, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::PointerMoved { .. }
+        | PlatformEvent::PointerButton {
+            button: PointerButton::Primary,
+            state: ButtonState::Pressed,
+            ..
+        } => env.input.outside = false,
+        PlatformEvent::PointerButton {
+            button: PointerButton::Primary,
+            state: ButtonState::Released,
+            ..
+        } if env.input.outside => return,
+        _ => {}
+    }
     match event {
         PlatformEvent::PointerMoved { position } => env.input.pointer = Some(*position),
         PlatformEvent::PointerButton { position, .. } | PlatformEvent::Scroll { position, .. }
@@ -1758,6 +1783,7 @@ pub(crate) fn pointer_moved<Msg: Clone>(
 /// `PointerLeft`: bỏ hover (canvas vừa hover nhận `PointerLeft` ở lần settle của cổng); capture giữ nguyên.
 pub(crate) fn pointer_left<Msg: Clone>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
     env.input.pointer = None;
+    env.input.outside = true;
     sync_and_redraw(env);
     Routed::consumed()
 }
@@ -1790,6 +1816,7 @@ pub(crate) fn pointer_button<Msg: Clone>(
     }
     match state {
         ButtonState::Pressed => press(env, event, position),
+        ButtonState::Released if env.input.outside => cancel_release(env),
         ButtonState::Released => release(env, event, position),
     }
 }
@@ -2068,6 +2095,36 @@ fn press<Msg: Clone>(
         event: event.clone(),
         to: PointerTo::Captor,
     })
+}
+
+/// Lần nhả nút chính khi con trỏ đang ở ngoài cửa sổ: hệ thống đã huỷ lần chạm (ui#136, [`crate::capture`]). Chỗ **duy
+/// nhất** xử lý nó, trước mọi widget: huỷ thao tác đang giữ, không kích hoạt, không áp vị trí nhả. `seen.capture` của canvas
+/// giữ nguyên nên cổng giao `CaptureLost` thay cho lần nhả.
+fn cancel_release<Msg: Clone>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
+    let owner = env.runtime.capture_mut().released_outside();
+    cancel_hold(env, owner.as_ref());
+    // Lần nhả đã tới: không còn lần nhấn nào chờ nó.
+    env.input.presses.release(TabButton::Primary);
+    sync_and_redraw(env);
+    if owner.is_some() {
+        env.host.request_redraw();
+    }
+    Routed::consumed()
+}
+
+/// Bỏ mọi thao tác mà lần nhấn nút chính đang giữ, không phát gì: các lần kéo, trạng thái nhấn của `owner` (chủ capture vừa
+/// bị huỷ), chuỗi nhấp và lần nhấn trên thanh tab. Giá trị và cỡ đã phát được giữ.
+fn cancel_hold<Msg>(env: &mut Env<'_, Msg>, owner: Option<&WidgetId>) {
+    env.input.scroll_drag = None;
+    env.input.text_drag = None;
+    env.input.slider = None;
+    split::cancel(env.runtime, env.input);
+    if let Some(owner) = owner {
+        set_pressed(env.runtime, owner, false);
+    }
+    click_step(env, ClickStep::Cut);
+    env.input.presses.cancel(TabButton::Primary);
+    settle_tab_drag(env);
 }
 
 fn release<Msg: Clone>(
@@ -2404,16 +2461,9 @@ fn activation_messages<Msg: Clone>(node: &InputNode<Msg>) -> Vec<Msg> {
 /// `FocusChanged(false)`: huỷ capture, bỏ trạng thái nhấn và chuỗi nhấp. Lần nhấn thanh tab đang giữ bị **huỷ**, không
 /// bị quên: lần nhả tới sau (nếu có) bị nuốt vì app chưa từng thấy lần nhấn (Codex tabs-r3 #3).
 pub(crate) fn window_focus_lost<Msg>(env: &mut Env<'_, Msg>) {
-    env.input.scroll_drag = None;
-    env.input.text_drag = None;
-    env.input.slider = None;
-    split::cancel(env.runtime, env.input);
-    if let Some(owner) = env.runtime.capture_mut().window_focus_lost() {
-        set_pressed(env.runtime, &owner, false);
-    }
-    click_step(env, ClickStep::Cut);
-    env.input.presses.cancel_all();
-    settle_tab_drag(env);
+    let owner = env.runtime.capture_mut().window_focus_lost();
+    cancel_hold(env, owner.as_ref());
+    env.input.presses.cancel(TabButton::Middle);
     // Lần nhả của các phím đang giữ có thể không bao giờ tới; yêu cầu focus đang chờ cũng bị huỷ.
     env.input.keyboard.window_focus_lost();
 }

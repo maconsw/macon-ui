@@ -5,8 +5,8 @@
 //! - Tại một thời điểm chỉ có một capture; `begin` khi đã có chủ khác là lỗi, không cướp.
 //! - Chủ tự nhả bằng `release`; widget khác không nhả hộ được.
 //! - Capture bị HỦY khi: widget chủ bị xóa khỏi cây (`widgets_removed`), cửa sổ mất focus
-//!   (`window_focus_lost`), hoặc có lần nhấn mới trong lúc capture còn (`press_while_captured`, chống kẹt
-//!   khi nền tảng không gửi lần nhả ở ngoài cửa sổ). Các hàm hủy trả về id chủ cũ (nếu có) để nơi gọi báo
+//!   (`window_focus_lost`), có lần nhấn mới trong lúc capture còn (`press_while_captured`, chống kẹt
+//!   khi nền tảng không gửi lần nhả ở ngoài cửa sổ), hoặc lần chạm bị hệ thống huỷ (`released_outside`). Các hàm hủy trả về id chủ cũ (nếu có) để nơi gọi báo
 //!   "mất capture" cho widget đó (trừ trường hợp widget đã bị xóa).
 //!
 //! Hợp đồng `PointerLeft` (đổi hành vi ở U6): con trỏ rời cửa sổ KHÔNG hủy capture, vì kéo thanh cuộn,
@@ -14,6 +14,11 @@
 //! giữ lại để nơi gọi không đổi, nhưng luôn trả `None` và không đổi gì. Chưa kiểm trên máy thật việc
 //! engine có gửi lần nhả ở ngoài cửa sổ hay không (U2-result, câu 1): nếu không gửi thì lần nhấn kế tiếp (hoặc
 //! mất focus cửa sổ) là lối thoát.
+//!
+//! Lần chạm bị huỷ (ui#136): engine báo nó bằng `PointerLeft` rồi nhả nút chính, không có `PointerMoved` ở giữa. Lần nhả
+//! nút chính tới khi con trỏ đang ở ngoài cửa sổ (đã `PointerLeft`, chưa có `PointerMoved` sau đó) vì vậy HỦY capture
+//! ([`PointerCapture::released_outside`]) thay vì hoàn tất thao tác. Chuột kéo ra ngoài mà vẫn báo `PointerMoved`, hay đã quay
+//! lại, thì lần nhả là lần nhả thường.
 
 use crate::id::WidgetId;
 use std::fmt;
@@ -99,6 +104,12 @@ impl PointerCapture {
     /// Experimental: Hủy capture khi có `PointerButton` `Pressed` mới trong lúc capture còn (lần nhả trước
     /// đã bị mất, ví dụ nhả ở ngoài cửa sổ mà nền tảng không báo). Trả chủ cũ nếu có.
     pub fn press_while_captured(&mut self) -> Option<WidgetId> {
+        self.owner.take()
+    }
+
+    /// Experimental: Hủy capture khi nút chính được nhả lúc con trỏ đang ở ngoài cửa sổ (lần chạm bị hệ thống huỷ, xem
+    /// đầu tệp). Trả chủ cũ nếu có.
+    pub fn released_outside(&mut self) -> Option<WidgetId> {
         self.owner.take()
     }
 
@@ -217,6 +228,15 @@ mod tests {
             "kéo ra ngoài cửa sổ vẫn giữ capture"
         );
         assert_eq!(c.pointer_left(), None);
+    }
+
+    #[test]
+    fn a_release_outside_the_window_cancels_capture() {
+        let mut c = PointerCapture::new();
+        c.begin(id(1)).unwrap();
+        assert_eq!(c.released_outside(), Some(id(1)));
+        assert_eq!(c.owner(), None);
+        assert_eq!(c.released_outside(), None);
     }
 
     #[test]
