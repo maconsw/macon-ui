@@ -550,3 +550,34 @@ fn keys_do_not_stick_when_the_minimum_dwarfs_the_step() {
         assert_eq!(h.app().value, MIN + f64::from(n) * 0.001, "nấc {n}");
     }
 }
+
+/// Bước nhỏ tới mức `f64` không đếm được nấc trong khoảng là không có bước: mũi tên đi 1 % khoảng.
+#[test]
+fn a_step_too_fine_to_count_is_no_step() {
+    let mut h: Volume = start(
+        0.5,
+        |v| Element::slider(Slider::new(*v, Msg::Widget).step(5e-324)),
+        |v, new| *v = new,
+    );
+    focus(&mut h);
+    h.press("Left");
+    assert!((h.app().value - 0.49).abs() < 1e-9, "{}", h.app().value);
+    let p = spot(&h, 0.25);
+    press_at(&mut h, p);
+    assert!((h.app().value - 0.25).abs() < 1e-4, "{}", h.app().value);
+    // Dưới độ phân giải của `f64` ở 1.7e9 (2.4e-7): từng nấc thì phím không đi được.
+    let mut h: Volume = start(
+        1.7e9,
+        |v| {
+            Element::slider(
+                Slider::new(*v, Msg::Widget)
+                    .range(1.7e9, 1.7e9 + 1.0)
+                    .step(1e-9),
+            )
+        },
+        |v, new| *v = new,
+    );
+    focus(&mut h);
+    h.press("Right");
+    assert!((h.app().value - 1.7e9 - 0.01).abs() < 1e-6);
+}

@@ -60,7 +60,8 @@ màu ở `//!` của từng module trong `widgets`.
    đổi gì và app kẹt ở giá trị giữa. Áp cây mới thì quên, nên app từ chối là giá trị của app lại có hiệu lực. Mất focus cửa sổ, bị vô
    hiệu hay bị modal che thì thôi kéo và **giữ** giá trị đã phát sau cùng, không trả về giá trị cũ.
 4. **`max` luôn chọn được**, kể cả khi khoảng không chia hết cho bước. Bước tính từ `min`. Giá trị app đưa vào không bị làm tròn; phím từ một
-   giá trị lệch bước đi tới nấc kề.
+   giá trị lệch bước đi tới nấc kề. Sai số khi so với nấc tăng theo độ lớn của khoảng; bước nhỏ hơn mức `f64` phân biệt được ở đó là
+   không có bước.
 5. PageUp/PageDown đi 10 % khoảng (làm tròn theo bước, ít nhất một bước); không có bước thì mũi tên đi 1 %.
 6. Khoảng không hữu hạn thì `range` không có tác dụng; `min > max` thì đổi chỗ; `NaN` là `min`. Không panic.
 7. `InputNode` có thêm `content` (vùng nội dung của layout) để vẽ và input dùng chung một phép tính vị trí núm (`widgets::slider::travel`).

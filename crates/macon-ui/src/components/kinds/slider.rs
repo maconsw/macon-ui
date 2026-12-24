@@ -17,7 +17,7 @@ pub struct Slider<Msg> {
     pub(crate) value: f64,
     pub(crate) min: f64,
     pub(crate) max: f64,
-    /// Hữu hạn và lớn hơn 0; `None`: liên tục.
+    /// Hữu hạn và lớn hơn 0; `None`: liên tục. Bước thật sự dùng là [`Slider::grid`] (khoảng có thể đặt sau).
     pub(crate) step: Option<f64>,
     pub(crate) on_change: Callback<f64, Msg>,
 }
@@ -46,7 +46,7 @@ impl<Msg> Slider<Msg> {
     }
 
     /// Experimental: Bước, tính từ `min`: người dùng chỉ chọn được `min`, `min + step`, … và `max` (luôn chọn được, kể cả khi khoảng
-    /// không chia hết). Không hữu hạn hoặc `<= 0` là không có bước. Giá trị app đưa vào **không** bị làm tròn theo bước.
+    /// không chia hết). Không hữu hạn, `<= 0`, hay nhỏ tới mức `f64` không phân biệt được hai nấc trong khoảng là không có bước. Giá trị app đưa vào **không** bị làm tròn theo bước.
     #[must_use]
     pub fn step(mut self, step: f64) -> Self {
         self.step = (step.is_finite() && step > 0.0).then_some(step);
@@ -91,11 +91,16 @@ impl<Msg> Slider<Msg> {
         NEAR + 4.0 * f64::EPSILON * self.min.abs().max(self.max.abs()) / step
     }
 
+    /// Bước, nếu các nấc phân biệt được: sai số tới nửa bước (kể cả vô cực, khi số nấc tràn `f64`) thì coi như không có bước.
+    fn grid(&self) -> Option<f64> {
+        self.step.filter(|&step| self.near(step) < 0.5)
+    }
+
     /// Giá trị chọn được gần nhất với phần `fraction` của khoảng (bị kẹp vào `0.0..=1.0`).
     pub(crate) fn at(&self, fraction: f64) -> f64 {
         let raw = self.min + (self.max - self.min) * fraction.clamp(0.0, 1.0);
         let raw = raw.clamp(self.min, self.max);
-        let Some(step) = self.step else {
+        let Some(step) = self.grid() else {
             return raw;
         };
         let last = ((self.max - self.min) / step + self.near(step)).floor();
@@ -138,7 +143,7 @@ impl<Msg> Slider<Msg> {
     /// ít nhất một; giá trị đang lệch bước thì nấc đầu tiên là nấc kề nó theo hướng đi.
     fn moved(&self, value: f64, part: f64, up: bool) -> f64 {
         let length = self.max - self.min;
-        let Some(step) = self.step else {
+        let Some(step) = self.grid() else {
             let by = if up { length * part } else { -length * part };
             return (value + by).clamp(self.min, self.max);
         };
