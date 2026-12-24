@@ -243,10 +243,16 @@
       ],
       "widgets": [
         "checkbox",
+        "dock",
+        "image",
         "list",
         "modal",
         "split",
-        "tabs"
+        "table",
+        "tabs",
+        "text_area",
+        "text_input",
+        "virtual_list"
       ]
     },
     {
