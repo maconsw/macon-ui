@@ -943,7 +943,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 9
+            "tests": 10
           },
           {
             "file": "tests/ime_focus.rs",
@@ -2735,7 +2735,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 9
+            "tests": 10
           },
           {
             "file": "tests/ime_focus.rs",
@@ -5724,7 +5724,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 9
+            "tests": 10
           },
           {
             "file": "tests/ime_focus.rs",
@@ -6026,7 +6026,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 9
+            "tests": 10
           },
           {
             "file": "tests/scroll.rs",
@@ -6969,7 +6969,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 9
+            "tests": 10
           },
           {
             "file": "tests/ime_focus.rs",
@@ -8493,7 +8493,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 9
+            "tests": 10
           },
           {
             "file": "tests/ime_focus.rs",
@@ -9287,7 +9287,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 9
+            "tests": 10
           },
           {
             "file": "tests/invalidation_counts.rs",
@@ -10935,7 +10935,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "import",
-            "tests": 9
+            "tests": 10
           },
           {
             "file": "tests/ime_focus.rs",
@@ -11990,7 +11990,7 @@
           {
             "file": "tests/image_gpu.rs",
             "match": "name",
-            "tests": 9
+            "tests": 10
           }
         ],
         "unit": 5

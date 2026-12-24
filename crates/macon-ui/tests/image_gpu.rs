@@ -11,7 +11,9 @@ use macon_ui::engine::Error;
 use macon_ui::engine::display_list::{DisplayList, ImageSampling, Primitive};
 use macon_ui::engine::geometry::{Color, Size};
 use macon_ui::engine::graphics::image::DecodedImage;
-use macon_ui::engine::graphics::texture::{PixelRegion, TextureHandle, TextureStatus};
+use macon_ui::engine::graphics::texture::{
+    PixelRegion, TextureFailure, TextureHandle, TextureStatus,
+};
 use macon_ui::engine::headless::{self, HeadlessConfig, TimeMode};
 use macon_ui::engine::offscreen::{Image as Frame, OffscreenConfig, OffscreenRenderer};
 use macon_ui::engine::platform::{App, Context, PlatformEvent};
@@ -417,15 +419,23 @@ fn offscreen_textures_live_and_die_through_the_ui_context() {
     assert_eq!(log, ["ready phải", "ready trái", "ready trái"]);
 }
 
-/// Chạy ví dụ tới khi ảnh đã được GPU xác nhận và có một khung sau đó.
+/// Chạy ví dụ tới khi ảnh đã được GPU xác nhận hay báo lỗi và có một khung sau đó.
 struct UntilReady {
     app: UiApp<example::ImageApp>,
+    /// Đổi `TextureStatus` engine gửi cho texture thật thành `Failed`: engine không có móc tiêm lỗi từ ngoài crate.
+    fail_upload: bool,
     outcome: Arc<Mutex<Option<example::Picture>>>,
 }
 
 impl App for UntilReady {
-    fn event(&mut self, event: PlatformEvent, ctx: &mut Context) {
+    fn event(&mut self, mut event: PlatformEvent, ctx: &mut Context) {
         let drew = matches!(event, PlatformEvent::RedrawRequested);
+        if let PlatformEvent::TextureStatus { status, .. } = &mut event
+            && self.fail_upload
+        {
+            assert_eq!(*status, TextureStatus::Ready);
+            *status = TextureStatus::Failed(TextureFailure::Validation);
+        }
         self.app.handle(event, ctx);
         let picture = self.app.app().picture();
         let done = match picture {
@@ -440,12 +450,12 @@ impl App for UntilReady {
     }
 }
 
-/// Ví dụ `image` trên vòng headless thật: luồng nền giải mã, `Woken`, tạo texture, `Ready`, ảnh hiện ra.
-#[test]
-fn offscreen_the_example_loads_on_a_thread_and_shows_the_image() {
+/// Chạy ví dụ `image` trên vòng headless thật; trả trạng thái cuối và khung cuối, `None` khi không có adapter.
+fn run_example(fail_upload: bool) -> Option<(example::Picture, Frame)> {
     let outcome = Arc::new(Mutex::new(None));
     let app = UntilReady {
         app: UiApp::new(example::ImageApp::new(None)),
+        fail_upload,
         outcome: Arc::clone(&outcome),
     };
     let config = headless_config(Size::new(640.0, 420.0))
@@ -454,18 +464,49 @@ fn offscreen_the_example_loads_on_a_thread_and_shows_the_image() {
     let mut last = None;
     match headless::run(config, app, |frame| last = Some(frame.clone())) {
         Ok(()) => {}
-        Err(Error::NoAdapter(reason)) => return skip(&reason),
+        Err(Error::NoAdapter(reason)) => {
+            skip(&reason);
+            return None;
+        }
         Err(e) => panic!("{e}"),
     }
     let outcome = outcome.lock().expect("outcome").clone();
+    Some((
+        outcome.expect("có trạng thái cuối"),
+        last.expect("có khung"),
+    ))
+}
+
+/// Số pixel của dải màu ví dụ trên một hàng của khung: kênh lam của nó là 160 ở mọi nơi ngoài lưới; nền thì không.
+fn picture_pixels(frame: &Frame) -> usize {
+    (100..300)
+        .filter(|x| frame.pixel(*x, 180)[2].abs_diff(160) <= 2)
+        .count()
+}
+
+/// Ví dụ `image` trên vòng headless thật: luồng nền giải mã, `Woken`, tạo texture, `Ready`, ảnh hiện ra.
+#[test]
+fn offscreen_the_example_loads_on_a_thread_and_shows_the_image() {
+    let Some((outcome, frame)) = run_example(false) else {
+        return;
+    };
     assert!(
-        matches!(outcome, Some(example::Picture::Shown { ready: true, .. })),
+        matches!(outcome, example::Picture::Shown { ready: true, .. }),
         "{outcome:?}"
     );
-    // Kênh lam của dải màu là 160 ở mọi nơi ngoài lưới; nền của khung thì không.
-    let frame = last.expect("có khung");
-    let blue = (100..300)
-        .filter(|x| frame.pixel(*x, 180)[2].abs_diff(160) <= 2)
-        .count();
-    assert!(blue > 100, "chỉ {blue} pixel của ảnh trên một hàng");
+    let shown = picture_pixels(&frame);
+    assert!(shown > 100, "chỉ {shown} pixel của ảnh trên một hàng");
+}
+
+/// `TextureStatus::Failed` của texture ví dụ đang hiện: ví dụ sang trạng thái lỗi và khung bỏ ảnh.
+#[test]
+fn offscreen_a_failed_upload_shows_the_failure_state() {
+    let Some((outcome, frame)) = run_example(true) else {
+        return;
+    };
+    assert!(
+        matches!(&outcome, example::Picture::Failed(why) if why == "GPU báo lỗi Validation"),
+        "{outcome:?}"
+    );
+    assert_eq!(picture_pixels(&frame), 0);
 }
