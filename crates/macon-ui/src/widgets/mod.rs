@@ -82,6 +82,9 @@
 //!
 //! [`menu`] và [`select`] (U-POPUP) ghép từ widget sẵn có: popup chứa vùng cuộn chứa một node `list`, các mục là hàng
 //! `list_entry` riêng (`ListEntry::Menu`, `ListEntry::Separator`). Ô chọn là một nút và một menu neo vào nó.
+//!
+//! [`tooltip`] (U-CONTEXT-MENU) là chú thích của phần tử bất kỳ: thuộc tính của `Element`, không phải `ElementKind`, nên không có node.
+//! Lúc nào hiện do `dispatch::tooltip` quyết; tệp này đặt chỗ và vẽ sau mọi thứ khác.
 
 pub mod button;
 pub mod canvas;
@@ -105,4 +108,5 @@ pub mod table;
 pub mod tabs;
 pub mod text_area;
 pub mod text_input;
+pub mod tooltip;
 pub mod virtual_list;

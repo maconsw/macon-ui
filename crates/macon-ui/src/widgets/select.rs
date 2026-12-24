@@ -8,7 +8,7 @@
 //! ```
 //!
 //! - [`Select::button`] là một nút có khoá của select, nhãn là lựa chọn `selected` đầu tiên (không có thì
-//!   [`Select::placeholder`]) và dấu ▾; nhấp, Enter hay Space phát `on_open`.
+//!   [`Select::placeholder`]) và dấu ▾; nhấp, Enter, Space hay ↓ phát `on_open`.
 //! - [`Select::menu`] neo vào nút đó và không hẹp hơn nó; mục đang chọn là mục hoạt động. Chọn một mục phát `on_select` của mục;
 //!   app đổi giá trị **và** đóng menu trong `update`. Đóng thì focus về nút. Hành vi khác ở [`widgets::menu`](crate::widgets::menu).
 //!
@@ -74,6 +74,7 @@ impl<Msg: Clone> Select<Msg> {
         let value = selected.map_or(&self.placeholder, |option| &option.label);
         Element::button(format!("{value}  ▾"), self.on_open.clone())
             .disabled(self.disabled)
+            .activate_on_down()
             .with_key(self.key.clone())
     }
 

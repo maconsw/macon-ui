@@ -1,0 +1,20 @@
+rect 0.00,0.00 400.00x300.00 fill=#FAFAFAFF r=0.00 border=none
+rect 8.00,8.00 52.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+rect 8.00,8.00 52.00x32.00 fill=#1C1C1C14 r=4.00 border=none
+text 20.00,15.00 "save" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 8.00,44.00 59.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+text 20.00,51.00 "below" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 8.00,80.00 45.00x32.00 fill=#F0F0F061 r=4.00 border=1.00/#76767661
+text 20.00,87.00 "off" size=14.00 family=SansSerif max_w=- color=#1C1C1C61 spans=0
+rect 8.00,116.00 59.00x59.00 fill=#FFFFFFFF r=8.00 border=none
+text 20.00,128.00 "trong" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+text 20.00,146.00 "riêng" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,179.00 150.00x80.00
+  text 8.00,179.00 "dòng 0" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  text 8.00,197.00 "dòng 1" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  text 8.00,214.00 "dòng 2" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  text 8.00,232.00 "dòng 3" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  text 8.00,249.00 "dòng 4" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+  rect 152.00,179.00 6.00x24.00 fill=#767676FF r=3.00 border=none
+rect 8.00,44.00 58.00x23.00 fill=#FFFFFFFF r=4.00 border=1.00/#767676FF
+text 16.00,48.00 "Lưu tệp" size=12.00 family=SansSerif max_w=320.00 color=#1C1C1CFF spans=0

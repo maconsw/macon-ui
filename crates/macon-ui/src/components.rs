@@ -8,6 +8,9 @@
 //! layout và vẽ nằm ở các module khác; xử lý sự kiện nằm ở `dispatch` (U6), cấu hình bằng thuộc tính tương tác
 //! ở cấp phần tử ([`InteractionProps`]).
 
+use std::sync::Arc;
+
+use crate::callback::Callback;
 use crate::components::kinds::canvas::Canvas;
 use crate::components::kinds::checkbox::Checkbox;
 use crate::components::kinds::dock::DockParts;
@@ -24,7 +27,7 @@ use crate::components::kinds::tabs::TabBar;
 use crate::components::kinds::text_area::TextArea;
 use crate::components::kinds::text_input::TextInput;
 use crate::components::kinds::virtual_list::VirtualList;
-use crate::engine::geometry::Size;
+use crate::engine::geometry::{Point, Size};
 use crate::engine::input::{CursorIcon, Key as InputKey, NamedKey};
 use crate::engine::text::{FontStyle, FontWeight, TextStyle};
 use crate::id::Key;
@@ -277,7 +280,8 @@ impl<Msg> ElementKind<Msg> {
 /// Experimental: Các nhóm phím điều hướng mà một widget **giữ cho mình** khi đang focus, thay vì để UI dùng
 /// (ví dụ canvas terminal giữ Tab, Esc và mũi tên cho chương trình chạy trong nó).
 ///
-/// Phím không thuộc nhóm nào (chữ cái, số, Space, F1..F12...) luôn tới widget đang focus. Phím tắt cấp app
+/// Phím không thuộc nhóm nào (chữ cái, số, Space, F1..F12...) luôn tới widget đang focus; ngoại lệ: ContextMenu và
+/// Shift+F10 khi nó hay tổ tiên có [`Element::on_context_menu`] (canvas có bộ nhận sự kiện vẫn nhận trước). Phím tắt cấp app
 /// ([`Ui::on_key`](crate::runtime::Ui::on_key)) và hợp phím thoát focus (mặc định `Ctrl+Shift+F6`) luôn chạy
 /// TRƯỚC, nên widget giữ mọi phím cũng không nhốt người dùng.
 ///
@@ -429,6 +433,11 @@ pub struct Element<Msg> {
     /// `padding` đã được gọi tường minh (kể cả với `Insets::ZERO`): chặn padding mặc định của loại widget.
     padding_set: bool,
     interaction: InteractionProps,
+    /// Ngoài `InteractionProps` vì kiểu đó không generic theo `Msg` (và là `Copy`).
+    on_context_menu: Option<Callback<Point, Msg>>,
+    /// Nút: ↓ kích hoạt như Enter (`Select::button`).
+    down_activates: bool,
+    tooltip: Option<Arc<str>>,
 }
 
 impl<Msg> Element<Msg> {
@@ -442,6 +451,9 @@ impl<Msg> Element<Msg> {
             style: StyleProps::default(),
             padding_set: false,
             interaction: InteractionProps::default(),
+            on_context_menu: None,
+            down_activates: false,
+            tooltip: None,
         }
     }
 
@@ -680,6 +692,64 @@ impl<Msg> Element<Msg> {
         self
     }
 
+    /// Experimental: Thông điệp khi người dùng xin menu ngữ cảnh trên phần tử: nhấn nút phụ, hoặc phím ContextMenu hay
+    /// Shift+F10 khi phần tử (hay hậu duệ của nó) đang focus. `f` nhận một điểm của cửa sổ (dp), đưa thẳng vào
+    /// [`Anchor::Point`] của một [`Menu`](crate::widgets::menu::Menu); app mở menu trong `update`.
+    ///
+    /// Dùng được trên mọi loại phần tử, kể cả nhãn và panel, và không làm phần tử focus được hay thành đích của con trỏ. Hàng
+    /// của danh sách và bảng có hàm cùng tên ở [`ListItem`](crate::widgets::list::ListItem::on_context_menu) và
+    /// [`TableRow`](crate::widgets::table::TableRow::on_context_menu).
+    ///
+    /// **Lan:** đi từ phần tử trên cùng dưới con trỏ (hay phần tử đang focus; với danh sách là hàng hoạt động) lên các tổ tiên;
+    /// phần tử **trong cùng** có đăng ký và không vô hiệu nhận, các tổ tiên khác không nhận. Không ra ngoài modal hay popup
+    /// trên cùng. Không ai đăng ký thì sự kiện đi như trước (`Ui::on_platform_event`).
+    ///
+    /// - Thông điệp phát ngay lúc **nhấn**; lần nhả tương ứng không tới app. Focus và mục chọn không đổi.
+    /// - Đang giữ nút chính (kéo) thì nhấn nút phụ không mở menu.
+    /// - Phím: điểm là góc dưới trái phần thấy được của phần tử đang focus (danh sách: của hàng hoạt động).
+    /// - [`Canvas`] có `on_event` tự nhận nút phụ và phím như trước: đăng ký trên nó và trên tổ tiên của nó không được gọi.
+    #[must_use]
+    pub fn on_context_menu(mut self, f: impl Fn(Point) -> Msg + Send + Sync + 'static) -> Self {
+        self.on_context_menu = Some(Callback::new(f));
+        self
+    }
+
+    /// Như [`Element::on_context_menu`], với closure đã bọc (hàng danh sách chuyển đăng ký của nó sang phần tử).
+    pub(crate) fn with_context_menu(mut self, f: Option<Callback<Point, Msg>>) -> Self {
+        self.on_context_menu = f;
+        self
+    }
+
+    /// Đăng ký menu ngữ cảnh, nếu có.
+    pub(crate) fn context_menu(&self) -> Option<&Callback<Point, Msg>> {
+        self.on_context_menu.as_ref()
+    }
+
+    /// Nút: ↓ (không kèm Ctrl/Alt/Logo) cũng kích hoạt nó.
+    pub(crate) fn activate_on_down(mut self) -> Self {
+        self.down_activates = true;
+        self
+    }
+
+    /// Xem [`Element::activate_on_down`].
+    pub(crate) fn down_activates(&self) -> bool {
+        self.down_activates
+    }
+
+    /// Experimental: Chú thích ngắn hiện cạnh phần tử khi con trỏ dừng trên nó, hoặc khi nó nhận focus bằng Tab. Chuỗi rỗng là
+    /// không có. Hành vi và giới hạn ở [`widgets::tooltip`](crate::widgets::tooltip).
+    #[must_use]
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        let text: String = text.into();
+        self.tooltip = (!text.is_empty()).then(|| text.into());
+        self
+    }
+
+    /// Chữ của chú thích, nếu có.
+    pub(crate) fn tooltip_text(&self) -> Option<&Arc<str>> {
+        self.tooltip.as_ref()
+    }
+
     /// Experimental: Thuộc tính tương tác hiện có.
     pub fn interaction_props(&self) -> &InteractionProps {
         &self.interaction
@@ -877,6 +947,9 @@ mod tests {
             style: _,
             padding_set: _,
             interaction: _,
+            on_context_menu: _,
+            down_activates: _,
+            tooltip: _,
         } = Element::<Msg>::label("x");
     }
 

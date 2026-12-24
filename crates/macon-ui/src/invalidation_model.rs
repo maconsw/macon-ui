@@ -455,6 +455,7 @@ fn part_index(part: PaintPart) -> usize {
         PaintPart::Body => 0,
         PaintPart::Scrollbar => 1,
         PaintPart::Ring => 2,
+        PaintPart::Tooltip => 3,
     }
 }
 
@@ -467,8 +468,8 @@ struct NodeFacts {
     children: Vec<WidgetId>,
     /// `rect`, `content`, `wrap_width`, `clip`, `measured`, `content_size`, `scroll`, `columns` (dạng `Debug`: so theo bit cả `-0.0`, `NaN`).
     geometry: String,
-    /// Lệnh vẽ của nút (kèm clip) theo từng phần (`PaintPart`: thân, thanh cuộn, vòng focus), theo thứ tự phát.
-    parts: [Vec<Cmd>; 3],
+    /// Lệnh vẽ của nút (kèm clip) theo từng phần (`PaintPart`: thân, thanh cuộn, vòng focus, chú thích), theo thứ tự phát.
+    parts: [Vec<Cmd>; 4],
     /// `StyleProps::surface` của phần tử (phụ thuộc vẽ khai báo: nền của tổ tiên).
     surface: SurfaceRole,
     /// Bit mà runtime lưu cho nút ở khung này (không dùng trong phần oracle).
@@ -590,7 +591,7 @@ where
     let elements = preorder(app.built_tree().expect("có cây"));
     assert_eq!(elements.len(), layout.len(), "{ctx}");
     let rt = app.runtime();
-    let mut parts: Vec<[Vec<Cmd>; 3]> = vec![Default::default(); layout.len()];
+    let mut parts: Vec<[Vec<Cmd>; 4]> = vec![Default::default(); layout.len()];
     let mut list = Vec::with_capacity(trace.len());
     let mut owners = Vec::with_capacity(trace.len());
     for (owner, part, clip, primitive) in trace {
@@ -750,8 +751,8 @@ fn simulate(f0: &Frame, f1: &Frame, bits: &[Invalidation]) -> Option<String> {
         }
     }
     // Lệnh của từng nút: phát lại (khung đầy đủ) hay giữ của khung trước.
-    let empty: [Vec<Cmd>; 3] = Default::default();
-    let mut kept: Vec<&[Vec<Cmd>; 3]> = Vec::with_capacity(f1.nodes.len());
+    let empty: [Vec<Cmd>; 4] = Default::default();
+    let mut kept: Vec<&[Vec<Cmd>; 4]> = Vec::with_capacity(f1.nodes.len());
     for (i, x) in f1.nodes.iter().enumerate() {
         let old = f0.old_of(x);
         let repaint = match old {
@@ -799,13 +800,13 @@ fn simulate(f0: &Frame, f1: &Frame, bits: &[Invalidation]) -> Option<String> {
 
 /// Thứ tự phát các phần (`PaintPart`) của khung `f`, mô hình **độc lập** của duyệt cây trong `paint` (không đọc vết
 /// vẽ): thân của mỗi nút theo thứ tự duyệt trước, thanh cuộn của nút sau mọi hậu duệ của nó, rồi vòng focus của các nút
-/// theo thứ tự cây (chỉ nút đang focus có lệnh ở phần này).
+/// theo thứ tự cây (chỉ nút đang focus có lệnh ở phần này), rồi chú thích (chỉ phần tử của nó có lệnh).
 fn paint_order(f: &Frame) -> Vec<(usize, PaintPart)> {
     enum Visit {
         Enter(usize),
         Exit(usize),
     }
-    let mut out = Vec::with_capacity(3 * f.nodes.len());
+    let mut out = Vec::with_capacity(4 * f.nodes.len());
     let mut stack: Vec<Visit> = Vec::new();
     if !f.nodes.is_empty() {
         stack.push(Visit::Enter(0));
@@ -823,6 +824,7 @@ fn paint_order(f: &Frame) -> Vec<(usize, PaintPart)> {
         }
     }
     out.extend((0..f.nodes.len()).map(|i| (i, PaintPart::Ring)));
+    out.extend((0..f.nodes.len()).map(|i| (i, PaintPart::Tooltip)));
     out
 }
 
