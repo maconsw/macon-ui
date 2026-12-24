@@ -14,6 +14,9 @@ này chỉ **cộng thêm** một phương thức `Experimental`; không đổi 
 - **Chỉ đo khi painter chạy**: khung dùng lại lệnh vẽ cũ không đo gì. Không có bộ nhớ đệm riêng: mỗi lời gọi là một lần đo.
   Font đổi thì thế hệ chữ đổi và painter chạy lại (K6).
 - **Gọi `paint::paint` trực tiếp** (không có host): số đo danh nghĩa, `FixedAdvanceMeasure` mặc định, như hàng danh sách.
+  Khoá bộ nhớ đệm của canvas (`CacheKey::nominal_text`) ghi nguồn đo: `paint::paint` trên layout và runtime của một `UiApp`
+  đang chạy dùng chung bộ nhớ đệm với nó, mà thế hệ chữ không phân biệt hai nguồn. Xen kẽ hai nguồn thì painter chạy lại
+  mỗi lần đổi nguồn.
 
 ## Quyết định
 
@@ -54,6 +57,8 @@ lưới của nó cố ý dùng ô cỡ cố định.
 - `nothing_is_measured_for_the_painter_while_it_does_not_run`: khung dựng lại cùng `paint_key` không đo; đổi `paint_key` đo lại
   đúng một lần.
 - `paint_without_a_host_measures_nominally`.
+- `a_nominal_paint_and_a_host_paint_never_share_a_cached_list`: `app_mut()` đổi `paint_key`, `paint::paint` trên layout và
+  runtime của `UiApp`, rồi `RedrawRequested`: khung thật đo bằng host; và chiều ngược lại. Đỏ khi khoá chưa có nguồn đo.
 - `a_new_text_generation_gives_the_painter_the_new_measurement`: bản đo và thế hệ chữ đổi giữa chừng, `paint_key` giữ nguyên:
   painter đo lại đúng một lần và nhận số mới, bằng số của nhãn (hành vi đã có, test khoá lại).
 

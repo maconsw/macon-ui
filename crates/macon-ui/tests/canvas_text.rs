@@ -1,6 +1,6 @@
 //! Đo chữ trong painter của `Canvas` (`CanvasPaint::text_size`): cùng số đo với nhãn (bản đo của host), số đo sai được làm
 //! sạch như nhãn, không đo khi painter không chạy, đo lại khi thế hệ chữ đổi, và bản đo danh nghĩa khi gọi `paint` trực
-//! tiếp (không có host).
+//! tiếp (không có host), kể cả trên runtime của một `UiApp` đang chạy: hai nguồn đo không dùng chung lệnh vẽ.
 
 use std::sync::{Arc, Mutex};
 
@@ -175,6 +175,38 @@ fn paint_without_a_host_measures_nominally() {
     let nominal = FixedAdvanceMeasure::default().measure(LABEL, &style);
     assert!(nominal.width > 0.0);
     assert_eq!(seen.lock().unwrap()[0].0, nominal);
+}
+
+/// `paint` gọi trực tiếp trên layout và runtime của một `UiApp` đang chạy (app xem trước khung) dùng chung bộ nhớ đệm
+/// của canvas với `UiApp`: lệnh vẽ theo số đo danh nghĩa không được tới khung thật, và ngược lại.
+#[test]
+fn a_nominal_paint_and_a_host_paint_never_share_a_cached_list() {
+    let host_size = Size::new(37.25, 11.5);
+    let (mut h, seen, _) = start(host_size);
+    let theme = Theme::light();
+    let nominal =
+        FixedAdvanceMeasure::default().measure(LABEL, &theme.typography.style_for(TextRole::Body));
+    assert_ne!(nominal, host_size);
+    let preview = |h: &Harness<Doc>| {
+        let view = h.app().view();
+        let ui = h.ui_app();
+        let input = PaintInput::new(&theme, 1.0);
+        paint(&view, ui.layout(), ui.runtime(), &input).expect("paint");
+    };
+    let sizes = || -> Vec<Size> { seen.lock().unwrap().iter().map(|s| s.0).collect() };
+
+    h.app_mut().key = 1;
+    preview(&h);
+    assert_eq!(sizes(), [host_size, nominal]);
+    h.render();
+    assert_eq!(
+        sizes(),
+        [host_size, nominal, host_size],
+        "khung thật đo bằng host, không dùng lại lệnh vẽ danh nghĩa"
+    );
+    // Chiều ngược lại, khoá không đổi: lượt vẽ danh nghĩa không dùng lại lệnh vẽ của host.
+    preview(&h);
+    assert_eq!(sizes(), [host_size, nominal, host_size, nominal]);
 }
 
 /// Bản đo đổi được cỡ giữa chừng (như font đổi).

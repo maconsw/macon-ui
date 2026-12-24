@@ -209,7 +209,16 @@ pub(crate) fn paint_measured<Msg>(
 ) -> Result<(DisplayList, TabFrames), PaintError> {
     let measure = RefCell::new(measure);
     let meter = |text: &str, style: &TextStyle| measure.borrow_mut().measure(text, style);
-    paint_metered(root, layout, runtime, input, TextMeter(&meter))
+    paint_metered(
+        root,
+        layout,
+        runtime,
+        input,
+        TextMeter {
+            measure: &meter,
+            nominal: false,
+        },
+    )
 }
 
 /// Phần chung của [`paint_frames`] và [`paint_measured`].

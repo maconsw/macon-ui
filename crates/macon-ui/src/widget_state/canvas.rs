@@ -12,7 +12,7 @@ use crate::engine::scheduler::TimerId;
 use crate::id::WidgetId;
 use crate::themes::Theme;
 
-/// Khoá bộ nhớ đệm: mọi đầu vào của painter (K2, K3, K4, K5, K6, K7 và `window_focused`).
+/// Khoá bộ nhớ đệm: mọi đầu vào của painter (K2, K3, K4, K5, K6, K7, `window_focused` và nguồn đo chữ).
 ///
 /// `text_generation` (K6) là giá trị không trong suốt của engine: chỉ so bằng/khác với lần painter chạy gần nhất.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,6 +22,9 @@ pub(crate) struct CacheKey {
     pub(crate) scale_factor: f32,
     pub(crate) theme: Theme,
     pub(crate) text_generation: u64,
+    /// Painter đo chữ bằng bản đo danh nghĩa (`paint::paint`, không có host) thay vì bản đo của host. Thế hệ chữ không
+    /// phân biệt hai nguồn, mà `paint::paint` trên runtime của một `UiApp` dùng chung bộ nhớ đệm với nó.
+    pub(crate) nominal_text: bool,
     pub(crate) focused: bool,
     pub(crate) hovered: bool,
     pub(crate) pressed: bool,
@@ -597,6 +600,7 @@ mod tests {
             scale_factor: 1.0,
             theme: Theme::light(),
             text_generation: 0,
+            nominal_text: false,
             focused: false,
             hovered: false,
             pressed: false,

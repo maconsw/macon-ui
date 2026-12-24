@@ -67,7 +67,7 @@ impl CanvasPaint<'_> {
     /// - Gọi [`paint`](crate::paint::paint) trực tiếp thì không có host: số đo là danh nghĩa
     ///   ([`FixedAdvanceMeasure`](crate::layouts::FixedAdvanceMeasure) mặc định).
     pub fn text_size(&self, text: &str, style: &TextStyle) -> Size {
-        let size = (self.meter.0)(text, style);
+        let size = (self.meter.measure)(text, style);
         Size::new(sane(size.width), sane(size.height))
     }
 }
@@ -75,7 +75,11 @@ impl CanvasPaint<'_> {
 /// Bản đo chữ mà một lượt vẽ cho painter của canvas mượn (chưa làm sạch số đo). Là `Fn` chứ không phải `&mut dyn
 /// TextMeasure` vì painter chỉ có `&CanvasPaint`; `CanvasPaint` nhờ vậy vẫn `Copy` và hiệp biến theo `'a`.
 #[derive(Clone, Copy)]
-pub(crate) struct TextMeter<'a>(pub(crate) &'a dyn Fn(&str, &TextStyle) -> Size);
+pub(crate) struct TextMeter<'a> {
+    pub(crate) measure: &'a dyn Fn(&str, &TextStyle) -> Size,
+    /// Số đo danh nghĩa (lượt vẽ không có host), không phải của host. Vào khoá bộ nhớ đệm lệnh vẽ của canvas.
+    pub(crate) nominal: bool,
+}
 
 impl fmt::Debug for TextMeter<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

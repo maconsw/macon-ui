@@ -916,7 +916,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 5
+            "tests": 6
           },
           {
             "file": "tests/canvas_textgen.rs",
@@ -1860,47 +1860,47 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 206,
+          "line": 210,
           "methods": [
             {
               "class": "production",
-              "line": 209,
+              "line": 213,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 224,
+              "line": 228,
               "name": "on_event",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 235,
+              "line": 239,
               "name": "focusable",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 244,
+              "line": 248,
               "name": "key_capture",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 252,
+              "line": 256,
               "name": "ime_cursor_area",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 260,
+              "line": 264,
               "name": "cursor",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 269,
+              "line": 273,
               "name": "paint_key",
               "vis": "pub"
             }
@@ -2628,11 +2628,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 80,
+          "line": 84,
           "methods": [
             {
               "class": "production",
-              "line": 81,
+              "line": 85,
               "name": "fmt",
               "vis": ""
             }
@@ -2644,11 +2644,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 173,
+          "line": 177,
           "methods": [
             {
               "class": "production",
-              "line": 174,
+              "line": 178,
               "name": "eq",
               "vis": ""
             }
@@ -2660,11 +2660,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 179,
+          "line": 183,
           "methods": [
             {
               "class": "production",
-              "line": 180,
+              "line": 184,
               "name": "fmt",
               "vis": ""
             }
@@ -2811,7 +2811,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 5
+            "tests": 6
           },
           {
             "file": "tests/canvas_textgen.rs",
@@ -5876,7 +5876,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 5
+            "tests": 6
           },
           {
             "file": "tests/checkbox.rs",
@@ -6243,7 +6243,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 5
+            "tests": 6
           },
           {
             "file": "tests/checkbox.rs",
@@ -7172,7 +7172,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 5
+            "tests": 6
           },
           {
             "file": "tests/canvas_textgen.rs",
@@ -8741,7 +8741,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 5
+            "tests": 6
           },
           {
             "file": "tests/checkbox.rs",
@@ -9720,7 +9720,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 5
+            "tests": 6
           },
           {
             "file": "tests/checkbox.rs",
@@ -10047,125 +10047,125 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 244,
+          "line": 247,
           "methods": [
             {
               "class": "test-only",
-              "line": 252,
+              "line": 255,
               "name": "fingerprint",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 272,
+              "line": 275,
               "name": "retire",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 299,
+              "line": 302,
               "name": "click_lost",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 313,
+              "line": 316,
               "name": "next_farewell",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 319,
+              "line": 322,
               "name": "farewell",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 324,
+              "line": 327,
               "name": "has_farewells",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 329,
+              "line": 332,
               "name": "take_retired_timers",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 337,
+              "line": 340,
               "name": "click_step",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 441,
+              "line": 444,
               "name": "click_count",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 446,
+              "line": 449,
               "name": "hit",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 457,
+              "line": 460,
               "name": "put",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 462,
+              "line": 465,
               "name": "retain",
               "vis": "pub(crate)"
             },
             {
               "class": "test-only",
-              "line": 468,
+              "line": 471,
               "name": "ids",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 489,
+              "line": 492,
               "name": "size_event",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 503,
+              "line": 506,
               "name": "size_delivered",
               "vis": "pub(crate)"
             },
             {
               "class": "test-only",
-              "line": 517,
+              "line": 520,
               "name": "ime_reported",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 529,
+              "line": 532,
               "name": "ime_changed",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 534,
+              "line": 537,
               "name": "ime_delivered",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 540,
+              "line": 543,
               "name": "forget_host_ime",
               "vis": "pub(crate)"
             },
             {
               "class": "production",
-              "line": 548,
+              "line": 551,
               "name": "ime_forget",
               "vis": "pub(crate)"
             }
@@ -10221,17 +10221,17 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 176,
+          "line": 179,
           "methods": [
             {
               "class": "production",
-              "line": 177,
+              "line": 180,
               "name": "cancel",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 180,
+              "line": 183,
               "name": "arm",
               "vis": ""
             }
@@ -10243,17 +10243,17 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 189,
+          "line": 192,
           "methods": [
             {
               "class": "production",
-              "line": 190,
+              "line": 193,
               "name": "cancel",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 191,
+              "line": 194,
               "name": "arm",
               "vis": ""
             }
@@ -10265,11 +10265,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 231,
+          "line": 234,
           "methods": [
             {
               "class": "production",
-              "line": 232,
+              "line": 235,
               "name": "clone",
               "vis": ""
             }
@@ -10639,11 +10639,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 120,
+          "line": 122,
           "methods": [
             {
               "class": "production",
-              "line": 122,
+              "line": 124,
               "name": "canvas",
               "vis": "pub"
             }
@@ -11579,7 +11579,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 5
+            "tests": 6
           },
           {
             "file": "tests/canvas_textgen.rs",
@@ -11862,25 +11862,25 @@
         },
         {
           "class": "production",
-          "line": 176,
+          "line": 179,
           "path": "src/widget_state/canvas.rs",
           "type": "RetiredTimers"
         },
         {
           "class": "production",
-          "line": 189,
+          "line": 192,
           "path": "src/widget_state/canvas.rs",
           "type": "NoTimers"
         }
       ],
-      "line": 166,
+      "line": 169,
       "methods": [
         {
-          "line": 168,
+          "line": 171,
           "name": "cancel"
         },
         {
-          "line": 170,
+          "line": 173,
           "name": "arm"
         }
       ],
@@ -12317,7 +12317,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 118,
+          "line": 120,
           "name": "Canvas",
           "path": "src/widgets/canvas.rs",
           "vis": "pub"
@@ -12325,7 +12325,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 118,
+          "line": 120,
           "name": "CanvasEvent",
           "path": "src/widgets/canvas.rs",
           "vis": "pub"
@@ -12333,7 +12333,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 118,
+          "line": 120,
           "name": "CanvasPaint",
           "path": "src/widgets/canvas.rs",
           "vis": "pub"
@@ -12353,11 +12353,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 120,
+          "line": 122,
           "methods": [
             {
               "class": "production",
-              "line": 122,
+              "line": 124,
               "name": "canvas",
               "vis": "pub"
             }
@@ -12399,7 +12399,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "name",
-            "tests": 5
+            "tests": 6
           },
           {
             "file": "tests/canvas_textgen.rs",
@@ -14470,7 +14470,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 5
+            "tests": 6
           },
           {
             "file": "tests/clipboard.rs",
