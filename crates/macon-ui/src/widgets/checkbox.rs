@@ -109,7 +109,7 @@ pub(crate) fn paint<Msg>(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, checkbox:
         CheckState::Unchecked => {}
         CheckState::Checked => paint_check(painter, square, mark),
         CheckState::Mixed => {
-            let bar = bar(painter, square);
+            let bar = bar(painter, square, BAR);
             painter.rect(RectPrimitive::new(bar, mark));
         }
     }
@@ -162,7 +162,7 @@ pub(super) fn colors(
 }
 
 /// Ô vuông ở mép trái của `content`, giữa theo chiều dọc; mọi cạnh trên lưới pixel vật lý.
-fn square(painter: &Painter<'_>, content: Rect) -> Rect {
+pub(super) fn square(painter: &Painter<'_>, content: Rect) -> Rect {
     let side = painter.theme.controls.icon_size;
     let dy = ((content.size.height - side) / 2.0).max(0.0);
     let (x, y) = (content.origin.x, content.origin.y + dy);
@@ -211,8 +211,9 @@ fn check_path(side: f32) -> Option<Path> {
     })
 }
 
-/// Gạch ngang giữa ô. Tính bằng pixel vật lý: mỗi cạnh của gạch chẵn lẻ như cạnh của ô, nên hai lề bằng nhau.
-fn bar(painter: &Painter<'_>, square: Rect) -> Rect {
+/// Hình cỡ `size` (dp, trong ô cạnh [`DESIGN`]) giữa ô. Tính bằng pixel vật lý: mỗi cạnh của nó chẵn lẻ như cạnh của ô, nên hai
+/// lề bằng nhau.
+pub(super) fn bar(painter: &Painter<'_>, square: Rect, size: Size) -> Rect {
     let scale = painter.scale;
     let factor = painter.theme.controls.icon_size / DESIGN;
     let axis = |origin: f32, outer: f32, length: f32| {
@@ -223,8 +224,8 @@ fn bar(painter: &Painter<'_>, square: Rect) -> Rect {
         let start = (origin * scale).round() + (outer - inner) / 2.0;
         (start / scale, inner / scale)
     };
-    let (x, width) = axis(square.origin.x, square.size.width, BAR.width);
-    let (y, height) = axis(square.origin.y, square.size.height, BAR.height);
+    let (x, width) = axis(square.origin.x, square.size.width, size.width);
+    let (y, height) = axis(square.origin.y, square.size.height, size.height);
     Rect::new(Point::new(x, y), Size::new(width, height))
 }
 

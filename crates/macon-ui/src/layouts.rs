@@ -657,6 +657,19 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             lead: progress::NATURAL_WIDTH,
             ..base
         },
+        ElementKind::RadioGroup(_) => KindLayout {
+            mode: Mode::Vertical,
+            ..base
+        },
+        // Như `Checkbox`.
+        ElementKind::Radio(radio) => KindLayout {
+            text: Some(&radio.label),
+            shrinkable: false,
+            padding: Insets::symmetric(theme.spacing.xs, 0.0),
+            min_height: theme.controls.control_height,
+            lead: box_slot(theme),
+            ..base
+        },
         ElementKind::Image(image) => KindLayout {
             image: Some(image.source.natural_size()),
             ..base
@@ -1063,6 +1076,7 @@ fn scroll_info(
 ///   (sàn như nút), đệm ngang mặc định `spacing.xs` (chỗ cho vòng focus). Nhãn không xuống dòng.
 /// - `Switch`: như `Checkbox`, chỗ trước nhãn là rãnh rộng `2 × controls.icon_size` và khoảng `spacing.sm`.
 /// - `ProgressBar`: rộng 160 dp và cao 8 dp khi app không đặt cỡ.
+/// - `RadioGroup`: xếp các mục như `Column`; mỗi mục (`Radio`) như `Checkbox`.
 /// - `Table`: xếp con như `Column`. Các hàng của danh sách ảo trong nó nhận mép cột từ các ô của tiêu đề.
 /// - `SplitPane`: ô và vạch xen kẽ dọc trục của nó; vạch dày `controls.splitter_size`, các ô chia phần còn lại theo cỡ khai
 ///   trong `Pane` (hợp đồng ở [`widgets::split`](crate::widgets::split)). Trên trục kia mọi con đầy vùng nội dung. Mỗi ô cắt

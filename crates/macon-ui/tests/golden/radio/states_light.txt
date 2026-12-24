@@ -1,0 +1,30 @@
+rect 0.00,0.00 260.00x184.00 fill=#FAFAFAFF r=0.00 border=none
+rect 0.00,0.00 260.00x184.00 fill=#FFFFFFFF r=0.00 border=none
+rect 12.00,16.00 16.00x16.00 fill=#FFFFFFFF r=8.00 border=1.00/#767676FF
+text 36.00,15.00 "Thường" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 12.00,48.00 16.00x16.00 fill=#FFFFFFFF r=8.00 border=1.00/#767676FF
+rect 12.00,48.00 16.00x16.00 fill=#1C1C1C14 r=8.00 border=none
+text 36.00,47.00 "Di chuột" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 12.00,80.00 16.00x16.00 fill=#FFFFFFFF r=8.00 border=1.00/#767676FF
+rect 12.00,80.00 16.00x16.00 fill=#1C1C1C1F r=8.00 border=none
+text 36.00,79.00 "Nhấn" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 12.00,120.00 16.00x16.00 fill=#FFFFFF61 r=8.00 border=1.00/#76767661
+text 36.00,119.00 "Vô hiệu" size=14.00 family=SansSerif max_w=- color=#1C1C1C61 spans=0
+rect 12.00,152.00 16.00x16.00 fill=#1A56DB61 r=8.00 border=none
+rect 17.00,157.00 6.00x6.00 fill=#FFFFFF61 r=3.00 border=none
+text 36.00,151.00 "Đã chọn" size=14.00 family=SansSerif max_w=- color=#1C1C1C61 spans=0
+rect 116.00,16.00 16.00x16.00 fill=#FFFFFFFF r=8.00 border=1.00/#767676FF
+text 140.00,15.00 "Thường" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 116.00,48.00 16.00x16.00 fill=#1A56DBFF r=8.00 border=none
+rect 116.00,48.00 16.00x16.00 fill=#1C1C1C14 r=8.00 border=none
+rect 121.00,53.00 6.00x6.00 fill=#FFFFFFFF r=3.00 border=none
+text 140.00,47.00 "Di chuột" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 116.00,80.00 16.00x16.00 fill=#FFFFFFFF r=8.00 border=1.00/#767676FF
+rect 116.00,80.00 16.00x16.00 fill=#1C1C1C1F r=8.00 border=none
+text 140.00,79.00 "Nhấn" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 116.00,120.00 16.00x16.00 fill=#FFFFFF61 r=8.00 border=1.00/#76767661
+text 140.00,119.00 "Vô hiệu" size=14.00 family=SansSerif max_w=- color=#1C1C1C61 spans=0
+rect 116.00,152.00 16.00x16.00 fill=#1A56DB61 r=8.00 border=none
+rect 121.00,157.00 6.00x6.00 fill=#FFFFFF61 r=3.00 border=none
+text 140.00,151.00 "Đã chọn" size=14.00 family=SansSerif max_w=- color=#1C1C1C61 spans=0
+rect 110.00,38.00 92.00x36.00 fill=#00000000 r=6.00 border=2.00/#1A56DBFF

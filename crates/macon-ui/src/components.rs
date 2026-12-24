@@ -15,6 +15,7 @@ use crate::components::kinds::image::Image;
 use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::progress::ProgressBar;
+use crate::components::kinds::radio::{Radio, RadioSpec};
 use crate::components::kinds::split::{SplitAxis, SplitSpec};
 use crate::components::kinds::switch::Switch;
 use crate::components::kinds::tabs::TabBar;
@@ -186,6 +187,12 @@ pub enum ElementKind<Msg> {
     /// Experimental: Thanh tiến độ xác định (U-FORMS, xem [`crate::widgets::progress`]): phần tử lá, không nhận input; dựng bằng
     /// [`Element::progress_bar`].
     ProgressBar(ProgressBar),
+    /// Experimental: Nhóm chọn đúng một mục (U-FORMS, xem [`crate::widgets::radio`]): vùng chứa xếp các [`ElementKind::Radio`] theo
+    /// cột, một điểm dừng của Tab; dựng bằng [`Element::radio_group`].
+    RadioGroup(RadioSpec<Msg>),
+    /// Experimental: Một mục của [`ElementKind::RadioGroup`], dựng bởi [`Element::radio_group`]. Không focus được; đặt ngoài nhóm
+    /// thì không làm gì.
+    Radio(Radio),
     /// Experimental: Khung bảng ghép được (U-DOCK, xem [`crate::widgets::dock`]): con là thanh tab, nội dung và vạch của mọi ô,
     /// xếp phẳng theo thứ tự cây; dựng bằng [`Element::dock`].
     Dock(DockParts<Msg>),
@@ -218,6 +225,8 @@ impl<Msg> ElementKind<Msg> {
             Self::Checkbox(_) => "checkbox",
             Self::Switch(_) => "switch",
             Self::ProgressBar(_) => "progress_bar",
+            Self::RadioGroup(_) => crate::components::kinds::radio::GROUP_TAG,
+            Self::Radio(_) => crate::components::kinds::radio::RADIO_TAG,
             Self::Dock(_) => crate::components::kinds::dock::DOCK_TAG,
         }
     }
@@ -661,6 +670,8 @@ impl<Msg> Element<Msg> {
                 | ElementKind::Switch(_) => true,
                 // Mặc định của canvas: `Canvas::focusable`, không đặt thì theo có bộ nhận sự kiện hay không.
                 ElementKind::Canvas { canvas } => canvas.is_focusable(),
+                // Nhóm rỗng không có gì để focus.
+                ElementKind::RadioGroup(spec) => spec.count > 0,
                 ElementKind::Label { .. }
                 | ElementKind::Panel
                 | ElementKind::Row
@@ -669,6 +680,7 @@ impl<Msg> Element<Msg> {
                 | ElementKind::ScrollView
                 | ElementKind::ScrollRow
                 | ElementKind::ProgressBar(_)
+                | ElementKind::Radio(_)
                 | ElementKind::ListEntry(_)
                 | ElementKind::SplitPane(_)
                 | ElementKind::Image(_)
@@ -729,6 +741,7 @@ impl<Msg> Element<Msg> {
 
     /// Experimental: Bật/tắt vô hiệu. Trên một node `list` (xem [`Element::list`]) nó đặt vô hiệu cho cả các hàng **đang có** của
     /// danh sách (hàng là widget riêng, không thừa hưởng vô hiệu từ cha); hàng thêm sau bằng `with_child` không được đặt.
+    /// Trên một node `radio_group` ([`Element::radio_group`]) nó vô hiệu mọi mục theo cùng cách.
     /// Trên một node `split_pane` ([`Element::split_pane`]) nó vô hiệu mọi vạch theo cùng cách, không vô hiệu nội dung các ô.
     /// Trên một node `dock` ([`Element::dock`]) nó vô hiệu mọi thanh tab và vạch, không vô hiệu nội dung các bảng.
     /// Trên một node `table` ([`Element::table`]) nó vô hiệu tiêu đề, các vạch và mọi hàng; thân vẫn cuộn được.
@@ -738,6 +751,7 @@ impl<Msg> Element<Msg> {
         for child in &mut self.children {
             match (&self.kind, &child.kind) {
                 (ElementKind::List, ElementKind::ListEntry(_))
+                | (ElementKind::RadioGroup(_), ElementKind::Radio(_))
                 | (ElementKind::SplitPane(_), ElementKind::Splitter(_))
                 | (ElementKind::Dock(_), ElementKind::Splitter(_) | ElementKind::TabBar(_)) => {
                     child.style.disabled = yes;

@@ -98,6 +98,11 @@
 //! | `Switch.on` | `PAINT` |
 //! | `Switch.on_toggle`: giá trị `Msg` khác | không bit nào (chỉ dispatch đọc) |
 //! | `ProgressBar.value` (đã kẹp, không bao giờ `NaN`) | `PAINT` |
+//! | `RadioGroup.selected` | `PAINT` (vòng focus); mục cũ và mục mới cũng `PAINT` |
+//! | `RadioGroup`: thêm, bớt mục | `STRUCTURE` (danh sách con đổi) |
+//! | `RadioGroup.on_select`: closure khác | không bit nào (chỉ dispatch đọc) |
+//! | `Radio.label` | `LAYOUT \| PAINT` |
+//! | `Radio.selected` | `PAINT` |
 //! | `Image.source`: cỡ pixel, `region`, `density` | `LAYOUT \| PAINT` |
 //! | `Image`: tay cầm texture, `fit`, `sampling`, `opacity` | `PAINT` |
 //! | Nội dung texture đổi mà tay cầm giữ nguyên | không bit nào (app tự xin khung sau `update_texture`) |
@@ -235,6 +240,7 @@ use crate::components::kinds::image::{Image, ImageFit, ImageSource};
 use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::progress::ProgressBar;
+use crate::components::kinds::radio::{Radio, RadioSpec};
 use crate::components::kinds::split::{PaneFact, SplitAxis, SplitSpec};
 use crate::components::kinds::switch::Switch;
 use crate::components::kinds::table::TableRow;
@@ -795,6 +801,53 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 image: None,
             }
         }
+        ElementKind::RadioGroup(spec) => {
+            // Số mục đổi là `STRUCTURE` (danh sách con). `on_select` chỉ dispatch đọc.
+            let RadioSpec {
+                count: _,
+                selected,
+                on_select: _,
+            } = spec;
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                control: Some(ControlFact::RadioGroup(*selected)),
+                area: None,
+                image: None,
+            }
+        }
+        ElementKind::Radio(radio) => {
+            let Radio { label, selected } = radio;
+            KindFacts {
+                text: Some(label),
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                control: Some(ControlFact::Radio(*selected)),
+                area: None,
+                image: None,
+            }
+        }
         ElementKind::Dock(parts) => {
             // Destructure đủ: thêm trường vào `DockParts` thì phải quyết nó vào ô nào. `on_action` chỉ dispatch đọc.
             let DockParts {
@@ -914,6 +967,9 @@ enum ControlFact {
     Check(CheckState),
     Switch(bool),
     Progress(f32),
+    /// Mục đang chọn của nhóm: vòng focus vẽ quanh nó.
+    RadioGroup(Option<usize>),
+    Radio(bool),
 }
 
 /// Dữ kiện phân loại của một `TextArea` ([`KindFacts::area`]).
@@ -1434,6 +1490,7 @@ mod tests {
     use crate::layouts::{Align, Insets, Justify, Length};
     use crate::text_edit::TextEditState;
     use crate::themes::ColorRole;
+    use crate::widgets::radio::RadioGroup;
     use crate::widgets::tabs::StatusBadge;
     use std::collections::BTreeSet;
     use std::time::{Duration, Instant};
@@ -1650,6 +1707,8 @@ mod tests {
             checkbox("a", CheckState::Unchecked, Msg::A),
             switch("a", false, Msg::A),
             progress(0.5),
+            radio_group(&["a", "b"], Some(0)),
+            radio("a", false),
             dock(0.5, 120.0),
         ]
     }
@@ -1917,6 +1976,25 @@ mod tests {
             ElementKind::ProgressBar(progress) => {
                 let ProgressBar { value: _ } = progress;
                 &["kind.progress_bar.value"]
+            }
+            ElementKind::RadioGroup(spec) => {
+                let RadioSpec {
+                    count: _,
+                    selected: _,
+                    on_select: _,
+                } = spec;
+                &[
+                    "kind.radio_group.count",
+                    "kind.radio_group.selected",
+                    "kind.radio_group.on_select",
+                ]
+            }
+            ElementKind::Radio(radio) => {
+                let Radio {
+                    label: _,
+                    selected: _,
+                } = radio;
+                &["kind.radio.label", "kind.radio.selected"]
             }
             ElementKind::Splitter(_) => &["kind.splitter.axis"],
             ElementKind::Checkbox(checkbox) => {
@@ -3242,6 +3320,57 @@ mod tests {
         ]
     }
 
+    fn radio_group(labels: &[&str], selected: Option<usize>) -> El {
+        Element::radio_group(RadioGroup::new(labels.iter().copied(), selected, |_| {
+            Msg::A
+        }))
+    }
+
+    fn radio(label: &str, selected: bool) -> El {
+        Element::new(ElementKind::Radio(Radio {
+            label: label.into(),
+            selected,
+        }))
+    }
+
+    fn radio_rows() -> Vec<Row> {
+        let base = || radio_group(&["a", "b"], Some(0));
+        vec![
+            row(
+                "kind.radio_group.count",
+                base(),
+                radio_group(&["a", "b", "c"], Some(0)),
+                STRUCTURE,
+            ),
+            row(
+                "kind.radio_group.selected",
+                base(),
+                radio_group(&["a", "b"], Some(1)),
+                PAINT,
+            ),
+            row(
+                "kind.radio_group.selected",
+                base(),
+                radio_group(&["a", "b"], None),
+                PAINT,
+            ),
+            // Closure mới ở mỗi lần `view`: không bit nào.
+            row("kind.radio_group.on_select", base(), base(), NONE),
+            row(
+                "kind.radio.label",
+                radio("a", false),
+                radio("b", false),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "kind.radio.selected",
+                radio("a", false),
+                radio("a", true),
+                PAINT,
+            ),
+        ]
+    }
+
     // Tay cầm texture không dựng được ngoài engine: đổi tay cầm ở `offscreen_changing_the_texture_handle_is_paint`.
     fn image_rows() -> Vec<Row> {
         let sized = |w, h| image_of(ImageSource::placeholder(w, h), |i| i);
@@ -3321,6 +3450,7 @@ mod tests {
         rows.extend(checkbox_rows());
         rows.extend(switch_rows());
         rows.extend(progress_rows());
+        rows.extend(radio_rows());
         rows.extend(image_rows());
         rows.extend(dock_rows());
         rows.extend(style_rows());
@@ -3440,7 +3570,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 24, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 26, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };

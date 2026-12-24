@@ -63,6 +63,7 @@ use macon_ui::widgets::checkbox::{CheckState, Checkbox};
 use macon_ui::widgets::list::{ListItem, ListSection, ListView};
 use macon_ui::widgets::modal::Modal;
 use macon_ui::widgets::progress::ProgressBar;
+use macon_ui::widgets::radio::RadioGroup;
 use macon_ui::widgets::split::{Pane, SplitPane};
 use macon_ui::widgets::switch::Switch;
 use macon_ui::widgets::tabs::{StatusBadge, Tab, TabBar};
@@ -156,6 +157,12 @@ const SCENES: &[Scene] = &[
         state: "values",
         build: progress_bars,
         stage: |_| Ok(()),
+    },
+    Scene {
+        widget: "radio",
+        state: "states",
+        build: radio_groups,
+        stage: |s| s.focus("size"),
     },
     Scene {
         widget: "label",
@@ -318,6 +325,20 @@ fn progress_bars() -> El {
             bar(0.5).disabled(true),
         ])
         .gap(8.0),
+    )
+}
+
+/// A group with a selected option, then a disabled group.
+fn radio_groups() -> El {
+    let group = |labels: [&str; 3], selected| {
+        Element::radio_group(RadioGroup::new(labels, Some(selected), |_| ()))
+    };
+    frame(
+        Element::column(vec![
+            group(["Small", "Medium", "Large"], 1).with_key("size"),
+            group(["Red", "Green", "Blue"], 0).disabled(true),
+        ])
+        .gap(12.0),
     )
 }
 

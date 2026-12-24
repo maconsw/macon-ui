@@ -12,6 +12,7 @@ pub(crate) mod image;
 pub(crate) mod list;
 pub(crate) mod modal;
 pub(crate) mod progress;
+pub(crate) mod radio;
 pub(crate) mod split;
 pub(crate) mod switch;
 pub(crate) mod table;

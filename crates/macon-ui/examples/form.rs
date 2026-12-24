@@ -26,6 +26,7 @@ use macon_ui::runtime::Ui;
 use macon_ui::widgets::checkbox::Checkbox;
 use macon_ui::widgets::modal::Modal;
 use macon_ui::widgets::progress::ProgressBar;
+use macon_ui::widgets::radio::RadioGroup;
 use macon_ui::widgets::switch::Switch;
 use macon_ui::widgets::text_input::TextInput;
 
@@ -40,6 +41,8 @@ enum Msg {
     ToggleNote,
     /// Bật/tắt "Nhận thông báo".
     ToggleNotify,
+    /// Chọn mức ưu tiên (chỉ số trong [`PRIORITIES`]).
+    Priority(usize),
     /// Enter ở ô "Tên".
     Submit,
     /// Mở hộp thoại.
@@ -55,6 +58,9 @@ enum Msg {
 /// Số chữ tối đa của ô "Ghi chú".
 const NOTE_MAX: usize = 40;
 
+/// Các mức ưu tiên.
+const PRIORITIES: [&str; 3] = ["Thấp", "Vừa", "Cao"];
+
 /// Trạng thái của biểu mẫu: app giữ mọi chuỗi (ô nhập có điều khiển).
 #[derive(Default)]
 struct Form {
@@ -62,6 +68,7 @@ struct Form {
     note: String,
     with_note: bool,
     notify: bool,
+    priority: Option<usize>,
     dialog: Option<String>,
 }
 
@@ -76,6 +83,7 @@ impl Ui for Form {
             Msg::Note(s) if s.chars().any(|c| c.is_ascii_digit()) => println!("từ chối: có chữ số"),
             Msg::Note(s) => self.note = s,
             Msg::ToggleNote => self.with_note = !self.with_note,
+            Msg::Priority(i) => self.priority = Some(i),
             Msg::ToggleNotify => self.notify = !self.notify,
             Msg::Submit if self.with_note => println!("gửi: {:?} / {:?}", self.name, self.note),
             Msg::Submit => println!("gửi: {:?}", self.name),
@@ -114,6 +122,9 @@ impl Ui for Form {
                 Msg::ToggleNotify,
             ))
             .with_key("notify"),
+            Element::label("Mức ưu tiên"),
+            Element::radio_group(RadioGroup::new(PRIORITIES, self.priority, Msg::Priority))
+                .with_key("priority"),
             Element::label("Ghi chú đã dùng"),
             Element::progress_bar(ProgressBar::new(
                 self.note.chars().count() as f32 / NOTE_MAX as f32,

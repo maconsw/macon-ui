@@ -27,6 +27,7 @@ use crate::widgets::checkbox::{CheckState, Checkbox};
 use crate::widgets::list::{ListItem, ListView};
 use crate::widgets::modal::Modal;
 use crate::widgets::progress::ProgressBar;
+use crate::widgets::radio::RadioGroup;
 use crate::widgets::split::{Pane, SplitPane};
 use crate::widgets::switch::Switch;
 use crate::widgets::tabs::{Tab, TabBar};
@@ -155,6 +156,7 @@ fn legacy_paint_into<Msg>(
                 }
                 ElementKind::List
                 | ElementKind::VirtualList(_)
+                | ElementKind::RadioGroup(_)
                 | ElementKind::SplitPane(_)
                 | ElementKind::Dock(_) => panel::paint_surface(painter, &ctx, 0.0),
                 ElementKind::Splitter(axis) => {
@@ -167,6 +169,10 @@ fn legacy_paint_into<Msg>(
                 }
                 ElementKind::ProgressBar(spec) => {
                     progress::paint(painter, &ctx, *spec);
+                    None
+                }
+                ElementKind::Radio(spec) => {
+                    radio::paint(painter, &ctx, spec);
                     None
                 }
                 ElementKind::Checkbox(spec) => {
@@ -192,6 +198,9 @@ fn legacy_paint_into<Msg>(
                 let found = match element.kind() {
                     ElementKind::List | ElementKind::VirtualList(_) => {
                         list_ring(painter, layout, node, runtime)
+                    }
+                    ElementKind::RadioGroup(spec) => {
+                        radio_ring(painter, nodes, (i, element), spec.current())
                     }
                     _ => focus_ring(painter, &ctx, element, parent_clip(nodes, node)),
                 };
@@ -520,7 +529,7 @@ impl Gen {
                 .map(|i| ListItem::new(format!("{p}{i}"), text, M::Tap))
                 .collect()
         };
-        match self.rng.below(13) {
+        match self.rng.below(14) {
             0 | 1 => Element::label(text),
             2 => Element::button(text, M::Tap).tone(TONES[self.rng.below(TONES.len())]),
             3 => Element::text_input(TextInput::new(text, |_| M::Tap)),
@@ -555,6 +564,10 @@ impl Gen {
             }
             10 => Element::switch(Switch::new(text, self.rng.chance(50), M::Tap)),
             11 => Element::progress_bar(ProgressBar::new(self.rng.below(5) as f32 / 4.0)),
+            12 => {
+                let selected = [None, Some(0), Some(2)][self.rng.below(3)];
+                Element::radio_group(RadioGroup::new([text; 3], selected, |_| M::Tap))
+            }
             _ => Element::tab_bar(
                 TabBar::new(
                     (0..3)
