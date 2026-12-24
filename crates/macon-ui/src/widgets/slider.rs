@@ -35,6 +35,8 @@
 //! | nhấn trên rãnh | núm nhảy tới con trỏ, phát ngay, rồi kéo tiếp được |
 //! | kéo ra ngoài widget | vẫn kéo (capture), kẹp ở hai đầu |
 //! | cửa sổ mất focus, widget bị vô hiệu hay bị modal che | thôi kéo, giữ giá trị đã phát sau cùng |
+//! | widget bị cuộn khuất hẳn khi đang kéo | như trên, kể cả khi nó hiện lại trước lúc nhả; khuất một phần thì vẫn kéo |
+//! | con lăn | không đổi giá trị; cuộn vùng cuộn chứa nó |
 //! | →, ↑ / ←, ↓ | một bước; không có bước thì 1 % khoảng |
 //! | PageUp / PageDown | 10 % khoảng, làm tròn theo bước, ít nhất một bước |
 //! | Home / End | `min` / `max` |

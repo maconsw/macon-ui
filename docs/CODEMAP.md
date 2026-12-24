@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 96 tệp nguồn, 23 widget, 8 seam (trait), 535 `#[test]` trong `src/`, 74 tệp test tích hợp (1497 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 96 tệp nguồn, 23 widget, 8 seam (trait), 535 `#[test]` trong `src/`, 74 tệp test tích hợp (1502 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -361,7 +361,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo import; 50 test)
   - `popup.rs` (theo import; 26 test)
   - `progress.rs` (theo import; 8 test)
-  - `radio.rs` (theo import; 23 test)
+  - `radio.rs` (theo import; 24 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 81 test)
@@ -369,7 +369,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `slider.rs` (theo import; 32 test)
+  - `slider.rs` (theo import; 36 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
@@ -538,13 +538,14 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_scroll.rs` (theo import; 9 test)
   - `paint.rs` (theo import; 50 test)
   - `popup.rs` (theo import; 26 test)
-  - `radio.rs` (theo import; 23 test)
+  - `radio.rs` (theo import; 24 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
+  - `slider.rs` (theo import; 36 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `table.rs` (theo import; 4 test)
@@ -694,14 +695,14 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo import; 50 test)
   - `popup.rs` (theo import; 26 test)
   - `progress.rs` (theo import; 8 test)
-  - `radio.rs` (theo import; 23 test)
+  - `radio.rs` (theo import; 24 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `slider.rs` (theo import; 32 test)
+  - `slider.rs` (theo import; 36 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
@@ -957,8 +958,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal.rs` (theo import; 64 test)
   - `paint.rs` (theo import; 50 test)
   - `progress.rs` (theo import; 8 test)
-  - `radio.rs` (theo import; 23 test)
-  - `slider.rs` (theo import; 32 test)
+  - `radio.rs` (theo import; 24 test)
+  - `slider.rs` (theo import; 36 test)
   - `split.rs` (theo import; 17 test)
   - `switch.rs` (theo import; 15 test)
   - `table_columns.rs` (theo import; 25 test)
@@ -1036,7 +1037,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_scroll.rs` (theo import; 9 test)
   - `paint.rs` (theo import; 50 test)
   - `popup.rs` (theo import; 26 test)
-  - `radio.rs` (theo import; 23 test)
+  - `radio.rs` (theo import; 24 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 81 test)
@@ -1044,7 +1045,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `slider.rs` (theo import; 32 test)
+  - `slider.rs` (theo import; 36 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
@@ -1144,12 +1145,12 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo import; 50 test)
   - `popup.rs` (theo import; 26 test)
   - `progress.rs` (theo import; 8 test)
-  - `radio.rs` (theo import; 23 test)
+  - `radio.rs` (theo import; 24 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `slider.rs` (theo import; 32 test)
+  - `slider.rs` (theo import; 36 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `switch.rs` (theo import; 15 test)
@@ -1240,10 +1241,10 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Popup` (`src/widgets/popup.rs:47`): `new` L49, `on_dismiss` L61, `initial_focus` L69, `match_width` L76
   - `Element` (`src/widgets/popup.rs:82`): `popup` L85
   - `Element` (`src/widgets/progress.rs:36`): `progress_bar` L39
-  - `Element` (`src/widgets/radio.rs:56`): `radio_group` L59
+  - `Element` (`src/widgets/radio.rs:55`): `radio_group` L58
   - `Select` (`src/widgets/select.rs:33`): `new` L36, `option` L49, `placeholder` L56, `disabled` L63
   - `Select` (`src/widgets/select.rs:69`): `button` L72, `menu` L81
-  - `Element` (`src/widgets/slider.rs:70`): `slider` L73
+  - `Element` (`src/widgets/slider.rs:72`): `slider` L75
   - `Element` (`src/widgets/split.rs:178`): `split_pane` L182
   - `Element` (`src/widgets/switch.rs:48`): `switch` L51
   - `Element` (`src/widgets/table.rs:137`): `table` L140
@@ -1302,10 +1303,10 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo import; 50 test)
   - `popup.rs` (theo import; 26 test)
   - `progress.rs` (theo import; 8 test)
-  - `radio.rs` (theo import; 23 test)
+  - `radio.rs` (theo import; 24 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
-  - `slider.rs` (theo import; 32 test)
+  - `slider.rs` (theo import; 36 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
@@ -1533,12 +1534,12 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `RadioGroup` (experimental, U-FORMS): nhóm chọn đúng một mục.
 - Tệp: `src/widgets/radio.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/radio.rs`):
-  - `pub use`: `RadioGroup` L54
+  - `pub use`: `Radio` L53, `RadioGroup` L53, `RadioSpec` L53
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/radio.rs:56`): `radio_group` L59
+  - `Element` (`src/widgets/radio.rs:55`): `radio_group` L58
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
-  - `radio.rs` (theo tên; 23 test)
+  - `radio.rs` (theo tên; 24 test)
 
 ## widgets::scroll
 
@@ -1573,12 +1574,12 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Slider` (experimental, U-FORMS): thanh trượt chọn một số trong một khoảng.
 - Tệp: `src/widgets/slider.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/slider.rs`):
-  - `pub use`: `Slider` L62
+  - `pub use`: `Slider` L64
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/slider.rs:70`): `slider` L73
+  - `Element` (`src/widgets/slider.rs:72`): `slider` L75
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
-  - `slider.rs` (theo tên; 32 test)
+  - `slider.rs` (theo tên; 36 test)
 
 ## widgets::split
 

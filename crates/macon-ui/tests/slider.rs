@@ -8,7 +8,9 @@ use controls::{
 };
 use macon_ui::components::{Element, ElementKind, SurfaceRole};
 use macon_ui::engine::geometry::{Point, Size};
-use macon_ui::engine::input::{ButtonState, CursorIcon, NamedKey};
+use macon_ui::engine::input::{ButtonState, CursorIcon, NamedKey, ScrollDelta};
+use macon_ui::engine::platform::PlatformEvent;
+use macon_ui::id::WidgetId;
 use macon_ui::layouts::{Insets, Length};
 use macon_ui::styles::blend_over;
 use macon_ui::testing::Harness;
@@ -580,4 +582,103 @@ fn a_step_too_fine_to_count_is_no_step() {
     focus(&mut h);
     h.press("Right");
     assert!((h.app().value - 1.7e9 - 0.01).abs() < 1e-6);
+}
+
+// ---- Trong vùng cuộn ----
+
+/// Thanh trượt (khoá `s`) sau một khoảng trống `before`, trong vùng cuộn dọc cao 64 còn chỗ cuộn.
+fn in_scroll_view(before: f32, value: f64) -> Element<Msg<f64>> {
+    let gap = |height| Element::column(vec![]).height(Length::Fixed(height));
+    let slider = Slider::new(value, Msg::Widget).range(0.0, 100.0).step(10.0);
+    Element::scroll_view(vec![
+        gap(before),
+        Element::slider(slider).with_key("s"),
+        gap(300.0),
+    ])
+    .width(Length::Fixed(200.0))
+    .height(Length::Fixed(64.0))
+}
+
+/// Như [`spot`], cho thanh trượt `s` trong vùng cuộn.
+fn inner_spot(h: &Volume, fraction: f32) -> Point {
+    let slider = WidgetId::from_keys(["form", "box", "s"]);
+    let origin = h.rect_of(&slider).expect("slider").origin;
+    Point::new(origin.x + 12.0 + 144.0 * fraction, origin.y + 16.0)
+}
+
+/// Con lăn trên thanh trượt không đổi giá trị: nó cuộn vùng cha.
+#[test]
+fn the_wheel_over_a_slider_scrolls_the_parent() {
+    let mut h: Volume = start(0.0, |v| in_scroll_view(0.0, *v), |v, new| *v = new);
+    let p = inner_spot(&h, 0.5);
+    h.hover(p).scroll_at(p, -0.5);
+    assert!(inner_spot(&h, 0.5).y < p.y, "vùng cha đã cuộn");
+    assert!(log(&h).is_empty());
+}
+
+#[test]
+fn dragging_works_inside_a_scrolled_view() {
+    let mut h: Volume = start(0.0, |v| in_scroll_view(100.0, *v), |v, new| *v = new);
+    let view = at(&h, 10.0, 10.0);
+    let before = inner_spot(&h, 0.0);
+    while inner_spot(&h, 0.0).y > area(&h).origin.y + 40.0 {
+        let y = inner_spot(&h, 0.0).y;
+        h.scroll_at(view, -1.0);
+        assert!(inner_spot(&h, 0.0).y < y, "còn cuộn được");
+    }
+    assert_ne!(inner_spot(&h, 0.0), before);
+    let p = inner_spot(&h, 0.5);
+    press_at(&mut h, p);
+    let p = inner_spot(&h, 0.8);
+    h.hover(p);
+    release_at(&mut h, p);
+    assert_eq!(log(&h), [50.0, 80.0]);
+}
+
+/// Cuộn ngang dời chính trục kéo: giá trị tính từ chỗ thanh trượt đang hiện, không từ chỗ nó khi chưa cuộn.
+#[test]
+fn dragging_works_inside_a_row_scrolled_sideways() {
+    let mut h: Volume = start(
+        0.0,
+        |v| {
+            let slider = Slider::new(*v, Msg::Widget).range(0.0, 100.0).step(10.0);
+            Element::scroll_row(vec![
+                Element::column(vec![]).width(Length::Fixed(100.0)),
+                Element::slider(slider).with_key("s"),
+            ])
+            .width(Length::Fixed(160.0))
+            .height(Length::Fixed(64.0))
+        },
+        |v, new| *v = new,
+    );
+    let before = inner_spot(&h, 0.5);
+    h.send(PlatformEvent::Scroll {
+        delta: ScrollDelta::Points { x: -1000.0, y: 0.0 },
+        position: at(&h, 10.0, 10.0),
+    });
+    let p = inner_spot(&h, 0.5);
+    assert!(p.x < before.x - 50.0, "đã cuộn: {before:?} {p:?}");
+    press_at(&mut h, p);
+    let p = inner_spot(&h, 0.8);
+    h.hover(p);
+    release_at(&mut h, p);
+    assert_eq!(log(&h), [50.0, 80.0]);
+}
+
+/// Cuộn khuất hẳn thanh trượt đang kéo thì nó mất capture, cuộn về trước khi nhả cũng không kéo tiếp; khuất một phần thì vẫn kéo.
+#[test]
+fn scrolling_the_slider_out_of_sight_ends_the_drag() {
+    for (lines, then) in [(-0.5, &[30.0, 80.0][..]), (-100.0, &[30.0])] {
+        let mut h: Volume = start(0.0, |v| in_scroll_view(0.0, *v), |v, new| *v = new);
+        let p = inner_spot(&h, 0.3);
+        press_at(&mut h, p);
+        h.scroll_at(p, lines);
+        assert!(inner_spot(&h, 0.3).y < p.y);
+        h.scroll_at(p, 100.0);
+        assert_eq!(inner_spot(&h, 0.3), p, "đã cuộn về");
+        let p = inner_spot(&h, 0.8);
+        h.hover(p);
+        release_at(&mut h, p);
+        assert_eq!(log(&h), then, "cuộn {lines} dòng");
+    }
 }

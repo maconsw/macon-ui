@@ -14,7 +14,7 @@ use macon_ui::layouts::{Insets, Length};
 use macon_ui::styles::blend_over;
 use macon_ui::testing::Harness;
 use macon_ui::themes::Theme;
-use macon_ui::widgets::radio::RadioGroup;
+use macon_ui::widgets::radio::{Radio as RadioOption, RadioGroup, RadioSpec};
 
 fn group(labels: &[&str], selected: Option<usize>) -> El {
     El::radio_group(RadioGroup::new(labels.iter().copied(), selected, |_| ()))
@@ -38,6 +38,27 @@ fn the_description_reads_back() {
     assert!(matches!(element.kind(), ElementKind::RadioGroup(_)));
     let tags: Vec<_> = element.children().iter().map(|c| c.tag()).collect();
     assert_eq!(tags, ["radio", "radio"]);
+}
+
+/// Kiểu trong `ElementKind` công khai gọi tên được từ `widgets::radio`.
+#[test]
+fn the_kind_data_can_be_named() {
+    fn spec(element: &El) -> Option<&RadioSpec<()>> {
+        match element.kind() {
+            ElementKind::RadioGroup(spec) => Some(spec),
+            _ => None,
+        }
+    }
+    fn option(element: &El) -> Option<&RadioOption> {
+        match element.kind() {
+            ElementKind::Radio(option) => Some(option),
+            _ => None,
+        }
+    }
+    let element = group(&["A", "B"], Some(1));
+    assert!(spec(&element).is_some());
+    let [a, b] = [0, 1].map(|i| option(&element.children()[i]).expect("mục"));
+    assert_ne!(a, b);
 }
 
 /// Rộng bằng mục dài nhất: 70 dp chữ, ô 16, khoảng cách 8, đệm 4 mỗi bên; mỗi mục cao 32.

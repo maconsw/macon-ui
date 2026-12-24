@@ -3074,7 +3074,7 @@
           {
             "file": "tests/radio.rs",
             "match": "import",
-            "tests": 23
+            "tests": 24
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -3114,7 +3114,7 @@
           {
             "file": "tests/slider.rs",
             "match": "import",
-            "tests": 32
+            "tests": 36
           },
           {
             "file": "tests/split.rs",
@@ -4970,7 +4970,7 @@
           {
             "file": "tests/radio.rs",
             "match": "import",
-            "tests": 23
+            "tests": 24
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -5001,6 +5001,11 @@
             "file": "tests/skel.rs",
             "match": "import",
             "tests": 37
+          },
+          {
+            "file": "tests/slider.rs",
+            "match": "import",
+            "tests": 36
           },
           {
             "file": "tests/split.rs",
@@ -6213,7 +6218,7 @@
           {
             "file": "tests/radio.rs",
             "match": "import",
-            "tests": 23
+            "tests": 24
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -6248,7 +6253,7 @@
           {
             "file": "tests/slider.rs",
             "match": "import",
-            "tests": 32
+            "tests": 36
           },
           {
             "file": "tests/split.rs",
@@ -8078,12 +8083,12 @@
           {
             "file": "tests/radio.rs",
             "match": "import",
-            "tests": 23
+            "tests": 24
           },
           {
             "file": "tests/slider.rs",
             "match": "import",
-            "tests": 32
+            "tests": 36
           },
           {
             "file": "tests/split.rs",
@@ -9108,7 +9113,7 @@
           {
             "file": "tests/radio.rs",
             "match": "import",
-            "tests": 23
+            "tests": 24
           },
           {
             "file": "tests/rebuild_layout.rs",
@@ -9148,7 +9153,7 @@
           {
             "file": "tests/slider.rs",
             "match": "import",
-            "tests": 32
+            "tests": 36
           },
           {
             "file": "tests/split.rs",
@@ -10047,7 +10052,7 @@
           {
             "file": "tests/radio.rs",
             "match": "import",
-            "tests": 23
+            "tests": 24
           },
           {
             "file": "tests/scroll.rs",
@@ -10072,7 +10077,7 @@
           {
             "file": "tests/slider.rs",
             "match": "import",
-            "tests": 32
+            "tests": 36
           },
           {
             "file": "tests/split.rs",
@@ -11260,11 +11265,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 56,
+          "line": 55,
           "methods": [
             {
               "class": "production",
-              "line": 59,
+              "line": 58,
               "name": "radio_group",
               "vis": "pub"
             }
@@ -11332,11 +11337,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 70,
+          "line": 72,
           "methods": [
             {
               "class": "production",
-              "line": 73,
+              "line": 75,
               "name": "slider",
               "vis": "pub"
             }
@@ -12070,7 +12075,7 @@
           {
             "file": "tests/radio.rs",
             "match": "import",
-            "tests": 23
+            "tests": 24
           },
           {
             "file": "tests/scroll_row.rs",
@@ -12085,7 +12090,7 @@
           {
             "file": "tests/slider.rs",
             "match": "import",
-            "tests": 32
+            "tests": 36
           },
           {
             "file": "tests/split.rs",
@@ -13946,8 +13951,24 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 54,
+          "line": 53,
+          "name": "Radio",
+          "path": "src/widgets/radio.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 53,
           "name": "RadioGroup",
+          "path": "src/widgets/radio.rs",
+          "vis": "pub"
+        },
+        {
+          "class": "production",
+          "kind": "use",
+          "line": 53,
+          "name": "RadioSpec",
           "path": "src/widgets/radio.rs",
           "vis": "pub"
         }
@@ -13966,11 +13987,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 56,
+          "line": 55,
           "methods": [
             {
               "class": "production",
-              "line": 59,
+              "line": 58,
               "name": "radio_group",
               "vis": "pub"
             }
@@ -13987,7 +14008,7 @@
           {
             "file": "tests/radio.rs",
             "match": "name",
-            "tests": 23
+            "tests": 24
           }
         ],
         "unit": 0
@@ -14134,7 +14155,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 62,
+          "line": 64,
           "name": "Slider",
           "path": "src/widgets/slider.rs",
           "vis": "pub"
@@ -14154,11 +14175,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 70,
+          "line": 72,
           "methods": [
             {
               "class": "production",
-              "line": 73,
+              "line": 75,
               "name": "slider",
               "vis": "pub"
             }
@@ -14175,7 +14196,7 @@
           {
             "file": "tests/slider.rs",
             "match": "name",
-            "tests": 32
+            "tests": 36
           }
         ],
         "unit": 0

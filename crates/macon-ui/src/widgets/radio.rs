@@ -45,13 +45,12 @@
 
 use super::checkbox::{bar, colors, paint_label, square, state_layer};
 use crate::components::kinds::checkbox::box_slot;
-use crate::components::kinds::radio::{Radio, RadioSpec};
 use crate::components::{Element, ElementKind};
 use crate::engine::display_list::RectPrimitive;
 use crate::engine::geometry::Size;
 use crate::painter::{NodeCtx, Painter, has_area};
 
-pub use crate::components::kinds::radio::RadioGroup;
+pub use crate::components::kinds::radio::{Radio, RadioGroup, RadioSpec};
 
 impl<Msg> Element<Msg> {
     /// Experimental: Nhóm chọn đúng một mục (xem [`crate::widgets::radio`]).

@@ -10,7 +10,7 @@ màu ở `//!` của từng module trong `widgets`.
 |---|---|
 | `widgets::switch` | `Switch` (`new`, `label`, `is_on`) |
 | `widgets::progress` | `ProgressBar` (`new`, `value`) |
-| `widgets::radio` | `RadioGroup` (`new`, `options`, `selected`) |
+| `widgets::radio` | `RadioGroup` (`new`, `options`, `selected`); `RadioSpec`, `Radio` (dữ liệu của `ElementKind`, trường riêng) |
 | `widgets::slider` | `Slider` (`new`, `range`, `step`, `value`, `min`, `max`) |
 | `components::Element` | `switch`, `progress_bar`, `radio_group`, `slider` |
 | `components::ElementKind` | biến thể `Switch` (tag `switch`), `ProgressBar` (tag `progress_bar`), `RadioGroup` (tag `radio_group`), `Radio` (tag `radio`), `Slider` (tag `slider`) |
@@ -58,7 +58,7 @@ màu ở `//!` của từng module trong `widgets`.
 3. **Runtime chỉ giữ lần kéo** (`dispatch/slider.rs`) và giá trị vừa phát tới lần `view` kế (`dispatch/sent.rs`), không giữ giá trị nào để
    vẽ. Thao tác tới trước lần `view` đó tính từ giá trị vừa phát, như phím của `split_pane`: không thì quay về giá trị cũ bị coi là không
    đổi gì và app kẹt ở giá trị giữa. Áp cây mới thì quên, nên app từ chối là giá trị của app lại có hiệu lực. Mất focus cửa sổ, bị vô
-   hiệu hay bị modal che thì thôi kéo và **giữ** giá trị đã phát sau cùng, không trả về giá trị cũ.
+   hiệu, bị modal che hay bị cuộn khuất hẳn thì thôi kéo và **giữ** giá trị đã phát sau cùng, không trả về giá trị cũ.
 4. **`max` luôn chọn được**, kể cả khi khoảng không chia hết cho bước. Bước tính từ `min`. Giá trị app đưa vào không bị làm tròn; phím từ một
    giá trị lệch bước đi tới nấc kề. Sai số khi so với nấc tăng theo độ lớn của khoảng; bước nhỏ hơn mức `f64` phân biệt được ở đó là
    không có bước.
