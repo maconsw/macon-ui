@@ -378,3 +378,53 @@ fn arrows_scroll_the_new_option_into_view() {
         );
     }
 }
+
+fn click_before_redraw(h: &mut Radio, p: Point) {
+    h.send_before_redraw(button(ButtonState::Pressed, p));
+    h.send_before_redraw(button(ButtonState::Released, p));
+}
+
+/// Hai cú nhấp trước khung kế: quay về mục cũ không bị mất, nhấp lại mục vừa chọn không phát lại.
+#[test]
+fn clicks_before_the_next_view_start_from_the_sent_option() {
+    let mut h = app(Some(0));
+    let (first, second) = (option(&h, 0), option(&h, 1));
+    click_before_redraw(&mut h, second);
+    click_before_redraw(&mut h, second);
+    assert_eq!(log(&h), [1]);
+    click_before_redraw(&mut h, first);
+    assert_eq!(log(&h), [1, 0]);
+    h.render();
+    assert_eq!(h.app().value, Some(0));
+}
+
+/// Mũi tên trước khung kế cộng dồn, kể cả lần lặp và khi đổi chiều.
+#[test]
+fn arrows_before_the_next_view_add_up() {
+    let mut h = app(Some(0));
+    focus(&mut h);
+    h.send_before_redraw(key(NamedKey::ArrowDown, false));
+    h.send_before_redraw(key(NamedKey::ArrowDown, true));
+    assert_eq!(log(&h), [1, 2]);
+    h.send_before_redraw(key(NamedKey::ArrowUp, false));
+    h.send_before_redraw(key(NamedKey::ArrowUp, true));
+    assert_eq!(log(&h), [1, 2, 1, 0]);
+}
+
+/// App từ chối: lần `view` kế trả mục cũ, và từ đó mọi thao tác lại tính từ mục của app.
+#[test]
+fn a_rejected_option_is_forgotten_at_the_next_view() {
+    let mut h: Radio = start(
+        Some(0),
+        |selected| Element::radio_group(RadioGroup::new(["A", "B", "C"], *selected, Msg::Widget)),
+        |_, _| {},
+    );
+    let (first, second) = (option(&h, 0), option(&h, 1));
+    h.click_at(second);
+    h.click_at(second);
+    assert_eq!(log(&h), [1, 1]);
+    h.click_at(first);
+    assert_eq!(log(&h), [1, 1], "mục của app");
+    h.press("Down");
+    assert_eq!(log(&h), [1, 1, 1]);
+}

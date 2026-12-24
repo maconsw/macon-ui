@@ -75,11 +75,11 @@ impl<Msg> Slider<Msg> {
         self.max
     }
 
-    /// Phần của khoảng mà giá trị đã đi được, `0.0..=1.0`; khoảng rỗng là 0.
-    pub(crate) fn fraction(&self) -> f32 {
+    /// Phần của khoảng mà `value` (trong khoảng) đã đi được, `0.0..=1.0`; khoảng rỗng là 0.
+    pub(crate) fn fraction(&self, value: f64) -> f32 {
         let length = self.max - self.min;
         if length > 0.0 {
-            ((self.value() - self.min) / length) as f32
+            ((value - self.min) / length) as f32
         } else {
             0.0
         }
@@ -112,26 +112,26 @@ impl<Msg> Slider<Msg> {
         }
     }
 
-    /// Giá trị mà `key` đưa tới; `None` nếu thanh trượt không dùng phím đó.
-    pub(crate) fn after(&self, key: &Key) -> Option<f64> {
+    /// Giá trị mà `key` đưa tới từ `value`; `None` nếu thanh trượt không dùng phím đó.
+    pub(crate) fn after(&self, value: f64, key: &Key) -> Option<f64> {
         let Key::Named(key) = key else {
             return None;
         };
         match key {
-            NamedKey::ArrowRight | NamedKey::ArrowUp => Some(self.moved(0.01, true)),
-            NamedKey::ArrowLeft | NamedKey::ArrowDown => Some(self.moved(0.01, false)),
-            NamedKey::PageUp => Some(self.moved(0.1, true)),
-            NamedKey::PageDown => Some(self.moved(0.1, false)),
+            NamedKey::ArrowRight | NamedKey::ArrowUp => Some(self.moved(value, 0.01, true)),
+            NamedKey::ArrowLeft | NamedKey::ArrowDown => Some(self.moved(value, 0.01, false)),
+            NamedKey::PageUp => Some(self.moved(value, 0.1, true)),
+            NamedKey::PageDown => Some(self.moved(value, 0.1, false)),
             NamedKey::Home => Some(self.min),
             NamedKey::End => Some(self.max),
             _ => None,
         }
     }
 
-    /// Từ giá trị đang hiện đi `part` của khoảng. Có bước thì mũi tên (`part` 0,01) là đúng một nấc, trang là số nấc gần nhất với `part`,
+    /// Từ `value` đi `part` của khoảng. Có bước thì mũi tên (`part` 0,01) là đúng một nấc, trang là số nấc gần nhất với `part`,
     /// ít nhất một; giá trị đang lệch bước thì nấc đầu tiên là nấc kề nó theo hướng đi.
-    fn moved(&self, part: f64, up: bool) -> f64 {
-        let (value, length) = (self.value(), self.max - self.min);
+    fn moved(&self, value: f64, part: f64, up: bool) -> f64 {
+        let length = self.max - self.min;
         let Some(step) = self.step else {
             let by = if up { length * part } else { -length * part };
             return (value + by).clamp(self.min, self.max);

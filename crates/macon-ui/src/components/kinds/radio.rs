@@ -94,9 +94,9 @@ impl<Msg> RadioSpec<Msg> {
         self.selected.unwrap_or(0)
     }
 
-    /// Mục mà `key` tới; `None` với nhóm rỗng.
-    pub(crate) fn target(&self, key: RadioKey) -> Option<usize> {
-        let (at, count) = (self.current(), self.count);
+    /// Mục mà `key` tới khi mục đang chọn là `selected`; `None` với nhóm rỗng.
+    pub(crate) fn target(&self, selected: Option<usize>, key: RadioKey) -> Option<usize> {
+        let (at, count) = (selected.unwrap_or(0), self.count);
         (count > 0).then(|| match key {
             RadioKey::Previous => (at + count - 1) % count,
             RadioKey::Next => (at + 1) % count,
@@ -104,8 +104,8 @@ impl<Msg> RadioSpec<Msg> {
         })
     }
 
-    /// Thông điệp khi người dùng chọn mục `at`; `None` nếu nó đang được chọn hay không có.
-    pub(crate) fn select(&self, at: usize) -> Option<Msg> {
-        (at < self.count && self.selected != Some(at)).then(|| self.on_select.call(at))
+    /// Thông điệp khi người dùng chọn mục `at` trong lúc mục đang chọn là `selected`; `None` nếu là chính nó hay không có mục đó.
+    pub(crate) fn select(&self, selected: Option<usize>, at: usize) -> Option<Msg> {
+        (at < self.count && selected != Some(at)).then(|| self.on_select.call(at))
     }
 }

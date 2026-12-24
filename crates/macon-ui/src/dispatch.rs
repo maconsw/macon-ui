@@ -309,7 +309,7 @@
 //! Như danh sách: nhóm là **một** node focus được, mỗi mục là một con không focus được và là đích con trỏ; nhấn một mục thì nhóm
 //! nhận focus ([`InputIndex::focus_owner`]), nhả trên đúng mục đó thì chọn nó ([`radio_click`]). Mũi tên chọn mục kế, quay vòng, lần lặp đi
 //! tiếp; Space chọn mục hiện tại, không lặp ([`radio_key`]). Không có mục hoạt động nào được giữ ở runtime: mục hiện tại tính từ
-//! `selected` của cây.
+//! `selected` của cây, hay từ mục vừa phát khi `view` chưa chạy lại ([`sent`]).
 //!
 //! # Thanh trượt (`slider`, U-FORMS)
 //!
@@ -384,6 +384,7 @@ use crate::widgets::text_input::{
 use crate::widgets::virtual_list::VirtualRows;
 
 pub(crate) mod dock;
+mod sent;
 mod slider;
 pub(crate) mod split;
 
@@ -1144,6 +1145,10 @@ pub(crate) struct InputState {
     tab_drag: Option<dock::TabDrag>,
     /// Lần kéo thanh trượt đang giữ ([`slider`]).
     slider: Option<slider::SliderDrag>,
+    /// Mục mà mỗi `radio_group` đã phát từ lần `view` gần nhất ([`sent`]).
+    radio_sent: sent::Sent<usize>,
+    /// Giá trị mà mỗi `slider` đã phát từ lần `view` gần nhất ([`sent`]).
+    slider_sent: sent::Sent<f64>,
     /// Focus theo bảng vừa được xin dời, chờ lần dựng khung kế ([`dock::follow_focus`]).
     dock_focus: Option<dock::FocusMove>,
     /// `Resized` của khung vừa vẽ còn chờ giao ([`next_transition`]); `UiApp` đặt sau `draw`.
@@ -1260,6 +1265,8 @@ impl Default for InputState {
             split: split::SplitState::default(),
             tab_drag: None,
             slider: None,
+            radio_sent: sent::Sent::default(),
+            slider_sent: sent::Sent::default(),
             dock_focus: None,
             sizes: None,
         }
@@ -1267,6 +1274,12 @@ impl Default for InputState {
 }
 
 impl InputState {
+    /// Một cây mới từ `view` vừa được áp: nó mang câu trả lời của app cho mọi giá trị đã phát ([`sent`]).
+    pub fn view_applied(&mut self) {
+        self.radio_sent.clear();
+        self.slider_sent.clear();
+    }
+
     /// `ModifiersChanged`: phím bổ trợ đang giữ (sự kiện vẫn được chuyển tiếp cho app).
     pub fn modifiers_changed(&mut self, modifiers: Modifiers) {
         self.modifiers = modifiers;
@@ -2114,7 +2127,7 @@ fn release<Msg: Clone>(
                 Some(count) => list::click(facts, count),
                 None => Vec::new(),
             },
-            Behavior::Radio => radio_click(index, node),
+            Behavior::Radio => radio_click(env, node),
             Behavior::Inert
             | Behavior::Button { .. }
             | Behavior::Checkbox { .. }
@@ -2962,9 +2975,12 @@ fn radio_key<Msg>(
     key: RadioKey,
 ) -> Vec<Msg> {
     let index = env.index;
-    let Some((at, message)) = spec.target(key).and_then(|at| Some((at, spec.select(at)?))) else {
+    let selected = env.input.radio_sent.get(&node.id).or(spec.selected);
+    let target = spec.target(selected, key);
+    let Some((at, message)) = target.and_then(|at| Some((at, spec.select(selected, at)?))) else {
         return Vec::new();
     };
+    env.input.radio_sent.set(&node.id, at);
     let up = |node: &&InputNode<Msg>| node.parent.map(|parent| &index.nodes[parent]);
     if std::iter::successors(Some(node), up).any(|node| node.scroll.is_some())
         && let Some(group) = index.position(&node.id)
@@ -2980,14 +2996,18 @@ fn radio_key<Msg>(
 }
 
 /// Cú nhấp trên mục `node`: thông điệp chọn nó, nếu nó chưa được chọn.
-fn radio_click<Msg>(index: &InputIndex<Msg>, node: &InputNode<Msg>) -> Vec<Msg> {
+fn radio_click<Msg: Clone>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>) -> Vec<Msg> {
+    let index = env.index;
     let at = index.position(&node.id).map(|i| index.ordinals[i]);
-    index
-        .radio_group_of(node)
-        .zip(at)
-        .and_then(|((_, spec), at)| spec.select(at))
-        .into_iter()
-        .collect()
+    let Some(((group, spec), at)) = index.radio_group_of(node).zip(at) else {
+        return Vec::new();
+    };
+    let selected = env.input.radio_sent.get(&group.id).or(spec.selected);
+    let Some(message) = spec.select(selected, at) else {
+        return Vec::new();
+    };
+    env.input.radio_sent.set(&group.id, at);
+    vec![message]
 }
 
 /// Phím cuộn của `ScrollView` (hay `ScrollRow`) `node`: mũi tên dọc trục cuộn một dòng, PageUp/PageDown gần một vùng nhìn (trừ một dòng
@@ -3033,7 +3053,7 @@ fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifier
             matches!(key, Key::Named(NamedKey::Space)) && is_plain(modifiers)
         }
         Behavior::RadioGroup(_) => RadioKey::of(key).is_some() && is_plain(modifiers),
-        Behavior::Slider(spec) => spec.after(key).is_some() && is_plain(modifiers),
+        Behavior::Slider(spec) => spec.after(spec.value(), key).is_some() && is_plain(modifiers),
         Behavior::Scroll(axis) => {
             let (back, forward) = scroll_arrows(*axis);
             is_plain(modifiers)
@@ -3119,7 +3139,7 @@ fn key_action<Msg: Clone>(
         Behavior::RadioGroup(spec) => RadioKey::of(key)
             .map(|key| radio_key(env, node, spec, key))
             .unwrap_or_default(),
-        Behavior::Slider(spec) => slider::key(env, spec, key),
+        Behavior::Slider(spec) => slider::key(env, node, spec, key),
         Behavior::Button { .. }
         | Behavior::Checkbox { .. }
         | Behavior::Radio
@@ -3302,7 +3322,7 @@ fn route_key_repeat<Msg: Clone>(
                         }
                     }
                     Behavior::Slider(spec) if handles_key(node, key, modifiers) => {
-                        return Routed::messages(slider::key(env, spec, key));
+                        return Routed::messages(slider::key(env, node, spec, key));
                     }
                     // Giữ ↑/↓/Home/End trên danh sách thì dời mục hoạt động tiếp (cùng hàm với lần nhấn); Enter, Space,
                     // ←/→ không lặp (không kích hoạt hay thu/mở lại).

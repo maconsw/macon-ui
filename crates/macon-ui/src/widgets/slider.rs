@@ -23,7 +23,9 @@
 //! widget phải giữ một giá trị tạm mà app không thấy. Việc nặng (ghi đĩa, gọi mạng) thì app tự hoãn; đặt [`Slider::step`] để
 //! giảm số lần phát.
 //!
-//! Không bao giờ phát lại giá trị vừa phát. App bỏ qua giá trị thì núm ở lại chỗ cũ.
+//! Trong một lần kéo, và giữa hai lần `view`, giá trị vừa phát không được phát lại. Thao tác tới trước lần `view` kế tính từ giá trị vừa
+//! phát: hai lần nhấn → đi hai bước, End rồi Home về lại `min`. App bỏ qua giá trị thì núm ở lại chỗ cũ, và sau lần `view` đó thao tác
+//! mới lại tính từ giá trị của app, nên cùng một giá trị có thể được phát lần nữa.
 //!
 //! # Chuột và phím
 //!
@@ -101,7 +103,7 @@ pub(crate) fn paint<Msg>(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, slider: &
     let middle = (content.origin.y + content.size.height / 2.0) * scale;
     let top = (middle - thumb / 2.0).round();
     let (start, length) = travel(content.size.width);
-    let centre = (start + length * slider.fraction()) * scale;
+    let centre = (start + length * slider.fraction(slider.value())) * scale;
     let at = (centre - thumb / 2.0).round();
     let rect = |x: f32, y: f32, w: f32, h: f32| {
         Rect::new(

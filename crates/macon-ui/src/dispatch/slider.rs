@@ -1,7 +1,9 @@
 //! Kéo và phím của `Slider` (U-FORMS).
 //!
-//! App giữ giá trị; ở đây chỉ có lần kéo đang giữ ([`SliderDrag`]), không có giá trị tạm nào để vẽ. Giá trị theo con trỏ tính từ hình của
-//! khung hiện tại, không cộng dồn từng lần rê, nên kéo quá một đầu rồi quay lại thì núm chỉ rời đầu đó khi con trỏ về tới nó.
+//! App giữ giá trị; ở đây chỉ có lần kéo đang giữ ([`SliderDrag`]) và giá trị vừa phát mà `view` chưa trả lời
+//! ([`Sent`](super::sent::Sent)), không có giá trị tạm nào để vẽ. "Giá trị đổi" là khác giá trị vừa phát đó, chưa có thì khác giá trị của
+//! app. Giá trị theo con trỏ tính từ hình của khung hiện tại, không cộng dồn từng lần rê, nên kéo quá một đầu rồi quay lại thì núm chỉ
+//! rời đầu đó khi con trỏ về tới nó.
 //!
 //! | Sự kiện | `on_change` |
 //! |---|---|
@@ -27,7 +29,8 @@ pub(super) struct SliderDrag {
     base: f64,
     /// Con trỏ cách tâm núm bao nhiêu lúc nhấn.
     grab: f32,
-    /// Giá trị app được biết sau cùng: đã phát, hoặc của app lúc nhấn.
+    /// Giá trị app được biết sau cùng: đã phát, hoặc của app lúc nhấn. Sống qua các lần `view`, khác với `InputState::slider_sent`: app
+    /// từ chối thì lần kéo không phát lại cùng một giá trị.
     sent: f64,
 }
 
@@ -38,14 +41,16 @@ impl SliderDrag {
     }
 }
 
-/// Giá trị khi tâm núm ở `centre` trong vùng nội dung rộng `width`.
-fn value_at<Msg>(spec: &Slider<Msg>, width: f32, centre: f32) -> f64 {
+/// Giá trị khi tâm núm ở `centre` trong vùng nội dung rộng `width`; `None` nếu núm không có chỗ để đi.
+fn value_at<Msg>(spec: &Slider<Msg>, width: f32, centre: f32) -> Option<f64> {
     let (start, length) = travel(width);
-    if length > 0.0 {
-        spec.at(f64::from(centre - start) / f64::from(length))
-    } else {
-        spec.value()
-    }
+    (length > 0.0).then(|| spec.at(f64::from(centre - start) / f64::from(length)))
+}
+
+/// Giá trị mà thao tác kế tiếp trên thanh trượt `id` tính từ đó.
+fn latest<Msg>(env: &Env<'_, Msg>, id: &WidgetId, spec: &Slider<Msg>) -> f64 {
+    let sent = env.input.slider_sent.get(id);
+    sent.unwrap_or_else(|| spec.value())
 }
 
 /// Nhấn nút chính tại `position` trên `node` (đã giữ capture): bắt đầu kéo nếu nó là thanh trượt.
@@ -63,12 +68,12 @@ pub(super) fn press<Msg>(
     }
     let width = node.content.size.width;
     let (start, length) = travel(width);
-    let centre = start + length * spec.fraction();
-    let value = spec.value();
+    let value = latest(env, &node.id, spec);
+    let centre = start + length * spec.fraction(value);
     let (base, grab) = if on_thumb(anchor, centre) {
         (value, anchor - centre)
     } else {
-        (value_at(spec, width, anchor), 0.0)
+        (value_at(spec, width, anchor).unwrap_or(value), 0.0)
     };
     env.input.slider = Some(SliderDrag {
         id: node.id.clone(),
@@ -80,6 +85,7 @@ pub(super) fn press<Msg>(
     if base == value {
         return Vec::new();
     }
+    env.input.slider_sent.set(&node.id, base);
     vec![spec.on_change.call(base)]
 }
 
@@ -106,12 +112,13 @@ pub(super) fn drag_to<Msg>(env: &mut Env<'_, Msg>, position: Point) -> Vec<Msg> 
     let value = if x == drag.anchor {
         drag.base
     } else {
-        value_at(spec, node.content.size.width, x - drag.grab)
+        value_at(spec, node.content.size.width, x - drag.grab).unwrap_or(drag.sent)
     };
     if value == drag.sent {
         return Vec::new();
     }
     drag.sent = value;
+    env.input.slider_sent.set(&node.id, value);
     vec![spec.on_change.call(value)]
 }
 
@@ -122,14 +129,20 @@ pub(super) fn release<Msg>(env: &mut Env<'_, Msg>, position: Point) -> Vec<Msg> 
     messages
 }
 
-/// Phím `key` trên thanh trượt `spec` đang focus.
-pub(super) fn key<Msg>(env: &Env<'_, Msg>, spec: &Slider<Msg>, key: &Key) -> Vec<Msg> {
+/// Phím `key` trên thanh trượt `node` (dữ liệu `spec`) đang focus.
+pub(super) fn key<Msg>(
+    env: &mut Env<'_, Msg>,
+    node: &InputNode<Msg>,
+    spec: &Slider<Msg>,
+    key: &Key,
+) -> Vec<Msg> {
     if env.input.slider.is_some() {
         return Vec::new();
     }
-    spec.after(key)
-        .filter(|&value| value != spec.value())
-        .map(|value| spec.on_change.call(value))
-        .into_iter()
-        .collect()
+    let from = latest(env, &node.id, spec);
+    let Some(value) = spec.after(from, key).filter(|&value| value != from) else {
+        return Vec::new();
+    };
+    env.input.slider_sent.set(&node.id, value);
+    vec![spec.on_change.call(value)]
 }

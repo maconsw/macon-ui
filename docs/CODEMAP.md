@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 95 tệp nguồn, 23 widget, 8 seam (trait), 534 `#[test]` trong `src/`, 74 tệp test tích hợp (1489 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 96 tệp nguồn, 23 widget, 8 seam (trait), 535 `#[test]` trong `src/`, 74 tệp test tích hợp (1495 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -118,7 +118,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:56`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:497`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:350`), `CachedMeasureCaret` (`src/widgets/text_input.rs:527`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
 - `ClickTimers` (`widget_state`, `src/widget_state/canvas.rs:166`, `pub(crate)`)
   - `fn`: `cancel` L168, `arm` L170
-  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1910`), `RetiredTimers` (`src/widget_state/canvas.rs:176`), `NoTimers` (`src/widget_state/canvas.rs:189`)
+  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1923`), `RetiredTimers` (`src/widget_state/canvas.rs:176`), `NoTimers` (`src/widget_state/canvas.rs:189`)
 - `RowHost` (`widgets`, `src/widgets/list.rs:609`, `pub(crate)`)
   - `fn`: `caret_stops` L611, `text_width` L613
   - Cài đặt: `HostRows` (`src/app.rs:583`)
@@ -150,7 +150,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
   - struct: `EventScope` L817, `UiApp` L898, `UiFrameStats` L402
   - enum: `UiError` L327
-  - fn: `run` L2762
+  - fn: `run` L2764
   - `pub use`: `UiCx` L72, `UiHost` L71
 - Phương thức (`impl Type`):
   - `UiCx` (`src/app.rs:78`): `request_redraw` L81, `request_redraw_after` L88, `set_timer_after` L94, `cancel_timer` L99, `invalidate` L104, `proxy` L109, `exit` L116, `window_command` L124, `create_texture` L142, `update_texture` L148, `destroy_texture` L162, `max_texture_dimension` L167, `scale_factor` L172, `viewport` L177, `focused` L185, `event_target` L195, `focus` L219, `focus_next` L241, `focus_prev` L246, `scroll_into_view` L273, `blur` L281, `set_ime_cursor_area` L290, `set_clipboard_text` L298, `request_clipboard_text` L313
@@ -165,7 +165,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TextMeasure for HostMeasure` (`src/app.rs:549`): `measure`
   - `list::RowHost for HostRows` (`src/app.rs:583`): `caret_stops`, `text_width`
   - `fmt::Debug for UiApp` (`src/app.rs:994`): `fmt`
-  - `App for UiApp` (`src/app.rs:2646`): `event`
+  - `App for UiApp` (`src/app.rs:2648`): `event`
 - Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
 - Test đơn vị trong module (`#[test]`): 16
@@ -361,7 +361,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo import; 50 test)
   - `popup.rs` (theo import; 26 test)
   - `progress.rs` (theo import; 8 test)
-  - `radio.rs` (theo import; 20 test)
+  - `radio.rs` (theo import; 23 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 81 test)
@@ -369,7 +369,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `slider.rs` (theo import; 27 test)
+  - `slider.rs` (theo import; 30 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
@@ -398,29 +398,31 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Tệp:
   - `src/dispatch.rs` [8 test]: (gốc module, mô tả ở trên)
   - `src/dispatch/dock.rs`: Kéo thả tab của `dock` (ui#96), và phím tương ứng khi thanh tab đang focus.
+  - `src/dispatch/sent.rs` [1 test]: Giá trị `RadioGroup` và `Slider` đã phát mà `view` chưa trả lời (U-FORMS).
   - `src/dispatch/slider.rs`: Kéo và phím của `Slider` (U-FORMS).
   - `src/dispatch/split.rs`: Kéo vạch của `split_pane` (U-SPLIT) và của `dock` (U-DOCK): lần kéo đang giữ, cỡ tạm của các ô, và lúc nào thì báo cho app.
 - API (mục `pub` cấp tệp gốc `src/dispatch.rs`):
-  - struct: `Env` L1309, `InputIndex` L620, `InputNode` L516, `InputState` L1118, `PendingSizes` L3572, `Routed` L1326, `UiTimers` L1829
-  - enum: `Behavior` L403, `CanvasInput` L1393, `PointerTo` L1408
-  - fn: `apply_focus` L1424, `apply_focus_visible` L1442, `area_frames` L4101, `blinking_text_input` L3926, `canvas_ime` L3687, `commit_hover` L2171, `deliver_input` L3788, `event_started` L1278, `focused_text_input` L3934, `frame_committed` L2444, `host_replaced` L1241, `ime_to_focused` L3386, `is_active_row` L881, `key_handled_by_app` L3146, `key_pressed` L3164, `key_released` L3359, `key_target_in_scope` L3245, `next_transition` L3627, `pointer_button` L1755, `pointer_left` L1746, `pointer_moved` L1729, `report_ime_area` L3739, `scroll` L2631, `settle_active` L2564, `settle_capture` L2414, `settle_focus` L1464, `settle_overlays` L1532, `settle_tabs` L2328, `sync_pointer` L1659, `sync_pointer_position` L1295, `sync_text_values` L4029, `take_canvas_input` L3755, `text_area_of` L3884, `text_frames` L4062, `text_input` L3374, `text_input_event` L3952, `text_input_of` L3858, `transitions_pending` L3719, `window_focus_lost` L2393
-  - const: `DOUBLE_CLICK` L391
-  - mod: `dock` L386, `split` L388
+  - struct: `Env` L1322, `InputIndex` L621, `InputNode` L517, `InputState` L1119, `PendingSizes` L3592, `Routed` L1339, `UiTimers` L1842
+  - enum: `Behavior` L404, `CanvasInput` L1406, `PointerTo` L1421
+  - fn: `apply_focus` L1437, `apply_focus_visible` L1455, `area_frames` L4121, `blinking_text_input` L3946, `canvas_ime` L3707, `commit_hover` L2184, `deliver_input` L3808, `event_started` L1291, `focused_text_input` L3954, `frame_committed` L2457, `host_replaced` L1246, `ime_to_focused` L3406, `is_active_row` L882, `key_handled_by_app` L3166, `key_pressed` L3184, `key_released` L3379, `key_target_in_scope` L3265, `next_transition` L3647, `pointer_button` L1768, `pointer_left` L1759, `pointer_moved` L1742, `report_ime_area` L3759, `scroll` L2644, `settle_active` L2577, `settle_capture` L2427, `settle_focus` L1477, `settle_overlays` L1545, `settle_tabs` L2341, `sync_pointer` L1672, `sync_pointer_position` L1308, `sync_text_values` L4049, `take_canvas_input` L3775, `text_area_of` L3904, `text_frames` L4082, `text_input` L3394, `text_input_event` L3972, `text_input_of` L3878, `transitions_pending` L3739, `window_focus_lost` L2406
+  - const: `DOUBLE_CLICK` L392
+  - mod: `dock` L386, `split` L389
 - Phương thức (`impl Type`):
-  - `InputIndex` (`src/dispatch.rs:648`): `build` L651
-  - `InputIndex` (`src/dispatch.rs:886`): `list_rows` L909, `parent_slot` L914, `node` L919, `hit` L1001, `interactive_ids` L1021, `effective_hit_rect` L1033, `splitter_axis` L1038
-  - `InputState` (`src/dispatch.rs:1269`): `modifiers_changed` L1271
-  - `UiTimers` (`src/dispatch.rs:1835`): `cancel` L1838, `cancel_click` L1845, `arm_click` L1852, `take_cancelled` L1857, `take_click` L1862, `take_tab_scroll` L1880, `clear` L1885, `click_len` L1893 (test-only), `cancelled` L1899 (test-only)
-  - `PendingSizes` (`src/dispatch.rs:3577`): `new` L3578
-  - `SliderDrag` (`src/dispatch/slider.rs:34`): `holds` L36
+  - `InputIndex` (`src/dispatch.rs:649`): `build` L652
+  - `InputIndex` (`src/dispatch.rs:887`): `list_rows` L910, `parent_slot` L915, `node` L920, `hit` L1002, `interactive_ids` L1022, `effective_hit_rect` L1034, `splitter_axis` L1039
+  - `InputState` (`src/dispatch.rs:1276`): `view_applied` L1278, `modifiers_changed` L1284
+  - `UiTimers` (`src/dispatch.rs:1848`): `cancel` L1851, `cancel_click` L1858, `arm_click` L1865, `take_cancelled` L1870, `take_click` L1875, `take_tab_scroll` L1893, `clear` L1898, `click_len` L1906 (test-only), `cancelled` L1912 (test-only)
+  - `PendingSizes` (`src/dispatch.rs:3597`): `new` L3598
+  - `Sent` (`src/dispatch/sent.rs:13`): `get` L14, `set` L21, `clear` L28
+  - `SliderDrag` (`src/dispatch/slider.rs:37`): `holds` L39
   - `SplitState` (`src/dispatch/split.rs:48`): `holds` L50
 - `impl Trait for Type`:
-  - `Default for InputIndex` (`src/dispatch.rs:635`): `default`
-  - `Default for InputState` (`src/dispatch.rs:1247`): `default`
-  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:1910`): `cancel`, `arm`
+  - `Default for InputIndex` (`src/dispatch.rs:636`): `default`
+  - `Default for InputState` (`src/dispatch.rs:1252`): `default`
+  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:1923`): `cancel`, `arm`
 - Phụ thuộc: `callback`, `components`, `dock_model`, `host`, `id`, `keyboard`, `layout_types`, `layouts`, `painter`, `runtime`, `shortcuts`, `text_edit`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `app`
-- Test đơn vị trong module (`#[test]`): 8
+- Test đơn vị trong module (`#[test]`): 9
 - Test tích hợp (`tests/`):
   - `dispatch.rs` (theo tên; 99 test)
 
@@ -536,7 +538,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_scroll.rs` (theo import; 9 test)
   - `paint.rs` (theo import; 50 test)
   - `popup.rs` (theo import; 26 test)
-  - `radio.rs` (theo import; 20 test)
+  - `radio.rs` (theo import; 23 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
@@ -692,14 +694,14 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo import; 50 test)
   - `popup.rs` (theo import; 26 test)
   - `progress.rs` (theo import; 8 test)
-  - `radio.rs` (theo import; 20 test)
+  - `radio.rs` (theo import; 23 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `slider.rs` (theo import; 27 test)
+  - `slider.rs` (theo import; 30 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
@@ -955,8 +957,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal.rs` (theo import; 64 test)
   - `paint.rs` (theo import; 50 test)
   - `progress.rs` (theo import; 8 test)
-  - `radio.rs` (theo import; 20 test)
-  - `slider.rs` (theo import; 27 test)
+  - `radio.rs` (theo import; 23 test)
+  - `slider.rs` (theo import; 30 test)
   - `split.rs` (theo import; 17 test)
   - `switch.rs` (theo import; 15 test)
   - `table_columns.rs` (theo import; 25 test)
@@ -1034,7 +1036,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_scroll.rs` (theo import; 9 test)
   - `paint.rs` (theo import; 50 test)
   - `popup.rs` (theo import; 26 test)
-  - `radio.rs` (theo import; 20 test)
+  - `radio.rs` (theo import; 23 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 81 test)
@@ -1042,7 +1044,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `slider.rs` (theo import; 27 test)
+  - `slider.rs` (theo import; 30 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
@@ -1142,12 +1144,12 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo import; 50 test)
   - `popup.rs` (theo import; 26 test)
   - `progress.rs` (theo import; 8 test)
-  - `radio.rs` (theo import; 20 test)
+  - `radio.rs` (theo import; 23 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `slider.rs` (theo import; 27 test)
+  - `slider.rs` (theo import; 30 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `switch.rs` (theo import; 15 test)
@@ -1238,10 +1240,10 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Popup` (`src/widgets/popup.rs:47`): `new` L49, `on_dismiss` L61, `initial_focus` L69, `match_width` L76
   - `Element` (`src/widgets/popup.rs:82`): `popup` L85
   - `Element` (`src/widgets/progress.rs:36`): `progress_bar` L39
-  - `Element` (`src/widgets/radio.rs:54`): `radio_group` L57
+  - `Element` (`src/widgets/radio.rs:56`): `radio_group` L59
   - `Select` (`src/widgets/select.rs:33`): `new` L36, `option` L49, `placeholder` L56, `disabled` L63
   - `Select` (`src/widgets/select.rs:69`): `button` L72, `menu` L81
-  - `Element` (`src/widgets/slider.rs:68`): `slider` L71
+  - `Element` (`src/widgets/slider.rs:70`): `slider` L73
   - `Element` (`src/widgets/split.rs:178`): `split_pane` L182
   - `Element` (`src/widgets/switch.rs:48`): `switch` L51
   - `Element` (`src/widgets/table.rs:137`): `table` L140
@@ -1300,10 +1302,10 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo import; 50 test)
   - `popup.rs` (theo import; 26 test)
   - `progress.rs` (theo import; 8 test)
-  - `radio.rs` (theo import; 20 test)
+  - `radio.rs` (theo import; 23 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
-  - `slider.rs` (theo import; 27 test)
+  - `slider.rs` (theo import; 30 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
@@ -1531,12 +1533,12 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `RadioGroup` (experimental, U-FORMS): nhóm chọn đúng một mục.
 - Tệp: `src/widgets/radio.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/radio.rs`):
-  - `pub use`: `RadioGroup` L52
+  - `pub use`: `RadioGroup` L54
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/radio.rs:54`): `radio_group` L57
+  - `Element` (`src/widgets/radio.rs:56`): `radio_group` L59
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
-  - `radio.rs` (theo tên; 20 test)
+  - `radio.rs` (theo tên; 23 test)
 
 ## widgets::scroll
 
@@ -1571,12 +1573,12 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Slider` (experimental, U-FORMS): thanh trượt chọn một số trong một khoảng.
 - Tệp: `src/widgets/slider.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/slider.rs`):
-  - `pub use`: `Slider` L60
+  - `pub use`: `Slider` L62
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/slider.rs:68`): `slider` L71
+  - `Element` (`src/widgets/slider.rs:70`): `slider` L73
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
-  - `slider.rs` (theo tên; 27 test)
+  - `slider.rs` (theo tên; 30 test)
 
 ## widgets::split
 

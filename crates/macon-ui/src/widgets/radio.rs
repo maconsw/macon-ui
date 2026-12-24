@@ -31,8 +31,10 @@
 //! | ↑, ← | chọn mục trước; ở đầu thì về cuối; giữ phím thì đi tiếp |
 //! | Space | chọn mục hiện tại nếu nó chưa được chọn |
 //!
-//! Tab vào nhóm không chọn gì. Trong một vùng cuộn, mục vừa chọn bằng phím được cuộn vào tầm nhìn. Mục hiện tại tính từ `selected` của
-//! lần `view` gần nhất, nên app từ chối một lựa chọn thì vòng focus cũng ở lại mục cũ.
+//! Tab vào nhóm không chọn gì. Trong một vùng cuộn, mục vừa chọn bằng phím được cuộn vào tầm nhìn. Vòng focus vẽ theo `selected`
+//! của lần `view` gần nhất, nên app từ chối một lựa chọn thì nó cũng ở lại mục cũ.
+//!
+//! Thao tác (phím hay nhấp) tới trước lần `view` kế tính từ mục vừa phát: hai lần nhấn ↓ đi hai mục, chọn B rồi A thì phát cả hai.
 //!
 //! # Vẽ
 //!

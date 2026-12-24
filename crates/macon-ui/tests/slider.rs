@@ -470,3 +470,55 @@ fn moving_repaints_only_paint_bits() {
     let bits = h.ui_app().frame_stats().bit_counts;
     assert_eq!((bits.layout, bits.structure, bits.paint), (0, 0, 1));
 }
+
+// ---- Nhiều thao tác trước lần `view` kế ----
+
+/// Phím tới trước khung kế: tính từ giá trị vừa phát, nên quay về giá trị cũ không bị mất và các bước cộng dồn.
+#[test]
+fn keys_before_the_next_view_start_from_the_sent_value() {
+    let mut h = app(0.0);
+    focus(&mut h);
+    h.send_before_redraw(key(NamedKey::End, false));
+    h.send_before_redraw(key(NamedKey::Home, false));
+    assert_eq!(log(&h), [100.0, 0.0]);
+    h.send_before_redraw(key(NamedKey::ArrowRight, false));
+    h.send_before_redraw(key(NamedKey::ArrowRight, true));
+    h.send_before_redraw(key(NamedKey::Home, false));
+    h.send_before_redraw(key(NamedKey::Home, false));
+    assert_eq!(log(&h), [100.0, 0.0, 10.0, 20.0, 0.0]);
+    h.render();
+    h.press("Right");
+    assert_eq!(h.app().value, 10.0);
+}
+
+/// Như trên với chuột, và phím ngay sau chuột.
+#[test]
+fn presses_before_the_next_view_start_from_the_sent_value() {
+    let mut h = app(0.0);
+    for fraction in [0.6, 0.0, 0.3] {
+        let p = spot(&h, fraction);
+        h.send_before_redraw(button(ButtonState::Pressed, p));
+        h.send_before_redraw(button(ButtonState::Released, p));
+    }
+    assert_eq!(log(&h), [60.0, 0.0, 30.0]);
+    h.send_before_redraw(key(NamedKey::ArrowRight, false));
+    assert_eq!(log(&h), [60.0, 0.0, 30.0, 40.0]);
+}
+
+/// App từ chối: lần `view` kế trả giá trị cũ, và từ đó mọi thao tác lại tính từ giá trị của app.
+#[test]
+fn a_rejected_value_is_forgotten_at_the_next_view() {
+    let mut h: Volume = start(
+        0.0,
+        |v| Element::slider(Slider::new(*v, Msg::Widget).range(0.0, 100.0).step(10.0)),
+        |_, _| {},
+    );
+    focus(&mut h);
+    h.send(key(NamedKey::ArrowRight, false));
+    h.send(key(NamedKey::ArrowRight, true));
+    assert_eq!(log(&h), [10.0, 10.0]);
+    let p = spot(&h, 0.1);
+    press_at(&mut h, p);
+    release_at(&mut h, p);
+    assert_eq!(log(&h), [10.0, 10.0, 10.0]);
+}

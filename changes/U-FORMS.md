@@ -43,7 +43,7 @@ màu ở `//!` của từng module trong `widgets`.
 2. **Một điểm Tab; mũi tên vừa chuyển vừa chọn, quay vòng; Space chọn mục hiện tại** (mẫu radio group của WAI-ARIA). Enter, Home, End
    không làm gì.
 3. **Mục hiện tại tính từ `selected`**, không giữ riêng ở runtime: chưa chọn gì thì là mục đầu. Vì vậy vòng focus không bao giờ ở một
-   mục khác mục đang chọn.
+   mục khác mục đang chọn. Ngoại lệ chỉ cho input: mục vừa phát được nhớ tới lần `view` kế (xem `Slider`, quyết định 3).
 4. `on_select` nhận **chỉ số**, và chỉ phát khi mục khác mục đang chọn. Chỉ số ngoài dãy là chưa chọn.
 5. Mũi tên trong vùng cuộn xin cuộn tới đúng mục vừa chọn (`ScrollIntent::ScrollIntoView`), chỉ khi nhóm thật sự nằm trong vùng cuộn, để
    nơi khác không phải layout lại.
@@ -55,8 +55,10 @@ màu ở `//!` của từng module trong `widgets`.
    được con số đang kéo. Cái giá: việc nặng thì app phải tự hoãn.
 2. **Nhấn trên núm không đổi giá trị**, kể cả khi nhấn lệch tâm hay giá trị của app lệch bước; nhấn trên rãnh thì núm nhảy tới con trỏ
    và phát ngay.
-3. **Runtime chỉ giữ lần kéo** (`dispatch/slider.rs`), không giữ giá trị nào để vẽ. Mất focus cửa sổ, bị vô hiệu hay bị modal che thì thôi
-   kéo và **giữ** giá trị đã phát sau cùng, không trả về giá trị cũ.
+3. **Runtime chỉ giữ lần kéo** (`dispatch/slider.rs`) và giá trị vừa phát tới lần `view` kế (`dispatch/sent.rs`), không giữ giá trị nào để
+   vẽ. Thao tác tới trước lần `view` đó tính từ giá trị vừa phát, như phím của `split_pane`: không thì quay về giá trị cũ bị coi là không
+   đổi gì và app kẹt ở giá trị giữa. Áp cây mới thì quên, nên app từ chối là giá trị của app lại có hiệu lực. Mất focus cửa sổ, bị vô
+   hiệu hay bị modal che thì thôi kéo và **giữ** giá trị đã phát sau cùng, không trả về giá trị cũ.
 4. **`max` luôn chọn được**, kể cả khi khoảng không chia hết cho bước. Bước tính từ `min`. Giá trị app đưa vào không bị làm tròn; phím từ một
    giá trị lệch bước đi tới nấc kề.
 5. PageUp/PageDown đi 10 % khoảng (làm tròn theo bước, ít nhất một bước); không có bước thì mũi tên đi 1 %.
@@ -68,10 +70,9 @@ màu ở `//!` của từng module trong `widgets`.
 - `Switch`: nhãn một dòng; bề rộng `Fixed` hẹp hơn nhãn thì nhãn tràn.
 - `RadioGroup`: chỉ xếp dọc; chưa vô hiệu được riêng một mục; `color` và `text_role` đặt trên nhóm không tới các mục. Tab vào một nhóm
   cao hơn vùng cuộn đưa **đầu nhóm** vào tầm nhìn, không phải mục đang chọn.
-- `RadioGroup`: hai lần nhấn mũi tên trước khi `view` chạy lại cho cùng một mục, vì cả hai tính từ cùng `selected`.
 - `Slider`: chỉ nằm ngang, một núm, không vạch chia, không nhãn giá trị. Trên nền `Primary`, phần đã tô cùng màu với rãnh: chỉ núm cho
   biết giá trị.
-- `Slider`: con lăn và phím bổ trợ không đổi giá trị; hai lần nhấn phím trước khi `view` chạy lại cho cùng một giá trị, như `RadioGroup`.
+- `Slider`: con lăn và phím bổ trợ không đổi giá trị.
 - Trên nền `Primary`, lớp trạng thái cùng màu với rãnh đang bật nên hover và nhấn không thấy được ở đó, như `Checkbox`.
 - Chưa công bố cho trình đọc màn hình (macon-ui chưa có trợ năng).
 - Chưa thử trên cửa sổ thật.
