@@ -4,12 +4,12 @@ use std::time::Duration;
 
 use macon_ui::app::{UiApp, UiHost};
 use macon_ui::engine::Error;
-use macon_ui::engine::display_list::DisplayList;
+use macon_ui::engine::display_list::{DisplayList, Primitive};
 use macon_ui::engine::geometry::{Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, CursorIcon, PointerButton};
 use macon_ui::engine::platform::{PlatformEvent, RedrawMode, WindowCommand};
 use macon_ui::engine::scheduler::{Proxy, TimerId};
-use macon_ui::engine::text::TextStyle;
+use macon_ui::engine::text::{FontWeight, TextStyle};
 use macon_ui::id::WidgetId;
 use macon_ui::testing::FakeHost;
 
@@ -274,4 +274,22 @@ fn the_menu_needs_both_press_and_release_on_the_bar() {
     w.move_to(200.0, 18.0);
     w.button(PointerButton::Secondary, ButtonState::Released, 200.0, 18.0);
     assert!(w.host.commands.is_empty(), "rời thanh giữa chừng");
+}
+
+/// Kiểu đậm của đoạn chữ `text` trong khung, kể cả khi nằm trong nhóm cắt.
+fn weight_of(list: &DisplayList, text: &str) -> Option<FontWeight> {
+    list.iter().find_map(|p| match p {
+        Primitive::Text(t) if t.text == text => Some(t.style.weight),
+        Primitive::Clip(group) => weight_of(group.content(), text),
+        _ => None,
+    })
+}
+
+/// Chữ đậm đặt được cho chữ tự vẽ trên `Canvas`: tiêu đề của thanh.
+#[test]
+fn the_title_is_drawn_bold() {
+    let w = Window::open();
+    let frame = w.host.inner.pending_draw().expect("đã vẽ");
+    let weight = weight_of(frame, "Macon: thanh tiêu đề tự vẽ");
+    assert_eq!(weight, Some(FontWeight::BOLD));
 }

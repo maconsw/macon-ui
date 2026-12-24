@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 65 tệp test tích hợp (1318 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 65 tệp test tích hợp (1319 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -176,7 +176,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `custom_header.rs` (theo import; 8 test)
+  - `custom_header.rs` (theo import; 9 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock_drag.rs` (theo import; 13 test)
   - `headless_scripted.rs` (theo import; 13 test)
@@ -487,7 +487,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `custom_header.rs` (theo import; 8 test)
+  - `custom_header.rs` (theo import; 9 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 13 test)
@@ -736,7 +736,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/retained.rs`):
   - struct: `Arena` L53, `NodeId` L26
   - enum: `SegmentRole` L187
-  - fn: `segment_key` L230, `widget_hash` L208
+  - fn: `segment_key` L232, `widget_hash` L208
 - Phương thức (`impl Type`):
   - `NodeId` (`src/retained.rs:31`): `index` L34 (test-only), `generation` L40 (test-only)
   - `Arena` (`src/retained.rs:69`): `insert` L74, `remove` L99, `get` L114, `get_mut` L122, `len` L131 (test-only), `slot_count` L137 (test-only), `force_generation` L143 (test-only), `check` L151 (test-only)
@@ -953,7 +953,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `custom_header.rs` (theo import; 8 test)
+  - `custom_header.rs` (theo import; 9 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 13 test)

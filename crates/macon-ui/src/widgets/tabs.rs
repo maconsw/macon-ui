@@ -249,16 +249,16 @@ impl<Msg: Clone> TabBar<Msg> {
         target.map_or(TabResponse::Ignored, |i| self.select(i))
     }
 
-    /// Experimental: Con lăn tại thanh. Trục ngang (`x`) cuộn thẳng; con lăn dọc (`y`) cũng cuộn ngang (`y < 0`,
-    /// tức cuộn xuống, đi sang phải). Không cuộn được (không tràn, hoặc đã ở đầu mút) thì `Ignored` để sự kiện
-    /// đi tiếp.
+    /// Experimental: Con lăn tại thanh. Trục ngang (`x`) cùng chiều với `scroll_row` (`x > 0` về đầu, theo
+    /// winit); con lăn dọc (`y`) cũng cuộn ngang (`y < 0`, tức cuộn xuống, đi sang phải). Không cuộn được
+    /// (không tràn, hoặc đã ở đầu mút) thì `Ignored` để sự kiện đi tiếp.
     pub fn wheel(&self, strip: &TabStrip, delta: ScrollDelta) -> TabResponse<Msg> {
         let (x, y, unit) = match delta {
             ScrollDelta::Lines { x, y } => (x, y, WHEEL_LINE_DP),
             ScrollDelta::Points { x, y } => (x, y, 1.0),
         };
         let amount = if x.is_finite() && x != 0.0 {
-            x
+            -x
         } else if y.is_finite() {
             -y
         } else {

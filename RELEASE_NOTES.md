@@ -39,6 +39,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 
 ### Changed
 
+- A `TabBar` scrolls its strip for a horizontal wheel or touchpad in the same direction as `scroll_row`: a positive `x` goes towards the first tab (before, towards the last). The vertical wheel is unchanged. Not checked with a real touchpad.
 - A splitter of `SplitPane` or of a `Table` header that is dragged or scrolled out of view keeps the drag. In a `scroll_row`, the text of a list row is clipped mid-letter at the left edge instead of being dropped.
 - The splitters of `SplitPane`, `Table` headers and `Dock` show the column or row resize cursor instead of the hand cursor, on hover and while dragged. Tested with a fake host only, not in a real window.
 - **Tab reaches widgets that are scrolled out of view.** Tab, Shift+Tab, `UiCx::focus` and a modal's `initial_focus` now accept a widget that a `ScrollView` clips out entirely and scroll it into view; before, they skipped or refused it. A focused widget that is scrolled out keeps the focus, its keys (Enter still presses a button) and its IME composition. `Element::focusable(true)` on a `ScrollView` is now only needed when nothing inside it can take the focus. A widget with no area, or one that scrolling cannot show, still cannot take the focus. Tested with simulated events only, not in a real window.

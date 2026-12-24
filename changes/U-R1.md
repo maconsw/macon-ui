@@ -153,7 +153,10 @@ Lệnh: `cargo test --release --locked -p macon-ui --test bench_rebuild -- --ign
 - `InputIndex::build` vẫn tự phân giải id lần nữa (`resolve_elements`), như trước; layout thì đã dùng lại id của bước kiểm.
 - `NodeId` chưa có người dùng ngoài runtime (chưa có cache layout/paint theo nút: U-L1, U-P1). Canvas vẫn giữ trạng thái theo
   `WidgetId` + thế hệ đời `u64` như trước.
-- Khoá segment chưa nối vào `DisplayList` (cần nâng engine rev có `Primitive::Segment`).
+- Khoá segment chưa nối vào `DisplayList`. Engine đang ghim đã có `Primitive::Segment` và `SegmentKey`; khi nối phải xử lý khoá trùng
+  (cùng một mức thì engine vẽ toàn khung và đếm ở `FrameStats::duplicate_segment_keys`).
+- `node_allocs` đếm `NodeId`, không đếm cấp phát heap; cấp phát heap thật đo ở [U-ALLOC](U-ALLOC.md).
+- Số đo còn nợ của WP này theo dõi ở ui#41.
 - Commit trung gian "Keep widget state in a node arena" và "Check rebuild errors before changing state" biên dịch được nhưng
   có cảnh báo `dead_code` cho các hàm chỉ test dùng tới khi commit test vào; cổng `-D warnings` được chạy trên đầu nhánh.
 - Tràn `u32` của chỉ số ô: panic có thông điệp, chỉ khi có hơn 4 tỉ widget sống cùng lúc (không dựng được trong bộ nhớ).

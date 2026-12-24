@@ -955,7 +955,7 @@ impl UiRuntime {
     /// `None` nếu đời đã kết thúc.
     #[allow(
         dead_code,
-        reason = "khoá segment chưa có nơi dùng: engine ghim của macon-ui chưa có Primitive::Segment"
+        reason = "khoá segment chưa có nơi dùng: macon-ui chưa phát Primitive::Segment vào DisplayList"
     )]
     pub(crate) fn segment_key(&self, node: NodeId, role: SegmentRole) -> Option<u64> {
         self.nodes
