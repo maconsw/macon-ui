@@ -790,11 +790,13 @@ impl<Msg: Clone> InputIndex<Msg> {
 /// test cũng truyền được phạm vi tuỳ ý qua [`InputIndex::with_scope`].
 fn focus_order<Msg>(nodes: &[InputNode<Msg>], scope: Option<&Range<usize>>) -> FocusIndex {
     let range = scope.cloned().unwrap_or(0..nodes.len());
-    let (order, hidden) = nodes[range]
-        .iter()
-        .filter(|node| node.focusable)
-        .map(|node| (node.id.clone(), node.empty))
-        .unzip();
+    let focusable = || nodes[range.clone()].iter().filter(|node| node.focusable);
+    let order = focusable().map(|node| node.id.clone()).collect();
+    let hidden = if focusable().any(|node| node.empty) {
+        focusable().map(|node| node.empty).collect()
+    } else {
+        Vec::new()
+    };
     FocusIndex::new(order).with_hidden(hidden)
 }
 
