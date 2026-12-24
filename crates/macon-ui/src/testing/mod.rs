@@ -184,7 +184,7 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
 /// thể tương lai) in `clip other(<Debug>)`, primitive lạ in `other`:
 ///
 /// Độ đậm và kiểu nghiêng chỉ in khi khác mặc định, ở cuối dòng: ` weight=<wght>` rồi
-/// ` style=<Italic|Oblique>`. Dòng `text` in khi khác `FontWeight::NORMAL`/`FontStyle::Normal`; dòng `span`
+/// ` style=<Italic|Oblique>` (dòng `span`: cả `Normal`). Dòng `text` in khi khác `FontWeight::NORMAL`/`FontStyle::Normal`; dòng `span`
 /// in khi span tự đặt giá trị (kể cả giá trị thường, vì nó đè kiểu của cả đoạn).
 ///
 /// ```text

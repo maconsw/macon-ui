@@ -77,4 +77,3 @@ Ghi nhận, không coi là lỗi của golden:
   so với 252, ở cạnh nhóm (500 − 8) / 2 = 246 so với 250 (tính theo công thức chia ô, không đo trong golden).
 - Vòng focus của thanh tab đang kéo nằm ngoài thanh 2 dp, nên ở góc cửa sổ cạnh trên và trái của vòng ra ngoài cửa sổ.
 - Chữ trong ô bảng bị cắt không có dấu "…".
-
