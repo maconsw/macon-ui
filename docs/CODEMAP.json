@@ -930,7 +930,7 @@
           {
             "file": "tests/custom_header.rs",
             "match": "import",
-            "tests": 8
+            "tests": 9
           },
           {
             "file": "tests/dispatch.rs",
@@ -4565,7 +4565,7 @@
           {
             "file": "tests/custom_header.rs",
             "match": "import",
-            "tests": 8
+            "tests": 9
           },
           {
             "file": "tests/dispatch.rs",
@@ -6497,7 +6497,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 230,
+          "line": 232,
           "name": "segment_key",
           "path": "src/retained.rs",
           "vis": "pub(crate)"
@@ -8552,7 +8552,7 @@
           {
             "file": "tests/custom_header.rs",
             "match": "import",
-            "tests": 8
+            "tests": 9
           },
           {
             "file": "tests/dispatch.rs",
