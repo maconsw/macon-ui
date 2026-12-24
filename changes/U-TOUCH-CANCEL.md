@@ -32,5 +32,6 @@ mô hình `tests/canvas_model.rs`.
 
 ## Giới hạn
 
-- Chỉ sự kiện giả lập; chưa thử màn hình cảm ứng thật.
+- Chỉ sự kiện giả lập; chưa thử màn hình cảm ứng thật. Cần thử: chuột đậu trong cửa sổ rồi chạm bằng ngón đứng yên; nếu Windows báo
+  chuột rời cửa sổ giữa lúc chạm và nhấc thì cú chạm bị mất, và chỗ sửa là engine.
 - Nền tảng nào báo `PointerLeft` rồi nhả chuột ở ngoài mà không có `PointerMoved` ở giữa thì lần kéo đó cũng bị huỷ.
