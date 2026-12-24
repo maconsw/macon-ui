@@ -14,6 +14,7 @@ use crate::components::kinds::dock::DockParts;
 use crate::components::kinds::image::Image;
 use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::modal::Placement;
+use crate::components::kinds::popup::Anchor;
 use crate::components::kinds::split::{SplitAxis, SplitSpec};
 use crate::components::kinds::tabs::TabBar;
 use crate::components::kinds::text_area::TextArea;
@@ -203,6 +204,20 @@ pub enum ElementKind<Msg> {
     /// Experimental: Khung bảng ghép được (U-DOCK, xem [`crate::widgets::dock`]): con là thanh tab, nội dung và vạch của mọi ô,
     /// xếp phẳng theo thứ tự cây; dựng bằng [`Element::dock`].
     Dock(DockParts<Msg>),
+    /// Experimental: Lớp phủ neo vào một widget hay một điểm (U-POPUP, xem [`crate::widgets::popup`]); dựng bằng
+    /// [`Element::popup`], có đúng một con là nội dung.
+    #[non_exhaustive]
+    Popup {
+        /// Chỗ mà nội dung bám vào.
+        anchor: Anchor,
+        /// Thông điệp phát ra khi người dùng nhấp ngoài nội dung hoặc nhấn Esc (`None`: không có gì để phát, nhưng lớp phủ
+        /// vẫn chặn phần bên dưới).
+        on_dismiss: Option<Msg>,
+        /// Khóa của widget nhận focus khi popup mở (`None`, hoặc không tìm thấy: widget focus được đầu tiên).
+        initial_focus: Option<Key>,
+        /// Nội dung không hẹp hơn neo.
+        match_width: bool,
+    },
 }
 
 impl<Msg> ElementKind<Msg> {
@@ -231,6 +246,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Table => crate::components::kinds::table::TABLE_TAG,
             Self::Checkbox(_) => "checkbox",
             Self::Dock(_) => crate::components::kinds::dock::DOCK_TAG,
+            Self::Popup { .. } => "popup",
         }
     }
 }
@@ -613,8 +629,8 @@ impl<Msg> Element<Msg> {
     /// Experimental: Cho phép (hoặc cấm) widget nhận focus bàn phím. Mặc định chỉ nút bấm, thanh tab, ô nhập văn bản và canvas có
     /// bộ nhận sự kiện (xem [`Canvas::focusable`](crate::widgets::canvas::Canvas::focusable)) có thể focus; giá trị
     /// đặt ở đây thắng mặc định của canvas. Widget vô hiệu (nút không có thông điệp) không bao giờ nhận focus, bất kể
-    /// giá trị này. Nút `modal` ([`Element::modal`]) cũng không bao giờ nhận focus, kể cả `.focusable(true)`: modal là
-    /// phạm vi focus chứ không phải một điểm dừng; focus của nó đi vào widget trong nội dung (xem
+    /// giá trị này. Nút `modal` ([`Element::modal`]) và `popup` ([`Element::popup`]) cũng không bao giờ nhận focus, kể cả
+    /// `.focusable(true)`: chúng là phạm vi focus chứ không phải một điểm dừng; focus đi vào widget trong nội dung (xem
     /// [`Modal`](crate::widgets::modal::Modal)).
     ///
     /// Focus bám theo [`WidgetId`](crate::id::WidgetId): widget focus được nên có `with_key`. Không có khóa,
@@ -652,11 +668,15 @@ impl<Msg> Element<Msg> {
         self.style.disabled || matches!(&self.kind, ElementKind::Button { on_press: None, .. })
     }
 
-    /// Có nhận focus bàn phím không (đã tính mặc định theo loại và trạng thái vô hiệu). Nút `modal` luôn là `false`,
-    /// bất kể [`Element::focusable`]: modal chỉ là phạm vi focus, không nằm trong thứ tự Tab và không phải đích focus ban
+    /// Có nhận focus bàn phím không (đã tính mặc định theo loại và trạng thái vô hiệu). Nút `modal` và `popup` luôn là
+    /// `false`, bất kể [`Element::focusable`]: chúng chỉ là phạm vi focus, không nằm trong thứ tự Tab và không phải đích focus ban
     /// đầu.
     pub(crate) fn is_focusable(&self) -> bool {
-        if self.is_disabled() || matches!(self.kind, ElementKind::Modal { .. }) {
+        let overlay = matches!(
+            self.kind,
+            ElementKind::Modal { .. } | ElementKind::Popup { .. }
+        );
+        if self.is_disabled() || overlay {
             return false;
         }
         self.interaction
@@ -684,6 +704,7 @@ impl<Msg> Element<Msg> {
                 | ElementKind::Image(_)
                 | ElementKind::Dock(_)
                 | ElementKind::Table
+                | ElementKind::Popup { .. }
                 | ElementKind::Modal { .. } => false,
             })
     }

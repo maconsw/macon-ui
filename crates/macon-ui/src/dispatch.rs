@@ -141,6 +141,7 @@
 //! - **Modal (U-OVERLAY):** mọi đường trên chỉ thấy phạm vi modal: `pointer_target` (hover, nhấn, nhả, nút giữa, con lăn)
 //!   tìm nút trên cùng và leo tổ tiên **trong** phạm vi, nên `ScrollView` nền và thanh cuộn của nó nằm dưới modal không
 //!   nhận gì; phím cuộn đang giữ trên `ScrollView` nền bị quên khi modal mở ([`key_target_in_scope`]).
+//! - **Popup (U-POPUP):** `popup` là [`Behavior::Modal`], nên mọi chỗ ghi "modal" trong tài liệu này áp cho cả hai.
 //! - **Phân xử:** mọi nguồn trên (con lăn, phím, nhấn/kéo thanh cuộn, focus đổi, `blur`, `scroll_into_view`) báo một
 //!   `ScrollIntent` trước khi đổi độ lệch; một hàm duy nhất quyết định yêu cầu cuộn đang chờ còn sống hay không (bảng ở
 //!   `crate::widgets::scroll`): thao tác trực tiếp huỷ mọi yêu cầu đang chờ, giữa các yêu cầu tự động thì lời gọi sau
@@ -388,7 +389,7 @@ pub(crate) enum Behavior<Msg> {
     Inert,
     /// Nút: nhấp hoặc Enter/Space phát `on_press`.
     Button { on_press: Option<Msg> },
-    /// Lớp phủ (`Modal`): nhấp lên scrim (chính nút `modal`) phát `on_dismiss`; Esc cũng vậy (bước 1.6).
+    /// Lớp phủ (`Modal`, `Popup`: cùng một hành vi, chỉ khác chỗ đặt và vẽ): nhấp lên scrim (chính nút `modal`) phát `on_dismiss`; Esc cũng vậy (bước 1.6).
     Modal {
         on_dismiss: Option<Msg>,
         /// Khóa của widget nhận focus khi modal mở.
@@ -438,6 +439,11 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, style: &StyleProps) -> Behav
             on_press: on_press.clone(),
         },
         ElementKind::Modal {
+            on_dismiss,
+            initial_focus,
+            ..
+        }
+        | ElementKind::Popup {
             on_dismiss,
             initial_focus,
             ..
@@ -907,12 +913,13 @@ impl<Msg> InputIndex<Msg> {
         }
     }
 
-    /// Các hàng của danh sách ở chỉ số `list` (con trực tiếp là hàng), theo thứ tự cây.
+    /// Các hàng của danh sách ở chỉ số `list` (con trực tiếp là hàng) mà bàn phím tới được, theo thứ tự cây: bỏ hàng vô hiệu
+    /// (mục vô hiệu và đường ngăn của menu), trừ khi cả danh sách vô hiệu.
     fn rows(&self, list: usize) -> Vec<&EntryFacts<Msg>> {
-        let end = self.nodes[list].end;
+        let InputNode { end, disabled, .. } = self.nodes[list];
         self.nodes[list + 1..end]
             .iter()
-            .filter(|node| node.parent == Some(list))
+            .filter(|node| node.parent == Some(list) && (disabled || !node.disabled))
             .filter_map(|node| {
                 if let Behavior::ListEntry(facts) = &node.behavior {
                     Some(&**facts)

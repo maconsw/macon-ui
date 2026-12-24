@@ -67,6 +67,12 @@
 //!
 //! [`dock`] (U-DOCK) là khung bảng ghép được: node `dock` có con là thanh tab, nội dung và vạch của **mọi** ô, xếp phẳng, nên
 //! chia hay chuyển một nhóm không đổi id của bảng nào. Vạch là cùng loại node với `split`.
+//!
+//! [`popup`] (U-POPUP) là lớp phủ neo vào một widget hay một điểm: với `dispatch` nó là một tầng phủ như `Modal`, chỉ khác chỗ
+//! đặt nội dung (tính ở `layouts.rs`) và khung vẽ.
+//!
+//! [`menu`] và [`select`] (U-POPUP) ghép từ widget sẵn có: popup chứa vùng cuộn chứa một node `list`, các mục là hàng
+//! `list_entry` riêng (`ListEntry::Menu`, `ListEntry::Separator`). Ô chọn là một nút và một menu neo vào nó.
 
 pub mod button;
 pub mod canvas;
@@ -75,9 +81,12 @@ pub mod dock;
 pub mod image;
 pub mod label;
 pub mod list;
+pub mod menu;
 pub mod modal;
 pub mod panel;
+pub mod popup;
 pub mod scroll;
+pub mod select;
 pub mod split;
 pub mod table;
 pub mod tabs;

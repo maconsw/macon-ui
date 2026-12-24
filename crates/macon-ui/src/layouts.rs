@@ -12,14 +12,15 @@ use self::dock::{DockFrame, Docked};
 use self::split::{Split, SplitFrame};
 use crate::components::kinds::checkbox::box_slot;
 use crate::components::kinds::list::ListEntry;
+use crate::components::kinds::popup::Anchor;
 use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::virtual_list::RowGrid;
 use crate::components::{Element, ElementKind};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::text::{MAX_FONT_DP, TextStyle};
-use crate::id::WidgetId;
+use crate::id::{Segment, WidgetId};
 use crate::layout_types::{ColumnSpan, intersect, sane};
-use crate::runtime::{ReconcileError, ResolvedTree, UiRuntime};
+use crate::runtime::{ReconcileError, ResolvedTree, ResolvedWidget, UiRuntime};
 use crate::themes::Theme;
 
 pub use crate::host::TextMeasure;
@@ -582,6 +583,11 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             contains: true,
             ..base
         },
+        // Như `Modal`; nội dung không lớn hơn vùng phủ, rồi dời tới cạnh neo khi đặt rect ([`popup_origin`]).
+        ElementKind::Popup { .. } => KindLayout {
+            contains: true,
+            ..base
+        },
         // Lá cao `tab_bar_height`; các tab là vùng con của chính node (xem `widgets::tabs`), cắt theo rect.
         ElementKind::TabBar(_) => KindLayout {
             clips: true,
@@ -604,9 +610,25 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         ElementKind::ListEntry(entry) => KindLayout {
             mode: match entry {
                 ListEntry::Cells(row) if !row.slots.is_empty() => Mode::Cells,
-                ListEntry::Cells(_) | ListEntry::Header(_) | ListEntry::Item { .. } => base.mode,
+                ListEntry::Cells(_)
+                | ListEntry::Header(_)
+                | ListEntry::Item { .. }
+                | ListEntry::Menu(_)
+                | ListEntry::Separator(_) => base.mode,
             },
-            min_height: theme.controls.list_row_height,
+            // Mục của menu có bề rộng tự nhiên: menu rộng theo nhãn dài nhất.
+            text: match entry {
+                ListEntry::Menu(item) => Some(&item.label),
+                _ => None,
+            },
+            padding: match entry {
+                ListEntry::Menu(_) => Insets::symmetric(theme.spacing.md, 0.0),
+                _ => base.padding,
+            },
+            min_height: match entry {
+                ListEntry::Separator(_) => 2.0 * theme.spacing.xs + theme.controls.outline_width,
+                _ => theme.controls.list_row_height,
+            },
             ..base
         },
         // Cao `số hàng × chiều cao hàng`, không phụ thuộc con: các con chỉ là vài hàng quanh vùng nhìn.
@@ -1026,6 +1048,8 @@ fn scroll_info(
 ///   `align`/`justify`/`padding` theo `Placement`, nên nội dung được căn mà không cần luật riêng (xem `widgets::modal`).
 ///   Luật riêng duy nhất: con bị **kẹp vào rect của nút `modal`** (con nhỏ hơn không ra ngoài dù padding lớn; con lớn
 ///   hơn bám mép trên/trái và tràn về phải/dưới).
+/// - `Popup`: nội dung không lớn hơn rect của nút `popup` (kể cả `Fixed`) và không hẹp hơn neo khi `match_width`; đặt cạnh neo
+///   theo rect đã cuộn của neo, lật và kẹp như ở `widgets::popup`. `align`, `justify`, `padding` của nó không đổi chỗ đặt.
 /// - `ScrollView`: như `Column` và cắt (`clip`) con theo rect của nó, rồi dời mọi hậu duệ lên đúng
 ///   `WidgetState::scroll_offset` của nó (đọc từ `runtime`). Độ lệch được kẹp vào `[0, max_offset]` (NaN là 0;
 ///   `max_offset` là chiều cao nội dung chưa cuộn trừ chiều cao vùng nội dung, không âm) và snap vào pixel vật
@@ -1188,6 +1212,71 @@ fn cell_box(boxes: &[(usize, usize)], child: usize) -> Option<usize> {
     found.ok().map(|at| boxes[at].1)
 }
 
+/// Một `popup` của cây (`node`: chỉ số nút).
+struct Anchored {
+    node: usize,
+    /// `None`: không tìm thấy neo, hay điểm neo không hữu hạn.
+    target: Option<Target>,
+    match_width: bool,
+}
+
+/// Neo đã tìm thấy.
+#[derive(Clone, Copy)]
+enum Target {
+    /// Nút đứng trước popup trong cây.
+    Node(usize),
+    Point(Point),
+}
+
+impl Anchored {
+    fn new(node: usize, anchor: &Anchor, match_width: bool, ids: &[ResolvedWidget]) -> Self {
+        let target = match anchor {
+            Anchor::Widget(key) => ids[..node]
+                .iter()
+                .rposition(|w| matches!(w.id.path().last(), Some(Segment::Keyed(k)) if k == key))
+                .map(Target::Node),
+            Anchor::Point(p) => (p.x.is_finite() && p.y.is_finite()).then_some(Target::Point(*p)),
+        };
+        Self {
+            node,
+            target,
+            match_width,
+        }
+    }
+}
+
+/// Popup ở nút `at`, nếu nút đó là popup (`popups`: theo thứ tự nút).
+fn popup_at(popups: &[Anchored], at: usize) -> Option<&Anchored> {
+    let found = popups.binary_search_by_key(&at, |popup| popup.node);
+    found.ok().map(|found| &popups[found])
+}
+
+/// Sai số cho phép khi xét nội dung popup có vừa một phía của neo không: nhỏ hơn một pixel ở mọi scale thật.
+const POPUP_FIT_EPS: f32 = 0.01;
+
+/// Góc trên trái của nội dung cỡ `size` cạnh `anchor`, trong `region`: dưới neo và trùng mép trái; không đủ chỗ dưới mà đủ chỗ
+/// trên thì lật lên; rồi kẹp vào `region` (`size` không lớn hơn nó). `None`: giữa `region`.
+fn popup_origin(region: Rect, size: Size, anchor: Option<Rect>, gap: f32, scale: f32) -> Point {
+    let snap = |v| snap_to_pixel(v, scale);
+    let (left, top) = (region.origin.x, region.origin.y);
+    // Mép trái/trên xa nhất mà nội dung còn nằm trong vùng.
+    let last = Point::new(
+        left + (region.size.width - size.width).max(0.0),
+        top + (region.size.height - size.height).max(0.0),
+    );
+    let Some(anchor) = anchor else {
+        return Point::new(snap((left + last.x) / 2.0), snap((top + last.y) / 2.0));
+    };
+    let below = snap(anchor.origin.y + anchor.size.height + gap);
+    let above = snap(anchor.origin.y - gap - size.height);
+    let flips = below > last.y + POPUP_FIT_EPS && above >= top - POPUP_FIT_EPS;
+    let y = if flips { above } else { below };
+    Point::new(
+        snap(anchor.origin.x).min(last.x).max(left),
+        y.min(last.y).max(top),
+    )
+}
+
 /// Thân của [`layout`] trên cây đã gán id (dùng lại id của `tree`, không phân giải lại) và đầu vào đã kiểm: không có
 /// đường lỗi.
 pub(crate) fn layout_resolved<Msg>(
@@ -1223,6 +1312,7 @@ pub(crate) fn layout_resolved<Msg>(
     let mut grids: Vec<(usize, RowGrid)> = Vec::new();
     let mut splits: Vec<Split<'_>> = Vec::new();
     let mut docks: Vec<Docked<'_>> = Vec::new();
+    let mut popups: Vec<Anchored> = Vec::new();
     let mut items: Vec<Item<'_>> = flat
         .iter()
         .enumerate()
@@ -1244,6 +1334,14 @@ pub(crate) fn layout_resolved<Msg>(
                     state.split_sizes.as_deref()?.first().copied()
                 };
                 docks.push(Docked::new(i, parts, &theme.controls, held));
+            }
+            if let ElementKind::Popup {
+                anchor,
+                match_width,
+                ..
+            } = element.kind()
+            {
+                popups.push(Anchored::new(i, anchor, *match_width, ids));
             }
             let k = kind_layout(element.kind(), theme);
             let props = element.layout_props();
@@ -1467,6 +1565,16 @@ pub(crate) fn layout_resolved<Msg>(
                     };
                     w[c] = cross_extent(p.width, 0.0, p.min.width, p.max.width, hug, cw);
                 }
+                if let Some(popup) = popup_at(&popups, i) {
+                    // Neo đứng trước popup nên bề rộng của nó đã định.
+                    let least = match popup.target {
+                        Some(Target::Node(anchor)) if popup.match_width => w[anchor],
+                        _ => 0.0,
+                    };
+                    for &c in &children[i] {
+                        w[c] = w[c].max(least).min(w[i]);
+                    }
+                }
             }
         }
     }
@@ -1595,6 +1703,7 @@ pub(crate) fn layout_resolved<Msg>(
                 }
             }
             Mode::Overlay => {
+                let popup = popup_at(&popups, i).is_some();
                 for &c in kids {
                     let q = items[c].props;
                     // Lớp phủ (`contains`): padding là chỗ đặt (offset của `TopCenter`), không được lấn vào cỡ của nội
@@ -1613,6 +1722,9 @@ pub(crate) fn layout_resolved<Msg>(
                         hh[c],
                         avail,
                     );
+                    if popup {
+                        h[c] = h[c].min(h[i]);
+                    }
                     x[c] = cx + align_offset(p.align, cw - w[c]);
                     let vertical = match p.justify {
                         Justify::Start | Justify::SpaceBetween => 0.0,
@@ -1719,8 +1831,8 @@ pub(crate) fn layout_resolved<Msg>(
         extent[i] = Size::new(contents[i].size.width, grid.extent());
     }
 
-    // `child_shift[i]`: độ dời (<= 0 theo trục đã cuộn) của các con của `i`, cộng dồn độ lệch của mọi
-    // `ScrollView` tổ tiên và của chính `i`. Duyệt trước nên cha luôn có giá trị trước con.
+    // `child_shift[i]`: độ dời của các con của `i`, cộng dồn độ lệch của mọi `ScrollView` tổ tiên và của chính `i`; với
+    // `popup` là độ dời đưa nội dung tới cạnh neo. Duyệt trước nên cha luôn có giá trị trước con.
     let still = Point::new(0.0, 0.0);
     let mut child_shift = vec![still; n];
     let mut nodes: Vec<LayoutNode> = Vec::with_capacity(n);
@@ -1807,6 +1919,17 @@ pub(crate) fn layout_resolved<Msg>(
         } else {
             None
         };
+        if let (Some(popup), Some(&content)) = (popup_at(&popups, i), children[i].first()) {
+            // Neo đứng trước popup nên đã có rect (đã cuộn).
+            let (anchor, gap) = match popup.target {
+                Some(Target::Node(at)) => (Some(nodes[at].rect), sane(theme.spacing.xs)),
+                Some(Target::Point(at)) => (Some(Rect::new(at, zero())), 0.0),
+                None => (None, 0.0),
+            };
+            let content = rects[content];
+            let at = popup_origin(rect, content.size, anchor, gap, scale);
+            child_shift[i] = Point::new(at.x - content.origin.x, at.y - content.origin.y);
+        }
         let inherited = parent.and_then(|p| nodes[p].clip);
         let clip = if it.clips {
             Some(inherited.map_or(rect, |c| intersect(c, rect)))
