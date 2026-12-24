@@ -8,6 +8,8 @@
 //! layout và vẽ nằm ở các module khác; xử lý sự kiện nằm ở `dispatch` (U6), cấu hình bằng thuộc tính tương tác
 //! ở cấp phần tử ([`InteractionProps`]).
 
+use std::sync::Arc;
+
 use crate::callback::Callback;
 use crate::components::kinds::canvas::Canvas;
 use crate::components::kinds::checkbox::Checkbox;
@@ -411,6 +413,7 @@ pub struct Element<Msg> {
     on_context_menu: Option<Callback<Point, Msg>>,
     /// Nút: ↓ kích hoạt như Enter (`Select::button`).
     down_activates: bool,
+    tooltip: Option<Arc<str>>,
 }
 
 impl<Msg> Element<Msg> {
@@ -426,6 +429,7 @@ impl<Msg> Element<Msg> {
             interaction: InteractionProps::default(),
             on_context_menu: None,
             down_activates: false,
+            tooltip: None,
         }
     }
 
@@ -708,6 +712,20 @@ impl<Msg> Element<Msg> {
         self.down_activates
     }
 
+    /// Experimental: Chú thích ngắn hiện cạnh phần tử khi con trỏ dừng trên nó, hoặc khi nó nhận focus bằng Tab. Chuỗi rỗng là
+    /// không có. Hành vi và giới hạn ở [`widgets::tooltip`](crate::widgets::tooltip).
+    #[must_use]
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        let text: String = text.into();
+        self.tooltip = (!text.is_empty()).then(|| text.into());
+        self
+    }
+
+    /// Chữ của chú thích, nếu có.
+    pub(crate) fn tooltip_text(&self) -> Option<&Arc<str>> {
+        self.tooltip.as_ref()
+    }
+
     /// Experimental: Thuộc tính tương tác hiện có.
     pub fn interaction_props(&self) -> &InteractionProps {
         &self.interaction
@@ -899,6 +917,7 @@ mod tests {
             interaction: _,
             on_context_menu: _,
             down_activates: _,
+            tooltip: _,
         } = Element::<Msg>::label("x");
     }
 

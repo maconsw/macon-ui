@@ -66,6 +66,7 @@ use crate::widgets::text_input::{
     self, CachedMeasureCaret, CaretBlink, CaretMetrics, CaretStops, ClipboardRequest, FrameInput,
     SegmentWidths, TextEvent, TextFrames, single_line,
 };
+use crate::widgets::tooltip::TooltipFrame;
 use crate::widgets::virtual_list::{self, VirtualListError, Window};
 
 pub use crate::host::UiHost;
@@ -929,6 +930,8 @@ pub struct UiApp<A: Ui> {
     text_frames: TextFrames,
     /// Khung đã vẽ của các ô nhiều dòng (`TextArea`) ở lần vẽ thành công cuối (như `text_frames`).
     area_frames: AreaFrames,
+    /// Chú thích trên khung vẽ thành công cuối.
+    tooltip: Option<TooltipFrame>,
     /// Bề rộng đoạn chữ đã đo của bản đo con trỏ mặc định (khi host không có `UiHost::caret_metrics`).
     segment_widths: SegmentWidths,
     /// Số đo chữ thật của các hàng danh sách (`list::RowTexts`): điền ngay trước mỗi lần vẽ, chỉ đo chuỗi chưa có. Bề rộng
@@ -1035,6 +1038,7 @@ where
             settle_error: None,
             text_frames: TextFrames::default(),
             area_frames: AreaFrames::default(),
+            tooltip: None,
             segment_widths: SegmentWidths::default(),
             row_texts: RowTexts::default(),
             blink: CaretBlink::default(),
@@ -1096,6 +1100,7 @@ where
     /// mới chỉ là của lần xin mới; Codex uclip-r2), và chưa thoát.
     pub(crate) fn begin_rerun(&mut self) {
         self.ui_timers.clear();
+        self.input.tooltip = dispatch::tooltip::Tooltip::default();
         // Phiên IME thuộc cửa sổ cũ; engine mới bắt đầu với IME bật.
         self.composition = composition::Composition::default();
         self.interrupted.clear();
@@ -1208,7 +1213,7 @@ where
         let Some(tree) = &self.tree else {
             return Ok((DisplayList::new(), Vec::new()));
         };
-        let input = self.paint_input(&self.text_frames, &self.area_frames);
+        let input = self.paint_input(&self.text_frames, &self.area_frames, self.tooltip.as_ref());
         crate::paint::paint_traced(tree, &self.layout, &self.runtime, &input)
     }
 
@@ -1255,9 +1260,11 @@ where
         // giới hạn) và SAU khi nó xử lý xong (đổi do `on_platform_event`, Tab...); trong lúc xử lý, sau mỗi `on_message`.
         self.settle_error = None;
         self.settle(host);
+        dispatch::tooltip::observe(&mut self.input, &event);
         self.route(event, host);
         self.settle(host);
         dispatch::dock::follow(&mut env!(self, host));
+        dispatch::tooltip::sync(&mut env!(self, host));
         self.sync_caret(host);
         self.clipboard.end_event(self.exited);
         self.current_scope()
@@ -1673,6 +1680,9 @@ where
                 } else if self.ui_timers.take_tab_scroll(*id) {
                     // Tab đang kéo ở đầu một thanh tràn: cuộn một bước; hẹn kế ở `dock::follow`.
                     dispatch::dock::scroll_tick(&mut env!(self, host));
+                } else if self.ui_timers.take_tooltip(*id) {
+                    // Chú thích tới lúc hiện: `tooltip::sync` ở cuối sự kiện xin khung vẽ.
+                    self.input.tooltip.fired();
                 } else {
                     self.forward(&event, None, host);
                 }
@@ -1843,6 +1853,7 @@ where
         self.clipboard.begin_post(scope == self.current_scope());
         self.settle_error = None;
         self.run_messages(messages.into_iter().collect(), host);
+        dispatch::tooltip::sync(&mut env!(self, host));
         self.sync_caret(host);
         self.clipboard.end_event(self.exited);
     }
@@ -2019,8 +2030,9 @@ where
         self.measure_list_rows(host);
         // Khung chữ đã đo ở `reveal_caret` thì chỉ vị trí của ô có thể đã đổi: không đo lại chữ nào.
         let (pending, pending_areas) = self.compute_text_frames(host, revealed.as_ref());
-        let env = self.seal_invalidation(&pending, &pending_areas);
-        let painted = self.paint_tree(&pending, &pending_areas);
+        let tooltip = self.place_tooltip(host);
+        let env = self.seal_invalidation(&pending, &pending_areas, tooltip.as_ref());
+        let painted = self.paint_tree(&pending, &pending_areas, tooltip.as_ref());
         let ok = painted.is_ok();
         let (text_frames, area_frames) = if ok {
             (pending, pending_areas)
@@ -2029,6 +2041,7 @@ where
         };
         let (list, frames) = self.list_or_empty(painted);
         self.frames = frames;
+        self.tooltip = tooltip.filter(|_| ok);
         self.commit_text_frames(text_frames, area_frames);
         // Mốc "đã vẽ" của bit invalidation chỉ chốt cùng kết quả vẽ (sau khi độ lệch cuộn chữ đã vẽ vào state), và chỉ khi
         // layout hiện hành. Vẽ lỗi thì màn hình là danh sách rỗng (Codex u-r2-r1 #1); vẽ trên layout cũ thì state đã vẽ
@@ -2069,6 +2082,14 @@ where
         self.settle(host);
     }
 
+    /// Chú thích của khung sắp vẽ, trên chỉ mục và layout của chính khung đó (modal vừa mở hay phần tử vừa mất thì không còn).
+    fn place_tooltip(&mut self, host: &mut dyn UiHost) -> Option<TooltipFrame> {
+        dispatch::tooltip::update(&mut env!(self, host));
+        let tip = dispatch::tooltip::to_draw(&self.index, &mut self.input)?;
+        let window = self.layout.nodes().first()?.rect;
+        TooltipFrame::place(tip, window, &self.theme, self.scale, host)
+    }
+
     /// Ngay trước khi vẽ: chốt bit invalidation của khung (`UiRuntime::seal_frame_bits`) và ghi số nút mang từng bit
     /// vào bộ đếm. Mốc so là lần vẽ **thành công** gần nhất: thay đổi môi trường (theme của cây đã dựng; viewport, tỉ
     /// lệ, thế hệ chữ của **layout đã áp**; tỉ lệ và thế hệ chữ của painter) và focus của cửa sổ so với môi trường của lần
@@ -2076,7 +2097,8 @@ where
     /// `layout_stale`) thì mọi nút nhận `FRESH`. Khung chữ của ô nhập (`pending`, đúng khung mà lần vẽ này dùng) khác khung
     /// đã vẽ ở đầu vào ngoài state (`TextFrame::differs_outside_state`: độ lệch cuộn ngang, pha nhấp nháy) thì ô nhận
     /// `PAINT`; ô có khung ở một bên mà không có ở bên kia cũng vậy. Ô nhiều dòng theo cùng quy tắc với khung vùng của nó
-    /// (`pending_areas`, `AreaFrame::differs_outside_state`: độ lệch cuộn ngang và dọc mà khung chọn, pha nhấp nháy).
+    /// (`pending_areas`, `AreaFrame::differs_outside_state`: độ lệch cuộn ngang và dọc mà khung chọn, pha nhấp nháy). Chú thích
+    /// (`tooltip`) khác chú thích đã vẽ thì phần tử cũ và phần tử mới của nó nhận `PAINT`.
     ///
     /// Môi trường của khung là đúng đầu vào mà `paint_tree` đọc: lần dựng khung lỗi (viewport hay `view` hỏng) để lại
     /// layout, cây và theme đã chốt, nên kích thước vừa bị từ chối (`self.size`) không phải mốc (Codex u-r2-r2 #1).
@@ -2085,6 +2107,7 @@ where
         &mut self,
         pending: &TextFrames,
         pending_areas: &AreaFrames,
+        tooltip: Option<&TooltipFrame>,
     ) -> PaintedEnv {
         let now = PaintedEnv {
             theme: self.theme,
@@ -2123,6 +2146,11 @@ where
         for (id, _) in self.area_frames.iter() {
             if pending_areas.get(id).is_none() {
                 self.runtime.mark_paint(id);
+            }
+        }
+        if self.tooltip.as_ref() != tooltip {
+            for frame in self.tooltip.iter().chain(tooltip) {
+                self.runtime.mark_paint(&frame.owner);
             }
         }
         self.stats.bit_counts = self.runtime.seal_frame_bits(env, focus_ring);
@@ -2589,11 +2617,12 @@ where
         &self,
         text_frames: &TextFrames,
         area_frames: &AreaFrames,
+        tooltip: Option<&TooltipFrame>,
     ) -> Result<(DisplayList, TabFrames), PaintError> {
         let Some(tree) = &self.tree else {
             return Ok((DisplayList::new(), TabFrames::default()));
         };
-        let input = self.paint_input(text_frames, area_frames);
+        let input = self.paint_input(text_frames, area_frames, tooltip);
         paint_frames(tree, &self.layout, &self.runtime, &input)
     }
 
@@ -2604,6 +2633,7 @@ where
         &'a self,
         text_frames: &'a TextFrames,
         area_frames: &'a AreaFrames,
+        tooltip: Option<&'a TooltipFrame>,
     ) -> PaintInput<'a> {
         PaintInput::new(&self.theme, self.scale)
             .with_focused(self.runtime.focused())
@@ -2612,6 +2642,7 @@ where
             .with_text_frames(text_frames)
             .with_row_texts(&self.row_texts)
             .with_area_frames(area_frames)
+            .with_tooltip(tooltip)
     }
 }
 

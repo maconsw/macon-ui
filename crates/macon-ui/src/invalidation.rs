@@ -76,6 +76,7 @@
 //! | `TextArea.on_change` (closure khác), `on_submit`, `max_bytes` (chỉ chặn thao tác của người dùng, không cắt `value`) | không bit nào (chỉ dispatch đọc) |
 //! | `WidgetState.text_scroll_y`, `WidgetState.area_caret` | `PAINT` (cuộn dọc, cột mong muốn, phía chỗ ngắt mềm, lần đưa con trỏ vào tầm nhìn của `TextArea`; layout không đọc) |
 //! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
+//! | `Element::tooltip` | không bit nào ở `classify`: chỉ vẽ khi đang hiện, và `UiApp::seal_invalidation` đánh dấu `PAINT` trên phần tử khi khung chú thích đã vẽ đổi |
 //! | nút của `Select`: cờ "↓ kích hoạt" của `Element` | không bit nào (chỉ dispatch đọc) |
 //! | `Element::on_context_menu` (và của `ListItem`, `TableRow`) | không bit nào (chỉ dispatch đọc) |
 //! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |

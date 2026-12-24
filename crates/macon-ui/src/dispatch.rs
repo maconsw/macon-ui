@@ -314,6 +314,11 @@
 //! cùng** có đăng ký và không vô hiệu phát thông điệp. Đăng ký không làm nút thành đích con trỏ hay focus được. Canvas có bộ
 //! nhận được xét trước, theo mục "Canvas", nên hành vi của nó không đổi.
 //!
+//! # Chú thích (`Element::tooltip`)
+//!
+//! [`tooltip`] đọc mọi sự kiện nhưng không nhận, nuốt hay đổi sự kiện nào; chú thích đang hiện không có trong chỉ mục nên không
+//! trúng hit-test và không focus được. Đích, pha và lý do ẩn ở `//!` của module đó.
+//!
 //! # Widget có vùng rỗng
 //!
 //! Widget có **vùng thấy được rỗng** là widget mà `rect` giao `clip` giao **viewport** (rect của gốc, tức cửa sổ)
@@ -382,6 +387,7 @@ use crate::widgets::virtual_list::VirtualRows;
 mod context_menu;
 pub(crate) mod dock;
 pub(crate) mod split;
+pub(crate) mod tooltip;
 
 /// Khoảng chờ nhận diện nhấp đúp (đếm bằng hẹn giờ của UI).
 pub(crate) const DOUBLE_CLICK: Duration = Duration::from_millis(500);
@@ -541,6 +547,8 @@ pub(crate) struct InputNode<Msg> {
     down_activates: bool,
     /// Đăng ký menu ngữ cảnh ([`context_menu`]).
     on_context_menu: Option<Callback<Point, Msg>>,
+    /// Chữ của chú thích ([`tooltip`]).
+    tooltip: Option<Arc<str>>,
 }
 
 /// **Định nghĩa duy nhất của vùng hit-test** của một widget (review overlay-r6, overlay-r8): `rect` giao `clip` của chỉ
@@ -615,6 +623,8 @@ pub(crate) struct InputIndex<Msg> {
     /// Thứ tự của mỗi nút trong các con của cha nó (gốc: 0): cùng `parent`, cho đường từ gốc tới một hàng
     /// ([`InputIndex::parent_slot`]).
     ordinals: Vec<usize>,
+    /// Có nút nào mang chú thích không: không thì [`tooltip::sync`] không tìm gì.
+    has_tooltips: bool,
 }
 
 impl<Msg> Default for InputIndex<Msg> {
@@ -626,6 +636,7 @@ impl<Msg> Default for InputIndex<Msg> {
             scope: None,
             list_rows: Vec::new(),
             ordinals: Vec::new(),
+            has_tooltips: false,
         }
     }
 }
@@ -795,6 +806,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 dock,
                 down_activates: element.down_activates(),
                 on_context_menu: element.context_menu().cloned(),
+                tooltip: element.tooltip_text().cloned(),
             });
         }
         let len = nodes.len();
@@ -864,6 +876,7 @@ impl<Msg> InputIndex<Msg> {
     /// Chỉ mục từ các nút đã dựng và phạm vi focus (`None`: cả cây). `build` truyền phạm vi của
     /// [`focus_scope_root`]; test truyền phạm vi tuỳ ý.
     fn with_scope(nodes: Vec<InputNode<Msg>>, scope: Option<Range<usize>>) -> Self {
+        let has_tooltips = nodes.iter().any(|node| node.tooltip.is_some());
         let focus = focus_order(&nodes, scope.as_ref());
         let rows = focus_rows(&nodes, scope.as_ref());
         let by_id = nodes
@@ -878,6 +891,7 @@ impl<Msg> InputIndex<Msg> {
             scope,
             list_rows: Vec::new(),
             ordinals: Vec::new(),
+            has_tooltips,
         }
     }
 
@@ -1100,6 +1114,8 @@ pub(crate) struct InputState {
     pub scrolled_by_key: bool,
     /// Lần nhấn nút phụ đang giữ đã mở menu ngữ cảnh: lần nhả của nó bị nuốt ([`context_menu::pointer`]).
     context_press: bool,
+    /// Chú thích đang chờ hay đang hiện.
+    pub tooltip: tooltip::Tooltip,
     /// Lần nhấn nút chính và nút giữa đang giữ trên thanh tab (máy trạng thái ở [`TabPresses`]).
     presses: TabPresses,
     /// Lần kéo vạch của `split_pane` và các cỡ tạm chờ dựng lại ([`split`]).
@@ -1219,6 +1235,7 @@ impl Default for InputState {
             text_drag: None,
             scrolled_by_key: false,
             context_press: false,
+            tooltip: tooltip::Tooltip::default(),
             presses: TabPresses::default(),
             split: split::SplitState::default(),
             tab_drag: None,
@@ -1569,6 +1586,7 @@ fn user_focus<Msg>(env: &mut Env<'_, Msg>, id: Option<WidgetId>) {
 /// Như `user_focus` nhưng cho đường bàn phím (Tab, thoát focus): xin cuộn widget mới focus vào tầm nhìn.
 fn user_focus_visible<Msg>(env: &mut Env<'_, Msg>, id: Option<WidgetId>) {
     env.input.keyboard.pending_focus.cancel();
+    env.input.tooltip.focused(id.clone());
     apply_focus_visible(&env.index.focus, env.runtime, env.host, id);
 }
 
@@ -1775,7 +1793,8 @@ fn untaken<Msg>(routed: &Routed<Msg>) -> bool {
 }
 
 /// Hẹn giờ **nội bộ** của UI (hạn nhấp đúp của chuỗi nhấp, nhấp nháy của con trỏ, tự cuộn khi kéo tab): `Timer` của chúng không
-/// bao giờ tới app. Giữ hai tập, và nhiều nhất một hẹn tự cuộn (`tab_scroll`, do `dock::follow` giữ):
+/// bao giờ tới app. Giữ hai tập, nhiều nhất một hẹn tự cuộn (`tab_scroll`, do `dock::follow` giữ) và một hẹn của chú thích
+/// (`tooltip`, do `tooltip::sync` giữ):
 ///
 /// - `click`: hẹn nhấp đúp đang chờ (của chuỗi nhấp, `widget_state::canvas::ClickChain`);
 /// - `cancelled`: hẹn nội bộ (nhấp đúp, nhấp nháy hay tự cuộn) đã xin huỷ mà host **không** xác nhận
@@ -1793,6 +1812,7 @@ pub(crate) struct UiTimers {
     click: HashSet<TimerId>,
     cancelled: HashSet<TimerId>,
     tab_scroll: Option<TimerId>,
+    tooltip: Option<TimerId>,
 }
 
 impl UiTimers {
@@ -1844,11 +1864,30 @@ impl UiTimers {
         self.tab_scroll.take_if(|timer| *timer == id).is_some()
     }
 
+    /// Hẹn của chú thích: `waiting` thì có đúng một hẹn đang chờ (`restart`: tính lại từ bây giờ), không thì không có. Hết ngân
+    /// sách hẹn giờ thì thôi, sự kiện kế tiếp thử lại.
+    fn keep_tooltip(&mut self, host: &mut dyn UiHost, waiting: bool, restart: bool) {
+        if (restart || !waiting)
+            && let Some(timer) = self.tooltip.take()
+        {
+            self.cancel(host, timer);
+        }
+        if waiting && self.tooltip.is_none() {
+            self.tooltip = host.set_timer_after(tooltip::DELAY).ok();
+        }
+    }
+
+    /// `Timer(id)` là hẹn của chú thích: gỡ nó.
+    pub(crate) fn take_tooltip(&mut self, id: TimerId) -> bool {
+        self.tooltip.take_if(|timer| *timer == id).is_some()
+    }
+
     /// Chạy lại trên engine mới: mọi hẹn của engine cũ (đang chờ hay đã huỷ chưa giao) mất cùng nó.
     pub(crate) fn clear(&mut self) {
         self.click.clear();
         self.cancelled.clear();
         self.tab_scroll = None;
+        self.tooltip = None;
     }
 
     /// Số hẹn nhấp đúp đang chờ.
@@ -4079,6 +4118,7 @@ mod tests {
             dock: None,
             down_activates: false,
             on_context_menu: None,
+            tooltip: None,
         }
     }
 
@@ -4152,6 +4192,7 @@ mod tests {
             scope: Some(1..3),
             list_rows: Vec::new(),
             ordinals: Vec::new(),
+            has_tooltips: false,
         };
         assert_eq!(index.hit(Point::new(3.5, 3.5)).map(|n| &n.id), Some(&id(2)));
         assert!(

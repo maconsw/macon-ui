@@ -1,7 +1,7 @@
 //! Ví dụ cho U-POPUP: menu lệnh mở từ một nút hay bằng chuột phải, và một ô chọn màu.
 //!
 //! Chạy: `cargo run -p macon-ui --example menu`. Nhấp nút để mở; ↑/↓, Home/End để dời, Enter hay Space để chọn, Esc hay nhấp
-//! ngoài để đóng. Nhấp phải vào chỗ bất kỳ (hoặc phím ContextMenu, Shift+F10 khi một nút đang focus) mở cùng menu tại chỗ đó. Thu nhỏ cửa sổ rồi mở lại để thấy menu lật, kẹp ở mép và cuộn.
+//! ngoài để đóng. Nhấp phải vào chỗ bất kỳ (hoặc phím ContextMenu, Shift+F10 khi một nút đang focus) mở cùng menu tại chỗ đó. Dừng con trỏ trên nút "Sửa" để thấy chú thích. Thu nhỏ cửa sổ rồi mở lại để thấy menu lật, kẹp ở mép và cuộn.
 
 use macon_ui::components::Element;
 use macon_ui::engine::geometry::{Point, Size};
@@ -85,7 +85,9 @@ impl Ui for Demo {
     fn view(&self) -> Element<Msg> {
         let colours = self.colours();
         let page = Element::column(vec![
-            Element::button("Sửa", Msg::Open(Overlay::Edit)).with_key("edit"),
+            Element::button("Sửa", Msg::Open(Overlay::Edit))
+                .with_key("edit")
+                .tooltip("Các lệnh sửa; nhấp phải ở đâu cũng mở menu này"),
             colours.button().width(Length::Fixed(180.0)),
             Element::label(format!("Lệnh vừa chạy: {}", self.last)),
         ])

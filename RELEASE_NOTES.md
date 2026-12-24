@@ -43,6 +43,10 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
   - The innermost registered element that is not disabled gets it, within the topmost modal or popup. With the keyboard the point is the lower left corner of the focused widget, or of the active row of a list.
   - The message comes on press; focus and selection do not change. `Ui::on_platform_event` does not get that press and its release. Where nothing is registered, and on a `Canvas` with `on_event`, nothing changes.
   - Not checked on a real window.
+- **Tooltips** (`widgets::tooltip`, experimental): `Element::tooltip("text")` on any element shows a short text next to it after the pointer rests on it for 500 ms, or after Tab focuses it. The innermost element with a tooltip wins, disabled elements included.
+  - It hides when the pointer or the focus leaves, on any mouse button, wheel or key press, when the window loses focus, and when a modal or popup opens. After a press, a wheel or a key it comes back only when the pointer or the focus leaves and returns. Escape hides it and still does its usual work.
+  - It never takes the focus or blocks a click, and showing or hiding it does not call `view`. It is placed below the element, flips above, and stays inside the window.
+  - Not checked on a real window.
 - The example `menu`: `cargo run -p macon-ui --example menu`. Popups, menus and select boxes were not checked in a real window.
 - **`Checkbox`** (`widgets::checkbox::{Checkbox, CheckState}`, experimental): a box with a one-line label that is unchecked, checked or mixed. Build it with `Element::checkbox(Checkbox::new(label, state, on_toggle))`; `state` is a `CheckState` or a `bool`. A click or Space sends `on_toggle`, Enter does nothing, and the application keeps the state; from `Mixed`, the suggested next state is `Checked`. The whole element is the click target, so a stretched checkbox also toggles on the empty space after its label.
 - The example `checkbox`: `cargo run -p macon-ui --example checkbox`. Not checked on a real window.

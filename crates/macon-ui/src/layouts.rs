@@ -1256,7 +1256,13 @@ const POPUP_FIT_EPS: f32 = 0.01;
 
 /// Góc trên trái của nội dung cỡ `size` cạnh `anchor`, trong `region`: dưới neo và trùng mép trái; không đủ chỗ dưới mà đủ chỗ
 /// trên thì lật lên; rồi kẹp vào `region` (`size` không lớn hơn nó). `None`: giữa `region`.
-fn popup_origin(region: Rect, size: Size, anchor: Option<Rect>, gap: f32, scale: f32) -> Point {
+pub(crate) fn popup_origin(
+    region: Rect,
+    size: Size,
+    anchor: Option<Rect>,
+    gap: f32,
+    scale: f32,
+) -> Point {
     let snap = |v| snap_to_pixel(v, scale);
     let (left, top) = (region.origin.x, region.origin.y);
     // Mép trái/trên xa nhất mà nội dung còn nằm trong vùng.
