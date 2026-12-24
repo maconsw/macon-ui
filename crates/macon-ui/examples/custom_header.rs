@@ -21,7 +21,7 @@ use macon_ui::engine::display_list::{DisplayList, RectPrimitive, TextPrimitive};
 use macon_ui::engine::geometry::{Color, Point, Rect, Size};
 use macon_ui::engine::input::{ButtonState, PointerButton};
 use macon_ui::engine::platform::{PlatformEvent, WindowCommand, WindowConfig, WindowFrame};
-use macon_ui::engine::text::TextStyle;
+use macon_ui::engine::text::{FontWeight, TextStyle};
 use macon_ui::layouts::{Insets, Length};
 use macon_ui::runtime::{EventFlow, Ui};
 use macon_ui::themes::Theme;
@@ -155,7 +155,11 @@ impl HeaderApp {
                 Point::new(p.rect.origin.x + 12.0, p.rect.origin.y + 9.0),
                 "Macon: thanh tiêu đề tự vẽ",
                 color,
-                p.theme.typography.style_for(TextRole::Body),
+                // Chữ tự vẽ trên `Canvas` đặt được độ đậm và kiểu nghiêng (experimental).
+                p.theme
+                    .typography
+                    .style_for(TextRole::Body)
+                    .with_weight(FontWeight::BOLD),
             ));
             list
         })

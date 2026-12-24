@@ -382,7 +382,7 @@ impl SpacingTokens {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Typography {
-    /// Họ font mặc định. Engine chưa có độ đậm (bold), nên token chưa có weight.
+    /// Họ font mặc định. Token chưa có độ đậm: xem `changes/U-TEXT-WEIGHT.md`.
     pub family: FontFamily,
     /// Chú thích.
     pub caption: f32,
