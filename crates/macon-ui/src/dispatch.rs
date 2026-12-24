@@ -336,7 +336,7 @@ use std::time::Duration;
 use crate::components::kinds::dock::DockParts;
 use crate::components::kinds::split::{SplitAxis, SplitSpec};
 use crate::components::kinds::virtual_list::VirtualList;
-use crate::components::{Element, ElementKind, KeyCapture, TextRole};
+use crate::components::{Element, ElementKind, KeyCapture, StyleProps};
 use crate::engine::Error;
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{
@@ -403,10 +403,10 @@ pub(crate) enum Behavior<Msg> {
     /// Là bản sao của thanh trong cây (O(số tab) mỗi lần dựng khung, cùng bậc với `view` dựng thanh).
     TabBar(Box<TabBar<Msg>>),
     /// Ô nhập văn bản: phím, chữ, IME, nhấn và kéo chuột đi tới `widgets::text_input::respond` qua cổng giao (mục "Ô nhập
-    /// văn bản" ở `//!`). `role` là vai trò chữ của phần tử (kiểu chữ để đo và vẽ).
+    /// văn bản" ở `//!`). `style` là kiểu dáng của phần tử (kiểu chữ để đo và vẽ: `StyleProps::text_style`).
     TextInput {
         spec: Box<TextInput<Msg>>,
-        role: TextRole,
+        style: StyleProps,
     },
     /// Danh sách (`list`): phím điều hướng theo `widgets::list::respond`, mục hoạt động ở `WidgetState::active_item`
     /// (mục "Danh sách" ở `//!`). Các hàng là con của nó trong chỉ mục. `Some`: danh sách ảo (`virtual_list`), chỉ một phần
@@ -418,7 +418,7 @@ pub(crate) enum Behavior<Msg> {
     /// Ô soạn nhiều dòng: như `TextInput`, tới `widgets::text_area::respond` qua cổng giao; con lăn cuộn chữ của nó.
     TextArea {
         spec: Box<TextArea<Msg>>,
-        role: TextRole,
+        style: StyleProps,
     },
     /// Vùng chứa của các ô và vạch (`split_pane`): tự nó không phản ứng; vạch đọc cỡ và thông điệp ở đây ([`split`]).
     SplitPane(Box<SplitSpec<Msg>>),
@@ -430,9 +430,9 @@ pub(crate) enum Behavior<Msg> {
     Dock(Box<DockParts<Msg>>),
 }
 
-/// Không có nhánh `_`: thêm biến thể mới ở `ElementKind` phải thêm nhánh ở đây (quy tắc điểm nối). `role`: vai trò chữ
-/// của phần tử (`StyleProps::text`).
-fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, role: TextRole) -> Behavior<Msg> {
+/// Không có nhánh `_`: thêm biến thể mới ở `ElementKind` phải thêm nhánh ở đây (quy tắc điểm nối). `style`: kiểu
+/// dáng của phần tử (ô nhập văn bản đo chữ theo nó).
+fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, style: &StyleProps) -> Behavior<Msg> {
     match kind {
         ElementKind::Button { on_press, .. } => Behavior::Button {
             on_press: on_press.clone(),
@@ -467,11 +467,11 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, role: TextRole) -> Behavior<
         ElementKind::Canvas { canvas } => Behavior::Canvas(canvas.clone()),
         ElementKind::TextInput(spec) => Behavior::TextInput {
             spec: Box::new(spec.clone()),
-            role,
+            style: *style,
         },
         ElementKind::TextArea(spec) => Behavior::TextArea {
             spec: Box::new(spec.clone()),
-            role,
+            style: *style,
         },
     }
 }
@@ -689,7 +689,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                     )
                 },
             );
-            let behavior = behavior_of(element.kind(), element.style_props().text);
+            let behavior = behavior_of(element.kind(), element.style_props());
             if painted && matches!(behavior, Behavior::ListEntry(_)) {
                 list_rows.push(i);
             }
@@ -3901,14 +3901,14 @@ pub(crate) fn text_frames<Msg>(
 ) -> TextFrames {
     let mut frames = TextFrames::default();
     for node in &index.nodes {
-        let Behavior::TextInput { spec, role } = &node.behavior else {
+        let Behavior::TextInput { spec, style } = &node.behavior else {
             continue;
         };
         let Some(layout_node) = layout.get(&node.id) else {
             continue;
         };
         let spec = FrameSpec {
-            style: input.theme.typography.style_for(*role),
+            style: style.text_style(&input.theme.typography),
             placeholder: &spec.placeholder,
             disabled: node.disabled,
         };
@@ -3940,14 +3940,14 @@ pub(crate) fn area_frames<Msg>(
 ) -> AreaFrames {
     let mut frames = AreaFrames::default();
     for node in &index.nodes {
-        let Behavior::TextArea { spec, role } = &node.behavior else {
+        let Behavior::TextArea { spec, style } = &node.behavior else {
             continue;
         };
         let Some(layout_node) = layout.get(&node.id) else {
             continue;
         };
         let area = AreaSpec {
-            style: input.theme.typography.style_for(*role),
+            style: style.text_style(&input.theme.typography),
             placeholder: &spec.placeholder,
             disabled: node.disabled,
             wrap: spec.wrap,

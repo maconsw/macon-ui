@@ -56,7 +56,7 @@
 //! | `Modal.on_dismiss` (`Some` ↔ `None` hoặc giá trị `Msg` khác), `Modal.initial_focus` | không bit nào (xem ghi chú dưới) |
 //! | `Canvas.paint_key`; `Canvas.focusable` (hiệu lực: đã tính mặc định theo `on_event`) | `PAINT` |
 //! | `Canvas.painter`, `Canvas.on_event` (closure khác), `Canvas.cursor`, `Canvas.key_capture`, `Canvas.ime_cursor_area` | không bit nào (painter chạy lại theo K1–K8, không theo closure; bốn trường còn lại chỉ dùng ở dispatch) |
-//! | `StyleProps.text`, `StyleProps.wrap` | `LAYOUT \| PAINT` |
+//! | `StyleProps.text`, `font_weight`, `font_style`, `wrap` | `LAYOUT \| PAINT` |
 //! | `StyleProps.color`, `border`, `radius`, `tone`, `disabled`, `surface` | `PAINT` |
 //! | `InteractionProps.focusable`, `key_capture`, `cursor` | không bit nào (xem ghi chú dưới) |
 //! | `WidgetState.hovered`, `pressed` | `PAINT` |
@@ -1133,6 +1133,8 @@ fn classify_layout(old: &LayoutProps, new: &LayoutProps) -> Invalidation {
 fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
     let StyleProps {
         text: old_text,
+        font_weight: old_font_weight,
+        font_style: old_font_style,
         color: old_color,
         surface: old_surface,
         border: old_border,
@@ -1143,6 +1145,8 @@ fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
     } = old;
     let StyleProps {
         text: new_text,
+        font_weight: new_font_weight,
+        font_style: new_font_style,
         color: new_color,
         surface: new_surface,
         border: new_border,
@@ -1152,8 +1156,12 @@ fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
         disabled: new_disabled,
     } = new;
     let mut bits = Invalidation::NONE;
-    // Layout đo chữ bằng hai trường này (`intrinsic_size` trong `layouts.rs`).
-    if old_text != new_text || old_wrap != new_wrap {
+    // Layout đo chữ bằng các trường này (`StyleProps::text_style` và `intrinsic_size` trong `layouts.rs`).
+    if old_text != new_text
+        || old_font_weight != new_font_weight
+        || old_font_style != new_font_style
+        || old_wrap != new_wrap
+    {
         bits |= LAYOUT_PAINT;
     }
     // Layout không đọc các trường dưới đây; trường nào sau này ảnh hưởng layout thì phải đổi nhánh này.
@@ -1369,6 +1377,7 @@ mod tests {
     use crate::engine::display_list::DisplayList;
     use crate::engine::geometry::{Point, Rect, Size};
     use crate::engine::input::CursorIcon;
+    use crate::engine::text::{FontStyle, FontWeight};
     use crate::icons::Icon;
     use crate::layouts::{Align, Insets, Justify, Length};
     use crate::text_edit::TextEditState;
@@ -1867,9 +1876,11 @@ mod tests {
         }
     }
 
-    fn style_fields(style: &StyleProps) -> [&'static str; 8] {
+    fn style_fields(style: &StyleProps) -> [&'static str; 10] {
         let StyleProps {
             text: _,
+            font_weight: _,
+            font_style: _,
             color: _,
             surface: _,
             border: _,
@@ -1880,6 +1891,8 @@ mod tests {
         } = style;
         [
             "style.text",
+            "style.font_weight",
+            "style.font_style",
             "style.color",
             "style.surface",
             "style.border",
@@ -2537,6 +2550,30 @@ mod tests {
                 "style.text",
                 base(),
                 base().text_role(TextRole::Title),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "style.font_weight",
+                base(),
+                base().font_weight(FontWeight::BOLD),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "style.font_weight",
+                Element::button("x", Msg::A).font_weight(FontWeight::MEDIUM),
+                Element::button("x", Msg::A).font_weight(FontWeight::BOLD),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "style.font_style",
+                base(),
+                base().font_style(FontStyle::Italic),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "style.font_style",
+                base().font_style(FontStyle::Italic),
+                base().font_style(FontStyle::Oblique),
                 LAYOUT | PAINT,
             ),
             row("style.wrap", base(), base().wrap(true), LAYOUT | PAINT),

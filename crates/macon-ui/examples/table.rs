@@ -1,5 +1,5 @@
 //! `Table`: bảng 10.000 tệp với ba cột kéo đổi cỡ và sắp xếp được, chọn dòng, nút mở trong từng hàng
-//! và một nút trả cột về cỡ mặc định.
+//! và một nút trả cột về cỡ mặc định. Dòng trạng thái dùng chữ bán đậm (`Element::font_weight`).
 //!
 //! Chạy: `cargo run -p macon-ui --example table` (cần cửa sổ thật; CI chỉ biên dịch).
 //!
@@ -15,6 +15,7 @@ use std::sync::Arc;
 use macon_ui::components::Element;
 use macon_ui::engine::geometry::Size;
 use macon_ui::engine::platform::WindowConfig;
+use macon_ui::engine::text::FontWeight;
 use macon_ui::id::Key;
 use macon_ui::layouts::{Align, Insets, Length};
 use macon_ui::runtime::Ui;
@@ -157,7 +158,7 @@ impl Ui for Files {
     fn view(&self) -> Element<Msg> {
         let toolbar = Element::row(vec![
             Element::button("Cỡ mặc định", Msg::ResetColumns),
-            Element::label(self.status.as_str()),
+            Element::label(self.status.as_str()).font_weight(FontWeight::SEMIBOLD),
         ])
         .gap(12.0)
         .align(Align::Center)
