@@ -34,6 +34,7 @@
 //! - sát mép ngoài của dock: [`DockTarget::Edge`], thêm ô ở mép đó.
 //!
 //! Esc, nhấn nút chuột khác, hay cửa sổ mất focus thì bỏ lần kéo. Thả ở chỗ cũ hoặc ngoài dock thì không phát gì.
+//! Giữ tab ở đầu một thanh tab đang tràn thì thanh tự cuộn về phía đó.
 //!
 //! Bàn phím, khi thanh tab đang focus, cho tab đang chọn: Ctrl+Shift+←/→ dời nó một chỗ, quá đầu mút thì sang nhóm trước hay sau và
 //! focus đi theo; Alt+Shift+mũi tên tách nó về phía đó. `Ui::on_key` thấy các phím này trước, nên app đổi được. App cũng tự gọi

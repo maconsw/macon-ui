@@ -222,7 +222,8 @@
 //! - Nút giữa: nhấn trên thân một tab đóng được (của khung đã vẽ) thì thanh nhận lần nhấn; nhả trên tab **cùng khoá**
 //!   thì phát `on_close`. Lần nhấn thanh đã nhận (kể cả đã bị huỷ) thì lần nhả không tới app; nhấn ở chỗ khác (tab không
 //!   đóng được, nút cuộn, ngoài thanh) thì cả hai lần chuyển tiếp như cũ.
-//! - Huỷ (chỗ duy nhất: `TabPresses::cancel`): khung mới được vẽ mà vùng của đích biến mất, thanh bị gỡ, reset, vô
+//! - Huỷ (chỗ duy nhất: `TabPresses::cancel`): khung mới được vẽ mà vùng của đích biến mất (trừ tab của `dock` đang được
+//!   kéo, chỉ cuộn khuất), thanh bị gỡ, reset, vô
 //!   hiệu, có vùng rỗng hay ra ngoài phạm vi modal, nút chính mất capture ([`frame_committed`]); mất focus cửa sổ
 //!   ([`window_focus_lost`]); nhấn nút khác. Lần nhả của lần nhấn đã huỷ không kích hoạt và không tới app (bảng ở
 //!   `changes/U-TABS.md`; phạm vi modal: bảng "Đường giao sự kiện × trạng thái modal" ở `changes/U-OVERLAY.md`).
@@ -1736,11 +1737,11 @@ fn untaken<Msg>(routed: &Routed<Msg>) -> bool {
     routed.forward && routed.target.is_none() && routed.messages.is_empty()
 }
 
-/// Hẹn giờ **nội bộ** của UI (hạn nhấp đúp của chuỗi nhấp, nhấp nháy của con trỏ): `Timer` của chúng không bao giờ tới
-/// app. Giữ hai tập:
+/// Hẹn giờ **nội bộ** của UI (hạn nhấp đúp của chuỗi nhấp, nhấp nháy của con trỏ, tự cuộn khi kéo tab): `Timer` của chúng không
+/// bao giờ tới app. Giữ hai tập, và nhiều nhất một hẹn tự cuộn (`tab_scroll`, do `dock::follow` giữ):
 ///
 /// - `click`: hẹn nhấp đúp đang chờ (của chuỗi nhấp, `widget_state::canvas::ClickChain`);
-/// - `cancelled`: hẹn nội bộ (nhấp đúp hay nhấp nháy) đã xin huỷ mà host **không** xác nhận
+/// - `cancelled`: hẹn nội bộ (nhấp đúp, nhấp nháy hay tự cuộn) đã xin huỷ mà host **không** xác nhận
 ///   ([`UiHost::cancel_timer`] trả `false`): theo hợp đồng của hàm đó, `Timer(id)` của chúng **sẽ** được giao đúng một lần.
 ///
 /// [`UiTimers::cancel`] là **đường huỷ duy nhất** của mọi hẹn nội bộ (nhấp nháy: `UiApp::sync_blink`, mọi chuyển của
@@ -1748,12 +1749,13 @@ fn untaken<Msg>(routed: &Routed<Msg>) -> bool {
 /// khung, `UiApp::rebuild`), và nó **luôn** ghi nhận kết quả. Không có trần hay LRU: `TimerId` không tái dùng trong một
 /// engine (`Scheduler`), nên mỗi phần tử của `cancelled` là đúng một sự kiện còn chờ giao và rời tập khi sự kiện đó tới
 /// ([`UiTimers::take_cancelled`]); kích thước tập bằng số sự kiện thật còn chờ (engine ghim: nhiều nhất một hẹn nhấp nháy
-/// và một hẹn nhấp đúp mỗi lô hẹn đến hạn, `changes/U8b.md` r9-1). Chạy lại trên engine mới thì cả hai tập bị bỏ
+/// và một hẹn nhấp đúp mỗi lô hẹn đến hạn, `changes/U8b.md` r9-1). Chạy lại trên engine mới thì tất cả bị bỏ
 /// ([`UiTimers::clear`]): id của engine mới đếm lại từ đầu.
 #[derive(Debug, Default)]
 pub(crate) struct UiTimers {
     click: HashSet<TimerId>,
     cancelled: HashSet<TimerId>,
+    tab_scroll: Option<TimerId>,
 }
 
 impl UiTimers {
@@ -1787,10 +1789,29 @@ impl UiTimers {
         self.click.remove(&id)
     }
 
+    /// Hẹn tự cuộn khi kéo tab: `Some(delay)` thì có đúng một hẹn đang chờ (hẹn cũ giữ nguyên hạn), `None` thì không có. Hết ngân
+    /// sách hẹn giờ thì thôi, sự kiện kế tiếp thử lại.
+    fn keep_tab_scroll(&mut self, host: &mut dyn UiHost, delay: Option<Duration>) {
+        match (delay, self.tab_scroll) {
+            (Some(delay), None) => self.tab_scroll = host.set_timer_after(delay).ok(),
+            (None, Some(timer)) => {
+                self.tab_scroll = None;
+                self.cancel(host, timer);
+            }
+            (Some(_), Some(_)) | (None, None) => {}
+        }
+    }
+
+    /// `Timer(id)` là hẹn tự cuộn đang chờ: gỡ nó.
+    pub(crate) fn take_tab_scroll(&mut self, id: TimerId) -> bool {
+        self.tab_scroll.take_if(|timer| *timer == id).is_some()
+    }
+
     /// Chạy lại trên engine mới: mọi hẹn của engine cũ (đang chờ hay đã huỷ chưa giao) mất cùng nó.
     pub(crate) fn clear(&mut self) {
         self.click.clear();
         self.cancelled.clear();
+        self.tab_scroll = None;
     }
 
     /// Số hẹn nhấp đúp đang chờ.
@@ -2325,7 +2346,7 @@ pub(crate) fn settle_capture<Msg>(index: &InputIndex<Msg>, runtime: &mut UiRunti
 /// của khung này, rỗng nếu không dựng lại): lần nhấn đang giữ trên một thanh tab bị **huỷ** ([`TabPresses::cancel`])
 /// nếu thanh bị gỡ, bị reset, bị vô hiệu, có vùng rỗng hay ra ngoài phạm vi focus (modal mở phía trên nó), nếu khung
 /// mới không còn vùng của đích (cùng loại, cùng khoá:
-/// tab bị xoá hay cuộn khuất, nút đóng thôi hiện, nút cuộn hết dùng được hay bị clip cắt), hoặc (nút chính) thanh không
+/// tab bị xoá hay cuộn khuất (trừ tab của `dock` đang được kéo: `dock::carries`), nút đóng thôi hiện, nút cuộn hết dùng được hay bị clip cắt), hoặc (nút chính) thanh không
 /// còn giữ capture. Đã huỷ thì không kích hoạt nữa dù khung sau vùng hiện lại; lần nhả tương ứng bị nuốt. O(số tab thấy
 /// được + |gone|).
 pub(crate) fn frame_committed<Msg>(
@@ -2343,7 +2364,9 @@ pub(crate) fn frame_committed<Msg>(
                 })
                 // Modal mở phía trên thanh: bẫy focus cắt lần nhấn, kể cả khi modal đóng trước lúc nhả.
                 && index.in_scope(bar)
-                && frames.get(bar).is_some_and(|frame| frame.has(target))
+                && (frames.get(bar).is_some_and(|frame| frame.has(target))
+                    || button == TabButton::Primary
+                        && index.node(bar).is_some_and(|node| dock::carries(input, node)))
                 && (button == TabButton::Middle || runtime.capture().owner() == Some(bar))
         });
         if usable == Some(false) {

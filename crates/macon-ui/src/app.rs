@@ -1255,6 +1255,7 @@ where
         self.settle(host);
         self.route(event, host);
         self.settle(host);
+        dispatch::dock::follow(&mut env!(self, host));
         self.sync_caret(host);
         self.clipboard.end_event(self.exited);
         self.current_scope()
@@ -1667,6 +1668,9 @@ where
                     self.runtime
                         .canvas_life_mut()
                         .click_step(ClickStep::Expire(*id), &mut NoTimers);
+                } else if self.ui_timers.take_tab_scroll(*id) {
+                    // Tab đang kéo ở đầu một thanh tràn: cuộn một bước; hẹn kế ở `dock::follow`.
+                    dispatch::dock::scroll_tick(&mut env!(self, host));
                 } else {
                     self.forward(&event, None, host);
                 }

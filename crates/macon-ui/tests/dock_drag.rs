@@ -1,9 +1,11 @@
 //! Test kéo thả tab của `Element::dock` (ui#96) và đường bàn phím tương ứng, qua API công khai.
 
+use std::time::Duration;
+
 use macon_ui::components::Element;
 use macon_ui::engine::display_list::{DisplayList, Primitive};
 use macon_ui::engine::geometry::{Point, Rect, Size};
-use macon_ui::engine::input::{ButtonState, Key as InputKey, NamedKey, PointerButton};
+use macon_ui::engine::input::{ButtonState, Key as InputKey, NamedKey, PointerButton, ScrollDelta};
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::{Key, WidgetId};
 use macon_ui::runtime::{EventFlow, KeyPress, Ui};
@@ -493,4 +495,212 @@ fn the_keyboard_moves_the_selected_tab_between_groups_and_splits() {
     h.press("Alt+Shift+ArrowDown");
     h.press("Ctrl+Shift+ArrowRight");
     assert_eq!(h.app().sent, []);
+}
+
+/// Mười hai tab `t00`..`t11` bên trái (tràn: 96 dp mỗi tab), `c, d` bên phải.
+fn overflowing() -> Harness<App> {
+    let names: Vec<String> = (0..12).map(|i| format!("t{i:02}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    with(split(SplitAxis::Row, 0.5, tabs(&names), tabs(&["c", "d"])))
+}
+
+const TAB: f32 = 96.0;
+
+/// Độ lệch cuộn của thanh tab chứa `panel`.
+fn offset(h: &Harness<App>, panel: &str) -> f32 {
+    let state = h.ui_app().runtime().state(&bar_id(h, panel));
+    state.expect("thanh tab").scroll_offset
+}
+
+/// Độ lệch lớn nhất của thanh trái: mười hai tab trong thanh trừ hai nút cuộn 24 dp.
+fn last_offset(h: &Harness<App>) -> f32 {
+    12.0 * TAB - (bar(h, "t00").size.width - 48.0)
+}
+
+/// Mép trái của vạch chỉ chỗ chèn trong thanh của `panel`, nếu đang vẽ.
+fn caret(h: &mut Harness<App>, panel: &str) -> Option<f32> {
+    let bar = bar(h, panel);
+    let hit = |r: &&Rect| r.size.width == 3.0 && r.size.height == bar.size.height;
+    rects(h).iter().find(hit).map(|r| r.origin.x)
+}
+
+const SECOND: Duration = Duration::from_secs(1);
+
+/// Nhấn tại `from` và giữ tới khi hẹn nhấp đúp của lần nhấn đã hết: hẹn còn chờ sau đó chỉ có thể là hẹn tự cuộn.
+fn grab(h: &mut Harness<App>, from: Point) {
+    press(h, from);
+    h.advance(SECOND);
+    assert_eq!(h.host().pending_timers(), 0);
+}
+
+#[test]
+fn a_tab_held_at_the_end_of_an_overflowing_bar_scrolls_it_and_drops_after_the_last_tab() {
+    let mut h = overflowing();
+    let from = tab_point(&mut h, "c");
+    let end = at(bar(&h, "t00"), 0.99, 0.5);
+    grab(&mut h, from);
+    h.hover(end);
+    assert_eq!(offset(&h, "t00"), 0.0);
+    let views = h.view_count();
+    // Con trỏ đứng yên từ đây.
+    h.advance(SECOND / 5);
+    let early = offset(&h, "t00");
+    assert!(early > 0.0 && early < last_offset(&h), "{early}");
+    h.advance(SECOND * 5);
+    assert_eq!(offset(&h, "t00"), last_offset(&h));
+    assert_eq!(h.view_count(), views, "cuộn không gọi view");
+    // Tới mép: không còn hẹn, không vẽ nữa.
+    assert_eq!(h.host().pending_timers(), 0);
+    let draws = h.draw_count();
+    h.advance(SECOND);
+    assert_eq!(h.draw_count(), draws);
+    let group = group(&h, "t00");
+    release(&mut h, end);
+    let to = DockTarget::Group { group, index: 12 };
+    assert_eq!(h.app().sent, [moved("c", to)]);
+}
+
+#[test]
+fn a_tab_held_at_the_start_scrolls_back_and_the_middle_of_the_bar_does_not_scroll() {
+    let mut h = overflowing();
+    let from = tab_point(&mut h, "c");
+    let bar = bar(&h, "t00");
+    grab(&mut h, from);
+    h.hover(at(bar, 0.5, 0.5));
+    h.advance(SECOND);
+    assert_eq!(offset(&h, "t00"), 0.0);
+    assert_eq!(h.host().pending_timers(), 0);
+    h.hover(at(bar, 0.99, 0.5));
+    h.advance(SECOND * 5);
+    assert_eq!(offset(&h, "t00"), last_offset(&h));
+    h.hover(at(bar, 0.01, 0.5));
+    h.advance(SECOND * 5);
+    assert_eq!(offset(&h, "t00"), 0.0);
+    assert_eq!(h.host().pending_timers(), 0);
+}
+
+#[test]
+fn a_bar_that_fits_never_starts_the_scroll_timer() {
+    let mut h = start();
+    let from = tab_point(&mut h, "c");
+    grab(&mut h, from);
+    h.hover(at(bar(&h, "a"), 0.99, 0.5));
+    assert_eq!(h.host().pending_timers(), 0);
+}
+
+#[test]
+fn the_tab_being_dragged_may_scroll_out_of_its_own_bar() {
+    let mut h = overflowing();
+    let from = tab_point(&mut h, "t00");
+    let end = at(bar(&h, "t00"), 0.99, 0.5);
+    grab(&mut h, from);
+    h.hover(end);
+    h.advance(SECOND * 5);
+    assert_eq!(offset(&h, "t00"), last_offset(&h));
+    let group = group(&h, "t00");
+    release(&mut h, end);
+    let to = DockTarget::Group { group, index: 11 };
+    assert_eq!(h.app().sent, [moved("t00", to)]);
+}
+
+#[test]
+fn the_scroll_stops_when_the_drag_leaves_ends_or_loses_its_bar() {
+    type Cut = fn(&mut Harness<App>);
+    let cuts: [(&str, Cut); 7] = [
+        ("sang nội dung", |h| {
+            let c = content(h, "t00");
+            h.hover(at(c, 0.5, 0.5));
+        }),
+        ("con trỏ rời cửa sổ", |h| {
+            h.send(PlatformEvent::PointerLeft);
+        }),
+        ("Esc", |h| {
+            h.key(NamedKey::Escape);
+        }),
+        ("nhả", |h| {
+            let end = at(bar(h, "t00"), 0.99, 0.5);
+            h.app_mut().ignore = true;
+            release(h, end);
+        }),
+        ("cửa sổ mất focus", |h| {
+            h.window_focus(false);
+        }),
+        ("dock bị vô hiệu", |h| {
+            h.post([Msg::Disable]);
+        }),
+        ("app bỏ tab đang kéo", |h| {
+            h.post([Msg::Dock(DockAction::Close(Key::new("c")))]);
+        }),
+    ];
+    for (what, cut) in cuts {
+        let mut h = overflowing();
+        let from = tab_point(&mut h, "c");
+        grab(&mut h, from);
+        h.hover(at(bar(&h, "t00"), 0.99, 0.5));
+        h.advance(SECOND / 5);
+        assert_eq!(h.host().pending_timers(), 1, "{what}");
+        cut(&mut h);
+        assert_eq!(h.host().pending_timers(), 0, "{what}");
+        let (stopped, draws) = (offset(&h, "t00"), h.draw_count());
+        assert!(stopped > 0.0 && stopped < last_offset(&h), "{what}");
+        h.advance(SECOND);
+        assert_eq!(offset(&h, "t00"), stopped, "{what}");
+        assert_eq!(h.draw_count(), draws, "{what}");
+    }
+}
+
+#[test]
+fn an_app_that_removes_the_scrolling_bar_stops_the_scroll() {
+    let mut h = overflowing();
+    let from = tab_point(&mut h, "c");
+    grab(&mut h, from);
+    h.hover(at(bar(&h, "t00"), 0.99, 0.5));
+    h.advance(SECOND / 5);
+    let close = |i| Msg::Dock(DockAction::Close(Key::new(format!("t{i:02}"))));
+    h.post((0..12).map(close));
+    assert_eq!(layout(&h), "[cd]");
+    assert_eq!(h.host().pending_timers(), 0);
+    let draws = h.draw_count();
+    h.advance(SECOND);
+    assert_eq!(h.draw_count(), draws);
+}
+
+#[test]
+fn the_insertion_mark_follows_the_scroll_under_a_still_pointer() {
+    let mut h = overflowing();
+    let from = tab_point(&mut h, "c");
+    let left = bar(&h, "t00");
+    let middle = at(left, 0.5, 0.5);
+    // Vạch (rộng 3 dp) đứng giữa mép của một tab.
+    let on_a_tab_edge = |h: &mut Harness<App>| {
+        let x = caret(h, "t00").expect("vạch chèn") + 1.5;
+        let along = x - (left.origin.x + 24.0) + offset(h, "t00");
+        assert!(((along / TAB).round() * TAB - along).abs() < 0.1, "{along}");
+    };
+    grab(&mut h, from);
+    h.hover(middle);
+    on_a_tab_edge(&mut h);
+    h.send(PlatformEvent::Scroll {
+        delta: ScrollDelta::Lines { x: 0.0, y: -1.0 },
+        position: middle,
+    });
+    assert!(offset(&h, "t00") > 0.0);
+    on_a_tab_edge(&mut h);
+}
+
+#[test]
+fn the_preview_follows_a_new_layout_under_a_still_pointer() {
+    let mut h = start();
+    let from = tab_point(&mut h, "b");
+    grab(&mut h, from);
+    h.hover(at(content(&h, "c"), 0.5, 0.5));
+    let before = content(&h, "c");
+    h.send(PlatformEvent::Resized {
+        size: Size::new(1008.0, 640.0),
+        scale_factor: 1.0,
+    });
+    let after = content(&h, "c");
+    assert_ne!(before, after);
+    let shown = rects(&mut h);
+    assert!(shown.contains(&after) && !shown.contains(&before));
 }
