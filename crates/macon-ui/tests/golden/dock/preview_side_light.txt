@@ -1,0 +1,41 @@
+rect 0.00,0.00 1008.00x608.00 fill=#FAFAFAFF r=0.00 border=none
+clip 0.00,0.00 500.00x36.00
+  rect 0.00,0.00 500.00x36.00 fill=#F0F0F0FF r=0.00 border=none
+  rect 0.00,0.00 167.00x36.00 fill=#FFFFFFFF r=0.00 border=none
+  rect 0.00,34.00 167.00x2.00 fill=#1A56DBFF r=0.00 border=none
+  text 146.00,10.50 "×" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 8.00,0.00 123.00x36.00
+  text 8.00,9.00 "a" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 175.00,0.00 122.00x36.00
+  text 175.00,9.00 "b" size=14.00 family=SansSerif max_w=- color=#595959FF spans=0
+clip 341.00,0.00 123.00x36.00
+  text 341.00,9.00 "e" size=14.00 family=SansSerif max_w=- color=#595959FF spans=0
+clip 0.00,36.00 500.00x572.00
+  rect 0.00,36.00 31.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+  text 12.00,43.00 "a" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 500.00,0.00 8.00x608.00
+  rect 504.00,0.00 1.00x608.00 fill=#767676FF r=0.00 border=none
+clip 508.00,0.00 500.00x36.00
+  rect 508.00,0.00 500.00x36.00 fill=#F0F0F0FF r=0.00 border=none
+  rect 508.00,0.00 220.00x36.00 fill=#FFFFFFFF r=0.00 border=none
+  rect 508.00,34.00 220.00x2.00 fill=#1A56DBFF r=0.00 border=none
+  text 707.00,10.50 "×" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 516.00,0.00 176.00x36.00
+  text 516.00,9.00 "c" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 508.00,36.00 500.00x264.00
+  rect 508.00,36.00 31.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+  text 520.00,43.00 "c" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 508.00,300.00 500.00x8.00
+  rect 508.00,304.00 500.00x1.00 fill=#767676FF r=0.00 border=none
+clip 508.00,308.00 500.00x36.00
+  rect 508.00,308.00 500.00x36.00 fill=#F0F0F0FF r=0.00 border=none
+  rect 508.00,308.00 220.00x36.00 fill=#FFFFFFFF r=0.00 border=none
+  rect 508.00,342.00 220.00x2.00 fill=#1A56DBFF r=0.00 border=none
+  text 707.00,318.50 "×" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 516.00,308.00 176.00x36.00
+  text 516.00,317.00 "d" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 508.00,344.00 500.00x264.00
+  rect 508.00,344.00 31.00x32.00 fill=#F0F0F0FF r=4.00 border=1.00/#767676FF
+  text 520.00,351.00 "d" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 758.00,0.00 250.00x300.00 fill=#1A56DB2E r=0.00 border=2.00/#1A56DBFF
+rect -2.00,-2.00 504.00x40.00 fill=#00000000 r=2.00 border=2.00/#1A56DBFF

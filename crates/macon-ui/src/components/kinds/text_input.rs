@@ -5,11 +5,11 @@ use std::borrow::Cow;
 
 use crate::callback::Callback;
 use crate::components::KeyCapture;
-use crate::text_edit::{EditCommand, TextEditState, normalized, single_line_text};
+use crate::text_edit::{TextEditState, mask, normalized, single_line_text};
 
 /// Experimental: Mô tả một ô nhập văn bản một dòng (xem [`crate::widgets::text_input`]). Dựng bằng [`TextInput::new`] rồi đặt vào cây
 /// bằng [`Element::text_input`](crate::components::Element::text_input). Kiểu chữ theo [`Element::text_role`](crate::components::Element::text_role) như mọi widget có chữ.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct TextInput<Msg> {
     pub(crate) value: String,
     pub(crate) on_change: Callback<String, Msg>,
@@ -17,6 +17,32 @@ pub struct TextInput<Msg> {
     pub(crate) on_cancel: Option<Msg>,
     pub(crate) placeholder: String,
     pub(crate) max_len: Option<usize>,
+    pub(crate) masked: bool,
+}
+
+/// Ô che ([`TextInput::masked`]) không in `value`.
+impl<Msg: std::fmt::Debug> std::fmt::Debug for TextInput<Msg> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            value,
+            on_change,
+            on_submit,
+            on_cancel,
+            placeholder,
+            max_len,
+            masked,
+        } = self;
+        let value: &dyn std::fmt::Debug = if *masked { &"<masked>" } else { value };
+        f.debug_struct("TextInput")
+            .field("value", value)
+            .field("on_change", on_change)
+            .field("on_submit", on_submit)
+            .field("on_cancel", on_cancel)
+            .field("placeholder", placeholder)
+            .field("max_len", max_len)
+            .field("masked", masked)
+            .finish()
+    }
 }
 
 impl<Msg> TextInput<Msg> {
@@ -34,6 +60,7 @@ impl<Msg> TextInput<Msg> {
             on_cancel: None,
             placeholder: String::new(),
             max_len: None,
+            masked: false,
         }
     }
 
@@ -76,16 +103,33 @@ impl<Msg> TextInput<Msg> {
         self
     }
 
+    /// Experimental: Ô che chữ (mật khẩu): mỗi grapheme vẽ một `•`. `false` hiện lại chữ, giữ con trỏ và vùng chọn.
+    ///
+    /// Chép và cắt không làm gì, dán thì được; Ctrl+←/→, Ctrl+Backspace/Delete coi cả chuỗi là một từ; không có hoàn tác;
+    /// IME của cửa sổ tắt khi ô có focus. `on_change` và [`TextInput::value`] vẫn là chữ thật. Xem mục "Che chữ" của
+    /// [`crate::widgets::text_input`].
+    #[must_use]
+    pub fn masked(mut self, masked: bool) -> Self {
+        self.masked = masked;
+        self
+    }
+
     /// Experimental: Chuỗi do app đưa vào.
     pub fn value(&self) -> &str {
         &self.value
     }
 
-    /// Chữ chính thật sự hiển thị: `value` đã qua `text_edit::single_line_text` và cắt theo `max_len` ở ranh giới grapheme. Nguồn
+    /// Chữ chính thật sự hiển thị: `value` đã qua `text_edit::single_line_text` và cắt theo `max_len` ở ranh giới grapheme, rồi che nếu
+    /// [`TextInput::masked`]. Nguồn
     /// duy nhất của chữ hiển thị khi không có state soạn thảo (`paint` gọi trực tiếp); đường `UiApp` dựng state bằng
     /// chính quy tắc này (`text_edit::normalized`), nên hai đường cho cùng chữ.
     pub(crate) fn display_value(&self) -> Cow<'_, str> {
-        normalized(&self.value, self.max_len)
+        let shown = normalized(&self.value, self.max_len);
+        if self.masked {
+            Cow::Owned(mask(&shown))
+        } else {
+            shown
+        }
     }
 
     /// Nhóm phím điều hướng ô giữ khi đang focus: mũi tên và Home/End luôn; Enter khi có `on_submit`, Esc khi có
@@ -98,44 +142,23 @@ impl<Msg> TextInput<Msg> {
             .with_escape(self.on_cancel.is_some())
     }
 
-    /// State soạn thảo khớp mô tả này (`value`, `max_len`), giữ con trỏ, vùng chọn và preedit của `current` khi có.
+    /// State soạn thảo khớp mô tả này (`value`, `max_len`, `masked`), giữ con trỏ, vùng chọn, preedit và lịch sử hoàn tác
+    /// của `current` khi có (`value` khác chuỗi đang có thì lịch sử bị xoá, `TextEditState::set_text`).
     pub(crate) fn synced(&self, current: Option<TextEditState>) -> TextEditState {
         let limited = |state: TextEditState| match self.max_len {
             Some(n) => state.with_max_len(n),
             None => state,
         };
         let Some(mut state) = current else {
-            return limited(TextEditState::new(self.value.clone()));
+            return limited(TextEditState::new(self.value.clone())).with_masked(self.masked);
         };
         if state.max_len() != self.max_len {
             state = match self.max_len {
                 Some(n) => state.with_max_len(n),
-                // Lõi U8a không có cách bỏ giới hạn: dựng lại state không giới hạn, giữ vùng chọn và preedit.
-                None => {
-                    let selection = state.selection();
-                    let caret = state.caret();
-                    let anchor = if caret == selection.start {
-                        selection.end
-                    } else {
-                        selection.start
-                    };
-                    let mut fresh = TextEditState::new(state.text());
-                    fresh.apply(EditCommand::SetCaret {
-                        byte: anchor,
-                        select: false,
-                    });
-                    fresh.apply(EditCommand::SetCaret {
-                        byte: caret,
-                        select: true,
-                    });
-                    if let Some(preedit) = state.preedit() {
-                        fresh.apply(EditCommand::SetPreedit(preedit.clone()));
-                    }
-                    fresh
-                }
+                None => state.without_max_len(),
             };
         }
         state.set_text(self.value.clone());
-        state
+        state.with_masked(self.masked)
     }
 }

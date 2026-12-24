@@ -13,6 +13,7 @@ use std::path::Path;
 use crate::engine::display_list::{ClipShape, DisplayList, Primitive};
 use crate::engine::geometry::{Color, Rect};
 use crate::engine::graphics::path::PathStyle;
+use crate::engine::text::{FontStyle, FontWeight};
 
 mod audit;
 mod harness;
@@ -61,6 +62,18 @@ fn rect(r: Rect) -> String {
     )
 }
 
+/// Đuôi ` weight=<wght>` và ` style=<kiểu>` của một dòng chữ; rỗng khi không có gì để in.
+fn face_suffix(weight: Option<FontWeight>, style: Option<FontStyle>) -> String {
+    let mut out = String::new();
+    if let Some(w) = weight {
+        let _ = write!(out, " weight={}", w.value());
+    }
+    if let Some(s) = style {
+        let _ = write!(out, " style={s:?}");
+    }
+    out
+}
+
 fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
     let pad = "  ".repeat(depth);
     for primitive in list.iter() {
@@ -80,9 +93,13 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
             }
             Primitive::Text(t) => {
                 let max_w = t.style.max_width.map_or_else(|| "-".to_owned(), num);
+                let face = face_suffix(
+                    Some(t.style.weight).filter(|w| *w != FontWeight::NORMAL),
+                    Some(t.style.style).filter(|s| *s != FontStyle::Normal),
+                );
                 let _ = writeln!(
                     out,
-                    "{pad}text {},{} {:?} size={} family={:?} max_w={max_w} color={} spans={}",
+                    "{pad}text {},{} {:?} size={} family={:?} max_w={max_w} color={} spans={}{face}",
                     num(t.origin.x),
                     num(t.origin.y),
                     t.text,
@@ -94,9 +111,11 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
                 for s in &t.spans {
                     let size = s.size.map_or_else(|| "-".to_owned(), num);
                     let span_color = s.color.map_or_else(|| "-".to_owned(), color);
+                    // Span: mặc định là `None`; `Some` thường vẫn đè kiểu của cả đoạn nên được in.
+                    let face = face_suffix(s.weight, s.style);
                     let _ = writeln!(
                         out,
-                        "{pad}  span {}..{} size={size} color={span_color}",
+                        "{pad}  span {}..{} size={size} color={span_color}{face}",
                         s.range.start, s.range.end
                     );
                 }
@@ -163,6 +182,10 @@ fn dump_into(list: &DisplayList, depth: usize, out: &mut String) {
 /// span của chữ in thêm một dòng thụt 2 dấu cách ngay dưới dòng `text`:
 /// `span <đầu>..<cuối> size=<cỡ hoặc -> color=<màu hoặc ->` (khoảng byte UTF-8). Hình clip lạ (biến
 /// thể tương lai) in `clip other(<Debug>)`, primitive lạ in `other`:
+///
+/// Độ đậm và kiểu nghiêng chỉ in khi khác mặc định, ở cuối dòng: ` weight=<wght>` rồi
+/// ` style=<Italic|Oblique>` (dòng `span`: cả `Normal`). Dòng `text` in khi khác `FontWeight::NORMAL`/`FontStyle::Normal`; dòng `span`
+/// in khi span tự đặt giá trị (kể cả giá trị thường, vì nó đè kiểu của cả đoạn).
 ///
 /// ```text
 /// rect 0.00,0.00 1280.00x36.00 fill=#1E1E1EFF r=0.00 border=none
@@ -357,6 +380,48 @@ mod tests {
         let want = "path 1.00,2.00 segments=2 stroke=2.00 color=#000000FF\n\
                     path 0.00,0.00 segments=2 fill=NonZero color=#FFFFFFFF\n";
         assert_eq!(dump_display_list(&list), want);
+    }
+
+    #[test]
+    fn dump_prints_weight_and_style_only_when_not_default() {
+        use crate::engine::text::{FontStyle, FontWeight, Span};
+        let mut list = DisplayList::new();
+        list.push_text(
+            TextPrimitive::new(
+                Point::new(0.0, 0.0),
+                "abc",
+                Color::BLACK,
+                TextStyle::new(12.0)
+                    .with_weight(FontWeight::SEMIBOLD)
+                    .with_style(FontStyle::Italic),
+            )
+            .with_spans(vec![
+                // Span đặt tường minh giá trị thường vẫn đè kiểu của cả đoạn, nên phải in.
+                Span::new(0..1)
+                    .with_weight(FontWeight::NORMAL)
+                    .with_style(FontStyle::Normal),
+                Span::new(1..2).with_style(FontStyle::Oblique),
+                Span::new(2..3).with_weight(FontWeight::BOLD),
+            ])
+            .expect("span hợp lệ"),
+        );
+        list.push_text(TextPrimitive::new(
+            Point::new(0.0, 0.0),
+            "d",
+            Color::BLACK,
+            TextStyle::new(12.0)
+                .with_weight(FontWeight::NORMAL)
+                .with_style(FontStyle::Normal),
+        ));
+        assert_eq!(
+            dump_display_list(&list),
+            "text 0.00,0.00 \"abc\" size=12.00 family=SansSerif max_w=- color=#000000FF spans=3 \
+             weight=600 style=Italic\n  \
+             span 0..1 size=- color=- weight=400 style=Normal\n  \
+             span 1..2 size=- color=- style=Oblique\n  \
+             span 2..3 size=- color=- weight=700\n\
+             text 0.00,0.00 \"d\" size=12.00 family=SansSerif max_w=- color=#000000FF spans=0\n"
+        );
     }
 
     #[test]
