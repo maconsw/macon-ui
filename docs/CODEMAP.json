@@ -3114,7 +3114,7 @@
           {
             "file": "tests/slider.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/split.rs",
@@ -5005,7 +5005,7 @@
           {
             "file": "tests/slider.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/split.rs",
@@ -6253,7 +6253,7 @@
           {
             "file": "tests/slider.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/split.rs",
@@ -8088,7 +8088,7 @@
           {
             "file": "tests/slider.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/split.rs",
@@ -9153,7 +9153,7 @@
           {
             "file": "tests/slider.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/split.rs",
@@ -10077,7 +10077,7 @@
           {
             "file": "tests/slider.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/split.rs",
@@ -12090,7 +12090,7 @@
           {
             "file": "tests/slider.rs",
             "match": "import",
-            "tests": 36
+            "tests": 37
           },
           {
             "file": "tests/split.rs",
@@ -14196,7 +14196,7 @@
           {
             "file": "tests/slider.rs",
             "match": "name",
-            "tests": 36
+            "tests": 37
           }
         ],
         "unit": 0

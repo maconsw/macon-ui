@@ -682,3 +682,17 @@ fn scrolling_the_slider_out_of_sight_ends_the_drag() {
         assert_eq!(log(&h), then, "cuộn {lines} dòng");
     }
 }
+
+/// Lần kéo mất capture không giữ phím lại: phím dùng được ngay, trước khi nút chuột được nhả.
+#[test]
+fn keys_work_again_as_soon_as_the_drag_has_lost_the_capture() {
+    let mut h: Volume = start(0.0, |v| in_scroll_view(0.0, *v), |v, new| *v = new);
+    let p = inner_spot(&h, 0.3);
+    press_at(&mut h, p);
+    h.press("Right");
+    assert_eq!(log(&h), [30.0], "đang kéo thì phím bị nuốt");
+    h.scroll_at(p, -100.0);
+    h.scroll_at(p, 100.0);
+    h.press("Right");
+    assert_eq!(log(&h), [30.0, 40.0]);
+}

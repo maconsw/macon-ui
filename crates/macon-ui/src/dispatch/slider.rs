@@ -136,7 +136,14 @@ pub(super) fn key<Msg>(
     spec: &Slider<Msg>,
     key: &Key,
 ) -> Vec<Msg> {
-    if env.input.slider.is_some() {
+    // Lần kéo đã mất capture (cuộn khuất, modal) mà chưa có lần rê hay nhả nào thì không còn chặn phím.
+    let owner = env.runtime.capture().owner();
+    if env
+        .input
+        .slider
+        .as_ref()
+        .is_some_and(|drag| owner == Some(&drag.id))
+    {
         return Vec::new();
     }
     let from = latest(env, &node.id, spec);
