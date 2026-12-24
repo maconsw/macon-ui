@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 64 tệp test tích hợp (1311 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 65 tệp test tích hợp (1318 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -261,13 +261,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/components/kinds/text_input.rs`: [`TextInput`]: mô tả của ô nhập một dòng, dữ liệu của `ElementKind::TextInput`. Đường dẫn công khai là `macon_ui::widgets::text_input::TextInput`.
   - `src/components/kinds/virtual_list.rs` [5 test]: [`VirtualList`], [`VirtualRow`], [`RowHeight`]: mô tả của danh sách ảo (dữ liệu của `ElementKind::VirtualList`), và phép hình học theo chỉ số hàng ([`RowGrid`]). Đường dẫn công khai của ba kiểu đầu là `macon_ui::widgets::virtual_list::..`.
 - API (mục `pub` cấp tệp gốc `src/components.rs`):
-  - struct: `Element` L363, `InteractionProps` L349, `KeyCapture` L227, `StyleProps` L84
-  - enum: `BorderRole` L54, `ElementKind` L112, `SurfaceRole` L35, `Tone` L67
-  - `pub use`: `TextRole` L28
+  - struct: `Element` L384, `InteractionProps` L370, `KeyCapture` L248, `StyleProps` L85
+  - enum: `BorderRole` L55, `ElementKind` L133, `SurfaceRole` L36, `Tone` L68
+  - `pub use`: `TextRole` L29
 - Phương thức (`impl Type`):
-  - `ElementKind` (`src/components.rs:187`): `tag` L189
-  - `KeyCapture` (`src/components.rs:242`): `with_tab` L265, `with_escape` L272, `with_arrows` L279, `with_enter` L286, `with_page_keys` L293, `with_home_end` L300, `holds` L307
-  - `Element` (`src/components.rs:374`): `new` L376, `label` L396, `button` L401, `panel` L411, `row` L418, `column` L423, `stack` L428, `scroll_view` L444, `scroll_row` L468, `with_key` L474, `with_child` L481, `key` L487, `kind` L492, `tag` L497, `children` L502, `width` L513, `height` L520, `fill` L530, `padding` L539, `gap` L547, `align` L554, `justify` L561, `min_size` L568, `max_size` L575, `layout_props` L588, `focusable` L603, `key_capture` L610, `cursor_icon` L618, `interaction_props` L624, `text_role` L672, `color` L679, `surface` L686, `border` L693, `radius` L700, `tone` L707, `wrap` L714, `disabled` L725, `style_props` L757
+  - `ElementKind` (`src/components.rs:208`): `tag` L210
+  - `KeyCapture` (`src/components.rs:263`): `with_tab` L286, `with_escape` L293, `with_arrows` L300, `with_enter` L307, `with_page_keys` L314, `with_home_end` L321, `holds` L328
+  - `Element` (`src/components.rs:395`): `new` L397, `label` L417, `button` L422, `panel` L432, `row` L439, `column` L444, `stack` L449, `scroll_view` L465, `scroll_row` L489, `with_key` L495, `with_child` L502, `key` L508, `kind` L513, `tag` L518, `children` L523, `width` L534, `height` L541, `fill` L551, `padding` L560, `gap` L568, `align` L575, `justify` L582, `min_size` L589, `max_size` L596, `layout_props` L609, `focusable` L624, `key_capture` L631, `cursor_icon` L639, `interaction_props` L645, `text_role` L693, `font_weight` L707, `font_style` L715, `color` L722, `surface` L729, `border` L736, `radius` L743, `tone` L750, `wrap` L757, `disabled` L768, `style_props` L800
   - `Canvas` (`src/components/kinds/canvas.rs:155`): `new` L158, `on_event` L173, `focusable` L184, `key_capture` L193, `ime_cursor_area` L201, `cursor` L209, `paint_key` L218
   - `Checkbox` (`src/components/kinds/checkbox.rs:39`): `new` L43, `label` L53, `state` L59
   - `DockTab` (`src/components/kinds/dock.rs:24`): `new` L27, `status` L37, `closable` L44
@@ -323,6 +323,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 13 test)
   - `engine_contract.rs` (theo import; 50 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
@@ -490,6 +491,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 13 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
@@ -636,6 +638,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dock.rs` (theo import; 31 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `examples_narrow.rs` (theo import; 2 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `icons.rs` (theo import; 30 test)
   - `image.rs` (theo import; 16 test)
@@ -803,6 +806,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 13 test)
   - `engine_contract.rs` (theo import; 50 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
@@ -954,6 +958,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 13 test)
   - `examples_narrow.rs` (theo import; 2 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `icons.rs` (theo import; 30 test)
@@ -1047,6 +1052,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox.rs` (theo import; 19 test)
   - `dock.rs` (theo import; 31 test)
   - `engine_contract.rs` (theo import; 50 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `icons.rs` (theo import; 30 test)
   - `image.rs` (theo import; 16 test)
   - `image_gpu.rs` (theo import; 10 test)
@@ -1178,6 +1184,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `clipboard.rs` (theo import; 46 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 13 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
   - `image_gpu.rs` (theo import; 10 test)
@@ -1253,6 +1260,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test tích hợp (`tests/`):
   - `checkbox.rs` (theo tên; 19 test)
   - `checkbox_input.rs` (theo tên; 15 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `table_widgets.rs` (theo import; 13 test)
 
 ## widgets::dock
@@ -1315,6 +1323,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `paint.rs` (theo import; 50 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
@@ -1404,6 +1413,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table.rs` (theo tên; 4 test)
   - `table_columns.rs` (theo tên; 25 test)
   - `table_widgets.rs` (theo tên; 13 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `scroll_row.rs` (theo import; 17 test)
 
 ## widgets::tabs
@@ -1428,6 +1438,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `tabs.rs` (theo tên; 57 test)
   - `bench_list_frames.rs` (theo import; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `list.rs` (theo import; 53 test)
   - `list_text_clip.rs` (theo import; 16 test)
   - `modal_key_scope.rs` (theo import; 16 test)
@@ -1450,6 +1461,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_area_model.rs` (theo tên; 1 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `clipboard.rs` (theo import; 46 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `scroll_row.rs` (theo import; 17 test)
 
@@ -1480,6 +1492,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_text_input.rs` (theo import; 7 test)
   - `clipboard.rs` (theo import; 46 test)
   - `dock.rs` (theo import; 31 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `list_text_clip.rs` (theo import; 16 test)
   - `scroll_row.rs` (theo import; 17 test)
@@ -1505,6 +1518,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `virtual_list.rs` (theo tên; 55 test)
   - `virtual_list_model.rs` (theo tên; 2 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
+  - `font_weight.rs` (theo import; 7 test)
   - `paint.rs` (theo import; 50 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
@@ -1524,7 +1538,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `hello.rs`: Ví dụ tối thiểu cho vòng đời của U5: `view` → layout → present, hẹn giờ và `Harness`, trên cửa sổ thật. Dùng: `app`, `components`, `layouts`, `runtime`, `themes`
 - `image.rs`: Ví dụ phần tử ảnh: giải mã ở luồng nền, chỗ giữ sẵn khi đang tải, thông báo khi lỗi, cập nhật và huỷ texture. Dùng: `app`, `components`, `layouts`, `runtime`, `widgets`, `widgets::image`
 - `split.rs`: `SplitPane`: ba cột kéo được, cột giữa chia tiếp thành hai hàng, và một bảng tự dựng có cột kéo được. Dùng: `app`, `components`, `layouts`, `runtime`, `widgets`, `widgets::split`
-- `table.rs`: `Table`: bảng 10.000 tệp với ba cột kéo đổi cỡ và sắp xếp được, chọn dòng, nút mở trong từng hàng và một nút trả cột về cỡ mặc định. Dùng: `app`, `components`, `id`, `layouts`, `runtime`, `widgets`, `widgets::table`, `widgets::virtual_list`
+- `table.rs`: `Table`: bảng 10.000 tệp với ba cột kéo đổi cỡ và sắp xếp được, chọn dòng, nút mở trong từng hàng và một nút trả cột về cỡ mặc định. Dòng trạng thái dùng chữ bán đậm (`Element::font_weight`). Dùng: `app`, `components`, `id`, `layouts`, `runtime`, `widgets`, `widgets::table`, `widgets::virtual_list`
 
 ## Test tích hợp không ghép được với module hay widget nào
 
