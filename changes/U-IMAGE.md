@@ -52,6 +52,6 @@ cửa sổ cần ít nhất hai khung nữa mới trả lại bộ nhớ (tài l
 - GPU phần mềm (`offscreen_*`): `tests/image_gpu.rs` và một test ở `invalidation.rs`; gồm vòng đời texture và ví dụ `image` trên
   vòng headless thật.
 - Golden mới: `tests/golden/image/placeholder.txt`, `tests/golden/image/fits.txt`. Không golden cũ nào đổi.
-- `TextureStatus::Failed` của ví dụ `image` (#110): `tests/image_gpu.rs` đổi `Ready` engine gửi cho texture thật thành
-  `Failed` tại `PlatformHandler`, trên vòng headless thật.
-- Chưa kiểm: cửa sổ thật, `Failed` do chính engine phát và mất thiết bị (không tiêm lỗi được từ ngoài engine).
+- `TextureStatus::Failed` của ví dụ `image` (#110): `tests/image_gpu.rs` cho engine làm hỏng lần tạo texture đầu bằng
+  `InputScript::with_texture_failure` (`Validation` và `OutOfMemory`); `Failed` do chính engine phát trên vòng headless thật.
+- Chưa kiểm: cửa sổ thật và mất thiết bị.
