@@ -40,6 +40,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - The example `menu`: `cargo run -p macon-ui --example menu`. Popups, menus and select boxes were not checked in a real window.
 - **`Checkbox`** (`widgets::checkbox::{Checkbox, CheckState}`, experimental): a box with a one-line label that is unchecked, checked or mixed. Build it with `Element::checkbox(Checkbox::new(label, state, on_toggle))`; `state` is a `CheckState` or a `bool`. A click or Space sends `on_toggle`, Enter does nothing, and the application keeps the state; from `Mixed`, the suggested next state is `Checked`. The whole element is the click target, so a stretched checkbox also toggles on the empty space after its label.
 - The example `checkbox`: `cargo run -p macon-ui --example checkbox`. Not checked on a real window.
+- **Text measurement in a canvas painter** (experimental): `CanvasPaint::text_size(text, &style)` returns the width and height in dp, the same as the layout of a label, so a painter can centre or right-align text. It measures only when the painter runs. Existing painters compile unchanged, with one exception: `CanvasPaint` is no longer `Send` or `Sync`, so a painter that passes it to another thread must pass the fields it needs instead. The example `custom_header` centres its close mark with it; not checked on a real window.
 
 ### Changed
 

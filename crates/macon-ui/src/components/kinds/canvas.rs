@@ -10,6 +10,8 @@ use crate::components::KeyCapture;
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::{ButtonState, CursorIcon, Key, Modifiers, PointerButton, ScrollDelta};
+use crate::engine::text::TextStyle;
+use crate::layout_types::sane;
 use crate::themes::Theme;
 
 /// Experimental: Đầu vào của painter. Chỉ đọc; xem hợp đồng "painter không được gọi mỗi khung" ở tài liệu
@@ -30,6 +32,55 @@ pub struct CanvasPaint<'a> {
     pub hovered: bool,
     /// Cửa sổ đang có focus.
     pub window_focused: bool,
+    /// Bản đo chữ của [`CanvasPaint::text_size`].
+    pub(crate) meter: TextMeter<'a>,
+}
+
+impl CanvasPaint<'_> {
+    /// Experimental: Bề rộng và chiều cao (dp) của `text` khi dàn theo `style`, để căn giữa hay căn phải chữ mà painter
+    /// sắp vẽ bằng một `TextPrimitive` cùng `text` và `style`:
+    ///
+    /// ```
+    /// use macon_ui::components::TextRole;
+    /// use macon_ui::engine::display_list::{DisplayList, TextPrimitive};
+    /// use macon_ui::engine::geometry::Point;
+    /// use macon_ui::widgets::canvas::Canvas;
+    ///
+    /// let canvas = Canvas::<()>::new(|p| {
+    ///     let style = p.theme.typography.style_for(TextRole::Body);
+    ///     let size = p.text_size("42 %", &style);
+    ///     let origin = Point::new(
+    ///         p.rect.origin.x + (p.rect.size.width - size.width) / 2.0,
+    ///         p.rect.origin.y + (p.rect.size.height - size.height) / 2.0,
+    ///     );
+    ///     let mut list = DisplayList::new();
+    ///     list.push_text(TextPrimitive::new(origin, "42 %", p.theme.colors.on_surface, style));
+    ///     list
+    /// });
+    /// ```
+    ///
+    /// - Cùng bản đo với layout của nhãn ([`UiHost::measure_text`](crate::app::UiHost::measure_text) của host), nên cùng chữ
+    ///   và kiểu chữ thì cùng số đo. `style.max_width` có tác dụng (chữ xuống dòng). Kết quả chưa snap vào pixel vật lý.
+    /// - Số đo không hợp lệ của host được làm sạch như của nhãn: NaN, vô cực và số âm thành 0, số quá lớn bị kẹp.
+    /// - Mỗi lời gọi là một lần đo, và chỉ khi painter chạy: khung dùng lại lệnh vẽ cũ không đo gì. Font đổi thì painter
+    ///   chạy lại (hàng K6 ở tài liệu module [`canvas`](crate::widgets::canvas)) nên số đo không bị cũ.
+    /// - Gọi [`paint`](crate::paint::paint) trực tiếp thì không có host: số đo là danh nghĩa
+    ///   ([`FixedAdvanceMeasure`](crate::layouts::FixedAdvanceMeasure) mặc định).
+    pub fn text_size(&self, text: &str, style: &TextStyle) -> Size {
+        let size = (self.meter.0)(text, style);
+        Size::new(sane(size.width), sane(size.height))
+    }
+}
+
+/// Bản đo chữ mà một lượt vẽ cho painter của canvas mượn (chưa làm sạch số đo). Là `Fn` chứ không phải `&mut dyn
+/// TextMeasure` vì painter chỉ có `&CanvasPaint`; `CanvasPaint` nhờ vậy vẫn `Copy` và hiệp biến theo `'a`.
+#[derive(Clone, Copy)]
+pub(crate) struct TextMeter<'a>(pub(crate) &'a dyn Fn(&str, &TextStyle) -> Size);
+
+impl fmt::Debug for TextMeter<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("TextMeter(..)")
+    }
 }
 
 /// Experimental: Sự kiện gửi tới bộ nhận của canvas. Toạ độ là cục bộ (gốc ở góc trên-trái của canvas).

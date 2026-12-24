@@ -36,7 +36,8 @@ use crate::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
 // O1: bản chép của `main` (48725cb `paint.rs:213-392`, `painter.rs:240-250`, `:323-344`)
 // ---------------------------------------------------------------------------------------------
 
-/// Bản chép `paint_into` của `main`; khác duy nhất: nhận `&mut Painter` để vết còn đọc được khi duyệt lỗi.
+/// Bản chép `paint_into` của `main`; khác hai chỗ: nhận `&mut Painter` để vết còn đọc được khi duyệt lỗi, và đưa bản đo
+/// danh nghĩa cho canvas.
 fn legacy_paint_into<Msg>(
     root: &Element<Msg>,
     layout: &LayoutTree,
@@ -127,7 +128,7 @@ fn legacy_paint_into<Msg>(
                     modal::paint(painter, &ctx, false, input.theme.radius.medium, content)
                 }
                 ElementKind::Canvas { canvas: spec } => {
-                    canvas::paint(painter, &ctx, spec, &env, runtime)?;
+                    canvas::paint(painter, &ctx, spec, &env, runtime, NOMINAL_METER)?;
                     None
                 }
                 ElementKind::TabBar(bar) => {
@@ -314,7 +315,14 @@ impl Rig {
     /// Đường mới với painter có vết.
     fn traced(&self, tree: &LayoutTree, input: &PaintInput<'_>) -> (Side, Walk) {
         let (painter, trace) = Painter::traced(input.theme, input.scale_factor);
-        let walked = paint_into(&self.root, tree, &self.runtime, input, painter);
+        let walked = paint_into(
+            &self.root,
+            tree,
+            &self.runtime,
+            input,
+            NOMINAL_METER,
+            painter,
+        );
         let finished = walked.is_ok();
         let result = walked.and_then(|(p, frames)| p.finish().map(|list| (list, frames)));
         let trace = trace.take();
@@ -899,7 +907,7 @@ fn a_traversal_error_beats_a_deferred_group_error() {
     let unknown = WidgetId::root().positional_child(99);
     let both = with_failing_label(&tree, |canvas| canvas.id = unknown.clone());
     let (painter, trace) = Painter::traced(&theme, 1.0);
-    assert!(paint_into(&root, &both, &runtime, &input, painter).is_err());
+    assert!(paint_into(&root, &both, &runtime, &input, NOMINAL_METER, painter).is_err());
     assert_eq!(
         closed_failing(&trace.borrow()),
         1,

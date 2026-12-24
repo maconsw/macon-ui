@@ -1,0 +1,175 @@
+//! Đo chữ trong painter của `Canvas` (`CanvasPaint::text_size`): cùng số đo với nhãn (bản đo của host), số đo sai được làm
+//! sạch như nhãn, không đo khi painter không chạy, và bản đo danh nghĩa khi gọi `paint` trực tiếp (không có host).
+
+use std::sync::{Arc, Mutex};
+
+use macon_ui::components::{Element, TextRole};
+use macon_ui::engine::display_list::DisplayList;
+use macon_ui::engine::geometry::Size;
+use macon_ui::engine::platform::PlatformEvent;
+use macon_ui::engine::text::TextStyle;
+use macon_ui::layouts::{
+    FixedAdvanceMeasure, LayoutInput, LayoutNode, Length, TextMeasure, layout,
+};
+use macon_ui::paint::{PaintInput, paint};
+use macon_ui::runtime::{Ui, UiRuntime};
+use macon_ui::testing::Harness;
+use macon_ui::themes::Theme;
+use macon_ui::widgets::canvas::{Canvas, CanvasPaint};
+
+const LABEL: &str = "Tổng cộng";
+const PAINTED: &str = "chỉ painter đo";
+
+/// Kết quả các lần đo của painter: (đoạn của nhãn, đoạn của nhãn có `max_width`).
+type Seen = Arc<Mutex<Vec<(Size, Size)>>>;
+
+fn window() -> Size {
+    Size::new(300.0, 200.0)
+}
+
+/// Cột gồm nhãn `LABEL` và một canvas mà painter đo `LABEL` (cùng kiểu chữ với nhãn) và `PAINTED`.
+fn tree(key: u64, seen: &Seen) -> Element<u64> {
+    let seen = Arc::clone(seen);
+    let painter = move |p: &CanvasPaint<'_>| {
+        let style = p.theme.typography.style_for(TextRole::Body);
+        p.text_size(PAINTED, &style);
+        seen.lock().unwrap().push((
+            p.text_size(LABEL, &style),
+            p.text_size(LABEL, &style.with_max_width(20.0)),
+        ));
+        DisplayList::new()
+    };
+    Element::column(vec![
+        Element::label(LABEL),
+        Element::canvas(Canvas::new(painter).paint_key(key)).height(Length::Fixed(40.0)),
+    ])
+}
+
+struct Doc {
+    key: u64,
+    seen: Seen,
+}
+
+impl Ui for Doc {
+    type Msg = u64;
+
+    fn update(&mut self, key: u64) {
+        self.key = key;
+    }
+
+    fn view(&self) -> Element<u64> {
+        tree(self.key, &self.seen)
+    }
+}
+
+/// Bản đo khác hẳn bản danh nghĩa; ghi mọi chuỗi được đo.
+struct Odd {
+    size: Size,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+impl TextMeasure for Odd {
+    fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+        self.asked.lock().unwrap().push(text.to_owned());
+        match style.max_width {
+            Some(width) => Size::new(width, self.size.height * 3.0),
+            None => self.size,
+        }
+    }
+}
+
+fn start(size: Size) -> (Harness<Doc>, Seen, Arc<Mutex<Vec<String>>>) {
+    let seen = Seen::default();
+    let asked = Arc::<Mutex<Vec<String>>>::default();
+    let doc = Doc {
+        key: 0,
+        seen: Arc::clone(&seen),
+    };
+    let odd = Odd {
+        size,
+        asked: Arc::clone(&asked),
+    };
+    let h = Harness::builder(doc, window()).measure(odd).start();
+    (h, seen, asked)
+}
+
+fn label(nodes: &[LayoutNode]) -> &LayoutNode {
+    nodes.iter().find(|n| n.tag == "label").expect("nhãn")
+}
+
+#[test]
+fn the_painter_measures_text_like_a_label() {
+    let (h, seen, _) = start(Size::new(37.25, 11.5));
+    let (plain, wrapped) = seen.lock().unwrap()[0];
+    assert_eq!(plain, Size::new(37.25, 11.5));
+    assert_eq!(plain, label(h.layout().nodes()).measured);
+    assert_eq!(wrapped, Size::new(20.0, 34.5), "`max_width` tới host");
+}
+
+#[test]
+fn an_invalid_measurement_is_cleaned_like_the_one_of_a_label() {
+    for (bad, want) in [
+        (Size::new(f32::NAN, -4.0), Some(Size::new(0.0, 0.0))),
+        (Size::new(-1.0, f32::INFINITY), Some(Size::new(0.0, 0.0))),
+        (
+            Size::new(12.0, f32::NEG_INFINITY),
+            Some(Size::new(12.0, 0.0)),
+        ),
+        // Quá lớn: bị kẹp, cùng mức với nhãn.
+        (Size::new(f32::MAX, 10.0), None),
+    ] {
+        let (h, seen, _) = start(bad);
+        let (got, _) = seen.lock().unwrap()[0];
+        assert_eq!(got, label(h.layout().nodes()).measured, "{bad:?}");
+        assert!(got.width < f32::MAX, "{bad:?}: {got:?}");
+        if let Some(want) = want {
+            assert_eq!(got, want, "{bad:?}");
+        }
+    }
+}
+
+#[test]
+fn nothing_is_measured_for_the_painter_while_it_does_not_run() {
+    let (mut h, seen, asked) = start(Size::new(30.0, 10.0));
+    let count = || {
+        asked
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|t| *t == PAINTED)
+            .count()
+    };
+    assert_eq!((seen.lock().unwrap().len(), count()), (1, 1));
+    // Khung dựng lại (`view` mới, painter mới) mà khoá không đổi: painter không chạy, nên không đo.
+    let draws = h.draw_count();
+    h.send(PlatformEvent::Resized {
+        size: window(),
+        scale_factor: 1.0,
+    });
+    h.post([0]);
+    assert!(h.draw_count() > draws, "có khung mới");
+    assert_eq!((seen.lock().unwrap().len(), count()), (1, 1));
+    h.post([1]);
+    assert_eq!((seen.lock().unwrap().len(), count()), (2, 2));
+}
+
+#[test]
+fn paint_without_a_host_measures_nominally() {
+    let theme = Theme::light();
+    let seen = Seen::default();
+    let root = tree(0, &seen);
+    let mut runtime = UiRuntime::new();
+    runtime.reconcile(&root).expect("reconcile");
+    let laid_out = layout(
+        &root,
+        &LayoutInput::new(window(), 1.0, &theme),
+        &mut FixedAdvanceMeasure::default(),
+        &runtime,
+    )
+    .expect("layout");
+    paint(&root, &laid_out, &runtime, &PaintInput::new(&theme, 1.0)).expect("paint");
+    let style = theme.typography.style_for(TextRole::Body);
+    let nominal = FixedAdvanceMeasure::default().measure(LABEL, &style);
+    assert!(nominal.width > 0.0);
+    assert_eq!(seen.lock().unwrap()[0].0, nominal);
+}

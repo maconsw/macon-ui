@@ -368,7 +368,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 2734,
+          "line": 2742,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -849,11 +849,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 2618,
+          "line": 2626,
           "methods": [
             {
               "class": "production",
-              "line": 2622,
+              "line": 2630,
               "name": "event",
               "vis": ""
             }
@@ -1839,47 +1839,63 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 155,
+          "line": 39,
           "methods": [
             {
               "class": "production",
-              "line": 158,
+              "line": 69,
+              "name": "text_size",
+              "vis": "pub"
+            }
+          ],
+          "path": "src/components/kinds/canvas.rs",
+          "trait": null,
+          "type": "CanvasPaint"
+        },
+        {
+          "class": "production",
+          "impl": "inherent",
+          "line": 206,
+          "methods": [
+            {
+              "class": "production",
+              "line": 209,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 173,
+              "line": 224,
               "name": "on_event",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 184,
+              "line": 235,
               "name": "focusable",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 193,
+              "line": 244,
               "name": "key_capture",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 201,
+              "line": 252,
               "name": "ime_cursor_area",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 209,
+              "line": 260,
               "name": "cursor",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 218,
+              "line": 269,
               "name": "paint_key",
               "vis": "pub"
             }
@@ -2601,11 +2617,27 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 122,
+          "line": 80,
           "methods": [
             {
               "class": "production",
-              "line": 123,
+              "line": 81,
+              "name": "fmt",
+              "vis": ""
+            }
+          ],
+          "path": "src/components/kinds/canvas.rs",
+          "trait": "fmt::Debug",
+          "type": "TextMeter"
+        },
+        {
+          "class": "production",
+          "impl": "trait",
+          "line": 173,
+          "methods": [
+            {
+              "class": "production",
+              "line": 174,
               "name": "eq",
               "vis": ""
             }
@@ -2617,11 +2649,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 128,
+          "line": 179,
           "methods": [
             {
               "class": "production",
-              "line": 129,
+              "line": 180,
               "name": "fmt",
               "vis": ""
             }
@@ -2748,6 +2780,11 @@
             "file": "tests/canvas_scroll.rs",
             "match": "import",
             "tests": 2
+          },
+          {
+            "file": "tests/canvas_text.rs",
+            "match": "import",
+            "tests": 4
           },
           {
             "file": "tests/canvas_textgen.rs",
@@ -5780,6 +5817,11 @@
             "tests": 2
           },
           {
+            "file": "tests/canvas_text.rs",
+            "match": "import",
+            "tests": 4
+          },
+          {
             "file": "tests/checkbox.rs",
             "match": "import",
             "tests": 19
@@ -6027,7 +6069,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 62,
+          "line": 66,
           "name": "PaintInput",
           "path": "src/paint.rs",
           "vis": "pub"
@@ -6035,7 +6077,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 176,
+          "line": 182,
           "name": "paint",
           "path": "src/paint.rs",
           "vis": "pub"
@@ -6043,7 +6085,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 57,
+          "line": 61,
           "name": "PaintError",
           "path": "src/paint.rs",
           "vis": "pub"
@@ -6079,29 +6121,29 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 89,
+          "line": 93,
           "methods": [
             {
               "class": "production",
-              "line": 91,
+              "line": 95,
               "name": "new",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 138,
+              "line": 142,
               "name": "with_focused",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 145,
+              "line": 149,
               "name": "with_window_focused",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 152,
+              "line": 156,
               "name": "with_text_generation",
               "vis": "pub"
             }
@@ -6130,6 +6172,11 @@
             "file": "tests/canvas.rs",
             "match": "import",
             "tests": 54
+          },
+          {
+            "file": "tests/canvas_text.rs",
+            "match": "import",
+            "tests": 4
           },
           {
             "file": "tests/checkbox.rs",
@@ -7033,6 +7080,11 @@
             "file": "tests/canvas_scroll.rs",
             "match": "import",
             "tests": 2
+          },
+          {
+            "file": "tests/canvas_text.rs",
+            "match": "import",
+            "tests": 4
           },
           {
             "file": "tests/canvas_textgen.rs",
@@ -8574,6 +8626,11 @@
             "tests": 2
           },
           {
+            "file": "tests/canvas_text.rs",
+            "match": "import",
+            "tests": 4
+          },
+          {
             "file": "tests/checkbox.rs",
             "match": "import",
             "tests": 19
@@ -9421,6 +9478,11 @@
             "file": "tests/canvas_scroll.rs",
             "match": "import",
             "tests": 2
+          },
+          {
+            "file": "tests/canvas_text.rs",
+            "match": "import",
+            "tests": 4
           },
           {
             "file": "tests/checkbox.rs",
@@ -10329,11 +10391,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 115,
+          "line": 120,
           "methods": [
             {
               "class": "production",
-              "line": 117,
+              "line": 122,
               "name": "canvas",
               "vis": "pub"
             }
@@ -11267,6 +11329,11 @@
             "tests": 2
           },
           {
+            "file": "tests/canvas_text.rs",
+            "match": "import",
+            "tests": 4
+          },
+          {
             "file": "tests/canvas_textgen.rs",
             "match": "import",
             "tests": 2
@@ -11987,7 +12054,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 113,
+          "line": 118,
           "name": "Canvas",
           "path": "src/widgets/canvas.rs",
           "vis": "pub"
@@ -11995,7 +12062,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 113,
+          "line": 118,
           "name": "CanvasEvent",
           "path": "src/widgets/canvas.rs",
           "vis": "pub"
@@ -12003,7 +12070,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 113,
+          "line": 118,
           "name": "CanvasPaint",
           "path": "src/widgets/canvas.rs",
           "vis": "pub"
@@ -12023,11 +12090,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 115,
+          "line": 120,
           "methods": [
             {
               "class": "production",
-              "line": 117,
+              "line": 122,
               "name": "canvas",
               "vis": "pub"
             }
@@ -12065,6 +12132,11 @@
             "file": "tests/canvas_scroll.rs",
             "match": "name",
             "tests": 2
+          },
+          {
+            "file": "tests/canvas_text.rs",
+            "match": "name",
+            "tests": 4
           },
           {
             "file": "tests/canvas_textgen.rs",

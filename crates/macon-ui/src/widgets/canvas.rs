@@ -50,6 +50,9 @@
 //! nhớ đệm (một lần mỗi khi painter chạy); khung dùng lại bộ nhớ đệm clone bản đó vào danh sách đầu ra cho
 //! tới khi `Arc<DisplayList>` (U-P1) cho phép dùng chung.
 //!
+//! Painter đo chữ bằng [`CanvasPaint::text_size`] (cùng số đo với nhãn) để căn giữa hay căn phải. Đo chữ không phá tính
+//! thuần của painter: số đo chỉ phụ thuộc chữ, kiểu chữ và font, mà font đổi thì painter chạy lại (K6).
+//!
 //! # Sự kiện
 //!
 //! Toạ độ của [`CanvasEvent`] là **cục bộ** (gốc ở góc trên-trái của canvas). Sự kiện tới bộ nhận
@@ -106,10 +109,12 @@ use crate::engine::display_list::{ClipGroup, ClipShape};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::Modifiers;
 use crate::engine::platform::PlatformEvent;
+use crate::layouts::{FixedAdvanceMeasure, TextMeasure};
 use crate::painter::{NodeCtx, PaintEnv, PaintError, Painter};
 use crate::runtime::UiRuntime;
 use crate::widget_state::canvas::CacheKey;
 
+pub(crate) use crate::components::kinds::canvas::TextMeter;
 pub use crate::components::kinds::canvas::{Canvas, CanvasEvent, CanvasPaint};
 
 impl<Msg> Element<Msg> {
@@ -132,6 +137,10 @@ fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     (x2 > x1 && y2 > y1).then(|| Rect::new(Point::new(x1, y1), Size::new(x2 - x1, y2 - y1)))
 }
 
+/// Bản đo danh nghĩa cho lượt vẽ không có host (`paint::paint`), như chữ của hàng danh sách khi đó.
+pub(crate) const NOMINAL_METER: TextMeter<'static> =
+    TextMeter(&|text, style| FixedAdvanceMeasure::default().measure(text, style));
+
 /// Vẽ canvas của `ctx`: lấy lệnh vẽ từ bộ nhớ đệm hoặc gọi painter, rồi đặt vào một `ClipGroup`.
 ///
 /// Gọi sau khi `paint` đã kiểm rect có diện tích và không bị clip hết; hàm này kiểm lại phần giao để chắc chắn
@@ -139,12 +148,15 @@ fn intersect(a: Rect, b: Rect) -> Option<Rect> {
 ///
 /// Tiền điều kiện: `runtime` đã `reconcile` cây có canvas này; nếu không, trả [`PaintError::NotReconciled`] và không
 /// gọi painter (không có đời thì không có bộ nhớ đệm, painter sẽ chạy mỗi lần vẽ).
+///
+/// `meter` không vào khoá bộ nhớ đệm: `text_generation` đã đại diện cho font.
 pub(crate) fn paint<Msg>(
     painter: &mut Painter<'_>,
     ctx: &NodeCtx<'_>,
     canvas: &Canvas<Msg>,
     env: &PaintEnv<'_>,
     runtime: &UiRuntime,
+    meter: TextMeter<'_>,
 ) -> Result<(), PaintError> {
     let node = ctx.node;
     let rect = node.rect;
@@ -178,6 +190,7 @@ pub(crate) fn paint<Msg>(
                 focused: key.focused,
                 hovered: key.hovered,
                 window_focused: key.window_focused,
+                meter,
             };
             let list = (canvas.painter.0)(&args);
             store.put(&life, key, list.clone());
