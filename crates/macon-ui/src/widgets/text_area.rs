@@ -1558,7 +1558,7 @@ pub(crate) fn paint<Msg>(
         scale_alpha(on_color, colors.state_layers.pressed)
     };
     let Some(frame) = frame else {
-        let mut style = theme.typography.style_for(ctx.style.text);
+        let mut style = ctx.style.text_style(&theme.typography);
         style.max_width = None;
         let line_h = line_height(&style);
         let value = spec.display_value();

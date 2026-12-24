@@ -1,7 +1,11 @@
 # Cách kiểm bảng và dock trên cửa sổ thật (ui#96)
 
 Mã và test tự động đã có từ PR #107: [U-SCROLL-ROW](U-SCROLL-ROW.md), [U-TABLE-WIDGET](U-TABLE-WIDGET.md), [U-DOCK](U-DOCK.md) (D2).
-**Chưa ai chạy các bước dưới đây.** Người kiểm ghi máy, hệ điều hành, tỉ lệ màn hình, thiết bị trỏ và kết quả từng dòng.
+Người kiểm ghi máy, hệ điều hành, tỉ lệ màn hình, thiết bị trỏ và kết quả từng dòng.
+
+| Ngày | Commit | Máy | Đạt | Chưa kiểm |
+|---|---|---|---|---|
+| 2026-12-24 | `8e580d9` | Windows 11, RTX 5060 | T1–T7, D1–D6, lăn ngang trên thanh tab | T8, IME trong `scroll_row` |
 
 ## Bảng: `cargo run -p macon-ui --example table`
 

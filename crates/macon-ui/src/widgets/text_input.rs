@@ -1092,7 +1092,7 @@ pub(crate) fn caret_width(scale: f32) -> f32 {
 
 /// Dữ kiện của chính ô mà [`frame_of`] cần (từ mô tả và phần tử).
 pub(crate) struct FrameSpec<'a> {
-    /// Kiểu chữ (`Element::text_role`).
+    /// Kiểu chữ (`StyleProps::text_style`).
     pub(crate) style: TextStyle,
     /// Chữ gợi ý.
     pub(crate) placeholder: &'a str,
@@ -1642,7 +1642,7 @@ pub(crate) fn paint<Msg>(
         scale_alpha(on_color, colors.state_layers.pressed)
     };
     let Some(frame) = frame else {
-        let style = theme.typography.style_for(ctx.style.text);
+        let style = ctx.style.text_style(&theme.typography);
         let value = spec.display_value();
         let (shown, color) = if value.is_empty() {
             (spec.placeholder.as_str(), placeholder_color)

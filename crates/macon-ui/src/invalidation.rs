@@ -54,9 +54,11 @@
 //! | `Modal.placement` | `LAYOUT` |
 //! | `Modal.scrim` | `PAINT` |
 //! | `Modal.on_dismiss` (`Some` ↔ `None` hoặc giá trị `Msg` khác), `Modal.initial_focus` | không bit nào (xem ghi chú dưới) |
+//! | `Popup.anchor`, `Popup.match_width` | `LAYOUT` |
+//! | `Popup.on_dismiss`, `Popup.initial_focus` | không bit nào (như `Modal`) |
 //! | `Canvas.paint_key`; `Canvas.focusable` (hiệu lực: đã tính mặc định theo `on_event`) | `PAINT` |
 //! | `Canvas.painter`, `Canvas.on_event` (closure khác), `Canvas.cursor`, `Canvas.key_capture`, `Canvas.ime_cursor_area` | không bit nào (painter chạy lại theo K1–K8, không theo closure; bốn trường còn lại chỉ dùng ở dispatch) |
-//! | `StyleProps.text`, `StyleProps.wrap` | `LAYOUT \| PAINT` |
+//! | `StyleProps.text`, `font_weight`, `font_style`, `wrap` | `LAYOUT \| PAINT` |
 //! | `StyleProps.color`, `border`, `radius`, `tone`, `disabled`, `surface` | `PAINT` |
 //! | `InteractionProps.focusable`, `key_capture`, `cursor` | không bit nào (xem ghi chú dưới) |
 //! | `WidgetState.hovered`, `pressed` | `PAINT` |
@@ -79,6 +81,9 @@
 //! | `ListEntry`: `Cells.cells`, `Cells.selected` (U-TABLE); đổi giữa `Cells` và loại hàng khác | `PAINT` |
 //! | `ListEntry`: cột của các widget trong ô (`Cells.slots`) | `PAINT` (hàng cao cố định; con của hàng khoá theo cột nên con mới tự mang bit của nút mới) |
 //! | `ListEntry`: `Cells.widgets` (rỗng khi hàng đã vào cây: widget là con của hàng), `Cells.on_select`, `Cells.on_activate` | không bit nào |
+//! | `ListEntry`: `Menu.label`; đổi giữa `Menu`, `Separator` và loại hàng khác (U-POPUP) | `LAYOUT \| PAINT` (mục của menu có bề rộng tự nhiên, đường ngăn có chiều cao riêng) |
+//! | `ListEntry`: `Menu.selected` | `PAINT` |
+//! | `ListEntry`: `Menu.on_select`, `Menu.enabled` (đi qua `StyleProps.disabled` của hàng) | không bit nào |
 //! | `list`: số hàng, khoá hoặc thứ tự hàng đổi (thu/mở nhóm, thêm/xoá mục) | `STRUCTURE` trên node `list` (hàng là node có `WidgetId` theo khoá, H6) |
 //! | `VirtualList.total`, `VirtualList.row_height` | `LAYOUT \| PAINT` (cỡ của danh sách và chỗ của mọi hàng) |
 //! | `VirtualList.key_of`, `row`, `index_of` (closure khác), `overscan`, `first_selected` | không bit nào (nội dung hàng đi qua các hàng được dựng, là con của danh sách và tự phân loại; chỉ số đang chọn đi qua `WidgetState.active_item`) |
@@ -135,6 +140,9 @@
 //!   `WidgetState`, nên không có hàng riêng. Phụ thuộc vẽ khai báo mới (quy tắc 4): scrim phủ cả vùng của `modal`, nên
 //!   khi vùng đó đổi thì chính node `modal` nhận `PAINT` theo quy tắc 3; khung của nội dung được vẽ bởi node `modal` từ
 //!   `rect` của con đầu, nên `rect` của con đầu đổi cũng làm node `modal` phải vẽ lại (U-R3 phải ghi phụ thuộc này).
+//! - `Popup` (U-POPUP): như `Modal`, kể cả phụ thuộc vẽ khung theo `rect` của con đầu. Phụ thuộc **layout** mới: chỗ đặt nội dung
+//!   đọc `rect` đã cuộn của neo, một node ở nhánh khác. Layout chạy lại cả cây nên chưa cần đánh dấu; layout một phần phải ghi
+//!   phụ thuộc này.
 //! - Canvas (U-CANVAS) đã có hàng ở bảng trên. `focused`, `hovered` và `pressed` của canvas là hàng K7 của bảng kích
 //!   hoạt; `window_focused` là đầu vào của painter nên cũng phải làm painter chạy lại. Ở U-R2 cả bốn cho `PAINT` trên
 //!   canvas khi chốt bit (`UiRuntime::seal_frame_bits`: ba trường đầu qua `classify_state`, `window_focused` đánh dấu
@@ -230,7 +238,9 @@ use crate::components::kinds::checkbox::{CheckState, Checkbox};
 use crate::components::kinds::dock::{DockCell, DockParts};
 use crate::components::kinds::image::{Image, ImageFit, ImageSource};
 use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
+use crate::components::kinds::menu::MenuItem;
 use crate::components::kinds::modal::Placement;
+use crate::components::kinds::popup::Anchor;
 use crate::components::kinds::split::{PaneFact, SplitAxis, SplitSpec};
 use crate::components::kinds::table::TableRow;
 use crate::components::kinds::tabs::{Tab, TabBar};
@@ -439,6 +449,8 @@ struct KindFacts<'a, Msg> {
     /// Ảnh: cỡ pixel, `region` và `density` (đổi ⇒ `LAYOUT | PAINT`); tay cầm texture, `fit`, `sampling`, `opacity` (đổi ⇒
     /// `PAINT`).
     image: Option<ImageFacts>,
+    /// Neo và `match_width` của `popup`; đổi ⇒ `LAYOUT`.
+    popup: Option<(&'a Anchor, bool)>,
 }
 
 fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
@@ -460,6 +472,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             check: None,
             area: None,
             image: None,
+            popup: None,
         },
         ElementKind::Button { label, on_press } => KindFacts {
             text: Some(label),
@@ -478,6 +491,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             check: None,
             area: None,
             image: None,
+            popup: None,
         },
         ElementKind::TabBar(bar) => KindFacts {
             text: None,
@@ -496,6 +510,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             check: None,
             area: None,
             image: None,
+            popup: None,
         },
         ElementKind::ListEntry(entry) => KindFacts {
             text: None,
@@ -514,6 +529,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             check: None,
             area: None,
             image: None,
+            popup: None,
         },
         ElementKind::Panel
         | ElementKind::Row
@@ -539,6 +555,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             check: None,
             area: None,
             image: None,
+            popup: None,
         },
         ElementKind::Modal {
             // Chỉ dùng khi nhấp scrim hoặc Esc (chỉ mục input dựng lại mỗi khung, không so giá trị `Msg`); layout và
@@ -565,6 +582,32 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             check: None,
             area: None,
             image: None,
+            popup: None,
+        },
+        ElementKind::Popup {
+            anchor,
+            // Như `Modal`: chỉ dispatch đọc.
+            on_dismiss: _,
+            initial_focus: _,
+            match_width,
+        } => KindFacts {
+            text: None,
+            pressable: None,
+            placement: None,
+            scrim: None,
+            paint_key: None,
+            focusable: None,
+            tab_bar: None,
+            input_text: None,
+            list_entry: None,
+            virtual_list: None,
+            split: None,
+            dock: None,
+            splitter: None,
+            check: None,
+            area: None,
+            image: None,
+            popup: Some((anchor, *match_width)),
         },
         ElementKind::Canvas { canvas } => {
             // Destructure đủ: thêm trường vào `Canvas` thì phải quyết nó vào ô nào. `painter` và `on_event` là
@@ -597,6 +640,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 check: None,
                 area: None,
                 image: None,
+                popup: None,
             }
         }
         ElementKind::TextInput(input) => {
@@ -631,6 +675,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 check: None,
                 area: None,
                 image: None,
+                popup: None,
             }
         }
         ElementKind::TextArea(area) => {
@@ -671,6 +716,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                     rows,
                 }),
                 image: None,
+                popup: None,
             }
         }
         ElementKind::SplitPane(spec) => {
@@ -698,6 +744,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 check: None,
                 area: None,
                 image: None,
+                popup: None,
             }
         }
         ElementKind::Splitter(axis) => KindFacts {
@@ -717,6 +764,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             check: None,
             area: None,
             image: None,
+            popup: None,
         },
         ElementKind::Checkbox(checkbox) => {
             // Destructure đủ: thêm trường vào `Checkbox` thì phải quyết nó vào ô nào. `on_toggle` chỉ dispatch đọc.
@@ -742,6 +790,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 check: Some(*state),
                 area: None,
                 image: None,
+                popup: None,
             }
         }
         ElementKind::Dock(parts) => {
@@ -768,6 +817,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 check: None,
                 area: None,
                 image: None,
+                popup: None,
             }
         }
         ElementKind::VirtualList(list) => {
@@ -799,6 +849,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 check: None,
                 area: None,
                 image: None,
+                popup: None,
             }
         }
         ElementKind::Image(image) => {
@@ -832,6 +883,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 splitter: None,
                 check: None,
                 area: None,
+                popup: None,
                 image: Some(ImageFacts {
                     texture: *texture,
                     size: (*width, *height),
@@ -875,7 +927,7 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
     if old.pressable != new.pressable {
         bits |= Invalidation::PAINT;
     }
-    if old.placement != new.placement {
+    if old.placement != new.placement || old.popup != new.popup {
         bits |= Invalidation::LAYOUT;
     }
     if old.scrim != new.scrim
@@ -927,8 +979,8 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
     bits
 }
 
-/// So hai hàng danh sách (U-LIST). Hàng có chiều cao cố định (`controls.list_row_height`, không đọc chữ) nên **không**
-/// bao giờ cho `LAYOUT`; mọi thứ nhìn thấy được (chữ, huy hiệu, chọn, thụt vào, chevron) cho `PAINT`. `key` là id (không
+/// So hai hàng danh sách (U-LIST). Trừ hàng của menu, hàng có chiều cao cố định (`controls.list_row_height`, không đọc chữ)
+/// nên **không** bao giờ cho `LAYOUT`; mọi thứ nhìn thấy được (chữ, huy hiệu, chọn, thụt vào, chevron) cho `PAINT`. `key` là id (không
 /// phân loại); `on_select`, `on_activate`, `on_toggle` chỉ dùng khi định tuyến input (chỉ mục input dựng lại mỗi khung) nên
 /// không bit nào, kể cả khi `Some` ↔ `None` (không đổi hình hay vùng bấm). Đổi giữa tiêu đề và mục (cùng khoá) là `PAINT`.
 ///
@@ -1022,6 +1074,34 @@ fn classify_list_entry<Msg>(old: &ListEntry<Msg>, new: &ListEntry<Msg>) -> Inval
                 Invalidation::NONE
             }
         }
+        (ListEntry::Menu(old), ListEntry::Menu(new)) => {
+            let MenuItem {
+                key: _,
+                label: old_label,
+                on_select: _,
+                // Đi qua `StyleProps::disabled` của hàng.
+                enabled: _,
+                selected: old_selected,
+            } = old;
+            let MenuItem {
+                key: _,
+                label: new_label,
+                on_select: _,
+                enabled: _,
+                selected: new_selected,
+            } = new;
+            if old_label != new_label {
+                LAYOUT_PAINT
+            } else if old_selected != new_selected {
+                Invalidation::PAINT
+            } else {
+                Invalidation::NONE
+            }
+        }
+        (ListEntry::Separator(_), ListEntry::Separator(_)) => Invalidation::NONE,
+        // Hàng của menu có bề rộng tự nhiên, đường ngăn có chiều cao riêng.
+        (ListEntry::Menu(_) | ListEntry::Separator(_), _)
+        | (_, ListEntry::Menu(_) | ListEntry::Separator(_)) => LAYOUT_PAINT,
         (ListEntry::Header(_), ListEntry::Item { .. } | ListEntry::Cells(_))
         | (ListEntry::Item { .. }, ListEntry::Header(_) | ListEntry::Cells(_))
         | (ListEntry::Cells(_), ListEntry::Header(_) | ListEntry::Item { .. }) => {
@@ -1135,6 +1215,8 @@ fn classify_layout(old: &LayoutProps, new: &LayoutProps) -> Invalidation {
 fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
     let StyleProps {
         text: old_text,
+        font_weight: old_font_weight,
+        font_style: old_font_style,
         color: old_color,
         surface: old_surface,
         border: old_border,
@@ -1145,6 +1227,8 @@ fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
     } = old;
     let StyleProps {
         text: new_text,
+        font_weight: new_font_weight,
+        font_style: new_font_style,
         color: new_color,
         surface: new_surface,
         border: new_border,
@@ -1154,8 +1238,12 @@ fn classify_style(old: &StyleProps, new: &StyleProps) -> Invalidation {
         disabled: new_disabled,
     } = new;
     let mut bits = Invalidation::NONE;
-    // Layout đo chữ bằng hai trường này (`intrinsic_size` trong `layouts.rs`).
-    if old_text != new_text || old_wrap != new_wrap {
+    // Layout đo chữ bằng các trường này (`StyleProps::text_style` và `intrinsic_size` trong `layouts.rs`).
+    if old_text != new_text
+        || old_font_weight != new_font_weight
+        || old_font_style != new_font_style
+        || old_wrap != new_wrap
+    {
         bits |= LAYOUT_PAINT;
     }
     // Layout không đọc các trường dưới đây; trường nào sau này ảnh hưởng layout thì phải đổi nhánh này.
@@ -1371,10 +1459,12 @@ mod tests {
     use crate::engine::display_list::DisplayList;
     use crate::engine::geometry::{Point, Rect, Size};
     use crate::engine::input::CursorIcon;
+    use crate::engine::text::{FontStyle, FontWeight};
     use crate::icons::Icon;
     use crate::layouts::{Align, Insets, Justify, Length};
     use crate::text_edit::TextEditState;
     use crate::themes::ColorRole;
+    use crate::widgets::popup::Popup;
     use crate::widgets::tabs::StatusBadge;
     use std::collections::BTreeSet;
     use std::time::{Duration, Instant};
@@ -1507,6 +1597,45 @@ mod tests {
         Element::modal(f(crate::widgets::modal::Modal::new(Element::label("c"))))
     }
 
+    /// Popup neo vào widget khoá `anchor`, sửa bằng `f`.
+    fn popup(anchor: &str, f: impl FnOnce(Popup<Msg>) -> Popup<Msg>) -> El {
+        Element::popup(f(Popup::new(
+            Anchor::Widget(crate::id::Key::new(anchor)),
+            Element::label("c"),
+        )))
+    }
+
+    fn popup_rows() -> Vec<Row> {
+        let at = |x| {
+            let point = crate::engine::geometry::Point::new(x, 0.0);
+            Element::popup(Popup::new(Anchor::Point(point), Element::label("c")))
+        };
+        let plain = || popup("a", |p| p);
+        vec![
+            row("kind.popup.anchor", plain(), popup("b", |p| p), LAYOUT),
+            row("kind.popup.anchor", plain(), at(1.0), LAYOUT),
+            row("kind.popup.anchor", at(1.0), at(2.0), LAYOUT),
+            row(
+                "kind.popup.match_width",
+                plain(),
+                popup("a", |p| p.match_width(true)),
+                LAYOUT,
+            ),
+            row(
+                "kind.popup.on_dismiss",
+                plain(),
+                popup("a", |p| p.on_dismiss(Msg::A)),
+                NONE,
+            ),
+            row(
+                "kind.popup.initial_focus",
+                plain(),
+                popup("a", |p| p.initial_focus("x")),
+                NONE,
+            ),
+        ]
+    }
+
     fn canvas() -> Canvas<Msg> {
         Canvas::new(|_| DisplayList::new())
     }
@@ -1590,6 +1719,7 @@ mod tests {
             Element::new(ElementKind::Table),
             checkbox("a", CheckState::Unchecked, Msg::A),
             dock(0.5, 120.0),
+            popup("a", |p| p),
         ]
     }
 
@@ -1652,6 +1782,17 @@ mod tests {
                 "kind.modal.placement",
                 "kind.modal.scrim",
                 "kind.modal.initial_focus",
+            ],
+            ElementKind::Popup {
+                anchor: _,
+                on_dismiss: _,
+                initial_focus: _,
+                match_width: _,
+            } => &[
+                "kind.popup.anchor",
+                "kind.popup.on_dismiss",
+                "kind.popup.initial_focus",
+                "kind.popup.match_width",
             ],
             ElementKind::Canvas { canvas } => {
                 let Canvas {
@@ -1767,6 +1908,22 @@ mod tests {
                         "list.item.grouped",
                     ]
                 }
+                ListEntry::Menu(item) => {
+                    let MenuItem {
+                        key: _,
+                        label: _,
+                        on_select: _,
+                        enabled: _,
+                        selected: _,
+                    } = item;
+                    &[
+                        "list.menu.label",
+                        "list.menu.on_select",
+                        "list.menu.enabled",
+                        "list.menu.selected",
+                    ]
+                }
+                ListEntry::Separator(_) => &[],
                 ListEntry::Cells(row) => {
                     let TableRow {
                         key: _,
@@ -1871,9 +2028,11 @@ mod tests {
         }
     }
 
-    fn style_fields(style: &StyleProps) -> [&'static str; 8] {
+    fn style_fields(style: &StyleProps) -> [&'static str; 10] {
         let StyleProps {
             text: _,
+            font_weight: _,
+            font_style: _,
             color: _,
             surface: _,
             border: _,
@@ -1884,6 +2043,8 @@ mod tests {
         } = style;
         [
             "style.text",
+            "style.font_weight",
+            "style.font_style",
             "style.color",
             "style.surface",
             "style.border",
@@ -2556,6 +2717,30 @@ mod tests {
                 base().text_role(TextRole::Title),
                 LAYOUT | PAINT,
             ),
+            row(
+                "style.font_weight",
+                base(),
+                base().font_weight(FontWeight::BOLD),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "style.font_weight",
+                Element::button("x", Msg::A).font_weight(FontWeight::MEDIUM),
+                Element::button("x", Msg::A).font_weight(FontWeight::BOLD),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "style.font_style",
+                base(),
+                base().font_style(FontStyle::Italic),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "style.font_style",
+                base().font_style(FontStyle::Italic),
+                base().font_style(FontStyle::Oblique),
+                LAYOUT | PAINT,
+            ),
             row("style.wrap", base(), base().wrap(true), LAYOUT | PAINT),
             row(
                 "style.color",
@@ -2748,6 +2933,53 @@ mod tests {
         ListEntry::Cells(f(TableRow::new("a", ["x", "y"], Msg::A)))
     }
 
+    fn menu_entry(
+        label: &str,
+        on_select: Msg,
+        f: impl FnOnce(MenuItem<Msg>) -> MenuItem<Msg>,
+    ) -> El {
+        list_entry_el(ListEntry::Menu(f(MenuItem::new("a", label, on_select))))
+    }
+
+    fn menu_rows() -> Vec<Row> {
+        let plain = || menu_entry("x", Msg::A, |i| i);
+        let separator = || list_entry_el(ListEntry::Separator(crate::id::Key::new("a")));
+        vec![
+            row(
+                "list.menu.label",
+                plain(),
+                menu_entry("y", Msg::A, |i| i),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "list.menu.selected",
+                plain(),
+                menu_entry("x", Msg::A, |i| i.selected(true)),
+                PAINT,
+            ),
+            row(
+                "list.menu.on_select",
+                plain(),
+                menu_entry("x", Msg::B, |i| i),
+                NONE,
+            ),
+            row(
+                "list.menu.enabled",
+                plain(),
+                menu_entry("x", Msg::A, |i| i.enabled(false)),
+                NONE,
+            ),
+            // Đổi loại hàng cùng khoá.
+            row("list.menu.label", plain(), separator(), LAYOUT | PAINT),
+            row(
+                "list.menu.label",
+                list_entry_el(item_entry("a")),
+                separator(),
+                LAYOUT | PAINT,
+            ),
+        ]
+    }
+
     fn list_view(collapsed: bool) -> crate::widgets::list::ListView<Msg> {
         use crate::widgets::list::{ListSection, ListView};
         ListView::new(vec![
@@ -2776,7 +3008,7 @@ mod tests {
         let header = |f: fn(ListHeader<Msg>) -> ListHeader<Msg>| {
             list_entry_el(ListEntry::Header(f(match header_entry() {
                 ListEntry::Header(h) => h,
-                ListEntry::Item { .. } | ListEntry::Cells(_) => unreachable!(),
+                _ => unreachable!(),
             })))
         };
         vec![
@@ -3219,6 +3451,8 @@ mod tests {
         rows.extend(checkbox_rows());
         rows.extend(image_rows());
         rows.extend(dock_rows());
+        rows.extend(popup_rows());
+        rows.extend(menu_rows());
         rows.extend(style_rows());
         rows.extend(layout_rows());
         rows.extend(interaction_rows());
@@ -3336,7 +3570,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 22, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 23, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };
@@ -3672,6 +3906,11 @@ mod tests {
         // Tiêu đề nhóm cùng tag `list_entry` với mục nên không nằm trong `samples()`.
         expected.extend(
             kind_fields(list_entry_el(header_entry()).kind())
+                .iter()
+                .copied(),
+        );
+        expected.extend(
+            kind_fields(menu_entry("x", Msg::A, |i| i).kind())
                 .iter()
                 .copied(),
         );

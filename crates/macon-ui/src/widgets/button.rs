@@ -96,7 +96,7 @@ pub(crate) fn paint(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, label: &str) {
         painter.snap(content.origin.x + dx),
         painter.snap(content.origin.y + dy),
     );
-    let style = theme.typography.style_for(ctx.style.text);
+    let style = ctx.style.text_style(&theme.typography);
     painter.text(TextPrimitive::new(
         origin,
         label,
