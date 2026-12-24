@@ -132,7 +132,7 @@ fn body() -> TextStyle {
 #[test]
 fn every_kind_that_reads_the_text_role_measures_and_paints_the_chosen_face() {
     type Case = (&'static str, bool, fn(&dyn Fn(El) -> El) -> El);
-    let cases: [Case; 5] = [
+    let cases: [Case; 7] = [
         ("label", true, |face| {
             El::column(vec![face(El::label("chữ"))])
         }),
@@ -149,6 +149,14 @@ fn every_kind_that_reads_the_text_role_measures_and_paints_the_chosen_face() {
         }),
         ("text_area", false, |face| {
             let t = TextArea::new("chữ", |_| Msg::Ignored);
+            El::column(vec![face(El::text_area(t))])
+        }),
+        ("gợi ý của text_input", false, |face| {
+            let t = TextInput::new("", |_| Msg::Ignored).placeholder("chữ");
+            El::column(vec![face(El::text_input(t))])
+        }),
+        ("gợi ý của text_area", false, |face| {
+            let t = TextArea::new("", |_| Msg::Ignored).placeholder("chữ");
             El::column(vec![face(El::text_area(t))])
         }),
     ];
