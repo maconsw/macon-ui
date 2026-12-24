@@ -923,7 +923,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/headless_scripted.rs",
@@ -2722,7 +2722,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/engine_contract.rs",
@@ -2868,6 +2868,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/table_widgets.rs",
@@ -4534,7 +4539,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/font_weight.rs",
@@ -4650,6 +4655,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/table_widgets.rs",
@@ -6977,7 +6987,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/engine_contract.rs",
@@ -7123,6 +7133,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/table_widgets.rs",
@@ -7569,6 +7584,11 @@
             "tests": 31
           },
           {
+            "file": "tests/dock_drag.rs",
+            "match": "import",
+            "tests": 29
+          },
+          {
             "file": "tests/icons.rs",
             "match": "import",
             "tests": 30
@@ -7597,6 +7617,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/tabs.rs",
@@ -8501,7 +8526,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/examples_narrow.rs",
@@ -8647,6 +8672,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/table_widgets.rs",
@@ -9406,6 +9436,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/tabs.rs",
@@ -10968,7 +11003,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/font_weight.rs",
@@ -11064,6 +11099,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/table_widgets.rs",
@@ -11991,7 +12031,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "name",
-            "tests": 26
+            "tests": 29
           }
         ],
         "unit": 0
@@ -12548,7 +12588,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/hit_audit_model.rs",
@@ -12855,6 +12895,11 @@
             "file": "tests/table_columns.rs",
             "match": "name",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "name",
+            "tests": 5
           },
           {
             "file": "tests/table_widgets.rs",
@@ -13709,6 +13754,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/table_widgets.rs",

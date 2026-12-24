@@ -1,0 +1,37 @@
+rect 0.00,0.00 240.00x140.00 fill=#FAFAFAFF r=0.00 border=none
+clip 0.00,0.00 240.00x140.00
+  rect -40.00,0.00 316.00x32.00 fill=#F0F0F0FF r=0.00 border=none
+clip 0.00,0.00 80.00x32.00
+  text -32.00,9.00 "Tên" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 0.00,0.00 240.00x140.00
+  rect 84.00,0.00 1.00x32.00 fill=#767676FF r=0.00 border=none
+clip 88.00,0.00 80.00x32.00
+  text 148.00,9.00 "Cỡ" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 0.00,0.00 240.00x140.00
+  rect 172.00,0.00 1.00x32.00 fill=#767676FF r=0.00 border=none
+clip 176.00,0.00 64.00x32.00
+  text 184.00,9.00 "Ghi chú" size=12.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 0.00,32.00 80.00x28.00
+  text -32.00,37.00 "kế-hoạch.md" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 132.00,32.00 28.00x28.00
+  text 132.00,37.00 "1200" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 184.00,32.00 56.00x28.00
+  text 184.00,37.00 "một ghi " size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 0.00,32.00 240.00x108.00
+  rect -40.00,60.00 316.00x28.00 fill=#BBD6FBFF r=0.00 border=none
+  rect -40.00,60.00 2.00x28.00 fill=#1A56DBFF r=0.00 border=none
+  rect -40.00,60.00 316.00x28.00 fill=#1C1C1C14 r=0.00 border=none
+clip 0.00,60.00 80.00x28.00
+  text -32.00,65.00 "ảnh.png" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 146.00,60.00 14.00x28.00
+  text 146.00,65.00 "35" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 184.00,60.00 56.00x28.00
+  text 184.00,65.00 "-" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 0.00,88.00 80.00x28.00
+  text -32.00,93.00 "a.txt" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 153.00,88.00 7.00x28.00
+  text 153.00,93.00 "7" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 184.00,88.00 56.00x28.00
+  text 184.00,93.00 "xong" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+clip 0.00,0.00 240.00x140.00
+  rect 31.00,134.00 182.00x6.00 fill=#767676FF r=3.00 border=none
