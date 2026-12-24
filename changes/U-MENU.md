@@ -25,6 +25,7 @@ và lựa chọn đã bỏ ở `changes/U-POPUP.md`; hợp đồng cho app ở `
 - Nhãn dài hơn cửa sổ bị cắt ở mép hàng, có thể giữa một chữ.
 - Chỗ đặt nội dung phụ thuộc rect của một node ở nhánh khác: layout một phần (nếu có sau này) phải ghi phụ thuộc này
   (ghi chú ở `invalidation.rs`).
+- Không có menu con, và mục không hiện phím tắt ở mép phải: ngoài phạm vi của #121, app tự ghép phím tắt vào nhãn nếu cần.
 - Chưa thử trên cửa sổ thật. Chưa công bố cho trình đọc màn hình (macon-ui chưa có trợ năng).
 
 ## Kiểm

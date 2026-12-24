@@ -125,6 +125,7 @@ The crate is `crates/macon-ui`. Everything below is in the code at the current c
   - `modal`: `Modal`, an overlay that traps focus (confirmation dialog, command palette);
   - `popup`: `Popup`, an overlay placed next to a widget or a point; it flips and stays inside the window, and a click outside or Escape asks the application to close it;
   - `menu`: `Menu`, a popup with a list of commands (disabled items, separators), driven by the arrow keys, Home, End, Enter and Space; it scrolls when it is taller than the window;
+  - context menus: `Element::on_context_menu` on any element, and on the rows of lists and tables, sends a message with the position of a right click, or of the ContextMenu key or Shift+F10; the application opens a `Menu` there;
   - `select`: `Select`, a button that shows the current value and opens a menu to change it; the application keeps the value;
   - `canvas`: `Canvas`, an area the application paints itself; the painter runs only when one of its inputs changes, not every frame;
   - `text_input`: `TextInput`, a single-line controlled text field with IME preedit, and copy, cut and paste (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Insert`, `Shift+Insert`, `Shift+Delete`);
@@ -149,7 +150,7 @@ Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples):
 - `focus_demo`: focus and shortcuts;
 - `form`: text fields, a checkbox and a dialog;
 - `checkbox`: a panel of settings with a three-state "all" box;
-- `menu`: a command menu and a select;
+- `menu`: a command menu, also opened with a right click, and a select;
 - `split`: resizable columns and rows, and a table with resizable columns;
 - `dock`: a workspace of tab groups that can be split, moved and closed;
 - `table`: a `Table` of 10,000 rows with resizable columns, a button that restores the default widths and a semibold status line;
@@ -165,7 +166,7 @@ Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples):
 - `SplitPane`: a splitter is 8 dp thick by default, less than the 24 dp of WCAG 2.5.8; `audit_targets` accepts that as an exception of this project, and an application that needs 2.5.8 raises `Theme::controls.splitter_size` to 24. Splitters show the column or row resize cursor of the engine (experimental), not yet checked in a real window.
 - `Dock`: the user moves tabs by dragging them or with Ctrl+Shift+Left/Right, Alt+Shift+arrow and Ctrl+Alt+Shift+arrow (to an outer edge of the dock) on a focused tab bar, and the application receives `DockAction::Move`. Some desktops keep Ctrl+Alt+Shift+arrow for themselves; the application can then offer its own command. A panel in a tab that is not selected is not in the tree, so it loses its scroll position and other widget state. Its splitters follow the limits of `SplitPane` above.
 - `Table` does not sort its rows (the application does) and scrolls sideways only inside `Element::scroll_row`. Tab reaches only the cell widgets of the active row. Its header splitters follow the limits of `SplitPane` above; for a way to resize without dragging (WCAG 2.5.7), the application provides a control such as a "default widths" button, as the example `table` does.
-- `Popup`, `Menu` and `Select`: the overlay must be the last child of the root `Stack`, not a child of the widget it belongs to, and it finds that widget by key, so the key should be unique in the tree. There are no submenus, tooltips, context menus on right click, shortcuts shown in items, or type-ahead. The arrow on a `Select` button is a character (`▾`), so it depends on the fonts of the machine.
+- `Popup`, `Menu` and `Select`: the overlay must be the last child of the root `Stack`, not a child of the widget it belongs to, and it finds that widget by key, so the key should be unique in the tree. There are no submenus, tooltips, shortcuts shown in items, or type-ahead. A right click outside an open menu does nothing: it neither closes the menu nor opens another one. The arrow on a `Select` button is a character (`▾`), so it depends on the fonts of the machine.
 - `Image` draws textures that the application creates and destroys; it does not load files, cache, animate or round corners. An image shown at less than half its size is aliased, because the engine has no mipmaps.
 - `Element::font_weight` and `font_style` act on the elements that read `text_role`: labels, buttons, checkbox labels and text fields. Containers do not pass them to their children, and the text of `ListView`, `VirtualList`, `TabBar`, plain `Table` cells and `Table` column titles is always drawn in the theme's style; for a bold table cell, put a label in it with `TableRow::widget`. A font family without a bold face draws bold text as regular, with no error. `dump_display_list` does not print the weight or the style.
 - The scenes of `gallery_render` are still pictures of one state each, in one size; they do not cover `VirtualList` on its own or `Canvas`. Its bundled fonts have no glyph for the ascending sort mark, so its table is sorted in descending order.

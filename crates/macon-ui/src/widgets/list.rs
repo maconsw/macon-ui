@@ -254,7 +254,12 @@ pub(crate) fn entry<Msg>(mut entry: ListEntry<Msg>) -> Element<Msg> {
                 .with_key(column.to_string())
         }));
     }
-    let mut element = Element::new(ElementKind::ListEntry(entry));
+    let menu = match &mut entry {
+        ListEntry::Item { item, .. } => item.on_context_menu.take(),
+        ListEntry::Cells(row) => row.on_context_menu.take(),
+        ListEntry::Header(_) | ListEntry::Menu(_) | ListEntry::Separator(_) => None,
+    };
+    let mut element = Element::new(ElementKind::ListEntry(entry)).with_context_menu(menu);
     *element.children_mut() = cells;
     element.with_key(key).width(Length::Fill(1.0))
 }

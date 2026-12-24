@@ -20,6 +20,8 @@
 //!    2. Hợp phím thoát focus (mặc định `Ctrl+Shift+F6`, đổi bằng `UiApp::with_focus_escape`): chuyển
 //!       focus sang widget focus được kế tiếp nằm ngoài cây con của widget hiện tại (không còn thì bỏ
 //!       focus). Đây là lối thoát theo WCAG 2.1.2 khi một widget giữ Tab. Dừng (đích: điều hướng).
+//!       Ngay sau đó, phím ContextMenu và Shift+F10 mở menu ngữ cảnh nếu widget đang focus hay tổ tiên của nó có đăng ký
+//!       (mục "Menu ngữ cảnh"; đích: widget đang focus, nên lần lặp và lần nhả bị nuốt); không thì phím đi tiếp như mọi phím.
 //!    3. Widget đang focus nhận phím nếu [`KeyCapture`](crate::components::KeyCapture) của nó giữ phím
 //!       đó, hoặc phím đó **không** là phím điều hướng (Tab, Escape, mũi tên, Enter, PageUp/Down,
 //!       Home/End). Widget có xử lý riêng thì dùng (nút: Space kích hoạt); phím nó không xử lý thì widget
@@ -103,7 +105,7 @@
 //!   khi có lần nhấn mới mà capture còn (xem [`crate::capture`]).
 //! - Nút phụ (giữa, phải...): thanh tab là đích `pointer_target` nhận nút giữa trước (mục "Thanh tab"); thanh không
 //!   nhận thì tới canvas có bộ nhận đang giữ capture hoặc là đích `pointer_target` (mục "Canvas"); không có canvas như
-//!   thế thì chuyển tiếp cho app. Cuộn: xem mục "Cuộn", "Thanh tab" và "Canvas" dưới đây. `ModifiersChanged` luôn
+//!   thế thì nút phải tới menu ngữ cảnh (mục "Menu ngữ cảnh"), rồi mới chuyển tiếp cho app. Cuộn: xem mục "Cuộn", "Thanh tab" và "Canvas" dưới đây. `ModifiersChanged` luôn
 //!   chuyển tiếp cho app (UI chỉ ghi lại phím bổ trợ cho sự kiện con trỏ của canvas).
 //!
 //! # Cuộn (U7)
@@ -304,6 +306,13 @@
 //! và IME bị nuốt như ở nút. `split_pane` tự nó xử lý như
 //! vùng chứa thường.
 //!
+//! # Menu ngữ cảnh (`Element::on_context_menu`)
+//!
+//! Nút phải và phím ContextMenu, Shift+F10 đi qua [`context_menu`]: leo từ nút trên cùng tại con trỏ (trên dải thanh cuộn: từ
+//! `ScrollView` của nó) hay từ widget đang focus (danh sách: từ hàng hoạt động) lên các tổ tiên trong phạm vi modal; nút **trong
+//! cùng** có đăng ký và không vô hiệu phát thông điệp. Đăng ký không làm nút thành đích con trỏ hay focus được. Canvas có bộ
+//! nhận được xét trước, theo mục "Canvas", nên hành vi của nó không đổi.
+//!
 //! # Widget có vùng rỗng
 //!
 //! Widget có **vùng thấy được rỗng** là widget mà `rect` giao `clip` giao **viewport** (rect của gốc, tức cửa sổ)
@@ -334,6 +343,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::callback::Callback;
 use crate::components::kinds::dock::DockParts;
 use crate::components::kinds::split::{SplitAxis, SplitSpec};
 use crate::components::kinds::virtual_list::VirtualList;
@@ -368,6 +378,7 @@ use crate::widgets::text_input::{
 };
 use crate::widgets::virtual_list::VirtualRows;
 
+mod context_menu;
 pub(crate) mod dock;
 pub(crate) mod split;
 
@@ -525,6 +536,8 @@ pub(crate) struct InputNode<Msg> {
     split: Option<Arc<SplitFrame>>,
     /// Phép chia đã áp của một vạch trong `dock` (từ layout của cùng khung); `None` với widget khác.
     dock: Option<DockFrame>,
+    /// Đăng ký menu ngữ cảnh ([`context_menu`]).
+    on_context_menu: Option<Callback<Point, Msg>>,
 }
 
 /// **Định nghĩa duy nhất của vùng hit-test** của một widget (review overlay-r6, overlay-r8): `rect` giao `clip` của chỉ
@@ -777,6 +790,7 @@ impl<Msg: Clone> InputIndex<Msg> {
                 scroll,
                 split: divided,
                 dock,
+                on_context_menu: element.context_menu().cloned(),
             });
         }
         let len = nodes.len();
@@ -1080,6 +1094,8 @@ pub(crate) struct InputState {
     /// Lần nhấn/lặp phím vừa xử lý đã được một `ScrollView` dùng (chỉ đổi độ lệch cuộn, một việc layout/paint). `UiApp`
     /// đọc và xoá nó sau `key_pressed` để quyết định có dựng lại `view` không.
     pub scrolled_by_key: bool,
+    /// Lần nhấn nút phụ đang giữ đã mở menu ngữ cảnh: lần nhả của nó bị nuốt ([`context_menu::pointer`]).
+    context_press: bool,
     /// Lần nhấn nút chính và nút giữa đang giữ trên thanh tab (máy trạng thái ở [`TabPresses`]).
     presses: TabPresses,
     /// Lần kéo vạch của `split_pane` và các cỡ tạm chờ dựng lại ([`split`]).
@@ -1198,6 +1214,7 @@ impl Default for InputState {
             scroll_drag: None,
             text_drag: None,
             scrolled_by_key: false,
+            context_press: false,
             presses: TabPresses::default(),
             split: split::SplitState::default(),
             tab_drag: None,
@@ -1686,7 +1703,8 @@ pub(crate) fn pointer_left<Msg: Clone>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
 }
 
 /// `PointerButton` (`event`): nút chính được xử lý ở đây, nút giữa trên thanh tab ở [`middle_button`]; nút phụ mà
-/// thanh tab không nhận tới canvas có bộ nhận (chủ capture hoặc dưới con trỏ), không có thì chuyển tiếp cho app. Lần
+/// thanh tab không nhận tới canvas có bộ nhận (chủ capture hoặc dưới con trỏ), rồi (nút phải) tới menu ngữ cảnh
+/// ([`context_menu::pointer`]), không có thì chuyển tiếp cho app. Lần
 /// nhấn nút phụ không phải nút giữa là "nhấn nút khác": huỷ lần nhấn đang giữ trên thanh tab.
 pub(crate) fn pointer_button<Msg: Clone>(
     env: &mut Env<'_, Msg>,
@@ -1708,6 +1726,11 @@ pub(crate) fn pointer_button<Msg: Clone>(
         if state == ButtonState::Pressed {
             env.input.presses.cancel_all();
             settle_tab_drag(env);
+        }
+        if button == PointerButton::Secondary
+            && let Some(routed) = context_menu::pointer(env, state, position)
+        {
+            return routed;
         }
         return secondary_to_canvas(env, event, position);
     }
@@ -3060,6 +3083,16 @@ fn route_key_press<Msg: Clone>(
         return (KeyDest::Navigation, Routed::consumed());
     }
     let focused = focused_node(index, env.runtime);
+    // Phím mở menu ngữ cảnh, khi có phần tử đăng ký.
+    if let Some(node) = focused
+        && context_menu::is_key(key, modifiers)
+        && let Some(message) = context_menu::key(env, node)
+    {
+        return (
+            KeyDest::Widget(node.id.clone()),
+            Routed::messages(vec![message]),
+        );
+    }
     // 1.3: widget đang focus nhận phím nó giữ, và mọi phím không phải phím điều hướng.
     if let Some(node) = focused
         && (node.capture.holds(key) || !KeyCapture::is_navigation(key))
@@ -4005,6 +4038,7 @@ mod tests {
             scroll: None,
             split: None,
             dock: None,
+            on_context_menu: None,
         }
     }
 

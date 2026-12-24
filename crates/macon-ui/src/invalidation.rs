@@ -76,6 +76,7 @@
 //! | `TextArea.on_change` (closure khác), `on_submit`, `max_bytes` (chỉ chặn thao tác của người dùng, không cắt `value`) | không bit nào (chỉ dispatch đọc) |
 //! | `WidgetState.text_scroll_y`, `WidgetState.area_caret` | `PAINT` (cuộn dọc, cột mong muốn, phía chỗ ngắt mềm, lần đưa con trỏ vào tầm nhìn của `TextArea`; layout không đọc) |
 //! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
+//! | `Element::on_context_menu` (và của `ListItem`, `TableRow`) | không bit nào (chỉ dispatch đọc) |
 //! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |
 //! | `ListEntry`: `Cells.cells`, `Cells.selected` (U-TABLE); đổi giữa `Cells` và loại hàng khác | `PAINT` |
 //! | `ListEntry`: cột của các widget trong ô (`Cells.slots`) | `PAINT` (hàng cao cố định; con của hàng khoá theo cột nên con mới tự mang bit của nút mới) |
@@ -1024,6 +1025,7 @@ fn classify_list_entry<Msg>(old: &ListEntry<Msg>, new: &ListEntry<Msg>) -> Inval
                 selected: old_selected,
                 on_select: _,
                 on_activate: _,
+                on_context_menu: _,
             } = old;
             let ListItem {
                 key: _,
@@ -1034,6 +1036,7 @@ fn classify_list_entry<Msg>(old: &ListEntry<Msg>, new: &ListEntry<Msg>) -> Inval
                 selected: new_selected,
                 on_select: _,
                 on_activate: _,
+                on_context_menu: _,
             } = new;
             if old_primary != new_primary
                 || old_secondary != new_secondary
@@ -1054,6 +1057,7 @@ fn classify_list_entry<Msg>(old: &ListEntry<Msg>, new: &ListEntry<Msg>) -> Inval
                 selected: old_selected,
                 on_select: _,
                 on_activate: _,
+                on_context_menu: _,
                 slots: old_slots,
                 widgets: _,
             } = old;
@@ -1063,6 +1067,7 @@ fn classify_list_entry<Msg>(old: &ListEntry<Msg>, new: &ListEntry<Msg>) -> Inval
                 selected: new_selected,
                 on_select: _,
                 on_activate: _,
+                on_context_menu: _,
                 slots: new_slots,
                 widgets: _,
             } = new;
@@ -1892,6 +1897,7 @@ mod tests {
                         selected: _,
                         on_select: _,
                         on_activate: _,
+                        on_context_menu: _,
                     } = item;
                     &[
                         "list.item.primary",
@@ -1901,6 +1907,7 @@ mod tests {
                         "list.item.selected",
                         "list.item.on_select",
                         "list.item.on_activate",
+                        "list.item.on_context_menu",
                         "list.item.grouped",
                     ]
                 }
@@ -1927,6 +1934,7 @@ mod tests {
                         selected: _,
                         on_select: _,
                         on_activate: _,
+                        on_context_menu: _,
                         slots: _,
                         widgets: _,
                     } = row;
@@ -1937,6 +1945,7 @@ mod tests {
                         "list.cells.selected",
                         "list.cells.on_select",
                         "list.cells.on_activate",
+                        "list.cells.on_context_menu",
                     ]
                 }
             },
@@ -3086,6 +3095,12 @@ mod tests {
                 NONE,
             ),
             row(
+                "list.item.on_context_menu",
+                item(|i| i),
+                item(|i| i.on_context_menu(|_| Msg::B)),
+                NONE,
+            ),
+            row(
                 "list.item.grouped",
                 list_entry_el(item_entry("a")),
                 list_entry_el(ListEntry::Item {
@@ -3116,6 +3131,12 @@ mod tests {
                 "list.cells.on_activate",
                 list_entry_el(cells_entry(|r| r)),
                 list_entry_el(cells_entry(|r| r.on_activate(Msg::B))),
+                NONE,
+            ),
+            row(
+                "list.cells.on_context_menu",
+                list_entry_el(cells_entry(|r| r)),
+                list_entry_el(cells_entry(|r| r.on_context_menu(|_| Msg::B))),
                 NONE,
             ),
             row(

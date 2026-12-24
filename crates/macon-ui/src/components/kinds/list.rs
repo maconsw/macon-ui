@@ -1,9 +1,11 @@
 //! [`ListEntry`], [`ListItem`], [`ListHeader`]: hàng của danh sách, dữ liệu của `ElementKind::ListEntry`, cùng tên loại của
 //! node `list` và của hàng. Đường dẫn công khai là `macon_ui::widgets::list::..`; nhóm (`ListSection`, `ListView`) ở đó.
 
+use crate::callback::Callback;
 use crate::components::kinds::menu::MenuItem;
 use crate::components::kinds::table::TableRow;
 use crate::components::kinds::tabs::StatusBadge;
+use crate::engine::geometry::Point;
 use crate::id::Key;
 
 /// Tên loại của node `list` (`ElementKind::tag`).
@@ -34,6 +36,8 @@ pub struct ListItem<Msg> {
     pub on_select: Msg,
     /// Phát khi người dùng kích hoạt mục (nhấp đúp, Enter). Không có thì dùng `on_select`.
     pub on_activate: Option<Msg>,
+    /// Thông điệp khi xin menu ngữ cảnh trên hàng; rỗng khi hàng đã vào cây (`widgets::list::entry` chuyển nó sang phần tử).
+    pub on_context_menu: Option<Callback<Point, Msg>>,
 }
 
 impl<Msg> ListItem<Msg> {
@@ -48,6 +52,7 @@ impl<Msg> ListItem<Msg> {
             selected: false,
             on_select,
             on_activate: None,
+            on_context_menu: None,
         }
     }
 
@@ -83,6 +88,15 @@ impl<Msg> ListItem<Msg> {
     #[must_use]
     pub fn on_activate(mut self, msg: Msg) -> Self {
         self.on_activate = Some(msg);
+        self
+    }
+
+    /// Experimental: Đặt thông điệp khi xin menu ngữ cảnh trên hàng (nút phụ, phím ContextMenu, Shift+F10); quy tắc ở
+    /// [`Element::on_context_menu`](crate::components::Element::on_context_menu). Hàng không được chọn theo: app tự chọn nếu
+    /// muốn.
+    #[must_use]
+    pub fn on_context_menu(mut self, f: impl Fn(Point) -> Msg + Send + Sync + 'static) -> Self {
+        self.on_context_menu = Some(Callback::new(f));
         self
     }
 }
