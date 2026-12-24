@@ -51,7 +51,8 @@ use crate::widgets::tabs::{TabFrame, TabFrames};
 use crate::widgets::text_area::{self, AreaFrames};
 use crate::widgets::text_input::{self, TextFrames};
 use crate::widgets::{
-    button, canvas, checkbox, dock, image, label, list, modal, panel, scroll, split, switch, tabs,
+    button, canvas, checkbox, dock, image, label, list, modal, panel, progress, scroll, split,
+    switch, tabs,
 };
 
 pub use crate::painter::PaintError;
@@ -370,6 +371,10 @@ fn paint_into<'p, Msg>(
                     switch::paint(&mut painter, &ctx, spec);
                     None
                 }
+                ElementKind::ProgressBar(spec) => {
+                    progress::paint(&mut painter, &ctx, *spec);
+                    None
+                }
                 ElementKind::Checkbox(spec) => {
                     checkbox::paint(&mut painter, &ctx, spec);
                     None
@@ -492,6 +497,7 @@ fn focus_ring<Msg>(
         | ElementKind::Splitter(_)
         | ElementKind::Table
         | ElementKind::TabBar(_)
+        | ElementKind::ProgressBar(_)
         | ElementKind::Image(_) => 0.0,
     };
     let radius = corner_radius(ctx.style, default_radius) + width;

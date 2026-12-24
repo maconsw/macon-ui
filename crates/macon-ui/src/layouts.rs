@@ -12,6 +12,7 @@ use self::dock::{DockFrame, Docked};
 use self::split::{Split, SplitFrame};
 use crate::components::kinds::checkbox::box_slot;
 use crate::components::kinds::list::ListEntry;
+use crate::components::kinds::progress;
 use crate::components::kinds::split::SplitAxis;
 use crate::components::kinds::switch::track_slot;
 use crate::components::kinds::virtual_list::RowGrid;
@@ -650,6 +651,12 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             lead: track_slot(theme),
             ..base
         },
+        // Lá không chữ: `lead` là bề rộng tự nhiên.
+        ElementKind::ProgressBar(_) => KindLayout {
+            min_height: progress::HEIGHT,
+            lead: progress::NATURAL_WIDTH,
+            ..base
+        },
         ElementKind::Image(image) => KindLayout {
             image: Some(image.source.natural_size()),
             ..base
@@ -1055,6 +1062,7 @@ fn scroll_info(
 /// - `Checkbox`: ô vuông `controls.icon_size` và khoảng `spacing.sm` trước nhãn một dòng, cao ít nhất `controls.control_height`
 ///   (sàn như nút), đệm ngang mặc định `spacing.xs` (chỗ cho vòng focus). Nhãn không xuống dòng.
 /// - `Switch`: như `Checkbox`, chỗ trước nhãn là rãnh rộng `2 × controls.icon_size` và khoảng `spacing.sm`.
+/// - `ProgressBar`: rộng 160 dp và cao 8 dp khi app không đặt cỡ.
 /// - `Table`: xếp con như `Column`. Các hàng của danh sách ảo trong nó nhận mép cột từ các ô của tiêu đề.
 /// - `SplitPane`: ô và vạch xen kẽ dọc trục của nó; vạch dày `controls.splitter_size`, các ô chia phần còn lại theo cỡ khai
 ///   trong `Pane` (hợp đồng ở [`widgets::split`](crate::widgets::split)). Trên trục kia mọi con đầy vùng nội dung. Mỗi ô cắt

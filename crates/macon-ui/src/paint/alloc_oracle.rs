@@ -26,6 +26,7 @@ use crate::widgets::canvas::Canvas;
 use crate::widgets::checkbox::{CheckState, Checkbox};
 use crate::widgets::list::{ListItem, ListView};
 use crate::widgets::modal::Modal;
+use crate::widgets::progress::ProgressBar;
 use crate::widgets::split::{Pane, SplitPane};
 use crate::widgets::switch::Switch;
 use crate::widgets::tabs::{Tab, TabBar};
@@ -162,6 +163,10 @@ fn legacy_paint_into<Msg>(
                 }
                 ElementKind::Switch(spec) => {
                     switch::paint(painter, &ctx, spec);
+                    None
+                }
+                ElementKind::ProgressBar(spec) => {
+                    progress::paint(painter, &ctx, *spec);
                     None
                 }
                 ElementKind::Checkbox(spec) => {
@@ -515,7 +520,7 @@ impl Gen {
                 .map(|i| ListItem::new(format!("{p}{i}"), text, M::Tap))
                 .collect()
         };
-        match self.rng.below(12) {
+        match self.rng.below(13) {
             0 | 1 => Element::label(text),
             2 => Element::button(text, M::Tap).tone(TONES[self.rng.below(TONES.len())]),
             3 => Element::text_input(TextInput::new(text, |_| M::Tap)),
@@ -549,6 +554,7 @@ impl Gen {
                 Element::checkbox(Checkbox::new(text, state, M::Tap))
             }
             10 => Element::switch(Switch::new(text, self.rng.chance(50), M::Tap)),
+            11 => Element::progress_bar(ProgressBar::new(self.rng.below(5) as f32 / 4.0)),
             _ => Element::tab_bar(
                 TabBar::new(
                     (0..3)

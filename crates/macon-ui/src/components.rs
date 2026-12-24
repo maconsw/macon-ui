@@ -14,6 +14,7 @@ use crate::components::kinds::dock::DockParts;
 use crate::components::kinds::image::Image;
 use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::modal::Placement;
+use crate::components::kinds::progress::ProgressBar;
 use crate::components::kinds::split::{SplitAxis, SplitSpec};
 use crate::components::kinds::switch::Switch;
 use crate::components::kinds::tabs::TabBar;
@@ -182,6 +183,9 @@ pub enum ElementKind<Msg> {
     Checkbox(Checkbox<Msg>),
     /// Experimental: Công tắc bật/tắt có nhãn (U-FORMS, xem [`crate::widgets::switch`]); dựng bằng [`Element::switch`].
     Switch(Switch<Msg>),
+    /// Experimental: Thanh tiến độ xác định (U-FORMS, xem [`crate::widgets::progress`]): phần tử lá, không nhận input; dựng bằng
+    /// [`Element::progress_bar`].
+    ProgressBar(ProgressBar),
     /// Experimental: Khung bảng ghép được (U-DOCK, xem [`crate::widgets::dock`]): con là thanh tab, nội dung và vạch của mọi ô,
     /// xếp phẳng theo thứ tự cây; dựng bằng [`Element::dock`].
     Dock(DockParts<Msg>),
@@ -213,6 +217,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Table => crate::components::kinds::table::TABLE_TAG,
             Self::Checkbox(_) => "checkbox",
             Self::Switch(_) => "switch",
+            Self::ProgressBar(_) => "progress_bar",
             Self::Dock(_) => crate::components::kinds::dock::DOCK_TAG,
         }
     }
@@ -663,6 +668,7 @@ impl<Msg> Element<Msg> {
                 | ElementKind::Stack
                 | ElementKind::ScrollView
                 | ElementKind::ScrollRow
+                | ElementKind::ProgressBar(_)
                 | ElementKind::ListEntry(_)
                 | ElementKind::SplitPane(_)
                 | ElementKind::Image(_)

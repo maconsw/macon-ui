@@ -62,6 +62,7 @@ use macon_ui::themes::{ColorRole, Theme};
 use macon_ui::widgets::checkbox::{CheckState, Checkbox};
 use macon_ui::widgets::list::{ListItem, ListSection, ListView};
 use macon_ui::widgets::modal::Modal;
+use macon_ui::widgets::progress::ProgressBar;
 use macon_ui::widgets::split::{Pane, SplitPane};
 use macon_ui::widgets::switch::Switch;
 use macon_ui::widgets::tabs::{StatusBadge, Tab, TabBar};
@@ -149,6 +150,12 @@ const SCENES: &[Scene] = &[
         state: "states",
         build: switches,
         stage: |s| s.focus("On"),
+    },
+    Scene {
+        widget: "progress",
+        state: "values",
+        build: progress_bars,
+        stage: |_| Ok(()),
     },
     Scene {
         widget: "label",
@@ -296,6 +303,21 @@ fn switches() -> El {
             row("Disabled", true).disabled(true),
         ])
         .gap(4.0),
+    )
+}
+
+/// Empty, just started, half, full, then a disabled bar.
+fn progress_bars() -> El {
+    let bar = |value| Element::progress_bar(ProgressBar::new(value));
+    frame(
+        Element::column(vec![
+            bar(0.0),
+            bar(0.01),
+            bar(0.5),
+            bar(1.0),
+            bar(0.5).disabled(true),
+        ])
+        .gap(8.0),
     )
 }
 

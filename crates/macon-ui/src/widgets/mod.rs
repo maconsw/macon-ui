@@ -67,6 +67,8 @@
 //!
 //! [`switch`] (U-FORMS) là công tắc bật/tắt ([`Switch`](switch::Switch)), cùng hợp đồng và cùng màu với `checkbox`.
 //!
+//! [`progress`] (U-FORMS) là thanh tiến độ xác định ([`ProgressBar`](progress::ProgressBar)); chỉ vẽ, không nhận input.
+//!
 //! [`dock`] (U-DOCK) là khung bảng ghép được: node `dock` có con là thanh tab, nội dung và vạch của **mọi** ô, xếp phẳng, nên
 //! chia hay chuyển một nhóm không đổi id của bảng nào. Vạch là cùng loại node với `split`.
 
@@ -79,6 +81,7 @@ pub mod label;
 pub mod list;
 pub mod modal;
 pub mod panel;
+pub mod progress;
 pub mod scroll;
 pub mod split;
 pub mod switch;

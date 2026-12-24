@@ -97,6 +97,7 @@
 //! | `Switch.label` | `LAYOUT \| PAINT` |
 //! | `Switch.on` | `PAINT` |
 //! | `Switch.on_toggle`: giá trị `Msg` khác | không bit nào (chỉ dispatch đọc) |
+//! | `ProgressBar.value` (đã kẹp, không bao giờ `NaN`) | `PAINT` |
 //! | `Image.source`: cỡ pixel, `region`, `density` | `LAYOUT \| PAINT` |
 //! | `Image`: tay cầm texture, `fit`, `sampling`, `opacity` | `PAINT` |
 //! | Nội dung texture đổi mà tay cầm giữ nguyên | không bit nào (app tự xin khung sau `update_texture`) |
@@ -233,6 +234,7 @@ use crate::components::kinds::dock::{DockCell, DockParts};
 use crate::components::kinds::image::{Image, ImageFit, ImageSource};
 use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
 use crate::components::kinds::modal::Placement;
+use crate::components::kinds::progress::ProgressBar;
 use crate::components::kinds::split::{PaneFact, SplitAxis, SplitSpec};
 use crate::components::kinds::switch::Switch;
 use crate::components::kinds::table::TableRow;
@@ -772,6 +774,27 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 image: None,
             }
         }
+        ElementKind::ProgressBar(progress) => {
+            let ProgressBar { value } = progress;
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                control: Some(ControlFact::Progress(*value)),
+                area: None,
+                image: None,
+            }
+        }
         ElementKind::Dock(parts) => {
             // Destructure đủ: thêm trường vào `DockParts` thì phải quyết nó vào ô nào. `on_action` chỉ dispatch đọc.
             let DockParts {
@@ -890,6 +913,7 @@ struct ImageFacts {
 enum ControlFact {
     Check(CheckState),
     Switch(bool),
+    Progress(f32),
 }
 
 /// Dữ kiện phân loại của một `TextArea` ([`KindFacts::area`]).
@@ -1625,6 +1649,7 @@ mod tests {
             Element::new(ElementKind::Table),
             checkbox("a", CheckState::Unchecked, Msg::A),
             switch("a", false, Msg::A),
+            progress(0.5),
             dock(0.5, 120.0),
         ]
     }
@@ -1888,6 +1913,10 @@ mod tests {
                     "kind.switch.on",
                     "kind.switch.on_toggle",
                 ]
+            }
+            ElementKind::ProgressBar(progress) => {
+                let ProgressBar { value: _ } = progress;
+                &["kind.progress_bar.value"]
             }
             ElementKind::Splitter(_) => &["kind.splitter.axis"],
             ElementKind::Checkbox(checkbox) => {
@@ -3197,6 +3226,22 @@ mod tests {
         ]
     }
 
+    fn progress(value: f32) -> El {
+        Element::progress_bar(ProgressBar::new(value))
+    }
+
+    fn progress_rows() -> Vec<Row> {
+        let field = "kind.progress_bar.value";
+        vec![
+            row(field, progress(0.5), progress(0.25), PAINT),
+            row(field, progress(0.5), progress(0.5), NONE),
+            // `NaN` đã thành 0 lúc dựng, nên không làm mỗi khung đều "khác".
+            row(field, progress(f32::NAN), progress(f32::NAN), NONE),
+            row(field, progress(f32::NAN), progress(0.0), NONE),
+            row(field, progress(1.0), progress(7.0), NONE),
+        ]
+    }
+
     // Tay cầm texture không dựng được ngoài engine: đổi tay cầm ở `offscreen_changing_the_texture_handle_is_paint`.
     fn image_rows() -> Vec<Row> {
         let sized = |w, h| image_of(ImageSource::placeholder(w, h), |i| i);
@@ -3275,6 +3320,7 @@ mod tests {
         rows.extend(split_rows());
         rows.extend(checkbox_rows());
         rows.extend(switch_rows());
+        rows.extend(progress_rows());
         rows.extend(image_rows());
         rows.extend(dock_rows());
         rows.extend(style_rows());
@@ -3394,7 +3440,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 23, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 24, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };

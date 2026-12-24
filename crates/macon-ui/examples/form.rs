@@ -25,6 +25,7 @@ use macon_ui::layouts::{Insets, Length};
 use macon_ui::runtime::Ui;
 use macon_ui::widgets::checkbox::Checkbox;
 use macon_ui::widgets::modal::Modal;
+use macon_ui::widgets::progress::ProgressBar;
 use macon_ui::widgets::switch::Switch;
 use macon_ui::widgets::text_input::TextInput;
 
@@ -50,6 +51,9 @@ enum Msg {
     /// Hộp thoại bị đóng (Esc ngoài ô, bấm nền mờ).
     Dismiss,
 }
+
+/// Số chữ tối đa của ô "Ghi chú".
+const NOTE_MAX: usize = 40;
 
 /// Trạng thái của biểu mẫu: app giữ mọi chuỗi (ô nhập có điều khiển).
 #[derive(Default)]
@@ -95,7 +99,7 @@ impl Ui for Form {
             Element::text_input(
                 TextInput::new(self.note.clone(), Msg::Note)
                     .placeholder("…")
-                    .max_len(40),
+                    .max_len(NOTE_MAX),
             )
             .with_key("note"),
             Element::checkbox(Checkbox::new(
@@ -110,6 +114,11 @@ impl Ui for Form {
                 Msg::ToggleNotify,
             ))
             .with_key("notify"),
+            Element::label("Ghi chú đã dùng"),
+            Element::progress_bar(ProgressBar::new(
+                self.note.chars().count() as f32 / NOTE_MAX as f32,
+            ))
+            .width(Length::Fill(1.0)),
             Element::button("Mở hộp thoại", Msg::Open).with_key("open"),
         ])
         .padding(Insets::all(16.0))

@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 82 tệp nguồn, 17 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 65 tệp test tích hợp (1327 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 84 tệp nguồn, 18 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 66 tệp test tích hợp (1335 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -83,6 +83,7 @@ Sinh cùng lúc và từ cùng mô hình dữ liệu với tệp này; khoá s�
 - [`widgets::list`](#widgetslist): widget, `pub mod`
 - [`widgets::modal`](#widgetsmodal): widget, `pub mod`
 - [`widgets::panel`](#widgetspanel): widget, `pub mod`
+- [`widgets::progress`](#widgetsprogress): widget, `pub mod`
 - [`widgets::scroll`](#widgetsscroll): widget, `pub mod`
 - [`widgets::split`](#widgetssplit): widget, `pub mod`
 - [`widgets::switch`](#widgetsswitch): widget, `pub mod`
@@ -112,7 +113,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:56`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:497`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:327`), `CachedMeasureCaret` (`src/widgets/text_input.rs:504`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
 - `ClickTimers` (`widget_state`, `src/widget_state/canvas.rs:166`, `pub(crate)`)
   - `fn`: `cancel` L168, `arm` L170
-  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1818`), `RetiredTimers` (`src/widget_state/canvas.rs:176`), `NoTimers` (`src/widget_state/canvas.rs:189`)
+  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1819`), `RetiredTimers` (`src/widget_state/canvas.rs:176`), `NoTimers` (`src/widget_state/canvas.rs:189`)
 - `RowHost` (`widgets`, `src/widgets/list.rs:591`, `pub(crate)`)
   - `fn`: `caret_stops` L593, `text_width` L595
   - Cài đặt: `HostRows` (`src/app.rs:583`)
@@ -124,7 +125,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Vec` (`src/widgets/list.rs:357`), `VirtualRows` (`src/widgets/virtual_list.rs:396`)
 - `TextMeasure` (`host`, `src/host.rs:23`, `pub`)
   - `fn`: `measure` L25
-  - Cài đặt: `HostMeasure` (`src/app.rs:549`), `Context` (`src/host.rs:239`), `UiHost + '_` (`src/host.rs:247`), `TextSystem` (`src/host.rs:253`), `FixedAdvanceMeasure` (`src/layouts.rs:106`), `FakeHost` (`src/testing/host.rs:347`)
+  - Cài đặt: `HostMeasure` (`src/app.rs:549`), `Context` (`src/host.rs:239`), `UiHost + '_` (`src/host.rs:247`), `TextSystem` (`src/host.rs:253`), `FixedAdvanceMeasure` (`src/layouts.rs:107`), `FakeHost` (`src/testing/host.rs:347`)
 - `Ui` (`runtime`, `src/runtime.rs:320`, `pub`)
   - `fn`: `update` L325, `view` L328, `theme` L331, `on_message` L336, `on_key` L352, `on_platform_event` L371
   - Cài đặt: `App` (`src/app/clipboard_model.rs:106`) (test-only), `App` (`src/app/timer_model.rs:119`) (test-only), `App` (`src/invalidation_model.rs:421`) (test-only), `Flaky` (`src/invalidation_model.rs:1868`) (test-only), `WindowCanvas` (`src/invalidation_model.rs:2344`) (test-only), `Field` (`src/invalidation_model.rs:2422`) (test-only), `FieldCanvas` (`src/invalidation_model.rs:2532`) (test-only), `Note` (`src/invalidation_model.rs:2662`) (test-only), `VirtualApp` (`src/invalidation_model.rs:3416`) (test-only), `TableApp` (`src/invalidation_model.rs:3695`) (test-only), `WrapSplit` (`src/invalidation_model.rs:3831`) (test-only), `SpecApp` (`src/retained_model.rs:671`) (test-only), `App` (`src/split_model.rs:78`) (test-only), `TestApp` (`src/widgets/tabs/model_tests.rs:240`) (test-only), `Doc` (`src/widgets/text_area/tests.rs:415`) (test-only)
@@ -255,6 +256,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/components/kinds/image.rs` [2 test]: Kiểu mô tả của phần tử ảnh (`Image`) và cỡ tự nhiên của nó (U-IMAGE). Phép đặt ảnh và hàm vẽ ở [`crate::widgets::image`].
   - `src/components/kinds/list.rs`: [`ListEntry`], [`ListItem`], [`ListHeader`]: hàng của danh sách, dữ liệu của `ElementKind::ListEntry`, cùng tên loại của node `list` và của hàng. Đường dẫn công khai là `macon_ui::widgets::list::..`; nhóm (`ListSection`, `ListView`) ở đó.
   - `src/components/kinds/modal.rs`: [`Placement`]: vị trí nội dung của `Modal`, dữ liệu của `ElementKind::Modal`. Đường dẫn công khai là `macon_ui::widgets::modal::Placement`.
+  - `src/components/kinds/progress.rs`: [`ProgressBar`]: mô tả của thanh tiến độ, dữ liệu của `ElementKind::ProgressBar`. Đường dẫn công khai là `macon_ui::widgets::progress::..`; phần vẽ và hợp đồng với app ở đó.
   - `src/components/kinds/split.rs`: [`SplitPane`], [`Pane`], [`SplitSpec`], [`SplitAxis`]: mô tả của `ElementKind::SplitPane` và `ElementKind::Splitter`. Đường dẫn công khai là `macon_ui::widgets::split::..`, nơi có hợp đồng về cỡ, kéo và phím.
   - `src/components/kinds/switch.rs`: [`Switch`]: mô tả của công tắc, dữ liệu của `ElementKind::Switch`. Đường dẫn công khai là `macon_ui::widgets::switch::..`; phần vẽ và hợp đồng với app ở đó.
   - `src/components/kinds/table.rs`: [`Table`], [`TableColumn`], [`TableRow`], [`TableCell`]: mô tả của bảng (U-TABLE). Cây của bảng dựng ở `crate::widgets::table`, hàng vẽ ở `crate::widgets::list`.
@@ -263,13 +265,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/components/kinds/text_input.rs`: [`TextInput`]: mô tả của ô nhập một dòng, dữ liệu của `ElementKind::TextInput`. Đường dẫn công khai là `macon_ui::widgets::text_input::TextInput`.
   - `src/components/kinds/virtual_list.rs` [5 test]: [`VirtualList`], [`VirtualRow`], [`RowHeight`]: mô tả của danh sách ảo (dữ liệu của `ElementKind::VirtualList`), và phép hình học theo chỉ số hàng ([`RowGrid`]). Đường dẫn công khai của ba kiểu đầu là `macon_ui::widgets::virtual_list::..`.
 - API (mục `pub` cấp tệp gốc `src/components.rs`):
-  - struct: `Element` L367, `InteractionProps` L353, `KeyCapture` L231, `StyleProps` L85
-  - enum: `BorderRole` L55, `ElementKind` L113, `SurfaceRole` L36, `Tone` L68
-  - `pub use`: `TextRole` L29
+  - struct: `Element` L372, `InteractionProps` L358, `KeyCapture` L236, `StyleProps` L86
+  - enum: `BorderRole` L56, `ElementKind` L114, `SurfaceRole` L37, `Tone` L69
+  - `pub use`: `TextRole` L30
 - Phương thức (`impl Type`):
-  - `ElementKind` (`src/components.rs:190`): `tag` L192
-  - `KeyCapture` (`src/components.rs:246`): `with_tab` L269, `with_escape` L276, `with_arrows` L283, `with_enter` L290, `with_page_keys` L297, `with_home_end` L304, `holds` L311
-  - `Element` (`src/components.rs:378`): `new` L380, `label` L400, `button` L405, `panel` L415, `row` L422, `column` L427, `stack` L432, `scroll_view` L448, `scroll_row` L472, `with_key` L478, `with_child` L485, `key` L491, `kind` L496, `tag` L501, `children` L506, `width` L517, `height` L524, `fill` L534, `padding` L543, `gap` L551, `align` L558, `justify` L565, `min_size` L572, `max_size` L579, `layout_props` L592, `focusable` L607, `key_capture` L614, `cursor_icon` L622, `interaction_props` L628, `text_role` L677, `color` L684, `surface` L691, `border` L698, `radius` L705, `tone` L712, `wrap` L719, `disabled` L730, `style_props` L762
+  - `ElementKind` (`src/components.rs:194`): `tag` L196
+  - `KeyCapture` (`src/components.rs:251`): `with_tab` L274, `with_escape` L281, `with_arrows` L288, `with_enter` L295, `with_page_keys` L302, `with_home_end` L309, `holds` L316
+  - `Element` (`src/components.rs:383`): `new` L385, `label` L405, `button` L410, `panel` L420, `row` L427, `column` L432, `stack` L437, `scroll_view` L453, `scroll_row` L477, `with_key` L483, `with_child` L490, `key` L496, `kind` L501, `tag` L506, `children` L511, `width` L522, `height` L529, `fill` L539, `padding` L548, `gap` L556, `align` L563, `justify` L570, `min_size` L577, `max_size` L584, `layout_props` L597, `focusable` L612, `key_capture` L619, `cursor_icon` L627, `interaction_props` L633, `text_role` L683, `color` L690, `surface` L697, `border` L704, `radius` L711, `tone` L718, `wrap` L725, `disabled` L736, `style_props` L768
   - `Canvas` (`src/components/kinds/canvas.rs:155`): `new` L158, `on_event` L173, `focusable` L184, `key_capture` L193, `ime_cursor_area` L201, `cursor` L209, `paint_key` L218
   - `Checkbox` (`src/components/kinds/checkbox.rs:39`): `new` L43, `label` L53, `state` L59
   - `DockTab` (`src/components/kinds/dock.rs:24`): `new` L27, `status` L37, `closable` L44
@@ -280,6 +282,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ListItem` (`src/components/kinds/list.rs:38`): `new` L40, `secondary` L55, `leading` L62, `trailing` L69, `selected` L76, `on_activate` L83
   - `ListHeader` (`src/components/kinds/list.rs:103`): `new` L106, `collapsed` L117, `on_toggle` L124
   - `ListEntry` (`src/components/kinds/list.rs:148`): `key` L150
+  - `ProgressBar` (`src/components/kinds/progress.rs:16`): `new` L20, `value` L29
   - `Pane` (`src/components/kinds/split.rs:52`): `fixed` L55, `fill` L61, `min` L77
   - `SplitPane` (`src/components/kinds/split.rs:92`): `row` L95, `column` L104, `live` L123
   - `Switch` (`src/components/kinds/switch.rs:14`): `new` L18, `label` L28, `is_on` L34
@@ -341,6 +344,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 9 test)
   - `paint.rs` (theo import; 50 test)
+  - `progress.rs` (theo import; 8 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 81 test)
@@ -375,22 +379,22 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/dispatch/dock.rs`: Kéo thả tab của `dock` (ui#96), và phím tương ứng khi thanh tab đang focus.
   - `src/dispatch/split.rs`: Kéo vạch của `split_pane` (U-SPLIT) và của `dock` (U-DOCK): lần kéo đang giữ, cỡ tạm của các ô, và lúc nào thì báo cho app.
 - API (mục `pub` cấp tệp gốc `src/dispatch.rs`):
-  - struct: `Env` L1242, `InputIndex` L585, `InputNode` L483, `InputState` L1057, `PendingSizes` L3390, `Routed` L1259, `UiTimers` L1757
-  - enum: `Behavior` L385, `CanvasInput` L1326, `PointerTo` L1341
-  - fn: `apply_focus` L1357, `apply_focus_visible` L1375, `area_frames` L3910, `blinking_text_input` L3738, `canvas_ime` L3505, `commit_hover` L2069, `deliver_input` L3606, `event_started` L1211, `focused_text_input` L3746, `frame_committed` L2334, `host_replaced` L1176, `ime_to_focused` L3210, `is_active_row` L836, `key_handled_by_app` L2983, `key_pressed` L3001, `key_released` L3183, `key_target_in_scope` L3082, `next_transition` L3445, `pointer_button` L1683, `pointer_left` L1674, `pointer_moved` L1658, `report_ime_area` L3557, `scroll` L2519, `settle_active` L2452, `settle_capture` L2304, `settle_focus` L1397, `settle_overlays` L1465, `settle_tabs` L2223, `sync_pointer` L1592, `sync_pointer_position` L1228, `sync_text_values` L3841, `take_canvas_input` L3573, `text_area_of` L3699, `text_frames` L3871, `text_input` L3198, `text_input_event` L3764, `text_input_of` L3676, `transitions_pending` L3537, `window_focus_lost` L2284
+  - struct: `Env` L1243, `InputIndex` L586, `InputNode` L484, `InputState` L1058, `PendingSizes` L3391, `Routed` L1260, `UiTimers` L1758
+  - enum: `Behavior` L385, `CanvasInput` L1327, `PointerTo` L1342
+  - fn: `apply_focus` L1358, `apply_focus_visible` L1376, `area_frames` L3911, `blinking_text_input` L3739, `canvas_ime` L3506, `commit_hover` L2070, `deliver_input` L3607, `event_started` L1212, `focused_text_input` L3747, `frame_committed` L2335, `host_replaced` L1177, `ime_to_focused` L3211, `is_active_row` L837, `key_handled_by_app` L2984, `key_pressed` L3002, `key_released` L3184, `key_target_in_scope` L3083, `next_transition` L3446, `pointer_button` L1684, `pointer_left` L1675, `pointer_moved` L1659, `report_ime_area` L3558, `scroll` L2520, `settle_active` L2453, `settle_capture` L2305, `settle_focus` L1398, `settle_overlays` L1466, `settle_tabs` L2224, `sync_pointer` L1593, `sync_pointer_position` L1229, `sync_text_values` L3842, `take_canvas_input` L3574, `text_area_of` L3700, `text_frames` L3872, `text_input` L3199, `text_input_event` L3765, `text_input_of` L3677, `transitions_pending` L3538, `window_focus_lost` L2285
   - const: `DOUBLE_CLICK` L373
   - mod: `dock` L369, `split` L370
 - Phương thức (`impl Type`):
-  - `InputIndex` (`src/dispatch.rs:613`): `build` L616
-  - `InputIndex` (`src/dispatch.rs:841`): `list_rows` L864, `parent_slot` L869, `node` L874, `hit` L940, `interactive_ids` L960, `effective_hit_rect` L972, `splitter_axis` L977
-  - `InputState` (`src/dispatch.rs:1202`): `modifiers_changed` L1204
-  - `UiTimers` (`src/dispatch.rs:1762`): `cancel` L1765, `cancel_click` L1772, `arm_click` L1779, `take_cancelled` L1784, `take_click` L1789, `clear` L1794, `click_len` L1801 (test-only), `cancelled` L1807 (test-only)
-  - `PendingSizes` (`src/dispatch.rs:3395`): `new` L3396
+  - `InputIndex` (`src/dispatch.rs:614`): `build` L617
+  - `InputIndex` (`src/dispatch.rs:842`): `list_rows` L865, `parent_slot` L870, `node` L875, `hit` L941, `interactive_ids` L961, `effective_hit_rect` L973, `splitter_axis` L978
+  - `InputState` (`src/dispatch.rs:1203`): `modifiers_changed` L1205
+  - `UiTimers` (`src/dispatch.rs:1763`): `cancel` L1766, `cancel_click` L1773, `arm_click` L1780, `take_cancelled` L1785, `take_click` L1790, `clear` L1795, `click_len` L1802 (test-only), `cancelled` L1808 (test-only)
+  - `PendingSizes` (`src/dispatch.rs:3396`): `new` L3397
   - `SplitState` (`src/dispatch/split.rs:48`): `holds` L50
 - `impl Trait for Type`:
-  - `Default for InputIndex` (`src/dispatch.rs:600`): `default`
-  - `Default for InputState` (`src/dispatch.rs:1182`): `default`
-  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:1818`): `cancel`, `arm`
+  - `Default for InputIndex` (`src/dispatch.rs:601`): `default`
+  - `Default for InputState` (`src/dispatch.rs:1183`): `default`
+  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:1819`): `cancel`, `arm`
 - Phụ thuộc: `callback`, `components`, `dock_model`, `host`, `id`, `keyboard`, `layout_types`, `layouts`, `painter`, `runtime`, `shortcuts`, `text_edit`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `app`
 - Test đơn vị trong module (`#[test]`): 8
@@ -532,13 +536,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Hợp đồng Invalidation của retained UI (experimental; ADR 0017 QĐ-1, QĐ-2, QĐ-3 phần quy tắc, QĐ-6).
 - Tệp: `src/invalidation.rs`
 - API (mục `pub` cấp tệp gốc `src/invalidation.rs`):
-  - struct: `Invalidation` L257, `InvalidationCounts` L348
+  - struct: `Invalidation` L259, `InvalidationCounts` L350
 - Phương thức (`impl Type`):
-  - `Invalidation` (`src/invalidation.rs:259`): `union` L274, `contains` L280, `intersects` L286, `is_empty` L292
+  - `Invalidation` (`src/invalidation.rs:261`): `union` L276, `contains` L282, `intersects` L288, `is_empty` L294
 - `impl Trait for Type`:
-  - `BitOr for Invalidation` (`src/invalidation.rs:297`): `bitor`
-  - `BitOrAssign for Invalidation` (`src/invalidation.rs:305`): `bitor_assign`
-  - `fmt::Debug for Invalidation` (`src/invalidation.rs:311`): `fmt`
+  - `BitOr for Invalidation` (`src/invalidation.rs:299`): `bitor`
+  - `BitOrAssign for Invalidation` (`src/invalidation.rs:307`): `bitor_assign`
+  - `fmt::Debug for Invalidation` (`src/invalidation.rs:313`): `fmt`
 - Phụ thuộc: `components`, `layout_types`, `widget_state`
 - Được dùng bởi: `app`, `runtime`
 - Test đơn vị trong module (`#[test]`): 24
@@ -602,21 +606,21 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/layouts/dock.rs` [2 test]: Hình học của `dock` (U-DOCK): từ cây ô phẳng và tỉ lệ tới chỗ của từng thanh tab, nội dung và vạch.
   - `src/layouts/split.rs` [6 test]: Hình học thuần của `split_pane` (U-SPLIT): chia một trục cho các ô có cỡ tối thiểu, và dời một vạch.
 - API (mục `pub` cấp tệp gốc `src/layouts.rs`):
-  - struct: `FixedAdvanceMeasure` L50, `LayoutInput` L371, `LayoutNode` L245, `LayoutTree` L330, `ScrollInfo` L147
-  - enum: `LayoutError` L394
-  - fn: `layout` L1086, `snap_to_pixel` L431
-  - `pub use`: `Align` L27, `Insets` L27, `Justify` L27, `LayoutProps` L27, `Length` L27, `MAX_DIMENSION` L27, `TextMeasure` L26
+  - struct: `FixedAdvanceMeasure` L51, `LayoutInput` L372, `LayoutNode` L246, `LayoutTree` L331, `ScrollInfo` L148
+  - enum: `LayoutError` L395
+  - fn: `layout` L1094, `snap_to_pixel` L432
+  - `pub use`: `Align` L28, `Insets` L28, `Justify` L28, `LayoutProps` L28, `Length` L28, `MAX_DIMENSION` L28, `TextMeasure` L27
 - Phương thức (`impl Type`):
-  - `FixedAdvanceMeasure` (`src/layouts.rs:54`): `new` L56
-  - `LayoutNode` (`src/layouts.rs:286`): `new` L290
-  - `LayoutTree` (`src/layouts.rs:335`): `from_nodes` L338, `nodes` L348, `get` L353, `len` L358, `is_empty` L363
-  - `LayoutInput` (`src/layouts.rs:380`): `new` L382
+  - `FixedAdvanceMeasure` (`src/layouts.rs:55`): `new` L57
+  - `LayoutNode` (`src/layouts.rs:287`): `new` L291
+  - `LayoutTree` (`src/layouts.rs:336`): `from_nodes` L339, `nodes` L349, `get` L354, `len` L359, `is_empty` L364
+  - `LayoutInput` (`src/layouts.rs:381`): `new` L383
 - `impl Trait for Type`:
-  - `Default for FixedAdvanceMeasure` (`src/layouts.rs:61`): `default`
-  - `TextMeasure for FixedAdvanceMeasure` (`src/layouts.rs:106`): `measure`
-  - `fmt::Display for LayoutError` (`src/layouts.rs:401`): `fmt`
-  - `std::error::Error for LayoutError` (`src/layouts.rs:414`): `source`
-  - `From<ReconcileError> for LayoutError` (`src/layouts.rs:423`): `from`
+  - `Default for FixedAdvanceMeasure` (`src/layouts.rs:62`): `default`
+  - `TextMeasure for FixedAdvanceMeasure` (`src/layouts.rs:107`): `measure`
+  - `fmt::Display for LayoutError` (`src/layouts.rs:402`): `fmt`
+  - `std::error::Error for LayoutError` (`src/layouts.rs:415`): `source`
+  - `From<ReconcileError> for LayoutError` (`src/layouts.rs:424`): `from`
 - Phụ thuộc: `components`, `host`, `id`, `layout_types`, `runtime`, `themes`
 - Được dùng bởi: `app`, `dispatch`, `paint`, `painter`, `testing`, `widgets`
 - Test đơn vị trong module (`#[test]`): 30
@@ -654,6 +658,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 9 test)
   - `paint.rs` (theo import; 50 test)
+  - `progress.rs` (theo import; 8 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
@@ -685,11 +690,11 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/paint.rs` [2 test]: (gốc module, mô tả ở trên)
   - `src/paint/alloc_oracle.rs` (test-only) [10 test]: Oracle của U-ALLOC (`changes/U-ALLOC.md` mục 4, 5); chỉ biên dịch khi test.
 - API (mục `pub` cấp tệp gốc `src/paint.rs`):
-  - struct: `PaintInput` L62
-  - fn: `paint` L176
-  - `pub use`: `PaintError` L57
+  - struct: `PaintInput` L63
+  - fn: `paint` L177
+  - `pub use`: `PaintError` L58
 - Phương thức (`impl Type`):
-  - `PaintInput` (`src/paint.rs:89`): `new` L91, `with_focused` L138, `with_window_focused` L145, `with_text_generation` L152
+  - `PaintInput` (`src/paint.rs:90`): `new` L92, `with_focused` L139, `with_window_focused` L146, `with_text_generation` L153
 - Phụ thuộc: `components`, `id`, `layouts`, `painter`, `runtime`, `themes`, `widgets`
 - Được dùng bởi: `app`
 - Test đơn vị trong module (`#[test]`): 12
@@ -902,6 +907,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `list.rs` (theo import; 53 test)
   - `modal.rs` (theo import; 64 test)
   - `paint.rs` (theo import; 50 test)
+  - `progress.rs` (theo import; 8 test)
   - `split.rs` (theo import; 17 test)
   - `switch.rs` (theo import; 15 test)
   - `table_columns.rs` (theo import; 25 test)
@@ -1064,6 +1070,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal.rs` (theo import; 64 test)
   - `modal_scroll.rs` (theo import; 9 test)
   - `paint.rs` (theo import; 50 test)
+  - `progress.rs` (theo import; 8 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_tabs.rs` (theo import; 4 test)
@@ -1122,6 +1129,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/mod.rs`: (gốc module, mô tả ở trên)
   - `src/widgets/modal.rs`: `Modal`: lớp phủ bẫy focus (hộp xác nhận, bảng lệnh). U-OVERLAY.
   - `src/widgets/panel.rs`: Vẽ nền và viền của vùng chứa (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`) và của `Label` có nền.
+  - `src/widgets/progress.rs`: `ProgressBar` (experimental, U-FORMS): thanh tiến độ xác định.
   - `src/widgets/scroll.rs`: `ScrollView` dọc (U7) và `ScrollRow` ngang (ui#96): vẽ thanh cuộn, và hai bước chốt khung của cuộn (ghi độ lệch đã kẹp về runtime, thực hiện yêu cầu "cuộn vào tầm nhìn").
   - `src/widgets/split.rs`: `SplitPane` (experimental, U-SPLIT): nhiều cột hay hàng, giữa hai ô kề nhau có một vạch kéo để đổi cỡ.
   - `src/widgets/switch.rs`: `Switch` (experimental, U-FORMS): công tắc bật/tắt có nhãn.
@@ -1135,7 +1143,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/widgets/text_input/props.rs` (test-only) [5 test]: Kiểm tra theo thuộc tính của khung đã vẽ (Codex u8b-r6): vòng 7 của cùng khu vực (`TextFrame`, ánh xạ preedit/con trỏ, bảng `CaretStops`) đều là lỗi "trường hợp biên Unicode/preedit", nên lớp lỗi được đóng bằng **một mô hình tham chiếu** chạy trên đầu vào ngẫu nhiên thay vì thêm từng ví dụ.
   - `src/widgets/virtual_list.rs`: `VirtualList`: danh sách chỉ dựng các hàng quanh vùng nhìn, cho danh sách từ vài trăm tới hàng trăm nghìn hàng (U-VIRTUAL-LIST). Danh sách ngắn thì dùng [`crate::widgets::list`]: cùng hàng, cùng phím, cùng chuột.
 - API (mục `pub` cấp tệp gốc `src/widgets/mod.rs`):
-  - mod: `button` L73, `canvas` L74, `checkbox` L75, `dock` L76, `image` L77, `label` L78, `list` L79, `modal` L80, `panel` L81, `scroll` L82, `split` L83, `switch` L84, `table` L85, `tabs` L86, `text_area` L87, `text_input` L88, `virtual_list` L89
+  - mod: `button` L75, `canvas` L76, `checkbox` L77, `dock` L78, `image` L79, `label` L80, `list` L81, `modal` L82, `panel` L83, `progress` L84, `scroll` L85, `split` L86, `switch` L87, `table` L88, `tabs` L89, `text_area` L90, `text_input` L91, `virtual_list` L92
 - Phương thức (`impl Type`):
   - `Element` (`src/widgets/canvas.rs:115`): `canvas` L117
   - `Element` (`src/widgets/checkbox.rs:54`): `checkbox` L57
@@ -1145,6 +1153,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/widgets/list.rs:201`): `list` L206
   - `Modal` (`src/widgets/modal.rs:98`): `new` L100, `on_dismiss` L113, `placement` L120, `width` L128, `scrim` L135, `initial_focus` L148
   - `Element` (`src/widgets/modal.rs:154`): `modal` L157
+  - `Element` (`src/widgets/progress.rs:36`): `progress_bar` L39
   - `Element` (`src/widgets/split.rs:178`): `split_pane` L182
   - `Element` (`src/widgets/switch.rs:48`): `switch` L51
   - `Element` (`src/widgets/table.rs:137`): `table` L140
@@ -1199,6 +1208,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 9 test)
   - `paint.rs` (theo import; 50 test)
+  - `progress.rs` (theo import; 8 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `split.rs` (theo import; 17 test)
@@ -1370,6 +1380,19 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/widgets/panel.rs`): (không có)
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
+
+## widgets::progress
+
+- Hiển thị: `pub mod`
+- Trách nhiệm: `ProgressBar` (experimental, U-FORMS): thanh tiến độ xác định.
+- Tệp: `src/widgets/progress.rs`
+- API (mục `pub` cấp tệp gốc `src/widgets/progress.rs`):
+  - `pub use`: `ProgressBar` L34
+- Phương thức (`impl Type`):
+  - `Element` (`src/widgets/progress.rs:36`): `progress_bar` L39
+- Test đơn vị trong module (`#[test]`): 0
+- Test tích hợp (`tests/`):
+  - `progress.rs` (theo tên; 8 test)
 
 ## widgets::scroll
 
@@ -1543,8 +1566,8 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `custom_header.rs`: Ví dụ thanh tiêu đề tự vẽ (bản xem trước): cửa sổ không khung hệ điều hành, thanh dựng bằng `Row` và `Canvas`. Dùng: `app`, `components`, `layouts`, `runtime`, `themes`, `widgets`, `widgets::canvas`
 - `dock.rs`: `Dock`: khung bảng ghép được. Chọn, đóng tab, kéo vạch; nút trong mỗi bảng tách nó ra hoặc đưa nó về mép dưới. Dùng: `app`, `components`, `id`, `layouts`, `runtime`, `widgets`, `widgets::dock`
 - `focus_demo.rs`: Ví dụ cho U6: focus, focus lock và phím tắt cấp app, trên cửa sổ thật. Dùng: `app`, `components`, `layouts`, `runtime`, `shortcuts`, `themes`
-- `form.rs`: Ví dụ cho U8b và U-FORMS: biểu mẫu có hai ô nhập văn bản (`TextInput`), các widget chọn giá trị và một hộp thoại có ô nhập, trên cửa sổ thật. Dùng: `app`, `components`, `layouts`, `runtime`, `widgets`, `widgets::checkbox`, `widgets::modal`, `widgets::switch`, `widgets::text_input`
-- `gallery_render/main.rs`: Render real macon-ui widgets offscreen to PNG for the gallery's "Preview" frames, plus a `manifest.json`. Dùng: `components`, `icons`, `id`, `layouts`, `runtime`, `testing`, `themes`, `widgets`, `widgets::checkbox`, `widgets::list`, `widgets::modal`, `widgets::split`, `widgets::switch`, `widgets::tabs`
+- `form.rs`: Ví dụ cho U8b và U-FORMS: biểu mẫu có hai ô nhập văn bản (`TextInput`), các widget chọn giá trị và một hộp thoại có ô nhập, trên cửa sổ thật. Dùng: `app`, `components`, `layouts`, `runtime`, `widgets`, `widgets::checkbox`, `widgets::modal`, `widgets::progress`, `widgets::switch`, `widgets::text_input`
+- `gallery_render/main.rs`: Render real macon-ui widgets offscreen to PNG for the gallery's "Preview" frames, plus a `manifest.json`. Dùng: `components`, `icons`, `id`, `layouts`, `runtime`, `testing`, `themes`, `widgets`, `widgets::checkbox`, `widgets::list`, `widgets::modal`, `widgets::progress`, `widgets::split`, `widgets::switch`, `widgets::tabs`
 - `hello.rs`: Ví dụ tối thiểu cho vòng đời của U5: `view` → layout → present, hẹn giờ và `Harness`, trên cửa sổ thật. Dùng: `app`, `components`, `layouts`, `runtime`, `themes`
 - `image.rs`: Ví dụ phần tử ảnh: giải mã ở luồng nền, chỗ giữ sẵn khi đang tải, thông báo khi lỗi, cập nhật và huỷ texture. Dùng: `app`, `components`, `layouts`, `runtime`, `widgets`, `widgets::image`
 - `split.rs`: `SplitPane`: ba cột kéo được, cột giữa chia tiếp thành hai hàng, và một bảng tự dựng có cột kéo được. Dùng: `app`, `components`, `layouts`, `runtime`, `widgets`, `widgets::split`
