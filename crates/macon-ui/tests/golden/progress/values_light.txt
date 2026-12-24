@@ -1,0 +1,11 @@
+rect 0.00,0.00 176.00x88.00 fill=#FAFAFAFF r=0.00 border=none
+rect 0.00,0.00 176.00x88.00 fill=#FFFFFFFF r=0.00 border=none
+rect 8.00,8.00 160.00x8.00 fill=#FFFFFFFF r=4.00 border=1.00/#767676FF
+rect 8.00,24.00 160.00x8.00 fill=#FFFFFFFF r=4.00 border=1.00/#767676FF
+rect 8.00,24.00 8.00x8.00 fill=#1A56DBFF r=4.00 border=none
+rect 8.00,40.00 160.00x8.00 fill=#FFFFFFFF r=4.00 border=1.00/#767676FF
+rect 8.00,40.00 80.00x8.00 fill=#1A56DBFF r=4.00 border=none
+rect 8.00,56.00 160.00x8.00 fill=#FFFFFFFF r=4.00 border=1.00/#767676FF
+rect 8.00,56.00 160.00x8.00 fill=#1A56DBFF r=4.00 border=none
+rect 8.00,72.00 160.00x8.00 fill=#FFFFFF61 r=4.00 border=1.00/#76767661
+rect 8.00,72.00 80.00x8.00 fill=#1A56DB61 r=4.00 border=none

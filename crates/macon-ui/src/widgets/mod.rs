@@ -65,6 +65,15 @@
 //! [`checkbox`] (U-CHECKBOX) là ô đánh dấu có nhãn ([`Checkbox`](checkbox::Checkbox)); app giữ trạng thái, widget không có
 //! state riêng.
 //!
+//! [`switch`] (U-FORMS) là công tắc bật/tắt ([`Switch`](switch::Switch)), cùng hợp đồng và cùng màu với `checkbox`.
+//!
+//! [`progress`] (U-FORMS) là thanh tiến độ xác định ([`ProgressBar`](progress::ProgressBar)); chỉ vẽ, không nhận input.
+//!
+//! [`radio`] (U-FORMS) là nhóm chọn đúng một mục ([`RadioGroup`](radio::RadioGroup)): node `radio_group` focus được, mỗi mục là một
+//! con `radio` không focus được, nên hover, nhấn và vùng bấm của từng mục dùng đúng đường của mọi widget.
+//!
+//! [`slider`] (U-FORMS) là thanh trượt chọn một số trong một khoảng ([`Slider`](slider::Slider)): kéo bằng chuột hoặc dùng phím.
+//!
 //! [`dock`] (U-DOCK) là khung bảng ghép được: node `dock` có con là thanh tab, nội dung và vạch của **mọi** ô, xếp phẳng, nên
 //! chia hay chuyển một nhóm không đổi id của bảng nào. Vạch là cùng loại node với `split`.
 //!
@@ -85,9 +94,13 @@ pub mod menu;
 pub mod modal;
 pub mod panel;
 pub mod popup;
+pub mod progress;
+pub mod radio;
 pub mod scroll;
 pub mod select;
+pub mod slider;
 pub mod split;
+pub mod switch;
 pub mod table;
 pub mod tabs;
 pub mod text_area;
