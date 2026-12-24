@@ -22,7 +22,7 @@ use macon_ui::widgets::table::{SortOrder, Table, TableColumn, TableRow};
 use macon_ui::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
 
 #[derive(Debug, Clone, PartialEq)]
-enum Msg {
+pub(crate) enum Msg {
     /// Bề rộng mới của mọi cột, dp.
     Columns(Vec<f32>),
     /// Nút "Cỡ mặc định": cách đổi cỡ không cần kéo.
@@ -42,7 +42,7 @@ struct File {
     modified: (usize, usize),
 }
 
-struct Files {
+pub(crate) struct Files {
     /// `Arc`: closure của các hàng giữ một bản nhân, không chép dữ liệu ở mỗi `view`.
     files: Arc<[File]>,
     columns: Vec<f32>,
@@ -57,7 +57,7 @@ struct Files {
 const DEFAULT_COLUMNS: [f32; 4] = [1.0, 90.0, 140.0, 80.0];
 
 impl Files {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let file = |i: usize| File {
             name: format!("tai-lieu-{i:05}.txt"),
             size: 1 + (i as u32) * 37 % 900,
