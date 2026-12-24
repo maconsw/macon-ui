@@ -156,10 +156,23 @@ pub struct EditOutcome {
     pub preedit_changed: bool,
 }
 
+/// Ký tự che của [`TextEditState::with_masked`].
+const MASK: char = '•';
+
+/// Độ dài byte của phần che cho `s`: một [`MASK`] mỗi grapheme.
+fn mask_len(s: &str) -> usize {
+    text_index::grapheme_count(s) * MASK.len_utf8()
+}
+
+/// `s` đã che: một [`MASK`] mỗi grapheme.
+pub(crate) fn mask(s: &str) -> String {
+    std::iter::repeat_n(MASK, text_index::grapheme_count(s)).collect()
+}
+
 /// Experimental: trạng thái soạn văn bản một dòng. Xem tài liệu module về quy ước chỉ số và preedit.
 ///
 /// `==` so mọi thứ thấy được và mọi giới hạn, **không** so lịch sử hoàn tác.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct TextEditState {
     text: String,
     /// Vị trí con trỏ (byte, ranh giới grapheme của `text`).
@@ -179,6 +192,8 @@ pub struct TextEditState {
     joinable: bool,
     /// Preedit vừa kết thúc bằng lệnh liền trước: `Insert` kế tiếp là IME chốt chữ (winit phát preedit rỗng rồi mới chốt).
     composed: bool,
+    /// Chữ bị che khi hiển thị ([`TextEditState::with_masked`]).
+    masked: bool,
 }
 
 /// Bỏ qua lịch sử và hai cờ gộp của nó. `UiRuntime::set_edit` dựa vào phép so này để biết ô có vẽ khác không, và chỉ ghi
@@ -196,6 +211,7 @@ impl PartialEq for TextEditState {
             history: _,
             joinable: _,
             composed: _,
+            masked,
         } = self;
         *text == other.text
             && *caret == other.caret
@@ -204,10 +220,31 @@ impl PartialEq for TextEditState {
             && *max_len == other.max_len
             && *multiline == other.multiline
             && *max_bytes == other.max_bytes
+            && *masked == other.masked
     }
 }
 
 impl Eq for TextEditState {}
+
+/// Ô che ([`TextEditState::with_masked`]): không in chữ, preedit, hay vị trí byte (chúng cho biết độ dài byte của từng ký
+/// tự).
+impl std::fmt::Debug for TextEditState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut out = f.debug_struct("TextEditState");
+        if self.masked {
+            return out.field("masked", &true).finish_non_exhaustive();
+        }
+        out.field("text", &self.text)
+            .field("caret", &self.caret)
+            .field("anchor", &self.anchor)
+            .field("preedit", &self.preedit)
+            .field("max_len", &self.max_len)
+            .field("multiline", &self.multiline)
+            .field("max_bytes", &self.max_bytes)
+            .field("history", &self.history)
+            .finish_non_exhaustive()
+    }
+}
 
 impl TextEditState {
     /// Experimental: trạng thái với chữ ban đầu (loại ký tự điều khiển và ngắt dòng, quy tắc một dòng của module), con trỏ ở
@@ -287,6 +324,53 @@ impl TextEditState {
         self
     }
 
+    /// Experimental: bật hay tắt che chữ (mật khẩu). Đổi giá trị thì xoá lịch sử hoàn tác.
+    ///
+    /// Che thì: [`TextEditState::display`] cho một `•` mỗi grapheme; `Debug` không in chữ, con trỏ hay vùng chọn; thao tác
+    /// theo từ coi cả chuỗi là một từ; không giữ lịch sử hoàn tác. [`TextEditState::text`] và
+    /// [`TextEditState::selected_text`] vẫn trả chữ thật.
+    #[must_use]
+    pub fn with_masked(mut self, masked: bool) -> Self {
+        if self.masked != masked {
+            self.masked = masked;
+            self.clear_history();
+        }
+        self
+    }
+
+    /// Experimental: chữ có bị che khi hiển thị không.
+    pub fn is_masked(&self) -> bool {
+        self.masked
+    }
+
+    /// State như người dùng **thấy** nó: ô che thì là bản đã che (chữ, preedit thay bằng [`MASK`], mọi vị trí quy về chuỗi
+    /// che), không thì chính nó. Vẽ, hit-test và `Splice` chỉ đọc bản này, nên chữ thật không vào khung đã vẽ. Đưa vị trí
+    /// trên bản này về chuỗi thật bằng [`TextEditState::real_byte`].
+    pub(crate) fn shown(&self) -> Cow<'_, Self> {
+        if !self.masked {
+            return Cow::Borrowed(self);
+        }
+        let preedit = self.preedit.as_ref().map(|p| {
+            let at = |byte: usize| mask_len(&p.text[..byte]);
+            Preedit::new(mask(&p.text), p.cursor.map(|(a, b)| (at(a), at(b))))
+        });
+        Cow::Owned(Self {
+            text: mask(&self.text),
+            caret: mask_len(&self.text[..self.caret]),
+            anchor: mask_len(&self.text[..self.anchor]),
+            preedit,
+            ..Self::default()
+        })
+    }
+
+    /// Vị trí `byte` trên chữ của [`TextEditState::shown`], quy về chuỗi thật.
+    pub(crate) fn real_byte(&self, byte: usize) -> usize {
+        if !self.masked {
+            return byte;
+        }
+        first_graphemes(&self.text, byte / MASK.len_utf8()).len()
+    }
+
     /// Bỏ giới hạn số grapheme, giữ mọi thứ khác.
     pub(crate) fn without_max_len(mut self) -> Self {
         self.max_len = None;
@@ -328,8 +412,11 @@ impl TextEditState {
     ///
     /// Đang soạn thì vùng chọn chỉ bị **che** trong kết quả này; [`TextEditState::text`] và
     /// [`TextEditState::selection`] vẫn giữ nguyên cho tới khi IME chốt bằng [`EditCommand::Insert`] (hoặc huỷ, khi đó
-    /// vùng chọn hiện lại). Không có preedit thì khoảng là `None`.
+    /// vùng chọn hiện lại). Không có preedit thì khoảng là `None`. Ô che: chữ và khoảng là của bản đã che.
     pub fn display(&self) -> (String, Option<Range<usize>>) {
+        if self.masked {
+            return self.shown().display();
+        }
         match &self.preedit {
             None => (self.text.clone(), None),
             Some(p) => {
@@ -398,7 +485,10 @@ impl TextEditState {
             preedit_changed: self.preedit != preedit_before,
         };
         match change {
-            Some(change) if outcome.text_changed => self.record(change, caret_before),
+            // Ô che không giữ chữ đã xoá trong bộ nhớ.
+            Some(change) if outcome.text_changed && !self.masked => {
+                self.record(change, caret_before)
+            }
             _ if outcome != EditOutcome::default() => self.joinable = false,
             _ => {}
         }
@@ -438,11 +528,11 @@ impl TextEditState {
                 (self.caret..end, StepKind::Delete)
             }
             EditCommand::DeleteWordBackward => {
-                let start = word_left(&self.text, self.caret, self.multiline);
+                let start = self.word_left();
                 (start..self.caret, StepKind::Single)
             }
             EditCommand::DeleteWordForward => {
-                let end = word_right(&self.text, self.caret, self.multiline);
+                let end = self.word_right();
                 (self.caret..end, StepKind::Single)
             }
             EditCommand::Move { motion, select } => {
@@ -610,8 +700,8 @@ impl TextEditState {
             Motion::Right if !select && !sel.is_empty() => sel.end,
             Motion::Left => self.step(self.caret, Direction::Backward),
             Motion::Right => self.step(self.caret, Direction::Forward),
-            Motion::WordLeft => word_left(&self.text, self.caret, self.multiline),
-            Motion::WordRight => word_right(&self.text, self.caret, self.multiline),
+            Motion::WordLeft => self.word_left(),
+            Motion::WordRight => self.word_right(),
             Motion::Home => 0,
             Motion::End => self.text.len(),
         };
@@ -622,6 +712,24 @@ impl TextEditState {
         self.caret = to;
         if !select {
             self.anchor = to;
+        }
+    }
+
+    /// Đích của Ctrl+←. Ô che: đầu chuỗi, để không lộ ranh giới từ.
+    fn word_left(&self) -> usize {
+        if self.masked {
+            0
+        } else {
+            word_left(&self.text, self.caret, self.multiline)
+        }
+    }
+
+    /// Đích của Ctrl+→. Ô che: cuối chuỗi.
+    fn word_right(&self) -> usize {
+        if self.masked {
+            self.text.len()
+        } else {
+            word_right(&self.text, self.caret, self.multiline)
         }
     }
 

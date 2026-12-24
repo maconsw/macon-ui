@@ -1265,7 +1265,15 @@ where
     /// nháy; chu kỳ đọc từ theme của khung đã dựng, và hẹn đang chờ theo chu kỳ khác được hẹn lại (Codex u8b-r5 #3). (Preedit của ô mất focus rời ô ngay lúc focus đổi, ở `UiRuntime::set_focus`, và được chốt ở
     /// [`commit_interrupted`](Self::commit_interrupted), không ở đây.)
     /// Pha đổi thì xin một khung.
+    ///
+    /// Cũng là chỗ tắt IME của cửa sổ khi ô đang focus che chữ (`Composition::sync_masked`).
     fn sync_caret(&mut self, host: &mut dyn UiHost) {
+        let masked = self
+            .runtime
+            .focused()
+            .and_then(|id| dispatch::text_input_of(&self.index, id))
+            .is_some_and(|spec| spec.masked);
+        self.composition.sync_masked(masked, host);
         if self.sync_blink(host) {
             host.request_redraw();
         }
