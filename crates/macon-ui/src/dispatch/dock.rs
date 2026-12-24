@@ -448,7 +448,8 @@ pub(crate) fn escape<Msg>(
 }
 
 /// Phím trên thanh tab `node` của một dock, cho tab đang chọn: Ctrl+Shift+←/→ dời nó một chỗ trong thanh, quá đầu mút thì sang nhóm kế
-/// (focus đi theo); Alt+Shift+mũi tên tách nó về phía đó của nhóm. `None`: không phải phím của dock.
+/// (focus đi theo); Alt+Shift+mũi tên tách nó về phía đó của nhóm; Ctrl+Alt+Shift+mũi tên đưa nó ra mép đó của dock. `None`: không phải
+/// phím của dock.
 pub(super) fn key<Msg>(
     env: &mut Env<'_, Msg>,
     node: &InputNode<Msg>,
@@ -465,7 +466,7 @@ pub(super) fn key<Msg>(
         Key::Named(NamedKey::ArrowDown) => DockSide::Bottom,
         _ => return None,
     };
-    if !modifiers.shift || modifiers.logo || modifiers.ctrl == modifiers.alt {
+    if !modifiers.shift || modifiers.logo || !(modifiers.ctrl || modifiers.alt) {
         return None;
     }
     let (dock, _, parts) = dock_of(env.index, node)?;
@@ -473,7 +474,13 @@ pub(super) fn key<Msg>(
     let own = groups.iter().position(|group| group.node.id == node.id)?;
     let (at, count) = (bar.selected_index()?, bar.tabs().len());
     let group = groups[own].id;
-    let (to, focus) = if modifiers.alt {
+    let (to, focus) = if modifiers.ctrl && modifiers.alt {
+        // Bảng duy nhất của cả dock: mép nào cũng là chỗ cũ.
+        (
+            (count > 1 || groups.len() > 1).then_some(DockTarget::Edge(side)),
+            None,
+        )
+    } else if modifiers.alt {
         let to = DockTarget::Beside { group, side };
         ((count > 1).then_some(to), None)
     } else {

@@ -37,8 +37,8 @@
 //! Giữ tab ở đầu một thanh tab đang tràn thì thanh tự cuộn về phía đó.
 //!
 //! Bàn phím, khi thanh tab đang focus, cho tab đang chọn: Ctrl+Shift+←/→ dời nó một chỗ, quá đầu mút thì sang nhóm trước hay sau và
-//! focus đi theo; Alt+Shift+mũi tên tách nó về phía đó. `Ui::on_key` thấy các phím này trước, nên app đổi được. App cũng tự gọi
-//! `apply` với [`DockAction::Move`] được (nút, lệnh). WCAG 2.5.7 đòi cách chuyển bằng con trỏ mà không phải kéo: app cấp nó.
+//! focus đi theo; Alt+Shift+mũi tên tách nó về phía đó của nhóm; Ctrl+Alt+Shift+mũi tên đưa nó ra mép đó của
+//! dock. `Ui::on_key` thấy các phím này trước, nên app đổi được. App cũng tự gọi `apply` với [`DockAction::Move`] được (nút, lệnh). WCAG 2.5.7 đòi cách chuyển bằng con trỏ mà không phải kéo: app cấp nó.
 //! [`DockTree::to_spec`] cho dữ liệu trần để app lưu, [`DockTree::from_spec`] dựng lại.
 //!
 //! # State của bảng

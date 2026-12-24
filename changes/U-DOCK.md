@@ -79,6 +79,8 @@ người dùng**; app nào chỉ xử lý một phần các lệnh thì kiểm l
 4. Esc khi đang kéo được xét **trước** `Ui::on_key`, ngoại lệ duy nhất của quy tắc "app thấy phím trước". Các lần lặp của phím đó cũng bị
    nuốt tới khi nhả (`Keyboard::mute`).
 5. Bàn phím: Ctrl+Shift+←/→ và Alt+Shift+mũi tên trên thanh tab đang focus. Đã duyệt theo ủy quyền ngày 2026-12-24; app chặn được ở `on_key`.
+   Ctrl+Alt+Shift+mũi tên (ui#120): `Edge` ở phía đó. Trước đây không widget nào dùng hợp này; phím thoát focus (Ctrl+Shift+F6 hoặc của app) vẫn
+   được xét trước. Bảng duy nhất của dock thì không phát gì.
 6. Tự cuộn (ui#120): giữ tab trong 24 dp ở một đầu dải tab (hay trên nút cuộn cạnh đó) của thanh đang tràn thì dải cuộn 8 dp mỗi 16 ms
    (khoảng 500 dp/s), cả khi con trỏ đứng yên. Một hẹn giờ nội bộ, chỉ `dispatch::dock::follow` (cuối mỗi sự kiện) hẹn và huỷ theo một
    điều kiện, nên tới mép, rời vùng, con trỏ rời cửa sổ, bỏ lần kéo hay mất thanh đều hết hẹn và hết vẽ. Mỗi bước chỉ layout và vẽ lại,
@@ -89,7 +91,8 @@ người dùng**; app nào chỉ xử lý một phần các lệnh thì kiểm l
    chưa quá ngưỡng, và thanh tab ngoài dock, giữ quy tắc cũ.
 
 Giới hạn: tốc độ tự cuộn cố định; dock nằm trong `ScrollView` thì chỉ thanh tab tự cuộn, vùng cuộn bên ngoài thì không;
-không có phím cho `Edge`; app từ chối `Move` do phím sang nhóm khác thì focus vẫn đã sang đó; thả bảng cuối của nhóm đang focus thì
+môi trường desktop có thể giữ Ctrl+Alt+Shift+mũi tên (vd. đổi workspace) nên app không thấy; AltGr đến như Ctrl+Alt ở
+một số bố cục phím; app từ chối `Move` do phím sang nhóm khác thì focus vẫn đã sang đó; thả bảng cuối của nhóm đang focus thì
 focus về rỗng. Chưa có golden, chưa thử trên cửa sổ thật.
 
 Test: `tests/dock_drag.rs`; hàng `state.drop_preview` ở bảng của `invalidation.rs`.

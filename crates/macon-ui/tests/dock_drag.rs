@@ -28,6 +28,8 @@ struct App {
     ignore: bool,
     disabled: bool,
     escapes: usize,
+    /// `on_key` giữ Ctrl+Alt+Shift+phím cho app.
+    grab: bool,
 }
 
 impl Ui for App {
@@ -55,6 +57,10 @@ impl Ui for App {
 
     fn on_key(&mut self, press: &KeyPress, _cx: &mut macon_ui::app::UiCx<'_>) -> EventFlow {
         self.escapes += usize::from(press.key == InputKey::Named(NamedKey::Escape));
+        let m = press.modifiers;
+        if self.grab && m.ctrl && m.alt && m.shift {
+            return EventFlow::Handled;
+        }
         EventFlow::Continue
     }
 }
@@ -88,6 +94,7 @@ fn with(spec: DockSpec) -> Harness<App> {
         ignore: false,
         disabled: false,
         escapes: 0,
+        grab: false,
     };
     Harness::new(app, Size::new(1008.0, 608.0))
 }
@@ -703,4 +710,34 @@ fn the_preview_follows_a_new_layout_under_a_still_pointer() {
     assert_ne!(before, after);
     let shown = rects(&mut h);
     assert!(shown.contains(&after) && !shown.contains(&before));
+}
+
+#[test]
+fn the_keyboard_moves_the_selected_tab_to_an_outer_edge() {
+    let edges = [
+        ("ArrowLeft", DockSide::Left),
+        ("ArrowRight", DockSide::Right),
+        ("ArrowUp", DockSide::Top),
+        ("ArrowDown", DockSide::Bottom),
+    ];
+    for (key, side) in edges {
+        let mut h = start();
+        h.press("Tab");
+        h.press(&format!("Ctrl+Alt+Shift+{key}"));
+        assert_eq!(h.app().sent, [moved("a", DockTarget::Edge(side))]);
+    }
+    // Bảng duy nhất của dock: mép nào cũng là chỗ cũ.
+    let mut h = with(tabs(&["a"]));
+    h.press("Tab");
+    h.press("Ctrl+Alt+Shift+ArrowLeft");
+    assert_eq!(h.app().sent, []);
+}
+
+#[test]
+fn the_app_sees_the_edge_keys_first() {
+    let mut h = start();
+    h.app_mut().grab = true;
+    h.press("Tab");
+    h.press("Ctrl+Alt+Shift+ArrowLeft");
+    assert_eq!(h.app().sent, []);
 }
