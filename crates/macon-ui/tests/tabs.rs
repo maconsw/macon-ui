@@ -760,6 +760,13 @@ fn wheel_scrolls_horizontally_clamped_and_leaves_a_fitting_bar_alone() {
             .wheel(&fits.strip(), ScrollDelta::Lines { x: 0.0, y: -3.0 }),
         TabResponse::Ignored
     );
+    for x in [25.0, -25.0] {
+        assert_eq!(
+            fits.bar()
+                .wheel(&fits.strip(), ScrollDelta::Points { x, y: 0.0 }),
+            TabResponse::Ignored
+        );
+    }
 
     let scene = Scene::light(many_tabs(30), 600.0);
     let strip = scene.strip();

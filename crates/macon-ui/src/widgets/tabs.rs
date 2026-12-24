@@ -250,8 +250,8 @@ impl<Msg: Clone> TabBar<Msg> {
     }
 
     /// Experimental: Con lăn tại thanh. Trục ngang (`x`) cùng chiều với `scroll_row` (`x > 0` về đầu, theo
-    /// winit); con lăn dọc (`y`) cũng cuộn ngang (`y < 0`, tức cuộn xuống, đi sang phải). Không cuộn được (không tràn, hoặc đã ở đầu mút) thì `Ignored` để sự kiện
-    /// đi tiếp.
+    /// winit); con lăn dọc (`y`) cũng cuộn ngang (`y < 0`, tức cuộn xuống, đi sang phải). Không cuộn được
+    /// (không tràn, hoặc đã ở đầu mút) thì `Ignored` để sự kiện đi tiếp.
     pub fn wheel(&self, strip: &TabStrip, delta: ScrollDelta) -> TabResponse<Msg> {
         let (x, y, unit) = match delta {
             ScrollDelta::Lines { x, y } => (x, y, WHEEL_LINE_DP),
