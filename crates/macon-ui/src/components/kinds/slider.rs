@@ -7,7 +7,7 @@ use crate::engine::input::{Key, NamedKey};
 /// Bề rộng tự nhiên (dp) của vùng nội dung, khi app không đặt.
 pub(crate) const NATURAL_WIDTH: f32 = 160.0;
 
-/// Sai số (tính bằng bước) khi hỏi một giá trị có nằm trên nấc không: `0.3 / 0.1` là `2.9999999999999996`.
+/// Sai số nhỏ nhất (tính bằng bước) khi hỏi một giá trị có nằm trên nấc không: `0.3 / 0.1` là `2.9999999999999996`. Xem [`Slider::near`].
 const NEAR: f64 = 1e-6;
 
 /// Experimental: Thanh trượt chọn một số; đưa vào [`Element::slider`](crate::components::Element::slider).
@@ -85,6 +85,12 @@ impl<Msg> Slider<Msg> {
         }
     }
 
+    /// Sai số (tính bằng bước) khi hỏi một giá trị có nằm trên nấc không. Nấc là `f64` nên bị làm tròn theo độ lớn của chính nó, không theo
+    /// bước: ở 1.7e9 nó lệch tới 1.2e-7, với bước 0.001 là 1.2e-4 bước. Bốn epsilon phủ lần làm tròn đó và các phép tính quanh nó.
+    fn near(&self, step: f64) -> f64 {
+        NEAR + 4.0 * f64::EPSILON * self.min.abs().max(self.max.abs()) / step
+    }
+
     /// Giá trị chọn được gần nhất với phần `fraction` của khoảng (bị kẹp vào `0.0..=1.0`).
     pub(crate) fn at(&self, fraction: f64) -> f64 {
         let raw = self.min + (self.max - self.min) * fraction.clamp(0.0, 1.0);
@@ -92,7 +98,7 @@ impl<Msg> Slider<Msg> {
         let Some(step) = self.step else {
             return raw;
         };
-        let last = ((self.max - self.min) / step + NEAR).floor();
+        let last = ((self.max - self.min) / step + self.near(step)).floor();
         let notch = self.notch(((raw - self.min) / step).round().min(last), step);
         // `max` ngoài lưới cũng là một nấc.
         if self.max - raw < (raw - notch).abs() {
@@ -105,7 +111,7 @@ impl<Msg> Slider<Msg> {
     /// Nấc thứ `n`, kẹp vào khoảng. Sát `max` thì là đúng `max`, để mười bước 0,1 tới 1,0 chứ không phải 0,999….
     fn notch(&self, n: f64, step: f64) -> f64 {
         let value = self.min + n.max(0.0) * step;
-        if value >= self.max - NEAR * step {
+        if value >= self.max - self.near(step) * step {
             self.max
         } else {
             value
@@ -143,9 +149,9 @@ impl<Msg> Slider<Msg> {
         };
         let at = (value - self.min) / step;
         if up {
-            self.notch((at + NEAR).floor() + count, step)
+            self.notch((at + self.near(step)).floor() + count, step)
         } else {
-            self.notch((at - NEAR).ceil() - count, step)
+            self.notch((at - self.near(step)).ceil() - count, step)
         }
     }
 }

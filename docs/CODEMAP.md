@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 96 tệp nguồn, 23 widget, 8 seam (trait), 535 `#[test]` trong `src/`, 74 tệp test tích hợp (1495 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 96 tệp nguồn, 23 widget, 8 seam (trait), 535 `#[test]` trong `src/`, 74 tệp test tích hợp (1496 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -369,7 +369,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `slider.rs` (theo import; 30 test)
+  - `slider.rs` (theo import; 31 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
@@ -701,7 +701,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `slider.rs` (theo import; 30 test)
+  - `slider.rs` (theo import; 31 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
@@ -958,7 +958,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo import; 50 test)
   - `progress.rs` (theo import; 8 test)
   - `radio.rs` (theo import; 23 test)
-  - `slider.rs` (theo import; 30 test)
+  - `slider.rs` (theo import; 31 test)
   - `split.rs` (theo import; 17 test)
   - `switch.rs` (theo import; 15 test)
   - `table_columns.rs` (theo import; 25 test)
@@ -1044,7 +1044,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `slider.rs` (theo import; 30 test)
+  - `slider.rs` (theo import; 31 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
@@ -1149,7 +1149,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
-  - `slider.rs` (theo import; 30 test)
+  - `slider.rs` (theo import; 31 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `switch.rs` (theo import; 15 test)
@@ -1305,7 +1305,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `radio.rs` (theo import; 23 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
-  - `slider.rs` (theo import; 30 test)
+  - `slider.rs` (theo import; 31 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `split_table.rs` (theo import; 1 test)
@@ -1578,7 +1578,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/widgets/slider.rs:70`): `slider` L73
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
-  - `slider.rs` (theo tên; 30 test)
+  - `slider.rs` (theo tên; 31 test)
 
 ## widgets::split
 

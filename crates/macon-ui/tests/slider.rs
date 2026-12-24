@@ -522,3 +522,31 @@ fn a_rejected_value_is_forgotten_at_the_next_view() {
     release_at(&mut h, p);
     assert_eq!(log(&h), [10.0, 10.0, 10.0]);
 }
+
+// ---- Độ chính xác của bước ----
+
+/// `min` rất lớn so với bước: mỗi giá trị lệch nấc của nó cỡ 1e-4 bước vì làm tròn, mà phím vẫn đi từng nấc.
+#[test]
+fn keys_do_not_stick_when_the_minimum_dwarfs_the_step() {
+    const MIN: f64 = 1.7e9;
+    let mut h: Volume = start(
+        MIN,
+        |v| {
+            Element::slider(
+                Slider::new(*v, Msg::Widget)
+                    .range(MIN, MIN + 1.0)
+                    .step(0.001),
+            )
+        },
+        |v, new| *v = new,
+    );
+    focus(&mut h);
+    for n in 1..=20 {
+        h.press("Right");
+        assert_eq!(h.app().value, MIN + f64::from(n) * 0.001, "nấc {n}");
+    }
+    for n in (0..20).rev() {
+        h.press("Left");
+        assert_eq!(h.app().value, MIN + f64::from(n) * 0.001, "nấc {n}");
+    }
+}
