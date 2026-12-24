@@ -368,3 +368,14 @@ fn masking_the_focused_field_mid_composition_commits_the_preedit() {
     assert_eq!((h.app().secret.as_str(), h.app().changes), ("abxyz", 1));
     assert_eq!(h.host().ime_allowed_calls().last(), Some(&false));
 }
+
+/// Ô che bị gỡ khi đang soạn: chữ dở chờ trong runtime cũng không được in.
+#[test]
+fn the_debug_of_a_runtime_holding_an_interrupted_preedit_does_not_show_it() {
+    let mut h = login("");
+    h.ime_preedit(SECRET, None);
+    let mut runtime = h.ui_app().runtime().clone();
+    let empty: Element<Msg> = Element::column(vec![]);
+    runtime.reconcile(&empty).expect("reconcile");
+    assert_hidden(&format!("{runtime:?}"), "UiRuntime");
+}

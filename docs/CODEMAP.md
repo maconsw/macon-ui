@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 86 tệp nguồn, 19 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 69 tệp test tích hợp (1407 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 86 tệp nguồn, 19 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 69 tệp test tích hợp (1408 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -369,7 +369,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `text_mask.rs` (theo import; 13 test)
+  - `text_mask.rs` (theo import; 14 test)
   - `text_undo.rs` (theo import; 20 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -534,7 +534,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input.rs` (theo import; 54 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `text_mask.rs` (theo import; 13 test)
+  - `text_mask.rs` (theo import; 14 test)
   - `text_undo.rs` (theo import; 20 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -689,7 +689,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `text_mask.rs` (theo import; 13 test)
+  - `text_mask.rs` (theo import; 14 test)
   - `text_undo.rs` (theo import; 20 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -725,7 +725,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `tabs.rs` (theo import; 57 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
-  - `text_mask.rs` (theo import; 13 test)
+  - `text_mask.rs` (theo import; 14 test)
 
 ## painter
 
@@ -794,11 +794,12 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `pub use`: `WidgetState` L40
 - Phương thức (`impl Type`):
   - `KeyPress` (`src/runtime.rs:300`): `new` L302
-  - `UiRuntime` (`src/runtime.rs:520`): `new` L522, `reconcile` L533, `len` L1051, `is_empty` L1056, `contains` L1061, `state` L1066, `state_mut` L1071, `capture` L1076, `capture_mut` L1081, `focused` L1141, `hovered` L1146, `scroll_offset` L1187
+  - `UiRuntime` (`src/runtime.rs:531`): `new` L533, `reconcile` L544, `len` L1062, `is_empty` L1067, `contains` L1072, `state` L1077, `state_mut` L1082, `capture` L1087, `capture_mut` L1092, `focused` L1152, `hovered` L1157, `scroll_offset` L1198
 - `impl Trait for Type`:
   - `fmt::Display for ReconcileError` (`src/runtime.rs:60`): `fmt`
   - `std::error::Error for ReconcileError` (`src/runtime.rs:70`): (không có `fn`)
   - `Iterator for Preorder` (`src/runtime.rs:204`): `next`
+  - `fmt::Debug for Interrupted` (`src/runtime.rs:512`): `fmt`
   - `fmt::Debug for UiCx` (`src/runtime/cx.rs:40`): `fmt`
 - Phụ thuộc: `capture`, `components`, `host`, `id`, `invalidation`, `keyboard`, `retained`, `text_edit`, `themes`, `widget_state`
 - Được dùng bởi: `app`, `dispatch`, `layouts`, `paint`, `testing`, `widgets`
@@ -865,7 +866,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `text_mask.rs` (theo import; 13 test)
+  - `text_mask.rs` (theo import; 14 test)
   - `text_undo.rs` (theo import; 20 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -1022,7 +1023,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `text_mask.rs` (theo import; 13 test)
+  - `text_mask.rs` (theo import; 14 test)
   - `text_undo.rs` (theo import; 20 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -1052,7 +1053,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 17
 - Test tích hợp (`tests/`):
   - `text_edit.rs` (theo tên; 65 test)
-  - `text_mask.rs` (theo import; 13 test)
+  - `text_mask.rs` (theo import; 14 test)
   - `text_undo.rs` (theo import; 20 test)
 
 ## themes
@@ -1116,7 +1117,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input.rs` (theo import; 54 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
-  - `text_mask.rs` (theo import; 13 test)
+  - `text_mask.rs` (theo import; 14 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -1265,7 +1266,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `text_mask.rs` (theo import; 13 test)
+  - `text_mask.rs` (theo import; 14 test)
   - `text_undo.rs` (theo import; 20 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -1601,7 +1602,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_row.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `text_area.rs` (theo import; 59 test)
-  - `text_mask.rs` (theo import; 13 test)
+  - `text_mask.rs` (theo import; 14 test)
   - `text_undo.rs` (theo import; 20 test)
 
 ## widgets::virtual_list
