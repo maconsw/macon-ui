@@ -773,10 +773,14 @@ fn wheel_scrolls_horizontally_clamped_and_leaves_a_fitting_bar_alone() {
         bar.wheel(&strip, ScrollDelta::Points { x: 0.0, y: -10.0 }),
         TabResponse::Scroll(10.0)
     );
-    // Trục ngang cũng cuộn, x > 0 sang phải.
+    // Trục ngang cùng chiều với `scroll_row`: x < 0 sang phải, x > 0 về đầu (ở đầu trái thì không đổi).
+    assert_eq!(
+        bar.wheel(&strip, ScrollDelta::Points { x: -25.0, y: 0.0 }),
+        TabResponse::Scroll(25.0)
+    );
     assert_eq!(
         bar.wheel(&strip, ScrollDelta::Points { x: 25.0, y: 0.0 }),
-        TabResponse::Scroll(25.0)
+        TabResponse::Ignored
     );
     // Ở đầu trái, cuộn thêm sang trái không đổi gì.
     assert_eq!(
@@ -803,7 +807,7 @@ fn huge_wheel_steps_clamp_in_their_direction() {
     for (delta, want) in [
         (
             ScrollDelta::Lines {
-                x: f32::MAX,
+                x: -f32::MAX,
                 y: 0.0,
             },
             max,
@@ -817,14 +821,14 @@ fn huge_wheel_steps_clamp_in_their_direction() {
         ),
         (
             ScrollDelta::Points {
-                x: f32::MAX,
+                x: -f32::MAX,
                 y: 0.0,
             },
             max,
         ),
         (
             ScrollDelta::Lines {
-                x: -f32::MAX,
+                x: f32::MAX,
                 y: 0.0,
             },
             0.0,
@@ -838,7 +842,7 @@ fn huge_wheel_steps_clamp_in_their_direction() {
         ),
         (
             ScrollDelta::Points {
-                x: -f32::MAX,
+                x: f32::MAX,
                 y: 0.0,
             },
             0.0,

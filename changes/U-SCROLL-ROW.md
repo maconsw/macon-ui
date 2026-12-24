@@ -30,7 +30,6 @@
 ## Giới hạn
 
 - Cột `fill` khi thiếu chỗ thì ở `min`: kéo vạch của nó làm hẹp cột kề và cả bảng, vạch không theo con trỏ.
-- `TabBar` cuộn `x` theo chiều **ngược** với `scroll_row` (`TabBar::wheel` cộng `x` dương thành cuộn sang phải). Có từ trước, chưa sửa.
 - Chưa đo khung cuộn ngang: mép cột đổi nên hình học của các hàng đang thấy được tính lại ở mỗi khung.
 - Chưa có golden, chưa thử touchpad và cửa sổ thật.
 
