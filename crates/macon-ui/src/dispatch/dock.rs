@@ -13,9 +13,16 @@
 //!
 //! Chỗ cũ của tab, vạch, và ngoài dock thì không có đích: không hình, nhả không phát gì. Lần kéo bị bỏ khi lần nhấn không còn hiệu lực
 //! (thanh mất capture, tab biến mất, nhấn nút khác, cửa sổ mất focus, dock vô hiệu) hoặc bằng Esc ([`escape`]).
+//!
+//! Giữ tab ở một đầu ([`SCROLL_ZONE`]) của thanh tab còn cuộn được về phía đó thì dải tab tự cuộn, mỗi [`SCROLL_TICK`] một bước, cả khi
+//! con trỏ đứng yên. [`follow`] chạy cuối mỗi sự kiện và là chỗ duy nhất hẹn hay huỷ hẹn giờ đó: hết một điều kiện (tới mép, rời
+//! vùng, lần kéo bị bỏ, thanh biến mất) thì không còn hẹn. Nó cũng tính lại hình xem trước, nên hình theo độ lệch cuộn và layout mới.
+
+use std::time::Duration;
 
 use super::{
-    Behavior, Env, InputIndex, InputNode, InputState, PressSlot, TabButton, user_focus_visible,
+    Behavior, Env, InputIndex, InputNode, InputState, PressSlot, TabButton, scroll_offset,
+    user_focus_visible,
 };
 use crate::components::kinds::dock::{DockCell, DockParts};
 use crate::components::kinds::tabs::TabBar;
@@ -25,7 +32,7 @@ use crate::engine::input::{Key, Modifiers, NamedKey, PhysicalKey};
 use crate::id::{Key as PanelKey, WidgetId};
 use crate::keyboard::KeyDest;
 use crate::runtime::UiRuntime;
-use crate::widgets::tabs::{TabFrames, TabTarget};
+use crate::widgets::tabs::{TabFrames, TabStrip, TabTarget};
 
 /// Con trỏ phải rời điểm nhấn quá chừng này (dp) thì lần nhấn mới thành lần kéo.
 const THRESHOLD: f32 = 6.0;
@@ -41,6 +48,13 @@ const SPLIT_SHARE: f32 = 0.25;
 const EDGE_SHARE: f32 = 0.25;
 /// Bề rộng (dp) của vạch chỉ chỗ chèn trong thanh tab.
 const CARET: f32 = 3.0;
+/// Bề rộng (dp) của vùng tự cuộn ở mỗi đầu dải tab, tính từ mép dải vào trong; nút cuộn ở ngoài dải cũng thuộc vùng này. Dải hẹp thì
+/// mỗi vùng không quá một phần ba dải.
+const SCROLL_ZONE: f32 = 24.0;
+/// Khoảng cách hai bước tự cuộn.
+const SCROLL_TICK: Duration = Duration::from_millis(16);
+/// Một bước tự cuộn (dp): khoảng 500 dp mỗi giây.
+const SCROLL_STEP: f32 = 8.0;
 
 /// Lần kéo tab đang giữ (nằm trong `InputState`).
 #[derive(Debug, Clone)]
@@ -52,6 +66,15 @@ pub(super) struct TabDrag {
     from: Point,
     /// Đã quá ngưỡng: không còn là cú nhấp.
     moving: bool,
+}
+
+/// Thanh tab đang focus mà bảng của nó vừa được xin dời đi: nếu lần dựng kế bỏ thanh đó (bảng cuối của nhóm đã đi), focus theo bảng
+/// ([`follow_focus`]). Id của nhóm mới do app cấp khi `apply`, nên lúc phát chưa biết đích.
+#[derive(Debug, Clone)]
+pub(super) struct FocusMove {
+    dock: WidgetId,
+    bar: WidgetId,
+    panel: PanelKey,
 }
 
 /// Một nhóm của `dock` trong chỉ mục.
@@ -136,10 +159,47 @@ fn nearest(r: Rect, p: Point, unit: impl Fn(DockSide) -> f32) -> (DockSide, f32)
         .fold(first, |a, b| if b.1 < a.1 { b } else { a })
 }
 
+/// Phần của dock chứa một điểm.
+enum Zone<'g, 'a, Msg> {
+    /// Quá xa ngoài dock.
+    Outside,
+    /// Mép ngoài.
+    Edge(DockSide),
+    /// Thanh tab của một nhóm.
+    Bar(&'g Group<'a, Msg>),
+    /// Còn lại: nội dung một nhóm, hay vạch.
+    Inside,
+}
+
+/// Phần của dock `area` chứa `p`, theo thứ tự của bảng đầu tệp.
+fn zone_at<'g, 'a, Msg>(area: Rect, groups: &'g [Group<'a, Msg>], p: Point) -> Zone<'g, 'a, Msg> {
+    let outer = |side| match side {
+        DockSide::Top => TOP_EDGE,
+        DockSide::Left | DockSide::Right | DockSide::Bottom => EDGE,
+    };
+    let (side, depth) = nearest(area, p, outer);
+    // `depth < 1`: trong dải của cạnh đó, hay ở ngoài nó. NaN không vào nhánh nào.
+    let beyond = -depth * outer(side);
+    if beyond > OUTSIDE {
+        return Zone::Outside;
+    }
+    match groups.iter().find(|group| group.node.rect.contains(p)) {
+        Some(group) if depth >= 1.0 || side != DockSide::Top => Zone::Bar(group),
+        _ if depth < 1.0 => Zone::Edge(side),
+        _ => Zone::Inside,
+    }
+}
+
+/// Dải tab của `bar`: khung đã vẽ, với độ lệch cuộn **hiện hành** (tự cuộn và con lăn đổi nó trước khung kế).
+fn strip_of(frames: &TabFrames, runtime: &UiRuntime, bar: &WidgetId) -> Option<TabStrip> {
+    let frame = frames.get(bar)?;
+    Some(frame.strip.rescrolled(scroll_offset(runtime, bar)))
+}
+
 /// Đích và hình xem trước khi thả `panel` tại `p` (bảng ở đầu tệp).
 fn target_at<Msg>(
     index: &InputIndex<Msg>,
-    frames: &TabFrames,
+    strip_of: impl Fn(&WidgetId) -> Option<TabStrip>,
     (dock, parts): (usize, &DockParts<Msg>),
     panel: &PanelKey,
     p: Point,
@@ -153,24 +213,18 @@ fn target_at<Msg>(
     let source = groups.iter().find(|group| place(group).is_some())?;
     let lone = source.bar.tabs().len() == 1;
 
-    let outer = |side| match side {
-        DockSide::Top => TOP_EDGE,
-        DockSide::Left | DockSide::Right | DockSide::Bottom => EDGE,
+    let over_bar = match zone_at(area, &groups, p) {
+        Zone::Outside => return None,
+        Zone::Edge(side) => {
+            // Bảng duy nhất của cả dock: mép nào cũng là chỗ cũ.
+            let preview = side_of(area, side, EDGE_SHARE);
+            return (!lone || groups.len() > 1).then_some((DockTarget::Edge(side), preview));
+        }
+        Zone::Bar(group) => Some(group),
+        Zone::Inside => None,
     };
-    let (side, depth) = nearest(area, p, outer);
-    // `depth < 1`: trong dải của cạnh đó, hay ở ngoài nó. NaN không vào nhánh nào.
-    let beyond = -depth * outer(side);
-    if beyond > OUTSIDE {
-        return None;
-    }
-    let over_bar = groups.iter().find(|group| group.node.rect.contains(p));
-    if depth < 1.0 && (over_bar.is_none() || side == DockSide::Top) {
-        // Bảng duy nhất của cả dock: mép nào cũng là chỗ cũ.
-        let preview = side_of(area, side, EDGE_SHARE);
-        return (!lone || groups.len() > 1).then_some((DockTarget::Edge(side), preview));
-    }
     if let Some(group) = over_bar {
-        let strip = &frames.get(&group.node.id)?.strip;
+        let strip = strip_of(&group.node.id)?;
         let count = group.bar.tabs().len();
         let middle = |i: usize| {
             let tab = strip.tab_rect(i);
@@ -261,13 +315,14 @@ fn alive(runtime: &UiRuntime, input: &InputState, drag: &TabDrag) -> bool {
 fn drop_at<Msg>(env: &Env<'_, Msg>, position: Point) -> Option<(Msg, Rect)> {
     let drag = env.input.tab_drag.as_ref().filter(|drag| drag.moving)?;
     let (dock, _, parts) = dock_of(env.index, env.index.node(&drag.bar)?)?;
-    let (to, preview) = target_at(env.index, env.frames, (dock, parts), &drag.panel, position)?;
+    let strip = |bar: &WidgetId| strip_of(env.frames, env.runtime, bar);
+    let (to, preview) = target_at(env.index, strip, (dock, parts), &drag.panel, position)?;
     let panel = drag.panel.clone();
     let msg = parts.on_action.call(DockAction::Move { panel, to });
     Some((msg, preview))
 }
 
-/// Con trỏ tới `position`: quá ngưỡng thì bắt đầu kéo; đang kéo thì đổi hình xem trước.
+/// Con trỏ tới `position`: quá ngưỡng thì bắt đầu kéo. Hình xem trước do [`follow`] đặt ở cuối sự kiện.
 pub(super) fn drag_to<Msg>(env: &mut Env<'_, Msg>, position: Point) {
     if settle(env.runtime, env.input) {
         env.host.request_redraw();
@@ -277,11 +332,72 @@ pub(super) fn drag_to<Msg>(env: &mut Env<'_, Msg>, position: Point) {
     };
     let (dx, dy) = (position.x - drag.from.x, position.y - drag.from.y);
     drag.moving |= dx.hypot(dy) > THRESHOLD;
-    let dock = drag.dock.clone();
-    let preview = drop_at(env, position).map(|(_, preview)| preview);
-    if env.runtime.set_drop_preview(&dock, preview) {
+}
+
+/// Thanh tab cần tự cuộn lúc này và độ lệch sau một bước; `None`: không đang kéo, con trỏ không ở đầu một thanh, hay thanh đã tới mép.
+fn scroll_wanted<Msg>(env: &Env<'_, Msg>) -> Option<(WidgetId, f32)> {
+    let drag = env.input.tab_drag.as_ref().filter(|drag| drag.moving)?;
+    let p = env.input.pointer?;
+    let (dock, node, parts) = dock_of(env.index, env.index.node(&drag.bar)?)?;
+    let groups = groups(env.index, dock, parts);
+    let Zone::Bar(group) = zone_at(node.rect, &groups, p) else {
+        return None;
+    };
+    let strip = strip_of(env.frames, env.runtime, &group.node.id)?;
+    let tabs = strip.strip_rect();
+    let zone = SCROLL_ZONE.min(tabs.size.width / 3.0);
+    let step = if p.x < tabs.origin.x + zone && strip.can_scroll_prev() {
+        -SCROLL_STEP
+    } else if p.x > right(tabs) - zone && strip.can_scroll_next() {
+        SCROLL_STEP
+    } else {
+        return None;
+    };
+    let offset = strip.clamp_scroll(strip.scroll() + step);
+    Some((group.node.id.clone(), offset))
+}
+
+/// Cuối mỗi sự kiện, trên chỉ mục, khung và độ lệch cuộn lúc đó: đặt hình xem trước theo vị trí con trỏ đã lưu, và giữ hẹn giờ tự cuộn
+/// khớp với [`scroll_wanted`] (cần mà chưa có thì hẹn, không cần nữa thì huỷ).
+pub(crate) fn follow<Msg>(env: &mut Env<'_, Msg>) {
+    if settle(env.runtime, env.input) {
         env.host.request_redraw();
     }
+    if let Some(drag) = &env.input.tab_drag {
+        let dock = drag.dock.clone();
+        // Con trỏ đã rời cửa sổ: không có chỗ thả nên không có hình.
+        let position = env.input.pointer;
+        let preview = position
+            .and_then(|p| drop_at(env, p))
+            .map(|(_, preview)| preview);
+        if env.runtime.set_drop_preview(&dock, preview) {
+            env.host.request_redraw();
+        }
+    }
+    let wanted = scroll_wanted(env).is_some();
+    env.ui_timers
+        .keep_tab_scroll(env.host, wanted.then_some(SCROLL_TICK));
+}
+
+/// Hẹn giờ tự cuộn vừa bắn: cuộn một bước nếu còn cần. [`follow`] hẹn bước kế.
+pub(crate) fn scroll_tick<Msg>(env: &mut Env<'_, Msg>) {
+    if let Some((bar, offset)) = scroll_wanted(env)
+        && env.runtime.set_scroll_offset(&bar, offset)
+    {
+        env.host.request_redraw();
+    }
+}
+
+/// Thanh `bar` còn chứa tab đang được **kéo** (đã quá ngưỡng) hay không: tab đó cuộn khuất vẫn giữ lần nhấn, để kéo nó tới đầu kia của
+/// chính thanh ấy được.
+pub(super) fn carries<Msg>(input: &InputState, bar: &InputNode<Msg>) -> bool {
+    let drag = input.tab_drag.as_ref();
+    drag.is_some_and(|drag| {
+        drag.moving
+            && drag.bar == bar.id
+            && matches!(&bar.behavior, Behavior::TabBar(tabs)
+                if tabs.tabs().iter().any(|tab| tab.key == drag.panel))
+    })
 }
 
 /// Nhả nút chính tại `position`, trước khi capture và lần nhấn được nhả. `Some`: đó là lần thả (có thể không phát gì), không phải cú
@@ -289,11 +405,43 @@ pub(super) fn drag_to<Msg>(env: &mut Env<'_, Msg>, position: Point) {
 pub(super) fn release<Msg>(env: &mut Env<'_, Msg>, position: Point) -> Option<Vec<Msg>> {
     drag_to(env, position);
     let dropped = drop_at(env, position).map(|(msg, _)| msg);
+    if dropped.is_some()
+        && let Some(drag) = env.input.tab_drag.clone()
+    {
+        expect_focus(env, drag.dock, drag.bar, drag.panel);
+    }
     let moving = env.input.tab_drag.as_ref().is_some_and(|drag| drag.moving);
     if cancel(env.runtime, env.input) {
         env.host.request_redraw();
     }
     moving.then(|| dropped.into_iter().collect())
+}
+
+/// Sắp phát `Move` cho `panel` của thanh `bar`: nhớ nó nếu thanh đang focus.
+fn expect_focus<Msg>(env: &mut Env<'_, Msg>, dock: WidgetId, bar: WidgetId, panel: PanelKey) {
+    if env.runtime.focused() == Some(&bar) {
+        env.input.dock_focus = Some(FocusMove { dock, bar, panel });
+    }
+}
+
+/// Ở lần dựng khung kế sau một `Move` (`index` là chỉ mục mới): thanh tab nên nhận focus, tức thanh đang chứa bảng đã dời, khi thanh cũ
+/// không còn và chưa ai khác giữ focus. Lấy yêu cầu ra dù dùng hay không: app từ chối hay hoãn lệnh thì nó hết hạn.
+pub(crate) fn follow_focus<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &UiRuntime,
+    input: &mut InputState,
+) -> Option<WidgetId> {
+    let moved = input.dock_focus.take()?;
+    if runtime.focused().is_some() || index.node(&moved.bar).is_some() {
+        return None;
+    }
+    let dock = index.position(&moved.dock)?;
+    let holds = |node: &&InputNode<Msg>| {
+        node.parent == Some(dock)
+            && matches!(&node.behavior, Behavior::TabBar(bar)
+                if bar.tabs().iter().any(|tab| tab.key == moved.panel))
+    };
+    index.nodes.iter().find(holds).map(|node| node.id.clone())
 }
 
 /// Bỏ lần kéo đang giữ, không phát gì. `true` nếu hình xem trước vừa mất (cần một khung).
@@ -343,7 +491,8 @@ pub(crate) fn escape<Msg>(
 }
 
 /// Phím trên thanh tab `node` của một dock, cho tab đang chọn: Ctrl+Shift+←/→ dời nó một chỗ trong thanh, quá đầu mút thì sang nhóm kế
-/// (focus đi theo); Alt+Shift+mũi tên tách nó về phía đó của nhóm. `None`: không phải phím của dock.
+/// (focus đi theo); Alt+Shift+mũi tên tách nó về phía đó của nhóm; Ctrl+Alt+Shift+mũi tên đưa nó ra mép đó của dock. `None`: không phải
+/// phím của dock.
 pub(super) fn key<Msg>(
     env: &mut Env<'_, Msg>,
     node: &InputNode<Msg>,
@@ -360,15 +509,21 @@ pub(super) fn key<Msg>(
         Key::Named(NamedKey::ArrowDown) => DockSide::Bottom,
         _ => return None,
     };
-    if !modifiers.shift || modifiers.logo || modifiers.ctrl == modifiers.alt {
+    if !modifiers.shift || modifiers.logo || !(modifiers.ctrl || modifiers.alt) {
         return None;
     }
-    let (dock, _, parts) = dock_of(env.index, node)?;
+    let (dock, dock_node, parts) = dock_of(env.index, node)?;
     let groups = groups(env.index, dock, parts);
     let own = groups.iter().position(|group| group.node.id == node.id)?;
     let (at, count) = (bar.selected_index()?, bar.tabs().len());
     let group = groups[own].id;
-    let (to, focus) = if modifiers.alt {
+    let (to, focus) = if modifiers.ctrl && modifiers.alt {
+        // Bảng duy nhất của cả dock: mép nào cũng là chỗ cũ.
+        (
+            (count > 1 || groups.len() > 1).then_some(DockTarget::Edge(side)),
+            None,
+        )
+    } else if modifiers.alt {
         let to = DockTarget::Beside { group, side };
         ((count > 1).then_some(to), None)
     } else {
@@ -394,9 +549,15 @@ pub(super) fn key<Msg>(
         return Some(Vec::new());
     };
     let panel = bar.tabs()[at].key.clone();
-    let msg = parts.on_action.call(DockAction::Move { panel, to });
+    let action = DockAction::Move {
+        panel: panel.clone(),
+        to,
+    };
+    let msg = parts.on_action.call(action);
     if focus.is_some() {
         user_focus_visible(env, focus);
+    } else {
+        expect_focus(env, dock_node.id.clone(), node.id.clone(), panel);
     }
     Some(vec![msg])
 }

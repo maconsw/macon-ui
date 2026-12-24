@@ -228,7 +228,7 @@ fn paint_label(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, label: &str) {
         painter.snap(content.origin.x + box_slot(painter.theme)),
         painter.snap(content.origin.y + dy),
     );
-    let style = painter.theme.typography.style_for(ctx.style.text);
+    let style = ctx.style.text_style(&painter.theme.typography);
     let color = painter.text_color(ctx);
     painter.text(TextPrimitive::new(origin, label, color, style));
 }

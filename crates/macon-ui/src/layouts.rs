@@ -1035,10 +1035,10 @@ fn scroll_info(
 ///   xuống dòng); nút và lá không con giữ cỡ tự nhiên; `Row` không co con theo trục chính.
 /// - `Stack`: mỗi con theo `Length` của nó trên từng trục; `align` căn theo chiều ngang, `justify` căn
 ///   theo chiều dọc (`SpaceBetween` như `Start`).
-/// - `Label`: đo chữ theo `typography.style_for(StyleProps::text)` (cùng kiểu với chữ do `paint` vẽ); chỉ khi
+/// - `Label`: đo chữ theo `StyleProps::text_style` (vai trò chữ, độ đậm, kiểu nghiêng; cùng kiểu với chữ do `paint` vẽ); chỉ khi
 ///   `StyleProps::wrap` (mặc định tắt) và bề rộng nội dung hẹp hơn chữ thì đo lại với
 ///   `max_width` = bề rộng nội dung để xuống dòng (kể cả khi bề rộng nội dung là 0: khi đó `max_width` = 0
-///   và chiều cao do bản đo quyết định; `FixedAdvanceMeasure` coi 0 là không xuống dòng). `Button`: chữ theo `style_for(StyleProps::text)` cộng padding mặc định
+///   và chiều cao do bản đo quyết định; `FixedAdvanceMeasure` coi 0 là không xuống dòng). `Button`: chữ theo `StyleProps::text_style` cộng padding mặc định
 ///   `spacing.md` ngang và `spacing.xs` dọc, chiều cao `Hug`/`Fill` không nhỏ hơn 32 dp (cỡ điều khiển
 ///   của chuẩn nhìn) ở mọi trục xếp (chia `Fill` trên trục chính dọc, `Stretch` và `Fill` trên trục phụ,
 ///   `Stack`); `Fixed` hay `min` tường minh được tôn trọng, còn `max` tường minh nhỏ hơn 32 dp thắng sàn. Chữ của nút không xuống dòng.
@@ -1345,7 +1345,7 @@ pub(crate) fn layout_resolved<Msg>(
             }
             let k = kind_layout(element.kind(), theme);
             let props = element.layout_props();
-            let text_style = theme.typography.style_for(element.style_props().text);
+            let text_style = element.style_props().text_style(&theme.typography);
             let pad = effective_padding(element, theme);
             let floor = match k.rows {
                 Some(rows) => rows as f32 * line_height(&text_style) + pad.vertical(),

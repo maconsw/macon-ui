@@ -22,9 +22,10 @@ use crate::components::kinds::text_input::TextInput;
 use crate::components::kinds::virtual_list::VirtualList;
 use crate::engine::geometry::Size;
 use crate::engine::input::{CursorIcon, Key as InputKey, NamedKey};
+use crate::engine::text::{FontStyle, FontWeight, TextStyle};
 use crate::id::Key;
 use crate::layout_types::{Align, Insets, Justify, LayoutProps, Length};
-use crate::themes::ColorRole;
+use crate::themes::{ColorRole, Typography};
 
 pub use crate::themes::roles::TextRole;
 
@@ -85,6 +86,10 @@ pub enum Tone {
 pub struct StyleProps {
     /// Vai trò chữ (kiểu chữ).
     pub text: TextRole,
+    /// Độ đậm của chữ; `None` là theo kiểu của vai trò trong theme.
+    pub font_weight: Option<FontWeight>,
+    /// Kiểu nghiêng của chữ; `None` là theo kiểu của vai trò trong theme.
+    pub font_style: Option<FontStyle>,
     /// Màu chữ tường minh; `None` là tự chọn màu "trên" nền gần nhất có vẽ.
     pub color: Option<ColorRole>,
     /// Màu nền (với nút, nền do [`Tone`] quyết nên trường này bị bỏ qua).
@@ -99,6 +104,22 @@ pub struct StyleProps {
     pub wrap: bool,
     /// Vô hiệu: vẽ mờ đi và không có lớp trạng thái hover/pressed.
     pub disabled: bool,
+}
+
+impl StyleProps {
+    /// Kiểu chữ của phần tử: kiểu của vai trò [`StyleProps::text`] trong `typography`, đè bằng độ đậm và kiểu nghiêng đã
+    /// đặt. Đo (`layouts`), vẽ (`widgets`) và khung ô nhập (`dispatch`) đều dựng kiểu chữ của phần tử ở đây, nên không lệch
+    /// nhau; trường mới đổi kiểu chữ thì thêm ở đây và ở nhánh `LAYOUT | PAINT` của `invalidation::classify_style`.
+    pub(crate) fn text_style(&self, typography: &Typography) -> TextStyle {
+        let mut style = typography.style_for(self.text);
+        if let Some(weight) = self.font_weight {
+            style = style.with_weight(weight);
+        }
+        if let Some(slant) = self.font_style {
+            style = style.with_style(slant);
+        }
+        style
+    }
 }
 
 /// Experimental: Loại widget cùng dữ liệu mô tả của nó.
@@ -692,6 +713,28 @@ impl<Msg> Element<Msg> {
     #[must_use]
     pub fn text_role(mut self, r: TextRole) -> Self {
         self.style.text = r;
+        self
+    }
+
+    /// Experimental: Đặt độ đậm của chữ, thay cho độ đậm của vai trò chữ ([`Element::text_role`]); thứ tự gọi hai hàm
+    /// không quan trọng. Đo và vẽ dùng cùng một kiểu chữ, nên cỡ phần tử theo đúng chữ đậm.
+    ///
+    /// Có tác dụng ở đúng những loại đọc [`Element::text_role`]: nhãn, nút, nhãn của ô đánh dấu, chữ và chữ gợi ý của ô nhập
+    /// một dòng và nhiều dòng. Loại khác bỏ qua nó, và phần tử con **không** thừa hưởng: đặt trên `column`, `table`, `list`
+    /// hay `tab_bar` thì không đổi chữ nào.
+    ///
+    /// Họ font không có face đậm thì chữ vẽ như thường, không báo lỗi (xem [`FontWeight`]).
+    #[must_use]
+    pub fn font_weight(mut self, w: FontWeight) -> Self {
+        self.style.font_weight = Some(w);
+        self
+    }
+
+    /// Experimental: Đặt kiểu nghiêng của chữ. Phạm vi tác dụng và cách kết hợp với vai trò chữ như
+    /// [`Element::font_weight`]. Họ font không có face nghiêng thì engine xiên face thẳng khi vẽ (xem [`FontStyle`]).
+    #[must_use]
+    pub fn font_style(mut self, s: FontStyle) -> Self {
+        self.style.font_style = Some(s);
         self
     }
 
