@@ -12,7 +12,7 @@ này chỉ **cộng thêm** một phương thức `Experimental`; không đổi 
 - **Số đo sai** đi qua cùng hàm `layout_types::sane` mà layout dùng cho nhãn: NaN, ±∞ và số âm thành 0, số quá lớn bị kẹp về
   `MAX_DIMENSION`.
 - **Chỉ đo khi painter chạy**: khung dùng lại lệnh vẽ cũ không đo gì. Không có bộ nhớ đệm riêng: mỗi lời gọi là một lần đo.
-  Font đổi thì thế hệ chữ đổi và painter chạy lại (K6), nên khoá bộ nhớ đệm của canvas không cần thêm gì.
+  Font đổi thì thế hệ chữ đổi và painter chạy lại (K6).
 - **Gọi `paint::paint` trực tiếp** (không có host): số đo danh nghĩa, `FixedAdvanceMeasure` mặc định, như hàng danh sách.
 
 ## Quyết định
@@ -29,9 +29,15 @@ này chỉ **cộng thêm** một phương thức `Experimental`; không đổi 
 
 ## Điều đổi mà app có thể thấy
 
-`CanvasPaint` trước đây tự có `Send` và `Sync`; nay **không**, vì host (`dyn UiHost`) không có. Painter đưa cả
-`&CanvasPaint` sang luồng khác sẽ không biên dịch; đưa từng trường (`rect`, `theme`...) thì vẫn được. Không chỗ nào trong repo
-này làm vậy. Giữ hai trait đó đòi `UiHost: Send`, một thay đổi phá vỡ lớn hơn.
+`CanvasPaint` trước đây tự có `Send`, `Sync`, `UnwindSafe` và `RefUnwindSafe`; nay **không** có cả bốn, vì trường `&dyn Fn`
+không mang chúng.
+
+- `Send`/`Sync`: painter đưa cả `&CanvasPaint` sang luồng khác sẽ không biên dịch; đưa từng trường (`rect`, `theme`...) thì
+  vẫn được. Giữ hai trait này đòi `UiHost: Send`, một thay đổi phá vỡ lớn hơn.
+- `UnwindSafe`/`RefUnwindSafe`: painter dùng `CanvasPaint` bên trong `std::panic::catch_unwind` sẽ không biên dịch; đưa từng
+  trường, hoặc bọc closure bằng `AssertUnwindSafe`.
+
+Không chỗ nào trong repo này làm hai việc đó.
 
 ## Ví dụ
 
@@ -40,7 +46,7 @@ lưới của nó cố ý dùng ô cỡ cố định.
 
 ## Test
 
-`tests/canvas_text.rs`, cả bốn đỏ (bằng khẳng định) khi `text_size` còn là khung rỗng trả `0 × 0`:
+`tests/canvas_text.rs`; bốn test đầu đỏ (bằng khẳng định) khi `text_size` còn là khung rỗng trả `0 × 0`:
 
 - `the_painter_measures_text_like_a_label`: bằng `LayoutNode::measured` của nhãn cùng chữ, với bản đo khác hẳn bản danh nghĩa;
   `max_width` tới host.
