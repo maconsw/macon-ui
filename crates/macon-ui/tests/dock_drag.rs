@@ -14,11 +14,13 @@ use macon_ui::widgets::dock::{
     Dock, DockAction, DockSide, DockSpec, DockTab, DockTarget, DockTree, GroupId, SplitAxis,
     dock_panel_key, dock_tabs_key,
 };
+use macon_ui::widgets::modal::Modal;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Msg {
     Dock(DockAction),
     Disable,
+    OpenModal,
     Nothing,
 }
 
@@ -27,6 +29,8 @@ struct App {
     sent: Vec<DockAction>,
     ignore: bool,
     disabled: bool,
+    /// Mở modal trong nội dung các bảng.
+    modal: bool,
     escapes: usize,
     /// `on_key` giữ Ctrl+Alt+Shift+phím cho app.
     grab: bool,
@@ -44,14 +48,21 @@ impl Ui for App {
                 }
             }
             Msg::Disable => self.disabled = true,
+            Msg::OpenModal => self.modal = true,
             Msg::Nothing => {}
         }
     }
 
     fn view(&self) -> Element<Msg> {
         let tab = |key: &Key| DockTab::new(key.as_str()).closable(true);
-        let content =
-            |key: &Key| Element::column(vec![Element::button(key.as_str(), Msg::Nothing)]);
+        let content = |key: &Key| {
+            let body = Element::column(vec![Element::button(key.as_str(), Msg::Nothing)]);
+            if !self.modal {
+                return body;
+            }
+            let dialog = Element::modal(Modal::new(Element::label("Hỏi")));
+            Element::stack(vec![body, dialog])
+        };
         Element::dock(Dock::new(&self.tree, tab, content, Msg::Dock)).disabled(self.disabled)
     }
 
@@ -93,6 +104,7 @@ fn with(spec: DockSpec) -> Harness<App> {
         sent: Vec::new(),
         ignore: false,
         disabled: false,
+        modal: false,
         escapes: 0,
         grab: false,
     };
@@ -613,7 +625,7 @@ fn the_tab_being_dragged_may_scroll_out_of_its_own_bar() {
 #[test]
 fn the_scroll_stops_when_the_drag_leaves_ends_or_loses_its_bar() {
     type Cut = fn(&mut Harness<App>);
-    let cuts: [(&str, Cut); 7] = [
+    let cuts: [(&str, Cut); 8] = [
         ("sang nội dung", |h| {
             let c = content(h, "t00");
             h.hover(at(c, 0.5, 0.5));
@@ -634,6 +646,9 @@ fn the_scroll_stops_when_the_drag_leaves_ends_or_loses_its_bar() {
         }),
         ("dock bị vô hiệu", |h| {
             h.post([Msg::Disable]);
+        }),
+        ("modal mở", |h| {
+            h.post([Msg::OpenModal]);
         }),
         ("app bỏ tab đang kéo", |h| {
             h.post([Msg::Dock(DockAction::Close(Key::new("c")))]);
@@ -710,6 +725,20 @@ fn the_preview_follows_a_new_layout_under_a_still_pointer() {
     assert_ne!(before, after);
     let shown = rects(&mut h);
     assert!(shown.contains(&after) && !shown.contains(&before));
+}
+
+#[test]
+fn the_preview_goes_away_while_the_pointer_is_outside_the_window() {
+    let mut h = start();
+    let from = tab_point(&mut h, "b");
+    let c = content(&h, "c");
+    grab(&mut h, from);
+    h.hover(at(c, 0.5, 0.5));
+    assert!(rects(&mut h).contains(&c));
+    h.send(PlatformEvent::PointerLeft);
+    assert!(!rects(&mut h).contains(&c));
+    h.hover(at(c, 0.5, 0.5));
+    assert!(rects(&mut h).contains(&c), "quay vào thì lần kéo còn");
 }
 
 #[test]

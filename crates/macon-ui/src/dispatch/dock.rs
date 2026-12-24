@@ -363,11 +363,13 @@ pub(crate) fn follow<Msg>(env: &mut Env<'_, Msg>) {
     if settle(env.runtime, env.input) {
         env.host.request_redraw();
     }
-    if let Some(drag) = &env.input.tab_drag
-        && let Some(position) = env.input.pointer
-    {
+    if let Some(drag) = &env.input.tab_drag {
         let dock = drag.dock.clone();
-        let preview = drop_at(env, position).map(|(_, preview)| preview);
+        // Con trỏ đã rời cửa sổ: không có chỗ thả nên không có hình.
+        let position = env.input.pointer;
+        let preview = position
+            .and_then(|p| drop_at(env, p))
+            .map(|(_, preview)| preview);
         if env.runtime.set_drop_preview(&dock, preview) {
             env.host.request_redraw();
         }

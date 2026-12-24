@@ -86,7 +86,7 @@ người dùng**; app nào chỉ xử lý một phần các lệnh thì kiểm l
    điều kiện, nên tới mép, rời vùng, con trỏ rời cửa sổ, bỏ lần kéo hay mất thanh đều hết hẹn và hết vẽ. Mỗi bước chỉ layout và vẽ lại,
    không gọi `view`. Dải 6 dp của mép trên dock vẫn là `Edge`, không cuộn.
 7. Hình xem trước cũng do `follow` đặt, từ độ lệch cuộn hiện hành và layout mới: con lăn, tự cuộn, app dựng lại hay đổi cỡ cửa sổ khi con trỏ
-   đứng yên đều đổi hình.
+   đứng yên đều đổi hình. Con trỏ rời cửa sổ thì hình mất, quay vào thì hiện lại.
 8. Tab đang được kéo mà cuộn khuất khỏi thanh của chính nó thì lần kéo còn. Trước đây khung kế huỷ nó, kể cả khi cuộn bằng con lăn. Lần nhấn
    chưa quá ngưỡng, và thanh tab ngoài dock, giữ quy tắc cũ.
 9. Dời bảng cuối của nhóm có thanh tab đang focus (chuột hay phím) thì focus theo bảng sang thanh mới (ui#120). Id nhóm mới do app cấp nên
@@ -94,8 +94,8 @@ người dùng**; app nào chỉ xử lý một phần các lệnh thì kiểm l
    App từ chối hay áp lệnh muộn hơn lần dựng kế thì yêu cầu hết hạn (áp muộn: focus về rỗng).
 
 Giới hạn: tốc độ tự cuộn cố định; dock nằm trong `ScrollView` thì chỉ thanh tab tự cuộn, vùng cuộn bên ngoài thì không;
-môi trường desktop có thể giữ Ctrl+Alt+Shift+mũi tên (vd. đổi workspace) nên app không thấy; AltGr đến như Ctrl+Alt ở
-một số bố cục phím; app từ chối `Move` do phím sang nhóm khác thì focus vẫn đã sang đó.
+môi trường desktop có thể giữ Ctrl+Alt+Shift+mũi tên (vd. đổi workspace) nên app không thấy; trên Windows, bố cục phím có AltGr
+thì Alt **phải** không tính là Ctrl+Alt, nên phải dùng Alt trái; app từ chối `Move` do phím sang nhóm khác thì focus vẫn đã sang đó.
 Chưa có golden, chưa thử trên cửa sổ thật.
 
 Test: `tests/dock_drag.rs`; hàng `state.drop_preview` ở bảng của `invalidation.rs`.

@@ -923,7 +923,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 25
+            "tests": 26
           },
           {
             "file": "tests/headless_scripted.rs",
@@ -2710,7 +2710,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 25
+            "tests": 26
           },
           {
             "file": "tests/engine_contract.rs",
@@ -4517,7 +4517,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 25
+            "tests": 26
           },
           {
             "file": "tests/headless_scripted.rs",
@@ -6950,7 +6950,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 25
+            "tests": 26
           },
           {
             "file": "tests/engine_contract.rs",
@@ -8469,7 +8469,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 25
+            "tests": 26
           },
           {
             "file": "tests/examples_narrow.rs",
@@ -10926,7 +10926,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 25
+            "tests": 26
           },
           {
             "file": "tests/hit_audit_model.rs",
@@ -11939,7 +11939,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "name",
-            "tests": 25
+            "tests": 26
           }
         ],
         "unit": 0
@@ -12487,6 +12487,11 @@
             "file": "tests/checkbox_input.rs",
             "match": "import",
             "tests": 15
+          },
+          {
+            "file": "tests/dock_drag.rs",
+            "match": "import",
+            "tests": 26
           },
           {
             "file": "tests/hit_audit_model.rs",
