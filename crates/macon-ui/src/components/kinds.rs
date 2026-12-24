@@ -11,6 +11,7 @@ pub(crate) mod dock;
 pub(crate) mod image;
 pub(crate) mod list;
 pub(crate) mod modal;
+pub(crate) mod popup;
 pub(crate) mod split;
 pub(crate) mod table;
 pub(crate) mod tabs;

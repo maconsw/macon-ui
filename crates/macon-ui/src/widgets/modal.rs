@@ -185,13 +185,15 @@ impl<Msg> Element<Msg> {
     }
 }
 
-/// Vẽ lớp phủ: scrim phủ `ctx.node.rect`, rồi khung của nội dung (`content`: nút layout của con đầu, nếu có).
+/// Vẽ lớp phủ (`Modal`, và `Popup` với `scrim` là `false`): scrim phủ `ctx.node.rect`, rồi khung của nội dung (`content`: nút
+/// layout của con đầu, nếu có), bo `radius` khi phần tử không đặt bán kính.
 /// Trả về vai trò nền của khung để làm nền gần nhất của nội dung (`None` nếu không vẽ khung). Vô hiệu: mọi màu
 /// (scrim, nền, viền) mờ theo `Painter::fade`; vai trò nền trả về vẫn là vai trò gốc (như `panel::paint_surface`).
 pub(crate) fn paint(
     painter: &mut Painter<'_>,
     ctx: &NodeCtx<'_>,
     scrim: bool,
+    radius: f32,
     content: Option<&LayoutNode>,
 ) -> Option<SurfaceRole> {
     let theme = painter.theme;
@@ -214,8 +216,8 @@ pub(crate) fn paint(
             role => role,
         })
         .map(|(width, color)| (width, painter.fade(color, disabled)));
-    let mut frame = RectPrimitive::new(content.rect, fill)
-        .rounded(corner_radius(ctx.style, theme.radius.large));
+    let mut frame =
+        RectPrimitive::new(content.rect, fill).rounded(corner_radius(ctx.style, radius));
     if let Some((width, color)) = border {
         frame = frame.bordered(width, color);
     }
