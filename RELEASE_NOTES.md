@@ -4,6 +4,10 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 
 ## Unreleased
 
+### Known issues
+
+- On Windows, a cancelled touch (focus lost, Alt+Space, the window menu) can still click the pressed button or drop a dragged tab (#136).
+
 ### Added
 
 - **`SplitPane`** (`widgets::split`, experimental): columns or rows separated by splitters. Build it with `Element::split_pane(SplitPane::row(panes, on_resize))`, or `SplitPane::column` for rows; each `Pane` is `fixed` (dp) or `fill` (weight) and has a minimum size. The application keeps the sizes and gets the current size of every pane in one message: when the splitter is released, or on every change with `.live(true)`. Dragging does not call `view` unless `.live(true)` is set.

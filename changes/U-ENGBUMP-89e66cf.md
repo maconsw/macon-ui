@@ -11,4 +11,7 @@ Lý do: giữ chuỗi phiên bản ghim bám engine.
 - Thay đổi mà app thấy được: chạm và bút trên Windows thành sự kiện con trỏ, canh phải dòng RTL ngắn, hình mảnh hơn 1 px vẽ
   nhạt hơn, giãn nhịp thử lại khi bề mặt cửa sổ hỏng (xem `RELEASE_NOTES.md`).
 
+**Lỗi đã biết (#136):** trên Windows, lần chạm bị huỷ (mất focus, Alt+Space, `show_menu`) tới dưới dạng `PointerLeft` rồi nhả nút;
+macon-ui vẫn giữ capture nên có thể thành một lần bấm hoặc thả tab. Suy từ mã, chưa tái hiện.
+
 Chưa kiểm trên cửa sổ thật.
