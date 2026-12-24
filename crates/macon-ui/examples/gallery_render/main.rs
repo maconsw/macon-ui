@@ -13,8 +13,8 @@
 //!   press, focus, the list's active row and scroll offsets itself. Pointer targets come from the laid-out geometry (the
 //!   tab bar's own `TabStrip`), not from constants. After the frame is built, the run checks that the state the scene
 //!   asked for is the state the runtime holds (hovered widget and tab, pressed widget and pointer capture, focus, the
-//!   list's active row, the applied scroll offset, the selected text) and fails otherwise; the facts it checked go into the manifest as
-//!   `verified_state`. That frame is then drawn by `OffscreenRenderer`, once with [`Theme::light`] and once with
+//!   list's active row, the applied scroll offset, the selected text) and fails otherwise; the facts it checked go into
+//!   the manifest as `verified_state`. That frame is then drawn by `OffscreenRenderer`, once with [`Theme::light`] and once with
 //!   [`Theme::dark`], at [`LOGICAL`] dp and [`SCALE`]x, so every PNG is 640x360 px. The picture of the `image` scene
 //!   is computed by [`picture`], not read from a file. Widgets left out on purpose are listed in [`SKIPPED`].
 //! - **Fonts.** Text uses only the fonts in `fonts/` (Be Vietnam Pro for text, the synthetic Macon Gallery Symbols as the
@@ -259,7 +259,13 @@ const SCENES: &[Scene] = &[
 ];
 
 /// Widgets a gallery page would show but that no scene renders yet: `(widget, reason)`, written into `manifest.json`.
-const SKIPPED: &[(&str, &str)] = &[];
+const SKIPPED: &[(&str, &str)] = &[
+    (
+        "canvas",
+        "the application paints it; it has no look of its own",
+    ),
+    ("virtual_list", "its rows look like those of `list`"),
+];
 
 /// Centres `content` on the theme background, `FRAME_PADDING` from the edges.
 fn frame(content: El) -> El {

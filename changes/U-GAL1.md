@@ -76,7 +76,7 @@ SHA-256 nào dùng được mà không thêm phụ thuộc).
 - Cảnh (widget-trạng thái): `button` default/focus/hover/pressed/disabled/tones, `label` roles, `tabs` selected/hover,
   `list` selected/focused, `scroll` scrolled/dragging, `modal` confirm (14 cảnh đầu); thêm sau: `checkbox` states,
   `split` default/dragging, và năm cảnh ở mục "Cảnh ô chữ, bảng, ảnh và dock". Tổng 22 cảnh × 2 chủ đề = 44 ảnh.
-- `skipped` của manifest nay **rỗng**: mục `text_input` cũ (lúc chưa có widget nhập chữ) đã bỏ vì ô nhập có cảnh.
+- `skipped` của manifest: mục `text_input` cũ (lúc chưa có widget nhập chữ) đã bỏ vì ô nhập có cảnh; nay ghi `canvas` và `virtual_list`.
 
 ## Tất định và phông
 
@@ -180,6 +180,10 @@ Mã sinh ảnh ở commit `73167e8`, home1, adapter `llvmpipe (LLVM 20.1.2, 256 
   trước thay đổi này.
 - Đã mở xem cả 10 ảnh mới: đủ widget, không chữ nào bị cắt. Bản thử đầu của `dock-groups` đặt nhóm hai tab ở cột phải nên
   tab thứ hai bị cắt; nay nhóm đó chiếm cả hàng trên.
+- Giới hạn: `table-sorted`, `image-fits` và `dock-groups` không có sự kiện nào để kiểm nên `verified_state` của chúng là `idle`, và
+  `text_area-wrapped` chỉ kiểm focus. Mất hàng đang chọn, dấu sắp hay xuống dòng thì phải xem ảnh mới biết.
+- `Canvas` và `VirtualList` không có cảnh riêng; `SKIPPED` ghi lý do.
+
 ## Phát hiện (chưa sửa, ngoài phạm vi WP)
 
 - **Chữ cuối hàng của `list` bị cắt với phông thật.** `RowGeometry::compute` (`src/widgets/list.rs`) giữ chỗ cho
