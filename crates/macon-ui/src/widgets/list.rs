@@ -254,7 +254,12 @@ pub(crate) fn entry<Msg>(mut entry: ListEntry<Msg>) -> Element<Msg> {
                 .with_key(column.to_string())
         }));
     }
-    let mut element = Element::new(ElementKind::ListEntry(entry));
+    let menu = match &mut entry {
+        ListEntry::Item { item, .. } => item.on_context_menu.take(),
+        ListEntry::Cells(row) => row.on_context_menu.take(),
+        ListEntry::Header(_) | ListEntry::Menu(_) | ListEntry::Separator(_) => None,
+    };
+    let mut element = Element::new(ElementKind::ListEntry(entry)).with_context_menu(menu);
     *element.children_mut() = cells;
     element.with_key(key).width(Length::Fill(1.0))
 }
@@ -267,6 +272,8 @@ pub(crate) fn entry<Msg>(mut entry: ListEntry<Msg>) -> Element<Msg> {
 #[derive(Debug, Clone)]
 pub(crate) struct EntryFacts<Msg> {
     pub key: Key,
+    /// Chữ đầu của nhãn, đã đưa về chữ thường: gõ chữ để nhảy tới mục ([`next_with_initial`]). Chỉ mục của `Menu` có.
+    pub initial: Option<char>,
     pub kind: FactKind<Msg>,
 }
 
@@ -301,6 +308,7 @@ impl<Msg: Clone> From<&ListEntry<Msg>> for EntryFacts<Msg> {
         match entry {
             ListEntry::Header(header) => Self {
                 key: header.key.clone(),
+                initial: None,
                 kind: FactKind::Header {
                     collapsed: header.collapsed,
                     on_toggle: header.on_toggle.clone(),
@@ -308,6 +316,7 @@ impl<Msg: Clone> From<&ListEntry<Msg>> for EntryFacts<Msg> {
             },
             ListEntry::Cells(row) => Self {
                 key: row.key.clone(),
+                initial: None,
                 kind: FactKind::Item {
                     selected: row.selected,
                     on_select: row.on_select.clone(),
@@ -317,6 +326,7 @@ impl<Msg: Clone> From<&ListEntry<Msg>> for EntryFacts<Msg> {
             },
             ListEntry::Menu(item) => Self {
                 key: item.key.clone(),
+                initial: item.label.chars().next().map(fold),
                 kind: FactKind::Item {
                     selected: item.selected,
                     on_select: item.on_select.clone(),
@@ -327,6 +337,7 @@ impl<Msg: Clone> From<&ListEntry<Msg>> for EntryFacts<Msg> {
             // Luôn vô hiệu, nên không bao giờ là hàng hoạt động hay đích nhấp.
             ListEntry::Separator(key) => Self {
                 key: key.clone(),
+                initial: None,
                 kind: FactKind::Header {
                     collapsed: false,
                     on_toggle: None,
@@ -334,6 +345,7 @@ impl<Msg: Clone> From<&ListEntry<Msg>> for EntryFacts<Msg> {
             },
             ListEntry::Item { item, grouped } => Self {
                 key: item.key.clone(),
+                initial: None,
                 kind: FactKind::Item {
                     selected: item.selected,
                     on_select: item.on_select.clone(),
@@ -450,6 +462,33 @@ pub(crate) fn list_key(key: &InputKey, modifiers: &Modifiers) -> Option<ListKey>
         NamedKey::ArrowRight => Some(ListKey::Right),
         _ => None,
     }
+}
+
+/// Chữ thường của `c` (ký tự đầu, khi dạng thường có nhiều ký tự).
+fn fold(c: char) -> char {
+    c.to_lowercase().next().unwrap_or(c)
+}
+
+/// Chữ gõ để nhảy tới mục của menu: đúng một ký tự nhìn thấy được, không kèm Ctrl/Alt/Logo; đã đưa về chữ thường.
+pub(crate) fn typed_letter(key: &InputKey, modifiers: &Modifiers) -> Option<char> {
+    let InputKey::Character(text) = key else {
+        return None;
+    };
+    let mut chars = text.chars();
+    let letter = chars.next().filter(|c| !c.is_whitespace())?;
+    (chars.next().is_none() && !(modifiers.ctrl || modifiers.alt || modifiers.logo))
+        .then(|| fold(letter))
+}
+
+/// Hàng kế tiếp sau `active` (quay vòng, cuối cùng là chính nó) có nhãn bắt đầu bằng `letter`. Hàm thuần.
+pub(crate) fn next_with_initial<Msg>(
+    rows: &[&EntryFacts<Msg>],
+    active: usize,
+    letter: char,
+) -> Option<usize> {
+    (1..=rows.len())
+        .map(|step| (active + step) % rows.len())
+        .find(|&at| rows[at].initial == Some(letter))
 }
 
 /// Kết quả của một phím: hàng hoạt động mới (chỉ số) và thông điệp phát ra.
@@ -2046,6 +2085,7 @@ mod tests {
 
     fn item(key: &'static str, grouped: bool, activate: bool) -> EntryFacts<Msg> {
         EntryFacts {
+            initial: None,
             key: Key::new(key),
             kind: FactKind::Item {
                 selected: false,
@@ -2058,6 +2098,7 @@ mod tests {
 
     fn header(key: &'static str, collapsed: bool, toggle: bool) -> EntryFacts<Msg> {
         EntryFacts {
+            initial: None,
             key: Key::new(key),
             kind: FactKind::Header {
                 collapsed,

@@ -18,6 +18,8 @@
 //! # Bàn phím và chuột
 //! Do `list` xử lý (`widgets::list`):
 //! - ↑/↓ dời mục hoạt động, Home/End về mục đầu/cuối; **bỏ qua** mục vô hiệu và đường ngăn, không quay vòng;
+//! - gõ một chữ dời tới mục chọn được kế tiếp có nhãn bắt đầu bằng chữ đó, quay vòng, không phân biệt hoa thường. Mỗi lần chỉ một
+//!   chữ (gõ liền nhiều chữ không ghép thành từ), và dấu tiếng Việt phải khớp (`d` không tới "Đóng");
 //! - Enter, Space hay nhấp phát [`MenuItem::on_select`] của mục. Menu không tự đóng và không phát kèm thông điệp đóng: app đóng
 //!   nó trong `update` của thông điệp đó;
 //! - Esc hay nhấp ngoài phát `on_dismiss`; nhấp mục vô hiệu hay đường ngăn không làm gì.

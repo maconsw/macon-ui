@@ -20,6 +20,8 @@
 //!    2. Hợp phím thoát focus (mặc định `Ctrl+Shift+F6`, đổi bằng `UiApp::with_focus_escape`): chuyển
 //!       focus sang widget focus được kế tiếp nằm ngoài cây con của widget hiện tại (không còn thì bỏ
 //!       focus). Đây là lối thoát theo WCAG 2.1.2 khi một widget giữ Tab. Dừng (đích: điều hướng).
+//!       Ngay sau đó, phím ContextMenu và Shift+F10 mở menu ngữ cảnh nếu widget đang focus hay tổ tiên của nó có đăng ký
+//!       (mục "Menu ngữ cảnh"; đích: widget đang focus, nên lần lặp và lần nhả bị nuốt); không thì phím đi tiếp như mọi phím.
 //!    3. Widget đang focus nhận phím nếu [`KeyCapture`](crate::components::KeyCapture) của nó giữ phím
 //!       đó, hoặc phím đó **không** là phím điều hướng (Tab, Escape, mũi tên, Enter, PageUp/Down,
 //!       Home/End). Widget có xử lý riêng thì dùng (nút: Space kích hoạt); phím nó không xử lý thì widget
@@ -30,7 +32,7 @@
 //!       quay vòng, bỏ qua widget vô hiệu. Phạm vi là cả cây, hoặc cây con của modal trên cùng (hook
 //!       [`focus_scope_root`]: nút `modal` đứng sau cùng theo thứ tự duyệt trước, xem `crate::widgets::modal`). Dừng
 //!       (đích: điều hướng).
-//!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt. Ô đánh dấu
+//!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt (nút của `Select`: cả ↓). Ô đánh dấu
 //!       (`Checkbox`) và công tắc (`Switch`) chỉ dùng Space (bước 3), nên Enter đi tiếp và không tới ai.
 //!    6. Esc không ai dùng (widget đang focus không giữ Esc, `Ui::on_key` không nhận) khi có modal: phát `on_dismiss` của
 //!       modal trên cùng (nuốt kể cả khi modal không có `on_dismiss` hoặc bị vô hiệu, khi đó không phát gì, như nhấp
@@ -103,7 +105,7 @@
 //!   khi có lần nhấn mới mà capture còn (xem [`crate::capture`]).
 //! - Nút phụ (giữa, phải...): thanh tab là đích `pointer_target` nhận nút giữa trước (mục "Thanh tab"); thanh không
 //!   nhận thì tới canvas có bộ nhận đang giữ capture hoặc là đích `pointer_target` (mục "Canvas"); không có canvas như
-//!   thế thì chuyển tiếp cho app. Cuộn: xem mục "Cuộn", "Thanh tab" và "Canvas" dưới đây. `ModifiersChanged` luôn
+//!   thế thì nút phải tới menu ngữ cảnh (mục "Menu ngữ cảnh"), rồi mới chuyển tiếp cho app. Cuộn: xem mục "Cuộn", "Thanh tab" và "Canvas" dưới đây. `ModifiersChanged` luôn
 //!   chuyển tiếp cho app (UI chỉ ghi lại phím bổ trợ cho sự kiện con trỏ của canvas).
 //!
 //! # Cuộn (U7)
@@ -286,7 +288,8 @@
 //!   (bước 1.5, hoặc 1.3 nếu app đặt `KeyCapture`), qua **một** hàm [`list_navigate`] cho cả lần nhấn và lần lặp. Lần lặp
 //!   của ↑/↓/Home/End dời tiếp (đích `KeyDest::Widget(danh sách)`, còn trong phạm vi focus, không vô hiệu, không vùng rỗng:
 //!   cùng điều kiện với `ScrollView`); Enter, Space, ←, → không lặp (không kích hoạt hay thu/mở lại). Phím khác (PageUp/Down,
-//!   Ctrl+…, chữ) và `TextInput`/`Ime*` bị nuốt như ở nút (`forwards_unhandled` là `false`).
+//!   Ctrl+…, chữ) và `TextInput`/`Ime*` bị nuốt như ở nút (`forwards_unhandled` là `false`); riêng ở `Menu`, lần nhấn một chữ dời
+//!   mục hoạt động tới mục kế tiếp bắt đầu bằng chữ đó ([`list_jump`]), lần lặp thì không.
 //! - **Cuộn**: dời mục hoạt động báo `ScrollIntent::KeyboardFocus(danh sách)` (cùng nguồn với Tab), nên bộ phân xử U7 quyết
 //!   định và `widgets::scroll::apply_request` đưa hàng hoạt động ([`crate::widgets::list`]`::active_row`) vào khung ở khung kế.
 //! - **Chốt khung** ([`settle_active`], ngay sau khi dựng chỉ mục): giá trị `WidgetState::active_item` luôn trỏ vào một hàng
@@ -303,6 +306,18 @@
 //! (cột) hay ↑/↓ (hàng) dời nó 16 dp, Home/End tới hai mép, không kèm Ctrl/Alt/Logo, lần lặp dời tiếp ([`split::key`]); phím khác, chữ
 //! và IME bị nuốt như ở nút. `split_pane` tự nó xử lý như
 //! vùng chứa thường.
+//!
+//! # Menu ngữ cảnh (`Element::on_context_menu`)
+//!
+//! Nút phải và phím ContextMenu, Shift+F10 đi qua [`context_menu`]: leo từ nút trên cùng tại con trỏ (trên dải thanh cuộn: từ
+//! `ScrollView` của nó) hay từ widget đang focus (danh sách: từ hàng hoạt động) lên các tổ tiên trong phạm vi modal; nút **trong
+//! cùng** có đăng ký và không vô hiệu phát thông điệp. Đăng ký không làm nút thành đích con trỏ hay focus được. Canvas có bộ
+//! nhận được xét trước, theo mục "Canvas", nên hành vi của nó không đổi.
+//!
+//! # Chú thích (`Element::tooltip`)
+//!
+//! [`tooltip`] đọc mọi sự kiện nhưng không nhận, nuốt hay đổi sự kiện nào; chú thích đang hiện không có trong chỉ mục nên không
+//! trúng hit-test và không focus được. Đích, pha và lý do ẩn ở `//!` của module đó.
 //!
 //! # Nhóm chọn một (`radio_group`, U-FORMS)
 //!
@@ -347,6 +362,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::callback::Callback;
 use crate::components::kinds::dock::DockParts;
 use crate::components::kinds::radio::{RadioKey, RadioSpec};
 use crate::components::kinds::slider::Slider;
@@ -383,10 +399,12 @@ use crate::widgets::text_input::{
 };
 use crate::widgets::virtual_list::VirtualRows;
 
+mod context_menu;
 pub(crate) mod dock;
 mod sent;
 mod slider;
 pub(crate) mod split;
+pub(crate) mod tooltip;
 
 /// Khoảng chờ nhận diện nhấp đúp (đếm bằng hẹn giờ của UI).
 pub(crate) const DOUBLE_CLICK: Duration = Duration::from_millis(500);
@@ -557,6 +575,12 @@ pub(crate) struct InputNode<Msg> {
     split: Option<Arc<SplitFrame>>,
     /// Phép chia đã áp của một vạch trong `dock` (từ layout của cùng khung); `None` với widget khác.
     dock: Option<DockFrame>,
+    /// ↓ kích hoạt nút như Enter (nút của `Select`).
+    down_activates: bool,
+    /// Đăng ký menu ngữ cảnh ([`context_menu`]).
+    on_context_menu: Option<Callback<Point, Msg>>,
+    /// Chữ của chú thích ([`tooltip`]).
+    tooltip: Option<Arc<str>>,
 }
 
 /// **Định nghĩa duy nhất của vùng hit-test** của một widget (review overlay-r6, overlay-r8): `rect` giao `clip` của chỉ
@@ -631,6 +655,8 @@ pub(crate) struct InputIndex<Msg> {
     /// Thứ tự của mỗi nút trong các con của cha nó (gốc: 0): cùng `parent`, cho đường từ gốc tới một hàng
     /// ([`InputIndex::parent_slot`]).
     ordinals: Vec<usize>,
+    /// Có nút nào mang chú thích không: không thì [`tooltip::sync`] không tìm gì.
+    has_tooltips: bool,
 }
 
 impl<Msg> Default for InputIndex<Msg> {
@@ -642,6 +668,7 @@ impl<Msg> Default for InputIndex<Msg> {
             scope: None,
             list_rows: Vec::new(),
             ordinals: Vec::new(),
+            has_tooltips: false,
         }
     }
 }
@@ -819,6 +846,9 @@ impl<Msg: Clone> InputIndex<Msg> {
                 scroll,
                 split: divided,
                 dock,
+                down_activates: element.down_activates(),
+                on_context_menu: element.context_menu().cloned(),
+                tooltip: element.tooltip_text().cloned(),
             });
         }
         let len = nodes.len();
@@ -888,6 +918,7 @@ impl<Msg> InputIndex<Msg> {
     /// Chỉ mục từ các nút đã dựng và phạm vi focus (`None`: cả cây). `build` truyền phạm vi của
     /// [`focus_scope_root`]; test truyền phạm vi tuỳ ý.
     fn with_scope(nodes: Vec<InputNode<Msg>>, scope: Option<Range<usize>>) -> Self {
+        let has_tooltips = nodes.iter().any(|node| node.tooltip.is_some());
         let focus = focus_order(&nodes, scope.as_ref());
         let rows = focus_rows(&nodes, scope.as_ref());
         let by_id = nodes
@@ -902,6 +933,7 @@ impl<Msg> InputIndex<Msg> {
             scope,
             list_rows: Vec::new(),
             ordinals: Vec::new(),
+            has_tooltips,
         }
     }
 
@@ -1137,6 +1169,10 @@ pub(crate) struct InputState {
     /// Lần nhấn/lặp phím vừa xử lý đã được một `ScrollView` dùng (chỉ đổi độ lệch cuộn, một việc layout/paint). `UiApp`
     /// đọc và xoá nó sau `key_pressed` để quyết định có dựng lại `view` không.
     pub scrolled_by_key: bool,
+    /// Lần nhấn nút phụ đang giữ đã mở menu ngữ cảnh: lần nhả của nó bị nuốt ([`context_menu::pointer`]).
+    context_press: bool,
+    /// Chú thích đang chờ hay đang hiện.
+    pub tooltip: tooltip::Tooltip,
     /// Lần nhấn nút chính và nút giữa đang giữ trên thanh tab (máy trạng thái ở [`TabPresses`]).
     presses: TabPresses,
     /// Lần kéo vạch của `split_pane` và các cỡ tạm chờ dựng lại ([`split`]).
@@ -1261,6 +1297,8 @@ impl Default for InputState {
             scroll_drag: None,
             text_drag: None,
             scrolled_by_key: false,
+            context_press: false,
+            tooltip: tooltip::Tooltip::default(),
             presses: TabPresses::default(),
             split: split::SplitState::default(),
             tab_drag: None,
@@ -1620,6 +1658,7 @@ fn user_focus<Msg>(env: &mut Env<'_, Msg>, id: Option<WidgetId>) {
 /// Như `user_focus` nhưng cho đường bàn phím (Tab, thoát focus): xin cuộn widget mới focus vào tầm nhìn.
 fn user_focus_visible<Msg>(env: &mut Env<'_, Msg>, id: Option<WidgetId>) {
     env.input.keyboard.pending_focus.cancel();
+    env.input.tooltip.focused(id.clone());
     apply_focus_visible(&env.index.focus, env.runtime, env.host, id);
 }
 
@@ -1763,7 +1802,8 @@ pub(crate) fn pointer_left<Msg: Clone>(env: &mut Env<'_, Msg>) -> Routed<Msg> {
 }
 
 /// `PointerButton` (`event`): nút chính được xử lý ở đây, nút giữa trên thanh tab ở [`middle_button`]; nút phụ mà
-/// thanh tab không nhận tới canvas có bộ nhận (chủ capture hoặc dưới con trỏ), không có thì chuyển tiếp cho app. Lần
+/// thanh tab không nhận tới canvas có bộ nhận (chủ capture hoặc dưới con trỏ), rồi (nút phải) tới menu ngữ cảnh
+/// ([`context_menu::pointer`]), không có thì chuyển tiếp cho app. Lần
 /// nhấn nút phụ không phải nút giữa là "nhấn nút khác": huỷ lần nhấn đang giữ trên thanh tab.
 pub(crate) fn pointer_button<Msg: Clone>(
     env: &mut Env<'_, Msg>,
@@ -1785,6 +1825,11 @@ pub(crate) fn pointer_button<Msg: Clone>(
         if state == ButtonState::Pressed {
             env.input.presses.cancel_all();
             settle_tab_drag(env);
+        }
+        if button == PointerButton::Secondary
+            && let Some(routed) = context_menu::pointer(env, state, position)
+        {
+            return routed;
         }
         return secondary_to_canvas(env, event, position);
     }
@@ -1825,7 +1870,8 @@ fn untaken<Msg>(routed: &Routed<Msg>) -> bool {
 }
 
 /// Hẹn giờ **nội bộ** của UI (hạn nhấp đúp của chuỗi nhấp, nhấp nháy của con trỏ, tự cuộn khi kéo tab): `Timer` của chúng không
-/// bao giờ tới app. Giữ hai tập, và nhiều nhất một hẹn tự cuộn (`tab_scroll`, do `dock::follow` giữ):
+/// bao giờ tới app. Giữ hai tập, nhiều nhất một hẹn tự cuộn (`tab_scroll`, do `dock::follow` giữ) và một hẹn của chú thích
+/// (`tooltip`, do `tooltip::sync` giữ):
 ///
 /// - `click`: hẹn nhấp đúp đang chờ (của chuỗi nhấp, `widget_state::canvas::ClickChain`);
 /// - `cancelled`: hẹn nội bộ (nhấp đúp, nhấp nháy hay tự cuộn) đã xin huỷ mà host **không** xác nhận
@@ -1843,6 +1889,7 @@ pub(crate) struct UiTimers {
     click: HashSet<TimerId>,
     cancelled: HashSet<TimerId>,
     tab_scroll: Option<TimerId>,
+    tooltip: Option<TimerId>,
 }
 
 impl UiTimers {
@@ -1894,11 +1941,30 @@ impl UiTimers {
         self.tab_scroll.take_if(|timer| *timer == id).is_some()
     }
 
+    /// Hẹn của chú thích: `waiting` thì có đúng một hẹn đang chờ (`restart`: tính lại từ bây giờ), không thì không có. Hết ngân
+    /// sách hẹn giờ thì thôi, sự kiện kế tiếp thử lại.
+    fn keep_tooltip(&mut self, host: &mut dyn UiHost, waiting: bool, restart: bool) {
+        if (restart || !waiting)
+            && let Some(timer) = self.tooltip.take()
+        {
+            self.cancel(host, timer);
+        }
+        if waiting && self.tooltip.is_none() {
+            self.tooltip = host.set_timer_after(tooltip::DELAY).ok();
+        }
+    }
+
+    /// `Timer(id)` là hẹn của chú thích: gỡ nó.
+    pub(crate) fn take_tooltip(&mut self, id: TimerId) -> bool {
+        self.tooltip.take_if(|timer| *timer == id).is_some()
+    }
+
     /// Chạy lại trên engine mới: mọi hẹn của engine cũ (đang chờ hay đã huỷ chưa giao) mất cùng nó.
     pub(crate) fn clear(&mut self) {
         self.click.clear();
         self.cancelled.clear();
         self.tab_scroll = None;
+        self.tooltip = None;
     }
 
     /// Số hẹn nhấp đúp đang chờ.
@@ -2505,6 +2571,30 @@ fn list_navigate<Msg: Clone>(
     step.messages
 }
 
+/// Gõ `letter` khi danh sách `node` đang focus: mục hoạt động sang mục kế tiếp có nhãn bắt đầu bằng nó
+/// ([`list::next_with_initial`]) và được cuộn vào khung như ở [`list_navigate`]. Chỉ mục của `Menu` có chữ đầu, nên ở danh sách
+/// khác không có gì xảy ra.
+fn list_jump<Msg: Clone>(env: &mut Env<'_, Msg>, node: &InputNode<Msg>, letter: char) {
+    let index = env.index;
+    let Some(at) = index.position(&node.id) else {
+        return;
+    };
+    let rows = index.rows(at);
+    let stored = env
+        .runtime
+        .state(&node.id)
+        .and_then(|state| state.active_item.as_ref());
+    let Some(next) = list::resolve_active(&rows, stored)
+        .and_then(|active| list::next_with_initial(&rows, active, letter))
+    else {
+        return;
+    };
+    set_active_row(env.runtime, &node.id, Some((next, rows[next].key.clone())));
+    env.runtime
+        .scroll_intent(ScrollIntent::KeyboardFocus(node.id.clone()));
+    env.host.request_redraw();
+}
+
 /// Việc hỏi các hàng của một danh sách.
 #[derive(Debug, Clone, Copy)]
 enum ListStep {
@@ -3047,7 +3137,12 @@ fn is_plain(modifiers: Modifiers) -> bool {
 fn handles_key<Msg: Clone>(node: &InputNode<Msg>, key: &Key, modifiers: Modifiers) -> bool {
     match &node.behavior {
         Behavior::Button { .. } => {
-            matches!(key, Key::Named(NamedKey::Enter | NamedKey::Space)) && is_plain(modifiers)
+            is_plain(modifiers)
+                && match key {
+                    Key::Named(NamedKey::Enter | NamedKey::Space) => true,
+                    Key::Named(NamedKey::ArrowDown) => node.down_activates,
+                    _ => false,
+                }
         }
         Behavior::Checkbox { .. } => {
             matches!(key, Key::Named(NamedKey::Space)) && is_plain(modifiers)
@@ -3120,6 +3215,12 @@ fn key_action<Msg: Clone>(
     key: &Key,
     modifiers: Modifiers,
 ) -> Option<Vec<Msg>> {
+    if matches!(node.behavior, Behavior::List(None))
+        && let Some(letter) = list::typed_letter(key, &modifiers)
+    {
+        list_jump(env, node, letter);
+        return Some(Vec::new());
+    }
     if !handles_key(node, key, modifiers) {
         return None;
     }
@@ -3213,6 +3314,16 @@ fn route_key_press<Msg: Clone>(
         return (KeyDest::Navigation, Routed::consumed());
     }
     let focused = focused_node(index, env.runtime);
+    // Phím mở menu ngữ cảnh, khi có phần tử đăng ký.
+    if let Some(node) = focused
+        && context_menu::is_key(key, modifiers)
+        && let Some(message) = context_menu::key(env, node)
+    {
+        return (
+            KeyDest::Widget(node.id.clone()),
+            Routed::messages(vec![message]),
+        );
+    }
     // 1.3: widget đang focus nhận phím nó giữ, và mọi phím không phải phím điều hướng.
     if let Some(node) = focused
         && (node.capture.holds(key) || !KeyCapture::is_navigation(key))
@@ -4187,6 +4298,9 @@ mod tests {
             scroll: None,
             split: None,
             dock: None,
+            down_activates: false,
+            on_context_menu: None,
+            tooltip: None,
         }
     }
 
@@ -4260,6 +4374,7 @@ mod tests {
             scope: Some(1..3),
             list_rows: Vec::new(),
             ordinals: Vec::new(),
+            has_tooltips: false,
         };
         assert_eq!(index.hit(Point::new(3.5, 3.5)).map(|n| &n.id), Some(&id(2)));
         assert!(

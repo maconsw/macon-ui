@@ -54,6 +54,7 @@ use crate::widgets::canvas::{NOMINAL_METER, TextMeter};
 use crate::widgets::tabs::{TabFrame, TabFrames};
 use crate::widgets::text_area::{self, AreaFrames};
 use crate::widgets::text_input::{self, TextFrames};
+use crate::widgets::tooltip::{self, TooltipFrame};
 use crate::widgets::{
     button, canvas, checkbox, dock, image, label, list, modal, panel, progress, radio, scroll,
     slider, split, switch, tabs,
@@ -89,6 +90,8 @@ pub struct PaintInput<'a> {
     pub(crate) row_texts: Option<&'a list::RowTexts>,
     /// Khung đã vẽ của các ô nhiều dòng (`TextArea`), như `text_frames`. `None`: ô vẽ chữ hiển thị mỗi đoạn một dòng.
     pub(crate) area_frames: Option<&'a AreaFrames>,
+    /// Chú thích đang hiện, đã đặt chỗ (`UiApp`): vẽ sau mọi thứ khác.
+    pub(crate) tooltip: Option<&'a TooltipFrame>,
 }
 
 impl<'a> PaintInput<'a> {
@@ -103,6 +106,7 @@ impl<'a> PaintInput<'a> {
             text_frames: None,
             row_texts: None,
             area_frames: None,
+            tooltip: None,
         }
     }
 
@@ -124,6 +128,13 @@ impl<'a> PaintInput<'a> {
     #[must_use]
     pub(crate) fn with_area_frames(mut self, frames: &'a AreaFrames) -> Self {
         self.area_frames = Some(frames);
+        self
+    }
+
+    /// Chú thích đang hiện (`UiApp`).
+    #[must_use]
+    pub(crate) fn with_tooltip(mut self, tooltip: Option<&'a TooltipFrame>) -> Self {
+        self.tooltip = tooltip;
         self
     }
 
@@ -488,6 +499,12 @@ fn paint_into<'p, Msg>(
         painter.set_owner(owner, PaintPart::Ring);
         painter.set_clip(ring.clip);
         painter.rect(ring.rect);
+    }
+    if let Some(tip) = input.tooltip
+        && let Some(owner) = nodes.iter().position(|node| node.id == tip.owner)
+    {
+        painter.set_owner(owner, PaintPart::Tooltip);
+        tooltip::paint(&mut painter, tip);
     }
     // Bộ nhớ đệm của canvas không còn trong cây (biến mất hoặc đổi loại: K1) thì bỏ.
     runtime

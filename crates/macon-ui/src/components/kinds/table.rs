@@ -5,6 +5,7 @@ use crate::callback::Callback;
 use crate::components::Element;
 use crate::components::kinds::split::{DEFAULT_MIN, PaneFact, PaneSize};
 use crate::components::kinds::virtual_list::VirtualList;
+use crate::engine::geometry::Point;
 use crate::id::Key;
 
 /// Tên loại của `ElementKind::Table`.
@@ -173,6 +174,8 @@ pub struct TableRow<Msg> {
     pub on_select: Msg,
     /// Thông điệp khi kích hoạt hàng; `None` thì kích hoạt phát `on_select`.
     pub on_activate: Option<Msg>,
+    /// Thông điệp khi xin menu ngữ cảnh trên hàng; rỗng khi hàng đã vào cây (`widgets::list::entry` chuyển nó sang phần tử).
+    pub on_context_menu: Option<Callback<Point, Msg>>,
     /// Cột của từng widget ([`Self::widget`]), cũng là cột của từng con của hàng khi đã vào cây.
     pub(crate) slots: Vec<usize>,
     /// Các widget, song song với `slots`; rỗng khi hàng đã vào cây (`widgets::list::entry` chuyển chúng thành con của hàng).
@@ -192,6 +195,7 @@ impl<Msg> TableRow<Msg> {
             selected: false,
             on_select,
             on_activate: None,
+            on_context_menu: None,
             slots: Vec::new(),
             widgets: Vec::new(),
         }
@@ -223,6 +227,15 @@ impl<Msg> TableRow<Msg> {
     #[must_use]
     pub fn on_activate(mut self, msg: Msg) -> Self {
         self.on_activate = Some(msg);
+        self
+    }
+
+    /// Experimental: Đặt thông điệp khi xin menu ngữ cảnh trên hàng (nút phụ, phím ContextMenu, Shift+F10); quy tắc ở
+    /// [`Element::on_context_menu`](crate::components::Element::on_context_menu). Hàng không được chọn theo: app tự chọn nếu
+    /// muốn.
+    #[must_use]
+    pub fn on_context_menu(mut self, f: impl Fn(Point) -> Msg + Send + Sync + 'static) -> Self {
+        self.on_context_menu = Some(Callback::new(f));
         self
     }
 }
