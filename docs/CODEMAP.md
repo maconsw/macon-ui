@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 96 tệp nguồn, 23 widget, 8 seam (trait), 535 `#[test]` trong `src/`, 74 tệp test tích hợp (1503 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 96 tệp nguồn, 23 widget, 8 seam (trait), 535 `#[test]` trong `src/`, 75 tệp test tích hợp (1509 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -116,9 +116,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - `CaretMetrics` (`host`, `src/host.rs:34`, `pub`)
   - `fn`: `caret_positions` L40
   - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:56`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:497`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:350`), `CachedMeasureCaret` (`src/widgets/text_input.rs:527`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
-- `ClickTimers` (`widget_state`, `src/widget_state/canvas.rs:166`, `pub(crate)`)
-  - `fn`: `cancel` L168, `arm` L170
-  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1923`), `RetiredTimers` (`src/widget_state/canvas.rs:176`), `NoTimers` (`src/widget_state/canvas.rs:189`)
+- `ClickTimers` (`widget_state`, `src/widget_state/canvas.rs:169`, `pub(crate)`)
+  - `fn`: `cancel` L171, `arm` L173
+  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1923`), `RetiredTimers` (`src/widget_state/canvas.rs:179`), `NoTimers` (`src/widget_state/canvas.rs:192`)
 - `RowHost` (`widgets`, `src/widgets/list.rs:609`, `pub(crate)`)
   - `fn`: `caret_stops` L611, `text_width` L613
   - Cài đặt: `HostRows` (`src/app.rs:583`)
@@ -150,7 +150,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
   - struct: `EventScope` L817, `UiApp` L898, `UiFrameStats` L402
   - enum: `UiError` L327
-  - fn: `run` L2764
+  - fn: `run` L2772
   - `pub use`: `UiCx` L72, `UiHost` L71
 - Phương thức (`impl Type`):
   - `UiCx` (`src/app.rs:78`): `request_redraw` L81, `request_redraw_after` L88, `set_timer_after` L94, `cancel_timer` L99, `invalidate` L104, `proxy` L109, `exit` L116, `window_command` L124, `create_texture` L142, `update_texture` L148, `destroy_texture` L162, `max_texture_dimension` L167, `scale_factor` L172, `viewport` L177, `focused` L185, `event_target` L195, `focus` L219, `focus_next` L241, `focus_prev` L246, `scroll_into_view` L273, `blur` L281, `set_ime_cursor_area` L290, `set_clipboard_text` L298, `request_clipboard_text` L313
@@ -165,7 +165,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TextMeasure for HostMeasure` (`src/app.rs:549`): `measure`
   - `list::RowHost for HostRows` (`src/app.rs:583`): `caret_stops`, `text_width`
   - `fmt::Debug for UiApp` (`src/app.rs:994`): `fmt`
-  - `App for UiApp` (`src/app.rs:2648`): `event`
+  - `App for UiApp` (`src/app.rs:2656`): `event`
 - Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
 - Test đơn vị trong module (`#[test]`): 16
@@ -179,6 +179,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
+  - `canvas_text.rs` (theo import; 6 test)
   - `canvas_textgen.rs` (theo import; 2 test)
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
@@ -281,7 +282,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ElementKind` (`src/components.rs:241`): `tag` L243
   - `KeyCapture` (`src/components.rs:302`): `with_tab` L325, `with_escape` L332, `with_arrows` L339, `with_enter` L346, `with_page_keys` L353, `with_home_end` L360, `holds` L367
   - `Element` (`src/components.rs:434`): `new` L436, `label` L456, `button` L461, `panel` L471, `row` L478, `column` L483, `stack` L488, `scroll_view` L504, `scroll_row` L528, `with_key` L534, `with_child` L541, `key` L547, `kind` L552, `tag` L557, `children` L562, `width` L573, `height` L580, `fill` L590, `padding` L599, `gap` L607, `align` L614, `justify` L621, `min_size` L628, `max_size` L635, `layout_props` L648, `focusable` L663, `key_capture` L670, `cursor_icon` L678, `interaction_props` L684, `text_role` L743, `font_weight` L757, `font_style` L765, `color` L772, `surface` L779, `border` L786, `radius` L793, `tone` L800, `wrap` L807, `disabled` L819, `style_props` L852
-  - `Canvas` (`src/components/kinds/canvas.rs:155`): `new` L158, `on_event` L173, `focusable` L184, `key_capture` L193, `ime_cursor_area` L201, `cursor` L209, `paint_key` L218
+  - `CanvasPaint` (`src/components/kinds/canvas.rs:39`): `text_size` L69
+  - `Canvas` (`src/components/kinds/canvas.rs:210`): `new` L213, `on_event` L228, `focusable` L239, `key_capture` L248, `ime_cursor_area` L256, `cursor` L264, `paint_key` L273
   - `Checkbox` (`src/components/kinds/checkbox.rs:39`): `new` L43, `label` L53, `state` L59
   - `DockTab` (`src/components/kinds/dock.rs:24`): `new` L27, `status` L37, `closable` L44
   - `Dock` (`src/components/kinds/dock.rs:111`): `new` L118, `min_group` L220, `empty` L227
@@ -310,8 +312,9 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `VirtualRow` (`src/components/kinds/virtual_list.rs:51`): `key` L53
   - `VirtualList` (`src/components/kinds/virtual_list.rs:96`): `new` L99, `overscan` L118, `first_selected` L126, `index_of` L135
 - `impl Trait for Type`:
-  - `PartialEq for PaintFn` (`src/components/kinds/canvas.rs:122`): `eq`
-  - `fmt::Debug for PaintFn` (`src/components/kinds/canvas.rs:128`): `fmt`
+  - `fmt::Debug for TextMeter` (`src/components/kinds/canvas.rs:84`): `fmt`
+  - `PartialEq for PaintFn` (`src/components/kinds/canvas.rs:177`): `eq`
+  - `fmt::Debug for PaintFn` (`src/components/kinds/canvas.rs:183`): `fmt`
   - `From<bool> for CheckState` (`src/components/kinds/checkbox.rs:21`): `from`
   - `From<String> for TableCell` (`src/components/kinds/table.rs:148`): `from`
   - `From<&str> for TableCell` (`src/components/kinds/table.rs:154`): `from`
@@ -333,6 +336,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
+  - `canvas_text.rs` (theo import; 6 test)
   - `canvas_textgen.rs` (theo import; 2 test)
   - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 15 test)
@@ -669,6 +673,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
+  - `canvas_text.rs` (theo import; 6 test)
   - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
@@ -730,11 +735,11 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/paint.rs` [2 test]: (gốc module, mô tả ở trên)
   - `src/paint/alloc_oracle.rs` (test-only) [10 test]: Oracle của U-ALLOC (`changes/U-ALLOC.md` mục 4, 5); chỉ biên dịch khi test.
 - API (mục `pub` cấp tệp gốc `src/paint.rs`):
-  - struct: `PaintInput` L63
-  - fn: `paint` L177
-  - `pub use`: `PaintError` L58
+  - struct: `PaintInput` L67
+  - fn: `paint` L183
+  - `pub use`: `PaintError` L62
 - Phương thức (`impl Type`):
-  - `PaintInput` (`src/paint.rs:90`): `new` L92, `with_focused` L139, `with_window_focused` L146, `with_text_generation` L153
+  - `PaintInput` (`src/paint.rs:94`): `new` L96, `with_focused` L143, `with_window_focused` L150, `with_text_generation` L157
 - Phụ thuộc: `components`, `id`, `layouts`, `painter`, `runtime`, `themes`, `widgets`
 - Được dùng bởi: `app`
 - Test đơn vị trong module (`#[test]`): 12
@@ -742,6 +747,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo tên; 50 test)
   - `bench_rebuild.rs` (theo import; 2 test)
   - `canvas.rs` (theo import; 54 test)
+  - `canvas_text.rs` (theo import; 6 test)
   - `checkbox.rs` (theo import; 19 test)
   - `dock.rs` (theo import; 31 test)
   - `engine_contract.rs` (theo import; 50 test)
@@ -846,6 +852,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
+  - `canvas_text.rs` (theo import; 6 test)
   - `canvas_textgen.rs` (theo import; 2 test)
   - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 15 test)
@@ -1010,6 +1017,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
+  - `canvas_text.rs` (theo import; 6 test)
   - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
@@ -1128,6 +1136,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_tree.rs` (theo import; 6 test)
   - `canvas.rs` (theo import; 54 test)
   - `canvas_scroll.rs` (theo import; 2 test)
+  - `canvas_text.rs` (theo import; 6 test)
   - `checkbox.rs` (theo import; 19 test)
   - `dock.rs` (theo import; 31 test)
   - `engine_contract.rs` (theo import; 50 test)
@@ -1180,13 +1189,13 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Phương thức (`impl Type`):
   - `RevealKey` (`src/widget_state.rs:66`): `of` L67
   - `AreaCaret` (`src/widget_state.rs:98`): `goal` L100, `upstream` L105, `with_revealed` L110, `with_goal_for_test` L117 (test-only), `with_revealed_for_test` L124 (test-only)
-  - `CanvasLife` (`src/widget_state/canvas.rs:244`): `fingerprint` L252 (test-only), `retire` L272, `click_lost` L299, `next_farewell` L313, `farewell` L319, `has_farewells` L324, `take_retired_timers` L329, `click_step` L337, `click_count` L441, `hit` L446, `put` L457, `retain` L462, `ids` L468 (test-only), `size_event` L489, `size_delivered` L503, `ime_reported` L517 (test-only), `ime_changed` L529, `ime_delivered` L534, `forget_host_ime` L540, `ime_forget` L548
+  - `CanvasLife` (`src/widget_state/canvas.rs:247`): `fingerprint` L255 (test-only), `retire` L275, `click_lost` L302, `next_farewell` L316, `farewell` L322, `has_farewells` L327, `take_retired_timers` L332, `click_step` L340, `click_count` L444, `hit` L449, `put` L460, `retain` L465, `ids` L471 (test-only), `size_event` L492, `size_delivered` L506, `ime_reported` L520 (test-only), `ime_changed` L532, `ime_delivered` L537, `forget_host_ime` L543, `ime_forget` L551
   - `PendingScroll` (`src/widget_state/scroll.rs:22`): `take_for_frame` L26, `take_caret` L39, `needs_layout` L53
   - `ScrollIntent` (`src/widget_state/scroll.rs:85`): `arbitrate` L88
 - `impl Trait for Type`:
-  - `ClickTimers for RetiredTimers` (`src/widget_state/canvas.rs:176`): `cancel`, `arm`
-  - `ClickTimers for NoTimers` (`src/widget_state/canvas.rs:189`): `cancel`, `arm`
-  - `Clone for CanvasLife` (`src/widget_state/canvas.rs:231`): `clone`
+  - `ClickTimers for RetiredTimers` (`src/widget_state/canvas.rs:179`): `cancel`, `arm`
+  - `ClickTimers for NoTimers` (`src/widget_state/canvas.rs:192`): `cancel`, `arm`
+  - `Clone for CanvasLife` (`src/widget_state/canvas.rs:234`): `clone`
 - Phụ thuộc: `components`, `id`, `text_edit`, `themes`
 - Được dùng bởi: `app`, `dispatch`, `invalidation`, `runtime`, `widgets`
 - Test đơn vị trong module (`#[test]`): 15
@@ -1228,7 +1237,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/widgets/mod.rs`):
   - mod: `button` L86, `canvas` L87, `checkbox` L88, `dock` L89, `image` L90, `label` L91, `list` L92, `menu` L93, `modal` L94, `panel` L95, `popup` L96, `progress` L97, `radio` L98, `scroll` L99, `select` L100, `slider` L101, `split` L102, `switch` L103, `table` L104, `tabs` L105, `text_area` L106, `text_input` L107, `virtual_list` L108
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/canvas.rs:115`): `canvas` L117
+  - `Element` (`src/widgets/canvas.rs:122`): `canvas` L124
   - `Element` (`src/widgets/checkbox.rs:54`): `checkbox` L57
   - `Element` (`src/widgets/dock.rs:98`): `dock` L102
   - `ListSection` (`src/widgets/list.rs:145`): `new` L147, `title` L159, `collapsed` L166, `on_toggle` L173
@@ -1281,6 +1290,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
+  - `canvas_text.rs` (theo import; 6 test)
   - `canvas_textgen.rs` (theo import; 2 test)
   - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 15 test)
@@ -1343,9 +1353,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Canvas`: widget để app tự vẽ (chỗ cắm của `term_view` ở macon-term).
 - Tệp: `src/widgets/canvas.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/canvas.rs`):
-  - `pub use`: `Canvas` L113, `CanvasEvent` L113, `CanvasPaint` L113
+  - `pub use`: `Canvas` L120, `CanvasEvent` L120, `CanvasPaint` L120
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/canvas.rs:115`): `canvas` L117
+  - `Element` (`src/widgets/canvas.rs:122`): `canvas` L124
 - Test đơn vị trong module (`#[test]`): 7
 - Test tích hợp (`tests/`):
   - `canvas.rs` (theo tên; 54 test)
@@ -1353,6 +1363,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo tên; 4 test)
   - `canvas_model.rs` (theo tên; 10 test)
   - `canvas_scroll.rs` (theo tên; 2 test)
+  - `canvas_text.rs` (theo tên; 6 test)
   - `canvas_textgen.rs` (theo tên; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
@@ -1705,6 +1716,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_stale_frame.rs` (theo tên; 3 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
+  - `canvas_text.rs` (theo import; 6 test)
   - `clipboard.rs` (theo import; 46 test)
   - `dock.rs` (theo import; 31 test)
   - `font_weight.rs` (theo import; 7 test)

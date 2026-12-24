@@ -49,7 +49,7 @@ use crate::layouts::{
     CheckedLayoutInput, LayoutError, LayoutInput, LayoutTree, TextMeasure, check_layout_input,
     layout_resolved,
 };
-use crate::paint::{PaintError, PaintInput, paint_frames};
+use crate::paint::{PaintError, PaintInput, paint_measured};
 use crate::runtime::{
     EventFlow, KeyPress, ReconcileError, ReconcileReport, ResolvedTree, Ui, UiRuntime,
 };
@@ -2048,7 +2048,7 @@ where
         // Khung chữ đã đo ở `reveal_caret` thì chỉ vị trí của ô có thể đã đổi: không đo lại chữ nào.
         let (pending, pending_areas) = self.compute_text_frames(host, revealed.as_ref());
         let env = self.seal_invalidation(&pending, &pending_areas);
-        let painted = self.paint_tree(&pending, &pending_areas);
+        let painted = self.paint_tree(host, &pending, &pending_areas);
         let ok = painted.is_ok();
         let (text_frames, area_frames) = if ok {
             (pending, pending_areas)
@@ -2615,8 +2615,10 @@ where
         })
     }
 
+    /// Vẽ khung hiện tại; `host` chỉ để painter của canvas đo chữ (`CanvasPaint::text_size`).
     fn paint_tree(
         &self,
+        host: &mut dyn UiHost,
         text_frames: &TextFrames,
         area_frames: &AreaFrames,
     ) -> Result<(DisplayList, TabFrames), PaintError> {
@@ -2624,7 +2626,13 @@ where
             return Ok((DisplayList::new(), TabFrames::default()));
         };
         let input = self.paint_input(text_frames, area_frames);
-        paint_frames(tree, &self.layout, &self.runtime, &input)
+        paint_measured(
+            tree,
+            &self.layout,
+            &self.runtime,
+            &input,
+            &mut HostMeasure(host),
+        )
     }
 
     /// Đầu vào vẽ của khung hiện tại: **chỗ duy nhất** dựng `PaintInput` của `UiApp`, cho lần vẽ thật (`paint_tree`, với

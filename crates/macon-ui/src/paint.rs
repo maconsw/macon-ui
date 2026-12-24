@@ -34,11 +34,14 @@
 //! `disabled` nhân alpha `state_layers.disabled` của **mọi** màu phần tử đó phát ra: nền, viền, chữ và ảnh (cả
 //! panel/vùng chứa/nhãn lẫn nút); nút còn bỏ lớp hover/pressed và vòng focus.
 
+use std::cell::RefCell;
+
 use crate::components::{Element, ElementKind, SurfaceRole};
 use crate::engine::display_list::{DisplayList, RectPrimitive};
 use crate::engine::geometry::{Color, Rect};
+use crate::engine::text::TextStyle;
 use crate::id::WidgetId;
-use crate::layouts::{LayoutNode, LayoutTree, effective_padding};
+use crate::layouts::{LayoutNode, LayoutTree, TextMeasure, effective_padding};
 #[cfg(test)]
 use crate::painter::TracedCommand;
 use crate::painter::{
@@ -47,6 +50,7 @@ use crate::painter::{
 };
 use crate::runtime::UiRuntime;
 use crate::themes::Theme;
+use crate::widgets::canvas::{NOMINAL_METER, TextMeter};
 use crate::widgets::tabs::{TabFrame, TabFrames};
 use crate::widgets::text_area::{self, AreaFrames};
 use crate::widgets::text_input::{self, TextFrames};
@@ -165,6 +169,8 @@ impl<'a> PaintInput<'a> {
 ///   không phát primitive nào.
 /// - Trạng thái hover/pressed lấy từ `runtime` (theo `WidgetId` của layout).
 /// - Layout rỗng trả danh sách rỗng.
+/// - Không có host nên painter của canvas đo chữ
+///   ([`CanvasPaint::text_size`](crate::widgets::canvas::CanvasPaint::text_size)) bằng bản đo danh nghĩa.
 ///
 /// Tiền điều kiện: nếu cây có [`Canvas`](crate::widgets::canvas::Canvas) thì `runtime` phải đã
 /// [`reconcile`](UiRuntime::reconcile) chính cây này (canvas giữ bộ nhớ đệm lệnh vẽ theo đời do `reconcile` cấp).
@@ -191,8 +197,41 @@ pub(crate) fn paint_frames<Msg>(
     runtime: &UiRuntime,
     input: &PaintInput<'_>,
 ) -> Result<(DisplayList, TabFrames), PaintError> {
+    paint_metered(root, layout, runtime, input, NOMINAL_METER)
+}
+
+/// Như [`paint_frames`], painter của canvas đo chữ bằng `measure` (đường vẽ thật của `UiApp`: bản đo của host).
+pub(crate) fn paint_measured<Msg>(
+    root: &Element<Msg>,
+    layout: &LayoutTree,
+    runtime: &UiRuntime,
+    input: &PaintInput<'_>,
+    measure: &mut dyn TextMeasure,
+) -> Result<(DisplayList, TabFrames), PaintError> {
+    let measure = RefCell::new(measure);
+    let meter = |text: &str, style: &TextStyle| measure.borrow_mut().measure(text, style);
+    paint_metered(
+        root,
+        layout,
+        runtime,
+        input,
+        TextMeter {
+            measure: &meter,
+            nominal: false,
+        },
+    )
+}
+
+/// Phần chung của [`paint_frames`] và [`paint_measured`].
+fn paint_metered<Msg>(
+    root: &Element<Msg>,
+    layout: &LayoutTree,
+    runtime: &UiRuntime,
+    input: &PaintInput<'_>,
+    meter: TextMeter<'_>,
+) -> Result<(DisplayList, TabFrames), PaintError> {
     let painter = Painter::new(input.theme, input.scale_factor);
-    let (painter, frames) = paint_into(root, layout, runtime, input, painter)?;
+    let (painter, frames) = paint_into(root, layout, runtime, input, meter, painter)?;
     painter.finish().map(|list| (list, frames))
 }
 
@@ -207,7 +246,7 @@ pub(crate) fn paint_traced<Msg>(
     input: &PaintInput<'_>,
 ) -> Result<(DisplayList, Vec<TracedCommand>), PaintError> {
     let (painter, trace) = Painter::traced(input.theme, input.scale_factor);
-    let (painter, _) = paint_into(root, layout, runtime, input, painter)?;
+    let (painter, _) = paint_into(root, layout, runtime, input, NOMINAL_METER, painter)?;
     painter.finish().map(|list| (list, trace.take()))
 }
 
@@ -218,6 +257,7 @@ fn paint_into<'p, Msg>(
     layout: &LayoutTree,
     runtime: &UiRuntime,
     input: &PaintInput<'_>,
+    meter: TextMeter<'_>,
     mut painter: Painter<'p>,
 ) -> Result<(Painter<'p>, TabFrames), PaintError> {
     let env = input.env();
@@ -341,7 +381,7 @@ fn paint_into<'p, Msg>(
                     )
                 }
                 ElementKind::Canvas { canvas: spec } => {
-                    canvas::paint(&mut painter, &ctx, spec, &env, runtime)?;
+                    canvas::paint(&mut painter, &ctx, spec, &env, runtime, meter)?;
                     None
                 }
                 ElementKind::TabBar(bar) => {

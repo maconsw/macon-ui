@@ -229,12 +229,16 @@ fn paint_button(p: &CanvasPaint<'_>, button: WindowButton, maximized: bool) -> D
             outline(&mut list, x, y + 2.0, 8.0, color);
         }
         WindowButton::Maximize => outline(&mut list, x, y, 10.0, color),
-        WindowButton::Close => list.push_text(TextPrimitive::new(
-            Point::new(x, y - 7.0),
-            "\u{00D7}",
-            color,
-            TextStyle::new(18.0),
-        )),
+        WindowButton::Close => {
+            // Căn giữa theo số đo của font đang dùng, không theo số đoán.
+            let (text, style) = ("\u{00D7}", TextStyle::new(18.0));
+            let size = p.text_size(text, &style);
+            let origin = Point::new(
+                p.rect.origin.x + (p.rect.size.width - size.width) / 2.0,
+                p.rect.origin.y + (p.rect.size.height - size.height) / 2.0,
+            );
+            list.push_text(TextPrimitive::new(origin, text, color, style));
+        }
     }
     list
 }
