@@ -111,9 +111,10 @@ fn pressing_the_button_counts() {
 The crate is `crates/macon-ui`. Everything below is in the code at the current commit; [`docs/CODEMAP.md`](docs/CODEMAP.md) lists every module, public item and test file.
 
 - **Elements** (`components`): `Element<Msg>` is an immutable description of the tree, built with `Element::label`, `button`, `panel`, `row`, `column`, `stack`, `scroll_view` and `scroll_row`, plus one constructor per widget below. Each element carries layout properties (`width`, `height`, `fill`, `padding`, `gap`, `align`, `justify`, `min_size`, `max_size`), style properties (text role, colour role, surface, border, radius, button tone, wrapping, disabled) and interaction properties (focusable, key capture, cursor icon). Keys (`with_key`) give widgets a stable identity, so their state survives reordering.
-- **Widgets** (`widgets`), 16 modules:
+- **Widgets** (`widgets`), 17 modules:
   - `button`, `label`, `panel`: painting of buttons, labels and container backgrounds and borders (`Panel`, `Row`, `Column`, `Stack`, `ScrollView`);
   - `checkbox`: `Checkbox`, a box with a one-line label that is unchecked, checked or mixed, toggled by a click or Space; the application keeps the state;
+  - `switch`: `Switch`, an on/off switch with a one-line label, for settings that take effect at once; same keys as `Checkbox`;
   - `image`: `Image`, a texture the application created, fitted into a box, with a source region, sampling and opacity;
   - `scroll`: vertical `ScrollView` and horizontal `ScrollRow` with a scrollbar and "scroll into view";
   - `list`: `ListView`, a list with groups and an active row, driven by the arrow keys;
@@ -140,7 +141,7 @@ The `testing` module is how the crate tests itself, and it is public:
 - `audit_targets` and `audit_text_sizes` check minimum hit targets and text sizes.
 - `run_scripted` runs an application on the engine's real headless runtime with scripted input; it measures text with system fonts.
 
-Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples): `hello`, `focus_demo` (focus and shortcuts), `form` (text fields, a checkbox and a dialog), `checkbox` (a panel of settings with a three-state "all" box), `split` (resizable columns and rows, and a table with resizable columns), `dock` (a workspace of tab groups that can be split, moved and closed), `table` (a `Table` of 10,000 rows with resizable columns and a button that restores the default widths), `custom_header` (a title bar drawn by the application), `image` (an image decoded on a background thread, with loading and error states), `canvas_grid` (a monospace character grid on a `Canvas`) and `gallery_render` (renders widget scenes offscreen to PNG files with a software adapter and the fonts bundled next to it).
+Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples): `hello`, `focus_demo` (focus and shortcuts), `form` (text fields, a checkbox, a switch and a dialog), `checkbox` (a panel of settings with a three-state "all" box), `split` (resizable columns and rows, and a table with resizable columns), `dock` (a workspace of tab groups that can be split, moved and closed), `table` (a `Table` of 10,000 rows with resizable columns and a button that restores the default widths), `custom_header` (a title bar drawn by the application), `image` (an image decoded on a background thread, with loading and error states), `canvas_grid` (a monospace character grid on a `Canvas`) and `gallery_render` (renders widget scenes offscreen to PNG files with a software adapter and the fonts bundled next to it).
 
 ## Known limits
 
@@ -149,6 +150,7 @@ Examples in [`crates/macon-ui/examples`](crates/macon-ui/examples): `hello`, `fo
 - `SplitPane`: a splitter is 8 dp thick by default, less than the 24 dp of WCAG 2.5.8; `audit_targets` accepts that as an exception of this project, and an application that needs 2.5.8 raises `Theme::controls.splitter_size` to 24. Splitters show the column or row resize cursor of the engine (experimental), not yet checked in a real window.
 - `Dock`: the user moves tabs by dragging them or with Ctrl+Shift+Left/Right and Alt+Shift+arrow on a focused tab bar, and the application receives `DockAction::Move`. Dragging to the end of an overflowing tab bar does not scroll it, and no key moves a tab to an outer edge of the dock. A panel in a tab that is not selected is not in the tree, so it loses its scroll position and other widget state. Its splitters follow the limits of `SplitPane` above.
 - `Table` does not sort its rows (the application does) and scrolls sideways only inside `Element::scroll_row`. Tab reaches only the cell widgets of the active row. Its header splitters follow the limits of `SplitPane` above; for a way to resize without dragging (WCAG 2.5.7), the application provides a control such as a "default widths" button, as the example `table` does.
+- `Switch` has no animation and keeps its label on one line.
 - `Image` draws textures that the application creates and destroys; it does not load files, cache, animate or round corners. An image shown at less than half its size is aliased, because the engine has no mipmaps.
 - The icon set is temporary; whether a glyph icon shows depends on the fonts of the machine.
 - Real windows and real input methods have not been checked by hand (see [Requirements](#requirements)). The clipboard has been tested with `FakeHost` and the engine's headless runtime, not with the clipboard of an operating system.

@@ -35,6 +35,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - The example `dock`: `cargo run -p macon-ui --example dock`.
 - **`Checkbox`** (`widgets::checkbox::{Checkbox, CheckState}`, experimental): a box with a one-line label that is unchecked, checked or mixed. Build it with `Element::checkbox(Checkbox::new(label, state, on_toggle))`; `state` is a `CheckState` or a `bool`. A click or Space sends `on_toggle`, Enter does nothing, and the application keeps the state; from `Mixed`, the suggested next state is `Checked`. The whole element is the click target, so a stretched checkbox also toggles on the empty space after its label.
 - The example `checkbox`: `cargo run -p macon-ui --example checkbox`. Not checked on a real window.
+- **`Switch`** (`widgets::switch::Switch`, experimental): an on/off switch with a one-line label. Build it with `Element::switch(Switch::new(label, on, on_toggle))`. A click or Space sends `on_toggle`, Enter does nothing, and the application keeps the state. New variant `ElementKind::Switch`. Shown in the example `form`; not checked on a real window.
 
 ### Changed
 

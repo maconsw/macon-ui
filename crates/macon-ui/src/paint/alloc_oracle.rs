@@ -27,6 +27,7 @@ use crate::widgets::checkbox::{CheckState, Checkbox};
 use crate::widgets::list::{ListItem, ListView};
 use crate::widgets::modal::Modal;
 use crate::widgets::split::{Pane, SplitPane};
+use crate::widgets::switch::Switch;
 use crate::widgets::tabs::{Tab, TabBar};
 use crate::widgets::text_area::TextArea;
 use crate::widgets::text_input::TextInput;
@@ -157,6 +158,10 @@ fn legacy_paint_into<Msg>(
                 | ElementKind::Dock(_) => panel::paint_surface(painter, &ctx, 0.0),
                 ElementKind::Splitter(axis) => {
                     split::paint_splitter(painter, &ctx, *axis);
+                    None
+                }
+                ElementKind::Switch(spec) => {
+                    switch::paint(painter, &ctx, spec);
                     None
                 }
                 ElementKind::Checkbox(spec) => {
@@ -510,7 +515,7 @@ impl Gen {
                 .map(|i| ListItem::new(format!("{p}{i}"), text, M::Tap))
                 .collect()
         };
-        match self.rng.below(11) {
+        match self.rng.below(12) {
             0 | 1 => Element::label(text),
             2 => Element::button(text, M::Tap).tone(TONES[self.rng.below(TONES.len())]),
             3 => Element::text_input(TextInput::new(text, |_| M::Tap)),
@@ -543,6 +548,7 @@ impl Gen {
                 ][self.rng.below(3)];
                 Element::checkbox(Checkbox::new(text, state, M::Tap))
             }
+            10 => Element::switch(Switch::new(text, self.rng.chance(50), M::Tap)),
             _ => Element::tab_bar(
                 TabBar::new(
                     (0..3)

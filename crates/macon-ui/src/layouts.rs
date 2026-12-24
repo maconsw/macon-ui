@@ -13,6 +13,7 @@ use self::split::{Split, SplitFrame};
 use crate::components::kinds::checkbox::box_slot;
 use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::split::SplitAxis;
+use crate::components::kinds::switch::track_slot;
 use crate::components::kinds::virtual_list::RowGrid;
 use crate::components::{Element, ElementKind};
 use crate::engine::geometry::{Point, Rect, Size};
@@ -510,7 +511,7 @@ struct KindLayout<'a> {
     scrolls: Option<SplitAxis>,
     /// Số dòng chữ của lá (`TextArea`): chiều cao tối thiểu = số dòng × chiều cao dòng của kiểu chữ + đệm dọc.
     rows: Option<usize>,
-    /// Chỗ dành trước chữ, trong vùng nội dung (ô vuông của `Checkbox`). Không phải padding: `Element::padding` thay padding
+    /// Chỗ dành trước chữ, trong vùng nội dung (ô vuông của `Checkbox`, rãnh của `Switch`). Không phải padding: `Element::padding` thay padding
     /// mặc định và sẽ xoá mất nó.
     lead: f32,
     /// Ảnh: cỡ tự nhiên (dp). Trục `Hug` theo tỉ lệ của nó khi trục kia đã định.
@@ -638,6 +639,15 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
             padding: Insets::symmetric(theme.spacing.xs, 0.0),
             min_height: theme.controls.control_height,
             lead: box_slot(theme),
+            ..base
+        },
+        // Như `Checkbox`, với rãnh thay cho ô vuông.
+        ElementKind::Switch(switch) => KindLayout {
+            text: Some(&switch.label),
+            shrinkable: false,
+            padding: Insets::symmetric(theme.spacing.xs, 0.0),
+            min_height: theme.controls.control_height,
+            lead: track_slot(theme),
             ..base
         },
         ElementKind::Image(image) => KindLayout {
@@ -1044,6 +1054,7 @@ fn scroll_info(
 ///   `justify` của danh sách không có tác dụng. `content_size` là cỡ của cả danh sách.
 /// - `Checkbox`: ô vuông `controls.icon_size` và khoảng `spacing.sm` trước nhãn một dòng, cao ít nhất `controls.control_height`
 ///   (sàn như nút), đệm ngang mặc định `spacing.xs` (chỗ cho vòng focus). Nhãn không xuống dòng.
+/// - `Switch`: như `Checkbox`, chỗ trước nhãn là rãnh rộng `2 × controls.icon_size` và khoảng `spacing.sm`.
 /// - `Table`: xếp con như `Column`. Các hàng của danh sách ảo trong nó nhận mép cột từ các ô của tiêu đề.
 /// - `SplitPane`: ô và vạch xen kẽ dọc trục của nó; vạch dày `controls.splitter_size`, các ô chia phần còn lại theo cỡ khai
 ///   trong `Pane` (hợp đồng ở [`widgets::split`](crate::widgets::split)). Trên trục kia mọi con đầy vùng nội dung. Mỗi ô cắt

@@ -1,4 +1,5 @@
-//! Ví dụ cho U8b: biểu mẫu có hai ô nhập văn bản (`TextInput`) và một hộp thoại có ô nhập, trên cửa sổ thật.
+//! Ví dụ cho U8b và U-FORMS: biểu mẫu có hai ô nhập văn bản (`TextInput`), các widget chọn giá trị và một hộp thoại có ô nhập,
+//! trên cửa sổ thật.
 //!
 //! Chạy: `cargo run -p macon-ui --example form`. Thông điệp in ra cửa sổ dòng lệnh.
 //!
@@ -24,6 +25,7 @@ use macon_ui::layouts::{Insets, Length};
 use macon_ui::runtime::Ui;
 use macon_ui::widgets::checkbox::Checkbox;
 use macon_ui::widgets::modal::Modal;
+use macon_ui::widgets::switch::Switch;
 use macon_ui::widgets::text_input::TextInput;
 
 /// Thông điệp của ví dụ.
@@ -35,6 +37,8 @@ enum Msg {
     Note(String),
     /// Bật/tắt "Gửi cả ghi chú".
     ToggleNote,
+    /// Bật/tắt "Nhận thông báo".
+    ToggleNotify,
     /// Enter ở ô "Tên".
     Submit,
     /// Mở hộp thoại.
@@ -53,6 +57,7 @@ struct Form {
     name: String,
     note: String,
     with_note: bool,
+    notify: bool,
     dialog: Option<String>,
 }
 
@@ -67,6 +72,7 @@ impl Ui for Form {
             Msg::Note(s) if s.chars().any(|c| c.is_ascii_digit()) => println!("từ chối: có chữ số"),
             Msg::Note(s) => self.note = s,
             Msg::ToggleNote => self.with_note = !self.with_note,
+            Msg::ToggleNotify => self.notify = !self.notify,
             Msg::Submit if self.with_note => println!("gửi: {:?} / {:?}", self.name, self.note),
             Msg::Submit => println!("gửi: {:?}", self.name),
             Msg::Open => self.dialog = Some(String::new()),
@@ -98,6 +104,12 @@ impl Ui for Form {
                 Msg::ToggleNote,
             ))
             .with_key("with_note"),
+            Element::switch(Switch::new(
+                "Nhận thông báo",
+                self.notify,
+                Msg::ToggleNotify,
+            ))
+            .with_key("notify"),
             Element::button("Mở hộp thoại", Msg::Open).with_key("open"),
         ])
         .padding(Insets::all(16.0))

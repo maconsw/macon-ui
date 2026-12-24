@@ -31,7 +31,7 @@
 //!       [`focus_scope_root`]: nút `modal` đứng sau cùng theo thứ tự duyệt trước, xem `crate::widgets::modal`). Dừng
 //!       (đích: điều hướng).
 //!    5. Hành động mặc định của widget đang focus cho phím điều hướng còn lại: nút: Enter kích hoạt. Ô đánh dấu
-//!       (`Checkbox`) chỉ dùng Space (bước 3), nên Enter đi tiếp và không tới ai.
+//!       (`Checkbox`) và công tắc (`Switch`) chỉ dùng Space (bước 3), nên Enter đi tiếp và không tới ai.
 //!    6. Esc không ai dùng (widget đang focus không giữ Esc, `Ui::on_key` không nhận) khi có modal: phát `on_dismiss` của
 //!       modal trên cùng (nuốt kể cả khi modal không có `on_dismiss` hoặc bị vô hiệu, khi đó không phát gì, như nhấp
 //!       lên scrim của modal vô hiệu; đích: modal).
@@ -423,7 +423,7 @@ pub(crate) enum Behavior<Msg> {
     SplitPane(Box<SplitSpec<Msg>>),
     /// Vạch giữa hai ô: kéo để đổi cỡ ([`split`]).
     Splitter(SplitAxis),
-    /// Ô đánh dấu: nhấp hoặc Space phát `on_toggle`. Khác nút: Enter không làm gì.
+    /// Ô đánh dấu và công tắc: nhấp hoặc Space phát `on_toggle`. Khác nút: Enter không làm gì.
     Checkbox { on_toggle: Msg },
     /// Vùng chứa của một `dock`: như `SplitPane`, vạch đọc tỉ lệ và thông điệp ở đây ([`split`]).
     Dock(Box<DockParts<Msg>>),
@@ -459,6 +459,9 @@ fn behavior_of<Msg: Clone>(kind: &ElementKind<Msg>, role: TextRole) -> Behavior<
         | ElementKind::Image(_) => Behavior::Inert,
         ElementKind::Checkbox(checkbox) => Behavior::Checkbox {
             on_toggle: checkbox.on_toggle.clone(),
+        },
+        ElementKind::Switch(switch) => Behavior::Checkbox {
+            on_toggle: switch.on_toggle.clone(),
         },
         ElementKind::SplitPane(spec) => Behavior::SplitPane(Box::new(spec.clone())),
         ElementKind::Splitter(axis) => Behavior::Splitter(*axis),

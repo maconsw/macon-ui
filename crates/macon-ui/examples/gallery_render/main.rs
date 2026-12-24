@@ -63,6 +63,7 @@ use macon_ui::widgets::checkbox::{CheckState, Checkbox};
 use macon_ui::widgets::list::{ListItem, ListSection, ListView};
 use macon_ui::widgets::modal::Modal;
 use macon_ui::widgets::split::{Pane, SplitPane};
+use macon_ui::widgets::switch::Switch;
 use macon_ui::widgets::tabs::{StatusBadge, Tab, TabBar};
 
 /// Logical size of every preview (dp).
@@ -142,6 +143,12 @@ const SCENES: &[Scene] = &[
         state: "states",
         build: checkboxes,
         stage: |s| s.focus("Mixed"),
+    },
+    Scene {
+        widget: "switch",
+        state: "states",
+        build: switches,
+        stage: |s| s.focus("On"),
     },
     Scene {
         widget: "label",
@@ -274,6 +281,19 @@ fn checkboxes() -> El {
             row("Checked", CheckState::Checked),
             row("Mixed", CheckState::Mixed),
             row("Disabled", CheckState::Checked).disabled(true),
+        ])
+        .gap(4.0),
+    )
+}
+
+/// Off, on, then a disabled switch.
+fn switches() -> El {
+    let row = |key: &'static str, on| Element::switch(Switch::new(key, on, ())).with_key(key);
+    frame(
+        Element::column(vec![
+            row("Off", false),
+            row("On", true),
+            row("Disabled", true).disabled(true),
         ])
         .gap(4.0),
     )

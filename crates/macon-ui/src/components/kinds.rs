@@ -12,6 +12,7 @@ pub(crate) mod image;
 pub(crate) mod list;
 pub(crate) mod modal;
 pub(crate) mod split;
+pub(crate) mod switch;
 pub(crate) mod table;
 pub(crate) mod tabs;
 pub(crate) mod text_area;

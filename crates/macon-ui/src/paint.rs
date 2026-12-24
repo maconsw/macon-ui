@@ -51,7 +51,7 @@ use crate::widgets::tabs::{TabFrame, TabFrames};
 use crate::widgets::text_area::{self, AreaFrames};
 use crate::widgets::text_input::{self, TextFrames};
 use crate::widgets::{
-    button, canvas, checkbox, dock, image, label, list, modal, panel, scroll, split, tabs,
+    button, canvas, checkbox, dock, image, label, list, modal, panel, scroll, split, switch, tabs,
 };
 
 pub use crate::painter::PaintError;
@@ -366,6 +366,10 @@ fn paint_into<'p, Msg>(
                     list::paint_entry(&mut painter, &ctx, entry, (input.row_texts, i));
                     None
                 }
+                ElementKind::Switch(spec) => {
+                    switch::paint(&mut painter, &ctx, spec);
+                    None
+                }
                 ElementKind::Checkbox(spec) => {
                     checkbox::paint(&mut painter, &ctx, spec);
                     None
@@ -470,7 +474,8 @@ fn focus_ring<Msg>(
         ElementKind::Button { .. }
         | ElementKind::TextInput(_)
         | ElementKind::TextArea(_)
-        | ElementKind::Checkbox(_) => theme.radius.small,
+        | ElementKind::Checkbox(_)
+        | ElementKind::Switch(_) => theme.radius.small,
         ElementKind::Label { .. }
         | ElementKind::Canvas { .. }
         | ElementKind::Row

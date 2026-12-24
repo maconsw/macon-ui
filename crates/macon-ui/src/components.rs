@@ -15,6 +15,7 @@ use crate::components::kinds::image::Image;
 use crate::components::kinds::list::ListEntry;
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::split::{SplitAxis, SplitSpec};
+use crate::components::kinds::switch::Switch;
 use crate::components::kinds::tabs::TabBar;
 use crate::components::kinds::text_area::TextArea;
 use crate::components::kinds::text_input::TextInput;
@@ -179,6 +180,8 @@ pub enum ElementKind<Msg> {
     Table,
     /// Experimental: Ô đánh dấu có nhãn (U-CHECKBOX, xem [`crate::widgets::checkbox`]); dựng bằng [`Element::checkbox`].
     Checkbox(Checkbox<Msg>),
+    /// Experimental: Công tắc bật/tắt có nhãn (U-FORMS, xem [`crate::widgets::switch`]); dựng bằng [`Element::switch`].
+    Switch(Switch<Msg>),
     /// Experimental: Khung bảng ghép được (U-DOCK, xem [`crate::widgets::dock`]): con là thanh tab, nội dung và vạch của mọi ô,
     /// xếp phẳng theo thứ tự cây; dựng bằng [`Element::dock`].
     Dock(DockParts<Msg>),
@@ -209,6 +212,7 @@ impl<Msg> ElementKind<Msg> {
             Self::Image(_) => "image",
             Self::Table => crate::components::kinds::table::TABLE_TAG,
             Self::Checkbox(_) => "checkbox",
+            Self::Switch(_) => "switch",
             Self::Dock(_) => crate::components::kinds::dock::DOCK_TAG,
         }
     }
@@ -648,7 +652,8 @@ impl<Msg> Element<Msg> {
                 | ElementKind::TextArea(_)
                 | ElementKind::VirtualList(_)
                 | ElementKind::Splitter(_)
-                | ElementKind::Checkbox(_) => true,
+                | ElementKind::Checkbox(_)
+                | ElementKind::Switch(_) => true,
                 // Mặc định của canvas: `Canvas::focusable`, không đặt thì theo có bộ nhận sự kiện hay không.
                 ElementKind::Canvas { canvas } => canvas.is_focusable(),
                 ElementKind::Label { .. }
