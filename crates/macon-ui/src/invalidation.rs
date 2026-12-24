@@ -80,6 +80,9 @@
 //! | `ListEntry`: `Cells.cells`, `Cells.selected` (U-TABLE); đổi giữa `Cells` và loại hàng khác | `PAINT` |
 //! | `ListEntry`: cột của các widget trong ô (`Cells.slots`) | `PAINT` (hàng cao cố định; con của hàng khoá theo cột nên con mới tự mang bit của nút mới) |
 //! | `ListEntry`: `Cells.widgets` (rỗng khi hàng đã vào cây: widget là con của hàng), `Cells.on_select`, `Cells.on_activate` | không bit nào |
+//! | `ListEntry`: `Menu.label`; đổi giữa `Menu`, `Separator` và loại hàng khác (U-POPUP) | `LAYOUT \| PAINT` (mục của menu có bề rộng tự nhiên, đường ngăn có chiều cao riêng) |
+//! | `ListEntry`: `Menu.selected` | `PAINT` |
+//! | `ListEntry`: `Menu.on_select`, `Menu.enabled` (đi qua `StyleProps.disabled` của hàng) | không bit nào |
 //! | `list`: số hàng, khoá hoặc thứ tự hàng đổi (thu/mở nhóm, thêm/xoá mục) | `STRUCTURE` trên node `list` (hàng là node có `WidgetId` theo khoá, H6) |
 //! | `VirtualList.total`, `VirtualList.row_height` | `LAYOUT \| PAINT` (cỡ của danh sách và chỗ của mọi hàng) |
 //! | `VirtualList.key_of`, `row`, `index_of` (closure khác), `overscan`, `first_selected` | không bit nào (nội dung hàng đi qua các hàng được dựng, là con của danh sách và tự phân loại; chỉ số đang chọn đi qua `WidgetState.active_item`) |
@@ -234,6 +237,7 @@ use crate::components::kinds::checkbox::{CheckState, Checkbox};
 use crate::components::kinds::dock::{DockCell, DockParts};
 use crate::components::kinds::image::{Image, ImageFit, ImageSource};
 use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
+use crate::components::kinds::menu::MenuItem;
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::popup::Anchor;
 use crate::components::kinds::split::{PaneFact, SplitAxis, SplitSpec};
@@ -973,8 +977,8 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
     bits
 }
 
-/// So hai hàng danh sách (U-LIST). Hàng có chiều cao cố định (`controls.list_row_height`, không đọc chữ) nên **không**
-/// bao giờ cho `LAYOUT`; mọi thứ nhìn thấy được (chữ, huy hiệu, chọn, thụt vào, chevron) cho `PAINT`. `key` là id (không
+/// So hai hàng danh sách (U-LIST). Trừ hàng của menu, hàng có chiều cao cố định (`controls.list_row_height`, không đọc chữ)
+/// nên **không** bao giờ cho `LAYOUT`; mọi thứ nhìn thấy được (chữ, huy hiệu, chọn, thụt vào, chevron) cho `PAINT`. `key` là id (không
 /// phân loại); `on_select`, `on_activate`, `on_toggle` chỉ dùng khi định tuyến input (chỉ mục input dựng lại mỗi khung) nên
 /// không bit nào, kể cả khi `Some` ↔ `None` (không đổi hình hay vùng bấm). Đổi giữa tiêu đề và mục (cùng khoá) là `PAINT`.
 ///
@@ -1068,6 +1072,34 @@ fn classify_list_entry<Msg>(old: &ListEntry<Msg>, new: &ListEntry<Msg>) -> Inval
                 Invalidation::NONE
             }
         }
+        (ListEntry::Menu(old), ListEntry::Menu(new)) => {
+            let MenuItem {
+                key: _,
+                label: old_label,
+                on_select: _,
+                // Đi qua `StyleProps::disabled` của hàng.
+                enabled: _,
+                selected: old_selected,
+            } = old;
+            let MenuItem {
+                key: _,
+                label: new_label,
+                on_select: _,
+                enabled: _,
+                selected: new_selected,
+            } = new;
+            if old_label != new_label {
+                LAYOUT_PAINT
+            } else if old_selected != new_selected {
+                Invalidation::PAINT
+            } else {
+                Invalidation::NONE
+            }
+        }
+        (ListEntry::Separator(_), ListEntry::Separator(_)) => Invalidation::NONE,
+        // Hàng của menu có bề rộng tự nhiên, đường ngăn có chiều cao riêng.
+        (ListEntry::Menu(_) | ListEntry::Separator(_), _)
+        | (_, ListEntry::Menu(_) | ListEntry::Separator(_)) => LAYOUT_PAINT,
         (ListEntry::Header(_), ListEntry::Item { .. } | ListEntry::Cells(_))
         | (ListEntry::Item { .. }, ListEntry::Header(_) | ListEntry::Cells(_))
         | (ListEntry::Cells(_), ListEntry::Header(_) | ListEntry::Item { .. }) => {
@@ -1863,6 +1895,22 @@ mod tests {
                         "list.item.grouped",
                     ]
                 }
+                ListEntry::Menu(item) => {
+                    let MenuItem {
+                        key: _,
+                        label: _,
+                        on_select: _,
+                        enabled: _,
+                        selected: _,
+                    } = item;
+                    &[
+                        "list.menu.label",
+                        "list.menu.on_select",
+                        "list.menu.enabled",
+                        "list.menu.selected",
+                    ]
+                }
+                ListEntry::Separator(_) => &[],
                 ListEntry::Cells(row) => {
                     let TableRow {
                         key: _,
@@ -2831,6 +2879,53 @@ mod tests {
         ListEntry::Cells(f(TableRow::new("a", ["x", "y"], Msg::A)))
     }
 
+    fn menu_entry(
+        label: &str,
+        on_select: Msg,
+        f: impl FnOnce(MenuItem<Msg>) -> MenuItem<Msg>,
+    ) -> El {
+        list_entry_el(ListEntry::Menu(f(MenuItem::new("a", label, on_select))))
+    }
+
+    fn menu_rows() -> Vec<Row> {
+        let plain = || menu_entry("x", Msg::A, |i| i);
+        let separator = || list_entry_el(ListEntry::Separator(crate::id::Key::new("a")));
+        vec![
+            row(
+                "list.menu.label",
+                plain(),
+                menu_entry("y", Msg::A, |i| i),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "list.menu.selected",
+                plain(),
+                menu_entry("x", Msg::A, |i| i.selected(true)),
+                PAINT,
+            ),
+            row(
+                "list.menu.on_select",
+                plain(),
+                menu_entry("x", Msg::B, |i| i),
+                NONE,
+            ),
+            row(
+                "list.menu.enabled",
+                plain(),
+                menu_entry("x", Msg::A, |i| i.enabled(false)),
+                NONE,
+            ),
+            // Đổi loại hàng cùng khoá.
+            row("list.menu.label", plain(), separator(), LAYOUT | PAINT),
+            row(
+                "list.menu.label",
+                list_entry_el(item_entry("a")),
+                separator(),
+                LAYOUT | PAINT,
+            ),
+        ]
+    }
+
     fn list_view(collapsed: bool) -> crate::widgets::list::ListView<Msg> {
         use crate::widgets::list::{ListSection, ListView};
         ListView::new(vec![
@@ -2859,7 +2954,7 @@ mod tests {
         let header = |f: fn(ListHeader<Msg>) -> ListHeader<Msg>| {
             list_entry_el(ListEntry::Header(f(match header_entry() {
                 ListEntry::Header(h) => h,
-                ListEntry::Item { .. } | ListEntry::Cells(_) => unreachable!(),
+                _ => unreachable!(),
             })))
         };
         vec![
@@ -3303,6 +3398,7 @@ mod tests {
         rows.extend(image_rows());
         rows.extend(dock_rows());
         rows.extend(popup_rows());
+        rows.extend(menu_rows());
         rows.extend(style_rows());
         rows.extend(layout_rows());
         rows.extend(interaction_rows());
@@ -3756,6 +3852,11 @@ mod tests {
         // Tiêu đề nhóm cùng tag `list_entry` với mục nên không nằm trong `samples()`.
         expected.extend(
             kind_fields(list_entry_el(header_entry()).kind())
+                .iter()
+                .copied(),
+        );
+        expected.extend(
+            kind_fields(menu_entry("x", Msg::A, |i| i).kind())
                 .iter()
                 .copied(),
         );

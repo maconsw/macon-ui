@@ -610,9 +610,25 @@ fn kind_layout<'a, Msg>(kind: &'a ElementKind<Msg>, theme: &Theme) -> KindLayout
         ElementKind::ListEntry(entry) => KindLayout {
             mode: match entry {
                 ListEntry::Cells(row) if !row.slots.is_empty() => Mode::Cells,
-                ListEntry::Cells(_) | ListEntry::Header(_) | ListEntry::Item { .. } => base.mode,
+                ListEntry::Cells(_)
+                | ListEntry::Header(_)
+                | ListEntry::Item { .. }
+                | ListEntry::Menu(_)
+                | ListEntry::Separator(_) => base.mode,
             },
-            min_height: theme.controls.list_row_height,
+            // Mục của menu có bề rộng tự nhiên: menu rộng theo nhãn dài nhất.
+            text: match entry {
+                ListEntry::Menu(item) => Some(&item.label),
+                _ => None,
+            },
+            padding: match entry {
+                ListEntry::Menu(_) => Insets::symmetric(theme.spacing.md, 0.0),
+                _ => base.padding,
+            },
+            min_height: match entry {
+                ListEntry::Separator(_) => 2.0 * theme.spacing.xs + theme.controls.outline_width,
+                _ => theme.controls.list_row_height,
+            },
             ..base
         },
         // Cao `số hàng × chiều cao hàng`, không phụ thuộc con: các con chỉ là vài hàng quanh vùng nhìn.

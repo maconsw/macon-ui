@@ -912,12 +912,13 @@ impl<Msg> InputIndex<Msg> {
         }
     }
 
-    /// Các hàng của danh sách ở chỉ số `list` (con trực tiếp là hàng), theo thứ tự cây.
+    /// Các hàng của danh sách ở chỉ số `list` (con trực tiếp là hàng) mà bàn phím tới được, theo thứ tự cây: bỏ hàng vô hiệu
+    /// (mục vô hiệu và đường ngăn của menu), trừ khi cả danh sách vô hiệu.
     fn rows(&self, list: usize) -> Vec<&EntryFacts<Msg>> {
-        let end = self.nodes[list].end;
+        let InputNode { end, disabled, .. } = self.nodes[list];
         self.nodes[list + 1..end]
             .iter()
-            .filter(|node| node.parent == Some(list))
+            .filter(|node| node.parent == Some(list) && (disabled || !node.disabled))
             .filter_map(|node| {
                 if let Behavior::ListEntry(facts) = &node.behavior {
                     Some(&**facts)

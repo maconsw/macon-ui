@@ -1,6 +1,7 @@
 //! [`ListEntry`], [`ListItem`], [`ListHeader`]: hàng của danh sách, dữ liệu của `ElementKind::ListEntry`, cùng tên loại của
 //! node `list` và của hàng. Đường dẫn công khai là `macon_ui::widgets::list::..`; nhóm (`ListSection`, `ListView`) ở đó.
 
+use crate::components::kinds::menu::MenuItem;
 use crate::components::kinds::table::TableRow;
 use crate::components::kinds::tabs::StatusBadge;
 use crate::id::Key;
@@ -143,6 +144,11 @@ pub enum ListEntry<Msg> {
     },
     /// Hàng nhiều ô (U-TABLE).
     Cells(TableRow<Msg>),
+    /// Experimental: Mục của menu (U-POPUP); dựng bằng [`Element::menu`](crate::components::Element::menu). Có bề rộng tự nhiên
+    /// theo nhãn, khác các hàng trên.
+    Menu(MenuItem<Msg>),
+    /// Experimental: Đường ngăn của menu (U-POPUP), chỉ có khoá: không chọn được, thấp hơn các hàng khác.
+    Separator(Key),
 }
 
 impl<Msg> ListEntry<Msg> {
@@ -152,6 +158,8 @@ impl<Msg> ListEntry<Msg> {
             Self::Header(header) => &header.key,
             Self::Item { item, .. } => &item.key,
             Self::Cells(row) => &row.key,
+            Self::Menu(item) => &item.key,
+            Self::Separator(key) => key,
         }
     }
 }

@@ -10,6 +10,7 @@ pub(crate) mod checkbox;
 pub(crate) mod dock;
 pub(crate) mod image;
 pub(crate) mod list;
+pub(crate) mod menu;
 pub(crate) mod modal;
 pub(crate) mod popup;
 pub(crate) mod split;
