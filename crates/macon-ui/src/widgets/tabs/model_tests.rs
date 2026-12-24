@@ -566,6 +566,8 @@ struct Model {
     /// `scroll_offset` của state thanh.
     raw: f32,
     pointer: Option<Point>,
+    /// Đã `PointerLeft` và chưa có `PointerMoved` hay lần nhấn nút chính nào sau đó (ui#136).
+    outside: bool,
     /// Thanh giữ pointer capture.
     captured: bool,
     primary: Slot,
@@ -591,6 +593,7 @@ impl Model {
             relayout: false,
             raw: 0.0,
             pointer: None,
+            outside: false,
             captured: false,
             primary: Slot::Idle,
             middle: Slot::Idle,
@@ -715,10 +718,9 @@ impl Model {
         match button {
             PointerButton::Primary => {
                 let slot = std::mem::replace(&mut self.primary, Slot::Idle);
-                if !self.captured {
+                if !std::mem::take(&mut self.captured) || self.outside {
                     return;
                 }
-                self.captured = false;
                 let Slot::Armed(target) = slot else {
                     return;
                 };
@@ -999,7 +1001,14 @@ fn apply(real: &mut Real, model: &mut Model, ev: &Ev) {
 
 fn apply_event(real: &mut Real, model: &mut Model, ev: &Ev) {
     // Vị trí con trỏ đã lưu theo mọi sự kiện mang toạ độ (mọi nút, con lăn), ở một chỗ như `dispatch::sync_pointer_position` (U7 r7).
+    // Trừ lần nhả nút chính khi con trỏ đang ở ngoài cửa sổ: lần chạm bị huỷ, vị trí nhả không được áp (ui#136).
     match ev {
+        Ev::Move(_) | Ev::Press(PointerButton::Primary, _) => model.outside = false,
+        Ev::Leave => model.outside = true,
+        _ => {}
+    }
+    match ev {
+        Ev::Release(PointerButton::Primary, _) if model.outside => {}
         Ev::Move(p) | Ev::Press(_, p) | Ev::Release(_, p) | Ev::Wheel(p, _) => {
             model.pointer = Some(*p);
         }

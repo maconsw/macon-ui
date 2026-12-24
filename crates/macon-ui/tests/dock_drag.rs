@@ -460,6 +460,34 @@ fn a_drag_cut_short_sends_nothing() {
     }
 }
 
+/// ui#136: lần chạm bị huỷ là `PointerLeft` rồi nhả.
+#[test]
+fn a_cancelled_touch_drops_no_tab_and_the_mouse_may_leave_and_return() {
+    for back in [false, true] {
+        let mut h = start();
+        let from = tab_point(&mut h, "b");
+        let c = content(&h, "c");
+        let to = at(c, 0.5, 0.5);
+        let before = layout(&h);
+        press(&mut h, from);
+        h.hover(to);
+        h.send(PlatformEvent::PointerLeft);
+        if back {
+            h.hover(to);
+        }
+        release(&mut h, to);
+        assert_eq!(h.ui_app().runtime().capture().owner(), None);
+        assert!(!rects(&mut h).contains(&c), "hình xem trước còn lại");
+        if back {
+            assert_eq!(h.app().sent.len(), 1);
+            assert_ne!(layout(&h), before);
+        } else {
+            assert_eq!(h.app().sent, []);
+            assert_eq!(layout(&h), before);
+        }
+    }
+}
+
 #[test]
 fn a_lone_panel_has_nowhere_to_go_and_the_close_button_does_not_drag() {
     let mut h = with(tabs(&["a"]));

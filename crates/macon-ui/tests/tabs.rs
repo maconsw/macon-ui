@@ -1962,6 +1962,32 @@ fn run_row(row: &Row) {
     );
 }
 
+/// ui#136: lần chạm bị huỷ (`PointerLeft` rồi nhả) trên thân tab hay trên × của tab đang chọn; chuột ra rồi trở lại thì vẫn
+/// là một cú nhấp.
+#[test]
+fn a_cancelled_touch_neither_selects_nor_closes_a_tab() {
+    for back in [false, true] {
+        let strip = ui_strip(&ui(TabsApp::new(3, Some(0))));
+        let spots = [
+            (body(&strip, 1), select("t1")),
+            (centre(strip.close_rect(0)), close("t0")),
+        ];
+        for (at, want) in spots {
+            let mut h = ui(TabsApp::new(3, Some(0)));
+            h.hover(at);
+            pointer(&mut h, PointerButton::Primary, ButtonState::Pressed, at);
+            h.send(PlatformEvent::PointerLeft);
+            if back {
+                h.hover(at);
+            }
+            pointer(&mut h, PointerButton::Primary, ButtonState::Released, at);
+            let want = if back { vec![want] } else { vec![] };
+            assert_eq!(h.app().msgs, want);
+            assert!(h.app().forwarded.is_empty());
+        }
+    }
+}
+
 /// Codex tabs-r2: bảng "nút × thứ tự (nhấn, dựng khung, nhả) × thay đổi" ở `changes/U-TABS.md`, mỗi hàng một `Harness`.
 #[test]
 fn press_rebuild_release_table() {
@@ -1992,7 +2018,8 @@ fn press_rebuild_release_table() {
         // Codex tabs-r3: × của `t1` thôi được vẽ ở khung sau `PointerLeft` nên lần nhấn bị huỷ ngay khung đó; × vẽ lại
         // (con trỏ trở lại) không làm lần nhấn sống lại (trước đây: `on_close(t1)`).
         row("P9", P, 3, shown, B::Reenter, same, None),
-        row("P10", P, 3, body, B::LeaveWindow, same, Some(select("t1"))),
+        // ui#136: nhả khi con trỏ đang ở ngoài cửa sổ là lần chạm bị huỷ.
+        row("P10", P, 3, body, B::LeaveWindow, same, None),
         row("P11", P, 3, body, B::Narrow, same, None),
         row("P12", P, 3, shown, B::Narrow, same, None),
         row("P13", P, 3, body, B::CollapseThenRestore, same, None),

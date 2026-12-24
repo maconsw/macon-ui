@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 99 tệp nguồn, 24 widget, 8 seam (trait), 535 `#[test]` trong `src/`, 77 tệp test tích hợp (1541 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 99 tệp nguồn, 24 widget, 8 seam (trait), 536 `#[test]` trong `src/`, 78 tệp test tích hợp (1554 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -119,7 +119,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - Cài đặt: `Widths` (`src/widgets/text_area/tests.rs:56`) (test-only), `Shifting` (`src/widgets/text_area/tests.rs:497`) (test-only), `MeasureCaret` (`src/widgets/text_input.rs:350`), `CachedMeasureCaret` (`src/widgets/text_input.rs:527`), `Metrics` (`src/widgets/text_input/props.rs:184`) (test-only)
 - `ClickTimers` (`widget_state`, `src/widget_state/canvas.rs:169`, `pub(crate)`)
   - `fn`: `cancel` L171, `arm` L173
-  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:1989`), `RetiredTimers` (`src/widget_state/canvas.rs:179`), `NoTimers` (`src/widget_state/canvas.rs:192`)
+  - Cài đặt: `HostClickTimers` (`src/dispatch.rs:2016`), `RetiredTimers` (`src/widget_state/canvas.rs:179`), `NoTimers` (`src/widget_state/canvas.rs:192`)
 - `RowHost` (`widgets`, `src/widgets/list.rs:648`, `pub(crate)`)
   - `fn`: `caret_stops` L650, `text_width` L652
   - Cài đặt: `HostRows` (`src/app.rs:584`)
@@ -188,7 +188,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `context_menu.rs` (theo import; 13 test)
   - `custom_header.rs` (theo import; 9 test)
   - `dispatch.rs` (theo import; 99 test)
-  - `dock_drag.rs` (theo import; 29 test)
+  - `dock_drag.rs` (theo import; 30 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
@@ -201,16 +201,16 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_scroll.rs` (theo import; 9 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
-  - `scroll.rs` (theo import; 81 test)
+  - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split_input.rs` (theo import; 37 test)
-  - `tabs.rs` (theo import; 57 test)
+  - `tabs.rs` (theo import; 58 test)
   - `text_area.rs` (theo import; 59 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 54 test)
+  - `text_input.rs` (theo import; 55 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `virtual_list.rs` (theo import; 55 test)
 
@@ -239,16 +239,16 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: Quy tắc pointer capture (experimental): kiểu dữ liệu và hàm thuần; `dispatch` nối vào sự kiện con trỏ.
 - Tệp: `src/capture.rs`
 - API (mục `pub` cấp tệp gốc `src/capture.rs`):
-  - struct: `PointerCapture` L44
-  - enum: `CaptureError` L24
+  - struct: `PointerCapture` L49
+  - enum: `CaptureError` L29
 - Phương thức (`impl Type`):
-  - `PointerCapture` (`src/capture.rs:48`): `new` L50, `owner` L55, `begin` L63, `release` L77, `widgets_removed` L87, `window_focus_lost` L95, `press_while_captured` L101, `pointer_left` L107
+  - `PointerCapture` (`src/capture.rs:53`): `new` L55, `owner` L60, `begin` L68, `release` L82, `widgets_removed` L92, `window_focus_lost` L100, `press_while_captured` L106, `released_outside` L112, `pointer_left` L118
 - `impl Trait for Type`:
-  - `fmt::Display for CaptureError` (`src/capture.rs:32`): `fmt`
-  - `std::error::Error for CaptureError` (`src/capture.rs:40`): (không có `fn`)
+  - `fmt::Display for CaptureError` (`src/capture.rs:37`): `fmt`
+  - `std::error::Error for CaptureError` (`src/capture.rs:45`): (không có `fn`)
 - Phụ thuộc: `id`
 - Được dùng bởi: `runtime`
-- Test đơn vị trong module (`#[test]`): 13
+- Test đơn vị trong module (`#[test]`): 14
 - Test tích hợp (`tests/`): (không có tệp ghép theo tên hay import)
 
 ## components
@@ -333,6 +333,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_tree.rs` (theo import; 6 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `canvas.rs` (theo import; 54 test)
   - `canvas_gate.rs` (theo import; 3 test)
   - `canvas_modal.rs` (theo import; 4 test)
@@ -347,7 +348,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `context_menu.rs` (theo import; 13 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
-  - `dock_drag.rs` (theo import; 29 test)
+  - `dock_drag.rs` (theo import; 30 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
@@ -371,7 +372,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `radio.rs` (theo import; 24 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
-  - `scroll.rs` (theo import; 81 test)
+  - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
@@ -385,11 +386,11 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table_columns.rs` (theo import; 25 test)
   - `table_golden.rs` (theo import; 5 test)
   - `table_widgets.rs` (theo import; 13 test)
-  - `tabs.rs` (theo import; 57 test)
+  - `tabs.rs` (theo import; 58 test)
   - `text_area.rs` (theo import; 59 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 54 test)
+  - `text_input.rs` (theo import; 55 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
@@ -412,25 +413,25 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/dispatch/split.rs`: Kéo vạch của `split_pane` (U-SPLIT) và của `dock` (U-DOCK): lần kéo đang giữ, cỡ tạm của các ô, và lúc nào thì báo cho app.
   - `src/dispatch/tooltip.rs`: Chú thích ([`Element::tooltip`](crate::components::Element::tooltip)): phần tử nào, và lúc nào thì hiện. Hợp đồng cho app ở `//!` của [`crate::widgets::tooltip`]; chỗ đặt và phần vẽ cũng ở đó.
 - API (mục `pub` cấp tệp gốc `src/dispatch.rs`):
-  - struct: `Env` L1360, `InputIndex` L645, `InputNode` L535, `InputState` L1151, `PendingSizes` L3703, `Routed` L1377, `UiTimers` L1888
-  - enum: `Behavior` L422, `CanvasInput` L1444, `PointerTo` L1459
-  - fn: `apply_focus` L1475, `apply_focus_visible` L1493, `area_frames` L4232, `blinking_text_input` L4057, `canvas_ime` L3818, `commit_hover` L2250, `deliver_input` L3919, `event_started` L1329, `focused_text_input` L4065, `frame_committed` L2523, `host_replaced` L1282, `ime_to_focused` L3517, `is_active_row` L912, `key_handled_by_app` L3267, `key_pressed` L3285, `key_released` L3490, `key_target_in_scope` L3376, `next_transition` L3758, `pointer_button` L1808, `pointer_left` L1798, `pointer_moved` L1781, `report_ime_area` L3870, `scroll` L2734, `settle_active` L2667, `settle_capture` L2493, `settle_focus` L1515, `settle_overlays` L1583, `settle_tabs` L2407, `sync_pointer` L1711, `sync_pointer_position` L1346, `sync_text_values` L4160, `take_canvas_input` L3886, `text_area_of` L4015, `text_frames` L4193, `text_input` L3505, `text_input_event` L4083, `text_input_of` L3989, `transitions_pending` L3850, `window_focus_lost` L2472
-  - const: `DOUBLE_CLICK` L410
-  - mod: `dock` L403, `split` L406, `tooltip` L407
+  - struct: `Env` L1385, `InputIndex` L650, `InputNode` L540, `InputState` L1156, `PendingSizes` L3753, `Routed` L1402, `UiTimers` L1915
+  - enum: `Behavior` L427, `CanvasInput` L1469, `PointerTo` L1484
+  - fn: `apply_focus` L1500, `apply_focus_visible` L1518, `area_frames` L4282, `blinking_text_input` L4107, `canvas_ime` L3868, `commit_hover` L2307, `deliver_input` L3969, `event_started` L1339, `focused_text_input` L4115, `frame_committed` L2573, `host_replaced` L1291, `ime_to_focused` L3567, `is_active_row` L917, `key_handled_by_app` L3317, `key_pressed` L3335, `key_released` L3540, `key_target_in_scope` L3426, `next_transition` L3808, `pointer_button` L1834, `pointer_left` L1823, `pointer_moved` L1806, `report_ime_area` L3920, `scroll` L2784, `settle_active` L2717, `settle_capture` L2543, `settle_focus` L1540, `settle_overlays` L1608, `settle_tabs` L2464, `sync_pointer` L1736, `sync_pointer_position` L1357, `sync_text_values` L4210, `take_canvas_input` L3936, `text_area_of` L4065, `text_frames` L4243, `text_input` L3555, `text_input_event` L4133, `text_input_of` L4039, `transitions_pending` L3900, `window_focus_lost` L2529
+  - const: `DOUBLE_CLICK` L415
+  - mod: `dock` L408, `split` L411, `tooltip` L412
 - Phương thức (`impl Type`):
-  - `InputIndex` (`src/dispatch.rs:676`): `build` L679
-  - `InputIndex` (`src/dispatch.rs:917`): `list_rows` L942, `parent_slot` L947, `node` L952, `hit` L1034, `interactive_ids` L1054, `effective_hit_rect` L1066, `splitter_axis` L1071
-  - `InputState` (`src/dispatch.rs:1314`): `view_applied` L1316, `modifiers_changed` L1322
-  - `UiTimers` (`src/dispatch.rs:1895`): `cancel` L1898, `cancel_click` L1905, `arm_click` L1912, `take_cancelled` L1917, `take_click` L1922, `take_tab_scroll` L1940, `take_tooltip` L1958, `clear` L1963, `click_len` L1972 (test-only), `cancelled` L1978 (test-only)
-  - `PendingSizes` (`src/dispatch.rs:3708`): `new` L3709
+  - `InputIndex` (`src/dispatch.rs:681`): `build` L684
+  - `InputIndex` (`src/dispatch.rs:922`): `list_rows` L947, `parent_slot` L952, `node` L957, `hit` L1039, `interactive_ids` L1059, `effective_hit_rect` L1071, `splitter_axis` L1076
+  - `InputState` (`src/dispatch.rs:1324`): `view_applied` L1326, `modifiers_changed` L1332
+  - `UiTimers` (`src/dispatch.rs:1922`): `cancel` L1925, `cancel_click` L1932, `arm_click` L1939, `take_cancelled` L1944, `take_click` L1949, `take_tab_scroll` L1967, `take_tooltip` L1985, `clear` L1990, `click_len` L1999 (test-only), `cancelled` L2005 (test-only)
+  - `PendingSizes` (`src/dispatch.rs:3758`): `new` L3759
   - `Sent` (`src/dispatch/sent.rs:13`): `get` L14, `set` L21, `clear` L28
   - `SliderDrag` (`src/dispatch/slider.rs:37`): `holds` L39
   - `SplitState` (`src/dispatch/split.rs:48`): `holds` L50
   - `Tooltip` (`src/dispatch/tooltip.rs:55`): `focused` L57, `fired` L67
 - `impl Trait for Type`:
-  - `Default for InputIndex` (`src/dispatch.rs:662`): `default`
-  - `Default for InputState` (`src/dispatch.rs:1288`): `default`
-  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:1989`): `cancel`, `arm`
+  - `Default for InputIndex` (`src/dispatch.rs:667`): `default`
+  - `Default for InputState` (`src/dispatch.rs:1297`): `default`
+  - `ClickTimers for HostClickTimers` (`src/dispatch.rs:2016`): `cancel`, `arm`
 - Phụ thuộc: `callback`, `components`, `dock_model`, `host`, `id`, `keyboard`, `layout_types`, `layouts`, `painter`, `runtime`, `shortcuts`, `text_edit`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `app`
 - Test đơn vị trong module (`#[test]`): 9
@@ -495,7 +496,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `list.rs` (theo import; 53 test)
   - `list_text_clip.rs` (theo import; 16 test)
   - `scroll_tabs.rs` (theo import; 4 test)
-  - `tabs.rs` (theo import; 57 test)
+  - `tabs.rs` (theo import; 58 test)
 
 ## id
 
@@ -521,6 +522,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_tree.rs` (theo import; 6 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `canvas.rs` (theo import; 54 test)
   - `canvas_gate.rs` (theo import; 3 test)
   - `canvas_modal.rs` (theo import; 4 test)
@@ -534,7 +536,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `custom_header.rs` (theo import; 9 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
-  - `dock_drag.rs` (theo import; 29 test)
+  - `dock_drag.rs` (theo import; 30 test)
   - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
@@ -552,7 +554,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `popup.rs` (theo import; 26 test)
   - `radio.rs` (theo import; 24 test)
   - `rebuild_layout.rs` (theo import; 5 test)
-  - `scroll.rs` (theo import; 81 test)
+  - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
@@ -564,10 +566,10 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table_columns.rs` (theo import; 25 test)
   - `table_golden.rs` (theo import; 5 test)
   - `table_widgets.rs` (theo import; 13 test)
-  - `tabs.rs` (theo import; 57 test)
+  - `tabs.rs` (theo import; 58 test)
   - `text_area.rs` (theo import; 59 test)
   - `text_area_model.rs` (theo import; 1 test)
-  - `text_input.rs` (theo import; 54 test)
+  - `text_input.rs` (theo import; 55 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
   - `text_mask.rs` (theo import; 17 test)
@@ -677,6 +679,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_tree.rs` (theo import; 6 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `canvas.rs` (theo import; 54 test)
   - `canvas_gate.rs` (theo import; 3 test)
   - `canvas_modal.rs` (theo import; 4 test)
@@ -712,7 +715,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `progress.rs` (theo import; 8 test)
   - `radio.rs` (theo import; 24 test)
   - `rebuild_layout.rs` (theo import; 5 test)
-  - `scroll.rs` (theo import; 81 test)
+  - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
@@ -724,11 +727,11 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `switch.rs` (theo import; 15 test)
   - `table_columns.rs` (theo import; 25 test)
   - `table_widgets.rs` (theo import; 13 test)
-  - `tabs.rs` (theo import; 57 test)
+  - `tabs.rs` (theo import; 58 test)
   - `text_area.rs` (theo import; 59 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 54 test)
+  - `text_input.rs` (theo import; 55 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
@@ -764,10 +767,10 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `engine_contract.rs` (theo import; 50 test)
   - `image.rs` (theo import; 16 test)
   - `image_gpu.rs` (theo import; 10 test)
-  - `scroll.rs` (theo import; 81 test)
+  - `scroll.rs` (theo import; 82 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
-  - `tabs.rs` (theo import; 57 test)
+  - `tabs.rs` (theo import; 58 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_mask.rs` (theo import; 17 test)
@@ -858,6 +861,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_tree.rs` (theo import; 6 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `canvas.rs` (theo import; 54 test)
   - `canvas_gate.rs` (theo import; 3 test)
   - `canvas_modal.rs` (theo import; 4 test)
@@ -872,7 +876,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `context_menu.rs` (theo import; 13 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
-  - `dock_drag.rs` (theo import; 29 test)
+  - `dock_drag.rs` (theo import; 30 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
@@ -894,7 +898,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `popup.rs` (theo import; 26 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
-  - `scroll.rs` (theo import; 81 test)
+  - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
@@ -906,11 +910,11 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table_columns.rs` (theo import; 25 test)
   - `table_golden.rs` (theo import; 5 test)
   - `table_widgets.rs` (theo import; 13 test)
-  - `tabs.rs` (theo import; 57 test)
+  - `tabs.rs` (theo import; 58 test)
   - `text_area.rs` (theo import; 59 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 54 test)
+  - `text_input.rs` (theo import; 55 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
@@ -971,7 +975,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test tích hợp (`tests/`):
   - `checkbox.rs` (theo import; 19 test)
   - `dock.rs` (theo import; 31 test)
-  - `dock_drag.rs` (theo import; 29 test)
+  - `dock_drag.rs` (theo import; 30 test)
   - `icons.rs` (theo import; 30 test)
   - `list.rs` (theo import; 53 test)
   - `menu.rs` (theo import; 20 test)
@@ -984,8 +988,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `switch.rs` (theo import; 15 test)
   - `table_columns.rs` (theo import; 25 test)
   - `table_golden.rs` (theo import; 5 test)
-  - `tabs.rs` (theo import; 57 test)
-  - `text_input.rs` (theo import; 54 test)
+  - `tabs.rs` (theo import; 58 test)
+  - `text_input.rs` (theo import; 55 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `tooltip.rs` (theo import; 15 test)
   - `virtual_list.rs` (theo import; 55 test)
@@ -1026,6 +1030,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `canvas.rs` (theo import; 54 test)
   - `canvas_gate.rs` (theo import; 3 test)
   - `canvas_modal.rs` (theo import; 4 test)
@@ -1040,7 +1045,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `custom_header.rs` (theo import; 9 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
-  - `dock_drag.rs` (theo import; 29 test)
+  - `dock_drag.rs` (theo import; 30 test)
   - `examples_narrow.rs` (theo import; 2 test)
   - `font_weight.rs` (theo import; 7 test)
   - `headless_scripted.rs` (theo import; 13 test)
@@ -1063,7 +1068,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `radio.rs` (theo import; 24 test)
   - `rebuild_layout.rs` (theo import; 5 test)
   - `retained.rs` (theo import; 1 test)
-  - `scroll.rs` (theo import; 81 test)
+  - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
@@ -1077,11 +1082,11 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table_columns.rs` (theo import; 25 test)
   - `table_golden.rs` (theo import; 5 test)
   - `table_widgets.rs` (theo import; 13 test)
-  - `tabs.rs` (theo import; 57 test)
+  - `tabs.rs` (theo import; 58 test)
   - `text_area.rs` (theo import; 59 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 54 test)
+  - `text_input.rs` (theo import; 55 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
@@ -1171,7 +1176,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `popup.rs` (theo import; 26 test)
   - `progress.rs` (theo import; 8 test)
   - `radio.rs` (theo import; 24 test)
-  - `scroll.rs` (theo import; 81 test)
+  - `scroll.rs` (theo import; 82 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
@@ -1181,9 +1186,9 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `switch.rs` (theo import; 15 test)
   - `table_columns.rs` (theo import; 25 test)
   - `table_golden.rs` (theo import; 5 test)
-  - `tabs.rs` (theo import; 57 test)
+  - `tabs.rs` (theo import; 58 test)
   - `text_area.rs` (theo import; 59 test)
-  - `text_input.rs` (theo import; 54 test)
+  - `text_input.rs` (theo import; 55 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_mask.rs` (theo import; 17 test)
@@ -1255,7 +1260,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/widgets/mod.rs`):
   - mod: `button` L89, `canvas` L90, `checkbox` L91, `dock` L92, `image` L93, `label` L94, `list` L95, `menu` L96, `modal` L97, `panel` L98, `popup` L99, `progress` L100, `radio` L101, `scroll` L102, `select` L103, `slider` L104, `split` L105, `switch` L106, `table` L107, `tabs` L108, `text_area` L109, `text_input` L110, `tooltip` L111, `virtual_list` L112
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/canvas.rs:122`): `canvas` L124
+  - `Element` (`src/widgets/canvas.rs:123`): `canvas` L125
   - `Element` (`src/widgets/checkbox.rs:54`): `checkbox` L57
   - `Element` (`src/widgets/dock.rs:98`): `dock` L102
   - `ListSection` (`src/widgets/list.rs:145`): `new` L147, `title` L159, `collapsed` L166, `on_toggle` L173
@@ -1303,6 +1308,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `canvas.rs` (theo import; 54 test)
   - `canvas_gate.rs` (theo import; 3 test)
   - `canvas_modal.rs` (theo import; 4 test)
@@ -1316,7 +1322,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `clipboard.rs` (theo import; 46 test)
   - `context_menu.rs` (theo import; 13 test)
   - `dock.rs` (theo import; 31 test)
-  - `dock_drag.rs` (theo import; 29 test)
+  - `dock_drag.rs` (theo import; 30 test)
   - `font_weight.rs` (theo import; 7 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
@@ -1344,11 +1350,11 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `table_columns.rs` (theo import; 25 test)
   - `table_golden.rs` (theo import; 5 test)
   - `table_widgets.rs` (theo import; 13 test)
-  - `tabs.rs` (theo import; 57 test)
+  - `tabs.rs` (theo import; 58 test)
   - `text_area.rs` (theo import; 59 test)
   - `text_area_model.rs` (theo import; 1 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 54 test)
+  - `text_input.rs` (theo import; 55 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
@@ -1373,9 +1379,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Canvas`: widget để app tự vẽ (chỗ cắm của `term_view` ở macon-term).
 - Tệp: `src/widgets/canvas.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/canvas.rs`):
-  - `pub use`: `Canvas` L120, `CanvasEvent` L120, `CanvasPaint` L120
+  - `pub use`: `Canvas` L121, `CanvasEvent` L121, `CanvasPaint` L121
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/canvas.rs:122`): `canvas` L124
+  - `Element` (`src/widgets/canvas.rs:123`): `canvas` L125
 - Test đơn vị trong module (`#[test]`): 7
 - Test tích hợp (`tests/`):
   - `canvas.rs` (theo tên; 54 test)
@@ -1385,12 +1391,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_scroll.rs` (theo tên; 2 test)
   - `canvas_text.rs` (theo tên; 6 test)
   - `canvas_textgen.rs` (theo tên; 2 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
   - `context_menu.rs` (theo import; 13 test)
   - `split_input.rs` (theo import; 37 test)
   - `text_generation_observe.rs` (theo import; 4 test)
-  - `text_input.rs` (theo import; 54 test)
+  - `text_input.rs` (theo import; 55 test)
 
 ## widgets::checkbox
 
@@ -1405,6 +1412,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test tích hợp (`tests/`):
   - `checkbox.rs` (theo tên; 19 test)
   - `checkbox_input.rs` (theo tên; 15 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `font_weight.rs` (theo import; 7 test)
   - `table_widgets.rs` (theo import; 13 test)
 
@@ -1420,7 +1428,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `dock.rs` (theo tên; 31 test)
-  - `dock_drag.rs` (theo tên; 29 test)
+  - `dock_drag.rs` (theo tên; 30 test)
 
 ## widgets::image
 
@@ -1467,13 +1475,14 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `list_text_clip.rs` (theo tên; 16 test)
   - `bench_list_frames.rs` (theo import; 2 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `context_menu.rs` (theo import; 13 test)
   - `font_weight.rs` (theo import; 7 test)
   - `paint.rs` (theo import; 50 test)
   - `scroll_row.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
-  - `text_input.rs` (theo import; 54 test)
+  - `text_input.rs` (theo import; 55 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -1491,6 +1500,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `menu.rs` (theo tên; 20 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `context_menu.rs` (theo import; 13 test)
 
 ## widgets::modal
@@ -1512,14 +1522,14 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_scroll.rs` (theo tên; 9 test)
   - `canvas_modal.rs` (theo import; 4 test)
   - `checkbox_input.rs` (theo import; 15 test)
-  - `dock_drag.rs` (theo import; 29 test)
+  - `dock_drag.rs` (theo import; 30 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `list.rs` (theo import; 53 test)
   - `popup.rs` (theo import; 26 test)
   - `split_input.rs` (theo import; 37 test)
   - `text_area.rs` (theo import; 59 test)
-  - `text_input.rs` (theo import; 54 test)
+  - `text_input.rs` (theo import; 55 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `tooltip.rs` (theo import; 15 test)
   - `virtual_list.rs` (theo import; 55 test)
@@ -1548,6 +1558,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `popup.rs` (theo tên; 26 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `context_menu.rs` (theo import; 13 test)
   - `menu.rs` (theo import; 20 test)
 
@@ -1576,6 +1587,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `radio.rs` (theo tên; 24 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
 
 ## widgets::scroll
 
@@ -1585,7 +1597,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/widgets/scroll.rs`): (không có)
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
-  - `scroll.rs` (theo tên; 81 test)
+  - `scroll.rs` (theo tên; 82 test)
   - `scroll_intent_model.rs` (theo tên; 1 test)
   - `scroll_row.rs` (theo tên; 17 test)
   - `scroll_tabs.rs` (theo tên; 4 test)
@@ -1602,6 +1614,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Select` (`src/widgets/select.rs:69`): `button` L72, `menu` L82
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `menu.rs` (theo import; 20 test)
 
 ## widgets::slider
@@ -1616,6 +1629,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `slider.rs` (theo tên; 37 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
 
 ## widgets::split
 
@@ -1631,6 +1645,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `split.rs` (theo tên; 17 test)
   - `split_input.rs` (theo tên; 37 test)
   - `split_table.rs` (theo tên; 1 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `table_columns.rs` (theo import; 25 test)
 
 ## widgets::switch
@@ -1645,6 +1660,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `switch.rs` (theo tên; 15 test)
+  - `cancelled_touch.rs` (theo import; 9 test)
   - `font_weight.rs` (theo import; 7 test)
 
 ## widgets::table
@@ -1686,7 +1702,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TabStrip` (`src/widgets/tabs.rs:399`): `compute` L406, `bar` L469, `strip_rect` L474, `tab_width` L479, `scroll` L484, `max_scroll` L489, `overflow` L494, `has_scroll_buttons` L500, `count` L505, `clamp_scroll` L511, `can_scroll_prev` L520, `can_scroll_next` L525, `prev_button` L531, `next_button` L542, `tab_rect` L571, `tab_at` L588, `close_rect` L620, `visible_range` L637, `reveal` L658
 - Test đơn vị trong module (`#[test]`): 7
 - Test tích hợp (`tests/`):
-  - `tabs.rs` (theo tên; 57 test)
+  - `tabs.rs` (theo tên; 58 test)
   - `bench_list_frames.rs` (theo import; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `font_weight.rs` (theo import; 7 test)
@@ -1736,7 +1752,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Default for CaretBlink` (`src/widgets/text_input.rs:1483`): `default`
 - Test đơn vị trong module (`#[test]`): 30
 - Test tích hợp (`tests/`):
-  - `text_input.rs` (theo tên; 54 test)
+  - `text_input.rs` (theo tên; 55 test)
   - `text_input_model.rs` (theo tên; 2 test)
   - `text_input_paint.rs` (theo tên; 17 test)
   - `text_input_stale_frame.rs` (theo tên; 3 test)
