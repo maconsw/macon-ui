@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 86 tệp nguồn, 19 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 69 tệp test tích hợp (1408 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 86 tệp nguồn, 19 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 69 tệp test tích hợp (1411 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -369,7 +369,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `text_mask.rs` (theo import; 14 test)
+  - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -534,7 +534,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input.rs` (theo import; 54 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `text_mask.rs` (theo import; 14 test)
+  - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -689,7 +689,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `text_mask.rs` (theo import; 14 test)
+  - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -725,7 +725,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `tabs.rs` (theo import; 57 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
-  - `text_mask.rs` (theo import; 14 test)
+  - `text_mask.rs` (theo import; 17 test)
 
 ## painter
 
@@ -866,7 +866,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `text_mask.rs` (theo import; 14 test)
+  - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -1023,7 +1023,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `text_mask.rs` (theo import; 14 test)
+  - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -1053,7 +1053,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 17
 - Test tích hợp (`tests/`):
   - `text_edit.rs` (theo tên; 65 test)
-  - `text_mask.rs` (theo import; 14 test)
+  - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
 
 ## themes
@@ -1117,7 +1117,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input.rs` (theo import; 54 test)
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
-  - `text_mask.rs` (theo import; 14 test)
+  - `text_mask.rs` (theo import; 17 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -1266,7 +1266,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_input_stale_frame.rs` (theo import; 3 test)
-  - `text_mask.rs` (theo import; 14 test)
+  - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
@@ -1602,7 +1602,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `scroll_row.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `text_area.rs` (theo import; 59 test)
-  - `text_mask.rs` (theo import; 14 test)
+  - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
 
 ## widgets::virtual_list

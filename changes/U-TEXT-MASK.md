@@ -31,7 +31,7 @@
 
 ## Đã kiểm
 
-- `tests/text_mask.rs` (12 test): chuỗi có dấu tổ hợp, emoji ZWJ và khoảng trắng; nhấp hai phía mọi ranh giới, kéo chọn, nhấn trước khung
+- `tests/text_mask.rs` (17 test): chuỗi có dấu tổ hợp, emoji ZWJ và khoảng trắng; nhấp hai phía mọi ranh giới, kéo chọn, nhấn trước khung
   kế, hai đường vẽ, clipboard, `Debug` của `Element`, `WidgetState`, `UiRuntime`, `Harness`, preedit, thứ tự bật tắt IME.
 - Bảng `invalidation`: đổi `masked` là `PAINT`; hai mật khẩu cùng số grapheme không vẽ lại.
 

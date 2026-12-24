@@ -3014,7 +3014,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 14
+            "tests": 17
           },
           {
             "file": "tests/text_undo.rs",
@@ -4806,7 +4806,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 14
+            "tests": 17
           },
           {
             "file": "tests/text_undo.rs",
@@ -6044,7 +6044,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 14
+            "tests": 17
           },
           {
             "file": "tests/text_undo.rs",
@@ -6241,7 +6241,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 14
+            "tests": 17
           }
         ],
         "unit": 12
@@ -7350,7 +7350,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 14
+            "tests": 17
           },
           {
             "file": "tests/text_undo.rs",
@@ -8899,7 +8899,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 14
+            "tests": 17
           },
           {
             "file": "tests/text_undo.rs",
@@ -9215,7 +9215,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 14
+            "tests": 17
           },
           {
             "file": "tests/text_undo.rs",
@@ -9768,7 +9768,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 14
+            "tests": 17
           },
           {
             "file": "tests/virtual_list.rs",
@@ -11662,7 +11662,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 14
+            "tests": 17
           },
           {
             "file": "tests/text_undo.rs",
@@ -14388,7 +14388,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 14
+            "tests": 17
           },
           {
             "file": "tests/text_undo.rs",

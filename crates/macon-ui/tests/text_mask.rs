@@ -33,6 +33,8 @@ enum Msg {
     Secret(String),
     Plain(String),
     Reveal(bool),
+    Remove,
+    Disable,
 }
 
 #[derive(Default)]
@@ -41,6 +43,8 @@ struct Login {
     plain: String,
     reveal: bool,
     changes: usize,
+    removed: bool,
+    disabled: bool,
 }
 
 impl Ui for Login {
@@ -54,20 +58,27 @@ impl Ui for Login {
             }
             Msg::Plain(s) => self.plain = s,
             Msg::Reveal(on) => self.reveal = on,
+            Msg::Remove => self.removed = true,
+            Msg::Disable => self.disabled = true,
         }
     }
 
     fn view(&self) -> Element<Msg> {
         let secret = TextInput::new(self.secret.clone(), Msg::Secret).masked(!self.reveal);
         let plain = TextInput::new(self.plain.clone(), Msg::Plain);
-        Element::column(vec![
-            Element::text_input(secret)
-                .width(Length::Fixed(200.0))
-                .with_key("secret"),
+        let mut fields = vec![
             Element::text_input(plain)
                 .width(Length::Fixed(200.0))
                 .with_key("plain"),
-        ])
+        ];
+        if !self.removed {
+            let secret = Element::text_input(secret)
+                .width(Length::Fixed(200.0))
+                .disabled(self.disabled)
+                .with_key("secret");
+            fields.insert(0, secret);
+        }
+        Element::column(fields)
     }
 }
 
@@ -378,4 +389,29 @@ fn the_debug_of_a_runtime_holding_an_interrupted_preedit_does_not_show_it() {
     let empty: Element<Msg> = Element::column(vec![]);
     runtime.reconcile(&empty).expect("reconcile");
     assert_hidden(&format!("{runtime:?}"), "UiRuntime");
+}
+
+#[test]
+fn the_ime_stays_off_when_the_window_loses_and_regains_the_focus() {
+    let mut h = login("");
+    h.send(PlatformEvent::FocusChanged(false));
+    h.send(PlatformEvent::FocusChanged(true));
+    assert_eq!(h.focused(), Some(id("secret")));
+    assert_eq!(h.host().ime_allowed_calls(), [false]);
+}
+
+#[test]
+fn the_ime_comes_back_when_the_masked_field_is_removed() {
+    let mut h = login("");
+    h.post([Msg::Remove]);
+    assert_eq!(h.focused(), None);
+    assert_eq!(h.host().ime_allowed_calls(), [false, true]);
+}
+
+#[test]
+fn the_ime_comes_back_when_the_masked_field_is_disabled() {
+    let mut h = login("");
+    h.post([Msg::Disable]);
+    assert_eq!(h.focused(), None);
+    assert_eq!(h.host().ime_allowed_calls(), [false, true]);
 }
