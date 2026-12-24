@@ -52,6 +52,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - `testing::audit_targets` accepts a splitter that is 8 dp thick, whatever `min` is; along its length it still requires `min`. This is an exception of this project, not a claim of WCAG 2.5.8 conformance.
 - A canvas gets `CanvasEvent::Resized` after every new layout, not only after `view` ran again, and no longer gets it when its size in physical pixels and the scale factor are unchanged.
 - A text field that loses focus while an IME is composing commits the unfinished text to itself instead of cancelling it, and so does pressing inside the composing field. If application code ran since the last `view`, the text waits for the rebuild and is inserted into the new value. Only simulated events were tested, not a real IME.
+- `testing::dump_display_list` prints ` weight=` and ` style=` for text that is not regular and upright. A golden file with bold or italic text changes: write it again with `MACON_UI_UPDATE_GOLDEN=1`.
 - macon-engine is now at `d7ffe94`. What an application can see (from the engine's notes; none of it was checked on a real window here):
   - **Breaking:** `engine::display_list::Span` and the engine's text style `TextStyle` are `#[non_exhaustive]`: replace struct literals with `new(..)` and the `with_*` methods, and add `..` to patterns. Both get `weight` and `style` for bold and italic text (experimental; a font family without the face is drawn regular).
   - **Breaking:** `engine::text::{GlyphReport, TextStats}` are `#[non_exhaustive]`.
