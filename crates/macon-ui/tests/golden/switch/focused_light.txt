@@ -1,0 +1,9 @@
+rect 0.00,0.00 120.00x81.00 fill=#FAFAFAFF r=0.00 border=none
+rect 0.00,0.00 120.00x81.00 fill=#FFFFFFFF r=0.00 border=none
+rect 11.00,15.00 32.00x16.00 fill=#FFFFFFFF r=8.00 border=1.00/#767676FF
+rect 14.00,18.00 10.00x10.00 fill=#595959FF r=5.00 border=none
+text 51.00,14.00 "Tắt" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 11.00,50.00 32.00x16.00 fill=#1A56DBFF r=8.00 border=none
+rect 30.00,53.00 10.00x10.00 fill=#FFFFFFFF r=5.00 border=none
+text 51.00,49.00 "Bật" size=14.00 family=SansSerif max_w=- color=#1C1C1CFF spans=0
+rect 5.00,40.00 73.00x36.00 fill=#00000000 r=6.00 border=2.00/#1A56DBFF

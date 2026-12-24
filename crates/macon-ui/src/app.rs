@@ -2439,6 +2439,7 @@ where
             &mut self.stats,
         );
         dispatch::split::settle(&resolved, &lives.gone, &mut self.runtime, &mut self.input);
+        self.input.view_applied();
         let built = build_frame(
             &resolved,
             &checked,
@@ -2516,6 +2517,7 @@ where
         self.stats.nodes_removed += (report.removed.len() + report.reset.len()) as u64;
         let lives = Lives::of(&report);
         dispatch::split::settle(&resolved, &lives.gone, &mut runtime, &mut self.input);
+        self.input.view_applied();
         let built = build_frame(
             &resolved,
             &checked,

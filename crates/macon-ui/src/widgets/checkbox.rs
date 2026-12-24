@@ -88,7 +88,11 @@ pub(crate) fn paint<Msg>(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, checkbox:
     let disabled = ctx.style.disabled;
     let square = square(painter, content);
     let radius = corner_radius(ctx.style, theme.radius.small);
-    let (base, mark) = colors(painter, ctx.backdrop, checkbox.state);
+    let (base, mark) = colors(
+        painter,
+        ctx.backdrop,
+        checkbox.state != CheckState::Unchecked,
+    );
     let mut rect = RectPrimitive::new(square, painter.fade(base.fill, disabled)).rounded(radius);
     if let Some(border) = base.border {
         let width = theme.controls.outline_width;
@@ -96,14 +100,7 @@ pub(crate) fn paint<Msg>(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, checkbox:
     }
     painter.rect(rect);
 
-    let layers = theme.colors.state_layers;
-    let alpha = match (disabled, ctx.pressed, ctx.hovered) {
-        (true, ..) | (false, false, false) => 0.0,
-        (false, true, _) => layers.pressed,
-        (false, false, true) => layers.hover,
-    };
-    if alpha > 0.0 {
-        let layer = scale_alpha(painter.on_color_over(ctx.backdrop), alpha);
+    if let Some(layer) = state_layer(painter, ctx) {
         painter.rect(RectPrimitive::new(square, layer).rounded(radius));
     }
 
@@ -112,21 +109,37 @@ pub(crate) fn paint<Msg>(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, checkbox:
         CheckState::Unchecked => {}
         CheckState::Checked => paint_check(painter, square, mark),
         CheckState::Mixed => {
-            let bar = bar(painter, square);
+            let bar = bar(painter, square, BAR);
             painter.rect(RectPrimitive::new(bar, mark));
         }
     }
-    paint_label(painter, ctx, &checkbox.label);
+    paint_label(painter, ctx, &checkbox.label, box_slot(theme));
+}
+
+/// Lớp phủ lên hình của ô khi hover hay nhấn; `None` khi thường hoặc vô hiệu. Dùng chung với các widget biểu mẫu khác.
+pub(super) fn state_layer(painter: &Painter<'_>, ctx: &NodeCtx<'_>) -> Option<Color> {
+    let layers = painter.theme.colors.state_layers;
+    let alpha = match (ctx.style.disabled, ctx.pressed, ctx.hovered) {
+        (true, ..) | (false, false, false) => 0.0,
+        (false, true, _) => layers.pressed,
+        (false, false, true) => layers.hover,
+    };
+    (alpha > 0.0).then(|| scale_alpha(painter.on_color_over(ctx.backdrop), alpha))
 }
 
 /// Màu tô và màu viền của ô.
-struct BoxColors {
-    fill: Color,
-    border: Option<Color>,
+pub(super) struct BoxColors {
+    pub(super) fill: Color,
+    pub(super) border: Option<Color>,
 }
 
-/// Màu của ô và của dấu trên nền `backdrop` (bảng ở đầu module), chưa mờ.
-fn colors(painter: &Painter<'_>, backdrop: SurfaceRole, state: CheckState) -> (BoxColors, Color) {
+/// Màu của ô (`filled`: đã chọn) và của dấu trên nền `backdrop` (bảng ở đầu module), chưa mờ. Dùng chung với các widget biểu
+/// mẫu khác.
+pub(super) fn colors(
+    painter: &Painter<'_>,
+    backdrop: SurfaceRole,
+    filled: bool,
+) -> (BoxColors, Color) {
     let colors = &painter.theme.colors;
     let strong = matches!(backdrop, SurfaceRole::Primary | SurfaceRole::Selection);
     let (accent, mark) = match backdrop {
@@ -137,19 +150,19 @@ fn colors(painter: &Painter<'_>, backdrop: SurfaceRole, state: CheckState) -> (B
         | SurfaceRole::SurfaceVariant
         | SurfaceRole::Selection => (colors.primary, colors.on_primary),
     };
-    let (fill, border) = match state {
-        CheckState::Checked | CheckState::Mixed => (accent, None),
-        CheckState::Unchecked if strong => (
-            Color::new(0.0, 0.0, 0.0, 0.0),
-            Some(painter.on_color_over(backdrop)),
-        ),
-        CheckState::Unchecked => (colors.surface, Some(colors.outline)),
+    let (fill, border) = if filled {
+        (accent, None)
+    } else if strong {
+        let clear = Color::new(0.0, 0.0, 0.0, 0.0);
+        (clear, Some(painter.on_color_over(backdrop)))
+    } else {
+        (colors.surface, Some(colors.outline))
     };
     (BoxColors { fill, border }, mark)
 }
 
 /// Ô vuông ở mép trái của `content`, giữa theo chiều dọc; mọi cạnh trên lưới pixel vật lý.
-fn square(painter: &Painter<'_>, content: Rect) -> Rect {
+pub(super) fn square(painter: &Painter<'_>, content: Rect) -> Rect {
     let side = painter.theme.controls.icon_size;
     let dy = ((content.size.height - side) / 2.0).max(0.0);
     let (x, y) = (content.origin.x, content.origin.y + dy);
@@ -198,8 +211,9 @@ fn check_path(side: f32) -> Option<Path> {
     })
 }
 
-/// Gạch ngang giữa ô. Tính bằng pixel vật lý: mỗi cạnh của gạch chẵn lẻ như cạnh của ô, nên hai lề bằng nhau.
-fn bar(painter: &Painter<'_>, square: Rect) -> Rect {
+/// Hình cỡ `size` (dp, trong ô cạnh [`DESIGN`]) giữa ô. Tính bằng pixel vật lý: mỗi cạnh của nó chẵn lẻ như cạnh của ô, nên hai
+/// lề bằng nhau.
+pub(super) fn bar(painter: &Painter<'_>, square: Rect, size: Size) -> Rect {
     let scale = painter.scale;
     let factor = painter.theme.controls.icon_size / DESIGN;
     let axis = |origin: f32, outer: f32, length: f32| {
@@ -210,13 +224,13 @@ fn bar(painter: &Painter<'_>, square: Rect) -> Rect {
         let start = (origin * scale).round() + (outer - inner) / 2.0;
         (start / scale, inner / scale)
     };
-    let (x, width) = axis(square.origin.x, square.size.width, BAR.width);
-    let (y, height) = axis(square.origin.y, square.size.height, BAR.height);
+    let (x, width) = axis(square.origin.x, square.size.width, size.width);
+    let (y, height) = axis(square.origin.y, square.size.height, size.height);
     Rect::new(Point::new(x, y), Size::new(width, height))
 }
 
-/// Nhãn sau chỗ của ô, giữa theo chiều dọc.
-fn paint_label(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, label: &str) {
+/// Nhãn sau chỗ của ô (`slot` dp), giữa theo chiều dọc. Dùng chung với các widget biểu mẫu khác.
+pub(super) fn paint_label(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, label: &str, slot: f32) {
     if label.is_empty() {
         return;
     }
@@ -225,7 +239,7 @@ fn paint_label(painter: &mut Painter<'_>, ctx: &NodeCtx<'_>, label: &str) {
     let content = ctx.node.content;
     let dy = ((content.size.height - height) / 2.0).max(0.0);
     let origin = Point::new(
-        painter.snap(content.origin.x + box_slot(painter.theme)),
+        painter.snap(content.origin.x + slot),
         painter.snap(content.origin.y + dy),
     );
     let style = ctx.style.text_style(&painter.theme.typography);

@@ -55,7 +55,8 @@ use crate::widgets::tabs::{TabFrame, TabFrames};
 use crate::widgets::text_area::{self, AreaFrames};
 use crate::widgets::text_input::{self, TextFrames};
 use crate::widgets::{
-    button, canvas, checkbox, dock, image, label, list, modal, panel, scroll, split, tabs,
+    button, canvas, checkbox, dock, image, label, list, modal, panel, progress, radio, scroll,
+    slider, split, switch, tabs,
 };
 
 pub use crate::painter::PaintError;
@@ -412,6 +413,7 @@ fn paint_into<'p, Msg>(
                 }
                 ElementKind::List
                 | ElementKind::VirtualList(_)
+                | ElementKind::RadioGroup(_)
                 | ElementKind::SplitPane(_)
                 | ElementKind::Dock(_) => panel::paint_surface(&mut painter, &ctx, 0.0),
                 ElementKind::Splitter(axis) => {
@@ -420,6 +422,22 @@ fn paint_into<'p, Msg>(
                 }
                 ElementKind::ListEntry(entry) => {
                     list::paint_entry(&mut painter, &ctx, entry, (input.row_texts, i));
+                    None
+                }
+                ElementKind::Switch(spec) => {
+                    switch::paint(&mut painter, &ctx, spec);
+                    None
+                }
+                ElementKind::ProgressBar(spec) => {
+                    progress::paint(&mut painter, &ctx, *spec);
+                    None
+                }
+                ElementKind::Radio(spec) => {
+                    radio::paint(&mut painter, &ctx, spec);
+                    None
+                }
+                ElementKind::Slider(spec) => {
+                    slider::paint(&mut painter, &ctx, spec);
                     None
                 }
                 ElementKind::Checkbox(spec) => {
@@ -443,6 +461,9 @@ fn paint_into<'p, Msg>(
                 let found = match element.kind() {
                     ElementKind::List | ElementKind::VirtualList(_) => {
                         list_ring(&painter, layout, node, runtime)
+                    }
+                    ElementKind::RadioGroup(spec) => {
+                        radio_ring(&painter, nodes, (i, element), spec.current())
                     }
                     _ => focus_ring(&painter, &ctx, element, parent_clip(nodes, node)),
                 };
@@ -526,7 +547,11 @@ fn focus_ring<Msg>(
         ElementKind::Button { .. }
         | ElementKind::TextInput(_)
         | ElementKind::TextArea(_)
-        | ElementKind::Checkbox(_) => theme.radius.small,
+        | ElementKind::Checkbox(_)
+        | ElementKind::Switch(_)
+        | ElementKind::RadioGroup(_)
+        | ElementKind::Radio(_)
+        | ElementKind::Slider(_) => theme.radius.small,
         ElementKind::Label { .. }
         | ElementKind::Canvas { .. }
         | ElementKind::Row
@@ -544,6 +569,7 @@ fn focus_ring<Msg>(
         | ElementKind::Splitter(_)
         | ElementKind::Table
         | ElementKind::TabBar(_)
+        | ElementKind::ProgressBar(_)
         | ElementKind::Image(_) => 0.0,
     };
     let radius = corner_radius(ctx.style, default_radius) + width;
@@ -553,6 +579,30 @@ fn focus_ring<Msg>(
             .bordered(width, theme.colors.focus_ring),
         clip,
     })
+}
+
+/// Vòng focus của nhóm chọn một `group` (chỉ số node và phần tử): vòng thường, quanh mục thứ `current`.
+fn radio_ring<Msg>(
+    painter: &Painter<'_>,
+    nodes: &[LayoutNode],
+    group: (usize, &Element<Msg>),
+    current: usize,
+) -> Option<FocusRing> {
+    let (at, element) = group;
+    let option = element.children().get(current)?;
+    // Các mục là lá, nên chúng nằm liền nhau ngay sau nhóm trong thứ tự duyệt trước.
+    let node = nodes
+        .get(at + 1 + current)
+        .filter(|node| node.parent == Some(at))?;
+    let ctx = NodeCtx {
+        node,
+        style: option.style_props(),
+        padding: effective_padding(option, painter.theme),
+        hovered: false,
+        pressed: false,
+        backdrop: SurfaceRole::None,
+    };
+    focus_ring(painter, &ctx, option, parent_clip(nodes, node))
 }
 
 /// Vòng focus của danh sách: viền `focus_ring_width` màu `focus_ring` **bên trong** hàng hoạt động
