@@ -4,6 +4,10 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 
 ## Unreleased
 
+### Known issues
+
+- On Windows, a cancelled touch (focus lost, Alt+Space, the window menu) can still click the pressed button or drop a dragged tab (#136).
+
 ### Added
 
 - **`SplitPane`** (`widgets::split`, experimental): columns or rows separated by splitters. Build it with `Element::split_pane(SplitPane::row(panes, on_resize))`, or `SplitPane::column` for rows; each `Pane` is `fixed` (dp) or `fill` (weight) and has a minimum size. The application keeps the sizes and gets the current size of every pane in one message: when the splitter is released, or on every change with `.live(true)`. Dragging does not call `view` unless `.live(true)` is set.
@@ -63,7 +67,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - A text field that loses focus while an IME is composing commits the unfinished text to itself instead of cancelling it, and so does pressing inside the composing field. If application code ran since the last `view`, the text waits for the rebuild and is inserted into the new value. Only simulated events were tested, not a real IME.
 - A focused `TextInput` or `TextArea` now always takes Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z, even when there is nothing to undo or redo. An application that handled them in `Ui::on_platform_event` no longer sees them there while a field has the focus: handle them in `Ui::on_key`, which runs before the field.
 - `testing::dump_display_list` prints ` weight=` and ` style=` for text that is not regular and upright. A golden file with bold or italic text changes: write it again with `MACON_UI_UPDATE_GOLDEN=1`.
-- macon-engine is now at `d7ffe94`. What an application can see (from the engine's notes; none of it was checked on a real window here):
+- macon-engine is now at `89e66cf`. What an application can see (from the engine's notes; none of it was checked on a real window here):
   - **Breaking:** `engine::display_list::Span` and the engine's text style `TextStyle` are `#[non_exhaustive]`: replace struct literals with `new(..)` and the `with_*` methods, and add `..` to patterns. Both get `weight` and `style` for bold and italic text (experimental; a font family without the face is drawn regular).
   - **Breaking:** `engine::text::{GlyphReport, TextStats}` are `#[non_exhaustive]`.
   - New experimental `ClipShape::rounded_rect` for rounded clips in a canvas. `testing::audit_text_contrast` follows the rounded shape of such a clip: what lies in a cut corner is not measured as visible. It does not model the anti-aliased edge.
@@ -89,6 +93,11 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
   - Losing the GPU device is now `engine::Error::DeviceLost` everywhere, including `PlatformEvent::Frame(GpuError(..))`. Code that matched `Error::Device` or its text to detect a lost device still compiles but no longer matches.
   - Except on macOS, Alt with a letter (with or without Shift) no longer inserts text: a `TextInput` or `TextArea` does not get the letter, and no `PlatformEvent::TextInput` follows the key. Ctrl+Alt and AltGr still type.
   - A key still held from another window when this one gains focus is not delivered as a press, text or repeat until it is pressed again (Windows and X11, with the limits listed in the engine's release notes).
+  - On Windows, the first finger on a touch screen, or the pen tip, now acts as the pointer and the primary button; before, touch and pen were dropped. Other fingers are ignored, a swipe does not scroll, and a touch that Windows cancels as a palm can arrive as a click. Not tried on a touch screen or with a pen.
+  - In multi-line Arabic or Hebrew text without a `max_width`, a short line is now aligned to the right edge of the text box instead of the left; caret, selection and drawing follow. Measured sizes and left-to-right text do not change.
+  - A rectangle with a side thinner than one physical pixel now covers each pixel by its exact area, so hairlines look fainter than before, and its corner radius is ignored. There is no way to keep the old drawing.
+  - When the window surface gives no image, or a frame fails before it is presented, several times in a row, the first retry is still immediate and the later ones are spaced from 8 up to 128 ms. Not reproduced on a real window.
+  - Experimental: `engine::headless::InputScript::with_texture_failure` makes the next texture creation or update in a headless run fail, to test how an application handles `TextureStatus::Failed`.
 
 ### Fixed
 
