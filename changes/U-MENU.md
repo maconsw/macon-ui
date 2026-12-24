@@ -14,7 +14,8 @@ và lựa chọn đã bỏ ở `changes/U-POPUP.md`; hợp đồng cho app ở `
 
 ## Khác thiết kế
 
-- Khoá của đường ngăn là `separator-<n>`, tự sinh. Mục của app dùng khoá dạng đó thì trùng khoá.
+- Khoá nội bộ của menu là `macon.menu.scroll`, `macon.menu.items` và `macon.menu.separator.<n>`, như `macon.dock.*`: không trùng khoá
+  mục của app, và popup neo theo khoá của app không bám nhầm vào ruột menu.
 - Đường ngăn không vẽ mờ dù hàng của nó mang cờ vô hiệu: nó là trang trí.
 
 ## Giới hạn đã biết

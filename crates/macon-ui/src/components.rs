@@ -185,6 +185,7 @@ pub enum ElementKind<Msg> {
     Dock(DockParts<Msg>),
     /// Experimental: Lớp phủ neo vào một widget hay một điểm (U-POPUP, xem [`crate::widgets::popup`]); dựng bằng
     /// [`Element::popup`], có đúng một con là nội dung.
+    #[non_exhaustive]
     Popup {
         /// Chỗ mà nội dung bám vào.
         anchor: Anchor,

@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 85 tệp nguồn, 19 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 66 tệp test tích hợp (1353 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 85 tệp nguồn, 19 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 66 tệp test tích hợp (1354 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -266,13 +266,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/components/kinds/text_input.rs`: [`TextInput`]: mô tả của ô nhập một dòng, dữ liệu của `ElementKind::TextInput`. Đường dẫn công khai là `macon_ui::widgets::text_input::TextInput`.
   - `src/components/kinds/virtual_list.rs` [5 test]: [`VirtualList`], [`VirtualRow`], [`RowHeight`]: mô tả của danh sách ảo (dữ liệu của `ElementKind::VirtualList`), và phép hình học theo chỉ số hàng ([`RowGrid`]). Đường dẫn công khai của ba kiểu đầu là `macon_ui::widgets::virtual_list::..`.
 - API (mục `pub` cấp tệp gốc `src/components.rs`):
-  - struct: `Element` L378, `InteractionProps` L364, `KeyCapture` L242, `StyleProps` L85
+  - struct: `Element` L379, `InteractionProps` L365, `KeyCapture` L243, `StyleProps` L85
   - enum: `BorderRole` L55, `ElementKind` L113, `SurfaceRole` L36, `Tone` L68
   - `pub use`: `TextRole` L29
 - Phương thức (`impl Type`):
-  - `ElementKind` (`src/components.rs:201`): `tag` L203
-  - `KeyCapture` (`src/components.rs:257`): `with_tab` L280, `with_escape` L287, `with_arrows` L294, `with_enter` L301, `with_page_keys` L308, `with_home_end` L315, `holds` L322
-  - `Element` (`src/components.rs:389`): `new` L391, `label` L411, `button` L416, `panel` L426, `row` L433, `column` L438, `stack` L443, `scroll_view` L459, `scroll_row` L483, `with_key` L489, `with_child` L496, `key` L502, `kind` L507, `tag` L512, `children` L517, `width` L528, `height` L535, `fill` L545, `padding` L554, `gap` L562, `align` L569, `justify` L576, `min_size` L583, `max_size` L590, `layout_props` L603, `focusable` L618, `key_capture` L625, `cursor_icon` L633, `interaction_props` L639, `text_role` L692, `color` L699, `surface` L706, `border` L713, `radius` L720, `tone` L727, `wrap` L734, `disabled` L745, `style_props` L777
+  - `ElementKind` (`src/components.rs:202`): `tag` L204
+  - `KeyCapture` (`src/components.rs:258`): `with_tab` L281, `with_escape` L288, `with_arrows` L295, `with_enter` L302, `with_page_keys` L309, `with_home_end` L316, `holds` L323
+  - `Element` (`src/components.rs:390`): `new` L392, `label` L412, `button` L417, `panel` L427, `row` L434, `column` L439, `stack` L444, `scroll_view` L460, `scroll_row` L484, `with_key` L490, `with_child` L497, `key` L503, `kind` L508, `tag` L513, `children` L518, `width` L529, `height` L536, `fill` L546, `padding` L555, `gap` L563, `align` L570, `justify` L577, `min_size` L584, `max_size` L591, `layout_props` L604, `focusable` L619, `key_capture` L626, `cursor_icon` L634, `interaction_props` L640, `text_role` L693, `color` L700, `surface` L707, `border` L714, `radius` L721, `tone` L728, `wrap` L735, `disabled` L746, `style_props` L778
   - `Canvas` (`src/components/kinds/canvas.rs:155`): `new` L158, `on_event` L173, `focusable` L184, `key_capture` L193, `ime_cursor_area` L201, `cursor` L209, `paint_key` L218
   - `Checkbox` (`src/components/kinds/checkbox.rs:39`): `new` L43, `label` L53, `state` L59
   - `DockTab` (`src/components/kinds/dock.rs:24`): `new` L27, `status` L37, `closable` L44
@@ -339,7 +339,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `layout.rs` (theo import; 22 test)
   - `list.rs` (theo import; 53 test)
   - `list_text_clip.rs` (theo import; 16 test)
-  - `menu.rs` (theo import; 15 test)
+  - `menu.rs` (theo import; 16 test)
   - `modal.rs` (theo import; 64 test)
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
@@ -505,7 +505,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `key_routing_model.rs` (theo import; 2 test)
   - `layout.rs` (theo import; 22 test)
   - `list.rs` (theo import; 53 test)
-  - `menu.rs` (theo import; 15 test)
+  - `menu.rs` (theo import; 16 test)
   - `modal.rs` (theo import; 64 test)
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
@@ -655,7 +655,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `layout.rs` (theo import; 22 test)
   - `list.rs` (theo import; 53 test)
   - `list_text_clip.rs` (theo import; 16 test)
-  - `menu.rs` (theo import; 15 test)
+  - `menu.rs` (theo import; 16 test)
   - `modal.rs` (theo import; 64 test)
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
@@ -825,7 +825,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `layout.rs` (theo import; 22 test)
   - `list.rs` (theo import; 53 test)
   - `list_text_clip.rs` (theo import; 16 test)
-  - `menu.rs` (theo import; 15 test)
+  - `menu.rs` (theo import; 16 test)
   - `modal.rs` (theo import; 64 test)
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
@@ -909,7 +909,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dock.rs` (theo import; 31 test)
   - `icons.rs` (theo import; 30 test)
   - `list.rs` (theo import; 53 test)
-  - `menu.rs` (theo import; 15 test)
+  - `menu.rs` (theo import; 16 test)
   - `modal.rs` (theo import; 64 test)
   - `paint.rs` (theo import; 50 test)
   - `split.rs` (theo import; 17 test)
@@ -979,7 +979,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `key_routing_model.rs` (theo import; 2 test)
   - `list.rs` (theo import; 53 test)
   - `list_text_clip.rs` (theo import; 16 test)
-  - `menu.rs` (theo import; 15 test)
+  - `menu.rs` (theo import; 16 test)
   - `modal.rs` (theo import; 64 test)
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
@@ -1071,7 +1071,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `layout.rs` (theo import; 22 test)
   - `list.rs` (theo import; 53 test)
   - `list_text_clip.rs` (theo import; 16 test)
-  - `menu.rs` (theo import; 15 test)
+  - `menu.rs` (theo import; 16 test)
   - `modal.rs` (theo import; 64 test)
   - `modal_scroll.rs` (theo import; 9 test)
   - `paint.rs` (theo import; 50 test)
@@ -1156,8 +1156,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ListSection` (`src/widgets/list.rs:145`): `new` L147, `title` L159, `collapsed` L166, `on_toggle` L173
   - `ListView` (`src/widgets/list.rs:185`): `new` L187, `flat` L192, `sections` L197
   - `Element` (`src/widgets/list.rs:202`): `list` L207
-  - `Menu` (`src/widgets/menu.rs:53`): `new` L55, `item` L67, `separator` L74, `match_width` L83
-  - `Element` (`src/widgets/menu.rs:89`): `menu` L91
+  - `Menu` (`src/widgets/menu.rs:54`): `new` L56, `item` L68, `separator` L75, `match_width` L84
+  - `Element` (`src/widgets/menu.rs:90`): `menu` L92
   - `Modal` (`src/widgets/modal.rs:98`): `new` L100, `on_dismiss` L113, `placement` L120, `width` L128, `scrim` L135, `initial_focus` L148
   - `Element` (`src/widgets/modal.rs:154`): `modal` L157
   - `Popup` (`src/widgets/popup.rs:47`): `new` L49, `on_dismiss` L61, `initial_focus` L69, `match_width` L76
@@ -1212,7 +1212,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `ime_focus.rs` (theo import; 12 test)
   - `list.rs` (theo import; 53 test)
   - `list_text_clip.rs` (theo import; 16 test)
-  - `menu.rs` (theo import; 15 test)
+  - `menu.rs` (theo import; 16 test)
   - `modal.rs` (theo import; 64 test)
   - `modal_key_scope.rs` (theo import; 16 test)
   - `modal_lifecycle.rs` (theo import; 16 test)
@@ -1358,14 +1358,14 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Menu`: danh sách lệnh trong một lớp phủ neo. U-POPUP.
 - Tệp: `src/widgets/menu.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/menu.rs`):
-  - struct: `Menu` L45
-  - `pub use`: `MenuItem` L41
+  - struct: `Menu` L46
+  - `pub use`: `MenuItem` L42
 - Phương thức (`impl Type`):
-  - `Menu` (`src/widgets/menu.rs:53`): `new` L55, `item` L67, `separator` L74, `match_width` L83
-  - `Element` (`src/widgets/menu.rs:89`): `menu` L91
+  - `Menu` (`src/widgets/menu.rs:54`): `new` L56, `item` L68, `separator` L75, `match_width` L84
+  - `Element` (`src/widgets/menu.rs:90`): `menu` L92
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
-  - `menu.rs` (theo tên; 15 test)
+  - `menu.rs` (theo tên; 16 test)
 
 ## widgets::modal
 
@@ -1420,7 +1420,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `popup.rs` (theo tên; 26 test)
-  - `menu.rs` (theo import; 15 test)
+  - `menu.rs` (theo import; 16 test)
 
 ## widgets::scroll
 
@@ -1447,7 +1447,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Select` (`src/widgets/select.rs:69`): `button` L72, `menu` L81
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
-  - `menu.rs` (theo import; 15 test)
+  - `menu.rs` (theo import; 16 test)
 
 ## widgets::split
 

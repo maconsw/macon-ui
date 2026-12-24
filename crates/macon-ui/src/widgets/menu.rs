@@ -6,13 +6,14 @@
 //!
 //! ```text
 //! popup
-//! └─ scroll_view @scroll       menu cao hơn cửa sổ thì cuộn
-//!    └─ list @items            một điểm dừng của Tab, giữ mục hoạt động
-//!       ├─ list_entry @<khoá mục>      cao controls.list_row_height
-//!       └─ list_entry @separator-<n>   đường ngăn (n đếm từ 0)
+//! └─ scroll_view @macon.menu.scroll    menu cao hơn cửa sổ thì cuộn
+//!    └─ list @macon.menu.items         một điểm dừng của Tab, giữ mục hoạt động
+//!       ├─ list_entry @<khoá mục>              cao controls.list_row_height
+//!       └─ list_entry @macon.menu.separator.<n>   đường ngăn (n đếm từ 0)
 //! ```
 //!
-//! Khoá của mục phải duy nhất trong menu và không có dạng `separator-<n>`: trùng khoá là lỗi `reconcile` như giữa mọi anh em.
+//! Khoá của mục phải duy nhất trong menu: trùng khoá là lỗi `reconcile` như giữa mọi anh em. Khoá bắt đầu bằng `macon.` là của
+//! macon-ui.
 //!
 //! # Bàn phím và chuột
 //! Do `list` xử lý (`widgets::list`):
@@ -72,7 +73,7 @@ impl<Msg> Menu<Msg> {
     /// Experimental: Thêm một đường ngăn vào cuối.
     #[must_use]
     pub fn separator(mut self) -> Self {
-        let key = Key::new(format!("separator-{}", self.separators));
+        let key = Key::new(format!("macon.menu.separator.{}", self.separators));
         self.separators += 1;
         self.entries.push(ListEntry::Separator(key));
         self
@@ -101,9 +102,9 @@ impl<Msg> Element<Msg> {
             let enabled = matches!(&entry, ListEntry::Menu(item) if item.enabled);
             items = items.with_child(list::entry(entry).disabled(!enabled));
         }
-        let content = Self::scroll_view(vec![items.with_key("items")])
+        let content = Self::scroll_view(vec![items.with_key("macon.menu.items")])
             .padding(Insets::all(PADDING))
-            .with_key("scroll");
+            .with_key("macon.menu.scroll");
         Self::popup(
             Popup::new(anchor, content)
                 .on_dismiss(on_dismiss)

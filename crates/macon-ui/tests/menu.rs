@@ -111,11 +111,11 @@ fn start(lines: &[Line]) -> Harness<Demo> {
 }
 
 fn row(key: &str) -> WidgetId {
-    WidgetId::from_keys(["menu", "scroll", "items", key])
+    WidgetId::from_keys(["menu", "macon.menu.scroll", "macon.menu.items", key])
 }
 
 fn scroll() -> WidgetId {
-    WidgetId::from_keys(["menu", "scroll"])
+    WidgetId::from_keys(["menu", "macon.menu.scroll"])
 }
 
 fn rect_of<A: Ui>(h: &Harness<A>, id: &WidgetId) -> Rect
@@ -175,7 +175,7 @@ fn the_menu_is_as_wide_as_its_longest_label_and_as_tall_as_its_rows() {
     let menu = rect_of(&h, &scroll());
     assert!(menu.size.width > short.size.width);
     assert!(menu.size.width < VIEWPORT.width);
-    let rows: Vec<Rect> = ["0", "separator-0", "2"]
+    let rows: Vec<Rect> = ["0", "macon.menu.separator.0", "2"]
         .iter()
         .map(|k| rect_of(&h, &row(k)))
         .collect();
@@ -219,7 +219,7 @@ fn escape_dismisses_and_focus_returns_to_the_opener() {
     let mut h = Harness::new(demo, VIEWPORT);
     let file = WidgetId::from_keys(["bar", "file"]);
     h.click(&file);
-    let items = WidgetId::from_keys(["menu", "scroll", "items"]);
+    let items = WidgetId::from_keys(["menu", "macon.menu.scroll", "macon.menu.items"]);
     assert_eq!(h.focused(), Some(items.clone()));
     h.press("Tab");
     assert_eq!(h.focused(), Some(items), "menu là một điểm dừng");
@@ -263,7 +263,7 @@ fn a_click_picks_an_enabled_item_and_does_nothing_elsewhere_in_the_menu() {
     let mut h = start(&MIXED);
     h.click(&row("4"));
     assert_eq!(h.app().msgs, [Msg::Pick(4)]);
-    for key in ["3", "separator-0"] {
+    for key in ["3", "macon.menu.separator.0"] {
         h.app_mut().msgs.clear();
         let at = centre(rect_of(&h, &row(key)));
         h.click_at(at);
@@ -437,5 +437,36 @@ fn golden_menu_and_audits_in_both_themes() {
         assert!(audit_text_sizes(h.render(), 12.0).is_empty(), "{name}");
         let small = audit_targets(h.ui_app(), &h.interactive_ids(), 24.0);
         assert!(small.is_empty(), "{name}: {small:#?}");
+    }
+}
+
+/// App đặt khoá trùng với tên mà ruột menu có thể dùng.
+struct PlainKeys;
+
+impl Ui for PlainKeys {
+    type Msg = Msg;
+
+    fn update(&mut self, _msg: Msg) {}
+
+    fn view(&self) -> Element<Msg> {
+        let anchor = || Anchor::Widget(Key::new("items"));
+        let menu = ["separator-0", "scroll", "items"]
+            .iter()
+            .fold(Menu::new(anchor(), Msg::Close).separator(), |menu, key| {
+                menu.item(MenuItem::new(*key, *key, Msg::Open))
+            });
+        Element::stack(vec![
+            Element::row(vec![Element::button("File", Msg::Open).with_key("items")]),
+            Element::menu(menu).with_key("menu"),
+        ])
+    }
+}
+
+#[test]
+fn application_keys_do_not_clash_with_the_keys_inside_the_menu() {
+    let h = Harness::new(PlainKeys, VIEWPORT);
+    assert!(h.ui_app().last_error().is_none());
+    for key in ["separator-0", "scroll", "items", "macon.menu.separator.0"] {
+        assert!(h.rect_of(&row(key)).is_some(), "{key}");
     }
 }
