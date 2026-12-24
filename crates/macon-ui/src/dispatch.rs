@@ -1079,6 +1079,8 @@ pub(crate) struct InputState {
     split: split::SplitState,
     /// Tab của `dock` đang nhấn hoặc đang kéo.
     tab_drag: Option<dock::TabDrag>,
+    /// Focus theo bảng vừa được xin dời, chờ lần dựng khung kế ([`dock::follow_focus`]).
+    dock_focus: Option<dock::FocusMove>,
     /// `Resized` của khung vừa vẽ còn chờ giao ([`next_transition`]); `UiApp` đặt sau `draw`.
     pub sizes: Option<PendingSizes>,
 }
@@ -1192,6 +1194,7 @@ impl Default for InputState {
             presses: TabPresses::default(),
             split: split::SplitState::default(),
             tab_drag: None,
+            dock_focus: None,
             sizes: None,
         }
     }

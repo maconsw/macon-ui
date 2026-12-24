@@ -68,6 +68,15 @@ pub(super) struct TabDrag {
     moving: bool,
 }
 
+/// Thanh tab đang focus mà bảng của nó vừa được xin dời đi: nếu lần dựng kế bỏ thanh đó (bảng cuối của nhóm đã đi), focus theo bảng
+/// ([`follow_focus`]). Id của nhóm mới do app cấp khi `apply`, nên lúc phát chưa biết đích.
+#[derive(Debug, Clone)]
+pub(super) struct FocusMove {
+    dock: WidgetId,
+    bar: WidgetId,
+    panel: PanelKey,
+}
+
 /// Một nhóm của `dock` trong chỉ mục.
 struct Group<'a, Msg> {
     id: GroupId,
@@ -394,11 +403,43 @@ pub(super) fn carries<Msg>(input: &InputState, bar: &InputNode<Msg>) -> bool {
 pub(super) fn release<Msg>(env: &mut Env<'_, Msg>, position: Point) -> Option<Vec<Msg>> {
     drag_to(env, position);
     let dropped = drop_at(env, position).map(|(msg, _)| msg);
+    if dropped.is_some()
+        && let Some(drag) = env.input.tab_drag.clone()
+    {
+        expect_focus(env, drag.dock, drag.bar, drag.panel);
+    }
     let moving = env.input.tab_drag.as_ref().is_some_and(|drag| drag.moving);
     if cancel(env.runtime, env.input) {
         env.host.request_redraw();
     }
     moving.then(|| dropped.into_iter().collect())
+}
+
+/// Sắp phát `Move` cho `panel` của thanh `bar`: nhớ nó nếu thanh đang focus.
+fn expect_focus<Msg>(env: &mut Env<'_, Msg>, dock: WidgetId, bar: WidgetId, panel: PanelKey) {
+    if env.runtime.focused() == Some(&bar) {
+        env.input.dock_focus = Some(FocusMove { dock, bar, panel });
+    }
+}
+
+/// Ở lần dựng khung kế sau một `Move` (`index` là chỉ mục mới): thanh tab nên nhận focus, tức thanh đang chứa bảng đã dời, khi thanh cũ
+/// không còn và chưa ai khác giữ focus. Lấy yêu cầu ra dù dùng hay không: app từ chối hay hoãn lệnh thì nó hết hạn.
+pub(crate) fn follow_focus<Msg>(
+    index: &InputIndex<Msg>,
+    runtime: &UiRuntime,
+    input: &mut InputState,
+) -> Option<WidgetId> {
+    let moved = input.dock_focus.take()?;
+    if runtime.focused().is_some() || index.node(&moved.bar).is_some() {
+        return None;
+    }
+    let dock = index.position(&moved.dock)?;
+    let holds = |node: &&InputNode<Msg>| {
+        node.parent == Some(dock)
+            && matches!(&node.behavior, Behavior::TabBar(bar)
+                if bar.tabs().iter().any(|tab| tab.key == moved.panel))
+    };
+    index.nodes.iter().find(holds).map(|node| node.id.clone())
 }
 
 /// Bỏ lần kéo đang giữ, không phát gì. `true` nếu hình xem trước vừa mất (cần một khung).
@@ -469,7 +510,7 @@ pub(super) fn key<Msg>(
     if !modifiers.shift || modifiers.logo || !(modifiers.ctrl || modifiers.alt) {
         return None;
     }
-    let (dock, _, parts) = dock_of(env.index, node)?;
+    let (dock, dock_node, parts) = dock_of(env.index, node)?;
     let groups = groups(env.index, dock, parts);
     let own = groups.iter().position(|group| group.node.id == node.id)?;
     let (at, count) = (bar.selected_index()?, bar.tabs().len());
@@ -506,9 +547,15 @@ pub(super) fn key<Msg>(
         return Some(Vec::new());
     };
     let panel = bar.tabs()[at].key.clone();
-    let msg = parts.on_action.call(DockAction::Move { panel, to });
+    let action = DockAction::Move {
+        panel: panel.clone(),
+        to,
+    };
+    let msg = parts.on_action.call(action);
     if focus.is_some() {
         user_focus_visible(env, focus);
+    } else {
+        expect_focus(env, dock_node.id.clone(), node.id.clone(), panel);
     }
     Some(vec![msg])
 }

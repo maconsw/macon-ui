@@ -89,11 +89,14 @@ người dùng**; app nào chỉ xử lý một phần các lệnh thì kiểm l
    đứng yên đều đổi hình.
 8. Tab đang được kéo mà cuộn khuất khỏi thanh của chính nó thì lần kéo còn. Trước đây khung kế huỷ nó, kể cả khi cuộn bằng con lăn. Lần nhấn
    chưa quá ngưỡng, và thanh tab ngoài dock, giữ quy tắc cũ.
+9. Dời bảng cuối của nhóm có thanh tab đang focus (chuột hay phím) thì focus theo bảng sang thanh mới (ui#120). Id nhóm mới do app cấp nên
+   dock nhớ bảng, và `build_frame` kế tiếp tìm thanh chứa nó, chỉ khi thanh cũ đã mất và chưa ai giữ focus; `UiCx::focus` của app thắng.
+   App từ chối hay áp lệnh muộn hơn lần dựng kế thì yêu cầu hết hạn (áp muộn: focus về rỗng).
 
 Giới hạn: tốc độ tự cuộn cố định; dock nằm trong `ScrollView` thì chỉ thanh tab tự cuộn, vùng cuộn bên ngoài thì không;
 môi trường desktop có thể giữ Ctrl+Alt+Shift+mũi tên (vd. đổi workspace) nên app không thấy; AltGr đến như Ctrl+Alt ở
-một số bố cục phím; app từ chối `Move` do phím sang nhóm khác thì focus vẫn đã sang đó; thả bảng cuối của nhóm đang focus thì
-focus về rỗng. Chưa có golden, chưa thử trên cửa sổ thật.
+một số bố cục phím; app từ chối `Move` do phím sang nhóm khác thì focus vẫn đã sang đó.
+Chưa có golden, chưa thử trên cửa sổ thật.
 
 Test: `tests/dock_drag.rs`; hàng `state.drop_preview` ở bảng của `invalidation.rs`.
 

@@ -724,7 +724,9 @@ fn build_frame<Msg: Clone>(
     // Modal mở/đóng đổi focus (vào modal, trả về) trước khi `UiCx::focus` đang chờ và phạm vi focus được áp. Chỉ layout
     // lại (`gone` rỗng, cùng cây) thì ngăn xếp không đổi và focus không đổi.
     let modal_focus = dispatch::settle_overlays(&index, runtime, &gone);
-    let wanted = input.keyboard.pending_focus.take();
+    // Thanh tab đang focus mất cùng bảng cuối của nó: focus theo bảng, trừ khi app đã xin chỗ khác.
+    let follow = dispatch::dock::follow_focus(&index, runtime, input);
+    let wanted = input.keyboard.pending_focus.take().or(follow);
     dispatch::settle_focus(&index.focus, runtime, wanted);
     dispatch::settle_capture(&index, runtime);
     // Widget ban đầu của modal (hay đích trả về) nằm trong `ScrollView` phải hiện ra như focus bằng phím. Báo SAU

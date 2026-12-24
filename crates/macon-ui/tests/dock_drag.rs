@@ -741,3 +741,44 @@ fn the_app_sees_the_edge_keys_first() {
     h.press("Ctrl+Alt+Shift+ArrowLeft");
     assert_eq!(h.app().sent, []);
 }
+
+#[test]
+fn focus_follows_the_last_panel_out_of_its_group() {
+    // Chuột, tới chỗ tách và tới một nhóm đang có.
+    for (x, y, want) in [(0.5, 0.9, "RC[abe][c][d]"), (0.5, 0.5, "R[abec][d]")] {
+        let mut h = start();
+        let from = tab_point(&mut h, "c");
+        let to = at(content(&h, "a"), x, y);
+        drag(&mut h, from, to);
+        assert_eq!(layout(&h), want);
+        assert_eq!(h.focused(), Some(bar_id(&h, "c")), "{want}");
+    }
+    // Bàn phím, tới mép dock.
+    let mut h = start();
+    let c = tab_point(&mut h, "c");
+    h.click_at(c);
+    h.press("Ctrl+Alt+Shift+ArrowLeft");
+    assert_eq!(layout(&h), "R[c]R[abe][d]");
+    assert_eq!(h.focused(), Some(bar_id(&h, "c")));
+}
+
+#[test]
+fn focus_stays_when_the_group_remains_or_the_app_refuses() {
+    let mut h = start();
+    let from = tab_point(&mut h, "b");
+    let old = bar_id(&h, "a");
+    let to = at(content(&h, "c"), 0.5, 0.5);
+    drag(&mut h, from, to);
+    assert_eq!(h.focused(), Some(old));
+    let mut h = start();
+    h.app_mut().ignore = true;
+    let from = tab_point(&mut h, "c");
+    let old = bar_id(&h, "c");
+    let to = at(content(&h, "a"), 0.5, 0.5);
+    drag(&mut h, from, to);
+    assert_eq!(h.focused(), Some(old.clone()));
+    // Yêu cầu cũ không sống tới lần sau: đóng `c` thì focus không nhảy đi đâu.
+    h.app_mut().ignore = false;
+    h.post([Msg::Dock(DockAction::Close(Key::new("c")))]);
+    assert_eq!(h.focused(), None);
+}
