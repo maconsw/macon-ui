@@ -54,6 +54,8 @@ lưới của nó cố ý dùng ô cỡ cố định.
 - `nothing_is_measured_for_the_painter_while_it_does_not_run`: khung dựng lại cùng `paint_key` không đo; đổi `paint_key` đo lại
   đúng một lần.
 - `paint_without_a_host_measures_nominally`.
+- `a_new_text_generation_gives_the_painter_the_new_measurement`: bản đo và thế hệ chữ đổi giữa chừng, `paint_key` giữ nguyên:
+  painter đo lại đúng một lần và nhận số mới, bằng số của nhãn (hành vi đã có, test khoá lại).
 
 Chưa kiểm: cửa sổ thật (vị trí dấu `×` của `custom_header`) và font thật (test dùng bản đo giả; `Context` thật đi qua cùng
 `UiHost::measure_text`).

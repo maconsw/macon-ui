@@ -914,6 +914,11 @@
             "tests": 2
           },
           {
+            "file": "tests/canvas_text.rs",
+            "match": "import",
+            "tests": 5
+          },
+          {
             "file": "tests/canvas_textgen.rs",
             "match": "import",
             "tests": 2
@@ -2806,7 +2811,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 4
+            "tests": 5
           },
           {
             "file": "tests/canvas_textgen.rs",
@@ -5871,7 +5876,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 4
+            "tests": 5
           },
           {
             "file": "tests/checkbox.rs",
@@ -6238,7 +6243,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 4
+            "tests": 5
           },
           {
             "file": "tests/checkbox.rs",
@@ -7167,7 +7172,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 4
+            "tests": 5
           },
           {
             "file": "tests/canvas_textgen.rs",
@@ -8736,7 +8741,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 4
+            "tests": 5
           },
           {
             "file": "tests/checkbox.rs",
@@ -9715,7 +9720,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 4
+            "tests": 5
           },
           {
             "file": "tests/checkbox.rs",
@@ -11574,7 +11579,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "import",
-            "tests": 4
+            "tests": 5
           },
           {
             "file": "tests/canvas_textgen.rs",
@@ -12394,7 +12399,7 @@
           {
             "file": "tests/canvas_text.rs",
             "match": "name",
-            "tests": 4
+            "tests": 5
           },
           {
             "file": "tests/canvas_textgen.rs",
@@ -14461,6 +14466,11 @@
             "file": "tests/bench_text_input.rs",
             "match": "import",
             "tests": 7
+          },
+          {
+            "file": "tests/canvas_text.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/clipboard.rs",

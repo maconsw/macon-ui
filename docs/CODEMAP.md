@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 86 tệp nguồn, 19 widget, 8 seam (trait), 534 `#[test]` trong `src/`, 71 tệp test tích hợp (1423 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 86 tệp nguồn, 19 widget, 8 seam (trait), 534 `#[test]` trong `src/`, 71 tệp test tích hợp (1424 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -175,6 +175,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
+  - `canvas_text.rs` (theo import; 5 test)
   - `canvas_textgen.rs` (theo import; 2 test)
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
@@ -323,7 +324,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
-  - `canvas_text.rs` (theo import; 4 test)
+  - `canvas_text.rs` (theo import; 5 test)
   - `canvas_textgen.rs` (theo import; 2 test)
   - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 15 test)
@@ -650,7 +651,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
-  - `canvas_text.rs` (theo import; 4 test)
+  - `canvas_text.rs` (theo import; 5 test)
   - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
@@ -720,7 +721,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `paint.rs` (theo tên; 50 test)
   - `bench_rebuild.rs` (theo import; 2 test)
   - `canvas.rs` (theo import; 54 test)
-  - `canvas_text.rs` (theo import; 4 test)
+  - `canvas_text.rs` (theo import; 5 test)
   - `checkbox.rs` (theo import; 19 test)
   - `dock.rs` (theo import; 31 test)
   - `engine_contract.rs` (theo import; 50 test)
@@ -825,7 +826,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
-  - `canvas_text.rs` (theo import; 4 test)
+  - `canvas_text.rs` (theo import; 5 test)
   - `canvas_textgen.rs` (theo import; 2 test)
   - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 15 test)
@@ -986,7 +987,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
-  - `canvas_text.rs` (theo import; 4 test)
+  - `canvas_text.rs` (theo import; 5 test)
   - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
@@ -1102,7 +1103,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_tree.rs` (theo import; 6 test)
   - `canvas.rs` (theo import; 54 test)
   - `canvas_scroll.rs` (theo import; 2 test)
-  - `canvas_text.rs` (theo import; 4 test)
+  - `canvas_text.rs` (theo import; 5 test)
   - `checkbox.rs` (theo import; 19 test)
   - `dock.rs` (theo import; 31 test)
   - `engine_contract.rs` (theo import; 50 test)
@@ -1244,7 +1245,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo import; 4 test)
   - `canvas_model.rs` (theo import; 10 test)
   - `canvas_scroll.rs` (theo import; 2 test)
-  - `canvas_text.rs` (theo import; 4 test)
+  - `canvas_text.rs` (theo import; 5 test)
   - `canvas_textgen.rs` (theo import; 2 test)
   - `checkbox.rs` (theo import; 19 test)
   - `checkbox_input.rs` (theo import; 15 test)
@@ -1313,7 +1314,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `canvas_modal.rs` (theo tên; 4 test)
   - `canvas_model.rs` (theo tên; 10 test)
   - `canvas_scroll.rs` (theo tên; 2 test)
-  - `canvas_text.rs` (theo tên; 4 test)
+  - `canvas_text.rs` (theo tên; 5 test)
   - `canvas_textgen.rs` (theo tên; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
@@ -1613,6 +1614,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_stale_frame.rs` (theo tên; 3 test)
   - `bench_text_area.rs` (theo import; 2 test)
   - `bench_text_input.rs` (theo import; 7 test)
+  - `canvas_text.rs` (theo import; 5 test)
   - `clipboard.rs` (theo import; 46 test)
   - `dock.rs` (theo import; 31 test)
   - `font_weight.rs` (theo import; 7 test)

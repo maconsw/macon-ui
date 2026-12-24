@@ -1,8 +1,10 @@
 //! Đo chữ trong painter của `Canvas` (`CanvasPaint::text_size`): cùng số đo với nhãn (bản đo của host), số đo sai được làm
-//! sạch như nhãn, không đo khi painter không chạy, và bản đo danh nghĩa khi gọi `paint` trực tiếp (không có host).
+//! sạch như nhãn, không đo khi painter không chạy, đo lại khi thế hệ chữ đổi, và bản đo danh nghĩa khi gọi `paint` trực
+//! tiếp (không có host).
 
 use std::sync::{Arc, Mutex};
 
+use macon_ui::app::UiApp;
 use macon_ui::components::{Element, TextRole};
 use macon_ui::engine::display_list::DisplayList;
 use macon_ui::engine::geometry::Size;
@@ -13,9 +15,10 @@ use macon_ui::layouts::{
 };
 use macon_ui::paint::{PaintInput, paint};
 use macon_ui::runtime::{Ui, UiRuntime};
-use macon_ui::testing::Harness;
+use macon_ui::testing::{FakeHost, Harness};
 use macon_ui::themes::Theme;
 use macon_ui::widgets::canvas::{Canvas, CanvasPaint};
+use macon_ui::widgets::text_input::CaretMetrics;
 
 const LABEL: &str = "Tổng cộng";
 const PAINTED: &str = "chỉ painter đo";
@@ -172,4 +175,66 @@ fn paint_without_a_host_measures_nominally() {
     let nominal = FixedAdvanceMeasure::default().measure(LABEL, &style);
     assert!(nominal.width > 0.0);
     assert_eq!(seen.lock().unwrap()[0].0, nominal);
+}
+
+/// Bản đo đổi được cỡ giữa chừng (như font đổi).
+struct Swap(Arc<Mutex<Size>>);
+
+impl TextMeasure for Swap {
+    fn measure(&mut self, _: &str, _: &TextStyle) -> Size {
+        *self.0.lock().unwrap()
+    }
+}
+
+/// Chỉ để `FakeHost::set_caret_metrics` tăng thế hệ chữ (cây không có ô nhập nên không ai hỏi vị trí con trỏ).
+struct NoCaret;
+
+impl CaretMetrics for NoCaret {
+    fn caret_positions(&mut self, _: &str, _: &TextStyle, stops: &[usize]) -> Vec<f32> {
+        vec![0.0; stops.len()]
+    }
+}
+
+#[test]
+fn a_new_text_generation_gives_the_painter_the_new_measurement() {
+    let (before, after) = (Size::new(30.0, 10.0), Size::new(44.5, 13.0));
+    let size = Arc::new(Mutex::new(before));
+    let seen = Seen::default();
+    let mut app = UiApp::new(Doc {
+        key: 0,
+        seen: Arc::clone(&seen),
+    });
+    let mut host = FakeHost::with_measure(Swap(Arc::clone(&size)));
+    // Mỗi lượt là một `Resized` cùng cỡ rồi mọi khung nó xin: khung dựng lại, `paint_key` không đổi.
+    let mut turn = |host: &mut FakeHost| {
+        app.handle(
+            PlatformEvent::Resized {
+                size: window(),
+                scale_factor: 1.0,
+            },
+            host,
+        );
+        for _ in 0..16 {
+            if !host.take_redraw_request() {
+                break;
+            }
+            app.handle(PlatformEvent::RedrawRequested, host);
+        }
+        label(app.layout().nodes()).measured
+    };
+    let sizes = || -> Vec<Size> { seen.lock().unwrap().iter().map(|s| s.0).collect() };
+
+    turn(&mut host);
+    turn(&mut host);
+    assert_eq!(
+        sizes(),
+        [before],
+        "thế hệ chữ đứng yên: painter chạy một lần"
+    );
+
+    *size.lock().unwrap() = after;
+    host.set_caret_metrics(NoCaret);
+    let measured = turn(&mut host);
+    assert_eq!(sizes(), [before, after], "đo lại đúng một lần, số mới");
+    assert_eq!(measured, after, "cùng số đo với nhãn");
 }
