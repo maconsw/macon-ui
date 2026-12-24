@@ -34,11 +34,14 @@
 //! `disabled` nhân alpha `state_layers.disabled` của **mọi** màu phần tử đó phát ra: nền, viền, chữ và ảnh (cả
 //! panel/vùng chứa/nhãn lẫn nút); nút còn bỏ lớp hover/pressed và vòng focus.
 
+use std::cell::RefCell;
+
 use crate::components::{Element, ElementKind, SurfaceRole};
 use crate::engine::display_list::{DisplayList, RectPrimitive};
 use crate::engine::geometry::{Color, Rect};
+use crate::engine::text::TextStyle;
 use crate::id::WidgetId;
-use crate::layouts::{LayoutNode, LayoutTree, effective_padding};
+use crate::layouts::{LayoutNode, LayoutTree, TextMeasure, effective_padding};
 #[cfg(test)]
 use crate::painter::TracedCommand;
 use crate::painter::{
@@ -47,12 +50,14 @@ use crate::painter::{
 };
 use crate::runtime::UiRuntime;
 use crate::themes::Theme;
+use crate::widgets::canvas::{NOMINAL_METER, TextMeter};
 use crate::widgets::tabs::{TabFrame, TabFrames};
 use crate::widgets::text_area::{self, AreaFrames};
 use crate::widgets::text_input::{self, TextFrames};
 use crate::widgets::tooltip::{self, TooltipFrame};
 use crate::widgets::{
-    button, canvas, checkbox, dock, image, label, list, modal, panel, scroll, split, tabs,
+    button, canvas, checkbox, dock, image, label, list, modal, panel, progress, radio, scroll,
+    slider, split, switch, tabs,
 };
 
 pub use crate::painter::PaintError;
@@ -175,6 +180,8 @@ impl<'a> PaintInput<'a> {
 ///   không phát primitive nào.
 /// - Trạng thái hover/pressed lấy từ `runtime` (theo `WidgetId` của layout).
 /// - Layout rỗng trả danh sách rỗng.
+/// - Không có host nên painter của canvas đo chữ
+///   ([`CanvasPaint::text_size`](crate::widgets::canvas::CanvasPaint::text_size)) bằng bản đo danh nghĩa.
 ///
 /// Tiền điều kiện: nếu cây có [`Canvas`](crate::widgets::canvas::Canvas) thì `runtime` phải đã
 /// [`reconcile`](UiRuntime::reconcile) chính cây này (canvas giữ bộ nhớ đệm lệnh vẽ theo đời do `reconcile` cấp).
@@ -201,8 +208,41 @@ pub(crate) fn paint_frames<Msg>(
     runtime: &UiRuntime,
     input: &PaintInput<'_>,
 ) -> Result<(DisplayList, TabFrames), PaintError> {
+    paint_metered(root, layout, runtime, input, NOMINAL_METER)
+}
+
+/// Như [`paint_frames`], painter của canvas đo chữ bằng `measure` (đường vẽ thật của `UiApp`: bản đo của host).
+pub(crate) fn paint_measured<Msg>(
+    root: &Element<Msg>,
+    layout: &LayoutTree,
+    runtime: &UiRuntime,
+    input: &PaintInput<'_>,
+    measure: &mut dyn TextMeasure,
+) -> Result<(DisplayList, TabFrames), PaintError> {
+    let measure = RefCell::new(measure);
+    let meter = |text: &str, style: &TextStyle| measure.borrow_mut().measure(text, style);
+    paint_metered(
+        root,
+        layout,
+        runtime,
+        input,
+        TextMeter {
+            measure: &meter,
+            nominal: false,
+        },
+    )
+}
+
+/// Phần chung của [`paint_frames`] và [`paint_measured`].
+fn paint_metered<Msg>(
+    root: &Element<Msg>,
+    layout: &LayoutTree,
+    runtime: &UiRuntime,
+    input: &PaintInput<'_>,
+    meter: TextMeter<'_>,
+) -> Result<(DisplayList, TabFrames), PaintError> {
     let painter = Painter::new(input.theme, input.scale_factor);
-    let (painter, frames) = paint_into(root, layout, runtime, input, painter)?;
+    let (painter, frames) = paint_into(root, layout, runtime, input, meter, painter)?;
     painter.finish().map(|list| (list, frames))
 }
 
@@ -217,7 +257,7 @@ pub(crate) fn paint_traced<Msg>(
     input: &PaintInput<'_>,
 ) -> Result<(DisplayList, Vec<TracedCommand>), PaintError> {
     let (painter, trace) = Painter::traced(input.theme, input.scale_factor);
-    let (painter, _) = paint_into(root, layout, runtime, input, painter)?;
+    let (painter, _) = paint_into(root, layout, runtime, input, NOMINAL_METER, painter)?;
     painter.finish().map(|list| (list, trace.take()))
 }
 
@@ -228,6 +268,7 @@ fn paint_into<'p, Msg>(
     layout: &LayoutTree,
     runtime: &UiRuntime,
     input: &PaintInput<'_>,
+    meter: TextMeter<'_>,
     mut painter: Painter<'p>,
 ) -> Result<(Painter<'p>, TabFrames), PaintError> {
     let env = input.env();
@@ -351,7 +392,7 @@ fn paint_into<'p, Msg>(
                     )
                 }
                 ElementKind::Canvas { canvas: spec } => {
-                    canvas::paint(&mut painter, &ctx, spec, &env, runtime)?;
+                    canvas::paint(&mut painter, &ctx, spec, &env, runtime, meter)?;
                     None
                 }
                 ElementKind::TabBar(bar) => {
@@ -383,6 +424,7 @@ fn paint_into<'p, Msg>(
                 }
                 ElementKind::List
                 | ElementKind::VirtualList(_)
+                | ElementKind::RadioGroup(_)
                 | ElementKind::SplitPane(_)
                 | ElementKind::Dock(_) => panel::paint_surface(&mut painter, &ctx, 0.0),
                 ElementKind::Splitter(axis) => {
@@ -391,6 +433,22 @@ fn paint_into<'p, Msg>(
                 }
                 ElementKind::ListEntry(entry) => {
                     list::paint_entry(&mut painter, &ctx, entry, (input.row_texts, i));
+                    None
+                }
+                ElementKind::Switch(spec) => {
+                    switch::paint(&mut painter, &ctx, spec);
+                    None
+                }
+                ElementKind::ProgressBar(spec) => {
+                    progress::paint(&mut painter, &ctx, *spec);
+                    None
+                }
+                ElementKind::Radio(spec) => {
+                    radio::paint(&mut painter, &ctx, spec);
+                    None
+                }
+                ElementKind::Slider(spec) => {
+                    slider::paint(&mut painter, &ctx, spec);
                     None
                 }
                 ElementKind::Checkbox(spec) => {
@@ -414,6 +472,9 @@ fn paint_into<'p, Msg>(
                 let found = match element.kind() {
                     ElementKind::List | ElementKind::VirtualList(_) => {
                         list_ring(&painter, layout, node, runtime)
+                    }
+                    ElementKind::RadioGroup(spec) => {
+                        radio_ring(&painter, nodes, (i, element), spec.current())
                     }
                     _ => focus_ring(&painter, &ctx, element, parent_clip(nodes, node)),
                 };
@@ -503,7 +564,11 @@ fn focus_ring<Msg>(
         ElementKind::Button { .. }
         | ElementKind::TextInput(_)
         | ElementKind::TextArea(_)
-        | ElementKind::Checkbox(_) => theme.radius.small,
+        | ElementKind::Checkbox(_)
+        | ElementKind::Switch(_)
+        | ElementKind::RadioGroup(_)
+        | ElementKind::Radio(_)
+        | ElementKind::Slider(_) => theme.radius.small,
         ElementKind::Label { .. }
         | ElementKind::Canvas { .. }
         | ElementKind::Row
@@ -521,6 +586,7 @@ fn focus_ring<Msg>(
         | ElementKind::Splitter(_)
         | ElementKind::Table
         | ElementKind::TabBar(_)
+        | ElementKind::ProgressBar(_)
         | ElementKind::Image(_) => 0.0,
     };
     let radius = corner_radius(ctx.style, default_radius) + width;
@@ -530,6 +596,30 @@ fn focus_ring<Msg>(
             .bordered(width, theme.colors.focus_ring),
         clip,
     })
+}
+
+/// Vòng focus của nhóm chọn một `group` (chỉ số node và phần tử): vòng thường, quanh mục thứ `current`.
+fn radio_ring<Msg>(
+    painter: &Painter<'_>,
+    nodes: &[LayoutNode],
+    group: (usize, &Element<Msg>),
+    current: usize,
+) -> Option<FocusRing> {
+    let (at, element) = group;
+    let option = element.children().get(current)?;
+    // Các mục là lá, nên chúng nằm liền nhau ngay sau nhóm trong thứ tự duyệt trước.
+    let node = nodes
+        .get(at + 1 + current)
+        .filter(|node| node.parent == Some(at))?;
+    let ctx = NodeCtx {
+        node,
+        style: option.style_props(),
+        padding: effective_padding(option, painter.theme),
+        hovered: false,
+        pressed: false,
+        backdrop: SurfaceRole::None,
+    };
+    focus_ring(painter, &ctx, option, parent_clip(nodes, node))
 }
 
 /// Vòng focus của danh sách: viền `focus_ring_width` màu `focus_ring` **bên trong** hàng hoạt động

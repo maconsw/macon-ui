@@ -499,9 +499,20 @@ pub struct UiRuntime {
     /// Phần theo đời của các danh sách ảo đang sống (hàng nào có node, chỉ số hàng hoạt động). Mục chết cùng đời node.
     virtuals: std::collections::HashMap<WidgetId, VirtualState>,
     /// Chữ mà IME đang soạn dở lúc ô mất focus hay bị gỡ, theo thứ tự, chờ `UiApp` chốt ([`Self::take_interrupted`]).
-    interrupted: Vec<(crate::widget_state::canvas::Life, String)>,
+    interrupted: Interrupted,
     /// Số lời gọi closure của các danh sách ảo chưa được đọc vào bộ đếm của một khung.
     virtual_calls: VirtualCalls,
+}
+
+/// Các phiên soạn bị ngắt đang chờ chốt: ô (theo đời) và chữ dở. `Debug` chỉ in số mục: chữ có thể là của ô che
+/// (`TextInput::masked`).
+#[derive(Clone, Default)]
+struct Interrupted(Vec<(crate::widget_state::canvas::Life, String)>);
+
+impl fmt::Debug for Interrupted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Interrupted({})", self.0.len())
+    }
 }
 
 /// Một modal đang mở và đích trả focus khi nó đóng. Lưu trong [`UiRuntime`] để sống qua các khung; dựng khung lỗi thì
@@ -706,7 +717,7 @@ impl UiRuntime {
         }
         if self.focus.as_ref().is_some_and(|f| gone.contains(f)) {
             report.focus_cleared = self.focus.take();
-            self.interrupted.extend(composing);
+            self.interrupted.0.extend(composing);
         }
         report
     }
@@ -1093,11 +1104,23 @@ impl UiRuntime {
         self.life(id).zip(self.composing_text(id))
     }
 
+    /// Ngắt phiên soạn đang mở ở ô `id`, nếu có: gỡ preedit khỏi ô, chữ dở chờ ở [`Self::take_interrupted`].
+    pub(crate) fn interrupt_composition(&mut self, id: &WidgetId) {
+        let Some(composing) = self.composition_of(id) else {
+            return;
+        };
+        if let Some(mut edit) = self.state(id).and_then(|s| s.edit.clone()) {
+            edit.apply(crate::text_edit::EditCommand::ClearPreedit);
+            self.set_edit(id, Some(edit));
+        }
+        self.interrupted.0.push(composing);
+    }
+
     /// Lấy phiên soạn bị ngắt sớm nhất chưa xử lý: ô (theo đời) và chữ dở của nó.
     pub(crate) fn take_interrupted(
         &mut self,
     ) -> Option<(crate::widget_state::canvas::Life, String)> {
-        (!self.interrupted.is_empty()).then(|| self.interrupted.remove(0))
+        (!self.interrupted.0.is_empty()).then(|| self.interrupted.0.remove(0))
     }
 
     /// Đời hiện tại của widget `id` (id và thế hệ), nếu runtime đang theo dõi nó.
@@ -1153,17 +1176,10 @@ impl UiRuntime {
             return false;
         }
         if let Some(old) = self.focus.take() {
-            let composing = self.composition_of(&old);
             if let Some(entry) = self.node_mut(&old) {
                 entry.state.focused = false;
-                if composing.is_some()
-                    && let Some(mut edit) = entry.state.edit.clone()
-                {
-                    edit.apply(crate::text_edit::EditCommand::ClearPreedit);
-                    self.set_edit(&old, Some(edit));
-                }
             }
-            self.interrupted.extend(composing);
+            self.interrupt_composition(&old);
         }
         if let Some(new) = &id
             && let Some(entry) = self.node_mut(new)

@@ -1,4 +1,5 @@
-//! Ví dụ cho U8b: biểu mẫu có hai ô nhập văn bản (`TextInput`) và một hộp thoại có ô nhập, trên cửa sổ thật.
+//! Ví dụ cho U8b và U-FORMS: biểu mẫu có hai ô nhập văn bản (`TextInput`), các widget chọn giá trị và một hộp thoại có ô nhập,
+//! trên cửa sổ thật.
 //!
 //! Chạy: `cargo run -p macon-ui --example form`. Thông điệp in ra cửa sổ dòng lệnh.
 //!
@@ -24,6 +25,10 @@ use macon_ui::layouts::{Insets, Length};
 use macon_ui::runtime::Ui;
 use macon_ui::widgets::checkbox::Checkbox;
 use macon_ui::widgets::modal::Modal;
+use macon_ui::widgets::progress::ProgressBar;
+use macon_ui::widgets::radio::RadioGroup;
+use macon_ui::widgets::slider::Slider;
+use macon_ui::widgets::switch::Switch;
 use macon_ui::widgets::text_input::TextInput;
 
 /// Thông điệp của ví dụ.
@@ -35,6 +40,12 @@ enum Msg {
     Note(String),
     /// Bật/tắt "Gửi cả ghi chú".
     ToggleNote,
+    /// Bật/tắt "Nhận thông báo".
+    ToggleNotify,
+    /// Chọn mức ưu tiên (chỉ số trong [`PRIORITIES`]).
+    Priority(usize),
+    /// Kéo thanh "Nhắc trước" (số ngày); phát ngay trong lúc kéo.
+    Remind(f64),
     /// Enter ở ô "Tên".
     Submit,
     /// Mở hộp thoại.
@@ -47,12 +58,21 @@ enum Msg {
     Dismiss,
 }
 
+/// Số chữ tối đa của ô "Ghi chú".
+const NOTE_MAX: usize = 40;
+
+/// Các mức ưu tiên.
+const PRIORITIES: [&str; 3] = ["Thấp", "Vừa", "Cao"];
+
 /// Trạng thái của biểu mẫu: app giữ mọi chuỗi (ô nhập có điều khiển).
 #[derive(Default)]
 struct Form {
     name: String,
     note: String,
     with_note: bool,
+    notify: bool,
+    priority: Option<usize>,
+    remind: f64,
     dialog: Option<String>,
 }
 
@@ -67,6 +87,9 @@ impl Ui for Form {
             Msg::Note(s) if s.chars().any(|c| c.is_ascii_digit()) => println!("từ chối: có chữ số"),
             Msg::Note(s) => self.note = s,
             Msg::ToggleNote => self.with_note = !self.with_note,
+            Msg::Priority(i) => self.priority = Some(i),
+            Msg::Remind(days) => self.remind = days,
+            Msg::ToggleNotify => self.notify = !self.notify,
             Msg::Submit if self.with_note => println!("gửi: {:?} / {:?}", self.name, self.note),
             Msg::Submit => println!("gửi: {:?}", self.name),
             Msg::Open => self.dialog = Some(String::new()),
@@ -89,7 +112,7 @@ impl Ui for Form {
             Element::text_input(
                 TextInput::new(self.note.clone(), Msg::Note)
                     .placeholder("…")
-                    .max_len(40),
+                    .max_len(NOTE_MAX),
             )
             .with_key("note"),
             Element::checkbox(Checkbox::new(
@@ -98,6 +121,28 @@ impl Ui for Form {
                 Msg::ToggleNote,
             ))
             .with_key("with_note"),
+            Element::switch(Switch::new(
+                "Nhận thông báo",
+                self.notify,
+                Msg::ToggleNotify,
+            ))
+            .with_key("notify"),
+            Element::label("Mức ưu tiên"),
+            Element::radio_group(RadioGroup::new(PRIORITIES, self.priority, Msg::Priority))
+                .with_key("priority"),
+            Element::label(format!("Nhắc trước {} ngày", self.remind)),
+            Element::slider(
+                Slider::new(self.remind, Msg::Remind)
+                    .range(0.0, 14.0)
+                    .step(1.0),
+            )
+            .width(Length::Fill(1.0))
+            .with_key("remind"),
+            Element::label("Ghi chú đã dùng"),
+            Element::progress_bar(ProgressBar::new(
+                self.note.chars().count() as f32 / NOTE_MAX as f32,
+            ))
+            .width(Length::Fill(1.0)),
             Element::button("Mở hộp thoại", Msg::Open).with_key("open"),
         ])
         .padding(Insets::all(16.0))

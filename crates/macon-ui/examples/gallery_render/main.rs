@@ -65,7 +65,11 @@ use macon_ui::widgets::dock::{Dock, DockSpec, DockTab, DockTree, SplitAxis};
 use macon_ui::widgets::image::{Image, ImageFit, ImageSource};
 use macon_ui::widgets::list::{ListItem, ListSection, ListView};
 use macon_ui::widgets::modal::Modal;
+use macon_ui::widgets::progress::ProgressBar;
+use macon_ui::widgets::radio::RadioGroup;
+use macon_ui::widgets::slider::Slider;
 use macon_ui::widgets::split::{Pane, SplitPane};
+use macon_ui::widgets::switch::Switch;
 use macon_ui::widgets::table::{SortOrder, Table, TableColumn, TableRow};
 use macon_ui::widgets::tabs::{StatusBadge, Tab, TabBar};
 use macon_ui::widgets::text_area::TextArea;
@@ -150,6 +154,30 @@ const SCENES: &[Scene] = &[
         state: "states",
         build: |_| checkboxes(),
         stage: |s| s.focus("Mixed"),
+    },
+    Scene {
+        widget: "switch",
+        state: "states",
+        build: |_| switches(),
+        stage: |s| s.focus("On"),
+    },
+    Scene {
+        widget: "progress",
+        state: "values",
+        build: |_| progress_bars(),
+        stage: |_| Ok(()),
+    },
+    Scene {
+        widget: "radio",
+        state: "states",
+        build: |_| radio_groups(),
+        stage: |s| s.focus("size"),
+    },
+    Scene {
+        widget: "slider",
+        state: "states",
+        build: |_| sliders(),
+        stage: |s| s.focus("volume"),
     },
     Scene {
         widget: "label",
@@ -317,6 +345,62 @@ fn checkboxes() -> El {
             row("Disabled", CheckState::Checked).disabled(true),
         ])
         .gap(4.0),
+    )
+}
+
+/// Off, on, then a disabled switch.
+fn switches() -> El {
+    let row = |key: &'static str, on| Element::switch(Switch::new(key, on, ())).with_key(key);
+    frame(
+        Element::column(vec![
+            row("Off", false),
+            row("On", true),
+            row("Disabled", true).disabled(true),
+        ])
+        .gap(4.0),
+    )
+}
+
+/// Empty, just started, half, full, then a disabled bar.
+fn progress_bars() -> El {
+    let bar = |value| Element::progress_bar(ProgressBar::new(value));
+    frame(
+        Element::column(vec![
+            bar(0.0),
+            bar(0.01),
+            bar(0.5),
+            bar(1.0),
+            bar(0.5).disabled(true),
+        ])
+        .gap(8.0),
+    )
+}
+
+/// A group with a selected option, then a disabled group.
+fn radio_groups() -> El {
+    let group = |labels: [&str; 3], selected| {
+        Element::radio_group(RadioGroup::new(labels, Some(selected), |_| ()))
+    };
+    frame(
+        Element::column(vec![
+            group(["Small", "Medium", "Large"], 1).with_key("size"),
+            group(["Red", "Green", "Blue"], 0).disabled(true),
+        ])
+        .gap(12.0),
+    )
+}
+
+/// Sliders at both ends and in between, then a disabled one.
+fn sliders() -> El {
+    let slider = |value| Element::slider(Slider::new(value, |_| ()));
+    frame(
+        Element::column(vec![
+            slider(0.0),
+            slider(0.4).with_key("volume"),
+            slider(1.0),
+            slider(0.6).disabled(true),
+        ])
+        .gap(8.0),
     )
 }
 

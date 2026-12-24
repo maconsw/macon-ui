@@ -69,6 +69,7 @@
 //! | `Tab.on_select`, `Tab.on_close`: giá trị `Msg` khác | không bit nào (như `Button.on_press`) |
 //! | `TextInput.value`, `TextInput.max_len` khi chữ **hiển thị** (`display_value`: loại ký tự điều khiển, cắt theo `max_len`) đổi; `TextInput.placeholder` | `PAINT` (bề rộng ô không theo chữ: layout không đọc chúng) |
 //! | `TextInput.value`, `max_len` mà chữ hiển thị không đổi (`max_len` 2 → `None` với `value = "ab"`) | không bit nào (cả hai đường vẽ chỉ đọc chữ hiển thị) |
+//! | `TextInput.masked` | như `value`: `PAINT` khi chữ hiển thị đổi (hai mật khẩu cùng số grapheme: không bit nào) |
 //! | `TextInput.on_change` (closure khác), `on_submit`, `on_cancel` (`Some` ↔ `None` hay giá trị khác) | không bit nào (chỉ dispatch đọc) |
 //! | `WidgetState.edit`, `WidgetState.text_scroll_x` | `PAINT` (chữ, con trỏ, vùng chọn, preedit, cuộn ngang trong ô; layout không đọc) |
 //! | `TextArea.value` khi chữ **hiển thị** (`display_value`: quy tắc nhiều dòng) đổi; `placeholder`, `wrap` | `PAINT` |
@@ -102,6 +103,17 @@
 //! | `Checkbox.label` | `LAYOUT \| PAINT` |
 //! | `Checkbox.state` | `PAINT` |
 //! | `Checkbox.on_toggle`: giá trị `Msg` khác | không bit nào (chỉ dispatch đọc) |
+//! | `Switch.label` | `LAYOUT \| PAINT` |
+//! | `Switch.on` | `PAINT` |
+//! | `Switch.on_toggle`: giá trị `Msg` khác | không bit nào (chỉ dispatch đọc) |
+//! | `ProgressBar.value` (đã kẹp, không bao giờ `NaN`) | `PAINT` |
+//! | `RadioGroup.selected` | `PAINT` (vòng focus); mục cũ và mục mới cũng `PAINT` |
+//! | `RadioGroup`: thêm, bớt mục | `STRUCTURE` (danh sách con đổi) |
+//! | `RadioGroup.on_select`: closure khác | không bit nào (chỉ dispatch đọc) |
+//! | `Radio.label` | `LAYOUT \| PAINT` |
+//! | `Radio.selected` | `PAINT` |
+//! | `Slider`: giá trị (đã kẹp, không bao giờ `NaN`), `min`, `max` | `PAINT` |
+//! | `Slider.step`, `Slider.on_change`: closure khác | không bit nào (chỉ dispatch đọc) |
 //! | `Image.source`: cỡ pixel, `region`, `density` | `LAYOUT \| PAINT` |
 //! | `Image`: tay cầm texture, `fit`, `sampling`, `opacity` | `PAINT` |
 //! | Nội dung texture đổi mà tay cầm giữ nguyên | không bit nào (app tự xin khung sau `update_texture`) |
@@ -243,7 +255,11 @@ use crate::components::kinds::list::{ListEntry, ListHeader, ListItem};
 use crate::components::kinds::menu::MenuItem;
 use crate::components::kinds::modal::Placement;
 use crate::components::kinds::popup::Anchor;
+use crate::components::kinds::progress::ProgressBar;
+use crate::components::kinds::radio::{Radio, RadioSpec};
+use crate::components::kinds::slider::Slider;
 use crate::components::kinds::split::{PaneFact, SplitAxis, SplitSpec};
+use crate::components::kinds::switch::Switch;
 use crate::components::kinds::table::TableRow;
 use crate::components::kinds::tabs::{Tab, TabBar};
 use crate::components::kinds::text_area::TextArea;
@@ -446,8 +462,8 @@ struct KindFacts<'a, Msg> {
     dock: Option<(&'a [DockCell], Size)>,
     /// Trục của một vạch; đổi ⇒ `PAINT`.
     splitter: Option<SplitAxis>,
-    /// Trạng thái của ô đánh dấu; đổi ⇒ `PAINT`.
-    check: Option<CheckState>,
+    /// Trạng thái của một widget biểu mẫu; đổi ⇒ `PAINT`.
+    control: Option<ControlFact>,
     /// Ảnh: cỡ pixel, `region` và `density` (đổi ⇒ `LAYOUT | PAINT`); tay cầm texture, `fit`, `sampling`, `opacity` (đổi ⇒
     /// `PAINT`).
     image: Option<ImageFacts>,
@@ -471,7 +487,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: None,
-            check: None,
+            control: None,
             area: None,
             image: None,
             popup: None,
@@ -490,7 +506,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: None,
-            check: None,
+            control: None,
             area: None,
             image: None,
             popup: None,
@@ -509,7 +525,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: None,
-            check: None,
+            control: None,
             area: None,
             image: None,
             popup: None,
@@ -528,7 +544,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: None,
-            check: None,
+            control: None,
             area: None,
             image: None,
             popup: None,
@@ -554,7 +570,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: None,
-            check: None,
+            control: None,
             area: None,
             image: None,
             popup: None,
@@ -581,7 +597,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: None,
-            check: None,
+            control: None,
             area: None,
             image: None,
             popup: None,
@@ -606,7 +622,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: None,
-            check: None,
+            control: None,
             area: None,
             image: None,
             popup: Some((anchor, *match_width)),
@@ -639,7 +655,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: None,
                 dock: None,
                 splitter: None,
-                check: None,
+                control: None,
                 area: None,
                 image: None,
                 popup: None,
@@ -658,6 +674,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 on_cancel: _,
                 placeholder,
                 max_len: _,
+                masked: _,
             } = input;
             KindFacts {
                 text: None,
@@ -673,7 +690,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: None,
                 dock: None,
                 splitter: None,
-                check: None,
+                control: None,
                 area: None,
                 image: None,
                 popup: None,
@@ -709,7 +726,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: None,
                 dock: None,
                 splitter: None,
-                check: None,
+                control: None,
                 area: Some(AreaFacts {
                     shown,
                     placeholder,
@@ -742,7 +759,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: Some((*axis, panes)),
                 dock: None,
                 splitter: None,
-                check: None,
+                control: None,
                 area: None,
                 image: None,
                 popup: None,
@@ -762,7 +779,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
             split: None,
             dock: None,
             splitter: Some(*axis),
-            check: None,
+            control: None,
             area: None,
             image: None,
             popup: None,
@@ -788,7 +805,134 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: None,
                 dock: None,
                 splitter: None,
-                check: Some(*state),
+                control: Some(ControlFact::Check(*state)),
+                area: None,
+                image: None,
+                popup: None,
+            }
+        }
+        ElementKind::Switch(switch) => {
+            // Destructure đủ, như `Checkbox`.
+            let Switch {
+                label,
+                on,
+                on_toggle: _,
+            } = switch;
+            KindFacts {
+                text: Some(label),
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                control: Some(ControlFact::Switch(*on)),
+                area: None,
+                image: None,
+                popup: None,
+            }
+        }
+        ElementKind::ProgressBar(progress) => {
+            let ProgressBar { value } = progress;
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                control: Some(ControlFact::Progress(*value)),
+                area: None,
+                image: None,
+                popup: None,
+            }
+        }
+        ElementKind::RadioGroup(spec) => {
+            // Số mục đổi là `STRUCTURE` (danh sách con). `on_select` chỉ dispatch đọc.
+            let RadioSpec {
+                count: _,
+                selected,
+                on_select: _,
+            } = spec;
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                control: Some(ControlFact::RadioGroup(*selected)),
+                area: None,
+                image: None,
+                popup: None,
+            }
+        }
+        ElementKind::Radio(radio) => {
+            let Radio { label, selected } = radio;
+            KindFacts {
+                text: Some(label),
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                control: Some(ControlFact::Radio(*selected)),
+                area: None,
+                image: None,
+                popup: None,
+            }
+        }
+        ElementKind::Slider(slider) => {
+            // Vẽ đọc giá trị **đã kẹp** (nên không bao giờ `NaN`) và khoảng; `step` và `on_change` chỉ dispatch đọc.
+            let Slider {
+                value: _,
+                min,
+                max,
+                step: _,
+                on_change: _,
+            } = slider;
+            KindFacts {
+                text: None,
+                pressable: None,
+                placement: None,
+                scrim: None,
+                paint_key: None,
+                focusable: None,
+                tab_bar: None,
+                input_text: None,
+                list_entry: None,
+                virtual_list: None,
+                split: None,
+                dock: None,
+                splitter: None,
+                control: Some(ControlFact::Slider([slider.value(), *min, *max])),
                 area: None,
                 image: None,
                 popup: None,
@@ -815,7 +959,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: None,
                 dock: Some((cells, *min_group)),
                 splitter: None,
-                check: None,
+                control: None,
                 area: None,
                 image: None,
                 popup: None,
@@ -847,7 +991,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: None,
                 dock: None,
                 splitter: None,
-                check: None,
+                control: None,
                 area: None,
                 image: None,
                 popup: None,
@@ -882,7 +1026,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 split: None,
                 dock: None,
                 splitter: None,
-                check: None,
+                control: None,
                 area: None,
                 popup: None,
                 image: Some(ImageFacts {
@@ -908,6 +1052,19 @@ struct ImageFacts {
     fit: ImageFit,
     sampling: ImageSampling,
     opacity: f32,
+}
+
+/// Trạng thái hiện của một widget biểu mẫu ([`KindFacts::control`]): chỉ lượt vẽ đọc.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ControlFact {
+    Check(CheckState),
+    Switch(bool),
+    Progress(f32),
+    /// Mục đang chọn của nhóm: vòng focus vẽ quanh nó.
+    RadioGroup(Option<usize>),
+    Radio(bool),
+    /// Giá trị đã kẹp, `min`, `max`.
+    Slider([f64; 3]),
 }
 
 /// Dữ kiện phân loại của một `TextArea` ([`KindFacts::area`]).
@@ -954,7 +1111,7 @@ fn classify_kind<Msg>(old: &ElementKind<Msg>, new: &ElementKind<Msg>) -> Invalid
     if old.dock != new.dock {
         bits |= Invalidation::LAYOUT;
     }
-    if old.splitter != new.splitter || old.check != new.check {
+    if old.splitter != new.splitter || old.control != new.control {
         bits |= Invalidation::PAINT;
     }
     if let (Some(old), Some(new)) = (&old.area, &new.area) {
@@ -1470,6 +1627,7 @@ mod tests {
     use crate::text_edit::TextEditState;
     use crate::themes::ColorRole;
     use crate::widgets::popup::Popup;
+    use crate::widgets::radio::RadioGroup;
     use crate::widgets::tabs::StatusBadge;
     use std::collections::BTreeSet;
     use std::time::{Duration, Instant};
@@ -1723,6 +1881,11 @@ mod tests {
             image(|i| i),
             Element::new(ElementKind::Table),
             checkbox("a", CheckState::Unchecked, Msg::A),
+            switch("a", false, Msg::A),
+            progress(0.5),
+            radio_group(&["a", "b"], Some(0)),
+            radio("a", false),
+            slider(0.5, |s| s),
             dock(0.5, 120.0),
             popup("a", |p| p),
         ]
@@ -1865,6 +2028,7 @@ mod tests {
                     on_cancel: _,
                     placeholder: _,
                     max_len: _,
+                    masked: _,
                 } = input;
                 &[
                     "kind.text_input.value",
@@ -1873,6 +2037,7 @@ mod tests {
                     "kind.text_input.on_cancel",
                     "kind.text_input.placeholder",
                     "kind.text_input.max_len",
+                    "kind.text_input.masked",
                 ]
             }
             ElementKind::ListEntry(entry) => match entry {
@@ -2005,6 +2170,57 @@ mod tests {
                     "kind.split_pane.panes",
                     "kind.split_pane.on_resize",
                     "kind.split_pane.live",
+                ]
+            }
+            ElementKind::Switch(switch) => {
+                let Switch {
+                    label: _,
+                    on: _,
+                    on_toggle: _,
+                } = switch;
+                &[
+                    "kind.switch.label",
+                    "kind.switch.on",
+                    "kind.switch.on_toggle",
+                ]
+            }
+            ElementKind::ProgressBar(progress) => {
+                let ProgressBar { value: _ } = progress;
+                &["kind.progress_bar.value"]
+            }
+            ElementKind::RadioGroup(spec) => {
+                let RadioSpec {
+                    count: _,
+                    selected: _,
+                    on_select: _,
+                } = spec;
+                &[
+                    "kind.radio_group.count",
+                    "kind.radio_group.selected",
+                    "kind.radio_group.on_select",
+                ]
+            }
+            ElementKind::Radio(radio) => {
+                let Radio {
+                    label: _,
+                    selected: _,
+                } = radio;
+                &["kind.radio.label", "kind.radio.selected"]
+            }
+            ElementKind::Slider(slider) => {
+                let Slider {
+                    value: _,
+                    min: _,
+                    max: _,
+                    step: _,
+                    on_change: _,
+                } = slider;
+                &[
+                    "kind.slider.value",
+                    "kind.slider.min",
+                    "kind.slider.max",
+                    "kind.slider.step",
+                    "kind.slider.on_change",
                 ]
             }
             ElementKind::Splitter(_) => &["kind.splitter.axis"],
@@ -2520,6 +2736,19 @@ mod tests {
                 Element::text_input(TextInput::new("abcd", |_| Msg::A).max_len(2)),
                 Element::text_input(TextInput::new("abcd", |_| Msg::A)),
                 PAINT,
+            ),
+            row(
+                "kind.text_input.masked",
+                text_input(|t| t),
+                text_input(|t| t.masked(true)),
+                PAINT,
+            ),
+            // Hai mật khẩu khác nhau cùng số grapheme vẽ như nhau: không bit nào.
+            row(
+                "kind.text_input.masked",
+                Element::text_input(TextInput::new("ab", |_| Msg::A).masked(true)),
+                Element::text_input(TextInput::new("é👩", |_| Msg::A).masked(true)),
+                NONE,
             ),
             // Giá trị khác mà chữ hiển thị như nhau (ký tự điều khiển bị loại): không bit nào.
             row(
@@ -3378,6 +3607,135 @@ mod tests {
         rows
     }
 
+    fn switch(label: &str, on: bool, on_toggle: Msg) -> El {
+        Element::switch(Switch::new(label, on, on_toggle))
+    }
+
+    fn switch_rows() -> Vec<Row> {
+        let base = || switch("a", false, Msg::A);
+        vec![
+            row(
+                "kind.switch.label",
+                base(),
+                switch("b", false, Msg::A),
+                LAYOUT | PAINT,
+            ),
+            row("kind.switch.on", base(), switch("a", true, Msg::A), PAINT),
+            row("kind.switch.on", base(), base(), NONE),
+            row(
+                "kind.switch.on_toggle",
+                base(),
+                switch("a", false, Msg::B),
+                NONE,
+            ),
+        ]
+    }
+
+    fn progress(value: f32) -> El {
+        Element::progress_bar(ProgressBar::new(value))
+    }
+
+    fn progress_rows() -> Vec<Row> {
+        let field = "kind.progress_bar.value";
+        vec![
+            row(field, progress(0.5), progress(0.25), PAINT),
+            row(field, progress(0.5), progress(0.5), NONE),
+            // `NaN` đã thành 0 lúc dựng, nên không làm mỗi khung đều "khác".
+            row(field, progress(f32::NAN), progress(f32::NAN), NONE),
+            row(field, progress(f32::NAN), progress(0.0), NONE),
+            row(field, progress(1.0), progress(7.0), NONE),
+        ]
+    }
+
+    fn radio_group(labels: &[&str], selected: Option<usize>) -> El {
+        Element::radio_group(RadioGroup::new(labels.iter().copied(), selected, |_| {
+            Msg::A
+        }))
+    }
+
+    fn radio(label: &str, selected: bool) -> El {
+        Element::new(ElementKind::Radio(Radio {
+            label: label.into(),
+            selected,
+        }))
+    }
+
+    fn radio_rows() -> Vec<Row> {
+        let base = || radio_group(&["a", "b"], Some(0));
+        vec![
+            row(
+                "kind.radio_group.count",
+                base(),
+                radio_group(&["a", "b", "c"], Some(0)),
+                STRUCTURE,
+            ),
+            row(
+                "kind.radio_group.selected",
+                base(),
+                radio_group(&["a", "b"], Some(1)),
+                PAINT,
+            ),
+            row(
+                "kind.radio_group.selected",
+                base(),
+                radio_group(&["a", "b"], None),
+                PAINT,
+            ),
+            // Closure mới ở mỗi lần `view`: không bit nào.
+            row("kind.radio_group.on_select", base(), base(), NONE),
+            row(
+                "kind.radio.label",
+                radio("a", false),
+                radio("b", false),
+                LAYOUT | PAINT,
+            ),
+            row(
+                "kind.radio.selected",
+                radio("a", false),
+                radio("a", true),
+                PAINT,
+            ),
+        ]
+    }
+
+    fn slider(value: f64, with: impl Fn(Slider<Msg>) -> Slider<Msg>) -> El {
+        Element::slider(with(Slider::new(value, |_| Msg::A)))
+    }
+
+    fn slider_rows() -> Vec<Row> {
+        let base = || slider(0.5, |s| s);
+        vec![
+            row("kind.slider.value", base(), slider(0.6, |s| s), PAINT),
+            // Cùng một giá trị sau khi kẹp: không bit nào.
+            row(
+                "kind.slider.value",
+                slider(2.0, |s| s),
+                slider(3.0, |s| s),
+                NONE,
+            ),
+            row(
+                "kind.slider.min",
+                base(),
+                slider(0.5, |s| s.range(-1.0, 1.0)),
+                PAINT,
+            ),
+            row(
+                "kind.slider.max",
+                base(),
+                slider(0.5, |s| s.range(0.0, 2.0)),
+                PAINT,
+            ),
+            row(
+                "kind.slider.step",
+                base(),
+                slider(0.5, |s| s.step(0.1)),
+                NONE,
+            ),
+            // Closure mới ở mỗi lần `view`: không bit nào.
+            row("kind.slider.on_change", base(), base(), NONE),
+        ]
+    }
+
     // Tay cầm texture không dựng được ngoài engine: đổi tay cầm ở `offscreen_changing_the_texture_handle_is_paint`.
     fn image_rows() -> Vec<Row> {
         let sized = |w, h| image_of(ImageSource::placeholder(w, h), |i| i);
@@ -3455,6 +3813,10 @@ mod tests {
         rows.extend(virtual_list_rows());
         rows.extend(split_rows());
         rows.extend(checkbox_rows());
+        rows.extend(switch_rows());
+        rows.extend(progress_rows());
+        rows.extend(radio_rows());
+        rows.extend(slider_rows());
         rows.extend(image_rows());
         rows.extend(dock_rows());
         rows.extend(popup_rows());
@@ -3576,7 +3938,7 @@ mod tests {
     #[test]
     fn changing_the_kind_of_any_variant_is_structure_only() {
         let all = samples();
-        assert_eq!(all.len(), 23, "mỗi biến thể ElementKind một mẫu");
+        assert_eq!(all.len(), 28, "mỗi biến thể ElementKind một mẫu");
         for (i, a) in all.iter().enumerate() {
             for (j, b) in all.iter().enumerate() {
                 let expect = if i == j { NONE } else { STRUCTURE };

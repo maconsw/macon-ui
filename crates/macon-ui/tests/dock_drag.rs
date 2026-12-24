@@ -1,5 +1,6 @@
 //! Test kéo thả tab của `Element::dock` (ui#96) và đường bàn phím tương ứng, qua API công khai.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use macon_ui::components::Element;
@@ -9,7 +10,8 @@ use macon_ui::engine::input::{ButtonState, Key as InputKey, NamedKey, PointerBut
 use macon_ui::engine::platform::PlatformEvent;
 use macon_ui::id::{Key, WidgetId};
 use macon_ui::runtime::{EventFlow, KeyPress, Ui};
-use macon_ui::testing::Harness;
+use macon_ui::styles::audit_text_contrast;
+use macon_ui::testing::{Harness, assert_golden, dump_display_list};
 use macon_ui::widgets::dock::{
     Dock, DockAction, DockSide, DockSpec, DockTab, DockTarget, DockTree, GroupId, SplitAxis,
     dock_panel_key, dock_tabs_key,
@@ -810,4 +812,37 @@ fn focus_stays_when_the_group_remains_or_the_app_refuses() {
     h.app_mut().ignore = false;
     h.post([Msg::Dock(DockAction::Close(Key::new("c")))]);
     assert_eq!(h.focused(), None);
+}
+
+/// Golden của cả khung khi đang giữ tab `b` trên `to` (chưa nhả).
+fn golden_preview(name: &str, to: impl Fn(&Harness<App>) -> Point) {
+    let mut h = start();
+    let from = tab_point(&mut h, "b");
+    let to = to(&h);
+    press(&mut h, from);
+    h.hover(Point::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0));
+    h.hover(to);
+    let clear = h.app().theme().colors.background;
+    let list = h.render();
+    let issues = audit_text_contrast(list, clear);
+    assert!(issues.is_empty(), "{name}: {issues:#?}");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden/dock")
+        .join(format!("{name}.txt"));
+    assert_golden(path, &dump_display_list(list));
+}
+
+#[test]
+fn golden_preview_over_the_middle_of_a_group() {
+    golden_preview("preview_middle_light", |h| at(content(h, "d"), 0.5, 0.5));
+}
+
+#[test]
+fn golden_preview_on_a_side_of_a_group() {
+    golden_preview("preview_side_light", |h| at(content(h, "c"), 0.85, 0.5));
+}
+
+#[test]
+fn golden_preview_at_the_outer_edge() {
+    golden_preview("preview_edge_light", |_| Point::new(3.0, 300.0));
 }

@@ -18,6 +18,7 @@ use macon_ui::testing::Harness;
 use macon_ui::themes::Theme;
 use macon_ui::widgets::checkbox::Checkbox;
 use macon_ui::widgets::list::{ListItem, ListView};
+use macon_ui::widgets::switch::Switch;
 use macon_ui::widgets::table::{Table, TableColumn, TableRow};
 use macon_ui::widgets::tabs::{Tab, TabBar};
 use macon_ui::widgets::text_area::TextArea;
@@ -132,7 +133,7 @@ fn body() -> TextStyle {
 #[test]
 fn every_kind_that_reads_the_text_role_measures_and_paints_the_chosen_face() {
     type Case = (&'static str, bool, fn(&dyn Fn(El) -> El) -> El);
-    let cases: [Case; 7] = [
+    let cases: [Case; 8] = [
         ("label", true, |face| {
             El::column(vec![face(El::label("chữ"))])
         }),
@@ -142,6 +143,10 @@ fn every_kind_that_reads_the_text_role_measures_and_paints_the_chosen_face() {
         ("checkbox", true, |face| {
             let c = Checkbox::new("chữ", false, Msg::Ignored);
             El::column(vec![face(El::checkbox(c))])
+        }),
+        ("switch", true, |face| {
+            let s = Switch::new("chữ", false, Msg::Ignored);
+            El::column(vec![face(El::switch(s))])
         }),
         ("text_input", false, |face| {
             let t = TextInput::new("chữ", |_| Msg::Ignored);

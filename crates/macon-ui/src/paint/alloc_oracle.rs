@@ -26,7 +26,11 @@ use crate::widgets::canvas::Canvas;
 use crate::widgets::checkbox::{CheckState, Checkbox};
 use crate::widgets::list::{ListItem, ListView};
 use crate::widgets::modal::Modal;
+use crate::widgets::progress::ProgressBar;
+use crate::widgets::radio::RadioGroup;
+use crate::widgets::slider::Slider;
 use crate::widgets::split::{Pane, SplitPane};
+use crate::widgets::switch::Switch;
 use crate::widgets::tabs::{Tab, TabBar};
 use crate::widgets::text_area::TextArea;
 use crate::widgets::text_input::TextInput;
@@ -36,7 +40,8 @@ use crate::widgets::virtual_list::{RowHeight, VirtualList, VirtualRow};
 // O1: bản chép của `main` (48725cb `paint.rs:213-392`, `painter.rs:240-250`, `:323-344`)
 // ---------------------------------------------------------------------------------------------
 
-/// Bản chép `paint_into` của `main`; khác duy nhất: nhận `&mut Painter` để vết còn đọc được khi duyệt lỗi.
+/// Bản chép `paint_into` của `main`; khác hai chỗ: nhận `&mut Painter` để vết còn đọc được khi duyệt lỗi, và đưa bản đo
+/// danh nghĩa cho canvas.
 fn legacy_paint_into<Msg>(
     root: &Element<Msg>,
     layout: &LayoutTree,
@@ -127,7 +132,7 @@ fn legacy_paint_into<Msg>(
                     modal::paint(painter, &ctx, false, input.theme.radius.medium, content)
                 }
                 ElementKind::Canvas { canvas: spec } => {
-                    canvas::paint(painter, &ctx, spec, &env, runtime)?;
+                    canvas::paint(painter, &ctx, spec, &env, runtime, NOMINAL_METER)?;
                     None
                 }
                 ElementKind::TabBar(bar) => {
@@ -157,10 +162,27 @@ fn legacy_paint_into<Msg>(
                 }
                 ElementKind::List
                 | ElementKind::VirtualList(_)
+                | ElementKind::RadioGroup(_)
                 | ElementKind::SplitPane(_)
                 | ElementKind::Dock(_) => panel::paint_surface(painter, &ctx, 0.0),
                 ElementKind::Splitter(axis) => {
                     split::paint_splitter(painter, &ctx, *axis);
+                    None
+                }
+                ElementKind::Switch(spec) => {
+                    switch::paint(painter, &ctx, spec);
+                    None
+                }
+                ElementKind::ProgressBar(spec) => {
+                    progress::paint(painter, &ctx, *spec);
+                    None
+                }
+                ElementKind::Radio(spec) => {
+                    radio::paint(painter, &ctx, spec);
+                    None
+                }
+                ElementKind::Slider(spec) => {
+                    slider::paint(painter, &ctx, spec);
                     None
                 }
                 ElementKind::Checkbox(spec) => {
@@ -186,6 +208,9 @@ fn legacy_paint_into<Msg>(
                 let found = match element.kind() {
                     ElementKind::List | ElementKind::VirtualList(_) => {
                         list_ring(painter, layout, node, runtime)
+                    }
+                    ElementKind::RadioGroup(spec) => {
+                        radio_ring(painter, nodes, (i, element), spec.current())
                     }
                     _ => focus_ring(painter, &ctx, element, parent_clip(nodes, node)),
                 };
@@ -314,7 +339,14 @@ impl Rig {
     /// Đường mới với painter có vết.
     fn traced(&self, tree: &LayoutTree, input: &PaintInput<'_>) -> (Side, Walk) {
         let (painter, trace) = Painter::traced(input.theme, input.scale_factor);
-        let walked = paint_into(&self.root, tree, &self.runtime, input, painter);
+        let walked = paint_into(
+            &self.root,
+            tree,
+            &self.runtime,
+            input,
+            NOMINAL_METER,
+            painter,
+        );
         let finished = walked.is_ok();
         let result = walked.and_then(|(p, frames)| p.finish().map(|list| (list, frames)));
         let trace = trace.take();
@@ -514,7 +546,7 @@ impl Gen {
                 .map(|i| ListItem::new(format!("{p}{i}"), text, M::Tap))
                 .collect()
         };
-        match self.rng.below(11) {
+        match self.rng.below(15) {
             0 | 1 => Element::label(text),
             2 => Element::button(text, M::Tap).tone(TONES[self.rng.below(TONES.len())]),
             3 => Element::text_input(TextInput::new(text, |_| M::Tap)),
@@ -546,6 +578,16 @@ impl Gen {
                     CheckState::Mixed,
                 ][self.rng.below(3)];
                 Element::checkbox(Checkbox::new(text, state, M::Tap))
+            }
+            10 => Element::switch(Switch::new(text, self.rng.chance(50), M::Tap)),
+            11 => Element::progress_bar(ProgressBar::new(self.rng.below(5) as f32 / 4.0)),
+            12 => {
+                let selected = [None, Some(0), Some(2)][self.rng.below(3)];
+                Element::radio_group(RadioGroup::new([text; 3], selected, |_| M::Tap))
+            }
+            13 => {
+                let value = self.rng.below(5) as f64 / 4.0;
+                Element::slider(Slider::new(value, |_| M::Tap))
             }
             _ => Element::tab_bar(
                 TabBar::new(
@@ -899,7 +941,7 @@ fn a_traversal_error_beats_a_deferred_group_error() {
     let unknown = WidgetId::root().positional_child(99);
     let both = with_failing_label(&tree, |canvas| canvas.id = unknown.clone());
     let (painter, trace) = Painter::traced(&theme, 1.0);
-    assert!(paint_into(&root, &both, &runtime, &input, painter).is_err());
+    assert!(paint_into(&root, &both, &runtime, &input, NOMINAL_METER, painter).is_err());
     assert_eq!(
         closed_failing(&trace.borrow()),
         1,
