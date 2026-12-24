@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 63 tệp test tích hợp (1307 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 64 tệp test tích hợp (1310 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -193,7 +193,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
-  - `scroll_row.rs` (theo import; 16 test)
+  - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split_input.rs` (theo import; 37 test)
@@ -342,7 +342,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
-  - `scroll_row.rs` (theo import; 16 test)
+  - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
@@ -505,7 +505,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `rebuild_layout.rs` (theo import; 5 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
-  - `scroll_row.rs` (theo import; 16 test)
+  - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
@@ -600,7 +600,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/layouts.rs`):
   - struct: `FixedAdvanceMeasure` L49, `LayoutInput` L370, `LayoutNode` L244, `LayoutTree` L329, `ScrollInfo` L146
   - enum: `LayoutError` L393
-  - fn: `layout` L1067, `snap_to_pixel` L430
+  - fn: `layout` L1075, `snap_to_pixel` L430
   - `pub use`: `Align` L26, `Insets` L26, `Justify` L26, `LayoutProps` L26, `Length` L26, `MAX_DIMENSION` L26, `TextMeasure` L25
 - Phương thức (`impl Type`):
   - `FixedAdvanceMeasure` (`src/layouts.rs:53`): `new` L55
@@ -635,6 +635,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `engine_contract.rs` (theo import; 50 test)
+  - `examples_narrow.rs` (theo import; 2 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `icons.rs` (theo import; 30 test)
   - `image.rs` (theo import; 16 test)
@@ -652,7 +653,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `rebuild_layout.rs` (theo import; 5 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
-  - `scroll_row.rs` (theo import; 16 test)
+  - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
@@ -821,7 +822,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
-  - `scroll_row.rs` (theo import; 16 test)
+  - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
@@ -952,6 +953,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 13 test)
+  - `examples_narrow.rs` (theo import; 2 test)
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `icons.rs` (theo import; 30 test)
@@ -971,7 +973,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `retained.rs` (theo import; 1 test)
   - `scroll.rs` (theo import; 81 test)
   - `scroll_intent_model.rs` (theo import; 1 test)
-  - `scroll_row.rs` (theo import; 16 test)
+  - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
@@ -1134,8 +1136,8 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `Element` (`src/widgets/list.rs:201`): `list` L206
   - `Modal` (`src/widgets/modal.rs:98`): `new` L100, `on_dismiss` L113, `placement` L120, `width` L128, `scrim` L135, `initial_focus` L148
   - `Element` (`src/widgets/modal.rs:154`): `modal` L157
-  - `Element` (`src/widgets/split.rs:172`): `split_pane` L176
-  - `Element` (`src/widgets/table.rs:136`): `table` L139
+  - `Element` (`src/widgets/split.rs:178`): `split_pane` L182
+  - `Element` (`src/widgets/table.rs:137`): `table` L140
   - `TabBar` (`src/widgets/tabs.rs:93`): `close_visible` L100, `strip` L108
   - `Element` (`src/widgets/tabs.rs:121`): `tab_bar` L124
   - `TabBar` (`src/widgets/tabs.rs:182`): `hit_test` L187, `click` L205, `key` L229, `wheel` L255
@@ -1187,7 +1189,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `modal_lifecycle.rs` (theo import; 16 test)
   - `modal_scroll.rs` (theo import; 9 test)
   - `paint.rs` (theo import; 50 test)
-  - `scroll_row.rs` (theo import; 16 test)
+  - `scroll_row.rs` (theo import; 17 test)
   - `scroll_tabs.rs` (theo import; 4 test)
   - `split.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
@@ -1314,7 +1316,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_virtual_list.rs` (theo import; 2 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `paint.rs` (theo import; 50 test)
-  - `scroll_row.rs` (theo import; 16 test)
+  - `scroll_row.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `text_input.rs` (theo import; 54 test)
   - `virtual_list.rs` (theo import; 55 test)
@@ -1368,7 +1370,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test tích hợp (`tests/`):
   - `scroll.rs` (theo tên; 81 test)
   - `scroll_intent_model.rs` (theo tên; 1 test)
-  - `scroll_row.rs` (theo tên; 16 test)
+  - `scroll_row.rs` (theo tên; 17 test)
   - `scroll_tabs.rs` (theo tên; 4 test)
 
 ## widgets::split
@@ -1377,9 +1379,9 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `SplitPane` (experimental, U-SPLIT): nhiều cột hay hàng, giữa hai ô kề nhau có một vạch kéo để đổi cỡ.
 - Tệp: `src/widgets/split.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/split.rs`):
-  - `pub use`: `Pane` L107, `SplitAxis` L107, `SplitPane` L107, `SplitSpec` L107, `splitter_key` L107
+  - `pub use`: `Pane` L113, `SplitAxis` L113, `SplitPane` L113, `SplitSpec` L113, `splitter_key` L113
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/split.rs:172`): `split_pane` L176
+  - `Element` (`src/widgets/split.rs:178`): `split_pane` L182
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `split.rs` (theo tên; 17 test)
@@ -1393,15 +1395,16 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Trách nhiệm: `Table` (experimental, U-TABLE): bảng nhiều cột, kéo vạch ở tiêu đề để đổi cỡ cột, hàng ảo hoá.
 - Tệp: `src/widgets/table.rs`
 - API (mục `pub` cấp tệp gốc `src/widgets/table.rs`):
-  - fn: `table_rows_id` L112
-  - `pub use`: `SortOrder` L96, `Table` L96, `TableCell` L96, `TableColumn` L96, `TableRow` L96
+  - fn: `table_rows_id` L113
+  - `pub use`: `SortOrder` L97, `Table` L97, `TableCell` L97, `TableColumn` L97, `TableRow` L97
 - Phương thức (`impl Type`):
-  - `Element` (`src/widgets/table.rs:136`): `table` L139
+  - `Element` (`src/widgets/table.rs:137`): `table` L140
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
   - `table.rs` (theo tên; 4 test)
   - `table_columns.rs` (theo tên; 25 test)
   - `table_widgets.rs` (theo tên; 13 test)
+  - `scroll_row.rs` (theo import; 17 test)
 
 ## widgets::tabs
 
@@ -1448,7 +1451,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `bench_text_area.rs` (theo import; 2 test)
   - `clipboard.rs` (theo import; 46 test)
   - `ime_focus.rs` (theo import; 12 test)
-  - `scroll_row.rs` (theo import; 16 test)
+  - `scroll_row.rs` (theo import; 17 test)
 
 ## widgets::text_input
 
@@ -1479,7 +1482,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dock.rs` (theo import; 31 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `list_text_clip.rs` (theo import; 16 test)
-  - `scroll_row.rs` (theo import; 16 test)
+  - `scroll_row.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `text_area.rs` (theo import; 59 test)
 
@@ -1503,7 +1506,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `virtual_list_model.rs` (theo tên; 2 test)
   - `bench_virtual_list.rs` (theo import; 2 test)
   - `paint.rs` (theo import; 50 test)
-  - `scroll_row.rs` (theo import; 16 test)
+  - `scroll_row.rs` (theo import; 17 test)
   - `split_input.rs` (theo import; 37 test)
   - `table.rs` (theo import; 4 test)
   - `table_columns.rs` (theo import; 25 test)

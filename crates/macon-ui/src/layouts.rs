@@ -926,6 +926,14 @@ fn translate(r: Rect, by: Point) -> Rect {
     Rect::new(Point::new(r.origin.x + by.x, r.origin.y + by.y), r.size)
 }
 
+/// Hai rect có chung một phần diện tích (chạm cạnh không tính).
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.origin.x < b.origin.x + b.size.width
+        && b.origin.x < a.origin.x + a.size.width
+        && a.origin.y < b.origin.y + b.size.height
+        && b.origin.y < a.origin.y + a.size.height
+}
+
 /// Hình thanh cuộn của `ScrollView` có `rect` (đã dời theo tổ tiên cuộn), độ lệch `offset` trong `[0, max]`, vùng
 /// nhìn (`content`) cao `view`. Con trượt dài `track * view / (view + max)`, không ngắn hơn `controls.min_target`, và chỉ
 /// có khi còn ít nhất một pixel vật lý hành trình (định nghĩa duy nhất ở [`ThumbMetrics`]).
@@ -1781,7 +1789,21 @@ pub(crate) fn layout_resolved<Msg>(
                     SplitAxis::Row | SplitAxis::Column => {}
                 }
             }
-            Some(scroll_info(axis, frame, offset, max, view, theme, scale))
+            let mut info = scroll_info(axis, frame, offset, max, view, theme, scale);
+            // Vùng cuộn ngang thấp tới mức thanh đè lên tiêu đề của bảng con: bỏ con trượt như khi dải quá ngắn
+            // (con lăn và phím vẫn cuộn).
+            let covers_header = axis == SplitAxis::Row
+                && children[i].iter().any(|&table| {
+                    matches!(flat[table].0.kind(), ElementKind::Table)
+                        && children[table].first().is_some_and(|&header| {
+                            let header = snap_rect(translate(rects[header], shift), scale);
+                            overlaps(info.track, header)
+                        })
+                });
+            if covers_header {
+                (info.thumb, info.travel) = (None, 0.0);
+            }
+            Some(info)
         } else {
             None
         };

@@ -998,7 +998,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 16
+            "tests": 17
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -2815,7 +2815,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 16
+            "tests": 17
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -4591,7 +4591,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 16
+            "tests": 17
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -5334,7 +5334,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 1067,
+          "line": 1075,
           "name": "layout",
           "path": "src/layouts.rs",
           "vis": "pub"
@@ -5702,6 +5702,11 @@
             "tests": 50
           },
           {
+            "file": "tests/examples_narrow.rs",
+            "match": "import",
+            "tests": 2
+          },
+          {
             "file": "tests/hit_audit_model.rs",
             "match": "import",
             "tests": 2
@@ -5789,7 +5794,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 16
+            "tests": 17
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -7044,7 +7049,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 16
+            "tests": 17
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -8461,6 +8466,11 @@
             "tests": 13
           },
           {
+            "file": "tests/examples_narrow.rs",
+            "match": "import",
+            "tests": 2
+          },
+          {
             "file": "tests/headless_scripted.rs",
             "match": "import",
             "tests": 13
@@ -8558,7 +8568,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 16
+            "tests": 17
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -10284,11 +10294,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 172,
+          "line": 178,
           "methods": [
             {
               "class": "production",
-              "line": 176,
+              "line": 182,
               "name": "split_pane",
               "vis": "pub"
             }
@@ -10300,11 +10310,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 136,
+          "line": 137,
           "methods": [
             {
               "class": "production",
-              "line": 139,
+              "line": 140,
               "name": "table",
               "vis": "pub"
             }
@@ -10970,7 +10980,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 16
+            "tests": 17
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -12318,7 +12328,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 16
+            "tests": 17
           },
           {
             "file": "tests/split_input.rs",
@@ -12573,7 +12583,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "name",
-            "tests": 16
+            "tests": 17
           },
           {
             "file": "tests/scroll_tabs.rs",
@@ -12590,7 +12600,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 107,
+          "line": 113,
           "name": "Pane",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -12598,7 +12608,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 107,
+          "line": 113,
           "name": "SplitAxis",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -12606,7 +12616,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 107,
+          "line": 113,
           "name": "SplitPane",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -12614,7 +12624,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 107,
+          "line": 113,
           "name": "SplitSpec",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -12622,7 +12632,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 107,
+          "line": 113,
           "name": "splitter_key",
           "path": "src/widgets/split.rs",
           "vis": "pub"
@@ -12642,11 +12652,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 172,
+          "line": 178,
           "methods": [
             {
               "class": "production",
-              "line": 176,
+              "line": 182,
               "name": "split_pane",
               "vis": "pub"
             }
@@ -12690,7 +12700,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 112,
+          "line": 113,
           "name": "table_rows_id",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -12698,7 +12708,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 96,
+          "line": 97,
           "name": "SortOrder",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -12706,7 +12716,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 96,
+          "line": 97,
           "name": "Table",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -12714,7 +12724,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 96,
+          "line": 97,
           "name": "TableCell",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -12722,7 +12732,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 96,
+          "line": 97,
           "name": "TableColumn",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -12730,7 +12740,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 96,
+          "line": 97,
           "name": "TableRow",
           "path": "src/widgets/table.rs",
           "vis": "pub"
@@ -12750,11 +12760,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 136,
+          "line": 137,
           "methods": [
             {
               "class": "production",
-              "line": 139,
+              "line": 140,
               "name": "table",
               "vis": "pub"
             }
@@ -12782,6 +12792,11 @@
             "file": "tests/table_widgets.rs",
             "match": "name",
             "tests": 13
+          },
+          {
+            "file": "tests/scroll_row.rs",
+            "match": "import",
+            "tests": 17
           }
         ],
         "unit": 0
@@ -13223,7 +13238,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 16
+            "tests": 17
           }
         ],
         "unit": 11
@@ -13413,7 +13428,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 16
+            "tests": 17
           },
           {
             "file": "tests/split_input.rs",
@@ -13585,7 +13600,7 @@
           {
             "file": "tests/scroll_row.rs",
             "match": "import",
-            "tests": 16
+            "tests": 17
           },
           {
             "file": "tests/split_input.rs",
