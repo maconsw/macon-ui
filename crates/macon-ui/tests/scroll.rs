@@ -727,6 +727,25 @@ fn dragging_the_thumb_scrolls_proportionally_with_capture() {
     assert_eq!(h.app().forwarded, 0);
 }
 
+/// ui#136: `PointerLeft` không dừng lần kéo khi chuột còn báo vị trí; nhả ngay sau `PointerLeft` thì chỉ kết thúc nó.
+#[test]
+fn a_scrollbar_drag_survives_leaving_the_window_and_a_cancelled_touch_ends_it() {
+    let mut h = harness(App::new(50));
+    let grab = pt(197.0, 12.0);
+    h.hover(grab);
+    mouse(&mut h, ButtonState::Pressed, grab);
+    h.send(PlatformEvent::PointerLeft);
+    h.hover(pt(-50.0, 50.0));
+    approx(offset(&h), 950.0, 0.01, "vẫn kéo ở ngoài cửa sổ");
+    h.send(PlatformEvent::PointerLeft);
+    mouse(&mut h, ButtonState::Released, pt(197.0, 30.0));
+    approx(offset(&h), 950.0, 0.01, "không áp vị trí nhả");
+    assert_eq!(h.ui_app().runtime().capture().owner(), None);
+    assert!(!h.ui_app().runtime().state(&sv()).unwrap().pressed);
+    h.hover(pt(197.0, 60.0));
+    approx(offset(&h), 950.0, 0.01, "đã thôi kéo");
+}
+
 #[test]
 fn pressing_the_track_off_the_thumb_centres_the_thumb_on_the_pointer_and_keeps_dragging() {
     let mut h = harness(App::new(50));

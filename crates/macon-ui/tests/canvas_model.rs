@@ -345,6 +345,8 @@ struct Model {
     /// Canvas mỗi vỏ có bộ nhận không (`World::listening`).
     listening: [bool; 2],
     pointer: Option<Region>,
+    /// Đã `PointerLeft` và chưa có `PointerMoved` hay lần nhấn nút chính nào sau đó (ui#136).
+    outside: bool,
     /// Trạng thái runtime (đích hover, widget focus, chủ capture).
     hover: Option<T>,
     focus: Option<T>,
@@ -373,6 +375,7 @@ impl Model {
             generation: [0, 0],
             listening,
             pointer: None,
+            outside: false,
             hover: None,
             focus: None,
             capture: None,
@@ -508,6 +511,7 @@ impl Model {
     fn moved(&mut self, region: Region) {
         let t = self.target(region);
         self.pointer = Some(region);
+        self.outside = false;
         self.hover = t;
         self.sync();
         let to = match self.capture {
@@ -551,6 +555,7 @@ impl Model {
 
     fn left(&mut self) {
         self.pointer = None;
+        self.outside = true;
         self.hover = None;
         self.sync();
     }
@@ -558,6 +563,7 @@ impl Model {
     fn press(&mut self, region: Region) {
         let t = self.target(region);
         self.pointer = Some(region);
+        self.outside = false;
         let stale = self.capture.take();
         match t {
             // Không có đích, hoặc đích không tương tác (chỉ có hình con trỏ): cắt chuỗi nhấp.
@@ -591,6 +597,13 @@ impl Model {
     }
 
     fn release(&mut self, region: Region) {
+        // Lần chạm bị huỷ: không áp vị trí nhả, không có lần nhả; `sync` báo `CaptureLost`.
+        if self.outside {
+            self.capture = None;
+            self.chain = None;
+            self.sync();
+            return;
+        }
         let t = self.target(region);
         self.pointer = Some(region);
         self.hover = t;

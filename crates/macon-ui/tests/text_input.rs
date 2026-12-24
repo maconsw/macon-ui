@@ -649,6 +649,32 @@ fn click_places_the_caret_and_drag_selects() {
     assert_eq!(value(&h), "aZdef");
 }
 
+/// ui#136: kéo chọn tiếp tục khi chuột ra khỏi cửa sổ; lần chạm bị huỷ giữ vùng đã chọn và thôi kéo.
+#[test]
+fn a_selection_drag_survives_leaving_the_window_and_a_cancelled_touch_ends_it() {
+    let mut h = harness(Form::with_value("abcdef"));
+    let rect = h.rect_of(&name()).unwrap();
+    let x = content_x(&h, &name());
+    let y = rect.origin.y + rect.size.height / 2.0;
+    let button = |h: &mut Harness<Form>, state, position| {
+        h.send(PlatformEvent::PointerButton {
+            button: PointerButton::Primary,
+            state,
+            position,
+        });
+    };
+    let start = Point::new(x + ADV, y);
+    h.hover(start);
+    button(&mut h, ButtonState::Pressed, start);
+    h.send(PlatformEvent::PointerLeft);
+    h.hover(Point::new(x + 4.0 * ADV - 1.0, -20.0));
+    h.send(PlatformEvent::PointerLeft);
+    button(&mut h, ButtonState::Released, start);
+    h.hover(Point::new(x + 2.0 * ADV, y));
+    h.type_text("Z");
+    assert_eq!(value(&h), "aZef");
+}
+
 #[test]
 fn shift_click_extends_the_selection_from_the_caret() {
     let mut h = focused(Form::with_value("abcdef"));
