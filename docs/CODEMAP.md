@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 64 tệp test tích hợp (1310 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 64 tệp test tích hợp (1311 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -182,7 +182,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
-  - `image_gpu.rs` (theo import; 9 test)
+  - `image_gpu.rs` (theo import; 10 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `invalidation_counts.rs` (theo import; 1 test)
   - `key_routing_model.rs` (theo import; 2 test)
@@ -326,7 +326,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
-  - `image_gpu.rs` (theo import; 9 test)
+  - `image_gpu.rs` (theo import; 10 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `invalidation_counts.rs` (theo import; 1 test)
   - `key_routing_model.rs` (theo import; 2 test)
@@ -639,7 +639,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `hit_audit_model.rs` (theo import; 2 test)
   - `icons.rs` (theo import; 30 test)
   - `image.rs` (theo import; 16 test)
-  - `image_gpu.rs` (theo import; 9 test)
+  - `image_gpu.rs` (theo import; 10 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `key_routing_model.rs` (theo import; 2 test)
   - `layout.rs` (theo import; 22 test)
@@ -696,7 +696,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dock.rs` (theo import; 31 test)
   - `engine_contract.rs` (theo import; 50 test)
   - `image.rs` (theo import; 16 test)
-  - `image_gpu.rs` (theo import; 9 test)
+  - `image_gpu.rs` (theo import; 10 test)
   - `scroll.rs` (theo import; 81 test)
   - `skel.rs` (theo import; 37 test)
   - `split.rs` (theo import; 17 test)
@@ -806,7 +806,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `headless_scripted.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
-  - `image_gpu.rs` (theo import; 9 test)
+  - `image_gpu.rs` (theo import; 10 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `invalidation_counts.rs` (theo import; 1 test)
   - `key_routing_model.rs` (theo import; 2 test)
@@ -958,7 +958,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `hit_audit_model.rs` (theo import; 2 test)
   - `icons.rs` (theo import; 30 test)
   - `image.rs` (theo import; 16 test)
-  - `image_gpu.rs` (theo import; 9 test)
+  - `image_gpu.rs` (theo import; 10 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `invalidation_counts.rs` (theo import; 1 test)
   - `key_routing_model.rs` (theo import; 2 test)
@@ -1049,7 +1049,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `engine_contract.rs` (theo import; 50 test)
   - `icons.rs` (theo import; 30 test)
   - `image.rs` (theo import; 16 test)
-  - `image_gpu.rs` (theo import; 9 test)
+  - `image_gpu.rs` (theo import; 10 test)
   - `invalidation_counts.rs` (theo import; 1 test)
   - `layout.rs` (theo import; 22 test)
   - `list.rs` (theo import; 53 test)
@@ -1180,7 +1180,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `dock_drag.rs` (theo import; 13 test)
   - `hit_audit_model.rs` (theo import; 2 test)
   - `image.rs` (theo import; 16 test)
-  - `image_gpu.rs` (theo import; 9 test)
+  - `image_gpu.rs` (theo import; 10 test)
   - `ime_focus.rs` (theo import; 12 test)
   - `list.rs` (theo import; 53 test)
   - `list_text_clip.rs` (theo import; 16 test)
@@ -1279,7 +1279,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Test đơn vị trong module (`#[test]`): 5
 - Test tích hợp (`tests/`):
   - `image.rs` (theo tên; 16 test)
-  - `image_gpu.rs` (theo tên; 9 test)
+  - `image_gpu.rs` (theo tên; 10 test)
 
 ## widgets::label
 
