@@ -126,7 +126,8 @@ pub trait UiHost {
     /// Bật hay tắt IME cho cửa sổ (`Context::set_ime_allowed` của engine). `UiApp` tắt nó khi một phiên soạn của ô nhập bị
     /// ngắt (đổi focus, nhấp chuột, ô bị gỡ) để hệ điều hành bỏ phiên đó, rồi bật lại ở sự kiện **kế tiếp**: engine gộp
     /// các lệnh của một sự kiện (lần gọi cuối thắng), nên tắt rồi bật trong cùng sự kiện không có tác dụng. Mặc định không
-    /// làm gì: phiên soạn của hệ điều hành có thể sống tiếp ở ô mới.
+    /// làm gì: phiên soạn của hệ điều hành có thể sống tiếp ở ô mới. `UiApp` cũng giữ IME tắt suốt lúc một ô che chữ
+    /// (`TextInput::masked`) có focus.
     fn set_ime_allowed(&mut self, allowed: bool) {
         let _ = allowed;
     }

@@ -69,6 +69,7 @@
 //! | `Tab.on_select`, `Tab.on_close`: giá trị `Msg` khác | không bit nào (như `Button.on_press`) |
 //! | `TextInput.value`, `TextInput.max_len` khi chữ **hiển thị** (`display_value`: loại ký tự điều khiển, cắt theo `max_len`) đổi; `TextInput.placeholder` | `PAINT` (bề rộng ô không theo chữ: layout không đọc chúng) |
 //! | `TextInput.value`, `max_len` mà chữ hiển thị không đổi (`max_len` 2 → `None` với `value = "ab"`) | không bit nào (cả hai đường vẽ chỉ đọc chữ hiển thị) |
+//! | `TextInput.masked` | như `value`: `PAINT` khi chữ hiển thị đổi (hai mật khẩu cùng số grapheme: không bit nào) |
 //! | `TextInput.on_change` (closure khác), `on_submit`, `on_cancel` (`Some` ↔ `None` hay giá trị khác) | không bit nào (chỉ dispatch đọc) |
 //! | `WidgetState.edit`, `WidgetState.text_scroll_x` | `PAINT` (chữ, con trỏ, vùng chọn, preedit, cuộn ngang trong ô; layout không đọc) |
 //! | `TextArea.value` khi chữ **hiển thị** (`display_value`: quy tắc nhiều dòng) đổi; `placeholder`, `wrap` | `PAINT` |
@@ -655,6 +656,7 @@ fn kind_facts<Msg>(kind: &ElementKind<Msg>) -> KindFacts<'_, Msg> {
                 on_cancel: _,
                 placeholder,
                 max_len: _,
+                masked: _,
             } = input;
             KindFacts {
                 text: None,
@@ -1858,6 +1860,7 @@ mod tests {
                     on_cancel: _,
                     placeholder: _,
                     max_len: _,
+                    masked: _,
                 } = input;
                 &[
                     "kind.text_input.value",
@@ -1866,6 +1869,7 @@ mod tests {
                     "kind.text_input.on_cancel",
                     "kind.text_input.placeholder",
                     "kind.text_input.max_len",
+                    "kind.text_input.masked",
                 ]
             }
             ElementKind::ListEntry(entry) => match entry {
@@ -2509,6 +2513,19 @@ mod tests {
                 Element::text_input(TextInput::new("abcd", |_| Msg::A).max_len(2)),
                 Element::text_input(TextInput::new("abcd", |_| Msg::A)),
                 PAINT,
+            ),
+            row(
+                "kind.text_input.masked",
+                text_input(|t| t),
+                text_input(|t| t.masked(true)),
+                PAINT,
+            ),
+            // Hai mật khẩu khác nhau cùng số grapheme vẽ như nhau: không bit nào.
+            row(
+                "kind.text_input.masked",
+                Element::text_input(TextInput::new("ab", |_| Msg::A).masked(true)),
+                Element::text_input(TextInput::new("é👩", |_| Msg::A).masked(true)),
+                NONE,
             ),
             // Giá trị khác mà chữ hiển thị như nhau (ký tự điều khiển bị loại): không bit nào.
             row(
