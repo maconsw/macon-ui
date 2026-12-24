@@ -5,10 +5,10 @@ on:
     branches: [main]
   pull_request:
 
-# Lượt mới của cùng một PR huỷ lượt cũ (kể cả do sửa mô tả); lượt trên main nhóm theo commit nên không huỷ nhau.
+# Đẩy commit mới lên PR huỷ lượt cũ; sửa mô tả hay mở lại thì xếp hàng chờ. Lượt trên main nhóm theo commit nên không huỷ nhau.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
 env:
   CARGO_TERM_COLOR: always
