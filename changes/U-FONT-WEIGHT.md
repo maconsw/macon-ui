@@ -29,7 +29,7 @@ nhập (`SegmentWidths`), bảng vị trí con trỏ (`TextFrame`), bố cục �
 - Chữ của `ListView`, `VirtualList`, `TabBar`, ô chữ thường và tiêu đề cột của `Table` không đặt được độ đậm. Tiêu đề cột và tab chưa làm vì
   cần API riêng trên `TableColumn` và `Tab` (`TabStrip` tự dựng kiểu chữ của nó). Ô bảng chữ đậm: đặt nhãn bằng `TableRow::widget`.
 - Họ font không có face đậm thì chữ đậm vẽ như chữ thường, không báo lỗi (quy tắc của engine).
-- `testing::dump_display_list` không in độ đậm hay kiểu nghiêng, nên golden không thấy chúng; test so `TextStyle` trực tiếp.
+- `testing::dump_display_list` lúc đầu không in độ đậm hay kiểu nghiêng; từ [U-GOLDEN-TABLE-DOCK](U-GOLDEN-TABLE-DOCK.md) nó in khi khác mặc định.
 - Chưa xem trên cửa sổ thật hay với font thật: test dùng bản đo giả rộng theo độ đậm.
 
 Ví dụ: dòng trạng thái của `table`. Test: `tests/font_weight.rs`, các hàng `style.font_weight` và `style.font_style` ở bảng của

@@ -946,7 +946,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/headless_scripted.rs",
@@ -2809,7 +2809,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/engine_contract.rs",
@@ -2965,6 +2965,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/table_widgets.rs",
@@ -4641,7 +4646,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/font_weight.rs",
@@ -4767,6 +4772,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/table_widgets.rs",
@@ -7145,7 +7155,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/engine_contract.rs",
@@ -7301,6 +7311,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/table_widgets.rs",
@@ -7757,6 +7772,11 @@
             "tests": 31
           },
           {
+            "file": "tests/dock_drag.rs",
+            "match": "import",
+            "tests": 29
+          },
+          {
             "file": "tests/icons.rs",
             "match": "import",
             "tests": 30
@@ -7792,6 +7812,11 @@
             "tests": 25
           },
           {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
+          },
+          {
             "file": "tests/tabs.rs",
             "match": "import",
             "tests": 57
@@ -7824,7 +7849,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 192,
+          "line": 215,
           "name": "assert_golden",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7832,7 +7857,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 179,
+          "line": 202,
           "name": "dump_display_list",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7840,7 +7865,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 25,
+          "line": 26,
           "name": "FakeClipboardWrite",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7848,7 +7873,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 25,
+          "line": 26,
           "name": "FakeHost",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7856,7 +7881,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 25,
+          "line": 26,
           "name": "FiredTimer",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7864,7 +7889,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 24,
+          "line": 25,
           "name": "Harness",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7872,7 +7897,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 24,
+          "line": 25,
           "name": "HarnessBuilder",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7880,7 +7905,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 26,
+          "line": 27,
           "name": "ScriptedRun",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7888,7 +7913,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 27,
+          "line": 28,
           "name": "TargetIssue",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7896,7 +7921,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 23,
+          "line": 24,
           "name": "TextSizeIssue",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7904,7 +7929,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 27,
+          "line": 28,
           "name": "audit_targets",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7912,7 +7937,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 23,
+          "line": 24,
           "name": "audit_text_sizes",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7920,7 +7945,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 26,
+          "line": 27,
           "name": "click_events",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7928,7 +7953,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 26,
+          "line": 27,
           "name": "run_scripted",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7936,7 +7961,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 26,
+          "line": 27,
           "name": "run_scripted_app",
           "path": "src/testing/mod.rs",
           "vis": "pub"
@@ -7979,7 +8004,7 @@
           "declared": true,
           "doc": "Công cụ test cho lớp UI (experimental): kết xuất `DisplayList` thành văn bản để so golden, so golden an toàn, [`FakeHost`] là môi trường giả cho [`UiHost`](crate::app::UiHost), và [`Harness`] chạy cả một [`UiApp`](crate::app::UiApp) trên `FakeHost` với thời gian ảo (có sẵn hàm bơm input: `click`, `press`, `type_text`...) và [`audit_targets`] kiểm vùng bấm tối thiểu.",
           "path": "src/testing/mod.rs",
-          "tests": 7
+          "tests": 8
         },
         {
           "class": "production",
@@ -8694,7 +8719,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/examples_narrow.rs",
@@ -8852,6 +8877,11 @@
             "tests": 25
           },
           {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
+          },
+          {
             "file": "tests/table_widgets.rs",
             "match": "import",
             "tests": 13
@@ -8917,7 +8947,7 @@
             "tests": 2
           }
         ],
-        "unit": 11
+        "unit": 12
       },
       "used_by": [],
       "visibility": "pub"
@@ -9739,6 +9769,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/tabs.rs",
@@ -11507,7 +11542,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/font_weight.rs",
@@ -11613,6 +11648,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/table_widgets.rs",
@@ -12176,7 +12216,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 533,
+  "src_tests": 534,
   "unmatched_integration_tests": [],
   "widgets": [
     {
@@ -12550,7 +12590,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "name",
-            "tests": 26
+            "tests": 29
           }
         ],
         "unit": 0
@@ -13202,7 +13242,7 @@
           {
             "file": "tests/dock_drag.rs",
             "match": "import",
-            "tests": 26
+            "tests": 29
           },
           {
             "file": "tests/hit_audit_model.rs",
@@ -13707,6 +13747,11 @@
             "file": "tests/table_columns.rs",
             "match": "name",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "name",
+            "tests": 5
           },
           {
             "file": "tests/table_widgets.rs",
@@ -14576,6 +14621,11 @@
             "file": "tests/table_columns.rs",
             "match": "import",
             "tests": 25
+          },
+          {
+            "file": "tests/table_golden.rs",
+            "match": "import",
+            "tests": 5
           },
           {
             "file": "tests/table_widgets.rs",
