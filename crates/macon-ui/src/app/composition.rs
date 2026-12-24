@@ -1,4 +1,5 @@
-//! Kết thúc phiên soạn của IME khi ô nhập đang soạn bị ngắt giữa chừng (đổi focus, nhấp chuột, ô bị gỡ; ui#66).
+//! Kết thúc phiên soạn của IME khi ô nhập đang soạn bị ngắt giữa chừng (đổi focus, nhấp chuột, ô bị gỡ,
+//! ô chuyển sang che chữ; ui#66).
 //!
 //! Hệ điều hành không biết focus của UI đổi: phiên soạn của nó sống tiếp và chữ của phiên cũ đi vào ô mới. Vì vậy, sau khi
 //! chữ dở đã được chốt vào ô đang soạn, [`Composition::interrupt`] tắt IME của cửa sổ ở sự kiện này và
@@ -43,6 +44,11 @@ impl Composition {
         host.request_redraw();
         self.reopen = true;
         self.closing = true;
+    }
+
+    /// IME đang bị giữ tắt vì ô che chữ có focus (theo lần [`Composition::sync_masked`] gần nhất).
+    pub(super) fn is_masked(&self) -> bool {
+        self.masked
     }
 
     /// Cuối mỗi `handle`/`post`: IME tắt khi ô đang focus che chữ (cửa sổ ứng viên hiện chữ thật), bật lại khi không còn.

@@ -19,7 +19,8 @@
    chọn (vị trí byte cho biết độ dài byte của từng ký tự).
 5. **IME tắt khi ô che có focus** (`UiHost::set_ime_allowed(false)`), vì cửa sổ ứng viên của hệ điều hành hiện chữ thật. Rời ô hay hiện
    chữ thì bật lại; nếu đúng sự kiện đó vừa ngắt một phiên soạn thì bật ở sự kiện kế, để phiên cũ thật sự bị bỏ. Host vẫn gửi preedit
-   thì preedit được che theo grapheme, chốt thì vào chuỗi thật như thường. Hệ quả: không gõ được mật khẩu bằng IME của hệ điều hành.
+   thì preedit được che theo grapheme, chốt thì vào chuỗi thật như thường. Ô đang focus chuyển sang che giữa lúc soạn thì chữ dở được
+   chốt vào ô, như khi mất focus. Hệ quả: không gõ được mật khẩu bằng IME của hệ điều hành.
 6. **Không có hoàn tác** trong ô che: lịch sử sẽ giữ chữ đã xoá. Bật hay tắt che cũng xoá lịch sử.
 7. Bật rồi tắt `masked` (nút "hiện mật khẩu") giữ con trỏ và vùng chọn.
 

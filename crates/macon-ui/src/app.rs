@@ -1257,10 +1257,32 @@ where
         self.settle(host);
         self.route(event, host);
         self.settle(host);
+        self.interrupt_masked(host);
         dispatch::dock::follow(&mut env!(self, host));
         self.sync_caret(host);
         self.clipboard.end_event(self.exited);
         self.current_scope()
+    }
+
+    /// Ô đang focus là ô che chữ (theo cây đã dựng gần nhất).
+    fn focus_is_masked(&self) -> bool {
+        self.runtime
+            .focused()
+            .and_then(|id| dispatch::text_input_of(&self.index, id))
+            .is_some_and(|spec| spec.masked)
+    }
+
+    /// Ô đang focus vừa chuyển sang che (khung vừa dựng lại) mà IME đang soạn: IME sắp bị tắt (`sync_caret`), nên phiên bị
+    /// ngắt như khi ô mất focus và chữ dở được chốt vào ô ([`commit_interrupted`](Self::commit_interrupted)). Không đợi
+    /// engine phát `ImeDisabled`: nó chỉ huỷ preedit. Preedit tới sau khi ô đã che thì không bị ngắt.
+    fn interrupt_masked(&mut self, host: &mut dyn UiHost) {
+        if self.composition.is_masked() || !self.focus_is_masked() {
+            return;
+        }
+        if let Some(id) = self.runtime.focused().cloned() {
+            self.runtime.interrupt_composition(&id);
+            self.settle(host);
+        }
     }
 
     /// Cuối mỗi `handle`/`post`: đồng bộ con trỏ nhấp nháy với ô nhập đang focus và focus của cửa sổ
@@ -1271,11 +1293,7 @@ where
     ///
     /// Cũng là chỗ tắt IME của cửa sổ khi ô đang focus che chữ (`Composition::sync_masked`).
     fn sync_caret(&mut self, host: &mut dyn UiHost) {
-        let masked = self
-            .runtime
-            .focused()
-            .and_then(|id| dispatch::text_input_of(&self.index, id))
-            .is_some_and(|spec| spec.masked);
+        let masked = self.focus_is_masked();
         self.composition.sync_masked(masked, host);
         if self.sync_blink(host) {
             host.request_redraw();

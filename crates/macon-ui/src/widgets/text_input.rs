@@ -51,7 +51,8 @@
 //! - Ctrl+←/→ và Ctrl+Backspace/Delete coi cả chuỗi là một từ. Nhấp đúp chỉ đặt con trỏ, như ô thường.
 //! - Không có hoàn tác: lịch sử sẽ giữ chữ đã xoá.
 //! - IME: `UiApp` **tắt** IME của cửa sổ khi ô che có focus (`UiHost::set_ime_allowed`), vì cửa sổ ứng viên của hệ điều
-//!   hành hiện chữ thật; rời ô hay hiện chữ thì bật lại. Host vẫn gửi preedit thì preedit cũng được che theo grapheme.
+//!   hành hiện chữ thật; rời ô hay hiện chữ thì bật lại. Ô đang soạn mà chuyển sang che
+//!   thì chữ dở được chốt vào ô, như khi mất focus. Host vẫn gửi preedit thì preedit cũng được che theo grapheme.
 //! - Số grapheme vẫn thấy được, và chữ thật nằm trong bộ nhớ như chuỗi thường (không xoá trắng khi bỏ).
 //!
 //! # Clipboard

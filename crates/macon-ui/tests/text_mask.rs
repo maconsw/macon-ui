@@ -346,3 +346,25 @@ fn the_display_of_a_masked_state_is_masked() {
     assert_eq!(shown, mask(8));
     assert_eq!(range, Some(6 * "•".len()..8 * "•".len()));
 }
+
+/// Ô đang focus chuyển sang che giữa lúc soạn: chữ dở được chốt vào ô như khi mất focus, và phiên của IME kết thúc.
+#[test]
+fn masking_the_focused_field_mid_composition_commits_the_preedit() {
+    let mut h = login("ab");
+    h.post([Msg::Reveal(true)]);
+    h.ime_preedit("xyz", None);
+    assert_eq!((h.app().secret.as_str(), h.app().changes), ("ab", 0));
+    h.post([Msg::Reveal(false)]);
+    assert_eq!((h.app().secret.as_str(), h.app().changes), ("abxyz", 1));
+    assert_eq!(edit(&h).preedit(), None);
+    let dump = dump_display_list(presented(&h));
+    assert!(dump.contains(&format!("\"{}\"", mask(5))), "{dump}");
+    assert_eq!(h.host().ime_allowed_calls().last(), Some(&false));
+
+    // Phần cuối muộn của phiên đó không vào ô lần nữa, và IME không bật lại.
+    h.ime_preedit("", None);
+    h.send(PlatformEvent::TextInput("xyz".to_owned()));
+    h.render();
+    assert_eq!((h.app().secret.as_str(), h.app().changes), ("abxyz", 1));
+    assert_eq!(h.host().ime_allowed_calls().last(), Some(&false));
+}

@@ -368,7 +368,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 2744,
+          "line": 2762,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -423,7 +423,7 @@
         {
           "class": "production",
           "declared": true,
-          "doc": "Kết thúc phiên soạn của IME khi ô nhập đang soạn bị ngắt giữa chừng (đổi focus, nhấp chuột, ô bị gỡ; ui#66).",
+          "doc": "Kết thúc phiên soạn của IME khi ô nhập đang soạn bị ngắt giữa chừng (đổi focus, nhấp chuột, ô bị gỡ, ô chuyển sang che chữ; ui#66).",
           "path": "src/app/composition.rs",
           "tests": 0
         },
@@ -687,7 +687,7 @@
             },
             {
               "class": "production",
-              "line": 1845,
+              "line": 1863,
               "name": "post",
               "vis": "pub"
             }
@@ -849,11 +849,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 2628,
+          "line": 2646,
           "methods": [
             {
               "class": "production",
-              "line": 2632,
+              "line": 2650,
               "name": "event",
               "vis": ""
             }
@@ -3014,7 +3014,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 12
+            "tests": 13
           },
           {
             "file": "tests/text_undo.rs",
@@ -4806,7 +4806,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 12
+            "tests": 13
           },
           {
             "file": "tests/text_undo.rs",
@@ -6044,7 +6044,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 12
+            "tests": 13
           },
           {
             "file": "tests/text_undo.rs",
@@ -6241,7 +6241,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 12
+            "tests": 13
           }
         ],
         "unit": 12
@@ -6942,19 +6942,19 @@
             },
             {
               "class": "production",
-              "line": 1129,
+              "line": 1141,
               "name": "focused",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1134,
+              "line": 1146,
               "name": "hovered",
               "vis": "pub"
             },
             {
               "class": "production",
-              "line": 1182,
+              "line": 1187,
               "name": "scroll_offset",
               "vis": "pub"
             }
@@ -7334,7 +7334,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 12
+            "tests": 13
           },
           {
             "file": "tests/text_undo.rs",
@@ -8883,7 +8883,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 12
+            "tests": 13
           },
           {
             "file": "tests/text_undo.rs",
@@ -9199,7 +9199,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 12
+            "tests": 13
           },
           {
             "file": "tests/text_undo.rs",
@@ -9752,7 +9752,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 12
+            "tests": 13
           },
           {
             "file": "tests/virtual_list.rs",
@@ -11109,11 +11109,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 151,
+          "line": 152,
           "methods": [
             {
               "class": "production",
-              "line": 157,
+              "line": 158,
               "name": "text_input",
               "vis": "pub"
             }
@@ -11281,11 +11281,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 349,
+          "line": 350,
           "methods": [
             {
               "class": "production",
-              "line": 350,
+              "line": 351,
               "name": "caret_positions",
               "vis": ""
             }
@@ -11297,11 +11297,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 526,
+          "line": 527,
           "methods": [
             {
               "class": "production",
-              "line": 527,
+              "line": 528,
               "name": "caret_positions",
               "vis": ""
             }
@@ -11313,11 +11313,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1292,
+          "line": 1293,
           "methods": [
             {
               "class": "production",
-              "line": 1293,
+              "line": 1294,
               "name": "fmt",
               "vis": ""
             }
@@ -11329,11 +11329,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1482,
+          "line": 1483,
           "methods": [
             {
               "class": "production",
-              "line": 1483,
+              "line": 1484,
               "name": "default",
               "vis": ""
             }
@@ -11646,7 +11646,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 12
+            "tests": 13
           },
           {
             "file": "tests/text_undo.rs",
@@ -11694,13 +11694,13 @@
         },
         {
           "class": "production",
-          "line": 349,
+          "line": 350,
           "path": "src/widgets/text_input.rs",
           "type": "MeasureCaret"
         },
         {
           "class": "production",
-          "line": 526,
+          "line": 527,
           "path": "src/widgets/text_input.rs",
           "type": "CachedMeasureCaret"
         },
@@ -14174,7 +14174,7 @@
         {
           "class": "production",
           "kind": "struct",
-          "line": 347,
+          "line": 348,
           "name": "MeasureCaret",
           "path": "src/widgets/text_input.rs",
           "vis": "pub"
@@ -14182,7 +14182,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 145,
+          "line": 146,
           "name": "CaretMetrics",
           "path": "src/widgets/text_input.rs",
           "vis": "pub"
@@ -14190,7 +14190,7 @@
         {
           "class": "production",
           "kind": "use",
-          "line": 144,
+          "line": 145,
           "name": "TextInput",
           "path": "src/widgets/text_input.rs",
           "vis": "pub"
@@ -14217,11 +14217,11 @@
         {
           "class": "production",
           "impl": "inherent",
-          "line": 151,
+          "line": 152,
           "methods": [
             {
               "class": "production",
-              "line": 157,
+              "line": 158,
               "name": "text_input",
               "vis": "pub"
             }
@@ -14233,11 +14233,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 349,
+          "line": 350,
           "methods": [
             {
               "class": "production",
-              "line": 350,
+              "line": 351,
               "name": "caret_positions",
               "vis": ""
             }
@@ -14249,11 +14249,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 526,
+          "line": 527,
           "methods": [
             {
               "class": "production",
-              "line": 527,
+              "line": 528,
               "name": "caret_positions",
               "vis": ""
             }
@@ -14265,11 +14265,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1292,
+          "line": 1293,
           "methods": [
             {
               "class": "production",
-              "line": 1293,
+              "line": 1294,
               "name": "fmt",
               "vis": ""
             }
@@ -14281,11 +14281,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1482,
+          "line": 1483,
           "methods": [
             {
               "class": "production",
-              "line": 1483,
+              "line": 1484,
               "name": "default",
               "vis": ""
             }
@@ -14372,7 +14372,7 @@
           {
             "file": "tests/text_mask.rs",
             "match": "import",
-            "tests": 12
+            "tests": 13
           },
           {
             "file": "tests/text_undo.rs",

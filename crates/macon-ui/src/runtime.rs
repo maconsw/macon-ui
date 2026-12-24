@@ -1093,6 +1093,18 @@ impl UiRuntime {
         self.life(id).zip(self.composing_text(id))
     }
 
+    /// Ngắt phiên soạn đang mở ở ô `id`, nếu có: gỡ preedit khỏi ô, chữ dở chờ ở [`Self::take_interrupted`].
+    pub(crate) fn interrupt_composition(&mut self, id: &WidgetId) {
+        let Some(composing) = self.composition_of(id) else {
+            return;
+        };
+        if let Some(mut edit) = self.state(id).and_then(|s| s.edit.clone()) {
+            edit.apply(crate::text_edit::EditCommand::ClearPreedit);
+            self.set_edit(id, Some(edit));
+        }
+        self.interrupted.push(composing);
+    }
+
     /// Lấy phiên soạn bị ngắt sớm nhất chưa xử lý: ô (theo đời) và chữ dở của nó.
     pub(crate) fn take_interrupted(
         &mut self,
@@ -1153,17 +1165,10 @@ impl UiRuntime {
             return false;
         }
         if let Some(old) = self.focus.take() {
-            let composing = self.composition_of(&old);
             if let Some(entry) = self.node_mut(&old) {
                 entry.state.focused = false;
-                if composing.is_some()
-                    && let Some(mut edit) = entry.state.edit.clone()
-                {
-                    edit.apply(crate::text_edit::EditCommand::ClearPreedit);
-                    self.set_edit(&old, Some(edit));
-                }
             }
-            self.interrupted.extend(composing);
+            self.interrupt_composition(&old);
         }
         if let Some(new) = &id
             && let Some(entry) = self.node_mut(new)
