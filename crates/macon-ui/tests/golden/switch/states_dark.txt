@@ -1,0 +1,29 @@
+rect 0.00,0.00 260.00x176.00 fill=#121212FF r=0.00 border=none
+rect 12.00,16.00 32.00x16.00 fill=#1E1E1EFF r=8.00 border=1.00/#7A7A7AFF
+rect 15.00,19.00 10.00x10.00 fill=#A8A8A8FF r=5.00 border=none
+text 52.00,15.00 "Thường" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 12.00,56.00 32.00x16.00 fill=#1E1E1EFF r=8.00 border=1.00/#7A7A7AFF
+rect 12.00,56.00 32.00x16.00 fill=#E8E8E808 r=8.00 border=none
+rect 15.00,59.00 10.00x10.00 fill=#A8A8A8FF r=5.00 border=none
+text 52.00,55.00 "Di chuột" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 12.00,96.00 32.00x16.00 fill=#1E1E1EFF r=8.00 border=1.00/#7A7A7AFF
+rect 12.00,96.00 32.00x16.00 fill=#E8E8E80A r=8.00 border=none
+rect 15.00,99.00 10.00x10.00 fill=#A8A8A8FF r=5.00 border=none
+text 52.00,95.00 "Nhấn" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 12.00,136.00 32.00x16.00 fill=#1E1E1E61 r=8.00 border=1.00/#7A7A7A61
+rect 15.00,139.00 10.00x10.00 fill=#A8A8A861 r=5.00 border=none
+text 52.00,135.00 "Vô hiệu" size=14.00 family=SansSerif max_w=- color=#E8E8E861 spans=0
+rect 132.00,16.00 32.00x16.00 fill=#8AB4F8FF r=8.00 border=none
+rect 151.00,19.00 10.00x10.00 fill=#0B1F3FFF r=5.00 border=none
+text 172.00,15.00 "Thường" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 132.00,56.00 32.00x16.00 fill=#8AB4F8FF r=8.00 border=none
+rect 132.00,56.00 32.00x16.00 fill=#E8E8E808 r=8.00 border=none
+rect 151.00,59.00 10.00x10.00 fill=#0B1F3FFF r=5.00 border=none
+text 172.00,55.00 "Di chuột" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 132.00,96.00 32.00x16.00 fill=#8AB4F8FF r=8.00 border=none
+rect 132.00,96.00 32.00x16.00 fill=#E8E8E80A r=8.00 border=none
+rect 151.00,99.00 10.00x10.00 fill=#0B1F3FFF r=5.00 border=none
+text 172.00,95.00 "Nhấn" size=14.00 family=SansSerif max_w=- color=#E8E8E8FF spans=0
+rect 132.00,136.00 32.00x16.00 fill=#8AB4F861 r=8.00 border=none
+rect 151.00,139.00 10.00x10.00 fill=#0B1F3F61 r=5.00 border=none
+text 172.00,135.00 "Vô hiệu" size=14.00 family=SansSerif max_w=- color=#E8E8E861 spans=0

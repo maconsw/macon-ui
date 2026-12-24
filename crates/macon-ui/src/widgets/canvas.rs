@@ -24,7 +24,9 @@
 //! | K8 | đường toàn bộ chạy (oracle, test) | bộ nhớ đệm chỉ là tối ưu: kết quả phải bằng nhau |
 //!
 //! Cùng khoá còn có `window_focused`: painter nhận trường đó ([`CanvasPaint::window_focused`]) nên đổi nó
-//! cũng phải chạy lại painter. Bảng K1–K8 của ADR chưa liệt kê hàng này (xem `changes/U-CANVAS.md`).
+//! cũng phải chạy lại painter. Bảng K1–K8 của ADR chưa liệt kê hàng này (xem `changes/U-CANVAS.md`). Khoá cũng ghi
+//! nguồn đo chữ (host hay danh nghĩa): [`paint`](crate::paint::paint) gọi trực tiếp trên runtime của một `UiApp` không
+//! trao đổi lệnh vẽ với khung thật của nó (`changes/U-CANVAS-TEXT.md`).
 //!
 //! **Không** làm painter chạy lại: một `Callback`/painter mới (mỗi `view` đều tạo closure mới), `request_redraw`,
 //! `UiCx::invalidate`, thời gian trôi, dữ liệu chia sẻ (`Arc<Mutex<..>>`) đổi. Cách **duy nhất** để app ép
@@ -49,6 +51,9 @@
 //! của tổ tiên. Rect rỗng, hoặc bị clip hết, thì painter không được gọi. Bản sao duy nhất là bản giữ trong bộ
 //! nhớ đệm (một lần mỗi khi painter chạy); khung dùng lại bộ nhớ đệm clone bản đó vào danh sách đầu ra cho
 //! tới khi `Arc<DisplayList>` (U-P1) cho phép dùng chung.
+//!
+//! Painter đo chữ bằng [`CanvasPaint::text_size`] (cùng số đo với nhãn) để căn giữa hay căn phải. Đo chữ không phá tính
+//! thuần của painter: số đo chỉ phụ thuộc chữ, kiểu chữ và font, mà font đổi thì painter chạy lại (K6).
 //!
 //! # Sự kiện
 //!
@@ -106,10 +111,12 @@ use crate::engine::display_list::{ClipGroup, ClipShape};
 use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::input::Modifiers;
 use crate::engine::platform::PlatformEvent;
+use crate::layouts::{FixedAdvanceMeasure, TextMeasure};
 use crate::painter::{NodeCtx, PaintEnv, PaintError, Painter};
 use crate::runtime::UiRuntime;
 use crate::widget_state::canvas::CacheKey;
 
+pub(crate) use crate::components::kinds::canvas::TextMeter;
 pub use crate::components::kinds::canvas::{Canvas, CanvasEvent, CanvasPaint};
 
 impl<Msg> Element<Msg> {
@@ -132,6 +139,12 @@ fn intersect(a: Rect, b: Rect) -> Option<Rect> {
     (x2 > x1 && y2 > y1).then(|| Rect::new(Point::new(x1, y1), Size::new(x2 - x1, y2 - y1)))
 }
 
+/// Bản đo danh nghĩa cho lượt vẽ không có host (`paint::paint`), như chữ của hàng danh sách khi đó.
+pub(crate) const NOMINAL_METER: TextMeter<'static> = TextMeter {
+    measure: &|text, style| FixedAdvanceMeasure::default().measure(text, style),
+    nominal: true,
+};
+
 /// Vẽ canvas của `ctx`: lấy lệnh vẽ từ bộ nhớ đệm hoặc gọi painter, rồi đặt vào một `ClipGroup`.
 ///
 /// Gọi sau khi `paint` đã kiểm rect có diện tích và không bị clip hết; hàm này kiểm lại phần giao để chắc chắn
@@ -139,12 +152,15 @@ fn intersect(a: Rect, b: Rect) -> Option<Rect> {
 ///
 /// Tiền điều kiện: `runtime` đã `reconcile` cây có canvas này; nếu không, trả [`PaintError::NotReconciled`] và không
 /// gọi painter (không có đời thì không có bộ nhớ đệm, painter sẽ chạy mỗi lần vẽ).
+///
+/// Của `meter`, chỉ nguồn đo (`nominal`) vào khoá bộ nhớ đệm: `text_generation` đã đại diện cho font của host.
 pub(crate) fn paint<Msg>(
     painter: &mut Painter<'_>,
     ctx: &NodeCtx<'_>,
     canvas: &Canvas<Msg>,
     env: &PaintEnv<'_>,
     runtime: &UiRuntime,
+    meter: TextMeter<'_>,
 ) -> Result<(), PaintError> {
     let node = ctx.node;
     let rect = node.rect;
@@ -157,6 +173,7 @@ pub(crate) fn paint<Msg>(
         scale_factor: env.scale_factor,
         theme: *env.theme,
         text_generation: env.text_generation,
+        nominal_text: meter.nominal,
         focused: env.focused == Some(&node.id),
         hovered: ctx.hovered,
         pressed: ctx.pressed,
@@ -178,6 +195,7 @@ pub(crate) fn paint<Msg>(
                 focused: key.focused,
                 hovered: key.hovered,
                 window_focused: key.window_focused,
+                meter,
             };
             let list = (canvas.painter.0)(&args);
             store.put(&life, key, list.clone());
