@@ -38,6 +38,10 @@ struct Demo {
     save: Option<&'static str>,
     /// Mở modal khi bấm nút "save".
     opens: bool,
+    /// Nút "save" bị vô hiệu.
+    off: bool,
+    /// Nhãn "own" không còn trong cây.
+    gone: bool,
     msgs: Vec<Msg>,
 }
 
@@ -55,7 +59,13 @@ impl Ui for Demo {
 
     fn view(&self) -> Element<Msg> {
         let button = |key: &'static str| Element::button(key, Msg::Press(key)).with_key(key);
-        let save = button("save").tooltip(self.save.unwrap_or_default());
+        let save = button("save")
+            .tooltip(self.save.unwrap_or_default())
+            .disabled(self.off);
+        let mut inner = vec![Element::label("trong").with_key("plain")];
+        if !self.gone {
+            inner.push(Element::label("riêng").with_key("own").tooltip("của nhãn"));
+        }
         let rows = (0..20).map(|i| {
             Element::label(format!("dòng {i}"))
                 .with_key(i.to_string())
@@ -65,12 +75,7 @@ impl Ui for Demo {
             save,
             button("below"),
             button("off").disabled(true).tooltip("đang tắt"),
-            Element::panel(vec![
-                Element::label("trong").with_key("plain"),
-                Element::label("riêng").with_key("own").tooltip("của nhãn"),
-            ])
-            .with_key("panel")
-            .tooltip("của panel"),
+            Element::panel(inner).with_key("panel").tooltip("của panel"),
             Element::scroll_view(rows.collect())
                 .width(Length::Fixed(150.0))
                 .height(Length::Fixed(80.0))
@@ -106,6 +111,8 @@ fn demo() -> Demo {
         modal: false,
         save: Some("Lưu tệp"),
         opens: false,
+        off: false,
+        gone: false,
         msgs: Vec::new(),
     }
 }
@@ -347,6 +354,33 @@ fn the_text_follows_the_view_and_a_removed_tooltip_disappears() {
     h.app_mut().save = None;
     h.post([Msg::Press("x")]);
     assert!(!shows(&h, "Lưu tất cả"));
+}
+
+#[test]
+fn an_element_removed_while_its_tooltip_shows_takes_it_away() {
+    let mut h = start();
+    hover(&mut h, &WidgetId::from_keys(["page", "panel", "own"]));
+    h.advance(DELAY);
+    assert!(shows(&h, "của nhãn"));
+    h.app_mut().gone = true;
+    h.post([Msg::Press("x")]);
+    assert!(!shows(&h, "của nhãn"));
+    h.advance(DELAY * 2);
+    assert!(!shows(&h, "của nhãn"));
+}
+
+#[test]
+fn losing_keyboard_focus_does_not_bring_up_the_tooltip_under_a_resting_pointer() {
+    let mut h = start();
+    hover(&mut h, &id("off"));
+    h.press("Tab");
+    h.advance(DELAY);
+    assert!(shows(&h, "Lưu tệp"));
+    h.app_mut().off = true;
+    h.post([Msg::Press("x")]);
+    assert_eq!(h.focused(), None);
+    h.advance(DELAY * 2);
+    assert!(!shows(&h, "Lưu tệp") && !shows(&h, "đang tắt"));
 }
 
 // ---- Input ----

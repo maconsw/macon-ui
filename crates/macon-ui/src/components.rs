@@ -280,7 +280,8 @@ impl<Msg> ElementKind<Msg> {
 /// Experimental: Các nhóm phím điều hướng mà một widget **giữ cho mình** khi đang focus, thay vì để UI dùng
 /// (ví dụ canvas terminal giữ Tab, Esc và mũi tên cho chương trình chạy trong nó).
 ///
-/// Phím không thuộc nhóm nào (chữ cái, số, Space, F1..F12...) luôn tới widget đang focus. Phím tắt cấp app
+/// Phím không thuộc nhóm nào (chữ cái, số, Space, F1..F12...) luôn tới widget đang focus; ngoại lệ: ContextMenu và
+/// Shift+F10 khi nó hay tổ tiên có [`Element::on_context_menu`] (canvas có bộ nhận sự kiện vẫn nhận trước). Phím tắt cấp app
 /// ([`Ui::on_key`](crate::runtime::Ui::on_key)) và hợp phím thoát focus (mặc định `Ctrl+Shift+F6`) luôn chạy
 /// TRƯỚC, nên widget giữ mọi phím cũng không nhốt người dùng.
 ///

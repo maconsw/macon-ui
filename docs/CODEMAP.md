@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 99 tệp nguồn, 24 widget, 8 seam (trait), 535 `#[test]` trong `src/`, 77 tệp test tích hợp (1539 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 99 tệp nguồn, 24 widget, 8 seam (trait), 535 `#[test]` trong `src/`, 77 tệp test tích hợp (1541 `#[test]`, 0 không ghép được), 12 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -277,13 +277,13 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `src/components/kinds/text_input.rs`: [`TextInput`]: mô tả của ô nhập một dòng, dữ liệu của `ElementKind::TextInput`. Đường dẫn công khai là `macon_ui::widgets::text_input::TextInput`.
   - `src/components/kinds/virtual_list.rs` [5 test]: [`VirtualList`], [`VirtualRow`], [`RowHeight`]: mô tả của danh sách ảo (dữ liệu của `ElementKind::VirtualList`), và phép hình học theo chỉ số hàng ([`RowGrid`]). Đường dẫn công khai của ba kiểu đầu là `macon_ui::widgets::virtual_list::..`.
 - API (mục `pub` cấp tệp gốc `src/components.rs`):
-  - struct: `Element` L426, `InteractionProps` L412, `KeyCapture` L290, `StyleProps` L93
+  - struct: `Element` L427, `InteractionProps` L413, `KeyCapture` L291, `StyleProps` L93
   - enum: `BorderRole` L63, `ElementKind` L141, `SurfaceRole` L44, `Tone` L76
   - `pub use`: `TextRole` L37
 - Phương thức (`impl Type`):
   - `ElementKind` (`src/components.rs:244`): `tag` L246
-  - `KeyCapture` (`src/components.rs:305`): `with_tab` L328, `with_escape` L335, `with_arrows` L342, `with_enter` L349, `with_page_keys` L356, `with_home_end` L363, `holds` L370
-  - `Element` (`src/components.rs:442`): `new` L444, `label` L467, `button` L472, `panel` L482, `row` L489, `column` L494, `stack` L499, `scroll_view` L515, `scroll_row` L539, `with_key` L545, `with_child` L552, `key` L558, `kind` L563, `tag` L568, `children` L573, `width` L584, `height` L591, `fill` L601, `padding` L610, `gap` L618, `align` L625, `justify` L632, `min_size` L639, `max_size` L646, `layout_props` L659, `focusable` L674, `key_capture` L681, `cursor_icon` L689, `on_context_menu` L711, `tooltip` L741, `interaction_props` L753, `text_role` L812, `font_weight` L826, `font_style` L834, `color` L841, `surface` L848, `border` L855, `radius` L862, `tone` L869, `wrap` L876, `disabled` L888, `style_props` L921
+  - `KeyCapture` (`src/components.rs:306`): `with_tab` L329, `with_escape` L336, `with_arrows` L343, `with_enter` L350, `with_page_keys` L357, `with_home_end` L364, `holds` L371
+  - `Element` (`src/components.rs:443`): `new` L445, `label` L468, `button` L473, `panel` L483, `row` L490, `column` L495, `stack` L500, `scroll_view` L516, `scroll_row` L540, `with_key` L546, `with_child` L553, `key` L559, `kind` L564, `tag` L569, `children` L574, `width` L585, `height` L592, `fill` L602, `padding` L611, `gap` L619, `align` L626, `justify` L633, `min_size` L640, `max_size` L647, `layout_props` L660, `focusable` L675, `key_capture` L682, `cursor_icon` L690, `on_context_menu` L712, `tooltip` L742, `interaction_props` L754, `text_role` L813, `font_weight` L827, `font_style` L835, `color` L842, `surface` L849, `border` L856, `radius` L863, `tone` L870, `wrap` L877, `disabled` L889, `style_props` L922
   - `CanvasPaint` (`src/components/kinds/canvas.rs:39`): `text_size` L69
   - `Canvas` (`src/components/kinds/canvas.rs:210`): `new` L213, `on_event` L228, `focusable` L239, `key_capture` L248, `ime_cursor_area` L256, `cursor` L264, `paint_key` L273
   - `Checkbox` (`src/components/kinds/checkbox.rs:39`): `new` L43, `label` L53, `state` L59
@@ -395,7 +395,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_stale_frame.rs` (theo import; 3 test)
   - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
-  - `tooltip.rs` (theo import; 13 test)
+  - `tooltip.rs` (theo import; 15 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -572,7 +572,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_stale_frame.rs` (theo import; 3 test)
   - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
-  - `tooltip.rs` (theo import; 13 test)
+  - `tooltip.rs` (theo import; 15 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -734,7 +734,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_stale_frame.rs` (theo import; 3 test)
   - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
-  - `tooltip.rs` (theo import; 13 test)
+  - `tooltip.rs` (theo import; 15 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -916,7 +916,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_stale_frame.rs` (theo import; 3 test)
   - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
-  - `tooltip.rs` (theo import; 13 test)
+  - `tooltip.rs` (theo import; 15 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -987,7 +987,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `tabs.rs` (theo import; 57 test)
   - `text_input.rs` (theo import; 54 test)
   - `text_input_paint.rs` (theo import; 17 test)
-  - `tooltip.rs` (theo import; 13 test)
+  - `tooltip.rs` (theo import; 15 test)
   - `virtual_list.rs` (theo import; 55 test)
 
 ## testing
@@ -1087,7 +1087,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_stale_frame.rs` (theo import; 3 test)
   - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
-  - `tooltip.rs` (theo import; 13 test)
+  - `tooltip.rs` (theo import; 15 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -1187,7 +1187,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_model.rs` (theo import; 2 test)
   - `text_input_paint.rs` (theo import; 17 test)
   - `text_mask.rs` (theo import; 17 test)
-  - `tooltip.rs` (theo import; 13 test)
+  - `tooltip.rs` (theo import; 15 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -1354,7 +1354,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_input_stale_frame.rs` (theo import; 3 test)
   - `text_mask.rs` (theo import; 17 test)
   - `text_undo.rs` (theo import; 20 test)
-  - `tooltip.rs` (theo import; 13 test)
+  - `tooltip.rs` (theo import; 15 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -1521,7 +1521,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `text_area.rs` (theo import; 59 test)
   - `text_input.rs` (theo import; 54 test)
   - `text_input_model.rs` (theo import; 2 test)
-  - `tooltip.rs` (theo import; 13 test)
+  - `tooltip.rs` (theo import; 15 test)
   - `virtual_list.rs` (theo import; 55 test)
   - `virtual_list_model.rs` (theo import; 2 test)
 
@@ -1762,7 +1762,7 @@ Không thiếu `//!` trong các tệp được kiểm.
 - API (mục `pub` cấp tệp gốc `src/widgets/tooltip.rs`): (không có)
 - Test đơn vị trong module (`#[test]`): 0
 - Test tích hợp (`tests/`):
-  - `tooltip.rs` (theo tên; 13 test)
+  - `tooltip.rs` (theo tên; 15 test)
 
 ## widgets::virtual_list
 

@@ -12,7 +12,7 @@
 //! | `Waiting` | `Shown` | hẹn đến hạn |
 //! | `Waiting`, `Shown` | `Dismissed` | nhấn chuột, cuộn, nhấn phím, cửa sổ mất focus ([`observe`]) |
 //!
-//! `Dismissed` giữ tới khi đích đổi. Nhấn, cuộn và mất focus cửa sổ cũng áp cho đích mới do chính sự kiện đó mang tới; nhấn phím thì
+//! `Dismissed` giữ tới khi đích đổi. Widget của nguồn bàn phím mất focus thì đích quay về con trỏ, cũng ở `Dismissed`. Nhấn, cuộn và mất focus cửa sổ cũng áp cho đích mới do chính sự kiện đó mang tới; nhấn phím thì
 //! không, nên Tab hiện chú thích của widget kế. Đang có pointer capture thì đích đứng yên: nhả nút trên chính nó không hiện lại.
 //!
 //! Không bao giờ nuốt hay đổi sự kiện nào. Mọi thay đổi chỉ xin một khung **vẽ**, không đánh dấu dựng lại; [`sync`] chỉ xin khi
@@ -112,8 +112,11 @@ pub(crate) fn sync<Msg>(env: &mut Env<'_, Msg>) {
 /// Tính lại đích rồi hẹn hay huỷ hẹn cho khớp. Gọi riêng ngay trước khi vẽ: khung đang vẽ chính là khung cần có.
 pub(crate) fn update<Msg>(env: &mut Env<'_, Msg>) {
     let hush = std::mem::take(&mut env.input.tooltip.hush);
-    // Widget nhận focus bằng phím đã mất focus: focus quay lại nó sau đó (modal đóng) không phải do người dùng dời tới.
-    if env.input.tooltip.keyboard.as_ref() != env.runtime.focused() {
+    // Widget nhận focus bằng phím đã mất focus: focus quay lại nó sau đó (modal đóng) không phải do người dùng dời tới. Con trỏ nằm
+    // yên cũng vậy, nên đích mới dưới nó không hiện.
+    let lost = env.input.tooltip.keyboard.is_some()
+        && env.input.tooltip.keyboard.as_ref() != env.runtime.focused();
+    if lost {
         env.input.tooltip.keyboard = None;
     }
     let mut restart = false;
@@ -122,7 +125,7 @@ pub(crate) fn update<Msg>(env: &mut Env<'_, Msg>) {
         let tip = &mut env.input.tooltip;
         if tip.target != target {
             tip.target = target;
-            tip.phase = if hush {
+            tip.phase = if hush || lost {
                 Phase::Dismissed
             } else {
                 Phase::Waiting
