@@ -913,7 +913,7 @@
           {
             "file": "tests/custom_header.rs",
             "match": "import",
-            "tests": 8
+            "tests": 9
           },
           {
             "file": "tests/dispatch.rs",
@@ -4496,7 +4496,7 @@
           {
             "file": "tests/custom_header.rs",
             "match": "import",
-            "tests": 8
+            "tests": 9
           },
           {
             "file": "tests/dispatch.rs",
@@ -8448,7 +8448,7 @@
           {
             "file": "tests/custom_header.rs",
             "match": "import",
-            "tests": 8
+            "tests": 9
           },
           {
             "file": "tests/dispatch.rs",

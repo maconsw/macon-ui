@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 64 tệp test tích hợp (1311 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 533 `#[test]` trong `src/`, 64 tệp test tích hợp (1312 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -176,7 +176,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `custom_header.rs` (theo import; 8 test)
+  - `custom_header.rs` (theo import; 9 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock_drag.rs` (theo import; 13 test)
   - `headless_scripted.rs` (theo import; 13 test)
@@ -486,7 +486,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `custom_header.rs` (theo import; 8 test)
+  - `custom_header.rs` (theo import; 9 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 13 test)
@@ -949,7 +949,7 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `checkbox_input.rs` (theo import; 15 test)
   - `click_timer_budget.rs` (theo import; 4 test)
   - `clipboard.rs` (theo import; 46 test)
-  - `custom_header.rs` (theo import; 8 test)
+  - `custom_header.rs` (theo import; 9 test)
   - `dispatch.rs` (theo import; 99 test)
   - `dock.rs` (theo import; 31 test)
   - `dock_drag.rs` (theo import; 13 test)

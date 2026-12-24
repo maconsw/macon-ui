@@ -35,4 +35,4 @@ con trỏ chữ và đi theo khi cuộn. Ví dụ cho việc này chưa có.
 - Golden của bảng và của hình xem trước khi kéo: cần người duyệt hình.
 - Đo khung của dock A/B với cây `Row`/`Column`: cần máy yên; ngưỡng ở [U-DOCK](U-DOCK.md) (p50 không quá +10 %).
 - **Quyết (review độc lập theo ủy quyền của chủ dự án, 2026-12-24):** đổi `TabBar::wheel` cho cùng chiều với `scroll_row`
-  ([U-SCROLL-ROW](U-SCROLL-ROW.md), Giới hạn), làm ở PR riêng; chỉ đổi dấu trục `x`, giữ `y`. T3 để xác nhận trên máy thật.
+  (đã làm, [U-TABS](U-TABS.md), Hành vi đổi); chỉ đổi dấu trục `x`, giữ `y`. T3 để xác nhận trên máy thật.
