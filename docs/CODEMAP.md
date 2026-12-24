@@ -6,7 +6,7 @@ Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `ca
 
 ## Số liệu và giới hạn
 
-Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 530 `#[test]` trong `src/`, 63 tệp test tích hợp (1307 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
+Số liệu: 27 module cấp cao, 80 tệp nguồn, 16 widget, 8 seam (trait), 531 `#[test]` trong `src/`, 63 tệp test tích hợp (1307 `#[test]`, 0 không ghép được), 11 ví dụ, 0 tệp thiếu `//!`.
 
 Giới hạn đã biết của bản đồ (đọc trước khi dựa vào nó):
 
@@ -136,18 +136,18 @@ Không thiếu `//!` trong các tệp được kiểm.
 - Hiển thị: `pub mod`
 - Trách nhiệm: Cầu nối giữa lớp UI và vòng lặp của engine.
 - Tệp:
-  - `src/app.rs` [8 test]: (gốc module, mô tả ở trên)
+  - `src/app.rs` [9 test]: (gốc module, mô tả ở trên)
   - `src/app/clipboard_model.rs` (test-only) [5 test]: Mô hình tham chiếu ngẫu nhiên của câu trả lời clipboard (uclip-redesign, mục 8 của `changes/U-CLIPBOARD.md`): câu trả lời chỉ được dùng khi tới **ngay sau** sự kiện đã xin; tới sau một sự kiện khác thì bị bỏ, không tới ô, không tới app.
   - `src/app/composition.rs`: Kết thúc phiên soạn của IME khi ô nhập đang soạn bị ngắt giữa chừng (đổi focus, nhấp chuột, ô bị gỡ; ui#66).
   - `src/app/timer_model.rs` (test-only) [2 test]: Mô hình ngẫu nhiên của hẹn giờ nội bộ (Codex u8b-r9 #1): đóng lớp lỗi "huỷ hẹn nội bộ không được xác nhận rồi `Timer` của nó lọt tới app" bằng **một** mô hình tham chiếu, thay vì từng ví dụ.
 - API (mục `pub` cấp tệp gốc `src/app.rs`):
   - struct: `EventScope` L815, `UiApp` L896, `UiFrameStats` L402
   - enum: `UiError` L327
-  - fn: `run` L2726
+  - fn: `run` L2728
   - `pub use`: `UiCx` L72, `UiHost` L71
 - Phương thức (`impl Type`):
   - `UiCx` (`src/app.rs:78`): `request_redraw` L81, `request_redraw_after` L88, `set_timer_after` L94, `cancel_timer` L99, `invalidate` L104, `proxy` L109, `exit` L116, `window_command` L124, `create_texture` L142, `update_texture` L148, `destroy_texture` L162, `max_texture_dimension` L167, `scale_factor` L172, `viewport` L177, `focused` L185, `event_target` L195, `focus` L219, `focus_next` L241, `focus_prev` L246, `scroll_into_view` L273, `blur` L281, `set_ime_cursor_area` L290, `set_clipboard_text` L298, `request_clipboard_text` L313
-  - `UiApp` (`src/app.rs:1006`): `new` L1012, `with_draw` L1061, `with_focus_escape` L1070, `app` L1076, `app_mut` L1082, `into_app` L1120, `runtime` L1125, `layout` L1130, `click_count` L1136, `interactive_ids` L1144, `view_count` L1161, `frame_stats` L1167, `last_error` L1228, `settle_error` L1236, `handle` L1243, `post` L1827
+  - `UiApp` (`src/app.rs:1006`): `new` L1012, `with_draw` L1061, `with_focus_escape` L1070, `app` L1076, `app_mut` L1082, `into_app` L1120, `runtime` L1125, `layout` L1130, `click_count` L1136, `interactive_ids` L1144, `view_count` L1161, `frame_stats` L1167, `last_error` L1228, `settle_error` L1236, `handle` L1243, `post` L1829
 - `impl Trait for Type`:
   - `fmt::Display for UiError` (`src/app.rs:345`): `fmt`
   - `std::error::Error for UiError` (`src/app.rs:361`): `source`
@@ -158,10 +158,10 @@ Không thiếu `//!` trong các tệp được kiểm.
   - `TextMeasure for HostMeasure` (`src/app.rs:549`): `measure`
   - `list::RowHost for HostRows` (`src/app.rs:583`): `caret_stops`, `text_width`
   - `fmt::Debug for UiApp` (`src/app.rs:992`): `fmt`
-  - `App for UiApp` (`src/app.rs:2610`): `event`
+  - `App for UiApp` (`src/app.rs:2612`): `event`
 - Phụ thuộc: `components`, `dispatch`, `host`, `id`, `invalidation`, `layouts`, `paint`, `runtime`, `shortcuts`, `themes`, `widget_state`, `widgets`
 - Được dùng bởi: `testing`
-- Test đơn vị trong module (`#[test]`): 15
+- Test đơn vị trong module (`#[test]`): 16
 - Test tích hợp (`tests/`):
   - `app.rs` (theo tên; 32 test)
   - `app_headless.rs` (theo tên; 2 test)

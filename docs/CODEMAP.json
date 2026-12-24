@@ -345,7 +345,7 @@
         {
           "class": "production",
           "kind": "fn",
-          "line": 2726,
+          "line": 2728,
           "name": "run",
           "path": "src/app.rs",
           "vis": "pub"
@@ -388,7 +388,7 @@
           "declared": true,
           "doc": "Cầu nối giữa lớp UI và vòng lặp của engine.",
           "path": "src/app.rs",
-          "tests": 8
+          "tests": 9
         },
         {
           "class": "test-only",
@@ -664,7 +664,7 @@
             },
             {
               "class": "production",
-              "line": 1827,
+              "line": 1829,
               "name": "post",
               "vis": "pub"
             }
@@ -826,11 +826,11 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 2610,
+          "line": 2612,
           "methods": [
             {
               "class": "production",
-              "line": 2614,
+              "line": 2616,
               "name": "event",
               "vis": ""
             }
@@ -1046,7 +1046,7 @@
             "tests": 55
           }
         ],
-        "unit": 15
+        "unit": 16
       },
       "used_by": [
         "testing"
@@ -11554,7 +11554,7 @@
       "vis": "pub"
     }
   ],
-  "src_tests": 530,
+  "src_tests": 531,
   "unmatched_integration_tests": [],
   "widgets": [
     {

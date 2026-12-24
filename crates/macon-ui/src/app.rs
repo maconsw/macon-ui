@@ -1371,7 +1371,7 @@ where
         if let Some((id, event)) =
             dispatch::text_input_event(&self.index, &self.runtime, &self.input, &input)
         {
-            self.respond_text(&id, event, host);
+            self.respond_text(id, event, host);
             return;
         }
         let message = dispatch::deliver_input(&self.index, &self.runtime, &self.input, &input);
@@ -1397,7 +1397,7 @@ where
             let alive = self.runtime.generation(&life.id) == Some(life.generation)
                 && self.index.node(&life.id).is_some_and(|n| !n.disabled);
             if alive {
-                self.respond_text(&life.id, TextEvent::Commit(text), host);
+                self.respond_text(life.id, TextEvent::Commit(text), host);
             }
         }
     }
@@ -1412,7 +1412,7 @@ where
     /// Chữ, preedit hay phím vừa đổi state của ô đang focus thì dòng con trỏ được giữ trong tầm nhìn (ui#95, ui#100;
     /// [`reveal_caret`](Self::reveal_caret)). Xin trước khi chạy thông điệp: `scroll_into_view` của app trong `on_change` tới
     /// sau nên thắng.
-    fn respond_text(&mut self, id: &WidgetId, event: TextEvent, host: &mut dyn UiHost) {
+    fn respond_text(&mut self, owned: WidgetId, event: TextEvent, host: &mut dyn UiHost) {
         let typed = match event {
             TextEvent::Key { .. }
             | TextEvent::Commit(_)
@@ -1420,6 +1420,7 @@ where
             | TextEvent::CutAccepted => true,
             TextEvent::ImeEnded | TextEvent::Press { .. } | TextEvent::Drag { .. } => false,
         };
+        let id = &owned;
         let places_caret = match event {
             TextEvent::Press { .. } => true,
             TextEvent::Drag { .. } => self.input.text_drag.as_ref() == Some(id),
@@ -1427,7 +1428,7 @@ where
         };
         if places_caret && let Some(text) = self.runtime.composing_text(id) {
             self.composition.interrupt(host);
-            self.respond_text(id, TextEvent::Commit(text), host);
+            self.respond_text(id.clone(), TextEvent::Commit(text), host);
             // `on_change` có thể đã chuyển focus: chuột không còn đích.
             if self.runtime.focused() != Some(id) {
                 return;
@@ -1456,16 +1457,17 @@ where
         };
         if response.repaint {
             host.request_redraw();
-            // Chữ chốt vào ô vừa mất focus (`commit_interrupted`) không kéo ô đó về.
-            if typed && self.runtime.focused() == Some(id) {
-                self.runtime.scroll_intent(ScrollIntent::Typed(id.clone()));
-            }
         }
         if response.edited {
             self.caret_reset = true;
         }
         if let Some(request) = response.clipboard {
             self.clipboard_request(id, request, host);
+        }
+        // Chữ chốt vào ô vừa mất focus (`commit_interrupted`) không kéo ô đó về. Yêu cầu giữ luôn id của sự kiện: sao
+        // chép đường dẫn tốn một cấp phát cho mỗi khoá (ui#108).
+        if response.repaint && typed && self.runtime.focused() == Some(id) {
+            self.runtime.scroll_intent(ScrollIntent::Typed(owned));
         }
         self.run_messages(response.messages, host);
     }
@@ -1560,7 +1562,7 @@ where
                     && edit.selected_text() == written
             });
         if unchanged {
-            self.respond_text(&life.id, TextEvent::CutAccepted, host);
+            self.respond_text(life.id, TextEvent::CutAccepted, host);
         }
     }
 
@@ -1606,7 +1608,7 @@ where
                 if let Ok(text) = answer {
                     self.settle(host);
                     if let Some((id, event)) = self.answer_gate(&target, text.clone()) {
-                        self.respond_text(&id, event, host);
+                        self.respond_text(id, event, host);
                     }
                 }
             }
@@ -2832,6 +2834,24 @@ mod tests {
         let (app, _) = one_field();
         assert_eq!(app.index.focus.order().len(), 1);
         assert_eq!(app.index.focus.hidden_capacity(), 0);
+    }
+
+    /// ui#108: yêu cầu giữ con trỏ sau khi gõ dùng chính id của sự kiện, không sao chép đường dẫn.
+    #[test]
+    fn typing_moves_the_id_into_the_caret_request() {
+        let (mut app, mut host) = one_field();
+        let id = WidgetId::from_keys(["name"]);
+        assert!(app.index.focus.contains(&id));
+        dispatch::apply_focus(&mut app.runtime, &mut host, Some(id.clone()));
+        app.handle(PlatformEvent::RedrawRequested, &mut host);
+
+        let path = id.path().as_ptr();
+        app.respond_text(id, TextEvent::Commit("a".into()), &mut host);
+        let (target, _) = app
+            .runtime
+            .take_caret_request()
+            .expect("gõ xin giữ con trỏ");
+        assert_eq!(target.path().as_ptr(), path);
     }
 
     /// `view` có hoặc không có nhãn thứ hai.
