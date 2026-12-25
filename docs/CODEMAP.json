@@ -12007,13 +12007,13 @@
             },
             {
               "class": "production",
-              "line": 744,
+              "line": 741,
               "name": "write_u8",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 748,
+              "line": 745,
               "name": "finish",
               "vis": ""
             }
@@ -12025,23 +12025,23 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1086,
+          "line": 1083,
           "methods": [
             {
               "class": "production",
-              "line": 1087,
+              "line": 1084,
               "name": "with_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1096,
+              "line": 1093,
               "name": "run_width",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1100,
+              "line": 1097,
               "name": "head_width",
               "vis": ""
             }
@@ -12053,23 +12053,23 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1110,
+          "line": 1107,
           "methods": [
             {
               "class": "production",
-              "line": 1111,
+              "line": 1108,
               "name": "with_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1127,
+              "line": 1124,
               "name": "run_width",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1133,
+              "line": 1130,
               "name": "head_width",
               "vis": ""
             }
@@ -12637,29 +12637,29 @@
       "implementors": [
         {
           "class": "production",
-          "line": 1086,
+          "line": 1083,
           "path": "src/widgets/list.rs",
           "type": "Measuring"
         },
         {
           "class": "production",
-          "line": 1110,
+          "line": 1107,
           "path": "src/widgets/list.rs",
           "type": "Reading"
         }
       ],
-      "line": 1061,
+      "line": 1058,
       "methods": [
         {
-          "line": 1063,
+          "line": 1060,
           "name": "with_stops"
         },
         {
-          "line": 1072,
+          "line": 1069,
           "name": "run_width"
         },
         {
-          "line": 1076,
+          "line": 1073,
           "name": "head_width"
         }
       ],
@@ -13689,13 +13689,13 @@
             },
             {
               "class": "production",
-              "line": 744,
+              "line": 741,
               "name": "write_u8",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 748,
+              "line": 745,
               "name": "finish",
               "vis": ""
             }
@@ -13707,23 +13707,23 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1086,
+          "line": 1083,
           "methods": [
             {
               "class": "production",
-              "line": 1087,
+              "line": 1084,
               "name": "with_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1096,
+              "line": 1093,
               "name": "run_width",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1100,
+              "line": 1097,
               "name": "head_width",
               "vis": ""
             }
@@ -13735,23 +13735,23 @@
         {
           "class": "production",
           "impl": "trait",
-          "line": 1110,
+          "line": 1107,
           "methods": [
             {
               "class": "production",
-              "line": 1111,
+              "line": 1108,
               "name": "with_stops",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1127,
+              "line": 1124,
               "name": "run_width",
               "vis": ""
             },
             {
               "class": "production",
-              "line": 1133,
+              "line": 1130,
               "name": "head_width",
               "vis": ""
             }
