@@ -381,12 +381,13 @@ fn radio_groups() -> El {
     let group = |labels: [&str; 3], selected| {
         Element::radio_group(RadioGroup::new(labels, Some(selected), |_| ()))
     };
+    // Side by side: the two groups stacked are taller than the preview.
     frame(
-        Element::column(vec![
+        Element::row(vec![
             group(["Small", "Medium", "Large"], 1).with_key("size"),
             group(["Red", "Green", "Blue"], 0).disabled(true),
         ])
-        .gap(12.0),
+        .gap(32.0),
     )
 }
 
