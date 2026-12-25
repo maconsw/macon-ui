@@ -13,7 +13,7 @@ use crate::engine::geometry::{Rect, Size};
 use crate::engine::graphics::image::DecodedImage;
 use crate::engine::graphics::texture::TextureHandle;
 use crate::engine::input::CursorIcon;
-use crate::engine::platform::{Context, RedrawMode, WindowCommand};
+use crate::engine::platform::{Context, RedrawMode, SystemTheme, WindowCommand};
 use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::{TextStyle, TextSystem};
 
@@ -136,6 +136,11 @@ pub trait UiHost {
     fn window_command(&mut self, command: WindowCommand) {
         let _ = command;
     }
+    /// Experimental: Chế độ sáng hay tối của hệ điều hành như `Context::system_theme` của engine; `None` là không biết.
+    /// Mặc định `None`.
+    fn system_theme(&self) -> Option<SystemTheme> {
+        None
+    }
     /// Experimental: Tạo texture từ `image` như `Context::create_texture` của engine: có hiệu lực ngay, kết quả GPU tới sau
     /// bằng `PlatformEvent::TextureStatus`. Mặc định `Err(Error::Device(..))`: host không có bộ vẽ.
     fn create_texture(&mut self, image: &DecodedImage) -> Result<TextureHandle, Error> {
@@ -217,6 +222,9 @@ impl UiHost for Context<'_> {
     }
     fn window_command(&mut self, command: WindowCommand) {
         Context::window_command(self, command);
+    }
+    fn system_theme(&self) -> Option<SystemTheme> {
+        Context::system_theme(self)
     }
     fn create_texture(&mut self, image: &DecodedImage) -> Result<TextureHandle, Error> {
         Context::create_texture(self, image)

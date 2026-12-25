@@ -9,7 +9,7 @@ use crate::engine::clipboard::{ClipboardError, MAX_CLIPBOARD_TEXT_BYTES};
 use crate::engine::display_list::DisplayList;
 use crate::engine::geometry::{Rect, Size};
 use crate::engine::input::CursorIcon;
-use crate::engine::platform::{PlatformEvent, RedrawMode};
+use crate::engine::platform::{PlatformEvent, RedrawMode, SystemTheme};
 use crate::engine::scheduler::{Proxy, Scheduler, TimerId};
 use crate::engine::text::TextStyle;
 use crate::layouts::{FixedAdvanceMeasure, TextMeasure};
@@ -77,6 +77,7 @@ pub struct FakeHost {
     ime_allowed: Vec<bool>,
     redraw_requested: bool,
     exited: bool,
+    system_theme: Option<SystemTheme>,
     mode: RedrawMode,
     clipboard: FakeClipboard,
 }
@@ -120,6 +121,7 @@ impl FakeHost {
             ime_allowed: Vec::new(),
             redraw_requested: false,
             exited: false,
+            system_theme: None,
             mode: RedrawMode::OnDemand,
             clipboard: FakeClipboard::default(),
         }
@@ -240,6 +242,11 @@ impl FakeHost {
         self.exited
     }
 
+    /// Experimental: Đặt giá trị của [`UiHost::system_theme`] (mặc định `None`). Không phát sự kiện nào.
+    pub fn set_system_theme(&mut self, theme: Option<SystemTheme>) {
+        self.system_theme = theme;
+    }
+
     /// Experimental: Chế độ vẽ hiện tại (mặc định `RedrawMode::OnDemand`).
     pub fn redraw_mode(&self) -> RedrawMode {
         self.mode
@@ -251,9 +258,10 @@ impl FakeHost {
     }
 
     /// Experimental: Mô phỏng đầu một sự kiện của engine: gọi **trước** khi đưa `event` vào UI (cặp với
-    /// [`FakeHost::end_event`]). Chỉ phục vụ clipboard: `Key` và `PointerButton` là cử chỉ (đọc được tới `end_event`),
+    /// [`FakeHost::end_event`]). Phần clipboard: `Key` và `PointerButton` là cử chỉ (đọc được tới `end_event`),
     /// `ClipboardText` thì lần xin đọc bị bỏ, `FocusChanged` đặt focus của cửa sổ. Không gọi thì mọi lần đọc là
-    /// `Err(NotAllowed)`, như engine ngoài cử chỉ. [`Harness`](crate::testing::Harness) gọi nó trước mỗi sự kiện.
+    /// `Err(NotAllowed)`, như engine ngoài cử chỉ. Ngoài clipboard: `SystemThemeChanged` đặt giá trị của
+    /// [`UiHost::system_theme`], như engine. [`Harness`](crate::testing::Harness) gọi nó trước mỗi sự kiện.
     pub fn begin_event(&mut self, event: &PlatformEvent) {
         let clipboard = &mut self.clipboard;
         clipboard.gesture = matches!(
@@ -263,6 +271,9 @@ impl FakeHost {
         clipboard.answering = matches!(event, PlatformEvent::ClipboardText(_));
         if let PlatformEvent::FocusChanged(focused) = event {
             clipboard.unfocused = !*focused;
+        }
+        if let PlatformEvent::SystemThemeChanged { theme } = event {
+            self.system_theme = Some(*theme);
         }
     }
 
@@ -416,6 +427,10 @@ impl UiHost for FakeHost {
 
     fn exit(&mut self) {
         self.exited = true;
+    }
+
+    fn system_theme(&self) -> Option<SystemTheme> {
+        self.system_theme
     }
 
     fn text_generation(&self) -> u64 {
