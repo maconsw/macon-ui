@@ -74,7 +74,7 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
 - A text field that loses focus while an IME is composing commits the unfinished text to itself instead of cancelling it, and so does pressing inside the composing field. If application code ran since the last `view`, the text waits for the rebuild and is inserted into the new value. Only simulated events were tested, not a real IME.
 - A focused `TextInput` or `TextArea` now always takes Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z, even when there is nothing to undo or redo. An application that handled them in `Ui::on_platform_event` no longer sees them there while a field has the focus: handle them in `Ui::on_key`, which runs before the field.
 - `testing::dump_display_list` prints ` weight=` and ` style=` for text that is not regular and upright. A golden file with bold or italic text changes: write it again with `MACON_UI_UPDATE_GOLDEN=1`.
-- macon-engine is now at `22be48b`. What an application can see (from the engine's notes; none of it was checked on a real window here):
+- macon-engine is now at `95481b9`. What an application can see (from the engine's notes; none of it was checked on a real window here):
   - **Breaking:** `engine::display_list::Span` and the engine's text style `TextStyle` are `#[non_exhaustive]`: replace struct literals with `new(..)` and the `with_*` methods, and add `..` to patterns. Both get `weight` and `style` for bold and italic text (experimental; a font family without the face is drawn regular).
   - **Breaking:** `engine::text::{GlyphReport, TextStats}` are `#[non_exhaustive]`.
   - New experimental `ClipShape::rounded_rect` for rounded clips in a canvas. `testing::audit_text_contrast` follows the rounded shape of such a clip: what lies in a cut corner is not measured as visible. It does not model the anti-aliased edge.
@@ -108,6 +108,8 @@ macon-ui is a developer preview (`0.0.1`, not published); its API changes withou
   - A touch is no longer cancelled when the mouse leaves the window while a finger is down.
   - On Android, the engine loads the fonts of `/system/fonts` and picks the generic families from them, so an application no longer stops at start with `no system fonts found`. iOS does the same with its system fonts; nothing has run on an iOS device.
   - Experimental: the engine reports the safe area on mobile (always zero on desktop and web) through `engine::platform::Context::safe_area_insets()` and `PlatformEvent::SafeAreaChanged`. An application built on `Ui` gets the insets only from that event, in `Ui::on_platform_event`; the event does not request a frame by itself. macon-ui does not inset its layout by them. Not checked on a phone.
+  - Experimental: new window options `engine::platform::WindowConfig::{with_min_size, with_resizable, with_icon}`. A minimum size with a negative or non-finite side, or an icon that is not square with 16 to 256 pixels a side, makes `run` return `Error::InvalidSize`. Support differs by platform (desktop only; see the engine's notes). Not checked on a real window.
+  - Experimental: the engine reports the light or dark mode of the system. An application built on `Ui` gets it only from `PlatformEvent::SystemThemeChanged` in `Ui::on_platform_event`, that is when it changes: macon-ui does not give access to `Context::system_theme()`, so the mode at start is not known. The event does not request a frame by itself, and macon-ui does not change its `Theme`. Linux, Android and iOS do not report it. Not checked on a real window.
 
 ### Fixed
 
