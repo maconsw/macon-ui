@@ -7,8 +7,9 @@ use crate::callback::Callback;
 use crate::components::KeyCapture;
 use crate::text_edit::{TextEditState, mask, normalized, single_line_text};
 
-/// Experimental: Mô tả một ô nhập văn bản một dòng (xem [`crate::widgets::text_input`]). Dựng bằng [`TextInput::new`] rồi đặt vào cây
-/// bằng [`Element::text_input`](crate::components::Element::text_input). Kiểu chữ theo [`Element::text_role`](crate::components::Element::text_role) như mọi widget có chữ.
+/// Experimental: Describes a single-line text input (see [`crate::widgets::text_input`]). Build it with
+/// [`TextInput::new`] and put it in the tree with [`Element::text_input`](crate::components::Element::text_input). The
+/// text style follows [`Element::text_role`](crate::components::Element::text_role) like every widget with text.
 #[derive(Clone, PartialEq)]
 pub struct TextInput<Msg> {
     pub(crate) value: String,
@@ -20,7 +21,7 @@ pub struct TextInput<Msg> {
     pub(crate) masked: bool,
 }
 
-/// Ô che ([`TextInput::masked`]) không in `value`.
+/// A masked field ([`TextInput::masked`]) does not print `value`.
 impl<Msg: std::fmt::Debug> std::fmt::Debug for TextInput<Msg> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let Self {
@@ -46,9 +47,9 @@ impl<Msg: std::fmt::Debug> std::fmt::Debug for TextInput<Msg> {
 }
 
 impl<Msg> TextInput<Msg> {
-    /// Experimental: Ô hiển thị `value` (chuỗi do app giữ); `on_change` đổi chuỗi mới (đã chốt) thành thông điệp. Ký tự
-    /// điều khiển và ngắt dòng/đoạn (xuống dòng, tab, U+2028, U+2029...) trong `value` không được hiển thị (lõi một dòng,
-    /// quy tắc `text_edit::single_line_text`).
+    /// Experimental: An input showing `value` (a string held by the app); `on_change` turns the new (committed) string
+    /// into a message. Control characters and line/paragraph breaks (newline, tab, U+2028, U+2029...) in `value` are
+    /// not displayed (single-line core, rule `text_edit::single_line_text`).
     pub fn new(
         value: impl Into<String>,
         on_change: impl Fn(String) -> Msg + Send + Sync + 'static,
@@ -64,11 +65,11 @@ impl<Msg> TextInput<Msg> {
         }
     }
 
-    /// Experimental: Chữ gợi ý hiện khi chuỗi và preedit đều rỗng. Màu: `text_secondary` trên nền thường (`Background`,
-    /// `Surface`, `SurfaceVariant`); trên nền khác (`Primary`, `Selection`) là màu "trên" nền đó để giữ tương phản; ô vô
-    /// hiệu thì mờ đi như phần còn lại của ô (cùng quy tắc với `paint`). Một dòng như chữ chính: ký tự điều khiển và
-    /// ngắt dòng/đoạn bị loại ngay ở đây (cùng quy tắc `text_edit::single_line_text`), nên cả hai đường vẽ không bao giờ
-    /// đưa chúng tới renderer.
+    /// Experimental: Placeholder text shown when both the string and the preedit are empty. Color: `text_secondary` on
+    /// ordinary backgrounds (`Background`, `Surface`, `SurfaceVariant`); on other backgrounds (`Primary`, `Selection`)
+    /// it is the "on" color of that background, to keep contrast; a disabled input dims it like the rest of the input
+    /// (same rule as `paint`). One line like the main text: control characters and line/paragraph breaks are removed
+    /// right here (same rule `text_edit::single_line_text`), so neither paint path ever hands them to the renderer.
     #[must_use]
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         let text = text.into();
@@ -79,42 +80,44 @@ impl<Msg> TextInput<Msg> {
         self
     }
 
-    /// Experimental: Thông điệp phát khi nhấn Enter (không kèm Ctrl/Alt/Logo) lúc ô đang focus. Có nó thì ô giữ Enter;
-    /// không có thì Enter đi tiếp theo thứ tự phím chung.
+    /// Experimental: The message emitted when Enter is pressed (without Ctrl/Alt/Logo) while the input has focus. With
+    /// it the input keeps Enter; without it Enter continues along the common key order.
     #[must_use]
     pub fn on_submit(mut self, msg: Msg) -> Self {
         self.on_submit = Some(msg);
         self
     }
 
-    /// Experimental: Thông điệp phát khi nhấn Esc lúc ô đang focus. Có nó thì ô giữ Esc; không có thì Esc đi tiếp (trong
-    /// modal: `on_dismiss` của modal trên cùng).
+    /// Experimental: The message emitted when Esc is pressed while the input has focus. With it the input keeps Esc;
+    /// without it Esc continues (in a modal: the `on_dismiss` of the topmost modal).
     #[must_use]
     pub fn on_cancel(mut self, msg: Msg) -> Self {
         self.on_cancel = Some(msg);
         self
     }
 
-    /// Experimental: Số **grapheme** tối đa của chuỗi. Gõ hay dán vượt quá bị cắt; `value` dài hơn của app bị cắt khi hiển
-    /// thị (và lần sửa kế tiếp phát `on_change` với chuỗi đã cắt).
+    /// Experimental: The maximum number of **graphemes** in the string. Typing or pasting beyond it is cut off; a
+    /// longer `value` from the app is truncated when displayed (and the next edit emits `on_change` with the truncated
+    /// string).
     #[must_use]
     pub fn max_len(mut self, graphemes: usize) -> Self {
         self.max_len = Some(graphemes);
         self
     }
 
-    /// Experimental: Ô che chữ (mật khẩu): mỗi grapheme vẽ một `•`. `false` hiện lại chữ, giữ con trỏ và vùng chọn.
+    /// Experimental: Masked input (password): each grapheme is painted as one `•`. `false` shows the text again,
+    /// keeping the caret and selection.
     ///
-    /// Chép và cắt không làm gì, dán thì được; Ctrl+←/→, Ctrl+Backspace/Delete coi cả chuỗi là một từ; không có hoàn tác;
-    /// IME của cửa sổ tắt khi ô có focus. `on_change` và [`TextInput::value`] vẫn là chữ thật. Xem mục "Che chữ" của
-    /// [`crate::widgets::text_input`].
+    /// Copy and cut do nothing, paste works; Ctrl+←/→, Ctrl+Backspace/Delete treat the whole string as one word; there
+    /// is no undo; the window's IME is off while the input has focus. `on_change` and [`TextInput::value`] are still
+    /// the real text. See the section "Masking" of [`crate::widgets::text_input`].
     #[must_use]
     pub fn masked(mut self, masked: bool) -> Self {
         self.masked = masked;
         self
     }
 
-    /// Experimental: Chuỗi do app đưa vào.
+    /// Experimental: The string passed in by the app.
     pub fn value(&self) -> &str {
         &self.value
     }

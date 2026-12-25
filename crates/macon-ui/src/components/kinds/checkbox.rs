@@ -3,21 +3,22 @@
 
 use crate::themes::Theme;
 
-/// Experimental: Trạng thái hiện của một [`Checkbox`].
+/// Experimental: The displayed state of a [`Checkbox`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum CheckState {
-    /// Experimental: Chưa chọn.
+    /// Experimental: Unchecked.
     #[default]
     Unchecked,
-    /// Experimental: Đã chọn.
+    /// Experimental: Checked.
     Checked,
-    /// Experimental: Chọn một phần (ví dụ "chọn tất cả" khi chỉ vài mục được chọn). Chỉ là cách hiện: nhấp vẫn phát
-    /// `on_toggle` và app quyết trạng thái kế; gợi ý: từ `Mixed` chuyển sang [`Checked`](Self::Checked) (chọn tất cả).
+    /// Experimental: Partially checked (for example "select all" when only some items are selected). This is display
+    /// only: a click still emits `on_toggle` and the app decides the next state; suggestion: go from `Mixed` to
+    /// [`Checked`](Self::Checked) (select all).
     Mixed,
 }
 
-/// Experimental: `true` là [`CheckState::Checked`], `false` là [`CheckState::Unchecked`].
+/// Experimental: `true` is [`CheckState::Checked`], `false` is [`CheckState::Unchecked`].
 impl From<bool> for CheckState {
     fn from(checked: bool) -> Self {
         if checked {
@@ -28,7 +29,7 @@ impl From<bool> for CheckState {
     }
 }
 
-/// Experimental: Ô đánh dấu có nhãn; đưa vào [`Element::checkbox`](crate::components::Element::checkbox).
+/// Experimental: Labeled checkbox; pass it to [`Element::checkbox`](crate::components::Element::checkbox).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Checkbox<Msg> {
     pub(crate) label: String,
@@ -37,8 +38,9 @@ pub struct Checkbox<Msg> {
 }
 
 impl<Msg> Checkbox<Msg> {
-    /// Experimental: Ô có nhãn `label` ở trạng thái `state` (`bool` cũng được). `on_toggle` phát ở mỗi lần bật/tắt; nên là
-    /// thông điệp "đảo" chứ không mang giá trị mới, vì hai lần nhấp trước khi `view` chạy lại phát **cùng** một `on_toggle`.
+    /// Experimental: A box labeled `label` in state `state` (a `bool` works too). `on_toggle` is emitted on every
+    /// toggle; it should be a "flip" message rather than carry the new value, since two clicks before `view` runs again
+    /// emit the **same** `on_toggle`.
     #[must_use]
     pub fn new(label: impl Into<String>, state: impl Into<CheckState>, on_toggle: Msg) -> Self {
         Self {
@@ -48,13 +50,13 @@ impl<Msg> Checkbox<Msg> {
         }
     }
 
-    /// Experimental: Nhãn.
+    /// Experimental: Label.
     #[must_use]
     pub fn label(&self) -> &str {
         &self.label
     }
 
-    /// Experimental: Trạng thái đang hiện.
+    /// Experimental: The displayed state.
     #[must_use]
     pub fn state(&self) -> CheckState {
         self.state

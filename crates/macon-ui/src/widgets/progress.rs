@@ -1,6 +1,7 @@
-//! `ProgressBar` (experimental, U-FORMS): thanh tiến độ xác định.
+//! `ProgressBar` (experimental, U-FORMS): determinate progress bar.
 //!
-//! App giữ giá trị và đưa giá trị mới ở mỗi lần `view`; widget chỉ vẽ nó: không focus, không nhận chuột, không phát thông điệp.
+//! The app holds the value and supplies a new one on each `view`; the widget only draws it: no focus, no mouse, no
+//! messages.
 //!
 //! ```
 //! use macon_ui::components::Element;
@@ -10,20 +11,22 @@
 //! let view: Element<()> = Element::progress_bar(ProgressBar::new(done / total));
 //! ```
 //!
-//! Giá trị trong `0.0..=1.0`: ngoài khoảng thì bị kẹp, `NaN` là `0.0` ([`ProgressBar::new`]). Chỉ có dạng **xác định**, không có hoạt
-//! hình; việc chưa biết tổng thì hiện bằng chữ. Rộng 160 dp và cao 8 dp khi app không đặt `Element::width` và `Element::height`.
+//! The value is in `0.0..=1.0`: out of range is clamped, `NaN` is `0.0` ([`ProgressBar::new`]). Only the
+//! **determinate** form exists, with no animation; work with an unknown total is shown as text. 160 dp wide and 8 dp
+//! tall when the app does not set `Element::width` and `Element::height`.
 //!
-//! # Vẽ
+//! # Painting
 //!
-//! Rãnh bo tròn đầy vùng nội dung, rồi phần đã tô từ mép trái, rộng theo giá trị. Hai đầu mút nói thật: giá trị lớn hơn 0 thì có ít
-//! nhất một chấm tròn (rộng bằng chiều cao của thanh), nhỏ hơn 1 thì còn hở ít nhất một pixel.
+//! A rounded track filling the content area, then the filled part from the left edge, as wide as the value. The two
+//! ends tell the truth: a value greater than 0 has at least one round dot (as wide as the bar is tall), less than 1
+//! leaves at least one pixel open.
 //!
-//! | Phần | Nền thường | Nền `Primary` | Nền `Selection` |
+//! | Part | Normal background | `Primary` background | `Selection` background |
 //! |---|---|---|---|
-//! | rãnh / viền | `surface` / `outline` | không / `on_primary` | không / `on_surface` |
-//! | phần đã tô | `primary` | `on_primary` | `primary` |
+//! | track / border | `surface` / `outline` | none / `on_primary` | none / `on_surface` |
+//! | filled part | `primary` | `on_primary` | `primary` |
 //!
-//! Vô hiệu thì mọi màu mờ đi. `surface`, `border`, `radius`, `color` và `tone` không có tác dụng.
+//! When disabled all colors are dimmed. `surface`, `border`, `radius`, `color` and `tone` have no effect.
 
 use super::checkbox::colors;
 use crate::components::{Element, ElementKind};
@@ -34,7 +37,7 @@ use crate::painter::{NodeCtx, Painter, has_area};
 pub use crate::components::kinds::progress::ProgressBar;
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Thanh tiến độ xác định (xem [`crate::widgets::progress`]).
+    /// Experimental: Determinate progress bar (see [`crate::widgets::progress`]).
     #[must_use]
     pub fn progress_bar(p: ProgressBar) -> Self {
         Self::new(ElementKind::ProgressBar(p))

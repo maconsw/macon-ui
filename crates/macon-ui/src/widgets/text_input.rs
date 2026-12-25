@@ -1,124 +1,143 @@
-//! `TextInput` (U8b): ô nhập văn bản **một dòng**, có điều khiển (controlled), dựng trên lõi soạn thảo
-//! [`TextEditState`] của U8a.
+//! `TextInput` (U8b): **single-line** text input, controlled, built on the U8a editing core [`TextEditState`].
 //!
-//! # Mô hình có điều khiển
+//! # Controlled model
 //!
-//! App giữ chuỗi; widget giữ phần còn lại (con trỏ, vùng chọn, preedit của IME, độ lệch cuộn ngang) trong
-//! `WidgetState::edit` và `WidgetState::text_scroll_x` của runtime, theo `WidgetId`.
+//! The app holds the string; the widget holds the rest (cursor, selection, IME preedit, horizontal scroll offset) in
+//! the runtime's `WidgetState::edit` and `WidgetState::text_scroll_x`, by `WidgetId`.
 //!
-//! - Mỗi lần `view` được dựng lại, `value` của cây mới được đồng bộ vào state (`TextEditState::set_text`): trùng chuỗi
-//!   đang có thì **không làm gì** (con trỏ, vùng chọn, preedit giữ nguyên), khác thì chuỗi được thay và con trỏ, điểm
-//!   neo được kẹp về ranh giới grapheme của chuỗi mới.
-//! - `on_change(chuỗi mới)` được phát **khi và chỉ khi** một thao tác của người dùng đổi chuỗi **đã chốt** (gõ, IME chốt
-//!   chữ, xoá). Preedit (chữ IME đang soạn), di chuyển con trỏ, chọn, hay việc app tự đổi `value` không phát gì, nên app
-//!   trả lại đúng giá trị nhận được không tạo vòng lặp.
-//! - App từ chối thay đổi (giữ `value` cũ) thì khung sau chuỗi trở về giá trị của app.
+//! - Each time `view` is rebuilt, the new tree's `value` is synced into the state (`TextEditState::set_text`): if equal
+//!   to the current string, **nothing happens** (cursor, selection, preedit preserved); if different the string is
+//!   replaced and the cursor and anchor are clamped to grapheme boundaries of the new string.
+//! - `on_change(new string)` is emitted **if and only if** a user action changes the **committed** string (typing, IME
+//!   commit, deleting). Preedit (text the IME is composing), cursor movement, selection, or the app changing `value`
+//!   itself emit nothing, so an app returning exactly the received value creates no loop.
+//! - If the app refuses the change (keeps the old `value`), the next frame the string reverts to the app's value.
 //!
-//! # Một cổng giao
+//! # One delivery gate
 //!
-//! Mọi đầu vào của ô (phím nhấn và lặp, `TextInput` đi kèm phím, văn bản độc lập, `ImePreedit`, `ImeDisabled`, nhấn và
-//! kéo chuột) đi qua **cùng** các bước định tuyến của `dispatch` (thứ tự phím, đích của lần nhấn, phạm vi modal) rồi qua
-//! cổng duy nhất `UiApp::deliver_input`, như canvas; không có đường thứ hai. Chi tiết:
+//! All input of the field (key presses and repeats, the `TextInput` accompanying a key, standalone text, `ImePreedit`,
+//! `ImeDisabled`, mouse press and drag) goes through the **same** routing steps of `dispatch` (key order, press target,
+//! modal scope) and then through the single gate `UiApp::deliver_input`, like canvas; there is no second path. Details:
 //!
-//! - Chữ chỉ vào ô qua `PlatformEvent::TextInput` (gõ phím hoặc IME chốt). `Key::text` **không** được chèn, nên engine
-//!   phát `Key { text: Some(t) }` rồi `TextInput(t)` thì chữ được chèn **một** lần.
-//! - Phím nhấn và lặp được đổi sang lệnh bằng [`command_for_key`] (U8a). Enter phát `on_submit`, Esc phát `on_cancel`;
-//!   ô chỉ giữ hai phím đó khi có thông điệp tương ứng, nên Esc trong một modal mà ô không có `on_cancel` vẫn đóng modal
-//!   (`on_dismiss`). Mũi tên, Home/End luôn là của ô khi nó đang focus; Tab vẫn chuyển focus.
-//! - `ImePreedit` đặt preedit (rỗng là huỷ), `ImeDisabled` huỷ preedit. Ô mất focus hay bị nhấp chuột khi IME đang soạn
-//!   thì chữ dở được **chốt vào chính ô đó** (một `on_change`, qua `max_len`), và `UiApp` yêu cầu hệ điều hành bỏ phiên soạn
-//!   (`UiHost::set_ime_allowed`); chữ muộn của phiên đó bị bỏ, không vào ô mới. Ô bị gỡ hay vô hiệu thì chữ dở mất cùng ô.
-//!   Đường IME **đã kiểm bằng giả lập sự kiện; chưa kiểm bằng IME thật** (Telex, Unikey, IME tiếng Nhật trên cửa sổ thật:
-//!   xem `examples/form.rs`, chờ kiểm tay).
-//! - Nhấn nút chính đặt con trỏ tại điểm nhấn (Shift: mở rộng vùng chọn), kéo khi còn giữ nút thì chọn.
+//! - Text enters the field only via `PlatformEvent::TextInput` (typed or IME commit). `Key::text` is **not** inserted,
+//!   so when the engine emits `Key { text: Some(t) }` then `TextInput(t)` the text is inserted **once**.
+//! - Key presses and repeats are turned into commands with [`command_for_key`] (U8a). Enter emits `on_submit`, Esc
+//!   emits `on_cancel`; the field keeps those two keys only when there is a corresponding message, so Esc in a modal
+//!   where the field has no `on_cancel` still closes the modal (`on_dismiss`). Arrows, Home/End always belong to the
+//!   field while it is focused; Tab still moves focus.
+//! - `ImePreedit` sets the preedit (empty cancels it), `ImeDisabled` cancels the preedit. When the field loses focus or
+//!   is clicked while the IME is composing, the unfinished text is **committed into that same field** (one `on_change`,
+//!   through `max_len`), and `UiApp` asks the OS to drop the composition session (`UiHost::set_ime_allowed`); late text
+//!   of that session is discarded and does not enter the new field. When the field is removed or disabled, the
+//!   unfinished text is lost along with it. The IME path has been **verified with simulated events; not yet with a real
+//!   IME** (Telex, Unikey, Japanese IME on a real window: see `examples/form.rs`, pending manual testing).
+//! - A primary button press puts the cursor at the press point (Shift: extends the selection), dragging while holding
+//!   selects.
 //!
-//! # Hoàn tác
+//! # Undo
 //!
-//! `Ctrl+Z` hoàn tác, `Ctrl+Y` và `Ctrl+Shift+Z` làm lại; mỗi lần đổi chuỗi phát `on_change` như gõ. Luật gộp bước và hai
-//! trần ở [`crate::text_edit`]. Lịch sử thuộc về state của ô (mất khi ô bị gỡ hay đặt lại) và bị **xoá** khi app đặt
-//! `value` khác chuỗi của ô, kể cả khi app sửa hay từ chối chuỗi vừa nhận ở `on_change`; app trả lại đúng chuỗi đó thì lịch
-//! sử còn. IME đang soạn (có preedit) thì các phím này không làm gì. Ô luôn nhận ba hợp phím này, kể cả khi không còn bước
-//! nào; app muốn dùng chúng thì xử lý ở `Ui::on_key`, vốn chạy trước ô.
+//! `Ctrl+Z` undoes, `Ctrl+Y` and `Ctrl+Shift+Z` redo; each string change emits `on_change` as typing does. The step
+//! merging rules and two caps are at [`crate::text_edit`]. History belongs to the field's state (lost when the field is
+//! removed or reset) and is **cleared** when the app sets a `value` different from the field's string, including when
+//! the app edits or refuses the string just received in `on_change`; if the app returns exactly that string the history
+//! stays. While the IME is composing (there is a preedit) these keys do nothing. The field always accepts these three
+//! chords, even when no step is left; an app that wants them handles them in `Ui::on_key`, which runs before the field.
 //!
-//! # Che chữ (mật khẩu)
+//! # Masking (passwords)
 //!
-//! [`TextInput::masked`] vẽ một `•` cho mỗi grapheme. Khung đã vẽ, bảng vị trí con trỏ, hit-test và các lần sửa đều dựng
-//! trên một bản **đã che** của state (`TextEditState::shown`); vị trí nhấn được đưa về chuỗi thật theo số grapheme. Vì vậy
-//! chữ thật không có trong khung, display list hay bản dump của `testing`, và `Debug` của ô cùng state của nó không in nó.
-//! Chữ thật vẫn ở `on_change`, `value` và `WidgetState::edit` (`TextEditState::text`) cho app.
+//! [`TextInput::masked`] draws one `•` per grapheme. The painted frame, cursor position table, hit-test and edits are
+//! all built on a **masked** copy of the state (`TextEditState::shown`); press positions are mapped back to the real
+//! string by grapheme count. Hence the real text is not in the frame, display list or `testing` dumps, and `Debug` of
+//! the field and its state does not print it. The real text is still available to the app in `on_change`, `value` and
+//! `WidgetState::edit` (`TextEditState::text`).
 //!
-//! - Chép và cắt không làm gì (cắt cũng không xoá); dán như thường.
-//! - Ctrl+←/→ và Ctrl+Backspace/Delete coi cả chuỗi là một từ. Nhấp đúp chỉ đặt con trỏ, như ô thường.
-//! - Không có hoàn tác: lịch sử sẽ giữ chữ đã xoá.
-//! - IME: `UiApp` **tắt** IME của cửa sổ khi ô che có focus (`UiHost::set_ime_allowed`), vì cửa sổ ứng viên của hệ điều
-//!   hành hiện chữ thật; rời ô hay hiện chữ thì bật lại. Ô đang soạn mà chuyển sang che
-//!   thì chữ dở được chốt vào ô, như khi mất focus. Host vẫn gửi preedit thì preedit cũng được che theo grapheme.
-//! - Số grapheme vẫn thấy được, và chữ thật nằm trong bộ nhớ như chuỗi thường (không xoá trắng khi bỏ).
+//! - Copy and cut do nothing (cut does not delete either); paste works as usual.
+//! - Ctrl+←/→ and Ctrl+Backspace/Delete treat the whole string as one word. Double-click only places the cursor, as in
+//!   a normal field.
+//! - No undo: the history would keep deleted text.
+//! - IME: `UiApp` **turns off** the window's IME while a masked field has focus (`UiHost::set_ime_allowed`), because
+//!   the OS candidate window shows the real text; leaving the field or showing the text turns it back on. A field that
+//!   is composing and switches to masked has the unfinished text committed into it, as when losing focus. If the host
+//!   still sends preedit, the preedit is masked by grapheme too.
+//! - The grapheme count is still visible, and the real text lives in memory as an ordinary string (not zeroed on drop).
 //!
 //! # Clipboard
 //!
-//! `Ctrl+C`/`Ctrl+Insert` chép, `Ctrl+X`/`Shift+Delete` cắt, `Ctrl+V`/`Shift+Insert` dán (đúng các phím bổ trợ đó; Alt
-//! hay phím logo thì không). Phím tới ô theo đúng đường của phím gõ; ô trả yêu cầu, `UiApp` làm nó trên host
-//! (`UiHost::set_clipboard_text`, `UiHost::request_clipboard_text`). Luật (`changes/U-CLIPBOARD.md`):
+//! `Ctrl+C`/`Ctrl+Insert` copy, `Ctrl+X`/`Shift+Delete` cut, `Ctrl+V`/`Shift+Insert` paste (exactly those modifiers;
+//! not with Alt or the logo key). The key reaches the field by the same path as typed keys; the field returns a
+//! request, `UiApp` performs it on the host (`UiHost::set_clipboard_text`, `UiHost::request_clipboard_text`). Rules
+//! (`changes/U-CLIPBOARD.md`):
 //!
-//! - chép, cắt khi vùng chọn rỗng, và cả ba phím khi IME đang soạn (có preedit): không làm gì;
-//! - cắt: `UiApp` ghi vùng chọn rồi xin đọc lại trong cùng sự kiện; vùng chọn chỉ bị xoá khi câu trả lời là `Ok` và khớp
-//!   **từng byte** với chuỗi đã ghi, đúng đời ô đã cắt vẫn qua cổng lúc giao (dưới đây) và vùng chọn chưa đổi. Engine không báo lỗi ghi
-//!   của hệ điều hành và bỏ lệnh ghi khi cửa sổ không focus mà vẫn `Ok`; đọc lại là cách xác nhận duy nhất, và nó xác nhận
-//!   nội dung clipboard tại lúc đọc (lệnh ghi bị bỏ khi clipboard vốn chứa đúng chuỗi đó thì vẫn xoá, không mất chữ). Mọi trường
-//!   hợp khác (ghi bị từ chối, đọc lỗi, đọc thấy chuỗi khác, kể cả khi hệ điều hành chuẩn hoá xuống dòng) thì cắt chỉ là
-//!   chép, không mất chữ. Host không trả lời lần đọc, hay trả lời muộn (dưới đây), thì cắt không xoá. Xoá qua đường của
-//!   phím Delete nên `on_change` phát như thường;
-//! - câu trả lời (`PlatformEvent::ClipboardText`) chỉ được dùng khi tới **ngay sau** sự kiện phím đã xin, như engine; tới
-//!   sau một sự kiện khác (gõ, IME, đổi focus, cửa sổ mất focus, hẹn giờ...) thì bị bỏ: không dán, cắt không xoá. `UiApp::post`
-//!   với scope mà `handle` trả thuộc cùng sự kiện đó, không phải sự kiện khác; `post` với scope cũ không xin được. `UiApp` không hỗ trợ host trả lời muộn
-//!   (`UiHost::request_clipboard_text`);
-//! - dán: `UiApp` nhớ **đời** của ô (id và thế hệ); câu trả lời đúng hạn tới ô đã xin **như chữ đã chốt**, chỉ khi đúng
-//!   đời đó còn sống (ô bị gỡ rồi thêm lại, hay bị đặt lại, cùng id là ô khác: không nhận), qua cùng cổng với văn bản độc
-//!   lập (IME chốt chữ), nên bộ lọc một dòng, `max_len` và `on_change` là của đường gõ. Ô phải vẫn đang focus, không vô
-//!   hiệu, có vùng, trong phạm vi modal, và cửa sổ có focus lúc câu trả lời tới; không thì không nhận gì. Câu trả lời lỗi
-//!   (`NotText`, `NotAllowed`...) không đổi gì. Câu trả lời của ô không tới `Ui::on_platform_event`, trừ khi app cũng đã
-//!   xin trong cùng sự kiện (`UiCx::request_clipboard_text`);
-//! - không nội dung clipboard nào được in hay log.
+//! - copy, cut with an empty selection, and all three keys while the IME is composing (there is a preedit): do nothing;
+//! - cut: `UiApp` writes the selection and then requests a read back within the same event; the selection is deleted
+//!   only when the reply is `Ok` and matches the written string **byte for byte**, the same life of the field that cut
+//!   still passes the gate at delivery time (below) and the selection is unchanged. The engine reports no OS write
+//!   errors and drops the write while the window is unfocused yet returns `Ok`; reading back is the only confirmation,
+//!   and it confirms the clipboard content at the time of reading (if the write is dropped while the clipboard already
+//!   held exactly that string it still deletes, with no text lost). In every other case (write refused, read error, a
+//!   different string read, including when the OS normalizes line breaks) cut is just copy, no text lost. If the host
+//!   does not answer the read, or answers late (below), cut does not delete. Deletion goes through the Delete key path
+//!   so `on_change` is emitted as usual;
+//! - the reply (`PlatformEvent::ClipboardText`) is used only when it arrives **right after** the key event that
+//!   requested it, as in the engine; arriving after another event (typing, IME, focus change, window losing focus,
+//!   timer...) it is discarded: no paste, cut does not delete. A `UiApp::post` with the scope that `handle` returned
+//!   belongs to that same event, not another; `post` with an old scope cannot request. `UiApp` does not support a host
+//!   that answers late (`UiHost::request_clipboard_text`);
+//! - paste: `UiApp` remembers the **life** of the field (id and generation); a timely reply reaches the requesting
+//!   field **as committed text**, only if that very life is still alive (a field removed and added again, or reset,
+//!   with the same id is a different field: it receives nothing), through the same gate as standalone text (IME
+//!   commit), so the single-line filter, `max_len` and `on_change` are those of the typing path. The field must still
+//!   be focused, not disabled, have an area, be in modal scope, and the window must have focus when the reply arrives;
+//!   otherwise it receives nothing. An error reply (`NotText`, `NotAllowed`...) changes nothing. The field's reply does
+//!   not reach `Ui::on_platform_event`, unless the app also requested in the same event
+//!   (`UiCx::request_clipboard_text`);
+//! - no clipboard content is ever printed or logged.
 //!
-//! # Đo và vẽ
+//! # Measurement and painting
 //!
-//! Vị trí con trỏ trên màn hình là một **bảng** (`CaretStops`): hoành độ tại mọi ranh giới grapheme của chữ đã vẽ,
-//! tính một lần bằng [`CaretMetrics::caret_positions`]. `UiHost::caret_metrics` cho host cài bản riêng (dựng trên một
-//! bố cục chữ); không có (mặc định, kể cả `Context` của engine được ghim: `Context` chưa có API bố cục chữ) thì dùng bản
-//! đo theo **đoạn** của [`MeasureCaret`] (mỗi đoạn ≤ 32 grapheme, cắt sau khoảng trắng; `UiApp` nhớ bề rộng của đoạn đã
-//! đo). Bảng của một ô được dùng lại giữa các khung khi chữ đã vẽ, kiểu chữ và thế hệ chữ không đổi.
+//! The on-screen cursor position is a **table** (`CaretStops`): the x at every grapheme boundary of the painted text,
+//! computed once with [`CaretMetrics::caret_positions`]. `UiHost::caret_metrics` lets the host provide its own (built
+//! on a text layout); without one (the default, including the pinned engine's `Context`: `Context` has no text layout
+//! API yet) the **segment**-based measure of [`MeasureCaret`] is used (each segment ≤ 32 graphemes, cut after
+//! whitespace; `UiApp` remembers the widths of measured segments). A field's table is reused across frames while the
+//! painted text, type style and text generation are unchanged.
 //!
-//! Mỗi lần vẽ, `UiApp` dựng **khung đã vẽ** (`TextFrame`, bất biến) của mỗi ô: chữ đã vẽ và bảng của nó, cấu trúc của
-//! chữ đó (vùng preedit trong chữ đã vẽ và vùng chuỗi đã chốt mà preedit che), gốc chữ (đã trừ độ lệch cuộn ngang giữ con
-//! trỏ trong vùng nhìn), vùng chọn, gạch chân preedit, hộp con trỏ. Khung chỉ được **chốt** khi lần vẽ dùng nó thành công
-//! (vẽ lỗi: không còn khung nào). Vẽ, hit-test và kéo chọn của chuột, vùng IME báo cho host đều đọc khung đã chốt (nguồn
-//! duy nhất), nên không lệch nhau và không bao giờ theo chữ chưa vẽ.
+//! On each paint, `UiApp` builds each field's **painted frame** (`TextFrame`, immutable): the painted text and its
+//! table, the structure of that text (the preedit region in the painted text and the region of the committed string
+//! that the preedit hides), the text origin (minus the horizontal scroll offset keeping the cursor in the viewport),
+//! the selection, the preedit underline, the cursor box. The frame is **committed** only when the paint using it
+//! succeeds (paint error: no frame at all). Painting, mouse hit-test and drag selection, and the IME area reported to
+//! the host all read the committed frame (the single source), so they do not diverge and never follow unpainted text.
 //!
-//! Preedit có thể ghép với chữ đã chốt kề nó thành một grapheme (preedit `a` trước dấu tổ hợp U+0301 đã chốt), nên biên
-//! của nó có thể nằm **giữa** một grapheme của chữ đã vẽ. Quy tắc duy nhất (`CaretStops::x_in`): vùng preedit được vẽ
-//! như dãy grapheme nhỏ nhất phủ nó; gạch chân, con trỏ IME trong preedit và ánh xạ nhấn trên preedit đều theo đó.
+//! Preedit can combine with the adjacent committed text into one grapheme (preedit `a` before a committed combining
+//! mark U+0301), so its boundary may lie **inside** a grapheme of the painted text. The only rule (`CaretStops::x_in`):
+//! the preedit region is drawn as the smallest run of graphemes covering it; the underline, the IME cursor within the
+//! preedit and the mapping of presses on the preedit all follow it.
 //!
-//! Hit-test (không đo chữ): **một** bước tìm nhị phân trên **tập đích** của khung (`TextFrame::targets`), mỗi điểm là
-//! `(hoành độ trên chữ đã vẽ, byte của chuỗi đã chốt lúc vẽ)`; điểm gần nhất cho thẳng byte, không chọn ranh giới của chữ
-//! đã vẽ rồi mới quy đổi. Không có preedit, tập đích là chính bảng (chữ đã vẽ là chuỗi đã chốt). Có preedit, tập đích
-//! (`hit_targets`, định nghĩa duy nhất) gồm các ranh giới của chuỗi đã chốt nằm hẳn ngoài gạch chân (trước: hoành độ của
-//! tiền tố; sau: hoành độ của byte tương ứng trên chữ đã vẽ) và đúng hai điểm cho gạch chân: đầu vùng bị che tại đầu gạch
-//! chân, cuối vùng bị che tại cuối gạch chân; tập này được dùng lại giữa các khung khi bảng, cấu trúc preedit và phần bị
-//! che không đổi. Sự kiện chuột có thể tới trước `RedrawRequested` khi chuỗi đã chốt đã đổi (chữ vừa gõ chưa vẽ):
-//! mỗi lần sửa sau khung được ghi thành một `Splice` neo tại chỗ sửa (không đoán bằng tiền tố chung), và vị trí được đưa
-//! qua từng lần sửa (trước chỗ sửa: giữ; trong phần bị thay: về đầu nó; sau: dịch; cuối gạch chân của preedit vừa được chốt nguyên
-//! văn: sau chữ đó). Kết quả luôn là ranh giới grapheme của
-//! chuỗi hiện tại và không bao giờ nằm sau chữ chưa vẽ ở chỗ sửa.
+//! Hit-test (without measuring text): **one** binary search step over the frame's **target set**
+//! (`TextFrame::targets`), each point being `(x on the painted text, byte of the committed string at paint time)`; the
+//! nearest point gives the byte directly, without choosing a boundary of the painted text and then converting. Without
+//! preedit, the target set is the table itself (the painted text is the committed string). With preedit, the target set
+//! (`hit_targets`, the only definition) consists of the boundaries of the committed string lying entirely outside the
+//! underline (before: x of the prefix; after: x of the corresponding byte on the painted text) and exactly two points
+//! for the underline: the start of the hidden region at the start of the underline, the end of the hidden region at its
+//! end; this set is reused across frames while the table, preedit structure and hidden part are unchanged. A mouse
+//! event may arrive before `RedrawRequested` when the committed string has already changed (just-typed text not yet
+//! painted): each edit after the frame is recorded as a `Splice` anchored at the edit site (not guessed by common
+//! prefix), and the position is carried through each edit (before the edit site: kept; inside the replaced part: to its
+//! start; after: shifted; the end of the underline of a preedit just committed verbatim: after that text). The result
+//! is always a grapheme boundary of the current string and never lies after unpainted text at the edit site.
 //!
-//! # Nhấp nháy
+//! # Blinking
 //!
-//! Con trỏ nhấp nháy theo `theme.motion.caret_blink` bằng **một** hẹn giờ nội bộ của UI, chỉ khi có ô đang focus **và**
-//! cửa sổ đang có focus; không có thì không có hẹn nào. Mỗi lần đổi chủ hay sửa chữ, hẹn cũ bị huỷ trước khi hẹn mới
-//! được tạo (con trỏ hiện lại ngay). Host từ chối hẹn (hết ngân sách) thì con trỏ đứng yên ở trạng thái hiện. Pha được
-//! đồng bộ với ô đang focus của khung **trước** khi khung đó được dựng (ô vừa nhận focus, kể cả ô của modal vừa mở, vẽ con
-//! trỏ ngay ở khung đầu). Hẹn đã xin huỷ mà host báo đã bắn được nhớ tới khi sự kiện tới muộn của nó tới (rồi bị bỏ, không
-//! tới app); không có trần: theo hợp đồng của `UiHost::cancel_timer`, mỗi id được nhớ là đúng một sự kiện còn chờ giao.
+//! The cursor blinks per `theme.motion.caret_blink` using **one** internal UI timer, only while a field is focused
+//! **and** the window has focus; otherwise there is no timer. On every change of owner or text edit, the old timer is
+//! cancelled before the new one is created (the cursor reappears immediately). If the host refuses the timer (out of
+//! budget) the cursor stays still in the visible state. The phase is synced with the focused field of a frame
+//! **before** that frame is built (a field that just received focus, including a field of a just-opened modal, draws
+//! the cursor in the very first frame). Timers requested to be cancelled that the host reports as already fired are
+//! remembered until their late event arrives (then dropped, not reaching the app); there is no cap: per the
+//! `UiHost::cancel_timer` contract, each remembered id is exactly one event still awaiting delivery.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -150,11 +169,11 @@ pub use crate::host::CaretMetrics;
 // ---------------------------------------------------------------------------------------------
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Ô nhập văn bản một dòng (xem [`crate::widgets::text_input`]). Rộng `Fill` mặc định, cao
-    /// `controls.control_height`; focus được, hình con trỏ chuột `Text`.
+    /// Experimental: Single-line text input (see [`crate::widgets::text_input`]). `Fill` width by default,
+    /// `controls.control_height` tall; focusable, mouse cursor shape `Text`.
     ///
-    /// Trạng thái soạn thảo bám theo [`WidgetId`]: ô nên có `with_key`, nhất là khi có anh em được chèn hay xoá phía
-    /// trước.
+    /// Editing state follows the [`WidgetId`]: the field should have `with_key`, especially when siblings are inserted
+    /// or removed before it.
     pub fn text_input(t: TextInput<Msg>) -> Self {
         Self::new(ElementKind::TextInput(t)).width(Length::Fill(1.0))
     }
@@ -322,28 +341,31 @@ pub(crate) fn grapheme_boundaries(text: &str) -> Vec<usize> {
     out
 }
 
-/// Experimental: [`CaretMetrics`] dựng trên một bản đo chữ (`TextMeasure`), cho host không có API bố cục chữ (như
-/// `Context` của engine được ghim: chỉ có `measure_text`).
+/// Experimental: [`CaretMetrics`] built on a text measure (`TextMeasure`), for hosts without a text layout API (like
+/// the pinned engine's `Context`: it only has `measure_text`).
 ///
-/// Chữ được chia thành **đoạn**: một đoạn kết thúc sau grapheme có khoảng trắng hoặc khi đủ 32 grapheme. Hoành độ của một
-/// ranh giới là tổng bề rộng các đoạn trước nó cộng bề rộng **tiền tố trong đoạn** của nó; mỗi đoạn được đo riêng, nên chi
-/// phí là O(số grapheme × độ dài đoạn) chứ không O(n²) như đo tiền tố của cả chuỗi. Tiền tố kết thúc bằng khoảng trắng
-/// được đo kèm một chữ mốc rồi trừ bề rộng mốc, để dấu cách cuối vẫn đẩy con trỏ đi dù bản đo bỏ khoảng trắng cuối dòng.
+/// Text is divided into **segments**: a segment ends after a whitespace grapheme or at 32 graphemes. The x of a
+/// boundary is the sum of the widths of the preceding segments plus the width of its **in-segment prefix**; each
+/// segment is measured separately, so the cost is O(grapheme count × segment length), not O(n²) as with measuring
+/// prefixes of the whole string. A prefix ending in whitespace is measured with a marker character and then the
+/// marker's width is subtracted, so a trailing space still pushes the cursor even if the measure drops trailing
+/// whitespace.
 ///
-/// Tab là một đoạn riêng: nó nhảy tới mốc kế tiếp tính từ **đầu chuỗi**, khoảng cách mốc là bề rộng đo được của một tab đứng
-/// một mình (như engine: mỗi mốc 8 dấu cách).
+/// A tab is a segment of its own: it jumps to the next stop counted from the **start of the string**, the stop distance
+/// being the measured width of a lone tab (like the engine: each stop is 8 spaces).
 ///
-/// Giới hạn: kerning giữa hai đoạn (sau khoảng trắng, hay giữa hai khúc 32 grapheme của một chuỗi liền không có khoảng
-/// trắng) và giữa hai phía của con trỏ không được tính; chữ hai chiều chưa hỗ trợ. `UiApp` dùng cùng cách chia và nhớ
-/// bề rộng của đoạn đã đo (theo kiểu chữ và thế hệ chữ), nên sửa chữ chỉ đo lại đoạn mới.
+/// Limitations: kerning between two segments (after whitespace, or between two 32-grapheme chunks of an unbroken string
+/// without whitespace) and between the two sides of the cursor is not accounted for; bidirectional text is not yet
+/// supported. `UiApp` uses the same splitting and remembers measured segment widths (by type style and text
+/// generation), so editing only re-measures new segments.
 ///
-/// # `stops` không hợp lệ
+/// # Invalid `stops`
 ///
-/// `caret_positions` không panic với bất kỳ đầu vào nào. `stops` phải tăng ngặt, bắt đầu ở 0, kết thúc ở `text.len()`
-/// và mọi phần tử nằm trên ranh giới ký tự UTF-8 của `text`; vi phạm một điều (ví dụ `text = "é"`, `stops = [0, 1, 2]`:
-/// byte 1 nằm giữa `é`) thì kết quả là `Vec` **rỗng** (không đo gì; nơi gọi theo hợp đồng của
-/// [`CaretMetrics::caret_positions`] coi mọi hoành độ là 0). Ranh giới ký tự không phải ranh giới grapheme vẫn được đo như
-/// đã cho.
+/// `caret_positions` does not panic on any input. `stops` must be strictly increasing, start at 0, end at `text.len()`
+/// and every element must lie on a UTF-8 character boundary of `text`; violating one of these (for example
+/// `text = "é"`, `stops = [0, 1, 2]`: byte 1 is inside `é`) yields an **empty** `Vec` (nothing measured; a caller
+/// following the [`CaretMetrics::caret_positions`] contract treats every x as 0). Character boundaries that are not
+/// grapheme boundaries are still measured as given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MeasureCaret<M>(pub M);
 

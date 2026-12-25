@@ -1,20 +1,21 @@
-//! Vẽ `Button`: nền theo sắc thái, lớp trạng thái hover/pressed, chữ căn giữa.
+//! Paints `Button`: background by tone, hover/pressed state layer, centred text.
 //!
-//! | `Tone` | nền | chữ | lớp trạng thái |
+//! | `Tone` | background | text | state layer |
 //! |---|---|---|---|
 //! | `Secondary` | `surface_variant` | `on_surface` | `on_surface` |
 //! | `Primary` | `primary` | `on_primary` | `on_surface` |
 //! | `Danger` | `error` | `on_error` | `on_surface` |
-//! | `Ghost` | không | `primary` (hoặc màu "trên" nền nếu nền là `Primary`/`Selection`) | như màu chữ |
+//! | `Ghost` | none | `primary` (or the background's "on" color if the background is `Primary`/`Selection`) | like text |
 //!
-//! Lớp trạng thái của nút có nền dùng `on_surface` chứ không dùng `on_primary`/`on_error`: `on_surface` đối nghịch
-//! với chữ của nút ở cả hai theme (tối trên nền primary sáng-chữ-trắng, sáng trên nền primary tối-chữ-tối), nên
-//! phủ lớp này chỉ làm tăng tương phản của chữ thay vì giảm (lớp `on_primary` đưa chữ trắng trên nền xanh của theme
-//! sáng xuống 3,8:1 khi nhấn).
+//! The state layer of a button with a background uses `on_surface` rather than `on_primary`/`on_error`: `on_surface`
+//! opposes the button's text in both themes (dark over the light theme's primary with white text, light over the dark
+//! theme's primary with dark text), so overlaying it only raises the text contrast instead of lowering it (an
+//! `on_primary` layer takes the light theme's white text on blue down to 3.8:1 when pressed).
 //!
-//! Viền theo `StyleProps::border`; khi là `None`, nút `Secondary` có viền `Outline` còn các sắc thái khác không
-//! viền (nút phụ cần viền `outline` ≥ 3:1 để nhận ra ranh giới, WCAG 1.4.11). Vô hiệu (`disabled`): mọi màu nhân
-//! alpha `state_layers.disabled` (WCAG 1.4.3 miễn tương phản cho điều khiển vô hiệu) và không có lớp trạng thái.
+//! The border follows `StyleProps::border`; when `None`, a `Secondary` button has an `Outline` border and the other
+//! tones have none (a secondary button needs an `outline` border ≥ 3:1 to make its boundary recognizable, WCAG
+//! 1.4.11). Disabled (`disabled`): every color is multiplied by the alpha `state_layers.disabled` (WCAG 1.4.3
+//! exempts disabled controls from contrast) and there is no state layer.
 
 use crate::components::{BorderRole, SurfaceRole, Tone};
 use crate::engine::display_list::{RectPrimitive, TextPrimitive};

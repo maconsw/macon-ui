@@ -7,34 +7,36 @@ use crate::callback::Callback;
 use crate::components::KeyCapture;
 use crate::text_edit::{TextEditState, multiline_text};
 
-/// Experimental: Trần mặc định của chuỗi trong [`TextArea`] khi người dùng gõ hay dán: 1 MiB (1.048.576 byte UTF-8). Giá
-/// trị do app đưa vào không bị cắt (xem [`TextArea::max_bytes`]).
+/// Experimental: The default cap on the string in [`TextArea`] when the user types or pastes: 1 MiB (1,048,576 UTF-8
+/// bytes). A value supplied by the app is not truncated (see [`TextArea::max_bytes`]).
 pub const DEFAULT_MAX_BYTES: usize = 1 << 20;
 
-/// Experimental: Số dòng thấp nhất mặc định của [`TextArea`].
+/// Experimental: The default minimum number of lines of [`TextArea`].
 pub const DEFAULT_MIN_ROWS: usize = 3;
 
-/// Experimental: Số dòng cao nhất mặc định của [`TextArea`].
+/// Experimental: The default maximum number of lines of [`TextArea`].
 pub const DEFAULT_MAX_ROWS: usize = 8;
 
-/// Experimental: Cách xuống dòng mềm của [`TextArea`] (quy tắc duy nhất, hàm `wrap_lines`). Không bao giờ ngắt giữa một
-/// grapheme. Bề rộng ngắt là bề rộng vùng nội dung trừ bề rộng con trỏ; bề rộng không hữu hạn hay `≤ 0` thì không ngắt.
+/// Experimental: The soft wrapping mode of [`TextArea`] (the single rule, function `wrap_lines`). Never breaks inside a
+/// grapheme. The wrap width is the content area width minus the caret width; a non-finite or `≤ 0` width does not wrap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 #[non_exhaustive]
 pub enum Wrap {
-    /// Experimental: Không xuống dòng mềm: mỗi đoạn một dòng, cuộn ngang theo con trỏ.
+    /// Experimental: No soft wrapping: one line per paragraph, scrolling horizontally with the caret.
     None,
-    /// Experimental: Ngắt sau khoảng trắng (cơ hội ngắt: ranh giới ngay sau một grapheme toàn khoảng trắng ngắt được, hay
-    /// U+200B; khoảng trắng không ngắt như U+00A0 không phải cơ hội). Dòng dài nhất mà bề rộng **không tính khoảng trắng
-    /// cuối** vừa vùng (khoảng trắng treo); từ dài hơn vùng thì ngắt theo grapheme. Đơn giản hoá của UAX #14.
+    /// Experimental: Breaks after whitespace (break opportunity: the boundary right after a breakable all-whitespace
+    /// grapheme, or U+200B; non-breaking spaces such as U+00A0 are not opportunities). The longest line whose width
+    /// **excluding trailing whitespace** fits the area (hanging whitespace); a word longer than the area breaks by
+    /// grapheme. A simplification of UAX #14.
     #[default]
     Word,
-    /// Experimental: Ngắt ở bất kỳ ranh giới grapheme nào: dòng dài nhất vừa vùng, ít nhất một grapheme.
+    /// Experimental: Breaks at any grapheme boundary: the longest line that fits the area, at least one grapheme.
     Anywhere,
 }
 
-/// Experimental: Mô tả một ô soạn văn bản nhiều dòng (xem [`crate::widgets::text_area`]). Dựng bằng [`TextArea::new`] rồi đặt vào cây
-/// bằng [`Element::text_area`](crate::components::Element::text_area). Kiểu chữ theo [`Element::text_role`](crate::components::Element::text_role) như mọi widget có chữ.
+/// Experimental: Describes a multi-line text editor (see [`crate::widgets::text_area`]). Built with [`TextArea::new`]
+/// then placed in the tree with [`Element::text_area`](crate::components::Element::text_area). The text style follows
+/// [`Element::text_role`](crate::components::Element::text_role) like every widget with text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextArea<Msg> {
     pub(crate) value: String,
@@ -48,8 +50,9 @@ pub struct TextArea<Msg> {
 }
 
 impl<Msg> TextArea<Msg> {
-    /// Experimental: Ô hiển thị `value` (chuỗi do app giữ, quy tắc chữ nhiều dòng của lõi); `on_change` đổi chuỗi mới (đã
-    /// chốt) thành thông điệp. Mặc định: [`Wrap::Word`], `rows(3, 8)`, trần [`DEFAULT_MAX_BYTES`].
+    /// Experimental: An editor showing `value` (a string kept by the app, the core's multi-line text rules);
+    /// `on_change` turns the new (committed) string into a message. Default: [`Wrap::Word`], `rows(3, 8)`, cap
+    /// [`DEFAULT_MAX_BYTES`].
     pub fn new(
         value: impl Into<String>,
         on_change: impl Fn(String) -> Msg + Send + Sync + 'static,
@@ -66,8 +69,8 @@ impl<Msg> TextArea<Msg> {
         }
     }
 
-    /// Experimental: Chữ gợi ý hiện khi chuỗi và preedit đều rỗng (quy tắc chữ nhiều dòng; mỗi đoạn một dòng, không ngắt
-    /// mềm). Màu như chữ gợi ý của `TextInput`.
+    /// Experimental: Placeholder shown when both the string and preedit are empty (multi-line text rules; one line per
+    /// paragraph, no soft wrap). Colored like `TextInput`'s placeholder.
     #[must_use]
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         let text = text.into();
@@ -78,15 +81,15 @@ impl<Msg> TextArea<Msg> {
         self
     }
 
-    /// Experimental: Cách xuống dòng mềm (mặc định [`Wrap::Word`]).
+    /// Experimental: The soft wrapping mode (default [`Wrap::Word`]).
     #[must_use]
     pub fn wrap(mut self, wrap: Wrap) -> Self {
         self.wrap = wrap;
         self
     }
 
-    /// Experimental: Số dòng của ô: cao `min..=max` dòng theo số **đoạn** của `value` (dòng mềm không làm ô cao thêm). `min`
-    /// 0 thành 1; `max < min` thành `min`.
+    /// Experimental: The editor's line count: `min..=max` lines tall by the number of **paragraphs** of `value` (soft
+    /// lines do not make it taller). `min` 0 becomes 1; `max < min` becomes `min`.
     #[must_use]
     pub fn rows(mut self, min: usize, max: usize) -> Self {
         let min = min.max(1);
@@ -95,25 +98,26 @@ impl<Msg> TextArea<Msg> {
         self
     }
 
-    /// Experimental: Thông điệp phát khi nhấn Shift+Enter hoặc Ctrl+Enter (không lặp) lúc ô đang focus.
+    /// Experimental: The message emitted on Shift+Enter or Ctrl+Enter (not repeats) while the editor is focused.
     #[must_use]
     pub fn on_submit(mut self, msg: Msg) -> Self {
         self.on_submit = Some(msg);
         self
     }
 
-    /// Experimental: Trần số **byte** UTF-8 mà gõ, dán hay IME làm chuỗi dài tới được (mặc định [`DEFAULT_MAX_BYTES`]);
-    /// phần vượt quá bị cắt ở ranh giới grapheme.
+    /// Experimental: The cap on the number of UTF-8 **bytes** that typing, pasting or IME can grow the string to
+    /// (default [`DEFAULT_MAX_BYTES`]); the excess is cut at a grapheme boundary.
     ///
-    /// `value` của app **không bao giờ bị cắt**, kể cả khi dài hơn trần: nó hiện trọn và `on_change` nhận trọn chuỗi. Khi đó
-    /// người dùng xoá được, thay vùng chọn bằng chữ không dài hơn được, nhưng không làm chuỗi dài thêm được.
+    /// The app's `value` is **never truncated**, even if longer than the cap: it is shown whole and `on_change`
+    /// receives the whole string. Then the user can delete, or replace the selection with text that is no longer, but
+    /// cannot make the string longer.
     #[must_use]
     pub fn max_bytes(mut self, bytes: usize) -> Self {
         self.max_bytes = bytes;
         self
     }
 
-    /// Experimental: Chuỗi do app đưa vào.
+    /// Experimental: The string supplied by the app.
     pub fn value(&self) -> &str {
         &self.value
     }

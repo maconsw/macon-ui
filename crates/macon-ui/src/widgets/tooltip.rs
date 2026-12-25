@@ -1,30 +1,34 @@
-//! Chú thích của một phần tử ([`Element::tooltip`](crate::components::Element::tooltip)): chữ ngắn hiện cạnh nó, trên mọi thứ khác.
+//! The tooltip of an element ([`Element::tooltip`](crate::components::Element::tooltip)): short text shown next to it,
+//! above everything else.
 //!
-//! # Khi nào hiện
-//! - Con trỏ ở trên phần tử 500 ms (rê bên trong nó không tính lại), hoặc phần tử nhận focus bằng Tab, Shift+Tab hay hợp phím
-//!   thoát focus và 500 ms trôi qua. Focus do nhấp chuột hay do app đặt (`UiCx::focus`) không tính.
-//! - Phần tử lồng nhau: phần tử **trong cùng** có chú thích. Phần tử vô hiệu vẫn có. Với bàn phím chỉ xét chính widget đang focus,
-//!   không xét tổ tiên.
-//! - Chỉ một chú thích một lúc: của thiết bị dùng sau cùng.
+//! # When it shows
+//! - The pointer has been over the element for 500 ms (moving within it does not restart), or the element received
+//!   focus via Tab, Shift+Tab or the focus escape chord and 500 ms have passed. Focus from a mouse click or set by the
+//!   app (`UiCx::focus`) does not count.
+//! - Nested elements: the **innermost** element with a tooltip. A disabled element still has one. For the keyboard only
+//!   the focused widget itself is considered, not ancestors.
+//! - Only one tooltip at a time: that of the device used last.
 //!
-//! # Khi nào ẩn
-//! Con trỏ rời phần tử, focus đi nơi khác, nhấn nút chuột bất kỳ, cuộn, nhấn phím bất kỳ, cửa sổ mất focus, hoặc một `Modal` hay
-//! `Popup` mở phía trên. Sau khi ẩn vì nhấn, cuộn hay phím, chú thích chỉ hiện lại khi con trỏ hay focus rời phần tử rồi quay lại. Esc
-//! ẩn chú thích **và** vẫn làm việc của nó (đóng modal, tới app).
+//! # When it hides
+//! The pointer leaves the element, focus goes elsewhere, any mouse button is pressed, scrolling, any key press, the
+//! window loses focus, or a `Modal` or `Popup` opens on top. After hiding due to a press, scroll or key, the tooltip
+//! only shows again after the pointer or focus leaves the element and comes back. Esc hides the tooltip **and** still
+//! does its job (closes a modal, reaches the app).
 //!
-//! # Không đụng gì khác
-//! Chú thích không nhận focus, không chặn nhấp hay cuộn, không có trong cây và không có id. Hiện và ẩn chỉ vẽ lại một khung, không
-//! gọi `view`; đứng yên thì không có khung hay hẹn giờ nào. App không nhận thông điệp nào về nó, nên thông tin chỉ có ở chú thích
-//! là thông tin người dùng màn hình cảm ứng không thấy: đừng để điều cần thiết ở đó.
+//! # Touches nothing else
+//! The tooltip takes no focus, does not block clicks or scrolling, is not in the tree and has no id. Showing and
+//! hiding only repaint one frame, without calling `view`; at rest there are no frames or timers. The app receives no
+//! message about it, so information found only in a tooltip is information touchscreen users do not see: do not put
+//! anything essential there.
 //!
-//! # Vẽ
-//! Chữ `caption`, xuống dòng ở 320 dp (hay bề rộng cửa sổ, nếu hẹp hơn), nền `surface`, viền. Nằm dưới phần tử và trùng mép trái;
-//! không đủ chỗ thì lật lên trên, rồi kẹp vào cửa sổ (cùng quy tắc với [`Popup`](crate::widgets::popup::Popup)). Chú thích cao hơn cửa
-//! sổ bị cắt ở đáy.
+//! # Painting
+//! `caption` text, wrapping at 320 dp (or the window width, if narrower), `surface` background, border. It sits below
+//! the element with left edges aligned; if there is not enough room it flips above, then is clamped to the window
+//! (same rule as [`Popup`](crate::widgets::popup::Popup)). A tooltip taller than the window is cut at the bottom.
 //!
-//! # Giới hạn
-//! Chỉ chữ, một kiểu; khoảng chờ cố định. Hàng của `ListView`, `VirtualList` và `Table` không có chú thích riêng (widget trong ô thì
-//! có).
+//! # Limitations
+//! Text only, one style; fixed delay. Rows of `ListView`, `VirtualList` and `Table` have no tooltip of their own
+//! (widgets in cells do).
 
 use std::sync::Arc;
 

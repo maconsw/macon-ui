@@ -1,8 +1,10 @@
-//! `SplitPane` (experimental, U-SPLIT): nhiều cột hay hàng, giữa hai ô kề nhau có một vạch kéo để đổi cỡ.
+//! `SplitPane` (experimental, U-SPLIT): several columns or rows, with a draggable divider between adjacent panes to
+//! resize them.
 //!
-//! [`Element::split_pane`] nhận một [`SplitPane`]: các [`Pane`] theo thứ tự và thông điệp `on_resize`. Mỗi ô có cỡ khai
-//! (`Pane::fixed`: dp; `Pane::fill`: trọng số chia phần còn lại) và cỡ tối thiểu. Lồng `SplitPane` trong một ô để có cột trong
-//! hàng. Bảng nhiều hàng có cột kéo được: [`crate::widgets::table`].
+//! [`Element::split_pane`] takes a [`SplitPane`]: the [`Pane`]s in order and an `on_resize` message. Each pane has a
+//! declared size (`Pane::fixed`: dp; `Pane::fill`: a weight sharing the remainder) and a minimum size. Nest a
+//! `SplitPane` inside a pane to have columns within rows. A multi-row table with draggable columns:
+//! [`crate::widgets::table`].
 //!
 //! ```
 //! use macon_ui::components::Element;
@@ -12,61 +14,70 @@
 //! enum Msg {
 //!     Cols(Vec<f32>),
 //! }
-//! // App giữ `cols`, khởi tạo `vec![220.0, 1.0, 280.0]`; `update`: `Msg::Cols(cols) => self.cols = cols`.
+//! // The app keeps `cols`, initialized to `vec![220.0, 1.0, 280.0]`; `update`: `Msg::Cols(cols) => self.cols = cols`.
 //! let cols = [220.0, 1.0, 280.0];
 //! let view: Element<Msg> = Element::split_pane(SplitPane::row(
 //!     vec![
-//!         Pane::fixed(Element::label("Thư mục"), cols[0]).min(160.0),
-//!         Pane::fill(Element::label("Tệp"), cols[1]).min(240.0),
-//!         Pane::fixed(Element::label("Chi tiết"), cols[2]).min(200.0),
+//!         Pane::fixed(Element::label("Folders"), cols[0]).min(160.0),
+//!         Pane::fill(Element::label("Files"), cols[1]).min(240.0),
+//!         Pane::fixed(Element::label("Details"), cols[2]).min(200.0),
 //!     ],
 //!     Msg::Cols,
 //! ));
-//! assert_eq!(view.children().len(), 5, "ba ô và hai vạch");
+//! assert_eq!(view.children().len(), 5, "three panes and two dividers");
 //! ```
 //!
-//! # Hợp đồng về cỡ
+//! # Size contract
 //!
-//! App giữ cỡ. `on_resize` đưa cỡ **dp hiện tại của mọi ô**, theo thứ tự; app đưa thẳng lại vào `Pane::fixed` và `Pane::fill`
-//! (với `fill`, dp làm trọng số cho đúng cỡ đó). Cửa sổ nhỏ hơn tổng cỡ thì các ô co lại từ ô cuối, trước hết xuống `min`,
-//! nhưng **không** phát gì, nên phóng to lại thì cỡ trở về như cũ. Không có ô `fill` nào thì ô cuối nhận phần còn lại: các ô
-//! luôn phủ kín vùng chứa.
+//! The app keeps the sizes. `on_resize` delivers the **current dp size of every pane**, in order; the app passes them
+//! straight back into `Pane::fixed` and `Pane::fill` (with `fill`, dp used as weights gives exactly that size). When
+//! the window is smaller than the total size the panes shrink from the last one, first down to `min`, but **nothing**
+//! is emitted, so enlarging again restores the previous sizes. With no `fill` pane the last pane takes the remainder:
+//! the panes always cover the container.
 //!
-//! Vì mỗi lần đổi báo cỡ **đang thấy** của mọi ô, kéo khi cửa sổ đang co thì cỡ đã co của các ô khác cũng thành cỡ app giữ: phóng
-//! to lại không trả chúng về cỡ trước khi co.
+//! Because every change reports the **currently visible** size of every pane, dragging while the window is shrunk
+//! makes the shrunk sizes of the other panes the sizes the app keeps: enlarging again does not return them to their
+//! pre-shrink sizes.
 //!
-//! Vùng chứa cao (hay rộng) theo nội dung dọc trục của nó (`Length::Hug`, ví dụ trong `ScrollView`) thì chỉ dùng ô `fixed`: cỡ tự
-//! nhiên tính ô `fill` bằng `min`, vì trọng số không phải dp, nên ô `fill` không giữ được cỡ vừa kéo và các ô nhảy lúc nhả. Ô `fill`
-//! có `min` 0 mà bị kéo về 0 thì trọng số cũng thành 0, và phần dư khi phóng to về ô cuối: cho nó một `min` dương.
+//! A container that is as tall (or wide) as its content along its axis (`Length::Hug`, for example inside a
+//! `ScrollView`) should only use `fixed` panes: the natural size counts a `fill` pane as `min`, because a weight is
+//! not dp, so a `fill` pane cannot keep the size just dragged and the panes jump on release. A `fill` pane with `min`
+//! 0 that is dragged to 0 gets weight 0 too, and the surplus on enlarging goes to the last pane: give it a positive
+//! `min`.
 //!
-//! # Chuột
+//! # Mouse
 //!
-//! Kéo vạch chỉ đổi hai ô kề nó, không ô nào xuống dưới `min`. Khi đang kéo, UI giữ cỡ tạm và chỉ layout lại: `view` không chạy.
-//! `on_resize` phát một lần lúc nhả nếu cỡ có đổi; với [`SplitPane::live`] thì phát ở mỗi lần cỡ đổi. App bỏ qua thông điệp
-//! thì cỡ cũ hiện lại. Lần kéo bị bỏ, không phát gì, khi cửa sổ mất focus, modal mở, vùng chứa bị vô hiệu, hay số ô đổi. Nhấn
-//! vạch không lấy focus của ô đang gõ. Lăn chuột cuộn `ScrollView` chứa vạch ngang khi đang kéo thì vạch vẫn theo con trỏ, tức cỡ
-//! đổi thêm đúng đoạn vừa cuộn.
+//! Dragging a divider only changes the two adjacent panes, and no pane goes below `min`. While dragging, the UI keeps
+//! temporary sizes and only relayouts: `view` does not run. `on_resize` fires once on release if the sizes changed;
+//! with [`SplitPane::live`] it fires on every size change. If the app ignores the message, the old sizes reappear. A
+//! drag is abandoned, emitting nothing, when the window loses focus, a modal opens, the container is disabled, or the
+//! pane count changes. Pressing a divider does not take focus from the input being typed in. If the wheel scrolls a
+//! `ScrollView` containing a horizontal divider while dragging, the divider still follows the pointer, so the size
+//! changes further by exactly the amount just scrolled.
 //!
-//! # Bàn phím
+//! # Keyboard
 //!
-//! Vạch là một điểm dừng của Tab, đứng giữa hai ô của nó; app đưa focus tới bằng [`splitter_key`]. ←/→ (cột) hay ↑/↓ (hàng) dời 16
-//! dp, Home/End tới hai mép; giữ phím thì dời tiếp. Mỗi lần dời phát `on_resize` ngay; ở mép thì không phát. Khi đang kéo bằng
-//! chuột, phím không làm gì.
+//! A divider is a Tab stop, between its two panes; the app moves focus to it with [`splitter_key`]. ←/→ (columns) or
+//! ↑/↓ (rows) move 16 dp, Home/End go to the two limits; holding a key keeps moving. Each move fires `on_resize`
+//! immediately; at a limit nothing fires. While dragging with the mouse, keys do nothing.
 //!
-//! # Vùng bấm và đệm
+//! # Hit area and padding
 //!
-//! Vạch dày `Theme::controls.splitter_size`, mặc định 8 dp: nhỏ hơn 24 dp của WCAG 2.5.8.
-//! [`audit_targets`](crate::testing::audit_targets) chấp nhận bề dày này như một ngoại lệ của dự án; app cần đạt 2.5.8 thì nâng
-//! token lên 24.
+//! A divider is `Theme::controls.splitter_size` thick, 8 dp by default: smaller than the 24 dp of WCAG 2.5.8.
+//! [`audit_targets`](crate::testing::audit_targets) accepts this thickness as a project exception; an app that must
+//! meet 2.5.8 raises the token to 24.
 //!
-//! Mỗi ô cắt nội dung của nó. Vòng focus nằm **ngoài** widget, nên widget focus được đặt sát mép ô bị cắt mất vòng: cho nội dung ô
-//! một `padding` ít nhất bằng `Theme::controls.focus_ring_width`.
+//! Each pane clips its content. The focus ring lies **outside** the widget, so a focusable widget placed flush against
+//! the pane edge has its ring cut off: give the pane content a `padding` of at least
+//! `Theme::controls.focus_ring_width`.
 //!
-//! # Bảng có cột kéo được
+//! # A table with draggable columns
 //!
-//! Bảng chỉ có chữ thì dùng [`crate::widgets::table`]. Cách tự dựng dưới đây dành cho bảng nhỏ có widget trong ô.
+//! For a text-only table use [`crate::widgets::table`]. The hand-built way below is for small tables with widgets in
+//! cells.
 //!
-//! Tiêu đề là `split_pane`, mỗi hàng là `Element::row` dùng lại các cỡ của tiêu đề (đủ mã ở `examples/split.rs`):
+//! The header is a `split_pane`, each row is an `Element::row` reusing the header's sizes (full code in
+//! `examples/split.rs`):
 //!
 //! ```
 //! use macon_ui::components::Element;
@@ -78,8 +89,8 @@
 //! let (cols, min) = ([1.0, 120.0], 64.0);
 //! let header = SplitPane::row(
 //!     vec![
-//!         Pane::fill(Element::label("Tên"), cols[0]).min(min),
-//!         Pane::fixed(Element::label("Cỡ"), cols[1]).min(min),
+//!         Pane::fill(Element::label("Name"), cols[0]).min(min),
+//!         Pane::fixed(Element::label("Size"), cols[1]).min(min),
 //!     ],
 //!     |cols| cols,
 //! );
@@ -89,7 +100,7 @@
 //!     Element::scroll_view(vec![text]).width(width).min_size(Size::new(min, 0.0))
 //! };
 //! let row = Element::row(vec![
-//!     cell("ban-ke.txt", Length::Fill(cols[0])),
+//!     cell("report.txt", Length::Fill(cols[0])),
 //!     cell("12 KB", Length::Fixed(cols[1])),
 //! ])
 //! .gap(Theme::light().controls.splitter_size)
@@ -98,12 +109,14 @@
 //! assert_eq!(table.children().len(), 2);
 //! ```
 //!
-//! `Element::row` không cắt con: nhãn trong ô cỡ cố định dài hơn ô thì vẽ tràn sang ô bên (ô của `split_pane` và của `Table` thì
-//! cắt). Vì thế mỗi ô ở trên là một `scroll_view` quanh nhãn một dòng: nó cắt chữ ở mép ô, và không có gì để cuộn dọc.
+//! `Element::row` does not clip its children: a label longer than a fixed-size cell paints over into the next cell
+//! (cells of `split_pane` and of `Table` do clip). So each cell above is a `scroll_view` around a single-line label:
+//! it clips the text at the cell edge, and has nothing to scroll vertically.
 //!
-//! Để hàng thẳng với tiêu đề: `Pane::fixed` đi với `Length::Fixed`, `Pane::fill` với `Length::Fill`, cùng `min`; khe của hàng bằng
-//! bề dày vạch; có ít nhất một cột `fill`; tiêu đề `Hug` theo chiều cao và `live(true)` để hàng theo kịp khi đang kéo. Giới hạn:
-//! vùng chứa hẹp hơn tổng các cột thì tiêu đề co còn hàng thì tràn, nên hai bên thôi thẳng.
+//! For rows to line up with the header: `Pane::fixed` goes with `Length::Fixed`, `Pane::fill` with `Length::Fill`,
+//! same `min`; the row gap equals the divider thickness; there is at least one `fill` column; the header is `Hug` in
+//! height and `live(true)` so rows keep up while dragging. Limitation: when the container is narrower than the sum of
+//! the columns the header shrinks while the rows overflow, so the two stop lining up.
 
 use crate::components::{Element, ElementKind, SurfaceRole};
 use crate::engine::display_list::RectPrimitive;
@@ -176,8 +189,9 @@ fn middle_line(painter: &Painter<'_>, rect: Rect, axis: SplitAxis, width: f32) -
 }
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Các ô ngăn bằng vạch kéo được (xem [`crate::widgets::split`]). Mặc định `Fill` cả hai trục. Con của node
-    /// lần lượt là ô 0, vạch 0, ô 1...; vạch thứ `i` có khoá [`splitter_key`]`(i)`. Không hay một ô thì không có vạch.
+    /// Experimental: Panes separated by draggable dividers (see [`crate::widgets::split`]). `Fill` on both axes by
+    /// default. The node's children are pane 0, divider 0, pane 1... in turn; the `i`th divider has the key
+    /// [`splitter_key`]`(i)`. With zero or one pane there is no divider.
     #[must_use]
     pub fn split_pane(split: SplitPane<Msg>) -> Self {
         let SplitPane {

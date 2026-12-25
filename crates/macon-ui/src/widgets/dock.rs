@@ -1,7 +1,8 @@
-//! `Dock` (experimental, U-DOCK): khung bảng ghép được. Vùng chứa chia lồng nhau, mỗi ô là một nhóm tab.
+//! `Dock` (experimental, U-DOCK): composable panel frame. A container of nested splits, each pane a group of tabs.
 //!
-//! App giữ bố cục trong một [`DockTree`]. [`Element::dock`] vẽ nó và phát [`DockAction`] khi người dùng chọn tab, đóng tab hay kéo
-//! vạch; app gọi [`DockTree::apply`] với lệnh nhận được, hoặc bỏ qua để từ chối (ví dụ tệp chưa lưu).
+//! The app holds the layout in a [`DockTree`]. [`Element::dock`] draws it and emits [`DockAction`] when the user picks
+//! a tab, closes a tab or drags a divider; the app calls [`DockTree::apply`] with the received action, or ignores it to
+//! refuse (for example an unsaved file).
 //!
 //! ```
 //! use macon_ui::components::Element;
@@ -12,58 +13,67 @@
 //! enum Msg {
 //!     Dock(DockAction),
 //! }
-//! // App giữ `tree`; `update`: `Msg::Dock(action) => { self.tree.apply(action).ok(); }`.
+//! // The app holds `tree`; `update`: `Msg::Dock(action) => { self.tree.apply(action).ok(); }`.
 //! let mut tree = DockTree::new(["main.rs", "lib.rs"].map(Key::new))?;
 //! tree.insert(Key::new("log"), DockTarget::Edge(DockSide::Bottom))?;
 //! let view: Element<Msg> = Element::dock(Dock::new(
 //!     &tree,
 //!     |key| DockTab::new(key.as_str()).closable(true),
-//!     |key| Element::label(format!("Nội dung của {}", key.as_str())),
+//!     |key| Element::label(format!("Content of {}", key.as_str())),
 //!     Msg::Dock,
 //! ));
-//! assert_eq!(view.children().len(), 5, "hai thanh tab, hai nội dung, một vạch");
+//! assert_eq!(view.children().len(), 5, "two tab bars, two contents, one divider");
 //! # Ok::<(), macon_ui::widgets::dock::DockError>(())
 //! ```
 //!
-//! # Sắp xếp
+//! # Rearranging
 //!
-//! Kéo một tab quá 6 dp rồi thả phát một [`DockAction::Move`]. Trong lúc kéo, dock tô chỗ tab sẽ rơi vào và không gọi `view`:
+//! Dragging a tab more than 6 dp and dropping emits one [`DockAction::Move`]. During the drag, the dock highlights
+//! where the tab will land and does not call `view`:
 //!
-//! - trên một thanh tab: [`DockTarget::Group`], chèn vào chỗ con trỏ (cả trong thanh của chính nó);
-//! - giữa nội dung của một nhóm: vào cuối nhóm đó; gần một cạnh của nội dung (một phần tư): [`DockTarget::Beside`], chia đôi nhóm;
-//! - sát mép ngoài của dock: [`DockTarget::Edge`], thêm ô ở mép đó.
+//! - over a tab bar: [`DockTarget::Group`], inserted at the pointer position (including in its own bar);
+//! - the middle of a group's content: to the end of that group; near an edge of the content (a quarter):
+//!   [`DockTarget::Beside`], splits the group in two;
+//! - against the outer edge of the dock: [`DockTarget::Edge`], adds a pane at that edge.
 //!
-//! Esc, nhấn nút chuột khác, hay cửa sổ mất focus thì bỏ lần kéo. Thả ở chỗ cũ hoặc ngoài dock thì không phát gì.
-//! Giữ tab ở đầu một thanh tab đang tràn thì thanh tự cuộn về phía đó.
+//! Esc, pressing another mouse button, or the window losing focus abandons the drag. Dropping at the original place or
+//! outside the dock emits nothing. Holding a tab at the end of an overflowing tab bar makes the bar scroll toward that
+//! side by itself.
 //!
-//! Thanh tab đang focus mà mất bảng cuối thì focus theo bảng đó sang thanh mới, nếu app áp lệnh ngay.
+//! If a focused tab bar loses its last panel, focus follows that panel to the new bar, if the app applies the action
+//! immediately.
 //!
-//! Bàn phím, khi thanh tab đang focus, cho tab đang chọn: Ctrl+Shift+←/→ dời nó một chỗ, quá đầu mút thì sang nhóm trước hay sau và
-//! focus đi theo; Alt+Shift+mũi tên tách nó về phía đó của nhóm; Ctrl+Alt+Shift+mũi tên đưa nó ra mép đó của
-//! dock. `Ui::on_key` thấy các phím này trước, nên app đổi được. App cũng tự gọi `apply` với [`DockAction::Move`] được (nút, lệnh). WCAG 2.5.7 đòi cách chuyển bằng con trỏ mà không phải kéo: app cấp nó.
-//! [`DockTree::to_spec`] cho dữ liệu trần để app lưu, [`DockTree::from_spec`] dựng lại.
+//! Keyboard, while a tab bar is focused, for the selected tab: Ctrl+Shift+←/→ moves it one place, past the end it goes
+//! to the previous or next group and focus follows; Alt+Shift+arrow splits it off to that side of the group;
+//! Ctrl+Alt+Shift+arrow sends it to that edge of the dock. `Ui::on_key` sees these keys first, so the app can change
+//! them. The app can also call `apply` with [`DockAction::Move`] itself (button, command). WCAG 2.5.7 requires a way to
+//! move with a pointer without dragging: the app provides it. [`DockTree::to_spec`] gives plain data for the app to
+//! save, [`DockTree::from_spec`] rebuilds it.
 //!
-//! # State của bảng
+//! # Panel state
 //!
-//! Nội dung của mỗi bảng là con trực tiếp của node `dock` với khoá [`dock_panel_key`] (thay khoá mà phần tử nội dung đã có), nên
-//! chia, gộp hay chuyển nhóm không đổi id của nó: vị trí cuộn, chữ đang soạn, canvas và focus giữ nguyên. Bảng ở tab **không
-//! được chọn** không có trong cây, nên mất state đó khi chuyển tab: app giữ dữ liệu của mình.
+//! The content of each panel is a direct child of the `dock` node with key [`dock_panel_key`] (replacing any key the
+//! content element already had), so splitting, merging or moving between groups does not change its id: scroll
+//! position, text being composed, canvas and focus are preserved. Panels in **unselected** tabs are not in the tree, so
+//! they lose that state when switching tabs: the app keeps its own data.
 //!
-//! # Cỡ
+//! # Size
 //!
-//! Mỗi chia giữ tỉ lệ của ô đầu, trong `[0.05, 0.95]`. Không nhóm nào nhỏ hơn [`Dock::min_group`]; khi dock quá nhỏ cho mọi nhóm,
-//! hai ô của một chia lấy phần theo tỉ lệ cỡ nhỏ nhất của chúng, và nội dung bị cắt. Cửa sổ nhỏ không làm đổi tỉ lệ app giữ. Mặc
-//! định dock `Fill` cả hai trục.
+//! Each split keeps the ratio of its first pane, in `[0.05, 0.95]`. No group is smaller than [`Dock::min_group`]; when
+//! the dock is too small for every group, the two panes of a split take shares in proportion to their minimum sizes,
+//! and content is clipped. A small window does not change the ratios the app holds. By default the dock is `Fill` on
+//! both axes.
 //!
-//! # Chuột và bàn phím
+//! # Mouse and keyboard
 //!
-//! Vạch dùng đúng quy tắc của [`crate::widgets::split`]: kéo không gọi `view`, một [`DockAction::Resize`] lúc nhả nếu vạch có dời,
-//! và bỏ lần kéo khi cửa sổ mất focus, modal mở, dock bị vô hiệu hay chia đó biến mất. Trên vạch đang focus, mũi tên dời 16 dp,
-//! Home/End tới hai mép, mỗi lần phát ngay. Tab đi theo thứ tự cây: thanh tab, nội dung, vạch. Phím của thanh tab ở
-//! [`crate::widgets::tabs`]; app đưa focus tới một thanh tab bằng [`dock_tabs_key`].
+//! Dividers use exactly the rules of [`crate::widgets::split`]: dragging does not call `view`, one
+//! [`DockAction::Resize`] on release if the divider moved, and the drag is abandoned when the window loses focus, a
+//! modal opens, the dock is disabled or that split disappears. On a focused divider, arrows move 16 dp, Home/End go to
+//! the two edges, each emitted immediately. Tab follows tree order: tab bar, content, divider. Tab bar keys are at
+//! [`crate::widgets::tabs`]; the app moves focus to a tab bar with [`dock_tabs_key`].
 //!
-//! Như ô của `split`, mỗi nội dung bị cắt theo ô: cho nó một `padding` ít nhất bằng `Theme::controls.focus_ring_width` để vòng focus
-//! của widget sát mép không mất.
+//! Like a `split` pane, each content is clipped to the pane: give it a `padding` at least equal to
+//! `Theme::controls.focus_ring_width` so the focus ring of a widget flush with the edge is not lost.
 
 use crate::components::kinds::dock::{DockPart, dock_splitter_key};
 use crate::components::{Element, ElementKind};
@@ -96,8 +106,9 @@ pub(crate) fn paint_preview(painter: &mut Painter<'_>, rect: Rect) {
 }
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Khung bảng ghép được (xem [`crate::widgets::dock`]). Mặc định `Fill` cả hai trục. Con của node theo thứ tự
-    /// cây: ô đầu, vạch, ô sau; mỗi nhóm là thanh tab ([`dock_tabs_key`]) rồi nội dung ([`dock_panel_key`]).
+    /// Experimental: Composable panel frame (see [`crate::widgets::dock`]). `Fill` on both axes by default. Node
+    /// children in tree order: first pane, divider, second pane; each group is a tab bar ([`dock_tabs_key`]) then
+    /// content ([`dock_panel_key`]).
     #[must_use]
     pub fn dock(dock: Dock<Msg>) -> Self {
         let Dock {

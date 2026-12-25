@@ -1,71 +1,85 @@
-//! `TextArea`: ô soạn văn bản **nhiều dòng**, có điều khiển (controlled), dựng trên lõi soạn thảo [`TextEditState`] ở chế
-//! độ nhiều dòng ([`TextEditState::multiline`]) và trên cùng nền với [`TextInput`](crate::widgets::text_input::TextInput).
+//! `TextArea`: a controlled **multi-line** text editor, built on the editing core [`TextEditState`] in multi-line mode
+//! ([`TextEditState::multiline`]) and on the same foundation as [`TextInput`](crate::widgets::text_input::TextInput).
 //!
-//! # Mô hình có điều khiển
+//! # Controlled model
 //!
-//! App giữ chuỗi; widget giữ con trỏ, vùng chọn, preedit (`WidgetState::edit`), độ lệch cuộn dọc/ngang
-//! (`WidgetState::text_scroll_y`, `text_scroll_x`) và trạng thái con trỏ của ô (`WidgetState::area_caret`: cột mong muốn
-//! của ↑/↓, phía của chỗ ngắt dòng mềm, lần đưa con trỏ vào tầm nhìn), theo `WidgetId`. Như `TextInput`: `value` được
-//! đồng bộ vào state mỗi lần `view` dựng lại (trùng thì không đổi gì), và `on_change(chuỗi mới)` phát **khi và chỉ khi**
-//! thao tác của người dùng đổi chuỗi **đã chốt** (gõ, Enter, IME chốt, xoá); preedit, di chuyển, chọn, cuộn hay app tự đổi
-//! `value` không phát gì.
+//! The app keeps the string; the widget keeps caret, selection, preedit (`WidgetState::edit`), vertical/horizontal
+//! scroll offsets (`WidgetState::text_scroll_y`, `text_scroll_x`) and the field's caret state
+//! (`WidgetState::area_caret`: desired column of ↑/↓, side of a soft line break, last bring-caret-into-view), by
+//! `WidgetId`. As with `TextInput`: `value` is synced into state each time `view` is rebuilt (unchanged if equal), and
+//! `on_change(new string)` is emitted **if and only if** a user action changes the **committed** string (typing, Enter,
+//! IME commit, deletion); preedit, movement, selection, scrolling or the app changing `value` itself emit nothing.
 //!
-//! Chữ theo quy tắc nhiều dòng của lõi: `\r\n` và `\r` thành `\n`, các ngắt bắt buộc khác thành `\n`, tab được giữ, ký tự
-//! điều khiển khác bị loại. Gõ, dán và IME không làm chuỗi vượt [`TextArea::max_bytes`] (mặc định [`DEFAULT_MAX_BYTES`] =
-//! 1 MiB; phần thừa cắt ở ranh giới grapheme); `value` của app dài hơn trần **không bị cắt**, chỉ không dài thêm được.
+//! Text follows the core's multi-line rule: `\r\n` and `\r` become `\n`, other mandatory breaks become `\n`, tabs are
+//! kept, other control characters are removed. Typing, pasting and IME cannot grow the string past
+//! [`TextArea::max_bytes`] (default [`DEFAULT_MAX_BYTES`] = 1 MiB; the excess is cut at a grapheme boundary); an app
+//! `value` longer than the cap is **not truncated**, it just cannot grow further.
 //!
-//! # Phím
+//! # Keys
 //!
-//! Enter (không Ctrl/Alt/Logo) chèn `\n`. Shift+Enter hoặc Ctrl+Enter phát `on_submit` khi có (không lặp); không có
-//! `on_submit` thì Shift+Enter chèn `\n` và Ctrl+Enter không làm gì. ↑/↓ đi theo **dòng hiển thị** và giữ **cột mong
-//! muốn** (lần ↑/↓ đầu lấy hoành độ hiện tại; qua dòng ngắn rồi dòng dài vẫn về cột cũ; mọi lệnh khác xoá nó); ↑ trên
-//! dòng đầu về đầu chuỗi, ↓ trên dòng cuối về cuối chuỗi. Home/End: đầu/cuối dòng hiển thị; Ctrl+Home/End: đầu/cuối chuỗi;
-//! PageUp/PageDown: dời số dòng của vùng nhìn. Shift giữ điểm neo (chọn xuyên dòng). Phím khác theo
-//! [`command_for_key`]. Esc và Tab không bị giữ (phím Tab chuyển focus; ký tự tab vào ô bằng dán hay từ `value`). Chép, cắt, dán như `TextInput` (mục "Clipboard" của
-//! [`crate::widgets::text_input`]); dán giữ ngắt dòng theo quy tắc nhiều dòng và `max_bytes`. Hoàn tác và làm lại như
-//! `TextInput` (mục "Hoàn tác" của cùng module). Nhấp đúp/ba chưa có.
+//! Enter (without Ctrl/Alt/Logo) inserts `\n`. Shift+Enter or Ctrl+Enter emit `on_submit` when set (not repeats);
+//! without `on_submit`, Shift+Enter inserts `\n` and Ctrl+Enter does nothing. ↑/↓ move by **display line** and keep the
+//! **desired column** (the first ↑/↓ takes the current x coordinate; passing a short line then a long one still returns
+//! to the old column; every other command clears it); ↑ on the first line goes to the string start, ↓ on the last line
+//! to the string end. Home/End: display line start/end; Ctrl+Home/End: string start/end; PageUp/PageDown: move by the
+//! viewport's line count. Shift keeps the anchor (selecting across lines). Other keys follow [`command_for_key`]. Esc
+//! and Tab are not kept (the Tab key moves focus; a tab character enters the field by paste or from `value`). Copy,
+//! cut, paste as in `TextInput` (section "Clipboard" of [`crate::widgets::text_input`]); paste keeps line breaks per
+//! the multi-line rule and `max_bytes`. Undo and redo as in `TextInput` (section "Undo" of the same module).
+//! Double/triple click not yet available.
 //!
-//! # Khung đã vẽ: nguồn duy nhất
+//! # Painted frame: the single source
 //!
-//! Mỗi lần vẽ, `UiApp` dựng **khung đã vẽ** (`AreaFrame`, bất biến) của mỗi ô, chỉ **chốt** nó khi lần vẽ thành công. Vẽ,
-//! hit-test và kéo chọn của chuột, ↑/↓, Home/End, PageUp/PageDown, vùng IME đều đọc khung đã chốt; không chỗ nào suy
-//! hình học từ chuỗi của state. Sự kiện tới trước khung kế: mỗi lần sửa chuỗi đã chốt được ghi thành `Splice` (của
-//! `TextInput`); vị trí từ khung đưa xuôi qua các lần sửa, vị trí con trỏ hiện tại đưa ngược về khung, nên ↑/↓ đi từ chỗ
-//! người dùng đang thấy. Quá nhiều lần sửa hay lần sửa không khớp: lệnh cần bố cục bị bỏ tới khung kế (không đoán).
+//! At each paint, `UiApp` builds an immutable **painted frame** (`AreaFrame`) for each field and only **commits** it
+//! when the paint succeeds. Painting, mouse hit-test and drag selection, ↑/↓, Home/End, PageUp/PageDown and the IME
+//! area all read the committed frame; nowhere is geometry derived from the state's string. Events arriving before the
+//! next frame: each committed string edit is recorded as a `Splice` (of `TextInput`); positions from the frame are
+//! carried forward through the edits, the current caret position is carried back to the frame, so ↑/↓ go from where the
+//! user currently sees. Too many edits or a mismatched edit: commands needing layout are dropped until the next frame
+//! (no guessing).
 //!
-//! # Đoạn và dòng mềm
+//! # Paragraphs and soft lines
 //!
-//! Chữ hiển thị (chuỗi đã chốt có preedit thay vùng chọn) chia thành **đoạn** theo `\n`. Mỗi đoạn có một bảng vị trí con
-//! trỏ (`CaretStops`, một lời gọi [`CaretMetrics::caret_positions`] cho cả đoạn, như `TextInput`) và danh sách đầu dòng
-//! mềm do hàm thuần `wrap_lines` tính trên bảng đó (quy tắc ở [`Wrap`]). Khung mới dùng lại bố cục của các đoạn khớp
-//! (tiền tố và hậu tố các đoạn có cùng chữ, kiểu chữ, thế hệ chữ, chế độ và bề rộng ngắt) với khung đã chốt trước; chỉ đoạn
-//! bị sửa được đo và ngắt lại. Chỉ đoạn giao vùng nhìn ± 3 dòng đệm và đoạn của con trỏ ± 1 được đo; đoạn chưa đo tính
-//! là **một** dòng (nhất quán trong một khung; một đoạn dài có thể cao thêm khi được đo lần đầu lúc cuộn tới). Chỉ dòng
-//! trong vùng nhìn ± đệm được vẽ (mỗi dòng một `TextPrimitive` một dòng: đúng chữ đã đo).
+//! The displayed text (the committed string with the preedit replacing the selection) is split into **paragraphs** at
+//! `\n`. Each paragraph has a caret position table (`CaretStops`, one [`CaretMetrics::caret_positions`] call for the
+//! whole paragraph, like `TextInput`) and a list of soft line starts computed by the pure function `wrap_lines` on that
+//! table (rule at [`Wrap`]). A new frame reuses the layout of paragraphs matching (a prefix and suffix of paragraphs
+//! with the same text, text style, text generation, mode and wrap width) the previously committed frame; only edited
+//! paragraphs are re-measured and re-wrapped. Only paragraphs intersecting the viewport ± 3 buffer lines and the caret
+//! paragraph ± 1 are measured; an unmeasured paragraph counts as **one** line (consistent within a frame; a long
+//! paragraph may grow when first measured as scrolling reaches it). Only lines within the viewport ± buffer are painted
+//! (one single-line `TextPrimitive` per line: exactly the measured text).
 //!
-//! **Tab** nhảy tới mốc kế tiếp (mỗi mốc 8 dấu cách) tính từ đầu **dòng** được vẽ, nên bảng của cả đoạn không đúng cho dòng
-//! mềm thứ hai trở đi. Đoạn có tab bị ngắt mềm giữ thêm hoành độ đo riêng từ đầu mỗi dòng, và chỗ ngắt tính bằng chính số đo
-//! đó (`tabbed_lines`); ô đổi bề rộng thì đoạn này được đo lại. Đoạn không có tab đi đường một bảng như trên.
+//! **Tab** jumps to the next stop (a stop every 8 spaces) counted from the start of the painted **line**, so the whole
+//! paragraph table is not right for the second soft line onward. A soft-wrapped paragraph with tabs additionally keeps
+//! x coordinates measured separately from each line start, and breaks are computed with those same measurements
+//! (`tabbed_lines`); when the field changes width this paragraph is re-measured. Paragraphs without tabs use the
+//! single-table path above.
 //!
-//! Một ranh giới tại chỗ ngắt mềm vừa là cuối dòng trên vừa là đầu dòng dưới: con trỏ mặc định vẽ ở đầu dòng dưới; End,
-//! ↑/↓ và nhấn chuột rơi vào cuối dòng trên đặt cờ "upstream" (lưu kèm byte con trỏ) để vẽ ở cuối dòng trên.
+//! A boundary at a soft break is both the end of the upper line and the start of the lower line: the caret is by
+//! default drawn at the start of the lower line; End, ↑/↓ and mouse presses landing at the end of the upper line set an
+//! "upstream" flag (stored with the caret byte) to draw it at the end of the upper line.
 //!
 //! # IME
 //!
-//! Preedit không chứa ngắt đoạn (quy tắc một dòng của lõi), nên chữ hiển thị có đúng một đoạn chứa nó; preedit dài được
-//! ngắt mềm như chữ thường, gạch chân mỗi dòng một hộp (dãy grapheme nhỏ nhất phủ preedit, như `TextInput`). Nhấn chuột:
-//! chọn dòng theo `y` trong các dòng đã vẽ, rồi điểm gần nhất theo `x` trong **một tập đích**: đoạn không có preedit thì
-//! mọi ranh giới của dòng; đoạn có preedit thì tập dựng theo định nghĩa của `TextInput` (ranh giới đã chốt trước đầu gạch
-//! chân, hai đầu vùng bị thay, ranh giới đã chốt sau cuối gạch chân), mỗi đích kèm dòng. Vùng IME là hộp con trỏ của dòng
-//! hiện hành cắt vào vùng thấy được và cửa sổ. Đường IME **đã kiểm bằng giả lập sự kiện; chưa kiểm bằng IME thật**.
+//! The preedit contains no paragraph breaks (the core's single-line rule), so the displayed text has exactly one
+//! paragraph containing it; a long preedit is soft-wrapped like ordinary text, underlined with one box per line (the
+//! smallest grapheme sequence covering the preedit, like `TextInput`). Mouse press: picks the line by `y` among the
+//! painted lines, then the nearest point by `x` in **one target set**: for a paragraph without preedit, all boundaries
+//! of the line; for a paragraph with preedit, the set built by `TextInput`'s definition (committed boundaries before
+//! the underline start, both ends of the replaced region, committed boundaries after the underline end), each target
+//! with its line. The IME area is the caret box of the current line clipped to the visible area and the window. The IME
+//! path has been **tested with simulated events; not yet tested with a real IME**.
 //!
-//! # Cuộn và kích thước
+//! # Scrolling and size
 //!
-//! Ô cuộn dọc (và ngang khi [`Wrap::None`]) bên trong: khi con trỏ đổi (so với lần đã đưa vào tầm nhìn), khung dời tối
-//! thiểu để thấy con trỏ; không thì giữ độ lệch đã lưu, nên con lăn cuộn được xa con trỏ. Con lăn **dọc** trên ô cuộn ô
-//! khi còn cuộn được theo chiều dọc, chạm đầu/cuối thì đi tiếp ra `ScrollView` tổ tiên. Con lăn **ngang** không được ô
-//! nhận (đi tiếp lên tổ tiên), kể cả khi chữ [`Wrap::None`] còn tràn ngang: chữ chỉ cuộn ngang theo con trỏ. Cao = số
-//! **đoạn** của `value` kẹp vào `[min_rows, max_rows]` dòng (dòng mềm không làm ô cao thêm: layout không đo chữ).
+//! The field scrolls vertically (and horizontally with [`Wrap::None`]) inside: when the caret changes (compared with
+//! the last brought into view), the frame moves minimally to show the caret; otherwise it keeps the stored offset, so
+//! the wheel can scroll away from the caret. A **vertical** wheel over the field scrolls it while it can still scroll
+//! vertically, and at the top/bottom passes on to the ancestor `ScrollView`. A **horizontal** wheel is not taken by the
+//! field (passes to ancestors), even when [`Wrap::None`] text overflows horizontally: text only scrolls horizontally
+//! following the caret. Height = the number of **paragraphs** of `value` clamped to `[min_rows, max_rows]` lines (soft
+//! lines do not make the field taller: layout does not measure text).
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -100,9 +114,9 @@ pub use crate::widget_state::AreaCaret;
 // ---------------------------------------------------------------------------------------------
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Ô soạn văn bản nhiều dòng (xem [`crate::widgets::text_area`]). Rộng `Fill` mặc định, cao theo
-    /// [`TextArea::rows`]; focus được, hình con trỏ chuột `Text`. Trạng thái soạn thảo bám theo [`WidgetId`]: ô nên có
-    /// `with_key`.
+    /// Experimental: A multi-line text editor (see [`crate::widgets::text_area`]). Width `Fill` by default, height per
+    /// [`TextArea::rows`]; focusable, mouse cursor `Text`. Editing state follows the [`WidgetId`]: the field should
+    /// have `with_key`.
     pub fn text_area(t: TextArea<Msg>) -> Self {
         Self::new(ElementKind::TextArea(t)).width(Length::Fill(1.0))
     }

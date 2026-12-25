@@ -1,8 +1,9 @@
-//! Layout cấp cao dựng trên layout của engine (Split, Dock, Responsive...).
+//! High-level layouts built on the engine's layout (Split, Dock, Responsive...).
 //!
-//! Hiện có (experimental): trait đo chữ [`TextMeasure`] và bản đo giả xác định [`FixedAdvanceMeasure`] để
-//! test layout không cần font hay GPU; các kiểu layout dùng chung ([`Length`], [`Insets`], [`Align`],
-//! [`Justify`], [`LayoutProps`], [`LayoutTree`]); hàm [`layout`] là thuật toán flex một trục (U3).
+//! Currently available (experimental): the text measurement trait [`TextMeasure`] and the deterministic fake measure
+//! [`FixedAdvanceMeasure`] for testing layout without fonts or a GPU; shared layout types ([`Length`], [`Insets`],
+//! [`Align`], [`Justify`], [`LayoutProps`], [`LayoutTree`]); the function [`layout`] is the single-axis flex algorithm
+//! (U3).
 
 use std::collections::HashMap;
 use std::fmt;
@@ -40,28 +41,29 @@ pub(crate) fn line_height(style: &TextStyle) -> f32 {
     if h.is_finite() && h > 0.0 { h } else { 0.0 }
 }
 
-/// Experimental: Bản đo giả xác định, không cần font: mỗi `char` rộng `advance_em * cỡ chữ`, dòng cao
-/// `1.25 * cỡ chữ` (như engine); chữ rỗng cao đúng một dòng; cỡ chữ không hợp lệ (NaN, vô cực, ≤ 0) hoặc
-/// `advance_em` không hợp lệ (NaN, vô cực, âm), hoặc kích thước đo tràn thành vô cực, đo ra `0 x 0`, cỡ lớn hơn `MAX_FONT_DP` bị kẹp (như engine).
+/// Experimental: Deterministic fake measure that needs no font: each `char` is `advance_em * font size` wide, a line is
+/// `1.25 * font size` tall (like the engine); empty text is exactly one line tall; an invalid font size (NaN, infinity,
+/// ≤ 0) or invalid `advance_em` (NaN, infinity, negative), or a measured size that overflows to infinity, measures
+/// `0 x 0`; a size larger than `MAX_FONT_DP` is clamped (like the engine).
 ///
-/// Xuống dòng: ngắt cứng ở `\n`; với `max_width` hữu hạn và > 0 thì ngắt mềm tham lam ở dấu cách (dấu cách
-/// đếm như ký tự), từ dài hơn dòng bị cắt theo ký tự, mỗi dòng chứa ít nhất một ký tự. `max_width` không
-/// hợp lệ nghĩa là không xuống dòng. Đếm theo `char` chứ không theo grapheme và bỏ qua họ font: chỉ để
-/// test hình học, không thay cho đo thật.
+/// Wrapping: hard break at `\n`; with `max_width` finite and > 0, greedy soft breaks at spaces (spaces count as
+/// characters), words longer than a line are cut by character, each line holds at least one character. An invalid
+/// `max_width` means no wrapping. Counts by `char`, not by grapheme, and ignores the font family: only for testing
+/// geometry, not a replacement for real measurement.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FixedAdvanceMeasure {
     advance_em: f32,
 }
 
 impl FixedAdvanceMeasure {
-    /// Experimental: Mỗi ký tự rộng `advance_em` lần cỡ chữ.
+    /// Experimental: Each character is `advance_em` times the font size wide.
     pub const fn new(advance_em: f32) -> Self {
         Self { advance_em }
     }
 }
 
 impl Default for FixedAdvanceMeasure {
-    /// 0,5 em mỗi ký tự.
+    /// 0.5 em per character.
     fn default() -> Self {
         Self::new(0.5)
     }
@@ -139,30 +141,31 @@ impl TextMeasure for FixedAdvanceMeasure {
     }
 }
 
-/// Experimental: Trạng thái cuộn của một `ScrollView` (dọc) hay `ScrollRow` (ngang) sau layout, và hình thanh cuộn của nó. Các
-/// trường mô tả theo `ScrollView`; với `ScrollRow` thì trục dọc và ngang đổi chỗ cho nhau.
+/// Experimental: Scroll state of a `ScrollView` (vertical) or `ScrollRow` (horizontal) after layout, and its scrollbar
+/// geometry. The fields are described for `ScrollView`; for `ScrollRow` the vertical and horizontal axes swap.
 ///
-/// Mọi toạ độ là dp tuyệt đối trong cửa sổ, đã snap vào pixel vật lý, và đã tính độ lệch cuộn của các
-/// `ScrollView` tổ tiên (nếu có).
+/// All coordinates are absolute dp in the window, snapped to physical pixels, and already account for the scroll
+/// offsets of ancestor `ScrollView`s (if any).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct ScrollInfo {
-    /// Experimental: Trục cuộn: `Column` với `ScrollView`, `Row` với `ScrollRow`.
+    /// Experimental: Scroll axis: `Column` for `ScrollView`, `Row` for `ScrollRow`.
     pub axis: SplitAxis,
-    /// Độ lệch cuộn đã áp (dp): đã kẹp vào `[0, max_offset]` và snap vào pixel vật lý. Con của `ScrollView`
-    /// được dời lên đúng bằng giá trị này.
+    /// Applied scroll offset (dp): already clamped to `[0, max_offset]` and snapped to physical pixels. The children of
+    /// the `ScrollView` are moved up by exactly this value.
     pub offset: f32,
-    /// Độ lệch cuộn tối đa: `max(0, content_size.height - content.size.height)`. 0 là không cuộn được.
+    /// Maximum scroll offset: `max(0, content_size.height - content.size.height)`. 0 means it cannot scroll.
     pub max_offset: f32,
-    /// Dải dọc của thanh cuộn: sát mép phải của `rect`, rộng `controls.scrollbar_width` (không quá `rect`),
-    /// cao bằng `rect`. Luôn có, kể cả khi không cuộn được. Trong một vùng cuộn theo trục kia thì nó sát mép vùng nhìn của vùng đó
-    /// khi mép của `rect` ở ngoài, nên luôn thấy được.
+    /// Vertical track of the scrollbar: against the right edge of `rect`, `controls.scrollbar_width` wide (not more
+    /// than `rect`), as tall as `rect`. Always present, even when it cannot scroll. Inside a scroll area of the other
+    /// axis it sticks to the edge of that area's viewport when the edge of `rect` is outside, so it is always visible.
     pub track: Rect,
-    /// Con trượt trong `track`; `None` khi không cuộn được (`max_offset == 0`), `track` rỗng, hoặc con trượt
-    /// không còn ít nhất một pixel vật lý hành trình trong `track` (ví dụ `track` không dài hơn
-    /// `controls.min_target`): khi đó không có gì để kéo, thanh cuộn không vẽ và không nhận nhấn, còn con lăn và
-    /// phím vẫn cuộn. Dài tỉ lệ với phần nhìn thấy của nội dung, không ngắn hơn `controls.min_target`, làm tròn
-    /// thành một số nguyên pixel vật lý **không đổi theo độ lệch**; đỉnh của nó cũng nằm trên lưới pixel.
+    /// Thumb within `track`; `None` when it cannot scroll (`max_offset == 0`), `track` is empty, or the thumb no longer
+    /// has at least one physical pixel of travel within `track` (for example `track` is not longer than
+    /// `controls.min_target`): then there is nothing to drag, the scrollbar is not painted and takes no presses, while
+    /// the wheel and keys still scroll. Its length is proportional to the visible part of the content, not shorter than
+    /// `controls.min_target`, rounded to a whole number of physical pixels that **does not change with the offset**;
+    /// its top also lies on the pixel grid.
     pub thumb: Option<Rect>,
     /// Hành trình của con trượt (dp): `track` trừ chiều dài con trượt, đúng một số nguyên (≥ 1) pixel vật lý khi có
     /// `thumb`, 0 khi không. Cùng một phép tính quyết định có `thumb` (vẽ, nhận nhấn) và hình học của lần kéo.
@@ -241,43 +244,44 @@ impl ThumbMetrics {
     }
 }
 
-/// Experimental: Kết quả layout của một widget. Toạ độ là dp tuyệt đối trong cửa sổ.
+/// Experimental: Layout result of one widget. Coordinates are absolute dp in the window.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct LayoutNode {
-    /// Id của widget (cùng id với `resolve_ids`).
+    /// Widget id (the same id as from `resolve_ids`).
     pub id: WidgetId,
-    /// Tên loại widget (`ElementKind::tag`).
+    /// Widget kind name (`ElementKind::tag`).
     pub tag: &'static str,
-    /// Hình chữ nhật của widget, đã snap vào pixel vật lý.
+    /// Rectangle of the widget, snapped to physical pixels.
     pub rect: Rect,
-    /// `rect` trừ padding (nơi đặt con).
+    /// `rect` minus padding (where children are placed).
     pub content: Rect,
-    /// `max_width` để paint dàn chữ của nhãn `wrap`, theo bề rộng **chưa snap** mà layout đã dùng để tính chiều
-    /// cao (bề rộng `content` đã snap có thể lệch một pixel, đủ làm đổi số dòng). `None`: nút dựng tay hay không
-    /// phải nhãn `wrap`.
+    /// `max_width` for paint to lay out the text of a `wrap` label, following the **unsnapped** width that layout used
+    /// to compute the height (the snapped `content` width may differ by one pixel, enough to change the line count).
+    /// `None`: a hand-built node or not a `wrap` label.
     pub(crate) wrap_width: Option<f32>,
-    /// Vùng thấy được sau khi cắt theo các tổ tiên cuộn/cắt; `None` là không bị cắt.
+    /// Visible region after clipping by scrolling/clipping ancestors; `None` means not clipped.
     pub clip: Option<Rect>,
-    /// Chính nút này cắt con theo `rect` của nó (`ScrollView`, ô của `split_pane` và `dock`, thanh tab): `clip` không nói được
-    /// tổ tiên nào đã cắt.
+    /// This node itself clips its children to its `rect` (`ScrollView`, panes of `split_pane` and `dock`, tab bar):
+    /// `clip` cannot tell which ancestor clipped.
     pub(crate) clips: bool,
-    /// Kích thước nội tại cộng padding hiệu lực, trước khi áp `Length`/`min`/`max`: hộp chữ (chưa xuống
-    /// dòng) của nhãn/nút, hoặc kích thước vừa khít của các con.
+    /// Intrinsic size plus effective padding, before applying `Length`/`min`/`max`: the text box (unwrapped) of a
+    /// label/button, or the tight-fit size of the children.
     pub measured: Size,
-    /// Kích thước toàn bộ nội dung của các con (dùng để cuộn): bao hộp của rect thật của các con, tính từ góc
-    /// `content`; lớn hơn `content` thì có thể cuộn. Với `ScrollView` đây là bao hộp **chưa cuộn** (độ lệch
-    /// cuộn không làm đổi nó), nên `content_size.height - content.size.height` là độ lệch cuộn tối đa.
+    /// Total size of the children's content (used for scrolling): the bounding box of the children's actual rects,
+    /// measured from the `content` corner; if larger than `content` it can scroll. For `ScrollView` this is the
+    /// **unscrolled** bounding box (the scroll offset does not change it), so
+    /// `content_size.height - content.size.height` is the maximum scroll offset.
     pub content_size: Size,
-    /// Trạng thái cuộn đã áp và hình thanh cuộn của `ScrollView`; `None` với mọi widget khác.
+    /// Applied scroll state and scrollbar geometry of a `ScrollView`; `None` for every other widget.
     pub scroll: Option<ScrollInfo>,
-    /// Phép chia đã áp của `split_pane`; `None` với mọi widget khác.
+    /// Applied division of a `split_pane`; `None` for every other widget.
     pub(crate) split: Option<Arc<SplitFrame>>,
-    /// Phép chia đã áp của một vạch trong `dock`; `None` với mọi widget khác.
+    /// Applied division of a divider in a `dock`; `None` for every other widget.
     pub(crate) dock: Option<DockFrame>,
-    /// Chỉ số của cha trong [`LayoutTree::nodes`]; `None` với gốc.
+    /// Index of the parent in [`LayoutTree::nodes`]; `None` for the root.
     pub parent: Option<usize>,
-    /// Độ sâu (gốc = 0).
+    /// Depth (root = 0).
     pub depth: u16,
     /// Mép các cột của hàng nhiều ô trong bảng; `None` với mọi node khác (hiện luôn `None`: U-TABLE bước 2 đặt).
     pub(crate) columns: Option<Arc<[ColumnSpan]>>,
@@ -286,8 +290,8 @@ pub struct LayoutNode {
 }
 
 impl LayoutNode {
-    /// Experimental: Nút gốc đơn giản cho test dựng tay: `content = rect`, không cắt, `measured = rect.size`,
-    /// `content_size` bằng 0, không cha, độ sâu 0. Gán các trường công khai để chỉnh tiếp.
+    /// Experimental: Simple root node for hand-built tests: `content = rect`, not clipped, `measured = rect.size`,
+    /// `content_size` 0, no parent, depth 0. Assign the public fields to adjust further.
     #[must_use]
     pub fn new(id: WidgetId, tag: &'static str, rect: Rect) -> Self {
         Self {
@@ -326,7 +330,7 @@ impl LayoutNode {
     }
 }
 
-/// Experimental: Kết quả layout cả cây, theo thứ tự duyệt trước, cùng thứ tự với
+/// Experimental: Layout result of the whole tree, in preorder, the same order as
 /// [`resolve_ids`](crate::runtime::resolve_ids).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LayoutTree {
@@ -335,8 +339,9 @@ pub struct LayoutTree {
 }
 
 impl LayoutTree {
-    /// Experimental: Dựng cây từ các nút đã theo thứ tự duyệt trước (cùng thứ tự với [`resolve_ids`](crate::runtime::resolve_ids)). Dùng
-    /// cho test vẽ/sự kiện muốn dựng tay một `LayoutTree` mà không qua `layout`.
+    /// Experimental: Builds a tree from nodes already in preorder (same order as
+    /// [`resolve_ids`](crate::runtime::resolve_ids)). For paint/event tests that want to build a `LayoutTree` by hand
+    /// without going through `layout`.
     pub fn from_nodes(nodes: Vec<LayoutNode>) -> Self {
         let index = nodes
             .iter()
@@ -346,41 +351,41 @@ impl LayoutTree {
         Self { nodes, index }
     }
 
-    /// Experimental: Mọi nút theo thứ tự duyệt trước.
+    /// Experimental: All nodes in preorder.
     pub fn nodes(&self) -> &[LayoutNode] {
         &self.nodes
     }
 
-    /// Experimental: Nút của widget `id`, nếu có.
+    /// Experimental: The node of widget `id`, if any.
     pub fn get(&self, id: &WidgetId) -> Option<&LayoutNode> {
         self.index.get(id).map(|&i| &self.nodes[i])
     }
 
-    /// Experimental: Số nút.
+    /// Experimental: Number of nodes.
     pub fn len(&self) -> usize {
         self.nodes.len()
     }
 
-    /// Experimental: Chưa có nút nào.
+    /// Experimental: There are no nodes.
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
 }
 
-/// Experimental: Đầu vào của [`layout`].
+/// Experimental: Input of [`layout`].
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct LayoutInput<'a> {
-    /// Kích thước vùng vẽ (dp).
+    /// Size of the drawing area (dp).
     pub viewport: Size,
-    /// Hệ số tỉ lệ (pixel vật lý trên dp), dùng để snap.
+    /// Scale factor (physical pixels per dp), used for snapping.
     pub scale_factor: f32,
-    /// Theme (cỡ chữ, khoảng cách...).
+    /// Theme (font sizes, spacing...).
     pub theme: &'a Theme,
 }
 
 impl<'a> LayoutInput<'a> {
-    /// Experimental: Dựng đầu vào layout.
+    /// Experimental: Builds the layout input.
     pub fn new(viewport: Size, scale_factor: f32, theme: &'a Theme) -> Self {
         Self {
             viewport,
@@ -390,13 +395,13 @@ impl<'a> LayoutInput<'a> {
     }
 }
 
-/// Experimental: Lỗi của [`layout`].
+/// Experimental: Error of [`layout`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum LayoutError {
-    /// Cây không dựng được id (ví dụ trùng khóa).
+    /// The tree cannot build ids (for example duplicate keys).
     Reconcile(ReconcileError),
-    /// Viewport không hữu hạn hoặc âm.
+    /// The viewport is non-finite or negative.
     InvalidViewport(Size),
 }
 
@@ -428,8 +433,8 @@ impl From<ReconcileError> for LayoutError {
     }
 }
 
-/// Experimental: Làm tròn `v` (dp) vào lưới pixel vật lý: `round(v * s) / s`. `scale_factor` không hợp lệ
-/// (NaN, vô cực, ≤ 0) hoặc kết quả không hữu hạn thì trả nguyên `v`.
+/// Experimental: Rounds `v` (dp) to the physical pixel grid: `round(v * s) / s`. If `scale_factor` is invalid (NaN,
+/// infinity, ≤ 0) or the result is non-finite, returns `v` unchanged.
 pub fn snap_to_pixel(v: f32, scale_factor: f32) -> f32 {
     if !(scale_factor.is_finite() && scale_factor > 0.0) {
         return v;
@@ -1035,107 +1040,122 @@ fn scroll_info(
     }
 }
 
-/// Experimental: Tính layout cho cả cây (flex một trục, U3). Xác định: cùng đầu vào cho cùng kết quả.
+/// Experimental: Computes the layout of the whole tree (single-axis flex, U3). Deterministic: same input, same result.
 ///
-/// # Thuật toán
+/// # Algorithm
 ///
-/// Bốn lượt trên cây duyệt trước (không đệ quy, nên cây sâu không tràn ngăn xếp):
+/// Four passes over the preorder tree (no recursion, so deep trees do not overflow the stack):
 ///
-/// 1. **Đo tự nhiên** (dưới lên): hộp chữ chưa xuống dòng của nhãn/nút, kích thước vừa khít của vùng chứa.
-/// 2. **Bề rộng** (trên xuống): `Fixed` lấy cỡ cố định; `Hug` lấy cỡ tự nhiên; phần còn lại của trục chính
-///    chia cho `Fill` theo trọng số.
-/// 3. **Chiều cao theo bề rộng** (dưới lên): nhãn xuống dòng theo bề rộng nội dung đã định (`max_width` =
-///    bề rộng, chỉ khi hẹp hơn chữ).
-/// 4. **Chiều cao và vị trí** (trên xuống): chia trục chính dọc, căn trục phụ, `justify`.
+/// 1. **Natural measurement** (bottom-up): unwrapped text box of labels/buttons, tight-fit size of containers.
+/// 2. **Width** (top-down): `Fixed` takes the fixed size; `Hug` takes the natural size; the rest of the main axis is
+///    divided among `Fill` by weight.
+/// 3. **Height for width** (bottom-up): labels wrap according to the determined content width (`max_width` = width,
+///    only when narrower than the text).
+/// 4. **Height and position** (top-down): vertical main axis division, cross-axis alignment, `justify`.
 ///
-/// Rect được tính bằng số thực rồi snap vào pixel vật lý ở cạnh (xem [`snap_to_pixel`]), nên hai cạnh kề
-/// nhau luôn trùng nhau, không có khe hở hay chồng nhau, và quan hệ chứa nhau được giữ.
+/// Rects are computed in floating point and then snapped to physical pixels at the edges (see [`snap_to_pixel`]), so
+/// two adjacent edges always coincide, with no gap or overlap, and containment is preserved.
 ///
-/// # Quy ước theo loại
+/// # Conventions by kind
 ///
-/// - `Column`, `Panel`, `ScrollView`: trục chính dọc. `Row`, `ScrollRow`: trục chính ngang. `Stack`: chồng lớp.
-///   `Label` và `Button` cũng xếp con (nếu có) kiểu `Stack`, trong vùng nội dung.
-/// - Trục chính: con `Fixed` lấy cỡ đó, con `Hug` lấy cỡ tự nhiên (không co lại khi thiếu chỗ), phần còn
-///   lại (sau `gap`) chia cho con `Fill(w)` theo trọng số `w`; con vi phạm `min`/`max` bị đóng băng rồi
-///   chia lại. Trọng số không hợp lệ (NaN, âm, vô cực) coi là 0 (con lấy `min`); trọng số hữu hạn không bị kẹp
-///   vào `MAX_DIMENSION` nên tỉ lệ giữa chúng luôn được giữ. Thiếu chỗ thì con `Fill`
-///   lấy `min` và nội dung tràn ra ngoài (xem `content_size`).
-/// - Với vùng chứa `Hug`, con `Fill` góp cỡ tự nhiên của nó vào kích thước vừa khít của cha (nên cha
-///   không xẹp về 0).
-/// - `justify` chỉ có tác dụng khi không con nào là `Fill` (trọng số > 0) và còn chỗ trống; thiếu chỗ thì
-///   con xếp từ đầu như `Start`.
-/// - Trục phụ: `Align::Start`/`Center`/`End` đặt con theo mép tương ứng; `Stretch` giãn con `Hug` ra hết
-///   bề rộng/cao của vùng nội dung (con `Fixed` giữ nguyên). Con `Fill` trên trục phụ luôn đầy vùng nội
-///   dung (trọng số không có nghĩa). Theo **chiều ngang**, con `Hug` là nhãn có `wrap` hoặc vùng chứa có con của
-///   `Column`/`Panel`/`ScrollView`/`Stack` bị co về bề rộng vùng nội dung khi tự nhiên rộng hơn (để chữ
-///   xuống dòng); nút và lá không con giữ cỡ tự nhiên; `Row` không co con theo trục chính.
-/// - `Stack`: mỗi con theo `Length` của nó trên từng trục; `align` căn theo chiều ngang, `justify` căn
-///   theo chiều dọc (`SpaceBetween` như `Start`).
-/// - `Label`: đo chữ theo `StyleProps::text_style` (vai trò chữ, độ đậm, kiểu nghiêng; cùng kiểu với chữ do `paint` vẽ); chỉ khi
-///   `StyleProps::wrap` (mặc định tắt) và bề rộng nội dung hẹp hơn chữ thì đo lại với
-///   `max_width` = bề rộng nội dung để xuống dòng (kể cả khi bề rộng nội dung là 0: khi đó `max_width` = 0
-///   và chiều cao do bản đo quyết định; `FixedAdvanceMeasure` coi 0 là không xuống dòng). `Button`: chữ theo `StyleProps::text_style` cộng padding mặc định
-///   `spacing.md` ngang và `spacing.xs` dọc, chiều cao `Hug`/`Fill` không nhỏ hơn 32 dp (cỡ điều khiển
-///   của chuẩn nhìn) ở mọi trục xếp (chia `Fill` trên trục chính dọc, `Stretch` và `Fill` trên trục phụ,
-///   `Stack`); `Fixed` hay `min` tường minh được tôn trọng, còn `max` tường minh nhỏ hơn 32 dp thắng sàn. Chữ của nút không xuống dòng.
-/// - `Panel`: như `Column`, padding mặc định `spacing.md` khi `Element::padding` chưa được gọi (gọi
-///   `padding(Insets::ZERO)` để bỏ). Các loại khác mặc định không padding.
-/// - `Modal`: xếp con kiểu `Stack`; `Element::modal` đặt sẵn `Fill` hai trục (đầy vùng nội dung của `Stack` cha) cùng
-///   `align`/`justify`/`padding` theo `Placement`, nên nội dung được căn mà không cần luật riêng (xem `widgets::modal`).
-///   Luật riêng duy nhất: con bị **kẹp vào rect của nút `modal`** (con nhỏ hơn không ra ngoài dù padding lớn; con lớn
-///   hơn bám mép trên/trái và tràn về phải/dưới).
-/// - `Popup`: nội dung không lớn hơn rect của nút `popup` (kể cả `Fixed`) và không hẹp hơn neo khi `match_width`; đặt cạnh neo
-///   theo rect đã cuộn của neo, lật và kẹp như ở `widgets::popup`. `align`, `justify`, `padding` của nó không đổi chỗ đặt.
-/// - `ScrollView`: như `Column` và cắt (`clip`) con theo rect của nó, rồi dời mọi hậu duệ lên đúng
-///   `WidgetState::scroll_offset` của nó (đọc từ `runtime`). Độ lệch được kẹp vào `[0, max_offset]` (NaN là 0;
-///   `max_offset` là chiều cao nội dung chưa cuộn trừ chiều cao vùng nội dung, không âm) và snap vào pixel vật
-///   lý, nên cạnh mọi rect vẫn nằm trên lưới pixel; độ lệch đã áp và hình thanh cuộn nằm ở
-///   [`LayoutNode::scroll`]. Độ lệch 0 cho đúng kết quả như khi chưa có cuộn. Cuộn lồng nhau cộng dồn. Chiều cao
-///   của `ScrollView` phải bị ràng buộc (`Fixed`, `Fill` trong cha có chiều cao, hoặc `max`): `Hug` thì nó cao
-///   bằng nội dung và không có gì để cuộn.
-/// - `ScrollRow`: như `ScrollView` theo trục ngang, xếp con như `Row`. Khác `Row`: con `Fill` không hẹp hơn bề rộng tự nhiên của nó.
-/// - `TabBar`: lá cao `controls.tab_bar_height` khi chiều cao `Hug`/`Fill` (sàn chiều cao như nút), cắt theo rect
-///   của nó; không có kích thước tự nhiên theo chiều rộng (`Element::tab_bar` đặt sẵn `Fill(1.0)`). Các tab là
-///   vùng con do `widgets::tabs::TabStrip` tính, không phải nút layout. `scroll_offset` của nó (độ lệch ngang của dải
-///   tab) layout không đọc: không có `LayoutNode::scroll`, và dời theo một `ScrollView` tổ tiên như mọi hậu duệ (rect và
-///   clip của nó đã cuộn; vẽ và hit-test của các tab dựng từ chính hai giá trị đó).
-/// - `VirtualList`: cao `số hàng × chiều cao hàng` (cộng padding), không theo con; con thứ `k` là hàng `đầu dải + k` (dải hàng
-///   đang có node nằm trong `runtime`), rộng bằng vùng nội dung và đặt ở `chỉ số × chiều cao hàng`. `gap`, `align` và
-///   `justify` của danh sách không có tác dụng. `content_size` là cỡ của cả danh sách.
-/// - `Checkbox`: ô vuông `controls.icon_size` và khoảng `spacing.sm` trước nhãn một dòng, cao ít nhất `controls.control_height`
-///   (sàn như nút), đệm ngang mặc định `spacing.xs` (chỗ cho vòng focus). Nhãn không xuống dòng.
-/// - `Switch`: như `Checkbox`, chỗ trước nhãn là rãnh rộng `2 × controls.icon_size` và khoảng `spacing.sm`.
-/// - `ProgressBar`: rộng 160 dp và cao 8 dp khi app không đặt cỡ.
-/// - `Slider`: rộng 160 dp cộng đệm ngang `spacing.xs` và cao `controls.control_height` khi app không đặt cỡ.
-/// - `RadioGroup`: xếp các mục như `Column`; mỗi mục (`Radio`) như `Checkbox`.
-/// - `Table`: xếp con như `Column`. Các hàng của danh sách ảo trong nó nhận mép cột từ các ô của tiêu đề.
-/// - `SplitPane`: ô và vạch xen kẽ dọc trục của nó; vạch dày `controls.splitter_size`, các ô chia phần còn lại theo cỡ khai
-///   trong `Pane` (hợp đồng ở [`widgets::split`](crate::widgets::split)). Trên trục kia mọi con đầy vùng nội dung. Mỗi ô cắt
-///   (`clip`) nội dung theo rect của nó. `width`, `height`, `min`, `max` của nội dung ô, và `gap`, `align`, `justify` của
-///   `SplitPane` không có tác dụng. Cỡ tự nhiên dọc trục là tổng cỡ khai (ô `fill` góp `min`) cộng các vạch.
-/// - `Dock`: thanh tab, nội dung và vạch của mọi ô là con trực tiếp, đặt theo cây chia và tỉ lệ (hợp đồng ở
-///   [`widgets::dock`](crate::widgets::dock)). Mỗi con cắt theo rect của nó; thuộc tính layout của các con, và `gap`, `align`,
-///   `justify` của `Dock` không có tác dụng. Cỡ tự nhiên là cỡ nhỏ nhất của cả cây.
-/// - Gốc đặt ở `(0, 0)` và chiếm đúng `viewport` (bỏ qua `Length`/`min`/`max` của gốc); như mọi nút,
-///   rect của gốc được snap vào pixel vật lý.
+/// - `Column`, `Panel`, `ScrollView`: vertical main axis. `Row`, `ScrollRow`: horizontal main axis. `Stack`: layered.
+///   `Label` and `Button` also arrange their children (if any) `Stack`-style, inside the content area.
+/// - Main axis: a `Fixed` child takes that size, a `Hug` child takes its natural size (does not shrink when space is
+///   short), the remainder (after `gap`) is divided among `Fill(w)` children by weight `w`; children that violate
+///   `min`/`max` are frozen and the rest redistributed. An invalid weight (NaN, negative, infinite) counts as 0 (the
+///   child takes `min`); finite weights are not clamped to `MAX_DIMENSION`, so their ratios are always preserved. When
+///   space is short, `Fill` children take `min` and the content overflows (see `content_size`).
+/// - For a `Hug` container, a `Fill` child contributes its natural size to the parent's tight-fit size (so the parent
+///   does not collapse to 0).
+/// - `justify` only takes effect when no child is `Fill` (weight > 0) and there is free space; when space is short the
+///   children are arranged from the start as with `Start`.
+/// - Cross axis: `Align::Start`/`Center`/`End` place the child along the corresponding edge; `Stretch` stretches `Hug`
+///   children to the full width/height of the content area (`Fixed` children are unchanged). A `Fill` child on the
+///   cross axis always fills the content area (the weight has no meaning). **Horizontally**, a `Hug` child that is a
+///   `wrap` label or a `Column`/`Panel`/`ScrollView`/`Stack` container with children is shrunk to the content
+///   area width when naturally wider (so that text wraps); buttons and childless leaves keep their natural size; `Row`
+///   does not shrink children on the main axis.
+/// - `Stack`: each child follows its `Length` on each axis; `align` aligns horizontally, `justify` aligns vertically
+///   (`SpaceBetween` acts as `Start`).
+/// - `Label`: measures text with `StyleProps::text_style` (text role, weight, slant; the same style as the text `paint`
+///   draws); only when `StyleProps::wrap` (off by default) and the content width is narrower than the text does it
+///   measure again with `max_width` = content width in order to wrap (even when the content width is 0: then
+///   `max_width` = 0 and the height is decided by the measure; `FixedAdvanceMeasure` treats 0 as no wrapping).
+///   `Button`: text with `StyleProps::text_style` plus default padding `spacing.md` horizontal and `spacing.xs`
+///   vertical, a `Hug`/`Fill` height no smaller than 32 dp (the control size of the visual standard) on every
+///   arrangement axis (`Fill` division on a vertical main axis, `Stretch` and `Fill` on the cross axis, `Stack`); an
+///   explicit `Fixed` or `min` is respected, and an explicit `max` smaller than 32 dp beats the floor. Button text does
+///   not wrap.
+/// - `Panel`: like `Column`, default padding `spacing.md` when `Element::padding` has not been called (call
+///   `padding(Insets::ZERO)` to remove it). Other kinds have no padding by default.
+/// - `Modal`: arranges its child `Stack`-style; `Element::modal` presets `Fill` on both axes (filling the content area
+///   of the parent `Stack`) with `align`/`justify`/`padding` according to `Placement`, so the content is aligned
+///   without its own rule (see `widgets::modal`). The only special rule: the child is **clamped into the rect of the
+///   `modal` node** (a smaller child does not go outside even with large padding; a larger child sticks to the top/left
+///   edge and overflows right/down).
+/// - `Popup`: the content is no larger than the rect of the `popup` node (even when `Fixed`) and no narrower than the
+///   anchor when `match_width`; placed next to the anchor according to the anchor's scrolled rect, flipped and clamped
+///   as in `widgets::popup`. Its `align`, `justify`, `padding` do not change the placement.
+/// - `ScrollView`: like `Column` and clips (`clip`) children to its rect, then moves all descendants up by exactly its
+///   `WidgetState::scroll_offset` (read from `runtime`). The offset is clamped to `[0, max_offset]` (NaN is 0;
+///   `max_offset` is the unscrolled content height minus the content area height, non-negative) and snapped to physical
+///   pixels, so the edges of every rect still lie on the pixel grid; the applied offset and scrollbar geometry are in
+///   [`LayoutNode::scroll`]. An offset of 0 gives exactly the same result as without scrolling. Nested scrolls
+///   accumulate. The height of a `ScrollView` must be constrained (`Fixed`, `Fill` in a parent with a height, or
+///   `max`): with `Hug` it is as tall as its content and there is nothing to scroll.
+/// - `ScrollRow`: like `ScrollView` on the horizontal axis, arranges children like `Row`. Unlike `Row`: a `Fill` child
+///   is no narrower than its natural width.
+/// - `TabBar`: a leaf `controls.tab_bar_height` tall when the height is `Hug`/`Fill` (height floor as for buttons),
+///   clipped to its rect; it has no natural width (`Element::tab_bar` presets `Fill(1.0)`). The tabs are sub-areas
+///   computed by `widgets::tabs::TabStrip`, not layout nodes. Layout does not read its `scroll_offset` (the horizontal
+///   offset of the tab strip): there is no `LayoutNode::scroll`, and it moves with an ancestor `ScrollView` like any
+///   descendant (its rect and clip are already scrolled; painting and hit-testing of the tabs are built from those two
+///   values).
+/// - `VirtualList`: `row count × row height` tall (plus padding), independent of children; the `k`-th child is row
+///   `range start + k` (the range of rows that currently have nodes lives in `runtime`), as wide as the content area
+///   and placed at `index × row height`. The list's `gap`, `align` and `justify` have no effect. `content_size` is the
+///   size of the whole list.
+/// - `Checkbox`: a `controls.icon_size` square and a `spacing.sm` gap before a single-line label, at least
+///   `controls.control_height` tall (floor as for buttons), default horizontal padding `spacing.xs` (room for the focus
+///   ring). The label does not wrap.
+/// - `Switch`: like `Checkbox`, what precedes the label is a track `2 × controls.icon_size` wide and a `spacing.sm`
+///   gap.
+/// - `ProgressBar`: 160 dp wide and 8 dp tall when the app does not set a size.
+/// - `Slider`: 160 dp plus horizontal padding `spacing.xs` wide and `controls.control_height` tall when the app does
+///   not set a size.
+/// - `RadioGroup`: arranges the items like `Column`; each item (`Radio`) like `Checkbox`.
+/// - `Table`: arranges children like `Column`. The rows of a virtual list inside it take column edges from the header
+///   cells.
+/// - `SplitPane`: panes and dividers alternate along its axis; a divider is `controls.splitter_size` thick, the panes
+///   share the remainder according to the sizes declared in `Pane` (the contract is at
+///   [`widgets::split`](crate::widgets::split)). On the other axis every child fills the content area. Each pane clips
+///   (`clip`) its content to its rect. `width`, `height`, `min`, `max` of the pane content, and `gap`, `align`,
+///   `justify` of the `SplitPane` have no effect. The natural size along the axis is the sum of the declared sizes (a
+///   `fill` pane contributes `min`) plus the dividers.
+/// - `Dock`: the tab bar, content and dividers of every pane are direct children, placed according to the split tree
+///   and ratios (the contract is at [`widgets::dock`](crate::widgets::dock)). Each child is clipped to its rect; the
+///   layout properties of the children, and `gap`, `align`, `justify` of the `Dock` have no effect. The natural size is
+///   the minimum size of the whole tree.
+/// - The root is placed at `(0, 0)` and occupies exactly the `viewport` (ignoring the root's `Length`/`min`/`max`);
+///   like every node, the root's rect is snapped to physical pixels.
 ///
-/// # Trường của [`LayoutNode`]
+/// # Fields of [`LayoutNode`]
 ///
-/// - `measured`: kích thước tự nhiên (hộp chữ chưa xuống dòng hoặc kích thước vừa khít của con) cộng
-///   padding hiệu lực, **chưa** áp `Length`/`min`/`max`.
-/// - `content_size`: bao hộp của rect (đã snap) của các con, tính từ góc `content`; lớn hơn `content`
-///   nghĩa là nội dung tràn.
-/// - Padding lớn hơn rect làm vùng nội dung rỗng và nằm trên cạnh rect.
+/// - `measured`: natural size (unwrapped text box or tight-fit size of the children) plus effective padding, **not
+///   yet** applying `Length`/`min`/`max`.
+/// - `content_size`: bounding box of the (snapped) rects of the children, measured from the `content` corner; larger
+///   than `content` means the content overflows.
+/// - Padding larger than the rect makes the content area empty and placed on an edge of the rect.
 ///
-/// Mọi chiều dài, padding và `gap` được kẹp vào `[0, MAX_DIMENSION]` (giá trị không hợp lệ thành 0),
-/// nên rect phát ra luôn hữu hạn.
+/// All lengths, paddings and `gap` are clamped to `[0, MAX_DIMENSION]` (invalid values become 0), so the emitted rects
+/// are always finite.
 ///
-/// # Lỗi
+/// # Errors
 ///
-/// [`LayoutError::InvalidViewport`] nếu viewport không hữu hạn, âm hoặc lớn hơn [`MAX_DIMENSION`]
-/// (viewport 0 là hợp lệ: gốc cỡ 0, con `Fill` và con rỗng cũng cỡ 0 trừ khi `min_size` buộc lớn hơn; còn
-/// con `Fixed` giữ cỡ của nó và tràn ra ngoài, nút `Hug`/`Fill` giữ sàn chiều cao 32 dp); [`LayoutError::Reconcile`] nếu cây trùng khóa. Không
-/// panic với đầu vào bất kỳ.
+/// [`LayoutError::InvalidViewport`] if the viewport is non-finite, negative or larger than [`MAX_DIMENSION`] (a
+/// viewport of 0 is valid: the root has size 0, `Fill` children and empty children also have size 0 unless `min_size`
+/// forces larger; `Fixed` children keep their size and overflow, `Hug`/`Fill` buttons keep the 32 dp height floor);
+/// [`LayoutError::Reconcile`] if the tree has duplicate keys. Does not panic on any input.
 pub fn layout<Msg>(
     root: &Element<Msg>,
     input: &LayoutInput<'_>,

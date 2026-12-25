@@ -1,26 +1,28 @@
-//! Lõi runtime của UI (experimental).
+//! The UI runtime core (experimental).
 //!
-//! # Quy tắc định danh và reconcile
-//! 1. Phần tử gốc có id `WidgetId::root()` (khóa của gốc, nếu có, bị bỏ qua).
-//! 2. Con có `key` được định danh theo `(đường dẫn cha, key)`: đổi chỗ trong cùng cha KHÔNG đổi id nên
-//!    state được giữ.
-//! 3. Con không `key` được định danh theo `(đường dẫn cha, chỉ số trong các anh em không key)`: chèn hay
-//!    xóa một anh em không key làm trượt id của các anh em không key đứng sau (state trượt theo vị trí).
-//!    Anh em có key không được đếm vào chỉ số này.
-//! 4. Id gồm cả đường dẫn cha: nếu cha không key bị trượt vị trí thì cả cây con của nó đổi id. Muốn state
-//!    của cả cây con sống sót khi đổi chỗ, đặt `key` cho cha.
-//! 5. Widget đổi loại tại cùng id bị đặt lại state, và TOÀN BỘ cây con của nó cũng bị đặt lại (kể cả con
-//!    có cùng id và cùng loại), như khi cha bị dựng lại từ đầu. Chủ capture nằm trong cây con đó bị hủy.
-//! 6. Hai con cùng cha trùng `key` là lỗi có kiểu [`ReconcileError::DuplicateKey`] (không panic) và
-//!    runtime giữ nguyên state cũ. Ngược lại hai nhánh khác nhau được cùng `key` (id vẫn khác nhau vì đường dẫn cha
-//!    khác); nơi nào tra widget theo MỘT khóa (như `Modal::initial_focus`) thì tự quy định phạm vi và cách chọn
-//!    khi khớp nhiều, không dựa vào thứ tự cây một cách ngầm định.
+//! # Identity and reconcile rules
+//! 1. The root element has id `WidgetId::root()` (the root's key, if any, is ignored).
+//! 2. A child with a `key` is identified by `(parent path, key)`: moving it within the same parent does NOT change its
+//!    id, so state is kept.
+//! 3. A child without a `key` is identified by `(parent path, index among keyless siblings)`: inserting or
+//!    removing a keyless sibling shifts the ids of the keyless siblings after it (state shifts by position).
+//!    Keyed siblings are not counted in this index.
+//! 4. The id includes the parent path: if a keyless parent shifts position, its whole subtree changes id. For the
+//!    state of a whole subtree to survive moves, give the parent a `key`.
+//! 5. A widget changing kind at the same id has its state reset, and ALL of its subtree is reset too (including
+//!    children with the same id and same kind), as when the parent is rebuilt from scratch. A capture owner inside that
+//!    subtree is cancelled.
+//! 6. Two children of one parent with the same `key` is a typed error [`ReconcileError::DuplicateKey`] (no panic) and
+//!    the runtime keeps the old state. Conversely, two different branches may have the same `key` (ids still differ
+//!    because the parent paths differ); wherever a widget is looked up by a SINGLE key (like `Modal::initial_focus`),
+//!    that place defines the scope and how to choose among multiple matches, without implicitly relying on tree order.
 //!
-//! Bên trong, mỗi đời widget là một nút của arena với định danh nội bộ `NodeId` (`crate::retained`); `WidgetId` và
-//! các quy tắc trên không đổi.
+//! Internally, each widget lifetime is an arena node with internal identity `NodeId` (`crate::retained`); `WidgetId`
+//! and the rules above are unchanged.
 //!
-//! Module này KHÔNG có layout, vẽ hay dựng `DisplayList`. Khi U5 thêm chỗ dựng `DisplayList`: chủ dự án
-//! yêu cầu CHƯA áp dụng tối ưu "bỏ qua `draw` nếu `DisplayList` giống khung trước" ở Beta.
+//! This module has NO layout, painting or `DisplayList` building. When U5 adds `DisplayList` building: the project
+//! owner requires that the "skip `draw` if the `DisplayList` equals the previous frame" optimization NOT yet be applied
+//! in Beta.
 
 use crate::components::Element;
 use crate::components::kinds::split::SPLITTER_TAG;
@@ -44,15 +46,15 @@ pub(crate) mod cx;
 /// Tag của canvas ([`Element::tag`] của `ElementKind::Canvas`): nút có painter đọc focus của cửa sổ (`seal_frame_bits`).
 const CANVAS_TAG: &str = "canvas";
 
-/// Experimental: Lỗi khi dựng cây id/reconcile.
+/// Experimental: An error while building the id tree/reconciling.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ReconcileError {
-    /// Hai con của cùng một cha có cùng `key`.
+    /// Two children of the same parent have the same `key`.
     DuplicateKey {
-        /// Id của cha chứa các con trùng khóa.
+        /// The id of the parent containing the children with duplicate keys.
         parent: WidgetId,
-        /// Khóa bị trùng.
+        /// The duplicated key.
         key: Key,
     },
 }
@@ -73,22 +75,23 @@ impl fmt::Display for ReconcileError {
 
 impl std::error::Error for ReconcileError {}
 
-/// Experimental: Một widget trong cây sau khi gán id.
+/// Experimental: A widget in the tree after ids are assigned.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedWidget {
-    /// Id ổn định.
+    /// The stable id.
     pub id: WidgetId,
-    /// Tên loại widget (`ElementKind::tag`).
+    /// The widget kind name (`ElementKind::tag`).
     pub tag: &'static str,
 }
 
-/// Experimental: Gán `WidgetId` cho mọi phần tử của cây theo thứ tự duyệt trước (cha trước con, con
-/// theo thứ tự), áp dụng quy tắc ở đầu module. Bước duyệt này dùng ngăn xếp tường minh nên không đệ quy.
+/// Experimental: Assigns a `WidgetId` to every element of the tree in pre-order (parent before children, children
+/// in order), applying the rules at the top of the module. This traversal uses an explicit stack so it is not
+/// recursive.
 ///
-/// Giới hạn thực tế: mỗi `WidgetId` mang cả đường dẫn nên chi phí tăng theo bình phương độ sâu (khoảng
-/// 1,5 s ở debug cho 3000 tầng lồng nhau), và `Clone`/`Drop`/`PartialEq`/`Debug` của `Element` là đệ quy
-/// nên cây sâu cỡ hàng chục nghìn tầng có thể tràn ngăn xếp ở chỗ khác. Beta chỉ hỗ trợ cây sâu vài
-/// trăm tầng; giao diện thật nông hơn nhiều.
+/// Practical limit: each `WidgetId` carries the whole path so cost grows with the square of depth (about
+/// 1.5 s in debug for 3000 nested levels), and `Element`'s `Clone`/`Drop`/`PartialEq`/`Debug` are recursive,
+/// so a tree tens of thousands of levels deep can overflow the stack elsewhere. Beta only supports trees a few
+/// hundred levels deep; real interfaces are much shallower.
 pub fn resolve_ids<Msg>(root: &Element<Msg>) -> Result<Vec<ResolvedWidget>, ReconcileError> {
     Ok(ResolvedTree::resolve(root)?.widgets)
 }
@@ -279,30 +282,30 @@ impl<'e, Msg> OldElements<'e, Msg> {
     }
 }
 
-/// Experimental: Kết quả của [`Ui::on_platform_event`].
+/// Experimental: The result of [`Ui::on_platform_event`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EventFlow {
-    /// App không xử lý sự kiện: `UiApp` làm theo hành vi mặc định (ví dụ `CloseRequested` thì thoát).
+    /// The app did not handle the event: `UiApp` follows the default behavior (e.g. exits on `CloseRequested`).
     Continue,
-    /// App đã xử lý xong: `UiApp` không làm gì thêm (ví dụ `CloseRequested` thì KHÔNG thoát).
+    /// The app has finished handling it: `UiApp` does nothing more (e.g. does NOT exit on `CloseRequested`).
     Handled,
 }
 
-/// Experimental: Một lần nhấn phím, như [`Ui::on_key`] nhận được.
+/// Experimental: One key press, as received by [`Ui::on_key`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct KeyPress {
-    /// Phím.
+    /// The key.
     pub key: InputKey,
-    /// Phím bổ trợ đang giữ.
+    /// The modifier keys held.
     pub modifiers: Modifiers,
-    /// `true` nếu là lần lặp do giữ phím.
+    /// `true` if it is a repeat from holding the key.
     pub repeat: bool,
 }
 
 impl KeyPress {
-    /// Experimental: Lần nhấn `key` với `modifiers`.
+    /// Experimental: A press of `key` with `modifiers`.
     pub fn new(key: InputKey, modifiers: Modifiers, repeat: bool) -> Self {
         Self {
             key,
@@ -312,86 +315,90 @@ impl KeyPress {
     }
 }
 
-/// Experimental: Mô hình ứng dụng kiểu Elm (tên tạm): trạng thái ứng dụng nằm trong `self`, widget phát
-/// `Msg`, `update` đổi trạng thái, `view` dựng lại toàn bộ cây mô tả từ trạng thái.
+/// Experimental: An Elm-style application model (tentative name): application state lives in `self`, widgets emit
+/// `Msg`, `update` changes state, `view` rebuilds the whole description tree from state.
 ///
-/// `view` phải là hàm thuần của trạng thái (không I/O, không phụ thuộc thời gian); state riêng của widget
-/// (cuộn, hover...) KHÔNG nằm ở đây mà ở [`UiRuntime`]. Chạy trên vòng lặp của engine bằng
-/// [`run`](crate::app::run) hoặc [`UiApp`](crate::app::UiApp).
+/// `view` must be a pure function of state (no I/O, no dependence on time); widgets' own state
+/// (scroll, hover...) does NOT live here but in [`UiRuntime`]. Run it on the engine loop with
+/// [`run`](crate::app::run) or [`UiApp`](crate::app::UiApp).
 ///
-/// Các method có cài đặt mặc định (`theme`, `on_message`, `on_platform_event`, `on_key`) có thể thêm sau mà
-/// không phá app đã có.
+/// Methods with default implementations (`theme`, `on_message`, `on_platform_event`, `on_key`) may be added later
+/// without breaking existing apps.
 pub trait Ui {
-    /// Thông điệp widget có thể phát ra.
+    /// The messages widgets can emit.
     type Msg;
 
-    /// Cập nhật trạng thái ứng dụng theo một thông điệp.
+    /// Updates application state according to one message.
     fn update(&mut self, msg: Self::Msg);
 
-    /// Dựng cây mô tả từ trạng thái hiện tại.
+    /// Builds the description tree from the current state.
     fn view(&self) -> Element<Self::Msg>;
 
-    /// Theme dùng cho layout và vẽ. Được hỏi mỗi lần `view` được dựng lại. Mặc định: [`Theme::light`].
+    /// The theme used for layout and painting. Asked every time `view` is rebuilt. Default: [`Theme::light`].
     fn theme(&self) -> Theme {
         Theme::light()
     }
 
-    /// Thông điệp từ widget. Mặc định gọi [`Ui::update`]. Ghi đè để dùng `cx` (hẹn giờ, proxy, thoát).
+    /// A message from a widget. By default calls [`Ui::update`]. Override to use `cx` (timers, proxy, exit).
     fn on_message(&mut self, msg: Self::Msg, cx: &mut UiCx<'_>) {
         let _ = cx;
         self.update(msg);
     }
 
-    /// Phím tắt cấp app: mọi lần NHẤN phím (kể cả lặp) đi qua đây TRƯỚC widget đang focus, kể cả khi widget
-    /// đó giữ mọi phím ([`KeyCapture::ALL`](crate::components::KeyCapture::ALL)); đó là lối thoát để
-    /// `Ctrl+Shift+P` (bảng lệnh) hay `Ctrl+Shift+T` (tab mới) luôn dùng được trong terminal. Trả
-    /// [`EventFlow::Handled`] để chặn phím không tới nơi khác. Thứ tự đầy đủ ở `dispatch`. Mặc định
-    /// `Continue`. Dùng [`Shortcuts`](crate::shortcuts::Shortcuts) để so khớp.
+    /// App-level shortcuts: every key PRESS (including repeats) goes through here BEFORE the focused widget, even when
+    /// that widget keeps all keys ([`KeyCapture::ALL`](crate::components::KeyCapture::ALL)); that is the way out so
+    /// `Ctrl+Shift+P` (command palette) or `Ctrl+Shift+T` (new tab) always work in a terminal. Return
+    /// [`EventFlow::Handled`] to stop the key from going elsewhere. The full order is at `dispatch`. Default
+    /// `Continue`. Use [`Shortcuts`](crate::shortcuts::Shortcuts) for matching.
     ///
-    /// Khung: sau mọi lời gọi, `view` được dựng lại ở khung kế tiếp, trừ khi phím sau đó chỉ làm một `ScrollView` cuộn
-    /// (U7: chỉ layout/paint) và `on_key` không tự đánh dấu (`cx.invalidate`, `cx.request_redraw*`). Trả `Handled` thì UI **tự xin một khung**
-    /// nên thay đổi trạng thái hiện ra ngay, không cần `cx.request_redraw`. Trả `Continue` thì UI không xin
-    /// thêm khung vì `on_key` (phím đi tiếp tới widget hay `on_platform_event`): nếu đã đổi trạng thái mà vẫn
-    /// trả `Continue`, app phải tự gọi `cx.request_redraw`.
+    /// Frames: after every call, `view` is rebuilt at the next frame, unless the key afterwards only makes a
+    /// `ScrollView` scroll (U7: layout/paint only) and `on_key` did not mark itself (`cx.invalidate`,
+    /// `cx.request_redraw*`). If it returns `Handled` the UI **requests a frame itself** so state changes show at once,
+    /// with no need for `cx.request_redraw`. If it returns `Continue` the UI requests no extra frame for `on_key` (the
+    /// key goes on to widgets or `on_platform_event`): if state was changed yet `Continue` is returned, the app must
+    /// call `cx.request_redraw` itself.
     fn on_key(&mut self, key: &KeyPress, cx: &mut UiCx<'_>) -> EventFlow {
         let _ = (key, cx);
         EventFlow::Continue
     }
 
-    /// Sự kiện nền tảng mà UI không tự xử lý: `Woken`, `Timer` không phải của UI, `CloseRequested`,
-    /// `FocusChanged`, `Frame` và `Resized` (sau khi UI đã lưu kích thước); nút chuột phụ, cuộn mà không
-    /// `ScrollView` nào nhận (con lăn trên `ScrollView` còn cuộn được do UI xử lý, không tới đây) và
-    /// `ModifiersChanged` (trừ nút giữa trên một tab đóng được và cuộn mà thanh tab dùng: mục "Thanh tab" ở
-    /// `dispatch`); cùng phím, `TextInput`, `Ime*` và lần nhả phím do widget **nhận chúng** chuyển tiếp
-    /// (chỉ widget "app đóng vai", không phải nút; dùng `UiCx::event_target` để biết đích). Di chuyển con trỏ và
-    /// nút chính không còn tới đây: UI xử lý hết. Phần tới một canvas (phím, chữ, IME của canvas đang nhận; nút
-    /// phụ và cuộn trên canvas có bộ nhận) đi tới `Canvas::on_event`, không tới đây; phần tới một ô nhập văn bản (`TextInput`:
-    /// phím, chữ, IME, lần nhả phím) do ô xử lý, cũng không tới đây. `ClipboardText` tới đây **chỉ** khi app đã xin trong
-    /// đúng sự kiện ngay trước nó (`UiCx::request_clipboard_text`), kể cả khi một ô nhập cũng xin (dán, hay lần đọc xác nhận
-    /// của cắt: UI xử lý phần của ô). Câu trả lời tới sau một sự kiện khác (host trả lời muộn), hay không ai trong UI xin
-    /// (app tự gọi host), bị bỏ: không tới đây. App tự áp cập nhật vào trạng
-    /// thái của mình; sau lời gọi này `view` sẽ được dựng lại ở khung kế tiếp, nhưng app phải TỰ hẹn khung
-    /// (`cx.request_redraw` hoặc `cx.request_redraw_after` để gộp khung): `Woken` không tự xin khung.
+    /// Platform events the UI does not handle itself: `Woken`, non-UI `Timer`, `CloseRequested`,
+    /// `FocusChanged`, `Frame` and `Resized` (after the UI has stored the size); secondary mouse button, scroll that no
+    /// `ScrollView` takes (the wheel over a `ScrollView` that can still scroll is handled by the UI and does not come
+    /// here) and `ModifiersChanged` (except the middle button on a closable tab and scroll used by the tab bar: section
+    /// "Thanh tab" at `dispatch`); plus keys, `TextInput`, `Ime*` and key releases forwarded by the widget that
+    /// **receives them** (only "app-played" widgets, not buttons; use `UiCx::event_target` to know the target). Pointer
+    /// movement and the primary button no longer come here: the UI handles them all. What goes to a canvas (keys, text,
+    /// IME of the receiving canvas; secondary button and scroll over a canvas with a receiver) goes to
+    /// `Canvas::on_event`, not here; what goes to a text input field (`TextInput`: keys, text, IME, key releases) is
+    /// handled by the field and does not come here either. `ClipboardText` comes here **only** when the app requested
+    /// in exactly the event right before it (`UiCx::request_clipboard_text`), even if an input field also requested
+    /// (paste, or cut's confirmation read: the UI handles the field's part). An answer arriving after another event
+    /// (a late-answering host), or that nobody in the UI requested (the app called the host itself), is dropped: it
+    /// does not come here. The app applies updates to its own state; after this call `view` will be rebuilt at the next
+    /// frame, but the app must schedule the frame ITSELF (`cx.request_redraw` or `cx.request_redraw_after` to coalesce
+    /// frames): `Woken` does not request a frame by itself.
     fn on_platform_event(&mut self, event: &PlatformEvent, cx: &mut UiCx<'_>) -> EventFlow {
         let _ = (event, cx);
         EventFlow::Continue
     }
 }
 
-/// Experimental: Kết quả một lần `reconcile` (các danh sách theo thứ tự duyệt trước của cây tương ứng).
+/// Experimental: The result of one `reconcile` (lists in pre-order of the corresponding tree).
 #[derive(Debug, Clone, PartialEq, Default)]
 #[non_exhaustive]
 pub struct ReconcileReport {
-    /// Widget mới xuất hiện (state mặc định).
+    /// Newly appearing widgets (default state).
     pub added: Vec<WidgetId>,
-    /// Widget biến mất; state đã bị dọn.
+    /// Widgets that disappeared; their state has been cleaned up.
     pub removed: Vec<WidgetId>,
-    /// Widget còn id cũ nhưng đổi loại, hoặc có tổ tiên đổi loại; state đã được đặt lại về mặc định.
+    /// Widgets keeping their old id but changing kind, or with an ancestor changing kind; state has been reset to
+    /// default.
     pub reset: Vec<WidgetId>,
-    /// Chủ pointer capture bị hủy vì widget bị xóa, đổi loại, có tổ tiên đổi loại, hoặc không có trong cây
-    /// mới (kể cả id chưa từng tồn tại).
+    /// The pointer capture owner cancelled because the widget was removed, changed kind, had an ancestor change kind,
+    /// or is not in the new tree (including ids that never existed).
     pub capture_cancelled: Option<WidgetId>,
-    /// Widget đang focus bị bỏ focus vì bị xóa hoặc đặt lại (đổi loại, hoặc tổ tiên đổi loại).
+    /// The focused widget that lost focus because it was removed or reset (changed kind, or an ancestor changed kind).
     pub focus_cleared: Option<WidgetId>,
 }
 
@@ -442,15 +449,15 @@ impl Node {
     }
 }
 
-/// Experimental: Runtime của UI: giữ state widget theo `WidgetId`, pointer capture, widget đang focus, widget đang
-/// hover, ngăn xếp modal đang mở cùng đích trả focus của chúng (U-OVERLAY), hai mẩu trạng thái cuộn của U7: yêu cầu
-/// cuộn vào tầm nhìn đang chờ (do focus sinh ra hay do app, `UiCx::scroll_into_view`; chỉ bộ phân xử ở
-/// `crate::widgets::scroll` đổi nó) và cờ cần layout lại, cùng thế hệ đời widget và trạng thái theo đời canvas
-/// (U-CANVAS, `CanvasLife`). KHÔNG có logic layout/vẽ.
+/// Experimental: The UI runtime: holds widget state by `WidgetId`, pointer capture, the focused widget, the hovered
+/// widget, the stack of open modals with their focus return targets (U-OVERLAY), U7's two pieces of scroll state: the
+/// pending scroll-into-view request (focus-generated or from the app, `UiCx::scroll_into_view`; only the arbiter in
+/// `crate::widgets::scroll` changes it) and the needs-relayout flag, plus widget lifetime generations and per-lifetime
+/// canvas state (U-CANVAS, `CanvasLife`). NO layout/paint logic.
 ///
-/// Không generic theo `Msg` (khác tên `UiRuntime<Msg>` trong brief): runtime không lưu `Msg` nào, chỉ
-/// `reconcile` nhìn cây `Element<Msg>`, nên gắn tham số kiểu vào struct sẽ buộc thêm một trường
-/// `PhantomData` không mang dữ liệu.
+/// Not generic over `Msg` (unlike the name `UiRuntime<Msg>` in the brief): the runtime stores no `Msg`, only
+/// `reconcile` looks at the `Element<Msg>` tree, so putting a type parameter on the struct would force an extra
+/// `PhantomData` field carrying no data.
 #[derive(Debug, Clone, Default)]
 pub struct UiRuntime {
     /// Ánh xạ `WidgetId -> NodeId` của các widget đang sống; chỉ bước áp của `reconcile` (`apply`) đổi nó.
@@ -519,8 +526,9 @@ impl fmt::Debug for Interrupted {
     }
 }
 
-/// Một modal đang mở và đích trả focus khi nó đóng. Lưu trong [`UiRuntime`] để sống qua các khung; dựng khung lỗi thì
-/// không đổi, như mọi trạng thái của runtime (mọi lỗi được kiểm trước khi runtime bị đổi, `UiApp::rebuild`).
+/// An open modal and the focus return target for when it closes. Stored in [`UiRuntime`] to survive across frames; a
+/// failed frame build does not change it, like all runtime state (all errors are checked before the runtime is changed,
+/// `UiApp::rebuild`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OverlayEntry {
     /// Id của nút `modal`.
@@ -533,18 +541,19 @@ pub(crate) struct OverlayEntry {
 }
 
 impl UiRuntime {
-    /// Experimental: Runtime rỗng.
+    /// Experimental: An empty runtime.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Experimental: Đồng bộ state với cây mới: widget mới có state mặc định, widget còn lại giữ state,
-    /// widget đổi loại tại cùng id (và cả cây con của nó) bị đặt lại, widget biến mất bị dọn (và hủy capture của nó).
-    /// Widget mới và widget bị đặt lại bắt đầu một **đời** mới (thế hệ mới); đời của widget bị gỡ hoặc bị đặt lại
-    /// kết thúc ngay tại đây, cùng mọi trạng thái canvas gắn với nó.
+    /// Experimental: Syncs state with a new tree: new widgets have default state, remaining widgets keep state,
+    /// widgets changing kind at the same id (and their whole subtree) are reset, vanished widgets are cleaned up (and
+    /// their capture cancelled).
+    /// New and reset widgets begin a new **lifetime** (new generation); the lifetime of a removed or reset widget
+    /// ends right here, along with all canvas state attached to it.
     ///
-    /// Hai bước: **kiểm** (gán id, phát hiện trùng khóa; không đổi gì) rồi **áp** (không thể lỗi). Lỗi chỉ có ở bước
-    /// kiểm, nên khi `Err` runtime giữ nguyên.
+    /// Two steps: **check** (assign ids, detect duplicate keys; changes nothing) then **apply** (cannot fail). Errors
+    /// only occur in the check step, so on `Err` the runtime is unchanged.
     pub fn reconcile<Msg>(
         &mut self,
         root: &Element<Msg>,
@@ -1062,37 +1071,37 @@ impl UiRuntime {
         )
     }
 
-    /// Experimental: Số widget đang có state.
+    /// Experimental: The number of widgets with state.
     pub fn len(&self) -> usize {
         self.index.len()
     }
 
-    /// Experimental: Chưa có widget nào.
+    /// Experimental: No widgets yet.
     pub fn is_empty(&self) -> bool {
         self.index.is_empty()
     }
 
-    /// Experimental: Widget có đang được runtime theo dõi không.
+    /// Experimental: Whether the widget is tracked by the runtime.
     pub fn contains(&self, id: &WidgetId) -> bool {
         self.index.contains_key(id)
     }
 
-    /// Experimental: State của widget.
+    /// Experimental: A widget's state.
     pub fn state(&self, id: &WidgetId) -> Option<&WidgetState> {
         self.node(id).map(|n| &n.state)
     }
 
-    /// Experimental: State có thể sửa của widget.
+    /// Experimental: A widget's mutable state.
     pub fn state_mut(&mut self, id: &WidgetId) -> Option<&mut WidgetState> {
         self.node_mut(id).map(|n| &mut n.state)
     }
 
-    /// Experimental: Trạng thái pointer capture.
+    /// Experimental: The pointer capture state.
     pub fn capture(&self) -> &crate::capture::PointerCapture {
         &self.capture
     }
 
-    /// Experimental: Pointer capture có thể sửa (nơi gọi `begin`/`release`/hủy theo sự kiện).
+    /// Experimental: Mutable pointer capture (the caller does `begin`/`release`/cancel by event).
     pub fn capture_mut(&mut self) -> &mut crate::capture::PointerCapture {
         &mut self.capture
     }
@@ -1151,13 +1160,13 @@ impl UiRuntime {
         &mut self.canvas
     }
 
-    /// Experimental: Widget đang giữ focus bàn phím, nếu có. Bị bỏ (về `None`) khi widget bị xóa khỏi cây
-    /// hoặc đặt lại ở lần `reconcile` kế tiếp.
+    /// Experimental: The widget holding keyboard focus, if any. Dropped (to `None`) when the widget is removed from the
+    /// tree or reset at the next `reconcile`.
     pub fn focused(&self) -> Option<&WidgetId> {
         self.focus.as_ref()
     }
 
-    /// Experimental: Widget bấm được mà con trỏ đang ở trên (vô hiệu thì không tính), nếu có.
+    /// Experimental: The pressable widget the pointer is over (disabled ones do not count), if any.
     pub fn hovered(&self) -> Option<&WidgetId> {
         self.hover.as_ref()
     }
@@ -1194,10 +1203,10 @@ impl UiRuntime {
         true
     }
 
-    /// Experimental: Độ lệch cuộn (dp) mà runtime đang giữ cho widget `id`, `None` nếu widget không có trong
-    /// runtime. Với `ScrollView` đó là giá trị `layout` sẽ áp ở khung kế tiếp (sau khi kẹp vào
-    /// `[0, max_offset]`); sau mỗi khung dựng xong, giá trị đã nằm trong khoảng đó. Độ lệch **đã áp** (kẹp và
-    /// snap vào pixel vật lý) của khung đã dựng nằm ở
+    /// Experimental: The scroll offset (dp) the runtime holds for widget `id`, `None` if the widget is not in the
+    /// runtime. For a `ScrollView` it is the value `layout` will apply at the next frame (after clamping to
+    /// `[0, max_offset]`); after each frame is built, the value is already within that range. The **applied** offset
+    /// (clamped and snapped to physical pixels) of the built frame is in
     /// [`LayoutNode::scroll`](crate::layouts::LayoutNode::scroll).
     pub fn scroll_offset(&self, id: &WidgetId) -> Option<f32> {
         self.node(id).map(|e| e.state.scroll_offset)

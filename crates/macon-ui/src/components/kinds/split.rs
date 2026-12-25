@@ -38,11 +38,12 @@ pub(crate) struct PaneFact {
     pub(crate) min: f32,
 }
 
-/// Experimental: Một ô của [`SplitPane`]: nội dung, cỡ dọc trục và cỡ tối thiểu.
+/// Experimental: One pane of a [`SplitPane`]: content, size along the axis and minimum size.
 ///
-/// Nội dung luôn đầy ô: `width`, `height`, `min_size`, `max_size` của nó không có tác dụng, và phần tràn bị cắt theo ô.
-/// Vòng focus của một widget nằm sát mép ô cũng bị cắt ở mép đó, nên chừa padding ít nhất `controls.focus_ring_width`
-/// (2 dp) quanh nội dung focus được. App thêm hay bớt ô thì đặt [`Element::with_key`] cho nội dung để nó giữ state.
+/// The content always fills the pane: its `width`, `height`, `min_size`, `max_size` have no effect, and overflow is
+/// clipped to the pane. The focus ring of a widget flush with the pane edge is clipped at that edge too, so leave
+/// padding of at least `controls.focus_ring_width` (2 dp) around focusable content. If the app adds or removes panes,
+/// set [`Element::with_key`] on the content so it keeps its state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pane<Msg> {
     pub(crate) content: Element<Msg>,
@@ -50,13 +51,13 @@ pub struct Pane<Msg> {
 }
 
 impl<Msg> Pane<Msg> {
-    /// Experimental: Ô rộng (hay cao) `size` dp, giữ cỡ khi cửa sổ đổi cỡ.
+    /// Experimental: A pane `size` dp wide (or tall), keeps its size when the window is resized.
     #[must_use]
     pub fn fixed(content: Element<Msg>, size: f32) -> Self {
         Self::sized(content, PaneSize::Fixed(size))
     }
 
-    /// Experimental: Ô chia phần còn lại với các ô `fill` khác theo trọng số `weight`.
+    /// Experimental: A pane that shares the remainder with other `fill` panes by `weight`.
     #[must_use]
     pub fn fill(content: Element<Msg>, weight: f32) -> Self {
         Self::sized(content, PaneSize::Fill(weight))
@@ -72,7 +73,8 @@ impl<Msg> Pane<Msg> {
         }
     }
 
-    /// Experimental: Cỡ tối thiểu (dp) của ô, mặc định 48. Chỉ khi vùng chứa không đủ chỗ cho mọi `min` thì ô mới nhỏ hơn.
+    /// Experimental: Minimum size (dp) of the pane, default 48. A pane gets smaller only when the container lacks room
+    /// for every `min`.
     #[must_use]
     pub fn min(mut self, dp: f32) -> Self {
         self.fact.min = dp;
@@ -80,7 +82,8 @@ impl<Msg> Pane<Msg> {
     }
 }
 
-/// Experimental: Các ô xếp theo một trục, giữa hai ô kề nhau có một vạch kéo được (xem [`crate::widgets::split`]).
+/// Experimental: Panes arranged along one axis, with a draggable divider between adjacent panes (see
+/// [`crate::widgets::split`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SplitPane<Msg> {
     pub(crate) axis: SplitAxis,
@@ -90,7 +93,8 @@ pub struct SplitPane<Msg> {
 }
 
 impl<Msg> SplitPane<Msg> {
-    /// Experimental: Các ô xếp ngang (cột). `on_resize` nhận cỡ dp hiện tại của **mọi** ô, theo thứ tự.
+    /// Experimental: Panes side by side (columns). `on_resize` receives the current dp size of **every** pane, in
+    /// order.
     #[must_use]
     pub fn row(
         panes: Vec<Pane<Msg>>,
@@ -99,7 +103,7 @@ impl<Msg> SplitPane<Msg> {
         Self::along(SplitAxis::Row, panes, Callback::new(on_resize))
     }
 
-    /// Experimental: Các ô xếp dọc (hàng). `on_resize` như ở [`SplitPane::row`].
+    /// Experimental: Panes stacked vertically (rows). `on_resize` as in [`SplitPane::row`].
     #[must_use]
     pub fn column(
         panes: Vec<Pane<Msg>>,
@@ -117,8 +121,8 @@ impl<Msg> SplitPane<Msg> {
         }
     }
 
-    /// Experimental: `true`: phát `on_resize` ở mỗi lần cỡ đổi khi đang kéo (mỗi lần một `view`), cho bảng mà các hàng phải
-    /// đi theo tiêu đề. Mặc định `false`: phát một lần khi nhả; trong lúc kéo chỉ layout lại.
+    /// Experimental: `true`: emits `on_resize` on every size change while dragging (one `view` each), for tables whose
+    /// rows must follow the header. Default `false`: emits once on release; during the drag only layout is redone.
     #[must_use]
     pub fn live(mut self, yes: bool) -> Self {
         self.live = yes;
@@ -126,8 +130,8 @@ impl<Msg> SplitPane<Msg> {
     }
 }
 
-/// Experimental: Dữ liệu của [`ElementKind::SplitPane`](crate::components::ElementKind::SplitPane), dựng bởi
-/// [`Element::split_pane`]; app không đọc hay dựng trực tiếp.
+/// Experimental: Data of [`ElementKind::SplitPane`](crate::components::ElementKind::SplitPane), built by
+/// [`Element::split_pane`]; the app does not read or build it directly.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SplitSpec<Msg> {
     pub(crate) axis: SplitAxis,
@@ -136,8 +140,8 @@ pub struct SplitSpec<Msg> {
     pub(crate) live: bool,
 }
 
-/// Experimental: Khoá của vạch thứ `divider` (vạch 0 nằm giữa ô 0 và ô 1) trong node `split_pane` chứa nó, để app focus nó
-/// bằng [`UiCx::focus`](crate::app::UiCx::focus).
+/// Experimental: Key of divider number `divider` (divider 0 is between pane 0 and pane 1) in the `split_pane` node
+/// containing it, so the app can focus it with [`UiCx::focus`](crate::app::UiCx::focus).
 #[must_use]
 pub fn splitter_key(divider: usize) -> Key {
     Key::new(format!("macon.splitter.{divider}"))

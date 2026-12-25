@@ -16,17 +16,18 @@ use crate::testing::{FakeClipboardWrite, FakeHost, FiredTimer};
 /// Số khung tối đa phát liên tiếp sau một sự kiện: chặn app tự xin khung mãi trong lúc test.
 const MAX_CASCADE: usize = 64;
 
-/// Experimental: Bộ chạy test cho UI. Giống engine thật ở các điểm sau:
-/// - sau mỗi sự kiện mà host có yêu cầu vẽ (`request_redraw`), `Harness` phát `RedrawRequested` (các yêu
-///   cầu gộp thành một); `draw` chỉ được present trong `RedrawRequested` (xem
+/// Experimental: A test runner for UI. Like the real engine in these ways:
+/// - after each event in which the host has a paint request (`request_redraw`), `Harness` emits `RedrawRequested`
+///   (requests merge into one); `draw` is only presented within `RedrawRequested` (see
 ///   [`FakeHost::end_event`]);
-/// - hẹn giờ đến hạn trong [`Harness::advance`] được bắn theo thứ tự; các hẹn `request_redraw_after` đến
-///   hạn cùng lúc gộp thành **một** `RedrawRequested`;
-/// - clipboard trong bộ nhớ của [`FakeHost`]: trước mỗi sự kiện `Harness` gọi [`FakeHost::begin_event`] (cổng cử chỉ), và
-///   sự kiện nào xin đọc clipboard thì `PlatformEvent::ClipboardText` tới ngay sau nó, trước `RedrawRequested` kế.
+/// - timers due in [`Harness::advance`] fire in order; `request_redraw_after` timers due at the same time merge into
+///   **one** `RedrawRequested`;
+/// - [`FakeHost`]'s in-memory clipboard: before each event `Harness` calls [`FakeHost::begin_event`] (the gesture
+///   gate), and for an event that requests a clipboard read, `PlatformEvent::ClipboardText` arrives right after it,
+///   before the next `RedrawRequested`.
 ///
-/// `Harness::new` (hoặc [`HarnessBuilder::start`]) gửi `Resized` đầu tiên **một** lần và dựng khung đầu; các bộ đếm ([`Harness::redraw_count`],
-/// [`Harness::view_count`], [`Harness::draw_count`]) tính từ sau khung đó.
+/// `Harness::new` (or [`HarnessBuilder::start`]) sends the first `Resized` **once** and builds the first frame; the
+/// counters ([`Harness::redraw_count`], [`Harness::view_count`], [`Harness::draw_count`]) count from after that frame.
 pub struct Harness<A: Ui>
 where
     A::Msg: Clone + 'static,
@@ -49,14 +50,15 @@ impl<A: Ui> Harness<A>
 where
     A::Msg: Clone + 'static,
 {
-    /// Experimental: Khởi động `app` với `viewport` (dp), tỉ lệ 1 và [`FixedAdvanceMeasure`](crate::layouts::FixedAdvanceMeasure) 0,5 em.
-    /// Muốn tỉ lệ hay bản đo khác thì dùng [`Harness::builder`] (cấu hình trước, rồi mới gửi `Resized` **một** lần).
+    /// Experimental: Starts `app` with `viewport` (dp), scale 1 and
+    /// [`FixedAdvanceMeasure`](crate::layouts::FixedAdvanceMeasure) 0.5 em. For another scale or measurer use
+    /// [`Harness::builder`] (configure first, then send `Resized` **once**).
     pub fn new(app: A, viewport: Size) -> Self {
         Self::builder(app, viewport).start()
     }
 
-    /// Experimental: Dựng [`HarnessBuilder`] để chọn tỉ lệ và bản đo chữ **trước** `Resized` đầu tiên; hook
-    /// khởi tạo của app chỉ chạy đúng một lần, ở [`HarnessBuilder::start`].
+    /// Experimental: Builds a [`HarnessBuilder`] to choose the scale and text measurer **before** the first `Resized`;
+    /// the app's startup hook runs exactly once, at [`HarnessBuilder::start`].
     pub fn builder(app: A, viewport: Size) -> HarnessBuilder<A> {
         HarnessBuilder {
             app,
@@ -82,7 +84,7 @@ where
         self.send(event);
     }
 
-    /// Experimental: Đổi hợp phím thoát focus của `UiApp` bên trong (xem [`UiApp::with_focus_escape`]).
+    /// Experimental: Changes the focus-escape key combination of the inner `UiApp` (see [`UiApp::with_focus_escape`]).
     #[must_use]
     pub fn with_focus_escape(self, chord: Option<KeyChord>) -> Self {
         Self {
@@ -91,33 +93,35 @@ where
         }
     }
 
-    /// Experimental: Đưa một sự kiện vào app; nếu app xin khung thì phát tiếp `RedrawRequested`. Sau khi app
-    /// đã xin thoát ([`Harness::exited`]) thì bỏ qua mọi sự kiện, như vòng lặp headless của engine.
+    /// Experimental: Feeds one event into the app; if the app requests a frame, then emits `RedrawRequested`. After the
+    /// app has asked to exit ([`Harness::exited`]) all events are ignored, like the engine's headless loop.
     pub fn send(&mut self, event: PlatformEvent) -> &mut Self {
         self.dispatch(event);
         self.drain_redraws();
         self
     }
 
-    /// Experimental: Đưa một sự kiện vào app **không** phát `RedrawRequested` sau đó: mô phỏng sự kiện tới trước
-    /// khung mà sự kiện trước đã xin (engine giao các sự kiện đang chờ trước khi vẽ). Yêu cầu vẽ còn treo tới
-    /// [`Harness::send`] (hay hàm tiện ích dựng trên nó) hoặc [`Harness::render`] kế tiếp.
+    /// Experimental: Feeds one event into the app **without** emitting `RedrawRequested` afterwards: simulates an event
+    /// arriving before the frame requested by the previous event (the engine delivers pending events before painting).
+    /// The paint request stays pending until the next [`Harness::send`] (or a helper built on it) or
+    /// [`Harness::render`].
     pub fn send_before_redraw(&mut self, event: PlatformEvent) -> &mut Self {
         self.dispatch(event);
         self
     }
 
-    /// Experimental: Đưa thông điệp widget vào app như thể widget vừa phát chúng trong **một** sự kiện
-    /// (dùng cho tới khi U6 nối input thật).
+    /// Experimental: Feeds widget messages into the app as if widgets had just emitted them in **one** event
+    /// (used until U6 wires real input).
     ///
-    /// Clipboard: `post` chạy **sau** khi sự kiện gần nhất đã kết thúc ở host ([`FakeHost::end_event`]), với scope của lần
-    /// `handle` gần nhất. Với host, lần xin đọc của nó (`UiCx::request_clipboard_text`) chịu cổng như một lượt riêng ngoài
-    /// mọi sự kiện: không phải cử chỉ, nên câu trả lời là `Err(NotAllowed)` dù ngay sau một phím hay nút chuột (engine cho
-    /// đọc khi `App::event` của phím đó gọi `handle` rồi `post`), và câu đó tới riêng, không gộp với câu mà sự kiện trước đã
-    /// nhận. Sau một `ClipboardText`, `UiApp` bỏ lần xin của `post` (như engine bỏ lần xin trong `App::event` của câu trả
-    /// lời) nên câu đó không tới ai. Muốn đọc trong cùng sự kiện như engine: dùng [`UiApp`] với [`FakeHost`] trực tiếp
-    /// ([`FakeHost::begin_event`], [`UiApp::handle`], [`UiApp::post`] với scope nó trả, [`FakeHost::end_event`], rồi
-    /// [`FakeHost::take_clipboard_answer`] và `handle(ClipboardText)`).
+    /// Clipboard: `post` runs **after** the latest event has ended at the host ([`FakeHost::end_event`]), with the
+    /// scope of the latest `handle`. For the host, its read request (`UiCx::request_clipboard_text`) is gated as a
+    /// separate turn outside every event: not a gesture, so the answer is `Err(NotAllowed)` even right after a key or
+    /// mouse button (the engine allows the read when that key's `App::event` calls `handle` then `post`), and that
+    /// answer arrives separately, not merged with the one the previous event got. After a `ClipboardText`, `UiApp`
+    /// drops the `post` request (as the engine drops requests in the answer's `App::event`) so that answer reaches
+    /// nobody. To read within the same event like the engine: use [`UiApp`] with [`FakeHost`] directly
+    /// ([`FakeHost::begin_event`], [`UiApp::handle`], [`UiApp::post`] with the scope it returns,
+    /// [`FakeHost::end_event`], then [`FakeHost::take_clipboard_answer`] and `handle(ClipboardText)`).
     pub fn post(&mut self, messages: impl IntoIterator<Item = A::Msg>) -> &mut Self {
         if !self.host.exited()
             && let Some(scope) = self.scope
@@ -132,14 +136,15 @@ where
         self
     }
 
-    /// Experimental: Nhấp nút chính vào giữa phần nhìn thấy của widget `id`: rê tới, nhấn, nhả. Phần nhìn thấy là vùng
-    /// mà hit-test dùng (hộp giao clip của chỉ mục input, clip đó đã cắt theo cửa sổ), nên điểm nhấp
-    /// luôn nằm trong cửa sổ và trong vùng hit-test chấp nhận. Nhấp theo toạ độ nên widget khác che lên trên sẽ nhận
-    /// thay (đúng như người dùng).
+    /// Experimental: Primary-button click at the middle of the visible part of widget `id`: move, press, release. The
+    /// visible part is the region hit-test uses (box intersected with the input index clip, that clip already cut to
+    /// the window), so the click point is always inside the window and inside the accepted hit-test region. The click
+    /// is by coordinates so another widget covering it receives it instead (just as for a user).
     ///
     /// # Panics
-    /// Nếu `id` không có trong cây của khung gần nhất, hoặc phần nhìn thấy rỗng (bị cắt hết, nằm ngoài cửa sổ, hay rộng
-    /// hoặc cao 0): thông báo nêu id và vùng của nó. Muốn nhấp một điểm bất kỳ thì dùng [`Harness::click_at`].
+    /// If `id` is not in the latest frame's tree, or the visible part is empty (entirely cut off, outside the window,
+    /// or width or height 0): the message names the id and its region. To click an arbitrary point use
+    /// [`Harness::click_at`].
     pub fn click(&mut self, id: &WidgetId) -> &mut Self {
         let region = self
             .app
@@ -155,7 +160,7 @@ where
         self.click_at(Point::new((x1 + x2) / 2.0, (y1 + y2) / 2.0))
     }
 
-    /// Experimental: Nhấp nút chính tại `p` (dp): rê tới, nhấn, nhả.
+    /// Experimental: Primary-button click at `p` (dp): move, press, release.
     pub fn click_at(&mut self, p: Point) -> &mut Self {
         self.hover(p);
         for state in [ButtonState::Pressed, ButtonState::Released] {
@@ -168,12 +173,12 @@ where
         self
     }
 
-    /// Experimental: Nhấn rồi nhả một hợp phím như `"Ctrl+Shift+P"` hay `"Tab"` (cú pháp của
-    /// [`KeyChord::parse`]). Chỉ gửi sự kiện phím, KHÔNG gửi `TextInput` (dùng [`Harness::type_text`]). Phím
-    /// ký tự kèm Shift được gửi viết hoa, như bàn phím thật.
+    /// Experimental: Presses and releases a key combination such as `"Ctrl+Shift+P"` or `"Tab"` (syntax of
+    /// [`KeyChord::parse`]). Only sends key events, NOT `TextInput` (use [`Harness::type_text`]). A character key with
+    /// Shift is sent uppercase, like a real keyboard.
     ///
     /// # Panics
-    /// Nếu `chord` không đọc được.
+    /// If `chord` cannot be parsed.
     // Không dựng `Modifiers` bằng literal (struct có thể mở rộng ở engine).
     #[allow(clippy::field_reassign_with_default)]
     pub fn press(&mut self, chord: &str) -> &mut Self {
@@ -192,7 +197,7 @@ where
         self.key_event(key, modifiers)
     }
 
-    /// Experimental: Nhấn rồi nhả một phím có tên, không phím bổ trợ.
+    /// Experimental: Presses and releases a named key, with no modifiers.
     pub fn key(&mut self, k: NamedKey) -> &mut Self {
         self.key_event(Key::Named(k), Modifiers::default())
     }
@@ -205,12 +210,12 @@ where
         self
     }
 
-    /// Experimental: Gõ văn bản (một `TextInput`), như bàn phím hoặc IME đã chốt chữ.
+    /// Experimental: Types text (one `TextInput`), like a keyboard or an IME that committed text.
     pub fn type_text(&mut self, s: &str) -> &mut Self {
         self.send(PlatformEvent::TextInput(s.to_owned()))
     }
 
-    /// Experimental: Gửi một `ImePreedit` (chữ đang gõ dở của IME, kèm vùng con trỏ nếu có).
+    /// Experimental: Sends an `ImePreedit` (IME text being composed, with a cursor range if any).
     pub fn ime_preedit(&mut self, text: &str, cursor: Option<(usize, usize)>) -> &mut Self {
         self.send(PlatformEvent::ImePreedit {
             text: text.to_owned(),
@@ -218,13 +223,13 @@ where
         })
     }
 
-    /// Experimental: Rê con trỏ tới `p` (dp).
+    /// Experimental: Moves the pointer to `p` (dp).
     pub fn hover(&mut self, p: Point) -> &mut Self {
         self.send(PlatformEvent::PointerMoved { position: p })
     }
 
-    /// Experimental: Cuộn `lines` dòng theo chiều dọc tại `p`. Dấu theo engine/winit: dương là nội dung dời xuống
-    /// (xem về đầu), âm là xem xuống cuối; muốn cuộn xuống cuối thì truyền số âm.
+    /// Experimental: Scrolls `lines` lines vertically at `p`. Sign per engine/winit: positive moves content down
+    /// (view toward the start), negative views toward the end; to scroll to the end pass a negative number.
     pub fn scroll_at(&mut self, p: Point, lines: f32) -> &mut Self {
         self.send(PlatformEvent::Scroll {
             delta: ScrollDelta::Lines { x: 0.0, y: lines },
@@ -232,57 +237,58 @@ where
         })
     }
 
-    /// Experimental: Đặt nội dung clipboard của host giả ([`FakeHost::put_clipboard`]).
+    /// Experimental: Sets the fake host's clipboard content ([`FakeHost::put_clipboard`]).
     pub fn put_clipboard(&mut self, text: &str) -> &mut Self {
         self.host.put_clipboard(text);
         self
     }
 
-    /// Experimental: Bật/tắt clipboard của host giả ([`FakeHost::set_clipboard_available`]).
+    /// Experimental: Turns the fake host's clipboard on/off ([`FakeHost::set_clipboard_available`]).
     pub fn set_clipboard_available(&mut self, available: bool) -> &mut Self {
         self.host.set_clipboard_available(available);
         self
     }
 
-    /// Experimental: Cách host giả áp lệnh ghi clipboard ([`FakeHost::set_clipboard_write`]).
+    /// Experimental: How the fake host applies clipboard writes ([`FakeHost::set_clipboard_write`]).
     pub fn set_clipboard_write(&mut self, mode: FakeClipboardWrite) -> &mut Self {
         self.host.set_clipboard_write(mode);
         self
     }
 
-    /// Experimental: Cửa sổ nhận hoặc mất focus.
+    /// Experimental: The window gains or loses focus.
     pub fn window_focus(&mut self, yes: bool) -> &mut Self {
         self.send(PlatformEvent::FocusChanged(yes))
     }
 
-    /// Experimental: Widget đang giữ focus bàn phím.
+    /// Experimental: The widget holding keyboard focus.
     pub fn focused(&self) -> Option<WidgetId> {
         self.app.runtime().focused().cloned()
     }
 
-    /// Experimental: Số lần nhấp liên tiếp của lần nhấn gần nhất (hẹn giờ 500 ms ảo).
+    /// Experimental: The consecutive click count of the latest press (virtual 500 ms timer).
     pub fn click_count(&self) -> u32 {
         self.app.click_count()
     }
 
-    /// Experimental: Widget người dùng với tới được ở khung gần nhất (xem
-    /// [`UiApp::interactive_ids`](crate::app::UiApp::interactive_ids): khi có modal chỉ gồm cây con của modal trên
-    /// cùng), để đưa vào [`audit_targets`](crate::testing::audit_targets).
+    /// Experimental: Widgets the user can reach in the latest frame (see
+    /// [`UiApp::interactive_ids`](crate::app::UiApp::interactive_ids): with a modal it only includes the topmost
+    /// modal's subtree), to feed into [`audit_targets`](crate::testing::audit_targets).
     pub fn interactive_ids(&self) -> Vec<WidgetId> {
         self.app.interactive_ids()
     }
 
-    /// Experimental: Tiến thời gian ảo thêm `by`, bước tới **từng hạn** một: đặt đồng hồ ảo đúng hạn kế
-    /// tiếp (nếu `<=` đích), bắn các hẹn đến hạn đó theo thứ tự (hẹn của app thành `Timer(id)`; các hẹn vẽ
-    /// lại gộp thành một `RedrawRequested`), phát các khung hệ quả rồi mới tiếp tục. Nhờ vậy hẹn đặt trong
-    /// hook tính từ hạn vừa bắn và chuỗi hẹn lặp (nhấp nháy con trỏ, nhấp đúp) bắn đủ số lần.
+    /// Experimental: Advances virtual time by `by`, stepping to **each deadline** one at a time: sets the virtual clock
+    /// exactly to the next deadline (if `<=` the target), fires the timers due then in order (app timers become
+    /// `Timer(id)`; redraw timers merge into one `RedrawRequested`), emits the resulting frames and then continues. So
+    /// timers set in a hook count from the deadline just fired and repeating timer chains (caret blink, double click)
+    /// fire the full number of times.
     ///
-    /// Khi app đã xin thoát ([`Harness::exited`]) thì dừng ngay, không bắn thêm hẹn hay khung nào.
+    /// Once the app has asked to exit ([`Harness::exited`]) it stops at once, firing no further timers or frames.
     ///
     /// # Panics
-    /// Nếu `now + by` tràn `Instant` (không thể tiến đủ `by`; tránh để test lặng lẽ chạy tiếp với đồng hồ
-    /// đứng yên), nếu app liên tục đặt hẹn đến hạn ngay tại thời điểm hiện tại (quá 64 lần liên tiếp mà
-    /// không tiến thời gian), hoặc tự xin khung mãi (xem [`Harness::send`]).
+    /// If `now + by` overflows `Instant` (cannot advance the full `by`; avoids a test silently continuing with a
+    /// frozen clock), if the app keeps setting timers due at the current instant (more than 64 times in a row without
+    /// time advancing), or requests frames itself forever (see [`Harness::send`]).
     pub fn advance(&mut self, by: Duration) -> &mut Self {
         let now = self.host.now();
         let target = now.checked_add(by).unwrap_or_else(|| {
@@ -329,11 +335,13 @@ where
         self.drain_redraws();
     }
 
-    /// Experimental: Ép một khung (như hệ điều hành yêu cầu vẽ lại) và trả danh sách vừa present. Dùng
-    /// sau khi sửa app bằng [`Harness::app_mut`]. Khung này cũng được đếm vào [`Harness::redraw_count`].
+    /// Experimental: Forces one frame (as when the operating system asks for a repaint) and returns the list just
+    /// presented. Use after modifying the app with [`Harness::app_mut`]. This frame is also counted in
+    /// [`Harness::redraw_count`].
     ///
     /// # Panics
-    /// Nếu khung không present gì (không `draw`, kể cả khi app đã thoát): tránh trả lại danh sách cũ của khung trước như thể mới.
+    /// If the frame presents nothing (no `draw`, including when the app has exited): avoids returning the previous
+    /// frame's old list as if new.
     pub fn render(&mut self) -> &DisplayList {
         let before = self.draws;
         self.dispatch(PlatformEvent::RedrawRequested);
@@ -347,43 +355,44 @@ where
             .expect("đã present thì có danh sách")
     }
 
-    /// Experimental: Danh sách của lần present gần nhất (kể cả khung đầu).
+    /// Experimental: The list of the latest present (including the first frame).
     pub fn presented(&self) -> Option<&DisplayList> {
         self.presented.as_ref()
     }
 
-    /// Experimental: App đã xin thoát (`cx.exit()`) chưa. Từ đó Harness không phát thêm sự kiện, hẹn hay khung.
+    /// Experimental: Whether the app has asked to exit (`cx.exit()`). From then on Harness emits no further events,
+    /// timers or frames.
     pub fn exited(&self) -> bool {
         self.host.exited()
     }
 
-    /// Số `RedrawRequested` đã phát cho app kể từ khung đầu.
+    /// Number of `RedrawRequested` emitted to the app since the first frame.
     pub fn redraw_count(&self) -> usize {
         self.redraws - self.redraws_base
     }
 
-    /// Số lần `Ui::view` đã chạy kể từ khung đầu.
+    /// Number of times `Ui::view` has run since the first frame.
     pub fn view_count(&self) -> usize {
         self.app.view_count() - self.views_base
     }
 
-    /// Số danh sách được present (có `draw`) kể từ khung đầu.
+    /// Number of lists presented (with `draw`) since the first frame.
     pub fn draw_count(&self) -> usize {
         self.draws - self.draws_base
     }
 
-    /// Ứng dụng bên trong.
+    /// The inner application.
     pub fn app(&self) -> &A {
         self.app.app()
     }
 
-    /// Ứng dụng bên trong, có thể sửa (đánh dấu `view` dựng lại ở khung kế tiếp; gọi
-    /// [`Harness::render`] để thấy ngay).
+    /// The inner application, mutable (marks `view` for rebuild at the next frame; call
+    /// [`Harness::render`] to see it at once).
     pub fn app_mut(&mut self) -> &mut A {
         self.app.app_mut()
     }
 
-    /// `UiApp` bên trong.
+    /// The inner `UiApp`.
     pub fn ui_app(&self) -> &UiApp<A> {
         &self.app
     }
@@ -410,17 +419,17 @@ where
         self
     }
 
-    /// Layout của khung đã dựng gần nhất.
+    /// The layout of the most recently built frame.
     pub fn layout(&self) -> &LayoutTree {
         self.app.layout()
     }
 
-    /// Rect (dp) của widget trong layout gần nhất.
+    /// A widget's rect (dp) in the latest layout.
     pub fn rect_of(&self, id: &WidgetId) -> Option<Rect> {
         self.app.layout().get(id).map(|node| node.rect)
     }
 
-    /// Host giả (thời gian ảo, con trỏ, vùng IME, cờ thoát...).
+    /// The fake host (virtual time, pointer, IME area, exit flag...).
     pub fn host(&self) -> &FakeHost {
         &self.host
     }
@@ -478,8 +487,8 @@ where
     }
 }
 
-/// Experimental: Cấu hình một [`Harness`] trước khi chạy. Chỉ [`HarnessBuilder::start`] mới gửi `Resized`
-/// đầu tiên tới app, nên hook khởi tạo của app chạy đúng một lần dù đã chọn tỉ lệ hay bản đo chữ.
+/// Experimental: Configures a [`Harness`] before running. Only [`HarnessBuilder::start`] sends the first `Resized`
+/// to the app, so the app's startup hook runs exactly once even though a scale or text measurer was chosen.
 pub struct HarnessBuilder<A: Ui>
 where
     A::Msg: Clone + 'static,
@@ -494,21 +503,22 @@ impl<A: Ui> HarnessBuilder<A>
 where
     A::Msg: Clone + 'static,
 {
-    /// Experimental: Đặt hệ số tỉ lệ của `Resized` đầu tiên (mặc định 1).
+    /// Experimental: Sets the scale factor of the first `Resized` (default 1).
     #[must_use]
     pub fn scale(mut self, scale: f32) -> Self {
         self.scale = scale;
         self
     }
 
-    /// Experimental: Đặt bản đo chữ của host (mặc định [`FixedAdvanceMeasure`](crate::layouts::FixedAdvanceMeasure) 0,5 em).
+    /// Experimental: Sets the host's text measurer (default
+    /// [`FixedAdvanceMeasure`](crate::layouts::FixedAdvanceMeasure) 0.5 em).
     #[must_use]
     pub fn measure(mut self, measure: impl TextMeasure + 'static) -> Self {
         self.host.set_measure(measure);
         self
     }
 
-    /// Experimental: Đặt bản đo con trỏ của host cho ô nhập văn bản ([`FakeHost::set_caret_metrics`]).
+    /// Experimental: Sets the host's caret measurer for text input fields ([`FakeHost::set_caret_metrics`]).
     #[must_use]
     pub fn caret_metrics(
         mut self,
@@ -518,7 +528,8 @@ where
         self
     }
 
-    /// Experimental: Gửi `Resized` đầu tiên, dựng khung đầu và trả [`Harness`] (bộ đếm tính từ sau khung đó).
+    /// Experimental: Sends the first `Resized`, builds the first frame and returns the [`Harness`] (counters count from
+    /// after that frame).
     pub fn start(self) -> Harness<A> {
         let mut harness = Harness {
             app: UiApp::new(self.app),

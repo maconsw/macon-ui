@@ -1,8 +1,10 @@
-//! `Table` (experimental, U-TABLE): bảng nhiều cột, kéo vạch ở tiêu đề để đổi cỡ cột, hàng ảo hoá.
+//! `Table` (experimental, U-TABLE): a multi-column table, with header dividers dragged to resize columns, and
+//! virtualized rows.
 //!
-//! [`Element::table`] nhận một [`Table`]: các [`TableColumn`], các hàng (một [`VirtualList`](crate::widgets::virtual_list::VirtualList)
-//! trả [`VirtualRow::Cells`](crate::widgets::virtual_list::VirtualRow::Cells)) và thông điệp `on_resize`. Ví dụ chạy được:
-//! `examples/table.rs`.
+//! [`Element::table`] takes a [`Table`]: the [`TableColumn`]s, the rows (a
+//! [`VirtualList`](crate::widgets::virtual_list::VirtualList) returning
+//! [`VirtualRow::Cells`](crate::widgets::virtual_list::VirtualRow::Cells)) and an `on_resize` message. A runnable
+//! example: `examples/table.rs`.
 //!
 //! ```
 //! use macon_ui::components::Element;
@@ -15,78 +17,86 @@
 //!     Cols(Vec<f32>),
 //!     Select(usize),
 //! }
-//! // App giữ `cols`, khởi tạo `vec![1.0, 90.0]`; `update`: `Msg::Cols(cols) => self.cols = cols`.
+//! // The app keeps `cols`, initialized to `vec![1.0, 90.0]`; `update`: `Msg::Cols(cols) => self.cols = cols`.
 //! let (cols, selected) = ([1.0, 90.0], Some(3));
 //! let rows = VirtualList::new(
 //!     10_000,
 //!     RowHeight::Fixed(28.0),
-//!     |i| Key::new(format!("tep-{i}")),
+//!     |i| Key::new(format!("file-{i}")),
 //!     move |i| {
-//!         let cells = [format!("tep-{i}.txt"), format!("{i} KB")];
-//!         let row = TableRow::new(format!("tep-{i}"), cells, Msg::Select(i));
+//!         let cells = [format!("file-{i}.txt"), format!("{i} KB")];
+//!         let row = TableRow::new(format!("file-{i}"), cells, Msg::Select(i));
 //!         VirtualRow::Cells(row.selected(selected == Some(i)))
 //!     },
 //! )
 //! .first_selected(selected);
 //! let columns = vec![
-//!     TableColumn::fill("Tên", cols[0]).min(120.0),
-//!     TableColumn::fixed("Cỡ", cols[1]),
+//!     TableColumn::fill("Name", cols[0]).min(120.0),
+//!     TableColumn::fixed("Size", cols[1]),
 //! ];
 //! let table: Element<Msg> = Element::table(Table::new(columns, rows, Msg::Cols));
 //! assert_eq!(table.tag(), "table");
 //! ```
 //!
-//! # Cỡ cột
+//! # Column sizes
 //!
-//! App giữ cỡ, đúng hợp đồng của [`SplitPane`](crate::widgets::split): kéo một vạch chỉ đổi hai cột kề nó, tổng giữ nguyên;
-//! `on_resize` phát một lần lúc nhả (hoặc ở mỗi lần dời bằng phím) và đưa bề rộng dp của **mọi** cột. Khi đang kéo, hàng đi theo
-//! tiêu đề ở từng khung mà `view` không chạy. App bỏ qua thông điệp thì cỡ cũ hiện lại. Cỡ tính cả đệm của ô: 8 dp bên trái,
-//! riêng cột cuối và cột căn phải thêm 8 dp bên phải.
+//! The app keeps the sizes, under exactly the contract of [`SplitPane`](crate::widgets::split): dragging a divider
+//! changes only the two adjacent columns, the total stays the same; `on_resize` fires once on release (or on each
+//! keyboard move) and delivers the dp width of **every** column. While dragging, the rows follow the header in each
+//! frame without `view` running. If the app ignores the message, the old sizes reappear. Sizes include the cell
+//! padding: 8 dp on the left, and only the last column and right-aligned columns add 8 dp on the right.
 //!
-//! Mỗi vạch là một điểm dừng của Tab, đứng trước thân bảng; ←/→, Home, End dời nó. Để đưa focus thẳng vào các hàng, app gọi
-//! `UiCx::focus` với [`table_rows_id`]. Bàn phím đáp ứng WCAG 2.1.1; 2.5.7 đòi thêm cách đổi cỡ bằng con trỏ mà không phải kéo:
-//! app cấp một nút, chẳng hạn "cỡ mặc định", đặt lại các cỡ nó giữ.
+//! Each divider is a Tab stop, before the table body; ←/→, Home, End move it. To move focus straight to the rows, the
+//! app calls `UiCx::focus` with [`table_rows_id`]. The keyboard satisfies WCAG 2.1.1; 2.5.7 additionally requires a
+//! way to resize with a pointer without dragging: the app provides a button, say "default sizes", that resets the
+//! sizes it keeps.
 //!
-//! # Hàng
+//! # Rows
 //!
-//! Hợp đồng của `VirtualList` giữ nguyên: `key_of` khớp `row`, `first_selected` khớp hàng đang chọn. Nhấp hay Space chọn hàng,
-//! nhấp đúp hay Enter kích hoạt, ↑/↓ chỉ dời hàng hoạt động. Mỗi ô là một dòng chữ, căn trái
-//! hoặc căn phải theo [`TableColumn::align_end`], cắt ở mép cột (luôn giữ phần đầu chữ). Thiếu ô thì cột
-//! trống, thừa ô thì bỏ. `VirtualRow::Item` và `VirtualRow::Header` trong bảng chiếm trọn bề ngang.
+//! The contract of `VirtualList` is unchanged: `key_of` matches `row`, `first_selected` matches the selected row. A
+//! click or Space selects a row, double click or Enter activates it, ↑/↓ only move the active row. Each cell is one
+//! line of text, left- or right-aligned per [`TableColumn::align_end`], clipped at the column edge (the start of the
+//! text is always kept). A missing cell leaves the column empty, extra cells are dropped. `VirtualRow::Item` and
+//! `VirtualRow::Header` in a table take the full width.
 //!
-//! # Widget trong ô
+//! # Widgets in cells
 //!
-//! [`TableRow::widget`] đặt một phần tử bất kỳ (nút, ô đánh dấu...) vào một cột: `row.widget(2, Element::button("Mở", Msg::Open(i)))`.
-//! Nó chỉ được dựng cùng hàng của nó, tức quanh vùng nhìn; nằm giữa hàng theo chiều dọc và bị cắt theo ô. Chiều cao hàng vẫn do
-//! `RowHeight` quyết: nút và ô đánh dấu cần khoảng 36 dp.
+//! [`TableRow::widget`] puts any element (button, checkbox...) into a column:
+//! `row.widget(2, Element::button("Open", Msg::Open(i)))`. It is only built along with its row, that is around the
+//! viewport; it sits vertically centred in the row and is clipped to the cell. The row height is still decided by
+//! `RowHeight`: buttons and checkboxes need about 36 dp.
 //!
-//! - **Chuột:** widget nhận cú nhấp của nó (hàng không được chọn), và hàng đó thành hàng hoạt động.
-//! - **Bàn phím:** danh sách vẫn là một điểm dừng của Tab. Tab kế tiếp vào các widget của **hàng hoạt động**, rồi ra khỏi bảng;
-//!   Shift+Tab đi ngược lại. Muốn tới widget của hàng khác thì về danh sách, dời bằng ↑/↓ rồi Tab. Hàng hoạt động đã bị con lăn đưa ra khỏi dải
-//!   dựng thì Tab bỏ qua nó.
-//! - **State:** widget đang focus mà hàng của nó cuộn ra khỏi dải dựng thì danh sách nhận focus. Chữ đang gõ và độ lệch cuộn trong widget
-//!   mất cùng hàng: giá trị cần giữ thì app giữ.
-//! - `disabled` của bảng vô hiệu cả widget trong ô. Danh sách ảo hay bảng đặt trong ô không có hàng nào.
-//! - Ngoài bảng (hàng nhiều ô trong `VirtualList` trần) chỉ widget của cột 0 hiện, trên cả hàng.
+//! - **Mouse:** the widget receives its click (the row is not selected), and that row becomes the active row.
+//! - **Keyboard:** the list is still one Tab stop. The next Tab goes into the widgets of the **active row**, then out
+//!   of the table; Shift+Tab goes back. To reach another row's widgets, return to the list, move with ↑/↓ and then
+//!   Tab. If the active row has been taken out of the built range by the wheel, Tab skips it.
+//! - **State:** if the focused widget's row scrolls out of the built range, the list receives focus. Text being typed
+//!   and scroll offsets inside the widget are lost with the row: values that must be kept are kept by the app.
+//! - A table's `disabled` also disables the widgets in cells. A virtual list or table placed in a cell has no rows.
+//! - Outside a table (a multi-cell row in a bare `VirtualList`) only the column 0 widget is shown, over the whole row.
 //!
-//! # Sắp xếp
+//! # Sorting
 //!
-//! Cột có [`TableColumn::sort`] trong bảng có [`Table::on_sort`] thì tiêu đề là một nút (nhấp, Enter, Space; một điểm dừng của Tab):
-//! nó phát chỉ số cột, app sắp dữ liệu của mình, chọn chiều kế tiếp và đưa chiều đang sắp lại qua `sort`. Bảng không sắp và không
-//! nhớ gì. Khoá của hàng đi theo dữ liệu nên hàng hoạt động vẫn là hàng cũ sau khi sắp. Cột hẹp hơn tiêu đề thì dấu ▴/▾ bị cắt.
+//! For a column with [`TableColumn::sort`] in a table with [`Table::on_sort`] the header is a button (click, Enter,
+//! Space; one Tab stop): it emits the column index, the app sorts its own data, picks the next direction and passes
+//! the current direction back through `sort`. The table does not sort and remembers nothing. Row keys follow the data
+//! so the active row is still the same row after sorting. If a column is narrower than its header the ▴/▾ mark is
+//! clipped.
 //!
-//! # Cuộn ngang
+//! # Horizontal scrolling
 //!
-//! Đặt bảng trong [`Element::scroll_row`]: `Element::scroll_row(vec![Element::table(..)]).fill()`. Cửa sổ rộng thì bảng đầy nó như
-//! thường. Hẹp hơn tổng các cột (cỡ của cột `fixed`, `min` của cột `fill`, và các vạch) thì cột giữ cỡ và cả bảng cuộn ngang: tiêu đề
-//! đi cùng các ô, không cuộn dọc, và thanh cuộn dọc của thân đứng ở mép vùng nhìn. Không có `scroll_row` thì các cột co lại từ cột
-//! cuối. `scroll_row` thấp tới mức thanh cuộn ngang đè lên tiêu đề (thấp hơn tiêu đề cộng bề dày thanh) thì không có con trượt;
-//! con lăn và phím vẫn cuộn (bảng phải là con trực tiếp của `scroll_row`). Khi thiếu chỗ, cột `fill` ở `min`: kéo vạch của nó chỉ đổi cột kề nó và bề rộng của bảng; muốn kéo tự do thì mọi cột là
-//! `fixed`.
+//! Put the table in [`Element::scroll_row`]: `Element::scroll_row(vec![Element::table(..)]).fill()`. In a wide window
+//! the table fills it as usual. Narrower than the sum of the columns (sizes of `fixed` columns, `min` of `fill`
+//! columns, and the dividers) the columns keep their sizes and the whole table scrolls horizontally: the header moves
+//! with the cells, does not scroll vertically, and the body's vertical scrollbar stays at the viewport edge. Without
+//! `scroll_row` the columns shrink starting from the last. A `scroll_row` so short that the horizontal scrollbar
+//! covers the header (shorter than header plus scrollbar thickness) has no thumb; the wheel and keys still scroll (the
+//! table must be a direct child of `scroll_row`). When space is short, `fill` columns are at `min`: dragging their
+//! divider only changes the adjacent column and the table width; for free dragging make every column `fixed`.
 //!
-//! # Giới hạn
+//! # Limitations
 //!
-//! Bảng phải có chiều cao bị ràng buộc, như `ScrollView`: mặc định nó đầy cha ở cả hai trục.
+//! The table must have a bounded height, like `ScrollView`: by default it fills its parent on both axes.
 
 use crate::components::kinds::split::{Pane, SplitAxis, SplitPane};
 use crate::components::{Element, ElementKind, SurfaceRole, TextRole, Tone};
@@ -107,7 +117,7 @@ const CELL_PADDING: f32 = 8.0;
 /// Đệm của nút sắp xếp ở phía không căn chữ, dp.
 const SORT_PADDING: f32 = 24.0;
 
-/// Experimental: Id của danh sách hàng trong bảng `table`, để app đưa focus thẳng vào thân bằng
+/// Experimental: Id of the row list in the table `table`, for the app to move focus straight into the body with
 /// [`UiCx::focus`](crate::app::UiCx::focus).
 #[must_use]
 pub fn table_rows_id(table: &WidgetId) -> WidgetId {
@@ -135,7 +145,7 @@ fn sort_button<Msg>(title: String, order: Option<SortOrder>, end: bool, msg: Msg
 }
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Bảng có cột kéo được (xem [`crate::widgets::table`]). Mặc định `Fill` cả hai trục.
+    /// Experimental: A table with draggable columns (see [`crate::widgets::table`]). `Fill` on both axes by default.
     #[must_use]
     pub fn table(table: Table<Msg>) -> Self {
         let Table {

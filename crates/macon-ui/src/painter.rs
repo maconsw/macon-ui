@@ -17,15 +17,16 @@ use crate::layout_types::Insets;
 use crate::layouts::{LayoutNode, snap_to_pixel};
 use crate::themes::{ColorRole, Theme};
 
-/// Experimental: Lỗi của [`paint`](crate::paint::paint).
+/// Experimental: Error of [`paint`](crate::paint::paint).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum PaintError {
-    /// Không dựng được nhóm clip (hình hỏng hoặc lồng quá `MAX_CLIP_DEPTH`).
+    /// A clip group could not be built (broken geometry or nesting beyond `MAX_CLIP_DEPTH`).
     Clip(String),
-    /// Một `Canvas` trong cây chưa có đời trong `runtime`: người gọi chưa [`UiRuntime::reconcile`](crate::runtime::UiRuntime::reconcile) cây này (hoặc
-    /// reconcile cây khác). Không có đời thì không có chỗ giữ bộ nhớ đệm, và painter sẽ chạy ở mỗi lần `paint`, trái
-    /// hợp đồng của `Canvas` (xem [`crate::widgets::canvas`]), nên `paint` từ chối thay vì vẽ.
+    /// A `Canvas` in the tree has no life yet in `runtime`: the caller has not called
+    /// [`UiRuntime::reconcile`](crate::runtime::UiRuntime::reconcile) on this tree (or reconciled another tree).
+    /// Without a life there is nowhere to keep the cache, and the painter would run on every `paint`, against the
+    /// `Canvas` contract (see [`crate::widgets::canvas`]), so `paint` refuses instead of painting.
     NotReconciled(WidgetId),
 }
 

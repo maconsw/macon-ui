@@ -21,35 +21,36 @@ const FALLBACK_MIN_TARGET: f32 = 24.0;
 /// nhìn (bất biến I2: nhiều nhất `⌈H / h⌉ + 3 + 2 × overscan` hàng, `h ≥ 1`), thay vì theo số hàng của danh sách.
 const MIN_ROW_FLOOR: f32 = 1.0;
 
-/// Experimental: Chiều cao hàng của một [`VirtualList`].
+/// Experimental: Row height of a [`VirtualList`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum RowHeight {
-    /// Mọi hàng cao đúng số dp này, kẹp vào `[controls.min_target, MAX_DIMENSION]` của theme; giá trị không hữu hạn thành
-    /// `controls.min_target`. Sàn `controls.min_target` không thấp hơn 1 dp (theme đặt nhỏ hơn thì sàn là 1 dp), và là
-    /// 24 dp khi token đó không hữu hạn hay không dương.
+    /// Every row is exactly this many dp tall, clamped to the theme's `[controls.min_target, MAX_DIMENSION]`; a
+    /// non-finite value becomes `controls.min_target`. The `controls.min_target` floor is no lower than 1 dp (if the
+    /// theme sets it smaller the floor is 1 dp), and is 24 dp when that token is non-finite or not positive.
     Fixed(f32),
 }
 
-/// Experimental: Một hàng do closure `row` của [`VirtualList`] dựng.
+/// Experimental: A row built by the `row` closure of a [`VirtualList`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum VirtualRow<Msg> {
-    /// Hàng tiêu đề nhóm.
+    /// Group header row.
     Header(ListHeader<Msg>),
-    /// Mục.
+    /// Item.
     Item {
-        /// Mục.
+        /// Item.
         item: ListItem<Msg>,
-        /// Chỉ số hàng tiêu đề của nhóm chứa mục (thụt vào; ← nhảy tới đó rồi thu nhóm); `None` khi nhóm không có tiêu đề.
+        /// Header row index of the group containing the item (indented; ← jumps there, then collapses the group);
+        /// `None` when the group has no header.
         header: Option<usize>,
     },
-    /// Hàng nhiều ô (U-TABLE), không thuộc nhóm.
+    /// Multi-cell row (U-TABLE), not part of a group.
     Cells(TableRow<Msg>),
 }
 
 impl<Msg> VirtualRow<Msg> {
-    /// Experimental: Khoá của hàng.
+    /// Experimental: Key of the row.
     pub fn key(&self) -> &Key {
         match self {
             Self::Header(header) => &header.key,
@@ -80,8 +81,8 @@ impl<Msg> VirtualRow<Msg> {
     }
 }
 
-/// Experimental: Mô tả một danh sách ảo: số hàng, chiều cao hàng, và hai closure cho khoá và nội dung của hàng theo chỉ số
-/// (xem [`Element::virtual_list`](crate::components::Element::virtual_list)).
+/// Experimental: Describes a virtual list: row count, row height, and two closures for the key and content of a row by
+/// index (see [`Element::virtual_list`](crate::components::Element::virtual_list)).
 #[derive(Debug, Clone, PartialEq)]
 pub struct VirtualList<Msg> {
     pub(crate) total: usize,
@@ -94,8 +95,9 @@ pub struct VirtualList<Msg> {
 }
 
 impl<Msg> VirtualList<Msg> {
-    /// Experimental: Danh sách `total` hàng. `key_of(i)` là khoá của hàng `i`, `row(i)` là nội dung của nó; `key_of(i)` phải
-    /// bằng khoá của `row(i)`. Cả hai phải là hàm thuần: chúng được gọi cả ngoài `view` (khi cuộn, khi nhấn phím).
+    /// Experimental: A list of `total` rows. `key_of(i)` is the key of row `i`, `row(i)` is its content; `key_of(i)`
+    /// must equal the key of `row(i)`. Both must be pure functions: they are also called outside `view` (when
+    /// scrolling, on key presses).
     pub fn new(
         total: usize,
         row_height: RowHeight,
@@ -113,24 +115,24 @@ impl<Msg> VirtualList<Msg> {
         }
     }
 
-    /// Experimental: Số hàng dựng thêm ở mỗi phía của vùng nhìn (mặc định 4, kẹp vào `[1, 64]`).
+    /// Experimental: Number of extra rows built on each side of the viewport (default 4, clamped to `[1, 64]`).
     #[must_use]
     pub fn overscan(mut self, rows: usize) -> Self {
         self.overscan = rows;
         self
     }
 
-    /// Experimental: Chỉ số của mục đang chọn đầu tiên: nơi mục hoạt động bắt đầu, và nơi nó về khi hàng của nó bị xoá.
-    /// `None`, hay chỉ số ngoài danh sách, là không có mục nào đang chọn.
+    /// Experimental: Index of the first selected item: where the active item starts, and where it returns when its row
+    /// is removed. `None`, or an index outside the list, means nothing is selected.
     #[must_use]
     pub fn first_selected(mut self, index: Option<usize>) -> Self {
         self.first_selected = index;
         self
     }
 
-    /// Experimental: Cách tìm chỉ số của một khoá. Không có thì khi dữ liệu đổi làm mục hoạt động dời chỗ, danh sách quét
-    /// `key_of` để tìm nó (nhiều nhất `total` lời gọi một khung). Nên có khi danh sách trên 50.000 hàng hoặc dữ liệu đổi
-    /// thường xuyên. Kết quả được kiểm lại bằng `key_of`; sai thì danh sách vẫn quét.
+    /// Experimental: How to find the index of a key. Without it, when a data change moves the active item, the list
+    /// scans `key_of` to find it (at most `total` calls in one frame). Recommended when the list has over 50,000 rows
+    /// or the data changes often. The result is verified with `key_of`; if wrong the list still scans.
     #[must_use]
     pub fn index_of(mut self, f: impl Fn(&Key) -> Option<usize> + Send + Sync + 'static) -> Self {
         self.index_of = Some(Callback::new(move |key: Key| f(&key)));
@@ -143,8 +145,8 @@ impl<Msg> VirtualList<Msg> {
     }
 }
 
-/// Lưới hàng của một danh sách ảo: chiều cao hàng và số hàng **hiệu lực** (đã kẹp). Mọi phép đổi giữa chỉ số hàng và toạ độ
-/// đi qua đây; phép tính `f64`, kẹp trước khi đổi sang `usize`.
+/// Row grid of a virtual list: the **effective** (clamped) row height and row count. Every conversion between row index
+/// and coordinate goes through here; computed in `f64`, clamped before converting to `usize`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct RowGrid {
     /// Chiều cao một hàng (dp), hữu hạn và dương.

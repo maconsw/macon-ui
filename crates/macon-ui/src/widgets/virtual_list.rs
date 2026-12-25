@@ -1,10 +1,10 @@
-//! `VirtualList`: danh sách chỉ dựng các hàng quanh vùng nhìn, cho danh sách từ vài trăm tới hàng trăm nghìn hàng
-//! (U-VIRTUAL-LIST). Danh sách ngắn thì dùng [`crate::widgets::list`]: cùng hàng, cùng phím, cùng chuột.
+//! `VirtualList`: a list that only builds rows around the viewport, for lists from a few hundred to hundreds of
+//! thousands of rows (U-VIRTUAL-LIST). For short lists use [`crate::widgets::list`]: same rows, same keys, same mouse.
 //!
-//! # Dùng
+//! # Usage
 //!
-//! App không dựng từng hàng trong `view`; nó đưa số hàng, chiều cao hàng và hai closure theo chỉ số. Dữ liệu nên nằm trong
-//! `Arc` để `view` chỉ nhân bản con trỏ:
+//! The app does not build each row in `view`; it supplies the row count, row height and two closures by index. The data
+//! should be in an `Arc` so `view` only clones a pointer:
 //!
 //! ```
 //! use std::sync::Arc;
@@ -36,52 +36,58 @@
 //! # log_lines(&Arc::new(vec!["a".to_owned()]), None);
 //! ```
 //!
-//! Danh sách phải nằm trong một `ScrollView` có chiều cao bị ràng buộc (hay chính nó bị cửa sổ cắt): chỉ hàng giao với vùng
-//! nhìn, cộng [`VirtualList::overscan`] hàng mỗi phía, có node.
+//! The list must be inside a `ScrollView` with a constrained height (or itself clipped by the window): only rows
+//! intersecting the viewport, plus [`VirtualList::overscan`] rows on each side, have nodes.
 //!
-//! # Hợp đồng của closure
+//! # Closure contract
 //!
-//! - `key_of(i)` là khoá của `row(i)`, và là **danh tính** của hàng: mục hoạt động, hover, nhấn đi theo khoá khi dữ liệu đổi.
-//!   Khác nhau ở một hàng được dựng thì khung lỗi ([`VirtualListError::KeyMismatch`] trong
+//! - `key_of(i)` is the key of `row(i)`, and is the row's **identity**: active item, hover, press follow the key when
+//!   data changes. If they differ for a built row the frame errors ([`VirtualListError::KeyMismatch`] in
 //!   [`UiApp::last_error`](crate::app::UiApp::last_error)).
-//! - Cả hai là hàm thuần (không I/O, không đọc đồng hồ hay trạng thái chia sẻ đổi được): `UiApp` gọi chúng ngoài `view`, khi
-//!   cuộn và khi xử lý phím. Chỉ số luôn nhỏ hơn số hàng.
-//! - `row` chỉ được gọi cho hàng được dựng, và cho hàng hoạt động khi nhấn Enter, Space, ←, → (← trên một mục thêm hàng tiêu
-//!   đề của nó). Nó không bao giờ được gọi để tìm một khoá.
-//! - Khoá phải khác nhau trong cả danh sách. Khoá trùng chỉ bị phát hiện giữa các hàng được dựng (`ListView` phát hiện trong
-//!   cả danh sách): khi đó danh sách giữ khung tốt gần nhất, không cuộn vào vùng có khoá trùng, và lỗi nằm ở `last_error`.
-//! - [`VirtualList::first_selected`] phải là hàng đầu tiên mà `row` trả với `selected(true)`. Lệch với các hàng được dựng thì
-//!   bản debug panic; bản release không kiểm, mục hoạt động bắt đầu ở chỉ số đã cho.
+//! - Both are pure functions (no I/O, no reading the clock or shared mutable state): `UiApp` calls them outside `view`,
+//!   when scrolling and handling keys. The index is always less than the row count.
+//! - `row` is only called for rows being built, and for the active row when Enter, Space, ←, → is pressed (← on an item
+//!   also its header row). It is never called to find a key.
+//! - Keys must differ across the whole list. Duplicate keys are only detected among built rows (`ListView` detects them
+//!   across the whole list): then the list keeps the last good frame, does not scroll into the area with duplicate
+//!   keys, and the error is in `last_error`.
+//! - [`VirtualList::first_selected`] must be the first row for which `row` returns `selected(true)`. If it disagrees
+//!   with the built rows, a debug build panics; a release build does not check, the active item starts at the given
+//!   index.
 //!
-//! # Mục hoạt động khi dữ liệu đổi
+//! # Active item when data changes
 //!
-//! Như `ListView`: theo khoá; khoá mất thì về [`VirtualList::first_selected`], không có thì hàng đầu. Để tìm khoá, danh sách
-//! hỏi chỉ số cũ (một lời gọi `key_of`), rồi [`VirtualList::index_of`] nếu có, rồi quét `key_of` từ chỉ số cũ ra hai phía:
-//! nhiều nhất `số hàng` lời gọi trong một khung, chỉ ở khung mà dữ liệu đổi làm hàng đó dời chỗ hay mất, không bao giờ khi
-//! cuộn. **Cấp `index_of` khi danh sách trên 50.000 hàng hoặc dữ liệu đổi thường xuyên.**
+//! As in `ListView`: by key; if the key is gone, to [`VirtualList::first_selected`], else the first row. To find a key,
+//! the list asks at the old index (one `key_of` call), then [`VirtualList::index_of`] if present, then scans `key_of`
+//! from the old index outward both ways: at most `row count` calls in one frame, only in a frame where a data change
+//! moved or removed that row, never when scrolling. **Provide `index_of` when the list has over 50,000 rows or the data
+//! changes often.**
 //!
-//! # Giới hạn
+//! # Limitations
 //!
-//! - Mọi hàng cao bằng nhau, và cao đúng `h` của [`RowHeight::Fixed`] (không theo `controls.list_row_height`), không thấp hơn
-//!   `controls.min_target` (24 dp), và không thấp hơn 1 dp dù theme đặt `min_target` nhỏ hơn. Số hàng có node vì thế nhiều
-//!   nhất `⌈H / h⌉ + 3 + 2 × overscan` với `H` là chiều cao vùng nhìn (không quá chiều cao cửa sổ): 21 ở vùng nhìn 280 dp
-//!   với hàng 28 dp và overscan 4, 811 ở vùng nhìn 800 dp nếu theme hạ sàn xuống 1 dp.
-//! - Cả danh sách cao nhiều nhất [`MAX_DIMENSION`](crate::layouts::MAX_DIMENSION): 357.142 hàng cao 28 dp. Hàng sau đó không
-//!   tới được (End dừng ở hàng tới được cuối cùng).
-//! - Hàng rời vùng được dựng rồi quay lại là hàng **mới**: nhấp một hàng, cuộn nó đi xa rồi quay lại và nhấp lần nữa trong 500
-//!   ms thì lần hai là một cú nhấp đơn, không phải nhấp đúp (`ListView` tính là nhấp đúp). Tương tự, hàng đang được nhấn mà rời
-//!   vùng được dựng thì lần nhả không phải cú nhấp.
-//! - PageUp/PageDown bị nuốt như ở `ListView`.
-//! - `gap`, `align`, `justify` của phần tử và con thêm bằng `with_child` không có tác dụng.
+//! - All rows have equal height, exactly `h` of [`RowHeight::Fixed`] (not following `controls.list_row_height`), no
+//!   lower than `controls.min_target` (24 dp), and no lower than 1 dp even if the theme sets `min_target` smaller. The
+//!   number of rows with nodes is therefore at most `⌈H / h⌉ + 3 + 2 × overscan` where `H` is the viewport height (not
+//!   more than the window height): 21 at a 280 dp viewport with 28 dp rows and overscan 4, 811 at an 800 dp viewport if
+//!   the theme lowers the floor to 1 dp.
+//! - The whole list is at most [`MAX_DIMENSION`](crate::layouts::MAX_DIMENSION) tall: 357,142 rows of 28 dp. Rows after
+//!   that are unreachable (End stops at the last reachable row).
+//! - A row that leaves the built range and comes back is a **new** row: click a row, scroll it far away, back, and
+//!   click again within 500 ms and the second is a single click, not a double-click (`ListView` counts a double-click).
+//!   Similarly, if a pressed row leaves the built range, the release is not a click.
+//! - PageUp/PageDown are swallowed as in `ListView`.
+//! - The element's `gap`, `align`, `justify` and children added with `with_child` have no effect.
 //!
-//! # Cơ chế
+//! # Mechanism
 //!
-//! `view` trả một node `virtual_list` không con. Trước mỗi lần áp cây, `UiApp` dự đoán dải hàng thấy được từ layout đang có
-//! và độ lệch cuộn hiện tại (`visible`), dựng các hàng của dải đó (nới `overscan`) thành con `list_entry` (`fill`, cùng
-//! `list::entry` với `ListView`), rồi áp. Sau layout và bước cuộn vào tầm nhìn, dải thấy được được tính lại; hàng nào còn
-//! thiếu thì dựng thêm và áp, layout lần hai. Không có lần thứ ba: dải thấy được chỉ phụ thuộc hình học ngoài các hàng (cỡ của
-//! danh sách không đọc con) và độ lệch cuộn, cả hai đã cố định. Cuộn mà dải đang có còn phủ thì chỉ layout lại. Cuộn không bao
-//! giờ gọi `view`. Hợp đồng lỗi ở `changes/U-VIRTUAL-LIST-design.md`, mục 5.1.
+//! `view` returns a `virtual_list` node with no children. Before each tree apply, `UiApp` predicts the visible row
+//! range from the current layout and scroll offset (`visible`), builds the rows of that range (widened by `overscan`)
+//! as `list_entry` children (`fill`, the same `list::entry` as `ListView`), then applies. After layout and the
+//! scroll-into-view step, the visible range is recomputed; any missing rows are built and applied, with a second
+//! layout. There is no third: the visible range depends only on geometry outside the rows (the list's size does not
+//! read children) and on the scroll offset, both already fixed. A scroll that the existing range still covers only
+//! redoes layout. Scrolling never calls `view`. The error contract is at `changes/U-VIRTUAL-LIST-design.md`, section
+//! 5.1.
 
 use std::borrow::Cow;
 use std::cell::Cell;
@@ -100,22 +106,22 @@ use crate::widgets::list::{self, EntryFacts, FactKind, Group, ListEntry, RowSour
 pub use crate::components::kinds::virtual_list::{RowHeight, VirtualList, VirtualRow};
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Danh sách ảo (xem [`crate::widgets::virtual_list`]). Rộng `Fill(1.0)`, cao `số hàng × chiều cao hàng`:
-    /// đặt nó trong một `ScrollView` có chiều cao bị ràng buộc để cuộn. Focus được (một điểm dừng của Tab cho cả danh
-    /// sách). Con thêm bằng `with_child` bị bỏ: `UiApp` tự dựng hàng.
+    /// Experimental: Virtual list (see [`crate::widgets::virtual_list`]). Width `Fill(1.0)`, height
+    /// `row count × row height`: put it in a `ScrollView` with a constrained height to scroll. Focusable (one Tab stop
+    /// for the whole list). Children added with `with_child` are dropped: `UiApp` builds the rows itself.
     #[must_use]
     pub fn virtual_list(list: VirtualList<Msg>) -> Self {
         Self::new(ElementKind::VirtualList(list)).width(Length::Fill(1.0))
     }
 }
 
-/// Experimental: Danh sách ảo mô tả sai các hàng của nó (xem [`crate::app::UiError::VirtualList`]).
+/// Experimental: A virtual list described its rows wrongly (see [`crate::app::UiError::VirtualList`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum VirtualListError {
-    /// `key_of(index)` khác khoá của `row(index)`.
+    /// `key_of(index)` differs from the key of `row(index)`.
     KeyMismatch {
-        /// Chỉ số của hàng.
+        /// Index of the row.
         index: usize,
     },
 }

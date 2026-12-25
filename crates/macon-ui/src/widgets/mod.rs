@@ -1,90 +1,105 @@
-//! Các widget cụ thể và "điểm nối" để thêm widget mới ít xung đột nhất khi nhiều WP chạy song song.
+//! The concrete widgets and the "attachment points" for adding new widgets with the fewest conflicts when several
+//! WPs run in parallel.
 //!
-//! # Quy tắc điểm nối
-//! Mỗi widget mới nằm trong **một tệp riêng** `src/widgets/<tên>.rs`, gồm: khối
-//! `impl<Msg> Element<Msg> { pub fn <tên>(..) }` (inherent impl đặt được ở module khác trong cùng crate)
-//! cùng các hàm `measure`, `paint`, `event` của widget đó. Kiểu mô tả (struct, builder) mà biến thể `ElementKind` mang nằm
-//! ở `src/components/kinds/<tên>.rs` (khai báo trong `components/kinds.rs`), và tệp widget `pub use` lại nó: `components`
-//! không phụ thuộc `widgets`. State mà runtime giữ giữa các khung nằm ở `src/widget_state.rs` (trường của `WidgetState`) hoặc
-//! `src/widget_state/<tên>.rs`: `runtime` cũng không phụ thuộc `widgets`. `tools/check_boundaries.py` kiểm hướng phụ thuộc
-//! theo bảng tầng `MODULE_LAYERS` của nó.
+//! # Attachment point rules
+//! Each new widget lives in **its own file** `src/widgets/<name>.rs`, containing: an
+//! `impl<Msg> Element<Msg> { pub fn <name>(..) }` block (an inherent impl can be placed in another module of the same
+//! crate) plus that widget's `measure`, `paint`, `event` functions. The descriptor type (struct, builder) carried by
+//! the `ElementKind` variant lives in `src/components/kinds/<name>.rs` (declared in `components/kinds.rs`), and the
+//! widget file `pub use`s it back: `components` does not depend on `widgets`. State that the runtime keeps between
+//! frames lives in `src/widget_state.rs` (a field of `WidgetState`) or `src/widget_state/<name>.rs`: `runtime` does
+//! not depend on `widgets` either. `tools/check_boundaries.py` checks dependency direction against its layer table
+//! `MODULE_LAYERS`.
 //!
-//! Ngoài các tệp đó, mỗi WP widget chỉ sửa **đúng 6 chỗ**, mỗi chỗ là thêm ở cuối:
-//! 1. một biến thể ở cuối [`ElementKind`](crate::components::ElementKind);
-//! 2. một nhánh trong `ElementKind::tag()` (`components.rs`);
-//! 3. một nhánh trong hàm `intrinsic_size` (`layouts.rs`);
-//! 4. một nhánh trong `match` đặt clip của hàm `layout` (`layouts.rs`);
-//! 5. một nhánh trong `match` của `paint.rs`;
-//! 6. một nhánh trong `match` của `dispatch.rs`.
+//! Besides those files, each widget WP edits **exactly 6 places**, each by appending at the end:
+//! 1. a variant at the end of [`ElementKind`](crate::components::ElementKind);
+//! 2. an arm in `ElementKind::tag()` (`components.rs`);
+//! 3. an arm in the function `intrinsic_size` (`layouts.rs`);
+//! 4. an arm in the clip-setting `match` of the function `layout` (`layouts.rs`);
+//! 5. an arm in the `match` of `paint.rs`;
+//! 6. an arm in the `match` of `dispatch.rs`.
 //!
-//! Chỗ 5 là `match` của `paint.rs` (có từ U4). Chỗ 6 là hàm `behavior_of` của `dispatch.rs` (U6): nhánh trả
-//! `Behavior` của widget (nút: phát thông điệp khi nhấp hoặc Enter/Space); widget cần phím hoặc con trỏ riêng
-//! thêm biến thể `Behavior` và nhánh ở `handles_key`/`key_action`/`forwards_unhandled`. Cộng thêm một dòng
-//! `pub mod <tên>;` ở cuối tệp này. Các `match` ở trên cố ý **không có nhánh `_`** để thiếu nhánh là lỗi biên
-//! dịch.
+//! Place 5 is the `match` of `paint.rs` (present since U4). Place 6 is the function `behavior_of` of `dispatch.rs`
+//! (U6): the arm returns the widget's `Behavior` (button: emits a message on click or Enter/Space); a widget needing
+//! its own keys or pointer handling adds a `Behavior` variant and arms in
+//! `handles_key`/`key_action`/`forwards_unhandled`. Plus one line `pub mod <name>;` at the end of this file. The
+//! `match`es above deliberately have **no `_` arm** so that a missing arm is a compile error.
 //!
-//! Ghi chú thay đổi API vào `changes/<WP>.md` (mỗi WP một tệp), mọi mục `pub` có `///` bắt đầu bằng
-//! `Experimental:`, không thêm dependency, không `unsafe`.
+//! Record API changes in `changes/<WP>.md` (one file per WP), every `pub` item has a `///` starting with
+//! `Experimental:`, add no dependency, no `unsafe`.
 //!
-//! Lớp phủ bẫy focus `Modal` (`modal.rs`, U-OVERLAY) có struct mô tả và builder riêng.
+//! The focus-trapping overlay `Modal` (`modal.rs`, U-OVERLAY) has its own descriptor struct and builder.
 //!
-//! Hiện có phần vẽ của `Panel` (`panel.rs`, cũng dùng cho các vùng chứa và nền của nhãn), `Label` (`label.rs`)
-//! và `Button` (`button.rs`): chúng là các biến thể sẵn có của
-//! [`ElementKind`](crate::components::ElementKind), nên chưa có struct mô tả hay builder riêng; hàm vẽ là
-//! `pub(crate)` và do [`paint`](crate::paint::paint) gọi.
+//! Currently there is the painting of `Panel` (`panel.rs`, also used for containers and label backgrounds), `Label`
+//! (`label.rs`) and `Button` (`button.rs`): they are built-in variants of
+//! [`ElementKind`](crate::components::ElementKind), so they have no descriptor struct or builder of their own; the
+//! paint functions are `pub(crate)` and called by [`paint`](crate::paint::paint).
 //!
-//! `Canvas` (`canvas.rs`, U-CANVAS) có struct mô tả và builder riêng ([`Canvas`](canvas::Canvas)); phần vẽ gọi painter
-//! của app qua bộ nhớ đệm theo `WidgetId` (xem tài liệu module `canvas` về hợp đồng "painter không được gọi mỗi khung").
-//! `dispatch` (U6) gọi các hàm đổi sự kiện của canvas (`translate`, `ime_area_absolute`...), nên
-//! chúng là `pub(crate)`; quy tắc giao sự kiện ở mục "Canvas" của `//!` `dispatch`.
+//! `Canvas` (`canvas.rs`, U-CANVAS) has its own descriptor struct and builder ([`Canvas`](canvas::Canvas)); its
+//! painting calls the app's painter through a cache keyed by `WidgetId` (see the `canvas` module docs on the contract
+//! "the painter is not called every frame"). `dispatch` (U6) calls the canvas's event conversion functions
+//! (`translate`, `ime_area_absolute`...), so they are `pub(crate)`; the event delivery rules are in the section
+//! "Canvas" of the `//!` of `dispatch`.
 //!
-//! [`tabs`] (U-TABS) có struct mô tả riêng (`TabBar`, `Tab`, `StatusBadge`) và logic sự kiện thuần.
+//! [`tabs`] (U-TABS) has its own descriptor structs (`TabBar`, `Tab`, `StatusBadge`) and pure event logic.
 //!
-//! [`text_input`] (U8b) có struct mô tả riêng ([`TextInput`](text_input::TextInput)), trait đo con trỏ
-//! [`CaretMetrics`](text_input::CaretMetrics) và khung đã vẽ của ô (vẽ, hit-test chuột và vùng IME cùng đọc); state
-//! soạn thảo (lõi U8a) nằm ở `WidgetState::edit`.
+//! [`text_input`] (U8b) has its own descriptor struct ([`TextInput`](text_input::TextInput)), a caret measuring trait
+//! [`CaretMetrics`](text_input::CaretMetrics) and the input's painted frame (read by painting, mouse hit-test and the
+//! IME area alike); the editing state (core U8a) lives in `WidgetState::edit`.
 //!
-//! [`text_area`] có struct mô tả riêng ([`TextArea`](text_area::TextArea)), ô soạn nhiều dòng trên cùng lõi soạn thảo (chế
-//! độ nhiều dòng) và cùng bản đo con trỏ; khung đã vẽ của nó (bảng dòng mềm theo đoạn, chỉ dựng phần thấy được) là nguồn
-//! duy nhất của vẽ, hit-test, di chuyển dọc và vùng IME. Cột mong muốn và độ lệch cuộn dọc nằm ở `WidgetState`.
+//! [`text_area`] has its own descriptor struct ([`TextArea`](text_area::TextArea)), a multiline editor on the same
+//! editing core (multiline mode) and the same caret measurer; its painted frame (table of soft lines per paragraph,
+//! building only the visible part) is the single source for painting, hit-test, vertical movement and the IME area.
+//! The desired column and vertical scroll offset live in `WidgetState`.
 //!
-//! `scroll.rs` (U7) là phần riêng của `ScrollView` (cũng là biến thể sẵn có): thanh cuộn, và các bước chốt khung của cuộn;
-//! phần layout nằm ở `layouts.rs`, phần input (con lăn, phím, kéo thanh cuộn) ở `dispatch.rs`.
+//! `scroll.rs` (U7) is the dedicated part of `ScrollView` (also a built-in variant): the scrollbar and the
+//! frame-commit steps of scrolling; the layout part is in `layouts.rs`, the input part (wheel, keys, scrollbar drag)
+//! in `dispatch.rs`.
 //!
-//! `list.rs` (U-LIST) là danh sách có nhóm và mục hoạt động: node `list` (focus được, một điểm dừng Tab) chứa các hàng
-//! `list_entry` là con có khoá. Hàng không focus được nhưng là đích con trỏ, nên hit-test, hover, nhấn, modal đều dùng đúng
-//! một định nghĩa vùng của `InputIndex`. Hàng hoạt động (`WidgetState::active_item`), vòng focus vẽ trong hàng đó, phím mũi tên
-//! và việc cuộn vào khung (qua `ScrollIntent`) nằm ở mục "Danh sách" của `//!` `dispatch`.
+//! `list.rs` (U-LIST) is a list with groups and an active item: the `list` node (focusable, one Tab stop) contains
+//! `list_entry` rows as keyed children. Rows are not focusable but are pointer targets, so hit-test, hover, press
+//! and modal all use exactly one region definition of `InputIndex`. The active row (`WidgetState::active_item`), the
+//! focus ring painted in that row, arrow keys and scrolling into view (through `ScrollIntent`) are in the section
+//! "Lists" of the `//!` of `dispatch`.
 //!
-//! [`virtual_list`] (U-VIRTUAL-LIST) là danh sách mà chỉ các hàng quanh vùng nhìn có node: `view` trả một node không con, và
-//! `UiApp` dựng các hàng `list_entry` (cùng loại với `list.rs`) cho dải hàng suy từ layout.
+//! [`virtual_list`] (U-VIRTUAL-LIST) is a list where only rows around the viewport have nodes: `view` returns a
+//! node with no children, and `UiApp` builds `list_entry` rows (the same kind as `list.rs`) for the row range derived
+//! from layout.
 //!
-//! [`split`] (U-SPLIT) là các ô ngăn bằng vạch kéo được: node `split_pane` có con lần lượt là ô, vạch, ô... Vạch là node
-//! riêng (`splitter`) nên hit-test, capture, focus và modal dùng đúng `InputIndex` như hàng danh sách.
+//! [`split`] (U-SPLIT) is panes separated by draggable dividers: the `split_pane` node has as children pane, divider,
+//! pane... in turn. A divider is its own node (`splitter`) so hit-test, capture, focus and modal use `InputIndex`
+//! just as list rows do.
 //!
-//! [`checkbox`] (U-CHECKBOX) là ô đánh dấu có nhãn ([`Checkbox`](checkbox::Checkbox)); app giữ trạng thái, widget không có
-//! state riêng.
+//! [`checkbox`] (U-CHECKBOX) is a labelled checkbox ([`Checkbox`](checkbox::Checkbox)); the app keeps the state, the
+//! widget has no state of its own.
 //!
-//! [`switch`] (U-FORMS) là công tắc bật/tắt ([`Switch`](switch::Switch)), cùng hợp đồng và cùng màu với `checkbox`.
+//! [`switch`] (U-FORMS) is an on/off switch ([`Switch`](switch::Switch)), with the same contract and colors as
+//! `checkbox`.
 //!
-//! [`progress`] (U-FORMS) là thanh tiến độ xác định ([`ProgressBar`](progress::ProgressBar)); chỉ vẽ, không nhận input.
+//! [`progress`] (U-FORMS) is a determinate progress bar ([`ProgressBar`](progress::ProgressBar)); paint only, takes
+//! no input.
 //!
-//! [`radio`] (U-FORMS) là nhóm chọn đúng một mục ([`RadioGroup`](radio::RadioGroup)): node `radio_group` focus được, mỗi mục là một
-//! con `radio` không focus được, nên hover, nhấn và vùng bấm của từng mục dùng đúng đường của mọi widget.
+//! [`radio`] (U-FORMS) is a group selecting exactly one item ([`RadioGroup`](radio::RadioGroup)): the `radio_group`
+//! node is focusable, each item is a non-focusable `radio` child, so hover, press and each item's hit area use the
+//! same path as every widget.
 //!
-//! [`slider`] (U-FORMS) là thanh trượt chọn một số trong một khoảng ([`Slider`](slider::Slider)): kéo bằng chuột hoặc dùng phím.
+//! [`slider`] (U-FORMS) is a slider picking a number within a range ([`Slider`](slider::Slider)): drag with the mouse
+//! or use keys.
 //!
-//! [`dock`] (U-DOCK) là khung bảng ghép được: node `dock` có con là thanh tab, nội dung và vạch của **mọi** ô, xếp phẳng, nên
-//! chia hay chuyển một nhóm không đổi id của bảng nào. Vạch là cùng loại node với `split`.
+//! [`dock`] (U-DOCK) is a composable panel frame: the `dock` node has as children the tab bars, contents and dividers
+//! of **all** panes, laid out flat, so splitting or moving a group changes no panel's id. Dividers are the same node
+//! kind as in `split`.
 //!
-//! [`popup`] (U-POPUP) là lớp phủ neo vào một widget hay một điểm: với `dispatch` nó là một tầng phủ như `Modal`, chỉ khác chỗ
-//! đặt nội dung (tính ở `layouts.rs`) và khung vẽ.
+//! [`popup`] (U-POPUP) is an overlay anchored to a widget or a point: to `dispatch` it is an overlay layer like
+//! `Modal`, differing only in where the content is placed (computed in `layouts.rs`) and in the frame painting.
 //!
-//! [`menu`] và [`select`] (U-POPUP) ghép từ widget sẵn có: popup chứa vùng cuộn chứa một node `list`, các mục là hàng
-//! `list_entry` riêng (`ListEntry::Menu`, `ListEntry::Separator`). Ô chọn là một nút và một menu neo vào nó.
+//! [`menu`] and [`select`] (U-POPUP) are composed from existing widgets: a popup containing a scroll region
+//! containing a `list` node, whose items are dedicated `list_entry` rows (`ListEntry::Menu`, `ListEntry::Separator`).
+//! A select is a button and a menu anchored to it.
 //!
-//! [`tooltip`] (U-CONTEXT-MENU) là chú thích của phần tử bất kỳ: thuộc tính của `Element`, không phải `ElementKind`, nên không có node.
-//! Lúc nào hiện do `dispatch::tooltip` quyết; tệp này đặt chỗ và vẽ sau mọi thứ khác.
+//! [`tooltip`] (U-CONTEXT-MENU) is the tooltip of any element: a property of `Element`, not an `ElementKind`, so it
+//! has no node. When it shows is decided by `dispatch::tooltip`; this file places it and paints it after everything
+//! else.
 
 pub mod button;
 pub mod canvas;

@@ -1,26 +1,26 @@
-//! Closure có thể nhân bản và so sánh, để cây mô tả [`Element`](crate::components::Element) vẫn
-//! `Clone + PartialEq + Debug + Send + Sync` khi widget cần mang theo một hàm (ví dụ `on_change`).
+//! A cloneable and comparable closure, so that the [`Element`](crate::components::Element) description tree stays
+//! `Clone + PartialEq + Debug + Send + Sync` when a widget needs to carry a function (e.g. `on_change`).
 
 use std::fmt;
 use std::sync::Arc;
 
-/// Experimental: Closure `Fn(T) -> R` bọc trong `Arc`.
+/// Experimental: An `Fn(T) -> R` closure wrapped in an `Arc`.
 ///
-/// - `Clone`: nhân bản con trỏ `Arc` (không nhân bản closure).
-/// - `PartialEq`: so sánh **địa chỉ** (`Arc::ptr_eq`). Hai `Callback` nhân bản từ nhau thì bằng nhau;
-///   hai closure được tạo riêng bằng [`Callback::new`] luôn khác nhau, dù mã giống hệt. Vì vậy `view()`
-///   dựng lại một closure mới ở mỗi khung sẽ cho cây "khác" cây cũ.
-/// - `Debug`: chỉ in `Callback(..)`.
-/// - `Send + Sync`: bắt buộc ở closure, nhờ đó `Element<Msg>` giữ được `Send + Sync`.
+/// - `Clone`: clones the `Arc` pointer (not the closure).
+/// - `PartialEq`: compares **addresses** (`Arc::ptr_eq`). Two `Callback`s cloned from each other are equal;
+///   two closures created separately with [`Callback::new`] are always different, even with identical code. So a
+///   `view()` that builds a new closure every frame yields a tree "different" from the old one.
+/// - `Debug`: prints only `Callback(..)`.
+/// - `Send + Sync`: required of the closure, which keeps `Element<Msg>` `Send + Sync`.
 pub struct Callback<T, R>(Arc<dyn Fn(T) -> R + Send + Sync>);
 
 impl<T, R> Callback<T, R> {
-    /// Experimental: Bọc một closure.
+    /// Experimental: Wraps a closure.
     pub fn new(f: impl Fn(T) -> R + Send + Sync + 'static) -> Self {
         Self(Arc::new(f))
     }
 
-    /// Experimental: Gọi closure.
+    /// Experimental: Calls the closure.
     pub fn call(&self, value: T) -> R {
         (self.0)(value)
     }

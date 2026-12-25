@@ -1,4 +1,4 @@
-//! Vẽ `Label`: một đoạn chữ đặt tại góc vùng nội dung.
+//! Paints `Label`: one text run placed at the corner of the content area.
 
 use crate::engine::display_list::TextPrimitive;
 use crate::painter::{NodeCtx, Painter, has_area};

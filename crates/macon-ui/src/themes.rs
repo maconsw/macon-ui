@@ -1,29 +1,29 @@
-//! Theme Light/Dark (experimental): bộ token màu, bo góc, khoảng cách, chữ, chuyển động.
+//! Light/Dark theme (experimental): tokens for color, corner radius, spacing, text and motion.
 //!
-//! Mọi kích thước theo dp (đơn vị logic của engine); thời gian theo `Duration`. Màu dùng
-//! `macon_ui::engine::geometry::Color` (sRGB, đục; riêng `scrim` có alpha). Cặp chữ/nền đạt WCAG 2.2 AA
-//! (chữ ≥ 4,5; thành phần giao diện ≥ 3,0) và được test bằng [`ColorTokens::contrast_checks`].
+//! All sizes are in dp (the engine's logical unit); times are `Duration`. Colors use
+//! `macon_ui::engine::geometry::Color` (sRGB, opaque; only `scrim` has alpha). Text/background pairs meet WCAG 2.2 AA
+//! (text ≥ 4.5; UI components ≥ 3.0) and are tested with [`ColorTokens::contrast_checks`].
 //!
-//! # Đối chiếu tên token với Material 3 và W3C DTCG
+//! # Token name mapping to Material 3 and W3C DTCG
 //!
-//! | Token | Vai trò Material 3 | Ghi chú |
+//! | Token | Material 3 role | Notes |
 //! |---|---|---|
-//! | `background` | `background` | nền cửa sổ |
-//! | `surface` | `surface` | nền panel/thẻ |
-//! | `surface_variant` | `surfaceContainerHigh` | thanh tab, thanh bên, hàng hover |
-//! | `on_background`, `on_surface` | `onBackground`, `onSurface` | chữ chính |
-//! | `text_secondary` | `onSurfaceVariant` | chữ phụ |
-//! | `primary`, `on_primary` | `primary`, `onPrimary` | nhấn, nút chính |
-//! | `error`, `on_error` | `error`, `onError` | lỗi |
-//! | `success`, `warning` | (mở rộng, không có trong M3) | trạng thái |
-//! | `outline` | `outline` | viền có nghĩa, ≥ 3:1 (WCAG 1.4.11) |
-//! | `border` | `outlineVariant` | **chỉ trang trí**, dưới 3:1, không bao giờ là tín hiệu duy nhất |
-//! | `focus_ring` | (theo `primary`) | vòng focus, ≥ 3:1 trên mọi nền nó nằm |
-//! | `selection` | `secondaryContainer` | nền vùng chọn chữ |
-//! | `scrim` | `scrim` | nền mờ của lớp phủ (modal), có alpha |
+//! | `background` | `background` | window background |
+//! | `surface` | `surface` | panel/card background |
+//! | `surface_variant` | `surfaceContainerHigh` | tab bar, sidebar, hovered row |
+//! | `on_background`, `on_surface` | `onBackground`, `onSurface` | main text |
+//! | `text_secondary` | `onSurfaceVariant` | secondary text |
+//! | `primary`, `on_primary` | `primary`, `onPrimary` | accent, primary button |
+//! | `error`, `on_error` | `error`, `onError` | errors |
+//! | `success`, `warning` | (extension, not in M3) | status |
+//! | `outline` | `outline` | meaningful border, ≥ 3:1 (WCAG 1.4.11) |
+//! | `border` | `outlineVariant` | **decorative only**, below 3:1, never the only signal |
+//! | `focus_ring` | (follows `primary`) | focus ring, ≥ 3:1 on every background it sits on |
+//! | `selection` | `secondaryContainer` | text selection background |
+//! | `scrim` | `scrim` | dimmed background of overlays (modals), has alpha |
 //!
-//! Tên theo DTCG là đường dẫn `color.<token>` (ví dụ `color.surface-variant`); tên Rust giữ `snake_case`.
-//! Kích thước (`ControlTokens`) tương ứng nhóm `dimension.*`, chữ tương ứng `typography.*`.
+//! DTCG names are the path `color.<token>` (for example `color.surface-variant`); Rust names stay `snake_case`.
+//! Sizes (`ControlTokens`) correspond to the `dimension.*` group, text to `typography.*`.
 
 use crate::engine::geometry::Color;
 use crate::engine::text::{FontFamily, TextStyle};
@@ -33,30 +33,30 @@ use std::time::Duration;
 
 pub(crate) mod roles;
 
-/// Experimental: Chế độ sáng/tối của theme.
+/// Experimental: The theme's light/dark mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ThemeMode {
-    /// Nền sáng, chữ tối.
+    /// Light background, dark text.
     Light,
-    /// Nền tối, chữ sáng.
+    /// Dark background, light text.
     Dark,
 }
 
-/// Experimental: Độ đục (alpha) của lớp trạng thái phủ lên widget.
+/// Experimental: Opacity (alpha) of the state layer drawn over a widget.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct StateLayers {
-    /// Khi con trỏ ở trên widget.
+    /// When the pointer is over the widget.
     pub hover: f32,
-    /// Khi đang nhấn.
+    /// While pressed.
     pub pressed: f32,
-    /// Khi vô hiệu (áp cho cả widget).
+    /// When disabled (applies to the whole widget).
     pub disabled: f32,
 }
 
 impl StateLayers {
-    /// Experimental: Dựng từ ba alpha (hover, pressed, disabled).
+    /// Experimental: Build from three alphas (hover, pressed, disabled).
     pub const fn new(hover: f32, pressed: f32, disabled: f32) -> Self {
         Self {
             hover,
@@ -66,50 +66,50 @@ impl StateLayers {
     }
 }
 
-/// Experimental: Token màu (đều đục).
+/// Experimental: Color tokens (all opaque).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct ColorTokens {
-    /// Nền cửa sổ.
+    /// Window background.
     pub background: Color,
-    /// Nền panel/thẻ.
+    /// Panel/card background.
     pub surface: Color,
-    /// Chữ trên `background`.
+    /// Text on `background`.
     pub on_background: Color,
-    /// Chữ trên `surface`.
+    /// Text on `surface`.
     pub on_surface: Color,
-    /// Chữ phụ (chú thích, placeholder) trên `background`/`surface`.
+    /// Secondary text (captions, placeholders) on `background`/`surface`.
     pub text_secondary: Color,
-    /// Màu nhấn (nút chính, liên kết).
+    /// Accent color (primary button, links).
     pub primary: Color,
-    /// Chữ trên `primary`.
+    /// Text on `primary`.
     pub on_primary: Color,
-    /// Màu lỗi.
+    /// Error color.
     pub error: Color,
-    /// Chữ trên `error`.
+    /// Text on `error`.
     pub on_error: Color,
-    /// Viền/đường kẻ **chỉ để trang trí** (dưới 3:1, vai trò `outlineVariant` của Material 3). Không dùng làm
-    /// tín hiệu duy nhất của một trạng thái hay ranh giới điều khiển: dùng [`ColorTokens::outline`].
+    /// Borders/rules **for decoration only** (below 3:1, the `outlineVariant` role of Material 3). Do not use as the
+    /// only signal of a state or of a control's boundary: use [`ColorTokens::outline`].
     pub border: Color,
-    /// Vòng focus bàn phím.
+    /// Keyboard focus ring.
     pub focus_ring: Color,
-    /// Alpha lớp trạng thái.
+    /// State layer alphas.
     pub state_layers: StateLayers,
-    /// Nền phụ cao hơn `surface` một bậc (thanh tab, thanh bên, hàng hover).
+    /// Secondary background one level above `surface` (tab bar, sidebar, hovered row).
     pub surface_variant: Color,
-    /// Màu trạng thái thành công (chữ/biểu tượng, ≥ 4,5:1 trên ba nền).
+    /// Success status color (text/icon, ≥ 4.5:1 on the three backgrounds).
     pub success: Color,
-    /// Màu trạng thái cảnh báo (chữ/biểu tượng, ≥ 4,5:1 trên ba nền).
+    /// Warning status color (text/icon, ≥ 4.5:1 on the three backgrounds).
     pub warning: Color,
-    /// Viền có nghĩa (ô nhập, nút phụ, vạch chia): ≥ 3:1 với ba nền (WCAG 1.4.11).
+    /// Meaningful border (inputs, secondary buttons, dividers): ≥ 3:1 against the three backgrounds (WCAG 1.4.11).
     pub outline: Color,
-    /// Nền vùng chọn; `on_surface` trên nó đạt ≥ 4,5:1.
+    /// Selection background; `on_surface` on it reaches ≥ 4.5:1.
     pub selection: Color,
-    /// Nền mờ của lớp phủ (modal). Có alpha (đen), khác mọi token còn lại.
+    /// Dimmed background of overlays (modals). Has alpha (black), unlike all other tokens.
     pub scrim: Color,
 }
 
-/// Experimental: Tên vai trò màu dùng với [`ColorTokens::role`].
+/// Experimental: Color role names used with [`ColorTokens::role`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ColorRole {
@@ -119,8 +119,8 @@ pub enum ColorRole {
     Surface,
     /// `surface_variant`.
     SurfaceVariant,
-    /// `on_background`. Hai trường `on_background` và `on_surface` độc lập; theme dựng sẵn đặt chúng bằng nhau
-    /// nhưng theme tuỳ biến thì không bắt buộc.
+    /// `on_background`. The two fields `on_background` and `on_surface` are independent; the built-in themes set them
+    /// equal, but custom themes need not.
     OnBackground,
     /// `on_surface`.
     OnSurface,
@@ -140,49 +140,50 @@ pub enum ColorRole {
     Warning,
     /// `outline`.
     Outline,
-    /// `border` (chỉ trang trí).
+    /// `border` (decorative only).
     Border,
     /// `focus_ring`.
     FocusRing,
     /// `selection`.
     Selection,
-    /// `scrim` (có alpha).
+    /// `scrim` (has alpha).
     Scrim,
 }
 
-/// Experimental: Một cặp màu phải đạt tương phản tối thiểu (xem [`ColorTokens::contrast_checks`]).
+/// Experimental: A color pair that must reach a minimum contrast (see [`ColorTokens::contrast_checks`]).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct ContrastCheck {
-    /// Tên cặp, dạng `"<fg>/<bg>"`; tiền tố `"icon:"` cho thành phần giao diện dùng token chữ làm biểu tượng.
+    /// The pair's name, of the form `"<fg>/<bg>"`; the prefix `"icon:"` is for UI components using a text token as an
+    /// icon.
     pub name: &'static str,
-    /// Màu trước (chữ, biểu tượng, viền).
+    /// Foreground color (text, icon, border).
     pub fg: Color,
-    /// Màu nền.
+    /// Background color.
     pub bg: Color,
-    /// Tỉ lệ tối thiểu: [`WCAG_AA_NORMAL_TEXT`] cho chữ, [`WCAG_AA_NON_TEXT`] cho thành phần giao diện.
+    /// Minimum ratio: [`WCAG_AA_NORMAL_TEXT`] for text, [`WCAG_AA_NON_TEXT`] for UI components.
     pub min: f32,
 }
 
 impl ContrastCheck {
-    /// Experimental: Dựng từ tên, màu trước, màu nền và ngưỡng (struct là `#[non_exhaustive]`).
+    /// Experimental: Build from name, foreground, background and threshold (the struct is `#[non_exhaustive]`).
     pub const fn new(name: &'static str, fg: Color, bg: Color, min: f32) -> Self {
         Self { name, fg, bg, min }
     }
 
-    /// Experimental: Tỉ lệ tương phản đo được của cặp này.
+    /// Experimental: The measured contrast ratio of this pair.
     pub fn ratio(&self) -> f32 {
         contrast_ratio(self.fg, self.bg)
     }
 
-    /// Experimental: Cặp đạt ngưỡng `min` chưa.
+    /// Experimental: Whether the pair reaches the threshold `min`.
     pub fn passes(&self) -> bool {
         self.ratio() >= self.min
     }
 }
 
 impl ColorTokens {
-    /// Experimental: Các cặp (tên, chữ, nền) phải đạt tương phản chữ WCAG AA.
+    /// Experimental: The (name, text, background) pairs that must reach WCAG AA text contrast.
     pub fn text_pairs(&self) -> [(&'static str, Color, Color); 7] {
         [
             (
@@ -203,7 +204,7 @@ impl ColorTokens {
         ]
     }
 
-    /// Experimental: Mọi token màu kèm tên (không gồm `state_layers`).
+    /// Experimental: Every color token with its name (excluding `state_layers`).
     pub fn all(&self) -> [(&'static str, Color); 11] {
         [
             ("background", self.background),
@@ -220,9 +221,9 @@ impl ColorTokens {
         ]
     }
 
-    /// Experimental: Mọi token màu kèm tên, gồm cả token thêm sau (`surface_variant`, `success`, `warning`,
-    /// `outline`, `selection`, `scrim`). Khác `all()` (mảng cố định, giữ nguyên để không phá API): danh sách này
-    /// sẽ còn dài ra. `scrim` là token duy nhất có alpha. Không gồm `state_layers`.
+    /// Experimental: Every color token with its name, including tokens added later (`surface_variant`, `success`,
+    /// `warning`, `outline`, `selection`, `scrim`). Unlike `all()` (a fixed array, kept so as not to break the API):
+    /// this list will grow further. `scrim` is the only token with alpha. Excludes `state_layers`.
     pub fn named(&self) -> Vec<(&'static str, Color)> {
         let mut v = self.all().to_vec();
         v.extend([
@@ -236,7 +237,7 @@ impl ColorTokens {
         v
     }
 
-    /// Experimental: Màu của một vai trò.
+    /// Experimental: The color of a role.
     pub fn role(&self, role: ColorRole) -> Color {
         match role {
             ColorRole::Background => self.background,
@@ -259,17 +260,17 @@ impl ColorTokens {
         }
     }
 
-    /// Experimental: Mọi cặp màu phải đạt tương phản, kể cả token thêm sau (chữ ≥ 4,5; thành phần giao diện
-    /// ≥ 3,0 theo WCAG 2.2 AA).
+    /// Experimental: Every color pair that must reach contrast, including tokens added later (text ≥ 4.5; UI
+    /// components ≥ 3.0 per WCAG 2.2 AA).
     ///
-    /// - Chữ: `on_surface`, `on_background`, `text_secondary`, `primary`, `success`, `warning`, `error` trên
-    ///   `background`, `surface`, `surface_variant`; `on_primary` trên `primary`; `on_error` trên `error`;
-    ///   `on_surface`/`on_background` trên `selection`.
-    /// - Thành phần giao diện (tên có tiền tố `icon:` nếu là token chữ dùng làm biểu tượng): `outline` và
-    ///   `focus_ring` trên ba nền; `focus_ring` trên `selection`; `primary`, `success`, `warning`, `error`
-    ///   làm biểu tượng trên ba nền.
+    /// - Text: `on_surface`, `on_background`, `text_secondary`, `primary`, `success`, `warning`, `error` on
+    ///   `background`, `surface`, `surface_variant`; `on_primary` on `primary`; `on_error` on `error`;
+    ///   `on_surface`/`on_background` on `selection`.
+    /// - UI components (names prefixed `icon:` if a text token used as an icon): `outline` and `focus_ring` on the
+    ///   three backgrounds; `focus_ring` on `selection`; `primary`, `success`, `warning`, `error` as icons on the
+    ///   three backgrounds.
     ///
-    /// `border` (chỉ trang trí) và `scrim` cố ý không có trong danh sách.
+    /// `border` (decorative only) and `scrim` are deliberately not in the list.
     pub fn contrast_checks(&self) -> Vec<ContrastCheck> {
         /// Một cặp `self.$fg` trên `self.$bg`; tên ghép lúc biên dịch từ tên trường.
         macro_rules! pair {
@@ -316,22 +317,22 @@ impl ColorTokens {
     }
 }
 
-/// Experimental: Bán kính bo góc (dp).
+/// Experimental: Corner radii (dp).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct RadiusTokens {
-    /// Không bo.
+    /// Not rounded.
     pub none: f32,
-    /// Nhỏ (ô nhập, nút).
+    /// Small (inputs, buttons).
     pub small: f32,
-    /// Vừa (thẻ, panel).
+    /// Medium (cards, panels).
     pub medium: f32,
-    /// Lớn (hộp thoại).
+    /// Large (dialogs).
     pub large: f32,
 }
 
 impl RadiusTokens {
-    /// Experimental: Dựng từ bốn bán kính (dp): không bo, nhỏ, vừa, lớn.
+    /// Experimental: Build from four radii (dp): none, small, medium, large.
     pub const fn new(none: f32, small: f32, medium: f32, large: f32) -> Self {
         Self {
             none,
@@ -342,26 +343,26 @@ impl RadiusTokens {
     }
 }
 
-/// Experimental: Thang khoảng cách (dp).
+/// Experimental: Spacing scale (dp).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct SpacingTokens {
-    /// Rất nhỏ.
+    /// Extra small.
     pub xs: f32,
-    /// Nhỏ.
+    /// Small.
     pub sm: f32,
-    /// Vừa.
+    /// Medium.
     pub md: f32,
-    /// Lớn.
+    /// Large.
     pub lg: f32,
-    /// Rất lớn.
+    /// Extra large.
     pub xl: f32,
 }
 
 impl SpacingTokens {
-    /// Experimental: Dựng từ năm mức (dp): xs, sm, md, lg, xl.
+    /// Experimental: Build from five levels (dp): xs, sm, md, lg, xl.
     ///
-    /// Bên ngoài crate, struct literal không còn dựng được (`#[non_exhaustive]`), phải dùng hàm này:
+    /// Outside the crate, a struct literal can no longer be built (`#[non_exhaustive]`); this function must be used:
     ///
     /// ```
     /// use macon_ui::themes::SpacingTokens;
@@ -378,25 +379,25 @@ impl SpacingTokens {
     }
 }
 
-/// Experimental: Chữ: họ font, thang cỡ (dp) và độ cao một "dòng" khi cuộn.
+/// Experimental: Text: font family, size scale (dp) and the height of one "line" when scrolling.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Typography {
-    /// Họ font mặc định. Token chưa có độ đậm: đặt trên phần tử bằng `Element::font_weight`.
+    /// Default font family. There is no weight token yet: set it on the element with `Element::font_weight`.
     pub family: FontFamily,
-    /// Chú thích.
+    /// Caption.
     pub caption: f32,
-    /// Nội dung.
+    /// Body.
     pub body: f32,
-    /// Tiêu đề phần.
+    /// Section title.
     pub title: f32,
-    /// Tiêu đề lớn.
+    /// Large heading.
     pub headline: f32,
-    /// Số dp một "dòng" khi đổi `ScrollDelta::Lines` sang dp.
+    /// Number of dp per "line" when converting `ScrollDelta::Lines` to dp.
     pub scroll_line_height: f32,
-    /// Họ font đơn cách (mặc định `Monospace`): terminal, mã, số thẳng cột.
+    /// Monospace font family (default `Monospace`): terminal, code, column-aligned numbers.
     pub mono: FontFamily,
-    /// Cỡ chữ đơn cách (dp).
+    /// Monospace text size (dp).
     pub mono_size: f32,
 }
 
@@ -405,33 +406,33 @@ impl Typography {
         TextStyle::new(size).with_family(self.family)
     }
 
-    /// Experimental: Kiểu chữ chú thích.
+    /// Experimental: Caption text style.
     pub fn caption_style(&self) -> TextStyle {
         self.style(self.caption)
     }
 
-    /// Experimental: Kiểu chữ nội dung.
+    /// Experimental: Body text style.
     pub fn body_style(&self) -> TextStyle {
         self.style(self.body)
     }
 
-    /// Experimental: Kiểu chữ tiêu đề phần.
+    /// Experimental: Section title text style.
     pub fn title_style(&self) -> TextStyle {
         self.style(self.title)
     }
 
-    /// Experimental: Kiểu chữ tiêu đề lớn.
+    /// Experimental: Large heading text style.
     pub fn headline_style(&self) -> TextStyle {
         self.style(self.headline)
     }
 
-    /// Experimental: Kiểu chữ đơn cách (`mono` ở cỡ `mono_size`).
+    /// Experimental: Monospace text style (`mono` at size `mono_size`).
     pub fn mono_style(&self) -> TextStyle {
         TextStyle::new(self.mono_size).with_family(self.mono)
     }
 
-    /// Experimental: Kiểu chữ theo vai trò (`TextRole`): `Caption`, `Body`, `Title`, `Headline` dùng thang
-    /// cỡ của theme với họ `family`; `Mono` dùng [`Typography::mono_style`].
+    /// Experimental: Text style by role (`TextRole`): `Caption`, `Body`, `Title`, `Headline` use the theme's size
+    /// scale with the family `family`; `Mono` uses [`Typography::mono_style`].
     pub fn style_for(&self, role: TextRole) -> TextStyle {
         match role {
             TextRole::Caption => self.caption_style(),
@@ -443,44 +444,45 @@ impl Typography {
     }
 }
 
-/// Experimental: Kích thước điều khiển và vùng bấm (dp). Cỡ tối thiểu theo WCAG 2.5.8 (AA).
+/// Experimental: Control and hit area sizes (dp). Minimum sizes per WCAG 2.5.8 (AA).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct ControlTokens {
-    /// Vùng bấm tối thiểu mỗi chiều (WCAG 2.5.8): 24.
+    /// Minimum hit area per dimension (WCAG 2.5.8): 24.
     pub min_target: f32,
-    /// Chiều cao nút và ô nhập: 32.
+    /// Button and input height: 32.
     pub control_height: f32,
-    /// Chiều cao điều khiển gọn (hàng danh sách, nút trong thanh công cụ): 28.
+    /// Compact control height (list rows, toolbar buttons): 28.
     pub compact_height: f32,
-    /// Chiều cao thanh tab: 36.
+    /// Tab bar height: 36.
     pub tab_bar_height: f32,
-    /// Chiều cao thanh trạng thái: 24.
+    /// Status bar height: 24.
     pub status_bar_height: f32,
-    /// Chiều rộng thanh bên: 240.
+    /// Sidebar width: 240.
     pub sidebar_width: f32,
-    /// Chiều cao một hàng danh sách: 28.
+    /// Height of one list row: 28.
     pub list_row_height: f32,
-    /// Cạnh nút đóng tab: 28 (khuyến nghị của spec; tối thiểu 24 = `min_target`).
+    /// Side of the tab close button: 28 (spec recommendation; minimum 24 = `min_target`).
     pub tab_close_size: f32,
-    /// Cạnh biểu tượng: 16.
+    /// Icon side: 16.
     pub icon_size: f32,
-    /// Bề dày vòng focus: 2.
+    /// Focus ring thickness: 2.
     pub focus_ring_width: f32,
-    /// Bề dày viền `outline`: 1.
+    /// `outline` border thickness: 1.
     pub outline_width: f32,
-    /// Bề dày thanh cuộn: 6. Thanh cuộn không phải vùng bấm riêng: kéo/cuộn bằng bánh xe và bàn phím, nên
-    /// không chịu ràng buộc `min_target`.
+    /// Scrollbar thickness: 6. The scrollbar is not a separate hit area: drag/scroll with the wheel and keyboard, so
+    /// it is not bound by `min_target`.
     pub scrollbar_width: f32,
-    /// Experimental: Bề dày vạch kéo của `split_pane`: 8 (xem [`crate::widgets::split`] về cỡ này so với `min_target`).
+    /// Experimental: Thickness of the `split_pane` drag divider: 8 (see [`crate::widgets::split`] on this size
+    /// versus `min_target`).
     pub splitter_size: f32,
 }
 
 impl ControlTokens {
-    /// Experimental: Dựng từ mười hai kích thước (dp), theo thứ tự trường: `min_target`, `control_height`,
+    /// Experimental: Build from twelve sizes (dp), in field order: `min_target`, `control_height`,
     /// `compact_height`, `tab_bar_height`, `status_bar_height`, `sidebar_width`, `list_row_height`,
-    /// `tab_close_size`, `icon_size`, `focus_ring_width`, `outline_width`, `scrollbar_width`. `splitter_size` là 8; gán
-    /// trường đó để đổi.
+    /// `tab_close_size`, `icon_size`, `focus_ring_width`, `outline_width`, `scrollbar_width`. `splitter_size` is 8;
+    /// assign that field to change it.
     #[allow(clippy::too_many_arguments)]
     pub const fn new(
         min_target: f32,
@@ -513,7 +515,7 @@ impl ControlTokens {
         }
     }
 
-    /// Experimental: Mọi chiều cao/cạnh của điều khiển bấm được kèm tên (mỗi giá trị phải ≥ `min_target`).
+    /// Experimental: Every height/side of a clickable control with its name (each value must be ≥ `min_target`).
     pub fn target_sizes(&self) -> [(&'static str, f32); 6] {
         [
             ("control_height", self.control_height),
@@ -526,22 +528,22 @@ impl ControlTokens {
     }
 }
 
-/// Experimental: Thời lượng chuyển động.
+/// Experimental: Motion durations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct MotionTokens {
-    /// Nhanh (hover, nhấn).
+    /// Fast (hover, press).
     pub fast: Duration,
-    /// Vừa.
+    /// Medium.
     pub normal: Duration,
-    /// Chậm (xuất hiện/biến mất).
+    /// Slow (appear/disappear).
     pub slow: Duration,
-    /// Chu kỳ nhấp nháy con trỏ nhập liệu.
+    /// Blink period of the text caret.
     pub caret_blink: Duration,
 }
 
 impl MotionTokens {
-    /// Experimental: Dựng từ bốn thời lượng: nhanh, vừa, chậm, chu kỳ nhấp nháy con trỏ.
+    /// Experimental: Build from four durations: fast, medium, slow, caret blink period.
     pub const fn new(
         fast: Duration,
         normal: Duration,
@@ -557,29 +559,30 @@ impl MotionTokens {
     }
 }
 
-/// Experimental: Bộ token giao diện. Các struct token là `#[non_exhaustive]`: bên ngoài crate hãy bắt đầu từ
-/// `Theme::light()`/`dark()` rồi gán từng trường, không dựng bằng struct literal. Kích thước dp và chuyển động giống nhau ở hai chế độ; chỉ màu khác.
+/// Experimental: The UI token set. The token structs are `#[non_exhaustive]`: outside the crate start from
+/// `Theme::light()`/`dark()` and then assign individual fields, do not build with a struct literal. Dp sizes and
+/// motion are the same in both modes; only colors differ.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Theme {
-    /// Sáng hay tối.
+    /// Light or dark.
     pub mode: ThemeMode,
-    /// Màu.
+    /// Colors.
     pub colors: ColorTokens,
-    /// Bo góc.
+    /// Corner radii.
     pub radius: RadiusTokens,
-    /// Khoảng cách.
+    /// Spacing.
     pub spacing: SpacingTokens,
-    /// Chữ.
+    /// Text.
     pub typography: Typography,
-    /// Chuyển động.
+    /// Motion.
     pub motion: MotionTokens,
-    /// Kích thước điều khiển và vùng bấm.
+    /// Control and hit area sizes.
     pub controls: ControlTokens,
 }
 
 impl Theme {
-    /// Experimental: Theme sáng.
+    /// Experimental: Light theme.
     pub fn light() -> Self {
         Self::with_colors(
             ThemeMode::Light,
@@ -611,7 +614,7 @@ impl Theme {
         )
     }
 
-    /// Experimental: Theme tối.
+    /// Experimental: Dark theme.
     pub fn dark() -> Self {
         Self::with_colors(
             ThemeMode::Dark,
@@ -698,7 +701,7 @@ impl Theme {
 }
 
 impl Default for Theme {
-    /// Theme sáng.
+    /// Light theme.
     fn default() -> Self {
         Self::light()
     }

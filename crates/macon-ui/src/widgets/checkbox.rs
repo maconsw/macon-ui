@@ -1,6 +1,7 @@
-//! `Checkbox` (experimental, U-CHECKBOX): ô đánh dấu có nhãn.
+//! `Checkbox` (experimental, U-CHECKBOX): a labeled check box.
 //!
-//! App giữ trạng thái: widget hiện [`Checkbox::state`] và phát `on_toggle`; app đổi trạng thái trong `update`.
+//! The app keeps the state: the widget shows [`Checkbox::state`] and emits `on_toggle`; the app changes state in
+//! `update`.
 //!
 //! ```
 //! use macon_ui::components::Element;
@@ -13,32 +14,34 @@
 //!
 //! let autosave = true;
 //! let view: Element<Msg> =
-//!     Element::checkbox(Checkbox::new("Tự lưu", autosave, Msg::ToggleAutosave)).with_key("autosave");
+//!     Element::checkbox(Checkbox::new("Autosave", autosave, Msg::ToggleAutosave)).with_key("autosave");
 //! ```
 //!
-//! Nhãn một dòng, không xuống dòng; bề rộng `Fixed` hẹp hơn nhãn thì nhãn tràn ra phải, như nút.
+//! A single-line label, no wrapping; a `Fixed` width narrower than the label lets the label overflow to the right, like
+//! a button.
 //!
-//! Vùng bấm là **cả node**, không chỉ ô và nhãn: ô bị kéo giãn (`Align::Stretch`, `.width(Length::Fill(1.0))`) thì nhấp vào phần
-//! trống bên phải nhãn cũng bật/tắt. Muốn vùng bấm ôm sát nhãn thì để bề rộng `Hug` trong cha căn `Align::Start`.
+//! The hit area is **the whole node**, not just the box and label: a stretched box (`Align::Stretch`,
+//! `.width(Length::Fill(1.0))`) also toggles when clicked in the empty space right of the label. For a hit area that
+//! hugs the label, keep width `Hug` in a parent aligned `Align::Start`.
 //!
-//! # Vẽ
+//! # Painting
 //!
-//! Ô vuông `controls.icon_size` ở mép trái của vùng nội dung, giữa theo chiều dọc; đệm ngang mặc định `spacing.xs` giữ vòng
-//! focus cách ô và nhãn. Dấu là một nét `✓` ([`PathPrimitive`]; `Checked`) hoặc một gạch ngang (`Mixed`), nên ba trạng thái
-//! khác nhau về hình, không chỉ về màu. Cạnh của path chỉ mịn khi cửa sổ bật MSAA (`WindowConfig::with_msaa`; mặc định
-//! tắt).
+//! A `controls.icon_size` square at the left edge of the content area, vertically centered; the default horizontal
+//! padding `spacing.xs` keeps the focus ring off the box and label. The mark is a `✓` stroke ([`PathPrimitive`];
+//! `Checked`) or a horizontal dash (`Mixed`), so the three states differ in shape, not only in color. Path edges are
+//! only smooth when the window has MSAA enabled (`WindowConfig::with_msaa`; off by default).
 //!
 //! [`PathPrimitive`]: crate::engine::display_list::PathPrimitive
 //!
-//! | Phần | Nền thường | Nền `Primary` | Nền `Selection` |
+//! | Part | Normal background | `Primary` background | `Selection` background |
 //! |---|---|---|---|
-//! | `Unchecked`: tô / viền | `surface` / `outline` | không / `on_primary` | không / `on_surface` |
-//! | `Checked`, `Mixed`: tô | `primary` | `on_primary` | `primary` |
-//! | dấu | `on_primary` | `primary` | `on_primary` |
+//! | `Unchecked`: fill / border | `surface` / `outline` | none / `on_primary` | none / `on_surface` |
+//! | `Checked`, `Mixed`: fill | `primary` | `on_primary` | `primary` |
+//! | mark | `on_primary` | `primary` | `on_primary` |
 //!
-//! `Primary` và `Selection` có cột riêng vì `outline` không đạt 3:1 trên chúng. Hover và nhấn phủ một lớp trạng thái lên ô;
-//! vô hiệu thì mọi màu mờ đi và không có lớp đó. `Element::color` đổi màu nhãn, `Element::radius` đổi góc của ô;
-//! `surface`, `border` và `tone` không có tác dụng.
+//! `Primary` and `Selection` have their own columns because `outline` does not reach 3:1 on them. Hover and press lay a
+//! state layer over the box; when disabled all colors are faded and there is no such layer. `Element::color` changes
+//! the label color, `Element::radius` changes the box's corners; `surface`, `border` and `tone` have no effect.
 
 use std::cell::RefCell;
 
@@ -52,7 +55,7 @@ use crate::painter::{NodeCtx, Painter, corner_radius, has_area, non_negative, sc
 pub use crate::components::kinds::checkbox::{CheckState, Checkbox};
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Ô đánh dấu có nhãn (xem [`crate::widgets::checkbox`]).
+    /// Experimental: A labeled check box (see [`crate::widgets::checkbox`]).
     #[must_use]
     pub fn checkbox(c: Checkbox<Msg>) -> Self {
         Self::new(ElementKind::Checkbox(c))

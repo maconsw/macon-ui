@@ -1,251 +1,276 @@
-//! Hợp đồng Invalidation của retained UI (experimental; ADR 0017 QĐ-1, QĐ-2, QĐ-3 phần quy tắc, QĐ-6).
+//! The Invalidation contract of the retained UI (experimental; ADR 0017 QĐ-1, QĐ-2, the rules part of QĐ-3, and QĐ-6).
 //!
-//! Module này là **hợp đồng và hàm thuần**: kiểu [`Invalidation`], hàm phân loại thay đổi của một node
-//! thành bit, và các điều khoản mà mọi WP sau phải giữ.
+//! This module is a **contract and pure functions**: the [`Invalidation`] type, the functions that classify a node's
+//! changes into bits, and the clauses that every later WP must keep.
 //!
-//! **Nơi sinh bit (U-R2).** Mỗi khung (`RedrawRequested`) của `UiApp` mở một **khung bit** mới: mọi bit của khung
-//! trước bị bỏ. Bit của một node trong khung là hợp của:
-//! - lúc dựng lại, bước áp `reconcile` so phần tử cũ và mới của mỗi node **giữ đời** bằng hàm phân loại nông (node mới
-//!   hay bị đặt lại nhận `STRUCTURE | LAYOUT | PAINT`; node bị gỡ được ghi lại theo `NodeId` của đời vừa kết thúc);
-//! - ngay trước khi vẽ, so với mốc "đã vẽ" (chỉ chốt **sau** khi lần vẽ của khung thành công **và** layout của khung
-//!   hiện hành): `WidgetState` (`classify_state`); môi trường cho **mọi** node: theme của cây đã dựng, viewport,
-//!   `scale_factor` và thế hệ chữ của **layout đã áp** (`classify_env`), và tỉ lệ hay thế hệ chữ chỉ painter đọc (lần dựng
-//!   bị từ chối nên layout giữ đầu vào cũ: `PAINT` không `LAYOUT`); focus của cửa sổ đổi cho node đang focus (vòng focus)
-//!   **và mọi canvas** (painter nhận `window_focused`), đều `PAINT`; khung mà lần vẽ này dùng của ô nhập (`TextInput`: độ
-//!   lệch cuộn ngang, pha nhấp nháy của con trỏ) và của ô nhiều dòng (`TextArea`: độ lệch cuộn ngang **và dọc**, pha nhấp
-//!   nháy), khác khung đã vẽ hay chỉ có ở một bên: `PAINT` cho ô đó. Không có mốc thì mọi node nhận
-//!   `STRUCTURE | LAYOUT | PAINT`: khung đầu, sau một lần vẽ lỗi, và sau một khung vẽ trên **layout cũ** (lần dựng khung
-//!   lỗi: viewport hay `view` bị từ chối, `relayout` lỗi). Khung vẽ trên layout cũ không chốt mốc nào, nên mọi khung sau
-//!   nó tới khung đầu tiên vừa áp được layout vừa vẽ thành công đều nhận bit đầy đủ (`UiApp::redraw`, cờ `layout_stale`).
+//! **Where bits are produced (U-R2).** Each frame (`RedrawRequested`) of `UiApp` opens a new **bit frame**: all bits
+//! of the previous frame are discarded. A node's bits in a frame are the union of:
+//! - on rebuild, the `reconcile` apply step compares the old and new elements of each node that **keeps its
+//!   lifetime** using the shallow classification function (a new or reset node receives `STRUCTURE | LAYOUT | PAINT`;
+//!   a removed node is recorded under the `NodeId` of the lifetime that just ended);
+//! - just before painting, compared against the "painted" baseline (committed only **after** the frame's paint
+//!   succeeds **and** the frame's layout is current): `WidgetState` (`classify_state`); the environment for **every**
+//!   node: the theme of the built tree, viewport, `scale_factor` and the text generation of the **applied layout**
+//!   (`classify_env`), and the scale or text generation that only the painter reads (the rebuild was rejected so
+//!   layout keeps the old input: `PAINT`, not `LAYOUT`); a change of window focus for the focused node (focus ring)
+//!   **and every canvas** (the painter receives `window_focused`), both `PAINT`; the frame that this paint uses for a
+//!   single-line input (`TextInput`: horizontal scroll offset, caret blink phase) and for a multiline input
+//!   (`TextArea`: horizontal **and vertical** scroll offset, blink phase), differing from the painted frame or present
+//!   on only one side: `PAINT` for that input. Without a baseline every node receives `STRUCTURE | LAYOUT | PAINT`:
+//!   the first frame, after a failed paint, and after a frame painted on a **stale layout** (the frame rebuild failed:
+//!   viewport or `view` rejected, `relayout` error). A frame painted on a stale layout commits no baseline, so every
+//!   frame after it, up to the first frame that both applies layout and paints successfully, receives full bits
+//!   (`UiApp::redraw`, flag `layout_stale`).
 //!
-//! Bit được lưu trong nút arena (`NodeId`) và đếm ở `UiFrameStats::bit_counts`. **Chưa có pha nào dùng bit để bỏ
-//! việc** (hành vi ngoài không đổi): mỗi `RedrawRequested` vẫn vẽ cả cây; layout cả cây chạy khi dựng lại `view` hoặc
-//! khi có yêu cầu layout lại (cuộn), như trước. U-R3 mới có cờ bẩn và lan truyền.
+//! Bits are stored in the arena node (`NodeId`) and counted in `UiFrameStats::bit_counts`. **No phase yet uses the
+//! bits to skip work** (external behavior is unchanged): each `RedrawRequested` still paints the whole tree; layout of
+//! the whole tree runs when `view` is rebuilt or when a relayout is requested (scrolling), as before. Only U-R3 has
+//! dirty flags and propagation.
 //!
-//! # Các bit ([`Invalidation`])
+//! # The bits ([`Invalidation`])
 //!
-//! Một bitset 4 bit: tập việc phải **tính lại** cho một node. Các bit kết hợp với nhau; bit **không** tự suy
-//! ra bit khác, hệ quả giữa các node và giữa các pha do quy tắc lan truyền (mục dưới) quyết.
+//! A 4-bit bitset: the set of work that must be **recomputed** for a node. Bits combine with one another; a bit does
+//! **not** imply another bit by itself; the consequences between nodes and between phases are decided by the
+//! propagation rules (section below).
 //!
-//! | Bit | Nghĩa | Ai sinh |
+//! | Bit | Meaning | Produced by |
 //! |---|---|---|
-//! | [`PAINT`](Invalidation::PAINT) | phát lại lệnh vẽ của **chính** node | thuộc tính vẽ, state hover/press, hình học đổi sau layout |
-//! | [`COMPOSITE`](Invalidation::COMPOSITE) | chỉ biến đổi hoặc độ mờ của lớp | **chưa có nguồn sinh**; giữ chỗ cho E-C4 |
-//! | [`LAYOUT`](Invalidation::LAYOUT) | đo lại và đặt lại node | thuộc tính layout, nội dung chữ, kiểu chữ |
-//! | [`STRUCTURE`](Invalidation::STRUCTURE) | danh sách con đổi (thêm, bớt, đổi thứ tự) hoặc đổi loại | reconcile |
+//! | [`PAINT`](Invalidation::PAINT) | re-emit the paint commands of the node **itself** | paint properties, hover/press state, geometry changed after layout |
+//! | [`COMPOSITE`](Invalidation::COMPOSITE) | only the layer's transform or opacity | **no source yet**; reserved for E-C4 |
+//! | [`LAYOUT`](Invalidation::LAYOUT) | measure and place the node again | layout properties, text content, text style |
+//! | [`STRUCTURE`](Invalidation::STRUCTURE) | child list changed (added, removed, reordered) or kind changed | reconcile |
 //!
-//! # Phân loại thuộc tính → bit (QĐ-2)
+//! # Property → bit classification (QĐ-2)
 //!
-//! Hàm phân loại so **nông** (chỉ thuộc tính của chính node, không đệ quy vào con) và dùng `match` /
-//! destructuring **đầy đủ**, không có nhánh `_` hay `..`. Trong crate `#[non_exhaustive]` không có tác dụng,
-//! nên thêm biến thể `ElementKind` hay thêm trường vào `StyleProps`, `LayoutProps`, `InteractionProps`,
-//! `WidgetState` mà chưa
-//! phân loại thì **không biên dịch được**. Đó là cách ép hợp đồng mà không phải dựa vào review.
+//! The classification functions compare **shallowly** (only the node's own properties, no recursion into children)
+//! and use **exhaustive** `match` / destructuring, with no `_` arm or `..`. Within the crate `#[non_exhaustive]` has no
+//! effect, so adding an `ElementKind` variant or a field to `StyleProps`, `LayoutProps`, `InteractionProps`,
+//! `WidgetState` without
+//! classifying it **does not compile**. That is how the contract is enforced without relying on review.
 //!
-//! | Thay đổi (cùng `WidgetId`) | Bit trên node |
+//! | Change (same `WidgetId`) | Bits on the node |
 //! |---|---|
-//! | `tag` khác | `STRUCTURE` (node và cả cây con bị reset, quy tắc 5 ở [`runtime`](crate::runtime)) |
-//! | `key` khác | không phân loại: là id khác (một node bị xoá, một node được thêm) |
-//! | con thêm, bớt, hoặc đổi thứ tự | `STRUCTURE` trên **cha** |
-//! | trường bất kỳ của [`LayoutProps`], hoặc `padding` có/không đặt tường minh | `LAYOUT` |
+//! | different `tag` | `STRUCTURE` (the node and its whole subtree are reset, rule 5 at [`runtime`](crate::runtime)) |
+//! | different `key` | not classified: it is a different id (one node removed, one node added) |
+//! | children added, removed, or reordered | `STRUCTURE` on the **parent** |
+//! | any field of [`LayoutProps`], or `padding` explicitly set or not | `LAYOUT` |
 //! | `Label.text`, `Button.label` | `LAYOUT \| PAINT` |
 //! | `Button.on_press`: `Some` ↔ `None` | `PAINT` |
-//! | `Button.on_press`: giá trị `Msg` khác | không bit nào (chỉ mục input dựng lại mỗi lần cây được thay) |
+//! | `Button.on_press`: different `Msg` value | no bit (only the input index is rebuilt each time the tree is replaced) |
 //! | `Modal.placement` | `LAYOUT` |
 //! | `Modal.scrim` | `PAINT` |
-//! | `Modal.on_dismiss` (`Some` ↔ `None` hoặc giá trị `Msg` khác), `Modal.initial_focus` | không bit nào (xem ghi chú dưới) |
+//! | `Modal.on_dismiss` (`Some` ↔ `None` or a different `Msg` value), `Modal.initial_focus` | no bit (see the note below) |
 //! | `Popup.anchor`, `Popup.match_width` | `LAYOUT` |
-//! | `Popup.on_dismiss`, `Popup.initial_focus` | không bit nào (như `Modal`) |
-//! | `Canvas.paint_key`; `Canvas.focusable` (hiệu lực: đã tính mặc định theo `on_event`) | `PAINT` |
-//! | `Canvas.painter`, `Canvas.on_event` (closure khác), `Canvas.cursor`, `Canvas.key_capture`, `Canvas.ime_cursor_area` | không bit nào (painter chạy lại theo K1–K8, không theo closure; bốn trường còn lại chỉ dùng ở dispatch) |
+//! | `Popup.on_dismiss`, `Popup.initial_focus` | no bit (like `Modal`) |
+//! | `Canvas.paint_key`; `Canvas.focusable` (effective value: default from `on_event` already applied) | `PAINT` |
+//! | `Canvas.painter`, `Canvas.on_event` (different closure), `Canvas.cursor`, `Canvas.key_capture`, `Canvas.ime_cursor_area` | no bit (the painter reruns by K1–K8, not by closure; the other four fields are only used in dispatch) |
 //! | `StyleProps.text`, `font_weight`, `font_style`, `wrap` | `LAYOUT \| PAINT` |
 //! | `StyleProps.color`, `border`, `radius`, `tone`, `disabled`, `surface` | `PAINT` |
-//! | `InteractionProps.focusable`, `key_capture`, `cursor` | không bit nào (xem ghi chú dưới) |
+//! | `InteractionProps.focusable`, `key_capture`, `cursor` | no bit (see the note below) |
 //! | `WidgetState.hovered`, `pressed` | `PAINT` |
-//! | `WidgetState.focused` | `PAINT` (node; segment vòng focus theo quy tắc 4) |
-//! | `WidgetState.hover_part` | `PAINT` (lớp hover và nút đóng của tab dưới con trỏ; layout không đọc) |
-//! | `TabBar`: số tab, khoá hoặc thứ tự tab đổi; `min_width`, `max_width` | `LAYOUT \| PAINT` (hình học các tab trong node đổi; không phải `STRUCTURE`: tab không có `WidgetId` riêng) |
-//! | `TabBar.selected`; `Tab.label`, `Tab.status` (cả huy hiệu), `Tab.on_close`: `Some` ↔ `None` | `PAINT` (bề rộng tab không phụ thuộc nhãn hay huy hiệu) |
-//! | `Tab.on_select`, `Tab.on_close`: giá trị `Msg` khác | không bit nào (như `Button.on_press`) |
-//! | `TextInput.value`, `TextInput.max_len` khi chữ **hiển thị** (`display_value`: loại ký tự điều khiển, cắt theo `max_len`) đổi; `TextInput.placeholder` | `PAINT` (bề rộng ô không theo chữ: layout không đọc chúng) |
-//! | `TextInput.value`, `max_len` mà chữ hiển thị không đổi (`max_len` 2 → `None` với `value = "ab"`) | không bit nào (cả hai đường vẽ chỉ đọc chữ hiển thị) |
-//! | `TextInput.masked` | như `value`: `PAINT` khi chữ hiển thị đổi (hai mật khẩu cùng số grapheme: không bit nào) |
-//! | `TextInput.on_change` (closure khác), `on_submit`, `on_cancel` (`Some` ↔ `None` hay giá trị khác) | không bit nào (chỉ dispatch đọc) |
-//! | `WidgetState.edit`, `WidgetState.text_scroll_x` | `PAINT` (chữ, con trỏ, vùng chọn, preedit, cuộn ngang trong ô; layout không đọc) |
-//! | `TextArea.value` khi chữ **hiển thị** (`display_value`: quy tắc nhiều dòng) đổi; `placeholder`, `wrap` | `PAINT` |
-//! | `TextArea.value`, `min_rows`, `max_rows` khi số dòng của ô (`rows_for` chữ hiển thị: số đoạn kẹp vào `[min, max]`) đổi | `LAYOUT` (thêm `PAINT` nếu chữ hiển thị cũng đổi) |
-//! | `TextArea.on_change` (closure khác), `on_submit`, `max_bytes` (chỉ chặn thao tác của người dùng, không cắt `value`) | không bit nào (chỉ dispatch đọc) |
-//! | `WidgetState.text_scroll_y`, `WidgetState.area_caret` | `PAINT` (cuộn dọc, cột mong muốn, phía chỗ ngắt mềm, lần đưa con trỏ vào tầm nhìn của `TextArea`; layout không đọc) |
-//! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; đổi giữa tiêu đề và mục | `PAINT` (hàng cao cố định `controls.list_row_height` và layout không đọc chữ, nên không bao giờ `LAYOUT`) |
-//! | `Element::tooltip` | không bit nào ở `classify`: chỉ vẽ khi đang hiện, và `UiApp::seal_invalidation` đánh dấu `PAINT` trên phần tử khi khung chú thích đã vẽ đổi |
-//! | nút của `Select`: cờ "↓ kích hoạt" của `Element` | không bit nào (chỉ dispatch đọc) |
-//! | `Element::on_context_menu` (và của `ListItem`, `TableRow`) | không bit nào (chỉ dispatch đọc) |
-//! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (giá trị `Msg` khác, kể cả `Some` ↔ `None`) | không bit nào (chỉ dùng khi định tuyến input; không đổi hình hay vùng bấm) |
-//! | `ListEntry`: `Cells.cells`, `Cells.selected` (U-TABLE); đổi giữa `Cells` và loại hàng khác | `PAINT` |
-//! | `ListEntry`: cột của các widget trong ô (`Cells.slots`) | `PAINT` (hàng cao cố định; con của hàng khoá theo cột nên con mới tự mang bit của nút mới) |
-//! | `ListEntry`: `Cells.widgets` (rỗng khi hàng đã vào cây: widget là con của hàng), `Cells.on_select`, `Cells.on_activate` | không bit nào |
-//! | `ListEntry`: `Menu.label`; đổi giữa `Menu`, `Separator` và loại hàng khác (U-POPUP) | `LAYOUT \| PAINT` (mục của menu có bề rộng tự nhiên, đường ngăn có chiều cao riêng) |
+//! | `WidgetState.focused` | `PAINT` (node; focus ring segment per rule 4) |
+//! | `WidgetState.hover_part` | `PAINT` (hover layer and close button of the tab under the pointer; layout does not read it) |
+//! | `TabBar`: tab count, keys or tab order changed; `min_width`, `max_width` | `LAYOUT \| PAINT` (geometry of the tabs inside the node changes; not `STRUCTURE`: tabs have no `WidgetId` of their own) |
+//! | `TabBar.selected`; `Tab.label`, `Tab.status` (including the badge), `Tab.on_close`: `Some` ↔ `None` | `PAINT` (tab width does not depend on label or badge) |
+//! | `Tab.on_select`, `Tab.on_close`: different `Msg` value | no bit (like `Button.on_press`) |
+//! | `TextInput.value`, `TextInput.max_len` when the **displayed** text (`display_value`: control characters removed, truncated by `max_len`) changes; `TextInput.placeholder` | `PAINT` (input width does not follow the text: layout does not read them) |
+//! | `TextInput.value`, `max_len` while the displayed text is unchanged (`max_len` 2 → `None` with `value = "ab"`) | no bit (both paint paths only read the displayed text) |
+//! | `TextInput.masked` | like `value`: `PAINT` when the displayed text changes (two passwords with the same grapheme count: no bit) |
+//! | `TextInput.on_change` (different closure), `on_submit`, `on_cancel` (`Some` ↔ `None` or a different value) | no bit (only dispatch reads them) |
+//! | `WidgetState.edit`, `WidgetState.text_scroll_x` | `PAINT` (text, caret, selection, preedit, horizontal scroll inside the input; layout does not read them) |
+//! | `TextArea.value` when the **displayed** text (`display_value`: multiline rules) changes; `placeholder`, `wrap` | `PAINT` |
+//! | `TextArea.value`, `min_rows`, `max_rows` when the input's row count (`rows_for` of the displayed text: paragraph count clamped to `[min, max]`) changes | `LAYOUT` (plus `PAINT` if the displayed text also changes) |
+//! | `TextArea.on_change` (different closure), `on_submit`, `max_bytes` (only blocks user actions, does not truncate `value`) | no bit (only dispatch reads them) |
+//! | `WidgetState.text_scroll_y`, `WidgetState.area_caret` | `PAINT` (vertical scroll, desired column, soft-break side, the `TextArea`'s scrolling of the caret into view; layout does not read them) |
+//! | `ListEntry`: `Header.title`, `Header.collapsed`; `Item.primary`, `secondary`, `leading`, `trailing`, `selected`, `grouped`; switching between header and item | `PAINT` (rows have the fixed height `controls.list_row_height` and layout does not read the text, so never `LAYOUT`) |
+//! | `Element::tooltip` | no bit in `classify`: it is painted only while shown, and `UiApp::seal_invalidation` marks `PAINT` on the element when the painted tooltip box changes |
+//! | a `Select`'s button: the `Element`'s "↓ activates" flag | no bit (only dispatch reads it) |
+//! | `Element::on_context_menu` (and that of `ListItem`, `TableRow`) | no bit (only dispatch reads it) |
+//! | `ListEntry`: `Item.on_select`, `Item.on_activate`, `Header.on_toggle` (different `Msg` value, including `Some` ↔ `None`) | no bit (only used when routing input; does not change appearance or hit area) |
+//! | `ListEntry`: `Cells.cells`, `Cells.selected` (U-TABLE); switching between `Cells` and another row kind | `PAINT` |
+//! | `ListEntry`: columns of the widgets in cells (`Cells.slots`) | `PAINT` (rows have fixed height; a row's children are keyed by column, so a new child carries the new node's bits itself) |
+//! | `ListEntry`: `Cells.widgets` (empty once the row is in the tree: widgets are the row's children), `Cells.on_select`, `Cells.on_activate` | no bit |
+//! | `ListEntry`: `Menu.label`; switching between `Menu`, `Separator` and another row kind (U-POPUP) | `LAYOUT \| PAINT` (menu items have a natural width, separators their own height) |
 //! | `ListEntry`: `Menu.selected` | `PAINT` |
-//! | `ListEntry`: `Menu.on_select`, `Menu.enabled` (đi qua `StyleProps.disabled` của hàng) | không bit nào |
-//! | `list`: số hàng, khoá hoặc thứ tự hàng đổi (thu/mở nhóm, thêm/xoá mục) | `STRUCTURE` trên node `list` (hàng là node có `WidgetId` theo khoá, H6) |
-//! | `VirtualList.total`, `VirtualList.row_height` | `LAYOUT \| PAINT` (cỡ của danh sách và chỗ của mọi hàng) |
-//! | `VirtualList.key_of`, `row`, `index_of` (closure khác), `overscan`, `first_selected` | không bit nào (nội dung hàng đi qua các hàng được dựng, là con của danh sách và tự phân loại; chỉ số đang chọn đi qua `WidgetState.active_item`) |
-//! | `virtual_list`: dải hàng có node đổi (cuộn, dữ liệu đổi) | `STRUCTURE` trên node `virtual_list`, `STRUCTURE \| LAYOUT \| PAINT` trên hàng mới (như mọi con thêm, bớt) |
-//! | `WidgetState.active_item` | `PAINT` (vòng focus của hàng hoạt động; không đổi hình học, nên không `LAYOUT`) |
-//! | `SplitPane`: trục, cỡ hay `min` của ô | `LAYOUT` (chính node không vẽ khác; các ô và vạch dời chỗ nhận `PAINT` theo quy tắc 3) |
-//! | `SplitPane`: `on_resize` (closure khác), `live` | không bit nào (chỉ dispatch đọc) |
-//! | `split_pane`: thêm hay bớt ô | `STRUCTURE` trên node `split_pane` (danh sách con đổi), kèm `LAYOUT` |
-//! | `Dock`: cây (chia, tỉ lệ) hay cỡ nhỏ nhất của nhóm | `LAYOUT` (như `SplitPane`) |
-//! | `Dock`: `on_action` (closure khác) | không bit nào (chỉ dispatch đọc) |
-//! | `dock`: thêm, bớt nhóm hay chia, đổi bảng đang chọn | `STRUCTURE` trên node `dock` (danh sách con đổi) |
-//! | `Splitter`: trục | `PAINT` (hướng của đường giữa vạch) |
-//! | `Table` | không bit nào (không có dữ liệu); thêm, bớt cột là `STRUCTURE` trên `split_pane` của tiêu đề |
+//! | `ListEntry`: `Menu.on_select`, `Menu.enabled` (goes through the row's `StyleProps.disabled`) | no bit |
+//! | `list`: row count, keys or row order changed (group collapsed/expanded, item added/removed) | `STRUCTURE` on the `list` node (rows are nodes with a keyed `WidgetId`, H6) |
+//! | `VirtualList.total`, `VirtualList.row_height` | `LAYOUT \| PAINT` (the list's size and the position of every row) |
+//! | `VirtualList.key_of`, `row`, `index_of` (different closure), `overscan`, `first_selected` | no bit (row content goes through the built rows, which are children of the list and classify themselves; the selected index goes through `WidgetState.active_item`) |
+//! | `virtual_list`: the range of rows that have nodes changes (scroll, data change) | `STRUCTURE` on the `virtual_list` node, `STRUCTURE \| LAYOUT \| PAINT` on new rows (like any child added or removed) |
+//! | `WidgetState.active_item` | `PAINT` (the active row's focus ring; geometry unchanged, so no `LAYOUT`) |
+//! | `SplitPane`: axis, pane size or `min` | `LAYOUT` (the node itself paints nothing different; panes and dividers that move receive `PAINT` by rule 3) |
+//! | `SplitPane`: `on_resize` (different closure), `live` | no bit (only dispatch reads them) |
+//! | `split_pane`: pane added or removed | `STRUCTURE` on the `split_pane` node (child list changes), along with `LAYOUT` |
+//! | `Dock`: tree (splits, ratios) or a group's minimum size | `LAYOUT` (like `SplitPane`) |
+//! | `Dock`: `on_action` (different closure) | no bit (only dispatch reads it) |
+//! | `dock`: group or split added or removed, selected panel changed | `STRUCTURE` on the `dock` node (child list changes) |
+//! | `Splitter`: axis | `PAINT` (direction of the line in the middle of the divider) |
+//! | `Table` | no bit (it holds no data); adding or removing a column is `STRUCTURE` on the header's `split_pane` |
 //! | `Checkbox.label` | `LAYOUT \| PAINT` |
 //! | `Checkbox.state` | `PAINT` |
-//! | `Checkbox.on_toggle`: giá trị `Msg` khác | không bit nào (chỉ dispatch đọc) |
+//! | `Checkbox.on_toggle`: different `Msg` value | no bit (only dispatch reads it) |
 //! | `Switch.label` | `LAYOUT \| PAINT` |
 //! | `Switch.on` | `PAINT` |
-//! | `Switch.on_toggle`: giá trị `Msg` khác | không bit nào (chỉ dispatch đọc) |
-//! | `ProgressBar.value` (đã kẹp, không bao giờ `NaN`) | `PAINT` |
-//! | `RadioGroup.selected` | `PAINT` (vòng focus); mục cũ và mục mới cũng `PAINT` |
-//! | `RadioGroup`: thêm, bớt mục | `STRUCTURE` (danh sách con đổi) |
-//! | `RadioGroup.on_select`: closure khác | không bit nào (chỉ dispatch đọc) |
+//! | `Switch.on_toggle`: different `Msg` value | no bit (only dispatch reads it) |
+//! | `ProgressBar.value` (already clamped, never `NaN`) | `PAINT` |
+//! | `RadioGroup.selected` | `PAINT` (focus ring); the old and new items also `PAINT` |
+//! | `RadioGroup`: item added or removed | `STRUCTURE` (child list changes) |
+//! | `RadioGroup.on_select`: different closure | no bit (only dispatch reads it) |
 //! | `Radio.label` | `LAYOUT \| PAINT` |
 //! | `Radio.selected` | `PAINT` |
-//! | `Slider`: giá trị (đã kẹp, không bao giờ `NaN`), `min`, `max` | `PAINT` |
-//! | `Slider.step`, `Slider.on_change`: closure khác | không bit nào (chỉ dispatch đọc) |
-//! | `Image.source`: cỡ pixel, `region`, `density` | `LAYOUT \| PAINT` |
-//! | `Image`: tay cầm texture, `fit`, `sampling`, `opacity` | `PAINT` |
-//! | Nội dung texture đổi mà tay cầm giữ nguyên | không bit nào (app tự xin khung sau `update_texture`) |
-//! | `WidgetState.drop_preview` | `PAINT` (hình xem trước của lần kéo tab, vẽ trên node `dock` sau mọi hậu duệ của nó) |
-//! | `WidgetState.split_sizes` | `LAYOUT` (cỡ tạm của các ô khi đang kéo). Trên vạch của `dock` (tỉ lệ tạm): thêm `LAYOUT` trên node `dock` (quy tắc 1) |
-//! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (dời vị trí con **và** là đầu vào vẽ của chính node: dải tab của `TabBar` cuộn ngang theo nó, không đổi `rect` của node nên quy tắc 3 không bắt được) |
-//! | theme | `LAYOUT \| PAINT` toàn cây |
-//! | viewport | `LAYOUT` toàn cây |
-//! | `scale_factor` | `LAYOUT \| PAINT` toàn cây (xem ghi chú dưới) |
-//! | thế hệ chữ (font, generic) | `LAYOUT \| PAINT` toàn cây |
+//! | `Slider`: value (already clamped, never `NaN`), `min`, `max` | `PAINT` |
+//! | `Slider.step`, `Slider.on_change`: different closure | no bit (only dispatch reads them) |
+//! | `Image.source`: pixel size, `region`, `density` | `LAYOUT \| PAINT` |
+//! | `Image`: texture handle, `fit`, `sampling`, `opacity` | `PAINT` |
+//! | Texture content changes while the handle stays the same | no bit (the app requests a frame itself after `update_texture`) |
+//! | `WidgetState.drop_preview` | `PAINT` (preview of a tab drag, painted on the `dock` node after all its descendants) |
+//! | `WidgetState.split_sizes` | `LAYOUT` (temporary pane sizes while dragging). On a `dock` divider (temporary ratio): also `LAYOUT` on the `dock` node (rule 1) |
+//! | `WidgetState.scroll_offset` | `LAYOUT \| PAINT` (moves children **and** is paint input of the node itself: the tab strip of `TabBar` scrolls horizontally by it, without changing the node's `rect`, so rule 3 does not catch it) |
+//! | theme | `LAYOUT \| PAINT` on the whole tree |
+//! | viewport | `LAYOUT` on the whole tree |
+//! | `scale_factor` | `LAYOUT \| PAINT` on the whole tree (see the note below) |
+//! | text generation (font, generic) | `LAYOUT \| PAINT` on the whole tree |
 //!
-//! Ghi chú:
-//! - `StyleProps.surface` chỉ cho bit `PAINT` trên **chính node**. Màu chữ của con cháu phụ thuộc nền của tổ
-//!   tiên (phụ thuộc vẽ khai báo, quy tắc 4 dưới đây) nên việc đánh dấu con cháu là việc của lan truyền (U-R3),
-//!   không phải của hàm phân loại nông.
-//! - `STRUCTURE` do thêm/bớt/đổi thứ tự con là bit **trên cha**; việc nó kéo theo `LAYOUT` trên cha và việc con
-//!   mới mang `LAYOUT | PAINT` thuộc quy tắc 5 dưới đây.
-//! - `scale_factor` là `LAYOUT | PAINT`: đổi scale đổi cả hình học pixel lẫn lệnh vẽ (phép snap theo
-//!   pixel nằm ở pha vẽ, và bảng kích hoạt canvas K4 yêu cầu painter chạy lại), mà bit không tự suy ra bit. Nguyên
-//!   tắc: bit sinh ra ⊇ bit tối thiểu; dư bit chỉ tốn hiệu năng, thiếu bit là lỗi đúng-sai. Bảng gốc của ADR 0017
-//!   (QĐ-2) ghi `LAYOUT`; dòng đó sẽ được đổi thành `LAYOUT | PAINT` ở PR engine riêng.
-//! - `InteractionProps` (U6) không cho bit nào: `layout` và `paint` không đọc trường nào của nó. `key_capture`
-//!   chỉ dùng khi định tuyến phím; hình `cursor` đi thẳng tới `UiHost::set_cursor` khi đồng bộ con trỏ, không
-//!   qua danh sách vẽ. Hệ quả nhìn thấy được của chúng đều đi qua state: `focusable` đổi làm focus bị bỏ hay
-//!   chuyển lúc chốt khung (`WidgetState.focused`), `cursor` có/không làm node thành/thôi là đích hover
-//!   (`WidgetState.hovered`); hai trường đó cho `PAINT` qua `classify_state`. Trùng hàng `InteractionProps.*` →
-//!   `NONE` của ADR 0017 QĐ-2. Nếu sau này vẽ đọc một trường của nó (ví dụ vẽ khác khi focus được), nhánh này
-//!   phải đổi.
-//! - `WidgetState.focused` (U6) cho `PAINT`, không `LAYOUT`: layout không đọc focus; vẽ đọc nó để phát vòng
-//!   focus (vẽ sau cùng, ngoài thứ tự cây). Vòng focus là segment riêng của node (H4), nên `PAINT` trên node cũ và
-//!   node mới cùng quy tắc 4 là đủ. Focus của **cửa sổ** (`window_focused`) cũng đổi vòng focus nhưng không thuộc
-//!   `WidgetState`; nó là phụ thuộc vẽ của node đang focus và của mọi canvas (U-R2: `UiRuntime::seal_frame_bits` đánh
-//!   dấu cả hai khi nó đổi, xem ghi chú Canvas dưới; U-R3 giữ phụ thuộc này khi chuyển sang setter).
-//! - `Modal` (U-OVERLAY): `placement` đổi chỗ đặt nội dung nên `LAYOUT`; `scrim` đổi lệnh vẽ nền mờ nên `PAINT`. `on_dismiss`
-//!   chỉ dùng khi nhấp scrim hoặc Esc (chỉ mục input dựng lại mỗi khung) và `initial_focus` chỉ đọc lúc modal mở, nên cả hai
-//!   không bit nào. Hệ quả nhìn thấy được của việc mở/đóng modal (focus chuyển vào, trả về; hover bị chặn) đi qua
-//!   `WidgetState.focused` và `WidgetState.hovered`, đã là `PAINT`. Ngăn xếp khôi phục focus nằm ở `UiRuntime`, không phải
-//!   `WidgetState`, nên không có hàng riêng. Phụ thuộc vẽ khai báo mới (quy tắc 4): scrim phủ cả vùng của `modal`, nên
-//!   khi vùng đó đổi thì chính node `modal` nhận `PAINT` theo quy tắc 3; khung của nội dung được vẽ bởi node `modal` từ
-//!   `rect` của con đầu, nên `rect` của con đầu đổi cũng làm node `modal` phải vẽ lại (U-R3 phải ghi phụ thuộc này).
-//! - `Popup` (U-POPUP): như `Modal`, kể cả phụ thuộc vẽ khung theo `rect` của con đầu. Phụ thuộc **layout** mới: chỗ đặt nội dung
-//!   đọc `rect` đã cuộn của neo, một node ở nhánh khác. Layout chạy lại cả cây nên chưa cần đánh dấu; layout một phần phải ghi
-//!   phụ thuộc này.
-//! - Canvas (U-CANVAS) đã có hàng ở bảng trên. `focused`, `hovered` và `pressed` của canvas là hàng K7 của bảng kích
-//!   hoạt; `window_focused` là đầu vào của painter nên cũng phải làm painter chạy lại. Ở U-R2 cả bốn cho `PAINT` trên
-//!   canvas khi chốt bit (`UiRuntime::seal_frame_bits`: ba trường đầu qua `classify_state`, `window_focused` đánh dấu
-//!   **mọi** canvas); khi U-R3 cài setter state, cả bốn vẫn phải đánh dấu `PAINT` cho canvas. Modal mở/đóng đổi
-//!   `focused`/`hovered` của canvas nền (bỏ focus khi mở, trả focus khi đóng) qua chính các setter đó, nên không cần
-//!   hàng riêng cho cặp canvas × modal.
-//! - Cuộn có giới hạn và thanh cuộn (U7) không thêm trường nào vào `Element`, `StyleProps`, `LayoutProps`,
-//!   `InteractionProps` hay `WidgetState` (chỉ dùng `scroll_offset`, `pressed` và `StyleProps::disabled`), nên không
-//!   thêm hàng vào bảng. Giới hạn `[0, max_offset]` là kết quả của layout (`LayoutNode::scroll`), không phải thuộc
-//!   tính: `layout` kẹp độ lệch, `UiApp` ghi giá trị đã kẹp về runtime, và ép bằng `setter` duy nhất
-//!   `UiRuntime::set_scroll_offset` (H5). Thanh cuộn là lớp vẽ ngoài thứ tự cây (H4), vẽ **sau** mọi hậu duệ của
-//!   `ScrollView`; đầu vào vẽ của nó là `LayoutNode::scroll` (độ lệch, thanh), `rect`, `clip` và `content_size` của
-//!   `ScrollView` cùng `WidgetState::pressed`/`StyleProps::disabled`. Quy tắc 3 (layout ⇒ paint) vì vậy xét cả
-//!   `content_size` và `scroll` của `LayoutNode` (đã ghi ở quy tắc 3 dưới đây): nội dung dài ra hay ngắn đi đổi con
-//!   trượt mà không đổi `rect` của `ScrollView`. Độ lệch đổi làm mọi hậu duệ dời chỗ (`LAYOUT | PAINT` trên node cuộn,
-//!   `PAINT` trên hậu duệ theo quy tắc 3). Canvas trong `ScrollView` dời chỗ theo độ lệch nhận `PAINT` theo quy
-//!   tắc 3, và painter của nó chạy lại vì `rect` tuyệt đối đổi (hàng K3 của bảng kích hoạt canvas).
+//! Notes:
+//! - `StyleProps.surface` only gives the `PAINT` bit on **the node itself**. Descendants' text color depends on the
+//!   ancestor's background (a declared paint dependency, rule 4 below), so marking descendants is the job of
+//!   propagation (U-R3), not of the shallow classification function.
+//! - `STRUCTURE` from adding/removing/reordering children is a bit **on the parent**; that it entails `LAYOUT` on the
+//!   parent and that new children carry `LAYOUT | PAINT` belongs to rule 5 below.
+//! - `scale_factor` is `LAYOUT | PAINT`: changing the scale changes both pixel geometry and paint commands (pixel
+//!   snapping happens in the paint phase, and the canvas activation table K4 requires the painter to rerun), and bits
+//!   do not imply bits by themselves. Principle: produced bits ⊇ minimal bits; extra bits only cost performance,
+//!   missing bits are a correctness bug. The original table of ADR 0017 (QĐ-2) says `LAYOUT`; that line will be
+//!   changed to `LAYOUT | PAINT` in a separate engine PR.
+//! - `InteractionProps` (U6) gives no bit: `layout` and `paint` read none of its fields. `key_capture` is only used
+//!   when routing keys; the `cursor` shape goes straight to `UiHost::set_cursor` when the cursor is synced, not
+//!   through the display list. All their visible effects go through state: a change of `focusable` causes focus to be
+//!   dropped or moved when the frame is committed (`WidgetState.focused`), whether `cursor` is present makes the node
+//!   become/stop being a hover target (`WidgetState.hovered`); those two fields give `PAINT` through `classify_state`.
+//!   This matches the row `InteractionProps.*` → `NONE` of ADR 0017 QĐ-2. If painting later reads one of its
+//!   fields (for example painting differently when focusable), this branch must change.
+//! - `WidgetState.focused` (U6) gives `PAINT`, not `LAYOUT`: layout does not read focus; painting reads it to emit the
+//!   focus ring (painted last, outside tree order). The focus ring is the node's own segment (H4), so `PAINT` on the
+//!   old node and the new node together with rule 4 is enough. **Window** focus (`window_focused`) also changes the
+//!   focus ring but is not part of `WidgetState`; it is a paint dependency of the focused node and of every canvas
+//!   (U-R2: `UiRuntime::seal_frame_bits` marks both when it changes, see the Canvas note below; U-R3 keeps this
+//!   dependency when it moves to setters).
+//! - `Modal` (U-OVERLAY): `placement` changes where the content is placed, so `LAYOUT`; `scrim` changes the dimmed
+//!   background's paint command, so `PAINT`. `on_dismiss` is only used on a scrim click or Esc (the input index is
+//!   rebuilt every frame) and `initial_focus` is only read when the modal opens, so both give no bit. The visible
+//!   effects of opening/closing a modal (focus moved in, returned; hover blocked) go through `WidgetState.focused` and
+//!   `WidgetState.hovered`, already `PAINT`. The focus restore stack lives in `UiRuntime`, not `WidgetState`, so it has
+//!   no row of its own. New declared paint dependency (rule 4): the scrim covers the whole area of the `modal`, so when
+//!   that area changes the `modal` node itself receives `PAINT` by rule 3; the content frame is painted by the `modal`
+//!   node from the first child's `rect`, so a change of the first child's `rect` also requires the `modal` node to
+//!   repaint (U-R3 must record this dependency).
+//! - `Popup` (U-POPUP): like `Modal`, including the dependency of frame painting on the first child's `rect`. New
+//!   **layout** dependency: content placement reads the scrolled `rect` of the anchor, a node in another branch. Layout
+//!   reruns the whole tree so no marking is needed yet; partial layout must record this dependency.
+//! - Canvas (U-CANVAS) already has rows in the table above. A canvas's `focused`, `hovered` and `pressed` are row K7 of
+//!   the activation table; `window_focused` is a painter input so it must also rerun the painter. In U-R2 all four give
+//!   `PAINT` on the canvas when bits are committed (`UiRuntime::seal_frame_bits`: the first three through
+//!   `classify_state`, `window_focused` marks **every** canvas); when U-R3 installs state setters, all four must still
+//!   mark `PAINT` for the canvas. Opening/closing a modal changes `focused`/`hovered` of a background canvas (focus
+//!   dropped on open, returned on close) through those same setters, so no separate row is needed for the canvas ×
+//!   modal pair.
+//! - Bounded scrolling and scrollbars (U7) add no field to `Element`, `StyleProps`, `LayoutProps`,
+//!   `InteractionProps` or `WidgetState` (they only use `scroll_offset`, `pressed` and `StyleProps::disabled`), so they
+//!   add no row to the table. The limit `[0, max_offset]` is a result of layout (`LayoutNode::scroll`), not a
+//!   property: `layout` clamps the offset, `UiApp` writes the clamped value back to the runtime, and it is enforced
+//!   with the single `setter` `UiRuntime::set_scroll_offset` (H5). The scrollbar is a paint layer outside tree order
+//!   (H4), painted **after** all descendants of the `ScrollView`; its paint inputs are `LayoutNode::scroll` (offset,
+//!   bar), the `rect`, `clip` and `content_size` of the `ScrollView` and `WidgetState::pressed`/`StyleProps::disabled`.
+//!   Rule 3 (layout ⇒ paint) therefore also considers `content_size` and `scroll` of `LayoutNode` (stated in rule 3
+//!   below): content growing or shrinking changes the thumb without changing the `rect` of the `ScrollView`. A changed
+//!   offset moves all descendants (`LAYOUT | PAINT` on the scroll node, `PAINT` on descendants by rule 3). A canvas in
+//!   a `ScrollView` that moves with the offset receives `PAINT` by rule 3, and its painter reruns because the absolute
+//!   `rect` changes (row K3 of the canvas activation table).
 //!
-//! Số thực so bằng `PartialEq` của `f32`: `NaN` không bằng chính nó nên luôn cho bit (dư bit, không bao giờ
-//! thiếu bit).
+//! Floating-point numbers are compared with `f32`'s `PartialEq`: `NaN` does not equal itself, so it always yields a
+//! bit (extra bit, never a missing one).
 //!
-//! # Quy tắc lan truyền (QĐ-3; hợp đồng cho U-R3, U-L1..L3)
+//! # Propagation rules (QĐ-3; contract for U-R3, U-L1..L3)
 //!
-//! 1. **Lên (cắt sớm):** node có `LAYOUT` được đo lại. Nếu kích thước tự nhiên và kích thước cuối dưới **cùng**
-//!    ràng buộc không đổi, cha **không** bị đánh dấu; ngược lại cha nhận `LAYOUT`. Cha `Fixed` hấp thụ.
-//!    **Phụ thuộc layout khai báo** (không bị cắt sớm): `split_sizes` của vạch trong `dock` ⇒ `LAYOUT` trên node `dock`
-//!    (cỡ tự nhiên của vạch không đổi nhưng chỗ các ô đổi, và `dock` tính chỗ đó); `UiRuntime::seal_frame_bits` đặt bit.
-//! 2. **Xuống (theo ràng buộc):** cha layout lại thì giao ràng buộc mới cho con; con có cùng ràng buộc và thuộc
-//!    tính thì giữ kết quả. Nếu chỉ vị trí dời, cả cây con được dời toạ độ (không đo lại) và nhận `PAINT`.
-//! 3. **Layout ⇒ Paint:** sau layout, node có `rect`, `content`, `wrap_width`, `clip`, `content_size`, `scroll` hoặc `columns`
-//!    khác khung trước nhận `PAINT`. `wrap_width` là bề rộng xuống dòng **chưa snap** của nhãn `wrap`: nó đổi được (kéo vạch
-//!    chưa tới một pixel) khi mọi hộp đã snap giữ nguyên. `columns` là mép các cột của một hàng trong bảng (U-TABLE): kéo vạch tiêu đề đổi nó mà `rect` của
-//!    hàng giữ nguyên. `content_size` và `scroll` bắt thay đổi của thanh cuộn khi `rect` giữ nguyên: nội dung dài ra hay ngắn đi, độ
-//!    lệch đã áp hay con trượt (`ScrollInfo::thumb`) đổi thì `ScrollView` phải vẽ lại dù hộp của nó không đổi.
-//! 4. **Phụ thuộc vẽ khai báo** (danh sách đóng; thêm phụ thuộc phải sửa ADR hoặc module này): `surface` của tổ
-//!    tiên → màu chữ của con cháu tới node có `surface` riêng; focus → node cũ, node mới và segment vòng focus;
-//!    `clip` của tổ tiên → con cháu; thế hệ chữ, theme, scale → toàn cây; `rect` của con đầu của `modal` → chính node
-//!    `modal` (nó vẽ khung của nội dung, U-OVERLAY); `rect` của hàng mà `WidgetState::active_item` của một `list` trỏ tới →
-//!    chính node `list` (vòng focus của danh sách là segment riêng của node `list` vẽ **bên trong** hàng hoạt động, U-LIST; đổi
-//!    hàng hoạt động, hay hàng đó dời chỗ vì cuộn hoặc vì hàng phía trên thêm/bớt, thì segment đó phải vẽ lại). Với
-//!    `virtual_list`, hàng đó có thể không có node: hộp của nó tính từ chỉ số (`UiRuntime::virtual_state`) và `content` của
-//!    danh sách.
-//! 5. **`STRUCTURE`** trên cha ⇒ `LAYOUT` trên cha. Node bị xoá để lại vùng hỏng là rect cũ. Node bị reset (đổi
-//!    loại) coi như xoá rồi thêm, và node mới mang `LAYOUT | PAINT`.
-//! 6. **`COMPOSITE`** không lan sang layout hay paint.
-//! 7. **Bất biến:** sau lan truyền, kết quả incremental **bằng** kết quả tính toàn bộ (`LayoutTree ==`,
-//!    `DisplayList ==`). Thiếu một phụ thuộc là lỗi đúng-sai, không phải lỗi hiệu năng.
+//! 1. **Up (early cut-off):** a node with `LAYOUT` is measured again. If the natural size and the final size under the
+//!    **same** constraints are unchanged, the parent is **not** marked; otherwise the parent receives `LAYOUT`. A
+//!    `Fixed` parent absorbs it.
+//!    **Declared layout dependency** (not cut off early): the `split_sizes` of a divider in a `dock` ⇒ `LAYOUT` on the
+//!    `dock` node (the divider's natural size is unchanged but the panes' positions change, and `dock` computes those);
+//!    `UiRuntime::seal_frame_bits` sets the bit.
+//! 2. **Down (by constraints):** when the parent is laid out again it gives new constraints to its children; a child
+//!    with the same constraints and properties keeps its result. If only the position moves, the whole subtree has its
+//!    coordinates shifted (not remeasured) and receives `PAINT`.
+//! 3. **Layout ⇒ Paint:** after layout, a node whose `rect`, `content`, `wrap_width`, `clip`, `content_size`, `scroll`
+//!    or `columns` differ from the previous frame receives `PAINT`. `wrap_width` is the **unsnapped** wrapping width of
+//!    a `wrap` label: it can change (a divider dragged less than one pixel) while every snapped box stays the same.
+//!    `columns` are the column edges of a row in a table (U-TABLE): dragging a header divider changes them while the
+//!    row's `rect` stays the same. `content_size` and `scroll` catch scrollbar changes when `rect` stays the same:
+//!    content growing or shrinking, a change of the applied offset or of the thumb (`ScrollInfo::thumb`) means the
+//!    `ScrollView` must repaint even though its box is unchanged.
+//! 4. **Declared paint dependencies** (closed list; adding a dependency requires changing the ADR or this module): an
+//!    ancestor's `surface` → text color of descendants down to a node with its own `surface`; focus → old node, new
+//!    node and the focus ring segment; an ancestor's `clip` → descendants; text generation, theme, scale → whole tree;
+//!    the `rect` of the first child of a `modal` → the `modal` node itself (it paints the content frame, U-OVERLAY);
+//!    the `rect` of the row that a `list`'s `WidgetState::active_item` points to → the `list` node itself (the list's
+//!    focus ring is the `list` node's own segment painted **inside** the active row, U-LIST; when the active row
+//!    changes, or that row moves because of scrolling or because rows above were added/removed, that segment must be
+//!    repainted). With `virtual_list`, that row may have no node: its box is computed from the index
+//!    (`UiRuntime::virtual_state`) and the list's `content`.
+//! 5. **`STRUCTURE`** on a parent ⇒ `LAYOUT` on the parent. A removed node leaves a damaged region equal to its old
+//!    rect. A reset node (kind changed) counts as removed and then added, and the new node carries `LAYOUT | PAINT`.
+//! 6. **`COMPOSITE`** does not propagate to layout or paint.
+//! 7. **Invariant:** after propagation, the incremental result **equals** the result of computing everything
+//!    (`LayoutTree ==`, `DisplayList ==`). A missing dependency is a correctness bug, not a performance bug.
 //!
-//! # Điều khoản H1–H8 (QĐ-6; ràng buộc U6, U7, U-CANVAS, U-LIST, U-TABS, U-OVERLAY, U8b)
+//! # Clauses H1–H8 (QĐ-6; constraints on U6, U7, U-CANVAS, U-LIST, U-TABS, U-OVERLAY, U8b)
 //!
-//! - **H1.** Module này có `Invalidation` và hàm phân loại với `match`/destructuring đầy đủ. WP thêm biến thể
-//!   hay trường mới thì sửa hàm phân loại và thêm hàng test trong cùng PR.
-//! - **H2.** Canvas **không** được hứa "painter được gọi mỗi khung". Painter chạy lại **đúng và chỉ** theo bảng
-//!   kích hoạt K1–K8 của ADR 0017 QĐ-6.1; cách **duy nhất** để app ép chạy lại là đổi `paint_key`. Rustdoc của
-//!   `Canvas` (U-CANVAS) phải nói rõ từ bản đầu: app đọc thời gian trong painter sẽ sai.
-//! - **H3.** Paint **phân rã theo node**: lệnh vẽ của một node chỉ phụ thuộc thuộc tính của nó, `LayoutNode`
-//!   của nó, `WidgetState` của nó, đầu vào vẽ và các phụ thuộc khai ở quy tắc 4. Không đọc state của anh em.
-//! - **H4.** Lớp vẽ ngoài thứ tự cây (vòng focus, thanh cuộn, scrim, popup) phát thành **segment riêng có vai
-//!   trò**, để vùng hỏng của chúng không kéo cả cây.
-//! - **H5.** State widget chỉ được đổi qua setter `pub(crate)` trả `bool` "có đổi", và setter đánh dấu bit
-//!   (mẫu có sẵn ở U6: `set_focus`, `set_hover`). Trường mới của `WidgetState` phải có hàng trong bảng và nhánh
-//!   trong `classify_state`; `state_mut` công khai đổi state mà runtime không biết là lỗ hổng cần đóng (U-R3).
-//! - **H6.** Mục danh sách, tab, hàng terminal có `key`. Con không khoá định danh theo vị trí (quy tắc 3 ở
-//!   [`runtime`](crate::runtime)): chèn ở đầu làm trượt id và cache của các anh em sau. Kết quả vẫn đúng, chỉ
-//!   trượt cache.
-//! - **H7.** Phương thức mới của `UiHost` (trait công khai) **phải có cài đặt mặc định**; thêm phương thức bắt
-//!   buộc là phá API.
-//! - **H8.** `view` và painter là hàm thuần: không I/O, không đọc đồng hồ, không đọc trạng thái chia sẻ ngoài giá
-//!   trị đã bắt khi dựng `view`. Nhờ vậy incremental so được với đường toàn bộ.
+//! - **H1.** This module has `Invalidation` and classification functions with exhaustive `match`/destructuring. A WP
+//!   that adds a variant or a new field updates the classification functions and adds a test row in the same PR.
+//! - **H2.** Canvas must **not** promise "the painter is called every frame". The painter reruns **exactly and only**
+//!   by the activation table K1–K8 of ADR 0017 QĐ-6.1; the **only** way for an app to force a rerun is to change
+//!   `paint_key`. The rustdoc of `Canvas` (U-CANVAS) must state clearly from the first version: an app that reads the
+//!   time in a painter will be wrong.
+//! - **H3.** Paint **decomposes by node**: a node's paint commands depend only on its properties, its `LayoutNode`,
+//!   its `WidgetState`, the paint inputs and the dependencies declared in rule 4. It does not read sibling state.
+//! - **H4.** Paint layers outside tree order (focus ring, scrollbar, scrim, popup) are emitted as **separate segments
+//!   with a role**, so their damaged regions do not drag in the whole tree.
+//! - **H5.** Widget state may only be changed through a `pub(crate)` setter returning a `bool` "changed", and the
+//!   setter marks the bits (the pattern exists since U6: `set_focus`, `set_hover`). A new `WidgetState` field must have
+//!   a row in the table and a branch in `classify_state`; the public `state_mut` changing state without the runtime
+//!   knowing is a hole that needs closing (U-R3).
+//! - **H6.** List items, tabs and terminal rows have a `key`. Unkeyed children are identified by position (rule 3 at
+//!   [`runtime`](crate::runtime)): inserting at the front shifts the ids and caches of the later siblings. The result
+//!   is still correct, only the cache shifts.
+//! - **H7.** New methods of `UiHost` (a public trait) **must have a default implementation**; adding a required method
+//!   breaks the API.
+//! - **H8.** `view` and painters are pure functions: no I/O, no clock reads, no reading shared state beyond the values
+//!   captured when `view` is built. That is what allows incremental results to be compared with the full path.
 //!
-//! # Chi phí
+//! # Cost
 //!
-//! Phân loại một cặp node không cấp phát (chỉ so sánh, không có `Vec`/`String`/`Box`), **trừ `TextInput`** (dưới):
-//! O(số con) cho so khoá con cộng O(độ dài chữ) khi nhãn có chữ; mọi thuộc tính còn lại là O(1) mỗi trường.
-//! **Ngoại lệ `TextInput`:** chữ được so là chữ **hiển thị** của mỗi bên (`TextInput::display_value`, quy tắc duy nhất
-//! `text_edit::normalized`), O(độ dài `value`) mỗi bên (quét ký tự điều khiển, đếm grapheme khi có `max_len`). Nó mượn
-//! `value` khi không có gì để loại (cắt theo `max_len` cũng chỉ mượn một lát), và **cấp phát một `String`** cho bên nào
-//! có ký tự điều khiển (`"a\nb"`), vì phải so chữ đã loại chúng. Không chuẩn hoá sẵn lúc dựng `TextInput`: `value()`
-//! công khai trả đúng chuỗi app đưa vào, và chuẩn hoá ở `view` sẽ tốn mỗi lần dựng thay vì chỉ khi so.
-//! **Ngoại lệ `TabBar`:** một node chứa cả danh sách tab (tab không phải node), nên một cặp `TabBar` tốn O(T + Bₜ) với T là số tab của cặp
-//! (lấy `min` của hai bên, cộng một phép so độ dài) và Bₜ là tổng số byte được so của các tab ghép cặp: khoá, nhãn,
-//! chữ ngắn và `label` của huy hiệu (so `==` dừng ở byte khác đầu tiên, nên Bₜ là chặn trên); một thanh 100.000
-//! tab là 100.000 lần so tab dù thanh chỉ là một node. Cả cây là O(N + T + B) với N là số node, T là tổng số tab
-//! của mọi `TabBar` và B là tổng số byte chữ được so (`Label.text`, `Button.label`, `value` của `TextInput`, cùng Bₜ); chỉ khi độ dài chữ
-//! mỗi node và số tab mỗi thanh bị chặn thì mới là O(N) theo số node. Số đo thật ở
-//! `docs/research/ui-invalidation.md` (chưa có kịch bản `TabBar`).
+//! Classifying a pair of nodes does not allocate (only comparisons, no `Vec`/`String`/`Box`), **except `TextInput`**
+//! (below): O(number of children) to compare child keys plus O(text length) when the label has text; every other
+//! property is O(1) per field.
+//! **`TextInput` exception:** the text compared is each side's **displayed** text (`TextInput::display_value`, the
+//! single rule `text_edit::normalized`), O(length of `value`) per side (scan for control characters, count graphemes
+//! when there is a `max_len`). It borrows `value` when there is nothing to remove (truncating by `max_len` also just
+//! borrows a slice), and **allocates one `String`** for whichever side has control characters (`"a\nb"`), because the
+//! text with them removed has to be compared. It is not pre-normalized when `TextInput` is built: the public `value()`
+//! returns exactly the string the app passed in, and normalizing in `view` would cost on every rebuild instead of only
+//! when comparing.
+//! **`TabBar` exception:** one node holds the whole tab list (tabs are not nodes), so a `TabBar` pair costs O(T + Bₜ),
+//! where T is the pair's tab count (the `min` of both sides, plus one length comparison) and Bₜ is the total number of
+//! bytes compared for the paired tabs: key, label, the badge's short text and `label` (`==` stops at the first
+//! differing byte, so Bₜ is an upper bound); a bar with 100,000 tabs means 100,000 tab comparisons even though the bar
+//! is only one node. The whole tree is O(N + T + B), where N is the number of nodes, T the total number of tabs of all
+//! `TabBar`s and B the total number of text bytes compared (`Label.text`, `Button.label`, `TextInput`'s `value`, and
+//! Bₜ); only when the text length of each node and the tab count of each bar are bounded is it O(N) in the number of
+//! nodes. Real measurements are in `docs/research/ui-invalidation.md` (no `TabBar` scenario yet).
 //!
-//! Cặp **không đổi** của nhãn, nút và vùng chứa đi lối tắt (`unchanged_common`): cùng các phép so, cùng bậc chi phí, nhưng
-//! không dựng dữ kiện loại cho từng bên. Cặp có thay đổi trả thêm phần lối tắt đã so trước khi thấy khác.
+//! An **unchanged** pair of labels, buttons and containers takes a shortcut (`unchanged_common`): the same
+//! comparisons, the same order of cost, but without building per-side kind data. A pair with a change additionally
+//! pays for what the shortcut compared before seeing the difference.
 
 use crate::components::kinds::canvas::Canvas;
 use crate::components::kinds::checkbox::{CheckState, Checkbox};
@@ -274,45 +299,47 @@ use crate::widget_state::WidgetState;
 use core::fmt;
 use core::ops::{BitOr, BitOrAssign};
 
-/// Experimental: Tập việc phải tính lại cho một node. Các bit kết hợp với nhau (`|`, [`union`](Self::union)) và
-/// **không** tự suy ra bit khác; hệ quả do quy tắc lan truyền quyết (xem tài liệu module).
+/// Experimental: The set of work that must be recomputed for a node. Bits combine with one another (`|`,
+/// [`union`](Self::union)) and do **not** imply other bits by themselves; consequences are decided by the propagation
+/// rules (see the module docs).
 ///
-/// Là kiểu `Copy` 1 byte. Nơi **sinh** bit là nội bộ crate; kiểu công khai để thống kê và test của app đọc.
+/// It is a 1-byte `Copy` type. Where bits are **produced** is crate-internal; the type is public for the app's
+/// statistics and tests to read.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Invalidation(u8);
 
 impl Invalidation {
-    /// Experimental: Không việc gì phải làm.
+    /// Experimental: Nothing to do.
     pub const NONE: Self = Self(0);
-    /// Experimental: Phát lại lệnh vẽ của chính node.
+    /// Experimental: Re-emit the node's own paint commands.
     pub const PAINT: Self = Self(1 << 0);
-    /// Experimental: Chỉ biến đổi hoặc độ mờ của lớp; không layout, không paint lại nội dung. **Chưa có nguồn
-    /// sinh**: bit giữ chỗ cho E-C4, thêm nguồn sau không phá API.
+    /// Experimental: Only the layer's transform or opacity; no layout, no repaint of content. **No source yet**: the
+    /// bit is reserved for E-C4, and adding a source later does not break the API.
     pub const COMPOSITE: Self = Self(1 << 1);
-    /// Experimental: Đo lại và đặt lại node.
+    /// Experimental: Measure and place the node again.
     pub const LAYOUT: Self = Self(1 << 2);
-    /// Experimental: Danh sách con đổi (thêm, bớt, đổi thứ tự) hoặc node đổi loại.
+    /// Experimental: The child list changed (added, removed, reordered) or the node changed kind.
     pub const STRUCTURE: Self = Self(1 << 3);
 
-    /// Experimental: Hợp của hai tập.
+    /// Experimental: Union of two sets.
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
     }
 
-    /// Experimental: `self` chứa mọi bit của `other` (`contains(NONE)` luôn đúng).
+    /// Experimental: `self` contains every bit of `other` (`contains(NONE)` is always true).
     #[must_use]
     pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
 
-    /// Experimental: `self` và `other` có ít nhất một bit chung.
+    /// Experimental: `self` and `other` share at least one bit.
     #[must_use]
     pub const fn intersects(self, other: Self) -> bool {
         self.0 & other.0 != 0
     }
 
-    /// Experimental: Không có bit nào.
+    /// Experimental: No bits at all.
     #[must_use]
     pub const fn is_empty(self) -> bool {
         self.0 == 0
@@ -362,22 +389,22 @@ impl fmt::Debug for Invalidation {
 /// `LAYOUT | PAINT`: nhãn đổi chữ hoặc kiểu chữ.
 const LAYOUT_PAINT: Invalidation = Invalidation::LAYOUT.union(Invalidation::PAINT);
 
-/// Bit của một node **mới** hoặc bị **đặt lại** (đời mới): `STRUCTURE | LAYOUT | PAINT` (quy tắc 5: coi như thêm, và
-/// node mới mang `LAYOUT | PAINT`). Cũng là bit siêu tập an toàn khi không có phần tử cũ để so.
+/// The bits of a **new** or **reset** node (new lifetime): `STRUCTURE | LAYOUT | PAINT` (rule 5: counts as added,
+/// and the new node carries `LAYOUT | PAINT`). Also the safe superset when there is no old element to compare.
 pub(crate) const FRESH: Invalidation = Invalidation::STRUCTURE.union(LAYOUT_PAINT);
 
-/// Experimental: Số node của một khung mang từng bit (một node có nhiều bit được đếm ở mỗi bit của nó). Đọc qua
-/// `UiFrameStats::bit_counts`. Là số đếm tất định (không phải thời gian).
+/// Experimental: The number of nodes in a frame carrying each bit (a node with several bits is counted in each of
+/// them). Read through `UiFrameStats::bit_counts`. It is a deterministic count (not a time).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct InvalidationCounts {
-    /// Số node mang [`Invalidation::PAINT`].
+    /// Number of nodes carrying [`Invalidation::PAINT`].
     pub paint: u64,
-    /// Số node mang [`Invalidation::COMPOSITE`] (luôn 0: bit chưa có nguồn sinh).
+    /// Number of nodes carrying [`Invalidation::COMPOSITE`] (always 0: the bit has no source yet).
     pub composite: u64,
-    /// Số node mang [`Invalidation::LAYOUT`].
+    /// Number of nodes carrying [`Invalidation::LAYOUT`].
     pub layout: u64,
-    /// Số node mang [`Invalidation::STRUCTURE`].
+    /// Number of nodes carrying [`Invalidation::STRUCTURE`].
     pub structure: u64,
 }
 

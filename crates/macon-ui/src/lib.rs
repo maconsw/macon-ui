@@ -1,6 +1,6 @@
-//! Macon UI: API công khai và thư viện component. Ứng dụng chỉ cần `cargo add macon-ui`.
+//! Macon UI: public API and component library. Applications only need `cargo add macon-ui`.
 //!
-//! Phụ thuộc `macon-engine` (repo riêng); engine không biết gì về crate này.
+//! Depends on `macon-engine` (a separate repo); the engine knows nothing about this crate.
 
 pub mod app;
 pub mod callback;

@@ -11,40 +11,42 @@ pub(crate) mod canvas;
 pub(crate) mod scroll;
 pub(crate) mod virtual_list;
 
-/// Experimental: State riêng của widget do runtime giữ theo `WidgetId` (không nằm trong `Element`).
+/// Experimental: Widget-private state kept by the runtime by `WidgetId` (not part of `Element`).
 ///
-/// Có `scroll_offset`, hover/press/focus (U6), vùng con đang hover (U-TABS), state soạn thảo và độ lệch cuộn ngang của ô
-/// nhập văn bản (U8b).
+/// Has `scroll_offset`, hover/press/focus (U6), the hovered sub-region (U-TABS), the editing state and horizontal
+/// scroll offset of the text input field (U8b).
 #[derive(Debug, Clone, PartialEq, Default)]
 #[non_exhaustive]
 pub struct WidgetState {
-    /// Độ lệch cuộn (dp) của `ScrollView`; với `TabBar` là độ lệch cuộn ngang của dải tab.
+    /// The scroll offset (dp) of a `ScrollView`; for a `TabBar` it is the horizontal scroll offset of the tab strip.
     pub scroll_offset: f32,
-    /// Con trỏ đang ở trên widget.
+    /// The pointer is over the widget.
     pub hovered: bool,
-    /// Widget đang bị nhấn.
+    /// The widget is pressed.
     pub pressed: bool,
-    /// Widget đang giữ focus bàn phím (cùng giá trị với [`UiRuntime::focused`](crate::runtime::UiRuntime::focused)).
+    /// The widget holds keyboard focus (same value as [`UiRuntime::focused`](crate::runtime::UiRuntime::focused)).
     pub focused: bool,
-    /// Vùng con đang được con trỏ trỏ tới, khi widget đang hover: với `TabBar` là chỉ số tab dưới con trỏ (lớp
-    /// hover và nút đóng của tab đó). `None` khi không hover, khi con trỏ ở chỗ không phải tab (nút cuộn) và với
-    /// mọi widget không có vùng con.
+    /// The sub-region the pointer is on, when the widget is hovered: for a `TabBar` the index of the tab under the
+    /// pointer (the hover layer and that tab's close button). `None` when not hovered, when the pointer is not on a tab
+    /// (scroll buttons) and for all widgets without sub-regions.
     pub hover_part: Option<usize>,
-    /// State soạn thảo (chuỗi, con trỏ, vùng chọn, preedit) của `TextInput`; `None` với mọi widget khác. Chuỗi được đồng
-    /// bộ với `value` của cây mỗi lần `view` được dựng lại (xem [`crate::widgets::text_input`]).
+    /// The editing state (string, caret, selection, preedit) of a `TextInput`; `None` for all other widgets. The string
+    /// is synced with the tree's `value` each time `view` is rebuilt (see [`crate::widgets::text_input`]).
     pub edit: Option<crate::text_edit::TextEditState>,
-    /// Độ lệch cuộn ngang (dp) của chữ trong `TextInput` ở lần vẽ cuối (giữ con trỏ trong vùng nhìn); 0 với widget khác.
+    /// Horizontal scroll offset (dp) of the text in a `TextInput` at the last paint (keeps the caret in view); 0 for
+    /// other widgets.
     pub text_scroll_x: f32,
-    /// Hàng hoạt động của `list` (khoá của hàng, có thể là tiêu đề nhóm): hàng mà bàn phím đang trỏ tới và vòng focus vẽ
-    /// quanh. Tách khỏi mục **chọn** (`ListItem::selected`, do app giữ). Giá trị đã chốt luôn trỏ vào một hàng đang có
-    /// (`dispatch::settle_active`); `None` với widget không phải danh sách hoặc danh sách rỗng. Chỉ `set_active_item` đổi
-    /// nó (H5).
+    /// The active row of a `list` (the row's key, possibly a group header): the row the keyboard points at and the
+    /// focus ring is drawn around. Separate from the **selected** item (`ListItem::selected`, kept by the app). A
+    /// committed value always points at an existing row (`dispatch::settle_active`); `None` for non-list widgets or an
+    /// empty list. Only `set_active_item` changes it (H5).
     pub active_item: Option<Key>,
-    /// Độ lệch cuộn dọc (dp) của chữ trong `TextArea` ở lần vẽ cuối (giữ con trỏ trong vùng nhìn khi con trỏ đổi, con lăn
-    /// đổi nó); 0 với widget khác. Giá trị không hữu hạn hay âm được coi là 0 khi dựng khung.
+    /// Vertical scroll offset (dp) of the text in a `TextArea` at the last paint (keeps the caret in view when the
+    /// caret changes, the wheel changes it); 0 for other widgets. A non-finite or negative value counts as 0 when
+    /// building a frame.
     pub text_scroll_y: f32,
-    /// Trạng thái con trỏ riêng của `TextArea` (cột mong muốn, phía chỗ ngắt mềm, lần đưa con trỏ vào tầm nhìn; xem
-    /// [`AreaCaret`]); mặc định với widget khác.
+    /// `TextArea`'s own caret state (desired column, side of a soft break, the last bring-caret-into-view; see
+    /// [`AreaCaret`]); default for other widgets.
     pub area_caret: AreaCaret,
     /// Cỡ mọi ô (dp) của `split_pane` khi đang kéo, hoặc vừa phát mà app chưa dựng lại; `None`: theo cỡ của app. Chỉ
     /// `UiRuntime::set_split_sizes` đổi nó (H5).
@@ -83,10 +85,11 @@ impl RevealKey {
     }
 }
 
-/// Experimental: Trạng thái con trỏ riêng của [`TextArea`](crate::widgets::text_area::TextArea) giữa các sự kiện (`WidgetState::area_caret`): cột mong muốn
-/// của ↑/↓, phía của chỗ ngắt dòng mềm, lần đưa con trỏ vào tầm nhìn đã chốt. Mờ: chỉ widget đọc và ghi. Cột mong muốn và
-/// phía gắn với byte con trỏ mà chúng được ghi cho: con trỏ đổi qua đường khác (giá trị app đổi, `UiRuntime::state_mut`)
-/// thì chúng tự hết hiệu lực; giá trị không hữu hạn bị bỏ qua.
+/// Experimental: The caret state private to [`TextArea`](crate::widgets::text_area::TextArea) between events
+/// (`WidgetState::area_caret`): the desired column of ↑/↓, the side of a soft line break, the last committed
+/// bring-caret-into-view. Opaque: only the widget reads and writes it. The desired column and side are tied to the
+/// caret byte they were recorded for: if the caret changes by another path (app value change, `UiRuntime::state_mut`)
+/// they expire by themselves; non-finite values are ignored.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct AreaCaret {
     pub(crate) at: usize,

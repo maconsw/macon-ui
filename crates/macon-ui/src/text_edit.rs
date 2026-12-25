@@ -1,31 +1,37 @@
-//! Lõi soạn văn bản thuần (U8a): trạng thái, lệnh và phép biến đổi, không phụ thuộc layout, font hay GPU.
+//! The pure text editing core (U8a): state, commands and transformations, independent of layout, fonts or GPU.
 //!
-//! [`TextEditState`] giữ chuỗi, vị trí con trỏ, điểm neo vùng chọn và văn bản đang soạn của IME (preedit).
-//! Mọi vị trí là **chỉ số byte UTF-8 nằm trên ranh giới grapheme** (UAX #29), cùng quy ước với
-//! [`macon_engine::text_index`]. Nhờ vậy một cụm như `e` + dấu tổ hợp, `👩‍💻` hay `🇻🇳` luôn được xử lý như một đơn vị.
+//! [`TextEditState`] holds the string, caret position, selection anchor and the text the IME is composing (preedit).
+//! Every position is a **UTF-8 byte index on a grapheme boundary** (UAX #29), the same convention as
+//! [`macon_engine::text_index`]. So a cluster such as `e` + combining mark, `👩‍💻` or `🇻🇳` is always handled as one
+//! unit.
 //!
-//! Hai việc nằm ngoài lõi này (thuộc widget `TextInput`, U8b): đo vị trí caret trên màn hình và nối với sự kiện nền tảng.
-//! Lõi này chỉ nhận [`EditCommand`] và báo [`EditOutcome`]; [`command_for_key`] đổi phím sang lệnh theo quy ước Windows.
+//! Two jobs are outside this core (belonging to the `TextInput` widget, U8b): measuring caret positions on screen and
+//! connecting to platform events. This core only takes [`EditCommand`]s and reports [`EditOutcome`]s;
+//! [`command_for_key`] maps keys to commands following Windows conventions.
 //!
-//! Quy ước chung:
-//! - Chế độ nhiều dòng ([`TextEditState::multiline`], cho `TextArea`) giữ `\n` và có quy tắc chữ riêng; mọi điều ở
-//!   dưới nói về chế độ mặc định.
-//! - Đây là lõi **một dòng**: mọi ký tự điều khiển (nhóm Cc: xuống dòng, tab, NEL U+0085, …) và mọi ngắt bắt buộc
-//!   của UAX #14 (thêm U+2028, U+2029) bị **loại** ở mọi đường vào (chèn, giá trị của app, preedit), theo **một** quy
-//!   tắc (`single_line_text`).
-//! - Preedit do IME sở hữu. Chỉ `SetPreedit`, `Insert` và cặp `Undo`/`Redo` của [`EditCommand`] xử nó theo cách riêng;
-//!   mọi lệnh khác **huỷ preedit trước** rồi mới chạy, để trạng thái không bao giờ kẹt nếu IME quên báo kết thúc.
-//! - Soạn bằng IME không làm mất chữ đang chọn: chuỗi chính và vùng chọn **giữ nguyên suốt phiên soạn**, preedit chỉ
-//!   che vùng chọn khi hiển thị. Chỉ [`EditCommand::Insert`] (IME chốt) mới thay vùng chọn. Huỷ thuần tuý
-//!   ([`EditCommand::ClearPreedit`], `SetPreedit` rỗng) để lại chuỗi và vùng chọn như trước khi soạn. Lệnh khác thì
-//!   huỷ preedit **rồi thực thi** trên trạng thái đã khôi phục đó: `Move` có thể đổi hoặc thu vùng chọn, `Backspace`
-//!   và `Delete` xoá vùng chọn (chữ vẫn nằm trong chuỗi chính suốt phiên soạn).
-//! - Hoàn tác ([`EditCommand::Undo`], [`EditCommand::Redo`]; `changes/U-TEXT-UNDO.md`): gõ liền nhau là một bước, xoá lùi
-//!   liền nhau và xoá tới liền nhau cũng vậy. Dời con trỏ, đổi loại thao tác, dán, IME chốt chữ, xoá vùng chọn và xoá từ
-//!   đều ngắt bước. Có trần số bước ([`UNDO_MAX_STEPS`]) và số byte ([`UNDO_MAX_BYTES`]). App đặt chuỗi khác
-//!   ([`TextEditState::set_text`]) thì lịch sử bị **xoá**: bước cũ là phép thay tại vị trí của chuỗi không còn nữa.
-//!   Hai lệnh này không huỷ preedit: đang soạn thì chúng không làm gì.
-//! - Đầu vào sai không gây panic: vị trí ngoài chuỗi hoặc nằm giữa grapheme được kẹp về ranh giới gần nhất phía trước.
+//! General conventions:
+//! - Multi-line mode ([`TextEditState::multiline`], for `TextArea`) keeps `\n` and has its own text rules; everything
+//!   below is about the default mode.
+//! - This is a **single-line** core: all control characters (category Cc: line feed, tab, NEL U+0085, …) and all
+//!   mandatory breaks of UAX #14 (plus U+2028, U+2029) are **removed** on every input path (insert, app value,
+//!   preedit), by **one** rule (`single_line_text`).
+//! - The preedit is owned by the IME. Only `SetPreedit`, `Insert` and the `Undo`/`Redo` pair of [`EditCommand`] treat
+//!   it their own way; every other command **cancels the preedit first** and then runs, so the state never gets stuck
+//!   if the IME forgets to report the end.
+//! - Composing with an IME does not lose selected text: the main string and selection are **kept for the whole
+//!   composing session**, the preedit only covers the selection when displayed. Only [`EditCommand::Insert`] (IME
+//!   commit) replaces the selection. A pure cancel ([`EditCommand::ClearPreedit`], empty `SetPreedit`) leaves the
+//!   string and selection as before composing. Other commands cancel the preedit **then execute** on that restored
+//!   state: `Move` can change or collapse the selection, `Backspace` and `Delete` delete the selection (the text stayed
+//!   in the main string for the whole composing session).
+//! - Undo ([`EditCommand::Undo`], [`EditCommand::Redo`]; `changes/U-TEXT-UNDO.md`): consecutive typing is one step, as
+//!   are consecutive backspaces and consecutive forward deletes. Moving the caret, changing operation kind, paste, IME
+//!   commit, deleting a selection and deleting a word all break the step. There is a cap on the number of steps
+//!   ([`UNDO_MAX_STEPS`]) and bytes ([`UNDO_MAX_BYTES`]). When the app sets a different string
+//!   ([`TextEditState::set_text`]) the history is **cleared**: old steps are replacements at positions of a string that
+//!   no longer exists. These two commands do not cancel the preedit: while composing they do nothing.
+//! - Bad input does not panic: positions outside the string or inside a grapheme are clamped to the nearest earlier
+//!   boundary.
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -39,21 +45,22 @@ mod history;
 use history::{Change, History, Step, StepKind};
 pub use history::{UNDO_GROUP_BYTES, UNDO_MAX_BYTES, UNDO_MAX_STEPS};
 
-/// Experimental: văn bản đang được IME soạn, chưa chốt vào chuỗi chính.
+/// Experimental: text being composed by the IME, not yet committed to the main string.
 ///
-/// `cursor` là khoảng `(đầu, cuối)` theo byte trong `text` mà IME muốn tô đậm hoặc đặt con trỏ; `None` nghĩa là IME
-/// ẩn con trỏ. Khoảng không hợp lệ (ngoài chuỗi, đảo ngược, hoặc giữa một ký tự) bị bỏ thành `None` khi áp dụng.
+/// `cursor` is the byte range `(start, end)` in `text` that the IME wants highlighted or where it puts the caret;
+/// `None` means the IME hides the caret. An invalid range (outside the string, reversed, or inside a character) becomes
+/// `None` when applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Preedit {
-    /// Experimental: chữ đang soạn (không rỗng khi đã được áp dụng).
+    /// Experimental: the composing text (non-empty once applied).
     pub text: String,
-    /// Experimental: khoảng con trỏ/tô đậm của IME, tính bằng byte trong `text`.
+    /// Experimental: the IME's caret/highlight range, in bytes within `text`.
     pub cursor: Option<(usize, usize)>,
 }
 
 impl Preedit {
-    /// Experimental: dựng preedit từ chữ và khoảng con trỏ của IME.
+    /// Experimental: builds a preedit from the IME's text and caret range.
     pub fn new(text: impl Into<String>, cursor: Option<(usize, usize)>) -> Self {
         Self {
             text: text.into(),
@@ -75,84 +82,88 @@ impl Preedit {
     }
 }
 
-/// Experimental: hướng di chuyển con trỏ.
+/// Experimental: caret movement direction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Motion {
-    /// Experimental: lùi một grapheme.
+    /// Experimental: back one grapheme.
     Left,
-    /// Experimental: tiến một grapheme.
+    /// Experimental: forward one grapheme.
     Right,
-    /// Experimental: về đầu từ hiện tại hoặc từ liền trước (quy ước Windows: bỏ qua khoảng trắng).
+    /// Experimental: to the start of the current or previous word (Windows convention: skips whitespace).
     WordLeft,
-    /// Experimental: tới đầu từ kế tiếp (quy ước Windows: bỏ qua khoảng trắng sau từ hiện tại).
+    /// Experimental: to the start of the next word (Windows convention: skips whitespace after the current word).
     WordRight,
-    /// Experimental: về đầu chuỗi (lõi một dòng).
+    /// Experimental: to the start of the string (single-line core).
     Home,
-    /// Experimental: tới cuối chuỗi (lõi một dòng).
+    /// Experimental: to the end of the string (single-line core).
     End,
 }
 
-/// Experimental: một lệnh soạn thảo áp lên [`TextEditState`].
+/// Experimental: one edit command applied to [`TextEditState`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EditCommand {
-    /// Experimental: chèn chữ tại con trỏ, thay vùng chọn nếu có; cũng là cách chốt preedit của IME.
+    /// Experimental: inserts text at the caret, replacing the selection if any; also how an IME preedit is committed.
     ///
-    /// Con trỏ nằm ngay sau phần vừa chèn. Nếu phần chèn ghép với chữ phía sau thành một grapheme (ví dụ chèn
-    /// `e` trước dấu tổ hợp U+0301), con trỏ nằm sau grapheme đã ghép đó.
+    /// The caret ends right after the inserted part. If the insertion joins the following text into one grapheme (e.g.
+    /// inserting `e` before combining mark U+0301), the caret is after that joined grapheme.
     Insert(String),
-    /// Experimental: xoá vùng chọn, nếu không có thì xoá grapheme liền trước con trỏ.
+    /// Experimental: deletes the selection, or if none the grapheme before the caret.
     Backspace,
-    /// Experimental: xoá vùng chọn, nếu không có thì xoá grapheme liền sau con trỏ.
+    /// Experimental: deletes the selection, or if none the grapheme after the caret.
     Delete,
-    /// Experimental: xoá vùng chọn, nếu không có thì xoá tới đầu từ phía trước (Ctrl+Backspace).
+    /// Experimental: deletes the selection, or if none back to the start of the previous word (Ctrl+Backspace).
     DeleteWordBackward,
-    /// Experimental: xoá vùng chọn, nếu không có thì xoá tới đầu từ kế tiếp (Ctrl+Delete).
+    /// Experimental: deletes the selection, or if none up to the start of the next word (Ctrl+Delete).
     DeleteWordForward,
-    /// Experimental: di chuyển con trỏ; `select` giữ điểm neo để mở rộng vùng chọn (Shift).
+    /// Experimental: moves the caret; `select` keeps the anchor to extend the selection (Shift).
     Move {
-        /// Experimental: hướng di chuyển.
+        /// Experimental: movement direction.
         motion: Motion,
-        /// Experimental: `true` thì giữ điểm neo (mở rộng vùng chọn), `false` thì thu vùng chọn về con trỏ.
+        /// Experimental: `true` keeps the anchor (extends the selection), `false` collapses the selection to the caret.
         select: bool,
     },
-    /// Experimental: chọn toàn bộ chuỗi.
+    /// Experimental: selects the whole string.
     SelectAll,
-    /// Experimental: đặt con trỏ tại byte đã cho (ví dụ từ hit-test chuột); `select` giữ điểm neo (kéo chuột, Shift+nhấp).
+    /// Experimental: puts the caret at the given byte (e.g. from mouse hit-test); `select` keeps the anchor (mouse
+    /// drag, Shift+click).
     SetCaret {
-        /// Experimental: chỉ số byte; được kẹp về ranh giới grapheme gần nhất phía trước.
+        /// Experimental: byte index; clamped to the nearest earlier grapheme boundary.
         byte: usize,
-        /// Experimental: `true` thì giữ điểm neo.
+        /// Experimental: `true` keeps the anchor.
         select: bool,
     },
-    /// Experimental: IME báo preedit mới. Chữ rỗng tương đương [`EditCommand::ClearPreedit`].
+    /// Experimental: the IME reports a new preedit. Empty text is equivalent to [`EditCommand::ClearPreedit`].
     ///
-    /// Không sửa chuỗi chính, con trỏ hay vùng chọn: nếu đang chọn chữ thì preedit chỉ che vùng chọn khi hiển thị
-    /// ([`TextEditState::display`]) và chữ đó chỉ bị thay khi IME chốt bằng [`EditCommand::Insert`].
+    /// Does not modify the main string, caret or selection: if text is selected the preedit only covers the selection
+    /// when displayed ([`TextEditState::display`]), and that text is only replaced when the IME commits with
+    /// [`EditCommand::Insert`].
     SetPreedit(Preedit),
-    /// Experimental: huỷ preedit mà không chèn gì (IME kết thúc hoặc bị huỷ). Chuỗi chính và vùng chọn trước khi soạn
-    /// còn nguyên.
+    /// Experimental: cancels the preedit without inserting anything (IME ended or cancelled). The main string and the
+    /// selection from before composing are intact.
     ClearPreedit,
-    /// Experimental: dán: như [`EditCommand::Insert`], nhưng luôn là một bước hoàn tác riêng.
+    /// Experimental: paste: like [`EditCommand::Insert`], but always a separate undo step.
     Paste(String),
-    /// Experimental: hoàn tác bước sửa gần nhất.
+    /// Experimental: undoes the latest edit step.
     ///
-    /// Đang có preedit, hay không còn bước nào, thì không làm gì: preedit **không** bị huỷ (khác mọi lệnh khác).
+    /// With a preedit present, or no step left, does nothing: the preedit is **not** cancelled (unlike all other
+    /// commands).
     Undo,
-    /// Experimental: làm lại bước vừa hoàn tác; không làm gì trong cùng các trường hợp với [`EditCommand::Undo`].
+    /// Experimental: redoes the step just undone; does nothing in the same cases as [`EditCommand::Undo`].
     Redo,
 }
 
-/// Experimental: kết quả của một lệnh, để widget biết cần phát sự kiện nào và vẽ lại gì.
+/// Experimental: the result of a command, so the widget knows which event to emit and what to repaint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct EditOutcome {
-    /// Experimental: chuỗi chính đã đổi (cần báo `on_change` cho app).
+    /// Experimental: the main string changed (`on_change` must be reported to the app).
     pub text_changed: bool,
-    /// Experimental: vị trí con trỏ hoặc điểm neo đã đổi (so theo giá trị byte, nên xoá phía sau con trỏ không tính).
+    /// Experimental: the caret or anchor position changed (compared by byte value, so deleting after the caret does not
+    /// count).
     pub caret_moved: bool,
-    /// Experimental: preedit đã đổi (xuất hiện, đổi nội dung/khoảng con trỏ, hoặc biến mất).
+    /// Experimental: the preedit changed (appeared, changed content/caret range, or disappeared).
     pub preedit_changed: bool,
 }
 
@@ -169,9 +180,9 @@ pub(crate) fn mask(s: &str) -> String {
     std::iter::repeat_n(MASK, text_index::grapheme_count(s)).collect()
 }
 
-/// Experimental: trạng thái soạn văn bản một dòng. Xem tài liệu module về quy ước chỉ số và preedit.
+/// Experimental: single-line text editing state. See the module documentation for the index and preedit conventions.
 ///
-/// `==` so mọi thứ thấy được và mọi giới hạn, **không** so lịch sử hoàn tác.
+/// `==` compares everything visible and all limits, but **not** the undo history.
 #[derive(Clone, Default)]
 pub struct TextEditState {
     text: String,
@@ -196,8 +207,9 @@ pub struct TextEditState {
     masked: bool,
 }
 
-/// Bỏ qua lịch sử và hai cờ gộp của nó. `UiRuntime::set_edit` dựa vào phép so này để biết ô có vẽ khác không, và chỉ ghi
-/// state khi khác: đúng vì mọi lệnh ghi hay đi qua một bước đều đổi chuỗi, còn cờ bị bỏ lại chỉ ảnh hưởng chỗ ngắt bước.
+/// Ignores the history and its two grouping flags. `UiRuntime::set_edit` relies on this comparison to know whether the
+/// field paints differently, and only writes the state when it differs: this is correct because every command that records
+/// or takes a step changes the string, while a flag left behind only affects where steps break.
 impl PartialEq for TextEditState {
     fn eq(&self, other: &Self) -> bool {
         let Self {
@@ -226,8 +238,8 @@ impl PartialEq for TextEditState {
 
 impl Eq for TextEditState {}
 
-/// Ô che ([`TextEditState::with_masked`]): không in chữ, preedit, hay vị trí byte (chúng cho biết độ dài byte của từng ký
-/// tự).
+/// A masked field ([`TextEditState::with_masked`]): prints no text, preedit or byte positions (they reveal the byte length
+/// of each character).
 impl std::fmt::Debug for TextEditState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut out = f.debug_struct("TextEditState");
@@ -247,8 +259,8 @@ impl std::fmt::Debug for TextEditState {
 }
 
 impl TextEditState {
-    /// Experimental: trạng thái với chữ ban đầu (loại ký tự điều khiển và ngắt dòng, quy tắc một dòng của module), con trỏ ở
-    /// cuối, không có vùng chọn.
+    /// Experimental: state with initial text (control characters and line breaks removed, the module's single-line
+    /// rule), caret at the end, no selection.
     pub fn new(text: impl Into<String>) -> Self {
         let text = text.into();
         let text = normalized(&text, None).into_owned();
@@ -261,17 +273,18 @@ impl TextEditState {
         }
     }
 
-    /// Experimental: trạng thái **nhiều dòng** với chữ ban đầu, con trỏ ở cuối, không có vùng chọn.
+    /// Experimental: **multi-line** state with initial text, caret at the end, no selection.
     ///
-    /// Khác chế độ một dòng của [`TextEditState::new`] ở ba điểm (mọi điểm khác giữ nguyên):
-    /// - chữ theo quy tắc nhiều dòng (một hàm duy nhất, ở mọi đường vào: chữ ban đầu, [`TextEditState::set_text`],
-    ///   [`EditCommand::Insert`]): `\r\n` và `\r` đơn thành `\n`; các ngắt bắt buộc khác của UAX #14 (U+000B, U+000C,
-    ///   U+0085, U+2028, U+2029) thành `\n`; tab **được giữ**; mọi ký tự điều khiển khác bị loại. Preedit vẫn theo quy
-    ///   tắc một dòng (không chứa ngắt đoạn hay tab);
-    /// - phép grapheme và từ (bước trái/phải, kẹp vị trí, Ctrl+←/→, Ctrl+Backspace/Delete) chỉ duyệt **đoạn** chứa vị trí
-    ///   (`\n` luôn là một grapheme riêng và là ranh giới từ theo UAX #29), cho cùng kết quả với phép trên cả chuỗi;
-    /// - [`Motion::Home`]/[`Motion::End`] là đầu/cuối **chuỗi** (Ctrl+Home/End); đầu/cuối dòng và lên/xuống dòng cần bố
-    ///   cục nên do widget đổi thành [`EditCommand::SetCaret`].
+    /// Differs from the single-line mode of [`TextEditState::new`] in three points (everything else is the same):
+    /// - text follows the multi-line rule (a single function, on every input path: initial text,
+    ///   [`TextEditState::set_text`], [`EditCommand::Insert`]): `\r\n` and lone `\r` become `\n`; the other mandatory
+    ///   breaks of UAX #14 (U+000B, U+000C, U+0085, U+2028, U+2029) become `\n`; tabs **are kept**; all other control
+    ///   characters are removed. The preedit still follows the single-line rule (no paragraph breaks or tabs);
+    /// - grapheme and word operations (left/right step, position clamping, Ctrl+←/→, Ctrl+Backspace/Delete) only walk
+    ///   the **paragraph** containing the position (`\n` is always its own grapheme and a word boundary per UAX #29),
+    ///   giving the same result as on the whole string;
+    /// - [`Motion::Home`]/[`Motion::End`] are the start/end of the **string** (Ctrl+Home/End); line start/end and line
+    ///   up/down need layout so the widget turns them into [`EditCommand::SetCaret`].
     pub fn multiline(text: impl Into<String>) -> Self {
         let text = text.into();
         let text = multiline_text(&text).into_owned();
@@ -285,18 +298,18 @@ impl TextEditState {
         }
     }
 
-    /// Experimental: trạng thái ở chế độ nhiều dòng ([`TextEditState::multiline`]).
+    /// Experimental: state in multi-line mode ([`TextEditState::multiline`]).
     pub fn is_multiline(&self) -> bool {
         self.multiline
     }
 
-    /// Experimental: đặt giới hạn số **byte** (UTF-8) mà thao tác của người dùng làm chuỗi chính dài tới được. Chèn vượt
-    /// giới hạn bị cắt ở ranh giới grapheme của phần chèn (không chèn nửa grapheme).
+    /// Experimental: sets a limit on the number of **bytes** (UTF-8) user operations can grow the main string to. An
+    /// insertion over the limit is cut at a grapheme boundary of the inserted part (no half grapheme inserted).
     ///
-    /// Chuỗi đã có và giá trị của app ([`TextEditState::set_text`]) **không bao giờ bị cắt**: chuỗi đang dài hơn giới hạn
-    /// còn nguyên, chèn không làm nó dài thêm được (thay vùng chọn: phần chèn tối đa bằng số byte bị thay), còn xoá thì
-    /// như thường. Hoàn tác về một chuỗi cũ dài hơn giới hạn thì được. Đặt giới hạn thấp hơn trước thì lịch sử hoàn tác bị
-    /// xoá.
+    /// Existing text and the app's value ([`TextEditState::set_text`]) are **never truncated**: a string already longer
+    /// than the limit is kept, insertion cannot make it longer (replacing a selection: the inserted part is at most the
+    /// number of bytes replaced), and deletion works as usual. Undo back to an older string longer than the limit is
+    /// allowed. Setting a limit lower than before clears the undo history.
     #[must_use]
     pub fn with_max_bytes(mut self, bytes: usize) -> Self {
         if self.max_bytes.is_none_or(|old| bytes < old) {
@@ -306,13 +319,13 @@ impl TextEditState {
         self
     }
 
-    /// Experimental: giới hạn số byte, nếu có.
+    /// Experimental: the byte limit, if any.
     pub fn max_bytes(&self) -> Option<usize> {
         self.max_bytes
     }
 
-    /// Experimental: đặt giới hạn số **grapheme** của chuỗi chính; chữ hiện có dài hơn bị cắt bớt ở cuối. Đặt
-    /// giới hạn thấp hơn trước thì lịch sử hoàn tác bị xoá, nên hoàn tác không bao giờ vượt giới hạn.
+    /// Experimental: sets a limit on the number of **graphemes** of the main string; existing longer text is cut at the
+    /// end. Setting a limit lower than before clears the undo history, so undo never exceeds the limit.
     #[must_use]
     pub fn with_max_len(mut self, graphemes: usize) -> Self {
         if self.max_len.is_none_or(|old| graphemes < old) {
@@ -324,11 +337,11 @@ impl TextEditState {
         self
     }
 
-    /// Experimental: bật hay tắt che chữ (mật khẩu). Đổi giá trị thì xoá lịch sử hoàn tác.
+    /// Experimental: turns text masking (password) on or off. Changing the value clears the undo history.
     ///
-    /// Che thì: [`TextEditState::display`] cho một `•` mỗi grapheme; `Debug` không in chữ, con trỏ hay vùng chọn; thao tác
-    /// theo từ coi cả chuỗi là một từ; không giữ lịch sử hoàn tác. [`TextEditState::text`] và
-    /// [`TextEditState::selected_text`] vẫn trả chữ thật.
+    /// When masked: [`TextEditState::display`] gives one `•` per grapheme; `Debug` prints no text, caret or selection;
+    /// word operations treat the whole string as one word; no undo history is kept. [`TextEditState::text`] and
+    /// [`TextEditState::selected_text`] still return the real text.
     #[must_use]
     pub fn with_masked(mut self, masked: bool) -> Self {
         if self.masked != masked {
@@ -338,7 +351,7 @@ impl TextEditState {
         self
     }
 
-    /// Experimental: chữ có bị che khi hiển thị không.
+    /// Experimental: whether the text is masked when displayed.
     pub fn is_masked(&self) -> bool {
         self.masked
     }
@@ -377,42 +390,43 @@ impl TextEditState {
         self
     }
 
-    /// Experimental: giới hạn số grapheme, nếu có.
+    /// Experimental: the grapheme count limit, if any.
     pub fn max_len(&self) -> Option<usize> {
         self.max_len
     }
 
-    /// Experimental: chuỗi chính (không gồm preedit).
+    /// Experimental: the main string (without the preedit).
     pub fn text(&self) -> &str {
         &self.text
     }
 
-    /// Experimental: vị trí con trỏ (byte, ranh giới grapheme).
+    /// Experimental: the caret position (byte, grapheme boundary).
     pub fn caret(&self) -> usize {
         self.caret
     }
 
-    /// Experimental: vùng chọn theo byte; rỗng (`caret..caret`) khi không chọn gì.
+    /// Experimental: the selection in bytes; empty (`caret..caret`) when nothing is selected.
     pub fn selection(&self) -> Range<usize> {
         self.anchor.min(self.caret)..self.anchor.max(self.caret)
     }
 
-    /// Experimental: chữ đang được chọn (rỗng nếu không có vùng chọn).
+    /// Experimental: the selected text (empty if there is no selection).
     pub fn selected_text(&self) -> &str {
         &self.text[self.selection()]
     }
 
-    /// Experimental: preedit hiện có của IME.
+    /// Experimental: the IME's current preedit.
     pub fn preedit(&self) -> Option<&Preedit> {
         self.preedit.as_ref()
     }
 
-    /// Experimental: chữ để hiển thị: chuỗi chính có preedit thay cho vùng chọn (hoặc chèn tại con trỏ nếu không chọn gì),
-    /// cùng khoảng byte của preedit trong chuỗi đó.
+    /// Experimental: the text to display: the main string with the preedit replacing the selection (or inserted at the
+    /// caret if nothing is selected), plus the preedit's byte range within that string.
     ///
-    /// Đang soạn thì vùng chọn chỉ bị **che** trong kết quả này; [`TextEditState::text`] và
-    /// [`TextEditState::selection`] vẫn giữ nguyên cho tới khi IME chốt bằng [`EditCommand::Insert`] (hoặc huỷ, khi đó
-    /// vùng chọn hiện lại). Không có preedit thì khoảng là `None`. Ô che: chữ và khoảng là của bản đã che.
+    /// While composing, the selection is only **covered** in this result; [`TextEditState::text`] and
+    /// [`TextEditState::selection`] stay unchanged until the IME commits with [`EditCommand::Insert`] (or cancels, when
+    /// the selection shows again). Without a preedit the range is `None`. Masked field: text and range are those of the
+    /// masked version.
     pub fn display(&self) -> (String, Option<Range<usize>>) {
         if self.masked {
             return self.shown().display();
@@ -430,17 +444,17 @@ impl TextEditState {
         }
     }
 
-    /// Experimental: đặt chuỗi chính theo giá trị do app điều khiển.
+    /// Experimental: sets the main string to the value controlled by the app.
     ///
-    /// - Giá trị trước hết được làm sạch theo quy tắc chữ của state:
-    ///   - **một dòng** (mặc định): ký tự điều khiển và ngắt dòng bị loại;
-    ///   - **nhiều dòng** ([`TextEditState::multiline`]): `\r\n` và `\r` đơn thành `\n`, các ngắt bắt buộc khác (U+000B,
-    ///     U+000C, U+0085, U+2028, U+2029) thành `\n`, tab được giữ, ký tự điều khiển khác bị loại.
-    /// - Giá trị đã làm sạch trùng chuỗi hiện có thì **không làm gì** (giữ nguyên con trỏ, vùng chọn và preedit), để app
-    ///   phản chiếu lại `on_change` mà không phá phiên IME.
-    /// - Giá trị khác thì thay chuỗi rồi cắt theo [`max_len`](Self::max_len) nếu có đặt (số grapheme, ở ranh giới
-    ///   grapheme); [`max_bytes`](Self::max_bytes) không cắt giá trị của app. Con trỏ và điểm neo được kẹp về ranh giới
-    ///   grapheme trong chuỗi mới. Preedit được giữ nguyên. Lịch sử hoàn tác bị **xoá**.
+    /// - The value is first sanitized by the state's text rule:
+    ///   - **single-line** (default): control characters and line breaks are removed;
+    ///   - **multi-line** ([`TextEditState::multiline`]): `\r\n` and lone `\r` become `\n`, the other mandatory breaks
+    ///     (U+000B, U+000C, U+0085, U+2028, U+2029) become `\n`, tabs are kept, other control characters are removed.
+    /// - If the sanitized value equals the current string it **does nothing** (keeps caret, selection and preedit), so
+    ///   the app can mirror `on_change` back without breaking the IME session.
+    /// - A different value replaces the string, then cuts by [`max_len`](Self::max_len) if set (grapheme count, at a
+    ///   grapheme boundary); [`max_bytes`](Self::max_bytes) does not cut the app's value. Caret and anchor are clamped
+    ///   to grapheme boundaries in the new string. The preedit is kept. The undo history is **cleared**.
     pub fn set_text(&mut self, text: impl Into<String>) {
         let text = text.into();
         let text = if self.multiline {
@@ -457,7 +471,7 @@ impl TextEditState {
         self.clamp_selection();
     }
 
-    /// Experimental: áp một lệnh và báo những gì đã đổi.
+    /// Experimental: applies a command and reports what changed.
     pub fn apply(&mut self, cmd: EditCommand) -> EditOutcome {
         if self.preedit.is_some() && matches!(cmd, EditCommand::Undo | EditCommand::Redo) {
             return EditOutcome::default();
@@ -777,27 +791,28 @@ impl TextEditState {
     }
 }
 
-/// Ánh xạ phím sang lệnh soạn thảo theo quy ước Windows; `None` nếu phím không phải lệnh soạn thảo.
+/// Maps keys to edit commands following Windows conventions; `None` if the key is not an edit command.
 ///
-/// Experimental. Bảng ánh xạ (Alt và phím logo luôn cho `None`, để AltGr và phím tắt hệ thống không bị nuốt):
+/// Experimental. Mapping table (Alt and the logo key always give `None`, so AltGr and system shortcuts are not
+/// swallowed):
 ///
-/// | Phím | Lệnh |
+/// | Key | Command |
 /// |---|---|
 /// | `Backspace` / `Ctrl+Backspace` | `Backspace` / `DeleteWordBackward` |
 /// | `Delete` / `Ctrl+Delete` | `Delete` / `DeleteWordForward` |
-/// | `Shift+Delete` | `None` (cắt của clipboard: `TextInput` và `TextArea` xử lý trước bảng này) |
+/// | `Shift+Delete` | `None` (clipboard cut: `TextInput` and `TextArea` handle it before this table) |
 /// | `←` `→` | `Move { Left, Right }` |
 /// | `Ctrl+←` `Ctrl+→` | `Move { WordLeft, WordRight }` |
-/// | `Home` `End` (kể cả kèm Ctrl) | `Move { Home, End }` |
-/// | thêm `Shift` vào các phím di chuyển | cùng lệnh với `select: true` |
+/// | `Home` `End` (also with Ctrl) | `Move { Home, End }` |
+/// | adding `Shift` to the movement keys | the same command with `select: true` |
 /// | `Ctrl+A` | `SelectAll` |
 /// | `Ctrl+Z` | `Undo` |
 /// | `Ctrl+Y`, `Ctrl+Shift+Z` | `Redo` |
 ///
-/// Chữ gõ thường (không Ctrl) không phải lệnh: nó tới qua sự kiện nhập văn bản và được chèn bằng
-/// [`EditCommand::Insert`]. `Ctrl+Shift+A`, các `Ctrl+chữ` khác, mũi tên lên/xuống, `Enter`, `Tab`, `Escape`, phím chức
-/// năng và [`Key::Unidentified`] đều cho `None`. Chép, cắt, dán (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Insert`,
-/// `Shift+Insert`, `Shift+Delete`) không phải lệnh của lõi (cần host): `TextInput` và `TextArea` xử lý chúng.
+/// Plain typed text (without Ctrl) is not a command: it arrives through the text input event and is inserted with
+/// [`EditCommand::Insert`]. `Ctrl+Shift+A`, other `Ctrl+letter`s, up/down arrows, `Enter`, `Tab`, `Escape`, function
+/// keys and [`Key::Unidentified`] all give `None`. Copy, cut, paste (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+Insert`,
+/// `Shift+Insert`, `Shift+Delete`) are not core commands (they need the host): `TextInput` and `TextArea` handle them.
 pub fn command_for_key(key: &Key, modifiers: Modifiers) -> Option<EditCommand> {
     if modifiers.alt || modifiers.logo {
         return None;

@@ -1,111 +1,120 @@
-//! `Canvas`: widget để app tự vẽ (chỗ cắm của `term_view` ở macon-term).
+//! `Canvas`: a widget for the app to draw itself (the slot for `term_view` in macon-term).
 //!
-//! App đưa vào một **painter** `Fn(&CanvasPaint) -> DisplayList` và (tuỳ chọn) một bộ nhận sự kiện
-//! `Fn(CanvasEvent) -> Option<Msg>`. Canvas không có nền, viền hay chữ của riêng nó: mọi thứ nhìn thấy do
-//! painter phát ra. Layout mặc định là `Fill × Fill`.
+//! The app passes in a **painter** `Fn(&CanvasPaint) -> DisplayList` and (optionally) an event handler
+//! `Fn(CanvasEvent) -> Option<Msg>`. Canvas has no background, border or text of its own: everything visible is
+//! emitted by the painter. The default layout is `Fill × Fill`.
 //!
-//! # Hợp đồng của painter (ADR 0017 QĐ-6.1, điều khoản H2)
+//! # Painter contract (ADR 0017 QĐ-6.1, clause H2)
 //!
-//! **Painter KHÔNG được gọi mỗi khung** (với `runtime` đã `reconcile` cây có canvas: `UiApp` luôn làm vậy; gọi
-//! [`paint`](crate::paint::paint) trên runtime chưa reconcile là lỗi `PaintError::NotReconciled`, painter không
-//! chạy). Kết quả của lần gọi gần nhất được giữ (theo `WidgetId`) và dùng lại
-//! nguyên cho tới khi **ít nhất một** hàng của bảng dưới đây đúng (so với lần painter chạy gần nhất của cùng
-//! widget):
+//! **The painter is NOT called every frame** (with a `runtime` that has `reconcile`d the tree containing the canvas:
+//! `UiApp` always does; calling [`paint`](crate::paint::paint) on a runtime that has not reconciled is the error
+//! `PaintError::NotReconciled`, and the painter does not run). The result of the latest call is kept (by `WidgetId`)
+//! and reused as is until **at least one** row of the table below is true (compared with the last painter run of the
+//! same widget):
 //!
-//! | # | Điều kiện | Cài đặt ở đây |
+//! | # | Condition | Implementation here |
 //! |---|---|---|
-//! | K1 | canvas mới xuất hiện, hoặc bị reset (đổi loại tại cùng id, hoặc có tổ tiên đổi loại) | bộ nhớ đệm khoá theo **đời** (id và thế hệ do `reconcile` cấp mới khi widget xuất hiện hoặc bị đặt lại): `reconcile` kết thúc đời của id bị gỡ hoặc đặt lại (`CanvasLife::retire`), đời mới không đọc được mục của đời cũ; `paint` bỏ mục của id không còn là canvas |
-//! | K2 | [`Canvas::paint_key`] khác | khoá bộ nhớ đệm |
-//! | K3 | `rect` của canvas khác (tuyệt đối, đã snap) | khoá bộ nhớ đệm |
-//! | K4 | `scale_factor` khác | khoá bộ nhớ đệm |
-//! | K5 | theme khác | khoá bộ nhớ đệm |
-//! | K6 | thế hệ chữ khác (`Context::text_generation` của engine, qua [`PaintInput::text_generation`](crate::paint::PaintInput::text_generation)) | khoá bộ nhớ đệm (`changes/U-TEXTGEN.md`) |
-//! | K7 | `focused`, `hovered` hoặc `pressed` của canvas đổi | khoá bộ nhớ đệm |
-//! | K8 | đường toàn bộ chạy (oracle, test) | bộ nhớ đệm chỉ là tối ưu: kết quả phải bằng nhau |
+//! | K1 | the canvas newly appears, or is reset (kind changes at the same id, or an ancestor changes kind) | the cache is keyed by **lifetime** (id and a generation that `reconcile` assigns anew when a widget appears or is reset): `reconcile` ends the lifetime of a removed or reset id (`CanvasLife::retire`), a new lifetime cannot read the old lifetime's entry; `paint` drops entries of ids that are no longer canvases |
+//! | K2 | [`Canvas::paint_key`] differs | cache key |
+//! | K3 | the canvas's `rect` differs (absolute, snapped) | cache key |
+//! | K4 | `scale_factor` differs | cache key |
+//! | K5 | theme differs | cache key |
+//! | K6 | text generation differs (the engine's `Context::text_generation`, through [`PaintInput::text_generation`](crate::paint::PaintInput::text_generation)) | cache key (`changes/U-TEXTGEN.md`) |
+//! | K7 | the canvas's `focused`, `hovered` or `pressed` changes | cache key |
+//! | K8 | the full path runs (oracle, test) | the cache is only an optimization: results must be equal |
 //!
-//! Cùng khoá còn có `window_focused`: painter nhận trường đó ([`CanvasPaint::window_focused`]) nên đổi nó
-//! cũng phải chạy lại painter. Bảng K1–K8 của ADR chưa liệt kê hàng này (xem `changes/U-CANVAS.md`). Khoá cũng ghi
-//! nguồn đo chữ (host hay danh nghĩa): [`paint`](crate::paint::paint) gọi trực tiếp trên runtime của một `UiApp` không
-//! trao đổi lệnh vẽ với khung thật của nó (`changes/U-CANVAS-TEXT.md`).
+//! The key also has `window_focused`: the painter receives that field ([`CanvasPaint::window_focused`]) so changing
+//! it must also rerun the painter. The ADR's table K1–K8 does not list this row yet (see `changes/U-CANVAS.md`). The
+//! key also records the text measurement source (host or nominal): [`paint`](crate::paint::paint) called directly on
+//! a `UiApp`'s runtime does not exchange paint commands with its real frames (`changes/U-CANVAS-TEXT.md`).
 //!
-//! **Không** làm painter chạy lại: một `Callback`/painter mới (mỗi `view` đều tạo closure mới), `request_redraw`,
-//! `UiCx::invalidate`, thời gian trôi, dữ liệu chia sẻ (`Arc<Mutex<..>>`) đổi. Cách **duy nhất** để app ép
-//! painter chạy lại là đổi [`Canvas::paint_key`]. Painter khác mà `paint_key` giữ nguyên là lỗi của app.
+//! These do **not** rerun the painter: a new `Callback`/painter (every `view` creates a new closure),
+//! `request_redraw`, `UiCx::invalidate`, elapsed time, changed shared data (`Arc<Mutex<..>>`). The **only** way for
+//! the app to force the painter to rerun is to change [`Canvas::paint_key`]. A different painter with an unchanged
+//! `paint_key` is an app bug.
 //!
-//! Hệ quả: painter là hàm thuần (H8). Nó chỉ được đọc thứ đã bắt khi `view` dựng canvas, không I/O, không đọc
-//! đồng hồ hay dữ liệu chia sẻ. App đọc thời gian trong painter (ví dụ nhấp nháy con trỏ) sẽ thấy canvas "đứng
-//! hình".
+//! Consequence: the painter is a pure function (H8). It may only read what was captured when `view` built the canvas,
+//! no I/O, no clock or shared data reads. An app that reads the time in a painter (for example to blink the cursor)
+//! will see the canvas "freeze".
 //!
-//! ## Mẫu nhấp nháy con trỏ terminal
+//! ## Terminal cursor blink pattern
 //!
-//! 1. App giữ `cursor_on: bool` và `grid_generation: u64` trong trạng thái.
-//! 2. Hẹn giờ bằng `cx.set_timer_after(BLINK)`; ở `on_platform_event(Timer(id))` lật `cursor_on`, gọi
-//!    `cx.request_redraw()` và hẹn lại.
-//! 3. `view` phát `Canvas::new(painter).paint_key(hash(grid_generation, cursor_on))`; painter đọc `cursor_on`
-//!    từ giá trị đã bắt (bản sao trong closure), không đọc đồng hồ.
+//! 1. The app keeps `cursor_on: bool` and `grid_generation: u64` in its state.
+//! 2. Set a timer with `cx.set_timer_after(BLINK)`; in `on_platform_event(Timer(id))` flip `cursor_on`, call
+//!    `cx.request_redraw()` and set the timer again.
+//! 3. `view` emits `Canvas::new(painter).paint_key(hash(grid_generation, cursor_on))`; the painter reads `cursor_on`
+//!    from the captured value (a copy in the closure), not from the clock.
 //!
-//! # Vẽ
+//! # Painting
 //!
-//! Painter nhận `rect` **tuyệt đối** (đã snap vào pixel vật lý), nên không phải dịch lại hàng nghìn
-//! primitive. Kết quả được **chuyển** (không clone) vào một `ClipGroup` cắt theo `rect` giao với vùng clip
-//! của tổ tiên. Rect rỗng, hoặc bị clip hết, thì painter không được gọi. Bản sao duy nhất là bản giữ trong bộ
-//! nhớ đệm (một lần mỗi khi painter chạy); khung dùng lại bộ nhớ đệm clone bản đó vào danh sách đầu ra cho
-//! tới khi `Arc<DisplayList>` (U-P1) cho phép dùng chung.
+//! The painter receives an **absolute** `rect` (already snapped to physical pixels), so thousands of primitives need
+//! not be translated again. The result is **moved** (not cloned) into a `ClipGroup` clipped to `rect` intersected
+//! with the ancestors' clip region. If the rect is empty, or entirely clipped away, the painter is not called. The
+//! only copy is the one kept in the cache (once per painter run); a frame reusing the cache clones it into the output
+//! list until `Arc<DisplayList>` (U-P1) allows sharing.
 //!
-//! Painter đo chữ bằng [`CanvasPaint::text_size`] (cùng số đo với nhãn) để căn giữa hay căn phải. Đo chữ không phá tính
-//! thuần của painter: số đo chỉ phụ thuộc chữ, kiểu chữ và font, mà font đổi thì painter chạy lại (K6).
+//! The painter measures text with [`CanvasPaint::text_size`] (the same measurement as labels) to centre or
+//! right-align. Measuring text does not break the painter's purity: the measurement depends only on the text, text
+//! style and fonts, and when fonts change the painter reruns (K6).
 //!
-//! # Sự kiện
+//! # Events
 //!
-//! Toạ độ của [`CanvasEvent`] là **cục bộ** (gốc ở góc trên-trái của canvas). Sự kiện tới bộ nhận
-//! [`Canvas::on_event`], **không** tới `Ui::on_platform_event`. `dispatch` (U6) chọn đích theo các quy tắc chung
-//! của nó (thứ tự đầy đủ ở `//!` của `dispatch`, mục "Canvas"):
+//! [`CanvasEvent`] coordinates are **local** (origin at the canvas's top-left corner). Events go to the handler
+//! [`Canvas::on_event`], **not** to `Ui::on_platform_event`. `dispatch` (U6) picks the target by its general rules
+//! (the full order is in the `//!` of `dispatch`, section "Canvas"):
 //!
-//! - **Con trỏ.** Canvas có bộ nhận (hoặc có [`Canvas::cursor`] khác mặc định) là đích của con trỏ: nhận hover,
-//!   hình con trỏ, `PointerMoved` và nút chính (nhấn thì nhận focus nếu focus được, rồi giữ pointer capture: kéo
-//!   ra ngoài canvas vẫn nhận `PointerMoved` và lần nhả, toạ độ cục bộ âm hoặc lớn hơn cỡ). `PointerLeft` khi
-//!   hover rời canvas. Nút phụ và `Scroll` tới canvas có bộ nhận dưới con trỏ (hoặc đang giữ capture); không có
-//!   thì chúng vẫn chuyển tiếp cho app như trước. Canvas có bộ nhận là widget **tương tác** (đếm nhấp, có trong
-//!   `UiApp::interactive_ids` nên được `audit_targets` kiểm vùng bấm), kể cả khi `focusable(false)`; canvas chỉ có
-//!   `cursor` thì không.
-//! - **Bàn phím.** Lần nhấn, văn bản độc lập (dán, IME chốt chữ) và `Ime*` chỉ tới canvas **đang có focus** và đã
-//!   nhận `FocusGained` (không bao giờ trước nó);
-//!   lần lặp, lần nhả và chữ đi kèm một lần nhấn đi theo đích của lần nhấn đó (quy tắc phím vật lý của U6).
-//!   Phím điều hướng (Tab, Escape, mũi tên, Enter, PageUp/Down, Home/End) chỉ tới canvas khi nó giữ nhóm đó
-//!   ([`Canvas::key_capture`]; terminal: `KeyCapture::ALL`). Phím tắt cấp app (`Ui::on_key`) và hợp phím thoát
-//!   focus vẫn chạy trước.
-//! - **Thứ tự gọi bộ nhận.** Mọi lần gọi bộ nhận đi qua một cổng: bộ nhận được gọi cho **một** sự kiện, rồi
-//!   `Ui::on_message` của thông điệp nó trả chạy ngay, trước khi bộ nhận (của canvas này hay canvas khác) được gọi lần
-//!   nữa. Bộ nhận đọc trạng thái chia sẻ với app (`Arc<Mutex<..>>`) vì vậy luôn thấy phản ứng của app với mọi sự kiện
-//!   canvas đã nhận trước đó.
-//! - **Chuyển trạng thái** (`FocusGained`, `FocusLost`, `PointerLeft`, `CaptureLost`) được phát đúng một lần mỗi
-//!   lần đổi, dù đổi ở đâu (nhấp, Tab, `UiCx::focus`, chốt khung), và **ngay** trong sự kiện gây ra nó, kể cả khi
-//!   `on_message` đổi focus (đồng bộ sau mỗi `on_message`, trước thông điệp kế và trước khi bộ nhận được gọi cho sự kiện
-//!   hiện tại: lần nhấn chuột focus canvas A mà `on_message` của `FocusGained` chuyển focus sang B thì A nhận
-//!   `FocusGained`, `FocusLost`, B nhận `FocusGained`, **rồi** A mới nhận lần nhấn). Canvas bị gỡ khỏi cây, hoặc bị đặt lại (đổi loại,
-//!   hoặc có tổ tiên đổi loại, kể cả khi khung mới có canvas cùng id) khi đang focus, hover hoặc giữ capture nhận
-//!   `CaptureLost`/`PointerLeft`/`FocusLost` qua bộ nhận **của chính nó** (khung trước); canvas mới cùng id bắt đầu
-//!   như canvas mới (không kế thừa focus, capture, chuỗi nhấp, cỡ đã báo hay lệnh vẽ). `CaptureLost` là mất capture
-//!   không do người dùng nhả: mất focus cửa sổ, canvas bị gỡ hoặc đặt lại, vô hiệu hoặc bị cắt hoàn toàn, lần nhấn mới
-//!   khi lần nhả trước bị mất, lần chạm bị hệ thống huỷ (nhả nút chính sau `PointerLeft` mà không có `PointerMoved` ở
-//!   giữa: canvas nhận `CaptureLost` **thay cho** lần nhả, nên bỏ thao tác dở ở đó).
-//! - **`WindowFocus`** tới canvas đang có focus khi cửa sổ đổi focus (sau `CaptureLost` nếu cùng lúc mất capture).
-//! - **`Resized`** sau mỗi lần dựng khung hay layout lại (báo **sau** khi khung đó đã được vẽ, trước khung kế) mà cỡ do layout cấp
-//!   (hoặc `scale_factor`) khác lần đã báo (cùng số pixel vật lý và cùng `scale_factor` thì không tính là khác), kể cả lần
-//!   đầu và kể cả khi canvas vừa bị đặt lại (đổi loại, hoặc có tổ tiên đổi loại: canvas coi như mới). `scale_factor`
-//!   không hữu hạn hoặc không dương từ host bị `UiApp` bỏ (giữ tỉ lệ cũ) nên không bao giờ tới đây.
-//! - **Gắn bộ nhận giữa chừng.** Chỉ điều đã tới bộ nhận mới được coi là "đã báo". Canvas `focusable(true)` chưa có
-//!   [`Canvas::on_event`] mà nhận focus hay được cấp cỡ thì không ai nghe và không gì được ghi; khung đầu tiên app gắn
-//!   bộ nhận (cùng canvas, không đặt lại) báo trạng thái hiện tại: `Resized` của cỡ lúc đó và `FocusGained` nếu
-//!   đang focus, trước mọi phím. Gỡ bộ nhận rồi gắn lại thì chỉ báo điều đã đổi trong lúc gỡ (cỡ khác, focus có lại);
-//!   thông báo mất trạng thái xảy ra lúc không có bộ nhận thì không ai nhận.
-//! - **IME.** Khi canvas có focus và có [`Canvas::ime_cursor_area`], UI đổi vùng sang toạ độ tuyệt đối và báo
-//!   cho host khi vùng **của canvas** đổi (hoặc canvas vừa nhận focus), và chỉ nếu nó khác vùng **cuối cùng thực
-//!   sự gửi cho host**. Vùng cuối cùng đó là một trạng thái chung với `UiCx::set_ime_cursor_area`: app báo A, canvas
-//!   báo B, app báo lại A thì host nhận A (canvas không giành lại B cho tới khi vùng của nó đổi hoặc nó nhận focus
-//!   lại); mất rồi có lại focus mà host vẫn giữ đúng vùng của canvas thì không báo lại. Canvas đang focus mà bỏ
-//!   `ime_cursor_area` (dù một khung) thì vùng của nó bị quên: khai báo lại cùng vùng sau khi app đã đặt vùng khác vẫn
-//!   tới host.
+//! - **Pointer.** A canvas with a handler (or with a non-default [`Canvas::cursor`]) is a pointer target: it receives
+//!   hover, cursor shape, `PointerMoved` and the primary button (a press gives it focus if focusable, then it holds
+//!   pointer capture: dragging outside the canvas still receives `PointerMoved` and the release, with local
+//!   coordinates negative or larger than the size). `PointerLeft` when hover leaves the canvas. The secondary button
+//!   and `Scroll` go to the canvas with a handler under the pointer (or holding capture); if it has none they are
+//!   still forwarded to the app as before. A canvas with a handler is an **interactive** widget (click counting,
+//!   listed in `UiApp::interactive_ids` so `audit_targets` checks its hit area), even with `focusable(false)`; a
+//!   canvas with only a `cursor` is not.
+//! - **Keyboard.** A press, standalone text (paste, IME commit) and `Ime*` only go to the canvas that **currently has
+//!   focus** and has received `FocusGained` (never before it); repeats, releases and the text accompanying a press
+//!   follow that press's target (U6's physical key rule). Navigation keys (Tab, Escape, arrows, Enter,
+//!   PageUp/Down, Home/End) only go to the canvas when it holds that group ([`Canvas::key_capture`]; terminal:
+//!   `KeyCapture::ALL`). App-level shortcuts (`Ui::on_key`) and the focus escape chord still run first.
+//! - **Handler call order.** Every handler call goes through one gate: the handler is called for **one** event, then
+//!   `Ui::on_message` of the message it returns runs immediately, before the handler (of this or another canvas) is
+//!   called again. A handler reading state shared with the app (`Arc<Mutex<..>>`) therefore always sees the app's
+//!   reaction to every event the canvas has received before.
+//! - **State transitions** (`FocusGained`, `FocusLost`, `PointerLeft`, `CaptureLost`) are emitted exactly once per
+//!   change, wherever the change comes from (click, Tab, `UiCx::focus`, frame commit), and **immediately** within the
+//!   event causing it, including when `on_message` changes focus (synced after every `on_message`, before the next
+//!   message and before the handler is called for the current event: a mouse press focusing canvas A whose
+//!   `on_message` for `FocusGained` moves focus to B gives A `FocusGained`, `FocusLost`, B `FocusGained`, and
+//!   **then** A receives the press). A canvas removed from the tree, or reset (kind changes, or an ancestor changes
+//!   kind, even when the new frame has a canvas with the same id) while focused, hovered or holding capture receives
+//!   `CaptureLost`/`PointerLeft`/`FocusLost` through **its own** handler (previous frame); a new canvas with the same
+//!   id starts as a new canvas (it inherits no focus, capture, click streak, reported size or paint commands).
+//!   `CaptureLost` is losing capture other than by a user release: window focus lost, canvas removed or reset,
+//!   disabled or completely clipped, a new press when the previous release was lost, a system-cancelled touch
+//!   (primary release after `PointerLeft` with no `PointerMoved` in between: the canvas receives `CaptureLost`
+//!   **instead of** the release, so it should drop the unfinished action there).
+//! - **`WindowFocus`** goes to the focused canvas when the window's focus changes (after `CaptureLost` if capture is
+//!   lost at the same time).
+//! - **`Resized`** after each frame build or relayout (reported **after** that frame has been painted, before the next
+//!   one) where the size given by layout (or `scale_factor`) differs from the last report (the same physical pixel
+//!   count and the same `scale_factor` do not count as different), including the first time and including when the
+//!   canvas has just been reset (kind changes, or an ancestor changes kind: the canvas counts as new). A
+//!   `scale_factor` from the host that is not finite or not positive is discarded by `UiApp` (the old scale is kept)
+//!   so it never reaches here.
+//! - **Attaching a handler midway.** Only what has reached the handler counts as "reported". A `focusable(true)`
+//!   canvas without [`Canvas::on_event`] that receives focus or gets a size has no listener and nothing is recorded;
+//!   the first frame in which the app attaches a handler (same canvas, not reset) reports the current state:
+//!   `Resized` with the size at that moment and `FocusGained` if focused, before any key. Removing the handler and
+//!   attaching it again reports only what changed while removed (a different size, focus regained); state-loss
+//!   notifications happening while there is no handler are received by no one.
+//! - **IME.** When the canvas has focus and has a [`Canvas::ime_cursor_area`], the UI converts the area to absolute
+//!   coordinates and reports it to the host when the **canvas's** area changes (or the canvas has just received
+//!   focus), and only if it differs from the area **last actually sent to the host**. That last area is a single
+//!   state shared with `UiCx::set_ime_cursor_area`: the app reports A, the canvas reports B, the app reports A again,
+//!   then the host gets A (the canvas does not take B back until its area changes or it receives focus again); losing
+//!   and regaining focus while the host still holds exactly the canvas's area does not report it again. A focused
+//!   canvas that drops `ime_cursor_area` (even for one frame) has its area forgotten: declaring the same area again
+//!   after the app has set another one still reaches the host.
 
 use crate::components::{Element, ElementKind};
 use crate::engine::display_list::{ClipGroup, ClipShape};
@@ -121,7 +130,7 @@ pub(crate) use crate::components::kinds::canvas::TextMeter;
 pub use crate::components::kinds::canvas::{Canvas, CanvasEvent, CanvasPaint};
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Phần tử canvas, layout mặc định `Fill × Fill`.
+    /// Experimental: A canvas element, default layout `Fill × Fill`.
     pub fn canvas(c: Canvas<Msg>) -> Self {
         Self::new(ElementKind::Canvas { canvas: c }).fill()
     }

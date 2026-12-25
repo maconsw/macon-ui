@@ -8,14 +8,16 @@ use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 
-/// Experimental: số bước nhiều nhất một ô nhớ để hoàn tác và làm lại; quá thì bỏ bước cũ nhất.
+/// Experimental: the maximum number of steps an input remembers for undo and redo; beyond that the oldest is dropped.
 pub const UNDO_MAX_STEPS: usize = 256;
 
-/// Experimental: tổng số byte UTF-8 nhiều nhất của chữ (bị bỏ và được chèn) mà lịch sử một ô giữ: 2 MiB. Quá thì bỏ bước
-/// cũ nhất; một bước lớn hơn cả trần thì không giữ được, và mọi bước trước nó cũng bị bỏ.
+/// Experimental: the maximum total UTF-8 bytes of text (removed and inserted) that one input's history keeps: 2 MiB.
+/// Beyond that the oldest step is dropped; a step larger than the whole cap cannot be kept, and every step before it
+/// is dropped too.
 pub const UNDO_MAX_BYTES: usize = 2 << 20;
 
-/// Experimental: số byte nhiều nhất của một bước gộp (gõ hay xoá liền nhau); quá thì phần tiếp theo là bước mới.
+/// Experimental: the maximum bytes of one merged step (consecutive typing or deleting); beyond that the rest is a new
+/// step.
 pub const UNDO_GROUP_BYTES: usize = 4096;
 
 /// Loại của một bước: chỉ hai bước cùng loại, liền nhau, mới gộp được.

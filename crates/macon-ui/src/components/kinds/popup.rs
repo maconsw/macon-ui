@@ -3,13 +3,13 @@
 use crate::engine::geometry::Point;
 use crate::id::Key;
 
-/// Experimental: Chỗ mà nội dung của một [`Popup`](crate::widgets::popup::Popup) bám vào.
+/// Experimental: The place the content of a [`Popup`](crate::widgets::popup::Popup) is anchored to.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum Anchor {
-    /// Widget có khoá này đứng **trước** popup trong cây; nhiều widget cùng khoá thì lấy widget đứng sau cùng (tầng vẽ trên
-    /// cùng). Khoá nên là duy nhất trong cả cây.
+    /// The widget with this key that comes **before** the popup in the tree; if several widgets share the key, the
+    /// last one (topmost paint layer) is used. The key should be unique in the whole tree.
     Widget(Key),
-    /// Một điểm của cửa sổ (dp), ví dụ chỗ con trỏ.
+    /// A point of the window (dp), for example the pointer position.
     Point(Point),
 }

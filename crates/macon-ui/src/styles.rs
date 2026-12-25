@@ -1,10 +1,10 @@
-//! Typed style API, design tokens (màu, typography, spacing, radius).
+//! Typed style API, design tokens (color, typography, spacing, radius).
 //!
-//! Hiện có (experimental):
-//! - hàm thuần tính độ tương phản WCAG 2.x cho màu của engine (hợp alpha trong không gian tuyến tính, như
+//! Currently available (experimental):
+//! - pure functions computing WCAG 2.x contrast for the engine's colors (alpha compositing in linear space, like the
 //!   engine);
-//! - [`audit_text_contrast`]: duyệt một `DisplayList` và báo mọi đoạn chữ có tương phản với nền
-//!   dưới ngưỡng AA (dùng trong golden test của các widget).
+//! - [`audit_text_contrast`]: walks a `DisplayList` and reports every text run whose contrast against its background
+//!   is below the AA threshold (used in the widgets' golden tests).
 
 use std::collections::HashMap;
 
@@ -13,14 +13,14 @@ use crate::engine::geometry::{Color, Point, Rect, Size};
 use crate::engine::text::{MAX_FONT_DP, Span, TextStyle};
 use crate::layout_types::intersect;
 
-/// Experimental: Tỉ lệ tương phản tối thiểu WCAG 2.x mức AA cho chữ thường.
+/// Experimental: The WCAG 2.x AA minimum contrast ratio for normal text.
 pub const WCAG_AA_NORMAL_TEXT: f32 = 4.5;
 
-/// Experimental: Tỉ lệ tương phản tối thiểu WCAG 2.x mức AA (tiêu chí 1.4.11) cho thành phần giao diện
-/// và đối tượng đồ hoạ (viền ô nhập, vòng focus, biểu tượng).
+/// Experimental: The WCAG 2.x AA (criterion 1.4.11) minimum contrast ratio for user interface components
+/// and graphical objects (input borders, focus ring, icons).
 pub const WCAG_AA_NON_TEXT: f32 = 3.0;
 
-/// Experimental: Màu đục từ `0xRRGGBB` (sRGB 8 bit mỗi kênh).
+/// Experimental: An opaque color from `0xRRGGBB` (8-bit sRGB per channel).
 pub const fn hex(rgb: u32) -> Color {
     Color::rgb(
         ((rgb >> 16) & 0xFF) as f32 / 255.0,
@@ -83,25 +83,25 @@ fn composite(src: Color, dst: Color) -> Color {
     )
 }
 
-/// Experimental: Hợp `fg` (có alpha) lên `bg` được coi là đục; kết quả đục (alpha = 1). Kênh ngoài [0, 1]
-/// bị kẹp, NaN ở kênh màu coi là 0, NaN ở alpha coi là đục.
+/// Experimental: Composites `fg` (with alpha) over `bg`, treated as opaque; the result is opaque (alpha = 1). Channels
+/// outside [0, 1] are clamped, NaN in a color channel counts as 0, NaN in alpha counts as opaque.
 ///
-/// Phép hợp làm trong **không gian tuyến tính** rồi đổi lại sRGB, đúng như engine: engine đổi màu sRGB
-/// sang tuyến tính trước khi trộn alpha trên bề mặt sRGB. Vì vậy đen α 0,5 trên trắng ra sRGB ≈ 0,735
-/// (độ sáng tương đối 0,5), không phải 0,5 như khi trộn thẳng trên kênh sRGB.
+/// Compositing is done in **linear space** and then converted back to sRGB, exactly like the engine: the engine
+/// converts sRGB colors to linear before alpha blending on an sRGB surface. So black at α 0.5 over white gives sRGB ≈
+/// 0.735 (relative luminance 0.5), not 0.5 as when blending directly on sRGB channels.
 pub fn blend_over(fg: Color, bg: Color) -> Color {
     let c = composite(fg, Color::rgb(bg.r, bg.g, bg.b));
     Color::rgb(c.r, c.g, c.b)
 }
 
-/// Experimental: Độ sáng tương đối WCAG 2.x của màu (bỏ qua alpha), trong [0, 1].
+/// Experimental: The WCAG 2.x relative luminance of a color (alpha ignored), in [0, 1].
 pub fn relative_luminance(c: Color) -> f32 {
     let lin = |ch: f32| srgb_to_linear(sanitize(ch, 0.0));
     (0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)) as f32
 }
 
-/// Experimental: Tỉ lệ tương phản WCAG 2.x giữa `fg` và `bg`, trong [1, 21]. `fg` có alpha được hợp
-/// lên `bg` trước (trong không gian tuyến tính, xem [`blend_over`]); `bg` được coi là đục.
+/// Experimental: The WCAG 2.x contrast ratio between `fg` and `bg`, in [1, 21]. An `fg` with alpha is composited
+/// over `bg` first (in linear space, see [`blend_over`]); `bg` is treated as opaque.
 pub fn contrast_ratio(fg: Color, bg: Color) -> f32 {
     ratio_of_opaque(blend_over(fg, bg), bg)
 }
@@ -116,28 +116,29 @@ fn ratio_of_opaque(a: Color, b: Color) -> f32 {
     ((hi + 0.05) / (lo + 0.05)) as f32
 }
 
-/// Experimental: Một đoạn chữ có tương phản với nền thấp hơn ngưỡng, do [`audit_text_contrast`] báo.
+/// Experimental: A text run with contrast against its background below the threshold, reported by
+/// [`audit_text_contrast`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ContrastIssue {
-    /// Nội dung đoạn chữ.
+    /// The text content.
     pub text: String,
-    /// Gốc (góc trên-trái) của đoạn chữ, toạ độ dp tuyệt đối (đã cộng gốc của các viewport bao ngoài).
+    /// The origin (top-left corner) of the run, in absolute dp (enclosing viewports' origins added).
     pub origin: Point,
-    /// Màu chữ (có thể có alpha).
+    /// The text color (may have alpha).
     pub fg: Color,
-    /// Màu nền đã hợp (đục) tại điểm thăm dò cho tương phản xấu nhất của màu này: một trong các điểm dọc dòng
-    /// đầu (xem [`audit_text_contrast`]); điểm đầu là `origin + (1, 1)`, hoặc điểm gần nhất trong clip nếu chữ
-    /// bị clip một phần.
+    /// The composited (opaque) background color at the probe point giving the worst contrast for this color: one of the
+    /// points along the first line (see [`audit_text_contrast`]); the first point is `origin + (1, 1)`, or the nearest
+    /// point inside the clip if the text is partly clipped.
     pub bg: Color,
-    /// Tỉ lệ tương phản đo được.
+    /// The measured contrast ratio.
     pub ratio: f32,
-    /// Ngưỡng bị vi phạm ([`WCAG_AA_NORMAL_TEXT`]).
+    /// The violated threshold ([`WCAG_AA_NORMAL_TEXT`]).
     pub min: f32,
 }
 
 impl ContrastIssue {
-    /// Experimental: Dựng từ các trường (struct là `#[non_exhaustive]`).
+    /// Experimental: Builds from the fields (the struct is `#[non_exhaustive]`).
     pub const fn new(
         text: String,
         origin: Point,
@@ -752,84 +753,91 @@ fn audit_walk(
     }
 }
 
-/// Experimental: Duyệt `list` theo thứ tự vẽ và báo mọi đoạn chữ có tương phản với nền dưới
-/// [`WCAG_AA_NORMAL_TEXT`] (4,5).
+/// Experimental: Walks `list` in paint order and reports every text run whose contrast against its background is below
+/// [`WCAG_AA_NORMAL_TEXT`] (4.5).
 ///
-/// - Nền của một đoạn chữ là màu tại điểm thăm dò `origin + (1, 1)`: bắt đầu từ `clear` (màu xoá khung)
-///   rồi hợp lần lượt các rect đã vẽ **trước** đoạn chữ và chứa điểm đó. Rect đục thay hẳn nền; rect có
-///   alpha được hợp bằng [`blend_over`].
-/// - Rect chỉ có hiệu lực trong vùng clip của nó. Đoạn chữ nằm hoàn toàn ngoài clip (không giao với hộp chữ
-///   từ `origin` sang phải/xuống) thì không hiện, nên không bị báo. Đoạn chữ bị clip một phần vẫn được kiểm,
-///   tại điểm thăm dò dời vào phần giao với clip (gần góc trên-trái nhất); `ContrastIssue::bg` là nền tại
-///   điểm đã dời đó. Audit không có font để đo, nên hộp chữ là một **cận trên** ước lượng từ cỡ chữ lớn nhất
-///   (kể cả `Span::size`), số ký tự và số dòng (mỗi ký tự rộng tối đa 4 em, mỗi dòng cao tối đa 2 em; chữ
-///   có `max_width` coi là tối đa một ký tự mỗi dòng): chữ ngắn nằm xa clip không bị thăm dò, nhưng chữ ở
-///   gần clip có thể vẫn bị báo dù thật ra không chạm clip (báo thừa, không bỏ sót). Hộp đó còn được mở rộng
-///   về **mọi phía** thêm 1 em (cỡ chữ lớn nhất) và 1 dp làm tròn gốc, vì engine đặt glyph tại
-///   `origin + glyph.x + slot.left` và `origin + glyph.y - slot.top`: bearing âm, dấu hay ký tự cao đưa hình
-///   glyph sang trái/lên trên gốc, nên chữ có gốc ngay sau mép clip vẫn có thể hiện trong clip và không bị
-///   loại. Lề 1 em là ước lượng bảo thủ cho font thường gặp, không phải cận chứng minh được: font có glyph
-///   nhô xa hơn thế vẫn có thể bị bỏ sót.
-/// - Viewport là một lớp riêng (engine vẽ nội dung và chữ của nó vào texture rồi ghép texture lên khung):
-///   nền của nó là `background` và các rect bên trong, ghép lên nền bên dưới **tại từng điểm thăm dò**, nên
-///   viewport trong suốt đặt trên nền thay đổi theo vị trí vẫn ra đúng màu. Chữ trong viewport được đo đúng
-///   thứ tự đó: pixel có chữ và pixel không chữ cùng đi qua texture viewport rồi mới ghép xuống, nên chữ
-///   bán trong suốt trong viewport bán trong suốt bị suy giảm hai lần (alpha chữ rồi alpha texture), như trên
-///   màn hình. Toạ độ bên trong là cục bộ nhưng `origin` trong kết quả luôn là toạ độ tuyệt đối. Như engine,
-///   viewport lồng trong viewport và viewport rỗng/không hữu hạn bị bỏ qua (kể cả nội dung); không mô hình
-///   hoá giới hạn kích thước texture của GPU.
-/// - Phép hợp alpha trong không gian tuyến tính, khớp engine (xem [`blend_over`]).
-/// - Đoạn chữ chỉ có khoảng trắng không được kiểm. Chữ có alpha được hợp lên nền trước khi đo.
-/// - Mỗi màu hiệu lực của đoạn chữ được kiểm riêng: `Span::color` ghi đè `color` của đoạn, phần không thuộc
-///   span nào dùng `color` của đoạn. Mỗi màu vi phạm cho một [`ContrastIssue`] có `text` là phần chữ mang
-///   màu đó (`origin` vẫn là gốc cả đoạn, vì chưa có bố cục để định vị từng phần). Đoạn không có span cho đúng
-///   một issue với toàn bộ chữ. Span theo đúng quy tắc và thứ tự của engine: engine cắt chuỗi theo ngân sách
-///   instance TRƯỚC (tối đa một ký tự mỗi instance), rồi kiểm span trên chuỗi đã cắt: span bắt đầu ở hoặc sau
-///   chỗ cắt bị bỏ, `end` vượt chuỗi bị cắt; nếu còn span sai (rỗng, lệch ranh giới ký tự, chồng nhau, cỡ
-///   không hợp lệ) thì engine bỏ MỌI span, nên ở đây cũng chỉ dùng `color` của đoạn. Span bắt đầu ở hoặc
-///   sau chỗ cắt bị bỏ riêng TRƯỚC khi kiểm, nên một span sai (ví dụ span rỗng ở cuối chuỗi đã cắt) không
-///   làm mất các span hợp lệ ở trước nó, trong khi trên chuỗi đầy đủ nó làm engine bỏ cả tập; cắt không
-///   làm một tập hợp lệ thành sai.
-///   `ContrastIssue::text` chỉ gồm phần chữ được vẽ.
-/// - Giới hạn về ngân sách chữ: ngân sách cắt chuỗi của engine phụ thuộc cấu hình runtime (`ResourceBudget`,
-///   atlas, viewport, các primitive đã vẽ trước trong khung) mà audit không biết, nên audit dùng giá trị mặc
-///   định của engine ở rev đang ghim: `(1 << 30) / 64` = 16 777 216 ký tự mỗi đoạn (ngân sách 1 GiB, 64 byte
-///   mỗi instance, khung chưa giữ gì khác). Nếu app đặt `ResourceBudget` nhỏ hơn hoặc vẽ chữ cực dài, engine
-///   có thể cắt ở chỗ khác và kết quả về span có thể khác màn hình; app đó nên tự kiểm thêm.
-/// - Công cụ kiểm tra theo hướng bảo thủ nhưng KHÔNG đầy đủ, không phải mô phỏng từng pixel của engine: không
-///   dựng lại bố cục và raster, nên kết quả rỗng không bảo đảm mọi pixel chữ đạt (xem giới hạn thăm dò bên
-///   dưới); các giới hạn được nêu rõ ở đây.
-/// - **Chỉ áp cho glyph đơn sắc (chữ thường).** Glyph màu (emoji, bitmap màu) được engine vẽ bằng màu lấy từ
-///   atlas và **bỏ qua** `TextPrimitive::color` và `Span::color` (chỉ dùng alpha); audit không biết font nào
-///   cho glyph màu nào nên vẫn tính theo màu của đoạn: kết quả đạt hay không đạt cho các ký tự đó **không
-///   được kiểm** và không có giá trị. Đoạn lẫn emoji với chữ thường vẫn kiểm được phần chữ thường, nhưng
-///   `ContrastIssue::text` có thể chứa cả emoji. App có emoji hay ký tự màu nên tự kiểm riêng.
-/// - **Chữ chồng chữ không được mô hình hoá.** Chữ đã vẽ không được ghi vào lớp nền (không có bố cục để biết
-///   pixel nào có chữ, cả trong viewport đã ghép): chữ vẽ sau tại cùng vị trí chỉ được đo trên rect, bỏ qua
-///   chữ vẽ trước, nên kết quả không đổi theo thứ tự vẽ của hai chữ chồng nhau. App có chữ chồng nhau tự kiểm.
-/// - Hiệu năng: nền tại mỗi điểm thăm dò (tối đa 3) được tính một lần mỗi đoạn chữ (không phải mỗi màu), nên
-///   chi phí là (số đoạn chữ × số rect đã vẽ trước, nhân tối đa 3) cộng O(n log n) theo số span (sắp span theo
-///   vị trí, rồi gộp màu bằng bảng băm); chưa có chỉ mục không gian cho danh sách rất nhiều rect (xem các bench
-///   `bench_*` bị `#[ignore]`).
-/// - Giới hạn: không có bố cục nên không quét cả hộp chữ. Mỗi đoạn chữ được thăm dò tối đa 3 điểm trên dòng
-///   đầu: `origin + (1, 1)` và hai điểm ở nửa và ở hết một cận DƯỚI chiều rộng dòng đầu (số ký tự trước chỗ
-///   ngắt dòng cứng × cỡ chữ nhỏ nhất × 0,25 em), nên các điểm nằm trong chữ thật và không gây báo thừa; mỗi
-///   màu được lấy tương phản XẤU NHẤT qua các điểm đó, và `ContrastIssue::bg` là nền tại điểm xấu nhất. Phần
-///   chữ ở xa hơn cận dưới, các dòng sau, và chữ tự xuống dòng theo `max_width` (chỉ thăm dò điểm đầu) vẫn
-///   không được quét: kết quả rỗng **không** chứng minh toàn bộ chữ đạt tương phản khi nền đổi giữa đoạn chữ.
-///   Ngưỡng là [`WCAG_AA_NORMAL_TEXT`] (4,5) cho mọi cỡ chữ, chưa
-///   nới 3,0 cho chữ lớn (WCAG: ≥ 18 pt hoặc ≥ 14 pt đậm), nên chữ lớn có thể bị báo nghiêm hơn chuẩn.
-/// - Rect bo góc được xét đúng hình bo (`corner_radius` đã giới hạn như engine): điểm thăm dò ở góc đã bo
-///   không nhận màu rect đó. Chỉ xét màu nền của rect (viền không được tính; cạnh bo khử răng cưa không
-///   mô hình hoá, điểm thăm dò được coi là trong hoặc ngoài hẳn). Biến thể `Primitive` mới của engine bị bỏ qua; nội dung
-///   canvas là việc của app tự kiểm.
-/// - Clip bo góc ([`ClipShape::RoundedRect`](crate::engine::display_list::ClipShape)) cũng được xét đúng hình
-///   bo, cho cả rect, viewport và chữ: điểm thăm dò ở góc bị cắt không được dùng. Chữ có điểm đầu rơi vào góc đó
-///   được thăm dò tại chỗ còn hiện gần đó: trong hộp nhỏ nhất còn hiện, nới từ lõi glyph đầu dòng tới hộp chữ
-///   ước lượng (khi lõi bị cắt hết, điểm có thể xa hơn glyph thật, nên có thể báo thừa hoặc đọc nền mà glyph
-///   không tới); hai điểm còn lại của dòng đầu bị bỏ nếu rơi vào góc cắt. Giới hạn:
-///   cạnh khử răng cưa không mô hình hoá; hình vượt 32768 pixel vật lý engine chỉ cắt theo hộp bao, audit (tính
-///   bằng dp, không biết `scale`) vẫn bo góc.
+/// - A run's background is the color at probe point `origin + (1, 1)`: starting from `clear` (the frame clear color)
+///   then compositing in turn the rects drawn **before** the run and containing that point. An opaque rect replaces the
+///   background; a rect with alpha is composited with [`blend_over`].
+/// - A rect only takes effect within its clip area. A run entirely outside the clip (not intersecting the text box
+///   from `origin` rightward/downward) is not visible, so it is not reported. A partly clipped run is still checked,
+///   at a probe point moved into the intersection with the clip (nearest the top-left corner); `ContrastIssue::bg` is
+///   the background at that moved point. The audit has no font to measure with, so the text box is an **upper bound**
+///   estimated from the largest font size (including `Span::size`), character count and line count (each character at
+///   most 4 em wide, each line at most 2 em tall; text with `max_width` counts as at most one character per line):
+///   short text far from the clip is not probed, but text near the clip may still be reported although it does not
+///   actually touch the clip (over-reporting, no misses). That box is also expanded on **all sides** by a further 1 em
+///   (largest font size) and 1 dp for origin rounding, because the engine places glyphs at
+///   `origin + glyph.x + slot.left` and `origin + glyph.y - slot.top`: negative bearings, marks or tall characters put
+///   glyph shapes left of/above the origin, so text whose origin is just past the clip edge may still show inside the
+///   clip and is not excluded. The 1 em margin is a conservative estimate for common fonts, not a provable bound: a
+///   font with glyphs protruding further may still be missed.
+/// - A viewport is a separate layer (the engine paints its content and text into a texture then composites the texture
+///   onto the frame): its background is `background` and the rects inside, composited onto the background below **at
+///   each probe point**, so a transparent viewport over a background that varies with position still yields the right
+///   color. Text in a viewport is measured in that order: pixels with text and without text both go through the
+///   viewport texture before compositing down, so translucent text in a translucent viewport is attenuated twice (text
+///   alpha then texture alpha), as on screen. Coordinates inside are local but `origin` in the result is always
+///   absolute. Like the engine, a viewport nested in a viewport and empty/non-finite viewports are skipped (including
+///   content); the GPU texture size limit is not modeled.
+/// - Alpha compositing is in linear space, matching the engine (see [`blend_over`]).
+/// - Whitespace-only runs are not checked. Text with alpha is composited onto the background before measuring.
+/// - Each effective color of a run is checked separately: `Span::color` overrides the run's `color`, parts in no span
+///   use the run's `color`. Each violating color yields one [`ContrastIssue`] whose `text` is the text with that color
+///   (`origin` is still the whole run's origin, since there is no layout to locate each part). A run without spans
+///   yields exactly one issue with the whole text. Spans follow the engine's rules and order: the engine cuts the
+///   string by the instance budget FIRST (at most one character per instance), then checks spans on the cut string:
+///   spans starting at or after the cut are dropped, `end` past the string is cut; if a bad span remains (empty, off a
+///   character boundary, overlapping, invalid size) the engine drops ALL spans, so here only the run's `color` is used
+///   too. Spans starting at or after the cut are dropped individually BEFORE the check, so one bad span (e.g. an empty
+///   span at the end of the cut string) does not lose the valid spans before it, whereas on the full string it would
+///   make the engine drop the whole set; cutting does not turn a valid set into an invalid one.
+///   `ContrastIssue::text` contains only the drawn text.
+/// - Limitation on the text budget: the engine's string cut budget depends on runtime configuration (`ResourceBudget`,
+///   atlas, viewport, primitives drawn earlier in the frame) that the audit does not know, so the audit uses the
+///   engine's default at the pinned rev: `(1 << 30) / 64` = 16,777,216 characters per run (1 GiB budget, 64 bytes
+///   per instance, frame holding nothing else). If the app sets a smaller `ResourceBudget` or draws extremely long
+///   text, the engine may cut elsewhere and span results may differ from the screen; such an app should check further
+///   itself.
+/// - The checker errs on the conservative side but is NOT complete, not a per-pixel simulation of the engine: it does
+///   not rebuild layout and raster, so an empty result does not guarantee every text pixel passes (see the probing
+///   limitation below); the limitations are stated here.
+/// - **Applies only to monochrome glyphs (ordinary text).** Color glyphs (emoji, color bitmaps) are drawn by the engine
+///   with colors from the atlas and **ignore** `TextPrimitive::color` and `Span::color` (only alpha is used); the audit
+///   does not know which font yields which color glyph so it still computes with the run's color: pass or fail for
+///   those characters is **not checked** and has no value. A run mixing emoji and ordinary text can still be checked
+///   for the ordinary text, but `ContrastIssue::text` may contain the emoji too. Apps with emoji or color characters
+///   should check them separately.
+/// - **Text overlapping text is not modeled.** Drawn text is not recorded into the background layer (there is no layout
+///   to know which pixels have text, also in a composited viewport): text drawn later at the same position is only
+///   measured against rects, ignoring earlier text, so the result does not change with the paint order of two
+///   overlapping runs. Apps with overlapping text check it themselves.
+/// - Performance: the background at each probe point (at most 3) is computed once per run (not per color), so the
+///   cost is (number of runs × number of rects drawn before, times at most 3) plus O(n log n) in the number of spans
+///   (sorting spans by position, then merging colors with a hash table); there is no spatial index yet for lists with
+///   very many rects (see the `bench_*` benches marked `#[ignore]`).
+/// - Limitation: there is no layout so the whole text box is not scanned. Each run is probed at most at 3 points on the
+///   first line: `origin + (1, 1)` and two points at half and at the end of a LOWER bound of the first line's width
+///   (number of characters before the hard line break × smallest font size × 0.25 em), so the points lie inside real
+///   text and cause no over-reporting; each color takes the WORST contrast over those points, and `ContrastIssue::bg`
+///   is the background at the worst point. Text beyond the lower bound, later lines, and text wrapping by `max_width`
+///   (only the first point probed) are still not scanned: an empty result does **not** prove all text has passing
+///   contrast when the background changes within a run.
+///   The threshold is [`WCAG_AA_NORMAL_TEXT`] (4.5) for every text size, not yet
+///   relaxed to 3.0 for large text (WCAG: ≥ 18 pt or ≥ 14 pt bold), so large text may be reported more strictly than
+///   the standard.
+/// - Rounded rects are tested against their actual rounded shape (`corner_radius` limited as in the engine): a probe
+///   point in a rounded-off corner does not take that rect's color. Only the rect's fill color is considered (borders
+///   are not counted; antialiased rounded edges are not modeled, a probe point is treated as fully inside or outside).
+///   New engine `Primitive` variants are ignored; canvas content is for the app to check itself.
+/// - Rounded clips ([`ClipShape::RoundedRect`](crate::engine::display_list::ClipShape)) are also tested against their
+///   actual rounded shape, for rects, viewports and text: probe points in cut-off corners are not used. Text whose
+///   first point falls in such a corner is probed at a still-visible place nearby: in the smallest still-visible box,
+///   widening from the first glyph's core up to the estimated text box (when the core is entirely cut, the point may be
+///   farther than the real glyph, so it may over-report or read a background the glyph does not reach); the other two
+///   first-line points are dropped if they fall in a cut corner. Limitations:
+///   antialiased edges are not modeled; for shapes over 32768 physical pixels the engine only clips to the bounding
+///   box, while the audit (computing in dp, not knowing `scale`) still rounds the corners.
 pub fn audit_text_contrast(list: &DisplayList, clear: Color) -> Vec<ContrastIssue> {
     audit_with_char_limit(list, clear, DEFAULT_MAX_DRAWN_CHARS)
 }

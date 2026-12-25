@@ -13,7 +13,7 @@ pub(crate) const DOCK_TAG: &str = "dock";
 /// Cỡ nhỏ nhất mặc định của một nhóm, dp.
 const DEFAULT_MIN_GROUP: (f32, f32) = (120.0, 100.0);
 
-/// Experimental: Tab của một bảng: tiêu đề, huy hiệu, và có nút đóng hay không.
+/// Experimental: The tab of a panel: title, badge, and whether it has a close button.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DockTab {
     title: String,
@@ -22,7 +22,7 @@ pub struct DockTab {
 }
 
 impl DockTab {
-    /// Experimental: Tab với tiêu đề, chưa có huy hiệu, không đóng được.
+    /// Experimental: A tab with a title, no badge yet, not closable.
     #[must_use]
     pub fn new(title: impl Into<String>) -> Self {
         Self {
@@ -32,14 +32,14 @@ impl DockTab {
         }
     }
 
-    /// Experimental: Huy hiệu trạng thái cạnh tiêu đề.
+    /// Experimental: A status badge next to the title.
     #[must_use]
     pub fn status(mut self, status: StatusBadge) -> Self {
         self.status = Some(status);
         self
     }
 
-    /// Experimental: Có nút đóng (và phím Delete, nút chuột giữa) phát [`DockAction::Close`].
+    /// Experimental: Has a close button (and the Delete key, middle mouse button) that emits [`DockAction::Close`].
     #[must_use]
     pub fn closable(mut self, yes: bool) -> Self {
         self.closable = yes;
@@ -71,8 +71,8 @@ pub(crate) enum DockPart<Msg> {
     Splitter(SplitId, SplitAxis),
 }
 
-/// Experimental: Dữ liệu của [`ElementKind::Dock`](crate::components::ElementKind::Dock), dựng bởi [`Element::dock`]; app
-/// không đọc hay dựng trực tiếp.
+/// Experimental: The data of [`ElementKind::Dock`](crate::components::ElementKind::Dock), built by [`Element::dock`];
+/// apps do not read or construct it directly.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DockParts<Msg> {
     /// Rỗng khi cây không có bảng nào: con duy nhất (nếu có) chiếm cả dock.
@@ -81,7 +81,7 @@ pub struct DockParts<Msg> {
     pub(crate) on_action: Callback<DockAction, Msg>,
 }
 
-/// Experimental: Khung bảng ghép được, dựng từ một [`DockTree`] (xem [`crate::widgets::dock`]).
+/// Experimental: A dockable panel frame, built from a [`DockTree`] (see [`crate::widgets::dock`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Dock<Msg> {
     pub(crate) parts: DockParts<Msg>,
@@ -90,14 +90,14 @@ pub struct Dock<Msg> {
     pub(crate) empty: Option<Box<Element<Msg>>>,
 }
 
-/// Experimental: Khoá của thanh tab của nhóm `group` trong node `dock` chứa nó, để app focus nó bằng
-/// [`UiCx::focus`](crate::app::UiCx::focus).
+/// Experimental: The key of the tab bar of group `group` within the `dock` node containing it, so the app can focus it
+/// with [`UiCx::focus`](crate::app::UiCx::focus).
 #[must_use]
 pub fn dock_tabs_key(group: GroupId) -> Key {
     Key::new(format!("macon.dock.tabs.{}", group.number()))
 }
 
-/// Experimental: Khoá của nội dung bảng `panel` trong node `dock` chứa nó. Không đổi khi bảng sang nhóm khác.
+/// Experimental: The key of panel `panel`'s content within its `dock` node. Unchanged when the panel changes group.
 #[must_use]
 pub fn dock_panel_key(panel: &Key) -> Key {
     Key::new(format!("macon.dock.panel.{}", panel.as_str()))
@@ -109,12 +109,12 @@ pub(crate) fn dock_splitter_key(split: SplitId) -> Key {
 }
 
 impl<Msg> Dock<Msg> {
-    /// Experimental: Dock theo bố cục `tree`. `tab` được gọi cho **mọi** bảng, `content` chỉ cho bảng **đang chọn** của mỗi
-    /// nhóm; cả hai chạy ngay ở đây, theo thứ tự cây. `on_action` biến lệnh của người dùng thành thông điệp: app gọi
-    /// [`DockTree::apply`] với lệnh đó, hoặc bỏ qua để từ chối.
+    /// Experimental: A dock with layout `tree`. `tab` is called for **every** panel, `content` only for the
+    /// **selected** panel of each group; both run right here, in tree order. `on_action` turns user commands into
+    /// messages: the app calls [`DockTree::apply`] with that command, or ignores it to refuse.
     ///
-    /// `on_action` cũng được gọi **lúc dựng**, cho mỗi tab một lần (`Activate`), thêm một lần (`Close`) nếu tab đóng được,
-    /// để tạo sẵn thông điệp; nên nó phải là hàm thuần.
+    /// `on_action` is also called **at construction**, once per tab (`Activate`), plus once more (`Close`) if the tab
+    /// is closable, to precreate messages; so it must be a pure function.
     pub fn new(
         tree: &DockTree,
         mut tab: impl FnMut(&Key) -> DockTab,
@@ -214,15 +214,15 @@ impl<Msg> Dock<Msg> {
         }
     }
 
-    /// Experimental: Cỡ nhỏ nhất của một nhóm (dp), mặc định 120 × 100; không bao giờ thấp hơn thanh tab cộng một
-    /// `ControlTokens::min_target`. Chỉ khi dock không đủ chỗ cho mọi nhóm thì nhóm mới nhỏ hơn.
+    /// Experimental: The minimum size of a group (dp), default 120 × 100; never lower than the tab bar plus one
+    /// `ControlTokens::min_target`. Only when the dock lacks room for all groups is a group smaller.
     #[must_use]
     pub fn min_group(mut self, size: Size) -> Self {
         self.parts.min_group = size;
         self
     }
 
-    /// Experimental: Nội dung chiếm cả dock khi không còn bảng nào.
+    /// Experimental: Content filling the whole dock when no panel remains.
     #[must_use]
     pub fn empty(mut self, element: Element<Msg>) -> Self {
         self.empty = Some(Box::new(element));

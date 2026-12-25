@@ -1,61 +1,65 @@
-//! Thanh tab ([`TabBar`], U-TABS): mô tả, hình học, vẽ và logic sự kiện thuần.
+//! Tab bar ([`TabBar`], U-TABS): description, geometry, painting and pure event logic.
 //!
-//! `TabBar` là **một** phần tử lá của cây ([`ElementKind::TabBar`]):
-//! các tab không phải `WidgetId` riêng mà là vùng con do [`TabStrip`] tính từ hình chữ nhật của thanh. Vì vậy
-//! hình học dùng chung cho vẽ và hit-test nằm ở **một** chỗ ([`TabStrip::compute`]).
+//! `TabBar` is **one** leaf element of the tree ([`ElementKind::TabBar`]):
+//! tabs are not separate `WidgetId`s but subregions computed by [`TabStrip`] from the bar's rectangle. The geometry
+//! shared by painting and hit-test is therefore in **one** place ([`TabStrip::compute`]).
 //!
-//! # Hình học
+//! # Geometry
 //!
-//! - Cao bằng `controls.tab_bar_height` (sàn chiều cao của layout); rộng mặc định `Length::Fill(1.0)` (đặt bởi
-//!   [`Element::tab_bar`]). Chiều rộng `Hug` cho thanh rộng 0 vì lá không có kích thước tự nhiên: dùng `Fill`
-//!   hoặc `Fixed`.
-//! - Mỗi tab rộng `clamp(rộng_thanh / số_tab, min_width, max_width)`. Khi `số_tab × min_width` vượt bề rộng
-//!   thanh thì tab giữ `min_width` và thanh **cuộn ngang**: hai nút ◂ / ▸ (rộng `controls.min_target` = 24 dp,
-//!   cao bằng thanh) nằm ở hai đầu, vùng giữa là dải tab; thanh hẹp hơn `3 × min_target` không có nút cuộn (dải tab
-//!   là cả thanh, cuộn bằng con lăn và bàn phím). Độ lệch cuộn là `WidgetState::scroll_offset` của node (dp,
-//!   ngang), luôn được kẹp vào `[0, max_scroll]` khi dùng.
-//! - Tab chọn được đưa vào khung ([`TabStrip::reveal`]): thấy **trọn** khi dải tab rộng ít nhất một tab (thanh tràn
-//!   rộng ít nhất `min_width + 2 × min_target`, 144 dp với mặc định); dải hẹp hơn thì mép trái tab căn với mép trái
-//!   dải (thấy phần đầu: huy hiệu rồi nhãn).
-//! - Chỉ các tab giao với dải tab được vẽ và được tìm khi hit-test (O(số tab thấy được), không phải O(số tab)).
-//! - Mọi cạnh tab nằm trên lưới pixel; hai tab kề nhau dùng chung cạnh (không khe hở, không chồng).
+//! - As tall as `controls.tab_bar_height` (the layout height floor); default width `Length::Fill(1.0)` (set by
+//!   [`Element::tab_bar`]). A `Hug` width gives a bar of width 0 because a leaf has no natural size: use `Fill` or
+//!   `Fixed`.
+//! - Each tab is `clamp(bar_width / tab_count, min_width, max_width)` wide. When `tab_count × min_width` exceeds the
+//!   bar width, tabs keep `min_width` and the bar **scrolls horizontally**: two buttons ◂ / ▸
+//!   (`controls.min_target` = 24 dp wide, as tall as the bar) sit at both ends, the middle is the tab strip; a bar
+//!   narrower than `3 × min_target` has no scroll buttons (the tab strip is the whole bar, scrolled by wheel and
+//!   keyboard). The scroll offset is the node's `WidgetState::scroll_offset` (dp, horizontal), always clamped to
+//!   `[0, max_scroll]` when used.
+//! - The selected tab is brought into view ([`TabStrip::reveal`]): visible **entirely** when the tab strip is at least
+//!   one tab wide (an overflowing bar at least `min_width + 2 × min_target` wide, 144 dp with defaults); if the strip
+//!   is narrower, the tab's left edge is aligned with the strip's left edge (the start shows: badge then label).
+//! - Only tabs intersecting the tab strip are painted and searched on hit-test (O(number of visible tabs), not
+//!   O(number of tabs)).
+//! - Every tab edge lies on the pixel grid; two adjacent tabs share an edge (no gap, no overlap).
 //!
-//! # Vẽ
+//! # Painting
 //!
-//! | Phần | Vẽ |
+//! | Part | Painting |
 //! |---|---|
-//! | nền thanh | `surface_variant` |
-//! | tab chọn | nền `surface` **và** vạch dưới 2 dp `primary` (không chỉ khác màu); chữ `on_surface` |
-//! | tab khác | trong suốt, chữ `text_secondary`; có lớp hover `on_surface` khi được báo hover |
-//! | huy hiệu trạng thái | icon (`StatusBadge::icon`) và chữ ngắn (nếu có) cùng màu `StatusBadge::color`; **cắt** theo vùng huy hiệu của chính tab (từ mép trái tab tới mép trái nút đóng, hoặc lề phải trong nếu không đóng được; ∩ dải tab ∩ clip tổ tiên): huy hiệu dài hay tab hẹp thì bị cắt, không co, không lấn sang tab kế hay nút đóng; vùng rỗng thì không vẽ |
-//! | nút đóng | `Icon::Close`, chỉ hiện ở tab đang chọn hoặc đang hover, khi nằm trọn trong phần thấy được của **chính** tab đó (tab ∩ dải tab ∩ clip của tổ tiên; tab quá hẹp thì không có nút, nút không co) ([`TabBar::close_visible`], hit-test dùng cùng khung); vùng bấm là cả nút, ≥ 24×24 dp, không giao vùng bấm của tab khác |
-//! | nút cuộn | glyph ◂ / ▸ `text_secondary`; nút ở đầu không cuộn thêm được, hay bị clip của tổ tiên cắt, thì **không vẽ** và không bấm được |
+//! | bar background | `surface_variant` |
+//! | selected tab | `surface` background **and** a 2 dp `primary` underline (not just a color difference); text `on_surface` |
+//! | other tabs | transparent, text `text_secondary`; with an `on_surface` hover layer when reported hovered |
+//! | status badge | icon (`StatusBadge::icon`) and short text (if any) in the same color `StatusBadge::color`; **clipped** to the tab's own badge area (from the tab's left edge to the close button's left edge, or the inner right margin if not closable; ∩ tab strip ∩ ancestor clip): a long badge or narrow tab is clipped, not shrunk, does not intrude into the next tab or the close button; an empty area paints nothing |
+//! | close button | `Icon::Close`, shown only on the selected or hovered tab, when it lies entirely within the visible part of **that** tab (tab ∩ tab strip ∩ ancestor clip; a tab too narrow has no button, the button does not shrink) ([`TabBar::close_visible`], hit-test uses the same frame); the hit area is the whole button, ≥ 24×24 dp, not intersecting another tab's hit area |
+//! | scroll buttons | glyph ◂ / ▸ `text_secondary`; a button at an end that cannot scroll further, or clipped by an ancestor's clip, is **not painted** and cannot be clicked |
 //!
-//! Nhãn không có dấu "…": paint không có số đo chữ, nên nhãn dài bị **cắt** theo vùng nhãn của tab (clip).
-//! Vị trí dọc của chữ và độ rộng của huy hiệu dựa trên số đo danh nghĩa (`FixedAdvanceMeasure` 0,5 em, cao
-//! 1,25 em), có thể lệch khoảng 1 dp so với chữ thật; chính xác hơn khi `PaintInput` mang `TextMeasure` thật.
+//! Labels have no "…" mark: paint has no text measurements, so a long label is **clipped** to the tab's label area
+//! (clip). The vertical position of text and the width of the badge rely on nominal measurements
+//! (`FixedAdvanceMeasure` 0.5 em, 1.25 em tall), which may be off by about 1 dp from real text; more accurate when
+//! `PaintInput` carries a real `TextMeasure`.
 //!
-//! # Sự kiện
+//! # Events
 //!
-//! Logic sự kiện là các hàm thuần trên [`TabBar`]: [`TabBar::hit_test`], [`TabBar::click`], [`TabBar::key`],
-//! [`TabBar::wheel`]; kết quả là [`TabResponse`]. `UiApp` ghép chúng vào luồng sự kiện của U6 (mục "Thanh tab" ở
-//! tài liệu của `dispatch`): hover theo tab (`WidgetState::hover_part`), nhấp nút chính và nút giữa, con lăn, bàn
-//! phím khi thanh có focus, và đưa tab được chọn vào khung khi tab chọn đổi.
+//! Event logic is pure functions on [`TabBar`]: [`TabBar::hit_test`], [`TabBar::click`], [`TabBar::key`],
+//! [`TabBar::wheel`]; the result is [`TabResponse`]. `UiApp` plugs them into U6's event flow (section "Thanh tab" in
+//! the docs of `dispatch`): per-tab hover (`WidgetState::hover_part`), primary and middle button clicks, wheel,
+//! keyboard when the bar has focus, and bringing the selected tab into view when the selection changes.
 //!
-//! # Khung đã vẽ
+//! # Painted frame
 //!
-//! Mọi thứ con trỏ bấm được trên thanh đều đọc từ **một** cấu trúc, `TabFrame` (nội bộ crate): vùng bấm của từng
-//! tab đã cắt theo dải tab **và** clip hiệu lực (cả hai chiều), khoá của tab, cờ "nút đóng đã vẽ", hai nút cuộn đã
-//! vẽ, tab hover và tab chọn của khung. Vẽ dựng nó rồi vẽ theo nó; `UiApp` giữ đúng khung mà lần vẽ cuối đã dùng và
-//! chỉ thay nó khi vẽ khung mới (không thay khi con trỏ di chuyển). Lần nhấn, lần nhả, nút giữa và tab hover của
-//! `dispatch` đọc **chính** khung đó, nên thứ người dùng nhấp vào luôn là thứ đang hiện trên màn hình (Codex
-//! tabs-r1 #1, tabs-r2 #3, tabs-r3 #1, #2). Các hàm thuần [`TabBar::hit_test`], [`TabBar::click`] và
-//! [`TabBar::close_visible`] dựng cùng cấu trúc từ một [`TabStrip`] (thanh không bị tổ tiên cắt).
+//! Everything the pointer can click on the bar is read from **one** structure, `TabFrame` (crate-internal): each tab's
+//! hit area clipped to the tab strip **and** the effective clip (both directions), the tab's key, the "close button
+//! painted" flag, the two painted scroll buttons, the frame's hovered tab and selected tab. Painting builds it and
+//! paints from it; `UiApp` keeps exactly the frame the last paint used and replaces it only when painting a new frame
+//! (not when the pointer moves). Press, release, middle button and hovered tab in `dispatch` read **that very** frame,
+//! so what the user clicks is always what is currently on screen (Codex tabs-r1 #1, tabs-r2 #3, tabs-r3 #1, #2). The
+//! pure functions [`TabBar::hit_test`], [`TabBar::click`] and [`TabBar::close_visible`] build the same structure from
+//! a [`TabStrip`] (a bar not clipped by ancestors).
 //!
-//! Bàn phím (roving focus: tab đang focus **là** tab đang chọn, nên không có state focus riêng): ←/→ chuyển
-//! sang tab trước/sau và chọn ngay (vòng tròn, như mẫu tablist của WAI-ARIA); Home/End; Delete đóng tab đang
-//! chọn nếu đóng được; Enter/Space chọn tab hiện tại. Tổ hợp có Ctrl/Alt/Logo không bị xử lý (dành cho phím
-//! tắt của ứng dụng, ví dụ `Ctrl+Tab`).
+//! Keyboard (roving focus: the focused tab **is** the selected tab, so there is no separate focus state): ←/→ move to
+//! the previous/next tab and select it immediately (wrapping, like the WAI-ARIA tablist pattern); Home/End; Delete
+//! closes the selected tab if closable; Enter/Space selects the current tab. Chords with Ctrl/Alt/Logo are not handled
+//! (reserved for application shortcuts, for example `Ctrl+Tab`).
 
 use crate::components::kinds::tabs::{DEFAULT_MAX_WIDTH, DEFAULT_MIN_WIDTH};
 use crate::components::{Element, ElementKind, TextRole};
@@ -91,19 +95,20 @@ const GLYPH_RATIO: f32 = 0.75;
 const SCROLL_EPS: f32 = 1.0e-3;
 
 impl<Msg> TabBar<Msg> {
-    /// Experimental: Nút đóng của tab `index` có **hiện** không (thanh không bị tổ tiên cắt): tab đóng được, đang
-    /// chọn hoặc đang được trỏ (`hovered`), và nút nằm trọn trong phần thấy được của **chính** tab đó (tab ∩ dải tab
-    /// của `strip`): tab hẹp hơn nút cộng `spacing.xs` không có nút đóng (nút không co dưới `min_target`). Là cờ
-    /// "nút đóng đã vẽ" của khung tính từ `strip` (cùng cấu trúc mà vẽ và hit-test dùng, xem phần "Khung đã vẽ" ở
-    /// đầu module): nút không hiện thì nhấp nút chính vào chỗ của nó là nhấp vào thân tab (chọn). Đóng bằng Delete
-    /// (tab đang chọn) và nhấp giữa không phụ thuộc điều kiện này.
+    /// Experimental: Whether the close button of tab `index` is **shown** (bar not clipped by ancestors): the tab is
+    /// closable, selected or pointed at (`hovered`), and the button lies entirely within the visible part of **that**
+    /// tab (tab ∩ tab strip of `strip`): a tab narrower than the button plus `spacing.xs` has no close button (the
+    /// button does not shrink below `min_target`). It is the "close button painted" flag of the frame computed from
+    /// `strip` (the same structure painting and hit-test use, see "Painted frame" at the top of the module): when the
+    /// button is not shown, a primary click on its place is a click on the tab body (select). Closing with Delete
+    /// (selected tab) and middle click do not depend on this condition.
     pub fn close_visible(&self, strip: &TabStrip, index: usize, hovered: Option<usize>) -> bool {
         TabFrame::from_strip(self, strip.clone(), None, strip.scroll, hovered)
             .tab(index)
             .is_some_and(|t| t.close.is_some())
     }
 
-    /// Experimental: Hình học của thanh khi vẽ trong `rect` với độ lệch cuộn `scroll_offset` (xem
+    /// Experimental: The bar's geometry when painted in `rect` with scroll offset `scroll_offset` (see
     /// [`TabStrip::compute`]).
     pub fn strip(&self, rect: Rect, scroll_offset: f32, theme: &Theme, scale: f32) -> TabStrip {
         TabStrip::compute(
@@ -119,24 +124,24 @@ impl<Msg> TabBar<Msg> {
 }
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Thanh tab. Chiều rộng mặc định `Length::Fill(1.0)`; chiều cao là
+    /// Experimental: A tab bar. Default width `Length::Fill(1.0)`; height is
     /// `controls.tab_bar_height`.
     pub fn tab_bar(t: TabBar<Msg>) -> Self {
         Self::new(ElementKind::TabBar(t)).width(Length::Fill(1.0))
     }
 }
 
-/// Experimental: Vùng bấm được của thanh tab.
+/// Experimental: The clickable area of the tab bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TabHit {
-    /// Thân tab thứ `n` (chọn).
+    /// Body of the `n`th tab (select).
     Tab(usize),
-    /// Nút đóng của tab thứ `n` (chỉ khi tab đóng được).
+    /// Close button of the `n`th tab (only when the tab is closable).
     Close(usize),
-    /// Nút ◂ (chỉ khi cuộn sang trái được).
+    /// The ◂ button (only when it can scroll left).
     ScrollPrev,
-    /// Nút ▸ (chỉ khi cuộn sang phải được).
+    /// The ▸ button (only when it can scroll right).
     ScrollNext,
 }
 
@@ -155,35 +160,36 @@ pub(crate) enum TabTarget {
     ScrollNext,
 }
 
-/// Experimental: Kết quả xử lý một sự kiện trên thanh tab.
+/// Experimental: The result of handling an event on the tab bar.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum TabResponse<Msg> {
-    /// Không xử lý: sự kiện đi tiếp tới widget khác.
+    /// Not handled: the event goes on to other widgets.
     Ignored,
-    /// Chọn tab `index`: app nhận `msg` (`on_select` của tab). Nên cuộn tới tab đó bằng [`TabStrip::reveal`].
+    /// Select tab `index`: the app receives `msg` (the tab's `on_select`). It should scroll to that tab with
+    /// [`TabStrip::reveal`].
     Select {
-        /// Chỉ số tab.
+        /// Tab index.
         index: usize,
-        /// Thông điệp phát ra.
+        /// The emitted message.
         msg: Msg,
     },
-    /// Đóng tab `index`: app nhận `msg` (`on_close` của tab), không nhận `on_select`.
+    /// Close tab `index`: the app receives `msg` (the tab's `on_close`), not `on_select`.
     Close {
-        /// Chỉ số tab.
+        /// Tab index.
         index: usize,
-        /// Thông điệp phát ra.
+        /// The emitted message.
         msg: Msg,
     },
-    /// Đổi độ lệch cuộn thành giá trị này (dp, đã kẹp): ghi vào `WidgetState::scroll_offset`.
+    /// Change the scroll offset to this value (dp, already clamped): write it into `WidgetState::scroll_offset`.
     Scroll(f32),
 }
 
 impl<Msg: Clone> TabBar<Msg> {
-    /// Experimental: Vùng bấm tại `position` (dp, cùng hệ toạ độ với `strip`). `None` nếu ngoài thanh, ở vùng
-    /// trống, hoặc ở nút cuộn không dùng được. `hovered` là tab đang được vẽ ở trạng thái hover (như ở vẽ):
-    /// [`TabHit::Close`] chỉ khi nút đóng đang hiện ([`TabBar::close_visible`]). Tính trên khung của `strip` (thanh
-    /// không bị tổ tiên cắt), cùng cấu trúc mà `UiApp` vẽ và hit-test.
+    /// Experimental: The hit area at `position` (dp, same coordinate system as `strip`). `None` if outside the bar, in
+    /// empty space, or on an unusable scroll button. `hovered` is the tab being painted in the hover state (as in
+    /// painting): [`TabHit::Close`] only when the close button is shown ([`TabBar::close_visible`]). Computed on the
+    /// frame of `strip` (bar not clipped by ancestors), the same structure `UiApp` paints and hit-tests.
     pub fn hit_test(
         &self,
         strip: &TabStrip,
@@ -196,12 +202,13 @@ impl<Msg: Clone> TabBar<Msg> {
         TabFrame::from_strip(self, strip.clone(), None, strip.scroll, hovered).hit(position)
     }
 
-    /// Experimental: Một cú nhấp hoàn chỉnh (nhấn rồi nhả tại cùng vị trí) bằng `button` tại `position`;
-    /// `hovered` như ở [`TabBar::hit_test`].
+    /// Experimental: A complete click (press then release at the same position) with `button` at `position`;
+    /// `hovered` as in [`TabBar::hit_test`].
     ///
-    /// - Nút chính: thân tab → chọn; nút đóng đang hiện → đóng (không chọn); nút cuộn → cuộn một tab.
-    /// - Nút giữa: đóng tab dưới con trỏ nếu đóng được (kể cả khi trỏ vào chỗ nút đóng, hiện hay không).
-    /// - Nút khác: không xử lý.
+    /// - Primary button: tab body → select; shown close button → close (no select); scroll button → scroll one tab.
+    /// - Middle button: close the tab under the pointer if closable (even when pointing at the close button's place,
+    ///   shown or not).
+    /// - Other buttons: not handled.
     pub fn click(
         &self,
         strip: &TabStrip,
@@ -224,8 +231,8 @@ impl<Msg: Clone> TabBar<Msg> {
         }
     }
 
-    /// Experimental: Phím nhấn khi thanh có focus (xem phần "Sự kiện" ở đầu module). Chỉ dùng cho sự kiện
-    /// nhấn (không dùng cho nhả).
+    /// Experimental: A key pressed while the bar has focus (see "Events" at the top of the module). Only use for press
+    /// events (not for releases).
     pub fn key(&self, key: &Key, modifiers: &Modifiers) -> TabResponse<Msg> {
         if modifiers.ctrl || modifiers.alt || modifiers.logo || self.tabs.is_empty() {
             return TabResponse::Ignored;
@@ -249,9 +256,9 @@ impl<Msg: Clone> TabBar<Msg> {
         target.map_or(TabResponse::Ignored, |i| self.select(i))
     }
 
-    /// Experimental: Con lăn tại thanh. Trục ngang (`x`) cùng chiều với `scroll_row` (`x > 0` về đầu, theo
-    /// winit); con lăn dọc (`y`) cũng cuộn ngang (`y < 0`, tức cuộn xuống, đi sang phải). Không cuộn được
-    /// (không tràn, hoặc đã ở đầu mút) thì `Ignored` để sự kiện đi tiếp.
+    /// Experimental: The wheel over the bar. The horizontal axis (`x`) has the same direction as `scroll_row` (`x > 0`
+    /// toward the start, per winit); the vertical wheel (`y`) also scrolls horizontally (`y < 0`, that is scrolling
+    /// down, goes right). If it cannot scroll (no overflow, or already at an end) it is `Ignored` so the event goes on.
     pub fn wheel(&self, strip: &TabStrip, delta: ScrollDelta) -> TabResponse<Msg> {
         let (x, y, unit) = match delta {
             ScrollDelta::Lines { x, y } => (x, y, WHEEL_LINE_DP),
@@ -362,7 +369,7 @@ pub(crate) fn nominal(text: &str, style: &TextStyle) -> Size {
     FixedAdvanceMeasure::new(0.5).measure(text, style)
 }
 
-/// Experimental: Hình học của thanh tab trong một hình chữ nhật cụ thể: nguồn **duy nhất** cho vẽ và hit-test.
+/// Experimental: The tab bar geometry in a given rectangle: the **only** source for painting and hit-test.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct TabStrip {
@@ -397,12 +404,13 @@ pub(crate) struct TabSlots {
 }
 
 impl TabStrip {
-    /// Experimental: Tính hình học cho `count` tab trong `bar` (hình chữ nhật của node, dp), bề rộng tab trong
-    /// `[min_width, max_width]` và độ lệch cuộn `scroll_offset` (được kẹp). Không panic với đầu vào bất kỳ.
+    /// Experimental: Compute the geometry for `count` tabs in `bar` (the node's rectangle, dp), tab width within
+    /// `[min_width, max_width]` and scroll offset `scroll_offset` (clamped). Does not panic on any input.
     ///
-    /// Khi tràn, hai nút cuộn (mỗi nút rộng `min_target`) chỉ có nếu thanh rộng ít nhất `3 × min_target`, tức
-    /// còn một dải tab ít nhất `min_target`; hai nút vì thế không bao giờ chồng nhau. Thanh hẹp hơn không có nút
-    /// cuộn: dải tab là cả thanh, cuộn bằng con lăn và bàn phím (chọn tab thì tab được đưa vào khung).
+    /// On overflow, the two scroll buttons (each `min_target` wide) exist only if the bar is at least
+    /// `3 × min_target` wide, that is a tab strip of at least `min_target` remains; so the two buttons never overlap.
+    /// A narrower bar has no scroll buttons: the tab strip is the whole bar, scrolled by wheel and keyboard (selecting
+    /// a tab brings it into view).
     pub fn compute(
         bar: Rect,
         count: usize,
@@ -465,49 +473,49 @@ impl TabStrip {
         out
     }
 
-    /// Experimental: Hình chữ nhật của cả thanh.
+    /// Experimental: The rectangle of the whole bar.
     pub fn bar(&self) -> Rect {
         self.bar
     }
 
-    /// Experimental: Dải chứa các tab (thanh trừ hai nút cuộn khi tràn).
+    /// Experimental: The strip holding the tabs (the bar minus the two scroll buttons on overflow).
     pub fn strip_rect(&self) -> Rect {
         self.strip
     }
 
-    /// Experimental: Bề rộng một tab (dp).
+    /// Experimental: Width of one tab (dp).
     pub fn tab_width(&self) -> f32 {
         self.tab_width
     }
 
-    /// Experimental: Độ lệch cuộn hiệu lực (đã kẹp).
+    /// Experimental: The effective scroll offset (clamped).
     pub fn scroll(&self) -> f32 {
         self.scroll
     }
 
-    /// Experimental: Độ lệch cuộn lớn nhất.
+    /// Experimental: The maximum scroll offset.
     pub fn max_scroll(&self) -> f32 {
         self.max_scroll
     }
 
-    /// Experimental: Tab có tràn (phải cuộn, có nút ◂ ▸) không.
+    /// Experimental: Whether the tabs overflow (must scroll, with ◂ ▸ buttons).
     pub fn overflow(&self) -> bool {
         self.overflow
     }
 
-    /// Experimental: Có hai nút cuộn ◂ ▸ không: tràn **và** thanh rộng ít nhất `3 × min_target` (xem
-    /// [`TabStrip::compute`]).
+    /// Experimental: Whether there are two scroll buttons ◂ ▸: overflow **and** the bar is at least `3 × min_target`
+    /// wide (see [`TabStrip::compute`]).
     pub fn has_scroll_buttons(&self) -> bool {
         self.buttons
     }
 
-    /// Experimental: Số tab.
+    /// Experimental: Number of tabs.
     pub fn count(&self) -> usize {
         self.count
     }
 
-    /// Experimental: Kẹp `offset` vào `[0, max_scroll]` theo hướng: `+∞` thành `max_scroll`, `-∞` thành 0,
-    /// `NaN` thành 0.
+    /// Experimental: Clamp `offset` to `[0, max_scroll]` by direction: `+∞` becomes `max_scroll`, `-∞` becomes 0,
+    /// `NaN` becomes 0.
     pub fn clamp_scroll(&self, offset: f32) -> f32 {
         if offset.is_nan() {
             0.0
@@ -516,17 +524,17 @@ impl TabStrip {
         }
     }
 
-    /// Experimental: Cuộn sang trái được không.
+    /// Experimental: Whether it can scroll left.
     pub fn can_scroll_prev(&self) -> bool {
         self.overflow && self.scroll > SCROLL_EPS
     }
 
-    /// Experimental: Cuộn sang phải được không.
+    /// Experimental: Whether it can scroll right.
     pub fn can_scroll_next(&self) -> bool {
         self.overflow && self.scroll < self.max_scroll - SCROLL_EPS
     }
 
-    /// Experimental: Nút ◂; rỗng (kích thước 0, không chứa điểm nào) khi không có nút cuộn
+    /// Experimental: The ◂ button; empty (size 0, containing no point) when there are no scroll buttons
     /// ([`has_scroll_buttons`](Self::has_scroll_buttons)).
     pub fn prev_button(&self) -> Rect {
         if !self.buttons {
@@ -538,7 +546,7 @@ impl TabStrip {
         )
     }
 
-    /// Experimental: Nút ▸; rỗng khi không có nút cuộn.
+    /// Experimental: The ▸ button; empty when there are no scroll buttons.
     pub fn next_button(&self) -> Rect {
         if !self.buttons {
             return self.empty_rect();
@@ -565,9 +573,9 @@ impl TabStrip {
         snap_to_pixel(v, self.scale)
     }
 
-    /// Experimental: Hình chữ nhật của tab `index` (có thể nằm ngoài dải tab khi đang cuộn: người vẽ phải clip
-    /// theo [`strip_rect`](Self::strip_rect)). `index >= count` (kể cả `usize::MAX`) cho hình chữ nhật **rỗng**
-    /// (kích thước 0, không chứa điểm nào).
+    /// Experimental: The rectangle of tab `index` (may lie outside the tab strip while scrolled: the painter must clip
+    /// to [`strip_rect`](Self::strip_rect)). `index >= count` (including `usize::MAX`) gives an **empty** rectangle
+    /// (size 0, containing no point).
     pub fn tab_rect(&self, index: usize) -> Rect {
         if index >= self.count {
             return self.empty_rect();
@@ -583,8 +591,9 @@ impl TabStrip {
         )
     }
 
-    /// Experimental: Chỉ số tab có thân chứa `position`, chỉ xét **trong dải tab** (phần tab bị cuộn ra ngoài dải
-    /// hay nằm dưới nút cuộn không nhận click). `None` ở nút cuộn, vùng trống hoặc ngoài thanh. O(1).
+    /// Experimental: Index of the tab whose body contains `position`, considering only **within the tab strip** (tab
+    /// parts scrolled out of the strip or under a scroll button do not receive clicks). `None` on a scroll button,
+    /// empty space or outside the bar. O(1).
     pub fn tab_at(&self, position: Point) -> Option<usize> {
         if !self.strip.contains(position) || self.tab_width <= 0.0 || self.count == 0 {
             return None;
@@ -611,12 +620,13 @@ impl TabStrip {
         out
     }
 
-    /// Experimental: Nút đóng của tab `index`: hình vuông cạnh `controls.tab_close_size` (không nhỏ hơn
-    /// `min_target`), sát mép phải tab, căn giữa theo chiều dọc. Rỗng nếu `index >= count`.
+    /// Experimental: Close button of tab `index`: a square of side `controls.tab_close_size` (no smaller than
+    /// `min_target`), against the tab's right edge, vertically centred. Empty if `index >= count`.
     ///
-    /// Đây là chỗ **đặt** nút, chưa phải vùng bấm: tab hẹp hơn cạnh nút cộng `spacing.xs` (ví dụ
-    /// `tab_width(24, 24)` với nút 28 dp) cho hình chữ nhật tràn khỏi tab. Nút chỉ hiện và bấm được khi nằm trọn
-    /// trong phần thấy được của chính tab đó ([`TabBar::close_visible`]).
+    /// This is where the button is **placed**, not yet a hit area: a tab narrower than the button side plus
+    /// `spacing.xs` (for example `tab_width(24, 24)` with a 28 dp button) gives a rectangle spilling out of the tab.
+    /// The button is only shown and clickable when it lies entirely within the visible part of that tab
+    /// ([`TabBar::close_visible`]).
     pub fn close_rect(&self, index: usize) -> Rect {
         if index >= self.count {
             return self.empty_rect();
@@ -633,7 +643,7 @@ impl TabStrip {
         )
     }
 
-    /// Experimental: Các chỉ số tab giao với dải tab (chỉ các tab này được vẽ).
+    /// Experimental: Indices of the tabs intersecting the tab strip (only these are painted).
     pub fn visible_range(&self) -> Range<usize> {
         if self.count == 0 || self.tab_width <= 0.0 || self.strip.size.width <= 0.0 {
             return 0..0;
@@ -645,16 +655,18 @@ impl TabStrip {
         first.min(self.count)..last.saturating_add(1).min(self.count)
     }
 
-    /// Experimental: Độ lệch cuộn đưa tab `index` vào khung. Gọi sau khi chọn tab bằng bàn phím hoặc khi app đổi
-    /// tab chọn.
+    /// Experimental: The scroll offset that brings tab `index` into view. Call after selecting a tab by keyboard or
+    /// when the app changes the selected tab.
     ///
-    /// - Dải tab rộng ít nhất một tab: độ lệch **nhỏ nhất** đưa tab vào trọn dải (giữ nguyên nếu đã thấy trọn).
-    ///   Khi tràn, điều này cần thanh rộng ít nhất `min_width + 2 × min_target` (144 dp với mặc định) nếu có nút cuộn.
-    /// - Dải tab hẹp hơn một tab (thanh hẹp hơn mức trên): không vị trí nào thấy trọn tab, nên mép trái tab được căn
-    ///   với mép trái dải: phần đầu tab (đệm trong, huy hiệu rồi nhãn) hiện ra. Giá trị không phụ thuộc độ lệch hiện
-    ///   tại.
+    /// - Tab strip at least one tab wide: the **smallest** offset that brings the tab entirely into the strip
+    ///   (unchanged if already fully visible). On overflow this needs a bar at least `min_width + 2 × min_target` wide
+    ///   (144 dp with defaults) when there are scroll buttons.
+    /// - Tab strip narrower than one tab (bar narrower than the above): no position shows the whole tab, so the tab's
+    ///   left edge is aligned with the strip's left edge: the start of the tab (inner padding, badge then label)
+    ///   shows. The value does not depend on the current offset.
     ///
-    /// Luôn idempotent: áp kết quả rồi gọi lại cho cùng tab thì không đổi (`reveal(reveal(x)) == reveal(x)`).
+    /// Always idempotent: applying the result and calling again for the same tab changes nothing
+    /// (`reveal(reveal(x)) == reveal(x)`).
     pub fn reveal(&self, index: usize) -> f32 {
         if !self.overflow || index >= self.count {
             return self.scroll;

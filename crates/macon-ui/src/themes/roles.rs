@@ -1,19 +1,19 @@
 //! Vai trò chữ [`TextRole`]: khoá chọn kiểu chữ trong `Typography`. Ở module con này để `themes` không phụ thuộc
 //! `components`; đường dẫn công khai là `macon_ui::components::TextRole` (`components` re-export).
 
-/// Experimental: Vai trò chữ (chọn kiểu chữ trong `Typography`, xem `Typography::style_for`).
+/// Experimental: Text role (selects the type style in `Typography`, see `Typography::style_for`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum TextRole {
-    /// Chú thích.
+    /// Caption.
     Caption,
-    /// Nội dung (mặc định).
+    /// Body (default).
     #[default]
     Body,
-    /// Tiêu đề phần.
+    /// Section title.
     Title,
-    /// Tiêu đề lớn.
+    /// Large heading.
     Headline,
-    /// Chữ đơn cách.
+    /// Monospace text.
     Mono,
 }

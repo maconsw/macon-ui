@@ -2,24 +2,24 @@
 
 use crate::id::Key;
 
-/// Experimental: Một mục của [`Menu`](crate::widgets::menu::Menu) hay [`Select`](crate::widgets::select::Select).
+/// Experimental: An item of a [`Menu`](crate::widgets::menu::Menu) or [`Select`](crate::widgets::select::Select).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct MenuItem<Msg> {
-    /// Khoá của mục, duy nhất trong menu.
+    /// The item's key, unique within the menu.
     pub key: Key,
-    /// Nhãn một dòng.
+    /// A one-line label.
     pub label: String,
-    /// Thông điệp khi chọn mục.
+    /// The message when the item is chosen.
     pub on_select: Msg,
-    /// Chọn được. Mục không chọn được vẽ mờ, và phím mũi tên bỏ qua nó.
+    /// Choosable. A non-choosable item is drawn dimmed, and arrow keys skip it.
     pub enabled: bool,
-    /// Mục là giá trị hiện tại (nền `selection`, và là mục hoạt động khi menu mở).
+    /// The item is the current value (`selection` background, and is the active item when the menu opens).
     pub selected: bool,
 }
 
 impl<Msg> MenuItem<Msg> {
-    /// Experimental: Mục `key` có nhãn `label`, phát `on_select` khi được chọn; chọn được, không phải giá trị hiện tại.
+    /// Experimental: Item `key` labeled `label`, emitting `on_select` when chosen; choosable, not the current value.
     pub fn new(key: impl Into<Key>, label: impl Into<String>, on_select: Msg) -> Self {
         Self {
             key: key.into(),
@@ -30,14 +30,14 @@ impl<Msg> MenuItem<Msg> {
         }
     }
 
-    /// Experimental: Cho phép (mặc định) hay không cho phép chọn mục.
+    /// Experimental: Allows (default) or disallows choosing the item.
     #[must_use]
     pub fn enabled(mut self, yes: bool) -> Self {
         self.enabled = yes;
         self
     }
 
-    /// Experimental: Mục là giá trị hiện tại (mặc định không).
+    /// Experimental: The item is the current value (not by default).
     #[must_use]
     pub fn selected(mut self, yes: bool) -> Self {
         self.selected = yes;

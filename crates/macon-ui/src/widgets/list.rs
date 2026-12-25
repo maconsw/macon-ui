@@ -1,90 +1,99 @@
-//! `ListView`: danh sách có nhóm và mục chọn (U-LIST), dùng cho thanh bên (spec 7.2) và bảng lệnh.
+//! `ListView`: a grouped list with selection (U-LIST), used for the sidebar (spec 7.2) and the command palette.
 //!
-//! # Mô hình
+//! # Model
 //!
-//! [`Element::list`] dựng **một node `list` có các hàng là con có khoá**, không phải một lá tự vẽ cả danh sách:
+//! [`Element::list`] builds **one `list` node whose rows are keyed children**, not a leaf that paints the whole list
+//! itself:
 //!
 //! ```text
-//! list                       focus được (một điểm dừng của Tab), giữ trạng thái `active_item`
-//! ├─ list_entry @<khoá nhóm>   tiêu đề nhóm (nếu nhóm có `title`): ▾/▸ và tên nhóm
-//! ├─ list_entry @<khoá mục>    mục
-//! └─ ...                       mọi hàng cao `controls.list_row_height`, rộng bằng danh sách
+//! list                       focusable (one Tab stop), holds the `active_item` state
+//! ├─ list_entry @<group key>   group header (if the group has a `title`): ▾/▸ and group name
+//! ├─ list_entry @<item key>    item
+//! └─ ...                       every row is `controls.list_row_height` tall, as wide as the list
 //! ```
 //!
-//! Hàng là widget thật (có `WidgetId` theo khoá, ADR 0017 H6), nên **mọi thứ con trỏ** (hit-test, hover, nhấn, capture,
-//! đếm nhấp đúp, phạm vi modal, vùng rỗng khi cuộn khỏi khung, kiểm vùng bấm) đi qua đúng một định nghĩa vùng của
-//! `InputIndex`; danh sách không tự tính vùng nào. Khoá của nhóm và của mục **chung một không gian** trong một danh sách
-//! (chúng là anh em cùng cha): trùng khoá là lỗi `reconcile` như mọi khoá trùng giữa anh em.
+//! Rows are real widgets (with a `WidgetId` by key, ADR 0017 H6), so **everything about the pointer** (hit-test, hover,
+//! press, capture, double-click counting, modal scope, the empty area when scrolled out of the frame, hit area checks)
+//! goes through exactly one area definition of the `InputIndex`; the list computes no area of its own. Group keys and
+//! item keys **share one space** within a list (they are siblings under the same parent): a duplicate key is a
+//! `reconcile` error like any duplicate key among siblings.
 //!
-//! # Trạng thái: `active_item`
+//! # State: `active_item`
 //!
-//! Mục **hoạt động** là mục mà bàn phím đang trỏ tới (vòng focus vẽ quanh hàng đó khi danh sách có focus). Nó là
-//! `WidgetState::active_item` của node `list` (khoá của hàng; có thể là hàng tiêu đề nhóm), tách khỏi mục **chọn**
-//! (`ListItem::selected`, do app giữ và truyền qua `view`). Có **ba đường ghi**, thuộc hai nhóm nguồn, đều qua setter
-//! `UiRuntime::set_active_item` (H5): thao tác của người dùng (`dispatch`: nhấn một hàng ở `press`, phím điều hướng ở
-//! `list_navigate`) và bước chốt khung `dispatch::settle_active`, làm cho giá trị lưu **luôn trỏ vào một hàng đang có**
-//! (`resolve_active`). Vẽ vòng focus và cuộn-vào-khung chỉ **đọc** giá trị đã chốt.
+//! The **active** item is the one the keyboard is pointing at (the focus ring is drawn around that row when the list
+//! has focus). It is the `WidgetState::active_item` of the `list` node (the row key; may be a group header row),
+//! separate from the **selected** item (`ListItem::selected`, held by the app and passed in through `view`). There are
+//! **three write paths**, in two groups of sources, all through the setter `UiRuntime::set_active_item` (H5): user
+//! actions (`dispatch`: pressing a row in `press`, navigation keys in `list_navigate`) and the frame settle step
+//! `dispatch::settle_active`, which makes the stored value **always point to an existing row** (`resolve_active`).
+//! Painting the focus ring and scroll-into-view only **read** the settled value.
 //!
-//! `resolve_active` là **định nghĩa duy nhất** của "hàng hoạt động": khoá đã lưu nếu hàng đó còn; không thì mục đang
-//! chọn đầu tiên; không thì hàng đầu tiên; danh sách rỗng thì không có.
+//! `resolve_active` is the **only definition** of the "active row": the stored key if that row still exists; otherwise
+//! the first selected item; otherwise the first row; an empty list has none.
 //!
-//! # Bàn phím
+//! # Keyboard
 //!
-//! Khi `list` có focus (`respond`, một hàm thuần; mọi phím đi qua nó, cả lần lặp):
+//! When the `list` has focus (`respond`, a pure function; every key goes through it, repeats included):
 //!
-//! | Phím | Việc |
+//! | Key | Action |
 //! |---|---|
-//! | ↑ / ↓ | dời mục hoạt động một hàng (không quay vòng; dừng ở đầu/cuối); giữ phím thì lặp |
-//! | Home / End | về hàng đầu / cuối; lần lặp không làm gì thêm |
-//! | Enter | mục: `on_activate`, không có thì `on_select`; tiêu đề nhóm: `on_toggle` |
-//! | Space | mục: `on_select`; tiêu đề nhóm: `on_toggle` |
-//! | ← | tiêu đề đang mở: `on_toggle` (thu). Mục trong nhóm có tiêu đề đang mở: hoạt động nhảy lên tiêu đề rồi `on_toggle` (để mục hoạt động không biến mất khi nhóm thu). Nhóm không có `on_toggle`: không làm gì |
-//! | → | tiêu đề đang thu: `on_toggle` (mở). Còn lại: không làm gì |
+//! | ↑ / ↓ | move the active item one row (no wrap-around; stops at the start/end); repeats while held |
+//! | Home / End | go to the first / last row; repeats do nothing more |
+//! | Enter | item: `on_activate`, without it `on_select`; group header: `on_toggle` |
+//! | Space | item: `on_select`; group header: `on_toggle` |
+//! | ← | expanded header: `on_toggle` (collapse). Item in a group with an expanded header: active jumps to the header then `on_toggle` (so the active item does not vanish when the group collapses). Group without `on_toggle`: nothing |
+//! | → | collapsed header: `on_toggle` (expand). Otherwise: nothing |
 //!
-//! Phím có Ctrl/Alt/Logo, PageUp/PageDown và mọi phím khác không được danh sách dùng; vì danh sách có hành vi riêng nên
-//! chúng bị nuốt như ở nút (không tới app). Tab/Shift+Tab rời khỏi danh sách (một điểm dừng cho cả danh sách).
-//! `on_toggle` là thông điệp **không mang giá trị**: app tự đảo `collapsed`, nên ← chỉ phát khi nhóm đang mở và →
-//! chỉ phát khi đang thu (không thì phím bấm lặp lại sẽ đóng rồi mở).
+//! Keys with Ctrl/Alt/Logo, PageUp/PageDown and all other keys are not used by the list; because the list has its own
+//! behavior they are swallowed as on a button (they do not reach the app). Tab/Shift+Tab leaves the list (one Tab stop
+//! for the whole list). `on_toggle` is a message that **carries no value**: the app flips `collapsed` itself, so ← only
+//! emits when the group is expanded and → only when it is collapsed (otherwise repeated key presses would close and
+//! then reopen it).
 //!
-//! # Chuột
+//! # Mouse
 //!
-//! Nhấn một hàng: danh sách nhận focus, hàng đó thành mục hoạt động (lúc nhấn, như nút lấy focus lúc nhấn) và **không**
-//! cuộn (cuộn giữa lúc nhấn và nhả làm hàng dời khỏi dưới con trỏ). Nhả trên chính hàng đó là một cú nhấp (`click`):
-//! lần nhấp thứ **lẻ** của chuỗi (500 ms, cùng hàng) chọn (`on_select`) hoặc, với tiêu đề nhóm, `on_toggle`; lần **chẵn**
-//! (nhấp đúp) kích hoạt (`on_activate`, không có thì `on_select`; tiêu đề nhóm: không làm gì để nhấp đúp không đóng
-//! rồi mở lại nhóm).
+//! Pressing a row: the list takes focus, that row becomes the active item (at press time, as a button takes focus at
+//! press) and it does **not** scroll (scrolling between press and release would move the row out from under the
+//! pointer). Releasing on that same row is a click (`click`): **odd** clicks of a sequence (500 ms, same row) select
+//! (`on_select`) or, for a group header, `on_toggle`; **even** ones (double-click) activate (`on_activate`, without it
+//! `on_select`; group header: nothing, so a double-click does not close and reopen the group).
 //!
-//! # Cuộn
+//! # Scrolling
 //!
-//! Dời mục hoạt động bằng phím báo `ScrollIntent::KeyboardFocus(list)` (cùng đường với Tab vào widget): bộ phân xử U7
-//! quyết định, và `active_row` là hộp được đưa vào khung (hàng hoạt động, không phải cả danh sách cao hàng nghìn
-//! dp). Danh sách **không tự cuộn** ở đâu cả.
+//! Moving the active item with keys reports `ScrollIntent::KeyboardFocus(list)` (the same path as Tabbing into a
+//! widget): the U7 arbiter decides, and `active_row` is the box brought into view (the active row, not the whole list
+//! thousands of dp tall). The list **never scrolls itself** anywhere.
 //!
-//! # Vẽ
+//! # Painting
 //!
-//! - Hàng mục: nền `selection` và vạch trái 2 dp `primary` nếu đang chọn; lớp hover/pressed `on_surface`; huy hiệu
-//!   (icon + chữ ngắn) ở đầu; chữ chính (`on_surface`), chữ phụ nối ngay sau (cùng một đoạn chữ, thành **span** cỡ
-//!   `caption`), chữ cuối hàng (`trailing`) ở mép phải. Mục trong nhóm có tiêu đề thụt vào bằng bề rộng chevron.
-//! - Hàng tiêu đề: chevron ▾ (mở) / ▸ (thu) và tên nhóm (`text_secondary`, `caption`).
-//! - Vòng focus của hàng hoạt động (khi danh sách có focus và cửa sổ có focus) nằm **bên trong** hàng
-//!   (`controls.focus_ring_width`): vòng chỉ chiếm đúng `rect` của hàng, nên khi hàng nằm trọn trong khung (sau cuộn-vào-khung bằng phím, test `random_reference_model_agrees_with_the_widget`) hai cạnh bên không bị clip của `ScrollView` cắt.
-//! - Vị trí và chỗ cắt chữ dùng số đo **thật** (U-LIST-MEASURE): ngay trước khi vẽ, `UiApp` tính hình học của các hàng
-//!   thấy được (một mô hình mép trên lưới pixel, gốc chữ là mép trái clip), đo mọi chuỗi nó cần và nhớ kết quả theo
-//!   (văn bản, kiểu chữ, scale, thế hệ chữ) trong `RowTexts`; hàng không đổi không tốn lần đo nào, và vẽ dùng đúng hình
-//!   học đã tính. **Quy tắc duy nhất**: bề rộng của thứ sẽ vẽ là số đo **liền chuỗi** của chính chuỗi (đoạn span) của
-//!   primitive (`UiHost::measure_text`); bảng vị trí con trỏ (cùng bản đo với ô nhập, U8b) chỉ đề xuất chỗ cắt. Mỗi đoạn
-//!   chữ giữ một tiền tố **cắt ở ranh giới grapheme** mà bề rộng liền chuỗi (đã đo) vừa vùng của nó: tiền tố dài nhất vừa
-//!   khi bề rộng tiền tố của host đơn điệu, cực đại cục bộ với mọi host (không có "…"; không tiền tố nào được xác nhận
-//!   vừa thì không vẽ), rồi vẫn cắt theo vùng. Chữ chính + phụ luôn nối liền nhau (một
-//!   đoạn; chữ phụ bị cắt trước). Gọi [`crate::paint::paint`] trực tiếp (không có host) thì đo danh nghĩa 0,5 em mỗi ký
-//!   tự.
-//! - Danh sách **không ảo hoá** (mọi hàng là node; chỉ hàng giao với clip được vẽ): chi phí mỗi lần dựng khung là O(số
-//!   hàng); số đo ở `changes/U-LIST.md`. Danh sách dài (từ vài trăm hàng) thì dùng [`crate::widgets::virtual_list`].
+//! - Item row: `selection` background and a 2 dp `primary` left bar if selected; `on_surface` hover/pressed layer;
+//!   badge (icon + short text) at the start; primary text (`on_surface`), secondary text right after it (same text run,
+//!   as a `caption`-sized **span**), trailing text (`trailing`) at the right edge. Items in a group with a header are
+//!   indented by the chevron width.
+//! - Header row: chevron ▾ (expanded) / ▸ (collapsed) and group name (`text_secondary`, `caption`).
+//! - The focus ring of the active row (when the list has focus and the window has focus) lies **inside** the row
+//!   (`controls.focus_ring_width`): the ring occupies exactly the row's `rect`, so when the row is entirely in view
+//!   (after scroll-into-view by keyboard, test `random_reference_model_agrees_with_the_widget`) the two sides are not
+//!   cut by the `ScrollView` clip.
+//! - Text positions and cut points use **real** measurements (U-LIST-MEASURE): right before painting, `UiApp` computes
+//!   the geometry of the visible rows (an edge model on the pixel grid, the text origin is the clip's left edge),
+//!   measures every string it needs and remembers results by (text, type style, scale, text generation) in `RowTexts`;
+//!   unchanged rows cost no measurement, and painting uses the geometry just computed. **The only rule**: the width of
+//!   what will be drawn is the **contiguous** measurement of the primitive's own string (span run)
+//!   (`UiHost::measure_text`); the cursor position table (same measure as the text input, U8b) only proposes where to
+//!   cut. Each text run keeps a prefix **cut at a grapheme boundary** whose contiguous (measured) width fits its area:
+//!   the longest fitting prefix when the host's prefix width is monotonic, a local maximum for any host (no "…"; if no
+//!   prefix is confirmed to fit, nothing is drawn), and it is still clipped to the area. Primary + secondary text are
+//!   always contiguous (one run; the secondary text is cut first). Calling [`crate::paint::paint`] directly (no host)
+//!   measures a nominal 0.5 em per character.
+//! - The list is **not virtualized** (every row is a node; only rows intersecting the clip are painted): the cost of
+//!   each frame build is O(number of rows); measurements are in `changes/U-LIST.md`. For long lists (from a few hundred
+//!   rows) use [`crate::widgets::virtual_list`].
 //!
-//! # Vô hiệu
+//! # Disabled
 //!
-//! `Element::disabled(true)` trên node `list` đặt vô hiệu cho **mọi hàng** (xem `Element::disabled`): không focus, không
-//! hover, không nhấn, vẽ mờ.
+//! `Element::disabled(true)` on the `list` node sets disabled on **every row** (see `Element::disabled`): no focus, no
+//! hover, no press, painted dimmed.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -122,28 +131,29 @@ const BAR_DP: f32 = 2.0;
 /// Phần tối đa của bề rộng hàng mà chữ `trailing` được chiếm.
 const TRAILING_SHARE: f32 = 0.4;
 
-/// Experimental: Một nhóm mục. Nhóm có `title` có hàng tiêu đề (▾/▸) và thụt các mục; nhóm không có `title` không có
-/// hàng tiêu đề, **luôn mở** (`collapsed` và `on_toggle` bị bỏ qua: không có chỗ để mở lại).
+/// Experimental: A group of items. A group with a `title` has a header row (▾/▸) and indents its items; a group without
+/// a `title` has no header row and is **always expanded** (`collapsed` and `on_toggle` are ignored: there is no place
+/// to reopen it).
 ///
-/// Dựng bằng [`ListSection::new`] và `title`, `collapsed`, `on_toggle` (struct `#[non_exhaustive]`).
+/// Build it with [`ListSection::new`] and `title`, `collapsed`, `on_toggle` (the struct is `#[non_exhaustive]`).
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ListSection<Msg> {
-    /// Khoá của nhóm, duy nhất trong cả danh sách (chung với khoá của mục).
+    /// Key of the group, unique within the whole list (shared with item keys).
     pub key: Key,
-    /// Tiêu đề; `None` là không có hàng tiêu đề.
+    /// Title; `None` means there is no header row.
     pub title: Option<String>,
-    /// Nhóm đang thu: các mục không có trong cây (chỉ khi có `title`).
+    /// The group is collapsed: the items are not in the tree (only when there is a `title`).
     pub collapsed: bool,
-    /// Phát khi người dùng thu/mở nhóm (nhấp tiêu đề, Enter/Space trên tiêu đề, ←/→). Thông điệp không mang giá trị:
-    /// app tự đảo `collapsed`. `None`: người dùng không thu/mở được nhóm.
+    /// Emitted when the user collapses/expands the group (click on the header, Enter/Space on the header, ←/→). The
+    /// message carries no value: the app flips `collapsed` itself. `None`: the user cannot collapse/expand the group.
     pub on_toggle: Option<Msg>,
-    /// Các mục.
+    /// The items.
     pub items: Vec<ListItem<Msg>>,
 }
 
 impl<Msg> ListSection<Msg> {
-    /// Experimental: Nhóm `key` gồm `items`, chưa có tiêu đề.
+    /// Experimental: Group `key` with `items`, no title yet.
     pub fn new(key: impl Into<Key>, items: Vec<ListItem<Msg>>) -> Self {
         Self {
             key: key.into(),
@@ -154,21 +164,21 @@ impl<Msg> ListSection<Msg> {
         }
     }
 
-    /// Experimental: Đặt tiêu đề (nhóm có hàng tiêu đề).
+    /// Experimental: Sets the title (the group has a header row).
     #[must_use]
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
         self
     }
 
-    /// Experimental: Đặt nhóm đang thu.
+    /// Experimental: Sets whether the group is collapsed.
     #[must_use]
     pub fn collapsed(mut self, yes: bool) -> Self {
         self.collapsed = yes;
         self
     }
 
-    /// Experimental: Đặt thông điệp thu/mở nhóm.
+    /// Experimental: Sets the group collapse/expand message.
     #[must_use]
     pub fn on_toggle(mut self, msg: Msg) -> Self {
         self.on_toggle = Some(msg);
@@ -176,33 +186,33 @@ impl<Msg> ListSection<Msg> {
     }
 }
 
-/// Experimental: Mô tả một danh sách: các nhóm (xem [`Element::list`]).
+/// Experimental: Describes a list: the groups (see [`Element::list`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ListView<Msg> {
     sections: Vec<ListSection<Msg>>,
 }
 
 impl<Msg> ListView<Msg> {
-    /// Experimental: Danh sách gồm `sections`, theo thứ tự.
+    /// Experimental: A list of `sections`, in order.
     pub fn new(sections: Vec<ListSection<Msg>>) -> Self {
         Self { sections }
     }
 
-    /// Experimental: Danh sách phẳng: một nhóm không tiêu đề chứa `items`.
+    /// Experimental: A flat list: one untitled group containing `items`.
     pub fn flat(items: Vec<ListItem<Msg>>) -> Self {
         Self::new(vec![ListSection::new("", items)])
     }
 
-    /// Experimental: Các nhóm.
+    /// Experimental: The groups.
     pub fn sections(&self) -> &[ListSection<Msg>] {
         &self.sections
     }
 }
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Danh sách có nhóm và mục chọn (xem [`crate::widgets::list`]). Rộng `Fill(1.0)`, cao bằng
-    /// `số hàng × controls.list_row_height`: đặt nó trong một `ScrollView` có chiều cao bị ràng buộc để cuộn. Focus
-    /// được (một điểm dừng của Tab cho cả danh sách).
+    /// Experimental: A grouped list with selection (see [`crate::widgets::list`]). Width `Fill(1.0)`, height
+    /// `row count × controls.list_row_height`: put it in a `ScrollView` with a constrained height to scroll. Focusable
+    /// (one Tab stop for the whole list).
     #[must_use]
     pub fn list(view: ListView<Msg>) -> Self {
         let mut children = Vec::new();
@@ -268,7 +278,7 @@ pub(crate) fn entry<Msg>(mut entry: ListEntry<Msg>) -> Element<Msg> {
 // Dữ kiện của hàng cho input
 // ---------------------------------------------------------------------------------------------
 
-/// Những gì input cần biết về một hàng (không có chữ hiển thị: chỉ mục input dựng lại mỗi khung, nên giữ nhỏ).
+/// What input needs to know about a row (no display text: the input index is rebuilt every frame, so keep it small).
 #[derive(Debug, Clone)]
 pub(crate) struct EntryFacts<Msg> {
     pub key: Key,
@@ -491,7 +501,7 @@ pub(crate) fn next_with_initial<Msg>(
         .find(|&at| rows[at].initial == Some(letter))
 }
 
-/// Kết quả của một phím: hàng hoạt động mới (chỉ số) và thông điệp phát ra.
+/// Result of one key: the new active row (index) and the message emitted.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Outcome<Msg> {
     pub active: usize,
@@ -981,9 +991,9 @@ impl RowTexts {
     }
 }
 
-/// Các hàng danh sách **thấy được** của một khung, theo chỉ số node (thứ tự duyệt trước, như `layout` và `paint`): ghi
-/// trong lượt dựng chỉ mục input đã có (`InputIndex::build`, cùng layout), để mỗi khung không phải duyệt cây tìm hàng
-/// (Codex list-measure-r5 #3).
+/// The **visible** list rows of one frame, by node index (preorder, like `layout` and `paint`): recorded during the
+/// existing input index build pass (`InputIndex::build`, same layout), so that each frame does not have to walk the
+/// tree looking for rows (Codex list-measure-r5 #3).
 pub(crate) struct RowIndex<'a, F> {
     /// Chỉ số node của các `ListEntry` thấy được ([`visible`]), tăng dần.
     pub rows: &'a [usize],
@@ -1384,8 +1394,8 @@ fn line_height(style: &TextStyle) -> f32 {
 // Vẽ
 // ---------------------------------------------------------------------------------------------
 
-/// Một đoạn chữ đã đặt chỗ: vùng cắt (hai mép trên lưới pixel), tung độ gốc chữ, và số byte đầu của chữ được vẽ. Gốc
-/// chữ **là** mép trái vùng ([`TextSlot::origin`]): gốc và clip không thể lệch nhau.
+/// A placed text run: clip area (two edges on the pixel grid), text origin y, and the number of leading bytes of the
+/// text drawn. The text origin **is** the left edge of the area ([`TextSlot::origin`]): origin and clip cannot diverge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct TextSlot {
     /// Vùng cắt: mép trái và mép phải trên lưới pixel của hàng ([`Grid`]); cao bằng hàng.
@@ -1498,7 +1508,7 @@ impl Grid {
     }
 }
 
-/// Hình học của một hàng (dp, đã snap): các ô, tính từ `rect` của hàng.
+/// Geometry of one row (dp, snapped): the slots, computed from the row's `rect`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RowGeometry {
     /// Ô icon (huy hiệu của mục, chevron của tiêu đề).

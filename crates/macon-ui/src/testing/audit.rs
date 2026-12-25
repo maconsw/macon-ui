@@ -3,22 +3,22 @@
 use crate::engine::display_list::{DisplayList, Primitive};
 use crate::engine::geometry::Point;
 
-/// Experimental: Một đoạn chữ có cỡ nhỏ hơn mức tối thiểu, do [`audit_text_sizes`] báo.
+/// Experimental: A piece of text smaller than the minimum size, reported by [`audit_text_sizes`].
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct TextSizeIssue {
-    /// Nội dung đoạn chữ.
+    /// The text content.
     pub text: String,
-    /// Gốc của đoạn chữ (toạ độ của danh sách chứa nó).
+    /// The origin of the text (in the coordinates of the list containing it).
     pub origin: Point,
-    /// Cỡ chữ đo được (dp): cỡ gốc, hoặc cỡ của một span nhỏ hơn mức tối thiểu.
+    /// The measured text size (dp): the base size, or the size of a span smaller than the minimum.
     pub size: f32,
-    /// Mức tối thiểu bị vi phạm (dp).
+    /// The minimum that was violated (dp).
     pub min: f32,
 }
 
 impl TextSizeIssue {
-    /// Experimental: Dựng từ các trường (struct là `#[non_exhaustive]`).
+    /// Experimental: Build from the fields (the struct is `#[non_exhaustive]`).
     pub const fn new(text: String, origin: Point, size: f32, min: f32) -> Self {
         Self {
             text,
@@ -29,11 +29,12 @@ impl TextSizeIssue {
     }
 }
 
-/// Experimental: Mọi đoạn chữ của khung giao diện có cỡ (hoặc cỡ của một span) nhỏ hơn `min` dp, theo thứ tự
-/// vẽ. Đi vào các nhóm clip (lồng nhau) nhưng **không** vào viewport: nội dung viewport (canvas) là việc
-/// của ứng dụng tự kiểm. Cỡ không phải số hữu hạn dương (chữ sẽ không được vẽ) cũng bị báo.
+/// Experimental: Every piece of text in the UI frame whose size (or the size of one of its spans) is below `min` dp,
+/// in paint order. It descends into (nested) clip groups but **not** into viewports: viewport (canvas) content is for
+/// the application to check itself. A size that is not a finite positive number (the text will not be painted) is
+/// reported too.
 ///
-/// Mỗi đoạn chữ báo nhiều nhất một lần (với cỡ nhỏ nhất vi phạm).
+/// Each piece of text is reported at most once (with the smallest violating size).
 pub fn audit_text_sizes(list: &DisplayList, min: f32) -> Vec<TextSizeIssue> {
     let mut issues = Vec::new();
     collect(list, min, &mut issues);

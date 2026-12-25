@@ -1,40 +1,47 @@
-//! `Popup`: lớp phủ neo vào một widget hay một điểm (nền của menu, ô chọn). U-POPUP.
+//! `Popup`: overlay anchored to a widget or a point (the basis of menus, pickers). U-POPUP.
 //!
-//! # Cấu trúc
-//! Popup là một tầng phủ như [`Modal`](crate::widgets::modal): app giữ trạng thái mở/đóng, có popup trong `view` là đang mở.
-//! Đặt nó làm con **cuối** của `Stack` gốc, không đặt cạnh neo: nhờ vậy nó vẽ trên cùng và không bị cha của neo cắt.
+//! # Structure
+//! Popup is an overlay layer like [`Modal`](crate::widgets::modal): the app holds the open/closed state, a popup
+//! present in `view` is open. Make it the **last** child of the root `Stack`, not next to the anchor: this way it
+//! paints on top and is not clipped by the anchor's parent.
 //!
 //! ```text
-//! stack [ form (có nút "file"), popup neo vào "file" khi app đang mở nó ]
+//! stack [ form (with button "file"), popup anchored to "file" while the app has it open ]
 //! ```
 //!
-//! # Đặt chỗ
-//! - Vùng cho phép là rect của nút `popup` (đầy `Stack` cha; với `Stack` gốc là cửa sổ). Nội dung không bao giờ lớn hơn vùng
-//!   này, kể cả khi nó đặt cỡ `Fixed`; nội dung dài thì đặt trong `scroll_view`.
-//! - Nội dung nằm dưới neo, cách `spacing.xs` (neo là điểm: không cách), mép trái trùng mép trái neo. Không đủ chỗ ở dưới thì
-//!   lật lên trên; cả hai phía không đủ thì ở phía dưới rồi kẹp vào vùng, có thể đè lên neo. Chiều ngang chỉ kẹp.
-//! - Chỗ đặt tính lại ở mỗi lần layout từ rect **đã cuộn** của neo. Neo bị cuộn khuất thì popup nằm sát mép vùng; không có neo
-//!   (không còn trong cây, đứng sau popup, điểm không hữu hạn) thì popup ở giữa vùng. Popup không tự đóng: app bỏ neo thì bỏ
-//!   luôn popup.
+//! # Placement
+//! - The allowed area is the rect of the `popup` node (fills the parent `Stack`; for the root `Stack` it is the
+//!   window). The content is never larger than this area, even when it sets a `Fixed` size; put long content in a
+//!   `scroll_view`.
+//! - The content sits below the anchor, `spacing.xs` away (no gap when the anchor is a point), left edge aligned with
+//!   the anchor's left edge. Without room below it flips above; if neither side has room it goes below and is clamped
+//!   into the area, possibly covering the anchor. Horizontally it is only clamped.
+//! - The position is recomputed on every layout from the anchor's **scrolled** rect. When the anchor is scrolled out of
+//!   sight the popup sits against the edge of the area; with no anchor (no longer in the tree, placed after the popup,
+//!   a non-finite point) the popup is in the middle of the area. A popup does not close itself: when the app drops the
+//!   anchor, it drops the popup too.
 //!
-//! # Hành vi
-//! Phạm vi focus, trả focus, hit-test và Esc là **cùng một mã** với `Modal` (`dispatch`), nên các quy tắc ở
-//! [`widgets::modal`](crate::widgets::modal) áp nguyên:
-//! - nhấn rồi nhả ngoài nội dung, hoặc Esc mà widget đang focus không giữ, phát [`Popup::on_dismiss`] của tầng trên cùng. Cú
-//!   nhấp đó không tới widget bên dưới, nên nhấp lại nút mở chỉ đóng popup;
-//! - Tab đi vòng trong popup; mở thì focus vào [`Popup::initial_focus`] hay widget focus được đầu tiên, đóng thì focus về chỗ
-//!   cũ;
-//! - popup trong modal, hay popup trên popup, là con đứng sau trong cùng `Stack`; mỗi lần Esc hay nhấp ngoài đóng một tầng.
+//! # Behavior
+//! Focus scope, focus restore, hit-test and Esc are **the same code** as for `Modal` (`dispatch`), so the rules at
+//! [`widgets::modal`](crate::widgets::modal) apply as they are:
+//! - pressing and releasing outside the content, or an Esc that the focused widget does not keep, emits
+//!   [`Popup::on_dismiss`] of the topmost layer. That click does not reach the widget underneath, so clicking the
+//!   opening button again only closes the popup;
+//! - Tab cycles within the popup; on open focus goes to [`Popup::initial_focus`] or the first focusable widget, on
+//!   close focus returns to where it was;
+//! - a popup in a modal, or a popup over a popup, is a later child in the same `Stack`; each Esc or outside click
+//!   closes one layer.
 //!
-//! Vẽ: khung quanh nội dung (nền `Surface`, viền `Outline`, bo `radius.medium`, đổi được bằng kiểu dáng đặt trên chính phần tử
-//! `popup`), không scrim. Popup không thêm padding cho nội dung.
+//! Painting: a frame around the content (`Surface` background, `Outline` border, `radius.medium` corners, changeable
+//! with styles set on the `popup` element itself), no scrim. Popup adds no padding to the content.
 
 use crate::components::{Element, ElementKind};
 use crate::id::Key;
 
 pub use crate::components::kinds::popup::Anchor;
 
-/// Experimental: Mô tả một lớp phủ neo; dựng bằng builder rồi đưa vào [`Element::popup`]. Hành vi ở tài liệu module.
+/// Experimental: Describes an anchored overlay; build it with the builders then pass it to [`Element::popup`]. Behavior
+/// is in the module documentation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Popup<Msg> {
     content: Box<Element<Msg>>,
@@ -45,7 +52,7 @@ pub struct Popup<Msg> {
 }
 
 impl<Msg> Popup<Msg> {
-    /// Experimental: Popup hiện `content` cạnh `anchor`; không `on_dismiss`, rộng theo nội dung.
+    /// Experimental: Popup showing `content` next to `anchor`; no `on_dismiss`, width follows content.
     pub fn new(anchor: Anchor, content: Element<Msg>) -> Self {
         Self {
             content: Box::new(content),
@@ -56,14 +63,14 @@ impl<Msg> Popup<Msg> {
         }
     }
 
-    /// Experimental: Thông điệp phát ra khi người dùng nhấp ngoài nội dung hoặc nhấn Esc.
+    /// Experimental: Message emitted when the user clicks outside the content or presses Esc.
     #[must_use]
     pub fn on_dismiss(mut self, m: Msg) -> Self {
         self.on_dismiss = Some(m);
         self
     }
 
-    /// Experimental: Khoá của widget (trong nội dung) nhận focus khi popup mở; cùng quy tắc tra với
+    /// Experimental: Key of the widget (in the content) that receives focus when the popup opens; same lookup rules as
     /// [`Modal::initial_focus`](crate::widgets::modal::Modal::initial_focus).
     #[must_use]
     pub fn initial_focus(mut self, key: impl Into<Key>) -> Self {
@@ -71,7 +78,7 @@ impl<Msg> Popup<Msg> {
         self
     }
 
-    /// Experimental: Nội dung không hẹp hơn neo (mặc định tắt). Không có tác dụng khi neo là điểm.
+    /// Experimental: The content is no narrower than the anchor (off by default). No effect when the anchor is a point.
     #[must_use]
     pub fn match_width(mut self, yes: bool) -> Self {
         self.match_width = yes;
@@ -80,8 +87,8 @@ impl<Msg> Popup<Msg> {
 }
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Lớp phủ neo (xem [`Popup`] và tài liệu của module `widgets::popup`). Đặt làm con **cuối** của `Stack`
-    /// gốc.
+    /// Experimental: Anchored overlay (see [`Popup`] and the documentation of module `widgets::popup`). Make it the
+    /// **last** child of the root `Stack`.
     pub fn popup(p: Popup<Msg>) -> Self {
         let Popup {
             content,

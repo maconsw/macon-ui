@@ -1,7 +1,7 @@
-//! `RadioGroup` (experimental, U-FORMS): nhóm chọn đúng một mục.
+//! `RadioGroup` (experimental, U-FORMS): exactly-one-choice group.
 //!
-//! App giữ chỉ số mục đang chọn: widget hiện [`RadioGroup::selected`] và phát `on_select(chỉ số)` khi người dùng chọn mục khác;
-//! app đổi chỉ số trong `update`.
+//! The app holds the selected index: the widget shows [`RadioGroup::selected`] and emits `on_select(index)` when the
+//! user picks another item; the app changes the index in `update`.
 //!
 //! ```
 //! use macon_ui::components::Element;
@@ -14,34 +14,37 @@
 //!
 //! let size = Some(1);
 //! let view: Element<Msg> =
-//!     Element::radio_group(RadioGroup::new(["Nhỏ", "Vừa", "Lớn"], size, Msg::Size)).with_key("size");
+//!     Element::radio_group(RadioGroup::new(["Small", "Medium", "Large"], size, Msg::Size)).with_key("size");
 //! ```
 //!
-//! Các mục xếp dọc, mỗi mục một nhãn một dòng; `Element::gap` đặt khoảng cách. Vùng bấm của một mục là cả hàng của nó, rộng bằng
-//! nhóm. Nhấp mục đang chọn không phát gì.
+//! Items are stacked vertically, each with a single-line label; `Element::gap` sets the spacing. The hit area of an
+//! item is its whole row, as wide as the group. Clicking the selected item emits nothing.
 //!
-//! # Bàn phím
+//! # Keyboard
 //!
-//! Theo mẫu radio group của WAI-ARIA. Cả nhóm là **một** điểm dừng của Tab; vòng focus bao **mục hiện tại**: mục đang chọn, chưa có thì
-//! mục đầu. Phím không kèm Ctrl, Alt hay Logo:
+//! Follows the WAI-ARIA radio group pattern. The whole group is **one** Tab stop; the focus ring surrounds the
+//! **current item**: the selected one, or the first if none. Keys without Ctrl, Alt or Logo:
 //!
-//! | Phím | Việc |
+//! | Key | Action |
 //! |---|---|
-//! | ↓, → | chọn mục sau mục hiện tại; ở cuối thì về đầu; giữ phím thì đi tiếp |
-//! | ↑, ← | chọn mục trước; ở đầu thì về cuối; giữ phím thì đi tiếp |
-//! | Space | chọn mục hiện tại nếu nó chưa được chọn |
+//! | ↓, → | select the item after the current one; at the end wraps to the start; keeps going while held |
+//! | ↑, ← | select the previous item; at the start wraps to the end; keeps going while held |
+//! | Space | select the current item if it is not yet selected |
 //!
-//! Tab vào nhóm không chọn gì. Trong một vùng cuộn, mục vừa chọn bằng phím được cuộn vào tầm nhìn. Vòng focus vẽ theo `selected`
-//! của lần `view` gần nhất, nên app từ chối một lựa chọn thì nó cũng ở lại mục cũ.
+//! Tabbing into the group selects nothing. In a scroll area, the item just selected by keyboard is scrolled into view.
+//! The focus ring is drawn per the `selected` of the latest `view`, so if the app refuses a choice it also stays on the
+//! old item.
 //!
-//! Thao tác (phím hay nhấp) tới trước lần `view` kế tính từ mục vừa phát: hai lần nhấn ↓ đi hai mục, chọn B rồi A thì phát cả hai.
+//! Actions (keys or clicks) arriving before the next `view` count from the item just emitted: two presses of ↓ move two
+//! items, choosing B then A emits both.
 //!
-//! # Vẽ
+//! # Painting
 //!
-//! Như [`checkbox`](crate::widgets::checkbox), cùng bảng màu: ô tròn `controls.icon_size` rồi nhãn; mục đang chọn được tô và có một
-//! chấm ở giữa, nên khác mục khác về hình, không chỉ về màu. `Element::surface` và `Element::border` vẽ nền và viền của nhóm;
-//! `color`, `text_role`, `radius` và `tone` đặt trên nhóm không có tác dụng lên các mục. `Element::disabled` vô hiệu mọi mục; chưa
-//! vô hiệu được riêng một mục.
+//! Like [`checkbox`](crate::widgets::checkbox), same color table: a round `controls.icon_size` box then the label; the
+//! selected item is filled and has a dot in the middle, so it differs from others in shape, not only color.
+//! `Element::surface` and `Element::border` paint the group's background and border; `color`, `text_role`, `radius` and
+//! `tone` set on the group have no effect on the items. `Element::disabled` disables every item; a single item cannot
+//! yet be disabled.
 
 use super::checkbox::{bar, colors, paint_label, square, state_layer};
 use crate::components::kinds::checkbox::box_slot;
@@ -53,7 +56,7 @@ use crate::painter::{NodeCtx, Painter, has_area};
 pub use crate::components::kinds::radio::{Radio, RadioGroup, RadioSpec};
 
 impl<Msg> Element<Msg> {
-    /// Experimental: Nhóm chọn đúng một mục (xem [`crate::widgets::radio`]).
+    /// Experimental: Exactly-one-choice group (see [`crate::widgets::radio`]).
     #[must_use]
     pub fn radio_group(group: RadioGroup<Msg>) -> Self {
         let RadioGroup {
