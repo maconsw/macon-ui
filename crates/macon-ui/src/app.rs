@@ -40,7 +40,9 @@ use crate::engine::geometry::{Point, Rect, Size};
 use crate::engine::graphics::image::DecodedImage;
 use crate::engine::graphics::texture::TextureHandle;
 use crate::engine::input::ButtonState;
-use crate::engine::platform::{self, App, Context, PlatformEvent, WindowCommand, WindowConfig};
+use crate::engine::platform::{
+    self, App, Context, PlatformEvent, SystemTheme, WindowCommand, WindowConfig,
+};
 use crate::engine::scheduler::{Proxy, TimerId};
 use crate::engine::text::TextStyle;
 use crate::id::{Key as WidgetKey, WidgetId};
@@ -124,6 +126,15 @@ impl UiCx<'_> {
     /// `Drag` chỉ có tác dụng khi nút trái đang giữ. Ví dụ đầy đủ: `examples/custom_header.rs`.
     pub fn window_command(&mut self, command: WindowCommand) {
         self.host.window_command(command);
+    }
+
+    /// Experimental: Chế độ sáng hay tối mà người dùng đặt cho hệ điều hành; `None` là hệ thống không cho biết (không
+    /// phải "sáng"), khi đó app tự chọn. Trên engine thật có giá trị ngay từ sự kiện đầu tiên, nên app chạy bằng [`run`]
+    /// đọc nó ở `Resized` đầu tiên trong [`Ui::on_platform_event`] để chọn `Theme` lúc mở (rồi gọi
+    /// [`UiCx::request_redraw`]); đổi sau đó thì có `PlatformEvent::SystemThemeChanged`. macon-ui không tự đổi `Theme`.
+    /// Linux, Android, iOS luôn là `None` (engine).
+    pub fn system_theme(&self) -> Option<SystemTheme> {
+        self.host.system_theme()
     }
 
     /// Experimental: Tạo texture từ `image`; app giữ tay cầm và tự huỷ bằng [`UiCx::destroy_texture`] (UI không bao giờ tự
