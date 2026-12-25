@@ -919,7 +919,7 @@ dependencies = [
 [[package]]
 name = "macon-engine"
 version = "0.1.0-beta.1"
-source = "git+https://github.com/maconsw/macon-engine?rev=95481b9b907fcef935f62d4dce65149d1da1c1ff#95481b9b907fcef935f62d4dce65149d1da1c1ff"
+source = "git+https://github.com/maconsw/macon-engine?rev=fe7ee82e5aabbc0e296fcc12cbb67a03801da4b2#fe7ee82e5aabbc0e296fcc12cbb67a03801da4b2"
 dependencies = [
  "arboard",
  "cosmic-text",
